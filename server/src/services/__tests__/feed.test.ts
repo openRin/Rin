@@ -265,6 +265,66 @@ describe('FeedService', () => {
             expect(data.ai_summary_error).toBe('');
         });
 
+        it('should count the first visitor and keep repeat visits unique', async () => {
+            const createRes = await app.request('/', {
+                method: 'POST',
+                headers: {
+                    'Authorization': 'Bearer mock_token_1',
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    title: 'Visitor Statistics',
+                    content: 'Content for visitor statistics',
+                    listed: true,
+                    draft: false,
+                    tags: [],
+                }),
+            }, env);
+            expect(createRes.status).toBe(200);
+            const { insertedId } = await createRes.json() as { insertedId: number };
+
+            for (const [ip, pv, uv] of [
+                ['192.0.2.1', 1, 1],
+                ['192.0.2.2', 2, 2],
+                ['192.0.2.2', 3, 2],
+                ['192.0.2.1', 4, 2],
+            ] as const) {
+                const res = await app.request(`/${insertedId}`, {
+                    headers: { 'cf-connecting-ip': ip },
+                }, env);
+                expect(res.status).toBe(200);
+                expect(await res.json()).toMatchObject({ pv, uv });
+            }
+        });
+
+        it('should not record visits when the counter is disabled', async () => {
+            await clientConfig.set('counter.enabled', false);
+            const createRes = await app.request('/', {
+                method: 'POST',
+                headers: {
+                    'Authorization': 'Bearer mock_token_1',
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    title: 'Disabled Visitor Statistics',
+                    content: 'Content without visitor statistics',
+                    listed: true,
+                    draft: false,
+                    tags: [],
+                }),
+            }, env);
+            expect(createRes.status).toBe(200);
+            const { insertedId } = await createRes.json() as { insertedId: number };
+            const res = await app.request(`/${insertedId}`, {
+                headers: { 'cf-connecting-ip': '192.0.2.1' },
+            }, env);
+
+            expect(res.status).toBe(200);
+            expect(await res.json()).toMatchObject({ pv: 0, uv: 0 });
+            expect(await db.query.visitStats.findMany()).toHaveLength(0);
+            expect(await db.query.visits.findMany()).toHaveLength(0);
+        });
+
         it('should return 404 for non-existent feed', async () => {
             const res = await app.request('/9999', { method: 'GET' }, env);
             
