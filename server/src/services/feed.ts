@@ -271,11 +271,13 @@ export function FeedService(): Hono<{
             }));
 
             if (!stats) {
-                // Create new stats record
+                // Create new stats record including the first visitor
+                const hll = new HyperLogLog();
+                hll.add(visitorKey);
                 await profileAsync(c, 'feed_detail_stats_insert', () => db.insert(visitStats).values({
                     feedId: feed.id,
                     pv: 1,
-                    hllData: new HyperLogLog().serialize()
+                    hllData: hll.serialize()
                 }));
                 pv = 1;
                 uv = 1;
