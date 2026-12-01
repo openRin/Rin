@@ -23,6 +23,80 @@ which automatically generates release notes from commit messages.
 
 ### Security
 
+## [v0.3.1] - 2026-12-01
+
+### Overview
+
+This release adds guest comments, a Markdown editor toolbar, and more control over site branding and discovery. It also improves article rendering and visit counts, repairs D1 upgrades, and hardens server-side authentication, storage, and comment handling.
+
+### Added
+
+- Visitors can **comment without signing in** when comments are enabled. A display name is required, and email and website are optional.
+- The **Markdown editor toolbar** provides shortcuts for common formatting and inserting links and images.
+- **SVG site logos** support dark-mode color inversion by default. Append `#no-invert` to the logo URL to opt out.
+- The Worker serves **`/sitemap.xml` and `/robots.txt`**. Set `FRONTEND_URL` to use a canonical site URL for generated links in both endpoints and RSS. Without it, links use the request origin.
+- The **hashtag page** offers sorting by latest or popular.
+
+### Changed
+
+- Unified client and server tests on **Bun's native test runner**.
+- Added a **low-maintenance notice** to both READMEs.
+- Removed the unused `rehype-sanitize` client dependency.
+
+### Fixed
+
+- Counted the **first visitor** in an article's unique visitor (UV) statistics.
+- Enforced the **comments setting** on the server. When comments are disabled, only administrators can submit new comments.
+- Preserved the **table of contents scroll position** when the active heading changes.
+- Fixed **content rendering** for embedded iframes, source code appearing in summaries, missing cover images, and line breaks in summaries and articles.
+- Escaped SQL `LIKE` wildcards in **article search** so literal `%` and `_` characters match as typed.
+- Repaired the **D1 migration** to restore a missing `feeds.top` column and rebuild the article visibility and ordering index.
+
+### Security
+
+- Hardened **OAuth** in `80cebb2` by restricting redirects to the same origin, comparing state tokens in constant time, and clearing the one-time state cookie on callback.
+- Restricted **storage uploads** to administrators and hardened public blob responses with passive content types and download headers for active content, MIME sniffing protection, and a sandboxing Content Security Policy.
+- Validated **friend-link URLs** on creation and update, requiring an absolute HTTP or HTTPS URL with a host.
+- Limited **public comment responses** to approved comments and omitted the `guestEmail` field.
+- Added `SECURITY.md` with the project's security policy and a **private vulnerability reporting** link in the GitHub issue chooser.
+
+### 中文版
+
+#### 概览
+
+此版本新增游客评论和 Markdown 编辑器工具栏，改进了站点标识和搜索引擎收录支持，同时修复了文章渲染、访问统计与 D1 数据库升级问题，并加强了服务端认证、存储和评论处理的安全性。
+
+#### 新增
+
+- 开启评论后，**游客无需登录即可发表评论**。昵称为必填项，邮箱和网站为选填项。
+- **Markdown 编辑器工具栏**提供常用格式以及插入链接和图片的快捷操作。
+- **SVG 站点标志**默认在深色模式下反色，可在标志 URL 末尾加上 `#no-invert` 关闭反色。
+- Worker 提供 **`/sitemap.xml` 和 `/robots.txt`**。设置 `FRONTEND_URL` 后，这两个端点和 RSS 生成的链接会使用站点的规范地址。未设置时，使用请求的来源地址。
+- **标签页**支持按最新或热门排序。
+
+#### 变更
+
+- 前端和服务端测试统一使用 **Bun 原生测试运行器**。
+- 在中英文 README 中加入**低活跃维护状态说明**。
+- 移除了客户端未使用的 `rehype-sanitize` 依赖。
+
+#### 修复
+
+- 将文章的**首位访客**纳入独立访客数（UV）统计。
+- 在服务端执行**评论开关**设置。关闭评论后，仅管理员可以提交新评论。
+- 当前标题切换时，保留**文章目录的滚动位置**。
+- 修复了 **内容渲染**问题，包括嵌入式 iframe 显示异常、摘要中出现源代码、封面图缺失，以及摘要和正文丢失换行。
+- 在**文章搜索**中转义 SQL `LIKE` 通配符，使 `%` 和 `_` 按原字符匹配。
+- 修复 **D1 数据库迁移**，补齐缺失的 `feeds.top` 列并重建用于文章可见性筛选和排序的索引。
+
+#### 安全
+
+- 在 `80cebb2` 中加固 **OAuth**，将重定向限制在同源范围内，以恒定时间比较 `state` 令牌，并在回调时清除一次性的 `state` Cookie。
+- 仅允许管理员**上传文件**。公共 Blob 响应通过响应头将主动内容以非执行类型作为附件下载，同时禁用 MIME 嗅探并应用沙箱内容安全策略。
+- 在创建和更新**友情链接**时验证地址，仅接受带有主机名的 HTTP 或 HTTPS 绝对 URL。
+- **公开评论接口**仅返回已审核通过的评论，并省略 `guestEmail` 字段。
+- 新增 `SECURITY.md` 说明项目安全政策，并在 GitHub Issue 模板选择页添加**私密漏洞报告**入口。
+
 ## [v0.3.0] - 2026-03-12
 
 ### Overview
