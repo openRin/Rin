@@ -395,3 +395,4 @@ If you're upgrading from v0.1.0, follow these steps:
 [v0.2.0]: https://github.com/openRin/Rin/compare/v0.1.0...v0.2.0
 [v0.1.0]: https://github.com/openRin/Rin/releases/tag/v0.1.0
 [v0.3.0]: https://github.com/openRin/Rin/releases/tag/v0.3.0
+[v0.3.1]: https://github.com/openRin/Rin/releases/tag/v0.3.1
