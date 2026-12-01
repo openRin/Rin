@@ -6,3 +6,6 @@ contact_links:
   - name: 💬Discord
     url: https://discord.gg/JWbSTHvAPN
     about: Join the Discord server to ask questions and get help from the community.
+  - name: 🔒Security Vulnerability
+    url: https://github.com/openRin/Rin/security/advisories/new
+    about: Please review the threat model and out-of-scope items in SECURITY.md first. Submit security reports privately using this link and avoid opening public issues.

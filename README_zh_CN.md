@@ -11,6 +11,11 @@
 [![Discord](https://img.shields.io/badge/Discord-openRin-red?style=for-the-badge&color=%236e7acc)](https://discord.gg/JWbSTHvAPN)
 [![Telegram](https://img.shields.io/badge/Telegram-openRin-red?style=for-the-badge&color=%233390EC)](https://t.me/openRin)
 
+> [!NOTE]
+> Rin 目前处于低活跃维护状态（Low-Maintenance Mode）。日常不再主动开发新功能，也不承诺响应时间（SLA）。
+> 维护者主要在有空时审阅并合并范围明确的小型功能或修复 PR。
+> 报告安全问题前，请先阅读 [SECURITY.md](./SECURITY.md) 了解项目的威胁模型与受理范围。欢迎直接基于 `main` 分支提交有效的修复或安全加固 PR。
+
 ## 项目简介
 
 Rin 是一个基于 Cloudflare 开发者平台构建的现代化、无服务器博客系统，完全利用 Cloudflare Pages 托管、Workers 提供无服务器函数、D1 作为 SQLite 数据库、R2 进行对象存储。仅需一个指向 Cloudflare 的域名即可部署你的个人博客，无需服务器运维。
