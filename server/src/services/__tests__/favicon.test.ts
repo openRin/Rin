@@ -385,6 +385,26 @@ describe('FaviconService', () => {
     });
 
     describe('GET /original - Get original favicon', () => {
+        it('falls back to the generated favicon when no original exists', async () => {
+            env.R2_BUCKET = { get: async () => null } as unknown as R2Bucket;
+            const res = await app.request('/original', {}, env);
+            expect(res.status).toBe(302);
+            expect(res.headers.get('Location')).toBe('/favicon');
+        });
+
+        it('revalidates the original icon on subsequent page loads', async () => {
+            env.R2_BUCKET = {
+                get: async (key: string) => key.endsWith('.png') ? {
+                    size: 4, uploaded: new Date(), body: new Blob(['icon']).stream(),
+                    writeHttpMetadata() {},
+                } : null,
+            } as unknown as R2Bucket;
+            const res = await app.request('/original', {}, env);
+            expect(res.status).toBe(200);
+            expect(res.headers.get('Cache-Control')).toBe('no-cache');
+            expect(await res.text()).toBe('icon');
+        });
+
         it('should return original favicon from S3', async () => {
             const res = await app.request('/original', { method: 'GET' }, env);
 
