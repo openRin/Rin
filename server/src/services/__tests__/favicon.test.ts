@@ -454,6 +454,63 @@ describe('FaviconService', () => {
         });
     });
 
+    it('publishes only successful uploads, regardless of previous file extensions', async () => {
+        const objects = new Map<string, Blob>([
+            ['images/originFavicon.jpg', new Blob(['legacy'], { type: 'image/jpeg' })],
+        ]);
+        env.R2_BUCKET = {
+            async get(key: string) {
+                const image = objects.get(key);
+                if (!image) return null;
+                return {
+                    size: image.size,
+                    uploaded: new Date(),
+                    body: image.stream(),
+                    writeHttpMetadata(headers: Headers) {
+                        headers.set('Content-Type', image.type);
+                    },
+                };
+            },
+            async put(key: string, body: BlobPart, options: { httpMetadata: { contentType: string } }) {
+                objects.set(key, new Blob([body], { type: options.httpMetadata.contentType }));
+            },
+        } as unknown as R2Bucket;
+
+        async function upload(type: string, data: string, status = 200) {
+            const form = new FormData();
+            form.append('file', new File([data], 'icon' + FAVICON_ALLOWED_TYPES[type], { type }));
+            const originalFetch = globalThis.fetch;
+            try {
+                globalThis.fetch = (async () => new Response('converted', { status })) as typeof fetch;
+                const res = await app.request('/', {
+                    method: 'POST',
+                    headers: { Authorization: 'Bearer mock_token_1' },
+                    body: form,
+                }, env);
+                expect(res.status, await res.text()).toBe(status);
+            } finally {
+                globalThis.fetch = originalFetch;
+            }
+        }
+
+        async function checkOriginal(type: string, data: string) {
+            const res = await app.request('/original', {}, env);
+            expect(res.headers.get('Content-Type')).toBe(type);
+            expect(await res.text()).toBe(data);
+        }
+
+        await upload('image/jpeg', 'broken', 400);
+        await checkOriginal('image/jpeg', 'legacy');
+        await upload('image/png', 'first');
+        await checkOriginal('image/png', 'first');
+        await upload('image/webp', 'second');
+        await checkOriginal('image/webp', 'second');
+        await upload('image/webp', 'third');
+        await upload('image/png', 'broken', 400);
+        await checkOriginal('image/webp', 'third');
+        expect(objects.get('images/favicon.webp')?.type).toBe('image/webp');
+    });
+
     describe('FAVICON_ALLOWED_TYPES', () => {
         it('should contain allowed image types', () => {
             expect(FAVICON_ALLOWED_TYPES['image/jpeg']).toBe('.jpg');

@@ -39,6 +39,23 @@ describe('RSSService', () => {
     }
 
     describe('GET /:name - RSS feed endpoints', () => {
+        it('prefers the current favicon over older uploads and supports legacy icons', async () => {
+            env.FRONTEND_URL = '';
+            let hasCurrent = true;
+            env.R2_BUCKET = {
+                async head(key: string) {
+                    if (!key.endsWith('originFavicon.jpg') &&
+                        !(hasCurrent && key.endsWith('originFavicon.current'))) return null;
+                    return { size: 4, uploaded: new Date(), httpEtag: '"abc"', writeHttpMetadata() {} };
+                },
+            } as unknown as R2Bucket;
+            const feed = await app.request('/rss.xml', {}, env);
+            expect(await feed.text()).toContain('originFavicon.current?v=');
+            hasCurrent = false;
+            const legacy = await app.request('/rss.xml', {}, env);
+            expect(await legacy.text()).toContain('originFavicon.jpg');
+        });
+
         it('should serve rss.xml', async () => {
             const res = await app.request('/rss.xml', { method: 'GET' }, env);
             

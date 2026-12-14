@@ -16,6 +16,10 @@ export function getFaviconKey(env: Env) {
     return path_join(env.S3_FOLDER || "", "favicon.webp");
 }
 
+export function getCurrentOriginalFaviconKey(env: Env) {
+    return path_join(env.S3_FOLDER || "", "originFavicon.current");
+}
+
 export function getSvgFaviconKey(env: Env) {
     return path_join(env.S3_FOLDER || "", "favicon.svg");
 }
@@ -161,6 +165,16 @@ export function FaviconService(): Hono {
         const env = c.get('env');
         
         try {
+            const current = await profileAsync(c, 'favicon_original_fetch', () =>
+                getStorageObject(env, getCurrentOriginalFaviconKey(env)));
+            const type = current?.headers.get("Content-Type");
+            if (current && type && FAVICON_ALLOWED_TYPES[type]) {
+                c.header("Content-Type", type);
+                c.header("Cache-Control", "no-cache");
+                return c.body(await profileAsync(c, 'favicon_original_body', () => current.arrayBuffer()));
+            }
+
+            // Older uploads were stored by extension without a current key.
             for (const [mimeType, ext] of Object.entries(FAVICON_ALLOWED_TYPES)) {
                 const originFaviconKey = path_join(env.S3_FOLDER || "", `originFavicon${ext}`);
                 const response = await profileAsync(c, 'favicon_original_fetch', () => getStorageObject(env, originFaviconKey));
@@ -214,20 +228,19 @@ export function FaviconService(): Hono {
                 return c.text("Disallowed file type");
             }
             
-            const originFaviconKey = path_join(
-                env.S3_FOLDER || "",
-                `originFavicon${FAVICON_ALLOWED_TYPES[file.type]}`,
-            );
+            // Resizing needs a public URL. Keep failed uploads out of the legacy lookup.
+            const stagingKey = path_join(env.S3_FOLDER || "", "originFavicon.pending");
 
             await profileAsync(c, 'favicon_origin_put', () => putStorageObjectAtKey(
                 env,
-                originFaviconKey,
+                stagingKey,
                 file,
                 file.type
             ));
 
-            const originFaviconUrl = getStoragePublicUrl(env, originFaviconKey, new URL(c.req.url).origin);
-            const imageRequest = new Request(originFaviconUrl);
+            const source = new URL(getStoragePublicUrl(env, stagingKey, new URL(c.req.url).origin));
+            source.searchParams.set("v", crypto.randomUUID());
+            const imageRequest = new Request(source);
 
             const response = await profileAsync(c, 'favicon_transform_fetch', () => fetch(imageRequest, {
                 cf: {
@@ -251,7 +264,15 @@ export function FaviconService(): Hono {
             await profileAsync(c, 'favicon_put', () => putStorageObjectAtKey(
                 env,
                 faviconKey,
-                new Uint8Array(arrayBuffer)
+                new Uint8Array(arrayBuffer),
+                "image/webp"
+            ));
+
+            await profileAsync(c, 'favicon_current_put', () => putStorageObjectAtKey(
+                env,
+                getCurrentOriginalFaviconKey(env),
+                file,
+                file.type
             ));
 
             return c.json({ url: getStoragePublicUrl(env, faviconKey, new URL(c.req.url).origin) });

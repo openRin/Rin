@@ -6,7 +6,7 @@ import { feeds, users } from "../db/schema";
 import { extractImage } from "../utils/image";
 import { path_join } from "../utils/path";
 import { getStorageObject, getStoragePublicUrl, headStorageObject, putStorageObjectAtKey } from "../utils/storage";
-import { FAVICON_ALLOWED_TYPES, getFaviconKey } from "./favicon";
+import { FAVICON_ALLOWED_TYPES, getCurrentOriginalFaviconKey, getFaviconKey } from "./favicon";
 import type { DB } from "../core/hono-types";
 
 // Lazy-loaded modules for RSS generation
@@ -178,15 +178,19 @@ async function generateFeed(env: Env, db: DB, frontendUrl: string, c?: AppContex
         }
     }
 
-    // Try to discover stored favicon assets.
-    for (const [_mimeType, ext] of Object.entries(FAVICON_ALLOWED_TYPES)) {
-        const originFaviconKey = path_join(env.S3_FOLDER || "", `originFavicon${ext}`);
+    const originalKeys = [
+        getCurrentOriginalFaviconKey(env),
+        ...Object.values(FAVICON_ALLOWED_TYPES).map(ext => path_join(env.S3_FOLDER || "", `originFavicon${ext}`)),
+    ];
+    for (const originFaviconKey of originalKeys) {
         try {
             const response = c
                 ? await profileAsync(c, 'rss_origin_favicon_fetch', () => headStorageObject(env, originFaviconKey))
                 : await headStorageObject(env, originFaviconKey);
             if (response) {
-                feedConfig.image = getStoragePublicUrl(env, originFaviconKey, publicBaseUrl);
+                const url = getStoragePublicUrl(env, originFaviconKey, publicBaseUrl);
+                const version = response.headers.get("ETag") || response.headers.get("Last-Modified");
+                feedConfig.image = version ? `${url}?v=${encodeURIComponent(version)}` : url;
                 break;
             }
         } catch (error) {
