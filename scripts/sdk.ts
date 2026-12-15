@@ -327,8 +327,17 @@ async function publishAllSdks(args: string[]) {
     if (provenance) cmd.push("--provenance");
 
     console.log(`Publishing ${pkg.name}@${pkg.version} (${cmd.join(" ")})...`);
-    const out = runOrThrow(cmd, distDir);
-    if (out.trim()) console.log(out.trim());
+    try {
+      const out = runOrThrow(cmd, distDir);
+      if (out.trim()) console.log(out.trim());
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (skipExisting && msg.includes("previously published versions")) {
+        console.log(`Skipping ${pkg.name}@${pkg.version} (already published on registry)`);
+        continue;
+      }
+      throw err;
+    }
   }
 }
 
