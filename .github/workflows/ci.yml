@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [next, main]
+  pull_request:
+    branches: [next, main]
+
+jobs:
+  ci:
+    name: Lint, Typecheck, Test & Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.2.14"
+
+      - run: bun install --frozen-lockfile
+
+      - run: bun run lint
+
+      - run: bun run check
+
+      - run: bun run test
+
+      - run: bun run build
+
+      - run: bun run build:admin:standalone
+
+      - name: Verify Worker bundle size (< 2.5 MiB gzip)
+        run: |
+          SIZE=$(find apps/web/dist/server -maxdepth 3 \( -name "*.mjs" -o -name "*.wasm" \) -print0 | xargs -0 gzip -c | wc -c)
+          echo "Worker bundle gzip size: ${SIZE} bytes"
+          if [ "$SIZE" -ge 2621440 ]; then
+            echo "Worker bundle gzip size exceeds 2.5 MiB limit"
+            exit 1
+          fi

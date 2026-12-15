@@ -1,0 +1,86 @@
+name: Deploy Rin Next
+
+on:
+  push:
+    branches: [next]
+  workflow_dispatch:
+    inputs:
+      disable_embedded_admin:
+        description: Disable embedded /admin assets in Worker bundle
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-rin-next
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify Workspace
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.2.14"
+
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run check
+      - run: bun run test
+
+  deploy:
+    name: Deploy to Cloudflare Workers (rin-next)
+    needs: verify
+    runs-on: ubuntu-latest
+    environment:
+      name: preview
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.2.14"
+
+      - run: bun install --frozen-lockfile
+
+      - name: Deploy Worker & Apply D1 Migrations
+        id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WORKER_NAME: rin-next
+          DB_NAME: rin-next
+          RIN_DISABLE_EMBEDDED_ADMIN: ${{ inputs.disable_embedded_admin || 'false' }}
+        run: bun scripts/deploy-cf.ts
+
+      - name: Post-Deploy Smoke Test
+        env:
+          SITE_URL: ${{ steps.deploy.outputs.url }}
+          DISABLE_ADMIN: ${{ inputs.disable_embedded_admin || 'false' }}
+        run: |
+          set -euo pipefail
+          echo "Smoke testing ${SITE_URL}..."
+          HEALTH=$(curl --retry 5 --retry-delay 3 --retry-all-errors -sf "${SITE_URL}/api/v1/health")
+          echo "Health response: ${HEALTH}"
+          echo "${HEALTH}" | grep -q '"ok":true'
+
+          for path in "/api/v1/site" "/api/v1/setup/status" "/" "/robots.txt" "/sitemap.xml" "/rss.xml"; do
+            STATUS=$(curl --retry 3 --retry-delay 2 -s -o /dev/null -w "%{http_code}" "${SITE_URL}${path}")
+            echo "${path} -> HTTP ${STATUS}"
+            if [ "${STATUS}" -ne 200 ]; then
+              echo "Smoke check failed for ${path}"
+              exit 1
+            fi
+          done
+
+          if [ "${DISABLE_ADMIN}" != "true" ]; then
+            ADMIN_STATUS=$(curl --retry 3 --retry-delay 2 -s -o /dev/null -w "%{http_code}" "${SITE_URL}/admin/")
+            echo "/admin/ -> HTTP ${ADMIN_STATUS}"
+            if [ "${ADMIN_STATUS}" -ne 200 ]; then
+              echo "Embedded admin smoke check failed"
+              exit 1
+            fi
+          fi

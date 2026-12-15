@@ -22,7 +22,7 @@
     "test": "bun test packages/",
     "db:generate": "bun --filter @rin/db db:generate",
     "db:migrate:local": "bun x wrangler d1 migrations apply DB --local --config apps/web/wrangler.jsonc",
-    "deploy": "bun run build && bun x wrangler deploy --config apps/web/dist/server/wrangler.json"
+    "deploy": "bun scripts/deploy-cf.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",

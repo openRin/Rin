@@ -1,0 +1,46 @@
+name: Build / Deploy Detached Admin SPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_base:
+        description: Backend Worker API origin (e.g. https://rin-next.example.workers.dev)
+        required: true
+        type: string
+      pages_project:
+        description: Optional Cloudflare Pages project name for direct upload
+        required: false
+        type: string
+        default: ""
+
+jobs:
+  build-admin:
+    name: Build Standalone Admin SPA
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.2.14"
+
+      - run: bun install --frozen-lockfile
+
+      - name: Build detached Admin bundle
+        env:
+          RIN_ADMIN_BASE: /
+          VITE_API_BASE: ${{ inputs.api_base }}
+        run: bun run build:admin:standalone
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rin-next-admin-dist
+          path: apps/admin/dist
+
+      - name: Deploy to Cloudflare Pages (if pages_project is set)
+        if: ${{ inputs.pages_project != '' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          bun x wrangler pages deploy apps/admin/dist --project-name="${{ inputs.pages_project }}"
