@@ -1,6 +1,7 @@
 import { LOCALE_LABELS, type SupportedLocale } from "@openrin/contracts";
 import { bumpCacheEpoch, readSetting, SETTING_KEYS } from "@openrin/core";
 import { translateServerError } from "@openrin/i18n/errors";
+import type { RinEnv } from "./env.ts";
 import type { StoredAiConfig } from "./routes/admin-settings.ts";
 
 export interface AiSummaryResult {
@@ -23,6 +24,7 @@ export async function generateAiSummaryForEntry(
   locale?: string,
   override?: { title?: string; contentMd?: string },
   uiLocale: SupportedLocale = "en",
+  _env?: RinEnv,
 ): Promise<AiSummaryResult> {
   const aiConfig = await readSetting<StoredAiConfig>(db, SETTING_KEYS.AI_CONFIG, {
     apiUrl: "https://api.openai.com/v1",

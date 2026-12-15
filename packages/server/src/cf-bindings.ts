@@ -1,5 +1,7 @@
 import type { RinEnv } from "./env.ts";
 
+export type { RinEnv };
+
 export interface ResolvedBinding<T> {
   binding: T;
   bindingName: string;

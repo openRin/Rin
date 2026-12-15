@@ -213,6 +213,7 @@ function patchSettingsAndSiteAfterUpdate(input: UpdateSiteSettingsInput): void {
     ...(input.ai
       ? {
           ai: {
+            ...prev.ai,
             apiUrl: input.ai.apiUrl,
             model: input.ai.model,
             prompt: input.ai.prompt,

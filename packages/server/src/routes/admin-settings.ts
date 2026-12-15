@@ -18,6 +18,7 @@ import {
 } from "@openrin/core";
 import { renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
 import { resolveThemeSettings } from "@openrin/theme-sdk";
+import { resolveWorkersAi } from "../cf-bindings.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
 import { requirePermission } from "../middleware/auth.ts";
@@ -261,6 +262,8 @@ export function createAdminSettingsRoutes(
         model: ai.model,
         prompt: ai.prompt,
         hasApiKey: Boolean(ai.apiKey),
+        workersAiBound: Boolean(resolveWorkersAi(c.env)),
+        workersAiBindingName: resolveWorkersAi(c.env)?.bindingName ?? null,
       },
       webhook: {
         url: webhook.url,

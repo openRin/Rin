@@ -1,8 +1,8 @@
 import type { HealthResponse } from "@openrin/contracts";
 import { SETTING_KEYS } from "@openrin/core";
+import { detectCloudflareBindings } from "../cf-bindings.ts";
 import type { ServerEnv } from "../env.ts";
 import { Router } from "../router.ts";
-import { resolveR2Bucket } from "../storage.ts";
 
 export function createHealthRoutes() {
   const app = new Router<ServerEnv>();
@@ -23,6 +23,7 @@ export function createHealthRoutes() {
       dbOk = false;
     }
 
+    const detected = detectCloudflareBindings(c.env);
     const payload: HealthResponse = {
       ok: dbOk,
       initialized,
@@ -30,8 +31,13 @@ export function createHealthRoutes() {
       embeddedAdminEnabled: c.env.RIN_DISABLE_EMBEDDED_ADMIN !== "true",
       bindings: {
         db: dbOk,
-        r2: Boolean(resolveR2Bucket(c.env)),
-        queue: Boolean(c.env.TASK_QUEUE),
+        r2: Boolean(detected.r2),
+        kv: Boolean(detected.kv),
+        queue: Boolean(detected.queue),
+        images: Boolean(detected.images),
+        rateLimiter: Boolean(detected.rateLimiter),
+        ai: Boolean(detected.ai),
+        analyticsEngine: Boolean(detected.analyticsEngine),
       },
     };
 
