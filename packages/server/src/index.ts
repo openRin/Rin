@@ -7,7 +7,9 @@ import { resolveAuthMiddleware } from "./middleware/auth.ts";
 import { dynamicCorsMiddleware } from "./middleware/cors.ts";
 import { createAdminSettingsRoutes } from "./routes/admin-settings.ts";
 import { createAuthRoutes } from "./routes/auth.ts";
+import { createEntryRoutes } from "./routes/entries.ts";
 import { createHealthRoutes } from "./routes/health.ts";
+import { createMediaRoutes } from "./routes/media.ts";
 import { createOAuthRoutes } from "./routes/oauth.ts";
 import { createPublicRoutes } from "./routes/public.ts";
 import { createSetupRoutes } from "./routes/setup.ts";
@@ -36,6 +38,8 @@ export function createApiApp(options: CreateApiAppOptions = {}): Hono<ServerEnv>
   app.route("/v1/auth", createAuthRoutes());
   app.route("/v1/tokens", createTokenRoutes());
   app.route("/v1/users", createUserRoutes());
+  app.route("/v1/admin/entries", createEntryRoutes());
+  app.route("/v1/admin/media", createMediaRoutes());
   app.route("/v1/admin", createAdminSettingsRoutes(themes));
   app.route("/v1", createPublicRoutes(themes));
 

@@ -1,4 +1,6 @@
 import type {
+  AdminEntryDetailDTO,
+  AdminEntryListItemDTO,
   AdminSettingsResponse,
   ApiErrorResponse,
   AuthMeResponse,
@@ -6,16 +8,21 @@ import type {
   CreatePatInput,
   CreatePatResponse,
   CreateUserInput,
+  EntryType,
   HealthResponse,
   LoginInput,
+  MediaAssetDTO,
+  PatchTranslationRenderInput,
   PatDTO,
   SetupInitialAdminInput,
   SetupStatusResponse,
   SiteBootstrapResponse,
+  StaleRenderItemDTO,
   UpdateModulesInput,
   UpdateSiteSettingsInput,
   UpdateThemeInput,
   UpdateUserInput,
+  UpsertEntryInput,
   UserDTO,
   UsersListResponse,
 } from "@rin/contracts";
@@ -255,6 +262,80 @@ export const apiClient = {
     return apiRequest<{ ok: boolean; activeThemeId: string }>("/api/v1/admin/theme", {
       method: "PATCH",
       body: JSON.stringify(input),
+    });
+  },
+
+  // Entries & Pages
+  listAdminEntries(type?: EntryType): Promise<{ items: AdminEntryListItemDTO[] }> {
+    const qs = type ? `?type=${type}` : "";
+    return apiRequest<{ items: AdminEntryListItemDTO[] }>(`/api/v1/admin/entries${qs}`);
+  },
+
+  getAdminEntry(id: number): Promise<AdminEntryDetailDTO> {
+    return apiRequest<AdminEntryDetailDTO>(`/api/v1/admin/entries/${id}`);
+  },
+
+  createEntry(input: UpsertEntryInput): Promise<{ id: number; slug: string; cacheEpoch: number }> {
+    return apiRequest<{ id: number; slug: string; cacheEpoch: number }>("/api/v1/admin/entries", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateEntry(
+    id: number,
+    input: UpsertEntryInput,
+  ): Promise<{ id: number; slug: string; cacheEpoch: number }> {
+    return apiRequest<{ id: number; slug: string; cacheEpoch: number }>(
+      `/api/v1/admin/entries/${id}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(input),
+      },
+    );
+  },
+
+  deleteEntry(id: number): Promise<{ ok: boolean }> {
+    return apiRequest<{ ok: boolean }>(`/api/v1/admin/entries/${id}`, {
+      method: "DELETE",
+    });
+  },
+
+  listStaleRenders(): Promise<{ items: StaleRenderItemDTO[] }> {
+    return apiRequest<{ items: StaleRenderItemDTO[] }>("/api/v1/admin/entries/stale-renders");
+  },
+
+  patchTranslationRender(
+    entryId: number,
+    locale: string,
+    input: PatchTranslationRenderInput,
+  ): Promise<{ ok: boolean }> {
+    return apiRequest<{ ok: boolean }>(
+      `/api/v1/admin/entries/${entryId}/translations/${encodeURIComponent(locale)}/render`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      },
+    );
+  },
+
+  // Media
+  listMedia(): Promise<{ items: MediaAssetDTO[] }> {
+    return apiRequest<{ items: MediaAssetDTO[] }>("/api/v1/admin/media");
+  },
+
+  uploadMedia(file: File): Promise<{ item: MediaAssetDTO }> {
+    const form = new FormData();
+    form.append("file", file);
+    return apiRequest<{ item: MediaAssetDTO }>("/api/v1/admin/media/upload", {
+      method: "POST",
+      body: form,
+    });
+  },
+
+  deleteMedia(id: number): Promise<{ ok: boolean }> {
+    return apiRequest<{ ok: boolean }>(`/api/v1/admin/media/${id}`, {
+      method: "DELETE",
     });
   },
 };

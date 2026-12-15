@@ -122,3 +122,31 @@ body {
   padding: 0.5rem 0.75rem;
   text-align: left;
 }
+
+.rin-prose pre.shiki {
+  position: relative;
+}
+
+.rin-prose pre.shiki,
+.rin-prose pre.shiki span {
+  color: var(--shiki-light);
+  background-color: var(--shiki-light-bg);
+}
+
+:root.dark .rin-prose pre.shiki,
+:root.dark .rin-prose pre.shiki span {
+  color: var(--shiki-dark);
+  background-color: var(--shiki-dark-bg, var(--rin-surface-muted));
+}
+
+.rin-prose .rin-mermaid {
+  margin: 1.5rem 0;
+  display: flex;
+  justify-content: center;
+  overflow-x: auto;
+}
+
+.rin-prose .rin-mermaid svg {
+  max-width: 100%;
+  height: auto;
+}

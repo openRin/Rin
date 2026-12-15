@@ -1,7 +1,10 @@
 import { createRouter, createWebHistory } from "vue-router";
 import { apiClient } from "../lib/api-client.ts";
 import DashboardPage from "../pages/DashboardPage.vue";
+import EntriesPage from "../pages/EntriesPage.vue";
+import EntryEditorPage from "../pages/EntryEditorPage.vue";
 import LoginPage from "../pages/LoginPage.vue";
+import MediaPage from "../pages/MediaPage.vue";
 import ModulesPage from "../pages/ModulesPage.vue";
 import SettingsPage from "../pages/SettingsPage.vue";
 import SetupPage from "../pages/SetupPage.vue";
@@ -15,6 +18,11 @@ export const router = createRouter({
     { path: "/setup", component: SetupPage },
     { path: "/login", component: LoginPage },
     { path: "/", component: DashboardPage, meta: { requiresAuth: true } },
+    { path: "/entries", component: EntriesPage, meta: { requiresAuth: true, entryType: "post" } },
+    { path: "/entries/new", component: EntryEditorPage, meta: { requiresAuth: true } },
+    { path: "/entries/:id", component: EntryEditorPage, meta: { requiresAuth: true } },
+    { path: "/pages", component: EntriesPage, meta: { requiresAuth: true, entryType: "page" } },
+    { path: "/media", component: MediaPage, meta: { requiresAuth: true } },
     { path: "/modules", component: ModulesPage, meta: { requiresAuth: true } },
     { path: "/themes", component: ThemesPage, meta: { requiresAuth: true } },
     { path: "/users", component: UsersPage, meta: { requiresAuth: true } },

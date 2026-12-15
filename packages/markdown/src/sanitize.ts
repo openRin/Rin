@@ -211,7 +211,7 @@ const TAG_ALLOWED_ATTRS: Record<string, ReadonlySet<string>> = {
 
 const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|jpg|gif|webp|avif);base64,[a-z0-9+/=]+$/i;
 const SAFE_CSS_PROP_RE =
-  /^(?:--[a-z0-9_-]+|color|background-color|font-style|font-weight|font-size|text-decoration|text-align|width|height|min-width|max-width|min-height|max-height|margin(?:-(?:top|right|bottom|left))?|padding(?:-(?:top|right|bottom|left))?|display|position|top|right|bottom|left|vertical-align|opacity|fill|stroke|stroke-width|transform)$/i;
+  /^(?:--[a-z0-9_-]+|color|background-color|font-style|font-weight|font-size|line-height|text-decoration|text-align|width|height|min-width|max-width|min-height|max-height|margin(?:-(?:top|right|bottom|left))?|padding(?:-(?:top|right|bottom|left))?|border(?:-(?:top|right|bottom|left))?(?:-(?:width|style|color))?|display|position|top|right|bottom|left|vertical-align|opacity|fill|stroke|stroke-width|transform)$/i;
 
 function decodeHtmlEntities(value: string): string {
   return value

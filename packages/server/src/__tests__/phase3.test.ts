@@ -1,0 +1,224 @@
+import { Database } from "bun:sqlite";
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type {
+  AdminEntryDetailDTO,
+  AuthTokenResponse,
+  MediaAssetDTO,
+  StaleRenderItemDTO,
+} from "@rin/contracts";
+import { createApiApp, createPublicMetaApp, type RinEnv } from "../index.ts";
+import { createSqliteD1Mock } from "./d1-mock.ts";
+
+function createMockR2Bucket() {
+  const store = new Map<string, { body: Uint8Array; contentType: string }>();
+  const bucket = {
+    async put(
+      key: string,
+      value: ArrayBuffer | Uint8Array,
+      options?: { httpMetadata?: { contentType?: string } },
+    ) {
+      const bytes = value instanceof Uint8Array ? value : new Uint8Array(value);
+      store.set(key, {
+        body: bytes,
+        contentType: options?.httpMetadata?.contentType ?? "application/octet-stream",
+      });
+    },
+    async get(key: string) {
+      const item = store.get(key);
+      if (!item) return null;
+      return {
+        body: item.body,
+        httpMetadata: { contentType: item.contentType },
+      };
+    },
+    async delete(key: string) {
+      store.delete(key);
+    },
+  };
+  return { bucket: bucket as unknown as R2Bucket, store };
+}
+
+async function setupPhase3Env() {
+  const sqlite = new Database(":memory:");
+  sqlite.exec("PRAGMA foreign_keys = ON;");
+  const initSql = readFileSync(
+    resolve(import.meta.dir, "../../../db/migrations/0000_init.sql"),
+    "utf8",
+  );
+  sqlite.exec(initSql);
+
+  const mockR2 = createMockR2Bucket();
+  const env: RinEnv = {
+    DB: createSqliteD1Mock(sqlite),
+    MEDIA_BUCKET: mockR2.bucket,
+  };
+
+  const api = createApiApp();
+  const meta = createPublicMetaApp();
+
+  const req = (path: string, init?: RequestInit) =>
+    api.fetch(new Request(`https://rin.example${path}`, init), env);
+
+  const setupBody = (await (
+    await req("/v1/setup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        siteName: "Rin Phase 3",
+        defaultLocale: "zh-CN",
+        username: "admin",
+        password: "password123",
+        mode: "token",
+      }),
+    })
+  ).json()) as AuthTokenResponse;
+
+  return { sqlite, env, api, meta, req, adminToken: setupBody.accessToken! };
+}
+
+describe("@rin/server Phase 3 (Entries CRUD, XSS Sanitize, FTS5 Sync, R2 Media)", () => {
+  test("creates multi-lingual entry, strips XSS, syncs FTS5, and enforces author ownership", async () => {
+    const { sqlite, req, adminToken } = await setupPhase3Env();
+    const adminHeaders = {
+      Authorization: `Bearer ${adminToken}`,
+      "Content-Type": "application/json",
+    };
+
+    // Create an author user
+    await req("/v1/users", {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({ username: "author1", password: "password123", role: "author" }),
+    });
+    const authorLogin = (await (
+      await req("/v1/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "author1", password: "password123", mode: "token" }),
+      })
+    ).json()) as AuthTokenResponse;
+    const authorHeaders = {
+      Authorization: `Bearer ${authorLogin.accessToken}`,
+      "Content-Type": "application/json",
+    };
+
+    // Admin creates entry with browser pre-rendered HTML containing an XSS payload
+    const createRes = await req("/v1/admin/entries", {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        slug: "hello-edge",
+        type: "post",
+        status: "published",
+        tagSlugs: ["Cloudflare", "Astro"],
+        translations: [
+          {
+            locale: "zh-CN",
+            title: "边缘计算入门",
+            summary: "关于 Cloudflare Workers",
+            contentMd: "# 标题\n\n正文",
+            renderedHtml: '<h1>标题</h1><script>alert("xss")</script><p onclick="evil()">正文</p>',
+            renderMode: "browser-full",
+            renderVersion: 1,
+          },
+          {
+            locale: "en",
+            title: "Hello Edge",
+            summary: "Edge runtime guide",
+            contentMd: "# Intro\n\nEdge guide",
+          },
+        ],
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { id: number; cacheEpoch: number };
+    expect(created.cacheEpoch).toBe(2);
+
+    // Verify XSS stripped and edge fallback applied to en translation
+    const detailRes = await req(`/v1/admin/entries/${created.id}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(detailRes.status).toBe(200);
+    const detail = (await detailRes.json()) as AdminEntryDetailDTO;
+    const zh = detail.translations.find((t) => t.locale === "zh-CN")!;
+    const en = detail.translations.find((t) => t.locale === "en")!;
+    expect(zh.renderedHtml).not.toContain("<script");
+    expect(zh.renderedHtml).not.toContain("onclick");
+    expect(zh.renderMode).toBe("browser-full");
+    expect(en.renderMode).toBe("edge-fallback");
+
+    // Check FTS5 populated for both locales
+    const ftsHits = sqlite
+      .prepare("SELECT locale FROM entries_fts WHERE entries_fts MATCH ?")
+      .all("Cloudflare") as Array<{ locale: string }>;
+    expect(ftsHits).toHaveLength(1);
+    expect(ftsHits[0]?.locale).toBe("zh-CN");
+
+    // Check stale-renders returns the edge-fallback EN translation and patch updates it
+    const staleBody = (await (
+      await req("/v1/admin/entries/stale-renders", {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      })
+    ).json()) as { items: StaleRenderItemDTO[] };
+    expect(staleBody.items).toHaveLength(1);
+    expect(staleBody.items[0]?.locale).toBe("en");
+
+    const patchRenderRes = await req(`/v1/admin/entries/${created.id}/translations/en/render`, {
+      method: "PATCH",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        renderedHtml: "<h1>Intro</h1><p>Pre-rendered</p>",
+        renderVersion: 1,
+        renderMode: "browser-full",
+      }),
+    });
+    expect(patchRenderRes.status).toBe(200);
+
+    // Author cannot edit or view Admin's entry (403)
+    const authorForbidden = await req(`/v1/admin/entries/${created.id}`, {
+      headers: authorHeaders,
+    });
+    expect(authorForbidden.status).toBe(403);
+
+    // Deleting entry cleans FTS5
+    const delRes = await req(`/v1/admin/entries/${created.id}`, {
+      method: "DELETE",
+      headers: adminHeaders,
+    });
+    expect(delRes.status).toBe(200);
+    const ftsAfterDel = sqlite.prepare("SELECT * FROM entries_fts").all();
+    expect(ftsAfterDel).toHaveLength(0);
+  });
+
+  test("uploads image to R2 bucket, serves via /blob/* with nosniff, and deletes cleanly", async () => {
+    const { env, meta, req, adminToken } = await setupPhase3Env();
+    const form = new FormData();
+    form.append(
+      "file",
+      new File([new Uint8Array([137, 80, 78, 71])], "pic.png", { type: "image/png" }),
+    );
+
+    const uploadRes = await req("/v1/admin/media/upload", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: form,
+    });
+    expect(uploadRes.status).toBe(201);
+    const { item } = (await uploadRes.json()) as { item: MediaAssetDTO };
+    expect(item.storageBackend).toBe("r2");
+    expect(item.url.startsWith("/blob/uploads/")).toBe(true);
+
+    const blobRes = await meta.fetch(new Request(`https://rin.example${item.url}`), env);
+    expect(blobRes.status).toBe(200);
+    expect(blobRes.headers.get("Content-Type")).toBe("image/png");
+    expect(blobRes.headers.get("X-Content-Type-Options")).toBe("nosniff");
+
+    const delRes = await req(`/v1/admin/media/${item.id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(delRes.status).toBe(200);
+  });
+});

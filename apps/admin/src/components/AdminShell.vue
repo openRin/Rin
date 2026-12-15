@@ -63,8 +63,8 @@ const isAdminUser = computed(() => props.user.role === "admin");
 
 const navSections = computed(() => [
   { to: "/", label: t("admin.dashboard"), icon: LayoutDashboard, adminOnly: false, ready: true },
-  { to: "/entries", label: t("admin.entries"), icon: FileText, adminOnly: false, ready: false },
-  { to: "/pages", label: t("admin.pages"), icon: FolderKanban, adminOnly: false, ready: false },
+  { to: "/entries", label: t("admin.entries"), icon: FileText, adminOnly: false, ready: true },
+  { to: "/pages", label: t("admin.pages"), icon: FolderKanban, adminOnly: false, ready: true },
   { to: "/moments", label: t("admin.moments"), icon: Sparkles, adminOnly: false, ready: false },
   {
     to: "/comments",
@@ -80,7 +80,7 @@ const navSections = computed(() => [
     adminOnly: true,
     ready: false,
   },
-  { to: "/media", label: t("admin.media"), icon: Image, adminOnly: false, ready: false },
+  { to: "/media", label: t("admin.media"), icon: Image, adminOnly: false, ready: true },
   { to: "/importer", label: "Importer", icon: Upload, adminOnly: true, ready: false },
   { to: "/modules", label: t("admin.modules"), icon: Puzzle, adminOnly: true, ready: true },
   { to: "/themes", label: t("admin.themes"), icon: Palette, adminOnly: true, ready: true },

@@ -1,3 +1,4 @@
 @import "tailwindcss";
+@import "katex/dist/katex.min.css";
 @import "@rin/ui/tokens.css";
 @source "../../../packages/ui/src";

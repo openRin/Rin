@@ -3,6 +3,7 @@ export * from "./entries.ts";
 export * from "./errors.ts";
 export * from "./features.ts";
 export * from "./locales.ts";
+export * from "./media.ts";
 export * from "./roles.ts";
 export * from "./settings.ts";
 export * from "./site.ts";

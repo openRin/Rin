@@ -11,41 +11,123 @@ import {
   RENDER_VERSION,
 } from "./types.ts";
 
+interface CodeBlockSlot {
+  id: string;
+  lang: string;
+  code: string;
+}
+
+interface MathSlot {
+  id: string;
+  expr: string;
+  displayMode: boolean;
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function preprocessMath(
+  markdown: string,
+  hasMathHook: boolean,
+): { source: string; mathSlots: MathSlot[] } {
+  if (!hasMathHook) {
+    return { source: markdown, mathSlots: [] };
+  }
+
+  // Temporarily mask fenced and inline code so $ inside code is never parsed as math
+  const protectedCode: string[] = [];
+  let working = markdown.replace(/```[\s\S]*?```|`[^`\n]+`/g, (match) => {
+    const idx = protectedCode.length;
+    protectedCode.push(match);
+    return `@@RIN_PROTECTED_CODE_${idx}@@`;
+  });
+
+  const mathSlots: MathSlot[] = [];
+
+  working = working.replace(/\$\$([\s\S]+?)\$\$/g, (_, expr: string) => {
+    const id = `RIN_MATH_SLOT_${mathSlots.length}`;
+    mathSlots.push({ id, expr: expr.trim(), displayMode: true });
+    return `\n<div data-rin-math="${id}"></div>\n`;
+  });
+
+  working = working.replace(
+    /(^|[^\\$])\$([^\s$](?:[^$\n]*?[^\s$])?)\$/g,
+    (_, prefix: string, expr: string) => {
+      const id = `RIN_MATH_SLOT_${mathSlots.length}`;
+      mathSlots.push({ id, expr: expr.trim(), displayMode: false });
+      return `${prefix}<span data-rin-math="${id}"></span>`;
+    },
+  );
+
+  working = working.replace(/@@RIN_PROTECTED_CODE_(\d+)@@/g, (_, idxStr: string) => {
+    const idx = Number.parseInt(idxStr, 10);
+    return protectedCode[idx] ?? "";
+  });
+
+  return { source: working, mathSlots };
+}
+
 export async function renderMarkdownBrowser(
   markdown: string,
   options: BrowserMarkdownOptions = {},
 ): Promise<CompiledMarkdownResult> {
+  const { source, mathSlots } = preprocessMath(markdown || "", Boolean(options.renderMath));
+  const codeSlots: CodeBlockSlot[] = [];
+
   const marked = new Marked({
     gfm: true,
     breaks: false,
   });
 
-  if (options.highlightCode || options.renderMermaid) {
-    marked.use({
-      async: true,
-      renderer: {
-        code({ text, lang }) {
-          const language = (lang || "").trim().toLowerCase();
-          if (language === "mermaid" && options.renderMermaid) {
-            return `<div class="rin-mermaid" data-language="mermaid">${text}</div>`;
-          }
-          const escaped = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-          return `<pre data-language="${language || "text"}"><code>${escaped}</code></pre>`;
-        },
+  marked.use({
+    renderer: {
+      code({ text, lang }) {
+        const language = (lang || "").trim().toLowerCase();
+        const id = `RIN_CODE_SLOT_${codeSlots.length}`;
+        codeSlots.push({ id, lang: language, code: text });
+        return `<div data-rin-code="${id}"></div>\n`;
       },
-    });
+    },
+  });
+
+  let rawHtml = (await marked.parse(source, { async: true })) as string;
+
+  for (const slot of mathSlots) {
+    let rendered = escapeHtml(slot.expr);
+    if (options.renderMath) {
+      try {
+        rendered = await options.renderMath(slot.expr, slot.displayMode);
+      } catch {
+        rendered = escapeHtml(slot.expr);
+      }
+    }
+    const marker = slot.displayMode
+      ? `<div data-rin-math="${slot.id}"></div>`
+      : `<span data-rin-math="${slot.id}"></span>`;
+    rawHtml = rawHtml.replace(marker, rendered);
   }
 
-  let rawHtml = await marked.parse(markdown || "", { async: true });
-
-  if (options.renderMermaid) {
-    const mermaidBlockRe = /<div class="rin-mermaid" data-language="mermaid">([\s\S]*?)<\/div>/g;
-    const matches = [...rawHtml.matchAll(mermaidBlockRe)];
-    for (const m of matches) {
-      const diagram = m[1] ?? "";
-      const rendered = await options.renderMermaid(diagram);
-      rawHtml = rawHtml.replace(m[0], `<div class="rin-mermaid">${rendered}</div>`);
+  for (const slot of codeSlots) {
+    let replacement: string;
+    if (slot.lang === "mermaid" && options.renderMermaid) {
+      try {
+        const svg = await options.renderMermaid(slot.code);
+        replacement = `<div class="rin-mermaid" data-language="mermaid">${svg}</div>`;
+      } catch {
+        replacement = `<pre data-language="mermaid"><code>${escapeHtml(slot.code)}</code></pre>`;
+      }
+    } else if (options.highlightCode) {
+      try {
+        replacement = await options.highlightCode(slot.code, slot.lang || "text");
+      } catch {
+        replacement = `<pre data-language="${escapeHtml(slot.lang || "text")}"><code>${escapeHtml(slot.code)}</code></pre>`;
+      }
+    } else {
+      replacement = `<pre data-language="${escapeHtml(slot.lang || "text")}"><code>${escapeHtml(slot.code)}</code></pre>`;
     }
+
+    rawHtml = rawHtml.replace(`<div data-rin-code="${slot.id}"></div>`, replacement);
   }
 
   const sanitized = sanitizeRenderedHtml(rawHtml);

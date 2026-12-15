@@ -4,6 +4,14 @@ import { buildLocalizedPath } from "@rin/i18n";
 import { Hono } from "hono";
 import type { RinEnv } from "../env.ts";
 
+const SAFE_BLOB_MIME_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+  "image/avif",
+]);
+
 function escapeXml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -61,6 +69,34 @@ export function createPublicMetaApp() {
     return c.body(xml, 200, {
       "Content-Type": "application/xml; charset=utf-8",
       "Cache-Control": "public, max-age=600",
+    });
+  });
+
+  app.get("/blob/*", async (c) => {
+    if (!c.env.MEDIA_BUCKET) {
+      return c.text("Not Found", 404);
+    }
+
+    const key = c.req.path.replace(/^\/blob\//, "");
+    if (!key || key.includes("..")) {
+      return c.text("Bad Request", 400);
+    }
+
+    const obj = await c.env.MEDIA_BUCKET.get(key);
+    if (!obj) {
+      return c.text("Not Found", 404);
+    }
+
+    const rawMime = obj.httpMetadata?.contentType ?? "";
+    const contentType = SAFE_BLOB_MIME_TYPES.has(rawMime) ? rawMime : "application/octet-stream";
+
+    return new Response(obj.body, {
+      status: 200,
+      headers: {
+        "Content-Type": contentType,
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "public, max-age=31536000, immutable",
+      },
     });
   });
 

@@ -72,13 +72,36 @@ describe("@rin/markdown", () => {
     expect(extractPlainText("<p>Hi &amp; Bye</p>")).toBe("Hi & Bye");
   });
 
-  test("browser pipeline executes mermaid hook and returns browser-full mode", async () => {
-    const result = await renderMarkdownBrowser("```mermaid\ngraph TD;\nA-->B;\n```", {
+  test("browser pipeline executes mermaid, highlightCode, and math hooks while ignoring $ inside code", async () => {
+    const md = [
+      "Inline `$HOME` stays literal, while $E = mc^2$ renders.",
+      "",
+      "```ts",
+      "const price = '$100';",
+      "```",
+      "",
+      "```mermaid",
+      "graph TD;",
+      "A-->B;",
+      "```",
+    ].join("\n");
+
+    const result = await renderMarkdownBrowser(md, {
+      renderMath: (expr, display) => `<span class="katex" data-display="${display}">${expr}</span>`,
+      highlightCode: (code, lang) =>
+        `<pre class="shiki" data-language="${lang}" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8"><code>${code}</code></pre>`,
       renderMermaid: () => '<svg viewBox="0 0 10 10"><rect width="10" height="10" /></svg>',
     });
 
     expect(result.renderMode).toBe("browser-full");
     expect(result.features.hasMermaid).toBe(true);
+    expect(result.features.hasMath).toBe(true);
+    expect(result.features.hasCode).toBe(true);
+    expect(result.renderedHtml).toContain("<code>$HOME</code>");
+    expect(result.renderedHtml).toContain(
+      '<span class="katex" data-display="false">E = mc^2</span>',
+    );
+    expect(result.renderedHtml).toContain("--shiki-dark: #e1e4e8");
     expect(result.renderedHtml).toContain("<svg");
   });
 });
