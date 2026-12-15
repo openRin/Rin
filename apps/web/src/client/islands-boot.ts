@@ -6,12 +6,25 @@ const islands = {
   Search: () => import("../islands/SearchIsland.vue"),
 } satisfies Record<IslandName, () => Promise<unknown>>;
 
+let toasterMounted = false;
+
+async function ensureToaster(createApp: typeof import("vue")["createApp"]) {
+  if (toasterMounted) return;
+  toasterMounted = true;
+  const { RinToaster } = await import("@rin/ui");
+  const root = document.createElement("div");
+  root.dataset.rinToasterRoot = "";
+  document.body.appendChild(root);
+  createApp(RinToaster).mount(root);
+}
+
 async function mount(el: HTMLElement) {
   const name = el.dataset.rinIsland as IslandName;
   if (el.hasAttribute("data-rin-mounted") || !Object.hasOwn(islands, name)) return;
 
   const props = JSON.parse(el.dataset.props ?? "{}");
   const [{ createApp }, mod] = await Promise.all([import("vue"), islands[name]()]);
+  await ensureToaster(createApp);
   createApp(mod.default, props).mount(el);
   el.dataset.rinMounted = "1";
 }
@@ -42,3 +55,19 @@ for (const el of document.querySelectorAll<HTMLElement>(
     void mount(el);
   }
 }
+
+document.addEventListener("click", (event) => {
+  const target = event.target as HTMLElement | null;
+  const trigger = target?.closest<HTMLElement>(
+    "[data-rin-new-comment], [data-rin-comment-reply-id]",
+  );
+  if (!trigger) return;
+  const commentsIsland = document.querySelector<HTMLElement>(
+    '[data-rin-island="Comments"]:not([data-rin-mounted])',
+  );
+  if (!commentsIsland) return;
+  observer?.unobserve(commentsIsland);
+  void mount(commentsIsland).then(() => {
+    trigger.click();
+  });
+});

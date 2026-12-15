@@ -1,6 +1,6 @@
 import { createApiApp, type RinEnv } from "@rin/server";
 import { Hono } from "hono";
-import { THEME_METADATA_LIST } from "../../rin.config.ts";
+import { COMMUNITY_MODULES, THEME_METADATA_LIST } from "../../rin.config.ts";
 import { invalidateEdgeEpoch } from "../lib/edge-cache.ts";
 import { invalidateIsolateCaches } from "../lib/isolate-cache.ts";
 
@@ -10,7 +10,10 @@ function getApiRouter(): { router: Hono<{ Bindings: RinEnv }>; bootMs: number } 
   if (!apiRouter) {
     const t0 = performance.now();
     const root = new Hono<{ Bindings: RinEnv }>();
-    root.route("/api", createApiApp({ themes: THEME_METADATA_LIST }));
+    root.route(
+      "/api",
+      createApiApp({ themes: THEME_METADATA_LIST, communityModules: COMMUNITY_MODULES }),
+    );
     apiRouter = root;
     return { router: apiRouter, bootMs: Math.round((performance.now() - t0) * 10) / 10 };
   }

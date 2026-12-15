@@ -7,17 +7,18 @@ import {
   type SupportedLocale,
 } from "@rin/contracts";
 import {
-  RinAlert,
   RinBadge,
   RinButton,
   RinCard,
   RinColumn,
+  RinDialog,
   RinEmptyState,
   RinInput,
   RinRow,
   RinSelect,
   type RinSelectOption,
   RinTextarea,
+  toast,
 } from "@rin/ui";
 import { Languages, Pencil, Plus, Send, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
@@ -35,8 +36,6 @@ const items = ref<MomentDTO[]>([]);
 const loading = ref(true);
 const saving = ref(false);
 const aiTranslating = ref(false);
-const errorMsg = ref("");
-const successMsg = ref("");
 
 const defaultLocale = ref<SupportedLocale>("zh-CN");
 const enabledLocales = ref<SupportedLocale[]>([...SUPPORTED_LOCALES]);
@@ -44,6 +43,7 @@ const activeLocale = ref<SupportedLocale>("zh-CN");
 const translateTarget = ref<SupportedLocale>("en");
 
 const editingId = ref<number | null>(null);
+const dialogOpen = ref(false);
 const drafts = ref<MomentLocaleDraft[]>([{ locale: "zh-CN", contentMd: "" }]);
 const mediaUrlsText = ref("");
 
@@ -70,12 +70,11 @@ watch([activeLocale, enabledLocales], syncTranslateTarget, { immediate: true });
 
 async function load() {
   loading.value = true;
-  errorMsg.value = "";
   try {
     const res = await apiClient.listMoments(50, 0);
     items.value = res.items;
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminMoments.loadFailed");
+    toast.error(err instanceof ApiClientError ? err.message : t("adminMoments.loadFailed"));
   } finally {
     loading.value = false;
   }
@@ -102,15 +101,21 @@ function resetForm() {
   syncTranslateTarget();
 }
 
+function openCreateDialog() {
+  resetForm();
+  dialogOpen.value = true;
+}
+
 onMounted(async () => {
   try {
     const bootstrap = await apiClient.getSiteBootstrap();
     defaultLocale.value = bootstrap.site.i18n.defaultLocale;
     enabledLocales.value = bootstrap.site.i18n.enabledLocales;
     resetForm();
+    dialogOpen.value = false;
     await load();
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminMoments.authFailed");
+    toast.error(err instanceof ApiClientError ? err.message : t("adminMoments.authFailed"));
     loading.value = false;
   }
 });
@@ -118,8 +123,6 @@ onMounted(async () => {
 function startEdit(m: MomentDTO) {
   editingId.value = m.id;
   mediaUrlsText.value = m.media.join(", ");
-  successMsg.value = "";
-  errorMsg.value = "";
 
   const defaultContent = m.translations?.[defaultLocale.value]?.contentMd ?? m.contentMd;
   const nextDrafts: MomentLocaleDraft[] = [
@@ -137,20 +140,19 @@ function startEdit(m: MomentDTO) {
   drafts.value = nextDrafts;
   activeLocale.value = defaultLocale.value;
   syncTranslateTarget();
+  dialogOpen.value = true;
 }
 
 async function translateCurrentMoment() {
   const src = currentDraft.value;
   if (!src || !src.contentMd.trim()) {
-    errorMsg.value = t("adminEditor.translateEmpty");
+    toast.error(t("adminEditor.translateEmpty"));
     return;
   }
   const targetLoc = translateTarget.value;
   if (!targetLoc || targetLoc === src.locale) return;
 
   aiTranslating.value = true;
-  errorMsg.value = "";
-  successMsg.value = "";
   try {
     const res = await apiClient.aiTranslate({
       kind: "moment",
@@ -159,7 +161,7 @@ async function translateCurrentMoment() {
       contentMd: src.contentMd,
     });
     if (!res.ok) {
-      errorMsg.value = res.reason ?? t("adminEditor.translateFailed");
+      toast.error(res.reason ?? t("adminEditor.translateFailed"));
       return;
     }
     addDraftLocale(targetLoc);
@@ -167,9 +169,9 @@ async function translateCurrentMoment() {
     if (dest) {
       dest.contentMd = res.contentMd ?? "";
     }
-    successMsg.value = t("adminEditor.translatedNotice");
+    toast.success(t("adminEditor.translatedNotice"));
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminEditor.translateFailed");
+    toast.error(err instanceof ApiClientError ? err.message : t("adminEditor.translateFailed"));
   } finally {
     aiTranslating.value = false;
   }
@@ -181,13 +183,11 @@ async function submit() {
   const fallbackDraft = drafts.value.find((d) => d.contentMd.trim().length > 0);
   const primaryMd = (primaryDraft?.contentMd.trim() || fallbackDraft?.contentMd.trim()) ?? "";
   if (!primaryMd) {
-    errorMsg.value = t("adminEditor.translateEmpty");
+    toast.error(t("adminEditor.translateEmpty"));
     return;
   }
 
   saving.value = true;
-  errorMsg.value = "";
-  successMsg.value = "";
   try {
     const primaryCompiled = await compileMarkdownInBrowser(primaryMd);
     const translations: MomentTranslationsMap = {};
@@ -221,9 +221,10 @@ async function submit() {
       await apiClient.createMoment(payload);
     }
     resetForm();
+    dialogOpen.value = false;
     await load();
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminMoments.saveFailed");
+    toast.error(err instanceof ApiClientError ? err.message : t("adminMoments.saveFailed"));
   } finally {
     saving.value = false;
   }
@@ -243,34 +244,40 @@ function getMomentLocales(m: MomentDTO): SupportedLocale[] {
 
 <template>
   <RinColumn :gap="6">
-    <RinCard variant="elevated" padding="md">
+    <RinRow justify="end">
+      <RinButton size="sm" @click="openCreateDialog">
+        <Plus :size="14" />
+        <span>{{ t("adminMoments.newTitle") }}</span>
+      </RinButton>
+    </RinRow>
+
+    <RinDialog
+      v-model:open="dialogOpen"
+      :title="editingId ? t('adminMoments.editTitle', { id: editingId }) : t('adminMoments.newTitle')"
+      size="lg"
+    >
       <form @submit.prevent="submit">
         <RinColumn :gap="3">
-          <RinRow :gap="2" align="center" justify="between" wrap>
-            <span class="rin-text" data-size="xs" data-weight="semibold">
-              {{ editingId ? t("adminMoments.editTitle", { id: editingId }) : t("adminMoments.newTitle") }}
-            </span>
-            <RinRow v-if="translateTargetOptions.length > 0" :gap="2" align="center">
-              <div class="admin-select-target">
-                <RinSelect
-                  id="m-translate-target"
-                  size="sm"
-                  :model-value="translateTarget"
-                  :options="translateTargetOptions"
-                  @update:model-value="translateTarget = $event as SupportedLocale"
-                />
-              </div>
-              <RinButton
-                type="button"
-                variant="secondary"
+          <RinRow v-if="translateTargetOptions.length > 0" :gap="2" align="center" justify="end">
+            <div class="admin-select-target">
+              <RinSelect
+                id="m-translate-target"
                 size="sm"
-                :disabled="aiTranslating || saving"
-                @click="translateCurrentMoment"
-              >
-                <Languages width="14" height="14" />
-                <span>{{ aiTranslating ? t("adminEditor.translating") : t("adminEditor.aiTranslate") }}</span>
-              </RinButton>
-            </RinRow>
+                :model-value="translateTarget"
+                :options="translateTargetOptions"
+                @update:model-value="translateTarget = $event as SupportedLocale"
+              />
+            </div>
+            <RinButton
+              type="button"
+              variant="secondary"
+              size="sm"
+              :disabled="aiTranslating || saving"
+              @click="translateCurrentMoment"
+            >
+              <Languages :size="14" />
+              <span>{{ aiTranslating ? t("adminEditor.translating") : t("adminEditor.aiTranslate") }}</span>
+            </RinButton>
           </RinRow>
 
           <RinRow :gap="2" align="center" wrap>
@@ -285,8 +292,7 @@ function getMomentLocales(m: MomentDTO): SupportedLocale[] {
               <span>{{ LOCALE_LABELS[draft.locale] }}</span>
               <Trash2
                 v-if="drafts.length > 1 && draft.locale !== defaultLocale"
-                width="12"
-                height="12"
+                :size="12"
                 style="opacity: 0.6;"
                 @click.stop="removeDraftLocale(draft.locale)"
               />
@@ -300,7 +306,7 @@ function getMomentLocales(m: MomentDTO): SupportedLocale[] {
               style="border-style: dashed;"
               @click="addDraftLocale(loc)"
             >
-              <Plus width="12" height="12" />
+              <Plus :size="12" />
               <span>{{ LOCALE_LABELS[loc] }}</span>
             </button>
           </RinRow>
@@ -308,11 +314,9 @@ function getMomentLocales(m: MomentDTO): SupportedLocale[] {
           <RinTextarea
             v-if="currentDraft"
             v-model="currentDraft.contentMd"
-            :rows="3"
+            :rows="4"
             :placeholder="t('adminMoments.placeholder')"
           />
-
-          <RinAlert v-if="successMsg" tone="success">{{ successMsg }}</RinAlert>
 
           <RinInput
             v-model="mediaUrlsText"
@@ -320,19 +324,17 @@ function getMomentLocales(m: MomentDTO): SupportedLocale[] {
             placeholder="https://example.com/a.jpg"
           />
           <RinRow :gap="2" align="center" justify="end">
-            <RinButton v-if="editingId" type="button" variant="secondary" size="sm" @click="resetForm">
+            <RinButton type="button" variant="secondary" size="sm" @click="dialogOpen = false">
               {{ t("common.cancel") }}
             </RinButton>
             <RinButton type="submit" size="sm" :disabled="saving">
-              <Send width="14" height="14" />
+              <Send :size="14" />
               <span>{{ editingId ? t("adminMoments.update") : t("adminMoments.publish") }}</span>
             </RinButton>
           </RinRow>
         </RinColumn>
       </form>
-    </RinCard>
-
-    <RinAlert v-if="errorMsg" tone="error">{{ errorMsg }}</RinAlert>
+    </RinDialog>
 
     <div v-if="loading" class="admin-loading">{{ t("common.loading") }}</div>
     <RinEmptyState v-else-if="items.length === 0" :title="t('adminMoments.empty')" />
@@ -351,10 +353,10 @@ function getMomentLocales(m: MomentDTO): SupportedLocale[] {
           </RinColumn>
           <RinRow :gap="1" align="center" style="flex-shrink: 0;">
             <RinButton size="sm" variant="ghost" :title="t('common.edit')" @click="startEdit(m)">
-              <Pencil width="14" height="14" />
+              <Pencil :size="14" />
             </RinButton>
             <RinButton size="sm" variant="ghost" :title="t('common.delete')" @click="remove(m.id)">
-              <Trash2 width="14" height="14" class="rin-text" data-tone="danger" />
+              <Trash2 :size="14" class="rin-text" data-tone="danger" />
             </RinButton>
           </RinRow>
         </RinRow>

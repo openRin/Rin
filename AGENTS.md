@@ -9,17 +9,17 @@ Rin is a modular, edge-first blogging platform built on **Hono JSX**, **Vue 3**,
 bun run dev                    # Start unified Vite + Wrangler Worker dev server (apps/web)
 bun run dev:admin              # Start standalone Admin SPA Vite dev server (apps/admin)
 
-# Building
-bun run build                  # Build Admin (embedded /admin/), build Web Worker, and assemble assets
+# Building & Plugins
+bun run plugins:sync           # Fetch & generate RIN_PLUGINS community themes/modules
+bun run build                  # Sync plugins, build Admin (/admin/), build Web Worker, and assemble assets
 bun run build:web              # Build apps/web Worker only
 bun run build:admin            # Build apps/admin (embedded base /admin/)
-bun run build:admin:standalone # Build apps/admin for detached root deployment (RIN_ADMIN_BASE=/)
 
 # Quality & Verification
-bun run check                  # Run TypeScript / vue-tsc checks across workspace (turbo)
+bun run check                  # Run TypeScript 7 + @vue/content-mapper checks across workspace (turbo)
 bun run lint                   # Run Biome lint + format checks
 bun run lint:fix               # Auto-fix formatting and safe lint issues with Biome
-bun run test                   # Run Bun unit tests across packages
+bun run test                   # Run Bun unit tests across packages, web, and scripts
 
 # Database & Deployment
 bun run db:generate            # Generate Drizzle SQL migrations in packages/db
@@ -35,14 +35,14 @@ Dependencies flow strictly downward in this DAG:
    - Must NEVER import from `@rin/core`, `@rin/server`, `@rin/theme-*`, or `apps/*`.
    - `@rin/ui` must remain app-agnostic (no `vue-router`, no API client, no business logic).
 2. `@rin/core`, `@rin/theme-sdk`
-   - `@rin/core` orchestrates RBAC, FeatureRegistry, batch readers, and HTTP/Direct data providers.
+   - `@rin/core` orchestrates RBAC, FeatureRegistry, batch readers, D1 read sessions, and HTTP/Direct data providers.
    - `@rin/theme-sdk` defines `RinTheme` contracts and ViewModels without importing `@rin/db` or `cloudflare:workers`.
 3. `@rin/theme-classic`, `@rin/theme-shiue`, `@rin/server`
    - Themes only consume `@rin/theme-sdk`, `@rin/ui`, `@rin/i18n`, and `@rin/contracts`. Themes MUST NEVER query D1 or read `cloudflare:workers` bindings directly.
-   - `@rin/server` defines Hono API routes, Valibot request validation, WebCrypto auth, and runtime handlers.
+   - `@rin/server` defines Hono API routes, Valibot request validation, WebCrypto auth, dynamic R2/S3 storage, Turnstile verification, `.zip` backup/import, and runtime handlers.
 4. `apps/web`, `apps/admin`
-   - `apps/web` wires lazy Hono API + Workers-native Hono JSX SSR + registered themes + minimal Vue 3 Islands + zero-Vue prose/analytics enhancer + optional embedded Admin assets.
-   - `apps/admin` communicates exclusively over HTTP (`@rin/contracts` + `VITE_API_BASE`).
+   - `apps/web` wires lazy Hono API + Workers-native Hono JSX SSR + built-in & build-time community themes/modules (`src/generated/plugins.ts`) + minimal Vue 3 Islands + zero-Vue prose/analytics enhancer + embedded Admin assets (`/admin/`).
+   - `apps/admin` communicates exclusively over HTTP (`@rin/contracts`).
 
 ## Engineering & Code Hygiene Guardrails
 
@@ -50,15 +50,16 @@ Dependencies flow strictly downward in this DAG:
 - **No `.mjs` Source Files**: Use `.ts` or `.js` exclusively for source and config modules.
 - **Vue 3 Only (No React)**: All UI primitives, Islands, and Admin views use Vue 3 `<script setup lang="ts">` with explicit `defineProps<...>()` and `defineEmits<...>()` TypeScript types. Never add React dependencies.
 - **Pure Less Styling (No Tailwind CSS)**: All stylesheets use `.less` with shared CSS variables from `@rin/ui/styles/tokens.less`. Never re-introduce Tailwind CSS or utility-class soup.
-- **Layout & UI Primitives (No Raw Layout `<div>`s)**: Compose `@rin/theme-sdk` primitives (`Column`, `Row`, `Grid`, `Masonry`, `Container`, `Surface`, `Text`, `Avatar`, `Badge`, `Spacer`) in Hono JSX SSR/themes and `@rin/ui` primitives (`RinColumn`, `RinRow`, `RinGrid`, `RinMasonry`, `RinContainer`, `RinCard`, `RinAlert`, `RinTextarea`, `RinInput`, `RinButton`, `RinBadge`, `RinEmptyState`) in Vue instead of raw flex/grid `<div>`s.
-- **Tree-Shaken Icon Library Only (No Hand-Written `<svg>` Icons)**: Use `lucide-vue-next` in Vue and `<Icon icon={...} />` from `@rin/theme-sdk` with `lucide` named imports in Hono JSX SSR.
+- **Layout & UI Primitives (No Raw Layout `<div>`s)**: Compose `@rin/theme-sdk` primitives (`Column`, `Row`, `Grid`, `Masonry`, `Container`, `Surface`, `Text`, `Avatar`, `Badge`, `Spacer`) in Hono JSX SSR/themes and `@rin/ui` primitives (`RinColumn`, `RinRow`, `RinGrid`, `RinMasonry`, `RinContainer`, `RinCard`, `RinDialog`, `RinPopover`, `RinFileUpload`, `RinTextarea`, `RinInput`, `RinButton`, `RinBadge`, `RinEmptyState`, `RinToaster`, `RinTurnstile`) in Vue instead of raw flex/grid `<div>`s.
+- **Zero-CLS Feedback & Modal Forms**: Use `toast` (`RinToaster`) for all one-time events (never layout-shifting inline alerts), and use `RinDialog` / `RinPopover` for forms rather than toggling inline DOM blocks.
+- **Tree-Shaken Icon Library Only (No Hand-Written `<svg>` Icons)**: Use `lucide-vue-next` (always pass `:size="N"`, not `width`/`height`) in Vue and `<Icon icon={...} />` from `@rin/theme-sdk` with `lucide` named imports in Hono JSX SSR.
 - **Declarative Routing & Page Registry**: Keep Worker routing declarative via `apps/web/src/lib/router.ts` and SSR dispatch via `apps/web/src/ssr/page-registry.tsx`.
-- **Custom Form Controls**: Use `RinSelect` and `RinCheckbox` from `@rin/ui` instead of native `<select>` or `<input type="checkbox">`.
+- **Custom Form Controls**: Use `RinSelect`, `RinCheckbox`, and `RinFileUpload` from `@rin/ui` instead of native `<select>`, `<input type="checkbox">`, or `<input type="file">`.
 - **Strict TypeScript**: `strict: true` everywhere. Avoid `any`; validate all external inputs and request bodies with `valibot` schemas from `@rin/contracts`.
 - **Cloudflare `workerd` & Free Tier Discipline**:
-  - Minimum required bindings are strictly **Worker + D1 (`DB`)**. Never make KV, Images, R2, or Queues mandatory.
+  - Minimum required bindings are strictly **Worker + D1 (`DB`)**. Never make KV, Images, R2, or Queues mandatory. Dynamic Dashboard R2 bindings are auto-detected via `resolveR2Bucket`.
   - Keep `apps/web/src/worker.ts` ultra-lightweight so PoP cache hits avoid booting heavy SSR/API chunks.
-  - Never import Node-only runtime APIs (`node:fs`, `node:child_process`, native addons) into Worker-bundled code (`packages/core`, `packages/server`, `packages/markdown/edge`, `apps/web/src`). `bun:sqlite` is permitted only inside `**/__tests__/**`.
+  - Never import Node-only runtime APIs (`node:fs`, `node:child_process`, native addons) into Worker-bundled code (`packages/core`, `packages/server`, `packages/markdown/edge`, `apps/web/src`). `bun:sqlite` is permitted only inside `**/__tests__/**`, and `scripts/*` build-time tools run under Bun.
   - Use WebCrypto (`crypto.subtle`) for hashing, HMAC tokens, and password verification.
 - **No Unsanitized HTML**: All user/editor HTML or SVG stored or rendered must pass through `sanitizeRenderedHtml` in `@rin/markdown/edge`.
 - **Conventional Commits**: Use conventional commit prefixes (`feat:`, `fix:`, `chore:`, `docs:`, `refactor:`, `test:`).

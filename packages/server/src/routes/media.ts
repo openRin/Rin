@@ -6,7 +6,7 @@ import { Hono } from "hono";
 import type { ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";
 import { requirePermission } from "../middleware/auth.ts";
-import { signAndFetchS3 } from "../storage.ts";
+import { encodeStorageKey, joinStorageKey, resolveR2Bucket, signAndFetchS3 } from "../storage.ts";
 import type { StoredStorageConfig } from "./admin-settings.ts";
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
@@ -74,29 +74,35 @@ export function createMediaRoutes() {
     const now = new Date();
     const yyyy = now.getUTCFullYear();
     const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
-    const key = `uploads/${yyyy}/${mm}/${crypto.randomUUID()}.${ext}`;
+    const s3Cfg = await readSetting<StoredStorageConfig>(c.get("db"), SETTING_KEYS.STORAGE_S3, {
+      s3Endpoint: "",
+      s3Bucket: "",
+      s3Region: "auto",
+      s3AccessHost: "",
+      s3AccessKeyId: "",
+      s3ForcePathStyle: false,
+      s3Folder: "",
+      s3SecretAccessKey: "",
+    });
+    const key = joinStorageKey(
+      s3Cfg.s3Folder ?? "",
+      `uploads/${yyyy}/${mm}/${crypto.randomUUID()}.${ext}`,
+    );
     const bytes = new Uint8Array(await file.arrayBuffer());
 
     let url = "";
     let backend: "r2" | "s3" = "r2";
+    const r2 = resolveR2Bucket(c.env);
 
-    if (c.env.MEDIA_BUCKET) {
-      await c.env.MEDIA_BUCKET.put(key, bytes, {
+    if (r2) {
+      await r2.bucket.put(key, bytes, {
         httpMetadata: { contentType: file.type },
       });
-      url = `/blob/${key}`;
+      const accessHost = s3Cfg.s3AccessHost.trim().replace(/\/+$/, "");
+      const encodedKey = encodeStorageKey(key);
+      url = accessHost ? `${accessHost}/${encodedKey}` : `/blob/${encodedKey}`;
       backend = "r2";
     } else {
-      const s3Cfg = await readSetting<StoredStorageConfig>(c.get("db"), SETTING_KEYS.STORAGE_S3, {
-        s3Endpoint: "",
-        s3Bucket: "",
-        s3Region: "auto",
-        s3AccessHost: "",
-        s3AccessKeyId: "",
-        s3ForcePathStyle: false,
-        s3SecretAccessKey: "",
-      });
-
       if (
         !s3Cfg.s3Endpoint ||
         !s3Cfg.s3Bucket ||
@@ -106,7 +112,7 @@ export function createMediaRoutes() {
         throw new AppError(
           "BAD_REQUEST",
           400,
-          "No media storage configured: bind R2 (MEDIA_BUCKET) or configure S3 in Settings",
+          "No media storage configured: bind R2 in Cloudflare Dashboard or configure S3 in Settings",
         );
       }
 
@@ -149,8 +155,9 @@ export function createMediaRoutes() {
       throw new AppError("FORBIDDEN", 403, "Cannot delete another user's media asset");
     }
 
-    if (asset.storageBackend === "r2" && c.env.MEDIA_BUCKET) {
-      await c.env.MEDIA_BUCKET.delete(asset.key).catch(() => {});
+    const r2 = resolveR2Bucket(c.env);
+    if (asset.storageBackend === "r2" && r2) {
+      await r2.bucket.delete(asset.key).catch(() => {});
     } else if (asset.storageBackend === "s3") {
       const s3Cfg = await readSetting<StoredStorageConfig | null>(
         db,

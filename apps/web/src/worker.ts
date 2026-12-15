@@ -37,7 +37,7 @@ async function serveEmbeddedAdmin({ request, url, env }: WorkerContext): Promise
 
   const directAsset = await env.ASSETS.fetch(request);
   if (directAsset.status !== 404) {
-    if (url.pathname.startsWith("/admin/assets/") || url.pathname === "/admin/favicon.svg") {
+    if (url.pathname.startsWith("/admin/assets/") || url.pathname === "/admin/favicon.png") {
       return withImmutableHeader(directAsset);
     }
     return directAsset;
@@ -98,7 +98,7 @@ async function handleStaticAsset({
     if (asset.status !== 404) {
       if (
         pathname.startsWith("/assets/") ||
-        pathname === "/favicon.svg" ||
+        pathname === "/favicon.png" ||
         pathname === "/favicon.ico"
       ) {
         return withImmutableHeader(asset);

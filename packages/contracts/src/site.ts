@@ -13,6 +13,7 @@ export interface PublicSiteConfig {
   modules: ModuleStateMap;
   cacheEpoch: number;
   pageSize: number;
+  turnstileSiteKey?: string;
 }
 
 export interface SiteBootstrapResponse {

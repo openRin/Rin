@@ -66,8 +66,8 @@ export const dynamicCorsMiddleware: MiddlewareHandler<ServerEnv> = async (c, nex
         "Access-Control-Allow-Origin": origin,
         "Access-Control-Allow-Credentials": "true",
         "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type, Authorization",
-        "Access-Control-Expose-Headers": "Server-Timing",
+        "Access-Control-Allow-Headers": "Content-Type, Authorization, X-D1-Bookmark",
+        "Access-Control-Expose-Headers": "Server-Timing, X-D1-Bookmark",
         "Access-Control-Max-Age": "86400",
         Vary: "Origin",
       },
@@ -79,7 +79,7 @@ export const dynamicCorsMiddleware: MiddlewareHandler<ServerEnv> = async (c, nex
   if (allowed) {
     c.header("Access-Control-Allow-Origin", origin);
     c.header("Access-Control-Allow-Credentials", "true");
-    c.header("Access-Control-Expose-Headers", "Server-Timing");
+    c.header("Access-Control-Expose-Headers", "Server-Timing, X-D1-Bookmark");
     c.header("Vary", "Origin");
   }
 };

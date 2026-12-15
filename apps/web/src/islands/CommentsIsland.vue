@@ -1,39 +1,47 @@
 <script setup lang="ts">
-import type { CommentDTO, SupportedLocale } from "@rin/contracts";
+import type { AuthMeResponse, CommentDTO, SupportedLocale, UserDTO } from "@rin/contracts";
 import { createTranslator } from "@rin/i18n";
 import {
-  RinAlert,
   RinBadge,
   RinButton,
   RinCard,
   RinColumn,
+  RinDialog,
   RinGrid,
   RinInput,
   RinRow,
   RinTextarea,
+  RinTurnstile,
+  toast,
 } from "@rin/ui";
+import { Reply, Send } from "lucide-vue-next";
 import { onMounted, onUnmounted, ref, watch } from "vue";
+
+interface NewCommentItem extends CommentDTO {
+  replyToName?: string;
+}
 
 const props = defineProps<{
   entryId: number;
   locale: SupportedLocale;
+  turnstileSiteKey?: string;
 }>();
 
 const t = createTranslator(props.locale);
 
+const dialogOpen = ref(false);
 const submitting = ref(false);
-const errorMsg = ref("");
-const statusMsg = ref("");
+const currentUser = ref<UserDTO | null>(null);
+const authChecked = ref(false);
 
 const guestName = ref("");
 const guestEmail = ref("");
 const guestWebsite = ref("");
 const content = ref("");
 const replyTo = ref<{ id: number; authorName: string } | null>(null);
-const newComments = ref<CommentDTO[]>([]);
-
-const formRef = ref<HTMLFormElement | null>(null);
-const textareaWrapRef = ref<HTMLElement | null>(null);
+const turnstileToken = ref("");
+const turnstileResetKey = ref(0);
+const newComments = ref<NewCommentItem[]>([]);
 
 const draftKey = `rin-comment-draft-${props.entryId}`;
 
@@ -55,21 +63,45 @@ function saveDraft() {
   }
 }
 
-function handleStaticReplyClick(event: Event) {
-  const target = event.target as HTMLElement | null;
-  const trigger = target?.closest<HTMLElement>("[data-rin-comment-reply-id]");
-  if (!trigger) return;
+async function checkSessionOnce() {
+  if (authChecked.value) return;
+  authChecked.value = true;
+  try {
+    const res = await fetch("/api/v1/auth/me", { credentials: "include" });
+    if (res.ok) {
+      const data = (await res.json()) as AuthMeResponse;
+      currentUser.value = data.user;
+    }
+  } catch {
+    // Guest visitor
+  }
+}
 
-  const rawId = trigger.dataset.rinCommentReplyId;
+function openDialog(targetReply: { id: number; authorName: string } | null = null) {
+  replyTo.value = targetReply;
+  dialogOpen.value = true;
+  void checkSessionOnce();
+}
+
+function handleDocumentClick(event: Event) {
+  const target = event.target as HTMLElement | null;
+  if (!target) return;
+
+  if (target.closest("[data-rin-new-comment]")) {
+    openDialog(null);
+    return;
+  }
+
+  const replyTrigger = target.closest<HTMLElement>("[data-rin-comment-reply-id]");
+  if (!replyTrigger) return;
+  const rawId = replyTrigger.dataset.rinCommentReplyId;
   const parsedId = rawId ? Number.parseInt(rawId, 10) : Number.NaN;
   if (!Number.isFinite(parsedId)) return;
 
-  replyTo.value = {
+  openDialog({
     id: parsedId,
-    authorName: trigger.dataset.rinCommentReplyName ?? "",
-  };
-  formRef.value?.scrollIntoView({ behavior: "smooth", block: "center" });
-  textareaWrapRef.value?.querySelector("textarea")?.focus();
+    authorName: replyTrigger.dataset.rinCommentReplyName ?? "",
+  });
 }
 
 onMounted(() => {
@@ -85,33 +117,33 @@ onMounted(() => {
   } catch {
     // Ignore corrupted draft data
   }
-  document.addEventListener("click", handleStaticReplyClick);
+  document.addEventListener("click", handleDocumentClick);
 });
 
 onUnmounted(() => {
-  document.removeEventListener("click", handleStaticReplyClick);
+  document.removeEventListener("click", handleDocumentClick);
 });
 
 watch([guestName, guestEmail, guestWebsite, content], saveDraft);
 
 async function submitComment() {
-  errorMsg.value = "";
-  statusMsg.value = "";
   if (!content.value.trim()) return;
 
   submitting.value = true;
   try {
+    const activeReply = replyTo.value;
     const res = await fetch("/api/v1/comments", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
       body: JSON.stringify({
         entryId: props.entryId,
-        parentId: replyTo.value?.id ?? null,
+        parentId: activeReply?.id ?? null,
         guestName: guestName.value.trim(),
         guestEmail: guestEmail.value.trim(),
         guestWebsite: guestWebsite.value.trim(),
         content: content.value.trim(),
+        turnstileToken: turnstileToken.value,
       }),
     });
 
@@ -121,12 +153,16 @@ async function submitComment() {
     };
 
     if (!res.ok) {
-      errorMsg.value = data.error?.message ?? t("common.error");
+      toast.error(data.error?.message ?? t("common.error"));
+      turnstileResetKey.value += 1;
       return;
     }
 
     content.value = "";
     replyTo.value = null;
+    turnstileResetKey.value += 1;
+    dialogOpen.value = false;
+
     try {
       localStorage.removeItem(draftKey);
     } catch {
@@ -134,10 +170,13 @@ async function submitComment() {
     }
 
     if (data.comment?.status === "pending") {
-      statusMsg.value = t("comments.pendingNotice");
+      toast.info(t("comments.pendingNotice"));
     } else if (data.comment) {
-      statusMsg.value = t("comments.approvedNotice");
-      newComments.value.push(data.comment);
+      toast.success(t("comments.approvedNotice"));
+      newComments.value.push({
+        ...data.comment,
+        replyToName: activeReply?.authorName,
+      });
 
       const emptyNode = document.querySelector<HTMLElement>("[data-rin-comments-empty]");
       if (emptyNode) {
@@ -150,7 +189,8 @@ async function submitComment() {
       }
     }
   } catch (err) {
-    errorMsg.value = err instanceof Error ? err.message : t("common.error");
+    toast.error(err instanceof Error ? err.message : t("common.error"));
+    turnstileResetKey.value += 1;
   } finally {
     submitting.value = false;
   }
@@ -158,70 +198,113 @@ async function submitComment() {
 </script>
 
 <template>
-  <RinColumn :gap="4" class="rin-comment-form">
-    <RinCard variant="flat" padding="md">
-      <form ref="formRef" @submit.prevent="submitComment">
+  <div class="rin-comment-island">
+    <RinDialog
+      v-model:open="dialogOpen"
+      :title="replyTo ? t('comments.replyingTo', { name: replyTo.authorName }) : t('comments.write')"
+      size="md"
+    >
+      <form @submit.prevent="submitComment">
         <RinColumn :gap="3">
-          <RinRow v-if="replyTo" :gap="2" align="center" justify="between" class="rin-comment-reply-banner">
-            <span>{{ t("comments.replyingTo", { name: replyTo.authorName }) }}</span>
-            <button type="button" class="rin-comment-cancel-reply" @click="replyTo = null">
-              {{ t("comments.cancelReply") }}
-            </button>
+          <RinRow v-if="currentUser" :gap="2" align="center" justify="between" class="rin-comment-user-pill">
+            <RinRow :gap="2" align="center">
+              <span class="rin-avatar" data-size="sm">
+                <img v-if="currentUser.avatarUrl" :src="currentUser.avatarUrl" :alt="currentUser.displayName" />
+                <span v-else>{{ (currentUser.displayName || currentUser.username).slice(0, 1).toUpperCase() }}</span>
+              </span>
+              <span class="rin-text" data-size="xs" data-weight="medium">{{ currentUser.displayName }}</span>
+              <RinBadge tone="accent">{{ t("comments.authorBadge") }}</RinBadge>
+            </RinRow>
+            <span class="rin-text" data-size="xs" data-tone="muted">{{ currentUser.email || `@${currentUser.username}` }}</span>
           </RinRow>
 
-          <RinGrid :cols="3" :gap="3">
-            <RinInput v-model="guestName" :placeholder="t('comments.nameLabel')" />
-            <RinInput v-model="guestEmail" type="email" :placeholder="t('comments.emailLabel')" />
-            <RinInput v-model="guestWebsite" type="url" :placeholder="t('comments.websiteLabel')" />
-          </RinGrid>
+          <template v-else>
+            <RinGrid :cols="2" :gap="3">
+              <RinInput v-model="guestName" :label="t('comments.nameLabel')" required />
+              <RinInput v-model="guestEmail" type="email" :label="t('comments.emailLabel')" />
+            </RinGrid>
+            <RinInput v-model="guestWebsite" type="url" :label="t('comments.websiteLabel')" placeholder="https://" />
+          </template>
 
-          <div ref="textareaWrapRef">
-            <RinTextarea
-              v-model="content"
-              :rows="3"
-              required
-              :placeholder="t('comments.contentPlaceholder')"
-            />
-          </div>
+          <RinTextarea
+            v-model="content"
+            :rows="4"
+            required
+            :placeholder="t('comments.contentPlaceholder')"
+          />
 
-          <RinAlert v-if="errorMsg" tone="error">{{ errorMsg }}</RinAlert>
-          <RinAlert v-if="statusMsg" tone="success">{{ statusMsg }}</RinAlert>
+          <RinTurnstile
+            v-if="turnstileSiteKey && currentUser?.role !== 'admin'"
+            v-model="turnstileToken"
+            :site-key="turnstileSiteKey"
+            :reset-key="turnstileResetKey"
+          />
 
-          <RinRow justify="end">
+          <RinRow :gap="2" justify="end">
+            <RinButton type="button" variant="secondary" size="sm" @click="dialogOpen = false">
+              {{ t("common.cancel") }}
+            </RinButton>
             <RinButton type="submit" size="sm" :disabled="submitting">
-              {{ submitting ? t("comments.submitting") : t("comments.submit") }}
+              <Send :size="14" />
+              <span>{{ submitting ? t("comments.submitting") : t("comments.submit") }}</span>
             </RinButton>
           </RinRow>
         </RinColumn>
       </form>
-    </RinCard>
+    </RinDialog>
 
-    <RinColumn v-if="newComments.length > 0" :gap="3">
-      <RinCard v-for="item in newComments" :key="item.id" variant="elevated" padding="md">
+    <RinColumn v-if="newComments.length > 0" :gap="3" style="margin-bottom: 0.5rem;">
+      <RinCard v-for="item in newComments" :key="item.id" variant="bordered" padding="sm">
         <RinColumn :gap="2">
-          <RinRow :gap="2" align="center" justify="between">
-            <RinRow :gap="2" align="center" class="rin-text" data-size="xs" data-weight="medium">
-              <a
-                v-if="item.authorWebsite"
-                :href="item.authorWebsite"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="rin-comment-author-link"
-              >
-                {{ item.authorName }}
-              </a>
-              <span v-else>{{ item.authorName }}</span>
-              <RinBadge v-if="item.isRegisteredUser" tone="accent">{{ t("comments.authorBadge") }}</RinBadge>
+          <RinRow :gap="2" align="center" justify="between" wrap>
+            <RinRow :gap="2" align="center">
+              <span class="rin-avatar" data-size="sm">
+                <img v-if="item.authorAvatar" :src="item.authorAvatar" :alt="item.authorName" />
+                <span v-else>{{ item.authorName.slice(0, 1).toUpperCase() }}</span>
+              </span>
+              <RinRow :gap="2" align="center" class="rin-text" data-size="xs" data-weight="medium">
+                <a
+                  v-if="item.authorWebsite"
+                  :href="item.authorWebsite"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="rin-comment-author-link"
+                >
+                  {{ item.authorName }}
+                </a>
+                <span v-else>{{ item.authorName }}</span>
+                <RinBadge v-if="item.isRegisteredUser" tone="accent">{{ t("comments.authorBadge") }}</RinBadge>
+              </RinRow>
             </RinRow>
-            <time class="rin-text" data-size="xs" data-tone="muted">
-              {{ item.createdAt.slice(0, 16).replace("T", " ") }}
-            </time>
+
+            <RinRow :gap="3" align="center">
+              <time class="rin-text" data-size="xs" data-tone="muted">
+                {{ item.createdAt.slice(0, 16).replace("T", " ") }}
+              </time>
+              <button
+                type="button"
+                class="rin-comment-reply-btn"
+                @click="openDialog({ id: item.id, authorName: item.authorName })"
+              >
+                <Reply :size="12" />
+                <span class="rin-text" data-size="xs" data-tone="muted">{{ t("comments.reply") }}</span>
+              </button>
+            </RinRow>
           </RinRow>
-          <p class="rin-text" data-size="sm" style="white-space: pre-wrap; word-break: break-word;">
+
+          <a
+            v-if="item.replyToName && item.parentId"
+            :href="`#comment-${item.parentId}`"
+            class="rin-comment-parent-link"
+          >
+            {{ t("comments.replyingTo", { name: item.replyToName }) }}
+          </a>
+
+          <p class="rin-text rin-comment-body" data-size="sm">
             {{ item.content }}
           </p>
         </RinColumn>
       </RinCard>
     </RinColumn>
-  </RinColumn>
+  </div>
 </template>

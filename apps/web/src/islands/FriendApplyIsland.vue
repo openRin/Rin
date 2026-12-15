@@ -1,44 +1,55 @@
 <script setup lang="ts">
 import type { FriendDTO, SupportedLocale } from "@rin/contracts";
 import { createTranslator } from "@rin/i18n";
-import { RinAlert, RinButton, RinCard, RinColumn, RinGrid, RinInput, RinRow } from "@rin/ui";
+import {
+  RinButton,
+  RinColumn,
+  RinDialog,
+  RinGrid,
+  RinInput,
+  RinRow,
+  RinTurnstile,
+  toast,
+} from "@rin/ui";
 import { ref } from "vue";
 
 const props = defineProps<{
   locale: SupportedLocale;
+  turnstileSiteKey?: string;
 }>();
 
 const t = createTranslator(props.locale);
 const open = ref(false);
 const submitting = ref(false);
-const errorMsg = ref("");
-const successMsg = ref("");
 
 const name = ref("");
 const siteUrl = ref("");
 const avatarUrl = ref("");
 const rssUrl = ref("");
 const description = ref("");
+const turnstileToken = ref("");
+const turnstileResetKey = ref(0);
 
 async function submitApplication() {
-  errorMsg.value = "";
-  successMsg.value = "";
   submitting.value = true;
   try {
     const res = await fetch("/api/v1/friends/apply", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      credentials: "include",
       body: JSON.stringify({
         name: name.value.trim(),
         siteUrl: siteUrl.value.trim(),
         avatarUrl: avatarUrl.value.trim(),
         rssUrl: rssUrl.value.trim() || null,
         description: description.value.trim(),
+        turnstileToken: turnstileToken.value,
       }),
     });
     const data = (await res.json()) as { friend?: FriendDTO; error?: { message?: string } };
     if (!res.ok) {
-      errorMsg.value = data.error?.message ?? t("common.error");
+      toast.error(data.error?.message ?? t("common.error"));
+      turnstileResetKey.value += 1;
       return;
     }
     name.value = "";
@@ -46,10 +57,14 @@ async function submitApplication() {
     avatarUrl.value = "";
     rssUrl.value = "";
     description.value = "";
-    successMsg.value =
-      data.friend?.status === "approved" ? t("friends.applyApproved") : t("friends.applySuccess");
+    turnstileResetKey.value += 1;
+    open.value = false;
+    toast.success(
+      data.friend?.status === "approved" ? t("friends.applyApproved") : t("friends.applySuccess"),
+    );
   } catch (err) {
-    errorMsg.value = err instanceof Error ? err.message : t("common.error");
+    toast.error(err instanceof Error ? err.message : t("common.error"));
+    turnstileResetKey.value += 1;
   } finally {
     submitting.value = false;
   }
@@ -58,14 +73,13 @@ async function submitApplication() {
 
 <template>
   <RinColumn :gap="4" align="start" class="rin-friend-apply">
-    <RinButton variant="secondary" size="sm" @click="open = !open">
+    <RinButton variant="secondary" size="sm" @click="open = true">
       {{ t("friends.applyToggle") }}
     </RinButton>
 
-    <RinCard v-if="open" variant="elevated" padding="md" style="width: 100%;">
+    <RinDialog v-model:open="open" :title="t('friends.applyTitle')" size="md">
       <form @submit.prevent="submitApplication">
         <RinColumn :gap="3">
-          <h2 class="rin-text" data-size="sm" data-weight="semibold">{{ t("friends.applyTitle") }}</h2>
           <RinGrid :cols="2" :gap="3">
             <RinInput v-model="name" required :placeholder="t('friends.nameLabel')" />
             <RinInput v-model="siteUrl" type="url" required :placeholder="t('friends.siteUrlLabel')" />
@@ -76,16 +90,23 @@ async function submitApplication() {
           </RinGrid>
           <RinInput v-model="description" :placeholder="t('friends.descLabel')" />
 
-          <RinAlert v-if="errorMsg" tone="error">{{ errorMsg }}</RinAlert>
-          <RinAlert v-if="successMsg" tone="success">{{ successMsg }}</RinAlert>
+          <RinTurnstile
+            v-if="turnstileSiteKey"
+            v-model="turnstileToken"
+            :site-key="turnstileSiteKey"
+            :reset-key="turnstileResetKey"
+          />
 
-          <RinRow justify="end">
+          <RinRow :gap="2" justify="end">
+            <RinButton type="button" variant="secondary" size="sm" @click="open = false">
+              {{ t("common.cancel") }}
+            </RinButton>
             <RinButton type="submit" size="sm" :disabled="submitting">
               {{ t("friends.submitApply") }}
             </RinButton>
           </RinRow>
         </RinColumn>
       </form>
-    </RinCard>
+    </RinDialog>
   </RinColumn>
 </template>

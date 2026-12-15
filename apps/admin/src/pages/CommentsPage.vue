@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AdminCommentDTO, CommentStatus } from "@rin/contracts";
-import { RinAlert, RinBadge, RinButton, RinCard, RinColumn, RinEmptyState, RinRow } from "@rin/ui";
+import { RinBadge, RinButton, RinCard, RinColumn, RinEmptyState, RinRow, toast } from "@rin/ui";
 import { Check, Trash2, X } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
@@ -10,7 +10,6 @@ const { t } = useAdminI18n();
 const items = ref<AdminCommentDTO[]>([]);
 const filter = ref<"" | CommentStatus>("");
 const loading = ref(true);
-const errorMsg = ref("");
 
 function statusLabel(status: CommentStatus): string {
   switch (status) {
@@ -25,12 +24,11 @@ function statusLabel(status: CommentStatus): string {
 
 async function load() {
   loading.value = true;
-  errorMsg.value = "";
   try {
     const res = await apiClient.listAdminComments(filter.value || undefined);
     items.value = res.items;
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminComments.loadFailed");
+    toast.error(err instanceof ApiClientError ? err.message : t("adminComments.loadFailed"));
   } finally {
     loading.value = false;
   }
@@ -63,8 +61,6 @@ async function remove(id: number) {
       </RinButton>
     </RinRow>
 
-    <RinAlert v-if="errorMsg" tone="error">{{ errorMsg }}</RinAlert>
-
     <div v-if="loading" class="admin-loading">{{ t("common.loading") }}</div>
     <RinEmptyState v-else-if="items.length === 0" :title="t('adminComments.empty')" />
 
@@ -95,7 +91,7 @@ async function remove(id: number) {
               variant="secondary"
               @click="moderate(c.id, 'approved')"
             >
-              <Check width="14" height="14" />
+              <Check :size="14" />
               <span>{{ t("adminComments.approve") }}</span>
             </RinButton>
             <RinButton
@@ -104,11 +100,11 @@ async function remove(id: number) {
               variant="secondary"
               @click="moderate(c.id, 'rejected')"
             >
-              <X width="14" height="14" />
+              <X :size="14" />
               <span>{{ t("adminComments.reject") }}</span>
             </RinButton>
             <RinButton size="sm" variant="ghost" :title="t('common.delete')" @click="remove(c.id)">
-              <Trash2 width="14" height="14" class="rin-text" data-tone="danger" />
+              <Trash2 :size="14" class="rin-text" data-tone="danger" />
             </RinButton>
           </RinRow>
         </RinRow>

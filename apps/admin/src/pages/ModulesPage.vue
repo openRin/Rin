@@ -1,36 +1,45 @@
 <script setup lang="ts">
-import { BUILTIN_FEATURE_MANIFESTS, type FeatureId, type ModuleStateMap } from "@rin/contracts";
+import {
+  BUILTIN_FEATURE_MANIFESTS,
+  type FeatureManifest,
+  type ModuleStateMap,
+} from "@rin/contracts";
 import type { TranslationKey } from "@rin/i18n";
-import { RinAlert, RinBadge, RinButton, RinCard, RinColumn, RinGrid, RinRow } from "@rin/ui";
+import { RinBadge, RinButton, RinCard, RinColumn, RinGrid, RinRow, toast } from "@rin/ui";
 import { onMounted, ref } from "vue";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 
 const { t } = useAdminI18n();
+const manifests = ref<FeatureManifest[]>([...BUILTIN_FEATURE_MANIFESTS]);
 const modules = ref<ModuleStateMap | null>(null);
 const saving = ref(false);
-const message = ref("");
 
-function getModuleLabel(id: string, fallback: string): string {
-  const key = `adminModules.mod_${id.replaceAll("-", "_")}` as TranslationKey;
+function getModuleLabel(feature: FeatureManifest): string {
+  if (feature.community) return feature.name;
+  const key = `adminModules.mod_${feature.id.replaceAll("-", "_")}` as TranslationKey;
   const translated = t(key);
-  return translated !== key ? translated : fallback;
+  return translated !== key ? translated : feature.name;
 }
 
 onMounted(async () => {
   const settingsRes = await apiClient.getAdminSettings();
+  if (settingsRes.moduleManifests && settingsRes.moduleManifests.length > 0) {
+    manifests.value = settingsRes.moduleManifests;
+  }
   modules.value = { ...settingsRes.modules };
 });
 
-async function toggleModule(id: FeatureId) {
+async function toggleModule(id: string) {
   if (!modules.value) return;
   saving.value = true;
-  message.value = "";
   const next = { ...modules.value, [id]: !modules.value[id] };
   try {
     await apiClient.updateModules({ modules: next });
     modules.value = next;
-    message.value = t("adminModules.saved");
+    toast.success(t("adminModules.saved"));
+  } catch {
+    toast.error(t("common.error"));
   } finally {
     saving.value = false;
   }
@@ -39,17 +48,23 @@ async function toggleModule(id: FeatureId) {
 
 <template>
   <RinColumn :gap="4">
-    <RinAlert v-if="message" tone="success">{{ message }}</RinAlert>
-
     <RinGrid :cols="2" :gap="4">
-      <RinCard v-for="feature in BUILTIN_FEATURE_MANIFESTS" :key="feature.id" variant="elevated" padding="md">
+      <RinCard v-for="feature in manifests" :key="feature.id" variant="elevated" padding="md">
         <RinRow :gap="4" align="center" justify="between">
-          <RinRow :gap="2" align="center">
-            <h3 class="rin-text" data-size="sm" data-weight="semibold">{{ getModuleLabel(feature.id, feature.name) }}</h3>
-            <RinBadge :tone="modules?.[feature.id] ? 'success' : 'muted'">
-              {{ modules?.[feature.id] ? t("common.enabled") : t("common.disabled") }}
-            </RinBadge>
-          </RinRow>
+          <RinColumn :gap="1" style="min-width: 0;">
+            <RinRow :gap="2" align="center" wrap>
+              <h3 class="rin-text" data-size="sm" data-weight="semibold">{{ getModuleLabel(feature) }}</h3>
+              <RinBadge :tone="modules?.[feature.id] ? 'success' : 'muted'">
+                {{ modules?.[feature.id] ? t("common.enabled") : t("common.disabled") }}
+              </RinBadge>
+              <RinBadge v-if="feature.community" tone="accent">
+                {{ t("adminModules.communityBadge") }}
+              </RinBadge>
+            </RinRow>
+            <span v-if="feature.community && feature.description" class="rin-text" data-size="xs" data-tone="muted" data-truncate="true">
+              {{ feature.description }}
+            </span>
+          </RinColumn>
 
           <RinButton
             :variant="modules?.[feature.id] ? 'secondary' : 'primary'"

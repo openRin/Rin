@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import type { FriendDTO, FriendStatus } from "@rin/contracts";
 import {
-  RinAlert,
   RinBadge,
   RinButton,
   RinCard,
   RinColumn,
+  RinDialog,
   RinEmptyState,
   RinGrid,
   RinInput,
   RinRow,
+  toast,
 } from "@rin/ui";
 import { Activity, Check, Plus, Trash2, X } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
@@ -20,7 +21,7 @@ const { t } = useAdminI18n();
 const items = ref<FriendDTO[]>([]);
 const loading = ref(true);
 const checking = ref(false);
-const errorMsg = ref("");
+const dialogOpen = ref(false);
 
 const name = ref("");
 const siteUrl = ref("");
@@ -52,12 +53,11 @@ function healthLabel(health: FriendDTO["healthStatus"]): string {
 
 async function load() {
   loading.value = true;
-  errorMsg.value = "";
   try {
     const res = await apiClient.listAdminFriends();
     items.value = res.items;
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminFriends.loadFailed");
+    toast.error(err instanceof ApiClientError ? err.message : t("adminFriends.loadFailed"));
   } finally {
     loading.value = false;
   }
@@ -66,7 +66,6 @@ async function load() {
 onMounted(load);
 
 async function create() {
-  errorMsg.value = "";
   try {
     await apiClient.createFriend({
       name: name.value.trim(),
@@ -82,9 +81,10 @@ async function create() {
     avatarUrl.value = "";
     rssUrl.value = "";
     description.value = "";
+    dialogOpen.value = false;
     await load();
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminFriends.createFailed");
+    toast.error(err instanceof ApiClientError ? err.message : t("adminFriends.createFailed"));
   }
 }
 
@@ -111,15 +111,18 @@ async function checkAllHealth() {
 
 <template>
   <RinColumn :gap="6">
-    <RinRow :gap="4" align="center" justify="between">
-      <h2 class="rin-text" data-size="sm" data-weight="semibold">{{ t("adminFriends.addHeading") }}</h2>
+    <RinRow :gap="4" align="center" justify="end">
       <RinButton variant="secondary" size="sm" :disabled="checking" @click="checkAllHealth">
-        <Activity width="14" height="14" />
+        <Activity :size="14" />
         <span>{{ checking ? t("adminFriends.checking") : t("adminFriends.checkHealth") }}</span>
+      </RinButton>
+      <RinButton size="sm" @click="dialogOpen = true">
+        <Plus :size="14" />
+        <span>{{ t("adminFriends.addButton") }}</span>
       </RinButton>
     </RinRow>
 
-    <RinCard variant="elevated" padding="md">
+    <RinDialog v-model:open="dialogOpen" :title="t('adminFriends.addHeading')" size="md">
       <form @submit.prevent="create">
         <RinColumn :gap="3">
           <RinGrid :cols="2" :gap="3">
@@ -131,17 +134,18 @@ async function checkAllHealth() {
             <RinInput v-model="rssUrl" type="url" :label="t('adminFriends.rssUrl')" placeholder="https://example.com/rss.xml" />
           </RinGrid>
           <RinInput v-model="description" :label="t('adminFriends.description')" />
-          <RinRow justify="end">
+          <RinRow :gap="2" justify="end">
+            <RinButton type="button" variant="secondary" size="sm" @click="dialogOpen = false">
+              {{ t("common.cancel") }}
+            </RinButton>
             <RinButton type="submit" size="sm">
-              <Plus width="14" height="14" />
+              <Plus :size="14" />
               <span>{{ t("adminFriends.addButton") }}</span>
             </RinButton>
           </RinRow>
         </RinColumn>
       </form>
-    </RinCard>
-
-    <RinAlert v-if="errorMsg" tone="error">{{ errorMsg }}</RinAlert>
+    </RinDialog>
 
     <div v-if="loading" class="admin-loading">{{ t("common.loading") }}</div>
     <RinEmptyState v-else-if="items.length === 0" :title="t('adminFriends.empty')" />
@@ -168,13 +172,13 @@ async function checkAllHealth() {
           </RinColumn>
           <RinRow :gap="1" align="center" style="flex-shrink: 0;">
             <RinButton v-if="f.status !== 'approved'" size="sm" variant="ghost" :title="t('adminComments.approve')" @click="setStatus(f.id, 'approved')">
-              <Check width="14" height="14" class="rin-text" data-tone="success" />
+              <Check :size="14" class="rin-text" data-tone="success" />
             </RinButton>
             <RinButton v-if="f.status !== 'rejected'" size="sm" variant="ghost" :title="t('adminComments.reject')" @click="setStatus(f.id, 'rejected')">
-              <X width="14" height="14" class="rin-text" data-tone="muted" />
+              <X :size="14" class="rin-text" data-tone="muted" />
             </RinButton>
             <RinButton size="sm" variant="ghost" :title="t('common.delete')" @click="remove(f.id)">
-              <Trash2 width="14" height="14" class="rin-text" data-tone="danger" />
+              <Trash2 :size="14" class="rin-text" data-tone="danger" />
             </RinButton>
           </RinRow>
         </RinRow>

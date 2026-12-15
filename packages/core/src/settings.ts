@@ -27,6 +27,8 @@ export const SETTING_KEYS = {
   WEBHOOK_CONFIG: "webhook.config",
   COMMENTS_CONFIG: "comments.config",
   FRIENDS_CONFIG: "friends.config",
+  TURNSTILE_PUBLIC: "turnstile.public",
+  TURNSTILE_SECRET: "turnstile.secret",
 } as const;
 
 export const DEFAULT_I18N_SETTINGS: I18nSettings = {
@@ -46,6 +48,7 @@ export const DEFAULT_PUBLIC_SITE_CONFIG: PublicSiteConfig = {
   modules: resolveModuleStates(),
   cacheEpoch: 1,
   pageSize: 10,
+  turnstileSiteKey: "",
 };
 
 function safeJsonParse<T>(raw: string | undefined, fallback: T): T {
@@ -113,6 +116,14 @@ export function parseSiteSettingsRows(
     map.get(`${SETTING_KEYS.THEME_SETTINGS_PREFIX}${activeThemeId}`),
     {},
   );
+  const turnstileRaw = safeJsonParse<{ enabled?: boolean; siteKey?: string }>(
+    map.get(SETTING_KEYS.TURNSTILE_PUBLIC),
+    {},
+  );
+  const turnstileSiteKey =
+    turnstileRaw.enabled && typeof turnstileRaw.siteKey === "string"
+      ? turnstileRaw.siteKey.trim()
+      : "";
 
   return {
     initialized: Boolean(initialized),
@@ -129,5 +140,6 @@ export function parseSiteSettingsRows(
     modules: resolveModuleStates(moduleOverrides),
     cacheEpoch: Number.isFinite(cacheEpochRaw) && cacheEpochRaw > 0 ? cacheEpochRaw : 1,
     pageSize: Number.isFinite(pageSizeRaw) && pageSizeRaw > 0 ? pageSizeRaw : 10,
+    turnstileSiteKey,
   };
 }

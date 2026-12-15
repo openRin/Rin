@@ -6,17 +6,21 @@ import { Reply } from "lucide";
 
 interface Props {
   comment: CommentDTO;
-  childrenByParent: Map<number, CommentDTO[]>;
+  byId: ReadonlyMap<number, CommentDTO>;
+  childrenByParent: ReadonlyMap<number, CommentDTO[]>;
   depth: number;
   t: TranslateFn;
   visitedIds: ReadonlySet<number>;
 }
 
-export function CommentThread({ comment, childrenByParent, depth, t, visitedIds }: Props) {
+export function CommentThread({ comment, byId, childrenByParent, depth, t, visitedIds }: Props) {
   const nextVisited = new Set(visitedIds).add(comment.id);
   const children = depth < 6 ? (childrenByParent.get(comment.id) ?? []) : [];
   const replies = children.filter((child) => !nextVisited.has(child.id));
+  const parentComment = comment.parentId !== null ? byId.get(comment.parentId) : undefined;
   const website = comment.authorWebsite;
+  const replyListClass =
+    depth >= 3 ? "rin-comment-replies rin-comment-replies-flat" : "rin-comment-replies";
 
   return (
     <li id={`comment-${comment.id}`} data-rin-comment-item="" class="rin-comment-item">
@@ -24,7 +28,12 @@ export function CommentThread({ comment, childrenByParent, depth, t, visitedIds 
         <Column gap={2}>
           <Row gap={2} align="center" justify="between" wrap>
             <Row gap={2} align="center">
-              <Avatar name={comment.authorName} size="sm" data-rin-comment-avatar="" />
+              <Avatar
+                src={comment.authorAvatar ?? undefined}
+                name={comment.authorName}
+                size="sm"
+                data-rin-comment-avatar=""
+              />
               <Row gap={2} align="center">
                 {website && /^https?:\/\//i.test(website) ? (
                   <a
@@ -67,6 +76,12 @@ export function CommentThread({ comment, childrenByParent, depth, t, visitedIds 
             </Row>
           </Row>
 
+          {parentComment && (
+            <a href={`#comment-${parentComment.id}`} class="rin-comment-parent-link">
+              {t("comments.replyingTo", { name: parentComment.authorName })}
+            </a>
+          )}
+
           <Text as="p" size="sm" class="rin-comment-body" data-rin-comment-body="">
             {comment.content}
           </Text>
@@ -74,11 +89,12 @@ export function CommentThread({ comment, childrenByParent, depth, t, visitedIds 
       </Surface>
 
       {replies.length > 0 && (
-        <Column as="ol" gap={3} data-rin-comment-replies="" class="rin-comment-replies">
+        <Column as="ol" gap={3} data-rin-comment-replies="" class={replyListClass}>
           {replies.map((reply) => (
             <CommentThread
               key={reply.id}
               comment={reply}
+              byId={byId}
               childrenByParent={childrenByParent}
               depth={depth + 1}
               t={t}

@@ -1,6 +1,16 @@
 <script setup lang="ts">
 import type { PatDTO } from "@rin/contracts";
-import { RinAlert, RinBadge, RinButton, RinCard, RinColumn, RinInput, RinRow } from "@rin/ui";
+import {
+  RinBadge,
+  RinButton,
+  RinCard,
+  RinColumn,
+  RinDialog,
+  RinInput,
+  RinPopover,
+  RinRow,
+  toast,
+} from "@rin/ui";
 import { Copy, KeyRound, Trash2 } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
@@ -9,8 +19,9 @@ import { useAdminI18n } from "../lib/i18n.ts";
 const { t } = useAdminI18n();
 const tokens = ref<PatDTO[]>([]);
 const newName = ref("");
+const popoverOpen = ref(false);
+const secretDialogOpen = ref(false);
 const createdSecret = ref("");
-const errorMsg = ref("");
 
 async function loadData() {
   const tokRes = await apiClient.listTokens();
@@ -20,15 +31,16 @@ async function loadData() {
 onMounted(loadData);
 
 async function handleCreate() {
-  errorMsg.value = "";
   createdSecret.value = "";
   try {
     const res = await apiClient.createToken({ name: newName.value });
     createdSecret.value = res.token;
     newName.value = "";
+    popoverOpen.value = false;
+    secretDialogOpen.value = true;
     await loadData();
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminTokens.createFailed");
+    toast.error(err instanceof ApiClientError ? err.message : t("adminTokens.createFailed"));
   }
 }
 
@@ -46,44 +58,50 @@ async function handleDelete(id: number) {
 
 <template>
   <RinColumn :gap="6">
-    <RinCard variant="elevated" padding="md">
-      <RinColumn :gap="3">
-        <RinRow :gap="2" align="center" as="h2" class="rin-text" data-size="sm" data-weight="semibold">
-          <KeyRound width="16" height="16" />
-          <span>{{ t("adminTokens.generateHeading") }}</span>
-        </RinRow>
+    <RinRow justify="end">
+      <RinPopover v-model:open="popoverOpen" align="end">
+        <template #trigger>
+          <RinButton size="sm">
+            <KeyRound :size="14" />
+            <span>{{ t("adminTokens.generateHeading") }}</span>
+          </RinButton>
+        </template>
         <form @submit.prevent="handleCreate">
-          <RinRow :gap="3" align="end" wrap>
-            <div style="flex: 1 1 13rem; min-width: 0;">
-              <RinInput
-                id="pat-name"
-                v-model="newName"
-                :label="t('adminTokens.tokenName')"
-                :placeholder="t('adminTokens.tokenPlaceholder')"
-                required
-              />
-            </div>
-            <RinButton type="submit">{{ t("adminTokens.generateButton") }}</RinButton>
-          </RinRow>
+          <RinColumn :gap="3">
+            <RinInput
+              id="pat-name"
+              v-model="newName"
+              :label="t('adminTokens.tokenName')"
+              :placeholder="t('adminTokens.tokenPlaceholder')"
+              required
+            />
+            <RinRow :gap="2" justify="end">
+              <RinButton type="button" variant="secondary" size="sm" @click="popoverOpen = false">
+                {{ t("common.cancel") }}
+              </RinButton>
+              <RinButton type="submit" size="sm">{{ t("adminTokens.generateButton") }}</RinButton>
+            </RinRow>
+          </RinColumn>
         </form>
-        <RinAlert v-if="errorMsg" tone="error">{{ errorMsg }}</RinAlert>
+      </RinPopover>
+    </RinRow>
 
-        <div v-if="createdSecret" class="admin-token-banner">
-          <RinRow :gap="3" align="center" justify="between">
-            <RinColumn :gap="1" style="min-width: 0;">
-              <span class="rin-text" data-size="xs" data-weight="medium" data-tone="success">
-                {{ t("adminTokens.secretNotice") }}
-              </span>
-              <code class="admin-code-inline">{{ createdSecret }}</code>
-            </RinColumn>
-            <RinButton variant="secondary" size="sm" @click="copySecret">
-              <Copy width="14" height="14" />
-              <span>{{ t("common.copy") }}</span>
-            </RinButton>
-          </RinRow>
-        </div>
-      </RinColumn>
-    </RinCard>
+    <RinDialog v-model:open="secretDialogOpen" :title="t('adminTokens.generateHeading')" size="sm">
+      <div class="admin-token-banner">
+        <RinRow :gap="3" align="center" justify="between">
+          <RinColumn :gap="1" style="min-width: 0;">
+            <span class="rin-text" data-size="xs" data-weight="medium" data-tone="success">
+              {{ t("adminTokens.secretNotice") }}
+            </span>
+            <code class="admin-code-inline">{{ createdSecret }}</code>
+          </RinColumn>
+          <RinButton variant="secondary" size="sm" @click="copySecret">
+            <Copy :size="14" />
+            <span>{{ t("common.copy") }}</span>
+          </RinButton>
+        </RinRow>
+      </div>
+    </RinDialog>
 
     <RinCard variant="elevated" padding="none">
       <div v-if="tokens.length === 0" style="padding: 1.5rem;" class="rin-text" data-size="xs" data-tone="muted">
@@ -111,7 +129,7 @@ async function handleDelete(id: number) {
             </span>
           </RinColumn>
           <RinButton variant="ghost" size="sm" :title="t('common.delete')" @click="handleDelete(item.id)">
-            <Trash2 width="16" height="16" class="rin-text" data-tone="danger" />
+            <Trash2 :size="15" class="rin-text" data-tone="danger" />
           </RinButton>
         </div>
       </div>

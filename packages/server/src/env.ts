@@ -6,6 +6,8 @@ export interface RinEnv {
   DB: D1Database;
   ASSETS?: Fetcher;
   MEDIA_BUCKET?: R2Bucket;
+  R2_BUCKET?: R2Bucket;
+  R2?: R2Bucket;
   TASK_QUEUE?: Queue<unknown>;
   JWT_SECRET?: string;
   RIN_DISABLE_EMBEDDED_ADMIN?: string;

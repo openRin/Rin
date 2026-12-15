@@ -1,11 +1,8 @@
 import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vite";
 
-const rawBase = process.env.RIN_ADMIN_BASE || "/admin/";
-const base = rawBase.endsWith("/") ? rawBase : `${rawBase}/`;
-
 export default defineConfig({
-  base,
+  base: "/admin/",
   plugins: [vue()],
   css: {
     preprocessorMaxWorkers: 0,

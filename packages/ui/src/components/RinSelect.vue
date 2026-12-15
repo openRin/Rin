@@ -207,7 +207,7 @@ onBeforeUnmount(() => {
       >
         {{ displayLabel }}
       </span>
-      <ChevronDown class="rin-select-chevron" :data-open="open ? 'true' : undefined" />
+      <ChevronDown :size="14" class="rin-select-chevron" :data-open="open ? 'true' : undefined" />
     </button>
 
     <Teleport to="body">
@@ -235,8 +235,7 @@ onBeforeUnmount(() => {
           <span class="rin-text" data-truncate="true">{{ opt.label }}</span>
           <Check
             v-if="opt.value === props.modelValue"
-            width="14"
-            height="14"
+            :size="14"
             class="rin-text"
             data-tone="accent"
           />

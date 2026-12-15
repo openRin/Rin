@@ -49,6 +49,11 @@
   border: 1px solid var(--rin-border);
   background: var(--rin-surface);
   overflow: hidden;
+  transition: border-color var(--rin-motion-fast);
+
+  &:focus-within {
+    border-color: var(--rin-accent);
+  }
 }
 
 .admin-editor-toolbar {
@@ -100,6 +105,17 @@
     background: var(--rin-surface);
     color: var(--rin-text);
   }
+
+  &[data-drag-over="true"] {
+    border-color: var(--rin-accent);
+    border-style: dashed;
+  }
+}
+
+.admin-locale-primary {
+  font-size: 0.625rem;
+  line-height: 1;
+  color: var(--rin-text-muted);
 }
 
 .admin-theme-card {

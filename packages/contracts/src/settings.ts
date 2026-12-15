@@ -1,6 +1,7 @@
 import * as v from "valibot";
-import { FEATURE_IDS, type ModuleStateMap } from "./features.ts";
+import type { FeatureManifest, ModuleStateMap } from "./features.ts";
 import { type I18nSettings, I18nSettingsSchema } from "./locales.ts";
+import { PLUGIN_ID_REGEX } from "./plugins.ts";
 import type { ThemeMetadata, ThemeSettingValues } from "./themes.ts";
 
 export interface AdminOAuthGitHubConfig {
@@ -16,7 +17,10 @@ export interface AdminStorageConfig {
   s3AccessHost: string;
   s3AccessKeyId: string;
   s3ForcePathStyle: boolean;
+  s3Folder: string;
   hasSecretKey: boolean;
+  r2Bound: boolean;
+  r2BindingName: string | null;
 }
 
 export interface AdminAiConfig {
@@ -31,6 +35,12 @@ export interface AdminWebhookConfig {
   hasSecret: boolean;
 }
 
+export interface AdminTurnstileConfig {
+  enabled: boolean;
+  siteKey: string;
+  hasSecretKey: boolean;
+}
+
 export interface AdminSettingsResponse {
   siteName: string;
   siteDescription: string;
@@ -41,6 +51,7 @@ export interface AdminSettingsResponse {
   themeSettings: ThemeSettingValues;
   themes: ThemeMetadata[];
   modules: ModuleStateMap;
+  moduleManifests?: FeatureManifest[];
   corsOrigins: string[];
   oauth: {
     github: AdminOAuthGitHubConfig;
@@ -54,6 +65,7 @@ export interface AdminSettingsResponse {
   friends: {
     autoAccept: boolean;
   };
+  turnstile: AdminTurnstileConfig;
 }
 
 export const UpdateSiteSettingsSchema = v.object({
@@ -82,6 +94,7 @@ export const UpdateSiteSettingsSchema = v.object({
       s3AccessHost: v.pipe(v.string(), v.trim()),
       s3AccessKeyId: v.pipe(v.string(), v.trim()),
       s3ForcePathStyle: v.optional(v.boolean(), false),
+      s3Folder: v.optional(v.pipe(v.string(), v.trim()), ""),
       s3SecretAccessKey: v.optional(v.string()),
     }),
   ),
@@ -109,10 +122,17 @@ export const UpdateSiteSettingsSchema = v.object({
       autoAccept: v.boolean(),
     }),
   ),
+  turnstile: v.optional(
+    v.object({
+      enabled: v.boolean(),
+      siteKey: v.pipe(v.string(), v.trim()),
+      secretKey: v.optional(v.string()),
+    }),
+  ),
 });
 
 export const UpdateModulesSchema = v.object({
-  modules: v.record(v.picklist(FEATURE_IDS), v.boolean()),
+  modules: v.record(v.pipe(v.string(), v.trim(), v.regex(PLUGIN_ID_REGEX)), v.boolean()),
 });
 
 export const UpdateThemeSchema = v.object({

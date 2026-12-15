@@ -3,12 +3,7 @@ name: Deploy to Cloudflare Workers
 on:
   push:
     branches: [next]
-  workflow_dispatch:
-    inputs:
-      disable_embedded_admin:
-        description: Disable embedded /admin assets in Worker bundle
-        type: boolean
-        default: false
+  workflow_dispatch: {}
 
 concurrency:
   group: deploy-rin-next
@@ -53,13 +48,13 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WORKER_NAME: rin-next
           DB_NAME: rin-next
-          RIN_DISABLE_EMBEDDED_ADMIN: ${{ inputs.disable_embedded_admin || 'false' }}
+          RIN_PLUGINS: ${{ vars.RIN_PLUGINS }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bun scripts/deploy-cf.ts
 
       - name: Post-Deploy Smoke Test
         env:
           SITE_URL: ${{ steps.deploy.outputs.url }}
-          DISABLE_ADMIN: ${{ inputs.disable_embedded_admin || 'false' }}
         run: |
           set -euo pipefail
           echo "Smoke testing ${SITE_URL}..."
@@ -76,11 +71,9 @@ jobs:
             fi
           done
 
-          if [ "${DISABLE_ADMIN}" != "true" ]; then
-            ADMIN_STATUS=$(curl --retry 3 --retry-delay 2 -s -o /dev/null -w "%{http_code}" "${SITE_URL}/admin/")
-            echo "/admin/ -> HTTP ${ADMIN_STATUS}"
-            if [ "${ADMIN_STATUS}" -ne 200 ]; then
-              echo "Embedded admin smoke check failed"
-              exit 1
-            fi
+          ADMIN_STATUS=$(curl --retry 3 --retry-delay 2 -s -o /dev/null -w "%{http_code}" "${SITE_URL}/admin/")
+          echo "/admin/ -> HTTP ${ADMIN_STATUS}"
+          if [ "${ADMIN_STATUS}" -ne 200 ]; then
+            echo "Embedded admin smoke check failed"
+            exit 1
           fi

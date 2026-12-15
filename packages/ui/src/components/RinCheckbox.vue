@@ -34,7 +34,7 @@ function toggle() {
     @click="toggle"
   >
     <span class="rin-checkbox-box" :data-checked="props.modelValue ? 'true' : 'false'">
-      <Check v-if="props.modelValue" width="12" height="12" stroke-width="3" />
+      <Check v-if="props.modelValue" :size="11" :stroke-width="3" />
     </span>
     <span v-if="props.label || $slots.default" class="rin-checkbox-label">
       <slot>{{ props.label }}</slot>

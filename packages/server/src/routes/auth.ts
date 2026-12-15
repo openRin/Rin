@@ -4,8 +4,10 @@ import {
   type AuthTokenResponse,
   LoginSchema,
   RefreshTokenSchema,
+  UpdateProfileSchema,
   type UserDTO,
 } from "@rin/contracts";
+import { bumpCacheEpoch } from "@rin/core";
 import { sessions, users } from "@rin/db";
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { Hono } from "hono";
@@ -13,6 +15,7 @@ import { deleteCookie, setCookie } from "hono/cookie";
 import {
   generateOpaqueToken,
   getOrCreateSigningSecret,
+  hashPassword,
   sha256Hex,
   signAccessToken,
   verifyPassword,
@@ -77,12 +80,16 @@ export function createAuthRoutes() {
       const refreshToken = generateOpaqueToken(32);
       const sessionId = crypto.randomUUID();
       const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000).toISOString();
+      const [tokenHash, refreshTokenHash] = await Promise.all([
+        sha256Hex(sessionToken),
+        sha256Hex(refreshToken),
+      ]);
 
       await db.insert(sessions).values({
         id: sessionId,
         userId: userRow.id,
-        tokenHash: await sha256Hex(sessionToken),
-        refreshTokenHash: await sha256Hex(refreshToken),
+        tokenHash,
+        refreshTokenHash,
         mode: input.mode,
         userAgent: c.req.header("User-Agent") ?? "",
         ipAddress: c.req.header("CF-Connecting-IP") ?? "",
@@ -196,6 +203,84 @@ export function createAuthRoutes() {
     const body: AuthMeResponse = { user, authMode };
     return c.json(body);
   });
+
+  app.patch(
+    "/profile",
+    requireAuth,
+    vValidator("json", UpdateProfileSchema, (result, c) => {
+      if (!result.success) {
+        return c.json(
+          errorPayload("VALIDATION_ERROR", "Invalid profile update payload", result.issues),
+          400,
+        );
+      }
+    }),
+    async (c) => {
+      const actor = c.get("user")!;
+      const db = c.get("db");
+      const input = c.req.valid("json");
+
+      const found = await db.select().from(users).where(eq(users.id, actor.id)).limit(1);
+      const current = found[0];
+      if (!current) {
+        throw new AppError("NOT_FOUND", 404, "User not found");
+      }
+
+      const updates: Partial<typeof users.$inferInsert> = {
+        updatedAt: new Date().toISOString(),
+      };
+
+      if (input.displayName !== undefined) {
+        updates.displayName = input.displayName;
+      }
+      if (input.email !== undefined) {
+        updates.email = input.email === "" ? null : input.email;
+      }
+      if (input.avatarUrl !== undefined) {
+        const trimmedAvatar = input.avatarUrl?.trim() ?? "";
+        if (!trimmedAvatar) {
+          updates.avatarUrl = null;
+        } else if (trimmedAvatar.startsWith("/blob/") || /^https?:\/\//i.test(trimmedAvatar)) {
+          updates.avatarUrl = trimmedAvatar;
+        } else {
+          throw new AppError(
+            "VALIDATION_ERROR",
+            400,
+            "Avatar URL must be an http(s) URL or /blob/ path",
+          );
+        }
+      }
+
+      if (input.newPassword !== undefined) {
+        if (current.passwordHash) {
+          if (!input.currentPassword) {
+            throw new AppError("VALIDATION_ERROR", 400, "Current password is required");
+          }
+          const matches = await verifyPassword(input.currentPassword, current.passwordHash);
+          if (!matches) {
+            throw new AppError("VALIDATION_ERROR", 400, "Current password is incorrect");
+          }
+        }
+        updates.passwordHash = await hashPassword(input.newPassword);
+      }
+
+      const updated = await db.update(users).set(updates).where(eq(users.id, actor.id)).returning();
+      const row = updated[0];
+      if (!row) {
+        throw new AppError("INTERNAL_ERROR", 500, "Failed to update profile");
+      }
+
+      let cacheEpoch: number | undefined;
+      if (
+        (input.displayName !== undefined && input.displayName !== current.displayName) ||
+        (input.avatarUrl !== undefined && updates.avatarUrl !== current.avatarUrl)
+      ) {
+        cacheEpoch = await bumpCacheEpoch(db);
+      }
+
+      return c.json({ user: toUserDto(row), cacheEpoch });
+    },
+  );
 
   return app;
 }

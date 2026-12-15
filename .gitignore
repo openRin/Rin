@@ -12,6 +12,8 @@ build/
 apps/web/.astro/
 apps/web/dist/
 apps/admin/dist/
+.rin-plugins/
+apps/web/src/generated/styles/
 
 # Environment & Local Secrets
 .env

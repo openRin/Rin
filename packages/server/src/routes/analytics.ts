@@ -1,7 +1,7 @@
 import type { AnalyticsOverviewDTO } from "@rin/contracts";
 import { estimateHllCount } from "@rin/core";
 import { comments, entries, entryStats, entryTranslations, friends } from "@rin/db";
-import { desc, eq, sql } from "drizzle-orm";
+import { asc, desc, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { ServerEnv } from "../env.ts";
 import { requirePermission } from "../middleware/auth.ts";
@@ -51,7 +51,8 @@ export function createAdminAnalyticsRoutes() {
         .limit(10),
       db
         .select({ entryId: entryTranslations.entryId, title: entryTranslations.title })
-        .from(entryTranslations),
+        .from(entryTranslations)
+        .orderBy(asc(entryTranslations.sortOrder), asc(entryTranslations.id)),
     ]);
 
     const titleMap = new Map<number, string>();

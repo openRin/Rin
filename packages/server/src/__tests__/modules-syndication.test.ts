@@ -28,9 +28,45 @@ async function setupModulesEnv() {
   );
   sqlite.exec(initSql);
   sqlite.exec(momentsSql);
+  sqlite.exec(
+    readFileSync(
+      resolve(import.meta.dir, "../../../db/migrations/0002_entry_translation_order.sql"),
+      "utf8",
+    ),
+  );
 
+  const r2Store = new Map<string, { bytes: Uint8Array; contentType: string }>();
   const env: RinEnv = {
     DB: createSqliteD1Mock(sqlite),
+    MEDIA_BUCKET: {
+      async put(
+        key: string,
+        value: ArrayBuffer | Uint8Array,
+        opts?: { httpMetadata?: { contentType?: string } },
+      ) {
+        const bytes = value instanceof Uint8Array ? value : new Uint8Array(value);
+        r2Store.set(key, {
+          bytes,
+          contentType: opts?.httpMetadata?.contentType ?? "application/octet-stream",
+        });
+      },
+      async get(key: string) {
+        const hit = r2Store.get(key);
+        if (!hit) return null;
+        return {
+          httpMetadata: { contentType: hit.contentType },
+          async arrayBuffer() {
+            return hit.bytes.buffer.slice(
+              hit.bytes.byteOffset,
+              hit.bytes.byteOffset + hit.bytes.byteLength,
+            );
+          },
+        };
+      },
+      async delete(key: string) {
+        r2Store.delete(key);
+      },
+    } as unknown as R2Bucket,
   };
 
   const api = createApiApp();
@@ -490,33 +526,53 @@ describe("@rin/server Feature Modules and Syndication", () => {
     expect(wpEntry.renderedHtml).toContain("Safe text");
     expect(wpEntry.renderedHtml).not.toContain("<script>");
 
-    // 3. Rin JSON importer
-    const rinRes = await req("/v1/admin/import/rin-v0", {
-      method: "POST",
-      headers: adminHeaders,
-      body: JSON.stringify({
-        data: {
-          feeds: [
-            {
-              id: 10,
-              title: "Imported Post",
-              alias: "imported-post",
-              content: "Previous post body",
-              hashtags: ["rin"],
-            },
-          ],
-          friends: [
-            {
-              name: "Imported Friend",
-              url: "https://old.example",
-              avatar: "https://old.example/a.png",
-              accepted: 1,
-            },
-          ],
-          moments: [{ content: "Imported moment!" }],
-          comments: [{ feedId: 10, author: "Bob", content: "Migrated comment!" }],
+    // 3. Rin Backup Archive (.zip) importer + export round-trip
+    const { buildRinArchiveZip, parseRinArchiveZip } = await import("../archive.ts");
+    const samplePng = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    const zipBytes = buildRinArchiveZip({
+      manifest: {
+        version: "rin-export-v1",
+        source: "main",
+        exportedAt: "2026-12-15T00:00:00.000Z",
+      },
+      feeds: [
+        {
+          id: 10,
+          title: "Imported Post",
+          alias: "imported-post",
+          content: "Previous post body ![pic](https://old.example/api/blob/demo.png)",
+          tags: ["rin"],
         },
-      }),
+      ],
+      friends: [
+        {
+          name: "Imported Friend",
+          url: "https://old.example",
+          avatar: "https://old.example/a.png",
+          accepted: 1,
+        },
+      ],
+      moments: [{ content: "Imported moment!" }],
+      comments: [{ feedId: 10, guestName: "Bob", content: "Migrated comment!" }],
+      images: [
+        {
+          path: "images/0001.png",
+          originalUrl: "https://old.example/api/blob/demo.png",
+          mimeType: "image/png",
+        },
+      ],
+      imageFiles: new Map([["images/0001.png", samplePng]]),
+    });
+
+    const form = new FormData();
+    form.append(
+      "file",
+      new File([new Uint8Array(zipBytes)], "rin-backup.zip", { type: "application/zip" }),
+    );
+    const rinRes = await req("/v1/admin/import/rin-archive", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: form,
     });
     expect(rinRes.status).toBe(200);
     const rinStats = (await rinRes.json()) as ImportResultDTO;
@@ -524,6 +580,28 @@ describe("@rin/server Feature Modules and Syndication", () => {
     expect(rinStats.importedFriends).toBe(1);
     expect(rinStats.importedMoments).toBe(1);
     expect(rinStats.importedComments).toBe(1);
+    expect(rinStats.importedMedia).toBe(1);
+
+    const importedEntry = (await (await req("/v1/entries/imported-post")).json()) as {
+      renderedHtml: string;
+    };
+    expect(importedEntry.renderedHtml).toContain("/blob/uploads/");
+    expect(importedEntry.renderedHtml).not.toContain("https://old.example/api/blob/demo.png");
+
+    // Export backup archive and verify round-trip contents + embedded image
+    const exportRes = await req("/v1/admin/import/export", {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(exportRes.status).toBe(200);
+    expect(exportRes.headers.get("Content-Type")).toBe("application/zip");
+    const exportedArchive = parseRinArchiveZip(new Uint8Array(await exportRes.arrayBuffer()));
+    expect(exportedArchive.manifest.version).toBe("rin-export-v1");
+    expect(exportedArchive.feeds.some((f) => f.slug === "imported-post")).toBe(true);
+    expect(exportedArchive.moments.some((m) => m.content === "Imported moment!")).toBe(true);
+    expect(exportedArchive.friends.some((f) => f.name === "Imported Friend")).toBe(true);
+    expect(exportedArchive.comments.some((c) => c.content === "Migrated comment!")).toBe(true);
+    expect(exportedArchive.images.length).toBeGreaterThanOrEqual(1);
+    expect(exportedArchive.imageFiles.size).toBeGreaterThanOrEqual(1);
 
     // 4. Multi-locale RSS / Atom / JSON Feed & enhanced Sitemap
     const rssRes = await reqMeta("/rss.xml");

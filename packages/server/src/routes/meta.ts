@@ -1,18 +1,29 @@
-import { DirectDataProvider, getReadSession } from "@rin/core";
+import { DirectDataProvider, getReadSession, readSetting, SETTING_KEYS } from "@rin/core";
 import { createDb } from "@rin/db";
 import { buildLocalizedPath } from "@rin/i18n";
 import { Hono } from "hono";
-import type { RinEnv, ServerEnv } from "../env.ts";
+import type { ServerEnv } from "../env.ts";
+import { buildSafeBlobHeaders, fetchS3Object, resolveR2Bucket } from "../storage.ts";
 import { serverTimingMiddleware } from "../timing.ts";
+import type { StoredStorageConfig } from "./admin-settings.ts";
 import { registerFeedRoutes } from "./feeds.ts";
 
-const SAFE_BLOB_MIME_TYPES = new Set([
-  "image/png",
-  "image/jpeg",
-  "image/webp",
-  "image/gif",
-  "image/avif",
-]);
+function decodeBlobKey(rawPath: string): string | null {
+  const raw = rawPath.replace(/^\/blob\//, "");
+  if (!raw) return null;
+  try {
+    const decoded = raw
+      .split("/")
+      .filter((seg) => seg.length > 0)
+      .map((seg) => decodeURIComponent(seg));
+    if (decoded.length === 0 || decoded.some((seg) => seg === "." || seg === "..")) {
+      return null;
+    }
+    return decoded.join("/");
+  } catch {
+    return null;
+  }
+}
 
 function escapeXml(value: string): string {
   return value
@@ -33,7 +44,7 @@ export function createPublicMetaApp() {
     return new Response(null, {
       status: 301,
       headers: {
-        Location: "/favicon.svg",
+        Location: "/favicon.png",
         "Cache-Control": "public, max-age=31536000, immutable",
       },
     });
@@ -145,33 +156,60 @@ export function createPublicMetaApp() {
     });
   });
 
-  app.get("/blob/*", async (c) => {
-    if (!c.env.MEDIA_BUCKET) {
-      return c.text("Not Found", 404);
-    }
-
-    const key = c.req.path.replace(/^\/blob\//, "");
-    if (!key || key.includes("..")) {
+  async function serveBlob(c: {
+    req: { path: string; method: string };
+    env: ServerEnv["Bindings"];
+    text: (t: string, s: 400 | 404 | 500) => Response;
+  }) {
+    const key = decodeBlobKey(c.req.path);
+    if (!key) {
       return c.text("Bad Request", 400);
     }
+    const method = c.req.method === "HEAD" ? "HEAD" : "GET";
 
-    const obj = await c.env.MEDIA_BUCKET.get(key);
-    if (!obj) {
+    const r2 = resolveR2Bucket(c.env);
+    if (r2) {
+      if (method === "HEAD") {
+        const headObj = await r2.bucket.head(key);
+        if (!headObj) return c.text("Not Found", 404);
+        const sourceHeaders = new Headers();
+        headObj.writeHttpMetadata(sourceHeaders);
+        if (headObj.httpEtag) sourceHeaders.set("ETag", headObj.httpEtag);
+        sourceHeaders.set("Content-Length", String(headObj.size));
+        return new Response(null, { status: 200, headers: buildSafeBlobHeaders(sourceHeaders) });
+      }
+      const obj = await r2.bucket.get(key);
+      if (!obj) return c.text("Not Found", 404);
+      const sourceHeaders = new Headers();
+      if (typeof obj.writeHttpMetadata === "function") {
+        obj.writeHttpMetadata(sourceHeaders);
+      } else if (obj.httpMetadata?.contentType) {
+        sourceHeaders.set("Content-Type", obj.httpMetadata.contentType);
+      }
+      if (obj.httpEtag) sourceHeaders.set("ETag", obj.httpEtag);
+      if (typeof obj.size === "number") sourceHeaders.set("Content-Length", String(obj.size));
+      return new Response(obj.body, { status: 200, headers: buildSafeBlobHeaders(sourceHeaders) });
+    }
+
+    const db = createDb(getReadSession(c.env.DB) as unknown as D1Database);
+    const s3Cfg = await readSetting<StoredStorageConfig | null>(db, SETTING_KEYS.STORAGE_S3, null);
+    if (!s3Cfg?.s3Endpoint || !s3Cfg.s3Bucket || !s3Cfg.s3AccessKeyId || !s3Cfg.s3SecretAccessKey) {
       return c.text("Not Found", 404);
     }
 
-    const rawMime = obj.httpMetadata?.contentType ?? "";
-    const contentType = SAFE_BLOB_MIME_TYPES.has(rawMime) ? rawMime : "application/octet-stream";
+    const res = await fetchS3Object(s3Cfg, key, method);
+    if (!res) {
+      return c.text("Not Found", 404);
+    }
 
-    return new Response(obj.body, {
+    return new Response(method === "HEAD" ? null : res.body, {
       status: 200,
-      headers: {
-        "Content-Type": contentType,
-        "X-Content-Type-Options": "nosniff",
-        "Cache-Control": "public, max-age=31536000, immutable",
-      },
+      headers: buildSafeBlobHeaders(res.headers),
     });
-  });
+  }
+
+  app.get("/blob/*", serveBlob);
+  app.on("HEAD", "/blob/*", serveBlob);
 
   return app;
 }

@@ -1,0 +1,136 @@
+# Community Plugins & Themes (`RIN_PLUGINS`)
+
+Rin supports build-time community **themes** and **feature modules**. Configure the `RIN_PLUGINS` environment variable (or GitHub Actions Repository Variable) with GitHub repositories, and `bun run build` fetches and bundles them directly into your Worker and static assets.
+
+> [!NOTE]
+> When `RIN_PLUGINS` is empty, Rin emits empty generated stubs with zero network calls and zero runtime bundle overhead.
+
+---
+
+## Installing Plugins (`RIN_PLUGINS`)
+
+Separate multiple entries with newlines, commas, semicolons, or spaces. Lines starting with `#` are treated as comments.
+
+```env
+RIN_PLUGINS="
+  # Community theme
+  https://github.com/owner/rin-theme-example#main
+  # Pin to a tag, commit, or monorepo subpath
+  https://github.com/owner/rin-mod-guestbook@v1.0.0
+  https://github.com/owner/rin-plugins/tree/main/packages/my-plugin
+  https://github.com/owner/rin-pinned/commit/abc1234
+  # Shorthand
+  owner/another-plugin#dev
+"
+```
+
+For local plugin development, you can also reference a workspace-relative directory:
+
+```bash
+RIN_PLUGINS="local:./my-plugin" bun run build
+```
+
+For private GitHub repositories, provide `GITHUB_TOKEN` during the build.
+
+---
+
+## Authoring a Plugin
+
+Every plugin (or monorepo subpath) must contain a `rin-plugin.json` manifest at its root:
+
+```json
+{
+  "id": "my-plugin",
+  "kind": "module",
+  "name": "My Plugin",
+  "description": "Short description shown in Admin",
+  "version": "0.1.0",
+  "author": "Your Name",
+  "entry": "./src/index.ts",
+  "meta": "./src/meta.ts",
+  "styles": "./src/styles.less",
+  "defaultEnabled": true
+}
+```
+
+### Manifest Fields
+
+| Field | Required | Description |
+| :--- | :--- | :--- |
+| `id` | Yes | Unique kebab-case identifier (`2-49` chars, `[a-z0-9-]`), cannot collide with built-ins (`classic`, `shiue`, `comments`, `search`, `moments`, `friends`, `analytics`, `ai-summary`, `importer`). |
+| `kind` | Yes | `"theme"` or `"module"`. |
+| `name` | Yes | Display name (`1-80` chars). |
+| `entry` | Yes | Relative path to the TypeScript/JavaScript entry module. |
+| `meta` | No | *(Theme only)* Relative path exporting `themeMeta` (`ThemeMetadata`), if separated from `entry` for lighter API bundles. |
+| `styles` | No | Relative path to a `.less` or `.css` stylesheet bundled by Vite. |
+| `description` | No | Short summary (`<= 240` chars). |
+| `version` | No | Semantic version string (default `"0.1.0"`). |
+| `author` | No | Author name (default `"Community"`). |
+| `defaultEnabled` | No | *(Module only)* Initial enabled state before Admin toggles it (default `true`). |
+
+---
+
+### Minimal Community Theme (`kind: "theme"`)
+
+Export a `RinTheme` as `default` from `entry` (and optionally `themeMeta` from `meta`):
+
+```ts
+// src/meta.ts
+import type { ThemeMetadata } from "@rin/contracts/lite";
+
+export const themeMeta: ThemeMetadata = {
+  id: "zen-nord",
+  name: "Zen Nord",
+  version: "1.0.0",
+  description: "Minimalist community theme",
+  author: "Community",
+  settingsSchema: [],
+};
+
+export default themeMeta;
+```
+
+```ts
+// src/index.ts
+import { defineTheme } from "@rin/theme-sdk";
+import { themeMeta } from "./meta.ts";
+
+export default defineTheme({
+  ...themeMeta,
+  pages: {
+    // Implement Home, Entry, Archive, Tags, TagDetail, Moments, Friends, Search, NotFound
+  },
+});
+```
+
+---
+
+### Minimal Feature Module (`kind: "module"`)
+
+Export a `RinFeatureModulePlugin` as `default` from `entry`:
+
+```ts
+// src/index.ts
+import type { RinFeatureModulePlugin } from "@rin/contracts";
+import { Hono } from "hono";
+
+const plugin: RinFeatureModulePlugin = {
+  id: "guestbook",
+  name: "Guestbook",
+  description: "Community visitor guestbook",
+  defaultEnabled: true,
+  navItem: { label: "Guestbook", path: "/guestbook" },
+  headHtml: ({ siteName }) => `<meta name="x-rin-site" content="${siteName}">`,
+  createApiRoutes() {
+    const app = new Hono();
+    app.get("/ping", (c) => c.json({ ok: true }));
+    return app;
+  },
+};
+
+export default plugin;
+```
+
+- API routes returned by `createApiRoutes()` are automatically mounted under `/api/v1/plugins/<id>` and guarded by `requireFeature("<id>")`.
+- The module appears in **Admin → Modules** with a `Community` badge and can be enabled/disabled at runtime.
+- Because plugins bundle into Cloudflare Workers (`workerd`), avoid Node-only APIs (`node:fs`, `node:child_process`) in runtime code.

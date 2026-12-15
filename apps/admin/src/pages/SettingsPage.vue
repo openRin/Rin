@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { LOCALE_LABELS, SUPPORTED_LOCALES, type SupportedLocale } from "@rin/contracts";
 import {
-  RinAlert,
   RinBadge,
   RinButton,
   RinCard,
@@ -12,6 +11,7 @@ import {
   RinRow,
   RinSelect,
   RinTextarea,
+  toast,
 } from "@rin/ui";
 import { onMounted, ref } from "vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
@@ -20,8 +20,6 @@ import { useAdminI18n } from "../lib/i18n.ts";
 const { localeSelectOptions, t } = useAdminI18n();
 const loading = ref(true);
 const saving = ref(false);
-const message = ref("");
-const errorMsg = ref("");
 
 const siteName = ref("");
 const siteDescription = ref("");
@@ -43,8 +41,11 @@ const s3Region = ref("auto");
 const s3AccessHost = ref("");
 const s3AccessKeyId = ref("");
 const s3ForcePathStyle = ref(false);
+const s3Folder = ref("");
 const s3SecretKey = ref("");
 const hasS3Secret = ref(false);
+const r2Bound = ref(false);
+const r2BindingName = ref<string | null>(null);
 
 const aiApiUrl = ref("");
 const aiModel = ref("");
@@ -58,6 +59,10 @@ const hasWebhookSecret = ref(false);
 
 const commentsRequireApproval = ref(false);
 const friendsAutoAccept = ref(false);
+const turnstileEnabled = ref(false);
+const turnstileSiteKey = ref("");
+const turnstileSecretKey = ref("");
+const hasTurnstileSecret = ref(false);
 
 onMounted(async () => {
   try {
@@ -81,7 +86,10 @@ onMounted(async () => {
     s3AccessHost.value = s.storage.s3AccessHost;
     s3AccessKeyId.value = s.storage.s3AccessKeyId;
     s3ForcePathStyle.value = s.storage.s3ForcePathStyle;
+    s3Folder.value = s.storage.s3Folder;
     hasS3Secret.value = s.storage.hasSecretKey;
+    r2Bound.value = s.storage.r2Bound;
+    r2BindingName.value = s.storage.r2BindingName;
 
     aiApiUrl.value = s.ai.apiUrl;
     aiModel.value = s.ai.model;
@@ -93,6 +101,9 @@ onMounted(async () => {
 
     commentsRequireApproval.value = s.comments.requireApproval;
     friendsAutoAccept.value = s.friends.autoAccept;
+    turnstileEnabled.value = s.turnstile.enabled;
+    turnstileSiteKey.value = s.turnstile.siteKey;
+    hasTurnstileSecret.value = s.turnstile.hasSecretKey;
   } finally {
     loading.value = false;
   }
@@ -109,8 +120,6 @@ function toggleLocale(loc: SupportedLocale) {
 
 async function handleSave() {
   saving.value = true;
-  message.value = "";
-  errorMsg.value = "";
   try {
     const corsOrigins = corsOriginsText.value
       .split(/\r?\n/)
@@ -142,6 +151,7 @@ async function handleSave() {
         s3AccessHost: s3AccessHost.value,
         s3AccessKeyId: s3AccessKeyId.value,
         s3ForcePathStyle: s3ForcePathStyle.value,
+        s3Folder: s3Folder.value,
         s3SecretAccessKey: s3SecretKey.value,
       },
       ai: {
@@ -156,19 +166,26 @@ async function handleSave() {
       },
       comments: { requireApproval: commentsRequireApproval.value },
       friends: { autoAccept: friendsAutoAccept.value },
+      turnstile: {
+        enabled: turnstileEnabled.value,
+        siteKey: turnstileSiteKey.value,
+        secretKey: turnstileSecretKey.value,
+      },
     });
 
     if (githubClientSecret.value) hasGithubSecret.value = true;
     if (s3SecretKey.value) hasS3Secret.value = true;
     if (aiApiKey.value) hasAiKey.value = true;
     if (webhookSecret.value) hasWebhookSecret.value = true;
+    if (turnstileSecretKey.value) hasTurnstileSecret.value = true;
     githubClientSecret.value = "";
     s3SecretKey.value = "";
     aiApiKey.value = "";
     webhookSecret.value = "";
-    message.value = t("adminSettings.saved");
+    turnstileSecretKey.value = "";
+    toast.success(t("adminSettings.saved"));
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminSettings.saveFailed");
+    toast.error(err instanceof ApiClientError ? err.message : t("adminSettings.saveFailed"));
   } finally {
     saving.value = false;
   }
@@ -180,9 +197,6 @@ async function handleSave() {
     <div v-if="loading" class="admin-loading">{{ t("common.loading") }}</div>
     <form v-else @submit.prevent="handleSave">
       <RinColumn :gap="6">
-        <RinAlert v-if="message" tone="success">{{ message }}</RinAlert>
-        <RinAlert v-if="errorMsg" tone="error">{{ errorMsg }}</RinAlert>
-
         <RinCard variant="elevated" padding="md">
           <RinColumn :gap="4">
             <h2 class="rin-text" data-size="sm" data-weight="semibold">{{ t("adminSettings.generalSection") }}</h2>
@@ -273,10 +287,18 @@ async function handleSave() {
 
         <RinCard variant="elevated" padding="md">
           <RinColumn :gap="4">
-            <RinRow align="center" justify="between">
+            <RinRow align="center" justify="between" wrap>
               <h2 class="rin-text" data-size="sm" data-weight="semibold">{{ t("adminSettings.s3Section") }}</h2>
-              <RinBadge v-if="hasS3Secret" tone="success">{{ t("adminSettings.secretSet") }}</RinBadge>
+              <RinRow :gap="2">
+                <RinBadge :tone="r2Bound ? 'success' : 'muted'">
+                  {{ r2Bound ? t("adminSettings.r2Bound", { name: r2BindingName ?? "R2" }) : t("adminSettings.r2NotBound") }}
+                </RinBadge>
+                <RinBadge v-if="hasS3Secret" tone="success">{{ t("adminSettings.secretSet") }}</RinBadge>
+              </RinRow>
             </RinRow>
+            <p class="rin-text" data-size="xs" data-tone="muted" style="line-height: 1.6;">
+              {{ t("adminSettings.r2Hint") }}
+            </p>
             <RinGrid :cols="2" :gap="3">
               <RinInput id="s3-ep" v-model="s3Endpoint" :label="t('adminSettings.s3Endpoint')" />
               <RinInput id="s3-host" v-model="s3AccessHost" :label="t('adminSettings.s3AccessHost')" />
@@ -284,7 +306,13 @@ async function handleSave() {
               <RinInput id="s3-region" v-model="s3Region" :label="t('adminSettings.s3Region')" />
               <RinInput id="s3-ak" v-model="s3AccessKeyId" :label="t('adminSettings.s3AccessKeyId')" />
               <RinInput id="s3-sk" v-model="s3SecretKey" type="password" :label="t('adminSettings.s3SecretKey')" />
+              <RinInput id="s3-folder" v-model="s3Folder" :label="t('adminSettings.s3Folder')" placeholder="uploads" />
             </RinGrid>
+            <RinCheckbox
+              id="s3-path-style"
+              v-model="s3ForcePathStyle"
+              :label="t('adminSettings.s3ForcePathStyle')"
+            />
           </RinColumn>
         </RinCard>
 
@@ -318,6 +346,25 @@ async function handleSave() {
                 :label="t('adminSettings.friendsAutoAccept')"
               />
             </RinRow>
+            <RinColumn :gap="3" style="padding-top: 0.5rem; border-top: 1px solid var(--rin-border);">
+              <RinRow align="center" justify="between">
+                <RinCheckbox
+                  id="s-turnstile-enabled"
+                  v-model="turnstileEnabled"
+                  :label="t('adminSettings.turnstileEnabled')"
+                />
+                <RinBadge v-if="hasTurnstileSecret" tone="success">{{ t("adminSettings.secretSet") }}</RinBadge>
+              </RinRow>
+              <RinGrid :cols="2" :gap="3">
+                <RinInput id="ts-site" v-model="turnstileSiteKey" :label="t('adminSettings.turnstileSiteKey')" />
+                <RinInput
+                  id="ts-sec"
+                  v-model="turnstileSecretKey"
+                  type="password"
+                  :label="t('adminSettings.turnstileSecretKey')"
+                />
+              </RinGrid>
+            </RinColumn>
           </RinColumn>
         </RinCard>
 

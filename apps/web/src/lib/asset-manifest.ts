@@ -6,6 +6,7 @@ export interface WebAssetManifest {
   mode: "dev" | "prod";
   baseCss: string;
   themeCss: Record<string, string>;
+  pluginCss?: Record<string, string>;
   islandsEntry: string;
   enhancerEntry: string;
   islandPreloads: Record<string, string[]>;
@@ -32,6 +33,7 @@ export function buildAssetNodes(
   themeId: string,
   usedIslands: ReadonlySet<IslandName>,
   needsEnhancer: boolean,
+  enabledModuleIds: readonly string[] = [],
 ): { headAssets: SsrNode; bodyEndAssets: SsrNode } {
   const headAssets: SsrNode[] = [];
   const scripts: SsrNode[] = [];
@@ -41,6 +43,10 @@ export function buildAssetNodes(
   headAssets.push(jsx("link", { rel: "stylesheet", href: manifest.baseCss }));
   const themeCss = manifest.themeCss[themeId];
   if (themeCss) headAssets.push(jsx("link", { rel: "stylesheet", href: themeCss }));
+  for (const modId of enabledModuleIds) {
+    const modCss = manifest.pluginCss?.[modId];
+    if (modCss) headAssets.push(jsx("link", { rel: "stylesheet", href: modCss }));
+  }
 
   if (needsEnhancer) scripts.push(jsx("script", { type: "module", src: manifest.enhancerEntry }));
   if (usedIslands.size > 0) {

@@ -3,7 +3,7 @@ import type { AnalyticsOverviewDTO, HealthResponse, SiteBootstrapResponse } from
 import type { TranslationKey } from "@rin/i18n";
 import { RinBadge, RinCard, RinColumn, RinGrid, RinRow } from "@rin/ui";
 import { computed, onMounted, ref } from "vue";
-import { apiClient, IS_DETACHED_ADMIN } from "../lib/api-client.ts";
+import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { sessionState } from "../lib/session.ts";
 
@@ -77,7 +77,7 @@ onMounted(async () => {
       </RinCard>
     </RinGrid>
 
-    <RinGrid :cols="3" :gap="4">
+    <RinGrid :cols="2" :gap="4">
       <RinCard variant="elevated" padding="md">
         <RinColumn :gap="2">
           <span class="rin-text" data-size="xs" data-tone="muted">{{ t("admin.systemHealth") }}</span>
@@ -96,15 +96,6 @@ onMounted(async () => {
           <span class="rin-text" data-size="md" data-weight="semibold">{{ activeThemeName }}</span>
           <span class="rin-text" data-size="xs" data-tone="muted">
             {{ t("adminDashboard.registeredThemes", { count: bootstrap?.themes.length ?? 0 }) }}
-          </span>
-        </RinColumn>
-      </RinCard>
-
-      <RinCard variant="elevated" padding="md">
-        <RinColumn :gap="2">
-          <span class="rin-text" data-size="xs" data-tone="muted">{{ t("admin.deploymentMode") }}</span>
-          <span class="rin-text" data-size="sm" data-weight="medium">
-            {{ IS_DETACHED_ADMIN ? t("admin.detached") : t("admin.embedded") }}
           </span>
         </RinColumn>
       </RinCard>

@@ -1,6 +1,8 @@
 import { vValidator } from "@hono/valibot-validator";
 import {
   type AdminSettingsResponse,
+  BUILTIN_FEATURE_MANIFESTS,
+  type FeatureManifest,
   type ThemeMetadata,
   UpdateModulesSchema,
   UpdateSiteSettingsSchema,
@@ -20,6 +22,8 @@ import type { ServerEnv } from "../env.ts";
 import { AppError, errorPayload } from "../errors.ts";
 import { requirePermission } from "../middleware/auth.ts";
 import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
+import { resolveR2Bucket } from "../storage.ts";
+import type { StoredTurnstilePublic } from "../turnstile.ts";
 import type { StoredGitHubOAuthConfig } from "./oauth.ts";
 
 export interface StoredStorageConfig {
@@ -29,6 +33,7 @@ export interface StoredStorageConfig {
   s3AccessHost: string;
   s3AccessKeyId: string;
   s3ForcePathStyle: boolean;
+  s3Folder?: string;
   s3SecretAccessKey: string;
 }
 
@@ -65,6 +70,7 @@ const DEFAULT_STORAGE_S3: StoredStorageConfig = {
   s3AccessHost: "",
   s3AccessKeyId: "",
   s3ForcePathStyle: false,
+  s3Folder: "",
   s3SecretAccessKey: "",
 };
 
@@ -115,8 +121,13 @@ interface RawSettingRow {
   is_public?: number;
 }
 
-export function createAdminSettingsRoutes(themes: readonly ThemeMetadata[] = []) {
+export function createAdminSettingsRoutes(
+  themes: readonly ThemeMetadata[] = [],
+  moduleManifests: readonly FeatureManifest[] = BUILTIN_FEATURE_MANIFESTS,
+) {
   const app = new Hono<ServerEnv>();
+  const extraManifests = moduleManifests.filter((m) => m.community);
+  const knownModuleIds = new Set(moduleManifests.map((m) => m.id));
 
   app.get("/settings", requirePermission("site:manage"), async (c) => {
     const rawDb = c.get("rawDb");
@@ -161,11 +172,18 @@ export function createAdminSettingsRoutes(themes: readonly ThemeMetadata[] = [])
       byKey.get(SETTING_KEYS.FRIENDS_CONFIG),
       DEFAULT_FRIENDS_CONFIG,
     );
+    const turnstilePub = safeJsonParse<StoredTurnstilePublic>(
+      byKey.get(SETTING_KEYS.TURNSTILE_PUBLIC),
+      { enabled: false, siteKey: "" },
+    );
+    const turnstileSecret = safeJsonParse<string>(byKey.get(SETTING_KEYS.TURNSTILE_SECRET), "");
 
     const activeTheme = themes.find((t) => t.id === site.activeThemeId) ?? themes[0];
     const resolvedThemeSettings = activeTheme
       ? resolveThemeSettings(activeTheme.settingsSchema, site.themeSettings)
       : site.themeSettings;
+
+    const r2 = resolveR2Bucket(c.env);
 
     const payload: AdminSettingsResponse = {
       siteName: site.siteName,
@@ -176,7 +194,8 @@ export function createAdminSettingsRoutes(themes: readonly ThemeMetadata[] = [])
       activeThemeId: site.activeThemeId,
       themeSettings: resolvedThemeSettings,
       themes: [...themes],
-      modules: site.modules,
+      modules: resolveModuleStates(site.modules, extraManifests),
+      moduleManifests: [...moduleManifests],
       corsOrigins,
       oauth: {
         github: {
@@ -192,7 +211,10 @@ export function createAdminSettingsRoutes(themes: readonly ThemeMetadata[] = [])
         s3AccessHost: storage.s3AccessHost,
         s3AccessKeyId: storage.s3AccessKeyId,
         s3ForcePathStyle: storage.s3ForcePathStyle,
+        s3Folder: storage.s3Folder ?? "",
         hasSecretKey: Boolean(storage.s3SecretAccessKey),
+        r2Bound: Boolean(r2),
+        r2BindingName: r2?.bindingName ?? null,
       },
       ai: {
         apiUrl: ai.apiUrl,
@@ -206,6 +228,11 @@ export function createAdminSettingsRoutes(themes: readonly ThemeMetadata[] = [])
       },
       comments: commentsCfg,
       friends: friendsCfg,
+      turnstile: {
+        enabled: Boolean(turnstilePub.enabled),
+        siteKey: turnstilePub.siteKey ?? "",
+        hasSecretKey: Boolean(turnstileSecret),
+      },
     };
 
     return c.json(payload);
@@ -321,6 +348,7 @@ export function createAdminSettingsRoutes(themes: readonly ThemeMetadata[] = [])
             s3AccessHost: input.storage.s3AccessHost,
             s3AccessKeyId: input.storage.s3AccessKeyId,
             s3ForcePathStyle: Boolean(input.storage.s3ForcePathStyle),
+            s3Folder: input.storage.s3Folder ?? "",
             s3SecretAccessKey: nextSecret,
           },
           isPublic: false,
@@ -366,6 +394,22 @@ export function createAdminSettingsRoutes(themes: readonly ThemeMetadata[] = [])
         updates.push({ key: SETTING_KEYS.FRIENDS_CONFIG, value: input.friends, isPublic: false });
       }
 
+      if (input.turnstile) {
+        updates.push({
+          key: SETTING_KEYS.TURNSTILE_PUBLIC,
+          value: { enabled: input.turnstile.enabled, siteKey: input.turnstile.siteKey },
+          isPublic: true,
+        });
+        const nextTurnstileSecret = input.turnstile.secretKey?.trim();
+        if (nextTurnstileSecret) {
+          updates.push({
+            key: SETTING_KEYS.TURNSTILE_SECRET,
+            value: nextTurnstileSecret,
+            isPublic: false,
+          });
+        }
+      }
+
       const cacheEpoch = await timing.time(
         "settings_write",
         () => upsertSiteSettingsWithEpochBump(rawDb, updates),
@@ -397,10 +441,16 @@ export function createAdminSettingsRoutes(themes: readonly ThemeMetadata[] = [])
       const timing = c.get("timing");
       const input = c.req.valid("json");
 
+      for (const id of Object.keys(input.modules)) {
+        if (!knownModuleIds.has(id)) {
+          throw new AppError("BAD_REQUEST", 400, `Unknown module "${id}"`);
+        }
+      }
+
       const existing = await timing.time("modules_read", () =>
         readSetting<Record<string, boolean>>(db, SETTING_KEYS.MODULES_STATES, {}),
       );
-      const merged = resolveModuleStates({ ...existing, ...input.modules });
+      const merged = resolveModuleStates({ ...existing, ...input.modules }, extraManifests);
       const cacheEpoch = await timing.time("modules_write", () =>
         upsertSiteSettingsWithEpochBump(rawDb, [
           { key: SETTING_KEYS.MODULES_STATES, value: merged, isPublic: true },

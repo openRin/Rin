@@ -22,6 +22,42 @@ function roundMs(ms: number): number {
   return Math.max(0, Math.round(ms * 10) / 10);
 }
 
+interface D1MetaLike {
+  served_by_primary?: boolean;
+  served_by_region?: string;
+  duration?: number;
+}
+
+function extractD1Meta(result: unknown): D1MetaLike | null {
+  if (!result || typeof result !== "object") return null;
+  const candidate = Array.isArray(result) ? result[0] : result;
+  if (!candidate || typeof candidate !== "object") return null;
+  const meta = (candidate as { meta?: unknown }).meta;
+  if (!meta || typeof meta !== "object") return null;
+  return meta as D1MetaLike;
+}
+
+export function formatD1Meta(result: unknown): string {
+  const meta = extractD1Meta(result);
+  if (!meta) return "";
+  const hasPrimaryFlag = typeof meta.served_by_primary === "boolean";
+  const hasRegion = typeof meta.served_by_region === "string" && meta.served_by_region.length > 0;
+  const hasDuration =
+    typeof meta.duration === "number" && Number.isFinite(meta.duration) && meta.duration > 0;
+  if (!hasPrimaryFlag && !hasRegion && !hasDuration) {
+    return "";
+  }
+  const parts: string[] = [];
+  if (hasPrimaryFlag || hasRegion) {
+    const role = hasPrimaryFlag ? (meta.served_by_primary ? "primary" : "replica") : "d1";
+    parts.push(hasRegion ? `${role}/${meta.served_by_region}` : role);
+  }
+  if (hasDuration) {
+    parts.push(`sql=${roundMs(meta.duration!)}ms`);
+  }
+  return parts.length > 0 ? ` [${parts.join(" ")}]` : "";
+}
+
 export function summarizeSql(sql: string): string {
   const trimmed = sql.trim().replace(/\s+/g, " ");
   const verbMatch = /^([A-Za-z]+)/.exec(trimmed);
@@ -67,14 +103,16 @@ export class ServerTiming {
 
   async timeD1<T>(label: string, fn: () => Promise<T>): Promise<T> {
     const t0 = performance.now();
+    let result: unknown;
     try {
-      return await fn();
+      result = await fn();
+      return result as T;
     } finally {
       const dur = performance.now() - t0;
       this.d1Count += 1;
       this.d1TotalMs += dur;
       if (this.d1Count <= MAX_D1_DETAIL_SPANS) {
-        this.record(`d1_${this.d1Count}`, dur, label);
+        this.record(`d1_${this.d1Count}`, dur, `${label}${formatD1Meta(result)}`);
       }
     }
   }

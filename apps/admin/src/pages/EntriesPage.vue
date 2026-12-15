@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { type AdminEntryListItemDTO, type EntryType, LOCALE_LABELS } from "@rin/contracts";
 import { RENDER_VERSION } from "@rin/markdown/browser";
-import { RinAlert, RinBadge, RinButton, RinCard, RinColumn, RinEmptyState, RinRow } from "@rin/ui";
+import { RinBadge, RinButton, RinCard, RinColumn, RinEmptyState, RinRow, toast } from "@rin/ui";
 import { FilePlus2, Pencil, RefreshCw, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
@@ -16,8 +16,6 @@ const entryType = computed<EntryType>(() => (route.meta.entryType === "page" ? "
 const items = ref<AdminEntryListItemDTO[]>([]);
 const loading = ref(true);
 const rerendering = ref(false);
-const message = ref("");
-const errorMsg = ref("");
 
 function statusLabel(status: string): string {
   switch (status) {
@@ -32,12 +30,11 @@ function statusLabel(status: string): string {
 
 async function loadEntries() {
   loading.value = true;
-  errorMsg.value = "";
   try {
     const listRes = await apiClient.listAdminEntries(entryType.value);
     items.value = listRes.items;
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminEntries.loadFailed");
+    toast.error(err instanceof ApiClientError ? err.message : t("adminEntries.loadFailed"));
   } finally {
     loading.value = false;
   }
@@ -47,19 +44,16 @@ onMounted(loadEntries);
 watch(entryType, loadEntries);
 
 async function handleDelete(id: number) {
-  errorMsg.value = "";
   await apiClient.deleteEntry(id);
   await loadEntries();
 }
 
 async function handleBatchRerender() {
   rerendering.value = true;
-  message.value = "";
-  errorMsg.value = "";
   try {
     const { items: stale } = await apiClient.listStaleRenders();
     if (stale.length === 0) {
-      message.value = t("adminEntries.allUpToDate");
+      toast.info(t("adminEntries.allUpToDate"));
       return;
     }
 
@@ -76,10 +70,10 @@ async function handleBatchRerender() {
       count += 1;
     }
 
-    message.value = t("adminEntries.rerenderDone", { count });
+    toast.success(t("adminEntries.rerenderDone", { count }));
     await loadEntries();
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminEntries.rerenderFailed");
+    toast.error(err instanceof ApiClientError ? err.message : t("adminEntries.rerenderFailed"));
   } finally {
     rerendering.value = false;
   }
@@ -90,20 +84,17 @@ async function handleBatchRerender() {
   <RinColumn :gap="5">
     <RinRow :gap="3" align="center" justify="between" wrap>
       <RinButton variant="secondary" size="sm" :disabled="rerendering" @click="handleBatchRerender">
-        <RefreshCw width="14" height="14" />
+        <RefreshCw :size="14" />
         <span>{{ rerendering ? t("adminEntries.rerendering") : t("adminEntries.rerenderStale") }}</span>
       </RinButton>
 
       <RouterLink :to="`/entries/new?type=${entryType}`">
         <RinButton size="sm">
-          <FilePlus2 width="14" height="14" />
+          <FilePlus2 :size="14" />
           <span>{{ entryType === "page" ? t("adminEntries.newPage") : t("adminEntries.newPost") }}</span>
         </RinButton>
       </RouterLink>
     </RinRow>
-
-    <RinAlert v-if="message" tone="success">{{ message }}</RinAlert>
-    <RinAlert v-if="errorMsg" tone="error">{{ errorMsg }}</RinAlert>
 
     <div v-if="loading" class="admin-loading">{{ t("common.loading") }}</div>
     <RinEmptyState
@@ -146,11 +137,11 @@ async function handleBatchRerender() {
           <RinRow :gap="1" align="center">
             <RouterLink :to="`/entries/${item.id}`">
               <RinButton variant="ghost" size="sm" :title="t('common.edit')">
-                <Pencil width="16" height="16" />
+                <Pencil :size="15" />
               </RinButton>
             </RouterLink>
             <RinButton variant="ghost" size="sm" :title="t('common.delete')" @click="handleDelete(item.id)">
-              <Trash2 width="16" height="16" class="rin-text" data-tone="danger" />
+              <Trash2 :size="15" class="rin-text" data-tone="danger" />
             </RinButton>
           </RinRow>
         </div>

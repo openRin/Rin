@@ -16,7 +16,9 @@
       "!!**/.vite",
       "!!**/packages/db/migrations",
       "!!**/worker-configuration.d.ts",
-      "!!**/*.less"
+      "!!**/*.less",
+      "!!**/.rin-plugins",
+      "!!**/apps/web/src/generated/styles"
     ]
   },
   "formatter": {

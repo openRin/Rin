@@ -1,4 +1,5 @@
 /// <reference types="bun" />
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { build, type InlineConfig, type Manifest } from "vite";
 import type { Unstable_RawConfig } from "wrangler";
@@ -28,13 +29,30 @@ export function createAssetManifest(manifest: Manifest): WebAssetManifest {
     return [...files];
   }
 
+  const themeCss: Record<string, string> = {
+    classic: `/${entry("src/styles/theme-classic.less").file}`,
+    shiue: `/${entry("src/styles/theme-shiue.less").file}`,
+  };
+  const pluginCss: Record<string, string> = {};
+  try {
+    const pluginStyles = JSON.parse(
+      readFileSync(resolve(webDir, "src/generated/plugin-styles.json"), "utf8"),
+    ) as { themes?: Record<string, string>; modules?: Record<string, string> };
+    for (const [id, relPath] of Object.entries(pluginStyles.themes ?? {})) {
+      themeCss[id] = `/${entry(relPath).file}`;
+    }
+    for (const [id, relPath] of Object.entries(pluginStyles.modules ?? {})) {
+      pluginCss[id] = `/${entry(relPath).file}`;
+    }
+  } catch {
+    // No community styles configured.
+  }
+
   return {
     mode: "prod",
     baseCss: `/${entry("src/styles/main.less").file}`,
-    themeCss: {
-      classic: `/${entry("src/styles/theme-classic.less").file}`,
-      shiue: `/${entry("src/styles/theme-shiue.less").file}`,
-    },
+    themeCss,
+    pluginCss,
     islandsEntry: `/${boot.file}`,
     enhancerEntry: `/${entry("src/client/enhancer.ts").file}`,
     islandPreloads: {

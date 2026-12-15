@@ -21,8 +21,8 @@ async function writeClientHeaders(webClientDist: string, includeAdmin: boolean):
   if (!existing.split("\n").includes("/assets/*")) {
     extraRules.push("/assets/*\n  Cache-Control: public, max-age=31536000, immutable");
   }
-  if (!existing.includes("/favicon.svg")) {
-    extraRules.push("/favicon.svg\n  Cache-Control: public, max-age=31536000, immutable");
+  if (!existing.includes("/favicon.png")) {
+    extraRules.push("/favicon.png\n  Cache-Control: public, max-age=31536000, immutable");
   }
   if (!existing.includes("/favicon.ico")) {
     extraRules.push("/favicon.ico\n  Cache-Control: public, max-age=31536000, immutable");
@@ -31,8 +31,8 @@ async function writeClientHeaders(webClientDist: string, includeAdmin: boolean):
     if (!existing.includes("/admin/assets/*")) {
       extraRules.push("/admin/assets/*\n  Cache-Control: public, max-age=31536000, immutable");
     }
-    if (!existing.includes("/admin/favicon.svg")) {
-      extraRules.push("/admin/favicon.svg\n  Cache-Control: public, max-age=31536000, immutable");
+    if (!existing.includes("/admin/favicon.png")) {
+      extraRules.push("/admin/favicon.png\n  Cache-Control: public, max-age=31536000, immutable");
     }
   }
 

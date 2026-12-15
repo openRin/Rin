@@ -2,7 +2,6 @@
 import type { ThemeMetadata, ThemeSettingValues } from "@rin/contracts";
 import type { TranslationKey } from "@rin/i18n";
 import {
-  RinAlert,
   RinBadge,
   RinButton,
   RinCard,
@@ -12,6 +11,7 @@ import {
   RinRow,
   RinSelect,
   type RinSelectOption,
+  toast,
 } from "@rin/ui";
 import { computed, onMounted, ref } from "vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
@@ -22,8 +22,6 @@ const themes = ref<ThemeMetadata[]>([]);
 const activeThemeId = ref("classic");
 const formValues = ref<ThemeSettingValues>({});
 const saving = ref(false);
-const message = ref("");
-const errorMsg = ref("");
 
 const selectedTheme = computed(
   () => themes.value.find((item) => item.id === activeThemeId.value) ?? themes.value[0],
@@ -73,17 +71,15 @@ function selectTheme(theme: ThemeMetadata) {
 
 async function handleSave() {
   saving.value = true;
-  message.value = "";
-  errorMsg.value = "";
   try {
     await apiClient.updateTheme({
       activeThemeId: activeThemeId.value,
       themeSettings: formValues.value,
     });
     const name = selectedTheme.value ? getThemeName(selectedTheme.value) : activeThemeId.value;
-    message.value = t("adminThemes.saved", { name });
+    toast.success(t("adminThemes.saved", { name }));
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminThemes.saveFailed");
+    toast.error(err instanceof ApiClientError ? err.message : t("adminThemes.saveFailed"));
   } finally {
     saving.value = false;
   }
@@ -92,9 +88,6 @@ async function handleSave() {
 
 <template>
   <RinColumn :gap="6">
-    <RinAlert v-if="message" tone="success">{{ message }}</RinAlert>
-    <RinAlert v-if="errorMsg" tone="error">{{ errorMsg }}</RinAlert>
-
     <RinGrid :cols="2" :gap="4">
       <RinCard
         v-for="theme in themes"

@@ -95,7 +95,7 @@ async function ensureD1Database(root: string, dbName: string): Promise<string> {
 
 function patchWranglerConfig(
   rawJsonc: string,
-  options: { workerName: string; dbName: string; dbId: string; disableEmbeddedAdmin: boolean },
+  options: { workerName: string; dbName: string; dbId: string },
 ): string {
   let next = rawJsonc
     .replace(/"name":\s*"[^"]+"/, `"name": "${options.workerName}"`)
@@ -106,13 +106,6 @@ function patchWranglerConfig(
     next = next.replace(
       `"name": "${options.workerName}",`,
       `"name": "${options.workerName}",\n  "workers_dev": true,`,
-    );
-  }
-
-  if (options.disableEmbeddedAdmin) {
-    next = next.replace(
-      `"compatibility_flags": ["nodejs_compat"],`,
-      `"compatibility_flags": ["nodejs_compat"],\n  "vars": { "RIN_DISABLE_EMBEDDED_ADMIN": "true" },`,
     );
   }
 
@@ -166,7 +159,6 @@ async function main() {
   const root = process.cwd();
   const workerName = process.env.WORKER_NAME?.trim() || "rin-next";
   const dbName = process.env.DB_NAME?.trim() || "rin-next";
-  const disableEmbeddedAdmin = process.env.RIN_DISABLE_EMBEDDED_ADMIN === "true";
 
   if (
     (workerName === "rin-server" || dbName === "rin") &&
@@ -188,7 +180,6 @@ async function main() {
       workerName,
       dbName,
       dbId,
-      disableEmbeddedAdmin,
     });
     writeFileSync(wranglerPath, patched, "utf8");
 
@@ -212,13 +203,8 @@ async function main() {
     );
 
     rmSync(resolve(root, "apps/web/dist"), { recursive: true, force: true });
-    if (disableEmbeddedAdmin) {
-      console.log("Building @rin/web without embedded Admin...");
-      runCapture(["bun", "run", "build:web"], root);
-    } else {
-      console.log("Building Admin + Web Worker...");
-      runCapture(["bun", "run", "build"], root);
-    }
+    console.log("Building Admin + Web Worker...");
+    runCapture(["bun", "run", "build"], root);
 
     console.log(`Deploying Worker "${workerName}"...`);
     deployOutput = runCapture(

@@ -14,15 +14,17 @@ export type FeatureSlot =
   "header:actions" | "nav:primary" | "entry:after-content" | "entry:meta" | "admin:sidebar";
 
 export interface FeatureManifest {
-  id: FeatureId;
+  id: string;
   name: string;
   description: string;
   defaultEnabled: boolean;
   slots: readonly FeatureSlot[];
   navPath?: string;
+  community?: boolean;
+  version?: string;
 }
 
-export type ModuleStateMap = Record<FeatureId, boolean>;
+export type ModuleStateMap = Record<FeatureId, boolean> & Record<string, boolean>;
 
 export const BUILTIN_FEATURE_MANIFESTS: readonly FeatureManifest[] = [
   {

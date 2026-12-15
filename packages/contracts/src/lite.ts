@@ -5,6 +5,7 @@ export * from "./features.ts";
 export * from "./locale-constants.ts";
 export type * from "./media.ts";
 export type * from "./modules.ts";
+export type * from "./plugins.ts";
 export type * from "./roles.ts";
 export type * from "./settings.ts";
 export type * from "./site.ts";

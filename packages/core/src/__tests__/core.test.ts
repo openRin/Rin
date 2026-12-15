@@ -100,6 +100,12 @@ describe("@rin/core", () => {
     );
     sqlite.exec(initSql);
     sqlite.exec(momentsSql);
+    sqlite.exec(
+      readFileSync(
+        resolve(import.meta.dir, "../../../db/migrations/0002_entry_translation_order.sql"),
+        "utf8",
+      ),
+    );
 
     emptyDb
       .insert(schema.siteSettings)
@@ -182,6 +188,12 @@ describe("@rin/core", () => {
     sqlite.exec(
       readFileSync(
         resolve(import.meta.dir, "../../../db/migrations/0001_moment_translations.sql"),
+        "utf8",
+      ),
+    );
+    sqlite.exec(
+      readFileSync(
+        resolve(import.meta.dir, "../../../db/migrations/0002_entry_translation_order.sql"),
         "utf8",
       ),
     );

@@ -21,6 +21,7 @@ import { checkAllFriendsHealth } from "../friends-health.ts";
 import { requirePermission } from "../middleware/auth.ts";
 import { requireFeature } from "../middleware/feature.ts";
 import { enqueueOrRunTask, type WaitUntilContext } from "../runtime.ts";
+import { verifyTurnstileIfEnabled } from "../turnstile.ts";
 import type { StoredFriendsConfig, StoredWebhookConfig } from "./admin-settings.ts";
 
 function toFriendDto(row: typeof friends.$inferSelect): FriendDTO {
@@ -71,6 +72,13 @@ export function createPublicFriendsRoutes() {
       const db = c.get("db");
       const input = c.req.valid("json");
       const user = c.get("user");
+
+      await verifyTurnstileIfEnabled(
+        db,
+        input.turnstileToken,
+        c.req.header("CF-Connecting-IP") ?? undefined,
+        user?.role === "admin",
+      );
       const friendsCfg = await readSetting<StoredFriendsConfig>(db, SETTING_KEYS.FRIENDS_CONFIG, {
         autoAccept: false,
       });

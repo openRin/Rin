@@ -81,6 +81,7 @@ export function buildThemeNavItems(
   locale: SupportedLocale,
   strippedPath: string,
   t: TranslateFn,
+  extraNavItems: readonly { label: string; path: string }[] = [],
 ): ThemeNavItem[] {
   const defaultLocale = site.i18n.defaultLocale;
   const items: ThemeNavItem[] = [
@@ -122,6 +123,15 @@ export function buildThemeNavItems(
       label: t("nav.search"),
       href: buildLocalizedPath("/search", locale, defaultLocale),
       active: strippedPath.startsWith("/search"),
+    });
+  }
+
+  for (const extra of extraNavItems) {
+    const cleanPath = extra.path.startsWith("/") ? extra.path : `/${extra.path}`;
+    items.push({
+      label: extra.label,
+      href: buildLocalizedPath(cleanPath, locale, defaultLocale),
+      active: strippedPath === cleanPath || strippedPath.startsWith(`${cleanPath}/`),
     });
   }
 

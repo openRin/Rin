@@ -4,6 +4,7 @@ import { siteSettings } from "@rin/db";
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import type { ServerEnv } from "../env.ts";
+import { resolveR2Bucket } from "../storage.ts";
 
 export function createHealthRoutes() {
   const app = new Hono<ServerEnv>();
@@ -32,7 +33,7 @@ export function createHealthRoutes() {
       embeddedAdminEnabled: c.env.RIN_DISABLE_EMBEDDED_ADMIN !== "true",
       bindings: {
         db: dbOk,
-        r2: Boolean(c.env.MEDIA_BUCKET),
+        r2: Boolean(resolveR2Bucket(c.env)),
         queue: Boolean(c.env.TASK_QUEUE),
       },
     };

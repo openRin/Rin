@@ -19,7 +19,6 @@ import type {
   HealthResponse,
   ImportMarkdownInput,
   ImportResultDTO,
-  ImportRinV0Input,
   ImportWordPressInput,
   LoginInput,
   MediaAssetDTO,
@@ -30,8 +29,10 @@ import type {
   SetupStatusResponse,
   SiteBootstrapResponse,
   StaleRenderItemDTO,
+  SupportedLocale,
   UpdateFriendInput,
   UpdateModulesInput,
+  UpdateProfileInput,
   UpdateSiteSettingsInput,
   UpdateThemeInput,
   UpdateUserInput,
@@ -40,12 +41,6 @@ import type {
   UserDTO,
   UsersListResponse,
 } from "@rin/contracts";
-
-const ACCESS_TOKEN_KEY = "rin_admin_access_token";
-const REFRESH_TOKEN_KEY = "rin_admin_refresh_token";
-
-export const API_BASE = (import.meta.env.VITE_API_BASE ?? "").replace(/\/+$/, "");
-export const IS_DETACHED_ADMIN = Boolean(API_BASE);
 
 export class ApiClientError extends Error {
   readonly status: number;
@@ -58,92 +53,22 @@ export class ApiClientError extends Error {
   }
 }
 
-function getStoredAccessToken(): string | null {
-  try {
-    return sessionStorage.getItem(ACCESS_TOKEN_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function getStoredRefreshToken(): string | null {
-  try {
-    return localStorage.getItem(REFRESH_TOKEN_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function saveTokens(accessToken?: string, refreshToken?: string) {
-  try {
-    if (accessToken) {
-      sessionStorage.setItem(ACCESS_TOKEN_KEY, accessToken);
-    }
-    if (refreshToken) {
-      localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
-    }
-  } catch {
-    // Storage unavailable
-  }
-}
-
 export function clearTokens() {
-  try {
-    sessionStorage.removeItem(ACCESS_TOKEN_KEY);
-    localStorage.removeItem(REFRESH_TOKEN_KEY);
-  } catch {
-    // Storage unavailable
-  }
+  // Cookie-only unified deployment; kept as no-op for session cleanup callers.
 }
 
-async function tryRefreshTokens(): Promise<boolean> {
-  const refreshToken = getStoredRefreshToken();
-  if (!refreshToken) {
-    return false;
-  }
-
-  const res = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ refreshToken }),
-  });
-  if (!res.ok) {
-    clearTokens();
-    return false;
-  }
-  const data = (await res.json()) as AuthTokenResponse;
-  saveTokens(data.accessToken, data.refreshToken);
-  return true;
-}
-
-export async function apiRequest<T>(
-  path: string,
-  init: RequestInit = {},
-  retryOn401 = true,
-): Promise<T> {
+export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
   if (init.body && !isFormData && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 
-  const token = getStoredAccessToken();
-  if (IS_DETACHED_ADMIN && token && !headers.has("Authorization")) {
-    headers.set("Authorization", `Bearer ${token}`);
-  }
-
-  const response = await fetch(`${API_BASE}${path}`, {
+  const response = await fetch(path, {
     ...init,
     headers,
-    credentials: IS_DETACHED_ADMIN ? "omit" : "include",
+    credentials: "include",
   });
-
-  if (response.status === 401 && retryOn401 && IS_DETACHED_ADMIN) {
-    const refreshed = await tryRefreshTokens();
-    if (refreshed) {
-      return apiRequest<T>(path, init, false);
-    }
-  }
 
   if (!response.ok) {
     let payload: ApiErrorResponse | null = null;
@@ -168,32 +93,22 @@ export const apiClient = {
   },
 
   async setupSite(input: Omit<SetupInitialAdminInput, "mode">): Promise<AuthTokenResponse> {
-    const mode = IS_DETACHED_ADMIN ? "token" : "cookie";
-    const data = await apiRequest<AuthTokenResponse>("/api/v1/setup", {
+    return apiRequest<AuthTokenResponse>("/api/v1/setup", {
       method: "POST",
-      body: JSON.stringify({ ...input, mode }),
+      body: JSON.stringify({ ...input, mode: "cookie" }),
     });
-    if (IS_DETACHED_ADMIN) {
-      saveTokens(data.accessToken, data.refreshToken);
-    }
-    return data;
   },
 
   async login(input: Omit<LoginInput, "mode">): Promise<AuthTokenResponse> {
-    const mode = IS_DETACHED_ADMIN ? "token" : "cookie";
-    const data = await apiRequest<AuthTokenResponse>("/api/v1/auth/login", {
+    return apiRequest<AuthTokenResponse>("/api/v1/auth/login", {
       method: "POST",
-      body: JSON.stringify({ ...input, mode }),
+      body: JSON.stringify({ ...input, mode: "cookie" }),
     });
-    if (IS_DETACHED_ADMIN) {
-      saveTokens(data.accessToken, data.refreshToken);
-    }
-    return data;
   },
 
   async logout(): Promise<void> {
     try {
-      await apiRequest<{ ok: boolean }>("/api/v1/auth/logout", { method: "POST" }, false);
+      await apiRequest<{ ok: boolean }>("/api/v1/auth/logout", { method: "POST" });
     } finally {
       clearTokens();
     }
@@ -201,6 +116,13 @@ export const apiClient = {
 
   getMe(): Promise<AuthMeResponse> {
     return apiRequest<AuthMeResponse>("/api/v1/auth/me");
+  },
+
+  updateProfile(input: UpdateProfileInput): Promise<{ user: UserDTO }> {
+    return apiRequest<{ user: UserDTO }>("/api/v1/auth/profile", {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    });
   },
 
   getHealth(): Promise<HealthResponse> {
@@ -470,10 +392,17 @@ export const apiClient = {
     });
   },
 
-  importRinV0(input: ImportRinV0Input): Promise<ImportResultDTO> {
-    return apiRequest<ImportResultDTO>("/api/v1/admin/import/rin-v0", {
+  exportBackupUrl: "/api/v1/admin/import/export",
+
+  importRinArchive(file: File, locale?: SupportedLocale): Promise<ImportResultDTO> {
+    const form = new FormData();
+    form.append("file", file);
+    if (locale) {
+      form.append("locale", locale);
+    }
+    return apiRequest<ImportResultDTO>("/api/v1/admin/import/rin-archive", {
       method: "POST",
-      body: JSON.stringify(input),
+      body: form,
     });
   },
 };

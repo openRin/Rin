@@ -25,6 +25,12 @@ function setupTestServer() {
   );
   sqlite.exec(initSql);
   sqlite.exec(momentsSql);
+  sqlite.exec(
+    readFileSync(
+      resolve(import.meta.dir, "../../../db/migrations/0002_entry_translation_order.sql"),
+      "utf8",
+    ),
+  );
 
   const env: RinEnv = {
     DB: createSqliteD1Mock(sqlite),

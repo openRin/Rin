@@ -16,6 +16,12 @@ async function setupServerTestEnv() {
   sqlite.exec(
     readFileSync(resolve(import.meta.dir, "../../../db/migrations/0000_init.sql"), "utf8"),
   );
+  sqlite.exec(
+    readFileSync(
+      resolve(import.meta.dir, "../../../db/migrations/0002_entry_translation_order.sql"),
+      "utf8",
+    ),
+  );
 
   const now = new Date().toISOString();
   const passwordHash = await hashPassword("admin123456");
@@ -380,5 +386,132 @@ describe("Server-Timing headers and admin settings D1 RTT optimization", () => {
     );
     expect(themeRes.status).toBe(200);
     expect(getRtt()).toBeLessThanOrEqual(2);
+  });
+
+  test("d1SessionMiddleware opens first-unconstrained on GET and propagates bookmarks on mutations", async () => {
+    const sqlite = new Database(":memory:");
+    sqlite.exec(
+      readFileSync(resolve(import.meta.dir, "../../../db/migrations/0000_init.sql"), "utf8"),
+    );
+    sqlite.exec(
+      readFileSync(
+        resolve(import.meta.dir, "../../../db/migrations/0002_entry_translation_order.sql"),
+        "utf8",
+      ),
+    );
+    const rawD1 = createSqliteD1Mock(sqlite);
+    const sessionCalls: Array<string | undefined> = [];
+
+    const trackedD1 = {
+      ...rawD1,
+      withSession(constraintOrBookmark?: string) {
+        sessionCalls.push(constraintOrBookmark);
+        return rawD1.withSession(constraintOrBookmark);
+      },
+    } as unknown as D1Database;
+
+    const app = createApiApp();
+    const env = { DB: trackedD1 } as unknown as RinEnv;
+
+    const setupRes = await app.fetch(
+      new Request("https://rin.example/v1/setup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          siteName: "Rin Test",
+          siteDescription: "Edge blog",
+          defaultLocale: "en",
+          username: "admin",
+          password: "password123",
+          mode: "token",
+        }),
+      }),
+      env,
+    );
+    expect(setupRes.status).toBe(201);
+    expect(sessionCalls[0]).toBe("first-unconstrained");
+    expect(setupRes.headers.get("X-D1-Bookmark")).toBe("mock-bookmark");
+    const setupCookies = setupRes.headers.getSetCookie();
+    expect(setupCookies.some((c) => c.startsWith("rin_d1_bm=mock-bookmark;"))).toBe(true);
+
+    const getRes = await app.fetch(new Request("https://rin.example/v1/site"), env);
+    expect(getRes.status).toBe(200);
+    expect(sessionCalls[1]).toBe("first-unconstrained");
+    expect(getRes.headers.get("X-D1-Bookmark")).toBe("mock-bookmark");
+    expect(getRes.headers.getSetCookie().some((c) => c.startsWith("rin_d1_bm="))).toBe(false);
+
+    const loginRes = await app.fetch(
+      new Request("https://rin.example/v1/auth/login", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: "rin_d1_bm=bm-from-cookie-1",
+        },
+        body: JSON.stringify({ username: "admin", password: "password123", mode: "cookie" }),
+      }),
+      env,
+    );
+    expect(loginRes.status).toBe(200);
+    expect(sessionCalls[2]).toBe("bm-from-cookie-1");
+    expect(
+      loginRes.headers.getSetCookie().some((c) => c.startsWith("rin_d1_bm=mock-bookmark;")),
+    ).toBe(true);
+
+    const headerRes = await app.fetch(
+      new Request("https://rin.example/v1/site", {
+        headers: { "X-D1-Bookmark": "bm-from-header-2" },
+      }),
+      env,
+    );
+    expect(headerRes.status).toBe(200);
+    expect(sessionCalls[3]).toBe("bm-from-header-2");
+  });
+
+  test("wrapD1WithTiming formats D1 replica/primary region and SQL duration in Server-Timing", async () => {
+    const { ServerTiming, wrapD1WithTiming } = await import("../timing.ts");
+    const timing = new ServerTiming();
+    const fakeD1 = {
+      prepare() {
+        return {
+          bind() {
+            return this;
+          },
+          async all() {
+            return {
+              results: [],
+              success: true,
+              meta: { served_by_primary: false, served_by_region: "APAC", duration: 0.42 },
+            };
+          },
+          async run() {
+            return {
+              results: [],
+              success: true,
+              meta: { served_by_primary: true, served_by_region: "WNAM", duration: 0.81 },
+            };
+          },
+        };
+      },
+      async batch() {
+        return [];
+      },
+      async exec() {
+        return { count: 0, duration: 0 };
+      },
+      withSession() {
+        return this;
+      },
+      async dump() {
+        return new ArrayBuffer(0);
+      },
+    } as unknown as D1Database;
+
+    const wrapped = wrapD1WithTiming(fakeD1, timing);
+    await wrapped.prepare("SELECT * FROM users").all();
+    await wrapped.prepare("INSERT INTO sessions VALUES (?)").run();
+
+    const header = timing.formatHeader(false);
+    expect(header).toContain('desc="SELECT users [replica/APAC sql=0.4ms]"');
+    expect(header).toContain('desc="INSERT sessions [primary/WNAM sql=0.8ms]"');
   });
 });

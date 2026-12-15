@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RinAlert, RinButton, RinCard, RinColumn, RinInput, RinLocaleMenu } from "@rin/ui";
+import { RinButton, RinCard, RinColumn, RinInput, RinLocaleMenu, toast } from "@rin/ui";
 import { ref } from "vue";
 import { useRouter } from "vue-router";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
@@ -11,11 +11,9 @@ const { t, localeMenuItems, setLocale } = useAdminI18n();
 
 const username = ref("");
 const password = ref("");
-const errorMessage = ref("");
 const submitting = ref(false);
 
 async function handleSubmit() {
-  errorMessage.value = "";
   submitting.value = true;
   try {
     const res = await apiClient.login({
@@ -25,7 +23,7 @@ async function handleSubmit() {
     setSessionUser(res.user);
     await router.replace("/");
   } catch (err) {
-    errorMessage.value = err instanceof ApiClientError ? err.message : t("common.error");
+    toast.error(err instanceof ApiClientError ? err.message : t("common.error"));
   } finally {
     submitting.value = false;
   }
@@ -59,8 +57,6 @@ async function handleSubmit() {
               autocomplete="current-password"
               required
             />
-
-            <RinAlert v-if="errorMessage" tone="error">{{ errorMessage }}</RinAlert>
 
             <RinButton type="submit" style="width: 100%;" :disabled="submitting">
               {{ submitting ? t("auth.signingIn") : t("auth.signIn") }}

@@ -82,7 +82,7 @@ export async function fetchPublishedEntriesBatchFast(
       .bind(type),
     session
       .prepare(
-        "SELECT t.entry_id, t.locale, t.title, t.summary, t.ai_summary, t.plain_text FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE e.type = ? AND e.status = 'published' AND e.listed = 1",
+        "SELECT t.entry_id, t.locale, t.title, t.summary, t.ai_summary, t.plain_text FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE e.type = ? AND e.status = 'published' AND e.listed = 1 ORDER BY t.sort_order ASC, t.id ASC",
       )
       .bind(type),
     session
@@ -143,7 +143,7 @@ export async function fetchPublishedEntriesBatchFast(
 
         const exact = list.find((t) => t.locale === locale);
         if (hideUntranslated && !exact) continue;
-        const chosen = exact ?? list.find((t) => t.locale === defaultLocale) ?? list[0];
+        const chosen = exact ?? list[0];
         if (!chosen) continue;
 
         mapped.push({
@@ -267,7 +267,7 @@ export async function fetchEntryPageFast(
       .bind(slug),
     session
       .prepare(
-        `SELECT entry_id, locale, title, summary, ai_summary, content_md, rendered_html, toc_json, features_json, render_version, render_mode, plain_text FROM entry_translations WHERE entry_id = ${ENTRY_SUBQUERY}`,
+        `SELECT entry_id, locale, title, summary, ai_summary, content_md, rendered_html, toc_json, features_json, render_version, render_mode, plain_text FROM entry_translations WHERE entry_id = ${ENTRY_SUBQUERY} ORDER BY sort_order ASC, id ASC`,
       )
       .bind(slug),
     session
@@ -311,10 +311,7 @@ export async function fetchEntryPageFast(
       site,
       buildEntry(locale) {
         if (!entryRow || trRows.length === 0) return null;
-        const chosen =
-          trRows.find((t) => t.locale === locale) ??
-          trRows.find((t) => t.locale === site.i18n.defaultLocale) ??
-          trRows[0];
+        const chosen = trRows.find((t) => t.locale === locale) ?? trRows[0];
         if (!chosen) return null;
 
         const entry: EntryDetailDTO = {

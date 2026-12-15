@@ -5,6 +5,7 @@ import {
   type UserDTO,
   type UsersListResponse,
 } from "@rin/contracts";
+import { bumpCacheEpoch } from "@rin/core";
 import { entries, users } from "@rin/db";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
@@ -136,15 +137,35 @@ export function createUserRoutes() {
         updatedAt: new Date().toISOString(),
       };
       if (input.displayName !== undefined) updates.displayName = input.displayName;
-      if (input.email !== undefined) updates.email = input.email;
-      if (input.avatarUrl !== undefined) updates.avatarUrl = input.avatarUrl;
+      if (input.email !== undefined) updates.email = input.email === "" ? null : input.email;
+      if (input.avatarUrl !== undefined) {
+        const trimmedAvatar = input.avatarUrl?.trim() ?? "";
+        if (!trimmedAvatar) {
+          updates.avatarUrl = null;
+        } else if (trimmedAvatar.startsWith("/blob/") || /^https?:\/\//i.test(trimmedAvatar)) {
+          updates.avatarUrl = trimmedAvatar;
+        } else {
+          throw new AppError(
+            "VALIDATION_ERROR",
+            400,
+            "Avatar URL must be an http(s) URL or /blob/ path",
+          );
+        }
+      }
       if (input.role !== undefined) updates.role = input.role;
       if (input.status !== undefined) updates.status = input.status;
       if (input.password !== undefined) updates.passwordHash = await hashPassword(input.password);
 
       const updatedRows = await db.update(users).set(updates).where(eq(users.id, id)).returning();
+      let cacheEpoch: number | undefined;
+      if (
+        (input.displayName !== undefined && input.displayName !== target.displayName) ||
+        (input.avatarUrl !== undefined && updates.avatarUrl !== target.avatarUrl)
+      ) {
+        cacheEpoch = await bumpCacheEpoch(db);
+      }
 
-      return c.json({ user: toUserDto(updatedRows[0]!) });
+      return c.json({ user: toUserDto(updatedRows[0]!), cacheEpoch });
     },
   );
 

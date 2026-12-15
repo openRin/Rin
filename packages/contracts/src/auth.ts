@@ -61,7 +61,16 @@ export const CreatePatSchema = v.object({
   expiresInDays: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(3650))),
 });
 
+export const UpdateProfileSchema = v.object({
+  displayName: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(64))),
+  email: v.optional(v.nullable(v.union([v.literal(""), v.pipe(v.string(), v.trim(), v.email())]))),
+  avatarUrl: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(512)))),
+  currentPassword: v.optional(v.string()),
+  newPassword: v.optional(v.pipe(v.string(), v.minLength(8), v.maxLength(128))),
+});
+
 export type SetupInitialAdminInput = v.InferInput<typeof SetupInitialAdminSchema>;
 export type LoginInput = v.InferInput<typeof LoginSchema>;
 export type RefreshTokenInput = v.InferInput<typeof RefreshTokenSchema>;
 export type CreatePatInput = v.InferInput<typeof CreatePatSchema>;
+export type UpdateProfileInput = v.InferInput<typeof UpdateProfileSchema>;

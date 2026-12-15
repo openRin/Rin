@@ -16,6 +16,7 @@ import { AppError, errorPayload } from "../errors.ts";
 import { requirePermission } from "../middleware/auth.ts";
 import { requireFeature } from "../middleware/feature.ts";
 import { enqueueOrRunTask, type WaitUntilContext } from "../runtime.ts";
+import { verifyTurnstileIfEnabled } from "../turnstile.ts";
 import type { StoredCommentsConfig, StoredWebhookConfig } from "./admin-settings.ts";
 
 function sanitizeUrl(raw: string): string | null {
@@ -84,6 +85,13 @@ export function createPublicCommentsRoutes() {
       const db = c.get("db");
       const input = c.req.valid("json");
       const user = c.get("user");
+
+      await verifyTurnstileIfEnabled(
+        db,
+        input.turnstileToken,
+        c.req.header("CF-Connecting-IP") ?? undefined,
+        user?.role === "admin",
+      );
 
       const entryRows = await db
         .select({ id: entries.id, slug: entries.slug, status: entries.status })
@@ -230,7 +238,8 @@ export function createAdminCommentsRoutes() {
         entryId: entryTranslations.entryId,
         title: entryTranslations.title,
       })
-      .from(entryTranslations);
+      .from(entryTranslations)
+      .orderBy(asc(entryTranslations.sortOrder), asc(entryTranslations.id));
     const titleByEntry = new Map<number, string>();
     for (const tr of translationRows) {
       if (!titleByEntry.has(tr.entryId)) {

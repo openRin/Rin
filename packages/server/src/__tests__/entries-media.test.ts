@@ -53,6 +53,12 @@ async function setupEntriesEnv() {
   );
   sqlite.exec(initSql);
   sqlite.exec(momentsSql);
+  sqlite.exec(
+    readFileSync(
+      resolve(import.meta.dir, "../../../db/migrations/0002_entry_translation_order.sql"),
+      "utf8",
+    ),
+  );
 
   const mockR2 = createMockR2Bucket();
   const env: RinEnv = {
@@ -225,5 +231,68 @@ describe("@rin/server Entries CRUD, XSS Sanitization, FTS5 Sync, and R2 Media", 
       headers: { Authorization: `Bearer ${adminToken}` },
     });
     expect(delRes.status).toBe(200);
+  });
+
+  test("preserves translation sort_order across create/update and uses first translation as primary fallback", async () => {
+    const { req, adminToken } = await setupEntriesEnv();
+    const adminHeaders = {
+      Authorization: `Bearer ${adminToken}`,
+      "Content-Type": "application/json",
+    };
+
+    const createRes = await req("/v1/admin/entries", {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        slug: "locale-order-test",
+        type: "post",
+        status: "published",
+        translations: [
+          { locale: "ja", title: "日本語タイトル", summary: "ja", contentMd: "ja body" },
+          { locale: "en", title: "English Title", summary: "en", contentMd: "en body" },
+        ],
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { id: number };
+
+    const detail1 = (await (
+      await req(`/v1/admin/entries/${created.id}`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      })
+    ).json()) as AdminEntryDetailDTO;
+    expect(detail1.translations.map((t) => t.locale)).toEqual(["ja", "en"]);
+
+    // Public list for zh-CN (not present) should fall back to first translation (ja), not en
+    const pubList = (await (await req("/v1/entries?locale=zh-CN")).json()) as {
+      items: Array<{ slug: string; title: string; locale: string }>;
+    };
+    const pubHit = pubList.items.find((i) => i.slug === "locale-order-test");
+    expect(pubHit?.locale).toBe("ja");
+    expect(pubHit?.title).toBe("日本語タイトル");
+
+    // Reorder to zh-CN first, then ja, then en
+    const updateRes = await req(`/v1/admin/entries/${created.id}`, {
+      method: "PUT",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        slug: "locale-order-test",
+        type: "post",
+        status: "published",
+        translations: [
+          { locale: "zh-CN", title: "中文主语言", summary: "zh", contentMd: "zh body" },
+          { locale: "ja", title: "日本語タイトル", summary: "ja", contentMd: "ja body" },
+          { locale: "en", title: "English Title", summary: "en", contentMd: "en body" },
+        ],
+      }),
+    });
+    expect(updateRes.status).toBe(200);
+
+    const detail2 = (await (
+      await req(`/v1/admin/entries/${created.id}`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      })
+    ).json()) as AdminEntryDetailDTO;
+    expect(detail2.translations.map((t) => t.locale)).toEqual(["zh-CN", "ja", "en"]);
   });
 });

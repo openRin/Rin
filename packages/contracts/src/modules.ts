@@ -30,6 +30,7 @@ export const CreateCommentSchema = v.object({
   guestEmail: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(120)), ""),
   guestWebsite: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(240)), ""),
   content: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(4000)),
+  turnstileToken: v.optional(v.pipe(v.string(), v.trim()), ""),
 });
 
 export const ModerateCommentSchema = v.object({
@@ -95,6 +96,7 @@ export const ApplyFriendSchema = v.object({
   avatarUrl: v.pipe(v.string(), v.trim(), v.url()),
   siteUrl: v.pipe(v.string(), v.trim(), v.url()),
   rssUrl: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.url())), null),
+  turnstileToken: v.optional(v.pipe(v.string(), v.trim()), ""),
 });
 
 export const AdminFriendSchema = v.object({
@@ -163,6 +165,7 @@ export interface ImportResultDTO {
   importedMoments: number;
   importedFriends: number;
   importedComments: number;
+  importedMedia?: number;
   skipped: number;
   errors: string[];
 }
@@ -180,11 +183,6 @@ export const ImportMarkdownSchema = v.object({
 
 export const ImportWordPressSchema = v.object({
   xml: v.pipe(v.string(), v.minLength(1)),
-  locale: v.optional(SupportedLocaleSchema),
-});
-
-export const ImportRinV0Schema = v.object({
-  data: v.record(v.string(), v.unknown()),
   locale: v.optional(SupportedLocaleSchema),
 });
 
@@ -214,5 +212,4 @@ export type UpdateFriendInput = v.InferInput<typeof UpdateFriendSchema>;
 export type RecordVisitInput = v.InferInput<typeof RecordVisitSchema>;
 export type ImportMarkdownInput = v.InferInput<typeof ImportMarkdownSchema>;
 export type ImportWordPressInput = v.InferInput<typeof ImportWordPressSchema>;
-export type ImportRinV0Input = v.InferInput<typeof ImportRinV0Schema>;
 export type AiTranslateInput = v.InferInput<typeof AiTranslateSchema>;

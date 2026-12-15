@@ -1,29 +1,36 @@
 <script setup lang="ts">
 import { ROLES, type Role, type UserDTO } from "@rin/contracts";
 import {
-  RinAlert,
   RinBadge,
   RinButton,
   RinCard,
   RinColumn,
+  RinDialog,
   RinGrid,
   RinInput,
   RinRow,
   RinSelect,
   type RinSelectOption,
+  toast,
 } from "@rin/ui";
-import { Trash2, UserPlus } from "lucide-vue-next";
+import { Pencil, Trash2, UserPlus } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
-import { sessionState } from "../lib/session.ts";
+import { sessionState, setSessionUser } from "../lib/session.ts";
 
 const { t } = useAdminI18n();
 const currentUser = computed(() => sessionState.user);
 const users = ref<UserDTO[]>([]);
 const loading = ref(true);
-const errorMsg = ref("");
-const successMsg = ref("");
+const dialogOpen = ref(false);
+const editDialogOpen = ref(false);
+const editingUser = ref<UserDTO | null>(null);
+const editDisplayName = ref("");
+const editEmail = ref("");
+const editAvatarUrl = ref("");
+const editPassword = ref("");
+const savingEdit = ref(false);
 
 const newUsername = ref("");
 const newDisplayName = ref("");
@@ -40,12 +47,11 @@ const roleOptions = computed<RinSelectOption[]>(() =>
 
 async function loadData() {
   loading.value = true;
-  errorMsg.value = "";
   try {
     const listRes = await apiClient.listUsers();
     users.value = listRes.items;
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminUsers.loadFailed");
+    toast.error(err instanceof ApiClientError ? err.message : t("adminUsers.loadFailed"));
   } finally {
     loading.value = false;
   }
@@ -53,9 +59,39 @@ async function loadData() {
 
 onMounted(loadData);
 
+function openEditUser(user: UserDTO) {
+  editingUser.value = user;
+  editDisplayName.value = user.displayName;
+  editEmail.value = user.email ?? "";
+  editAvatarUrl.value = user.avatarUrl ?? "";
+  editPassword.value = "";
+  editDialogOpen.value = true;
+}
+
+async function handleSaveEdit() {
+  if (!editingUser.value) return;
+  savingEdit.value = true;
+  try {
+    const res = await apiClient.updateUser(editingUser.value.id, {
+      displayName: editDisplayName.value.trim(),
+      email: editEmail.value.trim() || null,
+      avatarUrl: editAvatarUrl.value.trim() || null,
+      password: editPassword.value || undefined,
+    });
+    if (currentUser.value?.id === res.user.id) {
+      setSessionUser(res.user);
+    }
+    editDialogOpen.value = false;
+    toast.success(t("adminUsers.userUpdated", { username: res.user.username }));
+    await loadData();
+  } catch (err) {
+    toast.error(err instanceof ApiClientError ? err.message : t("adminUsers.updateFailed"));
+  } finally {
+    savingEdit.value = false;
+  }
+}
+
 async function handleCreateUser() {
-  errorMsg.value = "";
-  successMsg.value = "";
   creating.value = true;
   try {
     await apiClient.createUser({
@@ -67,88 +103,111 @@ async function handleCreateUser() {
     newUsername.value = "";
     newDisplayName.value = "";
     newPassword.value = "";
-    successMsg.value = t("adminUsers.userCreated");
+    dialogOpen.value = false;
+    toast.success(t("adminUsers.userCreated"));
     await loadData();
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminUsers.createFailed");
+    toast.error(err instanceof ApiClientError ? err.message : t("adminUsers.createFailed"));
   } finally {
     creating.value = false;
   }
 }
 
 async function handleRoleChange(user: UserDTO, role: Role) {
-  errorMsg.value = "";
-  successMsg.value = "";
   try {
     await apiClient.updateUser(user.id, { role });
-    successMsg.value = t("adminUsers.roleUpdated", { username: user.username });
+    toast.success(t("adminUsers.roleUpdated", { username: user.username }));
     await loadData();
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminUsers.updateFailed");
+    toast.error(err instanceof ApiClientError ? err.message : t("adminUsers.updateFailed"));
     await loadData();
   }
 }
 
 async function handleStatusToggle(user: UserDTO) {
-  errorMsg.value = "";
-  successMsg.value = "";
   try {
     const nextStatus = user.status === "active" ? "disabled" : "active";
     await apiClient.updateUser(user.id, { status: nextStatus });
-    successMsg.value = t("adminUsers.statusUpdated", { username: user.username });
+    toast.success(t("adminUsers.statusUpdated", { username: user.username }));
     await loadData();
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminUsers.updateFailed");
+    toast.error(err instanceof ApiClientError ? err.message : t("adminUsers.updateFailed"));
   }
 }
 
 async function handleDelete(user: UserDTO) {
-  errorMsg.value = "";
-  successMsg.value = "";
   try {
     await apiClient.deleteUser(user.id);
-    successMsg.value = t("adminUsers.userDeleted", { username: user.username });
+    toast.success(t("adminUsers.userDeleted", { username: user.username }));
     await loadData();
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminUsers.deleteFailed");
+    toast.error(err instanceof ApiClientError ? err.message : t("adminUsers.deleteFailed"));
   }
 }
 </script>
 
 <template>
   <RinColumn :gap="6">
-    <RinAlert v-if="errorMsg" tone="error">{{ errorMsg }}</RinAlert>
-    <RinAlert v-if="successMsg" tone="success">{{ successMsg }}</RinAlert>
+    <RinRow justify="end">
+      <RinButton size="sm" @click="dialogOpen = true">
+        <UserPlus :size="14" />
+        <span>{{ t("adminUsers.createHeading") }}</span>
+      </RinButton>
+    </RinRow>
 
-    <RinCard variant="elevated" padding="md">
-      <RinColumn :gap="4">
-        <RinRow :gap="2" align="center" as="h2" class="rin-text" data-size="sm" data-weight="semibold">
-          <UserPlus width="16" height="16" />
-          <span>{{ t("adminUsers.createHeading") }}</span>
-        </RinRow>
-        <form @submit.prevent="handleCreateUser">
-          <RinGrid :cols="4" :gap="3" style="align-items: end;">
+    <RinDialog v-model:open="dialogOpen" :title="t('adminUsers.createHeading')" size="md">
+      <form @submit.prevent="handleCreateUser">
+        <RinColumn :gap="3">
+          <RinGrid :cols="2" :gap="3">
             <RinInput id="new-user" v-model="newUsername" :label="t('adminUsers.username')" required />
             <RinInput id="new-display" v-model="newDisplayName" :label="t('adminUsers.displayName')" />
+          </RinGrid>
+          <RinGrid :cols="2" :gap="3">
             <RinInput id="new-pass" v-model="newPassword" type="password" :label="t('adminUsers.password')" required />
             <div class="rin-field">
               <label for="new-role" class="rin-field-label">{{ t("adminUsers.role") }}</label>
-              <RinRow :gap="2" align="center">
-                <div style="flex: 1 1 0%; min-width: 0;">
-                  <RinSelect
-                    id="new-role"
-                    :model-value="newRole"
-                    :options="roleOptions"
-                    @update:model-value="newRole = $event as Role"
-                  />
-                </div>
-                <RinButton type="submit" size="md" :disabled="creating">{{ t("common.add") }}</RinButton>
-              </RinRow>
+              <RinSelect
+                id="new-role"
+                :model-value="newRole"
+                :options="roleOptions"
+                @update:model-value="newRole = $event as Role"
+              />
             </div>
           </RinGrid>
-        </form>
-      </RinColumn>
-    </RinCard>
+          <RinRow :gap="2" justify="end">
+            <RinButton type="button" variant="secondary" size="sm" @click="dialogOpen = false">
+              {{ t("common.cancel") }}
+            </RinButton>
+            <RinButton type="submit" size="sm" :disabled="creating">
+              {{ t("common.add") }}
+            </RinButton>
+          </RinRow>
+        </RinColumn>
+      </form>
+    </RinDialog>
+
+    <RinDialog v-model:open="editDialogOpen" :title="t('adminUsers.editHeading')" size="md">
+      <form @submit.prevent="handleSaveEdit">
+        <RinColumn :gap="3">
+          <RinGrid :cols="2" :gap="3">
+            <RinInput id="edit-display" v-model="editDisplayName" :label="t('adminUsers.displayName')" required />
+            <RinInput id="edit-email" v-model="editEmail" type="email" :label="t('adminProfile.email')" />
+          </RinGrid>
+          <RinGrid :cols="2" :gap="3">
+            <RinInput id="edit-avatar" v-model="editAvatarUrl" :label="t('adminProfile.avatarUrl')" />
+            <RinInput id="edit-pass" v-model="editPassword" type="password" :label="t('adminProfile.newPassword')" />
+          </RinGrid>
+          <RinRow :gap="2" justify="end">
+            <RinButton type="button" variant="secondary" size="sm" @click="editDialogOpen = false">
+              {{ t("common.cancel") }}
+            </RinButton>
+            <RinButton type="submit" size="sm" :disabled="savingEdit">
+              {{ savingEdit ? t("common.saving") : t("common.save") }}
+            </RinButton>
+          </RinRow>
+        </RinColumn>
+      </form>
+    </RinDialog>
 
     <RinCard variant="elevated" padding="none">
       <div v-if="loading" class="admin-loading">{{ t("common.loading") }}</div>
@@ -159,18 +218,24 @@ async function handleDelete(user: UserDTO) {
           class="admin-list-row"
           style="padding: 0.875rem 1.25rem; flex-wrap: wrap;"
         >
-          <RinColumn :gap="1">
-            <RinRow :gap="2" align="center">
-              <span class="rin-text" data-size="sm" data-weight="medium">{{ u.displayName }}</span>
-              <span class="rin-text" data-size="xs" data-tone="muted">@{{ u.username }}</span>
-              <RinBadge :tone="u.status === 'active' ? 'success' : 'warning'">
-                {{ u.status === "active" ? t("adminUsers.status_active") : t("adminUsers.status_disabled") }}
-              </RinBadge>
-            </RinRow>
-            <span class="rin-text" data-size="xs" data-tone="muted">
-              {{ u.email || t("adminUsers.noEmail") }} · {{ t("adminUsers.createdAt", { date: u.createdAt.slice(0, 10) }) }}
+          <RinRow :gap="3" align="center">
+            <span class="rin-avatar" data-size="sm">
+              <img v-if="u.avatarUrl" :src="u.avatarUrl" :alt="u.displayName" />
+              <span v-else>{{ (u.displayName || u.username).slice(0, 1).toUpperCase() }}</span>
             </span>
-          </RinColumn>
+            <RinColumn :gap="1">
+              <RinRow :gap="2" align="center">
+                <span class="rin-text" data-size="sm" data-weight="medium">{{ u.displayName }}</span>
+                <span class="rin-text" data-size="xs" data-tone="muted">@{{ u.username }}</span>
+                <RinBadge :tone="u.status === 'active' ? 'success' : 'warning'">
+                  {{ u.status === "active" ? t("adminUsers.status_active") : t("adminUsers.status_disabled") }}
+                </RinBadge>
+              </RinRow>
+              <span class="rin-text" data-size="xs" data-tone="muted">
+                {{ u.email || t("adminUsers.noEmail") }} · {{ t("adminUsers.createdAt", { date: u.createdAt.slice(0, 10) }) }}
+              </span>
+            </RinColumn>
+          </RinRow>
 
           <RinRow :gap="2" align="center">
             <div class="admin-select-inline">
@@ -181,6 +246,9 @@ async function handleDelete(user: UserDTO) {
                 @update:model-value="handleRoleChange(u, $event as Role)"
               />
             </div>
+            <RinButton variant="ghost" size="sm" :title="t('common.edit')" @click="openEditUser(u)">
+              <Pencil :size="15" />
+            </RinButton>
             <RinButton variant="secondary" size="sm" @click="handleStatusToggle(u)">
               {{ u.status === "active" ? t("common.disable") : t("common.enable") }}
             </RinButton>
@@ -191,7 +259,7 @@ async function handleDelete(user: UserDTO) {
               :title="t('common.delete')"
               @click="handleDelete(u)"
             >
-              <Trash2 width="16" height="16" class="rin-text" data-tone="danger" />
+              <Trash2 :size="15" class="rin-text" data-tone="danger" />
             </RinButton>
           </RinRow>
         </div>

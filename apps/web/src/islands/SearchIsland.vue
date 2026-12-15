@@ -7,7 +7,6 @@ import {
 } from "@rin/contracts";
 import { buildLocalizedPath, createTranslator } from "@rin/i18n";
 import {
-  RinAlert,
   RinBadge,
   RinButton,
   RinCard,
@@ -15,6 +14,7 @@ import {
   RinEmptyState,
   RinInput,
   RinRow,
+  toast,
 } from "@rin/ui";
 import { Search } from "lucide-vue-next";
 import { onMounted, ref, watch } from "vue";
@@ -30,7 +30,6 @@ const query = ref(props.initialQuery ?? "");
 const items = ref<SearchHitDTO[]>([]);
 const loading = ref(false);
 const hasSearched = ref(false);
-const errorMsg = ref("");
 
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 let requestSeq = 0;
@@ -46,7 +45,6 @@ async function runSearch(rawQuery: string) {
 
   const seq = ++requestSeq;
   loading.value = true;
-  errorMsg.value = "";
   try {
     const params = new URLSearchParams({
       q: trimmed,
@@ -63,7 +61,7 @@ async function runSearch(rawQuery: string) {
     }
   } catch (err) {
     if (seq === requestSeq) {
-      errorMsg.value = err instanceof Error ? err.message : t("common.error");
+      toast.error(err instanceof Error ? err.message : t("common.error"));
     }
   } finally {
     if (seq === requestSeq) {
@@ -99,13 +97,11 @@ function buildEntryHref(hit: SearchHitDTO): string {
           <RinInput v-model="query" type="search" :placeholder="t('search.placeholder')" />
         </div>
         <RinButton type="submit" class="rin-search-submit" :disabled="loading">
-          <Search width="16" height="16" />
+          <Search :size="16" />
           <span>{{ t("search.button") }}</span>
         </RinButton>
       </RinRow>
     </form>
-
-    <RinAlert v-if="errorMsg" tone="error">{{ errorMsg }}</RinAlert>
 
     <span v-if="loading" class="rin-text" data-size="sm" data-tone="muted">
       {{ t("common.loading") }}

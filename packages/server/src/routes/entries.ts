@@ -20,7 +20,7 @@ import {
   renderMarkdownEdgeFallback,
   sanitizeRenderedHtml,
 } from "@rin/markdown/edge";
-import { and, desc, eq, inArray, lt, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { generateAiSummaryForEntry } from "../ai-summary.ts";
 import type { ServerEnv } from "../env.ts";
@@ -144,7 +144,8 @@ export function createEntryRoutes() {
           renderMode: entryTranslations.renderMode,
         })
         .from(entryTranslations)
-        .where(inArray(entryTranslations.entryId, entryIds)),
+        .where(inArray(entryTranslations.entryId, entryIds))
+        .orderBy(asc(entryTranslations.sortOrder), asc(entryTranslations.id)),
       db
         .select({ id: users.id, displayName: users.displayName })
         .from(users)
@@ -259,7 +260,11 @@ export function createEntryRoutes() {
     }
 
     const [translationRows, tagRows] = await Promise.all([
-      db.select().from(entryTranslations).where(eq(entryTranslations.entryId, id)),
+      db
+        .select()
+        .from(entryTranslations)
+        .where(eq(entryTranslations.entryId, id))
+        .orderBy(asc(entryTranslations.sortOrder), asc(entryTranslations.id)),
       db
         .select({ slug: tags.slug })
         .from(entryTags)
@@ -357,7 +362,7 @@ export function createEntryRoutes() {
       }
 
       const ftsPayload = [];
-      for (const tr of input.translations) {
+      for (const [sortOrder, tr] of input.translations.entries()) {
         const compiled = compileTranslation(tr);
         await db.insert(entryTranslations).values({
           entryId: created.id,
@@ -371,6 +376,7 @@ export function createEntryRoutes() {
           renderVersion: compiled.renderVersion,
           renderMode: compiled.renderMode,
           plainText: compiled.plainText,
+          sortOrder,
           updatedAt: nowIso,
         });
         ftsPayload.push({
@@ -457,7 +463,7 @@ export function createEntryRoutes() {
       await db.delete(entryTranslations).where(eq(entryTranslations.entryId, id));
 
       const ftsPayload = [];
-      for (const tr of input.translations) {
+      for (const [sortOrder, tr] of input.translations.entries()) {
         const compiled = compileTranslation(tr);
         await db.insert(entryTranslations).values({
           entryId: id,
@@ -472,6 +478,7 @@ export function createEntryRoutes() {
           renderVersion: compiled.renderVersion,
           renderMode: compiled.renderMode,
           plainText: compiled.plainText,
+          sortOrder,
           updatedAt: nowIso,
         });
         ftsPayload.push({

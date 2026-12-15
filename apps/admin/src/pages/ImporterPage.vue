@@ -1,32 +1,53 @@
 <script setup lang="ts">
 import type { ImportResultDTO, SupportedLocale } from "@rin/contracts";
-import { RinAlert, RinButton, RinCard, RinColumn, RinRow, RinSelect, RinTextarea } from "@rin/ui";
-import { Upload } from "lucide-vue-next";
-import { onMounted, ref } from "vue";
+import {
+  RinButton,
+  RinCard,
+  RinColumn,
+  RinFileUpload,
+  RinRow,
+  RinSelect,
+  RinTextarea,
+  toast,
+} from "@rin/ui";
+import { Download, Upload } from "lucide-vue-next";
+import { computed, onMounted, ref } from "vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 
 const { localeSelectOptions, t } = useAdminI18n();
-const activeTab = ref<"markdown" | "wordpress" | "rin-v0">("markdown");
+const activeTab = ref<"markdown" | "wordpress" | "rin-archive">("markdown");
 const locale = ref<SupportedLocale>("zh-CN");
 const importing = ref(false);
-const errorMsg = ref("");
 const result = ref<ImportResultDTO | null>(null);
 
+const selectedFiles = ref<File[]>([]);
 const mdText = ref("");
 const mdFiles = ref<Array<{ filename: string; content: string }>>([]);
 const wpXml = ref("");
-const rinJson = ref("");
+const archiveFile = ref<File | null>(null);
+
+const acceptAttr = computed(() => {
+  if (activeTab.value === "markdown") return ".md,.markdown,.txt";
+  if (activeTab.value === "wordpress") return ".xml";
+  return ".zip";
+});
 
 onMounted(async () => {
   const bootstrap = await apiClient.getSiteBootstrap();
   locale.value = bootstrap.site.i18n.defaultLocale;
 });
 
-async function handleFileSelect(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const files = input.files;
-  if (!files || files.length === 0) return;
+function switchTab(tab: "markdown" | "wordpress" | "rin-archive") {
+  activeTab.value = tab;
+  result.value = null;
+  selectedFiles.value = [];
+  archiveFile.value = null;
+}
+
+async function handleFileSelect(files: File[]) {
+  if (files.length === 0) return;
+  selectedFiles.value = files;
 
   if (activeTab.value === "markdown") {
     const loaded: Array<{ filename: string; content: string }> = [];
@@ -34,16 +55,22 @@ async function handleFileSelect(event: Event) {
       loaded.push({ filename: file.name, content: await file.text() });
     }
     mdFiles.value = loaded;
+    toast.success(t("adminImporter.filesReady", { count: loaded.length }));
   } else if (activeTab.value === "wordpress") {
     wpXml.value = await files[0]!.text();
   } else {
-    rinJson.value = await files[0]!.text();
+    archiveFile.value = files[0] ?? null;
   }
+}
+
+function clearFiles() {
+  selectedFiles.value = [];
+  mdFiles.value = [];
+  archiveFile.value = null;
 }
 
 async function runImport() {
   importing.value = true;
-  errorMsg.value = "";
   result.value = null;
 
   try {
@@ -59,17 +86,18 @@ async function runImport() {
         locale: locale.value,
       });
     } else {
-      const parsed = JSON.parse(rinJson.value) as Record<string, unknown>;
-      result.value = await apiClient.importRinV0({
-        data: parsed,
-        locale: locale.value,
-      });
+      if (!archiveFile.value) {
+        throw new Error(t("adminImporter.archiveMissing"));
+      }
+      result.value = await apiClient.importRinArchive(archiveFile.value, locale.value);
     }
+    toast.success(t("adminImporter.completed"));
   } catch (err) {
-    errorMsg.value =
+    toast.error(
       err instanceof ApiClientError || err instanceof Error
         ? err.message
-        : t("adminImporter.importFailed");
+        : t("adminImporter.importFailed"),
+    );
   } finally {
     importing.value = false;
   }
@@ -83,52 +111,57 @@ async function runImport() {
         <RinButton
           :variant="activeTab === 'markdown' ? 'primary' : 'secondary'"
           size="sm"
-          @click="activeTab = 'markdown'; result = null"
+          @click="switchTab('markdown')"
         >
           {{ t("adminImporter.tabMarkdown") }}
         </RinButton>
         <RinButton
           :variant="activeTab === 'wordpress' ? 'primary' : 'secondary'"
           size="sm"
-          @click="activeTab = 'wordpress'; result = null"
+          @click="switchTab('wordpress')"
         >
           {{ t("adminImporter.tabWordPress") }}
         </RinButton>
         <RinButton
-          :variant="activeTab === 'rin-v0' ? 'primary' : 'secondary'"
+          :variant="activeTab === 'rin-archive' ? 'primary' : 'secondary'"
           size="sm"
-          @click="activeTab = 'rin-v0'; result = null"
+          @click="switchTab('rin-archive')"
         >
-          {{ t("adminImporter.tabRinV0") }}
+          {{ t("adminImporter.tabRinArchive") }}
         </RinButton>
       </RinRow>
 
-      <div style="width: 10rem;">
-        <RinSelect
-          :model-value="locale"
-          :options="localeSelectOptions"
-          size="sm"
-          @update:model-value="locale = $event as SupportedLocale"
-        />
-      </div>
+      <RinRow :gap="2" align="center">
+        <div style="width: 10rem;">
+          <RinSelect
+            :model-value="locale"
+            :options="localeSelectOptions"
+            size="sm"
+            @update:model-value="locale = $event as SupportedLocale"
+          />
+        </div>
+        <RinButton as="a" :href="apiClient.exportBackupUrl" variant="secondary" size="sm">
+          <Download :size="14" />
+          <span>{{ t("adminImporter.exportBackup") }}</span>
+        </RinButton>
+      </RinRow>
     </RinRow>
 
     <RinCard variant="elevated" padding="md">
       <RinColumn :gap="4">
-        <input
-          type="file"
+        <RinFileUpload
+          variant="dropzone"
+          :accept="acceptAttr"
           :multiple="activeTab === 'markdown'"
-          :accept="activeTab === 'markdown' ? '.md,.markdown,.txt' : activeTab === 'wordpress' ? '.xml' : '.json'"
-          class="rin-text"
-          data-size="xs"
-          data-tone="muted"
-          @change="handleFileSelect"
+          :disabled="importing"
+          :files="selectedFiles"
+          :label="t('adminImporter.uploadDropHint')"
+          :hint="activeTab === 'rin-archive' ? t('adminImporter.archiveHint') : undefined"
+          @select="handleFileSelect"
+          @clear="clearFiles"
         />
 
         <RinColumn v-if="activeTab === 'markdown'" :gap="2">
-          <RinAlert v-if="mdFiles.length > 0" tone="success">
-            {{ t("adminImporter.filesReady", { count: mdFiles.length }) }}
-          </RinAlert>
           <RinTextarea
             v-model="mdText"
             :rows="10"
@@ -145,16 +178,6 @@ async function runImport() {
           class="admin-mono-textarea"
         />
 
-        <RinTextarea
-          v-else
-          v-model="rinJson"
-          :rows="10"
-          placeholder='{"feeds": [...], "friends": [...], "moments": [...], "comments": [...]}'
-          class="admin-mono-textarea"
-        />
-
-        <RinAlert v-if="errorMsg" tone="error">{{ errorMsg }}</RinAlert>
-
         <RinCard v-if="result" variant="flat" padding="sm">
           <RinColumn :gap="1" class="rin-text" data-size="xs">
             <span class="rin-text" data-weight="semibold">{{ t("adminImporter.completed") }}</span>
@@ -169,6 +192,9 @@ async function runImport() {
                 })
               }}
             </span>
+            <span v-if="result.importedMedia" class="rin-text" data-tone="muted">
+              {{ t("adminImporter.mediaLine", { count: result.importedMedia }) }}
+            </span>
             <span v-if="result.errors.length > 0" class="rin-text" data-tone="danger">
               {{ t("adminImporter.errorsPrefix") }}{{ result.errors.join("; ") }}
             </span>
@@ -177,7 +203,7 @@ async function runImport() {
 
         <RinRow justify="end">
           <RinButton :disabled="importing" size="sm" @click="runImport">
-            <Upload width="14" height="14" />
+            <Upload :size="14" />
             <span>{{ importing ? t("adminImporter.importing") : t("adminImporter.runImport") }}</span>
           </RinButton>
         </RinRow>

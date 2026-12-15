@@ -158,6 +158,7 @@ export const entryTranslations = sqliteTable(
       .default("edge-fallback")
       .notNull(),
     plainText: text("plain_text").default("").notNull(),
+    sortOrder: integer("sort_order").default(0).notNull(),
     updatedAt: updatedAtText(),
   },
   (table) => [

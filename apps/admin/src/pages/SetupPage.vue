@@ -1,14 +1,6 @@
 <script setup lang="ts">
 import type { SupportedLocale } from "@rin/contracts";
-import {
-  RinAlert,
-  RinButton,
-  RinCard,
-  RinColumn,
-  RinInput,
-  RinLocaleMenu,
-  RinSelect,
-} from "@rin/ui";
+import { RinButton, RinCard, RinColumn, RinInput, RinLocaleMenu, RinSelect, toast } from "@rin/ui";
 import { ref } from "vue";
 import { useRouter } from "vue-router";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
@@ -23,11 +15,9 @@ const siteDescription = ref("");
 const defaultLocale = ref<SupportedLocale>(locale.value);
 const username = ref("admin");
 const password = ref("");
-const errorMessage = ref("");
 const submitting = ref(false);
 
 async function handleSubmit() {
-  errorMessage.value = "";
   submitting.value = true;
   try {
     const res = await apiClient.setupSite({
@@ -41,7 +31,7 @@ async function handleSubmit() {
     setSessionUser(res.user);
     await router.replace("/");
   } catch (err) {
-    errorMessage.value = err instanceof ApiClientError ? err.message : t("common.error");
+    toast.error(err instanceof ApiClientError ? err.message : t("common.error"));
   } finally {
     submitting.value = false;
   }
@@ -86,8 +76,6 @@ async function handleSubmit() {
               autocomplete="new-password"
               required
             />
-
-            <RinAlert v-if="errorMessage" tone="error">{{ errorMessage }}</RinAlert>
 
             <RinButton type="submit" style="width: 100%;" :disabled="submitting">
               {{ submitting ? t("auth.creating") : t("auth.createSite") }}

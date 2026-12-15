@@ -82,7 +82,7 @@ onBeforeUnmount(() => {
       :aria-expanded="open ? 'true' : 'false'"
       @click="toggleMenu"
     >
-      <Languages width="16" height="16" />
+      <Languages :size="16" />
     </RinButton>
 
     <div v-if="open" role="menu" class="rin-locale-menu" :data-align="props.align">
@@ -97,7 +97,7 @@ onBeforeUnmount(() => {
           @click="open = false"
         >
           <span>{{ item.label }}</span>
-          <Check v-if="item.active" width="14" height="14" />
+          <Check v-if="item.active" :size="14" />
         </a>
         <button
           v-else
@@ -109,7 +109,7 @@ onBeforeUnmount(() => {
           @click="handleSelect(item.locale)"
         >
           <span>{{ item.label }}</span>
-          <Check v-if="item.active" width="14" height="14" />
+          <Check v-if="item.active" :size="14" />
         </button>
       </template>
     </div>

@@ -8,7 +8,7 @@ import {
   resolveThemeSettings,
   type ThemeSiteViewModel,
 } from "@rin/theme-sdk";
-import { loadActiveTheme } from "../../rin.config.ts";
+import { COMMUNITY_MODULES, loadActiveTheme } from "../../rin.config.ts";
 
 export interface WorkerRenderEnv {
   DB: D1Database;
@@ -43,24 +43,45 @@ export async function buildRenderContextFromSite(
   const themeSettings = resolveThemeSettings(theme.settingsSchema, site.themeSettings);
   const embeddedAdminEnabled = workerEnv.RIN_DISABLE_EMBEDDED_ADMIN !== "true";
 
+  const resolvedModules = { ...site.modules };
+  for (const mod of COMMUNITY_MODULES) {
+    if (resolvedModules[mod.manifest.id] === undefined) {
+      resolvedModules[mod.manifest.id] = mod.manifest.defaultEnabled;
+    }
+  }
+  const effectiveSite: PublicSiteConfig = { ...site, modules: resolvedModules };
+  const extraNavItems = COMMUNITY_MODULES.filter(
+    (mod) => resolvedModules[mod.manifest.id] && mod.navItem,
+  ).map((mod) => mod.navItem!);
+
   const siteViewModel: ThemeSiteViewModel = {
-    siteName: site.siteName,
-    siteDescription: site.siteDescription,
-    siteAvatar: site.siteAvatar,
-    initialized: site.initialized,
+    siteName: effectiveSite.siteName,
+    siteDescription: effectiveSite.siteDescription,
+    siteAvatar: effectiveSite.siteAvatar,
+    initialized: effectiveSite.initialized,
     embeddedAdminEnabled,
     locale: resolvedLocale.locale,
-    defaultLocale: site.i18n.defaultLocale,
-    enabledLocales: site.i18n.enabledLocales,
-    localeLinks: buildThemeLocaleLinks(site, resolvedLocale.locale, resolvedLocale.strippedPath),
-    navItems: buildThemeNavItems(site, resolvedLocale.locale, resolvedLocale.strippedPath, t),
-    modules: site.modules,
+    defaultLocale: effectiveSite.i18n.defaultLocale,
+    enabledLocales: effectiveSite.i18n.enabledLocales,
+    localeLinks: buildThemeLocaleLinks(
+      effectiveSite,
+      resolvedLocale.locale,
+      resolvedLocale.strippedPath,
+    ),
+    navItems: buildThemeNavItems(
+      effectiveSite,
+      resolvedLocale.locale,
+      resolvedLocale.strippedPath,
+      t,
+      extraNavItems,
+    ),
+    modules: resolvedModules,
     themeSettings,
     t,
   };
 
   return {
-    site,
+    site: effectiveSite,
     theme,
     siteViewModel,
     resolvedLocale,

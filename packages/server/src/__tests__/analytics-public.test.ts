@@ -11,6 +11,12 @@ function setupTestDb() {
   sqlite.exec(
     readFileSync(resolve(import.meta.dir, "../../../db/migrations/0000_init.sql"), "utf8"),
   );
+  sqlite.exec(
+    readFileSync(
+      resolve(import.meta.dir, "../../../db/migrations/0002_entry_translation_order.sql"),
+      "utf8",
+    ),
+  );
   const now = new Date().toISOString();
   sqlite
     .prepare(

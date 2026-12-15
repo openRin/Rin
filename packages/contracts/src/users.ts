@@ -25,8 +25,8 @@ export const CreateUserSchema = v.object({
 
 export const UpdateUserSchema = v.object({
   displayName: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(64))),
-  email: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.email()))),
-  avatarUrl: v.optional(v.nullable(v.string())),
+  email: v.optional(v.nullable(v.union([v.literal(""), v.pipe(v.string(), v.trim(), v.email())]))),
+  avatarUrl: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(512)))),
   password: v.optional(v.pipe(v.string(), v.minLength(8), v.maxLength(128))),
   role: v.optional(RoleSchema),
   status: v.optional(v.picklist(USER_STATUSES)),

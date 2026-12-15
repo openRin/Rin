@@ -1,6 +1,7 @@
 {
   "$schema": "https://turbo.build/schema.json",
-  "globalEnv": ["RIN_ADMIN_BASE", "RIN_EMBED_ADMIN", "VITE_API_BASE"],
+  "globalEnv": ["RIN_ADMIN_BASE", "RIN_EMBED_ADMIN", "RIN_PLUGINS", "VITE_API_BASE"],
+  "globalPassThroughEnv": ["GITHUB_TOKEN"],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],

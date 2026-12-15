@@ -9,7 +9,6 @@ import {
 } from "@rin/contracts";
 import type { CompiledMarkdownResult } from "@rin/markdown/browser";
 import {
-  RinAlert,
   RinBadge,
   RinButton,
   RinCard,
@@ -20,8 +19,9 @@ import {
   RinRow,
   RinSelect,
   type RinSelectOption,
+  toast,
 } from "@rin/ui";
-import { Languages, Plus, Save, Sparkles, Trash2 } from "lucide-vue-next";
+import { GripVertical, Languages, Plus, Save, Sparkles, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import MarkdownEditor from "../components/MarkdownEditor.vue";
@@ -62,12 +62,41 @@ const tagsText = ref("");
 
 const translations = reactive<EditableTranslation[]>([]);
 const loading = ref(true);
+const draggingLocale = ref<SupportedLocale | null>(null);
+const dragOverLocale = ref<SupportedLocale | null>(null);
+
+function handleLocaleDragStart(loc: SupportedLocale) {
+  draggingLocale.value = loc;
+}
+
+function handleLocaleDragOver(loc: SupportedLocale) {
+  if (draggingLocale.value && draggingLocale.value !== loc) {
+    dragOverLocale.value = loc;
+  }
+}
+
+function handleLocaleDrop(targetLoc: SupportedLocale) {
+  const fromLoc = draggingLocale.value;
+  draggingLocale.value = null;
+  dragOverLocale.value = null;
+  if (!fromLoc || fromLoc === targetLoc) return;
+  const fromIdx = translations.findIndex((tr) => tr.locale === fromLoc);
+  const toIdx = translations.findIndex((tr) => tr.locale === targetLoc);
+  if (fromIdx < 0 || toIdx < 0) return;
+  const [moved] = translations.splice(fromIdx, 1);
+  if (moved) {
+    translations.splice(toIdx, 0, moved);
+  }
+}
+
+function handleLocaleDragEnd() {
+  draggingLocale.value = null;
+  dragOverLocale.value = null;
+}
 const saving = ref(false);
 const aiGenerating = ref(false);
 const aiTranslating = ref(false);
 const translateTarget = ref<SupportedLocale>("en");
-const errorMsg = ref("");
-const successMsg = ref("");
 
 const currentTranslation = computed(() =>
   translations.find((tr) => tr.locale === activeLocale.value),
@@ -156,7 +185,7 @@ onMounted(async () => {
       });
     }
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminEditor.loadFailed");
+    toast.error(err instanceof ApiClientError ? err.message : t("adminEditor.loadFailed"));
   } finally {
     loading.value = false;
   }
@@ -207,8 +236,6 @@ async function handleSave(targetStatus?: EntryStatus) {
   }
   autoGenerateSlug();
 
-  errorMsg.value = "";
-  successMsg.value = "";
   saving.value = true;
 
   try {
@@ -244,14 +271,14 @@ async function handleSave(targetStatus?: EntryStatus) {
 
     if (entryId.value) {
       await apiClient.updateEntry(entryId.value, payload);
-      successMsg.value = t("adminEditor.savedRendered");
+      toast.success(t("adminEditor.savedRendered"));
     } else {
       const created = await apiClient.createEntry(payload);
       await router.replace(`/entries/${created.id}`);
-      successMsg.value = t("adminEditor.createdNotice");
+      toast.success(t("adminEditor.createdNotice"));
     }
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminEditor.saveFailed");
+    toast.error(err instanceof ApiClientError ? err.message : t("adminEditor.saveFailed"));
   } finally {
     saving.value = false;
   }
@@ -260,20 +287,18 @@ async function handleSave(targetStatus?: EntryStatus) {
 async function generateAiSummary() {
   if (!entryId.value || !currentTranslation.value) return;
   aiGenerating.value = true;
-  errorMsg.value = "";
-  successMsg.value = "";
   try {
     const res = await apiClient.generateAiSummary(entryId.value, currentTranslation.value.locale);
     if (res.queued) {
-      successMsg.value = t("adminEditor.aiQueued");
+      toast.info(t("adminEditor.aiQueued"));
     } else if (res.ok && res.aiSummary) {
       currentTranslation.value.aiSummary = res.aiSummary;
-      successMsg.value = t("adminEditor.aiGenerated");
+      toast.success(t("adminEditor.aiGenerated"));
     } else {
-      errorMsg.value = res.reason ?? t("adminEditor.aiFailed");
+      toast.error(res.reason ?? t("adminEditor.aiFailed"));
     }
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminEditor.aiFailed");
+    toast.error(err instanceof ApiClientError ? err.message : t("adminEditor.aiFailed"));
   } finally {
     aiGenerating.value = false;
   }
@@ -283,15 +308,13 @@ async function translateCurrentEntry() {
   const src = currentTranslation.value;
   if (!src) return;
   if (!src.title.trim() && !src.contentMd.trim()) {
-    errorMsg.value = t("adminEditor.translateEmpty");
+    toast.error(t("adminEditor.translateEmpty"));
     return;
   }
   const targetLoc = translateTarget.value;
   if (!targetLoc || targetLoc === src.locale) return;
 
   aiTranslating.value = true;
-  errorMsg.value = "";
-  successMsg.value = "";
   try {
     const res = await apiClient.aiTranslate({
       kind: "entry",
@@ -302,7 +325,7 @@ async function translateCurrentEntry() {
       contentMd: src.contentMd || src.title,
     });
     if (!res.ok) {
-      errorMsg.value = res.reason ?? t("adminEditor.translateFailed");
+      toast.error(res.reason ?? t("adminEditor.translateFailed"));
       return;
     }
     addTranslation(targetLoc);
@@ -313,9 +336,9 @@ async function translateCurrentEntry() {
       dest.contentMd = res.contentMd ?? "";
       dest.compiled = null;
     }
-    successMsg.value = t("adminEditor.translatedNotice");
+    toast.success(t("adminEditor.translatedNotice"));
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminEditor.translateFailed");
+    toast.error(err instanceof ApiClientError ? err.message : t("adminEditor.translateFailed"));
   } finally {
     aiTranslating.value = false;
   }
@@ -329,18 +352,25 @@ async function translateCurrentEntry() {
       <RinRow :gap="3" align="center" justify="between" wrap>
         <RinRow :gap="2" align="center" wrap>
           <button
-            v-for="tr in translations"
+            v-for="(tr, idx) in translations"
             :key="tr.locale"
             type="button"
+            draggable="true"
             class="admin-locale-tab"
             :data-active="tr.locale === activeLocale ? 'true' : undefined"
+            :data-drag-over="dragOverLocale === tr.locale ? 'true' : undefined"
             @click="activeLocale = tr.locale"
+            @dragstart="handleLocaleDragStart(tr.locale)"
+            @dragover.prevent="handleLocaleDragOver(tr.locale)"
+            @drop.prevent="handleLocaleDrop(tr.locale)"
+            @dragend="handleLocaleDragEnd"
           >
+            <GripVertical :size="12" style="opacity: 0.45; cursor: grab;" />
             <span>{{ LOCALE_LABELS[tr.locale] }}</span>
+            <span v-if="idx === 0 && translations.length > 1" class="admin-locale-primary">★</span>
             <Trash2
               v-if="translations.length > 1"
-              width="12"
-              height="12"
+              :size="12"
               style="opacity: 0.6;"
               @click.stop="removeTranslation(tr.locale)"
             />
@@ -354,7 +384,7 @@ async function translateCurrentEntry() {
             style="border-style: dashed;"
             @click="addTranslation(loc)"
           >
-            <Plus width="12" height="12" />
+            <Plus :size="12" />
             <span>{{ LOCALE_LABELS[loc] }}</span>
           </button>
         </RinRow>
@@ -377,7 +407,7 @@ async function translateCurrentEntry() {
               :disabled="aiTranslating || saving"
               @click="translateCurrentEntry"
             >
-              <Languages width="14" height="14" />
+              <Languages :size="14" />
               <span>{{ aiTranslating ? t("adminEditor.translating") : t("adminEditor.aiTranslate") }}</span>
             </RinButton>
           </RinRow>
@@ -388,11 +418,11 @@ async function translateCurrentEntry() {
             :disabled="aiGenerating"
             @click="generateAiSummary"
           >
-            <Sparkles width="14" height="14" />
+            <Sparkles :size="14" />
             <span>{{ aiGenerating ? t("adminEditor.summarizing") : t("adminEditor.aiSummary") }}</span>
           </RinButton>
           <RinButton variant="secondary" size="sm" :disabled="saving" @click="handleSave()">
-            <Save width="14" height="14" />
+            <Save :size="14" />
             <span>{{ t("common.save") }}</span>
           </RinButton>
           <RinButton size="sm" :disabled="saving" @click="handleSave('published')">
@@ -400,9 +430,6 @@ async function translateCurrentEntry() {
           </RinButton>
         </RinRow>
       </RinRow>
-
-      <RinAlert v-if="errorMsg" tone="error">{{ errorMsg }}</RinAlert>
-      <RinAlert v-if="successMsg" tone="success">{{ successMsg }}</RinAlert>
 
       <RinCard variant="elevated" padding="md">
         <RinColumn :gap="4">
@@ -451,9 +478,11 @@ async function translateCurrentEntry() {
               v-model="currentTranslation.summary"
               :label="t('adminEditor.summaryLabel', { locale: LOCALE_LABELS[currentTranslation.locale] })"
             />
-            <RinAlert v-if="currentTranslation.aiSummary" tone="info">
-              <strong style="font-weight: 600;">{{ t("adminEditor.aiSummary") }}:</strong> {{ currentTranslation.aiSummary }}
-            </RinAlert>
+            <RinCard v-if="currentTranslation.aiSummary" variant="flat" padding="sm">
+              <p class="rin-text" data-size="xs">
+                <strong style="font-weight: 600;">{{ t("adminEditor.aiSummary") }}:</strong> {{ currentTranslation.aiSummary }}
+              </p>
+            </RinCard>
           </RinColumn>
         </RinCard>
 

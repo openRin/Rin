@@ -197,7 +197,8 @@ export class DirectDataProvider implements ContentDataProvider {
           plainText: entryTranslations.plainText,
         })
         .from(entryTranslations)
-        .where(inArray(entryTranslations.entryId, entryIds)),
+        .where(inArray(entryTranslations.entryId, entryIds))
+        .orderBy(asc(entryTranslations.sortOrder), asc(entryTranslations.id)),
       this.db
         .select({
           id: users.id,
@@ -259,7 +260,7 @@ export class DirectDataProvider implements ContentDataProvider {
         continue;
       }
 
-      const chosen = exact ?? list.find((t) => t.locale === defaultLocale) ?? list[0];
+      const chosen = exact ?? list[0];
       if (!chosen) {
         continue;
       }
@@ -323,7 +324,11 @@ export class DirectDataProvider implements ContentDataProvider {
     }
 
     const [translationRows, authorRows, tagRows] = await Promise.all([
-      this.db.select().from(entryTranslations).where(eq(entryTranslations.entryId, entryRow.id)),
+      this.db
+        .select()
+        .from(entryTranslations)
+        .where(eq(entryTranslations.entryId, entryRow.id))
+        .orderBy(asc(entryTranslations.sortOrder), asc(entryTranslations.id)),
       this.db
         .select({
           id: users.id,
@@ -349,10 +354,7 @@ export class DirectDataProvider implements ContentDataProvider {
       return null;
     }
 
-    const chosen =
-      translationRows.find((t) => t.locale === locale) ??
-      translationRows.find((t) => t.locale === site.i18n.defaultLocale) ??
-      translationRows[0];
+    const chosen = translationRows.find((t) => t.locale === locale) ?? translationRows[0];
 
     if (!chosen) {
       return null;

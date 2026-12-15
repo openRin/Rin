@@ -6,6 +6,8 @@ import type {
   SsrNode,
   ThemeRenderContext,
 } from "@rin/theme-sdk";
+import { raw } from "hono/html";
+import { COMMUNITY_MODULES } from "../../rin.config.ts";
 import { buildAssetNodes, getAssetManifest } from "../lib/asset-manifest.ts";
 import type { LoadedRoute } from "../lib/route-loader.ts";
 import { HeaderActions } from "./components/HeaderActions.tsx";
@@ -52,7 +54,14 @@ const PAGE_RENDERERS: { [M in RouteMode]: PageRenderer<M> } = {
       // Register the comments island before computing preloads, ahead of Hono's lazy JSX render.
       slots.afterContent = [
         modules.comments &&
-          StaticComments({ entryId: entry.id, comments, locale, t, renderIsland }),
+          StaticComments({
+            entryId: entry.id,
+            comments,
+            locale,
+            turnstileSiteKey: route.site.turnstileSiteKey,
+            t,
+            renderIsland,
+          }),
         (hasCode || hasImages) && (
           <div
             hidden
@@ -92,7 +101,10 @@ const PAGE_RENDERERS: { [M in RouteMode]: PageRenderer<M> } = {
       slots.friendApply = renderIsland({
         name: "FriendApply",
         hydrate: "idle",
-        props: { locale: route.siteViewModel.locale },
+        props: {
+          locale: route.siteViewModel.locale,
+          turnstileSiteKey: route.site.turnstileSiteKey ?? "",
+        },
       });
       return false;
     },
@@ -139,10 +151,31 @@ function dispatchPage<M extends RouteMode>(
   };
 
   const needsEnhancer = renderer.prepare?.(route, slots, renderIsland) ?? false;
+  const activeCommunity = COMMUNITY_MODULES.filter((mod) => site.modules[mod.manifest.id]);
+  const htmlCtx = {
+    siteName: site.siteName,
+    locale: site.locale,
+    pathname: url.pathname,
+  };
+  const headExtraParts = activeCommunity
+    .map((mod) => mod.headHtml?.(htmlCtx))
+    .filter((chunk): chunk is string => Boolean(chunk));
+  const bodyEndExtraParts = activeCommunity
+    .map((mod) => mod.bodyEndHtml?.(htmlCtx))
+    .filter((chunk): chunk is string => Boolean(chunk));
+
   const render: ThemeRenderContext = {
     origin: url.origin,
     pathname: url.pathname,
-    ...buildAssetNodes(getAssetManifest(), theme.id, used, needsEnhancer),
+    ...buildAssetNodes(
+      getAssetManifest(),
+      theme.id,
+      used,
+      needsEnhancer,
+      activeCommunity.map((m) => m.manifest.id),
+    ),
+    headExtra: headExtraParts.length > 0 ? raw(headExtraParts.join("\n")) : undefined,
+    bodyEndExtra: bodyEndExtraParts.length > 0 ? raw(bodyEndExtraParts.join("\n")) : undefined,
   };
 
   return renderer.render(route, slots, render, url);

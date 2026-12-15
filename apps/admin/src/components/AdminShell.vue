@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TranslationKey } from "@rin/i18n";
-import { RinBadge, RinButton, RinColumn, RinLocaleMenu, RinRow } from "@rin/ui";
+import { RinButton, RinColumn, RinLocaleMenu, RinRow } from "@rin/ui";
 import {
   FileText,
   FolderKanban,
@@ -13,6 +13,7 @@ import {
   MessageSquare,
   Moon,
   Palette,
+  Pencil,
   Puzzle,
   Settings,
   Sparkles,
@@ -22,14 +23,16 @@ import {
 } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
-import { apiClient, IS_DETACHED_ADMIN } from "../lib/api-client.ts";
+import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { clearSession, sessionState } from "../lib/session.ts";
+import ProfileDialog from "./ProfileDialog.vue";
 
 const route = useRoute();
 const router = useRouter();
 const { t, localeMenuItems, setLocale } = useAdminI18n();
 const isDark = ref(false);
+const profileOpen = ref(false);
 
 onMounted(() => {
   isDark.value = document.documentElement.classList.contains("dark");
@@ -85,7 +88,6 @@ const navSections = computed(() => [
     <aside class="admin-sidebar">
       <div class="admin-sidebar-header">
         <span class="admin-brand">Rin</span>
-        <RinBadge tone="muted">{{ IS_DETACHED_ADMIN ? t("admin.detachedBadge") : t("admin.embeddedBadge") }}</RinBadge>
       </div>
 
       <nav class="admin-nav">
@@ -96,29 +98,42 @@ const navSections = computed(() => [
             class="admin-nav-link"
             :data-active="isNavActive(item.to) ? 'true' : undefined"
           >
-            <component :is="item.icon" width="16" height="16" />
+            <component :is="item.icon" :size="16" />
             <span>{{ item.label }}</span>
           </RouterLink>
         </template>
       </nav>
 
       <div class="admin-sidebar-footer">
-        <RinColumn :gap="0" class="admin-user-meta">
-          <span class="rin-text" data-size="xs" data-weight="medium" data-truncate="true">{{ user.displayName }}</span>
-          <span class="rin-text" data-size="xs" data-tone="muted" data-truncate="true">@{{ user.username }} · {{ roleLabel }}</span>
-        </RinColumn>
+        <button
+          type="button"
+          class="admin-profile-trigger"
+          :title="t('adminProfile.title')"
+          @click="profileOpen = true"
+        >
+          <span class="rin-avatar" data-size="sm">
+            <img v-if="user.avatarUrl" :src="user.avatarUrl" :alt="user.displayName" />
+            <span v-else>{{ (user.displayName || user.username).slice(0, 1).toUpperCase() }}</span>
+          </span>
+          <RinColumn :gap="0" class="admin-user-meta">
+            <span class="rin-text" data-size="xs" data-weight="medium" data-truncate="true">{{ user.displayName }}</span>
+            <span class="rin-text" data-size="xs" data-tone="muted" data-truncate="true">@{{ user.username }} · {{ roleLabel }}</span>
+          </RinColumn>
+          <Pencil :size="13" class="admin-profile-trigger-icon" />
+        </button>
         <RinButton variant="ghost" size="sm" @click="handleLogout" :title="t('auth.signOut')">
-          <LogOut width="16" height="16" />
+          <LogOut :size="15" />
         </RinButton>
       </div>
+      <ProfileDialog v-model:open="profileOpen" />
     </aside>
 
     <div class="admin-workspace">
       <header class="admin-topbar">
         <h1 class="rin-text" data-size="sm" data-weight="semibold">{{ pageTitle }}</h1>
         <RinRow :gap="2" align="center">
-          <RinButton v-if="!IS_DETACHED_ADMIN" as="a" href="/" variant="secondary" size="sm">
-            <Globe width="14" height="14" />
+          <RinButton as="a" href="/" variant="secondary" size="sm">
+            <Globe :size="14" />
             <span>{{ t("admin.publicSite") }}</span>
           </RinButton>
           <RinLocaleMenu :items="localeMenuItems" :aria-label="t('common.language')" @select="setLocale" />
@@ -129,8 +144,8 @@ const navSections = computed(() => [
             :title="isDark ? t('common.lightMode') : t('common.darkMode')"
             @click="toggleDark"
           >
-            <Sun v-if="isDark" width="16" height="16" />
-            <Moon v-else width="16" height="16" />
+            <Sun v-if="isDark" :size="16" />
+            <Moon v-else :size="16" />
           </RinButton>
         </RinRow>
       </header>

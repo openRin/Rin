@@ -6,7 +6,7 @@ import { EditorState } from "@codemirror/state";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { EditorView, keymap } from "@codemirror/view";
 import type { CompiledMarkdownResult } from "@rin/markdown/browser";
-import { RinAlert, RinButton, RinRow } from "@rin/ui";
+import { RinButton, RinFileUpload, RinRow, toast } from "@rin/ui";
 import {
   Bold,
   Code,
@@ -35,11 +35,9 @@ const emit = defineEmits<{
 const { t } = useAdminI18n();
 
 const editorHost = ref<HTMLElement | null>(null);
-const fileInput = ref<HTMLInputElement | null>(null);
 const viewMode = ref<"split" | "edit" | "preview">("split");
 const previewHtml = ref("");
 const rendering = ref(false);
-const uploadError = ref("");
 
 let cmView: EditorView | null = null;
 let renderTimer: ReturnType<typeof setTimeout> | null = null;
@@ -78,23 +76,19 @@ function insertSnippet(before: string, after = "") {
 }
 
 async function handleImageFile(file: File) {
-  uploadError.value = "";
   try {
     const { item } = await apiClient.uploadMedia(file);
     insertSnippet(`![${file.name}](${item.url})`, "");
   } catch (err) {
-    uploadError.value =
-      err instanceof ApiClientError ? err.message : t("adminEditor.imageUploadFailed");
+    toast.error(err instanceof ApiClientError ? err.message : t("adminEditor.imageUploadFailed"));
   }
 }
 
-function handleFileSelect(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
+function handleFileSelect(files: File[]) {
+  const file = files[0];
   if (file) {
     void handleImageFile(file);
   }
-  input.value = "";
 }
 
 onMounted(() => {
@@ -135,6 +129,7 @@ onMounted(() => {
     }),
     EditorView.theme({
       "&": { height: "540px", fontSize: "14px" },
+      "&.cm-focused": { outline: "none" },
       ".cm-scroller": {
         overflow: "auto",
         fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
@@ -183,24 +178,25 @@ onBeforeUnmount(() => {
     <RinRow :gap="2" align="center" justify="between" wrap class="admin-editor-toolbar">
       <RinRow :gap="1" align="center">
         <RinButton variant="ghost" size="sm" :title="t('adminEditor.heading')" @click="insertSnippet('## ', '')">
-          <Heading2 width="16" height="16" />
+          <Heading2 :size="15" />
         </RinButton>
         <RinButton variant="ghost" size="sm" :title="t('adminEditor.bold')" @click="insertSnippet('**', '**')">
-          <Bold width="16" height="16" />
+          <Bold :size="15" />
         </RinButton>
         <RinButton variant="ghost" size="sm" :title="t('adminEditor.italic')" @click="insertSnippet('*', '*')">
-          <Italic width="16" height="16" />
+          <Italic :size="15" />
         </RinButton>
         <RinButton variant="ghost" size="sm" :title="t('adminEditor.codeBlock')" @click="insertSnippet('\n```ts\n', '\n```\n')">
-          <Code width="16" height="16" />
+          <Code :size="15" />
         </RinButton>
         <RinButton variant="ghost" size="sm" :title="t('adminEditor.link')" @click="insertSnippet('[', '](https://)')">
-          <Link2 width="16" height="16" />
+          <Link2 :size="15" />
         </RinButton>
-        <RinButton variant="ghost" size="sm" :title="t('adminEditor.uploadImage')" @click="fileInput?.click()">
-          <ImagePlus width="16" height="16" />
-        </RinButton>
-        <input ref="fileInput" type="file" accept="image/*" hidden @change="handleFileSelect" />
+        <RinFileUpload variant="button" accept="image/*" @select="handleFileSelect">
+          <RinButton variant="ghost" size="sm" :title="t('adminEditor.uploadImage')">
+            <ImagePlus :size="15" />
+          </RinButton>
+        </RinFileUpload>
       </RinRow>
 
       <RinRow :gap="1" align="center">
@@ -208,20 +204,16 @@ onBeforeUnmount(() => {
           {{ t("adminEditor.rendering") }}
         </span>
         <RinButton :variant="viewMode === 'edit' ? 'secondary' : 'ghost'" size="sm" :title="t('adminEditor.modeEdit')" @click="viewMode = 'edit'">
-          <Pencil width="14" height="14" />
+          <Pencil :size="14" />
         </RinButton>
         <RinButton :variant="viewMode === 'split' ? 'secondary' : 'ghost'" size="sm" :title="t('adminEditor.modeSplit')" @click="viewMode = 'split'">
-          <Columns2 width="14" height="14" />
+          <Columns2 :size="14" />
         </RinButton>
         <RinButton :variant="viewMode === 'preview' ? 'secondary' : 'ghost'" size="sm" :title="t('adminEditor.modePreview')" @click="viewMode = 'preview'">
-          <Eye width="14" height="14" />
+          <Eye :size="14" />
         </RinButton>
       </RinRow>
     </RinRow>
-
-    <RinAlert v-if="uploadError" tone="error" style="border-radius: 0; border-inline: 0; border-top: 0;">
-      {{ uploadError }}
-    </RinAlert>
 
     <div class="admin-editor-split" :data-split="viewMode === 'split' ? 'true' : undefined">
       <div v-show="viewMode !== 'preview'" ref="editorHost" style="min-width: 0;" />

@@ -8,7 +8,7 @@
 
 ## 本地开发环境
 
-前置要求：[Bun](https://bun.sh/)（`>= 1.2`）与 Git。
+前置要求：[Bun](https://bun.sh/)（`>= 1.4`）与 Git。
 
 ```bash
 bun install
@@ -26,9 +26,10 @@ bun run dev:admin
 
 ## 目录结构
 
-- `apps/web` — Cloudflare Worker 入口、Astro SSR 与 Vue Islands
-- `apps/admin` — Vue 3 + Vite 管理后台 SPA
-- `packages/*` — 协议契约、多语言字典、Markdown 渲染与消毒、D1 Schema、UI 组件、核心逻辑、主题与 Hono API
+- `apps/web` — Cloudflare Worker 入口、Hono JSX SSR、Pure Less 样式与 Vue 3 Islands
+- `apps/admin` — Vue 3 + Vite 8 管理后台 SPA（内置于 `/admin/`）
+- `packages/*` — 协议契约、多语言字典、Markdown 渲染与消毒、D1 Schema、UI 组件库、核心逻辑、Theme SDK、内置主题（`theme-classic`、`theme-shiue`）与 Hono API
+- `scripts/*` — 构建期插件拉取（`fetch-plugins.ts`）、资源组装与 Cloudflare 部署脚本
 
 详见 [架构说明](./docs/architecture.md)。
 
@@ -43,4 +44,4 @@ bun run test
 bun run build
 ```
 
-请遵循 [Conventional Commits](https://www.conventionalcommits.org/) 规范（如 `feat:`、`fix:`、`docs:`、`refactor:`、`chore:`、`test:`）。UI 中请统一使用自定义组件（`RinSelect`、`RinCheckbox`），不要引入原生 `<select>`、复选框或 `.mjs` 源码文件。
+请遵循 [Conventional Commits](https://www.conventionalcommits.org/) 规范（如 `feat:`、`fix:`、`docs:`、`refactor:`、`chore:`、`test:`）。UI 中请统一组合使用 `@rin/ui` / `@rin/theme-sdk` 基础组件（避免手写布局 `<div>`），使用 `RinSelect`、`RinCheckbox`、`RinDialog`、`RinPopover`、`RinFileUpload` 等自定义控件，一次性事件反馈统一使用全局 `toast`（避免造成布局偏移），样式统一使用 Pure Less（`.less`），不要引入 `.mjs` 源码文件。
