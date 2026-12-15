@@ -38,7 +38,7 @@ import { deleteEntryFts, syncEntryFts } from "../fts.ts";
 import { requireAuth } from "../middleware/auth.ts";
 import { requireFeature } from "../middleware/feature.ts";
 import { Router } from "../router.ts";
-import { enqueueOrRunTask, type WaitUntilContext } from "../runtime.ts";
+import { enqueueOrRunTask } from "../runtime.ts";
 
 function slugifyTag(raw: string): string {
   const clean = raw
@@ -310,12 +310,15 @@ export function createEntryRoutes() {
 
     const db = c.get("db");
     const input = c.req.valid<InferOutput<typeof UpsertEntrySchema>>("json");
+    const rawSlug = input.slug?.trim() ?? "";
 
-    const existing = await findOne(db, "entries", { slug: input.slug });
-    if (existing) {
-      throw new AppError("CONFLICT", 409, "entries.slugExists", {
-        params: { slug: input.slug },
-      });
+    if (rawSlug) {
+      const existing = await findOne(db, "entries", { slug: rawSlug });
+      if (existing) {
+        throw new AppError("CONFLICT", 409, "entries.slugExists", {
+          params: { slug: rawSlug },
+        });
+      }
     }
 
     const nowIso = new Date().toISOString();
@@ -323,7 +326,7 @@ export function createEntryRoutes() {
       input.status === "published" ? (input.publishedAt ?? nowIso) : input.publishedAt;
 
     const created = await insertRow(db, "entries", {
-      slug: input.slug,
+      slug: rawSlug || `__pending_${crypto.randomUUID()}`,
       type: input.type,
       status: input.status,
       author_id: user.id,
@@ -334,6 +337,14 @@ export function createEntryRoutes() {
       created_at: nowIso,
       updated_at: nowIso,
     });
+
+    let finalSlug = rawSlug;
+    if (!finalSlug) {
+      const idSlug = String(created.id);
+      const taken = await findOne(db, "entries", { slug: idSlug });
+      finalSlug = taken ? `post-${created.id}` : idSlug;
+      await updateRow(db, "entries", { slug: finalSlug }, { id: created.id });
+    }
 
     const ftsPayload = [];
     const trStmts: D1PreparedStatement[] = [];
@@ -370,7 +381,7 @@ export function createEntryRoutes() {
     await syncEntryFts(c.get("rawDb"), created.id, created.status, ftsPayload);
     const cacheEpoch = await bumpCacheEpoch(db);
 
-    return c.json({ id: created.id, slug: created.slug, cacheEpoch }, 201);
+    return c.json({ id: created.id, slug: finalSlug, cacheEpoch }, 201);
   });
 
   app.put("/:id", validateJson(UpsertEntrySchema, "entries.invalidUpdatePayload"), async (c) => {
@@ -390,11 +401,22 @@ export function createEntryRoutes() {
     }
 
     const input = c.req.valid<InferOutput<typeof UpsertEntrySchema>>("json");
-    if (input.slug !== existing.slug) {
-      const collision = await findOne(db, "entries", { slug: input.slug });
-      if (collision) {
+    const rawSlug = input.slug?.trim() ?? "";
+    let nextSlug = rawSlug;
+    if (!nextSlug) {
+      const idSlug = String(id);
+      if (existing.slug === idSlug) {
+        nextSlug = idSlug;
+      } else {
+        const taken = await findOne(db, "entries", { slug: idSlug });
+        nextSlug = taken && taken.id !== id ? `post-${id}` : idSlug;
+      }
+    }
+    if (nextSlug !== existing.slug) {
+      const collision = await findOne(db, "entries", { slug: nextSlug });
+      if (collision && collision.id !== id) {
         throw new AppError("CONFLICT", 409, "entries.slugExists", {
-          params: { slug: input.slug },
+          params: { slug: nextSlug },
         });
       }
     }
@@ -409,7 +431,7 @@ export function createEntryRoutes() {
       db,
       "entries",
       {
-        slug: input.slug,
+        slug: nextSlug,
         type: input.type,
         status: input.status,
         cover_image: input.coverImage ?? null,
@@ -465,7 +487,7 @@ export function createEntryRoutes() {
     await syncEntryFts(c.get("rawDb"), id, input.status, ftsPayload);
     const cacheEpoch = await bumpCacheEpoch(db);
 
-    return c.json({ id, slug: input.slug, cacheEpoch });
+    return c.json({ id, slug: nextSlug, cacheEpoch });
   });
 
   app.patch(
@@ -575,17 +597,10 @@ export function createEntryRoutes() {
       // Optional body
     }
 
-    let execCtx: WaitUntilContext | undefined;
-    try {
-      execCtx = c.executionCtx;
-    } catch {
-      execCtx = undefined;
-    }
-
     if (resolveTaskQueue(c.env)) {
       await enqueueOrRunTask(
         c.env,
-        execCtx,
+        c.executionCtx,
         { type: "ai-summary", data: { entryId: id, locale } },
         async () => {
           await generateAiSummaryForEntry(db, id, locale, undefined, "en", c.env);

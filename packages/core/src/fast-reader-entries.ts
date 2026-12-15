@@ -244,6 +244,8 @@ const DEFAULT_FEATURES: EntryFeatures = {
 };
 
 const ENTRY_SUBQUERY = "(SELECT id FROM entries WHERE slug = ? AND status = 'published' LIMIT 1)";
+const ENTRY_SUBQUERY_BY_SLUG_OR_ID =
+  "(SELECT id FROM entries WHERE (slug = ? OR id = ?) AND status = 'published' ORDER BY CASE WHEN slug = ? THEN 0 ELSE 1 END LIMIT 1)";
 
 export async function fetchEntryPageFast(
   d1: D1Database,
@@ -256,34 +258,41 @@ export async function fetchEntryPageFast(
   ) => { entry: EntryDetailDTO; stats: EntryStatsDTO; comments: CommentDTO[] } | null;
 }> {
   const session = getReadSession(d1);
+  const numericId = /^[1-9]\d*$/.test(slug) ? Number(slug) : null;
+  const isNumericLookup = numericId !== null && Number.isSafeInteger(numericId);
+  const subQuery = isNumericLookup ? ENTRY_SUBQUERY_BY_SLUG_OR_ID : ENTRY_SUBQUERY;
+  const bindArgs: (string | number)[] = isNumericLookup ? [slug, numericId, slug] : [slug];
+
   const stmts: D1PreparedStatement[] = [];
   if (!preloadedSite) appendSiteBatch(session, stmts);
   stmts.push(
     session
       .prepare(
-        "SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE e.slug = ? AND e.status = 'published' LIMIT 1",
+        isNumericLookup
+          ? "SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE (e.slug = ? OR e.id = ?) AND e.status = 'published' ORDER BY CASE WHEN e.slug = ? THEN 0 ELSE 1 END LIMIT 1"
+          : "SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE e.slug = ? AND e.status = 'published' LIMIT 1",
       )
-      .bind(slug),
+      .bind(...bindArgs),
     session
       .prepare(
-        `SELECT entry_id, locale, title, summary, ai_summary, content_md, rendered_html, toc_json, features_json, render_version, render_mode, plain_text FROM entry_translations WHERE entry_id = ${ENTRY_SUBQUERY} ORDER BY sort_order ASC, id ASC`,
+        `SELECT entry_id, locale, title, summary, ai_summary, content_md, rendered_html, toc_json, features_json, render_version, render_mode, plain_text FROM entry_translations WHERE entry_id = ${subQuery} ORDER BY sort_order ASC, id ASC`,
       )
-      .bind(slug),
+      .bind(...bindArgs),
     session
       .prepare(
-        `SELECT tg.id AS tag_id, tg.slug, tg.name FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id WHERE et.entry_id = ${ENTRY_SUBQUERY}`,
+        `SELECT tg.id AS tag_id, tg.slug, tg.name FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id WHERE et.entry_id = ${subQuery}`,
       )
-      .bind(slug),
+      .bind(...bindArgs),
     session
       .prepare(
-        `SELECT entry_id, pv, hll_data FROM entry_stats WHERE entry_id = ${ENTRY_SUBQUERY} LIMIT 1`,
+        `SELECT entry_id, pv, hll_data FROM entry_stats WHERE entry_id = ${subQuery} LIMIT 1`,
       )
-      .bind(slug),
+      .bind(...bindArgs),
     session
       .prepare(
-        `SELECT c.id, c.entry_id, c.parent_id, c.guest_name, c.guest_website, c.user_id, c.content, c.status, c.created_at, u.display_name AS user_display_name, u.avatar_url AS user_avatar FROM comments c LEFT JOIN users u ON c.user_id = u.id WHERE c.entry_id = ${ENTRY_SUBQUERY} AND c.status = 'approved' ORDER BY c.created_at ASC, c.id ASC`,
+        `SELECT c.id, c.entry_id, c.parent_id, c.guest_name, c.guest_website, c.user_id, c.content, c.status, c.created_at, u.display_name AS user_display_name, u.avatar_url AS user_avatar FROM comments c LEFT JOIN users u ON c.user_id = u.id WHERE c.entry_id = ${subQuery} AND c.status = 'approved' ORDER BY c.created_at ASC, c.id ASC`,
       )
-      .bind(slug),
+      .bind(...bindArgs),
   );
 
   try {

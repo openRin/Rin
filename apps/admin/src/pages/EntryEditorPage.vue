@@ -67,7 +67,7 @@ const { uploadAvatar, avatarLabels } = useAvatarUpload();
 
 const entryId = computed(() => {
   const raw = route.params.id;
-  if (!raw || raw === "new") return null;
+  if (!raw) return null;
   const num = Number.parseInt(String(raw), 10);
   return Number.isFinite(num) ? num : null;
 });
@@ -268,21 +268,10 @@ function handleCompiled(result: CompiledMarkdownResult) {
   }
 }
 
-function autoGenerateSlug() {
-  if (slug.value.trim()) return;
-  const firstTitle = translations[0]?.title ?? "";
-  const generated = firstTitle
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
-  slug.value = generated || `post-${Date.now()}`;
-}
-
 async function handleSave(targetStatus?: EntryStatus) {
   if (targetStatus) {
     status.value = targetStatus;
   }
-  autoGenerateSlug();
 
   saving.value = true;
 
@@ -319,10 +308,12 @@ async function handleSave(targetStatus?: EntryStatus) {
     };
 
     if (entryId.value) {
-      await apiClient.updateEntry(entryId.value, payload);
+      const updated = await apiClient.updateEntry(entryId.value, payload);
+      slug.value = updated.slug;
       toast.success(t("adminEditor.savedRendered"));
     } else {
       const created = await apiClient.createEntry(payload);
+      slug.value = created.slug;
       await router.replace(`/entries/${created.id}`);
       toast.success(t("adminEditor.createdNotice"));
     }
@@ -385,8 +376,6 @@ function openArticleImagePicker(openUrlFn: (url?: string) => Promise<void>) {
 function handlePickedArticleImage(url: string) {
   if (pendingCoverUrlHandler) {
     void pendingCoverUrlHandler(url);
-  } else {
-    coverImage.value = url;
   }
 }
 
@@ -550,7 +539,12 @@ const editorMoreMenuItems = computed<RinDropdownMenuItem[]>(() => {
       <RinDialog v-model:open="settingsDialogOpen" :title="t('adminEditor.entrySettings')" size="lg">
         <RinColumn :gap="4">
           <RinGrid :cols="2" :gap="4">
-            <RinInput id="e-slug" v-model="slug" :label="t('adminEditor.slug')" placeholder="my-first-post" />
+            <RinInput
+              id="e-slug"
+              v-model="slug"
+              :label="t('adminEditor.slug')"
+              :placeholder="t('adminEditor.slugPlaceholder')"
+            />
             <RinInput id="e-tags" v-model="tagsText" :label="t('adminEditor.tags')" :placeholder="t('adminEditor.tagsPlaceholder')" />
             <RinSelect
               id="e-type"

@@ -292,6 +292,7 @@ export const zhCN = {
     summarizing: "生成中...",
     publish: "发布",
     slug: "Slug",
+    slugPlaceholder: "留空默认使用文章 ID",
     tags: "标签",
     tagsPlaceholder: "astro, cloudflare",
     typePost: "文章",

@@ -294,6 +294,7 @@ export const zhTW: TranslationDictionary = {
     summarizing: "生成中...",
     publish: "發佈",
     slug: "Slug",
+    slugPlaceholder: "留空預設使用文章 ID",
     tags: "標籤",
     tagsPlaceholder: "astro, cloudflare",
     typePost: "文章",

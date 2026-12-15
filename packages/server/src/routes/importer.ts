@@ -496,6 +496,9 @@ export function createImporterRoutes() {
           const rawSlug =
             (typeof f.alias === "string" && f.alias.trim()) ||
             (typeof f.slug === "string" && f.slug.trim()) ||
+            (typeof f.id === "number" && Number.isSafeInteger(f.id) && f.id > 0
+              ? String(f.id)
+              : "") ||
             (typeof f.title === "string" && f.title.trim()) ||
             `feed-${i + 1}`;
           const slug = slugify(rawSlug, "rin");

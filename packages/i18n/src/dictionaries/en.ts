@@ -295,6 +295,7 @@ export const en: TranslationDictionary = {
     summarizing: "Summarizing...",
     publish: "Publish",
     slug: "Slug",
+    slugPlaceholder: "Leave blank to use entry ID",
     tags: "Tags",
     tagsPlaceholder: "astro, cloudflare",
     typePost: "Post",

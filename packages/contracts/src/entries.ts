@@ -94,16 +94,17 @@ export const UpsertTranslationSchema = v.object({
   renderMode: v.optional(v.picklist(RENDER_MODES)),
 });
 
+const ENTRY_SLUG_RE = /^(?:$|[\p{L}\p{N}]+(?:[-_][\p{L}\p{N}]+)*)$/u;
+
 export const UpsertEntrySchema = v.object({
-  slug: v.pipe(
-    v.string(),
-    v.trim(),
-    v.minLength(1),
-    v.maxLength(160),
-    v.regex(
-      /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
-      "Slug must contain lowercase letters, numbers, or hyphens",
+  slug: v.optional(
+    v.pipe(
+      v.string(),
+      v.trim(),
+      v.maxLength(160),
+      v.regex(ENTRY_SLUG_RE, "Slug may only contain letters, numbers, hyphens, or underscores"),
     ),
+    "",
   ),
   type: v.optional(v.picklist(ENTRY_TYPES), "post"),
   status: v.optional(v.picklist(ENTRY_STATUSES), "draft"),

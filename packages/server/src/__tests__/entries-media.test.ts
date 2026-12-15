@@ -386,4 +386,117 @@ describe("@openrin/server Entries CRUD, XSS Sanitization, FTS5 Sync, and R2 Medi
     const cleanup2Body = (await cleanup2Res.json()) as { deletedCount: number };
     expect(cleanup2Body.deletedCount).toBe(0);
   });
+
+  test("pure-Chinese title defaults slug to numeric ID, supports Unicode custom slugs, and resolves by ID or slug", async () => {
+    const { req, adminToken } = await setupEntriesEnv();
+
+    // 1. Create with pure-Chinese title and empty slug -> defaults to String(id)
+    const createRes = await req("/v1/admin/entries", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        slug: "",
+        type: "post",
+        status: "published",
+        translations: [
+          {
+            locale: "zh-CN",
+            title: "纯中文标题测试",
+            summary: "",
+            contentMd: "正文内容",
+          },
+        ],
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { id: number; slug: string };
+    expect(created.slug).toBe(String(created.id));
+
+    const byIdRes = await req(`/v1/entries/${created.id}`);
+    expect(byIdRes.status).toBe(200);
+    const byId = (await byIdRes.json()) as { id: number; slug: string; title: string };
+    expect(byId.id).toBe(created.id);
+    expect(byId.title).toBe("纯中文标题测试");
+
+    // 2. Update with custom Chinese slug -> accessible by BOTH custom slug and numeric ID
+    const updateCustomRes = await req(`/v1/admin/entries/${created.id}`, {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        slug: "关于博客改版",
+        type: "post",
+        status: "published",
+        translations: [
+          {
+            locale: "zh-CN",
+            title: "纯中文标题测试",
+            summary: "",
+            contentMd: "正文内容",
+          },
+        ],
+      }),
+    });
+    expect(updateCustomRes.status).toBe(200);
+    const updatedCustom = (await updateCustomRes.json()) as { id: number; slug: string };
+    expect(updatedCustom.slug).toBe("关于博客改版");
+
+    const byCustomSlugRes = await req(`/v1/entries/${encodeURIComponent("关于博客改版")}`);
+    expect(byCustomSlugRes.status).toBe(200);
+    const byIdAfterCustomRes = await req(`/v1/entries/${created.id}`);
+    expect(byIdAfterCustomRes.status).toBe(200);
+
+    // 3. Clear slug back to empty -> reverts to String(id)
+    const revertRes = await req(`/v1/admin/entries/${created.id}`, {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        slug: "",
+        type: "post",
+        status: "published",
+        translations: [
+          {
+            locale: "zh-CN",
+            title: "纯中文标题测试",
+            summary: "",
+            contentMd: "正文内容",
+          },
+        ],
+      }),
+    });
+    expect(revertRes.status).toBe(200);
+    const reverted = (await revertRes.json()) as { id: number; slug: string };
+    expect(reverted.slug).toBe(String(created.id));
+
+    // 4. Invalid slug characters (spaces / slashes) still fail validation
+    const invalidRes = await req(`/v1/admin/entries/${created.id}`, {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        slug: "bad/slug",
+        type: "post",
+        status: "published",
+        translations: [
+          {
+            locale: "zh-CN",
+            title: "纯中文标题测试",
+            summary: "",
+            contentMd: "正文内容",
+          },
+        ],
+      }),
+    });
+    expect(invalidRes.status).toBe(400);
+  });
 });

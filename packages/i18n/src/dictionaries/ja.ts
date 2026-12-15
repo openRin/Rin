@@ -295,6 +295,7 @@ export const ja: TranslationDictionary = {
     summarizing: "生成中...",
     publish: "公開",
     slug: "Slug",
+    slugPlaceholder: "空欄の場合は記事 ID を使用",
     tags: "タグ",
     tagsPlaceholder: "astro, cloudflare",
     typePost: "記事",

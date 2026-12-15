@@ -162,7 +162,10 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
     inputSchema: {
       type: "object",
       properties: {
-        slug: { type: "string" },
+        slug: {
+          type: "string",
+          description: "Optional custom URL slug; leave empty to default to the numeric entry ID.",
+        },
         type: { type: "string", enum: ["post", "page"] },
         status: { type: "string", enum: ["draft", "published", "archived"] },
         pinned: { type: "boolean" },
@@ -175,7 +178,6 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
         contentMd: { type: "string" },
         translations: { type: "array", items: { type: "object" } },
       },
-      required: ["slug"],
     },
     mutating: true,
     anyPermissions: ["entries:manage:own", "entries:manage:any"],
@@ -247,7 +249,7 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
         listed: boolean;
         coverImage: string | null;
         publishedAt: string | null;
-        tags?: Array<{ slug: string }>;
+        tagSlugs?: string[];
         translations: Array<Record<string, unknown> & { locale: string }>;
       };
       const translations = Array.isArray(args.translations)
@@ -281,9 +283,7 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
         coverImage:
           args.coverImage === undefined ? cur.coverImage : (args.coverImage as string | null),
         publishedAt: cur.publishedAt,
-        tagSlugs: Array.isArray(args.tagSlugs)
-          ? args.tagSlugs
-          : (cur.tags ?? []).map((t) => t.slug),
+        tagSlugs: Array.isArray(args.tagSlugs) ? args.tagSlugs : (cur.tagSlugs ?? []),
         translations,
       };
       return toResult(await callApi(ctx, `/v1/admin/entries/${id}`, { method: "PUT", body }), true);
