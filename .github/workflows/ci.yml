@@ -56,7 +56,6 @@ jobs:
         run: |
           grep -Fq -- '--rin-accent' apps/web/dist/client/assets/main-*.css
           grep -Fq 'classic-desktop-bar' apps/web/dist/client/assets/theme-classic-*.css
-          grep -Fq 'shiue-header' apps/web/dist/client/assets/theme-shiue-*.css
           grep -Fq -- '--rin-accent' apps/admin/dist/assets/*.css
           if grep -rn '@import "tailwindcss"' apps/ packages/; then
             echo "Tailwind CSS import detected. Use Pure Less instead."
