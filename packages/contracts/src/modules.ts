@@ -283,6 +283,43 @@ export interface AiTranslateResponse {
   reason?: string;
 }
 
+export const BatchTranslateEntriesSchema = v.object({
+  entryIds: v.optional(v.array(v.pipe(v.number(), v.integer(), v.minValue(1)))),
+  type: v.optional(v.picklist(["post", "page"])),
+  targetLocales: v.optional(v.pipe(v.array(SupportedLocaleSchema), v.minLength(1))),
+  overwrite: v.optional(v.boolean(), false),
+});
+
+export type BatchTranslateMode = "queue" | "async";
+
+export interface BatchTranslateJobStatus {
+  id: string;
+  mode: BatchTranslateMode;
+  status: "running" | "completed" | "failed";
+  total: number;
+  completed: number;
+  failed: number;
+  skipped: number;
+  startedAt: string;
+  updatedAt: string;
+  finishedAt: string | null;
+  lastError?: string;
+}
+
+export interface BatchTranslateEntriesResponse {
+  ok: boolean;
+  mode: BatchTranslateMode;
+  jobId: string;
+  queuedTasks: number;
+  entryCount: number;
+  targetLocales: SupportedLocale[];
+}
+
+export interface BatchTranslateStatusResponse {
+  job: BatchTranslateJobStatus | null;
+  queueBound: boolean;
+}
+
 export type CreateCommentInput = v.InferInput<typeof CreateCommentSchema>;
 export type ModerateCommentInput = v.InferInput<typeof ModerateCommentSchema>;
 export type UpsertMomentInput = v.InferInput<typeof UpsertMomentSchema>;
@@ -293,3 +330,4 @@ export type RecordVisitInput = v.InferInput<typeof RecordVisitSchema>;
 export type ImportMarkdownInput = v.InferInput<typeof ImportMarkdownSchema>;
 export type ImportWordPressInput = v.InferInput<typeof ImportWordPressSchema>;
 export type AiTranslateInput = v.InferInput<typeof AiTranslateSchema>;
+export type BatchTranslateEntriesInput = v.InferInput<typeof BatchTranslateEntriesSchema>;

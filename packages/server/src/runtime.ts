@@ -1,5 +1,7 @@
+import type { SupportedLocale } from "@openrin/contracts";
 import { dispatchWebhook, fetchSiteContextFast, readSetting, SETTING_KEYS } from "@openrin/core";
 import { generateAiSummaryForEntry } from "./ai-summary.ts";
+import { translateEntryToLocale } from "./ai-translate-entry.ts";
 import { resolveTaskQueue } from "./cf-bindings.ts";
 import type { RinEnv } from "./env.ts";
 import { checkAllFriendsHealth } from "./friends-health.ts";
@@ -46,6 +48,50 @@ export async function enqueueOrRunTask(
   await fallbackRunner(task);
 }
 
+export async function enqueueOrRunTaskBatch(
+  env: RinEnv,
+  ctx: WaitUntilContext | undefined,
+  tasks: readonly BackgroundTaskPayload[],
+  fallbackRunner: (tasks: readonly BackgroundTaskPayload[]) => Promise<void>,
+): Promise<"queue" | "async"> {
+  if (tasks.length === 0) {
+    return resolveTaskQueue(env) ? "queue" : "async";
+  }
+
+  const queue = resolveTaskQueue(env);
+  if (queue) {
+    try {
+      const binding = queue.binding as Queue<unknown> & {
+        sendBatch?: (messages: Array<{ body: unknown }>) => Promise<void>;
+      };
+      if (typeof binding.sendBatch === "function") {
+        for (let i = 0; i < tasks.length; i += 100) {
+          const chunk = tasks.slice(i, i + 100).map((body) => ({ body }));
+          await binding.sendBatch(chunk);
+        }
+      } else {
+        for (const task of tasks) {
+          await queue.binding.send(task);
+        }
+      }
+      return "queue";
+    } catch (err) {
+      console.warn(
+        `Queue binding "${queue.bindingName}" batch send failed, falling back to async runner:`,
+        err,
+      );
+    }
+  }
+
+  if (ctx) {
+    ctx.waitUntil(fallbackRunner(tasks));
+    return "async";
+  }
+
+  await fallbackRunner(tasks);
+  return "async";
+}
+
 export async function handleScheduled(
   _controller: ScheduledController,
   env: RinEnv,
@@ -84,6 +130,33 @@ export async function handleQueue(
         const locale = typeof task.data?.locale === "string" ? task.data.locale : undefined;
         if (Number.isFinite(entryId) && entryId > 0) {
           await generateAiSummaryForEntry(db, entryId, locale, undefined, "en", env);
+        }
+      } else if (task?.type === "ai-translate-entry") {
+        const entryId = Number(task.data?.entryId);
+        const targetLocale =
+          typeof task.data?.targetLocale === "string"
+            ? (task.data.targetLocale as SupportedLocale)
+            : undefined;
+        const sourceLocale =
+          typeof task.data?.sourceLocale === "string"
+            ? (task.data.sourceLocale as SupportedLocale)
+            : undefined;
+        const overwrite = task.data?.overwrite === true;
+        const jobId = typeof task.data?.jobId === "string" ? task.data.jobId : undefined;
+        const attempts = typeof message.attempts === "number" ? message.attempts : 1;
+        const isFinalAttempt = attempts >= 3;
+
+        if (Number.isFinite(entryId) && entryId > 0 && targetLocale) {
+          const res = await translateEntryToLocale(db, entryId, targetLocale, {
+            sourceLocale,
+            overwrite,
+            env,
+            jobId,
+            skipFailureRecord: !isFinalAttempt,
+          });
+          if (!res.ok && !res.skipped && !isFinalAttempt) {
+            throw new Error(res.reason || "AI entry translation failed");
+          }
         }
       } else if (task?.type === "webhook") {
         const webhookCfg = await readSetting<StoredWebhookConfig>(db, SETTING_KEYS.WEBHOOK_CONFIG, {

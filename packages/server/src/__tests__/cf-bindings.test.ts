@@ -625,4 +625,185 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
     expect(points[0]?.blobs?.[2]).toBe("JP");
     expect(points[0]?.doubles).toEqual([1, 0]);
   });
+
+  test("batch entry translation dispatches to Queue when bound and falls back to async execution when unbound", async () => {
+    const queuedMessages: unknown[] = [];
+    const queueBinding = {
+      send: async (msg: unknown) => {
+        queuedMessages.push(msg);
+      },
+      sendBatch: async (msgs: Array<{ body: unknown }>) => {
+        for (const m of msgs) queuedMessages.push(m.body);
+      },
+    };
+    const fakeAiJson = JSON.stringify({
+      title: "Translated Title",
+      summary: "Translated Summary",
+      contentMd: "Translated **Markdown**",
+    });
+
+    // 1. Queue-bound mode
+    const {
+      app: queueApp,
+      env: queueEnv,
+      sqlite: queueSqlite,
+    } = await createTestApp({
+      TASKS_QUEUE: queueBinding as unknown as Queue<unknown>,
+      AI: createFakeAi(fakeAiJson) as unknown as Ai,
+    } as Partial<RinEnv>);
+    const queueCookie = await loginAsAdmin(queueApp, queueEnv);
+
+    const createRes = await queueApp.fetch(
+      new Request("http://localhost/v1/admin/entries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: queueCookie },
+        body: JSON.stringify({
+          type: "post",
+          status: "published",
+          translations: [
+            { locale: "zh-CN", title: "中文原题", summary: "中文摘要", contentMd: "中文正文" },
+          ],
+        }),
+      }),
+      queueEnv,
+    );
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { id: number };
+
+    const batchRes = await queueApp.fetch(
+      new Request("http://localhost/v1/admin/entries/translate-batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: queueCookie },
+        body: JSON.stringify({ targetLocales: ["en"] }),
+      }),
+      queueEnv,
+    );
+    expect(batchRes.status).toBe(202);
+    const batchBody = (await batchRes.json()) as {
+      mode: string;
+      queuedTasks: number;
+      entryCount: number;
+      jobId: string;
+    };
+    expect(batchBody.mode).toBe("queue");
+    expect(batchBody.queuedTasks).toBe(1);
+    expect(batchBody.entryCount).toBe(1);
+    expect(queuedMessages.length).toBe(1);
+
+    let acked = false;
+    await handleQueue(
+      {
+        messages: queuedMessages.map((body, idx) => ({
+          id: `msg-${idx}`,
+          timestamp: new Date(),
+          body,
+          attempts: 1,
+          ack: () => {
+            acked = true;
+          },
+          retry: () => {},
+        })),
+        queue: "TASKS_QUEUE",
+        ackAll: () => {},
+        retryAll: () => {},
+      } as unknown as MessageBatch<unknown>,
+      queueEnv,
+      {} as ExecutionContext,
+    );
+    expect(acked).toBe(true);
+
+    const enRow = queueSqlite
+      .prepare(
+        "SELECT title, content_md FROM entry_translations WHERE entry_id = ? AND locale = 'en'",
+      )
+      .get(created.id) as { title: string; content_md: string } | null;
+    expect(enRow?.title).toBe("Translated Title");
+    expect(enRow?.content_md).toBe("Translated **Markdown**");
+
+    const statusRes = await queueApp.fetch(
+      new Request("http://localhost/v1/admin/entries/translate-batch/status", {
+        headers: { Cookie: queueCookie },
+      }),
+      queueEnv,
+    );
+    expect(statusRes.status).toBe(200);
+    const statusBody = (await statusRes.json()) as {
+      queueBound: boolean;
+      job: { status: string; completed: number; failed: number } | null;
+    };
+    expect(statusBody.queueBound).toBe(true);
+    expect(statusBody.job?.status).toBe("completed");
+    expect(statusBody.job?.completed).toBe(1);
+    expect(statusBody.job?.failed).toBe(0);
+
+    // 2. Unbound Queue -> async fallback
+    const {
+      app: asyncApp,
+      env: asyncEnv,
+      sqlite: asyncSqlite,
+    } = await createTestApp({
+      AI: createFakeAi(fakeAiJson) as unknown as Ai,
+    } as Partial<RinEnv>);
+    const asyncCookie = await loginAsAdmin(asyncApp, asyncEnv);
+
+    const create2Res = await asyncApp.fetch(
+      new Request("http://localhost/v1/admin/entries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: asyncCookie },
+        body: JSON.stringify({
+          type: "post",
+          status: "published",
+          translations: [
+            { locale: "zh-CN", title: "第二篇", summary: "", contentMd: "第二篇正文" },
+          ],
+        }),
+      }),
+      asyncEnv,
+    );
+    const created2 = (await create2Res.json()) as { id: number };
+
+    const asyncBatchRes = await asyncApp.fetch(
+      new Request("http://localhost/v1/admin/entries/translate-batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: asyncCookie },
+        body: JSON.stringify({ targetLocales: ["en"] }),
+      }),
+      asyncEnv,
+    );
+    expect(asyncBatchRes.status).toBe(202);
+    const asyncBatchBody = (await asyncBatchRes.json()) as { mode: string; queuedTasks: number };
+    expect(asyncBatchBody.mode).toBe("async");
+    expect(asyncBatchBody.queuedTasks).toBe(1);
+
+    const enRow2 = asyncSqlite
+      .prepare("SELECT title FROM entry_translations WHERE entry_id = ? AND locale = 'en'")
+      .get(created2.id) as { title: string } | null;
+    expect(enRow2?.title).toBe("Translated Title");
+
+    // Re-running without overwrite skips already-translated entries
+    const noopRes = await asyncApp.fetch(
+      new Request("http://localhost/v1/admin/entries/translate-batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: asyncCookie },
+        body: JSON.stringify({ targetLocales: ["en"] }),
+      }),
+      asyncEnv,
+    );
+    expect(noopRes.status).toBe(200);
+    const noopBody = (await noopRes.json()) as { queuedTasks: number };
+    expect(noopBody.queuedTasks).toBe(0);
+
+    // 3. Unconfigured AI fails fast with 400
+    const { app: noAiApp, env: noAiEnv } = await createTestApp();
+    const noAiCookie = await loginAsAdmin(noAiApp, noAiEnv);
+    const failRes = await noAiApp.fetch(
+      new Request("http://localhost/v1/admin/entries/translate-batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: noAiCookie },
+        body: JSON.stringify({ targetLocales: ["en"] }),
+      }),
+      noAiEnv,
+    );
+    expect(failRes.status).toBe(400);
+  });
 });

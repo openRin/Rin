@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { type AdminEntryListItemDTO, type EntryType, LOCALE_LABELS } from "@openrin/contracts";
+import {
+  type AdminEntryListItemDTO,
+  type BatchTranslateEntriesResponse,
+  type BatchTranslateJobStatus,
+  type EntryType,
+  LOCALE_LABELS,
+  type SupportedLocale,
+} from "@openrin/contracts";
 import { RENDER_VERSION } from "@openrin/markdown/browser";
 import {
   confirmDialog,
@@ -13,9 +20,10 @@ import {
   RinRow,
   toast,
 } from "@openrin/ui";
-import { ExternalLink, FilePlus2, Pencil, RefreshCw, Trash2 } from "lucide-vue-next";
-import { computed, onMounted, ref, watch } from "vue";
+import { ExternalLink, FilePlus2, Languages, Pencil, RefreshCw, Trash2 } from "lucide-vue-next";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
+import BatchTranslateDialog from "../components/BatchTranslateDialog.vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { compileMarkdownInBrowser } from "../lib/markdown-renderer.ts";
@@ -29,6 +37,13 @@ const items = ref<AdminEntryListItemDTO[]>([]);
 const loading = ref(true);
 const hasLoaded = ref(false);
 const rerendering = ref(false);
+const translateDialogOpen = ref(false);
+const scopedTranslateEntry = ref<AdminEntryListItemDTO | null>(null);
+const enabledLocales = ref<SupportedLocale[]>(["zh-CN", "en"]);
+const defaultLocale = ref<SupportedLocale>("zh-CN");
+const queueBound = ref(false);
+const translateJob = ref<BatchTranslateJobStatus | null>(null);
+let pollTimer: number | null = null;
 let loadSeq = 0;
 
 function statusLabel(status: string): string {
@@ -67,7 +82,11 @@ async function loadEntries() {
   }
 }
 
-onMounted(loadEntries);
+onMounted(() => {
+  void loadEntries();
+  void loadTranslateMeta();
+});
+onBeforeUnmount(stopTranslatePoll);
 watch(entryType, (nextType) => {
   const cached = apiClient.peekAdminEntries(nextType);
   if (cached) {
@@ -125,6 +144,14 @@ function getEntryMenuItems(item: AdminEntryListItemDTO): RinDropdownMenuItem[] {
     });
   }
   menu.push({
+    id: "translate",
+    label: t("adminEntries.translateEntry"),
+    icon: Languages,
+    onSelect: () => {
+      openTranslateDialog(item);
+    },
+  });
+  menu.push({
     id: "edit",
     label: t("common.edit"),
     icon: Pencil,
@@ -143,6 +170,95 @@ function getEntryMenuItems(item: AdminEntryListItemDTO): RinDropdownMenuItem[] {
   });
   return menu;
 }
+
+async function loadTranslateMeta() {
+  try {
+    const [bootstrap, statusRes] = await Promise.all([
+      apiClient.getSiteBootstrap(),
+      apiClient.getBatchTranslateStatus(),
+    ]);
+    enabledLocales.value = bootstrap.site.i18n.enabledLocales;
+    defaultLocale.value = bootstrap.site.i18n.defaultLocale;
+    queueBound.value = statusRes.queueBound;
+    translateJob.value = statusRes.job;
+    if (statusRes.job?.status === "running") {
+      startTranslatePoll();
+    }
+  } catch {
+    // Ignore optional status bootstrap errors
+  }
+}
+
+function stopTranslatePoll() {
+  if (pollTimer !== null) {
+    window.clearInterval(pollTimer);
+    pollTimer = null;
+  }
+}
+
+function startTranslatePoll() {
+  stopTranslatePoll();
+  pollTimer = window.setInterval(() => {
+    void pollTranslateStatus();
+  }, 3000);
+}
+
+async function pollTranslateStatus() {
+  try {
+    const res = await apiClient.getBatchTranslateStatus();
+    queueBound.value = res.queueBound;
+    const prevStatus = translateJob.value?.status;
+    translateJob.value = res.job;
+    if (res.job && res.job.status !== "running") {
+      stopTranslatePoll();
+      if (prevStatus === "running") {
+        await loadEntries();
+        if (res.job.failed > 0) {
+          toast.error(
+            t("adminEntries.batchTranslateDoneWithErrors", {
+              completed: res.job.completed,
+              failed: res.job.failed,
+            }),
+          );
+        } else {
+          toast.success(t("adminEntries.batchTranslateDone", { completed: res.job.completed }));
+        }
+      }
+    }
+  } catch {
+    stopTranslatePoll();
+  }
+}
+
+function openTranslateDialog(entry: AdminEntryListItemDTO | null = null) {
+  scopedTranslateEntry.value = entry;
+  translateDialogOpen.value = true;
+}
+
+function handleBatchTranslateStarted(res: BatchTranslateEntriesResponse) {
+  if (res.queuedTasks > 0) {
+    translateJob.value = {
+      id: res.jobId,
+      mode: res.mode,
+      status: "running",
+      total: res.queuedTasks,
+      completed: 0,
+      failed: 0,
+      skipped: 0,
+      startedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      finishedAt: null,
+    };
+    startTranslatePoll();
+    void pollTranslateStatus();
+  }
+}
+
+const isTranslating = computed(() => translateJob.value?.status === "running");
+const translateDoneCount = computed(() => {
+  const j = translateJob.value;
+  return j ? j.completed + j.skipped + j.failed : 0;
+});
 
 async function handleBatchRerender() {
   rerendering.value = true;
@@ -179,10 +295,30 @@ async function handleBatchRerender() {
 <template>
   <RinColumn :gap="5">
     <RinRow :gap="3" align="center" justify="between" wrap>
-      <RinButton variant="secondary" size="sm" :disabled="rerendering" @click="handleBatchRerender">
-        <RefreshCw :size="14" />
-        <span>{{ rerendering ? t("adminEntries.rerendering") : t("adminEntries.rerenderStale") }}</span>
-      </RinButton>
+      <RinRow :gap="2" align="center" wrap>
+        <RinButton variant="secondary" size="sm" :disabled="rerendering" @click="handleBatchRerender">
+          <RefreshCw :size="14" />
+          <span>{{ rerendering ? t("adminEntries.rerendering") : t("adminEntries.rerenderStale") }}</span>
+        </RinButton>
+        <RinButton
+          variant="secondary"
+          size="sm"
+          :disabled="isTranslating || items.length === 0"
+          @click="openTranslateDialog(null)"
+        >
+          <Languages :size="14" />
+          <span>
+            {{
+              isTranslating
+                ? t("adminEntries.batchTranslating", {
+                    done: translateDoneCount,
+                    total: translateJob?.total ?? 0,
+                  })
+                : t("adminEntries.batchTranslate")
+            }}
+          </span>
+        </RinButton>
+      </RinRow>
 
       <RouterLink :to="`/entries/new?type=${entryType}`">
         <RinButton size="sm">
@@ -241,5 +377,16 @@ async function handleBatchRerender() {
         </div>
       </div>
     </RinCard>
+
+    <BatchTranslateDialog
+      v-model:open="translateDialogOpen"
+      :entries="items"
+      :entry-type="entryType"
+      :scoped-entry="scopedTranslateEntry"
+      :enabled-locales="enabledLocales"
+      :default-locale="defaultLocale"
+      :queue-bound="queueBound"
+      @started="handleBatchTranslateStarted"
+    />
   </RinColumn>
 </template>

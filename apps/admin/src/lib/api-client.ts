@@ -14,6 +14,9 @@ import type {
   ApiErrorResponse,
   AuthMeResponse,
   AuthTokenResponse,
+  BatchTranslateEntriesInput,
+  BatchTranslateEntriesResponse,
+  BatchTranslateStatusResponse,
   CleanupUnusedMediaResponse,
   CommentStatus,
   CreateGitHubAppManifestInput,
@@ -522,6 +525,18 @@ export const apiClient = {
       input,
       ["/api/v1/admin/entries"],
     );
+  },
+
+  startBatchTranslateEntries(
+    input: BatchTranslateEntriesInput,
+  ): Promise<BatchTranslateEntriesResponse> {
+    return mutateJson("POST", "/api/v1/admin/entries/translate-batch", input, [
+      "/api/v1/admin/entries",
+    ]);
+  },
+
+  getBatchTranslateStatus(): Promise<BatchTranslateStatusResponse> {
+    return apiRequest<BatchTranslateStatusResponse>("/api/v1/admin/entries/translate-batch/status");
   },
 
   // Media

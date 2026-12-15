@@ -26,6 +26,7 @@ export const SETTING_KEYS = {
   OAUTH_GITHUB: "oauth.github",
   STORAGE_S3: "storage.s3",
   AI_CONFIG: "ai.config",
+  AI_TRANSLATE_JOB: "ai.translate_job",
   WEBHOOK_CONFIG: "webhook.config",
   COMMENTS_CONFIG: "comments.config",
   FRIENDS_CONFIG: "friends.config",

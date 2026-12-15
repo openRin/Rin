@@ -1,7 +1,9 @@
 import {
   type AdminEntryDetailDTO,
   type AdminEntryListItemDTO,
+  BatchTranslateEntriesSchema,
   type EntryFeatures,
+  type I18nSettings,
   type InferOutput,
   PatchTranslationRenderSchema,
   type StaleRenderItemDTO,
@@ -10,7 +12,14 @@ import {
   UpsertEntrySchema,
   type UpsertTranslationInput,
 } from "@openrin/contracts";
-import { bumpCacheEpoch, canManageEntry, hasPermission } from "@openrin/core";
+import {
+  bumpCacheEpoch,
+  canManageEntry,
+  DEFAULT_I18N_SETTINGS,
+  hasPermission,
+  readSetting,
+  SETTING_KEYS,
+} from "@openrin/core";
 import {
   deleteRow,
   findMany,
@@ -31,6 +40,12 @@ import {
   sanitizeRenderedHtml,
 } from "@openrin/markdown/edge";
 import { generateAiSummaryForEntry } from "../ai-summary.ts";
+import {
+  isAiConfigured,
+  readBatchTranslateJob,
+  startBatchTranslateJob,
+  translateEntryToLocale,
+} from "../ai-translate-entry.ts";
 import { resolveTaskQueue } from "../cf-bindings.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError, resolveRequestLocaleFromContext, validateJson } from "../errors.ts";
@@ -38,7 +53,7 @@ import { deleteEntryFts, syncEntryFts } from "../fts.ts";
 import { requireAuth } from "../middleware/auth.ts";
 import { requireFeature } from "../middleware/feature.ts";
 import { Router } from "../router.ts";
-import { enqueueOrRunTask } from "../runtime.ts";
+import { type BackgroundTaskPayload, enqueueOrRunTask, enqueueOrRunTaskBatch } from "../runtime.ts";
 
 function slugifyTag(raw: string): string {
   const clean = raw
@@ -237,6 +252,166 @@ export function createEntryRoutes() {
 
     return c.json({ items });
   });
+
+  app.get("/translate-batch/status", async (c) => {
+    const user = c.get("user")!;
+    if (
+      !hasPermission(user.role, "entries:manage:any") &&
+      !hasPermission(user.role, "entries:manage:own")
+    ) {
+      throw new AppError("FORBIDDEN", 403, "entries.insufficientPermission");
+    }
+
+    const job = await readBatchTranslateJob(c.get("rawDb"));
+    return c.json({ job, queueBound: Boolean(resolveTaskQueue(c.env)) });
+  });
+
+  app.post(
+    "/translate-batch",
+    validateJson(BatchTranslateEntriesSchema, "ai.invalidTranslatePayload"),
+    async (c) => {
+      const user = c.get("user")!;
+      if (
+        !hasPermission(user.role, "entries:manage:any") &&
+        !hasPermission(user.role, "entries:manage:own")
+      ) {
+        throw new AppError("FORBIDDEN", 403, "entries.insufficientPermission");
+      }
+
+      const db = c.get("db");
+      const rawDb = c.get("rawDb");
+      if (!(await isAiConfigured(db, c.env))) {
+        throw new AppError("BAD_REQUEST", 400, "ai.notConfigured");
+      }
+
+      const input = c.req.valid<InferOutput<typeof BatchTranslateEntriesSchema>>("json");
+      const i18n = await readSetting<I18nSettings>(
+        db,
+        SETTING_KEYS.I18N_CONFIG,
+        DEFAULT_I18N_SETTINGS,
+      );
+      const targetLocales = [...new Set(input.targetLocales ?? i18n.enabledLocales)];
+
+      const isAny = hasPermission(user.role, "entries:manage:any");
+      const entryRows = await findMany(db, "entries", {
+        where: {
+          type: input.type,
+          author_id: isAny ? undefined : user.id,
+        },
+        orderBy: "id ASC",
+      });
+
+      const entryIdFilter = input.entryIds?.length ? new Set(input.entryIds) : null;
+      const candidateEntries = entryIdFilter
+        ? entryRows.filter((row) => entryIdFilter.has(row.id))
+        : entryRows;
+
+      if (candidateEntries.length === 0 || targetLocales.length === 0) {
+        return c.json({
+          ok: true,
+          mode: resolveTaskQueue(c.env) ? "queue" : "async",
+          jobId: "",
+          queuedTasks: 0,
+          entryCount: 0,
+          targetLocales,
+        });
+      }
+
+      const candidateIds = candidateEntries.map((row) => row.id);
+      const trRows = await queryAll<{ entry_id: number; locale: string; sort_order: number }>(
+        db,
+        sql`SELECT entry_id, locale, sort_order FROM entry_translations WHERE entry_id IN ${sql.in(candidateIds)} ORDER BY sort_order ASC, id ASC`,
+      );
+      const localesByEntry = new Map<number, SupportedLocale[]>();
+      for (const tr of trRows) {
+        const list = localesByEntry.get(tr.entry_id) ?? [];
+        list.push(tr.locale as SupportedLocale);
+        localesByEntry.set(tr.entry_id, list);
+      }
+
+      const tasks: Array<{
+        entryId: number;
+        sourceLocale: SupportedLocale;
+        targetLocale: SupportedLocale;
+        overwrite: boolean;
+      }> = [];
+      const distinctEntryIds = new Set<number>();
+
+      for (const entry of candidateEntries) {
+        const existingLocales = localesByEntry.get(entry.id) ?? [];
+        if (existingLocales.length === 0) continue;
+        const sourceLocale = existingLocales.includes(i18n.defaultLocale)
+          ? i18n.defaultLocale
+          : existingLocales[0]!;
+
+        for (const targetLocale of targetLocales) {
+          if (targetLocale === sourceLocale) continue;
+          if (!input.overwrite && existingLocales.includes(targetLocale)) continue;
+          tasks.push({
+            entryId: entry.id,
+            sourceLocale,
+            targetLocale,
+            overwrite: Boolean(input.overwrite),
+          });
+          distinctEntryIds.add(entry.id);
+        }
+      }
+
+      const expectedMode = resolveTaskQueue(c.env) ? "queue" : "async";
+      if (tasks.length === 0) {
+        return c.json({
+          ok: true,
+          mode: expectedMode,
+          jobId: "",
+          queuedTasks: 0,
+          entryCount: 0,
+          targetLocales,
+        });
+      }
+
+      const jobId = crypto.randomUUID();
+      await startBatchTranslateJob(rawDb, jobId, expectedMode, tasks.length);
+
+      const payloadTasks: BackgroundTaskPayload[] = tasks.map((t) => ({
+        type: "ai-translate-entry",
+        data: { ...t, jobId },
+      }));
+      const uiLocale = resolveRequestLocaleFromContext(c);
+
+      const mode = await enqueueOrRunTaskBatch(
+        c.env,
+        c.executionCtx,
+        payloadTasks,
+        async (batchTasks) => {
+          for (const task of batchTasks) {
+            const entryId = Number(task.data.entryId);
+            const targetLocale = task.data.targetLocale as SupportedLocale;
+            const sourceLocale = task.data.sourceLocale as SupportedLocale;
+            const overwrite = task.data.overwrite === true;
+            await translateEntryToLocale(rawDb, entryId, targetLocale, {
+              sourceLocale,
+              overwrite,
+              uiLocale,
+              env: c.env,
+              jobId,
+            });
+          }
+        },
+      );
+
+      return c.json(
+        {
+          ok: true,
+          mode,
+          jobId,
+          queuedTasks: tasks.length,
+          entryCount: distinctEntryIds.size,
+          targetLocales,
+        },
+        202,
+      );
+    },
+  );
 
   app.get("/:id", async (c) => {
     const user = c.get("user")!;
