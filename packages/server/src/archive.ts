@@ -138,7 +138,7 @@ function parseJsonEntry<T>(entries: Record<string, Uint8Array>, name: string, fa
 export function parseRinArchiveZip(bytes: Uint8Array): RinArchiveData {
   const entries = unzipSync(bytes);
   const manifest = parseJsonEntry<RinArchiveManifest | null>(entries, "manifest.json", null);
-  if (!manifest || manifest.version !== "rin-export-v1") {
+  if (manifest?.version !== "rin-export-v1") {
     throw new AppError("VALIDATION_ERROR", 400, "importer.invalidManifest");
   }
   const feeds = parseJsonEntry<RinArchiveFeed[]>(entries, "feeds.json", []);

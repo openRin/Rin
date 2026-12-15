@@ -391,7 +391,7 @@ export function createPluginDeployRoutes() {
     const db = c.get("db");
     const cfg = await readDeployConfig(db);
     if (!cfg.app) throw new AppError("BAD_REQUEST", 400, "plugins.appNotConfigured");
-    if (!cfg.installation || !cfg.installation.repoFullName) {
+    if (!cfg.installation?.repoFullName) {
       throw new AppError("BAD_REQUEST", 400, "plugins.installationNotFound");
     }
 

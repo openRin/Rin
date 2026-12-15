@@ -1,7 +1,15 @@
 {
   "$schema": "https://turbo.build/schema.json",
   "globalEnv": ["RIN_ADMIN_BASE", "RIN_EMBED_ADMIN", "RIN_PLUGINS", "VITE_API_BASE"],
-  "globalPassThroughEnv": ["GITHUB_TOKEN"],
+  "globalPassThroughEnv": [
+    "ALLOW_PROD_DEPLOY",
+    "CLOUDFLARE_ACCOUNT_ID",
+    "CLOUDFLARE_API_TOKEN",
+    "DB_NAME",
+    "GITHUB_OUTPUT",
+    "GITHUB_TOKEN",
+    "WORKER_NAME"
+  ],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],

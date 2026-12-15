@@ -72,7 +72,7 @@ function updateText(nextText: string, selStart?: number, selEnd?: number) {
   emit("update:modelValue", nextText);
   schedulePreview(nextText);
   if (selStart !== undefined) {
-    void nextTick(() => {
+    void nextTick().then(() => {
       const el = textareaRef.value;
       if (!el) return;
       el.focus();

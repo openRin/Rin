@@ -160,7 +160,7 @@ function startEdit(m: MomentDTO) {
 
 function openTranslateDialog() {
   const src = currentDraft.value;
-  if (!src || !src.contentMd.trim()) {
+  if (!src?.contentMd.trim()) {
     toast.error(t("adminEditor.translateEmpty"));
     return;
   }

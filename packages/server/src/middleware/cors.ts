@@ -35,7 +35,8 @@ export const dynamicCorsMiddleware: MiddlewareHandler<ServerEnv> = async (c, nex
   const origin = c.req.header("Origin");
   if (!origin) {
     endTiming?.("no-origin");
-    return next();
+    await next();
+    return;
   }
 
   const requestOrigin = new URL(c.req.url).origin;

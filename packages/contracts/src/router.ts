@@ -12,7 +12,7 @@ export type Next = () => Promise<void>;
 export type Handler<E extends EnvSpec = any> = (
   c: RouterContext<E>,
   next: Next,
-) => Response | Promise<Response | void> | void;
+) => Response | Promise<Response | undefined> | Promise<void> | void;
 export type MiddlewareHandler<E extends EnvSpec = any> = Handler<E>;
 export type ErrorHandler<E extends EnvSpec = any> = (
   err: Error,

@@ -104,7 +104,6 @@ async function setupServerTestEnv() {
   let rttCount = 0;
 
   const origPrepare = rawD1.prepare.bind(rawD1);
-  const origBatch = rawD1.batch.bind(rawD1);
   const origExec = rawD1.exec.bind(rawD1);
 
   const countingD1 = {
