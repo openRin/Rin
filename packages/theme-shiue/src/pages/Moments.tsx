@@ -17,9 +17,7 @@ export function Moments({ model, slots, render }: ThemePageProps<MomentsPageView
       title={site.t("moments.title")}
       description={site.t("moments.subtitle")}
     >
-      <header class="shiue-page-heading">
-        <h1>{site.t("moments.title")}</h1>
-      </header>
+      <h1 class="shiue-page-heading">{site.t("moments.title")}</h1>
 
       {moments.length === 0 ? (
         <RinEmptyState title={site.t("moments.empty")} />

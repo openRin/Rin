@@ -84,11 +84,11 @@ function buildEntryHref(hit: SearchHitDTO): string {
 
 <template>
   <div class="space-y-6">
-    <form class="flex gap-2" @submit.prevent="runSearch(query)">
-      <div class="flex-1">
+    <form class="rin-search-form flex gap-2" @submit.prevent="runSearch(query)">
+      <div class="rin-search-input flex-1">
         <RinInput v-model="query" type="search" :placeholder="t('search.placeholder')" />
       </div>
-      <RinButton type="submit" :disabled="loading">
+      <RinButton type="submit" class="rin-search-submit" :disabled="loading">
         <Search class="w-4 h-4" />
         <span>{{ t("search.button") }}</span>
       </RinButton>
@@ -107,8 +107,13 @@ function buildEntryHref(hit: SearchHitDTO): string {
 
       <RinEmptyState v-if="items.length === 0" :title="t('search.noResults', { query: query.trim() })" />
 
-      <div v-else class="space-y-3">
-        <a v-for="hit in items" :key="`${hit.entryId}-${hit.locale}`" :href="buildEntryHref(hit)" class="block">
+      <div v-else class="rin-search-results space-y-3">
+        <a
+          v-for="hit in items"
+          :key="`${hit.entryId}-${hit.locale}`"
+          :href="buildEntryHref(hit)"
+          class="rin-search-card block"
+        >
           <RinCard variant="elevated" padding="md" class="hover:border-[var(--rin-accent)] transition-colors">
             <div class="flex items-center justify-between gap-2 text-xs text-[var(--rin-text-muted)]">
               <div class="flex items-center gap-2">

@@ -12,7 +12,8 @@ export interface ShiueLabels {
   awayHeading: string;
   tocLabel: string;
   tocShortLabel: string;
-  licenseText: (license: string) => string;
+  licenseBefore: string;
+  licenseAfter: string;
   tagsCount: (count: number) => string;
   friendsCount: (count: number) => string;
   browseTags: string;
@@ -32,7 +33,8 @@ const LABELS: Record<SupportedLocale, ShiueLabels> = {
     awayHeading: "暂时离开",
     tocLabel: "文章目录",
     tocShortLabel: "目录",
-    licenseText: (license) => `本文采用 ${license} 许可，转载请注明出处。`,
+    licenseBefore: "本文采用 ",
+    licenseAfter: " 许可，转载请注明出处。",
     tagsCount: (count) => `共 ${count} 个标签`,
     friendsCount: (count) => `${count} 位朋友`,
     browseTags: "浏览归档",
@@ -50,7 +52,8 @@ const LABELS: Record<SupportedLocale, ShiueLabels> = {
     awayHeading: "暫時離開",
     tocLabel: "文章目錄",
     tocShortLabel: "目錄",
-    licenseText: (license) => `本文採用 ${license} 授權，轉載請註明出處。`,
+    licenseBefore: "本文採用 ",
+    licenseAfter: " 授權，轉載請註明出處。",
     tagsCount: (count) => `共 ${count} 個標籤`,
     friendsCount: (count) => `${count} 位朋友`,
     browseTags: "瀏覽歸檔",
@@ -68,7 +71,8 @@ const LABELS: Record<SupportedLocale, ShiueLabels> = {
     awayHeading: "Temporarily away",
     tocLabel: "Table of contents",
     tocShortLabel: "Contents",
-    licenseText: (license) => `Licensed under ${license}. Please credit when sharing.`,
+    licenseBefore: "Licensed under ",
+    licenseAfter: ". Please credit when sharing.",
     tagsCount: (count) => `${count} tags`,
     friendsCount: (count) => `${count} friends`,
     browseTags: "Browse archive",
@@ -86,7 +90,8 @@ const LABELS: Record<SupportedLocale, ShiueLabels> = {
     awayHeading: "一時離脱中",
     tocLabel: "目次",
     tocShortLabel: "目次",
-    licenseText: (license) => `この記事は ${license} ライセンスの下で公開されています。`,
+    licenseBefore: "この記事は ",
+    licenseAfter: " ライセンスの下で公開されています。",
     tagsCount: (count) => `${count} 個のタグ`,
     friendsCount: (count) => `${count} 人のフレンド`,
     browseTags: "アーカイブを見る",

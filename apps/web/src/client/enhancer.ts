@@ -24,9 +24,9 @@ function addCopyButtons(marker: HTMLElement) {
   const copyLabel = marker.dataset.copyLabel || marker.dataset.rinCopyLabel || "Copy";
   const copiedLabel = marker.dataset.copiedLabel || marker.dataset.rinCopiedLabel || "Copied";
   const baseClass =
-    "absolute top-2.5 right-2.5 px-2.5 py-1 text-[11px] font-sans font-medium rounded-md border border-[var(--rin-border)] bg-[var(--rin-surface)]/85 backdrop-blur-xs text-[var(--rin-text-muted)] shadow-xs opacity-80 hover:opacity-100 hover:text-[var(--rin-text)] transition-all cursor-pointer";
+    "rin-copy-btn absolute top-2.5 right-2.5 px-2.5 py-1 text-[11px] font-sans font-medium rounded-md border border-[var(--rin-border)] bg-[var(--rin-surface)]/85 backdrop-blur-xs text-[var(--rin-text-muted)] shadow-xs opacity-80 hover:opacity-100 hover:text-[var(--rin-text)] transition-all cursor-pointer";
   const copiedClass =
-    "absolute top-2.5 right-2.5 px-2.5 py-1 text-[11px] font-sans font-medium rounded-md border border-emerald-500/40 bg-[var(--rin-surface)] text-emerald-600 dark:text-emerald-400 shadow-xs transition-all cursor-pointer";
+    "rin-copy-btn absolute top-2.5 right-2.5 px-2.5 py-1 text-[11px] font-sans font-medium rounded-md border border-emerald-500/40 bg-[var(--rin-surface)] text-emerald-600 dark:text-emerald-400 shadow-xs transition-all cursor-pointer";
 
   for (const pre of document.querySelectorAll<HTMLElement>(".rin-prose pre")) {
     if (pre.dataset.rinEnhanced === "1") continue;
@@ -79,7 +79,7 @@ function addLightbox() {
       closeBtn.type = "button";
       closeBtn.setAttribute("aria-label", "Close");
       closeBtn.className =
-        "absolute top-6 right-6 h-8 w-8 rounded-full bg-black/60 text-white/90 hover:bg-black/80 hover:text-white flex items-center justify-center text-base leading-none transition-colors cursor-pointer";
+        "absolute top-6 right-6 h-11 w-11 rounded-full bg-[var(--rin-surface)] text-[var(--rin-text)] hover:bg-[var(--rin-surface-muted)] flex items-center justify-center text-lg leading-none shadow-md transition-colors cursor-pointer";
       closeBtn.textContent = "×";
       closeBtn.addEventListener("click", (ev) => {
         ev.stopPropagation();

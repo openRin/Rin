@@ -116,18 +116,17 @@ export function Entry({
             {entry.type === "post" ? (
               <footer class="shiue-article-footer">
                 <p>
-                  {labels.licenseText(licenseName)}{" "}
+                  {labels.licenseBefore}
                   <a href={licenseUrl} rel="license noopener noreferrer" target="_blank">
                     {licenseName}
                   </a>
+                  {labels.licenseAfter}
                 </p>
               </footer>
             ) : null}
           </article>
 
-          {slots.afterContent ? (
-            <div class="mt-10 pt-6 border-t border-[var(--shiue-border)]">{slots.afterContent}</div>
-          ) : null}
+          {slots.afterContent ? <div class="shiue-after-content">{slots.afterContent}</div> : null}
         </div>
 
         {entry.toc.length > 1 ? (

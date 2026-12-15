@@ -13,9 +13,7 @@ export function Archive({ model, slots, render }: ThemePageProps<ArchivePageView
       title={site.t("archive.title")}
       description={site.t("archive.subtitle")}
     >
-      <header class="shiue-page-heading">
-        <h1>{site.t("archive.title")}</h1>
-      </header>
+      <h1 class="shiue-page-heading">{site.t("archive.title")}</h1>
 
       {groups.length === 0 ? (
         <RinEmptyState title={site.t("archive.empty")} />

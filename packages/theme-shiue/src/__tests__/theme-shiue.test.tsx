@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { createTranslator } from "@rin/i18n";
 import { renderHtmlDocument, resolveThemeSettings, type ThemeSiteViewModel } from "@rin/theme-sdk";
 import { themeShiue } from "../index.ts";
@@ -30,7 +32,7 @@ function createTestSite(): ThemeSiteViewModel {
   };
 }
 
-describe("@rin/theme-shiue settings", () => {
+describe("@rin/theme-shiue settings and UI alignment", () => {
   test("provides authentic OXeu/shiue defaults and validates overrides cleanly", () => {
     const defaults = resolveThemeSettings(themeShiueSettingsSchema, {});
     expect(defaults.accentColor).toBe("#d61c59");
@@ -51,7 +53,7 @@ describe("@rin/theme-shiue settings", () => {
     expect(overridden.footerSince).toBe("2022");
   });
 
-  test("renders Home and Entry via Hono JSX with unescaped masonry script and slots", async () => {
+  test("renders Home, Entry, and Friends aligned 1:1 with reference shiue", async () => {
     const site = createTestSite();
     const render = { origin: "https://rin.example", pathname: "/" };
 
@@ -63,7 +65,8 @@ describe("@rin/theme-shiue settings", () => {
       }),
     );
     expect(homeHtml.startsWith("<!doctype html>")).toBe(true);
-    expect(homeHtml).toContain("data-shiue-masonry");
+    expect(homeHtml).toContain('<h1 class="shiue-page-heading">Articles</h1>');
+    expect(homeHtml).not.toContain("Masonry theme</p>");
     expect(homeHtml).toContain("ResizeObserver");
 
     const entryHtml = await renderHtmlDocument(
@@ -110,5 +113,23 @@ describe("@rin/theme-shiue settings", () => {
     expect(entryHtml).toContain("<p>Shiue body</p>");
     expect(entryHtml).toContain('data-slot="meta"');
     expect(entryHtml).toContain('data-slot="after"');
+    expect(entryHtml.match(/CC BY-NC-SA 4\.0/g)).toHaveLength(1);
+
+    const friendsHtml = await renderHtmlDocument(
+      themeShiue.pages.Friends({
+        model: { site, friends: [] },
+        slots: {},
+        render: { origin: "https://rin.example", pathname: "/friends" },
+      }),
+    );
+    expect(friendsHtml).not.toContain("shiue-main--feed");
+  });
+
+  test("shiue.css preserves Cantarell font-face and monochrome dark button tokens", () => {
+    const css = readFileSync(resolve(import.meta.dir, "../styles/shiue.css"), "utf8");
+    expect(css).toContain("font-family: Cantarell");
+    expect(css).toContain('url("/fonts/cantarell-latin-400.woff2")');
+    expect(css).toContain("--shiue-button-fill: #222222");
+    expect(css).not.toContain("--shiue-button-fill: #fafafa");
   });
 });

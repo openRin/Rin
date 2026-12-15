@@ -15,7 +15,7 @@ export function Tags({ model, slots, render }: ThemePageProps<TagsPageViewModel>
       title={site.t("tags.title")}
       description={site.t("tags.subtitle")}
     >
-      <header class="shiue-page-heading shiue-page-heading--split">
+      <header class="shiue-page-heading shiue-page-heading--terms">
         <h1>{site.t("tags.title")}</h1>
         <p>{labels.tagsCount(tags.length)}</p>
         <a href={buildLocalizedPath("/archive", site.locale, site.defaultLocale)}>

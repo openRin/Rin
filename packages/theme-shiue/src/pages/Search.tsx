@@ -17,9 +17,7 @@ export function Search({
       description={site.t("search.subtitle")}
       isFeed={true}
     >
-      <header class="shiue-page-heading">
-        <h1>{site.t("search.title")}</h1>
-      </header>
+      <h1 class="shiue-page-heading">{site.t("search.title")}</h1>
 
       {slots.searchIsland}
     </BaseLayout>

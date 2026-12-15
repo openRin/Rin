@@ -57,7 +57,7 @@ async function submitApplication() {
 </script>
 
 <template>
-  <div class="space-y-4">
+  <div class="rin-friend-apply space-y-4">
     <RinButton variant="secondary" size="sm" @click="open = !open">
       {{ t("friends.applyToggle") }}
     </RinButton>

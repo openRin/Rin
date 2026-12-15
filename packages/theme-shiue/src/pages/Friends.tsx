@@ -24,7 +24,6 @@ export function Friends({
       headerActions={slots.headerActions}
       title={site.t("friends.title")}
       description={site.t("friends.subtitle")}
-      isFeed={true}
     >
       <header class="shiue-page-heading">
         <h1>{site.t("friends.title")}</h1>
@@ -75,9 +74,7 @@ export function Friends({
         </>
       )}
 
-      {slots.friendApply ? (
-        <div class="mt-8 pt-6 border-t border-[var(--shiue-border)]">{slots.friendApply}</div>
-      ) : null}
+      {slots.friendApply ? <div class="shiue-friend-apply-wrap">{slots.friendApply}</div> : null}
     </BaseLayout>
   );
 }

@@ -26,10 +26,7 @@ export function Home({ model, slots, render }: ThemePageProps<HomePageViewModel>
         </div>
       ) : null}
 
-      <header class="shiue-page-heading">
-        <h1>{labels.articlesHeading}</h1>
-        {site.siteDescription ? <p>{site.siteDescription}</p> : null}
-      </header>
+      <h1 class="shiue-page-heading">{labels.articlesHeading}</h1>
 
       {entries.length === 0 ? (
         <RinEmptyState title={site.t("entry.emptyPosts")} />

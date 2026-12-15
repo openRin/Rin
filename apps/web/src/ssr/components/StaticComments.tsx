@@ -29,7 +29,7 @@ export function StaticComments({ entryId, comments, locale, t, renderIsland }: P
 
   return (
     <section id="comments" data-rin-comments-root="" class="space-y-6">
-      <div class="flex items-center gap-2">
+      <div data-rin-comments-heading="" class="flex items-center gap-2">
         <svg
           width="16"
           height="16"

@@ -148,7 +148,7 @@ async function submitComment() {
 </script>
 
 <template>
-  <div class="space-y-4">
+  <div class="rin-comment-form space-y-4">
     <RinCard variant="flat" padding="md">
       <form ref="formRef" class="space-y-3" @submit.prevent="submitComment">
         <div

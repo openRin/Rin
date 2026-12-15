@@ -8,8 +8,12 @@ interface Props {
 
 export function RinEmptyState({ title, description, action }: Props) {
   return (
-    <div class="flex flex-col items-center justify-center rounded-[var(--rin-radius-lg)] border border-dashed border-[var(--rin-border)] bg-[var(--rin-surface)]/40 px-6 py-14 text-center">
+    <div
+      data-rin-empty-state=""
+      class="flex flex-col items-center justify-center rounded-[var(--rin-radius-lg)] border border-dashed border-[var(--rin-border)] bg-[var(--rin-surface)]/40 px-6 py-14 text-center"
+    >
       <div
+        data-rin-empty-icon=""
         class="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-[var(--rin-surface-muted)] text-[var(--rin-text-muted)]"
         aria-hidden="true"
       >
