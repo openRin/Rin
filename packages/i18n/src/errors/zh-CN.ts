@@ -141,4 +141,6 @@ export const ZH_CN_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "plugins.invalidTargetPayload": "目标仓库或工作流参数无效",
   "plugins.githubApiError": "GitHub API 请求失败（HTTP {{status}}）",
   "plugins.deployFailed": "触发 GitHub Actions 部署失败",
+  "plugins.dispatchBranchError":
+    '分支 "{{branch}}" 未找到工作流 "{{workflow}}" 或未启用 workflow_dispatch，请在「修改目标」中切换正确分支',
 };

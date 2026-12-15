@@ -141,4 +141,6 @@ export const ZH_TW_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "plugins.invalidTargetPayload": "目標儲存庫或工作流程參數無效",
   "plugins.githubApiError": "GitHub API 請求失敗（HTTP {{status}}）",
   "plugins.deployFailed": "觸發 GitHub Actions 部署失敗",
+  "plugins.dispatchBranchError":
+    "分支「{{branch}}」未找到工作流程「{{workflow}}」或未啟用 workflow_dispatch，請在「修改目標」中切換正確分支",
 };

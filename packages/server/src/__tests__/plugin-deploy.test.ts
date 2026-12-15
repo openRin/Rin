@@ -170,10 +170,16 @@ describe("GitHub App & Actions plugin deploy", () => {
       ) {
         return Response.json({
           repositories: [
-            { full_name: "openRin/rin", default_branch: "next" },
+            { full_name: "openRin/rin", default_branch: "main" },
             { full_name: "openRin/docs", default_branch: "main" },
           ],
         });
+      }
+      if (
+        url === "https://api.github.com/repos/openRin/rin/branches?per_page=100" &&
+        method === "GET"
+      ) {
+        return Response.json([{ name: "main" }, { name: "next" }]);
       }
       if (
         url === "https://api.github.com/repos/openRin/rin/actions/workflows?per_page=50" &&
@@ -214,6 +220,13 @@ describe("GitHub App & Actions plugin deploy", () => {
           "https://api.github.com/repos/openRin/rin/actions/workflows/deploy-next.yml/dispatches" &&
         method === "POST"
       ) {
+        const ref = (parsedBody as { ref?: string } | undefined)?.ref;
+        if (ref === "main") {
+          return Response.json(
+            { message: "Workflow does not have 'workflow_dispatch' trigger" },
+            { status: 422 },
+          );
+        }
         return new Response(null, { status: 204 });
       }
       if (
@@ -361,6 +374,31 @@ describe("GitHub App & Actions plugin deploy", () => {
         (c) => c.method === "DELETE" && c.url.endsWith("/actions/variables/RIN_PLUGINS"),
       );
       expect(varDeleteCall).toBeDefined();
+
+      // 7b. PATCH /target to main -> returns availableBranches and surfaces 422 dispatchBranchError
+      const targetRes = await req("/v1/admin/plugins/target", {
+        method: "PATCH",
+        headers: { ...authHeader, "content-type": "application/json" },
+        body: JSON.stringify({
+          repoFullName: "openRin/rin",
+          defaultBranch: "main",
+          workflowFile: "deploy-next.yml",
+        }),
+      });
+      expect(targetRes.status).toBe(200);
+      const targetStatus = (await targetRes.json()) as PluginDeployStatusDTO;
+      expect(targetStatus.installation?.defaultBranch).toBe("main");
+      expect(targetStatus.availableBranches).toEqual(["main", "next"]);
+
+      const badBranchDeployRes = await req("/v1/admin/plugins/deploy", {
+        method: "POST",
+        headers: authHeader,
+      });
+      expect(badBranchDeployRes.status).toBe(422);
+      const badBranchErr = (await badBranchDeployRes.json()) as {
+        error: { messageKey?: string };
+      };
+      expect(badBranchErr.error.messageKey).toBe("plugins.dispatchBranchError");
 
       // 8. Disconnect GitHub App
       const disconnectRes = await req("/v1/admin/plugins/github-app", {

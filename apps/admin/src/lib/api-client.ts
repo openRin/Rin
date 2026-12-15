@@ -835,10 +835,12 @@ export const apiClient = {
   },
 
   // GitHub App & Plugin Deploy
-  getPluginDeployStatus(refresh = false): Promise<PluginDeployStatusDTO> {
-    return apiRequest<PluginDeployStatusDTO>(
-      `/api/v1/admin/plugins/status${refresh ? "?refresh=1" : ""}`,
-    );
+  getPluginDeployStatus(refresh = false, repo?: string): Promise<PluginDeployStatusDTO> {
+    const params = new URLSearchParams();
+    if (refresh) params.set("refresh", "1");
+    if (repo) params.set("repo", repo);
+    const qs = params.toString();
+    return apiRequest<PluginDeployStatusDTO>(`/api/v1/admin/plugins/status${qs ? `?${qs}` : ""}`);
   },
 
   createGitHubAppManifest(

@@ -58,6 +58,7 @@ const customOrg = ref("");
 
 const targetDialogOpen = ref(false);
 const savingTarget = ref(false);
+const loadingTargetMeta = ref(false);
 const targetRepo = ref("");
 const targetBranch = ref("");
 const targetWorkflow = ref("");
@@ -178,10 +179,43 @@ const workflowOptions = computed<RinSelectOption[]>(() =>
   })),
 );
 
-function onTargetRepoChange(repoName: string) {
+const branchOptions = computed<RinSelectOption[]>(() => {
+  const list = [...(status.value.availableBranches ?? [])];
+  if (targetBranch.value && !list.includes(targetBranch.value)) {
+    list.unshift(targetBranch.value);
+  }
+  return list.map((b) => ({ value: b, label: b }));
+});
+
+async function onTargetRepoChange(repoName: string) {
   targetRepo.value = repoName;
   const matched = status.value.availableRepos?.find((r) => r.fullName === repoName);
   if (matched) targetBranch.value = matched.defaultBranch;
+
+  loadingTargetMeta.value = true;
+  try {
+    const nextStatus = await apiClient.getPluginDeployStatus(true, repoName);
+    status.value = nextStatus;
+    const workflows = nextStatus.availableWorkflows ?? [];
+    const branches = nextStatus.availableBranches ?? [];
+    const preferredWorkflow =
+      workflows.find((w) => w.fileName === "deploy-next.yml")?.fileName ??
+      workflows.find((w) => w.fileName === "deploy.yml")?.fileName ??
+      workflows[0]?.fileName ??
+      targetWorkflow.value;
+    targetWorkflow.value = preferredWorkflow;
+    if (preferredWorkflow.toLowerCase().includes("next") && branches.includes("next")) {
+      targetBranch.value = "next";
+    } else if (matched?.defaultBranch) {
+      targetBranch.value = matched.defaultBranch;
+    } else if (branches[0]) {
+      targetBranch.value = branches[0];
+    }
+  } catch {
+    // Keep local selection if refresh fails transiently
+  } finally {
+    loadingTargetMeta.value = false;
+  }
 }
 
 async function saveTarget() {
@@ -328,6 +362,7 @@ async function handleDeployNow() {
     title: t("adminPlugins.deployConfirmTitle"),
     description: t("adminPlugins.deployConfirmDesc", {
       count: status.value.plugins.length,
+      branch: status.value.installation.defaultBranch,
       workflow: status.value.installation.workflowFile,
     }),
     confirmLabel: t("adminPlugins.deployNow"),
@@ -455,6 +490,10 @@ const runStatusMeta = computed(() => {
           </template>
 
           <template v-else>
+            <RinButton size="sm" variant="secondary" @click="openTargetDialog">
+              <Settings2 :size="14" />
+              {{ t("adminPlugins.changeTarget") }}
+            </RinButton>
             <RinDropdownMenu :items="appMenuItems" :aria-label="t('common.moreActions')" />
           </template>
         </RinRow>
@@ -540,18 +579,18 @@ const runStatusMeta = computed(() => {
                 <RefreshCw :size="14" />
                 {{ t("adminPlugins.refreshRun") }}
               </RinButton>
-              <a
+              <RinButton
                 v-if="status.lastDeploy.htmlUrl"
+                as="a"
+                size="sm"
+                variant="ghost"
                 :href="status.lastDeploy.htmlUrl"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="rin-btn"
-                data-variant="ghost"
-                data-size="sm"
               >
                 <ExternalLink :size="14" />
                 {{ t("adminPlugins.viewRun") }}
-              </a>
+              </RinButton>
             </RinRow>
           </RinRow>
         </div>
@@ -603,7 +642,17 @@ const runStatusMeta = computed(() => {
         </div>
         <RinInput v-else v-model="targetRepo" :label="t('adminPlugins.targetRepoLabel')" />
 
-        <RinInput v-model="targetBranch" :label="t('adminPlugins.targetBranchLabel')" />
+        <div v-if="branchOptions.length > 0" class="rin-field">
+          <label for="plugin-target-branch" class="rin-field-label">{{ t("adminPlugins.targetBranchLabel") }}</label>
+          <RinSelect
+            id="plugin-target-branch"
+            :model-value="targetBranch"
+            :options="branchOptions"
+            :disabled="loadingTargetMeta"
+            @update:model-value="targetBranch = $event"
+          />
+        </div>
+        <RinInput v-else v-model="targetBranch" :label="t('adminPlugins.targetBranchLabel')" />
 
         <div v-if="workflowOptions.length > 0" class="rin-field">
           <label for="plugin-target-workflow" class="rin-field-label">{{ t("adminPlugins.targetWorkflowLabel") }}</label>

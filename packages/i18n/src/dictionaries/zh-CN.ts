@@ -525,7 +525,7 @@ export const zhCN = {
     deploying: "部署触发中...",
     deployConfirmTitle: "确认立即部署",
     deployConfirmDesc:
-      "将把当前 {{count}} 个插件写入仓库变量 RIN_PLUGINS，并触发 GitHub Actions 工作流（{{workflow}}）重新构建部署。",
+      "将把当前 {{count}} 个插件写入仓库变量 RIN_PLUGINS，并在分支 {{branch}} 触发 GitHub Actions 工作流（{{workflow}}）重新构建部署。",
     deployTriggeredToast: "已触发 GitHub Actions 部署",
     viewRun: "查看日志",
     refreshRun: "刷新状态",

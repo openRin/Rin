@@ -528,7 +528,7 @@ export const zhTW: TranslationDictionary = {
     deploying: "觸發部署中...",
     deployConfirmTitle: "確認立即部署",
     deployConfirmDesc:
-      "將把目前 {{count}} 個外掛寫入儲存庫變數 RIN_PLUGINS，並觸發 GitHub Actions 工作流程（{{workflow}}）重新建置部署。",
+      "將把目前 {{count}} 個外掛寫入儲存庫變數 RIN_PLUGINS，並在分支 {{branch}} 觸發 GitHub Actions 工作流程（{{workflow}}）重新建置部署。",
     deployTriggeredToast: "已觸發 GitHub Actions 部署",
     viewRun: "查看紀錄",
     refreshRun: "重新整理",

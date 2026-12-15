@@ -21,8 +21,10 @@ import {
   getLatestWorkflowRun,
   listAppInstallations,
   listInstallationRepositories,
+  listRepositoryBranches,
   listRepositoryWorkflows,
   normalizePluginRepoSpec,
+  pickDefaultDeployBranch,
   pickDefaultDeployWorkflow,
   syncRinPluginsVariable,
   triggerWorkflowDispatch,
@@ -61,6 +63,7 @@ function toPublicStatus(
   cfg: StoredPluginDeployConfig,
   extras?: {
     availableRepos?: PluginDeployRepoOptionDTO[];
+    availableBranches?: string[];
     availableWorkflows?: PluginDeployWorkflowOptionDTO[];
   },
 ): PluginDeployStatusDTO {
@@ -112,6 +115,7 @@ async function resolveInstallationBinding(
 ): Promise<{
   installation: PluginDeployInstallationDTO;
   repos: PluginDeployRepoOptionDTO[];
+  branches: string[];
   workflows: PluginDeployWorkflowOptionDTO[];
 }> {
   const token = await createInstallationAccessToken(app.id, app.privateKeyPem, installationId);
@@ -121,14 +125,26 @@ async function resolveInstallationBinding(
     : undefined;
   const chosenRepo = matchedRepo ?? repos[0];
   const repoFullName = chosenRepo?.fullName ?? existing?.repoFullName ?? "";
-  const defaultBranch = chosenRepo?.defaultBranch ?? existing?.defaultBranch ?? "main";
+  const repoDefaultBranch = chosenRepo?.defaultBranch ?? existing?.defaultBranch ?? "main";
 
-  const workflows = repoFullName ? await listRepositoryWorkflows(token, repoFullName) : [];
+  const [workflows, branches] = repoFullName
+    ? await Promise.all([
+        listRepositoryWorkflows(token, repoFullName),
+        listRepositoryBranches(token, repoFullName).catch(() => []),
+      ])
+    : [[] as PluginDeployWorkflowOptionDTO[], [] as string[]];
   const existingWorkflowValid =
     existing?.workflowFile && workflows.some((w) => w.fileName === existing.workflowFile);
   const workflowFile = existingWorkflowValid
     ? existing!.workflowFile
     : pickDefaultDeployWorkflow(workflows);
+  const keepExistingBranch =
+    matchedRepo &&
+    existing?.defaultBranch &&
+    (branches.length === 0 || branches.includes(existing.defaultBranch));
+  const defaultBranch = keepExistingBranch
+    ? existing!.defaultBranch
+    : pickDefaultDeployBranch(workflowFile, repoDefaultBranch, branches);
 
   return {
     installation: {
@@ -142,6 +158,7 @@ async function resolveInstallationBinding(
       installedAt: existing?.installedAt ?? new Date().toISOString(),
     },
     repos,
+    branches,
     workflows,
   };
 }
@@ -154,6 +171,7 @@ export function createPluginDeployRoutes() {
     const db = c.get("db");
     const cfg = await readDeployConfig(db);
     const refresh = c.req.query("refresh") === "1";
+    const queryRepo = c.req.query("repo")?.trim();
 
     if (refresh && cfg.app && cfg.installation) {
       try {
@@ -162,10 +180,15 @@ export function createPluginDeployRoutes() {
           cfg.app.privateKeyPem,
           cfg.installation.id,
         );
-        const [repos, workflows, latestRun] = await Promise.all([
-          listInstallationRepositories(token),
-          cfg.installation.repoFullName
-            ? listRepositoryWorkflows(token, cfg.installation.repoFullName)
+        const repos = await listInstallationRepositories(token);
+        const inspectRepo =
+          queryRepo && repos.some((r) => r.fullName === queryRepo)
+            ? queryRepo
+            : cfg.installation.repoFullName;
+        const [workflows, branches, latestRun] = await Promise.all([
+          inspectRepo ? listRepositoryWorkflows(token, inspectRepo) : Promise.resolve([]),
+          inspectRepo
+            ? listRepositoryBranches(token, inspectRepo).catch(() => [])
             : Promise.resolve([]),
           cfg.installation.repoFullName
             ? getLatestWorkflowRun(
@@ -181,7 +204,11 @@ export function createPluginDeployRoutes() {
           await saveDeployConfig(db, cfg);
         }
         return c.json(
-          toPublicStatus(cfg, { availableRepos: repos, availableWorkflows: workflows }),
+          toPublicStatus(cfg, {
+            availableRepos: repos,
+            availableBranches: branches,
+            availableWorkflows: workflows,
+          }),
         );
       } catch {
         // Fall back to stored status if GitHub API is transiently unreachable
@@ -319,6 +346,7 @@ export function createPluginDeployRoutes() {
     return c.json(
       toPublicStatus(next, {
         availableRepos: bound.repos,
+        availableBranches: bound.branches,
         availableWorkflows: bound.workflows,
       }),
     );
@@ -341,20 +369,32 @@ export function createPluginDeployRoutes() {
         cfg.app.privateKeyPem,
         cfg.installation.id,
       );
-      const workflows = await listRepositoryWorkflows(token, input.repoFullName);
+      const [workflows, branches] = await Promise.all([
+        listRepositoryWorkflows(token, input.repoFullName),
+        listRepositoryBranches(token, input.repoFullName).catch(() => []),
+      ]);
+      const workflowFile = input.workflowFile || pickDefaultDeployWorkflow(workflows);
+      const defaultBranch =
+        input.defaultBranch ||
+        pickDefaultDeployBranch(workflowFile, cfg.installation.defaultBranch || "main", branches);
 
       const next: StoredPluginDeployConfig = {
         ...cfg,
         installation: {
           ...cfg.installation,
           repoFullName: input.repoFullName,
-          defaultBranch: input.defaultBranch || cfg.installation.defaultBranch || "main",
-          workflowFile: input.workflowFile || pickDefaultDeployWorkflow(workflows),
+          defaultBranch,
+          workflowFile,
         },
       };
       await saveDeployConfig(db, next);
 
-      return c.json(toPublicStatus(next, { availableWorkflows: workflows }));
+      return c.json(
+        toPublicStatus(next, {
+          availableBranches: branches,
+          availableWorkflows: workflows,
+        }),
+      );
     },
   );
 

@@ -144,4 +144,6 @@ export const JA_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "plugins.invalidTargetPayload": "対象リポジトリまたはワークフローのパラメータが無効です",
   "plugins.githubApiError": "GitHub API が HTTP {{status}} を返しました",
   "plugins.deployFailed": "GitHub Actions デプロイの起動に失敗しました",
+  "plugins.dispatchBranchError":
+    "ブランチ「{{branch}}」にワークフロー「{{workflow}}」が見つからないか workflow_dispatch が無効です。「対象を変更」から正しいブランチを選択してください。",
 };

@@ -53,6 +53,10 @@ async function serveEmbeddedAdmin({ request, url, env }: WorkerContext): Promise
   }
 
   if (!/\.\w+$/.test(url.pathname)) {
+    const spaIndex = await env.ASSETS.fetch(new Request(new URL("/admin/", url.origin), request));
+    if (spaIndex.status >= 200 && spaIndex.status < 300) {
+      return spaIndex;
+    }
     const spaFallback = await env.ASSETS.fetch(
       new Request(new URL("/admin/index.html", url.origin), request),
     );

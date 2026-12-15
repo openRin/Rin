@@ -141,6 +141,8 @@ export const EN_SERVER_ERRORS = {
   "plugins.invalidTargetPayload": "Invalid target repository or workflow parameters",
   "plugins.githubApiError": "GitHub API returned HTTP {{status}}",
   "plugins.deployFailed": "Failed to trigger GitHub Actions deployment",
+  "plugins.dispatchBranchError":
+    'Workflow "{{workflow}}" was not found on branch "{{branch}}" or lacks workflow_dispatch. Switch to the right branch in Change Target.',
 } as const;
 
 export type ServerErrorKey = keyof typeof EN_SERVER_ERRORS;

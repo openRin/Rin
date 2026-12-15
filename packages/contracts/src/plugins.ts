@@ -103,6 +103,7 @@ export interface PluginDeployStatusDTO {
   hasPendingChanges: boolean;
   lastDeploy: PluginDeployRunDTO | null;
   availableRepos?: PluginDeployRepoOptionDTO[];
+  availableBranches?: string[];
   availableWorkflows?: PluginDeployWorkflowOptionDTO[];
 }
 

@@ -531,7 +531,7 @@ export const ja: TranslationDictionary = {
     deploying: "デプロイ起動中...",
     deployConfirmTitle: "デプロイの確認",
     deployConfirmDesc:
-      "{{count}} 件のプラグインを RIN_PLUGINS に書き込み、ワークフロー（{{workflow}}）を起動します。",
+      "{{count}} 件のプラグインを RIN_PLUGINS に書き込み、ブランチ {{branch}} でワークフロー（{{workflow}}）を起動します。",
     deployTriggeredToast: "GitHub Actions デプロイを起動しました",
     viewRun: "ログを見る",
     refreshRun: "更新",

@@ -163,7 +163,13 @@ export function normalizePluginRepoSpec(raw: string): string | null {
 
 async function ghRequest<T>(
   path: string,
-  options: { method?: string; token?: string; body?: unknown; fetchImpl?: typeof fetch },
+  options: {
+    method?: string;
+    token?: string;
+    body?: unknown;
+    fetchImpl?: typeof fetch;
+    allowStatuses?: number[];
+  },
 ): Promise<{ status: number; data: T }> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const headers: Record<string, string> = {
@@ -180,7 +186,7 @@ async function ghRequest<T>(
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
 
-  if (res.status === 204 || res.status === 404) {
+  if (res.status === 204 || res.status === 404 || options.allowStatuses?.includes(res.status)) {
     return { status: res.status, data: undefined as T };
   }
   if (!res.ok) {
@@ -308,6 +314,30 @@ export function pickDefaultDeployWorkflow(
   return byName?.fileName ?? workflows[0]?.fileName ?? "deploy-next.yml";
 }
 
+export async function listRepositoryBranches(
+  token: string,
+  repoFullName: string,
+  fetchImpl?: typeof fetch,
+): Promise<string[]> {
+  const res = await ghRequest<Array<{ name?: string }>>(
+    `/repos/${repoFullName}/branches?per_page=100`,
+    { token, fetchImpl },
+  );
+  return (res.data ?? []).map((b) => b.name?.trim() ?? "").filter(Boolean);
+}
+
+export function pickDefaultDeployBranch(
+  workflowFile: string,
+  repoDefaultBranch: string,
+  branches: readonly string[],
+): string {
+  if (workflowFile.toLowerCase().includes("next") && branches.includes("next")) {
+    return "next";
+  }
+  if (repoDefaultBranch) return repoDefaultBranch;
+  return branches[0] ?? "main";
+}
+
 export async function syncRinPluginsVariable(
   token: string,
   repoFullName: string,
@@ -346,8 +376,13 @@ export async function triggerWorkflowDispatch(
 ): Promise<void> {
   const res = await ghRequest(
     `/repos/${repoFullName}/actions/workflows/${encodeURIComponent(workflowFile)}/dispatches`,
-    { method: "POST", token, body: { ref }, fetchImpl },
+    { method: "POST", token, body: { ref }, fetchImpl, allowStatuses: [422] },
   );
+  if (res.status === 422) {
+    throw new AppError("BAD_REQUEST", 422, "plugins.dispatchBranchError", {
+      params: { branch: ref, workflow: workflowFile },
+    });
+  }
   if (res.status === 404) {
     throw new AppError("INTERNAL_ERROR", 502, "plugins.deployFailed");
   }

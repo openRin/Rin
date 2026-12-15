@@ -532,7 +532,7 @@ export const en: TranslationDictionary = {
     deploying: "Triggering...",
     deployConfirmTitle: "Confirm Deployment",
     deployConfirmDesc:
-      "Syncs {{count}} plugin(s) to RIN_PLUGINS and dispatches workflow ({{workflow}}).",
+      "Syncs {{count}} plugin(s) to RIN_PLUGINS and dispatches workflow ({{workflow}}) on branch {{branch}}.",
     deployTriggeredToast: "GitHub Actions deployment triggered",
     viewRun: "View Run",
     refreshRun: "Refresh",
