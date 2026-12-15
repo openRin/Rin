@@ -5,11 +5,13 @@ import {
   Column,
   type EntryPageSlots,
   type EntryPageViewModel,
+  Icon,
   RawHtml,
   Row,
   Text,
   type ThemePageProps,
 } from "@rin/theme-sdk";
+import { Sparkles } from "lucide";
 import { getClassicLabels } from "../labels.ts";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
 
@@ -52,7 +54,7 @@ export function Entry({
               ) : null}
 
               <header>
-                <Row gap={3} align="center" wrap>
+                <Row gap={2} align="center" wrap>
                   <Text as="time" size="xs" tone="muted">
                     {site.t("entry.publishedOn")} {publishedDate}
                   </Text>
@@ -75,7 +77,7 @@ export function Entry({
                   <summary>{labels.tocLabel}</summary>
                   <Column as="ul" gap={1} class="classic-toc-list" style="margin-top: 0.625rem;">
                     {entry.toc.map((item) => (
-                      <li style={`padding-left: ${Math.max(0, item.depth - 1) * 12}px`}>
+                      <li style={`padding-left: ${Math.max(0, item.depth - 1) * 10}px`}>
                         <a href={`#${item.id}`} class="classic-toc-link">
                           {item.text}
                         </a>
@@ -87,11 +89,14 @@ export function Entry({
 
               {entry.aiSummary && site.modules["ai-summary"] ? (
                 <aside class="classic-ai-summary">
-                  <Column gap={1}>
-                    <Text size="xs" weight="semibold" tone="accent">
-                      {site.t("entry.aiSummaryTitle")}
-                    </Text>
-                    <Text as="p" size="sm">
+                  <Column gap={2}>
+                    <Row gap={2} align="center">
+                      <Icon icon={Sparkles} size={14} class="rin-text" />
+                      <Text size="sm" weight="medium" tone="accent">
+                        {site.t("entry.aiSummaryTitle")}
+                      </Text>
+                    </Row>
+                    <Text as="p" size="sm" tone="muted" style="white-space: pre-wrap;">
                       {entry.aiSummary}
                     </Text>
                   </Column>
@@ -104,35 +109,30 @@ export function Entry({
                 </div>
               ) : null}
 
-              <div class="rin-prose classic-prose" style="margin-top: 1.5rem;">
+              <div class="rin-prose classic-prose" style="margin-top: 1rem;">
                 <RawHtml html={entry.renderedHtml} />
               </div>
 
-              <Row
-                as="footer"
-                gap={4}
-                align="center"
-                justify="between"
-                wrap
-                class="classic-entry-footer"
-              >
-                <Row gap={3} wrap>
-                  {entry.tags.map((tag) => (
-                    <a
-                      href={buildLocalizedPath(
-                        `/tags/${tag.slug}`,
-                        site.locale,
-                        site.defaultLocale,
-                      )}
-                      class="classic-tag-link"
-                    >
-                      <Text size="xs" tone="muted">
-                        <span class="classic-tag-hash">#</span>
-                        {tag.name}
-                      </Text>
-                    </a>
-                  ))}
-                </Row>
+              <Column as="footer" gap={2} style="margin-top: 1.5rem;">
+                {entry.tags.length > 0 ? (
+                  <Row gap={2} wrap>
+                    {entry.tags.map((tag) => (
+                      <a
+                        href={buildLocalizedPath(
+                          `/tags/${tag.slug}`,
+                          site.locale,
+                          site.defaultLocale,
+                        )}
+                        class="classic-tag-link"
+                      >
+                        <Text size="xs" tone="muted">
+                          <span class="classic-tag-hash">#</span>
+                          {tag.name}
+                        </Text>
+                      </a>
+                    ))}
+                  </Row>
+                ) : null}
 
                 <Row gap={2} align="center">
                   <Avatar
@@ -141,30 +141,24 @@ export function Entry({
                     name={entry.author.displayName}
                     size="md"
                   />
-                  <Text size="xs" weight="medium">
+                  <Text size="sm" tone="muted" truncate>
                     {entry.author.displayName}
                   </Text>
                 </Row>
-              </Row>
+              </Column>
             </article>
 
             {slots.afterContent ? <div class="classic-panel">{slots.afterContent}</div> : null}
           </Column>
 
           {hasToc ? (
-            <aside class="classic-desktop-toc classic-shadow" aria-label={labels.tocLabel}>
-              <Text
-                as="h2"
-                size="xs"
-                weight="semibold"
-                tone="muted"
-                style="text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.75rem;"
-              >
+            <aside class="classic-desktop-toc" aria-label={labels.tocLabel}>
+              <Text as="h2" size="lg" weight="bold" style="margin-bottom: 0.5rem;">
                 {labels.tocLabel}
               </Text>
               <Column as="ul" gap={1} class="classic-toc-list">
                 {entry.toc.map((item) => (
-                  <li style={`padding-left: ${Math.max(0, item.depth - 1) * 12}px`}>
+                  <li style={`padding-left: ${Math.max(0, item.depth - 1) * 10}px`}>
                     <a href={`#${item.id}`} class="classic-toc-link">
                       {item.text}
                     </a>

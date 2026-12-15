@@ -1,5 +1,12 @@
 import { buildLocalizedPath } from "@rin/i18n/routing";
-import { RinEmptyState, type TagsPageViewModel, Text, type ThemePageProps } from "@rin/theme-sdk";
+import {
+  Column,
+  RinEmptyState,
+  Spacer,
+  type TagsPageViewModel,
+  Text,
+  type ThemePageProps,
+} from "@rin/theme-sdk";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
 
 export function Tags({ model, slots, render }: ThemePageProps<TagsPageViewModel>) {
@@ -15,29 +22,31 @@ export function Tags({ model, slots, render }: ThemePageProps<TagsPageViewModel>
     >
       <header class="classic-page-header">
         <h1 class="classic-page-title">{site.t("tags.title")}</h1>
+        <p class="classic-page-subtitle">{site.t("tags.subtitle")}</p>
       </header>
 
       {tags.length === 0 ? (
         <RinEmptyState title={site.t("tags.empty")} />
       ) : (
-        <div class="classic-tags-card">
+        <Column gap={1}>
           {tags.map((tag) => (
             <a
               href={buildLocalizedPath(`/tags/${tag.slug}`, site.locale, site.defaultLocale)}
               class="classic-tags-row"
             >
-              <Text size="md" weight="medium">
+              <Text size="md">
                 <span class="classic-tag-hash">#</span>
                 {tag.name}
               </Text>
+              <Spacer />
               {tag.count !== undefined ? (
-                <Text size="xs" tone="muted">
+                <Text size="sm" tone="muted">
                   {site.t("archive.postCount", { count: tag.count })}
                 </Text>
               ) : null}
             </a>
           ))}
-        </div>
+        </Column>
       )}
     </BaseLayout>
   );

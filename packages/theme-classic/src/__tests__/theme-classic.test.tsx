@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { ThemeSettingValues } from "@rin/contracts/lite";
 import { createTranslator } from "@rin/i18n";
 import { renderHtmlDocument, resolveThemeSettings, type ThemeSiteViewModel } from "@rin/theme-sdk";
 import { themeClassic } from "../index.ts";
 import { themeClassicSettingsSchema } from "../settings.ts";
 import { resolveClassicPalette } from "../theme-color.ts";
 
-function createTestSite(): ThemeSiteViewModel {
+function createTestSite(overrides: ThemeSettingValues = {}): ThemeSiteViewModel {
   return {
     siteName: "Rin Classic",
     siteDescription: "A fast blog",
@@ -26,7 +29,7 @@ function createTestSite(): ThemeSiteViewModel {
       "ai-summary": true,
       importer: false,
     },
-    themeSettings: resolveThemeSettings(themeClassicSettingsSchema, {}),
+    themeSettings: resolveThemeSettings(themeClassicSettingsSchema, overrides),
     t: createTranslator("en"),
   };
 }
@@ -36,27 +39,32 @@ describe("@rin/theme-classic settings and palette", () => {
     const defaults = resolveThemeSettings(themeClassicSettingsSchema, {});
     expect(defaults.accentColor).toBe("#fc466b");
     expect(defaults.headerLayout).toBe("classic");
+    expect(defaults.headerBehavior).toBe("fixed");
     expect(defaults.feedLayout).toBe("list");
     expect(defaults.feedCardVariant).toBe("default");
 
     const overridden = resolveThemeSettings(themeClassicSettingsSchema, {
       accentColor: "#336699",
       headerLayout: "compact",
+      headerBehavior: "reveal",
       feedLayout: "masonry",
       feedCardVariant: "editorial",
     });
     expect(overridden.accentColor).toBe("#336699");
     expect(overridden.headerLayout).toBe("compact");
+    expect(overridden.headerBehavior).toBe("reveal");
     expect(overridden.feedLayout).toBe("masonry");
     expect(overridden.feedCardVariant).toBe("editorial");
 
     const invalid = resolveThemeSettings(themeClassicSettingsSchema, {
       accentColor: "not-a-color",
       headerLayout: "unknown",
+      headerBehavior: "invalid",
       feedCardVariant: "bad",
     });
     expect(invalid.accentColor).toBe("#fc466b");
     expect(invalid.headerLayout).toBe("classic");
+    expect(invalid.headerBehavior).toBe("fixed");
     expect(invalid.feedCardVariant).toBe("default");
   });
 
@@ -78,7 +86,7 @@ describe("@rin/theme-classic settings and palette", () => {
     expect(customPalette.active).toBe("#3c3c3c");
   });
 
-  test("renders Home and Entry via Hono JSX with doctype, unescaped inline scripts, and slots", async () => {
+  test("renders header variants (classic/compact, fixed/static/reveal) and Home/Entry accurately", async () => {
     const site = createTestSite();
     const render = { origin: "https://rin.example", pathname: "/" };
 
@@ -92,7 +100,60 @@ describe("@rin/theme-classic settings and palette", () => {
     expect(homeHtml.startsWith("<!doctype html>")).toBe(true);
     expect(homeHtml).toContain('href="https://rin.example/"');
     expect(homeHtml).toContain('data-slot="header-actions"');
+    expect(homeHtml).toContain('data-behavior="fixed"');
+    expect(homeHtml).toContain('class="classic-desktop-bar"');
     expect(homeHtml).toContain('pref === "dark" || (pref === "auto" && window.matchMedia');
+
+    const compactSite = createTestSite({ headerLayout: "compact", headerBehavior: "reveal" });
+    const compactHtml = await renderHtmlDocument(
+      themeClassic.pages.Home({
+        model: { site: compactSite, entries: [], total: 0, page: 1, pageSize: 10 },
+        slots: {},
+        render,
+      }),
+    );
+    expect(compactHtml).toContain('data-behavior="reveal"');
+    expect(compactHtml).toContain('class="classic-header-glow"');
+    expect(compactHtml).toContain('class="classic-compact-desktop"');
+
+    const editorialSite = createTestSite({ feedLayout: "masonry", feedCardVariant: "editorial" });
+    const editorialHtml = await renderHtmlDocument(
+      themeClassic.pages.Home({
+        model: {
+          site: editorialSite,
+          entries: [
+            {
+              id: 1,
+              slug: "editorial-post",
+              type: "post",
+              status: "published",
+              pinned: true,
+              listed: true,
+              coverImage: "/cover.jpg",
+              publishedAt: "2026-12-15T00:00:00Z",
+              updatedAt: "2026-12-15T00:00:00Z",
+              author: { id: 1, username: "xeu", displayName: "Xeu", avatarUrl: null },
+              tags: [{ id: 1, slug: "tech", name: "Tech" }],
+              locale: "en",
+              requestedLocale: "en",
+              isFallbackLocale: false,
+              availableLocales: ["en"],
+              title: "Editorial Title",
+              summary: "Editorial Summary",
+              aiSummary: null,
+              readingTimeMinutes: 3,
+            },
+          ],
+          total: 1,
+          page: 1,
+          pageSize: 10,
+        },
+        slots: {},
+        render,
+      }),
+    );
+    expect(editorialHtml).toContain('class="rin-masonry"');
+    expect(editorialHtml).toContain('class="classic-card is-editorial"');
 
     const entryHtml = await renderHtmlDocument(
       themeClassic.pages.Entry({
@@ -139,5 +200,12 @@ describe("@rin/theme-classic settings and palette", () => {
     expect(entryHtml).toContain("<p>Trusted <strong>body</strong></p>");
     expect(entryHtml).toContain('data-slot="meta"');
     expect(entryHtml).toContain('data-slot="after"');
+  });
+
+  test("classic.less uses 3-track centered header grid and anvil animation", () => {
+    const less = readFileSync(resolve(import.meta.dir, "../styles/classic.less"), "utf8");
+    expect(less).toContain("grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr)");
+    expect(less).toContain("@keyframes rinClassicAnvil");
+    expect(less).toContain('font-family: "Cantarell"');
   });
 });

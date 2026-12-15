@@ -29,28 +29,30 @@ export function Archive({ model, slots, render }: ThemePageProps<ArchivePageView
       {groups.length === 0 ? (
         <RinEmptyState title={site.t("archive.empty")} />
       ) : (
-        <Column gap={8}>
+        <Column gap={6}>
           {groups.map((group) => (
             <section>
-              <Row gap={3} align="baseline">
+              <Row gap={2} align="center">
                 <Text as="h2" size="xl" weight="bold">
                   {group.year}
                 </Text>
-                <Text size="xs" tone="muted">
+                <Text size="sm" tone="muted">
                   {site.t("archive.postCount", { count: group.entries.length })}
                 </Text>
               </Row>
 
-              <Column as="ul" gap={2} class="classic-archive-list">
+              <Column as="ul" gap={3} class="classic-archive-list">
                 {group.entries.map((entry) => {
-                  const dateText = (entry.publishedAt ?? entry.updatedAt).slice(5, 10);
+                  const dateText = (entry.publishedAt ?? entry.updatedAt)
+                    .slice(5, 10)
+                    .replace("-", "/");
                   const href = buildLocalizedPath(
                     `/post/${entry.slug}`,
                     site.locale,
                     site.defaultLocale,
                   );
                   return (
-                    <Row as="li" gap={3} align="center">
+                    <Row as="li" gap={4} align="center">
                       <span class="classic-archive-dot" />
                       <time
                         datetime={entry.publishedAt ?? entry.updatedAt}
@@ -59,9 +61,7 @@ export function Archive({ model, slots, render }: ThemePageProps<ArchivePageView
                         {dateText}
                       </time>
                       <a href={href} class="classic-tag-link">
-                        <Text size="sm" weight="medium">
-                          {entry.title}
-                        </Text>
+                        <Text size="md">{entry.title}</Text>
                       </a>
                     </Row>
                   );

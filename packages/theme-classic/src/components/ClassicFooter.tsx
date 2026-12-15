@@ -15,20 +15,21 @@ export function ClassicFooter({ site, labels }: Props) {
   const jsonFeedHref = buildLocalizedPath("/feed.json", site.locale, site.defaultLocale);
 
   return (
-    <footer class="classic-footer">
+    <footer class="classic-footer classic-show">
       <Row as="p" gap={2} align="center" justify="center" wrap>
         <span>
-          © {currentYear} {site.siteName}
+          © {currentYear} {site.siteName} · Powered by{" "}
+          <a href="https://github.com/openRin/Rin" target="_blank" rel="noopener noreferrer">
+            Rin
+          </a>
         </span>
-        <span aria-hidden="true">·</span>
-        <span>Powered by Rin</span>
-        <span aria-hidden="true">·</span>
+        <span aria-hidden="true">|</span>
         <a href={rssHref}>RSS</a>
         <a href={atomHref}>Atom</a>
         <a href={jsonFeedHref}>JSON</a>
         {site.embeddedAdminEnabled ? (
           <>
-            <span aria-hidden="true">·</span>
+            <span aria-hidden="true">|</span>
             <a href="/admin/">{site.t("nav.admin")}</a>
           </>
         ) : null}

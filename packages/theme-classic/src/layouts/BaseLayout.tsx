@@ -63,32 +63,71 @@ const BODY_ENHANCE_SCRIPT = `(() => {
   media.addEventListener("change", () => {
     if (root.dataset.colorPreference === "auto") applyMode("auto");
   });
-  const compactHeader = document.querySelector(".classic-compact-header");
-  if (compactHeader) {
-    const onScroll = () => compactHeader.classList.toggle("is-scrolled", window.scrollY > 16);
+
+  const header = document.querySelector(".classic-header");
+  if (header) {
+    const behavior = header.dataset.behavior || "fixed";
+    const compactEls = header.querySelectorAll(".classic-compact-desktop, .classic-compact-mobile");
+    let lastY = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      const nearTop = y <= 24;
+      for (const el of compactEls) el.classList.toggle("is-scrolled", !nearTop);
+      if (behavior === "reveal") {
+        const scrollingUp = y < lastY;
+        header.classList.toggle("is-hidden", !nearTop && !scrollingUp);
+      }
+      lastY = y;
+    };
     window.addEventListener("scroll", onScroll, { passive: true });
     onScroll();
-  }
-  const menuToggle = document.querySelector("[data-classic-menu-toggle]");
-  const mobileMenu = document.getElementById("classic-mobile-menu");
-  if (menuToggle && mobileMenu) {
-    const setMenuOpen = (open) => {
-      menuToggle.setAttribute("aria-expanded", String(open));
-      menuToggle.setAttribute("aria-label", open ? menuToggle.dataset.closeLabel || "Close menu" : menuToggle.dataset.openLabel || "Open menu");
-      mobileMenu.classList.toggle("is-open", open);
+
+    const updateOffset = () => {
+      const h = header.getBoundingClientRect().height || 0;
+      root.style.setProperty("--header-scroll-offset", Math.ceil(h + 16) + "px");
     };
-    menuToggle.addEventListener("click", () => setMenuOpen(menuToggle.getAttribute("aria-expanded") !== "true"));
+    updateOffset();
+    if ("ResizeObserver" in window) {
+      new ResizeObserver(updateOffset).observe(header);
+    }
+    window.addEventListener("resize", updateOffset);
+  }
+
+  document.querySelectorAll("[data-classic-menu-toggle]").forEach((toggle) => {
+    const controlsId = toggle.getAttribute("aria-controls");
+    const menu = controlsId ? document.getElementById(controlsId) : null;
+    if (!menu) return;
+    const setOpen = (open) => {
+      toggle.setAttribute("aria-expanded", String(open));
+      toggle.setAttribute("aria-label", open ? toggle.dataset.closeLabel || "Close menu" : toggle.dataset.openLabel || "Open menu");
+      menu.classList.toggle("is-open", open);
+    };
+    toggle.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      setOpen(toggle.getAttribute("aria-expanded") !== "true");
+    });
     document.addEventListener("click", (ev) => {
-      if (!menuToggle.contains(ev.target) && !mobileMenu.contains(ev.target)) setMenuOpen(false);
+      if (!toggle.contains(ev.target) && !menu.contains(ev.target)) setOpen(false);
     });
     document.addEventListener("keydown", (ev) => {
-      if (ev.key === "Escape") setMenuOpen(false);
+      if (ev.key === "Escape") setOpen(false);
     });
-  }
+  });
+
   const desktopToc = document.querySelector(".classic-desktop-toc");
   if (desktopToc && "IntersectionObserver" in window) {
     const links = Array.from(desktopToc.querySelectorAll("a[href^='#']"));
     const headings = links.map((a) => document.getElementById((a.getAttribute("href") || "").slice(1))).filter(Boolean);
+    for (const link of links) {
+      link.addEventListener("click", (ev) => {
+        const target = document.getElementById((link.getAttribute("href") || "").slice(1));
+        if (!target) return;
+        ev.preventDefault();
+        const offset = Number.parseFloat(getComputedStyle(root).getPropertyValue("--header-scroll-offset")) || 96;
+        const top = Math.max(0, target.getBoundingClientRect().top + window.scrollY - offset);
+        window.scrollTo({ top, behavior: "smooth" });
+      });
+    }
     if (headings.length) {
       const observer = new IntersectionObserver((entries) => {
         const visible = entries.find((e) => e.isIntersecting);
@@ -122,6 +161,9 @@ export function BaseLayout({
   const pageDesc = description || site.siteDescription;
   const palette = resolveClassicPalette(site.themeSettings.accentColor);
   const isCompact = site.themeSettings.headerLayout === "compact";
+  const rawBehavior = site.themeSettings.headerBehavior;
+  const headerBehavior =
+    rawBehavior === "static" || rawBehavior === "reveal" ? rawBehavior : "fixed";
   const rssHref = buildLocalizedPath("/rss.xml", site.locale, site.defaultLocale);
   const canonicalUrl = `${render.origin}${canonicalPath ?? render.pathname}`;
   const resolvedOgImage = ogImage
@@ -180,7 +222,7 @@ export function BaseLayout({
           {labels.skipToContent}
         </a>
 
-        <ClassicHeader site={site} labels={labels} isCompact={isCompact}>
+        <ClassicHeader site={site} labels={labels} isCompact={isCompact} behavior={headerBehavior}>
           {headerActions}
         </ClassicHeader>
 

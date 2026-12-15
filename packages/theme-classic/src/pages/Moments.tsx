@@ -32,19 +32,19 @@ export function Moments({ model, slots, render }: ThemePageProps<MomentsPageView
       {moments.length === 0 ? (
         <RinEmptyState title={site.t("moments.empty")} />
       ) : (
-        <Column gap={4}>
+        <Column gap={6}>
           {moments.map((moment) => (
-            <article class="classic-panel">
-              <Column gap={3}>
+            <article class="classic-moment-card">
+              <Column gap={2}>
                 <Row gap={3} align="center">
                   <Avatar
                     src={moment.authorAvatar}
                     alt={moment.authorName}
                     name={moment.authorName}
-                    size="lg"
+                    size="md"
                   />
                   <Column gap={0}>
-                    <Text size="sm" weight="semibold" truncate>
+                    <Text size="sm" weight="medium" truncate>
                       {moment.authorName}
                     </Text>
                     <Text as="time" size="xs" tone="muted">
@@ -53,7 +53,7 @@ export function Moments({ model, slots, render }: ThemePageProps<MomentsPageView
                   </Column>
                 </Row>
 
-                <div class="rin-prose classic-prose" style="font-size: 0.875rem;">
+                <div class="rin-prose classic-prose" style="font-size: 0.9375rem;">
                   <RawHtml html={moment.renderedHtml} />
                 </div>
 

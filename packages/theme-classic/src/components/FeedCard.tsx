@@ -17,27 +17,31 @@ export function FeedCard({ entry, site, variant }: Props) {
   return (
     <article class={cx("classic-card", isEditorial && "is-editorial")}>
       {entry.coverImage ? (
-        <a href={href} class="classic-card-cover">
-          <img src={entry.coverImage} alt={entry.title} loading="lazy" decoding="async" />
-        </a>
+        <div class="classic-card-cover-wrap">
+          <div class="classic-card-cover">
+            <img src={entry.coverImage} alt={entry.title} loading="lazy" decoding="async" />
+          </div>
+        </div>
       ) : null}
 
       <Column gap={2} class={cx("classic-card-body", isEditorial && "is-editorial")}>
         <h2 class="classic-card-title">
-          <a href={href}>{entry.title}</a>
+          <a href={href} class="classic-card-link">
+            {entry.title}
+          </a>
         </h2>
 
-        <Row gap={3} align="center" wrap>
-          <Text as="time" size="xs" tone="muted">
+        <Row gap={2} align="center" wrap class="classic-card-meta">
+          <time datetime={entry.publishedAt ?? entry.updatedAt}>
             {site.t("entry.publishedOn")} {publishedDate}
-          </Text>
+          </time>
           {updatedDate !== publishedDate ? (
-            <Text as="time" size="xs" tone="muted">
+            <time datetime={entry.updatedAt}>
               {site.t("entry.updatedOn")} {updatedDate}
-            </Text>
+            </time>
           ) : null}
           {entry.pinned ? (
-            <Text size="xs" weight="semibold" tone="accent">
+            <Text weight="semibold" tone="accent" style="font-size: inherit;">
               {site.t("entry.pinned")}
             </Text>
           ) : null}
@@ -46,7 +50,7 @@ export function FeedCard({ entry, site, variant }: Props) {
         {entry.summary ? <p class="classic-card-summary">{entry.summary}</p> : null}
 
         {entry.tags.length > 0 ? (
-          <Row gap={3} wrap>
+          <Row gap={2} wrap style={isEditorial ? "margin-top: 0.5rem;" : "margin-top: 0.25rem;"}>
             {entry.tags.map((tag) => (
               <a
                 href={buildLocalizedPath(`/tags/${tag.slug}`, site.locale, site.defaultLocale)}

@@ -18,6 +18,17 @@ export const themeClassicSettingsSchema = [
     ],
   },
   {
+    key: "headerBehavior",
+    label: "Header Behavior",
+    type: "select",
+    defaultValue: "fixed",
+    options: [
+      { label: "Fixed", value: "fixed" },
+      { label: "Static", value: "static" },
+      { label: "Hide on scroll", value: "reveal" },
+    ],
+  },
+  {
     key: "feedLayout",
     label: "Feed Layout",
     type: "select",
