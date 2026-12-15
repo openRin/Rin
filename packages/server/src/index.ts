@@ -22,6 +22,7 @@ import { createSearchRoutes } from "./routes/search.ts";
 import { createSetupRoutes } from "./routes/setup.ts";
 import { createTokenRoutes } from "./routes/tokens.ts";
 import { createUserRoutes } from "./routes/users.ts";
+import { serverTimingMiddleware } from "./timing.ts";
 
 export interface CreateApiAppOptions {
   themes?: readonly ThemeMetadata[];
@@ -31,13 +32,23 @@ export function createApiApp(options: CreateApiAppOptions = {}): Hono<ServerEnv>
   const themes = options.themes ?? [];
   const app = new Hono<ServerEnv>();
 
+  app.use("*", serverTimingMiddleware);
+
   app.use("*", async (c, next) => {
-    c.set("db", createDb(c.env.DB));
+    c.set("db", createDb(c.get("rawDb")));
     return next();
   });
 
   app.use("*", dynamicCorsMiddleware);
   app.use("*", resolveAuthMiddleware);
+  app.use("*", async (c, next) => {
+    const end = c.get("timing").start("handler");
+    try {
+      await next();
+    } finally {
+      end();
+    }
+  });
 
   app.route("/v1/health", createHealthRoutes());
   app.route("/v1/setup", createSetupRoutes());
@@ -72,3 +83,4 @@ export type { RinEnv, ServerEnv, ServerVariables } from "./env.ts";
 export { AppError } from "./errors.ts";
 export { createPublicMetaApp } from "./routes/meta.ts";
 export { enqueueOrRunTask, handleQueue, handleScheduled } from "./runtime.ts";
+export { ServerTiming, serverTimingMiddleware, wrapD1WithTiming } from "./timing.ts";

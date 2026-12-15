@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ThemeMetadata, ThemeSettingValues, UserDTO } from "@rin/contracts";
+import type { ThemeMetadata, ThemeSettingValues } from "@rin/contracts";
 import type { TranslationKey } from "@rin/i18n";
 import {
   RinBadge,
@@ -10,13 +10,10 @@ import {
   type RinSelectOption,
 } from "@rin/ui";
 import { computed, onMounted, ref } from "vue";
-import AdminShell from "../components/AdminShell.vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
-import { ensureCurrentUser } from "../lib/session.ts";
 
 const { t } = useAdminI18n();
-const me = ref<UserDTO | null>(null);
 const themes = ref<ThemeMetadata[]>([]);
 const activeThemeId = ref("classic");
 const formValues = ref<ThemeSettingValues>({});
@@ -59,11 +56,7 @@ function syncSchemaDefaults(theme: ThemeMetadata | undefined, existing: ThemeSet
 }
 
 onMounted(async () => {
-  const [currentUser, settingsRes] = await Promise.all([
-    ensureCurrentUser(),
-    apiClient.getAdminSettings(),
-  ]);
-  me.value = currentUser;
+  const settingsRes = await apiClient.getAdminSettings();
   themes.value = settingsRes.themes;
   activeThemeId.value = settingsRes.activeThemeId;
   syncSchemaDefaults(selectedTheme.value, settingsRes.themeSettings);
@@ -94,8 +87,7 @@ async function handleSave() {
 </script>
 
 <template>
-  <AdminShell v-if="me" :user="me" :title="t('adminThemes.title')">
-    <div class="space-y-6">
+  <div class="space-y-6">
       <p v-if="message" class="rounded-[var(--rin-radius-md)] border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-600 dark:text-emerald-400">
         {{ message }}
       </p>
@@ -202,5 +194,4 @@ async function handleSave() {
         </div>
       </RinCard>
     </div>
-  </AdminShell>
 </template>

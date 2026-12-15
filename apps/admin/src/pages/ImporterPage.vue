@@ -1,15 +1,12 @@
 <script setup lang="ts">
-import type { ImportResultDTO, SupportedLocale, UserDTO } from "@rin/contracts";
+import type { ImportResultDTO, SupportedLocale } from "@rin/contracts";
 import { RinButton, RinCard, RinSelect } from "@rin/ui";
 import { Upload } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
-import AdminShell from "../components/AdminShell.vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
-import { ensureCurrentUser } from "../lib/session.ts";
 
 const { localeSelectOptions, t } = useAdminI18n();
-const me = ref<UserDTO | null>(null);
 const activeTab = ref<"markdown" | "wordpress" | "rin-v0">("markdown");
 const locale = ref<SupportedLocale>("zh-CN");
 const importing = ref(false);
@@ -22,11 +19,7 @@ const wpXml = ref("");
 const rinJson = ref("");
 
 onMounted(async () => {
-  const [currentUser, bootstrap] = await Promise.all([
-    ensureCurrentUser(),
-    apiClient.getSiteBootstrap(),
-  ]);
-  me.value = currentUser;
+  const bootstrap = await apiClient.getSiteBootstrap();
   locale.value = bootstrap.site.i18n.defaultLocale;
 });
 
@@ -84,8 +77,7 @@ async function runImport() {
 </script>
 
 <template>
-  <AdminShell v-if="me" :user="me" :title="t('adminImporter.title')">
-    <div class="space-y-5">
+  <div class="space-y-5">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-2">
           <RinButton
@@ -188,5 +180,4 @@ async function runImport() {
         </div>
       </RinCard>
     </div>
-  </AdminShell>
 </template>

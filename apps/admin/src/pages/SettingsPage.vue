@@ -1,19 +1,11 @@
 <script setup lang="ts">
-import {
-  LOCALE_LABELS,
-  SUPPORTED_LOCALES,
-  type SupportedLocale,
-  type UserDTO,
-} from "@rin/contracts";
+import { LOCALE_LABELS, SUPPORTED_LOCALES, type SupportedLocale } from "@rin/contracts";
 import { RinBadge, RinButton, RinCard, RinCheckbox, RinInput, RinSelect } from "@rin/ui";
 import { onMounted, ref } from "vue";
-import AdminShell from "../components/AdminShell.vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
-import { ensureCurrentUser } from "../lib/session.ts";
 
 const { localeSelectOptions, t } = useAdminI18n();
-const me = ref<UserDTO | null>(null);
 const loading = ref(true);
 const saving = ref(false);
 const message = ref("");
@@ -57,8 +49,7 @@ const friendsAutoAccept = ref(false);
 
 onMounted(async () => {
   try {
-    const [currentUser, s] = await Promise.all([ensureCurrentUser(), apiClient.getAdminSettings()]);
-    me.value = currentUser;
+    const s = await apiClient.getAdminSettings();
     siteName.value = s.siteName;
     siteDescription.value = s.siteDescription;
     siteAvatar.value = s.siteAvatar;
@@ -173,7 +164,7 @@ async function handleSave() {
 </script>
 
 <template>
-  <AdminShell v-if="me" :user="me" :title="t('adminSettings.title')">
+  <div>
     <div v-if="loading" class="text-xs text-[var(--rin-text-muted)]">{{ t("common.loading") }}</div>
     <form v-else class="space-y-6" @submit.prevent="handleSave">
       <p v-if="message" class="rounded-[var(--rin-radius-md)] border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-600 dark:text-emerald-400">
@@ -320,5 +311,5 @@ async function handleSave() {
         </RinButton>
       </div>
     </form>
-  </AdminShell>
+  </div>
 </template>

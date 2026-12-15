@@ -51,3 +51,37 @@ export async function bumpCacheEpoch(db: RinDatabase): Promise<number> {
   await upsertSiteSetting(db, SETTING_KEYS.CACHE_EPOCH, nextEpoch, true);
   return nextEpoch;
 }
+
+export interface SiteSettingBatchEntry {
+  key: string;
+  value: unknown;
+  isPublic: boolean;
+}
+
+export async function upsertSiteSettingsWithEpochBump(
+  d1: D1Database,
+  entries: ReadonlyArray<SiteSettingBatchEntry>,
+): Promise<number> {
+  const nowIso = new Date().toISOString();
+  const upsertSql =
+    "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, ?, ?) " +
+    "ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, is_public = excluded.is_public, updated_at = excluded.updated_at";
+
+  const stmts: D1PreparedStatement[] = entries.map((entry) =>
+    d1
+      .prepare(upsertSql)
+      .bind(entry.key, JSON.stringify(entry.value), entry.isPublic ? 1 : 0, nowIso),
+  );
+
+  const epochSql =
+    "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, '2', 1, ?) " +
+    "ON CONFLICT(key) DO UPDATE SET value_json = CAST(COALESCE(CAST(site_settings.value_json AS INTEGER), 1) + 1 AS TEXT), is_public = 1, updated_at = excluded.updated_at " +
+    "RETURNING value_json";
+
+  stmts.push(d1.prepare(epochSql).bind(SETTING_KEYS.CACHE_EPOCH, nowIso));
+
+  const results = await d1.batch<{ value_json?: string }>(stmts);
+  const lastRow = results[results.length - 1]?.results?.[0];
+  const parsed = lastRow?.value_json ? Number.parseInt(lastRow.value_json, 10) : Number.NaN;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 2;
+}

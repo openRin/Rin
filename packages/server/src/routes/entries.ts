@@ -382,7 +382,7 @@ export function createEntryRoutes() {
       }
 
       await syncTagsForEntry(db, created.id, input.tagSlugs);
-      await syncEntryFts(c.env.DB, created.id, created.status, ftsPayload);
+      await syncEntryFts(c.get("rawDb"), created.id, created.status, ftsPayload);
       const cacheEpoch = await bumpCacheEpoch(db);
 
       return c.json({ id: created.id, slug: created.slug, cacheEpoch }, 201);
@@ -483,7 +483,7 @@ export function createEntryRoutes() {
       }
 
       await syncTagsForEntry(db, id, input.tagSlugs);
-      await syncEntryFts(c.env.DB, id, input.status, ftsPayload);
+      await syncEntryFts(c.get("rawDb"), id, input.status, ftsPayload);
       const cacheEpoch = await bumpCacheEpoch(db);
 
       return c.json({ id, slug: input.slug, cacheEpoch });
@@ -558,7 +558,7 @@ export function createEntryRoutes() {
       throw new AppError("FORBIDDEN", 403, "You do not own this entry");
     }
 
-    await deleteEntryFts(c.env.DB, id);
+    await deleteEntryFts(c.get("rawDb"), id);
     await db.delete(entries).where(eq(entries.id, id));
     const cacheEpoch = await bumpCacheEpoch(db);
 

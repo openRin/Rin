@@ -1,15 +1,12 @@
 <script setup lang="ts">
-import type { AdminCommentDTO, CommentStatus, UserDTO } from "@rin/contracts";
+import type { AdminCommentDTO, CommentStatus } from "@rin/contracts";
 import { RinBadge, RinButton, RinCard, RinEmptyState } from "@rin/ui";
 import { Check, Trash2, X } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
-import AdminShell from "../components/AdminShell.vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
-import { ensureCurrentUser } from "../lib/session.ts";
 
 const { t } = useAdminI18n();
-const me = ref<UserDTO | null>(null);
 const items = ref<AdminCommentDTO[]>([]);
 const filter = ref<"" | CommentStatus>("");
 const loading = ref(true);
@@ -39,15 +36,7 @@ async function load() {
   }
 }
 
-onMounted(async () => {
-  try {
-    me.value = await ensureCurrentUser();
-    await load();
-  } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminComments.authFailed");
-    loading.value = false;
-  }
-});
+onMounted(load);
 
 async function moderate(id: number, status: CommentStatus) {
   await apiClient.moderateComment(id, status);
@@ -61,8 +50,7 @@ async function remove(id: number) {
 </script>
 
 <template>
-  <AdminShell v-if="me" :user="me" :title="t('adminComments.title')">
-    <div class="space-y-4">
+  <div class="space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2">
           <RinButton
@@ -129,5 +117,4 @@ async function remove(id: number) {
         </RinCard>
       </div>
     </div>
-  </AdminShell>
 </template>

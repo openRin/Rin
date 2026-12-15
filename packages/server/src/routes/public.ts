@@ -19,7 +19,7 @@ export function createPublicRoutes(themes: readonly ThemeMetadata[] = []) {
   const app = new Hono<ServerEnv>();
 
   app.get("/site", async (c) => {
-    const provider = createReadProvider(c.env.DB);
+    const provider = createReadProvider(c.get("rawDb"));
     const site = await provider.getSiteContext();
     const payload: SiteBootstrapResponse = {
       site,
@@ -34,7 +34,7 @@ export function createPublicRoutes(themes: readonly ThemeMetadata[] = []) {
   });
 
   app.get("/entries", async (c) => {
-    const provider = createReadProvider(c.env.DB);
+    const provider = createReadProvider(c.get("rawDb"));
     const site = await provider.getSiteContext();
 
     const localeParam = normalizeLocaleTag(c.req.query("locale"));
@@ -57,7 +57,7 @@ export function createPublicRoutes(themes: readonly ThemeMetadata[] = []) {
   });
 
   app.get("/entries/:slug", async (c) => {
-    const provider = createReadProvider(c.env.DB);
+    const provider = createReadProvider(c.get("rawDb"));
     const site = await provider.getSiteContext();
 
     const slug = c.req.param("slug");
@@ -71,7 +71,7 @@ export function createPublicRoutes(themes: readonly ThemeMetadata[] = []) {
   });
 
   app.get("/tags", async (c) => {
-    const provider = createReadProvider(c.env.DB);
+    const provider = createReadProvider(c.get("rawDb"));
     const items = await provider.listTags();
     c.header("Cache-Control", "public, max-age=15, s-maxage=60, stale-while-revalidate=300");
     return c.json({ items });

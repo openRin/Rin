@@ -1,26 +1,18 @@
 <script setup lang="ts">
-import {
-  type AdminEntryListItemDTO,
-  type EntryType,
-  LOCALE_LABELS,
-  type UserDTO,
-} from "@rin/contracts";
+import { type AdminEntryListItemDTO, type EntryType, LOCALE_LABELS } from "@rin/contracts";
 import { RENDER_VERSION } from "@rin/markdown/browser";
 import { RinBadge, RinButton, RinCard, RinEmptyState } from "@rin/ui";
 import { FilePlus2, Pencil, RefreshCw, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
-import AdminShell from "../components/AdminShell.vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { compileMarkdownInBrowser } from "../lib/markdown-renderer.ts";
-import { ensureCurrentUser } from "../lib/session.ts";
 
 const route = useRoute();
 const { t } = useAdminI18n();
 const entryType = computed<EntryType>(() => (route.meta.entryType === "page" ? "page" : "post"));
 
-const me = ref<UserDTO | null>(null);
 const items = ref<AdminEntryListItemDTO[]>([]);
 const loading = ref(true);
 const rerendering = ref(false);
@@ -42,11 +34,7 @@ async function loadEntries() {
   loading.value = true;
   errorMsg.value = "";
   try {
-    const [currentUser, listRes] = await Promise.all([
-      ensureCurrentUser(),
-      apiClient.listAdminEntries(entryType.value),
-    ]);
-    me.value = currentUser;
+    const listRes = await apiClient.listAdminEntries(entryType.value);
     items.value = listRes.items;
   } catch (err) {
     errorMsg.value = err instanceof ApiClientError ? err.message : t("adminEntries.loadFailed");
@@ -99,12 +87,7 @@ async function handleBatchRerender() {
 </script>
 
 <template>
-  <AdminShell
-    v-if="me"
-    :user="me"
-    :title="entryType === 'page' ? t('adminEntries.titlePages') : t('adminEntries.titlePosts')"
-  >
-    <div class="space-y-5">
+  <div class="space-y-5">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <RinButton variant="secondary" size="sm" :disabled="rerendering" @click="handleBatchRerender">
           <RefreshCw class="w-3.5 h-3.5" />
@@ -177,5 +160,4 @@ async function handleBatchRerender() {
         </div>
       </RinCard>
     </div>
-  </AdminShell>
 </template>

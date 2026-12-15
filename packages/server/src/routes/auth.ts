@@ -65,7 +65,10 @@ export function createAuthRoutes() {
         throw new AppError("UNAUTHORIZED", 401, "Invalid username or password");
       }
 
-      const valid = await verifyPassword(input.password, userRow.passwordHash);
+      const timing = c.get("timing");
+      const valid = await timing.time("pbkdf2", () =>
+        verifyPassword(input.password, userRow.passwordHash!),
+      );
       if (!valid) {
         throw new AppError("UNAUTHORIZED", 401, "Invalid username or password");
       }
@@ -100,11 +103,9 @@ export function createAuthRoutes() {
           maxAge: SESSION_TTL_SECONDS,
         });
       } else {
-        const secret = await getOrCreateSigningSecret(db, c.env.JWT_SECRET);
-        responseBody.accessToken = await signAccessToken(
-          { sub: userRow.id, sid: sessionId },
-          secret,
-          ACCESS_TOKEN_TTL_SECONDS,
+        const secret = await getOrCreateSigningSecret(db, c.env.JWT_SECRET, c.env.DB);
+        responseBody.accessToken = await timing.time("token_sign", () =>
+          signAccessToken({ sub: userRow.id, sid: sessionId }, secret, ACCESS_TOKEN_TTL_SECONDS),
         );
         responseBody.refreshToken = refreshToken;
         responseBody.expiresIn = ACCESS_TOKEN_TTL_SECONDS;
@@ -159,7 +160,7 @@ export function createAuthRoutes() {
         })
         .where(eq(sessions.id, hit.session.id));
 
-      const secret = await getOrCreateSigningSecret(db, c.env.JWT_SECRET);
+      const secret = await getOrCreateSigningSecret(db, c.env.JWT_SECRET, c.env.DB);
       const accessToken = await signAccessToken(
         { sub: hit.user.id, sid: hit.session.id },
         secret,

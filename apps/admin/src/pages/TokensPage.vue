@@ -1,23 +1,19 @@
 <script setup lang="ts">
-import type { PatDTO, UserDTO } from "@rin/contracts";
+import type { PatDTO } from "@rin/contracts";
 import { RinBadge, RinButton, RinCard, RinInput } from "@rin/ui";
 import { Copy, KeyRound, Trash2 } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
-import AdminShell from "../components/AdminShell.vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
-import { ensureCurrentUser } from "../lib/session.ts";
 
 const { t } = useAdminI18n();
-const me = ref<UserDTO | null>(null);
 const tokens = ref<PatDTO[]>([]);
 const newName = ref("");
 const createdSecret = ref("");
 const errorMsg = ref("");
 
 async function loadData() {
-  const [currentUser, tokRes] = await Promise.all([ensureCurrentUser(), apiClient.listTokens()]);
-  me.value = currentUser;
+  const tokRes = await apiClient.listTokens();
   tokens.value = tokRes.items;
 }
 
@@ -49,8 +45,7 @@ async function handleDelete(id: number) {
 </script>
 
 <template>
-  <AdminShell v-if="me" :user="me" :title="t('adminTokens.title')">
-    <div class="space-y-6">
+  <div class="space-y-6">
       <RinCard variant="elevated" padding="md">
         <h2 class="text-sm font-semibold mb-3 flex items-center gap-2">
           <KeyRound class="w-4 h-4" />
@@ -118,5 +113,4 @@ async function handleDelete(id: number) {
         </div>
       </RinCard>
     </div>
-  </AdminShell>
 </template>

@@ -185,12 +185,22 @@ export async function verifyAccessToken(
   }
 }
 
+const signingSecretByBinding = new WeakMap<object, string>();
+
 export async function getOrCreateSigningSecret(
   db: RinDatabase,
   envSecret?: string,
+  cacheKey?: object,
 ): Promise<string> {
   if (envSecret && envSecret.length >= 16) {
     return envSecret;
+  }
+
+  if (cacheKey) {
+    const cached = signingSecretByBinding.get(cacheKey);
+    if (cached) {
+      return cached;
+    }
   }
 
   try {
@@ -203,6 +213,9 @@ export async function getOrCreateSigningSecret(
     if (rows[0]?.valueJson) {
       const parsed = JSON.parse(rows[0].valueJson) as string;
       if (typeof parsed === "string" && parsed.length >= 16) {
+        if (cacheKey) {
+          signingSecretByBinding.set(cacheKey, parsed);
+        }
         return parsed;
       }
     }
@@ -216,6 +229,9 @@ export async function getOrCreateSigningSecret(
         isPublic: false,
       })
       .onConflictDoNothing();
+    if (cacheKey) {
+      signingSecretByBinding.set(cacheKey, generated);
+    }
     return generated;
   } catch {
     return generateOpaqueToken(32);

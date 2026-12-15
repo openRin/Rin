@@ -318,7 +318,7 @@ export function createImporterRoutes() {
           const entrySlug = slugify(parsed.slug || fallbackBase);
           const outcome = await insertImportedEntry({
             db,
-            d1: c.env.DB,
+            d1: c.get("rawDb"),
             authorId: user.id,
             locale: item.locale ?? site.i18n.defaultLocale,
             slug: entrySlug,
@@ -397,7 +397,7 @@ export function createImporterRoutes() {
 
           const outcome = await insertImportedEntry({
             db,
-            d1: c.env.DB,
+            d1: c.get("rawDb"),
             authorId: user.id,
             locale,
             slug: slugify(postName, "wp"),
@@ -492,7 +492,7 @@ export function createImporterRoutes() {
 
           const outcome = await insertImportedEntry({
             db,
-            d1: c.env.DB,
+            d1: c.get("rawDb"),
             authorId: user.id,
             locale,
             slug,

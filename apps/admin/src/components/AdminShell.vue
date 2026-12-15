@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { UserDTO } from "@rin/contracts";
+import type { TranslationKey } from "@rin/i18n";
 import { RinBadge, RinButton, RinLocaleMenu } from "@rin/ui";
 import {
   FileText,
@@ -24,17 +24,7 @@ import { computed, onMounted, ref } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { apiClient, IS_DETACHED_ADMIN } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
-import { clearSession } from "../lib/session.ts";
-
-const props = withDefaults(
-  defineProps<{
-    user: UserDTO;
-    title?: string;
-  }>(),
-  {
-    title: "",
-  },
-);
+import { clearSession, sessionState } from "../lib/session.ts";
 
 const route = useRoute();
 const router = useRouter();
@@ -61,9 +51,17 @@ async function handleLogout() {
   await router.replace("/login");
 }
 
-const isAdminUser = computed(() => props.user.role === "admin");
+const user = computed(() => sessionState.user);
+const isAdminUser = computed(() => user.value?.role === "admin");
+const roleLabel = computed(() => (user.value ? t(`adminUsers.role_${user.value.role}`) : ""));
+const pageTitle = computed(() => {
+  const key = route.meta.titleKey;
+  return typeof key === "string" && key ? t(key as TranslationKey) : t("admin.dashboard");
+});
 
-const roleLabel = computed(() => t(`adminUsers.role_${props.user.role}`));
+function isNavActive(to: string): boolean {
+  return route.path === to || (to !== "/" && route.path.startsWith(`${to}/`));
+}
 
 const navSections = computed(() => [
   { to: "/", label: t("admin.dashboard"), icon: LayoutDashboard, adminOnly: false },
@@ -83,7 +81,7 @@ const navSections = computed(() => [
 </script>
 
 <template>
-  <div class="min-h-screen flex bg-[var(--rin-bg)] text-[var(--rin-text)]">
+  <div v-if="user" class="min-h-screen flex bg-[var(--rin-bg)] text-[var(--rin-text)]">
     <aside class="w-60 shrink-0 border-r border-[var(--rin-border)] bg-[var(--rin-surface)] flex flex-col">
       <div class="h-14 px-4 border-b border-[var(--rin-border)] flex items-center justify-between">
         <span class="font-semibold text-sm tracking-tight">Rin</span>
@@ -97,7 +95,7 @@ const navSections = computed(() => [
             :to="item.to"
             :class="[
               'w-full flex items-center gap-2.5 px-3 py-2 rounded-[var(--rin-radius-md)] text-xs font-medium transition-colors',
-              route.path === item.to
+              isNavActive(item.to)
                 ? 'bg-[var(--rin-surface-muted)] text-[var(--rin-text)]'
                 : 'text-[var(--rin-text-muted)] hover:bg-[var(--rin-surface-muted)] hover:text-[var(--rin-text)]',
             ]"
@@ -110,8 +108,8 @@ const navSections = computed(() => [
 
       <div class="p-3 border-t border-[var(--rin-border)] flex items-center justify-between gap-2">
         <div class="min-w-0">
-          <div class="text-xs font-medium truncate">{{ props.user.displayName }}</div>
-          <div class="text-[11px] text-[var(--rin-text-muted)] truncate">@{{ props.user.username }} · {{ roleLabel }}</div>
+          <div class="text-xs font-medium truncate">{{ user.displayName }}</div>
+          <div class="text-[11px] text-[var(--rin-text-muted)] truncate">@{{ user.username }} · {{ roleLabel }}</div>
         </div>
         <RinButton variant="ghost" size="sm" @click="handleLogout" :title="t('auth.signOut')">
           <LogOut class="w-4 h-4" />
@@ -121,7 +119,7 @@ const navSections = computed(() => [
 
     <div class="flex-1 flex flex-col min-w-0">
       <header class="h-14 px-6 border-b border-[var(--rin-border)] bg-[var(--rin-surface)] flex items-center justify-between">
-        <h1 class="text-sm font-semibold">{{ props.title || t("admin.dashboard") }}</h1>
+        <h1 class="text-sm font-semibold">{{ pageTitle }}</h1>
         <div class="flex items-center gap-1.5">
           <RinButton v-if="!IS_DETACHED_ADMIN" as="a" href="/" variant="secondary" size="sm">
             <Globe class="w-3.5 h-3.5" />
@@ -142,8 +140,40 @@ const navSections = computed(() => [
       </header>
 
       <main class="flex-1 p-6 max-w-5xl w-full mx-auto">
-        <slot />
+        <RouterView v-slot="{ Component, route: activeRoute }">
+          <Transition name="rin-content" mode="out-in">
+            <div :key="activeRoute.path" class="rin-route-view">
+              <component :is="Component" />
+            </div>
+          </Transition>
+        </RouterView>
       </main>
     </div>
   </div>
 </template>
+
+<style scoped>
+.rin-content-enter-active,
+.rin-content-leave-active {
+  transition:
+    opacity 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.rin-content-enter-from {
+  opacity: 0;
+  transform: translateY(4px);
+}
+
+.rin-content-leave-to {
+  opacity: 0;
+  transform: translateY(-2px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rin-content-enter-active,
+  .rin-content-leave-active {
+    transition: none;
+  }
+}
+</style>

@@ -1,15 +1,12 @@
 <script setup lang="ts">
-import type { FriendDTO, FriendStatus, UserDTO } from "@rin/contracts";
+import type { FriendDTO, FriendStatus } from "@rin/contracts";
 import { RinBadge, RinButton, RinCard, RinEmptyState, RinInput } from "@rin/ui";
 import { Activity, Check, Plus, Trash2, X } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
-import AdminShell from "../components/AdminShell.vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
-import { ensureCurrentUser } from "../lib/session.ts";
 
 const { t } = useAdminI18n();
-const me = ref<UserDTO | null>(null);
 const items = ref<FriendDTO[]>([]);
 const loading = ref(true);
 const checking = ref(false);
@@ -56,15 +53,7 @@ async function load() {
   }
 }
 
-onMounted(async () => {
-  try {
-    me.value = await ensureCurrentUser();
-    await load();
-  } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminFriends.authFailed");
-    loading.value = false;
-  }
-});
+onMounted(load);
 
 async function create() {
   errorMsg.value = "";
@@ -111,8 +100,7 @@ async function checkAllHealth() {
 </script>
 
 <template>
-  <AdminShell v-if="me" :user="me" :title="t('adminFriends.title')">
-    <div class="space-y-6">
+  <div class="space-y-6">
       <div class="flex items-center justify-between gap-4">
         <h2 class="text-sm font-semibold text-[var(--rin-text)]">{{ t("adminFriends.addHeading") }}</h2>
         <RinButton variant="secondary" size="sm" :disabled="checking" @click="checkAllHealth">
@@ -179,5 +167,4 @@ async function checkAllHealth() {
         </RinCard>
       </div>
     </div>
-  </AdminShell>
 </template>

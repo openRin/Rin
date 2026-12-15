@@ -3,13 +3,12 @@ import { ROLES, type Role, type UserDTO } from "@rin/contracts";
 import { RinBadge, RinButton, RinCard, RinInput, RinSelect, type RinSelectOption } from "@rin/ui";
 import { Trash2, UserPlus } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
-import AdminShell from "../components/AdminShell.vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
-import { ensureCurrentUser } from "../lib/session.ts";
+import { sessionState } from "../lib/session.ts";
 
 const { t } = useAdminI18n();
-const me = ref<UserDTO | null>(null);
+const currentUser = computed(() => sessionState.user);
 const users = ref<UserDTO[]>([]);
 const loading = ref(true);
 const errorMsg = ref("");
@@ -32,8 +31,7 @@ async function loadData() {
   loading.value = true;
   errorMsg.value = "";
   try {
-    const [currentUser, listRes] = await Promise.all([ensureCurrentUser(), apiClient.listUsers()]);
-    me.value = currentUser;
+    const listRes = await apiClient.listUsers();
     users.value = listRes.items;
   } catch (err) {
     errorMsg.value = err instanceof ApiClientError ? err.message : t("adminUsers.loadFailed");
@@ -107,8 +105,7 @@ async function handleDelete(user: UserDTO) {
 </script>
 
 <template>
-  <AdminShell v-if="me" :user="me" :title="t('adminUsers.title')">
-    <div class="space-y-6">
+  <div class="space-y-6">
       <p v-if="errorMsg" class="rounded-[var(--rin-radius-md)] border border-[var(--rin-danger)]/30 bg-[var(--rin-danger)]/10 px-4 py-2 text-xs text-[var(--rin-danger)]">
         {{ errorMsg }}
       </p>
@@ -178,7 +175,7 @@ async function handleDelete(user: UserDTO) {
               <RinButton
                 variant="ghost"
                 size="sm"
-                :disabled="u.id === me.id"
+                :disabled="u.id === currentUser?.id"
                 :title="t('common.delete')"
                 @click="handleDelete(u)"
               >
@@ -189,5 +186,4 @@ async function handleDelete(user: UserDTO) {
         </div>
       </RinCard>
     </div>
-  </AdminShell>
 </template>

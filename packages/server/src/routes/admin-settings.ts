@@ -7,18 +7,19 @@ import {
   UpdateThemeSchema,
 } from "@rin/contracts";
 import {
-  bumpCacheEpoch,
-  DirectDataProvider,
+  parseSiteSettingsRows,
   readSetting,
   resolveModuleStates,
   SETTING_KEYS,
-  upsertSiteSetting,
+  type SiteSettingBatchEntry,
+  upsertSiteSettingsWithEpochBump,
 } from "@rin/core";
 import { resolveThemeSettings } from "@rin/theme-sdk";
 import { Hono } from "hono";
 import type { ServerEnv } from "../env.ts";
 import { AppError, errorPayload } from "../errors.ts";
 import { requirePermission } from "../middleware/auth.ts";
+import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
 import type { StoredGitHubOAuthConfig } from "./oauth.ts";
 
 export interface StoredStorageConfig {
@@ -51,6 +52,51 @@ export interface StoredFriendsConfig {
   autoAccept: boolean;
 }
 
+const DEFAULT_OAUTH_GITHUB: StoredGitHubOAuthConfig = {
+  enabled: false,
+  clientId: "",
+  clientSecret: "",
+};
+
+const DEFAULT_STORAGE_S3: StoredStorageConfig = {
+  s3Endpoint: "",
+  s3Bucket: "",
+  s3Region: "auto",
+  s3AccessHost: "",
+  s3AccessKeyId: "",
+  s3ForcePathStyle: false,
+  s3SecretAccessKey: "",
+};
+
+const DEFAULT_AI_CONFIG: StoredAiConfig = {
+  apiUrl: "https://api.openai.com/v1",
+  model: "gpt-4o-mini",
+  prompt: "Summarize the following article concisely in the same language.",
+  apiKey: "",
+};
+
+const DEFAULT_WEBHOOK_CONFIG: StoredWebhookConfig = {
+  url: "",
+  secret: "",
+};
+
+const DEFAULT_COMMENTS_CONFIG: StoredCommentsConfig = {
+  requireApproval: false,
+};
+
+const DEFAULT_FRIENDS_CONFIG: StoredFriendsConfig = {
+  autoAccept: false,
+};
+
+function safeJsonParse<T>(raw: string | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
 function validateOriginUrl(raw: string): string {
   try {
     const parsed = new URL(raw);
@@ -63,48 +109,58 @@ function validateOriginUrl(raw: string): string {
   }
 }
 
+interface RawSettingRow {
+  key: string;
+  value_json: string;
+  is_public?: number;
+}
+
 export function createAdminSettingsRoutes(themes: readonly ThemeMetadata[] = []) {
   const app = new Hono<ServerEnv>();
 
   app.get("/settings", requirePermission("site:manage"), async (c) => {
-    const db = c.get("db");
-    const provider = new DirectDataProvider(db);
-    const site = await provider.getSiteContext();
+    const rawDb = c.get("rawDb");
+    const timing = c.get("timing");
 
-    const [corsOrigins, oauthGithub, storage, ai, webhook, commentsCfg, friendsCfg] =
-      await Promise.all([
-        readSetting<string[]>(db, SETTING_KEYS.ADMIN_CORS_ORIGINS, []),
-        readSetting<StoredGitHubOAuthConfig>(db, SETTING_KEYS.OAUTH_GITHUB, {
-          enabled: false,
-          clientId: "",
-          clientSecret: "",
-        }),
-        readSetting<StoredStorageConfig>(db, SETTING_KEYS.STORAGE_S3, {
-          s3Endpoint: "",
-          s3Bucket: "",
-          s3Region: "auto",
-          s3AccessHost: "",
-          s3AccessKeyId: "",
-          s3ForcePathStyle: false,
-          s3SecretAccessKey: "",
-        }),
-        readSetting<StoredAiConfig>(db, SETTING_KEYS.AI_CONFIG, {
-          apiUrl: "https://api.openai.com/v1",
-          model: "gpt-4o-mini",
-          prompt: "Summarize the following article concisely in the same language.",
-          apiKey: "",
-        }),
-        readSetting<StoredWebhookConfig>(db, SETTING_KEYS.WEBHOOK_CONFIG, {
-          url: "",
-          secret: "",
-        }),
-        readSetting<StoredCommentsConfig>(db, SETTING_KEYS.COMMENTS_CONFIG, {
-          requireApproval: false,
-        }),
-        readSetting<StoredFriendsConfig>(db, SETTING_KEYS.FRIENDS_CONFIG, {
-          autoAccept: false,
-        }),
-      ]);
+    const rows = await timing.time("settings_read", async () => {
+      const res = await rawDb
+        .prepare("SELECT key, value_json, is_public FROM site_settings")
+        .all<RawSettingRow>();
+      return res.results ?? [];
+    });
+
+    const publicRows: Array<{ key: string; valueJson: string }> = [];
+    const byKey = new Map<string, string>();
+    for (const row of rows) {
+      byKey.set(row.key, row.value_json);
+      if (row.is_public) {
+        publicRows.push({ key: row.key, valueJson: row.value_json });
+      }
+    }
+
+    const site = parseSiteSettingsRows(publicRows);
+    const corsOrigins = safeJsonParse<string[]>(byKey.get(SETTING_KEYS.ADMIN_CORS_ORIGINS), []);
+    const oauthGithub = safeJsonParse<StoredGitHubOAuthConfig>(
+      byKey.get(SETTING_KEYS.OAUTH_GITHUB),
+      DEFAULT_OAUTH_GITHUB,
+    );
+    const storage = safeJsonParse<StoredStorageConfig>(
+      byKey.get(SETTING_KEYS.STORAGE_S3),
+      DEFAULT_STORAGE_S3,
+    );
+    const ai = safeJsonParse<StoredAiConfig>(byKey.get(SETTING_KEYS.AI_CONFIG), DEFAULT_AI_CONFIG);
+    const webhook = safeJsonParse<StoredWebhookConfig>(
+      byKey.get(SETTING_KEYS.WEBHOOK_CONFIG),
+      DEFAULT_WEBHOOK_CONFIG,
+    );
+    const commentsCfg = safeJsonParse<StoredCommentsConfig>(
+      byKey.get(SETTING_KEYS.COMMENTS_CONFIG),
+      DEFAULT_COMMENTS_CONFIG,
+    );
+    const friendsCfg = safeJsonParse<StoredFriendsConfig>(
+      byKey.get(SETTING_KEYS.FRIENDS_CONFIG),
+      DEFAULT_FRIENDS_CONFIG,
+    );
 
     const activeTheme = themes.find((t) => t.id === site.activeThemeId) ?? themes[0];
     const resolvedThemeSettings = activeTheme
@@ -167,75 +223,98 @@ export function createAdminSettingsRoutes(themes: readonly ThemeMetadata[] = [])
       }
     }),
     async (c) => {
-      const db = c.get("db");
+      const rawDb = c.get("rawDb");
+      const timing = c.get("timing");
       const input = c.req.valid("json");
 
+      const keysToRead: string[] = [];
+      if (input.oauth?.github && !input.oauth.github.clientSecret?.trim()) {
+        keysToRead.push(SETTING_KEYS.OAUTH_GITHUB);
+      }
+      if (input.storage && !input.storage.s3SecretAccessKey?.trim()) {
+        keysToRead.push(SETTING_KEYS.STORAGE_S3);
+      }
+      if (input.ai && !input.ai.apiKey?.trim()) {
+        keysToRead.push(SETTING_KEYS.AI_CONFIG);
+      }
+      if (input.webhook && !input.webhook.secret?.trim()) {
+        keysToRead.push(SETTING_KEYS.WEBHOOK_CONFIG);
+      }
+
+      const existingMap = new Map<string, string>();
+      if (keysToRead.length > 0) {
+        const rows = await timing.time("settings_read", async () => {
+          const placeholders = keysToRead.map(() => "?").join(", ");
+          const res = await rawDb
+            .prepare(`SELECT key, value_json FROM site_settings WHERE key IN (${placeholders})`)
+            .bind(...keysToRead)
+            .all<RawSettingRow>();
+          return res.results ?? [];
+        });
+        for (const row of rows) {
+          existingMap.set(row.key, row.value_json);
+        }
+      }
+
+      const updates: SiteSettingBatchEntry[] = [];
+
       if (input.siteName !== undefined) {
-        await upsertSiteSetting(db, SETTING_KEYS.SITE_NAME, input.siteName, true);
+        updates.push({ key: SETTING_KEYS.SITE_NAME, value: input.siteName, isPublic: true });
       }
       if (input.siteDescription !== undefined) {
-        await upsertSiteSetting(db, SETTING_KEYS.SITE_DESCRIPTION, input.siteDescription, true);
+        updates.push({
+          key: SETTING_KEYS.SITE_DESCRIPTION,
+          value: input.siteDescription,
+          isPublic: true,
+        });
       }
       if (input.siteAvatar !== undefined) {
-        await upsertSiteSetting(db, SETTING_KEYS.SITE_AVATAR, input.siteAvatar, true);
+        updates.push({ key: SETTING_KEYS.SITE_AVATAR, value: input.siteAvatar, isPublic: true });
       }
       if (input.pageSize !== undefined) {
-        await upsertSiteSetting(db, SETTING_KEYS.SITE_PAGE_SIZE, input.pageSize, true);
+        updates.push({ key: SETTING_KEYS.SITE_PAGE_SIZE, value: input.pageSize, isPublic: true });
       }
       if (input.i18n !== undefined) {
         const enabled = input.i18n.enabledLocales.includes(input.i18n.defaultLocale)
           ? input.i18n.enabledLocales
           : [input.i18n.defaultLocale, ...input.i18n.enabledLocales];
-        await upsertSiteSetting(
-          db,
-          SETTING_KEYS.I18N_CONFIG,
-          { ...input.i18n, enabledLocales: enabled },
-          true,
-        );
+        updates.push({
+          key: SETTING_KEYS.I18N_CONFIG,
+          value: { ...input.i18n, enabledLocales: enabled },
+          isPublic: true,
+        });
       }
       if (input.corsOrigins !== undefined) {
         const normalized = [...new Set(input.corsOrigins.map(validateOriginUrl))];
-        await upsertSiteSetting(db, SETTING_KEYS.ADMIN_CORS_ORIGINS, normalized, false);
+        updates.push({ key: SETTING_KEYS.ADMIN_CORS_ORIGINS, value: normalized, isPublic: false });
       }
 
       if (input.oauth?.github) {
-        const prev = await readSetting<StoredGitHubOAuthConfig>(db, SETTING_KEYS.OAUTH_GITHUB, {
-          enabled: false,
-          clientId: "",
-          clientSecret: "",
-        });
-        const nextSecret = input.oauth.github.clientSecret?.trim()
-          ? input.oauth.github.clientSecret.trim()
-          : prev.clientSecret;
-        await upsertSiteSetting(
-          db,
-          SETTING_KEYS.OAUTH_GITHUB,
-          {
+        const prev = safeJsonParse<StoredGitHubOAuthConfig>(
+          existingMap.get(SETTING_KEYS.OAUTH_GITHUB),
+          DEFAULT_OAUTH_GITHUB,
+        );
+        const nextSecret = input.oauth.github.clientSecret?.trim() || prev.clientSecret;
+        updates.push({
+          key: SETTING_KEYS.OAUTH_GITHUB,
+          value: {
             enabled: input.oauth.github.enabled,
             clientId: input.oauth.github.clientId,
             clientSecret: nextSecret,
           },
-          false,
-        );
+          isPublic: false,
+        });
       }
 
       if (input.storage) {
-        const prev = await readSetting<StoredStorageConfig>(db, SETTING_KEYS.STORAGE_S3, {
-          s3Endpoint: "",
-          s3Bucket: "",
-          s3Region: "auto",
-          s3AccessHost: "",
-          s3AccessKeyId: "",
-          s3ForcePathStyle: false,
-          s3SecretAccessKey: "",
-        });
-        const nextSecret = input.storage.s3SecretAccessKey?.trim()
-          ? input.storage.s3SecretAccessKey.trim()
-          : prev.s3SecretAccessKey;
-        await upsertSiteSetting(
-          db,
-          SETTING_KEYS.STORAGE_S3,
-          {
+        const prev = safeJsonParse<StoredStorageConfig>(
+          existingMap.get(SETTING_KEYS.STORAGE_S3),
+          DEFAULT_STORAGE_S3,
+        );
+        const nextSecret = input.storage.s3SecretAccessKey?.trim() || prev.s3SecretAccessKey;
+        updates.push({
+          key: SETTING_KEYS.STORAGE_S3,
+          value: {
             s3Endpoint: input.storage.s3Endpoint,
             s3Bucket: input.storage.s3Bucket,
             s3Region: input.storage.s3Region,
@@ -244,54 +323,59 @@ export function createAdminSettingsRoutes(themes: readonly ThemeMetadata[] = [])
             s3ForcePathStyle: Boolean(input.storage.s3ForcePathStyle),
             s3SecretAccessKey: nextSecret,
           },
-          false,
-        );
+          isPublic: false,
+        });
       }
 
       if (input.ai) {
-        const prev = await readSetting<StoredAiConfig>(db, SETTING_KEYS.AI_CONFIG, {
-          apiUrl: "https://api.openai.com/v1",
-          model: "gpt-4o-mini",
-          prompt: "Summarize the following article concisely in the same language.",
-          apiKey: "",
-        });
-        const nextKey = input.ai.apiKey?.trim() ? input.ai.apiKey.trim() : prev.apiKey;
-        await upsertSiteSetting(
-          db,
-          SETTING_KEYS.AI_CONFIG,
-          {
+        const prev = safeJsonParse<StoredAiConfig>(
+          existingMap.get(SETTING_KEYS.AI_CONFIG),
+          DEFAULT_AI_CONFIG,
+        );
+        const nextKey = input.ai.apiKey?.trim() || prev.apiKey;
+        updates.push({
+          key: SETTING_KEYS.AI_CONFIG,
+          value: {
             apiUrl: input.ai.apiUrl,
             model: input.ai.model,
             prompt: input.ai.prompt,
             apiKey: nextKey,
           },
-          false,
-        );
+          isPublic: false,
+        });
       }
 
       if (input.webhook) {
-        const prev = await readSetting<StoredWebhookConfig>(db, SETTING_KEYS.WEBHOOK_CONFIG, {
-          url: "",
-          secret: "",
-        });
-        const nextSecret = input.webhook.secret?.trim() ? input.webhook.secret.trim() : prev.secret;
-        await upsertSiteSetting(
-          db,
-          SETTING_KEYS.WEBHOOK_CONFIG,
-          { url: input.webhook.url, secret: nextSecret },
-          false,
+        const prev = safeJsonParse<StoredWebhookConfig>(
+          existingMap.get(SETTING_KEYS.WEBHOOK_CONFIG),
+          DEFAULT_WEBHOOK_CONFIG,
         );
+        const nextSecret = input.webhook.secret?.trim() || prev.secret;
+        updates.push({
+          key: SETTING_KEYS.WEBHOOK_CONFIG,
+          value: { url: input.webhook.url, secret: nextSecret },
+          isPublic: false,
+        });
       }
 
       if (input.comments) {
-        await upsertSiteSetting(db, SETTING_KEYS.COMMENTS_CONFIG, input.comments, false);
+        updates.push({ key: SETTING_KEYS.COMMENTS_CONFIG, value: input.comments, isPublic: false });
       }
 
       if (input.friends) {
-        await upsertSiteSetting(db, SETTING_KEYS.FRIENDS_CONFIG, input.friends, false);
+        updates.push({ key: SETTING_KEYS.FRIENDS_CONFIG, value: input.friends, isPublic: false });
       }
 
-      const cacheEpoch = await bumpCacheEpoch(db);
+      const cacheEpoch = await timing.time(
+        "settings_write",
+        () => upsertSiteSettingsWithEpochBump(rawDb, updates),
+        `${updates.length} keys`,
+      );
+
+      if (input.corsOrigins !== undefined) {
+        invalidateCorsOriginsCache();
+      }
+
       return c.json({ ok: true, cacheEpoch });
     },
   );
@@ -309,15 +393,19 @@ export function createAdminSettingsRoutes(themes: readonly ThemeMetadata[] = [])
     }),
     async (c) => {
       const db = c.get("db");
+      const rawDb = c.get("rawDb");
+      const timing = c.get("timing");
       const input = c.req.valid("json");
-      const existing = await readSetting<Record<string, boolean>>(
-        db,
-        SETTING_KEYS.MODULES_STATES,
-        {},
+
+      const existing = await timing.time("modules_read", () =>
+        readSetting<Record<string, boolean>>(db, SETTING_KEYS.MODULES_STATES, {}),
       );
       const merged = resolveModuleStates({ ...existing, ...input.modules });
-      await upsertSiteSetting(db, SETTING_KEYS.MODULES_STATES, merged, true);
-      const cacheEpoch = await bumpCacheEpoch(db);
+      const cacheEpoch = await timing.time("modules_write", () =>
+        upsertSiteSettingsWithEpochBump(rawDb, [
+          { key: SETTING_KEYS.MODULES_STATES, value: merged, isPublic: true },
+        ]),
+      );
       return c.json({ ok: true, modules: merged, cacheEpoch });
     },
   );
@@ -334,7 +422,8 @@ export function createAdminSettingsRoutes(themes: readonly ThemeMetadata[] = [])
       }
     }),
     async (c) => {
-      const db = c.get("db");
+      const rawDb = c.get("rawDb");
+      const timing = c.get("timing");
       const input = c.req.valid("json");
       const matched = themes.find((t) => t.id === input.activeThemeId);
       if (!matched) {
@@ -342,14 +431,16 @@ export function createAdminSettingsRoutes(themes: readonly ThemeMetadata[] = [])
       }
 
       const sanitized = resolveThemeSettings(matched.settingsSchema, input.themeSettings);
-      await upsertSiteSetting(db, SETTING_KEYS.THEME_ACTIVE, matched.id, true);
-      await upsertSiteSetting(
-        db,
-        `${SETTING_KEYS.THEME_SETTINGS_PREFIX}${matched.id}`,
-        sanitized,
-        true,
+      const cacheEpoch = await timing.time("theme_write", () =>
+        upsertSiteSettingsWithEpochBump(rawDb, [
+          { key: SETTING_KEYS.THEME_ACTIVE, value: matched.id, isPublic: true },
+          {
+            key: `${SETTING_KEYS.THEME_SETTINGS_PREFIX}${matched.id}`,
+            value: sanitized,
+            isPublic: true,
+          },
+        ]),
       );
-      const cacheEpoch = await bumpCacheEpoch(db);
 
       return c.json({
         ok: true,

@@ -61,8 +61,10 @@ export function createSearchRoutes() {
 
     if (ftsQuery) {
       try {
-        const res = await c.env.DB.prepare(
-          `SELECT
+        const res = await c
+          .get("rawDb")
+          .prepare(
+            `SELECT
              e.id AS entry_id,
              e.slug AS slug,
              e.type AS type,
@@ -80,7 +82,7 @@ export function createSearchRoutes() {
              AND e.listed = 1
            ORDER BY (CASE WHEN tr.locale = ? THEN 0 ELSE 1 END), bm25(entries_fts)
            LIMIT 30`,
-        )
+          )
           .bind(ftsQuery, locale)
           .all<SearchSqlRow>();
         rows = res.results ?? [];
@@ -92,8 +94,10 @@ export function createSearchRoutes() {
     // Fallback LIKE query for single-character CJK or punctuation-heavy terms
     if (rows.length === 0) {
       const likePattern = `%${rawQuery.replace(/[%_\\]/g, "\\$&")}%`;
-      const res = await c.env.DB.prepare(
-        `SELECT
+      const res = await c
+        .get("rawDb")
+        .prepare(
+          `SELECT
            e.id AS entry_id,
            e.slug AS slug,
            e.type AS type,
@@ -109,7 +113,7 @@ export function createSearchRoutes() {
            AND (tr.title LIKE ? ESCAPE '\\' OR tr.summary LIKE ? ESCAPE '\\' OR tr.plain_text LIKE ? ESCAPE '\\')
          ORDER BY (CASE WHEN tr.locale = ? THEN 0 ELSE 1 END), e.published_at DESC
          LIMIT 30`,
-      )
+        )
         .bind(likePattern, likePattern, likePattern, locale)
         .all<SearchSqlRow>();
       rows = res.results ?? [];

@@ -1,20 +1,12 @@
 <script setup lang="ts">
-import {
-  BUILTIN_FEATURE_MANIFESTS,
-  type FeatureId,
-  type ModuleStateMap,
-  type UserDTO,
-} from "@rin/contracts";
+import { BUILTIN_FEATURE_MANIFESTS, type FeatureId, type ModuleStateMap } from "@rin/contracts";
 import type { TranslationKey } from "@rin/i18n";
 import { RinBadge, RinButton, RinCard } from "@rin/ui";
 import { onMounted, ref } from "vue";
-import AdminShell from "../components/AdminShell.vue";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
-import { ensureCurrentUser } from "../lib/session.ts";
 
 const { t } = useAdminI18n();
-const me = ref<UserDTO | null>(null);
 const modules = ref<ModuleStateMap | null>(null);
 const saving = ref(false);
 const message = ref("");
@@ -26,11 +18,7 @@ function getModuleLabel(id: string, fallback: string): string {
 }
 
 onMounted(async () => {
-  const [currentUser, settingsRes] = await Promise.all([
-    ensureCurrentUser(),
-    apiClient.getAdminSettings(),
-  ]);
-  me.value = currentUser;
+  const settingsRes = await apiClient.getAdminSettings();
   modules.value = { ...settingsRes.modules };
 });
 
@@ -50,8 +38,7 @@ async function toggleModule(id: FeatureId) {
 </script>
 
 <template>
-  <AdminShell v-if="me" :user="me" :title="t('adminModules.title')">
-    <div class="space-y-4">
+  <div class="space-y-4">
       <p v-if="message" class="rounded-[var(--rin-radius-md)] border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-600 dark:text-emerald-400">
         {{ message }}
       </p>
@@ -78,5 +65,4 @@ async function toggleModule(id: FeatureId) {
         </RinCard>
       </div>
     </div>
-  </AdminShell>
 </template>

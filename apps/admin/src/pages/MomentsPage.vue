@@ -5,7 +5,6 @@ import {
   type MomentTranslationsMap,
   SUPPORTED_LOCALES,
   type SupportedLocale,
-  type UserDTO,
 } from "@rin/contracts";
 import {
   RinBadge,
@@ -18,11 +17,9 @@ import {
 } from "@rin/ui";
 import { Languages, Pencil, Plus, Send, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
-import AdminShell from "../components/AdminShell.vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { compileMarkdownInBrowser } from "../lib/markdown-renderer.ts";
-import { ensureCurrentUser } from "../lib/session.ts";
 
 interface MomentLocaleDraft {
   locale: SupportedLocale;
@@ -30,7 +27,6 @@ interface MomentLocaleDraft {
 }
 
 const { t } = useAdminI18n();
-const me = ref<UserDTO | null>(null);
 const items = ref<MomentDTO[]>([]);
 const loading = ref(true);
 const saving = ref(false);
@@ -104,11 +100,7 @@ function resetForm() {
 
 onMounted(async () => {
   try {
-    const [currentUser, bootstrap] = await Promise.all([
-      ensureCurrentUser(),
-      apiClient.getSiteBootstrap(),
-    ]);
-    me.value = currentUser;
+    const bootstrap = await apiClient.getSiteBootstrap();
     defaultLocale.value = bootstrap.site.i18n.defaultLocale;
     enabledLocales.value = bootstrap.site.i18n.enabledLocales;
     resetForm();
@@ -246,8 +238,7 @@ function getMomentLocales(m: MomentDTO): SupportedLocale[] {
 </script>
 
 <template>
-  <AdminShell v-if="me" :user="me" :title="t('adminMoments.title')">
-    <div class="space-y-6">
+  <div class="space-y-6">
       <RinCard variant="elevated" padding="md">
         <form class="space-y-3" @submit.prevent="submit">
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -371,5 +362,4 @@ function getMomentLocales(m: MomentDTO): SupportedLocale[] {
         </RinCard>
       </div>
     </div>
-  </AdminShell>
 </template>

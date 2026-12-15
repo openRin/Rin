@@ -4,9 +4,21 @@ import { eq } from "drizzle-orm";
 import type { MiddlewareHandler } from "hono";
 import type { ServerEnv } from "../env.ts";
 
+const CORS_CACHE_TTL_MS = 30_000;
+let corsCache: { origins: string[]; expiresAt: number } | null = null;
+
+export function invalidateCorsOriginsCache(): void {
+  corsCache = null;
+}
+
 async function getAllowedOrigins(
   c: Parameters<MiddlewareHandler<ServerEnv>>[0],
-): Promise<string[]> {
+): Promise<{ origins: string[]; cacheHit: boolean }> {
+  const now = Date.now();
+  if (corsCache && corsCache.expiresAt > now) {
+    return { origins: corsCache.origins, cacheHit: true };
+  }
+
   try {
     const db = c.get("db");
     const rows = await db
@@ -15,30 +27,34 @@ async function getAllowedOrigins(
       .where(eq(siteSettings.key, SETTING_KEYS.ADMIN_CORS_ORIGINS))
       .limit(1);
 
-    if (!rows[0]?.valueJson) {
-      return [];
-    }
-    const parsed = JSON.parse(rows[0].valueJson);
-    return Array.isArray(parsed)
+    const parsed = rows[0]?.valueJson ? JSON.parse(rows[0].valueJson) : [];
+    const origins = Array.isArray(parsed)
       ? parsed.filter((item): item is string => typeof item === "string")
       : [];
+    corsCache = { origins, expiresAt: now + CORS_CACHE_TTL_MS };
+    return { origins, cacheHit: false };
   } catch {
-    return [];
+    return { origins: [], cacheHit: false };
   }
 }
 
 export const dynamicCorsMiddleware: MiddlewareHandler<ServerEnv> = async (c, next) => {
+  const endTiming = c.get("timing")?.start("cors");
   const origin = c.req.header("Origin");
   if (!origin) {
+    endTiming?.("no-origin");
     return next();
   }
 
   const requestOrigin = new URL(c.req.url).origin;
   let allowed = origin === requestOrigin;
+  let corsDesc = "same-origin";
   if (!allowed) {
-    const configured = await getAllowedOrigins(c);
-    allowed = configured.includes(origin);
+    const { origins, cacheHit } = await getAllowedOrigins(c);
+    allowed = origins.includes(origin);
+    corsDesc = cacheHit ? "cache-hit" : "origin-db";
   }
+  endTiming?.(corsDesc);
 
   if (c.req.method === "OPTIONS") {
     if (!allowed) {
@@ -51,6 +67,7 @@ export const dynamicCorsMiddleware: MiddlewareHandler<ServerEnv> = async (c, nex
         "Access-Control-Allow-Credentials": "true",
         "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
         "Access-Control-Allow-Headers": "Content-Type, Authorization",
+        "Access-Control-Expose-Headers": "Server-Timing",
         "Access-Control-Max-Age": "86400",
         Vary: "Origin",
       },
@@ -62,6 +79,7 @@ export const dynamicCorsMiddleware: MiddlewareHandler<ServerEnv> = async (c, nex
   if (allowed) {
     c.header("Access-Control-Allow-Origin", origin);
     c.header("Access-Control-Allow-Credentials", "true");
+    c.header("Access-Control-Expose-Headers", "Server-Timing");
     c.header("Vary", "Origin");
   }
 };

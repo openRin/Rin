@@ -2,7 +2,8 @@ import { DirectDataProvider, getReadSession } from "@rin/core";
 import { createDb } from "@rin/db";
 import { buildLocalizedPath } from "@rin/i18n";
 import { Hono } from "hono";
-import type { RinEnv } from "../env.ts";
+import type { RinEnv, ServerEnv } from "../env.ts";
+import { serverTimingMiddleware } from "../timing.ts";
 import { registerFeedRoutes } from "./feeds.ts";
 
 const SAFE_BLOB_MIME_TYPES = new Set([
@@ -23,7 +24,8 @@ function escapeXml(value: string): string {
 }
 
 export function createPublicMetaApp() {
-  const app = new Hono<{ Bindings: RinEnv }>();
+  const app = new Hono<ServerEnv>();
+  app.use("*", serverTimingMiddleware);
 
   registerFeedRoutes(app);
 
@@ -54,7 +56,7 @@ export function createPublicMetaApp() {
   app.get("/sitemap.xml", async (c) => {
     const origin = new URL(c.req.url).origin;
     const provider = new DirectDataProvider(
-      createDb(getReadSession(c.env.DB) as unknown as D1Database),
+      createDb(getReadSession(c.get("rawDb")) as unknown as D1Database),
     );
     const site = await provider.getSiteContext();
     const defaultLocale = site.i18n.defaultLocale;

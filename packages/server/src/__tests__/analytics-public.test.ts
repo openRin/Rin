@@ -28,7 +28,9 @@ function setupTestDb() {
     )
     .run(now, now);
   sqlite
-    .prepare("INSERT INTO site_settings (key, value_json, updated_at) VALUES ('modules', ?, ?)")
+    .prepare(
+      "INSERT INTO site_settings (key, value_json, updated_at) VALUES ('modules.states', ?, ?)",
+    )
     .run(JSON.stringify({ analytics: true }), now);
 
   const d1 = createSqliteD1Mock(sqlite);
@@ -107,7 +109,7 @@ describe("@rin/server/analytics lightweight Hono sub-app", () => {
     const app = createPublicAnalyticsApp();
     const { sqlite, env } = setupTestDb();
     sqlite
-      .prepare("UPDATE site_settings SET value_json = ? WHERE key = 'modules'")
+      .prepare("UPDATE site_settings SET value_json = ? WHERE key = 'modules.states'")
       .run(JSON.stringify({ analytics: false }));
 
     const res = await app.fetch(

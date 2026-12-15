@@ -1,23 +1,19 @@
 <script setup lang="ts">
-import type { MediaAssetDTO, UserDTO } from "@rin/contracts";
+import type { MediaAssetDTO } from "@rin/contracts";
 import { RinBadge, RinButton, RinCard, RinEmptyState } from "@rin/ui";
 import { Copy, Trash2, UploadCloud } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
-import AdminShell from "../components/AdminShell.vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
-import { ensureCurrentUser } from "../lib/session.ts";
 
 const { t } = useAdminI18n();
-const me = ref<UserDTO | null>(null);
 const assets = ref<MediaAssetDTO[]>([]);
 const fileInput = ref<HTMLInputElement | null>(null);
 const uploading = ref(false);
 const errorMsg = ref("");
 
 async function loadMedia() {
-  const [currentUser, mediaRes] = await Promise.all([ensureCurrentUser(), apiClient.listMedia()]);
-  me.value = currentUser;
+  const mediaRes = await apiClient.listMedia();
   assets.value = mediaRes.items;
 }
 
@@ -50,8 +46,7 @@ async function handleDelete(id: number) {
 </script>
 
 <template>
-  <AdminShell v-if="me" :user="me" :title="t('adminMedia.title')">
-    <div class="space-y-6">
+  <div class="space-y-6">
       <RinCard
         variant="flat"
         padding="lg"
@@ -102,5 +97,4 @@ async function handleDelete(id: number) {
         </RinCard>
       </div>
     </div>
-  </AdminShell>
 </template>

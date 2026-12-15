@@ -2,8 +2,8 @@ import type { PublicSiteConfig, SupportedLocale } from "@rin/contracts";
 import { createPublicCacheHeaders, DirectDataProvider, getReadSession } from "@rin/core";
 import { createDb } from "@rin/db";
 import { buildLocalizedPath, normalizeLocaleTag } from "@rin/i18n";
-import type { Hono } from "hono";
-import type { RinEnv } from "../env.ts";
+import type { Context, Hono } from "hono";
+import type { ServerEnv } from "../env.ts";
 
 function escapeXml(value: string): string {
   return value
@@ -38,15 +38,13 @@ async function resolveLocaleAndSite(
   return { provider, site, locale: normalized };
 }
 
-export function registerFeedRoutes(app: Hono<{ Bindings: RinEnv }>): void {
-  const handleRss = async (c: {
-    req: { url: string; param: (k: string) => string | undefined };
-    env: RinEnv;
-    body: (data: string, status: number, headers: Record<string, string>) => Response;
-    text: (data: string, status: number) => Response;
-  }) => {
+export function registerFeedRoutes(app: Hono<ServerEnv>): void {
+  const handleRss = async (c: Context<ServerEnv>) => {
     const origin = new URL(c.req.url).origin;
-    const { provider, site, locale } = await resolveLocaleAndSite(c.env.DB, c.req.param("locale"));
+    const { provider, site, locale } = await resolveLocaleAndSite(
+      c.get("rawDb"),
+      c.req.param("locale"),
+    );
     if (!locale) {
       return c.text("Not Found", 404);
     }
@@ -95,14 +93,12 @@ export function registerFeedRoutes(app: Hono<{ Bindings: RinEnv }>): void {
     });
   };
 
-  const handleAtom = async (c: {
-    req: { url: string; param: (k: string) => string | undefined };
-    env: RinEnv;
-    body: (data: string, status: number, headers: Record<string, string>) => Response;
-    text: (data: string, status: number) => Response;
-  }) => {
+  const handleAtom = async (c: Context<ServerEnv>) => {
     const origin = new URL(c.req.url).origin;
-    const { provider, site, locale } = await resolveLocaleAndSite(c.env.DB, c.req.param("locale"));
+    const { provider, site, locale } = await resolveLocaleAndSite(
+      c.get("rawDb"),
+      c.req.param("locale"),
+    );
     if (!locale) {
       return c.text("Not Found", 404);
     }
@@ -152,14 +148,12 @@ export function registerFeedRoutes(app: Hono<{ Bindings: RinEnv }>): void {
     });
   };
 
-  const handleJsonFeed = async (c: {
-    req: { url: string; param: (k: string) => string | undefined };
-    env: RinEnv;
-    body: (data: string, status: number, headers: Record<string, string>) => Response;
-    text: (data: string, status: number) => Response;
-  }) => {
+  const handleJsonFeed = async (c: Context<ServerEnv>) => {
     const origin = new URL(c.req.url).origin;
-    const { provider, site, locale } = await resolveLocaleAndSite(c.env.DB, c.req.param("locale"));
+    const { provider, site, locale } = await resolveLocaleAndSite(
+      c.get("rawDb"),
+      c.req.param("locale"),
+    );
     if (!locale) {
       return c.text("Not Found", 404);
     }

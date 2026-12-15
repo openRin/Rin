@@ -6,7 +6,6 @@ import {
   SUPPORTED_LOCALES,
   type SupportedLocale,
   type UpsertTranslationInput,
-  type UserDTO,
 } from "@rin/contracts";
 import type { CompiledMarkdownResult } from "@rin/markdown/browser";
 import {
@@ -21,12 +20,10 @@ import {
 import { Languages, Plus, Save, Sparkles, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import AdminShell from "../components/AdminShell.vue";
 import MarkdownEditor from "../components/MarkdownEditor.vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { compileMarkdownInBrowser } from "../lib/markdown-renderer.ts";
-import { ensureCurrentUser } from "../lib/session.ts";
 
 interface EditableTranslation {
   locale: SupportedLocale;
@@ -48,7 +45,6 @@ const entryId = computed(() => {
   return Number.isFinite(num) ? num : null;
 });
 
-const me = ref<UserDTO | null>(null);
 const enabledLocales = ref<SupportedLocale[]>([...SUPPORTED_LOCALES]);
 const activeLocale = ref<SupportedLocale>("zh-CN");
 
@@ -116,11 +112,7 @@ const statusBadgeLabel = computed(() => {
 
 onMounted(async () => {
   try {
-    const [currentUser, bootstrap] = await Promise.all([
-      ensureCurrentUser(),
-      apiClient.getSiteBootstrap(),
-    ]);
-    me.value = currentUser;
+    const bootstrap = await apiClient.getSiteBootstrap();
     enabledLocales.value = bootstrap.site.i18n.enabledLocales;
     syncTranslateTarget();
 
@@ -327,11 +319,7 @@ async function translateCurrentEntry() {
 </script>
 
 <template>
-  <AdminShell
-    v-if="me"
-    :user="me"
-    :title="entryId ? t('adminEditor.editEntry') : t('adminEditor.newEntry')"
-  >
+  <div>
     <div v-if="loading" class="text-xs text-[var(--rin-text-muted)]">{{ t("common.loading") }}</div>
     <div v-else class="space-y-5">
       <div class="flex flex-wrap items-center justify-between gap-3">
@@ -474,5 +462,5 @@ async function translateCurrentEntry() {
         />
       </template>
     </div>
-  </AdminShell>
+  </div>
 </template>

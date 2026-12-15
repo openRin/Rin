@@ -6,13 +6,15 @@ import { invalidateIsolateCaches } from "../lib/isolate-cache.ts";
 
 let apiRouter: Hono<{ Bindings: RinEnv }> | null = null;
 
-function getApiRouter(): Hono<{ Bindings: RinEnv }> {
+function getApiRouter(): { router: Hono<{ Bindings: RinEnv }>; bootMs: number } {
   if (!apiRouter) {
+    const t0 = performance.now();
     const root = new Hono<{ Bindings: RinEnv }>();
     root.route("/api", createApiApp({ themes: THEME_METADATA_LIST }));
     apiRouter = root;
+    return { router: apiRouter, bootMs: Math.round((performance.now() - t0) * 10) / 10 };
   }
-  return apiRouter;
+  return { router: apiRouter, bootMs: 0 };
 }
 
 export async function handleApiRequest(
@@ -20,7 +22,17 @@ export async function handleApiRequest(
   env: RinEnv,
   ctx?: ExecutionContext,
 ): Promise<Response> {
-  const res = await getApiRouter().fetch(request, env, ctx);
+  const { router, bootMs } = getApiRouter();
+  let res = await router.fetch(request, env, ctx);
+  if (bootMs > 0) {
+    const headers = new Headers(res.headers);
+    headers.append("Server-Timing", `api_boot;dur=${bootMs}`);
+    res = new Response(res.body, {
+      status: res.status,
+      statusText: res.statusText,
+      headers,
+    });
+  }
   const method = request.method;
   const { pathname } = new URL(request.url);
   const isNonMutatingPublicWrite =

@@ -24,6 +24,7 @@ function toUserDto(row: typeof users.$inferSelect): UserDTO {
 }
 
 export const resolveAuthMiddleware: MiddlewareHandler<ServerEnv> = async (c, next) => {
+  const endTiming = c.get("timing")?.start("auth");
   c.set("user", null);
   c.set("authMode", null);
   c.set("sessionId", null);
@@ -31,6 +32,7 @@ export const resolveAuthMiddleware: MiddlewareHandler<ServerEnv> = async (c, nex
   const db = c.get("db");
   const nowIso = new Date().toISOString();
   const authHeader = c.req.header("Authorization");
+  let authDesc = "anon";
 
   if (authHeader?.startsWith("Bearer ")) {
     const token = authHeader.slice(7).trim();
@@ -52,16 +54,18 @@ export const resolveAuthMiddleware: MiddlewareHandler<ServerEnv> = async (c, nex
       ) {
         c.set("user", toUserDto(hit.user));
         c.set("authMode", "pat");
+        authDesc = "pat";
         await db
           .update(apiTokens)
           .set({ lastUsedAt: nowIso })
           .where(eq(apiTokens.id, hit.token.id))
           .catch(() => {});
       }
+      endTiming?.(authDesc);
       return next();
     }
 
-    const secret = await getOrCreateSigningSecret(db, c.env.JWT_SECRET);
+    const secret = await getOrCreateSigningSecret(db, c.env.JWT_SECRET, c.env.DB);
     const payload = await verifyAccessToken(token, secret);
     if (payload) {
       const rows = await db
@@ -83,8 +87,10 @@ export const resolveAuthMiddleware: MiddlewareHandler<ServerEnv> = async (c, nex
         c.set("user", toUserDto(hit.user));
         c.set("authMode", "bearer");
         c.set("sessionId", hit.session.id);
+        authDesc = "bearer";
       }
     }
+    endTiming?.(authDesc);
     return next();
   }
 
@@ -109,9 +115,11 @@ export const resolveAuthMiddleware: MiddlewareHandler<ServerEnv> = async (c, nex
       c.set("user", toUserDto(hit.user));
       c.set("authMode", "cookie");
       c.set("sessionId", hit.session.id);
+      authDesc = "cookie";
     }
   }
 
+  endTiming?.(authDesc);
   return next();
 };
 

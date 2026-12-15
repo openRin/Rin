@@ -4,6 +4,7 @@ import { addToHll, estimateHllCount } from "@rin/core/hll";
 import { type Context, Hono } from "hono";
 import type { ServerEnv } from "../env.ts";
 import { AppError, errorPayload, handleAppError } from "../errors.ts";
+import { serverTimingMiddleware } from "../timing.ts";
 
 interface SettingRow {
   value_json: string;
@@ -59,14 +60,17 @@ export function createPublicAnalyticsRoutes() {
       throw new AppError("BAD_REQUEST", 400, "Invalid entryId");
     }
 
-    const db = c.env.DB;
+    const db = c.get("rawDb") ?? c.env.DB;
+    const timing = c.get("timing");
     const modStmt = db.prepare(
-      "SELECT value_json FROM site_settings WHERE key = 'modules' LIMIT 1",
+      "SELECT value_json FROM site_settings WHERE key = 'modules.states' LIMIT 1",
     );
     const statStmt = db
       .prepare("SELECT pv, hll_data FROM entry_stats WHERE entry_id = ? LIMIT 1")
       .bind(entryId);
-    const [modRes, statRes] = await db.batch<SettingRow | StatRow>([modStmt, statStmt]);
+    const [modRes, statRes] = await (timing
+      ? timing.time("d1_read", () => db.batch<SettingRow | StatRow>([modStmt, statStmt]))
+      : db.batch<SettingRow | StatRow>([modStmt, statStmt]));
 
     assertAnalyticsEnabled((modRes?.results[0] as SettingRow | undefined)?.value_json);
     const row = statRes?.results[0] as StatRow | undefined;
@@ -91,18 +95,21 @@ export function createPublicAnalyticsRoutes() {
       }
     }),
     async (c) => {
-      const db = c.env.DB;
+      const db = c.get("rawDb") ?? c.env.DB;
+      const timing = c.get("timing");
       const { entryId } = c.req.valid("json");
 
       const modStmt = db.prepare(
-        "SELECT value_json FROM site_settings WHERE key = 'modules' LIMIT 1",
+        "SELECT value_json FROM site_settings WHERE key = 'modules.states' LIMIT 1",
       );
       const entryStmt = db
         .prepare(
           "SELECT e.status, s.pv, s.hll_data FROM entries e LEFT JOIN entry_stats s ON s.entry_id = e.id WHERE e.id = ? LIMIT 1",
         )
         .bind(entryId);
-      const [modRes, entryRes] = await db.batch<SettingRow | VisitReadRow>([modStmt, entryStmt]);
+      const [modRes, entryRes] = await (timing
+        ? timing.time("d1_read", () => db.batch<SettingRow | VisitReadRow>([modStmt, entryStmt]))
+        : db.batch<SettingRow | VisitReadRow>([modStmt, entryStmt]));
 
       assertAnalyticsEnabled((modRes?.results[0] as SettingRow | undefined)?.value_json);
       const row = entryRes?.results[0] as VisitReadRow | undefined;
@@ -116,11 +123,15 @@ export function createPublicAnalyticsRoutes() {
         "anon";
       const ua = c.req.header("user-agent") ?? "";
       const day = new Date().toISOString().slice(0, 10);
-      const visitorHash = await sha256HexPrefix(`${ip}|${ua}|${day}`);
+      const visitorHash = await (timing
+        ? timing.time("visitor_hash", () => sha256HexPrefix(`${ip}|${ua}|${day}`))
+        : sha256HexPrefix(`${ip}|${ua}|${day}`));
 
+      const endHll = timing?.start("hll");
       const nextPv = (row.pv ?? 0) + 1;
       const nextHll = addToHll(row.hll_data ?? "", visitorHash);
       const uv = estimateHllCount(nextHll);
+      endHll?.();
       const nowIso = new Date().toISOString();
 
       const writePromise = db
@@ -130,8 +141,10 @@ export function createPublicAnalyticsRoutes() {
         .bind(entryId, nextPv, nextHll, nowIso)
         .run();
 
-      if (!tryWaitUntil(c, writePromise)) {
-        await writePromise;
+      if (tryWaitUntil(c, writePromise)) {
+        timing?.record("d1_write_bg", 0, "waitUntil");
+      } else {
+        await (timing ? timing.time("d1_write", () => writePromise) : writePromise);
       }
 
       const dto: EntryStatsDTO = {
@@ -149,6 +162,7 @@ export function createPublicAnalyticsRoutes() {
 
 export function createPublicAnalyticsApp(): Hono<ServerEnv> {
   const app = new Hono<ServerEnv>();
+  app.use("*", serverTimingMiddleware);
   app.route("/api/v1/analytics", createPublicAnalyticsRoutes());
   app.notFound((c) => c.json(errorPayload("NOT_FOUND", "API endpoint not found"), 404));
   app.onError(handleAppError);

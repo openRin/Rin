@@ -1,20 +1,13 @@
 <script setup lang="ts">
-import type {
-  AnalyticsOverviewDTO,
-  HealthResponse,
-  SiteBootstrapResponse,
-  UserDTO,
-} from "@rin/contracts";
+import type { AnalyticsOverviewDTO, HealthResponse, SiteBootstrapResponse } from "@rin/contracts";
 import type { TranslationKey } from "@rin/i18n";
 import { RinBadge, RinCard } from "@rin/ui";
 import { computed, onMounted, ref } from "vue";
-import AdminShell from "../components/AdminShell.vue";
 import { apiClient, IS_DETACHED_ADMIN } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
-import { ensureCurrentUser } from "../lib/session.ts";
+import { sessionState } from "../lib/session.ts";
 
 const { t } = useAdminI18n();
-const user = ref<UserDTO | null>(null);
 const health = ref<HealthResponse | null>(null);
 const bootstrap = ref<SiteBootstrapResponse | null>(null);
 const overview = ref<AnalyticsOverviewDTO | null>(null);
@@ -36,16 +29,14 @@ function getModuleLabel(id: string): string {
 
 onMounted(async () => {
   try {
-    const [currentUser, healthRes, siteRes] = await Promise.all([
-      ensureCurrentUser(),
+    const [healthRes, siteRes] = await Promise.all([
       apiClient.getHealth(),
       apiClient.getSiteBootstrap(),
     ]);
-    user.value = currentUser;
     health.value = healthRes;
     bootstrap.value = siteRes;
 
-    if (currentUser?.role === "admin") {
+    if (sessionState.user?.role === "admin") {
       try {
         overview.value = await apiClient.getAnalyticsOverview();
       } catch {
@@ -59,11 +50,11 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div v-if="loading" class="min-h-screen flex items-center justify-center text-sm text-[var(--rin-text-muted)]">
+  <div v-if="loading" class="py-16 text-center text-xs text-[var(--rin-text-muted)]">
     {{ t("common.loading") }}
   </div>
 
-  <AdminShell v-else-if="user" :user="user">
+  <div v-else>
     <div v-if="overview" class="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
       <RinCard variant="elevated" padding="md">
         <div class="text-xs text-[var(--rin-text-muted)]">{{ t("adminDashboard.totalPv") }}</div>
@@ -167,5 +158,5 @@ onMounted(async () => {
         </div>
       </div>
     </RinCard>
-  </AdminShell>
+  </div>
 </template>
