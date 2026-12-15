@@ -2,7 +2,7 @@ import { asc, eq } from "drizzle-orm";
 import { strToU8, zipSync } from "fflate";
 import { Hono } from "hono";
 import type { AppContext } from "../core/hono-types";
-import { comments, feedHashtags, feeds, friends, hashtags, moments } from "../db/schema";
+import { comments, feedHashtags, feeds, friends, hashtags, moments, users } from "../db/schema";
 
 const IMAGE_URL_RE = /!\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)|<img\b[^>]*\bsrc=["']([^"']+)["']/gi;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -48,16 +48,45 @@ export function ExportService(): Hono {
       return c.json({ error: "Permission denied" }, 403);
     }
 
+    const parseBoolParam = (name: string) => {
+      const raw = c.req.query(name);
+      return raw !== "false" && raw !== "0";
+    };
+    const includeEntries = parseBoolParam("includeEntries");
+    const includeMoments = parseBoolParam("includeMoments");
+    const includeComments = parseBoolParam("includeComments");
+    const includeFriends = parseBoolParam("includeFriends");
+
     const db = c.get("db");
     const [feedRows, tagJoinRows, momentRows, commentRows, friendRows] = await Promise.all([
-      db.select().from(feeds).orderBy(asc(feeds.id)),
-      db
-        .select({ feedId: feedHashtags.feedId, name: hashtags.name })
-        .from(feedHashtags)
-        .innerJoin(hashtags, eq(feedHashtags.hashtagId, hashtags.id)),
-      db.select().from(moments).orderBy(asc(moments.id)),
-      db.select().from(comments).orderBy(asc(comments.id)),
-      db.select().from(friends).orderBy(asc(friends.sort_order), asc(friends.id)),
+      includeEntries ? db.select().from(feeds).orderBy(asc(feeds.id)) : Promise.resolve([]),
+      includeEntries
+        ? db
+            .select({ feedId: feedHashtags.feedId, name: hashtags.name })
+            .from(feedHashtags)
+            .innerJoin(hashtags, eq(feedHashtags.hashtagId, hashtags.id))
+        : Promise.resolve([]),
+      includeMoments ? db.select().from(moments).orderBy(asc(moments.id)) : Promise.resolve([]),
+      includeComments
+        ? db
+            .select({
+              id: comments.id,
+              feedId: comments.feedId,
+              authorUsername: users.username,
+              content: comments.content,
+              guestName: comments.guestName,
+              guestEmail: comments.guestEmail,
+              guestWebsite: comments.guestWebsite,
+              approved: comments.approved,
+              createdAt: comments.createdAt,
+            })
+            .from(comments)
+            .leftJoin(users, eq(comments.userId, users.id))
+            .orderBy(asc(comments.id))
+        : Promise.resolve([]),
+      includeFriends
+        ? db.select().from(friends).orderBy(asc(friends.sort_order), asc(friends.id))
+        : Promise.resolve([]),
     ]);
 
     const tagsByFeed = new Map<number, string[]>();
@@ -72,6 +101,7 @@ export function ExportService(): Hono {
       for (const u of extractImageUrls(f.content)) imageUrls.add(u);
       return {
         id: f.id,
+        type: "post" as const,
         alias: f.alias,
         title: f.title,
         summary: f.summary,
@@ -99,6 +129,8 @@ export function ExportService(): Hono {
     const exportComments = commentRows.map((cm) => ({
       id: cm.id,
       feedId: cm.feedId,
+      parentId: null,
+      authorUsername: cm.authorUsername ?? null,
       content: cm.content,
       guestName: cm.guestName,
       guestEmail: cm.guestEmail,

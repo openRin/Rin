@@ -30,6 +30,8 @@ describe("ExportService", () => {
       VALUES (1, 'Moment text', 1, 1700000000, 1700000000);
       INSERT INTO comments (id, feed_id, content, guest_name, approved, created_at, updated_at)
       VALUES (1, 10, 'Nice post!', 'Alice', 1, 1700000000, 1700000000);
+      INSERT INTO comments (id, feed_id, user_id, content, approved, created_at, updated_at)
+      VALUES (2, 10, 1, 'Thanks!', 1, 1700000001, 1700000001);
       INSERT INTO friends (id, name, desc, avatar, url, uid, accepted, health, sort_order, created_at, updated_at)
       VALUES (1, 'Bob', 'Friend blog', '/api/blob/uploads/avatar.png', 'https://bob.example', 1, 1, 'ok', 1, 1700000000, 1700000000);
     `);
@@ -80,6 +82,7 @@ describe("ExportService", () => {
 
     const feedsData = JSON.parse(strFromU8(archive["feeds.json"]!));
     expect(feedsData).toHaveLength(1);
+    expect(feedsData[0].type).toBe("post");
     expect(feedsData[0].alias).toBe("hello-world");
     expect(feedsData[0].tags).toEqual(["rin"]);
 
@@ -88,8 +91,12 @@ describe("ExportService", () => {
     expect(momentsData[0].content).toBe("Moment text");
 
     const commentsData = JSON.parse(strFromU8(archive["comments.json"]!));
-    expect(commentsData).toHaveLength(1);
+    expect(commentsData).toHaveLength(2);
     expect(commentsData[0].feedId).toBe(10);
+    expect(commentsData[0].parentId).toBeNull();
+    expect(commentsData[0].authorUsername).toBeNull();
+    expect(commentsData[1].authorUsername).toBe("admin");
+    expect(commentsData[1].parentId).toBeNull();
 
     const friendsData = JSON.parse(strFromU8(archive["friends.json"]!));
     expect(friendsData).toHaveLength(1);
@@ -99,5 +106,24 @@ describe("ExportService", () => {
     expect(imagesData).toHaveLength(2);
     expect(archive[imagesData[0].path]).toBeDefined();
     expect(archive[imagesData[1].path]).toBeDefined();
+  });
+
+  it("supports selective export scopes and skips unselected sections and their images", async () => {
+    const res = await app.request(
+      "/?includeMoments=false&includeComments=false&includeFriends=false",
+      { method: "GET", headers: { Authorization: "Bearer mock_token_1" } },
+      env,
+    );
+    expect(res.status).toBe(200);
+
+    const archive = unzipSync(new Uint8Array(await res.arrayBuffer()));
+    expect(JSON.parse(strFromU8(archive["feeds.json"]!))).toHaveLength(1);
+    expect(JSON.parse(strFromU8(archive["moments.json"]!))).toEqual([]);
+    expect(JSON.parse(strFromU8(archive["comments.json"]!))).toEqual([]);
+    expect(JSON.parse(strFromU8(archive["friends.json"]!))).toEqual([]);
+
+    const imagesData = JSON.parse(strFromU8(archive["images.json"]!));
+    expect(imagesData).toHaveLength(1);
+    expect(imagesData[0].originalUrl).toBe("/api/blob/uploads/pic.png");
   });
 });

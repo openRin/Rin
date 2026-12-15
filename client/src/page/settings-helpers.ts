@@ -110,25 +110,51 @@ export async function importWordPressFile(file: File) {
   return client.wp.import(xmlContent);
 }
 
-export async function exportRinBackupArchive(t: TFunction, showAlert: (message: string) => void) {
-  const response = await fetch(`${endpoint}/api/export`, {
-    method: "GET",
-    headers: headersWithAuth(),
-    credentials: "include",
-  });
-  if (!response.ok) {
-    showAlert(t("settings.export.failed", { defaultValue: `Export failed (${response.status})` }));
-    return;
+export interface ExportArchiveOptions {
+  includeEntries?: boolean;
+  includeMoments?: boolean;
+  includeComments?: boolean;
+  includeFriends?: boolean;
+}
+
+export async function exportRinBackupArchive(
+  t: TFunction,
+  showAlert: (message: string) => void,
+  options?: ExportArchiveOptions,
+) {
+  const params = new URLSearchParams();
+  if (options?.includeEntries !== undefined) params.set("includeEntries", String(options.includeEntries));
+  if (options?.includeMoments !== undefined) params.set("includeMoments", String(options.includeMoments));
+  if (options?.includeComments !== undefined) params.set("includeComments", String(options.includeComments));
+  if (options?.includeFriends !== undefined) params.set("includeFriends", String(options.includeFriends));
+  const query = params.toString();
+
+  try {
+    const response = await fetch(`${endpoint}/api/export${query ? `?${query}` : ""}`, {
+      method: "GET",
+      headers: headersWithAuth(),
+      credentials: "include",
+    });
+    if (!response.ok) {
+      showAlert(t("settings.export.failed", { defaultValue: `Export failed (${response.status})` }));
+      return;
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `rin-backup-${new Date().toISOString().slice(0, 10)}.zip`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } catch (error) {
+    showAlert(
+      t("settings.export.failed", {
+        defaultValue: `Export failed (${error instanceof Error ? error.message : String(error)})`,
+      }),
+    );
   }
-  const blob = await response.blob();
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `rin-backup-${new Date().toISOString().slice(0, 10)}.zip`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
 }
 
 export function buildAIConfigUpdates(updates: Record<string, unknown>) {
