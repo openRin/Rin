@@ -2,8 +2,10 @@ import { Marked } from "marked";
 import {
   detectFeatures,
   extractPlainText,
+  highlightCodeEdge,
   injectHeadingIdsAndExtractToc,
   sanitizeRenderedHtml,
+  transformCallouts,
 } from "./edge.ts";
 import {
   type BrowserMarkdownOptions,
@@ -128,16 +130,16 @@ export async function renderMarkdownBrowser(
       try {
         replacement = await options.highlightCode(slot.code, slot.lang || "text");
       } catch {
-        replacement = `<pre data-language="${escapeHtml(slot.lang || "text")}"><code>${escapeHtml(slot.code)}</code></pre>`;
+        replacement = highlightCodeEdge(slot.code, slot.lang || "text");
       }
     } else {
-      replacement = `<pre data-language="${escapeHtml(slot.lang || "text")}"><code>${escapeHtml(slot.code)}</code></pre>`;
+      replacement = highlightCodeEdge(slot.code, slot.lang || "text");
     }
 
     rawHtml = rawHtml.replace(`<div data-rin-code="${slot.id}"></div>`, replacement);
   }
 
-  const sanitized = sanitizeRenderedHtml(rawHtml);
+  const sanitized = sanitizeRenderedHtml(transformCallouts(rawHtml));
   const { html, toc } = injectHeadingIdsAndExtractToc(sanitized);
 
   return {

@@ -1,11 +1,26 @@
 import type { EntryFeatures, TocItem } from "@openrin/contracts";
 import { Marked } from "marked";
+import { transformCallouts } from "./callouts.ts";
+import { highlightCodeEdge } from "./highlight.ts";
 import { sanitizeRenderedHtml } from "./sanitize.ts";
 import { type CompiledMarkdownResult, RENDER_VERSION } from "./types.ts";
 
 const edgeMarked = new Marked({
   gfm: true,
   breaks: false,
+});
+
+edgeMarked.use({
+  renderer: {
+    code({ text, lang }) {
+      const language = (lang || "").trim().toLowerCase();
+      if (language === "mermaid") {
+        const escaped = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        return `<pre data-language="mermaid"><code>${escaped}</code></pre>\n`;
+      }
+      return `${highlightCodeEdge(text, language)}\n`;
+    },
+  },
 });
 
 function decodeBasicEntities(text: string): string {
@@ -82,7 +97,7 @@ export function detectFeatures(markdown: string, html: string): EntryFeatures {
 
 export function renderMarkdownEdgeFallback(markdown: string): CompiledMarkdownResult {
   const rawHtml = edgeMarked.parse(markdown || "", { async: false }) as string;
-  const sanitized = sanitizeRenderedHtml(rawHtml);
+  const sanitized = sanitizeRenderedHtml(transformCallouts(rawHtml));
   const { html, toc } = injectHeadingIdsAndExtractToc(sanitized);
 
   return {
@@ -96,5 +111,7 @@ export function renderMarkdownEdgeFallback(markdown: string): CompiledMarkdownRe
 }
 
 export { extractImagesFromMarkdown, joinMarkdownBlocks, splitMarkdownBlocks } from "./blocks.ts";
+export { transformCallouts } from "./callouts.ts";
+export { highlightCodeEdge } from "./highlight.ts";
 export { sanitizeRenderedHtml } from "./sanitize.ts";
 export { type CompiledMarkdownResult, RENDER_VERSION } from "./types.ts";

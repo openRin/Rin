@@ -270,4 +270,85 @@ describe("@openrin/theme-classic settings and palette", () => {
       '<div class="classic-footer-custom"><p><a href="/icp">ICP 123456</a></p></div>',
     );
   });
+
+  test("respects showCoverInList and showCoverInEntry theme settings", async () => {
+    const render = { origin: "https://rin.example", pathname: "/" };
+    const sampleEntry = {
+      id: 1,
+      slug: "cover-test",
+      type: "post" as const,
+      status: "published" as const,
+      pinned: false,
+      listed: true,
+      coverImage: "https://rin.example/blob/cover.png",
+      publishedAt: "2026-12-15T00:00:00.000Z",
+      updatedAt: "2026-12-15T00:00:00.000Z",
+      author: { id: 1, username: "admin", displayName: "Admin", avatarUrl: null },
+      tags: [],
+      locale: "en" as const,
+      requestedLocale: "en" as const,
+      isFallbackLocale: false,
+      availableLocales: ["en" as const],
+      title: "Cover Test",
+      summary: "Summary",
+      aiSummary: null,
+      readingTimeMinutes: 1,
+    };
+
+    const shownSite = createTestSite({ showCoverInList: true, showCoverInEntry: true });
+    const hiddenSite = createTestSite({ showCoverInList: false, showCoverInEntry: false });
+
+    const homeShown = await renderHtmlDocument(
+      themeClassic.pages.Home({
+        model: { site: shownSite, entries: [sampleEntry], total: 1, page: 1, pageSize: 10 },
+        slots: {},
+        render,
+      }),
+    );
+    const homeHidden = await renderHtmlDocument(
+      themeClassic.pages.Home({
+        model: { site: hiddenSite, entries: [sampleEntry], total: 1, page: 1, pageSize: 10 },
+        slots: {},
+        render,
+      }),
+    );
+    expect(homeShown).toContain("classic-card-cover");
+    expect(homeHidden).not.toContain("classic-card-cover");
+
+    const entryModel = {
+      ...sampleEntry,
+      contentMd: "Hello",
+      renderedHtml: "<p>Hello</p>",
+      toc: [],
+      features: { hasCode: false, hasMath: false, hasMermaid: false, hasImages: false },
+      renderVersion: 2,
+      renderMode: "browser-full" as const,
+    };
+    const entryShown = await renderHtmlDocument(
+      themeClassic.pages.Entry({
+        model: {
+          site: shownSite,
+          entry: entryModel,
+          stats: { entryId: 1, pv: 0, uv: 0 },
+          comments: [],
+        },
+        slots: {},
+        render,
+      }),
+    );
+    const entryHidden = await renderHtmlDocument(
+      themeClassic.pages.Entry({
+        model: {
+          site: hiddenSite,
+          entry: entryModel,
+          stats: { entryId: 1, pv: 0, uv: 0 },
+          comments: [],
+        },
+        slots: {},
+        render,
+      }),
+    );
+    expect(entryShown).toContain("classic-entry-cover");
+    expect(entryHidden).not.toContain("classic-entry-cover");
+  });
 });

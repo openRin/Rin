@@ -8,6 +8,7 @@ import type {
   MediaAssetDTO,
   StaleRenderItemDTO,
 } from "@openrin/contracts";
+import { RENDER_VERSION } from "@openrin/markdown/edge";
 import { createApiApp, createPublicMetaApp, type RinEnv } from "../index.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 
@@ -132,7 +133,7 @@ describe("@openrin/server Entries CRUD, XSS Sanitization, FTS5 Sync, and R2 Medi
             contentMd: "# 标题\n\n正文",
             renderedHtml: '<h1>标题</h1><script>alert("xss")</script><p onclick="evil()">正文</p>',
             renderMode: "browser-full",
-            renderVersion: 1,
+            renderVersion: RENDER_VERSION,
           },
           {
             locale: "en",
@@ -181,7 +182,7 @@ describe("@openrin/server Entries CRUD, XSS Sanitization, FTS5 Sync, and R2 Medi
       headers: adminHeaders,
       body: JSON.stringify({
         renderedHtml: "<h1>Intro</h1><p>Pre-rendered</p>",
-        renderVersion: 1,
+        renderVersion: RENDER_VERSION,
         renderMode: "browser-full",
       }),
     });

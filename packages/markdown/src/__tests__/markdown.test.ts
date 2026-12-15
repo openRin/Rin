@@ -79,6 +79,68 @@ describe("@openrin/markdown", () => {
     expect(extractPlainText("<p>Hi &amp; Bye</p>")).toBe("Hi & Bye");
   });
 
+  test("transforms GitHub-style callouts and preserves regular blockquotes", () => {
+    const md = [
+      "> [!NOTE]",
+      "> Helpful **note** with `code`.",
+      "",
+      "> [!TIP] Pro Tip",
+      "> Line one",
+      "> Line two",
+      "",
+      "> [!IMPORTANT]",
+      "> Key detail.",
+      "",
+      "> [!WARNING]",
+      "> Be careful.",
+      "",
+      "> [!CAUTION]",
+      "> Danger zone.",
+      "",
+      "> Just a normal quote.",
+    ].join("\n");
+
+    const compiled = renderMarkdownEdgeFallback(md);
+    expect(compiled.renderedHtml).toContain('data-callout="note"');
+    expect(compiled.renderedHtml).toContain("<span>Note</span>");
+    expect(compiled.renderedHtml).toContain("<strong>note</strong>");
+    expect(compiled.renderedHtml).toContain('data-callout="tip"');
+    expect(compiled.renderedHtml).toContain("<span>Pro Tip</span>");
+    expect(compiled.renderedHtml).toContain('data-callout="important"');
+    expect(compiled.renderedHtml).toContain('data-callout="warning"');
+    expect(compiled.renderedHtml).toContain('data-callout="caution"');
+    expect(compiled.renderedHtml).toContain(
+      "<blockquote>\n<p>Just a normal quote.</p>\n</blockquote>",
+    );
+  });
+
+  test("edge fallback highlights code blocks safely across languages", () => {
+    const md = [
+      "```ts",
+      'const msg = "<script>alert(1)</script>"; // comment',
+      "```",
+      "",
+      "```diff",
+      "+added line",
+      "-removed line",
+      "```",
+      "",
+      "```json",
+      '{"ok": true, "count": 42}',
+      "```",
+    ].join("\n");
+
+    const compiled = renderMarkdownEdgeFallback(md);
+    expect(compiled.renderedHtml).toContain('class="rin-code" data-language="ts"');
+    expect(compiled.renderedHtml).toContain('class="rin-tok-keyword">const</span>');
+    expect(compiled.renderedHtml).toContain('class="rin-tok-comment">// comment</span>');
+    expect(compiled.renderedHtml).not.toContain("<script>alert(1)</script>");
+    expect(compiled.renderedHtml).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(compiled.renderedHtml).toContain('class="rin-tok-added">+added line</span>');
+    expect(compiled.renderedHtml).toContain('class="rin-tok-deleted">-removed line</span>');
+    expect(compiled.renderedHtml).toContain('class="rin-tok-number">42</span>');
+  });
+
   test("browser pipeline executes mermaid, highlightCode, and math hooks while ignoring $ inside code", async () => {
     const md = [
       "Inline `$HOME` stays literal, while $E = mc^2$ renders.",

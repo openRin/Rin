@@ -25,6 +25,7 @@ export function Entry({
   const publishedDate = (entry.publishedAt ?? entry.updatedAt).slice(0, 10);
   const updatedDate = entry.updatedAt.slice(0, 10);
   const hasToc = entry.toc.length > 1;
+  const showCover = site.themeSettings.showCoverInEntry !== false;
 
   return (
     <BaseLayout
@@ -97,10 +98,10 @@ export function Entry({
                 </aside>
               ) : null}
 
-              {entry.coverImage ? (
-                <div class="classic-entry-cover">
-                  <img src={entry.coverImage} alt={entry.title} />
-                </div>
+              {showCover && entry.coverImage ? (
+                <figure class="classic-entry-cover">
+                  <img src={entry.coverImage} alt={entry.title} decoding="async" />
+                </figure>
               ) : null}
 
               <div class="rin-prose classic-prose" style="margin-top: 1rem;">

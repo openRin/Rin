@@ -1,6 +1,6 @@
 import type { EntryFeatures, RenderMode, TocItem } from "@openrin/contracts";
 
-export const RENDER_VERSION = 1;
+export const RENDER_VERSION = 2;
 
 export interface CompiledMarkdownResult {
   renderedHtml: string;

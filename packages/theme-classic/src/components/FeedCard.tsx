@@ -13,15 +13,16 @@ export function FeedCard({ entry, site, variant }: Props) {
   const publishedDate = (entry.publishedAt ?? entry.updatedAt).slice(0, 10);
   const updatedDate = entry.updatedAt.slice(0, 10);
   const isEditorial = variant === "editorial";
+  const showCover = site.themeSettings.showCoverInList !== false;
 
   return (
     <article class={cx("classic-card", isEditorial && "is-editorial")}>
-      {entry.coverImage ? (
-        <div class="classic-card-cover-wrap">
+      {showCover && entry.coverImage ? (
+        <a href={href} class="classic-card-cover-wrap" tabindex={-1}>
           <div class="classic-card-cover">
             <img src={entry.coverImage} alt={entry.title} loading="lazy" decoding="async" />
           </div>
-        </div>
+        </a>
       ) : null}
 
       <Column gap={2} class={cx("classic-card-body", isEditorial && "is-editorial")}>

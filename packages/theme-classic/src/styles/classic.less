@@ -1053,13 +1053,16 @@ html.theme-classic[data-color-mode="dark"] .classic-ai-summary {
 }
 
 .classic-entry-cover {
-  margin-top: 1rem;
+  margin-top: 1.25rem;
   overflow: hidden;
   border-radius: 0.75rem;
+  aspect-ratio: 16 / 9;
+  max-height: 26rem;
 
   img {
+    display: block;
     width: 100%;
-    max-height: 24rem;
+    height: 100%;
     object-fit: cover;
   }
 }
@@ -1093,9 +1096,14 @@ html.theme-classic[data-color-mode="dark"] .classic-ai-summary {
     padding: 0.75rem 1rem;
   }
 
-  pre {
+  pre:not(.shiki) {
     border-radius: 0.75rem;
     background-color: var(--classic-surface-muted);
+    border-color: rgb(var(--classic-border-rgb) / 0.08);
+  }
+
+  pre.shiki {
+    border-radius: 0.75rem;
     border-color: rgb(var(--classic-border-rgb) / 0.08);
   }
 

@@ -264,11 +264,104 @@
 
   pre.shiki {
     position: relative;
+    color: var(--shiki-light);
+    background-color: var(--shiki-light-bg, var(--rin-surface-muted));
 
-    &,
+    code {
+      background: transparent;
+      color: inherit;
+      padding: 0;
+    }
+
     span {
       color: var(--shiki-light);
-      background-color: var(--shiki-light-bg);
+      background-color: transparent;
+    }
+  }
+
+  .rin-code {
+    .rin-tok-comment {
+      color: #6e7781;
+      font-style: italic;
+    }
+    .rin-tok-string {
+      color: #0a3069;
+    }
+    .rin-tok-keyword {
+      color: #cf222e;
+    }
+    .rin-tok-number {
+      color: #0550ae;
+    }
+    .rin-tok-type {
+      color: #953800;
+    }
+    .rin-tok-fn {
+      color: #8250df;
+    }
+    .rin-tok-attr {
+      color: #0550ae;
+    }
+    .rin-tok-tag {
+      color: #116329;
+    }
+    .rin-tok-added {
+      color: #116329;
+    }
+    .rin-tok-deleted {
+      color: #cf222e;
+    }
+  }
+
+  .rin-callout {
+    --rin-callout-color: #2563eb;
+    position: relative;
+    margin: 1.25rem 0;
+    padding: 0.875rem 1rem;
+    border-radius: var(--rin-radius-md);
+    border: 1px solid color-mix(in srgb, var(--rin-callout-color) 24%, var(--rin-border));
+    border-left: 3px solid var(--rin-callout-color);
+    background: color-mix(in srgb, var(--rin-callout-color) 7%, var(--rin-surface));
+
+    &[data-callout="tip"] {
+      --rin-callout-color: #16a34a;
+    }
+    &[data-callout="important"] {
+      --rin-callout-color: #9333ea;
+    }
+    &[data-callout="warning"] {
+      --rin-callout-color: #d97706;
+    }
+    &[data-callout="caution"] {
+      --rin-callout-color: #dc2626;
+    }
+  }
+
+  .rin-callout-title {
+    display: flex;
+    align-items: center;
+    gap: 0.4375rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--rin-callout-color);
+    margin-bottom: 0.375rem;
+
+    svg {
+      flex-shrink: 0;
+    }
+  }
+
+  .rin-callout-body {
+    font-size: 0.9375rem;
+    line-height: 1.65;
+    color: var(--rin-text);
+
+    > :first-child {
+      margin-top: 0;
+    }
+    > :last-child {
+      margin-bottom: 0;
     }
   }
 
@@ -285,10 +378,66 @@
   }
 }
 
-:root.dark .rin-prose pre.shiki {
-  &,
-  span {
+:root.dark .rin-prose,
+html[data-color-mode="dark"] .rin-prose {
+  pre.shiki {
     color: var(--shiki-dark);
     background-color: var(--shiki-dark-bg, var(--rin-surface-muted));
+
+    span {
+      color: var(--shiki-dark);
+      background-color: transparent;
+    }
+  }
+
+  .rin-code {
+    .rin-tok-comment {
+      color: #8b949e;
+    }
+    .rin-tok-string {
+      color: #a5d6ff;
+    }
+    .rin-tok-keyword {
+      color: #ff7b72;
+    }
+    .rin-tok-number {
+      color: #79c0ff;
+    }
+    .rin-tok-type {
+      color: #ffa657;
+    }
+    .rin-tok-fn {
+      color: #d2a8ff;
+    }
+    .rin-tok-attr {
+      color: #79c0ff;
+    }
+    .rin-tok-tag {
+      color: #7ee787;
+    }
+    .rin-tok-added {
+      color: #7ee787;
+    }
+    .rin-tok-deleted {
+      color: #ffa198;
+    }
+  }
+
+  .rin-callout {
+    --rin-callout-color: #60a5fa;
+    background: color-mix(in srgb, var(--rin-callout-color) 11%, var(--rin-surface));
+
+    &[data-callout="tip"] {
+      --rin-callout-color: #4ade80;
+    }
+    &[data-callout="important"] {
+      --rin-callout-color: #c084fc;
+    }
+    &[data-callout="warning"] {
+      --rin-callout-color: #fbbf24;
+    }
+    &[data-callout="caution"] {
+      --rin-callout-color: #f87171;
+    }
   }
 }

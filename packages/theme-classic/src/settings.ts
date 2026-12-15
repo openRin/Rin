@@ -48,4 +48,16 @@ export const themeClassicSettingsSchema = [
       { label: "Editorial Card", value: "editorial" },
     ],
   },
+  {
+    key: "showCoverInList",
+    label: "Show Cover Image in List",
+    type: "boolean",
+    defaultValue: true,
+  },
+  {
+    key: "showCoverInEntry",
+    label: "Show Cover Image in Entry",
+    type: "boolean",
+    defaultValue: true,
+  },
 ] as const satisfies ThemeSettingsSchema;

@@ -522,7 +522,10 @@ export function createImporterRoutes() {
           const createdAt = (f.createdAt ? toIsoDate(f.createdAt) : null) ?? nowIso;
           const publishedAt =
             status === "published" ? (f.publishedAt ? toIsoDate(f.publishedAt) : createdAt) : null;
-          const coverImage = f.coverImage ? rewriteImageUrls(f.coverImage, urlRewriteMap) : null;
+          const fallbackCoverUrl =
+            extractImageUrlsFromText(f.translations?.[0]?.contentMd ?? f.content ?? "")[0] ?? null;
+          const rawCoverImage = f.coverImage?.trim() || fallbackCoverUrl;
+          const coverImage = rawCoverImage ? rewriteImageUrls(rawCoverImage, urlRewriteMap) : null;
 
           const entryType: EntryType =
             f.type === "page" || f.type === "post" ? f.type : listed ? "post" : "page";
