@@ -18,7 +18,7 @@ import { ensureCurrentUser } from "../lib/session.ts";
 const { t } = useAdminI18n();
 const me = ref<UserDTO | null>(null);
 const themes = ref<ThemeMetadata[]>([]);
-const activeThemeId = ref("next");
+const activeThemeId = ref("classic");
 const formValues = ref<ThemeSettingValues>({});
 const saving = ref(false);
 const message = ref("");
@@ -103,7 +103,7 @@ async function handleSave() {
         {{ errorMsg }}
       </p>
 
-      <div class="grid gap-4 sm:grid-cols-3">
+      <div class="grid gap-4 sm:grid-cols-2">
         <RinCard
           v-for="theme in themes"
           :key="theme.id"
@@ -117,8 +117,8 @@ async function handleSave() {
         >
           <div class="flex items-center justify-between gap-2">
             <h3 class="text-sm font-semibold">{{ getThemeName(theme) }}</h3>
-            <RinBadge :tone="theme.id === activeThemeId ? 'accent' : 'muted'">
-              {{ theme.id === activeThemeId ? t("adminThemes.selected") : `v${theme.version}` }}
+            <RinBadge v-if="theme.id === activeThemeId" tone="accent">
+              {{ t("adminThemes.selected") }}
             </RinBadge>
           </div>
         </RinCard>

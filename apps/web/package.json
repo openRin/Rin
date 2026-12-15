@@ -1,6 +1,6 @@
 {
   "name": "@rin/web",
-  "version": "1.0.0-alpha.1",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -19,7 +19,6 @@
     "@rin/i18n": "workspace:*",
     "@rin/server": "workspace:*",
     "@rin/theme-classic": "workspace:*",
-    "@rin/theme-next": "workspace:*",
     "@rin/theme-sdk": "workspace:*",
     "@rin/theme-shiue": "workspace:*",
     "@rin/ui": "workspace:*",

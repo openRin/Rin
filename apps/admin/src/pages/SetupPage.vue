@@ -10,7 +10,7 @@ import { markInitialized, setSessionUser } from "../lib/session.ts";
 const router = useRouter();
 const { locale, localeMenuItems, localeSelectOptions, setLocale, t } = useAdminI18n();
 
-const siteName = ref("Rin Next");
+const siteName = ref("Rin");
 const siteDescription = ref("");
 const defaultLocale = ref<SupportedLocale>(locale.value);
 const username = ref("admin");

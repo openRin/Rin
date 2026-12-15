@@ -3,7 +3,7 @@ import type { ThemeSettingsSchema } from "@rin/contracts/lite";
 export const themeClassicSettingsSchema = [
   {
     key: "accentColor",
-    label: "Theme Accent",
+    label: "Accent Color",
     type: "color",
     defaultValue: "#fc466b",
   },
@@ -13,8 +13,8 @@ export const themeClassicSettingsSchema = [
     type: "select",
     defaultValue: "classic",
     options: [
-      { label: "Classic Floating Bar", value: "classic" },
-      { label: "Compact Inline", value: "compact" },
+      { label: "Floating Bar", value: "classic" },
+      { label: "Compact", value: "compact" },
     ],
   },
   {
@@ -25,6 +25,16 @@ export const themeClassicSettingsSchema = [
     options: [
       { label: "Card List", value: "list" },
       { label: "Two-Column Grid", value: "masonry" },
+    ],
+  },
+  {
+    key: "feedCardVariant",
+    label: "Card Style",
+    type: "select",
+    defaultValue: "default",
+    options: [
+      { label: "Default Card", value: "default" },
+      { label: "Editorial Card", value: "editorial" },
     ],
   },
 ] as const satisfies ThemeSettingsSchema;

@@ -1,8 +1,6 @@
 ---
 import { buildLocalizedPath } from "@rin/i18n/routing";
 import type { ArchivePageViewModel } from "@rin/theme-sdk";
-import RinBadge from "@rin/ui/astro/RinBadge.astro";
-import RinCard from "@rin/ui/astro/RinCard.astro";
 import RinEmptyState from "@rin/ui/astro/RinEmptyState.astro";
 import BaseLayout from "../layouts/BaseLayout.astro";
 
@@ -12,43 +10,49 @@ interface Props {
 
 const { model } = Astro.props;
 const { site, groups } = model;
+const totalEntries = groups.reduce((acc, group) => acc + group.entries.length, 0);
 ---
 
 <BaseLayout site={site} title={site.t("archive.title")} description={site.t("archive.subtitle")}>
   <slot name="header-actions" slot="header-actions" />
 
-  <RinCard variant="elevated" padding="lg" class="mb-6">
-    <h1 class="text-2xl font-bold text-[var(--rin-text)]">{site.t("archive.title")}</h1>
-  </RinCard>
+  <header class="mb-8">
+    <h1 class="text-4xl font-bold text-[var(--classic-text)]">{site.t("archive.title")}</h1>
+    <p class="mt-2.5 text-sm text-[var(--classic-text-muted)]">
+      {site.t("archive.postCount", { count: totalEntries })}
+    </p>
+  </header>
 
   {
     groups.length === 0 ? (
       <RinEmptyState title={site.t("archive.empty")} />
     ) : (
-      <div class="space-y-5">
+      <div class="space-y-8">
         {groups.map((group) => (
-          <RinCard variant="elevated" padding="md">
-            <div class="flex items-center justify-between pb-3 mb-3 border-b border-[var(--rin-border)]">
-              <h2 class="text-lg font-bold text-[var(--rin-text)]">{group.year}</h2>
-              <RinBadge tone="muted">
+          <section>
+            <div class="flex items-baseline gap-3">
+              <h2 class="text-2xl font-bold text-[var(--classic-text)]">{group.year}</h2>
+              <span class="text-xs text-[var(--classic-text-muted)]">
                 {site.t("archive.postCount", { count: group.entries.length })}
-              </RinBadge>
+              </span>
             </div>
-            <ul class="space-y-2.5">
+
+            <ul class="mt-3 pl-3 sm:pl-6 space-y-2.5 border-l border-black/10 dark:border-white/10">
               {group.entries.map((entry) => {
                 const dateText = (entry.publishedAt ?? entry.updatedAt).slice(5, 10);
                 const href = buildLocalizedPath(`/post/${entry.slug}`, site.locale, site.defaultLocale);
                 return (
-                  <li class="flex items-baseline gap-3 text-sm">
+                  <li class="flex items-center gap-3 text-sm">
+                    <span class="h-2 w-2 rounded-full bg-[var(--classic-theme)] shrink-0" />
                     <time
                       datetime={entry.publishedAt ?? entry.updatedAt}
-                      class="w-12 shrink-0 text-xs font-mono text-[var(--rin-text-muted)]"
+                      class="w-12 shrink-0 font-mono text-xs text-[var(--classic-text-muted)]"
                     >
                       {dateText}
                     </time>
                     <a
                       href={href}
-                      class="font-medium text-[var(--rin-text)] hover:text-[var(--rin-accent)] transition-colors"
+                      class="font-medium text-[var(--classic-text)] hover:text-[var(--classic-theme)] transition-colors"
                     >
                       {entry.title}
                     </a>
@@ -56,7 +60,7 @@ const { site, groups } = model;
                 );
               })}
             </ul>
-          </RinCard>
+          </section>
         ))}
       </div>
     )

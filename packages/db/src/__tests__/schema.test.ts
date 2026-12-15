@@ -38,7 +38,7 @@ describe("@rin/db schema and 0000_init.sql", () => {
     const [entry] = db
       .insert(schema.entries)
       .values({
-        slug: "hello-rin-next",
+        slug: "hello-rin",
         type: "post",
         status: "published",
         authorId: user!.id,
@@ -46,13 +46,13 @@ describe("@rin/db schema and 0000_init.sql", () => {
       .returning()
       .all();
 
-    expect(entry?.slug).toBe("hello-rin-next");
+    expect(entry?.slug).toBe("hello-rin");
 
     db.insert(schema.entryTranslations)
       .values({
         entryId: entry!.id,
         locale: "en",
-        title: "Hello Rin Next",
+        title: "Hello Rin",
         summary: "Edge native blog",
         contentMd: "# Hello",
         renderedHtml: "<h1>Hello</h1>",
@@ -64,7 +64,7 @@ describe("@rin/db schema and 0000_init.sql", () => {
       .prepare(
         "INSERT INTO entries_fts (entry_id, locale, title, summary, plain_text) VALUES (?, ?, ?, ?, ?)",
       )
-      .run(entry!.id, "en", "Hello Rin Next", "Edge native blog", "Hello Edge native blog");
+      .run(entry!.id, "en", "Hello Rin", "Edge native blog", "Hello Edge native blog");
 
     const hits = sqlite
       .prepare("SELECT entry_id, locale, title FROM entries_fts WHERE entries_fts MATCH ?")

@@ -86,7 +86,7 @@ const navSections = computed(() => [
   <div class="min-h-screen flex bg-[var(--rin-bg)] text-[var(--rin-text)]">
     <aside class="w-60 shrink-0 border-r border-[var(--rin-border)] bg-[var(--rin-surface)] flex flex-col">
       <div class="h-14 px-4 border-b border-[var(--rin-border)] flex items-center justify-between">
-        <span class="font-semibold text-sm tracking-tight">Rin Next</span>
+        <span class="font-semibold text-sm tracking-tight">Rin</span>
         <RinBadge tone="muted">{{ IS_DETACHED_ADMIN ? t("admin.detachedBadge") : t("admin.embeddedBadge") }}</RinBadge>
       </div>
 

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       api_base:
-        description: Backend Worker API origin (e.g. https://rin-next.example.workers.dev)
+        description: Backend Worker API origin (e.g. https://your-blog.workers.dev)
         required: true
         type: string
       pages_project:
@@ -34,7 +34,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: rin-next-admin-dist
+          name: rin-admin-dist
           path: apps/admin/dist
 
       - name: Deploy to Cloudflare Pages (if pages_project is set)

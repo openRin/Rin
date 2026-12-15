@@ -13,7 +13,7 @@
     },
     "apps/admin": {
       "name": "@rin/admin",
-      "version": "1.0.0-alpha.1",
+      "version": "1.0.0",
       "dependencies": {
         "@codemirror/commands": "^6.11.2",
         "@codemirror/lang-markdown": "^6.5.3",
@@ -45,7 +45,7 @@
     },
     "apps/web": {
       "name": "@rin/web",
-      "version": "1.0.0-alpha.1",
+      "version": "1.0.0",
       "dependencies": {
         "@astrojs/cloudflare": "^14.4.11",
         "@astrojs/vue": "^7.1.7",
@@ -55,7 +55,6 @@
         "@rin/i18n": "workspace:*",
         "@rin/server": "workspace:*",
         "@rin/theme-classic": "workspace:*",
-        "@rin/theme-next": "workspace:*",
         "@rin/theme-sdk": "workspace:*",
         "@rin/theme-shiue": "workspace:*",
         "@rin/ui": "workspace:*",
@@ -75,7 +74,7 @@
     },
     "packages/contracts": {
       "name": "@rin/contracts",
-      "version": "1.0.0-alpha.1",
+      "version": "1.0.0",
       "dependencies": {
         "valibot": "^1.6.0",
       },
@@ -85,7 +84,7 @@
     },
     "packages/core": {
       "name": "@rin/core",
-      "version": "1.0.0-alpha.1",
+      "version": "1.0.0",
       "dependencies": {
         "@rin/contracts": "workspace:*",
         "@rin/db": "workspace:*",
@@ -100,7 +99,7 @@
     },
     "packages/db": {
       "name": "@rin/db",
-      "version": "1.0.0-alpha.1",
+      "version": "1.0.0",
       "dependencies": {
         "@rin/contracts": "workspace:*",
         "drizzle-orm": "^0.45.4",
@@ -114,7 +113,7 @@
     },
     "packages/i18n": {
       "name": "@rin/i18n",
-      "version": "1.0.0-alpha.1",
+      "version": "1.0.0",
       "dependencies": {
         "@rin/contracts": "workspace:*",
       },
@@ -125,7 +124,7 @@
     },
     "packages/markdown": {
       "name": "@rin/markdown",
-      "version": "1.0.0-alpha.1",
+      "version": "1.0.0",
       "dependencies": {
         "@rin/contracts": "workspace:*",
         "marked": "^18.4.2",
@@ -137,7 +136,7 @@
     },
     "packages/server": {
       "name": "@rin/server",
-      "version": "1.0.0-alpha.1",
+      "version": "1.0.0",
       "dependencies": {
         "@hono/valibot-validator": "^0.6.2",
         "@rin/contracts": "workspace:*",
@@ -158,23 +157,7 @@
     },
     "packages/theme-classic": {
       "name": "@rin/theme-classic",
-      "version": "1.0.0-alpha.1",
-      "dependencies": {
-        "@rin/contracts": "workspace:*",
-        "@rin/i18n": "workspace:*",
-        "@rin/theme-sdk": "workspace:*",
-        "@rin/ui": "workspace:*",
-      },
-      "devDependencies": {
-        "@astrojs/check": "^0.9.12",
-        "astro": "^7.5.1",
-        "typescript": "^5.9.3",
-        "vue": "^3.5.47",
-      },
-    },
-    "packages/theme-next": {
-      "name": "@rin/theme-next",
-      "version": "1.0.0-alpha.1",
+      "version": "1.0.0",
       "dependencies": {
         "@rin/contracts": "workspace:*",
         "@rin/i18n": "workspace:*",
@@ -190,7 +173,7 @@
     },
     "packages/theme-sdk": {
       "name": "@rin/theme-sdk",
-      "version": "1.0.0-alpha.1",
+      "version": "1.0.0",
       "dependencies": {
         "@rin/contracts": "workspace:*",
         "@rin/i18n": "workspace:*",
@@ -202,7 +185,7 @@
     },
     "packages/theme-shiue": {
       "name": "@rin/theme-shiue",
-      "version": "1.0.0-alpha.1",
+      "version": "1.0.0",
       "dependencies": {
         "@rin/contracts": "workspace:*",
         "@rin/i18n": "workspace:*",
@@ -218,7 +201,7 @@
     },
     "packages/ui": {
       "name": "@rin/ui",
-      "version": "1.0.0-alpha.1",
+      "version": "1.0.0",
       "dependencies": {
         "lucide-vue-next": "^1.0.0",
         "reka-ui": "^2.12.0",
@@ -723,8 +706,6 @@
     "@rin/server": ["@rin/server@workspace:packages/server"],
 
     "@rin/theme-classic": ["@rin/theme-classic@workspace:packages/theme-classic"],
-
-    "@rin/theme-next": ["@rin/theme-next@workspace:packages/theme-next"],
 
     "@rin/theme-sdk": ["@rin/theme-sdk@workspace:packages/theme-sdk"],
 

@@ -40,7 +40,7 @@ function createMockR2Bucket() {
   return { bucket: bucket as unknown as R2Bucket, store };
 }
 
-async function setupPhase3Env() {
+async function setupEntriesEnv() {
   const sqlite = new Database(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON;");
   const initSql = readFileSync(
@@ -71,7 +71,7 @@ async function setupPhase3Env() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        siteName: "Rin Phase 3",
+        siteName: "Rin Test",
         defaultLocale: "zh-CN",
         username: "admin",
         password: "password123",
@@ -83,9 +83,9 @@ async function setupPhase3Env() {
   return { sqlite, env, api, meta, req, adminToken: setupBody.accessToken! };
 }
 
-describe("@rin/server Phase 3 (Entries CRUD, XSS Sanitize, FTS5 Sync, R2 Media)", () => {
+describe("@rin/server Entries CRUD, XSS Sanitization, FTS5 Sync, and R2 Media", () => {
   test("creates multi-lingual entry, strips XSS, syncs FTS5, and enforces author ownership", async () => {
-    const { sqlite, req, adminToken } = await setupPhase3Env();
+    const { sqlite, req, adminToken } = await setupEntriesEnv();
     const adminHeaders = {
       Authorization: `Bearer ${adminToken}`,
       "Content-Type": "application/json",
@@ -198,7 +198,7 @@ describe("@rin/server Phase 3 (Entries CRUD, XSS Sanitize, FTS5 Sync, R2 Media)"
   });
 
   test("uploads image to R2 bucket, serves via /blob/* with nosniff, and deletes cleanly", async () => {
-    const { env, meta, req, adminToken } = await setupPhase3Env();
+    const { env, meta, req, adminToken } = await setupEntriesEnv();
     const form = new FormData();
     form.append(
       "file",

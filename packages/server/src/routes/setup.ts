@@ -93,7 +93,7 @@ export function createSetupRoutes() {
           valueJson: JSON.stringify(input.siteDescription),
           isPublic: true,
         },
-        { key: SETTING_KEYS.THEME_ACTIVE, valueJson: JSON.stringify("next"), isPublic: true },
+        { key: SETTING_KEYS.THEME_ACTIVE, valueJson: JSON.stringify("classic"), isPublic: true },
         {
           key: SETTING_KEYS.I18N_CONFIG,
           valueJson: JSON.stringify({

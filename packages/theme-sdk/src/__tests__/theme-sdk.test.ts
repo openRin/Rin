@@ -11,7 +11,6 @@ import {
 describe("@rin/theme-sdk", () => {
   test("resolveActiveTheme matches ID or falls back safely to first registered theme", () => {
     const themes: ThemeMetadata[] = [
-      { id: "next", name: "Next", version: "1.0.0", description: "Default", settingsSchema: [] },
       {
         id: "classic",
         name: "Classic",
@@ -19,10 +18,11 @@ describe("@rin/theme-sdk", () => {
         description: "Classic",
         settingsSchema: [],
       },
+      { id: "shiue", name: "Shiue", version: "1.0.0", description: "Masonry", settingsSchema: [] },
     ];
 
-    expect(resolveActiveTheme(themes, "classic").id).toBe("classic");
-    expect(resolveActiveTheme(themes, "missing").id).toBe("next");
+    expect(resolveActiveTheme(themes, "shiue").id).toBe("shiue");
+    expect(resolveActiveTheme(themes, "missing").id).toBe("classic");
   });
 
   test("resolveThemeSettings applies schema defaults and validates select/number/boolean overrides", () => {
@@ -65,7 +65,7 @@ describe("@rin/theme-sdk", () => {
       siteName: "Rin",
       siteDescription: "Desc",
       siteAvatar: "",
-      activeThemeId: "next",
+      activeThemeId: "classic",
       themeSettings: {},
       i18n: {
         defaultLocale: "zh-CN",

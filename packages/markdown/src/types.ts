@@ -12,10 +12,10 @@ export interface CompiledMarkdownResult {
 }
 
 export interface BrowserMarkdownOptions {
-  /** Hook for Shiki/highlighter integration in Phase 3 */
+  /** Hook for Shiki/highlighter integration */
   highlightCode?: (code: string, lang: string) => Promise<string> | string;
-  /** Hook for KaTeX math pre-rendering in Phase 3 */
+  /** Hook for KaTeX math pre-rendering */
   renderMath?: (expression: string, displayMode: boolean) => Promise<string> | string;
-  /** Hook for Mermaid SVG pre-rendering in Phase 3 */
+  /** Hook for Mermaid SVG pre-rendering */
   renderMermaid?: (diagram: string) => Promise<string> | string;
 }

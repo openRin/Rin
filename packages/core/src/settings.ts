@@ -37,10 +37,10 @@ export const DEFAULT_I18N_SETTINGS: I18nSettings = {
 
 export const DEFAULT_PUBLIC_SITE_CONFIG: PublicSiteConfig = {
   initialized: false,
-  siteName: "Rin Next",
-  siteDescription: "An edge-native, modular personal publication",
+  siteName: "Rin",
+  siteDescription: "A fast, modular personal blog",
   siteAvatar: "",
-  activeThemeId: "next",
+  activeThemeId: "classic",
   themeSettings: {},
   i18n: DEFAULT_I18N_SETTINGS,
   modules: resolveModuleStates(),

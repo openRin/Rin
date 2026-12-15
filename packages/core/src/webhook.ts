@@ -52,7 +52,7 @@ export async function dispatchWebhook(
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     "X-Rin-Event": event,
-    "User-Agent": "Rin-Next-Webhook/1.0",
+    "User-Agent": "Rin-Webhook/1.0",
   };
 
   if (config.secret) {

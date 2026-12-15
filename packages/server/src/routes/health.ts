@@ -28,7 +28,7 @@ export function createHealthRoutes() {
     const payload: HealthResponse = {
       ok: dbOk,
       initialized,
-      version: "1.0.0-alpha.1",
+      version: "1.0.0",
       embeddedAdminEnabled: c.env.RIN_DISABLE_EMBEDDED_ADMIN !== "true",
       bindings: {
         db: dbOk,

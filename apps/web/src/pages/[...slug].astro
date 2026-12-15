@@ -54,13 +54,13 @@ const NotFoundComponent = theme.pages.NotFound;
   mode === "home" && homeModel ? (
     <HomeComponent model={homeModel}>
       <Fragment slot="header-actions">
-        <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue"} />
+        <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue" && theme.id !== "classic"} />
       </Fragment>
     </HomeComponent>
   ) : mode === "entry" && entryModel ? (
     <EntryComponent model={entryModel}>
       <Fragment slot="header-actions">
-        <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue"} />
+        <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue" && theme.id !== "classic"} />
       </Fragment>
       {site.modules.analytics ? (
         <ViewCounterIsland
@@ -98,38 +98,38 @@ const NotFoundComponent = theme.pages.NotFound;
   ) : mode === "archive" && archiveModel ? (
     <ArchiveComponent model={archiveModel}>
       <Fragment slot="header-actions">
-        <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue"} />
+        <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue" && theme.id !== "classic"} />
       </Fragment>
     </ArchiveComponent>
   ) : mode === "tags" && tagsModel ? (
     <TagsComponent model={tagsModel}>
       <Fragment slot="header-actions">
-        <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue"} />
+        <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue" && theme.id !== "classic"} />
       </Fragment>
     </TagsComponent>
   ) : mode === "tag_detail" && tagDetailModel ? (
     <TagDetailComponent model={tagDetailModel}>
       <Fragment slot="header-actions">
-        <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue"} />
+        <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue" && theme.id !== "classic"} />
       </Fragment>
     </TagDetailComponent>
   ) : mode === "moments" && momentsModel ? (
     <MomentsComponent model={momentsModel}>
       <Fragment slot="header-actions">
-        <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue"} />
+        <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue" && theme.id !== "classic"} />
       </Fragment>
     </MomentsComponent>
   ) : mode === "friends" && friendsModel ? (
     <FriendsComponent model={friendsModel}>
       <Fragment slot="header-actions">
-        <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue"} />
+        <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue" && theme.id !== "classic"} />
       </Fragment>
       <FriendApplyIsland client:only="vue" slot="friend-apply" locale={siteViewModel.locale} />
     </FriendsComponent>
   ) : mode === "search" && searchModel ? (
     <SearchComponent model={searchModel}>
       <Fragment slot="header-actions">
-        <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue"} />
+        <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue" && theme.id !== "classic"} />
       </Fragment>
       <SearchIsland
         client:only="vue"
@@ -142,7 +142,7 @@ const NotFoundComponent = theme.pages.NotFound;
   ) : (
     <NotFoundComponent model={notFoundModel}>
       <Fragment slot="header-actions">
-        <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue"} />
+        <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue" && theme.id !== "classic"} />
       </Fragment>
     </NotFoundComponent>
   )

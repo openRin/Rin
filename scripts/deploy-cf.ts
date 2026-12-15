@@ -173,7 +173,7 @@ async function main() {
     process.env.ALLOW_PROD_DEPLOY !== "true"
   ) {
     throw new Error(
-      `Refusing to target legacy production resource (${workerName} / ${dbName}). Set WORKER_NAME/DB_NAME to isolated names or ALLOW_PROD_DEPLOY=true.`,
+      `Refusing to target protected resource (${workerName} / ${dbName}) without ALLOW_PROD_DEPLOY=true.`,
     );
   }
 

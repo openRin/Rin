@@ -1,7 +1,12 @@
 ---
 import "@rin/ui/tokens.css";
+import "../styles/classic.css";
 import { buildLocalizedPath } from "@rin/i18n/routing";
 import type { ThemeSiteViewModel } from "@rin/theme-sdk";
+import ClassicFooter from "../components/ClassicFooter.astro";
+import ClassicHeader from "../components/ClassicHeader.astro";
+import { getClassicLabels } from "../labels.ts";
+import { resolveClassicPalette } from "../theme-color.ts";
 
 interface Props {
   site: ThemeSiteViewModel;
@@ -11,6 +16,7 @@ interface Props {
   ogType?: "website" | "article";
   hasMath?: boolean;
   canonicalPath?: string;
+  wideLayout?: boolean;
 }
 
 const {
@@ -21,11 +27,13 @@ const {
   ogType = "website",
   hasMath = false,
   canonicalPath,
+  wideLayout = false,
 } = Astro.props;
+
+const labels = getClassicLabels(site.locale);
 const pageTitle = title ? `${title} - ${site.siteName}` : site.siteName;
 const pageDesc = description || site.siteDescription;
-const accentColor =
-  typeof site.themeSettings.accentColor === "string" ? site.themeSettings.accentColor : "#fc466b";
+const palette = resolveClassicPalette(site.themeSettings.accentColor);
 const isCompact = site.themeSettings.headerLayout === "compact";
 const rssHref = buildLocalizedPath("/rss.xml", site.locale, site.defaultLocale);
 const origin = Astro.url.origin;
@@ -34,13 +42,16 @@ const resolvedOgImage = ogImage
   ? ogImage.startsWith("http://") || ogImage.startsWith("https://")
     ? ogImage
     : `${origin}${ogImage.startsWith("/") ? ogImage : `/${ogImage}`}`
-  : site.siteAvatar
-    ? site.siteAvatar
+  : site.siteAvatar || "";
+
+const paletteCss =
+  palette.theme !== "#fc466b"
+    ? `html.theme-classic { --classic-theme: ${palette.theme}; --classic-theme-rgb: ${palette.themeRgb}; --classic-theme-hover: ${palette.hover}; --classic-theme-active: ${palette.active}; --rin-accent: ${palette.theme}; }`
     : "";
 ---
 
 <!doctype html>
-<html lang={site.locale}>
+<html lang={site.locale} class="theme-classic" data-color-mode="light" data-color-preference="auto">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -77,93 +88,145 @@ const resolvedOgImage = ogImage
       (() => {
         try {
           const saved = localStorage.getItem("rin-theme-mode");
-          const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-          if (saved === "dark" || (!saved && prefersDark)) {
-            document.documentElement.classList.add("dark");
-          }
+          const pref = saved === "light" || saved === "dark" || saved === "auto" ? saved : "auto";
+          const dark =
+            pref === "dark" ||
+            (pref === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+          const root = document.documentElement;
+          root.dataset.colorPreference = pref;
+          root.dataset.colorMode = dark ? "dark" : "light";
+          root.classList.toggle("dark", dark);
         } catch {}
       })();
     </script>
-    <style set:html={`:root { --rin-accent: ${accentColor}; --rin-accent-foreground: #ffffff; }`} />
+    {paletteCss ? <style set:html={paletteCss} /> : null}
   </head>
-  <body class="min-h-screen flex flex-col bg-[var(--rin-bg)] text-[var(--rin-text)]">
-    <header class="pt-4 px-4 sticky top-0 z-30">
-      <div
-        class:list={[
-          "mx-auto max-w-5xl rounded-2xl border border-[var(--rin-border)] bg-[var(--rin-surface)]/90 backdrop-blur-md shadow-sm px-5 flex items-center justify-between gap-4",
-          isCompact ? "h-13" : "h-16",
-        ]}
-      >
-        <a
-          href={buildLocalizedPath("/", site.locale, site.defaultLocale)}
-          class="flex items-center gap-2.5 font-bold text-base text-[var(--rin-text)] shrink-0"
-        >
-          <span class="h-2.5 w-2.5 rounded-full bg-[var(--rin-accent)]" />
-          <span>{site.siteName}</span>
-        </a>
+  <body class="min-h-screen flex flex-col bg-[var(--classic-bg)] text-[var(--classic-text)] antialiased">
+    <a
+      href="#main"
+      class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:rounded-full focus:bg-[var(--classic-surface)] focus:px-4 focus:py-2 focus:text-sm focus:shadow-lg"
+    >
+      {labels.skipToContent}
+    </a>
 
-        <nav class="hidden sm:flex items-center gap-1">
-          {
-            site.navItems.map((item) => (
-              <a
-                href={item.href}
-                class:list={[
-                  "px-3 py-1.5 rounded-xl text-sm transition-colors whitespace-nowrap",
-                  item.active
-                    ? "bg-[var(--rin-surface-muted)] text-[var(--rin-accent)] font-medium"
-                    : "text-[var(--rin-text-muted)] hover:text-[var(--rin-text)] hover:bg-[var(--rin-surface-muted)]",
-                ]}
-              >
-                {item.label}
-              </a>
-            ))
-          }
-        </nav>
+    <ClassicHeader site={site} labels={labels} isCompact={isCompact}>
+      <slot name="header-actions" />
+    </ClassicHeader>
 
-        <div class="flex items-center gap-1.5 shrink-0">
-          <slot name="header-actions" />
-        </div>
-      </div>
-
-      <nav class="sm:hidden mx-auto max-w-5xl mt-2 rounded-xl border border-[var(--rin-border)] bg-[var(--rin-surface)]/90 px-3 py-1.5 flex items-center gap-2 overflow-x-auto text-xs">
-        {
-          site.navItems.map((item) => (
-            <a
-              href={item.href}
-              class:list={[
-                "px-2.5 py-1 rounded-lg whitespace-nowrap transition-colors",
-                item.active
-                  ? "bg-[var(--rin-surface-muted)] text-[var(--rin-accent)] font-medium"
-                  : "text-[var(--rin-text-muted)]",
-              ]}
-            >
-              {item.label}
-            </a>
-          ))
-        }
-      </nav>
-    </header>
-
-    <main class="flex-1 mx-auto w-full max-w-5xl px-4 py-8">
-      <slot />
+    <main id="main" class="flex-1 w-full" tabindex="-1">
+      {
+        wideLayout ? (
+          <slot />
+        ) : (
+          <div class="rin-classic-wauto px-4 md:px-0 py-6 rin-classic-show">
+            <slot />
+          </div>
+        )
+      }
     </main>
 
-    <footer class="py-8 px-4 text-center text-xs text-[var(--rin-text-muted)]">
-      <p>
-        Powered by Rin Next · {site.siteName}
-        {" · "}
-        <a href={rssHref} class="underline hover:text-[var(--rin-text)]">RSS</a>
-        {
-          site.embeddedAdminEnabled ? (
-            <>
-              {" · "}
-              <a href="/admin/" class="underline hover:text-[var(--rin-text)]">
-                {site.t("nav.admin")}
-              </a>
-            </>
-          ) : null
+    <ClassicFooter site={site} labels={labels} />
+
+    <script is:inline>
+      (() => {
+        const root = document.documentElement;
+        const media = window.matchMedia("(prefers-color-scheme: dark)");
+
+        const applyMode = (pref) => {
+          const valid = pref === "light" || pref === "dark" || pref === "auto" ? pref : "auto";
+          const dark = valid === "dark" || (valid === "auto" && media.matches);
+          root.dataset.colorPreference = valid;
+          root.dataset.colorMode = dark ? "dark" : "light";
+          root.classList.toggle("dark", dark);
+          document.querySelectorAll("button[data-classic-mode]").forEach((btn) => {
+            btn.setAttribute("aria-pressed", String(btn.dataset.classicMode === valid));
+          });
+        };
+
+        let saved = "auto";
+        try {
+          saved = localStorage.getItem("rin-theme-mode") || "auto";
+        } catch {}
+        applyMode(saved);
+
+        document.querySelectorAll("button[data-classic-mode]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const mode = btn.dataset.classicMode || "auto";
+            applyMode(mode);
+            try {
+              localStorage.setItem("rin-theme-mode", mode);
+            } catch {}
+          });
+        });
+
+        media.addEventListener("change", () => {
+          if (root.dataset.colorPreference === "auto") {
+            applyMode("auto");
+          }
+        });
+
+        const compactHeader = document.querySelector(".classic-compact-header");
+        if (compactHeader) {
+          const onScroll = () => {
+            compactHeader.classList.toggle("is-scrolled", window.scrollY > 16);
+          };
+          window.addEventListener("scroll", onScroll, { passive: true });
+          onScroll();
         }
-      </p>
-    </footer>
+
+        const menuToggle = document.querySelector("[data-classic-menu-toggle]");
+        const mobileMenu = document.getElementById("classic-mobile-menu");
+        if (menuToggle && mobileMenu) {
+          const setMenuOpen = (open) => {
+            menuToggle.setAttribute("aria-expanded", String(open));
+            menuToggle.setAttribute(
+              "aria-label",
+              open
+                ? menuToggle.dataset.closeLabel || "Close menu"
+                : menuToggle.dataset.openLabel || "Open menu",
+            );
+            mobileMenu.classList.toggle("hidden", !open);
+            mobileMenu.classList.toggle("flex", open);
+          };
+          menuToggle.addEventListener("click", () => {
+            setMenuOpen(menuToggle.getAttribute("aria-expanded") !== "true");
+          });
+          document.addEventListener("click", (ev) => {
+            if (!menuToggle.contains(ev.target) && !mobileMenu.contains(ev.target)) {
+              setMenuOpen(false);
+            }
+          });
+          document.addEventListener("keydown", (ev) => {
+            if (ev.key === "Escape") setMenuOpen(false);
+          });
+        }
+
+        const desktopToc = document.querySelector(".classic-desktop-toc");
+        if (desktopToc && "IntersectionObserver" in window) {
+          const links = Array.from(desktopToc.querySelectorAll("a[href^='#']"));
+          const headings = links
+            .map((a) => document.getElementById((a.getAttribute("href") || "").slice(1)))
+            .filter(Boolean);
+          if (headings.length) {
+            const observer = new IntersectionObserver(
+              (entries) => {
+                const visible = entries.find((e) => e.isIntersecting);
+                if (!visible) return;
+                const activeId = visible.target.id;
+                for (const link of links) {
+                  if ((link.getAttribute("href") || "").slice(1) === activeId) {
+                    link.setAttribute("aria-current", "location");
+                  } else {
+                    link.removeAttribute("aria-current");
+                  }
+                }
+              },
+              { rootMargin: "-96px 0px -65% 0px" },
+            );
+            for (const h of headings) observer.observe(h);
+          }
+        }
+      })();
+    </script>
   </body>
 </html>

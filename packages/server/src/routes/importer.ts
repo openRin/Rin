@@ -432,7 +432,7 @@ export function createImporterRoutes() {
     vValidator("json", ImportRinV0Schema, (result, c) => {
       if (!result.success) {
         return c.json(
-          errorPayload("VALIDATION_ERROR", "Invalid Rin v0.3.x JSON payload", result.issues),
+          errorPayload("VALIDATION_ERROR", "Invalid Rin JSON payload", result.issues),
           400,
         );
       }

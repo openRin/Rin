@@ -33,8 +33,8 @@ function setupTestServer() {
   const api = createApiApp({
     themes: [
       {
-        id: "next",
-        name: "Rin Next",
+        id: "classic",
+        name: "Rin Classic",
         version: "1.0.0",
         description: "Default",
         settingsSchema: [],

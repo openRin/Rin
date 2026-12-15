@@ -14,12 +14,12 @@ import { createSqliteD1Mock } from "./d1-mock.ts";
 
 const TEST_THEMES: ThemeMetadata[] = [
   {
-    id: "next",
-    name: "Rin Next",
+    id: "shiue",
+    name: "Shiue",
     version: "1.0.0",
-    description: "Editorial",
+    description: "Masonry",
     settingsSchema: [
-      { key: "accentColor", label: "Accent", type: "color", defaultValue: "#18181b" },
+      { key: "accentColor", label: "Accent", type: "color", defaultValue: "#d61c59" },
     ],
   },
   {
@@ -57,7 +57,7 @@ async function bootstrapTestApp() {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      siteName: "Rin Phase 2",
+      siteName: "Rin Test",
       defaultLocale: "en",
       username: "admin",
       password: "password123",
@@ -68,7 +68,7 @@ async function bootstrapTestApp() {
   return { req, adminToken: setup.accessToken! };
 }
 
-describe("@rin/server Phase 2 (RBAC, PATs, Settings, Modules, Themes, CORS)", () => {
+describe("@rin/server RBAC, PATs, Settings, Modules, Themes, and CORS", () => {
   test("creates users, enforces 3-role RBAC, and protects last active admin", async () => {
     const { req, adminToken } = await bootstrapTestApp();
     const authHeader = { Authorization: `Bearer ${adminToken}` };

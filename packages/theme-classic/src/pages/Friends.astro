@@ -1,8 +1,7 @@
 ---
 import type { FriendsPageViewModel } from "@rin/theme-sdk";
-import RinBadge from "@rin/ui/astro/RinBadge.astro";
-import RinCard from "@rin/ui/astro/RinCard.astro";
 import RinEmptyState from "@rin/ui/astro/RinEmptyState.astro";
+import { getClassicLabels } from "../labels.ts";
 import BaseLayout from "../layouts/BaseLayout.astro";
 
 interface Props {
@@ -11,56 +10,91 @@ interface Props {
 
 const { model } = Astro.props;
 const { site, friends } = model;
+const labels = getClassicLabels(site.locale);
+const available = friends.filter((friend) => friend.healthStatus !== "unreachable");
+const away = friends.filter((friend) => friend.healthStatus === "unreachable");
 ---
 
 <BaseLayout site={site} title={site.t("friends.title")} description={site.t("friends.subtitle")}>
   <slot name="header-actions" slot="header-actions" />
 
-  <RinCard variant="elevated" padding="lg" class="mb-6">
-    <h1 class="text-2xl font-bold text-[var(--rin-text)]">{site.t("friends.title")}</h1>
-  </RinCard>
+  <header class="mb-6">
+    <h1 class="text-4xl font-bold text-[var(--classic-text)]">{site.t("friends.title")}</h1>
+    <p class="mt-2.5 text-sm text-[var(--classic-text-muted)]">{site.t("friends.subtitle")}</p>
+  </header>
 
   {
     friends.length === 0 ? (
       <RinEmptyState title={site.t("friends.empty")} />
     ) : (
-      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {friends.map((friend) => (
-          <a href={friend.siteUrl} target="_blank" rel="noopener noreferrer" class="block group">
-            <RinCard
-              variant="elevated"
-              padding="md"
-              class="h-full transition-colors group-hover:border-[var(--rin-accent)]"
-            >
-              <div class="flex items-start gap-3">
+      <div class="space-y-8">
+        {available.length > 0 ? (
+          <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+            {available.map((friend) => (
+              <a
+                href={friend.siteUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="rounded-xl bg-[var(--classic-surface)] p-4 flex flex-col items-center text-center transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md group"
+              >
                 <img
                   src={friend.avatarUrl}
                   alt={friend.name}
                   loading="lazy"
-                  class="w-11 h-11 rounded-full object-cover border border-[var(--rin-border)] shrink-0"
+                  decoding="async"
+                  class="w-16 h-16 rounded-full object-cover border border-black/10 dark:border-white/10"
                 />
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center justify-between gap-2">
-                    <h2 class="text-sm font-bold text-[var(--rin-text)] truncate">{friend.name}</h2>
-                    {friend.healthStatus === "healthy" ? (
-                      <RinBadge tone="success">{site.t("friends.healthy")}</RinBadge>
-                    ) : null}
-                  </div>
+                <h2 class="mt-3 text-sm font-bold text-[var(--classic-text)] group-hover:text-[var(--classic-theme)] transition-colors truncate max-w-full">
+                  {friend.name}
+                </h2>
+                {friend.description ? (
+                  <p class="mt-1 text-xs text-[var(--classic-text-muted)] line-clamp-2">
+                    {friend.description}
+                  </p>
+                ) : null}
+              </a>
+            ))}
+          </div>
+        ) : null}
+
+        {away.length > 0 ? (
+          <section aria-labelledby="classic-friends-away">
+            <h2 id="classic-friends-away" class="text-sm font-semibold text-[var(--classic-text-muted)] mb-3">
+              {labels.awayHeading}
+            </h2>
+            <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+              {away.map((friend) => (
+                <a
+                  href={friend.siteUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="rounded-xl bg-[var(--classic-surface)] p-4 flex flex-col items-center text-center opacity-65 hover:opacity-100 transition-opacity"
+                >
+                  <img
+                    src={friend.avatarUrl}
+                    alt={friend.name}
+                    loading="lazy"
+                    decoding="async"
+                    class="w-16 h-16 rounded-full object-cover grayscale border border-black/10 dark:border-white/10"
+                  />
+                  <h3 class="mt-3 text-sm font-bold text-[var(--classic-text)] truncate max-w-full">
+                    {friend.name}
+                  </h3>
                   {friend.description ? (
-                    <p class="mt-1 text-xs text-[var(--rin-text-muted)] line-clamp-2">
+                    <p class="mt-1 text-xs text-[var(--classic-text-muted)] line-clamp-2">
                       {friend.description}
                     </p>
                   ) : null}
-                </div>
-              </div>
-            </RinCard>
-          </a>
-        ))}
+                </a>
+              ))}
+            </div>
+          </section>
+        ) : null}
       </div>
     )
   }
 
-  <div class="mt-8">
+  <div class="mt-8 rounded-2xl bg-[var(--classic-surface)] p-6">
     <slot name="friend-apply" />
   </div>
 </BaseLayout>

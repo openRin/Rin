@@ -1,4 +1,4 @@
--- Rin Next v1.0 Initial D1 / SQLite Migration (including FTS5 virtual table)
+-- Initial D1 / SQLite schema (including FTS5 full-text search table)
 
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,

@@ -1,6 +1,6 @@
-# AGENTS.md — Rin Next Engineering Guidelines
+# AGENTS.md — Rin Engineering Guidelines
 
-This repository hosts **Rin Next (v1.0)** on the `next` branch: a modular, edge-first blogging platform built on **Astro 7**, **Vue 3**, **Hono**, **Drizzle ORM**, and **Cloudflare Workers + D1**.
+Rin is a modular, edge-first blogging platform built on **Astro 7**, **Vue 3**, **Hono**, **Drizzle ORM**, and **Cloudflare Workers + D1**.
 
 ## Workspace Commands
 
@@ -31,26 +31,29 @@ bun run deploy                 # Build and deploy unified Worker via Wrangler
 
 Dependencies flow strictly downward in this DAG:
 
-1. **Level 0**: `@rin/contracts`, `@rin/i18n`, `@rin/markdown`, `@rin/db`, `@rin/ui`
+1. `@rin/contracts`, `@rin/i18n`, `@rin/markdown`, `@rin/db`, `@rin/ui`
    - Must NEVER import from `@rin/core`, `@rin/server`, `@rin/theme-*`, or `apps/*`.
    - `@rin/ui` must remain app-agnostic (no `vue-router`, no API client, no business logic).
-2. **Level 1**: `@rin/core`, `@rin/theme-sdk`
-   - `@rin/core` orchestrates RBAC, FeatureRegistry, Edge Cache, and `ContentDataProvider` (`DirectDataProvider` / `HttpDataProvider`).
+2. `@rin/core`, `@rin/theme-sdk`
+   - `@rin/core` orchestrates RBAC, FeatureRegistry, batch readers, and HTTP/Direct data providers.
    - `@rin/theme-sdk` defines `RinTheme` contracts and ViewModels without importing `@rin/db` or `cloudflare:workers`.
-3. **Level 2**: `@rin/theme-next`, `@rin/theme-classic`, `@rin/server`
+3. `@rin/theme-classic`, `@rin/theme-shiue`, `@rin/server`
    - Themes only consume `@rin/theme-sdk`, `@rin/ui`, `@rin/i18n`, and `@rin/contracts`. Themes MUST NEVER query D1 or read `cloudflare:workers` bindings directly.
    - `@rin/server` defines Hono API routes, Valibot request validation, WebCrypto auth, and runtime handlers.
-4. **Level 3**: `apps/web`, `apps/admin`
-   - `apps/web` wires Hono API + Astro 7 SSR + registered themes + Islands + optional embedded Admin assets.
+4. `apps/web`, `apps/admin`
+   - `apps/web` wires lazy Hono API + Astro 7 SSR + registered themes + Vue Islands + optional embedded Admin assets.
    - `apps/admin` communicates exclusively over HTTP (`@rin/contracts` + `VITE_API_BASE`).
 
-## AI-Maintainability & Code Hygiene Guardrails
+## Engineering & Code Hygiene Guardrails
 
-- **Focused Files**: Keep modules small, cohesive, and single-purpose (target < 300 lines per file). Split large pages or services into composables/helpers early.
-- **Vue 3 Only (No React)**: All UI primitives, Islands, and Admin views use Vue 3 `<script setup lang="ts">` with explicit `defineProps<...>()` and `defineEmits<...>()` TypeScript types. Never add React dependencies or runtime JSX/React hooks.
+- **Focused Files**: Keep modules small, cohesive, and single-purpose (target < 300 lines per file). Split large pages or services early.
+- **No `.mjs` Source Files**: Use `.ts` or `.js` exclusively for source and config modules.
+- **Vue 3 Only (No React)**: All UI primitives, Islands, and Admin views use Vue 3 `<script setup lang="ts">` with explicit `defineProps<...>()` and `defineEmits<...>()` TypeScript types. Never add React dependencies.
+- **Custom Form Controls**: Use `RinSelect` and `RinCheckbox` from `@rin/ui` instead of native `<select>` or `<input type="checkbox">`.
 - **Strict TypeScript**: `strict: true` everywhere. Avoid `any`; validate all external inputs and request bodies with `valibot` schemas from `@rin/contracts`.
 - **Cloudflare `workerd` & Free Tier Discipline**:
   - Minimum required bindings are strictly **Worker + D1 (`DB`)**. Never make KV, Images, R2, or Queues mandatory.
+  - Keep `apps/web/src/worker.ts` ultra-lightweight so PoP cache hits avoid booting heavy SSR/API chunks.
   - Never import Node-only runtime APIs (`node:fs`, `node:child_process`, native addons) into Worker-bundled code (`packages/core`, `packages/server`, `packages/markdown/edge`, `apps/web/src`). `bun:sqlite` is permitted only inside `**/__tests__/**`.
   - Use WebCrypto (`crypto.subtle`) for hashing, HMAC tokens, and password verification.
 - **No Unsanitized HTML**: All user/editor HTML or SVG stored or rendered must pass through `sanitizeRenderedHtml` in `@rin/markdown/edge`.

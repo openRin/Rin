@@ -1,5 +1,5 @@
 name: Bug report
-description: Create a issue to find help
+description: Report a bug
 title: "[Bug]:"
 labels: ["bug"]
 

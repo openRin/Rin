@@ -38,7 +38,7 @@ export class GitHubOAuthProvider implements OAuthProvider {
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
-        "User-Agent": "Rin-Next/1.0",
+        "User-Agent": "Rin/1.0",
       },
       body: JSON.stringify({
         client_id: this.clientId,
@@ -61,7 +61,7 @@ export class GitHubOAuthProvider implements OAuthProvider {
       headers: {
         Accept: "application/vnd.github+json",
         Authorization: `Bearer ${tokenData.access_token}`,
-        "User-Agent": "Rin-Next/1.0",
+        "User-Agent": "Rin/1.0",
       },
     });
 

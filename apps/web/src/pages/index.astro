@@ -50,6 +50,6 @@ const HomeComponent = theme.pages.Home;
 
 <HomeComponent model={model}>
   <Fragment slot="header-actions">
-    <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue"} />
+    <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue" && theme.id !== "classic"} />
   </Fragment>
 </HomeComponent>

@@ -1,6 +1,6 @@
 {
-  "name": "rin-next",
-  "version": "1.0.0-alpha.1",
+  "name": "rin",
+  "version": "1.0.0",
   "packageManager": "bun@1.2.14",
   "private": true,
   "type": "module",

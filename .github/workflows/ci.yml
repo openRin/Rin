@@ -29,6 +29,13 @@ jobs:
 
       - run: bun run build:admin:standalone
 
+      - name: Verify zero .mjs source files
+        run: |
+          if find apps packages scripts -name "*.mjs" -not -path "*/dist/*" -not -path "*/node_modules/*" -not -path "*/.astro/*" | grep -q .; then
+            echo "Found .mjs source files; use .ts or .js instead."
+            exit 1
+          fi
+
       - name: Verify zero native select or checkbox controls
         run: |
           if grep -rnE "<select(\s|>)" apps/ packages/ --include="*.vue" --include="*.astro" --include="*.ts"; then
@@ -50,8 +57,8 @@ jobs:
       - name: Verify Tailwind CSS utilities emitted
         run: |
           grep -Fq 'flex-col' apps/web/dist/client/_astro/*.css
-          grep -Fq 'sm\:hidden' apps/web/dist/client/_astro/*.css
-          grep -Fq 'max-w-\[680px\]' apps/web/dist/client/_astro/*.css
+          grep -Fq 'md\:hidden' apps/web/dist/client/_astro/*.css
+          grep -Fq 'rounded-2xl' apps/web/dist/client/_astro/*.css
           grep -Fq 'py-12' apps/web/dist/client/_astro/*.css
           grep -Fq 'bg-\[var\(--rin-accent\)\]' apps/web/dist/client/_astro/*.css
           grep -Fq 'border-dashed' apps/admin/dist/assets/*.css
@@ -59,7 +66,7 @@ jobs:
 
       - name: Verify Worker bundle size (< 2.5 MiB gzip)
         run: |
-          SIZE=$(find apps/web/dist/server -maxdepth 3 \( -name "*.mjs" -o -name "*.wasm" \) -print0 | xargs -0 gzip -c | wc -c)
+          SIZE=$(find apps/web/dist/server -maxdepth 3 \( -name "*.mjs" -o -name "*.js" -o -name "*.wasm" \) -print0 | xargs -0 gzip -c | wc -c)
           echo "Worker bundle gzip size: ${SIZE} bytes"
           if [ "$SIZE" -ge 2621440 ]; then
             echo "Worker bundle gzip size exceeds 2.5 MiB limit"

@@ -1,8 +1,6 @@
 ---
 import { buildLocalizedPath } from "@rin/i18n/routing";
 import type { TagsPageViewModel } from "@rin/theme-sdk";
-import RinBadge from "@rin/ui/astro/RinBadge.astro";
-import RinCard from "@rin/ui/astro/RinCard.astro";
 import RinEmptyState from "@rin/ui/astro/RinEmptyState.astro";
 import BaseLayout from "../layouts/BaseLayout.astro";
 
@@ -17,27 +15,32 @@ const { site, tags } = model;
 <BaseLayout site={site} title={site.t("tags.title")} description={site.t("tags.subtitle")}>
   <slot name="header-actions" slot="header-actions" />
 
-  <RinCard variant="elevated" padding="lg" class="mb-6">
-    <h1 class="text-2xl font-bold text-[var(--rin-text)]">{site.t("tags.title")}</h1>
-  </RinCard>
+  <header class="mb-6">
+    <h1 class="text-4xl font-bold text-[var(--classic-text)]">{site.t("tags.title")}</h1>
+  </header>
 
   {
     tags.length === 0 ? (
       <RinEmptyState title={site.t("tags.empty")} />
     ) : (
-      <RinCard variant="elevated" padding="md">
-        <div class="flex flex-wrap gap-2.5">
-          {tags.map((tag) => (
-            <a
-              href={buildLocalizedPath(`/tags/${tag.slug}`, site.locale, site.defaultLocale)}
-              class="inline-flex items-center gap-2 rounded-xl border border-[var(--rin-border)] bg-[var(--rin-surface-muted)] px-3.5 py-2 text-sm font-medium text-[var(--rin-text)] hover:border-[var(--rin-accent)] transition-colors"
-            >
-              <span>#{tag.name}</span>
-              {tag.count !== undefined ? <RinBadge tone="accent">{tag.count}</RinBadge> : null}
-            </a>
-          ))}
-        </div>
-      </RinCard>
+      <div class="rounded-2xl bg-[var(--classic-surface)] divide-y divide-black/5 dark:divide-white/5 overflow-hidden">
+        {tags.map((tag) => (
+          <a
+            href={buildLocalizedPath(`/tags/${tag.slug}`, site.locale, site.defaultLocale)}
+            class="flex items-center justify-between px-5 py-3.5 hover:bg-[var(--classic-surface-muted)] transition-colors group"
+          >
+            <span class="text-base font-medium text-[var(--classic-text)] group-hover:text-[var(--classic-theme)] transition-colors">
+              <span class="italic opacity-60 mr-1">#</span>
+              {tag.name}
+            </span>
+            {tag.count !== undefined ? (
+              <span class="text-xs text-[var(--classic-text-muted)]">
+                {site.t("archive.postCount", { count: tag.count })}
+              </span>
+            ) : null}
+          </a>
+        ))}
+      </div>
     )
   }
 </BaseLayout>

@@ -15,7 +15,7 @@ import type {
 import { createApiApp, createPublicMetaApp, type RinEnv } from "../index.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 
-async function setupPhase5Env() {
+async function setupModulesEnv() {
   const sqlite = new Database(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON;");
   const initSql = readFileSync(
@@ -44,7 +44,7 @@ async function setupPhase5Env() {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      siteName: "Rin Phase 5",
+      siteName: "Rin Test",
       defaultLocale: "zh-CN",
       username: "admin",
       password: "password123",
@@ -56,9 +56,9 @@ async function setupPhase5Env() {
   return { sqlite, env, api, meta, req, reqMeta, adminToken: setupBody.accessToken! };
 }
 
-describe("@rin/server Phase 5 (All 7 Feature Modules + Syndication)", () => {
+describe("@rin/server Feature Modules and Syndication", () => {
   test("enforces MODULE_DISABLED (403) when module is toggled off", async () => {
-    const { req, adminToken } = await setupPhase5Env();
+    const { req, adminToken } = await setupModulesEnv();
     const adminHeaders = {
       Authorization: `Bearer ${adminToken}`,
       "Content-Type": "application/json",
@@ -88,7 +88,7 @@ describe("@rin/server Phase 5 (All 7 Feature Modules + Syndication)", () => {
   });
 
   test("comments moderation lifecycle with guest submissions and requireApproval", async () => {
-    const { req, adminToken } = await setupPhase5Env();
+    const { req, adminToken } = await setupModulesEnv();
     const adminHeaders = {
       Authorization: `Bearer ${adminToken}`,
       "Content-Type": "application/json",
@@ -155,7 +155,7 @@ describe("@rin/server Phase 5 (All 7 Feature Modules + Syndication)", () => {
   });
 
   test("FTS5 search sanitizes dangerous operators and supports 1-char CJK fallback", async () => {
-    const { req, adminToken } = await setupPhase5Env();
+    const { req, adminToken } = await setupModulesEnv();
     const adminHeaders = {
       Authorization: `Bearer ${adminToken}`,
       "Content-Type": "application/json",
@@ -200,7 +200,7 @@ describe("@rin/server Phase 5 (All 7 Feature Modules + Syndication)", () => {
   });
 
   test("moments CRUD respects author ownership and sanitizes XSS", async () => {
-    const { req, adminToken } = await setupPhase5Env();
+    const { req, adminToken } = await setupModulesEnv();
     const adminHeaders = {
       Authorization: `Bearer ${adminToken}`,
       "Content-Type": "application/json",
@@ -255,7 +255,7 @@ describe("@rin/server Phase 5 (All 7 Feature Modules + Syndication)", () => {
   });
 
   test("friends apply, admin CRUD, and check-health", async () => {
-    const { req, adminToken } = await setupPhase5Env();
+    const { req, adminToken } = await setupModulesEnv();
     const adminHeaders = {
       Authorization: `Bearer ${adminToken}`,
       "Content-Type": "application/json",
@@ -301,7 +301,7 @@ describe("@rin/server Phase 5 (All 7 Feature Modules + Syndication)", () => {
   });
 
   test("analytics PV + HyperLogLog UV tracking and admin overview", async () => {
-    const { req, adminToken } = await setupPhase5Env();
+    const { req, adminToken } = await setupModulesEnv();
     const adminHeaders = {
       Authorization: `Bearer ${adminToken}`,
       "Content-Type": "application/json",
@@ -359,7 +359,7 @@ describe("@rin/server Phase 5 (All 7 Feature Modules + Syndication)", () => {
   });
 
   test("AI summary generation persists result via OpenAI-compatible endpoint", async () => {
-    const { req, adminToken } = await setupPhase5Env();
+    const { req, adminToken } = await setupModulesEnv();
     const adminHeaders = {
       Authorization: `Bearer ${adminToken}`,
       "Content-Type": "application/json",
@@ -395,7 +395,7 @@ describe("@rin/server Phase 5 (All 7 Feature Modules + Syndication)", () => {
           {
             locale: "zh-CN",
             title: "AI Architecture",
-            contentMd: "Rin Next renders markdown in browser and serves cached SSR on Cloudflare.",
+            contentMd: "Rin renders markdown in browser and serves cached SSR on Cloudflare.",
           },
         ],
       }),
@@ -406,7 +406,7 @@ describe("@rin/server Phase 5 (All 7 Feature Modules + Syndication)", () => {
     globalThis.fetch = (async () =>
       new Response(
         JSON.stringify({
-          choices: [{ message: { content: "Concise AI summary of Rin Next." } }],
+          choices: [{ message: { content: "Concise AI summary of Rin." } }],
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
       )) as unknown as typeof fetch;
@@ -420,7 +420,7 @@ describe("@rin/server Phase 5 (All 7 Feature Modules + Syndication)", () => {
       expect(aiRes.status).toBe(200);
       const aiBody = (await aiRes.json()) as { ok: boolean; aiSummary?: string };
       expect(aiBody.ok).toBe(true);
-      expect(aiBody.aiSummary).toBe("Concise AI summary of Rin Next.");
+      expect(aiBody.aiSummary).toBe("Concise AI summary of Rin.");
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -428,11 +428,11 @@ describe("@rin/server Phase 5 (All 7 Feature Modules + Syndication)", () => {
     const publicEntry = (await (await req("/v1/entries/ai-post?locale=zh-CN")).json()) as {
       aiSummary: string | null;
     };
-    expect(publicEntry.aiSummary).toBe("Concise AI summary of Rin Next.");
+    expect(publicEntry.aiSummary).toBe("Concise AI summary of Rin.");
   });
 
-  test("importers (Markdown, WordPress WXR, Rin v0.3.x) & multi-locale feeds/sitemap", async () => {
-    const { req, reqMeta, adminToken } = await setupPhase5Env();
+  test("importers (Markdown, WordPress WXR, Rin JSON) & multi-locale feeds/sitemap", async () => {
+    const { req, reqMeta, adminToken } = await setupModulesEnv();
     const adminHeaders = {
       Authorization: `Bearer ${adminToken}`,
       "Content-Type": "application/json",
@@ -490,7 +490,7 @@ describe("@rin/server Phase 5 (All 7 Feature Modules + Syndication)", () => {
     expect(wpEntry.renderedHtml).toContain("Safe text");
     expect(wpEntry.renderedHtml).not.toContain("<script>");
 
-    // 3. Rin v0.3.x JSON importer
+    // 3. Rin JSON importer
     const rinRes = await req("/v1/admin/import/rin-v0", {
       method: "POST",
       headers: adminHeaders,
@@ -499,21 +499,21 @@ describe("@rin/server Phase 5 (All 7 Feature Modules + Syndication)", () => {
           feeds: [
             {
               id: 10,
-              title: "Legacy Post",
-              alias: "legacy-post",
-              content: "Old post body",
-              hashtags: ["v0"],
+              title: "Imported Post",
+              alias: "imported-post",
+              content: "Previous post body",
+              hashtags: ["rin"],
             },
           ],
           friends: [
             {
-              name: "Legacy Friend",
+              name: "Imported Friend",
               url: "https://old.example",
               avatar: "https://old.example/a.png",
               accepted: 1,
             },
           ],
-          moments: [{ content: "Legacy moment!" }],
+          moments: [{ content: "Imported moment!" }],
           comments: [{ feedId: 10, author: "Bob", content: "Migrated comment!" }],
         },
       }),
@@ -552,7 +552,7 @@ describe("@rin/server Phase 5 (All 7 Feature Modules + Syndication)", () => {
   });
 
   test("AI translation supports entries and moments for editable drafts", async () => {
-    const { req, adminToken } = await setupPhase5Env();
+    const { req, adminToken } = await setupModulesEnv();
     const adminHeaders = {
       Authorization: `Bearer ${adminToken}`,
       "Content-Type": "application/json",
@@ -659,7 +659,7 @@ describe("@rin/server Phase 5 (All 7 Feature Modules + Syndication)", () => {
   });
 
   test("moments support multi-lingual translations and locale fallback", async () => {
-    const { req, adminToken } = await setupPhase5Env();
+    const { req, adminToken } = await setupModulesEnv();
     const adminHeaders = {
       Authorization: `Bearer ${adminToken}`,
       "Content-Type": "application/json",

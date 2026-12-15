@@ -9,11 +9,11 @@ const lazyVueServerRendererPath = resolve("./src/lib/lazy-vue-server-renderer.ts
 function rinLazyVueSsrPlugin() {
   return {
     name: "rin-lazy-vue-ssr",
-    enforce: "pre",
-    applyToEnvironment(environment) {
+    enforce: "pre" as const,
+    applyToEnvironment(environment: { name: string }) {
       return environment.name === "ssr";
     },
-    resolveId(id) {
+    resolveId(id: string) {
       if (id === "@astrojs/vue/server.js" || id.endsWith("/@astrojs/vue/dist/server.js")) {
         return lazyVueServerRendererPath;
       }
@@ -34,7 +34,6 @@ export default defineConfig({
     ssr: {
       noExternal: [
         "@rin/ui",
-        "@rin/theme-next",
         "@rin/theme-classic",
         "@rin/theme-shiue",
         "@rin/theme-sdk",

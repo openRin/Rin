@@ -2,7 +2,6 @@
 @import "@rin/ui/tokens.css";
 @custom-variant dark (&:where(.dark, .dark *));
 @source "../../../../packages/ui/src";
-@source "../../../../packages/theme-next/src";
 @source "../../../../packages/theme-classic/src";
 @source "../../../../packages/theme-shiue/src";
 @source "../components";

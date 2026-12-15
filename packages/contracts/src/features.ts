@@ -73,7 +73,7 @@ export const BUILTIN_FEATURE_MANIFESTS: readonly FeatureManifest[] = [
   {
     id: "importer",
     name: "Data Importer",
-    description: "Import data from Rin v0.3.x D1 exports, Markdown, or WordPress XML",
+    description: "Import from Markdown, WordPress XML, or Rin JSON exports",
     defaultEnabled: true,
     slots: ["admin:sidebar"],
   },
