@@ -1,12 +1,12 @@
 /** @jsxImportSource hono/jsx */
-import type { SupportedLocale } from "@rin/contracts/lite";
+import type { CommentDTO, SupportedLocale } from "@rin/contracts/lite";
 import type { TranslateFn } from "@rin/i18n/async";
 import type { createIslandTracker } from "../island.tsx";
-import { CommentThread, type PublicComment } from "./CommentThread.tsx";
+import { CommentThread } from "./CommentThread.tsx";
 
 interface Props {
   entryId: number;
-  comments: PublicComment[];
+  comments: CommentDTO[];
   locale: SupportedLocale;
   t: TranslateFn;
   renderIsland: ReturnType<typeof createIslandTracker>["renderIsland"];
@@ -14,8 +14,8 @@ interface Props {
 
 export function StaticComments({ entryId, comments, locale, t, renderIsland }: Props) {
   const ids = new Set(comments.map((comment) => comment.id));
-  const childrenByParent = new Map<number, PublicComment[]>();
-  const roots: PublicComment[] = [];
+  const childrenByParent = new Map<number, CommentDTO[]>();
+  const roots: CommentDTO[] = [];
   for (const comment of comments) {
     const { parentId } = comment;
     if (parentId === null || !ids.has(parentId)) {

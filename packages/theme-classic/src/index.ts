@@ -1,18 +1,21 @@
-import type { RinTheme } from "@rin/theme-sdk";
+import { defineTheme } from "@rin/theme-sdk";
 import { themeClassicMeta } from "./meta.ts";
-import Archive from "./pages/Archive.astro";
-import Entry from "./pages/Entry.astro";
-import Friends from "./pages/Friends.astro";
-import Home from "./pages/Home.astro";
-import Moments from "./pages/Moments.astro";
-import NotFound from "./pages/NotFound.astro";
-import Search from "./pages/Search.astro";
-import TagDetail from "./pages/TagDetail.astro";
-import Tags from "./pages/Tags.astro";
+import { Archive } from "./pages/Archive.tsx";
+import { Entry } from "./pages/Entry.tsx";
+import { Friends } from "./pages/Friends.tsx";
+import { Home } from "./pages/Home.tsx";
+import { Moments } from "./pages/Moments.tsx";
+import { NotFound } from "./pages/NotFound.tsx";
+import { Search } from "./pages/Search.tsx";
+import { TagDetail } from "./pages/TagDetail.tsx";
+import { Tags } from "./pages/Tags.tsx";
 import { themeClassicSettingsSchema } from "./settings.ts";
 
-export const themeClassic: RinTheme = {
+export const themeClassic = defineTheme({
   ...themeClassicMeta,
+  assets: {
+    stylesheets: ["classic"],
+  },
   pages: {
     Home,
     Entry,
@@ -24,7 +27,7 @@ export const themeClassic: RinTheme = {
     Search,
     NotFound,
   },
-};
+});
 
 export { themeClassicMeta, themeClassicSettingsSchema };
 export default themeClassic;

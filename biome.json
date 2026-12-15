@@ -13,6 +13,7 @@
       "!!**/dist",
       "!!**/.wrangler",
       "!!**/.turbo",
+      "!!**/.vite",
       "!!**/packages/db/migrations",
       "!!**/worker-configuration.d.ts"
     ]

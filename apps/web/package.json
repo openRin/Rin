@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "bun scripts/dev.ts",
     "build": "bun scripts/build-web.ts",
-    "preview": "wrangler dev --config dist/server/wrangler.json --port 4321",
+    "preview": "wrangler dev --config dist/server/wrangler.json --persist-to .wrangler/state --port 4321",
     "check": "tsc --noEmit && vue-tsc -p tsconfig.islands.json --noEmit",
     "test": "bun test",
     "cf-typegen": "wrangler types"

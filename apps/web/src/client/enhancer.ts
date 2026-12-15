@@ -21,20 +21,30 @@ async function recordVisit(el: HTMLElement) {
 }
 
 function addCopyButtons(marker: HTMLElement) {
-  const { copyLabel, copiedLabel, rinCopyLabel, rinCopiedLabel } = marker.dataset;
+  const copyLabel = marker.dataset.copyLabel || marker.dataset.rinCopyLabel || "Copy";
+  const copiedLabel = marker.dataset.copiedLabel || marker.dataset.rinCopiedLabel || "Copied";
+  const baseClass =
+    "absolute top-2.5 right-2.5 px-2.5 py-1 text-[11px] font-sans font-medium rounded-md border border-[var(--rin-border)] bg-[var(--rin-surface)]/85 backdrop-blur-xs text-[var(--rin-text-muted)] shadow-xs opacity-80 hover:opacity-100 hover:text-[var(--rin-text)] transition-all cursor-pointer";
+  const copiedClass =
+    "absolute top-2.5 right-2.5 px-2.5 py-1 text-[11px] font-sans font-medium rounded-md border border-emerald-500/40 bg-[var(--rin-surface)] text-emerald-600 dark:text-emerald-400 shadow-xs transition-all cursor-pointer";
+
   for (const pre of document.querySelectorAll<HTMLElement>(".rin-prose pre")) {
+    if (pre.dataset.rinEnhanced === "1") continue;
+    pre.dataset.rinEnhanced = "1";
     const text = pre.querySelector("code")?.textContent ?? pre.textContent ?? "";
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = copyLabel || rinCopyLabel || "Copy";
-    button.className =
-      "absolute top-2 right-2 px-2 py-1 text-[11px] font-sans rounded border border-[var(--rin-border)] bg-[var(--rin-surface)] text-[var(--rin-text-muted)] hover:text-[var(--rin-text)] transition-colors cursor-pointer";
+    button.textContent = copyLabel;
+    button.setAttribute("aria-label", copyLabel);
+    button.className = baseClass;
     button.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(text);
-        button.textContent = copiedLabel || rinCopiedLabel || "Copied";
+        button.textContent = copiedLabel;
+        button.className = copiedClass;
         setTimeout(() => {
-          button.textContent = copyLabel || rinCopyLabel || "Copy";
+          button.textContent = copyLabel;
+          button.className = baseClass;
         }, 1500);
       } catch {
         // Clipboard access may be blocked.
@@ -47,20 +57,45 @@ function addCopyButtons(marker: HTMLElement) {
 
 function addLightbox() {
   for (const img of document.querySelectorAll<HTMLImageElement>(".rin-prose img")) {
+    if (img.dataset.rinLightbox === "1") continue;
+    img.dataset.rinLightbox = "1";
     img.style.cursor = "zoom-in";
     img.addEventListener("click", (event) => {
       event.preventDefault();
       const dialog = document.createElement("dialog");
-      dialog.className = "m-auto bg-transparent cursor-zoom-out backdrop:bg-black/80";
+      dialog.className =
+        "m-auto border-0 p-0 max-w-none max-h-none bg-transparent outline-none cursor-zoom-out backdrop:bg-black/80 backdrop:backdrop-blur-sm";
+
+      const frame = document.createElement("div");
+      frame.className =
+        "relative flex items-center justify-center p-4 transition-transform duration-200 scale-95 opacity-0";
+
       const zoom = new Image();
       zoom.src = img.currentSrc || img.src;
       zoom.alt = img.alt;
-      zoom.className = "max-h-[90vh] max-w-[92vw] rounded-[var(--rin-radius-md)] object-contain";
-      dialog.append(zoom);
+      zoom.className = "max-h-[88vh] max-w-[92vw] rounded-xl shadow-2xl object-contain select-none";
+
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.setAttribute("aria-label", "Close");
+      closeBtn.className =
+        "absolute top-6 right-6 h-8 w-8 rounded-full bg-black/60 text-white/90 hover:bg-black/80 hover:text-white flex items-center justify-center text-base leading-none transition-colors cursor-pointer";
+      closeBtn.textContent = "×";
+      closeBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        dialog.close();
+      });
+
+      frame.append(zoom, closeBtn);
+      dialog.append(frame);
       dialog.addEventListener("click", () => dialog.close());
       dialog.addEventListener("close", () => dialog.remove());
       document.body.append(dialog);
       dialog.showModal();
+      requestAnimationFrame(() => {
+        frame.classList.remove("scale-95", "opacity-0");
+        frame.classList.add("scale-100", "opacity-100");
+      });
     });
   }
 }

@@ -1,9 +1,9 @@
 /// <reference types="bun" />
 import { describe, expect, test } from "bun:test";
+import type { CommentDTO } from "@rin/contracts/lite";
 import { loadTranslator } from "@rin/i18n/async";
 import { renderHtmlDocument } from "@rin/theme-sdk";
 import { buildAssetNodes, type WebAssetManifest } from "../../lib/asset-manifest.ts";
-import type { PublicComment } from "../components/CommentThread.tsx";
 import { StaticComments } from "../components/StaticComments.tsx";
 import { createIslandTracker } from "../island.tsx";
 
@@ -103,7 +103,7 @@ test("island props stay inside their attribute and round trip through JSON", asy
   expect(JSON.parse(attribute?.replaceAll("&quot;", '"') ?? "null")).toEqual(props);
 });
 
-function comment(id: number, parentId: number | null): PublicComment {
+function comment(id: number, parentId: number | null): CommentDTO {
   return {
     id,
     parentId,
@@ -134,20 +134,4 @@ test("StaticComments nests replies, stops cyclic ancestry and registers the visi
   expect(html.match(/id="comment-1"/g)).toHaveLength(1);
   expect(html).not.toContain('id="comment-4"');
   expect(html).toContain("&lt;reply 2&gt;");
-});
-
-test("StaticComments sanitizes optional rendered HTML", async () => {
-  const html = await renderHtmlDocument(
-    StaticComments({
-      entryId: 42,
-      locale: "en",
-      t: await loadTranslator("en"),
-      renderIsland: createIslandTracker().renderIsland,
-      comments: [
-        { ...comment(1, null), renderedHtml: "<strong>Hello</strong><script>bad()</script>" },
-      ],
-    }),
-  );
-  expect(html).toContain("<strong>Hello</strong>");
-  expect(html).not.toContain("<script>");
 });

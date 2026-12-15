@@ -85,6 +85,11 @@ export default {
       return serveEmbeddedAdmin(request, env);
     }
 
+    if (pathname === "/api/v1/analytics/visit" && request.method === "POST") {
+      const { handleVisitFast } = await import("./handlers/visit.ts");
+      return handleVisitFast(request, env, ctx);
+    }
+
     if (pathname === "/api" || pathname.startsWith("/api/")) {
       const { handleApiRequest } = await import("./handlers/api.ts");
       return handleApiRequest(request, env, ctx);

@@ -12,10 +12,10 @@ packages/
   i18n           Typed UI dictionaries (zh-CN, zh-TW, en, ja) and route helpers
   markdown       Browser renderer (Shiki, KaTeX, Mermaid) + Edge HTML/SVG sanitizer
   db             Drizzle SQLite/D1 schema and SQL migrations
-  ui             Vue 3 + Astro UI primitives and design tokens
+  ui             Vue 3 UI primitives and design tokens
 
   core           RBAC rules, site settings store, Edge batch reader, webhooks
-  theme-sdk      Theme contract, ViewModels, declarative settings resolver
+  theme-sdk      Theme contract (`defineTheme`), ViewModels, Hono JSX helpers, settings resolver
 
   theme-classic  Rin Classic theme (floating navbar & rounded cards)
   theme-shiue    Shiue Masonry theme (waterfall cards & crisp typography)
@@ -23,7 +23,7 @@ packages/
 
 apps/
   admin          Vue 3 + Vite Admin SPA (/admin/ embedded or / standalone)
-  web            Cloudflare Worker entrypoint, Astro SSR pages, Vue Islands
+  web            Cloudflare Worker entrypoint, Hono JSX SSR engine, minimal Vue Islands
 ```
 
 ---
@@ -31,9 +31,11 @@ apps/
 ## Request Flow
 
 1. **Worker Shell (`apps/web/src/worker.ts`)** routes requests directly without booting heavy bundles until needed:
-   - Static `/_astro/*` and `/admin/assets/*` serve directly from `ASSETS` with immutable cache headers.
+   - Static `/assets/*` and `/admin/assets/*` serve directly from `ASSETS` with immutable cache headers.
    - Public `GET` pages check Cloudflare PoP `caches.default` first (with stale-while-revalidate refresh).
-   - API calls lazy-load `@rin/server`; SSR misses lazy-load Astro + the active theme.
+   - `POST /api/v1/analytics/visit` hits an ultra-thin fast-path (`handlers/visit.ts`) using 1-RTT D1 read + `waitUntil` atomic upsert.
+   - Other API calls lazy-load `@rin/server`; SSR misses lazy-load the Hono JSX renderer (`ssr/render-page.tsx`) + the active theme.
+   - Pages with no interactive Vue islands or prose enhancements emit **0 `<script type="module">` tags**.
 2. **D1 Fast Reader (`@rin/core/fast-reader`)** batches queries into a single round trip per render.
 3. **Cache Invalidation** bumps `cache_epoch` whenever content, comments, friends, modules, or theme settings change.
 

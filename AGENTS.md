@@ -1,12 +1,12 @@
 # AGENTS.md — Rin Engineering Guidelines
 
-Rin is a modular, edge-first blogging platform built on **Astro 7**, **Vue 3**, **Hono**, **Drizzle ORM**, and **Cloudflare Workers + D1**.
+Rin is a modular, edge-first blogging platform built on **Hono JSX**, **Vue 3**, **Hono**, **Drizzle ORM**, **Vite 8**, and **Cloudflare Workers + D1**.
 
 ## Workspace Commands
 
 ```bash
 # Development
-bun run dev                    # Start unified Astro + Hono Worker dev server (apps/web)
+bun run dev                    # Start unified Vite + Wrangler Worker dev server (apps/web)
 bun run dev:admin              # Start standalone Admin SPA Vite dev server (apps/admin)
 
 # Building
@@ -16,7 +16,7 @@ bun run build:admin            # Build apps/admin (embedded base /admin/)
 bun run build:admin:standalone # Build apps/admin for detached root deployment (RIN_ADMIN_BASE=/)
 
 # Quality & Verification
-bun run check                  # Run TypeScript / vue-tsc / astro check across workspace (turbo)
+bun run check                  # Run TypeScript / vue-tsc checks across workspace (turbo)
 bun run lint                   # Run Biome lint + format checks
 bun run lint:fix               # Auto-fix formatting and safe lint issues with Biome
 bun run test                   # Run Bun unit tests across packages
@@ -41,7 +41,7 @@ Dependencies flow strictly downward in this DAG:
    - Themes only consume `@rin/theme-sdk`, `@rin/ui`, `@rin/i18n`, and `@rin/contracts`. Themes MUST NEVER query D1 or read `cloudflare:workers` bindings directly.
    - `@rin/server` defines Hono API routes, Valibot request validation, WebCrypto auth, and runtime handlers.
 4. `apps/web`, `apps/admin`
-   - `apps/web` wires lazy Hono API + Astro 7 SSR + registered themes + Vue Islands + optional embedded Admin assets.
+   - `apps/web` wires lazy Hono API + Workers-native Hono JSX SSR + registered themes + minimal Vue 3 Islands + zero-Vue prose/analytics enhancer + optional embedded Admin assets.
    - `apps/admin` communicates exclusively over HTTP (`@rin/contracts` + `VITE_API_BASE`).
 
 ## Engineering & Code Hygiene Guardrails

@@ -8,21 +8,22 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./meta": "./src/meta.ts"
+    "./meta": "./src/meta.ts",
+    "./styles/shiue.css": "./src/styles/shiue.css"
   },
   "scripts": {
-    "check": "astro check"
+    "check": "tsc --noEmit",
+    "test": "bun test"
   },
   "dependencies": {
     "@rin/contracts": "workspace:*",
     "@rin/i18n": "workspace:*",
     "@rin/theme-sdk": "workspace:*",
-    "@rin/ui": "workspace:*"
+    "@rin/ui": "workspace:*",
+    "hono": "^4.13.24"
   },
   "devDependencies": {
-    "@astrojs/check": "^0.9.12",
-    "astro": "^7.5.1",
-    "typescript": "^5.9.3",
-    "vue": "^3.5.47"
+    "@types/bun": "latest",
+    "typescript": "^5.9.3"
   }
 }
