@@ -8,6 +8,7 @@ import {
   type UpsertTranslationInput,
 } from "@rin/contracts";
 import type { CompiledMarkdownResult } from "@rin/markdown/browser";
+import { extractImagesFromMarkdown } from "@rin/markdown/edge";
 import {
   RinBadge,
   RinButton,
@@ -15,17 +16,25 @@ import {
   RinCheckbox,
   RinColumn,
   RinGrid,
+  RinImageUpload,
   RinInput,
   RinRow,
   RinSelect,
   type RinSelectOption,
+  RinTextarea,
   toast,
 } from "@rin/ui";
-import { GripVertical, Languages, Plus, Save, Sparkles, Trash2 } from "lucide-vue-next";
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { GripVertical, Images, Languages, Plus, Save, Sparkles, Trash2 } from "lucide-vue-next";
+import { computed, onMounted, reactive, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import AiTranslateDialog, {
+  type ExistingTargetContent,
+  type TranslateApplyPayload,
+} from "../components/AiTranslateDialog.vue";
+import ArticleImagePickerDialog from "../components/ArticleImagePickerDialog.vue";
 import MarkdownEditor from "../components/MarkdownEditor.vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import { useAvatarUpload } from "../lib/avatar-upload.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { compileMarkdownInBrowser } from "../lib/markdown-renderer.ts";
 
@@ -41,6 +50,7 @@ interface EditableTranslation {
 const route = useRoute();
 const router = useRouter();
 const { t } = useAdminI18n();
+const { uploadAvatar, avatarLabels } = useAvatarUpload();
 
 const entryId = computed(() => {
   const raw = route.params.id;
@@ -95,8 +105,9 @@ function handleLocaleDragEnd() {
 }
 const saving = ref(false);
 const aiGenerating = ref(false);
-const aiTranslating = ref(false);
-const translateTarget = ref<SupportedLocale>("en");
+const translateDialogOpen = ref(false);
+const imagePickerOpen = ref(false);
+let pendingCoverUrlHandler: ((url: string) => Promise<void>) | null = null;
 
 const currentTranslation = computed(() =>
   translations.find((tr) => tr.locale === activeLocale.value),
@@ -106,20 +117,44 @@ const unusedLocales = computed(() =>
   enabledLocales.value.filter((loc) => !translations.some((tr) => tr.locale === loc)),
 );
 
-const translateTargetOptions = computed<RinSelectOption[]>(() =>
-  enabledLocales.value
-    .filter((loc) => loc !== activeLocale.value)
-    .map((loc) => ({ value: loc, label: LOCALE_LABELS[loc] })),
+const canTranslate = computed(() => enabledLocales.value.some((loc) => loc !== activeLocale.value));
+
+const existingTranslateTargets = computed<Partial<Record<SupportedLocale, ExistingTargetContent>>>(
+  () => {
+    const map: Partial<Record<SupportedLocale, ExistingTargetContent>> = {};
+    for (const tr of translations) {
+      map[tr.locale] = {
+        title: tr.title,
+        summary: tr.summary,
+        aiSummary: tr.aiSummary,
+        contentMd: tr.contentMd,
+      };
+    }
+    return map;
+  },
 );
 
-function syncTranslateTarget() {
-  const validTargets = enabledLocales.value.filter((loc) => loc !== activeLocale.value);
-  if (validTargets.length > 0 && !validTargets.includes(translateTarget.value)) {
-    translateTarget.value = validTargets[0]!;
+const articleImages = computed(() => {
+  const seen = new Set<string>();
+  const all: string[] = [];
+  const activeMd = currentTranslation.value?.contentMd ?? "";
+  for (const url of extractImagesFromMarkdown(activeMd)) {
+    if (!seen.has(url)) {
+      seen.add(url);
+      all.push(url);
+    }
   }
-}
-
-watch([activeLocale, enabledLocales], syncTranslateTarget, { immediate: true });
+  for (const tr of translations) {
+    if (tr.locale === activeLocale.value) continue;
+    for (const url of extractImagesFromMarkdown(tr.contentMd)) {
+      if (!seen.has(url)) {
+        seen.add(url);
+        all.push(url);
+      }
+    }
+  }
+  return all;
+});
 
 const typeOptions = computed<RinSelectOption[]>(() => [
   { value: "post", label: t("adminEditor.typePost") },
@@ -147,7 +182,6 @@ onMounted(async () => {
   try {
     const bootstrap = await apiClient.getSiteBootstrap();
     enabledLocales.value = bootstrap.site.i18n.enabledLocales;
-    syncTranslateTarget();
 
     if (entryId.value) {
       const detail = await apiClient.getAdminEntry(entryId.value);
@@ -246,6 +280,7 @@ async function handleSave(targetStatus?: EntryStatus) {
         locale: tr.locale,
         title: tr.title || slug.value,
         summary: tr.summary,
+        aiSummary: tr.aiSummary.trim() || null,
         contentMd: tr.contentMd,
         renderedHtml: compiled.renderedHtml,
         toc: compiled.toc,
@@ -288,7 +323,10 @@ async function generateAiSummary() {
   if (!entryId.value || !currentTranslation.value) return;
   aiGenerating.value = true;
   try {
-    const res = await apiClient.generateAiSummary(entryId.value, currentTranslation.value.locale);
+    const res = await apiClient.generateAiSummary(entryId.value, currentTranslation.value.locale, {
+      title: currentTranslation.value.title,
+      contentMd: currentTranslation.value.contentMd,
+    });
     if (res.queued) {
       toast.info(t("adminEditor.aiQueued"));
     } else if (res.ok && res.aiSummary) {
@@ -304,43 +342,37 @@ async function generateAiSummary() {
   }
 }
 
-async function translateCurrentEntry() {
+function openTranslateDialog() {
   const src = currentTranslation.value;
   if (!src) return;
   if (!src.title.trim() && !src.contentMd.trim()) {
     toast.error(t("adminEditor.translateEmpty"));
     return;
   }
-  const targetLoc = translateTarget.value;
-  if (!targetLoc || targetLoc === src.locale) return;
+  translateDialogOpen.value = true;
+}
 
-  aiTranslating.value = true;
-  try {
-    const res = await apiClient.aiTranslate({
-      kind: "entry",
-      sourceLocale: src.locale,
-      targetLocale: targetLoc,
-      title: src.title,
-      summary: src.summary,
-      contentMd: src.contentMd || src.title,
-    });
-    if (!res.ok) {
-      toast.error(res.reason ?? t("adminEditor.translateFailed"));
-      return;
-    }
-    addTranslation(targetLoc);
-    const dest = translations.find((tr) => tr.locale === targetLoc);
-    if (dest) {
-      dest.title = res.title ?? src.title;
-      dest.summary = res.summary ?? "";
-      dest.contentMd = res.contentMd ?? "";
-      dest.compiled = null;
-    }
-    toast.success(t("adminEditor.translatedNotice"));
-  } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("adminEditor.translateFailed"));
-  } finally {
-    aiTranslating.value = false;
+function applyTranslatedTarget(payload: TranslateApplyPayload) {
+  addTranslation(payload.locale);
+  const dest = translations.find((tr) => tr.locale === payload.locale);
+  if (!dest) return;
+  if (payload.title !== undefined) dest.title = payload.title;
+  if (payload.summary !== undefined) dest.summary = payload.summary;
+  if (payload.aiSummary !== undefined) dest.aiSummary = payload.aiSummary;
+  dest.contentMd = payload.contentMd;
+  dest.compiled = null;
+}
+
+function openArticleImagePicker(openUrlFn: (url?: string) => Promise<void>) {
+  pendingCoverUrlHandler = openUrlFn;
+  imagePickerOpen.value = true;
+}
+
+function handlePickedArticleImage(url: string) {
+  if (pendingCoverUrlHandler) {
+    void pendingCoverUrlHandler(url);
+  } else {
+    coverImage.value = url;
   }
 }
 </script>
@@ -391,26 +423,16 @@ async function translateCurrentEntry() {
 
         <RinRow :gap="2" align="center" wrap>
           <RinBadge :tone="status === 'published' ? 'success' : 'muted'">{{ statusBadgeLabel }}</RinBadge>
-          <RinRow v-if="translateTargetOptions.length > 0" :gap="2" align="center">
-            <div class="admin-select-target">
-              <RinSelect
-                id="e-translate-target"
-                size="sm"
-                :model-value="translateTarget"
-                :options="translateTargetOptions"
-                @update:model-value="translateTarget = $event as SupportedLocale"
-              />
-            </div>
-            <RinButton
-              variant="secondary"
-              size="sm"
-              :disabled="aiTranslating || saving"
-              @click="translateCurrentEntry"
-            >
-              <Languages :size="14" />
-              <span>{{ aiTranslating ? t("adminEditor.translating") : t("adminEditor.aiTranslate") }}</span>
-            </RinButton>
-          </RinRow>
+          <RinButton
+            v-if="canTranslate"
+            variant="secondary"
+            size="sm"
+            :disabled="saving"
+            @click="openTranslateDialog"
+          >
+            <Languages :size="14" />
+            <span>{{ t("adminEditor.aiTranslate") }}</span>
+          </RinButton>
           <RinButton
             v-if="entryId"
             variant="secondary"
@@ -453,8 +475,29 @@ async function translateCurrentEntry() {
           </RinGrid>
 
           <RinRow :gap="4" align="end" wrap>
-            <div style="flex: 1 1 14rem; min-width: 0;">
-              <RinInput id="e-cover" v-model="coverImage" :label="t('adminEditor.coverImage')" />
+            <div style="flex: 1 1 20rem; min-width: 0;">
+              <RinImageUpload
+                v-model="coverImage"
+                :upload-fn="uploadAvatar"
+                :aspect-ratio="16 / 9"
+                :output-width="1280"
+                shape="rounded"
+                :label="t('adminEditor.coverImage')"
+                :labels="avatarLabels"
+              >
+                <template #actions="{ openUrl, busy }">
+                  <RinButton
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    :disabled="busy"
+                    @click="openArticleImagePicker(openUrl)"
+                  >
+                    <Images :size="14" />
+                    <span>{{ t("adminEditor.extractFromContent") }}</span>
+                  </RinButton>
+                </template>
+              </RinImageUpload>
             </div>
             <RinRow :gap="5" align="center" style="height: 2.25rem; flex-shrink: 0;">
               <RinCheckbox id="e-pinned" v-model="pinned" :label="t('adminEditor.pinned')" />
@@ -478,11 +521,24 @@ async function translateCurrentEntry() {
               v-model="currentTranslation.summary"
               :label="t('adminEditor.summaryLabel', { locale: LOCALE_LABELS[currentTranslation.locale] })"
             />
-            <RinCard v-if="currentTranslation.aiSummary" variant="flat" padding="sm">
-              <p class="rin-text" data-size="xs">
-                <strong style="font-weight: 600;">{{ t("adminEditor.aiSummary") }}:</strong> {{ currentTranslation.aiSummary }}
-              </p>
-            </RinCard>
+            <RinColumn v-if="currentTranslation.aiSummary" :gap="2">
+              <RinRow align="center" justify="between">
+                <span class="rin-field-label">{{ t("adminEditor.aiSummary") }}</span>
+                <RinButton
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  @click="currentTranslation.aiSummary = ''"
+                >
+                  {{ t("adminEditor.clearAiSummary") }}
+                </RinButton>
+              </RinRow>
+              <RinTextarea
+                v-model="currentTranslation.aiSummary"
+                :rows="2"
+                :placeholder="t('adminEditor.aiSummaryPlaceholder')"
+              />
+            </RinColumn>
           </RinColumn>
         </RinCard>
 
@@ -492,6 +548,26 @@ async function translateCurrentEntry() {
           @compiled="handleCompiled"
         />
       </template>
+
+      <AiTranslateDialog
+        v-if="currentTranslation"
+        v-model:open="translateDialogOpen"
+        kind="entry"
+        :source-locale="currentTranslation.locale"
+        :source-title="currentTranslation.title"
+        :source-summary="currentTranslation.summary"
+        :source-ai-summary="currentTranslation.aiSummary"
+        :source-content-md="currentTranslation.contentMd"
+        :enabled-locales="enabledLocales"
+        :existing-targets="existingTranslateTargets"
+        @apply="applyTranslatedTarget"
+      />
+
+      <ArticleImagePickerDialog
+        v-model:open="imagePickerOpen"
+        :images="articleImages"
+        @select="handlePickedArticleImage"
+      />
     </RinColumn>
   </div>
 </template>

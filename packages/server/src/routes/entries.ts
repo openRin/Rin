@@ -369,6 +369,7 @@ export function createEntryRoutes() {
           locale: tr.locale,
           title: tr.title,
           summary: tr.summary,
+          aiSummary: tr.aiSummary?.trim() || null,
           contentMd: tr.contentMd,
           renderedHtml: compiled.renderedHtml,
           tocJson: JSON.stringify(compiled.toc),
@@ -470,7 +471,10 @@ export function createEntryRoutes() {
           locale: tr.locale,
           title: tr.title,
           summary: tr.summary,
-          aiSummary: aiSummaryMap.get(tr.locale) ?? null,
+          aiSummary:
+            tr.aiSummary !== undefined
+              ? tr.aiSummary?.trim() || null
+              : (aiSummaryMap.get(tr.locale) ?? null),
           contentMd: tr.contentMd,
           renderedHtml: compiled.renderedHtml,
           tocJson: JSON.stringify(compiled.toc),
@@ -589,10 +593,21 @@ export function createEntryRoutes() {
     }
 
     let locale: string | undefined;
+    let override: { title?: string; contentMd?: string } | undefined;
     try {
-      const body = (await c.req.json()) as { locale?: string };
+      const body = (await c.req.json()) as {
+        locale?: string;
+        title?: string;
+        contentMd?: string;
+      };
       if (typeof body?.locale === "string" && body.locale.trim()) {
         locale = body.locale.trim();
+      }
+      if (typeof body?.title === "string" || typeof body?.contentMd === "string") {
+        override = {
+          title: typeof body.title === "string" ? body.title : undefined,
+          contentMd: typeof body.contentMd === "string" ? body.contentMd : undefined,
+        };
       }
     } catch {
       // Optional body
@@ -617,7 +632,7 @@ export function createEntryRoutes() {
       return c.json({ ok: true, queued: true });
     }
 
-    const res = await generateAiSummaryForEntry(db, id, locale);
+    const res = await generateAiSummaryForEntry(db, id, locale, override);
 
     return c.json({
       ok: res.ok,

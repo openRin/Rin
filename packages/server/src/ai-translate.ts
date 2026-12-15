@@ -27,38 +27,67 @@ export async function translateWithAi(
   const sourceName = LOCALE_LABELS[input.sourceLocale];
   const targetName = LOCALE_LABELS[input.targetLocale];
   const endpoint = `${aiConfig.apiUrl.replace(/\/+$/, "")}/chat/completions`;
+  const extraInstruction = input.instructions?.trim()
+    ? ` Additional user instructions: ${input.instructions.trim()}`
+    : "";
 
-  const messages =
-    input.kind === "entry"
-      ? [
-          {
-            role: "system",
-            content:
-              `Translate the provided blog entry from ${sourceName} (${input.sourceLocale}) to ${targetName} (${input.targetLocale}). ` +
-              "Preserve all Markdown syntax, fenced code blocks, code identifiers, LaTeX math, Mermaid diagrams, and URLs untouched. " +
-              'Return strictly a valid JSON object with exact string keys "title", "summary", and "contentMd", without extra commentary.',
-          },
-          {
-            role: "user",
-            content: JSON.stringify({
-              title: input.title ?? "",
-              summary: input.summary ?? "",
-              contentMd: input.contentMd,
-            }),
-          },
-        ]
-      : [
-          {
-            role: "system",
-            content:
-              `Translate the provided short note from ${sourceName} (${input.sourceLocale}) to ${targetName} (${input.targetLocale}). ` +
-              "Preserve all Markdown formatting, code snippets, and URLs untouched. Return only the translated Markdown text.",
-          },
-          {
-            role: "user",
-            content: input.contentMd,
-          },
-        ];
+  const isBlockMode = Array.isArray(input.blocks) && input.blocks.length > 0;
+  const hasAiSummary = Boolean(input.aiSummary?.trim());
+
+  let messages: Array<{ role: string; content: string }>;
+  if (isBlockMode) {
+    messages = [
+      {
+        role: "system",
+        content:
+          `Translate each Markdown block in the provided JSON array "blocks" from ${sourceName} (${input.sourceLocale}) to ${targetName} (${input.targetLocale}). ` +
+          "Preserve all Markdown syntax, fenced code blocks, code identifiers, LaTeX math, Mermaid diagrams, and URLs untouched. " +
+          `Return strictly a valid JSON object {"blocks": [...]} with exact length ${input.blocks!.length}, without extra commentary.${extraInstruction}`,
+      },
+      {
+        role: "user",
+        content: JSON.stringify({ blocks: input.blocks }),
+      },
+    ];
+  } else if (input.kind === "entry") {
+    const keysDesc = hasAiSummary
+      ? '"title", "summary", "aiSummary", and "contentMd"'
+      : '"title", "summary", and "contentMd"';
+    const userPayload: Record<string, string> = {
+      title: input.title ?? "",
+      summary: input.summary ?? "",
+      contentMd: input.contentMd ?? "",
+    };
+    if (hasAiSummary) {
+      userPayload.aiSummary = input.aiSummary ?? "";
+    }
+    messages = [
+      {
+        role: "system",
+        content:
+          `Translate the provided blog entry from ${sourceName} (${input.sourceLocale}) to ${targetName} (${input.targetLocale}). ` +
+          "Preserve all Markdown syntax, fenced code blocks, code identifiers, LaTeX math, Mermaid diagrams, and URLs untouched. " +
+          `Return strictly a valid JSON object with exact string keys ${keysDesc}, without extra commentary.${extraInstruction}`,
+      },
+      {
+        role: "user",
+        content: JSON.stringify(userPayload),
+      },
+    ];
+  } else {
+    messages = [
+      {
+        role: "system",
+        content:
+          `Translate the provided short note from ${sourceName} (${input.sourceLocale}) to ${targetName} (${input.targetLocale}). ` +
+          `Preserve all Markdown formatting, code snippets, and URLs untouched. Return only the translated Markdown text.${extraInstruction}`,
+      },
+      {
+        role: "user",
+        content: input.contentMd ?? "",
+      },
+    ];
+  }
 
   try {
     const response = await fetch(endpoint, {
@@ -87,6 +116,21 @@ export async function translateWithAi(
       return { ok: false, reason: "AI response did not contain translated content" };
     }
 
+    if (isBlockMode) {
+      try {
+        const parsed = JSON.parse(stripJsonCodeFence(rawContent)) as { blocks?: unknown };
+        if (!Array.isArray(parsed.blocks) || parsed.blocks.length !== input.blocks!.length) {
+          return { ok: false, reason: "AI block translation length mismatch" };
+        }
+        const blocks = parsed.blocks.map((item, idx) =>
+          typeof item === "string" && item.trim() ? item : (input.blocks![idx] ?? ""),
+        );
+        return { ok: true, blocks };
+      } catch {
+        return { ok: false, reason: "Failed to parse JSON block translation response" };
+      }
+    }
+
     if (input.kind === "moment") {
       return { ok: true, contentMd: rawContent };
     }
@@ -95,16 +139,18 @@ export async function translateWithAi(
       const parsed = JSON.parse(stripJsonCodeFence(rawContent)) as {
         title?: unknown;
         summary?: unknown;
+        aiSummary?: unknown;
         contentMd?: unknown;
       };
       const contentMd =
         typeof parsed.contentMd === "string" && parsed.contentMd.trim()
           ? parsed.contentMd
-          : input.contentMd;
+          : (input.contentMd ?? "");
       return {
         ok: true,
         title: typeof parsed.title === "string" ? parsed.title.trim() : "",
         summary: typeof parsed.summary === "string" ? parsed.summary.trim() : "",
+        aiSummary: typeof parsed.aiSummary === "string" ? parsed.aiSummary.trim() : undefined,
         contentMd,
       };
     } catch {

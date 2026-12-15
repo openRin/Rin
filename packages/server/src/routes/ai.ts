@@ -30,6 +30,9 @@ export function createAdminAiRoutes() {
       if (input.sourceLocale === input.targetLocale) {
         throw new AppError("BAD_REQUEST", 400, "Source and target locales must differ");
       }
+      if (!input.blocks?.length && !input.contentMd?.trim()) {
+        throw new AppError("BAD_REQUEST", 400, "Either contentMd or blocks must be non-empty");
+      }
 
       const res = await translateWithAi(c.get("db"), input);
       return c.json(res);

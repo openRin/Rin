@@ -15,13 +15,15 @@ import {
   RinEmptyState,
   RinInput,
   RinRow,
-  RinSelect,
-  type RinSelectOption,
   RinTextarea,
   toast,
 } from "@rin/ui";
 import { Languages, Pencil, Plus, Send, Trash2 } from "lucide-vue-next";
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref } from "vue";
+import AiTranslateDialog, {
+  type ExistingTargetContent,
+  type TranslateApplyPayload,
+} from "../components/AiTranslateDialog.vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { compileMarkdownInBrowser } from "../lib/markdown-renderer.ts";
@@ -35,12 +37,11 @@ const { t } = useAdminI18n();
 const items = ref<MomentDTO[]>([]);
 const loading = ref(true);
 const saving = ref(false);
-const aiTranslating = ref(false);
+const translateDialogOpen = ref(false);
 
 const defaultLocale = ref<SupportedLocale>("zh-CN");
 const enabledLocales = ref<SupportedLocale[]>([...SUPPORTED_LOCALES]);
 const activeLocale = ref<SupportedLocale>("zh-CN");
-const translateTarget = ref<SupportedLocale>("en");
 
 const editingId = ref<number | null>(null);
 const dialogOpen = ref(false);
@@ -53,20 +54,17 @@ const unusedLocales = computed(() =>
   enabledLocales.value.filter((loc) => !drafts.value.some((d) => d.locale === loc)),
 );
 
-const translateTargetOptions = computed<RinSelectOption[]>(() =>
-  enabledLocales.value
-    .filter((loc) => loc !== activeLocale.value)
-    .map((loc) => ({ value: loc, label: LOCALE_LABELS[loc] })),
+const canTranslate = computed(() => enabledLocales.value.some((loc) => loc !== activeLocale.value));
+
+const existingTranslateTargets = computed<Partial<Record<SupportedLocale, ExistingTargetContent>>>(
+  () => {
+    const map: Partial<Record<SupportedLocale, ExistingTargetContent>> = {};
+    for (const draft of drafts.value) {
+      map[draft.locale] = { contentMd: draft.contentMd };
+    }
+    return map;
+  },
 );
-
-function syncTranslateTarget() {
-  const validTargets = enabledLocales.value.filter((loc) => loc !== activeLocale.value);
-  if (validTargets.length > 0 && !validTargets.includes(translateTarget.value)) {
-    translateTarget.value = validTargets[0]!;
-  }
-}
-
-watch([activeLocale, enabledLocales], syncTranslateTarget, { immediate: true });
 
 async function load() {
   loading.value = true;
@@ -98,7 +96,6 @@ function resetForm() {
   mediaUrlsText.value = "";
   activeLocale.value = defaultLocale.value;
   drafts.value = [{ locale: defaultLocale.value, contentMd: "" }];
-  syncTranslateTarget();
 }
 
 function openCreateDialog() {
@@ -139,41 +136,23 @@ function startEdit(m: MomentDTO) {
   }
   drafts.value = nextDrafts;
   activeLocale.value = defaultLocale.value;
-  syncTranslateTarget();
   dialogOpen.value = true;
 }
 
-async function translateCurrentMoment() {
+function openTranslateDialog() {
   const src = currentDraft.value;
   if (!src || !src.contentMd.trim()) {
     toast.error(t("adminEditor.translateEmpty"));
     return;
   }
-  const targetLoc = translateTarget.value;
-  if (!targetLoc || targetLoc === src.locale) return;
+  translateDialogOpen.value = true;
+}
 
-  aiTranslating.value = true;
-  try {
-    const res = await apiClient.aiTranslate({
-      kind: "moment",
-      sourceLocale: src.locale,
-      targetLocale: targetLoc,
-      contentMd: src.contentMd,
-    });
-    if (!res.ok) {
-      toast.error(res.reason ?? t("adminEditor.translateFailed"));
-      return;
-    }
-    addDraftLocale(targetLoc);
-    const dest = drafts.value.find((d) => d.locale === targetLoc);
-    if (dest) {
-      dest.contentMd = res.contentMd ?? "";
-    }
-    toast.success(t("adminEditor.translatedNotice"));
-  } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("adminEditor.translateFailed"));
-  } finally {
-    aiTranslating.value = false;
+function applyTranslatedMoment(payload: TranslateApplyPayload) {
+  addDraftLocale(payload.locale);
+  const dest = drafts.value.find((d) => d.locale === payload.locale);
+  if (dest) {
+    dest.contentMd = payload.contentMd;
   }
 }
 
@@ -258,25 +237,16 @@ function getMomentLocales(m: MomentDTO): SupportedLocale[] {
     >
       <form @submit.prevent="submit">
         <RinColumn :gap="3">
-          <RinRow v-if="translateTargetOptions.length > 0" :gap="2" align="center" justify="end">
-            <div class="admin-select-target">
-              <RinSelect
-                id="m-translate-target"
-                size="sm"
-                :model-value="translateTarget"
-                :options="translateTargetOptions"
-                @update:model-value="translateTarget = $event as SupportedLocale"
-              />
-            </div>
+          <RinRow v-if="canTranslate" :gap="2" align="center" justify="end">
             <RinButton
               type="button"
               variant="secondary"
               size="sm"
-              :disabled="aiTranslating || saving"
-              @click="translateCurrentMoment"
+              :disabled="saving"
+              @click="openTranslateDialog"
             >
               <Languages :size="14" />
-              <span>{{ aiTranslating ? t("adminEditor.translating") : t("adminEditor.aiTranslate") }}</span>
+              <span>{{ t("adminEditor.aiTranslate") }}</span>
             </RinButton>
           </RinRow>
 
@@ -335,6 +305,17 @@ function getMomentLocales(m: MomentDTO): SupportedLocale[] {
         </RinColumn>
       </form>
     </RinDialog>
+
+    <AiTranslateDialog
+      v-if="currentDraft"
+      v-model:open="translateDialogOpen"
+      kind="moment"
+      :source-locale="currentDraft.locale"
+      :source-content-md="currentDraft.contentMd"
+      :enabled-locales="enabledLocales"
+      :existing-targets="existingTranslateTargets"
+      @apply="applyTranslatedMoment"
+    />
 
     <div v-if="loading" class="admin-loading">{{ t("common.loading") }}</div>
     <RinEmptyState v-else-if="items.length === 0" :title="t('adminMoments.empty')" />

@@ -192,14 +192,19 @@ export const AiTranslateSchema = v.object({
   targetLocale: SupportedLocaleSchema,
   title: v.optional(v.string(), ""),
   summary: v.optional(v.string(), ""),
-  contentMd: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(50000)),
+  aiSummary: v.optional(v.string(), ""),
+  contentMd: v.optional(v.pipe(v.string(), v.maxLength(50000)), ""),
+  blocks: v.optional(v.pipe(v.array(v.string()), v.minLength(1), v.maxLength(80))),
+  instructions: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(500)), ""),
 });
 
 export interface AiTranslateResponse {
   ok: boolean;
   title?: string;
   summary?: string;
+  aiSummary?: string;
   contentMd?: string;
+  blocks?: string[];
   reason?: string;
 }
 

@@ -85,6 +85,7 @@ export const UpsertTranslationSchema = v.object({
   locale: SupportedLocaleSchema,
   title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(240)),
   summary: v.optional(v.pipe(v.string(), v.maxLength(1000)), ""),
+  aiSummary: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(2000)))),
   contentMd: v.string(),
   renderedHtml: v.optional(v.string()),
   toc: v.optional(v.array(TocItemSchema)),

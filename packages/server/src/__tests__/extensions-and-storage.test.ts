@@ -258,4 +258,276 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
     );
     expect(pingBlocked.status).toBe(403);
   });
+
+  test("friends notice Markdown compiles & sanitizes XSS, preserves autoAccept, and site exposes navPages", async () => {
+    const { app, env } = await createTestApp();
+    const cookie = await loginAsAdmin(app, env);
+
+    const autoAcceptRes = await app.fetch(
+      new Request("http://localhost/v1/admin/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ friends: { autoAccept: true } }),
+      }),
+      env,
+    );
+    expect(autoAcceptRes.status).toBe(200);
+
+    const noticeRes = await app.fetch(
+      new Request("http://localhost/v1/admin/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({
+          friends: { noticeMd: "## 申请须知\n\n请先添加本站友链<script>alert(1)</script>" },
+        }),
+      }),
+      env,
+    );
+    expect(noticeRes.status).toBe(200);
+
+    const adminSettingsRes = await app.fetch(
+      new Request("http://localhost/v1/admin/settings", { headers: { Cookie: cookie } }),
+      env,
+    );
+    const adminSettings = (await adminSettingsRes.json()) as {
+      friends: { autoAccept: boolean; noticeMd: string };
+    };
+    expect(adminSettings.friends.autoAccept).toBe(true);
+    expect(adminSettings.friends.noticeMd).toContain("## 申请须知");
+
+    // Create a published listed page ("about") and an unlisted/draft page
+    const createAboutRes = await app.fetch(
+      new Request("http://localhost/v1/admin/entries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({
+          slug: "about",
+          type: "page",
+          status: "published",
+          listed: true,
+          translations: [
+            {
+              locale: "zh-CN",
+              title: "关于",
+              contentMd: "关于本站",
+              renderedHtml: "<p>关于本站</p>",
+            },
+            { locale: "en", title: "About", contentMd: "About", renderedHtml: "<p>About</p>" },
+          ],
+        }),
+      }),
+      env,
+    );
+    expect(createAboutRes.status).toBe(201);
+
+    const createHiddenRes = await app.fetch(
+      new Request("http://localhost/v1/admin/entries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({
+          slug: "hidden-page",
+          type: "page",
+          status: "published",
+          listed: false,
+          translations: [
+            { locale: "zh-CN", title: "隐藏", contentMd: "隐藏", renderedHtml: "<p>隐藏</p>" },
+          ],
+        }),
+      }),
+      env,
+    );
+    expect(createHiddenRes.status).toBe(201);
+
+    const siteRes = await app.fetch(new Request("http://localhost/v1/site"), env);
+    expect(siteRes.status).toBe(200);
+    const siteJson = (await siteRes.json()) as {
+      site: {
+        friendsNoticeHtml?: string;
+        navPages?: Array<{ slug: string; titles: Record<string, string> }>;
+      };
+    };
+    expect(siteJson.site.friendsNoticeHtml).toContain("<h2");
+    expect(siteJson.site.friendsNoticeHtml).toContain("申请须知");
+    expect(siteJson.site.friendsNoticeHtml).not.toContain("<script>");
+    expect(siteJson.site.navPages?.some((p) => p.slug === "about" && p.titles.en === "About")).toBe(
+      true,
+    );
+    expect(siteJson.site.navPages?.some((p) => p.slug === "hidden-page")).toBe(false);
+  });
+
+  test("AI summary locks to target locale, AI translate supports blocks + aiSummary synergy, and entry save preserves/updates aiSummary", async () => {
+    const { app, env, d1 } = await createTestApp();
+    const { createDb } = await import("@rin/db");
+    const db = createDb(d1);
+    const cookie = await loginAsAdmin(app, env);
+
+    // Configure AI
+    await app.fetch(
+      new Request("http://localhost/v1/admin/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({
+          ai: {
+            apiUrl: "https://ai.example/v1",
+            model: "gpt-4o-mini",
+            prompt: "Summarize concisely.",
+            apiKey: "sk-test",
+          },
+        }),
+      }),
+      env,
+    );
+
+    const createRes = await app.fetch(
+      new Request("http://localhost/v1/admin/entries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({
+          slug: "ai-sync-test",
+          type: "post",
+          status: "published",
+          translations: [
+            {
+              locale: "zh-CN",
+              title: "测试标题",
+              contentMd: "第一段\n\n第二段",
+              renderedHtml: "<p>第一段</p><p>第二段</p>",
+            },
+          ],
+        }),
+      }),
+      env,
+    );
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { id: number };
+
+    const origFetch = globalThis.fetch;
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body ?? "{}")) as {
+        messages?: Array<{ role: string; content: string }>;
+      };
+      capturedBodies.push(parsed);
+      const sys = parsed.messages?.[0]?.content ?? "";
+      if (sys.includes('"blocks"')) {
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: JSON.stringify({ blocks: ["Second paragraph"] }) } }],
+          }),
+          { status: 200 },
+        );
+      }
+      if (sys.includes("Translate the provided blog entry")) {
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    title: "Test Title",
+                    summary: "Test summary",
+                    aiSummary: "Synced AI summary",
+                    contentMd: "First paragraph\n\nSecond paragraph",
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ choices: [{ message: { content: "这是中文摘要" } }] }), {
+        status: 200,
+      });
+    }) as typeof fetch;
+
+    try {
+      const { generateAiSummaryForEntry } = await import("../ai-summary.ts");
+      const { translateWithAi } = await import("../ai-translate.ts");
+
+      // 1. AI summary enforces zh-CN locale + accepts live override
+      const sumRes = await generateAiSummaryForEntry(db, created.id, "zh-CN", {
+        title: "实时标题",
+        contentMd: "实时正文",
+      });
+      expect(sumRes.ok).toBe(true);
+      expect(sumRes.aiSummary).toBe("这是中文摘要");
+      const sumMsgs = capturedBodies[0]?.messages as Array<{ content: string }> | undefined;
+      expect(sumMsgs?.[0]?.content).toContain("简体中文 (zh-CN)");
+      expect(sumMsgs?.[1]?.content).toContain("实时正文");
+
+      // 2. AI translate syncs aiSummary + instructions
+      const trRes = await translateWithAi(db, {
+        kind: "entry",
+        sourceLocale: "zh-CN",
+        targetLocale: "en",
+        title: "实时标题",
+        summary: "",
+        aiSummary: "这是中文摘要",
+        contentMd: "第一段\n\n第二段",
+        instructions: "Keep Rin literal",
+      });
+      expect(trRes.ok).toBe(true);
+      expect(trRes.aiSummary).toBe("Synced AI summary");
+      const trMsgs = capturedBodies[1]?.messages as Array<{ content: string }> | undefined;
+      expect(trMsgs?.[0]?.content).toContain("Keep Rin literal");
+
+      // 3. AI translate supports selective blocks mode
+      const blkRes = await translateWithAi(db, {
+        kind: "entry",
+        sourceLocale: "zh-CN",
+        targetLocale: "en",
+        blocks: ["第二段"],
+      });
+      expect(blkRes.ok).toBe(true);
+      expect(blkRes.blocks).toEqual(["Second paragraph"]);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+
+    // 4. PUT entry persists explicit aiSummary per locale
+    const updateRes = await app.fetch(
+      new Request(`http://localhost/v1/admin/entries/${created.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({
+          slug: "ai-sync-test",
+          type: "post",
+          status: "published",
+          translations: [
+            {
+              locale: "zh-CN",
+              title: "测试标题",
+              aiSummary: "手动微调中文摘要",
+              contentMd: "第一段\n\n第二段",
+              renderedHtml: "<p>第一段</p><p>第二段</p>",
+            },
+            {
+              locale: "en",
+              title: "Test Title",
+              aiSummary: "Synced AI summary",
+              contentMd: "First paragraph\n\nSecond paragraph",
+              renderedHtml: "<p>First paragraph</p><p>Second paragraph</p>",
+            },
+          ],
+        }),
+      }),
+      env,
+    );
+    expect(updateRes.status).toBe(200);
+
+    const detailRes = await app.fetch(
+      new Request(`http://localhost/v1/admin/entries/${created.id}`, {
+        headers: { Cookie: cookie },
+      }),
+      env,
+    );
+    const detail = (await detailRes.json()) as {
+      translations: Array<{ locale: string; aiSummary: string | null }>;
+    };
+    expect(detail.translations.find((t) => t.locale === "zh-CN")?.aiSummary).toBe(
+      "手动微调中文摘要",
+    );
+    expect(detail.translations.find((t) => t.locale === "en")?.aiSummary).toBe("Synced AI summary");
+  });
 });

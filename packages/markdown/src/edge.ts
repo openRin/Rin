@@ -99,5 +99,6 @@ export function renderMarkdownEdgeFallback(markdown: string): CompiledMarkdownRe
   };
 }
 
+export { extractImagesFromMarkdown, joinMarkdownBlocks, splitMarkdownBlocks } from "./blocks.ts";
 export { sanitizeRenderedHtml } from "./sanitize.ts";
 export { type CompiledMarkdownResult, RENDER_VERSION } from "./types.ts";

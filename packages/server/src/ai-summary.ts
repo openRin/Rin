@@ -1,3 +1,4 @@
+import { LOCALE_LABELS, type SupportedLocale } from "@rin/contracts";
 import { bumpCacheEpoch, readSetting, SETTING_KEYS } from "@rin/core";
 import { entryTranslations, type RinDatabase } from "@rin/db";
 import { and, eq } from "drizzle-orm";
@@ -13,11 +14,12 @@ export async function generateAiSummaryForEntry(
   db: RinDatabase,
   entryId: number,
   locale?: string,
+  override?: { title?: string; contentMd?: string },
 ): Promise<AiSummaryResult> {
   const aiConfig = await readSetting<StoredAiConfig>(db, SETTING_KEYS.AI_CONFIG, {
     apiUrl: "https://api.openai.com/v1",
     model: "gpt-4o-mini",
-    prompt: "Summarize the following article concisely in the same language.",
+    prompt: "Summarize the following article concisely.",
     apiKey: "",
   });
 
@@ -42,10 +44,20 @@ export async function generateAiSummaryForEntry(
     return { ok: false, reason: "Entry translation not found" };
   }
 
-  const sourceText = (tr.plainText || tr.contentMd || tr.title).trim().slice(0, 8000);
+  const resolvedTitle = override?.title?.trim() || tr.title;
+  const sourceText = (override?.contentMd?.trim() || tr.plainText || tr.contentMd || resolvedTitle)
+    .trim()
+    .slice(0, 8000);
   if (!sourceText) {
     return { ok: false, reason: "Entry content is empty" };
   }
+
+  const localeName = LOCALE_LABELS[tr.locale as SupportedLocale] ?? tr.locale;
+  const basePrompt = aiConfig.prompt?.trim() || "Summarize the following article concisely.";
+  const systemPrompt =
+    `${basePrompt}\n` +
+    `You MUST write the summary strictly in ${localeName} (${tr.locale}). ` +
+    "Return only a concise plain-text summary without prefix labels or Markdown headings.";
 
   const endpoint = `${aiConfig.apiUrl.replace(/\/+$/, "")}/chat/completions`;
   try {
@@ -62,12 +74,11 @@ export async function generateAiSummaryForEntry(
         messages: [
           {
             role: "system",
-            content:
-              aiConfig.prompt || "Summarize the following article concisely in the same language.",
+            content: systemPrompt,
           },
           {
             role: "user",
-            content: `${tr.title}\n\n${sourceText}`,
+            content: `${resolvedTitle}\n\n${sourceText}`,
           },
         ],
       }),

@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { renderMarkdownBrowser } from "../browser.ts";
-import { extractPlainText, renderMarkdownEdgeFallback, sanitizeRenderedHtml } from "../edge.ts";
+import {
+  extractImagesFromMarkdown,
+  extractPlainText,
+  joinMarkdownBlocks,
+  renderMarkdownEdgeFallback,
+  sanitizeRenderedHtml,
+  splitMarkdownBlocks,
+} from "../edge.ts";
 
 describe("@rin/markdown", () => {
   test("strips dangerous tags, event handlers, and javascript URIs", () => {
@@ -103,5 +110,38 @@ describe("@rin/markdown", () => {
     );
     expect(result.renderedHtml).toContain("--shiki-dark: #e1e4e8");
     expect(result.renderedHtml).toContain("<svg");
+  });
+
+  test("splitMarkdownBlocks preserves fenced code and display math blocks, and extractImagesFromMarkdown deduplicates", () => {
+    const md = [
+      "# Title",
+      "",
+      "```ts",
+      "const a = 1;",
+      "",
+      "const b = 2;",
+      "```",
+      "",
+      "$$",
+      "x = 1",
+      "",
+      "y = 2",
+      "$$",
+      "",
+      '![one](/blob/a.png) and ![dup](/blob/a.png) and ![two](<https://cdn.example/b.webp> "pic")',
+      '<img src="https://cdn.example/c.jpg" alt="c" />',
+    ].join("\n");
+
+    const blocks = splitMarkdownBlocks(md);
+    expect(blocks).toHaveLength(4);
+    expect(blocks[1]).toContain("const a = 1;\n\nconst b = 2;");
+    expect(blocks[2]).toContain("x = 1\n\ny = 2");
+    expect(joinMarkdownBlocks(blocks)).toContain("# Title\n\n```ts");
+
+    expect(extractImagesFromMarkdown(md)).toEqual([
+      "/blob/a.png",
+      "https://cdn.example/b.webp",
+      "https://cdn.example/c.jpg",
+    ]);
   });
 });

@@ -279,10 +279,15 @@ export const apiClient = {
   generateAiSummary(
     entryId: number,
     locale?: string,
+    override?: { title?: string; contentMd?: string },
   ): Promise<{ ok: boolean; queued: boolean; aiSummary?: string; reason?: string }> {
     return apiRequest(`/api/v1/admin/entries/${entryId}/ai-summary`, {
       method: "POST",
-      body: JSON.stringify(locale ? { locale } : {}),
+      body: JSON.stringify({
+        ...(locale ? { locale } : {}),
+        ...(override?.title !== undefined ? { title: override.title } : {}),
+        ...(override?.contentMd !== undefined ? { contentMd: override.contentMd } : {}),
+      }),
     });
   },
 
