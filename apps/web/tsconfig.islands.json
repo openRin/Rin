@@ -5,5 +5,11 @@
     "jsxImportSource": "hono/jsx",
     "types": ["vite/client"]
   },
+  "contentMappers": [
+    {
+      "package": "@vue/content-mapper",
+      "extensions": [".vue"]
+    }
+  ],
   "include": ["src/islands/**/*.vue", "src/client/**/*.ts", "src/env.d.ts"]
 }

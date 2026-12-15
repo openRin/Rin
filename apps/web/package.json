@@ -7,7 +7,7 @@
     "dev": "bun scripts/dev.ts",
     "build": "bun scripts/build-web.ts",
     "preview": "wrangler dev --config dist/server/wrangler.json --persist-to .wrangler/state --port 4321",
-    "check": "tsc --noEmit && vue-tsc -p tsconfig.islands.json --noEmit",
+    "check": "tsc --noEmit && tsc -p tsconfig.islands.json --runExternalCode --noEmit",
     "test": "bun test",
     "cf-typegen": "wrangler types"
   },
@@ -21,7 +21,7 @@
     "@rin/theme-sdk": "workspace:*",
     "@rin/theme-shiue": "workspace:*",
     "@rin/ui": "workspace:*",
-    "hono": "^4.13.24",
+    "hono": "^5.0.3",
     "lucide": "^1.0.0",
     "lucide-vue-next": "^1.0.0",
     "vue": "^3.5.47"
@@ -30,9 +30,9 @@
     "@cloudflare/workers-types": "latest",
     "@vitejs/plugin-vue": "^6.1.1",
     "less": "^4.2.2",
-    "typescript": "^5.9.3",
-    "vite": "^8.4.3",
-    "vue-tsc": "^3.4.1",
-    "wrangler": "^4.173.1"
+    "typescript": "7.1.1-rc",
+    "vite": "^8.4.4",
+    "wrangler": "^4.173.1",
+    "@vue/content-mapper": "4.0.0-alpha.12"
   }
 }

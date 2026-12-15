@@ -4,5 +4,11 @@
     "jsx": "preserve",
     "jsxImportSource": "vue"
   },
+  "contentMappers": [
+    {
+      "package": "@vue/content-mapper",
+      "extensions": [".vue"]
+    }
+  ],
   "include": ["src/**/*.ts", "src/**/*.vue"]
 }

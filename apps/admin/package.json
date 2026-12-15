@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "check": "vue-tsc --noEmit"
+    "check": "tsc --runExternalCode --noEmit"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",
@@ -25,14 +25,14 @@
     "mermaid": "^12.4.1",
     "shiki": "^4.6.1",
     "vue": "^3.5.47",
-    "vue-router": "^4.6.5"
+    "vue-router": "^5.7.1"
   },
   "devDependencies": {
     "@types/katex": "^0.16.8",
     "@vitejs/plugin-vue": "^6.1.1",
     "less": "^4.2.2",
-    "typescript": "^5.9.3",
-    "vite": "^8.4.3",
-    "vue-tsc": "^3.4.1"
+    "typescript": "7.1.1-rc",
+    "vite": "^8.4.4",
+    "@vue/content-mapper": "4.0.0-alpha.12"
   }
 }

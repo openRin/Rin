@@ -16,11 +16,11 @@
   "dependencies": {
     "@rin/contracts": "workspace:*",
     "@rin/i18n": "workspace:*",
-    "hono": "^4.13.24",
+    "hono": "^5.0.3",
     "lucide": "^1.0.0"
   },
   "devDependencies": {
     "@types/bun": "latest",
-    "typescript": "^5.9.3"
+    "typescript": "7.1.1-rc"
   }
 }

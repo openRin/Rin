@@ -24,6 +24,6 @@
   "devDependencies": {
     "@cloudflare/workers-types": "latest",
     "@types/bun": "latest",
-    "typescript": "^5.9.3"
+    "typescript": "7.1.1-rc"
   }
 }
