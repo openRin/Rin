@@ -1,41 +1,40 @@
-build/**
-dist/**
-.next/**
-.turbo
-*.db
+# Dependencies
+node_modules/
+.bun/
+
+# Build & Framework Outputs
+dist/
+dist-ssr/
+build/
+.astro/
+.turbo/
+.wrangler/
+apps/web/.astro/
+apps/web/dist/
+apps/admin/dist/
+
+# Environment & Local Secrets
 .env
+.env.*
+!.env.example
+.dev.vars
 .secrets
-test.ts
+*.local
+*.db
+*.db-shm
+*.db-wal
+
+# Logs & Coverage
+logs/
 *.log
-.env.production
-.wrangler
-wrangler.toml
-.vite
-coverage/
-# Logs
-logs
 npm-debug.log*
 yarn-debug.log*
-yarn-error.log*
 pnpm-debug.log*
-lerna-debug.log*
+coverage/
 
-node_modules
-dist
-dist-ssr
-*.local
-
-# Editor directories and files
+# Editor / OS
 .vscode/*
 !.vscode/extensions.json
-.idea
+.idea/
 .DS_Store
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
 *.sw?
-/.dev.vars
-
-# Bun
-.bun/*

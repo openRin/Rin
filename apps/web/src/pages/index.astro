@@ -1,0 +1,38 @@
+---
+import "../styles/main.css";
+import type { HomePageViewModel } from "@rin/theme-sdk";
+import ThemeToggleIsland from "../islands/ThemeToggleIsland.vue";
+import { applyPublicPageHeaders, createRenderContext } from "../lib/render-context.ts";
+
+const { provider, site, theme, siteViewModel, resolvedLocale } = await createRenderContext(
+  Astro.url.pathname,
+);
+
+const result = await provider.listPublishedEntries({
+  locale: resolvedLocale.locale,
+  type: "post",
+  limit: site.pageSize,
+  offset: 0,
+});
+
+const model: HomePageViewModel = {
+  site: siteViewModel,
+  entries: result.items,
+  total: result.total,
+  page: 1,
+  pageSize: site.pageSize,
+};
+
+applyPublicPageHeaders(Astro.response.headers, site.initialized, site.cacheEpoch);
+
+const HomeComponent = theme.pages.Home;
+---
+
+<HomeComponent model={model}>
+  <ThemeToggleIsland
+    client:idle
+    slot="header-actions"
+    lightLabel={siteViewModel.t("common.lightMode")}
+    darkLabel={siteViewModel.t("common.darkMode")}
+  />
+</HomeComponent>

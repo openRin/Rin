@@ -1,0 +1,27 @@
+{
+  "name": "@rin/admin",
+  "version": "1.0.0-alpha.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "@rin/contracts": "workspace:*",
+    "@rin/i18n": "workspace:*",
+    "@rin/ui": "workspace:*",
+    "lucide-vue-next": "^1.0.0",
+    "vue": "^3.5.47",
+    "vue-router": "^4.6.5"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.3",
+    "vue-tsc": "^3.4.1"
+  }
+}

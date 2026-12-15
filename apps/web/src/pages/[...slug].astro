@@ -1,0 +1,100 @@
+---
+import "../styles/main.css";
+import type { EntryPageViewModel, HomePageViewModel, NotFoundPageViewModel } from "@rin/theme-sdk";
+import ThemeToggleIsland from "../islands/ThemeToggleIsland.vue";
+import { applyPublicPageHeaders, createRenderContext } from "../lib/render-context.ts";
+
+const { provider, site, theme, siteViewModel, resolvedLocale } = await createRenderContext(
+  Astro.url.pathname,
+);
+
+const path = resolvedLocale.strippedPath;
+const postMatch = path.match(/^\/post\/([^/]+)$/);
+const pageMatch = path !== "/" && !path.includes("/", 1) ? path.match(/^\/([^/]+)$/) : null;
+
+let mode: "home" | "entry" | "not_found" = "not_found";
+let homeModel: HomePageViewModel | null = null;
+let entryModel: EntryPageViewModel | null = null;
+
+if (path === "/") {
+  const result = await provider.listPublishedEntries({
+    locale: resolvedLocale.locale,
+    type: "post",
+    limit: site.pageSize,
+    offset: 0,
+  });
+  homeModel = {
+    site: siteViewModel,
+    entries: result.items,
+    total: result.total,
+    page: 1,
+    pageSize: site.pageSize,
+  };
+  mode = "home";
+} else if (postMatch?.[1]) {
+  const entry = await provider.getEntryBySlug(
+    decodeURIComponent(postMatch[1]),
+    resolvedLocale.locale,
+  );
+  if (entry && entry.type === "post") {
+    entryModel = { site: siteViewModel, entry };
+    mode = "entry";
+  }
+} else if (pageMatch?.[1]) {
+  const entry = await provider.getEntryBySlug(
+    decodeURIComponent(pageMatch[1]),
+    resolvedLocale.locale,
+  );
+  if (entry && entry.type === "page") {
+    entryModel = { site: siteViewModel, entry };
+    mode = "entry";
+  }
+}
+
+if (mode === "not_found") {
+  Astro.response.status = 404;
+  Astro.response.headers.set("Cache-Control", "no-store");
+} else {
+  applyPublicPageHeaders(Astro.response.headers, site.initialized, site.cacheEpoch);
+}
+
+const notFoundModel: NotFoundPageViewModel = {
+  site: siteViewModel,
+  path: Astro.url.pathname,
+};
+
+const HomeComponent = theme.pages.Home;
+const EntryComponent = theme.pages.Entry;
+const NotFoundComponent = theme.pages.NotFound;
+---
+
+{
+  mode === "home" && homeModel ? (
+    <HomeComponent model={homeModel}>
+      <ThemeToggleIsland
+        client:idle
+        slot="header-actions"
+        lightLabel={siteViewModel.t("common.lightMode")}
+        darkLabel={siteViewModel.t("common.darkMode")}
+      />
+    </HomeComponent>
+  ) : mode === "entry" && entryModel ? (
+    <EntryComponent model={entryModel}>
+      <ThemeToggleIsland
+        client:idle
+        slot="header-actions"
+        lightLabel={siteViewModel.t("common.lightMode")}
+        darkLabel={siteViewModel.t("common.darkMode")}
+      />
+    </EntryComponent>
+  ) : (
+    <NotFoundComponent model={notFoundModel}>
+      <ThemeToggleIsland
+        client:idle
+        slot="header-actions"
+        lightLabel={siteViewModel.t("common.lightMode")}
+        darkLabel={siteViewModel.t("common.darkMode")}
+      />
+    </NotFoundComponent>
+  )
+}

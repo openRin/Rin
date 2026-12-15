@@ -1,39 +1,20 @@
 {
   "$schema": "https://turbo.build/schema.json",
-  "pipeline": {
+  "globalEnv": ["RIN_ADMIN_BASE", "RIN_EMBED_ADMIN", "VITE_API_BASE"],
+  "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "outputs": ["dist/**"]
+      "outputs": ["dist/**", ".astro/**"]
+    },
+    "check": {
+      "dependsOn": ["^check"]
+    },
+    "test": {
+      "dependsOn": ["^build"]
     },
     "dev": {
       "cache": false,
       "persistent": true
-    },
-    "t": {
-      "cache": false,
-      "dependsOn": ["^g"]
-    },
-    "g": {
-        "cache": false,
-        "dependsOn": ["^db:gen"]
-    },
-    "db:gen": {
-      "cache": false
-    },
-    "db:mig": {
-      "cache": false
-    },
-    "format:check": {
-      "dependsOn": ["^format:check"]
-    },
-    "format:write": {
-      "dependsOn": ["^format:write"]
-    },
-    "cf:deploy": {
-      "cache": false
-    },
-    "check": {
-      "dependsOn": ["^check"]
     }
   }
 }

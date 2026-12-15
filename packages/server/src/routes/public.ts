@@ -1,0 +1,64 @@
+import type {
+  EntryType,
+  SiteBootstrapResponse,
+  SupportedLocale,
+  ThemeMetadata,
+} from "@rin/contracts";
+import { DirectDataProvider } from "@rin/core";
+import { normalizeLocaleTag } from "@rin/i18n";
+import { Hono } from "hono";
+import type { ServerEnv } from "../env.ts";
+import { AppError } from "../errors.ts";
+
+export function createPublicRoutes(themes: readonly ThemeMetadata[] = []) {
+  const app = new Hono<ServerEnv>();
+
+  app.get("/site", async (c) => {
+    const provider = new DirectDataProvider(c.get("db"));
+    const site = await provider.getSiteContext();
+    const payload: SiteBootstrapResponse = {
+      site,
+      themes: [...themes],
+    };
+    return c.json(payload);
+  });
+
+  app.get("/entries", async (c) => {
+    const provider = new DirectDataProvider(c.get("db"));
+    const site = await provider.getSiteContext();
+
+    const localeParam = normalizeLocaleTag(c.req.query("locale"));
+    const locale: SupportedLocale = localeParam ?? site.i18n.defaultLocale;
+    const typeParam = c.req.query("type");
+    const type: EntryType = typeParam === "page" ? "page" : "post";
+    const limit = Math.min(
+      50,
+      Math.max(1, Number.parseInt(c.req.query("limit") ?? "", 10) || site.pageSize),
+    );
+    const offset = Math.max(0, Number.parseInt(c.req.query("offset") ?? "", 10) || 0);
+
+    const result = await provider.listPublishedEntries({ locale, type, limit, offset });
+    return c.json(result);
+  });
+
+  app.get("/entries/:slug", async (c) => {
+    const provider = new DirectDataProvider(c.get("db"));
+    const site = await provider.getSiteContext();
+
+    const slug = c.req.param("slug");
+    const locale = normalizeLocaleTag(c.req.query("locale")) ?? site.i18n.defaultLocale;
+    const entry = await provider.getEntryBySlug(slug, locale);
+    if (!entry) {
+      throw new AppError("NOT_FOUND", 404, `Entry "${slug}" not found`);
+    }
+    return c.json(entry);
+  });
+
+  app.get("/tags", async (c) => {
+    const provider = new DirectDataProvider(c.get("db"));
+    const items = await provider.listTags();
+    return c.json({ items });
+  });
+
+  return app;
+}

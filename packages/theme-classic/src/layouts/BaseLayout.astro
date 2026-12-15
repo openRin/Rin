@@ -1,0 +1,124 @@
+---
+import "@rin/ui/tokens.css";
+import { buildLocalizedPath } from "@rin/i18n";
+import type { ThemeSiteViewModel } from "@rin/theme-sdk";
+
+interface Props {
+  site: ThemeSiteViewModel;
+  title?: string;
+  description?: string;
+}
+
+const { site, title, description } = Astro.props;
+const pageTitle = title ? `${title} - ${site.siteName}` : site.siteName;
+const pageDesc = description || site.siteDescription;
+const accentColor =
+  typeof site.themeSettings.accentColor === "string" ? site.themeSettings.accentColor : "#fc466b";
+const isCompact = site.themeSettings.headerLayout === "compact";
+---
+
+<!doctype html>
+<html lang={site.locale}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{pageTitle}</title>
+    <meta name="description" content={pageDesc} />
+    {
+      site.localeLinks.map((link) => (
+        <link rel="alternate" hreflang={link.locale} href={link.href} />
+      ))
+    }
+    <script is:inline>
+      (() => {
+        try {
+          const saved = localStorage.getItem("rin-theme-mode");
+          const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+          if (saved === "dark" || (!saved && prefersDark)) {
+            document.documentElement.classList.add("dark");
+          }
+        } catch {}
+      })();
+    </script>
+    <style set:html={`:root { --rin-accent: ${accentColor}; --rin-accent-foreground: #ffffff; }`} />
+  </head>
+  <body class="min-h-screen flex flex-col bg-[var(--rin-bg)] text-[var(--rin-text)]">
+    <header class="pt-4 px-4 sticky top-0 z-30">
+      <div
+        class:list={[
+          "mx-auto max-w-5xl rounded-2xl border border-[var(--rin-border)] bg-[var(--rin-surface)]/90 backdrop-blur-md shadow-sm px-5 flex items-center justify-between gap-4",
+          isCompact ? "h-13" : "h-16",
+        ]}
+      >
+        <a
+          href={buildLocalizedPath("/", site.locale, site.defaultLocale)}
+          class="flex items-center gap-2.5 font-bold text-base text-[var(--rin-text)]"
+        >
+          <span class="h-2.5 w-2.5 rounded-full bg-[var(--rin-accent)]" />
+          <span>{site.siteName}</span>
+        </a>
+
+        <nav class="hidden sm:flex items-center gap-1">
+          {
+            site.navItems.map((item) => (
+              <a
+                href={item.href}
+                class:list={[
+                  "px-3 py-1.5 rounded-xl text-sm transition-colors",
+                  item.active
+                    ? "bg-[var(--rin-surface-muted)] text-[var(--rin-accent)] font-medium"
+                    : "text-[var(--rin-text-muted)] hover:text-[var(--rin-text)] hover:bg-[var(--rin-surface-muted)]",
+                ]}
+              >
+                {item.label}
+              </a>
+            ))
+          }
+        </nav>
+
+        <div class="flex items-center gap-2">
+          {
+            site.localeLinks.length > 1 ? (
+              <div class="flex items-center gap-1 text-xs">
+                {site.localeLinks.map((link) => (
+                  <a
+                    href={link.href}
+                    class:list={[
+                      "px-2 py-1 rounded-lg transition-colors",
+                      link.active
+                        ? "bg-[var(--rin-accent)] text-[var(--rin-accent-foreground)] font-medium"
+                        : "text-[var(--rin-text-muted)] hover:bg-[var(--rin-surface-muted)]",
+                    ]}
+                  >
+                    {link.locale}
+                  </a>
+                ))}
+              </div>
+            ) : null
+          }
+          <slot name="header-actions" />
+        </div>
+      </div>
+    </header>
+
+    <main class="flex-1 mx-auto w-full max-w-5xl px-4 py-8">
+      <slot />
+    </main>
+
+    <footer class="py-8 px-4 text-center text-xs text-[var(--rin-text-muted)]">
+      <p>
+        Powered by Rin Next · {site.siteName}
+        {
+          site.embeddedAdminEnabled ? (
+            <>
+              {" · "}
+              <a href="/admin/" class="underline hover:text-[var(--rin-text)]">
+                {site.t("nav.admin")}
+              </a>
+            </>
+          ) : null
+        }
+      </p>
+    </footer>
+  </body>
+</html>

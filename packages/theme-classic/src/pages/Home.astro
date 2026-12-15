@@ -1,0 +1,87 @@
+---
+import { buildLocalizedPath } from "@rin/i18n";
+import type { HomePageViewModel } from "@rin/theme-sdk";
+import { RinBadge, RinButton, RinCard, RinEmptyState } from "@rin/ui";
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+interface Props {
+  model: HomePageViewModel;
+}
+
+const { model } = Astro.props;
+const { site, entries } = model;
+const isGrid = site.themeSettings.feedLayout === "masonry";
+---
+
+<BaseLayout site={site}>
+  <slot name="header-actions" slot="header-actions" />
+
+  {
+    !site.initialized ? (
+      <RinCard variant="elevated" padding="md" class="mb-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 class="text-sm font-semibold text-[var(--rin-text)]">
+              {site.t("entry.setupBannerTitle")}
+            </h2>
+            <p class="mt-1 text-xs text-[var(--rin-text-muted)]">
+              {site.t("entry.setupBannerDesc")}
+            </p>
+          </div>
+          {site.embeddedAdminEnabled ? (
+            <RinButton as="a" href="/admin/setup" size="sm">
+              {site.t("entry.setupBannerAction")}
+            </RinButton>
+          ) : null}
+        </div>
+      </RinCard>
+    ) : null
+  }
+
+  <RinCard variant="elevated" padding="lg" class="mb-8">
+    <h1 class="text-2xl font-bold text-[var(--rin-text)]">{site.siteName}</h1>
+    {
+      site.siteDescription ? (
+        <p class="mt-2 text-sm text-[var(--rin-text-muted)]">{site.siteDescription}</p>
+      ) : null
+    }
+  </RinCard>
+
+  {
+    entries.length === 0 ? (
+      <RinEmptyState title={site.t("entry.emptyPosts")} />
+    ) : (
+      <div class:list={["grid gap-5", isGrid ? "grid-cols-1 md:grid-cols-2" : "grid-cols-1"]}>
+        {entries.map((entry) => {
+          const href = buildLocalizedPath(`/post/${entry.slug}`, site.locale, site.defaultLocale);
+          const dateText = (entry.publishedAt ?? entry.updatedAt).slice(0, 10);
+          return (
+            <RinCard variant="elevated" padding="md">
+              <div class="flex items-center gap-2 text-xs text-[var(--rin-text-muted)] mb-2">
+                <time datetime={entry.publishedAt ?? entry.updatedAt}>{dateText}</time>
+                {entry.pinned ? <RinBadge tone="accent">{site.t("entry.pinned")}</RinBadge> : null}
+              </div>
+              <h2 class="text-lg font-bold text-[var(--rin-text)]">
+                <a href={href} class="hover:text-[var(--rin-accent)] transition-colors">
+                  {entry.title}
+                </a>
+              </h2>
+              {entry.summary ? (
+                <p class="mt-2 text-sm text-[var(--rin-text-muted)] line-clamp-3">
+                  {entry.summary}
+                </p>
+              ) : null}
+              {entry.tags.length > 0 ? (
+                <div class="mt-4 flex flex-wrap gap-1.5">
+                  {entry.tags.map((tag) => (
+                    <RinBadge tone="muted">#{tag.name}</RinBadge>
+                  ))}
+                </div>
+              ) : null}
+            </RinCard>
+          );
+        })}
+      </div>
+    )
+  }
+</BaseLayout>

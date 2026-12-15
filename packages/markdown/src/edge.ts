@@ -1,0 +1,103 @@
+import type { EntryFeatures, TocItem } from "@rin/contracts";
+import { Marked } from "marked";
+import { sanitizeRenderedHtml } from "./sanitize.ts";
+import { type CompiledMarkdownResult, RENDER_VERSION } from "./types.ts";
+
+const edgeMarked = new Marked({
+  gfm: true,
+  breaks: false,
+});
+
+function decodeBasicEntities(text: string): string {
+  return text
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&nbsp;/g, " ");
+}
+
+export function slugifyHeading(text: string): string {
+  const normalized = text
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s-]/gu, "")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+  return normalized || "section";
+}
+
+export function extractPlainText(html: string): string {
+  const spacedBlocks = html
+    .replace(/<\/(?:p|div|h[1-6]|li|tr|td|th|blockquote|pre|section|article)>/gi, " ")
+    .replace(/<(?:br|hr)\s*\/?>/gi, " ")
+    .replace(/<[^>]+>/g, "");
+  return decodeBasicEntities(spacedBlocks).replace(/\s+/g, " ").trim();
+}
+
+export function injectHeadingIdsAndExtractToc(html: string): {
+  html: string;
+  toc: TocItem[];
+} {
+  const toc: TocItem[] = [];
+  const usedIds = new Map<string, number>();
+
+  const updatedHtml = html.replace(
+    /<h([1-6])([^>]*)>([\s\S]*?)<\/h\1>/gi,
+    (_, levelStr: string, rawAttrs: string, innerHtml: string) => {
+      const depth = Number.parseInt(levelStr, 10);
+      const plain = extractPlainText(innerHtml);
+      const existingIdMatch = rawAttrs.match(/\bid\s*=\s*"([^"]+)"/i);
+
+      let id = existingIdMatch?.[1]?.trim() || slugifyHeading(plain);
+      const count = usedIds.get(id) ?? 0;
+      usedIds.set(id, count + 1);
+      if (count > 0) {
+        id = `${id}-${count + 1}`;
+      }
+
+      toc.push({ id, text: plain, depth });
+
+      const attrsWithoutId = rawAttrs.replace(/\s*\bid\s*=\s*"[^"]*"/gi, "");
+      return `<h${depth}${attrsWithoutId} id="${id}">${innerHtml}</h${depth}>`;
+    },
+  );
+
+  return { html: updatedHtml, toc };
+}
+
+export function extractToc(html: string): TocItem[] {
+  return injectHeadingIdsAndExtractToc(html).toc;
+}
+
+export function detectFeatures(markdown: string, html: string): EntryFeatures {
+  return {
+    hasCode: /<pre[\s>]/i.test(html) || /```/.test(markdown),
+    hasMath:
+      /class="[^"]*katex/i.test(html) ||
+      /<math[\s>]/i.test(html) ||
+      /\$\$[\s\S]+?\$\$/.test(markdown),
+    hasMermaid: /data-language="mermaid"/i.test(html) || /```mermaid\b/i.test(markdown),
+    hasImages: /<img[\s>]/i.test(html) || /!\[[^\]]*\]\([^)]+\)/.test(markdown),
+  };
+}
+
+export function renderMarkdownEdgeFallback(markdown: string): CompiledMarkdownResult {
+  const rawHtml = edgeMarked.parse(markdown || "", { async: false }) as string;
+  const sanitized = sanitizeRenderedHtml(rawHtml);
+  const { html, toc } = injectHeadingIdsAndExtractToc(sanitized);
+
+  return {
+    renderedHtml: html,
+    plainText: extractPlainText(html),
+    toc,
+    features: detectFeatures(markdown, html),
+    renderVersion: RENDER_VERSION,
+    renderMode: "edge-fallback",
+  };
+}
+
+export { sanitizeRenderedHtml } from "./sanitize.ts";
+export { type CompiledMarkdownResult, RENDER_VERSION } from "./types.ts";

@@ -1,0 +1,23 @@
+import type { UserDTO } from "@rin/contracts";
+import type { RinDatabase } from "@rin/db";
+
+export interface RinEnv {
+  DB: D1Database;
+  ASSETS?: Fetcher;
+  MEDIA_BUCKET?: R2Bucket;
+  TASK_QUEUE?: Queue<unknown>;
+  JWT_SECRET?: string;
+  RIN_DISABLE_EMBEDDED_ADMIN?: string;
+}
+
+export interface ServerVariables {
+  db: RinDatabase;
+  user: UserDTO | null;
+  authMode: "cookie" | "bearer" | "pat" | null;
+  sessionId: string | null;
+}
+
+export type ServerEnv = {
+  Bindings: RinEnv;
+  Variables: ServerVariables;
+};

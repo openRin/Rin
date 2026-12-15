@@ -1,0 +1,27 @@
+---
+import { buildLocalizedPath } from "@rin/i18n";
+import type { NotFoundPageViewModel } from "@rin/theme-sdk";
+import { RinButton, RinCard, RinEmptyState } from "@rin/ui";
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+interface Props {
+  model: NotFoundPageViewModel;
+}
+
+const { model } = Astro.props;
+const { site } = model;
+---
+
+<BaseLayout site={site} title={site.t("entry.notFoundTitle")}>
+  <slot name="header-actions" slot="header-actions" />
+
+  <RinCard variant="elevated" padding="md">
+    <RinEmptyState title={site.t("entry.notFoundTitle")} description={site.t("entry.notFoundDesc")}>
+      <Fragment slot="action">
+        <RinButton as="a" href={buildLocalizedPath("/", site.locale, site.defaultLocale)} size="sm">
+          {site.t("entry.backHome")}
+        </RinButton>
+      </Fragment>
+    </RinEmptyState>
+  </RinCard>
+</BaseLayout>

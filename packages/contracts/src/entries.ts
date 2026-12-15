@@ -1,0 +1,118 @@
+import * as v from "valibot";
+import { type SupportedLocale, SupportedLocaleSchema } from "./locales.ts";
+
+export const ENTRY_TYPES = ["post", "page"] as const;
+export type EntryType = (typeof ENTRY_TYPES)[number];
+
+export const ENTRY_STATUSES = ["draft", "published", "archived"] as const;
+export type EntryStatus = (typeof ENTRY_STATUSES)[number];
+
+export const RENDER_MODES = ["browser-full", "edge-fallback"] as const;
+export type RenderMode = (typeof RENDER_MODES)[number];
+
+export interface TocItem {
+  id: string;
+  text: string;
+  depth: number;
+}
+
+export interface EntryFeatures {
+  hasCode: boolean;
+  hasMath: boolean;
+  hasMermaid: boolean;
+  hasImages: boolean;
+}
+
+export interface TagDTO {
+  id: number;
+  slug: string;
+  name: string;
+  count?: number;
+}
+
+export interface AuthorSummaryDTO {
+  id: number;
+  username: string;
+  displayName: string;
+  avatarUrl: string | null;
+}
+
+export interface EntrySummaryDTO {
+  id: number;
+  slug: string;
+  type: EntryType;
+  status: EntryStatus;
+  pinned: boolean;
+  listed: boolean;
+  coverImage: string | null;
+  publishedAt: string | null;
+  updatedAt: string;
+  author: AuthorSummaryDTO;
+  tags: TagDTO[];
+  locale: SupportedLocale;
+  requestedLocale: SupportedLocale;
+  isFallbackLocale: boolean;
+  availableLocales: SupportedLocale[];
+  title: string;
+  summary: string;
+  aiSummary: string | null;
+  readingTimeMinutes: number;
+}
+
+export interface EntryDetailDTO extends EntrySummaryDTO {
+  contentMd: string;
+  renderedHtml: string;
+  toc: TocItem[];
+  features: EntryFeatures;
+  renderVersion: number;
+  renderMode: RenderMode;
+}
+
+export const TocItemSchema = v.object({
+  id: v.string(),
+  text: v.string(),
+  depth: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(6)),
+});
+
+export const EntryFeaturesSchema = v.object({
+  hasCode: v.boolean(),
+  hasMath: v.boolean(),
+  hasMermaid: v.boolean(),
+  hasImages: v.boolean(),
+});
+
+export const UpsertTranslationSchema = v.object({
+  locale: SupportedLocaleSchema,
+  title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(240)),
+  summary: v.optional(v.pipe(v.string(), v.maxLength(1000)), ""),
+  contentMd: v.string(),
+  renderedHtml: v.optional(v.string()),
+  toc: v.optional(v.array(TocItemSchema)),
+  features: v.optional(EntryFeaturesSchema),
+  renderVersion: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
+  renderMode: v.optional(v.picklist(RENDER_MODES)),
+});
+
+export const UpsertEntrySchema = v.object({
+  slug: v.pipe(
+    v.string(),
+    v.trim(),
+    v.minLength(1),
+    v.maxLength(160),
+    v.regex(
+      /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
+      "Slug must contain lowercase letters, numbers, or hyphens",
+    ),
+  ),
+  type: v.optional(v.picklist(ENTRY_TYPES), "post"),
+  status: v.optional(v.picklist(ENTRY_STATUSES), "draft"),
+  pinned: v.optional(v.boolean(), false),
+  listed: v.optional(v.boolean(), true),
+  coverImage: v.optional(v.nullable(v.string()), null),
+  publishedAt: v.optional(v.nullable(v.string()), null),
+  tagSlugs: v.optional(v.array(v.string()), []),
+  translations: v.pipe(v.array(UpsertTranslationSchema), v.minLength(1)),
+});
+
+export type UpsertEntryInput = v.InferInput<typeof UpsertEntrySchema>;
+export type UpsertTranslationInput = v.InferInput<typeof UpsertTranslationSchema>;

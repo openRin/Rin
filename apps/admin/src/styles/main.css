@@ -1,0 +1,3 @@
+@import "tailwindcss";
+@import "@rin/ui/tokens.css";
+@source "../../../packages/ui/src";

@@ -1,0 +1,38 @@
+{
+  "name": "@rin/web",
+  "version": "1.0.0-alpha.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "check": "astro check",
+    "cf-typegen": "wrangler types"
+  },
+  "dependencies": {
+    "@astrojs/cloudflare": "^14.4.11",
+    "@astrojs/vue": "^7.1.7",
+    "@rin/contracts": "workspace:*",
+    "@rin/core": "workspace:*",
+    "@rin/db": "workspace:*",
+    "@rin/i18n": "workspace:*",
+    "@rin/server": "workspace:*",
+    "@rin/theme-classic": "workspace:*",
+    "@rin/theme-next": "workspace:*",
+    "@rin/theme-sdk": "workspace:*",
+    "@rin/ui": "workspace:*",
+    "astro": "^7.5.1",
+    "hono": "^4.13.24",
+    "lucide-vue-next": "^1.0.0",
+    "vue": "^3.5.47"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@cloudflare/workers-types": "latest",
+    "@tailwindcss/vite": "^4.3.5",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "wrangler": "^4.173.1"
+  }
+}

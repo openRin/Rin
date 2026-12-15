@@ -1,10 +1,5 @@
-export * from "./button";
-export * from "./date-time-input";
-export * from "./flat-surface";
-export * from "./icon";
-export * from "./input";
-export * from "./loading";
-export * from "./modal";
-export * from "./padding";
-export * from "./searchable-select";
-export * from "./settings-panel";
+export { default as RinBadge } from "./components/RinBadge.vue";
+export { default as RinButton } from "./components/RinButton.vue";
+export { default as RinCard } from "./components/RinCard.vue";
+export { default as RinEmptyState } from "./components/RinEmptyState.vue";
+export { default as RinInput } from "./components/RinInput.vue";

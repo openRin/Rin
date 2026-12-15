@@ -1,0 +1,82 @@
+---
+import { LOCALE_LABELS } from "@rin/contracts";
+import type { EntryPageViewModel } from "@rin/theme-sdk";
+import { RinBadge, RinCard } from "@rin/ui";
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+interface Props {
+  model: EntryPageViewModel;
+}
+
+const { model } = Astro.props;
+const { site, entry } = model;
+const dateText = (entry.publishedAt ?? entry.updatedAt).slice(0, 10);
+---
+
+<BaseLayout site={site} title={entry.title} description={entry.summary}>
+  <slot name="header-actions" slot="header-actions" />
+
+  <article>
+    {
+      entry.isFallbackLocale ? (
+        <RinCard variant="flat" padding="sm" class="mb-6">
+          <p class="text-xs text-[var(--rin-text-muted)]">
+            {site.t("entry.untranslatedNotice", {
+              requested: LOCALE_LABELS[entry.requestedLocale],
+              resolved: LOCALE_LABELS[entry.locale],
+            })}
+          </p>
+        </RinCard>
+      ) : null
+    }
+
+    <header class="mb-8 pb-6 border-b border-[var(--rin-border)]">
+      <div class="flex flex-wrap items-center gap-2 text-xs text-[var(--rin-text-muted)]">
+        <time datetime={entry.publishedAt ?? entry.updatedAt}>{dateText}</time>
+        <span>·</span>
+        <span>{entry.author.displayName}</span>
+        <span>·</span>
+        <span>{site.t("entry.readingTime", { minutes: entry.readingTimeMinutes })}</span>
+      </div>
+
+      <h1 class="mt-3 text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--rin-text)]">
+        {entry.title}
+      </h1>
+
+      {
+        entry.tags.length > 0 ? (
+          <div class="mt-4 flex flex-wrap gap-1.5">
+            {entry.tags.map((tag) => (
+              <RinBadge tone="muted">#{tag.name}</RinBadge>
+            ))}
+          </div>
+        ) : null
+      }
+    </header>
+
+    {
+      entry.toc.length > 1 ? (
+        <aside class="mb-8 rounded-[var(--rin-radius-md)] border border-[var(--rin-border)] bg-[var(--rin-surface)] p-4">
+          <div class="text-xs font-semibold uppercase tracking-wider text-[var(--rin-text-muted)] mb-2">
+            {site.t("entry.toc")}
+          </div>
+          <ul class="space-y-1 text-xs text-[var(--rin-text-muted)]">
+            {entry.toc.map((item) => (
+              <li style={`padding-left: ${(item.depth - 1) * 12}px`}>
+                <a href={`#${item.id}`} class="hover:text-[var(--rin-text)] transition-colors">
+                  {item.text}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </aside>
+      ) : null
+    }
+
+    <div class="rin-prose" set:html={entry.renderedHtml} />
+
+    <div class="mt-12 pt-8 border-t border-[var(--rin-border)]">
+      <slot name="after-content" />
+    </div>
+  </article>
+</BaseLayout>
