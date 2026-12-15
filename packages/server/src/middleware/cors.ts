@@ -1,8 +1,6 @@
-import { SETTING_KEYS } from "@rin/core";
-import { siteSettings } from "@rin/db";
-import { eq } from "drizzle-orm";
-import type { MiddlewareHandler } from "hono";
+import { readSetting, SETTING_KEYS } from "@rin/core";
 import type { ServerEnv } from "../env.ts";
+import type { MiddlewareHandler } from "../router.ts";
 
 const CORS_CACHE_TTL_MS = 30_000;
 let corsCache: { origins: string[]; expiresAt: number } | null = null;
@@ -21,13 +19,7 @@ async function getAllowedOrigins(
 
   try {
     const db = c.get("db");
-    const rows = await db
-      .select({ valueJson: siteSettings.valueJson })
-      .from(siteSettings)
-      .where(eq(siteSettings.key, SETTING_KEYS.ADMIN_CORS_ORIGINS))
-      .limit(1);
-
-    const parsed = rows[0]?.valueJson ? JSON.parse(rows[0].valueJson) : [];
+    const parsed = await readSetting<unknown>(db, SETTING_KEYS.ADMIN_CORS_ORIGINS, []);
     const origins = Array.isArray(parsed)
       ? parsed.filter((item): item is string => typeof item === "string")
       : [];

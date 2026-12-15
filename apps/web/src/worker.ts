@@ -14,7 +14,16 @@ import {
 const STATIC_EXT_RE =
   /\.(css|js|mjs|ico|png|jpe?g|webp|avif|gif|svg|woff2?|ttf|map|txt|xml|json)$/i;
 const LOCALIZED_FEED_RE = /^\/[a-z]{2}(?:-[a-z]{2})?\/(?:rss\.xml|atom\.xml|feed\.json)$/i;
-const META_EXACT_PATHS = ["/robots.txt", "/sitemap.xml", "/rss.xml", "/atom.xml", "/feed.json"];
+const META_EXACT_PATHS = [
+  "/robots.txt",
+  "/sitemap.xml",
+  "/rss.xml",
+  "/atom.xml",
+  "/feed.json",
+  "/favicon.ico",
+  "/favicon.png",
+  "/apple-touch-icon.png",
+];
 
 function withImmutableHeader(response: Response): Response {
   const headers = new Headers(response.headers);
@@ -37,7 +46,7 @@ async function serveEmbeddedAdmin({ request, url, env }: WorkerContext): Promise
 
   const directAsset = await env.ASSETS.fetch(request);
   if (directAsset.status !== 404) {
-    if (url.pathname.startsWith("/admin/assets/") || url.pathname === "/admin/favicon.png") {
+    if (url.pathname.startsWith("/admin/assets/")) {
       return withImmutableHeader(directAsset);
     }
     return directAsset;
@@ -87,28 +96,15 @@ async function handleAnalyticsRequest({ request, env, ctx }: WorkerContext): Pro
   return analyticsApp.fetch(request, env, ctx);
 }
 
-async function handleStaticAsset({
-  request,
-  pathname,
-  env,
-  ctx,
-}: WorkerContext): Promise<Response> {
+async function handleStaticAsset({ request, pathname, env }: WorkerContext): Promise<Response> {
   if (env.ASSETS) {
     const asset = await env.ASSETS.fetch(request);
     if (asset.status !== 404) {
-      if (
-        pathname.startsWith("/assets/") ||
-        pathname === "/favicon.png" ||
-        pathname === "/favicon.ico"
-      ) {
+      if (pathname.startsWith("/assets/")) {
         return withImmutableHeader(asset);
       }
       return asset;
     }
-  }
-  if (pathname === "/favicon.ico") {
-    const { handleMetaRequest } = await import("./handlers/meta.ts");
-    return handleMetaRequest(request, env, ctx);
   }
   return new Response("Not Found", { status: 404 });
 }

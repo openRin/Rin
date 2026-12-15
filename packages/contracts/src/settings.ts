@@ -1,8 +1,8 @@
-import * as v from "valibot";
 import type { FeatureManifest, ModuleStateMap } from "./features.ts";
 import { type I18nSettings, I18nSettingsSchema } from "./locales.ts";
 import { PLUGIN_ID_REGEX } from "./plugins.ts";
 import type { ThemeMetadata, ThemeSettingValues } from "./themes.ts";
+import * as v from "./validate.ts";
 
 export interface AdminOAuthGitHubConfig {
   enabled: boolean;

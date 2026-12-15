@@ -1,4 +1,4 @@
-import * as v from "valibot";
+import * as v from "./validate.ts";
 
 export const PLUGIN_ID_REGEX = /^[a-z0-9][a-z0-9-]{1,48}$/;
 

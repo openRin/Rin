@@ -1,5 +1,5 @@
-import type { Context, MiddlewareHandler } from "hono";
 import type { ServerEnv } from "./env.ts";
+import type { EnvSpec, MiddlewareHandler, RouterContext } from "./router.ts";
 
 interface TimingEntry {
   name: string;
@@ -208,7 +208,7 @@ export function wrapD1WithTiming(rawDb: D1Database, timing: ServerTiming): D1Dat
   } as unknown as D1Database;
 }
 
-export function attachServerTimingHeaders(c: Context, timing: ServerTiming): void {
+export function attachServerTimingHeaders(c: RouterContext<EnvSpec>, timing: ServerTiming): void {
   const value = timing.formatHeader(true);
   if (!value) return;
 

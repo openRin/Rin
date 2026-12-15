@@ -1,9 +1,7 @@
-import { resolveModuleStates, SETTING_KEYS } from "@rin/core";
-import { siteSettings } from "@rin/db";
-import { eq } from "drizzle-orm";
-import type { MiddlewareHandler } from "hono";
+import { readSetting, resolveModuleStates, SETTING_KEYS } from "@rin/core";
 import type { ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";
+import type { MiddlewareHandler } from "../router.ts";
 
 const FEATURE_CACHE_TTL_MS = 30_000;
 let featureStatesCache = new WeakMap<
@@ -30,24 +28,11 @@ async function getFeatureStates(
   }
 
   const db = c.get("db");
-  const rows = await db
-    .select({ valueJson: siteSettings.valueJson })
-    .from(siteSettings)
-    .where(eq(siteSettings.key, SETTING_KEYS.MODULES_STATES))
-    .limit(1);
-
-  let overrides: Partial<Record<string, boolean>> = {};
-  const raw = rows[0]?.valueJson;
-  if (raw) {
-    try {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        overrides = parsed as Partial<Record<string, boolean>>;
-      }
-    } catch {
-      overrides = {};
-    }
-  }
+  const parsed = await readSetting<unknown>(db, SETTING_KEYS.MODULES_STATES, {});
+  const overrides =
+    parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Partial<Record<string, boolean>>)
+      : {};
 
   const states = resolveModuleStates(overrides);
   featureStatesCache.set(key, { states, expiresAt: now + FEATURE_CACHE_TTL_MS });

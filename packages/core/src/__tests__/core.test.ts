@@ -2,14 +2,10 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { RinDatabase } from "@rin/db";
-import * as schema from "@rin/db/schema";
-import { drizzle } from "drizzle-orm/bun-sqlite";
 import {
   BUILTIN_FEATURES,
   buildEdgeCacheKey,
   canManageEntry,
-  DirectDataProvider,
   fetchEntryPageFast,
   fetchFriendsPageFast,
   fetchMomentsPageFast,
@@ -19,6 +15,7 @@ import {
   parseSiteSettingsRows,
   resolveModuleStates,
   SETTING_KEYS,
+  searchEntriesFast,
 } from "../index.ts";
 
 function createCoreD1TestMock(
@@ -35,6 +32,14 @@ function createCoreD1TestMock(
       async all<T = Record<string, unknown>>() {
         const results = sqlite.prepare(sql).all(...(args as [])) as T[];
         return { results, success: true, meta: {} };
+      },
+      async first<T = unknown>() {
+        const rows = sqlite.prepare(sql).all(...(args as [])) as T[];
+        return rows[0] ?? null;
+      },
+      async run() {
+        const info = sqlite.prepare(sql).run(...(args as []));
+        return { results: [], success: true, meta: { changes: info.changes } };
       },
     };
     return stmt;
@@ -68,7 +73,7 @@ describe("@rin/core", () => {
   });
 
   test("FeatureRegistry resolves defaults and overrides", () => {
-    expect(BUILTIN_FEATURES).toHaveLength(7);
+    expect(BUILTIN_FEATURES).toHaveLength(8);
     const defaults = resolveModuleStates();
     expect(defaults.comments).toBe(true);
     expect(defaults["ai-summary"]).toBe(false);
@@ -83,89 +88,83 @@ describe("@rin/core", () => {
     expect(req.url).toBe("https://rin.example/en/post/hello?ref=rss&__rin_epoch=7");
   });
 
-  test("DirectDataProvider handles uninitialized DB gracefully and supports multi-locale fallback", async () => {
+  test("fast-reader handles uninitialized DB gracefully and loads all public views in single D1 batch RTTs", async () => {
+    const emptySqlite = new Database(":memory:");
+    const emptyD1 = createCoreD1TestMock(emptySqlite);
+    const uninitSite = await fetchSiteContextFast(emptyD1);
+    expect(uninitSite.initialized).toBe(false);
+
     const sqlite = new Database(":memory:");
-    const emptyDb = drizzle(sqlite, { schema });
-    const uninitProvider = new DirectDataProvider(emptyDb as unknown as RinDatabase);
-    const siteBeforeMigration = await uninitProvider.getSiteContext();
-    expect(siteBeforeMigration.initialized).toBe(false);
+    for (const file of [
+      "../../../db/migrations/0000_init.sql",
+      "../../../db/migrations/0001_moment_translations.sql",
+      "../../../db/migrations/0002_entry_translation_order.sql",
+    ]) {
+      sqlite.exec(readFileSync(resolve(import.meta.dir, file), "utf8"));
+    }
 
-    const initSql = readFileSync(
-      resolve(import.meta.dir, "../../../db/migrations/0000_init.sql"),
-      "utf8",
+    const insertSetting = sqlite.prepare(
+      "INSERT INTO site_settings (key, value_json, is_public) VALUES (?, ?, 1)",
     );
-    const momentsSql = readFileSync(
-      resolve(import.meta.dir, "../../../db/migrations/0001_moment_translations.sql"),
-      "utf8",
-    );
-    sqlite.exec(initSql);
-    sqlite.exec(momentsSql);
-    sqlite.exec(
-      readFileSync(
-        resolve(import.meta.dir, "../../../db/migrations/0002_entry_translation_order.sql"),
-        "utf8",
-      ),
+    insertSetting.run(SETTING_KEYS.SITE_INITIALIZED, "true");
+    insertSetting.run(SETTING_KEYS.SITE_NAME, JSON.stringify("Fast Rin"));
+    insertSetting.run(SETTING_KEYS.THEME_ACTIVE, JSON.stringify("shiue"));
+    insertSetting.run(
+      SETTING_KEYS.I18N_CONFIG,
+      JSON.stringify({
+        defaultLocale: "zh-CN",
+        enabledLocales: ["zh-CN", "en"],
+        showUntranslatedInList: false,
+      }),
     );
 
-    emptyDb
-      .insert(schema.siteSettings)
-      .values([
-        { key: SETTING_KEYS.SITE_INITIALIZED, valueJson: "true", isPublic: true },
-        { key: SETTING_KEYS.SITE_NAME, valueJson: JSON.stringify("My Rin"), isPublic: true },
-        {
-          key: SETTING_KEYS.I18N_CONFIG,
-          valueJson: JSON.stringify({
-            defaultLocale: "zh-CN",
-            enabledLocales: ["zh-CN", "en"],
-            showUntranslatedInList: false,
-          }),
-          isPublic: true,
-        },
-      ])
+    const author = sqlite
+      .prepare(
+        "INSERT INTO users (username, display_name, role, status) VALUES ('bob', 'Bob', 'admin', 'active') RETURNING id",
+      )
+      .get() as { id: number };
+    const tagRow = sqlite
+      .prepare("INSERT INTO tags (slug, name) VALUES ('workers', 'Workers') RETURNING id")
+      .get() as { id: number };
+    const entry = sqlite
+      .prepare(
+        "INSERT INTO entries (slug, type, status, pinned, listed, author_id, published_at) VALUES ('fast-ssr', 'post', 'published', 1, 1, ?, '2026-12-15T00:00:00Z') RETURNING id",
+      )
+      .get(author.id) as { id: number };
+    sqlite
+      .prepare("INSERT INTO entry_tags (entry_id, tag_id) VALUES (?, ?)")
+      .run(entry.id, tagRow.id);
+    sqlite
+      .prepare(
+        "INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, rendered_html, plain_text) VALUES (?, 'zh-CN', '极速 SSR', '单次 RTT', '# 极速', '<h1>极速</h1>', '极速 SSR')",
+      )
+      .run(entry.id);
+    sqlite
+      .prepare(
+        "INSERT INTO entries_fts (entry_id, locale, title, summary, plain_text) VALUES (?, 'zh-CN', '极速 SSR', '单次 RTT', '极速 SSR')",
+      )
+      .run(entry.id);
+    sqlite
+      .prepare("INSERT INTO entry_stats (entry_id, pv, hll_data) VALUES (?, 42, '')")
+      .run(entry.id);
+    sqlite
+      .prepare(
+        "INSERT INTO comments (entry_id, guest_name, content, status) VALUES (?, 'Guest1', 'Approved!', 'approved'), (?, 'Guest2', 'Hidden', 'pending')",
+      )
+      .run(entry.id, entry.id);
+    sqlite
+      .prepare(
+        "INSERT INTO friends (name, description, avatar_url, site_url, status, sort_order) VALUES ('Rin Friend', 'Desc', 'https://rin.example/a.png', 'https://friend.example', 'approved', 1), ('Pending Friend', '', 'https://rin.example/b.png', 'https://pending.example', 'pending', 2)",
+      )
       .run();
-
-    const [author] = emptyDb
-      .insert(schema.users)
-      .values({ username: "alice", displayName: "Alice", role: "admin", status: "active" })
-      .returning()
-      .all();
-
-    const [entry] = emptyDb
-      .insert(schema.entries)
-      .values({
-        slug: "first-post",
-        type: "post",
-        status: "published",
-        authorId: author!.id,
-        publishedAt: "2026-12-15T00:00:00Z",
-      })
-      .returning()
-      .all();
-
-    emptyDb
-      .insert(schema.entryTranslations)
-      .values({
-        entryId: entry!.id,
-        locale: "zh-CN",
-        title: "第一篇文章",
-        summary: "你好世界",
-        contentMd: "# 你好",
-        renderedHtml: "<h1>你好</h1>",
-        plainText: "你好",
-      })
-      .run();
-
-    const zhList = await uninitProvider.listPublishedEntries({ locale: "zh-CN" });
-    expect(zhList.total).toBe(1);
-    expect(zhList.items[0]?.title).toBe("第一篇文章");
-
-    const enListHidden = await uninitProvider.listPublishedEntries({ locale: "en" });
-    expect(enListHidden.total).toBe(0);
-
-    const directFallback = await uninitProvider.getEntryBySlug("first-post", "en");
-    expect(directFallback).not.toBeNull();
-    expect(directFallback?.isFallbackLocale).toBe(true);
-    expect(directFallback?.locale).toBe("zh-CN");
+    sqlite
+      .prepare(
+        "INSERT INTO moments (author_id, content_md, rendered_html, media_json, translations_json) VALUES (?, '中文动态', '<p>中文动态</p>', '[]', ?)",
+      )
+      .run(
+        author.id,
+        JSON.stringify({ en: { contentMd: "English note", renderedHtml: "<p>English note</p>" } }),
+      );
 
     const parsed = parseSiteSettingsRows([
       { key: SETTING_KEYS.SITE_INITIALIZED, valueJson: "true" },
@@ -173,124 +172,6 @@ describe("@rin/core", () => {
     ]);
     expect(parsed.initialized).toBe(true);
     expect(parsed.activeThemeId).toBe("classic");
-  });
-
-  test("fast-reader loads all public views in single D1 batch RTTs via withSession('first-unconstrained')", async () => {
-    const emptySqlite = new Database(":memory:");
-    const emptyD1 = createCoreD1TestMock(emptySqlite);
-    const uninitSite = await fetchSiteContextFast(emptyD1);
-    expect(uninitSite.initialized).toBe(false);
-
-    const sqlite = new Database(":memory:");
-    sqlite.exec(
-      readFileSync(resolve(import.meta.dir, "../../../db/migrations/0000_init.sql"), "utf8"),
-    );
-    sqlite.exec(
-      readFileSync(
-        resolve(import.meta.dir, "../../../db/migrations/0001_moment_translations.sql"),
-        "utf8",
-      ),
-    );
-    sqlite.exec(
-      readFileSync(
-        resolve(import.meta.dir, "../../../db/migrations/0002_entry_translation_order.sql"),
-        "utf8",
-      ),
-    );
-
-    const db = drizzle(sqlite, { schema });
-    db.insert(schema.siteSettings)
-      .values([
-        { key: SETTING_KEYS.SITE_INITIALIZED, valueJson: "true", isPublic: true },
-        { key: SETTING_KEYS.SITE_NAME, valueJson: JSON.stringify("Fast Rin"), isPublic: true },
-        { key: SETTING_KEYS.THEME_ACTIVE, valueJson: JSON.stringify("shiue"), isPublic: true },
-        {
-          key: SETTING_KEYS.I18N_CONFIG,
-          valueJson: JSON.stringify({
-            defaultLocale: "zh-CN",
-            enabledLocales: ["zh-CN", "en"],
-            showUntranslatedInList: false,
-          }),
-          isPublic: true,
-        },
-      ])
-      .run();
-
-    const [author] = db
-      .insert(schema.users)
-      .values({ username: "bob", displayName: "Bob", role: "admin", status: "active" })
-      .returning()
-      .all();
-    const [tagRow] = db
-      .insert(schema.tags)
-      .values({ slug: "workers", name: "Workers" })
-      .returning()
-      .all();
-    const [entry] = db
-      .insert(schema.entries)
-      .values({
-        slug: "fast-ssr",
-        type: "post",
-        status: "published",
-        pinned: true,
-        listed: true,
-        authorId: author!.id,
-        publishedAt: "2026-12-15T00:00:00Z",
-      })
-      .returning()
-      .all();
-    db.insert(schema.entryTags).values({ entryId: entry!.id, tagId: tagRow!.id }).run();
-    db.insert(schema.entryTranslations)
-      .values([
-        {
-          entryId: entry!.id,
-          locale: "zh-CN",
-          title: "极速 SSR",
-          summary: "单次 RTT",
-          contentMd: "# 极速",
-          renderedHtml: "<h1>极速</h1>",
-          plainText: "极速 SSR",
-        },
-      ])
-      .run();
-    db.insert(schema.entryStats).values({ entryId: entry!.id, pv: 42, hllData: "" }).run();
-    db.insert(schema.comments)
-      .values([
-        { entryId: entry!.id, guestName: "Guest1", content: "Approved!", status: "approved" },
-        { entryId: entry!.id, guestName: "Guest2", content: "Hidden", status: "pending" },
-      ])
-      .run();
-    db.insert(schema.friends)
-      .values([
-        {
-          name: "Rin Friend",
-          description: "Desc",
-          avatarUrl: "https://rin.example/a.png",
-          siteUrl: "https://friend.example",
-          status: "approved",
-          sortOrder: 1,
-        },
-        {
-          name: "Pending Friend",
-          description: "",
-          avatarUrl: "https://rin.example/b.png",
-          siteUrl: "https://pending.example",
-          status: "pending",
-          sortOrder: 2,
-        },
-      ])
-      .run();
-    db.insert(schema.moments)
-      .values({
-        authorId: author!.id,
-        contentMd: "中文动态",
-        renderedHtml: "<p>中文动态</p>",
-        mediaJson: "[]",
-        translationsJson: JSON.stringify({
-          en: { contentMd: "English note", renderedHtml: "<p>English note</p>" },
-        }),
-      })
-      .run();
 
     const sessionArgs: Array<string | undefined> = [];
     const d1 = createCoreD1TestMock(sqlite, (arg) => sessionArgs.push(arg));
@@ -317,6 +198,11 @@ describe("@rin/core", () => {
     expect(builtFallback?.stats.pv).toBe(42);
     expect(builtFallback?.comments).toHaveLength(1);
     expect(builtFallback?.comments[0]?.content).toBe("Approved!");
+
+    const hits = await searchEntriesFast(d1, "极速", "zh-CN");
+    expect(hits).toHaveLength(1);
+    expect(hits[0]?.slug).toBe("fast-ssr");
+
     expect(sessionArgs.every((arg) => arg === "first-unconstrained")).toBe(true);
   });
 });

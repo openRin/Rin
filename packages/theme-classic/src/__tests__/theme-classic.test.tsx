@@ -26,6 +26,7 @@ function createTestSite(overrides: ThemeSettingValues = {}): ThemeSiteViewModel 
       moments: true,
       friends: true,
       analytics: true,
+      "analytics-insights": true,
       "ai-summary": true,
       importer: false,
     },

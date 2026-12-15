@@ -9,6 +9,7 @@ import type {
   EntryType,
   PublicSiteConfig,
   RenderMode,
+  SearchHitDTO,
   SupportedLocale,
   TagDTO,
   TocItem,
@@ -372,5 +373,98 @@ export async function fetchEntryPageFast(
       site: preloadedSite ?? DEFAULT_PUBLIC_SITE_CONFIG,
       buildEntry: () => null,
     };
+  }
+}
+
+interface RawSearchRow {
+  entry_id: number;
+  slug: string;
+  type: EntryType;
+  locale: SupportedLocale;
+  title: string;
+  summary: string;
+  snippet: string;
+  published_at: string | null;
+}
+
+export async function searchEntriesFast(
+  d1: D1Database,
+  query: string,
+  locale?: SupportedLocale,
+  limit = 20,
+): Promise<SearchHitDTO[]> {
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+  const safeLimit = Math.min(Math.max(1, limit), 50);
+  const session = getReadSession(d1);
+
+  const ftsTokens = trimmed
+    .split(/\s+/)
+    .map((tok) => tok.replace(/["'*():^]/g, "").trim())
+    .filter(Boolean)
+    .map((tok) => `"${tok}"*`);
+
+  if (ftsTokens.length > 0) {
+    const ftsQuery = ftsTokens.join(" AND ");
+    const localeFilter = locale ? "AND t.locale = ? " : "";
+    const sql =
+      "SELECT e.id AS entry_id, e.slug, e.type, t.locale, t.title, t.summary, " +
+      "snippet(entries_fts, 4, '', '', '...', 18) AS snippet, e.published_at " +
+      "FROM entries_fts " +
+      "INNER JOIN entries e ON entries_fts.entry_id = e.id " +
+      "INNER JOIN entry_translations t ON t.entry_id = e.id AND t.locale = entries_fts.locale " +
+      `WHERE entries_fts MATCH ? AND e.status = 'published' AND e.listed = 1 ${localeFilter}` +
+      "ORDER BY bm25(entries_fts) LIMIT ?";
+
+    try {
+      const args: unknown[] = locale ? [ftsQuery, locale, safeLimit] : [ftsQuery, safeLimit];
+      const res = await session
+        .prepare(sql)
+        .bind(...args)
+        .all<RawSearchRow>();
+      return (res.results ?? []).map((r) => ({
+        entryId: r.entry_id,
+        slug: r.slug,
+        type: r.type,
+        locale: r.locale,
+        title: r.title,
+        summary: r.summary,
+        snippet: r.snippet || r.summary,
+        publishedAt: r.published_at ?? null,
+      }));
+    } catch {
+      // Fall back to LIKE search below if FTS5 query fails
+    }
+  }
+
+  const pattern = `%${trimmed}%`;
+  const localeClause = locale ? "AND t.locale = ? " : "";
+  const likeSql =
+    "SELECT e.id AS entry_id, e.slug, e.type, t.locale, t.title, t.summary, " +
+    "substr(t.plain_text, 1, 160) AS snippet, e.published_at " +
+    "FROM entries e INNER JOIN entry_translations t ON t.entry_id = e.id " +
+    `WHERE e.status = 'published' AND e.listed = 1 ${localeClause}` +
+    "AND (t.title LIKE ? OR t.summary LIKE ? OR t.plain_text LIKE ?) " +
+    "ORDER BY e.published_at DESC LIMIT ?";
+  try {
+    const args: unknown[] = locale
+      ? [locale, pattern, pattern, pattern, safeLimit]
+      : [pattern, pattern, pattern, safeLimit];
+    const res = await session
+      .prepare(likeSql)
+      .bind(...args)
+      .all<RawSearchRow>();
+    return (res.results ?? []).map((r) => ({
+      entryId: r.entry_id,
+      slug: r.slug,
+      type: r.type,
+      locale: r.locale,
+      title: r.title,
+      summary: r.summary,
+      snippet: r.snippet || r.summary,
+      publishedAt: r.published_at ?? null,
+    }));
+  } catch {
+    return [];
   }
 }

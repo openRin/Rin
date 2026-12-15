@@ -14,6 +14,11 @@ export function createAssetManifest(manifest: Manifest): WebAssetManifest {
     return chunk;
   }
 
+  const islandEntries: Record<string, string> = {
+    Comments: "src/islands/comments.ts",
+    FriendApply: "src/islands/friend-apply.ts",
+    Search: "src/islands/search.ts",
+  };
   const boot = entry("src/client/islands-boot.ts");
   function preloads(name: string) {
     const files = new Set<string>();
@@ -24,14 +29,14 @@ export function createAssetManifest(manifest: Manifest): WebAssetManifest {
       files.add(url);
       chunk.imports?.forEach(visit);
     }
-    visit(`src/islands/${name}Island.vue`);
+    const islandKey = islandEntries[name];
+    if (islandKey) visit(islandKey);
     boot.imports?.forEach(visit);
     return [...files];
   }
 
   const themeCss: Record<string, string> = {
     classic: `/${entry("src/styles/theme-classic.less").file}`,
-    shiue: `/${entry("src/styles/theme-shiue.less").file}`,
   };
   const pluginCss: Record<string, string> = {};
   try {

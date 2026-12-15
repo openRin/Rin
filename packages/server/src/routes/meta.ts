@@ -1,8 +1,12 @@
-import { DirectDataProvider, getReadSession, readSetting, SETTING_KEYS } from "@rin/core";
-import { createDb } from "@rin/db";
+import {
+  fetchPublishedEntriesBatchFast,
+  getReadSession,
+  readSetting,
+  SETTING_KEYS,
+} from "@rin/core";
 import { buildLocalizedPath } from "@rin/i18n";
-import { Hono } from "hono";
 import type { ServerEnv } from "../env.ts";
+import { Router } from "../router.ts";
 import { buildSafeBlobHeaders, fetchS3Object, resolveR2Bucket } from "../storage.ts";
 import { serverTimingMiddleware } from "../timing.ts";
 import type { StoredStorageConfig } from "./admin-settings.ts";
@@ -35,20 +39,141 @@ function escapeXml(value: string): string {
 }
 
 export function createPublicMetaApp() {
-  const app = new Hono<ServerEnv>();
+  const app = new Router<ServerEnv>();
   app.use("*", serverTimingMiddleware);
 
   registerFeedRoutes(app);
 
-  app.get("/favicon.ico", (_c) => {
+  const FAVICON_CACHE_CONTROL = "public, max-age=300, stale-while-revalidate=3600";
+
+  async function serveBlobKey(
+    key: string,
+    method: "GET" | "HEAD",
+    env: ServerEnv["Bindings"],
+    cacheControl?: string,
+  ): Promise<Response | null> {
+    const applyHeaders = (sourceHeaders: Headers) => {
+      const headers = buildSafeBlobHeaders(sourceHeaders);
+      if (cacheControl) {
+        headers.set("Cache-Control", cacheControl);
+      }
+      return headers;
+    };
+
+    const r2 = resolveR2Bucket(env);
+    if (r2) {
+      if (method === "HEAD") {
+        const headObj = await r2.bucket.head(key);
+        if (!headObj) return null;
+        const sourceHeaders = new Headers();
+        headObj.writeHttpMetadata(sourceHeaders);
+        if (headObj.httpEtag) sourceHeaders.set("ETag", headObj.httpEtag);
+        sourceHeaders.set("Content-Length", String(headObj.size));
+        return new Response(null, { status: 200, headers: applyHeaders(sourceHeaders) });
+      }
+      const obj = await r2.bucket.get(key);
+      if (!obj) return null;
+      const sourceHeaders = new Headers();
+      if (typeof obj.writeHttpMetadata === "function") {
+        obj.writeHttpMetadata(sourceHeaders);
+      } else if (obj.httpMetadata?.contentType) {
+        sourceHeaders.set("Content-Type", obj.httpMetadata.contentType);
+      }
+      if (obj.httpEtag) sourceHeaders.set("ETag", obj.httpEtag);
+      if (typeof obj.size === "number") sourceHeaders.set("Content-Length", String(obj.size));
+      return new Response(obj.body, { status: 200, headers: applyHeaders(sourceHeaders) });
+    }
+
+    const s3Cfg = await readSetting<StoredStorageConfig | null>(
+      getReadSession(env.DB) as unknown as D1Database,
+      SETTING_KEYS.STORAGE_S3,
+      null,
+    );
+    if (!s3Cfg?.s3Endpoint || !s3Cfg.s3Bucket || !s3Cfg.s3AccessKeyId || !s3Cfg.s3SecretAccessKey) {
+      return null;
+    }
+
+    const res = await fetchS3Object(s3Cfg, key, method);
+    if (!res) {
+      return null;
+    }
+
+    return new Response(method === "HEAD" ? null : res.body, {
+      status: 200,
+      headers: applyHeaders(res.headers),
+    });
+  }
+
+  async function serveDynamicFavicon(c: {
+    req: { path: string; method: string; url: string };
+    env: ServerEnv["Bindings"];
+    text: (t: string, s: 400 | 404 | 500) => Response;
+  }): Promise<Response> {
+    const method = c.req.method === "HEAD" ? "HEAD" : "GET";
+    let siteFavicon = "";
+    try {
+      const session = getReadSession(c.env.DB);
+      const row = await session
+        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+        .bind(SETTING_KEYS.SITE_FAVICON)
+        .first<{ value_json?: string }>();
+      if (row?.value_json) {
+        const parsed = JSON.parse(row.value_json);
+        if (typeof parsed === "string") {
+          siteFavicon = parsed.trim();
+        }
+      }
+    } catch {
+      siteFavicon = "";
+    }
+
+    if (siteFavicon.startsWith("/blob/")) {
+      const key = decodeBlobKey(siteFavicon);
+      if (key) {
+        const blobRes = await serveBlobKey(key, method, c.env, FAVICON_CACHE_CONTROL);
+        if (blobRes) return blobRes;
+      }
+    } else if (/^https?:\/\//i.test(siteFavicon)) {
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: siteFavicon,
+          "Cache-Control": "public, max-age=300",
+        },
+      });
+    }
+
+    if (c.env.ASSETS) {
+      const assetRes = await c.env.ASSETS.fetch(
+        new Request(new URL("/favicon.png", c.req.url), { method }),
+      );
+      if (assetRes.status !== 404) {
+        const headers = new Headers(assetRes.headers);
+        headers.set("Cache-Control", FAVICON_CACHE_CONTROL);
+        return new Response(method === "HEAD" ? null : assetRes.body, {
+          status: assetRes.status,
+          statusText: assetRes.statusText,
+          headers,
+        });
+      }
+    }
+
+    if (c.req.path === "/favicon.png") {
+      return c.text("Not Found", 404);
+    }
     return new Response(null, {
-      status: 301,
+      status: 302,
       headers: {
         Location: "/favicon.png",
-        "Cache-Control": "public, max-age=31536000, immutable",
+        "Cache-Control": "public, max-age=300",
       },
     });
-  });
+  }
+
+  for (const faviconPath of ["/favicon.ico", "/favicon.png", "/apple-touch-icon.png"] as const) {
+    app.get(faviconPath, serveDynamicFavicon);
+    app.on("HEAD", faviconPath, serveDynamicFavicon);
+  }
 
   app.get("/robots.txt", (c) => {
     const origin = new URL(c.req.url).origin;
@@ -66,10 +191,12 @@ export function createPublicMetaApp() {
 
   app.get("/sitemap.xml", async (c) => {
     const origin = new URL(c.req.url).origin;
-    const provider = new DirectDataProvider(
-      createDb(getReadSession(c.get("rawDb")) as unknown as D1Database),
-    );
-    const site = await provider.getSiteContext();
+    const rawDb = c.get("rawDb");
+    const [postsBatch, pagesBatch] = await Promise.all([
+      fetchPublishedEntriesBatchFast(rawDb, { type: "post" }),
+      fetchPublishedEntriesBatchFast(rawDb, { type: "page" }),
+    ]);
+    const site = postsBatch.site;
     const defaultLocale = site.i18n.defaultLocale;
 
     interface SitemapUrlNode {
@@ -88,29 +215,11 @@ export function createPublicMetaApp() {
       urlNodes.push({ loc: alt.href, alternates: homeAlternates });
     }
 
-    const [postsRes, pagesRes] = await Promise.all([
-      provider.listPublishedEntries(
-        {
-          locale: defaultLocale,
-          type: "post",
-          limit: 500,
-          offset: 0,
-        },
-        site,
-      ),
-      provider.listPublishedEntries(
-        {
-          locale: defaultLocale,
-          type: "page",
-          limit: 200,
-          offset: 0,
-        },
-        site,
-      ),
-    ]);
+    const postsRes = postsBatch.mapEntries(defaultLocale);
+    const pagesRes = pagesBatch.mapEntries(defaultLocale);
 
     const seenLocs = new Set(urlNodes.map((n) => n.loc));
-    for (const entry of [...postsRes.items, ...pagesRes.items]) {
+    for (const entry of [...postsRes.items.slice(0, 500), ...pagesRes.items.slice(0, 200)]) {
       const basePath = entry.type === "page" ? `/${entry.slug}` : `/post/${entry.slug}`;
       const locales = entry.availableLocales.filter((loc) =>
         site.i18n.enabledLocales.includes(loc),
@@ -166,46 +275,8 @@ export function createPublicMetaApp() {
       return c.text("Bad Request", 400);
     }
     const method = c.req.method === "HEAD" ? "HEAD" : "GET";
-
-    const r2 = resolveR2Bucket(c.env);
-    if (r2) {
-      if (method === "HEAD") {
-        const headObj = await r2.bucket.head(key);
-        if (!headObj) return c.text("Not Found", 404);
-        const sourceHeaders = new Headers();
-        headObj.writeHttpMetadata(sourceHeaders);
-        if (headObj.httpEtag) sourceHeaders.set("ETag", headObj.httpEtag);
-        sourceHeaders.set("Content-Length", String(headObj.size));
-        return new Response(null, { status: 200, headers: buildSafeBlobHeaders(sourceHeaders) });
-      }
-      const obj = await r2.bucket.get(key);
-      if (!obj) return c.text("Not Found", 404);
-      const sourceHeaders = new Headers();
-      if (typeof obj.writeHttpMetadata === "function") {
-        obj.writeHttpMetadata(sourceHeaders);
-      } else if (obj.httpMetadata?.contentType) {
-        sourceHeaders.set("Content-Type", obj.httpMetadata.contentType);
-      }
-      if (obj.httpEtag) sourceHeaders.set("ETag", obj.httpEtag);
-      if (typeof obj.size === "number") sourceHeaders.set("Content-Length", String(obj.size));
-      return new Response(obj.body, { status: 200, headers: buildSafeBlobHeaders(sourceHeaders) });
-    }
-
-    const db = createDb(getReadSession(c.env.DB) as unknown as D1Database);
-    const s3Cfg = await readSetting<StoredStorageConfig | null>(db, SETTING_KEYS.STORAGE_S3, null);
-    if (!s3Cfg?.s3Endpoint || !s3Cfg.s3Bucket || !s3Cfg.s3AccessKeyId || !s3Cfg.s3SecretAccessKey) {
-      return c.text("Not Found", 404);
-    }
-
-    const res = await fetchS3Object(s3Cfg, key, method);
-    if (!res) {
-      return c.text("Not Found", 404);
-    }
-
-    return new Response(method === "HEAD" ? null : res.body, {
-      status: 200,
-      headers: buildSafeBlobHeaders(res.headers),
-    });
+    const res = await serveBlobKey(key, method, c.env);
+    return res ?? c.text("Not Found", 404);
   }
 
   app.get("/blob/*", serveBlob);

@@ -1,7 +1,11 @@
-import { createDb } from "@rin/db";
-import type { Context, MiddlewareHandler } from "hono";
-import { getCookie, setCookie } from "hono/cookie";
 import type { ServerEnv } from "../env.ts";
+import {
+  type EnvSpec,
+  getCookie,
+  type MiddlewareHandler,
+  type RouterContext,
+  setCookie,
+} from "../router.ts";
 
 export const D1_BOOKMARK_COOKIE = "rin_d1_bm";
 export const D1_BOOKMARK_HEADER = "X-D1-Bookmark";
@@ -39,7 +43,7 @@ function createSessionScopedD1(baseDb: D1Database, session: D1DatabaseSession): 
   } as unknown as D1Database;
 }
 
-function attachBookmarkHeader(c: Context, bookmark: string): void {
+function attachBookmarkHeader(c: RouterContext<EnvSpec>, bookmark: string): void {
   try {
     c.res.headers.set(D1_BOOKMARK_HEADER, bookmark);
   } catch {
@@ -67,7 +71,7 @@ export const d1SessionMiddleware: MiddlewareHandler<ServerEnv> = async (c, next)
     scopedDb = createSessionScopedD1(baseDb, session);
     c.set("rawDb", scopedDb);
   }
-  c.set("db", createDb(scopedDb));
+  c.set("db", scopedDb);
 
   await next();
 

@@ -11,3 +11,11 @@ export * from "./settings.ts";
 export * from "./site.ts";
 export * from "./themes.ts";
 export * from "./users.ts";
+export type {
+  InferInput,
+  InferOutput,
+  SafeParseResult,
+  Schema,
+  ValidationIssue,
+} from "./validate.ts";
+export * as v from "./validate.ts";

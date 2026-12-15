@@ -20,7 +20,6 @@
     "@rin/i18n": "workspace:*",
     "@rin/theme-sdk": "workspace:*",
     "@rin/ui": "workspace:*",
-    "hono": "^5.0.3",
     "lucide": "^1.0.0"
   },
   "devDependencies": {

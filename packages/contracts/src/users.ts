@@ -1,6 +1,6 @@
-import * as v from "valibot";
 import type { UserDTO } from "./auth.ts";
 import { RoleSchema } from "./roles.ts";
+import * as v from "./validate.ts";
 
 export const USER_STATUSES = ["active", "disabled"] as const;
 export type UserStatus = (typeof USER_STATUSES)[number];

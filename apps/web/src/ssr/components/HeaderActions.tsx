@@ -1,4 +1,4 @@
-/** @jsxImportSource hono/jsx */
+/** @jsxImportSource @rin/theme-sdk */
 import { Icon, InlineScript, type ThemeSiteViewModel } from "@rin/theme-sdk";
 import { Check, Languages, Moon, Sun } from "lucide";
 

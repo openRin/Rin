@@ -1,18 +1,21 @@
-import { vValidator } from "@hono/valibot-validator";
-import { type CreatePatResponse, CreatePatSchema, type PatDTO } from "@rin/contracts";
+import {
+  type CreatePatResponse,
+  CreatePatSchema,
+  type InferOutput,
+  type PatDTO,
+} from "@rin/contracts";
 import { isAdmin } from "@rin/core";
-import { apiTokens } from "@rin/db";
-import { and, desc, eq, sql } from "drizzle-orm";
-import { Hono } from "hono";
+import { deleteRow, findMany, findOne, insertRow, queryOne, sql, type TableRow } from "@rin/db";
 import { generateOpaqueToken, sha256Hex } from "../crypto.ts";
 import type { ServerEnv } from "../env.ts";
-import { AppError, validationErrorResponse } from "../errors.ts";
+import { AppError, validateJson } from "../errors.ts";
 import { requireAuth } from "../middleware/auth.ts";
+import { Router } from "../router.ts";
 
-function toPatDto(row: typeof apiTokens.$inferSelect): PatDTO {
+function toPatDto(row: TableRow<"api_tokens">): PatDTO {
   let scopes: string[] = ["*"];
   try {
-    const parsed = JSON.parse(row.scopesJson);
+    const parsed = JSON.parse(row.scopes_json);
     if (Array.isArray(parsed)) {
       scopes = parsed.filter((item): item is string => typeof item === "string");
     }
@@ -24,87 +27,64 @@ function toPatDto(row: typeof apiTokens.$inferSelect): PatDTO {
     name: row.name,
     prefix: row.prefix,
     scopes,
-    lastUsedAt: row.lastUsedAt,
-    expiresAt: row.expiresAt,
-    createdAt: row.createdAt,
+    lastUsedAt: row.last_used_at,
+    expiresAt: row.expires_at,
+    createdAt: row.created_at,
   };
 }
 
 export function createTokenRoutes() {
-  const app = new Hono<ServerEnv>();
+  const app = new Router<ServerEnv>();
   app.use("*", requireAuth);
 
   app.get("/", async (c) => {
     const user = c.get("user")!;
-    const rows = await c
-      .get("db")
-      .select()
-      .from(apiTokens)
-      .where(eq(apiTokens.userId, user.id))
-      .orderBy(desc(apiTokens.id));
+    const rows = await findMany(c.get("db"), "api_tokens", {
+      where: { user_id: user.id },
+      orderBy: "id DESC",
+    });
 
     return c.json({ items: rows.map(toPatDto) });
   });
 
-  app.post(
-    "/",
-    vValidator("json", CreatePatSchema, (result, c) => {
-      if (!result.success) {
-        return validationErrorResponse(c, "tokens.invalidPayload", result.issues);
-      }
-    }),
-    async (c) => {
-      const user = c.get("user")!;
-      const input = c.req.valid("json");
-      const db = c.get("db");
+  app.post("/", validateJson(CreatePatSchema, "tokens.invalidPayload"), async (c) => {
+    const user = c.get("user")!;
+    const input = c.req.valid<InferOutput<typeof CreatePatSchema>>("json");
+    const db = c.get("db");
 
-      const duplicate = await db
-        .select({ id: apiTokens.id })
-        .from(apiTokens)
-        .where(
-          and(
-            eq(apiTokens.userId, user.id),
-            sql`lower(trim(${apiTokens.name})) = ${input.name.toLowerCase()}`,
-          ),
-        )
-        .limit(1);
-      if (duplicate.length > 0) {
-        throw new AppError("CONFLICT", 409, "tokens.nameExists", {
-          params: { name: input.name },
-        });
-      }
+    const duplicate = await queryOne<{ id: number }>(
+      db,
+      sql`SELECT id FROM api_tokens WHERE user_id = ${user.id} AND lower(trim(name)) = ${input.name.toLowerCase()} LIMIT 1`,
+    );
+    if (duplicate) {
+      throw new AppError("CONFLICT", 409, "tokens.nameExists", {
+        params: { name: input.name },
+      });
+    }
 
-      const rawToken = `rin_pat_${generateOpaqueToken(24)}`;
-      const prefix = rawToken.slice(0, 14);
-      const tokenHash = await sha256Hex(rawToken);
-      const expiresAt = input.expiresInDays
-        ? new Date(Date.now() + input.expiresInDays * 86_400_000).toISOString()
-        : null;
+    const rawToken = `rin_pat_${generateOpaqueToken(24)}`;
+    const prefix = rawToken.slice(0, 14);
+    const tokenHash = await sha256Hex(rawToken);
+    const expiresAt = input.expiresInDays
+      ? new Date(Date.now() + input.expiresInDays * 86_400_000).toISOString()
+      : null;
 
-      const inserted = await db
-        .insert(apiTokens)
-        .values({
-          userId: user.id,
-          name: input.name,
-          tokenHash,
-          prefix,
-          scopesJson: JSON.stringify(input.scopes),
-          expiresAt,
-        })
-        .returning();
+    const row = await insertRow(db, "api_tokens", {
+      user_id: user.id,
+      name: input.name,
+      token_hash: tokenHash,
+      prefix,
+      scopes_json: JSON.stringify(input.scopes),
+      expires_at: expiresAt,
+      created_at: new Date().toISOString(),
+    });
 
-      const row = inserted[0];
-      if (!row) {
-        throw new AppError("INTERNAL_ERROR", 500, "tokens.createFailed");
-      }
-
-      const payload: CreatePatResponse = {
-        pat: toPatDto(row),
-        token: rawToken,
-      };
-      return c.json(payload, 201);
-    },
-  );
+    const payload: CreatePatResponse = {
+      pat: toPatDto(row),
+      token: rawToken,
+    };
+    return c.json(payload, 201);
+  });
 
   app.delete("/:id", async (c) => {
     const user = c.get("user")!;
@@ -114,17 +94,16 @@ export function createTokenRoutes() {
     }
 
     const db = c.get("db");
-    const found = await db.select().from(apiTokens).where(eq(apiTokens.id, id)).limit(1);
-    const token = found[0];
+    const token = await findOne(db, "api_tokens", { id });
     if (!token) {
       throw new AppError("NOT_FOUND", 404, "tokens.notFound");
     }
 
-    if (token.userId !== user.id && !isAdmin(user.role)) {
+    if (token.user_id !== user.id && !isAdmin(user.role)) {
       throw new AppError("FORBIDDEN", 403, "tokens.cannotDeleteOther");
     }
 
-    await db.delete(apiTokens).where(eq(apiTokens.id, id));
+    await deleteRow(db, "api_tokens", { id });
     return c.json({ ok: true });
   });
 

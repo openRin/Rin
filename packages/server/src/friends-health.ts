@@ -1,18 +1,17 @@
 import { bumpCacheEpoch } from "@rin/core";
-import { friends, type RinDatabase } from "@rin/db";
-import { eq } from "drizzle-orm";
+import { findMany, updateRow } from "@rin/db";
 
 export async function checkAllFriendsHealth(
-  db: RinDatabase,
+  db: D1Database,
 ): Promise<Array<{ id: number; healthStatus: string }>> {
-  const rows = await db.select().from(friends).where(eq(friends.status, "approved"));
+  const rows = await findMany(db, "friends", { where: { status: "approved" } });
   const results: Array<{ id: number; healthStatus: string }> = [];
   const nowIso = new Date().toISOString();
 
   for (const friend of rows) {
     let healthStatus = "unreachable";
     try {
-      const response = await fetch(friend.siteUrl, {
+      const response = await fetch(friend.site_url, {
         method: "HEAD",
         redirect: "follow",
         signal: AbortSignal.timeout(4000),
@@ -20,7 +19,7 @@ export async function checkAllFriendsHealth(
       if (response.status >= 200 && response.status < 400) {
         healthStatus = "healthy";
       } else if (response.status === 405 || response.status === 403) {
-        const getRes = await fetch(friend.siteUrl, {
+        const getRes = await fetch(friend.site_url, {
           method: "GET",
           redirect: "follow",
           signal: AbortSignal.timeout(4000),
@@ -33,10 +32,12 @@ export async function checkAllFriendsHealth(
       healthStatus = "unreachable";
     }
 
-    await db
-      .update(friends)
-      .set({ healthStatus, lastCheckedAt: nowIso, updatedAt: nowIso })
-      .where(eq(friends.id, friend.id));
+    await updateRow(
+      db,
+      "friends",
+      { health_status: healthStatus, last_checked_at: nowIso, updated_at: nowIso },
+      { id: friend.id },
+    );
     results.push({ id: friend.id, healthStatus });
   }
 

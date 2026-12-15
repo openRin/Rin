@@ -17,6 +17,12 @@ function setupTestDb() {
       "utf8",
     ),
   );
+  sqlite.exec(
+    readFileSync(
+      resolve(import.meta.dir, "../../../db/migrations/0003_analytics_timeseries.sql"),
+      "utf8",
+    ),
+  );
   const now = new Date().toISOString();
   sqlite
     .prepare(
@@ -37,7 +43,7 @@ function setupTestDb() {
     .prepare(
       "INSERT INTO site_settings (key, value_json, updated_at) VALUES ('modules.states', ?, ?)",
     )
-    .run(JSON.stringify({ analytics: true }), now);
+    .run(JSON.stringify({ analytics: true, "analytics-insights": false }), now);
 
   const d1 = createSqliteD1Mock(sqlite);
   let batchCount = 0;

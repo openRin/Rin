@@ -7,6 +7,10 @@ import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { isModuleEnabled } from "../lib/modules.ts";
 import { sessionState } from "../lib/session.ts";
+import {
+  ANALYTICS_INSIGHTS_PLUGIN_ID,
+  AnalyticsInsightsPanel,
+} from "../plugins/analytics-insights/index.ts";
 
 const { t } = useAdminI18n();
 const health = ref<HealthResponse | null>(null);
@@ -71,25 +75,37 @@ onMounted(async () => {
   <RinColumn v-else :gap="6">
     <RinGrid v-if="overview && isModuleEnabled('analytics')" :cols="4" :gap="4">
       <RinCard variant="elevated" padding="md">
-        <span class="rin-text" data-size="xs" data-tone="muted">{{ t("adminDashboard.totalPv") }}</span>
-        <div class="admin-stat-value">{{ overview.totalPv }}</div>
+        <RinColumn :gap="2" justify="center" class="admin-stat-card-body">
+          <span class="rin-text" data-size="xs" data-tone="muted">{{ t("adminDashboard.totalPv") }}</span>
+          <div class="admin-stat-value">{{ overview.totalPv }}</div>
+        </RinColumn>
       </RinCard>
       <RinCard variant="elevated" padding="md">
-        <span class="rin-text" data-size="xs" data-tone="muted">{{ t("adminDashboard.publishedEntries") }}</span>
-        <div class="admin-stat-value">
-          {{ overview.publishedEntries }}
-          <span class="rin-text" data-size="xs" data-tone="muted" data-weight="normal">/ {{ overview.totalEntries }}</span>
-        </div>
+        <RinColumn :gap="2" justify="center" class="admin-stat-card-body">
+          <span class="rin-text" data-size="xs" data-tone="muted">{{ t("adminDashboard.publishedEntries") }}</span>
+          <div class="admin-stat-value">
+            {{ overview.publishedEntries }}
+            <span class="rin-text" data-size="xs" data-tone="muted" data-weight="normal">/ {{ overview.totalEntries }}</span>
+          </div>
+        </RinColumn>
       </RinCard>
       <RinCard variant="elevated" padding="md">
-        <span class="rin-text" data-size="xs" data-tone="muted">{{ t("adminDashboard.pendingComments") }}</span>
-        <div class="admin-stat-value">{{ overview.pendingComments }}</div>
+        <RinColumn :gap="2" justify="center" class="admin-stat-card-body">
+          <span class="rin-text" data-size="xs" data-tone="muted">{{ t("adminDashboard.pendingComments") }}</span>
+          <div class="admin-stat-value">{{ overview.pendingComments }}</div>
+        </RinColumn>
       </RinCard>
       <RinCard variant="elevated" padding="md">
-        <span class="rin-text" data-size="xs" data-tone="muted">{{ t("adminDashboard.pendingFriends") }}</span>
-        <div class="admin-stat-value">{{ overview.pendingFriends }}</div>
+        <RinColumn :gap="2" justify="center" class="admin-stat-card-body">
+          <span class="rin-text" data-size="xs" data-tone="muted">{{ t("adminDashboard.pendingFriends") }}</span>
+          <div class="admin-stat-value">{{ overview.pendingFriends }}</div>
+        </RinColumn>
       </RinCard>
     </RinGrid>
+
+    <AnalyticsInsightsPanel
+      v-if="sessionState.user?.role === 'admin' && isModuleEnabled(ANALYTICS_INSIGHTS_PLUGIN_ID)"
+    />
 
     <RinGrid :cols="2" :gap="4">
       <RinCard variant="elevated" padding="md">

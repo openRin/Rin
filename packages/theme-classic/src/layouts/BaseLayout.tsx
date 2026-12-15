@@ -204,6 +204,7 @@ export function BaseLayout({
           href={faviconHref}
           type={faviconHref.endsWith(".png") ? "image/png" : undefined}
         />
+        <link rel="apple-touch-icon" href={faviconHref} />
         <title>{pageTitle}</title>
         <meta name="description" content={pageDesc} />
         <link rel="canonical" href={canonicalUrl} />

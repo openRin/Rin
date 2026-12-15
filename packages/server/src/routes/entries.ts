@@ -1,8 +1,8 @@
-import { vValidator } from "@hono/valibot-validator";
 import {
   type AdminEntryDetailDTO,
   type AdminEntryListItemDTO,
   type EntryFeatures,
+  type InferOutput,
   PatchTranslationRenderSchema,
   type StaleRenderItemDTO,
   type SupportedLocale,
@@ -11,7 +11,17 @@ import {
   type UpsertTranslationInput,
 } from "@rin/contracts";
 import { bumpCacheEpoch, canManageEntry, hasPermission } from "@rin/core";
-import { entries, entryTags, entryTranslations, tags, users } from "@rin/db";
+import {
+  deleteRow,
+  findMany,
+  findOne,
+  insertRow,
+  prepDelete,
+  prepInsert,
+  queryAll,
+  sql,
+  updateRow,
+} from "@rin/db";
 import {
   detectFeatures,
   extractPlainText,
@@ -20,14 +30,13 @@ import {
   renderMarkdownEdgeFallback,
   sanitizeRenderedHtml,
 } from "@rin/markdown/edge";
-import { and, asc, desc, eq, inArray, lt, or } from "drizzle-orm";
-import { Hono } from "hono";
 import { generateAiSummaryForEntry } from "../ai-summary.ts";
 import type { ServerEnv } from "../env.ts";
-import { AppError, resolveRequestLocaleFromContext, validationErrorResponse } from "../errors.ts";
+import { AppError, resolveRequestLocaleFromContext, validateJson } from "../errors.ts";
 import { deleteEntryFts, syncEntryFts } from "../fts.ts";
 import { requireAuth } from "../middleware/auth.ts";
 import { requireFeature } from "../middleware/feature.ts";
+import { Router } from "../router.ts";
 import { enqueueOrRunTask, type WaitUntilContext } from "../runtime.ts";
 
 function slugifyTag(raw: string): string {
@@ -68,33 +77,35 @@ function compileTranslation(tr: UpsertTranslationInput) {
   return renderMarkdownEdgeFallback(tr.contentMd);
 }
 
-async function syncTagsForEntry(
-  db: ReturnType<typeof import("@rin/db").createDb>,
-  entryId: number,
-  rawTagSlugs: readonly string[],
-) {
-  await db.delete(entryTags).where(eq(entryTags.entryId, entryId));
+async function syncTagsForEntry(db: D1Database, entryId: number, rawTagSlugs: readonly string[]) {
+  await db.batch([prepDelete(db, "entry_tags", { entry_id: entryId })]);
 
   const uniqueNames = [...new Set(rawTagSlugs.map((t) => t.trim()).filter(Boolean))];
+  const nowIso = new Date().toISOString();
   for (const name of uniqueNames) {
     const slug = slugifyTag(name);
-    let tagRow = (await db.select().from(tags).where(eq(tags.slug, slug)).limit(1))[0];
+    let tagRow = await findOne(db, "tags", { slug });
     if (!tagRow) {
-      const inserted = await db
-        .insert(tags)
-        .values({ slug, name })
-        .onConflictDoNothing()
-        .returning();
-      tagRow = inserted[0] ?? (await db.select().from(tags).where(eq(tags.slug, slug)).limit(1))[0];
+      await db.batch([
+        prepInsert(db, "tags", { slug, name, created_at: nowIso }, { onConflict: "DO NOTHING" }),
+      ]);
+      tagRow = await findOne(db, "tags", { slug });
     }
     if (tagRow) {
-      await db.insert(entryTags).values({ entryId, tagId: tagRow.id }).onConflictDoNothing();
+      await db.batch([
+        prepInsert(
+          db,
+          "entry_tags",
+          { entry_id: entryId, tag_id: tagRow.id, created_at: nowIso },
+          { onConflict: "DO NOTHING" },
+        ),
+      ]);
     }
   }
 }
 
 export function createEntryRoutes() {
-  const app = new Hono<ServerEnv>();
+  const app = new Router<ServerEnv>();
   app.use("*", requireAuth);
 
   app.get("/", async (c) => {
@@ -109,86 +120,78 @@ export function createEntryRoutes() {
     const db = c.get("db");
     const typeFilter = c.req.query("type");
     const statusFilter = c.req.query("status");
-    const conditions = [];
-
-    if (typeFilter === "post" || typeFilter === "page") {
-      conditions.push(eq(entries.type, typeFilter));
-    }
-    if (statusFilter === "draft" || statusFilter === "published" || statusFilter === "archived") {
-      conditions.push(eq(entries.status, statusFilter));
-    }
-    if (!hasPermission(user.role, "entries:manage:any")) {
-      conditions.push(eq(entries.authorId, user.id));
-    }
-
-    const entryRows = await db
-      .select()
-      .from(entries)
-      .where(conditions.length > 0 ? and(...conditions) : undefined)
-      .orderBy(desc(entries.pinned), desc(entries.updatedAt), desc(entries.id));
+    const entryRows = await findMany(db, "entries", {
+      where: {
+        type: typeFilter === "post" || typeFilter === "page" ? typeFilter : undefined,
+        status:
+          statusFilter === "draft" || statusFilter === "published" || statusFilter === "archived"
+            ? statusFilter
+            : undefined,
+        author_id: !hasPermission(user.role, "entries:manage:any") ? user.id : undefined,
+      },
+      orderBy: "pinned DESC, updated_at DESC, id DESC",
+    });
 
     if (entryRows.length === 0) {
       return c.json({ items: [] as AdminEntryListItemDTO[] });
     }
 
     const entryIds = entryRows.map((row) => row.id);
-    const authorIds = [...new Set(entryRows.map((row) => row.authorId))];
+    const authorIds = [...new Set(entryRows.map((row) => row.author_id))];
 
     const [translationRows, authorRows, tagJoinRows] = await Promise.all([
-      db
-        .select({
-          entryId: entryTranslations.entryId,
-          locale: entryTranslations.locale,
-          title: entryTranslations.title,
-          renderVersion: entryTranslations.renderVersion,
-          renderMode: entryTranslations.renderMode,
-        })
-        .from(entryTranslations)
-        .where(inArray(entryTranslations.entryId, entryIds))
-        .orderBy(asc(entryTranslations.sortOrder), asc(entryTranslations.id)),
-      db
-        .select({ id: users.id, displayName: users.displayName })
-        .from(users)
-        .where(inArray(users.id, authorIds)),
-      db
-        .select({ entryId: entryTags.entryId, slug: tags.slug })
-        .from(entryTags)
-        .innerJoin(tags, eq(entryTags.tagId, tags.id))
-        .where(inArray(entryTags.entryId, entryIds)),
+      queryAll<{
+        entry_id: number;
+        locale: string;
+        title: string;
+        render_version: number;
+        render_mode: string;
+      }>(
+        db,
+        sql`SELECT entry_id, locale, title, render_version, render_mode FROM entry_translations WHERE entry_id IN ${sql.in(entryIds)} ORDER BY sort_order ASC, id ASC`,
+      ),
+      queryAll<{ id: number; display_name: string }>(
+        db,
+        sql`SELECT id, display_name FROM users WHERE id IN ${sql.in(authorIds)}`,
+      ),
+      queryAll<{ entry_id: number; slug: string }>(
+        db,
+        sql`SELECT et.entry_id, t.slug FROM entry_tags et INNER JOIN tags t ON et.tag_id = t.id WHERE et.entry_id IN ${sql.in(entryIds)}`,
+      ),
     ]);
 
-    const authorMap = new Map(authorRows.map((a) => [a.id, a.displayName]));
+    const authorMap = new Map(authorRows.map((a) => [a.id, a.display_name]));
     const trMap = new Map<number, AdminEntryListItemDTO["translations"]>();
     for (const tr of translationRows) {
-      const list = trMap.get(tr.entryId) ?? [];
+      const list = trMap.get(tr.entry_id) ?? [];
       list.push({
         locale: tr.locale as SupportedLocale,
         title: tr.title,
-        renderVersion: tr.renderVersion,
-        renderMode: tr.renderMode,
+        renderVersion: tr.render_version,
+        renderMode: tr.render_mode as AdminEntryListItemDTO["translations"][number]["renderMode"],
       });
-      trMap.set(tr.entryId, list);
+      trMap.set(tr.entry_id, list);
     }
 
     const tagMap = new Map<number, string[]>();
     for (const row of tagJoinRows) {
-      const list = tagMap.get(row.entryId) ?? [];
+      const list = tagMap.get(row.entry_id) ?? [];
       list.push(row.slug);
-      tagMap.set(row.entryId, list);
+      tagMap.set(row.entry_id, list);
     }
 
     const items: AdminEntryListItemDTO[] = entryRows.map((row) => ({
       id: row.id,
       slug: row.slug,
-      type: row.type,
-      status: row.status,
-      pinned: row.pinned,
-      listed: row.listed,
-      coverImage: row.coverImage,
-      publishedAt: row.publishedAt,
-      updatedAt: row.updatedAt,
-      authorId: row.authorId,
-      authorName: authorMap.get(row.authorId) ?? "Unknown",
+      type: row.type as AdminEntryListItemDTO["type"],
+      status: row.status as AdminEntryListItemDTO["status"],
+      pinned: Boolean(row.pinned),
+      listed: Boolean(row.listed),
+      coverImage: row.cover_image,
+      publishedAt: row.published_at,
+      updatedAt: row.updated_at,
+      authorId: row.author_id,
+      authorName: authorMap.get(row.author_id) ?? "Unknown",
       translations: trMap.get(row.id) ?? [],
       tagSlugs: tagMap.get(row.id) ?? [],
     }));
@@ -207,37 +210,28 @@ export function createEntryRoutes() {
 
     const db = c.get("db");
     const isAny = hasPermission(user.role, "entries:manage:any");
-    const rows = await db
-      .select({
-        entryId: entries.id,
-        slug: entries.slug,
-        authorId: entries.authorId,
-        locale: entryTranslations.locale,
-        title: entryTranslations.title,
-        contentMd: entryTranslations.contentMd,
-        renderVersion: entryTranslations.renderVersion,
-        renderMode: entryTranslations.renderMode,
-      })
-      .from(entryTranslations)
-      .innerJoin(entries, eq(entryTranslations.entryId, entries.id))
-      .where(
-        and(
-          or(
-            eq(entryTranslations.renderMode, "edge-fallback"),
-            lt(entryTranslations.renderVersion, RENDER_VERSION),
-          ),
-          isAny ? undefined : eq(entries.authorId, user.id),
-        ),
-      );
+    const authorFilter = isAny ? sql`` : sql` AND e.author_id = ${user.id}`;
+    const rows = await queryAll<{
+      entry_id: number;
+      slug: string;
+      locale: string;
+      title: string;
+      content_md: string;
+      render_version: number;
+      render_mode: string;
+    }>(
+      db,
+      sql`SELECT e.id AS entry_id, e.slug, t.locale, t.title, t.content_md, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE (t.render_mode = 'edge-fallback' OR t.render_version < ${RENDER_VERSION})${authorFilter}`,
+    );
 
     const items: StaleRenderItemDTO[] = rows.map((r) => ({
-      entryId: r.entryId,
+      entryId: r.entry_id,
       slug: r.slug,
       locale: r.locale as SupportedLocale,
       title: r.title,
-      contentMd: r.contentMd,
-      renderVersion: r.renderVersion,
-      renderMode: r.renderMode,
+      contentMd: r.content_md,
+      renderVersion: r.render_version,
+      renderMode: r.render_mode as StaleRenderItemDTO["renderMode"],
     }));
 
     return c.json({ items });
@@ -251,25 +245,23 @@ export function createEntryRoutes() {
     }
 
     const db = c.get("db");
-    const entryRow = (await db.select().from(entries).where(eq(entries.id, id)).limit(1))[0];
+    const entryRow = await findOne(db, "entries", { id });
     if (!entryRow) {
       throw new AppError("NOT_FOUND", 404, "entries.notFound");
     }
-    if (!canManageEntry(user, entryRow.authorId)) {
+    if (!canManageEntry(user, entryRow.author_id)) {
       throw new AppError("FORBIDDEN", 403, "entries.noViewPermission");
     }
 
     const [translationRows, tagRows] = await Promise.all([
-      db
-        .select()
-        .from(entryTranslations)
-        .where(eq(entryTranslations.entryId, id))
-        .orderBy(asc(entryTranslations.sortOrder), asc(entryTranslations.id)),
-      db
-        .select({ slug: tags.slug })
-        .from(entryTags)
-        .innerJoin(tags, eq(entryTags.tagId, tags.id))
-        .where(eq(entryTags.entryId, id)),
+      findMany(db, "entry_translations", {
+        where: { entry_id: id },
+        orderBy: "sort_order ASC, id ASC",
+      }),
+      queryAll<{ slug: string }>(
+        db,
+        sql`SELECT t.slug FROM entry_tags et INNER JOIN tags t ON et.tag_id = t.id WHERE et.entry_id = ${id}`,
+      ),
     ]);
 
     const defaultFeatures: EntryFeatures = {
@@ -282,230 +274,202 @@ export function createEntryRoutes() {
     const detail: AdminEntryDetailDTO = {
       id: entryRow.id,
       slug: entryRow.slug,
-      type: entryRow.type,
-      status: entryRow.status,
-      pinned: entryRow.pinned,
-      listed: entryRow.listed,
-      coverImage: entryRow.coverImage,
-      publishedAt: entryRow.publishedAt,
-      updatedAt: entryRow.updatedAt,
-      authorId: entryRow.authorId,
+      type: entryRow.type as AdminEntryDetailDTO["type"],
+      status: entryRow.status as AdminEntryDetailDTO["status"],
+      pinned: Boolean(entryRow.pinned),
+      listed: Boolean(entryRow.listed),
+      coverImage: entryRow.cover_image,
+      publishedAt: entryRow.published_at,
+      updatedAt: entryRow.updated_at,
+      authorId: entryRow.author_id,
       tagSlugs: tagRows.map((t) => t.slug),
       translations: translationRows.map((tr) => ({
         id: tr.id,
         locale: tr.locale as SupportedLocale,
         title: tr.title,
         summary: tr.summary,
-        aiSummary: tr.aiSummary,
-        contentMd: tr.contentMd,
-        renderedHtml: tr.renderedHtml,
-        toc: safeJson<TocItem[]>(tr.tocJson, []),
-        features: safeJson<EntryFeatures>(tr.featuresJson, defaultFeatures),
-        renderVersion: tr.renderVersion,
-        renderMode: tr.renderMode,
+        aiSummary: tr.ai_summary,
+        contentMd: tr.content_md,
+        renderedHtml: tr.rendered_html,
+        toc: safeJson<TocItem[]>(tr.toc_json, []),
+        features: safeJson<EntryFeatures>(tr.features_json, defaultFeatures),
+        renderVersion: tr.render_version,
+        renderMode: tr.render_mode as AdminEntryDetailDTO["translations"][number]["renderMode"],
       })),
     };
 
     return c.json(detail);
   });
 
-  app.post(
-    "/",
-    vValidator("json", UpsertEntrySchema, (result, c) => {
-      if (!result.success) {
-        return validationErrorResponse(c, "entries.invalidPayload", result.issues);
-      }
-    }),
-    async (c) => {
-      const user = c.get("user")!;
-      if (!hasPermission(user.role, "entries:manage:own", { isOwner: true })) {
-        throw new AppError("FORBIDDEN", 403, "entries.missingCreatePermission");
-      }
+  app.post("/", validateJson(UpsertEntrySchema, "entries.invalidPayload"), async (c) => {
+    const user = c.get("user")!;
+    if (!hasPermission(user.role, "entries:manage:own", { isOwner: true })) {
+      throw new AppError("FORBIDDEN", 403, "entries.missingCreatePermission");
+    }
 
-      const db = c.get("db");
-      const input = c.req.valid("json");
+    const db = c.get("db");
+    const input = c.req.valid<InferOutput<typeof UpsertEntrySchema>>("json");
 
-      const existing = await db
-        .select({ id: entries.id })
-        .from(entries)
-        .where(eq(entries.slug, input.slug))
-        .limit(1);
-      if (existing.length > 0) {
+    const existing = await findOne(db, "entries", { slug: input.slug });
+    if (existing) {
+      throw new AppError("CONFLICT", 409, "entries.slugExists", {
+        params: { slug: input.slug },
+      });
+    }
+
+    const nowIso = new Date().toISOString();
+    const publishedAt =
+      input.status === "published" ? (input.publishedAt ?? nowIso) : input.publishedAt;
+
+    const created = await insertRow(db, "entries", {
+      slug: input.slug,
+      type: input.type,
+      status: input.status,
+      author_id: user.id,
+      cover_image: input.coverImage ?? null,
+      pinned: input.pinned ? 1 : 0,
+      listed: input.listed ? 1 : 0,
+      published_at: publishedAt,
+      created_at: nowIso,
+      updated_at: nowIso,
+    });
+
+    const ftsPayload = [];
+    const trStmts: D1PreparedStatement[] = [];
+    for (const [sortOrder, tr] of input.translations.entries()) {
+      const compiled = compileTranslation(tr);
+      trStmts.push(
+        prepInsert(db, "entry_translations", {
+          entry_id: created.id,
+          locale: tr.locale,
+          title: tr.title,
+          summary: tr.summary,
+          ai_summary: tr.aiSummary?.trim() || null,
+          content_md: tr.contentMd,
+          rendered_html: compiled.renderedHtml,
+          toc_json: JSON.stringify(compiled.toc),
+          features_json: JSON.stringify(compiled.features),
+          render_version: compiled.renderVersion,
+          render_mode: compiled.renderMode,
+          plain_text: compiled.plainText,
+          sort_order: sortOrder,
+          updated_at: nowIso,
+        }),
+      );
+      ftsPayload.push({
+        locale: tr.locale,
+        title: tr.title,
+        summary: tr.summary,
+        plainText: compiled.plainText,
+      });
+    }
+    if (trStmts.length > 0) await db.batch(trStmts);
+
+    await syncTagsForEntry(db, created.id, input.tagSlugs);
+    await syncEntryFts(c.get("rawDb"), created.id, created.status, ftsPayload);
+    const cacheEpoch = await bumpCacheEpoch(db);
+
+    return c.json({ id: created.id, slug: created.slug, cacheEpoch }, 201);
+  });
+
+  app.put("/:id", validateJson(UpsertEntrySchema, "entries.invalidUpdatePayload"), async (c) => {
+    const user = c.get("user")!;
+    const id = Number.parseInt(c.req.param("id"), 10);
+    if (!Number.isFinite(id)) {
+      throw new AppError("BAD_REQUEST", 400, "entries.invalidId");
+    }
+
+    const db = c.get("db");
+    const existing = await findOne(db, "entries", { id });
+    if (!existing) {
+      throw new AppError("NOT_FOUND", 404, "entries.notFound");
+    }
+    if (!canManageEntry(user, existing.author_id)) {
+      throw new AppError("FORBIDDEN", 403, "entries.notOwner");
+    }
+
+    const input = c.req.valid<InferOutput<typeof UpsertEntrySchema>>("json");
+    if (input.slug !== existing.slug) {
+      const collision = await findOne(db, "entries", { slug: input.slug });
+      if (collision) {
         throw new AppError("CONFLICT", 409, "entries.slugExists", {
           params: { slug: input.slug },
         });
       }
+    }
 
-      const nowIso = new Date().toISOString();
-      const publishedAt =
-        input.status === "published" ? (input.publishedAt ?? nowIso) : input.publishedAt;
+    const nowIso = new Date().toISOString();
+    const publishedAt =
+      input.status === "published"
+        ? (input.publishedAt ?? existing.published_at ?? nowIso)
+        : (input.publishedAt ?? existing.published_at);
 
-      const inserted = await db
-        .insert(entries)
-        .values({
-          slug: input.slug,
-          type: input.type,
-          status: input.status,
-          authorId: user.id,
-          coverImage: input.coverImage ?? null,
-          pinned: input.pinned,
-          listed: input.listed,
-          publishedAt,
-          updatedAt: nowIso,
-        })
-        .returning();
+    await updateRow(
+      db,
+      "entries",
+      {
+        slug: input.slug,
+        type: input.type,
+        status: input.status,
+        cover_image: input.coverImage ?? null,
+        pinned: input.pinned ? 1 : 0,
+        listed: input.listed ? 1 : 0,
+        published_at: publishedAt,
+        updated_at: nowIso,
+      },
+      { id },
+    );
 
-      const created = inserted[0];
-      if (!created) {
-        throw new AppError("INTERNAL_ERROR", 500, "entries.createFailed");
-      }
+    // Preserve existing aiSummary per locale across edits
+    const prevTranslations = await findMany(db, "entry_translations", {
+      where: { entry_id: id },
+    });
+    const aiSummaryMap = new Map(prevTranslations.map((t) => [t.locale, t.ai_summary]));
 
-      const ftsPayload = [];
-      for (const [sortOrder, tr] of input.translations.entries()) {
-        const compiled = compileTranslation(tr);
-        await db.insert(entryTranslations).values({
-          entryId: created.id,
+    const ftsPayload = [];
+    const trStmts: D1PreparedStatement[] = [prepDelete(db, "entry_translations", { entry_id: id })];
+    for (const [sortOrder, tr] of input.translations.entries()) {
+      const compiled = compileTranslation(tr);
+      trStmts.push(
+        prepInsert(db, "entry_translations", {
+          entry_id: id,
           locale: tr.locale,
           title: tr.title,
           summary: tr.summary,
-          aiSummary: tr.aiSummary?.trim() || null,
-          contentMd: tr.contentMd,
-          renderedHtml: compiled.renderedHtml,
-          tocJson: JSON.stringify(compiled.toc),
-          featuresJson: JSON.stringify(compiled.features),
-          renderVersion: compiled.renderVersion,
-          renderMode: compiled.renderMode,
-          plainText: compiled.plainText,
-          sortOrder,
-          updatedAt: nowIso,
-        });
-        ftsPayload.push({
-          locale: tr.locale,
-          title: tr.title,
-          summary: tr.summary,
-          plainText: compiled.plainText,
-        });
-      }
-
-      await syncTagsForEntry(db, created.id, input.tagSlugs);
-      await syncEntryFts(c.get("rawDb"), created.id, created.status, ftsPayload);
-      const cacheEpoch = await bumpCacheEpoch(db);
-
-      return c.json({ id: created.id, slug: created.slug, cacheEpoch }, 201);
-    },
-  );
-
-  app.put(
-    "/:id",
-    vValidator("json", UpsertEntrySchema, (result, c) => {
-      if (!result.success) {
-        return validationErrorResponse(c, "entries.invalidUpdatePayload", result.issues);
-      }
-    }),
-    async (c) => {
-      const user = c.get("user")!;
-      const id = Number.parseInt(c.req.param("id"), 10);
-      if (!Number.isFinite(id)) {
-        throw new AppError("BAD_REQUEST", 400, "entries.invalidId");
-      }
-
-      const db = c.get("db");
-      const existing = (await db.select().from(entries).where(eq(entries.id, id)).limit(1))[0];
-      if (!existing) {
-        throw new AppError("NOT_FOUND", 404, "entries.notFound");
-      }
-      if (!canManageEntry(user, existing.authorId)) {
-        throw new AppError("FORBIDDEN", 403, "entries.notOwner");
-      }
-
-      const input = c.req.valid("json");
-      if (input.slug !== existing.slug) {
-        const collision = await db
-          .select({ id: entries.id })
-          .from(entries)
-          .where(eq(entries.slug, input.slug))
-          .limit(1);
-        if (collision.length > 0) {
-          throw new AppError("CONFLICT", 409, "entries.slugExists", {
-            params: { slug: input.slug },
-          });
-        }
-      }
-
-      const nowIso = new Date().toISOString();
-      const publishedAt =
-        input.status === "published"
-          ? (input.publishedAt ?? existing.publishedAt ?? nowIso)
-          : (input.publishedAt ?? existing.publishedAt);
-
-      await db
-        .update(entries)
-        .set({
-          slug: input.slug,
-          type: input.type,
-          status: input.status,
-          coverImage: input.coverImage ?? null,
-          pinned: input.pinned,
-          listed: input.listed,
-          publishedAt,
-          updatedAt: nowIso,
-        })
-        .where(eq(entries.id, id));
-
-      // Preserve existing aiSummary per locale across edits
-      const prevTranslations = await db
-        .select({ locale: entryTranslations.locale, aiSummary: entryTranslations.aiSummary })
-        .from(entryTranslations)
-        .where(eq(entryTranslations.entryId, id));
-      const aiSummaryMap = new Map(prevTranslations.map((t) => [t.locale, t.aiSummary]));
-
-      await db.delete(entryTranslations).where(eq(entryTranslations.entryId, id));
-
-      const ftsPayload = [];
-      for (const [sortOrder, tr] of input.translations.entries()) {
-        const compiled = compileTranslation(tr);
-        await db.insert(entryTranslations).values({
-          entryId: id,
-          locale: tr.locale,
-          title: tr.title,
-          summary: tr.summary,
-          aiSummary:
+          ai_summary:
             tr.aiSummary !== undefined
               ? tr.aiSummary?.trim() || null
               : (aiSummaryMap.get(tr.locale) ?? null),
-          contentMd: tr.contentMd,
-          renderedHtml: compiled.renderedHtml,
-          tocJson: JSON.stringify(compiled.toc),
-          featuresJson: JSON.stringify(compiled.features),
-          renderVersion: compiled.renderVersion,
-          renderMode: compiled.renderMode,
-          plainText: compiled.plainText,
-          sortOrder,
-          updatedAt: nowIso,
-        });
-        ftsPayload.push({
-          locale: tr.locale,
-          title: tr.title,
-          summary: tr.summary,
-          plainText: compiled.plainText,
-        });
-      }
+          content_md: tr.contentMd,
+          rendered_html: compiled.renderedHtml,
+          toc_json: JSON.stringify(compiled.toc),
+          features_json: JSON.stringify(compiled.features),
+          render_version: compiled.renderVersion,
+          render_mode: compiled.renderMode,
+          plain_text: compiled.plainText,
+          sort_order: sortOrder,
+          updated_at: nowIso,
+        }),
+      );
+      ftsPayload.push({
+        locale: tr.locale,
+        title: tr.title,
+        summary: tr.summary,
+        plainText: compiled.plainText,
+      });
+    }
+    await db.batch(trStmts);
 
-      await syncTagsForEntry(db, id, input.tagSlugs);
-      await syncEntryFts(c.get("rawDb"), id, input.status, ftsPayload);
-      const cacheEpoch = await bumpCacheEpoch(db);
+    await syncTagsForEntry(db, id, input.tagSlugs);
+    await syncEntryFts(c.get("rawDb"), id, input.status, ftsPayload);
+    const cacheEpoch = await bumpCacheEpoch(db);
 
-      return c.json({ id, slug: input.slug, cacheEpoch });
-    },
-  );
+    return c.json({ id, slug: input.slug, cacheEpoch });
+  });
 
   app.patch(
     "/:id/translations/:locale/render",
-    vValidator("json", PatchTranslationRenderSchema, (result, c) => {
-      if (!result.success) {
-        return validationErrorResponse(c, "entries.invalidRenderPayload", result.issues);
-      }
-    }),
+    validateJson(PatchTranslationRenderSchema, "entries.invalidRenderPayload"),
     async (c) => {
       const user = c.get("user")!;
       const id = Number.parseInt(c.req.param("id"), 10);
@@ -515,33 +479,35 @@ export function createEntryRoutes() {
       }
 
       const db = c.get("db");
-      const entryRow = (await db.select().from(entries).where(eq(entries.id, id)).limit(1))[0];
+      const entryRow = await findOne(db, "entries", { id });
       if (!entryRow) {
         throw new AppError("NOT_FOUND", 404, "Entry not found");
       }
-      if (!canManageEntry(user, entryRow.authorId)) {
+      if (!canManageEntry(user, entryRow.author_id)) {
         throw new AppError("FORBIDDEN", 403, "You do not own this entry");
       }
 
-      const input = c.req.valid("json");
+      const input = c.req.valid<InferOutput<typeof PatchTranslationRenderSchema>>("json");
       const clean = sanitizeRenderedHtml(input.renderedHtml);
       const { html, toc: extractedToc } = injectHeadingIdsAndExtractToc(clean);
       const plainText = extractPlainText(html);
       const toc = input.toc && input.toc.length > 0 ? input.toc : extractedToc;
       const features = input.features ?? detectFeatures("", html);
 
-      await db
-        .update(entryTranslations)
-        .set({
-          renderedHtml: html,
-          tocJson: JSON.stringify(toc),
-          featuresJson: JSON.stringify(features),
-          renderVersion: input.renderVersion,
-          renderMode: input.renderMode,
-          plainText,
-          updatedAt: new Date().toISOString(),
-        })
-        .where(and(eq(entryTranslations.entryId, id), eq(entryTranslations.locale, locale)));
+      await updateRow(
+        db,
+        "entry_translations",
+        {
+          rendered_html: html,
+          toc_json: JSON.stringify(toc),
+          features_json: JSON.stringify(features),
+          render_version: input.renderVersion,
+          render_mode: input.renderMode,
+          plain_text: plainText,
+          updated_at: new Date().toISOString(),
+        },
+        { entry_id: id, locale },
+      );
 
       const cacheEpoch = await bumpCacheEpoch(db);
       return c.json({ ok: true, cacheEpoch });
@@ -556,16 +522,16 @@ export function createEntryRoutes() {
     }
 
     const db = c.get("db");
-    const existing = (await db.select().from(entries).where(eq(entries.id, id)).limit(1))[0];
+    const existing = await findOne(db, "entries", { id });
     if (!existing) {
       throw new AppError("NOT_FOUND", 404, "entries.notFound");
     }
-    if (!canManageEntry(user, existing.authorId)) {
+    if (!canManageEntry(user, existing.author_id)) {
       throw new AppError("FORBIDDEN", 403, "entries.notOwner");
     }
 
     await deleteEntryFts(c.get("rawDb"), id);
-    await db.delete(entries).where(eq(entries.id, id));
+    await deleteRow(db, "entries", { id });
     const cacheEpoch = await bumpCacheEpoch(db);
 
     return c.json({ ok: true, cacheEpoch });
@@ -579,11 +545,11 @@ export function createEntryRoutes() {
     }
 
     const db = c.get("db");
-    const existing = (await db.select().from(entries).where(eq(entries.id, id)).limit(1))[0];
+    const existing = await findOne(db, "entries", { id });
     if (!existing) {
       throw new AppError("NOT_FOUND", 404, "entries.notFound");
     }
-    if (!canManageEntry(user, existing.authorId)) {
+    if (!canManageEntry(user, existing.author_id)) {
       throw new AppError("FORBIDDEN", 403, "entries.notOwner");
     }
 

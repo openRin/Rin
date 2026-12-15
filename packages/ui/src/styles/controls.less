@@ -282,6 +282,9 @@
 }
 
 .rin-dropdown-item {
+  appearance: none;
+  border: 0;
+  background: transparent;
   width: 100%;
   display: flex;
   align-items: center;
@@ -292,6 +295,7 @@
   font-weight: 500;
   line-height: 1.25;
   white-space: nowrap;
+  text-align: left;
   cursor: pointer;
   user-select: none;
   color: var(--rin-text);
@@ -299,14 +303,13 @@
     background-color var(--rin-motion-fast),
     color var(--rin-motion-fast);
 
-  &:focus {
+  &:hover:not(:disabled),
+  &:focus-visible:not(:disabled) {
+    background: var(--rin-surface-muted);
     outline: none;
   }
 
-  &[data-highlighted] {
-    background: var(--rin-surface-muted);
-  }
-
+  &:disabled,
   &[data-disabled] {
     opacity: 0.45;
     pointer-events: none;
@@ -442,6 +445,10 @@
   gap: var(--rin-space-4);
 }
 
+.rin-popover-trigger {
+  display: inline-flex;
+}
+
 .rin-popover-content {
   z-index: 70;
   min-width: 18rem;
@@ -454,6 +461,13 @@
 
   &:focus {
     outline: none;
+  }
+
+  &.rin-dropdown-popover {
+    z-index: 105;
+    min-width: 9.5rem;
+    padding: 0.25rem;
+    border-radius: var(--rin-radius-md);
   }
 }
 

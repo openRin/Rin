@@ -1,161 +1,152 @@
-import { vValidator } from "@hono/valibot-validator";
 import {
   CreateUserSchema,
+  type InferOutput,
+  type Role,
   UpdateUserSchema,
   type UserDTO,
+  type UserStatus,
   type UsersListResponse,
 } from "@rin/contracts";
 import { bumpCacheEpoch } from "@rin/core";
-import { entries, users } from "@rin/db";
-import { and, asc, eq, sql } from "drizzle-orm";
-import { Hono } from "hono";
+import {
+  deleteRow,
+  findMany,
+  findOne,
+  insertRow,
+  queryOne,
+  sql,
+  type TableRow,
+  updateRow,
+} from "@rin/db";
 import { hashPassword } from "../crypto.ts";
 import type { ServerEnv } from "../env.ts";
-import { AppError, validationErrorResponse } from "../errors.ts";
+import { AppError, validateJson } from "../errors.ts";
 import { requirePermission } from "../middleware/auth.ts";
+import { Router } from "../router.ts";
 
-function toUserDto(row: typeof users.$inferSelect): UserDTO {
+function toUserDto(row: TableRow<"users">): UserDTO {
   return {
     id: row.id,
     username: row.username,
-    displayName: row.displayName,
+    displayName: row.display_name,
     email: row.email,
-    avatarUrl: row.avatarUrl,
-    role: row.role,
-    status: row.status,
-    createdAt: row.createdAt,
+    avatarUrl: row.avatar_url,
+    role: row.role as Role,
+    status: row.status as UserStatus,
+    createdAt: row.created_at,
   };
 }
 
-async function countActiveAdmins(
-  db: ReturnType<typeof import("@rin/db").createDb>,
-): Promise<number> {
-  const rows = await db
-    .select({ count: sql<number>`count(*)` })
-    .from(users)
-    .where(and(eq(users.role, "admin"), eq(users.status, "active")));
-  return Number(rows[0]?.count ?? 0);
+async function countActiveAdmins(db: D1Database): Promise<number> {
+  const row = await queryOne<{ count: number }>(
+    db,
+    sql`SELECT COUNT(*) AS count FROM users WHERE role = 'admin' AND status = 'active'`,
+  );
+  return Number(row?.count ?? 0);
 }
 
 export function createUserRoutes() {
-  const app = new Hono<ServerEnv>();
+  const app = new Router<ServerEnv>();
   app.use("*", requirePermission("users:manage"));
 
   app.get("/", async (c) => {
-    const rows = await c.get("db").select().from(users).orderBy(asc(users.id));
+    const rows = await findMany(c.get("db"), "users", { orderBy: "id ASC" });
     const body: UsersListResponse = { items: rows.map(toUserDto) };
     return c.json(body);
   });
 
-  app.post(
-    "/",
-    vValidator("json", CreateUserSchema, (result, c) => {
-      if (!result.success) {
-        return validationErrorResponse(c, "users.invalidCreatePayload", result.issues);
+  app.post("/", validateJson(CreateUserSchema, "users.invalidCreatePayload"), async (c) => {
+    const db = c.get("db");
+    const input = c.req.valid<InferOutput<typeof CreateUserSchema>>("json");
+
+    const existing = await findOne(db, "users", { username: input.username });
+    if (existing) {
+      throw new AppError("CONFLICT", 409, "users.usernameExists", {
+        params: { username: input.username },
+      });
+    }
+
+    const nowIso = new Date().toISOString();
+    const created = await insertRow(db, "users", {
+      username: input.username,
+      display_name: input.displayName || input.username,
+      email: input.email ?? null,
+      avatar_url: input.avatarUrl ?? null,
+      password_hash: await hashPassword(input.password),
+      role: input.role,
+      status: "active",
+      created_at: nowIso,
+      updated_at: nowIso,
+    });
+
+    return c.json({ user: toUserDto(created) }, 201);
+  });
+
+  app.patch("/:id", validateJson(UpdateUserSchema, "users.invalidUpdatePayload"), async (c) => {
+    const id = Number.parseInt(c.req.param("id"), 10);
+    if (!Number.isFinite(id)) {
+      throw new AppError("BAD_REQUEST", 400, "users.invalidId");
+    }
+
+    const db = c.get("db");
+    const target = await findOne(db, "users", { id });
+    if (!target) {
+      throw new AppError("NOT_FOUND", 404, "users.notFound");
+    }
+
+    const input = c.req.valid<InferOutput<typeof UpdateUserSchema>>("json");
+    const nextRole = input.role ?? target.role;
+    const nextStatus = input.status ?? target.status;
+
+    if (
+      target.role === "admin" &&
+      target.status === "active" &&
+      (nextRole !== "admin" || nextStatus !== "active")
+    ) {
+      const activeAdmins = await countActiveAdmins(db);
+      if (activeAdmins <= 1) {
+        throw new AppError("BAD_REQUEST", 400, "users.cannotDowngradeLastAdmin");
       }
-    }),
-    async (c) => {
-      const db = c.get("db");
-      const input = c.req.valid("json");
+    }
 
-      const existing = await db
-        .select({ id: users.id })
-        .from(users)
-        .where(eq(users.username, input.username))
-        .limit(1);
-      if (existing.length > 0) {
-        throw new AppError("CONFLICT", 409, "users.usernameExists", {
-          params: { username: input.username },
-        });
+    let nextAvatarUrl: string | null | undefined;
+    if (input.avatarUrl !== undefined) {
+      const trimmedAvatar = input.avatarUrl?.trim() ?? "";
+      if (!trimmedAvatar) {
+        nextAvatarUrl = null;
+      } else if (trimmedAvatar.startsWith("/blob/") || /^https?:\/\//i.test(trimmedAvatar)) {
+        nextAvatarUrl = trimmedAvatar;
+      } else {
+        throw new AppError("VALIDATION_ERROR", 400, "users.invalidAvatarUrl");
       }
+    }
 
-      const inserted = await db
-        .insert(users)
-        .values({
-          username: input.username,
-          displayName: input.displayName || input.username,
-          email: input.email ?? null,
-          avatarUrl: input.avatarUrl ?? null,
-          passwordHash: await hashPassword(input.password),
-          role: input.role,
-          status: "active",
-        })
-        .returning();
+    const updated = await updateRow(
+      db,
+      "users",
+      {
+        updated_at: new Date().toISOString(),
+        display_name: input.displayName,
+        email: input.email === "" ? null : input.email,
+        avatar_url: nextAvatarUrl,
+        role: input.role,
+        status: input.status,
+        password_hash:
+          input.password !== undefined ? await hashPassword(input.password) : undefined,
+      },
+      { id },
+    );
 
-      const created = inserted[0];
-      if (!created) {
-        throw new AppError("INTERNAL_ERROR", 500, "users.createFailed");
-      }
-      return c.json({ user: toUserDto(created) }, 201);
-    },
-  );
+    let cacheEpoch: number | undefined;
+    if (
+      (input.displayName !== undefined && input.displayName !== target.display_name) ||
+      (input.avatarUrl !== undefined && nextAvatarUrl !== target.avatar_url)
+    ) {
+      cacheEpoch = await bumpCacheEpoch(db);
+    }
 
-  app.patch(
-    "/:id",
-    vValidator("json", UpdateUserSchema, (result, c) => {
-      if (!result.success) {
-        return validationErrorResponse(c, "users.invalidUpdatePayload", result.issues);
-      }
-    }),
-    async (c) => {
-      const id = Number.parseInt(c.req.param("id"), 10);
-      if (!Number.isFinite(id)) {
-        throw new AppError("BAD_REQUEST", 400, "users.invalidId");
-      }
-
-      const db = c.get("db");
-      const found = await db.select().from(users).where(eq(users.id, id)).limit(1);
-      const target = found[0];
-      if (!target) {
-        throw new AppError("NOT_FOUND", 404, "users.notFound");
-      }
-
-      const input = c.req.valid("json");
-      const nextRole = input.role ?? target.role;
-      const nextStatus = input.status ?? target.status;
-
-      if (
-        target.role === "admin" &&
-        target.status === "active" &&
-        (nextRole !== "admin" || nextStatus !== "active")
-      ) {
-        const activeAdmins = await countActiveAdmins(db);
-        if (activeAdmins <= 1) {
-          throw new AppError("BAD_REQUEST", 400, "users.cannotDowngradeLastAdmin");
-        }
-      }
-
-      const updates: Partial<typeof users.$inferInsert> = {
-        updatedAt: new Date().toISOString(),
-      };
-      if (input.displayName !== undefined) updates.displayName = input.displayName;
-      if (input.email !== undefined) updates.email = input.email === "" ? null : input.email;
-      if (input.avatarUrl !== undefined) {
-        const trimmedAvatar = input.avatarUrl?.trim() ?? "";
-        if (!trimmedAvatar) {
-          updates.avatarUrl = null;
-        } else if (trimmedAvatar.startsWith("/blob/") || /^https?:\/\//i.test(trimmedAvatar)) {
-          updates.avatarUrl = trimmedAvatar;
-        } else {
-          throw new AppError("VALIDATION_ERROR", 400, "users.invalidAvatarUrl");
-        }
-      }
-      if (input.role !== undefined) updates.role = input.role;
-      if (input.status !== undefined) updates.status = input.status;
-      if (input.password !== undefined) updates.passwordHash = await hashPassword(input.password);
-
-      const updatedRows = await db.update(users).set(updates).where(eq(users.id, id)).returning();
-      let cacheEpoch: number | undefined;
-      if (
-        (input.displayName !== undefined && input.displayName !== target.displayName) ||
-        (input.avatarUrl !== undefined && updates.avatarUrl !== target.avatarUrl)
-      ) {
-        cacheEpoch = await bumpCacheEpoch(db);
-      }
-
-      return c.json({ user: toUserDto(updatedRows[0]!), cacheEpoch });
-    },
-  );
+    return c.json({ user: toUserDto(updated!), cacheEpoch });
+  });
 
   app.delete("/:id", async (c) => {
     const actor = c.get("user")!;
@@ -169,8 +160,7 @@ export function createUserRoutes() {
     }
 
     const db = c.get("db");
-    const found = await db.select().from(users).where(eq(users.id, id)).limit(1);
-    const target = found[0];
+    const target = await findOne(db, "users", { id });
     if (!target) {
       throw new AppError("NOT_FOUND", 404, "users.notFound");
     }
@@ -182,16 +172,12 @@ export function createUserRoutes() {
       }
     }
 
-    const ownedEntries = await db
-      .select({ id: entries.id })
-      .from(entries)
-      .where(eq(entries.authorId, id))
-      .limit(1);
-    if (ownedEntries.length > 0) {
+    const ownedEntry = await findOne(db, "entries", { author_id: id });
+    if (ownedEntry) {
       throw new AppError("CONFLICT", 409, "users.cannotDeleteOwner");
     }
 
-    await db.delete(users).where(eq(users.id, id));
+    await deleteRow(db, "users", { id });
     return c.json({ ok: true });
   });
 

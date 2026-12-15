@@ -1,5 +1,5 @@
-import * as v from "valibot";
 import { SUPPORTED_LOCALES } from "./locale-constants.ts";
+import * as v from "./validate.ts";
 
 export {
   type I18nSettings,

@@ -55,6 +55,16 @@
   },
   "overrides": [
     {
+      "includes": ["packages/contracts/src/validate.ts", "packages/server/src/router.ts"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noExplicitAny": "off"
+          }
+        }
+      }
+    },
+    {
       "includes": ["**/*.vue"],
       "linter": {
         "rules": {

@@ -1,4 +1,4 @@
-import * as v from "valibot";
+import * as v from "./validate.ts";
 
 export const ROLES = ["admin", "author", "member"] as const;
 export type Role = (typeof ROLES)[number];

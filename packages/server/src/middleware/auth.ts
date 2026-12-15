@@ -1,25 +1,42 @@
-import type { Permission, UserDTO } from "@rin/contracts";
+import type { Permission, Role, UserDTO, UserStatus } from "@rin/contracts";
 import { hasPermission } from "@rin/core";
-import { apiTokens, sessions, users } from "@rin/db";
-import { and, eq, gt, isNull } from "drizzle-orm";
-import type { MiddlewareHandler } from "hono";
-import { getCookie } from "hono/cookie";
 import { getOrCreateSigningSecret, sha256Hex, verifyAccessToken } from "../crypto.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";
+import { getCookie, type MiddlewareHandler } from "../router.ts";
 
 export const SESSION_COOKIE_NAME = "rin_session";
 
-function toUserDto(row: typeof users.$inferSelect): UserDTO {
+interface AuthUserRow {
+  id: number;
+  username: string;
+  display_name: string;
+  email: string | null;
+  avatar_url: string | null;
+  role: Role;
+  status: UserStatus;
+  created_at: string;
+}
+
+interface PatHitRow extends AuthUserRow {
+  token_id: number;
+  expires_at: string | null;
+}
+
+interface SessionHitRow extends AuthUserRow {
+  session_id: string;
+}
+
+function toUserDto(row: AuthUserRow): UserDTO {
   return {
     id: row.id,
     username: row.username,
-    displayName: row.displayName,
+    displayName: row.display_name,
     email: row.email,
-    avatarUrl: row.avatarUrl,
+    avatarUrl: row.avatar_url,
     role: row.role,
     status: row.status,
-    createdAt: row.createdAt,
+    createdAt: row.created_at,
   };
 }
 
@@ -39,26 +56,22 @@ export const resolveAuthMiddleware: MiddlewareHandler<ServerEnv> = async (c, nex
 
     if (token.startsWith("rin_pat_")) {
       const tokenHash = await sha256Hex(token);
-      const rows = await db
-        .select({ token: apiTokens, user: users })
-        .from(apiTokens)
-        .innerJoin(users, eq(apiTokens.userId, users.id))
-        .where(eq(apiTokens.tokenHash, tokenHash))
-        .limit(1);
+      const hit = await db
+        .prepare(
+          "SELECT t.id AS token_id, t.expires_at, u.id, u.username, u.display_name, u.email, u.avatar_url, u.role, u.status, u.created_at " +
+            "FROM api_tokens t INNER JOIN users u ON t.user_id = u.id WHERE t.token_hash = ? LIMIT 1",
+        )
+        .bind(tokenHash)
+        .first<PatHitRow>();
 
-      const hit = rows[0];
-      if (
-        hit &&
-        hit.user.status === "active" &&
-        (!hit.token.expiresAt || hit.token.expiresAt > nowIso)
-      ) {
-        c.set("user", toUserDto(hit.user));
+      if (hit && hit.status === "active" && (!hit.expires_at || hit.expires_at > nowIso)) {
+        c.set("user", toUserDto(hit));
         c.set("authMode", "pat");
         authDesc = "pat";
         await db
-          .update(apiTokens)
-          .set({ lastUsedAt: nowIso })
-          .where(eq(apiTokens.id, hit.token.id))
+          .prepare("UPDATE api_tokens SET last_used_at = ? WHERE id = ?")
+          .bind(nowIso, hit.token_id)
+          .run()
           .catch(() => {});
       }
       endTiming?.(authDesc);
@@ -68,25 +81,19 @@ export const resolveAuthMiddleware: MiddlewareHandler<ServerEnv> = async (c, nex
     const secret = await getOrCreateSigningSecret(db, c.env.JWT_SECRET, c.env.DB);
     const payload = await verifyAccessToken(token, secret);
     if (payload) {
-      const rows = await db
-        .select({ session: sessions, user: users })
-        .from(sessions)
-        .innerJoin(users, eq(sessions.userId, users.id))
-        .where(
-          and(
-            eq(sessions.id, payload.sid),
-            eq(sessions.userId, payload.sub),
-            isNull(sessions.revokedAt),
-            gt(sessions.expiresAt, nowIso),
-          ),
+      const hit = await db
+        .prepare(
+          "SELECT s.id AS session_id, u.id, u.username, u.display_name, u.email, u.avatar_url, u.role, u.status, u.created_at " +
+            "FROM sessions s INNER JOIN users u ON s.user_id = u.id " +
+            "WHERE s.id = ? AND s.user_id = ? AND s.revoked_at IS NULL AND s.expires_at > ? LIMIT 1",
         )
-        .limit(1);
+        .bind(payload.sid, payload.sub, nowIso)
+        .first<SessionHitRow>();
 
-      const hit = rows[0];
-      if (hit && hit.user.status === "active") {
-        c.set("user", toUserDto(hit.user));
+      if (hit && hit.status === "active") {
+        c.set("user", toUserDto(hit));
         c.set("authMode", "bearer");
-        c.set("sessionId", hit.session.id);
+        c.set("sessionId", hit.session_id);
         authDesc = "bearer";
       }
     }
@@ -97,24 +104,19 @@ export const resolveAuthMiddleware: MiddlewareHandler<ServerEnv> = async (c, nex
   const cookieToken = getCookie(c, SESSION_COOKIE_NAME);
   if (cookieToken) {
     const tokenHash = await sha256Hex(cookieToken);
-    const rows = await db
-      .select({ session: sessions, user: users })
-      .from(sessions)
-      .innerJoin(users, eq(sessions.userId, users.id))
-      .where(
-        and(
-          eq(sessions.tokenHash, tokenHash),
-          isNull(sessions.revokedAt),
-          gt(sessions.expiresAt, nowIso),
-        ),
+    const hit = await db
+      .prepare(
+        "SELECT s.id AS session_id, u.id, u.username, u.display_name, u.email, u.avatar_url, u.role, u.status, u.created_at " +
+          "FROM sessions s INNER JOIN users u ON s.user_id = u.id " +
+          "WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ? LIMIT 1",
       )
-      .limit(1);
+      .bind(tokenHash, nowIso)
+      .first<SessionHitRow>();
 
-    const hit = rows[0];
-    if (hit && hit.user.status === "active") {
-      c.set("user", toUserDto(hit.user));
+    if (hit && hit.status === "active") {
+      c.set("user", toUserDto(hit));
       c.set("authMode", "cookie");
-      c.set("sessionId", hit.session.id);
+      c.set("sessionId", hit.session_id);
       authDesc = "cookie";
     }
   }

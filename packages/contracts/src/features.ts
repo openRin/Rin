@@ -4,6 +4,7 @@ export const FEATURE_IDS = [
   "moments",
   "friends",
   "analytics",
+  "analytics-insights",
   "ai-summary",
   "importer",
 ] as const;
@@ -11,7 +12,12 @@ export const FEATURE_IDS = [
 export type FeatureId = (typeof FEATURE_IDS)[number];
 
 export type FeatureSlot =
-  "header:actions" | "nav:primary" | "entry:after-content" | "entry:meta" | "admin:sidebar";
+  | "header:actions"
+  | "nav:primary"
+  | "entry:after-content"
+  | "entry:meta"
+  | "admin:sidebar"
+  | "admin:dashboard";
 
 export interface FeatureManifest {
   id: string;
@@ -64,6 +70,13 @@ export const BUILTIN_FEATURE_MANIFESTS: readonly FeatureManifest[] = [
     description: "Privacy-first PV counter and HyperLogLog UV estimation",
     defaultEnabled: true,
     slots: ["entry:meta"],
+  },
+  {
+    id: "analytics-insights",
+    name: "Analytics Insights",
+    description: "Time-series stacked charts for visits and comments with tiered auto-compaction",
+    defaultEnabled: true,
+    slots: ["admin:dashboard"],
   },
   {
     id: "ai-summary",

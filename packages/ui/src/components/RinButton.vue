@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { Primitive } from "reka-ui";
-
 export interface RinButtonProps {
   variant?: "primary" | "secondary" | "ghost" | "danger";
   size?: "sm" | "md" | "lg";
@@ -20,8 +18,8 @@ const props = withDefaults(defineProps<RinButtonProps>(), {
 </script>
 
 <template>
-  <Primitive
-    :as="props.as"
+  <component
+    :is="props.as"
     :type="props.as === 'button' ? props.type : undefined"
     :href="props.as === 'a' ? props.href : undefined"
     :disabled="props.as === 'button' ? props.disabled : undefined"
@@ -31,5 +29,5 @@ const props = withDefaults(defineProps<RinButtonProps>(), {
     :data-size="props.size"
   >
     <slot />
-  </Primitive>
+  </component>
 </template>

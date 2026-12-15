@@ -1,44 +1,44 @@
-import { vValidator } from "@hono/valibot-validator";
 import {
   AdminFriendSchema,
   ApplyFriendSchema,
   type FriendDTO,
+  type FriendStatus,
+  type InferOutput,
   UpdateFriendSchema,
+  v,
 } from "@rin/contracts";
 import {
   bumpCacheEpoch,
-  DirectDataProvider,
   dispatchWebhook,
+  fetchFriendsPageFast,
   readSetting,
   SETTING_KEYS,
 } from "@rin/core";
-import { friends } from "@rin/db";
-import { desc, eq } from "drizzle-orm";
-import { Hono } from "hono";
-import * as v from "valibot";
+import { deleteRow, findMany, findOne, insertRow, type TableRow, updateRow } from "@rin/db";
 import type { ServerEnv } from "../env.ts";
-import { AppError, validationErrorResponse } from "../errors.ts";
+import { AppError, validateJson, validationErrorResponse } from "../errors.ts";
 import { checkAllFriendsHealth } from "../friends-health.ts";
 import { storeUploadedImage } from "../media-upload.ts";
 import { requirePermission } from "../middleware/auth.ts";
 import { requireFeature } from "../middleware/feature.ts";
+import { Router } from "../router.ts";
 import { enqueueOrRunTask, type WaitUntilContext } from "../runtime.ts";
 import { verifyTurnstileIfEnabled } from "../turnstile.ts";
 import type { StoredFriendsConfig, StoredWebhookConfig } from "./admin-settings.ts";
 
-function toFriendDto(row: typeof friends.$inferSelect): FriendDTO {
+function toFriendDto(row: TableRow<"friends">): FriendDTO {
   return {
     id: row.id,
     name: row.name,
     description: row.description,
-    avatarUrl: row.avatarUrl,
-    siteUrl: row.siteUrl,
-    rssUrl: row.rssUrl,
-    status: row.status,
-    healthStatus: row.healthStatus,
-    lastCheckedAt: row.lastCheckedAt,
-    sortOrder: row.sortOrder,
-    createdAt: row.createdAt,
+    avatarUrl: row.avatar_url,
+    siteUrl: row.site_url,
+    rssUrl: row.rss_url,
+    status: row.status as FriendStatus,
+    healthStatus: row.health_status,
+    lastCheckedAt: row.last_checked_at,
+    sortOrder: row.sort_order,
+    createdAt: row.created_at,
   };
 }
 
@@ -62,12 +62,11 @@ function validateAvatarUrl(raw: string): string {
 }
 
 export function createPublicFriendsRoutes() {
-  const app = new Hono<ServerEnv>();
+  const app = new Router<ServerEnv>();
   app.use("*", requireFeature("friends"));
 
   app.get("/", async (c) => {
-    const provider = new DirectDataProvider(c.get("db"));
-    const items = await provider.listApprovedFriends();
+    const { friends: items } = await fetchFriendsPageFast(c.get("db"));
     return c.json({ items });
   });
 
@@ -152,27 +151,19 @@ export function createPublicFriendsRoutes() {
     const status = friendsCfg.autoAccept ? "approved" : "pending";
     const nowIso = new Date().toISOString();
 
-    const inserted = await db
-      .insert(friends)
-      .values({
-        name,
-        description,
-        avatarUrl,
-        siteUrl,
-        rssUrl,
-        userId: user?.id ?? null,
-        status,
-        healthStatus: "unknown",
-        sortOrder: 0,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      })
-      .returning();
-
-    const row = inserted[0];
-    if (!row) {
-      throw new AppError("INTERNAL_ERROR", 500, "friends.applyFailed");
-    }
+    const row = await insertRow(db, "friends", {
+      name,
+      description,
+      avatar_url: avatarUrl,
+      site_url: siteUrl,
+      rss_url: rssUrl,
+      user_id: user?.id ?? null,
+      status,
+      health_status: "unknown",
+      sort_order: 0,
+      created_at: nowIso,
+      updated_at: nowIso,
+    });
 
     const dto = toFriendDto(row);
     const webhookCfg = await readSetting<StoredWebhookConfig>(db, SETTING_KEYS.WEBHOOK_CONFIG, {
@@ -214,59 +205,41 @@ export function createPublicFriendsRoutes() {
 }
 
 export function createAdminFriendsRoutes() {
-  const app = new Hono<ServerEnv>();
+  const app = new Router<ServerEnv>();
   app.use("*", requirePermission("friends:manage"));
   app.use("*", requireFeature("friends"));
 
   app.get("/", async (c) => {
-    const db = c.get("db");
-    const rows = await db
-      .select()
-      .from(friends)
-      .orderBy(friends.sortOrder, desc(friends.createdAt), desc(friends.id));
+    const rows = await findMany(c.get("db"), "friends", {
+      orderBy: "sort_order ASC, created_at DESC, id DESC",
+    });
     return c.json({ items: rows.map(toFriendDto) });
   });
 
-  app.post(
-    "/",
-    vValidator("json", AdminFriendSchema, (result, c) => {
-      if (!result.success) {
-        return validationErrorResponse(c, "friends.invalidPayload", result.issues);
-      }
-    }),
-    async (c) => {
-      const db = c.get("db");
-      const input = c.req.valid("json");
-      const siteUrl = validateHttpUrl(input.siteUrl);
-      const avatarUrl = validateAvatarUrl(input.avatarUrl);
-      const rssUrl = input.rssUrl?.trim() ? validateHttpUrl(input.rssUrl.trim()) : null;
-      const nowIso = new Date().toISOString();
+  app.post("/", validateJson(AdminFriendSchema, "friends.invalidPayload"), async (c) => {
+    const db = c.get("db");
+    const input = c.req.valid<InferOutput<typeof AdminFriendSchema>>("json");
+    const siteUrl = validateHttpUrl(input.siteUrl);
+    const avatarUrl = validateAvatarUrl(input.avatarUrl);
+    const rssUrl = input.rssUrl?.trim() ? validateHttpUrl(input.rssUrl.trim()) : null;
+    const nowIso = new Date().toISOString();
 
-      const inserted = await db
-        .insert(friends)
-        .values({
-          name: input.name,
-          description: input.description,
-          avatarUrl,
-          siteUrl,
-          rssUrl,
-          status: input.status,
-          sortOrder: input.sortOrder,
-          healthStatus: "unknown",
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        })
-        .returning();
+    const row = await insertRow(db, "friends", {
+      name: input.name,
+      description: input.description,
+      avatar_url: avatarUrl,
+      site_url: siteUrl,
+      rss_url: rssUrl,
+      status: input.status,
+      sort_order: input.sortOrder,
+      health_status: "unknown",
+      created_at: nowIso,
+      updated_at: nowIso,
+    });
 
-      const row = inserted[0];
-      if (!row) {
-        throw new AppError("INTERNAL_ERROR", 500, "friends.createFailed");
-      }
-
-      const cacheEpoch = await bumpCacheEpoch(db);
-      return c.json({ friend: toFriendDto(row), cacheEpoch }, 201);
-    },
-  );
+    const cacheEpoch = await bumpCacheEpoch(db);
+    return c.json({ friend: toFriendDto(row), cacheEpoch }, 201);
+  });
 
   app.post("/check-health", async (c) => {
     const db = c.get("db");
@@ -274,44 +247,42 @@ export function createAdminFriendsRoutes() {
     return c.json({ checked: results.length, results });
   });
 
-  app.patch(
-    "/:id",
-    vValidator("json", UpdateFriendSchema, (result, c) => {
-      if (!result.success) {
-        return validationErrorResponse(c, "friends.invalidUpdatePayload", result.issues);
-      }
-    }),
-    async (c) => {
-      const id = Number.parseInt(c.req.param("id"), 10);
-      if (!Number.isFinite(id)) {
-        throw new AppError("BAD_REQUEST", 400, "friends.invalidId");
-      }
+  app.patch("/:id", validateJson(UpdateFriendSchema, "friends.invalidUpdatePayload"), async (c) => {
+    const id = Number.parseInt(c.req.param("id"), 10);
+    if (!Number.isFinite(id)) {
+      throw new AppError("BAD_REQUEST", 400, "friends.invalidId");
+    }
 
-      const db = c.get("db");
-      const input = c.req.valid("json");
-      const existing = (await db.select().from(friends).where(eq(friends.id, id)).limit(1))[0];
-      if (!existing) {
-        throw new AppError("NOT_FOUND", 404, "friends.notFound");
-      }
+    const db = c.get("db");
+    const input = c.req.valid<InferOutput<typeof UpdateFriendSchema>>("json");
+    const existing = await findOne(db, "friends", { id });
+    if (!existing) {
+      throw new AppError("NOT_FOUND", 404, "friends.notFound");
+    }
 
-      const updates: Partial<typeof friends.$inferInsert> = {
-        updatedAt: new Date().toISOString(),
-      };
-      if (input.name !== undefined) updates.name = input.name;
-      if (input.description !== undefined) updates.description = input.description;
-      if (input.avatarUrl !== undefined) updates.avatarUrl = validateAvatarUrl(input.avatarUrl);
-      if (input.siteUrl !== undefined) updates.siteUrl = validateHttpUrl(input.siteUrl);
-      if (input.rssUrl !== undefined) {
-        updates.rssUrl = input.rssUrl?.trim() ? validateHttpUrl(input.rssUrl.trim()) : null;
-      }
-      if (input.status !== undefined) updates.status = input.status;
-      if (input.sortOrder !== undefined) updates.sortOrder = input.sortOrder;
-
-      const updated = await db.update(friends).set(updates).where(eq(friends.id, id)).returning();
-      const cacheEpoch = await bumpCacheEpoch(db);
-      return c.json({ friend: toFriendDto(updated[0]!), cacheEpoch });
-    },
-  );
+    const updated = await updateRow(
+      db,
+      "friends",
+      {
+        updated_at: new Date().toISOString(),
+        name: input.name,
+        description: input.description,
+        avatar_url: input.avatarUrl !== undefined ? validateAvatarUrl(input.avatarUrl) : undefined,
+        site_url: input.siteUrl !== undefined ? validateHttpUrl(input.siteUrl) : undefined,
+        rss_url:
+          input.rssUrl !== undefined
+            ? input.rssUrl?.trim()
+              ? validateHttpUrl(input.rssUrl.trim())
+              : null
+            : undefined,
+        status: input.status,
+        sort_order: input.sortOrder,
+      },
+      { id },
+    );
+    const cacheEpoch = await bumpCacheEpoch(db);
+    return c.json({ friend: toFriendDto(updated!), cacheEpoch });
+  });
 
   app.delete("/:id", async (c) => {
     const id = Number.parseInt(c.req.param("id"), 10);
@@ -320,8 +291,8 @@ export function createAdminFriendsRoutes() {
     }
 
     const db = c.get("db");
-    const deleted = await db.delete(friends).where(eq(friends.id, id)).returning();
-    if (!deleted[0]) {
+    const deleted = await deleteRow(db, "friends", { id });
+    if (!deleted) {
       throw new AppError("NOT_FOUND", 404, "friends.notFound");
     }
 

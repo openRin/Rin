@@ -1,0 +1,287 @@
+import type {
+  AnalyticsGranularity,
+  AnalyticsGroupBy,
+  AnalyticsMetricChartDTO,
+  AnalyticsSeriesDTO,
+  AnalyticsTimeseriesResponseDTO,
+} from "@rin/contracts";
+import { AppError } from "../../errors.ts";
+import { floorToStep } from "./collector.ts";
+import { readBucketStorageStats } from "./compactor.ts";
+import {
+  GRANULARITY_SECONDS,
+  GROUP_BY_DIMENSION,
+  MAX_QUERY_BUCKETS,
+  MAX_SERIES_PER_CHART,
+  METRIC,
+  OTHER_KEY,
+  RETENTION_1H_SEC,
+  RETENTION_5M_SEC,
+} from "./constants.ts";
+
+interface BucketRow {
+  slot_ts: number;
+  metric: number;
+  dim_key: string;
+  total: number;
+}
+
+interface EntryTitleRow {
+  slug: string;
+  title: string;
+}
+
+function chooseBucketSeconds(
+  startAt: number,
+  endAt: number,
+  granularity: AnalyticsGranularity,
+  nowSec: number,
+): number {
+  const span = endAt - startAt;
+  let step: number;
+  if (granularity === "auto") {
+    if (span <= 6 * 3600) step = 300;
+    else if (span <= 7 * 86400) step = 3600;
+    else if (span <= 30 * 86400) step = 21600;
+    else step = 86400;
+  } else {
+    step = GRANULARITY_SECONDS[granularity];
+  }
+
+  // Clamp up to compacted tier resolution when querying older windows
+  const cutoff5m = floorToStep(nowSec - RETENTION_5M_SEC, 3600);
+  const cutoff1h = floorToStep(nowSec - RETENTION_1H_SEC, 86400);
+  if (startAt < cutoff1h && step < 86400) {
+    step = 86400;
+  } else if (startAt < cutoff5m && step < 3600) {
+    step = 3600;
+  }
+
+  const orderedSteps = [300, 3600, 21600, 86400];
+  for (const candidate of orderedSteps) {
+    if (candidate < step) continue;
+    const first = floorToStep(startAt, candidate);
+    const last = floorToStep(Math.max(startAt, endAt - 1), candidate);
+    const count = Math.floor((last - first) / candidate) + 1;
+    if (count <= MAX_QUERY_BUCKETS) {
+      return candidate;
+    }
+  }
+  return 86400;
+}
+
+function secondsToGranularityLabel(seconds: number): AnalyticsGranularity {
+  if (seconds <= 300) return "5m";
+  if (seconds <= 3600) return "1h";
+  if (seconds <= 21600) return "6h";
+  return "1d";
+}
+
+function extractSlugFromPath(path: string): string | null {
+  if (path.startsWith("/post/")) {
+    const slug = path.slice(6).split("/")[0];
+    return slug || null;
+  }
+  const clean = path.startsWith("/") ? path.slice(1) : path;
+  if (!clean || clean.includes("/")) return null;
+  return clean;
+}
+
+async function resolvePageTitles(db: D1Database, paths: string[]): Promise<Map<string, string>> {
+  const slugs = new Set<string>();
+  for (const path of paths) {
+    if (path === OTHER_KEY) continue;
+    const slug = extractSlugFromPath(path);
+    if (slug) slugs.add(slug);
+  }
+  if (slugs.size === 0) return new Map();
+
+  const list = [...slugs].slice(0, 60);
+  const placeholders = list.map(() => "?").join(", ");
+  try {
+    const res = await db
+      .prepare(
+        `SELECT e.slug, COALESCE((SELECT t.title FROM entry_translations t WHERE t.entry_id = e.id ORDER BY t.sort_order ASC, t.id ASC LIMIT 1), e.slug) AS title ` +
+          `FROM entries e WHERE e.slug IN (${placeholders})`,
+      )
+      .bind(...list)
+      .all<EntryTitleRow>();
+
+    const map = new Map<string, string>();
+    for (const row of res.results ?? []) {
+      map.set(row.slug, row.title);
+    }
+    return map;
+  } catch {
+    return new Map();
+  }
+}
+
+function buildMetricChart(
+  rows: readonly BucketRow[],
+  metricCode: number,
+  timestamps: readonly number[],
+  groupBy: AnalyticsGroupBy,
+  titleMap: ReadonlyMap<string, string>,
+): AnalyticsMetricChartDTO {
+  const indexByTs = new Map<number, number>();
+  for (let idx = 0; idx < timestamps.length; idx++) {
+    const ts = timestamps[idx];
+    if (ts !== undefined) {
+      indexByTs.set(ts, idx);
+    }
+  }
+
+  const totalsByKey = new Map<string, number>();
+  const seriesValues = new Map<string, number[]>();
+
+  for (const row of rows) {
+    if (row.metric !== metricCode) continue;
+    const idx = indexByTs.get(row.slot_ts);
+    if (idx === undefined) continue;
+    const val = Number(row.total ?? 0);
+    if (val <= 0) continue;
+
+    totalsByKey.set(row.dim_key, (totalsByKey.get(row.dim_key) ?? 0) + val);
+    let arr = seriesValues.get(row.dim_key);
+    if (!arr) {
+      arr = new Array<number>(timestamps.length).fill(0);
+      seriesValues.set(row.dim_key, arr);
+    }
+    arr[idx] = (arr[idx] ?? 0) + val;
+  }
+
+  let grandTotal = 0;
+  for (const total of totalsByKey.values()) {
+    grandTotal += total;
+  }
+
+  const sortedKeys = [...totalsByKey.entries()]
+    .filter(([key]) => key !== OTHER_KEY)
+    .sort((a, b) => b[1] - a[1]);
+
+  const topKeys = sortedKeys.slice(0, MAX_SERIES_PER_CHART);
+  const tailKeys = sortedKeys.slice(MAX_SERIES_PER_CHART);
+
+  const series: AnalyticsSeriesDTO[] = topKeys.map(([key, total]) => {
+    let label = key;
+    let sublabel: string | undefined;
+    if (groupBy === "metric") {
+      label = metricCode === METRIC.VISIT ? "visits" : "comments";
+    } else if (groupBy === "page") {
+      const slug = extractSlugFromPath(key);
+      const title = slug ? titleMap.get(slug) : undefined;
+      if (title) {
+        label = title;
+        sublabel = key;
+      }
+    }
+    return {
+      id: key,
+      label,
+      ...(sublabel ? { sublabel } : {}),
+      total,
+      values: seriesValues.get(key) ?? new Array<number>(timestamps.length).fill(0),
+    };
+  });
+
+  const existingOtherTotal = totalsByKey.get(OTHER_KEY) ?? 0;
+  if (existingOtherTotal > 0 || tailKeys.length > 0) {
+    const otherValues = new Array<number>(timestamps.length).fill(0);
+    let otherTotal = existingOtherTotal;
+    const existingOtherArr = seriesValues.get(OTHER_KEY);
+    if (existingOtherArr) {
+      for (let i = 0; i < timestamps.length; i++) {
+        otherValues[i] = (otherValues[i] ?? 0) + (existingOtherArr[i] ?? 0);
+      }
+    }
+    for (const [tailKey, tailTotal] of tailKeys) {
+      otherTotal += tailTotal;
+      const tailArr = seriesValues.get(tailKey);
+      if (tailArr) {
+        for (let i = 0; i < timestamps.length; i++) {
+          otherValues[i] = (otherValues[i] ?? 0) + (tailArr[i] ?? 0);
+        }
+      }
+    }
+    if (otherTotal > 0) {
+      series.push({
+        id: OTHER_KEY,
+        label: OTHER_KEY,
+        total: otherTotal,
+        values: otherValues,
+        isOther: true,
+      });
+    }
+  }
+
+  return { total: grandTotal, series };
+}
+
+export async function queryAnalyticsTimeseries(
+  db: D1Database,
+  params: {
+    startAt: number;
+    endAt: number;
+    granularity: AnalyticsGranularity;
+    groupBy: AnalyticsGroupBy;
+    nowSec?: number;
+  },
+): Promise<AnalyticsTimeseriesResponseDTO> {
+  const { startAt, endAt, granularity, groupBy } = params;
+  if (!Number.isFinite(startAt) || !Number.isFinite(endAt) || endAt <= startAt) {
+    throw new AppError("BAD_REQUEST", 400, "analytics.invalidTimeRange");
+  }
+  if (endAt - startAt > 366 * 86400) {
+    throw new AppError("BAD_REQUEST", 400, "analytics.invalidTimeRange");
+  }
+
+  const nowSec = params.nowSec ?? Math.floor(Date.now() / 1000);
+  const bucketSeconds = chooseBucketSeconds(startAt, endAt, granularity, nowSec);
+  const firstSlot = floorToStep(startAt, bucketSeconds);
+  const lastSlot = floorToStep(Math.max(startAt, endAt - 1), bucketSeconds);
+
+  const timestamps: number[] = [];
+  for (let ts = firstSlot; ts <= lastSlot; ts += bucketSeconds) {
+    timestamps.push(ts);
+  }
+
+  const dimension = GROUP_BY_DIMENSION[groupBy];
+  let rows: BucketRow[] = [];
+  try {
+    const res = await db
+      .prepare(
+        "SELECT (bucket_ts / ?) * ? AS slot_ts, metric, dim_key, SUM(count) AS total " +
+          "FROM analytics_buckets " +
+          "WHERE tier IN (0, 1, 2) AND dimension = ? AND bucket_ts >= ? AND bucket_ts < ? " +
+          "GROUP BY slot_ts, metric, dim_key",
+      )
+      .bind(bucketSeconds, bucketSeconds, dimension, firstSlot, lastSlot + bucketSeconds)
+      .all<BucketRow>();
+    rows = res.results ?? [];
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    if (!msg.includes("no such table: analytics_buckets")) {
+      throw error;
+    }
+  }
+
+  const titleMap =
+    groupBy === "page"
+      ? await resolvePageTitles(db, [...new Set(rows.map((r) => r.dim_key))])
+      : new Map<string, string>();
+
+  const storage = await readBucketStorageStats(db);
+
+  return {
+    startAt,
+    endAt,
+    bucketSeconds,
+    granularity: secondsToGranularityLabel(bucketSeconds),
+    groupBy,
+    timestamps,
+    visits: buildMetricChart(rows, METRIC.VISIT, timestamps, groupBy, titleMap),
+    comments: buildMetricChart(rows, METRIC.COMMENT, timestamps, groupBy, titleMap),
+    storage,
+  };
+}

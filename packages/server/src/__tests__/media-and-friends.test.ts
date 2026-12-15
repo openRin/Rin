@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { AuthTokenResponse, FriendDTO, MediaAssetDTO } from "@rin/contracts";
-import { createApiApp, type RinEnv } from "../index.ts";
+import { createApiApp, createPublicMetaApp, type RinEnv } from "../index.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 
 function createMemoryR2() {
@@ -93,7 +93,7 @@ async function setupEnv() {
   expect(setupRes.status).toBe(201);
   const token = ((await setupRes.json()) as AuthTokenResponse).accessToken!;
 
-  return { sqlite, r2, req, token };
+  return { sqlite, r2, req, env, token };
 }
 
 describe("Media categories, multi-source reference tags, and friend avatar Turnstile guard", () => {
@@ -248,5 +248,72 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
     expect(userAv.referenceCount).toBe(1);
     expect(userAv.categories).toEqual(["branding"]);
     expect(userAv.references?.[0]?.kind).toBe("user_avatar");
+  });
+
+  test("serves configured siteFavicon dynamically on /favicon.ico, /favicon.png, and /apple-touch-icon.png", async () => {
+    const { req, env, token } = await setupEnv();
+    const meta = createPublicMetaApp();
+    const customBytes = new Uint8Array([82, 73, 70, 70, 1, 2, 3, 4]);
+    const fallbackBytes = new Uint8Array([137, 80, 78, 71, 9, 9, 9, 9]);
+
+    const envWithAssets: RinEnv = {
+      ...env,
+      ASSETS: {
+        async fetch() {
+          return new Response(fallbackBytes, {
+            status: 200,
+            headers: {
+              "Content-Type": "image/png",
+              "Cache-Control": "public, max-age=31536000, immutable",
+            },
+          });
+        },
+      } as unknown as Fetcher,
+    };
+
+    // 1. Default unset siteFavicon falls back to ASSETS without immutable
+    const defaultIco = await meta.fetch(
+      new Request("https://rin.example/favicon.ico"),
+      envWithAssets,
+    );
+    expect(defaultIco.status).toBe(200);
+    expect(defaultIco.headers.get("Cache-Control")).not.toContain("immutable");
+    expect(new Uint8Array(await defaultIco.arrayBuffer())).toEqual(fallbackBytes);
+
+    // 2. Uploaded /blob/... siteFavicon is served directly with its Content-Type
+    const form = new FormData();
+    form.append("file", new File([customBytes], "site-icon.webp", { type: "image/webp" }));
+    const uploadRes = await req("/v1/admin/media/upload", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: form,
+    });
+    expect(uploadRes.status).toBe(201);
+    const uploaded = ((await uploadRes.json()) as { item: MediaAssetDTO }).item;
+
+    await req("/v1/admin/settings", {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ siteFavicon: uploaded.url }),
+    });
+
+    for (const path of ["/favicon.ico", "/favicon.png", "/apple-touch-icon.png"]) {
+      const res = await meta.fetch(new Request(`https://rin.example${path}`), envWithAssets);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("Content-Type")).toBe("image/webp");
+      expect(res.headers.get("Cache-Control")).not.toContain("immutable");
+      expect(new Uint8Array(await res.arrayBuffer())).toEqual(customBytes);
+    }
+
+    // 3. External https:// siteFavicon redirects with 302 (not 301 immutable)
+    await req("/v1/admin/settings", {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ siteFavicon: "https://cdn.example/custom-fav.png" }),
+    });
+
+    const extRes = await meta.fetch(new Request("https://rin.example/favicon.png"), envWithAssets);
+    expect(extRes.status).toBe(302);
+    expect(extRes.headers.get("Location")).toBe("https://cdn.example/custom-fav.png");
   });
 });

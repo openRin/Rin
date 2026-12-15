@@ -1,15 +1,14 @@
-import { vValidator } from "@hono/valibot-validator";
 import {
   type AuthTokenResponse,
+  type InferOutput,
+  type Role,
   SetupInitialAdminSchema,
   type SetupStatusResponse,
   type UserDTO,
+  type UserStatus,
 } from "@rin/contracts";
 import { SETTING_KEYS } from "@rin/core";
-import { sessions, siteSettings, users } from "@rin/db";
-import { eq } from "drizzle-orm";
-import { Hono } from "hono";
-import { setCookie } from "hono/cookie";
+import { findOne, insertRow, prepInsert } from "@rin/db";
 import {
   generateOpaqueToken,
   getOrCreateSigningSecret,
@@ -18,30 +17,25 @@ import {
   signAccessToken,
 } from "../crypto.ts";
 import type { ServerEnv } from "../env.ts";
-import { AppError, validationErrorResponse } from "../errors.ts";
+import { AppError, validateJson } from "../errors.ts";
 import { SESSION_COOKIE_NAME } from "../middleware/auth.ts";
 import { invalidateFeatureStatesCache } from "../middleware/feature.ts";
+import { Router, setCookie } from "../router.ts";
 
-const SESSION_TTL_SECONDS = 60 * 60 * 24 * 14; // 14 days
-const ACCESS_TOKEN_TTL_SECONDS = 60 * 15; // 15 minutes
+const SESSION_TTL_SECONDS = 60 * 60 * 24 * 14;
+const ACCESS_TOKEN_TTL_SECONDS = 60 * 15;
 
-async function isSiteInitialized(
-  db: ReturnType<typeof import("@rin/db").createDb>,
-): Promise<boolean> {
+async function isSiteInitialized(db: D1Database): Promise<boolean> {
   try {
-    const rows = await db
-      .select({ valueJson: siteSettings.valueJson })
-      .from(siteSettings)
-      .where(eq(siteSettings.key, SETTING_KEYS.SITE_INITIALIZED))
-      .limit(1);
-    return rows[0]?.valueJson === "true";
+    const row = await findOne(db, "site_settings", { key: SETTING_KEYS.SITE_INITIALIZED });
+    return row?.value_json === "true";
   } catch {
     return false;
   }
 }
 
 export function createSetupRoutes() {
-  const app = new Hono<ServerEnv>();
+  const app = new Router<ServerEnv>();
 
   app.get("/status", async (c) => {
     const initialized = await isSiteInitialized(c.get("db"));
@@ -52,130 +46,117 @@ export function createSetupRoutes() {
     return c.json(body);
   });
 
-  app.post(
-    "/",
-    vValidator("json", SetupInitialAdminSchema, (result, c) => {
-      if (!result.success) {
-        return validationErrorResponse(c, "setup.invalidInput", result.issues);
-      }
-    }),
-    async (c) => {
-      const db = c.get("db");
-      if (await isSiteInitialized(db)) {
-        throw new AppError("CONFLICT", 409, "setup.alreadyInitialized");
-      }
+  app.post("/", validateJson(SetupInitialAdminSchema, "setup.invalidInput"), async (c) => {
+    const db = c.get("db");
+    if (await isSiteInitialized(db)) {
+      throw new AppError("CONFLICT", 409, "setup.alreadyInitialized");
+    }
 
-      const input = c.req.valid("json");
-      const passwordHash = await hashPassword(input.password);
+    const input = c.req.valid<InferOutput<typeof SetupInitialAdminSchema>>("json");
+    const passwordHash = await hashPassword(input.password);
+    const nowIso = new Date().toISOString();
 
-      const insertedUsers = await db
-        .insert(users)
-        .values({
-          username: input.username,
-          displayName: input.displayName || input.username,
-          email: input.email ?? null,
-          passwordHash,
-          role: "admin",
-          status: "active",
-        })
-        .returning();
+    const adminUser = await insertRow(db, "users", {
+      username: input.username,
+      display_name: input.displayName || input.username,
+      email: input.email ?? null,
+      password_hash: passwordHash,
+      role: "admin",
+      status: "active",
+      created_at: nowIso,
+      updated_at: nowIso,
+    });
 
-      const adminUser = insertedUsers[0];
-      if (!adminUser) {
-        throw new AppError("INTERNAL_ERROR", 500, "setup.createAdminFailed");
-      }
+    const signingSecret = c.env.JWT_SECRET || generateOpaqueToken(32);
+    const settingsToInsert: Array<[string, string, number]> = [
+      [SETTING_KEYS.SITE_INITIALIZED, "true", 1],
+      [SETTING_KEYS.SITE_NAME, JSON.stringify(input.siteName), 1],
+      [SETTING_KEYS.SITE_DESCRIPTION, JSON.stringify(input.siteDescription), 1],
+      [SETTING_KEYS.THEME_ACTIVE, JSON.stringify("classic"), 1],
+      [
+        SETTING_KEYS.I18N_CONFIG,
+        JSON.stringify({
+          defaultLocale: input.defaultLocale,
+          enabledLocales:
+            input.defaultLocale === "en" ? ["en", "zh-CN"] : [input.defaultLocale, "en"],
+          showUntranslatedInList: false,
+        }),
+        1,
+      ],
+      [SETTING_KEYS.CACHE_EPOCH, "1", 1],
+      [SETTING_KEYS.AUTH_SIGNING_SECRET, JSON.stringify(signingSecret), 0],
+    ];
 
-      const signingSecret = c.env.JWT_SECRET || generateOpaqueToken(32);
-      const settingsToInsert = [
-        { key: SETTING_KEYS.SITE_INITIALIZED, valueJson: "true", isPublic: true },
-        { key: SETTING_KEYS.SITE_NAME, valueJson: JSON.stringify(input.siteName), isPublic: true },
-        {
-          key: SETTING_KEYS.SITE_DESCRIPTION,
-          valueJson: JSON.stringify(input.siteDescription),
-          isPublic: true,
-        },
-        { key: SETTING_KEYS.THEME_ACTIVE, valueJson: JSON.stringify("classic"), isPublic: true },
-        {
-          key: SETTING_KEYS.I18N_CONFIG,
-          valueJson: JSON.stringify({
-            defaultLocale: input.defaultLocale,
-            enabledLocales:
-              input.defaultLocale === "en" ? ["en", "zh-CN"] : [input.defaultLocale, "en"],
-            showUntranslatedInList: false,
-          }),
-          isPublic: true,
-        },
-        { key: SETTING_KEYS.CACHE_EPOCH, valueJson: "1", isPublic: true },
-        {
-          key: SETTING_KEYS.AUTH_SIGNING_SECRET,
-          valueJson: JSON.stringify(signingSecret),
-          isPublic: false,
-        },
-      ];
+    const sessionToken = generateOpaqueToken(32);
+    const refreshToken = generateOpaqueToken(32);
+    const sessionId = crypto.randomUUID();
+    const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000).toISOString();
+    const [tokenHash, refreshTokenHash] = await Promise.all([
+      sha256Hex(sessionToken),
+      sha256Hex(refreshToken),
+    ]);
 
-      for (const setting of settingsToInsert) {
-        await db
-          .insert(siteSettings)
-          .values(setting)
-          .onConflictDoUpdate({
-            target: siteSettings.key,
-            set: { valueJson: setting.valueJson, isPublic: setting.isPublic },
-          });
-      }
-
-      const sessionToken = generateOpaqueToken(32);
-      const refreshToken = generateOpaqueToken(32);
-      const sessionId = crypto.randomUUID();
-      const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000).toISOString();
-
-      await db.insert(sessions).values({
+    await db.batch([
+      ...settingsToInsert.map(([key, value_json, is_public]) =>
+        prepInsert(
+          db,
+          "site_settings",
+          { key, value_json, is_public, updated_at: nowIso },
+          {
+            onConflict:
+              "(key) DO UPDATE SET value_json = excluded.value_json, is_public = excluded.is_public, updated_at = excluded.updated_at",
+          },
+        ),
+      ),
+      prepInsert(db, "sessions", {
         id: sessionId,
-        userId: adminUser.id,
-        tokenHash: await sha256Hex(sessionToken),
-        refreshTokenHash: await sha256Hex(refreshToken),
+        user_id: adminUser.id,
+        token_hash: tokenHash,
+        refresh_token_hash: refreshTokenHash,
         mode: input.mode,
-        userAgent: c.req.header("User-Agent") ?? "",
-        ipAddress: c.req.header("CF-Connecting-IP") ?? "",
-        expiresAt,
+        user_agent: c.req.header("User-Agent") ?? "",
+        ip_address: c.req.header("CF-Connecting-IP") ?? "",
+        expires_at: expiresAt,
+        created_at: nowIso,
+      }),
+    ]);
+
+    const userDto: UserDTO = {
+      id: adminUser.id,
+      username: adminUser.username,
+      displayName: adminUser.display_name,
+      email: adminUser.email,
+      avatarUrl: adminUser.avatar_url,
+      role: adminUser.role as Role,
+      status: adminUser.status as UserStatus,
+      createdAt: adminUser.created_at,
+    };
+
+    const responseBody: AuthTokenResponse = { user: userDto };
+
+    if (input.mode === "cookie") {
+      const isHttps = new URL(c.req.url).protocol === "https:";
+      setCookie(c, SESSION_COOKIE_NAME, sessionToken, {
+        path: "/",
+        httpOnly: true,
+        secure: isHttps,
+        sameSite: "Lax",
+        maxAge: SESSION_TTL_SECONDS,
       });
+    } else {
+      const secret = await getOrCreateSigningSecret(db, signingSecret);
+      responseBody.accessToken = await signAccessToken(
+        { sub: adminUser.id, sid: sessionId },
+        secret,
+        ACCESS_TOKEN_TTL_SECONDS,
+      );
+      responseBody.refreshToken = refreshToken;
+      responseBody.expiresIn = ACCESS_TOKEN_TTL_SECONDS;
+    }
 
-      const userDto: UserDTO = {
-        id: adminUser.id,
-        username: adminUser.username,
-        displayName: adminUser.displayName,
-        email: adminUser.email,
-        avatarUrl: adminUser.avatarUrl,
-        role: adminUser.role,
-        status: adminUser.status,
-        createdAt: adminUser.createdAt,
-      };
-
-      const responseBody: AuthTokenResponse = { user: userDto };
-
-      if (input.mode === "cookie") {
-        const isHttps = new URL(c.req.url).protocol === "https:";
-        setCookie(c, SESSION_COOKIE_NAME, sessionToken, {
-          path: "/",
-          httpOnly: true,
-          secure: isHttps,
-          sameSite: "Lax",
-          maxAge: SESSION_TTL_SECONDS,
-        });
-      } else {
-        const secret = await getOrCreateSigningSecret(db, signingSecret);
-        responseBody.accessToken = await signAccessToken(
-          { sub: adminUser.id, sid: sessionId },
-          secret,
-          ACCESS_TOKEN_TTL_SECONDS,
-        );
-        responseBody.refreshToken = refreshToken;
-        responseBody.expiresIn = ACCESS_TOKEN_TTL_SECONDS;
-      }
-
-      invalidateFeatureStatesCache(c.env.DB);
-      return c.json(responseBody, 201);
-    },
-  );
+    invalidateFeatureStatesCache(c.env.DB);
+    return c.json(responseBody, 201);
+  });
 
   return app;
 }

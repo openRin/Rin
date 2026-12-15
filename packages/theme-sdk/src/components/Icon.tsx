@@ -1,6 +1,6 @@
-/** @jsxImportSource hono/jsx */
-import { jsx } from "hono/jsx";
+/** @jsxImportSource @rin/theme-sdk */
 import type { IconNode } from "lucide";
+import { jsx } from "../jsx-runtime.ts";
 
 export type { IconNode };
 

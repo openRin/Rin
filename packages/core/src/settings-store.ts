@@ -1,9 +1,7 @@
-import { type RinDatabase, siteSettings } from "@rin/db";
-import { eq } from "drizzle-orm";
 import { SETTING_KEYS } from "./settings.ts";
 
 export async function upsertSiteSetting(
-  db: RinDatabase,
+  db: D1Database,
   key: string,
   value: unknown,
   isPublic: boolean,
@@ -11,45 +9,40 @@ export async function upsertSiteSetting(
   const valueJson = JSON.stringify(value);
   const nowIso = new Date().toISOString();
   await db
-    .insert(siteSettings)
-    .values({
-      key,
-      valueJson,
-      isPublic,
-      updatedAt: nowIso,
-    })
-    .onConflictDoUpdate({
-      target: siteSettings.key,
-      set: {
-        valueJson,
-        isPublic,
-        updatedAt: nowIso,
-      },
-    });
+    .prepare(
+      "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, ?, ?) " +
+        "ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, is_public = excluded.is_public, updated_at = excluded.updated_at",
+    )
+    .bind(key, valueJson, isPublic ? 1 : 0, nowIso)
+    .run();
 }
 
-export async function readSetting<T>(db: RinDatabase, key: string, fallback: T): Promise<T> {
+export async function readSetting<T>(db: D1Database, key: string, fallback: T): Promise<T> {
   try {
-    const rows = await db
-      .select({ valueJson: siteSettings.valueJson })
-      .from(siteSettings)
-      .where(eq(siteSettings.key, key))
-      .limit(1);
-    const raw = rows[0]?.valueJson;
-    if (!raw) {
+    const row = await db
+      .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+      .bind(key)
+      .first<{ value_json?: string }>();
+    if (!row?.value_json) {
       return fallback;
     }
-    return JSON.parse(raw) as T;
+    return JSON.parse(row.value_json) as T;
   } catch {
     return fallback;
   }
 }
 
-export async function bumpCacheEpoch(db: RinDatabase): Promise<number> {
-  const current = await readSetting<number>(db, SETTING_KEYS.CACHE_EPOCH, 1);
-  const nextEpoch = Number.isFinite(current) && current >= 1 ? current + 1 : 2;
-  await upsertSiteSetting(db, SETTING_KEYS.CACHE_EPOCH, nextEpoch, true);
-  return nextEpoch;
+export async function bumpCacheEpoch(db: D1Database): Promise<number> {
+  const result = await db
+    .prepare(
+      "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, '2', 1, ?) " +
+        "ON CONFLICT(key) DO UPDATE SET value_json = CAST(COALESCE(CAST(site_settings.value_json AS INTEGER), 1) + 1 AS TEXT), is_public = 1, updated_at = excluded.updated_at " +
+        "RETURNING value_json",
+    )
+    .bind(SETTING_KEYS.CACHE_EPOCH, new Date().toISOString())
+    .first<{ value_json?: string }>();
+  const parsed = result?.value_json ? Number.parseInt(result.value_json, 10) : Number.NaN;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 2;
 }
 
 export interface SiteSettingBatchEntry {

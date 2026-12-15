@@ -32,6 +32,7 @@ export const SETTING_KEYS = {
   FRIENDS_NOTICE: "friends.notice",
   TURNSTILE_PUBLIC: "turnstile.public",
   TURNSTILE_SECRET: "turnstile.secret",
+  ANALYTICS_INSIGHTS_STATE: "analytics.insights.state",
 } as const;
 
 export const DEFAULT_I18N_SETTINGS: I18nSettings = {

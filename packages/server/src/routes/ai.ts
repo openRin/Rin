@@ -1,29 +1,24 @@
-import { vValidator } from "@hono/valibot-validator";
-import { AiTranslateSchema } from "@rin/contracts";
-import { Hono } from "hono";
+import { AiTranslateSchema, type InferOutput } from "@rin/contracts";
 import { translateWithAi } from "../ai-translate.ts";
 import type { ServerEnv } from "../env.ts";
-import { AppError, resolveRequestLocaleFromContext, validationErrorResponse } from "../errors.ts";
+import { AppError, resolveRequestLocaleFromContext, validateJson } from "../errors.ts";
 import { requireAuth } from "../middleware/auth.ts";
+import { Router } from "../router.ts";
 
 export function createAdminAiRoutes() {
-  const app = new Hono<ServerEnv>();
+  const app = new Router<ServerEnv>();
   app.use("*", requireAuth);
 
   app.post(
     "/translate",
-    vValidator("json", AiTranslateSchema, (result, c) => {
-      if (!result.success) {
-        return validationErrorResponse(c, "ai.invalidTranslatePayload", result.issues);
-      }
-    }),
+    validateJson(AiTranslateSchema, "ai.invalidTranslatePayload"),
     async (c) => {
       const user = c.get("user")!;
       if (user.role !== "admin" && user.role !== "author") {
         throw new AppError("FORBIDDEN", 403, "ai.insufficientTranslatePermission");
       }
 
-      const input = c.req.valid("json");
+      const input = c.req.valid<InferOutput<typeof AiTranslateSchema>>("json");
       if (input.sourceLocale === input.targetLocale) {
         throw new AppError("BAD_REQUEST", 400, "ai.localesMustDiffer");
       }

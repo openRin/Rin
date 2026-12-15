@@ -1,8 +1,6 @@
 import { LOCALE_LABELS, type SupportedLocale } from "@rin/contracts";
 import { bumpCacheEpoch, readSetting, SETTING_KEYS } from "@rin/core";
-import { entryTranslations, type RinDatabase } from "@rin/db";
 import { translateServerError } from "@rin/i18n/errors";
-import { and, eq } from "drizzle-orm";
 import type { StoredAiConfig } from "./routes/admin-settings.ts";
 
 export interface AiSummaryResult {
@@ -11,8 +9,16 @@ export interface AiSummaryResult {
   reason?: string;
 }
 
+interface EntryTranslationRow {
+  id: number;
+  locale: string;
+  title: string;
+  plain_text: string;
+  content_md: string;
+}
+
 export async function generateAiSummaryForEntry(
-  db: RinDatabase,
+  db: D1Database,
   entryId: number,
   locale?: string,
   override?: { title?: string; contentMd?: string },
@@ -29,25 +35,31 @@ export async function generateAiSummaryForEntry(
     return { ok: false, reason: translateServerError(uiLocale, "ai.notConfigured") };
   }
 
-  const rows = locale
+  const tr = locale
     ? await db
-        .select()
-        .from(entryTranslations)
-        .where(and(eq(entryTranslations.entryId, entryId), eq(entryTranslations.locale, locale)))
-        .limit(1)
+        .prepare(
+          "SELECT id, locale, title, plain_text, content_md FROM entry_translations WHERE entry_id = ? AND locale = ? LIMIT 1",
+        )
+        .bind(entryId, locale)
+        .first<EntryTranslationRow>()
     : await db
-        .select()
-        .from(entryTranslations)
-        .where(eq(entryTranslations.entryId, entryId))
-        .limit(1);
+        .prepare(
+          "SELECT id, locale, title, plain_text, content_md FROM entry_translations WHERE entry_id = ? ORDER BY sort_order ASC, id ASC LIMIT 1",
+        )
+        .bind(entryId)
+        .first<EntryTranslationRow>();
 
-  const tr = rows[0];
   if (!tr) {
     return { ok: false, reason: translateServerError(uiLocale, "ai.translationNotFound") };
   }
 
   const resolvedTitle = override?.title?.trim() || tr.title;
-  const sourceText = (override?.contentMd?.trim() || tr.plainText || tr.contentMd || resolvedTitle)
+  const sourceText = (
+    override?.contentMd?.trim() ||
+    tr.plain_text ||
+    tr.content_md ||
+    resolvedTitle
+  )
     .trim()
     .slice(0, 8000);
   if (!sourceText) {
@@ -104,9 +116,9 @@ export async function generateAiSummaryForEntry(
     }
 
     await db
-      .update(entryTranslations)
-      .set({ aiSummary: summaryText, updatedAt: new Date().toISOString() })
-      .where(eq(entryTranslations.id, tr.id));
+      .prepare("UPDATE entry_translations SET ai_summary = ?, updated_at = ? WHERE id = ?")
+      .bind(summaryText, new Date().toISOString(), tr.id)
+      .run();
 
     await bumpCacheEpoch(db);
     return { ok: true, aiSummary: summaryText };

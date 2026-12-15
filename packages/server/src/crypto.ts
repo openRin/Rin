@@ -1,6 +1,4 @@
 import { SETTING_KEYS } from "@rin/core";
-import { type RinDatabase, siteSettings } from "@rin/db";
-import { eq } from "drizzle-orm";
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
@@ -188,7 +186,7 @@ export async function verifyAccessToken(
 const signingSecretByBinding = new WeakMap<object, string>();
 
 export async function getOrCreateSigningSecret(
-  db: RinDatabase,
+  db: D1Database,
   envSecret?: string,
   cacheKey?: object,
 ): Promise<string> {
@@ -204,14 +202,13 @@ export async function getOrCreateSigningSecret(
   }
 
   try {
-    const rows = await db
-      .select({ valueJson: siteSettings.valueJson })
-      .from(siteSettings)
-      .where(eq(siteSettings.key, SETTING_KEYS.AUTH_SIGNING_SECRET))
-      .limit(1);
+    const row = await db
+      .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+      .bind(SETTING_KEYS.AUTH_SIGNING_SECRET)
+      .first<{ value_json?: string }>();
 
-    if (rows[0]?.valueJson) {
-      const parsed = JSON.parse(rows[0].valueJson) as string;
+    if (row?.value_json) {
+      const parsed = JSON.parse(row.value_json) as string;
       if (typeof parsed === "string" && parsed.length >= 16) {
         if (cacheKey) {
           signingSecretByBinding.set(cacheKey, parsed);
@@ -222,13 +219,11 @@ export async function getOrCreateSigningSecret(
 
     const generated = generateOpaqueToken(32);
     await db
-      .insert(siteSettings)
-      .values({
-        key: SETTING_KEYS.AUTH_SIGNING_SECRET,
-        valueJson: JSON.stringify(generated),
-        isPublic: false,
-      })
-      .onConflictDoNothing();
+      .prepare(
+        "INSERT INTO site_settings (key, value_json, is_public) VALUES (?, ?, 0) ON CONFLICT(key) DO NOTHING",
+      )
+      .bind(SETTING_KEYS.AUTH_SIGNING_SECRET, JSON.stringify(generated))
+      .run();
     if (cacheKey) {
       signingSecretByBinding.set(cacheKey, generated);
     }

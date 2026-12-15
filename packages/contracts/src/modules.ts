@@ -1,5 +1,5 @@
-import * as v from "valibot";
 import { type SupportedLocale, SupportedLocaleSchema } from "./locales.ts";
+import * as v from "./validate.ts";
 
 export const COMMENT_STATUSES = ["pending", "approved", "rejected"] as const;
 export type CommentStatus = (typeof COMMENT_STATUSES)[number];
@@ -143,9 +143,82 @@ export interface EntryStatsDTO {
   uv: number;
 }
 
-export const RecordVisitSchema = v.object({
-  entryId: v.pipe(v.number(), v.integer(), v.minValue(1)),
+export const RecordVisitSchema = v.pipe(
+  v.object({
+    entryId: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
+    path: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(256))),
+  }),
+  v.check((val) => val.entryId !== undefined || Boolean(val.path), "entryId or path is required"),
+);
+
+export const ANALYTICS_GROUP_BY = ["metric", "page", "region", "ip"] as const;
+export type AnalyticsGroupBy = (typeof ANALYTICS_GROUP_BY)[number];
+
+export const ANALYTICS_GRANULARITIES = ["auto", "5m", "1h", "6h", "1d"] as const;
+export type AnalyticsGranularity = (typeof ANALYTICS_GRANULARITIES)[number];
+
+const EpochSecondsQuerySchema = v.pipe(
+  v.union([v.number(), v.string()]),
+  v.transform((val) => Number(val)),
+  v.number(),
+  v.integer(),
+  v.minValue(0),
+);
+
+export const AnalyticsTimeseriesQuerySchema = v.object({
+  startAt: EpochSecondsQuerySchema,
+  endAt: EpochSecondsQuerySchema,
+  granularity: v.optional(v.picklist(ANALYTICS_GRANULARITIES), "auto"),
+  groupBy: v.optional(v.picklist(ANALYTICS_GROUP_BY), "metric"),
 });
+
+export interface AnalyticsSeriesDTO {
+  id: string;
+  label: string;
+  sublabel?: string;
+  total: number;
+  values: number[];
+  isOther?: boolean;
+}
+
+export interface AnalyticsMetricChartDTO {
+  total: number;
+  series: AnalyticsSeriesDTO[];
+}
+
+export interface AnalyticsStorageStatsDTO {
+  totalRows: number;
+  estimatedBytes: number;
+  tiers: {
+    fine5m: number;
+    hourly1h: number;
+    daily1d: number;
+  };
+  lastCompactedAt: string | null;
+  lastPrunedRows: number;
+}
+
+export interface AnalyticsTimeseriesResponseDTO {
+  startAt: number;
+  endAt: number;
+  bucketSeconds: number;
+  granularity: AnalyticsGranularity;
+  groupBy: AnalyticsGroupBy;
+  timestamps: number[];
+  visits: AnalyticsMetricChartDTO;
+  comments: AnalyticsMetricChartDTO;
+  storage: AnalyticsStorageStatsDTO;
+}
+
+export interface AnalyticsCompactResponseDTO {
+  ok: boolean;
+  rolled5mTo1h: number;
+  rolled1hTo1d: number;
+  prunedExpired: number;
+  foldedTailRows: number;
+  prunedOverflowRows: number;
+  storage: AnalyticsStorageStatsDTO;
+}
 
 export interface AnalyticsOverviewDTO {
   totalPv: number;

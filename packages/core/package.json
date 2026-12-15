@@ -18,8 +18,7 @@
   "dependencies": {
     "@rin/contracts": "workspace:*",
     "@rin/db": "workspace:*",
-    "@rin/i18n": "workspace:*",
-    "drizzle-orm": "^0.45.4"
+    "@rin/i18n": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "latest",

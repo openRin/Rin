@@ -1,10 +1,4 @@
 <script setup lang="ts">
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
-import { markdown } from "@codemirror/lang-markdown";
-import { languages } from "@codemirror/language-data";
-import { EditorState } from "@codemirror/state";
-import { oneDark } from "@codemirror/theme-one-dark";
-import { EditorView, keymap } from "@codemirror/view";
 import type { CompiledMarkdownResult } from "@rin/markdown/browser";
 import { RinButton, RinFileUpload, RinRow, toast } from "@rin/ui";
 import {
@@ -20,7 +14,7 @@ import {
   Minimize2,
   Pencil,
 } from "lucide-vue-next";
-import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { compileMarkdownInBrowser } from "../lib/markdown-renderer.ts";
@@ -36,7 +30,7 @@ const emit = defineEmits<{
 
 const { t } = useAdminI18n();
 
-const editorHost = ref<HTMLElement | null>(null);
+const textareaRef = ref<HTMLTextAreaElement | null>(null);
 const viewMode = ref<"split" | "edit" | "preview">(
   typeof window !== "undefined" && window.innerWidth < 768 ? "edit" : "split",
 );
@@ -54,7 +48,6 @@ function handleEscapeKey(ev: KeyboardEvent) {
   }
 }
 
-let cmView: EditorView | null = null;
 let renderTimer: ReturnType<typeof setTimeout> | null = null;
 
 async function triggerPreview(source: string) {
@@ -75,19 +68,55 @@ function schedulePreview(source: string) {
   }, 250);
 }
 
+function updateText(nextText: string, selStart?: number, selEnd?: number) {
+  emit("update:modelValue", nextText);
+  schedulePreview(nextText);
+  if (selStart !== undefined) {
+    void nextTick(() => {
+      const el = textareaRef.value;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(selStart, selEnd ?? selStart);
+    });
+  }
+}
+
 function insertSnippet(before: string, after = "") {
-  if (!cmView) return;
-  const { from, to } = cmView.state.selection.main;
-  const selected = cmView.state.sliceDoc(from, to);
+  const el = textareaRef.value;
+  if (!el) return;
+  const from = el.selectionStart ?? props.modelValue.length;
+  const to = el.selectionEnd ?? from;
+  const selected = props.modelValue.slice(from, to);
   const replacement = `${before}${selected}${after}`;
-  cmView.dispatch({
-    changes: { from, to, insert: replacement },
-    selection: {
-      anchor: from + before.length,
-      head: from + before.length + selected.length,
-    },
-  });
-  cmView.focus();
+  const nextText = `${props.modelValue.slice(0, from)}${replacement}${props.modelValue.slice(to)}`;
+  updateText(nextText, from + before.length, from + before.length + selected.length);
+}
+
+function handleInput(event: Event) {
+  const text = (event.target as HTMLTextAreaElement).value;
+  emit("update:modelValue", text);
+  schedulePreview(text);
+}
+
+function handleEditorKeydown(event: KeyboardEvent) {
+  if (event.key === "Tab") {
+    event.preventDefault();
+    insertSnippet("  ", "");
+    return;
+  }
+  if ((event.ctrlKey || event.metaKey) && !event.shiftKey) {
+    const key = event.key.toLowerCase();
+    if (key === "b") {
+      event.preventDefault();
+      insertSnippet("**", "**");
+    } else if (key === "i") {
+      event.preventDefault();
+      insertSnippet("*", "*");
+    } else if (key === "k") {
+      event.preventDefault();
+      insertSnippet("[", "](https://)");
+    }
+  }
 }
 
 async function handleImageFile(file: File) {
@@ -101,70 +130,26 @@ async function handleImageFile(file: File) {
 
 function handleFileSelect(files: File[]) {
   const file = files[0];
-  if (file) {
+  if (file) void handleImageFile(file);
+}
+
+function handlePaste(event: ClipboardEvent) {
+  const file = event.clipboardData?.files?.[0];
+  if (file?.type.startsWith("image/")) {
+    event.preventDefault();
+    void handleImageFile(file);
+  }
+}
+
+function handleDrop(event: DragEvent) {
+  const file = event.dataTransfer?.files?.[0];
+  if (file?.type.startsWith("image/")) {
+    event.preventDefault();
     void handleImageFile(file);
   }
 }
 
 onMounted(() => {
-  if (!editorHost.value) return;
-  const isDark = document.documentElement.classList.contains("dark");
-
-  const extensions = [
-    history(),
-    keymap.of([...defaultKeymap, ...historyKeymap]),
-    markdown({ codeLanguages: languages }),
-    EditorView.lineWrapping,
-    EditorView.updateListener.of((update) => {
-      if (update.docChanged) {
-        const text = update.state.doc.toString();
-        emit("update:modelValue", text);
-        schedulePreview(text);
-      }
-    }),
-    EditorView.domEventHandlers({
-      paste(event) {
-        const file = event.clipboardData?.files?.[0];
-        if (file?.type.startsWith("image/")) {
-          event.preventDefault();
-          void handleImageFile(file);
-          return true;
-        }
-        return false;
-      },
-      drop(event) {
-        const file = event.dataTransfer?.files?.[0];
-        if (file?.type.startsWith("image/")) {
-          event.preventDefault();
-          void handleImageFile(file);
-          return true;
-        }
-        return false;
-      },
-    }),
-    EditorView.theme({
-      "&": { height: "100%", fontSize: "14px" },
-      "&.cm-focused": { outline: "none" },
-      ".cm-scroller": {
-        overflow: "auto",
-        fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-      },
-      ".cm-content": { padding: "12px" },
-    }),
-  ];
-
-  if (isDark) {
-    extensions.push(oneDark);
-  }
-
-  cmView = new EditorView({
-    state: EditorState.create({
-      doc: props.modelValue,
-      extensions,
-    }),
-    parent: editorHost.value,
-  });
-
   window.addEventListener("keydown", handleEscapeKey);
   void triggerPreview(props.modelValue);
 });
@@ -172,21 +157,13 @@ onMounted(() => {
 watch(
   () => props.modelValue,
   (nextVal) => {
-    if (!cmView) return;
-    const current = cmView.state.doc.toString();
-    if (nextVal !== current) {
-      cmView.dispatch({
-        changes: { from: 0, to: current.length, insert: nextVal },
-      });
-      schedulePreview(nextVal);
-    }
+    schedulePreview(nextVal);
   },
 );
 
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", handleEscapeKey);
   if (renderTimer) clearTimeout(renderTimer);
-  cmView?.destroy();
 });
 </script>
 
@@ -242,7 +219,17 @@ onBeforeUnmount(() => {
     </RinRow>
 
     <div class="admin-editor-split" :data-split="viewMode === 'split' ? 'true' : undefined">
-      <div v-show="viewMode !== 'preview'" ref="editorHost" class="admin-editor-cm-host" />
+      <textarea
+        v-show="viewMode !== 'preview'"
+        ref="textareaRef"
+        :value="props.modelValue"
+        class="admin-editor-textarea"
+        spellcheck="false"
+        @input="handleInput"
+        @keydown="handleEditorKeydown"
+        @paste="handlePaste"
+        @drop="handleDrop"
+      />
       <div
         v-show="viewMode !== 'edit'"
         class="admin-editor-preview rin-prose"

@@ -1,0 +1,174 @@
+import { SUPPORTED_LOCALES } from "@rin/contracts/lite";
+import { DIMENSION, type MetricCode, TIER, TIER_STEP } from "./constants.ts";
+
+const LOCALE_PREFIXES = new Set(SUPPORTED_LOCALES.map((loc) => loc.toLowerCase()));
+
+export function isInsightsEnabledFromSettingsJson(rawJson: string | undefined): boolean {
+  if (!rawJson) return true;
+  try {
+    const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+    return parsed["analytics-insights"] !== false;
+  } catch {
+    return true;
+  }
+}
+
+function expandIpv6Hextets(addr: string): string[] | null {
+  const parts = addr.split("::");
+  if (parts.length > 2) return null;
+  const left = parts[0] ? parts[0].split(":").filter(Boolean) : [];
+  const right = parts[1] ? parts[1].split(":").filter(Boolean) : [];
+
+  if (parts.length === 1 && left.length !== 8) return null;
+  const missing = 8 - (left.length + right.length);
+  if (parts.length === 2 && missing < 1) return null;
+
+  const full =
+    parts.length === 2 ? [...left, ...Array.from({ length: missing }, () => "0"), ...right] : left;
+  if (full.length !== 8) return null;
+
+  const normalized: string[] = [];
+  for (const hex of full) {
+    if (!/^[0-9a-f]{1,4}$/i.test(hex)) return null;
+    normalized.push(hex.toLowerCase().replace(/^0+(?=.)/, ""));
+  }
+  return normalized;
+}
+
+export function normalizeIpKey(rawIp: string | null | undefined): string {
+  if (!rawIp) return "unknown";
+  let ip = rawIp.split(",")[0]?.trim() ?? "";
+  if (!ip) return "unknown";
+
+  if (ip.startsWith("[")) {
+    const end = ip.indexOf("]");
+    if (end > 1) ip = ip.slice(1, end);
+  } else if (/^\d+\.\d+\.\d+\.\d+:\d+$/.test(ip)) {
+    ip = ip.slice(0, ip.lastIndexOf(":"));
+  }
+
+  if (ip.startsWith("::ffff:")) {
+    const mapped = ip.slice(7);
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(mapped)) {
+      ip = mapped;
+    }
+  }
+
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(ip)) {
+    return ip.slice(0, 48);
+  }
+
+  if (ip.includes(":")) {
+    const hextets = expandIpv6Hextets(ip);
+    if (hextets) {
+      return `${hextets.slice(0, 4).join(":")}::/64`.slice(0, 48);
+    }
+    return ip.toLowerCase().slice(0, 48);
+  }
+
+  return ip.slice(0, 48);
+}
+
+interface CfGeoFields {
+  country?: unknown;
+  region?: unknown;
+  regionCode?: unknown;
+}
+
+export function normalizeRegionKey(request: Request): string {
+  const cf = (request as Request & { cf?: CfGeoFields }).cf;
+  const rawCountry =
+    (typeof cf?.country === "string" && cf.country.trim()) ||
+    request.headers.get("cf-ipcountry")?.trim() ||
+    "";
+
+  const countryUpper = rawCountry.toUpperCase();
+  if (!countryUpper || countryUpper === "XX") return "unknown";
+  const country = countryUpper === "T1" ? "TOR" : countryUpper.slice(0, 16);
+
+  const rawRegion =
+    typeof cf?.regionCode === "string" && cf.regionCode.trim()
+      ? cf.regionCode.trim()
+      : typeof cf?.region === "string" && cf.region.trim()
+        ? cf.region.trim()
+        : "";
+  const sanitizedRegion = rawRegion.replace(/[\r\n\t:]+/g, " ").trim();
+  if (!sanitizedRegion || sanitizedRegion.toUpperCase() === "XX") {
+    return country;
+  }
+
+  return `${country}:${sanitizedRegion}`.slice(0, 48);
+}
+
+export function normalizePagePath(rawPath: string | null | undefined): string {
+  if (!rawPath) return "/";
+  let path = rawPath.trim();
+  if (!path) return "/";
+
+  if (/^https?:\/\//i.test(path)) {
+    try {
+      path = new URL(path).pathname;
+    } catch {
+      return "/";
+    }
+  }
+
+  const queryIdx = path.indexOf("?");
+  if (queryIdx !== -1) path = path.slice(0, queryIdx);
+  const hashIdx = path.indexOf("#");
+  if (hashIdx !== -1) path = path.slice(0, hashIdx);
+
+  if (!path.startsWith("/")) path = `/${path}`;
+  path = path.replace(/\/{2,}/g, "/");
+
+  const segments = path.split("/").filter(Boolean);
+  const firstSegment = segments[0];
+  if (firstSegment && LOCALE_PREFIXES.has(firstSegment.toLowerCase())) {
+    segments.shift();
+  }
+
+  const normalized = `/${segments.join("/")}`;
+  return normalized.slice(0, 96) || "/";
+}
+
+export function floorToStep(timestampSec: number, stepSeconds: number): number {
+  return Math.floor(timestampSec / stepSeconds) * stepSeconds;
+}
+
+export async function recordAnalyticsEvent(
+  db: D1Database,
+  input: {
+    metric: MetricCode;
+    pagePath: string;
+    ip: string;
+    region: string;
+    nowSec?: number;
+  },
+): Promise<void> {
+  const nowSec = input.nowSec ?? Math.floor(Date.now() / 1000);
+  const bucketTs = floorToStep(nowSec, TIER_STEP[TIER.FINE_5M]);
+  const sql =
+    "INSERT INTO analytics_buckets (tier, dimension, bucket_ts, metric, dim_key, count) VALUES (?, ?, ?, ?, ?, 1) " +
+    "ON CONFLICT(tier, dimension, bucket_ts, metric, dim_key) DO UPDATE SET count = analytics_buckets.count + 1";
+
+  const entries: Array<[number, string]> = [
+    [DIMENSION.TOTAL, "all"],
+    [DIMENSION.PAGE, normalizePagePath(input.pagePath)],
+    [DIMENSION.REGION, input.region || "unknown"],
+    [DIMENSION.IP, normalizeIpKey(input.ip)],
+  ];
+
+  try {
+    await db.batch(
+      entries.map(([dimension, dimKey]) =>
+        db.prepare(sql).bind(TIER.FINE_5M, dimension, bucketTs, input.metric, dimKey),
+      ),
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.includes("no such table: analytics_buckets")) {
+      return;
+    }
+    throw error;
+  }
+}

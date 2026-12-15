@@ -1,4 +1,4 @@
-/** @jsxImportSource hono/jsx */
+/** @jsxImportSource @rin/theme-sdk */
 import { describe, expect, test } from "bun:test";
 import {
   Avatar,

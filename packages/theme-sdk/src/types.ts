@@ -12,9 +12,9 @@ import type {
   ThemeSettingValues,
 } from "@rin/contracts/lite";
 import type { TranslateFn } from "@rin/i18n/async";
-import type { Child } from "hono/jsx";
+import type { SsrNode } from "./jsx-runtime.ts";
 
-export type SsrNode = Child;
+export type { SsrNode };
 
 export interface ThemeNavItem {
   label: string;

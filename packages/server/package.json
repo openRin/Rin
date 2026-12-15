@@ -14,17 +14,13 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@hono/valibot-validator": "^0.6.2",
     "@rin/contracts": "workspace:*",
     "@rin/core": "workspace:*",
     "@rin/db": "workspace:*",
     "@rin/i18n": "workspace:*",
     "@rin/markdown": "workspace:*",
     "@rin/theme-sdk": "workspace:*",
-    "drizzle-orm": "^0.45.4",
-    "fflate": "^0.8.4",
-    "hono": "^5.0.3",
-    "valibot": "^1.6.0"
+    "fflate": "^0.8.4"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "latest",

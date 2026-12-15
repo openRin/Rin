@@ -1,10 +1,10 @@
-import { vValidator } from "@hono/valibot-validator";
 import {
   type AdminCommentDTO,
   COMMENT_STATUSES,
   type CommentDTO,
   type CommentStatus,
   CreateCommentSchema,
+  type InferOutput,
   ModerateCommentSchema,
 } from "@rin/contracts";
 import {
@@ -15,13 +15,17 @@ import {
   readSetting,
   SETTING_KEYS,
 } from "@rin/core";
-import { comments, entries, users } from "@rin/db";
-import { and, asc, eq } from "drizzle-orm";
-import { Hono } from "hono";
+import { findOne, insertRow, queryAll, sql, type TableRow } from "@rin/db";
 import type { ServerEnv } from "../env.ts";
-import { AppError, validationErrorResponse } from "../errors.ts";
+import { AppError, validateJson } from "../errors.ts";
 import { requirePermission } from "../middleware/auth.ts";
 import { requireFeature } from "../middleware/feature.ts";
+import {
+  normalizeRegionKey,
+  recordAnalyticsEvent,
+} from "../plugins/analytics-insights/collector.ts";
+import { METRIC } from "../plugins/analytics-insights/constants.ts";
+import { Router } from "../router.ts";
 import { enqueueOrRunTask, type WaitUntilContext } from "../runtime.ts";
 import { verifyTurnstileIfEnabled } from "../turnstile.ts";
 import type { StoredCommentsConfig, StoredWebhookConfig } from "./admin-settings.ts";
@@ -41,7 +45,7 @@ function sanitizeUrl(raw: string): string | null {
 }
 
 export function createPublicCommentsRoutes() {
-  const app = new Hono<ServerEnv>();
+  const app = new Router<ServerEnv>();
   app.use("*", requireFeature("comments"));
 
   app.get("/", async (c) => {
@@ -50,169 +54,174 @@ export function createPublicCommentsRoutes() {
       throw new AppError("BAD_REQUEST", 400, "comments.validEntryIdRequired");
     }
 
-    const db = c.get("db");
-    const rows = await db
-      .select({
-        comment: comments,
-        userDisplayName: users.displayName,
-        userAvatar: users.avatarUrl,
-      })
-      .from(comments)
-      .leftJoin(users, eq(comments.userId, users.id))
-      .where(and(eq(comments.entryId, entryId), eq(comments.status, "approved")))
-      .orderBy(asc(comments.createdAt), asc(comments.id));
+    interface PublicCommentRow extends TableRow<"comments"> {
+      user_display_name: string | null;
+      user_avatar: string | null;
+    }
+
+    const rows = await queryAll<PublicCommentRow>(
+      c.get("db"),
+      sql`SELECT c.*, u.display_name AS user_display_name, u.avatar_url AS user_avatar FROM comments c LEFT JOIN users u ON c.user_id = u.id WHERE c.entry_id = ${entryId} AND c.status = 'approved' ORDER BY c.created_at ASC, c.id ASC`,
+    );
 
     const items: CommentDTO[] = rows.map((r) => ({
-      id: r.comment.id,
-      entryId: r.comment.entryId,
-      parentId: r.comment.parentId,
-      authorName: r.userDisplayName ?? (r.comment.guestName || "Guest"),
-      authorAvatar: r.userAvatar ?? null,
-      authorWebsite: r.comment.guestWebsite || null,
-      isRegisteredUser: Boolean(r.comment.userId),
-      content: r.comment.content,
-      status: r.comment.status,
-      createdAt: r.comment.createdAt,
+      id: r.id,
+      entryId: r.entry_id,
+      parentId: r.parent_id,
+      authorName: r.user_display_name ?? (r.guest_name || "Guest"),
+      authorAvatar: r.user_avatar ?? null,
+      authorWebsite: r.guest_website || null,
+      isRegisteredUser: Boolean(r.user_id),
+      content: r.content,
+      status: r.status as CommentStatus,
+      createdAt: r.created_at,
     }));
 
     return c.json({ items });
   });
 
-  app.post(
-    "/",
-    vValidator("json", CreateCommentSchema, (result, c) => {
-      if (!result.success) {
-        return validationErrorResponse(c, "comments.invalidPayload", result.issues);
+  app.post("/", validateJson(CreateCommentSchema, "comments.invalidPayload"), async (c) => {
+    const db = c.get("db");
+    const input = c.req.valid<InferOutput<typeof CreateCommentSchema>>("json");
+    const user = c.get("user");
+
+    await verifyTurnstileIfEnabled(
+      db,
+      input.turnstileToken,
+      c.req.header("CF-Connecting-IP") ?? undefined,
+      user?.role === "admin",
+    );
+
+    const entry = await findOne(db, "entries", { id: input.entryId });
+    if (entry?.status !== "published") {
+      throw new AppError("NOT_FOUND", 404, "entries.publishedNotFound");
+    }
+
+    if (input.parentId !== null && input.parentId !== undefined) {
+      const parent = await findOne(db, "comments", {
+        id: input.parentId,
+        entry_id: input.entryId,
+      });
+      if (!parent) {
+        throw new AppError("BAD_REQUEST", 400, "comments.invalidParent");
       }
-    }),
-    async (c) => {
-      const db = c.get("db");
-      const input = c.req.valid("json");
-      const user = c.get("user");
+    }
 
-      await verifyTurnstileIfEnabled(
-        db,
-        input.turnstileToken,
-        c.req.header("CF-Connecting-IP") ?? undefined,
-        user?.role === "admin",
-      );
+    if (!user && !input.guestName.trim()) {
+      throw new AppError("VALIDATION_ERROR", 400, "comments.guestNameRequired");
+    }
 
-      const entryRows = await db
-        .select({ id: entries.id, slug: entries.slug, status: entries.status })
-        .from(entries)
-        .where(eq(entries.id, input.entryId))
-        .limit(1);
-      const entry = entryRows[0];
-      if (entry?.status !== "published") {
-        throw new AppError("NOT_FOUND", 404, "entries.publishedNotFound");
+    const commentsCfg = await readSetting<StoredCommentsConfig>(db, SETTING_KEYS.COMMENTS_CONFIG, {
+      requireApproval: false,
+    });
+
+    const status: CommentStatus =
+      commentsCfg.requireApproval && user?.role !== "admin" ? "pending" : "approved";
+    const safeWebsite = sanitizeUrl(input.guestWebsite) ?? "";
+    const nowIso = new Date().toISOString();
+
+    const row = await insertRow(db, "comments", {
+      entry_id: input.entryId,
+      user_id: user ? user.id : null,
+      parent_id: input.parentId ?? null,
+      guest_name: user ? user.displayName : input.guestName.trim(),
+      guest_email: user ? (user.email ?? "") : input.guestEmail.trim(),
+      guest_website: safeWebsite,
+      content: input.content.trim(),
+      status,
+      created_at: nowIso,
+      updated_at: nowIso,
+    });
+
+    const dto: CommentDTO = {
+      id: row.id,
+      entryId: row.entry_id,
+      parentId: row.parent_id,
+      authorName: user ? user.displayName : row.guest_name,
+      authorAvatar: user?.avatarUrl ?? null,
+      authorWebsite: row.guest_website || null,
+      isRegisteredUser: Boolean(user),
+      content: row.content,
+      status: row.status as CommentStatus,
+      createdAt: row.created_at,
+    };
+
+    const webhookCfg = await readSetting<StoredWebhookConfig>(db, SETTING_KEYS.WEBHOOK_CONFIG, {
+      url: "",
+      secret: "",
+    });
+    if (webhookCfg.url) {
+      let execCtx: WaitUntilContext | undefined;
+      try {
+        execCtx = c.executionCtx;
+      } catch {
+        execCtx = undefined;
       }
-
-      if (input.parentId !== null && input.parentId !== undefined) {
-        const parentRows = await db
-          .select({ id: comments.id, entryId: comments.entryId })
-          .from(comments)
-          .where(and(eq(comments.id, input.parentId), eq(comments.entryId, input.entryId)))
-          .limit(1);
-        if (!parentRows[0]) {
-          throw new AppError("BAD_REQUEST", 400, "comments.invalidParent");
-        }
-      }
-
-      if (!user && !input.guestName.trim()) {
-        throw new AppError("VALIDATION_ERROR", 400, "comments.guestNameRequired");
-      }
-
-      const commentsCfg = await readSetting<StoredCommentsConfig>(
-        db,
-        SETTING_KEYS.COMMENTS_CONFIG,
+      await enqueueOrRunTask(
+        c.env,
+        execCtx,
         {
-          requireApproval: false,
+          type: "webhook",
+          data: {
+            event: "comment.created",
+            payload: { comment: dto, entrySlug: entry.slug },
+          },
+        },
+        async (task) => {
+          await dispatchWebhook(
+            webhookCfg,
+            String(task.data.event ?? "comment.created"),
+            (task.data.payload as Record<string, unknown>) ?? {},
+          );
         },
       );
+    }
 
-      const status: CommentStatus =
-        commentsCfg.requireApproval && user?.role !== "admin" ? "pending" : "approved";
-      const safeWebsite = sanitizeUrl(input.guestWebsite) ?? "";
-      const nowIso = new Date().toISOString();
+    if (status === "approved") {
+      await bumpCacheEpoch(db);
+    }
 
-      const inserted = await db
-        .insert(comments)
-        .values({
-          entryId: input.entryId,
-          userId: user ? user.id : null,
-          parentId: input.parentId ?? null,
-          guestName: user ? user.displayName : input.guestName.trim(),
-          guestEmail: user ? (user.email ?? "") : input.guestEmail.trim(),
-          guestWebsite: safeWebsite,
-          content: input.content.trim(),
-          status,
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        })
-        .returning();
+    const modStates = await readSetting<Record<string, boolean>>(
+      db,
+      SETTING_KEYS.MODULES_STATES,
+      {},
+    );
+    if (modStates["analytics-insights"] !== false) {
+      const rawDb = c.get("rawDb");
+      const ip =
+        c.req.header("cf-connecting-ip") ??
+        c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ??
+        "anon";
+      const region = normalizeRegionKey(c.req.raw);
+      const pagePath = entry.type === "page" ? `/${entry.slug}` : `/post/${entry.slug}`;
+      const insightPromise = recordAnalyticsEvent(rawDb, {
+        metric: METRIC.COMMENT,
+        pagePath,
+        ip,
+        region,
+      }).catch(() => {});
 
-      const row = inserted[0];
-      if (!row) {
-        throw new AppError("INTERNAL_ERROR", 500, "comments.saveFailed");
+      let insightCtx: WaitUntilContext | undefined;
+      try {
+        insightCtx = c.executionCtx;
+      } catch {
+        insightCtx = undefined;
       }
-
-      const dto: CommentDTO = {
-        id: row.id,
-        entryId: row.entryId,
-        parentId: row.parentId,
-        authorName: user ? user.displayName : row.guestName,
-        authorAvatar: user?.avatarUrl ?? null,
-        authorWebsite: row.guestWebsite || null,
-        isRegisteredUser: Boolean(user),
-        content: row.content,
-        status: row.status,
-        createdAt: row.createdAt,
-      };
-
-      const webhookCfg = await readSetting<StoredWebhookConfig>(db, SETTING_KEYS.WEBHOOK_CONFIG, {
-        url: "",
-        secret: "",
-      });
-      if (webhookCfg.url) {
-        let execCtx: WaitUntilContext | undefined;
-        try {
-          execCtx = c.executionCtx;
-        } catch {
-          execCtx = undefined;
-        }
-        await enqueueOrRunTask(
-          c.env,
-          execCtx,
-          {
-            type: "webhook",
-            data: {
-              event: "comment.created",
-              payload: { comment: dto, entrySlug: entry.slug },
-            },
-          },
-          async (task) => {
-            await dispatchWebhook(
-              webhookCfg,
-              String(task.data.event ?? "comment.created"),
-              (task.data.payload as Record<string, unknown>) ?? {},
-            );
-          },
-        );
+      if (insightCtx && typeof insightCtx.waitUntil === "function") {
+        insightCtx.waitUntil(insightPromise);
+      } else {
+        await insightPromise;
       }
+    }
 
-      if (status === "approved") {
-        await bumpCacheEpoch(db);
-      }
-
-      return c.json({ comment: dto }, 201);
-    },
-  );
+    return c.json({ comment: dto }, 201);
+  });
 
   return app;
 }
 
 export function createAdminCommentsRoutes() {
-  const app = new Hono<ServerEnv>();
+  const app = new Router<ServerEnv>();
   app.use("*", requirePermission("comments:moderate"));
   app.use("*", requireFeature("comments"));
 
@@ -277,11 +286,7 @@ export function createAdminCommentsRoutes() {
 
   app.patch(
     "/:id",
-    vValidator("json", ModerateCommentSchema, (result, c) => {
-      if (!result.success) {
-        return validationErrorResponse(c, "comments.invalidModerationPayload", result.issues);
-      }
-    }),
+    validateJson(ModerateCommentSchema, "comments.invalidModerationPayload"),
     async (c) => {
       const id = Number.parseInt(c.req.param("id"), 10);
       if (!Number.isFinite(id)) {
@@ -289,7 +294,7 @@ export function createAdminCommentsRoutes() {
       }
 
       const rawDb = c.get("rawDb");
-      const input = c.req.valid("json");
+      const input = c.req.valid<InferOutput<typeof ModerateCommentSchema>>("json");
       const nowIso = new Date().toISOString();
 
       const batchResults = await rawDb.batch([

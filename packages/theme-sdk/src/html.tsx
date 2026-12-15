@@ -1,5 +1,6 @@
-import { html, raw } from "hono/html";
-import type { SsrNode } from "./types.ts";
+import { raw, renderNode, type SsrNode } from "./jsx-runtime.ts";
+
+export { raw };
 
 export function cx(...inputs: Array<string | false | null | undefined>): string {
   return inputs.filter(Boolean).join(" ");
@@ -29,7 +30,7 @@ export function escapeJsonForHtml(value: unknown): string {
     .replaceAll("\u2029", "\\u2029");
 }
 
-export async function renderHtmlDocument(node: SsrNode): Promise<string> {
-  const markup = String(await html`${node}`);
+export function renderHtmlDocument(node: SsrNode): string {
+  const markup = renderNode(node);
   return /^<!doctype\b/i.test(markup) ? markup : `<!doctype html>\n${markup}`;
 }

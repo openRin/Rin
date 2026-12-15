@@ -1,5 +1,4 @@
 export * from "./cache.ts";
-export * from "./data-provider.ts";
 export * from "./fast-reader.ts";
 export * from "./features.ts";
 export * from "./hll.ts";

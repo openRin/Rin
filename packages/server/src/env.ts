@@ -1,5 +1,4 @@
 import type { UserDTO } from "@rin/contracts";
-import type { RinDatabase } from "@rin/db";
 import type { ServerTiming } from "./timing.ts";
 
 export interface RinEnv {
@@ -14,7 +13,7 @@ export interface RinEnv {
 }
 
 export interface ServerVariables {
-  db: RinDatabase;
+  db: D1Database;
   rawDb: D1Database;
   timing: ServerTiming;
   user: UserDTO | null;

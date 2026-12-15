@@ -1,4 +1,4 @@
-/** @jsxImportSource hono/jsx */
+/** @jsxImportSource @rin/theme-sdk */
 import { FileText } from "lucide";
 import type { SsrNode } from "../types.ts";
 import { Icon } from "./Icon.tsx";

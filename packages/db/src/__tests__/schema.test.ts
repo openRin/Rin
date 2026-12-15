@@ -1,83 +1,150 @@
-import { Database } from "bun:sqlite";
+import { Database, type SQLQueryBindings } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { drizzle } from "drizzle-orm/bun-sqlite";
-import * as schema from "../schema.ts";
+import {
+  deleteRow,
+  findMany,
+  findOne,
+  insertRow,
+  prepInsert,
+  prepUpdate,
+  queryAll,
+  sql,
+  updateRow,
+} from "../index.ts";
 
-describe("@rin/db schema and 0000_init.sql", () => {
-  test("initial migration executes cleanly and supports Drizzle + FTS5 queries", () => {
-    const sqlite = new Database(":memory:");
-    sqlite.exec("PRAGMA foreign_keys = ON;");
-    const initSql = readFileSync(
-      resolve(import.meta.dir, "../../migrations/0000_init.sql"),
-      "utf8",
-    );
-    const momentsSql = readFileSync(
-      resolve(import.meta.dir, "../../migrations/0001_moment_translations.sql"),
-      "utf8",
-    );
-    sqlite.exec(initSql);
-    sqlite.exec(momentsSql);
-    sqlite.exec(
-      readFileSync(
-        resolve(import.meta.dir, "../../migrations/0002_entry_translation_order.sql"),
-        "utf8",
-      ),
-    );
+function createTestD1(sqlite: Database): D1Database {
+  const wrapStmt = (query: string, bound: unknown[] = []): D1PreparedStatement =>
+    ({
+      bind: (...values: unknown[]) => wrapStmt(query, values),
+      first: async <T = unknown>() =>
+        (sqlite.prepare(query).get(...(bound as SQLQueryBindings[])) as T | undefined) ?? null,
+      run: async () => {
+        sqlite.prepare(query).run(...(bound as SQLQueryBindings[]));
+        return { success: true, results: [], meta: {} };
+      },
+      all: async <T = unknown>() => ({
+        success: true,
+        results: sqlite.prepare(query).all(...(bound as SQLQueryBindings[])) as T[],
+        meta: {},
+      }),
+      raw: async () => [],
+    }) as unknown as D1PreparedStatement;
 
-    const db = drizzle(sqlite, { schema });
+  return {
+    prepare: (query: string) => wrapStmt(query),
+    dump: async () => new ArrayBuffer(0),
+    batch: async <T = unknown>(stmts: D1PreparedStatement[]) =>
+      Promise.all(stmts.map((s) => s.all<T>())),
+    exec: async (query: string) => {
+      sqlite.exec(query);
+      return { count: 0, duration: 0 };
+    },
+    withSession: () => createTestD1(sqlite),
+  } as unknown as D1Database;
+}
 
-    const [user] = db
-      .insert(schema.users)
-      .values({
-        username: "admin",
-        displayName: "Admin",
-        role: "admin",
-        status: "active",
-      })
-      .returning()
-      .all();
+function setupMemoryDb() {
+  const sqlite = new Database(":memory:");
+  sqlite.exec("PRAGMA foreign_keys = ON;");
+  for (const file of [
+    "../../migrations/0000_init.sql",
+    "../../migrations/0001_moment_translations.sql",
+    "../../migrations/0002_entry_translation_order.sql",
+    "../../migrations/0003_analytics_timeseries.sql",
+  ]) {
+    sqlite.exec(readFileSync(resolve(import.meta.dir, file), "utf8"));
+  }
+  return { sqlite, db: createTestD1(sqlite) };
+}
 
-    expect(user?.id).toBe(1);
+describe("@rin/db SQL migrations & Micro-DB framework", () => {
+  test("migrations execute cleanly and support inserts + FTS5 search", () => {
+    const { sqlite } = setupMemoryDb();
+    const user = sqlite
+      .prepare(
+        "INSERT INTO users (username, display_name, role, status) VALUES ('admin', 'Admin', 'admin', 'active') RETURNING id",
+      )
+      .get() as { id: number };
+    expect(user.id).toBe(1);
 
-    const [entry] = db
-      .insert(schema.entries)
-      .values({
-        slug: "hello-rin",
-        type: "post",
-        status: "published",
-        authorId: user!.id,
-      })
-      .returning()
-      .all();
-
-    expect(entry?.slug).toBe("hello-rin");
-
-    db.insert(schema.entryTranslations)
-      .values({
-        entryId: entry!.id,
-        locale: "en",
-        title: "Hello Rin",
-        summary: "Edge native blog",
-        contentMd: "# Hello",
-        renderedHtml: "<h1>Hello</h1>",
-        plainText: "Hello Edge native blog",
-      })
-      .run();
+    const entry = sqlite
+      .prepare(
+        "INSERT INTO entries (slug, type, status, author_id) VALUES ('hello-rin', 'post', 'published', ?) RETURNING id, slug",
+      )
+      .get(user.id) as { id: number; slug: string };
+    expect(entry.slug).toBe("hello-rin");
 
     sqlite
       .prepare(
-        "INSERT INTO entries_fts (entry_id, locale, title, summary, plain_text) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, rendered_html, plain_text) VALUES (?, 'en', 'Hello Rin', 'Edge native blog', '# Hello', '<h1>Hello</h1>', 'Hello Edge native blog')",
       )
-      .run(entry!.id, "en", "Hello Rin", "Edge native blog", "Hello Edge native blog");
+      .run(entry.id);
+
+    sqlite
+      .prepare(
+        "INSERT INTO entries_fts (entry_id, locale, title, summary, plain_text) VALUES (?, 'en', 'Hello Rin', 'Edge native blog', 'Hello Edge native blog')",
+      )
+      .run(entry.id);
 
     const hits = sqlite
       .prepare("SELECT entry_id, locale, title FROM entries_fts WHERE entries_fts MATCH ?")
       .all("Edge") as Array<{ entry_id: number; locale: string; title: string }>;
 
     expect(hits).toHaveLength(1);
-    expect(hits[0]?.entry_id).toBe(entry!.id);
+    expect(hits[0]?.entry_id).toBe(entry.id);
     expect(hits[0]?.locale).toBe("en");
+  });
+
+  test("Micro-DB CRUD, sql tagged template, and batch operations", async () => {
+    const { db } = setupMemoryDb();
+
+    const alice = await insertRow(db, "users", {
+      username: "alice",
+      display_name: "Alice",
+      role: "admin",
+      status: "active",
+      email: null,
+    });
+    expect(alice.id).toBe(1);
+    expect(alice.email).toBeNull();
+
+    const found = await findOne(db, "users", { username: "alice", email: null });
+    expect(found?.display_name).toBe("Alice");
+
+    const updated = await updateRow(
+      db,
+      "users",
+      { display_name: "Alice W.", email: undefined, avatar_url: "/a.png" },
+      { id: alice.id },
+    );
+    expect(updated?.display_name).toBe("Alice W.");
+    expect(updated?.avatar_url).toBe("/a.png");
+
+    await db.batch([
+      prepInsert(db, "tags", { slug: "ts", name: "TypeScript" }),
+      prepInsert(db, "tags", { slug: "cf", name: "Cloudflare" }),
+      prepUpdate(db, "users", { role: "editor" }, { id: alice.id }),
+    ]);
+
+    const tags = await findMany(db, "tags", { orderBy: "id ASC", limit: 10 });
+    expect(tags.map((t) => t.slug)).toEqual(["ts", "cf"]);
+
+    const inHits = await queryAll<{ slug: string }>(
+      db,
+      sql`SELECT slug FROM tags WHERE slug IN ${sql.in(["cf", "missing"])} ORDER BY id ASC`,
+    );
+    expect(inHits.map((t) => t.slug)).toEqual(["cf"]);
+
+    const emptyIn = await queryAll<{ slug: string }>(
+      db,
+      sql`SELECT slug FROM tags WHERE slug IN ${sql.in([])}`,
+    );
+    expect(emptyIn).toEqual([]);
+
+    const deleted = await deleteRow(db, "tags", { slug: "ts" });
+    expect(deleted?.slug).toBe("ts");
+    expect(await findOne(db, "tags", { slug: "ts" })).toBeNull();
   });
 });

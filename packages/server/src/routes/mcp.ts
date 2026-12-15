@@ -1,7 +1,7 @@
-import { type Context, type ExecutionContext, Hono } from "hono";
 import type { RinEnv, ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";
 import { executeMcpTool, listMcpToolsForRole, type McpToolContext } from "../mcp/tools.ts";
+import { Router, type RouterContext } from "../router.ts";
 
 const SUPPORTED_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
 const DEFAULT_PROTOCOL_VERSION = "2025-03-26";
@@ -39,7 +39,7 @@ function jsonRpcError(
   };
 }
 
-function getExecutionCtx(c: Context<ServerEnv>): ExecutionContext | undefined {
+function getExecutionCtx(c: RouterContext<ServerEnv>): ExecutionContext | undefined {
   try {
     return c.executionCtx;
   } catch {
@@ -49,7 +49,7 @@ function getExecutionCtx(c: Context<ServerEnv>): ExecutionContext | undefined {
 
 async function handleJsonRpcMessage(
   msg: JsonRpcRequest,
-  c: Context<ServerEnv>,
+  c: RouterContext<ServerEnv>,
   toolCtx: McpToolContext,
 ): Promise<{ response: JsonRpcResponse | null; mutated: boolean }> {
   const hasId = msg.id !== undefined;
@@ -156,7 +156,7 @@ async function handleJsonRpcMessage(
 }
 
 export function createMcpRoutes(dispatch: McpAppDispatch) {
-  const app = new Hono<ServerEnv>();
+  const app = new Router<ServerEnv>();
 
   app.use("*", async (c, next) => {
     if (!c.get("user")) {

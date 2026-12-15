@@ -3,10 +3,9 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createDb } from "@rin/db";
-import { Hono } from "hono";
 import { hashPassword } from "../crypto.ts";
 import type { RinEnv, ServerEnv } from "../env.ts";
-import { type CreateApiAppOptions, createApiApp } from "../index.ts";
+import { type CreateApiAppOptions, createApiApp, Router } from "../index.ts";
 import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
 import { buildS3Target, resolveR2Bucket } from "../storage.ts";
 import { verifyTurnstileIfEnabled } from "../turnstile.ts";
@@ -235,7 +234,7 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
             community: true,
           },
           createApiRoutes() {
-            const sub = new Hono<ServerEnv>();
+            const sub = new Router<ServerEnv>();
             sub.get("/ping", (c) => c.json({ pong: true }));
             return sub;
           },

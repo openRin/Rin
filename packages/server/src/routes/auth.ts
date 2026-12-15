@@ -1,17 +1,16 @@
-import { vValidator } from "@hono/valibot-validator";
 import {
   type AuthMeResponse,
   type AuthTokenResponse,
+  type InferOutput,
   LoginSchema,
   RefreshTokenSchema,
+  type Role,
   UpdateProfileSchema,
   type UserDTO,
+  type UserStatus,
 } from "@rin/contracts";
 import { bumpCacheEpoch } from "@rin/core";
-import { sessions, users } from "@rin/db";
-import { and, eq, gt, isNull } from "drizzle-orm";
-import { Hono } from "hono";
-import { deleteCookie, setCookie } from "hono/cookie";
+import { findOne, insertRow, queryOne, sql, type TableRow, updateRow } from "@rin/db";
 import {
   generateOpaqueToken,
   getOrCreateSigningSecret,
@@ -21,155 +20,134 @@ import {
   verifyPassword,
 } from "../crypto.ts";
 import type { ServerEnv } from "../env.ts";
-import { AppError, validationErrorResponse } from "../errors.ts";
+import { AppError, validateJson } from "../errors.ts";
 import { requireAuth, SESSION_COOKIE_NAME } from "../middleware/auth.ts";
+import { deleteCookie, Router, setCookie } from "../router.ts";
 
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 14;
 const ACCESS_TOKEN_TTL_SECONDS = 60 * 15;
 
-function toUserDto(row: typeof users.$inferSelect): UserDTO {
+interface RefreshHitRow extends TableRow<"users"> {
+  session_id: string;
+}
+
+function toUserDto(row: TableRow<"users">): UserDTO {
   return {
     id: row.id,
     username: row.username,
-    displayName: row.displayName,
+    displayName: row.display_name,
     email: row.email,
-    avatarUrl: row.avatarUrl,
-    role: row.role,
-    status: row.status,
-    createdAt: row.createdAt,
+    avatarUrl: row.avatar_url,
+    role: row.role as Role,
+    status: row.status as UserStatus,
+    createdAt: row.created_at,
   };
 }
 
 export function createAuthRoutes() {
-  const app = new Hono<ServerEnv>();
+  const app = new Router<ServerEnv>();
 
-  app.post(
-    "/login",
-    vValidator("json", LoginSchema, (result, c) => {
-      if (!result.success) {
-        return validationErrorResponse(c, "auth.invalidLoginPayload", result.issues);
-      }
-    }),
-    async (c) => {
-      const db = c.get("db");
-      const input = c.req.valid("json");
+  app.post("/login", validateJson(LoginSchema, "auth.invalidLoginPayload"), async (c) => {
+    const db = c.get("db");
+    const input = c.req.valid<InferOutput<typeof LoginSchema>>("json");
 
-      const found = await db
-        .select()
-        .from(users)
-        .where(eq(users.username, input.username))
-        .limit(1);
+    const userRow = await findOne(db, "users", { username: input.username });
 
-      const userRow = found[0];
-      if (!userRow?.passwordHash || userRow.status !== "active") {
-        throw new AppError("UNAUTHORIZED", 401, "auth.invalidCredentials");
-      }
+    if (!userRow?.password_hash || userRow.status !== "active") {
+      throw new AppError("UNAUTHORIZED", 401, "auth.invalidCredentials");
+    }
 
-      const timing = c.get("timing");
-      const valid = await timing.time("pbkdf2", () =>
-        verifyPassword(input.password, userRow.passwordHash!),
-      );
-      if (!valid) {
-        throw new AppError("UNAUTHORIZED", 401, "auth.invalidCredentials");
-      }
+    const timing = c.get("timing");
+    const valid = await timing.time("pbkdf2", () =>
+      verifyPassword(input.password, userRow.password_hash!),
+    );
+    if (!valid) {
+      throw new AppError("UNAUTHORIZED", 401, "auth.invalidCredentials");
+    }
 
-      const sessionToken = generateOpaqueToken(32);
-      const refreshToken = generateOpaqueToken(32);
-      const sessionId = crypto.randomUUID();
-      const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000).toISOString();
-      const [tokenHash, refreshTokenHash] = await Promise.all([
-        sha256Hex(sessionToken),
-        sha256Hex(refreshToken),
-      ]);
+    const sessionToken = generateOpaqueToken(32);
+    const refreshToken = generateOpaqueToken(32);
+    const sessionId = crypto.randomUUID();
+    const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000).toISOString();
+    const [tokenHash, refreshTokenHash] = await Promise.all([
+      sha256Hex(sessionToken),
+      sha256Hex(refreshToken),
+    ]);
 
-      await db.insert(sessions).values({
-        id: sessionId,
-        userId: userRow.id,
-        tokenHash,
-        refreshTokenHash,
-        mode: input.mode,
-        userAgent: c.req.header("User-Agent") ?? "",
-        ipAddress: c.req.header("CF-Connecting-IP") ?? "",
-        expiresAt,
+    await insertRow(db, "sessions", {
+      id: sessionId,
+      user_id: userRow.id,
+      token_hash: tokenHash,
+      refresh_token_hash: refreshTokenHash,
+      mode: input.mode,
+      user_agent: c.req.header("User-Agent") ?? "",
+      ip_address: c.req.header("CF-Connecting-IP") ?? "",
+      expires_at: expiresAt,
+      created_at: new Date().toISOString(),
+    });
+
+    const responseBody: AuthTokenResponse = {
+      user: toUserDto(userRow),
+    };
+
+    if (input.mode === "cookie") {
+      const isHttps = new URL(c.req.url).protocol === "https:";
+      setCookie(c, SESSION_COOKIE_NAME, sessionToken, {
+        path: "/",
+        httpOnly: true,
+        secure: isHttps,
+        sameSite: "Lax",
+        maxAge: SESSION_TTL_SECONDS,
       });
+    } else {
+      const secret = await getOrCreateSigningSecret(db, c.env.JWT_SECRET, c.env.DB);
+      responseBody.accessToken = await timing.time("token_sign", () =>
+        signAccessToken({ sub: userRow.id, sid: sessionId }, secret, ACCESS_TOKEN_TTL_SECONDS),
+      );
+      responseBody.refreshToken = refreshToken;
+      responseBody.expiresIn = ACCESS_TOKEN_TTL_SECONDS;
+    }
 
-      const responseBody: AuthTokenResponse = {
-        user: toUserDto(userRow),
-      };
-
-      if (input.mode === "cookie") {
-        const isHttps = new URL(c.req.url).protocol === "https:";
-        setCookie(c, SESSION_COOKIE_NAME, sessionToken, {
-          path: "/",
-          httpOnly: true,
-          secure: isHttps,
-          sameSite: "Lax",
-          maxAge: SESSION_TTL_SECONDS,
-        });
-      } else {
-        const secret = await getOrCreateSigningSecret(db, c.env.JWT_SECRET, c.env.DB);
-        responseBody.accessToken = await timing.time("token_sign", () =>
-          signAccessToken({ sub: userRow.id, sid: sessionId }, secret, ACCESS_TOKEN_TTL_SECONDS),
-        );
-        responseBody.refreshToken = refreshToken;
-        responseBody.expiresIn = ACCESS_TOKEN_TTL_SECONDS;
-      }
-
-      return c.json(responseBody);
-    },
-  );
+    return c.json(responseBody);
+  });
 
   app.post(
     "/refresh",
-    vValidator("json", RefreshTokenSchema, (result, c) => {
-      if (!result.success) {
-        return validationErrorResponse(c, "auth.invalidRefreshPayload", result.issues);
-      }
-    }),
+    validateJson(RefreshTokenSchema, "auth.invalidRefreshPayload"),
     async (c) => {
       const db = c.get("db");
-      const { refreshToken } = c.req.valid("json");
+      const { refreshToken } = c.req.valid<InferOutput<typeof RefreshTokenSchema>>("json");
       const refreshHash = await sha256Hex(refreshToken);
       const nowIso = new Date().toISOString();
 
-      const rows = await db
-        .select({ session: sessions, user: users })
-        .from(sessions)
-        .innerJoin(users, eq(sessions.userId, users.id))
-        .where(
-          and(
-            eq(sessions.refreshTokenHash, refreshHash),
-            isNull(sessions.revokedAt),
-            gt(sessions.expiresAt, nowIso),
-          ),
-        )
-        .limit(1);
+      const hit = await queryOne<RefreshHitRow>(
+        db,
+        sql`SELECT s.id AS session_id, u.* FROM sessions s INNER JOIN users u ON s.user_id = u.id WHERE s.refresh_token_hash = ${refreshHash} AND s.revoked_at IS NULL AND s.expires_at > ${nowIso} LIMIT 1`,
+      );
 
-      const hit = rows[0];
-      if (hit?.user.status !== "active") {
+      if (hit?.status !== "active") {
         throw new AppError("UNAUTHORIZED", 401, "auth.invalidRefreshToken");
       }
 
       const nextRefresh = generateOpaqueToken(32);
       const nextExpiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000).toISOString();
 
-      await db
-        .update(sessions)
-        .set({
-          refreshTokenHash: await sha256Hex(nextRefresh),
-          expiresAt: nextExpiresAt,
-        })
-        .where(eq(sessions.id, hit.session.id));
+      await updateRow(
+        db,
+        "sessions",
+        { refresh_token_hash: await sha256Hex(nextRefresh), expires_at: nextExpiresAt },
+        { id: hit.session_id },
+      );
 
       const secret = await getOrCreateSigningSecret(db, c.env.JWT_SECRET, c.env.DB);
       const accessToken = await signAccessToken(
-        { sub: hit.user.id, sid: hit.session.id },
+        { sub: hit.id, sid: hit.session_id },
         secret,
         ACCESS_TOKEN_TTL_SECONDS,
       );
 
       const body: AuthTokenResponse = {
-        user: toUserDto(hit.user),
+        user: toUserDto(hit),
         accessToken,
         refreshToken: nextRefresh,
         expiresIn: ACCESS_TOKEN_TTL_SECONDS,
@@ -181,11 +159,12 @@ export function createAuthRoutes() {
   app.post("/logout", async (c) => {
     const sessionId = c.get("sessionId");
     if (sessionId) {
-      await c
-        .get("db")
-        .update(sessions)
-        .set({ revokedAt: new Date().toISOString() })
-        .where(eq(sessions.id, sessionId));
+      await updateRow(
+        c.get("db"),
+        "sessions",
+        { revoked_at: new Date().toISOString() },
+        { id: sessionId },
+      );
     }
     deleteCookie(c, SESSION_COOKIE_NAME, { path: "/" });
     return c.json({ ok: true });
@@ -201,66 +180,63 @@ export function createAuthRoutes() {
   app.patch(
     "/profile",
     requireAuth,
-    vValidator("json", UpdateProfileSchema, (result, c) => {
-      if (!result.success) {
-        return validationErrorResponse(c, "auth.invalidProfilePayload", result.issues);
-      }
-    }),
+    validateJson(UpdateProfileSchema, "auth.invalidProfilePayload"),
     async (c) => {
       const actor = c.get("user")!;
       const db = c.get("db");
-      const input = c.req.valid("json");
+      const input = c.req.valid<InferOutput<typeof UpdateProfileSchema>>("json");
 
-      const found = await db.select().from(users).where(eq(users.id, actor.id)).limit(1);
-      const current = found[0];
+      const current = await findOne(db, "users", { id: actor.id });
       if (!current) {
         throw new AppError("NOT_FOUND", 404, "users.notFound");
       }
 
-      const updates: Partial<typeof users.$inferInsert> = {
-        updatedAt: new Date().toISOString(),
-      };
-
-      if (input.displayName !== undefined) {
-        updates.displayName = input.displayName;
-      }
-      if (input.email !== undefined) {
-        updates.email = input.email === "" ? null : input.email;
-      }
+      let nextAvatarUrl: string | null | undefined;
       if (input.avatarUrl !== undefined) {
         const trimmedAvatar = input.avatarUrl?.trim() ?? "";
         if (!trimmedAvatar) {
-          updates.avatarUrl = null;
+          nextAvatarUrl = null;
         } else if (trimmedAvatar.startsWith("/blob/") || /^https?:\/\//i.test(trimmedAvatar)) {
-          updates.avatarUrl = trimmedAvatar;
+          nextAvatarUrl = trimmedAvatar;
         } else {
           throw new AppError("VALIDATION_ERROR", 400, "users.invalidAvatarUrl");
         }
       }
 
+      let nextPasswordHash: string | undefined;
       if (input.newPassword !== undefined) {
-        if (current.passwordHash) {
+        if (current.password_hash) {
           if (!input.currentPassword) {
             throw new AppError("VALIDATION_ERROR", 400, "auth.currentPasswordRequired");
           }
-          const matches = await verifyPassword(input.currentPassword, current.passwordHash);
+          const matches = await verifyPassword(input.currentPassword, current.password_hash);
           if (!matches) {
             throw new AppError("VALIDATION_ERROR", 400, "auth.currentPasswordIncorrect");
           }
         }
-        updates.passwordHash = await hashPassword(input.newPassword);
+        nextPasswordHash = await hashPassword(input.newPassword);
       }
 
-      const updated = await db.update(users).set(updates).where(eq(users.id, actor.id)).returning();
-      const row = updated[0];
+      const row = await updateRow(
+        db,
+        "users",
+        {
+          updated_at: new Date().toISOString(),
+          display_name: input.displayName,
+          email: input.email === "" ? null : input.email,
+          avatar_url: nextAvatarUrl,
+          password_hash: nextPasswordHash,
+        },
+        { id: actor.id },
+      );
       if (!row) {
         throw new AppError("INTERNAL_ERROR", 500, "auth.profileUpdateFailed");
       }
 
       let cacheEpoch: number | undefined;
       if (
-        (input.displayName !== undefined && input.displayName !== current.displayName) ||
-        (input.avatarUrl !== undefined && updates.avatarUrl !== current.avatarUrl)
+        (input.displayName !== undefined && input.displayName !== current.display_name) ||
+        (input.avatarUrl !== undefined && nextAvatarUrl !== current.avatar_url)
       ) {
         cacheEpoch = await bumpCacheEpoch(db);
       }

@@ -1,6 +1,6 @@
-import * as v from "valibot";
 import { SupportedLocaleSchema } from "./locales.ts";
 import type { Role } from "./roles.ts";
+import * as v from "./validate.ts";
 
 export interface UserDTO {
   id: number;

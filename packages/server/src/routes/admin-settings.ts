@@ -1,8 +1,8 @@
-import { vValidator } from "@hono/valibot-validator";
 import {
   type AdminSettingsResponse,
   BUILTIN_FEATURE_MANIFESTS,
   type FeatureManifest,
+  type InferOutput,
   type ThemeMetadata,
   UpdateModulesSchema,
   UpdateSiteSettingsSchema,
@@ -18,12 +18,12 @@ import {
 } from "@rin/core";
 import { renderMarkdownEdgeFallback } from "@rin/markdown/edge";
 import { resolveThemeSettings } from "@rin/theme-sdk";
-import { Hono } from "hono";
 import type { ServerEnv } from "../env.ts";
-import { AppError, validationErrorResponse } from "../errors.ts";
+import { AppError, validateJson } from "../errors.ts";
 import { requirePermission } from "../middleware/auth.ts";
 import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
 import { invalidateFeatureStatesCache } from "../middleware/feature.ts";
+import { Router } from "../router.ts";
 import { resolveR2Bucket } from "../storage.ts";
 import type { StoredTurnstilePublic } from "../turnstile.ts";
 import type { StoredGitHubOAuthConfig } from "./oauth.ts";
@@ -149,7 +149,7 @@ export function createAdminSettingsRoutes(
   themes: readonly ThemeMetadata[] = [],
   moduleManifests: readonly FeatureManifest[] = BUILTIN_FEATURE_MANIFESTS,
 ) {
-  const app = new Hono<ServerEnv>();
+  const app = new Router<ServerEnv>();
   const extraManifests = moduleManifests.filter((m) => m.community);
   const knownModuleIds = new Set(moduleManifests.map((m) => m.id));
 
@@ -284,15 +284,11 @@ export function createAdminSettingsRoutes(
   app.patch(
     "/settings",
     requirePermission("site:manage"),
-    vValidator("json", UpdateSiteSettingsSchema, (result, c) => {
-      if (!result.success) {
-        return validationErrorResponse(c, "settings.invalidPayload", result.issues);
-      }
-    }),
+    validateJson(UpdateSiteSettingsSchema, "settings.invalidPayload"),
     async (c) => {
       const rawDb = c.get("rawDb");
       const timing = c.get("timing");
-      const input = c.req.valid("json");
+      const input = c.req.valid<InferOutput<typeof UpdateSiteSettingsSchema>>("json");
 
       const keysToRead: string[] = [];
       if (input.oauth?.github && !input.oauth.github.clientSecret?.trim()) {
@@ -496,16 +492,12 @@ export function createAdminSettingsRoutes(
   app.patch(
     "/modules",
     requirePermission("modules:manage"),
-    vValidator("json", UpdateModulesSchema, (result, c) => {
-      if (!result.success) {
-        return validationErrorResponse(c, "settings.invalidModulesPayload", result.issues);
-      }
-    }),
+    validateJson(UpdateModulesSchema, "settings.invalidModulesPayload"),
     async (c) => {
       const db = c.get("db");
       const rawDb = c.get("rawDb");
       const timing = c.get("timing");
-      const input = c.req.valid("json");
+      const input = c.req.valid<InferOutput<typeof UpdateModulesSchema>>("json");
 
       for (const id of Object.keys(input.modules)) {
         if (!knownModuleIds.has(id)) {
@@ -532,15 +524,11 @@ export function createAdminSettingsRoutes(
   app.patch(
     "/theme",
     requirePermission("site:manage"),
-    vValidator("json", UpdateThemeSchema, (result, c) => {
-      if (!result.success) {
-        return validationErrorResponse(c, "settings.invalidThemePayload", result.issues);
-      }
-    }),
+    validateJson(UpdateThemeSchema, "settings.invalidThemePayload"),
     async (c) => {
       const rawDb = c.get("rawDb");
       const timing = c.get("timing");
-      const input = c.req.valid("json");
+      const input = c.req.valid<InferOutput<typeof UpdateThemeSchema>>("json");
       const matched = themes.find((t) => t.id === input.activeThemeId);
       if (!matched) {
         throw new AppError("NOT_FOUND", 404, "settings.themeNotRegistered", {

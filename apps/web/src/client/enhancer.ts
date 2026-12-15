@@ -9,7 +9,7 @@ async function recordVisit(el: HTMLElement) {
     const res = await fetch("/api/v1/analytics/visit", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ entryId }),
+      body: JSON.stringify({ entryId, path: window.location.pathname }),
     });
     if (!res.ok) return;
     const { pv, uv } = (await res.json()) as EntryStatsDTO;
@@ -18,6 +18,22 @@ async function recordVisit(el: HTMLElement) {
     }
   } catch {
     // Keep the server-rendered counts if analytics is unavailable.
+  }
+}
+
+async function recordPageVisit() {
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="rin-visit-path"]');
+  const path = meta?.content?.trim();
+  if (!path) return;
+  try {
+    await fetch("/api/v1/analytics/visit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path }),
+      keepalive: true,
+    });
+  } catch {
+    // Ignore beacon errors when offline or analytics-insights is disabled.
   }
 }
 
@@ -93,8 +109,12 @@ function addLightbox() {
 }
 
 function enhance() {
-  for (const el of document.querySelectorAll<HTMLElement>("[data-rin-visit-entry]")) {
+  const entryVisitEls = document.querySelectorAll<HTMLElement>("[data-rin-visit-entry]");
+  for (const el of entryVisitEls) {
     void recordVisit(el);
+  }
+  if (entryVisitEls.length === 0) {
+    void recordPageVisit();
   }
   const marker = document.querySelector<HTMLElement>(
     "[data-rin-prose-enhance], [data-rin-copy-label], body[data-copy-label], .rin-prose[data-copy-label]",

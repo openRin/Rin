@@ -6,7 +6,11 @@ import type {
   AdminSettingsResponse,
   AiTranslateInput,
   AiTranslateResponse,
+  AnalyticsCompactResponseDTO,
+  AnalyticsGranularity,
+  AnalyticsGroupBy,
   AnalyticsOverviewDTO,
+  AnalyticsTimeseriesResponseDTO,
   ApiErrorResponse,
   AuthMeResponse,
   AuthTokenResponse,
@@ -53,6 +57,7 @@ import {
   patchCacheByPrefix,
   peekCache,
 } from "./cache.ts";
+import { syncDocumentFavicon } from "./favicon.ts";
 import { getAdminLocale } from "./i18n.ts";
 import { hasLoadedModuleStates, moduleStates, setModuleStates } from "./modules.ts";
 
@@ -135,6 +140,32 @@ async function apiRequestWithMeta<T>(
 export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await apiRequestWithMeta<T>(path, init);
   return res.data as T;
+}
+
+function cachedGet<T>(
+  key: string,
+  force = false,
+  ttlMs = LIST_TTL_MS,
+  useEtag = false,
+): Promise<T> {
+  return cachedFetch(key, (etag) => apiRequestWithMeta<T>(key, {}, useEtag ? etag : undefined), {
+    ttlMs,
+    force,
+  });
+}
+
+async function mutateJson<T>(
+  method: "POST" | "PUT" | "PATCH" | "DELETE",
+  path: string,
+  body?: unknown,
+  invalidateKeys: readonly string[] = [],
+): Promise<T> {
+  const res = await apiRequest<T>(path, {
+    method,
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+  for (const key of invalidateKeys) invalidateCache(key);
+  return res;
 }
 
 function patchSettingsAndSiteAfterUpdate(input: UpdateSiteSettingsInput): void {
@@ -259,13 +290,8 @@ export const apiClient = {
     return apiRequest<AuthMeResponse>("/api/v1/auth/me");
   },
 
-  async updateProfile(input: UpdateProfileInput): Promise<{ user: UserDTO }> {
-    const res = await apiRequest<{ user: UserDTO }>("/api/v1/auth/profile", {
-      method: "PATCH",
-      body: JSON.stringify(input),
-    });
-    invalidateCache("/api/v1/admin/media");
-    return res;
+  updateProfile(input: UpdateProfileInput): Promise<{ user: UserDTO }> {
+    return mutateJson("PATCH", "/api/v1/auth/profile", input, ["/api/v1/admin/media"]);
   },
 
   peekHealth(): HealthResponse | undefined {
@@ -273,11 +299,7 @@ export const apiClient = {
   },
 
   getHealth(force = false): Promise<HealthResponse> {
-    return cachedFetch(
-      "/api/v1/health",
-      () => apiRequestWithMeta<HealthResponse>("/api/v1/health"),
-      { ttlMs: CONFIG_TTL_MS, force },
-    );
+    return cachedGet("/api/v1/health", force, CONFIG_TTL_MS);
   },
 
   peekSiteBootstrap(): SiteBootstrapResponse | undefined {
@@ -285,12 +307,9 @@ export const apiClient = {
   },
 
   async getSiteBootstrap(force = false): Promise<SiteBootstrapResponse> {
-    const res = await cachedFetch(
-      "/api/v1/site",
-      (etag) => apiRequestWithMeta<SiteBootstrapResponse>("/api/v1/site", {}, etag),
-      { ttlMs: CONFIG_TTL_MS, force },
-    );
+    const res = await cachedGet<SiteBootstrapResponse>("/api/v1/site", force, CONFIG_TTL_MS, true);
     setModuleStates(res.site.modules);
+    syncDocumentFavicon(res.site.siteFavicon);
     return res;
   },
 
@@ -312,18 +331,11 @@ export const apiClient = {
   },
 
   listUsers(force = false): Promise<UsersListResponse> {
-    return cachedFetch(
-      "/api/v1/users",
-      () => apiRequestWithMeta<UsersListResponse>("/api/v1/users"),
-      { ttlMs: LIST_TTL_MS, force },
-    );
+    return cachedGet("/api/v1/users", force);
   },
 
   async createUser(input: CreateUserInput): Promise<{ user: UserDTO }> {
-    const res = await apiRequest<{ user: UserDTO }>("/api/v1/users", {
-      method: "POST",
-      body: JSON.stringify(input),
-    });
+    const res = await mutateJson<{ user: UserDTO }>("POST", "/api/v1/users", input);
     patchCache<UsersListResponse>("/api/v1/users", (prev) => ({
       ...prev,
       items: [res.user, ...prev.items],
@@ -332,27 +344,24 @@ export const apiClient = {
   },
 
   async updateUser(id: number, input: UpdateUserInput): Promise<{ user: UserDTO }> {
-    const res = await apiRequest<{ user: UserDTO }>(`/api/v1/users/${id}`, {
-      method: "PATCH",
-      body: JSON.stringify(input),
-    });
+    const res = await mutateJson<{ user: UserDTO }>("PATCH", `/api/v1/users/${id}`, input, [
+      "/api/v1/admin/media",
+    ]);
     patchCache<UsersListResponse>("/api/v1/users", (prev) => ({
       ...prev,
       items: prev.items.map((u) => (u.id === id ? res.user : u)),
     }));
-    invalidateCache("/api/v1/admin/media");
     return res;
   },
 
   async deleteUser(id: number): Promise<{ ok: boolean }> {
-    const res = await apiRequest<{ ok: boolean }>(`/api/v1/users/${id}`, {
-      method: "DELETE",
-    });
+    const res = await mutateJson<{ ok: boolean }>("DELETE", `/api/v1/users/${id}`, undefined, [
+      "/api/v1/admin/media",
+    ]);
     patchCache<UsersListResponse>("/api/v1/users", (prev) => ({
       ...prev,
       items: prev.items.filter((u) => u.id !== id),
     }));
-    invalidateCache("/api/v1/admin/media");
     return res;
   },
 
@@ -361,18 +370,11 @@ export const apiClient = {
   },
 
   listTokens(force = false): Promise<{ items: PatDTO[] }> {
-    return cachedFetch(
-      "/api/v1/tokens",
-      () => apiRequestWithMeta<{ items: PatDTO[] }>("/api/v1/tokens"),
-      { ttlMs: LIST_TTL_MS, force },
-    );
+    return cachedGet("/api/v1/tokens", force);
   },
 
   async createToken(input: CreatePatInput): Promise<CreatePatResponse> {
-    const res = await apiRequest<CreatePatResponse>("/api/v1/tokens", {
-      method: "POST",
-      body: JSON.stringify(input),
-    });
+    const res = await mutateJson<CreatePatResponse>("POST", "/api/v1/tokens", input);
     patchCache<{ items: PatDTO[] }>("/api/v1/tokens", (prev) => ({
       items: [res.pat, ...prev.items.filter((item) => item.id !== res.pat.id)],
     }));
@@ -380,9 +382,7 @@ export const apiClient = {
   },
 
   async deleteToken(id: number): Promise<{ ok: boolean }> {
-    const res = await apiRequest<{ ok: boolean }>(`/api/v1/tokens/${id}`, {
-      method: "DELETE",
-    });
+    const res = await mutateJson<{ ok: boolean }>("DELETE", `/api/v1/tokens/${id}`);
     patchCache<{ items: PatDTO[] }>("/api/v1/tokens", (prev) => ({
       items: prev.items.filter((t) => t.id !== id),
     }));
@@ -395,32 +395,39 @@ export const apiClient = {
   },
 
   async getAdminSettings(force = false): Promise<AdminSettingsResponse> {
-    const res = await cachedFetch(
+    const res = await cachedGet<AdminSettingsResponse>(
       "/api/v1/admin/settings",
-      (etag) => apiRequestWithMeta<AdminSettingsResponse>("/api/v1/admin/settings", {}, etag),
-      { ttlMs: CONFIG_TTL_MS, force },
+      force,
+      CONFIG_TTL_MS,
+      true,
     );
     setModuleStates(res.modules);
+    syncDocumentFavicon(res.siteFavicon);
     return res;
   },
 
   async updateSiteSettings(
     input: UpdateSiteSettingsInput,
   ): Promise<{ ok: boolean; cacheEpoch: number }> {
-    const res = await apiRequest<{ ok: boolean; cacheEpoch: number }>("/api/v1/admin/settings", {
-      method: "PATCH",
-      body: JSON.stringify(input),
-    });
+    const res = await mutateJson<{ ok: boolean; cacheEpoch: number }>(
+      "PATCH",
+      "/api/v1/admin/settings",
+      input,
+      ["/api/v1/admin/media"],
+    );
     patchSettingsAndSiteAfterUpdate(input);
-    invalidateCache("/api/v1/admin/media");
+    if (input.siteFavicon !== undefined) {
+      syncDocumentFavicon(input.siteFavicon, true);
+    }
     return res;
   },
 
   async updateModules(input: UpdateModulesInput): Promise<{ ok: boolean; cacheEpoch: number }> {
-    const res = await apiRequest<{ ok: boolean; cacheEpoch: number }>("/api/v1/admin/modules", {
-      method: "PATCH",
-      body: JSON.stringify(input),
-    });
+    const res = await mutateJson<{ ok: boolean; cacheEpoch: number }>(
+      "PATCH",
+      "/api/v1/admin/modules",
+      input,
+    );
     setModuleStates(input.modules);
     patchCache<AdminSettingsResponse>("/api/v1/admin/settings", (prev) => ({
       ...prev,
@@ -437,10 +444,11 @@ export const apiClient = {
   },
 
   async updateTheme(input: UpdateThemeInput): Promise<{ ok: boolean; activeThemeId: string }> {
-    const res = await apiRequest<{ ok: boolean; activeThemeId: string }>("/api/v1/admin/theme", {
-      method: "PATCH",
-      body: JSON.stringify(input),
-    });
+    const res = await mutateJson<{ ok: boolean; activeThemeId: string }>(
+      "PATCH",
+      "/api/v1/admin/theme",
+      input,
+    );
     patchCache<AdminSettingsResponse>("/api/v1/admin/settings", (prev) => ({
       ...prev,
       activeThemeId: res.activeThemeId,
@@ -465,59 +473,42 @@ export const apiClient = {
 
   listAdminEntries(type?: EntryType, force = false): Promise<{ items: AdminEntryListItemDTO[] }> {
     const qs = type ? `?type=${type}` : "";
-    const key = `/api/v1/admin/entries${qs}`;
-    return cachedFetch(key, () => apiRequestWithMeta<{ items: AdminEntryListItemDTO[] }>(key), {
-      ttlMs: LIST_TTL_MS,
-      force,
-    });
+    return cachedGet(`/api/v1/admin/entries${qs}`, force);
   },
 
   getAdminEntry(id: number): Promise<AdminEntryDetailDTO> {
     return apiRequest<AdminEntryDetailDTO>(`/api/v1/admin/entries/${id}`);
   },
 
-  async createEntry(
-    input: UpsertEntryInput,
-  ): Promise<{ id: number; slug: string; cacheEpoch: number }> {
-    const res = await apiRequest<{ id: number; slug: string; cacheEpoch: number }>(
+  createEntry(input: UpsertEntryInput): Promise<{ id: number; slug: string; cacheEpoch: number }> {
+    return mutateJson("POST", "/api/v1/admin/entries", input, [
       "/api/v1/admin/entries",
-      {
-        method: "POST",
-        body: JSON.stringify(input),
-      },
-    );
-    invalidateCache("/api/v1/admin/entries");
-    invalidateCache("/api/v1/admin/analytics/overview");
-    invalidateCache("/api/v1/admin/media");
-    return res;
+      "/api/v1/admin/analytics/overview",
+      "/api/v1/admin/media",
+    ]);
   },
 
-  async updateEntry(
+  updateEntry(
     id: number,
     input: UpsertEntryInput,
   ): Promise<{ id: number; slug: string; cacheEpoch: number }> {
-    const res = await apiRequest<{ id: number; slug: string; cacheEpoch: number }>(
-      `/api/v1/admin/entries/${id}`,
-      {
-        method: "PUT",
-        body: JSON.stringify(input),
-      },
-    );
-    invalidateCache("/api/v1/admin/entries");
-    invalidateCache("/api/v1/admin/analytics/overview");
-    invalidateCache("/api/v1/admin/media");
-    return res;
+    return mutateJson("PUT", `/api/v1/admin/entries/${id}`, input, [
+      "/api/v1/admin/entries",
+      "/api/v1/admin/analytics/overview",
+      "/api/v1/admin/media",
+    ]);
   },
 
   async deleteEntry(id: number): Promise<{ ok: boolean }> {
-    const res = await apiRequest<{ ok: boolean }>(`/api/v1/admin/entries/${id}`, {
-      method: "DELETE",
-    });
+    const res = await mutateJson<{ ok: boolean }>(
+      "DELETE",
+      `/api/v1/admin/entries/${id}`,
+      undefined,
+      ["/api/v1/admin/analytics/overview", "/api/v1/admin/media"],
+    );
     patchCacheByPrefix<{ items: AdminEntryListItemDTO[] }>("/api/v1/admin/entries", (prev) => ({
       items: prev.items.filter((item) => item.id !== id),
     }));
-    invalidateCache("/api/v1/admin/analytics/overview");
-    invalidateCache("/api/v1/admin/media");
     return res;
   },
 
@@ -525,20 +516,17 @@ export const apiClient = {
     return apiRequest<{ items: StaleRenderItemDTO[] }>("/api/v1/admin/entries/stale-renders");
   },
 
-  async patchTranslationRender(
+  patchTranslationRender(
     entryId: number,
     locale: string,
     input: PatchTranslationRenderInput,
   ): Promise<{ ok: boolean }> {
-    const res = await apiRequest<{ ok: boolean }>(
+    return mutateJson(
+      "PATCH",
       `/api/v1/admin/entries/${entryId}/translations/${encodeURIComponent(locale)}/render`,
-      {
-        method: "PATCH",
-        body: JSON.stringify(input),
-      },
+      input,
+      ["/api/v1/admin/entries"],
     );
-    invalidateCache("/api/v1/admin/entries");
-    return res;
   },
 
   // Media
@@ -547,11 +535,7 @@ export const apiClient = {
   },
 
   listMedia(force = false): Promise<{ items: MediaAssetDTO[] }> {
-    return cachedFetch(
-      "/api/v1/admin/media",
-      () => apiRequestWithMeta<{ items: MediaAssetDTO[] }>("/api/v1/admin/media"),
-      { ttlMs: LIST_TTL_MS, force },
-    );
+    return cachedGet("/api/v1/admin/media", force);
   },
 
   async uploadMedia(file: File): Promise<{ item: MediaAssetDTO }> {
@@ -616,11 +600,7 @@ export const apiClient = {
   },
 
   getAnalyticsOverview(force = false): Promise<AnalyticsOverviewDTO> {
-    return cachedFetch(
-      "/api/v1/admin/analytics/overview",
-      () => apiRequestWithMeta<AnalyticsOverviewDTO>("/api/v1/admin/analytics/overview"),
-      { ttlMs: LIST_TTL_MS, force },
-    );
+    return cachedGet("/api/v1/admin/analytics/overview", force);
   },
 
   // Comments
@@ -631,11 +611,7 @@ export const apiClient = {
 
   listAdminComments(status?: CommentStatus, force = false): Promise<{ items: AdminCommentDTO[] }> {
     const qs = status ? `?status=${status}` : "";
-    const key = `/api/v1/admin/comments${qs}`;
-    return cachedFetch(key, () => apiRequestWithMeta<{ items: AdminCommentDTO[] }>(key), {
-      ttlMs: LIST_TTL_MS,
-      force,
-    });
+    return cachedGet(`/api/v1/admin/comments${qs}`, force);
   },
 
   async moderateComment(
@@ -687,45 +663,35 @@ export const apiClient = {
     offset = 0,
     force = false,
   ): Promise<{ items: MomentDTO[]; total: number }> {
-    const key = `/api/v1/moments?limit=${limit}&offset=${offset}`;
-    return cachedFetch(key, () => apiRequestWithMeta<{ items: MomentDTO[]; total: number }>(key), {
-      ttlMs: LIST_TTL_MS,
-      force,
-    });
+    return cachedGet(`/api/v1/moments?limit=${limit}&offset=${offset}`, force);
   },
 
   async createMoment(input: UpsertMomentInput): Promise<{ moment: MomentDTO }> {
-    const res = await apiRequest<{ moment: MomentDTO }>("/api/v1/moments", {
-      method: "POST",
-      body: JSON.stringify(input),
-    });
+    const res = await mutateJson<{ moment: MomentDTO }>("POST", "/api/v1/moments", input, [
+      "/api/v1/admin/media",
+    ]);
     patchCacheByPrefix<{ items: MomentDTO[]; total: number }>("/api/v1/moments", (prev) => ({
       items: [res.moment, ...prev.items],
       total: prev.total + 1,
     }));
-    invalidateCache("/api/v1/admin/media");
     return res;
   },
 
-  async updateMoment(id: number, input: UpsertMomentInput): Promise<{ ok: boolean }> {
-    const res = await apiRequest<{ ok: boolean }>(`/api/v1/moments/${id}`, {
-      method: "PATCH",
-      body: JSON.stringify(input),
-    });
-    invalidateCache("/api/v1/moments");
-    invalidateCache("/api/v1/admin/media");
-    return res;
+  updateMoment(id: number, input: UpsertMomentInput): Promise<{ ok: boolean }> {
+    return mutateJson("PATCH", `/api/v1/moments/${id}`, input, [
+      "/api/v1/moments",
+      "/api/v1/admin/media",
+    ]);
   },
 
   async deleteMoment(id: number): Promise<{ ok: boolean }> {
-    const res = await apiRequest<{ ok: boolean }>(`/api/v1/moments/${id}`, {
-      method: "DELETE",
-    });
+    const res = await mutateJson<{ ok: boolean }>("DELETE", `/api/v1/moments/${id}`, undefined, [
+      "/api/v1/admin/media",
+    ]);
     patchCacheByPrefix<{ items: MomentDTO[]; total: number }>("/api/v1/moments", (prev) => ({
       items: prev.items.filter((item) => item.id !== id),
       total: Math.max(0, prev.total - 1),
     }));
-    invalidateCache("/api/v1/admin/media");
     return res;
   },
 
@@ -735,78 +701,65 @@ export const apiClient = {
   },
 
   listAdminFriends(force = false): Promise<{ items: FriendDTO[] }> {
-    return cachedFetch(
-      "/api/v1/admin/friends",
-      () => apiRequestWithMeta<{ items: FriendDTO[] }>("/api/v1/admin/friends"),
-      { ttlMs: LIST_TTL_MS, force },
-    );
+    return cachedGet("/api/v1/admin/friends", force);
   },
 
   async createFriend(input: AdminFriendInput): Promise<{ friend: FriendDTO }> {
-    const res = await apiRequest<{ friend: FriendDTO }>("/api/v1/admin/friends", {
-      method: "POST",
-      body: JSON.stringify(input),
-    });
+    const res = await mutateJson<{ friend: FriendDTO }>("POST", "/api/v1/admin/friends", input, [
+      "/api/v1/admin/analytics/overview",
+      "/api/v1/admin/media",
+    ]);
     patchCache<{ items: FriendDTO[] }>("/api/v1/admin/friends", (prev) => ({
       items: [res.friend, ...prev.items],
     }));
-    invalidateCache("/api/v1/admin/analytics/overview");
-    invalidateCache("/api/v1/admin/media");
     return res;
   },
 
   async updateFriend(id: number, input: UpdateFriendInput): Promise<{ friend: FriendDTO }> {
-    const res = await apiRequest<{ friend: FriendDTO }>(`/api/v1/admin/friends/${id}`, {
-      method: "PATCH",
-      body: JSON.stringify(input),
-    });
+    const res = await mutateJson<{ friend: FriendDTO }>(
+      "PATCH",
+      `/api/v1/admin/friends/${id}`,
+      input,
+      ["/api/v1/admin/analytics/overview", "/api/v1/admin/media"],
+    );
     patchCache<{ items: FriendDTO[] }>("/api/v1/admin/friends", (prev) => ({
       items: prev.items.map((item) => (item.id === id ? res.friend : item)),
     }));
-    invalidateCache("/api/v1/admin/analytics/overview");
-    invalidateCache("/api/v1/admin/media");
     return res;
   },
 
   async deleteFriend(id: number): Promise<{ ok: boolean }> {
-    const res = await apiRequest<{ ok: boolean }>(`/api/v1/admin/friends/${id}`, {
-      method: "DELETE",
-    });
+    const res = await mutateJson<{ ok: boolean }>(
+      "DELETE",
+      `/api/v1/admin/friends/${id}`,
+      undefined,
+      ["/api/v1/admin/analytics/overview", "/api/v1/admin/media"],
+    );
     patchCache<{ items: FriendDTO[] }>("/api/v1/admin/friends", (prev) => ({
       items: prev.items.filter((item) => item.id !== id),
     }));
-    invalidateCache("/api/v1/admin/analytics/overview");
-    invalidateCache("/api/v1/admin/media");
     return res;
   },
 
-  async checkFriendsHealth(): Promise<{ checked: number }> {
-    const res = await apiRequest<{ checked: number }>("/api/v1/admin/friends/check-health", {
-      method: "POST",
-    });
-    invalidateCache("/api/v1/admin/friends");
-    return res;
+  checkFriendsHealth(): Promise<{ checked: number }> {
+    return mutateJson("POST", "/api/v1/admin/friends/check-health", undefined, [
+      "/api/v1/admin/friends",
+    ]);
   },
 
   // Importer
-  async importMarkdown(input: ImportMarkdownInput): Promise<ImportResultDTO> {
-    const res = await apiRequest<ImportResultDTO>("/api/v1/admin/import/markdown", {
-      method: "POST",
-      body: JSON.stringify(input),
-    });
-    invalidateCache("/api/v1/admin/entries");
-    invalidateCache("/api/v1/admin/analytics/overview");
-    return res;
+  importMarkdown(input: ImportMarkdownInput): Promise<ImportResultDTO> {
+    return mutateJson("POST", "/api/v1/admin/import/markdown", input, [
+      "/api/v1/admin/entries",
+      "/api/v1/admin/analytics/overview",
+    ]);
   },
 
-  async importWordPress(input: ImportWordPressInput): Promise<ImportResultDTO> {
-    const res = await apiRequest<ImportResultDTO>("/api/v1/admin/import/wordpress", {
-      method: "POST",
-      body: JSON.stringify(input),
-    });
-    invalidateCache("/api/v1/admin/entries");
-    invalidateCache("/api/v1/admin/analytics/overview");
-    return res;
+  importWordPress(input: ImportWordPressInput): Promise<ImportResultDTO> {
+    return mutateJson("POST", "/api/v1/admin/import/wordpress", input, [
+      "/api/v1/admin/entries",
+      "/api/v1/admin/analytics/overview",
+    ]);
   },
 
   exportBackupUrl: "/api/v1/admin/import/export",
@@ -851,5 +804,28 @@ export const apiClient = {
     invalidateCache("/api/v1/admin/media");
     invalidateCache("/api/v1/admin/analytics/overview");
     return res;
+  },
+
+  async getAnalyticsTimeseries(params: {
+    startAt: number;
+    endAt: number;
+    granularity: AnalyticsGranularity;
+    groupBy: AnalyticsGroupBy;
+  }): Promise<AnalyticsTimeseriesResponseDTO> {
+    const query = new URLSearchParams({
+      startAt: String(params.startAt),
+      endAt: String(params.endAt),
+      granularity: params.granularity,
+      groupBy: params.groupBy,
+    });
+    return apiRequest<AnalyticsTimeseriesResponseDTO>(
+      `/api/v1/plugins/analytics-insights/timeseries?${query.toString()}`,
+    );
+  },
+
+  async compactAnalyticsStorage(): Promise<AnalyticsCompactResponseDTO> {
+    return apiRequest<AnalyticsCompactResponseDTO>("/api/v1/plugins/analytics-insights/compact", {
+      method: "POST",
+    });
   },
 };

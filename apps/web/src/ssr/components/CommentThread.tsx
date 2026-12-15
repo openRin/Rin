@@ -1,4 +1,4 @@
-/** @jsxImportSource hono/jsx */
+/** @jsxImportSource @rin/theme-sdk */
 import type { CommentDTO } from "@rin/contracts/lite";
 import type { TranslateFn } from "@rin/i18n/async";
 import { Avatar, Badge, Column, Icon, Row, Surface, Text } from "@rin/theme-sdk";

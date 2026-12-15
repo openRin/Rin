@@ -1,9 +1,8 @@
-import type { PublicSiteConfig, SupportedLocale } from "@rin/contracts";
-import { createPublicCacheHeaders, DirectDataProvider, getReadSession } from "@rin/core";
-import { createDb } from "@rin/db";
+import type { EntrySummaryDTO, PublicSiteConfig, SupportedLocale } from "@rin/contracts";
+import { createPublicCacheHeaders, fetchPublishedEntriesBatchFast } from "@rin/core";
 import { buildLocalizedPath, normalizeLocaleTag } from "@rin/i18n";
-import type { Context, Hono } from "hono";
 import type { ServerEnv } from "../env.ts";
+import type { Router, RouterContext } from "../router.ts";
 
 function escapeXml(value: string): string {
   return value
@@ -18,46 +17,36 @@ function stripCdataEnd(value: string): string {
   return value.replace(/]]>/g, "]]]]><![CDATA[>");
 }
 
-async function resolveLocaleAndSite(
+async function loadFeedData(
   d1: D1Database,
   localeParam?: string,
 ): Promise<{
-  provider: DirectDataProvider;
   site: PublicSiteConfig;
   locale: SupportedLocale | null;
+  items: EntrySummaryDTO[];
 }> {
-  const provider = new DirectDataProvider(createDb(getReadSession(d1) as unknown as D1Database));
-  const site = await provider.getSiteContext();
-  if (!localeParam) {
-    return { provider, site, locale: site.i18n.defaultLocale };
+  const batch = await fetchPublishedEntriesBatchFast(d1, { type: "post" });
+  const site = batch.site;
+  let locale: SupportedLocale | null = site.i18n.defaultLocale;
+  if (localeParam) {
+    const normalized = normalizeLocaleTag(localeParam);
+    locale = normalized && site.i18n.enabledLocales.includes(normalized) ? normalized : null;
   }
-  const normalized = normalizeLocaleTag(localeParam);
-  if (!normalized || !site.i18n.enabledLocales.includes(normalized)) {
-    return { provider, site, locale: null };
+  if (!locale) {
+    return { site, locale: null, items: [] };
   }
-  return { provider, site, locale: normalized };
+  const { items } = batch.mapEntries(locale);
+  return { site, locale, items: items.slice(0, 30) };
 }
 
-export function registerFeedRoutes(app: Hono<ServerEnv>): void {
-  const handleRss = async (c: Context<ServerEnv>) => {
+export function registerFeedRoutes(app: Router<ServerEnv>): void {
+  const handleRss = async (c: RouterContext<ServerEnv>) => {
     const origin = new URL(c.req.url).origin;
-    const { provider, site, locale } = await resolveLocaleAndSite(
-      c.get("rawDb"),
-      c.req.param("locale"),
-    );
+    const { site, locale, items } = await loadFeedData(c.get("rawDb"), c.req.param("locale"));
     if (!locale) {
       return c.text("Not Found", 404);
     }
 
-    const { items } = await provider.listPublishedEntries(
-      {
-        locale,
-        type: "post",
-        limit: 30,
-        offset: 0,
-      },
-      site,
-    );
     const feedPath = buildLocalizedPath("/rss.xml", locale, site.i18n.defaultLocale);
     const homePath = buildLocalizedPath("/", locale, site.i18n.defaultLocale);
 
@@ -93,25 +82,13 @@ export function registerFeedRoutes(app: Hono<ServerEnv>): void {
     });
   };
 
-  const handleAtom = async (c: Context<ServerEnv>) => {
+  const handleAtom = async (c: RouterContext<ServerEnv>) => {
     const origin = new URL(c.req.url).origin;
-    const { provider, site, locale } = await resolveLocaleAndSite(
-      c.get("rawDb"),
-      c.req.param("locale"),
-    );
+    const { site, locale, items } = await loadFeedData(c.get("rawDb"), c.req.param("locale"));
     if (!locale) {
       return c.text("Not Found", 404);
     }
 
-    const { items } = await provider.listPublishedEntries(
-      {
-        locale,
-        type: "post",
-        limit: 30,
-        offset: 0,
-      },
-      site,
-    );
     const feedUrl = `${origin}${buildLocalizedPath("/atom.xml", locale, site.i18n.defaultLocale)}`;
     const homeUrl = `${origin}${buildLocalizedPath("/", locale, site.i18n.defaultLocale)}`;
     const latestUpdated = items[0]?.updatedAt ?? new Date().toISOString();
@@ -148,25 +125,13 @@ export function registerFeedRoutes(app: Hono<ServerEnv>): void {
     });
   };
 
-  const handleJsonFeed = async (c: Context<ServerEnv>) => {
+  const handleJsonFeed = async (c: RouterContext<ServerEnv>) => {
     const origin = new URL(c.req.url).origin;
-    const { provider, site, locale } = await resolveLocaleAndSite(
-      c.get("rawDb"),
-      c.req.param("locale"),
-    );
+    const { site, locale, items } = await loadFeedData(c.get("rawDb"), c.req.param("locale"));
     if (!locale) {
       return c.text("Not Found", 404);
     }
 
-    const { items } = await provider.listPublishedEntries(
-      {
-        locale,
-        type: "post",
-        limit: 30,
-        offset: 0,
-      },
-      site,
-    );
     const feedUrl = `${origin}${buildLocalizedPath("/feed.json", locale, site.i18n.defaultLocale)}`;
     const homeUrl = `${origin}${buildLocalizedPath("/", locale, site.i18n.defaultLocale)}`;
 
@@ -198,9 +163,6 @@ export function registerFeedRoutes(app: Hono<ServerEnv>): void {
       ...createPublicCacheHeaders({ maxAge: 300, sMaxAge: 600, cacheEpoch: site.cacheEpoch }),
     });
   };
-
-  // Ensure DB import tree-shakes cleanly if unused directly
-  void createDb;
 
   app.get("/rss.xml", (c) => handleRss(c));
   app.get("/:locale/rss.xml", (c) => handleRss(c));

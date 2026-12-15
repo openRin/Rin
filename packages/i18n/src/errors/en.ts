@@ -102,6 +102,7 @@ export const EN_SERVER_ERRORS = {
 
   "analytics.invalidEntryId": "Invalid entryId",
   "analytics.invalidVisitPayload": "Invalid visit payload",
+  "analytics.invalidTimeRange": "Invalid analytics time range",
 
   "turnstile.required": "Please complete the Turnstile verification",
   "turnstile.unavailable": "Turnstile verification service unavailable",

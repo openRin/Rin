@@ -1,25 +1,24 @@
-import { vValidator } from "@hono/valibot-validator";
 import {
   type EntryStatus,
   type EntryType,
   ImportMarkdownSchema,
   type ImportResultDTO,
   ImportWordPressSchema,
+  type InferOutput,
   SUPPORTED_LOCALES,
   type SupportedLocale,
 } from "@rin/contracts";
-import { bumpCacheEpoch, DirectDataProvider, readSetting, SETTING_KEYS } from "@rin/core";
+import { bumpCacheEpoch, fetchSiteContextFast, readSetting, SETTING_KEYS } from "@rin/core";
 import {
-  comments,
-  entries,
-  entryTags,
-  entryTranslations,
-  friends,
-  mediaAssets,
-  moments,
+  findMany,
+  findOne,
+  insertRow,
+  prepInsert,
+  queryAll,
   type RinDatabase,
-  tags,
-  users,
+  sql,
+  type TableRow,
+  updateRow,
 } from "@rin/db";
 import {
   detectFeatures,
@@ -29,8 +28,6 @@ import {
   renderMarkdownEdgeFallback,
   sanitizeRenderedHtml,
 } from "@rin/markdown/edge";
-import { asc, eq, inArray } from "drizzle-orm";
-import { Hono } from "hono";
 import {
   buildRinArchiveZip,
   extractImageUrlsFromText,
@@ -41,12 +38,20 @@ import {
   rewriteImageUrls,
 } from "../archive.ts";
 import type { ServerEnv } from "../env.ts";
-import { AppError, validationErrorResponse } from "../errors.ts";
+import { AppError, validateJson } from "../errors.ts";
 import { syncEntryFts } from "../fts.ts";
 import { requirePermission } from "../middleware/auth.ts";
 import { requireFeature } from "../middleware/feature.ts";
+import { Router } from "../router.ts";
 import { resolveR2Bucket, signAndFetchS3 } from "../storage.ts";
 import type { StoredStorageConfig } from "./admin-settings.ts";
+import {
+  extractWxrTags,
+  extractXmlTag,
+  parseMarkdownFrontmatter,
+  slugify,
+  toIsoDate,
+} from "./importer-parsers.ts";
 
 function parseBoolField(val: unknown, fallback = true): boolean {
   if (val === "false" || val === "0") return false;
@@ -101,116 +106,32 @@ function collectArchiveNeededImages(
   return needed;
 }
 
-function slugify(raw: string, fallbackPrefix = "imported"): string {
-  const clean = raw
-    .trim()
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}-]+/gu, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "");
-  return clean || `${fallbackPrefix}-${Date.now()}`;
-}
-
-function unquoteYaml(val: string): string {
-  const trimmed = val.trim();
-  if (
-    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'"))
-  ) {
-    return trimmed.slice(1, -1);
-  }
-  return trimmed;
-}
-
-interface ParsedMarkdownFrontmatter {
-  title?: string;
-  slug?: string;
-  summary?: string;
-  date?: string;
-  status?: EntryStatus;
-  type?: EntryType;
-  coverImage?: string;
-  tags: string[];
-  body: string;
-}
-
-function parseMarkdownFrontmatter(raw: string): ParsedMarkdownFrontmatter {
-  const normalized = raw.replace(/\r\n/g, "\n");
-  if (!normalized.startsWith("---\n")) {
-    return { tags: [], body: normalized };
-  }
-
-  const endIdx = normalized.indexOf("\n---\n", 4);
-  if (endIdx < 0) {
-    return { tags: [], body: normalized };
-  }
-
-  const header = normalized.slice(4, endIdx);
-  const body = normalized.slice(endIdx + 5).trimStart();
-  const result: ParsedMarkdownFrontmatter = { tags: [], body };
-
-  let readingTagList = false;
-  for (const line of header.split("\n")) {
-    if (readingTagList && /^\s*-\s+/.test(line)) {
-      result.tags.push(unquoteYaml(line.replace(/^\s*-\s+/, "")));
-      continue;
-    }
-    readingTagList = false;
-
-    const colonIdx = line.indexOf(":");
-    if (colonIdx <= 0) continue;
-    const key = line.slice(0, colonIdx).trim().toLowerCase();
-    const rawVal = line.slice(colonIdx + 1).trim();
-
-    if (key === "tags") {
-      if (!rawVal) {
-        readingTagList = true;
-      } else if (rawVal.startsWith("[") && rawVal.endsWith("]")) {
-        for (const part of rawVal.slice(1, -1).split(",")) {
-          const item = unquoteYaml(part);
-          if (item) result.tags.push(item);
-        }
-      } else {
-        for (const part of rawVal.split(",")) {
-          const item = unquoteYaml(part);
-          if (item) result.tags.push(item);
-        }
-      }
-      continue;
-    }
-
-    const val = unquoteYaml(rawVal);
-    if (key === "title") result.title = val;
-    else if (key === "slug") result.slug = val;
-    else if (key === "summary" || key === "description" || key === "excerpt") result.summary = val;
-    else if (key === "date" || key === "published" || key === "publishedat") result.date = val;
-    else if (key === "cover" || key === "coverimage" || key === "avatar") result.coverImage = val;
-    else if (key === "status" && (val === "draft" || val === "published" || val === "archived")) {
-      result.status = val;
-    } else if (key === "type" && (val === "post" || val === "page")) {
-      result.type = val;
-    }
-  }
-
-  return result;
-}
-
 async function syncTags(db: RinDatabase, entryId: number, rawTags: readonly string[]) {
   const unique = [...new Set(rawTags.map((t) => t.trim()).filter(Boolean))];
+  const nowIso = new Date().toISOString();
   for (const name of unique) {
     const tagSlug = slugify(name, "tag");
-    let tagRow = (await db.select().from(tags).where(eq(tags.slug, tagSlug)).limit(1))[0];
+    let tagRow = await findOne(db, "tags", { slug: tagSlug });
     if (!tagRow) {
-      const inserted = await db
-        .insert(tags)
-        .values({ slug: tagSlug, name })
-        .onConflictDoNothing()
-        .returning();
-      tagRow =
-        inserted[0] ?? (await db.select().from(tags).where(eq(tags.slug, tagSlug)).limit(1))[0];
+      await db.batch([
+        prepInsert(
+          db,
+          "tags",
+          { slug: tagSlug, name, created_at: nowIso },
+          { onConflict: "DO NOTHING" },
+        ),
+      ]);
+      tagRow = await findOne(db, "tags", { slug: tagSlug });
     }
     if (tagRow) {
-      await db.insert(entryTags).values({ entryId, tagId: tagRow.id }).onConflictDoNothing();
+      await db.batch([
+        prepInsert(
+          db,
+          "entry_tags",
+          { entry_id: entryId, tag_id: tagRow.id, created_at: nowIso },
+          { onConflict: "DO NOTHING" },
+        ),
+      ]);
     }
   }
 }
@@ -231,12 +152,8 @@ async function insertImportedEntry(params: {
   coverImage: string | null;
   tags: string[];
 }): Promise<"imported" | "skipped"> {
-  const existing = await params.db
-    .select({ id: entries.id })
-    .from(entries)
-    .where(eq(entries.slug, params.slug))
-    .limit(1);
-  if (existing[0]) {
+  const existing = await findOne(params.db, "entries", { slug: params.slug });
+  if (existing) {
     return "skipped";
   }
 
@@ -257,42 +174,34 @@ async function insertImportedEntry(params: {
       })()
     : renderMarkdownEdgeFallback(params.contentMd);
 
-  const inserted = await params.db
-    .insert(entries)
-    .values({
-      slug: params.slug,
-      type: params.type,
-      status: params.status,
-      authorId: params.authorId,
-      coverImage: params.coverImage,
-      pinned: false,
-      listed: true,
-      publishedAt:
-        params.status === "published" ? (params.publishedAt ?? nowIso) : params.publishedAt,
-      createdAt: params.publishedAt ?? nowIso,
-      updatedAt: nowIso,
-    })
-    .returning();
+  const entryRow = await insertRow(params.db, "entries", {
+    slug: params.slug,
+    type: params.type,
+    status: params.status,
+    author_id: params.authorId,
+    cover_image: params.coverImage,
+    pinned: 0,
+    listed: 1,
+    published_at:
+      params.status === "published" ? (params.publishedAt ?? nowIso) : params.publishedAt,
+    created_at: params.publishedAt ?? nowIso,
+    updated_at: nowIso,
+  });
 
-  const entryRow = inserted[0];
-  if (!entryRow) {
-    return "skipped";
-  }
-
-  await params.db.insert(entryTranslations).values({
-    entryId: entryRow.id,
+  await insertRow(params.db, "entry_translations", {
+    entry_id: entryRow.id,
     locale: params.locale,
     title: params.title,
     summary: params.summary || compiled.plainText.slice(0, 160),
-    aiSummary: null,
-    contentMd: params.contentMd,
-    renderedHtml: compiled.renderedHtml,
-    tocJson: JSON.stringify(compiled.toc),
-    featuresJson: JSON.stringify(compiled.features),
-    renderVersion: compiled.renderVersion,
-    renderMode: compiled.renderMode,
-    plainText: compiled.plainText,
-    updatedAt: nowIso,
+    ai_summary: null,
+    content_md: params.contentMd,
+    rendered_html: compiled.renderedHtml,
+    toc_json: JSON.stringify(compiled.toc),
+    features_json: JSON.stringify(compiled.features),
+    render_version: compiled.renderVersion,
+    render_mode: compiled.renderMode,
+    plain_text: compiled.plainText,
+    updated_at: nowIso,
   });
 
   await syncTags(params.db, entryRow.id, params.tags);
@@ -308,58 +217,19 @@ async function insertImportedEntry(params: {
   return "imported";
 }
 
-function unwrapCdata(raw: string): string {
-  return raw
-    .replace(/^<!\[CDATA\[/, "")
-    .replace(/\]\]>$/, "")
-    .trim();
-}
-
-function extractXmlTag(block: string, tagName: string): string {
-  const escaped = tagName.replace(/:/g, "\\:");
-  const re = new RegExp(`<${escaped}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${escaped}>`, "i");
-  const match = block.match(re);
-  return match?.[1] ? unwrapCdata(match[1]) : "";
-}
-
-function extractWxrTags(block: string): string[] {
-  const results: string[] = [];
-  const re = /<category[^>]*domain="post_tag"[^>]*>([\s\S]*?)<\/category>/gi;
-  let match = re.exec(block);
-  while (match) {
-    if (match[1]) {
-      const name = unwrapCdata(match[1]);
-      if (name) results.push(name);
-    }
-    match = re.exec(block);
-  }
-  return results;
-}
-
-function toIsoDate(raw: string): string | null {
-  if (!raw || raw.startsWith("0000-00-00")) return null;
-  const normalized = raw.includes("T") ? raw : `${raw.replace(" ", "T")}Z`;
-  const parsed = new Date(normalized);
-  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
-}
-
 export function createImporterRoutes() {
-  const app = new Hono<ServerEnv>();
+  const app = new Router<ServerEnv>();
   app.use("*", requirePermission("site:manage"));
   app.use("*", requireFeature("importer"));
 
   app.post(
     "/markdown",
-    vValidator("json", ImportMarkdownSchema, (result, c) => {
-      if (!result.success) {
-        return validationErrorResponse(c, "importer.invalidMarkdownPayload", result.issues);
-      }
-    }),
+    validateJson(ImportMarkdownSchema, "importer.invalidMarkdownPayload"),
     async (c) => {
       const user = c.get("user")!;
       const db = c.get("db");
-      const site = await new DirectDataProvider(db).getSiteContext();
-      const input = c.req.valid("json");
+      const site = await fetchSiteContextFast(db);
+      const input = c.req.valid<InferOutput<typeof ImportMarkdownSchema>>("json");
 
       const stats: ImportResultDTO = {
         importedEntries: 0,
@@ -412,16 +282,12 @@ export function createImporterRoutes() {
 
   app.post(
     "/wordpress",
-    vValidator("json", ImportWordPressSchema, (result, c) => {
-      if (!result.success) {
-        return validationErrorResponse(c, "importer.invalidWordPressPayload", result.issues);
-      }
-    }),
+    validateJson(ImportWordPressSchema, "importer.invalidWordPressPayload"),
     async (c) => {
       const user = c.get("user")!;
       const db = c.get("db");
-      const site = await new DirectDataProvider(db).getSiteContext();
-      const input = c.req.valid("json");
+      const site = await fetchSiteContextFast(db);
+      const input = c.req.valid<InferOutput<typeof ImportWordPressSchema>>("json");
       const locale = input.locale ?? site.i18n.defaultLocale;
 
       const stats: ImportResultDTO = {
@@ -505,7 +371,7 @@ export function createImporterRoutes() {
       throw new AppError("VALIDATION_ERROR", 400, "importer.selectContentType");
     }
 
-    const site = await new DirectDataProvider(db).getSiteContext();
+    const site = await fetchSiteContextFast(db);
     const locale: SupportedLocale =
       rawLocale && SUPPORTED_LOCALES.includes(rawLocale as SupportedLocale)
         ? (rawLocale as SupportedLocale)
@@ -541,15 +407,10 @@ export function createImporterRoutes() {
     const r2 = resolveR2Bucket(c.env);
 
     if (imagesToProcess.length > 0) {
-      const existingMediaRows = await db
-        .select({ url: mediaAssets.url })
-        .from(mediaAssets)
-        .where(
-          inArray(
-            mediaAssets.url,
-            imagesToProcess.map((i) => i.originalUrl),
-          ),
-        );
+      const existingMediaRows = await queryAll<{ url: string }>(
+        db,
+        sql`SELECT url FROM media_assets WHERE url IN ${sql.in(imagesToProcess.map((i) => i.originalUrl))}`,
+      );
       const existingMediaUrls = new Set(existingMediaRows.map((m) => m.url));
 
       const s3Cfg = r2
@@ -606,13 +467,14 @@ export function createImporterRoutes() {
               backend = "s3";
             }
 
-            await db.insert(mediaAssets).values({
+            await insertRow(db, "media_assets", {
               key,
               url: newUrl,
-              mimeType: img.mimeType || "image/png",
-              sizeBytes: bytes.byteLength,
-              storageBackend: backend,
-              uploaderId: user.id,
+              mime_type: img.mimeType || "image/png",
+              size_bytes: bytes.byteLength,
+              storage_backend: backend,
+              uploader_id: user.id,
+              created_at: new Date().toISOString(),
             });
             existingMediaUrls.add(img.originalUrl);
             urlRewriteMap.set(img.originalUrl, newUrl);
@@ -638,13 +500,9 @@ export function createImporterRoutes() {
             `feed-${i + 1}`;
           const slug = slugify(rawSlug, "rin");
 
-          const existing = await db
-            .select({ id: entries.id })
-            .from(entries)
-            .where(eq(entries.slug, slug))
-            .limit(1);
-          if (existing[0]) {
-            if (typeof f.id === "number") feedIdToEntryId.set(f.id, existing[0].id);
+          const existing = await findOne(db, "entries", { slug });
+          if (existing) {
+            if (typeof f.id === "number") feedIdToEntryId.set(f.id, existing.id);
             if (includeEntries) stats.skipped += 1;
             continue;
           }
@@ -665,26 +523,18 @@ export function createImporterRoutes() {
 
           const entryType: EntryType =
             f.type === "page" || f.type === "post" ? f.type : listed ? "post" : "page";
-          const inserted = await db
-            .insert(entries)
-            .values({
-              slug,
-              type: entryType,
-              status,
-              authorId: user.id,
-              coverImage,
-              pinned,
-              listed,
-              publishedAt,
-              createdAt,
-              updatedAt: (f.updatedAt ? toIsoDate(f.updatedAt) : null) ?? nowIso,
-            })
-            .returning();
-          const entryRow = inserted[0];
-          if (!entryRow) {
-            stats.skipped += 1;
-            continue;
-          }
+          const entryRow = await insertRow(db, "entries", {
+            slug,
+            type: entryType,
+            status,
+            author_id: user.id,
+            cover_image: coverImage,
+            pinned: pinned ? 1 : 0,
+            listed: listed ? 1 : 0,
+            published_at: publishedAt,
+            created_at: createdAt,
+            updated_at: (f.updatedAt ? toIsoDate(f.updatedAt) : null) ?? nowIso,
+          });
 
           const trList =
             Array.isArray(f.translations) && f.translations.length > 0
@@ -715,21 +565,21 @@ export function createImporterRoutes() {
               ? tr.locale
               : locale;
             const summary = (tr.summary ?? "").trim() || compiled.plainText.slice(0, 160);
-            await db.insert(entryTranslations).values({
-              entryId: entryRow.id,
+            await insertRow(db, "entry_translations", {
+              entry_id: entryRow.id,
               locale: trLocale,
               title: tr.title || slug,
               summary,
-              aiSummary: tr.aiSummary ?? null,
-              contentMd: rewrittenMd,
-              renderedHtml: compiled.renderedHtml,
-              tocJson: JSON.stringify(compiled.toc),
-              featuresJson: JSON.stringify(compiled.features),
-              renderVersion: compiled.renderVersion,
-              renderMode: compiled.renderMode,
-              plainText: compiled.plainText,
-              sortOrder,
-              updatedAt: nowIso,
+              ai_summary: tr.aiSummary ?? null,
+              content_md: rewrittenMd,
+              rendered_html: compiled.renderedHtml,
+              toc_json: JSON.stringify(compiled.toc),
+              features_json: JSON.stringify(compiled.features),
+              render_version: compiled.renderVersion,
+              render_mode: compiled.renderMode,
+              plain_text: compiled.plainText,
+              sort_order: sortOrder,
+              updated_at: nowIso,
             });
             ftsPayload.push({
               locale: trLocale,
@@ -756,9 +606,12 @@ export function createImporterRoutes() {
     }
 
     if (includeFriends && archive.friends.length > 0) {
-      const existingFriendRows = await db.select({ siteUrl: friends.siteUrl }).from(friends);
+      const existingFriendRows = await queryAll<{ site_url: string }>(
+        db,
+        sql`SELECT site_url FROM friends`,
+      );
       const existingFriendUrls = new Set(
-        existingFriendRows.map((fr) => normalizeSiteUrl(fr.siteUrl)),
+        existingFriendRows.map((fr) => normalizeSiteUrl(fr.site_url)),
       );
 
       for (const fr of archive.friends) {
@@ -780,15 +633,18 @@ export function createImporterRoutes() {
           }
           const friendStatus =
             fr.status ?? (Number(fr.accepted ?? 1) === 1 ? "approved" : "pending");
-          await db.insert(friends).values({
+          const nowIso = new Date().toISOString();
+          await insertRow(db, "friends", {
             name,
             description: typeof fr.desc === "string" ? fr.desc : "",
-            avatarUrl,
-            siteUrl,
-            rssUrl: typeof fr.rssUrl === "string" ? fr.rssUrl : null,
+            avatar_url: avatarUrl,
+            site_url: siteUrl,
+            rss_url: typeof fr.rssUrl === "string" ? fr.rssUrl : null,
             status: friendStatus,
-            healthStatus: "unknown",
-            sortOrder: Number(fr.sortOrder ?? 0) || 0,
+            health_status: "unknown",
+            sort_order: Number(fr.sortOrder ?? 0) || 0,
+            created_at: nowIso,
+            updated_at: nowIso,
           });
           existingFriendUrls.add(normUrl);
           stats.importedFriends += 1;
@@ -799,13 +655,14 @@ export function createImporterRoutes() {
     }
 
     if (includeMoments && archive.moments.length > 0) {
-      const existingMomentRows = await db
-        .select({ contentMd: moments.contentMd, createdAt: moments.createdAt })
-        .from(moments);
-      const existingMomentKeys = new Set(
-        existingMomentRows.map((m) => `${m.contentMd.trim()}\0${normalizeTs(m.createdAt)}`),
+      const existingMomentRows = await queryAll<{ content_md: string; created_at: string }>(
+        db,
+        sql`SELECT content_md, created_at FROM moments`,
       );
-      const existingMomentContents = new Set(existingMomentRows.map((m) => m.contentMd.trim()));
+      const existingMomentKeys = new Set(
+        existingMomentRows.map((m) => `${m.content_md.trim()}\0${normalizeTs(m.created_at)}`),
+      );
+      const existingMomentContents = new Set(existingMomentRows.map((m) => m.content_md.trim()));
 
       for (const m of archive.moments) {
         try {
@@ -842,13 +699,15 @@ export function createImporterRoutes() {
               }
             }
           }
-          await db.insert(moments).values({
-            authorId: user.id,
-            contentMd: rewrittenContent,
-            renderedHtml: compiled.renderedHtml,
-            mediaJson: JSON.stringify(mediaUrls),
-            translationsJson: JSON.stringify(translationsMap),
-            createdAt: createdAtIso ?? undefined,
+          const nowIso = new Date().toISOString();
+          await insertRow(db, "moments", {
+            author_id: user.id,
+            content_md: rewrittenContent,
+            rendered_html: compiled.renderedHtml,
+            media_json: JSON.stringify(mediaUrls),
+            translations_json: JSON.stringify(translationsMap),
+            created_at: createdAtIso ?? nowIso,
+            updated_at: nowIso,
           });
           existingMomentKeys.add(momentKey);
           existingMomentContents.add(rewrittenContent.trim());
@@ -860,32 +719,35 @@ export function createImporterRoutes() {
     }
 
     if (includeComments && archive.comments.length > 0) {
-      const allUsers = await db
-        .select({ id: users.id, username: users.username, displayName: users.displayName })
-        .from(users);
+      const allUsers = await queryAll<{ id: number; username: string; display_name: string }>(
+        db,
+        sql`SELECT id, username, display_name FROM users`,
+      );
       const userByUsername = new Map(allUsers.map((u) => [u.username, u]));
-      const userDisplayById = new Map(allUsers.map((u) => [u.id, u.displayName]));
+      const userDisplayById = new Map(allUsers.map((u) => [u.id, u.display_name]));
 
       const targetEntryIds = [...new Set(feedIdToEntryId.values())];
       const existingCommentsByKey = new Map<string, number>();
       if (targetEntryIds.length > 0) {
-        const existingCommentRows = await db
-          .select({
-            id: comments.id,
-            entryId: comments.entryId,
-            userId: comments.userId,
-            guestName: comments.guestName,
-            content: comments.content,
-            createdAt: comments.createdAt,
-          })
-          .from(comments)
-          .where(inArray(comments.entryId, targetEntryIds));
+        const existingCommentRows = await queryAll<{
+          id: number;
+          entry_id: number;
+          user_id: number | null;
+          guest_name: string;
+          content: string;
+          created_at: string;
+        }>(
+          db,
+          sql`SELECT id, entry_id, user_id, guest_name, content, created_at FROM comments WHERE entry_id IN ${sql.in(targetEntryIds)}`,
+        );
         for (const row of existingCommentRows) {
-          const tsKey = `${row.entryId}\0${row.content.trim()}\0${normalizeTs(row.createdAt)}`;
+          const tsKey = `${row.entry_id}\0${row.content.trim()}\0${normalizeTs(row.created_at)}`;
           existingCommentsByKey.set(tsKey, row.id);
           const authorName =
-            (row.userId ? userDisplayById.get(row.userId) : undefined) || row.guestName || "Guest";
-          const fallbackKey = `${row.entryId}\0${row.content.trim()}\0${authorName.trim().toLowerCase()}`;
+            (row.user_id ? userDisplayById.get(row.user_id) : undefined) ||
+            row.guest_name ||
+            "Guest";
+          const fallbackKey = `${row.entry_id}\0${row.content.trim()}\0${authorName.trim().toLowerCase()}`;
           if (!existingCommentsByKey.has(fallbackKey)) {
             existingCommentsByKey.set(fallbackKey, row.id);
           }
@@ -940,22 +802,21 @@ export function createImporterRoutes() {
           const commentStatus: "pending" | "approved" | "rejected" =
             rawStatus ?? (Number(cm.approved ?? 1) === 1 ? "approved" : "pending");
 
-          const insertedRows = await db
-            .insert(comments)
-            .values({
-              entryId: targetEntryId,
-              userId: matchedUser?.id ?? null,
-              parentId: resolvedParentId,
-              guestName: matchedUser ? "" : guestNameRaw,
-              guestEmail: typeof cm.guestEmail === "string" ? cm.guestEmail : "",
-              guestWebsite: typeof cm.guestWebsite === "string" ? cm.guestWebsite : "",
-              content,
-              status: commentStatus,
-              createdAt: createdAtIso ?? undefined,
-            })
-            .returning({ id: comments.id });
+          const nowIso = new Date().toISOString();
+          const inserted = await insertRow(db, "comments", {
+            entry_id: targetEntryId,
+            user_id: matchedUser?.id ?? null,
+            parent_id: resolvedParentId,
+            guest_name: matchedUser ? "" : guestNameRaw,
+            guest_email: typeof cm.guestEmail === "string" ? cm.guestEmail : "",
+            guest_website: typeof cm.guestWebsite === "string" ? cm.guestWebsite : "",
+            content,
+            status: commentStatus,
+            created_at: createdAtIso ?? nowIso,
+            updated_at: nowIso,
+          });
 
-          const insertedId = insertedRows[0]?.id;
+          const insertedId = inserted.id;
           if (insertedId) {
             if (typeof cm.id === "number") {
               oldCommentIdToNewId.set(cm.id, insertedId);
@@ -975,10 +836,7 @@ export function createImporterRoutes() {
       for (const item of deferredParents) {
         const resolvedParentId = oldCommentIdToNewId.get(item.oldParentId);
         if (resolvedParentId && resolvedParentId !== item.newId) {
-          await db
-            .update(comments)
-            .set({ parentId: resolvedParentId })
-            .where(eq(comments.id, item.newId));
+          await updateRow(db, "comments", { parent_id: resolvedParentId }, { id: item.newId });
         }
       }
     }
@@ -991,86 +849,84 @@ export function createImporterRoutes() {
     const db = c.get("db");
     const [entryRows, trRows, tagJoinRows, momentRows, commentRows, friendRows, userRows] =
       await Promise.all([
-        db.select().from(entries).orderBy(asc(entries.id)),
-        db
-          .select()
-          .from(entryTranslations)
-          .orderBy(asc(entryTranslations.sortOrder), asc(entryTranslations.id)),
-        db
-          .select({ entryId: entryTags.entryId, name: tags.name })
-          .from(entryTags)
-          .innerJoin(tags, eq(entryTags.tagId, tags.id)),
-        db.select().from(moments).orderBy(asc(moments.id)),
-        db.select().from(comments).orderBy(asc(comments.id)),
-        db.select().from(friends).orderBy(asc(friends.sortOrder), asc(friends.id)),
-        db
-          .select({ id: users.id, username: users.username, displayName: users.displayName })
-          .from(users),
+        findMany(db, "entries", { orderBy: "id ASC" }),
+        findMany(db, "entry_translations", { orderBy: "sort_order ASC, id ASC" }),
+        queryAll<{ entry_id: number; name: string }>(
+          db,
+          sql`SELECT et.entry_id, t.name FROM entry_tags et INNER JOIN tags t ON et.tag_id = t.id`,
+        ),
+        findMany(db, "moments", { orderBy: "id ASC" }),
+        findMany(db, "comments", { orderBy: "id ASC" }),
+        findMany(db, "friends", { orderBy: "sort_order ASC, id ASC" }),
+        queryAll<{ id: number; username: string; display_name: string }>(
+          db,
+          sql`SELECT id, username, display_name FROM users`,
+        ),
       ]);
     const userById = new Map(userRows.map((u) => [u.id, u]));
 
     const trByEntry = new Map<number, typeof trRows>();
     for (const tr of trRows) {
-      const list = trByEntry.get(tr.entryId) ?? [];
+      const list = trByEntry.get(tr.entry_id) ?? [];
       list.push(tr);
-      trByEntry.set(tr.entryId, list);
+      trByEntry.set(tr.entry_id, list);
     }
 
     const tagsByEntry = new Map<number, string[]>();
     for (const row of tagJoinRows) {
-      const list = tagsByEntry.get(row.entryId) ?? [];
+      const list = tagsByEntry.get(row.entry_id) ?? [];
       list.push(row.name);
-      tagsByEntry.set(row.entryId, list);
+      tagsByEntry.set(row.entry_id, list);
     }
 
     const imageUrls = new Set<string>();
     const exportFeeds: RinArchiveFeed[] = entryRows.map((e) => {
       const eTrs = trByEntry.get(e.id) ?? [];
       const primary = eTrs[0];
-      if (e.coverImage) imageUrls.add(e.coverImage);
+      if (e.cover_image) imageUrls.add(e.cover_image);
       for (const tr of eTrs) {
-        for (const u of extractImageUrlsFromText(tr.contentMd)) imageUrls.add(u);
+        for (const u of extractImageUrlsFromText(tr.content_md)) imageUrls.add(u);
       }
       return {
         id: e.id,
-        type: e.type,
+        type: e.type as EntryType,
         alias: e.slug,
         slug: e.slug,
         title: primary?.title ?? e.slug,
         summary: primary?.summary ?? "",
-        aiSummary: primary?.aiSummary ?? null,
-        content: primary?.contentMd ?? "",
-        listed: e.listed,
+        aiSummary: primary?.ai_summary ?? null,
+        content: primary?.content_md ?? "",
+        listed: Boolean(e.listed),
         draft: e.status === "draft",
-        status: e.status,
-        pinned: e.pinned,
-        coverImage: e.coverImage,
+        status: e.status as EntryStatus,
+        pinned: Boolean(e.pinned),
+        coverImage: e.cover_image,
         tags: tagsByEntry.get(e.id) ?? [],
         translations: eTrs.map((tr) => ({
           locale: tr.locale,
           title: tr.title,
           summary: tr.summary,
-          aiSummary: tr.aiSummary,
-          contentMd: tr.contentMd,
+          aiSummary: tr.ai_summary,
+          contentMd: tr.content_md,
         })),
-        createdAt: e.createdAt,
-        updatedAt: e.updatedAt,
-        publishedAt: e.publishedAt,
+        createdAt: e.created_at,
+        updatedAt: e.updated_at,
+        publishedAt: e.published_at,
       };
     });
 
     const exportMoments = momentRows.map((m) => {
-      for (const u of extractImageUrlsFromText(m.contentMd)) imageUrls.add(u);
+      for (const u of extractImageUrlsFromText(m.content_md)) imageUrls.add(u);
       let mediaUrls: string[] = [];
       try {
-        mediaUrls = JSON.parse(m.mediaJson) as string[];
+        mediaUrls = JSON.parse(m.media_json) as string[];
       } catch {
         mediaUrls = [];
       }
       for (const u of mediaUrls) imageUrls.add(u);
       let translations: Record<string, { contentMd: string }> | undefined;
       try {
-        const parsed = JSON.parse(m.translationsJson) as Record<string, { contentMd?: string }>;
+        const parsed = JSON.parse(m.translations_json) as Record<string, { contentMd?: string }>;
         if (parsed && typeof parsed === "object" && Object.keys(parsed).length > 0) {
           translations = {};
           for (const [loc, val] of Object.entries(parsed)) {
@@ -1085,45 +941,45 @@ export function createImporterRoutes() {
       }
       return {
         id: m.id,
-        content: m.contentMd,
+        content: m.content_md,
         ...(translations ? { translations } : {}),
         mediaUrls,
-        createdAt: m.createdAt,
-        updatedAt: m.updatedAt,
+        createdAt: m.created_at,
+        updatedAt: m.updated_at,
       };
     });
 
     const exportFriends = friendRows.map((fr) => {
-      if (fr.avatarUrl) imageUrls.add(fr.avatarUrl);
+      if (fr.avatar_url) imageUrls.add(fr.avatar_url);
       return {
         id: fr.id,
         name: fr.name,
         desc: fr.description,
-        avatar: fr.avatarUrl,
-        url: fr.siteUrl,
-        rssUrl: fr.rssUrl,
+        avatar: fr.avatar_url,
+        url: fr.site_url,
+        rssUrl: fr.rss_url,
         accepted: fr.status === "approved",
-        status: fr.status,
-        health: fr.healthStatus,
-        sortOrder: fr.sortOrder,
-        createdAt: fr.createdAt,
+        status: fr.status as "approved" | "pending" | "rejected",
+        health: fr.health_status,
+        sortOrder: fr.sort_order,
+        createdAt: fr.created_at,
       };
     });
 
     const exportComments = commentRows.map((cm) => {
-      const commentAuthor = cm.userId ? userById.get(cm.userId) : undefined;
+      const commentAuthor = cm.user_id ? userById.get(cm.user_id) : undefined;
       return {
         id: cm.id,
-        feedId: cm.entryId,
-        parentId: cm.parentId,
+        feedId: cm.entry_id,
+        parentId: cm.parent_id,
         authorUsername: commentAuthor?.username ?? null,
         content: cm.content,
-        guestName: cm.guestName || commentAuthor?.displayName || "",
-        guestEmail: cm.guestEmail,
-        guestWebsite: cm.guestWebsite,
+        guestName: cm.guest_name || commentAuthor?.display_name || "",
+        guestEmail: cm.guest_email,
+        guestWebsite: cm.guest_website,
         approved: cm.status === "approved",
-        status: cm.status,
-        createdAt: cm.createdAt,
+        status: cm.status as "approved" | "pending" | "rejected",
+        createdAt: cm.created_at,
       };
     });
 
@@ -1132,7 +988,10 @@ export function createImporterRoutes() {
     const urlList = [...imageUrls];
     const mediaRows =
       urlList.length > 0
-        ? await db.select().from(mediaAssets).where(inArray(mediaAssets.url, urlList))
+        ? await queryAll<TableRow<"media_assets">>(
+            db,
+            sql`SELECT * FROM media_assets WHERE url IN ${sql.in(urlList)}`,
+          )
         : [];
     const mediaByUrl = new Map(mediaRows.map((m) => [m.url, m]));
     const exportR2 = resolveR2Bucket(c.env);
@@ -1142,11 +1001,11 @@ export function createImporterRoutes() {
       let bytes: Uint8Array | null = null;
       let mimeType = "image/png";
       const asset = mediaByUrl.get(url);
-      if (asset?.storageBackend === "r2" && exportR2) {
+      if (asset?.storage_backend === "r2" && exportR2) {
         const obj = await exportR2.bucket.get(asset.key);
         if (obj) {
           bytes = new Uint8Array(await obj.arrayBuffer());
-          mimeType = obj.httpMetadata?.contentType ?? asset.mimeType;
+          mimeType = obj.httpMetadata?.contentType ?? asset.mime_type;
         }
       } else if (/^https?:\/\//i.test(url)) {
         try {

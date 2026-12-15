@@ -1,42 +1,37 @@
 import type { IslandName } from "../ssr/island.tsx";
 
-const islands = {
-  Comments: () => import("../islands/CommentsIsland.vue"),
-  FriendApply: () => import("../islands/FriendApplyIsland.vue"),
-  Search: () => import("../islands/SearchIsland.vue"),
-} satisfies Record<IslandName, () => Promise<unknown>>;
-
-let toasterMounted = false;
-
-async function ensureToaster(createApp: typeof import("vue")["createApp"]) {
-  if (toasterMounted) return;
-  toasterMounted = true;
-  const { RinToaster } = await import("@rin/ui");
-  const root = document.createElement("div");
-  root.dataset.rinToasterRoot = "";
-  document.body.appendChild(root);
-  createApp(RinToaster).mount(root);
-}
+const islands: Record<IslandName, (el: HTMLElement, props: never) => Promise<void>> = {
+  Comments: async (el, props) => {
+    const { mountCommentsIsland } = await import("../islands/comments.ts");
+    await mountCommentsIsland(el, props);
+  },
+  FriendApply: async (el, props) => {
+    const { mountFriendApplyIsland } = await import("../islands/friend-apply.ts");
+    await mountFriendApplyIsland(el, props);
+  },
+  Search: async (el, props) => {
+    const { mountSearchIsland } = await import("../islands/search.ts");
+    await mountSearchIsland(el, props);
+  },
+};
 
 async function mount(el: HTMLElement) {
   const name = el.dataset.rinIsland as IslandName;
   if (el.hasAttribute("data-rin-mounted") || !Object.hasOwn(islands, name)) return;
 
-  const props = JSON.parse(el.dataset.props ?? "{}");
-  const [{ createApp }, mod] = await Promise.all([import("vue"), islands[name]()]);
-  await ensureToaster(createApp);
-  createApp(mod.default, props).mount(el);
+  const props = JSON.parse(el.dataset.props ?? "{}") as never;
   el.dataset.rinMounted = "1";
+  await islands[name](el, props);
 }
 
 const observer =
   typeof IntersectionObserver === "undefined"
     ? null
     : new IntersectionObserver(
-        (entries, observer) => {
+        (entries, obs) => {
           for (const entry of entries) {
             if (!entry.isIntersecting) continue;
-            observer.unobserve(entry.target);
+            obs.unobserve(entry.target);
             void mount(entry.target as HTMLElement);
           }
         },

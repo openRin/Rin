@@ -1,9 +1,9 @@
 import type { MediaAssetDTO } from "@rin/contracts";
 import { readSetting, SETTING_KEYS } from "@rin/core";
-import { mediaAssets } from "@rin/db";
-import type { Context } from "hono";
+import { insertRow, type TableRow } from "@rin/db";
 import type { ServerEnv } from "./env.ts";
 import { AppError } from "./errors.ts";
+import type { RouterContext } from "./router.ts";
 import type { StoredStorageConfig } from "./routes/admin-settings.ts";
 import { encodeStorageKey, joinStorageKey, resolveR2Bucket, signAndFetchS3 } from "./storage.ts";
 
@@ -16,16 +16,16 @@ const ALLOWED_IMAGE_MIME_TO_EXT: Record<string, string> = {
   "image/avif": "avif",
 };
 
-export function toMediaDto(row: typeof mediaAssets.$inferSelect): MediaAssetDTO {
+export function toMediaDto(row: TableRow<"media_assets">): MediaAssetDTO {
   return {
     id: row.id,
     key: row.key,
     url: row.url,
-    mimeType: row.mimeType,
-    sizeBytes: row.sizeBytes,
-    storageBackend: row.storageBackend as "r2" | "s3",
-    uploaderId: row.uploaderId,
-    createdAt: row.createdAt,
+    mimeType: row.mime_type,
+    sizeBytes: row.size_bytes,
+    storageBackend: row.storage_backend as "r2" | "s3",
+    uploaderId: row.uploader_id,
+    createdAt: row.created_at,
     referenceCount: 0,
     references: [],
     categories: [],
@@ -33,7 +33,7 @@ export function toMediaDto(row: typeof mediaAssets.$inferSelect): MediaAssetDTO 
 }
 
 export async function storeUploadedImage(
-  c: Context<ServerEnv>,
+  c: RouterContext<ServerEnv>,
   file: File,
   uploaderId: number | null,
 ): Promise<MediaAssetDTO> {
@@ -87,18 +87,15 @@ export async function storeUploadedImage(
     backend = "s3";
   }
 
-  const inserted = await c
-    .get("db")
-    .insert(mediaAssets)
-    .values({
-      key,
-      url,
-      mimeType: file.type,
-      sizeBytes: file.size,
-      storageBackend: backend,
-      uploaderId,
-    })
-    .returning();
+  const inserted = await insertRow(c.get("db"), "media_assets", {
+    key,
+    url,
+    mime_type: file.type,
+    size_bytes: file.size,
+    storage_backend: backend,
+    uploader_id: uploaderId,
+    created_at: new Date().toISOString(),
+  });
 
-  return toMediaDto(inserted[0]!);
+  return toMediaDto(inserted);
 }

@@ -102,6 +102,7 @@ export const ZH_TW_SERVER_ERRORS: Record<ServerErrorKey, string> = {
 
   "analytics.invalidEntryId": "文章 ID 無效",
   "analytics.invalidVisitPayload": "造訪統計參數無效",
+  "analytics.invalidTimeRange": "統計時間範圍無效",
 
   "turnstile.required": "請先完成 Turnstile 人機驗證",
   "turnstile.unavailable": "Turnstile 驗證服務暫時無法使用",

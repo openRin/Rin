@@ -1,18 +1,17 @@
 import type { CleanupUnusedMediaResponse } from "@rin/contracts";
 import { isAdmin, readSetting, SETTING_KEYS } from "@rin/core";
-import { mediaAssets } from "@rin/db";
-import { eq } from "drizzle-orm";
-import { Hono } from "hono";
+import { deleteRow, findOne } from "@rin/db";
 import type { ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";
 import { storeUploadedImage } from "../media-upload.ts";
 import { listMediaWithReferenceCounts } from "../media-usage.ts";
 import { requirePermission } from "../middleware/auth.ts";
+import { Router } from "../router.ts";
 import { resolveR2Bucket, signAndFetchS3 } from "../storage.ts";
 import type { StoredStorageConfig } from "./admin-settings.ts";
 
 export function createMediaRoutes() {
-  const app = new Hono<ServerEnv>();
+  const app = new Router<ServerEnv>();
   app.use("*", requirePermission("media:upload"));
 
   app.get("/", async (c) => {
@@ -91,20 +90,19 @@ export function createMediaRoutes() {
     }
 
     const db = c.get("db");
-    const found = await db.select().from(mediaAssets).where(eq(mediaAssets.id, id)).limit(1);
-    const asset = found[0];
+    const asset = await findOne(db, "media_assets", { id });
     if (!asset) {
       throw new AppError("NOT_FOUND", 404, "media.notFound");
     }
 
-    if (asset.uploaderId !== user.id && !isAdmin(user.role)) {
+    if (asset.uploader_id !== user.id && !isAdmin(user.role)) {
       throw new AppError("FORBIDDEN", 403, "media.cannotDeleteOther");
     }
 
     const r2 = resolveR2Bucket(c.env);
-    if (asset.storageBackend === "r2" && r2) {
+    if (asset.storage_backend === "r2" && r2) {
       await r2.bucket.delete(asset.key).catch(() => {});
-    } else if (asset.storageBackend === "s3") {
+    } else if (asset.storage_backend === "s3") {
       const s3Cfg = await readSetting<StoredStorageConfig | null>(
         db,
         SETTING_KEYS.STORAGE_S3,
@@ -115,7 +113,7 @@ export function createMediaRoutes() {
       }
     }
 
-    await db.delete(mediaAssets).where(eq(mediaAssets.id, id));
+    await deleteRow(db, "media_assets", { id });
     return c.json({ ok: true });
   });
 

@@ -1,27 +1,24 @@
 import type { HealthResponse } from "@rin/contracts";
 import { SETTING_KEYS } from "@rin/core";
-import { siteSettings } from "@rin/db";
-import { eq } from "drizzle-orm";
-import { Hono } from "hono";
 import type { ServerEnv } from "../env.ts";
+import { Router } from "../router.ts";
 import { resolveR2Bucket } from "../storage.ts";
 
 export function createHealthRoutes() {
-  const app = new Hono<ServerEnv>();
+  const app = new Router<ServerEnv>();
 
   app.get("/", async (c) => {
     let dbOk = false;
     let initialized = false;
 
     try {
-      const db = c.get("db");
-      const rows = await db
-        .select({ valueJson: siteSettings.valueJson })
-        .from(siteSettings)
-        .where(eq(siteSettings.key, SETTING_KEYS.SITE_INITIALIZED))
-        .limit(1);
+      const row = await c
+        .get("db")
+        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+        .bind(SETTING_KEYS.SITE_INITIALIZED)
+        .first<{ value_json?: string }>();
       dbOk = true;
-      initialized = rows[0]?.valueJson === "true";
+      initialized = row?.value_json === "true";
     } catch {
       dbOk = false;
     }

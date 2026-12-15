@@ -4,23 +4,21 @@ import type {
   SupportedLocale,
   ThemeMetadata,
 } from "@rin/contracts";
-import { DirectDataProvider, getReadSession } from "@rin/core";
-import { createDb } from "@rin/db";
+import {
+  fetchEntryPageFast,
+  fetchPublishedEntriesBatchFast,
+  fetchSiteContextFast,
+} from "@rin/core";
 import { normalizeLocaleTag } from "@rin/i18n";
-import { Hono } from "hono";
 import type { ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";
-
-function createReadProvider(d1: D1Database): DirectDataProvider {
-  return new DirectDataProvider(createDb(getReadSession(d1) as unknown as D1Database));
-}
+import { Router } from "../router.ts";
 
 export function createPublicRoutes(themes: readonly ThemeMetadata[] = []) {
-  const app = new Hono<ServerEnv>();
+  const app = new Router<ServerEnv>();
 
   app.get("/site", async (c) => {
-    const provider = createReadProvider(c.get("rawDb"));
-    const site = await provider.getSiteContext();
+    const site = await fetchSiteContextFast(c.get("rawDb"));
     const etag = `W/"site-e${site.cacheEpoch}-${site.initialized ? 1 : 0}"`;
     c.header("ETag", etag);
     if (c.req.header("If-None-Match") === etag) {
@@ -39,45 +37,45 @@ export function createPublicRoutes(themes: readonly ThemeMetadata[] = []) {
   });
 
   app.get("/entries", async (c) => {
-    const provider = createReadProvider(c.get("rawDb"));
-    const site = await provider.getSiteContext();
-
-    const localeParam = normalizeLocaleTag(c.req.query("locale"));
-    const locale: SupportedLocale = localeParam ?? site.i18n.defaultLocale;
+    const rawDb = c.get("rawDb");
     const typeParam = c.req.query("type");
     const type: EntryType = typeParam === "page" ? "page" : "post";
-    const limit = Math.min(
-      50,
-      Math.max(1, Number.parseInt(c.req.query("limit") ?? "", 10) || site.pageSize),
-    );
+    const limitParam = Number.parseInt(c.req.query("limit") ?? "", 10);
     const offset = Math.max(0, Number.parseInt(c.req.query("offset") ?? "", 10) || 0);
     const tagSlug = c.req.query("tag")?.trim() || undefined;
 
-    const result = await provider.listPublishedEntries(
-      { locale, type, limit, offset, tagSlug },
-      site,
+    const batch = await fetchPublishedEntriesBatchFast(rawDb, { type, tagSlug });
+    const locale = normalizeLocaleTag(c.req.query("locale")) ?? batch.site.i18n.defaultLocale;
+    const limit = Math.min(
+      50,
+      Math.max(1, Number.isFinite(limitParam) && limitParam > 0 ? limitParam : batch.site.pageSize),
     );
+    const all = batch.mapEntries(locale);
+    const result = {
+      items: all.items.slice(offset, offset + limit),
+      total: all.total,
+    };
+
     c.header("Cache-Control", "public, max-age=15, s-maxage=60, stale-while-revalidate=300");
     return c.json(result);
   });
 
   app.get("/entries/:slug", async (c) => {
-    const provider = createReadProvider(c.get("rawDb"));
-    const site = await provider.getSiteContext();
-
     const slug = c.req.param("slug");
-    const locale = normalizeLocaleTag(c.req.query("locale")) ?? site.i18n.defaultLocale;
-    const entry = await provider.getEntryBySlug(slug, locale, site);
-    if (!entry) {
+    const batch = await fetchEntryPageFast(c.get("rawDb"), slug);
+    const locale = normalizeLocaleTag(c.req.query("locale")) ?? batch.site.i18n.defaultLocale;
+    const built = batch.buildEntry(locale);
+    if (!built) {
       throw new AppError("NOT_FOUND", 404, "entries.slugNotFound", { params: { slug } });
     }
     c.header("Cache-Control", "public, max-age=15, s-maxage=60, stale-while-revalidate=300");
-    return c.json(entry);
+    return c.json(built.entry);
   });
 
   app.get("/tags", async (c) => {
-    const provider = createReadProvider(c.get("rawDb"));
-    const items = await provider.listTags();
+    const batch = await fetchPublishedEntriesBatchFast(c.get("rawDb"), { type: "post" });
+    const locale = normalizeLocaleTag(c.req.query("locale")) ?? batch.site.i18n.defaultLocale;
+    const items = batch.buildTagCounts(locale as SupportedLocale);
     c.header("Cache-Control", "public, max-age=15, s-maxage=60, stale-while-revalidate=300");
     return c.json({ items });
   });

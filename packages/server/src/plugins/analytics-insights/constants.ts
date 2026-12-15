@@ -1,0 +1,68 @@
+import type { AnalyticsGranularity, AnalyticsGroupBy } from "@rin/contracts";
+
+export const TIER = {
+  FINE_5M: 0,
+  HOURLY_1H: 1,
+  DAILY_1D: 2,
+} as const;
+export type TierCode = (typeof TIER)[keyof typeof TIER];
+
+export const DIMENSION = {
+  TOTAL: 0,
+  PAGE: 1,
+  REGION: 2,
+  IP: 3,
+} as const;
+export type DimensionCode = (typeof DIMENSION)[keyof typeof DIMENSION];
+
+export const METRIC = {
+  VISIT: 0,
+  COMMENT: 1,
+} as const;
+export type MetricCode = (typeof METRIC)[keyof typeof METRIC];
+
+export const TIER_STEP: Record<TierCode, number> = {
+  [TIER.FINE_5M]: 300,
+  [TIER.HOURLY_1H]: 3600,
+  [TIER.DAILY_1D]: 86400,
+};
+
+export const GRANULARITY_SECONDS: Record<Exclude<AnalyticsGranularity, "auto">, number> = {
+  "5m": 300,
+  "1h": 3600,
+  "6h": 21600,
+  "1d": 86400,
+};
+
+export const GROUP_BY_DIMENSION: Record<AnalyticsGroupBy, DimensionCode> = {
+  metric: DIMENSION.TOTAL,
+  page: DIMENSION.PAGE,
+  region: DIMENSION.REGION,
+  ip: DIMENSION.IP,
+};
+
+export const RETENTION_5M_SEC = 48 * 3600;
+export const RETENTION_1H_SEC = 30 * 86400;
+export const RETENTION_1D_SEC = 365 * 86400;
+
+export const CARDINALITY_CAP: Record<TierCode, number> = {
+  [TIER.FINE_5M]: 40,
+  [TIER.HOURLY_1H]: 60,
+  [TIER.DAILY_1D]: 80,
+};
+
+export const OTHER_KEY = "__other__";
+export const MAX_TOTAL_ROWS = 100_000;
+export const TIGHT_IP_CAP = 20;
+export const MAX_QUERY_BUCKETS = 366;
+export const MAX_SERIES_PER_CHART = 24;
+export const ESTIMATED_BYTES_PER_ROW = 48;
+
+export const OPPORTUNISTIC_CHECK_INTERVAL_MS = 3_600_000;
+export const COMPACT_MIN_INTERVAL_SEC = 6 * 3600;
+export const ANALYTICS_STATE_KEY = "analytics.insights.state";
+
+export interface AnalyticsCompactionState {
+  lastCompactedAt: string | null;
+  lastPrunedRows: number;
+}

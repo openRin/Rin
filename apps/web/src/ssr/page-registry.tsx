@@ -1,12 +1,12 @@
-/** @jsxImportSource hono/jsx */
-import type {
-  EntryPageSlots,
-  FriendsPageSlots,
-  SearchPageSlots,
-  SsrNode,
-  ThemeRenderContext,
+/** @jsxImportSource @rin/theme-sdk */
+import {
+  type EntryPageSlots,
+  type FriendsPageSlots,
+  raw,
+  type SearchPageSlots,
+  type SsrNode,
+  type ThemeRenderContext,
 } from "@rin/theme-sdk";
-import { raw } from "hono/html";
 import { COMMUNITY_MODULES } from "../../rin.config.ts";
 import { buildAssetNodes, getAssetManifest } from "../lib/asset-manifest.ts";
 import type { LoadedRoute } from "../lib/route-loader.ts";
@@ -145,12 +145,15 @@ function dispatchPage<M extends RouteMode>(
   const { siteViewModel: site, theme } = route;
   const { used, renderIsland } = createIslandTracker();
   const slots: EntryPageSlots & FriendsPageSlots & SearchPageSlots = {
-    headerActions: (
-      <HeaderActions site={site} showThemeToggle={theme.id !== "classic" && theme.id !== "shiue"} />
-    ),
+    headerActions: <HeaderActions site={site} showThemeToggle={theme.id !== "classic"} />,
   };
 
-  const needsEnhancer = renderer.prepare?.(route, slots, renderIsland) ?? false;
+  const needsPathVisitBeacon =
+    route.mode !== "entry" &&
+    route.mode !== "not_found" &&
+    site.modules["analytics-insights"] !== false;
+  const needsEnhancer =
+    (renderer.prepare?.(route, slots, renderIsland) ?? false) || needsPathVisitBeacon;
   const activeCommunity = COMMUNITY_MODULES.filter((mod) => site.modules[mod.manifest.id]);
   const htmlCtx = {
     siteName: site.siteName,
@@ -160,6 +163,10 @@ function dispatchPage<M extends RouteMode>(
   const headExtraParts = activeCommunity
     .map((mod) => mod.headHtml?.(htmlCtx))
     .filter((chunk): chunk is string => Boolean(chunk));
+  if (needsPathVisitBeacon) {
+    const safePath = url.pathname.replace(/["&<>]/g, "");
+    headExtraParts.push(`<meta name="rin-visit-path" content="${safePath}" />`);
+  }
   const bodyEndExtraParts = activeCommunity
     .map((mod) => mod.bodyEndHtml?.(htmlCtx))
     .filter((chunk): chunk is string => Boolean(chunk));

@@ -102,6 +102,7 @@ export const ZH_CN_SERVER_ERRORS: Record<ServerErrorKey, string> = {
 
   "analytics.invalidEntryId": "文章 ID 无效",
   "analytics.invalidVisitPayload": "访问统计参数无效",
+  "analytics.invalidTimeRange": "统计时间范围无效",
 
   "turnstile.required": "请先完成 Turnstile 人机验证",
   "turnstile.unavailable": "Turnstile 验证服务暂不可用",

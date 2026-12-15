@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vite";
 
 interface PluginStylesJson {
@@ -29,7 +28,6 @@ function readPluginStyleInputs(): Record<string, string> {
 }
 
 export default defineConfig({
-  plugins: [vue()],
   css: {
     preprocessorMaxWorkers: 0,
     preprocessorOptions: {
@@ -50,7 +48,6 @@ export default defineConfig({
         enhancer: "src/client/enhancer.ts",
         main: "src/styles/main.less",
         "theme-classic": "src/styles/theme-classic.less",
-        "theme-shiue": "src/styles/theme-shiue.less",
         ...readPluginStyleInputs(),
       },
     },

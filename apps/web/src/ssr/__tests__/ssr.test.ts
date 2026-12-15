@@ -10,7 +10,7 @@ import { createIslandTracker } from "../island.tsx";
 const manifest: WebAssetManifest = {
   mode: "prod",
   baseCss: "/base.css",
-  themeCss: { classic: "/classic.css", shiue: "/shiue.css" },
+  themeCss: { classic: "/classic.css", custom: "/custom.css" },
   islandsEntry: "/islands.js",
   enhancerEntry: "/enhancer.js",
   islandPreloads: {
@@ -40,7 +40,7 @@ describe("buildAssetNodes", () => {
   test("search preloads only its own dependencies and boots islands", async () => {
     const { headAssets, bodyEndAssets } = buildAssetNodes(
       manifest,
-      "shiue",
+      "custom",
       new Set(["Search"]),
       false,
     );
@@ -68,7 +68,7 @@ describe("buildAssetNodes", () => {
   });
 
   test("only the active theme stylesheet accompanies the base stylesheet", async () => {
-    for (const theme of ["classic", "shiue"]) {
+    for (const theme of ["classic", "custom"]) {
       const { headAssets } = buildAssetNodes(manifest, theme, new Set(), false);
       const html = await renderHtmlDocument(headAssets);
       expect(html).toContain('rel="stylesheet" href="/base.css"');

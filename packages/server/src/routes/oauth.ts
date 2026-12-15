@@ -1,13 +1,11 @@
 import { readSetting, SETTING_KEYS } from "@rin/core";
-import { oauthAccounts, sessions, users } from "@rin/db";
-import { and, eq } from "drizzle-orm";
-import { Hono } from "hono";
-import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { findOne, insertRow, prepInsert, queryOne, sql } from "@rin/db";
 import { generateOpaqueToken, sha256Hex } from "../crypto.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";
 import { SESSION_COOKIE_NAME } from "../middleware/auth.ts";
 import { GitHubOAuthProvider } from "../oauth/github.ts";
+import { deleteCookie, getCookie, Router, setCookie } from "../router.ts";
 
 export interface StoredGitHubOAuthConfig {
   enabled: boolean;
@@ -26,17 +24,10 @@ function sanitizeRedirectTarget(raw: string | undefined): string {
   return raw;
 }
 
-async function resolveUniqueUsername(
-  db: ReturnType<typeof import("@rin/db").createDb>,
-  base: string,
-): Promise<string> {
+async function resolveUniqueUsername(db: D1Database, base: string): Promise<string> {
   const clean = base.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 24) || "user";
-  const existing = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(eq(users.username, clean))
-    .limit(1);
-  if (existing.length === 0) {
+  const existing = await findOne(db, "users", { username: clean });
+  if (!existing) {
     return clean;
   }
   const suffix = generateOpaqueToken(4)
@@ -46,7 +37,7 @@ async function resolveUniqueUsername(
 }
 
 export function createOAuthRoutes() {
-  const app = new Hono<ServerEnv>();
+  const app = new Router<ServerEnv>();
 
   app.get("/providers", async (c) => {
     const github = await readSetting<StoredGitHubOAuthConfig>(
@@ -125,42 +116,30 @@ export function createOAuthRoutes() {
     const callbackUrl = `${origin}/api/v1/auth/oauth/github/callback`;
     const profile = await provider.exchangeCodeForProfile(code, callbackUrl);
 
-    const existingLinks = await db
-      .select({ user: users })
-      .from(oauthAccounts)
-      .innerJoin(users, eq(oauthAccounts.userId, users.id))
-      .where(
-        and(
-          eq(oauthAccounts.provider, "github"),
-          eq(oauthAccounts.providerUserId, profile.providerUserId),
-        ),
-      )
-      .limit(1);
-
-    let userRow = existingLinks[0]?.user;
+    let userRow = await queryOne<{ id: number; status: string }>(
+      db,
+      sql`SELECT u.id, u.status FROM oauth_accounts oa INNER JOIN users u ON oa.user_id = u.id WHERE oa.provider = 'github' AND oa.provider_user_id = ${profile.providerUserId} LIMIT 1`,
+    );
 
     if (!userRow) {
       const username = await resolveUniqueUsername(db, profile.username);
-      const inserted = await db
-        .insert(users)
-        .values({
-          username,
-          displayName: profile.displayName,
-          email: profile.email,
-          avatarUrl: profile.avatarUrl,
-          role: "member",
-          status: "active",
-        })
-        .returning();
-      userRow = inserted[0];
-      if (!userRow) {
-        throw new AppError("INTERNAL_ERROR", 500, "oauth.userCreateFailed");
-      }
+      const nowIso = new Date().toISOString();
+      userRow = await insertRow(db, "users", {
+        username,
+        display_name: profile.displayName,
+        email: profile.email,
+        avatar_url: profile.avatarUrl,
+        role: "member",
+        status: "active",
+        created_at: nowIso,
+        updated_at: nowIso,
+      });
 
-      await db.insert(oauthAccounts).values({
-        userId: userRow.id,
+      await insertRow(db, "oauth_accounts", {
+        user_id: userRow.id,
         provider: "github",
-        providerUserId: profile.providerUserId,
+        provider_user_id: profile.providerUserId,
+        created_at: nowIso,
       });
     }
 
@@ -171,15 +150,18 @@ export function createOAuthRoutes() {
     const sessionToken = generateOpaqueToken(32);
     const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000).toISOString();
 
-    await db.insert(sessions).values({
-      id: crypto.randomUUID(),
-      userId: userRow.id,
-      tokenHash: await sha256Hex(sessionToken),
-      mode: "cookie",
-      userAgent: c.req.header("User-Agent") ?? "",
-      ipAddress: c.req.header("CF-Connecting-IP") ?? "",
-      expiresAt,
-    });
+    await db.batch([
+      prepInsert(db, "sessions", {
+        id: crypto.randomUUID(),
+        user_id: userRow.id,
+        token_hash: await sha256Hex(sessionToken),
+        mode: "cookie",
+        user_agent: c.req.header("User-Agent") ?? "",
+        ip_address: c.req.header("CF-Connecting-IP") ?? "",
+        expires_at: expiresAt,
+        created_at: new Date().toISOString(),
+      }),
+    ]);
 
     const isHttps = origin.startsWith("https:");
     setCookie(c, SESSION_COOKIE_NAME, sessionToken, {

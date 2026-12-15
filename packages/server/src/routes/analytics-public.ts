@@ -1,14 +1,15 @@
-import { vValidator } from "@hono/valibot-validator";
-import { type EntryStatsDTO, RecordVisitSchema } from "@rin/contracts";
+import { type EntryStatsDTO, type InferOutput, RecordVisitSchema } from "@rin/contracts";
 import { addToHll, estimateHllCount } from "@rin/core/hll";
-import { type Context, Hono } from "hono";
 import type { ServerEnv } from "../env.ts";
+import { AppError, handleAppError, localizedErrorPayload, validateJson } from "../errors.ts";
 import {
-  AppError,
-  handleAppError,
-  localizedErrorPayload,
-  validationErrorResponse,
-} from "../errors.ts";
+  isInsightsEnabledFromSettingsJson,
+  normalizeRegionKey,
+  recordAnalyticsEvent,
+} from "../plugins/analytics-insights/collector.ts";
+import { maybeRunOpportunisticCompaction } from "../plugins/analytics-insights/compactor.ts";
+import { METRIC } from "../plugins/analytics-insights/constants.ts";
+import { Router, type RouterContext } from "../router.ts";
 import { serverTimingMiddleware } from "../timing.ts";
 
 interface SettingRow {
@@ -22,6 +23,8 @@ interface StatRow {
 
 interface VisitReadRow {
   status: string;
+  slug: string;
+  type: "post" | "page";
   pv: number | null;
   hll_data: string | null;
 }
@@ -45,7 +48,7 @@ function assertAnalyticsEnabled(rawJson: string | undefined): void {
   }
 }
 
-function tryWaitUntil(c: Context<ServerEnv>, promise: Promise<unknown>): boolean {
+function tryWaitUntil(c: RouterContext<ServerEnv>, promise: Promise<unknown>): boolean {
   try {
     const ctx = c.executionCtx;
     if (ctx && typeof ctx.waitUntil === "function") {
@@ -59,7 +62,7 @@ function tryWaitUntil(c: Context<ServerEnv>, promise: Promise<unknown>): boolean
 }
 
 export function createPublicAnalyticsRoutes() {
-  const app = new Hono<ServerEnv>();
+  const app = new Router<ServerEnv>();
 
   app.get("/stats/:entryId", async (c) => {
     const entryId = Number.parseInt(c.req.param("entryId"), 10);
@@ -93,38 +96,63 @@ export function createPublicAnalyticsRoutes() {
 
   app.post(
     "/visit",
-    vValidator("json", RecordVisitSchema, (result, c) => {
-      if (!result.success) {
-        return validationErrorResponse(c, "analytics.invalidVisitPayload", result.issues);
-      }
-    }),
+    validateJson(RecordVisitSchema, "analytics.invalidVisitPayload"),
     async (c) => {
       const db = c.get("rawDb") ?? c.env.DB;
       const timing = c.get("timing");
-      const { entryId } = c.req.valid("json");
+      const { entryId, path } = c.req.valid<InferOutput<typeof RecordVisitSchema>>("json");
+      const ip =
+        c.req.header("cf-connecting-ip") ??
+        c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ??
+        "anon";
+      const region = normalizeRegionKey(c.req.raw);
+
+      if (entryId === undefined) {
+        const modRow = await db
+          .prepare("SELECT value_json FROM site_settings WHERE key = 'modules.states' LIMIT 1")
+          .first<SettingRow>();
+        if (!isInsightsEnabledFromSettingsJson(modRow?.value_json)) {
+          throw new AppError("MODULE_DISABLED", 403, "common.moduleDisabled", {
+            params: { featureId: "analytics-insights" },
+          });
+        }
+        const writeInsights = (async () => {
+          await recordAnalyticsEvent(db, {
+            metric: METRIC.VISIT,
+            pagePath: path || "/",
+            ip,
+            region,
+          });
+          await maybeRunOpportunisticCompaction(db);
+        })();
+        if (tryWaitUntil(c, writeInsights)) {
+          timing?.record("d1_write_bg", 0, "waitUntil");
+        } else {
+          await (timing ? timing.time("d1_write", () => writeInsights) : writeInsights);
+        }
+        c.header("Cache-Control", "no-store");
+        return c.json({ ok: true });
+      }
 
       const modStmt = db.prepare(
         "SELECT value_json FROM site_settings WHERE key = 'modules.states' LIMIT 1",
       );
       const entryStmt = db
         .prepare(
-          "SELECT e.status, s.pv, s.hll_data FROM entries e LEFT JOIN entry_stats s ON s.entry_id = e.id WHERE e.id = ? LIMIT 1",
+          "SELECT e.status, e.slug, e.type, s.pv, s.hll_data FROM entries e LEFT JOIN entry_stats s ON s.entry_id = e.id WHERE e.id = ? LIMIT 1",
         )
         .bind(entryId);
       const [modRes, entryRes] = await (timing
         ? timing.time("d1_read", () => db.batch<SettingRow | VisitReadRow>([modStmt, entryStmt]))
         : db.batch<SettingRow | VisitReadRow>([modStmt, entryStmt]));
 
-      assertAnalyticsEnabled((modRes?.results[0] as SettingRow | undefined)?.value_json);
+      const rawModulesJson = (modRes?.results[0] as SettingRow | undefined)?.value_json;
+      assertAnalyticsEnabled(rawModulesJson);
       const row = entryRes?.results[0] as VisitReadRow | undefined;
       if (row?.status !== "published") {
         throw new AppError("NOT_FOUND", 404, "entries.publishedNotFound");
       }
 
-      const ip =
-        c.req.header("cf-connecting-ip") ??
-        c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ??
-        "anon";
       const ua = c.req.header("user-agent") ?? "";
       const day = new Date().toISOString().slice(0, 10);
       const visitorHash = await (timing
@@ -137,13 +165,25 @@ export function createPublicAnalyticsRoutes() {
       const uv = estimateHllCount(nextHll);
       endHll?.();
       const nowIso = new Date().toISOString();
+      const pagePath = path || (row.type === "page" ? `/${row.slug}` : `/post/${row.slug}`);
 
-      const writePromise = db
-        .prepare(
-          "INSERT INTO entry_stats (entry_id, pv, hll_data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(entry_id) DO UPDATE SET pv = entry_stats.pv + 1, hll_data = excluded.hll_data, updated_at = excluded.updated_at",
-        )
-        .bind(entryId, nextPv, nextHll, nowIso)
-        .run();
+      const writePromise = (async () => {
+        await db
+          .prepare(
+            "INSERT INTO entry_stats (entry_id, pv, hll_data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(entry_id) DO UPDATE SET pv = entry_stats.pv + 1, hll_data = excluded.hll_data, updated_at = excluded.updated_at",
+          )
+          .bind(entryId, nextPv, nextHll, nowIso)
+          .run();
+        if (isInsightsEnabledFromSettingsJson(rawModulesJson)) {
+          await recordAnalyticsEvent(db, {
+            metric: METRIC.VISIT,
+            pagePath,
+            ip,
+            region,
+          });
+          await maybeRunOpportunisticCompaction(db);
+        }
+      })();
 
       if (tryWaitUntil(c, writePromise)) {
         timing?.record("d1_write_bg", 0, "waitUntil");
@@ -164,8 +204,8 @@ export function createPublicAnalyticsRoutes() {
   return app;
 }
 
-export function createPublicAnalyticsApp(): Hono<ServerEnv> {
-  const app = new Hono<ServerEnv>();
+export function createPublicAnalyticsApp(): Router<ServerEnv> {
+  const app = new Router<ServerEnv>();
   app.use("*", serverTimingMiddleware);
   app.route("/api/v1/analytics", createPublicAnalyticsRoutes());
   app.notFound((c) =>

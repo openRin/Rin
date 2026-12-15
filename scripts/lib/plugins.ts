@@ -1,7 +1,6 @@
 import { cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
-import { FEATURE_IDS, type RinPluginManifest, RinPluginManifestSchema } from "@rin/contracts";
-import * as v from "valibot";
+import { FEATURE_IDS, type RinPluginManifest, RinPluginManifestSchema, v } from "@rin/contracts";
 
 export type PluginSpec =
   | {
@@ -23,7 +22,7 @@ export interface PluginStylesConfig {
   modules: Record<string, string>;
 }
 
-const BUILTIN_THEME_IDS = new Set(["classic", "shiue"]);
+const BUILTIN_THEME_IDS = new Set(["classic"]);
 const BUILTIN_MODULE_IDS = new Set<string>(FEATURE_IDS);
 const GITHUB_SEGMENT_RE = /^[a-zA-Z0-9._-]+$/;
 

@@ -1,21 +1,20 @@
-import { vValidator } from "@hono/valibot-validator";
 import {
+  type InferOutput,
   type MomentDTO,
   type MomentTranslationsMap,
   SUPPORTED_LOCALES,
   type SupportedLocale,
   UpsertMomentSchema,
 } from "@rin/contracts";
-import { bumpCacheEpoch, DirectDataProvider, hasPermission } from "@rin/core";
-import { moments } from "@rin/db";
+import { bumpCacheEpoch, fetchMomentsPageFast, hasPermission } from "@rin/core";
+import { deleteRow, findOne, insertRow, updateRow } from "@rin/db";
 import { normalizeLocaleTag } from "@rin/i18n";
 import { renderMarkdownEdgeFallback, sanitizeRenderedHtml } from "@rin/markdown/edge";
-import { eq } from "drizzle-orm";
-import { Hono } from "hono";
 import type { ServerEnv } from "../env.ts";
-import { AppError, validationErrorResponse } from "../errors.ts";
+import { AppError, validateJson } from "../errors.ts";
 import { requireAuth } from "../middleware/auth.ts";
 import { requireFeature } from "../middleware/feature.ts";
+import { Router } from "../router.ts";
 
 function compileMomentHtml(contentMd: string, suppliedHtml?: string): string {
   if (suppliedHtml && suppliedHtml.trim().length > 0) {
@@ -60,29 +59,26 @@ function sanitizeMomentTranslations(
 }
 
 export function createMomentsRoutes() {
-  const app = new Hono<ServerEnv>();
+  const app = new Router<ServerEnv>();
   app.use("*", requireFeature("moments"));
 
   app.get("/", async (c) => {
-    const provider = new DirectDataProvider(c.get("db"));
     const limit = Math.min(
       50,
       Math.max(1, Number.parseInt(c.req.query("limit") ?? "20", 10) || 20),
     );
     const offset = Math.max(0, Number.parseInt(c.req.query("offset") ?? "0", 10) || 0);
-    const locale = normalizeLocaleTag(c.req.query("locale")) ?? undefined;
-    const result = await provider.listMoments(limit, offset, locale);
-    return c.json(result);
+    const locale = (normalizeLocaleTag(c.req.query("locale")) ?? undefined) as
+      | SupportedLocale
+      | undefined;
+    const { localizeMoments } = await fetchMomentsPageFast(c.get("db"), { limit, offset });
+    return c.json(localizeMoments(locale));
   });
 
   app.post(
     "/",
     requireAuth,
-    vValidator("json", UpsertMomentSchema, (result, c) => {
-      if (!result.success) {
-        return validationErrorResponse(c, "moments.invalidPayload", result.issues);
-      }
-    }),
+    validateJson(UpsertMomentSchema, "moments.invalidPayload"),
     async (c) => {
       const user = c.get("user")!;
       if (
@@ -93,42 +89,34 @@ export function createMomentsRoutes() {
       }
 
       const db = c.get("db");
-      const input = c.req.valid("json");
+      const input = c.req.valid<InferOutput<typeof UpsertMomentSchema>>("json");
       const renderedHtml = compileMomentHtml(input.contentMd, input.renderedHtml);
       const safeMedia = sanitizeMediaUrls(input.media);
       const safeTranslations = sanitizeMomentTranslations(input.translations);
       const nowIso = new Date().toISOString();
 
-      const inserted = await db
-        .insert(moments)
-        .values({
-          authorId: user.id,
-          contentMd: input.contentMd,
-          renderedHtml,
-          mediaJson: JSON.stringify(safeMedia),
-          translationsJson: JSON.stringify(safeTranslations),
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        })
-        .returning();
-
-      const row = inserted[0];
-      if (!row) {
-        throw new AppError("INTERNAL_ERROR", 500, "moments.createFailed");
-      }
+      const row = await insertRow(db, "moments", {
+        author_id: user.id,
+        content_md: input.contentMd,
+        rendered_html: renderedHtml,
+        media_json: JSON.stringify(safeMedia),
+        translations_json: JSON.stringify(safeTranslations),
+        created_at: nowIso,
+        updated_at: nowIso,
+      });
 
       const cacheEpoch = await bumpCacheEpoch(db);
       const moment: MomentDTO = {
         id: row.id,
-        authorId: row.authorId,
+        authorId: row.author_id,
         authorName: user.displayName,
         authorAvatar: user.avatarUrl,
-        contentMd: row.contentMd,
-        renderedHtml: row.renderedHtml,
+        contentMd: row.content_md,
+        renderedHtml: row.rendered_html,
         media: safeMedia,
         translations: safeTranslations,
-        createdAt: row.createdAt,
-        updatedAt: row.updatedAt,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
       };
       return c.json({ moment, cacheEpoch }, 201);
     },
@@ -137,11 +125,7 @@ export function createMomentsRoutes() {
   app.patch(
     "/:id",
     requireAuth,
-    vValidator("json", UpsertMomentSchema, (result, c) => {
-      if (!result.success) {
-        return validationErrorResponse(c, "moments.invalidPayload", result.issues);
-      }
-    }),
+    validateJson(UpsertMomentSchema, "moments.invalidPayload"),
     async (c) => {
       const user = c.get("user")!;
       const id = Number.parseInt(c.req.param("id"), 10);
@@ -150,35 +134,37 @@ export function createMomentsRoutes() {
       }
 
       const db = c.get("db");
-      const existing = (await db.select().from(moments).where(eq(moments.id, id)).limit(1))[0];
+      const existing = await findOne(db, "moments", { id });
       if (!existing) {
         throw new AppError("NOT_FOUND", 404, "moments.notFound");
       }
       if (
         !hasPermission(user.role, "moments:manage:any") &&
         !hasPermission(user.role, "moments:manage:own", {
-          isOwner: existing.authorId === user.id,
+          isOwner: existing.author_id === user.id,
         })
       ) {
         throw new AppError("FORBIDDEN", 403, "moments.notOwner");
       }
 
-      const input = c.req.valid("json");
+      const input = c.req.valid<InferOutput<typeof UpsertMomentSchema>>("json");
       const renderedHtml = compileMomentHtml(input.contentMd, input.renderedHtml);
       const safeMedia = sanitizeMediaUrls(input.media);
       const safeTranslations = sanitizeMomentTranslations(input.translations);
       const nowIso = new Date().toISOString();
 
-      await db
-        .update(moments)
-        .set({
-          contentMd: input.contentMd,
-          renderedHtml,
-          mediaJson: JSON.stringify(safeMedia),
-          translationsJson: JSON.stringify(safeTranslations),
-          updatedAt: nowIso,
-        })
-        .where(eq(moments.id, id));
+      await updateRow(
+        db,
+        "moments",
+        {
+          content_md: input.contentMd,
+          rendered_html: renderedHtml,
+          media_json: JSON.stringify(safeMedia),
+          translations_json: JSON.stringify(safeTranslations),
+          updated_at: nowIso,
+        },
+        { id },
+      );
 
       const cacheEpoch = await bumpCacheEpoch(db);
       return c.json({ ok: true, cacheEpoch });
@@ -193,20 +179,20 @@ export function createMomentsRoutes() {
     }
 
     const db = c.get("db");
-    const existing = (await db.select().from(moments).where(eq(moments.id, id)).limit(1))[0];
+    const existing = await findOne(db, "moments", { id });
     if (!existing) {
       throw new AppError("NOT_FOUND", 404, "moments.notFound");
     }
     if (
       !hasPermission(user.role, "moments:manage:any") &&
       !hasPermission(user.role, "moments:manage:own", {
-        isOwner: existing.authorId === user.id,
+        isOwner: existing.author_id === user.id,
       })
     ) {
       throw new AppError("FORBIDDEN", 403, "moments.notOwner");
     }
 
-    await db.delete(moments).where(eq(moments.id, id));
+    await deleteRow(db, "moments", { id });
     const cacheEpoch = await bumpCacheEpoch(db);
     return c.json({ ok: true, cacheEpoch });
   });

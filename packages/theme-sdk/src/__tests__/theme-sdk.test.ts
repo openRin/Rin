@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { PublicSiteConfig, ThemeMetadata, ThemeSettingsSchema } from "@rin/contracts";
 import { createTranslator } from "@rin/i18n";
-import { jsx } from "hono/jsx";
 import {
   buildThemeLocaleLinks,
   buildThemeNavItems,
@@ -18,6 +17,7 @@ import {
   resolveThemeSettings,
   toThemeMetadata,
 } from "../index.ts";
+import { jsx, raw } from "../jsx-runtime.ts";
 
 describe("@rin/theme-sdk", () => {
   test("defineThemeMeta and defineTheme preserve metadata, assets and typed pages", () => {
@@ -120,6 +120,7 @@ describe("@rin/theme-sdk", () => {
         moments: false,
         friends: true,
         analytics: true,
+        "analytics-insights": true,
         "ai-summary": false,
         importer: true,
       },
@@ -149,6 +150,27 @@ describe("@rin/theme-sdk", () => {
 });
 
 describe("Hono SSR helpers", () => {
+  test("jsx-runtime escapes untrusted text, handles void tags, boolean/aria attrs, style objects, and Fragment", () => {
+    const node = jsx("div", {
+      className: "card",
+      disabled: true,
+      "aria-hidden": true,
+      style: { fontSize: "14px", backgroundColor: "red" },
+      children: [
+        jsx("img", { src: "/a.png", alt: "<hi>" }),
+        jsx("span", { children: "<script>alert(1)</script>" }),
+        raw("<b>trusted</b>"),
+      ],
+    });
+    const html = renderHtmlDocument(node);
+    expect(html).toContain(
+      '<div class="card" disabled aria-hidden="true" style="font-size:14px;background-color:red">',
+    );
+    expect(html).toContain('<img src="/a.png" alt="&lt;hi&gt;"/>');
+    expect(html).toContain("<span>&lt;script&gt;alert(1)&lt;/script&gt;</span>");
+    expect(html).toContain("<b>trusted</b>");
+  });
+
   test("cx joins classes in order and skips empty and disabled inputs", () => {
     expect(cx("base", false, "", null, "active", undefined)).toBe("base active");
     expect(cx()).toBe("");
@@ -175,36 +197,34 @@ describe("Hono SSR helpers", () => {
     expect(await renderHtmlDocument(RawHtml({ html }))).toBe(html);
   });
 
-  test("renderHtmlDocument adds a doctype and escapes untrusted text", async () => {
+  test("renderHtmlDocument adds a doctype and escapes untrusted text", () => {
     const text = "<script>bad()</script> &";
     const escaped = "&lt;script&gt;bad()&lt;/script&gt; &amp;";
-    expect(await renderHtmlDocument(text)).toBe(`<!doctype html>\n${escaped}`);
-    expect(await renderHtmlDocument(jsx("p", null, text))).toBe(
+    expect(renderHtmlDocument(text)).toBe(`<!doctype html>\n${escaped}`);
+    expect(renderHtmlDocument(jsx("p", { children: text }))).toBe(
       `<!doctype html>\n<p>${escaped}</p>`,
     );
   });
 
-  test("renderHtmlDocument awaits nested children and distinguishes raw markup from text", async () => {
-    const body = jsx("body", null, Promise.resolve("<text>"), RawHtml({ html: "<hr>" }));
-    expect(await renderHtmlDocument(body)).toBe("<!doctype html>\n<body>&lt;text&gt;<hr></body>");
-    expect(await renderHtmlDocument(Promise.resolve("<text>"))).toBe(
-      "<!doctype html>\n&lt;text&gt;",
-    );
+  test("renderHtmlDocument renders nested children and distinguishes raw markup from text", () => {
+    const body = jsx("body", { children: [["<text>"], RawHtml({ html: "<hr>" })] });
+    expect(renderHtmlDocument(body)).toBe("<!doctype html>\n<body>&lt;text&gt;<hr></body>");
+    expect(renderHtmlDocument("<text>")).toBe("<!doctype html>\n&lt;text&gt;");
   });
 
-  test("RinEmptyState renders escaped text and an optional action", async () => {
+  test("RinEmptyState renders escaped text and an optional action", () => {
     const state = RinEmptyState({
       title: "No <posts>",
       description: "Try A & B",
-      action: jsx("a", { href: "/" }, "Home"),
+      action: jsx("a", { href: "/", children: "Home" }),
     });
-    const markup = await renderHtmlDocument(state);
+    const markup = renderHtmlDocument(state);
     expect(markup).toContain("rin-empty-state");
     expect(markup).toContain("No &lt;posts&gt;</h3>");
     expect(markup).toContain("Try A &amp; B</p>");
     expect(markup).toContain('<div class="rin-empty-action"><a href="/">Home</a></div>');
 
-    const minimal = await renderHtmlDocument(RinEmptyState({ title: "Empty" }));
+    const minimal = renderHtmlDocument(RinEmptyState({ title: "Empty" }));
     expect(minimal).toContain("Empty</h3></div>");
   });
 });

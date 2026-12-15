@@ -1,6 +1,6 @@
-/** @jsxImportSource hono/jsx */
-import { jsx } from "hono/jsx";
+/** @jsxImportSource @rin/theme-sdk */
 import { cx } from "../html.tsx";
+import { jsx } from "../jsx-runtime.ts";
 import type { SsrNode } from "../types.ts";
 
 export type SpaceToken =
@@ -32,9 +32,11 @@ function buildPassthrough(
   props: BasePrimitiveProps,
   baseClass: string,
   extra?: Record<string, string | number | boolean | undefined>,
+  children: SsrNode = props.children,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {
     class: cx(baseClass, props.class),
+    children,
   };
   if (props.id !== undefined) out.id = props.id;
   if (props.role !== undefined) out.role = props.role;
@@ -78,7 +80,6 @@ export function Row({ gap = 2, align, justify, wrap, inline, ...rest }: RowProps
       "data-wrap": wrap ? "true" : undefined,
       "data-inline": inline ? "true" : undefined,
     }),
-    rest.children,
   );
 }
 
@@ -96,7 +97,6 @@ export function Column({ gap = 3, align, justify, ...rest }: ColumnProps) {
       "data-align": align,
       "data-justify": justify,
     }),
-    rest.children,
   );
 }
 
@@ -112,7 +112,6 @@ export function Grid({ cols = 2, gap = 4, ...rest }: GridProps) {
       "data-cols": String(cols),
       "data-gap": String(gap),
     }),
-    rest.children,
   );
 }
 
@@ -126,7 +125,6 @@ export function Masonry({ cols = 2, ...rest }: MasonryProps) {
     buildPassthrough(rest, "rin-masonry", {
       "data-cols": String(cols),
     }),
-    rest.children,
   );
 }
 
@@ -140,7 +138,6 @@ export function Container({ size = "lg", ...rest }: ContainerProps) {
     buildPassthrough(rest, "rin-container", {
       "data-size": size,
     }),
-    rest.children,
   );
 }
 
@@ -163,7 +160,6 @@ export function Surface({
       "data-padding": padding,
       "data-interactive": interactive ? "true" : undefined,
     }),
-    rest.children,
   );
 }
 
@@ -192,7 +188,6 @@ export function Text({
       "data-truncate": truncate ? "true" : undefined,
       "data-clamp": clamp ? String(clamp) : undefined,
     }),
-    rest.children,
   );
 }
 
@@ -207,11 +202,15 @@ export function Avatar({ src, alt, name, size = "sm", ...rest }: AvatarProps) {
   const initial = (name?.trim().slice(0, 1) || "?").toUpperCase();
   return jsx(
     rest.as ?? "span",
-    buildPassthrough(rest, "rin-avatar", {
-      "data-size": size,
-      "aria-hidden": src ? undefined : "true",
-    }),
-    src ? <img src={src} alt={alt ?? name ?? ""} loading="lazy" /> : initial,
+    buildPassthrough(
+      rest,
+      "rin-avatar",
+      {
+        "data-size": size,
+        "aria-hidden": src ? undefined : "true",
+      },
+      src ? <img src={src} alt={alt ?? name ?? ""} loading="lazy" /> : initial,
+    ),
   );
 }
 
@@ -225,7 +224,6 @@ export function Badge({ tone = "default", ...rest }: BadgeProps) {
     buildPassthrough(rest, "rin-badge", {
       "data-tone": tone,
     }),
-    rest.children,
   );
 }
 

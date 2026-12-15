@@ -1,9 +1,8 @@
-import { DirectDataProvider, dispatchWebhook, readSetting, SETTING_KEYS } from "@rin/core";
-import { createDb, sessions } from "@rin/db";
-import { lt } from "drizzle-orm";
+import { dispatchWebhook, fetchSiteContextFast, readSetting, SETTING_KEYS } from "@rin/core";
 import { generateAiSummaryForEntry } from "./ai-summary.ts";
 import type { RinEnv } from "./env.ts";
 import { checkAllFriendsHealth } from "./friends-health.ts";
+import { compactAnalyticsBuckets } from "./plugins/analytics-insights/compactor.ts";
 import type { StoredWebhookConfig } from "./routes/admin-settings.ts";
 
 export interface BackgroundTaskPayload {
@@ -43,18 +42,21 @@ export async function handleScheduled(
   env: RinEnv,
   _ctx: ExecutionContext,
 ): Promise<void> {
-  const db = createDb(env.DB);
+  const db = env.DB;
   const nowIso = new Date().toISOString();
 
   await db
-    .delete(sessions)
-    .where(lt(sessions.expiresAt, nowIso))
+    .prepare("DELETE FROM sessions WHERE expires_at < ?")
+    .bind(nowIso)
+    .run()
     .catch(() => {});
 
-  const provider = new DirectDataProvider(db);
-  const site = await provider.getSiteContext();
+  const site = await fetchSiteContextFast(db);
   if (site.modules.friends) {
     await checkAllFriendsHealth(db).catch(() => {});
+  }
+  if (site.modules["analytics-insights"] !== false) {
+    await compactAnalyticsBuckets(db).catch(() => {});
   }
 }
 
@@ -63,7 +65,7 @@ export async function handleQueue(
   env: RinEnv,
   _ctx: ExecutionContext,
 ): Promise<void> {
-  const db = createDb(env.DB);
+  const db = env.DB;
 
   for (const message of batch.messages) {
     try {

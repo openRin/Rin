@@ -1,4 +1,4 @@
-/** @jsxImportSource hono/jsx */
+/** @jsxImportSource @rin/theme-sdk */
 import { escapeJsonForHtml, type SsrNode } from "@rin/theme-sdk";
 
 export type IslandName = "Comments" | "FriendApply" | "Search";

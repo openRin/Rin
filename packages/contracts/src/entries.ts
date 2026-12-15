@@ -1,5 +1,5 @@
-import * as v from "valibot";
 import { type SupportedLocale, SupportedLocaleSchema } from "./locales.ts";
+import * as v from "./validate.ts";
 
 export const ENTRY_TYPES = ["post", "page"] as const;
 export type EntryType = (typeof ENTRY_TYPES)[number];

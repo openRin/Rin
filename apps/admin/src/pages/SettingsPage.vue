@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { LOCALE_LABELS, SUPPORTED_LOCALES, type SupportedLocale } from "@rin/contracts";
+import {
+  type AdminSettingsResponse,
+  LOCALE_LABELS,
+  SUPPORTED_LOCALES,
+  type SupportedLocale,
+} from "@rin/contracts";
 import { renderMarkdownEdgeFallback } from "@rin/markdown/edge";
 import {
   RinBadge,
@@ -75,8 +80,58 @@ const turnstileEnabled = ref(false);
 const turnstileSiteKey = ref("");
 const turnstileSecretKey = ref("");
 const hasTurnstileSecret = ref(false);
+const lastSavedSettings = ref<AdminSettingsResponse | null>(null);
+const savedSnapshot = ref("");
 
-function applySettings(s: Awaited<ReturnType<typeof apiClient.getAdminSettings>>) {
+function buildSnapshot(): string {
+  return JSON.stringify({
+    siteName: siteName.value,
+    siteDescription: siteDescription.value,
+    siteAvatar: siteAvatar.value,
+    siteFavicon: siteFavicon.value,
+    siteFooter: siteFooter.value,
+    pageSize: pageSize.value,
+    defaultLocale: defaultLocale.value,
+    enabledLocales: enabledLocales.value,
+    showUntranslatedInList: showUntranslatedInList.value,
+    corsOriginsText: corsOriginsText.value,
+    githubEnabled: githubEnabled.value,
+    githubClientId: githubClientId.value,
+    githubClientSecret: githubClientSecret.value,
+    s3Endpoint: s3Endpoint.value,
+    s3Bucket: s3Bucket.value,
+    s3Region: s3Region.value,
+    s3AccessHost: s3AccessHost.value,
+    s3AccessKeyId: s3AccessKeyId.value,
+    s3ForcePathStyle: s3ForcePathStyle.value,
+    s3Folder: s3Folder.value,
+    s3SecretKey: s3SecretKey.value,
+    aiApiUrl: aiApiUrl.value,
+    aiModel: aiModel.value,
+    aiPrompt: aiPrompt.value,
+    aiApiKey: aiApiKey.value,
+    webhookUrl: webhookUrl.value,
+    webhookSecret: webhookSecret.value,
+    commentsRequireApproval: commentsRequireApproval.value,
+    friendsAutoAccept: friendsAutoAccept.value,
+    turnstileEnabled: turnstileEnabled.value,
+    turnstileSiteKey: turnstileSiteKey.value,
+    turnstileSecretKey: turnstileSecretKey.value,
+  });
+}
+
+const hasChanges = computed(
+  () => Boolean(savedSnapshot.value) && buildSnapshot() !== savedSnapshot.value,
+);
+
+function applySettings(s: AdminSettingsResponse) {
+  lastSavedSettings.value = s;
+  githubClientSecret.value = "";
+  s3SecretKey.value = "";
+  aiApiKey.value = "";
+  webhookSecret.value = "";
+  turnstileSecretKey.value = "";
+
   siteName.value = s.siteName;
   siteDescription.value = s.siteDescription;
   siteAvatar.value = s.siteAvatar;
@@ -116,6 +171,7 @@ function applySettings(s: Awaited<ReturnType<typeof apiClient.getAdminSettings>>
   turnstileEnabled.value = s.turnstile.enabled;
   turnstileSiteKey.value = s.turnstile.siteKey;
   hasTurnstileSecret.value = s.turnstile.hasSecretKey;
+  savedSnapshot.value = buildSnapshot();
 }
 
 const cachedSettings = apiClient.peekAdminSettings();
@@ -127,11 +183,19 @@ if (cachedSettings) {
 onMounted(async () => {
   try {
     const s = await apiClient.getAdminSettings();
-    applySettings(s);
+    if (!hasChanges.value) {
+      applySettings(s);
+    }
   } finally {
     loading.value = false;
   }
 });
+
+function handleReset() {
+  if (lastSavedSettings.value) {
+    applySettings(lastSavedSettings.value);
+  }
+}
 
 function applyAdminAvatar(target: "avatar" | "favicon") {
   const url = sessionState.user?.avatarUrl?.trim();
@@ -223,6 +287,8 @@ async function handleSave() {
     aiApiKey.value = "";
     webhookSecret.value = "";
     turnstileSecretKey.value = "";
+    lastSavedSettings.value = apiClient.peekAdminSettings() ?? lastSavedSettings.value;
+    savedSnapshot.value = buildSnapshot();
     toast.success(t("adminSettings.saved"));
   } catch (err) {
     toast.error(err instanceof ApiClientError ? err.message : t("adminSettings.saveFailed"));
@@ -235,7 +301,7 @@ async function handleSave() {
 <template>
   <div>
     <div v-if="loading" class="admin-loading">{{ t("common.loading") }}</div>
-    <form v-else @submit.prevent="handleSave">
+    <form v-else class="admin-settings-form" @submit.prevent="handleSave">
       <RinColumn :gap="6">
         <RinCard variant="elevated" padding="md">
           <RinColumn :gap="4">
@@ -306,7 +372,12 @@ async function handleSave() {
                 />
               </RinCard>
             </RinColumn>
+          </RinColumn>
+        </RinCard>
 
+        <RinCard variant="elevated" padding="md">
+          <RinColumn :gap="4">
+            <h2 class="rin-text" data-size="sm" data-weight="semibold">{{ t("adminSettings.i18nSection") }}</h2>
             <RinGrid :cols="2" :gap="4">
               <RinSelect
                 id="s-def-loc"
@@ -355,39 +426,6 @@ async function handleSave() {
 
         <RinCard variant="elevated" padding="md">
           <RinColumn :gap="4">
-            <h2 class="rin-text" data-size="sm" data-weight="semibold">{{ t("adminSettings.corsSection") }}</h2>
-            <RinTextarea
-              id="s-cors"
-              v-model="corsOriginsText"
-              :label="t('adminSettings.corsOrigins')"
-              :rows="2"
-              :placeholder="t('adminSettings.corsPlaceholder')"
-              class="admin-mono-textarea"
-            />
-            <RinColumn :gap="3" style="padding-top: 0.5rem; border-top: 1px solid var(--rin-border);">
-              <RinRow align="center" justify="between">
-                <RinCheckbox
-                  id="s-gh-enabled"
-                  v-model="githubEnabled"
-                  :label="t('adminSettings.githubOAuth')"
-                />
-                <RinBadge v-if="hasGithubSecret" tone="success">{{ t("adminSettings.secretSet") }}</RinBadge>
-              </RinRow>
-              <RinGrid :cols="2" :gap="3">
-                <RinInput id="gh-id" v-model="githubClientId" :label="t('adminSettings.githubClientId')" />
-                <RinInput
-                  id="gh-sec"
-                  v-model="githubClientSecret"
-                  type="password"
-                  :label="t('adminSettings.githubClientSecret')"
-                />
-              </RinGrid>
-            </RinColumn>
-          </RinColumn>
-        </RinCard>
-
-        <RinCard variant="elevated" padding="md">
-          <RinColumn :gap="4">
             <RinRow align="center" justify="between" wrap>
               <h2 class="rin-text" data-size="sm" data-weight="semibold">{{ t("adminSettings.s3Section") }}</h2>
               <RinRow :gap="2">
@@ -419,23 +457,38 @@ async function handleSave() {
 
         <RinCard variant="elevated" padding="md">
           <RinColumn :gap="4">
-            <RinRow align="center" justify="between">
-              <h2 class="rin-text" data-size="sm" data-weight="semibold">{{ t("adminSettings.integrationsSection") }}</h2>
-              <RinRow :gap="2">
-                <RinBadge v-if="hasAiKey" tone="success">{{ t("adminSettings.aiKeySet") }}</RinBadge>
-                <RinBadge v-if="hasWebhookSecret" tone="success">{{ t("adminSettings.webhookSecretSet") }}</RinBadge>
-              </RinRow>
+            <RinRow align="center" justify="between" wrap>
+              <h2 class="rin-text" data-size="sm" data-weight="semibold">{{ t("adminSettings.aiSection") }}</h2>
+              <RinBadge v-if="hasAiKey" tone="success">{{ t("adminSettings.secretSet") }}</RinBadge>
             </RinRow>
             <RinGrid :cols="3" :gap="3">
               <RinInput id="ai-url" v-model="aiApiUrl" :label="t('adminSettings.aiApiUrl')" />
               <RinInput id="ai-model" v-model="aiModel" :label="t('adminSettings.aiModel')" />
               <RinInput id="ai-key" v-model="aiApiKey" type="password" :label="t('adminSettings.aiApiKey')" />
             </RinGrid>
+          </RinColumn>
+        </RinCard>
+
+        <RinCard variant="elevated" padding="md">
+          <RinColumn :gap="4">
+            <RinRow align="center" justify="between" wrap>
+              <h2 class="rin-text" data-size="sm" data-weight="semibold">{{ t("adminSettings.webhookSection") }}</h2>
+              <RinBadge v-if="hasWebhookSecret" tone="success">{{ t("adminSettings.secretSet") }}</RinBadge>
+            </RinRow>
             <RinGrid :cols="2" :gap="3">
               <RinInput id="wh-url" v-model="webhookUrl" :label="t('adminSettings.webhookUrl')" />
               <RinInput id="wh-sec" v-model="webhookSecret" type="password" :label="t('adminSettings.webhookSecret')" />
             </RinGrid>
-            <RinRow :gap="6" wrap style="padding-top: 0.25rem;">
+          </RinColumn>
+        </RinCard>
+
+        <RinCard variant="elevated" padding="md">
+          <RinColumn :gap="4">
+            <RinRow align="center" justify="between" wrap>
+              <h2 class="rin-text" data-size="sm" data-weight="semibold">{{ t("adminSettings.moderationSection") }}</h2>
+              <RinBadge v-if="hasTurnstileSecret" tone="success">{{ t("adminSettings.secretSet") }}</RinBadge>
+            </RinRow>
+            <RinRow :gap="6" wrap>
               <RinCheckbox
                 id="s-comments-approval"
                 v-model="commentsRequireApproval"
@@ -447,15 +500,12 @@ async function handleSave() {
                 :label="t('adminSettings.friendsAutoAccept')"
               />
             </RinRow>
-            <RinColumn :gap="3" style="padding-top: 0.5rem; border-top: 1px solid var(--rin-border);">
-              <RinRow align="center" justify="between">
-                <RinCheckbox
-                  id="s-turnstile-enabled"
-                  v-model="turnstileEnabled"
-                  :label="t('adminSettings.turnstileEnabled')"
-                />
-                <RinBadge v-if="hasTurnstileSecret" tone="success">{{ t("adminSettings.secretSet") }}</RinBadge>
-              </RinRow>
+            <RinColumn :gap="3" style="padding-top: 0.75rem; border-top: 1px solid var(--rin-border);">
+              <RinCheckbox
+                id="s-turnstile-enabled"
+                v-model="turnstileEnabled"
+                :label="t('adminSettings.turnstileEnabled')"
+              />
               <RinGrid :cols="2" :gap="3">
                 <RinInput id="ts-site" v-model="turnstileSiteKey" :label="t('adminSettings.turnstileSiteKey')" />
                 <RinInput
@@ -469,12 +519,76 @@ async function handleSave() {
           </RinColumn>
         </RinCard>
 
-        <RinRow justify="end">
-          <RinButton type="submit" :disabled="saving">
-            {{ saving ? t("common.saving") : t("adminSettings.saveButton") }}
-          </RinButton>
-        </RinRow>
+        <RinCard variant="elevated" padding="md">
+          <RinColumn :gap="4">
+            <RinRow align="center" justify="between" wrap>
+              <h2 class="rin-text" data-size="sm" data-weight="semibold">{{ t("adminSettings.oauthSection") }}</h2>
+              <RinBadge v-if="hasGithubSecret" tone="success">{{ t("adminSettings.secretSet") }}</RinBadge>
+            </RinRow>
+            <RinCheckbox
+              id="s-gh-enabled"
+              v-model="githubEnabled"
+              :label="t('adminSettings.githubOAuth')"
+            />
+            <RinGrid :cols="2" :gap="3">
+              <RinInput id="gh-id" v-model="githubClientId" :label="t('adminSettings.githubClientId')" />
+              <RinInput
+                id="gh-sec"
+                v-model="githubClientSecret"
+                type="password"
+                :label="t('adminSettings.githubClientSecret')"
+              />
+            </RinGrid>
+          </RinColumn>
+        </RinCard>
+
+        <RinCard variant="elevated" padding="md">
+          <RinColumn :gap="4">
+            <h2 class="rin-text" data-size="sm" data-weight="semibold">{{ t("adminSettings.corsSection") }}</h2>
+            <RinTextarea
+              id="s-cors"
+              v-model="corsOriginsText"
+              :label="t('adminSettings.corsOrigins')"
+              :rows="2"
+              :placeholder="t('adminSettings.corsPlaceholder')"
+              class="admin-mono-textarea"
+            />
+          </RinColumn>
+        </RinCard>
+
       </RinColumn>
+
+      <Transition name="admin-save-bar">
+        <div
+          v-if="hasChanges || saving"
+          class="admin-save-bar"
+          role="region"
+          :aria-label="t('adminSettings.unsavedNotice')"
+        >
+          <RinRow align="center" justify="between" :gap="3" wrap>
+            <RinRow align="center" :gap="2">
+              <span class="admin-save-bar-dot" aria-hidden="true" />
+              <span class="rin-text" data-size="xs" data-weight="medium">
+                {{ t("adminSettings.unsavedNotice") }}
+              </span>
+            </RinRow>
+            <RinRow align="center" :gap="2">
+              <RinButton
+                type="button"
+                variant="secondary"
+                size="sm"
+                :disabled="saving"
+                @click="handleReset"
+              >
+                {{ t("adminSettings.resetChanges") }}
+              </RinButton>
+              <RinButton type="submit" size="sm" :disabled="saving">
+                {{ saving ? t("common.saving") : t("adminSettings.saveButton") }}
+              </RinButton>
+            </RinRow>
+          </RinRow>
+        </div>
+      </Transition>
     </form>
   </div>
 </template>

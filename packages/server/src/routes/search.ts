@@ -1,9 +1,9 @@
 import type { SearchHitDTO, SearchResponseDTO, SupportedLocale } from "@rin/contracts";
-import { DirectDataProvider } from "@rin/core";
+import { fetchSiteContextFast } from "@rin/core";
 import { normalizeLocaleTag } from "@rin/i18n";
-import { Hono } from "hono";
 import type { ServerEnv } from "../env.ts";
 import { requireFeature } from "../middleware/feature.ts";
+import { Router } from "../router.ts";
 
 export function sanitizeFtsQuery(raw: string): string {
   const cleaned = raw.replace(/["*^():+\-!@#$%&[\]{}|\\/<>?,.;='`~]/g, " ").trim();
@@ -42,7 +42,7 @@ interface SearchSqlRow {
 }
 
 export function createSearchRoutes() {
-  const app = new Hono<ServerEnv>();
+  const app = new Router<ServerEnv>();
   app.use("*", requireFeature("search"));
 
   app.get("/", async (c) => {
@@ -52,8 +52,7 @@ export function createSearchRoutes() {
       return c.json(empty);
     }
 
-    const provider = new DirectDataProvider(c.get("db"));
-    const site = await provider.getSiteContext();
+    const site = await fetchSiteContextFast(c.get("rawDb"));
     const locale = normalizeLocaleTag(c.req.query("locale")) ?? site.i18n.defaultLocale;
     const ftsQuery = sanitizeFtsQuery(rawQuery);
 

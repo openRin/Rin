@@ -1,15 +1,8 @@
 <script setup lang="ts">
 import { MoreHorizontal } from "lucide-vue-next";
-import {
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuPortal,
-  DropdownMenuRoot,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "reka-ui";
-import type { Component } from "vue";
+import { type Component, ref } from "vue";
 import RinButton from "./RinButton.vue";
+import RinPopover from "./RinPopover.vue";
 
 export interface RinDropdownMenuItem {
   id: string;
@@ -35,6 +28,8 @@ const props = withDefaults(
   },
 );
 
+const open = ref(false);
+
 function shouldRenderSeparator(idx: number, item: RinDropdownMenuItem): boolean {
   if (idx <= 0) return false;
   if (item.separatorBefore) return true;
@@ -43,6 +38,7 @@ function shouldRenderSeparator(idx: number, item: RinDropdownMenuItem): boolean 
 
 function handleSelect(item: RinDropdownMenuItem) {
   if (item.disabled) return;
+  open.value = false;
   if (typeof window !== "undefined") {
     window.setTimeout(() => item.onSelect(), 0);
   } else {
@@ -52,8 +48,13 @@ function handleSelect(item: RinDropdownMenuItem) {
 </script>
 
 <template>
-  <DropdownMenuRoot>
-    <DropdownMenuTrigger as-child>
+  <RinPopover
+    v-model:open="open"
+    :align="props.align"
+    :side-offset="props.sideOffset"
+    content-class="rin-dropdown-popover"
+  >
+    <template #trigger>
       <slot name="trigger">
         <RinButton
           variant="ghost"
@@ -64,29 +65,26 @@ function handleSelect(item: RinDropdownMenuItem) {
           <MoreHorizontal :size="15" />
         </RinButton>
       </slot>
-    </DropdownMenuTrigger>
-    <DropdownMenuPortal>
-      <DropdownMenuContent
-        class="rin-dropdown-content"
-        :align="props.align"
-        :side-offset="props.sideOffset"
-      >
-        <template v-for="(item, idx) in props.items" :key="item.id">
-          <DropdownMenuSeparator
-            v-if="shouldRenderSeparator(idx, item)"
-            class="rin-dropdown-separator"
-          />
-          <DropdownMenuItem
-            class="rin-dropdown-item"
-            :data-tone="item.tone ?? 'default'"
-            :disabled="item.disabled"
-            @select="handleSelect(item)"
-          >
-            <component :is="item.icon" v-if="item.icon" :size="14" class="rin-dropdown-item-icon" />
-            <span>{{ item.label }}</span>
-          </DropdownMenuItem>
-        </template>
-      </DropdownMenuContent>
-    </DropdownMenuPortal>
-  </DropdownMenuRoot>
+    </template>
+    <div role="menu" class="rin-dropdown-list">
+      <template v-for="(item, idx) in props.items" :key="item.id">
+        <div
+          v-if="shouldRenderSeparator(idx, item)"
+          role="separator"
+          class="rin-dropdown-separator"
+        />
+        <button
+          type="button"
+          role="menuitem"
+          class="rin-dropdown-item"
+          :data-tone="item.tone ?? 'default'"
+          :disabled="item.disabled"
+          @click="handleSelect(item)"
+        >
+          <component :is="item.icon" v-if="item.icon" :size="14" class="rin-dropdown-item-icon" />
+          <span>{{ item.label }}</span>
+        </button>
+      </template>
+    </div>
+  </RinPopover>
 </template>

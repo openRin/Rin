@@ -1,5 +1,5 @@
 import type { SsrNode } from "@rin/theme-sdk";
-import { jsx } from "hono/jsx";
+import { jsx } from "@rin/theme-sdk/jsx-runtime";
 import type { IslandName } from "../ssr/island.tsx";
 
 export interface WebAssetManifest {
@@ -17,7 +17,6 @@ const DEV_MANIFEST: WebAssetManifest = {
   baseCss: "http://localhost:5173/src/styles/main.less",
   themeCss: {
     classic: "http://localhost:5173/src/styles/theme-classic.less",
-    shiue: "http://localhost:5173/src/styles/theme-shiue.less",
   },
   islandsEntry: "http://localhost:5173/src/client/islands-boot.ts",
   enhancerEntry: "http://localhost:5173/src/client/enhancer.ts",
