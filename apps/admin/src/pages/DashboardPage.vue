@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import type { HealthResponse, SiteBootstrapResponse, UserDTO } from "@rin/contracts";
+import type {
+  AnalyticsOverviewDTO,
+  HealthResponse,
+  SiteBootstrapResponse,
+  UserDTO,
+} from "@rin/contracts";
 import { createTranslator } from "@rin/i18n";
 import { RinBadge, RinCard } from "@rin/ui";
 import { onMounted, ref } from "vue";
@@ -10,6 +15,7 @@ const t = createTranslator("zh-CN");
 const user = ref<UserDTO | null>(null);
 const health = ref<HealthResponse | null>(null);
 const bootstrap = ref<SiteBootstrapResponse | null>(null);
+const overview = ref<AnalyticsOverviewDTO | null>(null);
 const loading = ref(true);
 
 onMounted(async () => {
@@ -22,6 +28,14 @@ onMounted(async () => {
     user.value = meRes.user;
     health.value = healthRes;
     bootstrap.value = siteRes;
+
+    if (meRes.user.role === "admin") {
+      try {
+        overview.value = await apiClient.getAnalyticsOverview();
+      } catch {
+        overview.value = null;
+      }
+    }
   } finally {
     loading.value = false;
   }
@@ -34,6 +48,28 @@ onMounted(async () => {
   </div>
 
   <AdminShell v-else-if="user" :user="user">
+    <div v-if="overview" class="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <RinCard variant="elevated" padding="md">
+        <div class="text-xs text-[var(--rin-text-muted)]">Total Page Views</div>
+        <div class="mt-2 text-2xl font-semibold">{{ overview.totalPv }}</div>
+      </RinCard>
+      <RinCard variant="elevated" padding="md">
+        <div class="text-xs text-[var(--rin-text-muted)]">Published Entries</div>
+        <div class="mt-2 text-2xl font-semibold">
+          {{ overview.publishedEntries }}
+          <span class="text-xs font-normal text-[var(--rin-text-muted)]">/ {{ overview.totalEntries }}</span>
+        </div>
+      </RinCard>
+      <RinCard variant="elevated" padding="md">
+        <div class="text-xs text-[var(--rin-text-muted)]">Pending Comments</div>
+        <div class="mt-2 text-2xl font-semibold">{{ overview.pendingComments }}</div>
+      </RinCard>
+      <RinCard variant="elevated" padding="md">
+        <div class="text-xs text-[var(--rin-text-muted)]">Pending Friends</div>
+        <div class="mt-2 text-2xl font-semibold">{{ overview.pendingFriends }}</div>
+      </RinCard>
+    </div>
+
     <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       <RinCard variant="elevated" padding="md">
         <div class="text-xs text-[var(--rin-text-muted)]">{{ t("admin.systemHealth") }}</div>
@@ -101,5 +137,19 @@ onMounted(async () => {
         </div>
       </RinCard>
     </div>
+
+    <RinCard v-if="overview && overview.topEntries.length > 0" variant="elevated" padding="md" class="mt-6">
+      <h2 class="text-sm font-semibold mb-3">Top Entries (PV / HyperLogLog UV)</h2>
+      <div class="divide-y divide-[var(--rin-border)] text-xs">
+        <div
+          v-for="item in overview.topEntries"
+          :key="item.entryId"
+          class="py-2 flex items-center justify-between gap-4"
+        >
+          <span class="font-medium truncate">{{ item.title }}</span>
+          <span class="text-[var(--rin-text-muted)] shrink-0">{{ item.pv }} PV · {{ item.uv }} UV</span>
+        </div>
+      </div>
+    </RinCard>
   </AdminShell>
 </template>

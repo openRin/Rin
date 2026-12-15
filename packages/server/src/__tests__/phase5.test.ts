@@ -1,0 +1,548 @@
+import { Database } from "bun:sqlite";
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type {
+  AnalyticsOverviewDTO,
+  AuthTokenResponse,
+  CommentDTO,
+  EntryStatsDTO,
+  FriendDTO,
+  ImportResultDTO,
+  MomentDTO,
+  SearchResponseDTO,
+} from "@rin/contracts";
+import { createApiApp, createPublicMetaApp, type RinEnv } from "../index.ts";
+import { createSqliteD1Mock } from "./d1-mock.ts";
+
+async function setupPhase5Env() {
+  const sqlite = new Database(":memory:");
+  sqlite.exec("PRAGMA foreign_keys = ON;");
+  const initSql = readFileSync(
+    resolve(import.meta.dir, "../../../db/migrations/0000_init.sql"),
+    "utf8",
+  );
+  sqlite.exec(initSql);
+
+  const env: RinEnv = {
+    DB: createSqliteD1Mock(sqlite),
+  };
+
+  const api = createApiApp();
+  const meta = createPublicMetaApp();
+
+  const req = (path: string, init?: RequestInit) =>
+    api.fetch(new Request(`https://rin.example${path}`, init), env);
+  const reqMeta = (path: string) => meta.fetch(new Request(`https://rin.example${path}`), env);
+
+  const setupRes = await req("/v1/setup", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      siteName: "Rin Phase 5",
+      defaultLocale: "zh-CN",
+      username: "admin",
+      password: "password123",
+      mode: "token",
+    }),
+  });
+  const setupBody = (await setupRes.json()) as AuthTokenResponse;
+
+  return { sqlite, env, api, meta, req, reqMeta, adminToken: setupBody.accessToken! };
+}
+
+describe("@rin/server Phase 5 (All 7 Feature Modules + Syndication)", () => {
+  test("enforces MODULE_DISABLED (403) when module is toggled off", async () => {
+    const { req, adminToken } = await setupPhase5Env();
+    const adminHeaders = {
+      Authorization: `Bearer ${adminToken}`,
+      "Content-Type": "application/json",
+    };
+
+    const disableRes = await req("/v1/admin/modules", {
+      method: "PATCH",
+      headers: adminHeaders,
+      body: JSON.stringify({ modules: { moments: false, search: false } }),
+    });
+    expect(disableRes.status).toBe(200);
+
+    const mRes = await req("/v1/moments");
+    expect(mRes.status).toBe(403);
+    const mErr = (await mRes.json()) as { error: { code: string } };
+    expect(mErr.error.code).toBe("MODULE_DISABLED");
+
+    const sRes = await req("/v1/search?q=hello");
+    expect(sRes.status).toBe(403);
+
+    await req("/v1/admin/modules", {
+      method: "PATCH",
+      headers: adminHeaders,
+      body: JSON.stringify({ modules: { moments: true, search: true } }),
+    });
+    expect((await req("/v1/moments")).status).toBe(200);
+  });
+
+  test("comments moderation lifecycle with guest submissions and requireApproval", async () => {
+    const { req, adminToken } = await setupPhase5Env();
+    const adminHeaders = {
+      Authorization: `Bearer ${adminToken}`,
+      "Content-Type": "application/json",
+    };
+
+    const entryRes = await req("/v1/admin/entries", {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        slug: "comment-target",
+        type: "post",
+        status: "published",
+        translations: [{ locale: "zh-CN", title: "Hello", contentMd: "Body" }],
+      }),
+    });
+    const { id: entryId } = (await entryRes.json()) as { id: number };
+
+    // Enable comment moderation queue
+    await req("/v1/admin/settings", {
+      method: "PATCH",
+      headers: adminHeaders,
+      body: JSON.stringify({ comments: { requireApproval: true } }),
+    });
+
+    const postCommentRes = await req("/v1/comments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        entryId,
+        guestName: "Alice",
+        guestWebsite: "https://alice.example",
+        content: "Great article!",
+      }),
+    });
+    expect(postCommentRes.status).toBe(201);
+    const created = (await postCommentRes.json()) as { comment: CommentDTO };
+    expect(created.comment.status).toBe("pending");
+
+    // Not visible publicly yet
+    const publicBefore = (await (await req(`/v1/comments?entryId=${entryId}`)).json()) as {
+      items: CommentDTO[];
+    };
+    expect(publicBefore.items).toHaveLength(0);
+
+    // Admin approves
+    const approveRes = await req(`/v1/admin/comments/${created.comment.id}`, {
+      method: "PATCH",
+      headers: adminHeaders,
+      body: JSON.stringify({ status: "approved" }),
+    });
+    expect(approveRes.status).toBe(200);
+
+    const publicAfter = (await (await req(`/v1/comments?entryId=${entryId}`)).json()) as {
+      items: CommentDTO[];
+    };
+    expect(publicAfter.items).toHaveLength(1);
+    expect(publicAfter.items[0]?.authorName).toBe("Alice");
+
+    const delRes = await req(`/v1/admin/comments/${created.comment.id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(delRes.status).toBe(200);
+  });
+
+  test("FTS5 search sanitizes dangerous operators and supports 1-char CJK fallback", async () => {
+    const { req, adminToken } = await setupPhase5Env();
+    const adminHeaders = {
+      Authorization: `Bearer ${adminToken}`,
+      "Content-Type": "application/json",
+    };
+
+    await req("/v1/admin/entries", {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        slug: "edge-guide",
+        type: "post",
+        status: "published",
+        translations: [
+          {
+            locale: "zh-CN",
+            title: "Cloudflare Workers 边缘指南",
+            summary: "关于 foo bar 和云计算",
+            contentMd: "欢迎来到边缘计算云端时代 foo:bar baz。",
+          },
+        ],
+      }),
+    });
+
+    // Malformed FTS syntax should be safely sanitized, never throw 500
+    const specialRes = await req(
+      `/v1/search?q=${encodeURIComponent('"foo:bar -baz (foo)*"')}&locale=zh-CN`,
+    );
+    expect(specialRes.status).toBe(200);
+    const specialData = (await specialRes.json()) as SearchResponseDTO;
+    expect(specialData.items.some((item) => item.slug === "edge-guide")).toBe(true);
+
+    const syntaxOnlyRes = await req(
+      `/v1/search?q=${encodeURIComponent("::: () ***")}&locale=zh-CN`,
+    );
+    expect(syntaxOnlyRes.status).toBe(200);
+
+    // Single character CJK fallback
+    const cjkRes = await req(`/v1/search?q=${encodeURIComponent("云")}&locale=zh-CN`);
+    expect(cjkRes.status).toBe(200);
+    const cjkData = (await cjkRes.json()) as SearchResponseDTO;
+    expect(cjkData.items.some((item) => item.slug === "edge-guide")).toBe(true);
+  });
+
+  test("moments CRUD respects author ownership and sanitizes XSS", async () => {
+    const { req, adminToken } = await setupPhase5Env();
+    const adminHeaders = {
+      Authorization: `Bearer ${adminToken}`,
+      "Content-Type": "application/json",
+    };
+
+    await req("/v1/users", {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        username: "writer1",
+        displayName: "Writer One",
+        password: "password123",
+        role: "author",
+      }),
+    });
+    const loginRes = await req("/v1/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "writer1", password: "password123", mode: "token" }),
+    });
+    const writerToken = ((await loginRes.json()) as AuthTokenResponse).accessToken!;
+
+    // Admin creates a moment
+    const adminMomentRes = await req("/v1/moments", {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({ contentMd: "Admin note" }),
+    });
+    const adminMoment = ((await adminMomentRes.json()) as { moment: MomentDTO }).moment;
+
+    // Writer cannot delete admin's moment
+    const forbiddenDel = await req(`/v1/moments/${adminMoment.id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${writerToken}` },
+    });
+    expect(forbiddenDel.status).toBe(403);
+
+    // Writer can create and update their own moment (XSS stripped)
+    const writerCreate = await req("/v1/moments", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${writerToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        contentMd: "Short thought <script>alert(1)</script>",
+      }),
+    });
+    expect(writerCreate.status).toBe(201);
+    const writerMoment = ((await writerCreate.json()) as { moment: MomentDTO }).moment;
+    expect(writerMoment.renderedHtml).not.toContain("<script>");
+  });
+
+  test("friends apply, admin CRUD, and check-health", async () => {
+    const { req, adminToken } = await setupPhase5Env();
+    const adminHeaders = {
+      Authorization: `Bearer ${adminToken}`,
+      "Content-Type": "application/json",
+    };
+
+    const applyRes = await req("/v1/friends/apply", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Friend One",
+        siteUrl: "https://friend1.example",
+        avatarUrl: "https://friend1.example/avatar.png",
+        description: "Nice blog",
+      }),
+    });
+    expect(applyRes.status).toBe(201);
+    const applied = (await applyRes.json()) as { friend: FriendDTO };
+    expect(applied.friend.status).toBe("pending");
+
+    await req(`/v1/admin/friends/${applied.friend.id}`, {
+      method: "PATCH",
+      headers: adminHeaders,
+      body: JSON.stringify({ status: "approved" }),
+    });
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(null, { status: 200 })) as unknown as typeof fetch;
+    try {
+      const checkRes = await req("/v1/admin/friends/check-health", {
+        method: "POST",
+        headers: adminHeaders,
+      });
+      expect(checkRes.status).toBe(200);
+      const checkData = (await checkRes.json()) as {
+        checked: number;
+        results: Array<{ id: number; healthStatus: string }>;
+      };
+      expect(checkData.checked).toBe(1);
+      expect(checkData.results[0]?.healthStatus).toBe("healthy");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("analytics PV + HyperLogLog UV tracking and admin overview", async () => {
+    const { req, adminToken } = await setupPhase5Env();
+    const adminHeaders = {
+      Authorization: `Bearer ${adminToken}`,
+      "Content-Type": "application/json",
+    };
+
+    const entryRes = await req("/v1/admin/entries", {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        slug: "popular-post",
+        type: "post",
+        status: "published",
+        translations: [{ locale: "zh-CN", title: "Popular", contentMd: "Read me" }],
+      }),
+    });
+    const { id: entryId } = (await entryRes.json()) as { id: number };
+
+    // Visit 1 & 2 from IP 1.1.1.1, Visit 3 from IP 2.2.2.2
+    await req("/v1/analytics/visit", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "cf-connecting-ip": "1.1.1.1",
+        "user-agent": "UA-A",
+      },
+      body: JSON.stringify({ entryId }),
+    });
+    await req("/v1/analytics/visit", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "cf-connecting-ip": "1.1.1.1",
+        "user-agent": "UA-A",
+      },
+      body: JSON.stringify({ entryId }),
+    });
+    const thirdRes = await req("/v1/analytics/visit", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "cf-connecting-ip": "2.2.2.2",
+        "user-agent": "UA-B",
+      },
+      body: JSON.stringify({ entryId }),
+    });
+    const thirdStats = (await thirdRes.json()) as EntryStatsDTO;
+    expect(thirdStats.pv).toBe(3);
+    expect(thirdStats.uv).toBeGreaterThanOrEqual(2);
+
+    const overviewRes = await req("/v1/admin/analytics/overview", { headers: adminHeaders });
+    expect(overviewRes.status).toBe(200);
+    const overview = (await overviewRes.json()) as AnalyticsOverviewDTO;
+    expect(overview.totalPv).toBe(3);
+    expect(overview.topEntries[0]?.slug).toBe("popular-post");
+  });
+
+  test("AI summary generation persists result via OpenAI-compatible endpoint", async () => {
+    const { req, adminToken } = await setupPhase5Env();
+    const adminHeaders = {
+      Authorization: `Bearer ${adminToken}`,
+      "Content-Type": "application/json",
+    };
+
+    await req("/v1/admin/modules", {
+      method: "PATCH",
+      headers: adminHeaders,
+      body: JSON.stringify({ modules: { "ai-summary": true } }),
+    });
+
+    await req("/v1/admin/settings", {
+      method: "PATCH",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        ai: {
+          apiUrl: "https://ai.example/v1",
+          model: "gpt-test",
+          prompt: "Summarize cleanly",
+          apiKey: "sk-test-secret",
+        },
+      }),
+    });
+
+    const entryRes = await req("/v1/admin/entries", {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        slug: "ai-post",
+        type: "post",
+        status: "published",
+        translations: [
+          {
+            locale: "zh-CN",
+            title: "AI Architecture",
+            contentMd: "Rin Next renders markdown in browser and serves cached SSR on Cloudflare.",
+          },
+        ],
+      }),
+    });
+    const { id: entryId } = (await entryRes.json()) as { id: number };
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          choices: [{ message: { content: "Concise AI summary of Rin Next." } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      )) as unknown as typeof fetch;
+
+    try {
+      const aiRes = await req(`/v1/admin/entries/${entryId}/ai-summary`, {
+        method: "POST",
+        headers: adminHeaders,
+        body: JSON.stringify({ locale: "zh-CN" }),
+      });
+      expect(aiRes.status).toBe(200);
+      const aiBody = (await aiRes.json()) as { ok: boolean; aiSummary?: string };
+      expect(aiBody.ok).toBe(true);
+      expect(aiBody.aiSummary).toBe("Concise AI summary of Rin Next.");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+
+    const publicEntry = (await (await req("/v1/entries/ai-post?locale=zh-CN")).json()) as {
+      aiSummary: string | null;
+    };
+    expect(publicEntry.aiSummary).toBe("Concise AI summary of Rin Next.");
+  });
+
+  test("importers (Markdown, WordPress WXR, Rin v0.3.x) & multi-locale feeds/sitemap", async () => {
+    const { req, reqMeta, adminToken } = await setupPhase5Env();
+    const adminHeaders = {
+      Authorization: `Bearer ${adminToken}`,
+      "Content-Type": "application/json",
+    };
+
+    // 1. Markdown importer + duplicate slug skip
+    const mdRes = await req("/v1/admin/import/markdown", {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        items: [
+          {
+            filename: "first.md",
+            content:
+              "---\ntitle: Imported MD\nslug: imported-md\ntags: [astro, rin]\nstatus: published\n---\n\nHello **Markdown**!",
+          },
+          {
+            filename: "dup.md",
+            content: "---\ntitle: Duplicate\nslug: imported-md\n---\nSkipped",
+          },
+        ],
+      }),
+    });
+    expect(mdRes.status).toBe(200);
+    const mdStats = (await mdRes.json()) as ImportResultDTO;
+    expect(mdStats.importedEntries).toBe(1);
+    expect(mdStats.skipped).toBe(1);
+
+    // 2. WordPress WXR importer strips scripts
+    const wxrXml = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:wp="http://wordpress.org/export/1.2/" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:excerpt="http://wordpress.org/export/1.2/excerpt/">
+  <channel>
+    <item>
+      <title>WP Hello</title>
+      <wp:post_name>wp-hello</wp:post_name>
+      <wp:post_type>post</wp:post_type>
+      <wp:status>publish</wp:status>
+      <wp:post_date_gmt>2025-05-01 12:00:00</wp:post_date_gmt>
+      <content:encoded><![CDATA[<p>Safe text</p><script>evil()</script>]]></content:encoded>
+      <excerpt:encoded><![CDATA[WP excerpt]]></excerpt:encoded>
+      <category domain="post_tag"><![CDATA[WordPress]]></category>
+    </item>
+  </channel>
+</rss>`;
+    const wpRes = await req("/v1/admin/import/wordpress", {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({ xml: wxrXml }),
+    });
+    expect(wpRes.status).toBe(200);
+    const wpStats = (await wpRes.json()) as ImportResultDTO;
+    expect(wpStats.importedEntries).toBe(1);
+
+    const wpEntry = (await (await req("/v1/entries/wp-hello")).json()) as { renderedHtml: string };
+    expect(wpEntry.renderedHtml).toContain("Safe text");
+    expect(wpEntry.renderedHtml).not.toContain("<script>");
+
+    // 3. Rin v0.3.x JSON importer
+    const rinRes = await req("/v1/admin/import/rin-v0", {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        data: {
+          feeds: [
+            {
+              id: 10,
+              title: "Legacy Post",
+              alias: "legacy-post",
+              content: "Old post body",
+              hashtags: ["v0"],
+            },
+          ],
+          friends: [
+            {
+              name: "Legacy Friend",
+              url: "https://old.example",
+              avatar: "https://old.example/a.png",
+              accepted: 1,
+            },
+          ],
+          moments: [{ content: "Legacy moment!" }],
+          comments: [{ feedId: 10, author: "Bob", content: "Migrated comment!" }],
+        },
+      }),
+    });
+    expect(rinRes.status).toBe(200);
+    const rinStats = (await rinRes.json()) as ImportResultDTO;
+    expect(rinStats.importedEntries).toBe(1);
+    expect(rinStats.importedFriends).toBe(1);
+    expect(rinStats.importedMoments).toBe(1);
+    expect(rinStats.importedComments).toBe(1);
+
+    // 4. Multi-locale RSS / Atom / JSON Feed & enhanced Sitemap
+    const rssRes = await reqMeta("/rss.xml");
+    expect(rssRes.status).toBe(200);
+    const rssText = await rssRes.text();
+    expect(rssText).toContain('<rss version="2.0"');
+    expect(rssText).toContain("Imported MD");
+
+    const enAtomRes = await reqMeta("/en/atom.xml");
+    expect(enAtomRes.status).toBe(200);
+    expect(await enAtomRes.text()).toContain("http://www.w3.org/2005/Atom");
+
+    const jsonFeedRes = await reqMeta("/feed.json");
+    expect(jsonFeedRes.status).toBe(200);
+    const jsonFeed = (await jsonFeedRes.json()) as { version: string; items: unknown[] };
+    expect(jsonFeed.version).toBe("https://jsonfeed.org/version/1.1");
+    expect(jsonFeed.items.length).toBeGreaterThanOrEqual(3);
+
+    expect((await reqMeta("/xx/rss.xml")).status).toBe(404);
+
+    const sitemapRes = await reqMeta("/sitemap.xml");
+    expect(sitemapRes.status).toBe(200);
+    const sitemapText = await sitemapRes.text();
+    expect(sitemapText).toContain('xmlns:xhtml="http://www.w3.org/1999/xhtml"');
+    expect(sitemapText).toContain("hreflang=");
+  });
+});

@@ -96,3 +96,9 @@ export function estimateHllCount(serialized: string): number {
   }
   return new HyperLogLog(serialized).count();
 }
+
+export function addToHll(serialized: string, hashHex: string): string {
+  const hll = new HyperLogLog(serialized);
+  hll.addHashHex(hashHex);
+  return hll.serialize();
+}

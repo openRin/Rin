@@ -1,8 +1,18 @@
+import { DirectDataProvider, dispatchWebhook, readSetting, SETTING_KEYS } from "@rin/core";
+import { createDb, sessions } from "@rin/db";
+import { lt } from "drizzle-orm";
+import { generateAiSummaryForEntry } from "./ai-summary.ts";
 import type { RinEnv } from "./env.ts";
+import { checkAllFriendsHealth } from "./friends-health.ts";
+import type { StoredWebhookConfig } from "./routes/admin-settings.ts";
 
 export interface BackgroundTaskPayload {
   type: string;
   data: Record<string, unknown>;
+}
+
+export interface WaitUntilContext {
+  waitUntil(promise: Promise<unknown>): void;
 }
 
 /**
@@ -11,7 +21,7 @@ export interface BackgroundTaskPayload {
  */
 export async function enqueueOrRunTask(
   env: RinEnv,
-  ctx: ExecutionContext | undefined,
+  ctx: WaitUntilContext | undefined,
   task: BackgroundTaskPayload,
   fallbackRunner: (payload: BackgroundTaskPayload) => Promise<void>,
 ): Promise<void> {
@@ -30,18 +40,56 @@ export async function enqueueOrRunTask(
 
 export async function handleScheduled(
   _controller: ScheduledController,
-  _env: RinEnv,
+  env: RinEnv,
   _ctx: ExecutionContext,
 ): Promise<void> {
-  // Cron handlers (friend link health check, stale session cleanup) land in Phase 2/5.
+  const db = createDb(env.DB);
+  const nowIso = new Date().toISOString();
+
+  await db
+    .delete(sessions)
+    .where(lt(sessions.expiresAt, nowIso))
+    .catch(() => {});
+
+  const provider = new DirectDataProvider(db);
+  const site = await provider.getSiteContext();
+  if (site.modules.friends) {
+    await checkAllFriendsHealth(db).catch(() => {});
+  }
 }
 
 export async function handleQueue(
   batch: MessageBatch<unknown>,
-  _env: RinEnv,
+  env: RinEnv,
   _ctx: ExecutionContext,
 ): Promise<void> {
+  const db = createDb(env.DB);
+
   for (const message of batch.messages) {
-    message.ack();
+    try {
+      const task = message.body as BackgroundTaskPayload | null;
+      if (task?.type === "ai-summary") {
+        const entryId = Number(task.data?.entryId);
+        const locale = typeof task.data?.locale === "string" ? task.data.locale : undefined;
+        if (Number.isFinite(entryId) && entryId > 0) {
+          await generateAiSummaryForEntry(db, entryId, locale);
+        }
+      } else if (task?.type === "webhook") {
+        const webhookCfg = await readSetting<StoredWebhookConfig>(db, SETTING_KEYS.WEBHOOK_CONFIG, {
+          url: "",
+          secret: "",
+        });
+        if (webhookCfg.url) {
+          await dispatchWebhook(
+            webhookCfg,
+            String(task.data?.event ?? "rin.event"),
+            (task.data?.payload as Record<string, unknown>) ?? {},
+          );
+        }
+      }
+      message.ack();
+    } catch {
+      message.retry();
+    }
   }
 }

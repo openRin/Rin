@@ -6,12 +6,18 @@ import { errorPayload, handleAppError } from "./errors.ts";
 import { resolveAuthMiddleware } from "./middleware/auth.ts";
 import { dynamicCorsMiddleware } from "./middleware/cors.ts";
 import { createAdminSettingsRoutes } from "./routes/admin-settings.ts";
+import { createAdminAnalyticsRoutes, createPublicAnalyticsRoutes } from "./routes/analytics.ts";
 import { createAuthRoutes } from "./routes/auth.ts";
+import { createAdminCommentsRoutes, createPublicCommentsRoutes } from "./routes/comments.ts";
 import { createEntryRoutes } from "./routes/entries.ts";
+import { createAdminFriendsRoutes, createPublicFriendsRoutes } from "./routes/friends.ts";
 import { createHealthRoutes } from "./routes/health.ts";
+import { createImporterRoutes } from "./routes/importer.ts";
 import { createMediaRoutes } from "./routes/media.ts";
+import { createMomentsRoutes } from "./routes/moments.ts";
 import { createOAuthRoutes } from "./routes/oauth.ts";
 import { createPublicRoutes } from "./routes/public.ts";
+import { createSearchRoutes } from "./routes/search.ts";
 import { createSetupRoutes } from "./routes/setup.ts";
 import { createTokenRoutes } from "./routes/tokens.ts";
 import { createUserRoutes } from "./routes/users.ts";
@@ -38,9 +44,20 @@ export function createApiApp(options: CreateApiAppOptions = {}): Hono<ServerEnv>
   app.route("/v1/auth", createAuthRoutes());
   app.route("/v1/tokens", createTokenRoutes());
   app.route("/v1/users", createUserRoutes());
+
   app.route("/v1/admin/entries", createEntryRoutes());
   app.route("/v1/admin/media", createMediaRoutes());
+  app.route("/v1/admin/comments", createAdminCommentsRoutes());
+  app.route("/v1/admin/friends", createAdminFriendsRoutes());
+  app.route("/v1/admin/analytics", createAdminAnalyticsRoutes());
+  app.route("/v1/admin/import", createImporterRoutes());
   app.route("/v1/admin", createAdminSettingsRoutes(themes));
+
+  app.route("/v1/comments", createPublicCommentsRoutes());
+  app.route("/v1/search", createSearchRoutes());
+  app.route("/v1/moments", createMomentsRoutes());
+  app.route("/v1/friends", createPublicFriendsRoutes());
+  app.route("/v1/analytics", createPublicAnalyticsRoutes());
   app.route("/v1", createPublicRoutes(themes));
 
   app.notFound((c) => c.json(errorPayload("NOT_FOUND", "API endpoint not found"), 404));

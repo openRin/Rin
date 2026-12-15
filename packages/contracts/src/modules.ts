@@ -1,5 +1,5 @@
 import * as v from "valibot";
-import type { SupportedLocale } from "./locales.ts";
+import { type SupportedLocale, SupportedLocaleSchema } from "./locales.ts";
 
 export const COMMENT_STATUSES = ["pending", "approved", "rejected"] as const;
 export type CommentStatus = (typeof COMMENT_STATUSES)[number];
@@ -15,6 +15,12 @@ export interface CommentDTO {
   content: string;
   status: CommentStatus;
   createdAt: string;
+}
+
+export interface AdminCommentDTO extends CommentDTO {
+  entrySlug: string;
+  entryTitle: string;
+  guestEmail: string;
 }
 
 export const CreateCommentSchema = v.object({
@@ -142,3 +148,35 @@ export interface ImportResultDTO {
   skipped: number;
   errors: string[];
 }
+
+export const ImportMarkdownItemSchema = v.object({
+  filename: v.optional(v.string()),
+  content: v.pipe(v.string(), v.minLength(1)),
+  locale: v.optional(SupportedLocaleSchema),
+  type: v.optional(v.picklist(["post", "page"]), "post"),
+});
+
+export const ImportMarkdownSchema = v.object({
+  items: v.pipe(v.array(ImportMarkdownItemSchema), v.minLength(1), v.maxLength(200)),
+});
+
+export const ImportWordPressSchema = v.object({
+  xml: v.pipe(v.string(), v.minLength(1)),
+  locale: v.optional(SupportedLocaleSchema),
+});
+
+export const ImportRinV0Schema = v.object({
+  data: v.record(v.string(), v.unknown()),
+  locale: v.optional(SupportedLocaleSchema),
+});
+
+export type CreateCommentInput = v.InferInput<typeof CreateCommentSchema>;
+export type ModerateCommentInput = v.InferInput<typeof ModerateCommentSchema>;
+export type UpsertMomentInput = v.InferInput<typeof UpsertMomentSchema>;
+export type ApplyFriendInput = v.InferInput<typeof ApplyFriendSchema>;
+export type AdminFriendInput = v.InferInput<typeof AdminFriendSchema>;
+export type UpdateFriendInput = v.InferInput<typeof UpdateFriendSchema>;
+export type RecordVisitInput = v.InferInput<typeof RecordVisitSchema>;
+export type ImportMarkdownInput = v.InferInput<typeof ImportMarkdownSchema>;
+export type ImportWordPressInput = v.InferInput<typeof ImportWordPressSchema>;
+export type ImportRinV0Input = v.InferInput<typeof ImportRinV0Schema>;

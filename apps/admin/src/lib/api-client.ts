@@ -1,28 +1,40 @@
 import type {
+  AdminCommentDTO,
   AdminEntryDetailDTO,
   AdminEntryListItemDTO,
+  AdminFriendInput,
   AdminSettingsResponse,
+  AnalyticsOverviewDTO,
   ApiErrorResponse,
   AuthMeResponse,
   AuthTokenResponse,
+  CommentStatus,
   CreatePatInput,
   CreatePatResponse,
   CreateUserInput,
   EntryType,
+  FriendDTO,
   HealthResponse,
+  ImportMarkdownInput,
+  ImportResultDTO,
+  ImportRinV0Input,
+  ImportWordPressInput,
   LoginInput,
   MediaAssetDTO,
+  MomentDTO,
   PatchTranslationRenderInput,
   PatDTO,
   SetupInitialAdminInput,
   SetupStatusResponse,
   SiteBootstrapResponse,
   StaleRenderItemDTO,
+  UpdateFriendInput,
   UpdateModulesInput,
   UpdateSiteSettingsInput,
   UpdateThemeInput,
   UpdateUserInput,
   UpsertEntryInput,
+  UpsertMomentInput,
   UserDTO,
   UsersListResponse,
 } from "@rin/contracts";
@@ -336,6 +348,123 @@ export const apiClient = {
   deleteMedia(id: number): Promise<{ ok: boolean }> {
     return apiRequest<{ ok: boolean }>(`/api/v1/admin/media/${id}`, {
       method: "DELETE",
+    });
+  },
+
+  // AI Summary & Analytics
+  generateAiSummary(
+    entryId: number,
+    locale?: string,
+  ): Promise<{ ok: boolean; queued: boolean; aiSummary?: string; reason?: string }> {
+    return apiRequest(`/api/v1/admin/entries/${entryId}/ai-summary`, {
+      method: "POST",
+      body: JSON.stringify(locale ? { locale } : {}),
+    });
+  },
+
+  getAnalyticsOverview(): Promise<AnalyticsOverviewDTO> {
+    return apiRequest<AnalyticsOverviewDTO>("/api/v1/admin/analytics/overview");
+  },
+
+  // Comments
+  listAdminComments(status?: CommentStatus): Promise<{ items: AdminCommentDTO[] }> {
+    const qs = status ? `?status=${status}` : "";
+    return apiRequest<{ items: AdminCommentDTO[] }>(`/api/v1/admin/comments${qs}`);
+  },
+
+  moderateComment(
+    id: number,
+    status: CommentStatus,
+  ): Promise<{ ok: boolean; status: CommentStatus }> {
+    return apiRequest<{ ok: boolean; status: CommentStatus }>(`/api/v1/admin/comments/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    });
+  },
+
+  deleteComment(id: number): Promise<{ ok: boolean }> {
+    return apiRequest<{ ok: boolean }>(`/api/v1/admin/comments/${id}`, {
+      method: "DELETE",
+    });
+  },
+
+  // Moments
+  listMoments(limit = 50, offset = 0): Promise<{ items: MomentDTO[]; total: number }> {
+    return apiRequest<{ items: MomentDTO[]; total: number }>(
+      `/api/v1/moments?limit=${limit}&offset=${offset}`,
+    );
+  },
+
+  createMoment(input: UpsertMomentInput): Promise<{ moment: MomentDTO }> {
+    return apiRequest<{ moment: MomentDTO }>("/api/v1/moments", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateMoment(id: number, input: UpsertMomentInput): Promise<{ ok: boolean }> {
+    return apiRequest<{ ok: boolean }>(`/api/v1/moments/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    });
+  },
+
+  deleteMoment(id: number): Promise<{ ok: boolean }> {
+    return apiRequest<{ ok: boolean }>(`/api/v1/moments/${id}`, {
+      method: "DELETE",
+    });
+  },
+
+  // Friends
+  listAdminFriends(): Promise<{ items: FriendDTO[] }> {
+    return apiRequest<{ items: FriendDTO[] }>("/api/v1/admin/friends");
+  },
+
+  createFriend(input: AdminFriendInput): Promise<{ friend: FriendDTO }> {
+    return apiRequest<{ friend: FriendDTO }>("/api/v1/admin/friends", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateFriend(id: number, input: UpdateFriendInput): Promise<{ friend: FriendDTO }> {
+    return apiRequest<{ friend: FriendDTO }>(`/api/v1/admin/friends/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    });
+  },
+
+  deleteFriend(id: number): Promise<{ ok: boolean }> {
+    return apiRequest<{ ok: boolean }>(`/api/v1/admin/friends/${id}`, {
+      method: "DELETE",
+    });
+  },
+
+  checkFriendsHealth(): Promise<{ checked: number }> {
+    return apiRequest<{ checked: number }>("/api/v1/admin/friends/check-health", {
+      method: "POST",
+    });
+  },
+
+  // Importer
+  importMarkdown(input: ImportMarkdownInput): Promise<ImportResultDTO> {
+    return apiRequest<ImportResultDTO>("/api/v1/admin/import/markdown", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  importWordPress(input: ImportWordPressInput): Promise<ImportResultDTO> {
+    return apiRequest<ImportResultDTO>("/api/v1/admin/import/wordpress", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  importRinV0(input: ImportRinV0Input): Promise<ImportResultDTO> {
+    return apiRequest<ImportResultDTO>("/api/v1/admin/import/rin-v0", {
+      method: "POST",
+      body: JSON.stringify(input),
     });
   },
 };

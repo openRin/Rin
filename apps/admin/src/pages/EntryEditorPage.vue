@@ -10,7 +10,7 @@ import {
 } from "@rin/contracts";
 import type { CompiledMarkdownResult } from "@rin/markdown/browser";
 import { RinBadge, RinButton, RinCard, RinInput } from "@rin/ui";
-import { Plus, Save, Trash2 } from "lucide-vue-next";
+import { Plus, Save, Sparkles, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, reactive, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import AdminShell from "../components/AdminShell.vue";
@@ -22,6 +22,7 @@ interface EditableTranslation {
   locale: SupportedLocale;
   title: string;
   summary: string;
+  aiSummary: string;
   contentMd: string;
   compiled: CompiledMarkdownResult | null;
 }
@@ -51,6 +52,7 @@ const tagsText = ref("");
 const translations = reactive<EditableTranslation[]>([]);
 const loading = ref(true);
 const saving = ref(false);
+const aiGenerating = ref(false);
 const errorMsg = ref("");
 const successMsg = ref("");
 
@@ -83,6 +85,7 @@ onMounted(async () => {
           locale: tr.locale,
           title: tr.title,
           summary: tr.summary,
+          aiSummary: tr.aiSummary ?? "",
           contentMd: tr.contentMd,
           compiled: null,
         });
@@ -97,6 +100,7 @@ onMounted(async () => {
         locale: def,
         title: "",
         summary: "",
+        aiSummary: "",
         contentMd: "",
         compiled: null,
       });
@@ -114,6 +118,7 @@ function addTranslation(loc: SupportedLocale) {
       locale: loc,
       title: "",
       summary: "",
+      aiSummary: "",
       contentMd: "",
       compiled: null,
     });
@@ -201,6 +206,28 @@ async function handleSave(targetStatus?: EntryStatus) {
     saving.value = false;
   }
 }
+
+async function generateAiSummary() {
+  if (!entryId.value || !currentTranslation.value) return;
+  aiGenerating.value = true;
+  errorMsg.value = "";
+  successMsg.value = "";
+  try {
+    const res = await apiClient.generateAiSummary(entryId.value, currentTranslation.value.locale);
+    if (res.queued) {
+      successMsg.value = "AI summary queued in background worker.";
+    } else if (res.ok && res.aiSummary) {
+      currentTranslation.value.aiSummary = res.aiSummary;
+      successMsg.value = "AI summary generated and saved.";
+    } else {
+      errorMsg.value = res.reason ?? "Failed to generate AI summary";
+    }
+  } catch (err) {
+    errorMsg.value = err instanceof ApiClientError ? err.message : "Failed to generate AI summary";
+  } finally {
+    aiGenerating.value = false;
+  }
+}
 </script>
 
 <template>
@@ -243,6 +270,16 @@ async function handleSave(targetStatus?: EntryStatus) {
 
         <div class="flex items-center gap-2">
           <RinBadge :tone="status === 'published' ? 'success' : 'muted'">{{ status }}</RinBadge>
+          <RinButton
+            v-if="entryId"
+            variant="secondary"
+            size="sm"
+            :disabled="aiGenerating"
+            @click="generateAiSummary"
+          >
+            <Sparkles class="w-3.5 h-3.5" />
+            <span>{{ aiGenerating ? "Summarizing..." : "AI Summary" }}</span>
+          </RinButton>
           <RinButton variant="secondary" size="sm" :disabled="saving" @click="handleSave()">
             <Save class="w-3.5 h-3.5" />
             <span>Save</span>
@@ -315,6 +352,12 @@ async function handleSave(targetStatus?: EntryStatus) {
             v-model="currentTranslation.summary"
             :label="`Summary (${currentTranslation.locale})`"
           />
+          <div
+            v-if="currentTranslation.aiSummary"
+            class="rounded-[var(--rin-radius-md)] border border-[var(--rin-border)] bg-[var(--rin-surface-muted)] p-3 text-xs"
+          >
+            <span class="font-semibold">AI Summary:</span> {{ currentTranslation.aiSummary }}
+          </div>
         </RinCard>
 
         <MarkdownEditor

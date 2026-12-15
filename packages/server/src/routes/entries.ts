@@ -22,10 +22,13 @@ import {
 } from "@rin/markdown/edge";
 import { and, desc, eq, inArray, lt, or } from "drizzle-orm";
 import { Hono } from "hono";
+import { generateAiSummaryForEntry } from "../ai-summary.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError, errorPayload } from "../errors.ts";
 import { deleteEntryFts, syncEntryFts } from "../fts.ts";
 import { requireAuth } from "../middleware/auth.ts";
+import { requireFeature } from "../middleware/feature.ts";
+import { enqueueOrRunTask, type WaitUntilContext } from "../runtime.ts";
 
 function slugifyTag(raw: string): string {
   const clean = raw
@@ -560,6 +563,61 @@ export function createEntryRoutes() {
     const cacheEpoch = await bumpCacheEpoch(db);
 
     return c.json({ ok: true, cacheEpoch });
+  });
+
+  app.post("/:id/ai-summary", requireFeature("ai-summary"), async (c) => {
+    const user = c.get("user")!;
+    const id = Number.parseInt(c.req.param("id"), 10);
+    if (!Number.isFinite(id)) {
+      throw new AppError("BAD_REQUEST", 400, "Invalid entry ID");
+    }
+
+    const db = c.get("db");
+    const existing = (await db.select().from(entries).where(eq(entries.id, id)).limit(1))[0];
+    if (!existing) {
+      throw new AppError("NOT_FOUND", 404, "Entry not found");
+    }
+    if (!canManageEntry(user, existing.authorId)) {
+      throw new AppError("FORBIDDEN", 403, "You do not own this entry");
+    }
+
+    let locale: string | undefined;
+    try {
+      const body = (await c.req.json()) as { locale?: string };
+      if (typeof body?.locale === "string" && body.locale.trim()) {
+        locale = body.locale.trim();
+      }
+    } catch {
+      // Optional body
+    }
+
+    let execCtx: WaitUntilContext | undefined;
+    try {
+      execCtx = c.executionCtx;
+    } catch {
+      execCtx = undefined;
+    }
+
+    if (c.env.TASK_QUEUE) {
+      await enqueueOrRunTask(
+        c.env,
+        execCtx,
+        { type: "ai-summary", data: { entryId: id, locale } },
+        async () => {
+          await generateAiSummaryForEntry(db, id, locale);
+        },
+      );
+      return c.json({ ok: true, queued: true });
+    }
+
+    const res = await generateAiSummaryForEntry(db, id, locale);
+
+    return c.json({
+      ok: res.ok,
+      queued: false,
+      aiSummary: res.aiSummary,
+      reason: res.reason,
+    });
   });
 
   return app;
