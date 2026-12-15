@@ -1,4 +1,9 @@
 export { default as RinAlert } from "./components/RinAlert.vue";
+export {
+  default as RinAvatarUpload,
+  default as RinImageUpload,
+  type RinAvatarUploadLabels,
+} from "./components/RinAvatarUpload.vue";
 export { default as RinBadge } from "./components/RinBadge.vue";
 export { default as RinButton } from "./components/RinButton.vue";
 export { default as RinCard } from "./components/RinCard.vue";

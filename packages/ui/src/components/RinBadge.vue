@@ -1,6 +1,6 @@
 <script setup lang="ts">
 export interface RinBadgeProps {
-  tone?: "default" | "accent" | "muted" | "success" | "warning";
+  tone?: "default" | "accent" | "muted" | "success" | "warning" | "danger";
 }
 
 const props = withDefaults(defineProps<RinBadgeProps>(), {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ROLES, type Role, type UserDTO } from "@rin/contracts";
 import {
+  RinAvatarUpload,
   RinBadge,
   RinButton,
   RinCard,
@@ -16,10 +17,12 @@ import {
 import { Pencil, Trash2, UserPlus } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import { useAvatarUpload } from "../lib/avatar-upload.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { sessionState, setSessionUser } from "../lib/session.ts";
 
 const { t } = useAdminI18n();
+const { uploadAvatar, avatarLabels } = useAvatarUpload();
 const currentUser = computed(() => sessionState.user);
 const users = ref<UserDTO[]>([]);
 const loading = ref(true);
@@ -193,10 +196,14 @@ async function handleDelete(user: UserDTO) {
             <RinInput id="edit-display" v-model="editDisplayName" :label="t('adminUsers.displayName')" required />
             <RinInput id="edit-email" v-model="editEmail" type="email" :label="t('adminProfile.email')" />
           </RinGrid>
-          <RinGrid :cols="2" :gap="3">
-            <RinInput id="edit-avatar" v-model="editAvatarUrl" :label="t('adminProfile.avatarUrl')" />
-            <RinInput id="edit-pass" v-model="editPassword" type="password" :label="t('adminProfile.newPassword')" />
-          </RinGrid>
+          <RinAvatarUpload
+            v-model="editAvatarUrl"
+            :upload-fn="uploadAvatar"
+            :label="t('adminProfile.avatarUrl')"
+            :labels="avatarLabels"
+            shape="circle"
+          />
+          <RinInput id="edit-pass" v-model="editPassword" type="password" :label="t('adminProfile.newPassword')" />
           <RinRow :gap="2" justify="end">
             <RinButton type="button" variant="secondary" size="sm" @click="editDialogOpen = false">
               {{ t("common.cancel") }}

@@ -1,23 +1,24 @@
 <script setup lang="ts">
 import {
+  RinAvatarUpload,
   RinButton,
   RinColumn,
   RinDialog,
-  RinFileUpload,
   RinGrid,
   RinInput,
   RinRow,
   toast,
 } from "@rin/ui";
-import { Upload } from "lucide-vue-next";
 import { ref, watch } from "vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import { useAvatarUpload } from "../lib/avatar-upload.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { sessionState, setSessionUser } from "../lib/session.ts";
 
 const open = defineModel<boolean>("open", { default: false });
 
 const { t } = useAdminI18n();
+const { uploadAvatar, avatarLabels } = useAvatarUpload();
 
 const displayName = ref("");
 const email = ref("");
@@ -25,7 +26,6 @@ const avatarUrl = ref("");
 const currentPassword = ref("");
 const newPassword = ref("");
 const saving = ref(false);
-const uploadingAvatar = ref(false);
 
 watch(open, (isOpen) => {
   if (isOpen && sessionState.user) {
@@ -36,21 +36,6 @@ watch(open, (isOpen) => {
     newPassword.value = "";
   }
 });
-
-async function handleAvatarUpload(files: File[]) {
-  const file = files[0];
-  if (!file) return;
-  uploadingAvatar.value = true;
-  try {
-    const { item } = await apiClient.uploadMedia(file);
-    avatarUrl.value = item.url;
-    toast.success(t("adminProfile.avatarUploaded"));
-  } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("adminMedia.uploadFailed"));
-  } finally {
-    uploadingAvatar.value = false;
-  }
-}
 
 async function handleSave() {
   saving.value = true;
@@ -77,31 +62,14 @@ async function handleSave() {
   <RinDialog v-model:open="open" :title="t('adminProfile.title')" size="md">
     <form @submit.prevent="handleSave">
       <RinColumn :gap="4">
-        <RinRow :gap="4" align="center">
-          <span class="rin-avatar" data-size="lg" style="width: 3rem; height: 3rem; flex-shrink: 0;">
-            <img v-if="avatarUrl" :src="avatarUrl" :alt="displayName" />
-            <span v-else>{{ (displayName || sessionState.user?.username || '?').slice(0, 1).toUpperCase() }}</span>
-          </span>
-          <RinColumn :gap="2" style="flex: 1 1 0%; min-width: 0;">
-            <RinInput
-              id="profile-avatar"
-              v-model="avatarUrl"
-              :label="t('adminProfile.avatarUrl')"
-              placeholder="https://... or /blob/..."
-            />
-            <RinRow :gap="2" align="center">
-              <RinFileUpload variant="button" accept="image/*" :loading="uploadingAvatar" @select="handleAvatarUpload">
-                <RinButton type="button" variant="secondary" size="sm" :disabled="uploadingAvatar">
-                  <Upload :size="14" />
-                  <span>{{ uploadingAvatar ? t("adminMedia.uploading") : t("adminProfile.uploadAvatar") }}</span>
-                </RinButton>
-              </RinFileUpload>
-              <RinButton v-if="avatarUrl" type="button" variant="ghost" size="sm" @click="avatarUrl = ''">
-                {{ t("adminProfile.clearAvatar") }}
-              </RinButton>
-            </RinRow>
-          </RinColumn>
-        </RinRow>
+        <RinAvatarUpload
+          v-model="avatarUrl"
+          :upload-fn="uploadAvatar"
+          :label="t('adminProfile.avatarUrl')"
+          :labels="avatarLabels"
+          placeholder="https://... or /blob/..."
+          shape="circle"
+        />
 
         <RinGrid :cols="2" :gap="3">
           <RinInput

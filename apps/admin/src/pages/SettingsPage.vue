@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { LOCALE_LABELS, SUPPORTED_LOCALES, type SupportedLocale } from "@rin/contracts";
 import {
+  RinAvatarUpload,
   RinBadge,
   RinButton,
   RinCard,
@@ -15,9 +16,11 @@ import {
 } from "@rin/ui";
 import { onMounted, ref } from "vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import { useAvatarUpload } from "../lib/avatar-upload.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 
 const { localeSelectOptions, t } = useAdminI18n();
+const { uploadAvatar, avatarLabels } = useAvatarUpload();
 const loading = ref(true);
 const saving = ref(false);
 
@@ -200,10 +203,14 @@ async function handleSave() {
         <RinCard variant="elevated" padding="md">
           <RinColumn :gap="4">
             <h2 class="rin-text" data-size="sm" data-weight="semibold">{{ t("adminSettings.generalSection") }}</h2>
-            <RinGrid :cols="2" :gap="4">
-              <RinInput id="s-name" v-model="siteName" :label="t('adminSettings.siteName')" required />
-              <RinInput id="s-avatar" v-model="siteAvatar" :label="t('adminSettings.siteAvatar')" />
-            </RinGrid>
+            <RinInput id="s-name" v-model="siteName" :label="t('adminSettings.siteName')" required />
+            <RinAvatarUpload
+              v-model="siteAvatar"
+              :upload-fn="uploadAvatar"
+              :label="t('adminSettings.siteAvatar')"
+              :labels="avatarLabels"
+              shape="rounded"
+            />
             <RinInput id="s-desc" v-model="siteDescription" :label="t('adminSettings.siteDescription')" />
 
             <RinGrid :cols="2" :gap="4">
