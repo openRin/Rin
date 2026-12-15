@@ -11,10 +11,6 @@ export interface SqlQuery {
   readonly params: unknown[];
 }
 
-export function createDb(d1: D1Database): D1Database {
-  return d1;
-}
-
 const IDENT_RE = /^[a-z_][a-z0-9_]*$/i;
 function col(name: string): string {
   if (!IDENT_RE.test(name)) throw new Error(`Invalid SQL identifier: ${name}`);
@@ -44,20 +40,12 @@ export function sql(strings: TemplateStringsArray, ...values: unknown[]): SqlQue
   return { __sql: true, text, params };
 }
 
-sql.raw = (text: string): SqlQuery => ({ __sql: true, text, params: [] });
-
 sql.in = (values: readonly unknown[]): SqlQuery =>
   values.length === 0
     ? { __sql: true, text: "(NULL)", params: [] }
     : { __sql: true, text: `(${values.map(() => "?").join(", ")})`, params: [...values] };
 
-sql.join = (parts: readonly SqlQuery[], sep = ", "): SqlQuery => ({
-  __sql: true,
-  text: parts.map((p) => p.text).join(sep),
-  params: parts.flatMap((p) => p.params),
-});
-
-export function prepSql(db: D1Database, q: SqlQuery): D1PreparedStatement {
+function prepSql(db: D1Database, q: SqlQuery): D1PreparedStatement {
   return q.params.length > 0 ? db.prepare(q.text).bind(...q.params) : db.prepare(q.text);
 }
 
@@ -74,34 +62,6 @@ export async function queryOne<T = Record<string, unknown>>(
   q: SqlQuery,
 ): Promise<T | null> {
   return await prepSql(db, q).first<T>();
-}
-
-export async function execSql(db: D1Database, q: SqlQuery): Promise<D1Result<unknown>> {
-  return await prepSql(db, q).run();
-}
-
-export async function dbAll<T = Record<string, unknown>>(
-  db: D1Database,
-  text: string,
-  ...params: unknown[]
-): Promise<T[]> {
-  return queryAll<T>(db, { __sql: true, text, params });
-}
-
-export async function dbFirst<T = Record<string, unknown>>(
-  db: D1Database,
-  text: string,
-  ...params: unknown[]
-): Promise<T | null> {
-  return queryOne<T>(db, { __sql: true, text, params });
-}
-
-export async function dbRun(
-  db: D1Database,
-  text: string,
-  ...params: unknown[]
-): Promise<D1Result<unknown>> {
-  return execSql(db, { __sql: true, text, params });
 }
 
 function buildWhere<T extends TableName>(where: Where<T>): { clause: string; params: unknown[] } {

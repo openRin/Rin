@@ -31,9 +31,7 @@ const emit = defineEmits<{
 const { t } = useAdminI18n();
 
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
-const viewMode = ref<"split" | "edit" | "preview">(
-  typeof window !== "undefined" && window.innerWidth < 768 ? "edit" : "split",
-);
+const viewMode = ref<"split" | "edit" | "preview">(window.innerWidth < 768 ? "edit" : "split");
 const previewHtml = ref("");
 const rendering = ref(false);
 const isFullscreen = ref(false);

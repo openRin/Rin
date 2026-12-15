@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { AdminSettingsResponse, HealthResponse } from "@openrin/contracts";
-import { createDb } from "@openrin/db";
 import { generateAiSummaryForEntry } from "../ai-summary.ts";
 import { translateWithAi } from "../ai-translate.ts";
 import {
@@ -536,7 +535,7 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
     expect(acked).toBe(true);
 
     // 3. Translation via Workers AI
-    const rinDb = createDb(d1);
+    const rinDb = d1;
     const momentAiEnv = {
       DB: d1,
       AI: createFakeAi("Translated note via Workers AI") as unknown as Ai,

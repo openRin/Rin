@@ -4,8 +4,6 @@ import type { ServerEnv } from "../env.ts";
 import { requirePermission } from "../middleware/auth.ts";
 import { Router } from "../router.ts";
 
-export { createPublicAnalyticsRoutes } from "./analytics-public.ts";
-
 interface OverviewCountsRow {
   total_entries: number;
   published_entries: number;

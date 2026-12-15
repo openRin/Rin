@@ -162,13 +162,13 @@ describe("analytics-insights recording, compaction, and queries", () => {
       )
       .run(TIER.DAILY_1D, DIMENSION.TOTAL, expired1dTs, METRIC.VISIT, "all", 99);
 
-    const first = await compactAnalyticsBuckets(d1, { nowSec, force: true });
+    const first = await compactAnalyticsBuckets(d1, { nowSec });
     expect(first.rolled5mTo1h).toBeGreaterThan(0);
     expect(first.prunedExpired).toBe(1);
     expect(first.foldedTailRows).toBeGreaterThan(0);
 
     // Second run must be completely idempotent (zero double counting)
-    const second = await compactAnalyticsBuckets(d1, { nowSec, force: true });
+    const second = await compactAnalyticsBuckets(d1, { nowSec });
     expect(second.rolled5mTo1h).toBe(0);
     expect(second.rolled1hTo1d).toBe(0);
     expect(second.prunedExpired).toBe(0);

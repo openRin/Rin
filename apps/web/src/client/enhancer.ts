@@ -38,8 +38,8 @@ async function recordPageVisit() {
 }
 
 function addCopyButtons(marker: HTMLElement) {
-  const copyLabel = marker.dataset.copyLabel || marker.dataset.rinCopyLabel || "Copy";
-  const copiedLabel = marker.dataset.copiedLabel || marker.dataset.rinCopiedLabel || "Copied";
+  const copyLabel = marker.dataset.copyLabel || "Copy";
+  const copiedLabel = marker.dataset.copiedLabel || "Copied";
 
   for (const pre of document.querySelectorAll<HTMLElement>(".rin-prose pre")) {
     if (pre.dataset.rinEnhanced === "1") continue;
@@ -116,11 +116,9 @@ function enhance() {
   if (entryVisitEls.length === 0) {
     void recordPageVisit();
   }
-  const marker = document.querySelector<HTMLElement>(
-    "[data-rin-prose-enhance], [data-rin-copy-label], body[data-copy-label], .rin-prose[data-copy-label]",
-  );
-  if (marker && marker.dataset.hasCode !== "false") addCopyButtons(marker);
-  if (marker?.dataset.hasImages === "true" || document.querySelector("[data-rin-lightbox]")) {
+  const marker = document.querySelector<HTMLElement>("[data-rin-prose-enhance]");
+  if (marker && "hasCode" in marker.dataset) addCopyButtons(marker);
+  if (marker && "hasImages" in marker.dataset) {
     addLightbox();
   }
 }

@@ -184,7 +184,6 @@ interface TurnstileApi {
 let turnstileScriptPromise: Promise<TurnstileApi | null> | null = null;
 
 function loadTurnstileApi(): Promise<TurnstileApi | null> {
-  if (typeof window === "undefined") return Promise.resolve(null);
   const win = window as unknown as { turnstile?: TurnstileApi };
   if (win.turnstile) return Promise.resolve(win.turnstile);
   if (!turnstileScriptPromise) {

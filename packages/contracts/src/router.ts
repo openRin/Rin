@@ -262,21 +262,30 @@ function compilePattern(pattern: string): CompiledPattern {
   };
 }
 
-interface Layer<E extends EnvSpec> {
-  kind: "mw" | "route" | "mount";
-  methods?: Set<string>;
-  matcher: CompiledPattern;
-  prefix?: string;
-  handlers?: Handler<E>[];
-  sub?: Router<E>;
-  loader?: () => Promise<Router<E>>;
-  loaded?: Promise<Router<E>>;
-}
+type Layer<E extends EnvSpec> =
+  | {
+      kind: "mw";
+      matcher: CompiledPattern;
+      handlers: Handler<E>[];
+    }
+  | {
+      kind: "route";
+      methods: Set<string>;
+      matcher: CompiledPattern;
+      handlers: Handler<E>[];
+    }
+  | {
+      kind: "mount";
+      prefix: string;
+      sub?: Router<E>;
+      loader?: () => Promise<Router<E>>;
+      loaded?: Promise<Router<E>>;
+    };
 
 function matchPrefix(path: string, prefix: string): string | null {
   if (prefix === "" || prefix === "/") return path;
   if (path === prefix) return "/";
-  if (path.startsWith(`${prefix}/`)) return path.slice(prefix.length) || "/";
+  if (path.startsWith(`${prefix}/`)) return path.slice(prefix.length);
   return null;
 }
 
@@ -320,13 +329,13 @@ export class Router<E extends EnvSpec = any> {
 
   route(prefix: string, sub: Router<E>): this {
     const norm = prefix === "/" ? "" : prefix.replace(/\/+$/, "");
-    this.layers.push({ kind: "mount", matcher: compilePattern("*"), prefix: norm, sub });
+    this.layers.push({ kind: "mount", prefix: norm, sub });
     return this;
   }
 
   lazy(prefix: string, loader: () => Promise<Router<E>>): this {
     const norm = prefix === "/" ? "" : prefix.replace(/\/+$/, "");
-    this.layers.push({ kind: "mount", matcher: compilePattern("*"), prefix: norm, loader });
+    this.layers.push({ kind: "mount", prefix: norm, loader });
     return this;
   }
 
@@ -348,18 +357,15 @@ export class Router<E extends EnvSpec = any> {
 
     for (const layer of this.layers) {
       if (layer.kind === "mw") {
-        if (layer.matcher.match(path) !== null && layer.handlers) {
+        if (layer.matcher.match(path) !== null) {
           mws.push(...layer.handlers);
         }
         continue;
       }
       if (layer.kind === "route") {
-        if (
-          layer.methods &&
-          (layer.methods.has(method) || (method === "HEAD" && layer.methods.has("GET")))
-        ) {
+        if (layer.methods.has(method) || (method === "HEAD" && layer.methods.has("GET"))) {
           const params = layer.matcher.match(path);
-          if (params !== null && layer.handlers && layer.handlers.length > 0) {
+          if (params !== null && layer.handlers.length > 0) {
             matchedParams = params;
             const chain = layer.handlers;
             matchedHandler = async (ctx) => {
@@ -379,7 +385,7 @@ export class Router<E extends EnvSpec = any> {
         continue;
       }
       if (layer.kind === "mount") {
-        const subPath = matchPrefix(path, layer.prefix ?? "");
+        const subPath = matchPrefix(path, layer.prefix);
         if (subPath !== null) {
           if (!layer.sub && layer.loader) {
             layer.loaded ??= layer.loader();
@@ -387,7 +393,6 @@ export class Router<E extends EnvSpec = any> {
           }
           if (layer.sub) {
             const sub = layer.sub;
-            const probeCtx = c;
             const subMatched = await sub._hasMatch(subPath, method);
             if (subMatched) {
               matchedHandler = async (ctx) => {
@@ -400,7 +405,6 @@ export class Router<E extends EnvSpec = any> {
                 }
                 return ctx._res;
               };
-              void probeCtx;
               break;
             }
           }
@@ -444,7 +448,7 @@ export class Router<E extends EnvSpec = any> {
 
   private async _hasMatch(path: string, method: string): Promise<boolean> {
     for (const layer of this.layers) {
-      if (layer.kind === "route" && layer.methods) {
+      if (layer.kind === "route") {
         if (
           (layer.methods.has(method) || (method === "HEAD" && layer.methods.has("GET"))) &&
           layer.matcher.match(path) !== null
@@ -452,7 +456,7 @@ export class Router<E extends EnvSpec = any> {
           return true;
         }
       } else if (layer.kind === "mount") {
-        const subPath = matchPrefix(path, layer.prefix ?? "");
+        const subPath = matchPrefix(path, layer.prefix);
         if (subPath !== null) {
           if (!layer.sub && layer.loader) {
             layer.loaded ??= layer.loader();

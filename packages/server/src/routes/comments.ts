@@ -27,7 +27,7 @@ import {
 } from "../plugins/analytics-insights/collector.ts";
 import { METRIC } from "../plugins/analytics-insights/constants.ts";
 import { Router } from "../router.ts";
-import { enqueueOrRunTask, type WaitUntilContext } from "../runtime.ts";
+import { enqueueOrRunTask } from "../runtime.ts";
 import { verifyTurnstileIfEnabled } from "../turnstile.ts";
 import type { StoredCommentsConfig, StoredWebhookConfig } from "./admin-settings.ts";
 
@@ -160,15 +160,9 @@ export function createPublicCommentsRoutes() {
         secret: "",
       });
       if (webhookCfg.url) {
-        let execCtx: WaitUntilContext | undefined;
-        try {
-          execCtx = c.executionCtx;
-        } catch {
-          execCtx = undefined;
-        }
         await enqueueOrRunTask(
           c.env,
-          execCtx,
+          c.executionCtx,
           {
             type: "webhook",
             data: {
@@ -215,12 +209,7 @@ export function createPublicCommentsRoutes() {
           c.env,
         ).catch(() => {});
 
-        let insightCtx: WaitUntilContext | undefined;
-        try {
-          insightCtx = c.executionCtx;
-        } catch {
-          insightCtx = undefined;
-        }
+        const insightCtx = c.executionCtx;
         if (insightCtx && typeof insightCtx.waitUntil === "function") {
           insightCtx.waitUntil(insightPromise);
         } else {

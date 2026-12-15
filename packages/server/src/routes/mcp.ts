@@ -40,11 +40,7 @@ function jsonRpcError(
 }
 
 function getExecutionCtx(c: RouterContext<ServerEnv>): RouterExecutionContext | undefined {
-  try {
-    return c.executionCtx;
-  } catch {
-    return undefined;
-  }
+  return c.executionCtx;
 }
 
 async function handleJsonRpcMessage(

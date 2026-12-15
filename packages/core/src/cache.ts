@@ -21,20 +21,3 @@ export function createPublicCacheHeaders(options?: {
   }
   return headers;
 }
-
-export async function purgeUrlsFromEdgeCache(urls: string[]): Promise<void> {
-  if (typeof caches === "undefined" || !("default" in caches)) {
-    return;
-  }
-
-  const cache = (caches as unknown as { default: Cache }).default;
-  await Promise.all(
-    urls.map(async (url) => {
-      try {
-        await cache.delete(new Request(url, { method: "GET" }));
-      } catch {
-        // Cache API deletion is best-effort
-      }
-    }),
-  );
-}

@@ -1,11 +1,5 @@
 import type { ServerEnv } from "../env.ts";
-import {
-  type EnvSpec,
-  getCookie,
-  type MiddlewareHandler,
-  type RouterContext,
-  setCookie,
-} from "../router.ts";
+import { getCookie, type MiddlewareHandler, setCookie } from "../router.ts";
 
 export const D1_BOOKMARK_COOKIE = "rin_d1_bm";
 export const D1_BOOKMARK_HEADER = "X-D1-Bookmark";
@@ -43,20 +37,6 @@ function createSessionScopedD1(baseDb: D1Database, session: D1DatabaseSession): 
   } as unknown as D1Database;
 }
 
-function attachBookmarkHeader(c: RouterContext<EnvSpec>, bookmark: string): void {
-  try {
-    c.res.headers.set(D1_BOOKMARK_HEADER, bookmark);
-  } catch {
-    const headers = new Headers(c.res.headers);
-    headers.set(D1_BOOKMARK_HEADER, bookmark);
-    c.res = new Response(c.res.body, {
-      status: c.res.status,
-      statusText: c.res.statusText,
-      headers,
-    });
-  }
-}
-
 export const d1SessionMiddleware: MiddlewareHandler<ServerEnv> = async (c, next) => {
   const baseDb = c.get("rawDb");
   const incomingBookmark =
@@ -85,7 +65,7 @@ export const d1SessionMiddleware: MiddlewareHandler<ServerEnv> = async (c, next)
   }
   if (!nextBookmark) return;
 
-  attachBookmarkHeader(c, nextBookmark);
+  c.res.headers.set(D1_BOOKMARK_HEADER, nextBookmark);
 
   if (MUTATING_METHODS.has(c.req.method) && c.res.status < 500) {
     const isHttps = new URL(c.req.url).protocol === "https:";

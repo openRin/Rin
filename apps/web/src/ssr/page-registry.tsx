@@ -52,7 +52,6 @@ const PAGE_RENDERERS: { [M in RouteMode]: PageRenderer<M> } = {
         );
       }
 
-      // Register the comments island before computing preloads, ahead of Hono's lazy JSX render.
       if (modules.comments) {
         slots.afterContent = StaticComments({
           entryId: entry.id,
@@ -69,8 +68,6 @@ const PAGE_RENDERERS: { [M in RouteMode]: PageRenderer<M> } = {
           <div
             hidden
             data-rin-prose-enhance=""
-            data-rin-copy-label={hasCode ? "" : undefined}
-            data-rin-lightbox={hasImages ? "" : undefined}
             data-copy-label={t("entry.copyCode")}
             data-copied-label={t("entry.copiedCode")}
             data-has-code={hasCode}

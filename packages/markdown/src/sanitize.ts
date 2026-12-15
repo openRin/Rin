@@ -123,8 +123,6 @@ const TAG_ALLOWED_ATTRS: Record<string, ReadonlySet<string>> = {
   a: new Set(["href", "target", "rel"]),
   img: new Set(["src", "alt", "width", "height", "loading", "decoding"]),
   input: new Set(["type", "checked", "disabled"]),
-  code: new Set(["data-language"]),
-  pre: new Set(["data-language"]),
   th: new Set(["colspan", "rowspan", "align"]),
   td: new Set(["colspan", "rowspan", "align"]),
   ol: new Set(["start", "type"]),
@@ -140,7 +138,6 @@ const TAG_ALLOWED_ATTRS: Record<string, ReadonlySet<string>> = {
     "stroke",
     "stroke-width",
     "preserveaspectratio",
-    "aria-hidden",
   ]),
   g: new Set(["transform", "fill", "stroke", "stroke-width", "opacity", "clip-path"]),
   path: new Set([

@@ -676,7 +676,7 @@ const runStatusMeta = computed(() => {
         </div>
         <RinInput v-else v-model="targetRepo" :label="t('adminPlugins.targetRepoLabel')" />
 
-        <div v-if="branchOptions.length > 0" class="rin-field">
+        <div v-if="(status?.availableBranches?.length ?? 0) > 0" class="rin-field">
           <label for="plugin-target-branch" class="rin-field-label">{{ t("adminPlugins.targetBranchLabel") }}</label>
           <RinSelect
             id="plugin-target-branch"

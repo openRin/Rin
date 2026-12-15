@@ -204,15 +204,13 @@ function buildMetricChart(
         }
       }
     }
-    if (otherTotal > 0) {
-      series.push({
-        id: OTHER_KEY,
-        label: OTHER_KEY,
-        total: otherTotal,
-        values: otherValues,
-        isOther: true,
-      });
-    }
+    series.push({
+      id: OTHER_KEY,
+      label: OTHER_KEY,
+      total: otherTotal,
+      values: otherValues,
+      isOther: true,
+    });
   }
 
   return { total: grandTotal, series };

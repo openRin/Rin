@@ -6,7 +6,6 @@ import RinButton from "./RinButton.vue";
 export interface RinLocaleMenuItem {
   locale: string;
   label: string;
-  href?: string;
   active: boolean;
 }
 
@@ -87,20 +86,7 @@ onBeforeUnmount(() => {
 
     <div v-if="open" role="menu" class="rin-locale-menu" :data-align="props.align">
       <template v-for="item in props.items" :key="item.locale">
-        <a
-          v-if="item.href"
-          :href="item.href"
-          role="menuitemradio"
-          :aria-checked="item.active ? 'true' : 'false'"
-          class="rin-locale-item"
-          :data-active="item.active ? 'true' : undefined"
-          @click="open = false"
-        >
-          <span>{{ item.label }}</span>
-          <Check v-if="item.active" :size="14" />
-        </a>
         <button
-          v-else
           type="button"
           role="menuitemradio"
           :aria-checked="item.active ? 'true' : 'false'"

@@ -27,7 +27,6 @@ function expandIpv6Hextets(addr: string): string[] | null {
 
   const full =
     parts.length === 2 ? [...left, ...Array.from({ length: missing }, () => "0"), ...right] : left;
-  if (full.length !== 8) return null;
 
   const normalized: string[] = [];
   for (const hex of full) {
@@ -130,7 +129,7 @@ export function normalizePagePath(rawPath: string | null | undefined): string {
   }
 
   const normalized = `/${segments.join("/")}`;
-  return normalized.slice(0, 96) || "/";
+  return normalized.slice(0, 96);
 }
 
 export function floorToStep(timestampSec: number, stepSeconds: number): number {

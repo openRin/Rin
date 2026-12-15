@@ -81,10 +81,6 @@ export class ApiClientError extends Error {
   }
 }
 
-export function clearTokens() {
-  // Cookie-only unified deployment; kept as no-op for session cleanup callers.
-}
-
 async function apiRequestWithMeta<T>(
   path: string,
   init: RequestInit = {},
@@ -260,8 +256,6 @@ function patchSettingsAndSiteAfterUpdate(input: UpdateSiteSettingsInput): void {
 }
 
 export const apiClient = {
-  clearCache,
-
   getSetupStatus(): Promise<SetupStatusResponse> {
     return apiRequest<SetupStatusResponse>("/api/v1/setup/status");
   },
@@ -284,11 +278,7 @@ export const apiClient = {
 
   async logout(): Promise<void> {
     clearCache();
-    try {
-      await apiRequest<{ ok: boolean }>("/api/v1/auth/logout", { method: "POST" });
-    } finally {
-      clearTokens();
-    }
+    await apiRequest<{ ok: boolean }>("/api/v1/auth/logout", { method: "POST" });
   },
 
   getMe(): Promise<AuthMeResponse> {

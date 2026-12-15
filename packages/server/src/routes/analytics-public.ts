@@ -50,14 +50,10 @@ function assertAnalyticsEnabled(rawJson: string | undefined): void {
 }
 
 function tryWaitUntil(c: RouterContext<ServerEnv>, promise: Promise<unknown>): boolean {
-  try {
-    const ctx = c.executionCtx;
-    if (ctx && typeof ctx.waitUntil === "function") {
-      ctx.waitUntil(promise);
-      return true;
-    }
-  } catch {
-    // No ExecutionContext in unit tests or Node/Bun environments
+  const ctx = c.executionCtx;
+  if (ctx && typeof ctx.waitUntil === "function") {
+    ctx.waitUntil(promise);
+    return true;
   }
   return false;
 }
@@ -71,7 +67,7 @@ export function createPublicAnalyticsRoutes() {
       throw new AppError("BAD_REQUEST", 400, "analytics.invalidEntryId");
     }
 
-    const db = c.get("rawDb") ?? c.env.DB;
+    const db = c.get("rawDb");
     const timing = c.get("timing");
     const modStmt = db.prepare(
       "SELECT value_json FROM site_settings WHERE key = 'modules.states' LIMIT 1",
@@ -79,9 +75,9 @@ export function createPublicAnalyticsRoutes() {
     const statStmt = db
       .prepare("SELECT pv, hll_data FROM entry_stats WHERE entry_id = ? LIMIT 1")
       .bind(entryId);
-    const [modRes, statRes] = await (timing
-      ? timing.time("d1_read", () => db.batch<SettingRow | StatRow>([modStmt, statStmt]))
-      : db.batch<SettingRow | StatRow>([modStmt, statStmt]));
+    const [modRes, statRes] = await timing.time("d1_read", () =>
+      db.batch<SettingRow | StatRow>([modStmt, statStmt]),
+    );
 
     assertAnalyticsEnabled((modRes?.results[0] as SettingRow | undefined)?.value_json);
     const row = statRes?.results[0] as StatRow | undefined;
@@ -100,7 +96,7 @@ export function createPublicAnalyticsRoutes() {
     rateLimit({ scope: "analytics:visit", limit: 120, windowSec: 60 }),
     validateJson(RecordVisitSchema, "analytics.invalidVisitPayload"),
     async (c) => {
-      const db = c.get("rawDb") ?? c.env.DB;
+      const db = c.get("rawDb");
       const timing = c.get("timing");
       const { entryId, path } = c.req.valid<InferOutput<typeof RecordVisitSchema>>("json");
       const ip =
@@ -132,9 +128,9 @@ export function createPublicAnalyticsRoutes() {
           await maybeRunOpportunisticCompaction(db);
         })();
         if (tryWaitUntil(c, writeInsights)) {
-          timing?.record("d1_write_bg", 0, "waitUntil");
+          timing.record("d1_write_bg", 0, "waitUntil");
         } else {
-          await (timing ? timing.time("d1_write", () => writeInsights) : writeInsights);
+          await timing.time("d1_write", () => writeInsights);
         }
         c.header("Cache-Control", "no-store");
         return c.json({ ok: true });
@@ -148,9 +144,9 @@ export function createPublicAnalyticsRoutes() {
           "SELECT e.status, e.slug, e.type, s.pv, s.hll_data FROM entries e LEFT JOIN entry_stats s ON s.entry_id = e.id WHERE e.id = ? LIMIT 1",
         )
         .bind(entryId);
-      const [modRes, entryRes] = await (timing
-        ? timing.time("d1_read", () => db.batch<SettingRow | VisitReadRow>([modStmt, entryStmt]))
-        : db.batch<SettingRow | VisitReadRow>([modStmt, entryStmt]));
+      const [modRes, entryRes] = await timing.time("d1_read", () =>
+        db.batch<SettingRow | VisitReadRow>([modStmt, entryStmt]),
+      );
 
       const rawModulesJson = (modRes?.results[0] as SettingRow | undefined)?.value_json;
       assertAnalyticsEnabled(rawModulesJson);
@@ -161,15 +157,15 @@ export function createPublicAnalyticsRoutes() {
 
       const ua = c.req.header("user-agent") ?? "";
       const day = new Date().toISOString().slice(0, 10);
-      const visitorHash = await (timing
-        ? timing.time("visitor_hash", () => sha256HexPrefix(`${ip}|${ua}|${day}`))
-        : sha256HexPrefix(`${ip}|${ua}|${day}`));
+      const visitorHash = await timing.time("visitor_hash", () =>
+        sha256HexPrefix(`${ip}|${ua}|${day}`),
+      );
 
-      const endHll = timing?.start("hll");
+      const endHll = timing.start("hll");
       const nextPv = (row.pv ?? 0) + 1;
       const nextHll = addToHll(row.hll_data ?? "", visitorHash);
       const uv = estimateHllCount(nextHll);
-      endHll?.();
+      endHll();
       const nowIso = new Date().toISOString();
       const pagePath = path || (row.type === "page" ? `/${row.slug}` : `/post/${row.slug}`);
 
@@ -197,9 +193,9 @@ export function createPublicAnalyticsRoutes() {
       })();
 
       if (tryWaitUntil(c, writePromise)) {
-        timing?.record("d1_write_bg", 0, "waitUntil");
+        timing.record("d1_write_bg", 0, "waitUntil");
       } else {
-        await (timing ? timing.time("d1_write", () => writePromise) : writePromise);
+        await timing.time("d1_write", () => writePromise);
       }
 
       const dto: EntryStatsDTO = {

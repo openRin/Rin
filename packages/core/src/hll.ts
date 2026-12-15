@@ -12,9 +12,6 @@ function encodeBase64(bytes: Uint8Array): string {
 
 function decodeBase64(encoded: string): Uint8Array {
   const registers = new Uint8Array(HLL_M);
-  if (!encoded) {
-    return registers;
-  }
   try {
     const binary = atob(encoded);
     const len = Math.min(HLL_M, binary.length);

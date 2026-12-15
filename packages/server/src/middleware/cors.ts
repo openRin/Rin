@@ -17,17 +17,13 @@ async function getAllowedOrigins(
     return { origins: corsCache.origins, cacheHit: true };
   }
 
-  try {
-    const db = c.get("db");
-    const parsed = await readSetting<unknown>(db, SETTING_KEYS.ADMIN_CORS_ORIGINS, []);
-    const origins = Array.isArray(parsed)
-      ? parsed.filter((item): item is string => typeof item === "string")
-      : [];
-    corsCache = { origins, expiresAt: now + CORS_CACHE_TTL_MS };
-    return { origins, cacheHit: false };
-  } catch {
-    return { origins: [], cacheHit: false };
-  }
+  const db = c.get("db");
+  const parsed = await readSetting<unknown>(db, SETTING_KEYS.ADMIN_CORS_ORIGINS, []);
+  const origins = Array.isArray(parsed)
+    ? parsed.filter((item): item is string => typeof item === "string")
+    : [];
+  corsCache = { origins, expiresAt: now + CORS_CACHE_TTL_MS };
+  return { origins, cacheHit: false };
 }
 
 export const dynamicCorsMiddleware: MiddlewareHandler<ServerEnv> = async (c, next) => {

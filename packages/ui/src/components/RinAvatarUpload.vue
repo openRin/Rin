@@ -55,7 +55,6 @@ const props = withDefaults(
     shape?: "circle" | "rounded";
     aspectRatio?: number;
     outputWidth?: number;
-    outputSize?: number;
     maxSizeBytes?: number;
     disabled?: boolean;
     labels?: Partial<RinAvatarUploadLabels>;
@@ -63,7 +62,7 @@ const props = withDefaults(
   {
     shape: "circle",
     aspectRatio: 1,
-    outputSize: 512,
+    outputWidth: 512,
     maxSizeBytes: 10 * 1024 * 1024,
     disabled: false,
   },
@@ -100,7 +99,7 @@ let dragOriginY = 0;
 
 const stageWidth = computed(() => (props.aspectRatio > 1.1 ? 320 : 280));
 const stageHeight = computed(() => Math.max(120, Math.round(stageWidth.value / props.aspectRatio)));
-const finalOutWidth = computed(() => props.outputWidth ?? props.outputSize);
+const finalOutWidth = computed(() => props.outputWidth);
 const finalOutHeight = computed(() =>
   Math.max(64, Math.round(finalOutWidth.value / props.aspectRatio)),
 );
@@ -262,7 +261,6 @@ async function openCropperWithFile(file: File) {
   offsetY.value = 0;
   cropOpen.value = true;
   await nextTick();
-  drawCropStage();
   requestAnimationFrame(() => drawCropStage());
 }
 
@@ -490,7 +488,6 @@ async function confirmCrop() {
           <slot
             name="actions"
             :open-url="importFromUrl"
-            :open-file="openCropperWithFile"
             :busy="busy"
           />
           <RinButton

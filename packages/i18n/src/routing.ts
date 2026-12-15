@@ -52,7 +52,7 @@ export function resolveLocaleFromPath(
 
   return {
     locale: defaultLocale,
-    strippedPath: normalizedPath === "" ? "/" : normalizedPath,
+    strippedPath: normalizedPath,
     hasPrefix: false,
     isDefault: true,
   };

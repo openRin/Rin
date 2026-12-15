@@ -19,7 +19,6 @@ export interface AiChatCompletionOptions {
   maxTokens?: number;
   timeoutMs?: number;
   uiLocale?: SupportedLocale;
-  defaultPrompt?: string;
 }
 
 export type AiChatCompletionResult =
@@ -151,7 +150,7 @@ export async function runAiChatCompletion(
   const aiConfig = await readSetting<StoredAiConfig>(db as D1Database, SETTING_KEYS.AI_CONFIG, {
     apiUrl: "https://api.openai.com/v1",
     model: "gpt-4o-mini",
-    prompt: options.defaultPrompt ?? "Summarize the following article concisely.",
+    prompt: "Summarize the following article concisely.",
     apiKey: "",
   });
 
@@ -173,7 +172,7 @@ export async function runAiChatCompletion(
         ? ["external-api", "workers-ai"]
         : ["external-api"];
 
-  let primaryError: string | undefined;
+  let primaryError = "";
 
   for (const provider of order) {
     const res =
@@ -184,13 +183,13 @@ export async function runAiChatCompletion(
     if (res.ok) {
       return { ok: true, text: res.text, provider };
     }
-    if (primaryError === undefined) {
+    if (!primaryError) {
       primaryError = res.reason;
     }
   }
 
   return {
     ok: false,
-    reason: primaryError ?? translateServerError(uiLocale, "ai.summaryFailed"),
+    reason: primaryError,
   };
 }

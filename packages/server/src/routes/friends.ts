@@ -23,7 +23,7 @@ import { requirePermission } from "../middleware/auth.ts";
 import { requireFeature } from "../middleware/feature.ts";
 import { rateLimit } from "../middleware/rate-limit.ts";
 import { Router } from "../router.ts";
-import { enqueueOrRunTask, type WaitUntilContext } from "../runtime.ts";
+import { enqueueOrRunTask } from "../runtime.ts";
 import { verifyTurnstileIfEnabled } from "../turnstile.ts";
 import type { StoredFriendsConfig, StoredWebhookConfig } from "./admin-settings.ts";
 
@@ -175,15 +175,9 @@ export function createPublicFriendsRoutes() {
         secret: "",
       });
       if (webhookCfg.url) {
-        let execCtx: WaitUntilContext | undefined;
-        try {
-          execCtx = c.executionCtx;
-        } catch {
-          execCtx = undefined;
-        }
         await enqueueOrRunTask(
           c.env,
-          execCtx,
+          c.executionCtx,
           {
             type: "webhook",
             data: { event: "friend.applied", payload: { friend: dto } },

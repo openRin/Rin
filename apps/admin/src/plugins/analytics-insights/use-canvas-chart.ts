@@ -8,13 +8,10 @@ import type { ChartTheme, DashboardChartOption } from "./chart-option.ts";
 registerChartModules([BarChart, GridComponent, TooltipComponent, CanvasRenderer]);
 
 function detectTheme(): ChartTheme {
-  if (typeof document !== "undefined" && document.documentElement.classList.contains("dark")) {
+  if (document.documentElement.classList.contains("dark")) {
     return "dark";
   }
-  if (
-    typeof window !== "undefined" &&
-    window.matchMedia?.("(prefers-color-scheme: dark)").matches
-  ) {
+  if (window.matchMedia?.("(prefers-color-scheme: dark)").matches) {
     return "dark";
   }
   return "light";

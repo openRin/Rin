@@ -150,7 +150,7 @@ async function resolveInstallationBinding(
     installation: {
       id: installationId,
       accountLogin:
-        account?.login ?? existing?.accountLogin ?? repoFullName.split("/")[0] ?? "github",
+        account?.login || existing?.accountLogin || repoFullName.split("/")[0] || "github",
       accountAvatarUrl: account?.avatarUrl ?? existing?.accountAvatarUrl,
       repoFullName,
       defaultBranch,

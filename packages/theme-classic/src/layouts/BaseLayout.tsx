@@ -20,7 +20,6 @@ interface Props {
   ogImage?: string;
   ogType?: "website" | "article";
   hasMath?: boolean;
-  canonicalPath?: string;
   wideLayout?: boolean;
   children?: SsrNode;
 }
@@ -163,7 +162,6 @@ export function BaseLayout({
   ogImage,
   ogType = "website",
   hasMath = false,
-  canonicalPath,
   wideLayout = false,
   children,
 }: Props) {
@@ -177,7 +175,7 @@ export function BaseLayout({
     rawBehavior === "static" || rawBehavior === "reveal" ? rawBehavior : "fixed";
   const rssHref = buildLocalizedPath("/rss.xml", site.locale, site.defaultLocale);
   const faviconHref = site.siteFavicon?.trim() || "/favicon.png";
-  const canonicalUrl = `${render.origin}${canonicalPath ?? render.pathname}`;
+  const canonicalUrl = `${render.origin}${render.pathname}`;
   const resolvedOgImage = ogImage
     ? ogImage.startsWith("http://") || ogImage.startsWith("https://")
       ? ogImage

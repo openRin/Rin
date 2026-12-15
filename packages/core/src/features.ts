@@ -1,6 +1,5 @@
 import {
   BUILTIN_FEATURE_MANIFESTS,
-  FEATURE_IDS,
   type FeatureManifest,
   type ModuleStateMap,
 } from "@openrin/contracts/lite";
@@ -33,18 +32,5 @@ export function resolveModuleStates(
       defaults[id] = value;
     }
   }
-  for (const id of FEATURE_IDS) {
-    if (typeof overrides[id] === "boolean") {
-      defaults[id] = overrides[id];
-    }
-  }
   return defaults;
-}
-
-export function isFeatureEnabled(featureId: string, states: ModuleStateMap): boolean {
-  return states[featureId] === true;
-}
-
-export function getFeatureManifest(featureId: string): FeatureManifest | undefined {
-  return BUILTIN_FEATURES.find((item) => item.id === featureId);
 }

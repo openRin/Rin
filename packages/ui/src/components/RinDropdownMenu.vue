@@ -39,11 +39,7 @@ function shouldRenderSeparator(idx: number, item: RinDropdownMenuItem): boolean 
 function handleSelect(item: RinDropdownMenuItem) {
   if (item.disabled) return;
   open.value = false;
-  if (typeof window !== "undefined") {
-    window.setTimeout(() => item.onSelect(), 0);
-  } else {
-    item.onSelect();
-  }
+  window.setTimeout(() => item.onSelect(), 0);
 }
 </script>
 

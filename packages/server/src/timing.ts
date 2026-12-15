@@ -55,7 +55,7 @@ export function formatD1Meta(result: unknown): string {
   if (hasDuration) {
     parts.push(`sql=${roundMs(meta.duration!)}ms`);
   }
-  return parts.length > 0 ? ` [${parts.join(" ")}]` : "";
+  return ` [${parts.join(" ")}]`;
 }
 
 export function summarizeSql(sql: string): string {
@@ -210,21 +210,8 @@ export function wrapD1WithTiming(rawDb: D1Database, timing: ServerTiming): D1Dat
 
 export function attachServerTimingHeaders(c: RouterContext<EnvSpec>, timing: ServerTiming): void {
   const value = timing.formatHeader(true);
-  if (!value) return;
-
-  try {
-    c.res.headers.append("Server-Timing", value);
-    c.res.headers.set("Timing-Allow-Origin", "*");
-  } catch {
-    const headers = new Headers(c.res.headers);
-    headers.append("Server-Timing", value);
-    headers.set("Timing-Allow-Origin", "*");
-    c.res = new Response(c.res.body, {
-      status: c.res.status,
-      statusText: c.res.statusText,
-      headers,
-    });
-  }
+  c.res.headers.append("Server-Timing", value);
+  c.res.headers.set("Timing-Allow-Origin", "*");
 }
 
 export const serverTimingMiddleware: MiddlewareHandler<ServerEnv> = async (c, next) => {

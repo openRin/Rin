@@ -441,30 +441,6 @@
   }
 }
 
-.rin-alert {
-  border-radius: var(--rin-radius-md);
-  border: 1px solid var(--rin-border);
-  padding: 0.625rem 0.875rem;
-  font-size: 0.75rem;
-  line-height: 1.5;
-
-  &[data-tone="error"] {
-    border-color: color-mix(in srgb, var(--rin-danger) 35%, transparent);
-    background: color-mix(in srgb, var(--rin-danger) 10%, transparent);
-    color: var(--rin-danger);
-  }
-  &[data-tone="success"] {
-    border-color: color-mix(in srgb, var(--rin-success) 35%, transparent);
-    background: color-mix(in srgb, var(--rin-success) 10%, transparent);
-    color: var(--rin-success);
-  }
-  &[data-tone="info"] {
-    border-color: var(--rin-border);
-    background: var(--rin-surface-muted);
-    color: var(--rin-text-muted);
-  }
-}
-
 .rin-empty-state {
   display: flex;
   flex-direction: column;

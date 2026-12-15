@@ -93,19 +93,26 @@ export async function renderMarkdownBrowser(
 
   let rawHtml = (await marked.parse(source, { async: true })) as string;
 
-  for (const slot of mathSlots) {
-    let rendered = escapeHtml(slot.expr);
-    if (options.renderMath) {
+  if (options.renderMath) {
+    for (const slot of mathSlots) {
+      let rendered: string;
       try {
         rendered = await options.renderMath(slot.expr, slot.displayMode);
       } catch {
         rendered = escapeHtml(slot.expr);
       }
+      const marker = slot.displayMode
+        ? `<div data-rin-math="${slot.id}"></div>`
+        : `<span data-rin-math="${slot.id}"></span>`;
+      rawHtml = rawHtml.replace(marker, rendered);
     }
-    const marker = slot.displayMode
-      ? `<div data-rin-math="${slot.id}"></div>`
-      : `<span data-rin-math="${slot.id}"></span>`;
-    rawHtml = rawHtml.replace(marker, rendered);
+  } else {
+    for (const slot of mathSlots) {
+      const marker = slot.displayMode
+        ? `<div data-rin-math="${slot.id}"></div>`
+        : `<span data-rin-math="${slot.id}"></span>`;
+      rawHtml = rawHtml.replace(marker, escapeHtml(slot.expr));
+    }
   }
 
   for (const slot of codeSlots) {
@@ -143,5 +150,5 @@ export async function renderMarkdownBrowser(
   };
 }
 
-export { extractPlainText, extractToc, sanitizeRenderedHtml } from "./edge.ts";
+export { extractPlainText, sanitizeRenderedHtml } from "./edge.ts";
 export * from "./types.ts";

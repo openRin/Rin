@@ -71,17 +71,13 @@ watch(
 onMounted(() => {
   isDark.value = document.documentElement.classList.contains("dark");
   void apiClient.ensureModuleStates();
-  if (typeof window !== "undefined") {
-    window.addEventListener("keydown", handleEscapeKey);
-    desktopMediaQuery = window.matchMedia("(min-width: 768px)");
-    desktopMediaQuery.addEventListener("change", handleMediaChange);
-  }
+  window.addEventListener("keydown", handleEscapeKey);
+  desktopMediaQuery = window.matchMedia("(min-width: 768px)");
+  desktopMediaQuery.addEventListener("change", handleMediaChange);
 });
 
 onBeforeUnmount(() => {
-  if (typeof window !== "undefined") {
-    window.removeEventListener("keydown", handleEscapeKey);
-  }
+  window.removeEventListener("keydown", handleEscapeKey);
   desktopMediaQuery?.removeEventListener("change", handleMediaChange);
 });
 

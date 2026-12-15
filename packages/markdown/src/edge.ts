@@ -68,10 +68,6 @@ export function injectHeadingIdsAndExtractToc(html: string): {
   return { html: updatedHtml, toc };
 }
 
-export function extractToc(html: string): TocItem[] {
-  return injectHeadingIdsAndExtractToc(html).toc;
-}
-
 export function detectFeatures(markdown: string, html: string): EntryFeatures {
   return {
     hasCode: /<pre[\s>]/i.test(html) || /```/.test(markdown),

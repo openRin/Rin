@@ -2,7 +2,6 @@ import {
   type InferOutput,
   type MomentDTO,
   type MomentTranslationsMap,
-  SUPPORTED_LOCALES,
   type SupportedLocale,
   UpsertMomentSchema,
 } from "@openrin/contracts";
@@ -43,7 +42,7 @@ function sanitizeMomentTranslations(
 
   for (const [key, value] of Object.entries(raw)) {
     const locale = normalizeLocaleTag(key);
-    if (!locale || !SUPPORTED_LOCALES.includes(locale as SupportedLocale)) {
+    if (!locale) {
       continue;
     }
     const contentMd = value.contentMd.trim();

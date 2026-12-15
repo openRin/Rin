@@ -32,14 +32,7 @@ export function createAnalyticsInsightsRoutes() {
     const rawDb = c.get("rawDb");
     const data = await queryAnalyticsTimeseries(rawDb, parsed.output);
 
-    try {
-      const ctx = c.executionCtx;
-      if (ctx && typeof ctx.waitUntil === "function") {
-        ctx.waitUntil(maybeRunOpportunisticCompaction(rawDb));
-      }
-    } catch {
-      // Ignore outside Worker ExecutionContext
-    }
+    c.executionCtx?.waitUntil(maybeRunOpportunisticCompaction(rawDb));
 
     return c.json(data);
   });
@@ -52,7 +45,7 @@ export function createAnalyticsInsightsRoutes() {
 
   app.post("/compact", async (c) => {
     const rawDb = c.get("rawDb");
-    const result = await compactAnalyticsBuckets(rawDb, { force: true });
+    const result = await compactAnalyticsBuckets(rawDb);
     return c.json(result);
   });
 

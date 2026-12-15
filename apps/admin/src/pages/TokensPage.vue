@@ -29,9 +29,7 @@ const secretDialogOpen = ref(false);
 const createdSecret = ref("");
 const usageTab = ref<"mcp" | "rest">("mcp");
 
-const origin =
-  typeof window !== "undefined" ? window.location.origin : "https://your-rin-site.example";
-const mcpEndpoint = `${origin}/api/mcp`;
+const mcpEndpoint = `${window.location.origin}/api/mcp`;
 
 function buildMcpConfigJson(tokenValue: string): string {
   return JSON.stringify(

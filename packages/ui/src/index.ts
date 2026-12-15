@@ -1,5 +1,4 @@
 export { type CopyToClipboardOptions, copyToClipboard } from "./clipboard.ts";
-export { default as RinAlert } from "./components/RinAlert.vue";
 export {
   default as RinAvatarUpload,
   default as RinImageUpload,
@@ -28,6 +27,5 @@ export { default as RinRow } from "./components/RinRow.vue";
 export { default as RinSelect, type RinSelectOption } from "./components/RinSelect.vue";
 export { default as RinTextarea } from "./components/RinTextarea.vue";
 export { default as RinToaster } from "./components/RinToaster.vue";
-export { default as RinTurnstile } from "./components/RinTurnstile.vue";
 export { confirmDialog, type RinConfirmOptions } from "./confirm.ts";
 export { type RinToastItem, type RinToastTone, toast, useToasts } from "./toast.ts";

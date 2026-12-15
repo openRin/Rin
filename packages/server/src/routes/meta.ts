@@ -173,7 +173,6 @@ export function createPublicMetaApp() {
 
   for (const faviconPath of ["/favicon.ico", "/favicon.png", "/apple-touch-icon.png"] as const) {
     app.get(faviconPath, serveDynamicFavicon);
-    app.on("HEAD", faviconPath, serveDynamicFavicon);
   }
 
   app.get("/robots.txt", (c) => {
@@ -287,7 +286,6 @@ export function createPublicMetaApp() {
   }
 
   app.get("/blob/*", serveBlob);
-  app.on("HEAD", "/blob/*", serveBlob);
 
   return app;
 }

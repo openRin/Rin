@@ -97,9 +97,6 @@ export async function translateWithAi(
   }
 
   const rawContent = completion.text;
-  if (!rawContent) {
-    return { ok: false, reason: translateServerError(uiLocale, "ai.emptyTranslation") };
-  }
 
   if (isBlockMode) {
     try {

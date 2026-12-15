@@ -1,7 +1,7 @@
 import type { AnalyticsCompactResponseDTO, AnalyticsStorageStatsDTO } from "@openrin/contracts";
+import { SETTING_KEYS } from "@openrin/core";
 import { floorToStep } from "./collector.ts";
 import {
-  ANALYTICS_STATE_KEY,
   type AnalyticsCompactionState,
   CARDINALITY_CAP,
   COMPACT_MIN_INTERVAL_SEC,
@@ -29,7 +29,7 @@ export async function readCompactionState(db: D1Database): Promise<AnalyticsComp
   try {
     const row = await db
       .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
-      .bind(ANALYTICS_STATE_KEY)
+      .bind(SETTING_KEYS.ANALYTICS_INSIGHTS_STATE)
       .first<{ value_json: string }>();
     if (!row?.value_json) {
       return { lastCompactedAt: null, lastPrunedRows: 0 };
@@ -54,7 +54,7 @@ async function writeCompactionState(
       "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?) " +
         "ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
     )
-    .bind(ANALYTICS_STATE_KEY, JSON.stringify(state), nowIso)
+    .bind(SETTING_KEYS.ANALYTICS_INSIGHTS_STATE, JSON.stringify(state), nowIso)
     .run();
 }
 
@@ -187,7 +187,7 @@ async function foldBucketCardinality(
 
 export async function compactAnalyticsBuckets(
   db: D1Database,
-  options?: { nowSec?: number; force?: boolean },
+  options?: { nowSec?: number },
 ): Promise<AnalyticsCompactResponseDTO> {
   const nowSec = options?.nowSec ?? Math.floor(Date.now() / 1000);
   const cutoff5m = floorToStep(nowSec - RETENTION_5M_SEC, 3600);

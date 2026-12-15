@@ -6,25 +6,23 @@ import { computed, ref } from "vue";
 const STORAGE_KEY = "rin-admin-locale";
 
 function detectInitialLocale(): SupportedLocale {
-  if (typeof window !== "undefined") {
-    try {
-      const saved = normalizeLocaleTag(window.localStorage.getItem(STORAGE_KEY));
-      if (saved) return saved;
-    } catch {
-      // Ignore storage access errors
-    }
-
-    const navLang = window.navigator?.language ?? "";
-    const exact = normalizeLocaleTag(navLang);
-    if (exact) return exact;
-    const lower = navLang.toLowerCase();
-    if (lower.startsWith("zh-tw") || lower.startsWith("zh-hk") || lower.includes("hant")) {
-      return "zh-TW";
-    }
-    if (lower.startsWith("zh")) return "zh-CN";
-    if (lower.startsWith("ja")) return "ja";
-    if (lower.startsWith("en")) return "en";
+  try {
+    const saved = normalizeLocaleTag(window.localStorage.getItem(STORAGE_KEY));
+    if (saved) return saved;
+  } catch {
+    // Ignore storage access errors
   }
+
+  const navLang = window.navigator?.language ?? "";
+  const exact = normalizeLocaleTag(navLang);
+  if (exact) return exact;
+  const lower = navLang.toLowerCase();
+  if (lower.startsWith("zh-tw") || lower.startsWith("zh-hk") || lower.includes("hant")) {
+    return "zh-TW";
+  }
+  if (lower.startsWith("zh")) return "zh-CN";
+  if (lower.startsWith("ja")) return "ja";
+  if (lower.startsWith("en")) return "en";
   return "zh-CN";
 }
 
@@ -34,23 +32,17 @@ export function getAdminLocale(): SupportedLocale {
   return activeLocale.value;
 }
 
-if (typeof document !== "undefined") {
-  document.documentElement.lang = activeLocale.value;
-}
+document.documentElement.lang = activeLocale.value;
 
 export function setAdminLocale(next: SupportedLocale | string): void {
   const normalized = normalizeLocaleTag(next);
   if (!normalized) return;
   activeLocale.value = normalized;
-  if (typeof document !== "undefined") {
-    document.documentElement.lang = normalized;
-  }
-  if (typeof window !== "undefined") {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, normalized);
-    } catch {
-      // Ignore storage write errors
-    }
+  document.documentElement.lang = normalized;
+  try {
+    window.localStorage.setItem(STORAGE_KEY, normalized);
+  } catch {
+    // Ignore storage write errors
   }
 }
 
