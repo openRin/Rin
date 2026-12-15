@@ -118,11 +118,33 @@ describe("@rin/theme-shiue settings and UI alignment", () => {
     const friendsHtml = await renderHtmlDocument(
       themeShiue.pages.Friends({
         model: { site, friends: [] },
-        slots: {},
+        slots: { friendApply: <span data-slot="apply-btn" /> },
         render: { origin: "https://rin.example", pathname: "/friends" },
       }),
     );
     expect(friendsHtml).not.toContain("shiue-main--feed");
+    expect(friendsHtml).toContain("shiue-page-heading--split");
+    expect(friendsHtml).not.toContain("shiue-friend-notice");
+
+    const noticeFriendsHtml = await renderHtmlDocument(
+      themeShiue.pages.Friends({
+        model: { site, friends: [], noticeHtml: "<p>Add my link first.</p>" },
+        slots: { friendApply: <span data-slot="apply-btn" /> },
+        render: { origin: "https://rin.example", pathname: "/friends" },
+      }),
+    );
+    expect(noticeFriendsHtml).toContain("shiue-friend-notice");
+    expect(noticeFriendsHtml).toContain("<p>Add my link first.</p>");
+
+    const searchHtml = await renderHtmlDocument(
+      themeShiue.pages.Search({
+        model: { site, initialQuery: "" },
+        slots: { searchIsland: <div data-slot="search-island" /> },
+        render: { origin: "https://rin.example", pathname: "/search" },
+      }),
+    );
+    expect(searchHtml).toContain('<h1 class="sr-only">Search</h1>');
+    expect(searchHtml).not.toContain("shiue-page-heading");
   });
 
   test("shiue.less preserves Cantarell font-face and monochrome dark button tokens", () => {

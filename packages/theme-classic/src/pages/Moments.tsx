@@ -9,10 +9,12 @@ import {
   Text,
   type ThemePageProps,
 } from "@rin/theme-sdk";
+import { getClassicLabels } from "../labels.ts";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
 
 export function Moments({ model, slots, render }: ThemePageProps<MomentsPageViewModel>) {
   const { site, moments, total } = model;
+  const labels = getClassicLabels(site.locale);
 
   return (
     <BaseLayout
@@ -24,9 +26,7 @@ export function Moments({ model, slots, render }: ThemePageProps<MomentsPageView
     >
       <header class="classic-page-header">
         <h1 class="classic-page-title">{site.t("moments.title")}</h1>
-        <p class="classic-page-subtitle">
-          {site.t("moments.subtitle")} · {total}
-        </p>
+        <p class="classic-page-subtitle">{labels.momentsCount(total)}</p>
       </header>
 
       {moments.length === 0 ? (

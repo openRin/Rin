@@ -7,10 +7,12 @@ import {
   Text,
   type ThemePageProps,
 } from "@rin/theme-sdk";
+import { getClassicLabels } from "../labels.ts";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
 
 export function Tags({ model, slots, render }: ThemePageProps<TagsPageViewModel>) {
   const { site, tags } = model;
+  const labels = getClassicLabels(site.locale);
 
   return (
     <BaseLayout
@@ -22,7 +24,7 @@ export function Tags({ model, slots, render }: ThemePageProps<TagsPageViewModel>
     >
       <header class="classic-page-header">
         <h1 class="classic-page-title">{site.t("tags.title")}</h1>
-        <p class="classic-page-subtitle">{site.t("tags.subtitle")}</p>
+        <p class="classic-page-subtitle">{labels.tagsCount(tags.length)}</p>
       </header>
 
       {tags.length === 0 ? (

@@ -17,9 +17,9 @@ export function Search({
       description={site.t("search.subtitle")}
       isFeed={true}
     >
-      <h1 class="shiue-page-heading">{site.t("search.title")}</h1>
+      <h1 class="sr-only">{site.t("search.title")}</h1>
 
-      {slots.searchIsland}
+      <div class="shiue-search-page">{slots.searchIsland}</div>
     </BaseLayout>
   );
 }

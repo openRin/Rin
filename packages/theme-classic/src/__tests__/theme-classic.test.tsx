@@ -208,4 +208,41 @@ describe("@rin/theme-classic settings and palette", () => {
     expect(less).toContain("@keyframes rinClassicAnvil");
     expect(less).toContain('font-family: "Cantarell"');
   });
+
+  test("Friends switches layout cleanly with/without noticeHtml and Search omits verbose header", async () => {
+    const site = createTestSite();
+    const render = { origin: "https://rin.example", pathname: "/friends" };
+
+    const plainFriendsHtml = await renderHtmlDocument(
+      themeClassic.pages.Friends({
+        model: { site, friends: [], noticeHtml: "" },
+        slots: { friendApply: <span data-slot="apply-btn" /> },
+        render,
+      }),
+    );
+    expect(plainFriendsHtml).toContain('data-slot="apply-btn"');
+    expect(plainFriendsHtml).not.toContain("classic-friend-notice");
+
+    const noticeFriendsHtml = await renderHtmlDocument(
+      themeClassic.pages.Friends({
+        model: { site, friends: [], noticeHtml: "<p>Mutual links only.</p>" },
+        slots: { friendApply: <span data-slot="apply-btn" /> },
+        render,
+      }),
+    );
+    expect(noticeFriendsHtml).toContain("classic-friend-notice");
+    expect(noticeFriendsHtml).toContain("<p>Mutual links only.</p>");
+    expect(noticeFriendsHtml).toContain('data-slot="apply-btn"');
+
+    const searchHtml = await renderHtmlDocument(
+      themeClassic.pages.Search({
+        model: { site, initialQuery: "" },
+        slots: { searchIsland: <div data-slot="search-island" /> },
+        render: { origin: "https://rin.example", pathname: "/search" },
+      }),
+    );
+    expect(searchHtml).toContain('<h1 class="sr-only">Search</h1>');
+    expect(searchHtml).not.toContain("classic-page-header");
+    expect(searchHtml).toContain('data-slot="search-island"');
+  });
 });

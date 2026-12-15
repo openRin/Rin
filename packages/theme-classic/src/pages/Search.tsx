@@ -16,12 +16,9 @@ export function Search({
       title={site.t("search.title")}
       description={site.t("search.subtitle")}
     >
-      <header class="classic-page-header">
-        <h1 class="classic-page-title">{site.t("search.title")}</h1>
-        <p class="classic-page-subtitle">{site.t("search.subtitle")}</p>
-      </header>
+      <h1 class="sr-only">{site.t("search.title")}</h1>
 
-      {slots.searchIsland}
+      <div class="classic-search-page">{slots.searchIsland}</div>
     </BaseLayout>
   );
 }

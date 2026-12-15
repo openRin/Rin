@@ -3,7 +3,9 @@ import {
   type FriendsPageSlots,
   type FriendsPageViewModel,
   Grid,
+  RawHtml,
   RinEmptyState,
+  Row,
   Text,
   type ThemePageProps,
 } from "@rin/theme-sdk";
@@ -16,6 +18,8 @@ export function Friends({
   render,
 }: ThemePageProps<FriendsPageViewModel, FriendsPageSlots>) {
   const { site, friends } = model;
+  const noticeHtml = model.noticeHtml?.trim() ?? "";
+  const hasNotice = noticeHtml.length > 0;
   const labels = getClassicLabels(site.locale);
   const available = friends.filter((friend) => friend.healthStatus !== "unreachable");
   const away = friends.filter((friend) => friend.healthStatus === "unreachable");
@@ -29,21 +33,30 @@ export function Friends({
       description={site.t("friends.subtitle")}
     >
       <Column gap={6}>
+        {!hasNotice ? (
+          <Row
+            as="header"
+            gap={4}
+            align="center"
+            justify="between"
+            wrap
+            class="classic-page-header"
+          >
+            <h1 class="classic-page-title">{site.t("friends.title")}</h1>
+            {slots.friendApply}
+          </Row>
+        ) : (
+          <header class="classic-page-header">
+            <h1 class="classic-page-title">{site.t("friends.title")}</h1>
+          </header>
+        )}
+
         {friends.length === 0 ? (
           <RinEmptyState title={site.t("friends.empty")} />
         ) : (
           <Column gap={6}>
             {available.length > 0 ? (
-              <Column as="section" gap={4} aria-labelledby="classic-friends-main">
-                <Text
-                  as="h1"
-                  id="classic-friends-main"
-                  size="sm"
-                  tone="muted"
-                  style="padding-top: 1rem;"
-                >
-                  {site.t("friends.title")}
-                </Text>
+              <Column as="section" gap={4} aria-label={site.t("friends.title")}>
                 <Grid cols={4} gap={4}>
                   {available.map((friend) => (
                     <a
@@ -84,7 +97,7 @@ export function Friends({
                   id="classic-friends-away"
                   size="sm"
                   tone="muted"
-                  style="padding-top: 1rem;"
+                  style="padding-top: 0.5rem;"
                 >
                   {labels.awayHeading}
                 </Text>
@@ -118,7 +131,19 @@ export function Friends({
           </Column>
         )}
 
-        {slots.friendApply ? <div class="classic-panel">{slots.friendApply}</div> : null}
+        {hasNotice ? (
+          <section class="classic-panel classic-friend-notice">
+            <Row gap={3} align="center" justify="between" wrap class="classic-friend-notice-header">
+              <Text as="h2" size="md" weight="semibold">
+                {site.t("friends.applyTitle")}
+              </Text>
+              {slots.friendApply}
+            </Row>
+            <div class="rin-prose classic-prose classic-friend-notice-body">
+              <RawHtml html={noticeHtml} />
+            </div>
+          </section>
+        ) : null}
       </Column>
     </BaseLayout>
   );
