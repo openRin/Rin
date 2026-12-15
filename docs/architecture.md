@@ -33,7 +33,7 @@ apps/
 1. **Worker Shell (`apps/web/src/worker.ts`)** routes requests directly without booting heavy bundles until needed:
    - Static `/assets/*` and `/admin/assets/*` serve directly from `ASSETS` with immutable cache headers.
    - Public `GET` pages check Cloudflare PoP `caches.default` first (with stale-while-revalidate refresh).
-   - `POST /api/v1/analytics/visit` hits an ultra-thin fast-path (`handlers/visit.ts`) using 1-RTT D1 read + `waitUntil` atomic upsert.
+   - `POST /api/v1/analytics/visit` and `GET /api/v1/analytics/stats/:entryId` lazy-load the lightweight `@rin/server/analytics` Hono sub-app (zero Drizzle/Admin bundle), using 1-RTT `DB.batch()` + `waitUntil` atomic upsert.
    - Other API calls lazy-load `@rin/server`; SSR misses lazy-load the Hono JSX renderer (`ssr/render-page.tsx`) + the active theme.
    - Pages with no interactive Vue islands or prose enhancements emit **0 `<script type="module">` tags**.
 2. **D1 Fast Reader (`@rin/core/fast-reader`)** batches queries into a single round trip per render.

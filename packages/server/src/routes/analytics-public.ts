@@ -1,0 +1,156 @@
+import { vValidator } from "@hono/valibot-validator";
+import { type EntryStatsDTO, RecordVisitSchema } from "@rin/contracts";
+import { addToHll, estimateHllCount } from "@rin/core/hll";
+import { type Context, Hono } from "hono";
+import type { ServerEnv } from "../env.ts";
+import { AppError, errorPayload, handleAppError } from "../errors.ts";
+
+interface SettingRow {
+  value_json: string;
+}
+
+interface StatRow {
+  pv: number;
+  hll_data: string;
+}
+
+interface VisitReadRow {
+  status: string;
+  pv: number | null;
+  hll_data: string | null;
+}
+
+async function sha256HexPrefix(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function assertAnalyticsEnabled(rawJson: string | undefined): void {
+  if (!rawJson) return;
+  try {
+    const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+    if (parsed.analytics === false) {
+      throw new AppError("MODULE_DISABLED", 403, 'Feature module "analytics" is disabled');
+    }
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+  }
+}
+
+function tryWaitUntil(c: Context<ServerEnv>, promise: Promise<unknown>): boolean {
+  try {
+    const ctx = c.executionCtx;
+    if (ctx && typeof ctx.waitUntil === "function") {
+      ctx.waitUntil(promise);
+      return true;
+    }
+  } catch {
+    // No ExecutionContext in unit tests or Node/Bun environments
+  }
+  return false;
+}
+
+export function createPublicAnalyticsRoutes() {
+  const app = new Hono<ServerEnv>();
+
+  app.get("/stats/:entryId", async (c) => {
+    const entryId = Number.parseInt(c.req.param("entryId"), 10);
+    if (!Number.isFinite(entryId) || entryId < 1) {
+      throw new AppError("BAD_REQUEST", 400, "Invalid entryId");
+    }
+
+    const db = c.env.DB;
+    const modStmt = db.prepare(
+      "SELECT value_json FROM site_settings WHERE key = 'modules' LIMIT 1",
+    );
+    const statStmt = db
+      .prepare("SELECT pv, hll_data FROM entry_stats WHERE entry_id = ? LIMIT 1")
+      .bind(entryId);
+    const [modRes, statRes] = await db.batch<SettingRow | StatRow>([modStmt, statStmt]);
+
+    assertAnalyticsEnabled((modRes?.results[0] as SettingRow | undefined)?.value_json);
+    const row = statRes?.results[0] as StatRow | undefined;
+
+    const dto: EntryStatsDTO = {
+      entryId,
+      pv: row?.pv ?? 0,
+      uv: row?.hll_data ? estimateHllCount(row.hll_data) : 0,
+    };
+    c.header("Cache-Control", "no-store");
+    return c.json(dto);
+  });
+
+  app.post(
+    "/visit",
+    vValidator("json", RecordVisitSchema, (result, c) => {
+      if (!result.success) {
+        return c.json(
+          errorPayload("VALIDATION_ERROR", "Invalid visit payload", result.issues),
+          400,
+        );
+      }
+    }),
+    async (c) => {
+      const db = c.env.DB;
+      const { entryId } = c.req.valid("json");
+
+      const modStmt = db.prepare(
+        "SELECT value_json FROM site_settings WHERE key = 'modules' LIMIT 1",
+      );
+      const entryStmt = db
+        .prepare(
+          "SELECT e.status, s.pv, s.hll_data FROM entries e LEFT JOIN entry_stats s ON s.entry_id = e.id WHERE e.id = ? LIMIT 1",
+        )
+        .bind(entryId);
+      const [modRes, entryRes] = await db.batch<SettingRow | VisitReadRow>([modStmt, entryStmt]);
+
+      assertAnalyticsEnabled((modRes?.results[0] as SettingRow | undefined)?.value_json);
+      const row = entryRes?.results[0] as VisitReadRow | undefined;
+      if (row?.status !== "published") {
+        throw new AppError("NOT_FOUND", 404, "Published entry not found");
+      }
+
+      const ip =
+        c.req.header("cf-connecting-ip") ??
+        c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ??
+        "anon";
+      const ua = c.req.header("user-agent") ?? "";
+      const day = new Date().toISOString().slice(0, 10);
+      const visitorHash = await sha256HexPrefix(`${ip}|${ua}|${day}`);
+
+      const nextPv = (row.pv ?? 0) + 1;
+      const nextHll = addToHll(row.hll_data ?? "", visitorHash);
+      const uv = estimateHllCount(nextHll);
+      const nowIso = new Date().toISOString();
+
+      const writePromise = db
+        .prepare(
+          "INSERT INTO entry_stats (entry_id, pv, hll_data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(entry_id) DO UPDATE SET pv = entry_stats.pv + 1, hll_data = excluded.hll_data, updated_at = excluded.updated_at",
+        )
+        .bind(entryId, nextPv, nextHll, nowIso)
+        .run();
+
+      if (!tryWaitUntil(c, writePromise)) {
+        await writePromise;
+      }
+
+      const dto: EntryStatsDTO = {
+        entryId,
+        pv: nextPv,
+        uv,
+      };
+      c.header("Cache-Control", "no-store");
+      return c.json(dto);
+    },
+  );
+
+  return app;
+}
+
+export function createPublicAnalyticsApp(): Hono<ServerEnv> {
+  const app = new Hono<ServerEnv>();
+  app.route("/api/v1/analytics", createPublicAnalyticsRoutes());
+  app.notFound((c) => c.json(errorPayload("NOT_FOUND", "API endpoint not found"), 404));
+  app.onError(handleAppError);
+  return app;
+}

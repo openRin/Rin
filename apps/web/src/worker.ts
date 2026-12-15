@@ -72,6 +72,22 @@ async function renderAndStoreHtml(
   return res;
 }
 
+let analyticsApp: {
+  fetch: (req: Request, env: RinEnv, ctx?: ExecutionContext) => Promise<Response> | Response;
+} | null = null;
+
+async function handleAnalyticsRequest(
+  request: Request,
+  env: RinEnv,
+  ctx?: ExecutionContext,
+): Promise<Response> {
+  if (!analyticsApp) {
+    const { createPublicAnalyticsApp } = await import("@rin/server/analytics");
+    analyticsApp = createPublicAnalyticsApp();
+  }
+  return analyticsApp.fetch(request, env, ctx);
+}
+
 export default {
   async fetch(request: Request, env: RinEnv, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
@@ -85,9 +101,8 @@ export default {
       return serveEmbeddedAdmin(request, env);
     }
 
-    if (pathname === "/api/v1/analytics/visit" && request.method === "POST") {
-      const { handleVisitFast } = await import("./handlers/visit.ts");
-      return handleVisitFast(request, env, ctx);
+    if (pathname.startsWith("/api/v1/analytics/")) {
+      return handleAnalyticsRequest(request, env, ctx);
     }
 
     if (pathname === "/api" || pathname.startsWith("/api/")) {

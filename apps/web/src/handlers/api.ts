@@ -22,7 +22,10 @@ export async function handleApiRequest(
 ): Promise<Response> {
   const res = await getApiRouter().fetch(request, env, ctx);
   const method = request.method;
-  if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
+  const { pathname } = new URL(request.url);
+  const isNonMutatingPublicWrite =
+    pathname.startsWith("/api/v1/analytics/") || pathname.startsWith("/api/v1/auth/");
+  if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS" && !isNonMutatingPublicWrite) {
     invalidateIsolateCaches();
     let nextEpoch: number | undefined;
     if (res.headers.get("content-type")?.includes("application/json")) {
