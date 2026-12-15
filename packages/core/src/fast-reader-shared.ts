@@ -3,6 +3,7 @@ import type {
   FriendStatus,
   MomentDTO,
   MomentTranslationsMap,
+  NavPageItem,
   PublicSiteConfig,
   SupportedLocale,
 } from "@rin/contracts/lite";
@@ -11,6 +12,8 @@ import { DEFAULT_PUBLIC_SITE_CONFIG, parseSiteSettingsRows } from "./settings.ts
 export { SETTING_KEYS } from "./settings.ts";
 
 export const SITE_SQL = "SELECT key, value_json FROM site_settings WHERE is_public = 1";
+export const NAV_PAGES_SQL =
+  "SELECT e.id, e.slug, t.locale, t.title FROM entries e INNER JOIN entry_translations t ON t.entry_id = e.id WHERE e.type = 'page' AND e.status = 'published' AND e.listed = 1 ORDER BY e.pinned DESC, e.id ASC, t.sort_order ASC, t.id ASC";
 
 export type FastD1Client = D1Database | D1DatabaseSession;
 
@@ -39,6 +42,38 @@ export function estimateReadingMinutes(plainText: string): number {
   return Math.max(1, Math.ceil(cjkCount / 300 + wordCount / 220));
 }
 
+export interface RawNavPageRow {
+  id: number;
+  slug: string;
+  locale: string;
+  title: string;
+}
+
+export function buildNavPages(rows: ReadonlyArray<RawNavPageRow>): NavPageItem[] {
+  const byId = new Map<number, NavPageItem>();
+  for (const row of rows) {
+    let item = byId.get(row.id);
+    if (!item) {
+      item = { slug: row.slug, titles: {}, defaultTitle: row.title };
+      byId.set(row.id, item);
+    }
+    item.titles[row.locale] = row.title;
+  }
+  return [...byId.values()];
+}
+
+export function appendSiteBatch(session: FastD1Client, stmts: D1PreparedStatement[]): void {
+  stmts.push(session.prepare(SITE_SQL), session.prepare(NAV_PAGES_SQL));
+}
+
+export function parseSiteBatch(results: ReadonlyArray<D1Result<unknown>>): PublicSiteConfig {
+  const site = parseSiteResult(
+    (results[0]?.results ?? []) as Array<{ key: string; value_json: string }>,
+  );
+  const navPages = buildNavPages((results[1]?.results ?? []) as RawNavPageRow[]);
+  return { ...site, navPages };
+}
+
 export function parseSiteResult(
   rows: ReadonlyArray<{ key: string; value_json: string }>,
 ): PublicSiteConfig {
@@ -48,10 +83,12 @@ export function parseSiteResult(
 
 export async function fetchSiteContextFast(d1: D1Database): Promise<PublicSiteConfig> {
   try {
-    const res = await getReadSession(d1)
-      .prepare(SITE_SQL)
-      .all<{ key: string; value_json: string }>();
-    return parseSiteResult(res.results ?? []);
+    const session = getReadSession(d1);
+    const results = await session.batch([
+      session.prepare(SITE_SQL),
+      session.prepare(NAV_PAGES_SQL),
+    ]);
+    return parseSiteBatch(results);
   } catch {
     return DEFAULT_PUBLIC_SITE_CONFIG;
   }
@@ -77,7 +114,7 @@ export async function fetchFriendsPageFast(
 ): Promise<{ site: PublicSiteConfig; friends: FriendDTO[] }> {
   const session = getReadSession(d1);
   const stmts: D1PreparedStatement[] = [];
-  if (!preloadedSite) stmts.push(session.prepare(SITE_SQL));
+  if (!preloadedSite) appendSiteBatch(session, stmts);
   stmts.push(
     session.prepare(
       "SELECT id, name, description, avatar_url, site_url, rss_url, status, health_status, last_checked_at, sort_order, created_at FROM friends WHERE status = 'approved' ORDER BY sort_order ASC, id DESC",
@@ -85,10 +122,8 @@ export async function fetchFriendsPageFast(
   );
   try {
     const results = await session.batch(stmts);
-    const offset = preloadedSite ? 0 : 1;
-    const site =
-      preloadedSite ??
-      parseSiteResult((results[0]?.results ?? []) as Array<{ key: string; value_json: string }>);
+    const offset = preloadedSite ? 0 : 2;
+    const site = preloadedSite ?? parseSiteBatch(results);
     const friendRows = (results[offset]?.results ?? []) as RawFriendRow[];
     return {
       site,
@@ -136,7 +171,7 @@ export async function fetchMomentsPageFast(
   const preloadedSite = options?.preloadedSite;
   const session = getReadSession(d1);
   const stmts: D1PreparedStatement[] = [];
-  if (!preloadedSite) stmts.push(session.prepare(SITE_SQL));
+  if (!preloadedSite) appendSiteBatch(session, stmts);
   stmts.push(
     session
       .prepare(
@@ -147,10 +182,8 @@ export async function fetchMomentsPageFast(
   );
   try {
     const results = await session.batch(stmts);
-    const idx = preloadedSite ? 0 : 1;
-    const site =
-      preloadedSite ??
-      parseSiteResult((results[0]?.results ?? []) as Array<{ key: string; value_json: string }>);
+    const idx = preloadedSite ? 0 : 2;
+    const site = preloadedSite ?? parseSiteBatch(results);
     const momentRows = (results[idx]?.results ?? []) as RawMomentRow[];
     const countRow = (results[idx + 1]?.results?.[0] ?? null) as { total?: number } | null;
     const total = Number(countRow?.total ?? momentRows.length);

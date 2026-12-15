@@ -25,7 +25,6 @@ const submitting = ref(false);
 const name = ref("");
 const siteUrl = ref("");
 const avatarUrl = ref("");
-const rssUrl = ref("");
 const description = ref("");
 const turnstileToken = ref("");
 const turnstileResetKey = ref(0);
@@ -41,7 +40,6 @@ async function submitApplication() {
         name: name.value.trim(),
         siteUrl: siteUrl.value.trim(),
         avatarUrl: avatarUrl.value.trim(),
-        rssUrl: rssUrl.value.trim() || null,
         description: description.value.trim(),
         turnstileToken: turnstileToken.value,
       }),
@@ -55,7 +53,6 @@ async function submitApplication() {
     name.value = "";
     siteUrl.value = "";
     avatarUrl.value = "";
-    rssUrl.value = "";
     description.value = "";
     turnstileResetKey.value += 1;
     open.value = false;
@@ -72,7 +69,7 @@ async function submitApplication() {
 </script>
 
 <template>
-  <RinColumn :gap="4" align="start" class="rin-friend-apply">
+  <span class="rin-friend-apply">
     <RinButton variant="secondary" size="sm" @click="open = true">
       {{ t("friends.applyToggle") }}
     </RinButton>
@@ -84,10 +81,7 @@ async function submitApplication() {
             <RinInput v-model="name" required :placeholder="t('friends.nameLabel')" />
             <RinInput v-model="siteUrl" type="url" required :placeholder="t('friends.siteUrlLabel')" />
           </RinGrid>
-          <RinGrid :cols="2" :gap="3">
-            <RinInput v-model="avatarUrl" type="url" required :placeholder="t('friends.avatarUrlLabel')" />
-            <RinInput v-model="rssUrl" type="url" :placeholder="t('friends.rssUrlLabel')" />
-          </RinGrid>
+          <RinInput v-model="avatarUrl" type="url" required :placeholder="t('friends.avatarUrlLabel')" />
           <RinInput v-model="description" :placeholder="t('friends.descLabel')" />
 
           <RinTurnstile
@@ -108,5 +102,5 @@ async function submitApplication() {
         </RinColumn>
       </form>
     </RinDialog>
-  </RinColumn>
+  </span>
 </template>

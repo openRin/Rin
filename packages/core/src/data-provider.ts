@@ -29,6 +29,7 @@ import {
   users,
 } from "@rin/db";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { buildNavPages } from "./fast-reader-shared.ts";
 import { estimateHllCount } from "./hll.ts";
 import { DEFAULT_PUBLIC_SITE_CONFIG, parseSiteSettingsRows, SETTING_KEYS } from "./settings.ts";
 
@@ -101,11 +102,38 @@ export class DirectDataProvider implements ContentDataProvider {
 
   async getSiteContext(): Promise<PublicSiteConfig> {
     try {
-      const rows = await this.db
-        .select({ key: siteSettings.key, valueJson: siteSettings.valueJson })
-        .from(siteSettings)
-        .where(eq(siteSettings.isPublic, true));
-      return parseSiteSettingsRows(rows);
+      const [rows, navPageRows] = await Promise.all([
+        this.db
+          .select({ key: siteSettings.key, valueJson: siteSettings.valueJson })
+          .from(siteSettings)
+          .where(eq(siteSettings.isPublic, true)),
+        this.db
+          .select({
+            id: entries.id,
+            slug: entries.slug,
+            locale: entryTranslations.locale,
+            title: entryTranslations.title,
+          })
+          .from(entries)
+          .innerJoin(entryTranslations, eq(entryTranslations.entryId, entries.id))
+          .where(
+            and(
+              eq(entries.type, "page"),
+              eq(entries.status, "published"),
+              eq(entries.listed, true),
+            ),
+          )
+          .orderBy(
+            desc(entries.pinned),
+            asc(entries.id),
+            asc(entryTranslations.sortOrder),
+            asc(entryTranslations.id),
+          ),
+      ]);
+      return {
+        ...parseSiteSettingsRows(rows),
+        navPages: buildNavPages(navPageRows),
+      };
     } catch {
       return DEFAULT_PUBLIC_SITE_CONFIG;
     }

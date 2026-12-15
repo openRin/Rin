@@ -14,10 +14,10 @@ import type {
   TocItem,
 } from "@rin/contracts/lite";
 import {
+  appendSiteBatch,
   estimateReadingMinutes,
   getReadSession,
-  parseSiteResult,
-  SITE_SQL,
+  parseSiteBatch,
   safeJson,
 } from "./fast-reader-shared.ts";
 import { estimateHllCount } from "./hll.ts";
@@ -73,7 +73,7 @@ export async function fetchPublishedEntriesBatchFast(
   const session = getReadSession(d1);
 
   const stmts: D1PreparedStatement[] = [];
-  if (!preloadedSite) stmts.push(session.prepare(SITE_SQL));
+  if (!preloadedSite) appendSiteBatch(session, stmts);
   stmts.push(
     session
       .prepare(
@@ -99,10 +99,8 @@ export async function fetchPublishedEntriesBatchFast(
 
   try {
     const results = await session.batch(stmts);
-    const idx = preloadedSite ? 0 : 1;
-    const site =
-      preloadedSite ??
-      parseSiteResult((results[0]?.results ?? []) as Array<{ key: string; value_json: string }>);
+    const idx = preloadedSite ? 0 : 2;
+    const site = preloadedSite ?? parseSiteBatch(results);
     const entryRows = (results[idx]?.results ?? []) as RawEntryListRow[];
     const trRows = (results[idx + 1]?.results ?? []) as RawEntryLightTrRow[];
     const tagJoinRows = (results[idx + 2]?.results ?? []) as RawEntryTagJoinRow[];
@@ -258,7 +256,7 @@ export async function fetchEntryPageFast(
 }> {
   const session = getReadSession(d1);
   const stmts: D1PreparedStatement[] = [];
-  if (!preloadedSite) stmts.push(session.prepare(SITE_SQL));
+  if (!preloadedSite) appendSiteBatch(session, stmts);
   stmts.push(
     session
       .prepare(
@@ -289,10 +287,8 @@ export async function fetchEntryPageFast(
 
   try {
     const results = await session.batch(stmts);
-    const idx = preloadedSite ? 0 : 1;
-    const site =
-      preloadedSite ??
-      parseSiteResult((results[0]?.results ?? []) as Array<{ key: string; value_json: string }>);
+    const idx = preloadedSite ? 0 : 2;
+    const site = preloadedSite ?? parseSiteBatch(results);
     const entryRow = (results[idx]?.results?.[0] ?? null) as RawEntryListRow | null;
     const trRows = (results[idx + 1]?.results ?? []) as RawEntryDetailTrRow[];
     const tagRows = (results[idx + 2]?.results ?? []) as Array<{

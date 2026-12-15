@@ -118,6 +118,19 @@ export function buildThemeNavItems(
     });
   }
 
+  for (const page of site.navPages ?? []) {
+    const cleanPath = `/${page.slug.replace(/^\/+/, "")}`;
+    const href = buildLocalizedPath(cleanPath, locale, defaultLocale);
+    if (items.some((item) => item.href === href)) continue;
+    const label =
+      page.titles[locale] || page.titles[defaultLocale] || page.defaultTitle || page.slug;
+    items.push({
+      label,
+      href,
+      active: strippedPath === cleanPath || strippedPath.startsWith(`${cleanPath}/`),
+    });
+  }
+
   if (site.modules.search) {
     items.push({
       label: t("nav.search"),

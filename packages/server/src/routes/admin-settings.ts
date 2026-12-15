@@ -16,6 +16,7 @@ import {
   type SiteSettingBatchEntry,
   upsertSiteSettingsWithEpochBump,
 } from "@rin/core";
+import { renderMarkdownEdgeFallback } from "@rin/markdown/edge";
 import { resolveThemeSettings } from "@rin/theme-sdk";
 import { Hono } from "hono";
 import type { ServerEnv } from "../env.ts";
@@ -57,6 +58,11 @@ export interface StoredFriendsConfig {
   autoAccept: boolean;
 }
 
+export interface StoredFriendsNotice {
+  noticeMd: string;
+  noticeHtml: string;
+}
+
 const DEFAULT_OAUTH_GITHUB: StoredGitHubOAuthConfig = {
   enabled: false,
   clientId: "",
@@ -92,6 +98,11 @@ const DEFAULT_COMMENTS_CONFIG: StoredCommentsConfig = {
 
 const DEFAULT_FRIENDS_CONFIG: StoredFriendsConfig = {
   autoAccept: false,
+};
+
+const DEFAULT_FRIENDS_NOTICE: StoredFriendsNotice = {
+  noticeMd: "",
+  noticeHtml: "",
 };
 
 function safeJsonParse<T>(raw: string | undefined, fallback: T): T {
@@ -172,6 +183,10 @@ export function createAdminSettingsRoutes(
       byKey.get(SETTING_KEYS.FRIENDS_CONFIG),
       DEFAULT_FRIENDS_CONFIG,
     );
+    const friendsNotice = safeJsonParse<StoredFriendsNotice>(
+      byKey.get(SETTING_KEYS.FRIENDS_NOTICE),
+      DEFAULT_FRIENDS_NOTICE,
+    );
     const turnstilePub = safeJsonParse<StoredTurnstilePublic>(
       byKey.get(SETTING_KEYS.TURNSTILE_PUBLIC),
       { enabled: false, siteKey: "" },
@@ -227,7 +242,10 @@ export function createAdminSettingsRoutes(
         hasSecret: Boolean(webhook.secret),
       },
       comments: commentsCfg,
-      friends: friendsCfg,
+      friends: {
+        autoAccept: friendsCfg.autoAccept,
+        noticeMd: friendsNotice.noticeMd ?? "",
+      },
       turnstile: {
         enabled: Boolean(turnstilePub.enabled),
         siteKey: turnstilePub.siteKey ?? "",
@@ -391,7 +409,24 @@ export function createAdminSettingsRoutes(
       }
 
       if (input.friends) {
-        updates.push({ key: SETTING_KEYS.FRIENDS_CONFIG, value: input.friends, isPublic: false });
+        if (input.friends.autoAccept !== undefined) {
+          updates.push({
+            key: SETTING_KEYS.FRIENDS_CONFIG,
+            value: { autoAccept: input.friends.autoAccept },
+            isPublic: false,
+          });
+        }
+        if (input.friends.noticeMd !== undefined) {
+          const noticeMd = input.friends.noticeMd;
+          const noticeHtml = noticeMd.trim()
+            ? renderMarkdownEdgeFallback(noticeMd).renderedHtml
+            : "";
+          updates.push({
+            key: SETTING_KEYS.FRIENDS_NOTICE,
+            value: { noticeMd, noticeHtml },
+            isPublic: true,
+          });
+        }
       }
 
       if (input.turnstile) {

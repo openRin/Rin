@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { FriendDTO, FriendStatus } from "@rin/contracts";
+import { renderMarkdownEdgeFallback } from "@rin/markdown/edge";
 import {
+  RinAvatarUpload,
   RinBadge,
   RinButton,
   RinCard,
@@ -10,14 +12,18 @@ import {
   RinGrid,
   RinInput,
   RinRow,
+  RinTextarea,
   toast,
 } from "@rin/ui";
-import { Activity, Check, Plus, Trash2, X } from "lucide-vue-next";
-import { onMounted, ref } from "vue";
+import { Activity, Check, FileText, Plus, Trash2, X } from "lucide-vue-next";
+import { computed, onMounted, ref } from "vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import { useAvatarUpload } from "../lib/avatar-upload.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 
 const { t } = useAdminI18n();
+const { uploadAvatar, avatarLabels } = useAvatarUpload();
+
 const items = ref<FriendDTO[]>([]);
 const loading = ref(true);
 const checking = ref(false);
@@ -26,8 +32,15 @@ const dialogOpen = ref(false);
 const name = ref("");
 const siteUrl = ref("");
 const avatarUrl = ref("");
-const rssUrl = ref("");
 const description = ref("");
+
+const noticeDialogOpen = ref(false);
+const noticeMd = ref("");
+const savingNotice = ref(false);
+
+const noticePreviewHtml = computed(() =>
+  noticeMd.value.trim() ? renderMarkdownEdgeFallback(noticeMd.value).renderedHtml : "",
+);
 
 function statusLabel(status: FriendStatus): string {
   switch (status) {
@@ -54,8 +67,12 @@ function healthLabel(health: FriendDTO["healthStatus"]): string {
 async function load() {
   loading.value = true;
   try {
-    const res = await apiClient.listAdminFriends();
-    items.value = res.items;
+    const [friendsRes, settingsRes] = await Promise.all([
+      apiClient.listAdminFriends(),
+      apiClient.getAdminSettings(),
+    ]);
+    items.value = friendsRes.items;
+    noticeMd.value = settingsRes.friends.noticeMd ?? "";
   } catch (err) {
     toast.error(err instanceof ApiClientError ? err.message : t("adminFriends.loadFailed"));
   } finally {
@@ -71,7 +88,6 @@ async function create() {
       name: name.value.trim(),
       siteUrl: siteUrl.value.trim(),
       avatarUrl: avatarUrl.value.trim(),
-      rssUrl: rssUrl.value.trim() || null,
       description: description.value.trim(),
       status: "approved",
       sortOrder: 0,
@@ -79,12 +95,28 @@ async function create() {
     name.value = "";
     siteUrl.value = "";
     avatarUrl.value = "";
-    rssUrl.value = "";
     description.value = "";
     dialogOpen.value = false;
     await load();
   } catch (err) {
     toast.error(err instanceof ApiClientError ? err.message : t("adminFriends.createFailed"));
+  }
+}
+
+async function saveNotice() {
+  savingNotice.value = true;
+  try {
+    await apiClient.updateSiteSettings({
+      friends: {
+        noticeMd: noticeMd.value,
+      },
+    });
+    noticeDialogOpen.value = false;
+    toast.success(t("adminFriends.noticeSaved"));
+  } catch (err) {
+    toast.error(err instanceof ApiClientError ? err.message : t("adminFriends.noticeSaveFailed"));
+  } finally {
+    savingNotice.value = false;
   }
 }
 
@@ -111,7 +143,11 @@ async function checkAllHealth() {
 
 <template>
   <RinColumn :gap="6">
-    <RinRow :gap="4" align="center" justify="end">
+    <RinRow :gap="3" align="center" justify="end" wrap>
+      <RinButton variant="secondary" size="sm" @click="noticeDialogOpen = true">
+        <FileText :size="14" />
+        <span>{{ t("adminFriends.noticeButton") }}</span>
+      </RinButton>
       <RinButton variant="secondary" size="sm" :disabled="checking" @click="checkAllHealth">
         <Activity :size="14" />
         <span>{{ checking ? t("adminFriends.checking") : t("adminFriends.checkHealth") }}</span>
@@ -122,6 +158,35 @@ async function checkAllHealth() {
       </RinButton>
     </RinRow>
 
+    <RinDialog v-model:open="noticeDialogOpen" :title="t('adminFriends.noticeTitle')" size="lg">
+      <form @submit.prevent="saveNotice">
+        <RinColumn :gap="4">
+          <RinTextarea
+            v-model="noticeMd"
+            :rows="7"
+            :placeholder="t('adminFriends.noticePlaceholder')"
+          />
+          <RinColumn v-if="noticePreviewHtml" :gap="2">
+            <span class="rin-field-label">{{ t("adminFriends.noticePreview") }}</span>
+            <RinCard variant="bordered" padding="md">
+              <div class="rin-prose" style="font-size: 0.875rem;" v-html="noticePreviewHtml" />
+            </RinCard>
+          </RinColumn>
+          <span v-else class="rin-text" data-size="xs" data-tone="muted">
+            {{ t("adminFriends.noticeEmptyHint") }}
+          </span>
+          <RinRow :gap="2" justify="end">
+            <RinButton type="button" variant="secondary" size="sm" @click="noticeDialogOpen = false">
+              {{ t("common.cancel") }}
+            </RinButton>
+            <RinButton type="submit" size="sm" :disabled="savingNotice">
+              {{ savingNotice ? t("common.saving") : t("common.save") }}
+            </RinButton>
+          </RinRow>
+        </RinColumn>
+      </form>
+    </RinDialog>
+
     <RinDialog v-model:open="dialogOpen" :title="t('adminFriends.addHeading')" size="md">
       <form @submit.prevent="create">
         <RinColumn :gap="3">
@@ -129,10 +194,14 @@ async function checkAllHealth() {
             <RinInput v-model="name" required :label="t('adminFriends.name')" placeholder="Example Blog" />
             <RinInput v-model="siteUrl" type="url" required :label="t('adminFriends.siteUrl')" placeholder="https://example.com" />
           </RinGrid>
-          <RinGrid :cols="2" :gap="3">
-            <RinInput v-model="avatarUrl" type="url" required :label="t('adminFriends.avatarUrl')" placeholder="https://example.com/avatar.png" />
-            <RinInput v-model="rssUrl" type="url" :label="t('adminFriends.rssUrl')" placeholder="https://example.com/rss.xml" />
-          </RinGrid>
+          <RinAvatarUpload
+            v-model="avatarUrl"
+            :upload-fn="uploadAvatar"
+            :label="t('adminFriends.avatarUrl')"
+            :labels="avatarLabels"
+            placeholder="https://example.com/avatar.png"
+            shape="circle"
+          />
           <RinInput v-model="description" :label="t('adminFriends.description')" />
           <RinRow :gap="2" justify="end">
             <RinButton type="button" variant="secondary" size="sm" @click="dialogOpen = false">

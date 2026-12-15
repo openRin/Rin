@@ -123,7 +123,14 @@ async function fetchRawRouteData(
       site: batch.site,
       resolve(site) {
         if (!site.modules.friends) return notFound;
-        return { mode: "friends", model: { site, friends: batch.friends } };
+        return {
+          mode: "friends",
+          model: {
+            site,
+            friends: batch.friends,
+            noticeHtml: batch.site.friendsNoticeHtml || "",
+          },
+        };
       },
     };
   }

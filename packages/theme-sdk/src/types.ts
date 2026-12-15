@@ -89,6 +89,7 @@ export interface MomentsPageViewModel {
 export interface FriendsPageViewModel {
   site: ThemeSiteViewModel;
   friends: FriendDTO[];
+  noticeHtml?: string;
 }
 
 export interface SearchPageViewModel {

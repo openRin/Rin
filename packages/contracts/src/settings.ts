@@ -64,6 +64,7 @@ export interface AdminSettingsResponse {
   };
   friends: {
     autoAccept: boolean;
+    noticeMd: string;
   };
   turnstile: AdminTurnstileConfig;
 }
@@ -119,7 +120,8 @@ export const UpdateSiteSettingsSchema = v.object({
   ),
   friends: v.optional(
     v.object({
-      autoAccept: v.boolean(),
+      autoAccept: v.optional(v.boolean()),
+      noticeMd: v.optional(v.pipe(v.string(), v.maxLength(10000))),
     }),
   ),
   turnstile: v.optional(

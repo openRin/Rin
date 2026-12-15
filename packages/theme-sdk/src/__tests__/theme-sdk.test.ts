@@ -125,11 +125,22 @@ describe("@rin/theme-sdk", () => {
       },
       cacheEpoch: 1,
       pageSize: 10,
+      navPages: [
+        { slug: "about", titles: { "zh-CN": "关于", en: "About" }, defaultTitle: "关于" },
+        { slug: "friends", titles: { en: "Dup Friends" }, defaultTitle: "Dup Friends" },
+      ],
     };
 
     const nav = buildThemeNavItems(site, "en", "/friends", createTranslator("en"));
     expect(nav.some((n) => n.href.includes("/moments"))).toBe(false);
     expect(nav.find((n) => n.href === "/en/friends")?.active).toBe(true);
+    expect(nav.find((n) => n.href === "/en/about")?.label).toBe("About");
+    expect(nav.filter((n) => n.href === "/en/friends")).toHaveLength(1);
+
+    const zhNav = buildThemeNavItems(site, "zh-CN", "/about", createTranslator("zh-CN"));
+    const aboutItem = zhNav.find((n) => n.href === "/about");
+    expect(aboutItem?.label).toBe("关于");
+    expect(aboutItem?.active).toBe(true);
 
     const links = buildThemeLocaleLinks(site, "en", "/friends");
     expect(links.find((l) => l.locale === "zh-CN")?.href).toBe("/friends");

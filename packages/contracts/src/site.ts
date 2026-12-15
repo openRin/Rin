@@ -2,6 +2,12 @@ import type { ModuleStateMap } from "./features.ts";
 import type { I18nSettings } from "./locales.ts";
 import type { ThemeMetadata, ThemeSettingValues } from "./themes.ts";
 
+export interface NavPageItem {
+  slug: string;
+  titles: Record<string, string>;
+  defaultTitle: string;
+}
+
 export interface PublicSiteConfig {
   initialized: boolean;
   siteName: string;
@@ -14,6 +20,8 @@ export interface PublicSiteConfig {
   cacheEpoch: number;
   pageSize: number;
   turnstileSiteKey?: string;
+  navPages?: NavPageItem[];
+  friendsNoticeHtml?: string;
 }
 
 export interface SiteBootstrapResponse {
