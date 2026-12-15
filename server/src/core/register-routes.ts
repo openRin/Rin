@@ -2,6 +2,7 @@ import type { RinApp } from "./app-types";
 import { PasswordAuthService } from "../services/auth";
 import { CommentService } from "../services/comments";
 import { ConfigService } from "../services/config";
+import { ExportService } from "../services/export";
 import { FaviconService } from "../services/favicon";
 import { FeedService, SearchService, WordPressService } from "../services/feed";
 import { FriendService } from "../services/friends";
@@ -27,6 +28,7 @@ export function registerRoutes(app: RinApp) {
   app.route("/user", UserService());
   app.route("/auth", PasswordAuthService());
   app.route("/config", ConfigService());
+  app.route("/export", ExportService());
   app.route("/", RSSService());
   app.route("/", SitemapService());
   app.route("/favicon", FaviconService());
