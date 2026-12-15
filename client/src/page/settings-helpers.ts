@@ -110,6 +110,27 @@ export async function importWordPressFile(file: File) {
   return client.wp.import(xmlContent);
 }
 
+export async function exportRinBackupArchive(t: TFunction, showAlert: (message: string) => void) {
+  const response = await fetch(`${endpoint}/api/export`, {
+    method: "GET",
+    headers: headersWithAuth(),
+    credentials: "include",
+  });
+  if (!response.ok) {
+    showAlert(t("settings.export.failed", { defaultValue: `Export failed (${response.status})` }));
+    return;
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `rin-backup-${new Date().toISOString().slice(0, 10)}.zip`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 export function buildAIConfigUpdates(updates: Record<string, unknown>) {
   const flatUpdates: Record<string, unknown> = {};
   if (updates.enabled !== undefined) flatUpdates["ai_summary.enabled"] = String(updates.enabled);

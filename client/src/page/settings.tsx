@@ -24,6 +24,7 @@ import {
   areSettingsDraftsEqual,
   buildAIConfigDraftValue,
   createSettingsConfigWrappers,
+  exportRinBackupArchive,
   importWordPressFile,
   loadSettingsConfigState,
   mergeSessionConfig,
@@ -625,6 +626,14 @@ export function Settings() {
             description={t("settings.wordpress.desc")}
             accept="application/xml"
             onFileChange={onFileChange}
+          />
+          <ItemButton
+            title={t("settings.export.title", { defaultValue: "Export Backup (.zip)" })}
+            description={t("settings.export.desc", {
+              defaultValue: "Export all posts, aliases, images, moments, comments, and friends into a .zip archive.",
+            })}
+            buttonTitle={t("settings.export.button", { defaultValue: "Export" })}
+            onClick={() => exportRinBackupArchive(t, showAlert)}
           />
 
           <AISummarySettings
