@@ -8,6 +8,7 @@ export default defineConfig({
   base,
   plugins: [vue()],
   css: {
+    preprocessorMaxWorkers: 0,
     preprocessorOptions: {
       less: {
         math: "parens-division",

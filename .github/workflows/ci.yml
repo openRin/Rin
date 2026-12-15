@@ -31,38 +31,39 @@ jobs:
 
       - name: Verify zero .mjs source files
         run: |
-          if find apps packages scripts -name "*.mjs" -not -path "*/dist/*" -not -path "*/node_modules/*" -not -path "*/.astro/*" | grep -q .; then
+          if find apps packages scripts -name "*.mjs" -not -path "*/dist/*" -not -path "*/node_modules/*" | grep -q .; then
             echo "Found .mjs source files; use .ts or .js instead."
             exit 1
           fi
 
       - name: Verify zero native select or checkbox controls
         run: |
-          if grep -rnE "<select(\s|>)" apps/ packages/ --include="*.vue" --include="*.astro" --include="*.ts"; then
+          if grep -rnE "<select(\s|>)" apps/ packages/ --include="*.vue" --include="*.tsx" --include="*.ts"; then
             echo "Native <select> element detected. Use RinSelect instead."
             exit 1
           fi
-          if grep -rnE 'type=["'\'']checkbox["'\'']' apps/ packages/ --include="*.vue" --include="*.astro" --include="*.ts"; then
+          if grep -rnE 'type=["'\'']checkbox["'\'']' apps/ packages/ --include="*.vue" --include="*.tsx" --include="*.ts"; then
             echo "Native checkbox detected. Use RinCheckbox instead."
             exit 1
           fi
 
       - name: Verify immutable asset cache headers
         run: |
-          grep -Fq '/_astro/*' apps/web/dist/client/_headers
+          grep -Fq '/assets/*' apps/web/dist/client/_headers
           grep -Fq '/admin/assets/*' apps/web/dist/client/_headers
           grep -Fq '/favicon.svg' apps/web/dist/client/_headers
           grep -Fq 'Cache-Control: public, max-age=31536000, immutable' apps/web/dist/client/_headers
 
-      - name: Verify Tailwind CSS utilities emitted
+      - name: Verify Pure Less CSS bundles emitted
         run: |
-          grep -Fq 'flex-col' apps/web/dist/client/_astro/*.css
-          grep -Fq 'md\:hidden' apps/web/dist/client/_astro/*.css
-          grep -Fq 'rounded-2xl' apps/web/dist/client/_astro/*.css
-          grep -Fq 'py-12' apps/web/dist/client/_astro/*.css
-          grep -Fq 'bg-\[var\(--rin-accent\)\]' apps/web/dist/client/_astro/*.css
-          grep -Fq 'border-dashed' apps/admin/dist/assets/*.css
-          grep -Fq 'bg-\[var\(--rin-accent\)\]' apps/admin/dist/assets/*.css
+          grep -Fq -- '--rin-accent' apps/web/dist/client/assets/main-*.css
+          grep -Fq 'classic-desktop-bar' apps/web/dist/client/assets/theme-classic-*.css
+          grep -Fq 'shiue-header' apps/web/dist/client/assets/theme-shiue-*.css
+          grep -Fq -- '--rin-accent' apps/admin/dist/assets/*.css
+          if grep -rn '@import "tailwindcss"' apps/ packages/; then
+            echo "Tailwind CSS import detected. Use Pure Less instead."
+            exit 1
+          fi
 
       - name: Verify Worker bundle size (< 2.5 MiB gzip)
         run: |

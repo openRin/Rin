@@ -4,6 +4,7 @@ import { defineConfig } from "vite";
 export default defineConfig({
   plugins: [vue()],
   css: {
+    preprocessorMaxWorkers: 0,
     preprocessorOptions: {
       less: {
         math: "parens-division",
