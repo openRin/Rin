@@ -152,6 +152,7 @@ export function createAdminSettingsRoutes(
   const app = new Router<ServerEnv>();
   const extraManifests = moduleManifests.filter((m) => m.community);
   const knownModuleIds = new Set(moduleManifests.map((m) => m.id));
+  const bundleSig = `${themes.map((t) => `${t.id}@${t.version}`).join(",")}|${moduleManifests.map((m) => m.id).join(",")}`;
 
   app.get("/settings", requirePermission("site:manage"), async (c) => {
     const rawDb = c.get("rawDb");
@@ -176,7 +177,7 @@ export function createAdminSettingsRoutes(
     const site = parseSiteSettingsRows(publicRows);
     const r2 = resolveR2Bucket(c.env);
     const workersAi = resolveWorkersAi(c.env);
-    const etag = `W/"admin-settings-e${site.cacheEpoch}-${r2?.bindingName ?? "none"}-${workersAi?.bindingName ?? "none"}"`;
+    const etag = `W/"admin-settings-e${site.cacheEpoch}-${r2?.bindingName ?? "none"}-${workersAi?.bindingName ?? "none"}-${bundleSig}"`;
     c.header("ETag", etag);
     c.header("Cache-Control", "private, no-cache");
     if (c.req.header("If-None-Match") === etag) {

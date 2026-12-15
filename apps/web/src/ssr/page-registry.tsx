@@ -22,6 +22,7 @@ interface PageRenderer<M extends RouteMode> {
     route: RouteOf<M>,
     slots: EntryPageSlots & FriendsPageSlots & SearchPageSlots,
     renderIsland: ReturnType<typeof createIslandTracker>["renderIsland"],
+    bodyEndNodes: SsrNode[],
   ) => boolean;
   render: (
     route: RouteOf<M>,
@@ -36,7 +37,7 @@ const PAGE_RENDERERS: { [M in RouteMode]: PageRenderer<M> } = {
     render: (route, slots, render) => route.theme.pages.Home({ model: route.model, slots, render }),
   },
   entry: {
-    prepare(route, slots, renderIsland) {
+    prepare(route, slots, renderIsland, bodyEndNodes) {
       const { siteViewModel: site, model } = route;
       const { entry, stats, comments } = model;
       const { locale, t, modules } = site;
@@ -52,17 +53,19 @@ const PAGE_RENDERERS: { [M in RouteMode]: PageRenderer<M> } = {
       }
 
       // Register the comments island before computing preloads, ahead of Hono's lazy JSX render.
-      slots.afterContent = [
-        modules.comments &&
-          StaticComments({
-            entryId: entry.id,
-            comments,
-            locale,
-            turnstileSiteKey: route.site.turnstileSiteKey,
-            t,
-            renderIsland,
-          }),
-        (hasCode || hasImages) && (
+      if (modules.comments) {
+        slots.afterContent = StaticComments({
+          entryId: entry.id,
+          comments,
+          locale,
+          turnstileSiteKey: route.site.turnstileSiteKey,
+          t,
+          renderIsland,
+        });
+      }
+
+      if (hasCode || hasImages) {
+        bodyEndNodes.push(
           <div
             hidden
             data-rin-prose-enhance=""
@@ -72,9 +75,9 @@ const PAGE_RENDERERS: { [M in RouteMode]: PageRenderer<M> } = {
             data-copied-label={t("entry.copiedCode")}
             data-has-code={hasCode}
             data-has-images={hasImages}
-          />
-        ),
-      ];
+          />,
+        );
+      }
 
       return modules.analytics || hasCode || hasImages;
     },
@@ -148,12 +151,13 @@ function dispatchPage<M extends RouteMode>(
     headerActions: <HeaderActions site={site} showThemeToggle={theme.id !== "classic"} />,
   };
 
+  const bodyEndNodes: SsrNode[] = [];
   const needsPathVisitBeacon =
     route.mode !== "entry" &&
     route.mode !== "not_found" &&
     site.modules["analytics-insights"] !== false;
   const needsEnhancer =
-    (renderer.prepare?.(route, slots, renderIsland) ?? false) || needsPathVisitBeacon;
+    (renderer.prepare?.(route, slots, renderIsland, bodyEndNodes) ?? false) || needsPathVisitBeacon;
   const activeCommunity = COMMUNITY_MODULES.filter((mod) => site.modules[mod.manifest.id]);
   const htmlCtx = {
     siteName: site.siteName,
@@ -171,6 +175,14 @@ function dispatchPage<M extends RouteMode>(
     .map((mod) => mod.bodyEndHtml?.(htmlCtx))
     .filter((chunk): chunk is string => Boolean(chunk));
 
+  const bodyEndExtra =
+    bodyEndExtraParts.length > 0 || bodyEndNodes.length > 0 ? (
+      <>
+        {bodyEndExtraParts.length > 0 ? raw(bodyEndExtraParts.join("\n")) : null}
+        {bodyEndNodes}
+      </>
+    ) : undefined;
+
   const render: ThemeRenderContext = {
     origin: url.origin,
     pathname: url.pathname,
@@ -182,7 +194,7 @@ function dispatchPage<M extends RouteMode>(
       activeCommunity.map((m) => m.manifest.id),
     ),
     headExtra: headExtraParts.length > 0 ? raw(headExtraParts.join("\n")) : undefined,
-    bodyEndExtra: bodyEndExtraParts.length > 0 ? raw(bodyEndExtraParts.join("\n")) : undefined,
+    bodyEndExtra,
   };
 
   return renderer.render(route, slots, render, url);

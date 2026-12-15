@@ -512,6 +512,7 @@ export const zhCN = {
     reposTitle: "插件仓库列表",
     pendingBadge: "有未部署变更",
     addRepo: "添加仓库",
+    openRepo: "打开 GitHub 仓库",
     addRepoDialogTitle: "添加插件仓库",
     repoInputLabel: "GitHub 仓库地址（支持每行一个，格式如 owner/repo#branch）",
     repoInputPlaceholder: "openRin/theme-shiue#main\nhttps://github.com/owner/rin-plugin#v1.0.0",

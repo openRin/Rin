@@ -2,10 +2,12 @@
 import { describe, expect, test } from "bun:test";
 import type { CommentDTO } from "@openrin/contracts/lite";
 import { loadTranslator } from "@openrin/i18n/async";
+import { themeClassic } from "@openrin/theme-classic";
 import { renderHtmlDocument } from "@openrin/theme-sdk";
 import { buildAssetNodes, type WebAssetManifest } from "../../lib/asset-manifest.ts";
 import { StaticComments } from "../components/StaticComments.tsx";
 import { createIslandTracker } from "../island.tsx";
+import { renderThemeRoute } from "../page-registry.tsx";
 
 const manifest: WebAssetManifest = {
   mode: "prod",
@@ -134,4 +136,107 @@ test("StaticComments nests replies, stops cyclic ancestry and registers the visi
   expect(html.match(/id="comment-1"/g)).toHaveLength(1);
   expect(html).not.toContain('id="comment-4"');
   expect(html).toContain("&lt;reply 2&gt;");
+});
+
+test("entry page omits empty classic-panel when comments are disabled while keeping prose-enhance marker", async () => {
+  const t = await loadTranslator("en");
+  const buildRoute = (commentsEnabled: boolean) => {
+    const modules = {
+      comments: commentsEnabled,
+      search: false,
+      moments: false,
+      friends: false,
+      analytics: false,
+      "analytics-insights": false,
+      "ai-summary": false,
+      importer: false,
+    };
+    const siteViewModel = {
+      initialized: true,
+      embeddedAdminEnabled: true,
+      siteName: "Rin",
+      siteDescription: "",
+      siteAvatar: "",
+      locale: "en" as const,
+      defaultLocale: "en" as const,
+      enabledLocales: ["en" as const],
+      localeLinks: [],
+      modules,
+      themeSettings: {},
+      navItems: [],
+      t,
+    };
+    return {
+      mode: "entry" as const,
+      site: {
+        initialized: true,
+        siteName: "Rin",
+        siteDescription: "",
+        siteAvatar: "",
+        activeThemeId: "classic",
+        themeSettings: {},
+        i18n: {
+          defaultLocale: "en" as const,
+          enabledLocales: ["en" as const],
+          localePrefixMode: "prefix-except-default" as const,
+          showUntranslatedInList: true,
+        },
+        modules,
+        cacheEpoch: 1,
+        pageSize: 10,
+      },
+      siteViewModel,
+      resolvedLocale: {
+        locale: "en" as const,
+        strippedPath: "/posts/hello",
+        hasPrefix: false,
+        isDefault: true,
+      },
+      theme: themeClassic,
+      model: {
+        site: siteViewModel,
+        entry: {
+          id: 1,
+          slug: "hello",
+          type: "post" as const,
+          status: "published" as const,
+          pinned: false,
+          listed: true,
+          coverImage: null,
+          publishedAt: "2026-12-15T00:00:00Z",
+          updatedAt: "2026-12-15T00:00:00Z",
+          author: { id: 1, username: "admin", displayName: "Admin", avatarUrl: null },
+          tags: [],
+          locale: "en" as const,
+          requestedLocale: "en" as const,
+          isFallbackLocale: false,
+          availableLocales: ["en" as const],
+          title: "Hello",
+          summary: "",
+          aiSummary: null,
+          readingTimeMinutes: 1,
+          contentMd: "```ts\nconst a = 1;\n```",
+          renderedHtml: "<pre><code>const a = 1;</code></pre>",
+          toc: [],
+          features: { hasCode: true, hasImages: true, hasMath: false, hasMermaid: false },
+          renderVersion: 1,
+          renderMode: "browser-full" as const,
+        },
+        comments: [],
+        stats: { entryId: 1, pv: 0, uv: 0 },
+      },
+    };
+  };
+
+  const disabledHtml = await renderHtmlDocument(
+    renderThemeRoute(new URL("https://rin.example/posts/hello"), buildRoute(false)),
+  );
+  expect(disabledHtml).toContain("data-rin-prose-enhance");
+  expect(disabledHtml).not.toContain('class="classic-panel"');
+
+  const enabledHtml = await renderHtmlDocument(
+    renderThemeRoute(new URL("https://rin.example/posts/hello"), buildRoute(true)),
+  );
+  expect(enabledHtml).toContain('class="classic-panel"');
+  expect(enabledHtml).toContain('data-rin-island="Comments"');
 });

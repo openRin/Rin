@@ -514,6 +514,7 @@ export const zhTW: TranslationDictionary = {
     reposTitle: "外掛儲存庫列表",
     pendingBadge: "有未部署變更",
     addRepo: "新增儲存庫",
+    openRepo: "開啟 GitHub 儲存庫",
     addRepoDialogTitle: "新增外掛儲存庫",
     repoInputLabel: "GitHub 儲存庫位址（支援每行一個，格式如 owner/repo#branch）",
     repoInputPlaceholder: "openRin/theme-shiue#main\nhttps://github.com/owner/rin-plugin#v1.0.0",

@@ -518,6 +518,7 @@ export const en: TranslationDictionary = {
     reposTitle: "Plugin Repositories",
     pendingBadge: "Pending Deploy",
     addRepo: "Add Repository",
+    openRepo: "Open on GitHub",
     addRepoDialogTitle: "Add Plugin Repositories",
     repoInputLabel: "GitHub Repository Specs (one per line, e.g. owner/repo#branch)",
     repoInputPlaceholder: "openRin/theme-shiue#main\nhttps://github.com/owner/rin-plugin#v1.0.0",

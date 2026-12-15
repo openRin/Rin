@@ -43,12 +43,16 @@ if (cachedSettings) {
   modules.value = { ...cachedSettings.modules };
 }
 
-onMounted(async () => {
-  const settingsRes = await apiClient.getAdminSettings();
+async function refreshModules(force = false) {
+  const settingsRes = await apiClient.getAdminSettings(force);
   if (settingsRes.moduleManifests && settingsRes.moduleManifests.length > 0) {
     manifests.value = settingsRes.moduleManifests;
   }
   modules.value = { ...settingsRes.modules };
+}
+
+onMounted(async () => {
+  await refreshModules(false);
 });
 
 async function toggleModule(id: string) {
@@ -133,6 +137,6 @@ function getModuleMenuItems(feature: FeatureManifest): RinDropdownMenuItem[] {
       </RinCard>
     </RinGrid>
 
-    <PluginDeploySection />
+    <PluginDeploySection @deployed="refreshModules(true)" />
   </RinColumn>
 </template>

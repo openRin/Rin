@@ -16,10 +16,11 @@ import { Router } from "../router.ts";
 
 export function createPublicRoutes(themes: readonly ThemeMetadata[] = []) {
   const app = new Router<ServerEnv>();
+  const themeSig = themes.map((t) => `${t.id}@${t.version}`).join(",");
 
   app.get("/site", async (c) => {
     const site = await fetchSiteContextFast(c.get("rawDb"));
-    const etag = `W/"site-e${site.cacheEpoch}-${site.initialized ? 1 : 0}"`;
+    const etag = `W/"site-e${site.cacheEpoch}-${site.initialized ? 1 : 0}-${themeSig}"`;
     c.header("ETag", etag);
     if (c.req.header("If-None-Match") === etag) {
       return c.body(null, 304);

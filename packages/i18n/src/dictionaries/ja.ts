@@ -518,6 +518,7 @@ export const ja: TranslationDictionary = {
     reposTitle: "プラグインリポジトリ一覧",
     pendingBadge: "未デプロイの変更",
     addRepo: "リポジトリを追加",
+    openRepo: "GitHub で開く",
     addRepoDialogTitle: "プラグインリポジトリを追加",
     repoInputLabel: "GitHub リポジトリ（1行に1つ、例: owner/repo#branch）",
     repoInputPlaceholder: "openRin/theme-shiue#main\nhttps://github.com/owner/rin-plugin#v1.0.0",

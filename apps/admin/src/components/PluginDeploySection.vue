@@ -35,6 +35,7 @@ import { ApiClientError, apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 
 const { t } = useAdminI18n();
+const emit = defineEmits<{ deployed: [] }>();
 const route = useRoute();
 const router = useRouter();
 
@@ -341,8 +342,29 @@ async function confirmRemoveRepo(spec: string) {
   }
 }
 
+function buildRepoGitHubUrl(spec: string): string {
+  const { repo, ref } = splitRepoSpec(spec);
+  const parts = repo.split("/").filter(Boolean);
+  const owner = parts[0] ?? "";
+  const name = parts[1] ?? "";
+  const subpath = parts.slice(2).join("/");
+  if (!owner || !name) return "https://github.com";
+  const base = `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
+  if (!ref && !subpath) return base;
+  const branch = encodeURIComponent(ref || "HEAD");
+  return subpath ? `${base}/tree/${branch}/${subpath}` : `${base}/tree/${branch}`;
+}
+
 function getRepoMenuItems(spec: string): RinDropdownMenuItem[] {
   return [
+    {
+      id: "open",
+      label: t("adminPlugins.openRepo"),
+      icon: ExternalLink,
+      onSelect: () => {
+        window.open(buildRepoGitHubUrl(spec), "_blank", "noopener,noreferrer");
+      },
+    },
     {
       id: "remove",
       label: t("common.delete"),
@@ -384,11 +406,23 @@ async function handleDeployNow() {
 
 async function refreshRunStatus(silent = false) {
   if (!silent) refreshingRun.value = true;
+  const prevRun = status.value.lastDeploy;
+  const prevKey = `${prevRun?.id ?? ""}:${prevRun?.status ?? ""}:${prevRun?.conclusion ?? ""}`;
   try {
     const res = await apiClient.getPluginDeployRunStatus();
     status.value = { ...status.value, lastDeploy: res.lastDeploy };
-    if (res.lastDeploy?.status !== "queued" && res.lastDeploy?.status !== "in_progress") {
+    const nextRun = res.lastDeploy;
+    const nextKey = `${nextRun?.id ?? ""}:${nextRun?.status ?? ""}:${nextRun?.conclusion ?? ""}`;
+    if (nextRun?.status !== "queued" && nextRun?.status !== "in_progress") {
       stopPolling();
+    }
+    if (
+      nextRun?.status === "completed" &&
+      nextRun.conclusion === "success" &&
+      nextKey !== prevKey
+    ) {
+      apiClient.invalidatePluginCaches();
+      emit("deployed");
     }
   } catch {
     if (!silent) toast.error(t("common.error"));

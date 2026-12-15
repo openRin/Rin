@@ -2,7 +2,13 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { AuthTokenResponse, PluginDeployStatusDTO } from "@openrin/contracts";
+import type {
+  AdminSettingsResponse,
+  AuthTokenResponse,
+  PluginDeployStatusDTO,
+  SiteBootstrapResponse,
+  ThemeMetadata,
+} from "@openrin/contracts";
 import { signGitHubAppJwt, wrapPkcs1ToPkcs8 } from "../github-app.ts";
 import { createApiApp, type RinEnv } from "../index.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
@@ -79,7 +85,7 @@ async function bootstrapTestApp() {
   const setupBody = (await setupRes.json()) as AuthTokenResponse;
   const authHeader = { authorization: `Bearer ${setupBody.accessToken!}` };
 
-  return { req, authHeader, sqlite };
+  return { req, authHeader, sqlite, env };
 }
 
 describe("GitHub App & Actions plugin deploy", () => {
@@ -412,5 +418,58 @@ describe("GitHub App & Actions plugin deploy", () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+
+  test("ETag changes when bundled themes change without a D1 cacheEpoch bump", async () => {
+    const { authHeader, env } = await bootstrapTestApp();
+    const classic: ThemeMetadata = {
+      id: "classic",
+      name: "Classic",
+      version: "1.0.0",
+      description: "Classic",
+      settingsSchema: [],
+    };
+    const shiue: ThemeMetadata = {
+      id: "shiue",
+      name: "Shiue",
+      version: "1.0.0",
+      description: "Shiue",
+      settingsSchema: [],
+    };
+
+    const appBefore = createApiApp({ themes: [classic] });
+    const appAfter = createApiApp({ themes: [classic, shiue] });
+
+    const adminBefore = await appBefore.fetch(
+      new Request("https://rin.example/v1/admin/settings", { headers: authHeader }),
+      env,
+    );
+    expect(adminBefore.status).toBe(200);
+    const oldAdminEtag = adminBefore.headers.get("etag")!;
+    expect(oldAdminEtag).toContain("classic@1.0.0");
+
+    const adminAfter = await appAfter.fetch(
+      new Request("https://rin.example/v1/admin/settings", {
+        headers: { ...authHeader, "If-None-Match": oldAdminEtag },
+      }),
+      env,
+    );
+    expect(adminAfter.status).toBe(200);
+    const adminBody = (await adminAfter.json()) as AdminSettingsResponse;
+    expect(adminBody.themes.map((t) => t.id)).toEqual(["classic", "shiue"]);
+
+    const siteBefore = await appBefore.fetch(new Request("https://rin.example/v1/site"), env);
+    expect(siteBefore.status).toBe(200);
+    const oldSiteEtag = siteBefore.headers.get("etag")!;
+
+    const siteAfter = await appAfter.fetch(
+      new Request("https://rin.example/v1/site", {
+        headers: { "If-None-Match": oldSiteEtag },
+      }),
+      env,
+    );
+    expect(siteAfter.status).toBe(200);
+    const siteBody = (await siteAfter.json()) as SiteBootstrapResponse;
+    expect(siteBody.themes.map((t) => t.id)).toEqual(["classic", "shiue"]);
   });
 });

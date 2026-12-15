@@ -874,4 +874,9 @@ export const apiClient = {
   disconnectGitHubApp(): Promise<PluginDeployStatusDTO> {
     return mutateJson("DELETE", "/api/v1/admin/plugins/github-app");
   },
+
+  invalidatePluginCaches(): void {
+    invalidateCache("/api/v1/admin/settings");
+    invalidateCache("/api/v1/site");
+  },
 };
