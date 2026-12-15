@@ -5,12 +5,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/openrin/rin.git",
+    "url": "git+https://github.com/openRin/Rin.git",
     "directory": "packages/i18n"
   },
-  "homepage": "https://github.com/openrin/rin#readme",
+  "homepage": "https://github.com/openRin/Rin#readme",
   "bugs": {
-    "url": "https://github.com/openrin/rin/issues"
+    "url": "https://github.com/openRin/Rin/issues"
   },
   "keywords": [
     "rin",
