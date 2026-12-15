@@ -1,7 +1,11 @@
 import {
+  Column,
+  Grid,
   type MomentsPageViewModel,
   RawHtml,
   RinEmptyState,
+  Row,
+  Text,
   type ThemePageProps,
 } from "@rin/theme-sdk";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
@@ -22,33 +26,32 @@ export function Moments({ model, slots, render }: ThemePageProps<MomentsPageView
       {moments.length === 0 ? (
         <RinEmptyState title={site.t("moments.empty")} />
       ) : (
-        <div class="space-y-5">
+        <Column gap={5}>
           {moments.map((moment) => (
             <article class="shiue-moment-card">
-              <div class="flex items-center justify-between text-xs text-[var(--shiue-muted)] mb-3">
-                <span class="font-semibold text-[var(--shiue-text)]">{moment.authorName}</span>
-                <time datetime={moment.createdAt}>
-                  {moment.createdAt.slice(0, 16).replace("T", " ")}
-                </time>
-              </div>
-              <div class="rin-prose shiue-prose text-sm">
-                <RawHtml html={moment.renderedHtml} />
-              </div>
-              {moment.media.length > 0 ? (
-                <div class="mt-4 grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  {moment.media.map((url) => (
-                    <img
-                      src={url}
-                      alt=""
-                      loading="lazy"
-                      class="rounded-[var(--shiue-radius-surface)] object-cover aspect-square w-full border border-[var(--shiue-border)]"
-                    />
-                  ))}
+              <Column gap={3}>
+                <Row gap={2} align="center" justify="between">
+                  <Text size="xs" weight="semibold">
+                    {moment.authorName}
+                  </Text>
+                  <Text as="time" size="xs" tone="muted">
+                    {moment.createdAt.slice(0, 16).replace("T", " ")}
+                  </Text>
+                </Row>
+                <div class="rin-prose shiue-prose" style="font-size: 0.875rem;">
+                  <RawHtml html={moment.renderedHtml} />
                 </div>
-              ) : null}
+                {moment.media.length > 0 ? (
+                  <Grid cols={3} gap={2} style="margin-top: 0.25rem;">
+                    {moment.media.map((url) => (
+                      <img src={url} alt="" loading="lazy" class="shiue-moment-media" />
+                    ))}
+                  </Grid>
+                ) : null}
+              </Column>
             </article>
           ))}
-        </div>
+        </Column>
       )}
     </BaseLayout>
   );

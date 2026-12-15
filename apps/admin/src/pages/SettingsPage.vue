@@ -1,6 +1,18 @@
 <script setup lang="ts">
 import { LOCALE_LABELS, SUPPORTED_LOCALES, type SupportedLocale } from "@rin/contracts";
-import { RinBadge, RinButton, RinCard, RinCheckbox, RinInput, RinSelect } from "@rin/ui";
+import {
+  RinAlert,
+  RinBadge,
+  RinButton,
+  RinCard,
+  RinCheckbox,
+  RinColumn,
+  RinGrid,
+  RinInput,
+  RinRow,
+  RinSelect,
+  RinTextarea,
+} from "@rin/ui";
 import { onMounted, ref } from "vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
@@ -165,151 +177,156 @@ async function handleSave() {
 
 <template>
   <div>
-    <div v-if="loading" class="text-xs text-[var(--rin-text-muted)]">{{ t("common.loading") }}</div>
-    <form v-else class="space-y-6" @submit.prevent="handleSave">
-      <p v-if="message" class="rounded-[var(--rin-radius-md)] border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-600 dark:text-emerald-400">
-        {{ message }}
-      </p>
-      <p v-if="errorMsg" class="rounded-[var(--rin-radius-md)] border border-[var(--rin-danger)]/30 bg-[var(--rin-danger)]/10 px-4 py-2 text-xs text-[var(--rin-danger)]">
-        {{ errorMsg }}
-      </p>
+    <div v-if="loading" class="admin-loading">{{ t("common.loading") }}</div>
+    <form v-else @submit.prevent="handleSave">
+      <RinColumn :gap="6">
+        <RinAlert v-if="message" tone="success">{{ message }}</RinAlert>
+        <RinAlert v-if="errorMsg" tone="error">{{ errorMsg }}</RinAlert>
 
-      <RinCard variant="elevated" padding="md" class="space-y-4">
-        <h2 class="text-sm font-semibold">{{ t("adminSettings.generalSection") }}</h2>
-        <div class="grid gap-4 sm:grid-cols-2">
-          <RinInput id="s-name" v-model="siteName" :label="t('adminSettings.siteName')" required />
-          <RinInput id="s-avatar" v-model="siteAvatar" :label="t('adminSettings.siteAvatar')" />
-        </div>
-        <RinInput id="s-desc" v-model="siteDescription" :label="t('adminSettings.siteDescription')" />
+        <RinCard variant="elevated" padding="md">
+          <RinColumn :gap="4">
+            <h2 class="rin-text" data-size="sm" data-weight="semibold">{{ t("adminSettings.generalSection") }}</h2>
+            <RinGrid :cols="2" :gap="4">
+              <RinInput id="s-name" v-model="siteName" :label="t('adminSettings.siteName')" required />
+              <RinInput id="s-avatar" v-model="siteAvatar" :label="t('adminSettings.siteAvatar')" />
+            </RinGrid>
+            <RinInput id="s-desc" v-model="siteDescription" :label="t('adminSettings.siteDescription')" />
 
-        <div class="grid gap-4 sm:grid-cols-2">
-          <RinSelect
-            id="s-def-loc"
-            :model-value="defaultLocale"
-            :label="t('adminSettings.defaultLocale')"
-            :options="localeSelectOptions"
-            @update:model-value="defaultLocale = $event as SupportedLocale"
-          />
-          <div class="flex flex-col gap-1.5">
-            <label for="s-page-size" class="text-xs font-medium">{{ t("adminSettings.pageSize") }}</label>
-            <input
-              id="s-page-size"
-              v-model.number="pageSize"
-              type="number"
-              min="1"
-              max="50"
-              class="h-9 rounded-[var(--rin-radius-md)] border border-[var(--rin-border)] bg-[var(--rin-surface)] px-3 text-sm"
-            />
-          </div>
-        </div>
+            <RinGrid :cols="2" :gap="4">
+              <RinSelect
+                id="s-def-loc"
+                :model-value="defaultLocale"
+                :label="t('adminSettings.defaultLocale')"
+                :options="localeSelectOptions"
+                @update:model-value="defaultLocale = $event as SupportedLocale"
+              />
+              <div class="rin-field">
+                <label for="s-page-size" class="rin-field-label">{{ t("adminSettings.pageSize") }}</label>
+                <input
+                  id="s-page-size"
+                  v-model.number="pageSize"
+                  type="number"
+                  min="1"
+                  max="50"
+                  class="rin-input"
+                />
+              </div>
+            </RinGrid>
 
-        <div>
-          <div class="text-xs font-medium mb-2">{{ t("adminSettings.enabledLocales") }}</div>
-          <div class="flex flex-wrap gap-2">
-            <button
-              v-for="loc in SUPPORTED_LOCALES"
-              :key="loc"
-              type="button"
-              class="px-3 py-1.5 rounded-[var(--rin-radius-md)] border text-xs cursor-pointer"
-              :class="enabledLocales.includes(loc) ? 'border-[var(--rin-accent)] bg-[var(--rin-surface-muted)] font-medium' : 'border-[var(--rin-border)] opacity-60'"
-              @click="toggleLocale(loc)"
-            >
-              {{ LOCALE_LABELS[loc] }}
-            </button>
-          </div>
-        </div>
+            <RinColumn :gap="2">
+              <span class="rin-field-label">{{ t("adminSettings.enabledLocales") }}</span>
+              <RinRow :gap="2" wrap>
+                <button
+                  v-for="loc in SUPPORTED_LOCALES"
+                  :key="loc"
+                  type="button"
+                  class="admin-locale-tab"
+                  :data-active="enabledLocales.includes(loc) ? 'true' : undefined"
+                  :style="enabledLocales.includes(loc) ? undefined : 'opacity: 0.6;'"
+                  @click="toggleLocale(loc)"
+                >
+                  {{ LOCALE_LABELS[loc] }}
+                </button>
+              </RinRow>
+            </RinColumn>
 
-        <RinCheckbox
-          id="s-show-untranslated"
-          v-model="showUntranslatedInList"
-          :label="t('adminSettings.showUntranslated')"
-        />
-      </RinCard>
-
-      <RinCard variant="elevated" padding="md" class="space-y-4">
-        <h2 class="text-sm font-semibold">{{ t("adminSettings.corsSection") }}</h2>
-        <div class="flex flex-col gap-1.5">
-          <label for="s-cors" class="text-xs font-medium">{{ t("adminSettings.corsOrigins") }}</label>
-          <textarea
-            id="s-cors"
-            v-model="corsOriginsText"
-            rows="2"
-            :placeholder="t('adminSettings.corsPlaceholder')"
-            class="rounded-[var(--rin-radius-md)] border border-[var(--rin-border)] bg-[var(--rin-surface)] p-2.5 text-xs font-mono"
-          />
-        </div>
-        <div class="pt-2 border-t border-[var(--rin-border)] space-y-3">
-          <div class="flex items-center justify-between">
             <RinCheckbox
-              id="s-gh-enabled"
-              v-model="githubEnabled"
-              :label="t('adminSettings.githubOAuth')"
+              id="s-show-untranslated"
+              v-model="showUntranslatedInList"
+              :label="t('adminSettings.showUntranslated')"
             />
-            <RinBadge v-if="hasGithubSecret" tone="success">{{ t("adminSettings.secretSet") }}</RinBadge>
-          </div>
-          <div class="grid gap-3 sm:grid-cols-2">
-            <RinInput id="gh-id" v-model="githubClientId" :label="t('adminSettings.githubClientId')" />
-            <RinInput
-              id="gh-sec"
-              v-model="githubClientSecret"
-              type="password"
-              :label="t('adminSettings.githubClientSecret')"
+          </RinColumn>
+        </RinCard>
+
+        <RinCard variant="elevated" padding="md">
+          <RinColumn :gap="4">
+            <h2 class="rin-text" data-size="sm" data-weight="semibold">{{ t("adminSettings.corsSection") }}</h2>
+            <RinTextarea
+              id="s-cors"
+              v-model="corsOriginsText"
+              :label="t('adminSettings.corsOrigins')"
+              :rows="2"
+              :placeholder="t('adminSettings.corsPlaceholder')"
+              class="admin-mono-textarea"
             />
-          </div>
-        </div>
-      </RinCard>
+            <RinColumn :gap="3" style="padding-top: 0.5rem; border-top: 1px solid var(--rin-border);">
+              <RinRow align="center" justify="between">
+                <RinCheckbox
+                  id="s-gh-enabled"
+                  v-model="githubEnabled"
+                  :label="t('adminSettings.githubOAuth')"
+                />
+                <RinBadge v-if="hasGithubSecret" tone="success">{{ t("adminSettings.secretSet") }}</RinBadge>
+              </RinRow>
+              <RinGrid :cols="2" :gap="3">
+                <RinInput id="gh-id" v-model="githubClientId" :label="t('adminSettings.githubClientId')" />
+                <RinInput
+                  id="gh-sec"
+                  v-model="githubClientSecret"
+                  type="password"
+                  :label="t('adminSettings.githubClientSecret')"
+                />
+              </RinGrid>
+            </RinColumn>
+          </RinColumn>
+        </RinCard>
 
-      <RinCard variant="elevated" padding="md" class="space-y-4">
-        <div class="flex items-center justify-between">
-          <h2 class="text-sm font-semibold">{{ t("adminSettings.s3Section") }}</h2>
-          <RinBadge v-if="hasS3Secret" tone="success">{{ t("adminSettings.secretSet") }}</RinBadge>
-        </div>
-        <div class="grid gap-3 sm:grid-cols-2">
-          <RinInput id="s3-ep" v-model="s3Endpoint" :label="t('adminSettings.s3Endpoint')" />
-          <RinInput id="s3-host" v-model="s3AccessHost" :label="t('adminSettings.s3AccessHost')" />
-          <RinInput id="s3-bucket" v-model="s3Bucket" :label="t('adminSettings.s3Bucket')" />
-          <RinInput id="s3-region" v-model="s3Region" :label="t('adminSettings.s3Region')" />
-          <RinInput id="s3-ak" v-model="s3AccessKeyId" :label="t('adminSettings.s3AccessKeyId')" />
-          <RinInput id="s3-sk" v-model="s3SecretKey" type="password" :label="t('adminSettings.s3SecretKey')" />
-        </div>
-      </RinCard>
+        <RinCard variant="elevated" padding="md">
+          <RinColumn :gap="4">
+            <RinRow align="center" justify="between">
+              <h2 class="rin-text" data-size="sm" data-weight="semibold">{{ t("adminSettings.s3Section") }}</h2>
+              <RinBadge v-if="hasS3Secret" tone="success">{{ t("adminSettings.secretSet") }}</RinBadge>
+            </RinRow>
+            <RinGrid :cols="2" :gap="3">
+              <RinInput id="s3-ep" v-model="s3Endpoint" :label="t('adminSettings.s3Endpoint')" />
+              <RinInput id="s3-host" v-model="s3AccessHost" :label="t('adminSettings.s3AccessHost')" />
+              <RinInput id="s3-bucket" v-model="s3Bucket" :label="t('adminSettings.s3Bucket')" />
+              <RinInput id="s3-region" v-model="s3Region" :label="t('adminSettings.s3Region')" />
+              <RinInput id="s3-ak" v-model="s3AccessKeyId" :label="t('adminSettings.s3AccessKeyId')" />
+              <RinInput id="s3-sk" v-model="s3SecretKey" type="password" :label="t('adminSettings.s3SecretKey')" />
+            </RinGrid>
+          </RinColumn>
+        </RinCard>
 
-      <RinCard variant="elevated" padding="md" class="space-y-4">
-        <div class="flex items-center justify-between">
-          <h2 class="text-sm font-semibold">{{ t("adminSettings.integrationsSection") }}</h2>
-          <div class="flex gap-2">
-            <RinBadge v-if="hasAiKey" tone="success">{{ t("adminSettings.aiKeySet") }}</RinBadge>
-            <RinBadge v-if="hasWebhookSecret" tone="success">{{ t("adminSettings.webhookSecretSet") }}</RinBadge>
-          </div>
-        </div>
-        <div class="grid gap-3 sm:grid-cols-3">
-          <RinInput id="ai-url" v-model="aiApiUrl" :label="t('adminSettings.aiApiUrl')" />
-          <RinInput id="ai-model" v-model="aiModel" :label="t('adminSettings.aiModel')" />
-          <RinInput id="ai-key" v-model="aiApiKey" type="password" :label="t('adminSettings.aiApiKey')" />
-        </div>
-        <div class="grid gap-3 sm:grid-cols-2">
-          <RinInput id="wh-url" v-model="webhookUrl" :label="t('adminSettings.webhookUrl')" />
-          <RinInput id="wh-sec" v-model="webhookSecret" type="password" :label="t('adminSettings.webhookSecret')" />
-        </div>
-        <div class="flex flex-wrap gap-6 pt-1">
-          <RinCheckbox
-            id="s-comments-approval"
-            v-model="commentsRequireApproval"
-            :label="t('adminSettings.commentsRequireApproval')"
-          />
-          <RinCheckbox
-            id="s-friends-auto"
-            v-model="friendsAutoAccept"
-            :label="t('adminSettings.friendsAutoAccept')"
-          />
-        </div>
-      </RinCard>
+        <RinCard variant="elevated" padding="md">
+          <RinColumn :gap="4">
+            <RinRow align="center" justify="between">
+              <h2 class="rin-text" data-size="sm" data-weight="semibold">{{ t("adminSettings.integrationsSection") }}</h2>
+              <RinRow :gap="2">
+                <RinBadge v-if="hasAiKey" tone="success">{{ t("adminSettings.aiKeySet") }}</RinBadge>
+                <RinBadge v-if="hasWebhookSecret" tone="success">{{ t("adminSettings.webhookSecretSet") }}</RinBadge>
+              </RinRow>
+            </RinRow>
+            <RinGrid :cols="3" :gap="3">
+              <RinInput id="ai-url" v-model="aiApiUrl" :label="t('adminSettings.aiApiUrl')" />
+              <RinInput id="ai-model" v-model="aiModel" :label="t('adminSettings.aiModel')" />
+              <RinInput id="ai-key" v-model="aiApiKey" type="password" :label="t('adminSettings.aiApiKey')" />
+            </RinGrid>
+            <RinGrid :cols="2" :gap="3">
+              <RinInput id="wh-url" v-model="webhookUrl" :label="t('adminSettings.webhookUrl')" />
+              <RinInput id="wh-sec" v-model="webhookSecret" type="password" :label="t('adminSettings.webhookSecret')" />
+            </RinGrid>
+            <RinRow :gap="6" wrap style="padding-top: 0.25rem;">
+              <RinCheckbox
+                id="s-comments-approval"
+                v-model="commentsRequireApproval"
+                :label="t('adminSettings.commentsRequireApproval')"
+              />
+              <RinCheckbox
+                id="s-friends-auto"
+                v-model="friendsAutoAccept"
+                :label="t('adminSettings.friendsAutoAccept')"
+              />
+            </RinRow>
+          </RinColumn>
+        </RinCard>
 
-      <div class="flex justify-end">
-        <RinButton type="submit" :disabled="saving">
-          {{ saving ? t("common.saving") : t("adminSettings.saveButton") }}
-        </RinButton>
-      </div>
+        <RinRow justify="end">
+          <RinButton type="submit" :disabled="saving">
+            {{ saving ? t("common.saving") : t("adminSettings.saveButton") }}
+          </RinButton>
+        </RinRow>
+      </RinColumn>
     </form>
   </div>
 </template>

@@ -1,5 +1,15 @@
 import { buildLocalizedPath } from "@rin/i18n/routing";
-import { cx, type HomePageViewModel, RinEmptyState, type ThemePageProps } from "@rin/theme-sdk";
+import {
+  Column,
+  type HomePageViewModel,
+  Masonry,
+  RinEmptyState,
+  Row,
+  Spacer,
+  Surface,
+  Text,
+  type ThemePageProps,
+} from "@rin/theme-sdk";
 import { FeedCard } from "../components/FeedCard.tsx";
 import { getClassicLabels } from "../labels.ts";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
@@ -17,68 +27,75 @@ export function Home({ model, slots, render }: ThemePageProps<HomePageViewModel>
 
   return (
     <BaseLayout site={site} render={render} headerActions={slots.headerActions}>
-      {!site.initialized ? (
-        <div class="rounded-2xl bg-[var(--classic-surface)] p-4 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 rin-classic-shadow">
-          <span class="text-sm font-semibold text-[var(--classic-text)]">
-            {site.t("entry.setupBannerTitle")}
-          </span>
-          {site.embeddedAdminEnabled ? (
-            <a
-              href="/admin/setup"
-              class="inline-flex items-center justify-center rounded-full bg-[var(--classic-theme)] hover:bg-[var(--classic-theme-hover)] text-white px-4 py-1.5 text-xs font-medium transition-colors"
-            >
-              {site.t("entry.setupBannerAction")}
-            </a>
-          ) : null}
-        </div>
-      ) : null}
-
-      <header class="mb-6">
-        <h1 class="text-4xl font-bold text-[var(--classic-text)]">{labels.articlesHeading}</h1>
-        <p class="mt-2.5 text-sm text-[var(--classic-text-muted)]">{labels.postCount(total)}</p>
-      </header>
-
-      {entries.length === 0 ? (
-        <RinEmptyState title={site.t("entry.emptyPosts")} />
-      ) : (
-        <>
-          <div
-            class={cx(isMasonry ? "columns-1 md:columns-2 gap-5 space-y-5" : "flex flex-col gap-4")}
-          >
-            {entries.map((entry) => (
-              <FeedCard entry={entry} site={site} variant={cardVariant} />
-            ))}
-          </div>
-
-          {totalPages > 1 ? (
-            <nav class="mt-8 flex items-center gap-3 text-sm" aria-label="Pagination">
-              {prevHref ? (
-                <a
-                  href={prevHref}
-                  rel="prev"
-                  class="rounded-full bg-[var(--classic-theme)] hover:bg-[var(--classic-theme-hover)] text-white px-5 py-2 font-medium transition-colors"
-                >
-                  {site.t("entry.prevPage")}
+      <Column gap={6}>
+        {!site.initialized ? (
+          <Surface variant="elevated" padding="sm" class="classic-shadow">
+            <Row gap={4} align="center" justify="between" wrap>
+              <Text size="sm" weight="semibold">
+                {site.t("entry.setupBannerTitle")}
+              </Text>
+              {site.embeddedAdminEnabled ? (
+                <a href="/admin/setup" class="classic-pill-btn is-sm">
+                  {site.t("entry.setupBannerAction")}
                 </a>
               ) : null}
+            </Row>
+          </Surface>
+        ) : null}
 
-              <span class="flex-1 text-center text-xs text-[var(--classic-text-muted)]">
-                {site.t("entry.pageInfo", { page, totalPages })}
-              </span>
+        <header class="classic-page-header" style="margin-bottom: 0;">
+          <h1 class="classic-page-title">{labels.articlesHeading}</h1>
+          <p class="classic-page-subtitle">{labels.postCount(total)}</p>
+        </header>
 
-              {nextHref ? (
-                <a
-                  href={nextHref}
-                  rel="next"
-                  class="rounded-full bg-[var(--classic-theme)] hover:bg-[var(--classic-theme-hover)] text-white px-5 py-2 font-medium transition-colors"
-                >
-                  {site.t("entry.nextPage")}
-                </a>
-              ) : null}
-            </nav>
-          ) : null}
-        </>
-      )}
+        {entries.length === 0 ? (
+          <RinEmptyState title={site.t("entry.emptyPosts")} />
+        ) : (
+          <>
+            {isMasonry ? (
+              <Masonry cols={2}>
+                {entries.map((entry) => (
+                  <FeedCard entry={entry} site={site} variant={cardVariant} />
+                ))}
+              </Masonry>
+            ) : (
+              <Column gap={4}>
+                {entries.map((entry) => (
+                  <FeedCard entry={entry} site={site} variant={cardVariant} />
+                ))}
+              </Column>
+            )}
+
+            {totalPages > 1 ? (
+              <Row
+                as="nav"
+                gap={3}
+                align="center"
+                class="classic-pagination"
+                aria-label="Pagination"
+              >
+                {prevHref ? (
+                  <a href={prevHref} rel="prev" class="classic-pill-btn">
+                    {site.t("entry.prevPage")}
+                  </a>
+                ) : null}
+
+                <Spacer />
+                <Text size="xs" tone="muted">
+                  {site.t("entry.pageInfo", { page, totalPages })}
+                </Text>
+                <Spacer />
+
+                {nextHref ? (
+                  <a href={nextHref} rel="next" class="classic-pill-btn">
+                    {site.t("entry.nextPage")}
+                  </a>
+                ) : null}
+              </Row>
+            ) : null}
+          </>
+        )}
+      </Column>
     </BaseLayout>
   );
 }

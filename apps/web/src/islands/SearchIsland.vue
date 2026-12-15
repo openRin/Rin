@@ -6,7 +6,16 @@ import {
   type SupportedLocale,
 } from "@rin/contracts";
 import { buildLocalizedPath, createTranslator } from "@rin/i18n";
-import { RinBadge, RinButton, RinCard, RinEmptyState, RinInput } from "@rin/ui";
+import {
+  RinAlert,
+  RinBadge,
+  RinButton,
+  RinCard,
+  RinColumn,
+  RinEmptyState,
+  RinInput,
+  RinRow,
+} from "@rin/ui";
 import { Search } from "lucide-vue-next";
 import { onMounted, ref, watch } from "vue";
 
@@ -83,52 +92,58 @@ function buildEntryHref(hit: SearchHitDTO): string {
 </script>
 
 <template>
-  <div class="space-y-6">
-    <form class="rin-search-form flex gap-2" @submit.prevent="runSearch(query)">
-      <div class="rin-search-input flex-1">
-        <RinInput v-model="query" type="search" :placeholder="t('search.placeholder')" />
-      </div>
-      <RinButton type="submit" class="rin-search-submit" :disabled="loading">
-        <Search class="w-4 h-4" />
-        <span>{{ t("search.button") }}</span>
-      </RinButton>
+  <RinColumn :gap="6">
+    <form class="rin-search-form" @submit.prevent="runSearch(query)">
+      <RinRow :gap="2" align="center">
+        <div class="rin-search-input-wrap rin-search-input">
+          <RinInput v-model="query" type="search" :placeholder="t('search.placeholder')" />
+        </div>
+        <RinButton type="submit" class="rin-search-submit" :disabled="loading">
+          <Search width="16" height="16" />
+          <span>{{ t("search.button") }}</span>
+        </RinButton>
+      </RinRow>
     </form>
 
-    <div v-if="errorMsg" class="text-xs text-[var(--rin-danger)]">{{ errorMsg }}</div>
+    <RinAlert v-if="errorMsg" tone="error">{{ errorMsg }}</RinAlert>
 
-    <div v-if="loading" class="text-sm text-[var(--rin-text-muted)]">
+    <span v-if="loading" class="rin-text" data-size="sm" data-tone="muted">
       {{ t("common.loading") }}
-    </div>
+    </span>
 
     <template v-else-if="hasSearched">
-      <div class="text-xs text-[var(--rin-text-muted)]">
+      <span class="rin-text" data-size="xs" data-tone="muted">
         {{ t("search.resultsCount", { count: items.length }) }}
-      </div>
+      </span>
 
       <RinEmptyState v-if="items.length === 0" :title="t('search.noResults', { query: query.trim() })" />
 
-      <div v-else class="rin-search-results space-y-3">
+      <RinColumn v-else :gap="3" class="rin-search-results">
         <a
           v-for="hit in items"
           :key="`${hit.entryId}-${hit.locale}`"
           :href="buildEntryHref(hit)"
-          class="rin-search-card block"
+          class="rin-search-card"
         >
-          <RinCard variant="elevated" padding="md" class="hover:border-[var(--rin-accent)] transition-colors">
-            <div class="flex items-center justify-between gap-2 text-xs text-[var(--rin-text-muted)]">
-              <div class="flex items-center gap-2">
-                <RinBadge tone="muted">{{ hit.type === "page" ? t("adminEditor.typePage") : t("adminEditor.typePost") }}</RinBadge>
-                <RinBadge tone="muted">{{ LOCALE_LABELS[hit.locale] }}</RinBadge>
-              </div>
-              <time v-if="hit.publishedAt">{{ hit.publishedAt.slice(0, 10) }}</time>
-            </div>
-            <h2 class="mt-2 text-base font-semibold text-[var(--rin-text)]">{{ hit.title }}</h2>
-            <p class="mt-1 text-sm text-[var(--rin-text-muted)] line-clamp-2">
-              {{ hit.snippet || hit.summary }}
-            </p>
+          <RinCard variant="elevated" padding="md" interactive>
+            <RinColumn :gap="2">
+              <RinRow :gap="2" align="center" justify="between">
+                <RinRow :gap="2" align="center">
+                  <RinBadge tone="muted">{{ hit.type === "page" ? t("adminEditor.typePage") : t("adminEditor.typePost") }}</RinBadge>
+                  <RinBadge tone="muted">{{ LOCALE_LABELS[hit.locale] }}</RinBadge>
+                </RinRow>
+                <time v-if="hit.publishedAt" class="rin-text" data-size="xs" data-tone="muted">
+                  {{ hit.publishedAt.slice(0, 10) }}
+                </time>
+              </RinRow>
+              <h2 class="rin-text" data-size="md" data-weight="semibold">{{ hit.title }}</h2>
+              <p class="rin-text" data-size="sm" data-tone="muted" data-clamp="2">
+                {{ hit.snippet || hit.summary }}
+              </p>
+            </RinColumn>
           </RinCard>
         </a>
-      </div>
+      </RinColumn>
     </template>
-  </div>
+  </RinColumn>
 </template>

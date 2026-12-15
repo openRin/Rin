@@ -1,6 +1,8 @@
 /** @jsxImportSource hono/jsx */
 import type { CommentDTO, SupportedLocale } from "@rin/contracts/lite";
 import type { TranslateFn } from "@rin/i18n/async";
+import { Column, Icon, Row, Text } from "@rin/theme-sdk";
+import { MessageSquare } from "lucide";
 import type { createIslandTracker } from "../island.tsx";
 import { CommentThread } from "./CommentThread.tsx";
 
@@ -28,33 +30,20 @@ export function StaticComments({ entryId, comments, locale, t, renderIsland }: P
   }
 
   return (
-    <section id="comments" data-rin-comments-root="" class="space-y-6">
-      <div data-rin-comments-heading="" class="flex items-center gap-2">
-        <svg
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          class="text-[var(--rin-text-muted)]"
-          aria-hidden="true"
-        >
-          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-        </svg>
-        <h2 class="text-base font-semibold text-[var(--rin-text)]">
+    <Column as="section" id="comments" gap={6} data-rin-comments-root="">
+      <Row gap={2} align="center" data-rin-comments-heading="">
+        <Icon icon={MessageSquare} size={16} />
+        <Text as="h2" size="md" weight="semibold">
           {t("comments.title")} (<span data-rin-comments-count="">{comments.length}</span>)
-        </h2>
-      </div>
+        </Text>
+      </Row>
       {renderIsland({ name: "Comments", hydrate: "visible", props: { entryId, locale } })}
       {roots.length === 0 ? (
-        <p data-rin-comments-empty="" class="text-xs text-[var(--rin-text-muted)]">
+        <Text as="p" size="xs" tone="muted" data-rin-comments-empty="">
           {t("comments.empty")}
-        </p>
+        </Text>
       ) : (
-        <ol data-rin-static-comments="" class="space-y-4">
+        <Column as="ol" gap={4} data-rin-static-comments="" class="rin-comment-list">
           {roots.map((comment) => (
             <CommentThread
               key={comment.id}
@@ -65,8 +54,8 @@ export function StaticComments({ entryId, comments, locale, t, renderIsland }: P
               visitedIds={new Set<number>()}
             />
           ))}
-        </ol>
+        </Column>
       )}
-    </section>
+    </Column>
   );
 }

@@ -1,6 +1,16 @@
 <script setup lang="ts">
 import type { FriendDTO, FriendStatus } from "@rin/contracts";
-import { RinBadge, RinButton, RinCard, RinEmptyState, RinInput } from "@rin/ui";
+import {
+  RinAlert,
+  RinBadge,
+  RinButton,
+  RinCard,
+  RinColumn,
+  RinEmptyState,
+  RinGrid,
+  RinInput,
+  RinRow,
+} from "@rin/ui";
 import { Activity, Check, Plus, Trash2, X } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
@@ -100,71 +110,75 @@ async function checkAllHealth() {
 </script>
 
 <template>
-  <div class="space-y-6">
-      <div class="flex items-center justify-between gap-4">
-        <h2 class="text-sm font-semibold text-[var(--rin-text)]">{{ t("adminFriends.addHeading") }}</h2>
-        <RinButton variant="secondary" size="sm" :disabled="checking" @click="checkAllHealth">
-          <Activity class="w-3.5 h-3.5" />
-          <span>{{ checking ? t("adminFriends.checking") : t("adminFriends.checkHealth") }}</span>
-        </RinButton>
-      </div>
+  <RinColumn :gap="6">
+    <RinRow :gap="4" align="center" justify="between">
+      <h2 class="rin-text" data-size="sm" data-weight="semibold">{{ t("adminFriends.addHeading") }}</h2>
+      <RinButton variant="secondary" size="sm" :disabled="checking" @click="checkAllHealth">
+        <Activity width="14" height="14" />
+        <span>{{ checking ? t("adminFriends.checking") : t("adminFriends.checkHealth") }}</span>
+      </RinButton>
+    </RinRow>
 
-      <RinCard variant="elevated" padding="md">
-        <form class="space-y-3" @submit.prevent="create">
-          <div class="grid gap-3 sm:grid-cols-2">
+    <RinCard variant="elevated" padding="md">
+      <form @submit.prevent="create">
+        <RinColumn :gap="3">
+          <RinGrid :cols="2" :gap="3">
             <RinInput v-model="name" required :label="t('adminFriends.name')" placeholder="Example Blog" />
             <RinInput v-model="siteUrl" type="url" required :label="t('adminFriends.siteUrl')" placeholder="https://example.com" />
-          </div>
-          <div class="grid gap-3 sm:grid-cols-2">
+          </RinGrid>
+          <RinGrid :cols="2" :gap="3">
             <RinInput v-model="avatarUrl" type="url" required :label="t('adminFriends.avatarUrl')" placeholder="https://example.com/avatar.png" />
             <RinInput v-model="rssUrl" type="url" :label="t('adminFriends.rssUrl')" placeholder="https://example.com/rss.xml" />
-          </div>
+          </RinGrid>
           <RinInput v-model="description" :label="t('adminFriends.description')" />
-          <div class="flex justify-end">
+          <RinRow justify="end">
             <RinButton type="submit" size="sm">
-              <Plus class="w-3.5 h-3.5" />
+              <Plus width="14" height="14" />
               <span>{{ t("adminFriends.addButton") }}</span>
             </RinButton>
-          </div>
-        </form>
+          </RinRow>
+        </RinColumn>
+      </form>
+    </RinCard>
+
+    <RinAlert v-if="errorMsg" tone="error">{{ errorMsg }}</RinAlert>
+
+    <div v-if="loading" class="admin-loading">{{ t("common.loading") }}</div>
+    <RinEmptyState v-else-if="items.length === 0" :title="t('adminFriends.empty')" />
+
+    <RinGrid v-else :cols="2" :gap="3">
+      <RinCard v-for="f in items" :key="f.id" variant="elevated" padding="md">
+        <RinRow :gap="3" align="start">
+          <span class="rin-avatar" data-size="lg">
+            <img :src="f.avatarUrl" :alt="f.name" />
+          </span>
+          <RinColumn :gap="1" style="min-width: 0; flex: 1 1 0%;">
+            <RinRow :gap="2" align="center" wrap>
+              <a :href="f.siteUrl" target="_blank" rel="noopener noreferrer" class="rin-text" data-size="sm" data-weight="semibold" data-truncate="true">
+                {{ f.name }}
+              </a>
+              <RinBadge :tone="f.status === 'approved' ? 'success' : f.status === 'pending' ? 'warning' : 'muted'">
+                {{ statusLabel(f.status) }}
+              </RinBadge>
+              <RinBadge :tone="f.healthStatus === 'healthy' ? 'success' : 'muted'">
+                {{ healthLabel(f.healthStatus) }}
+              </RinBadge>
+            </RinRow>
+            <span class="rin-text" data-size="xs" data-tone="muted" data-truncate="true">{{ f.description || f.siteUrl }}</span>
+          </RinColumn>
+          <RinRow :gap="1" align="center" style="flex-shrink: 0;">
+            <RinButton v-if="f.status !== 'approved'" size="sm" variant="ghost" :title="t('adminComments.approve')" @click="setStatus(f.id, 'approved')">
+              <Check width="14" height="14" class="rin-text" data-tone="success" />
+            </RinButton>
+            <RinButton v-if="f.status !== 'rejected'" size="sm" variant="ghost" :title="t('adminComments.reject')" @click="setStatus(f.id, 'rejected')">
+              <X width="14" height="14" class="rin-text" data-tone="muted" />
+            </RinButton>
+            <RinButton size="sm" variant="ghost" :title="t('common.delete')" @click="remove(f.id)">
+              <Trash2 width="14" height="14" class="rin-text" data-tone="danger" />
+            </RinButton>
+          </RinRow>
+        </RinRow>
       </RinCard>
-
-      <p v-if="errorMsg" class="text-xs text-[var(--rin-danger)]">{{ errorMsg }}</p>
-
-      <div v-if="loading" class="text-xs text-[var(--rin-text-muted)]">{{ t("common.loading") }}</div>
-      <RinEmptyState v-else-if="items.length === 0" :title="t('adminFriends.empty')" />
-
-      <div v-else class="grid gap-3 md:grid-cols-2">
-        <RinCard v-for="f in items" :key="f.id" variant="elevated" padding="md">
-          <div class="flex items-start gap-3">
-            <img :src="f.avatarUrl" :alt="f.name" class="w-10 h-10 rounded-full object-cover border border-[var(--rin-border)]" />
-            <div class="min-w-0 flex-1 space-y-1">
-              <div class="flex flex-wrap items-center gap-2">
-                <a :href="f.siteUrl" target="_blank" rel="noopener noreferrer" class="text-sm font-semibold hover:underline truncate">
-                  {{ f.name }}
-                </a>
-                <RinBadge :tone="f.status === 'approved' ? 'success' : f.status === 'pending' ? 'warning' : 'muted'">
-                  {{ statusLabel(f.status) }}
-                </RinBadge>
-                <RinBadge :tone="f.healthStatus === 'healthy' ? 'success' : 'muted'">
-                  {{ healthLabel(f.healthStatus) }}
-                </RinBadge>
-              </div>
-              <p class="text-xs text-[var(--rin-text-muted)] truncate">{{ f.description || f.siteUrl }}</p>
-            </div>
-            <div class="flex items-center gap-1 shrink-0">
-              <RinButton v-if="f.status !== 'approved'" size="sm" variant="ghost" :title="t('adminComments.approve')" @click="setStatus(f.id, 'approved')">
-                <Check class="w-3.5 h-3.5 text-emerald-600" />
-              </RinButton>
-              <RinButton v-if="f.status !== 'rejected'" size="sm" variant="ghost" :title="t('adminComments.reject')" @click="setStatus(f.id, 'rejected')">
-                <X class="w-3.5 h-3.5 text-amber-600" />
-              </RinButton>
-              <RinButton size="sm" variant="ghost" :title="t('common.delete')" @click="remove(f.id)">
-                <Trash2 class="w-3.5 h-3.5 text-[var(--rin-danger)]" />
-              </RinButton>
-            </div>
-          </div>
-        </RinCard>
-      </div>
-    </div>
+    </RinGrid>
+  </RinColumn>
 </template>

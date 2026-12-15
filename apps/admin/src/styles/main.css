@@ -1,4 +1,0 @@
-@import "tailwindcss";
-@import "@rin/ui/tokens.css";
-@custom-variant dark (&:where(.dark, .dark *));
-@source "../../../../packages/ui/src";

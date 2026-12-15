@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ImportResultDTO, SupportedLocale } from "@rin/contracts";
-import { RinButton, RinCard, RinSelect } from "@rin/ui";
+import { RinAlert, RinButton, RinCard, RinColumn, RinRow, RinSelect, RinTextarea } from "@rin/ui";
 import { Upload } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
@@ -77,85 +77,88 @@ async function runImport() {
 </script>
 
 <template>
-  <div class="space-y-5">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-2">
-          <RinButton
-            :variant="activeTab === 'markdown' ? 'primary' : 'secondary'"
-            size="sm"
-            @click="activeTab = 'markdown'; result = null"
-          >
-            {{ t("adminImporter.tabMarkdown") }}
-          </RinButton>
-          <RinButton
-            :variant="activeTab === 'wordpress' ? 'primary' : 'secondary'"
-            size="sm"
-            @click="activeTab = 'wordpress'; result = null"
-          >
-            {{ t("adminImporter.tabWordPress") }}
-          </RinButton>
-          <RinButton
-            :variant="activeTab === 'rin-v0' ? 'primary' : 'secondary'"
-            size="sm"
-            @click="activeTab = 'rin-v0'; result = null"
-          >
-            {{ t("adminImporter.tabRinV0") }}
-          </RinButton>
-        </div>
+  <RinColumn :gap="5">
+    <RinRow :gap="3" align="center" justify="between" wrap>
+      <RinRow :gap="2" align="center">
+        <RinButton
+          :variant="activeTab === 'markdown' ? 'primary' : 'secondary'"
+          size="sm"
+          @click="activeTab = 'markdown'; result = null"
+        >
+          {{ t("adminImporter.tabMarkdown") }}
+        </RinButton>
+        <RinButton
+          :variant="activeTab === 'wordpress' ? 'primary' : 'secondary'"
+          size="sm"
+          @click="activeTab = 'wordpress'; result = null"
+        >
+          {{ t("adminImporter.tabWordPress") }}
+        </RinButton>
+        <RinButton
+          :variant="activeTab === 'rin-v0' ? 'primary' : 'secondary'"
+          size="sm"
+          @click="activeTab = 'rin-v0'; result = null"
+        >
+          {{ t("adminImporter.tabRinV0") }}
+        </RinButton>
+      </RinRow>
 
-        <div class="w-40">
-          <RinSelect
-            :model-value="locale"
-            :options="localeSelectOptions"
-            size="sm"
-            @update:model-value="locale = $event as SupportedLocale"
-          />
-        </div>
+      <div style="width: 10rem;">
+        <RinSelect
+          :model-value="locale"
+          :options="localeSelectOptions"
+          size="sm"
+          @update:model-value="locale = $event as SupportedLocale"
+        />
       </div>
+    </RinRow>
 
-      <RinCard variant="elevated" padding="md" class="space-y-4">
+    <RinCard variant="elevated" padding="md">
+      <RinColumn :gap="4">
         <input
           type="file"
           :multiple="activeTab === 'markdown'"
           :accept="activeTab === 'markdown' ? '.md,.markdown,.txt' : activeTab === 'wordpress' ? '.xml' : '.json'"
-          class="block text-xs text-[var(--rin-text-muted)]"
+          class="rin-text"
+          data-size="xs"
+          data-tone="muted"
           @change="handleFileSelect"
         />
 
-        <div v-if="activeTab === 'markdown'">
-          <p v-if="mdFiles.length > 0" class="text-xs text-emerald-600 mb-2">
+        <RinColumn v-if="activeTab === 'markdown'" :gap="2">
+          <RinAlert v-if="mdFiles.length > 0" tone="success">
             {{ t("adminImporter.filesReady", { count: mdFiles.length }) }}
-          </p>
-          <textarea
+          </RinAlert>
+          <RinTextarea
             v-model="mdText"
-            rows="10"
+            :rows="10"
             :placeholder="t('adminImporter.mdPlaceholder')"
-            class="w-full font-mono rounded-[var(--rin-radius-md)] border border-[var(--rin-border)] bg-[var(--rin-bg)] p-3 text-xs"
+            class="admin-mono-textarea"
           />
-        </div>
+        </RinColumn>
 
-        <textarea
+        <RinTextarea
           v-else-if="activeTab === 'wordpress'"
           v-model="wpXml"
-          rows="10"
+          :rows="10"
           :placeholder="t('adminImporter.wpPlaceholder')"
-          class="w-full font-mono rounded-[var(--rin-radius-md)] border border-[var(--rin-border)] bg-[var(--rin-bg)] p-3 text-xs"
+          class="admin-mono-textarea"
         />
 
-        <textarea
+        <RinTextarea
           v-else
           v-model="rinJson"
-          rows="10"
+          :rows="10"
           placeholder='{"feeds": [...], "friends": [...], "moments": [...], "comments": [...]}'
-          class="w-full font-mono rounded-[var(--rin-radius-md)] border border-[var(--rin-border)] bg-[var(--rin-bg)] p-3 text-xs"
+          class="admin-mono-textarea"
         />
 
-        <p v-if="errorMsg" class="text-xs text-[var(--rin-danger)]">{{ errorMsg }}</p>
+        <RinAlert v-if="errorMsg" tone="error">{{ errorMsg }}</RinAlert>
 
         <RinCard v-if="result" variant="flat" padding="sm">
-          <div class="text-xs space-y-1">
-            <div class="font-semibold">{{ t("adminImporter.completed") }}</div>
-            <div>
+          <RinColumn :gap="1" class="rin-text" data-size="xs">
+            <span class="rin-text" data-weight="semibold">{{ t("adminImporter.completed") }}</span>
+            <span>
               {{
                 t("adminImporter.summaryLine", {
                   entries: result.importedEntries,
@@ -165,19 +168,20 @@ async function runImport() {
                   skipped: result.skipped,
                 })
               }}
-            </div>
-            <div v-if="result.errors.length > 0" class="text-[var(--rin-danger)]">
+            </span>
+            <span v-if="result.errors.length > 0" class="rin-text" data-tone="danger">
               {{ t("adminImporter.errorsPrefix") }}{{ result.errors.join("; ") }}
-            </div>
-          </div>
+            </span>
+          </RinColumn>
         </RinCard>
 
-        <div class="flex justify-end">
+        <RinRow justify="end">
           <RinButton :disabled="importing" size="sm" @click="runImport">
-            <Upload class="w-3.5 h-3.5" />
+            <Upload width="14" height="14" />
             <span>{{ importing ? t("adminImporter.importing") : t("adminImporter.runImport") }}</span>
           </RinButton>
-        </div>
-      </RinCard>
-    </div>
+        </RinRow>
+      </RinColumn>
+    </RinCard>
+  </RinColumn>
 </template>

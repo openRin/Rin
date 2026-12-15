@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AdminCommentDTO, CommentStatus } from "@rin/contracts";
-import { RinBadge, RinButton, RinCard, RinEmptyState } from "@rin/ui";
+import { RinAlert, RinBadge, RinButton, RinCard, RinColumn, RinEmptyState, RinRow } from "@rin/ui";
 import { Check, Trash2, X } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
@@ -50,71 +50,69 @@ async function remove(id: number) {
 </script>
 
 <template>
-  <div class="space-y-4">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2">
-          <RinButton
-            v-for="tab in (['', 'pending', 'approved', 'rejected'] as const)"
-            :key="tab"
-            :variant="filter === tab ? 'primary' : 'secondary'"
-            size="sm"
-            @click="filter = tab; load()"
-          >
-            {{ tab ? statusLabel(tab) : t("common.all") }}
-          </RinButton>
-        </div>
-      </div>
+  <RinColumn :gap="4">
+    <RinRow :gap="2" wrap>
+      <RinButton
+        v-for="tab in (['', 'pending', 'approved', 'rejected'] as const)"
+        :key="tab"
+        :variant="filter === tab ? 'primary' : 'secondary'"
+        size="sm"
+        @click="filter = tab; load()"
+      >
+        {{ tab ? statusLabel(tab) : t("common.all") }}
+      </RinButton>
+    </RinRow>
 
-      <p v-if="errorMsg" class="text-xs text-[var(--rin-danger)]">{{ errorMsg }}</p>
+    <RinAlert v-if="errorMsg" tone="error">{{ errorMsg }}</RinAlert>
 
-      <div v-if="loading" class="text-xs text-[var(--rin-text-muted)]">{{ t("common.loading") }}</div>
-      <RinEmptyState v-else-if="items.length === 0" :title="t('adminComments.empty')" />
+    <div v-if="loading" class="admin-loading">{{ t("common.loading") }}</div>
+    <RinEmptyState v-else-if="items.length === 0" :title="t('adminComments.empty')" />
 
-      <div v-else class="space-y-3">
-        <RinCard v-for="c in items" :key="c.id" variant="elevated" padding="md">
-          <div class="flex flex-wrap items-start justify-between gap-3">
-            <div class="space-y-1 min-w-0 flex-1">
-              <div class="flex flex-wrap items-center gap-2 text-xs">
-                <span class="font-semibold text-[var(--rin-text)]">{{ c.authorName }}</span>
-                <span v-if="c.guestEmail" class="text-[var(--rin-text-muted)]">({{ c.guestEmail }})</span>
-                <RinBadge
-                  :tone="c.status === 'approved' ? 'success' : c.status === 'pending' ? 'warning' : 'muted'"
-                >
-                  {{ statusLabel(c.status) }}
-                </RinBadge>
-                <span class="text-[var(--rin-text-muted)]">{{ t("adminComments.onEntry", { title: c.entryTitle }) }}</span>
-              </div>
-              <p class="text-sm text-[var(--rin-text)] whitespace-pre-wrap break-words">{{ c.content }}</p>
-              <div class="text-[11px] text-[var(--rin-text-muted)]">
-                {{ c.createdAt.slice(0, 19).replace("T", " ") }}
-              </div>
-            </div>
-
-            <div class="flex items-center gap-1.5 shrink-0">
-              <RinButton
-                v-if="c.status !== 'approved'"
-                size="sm"
-                variant="secondary"
-                @click="moderate(c.id, 'approved')"
+    <RinColumn v-else :gap="3">
+      <RinCard v-for="c in items" :key="c.id" variant="elevated" padding="md">
+        <RinRow :gap="3" align="start" justify="between" wrap>
+          <RinColumn :gap="1" style="flex: 1 1 0%; min-width: 0;">
+            <RinRow :gap="2" align="center" wrap class="rin-text" data-size="xs">
+              <span class="rin-text" data-weight="semibold">{{ c.authorName }}</span>
+              <span v-if="c.guestEmail" class="rin-text" data-tone="muted">({{ c.guestEmail }})</span>
+              <RinBadge
+                :tone="c.status === 'approved' ? 'success' : c.status === 'pending' ? 'warning' : 'muted'"
               >
-                <Check class="w-3.5 h-3.5" />
-                <span>{{ t("adminComments.approve") }}</span>
-              </RinButton>
-              <RinButton
-                v-if="c.status !== 'rejected'"
-                size="sm"
-                variant="secondary"
-                @click="moderate(c.id, 'rejected')"
-              >
-                <X class="w-3.5 h-3.5" />
-                <span>{{ t("adminComments.reject") }}</span>
-              </RinButton>
-              <RinButton size="sm" variant="ghost" :title="t('common.delete')" @click="remove(c.id)">
-                <Trash2 class="w-3.5 h-3.5 text-[var(--rin-danger)]" />
-              </RinButton>
-            </div>
-          </div>
-        </RinCard>
-      </div>
-    </div>
+                {{ statusLabel(c.status) }}
+              </RinBadge>
+              <span class="rin-text" data-tone="muted">{{ t("adminComments.onEntry", { title: c.entryTitle }) }}</span>
+            </RinRow>
+            <p class="rin-text" data-size="sm" style="white-space: pre-wrap; word-break: break-word;">{{ c.content }}</p>
+            <span class="rin-text" data-size="xs" data-tone="muted">
+              {{ c.createdAt.slice(0, 19).replace("T", " ") }}
+            </span>
+          </RinColumn>
+
+          <RinRow :gap="1" align="center" style="flex-shrink: 0;">
+            <RinButton
+              v-if="c.status !== 'approved'"
+              size="sm"
+              variant="secondary"
+              @click="moderate(c.id, 'approved')"
+            >
+              <Check width="14" height="14" />
+              <span>{{ t("adminComments.approve") }}</span>
+            </RinButton>
+            <RinButton
+              v-if="c.status !== 'rejected'"
+              size="sm"
+              variant="secondary"
+              @click="moderate(c.id, 'rejected')"
+            >
+              <X width="14" height="14" />
+              <span>{{ t("adminComments.reject") }}</span>
+            </RinButton>
+            <RinButton size="sm" variant="ghost" :title="t('common.delete')" @click="remove(c.id)">
+              <Trash2 width="14" height="14" class="rin-text" data-tone="danger" />
+            </RinButton>
+          </RinRow>
+        </RinRow>
+      </RinCard>
+    </RinColumn>
+  </RinColumn>
 </template>

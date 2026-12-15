@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { FriendDTO, SupportedLocale } from "@rin/contracts";
 import { createTranslator } from "@rin/i18n";
-import { RinButton, RinCard, RinInput } from "@rin/ui";
+import { RinAlert, RinButton, RinCard, RinColumn, RinGrid, RinInput, RinRow } from "@rin/ui";
 import { ref } from "vue";
 
 const props = defineProps<{
@@ -57,33 +57,35 @@ async function submitApplication() {
 </script>
 
 <template>
-  <div class="rin-friend-apply space-y-4">
+  <RinColumn :gap="4" align="start" class="rin-friend-apply">
     <RinButton variant="secondary" size="sm" @click="open = !open">
       {{ t("friends.applyToggle") }}
     </RinButton>
 
-    <RinCard v-if="open" variant="elevated" padding="md">
-      <h2 class="text-sm font-semibold text-[var(--rin-text)] mb-4">{{ t("friends.applyTitle") }}</h2>
-      <form class="space-y-3" @submit.prevent="submitApplication">
-        <div class="grid gap-3 sm:grid-cols-2">
-          <RinInput v-model="name" required :placeholder="t('friends.nameLabel')" />
-          <RinInput v-model="siteUrl" type="url" required :placeholder="t('friends.siteUrlLabel')" />
-        </div>
-        <div class="grid gap-3 sm:grid-cols-2">
-          <RinInput v-model="avatarUrl" type="url" required :placeholder="t('friends.avatarUrlLabel')" />
-          <RinInput v-model="rssUrl" type="url" :placeholder="t('friends.rssUrlLabel')" />
-        </div>
-        <RinInput v-model="description" :placeholder="t('friends.descLabel')" />
+    <RinCard v-if="open" variant="elevated" padding="md" style="width: 100%;">
+      <form @submit.prevent="submitApplication">
+        <RinColumn :gap="3">
+          <h2 class="rin-text" data-size="sm" data-weight="semibold">{{ t("friends.applyTitle") }}</h2>
+          <RinGrid :cols="2" :gap="3">
+            <RinInput v-model="name" required :placeholder="t('friends.nameLabel')" />
+            <RinInput v-model="siteUrl" type="url" required :placeholder="t('friends.siteUrlLabel')" />
+          </RinGrid>
+          <RinGrid :cols="2" :gap="3">
+            <RinInput v-model="avatarUrl" type="url" required :placeholder="t('friends.avatarUrlLabel')" />
+            <RinInput v-model="rssUrl" type="url" :placeholder="t('friends.rssUrlLabel')" />
+          </RinGrid>
+          <RinInput v-model="description" :placeholder="t('friends.descLabel')" />
 
-        <div v-if="errorMsg" class="text-xs text-[var(--rin-danger)]">{{ errorMsg }}</div>
-        <div v-if="successMsg" class="text-xs text-[var(--rin-success)]">{{ successMsg }}</div>
+          <RinAlert v-if="errorMsg" tone="error">{{ errorMsg }}</RinAlert>
+          <RinAlert v-if="successMsg" tone="success">{{ successMsg }}</RinAlert>
 
-        <div class="flex justify-end">
-          <RinButton type="submit" size="sm" :disabled="submitting">
-            {{ t("friends.submitApply") }}
-          </RinButton>
-        </div>
+          <RinRow justify="end">
+            <RinButton type="submit" size="sm" :disabled="submitting">
+              {{ t("friends.submitApply") }}
+            </RinButton>
+          </RinRow>
+        </RinColumn>
       </form>
     </RinCard>
-  </div>
+  </RinColumn>
 </template>

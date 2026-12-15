@@ -1,16 +1,20 @@
 import type { RinEnv } from "@rin/server";
 import { buildServedCacheResponse, matchEdgePage, storeEdgePage } from "./lib/edge-cache.ts";
+import {
+  anyOf,
+  dispatchWorkerRoutes,
+  exact,
+  fallback,
+  pattern,
+  prefix,
+  type WorkerContext,
+  type WorkerRoute,
+} from "./lib/router.ts";
 
 const STATIC_EXT_RE =
   /\.(css|js|mjs|ico|png|jpe?g|webp|avif|gif|svg|woff2?|ttf|map|txt|xml|json)$/i;
 const LOCALIZED_FEED_RE = /^\/[a-z]{2}(?:-[a-z]{2})?\/(?:rss\.xml|atom\.xml|feed\.json)$/i;
-const META_EXACT_PATHS = new Set([
-  "/robots.txt",
-  "/sitemap.xml",
-  "/rss.xml",
-  "/atom.xml",
-  "/feed.json",
-]);
+const META_EXACT_PATHS = ["/robots.txt", "/sitemap.xml", "/rss.xml", "/atom.xml", "/feed.json"];
 
 function withImmutableHeader(response: Response): Response {
   const headers = new Headers(response.headers);
@@ -22,12 +26,11 @@ function withImmutableHeader(response: Response): Response {
   });
 }
 
-async function serveEmbeddedAdmin(request: Request, env: RinEnv): Promise<Response> {
+async function serveEmbeddedAdmin({ request, url, env }: WorkerContext): Promise<Response> {
   if (env.RIN_DISABLE_EMBEDDED_ADMIN === "true" || !env.ASSETS) {
     return new Response("Not Found", { status: 404 });
   }
 
-  const url = new URL(request.url);
   if (url.pathname === "/admin") {
     return Response.redirect(`${url.origin}/admin/`, 302);
   }
@@ -76,11 +79,7 @@ let analyticsApp: {
   fetch: (req: Request, env: RinEnv, ctx?: ExecutionContext) => Promise<Response> | Response;
 } | null = null;
 
-async function handleAnalyticsRequest(
-  request: Request,
-  env: RinEnv,
-  ctx?: ExecutionContext,
-): Promise<Response> {
+async function handleAnalyticsRequest({ request, env, ctx }: WorkerContext): Promise<Response> {
   if (!analyticsApp) {
     const { createPublicAnalyticsApp } = await import("@rin/server/analytics");
     analyticsApp = createPublicAnalyticsApp();
@@ -88,77 +87,109 @@ async function handleAnalyticsRequest(
   return analyticsApp.fetch(request, env, ctx);
 }
 
+async function handleStaticAsset({
+  request,
+  pathname,
+  env,
+  ctx,
+}: WorkerContext): Promise<Response> {
+  if (env.ASSETS) {
+    const asset = await env.ASSETS.fetch(request);
+    if (asset.status !== 404) {
+      if (
+        pathname.startsWith("/assets/") ||
+        pathname === "/favicon.svg" ||
+        pathname === "/favicon.ico"
+      ) {
+        return withImmutableHeader(asset);
+      }
+      return asset;
+    }
+  }
+  if (pathname === "/favicon.ico") {
+    const { handleMetaRequest } = await import("./handlers/meta.ts");
+    return handleMetaRequest(request, env, ctx);
+  }
+  return new Response("Not Found", { status: 404 });
+}
+
+async function handleSsr({ request, env, ctx, waitUntil }: WorkerContext): Promise<Response> {
+  if (request.method === "GET") {
+    const hit = await matchEdgePage(request.url);
+    if (hit?.fresh) {
+      return buildServedCacheResponse(hit.response, "HIT");
+    }
+    if (hit && !hit.fresh) {
+      waitUntil?.(renderAndStoreHtml(request, env, ctx, waitUntil));
+      return buildServedCacheResponse(hit.response, "STALE");
+    }
+    return renderAndStoreHtml(request, env, ctx, waitUntil);
+  }
+
+  const { handleSsrRequest } = await import("./ssr/render-page.tsx");
+  return handleSsrRequest(request, env, ctx);
+}
+
+const ROUTES: readonly WorkerRoute[] = [
+  {
+    name: "internal-deny",
+    match: prefix("/__rin_meta"),
+    handle: () => new Response("Not Found", { status: 404 }),
+  },
+  {
+    name: "embedded-admin",
+    match: prefix("/admin"),
+    handle: serveEmbeddedAdmin,
+  },
+  {
+    name: "analytics-fast",
+    match: prefix("/api/v1/analytics/"),
+    handle: handleAnalyticsRequest,
+  },
+  {
+    name: "api",
+    match: prefix("/api"),
+    handle: async ({ request, env, ctx }) => {
+      const { handleApiRequest } = await import("./handlers/api.ts");
+      return handleApiRequest(request, env, ctx);
+    },
+  },
+  {
+    name: "meta-feeds",
+    match: anyOf(exact(...META_EXACT_PATHS), prefix("/blob/"), pattern(LOCALIZED_FEED_RE)),
+    handle: async ({ request, env, ctx }) => {
+      const { handleMetaRequest } = await import("./handlers/meta.ts");
+      return handleMetaRequest(request, env, ctx);
+    },
+  },
+  {
+    name: "static-assets",
+    match: anyOf(prefix("/assets/"), pattern(STATIC_EXT_RE)),
+    handle: handleStaticAsset,
+  },
+  {
+    name: "ssr",
+    match: fallback(),
+    handle: handleSsr,
+  },
+];
+
 export default {
   async fetch(request: Request, env: RinEnv, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
-    const { pathname } = url;
-
-    if (pathname === "/__rin_meta" || pathname.startsWith("/__rin_meta/")) {
-      return new Response("Not Found", { status: 404 });
-    }
-
-    if (pathname === "/admin" || pathname.startsWith("/admin/")) {
-      return serveEmbeddedAdmin(request, env);
-    }
-
-    if (pathname.startsWith("/api/v1/analytics/")) {
-      return handleAnalyticsRequest(request, env, ctx);
-    }
-
-    if (pathname === "/api" || pathname.startsWith("/api/")) {
-      const { handleApiRequest } = await import("./handlers/api.ts");
-      return handleApiRequest(request, env, ctx);
-    }
-
-    if (
-      META_EXACT_PATHS.has(pathname) ||
-      pathname.startsWith("/blob/") ||
-      LOCALIZED_FEED_RE.test(pathname)
-    ) {
-      const { handleMetaRequest } = await import("./handlers/meta.ts");
-      return handleMetaRequest(request, env, ctx);
-    }
-
-    if (pathname.startsWith("/assets/") || STATIC_EXT_RE.test(pathname)) {
-      if (env.ASSETS) {
-        const asset = await env.ASSETS.fetch(request);
-        if (asset.status !== 404) {
-          if (
-            pathname.startsWith("/assets/") ||
-            pathname === "/favicon.svg" ||
-            pathname === "/favicon.ico"
-          ) {
-            return withImmutableHeader(asset);
-          }
-          return asset;
-        }
-      }
-      if (pathname === "/favicon.ico") {
-        const { handleMetaRequest } = await import("./handlers/meta.ts");
-        return handleMetaRequest(request, env, ctx);
-      }
-      return new Response("Not Found", { status: 404 });
-    }
-
-    const waitUntilFn =
+    const waitUntil =
       ctx && typeof ctx.waitUntil === "function"
         ? (p: Promise<unknown>) => ctx.waitUntil(p)
         : undefined;
 
-    if (request.method === "GET") {
-      const hit = await matchEdgePage(request.url);
-      if (hit?.fresh) {
-        return buildServedCacheResponse(hit.response, "HIT");
-      }
-      if (hit && !hit.fresh) {
-        waitUntilFn?.(renderAndStoreHtml(request, env, ctx, waitUntilFn));
-        return buildServedCacheResponse(hit.response, "STALE");
-      }
-      return renderAndStoreHtml(request, env, ctx, waitUntilFn);
-    }
-
-    const { handleSsrRequest } = await import("./ssr/render-page.tsx");
-    return handleSsrRequest(request, env, ctx);
+    return dispatchWorkerRoutes(ROUTES, {
+      request,
+      url,
+      pathname: url.pathname,
+      env,
+      ctx,
+      waitUntil,
+    });
   },
 
   async scheduled(controller: ScheduledController, env: RinEnv, ctx: ExecutionContext) {

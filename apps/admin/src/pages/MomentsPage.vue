@@ -7,13 +7,17 @@ import {
   type SupportedLocale,
 } from "@rin/contracts";
 import {
+  RinAlert,
   RinBadge,
   RinButton,
   RinCard,
+  RinColumn,
   RinEmptyState,
   RinInput,
+  RinRow,
   RinSelect,
   type RinSelectOption,
+  RinTextarea,
 } from "@rin/ui";
 import { Languages, Pencil, Plus, Send, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
@@ -238,15 +242,16 @@ function getMomentLocales(m: MomentDTO): SupportedLocale[] {
 </script>
 
 <template>
-  <div class="space-y-6">
-      <RinCard variant="elevated" padding="md">
-        <form class="space-y-3" @submit.prevent="submit">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="text-xs font-semibold text-[var(--rin-text)]">
+  <RinColumn :gap="6">
+    <RinCard variant="elevated" padding="md">
+      <form @submit.prevent="submit">
+        <RinColumn :gap="3">
+          <RinRow :gap="2" align="center" justify="between" wrap>
+            <span class="rin-text" data-size="xs" data-weight="semibold">
               {{ editingId ? t("adminMoments.editTitle", { id: editingId }) : t("adminMoments.newTitle") }}
-            </div>
-            <div v-if="translateTargetOptions.length > 0" class="flex items-center gap-1.5">
-              <div class="w-32">
+            </span>
+            <RinRow v-if="translateTargetOptions.length > 0" :gap="2" align="center">
+              <div class="admin-select-target">
                 <RinSelect
                   id="m-translate-target"
                   size="sm"
@@ -262,29 +267,27 @@ function getMomentLocales(m: MomentDTO): SupportedLocale[] {
                 :disabled="aiTranslating || saving"
                 @click="translateCurrentMoment"
               >
-                <Languages class="w-3.5 h-3.5" />
+                <Languages width="14" height="14" />
                 <span>{{ aiTranslating ? t("adminEditor.translating") : t("adminEditor.aiTranslate") }}</span>
               </RinButton>
-            </div>
-          </div>
+            </RinRow>
+          </RinRow>
 
-          <div class="flex flex-wrap items-center gap-2">
+          <RinRow :gap="2" align="center" wrap>
             <button
               v-for="draft in drafts"
               :key="draft.locale"
               type="button"
-              :class="[
-                'px-2.5 py-1 rounded-[var(--rin-radius-md)] text-xs font-medium border flex items-center gap-1.5 cursor-pointer',
-                draft.locale === activeLocale
-                  ? 'border-[var(--rin-accent)] bg-[var(--rin-surface)] text-[var(--rin-text)]'
-                  : 'border-[var(--rin-border)] bg-[var(--rin-surface-muted)] text-[var(--rin-text-muted)]',
-              ]"
+              class="admin-locale-tab"
+              :data-active="draft.locale === activeLocale ? 'true' : undefined"
               @click="activeLocale = draft.locale"
             >
               <span>{{ LOCALE_LABELS[draft.locale] }}</span>
               <Trash2
                 v-if="drafts.length > 1 && draft.locale !== defaultLocale"
-                class="w-3 h-3 opacity-60 hover:text-[var(--rin-danger)]"
+                width="12"
+                height="12"
+                style="opacity: 0.6;"
                 @click.stop="removeDraftLocale(draft.locale)"
               />
             </button>
@@ -293,73 +296,69 @@ function getMomentLocales(m: MomentDTO): SupportedLocale[] {
               v-for="loc in unusedLocales"
               :key="loc"
               type="button"
-              class="px-2 py-1 rounded-[var(--rin-radius-md)] border border-dashed border-[var(--rin-border)] text-xs text-[var(--rin-text-muted)] hover:text-[var(--rin-text)] flex items-center gap-1 cursor-pointer"
+              class="admin-locale-tab"
+              style="border-style: dashed;"
               @click="addDraftLocale(loc)"
             >
-              <Plus class="w-3 h-3" />
+              <Plus width="12" height="12" />
               <span>{{ LOCALE_LABELS[loc] }}</span>
             </button>
-          </div>
+          </RinRow>
 
-          <textarea
+          <RinTextarea
             v-if="currentDraft"
             v-model="currentDraft.contentMd"
-            rows="3"
+            :rows="3"
             :placeholder="t('adminMoments.placeholder')"
-            class="w-full rounded-[var(--rin-radius-md)] border border-[var(--rin-border)] bg-[var(--rin-bg)] px-3 py-2 text-sm text-[var(--rin-text)] focus:outline-none focus:border-[var(--rin-accent)]"
           />
 
-          <p
-            v-if="successMsg"
-            class="rounded-[var(--rin-radius-md)] border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-600 dark:text-emerald-400"
-          >
-            {{ successMsg }}
-          </p>
+          <RinAlert v-if="successMsg" tone="success">{{ successMsg }}</RinAlert>
 
           <RinInput
             v-model="mediaUrlsText"
             :label="t('adminMoments.mediaUrls')"
             placeholder="https://example.com/a.jpg"
           />
-          <div class="flex items-center justify-end gap-2">
+          <RinRow :gap="2" align="center" justify="end">
             <RinButton v-if="editingId" type="button" variant="secondary" size="sm" @click="resetForm">
               {{ t("common.cancel") }}
             </RinButton>
             <RinButton type="submit" size="sm" :disabled="saving">
-              <Send class="w-3.5 h-3.5" />
+              <Send width="14" height="14" />
               <span>{{ editingId ? t("adminMoments.update") : t("adminMoments.publish") }}</span>
             </RinButton>
-          </div>
-        </form>
+          </RinRow>
+        </RinColumn>
+      </form>
+    </RinCard>
+
+    <RinAlert v-if="errorMsg" tone="error">{{ errorMsg }}</RinAlert>
+
+    <div v-if="loading" class="admin-loading">{{ t("common.loading") }}</div>
+    <RinEmptyState v-else-if="items.length === 0" :title="t('adminMoments.empty')" />
+
+    <RinColumn v-else :gap="3">
+      <RinCard v-for="m in items" :key="m.id" variant="elevated" padding="md">
+        <RinRow :gap="4" align="start" justify="between">
+          <RinColumn :gap="2" style="min-width: 0; flex: 1 1 0%;">
+            <RinRow :gap="2" align="center" wrap class="rin-text" data-size="xs" data-tone="muted">
+              <span>{{ m.authorName }} · {{ m.createdAt.slice(0, 16).replace("T", " ") }}</span>
+              <RinBadge v-for="loc in getMomentLocales(m)" :key="loc" tone="muted">
+                {{ LOCALE_LABELS[loc] }}
+              </RinBadge>
+            </RinRow>
+            <p class="rin-text" data-size="sm" style="white-space: pre-wrap;">{{ m.contentMd }}</p>
+          </RinColumn>
+          <RinRow :gap="1" align="center" style="flex-shrink: 0;">
+            <RinButton size="sm" variant="ghost" :title="t('common.edit')" @click="startEdit(m)">
+              <Pencil width="14" height="14" />
+            </RinButton>
+            <RinButton size="sm" variant="ghost" :title="t('common.delete')" @click="remove(m.id)">
+              <Trash2 width="14" height="14" class="rin-text" data-tone="danger" />
+            </RinButton>
+          </RinRow>
+        </RinRow>
       </RinCard>
-
-      <p v-if="errorMsg" class="text-xs text-[var(--rin-danger)]">{{ errorMsg }}</p>
-
-      <div v-if="loading" class="text-xs text-[var(--rin-text-muted)]">{{ t("common.loading") }}</div>
-      <RinEmptyState v-else-if="items.length === 0" :title="t('adminMoments.empty')" />
-
-      <div v-else class="space-y-3">
-        <RinCard v-for="m in items" :key="m.id" variant="elevated" padding="md">
-          <div class="flex items-start justify-between gap-4">
-            <div class="min-w-0 flex-1 space-y-2">
-              <div class="flex flex-wrap items-center gap-2 text-xs text-[var(--rin-text-muted)]">
-                <span>{{ m.authorName }} · {{ m.createdAt.slice(0, 16).replace("T", " ") }}</span>
-                <RinBadge v-for="loc in getMomentLocales(m)" :key="loc" tone="muted">
-                  {{ LOCALE_LABELS[loc] }}
-                </RinBadge>
-              </div>
-              <p class="text-sm text-[var(--rin-text)] whitespace-pre-wrap">{{ m.contentMd }}</p>
-            </div>
-            <div class="flex items-center gap-1 shrink-0">
-              <RinButton size="sm" variant="ghost" :title="t('common.edit')" @click="startEdit(m)">
-                <Pencil class="w-3.5 h-3.5" />
-              </RinButton>
-              <RinButton size="sm" variant="ghost" :title="t('common.delete')" @click="remove(m.id)">
-                <Trash2 class="w-3.5 h-3.5 text-[var(--rin-danger)]" />
-              </RinButton>
-            </div>
-          </div>
-        </RinCard>
-      </div>
-    </div>
+    </RinColumn>
+  </RinColumn>
 </template>

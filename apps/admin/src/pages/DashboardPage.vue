@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AnalyticsOverviewDTO, HealthResponse, SiteBootstrapResponse } from "@rin/contracts";
 import type { TranslationKey } from "@rin/i18n";
-import { RinBadge, RinCard } from "@rin/ui";
+import { RinBadge, RinCard, RinColumn, RinGrid, RinRow } from "@rin/ui";
 import { computed, onMounted, ref } from "vue";
 import { apiClient, IS_DETACHED_ADMIN } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
@@ -50,113 +50,124 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div v-if="loading" class="py-16 text-center text-xs text-[var(--rin-text-muted)]">
+  <div v-if="loading" class="admin-loading">
     {{ t("common.loading") }}
   </div>
 
-  <div v-else>
-    <div v-if="overview" class="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+  <RinColumn v-else :gap="6">
+    <RinGrid v-if="overview" :cols="4" :gap="4">
       <RinCard variant="elevated" padding="md">
-        <div class="text-xs text-[var(--rin-text-muted)]">{{ t("adminDashboard.totalPv") }}</div>
-        <div class="mt-2 text-2xl font-semibold">{{ overview.totalPv }}</div>
+        <span class="rin-text" data-size="xs" data-tone="muted">{{ t("adminDashboard.totalPv") }}</span>
+        <div class="admin-stat-value">{{ overview.totalPv }}</div>
       </RinCard>
       <RinCard variant="elevated" padding="md">
-        <div class="text-xs text-[var(--rin-text-muted)]">{{ t("adminDashboard.publishedEntries") }}</div>
-        <div class="mt-2 text-2xl font-semibold">
+        <span class="rin-text" data-size="xs" data-tone="muted">{{ t("adminDashboard.publishedEntries") }}</span>
+        <div class="admin-stat-value">
           {{ overview.publishedEntries }}
-          <span class="text-xs font-normal text-[var(--rin-text-muted)]">/ {{ overview.totalEntries }}</span>
+          <span class="rin-text" data-size="xs" data-tone="muted" data-weight="normal">/ {{ overview.totalEntries }}</span>
         </div>
       </RinCard>
       <RinCard variant="elevated" padding="md">
-        <div class="text-xs text-[var(--rin-text-muted)]">{{ t("adminDashboard.pendingComments") }}</div>
-        <div class="mt-2 text-2xl font-semibold">{{ overview.pendingComments }}</div>
+        <span class="rin-text" data-size="xs" data-tone="muted">{{ t("adminDashboard.pendingComments") }}</span>
+        <div class="admin-stat-value">{{ overview.pendingComments }}</div>
       </RinCard>
       <RinCard variant="elevated" padding="md">
-        <div class="text-xs text-[var(--rin-text-muted)]">{{ t("adminDashboard.pendingFriends") }}</div>
-        <div class="mt-2 text-2xl font-semibold">{{ overview.pendingFriends }}</div>
+        <span class="rin-text" data-size="xs" data-tone="muted">{{ t("adminDashboard.pendingFriends") }}</span>
+        <div class="admin-stat-value">{{ overview.pendingFriends }}</div>
       </RinCard>
-    </div>
+    </RinGrid>
 
-    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    <RinGrid :cols="3" :gap="4">
       <RinCard variant="elevated" padding="md">
-        <div class="text-xs text-[var(--rin-text-muted)]">{{ t("admin.systemHealth") }}</div>
-        <div class="mt-2 flex items-center gap-2">
-          <RinBadge :tone="health?.ok ? 'success' : 'warning'">
-            {{ health?.ok ? t("adminDashboard.healthy") : t("adminDashboard.degraded") }}
-          </RinBadge>
-          <span class="text-xs text-[var(--rin-text-muted)]">v{{ health?.version }}</span>
-        </div>
-      </RinCard>
-
-      <RinCard variant="elevated" padding="md">
-        <div class="text-xs text-[var(--rin-text-muted)]">{{ t("admin.activeTheme") }}</div>
-        <div class="mt-2 text-base font-semibold">
-          {{ activeThemeName }}
-        </div>
-        <div class="mt-1 text-xs text-[var(--rin-text-muted)]">
-          {{ t("adminDashboard.registeredThemes", { count: bootstrap?.themes.length ?? 0 }) }}
-        </div>
-      </RinCard>
-
-      <RinCard variant="elevated" padding="md">
-        <div class="text-xs text-[var(--rin-text-muted)]">{{ t("admin.deploymentMode") }}</div>
-        <div class="mt-2 text-sm font-medium">
-          {{ IS_DETACHED_ADMIN ? t("admin.detached") : t("admin.embedded") }}
-        </div>
-      </RinCard>
-    </div>
-
-    <div class="mt-6 grid gap-4 md:grid-cols-2">
-      <RinCard variant="elevated" padding="md">
-        <h2 class="text-sm font-semibold mb-3">{{ t("admin.bindings") }}</h2>
-        <div class="space-y-2 text-xs">
-          <div class="flex items-center justify-between">
-            <span>{{ t("adminDashboard.bindingDb") }}</span>
-            <RinBadge :tone="health?.bindings.db ? 'success' : 'warning'">
-              {{ health?.bindings.db ? t("adminDashboard.connected") : t("adminDashboard.missing") }}
+        <RinColumn :gap="2">
+          <span class="rin-text" data-size="xs" data-tone="muted">{{ t("admin.systemHealth") }}</span>
+          <RinRow :gap="2" align="center">
+            <RinBadge :tone="health?.ok ? 'success' : 'warning'">
+              {{ health?.ok ? t("adminDashboard.healthy") : t("adminDashboard.degraded") }}
             </RinBadge>
-          </div>
-          <div class="flex items-center justify-between">
-            <span>{{ t("adminDashboard.bindingR2") }}</span>
-            <RinBadge :tone="health?.bindings.r2 ? 'success' : 'muted'">
-              {{ health?.bindings.r2 ? t("adminDashboard.bound") : t("adminDashboard.s3Fallback") }}
-            </RinBadge>
-          </div>
-          <div class="flex items-center justify-between">
-            <span>{{ t("adminDashboard.bindingQueue") }}</span>
-            <RinBadge :tone="health?.bindings.queue ? 'success' : 'muted'">
-              {{ health?.bindings.queue ? t("adminDashboard.bound") : t("adminDashboard.waitUntilFallback") }}
-            </RinBadge>
-          </div>
-        </div>
+            <span class="rin-text" data-size="xs" data-tone="muted">v{{ health?.version }}</span>
+          </RinRow>
+        </RinColumn>
       </RinCard>
 
       <RinCard variant="elevated" padding="md">
-        <h2 class="text-sm font-semibold mb-3">{{ t("admin.enabledModules") }}</h2>
-        <div class="flex flex-wrap gap-2">
-          <RinBadge
-            v-for="(enabled, id) in bootstrap?.site.modules"
-            :key="id"
-            :tone="enabled ? 'accent' : 'muted'"
+        <RinColumn :gap="1">
+          <span class="rin-text" data-size="xs" data-tone="muted">{{ t("admin.activeTheme") }}</span>
+          <span class="rin-text" data-size="md" data-weight="semibold">{{ activeThemeName }}</span>
+          <span class="rin-text" data-size="xs" data-tone="muted">
+            {{ t("adminDashboard.registeredThemes", { count: bootstrap?.themes.length ?? 0 }) }}
+          </span>
+        </RinColumn>
+      </RinCard>
+
+      <RinCard variant="elevated" padding="md">
+        <RinColumn :gap="2">
+          <span class="rin-text" data-size="xs" data-tone="muted">{{ t("admin.deploymentMode") }}</span>
+          <span class="rin-text" data-size="sm" data-weight="medium">
+            {{ IS_DETACHED_ADMIN ? t("admin.detached") : t("admin.embedded") }}
+          </span>
+        </RinColumn>
+      </RinCard>
+    </RinGrid>
+
+    <RinGrid :cols="2" :gap="4">
+      <RinCard variant="elevated" padding="md">
+        <RinColumn :gap="3">
+          <h2 class="rin-text" data-size="sm" data-weight="semibold">{{ t("admin.bindings") }}</h2>
+          <RinColumn :gap="2" class="rin-text" data-size="xs">
+            <RinRow align="center" justify="between">
+              <span>{{ t("adminDashboard.bindingDb") }}</span>
+              <RinBadge :tone="health?.bindings.db ? 'success' : 'warning'">
+                {{ health?.bindings.db ? t("adminDashboard.connected") : t("adminDashboard.missing") }}
+              </RinBadge>
+            </RinRow>
+            <RinRow align="center" justify="between">
+              <span>{{ t("adminDashboard.bindingR2") }}</span>
+              <RinBadge :tone="health?.bindings.r2 ? 'success' : 'muted'">
+                {{ health?.bindings.r2 ? t("adminDashboard.bound") : t("adminDashboard.s3Fallback") }}
+              </RinBadge>
+            </RinRow>
+            <RinRow align="center" justify="between">
+              <span>{{ t("adminDashboard.bindingQueue") }}</span>
+              <RinBadge :tone="health?.bindings.queue ? 'success' : 'muted'">
+                {{ health?.bindings.queue ? t("adminDashboard.bound") : t("adminDashboard.waitUntilFallback") }}
+              </RinBadge>
+            </RinRow>
+          </RinColumn>
+        </RinColumn>
+      </RinCard>
+
+      <RinCard variant="elevated" padding="md">
+        <RinColumn :gap="3">
+          <h2 class="rin-text" data-size="sm" data-weight="semibold">{{ t("admin.enabledModules") }}</h2>
+          <RinRow :gap="2" wrap>
+            <RinBadge
+              v-for="(enabled, id) in bootstrap?.site.modules"
+              :key="id"
+              :tone="enabled ? 'accent' : 'muted'"
+            >
+              {{ getModuleLabel(String(id)) }} · {{ enabled ? t("adminDashboard.on") : t("adminDashboard.off") }}
+            </RinBadge>
+          </RinRow>
+        </RinColumn>
+      </RinCard>
+    </RinGrid>
+
+    <RinCard v-if="overview && overview.topEntries.length > 0" variant="elevated" padding="md">
+      <RinColumn :gap="3">
+        <h2 class="rin-text" data-size="sm" data-weight="semibold">{{ t("adminDashboard.topEntries") }}</h2>
+        <div class="admin-divider-list rin-text" data-size="xs">
+          <div
+            v-for="item in overview.topEntries"
+            :key="item.entryId"
+            class="admin-list-row"
+            style="padding-block: 0.5rem;"
           >
-            {{ getModuleLabel(String(id)) }} · {{ enabled ? t("adminDashboard.on") : t("adminDashboard.off") }}
-          </RinBadge>
+            <span class="rin-text" data-weight="medium" data-truncate="true">{{ item.title }}</span>
+            <span class="rin-text" data-tone="muted" style="flex-shrink: 0;">{{ item.pv }} PV · {{ item.uv }} UV</span>
+          </div>
         </div>
-      </RinCard>
-    </div>
-
-    <RinCard v-if="overview && overview.topEntries.length > 0" variant="elevated" padding="md" class="mt-6">
-      <h2 class="text-sm font-semibold mb-3">{{ t("adminDashboard.topEntries") }}</h2>
-      <div class="divide-y divide-[var(--rin-border)] text-xs">
-        <div
-          v-for="item in overview.topEntries"
-          :key="item.entryId"
-          class="py-2 flex items-center justify-between gap-4"
-        >
-          <span class="font-medium truncate">{{ item.title }}</span>
-          <span class="text-[var(--rin-text-muted)] shrink-0">{{ item.pv }} PV · {{ item.uv }} UV</span>
-        </div>
-      </div>
+      </RinColumn>
     </RinCard>
-  </div>
+  </RinColumn>
 </template>

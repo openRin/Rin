@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { type AdminEntryListItemDTO, type EntryType, LOCALE_LABELS } from "@rin/contracts";
 import { RENDER_VERSION } from "@rin/markdown/browser";
-import { RinBadge, RinButton, RinCard, RinEmptyState } from "@rin/ui";
+import { RinAlert, RinBadge, RinButton, RinCard, RinColumn, RinEmptyState, RinRow } from "@rin/ui";
 import { FilePlus2, Pencil, RefreshCw, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
@@ -87,77 +87,74 @@ async function handleBatchRerender() {
 </script>
 
 <template>
-  <div class="space-y-5">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <RinButton variant="secondary" size="sm" :disabled="rerendering" @click="handleBatchRerender">
-          <RefreshCw class="w-3.5 h-3.5" />
-          <span>{{ rerendering ? t("adminEntries.rerendering") : t("adminEntries.rerenderStale") }}</span>
+  <RinColumn :gap="5">
+    <RinRow :gap="3" align="center" justify="between" wrap>
+      <RinButton variant="secondary" size="sm" :disabled="rerendering" @click="handleBatchRerender">
+        <RefreshCw width="14" height="14" />
+        <span>{{ rerendering ? t("adminEntries.rerendering") : t("adminEntries.rerenderStale") }}</span>
+      </RinButton>
+
+      <RouterLink :to="`/entries/new?type=${entryType}`">
+        <RinButton size="sm">
+          <FilePlus2 width="14" height="14" />
+          <span>{{ entryType === "page" ? t("adminEntries.newPage") : t("adminEntries.newPost") }}</span>
         </RinButton>
+      </RouterLink>
+    </RinRow>
 
-        <RouterLink :to="`/entries/new?type=${entryType}`">
-          <RinButton size="sm">
-            <FilePlus2 class="w-3.5 h-3.5" />
-            <span>{{ entryType === "page" ? t("adminEntries.newPage") : t("adminEntries.newPost") }}</span>
-          </RinButton>
-        </RouterLink>
-      </div>
+    <RinAlert v-if="message" tone="success">{{ message }}</RinAlert>
+    <RinAlert v-if="errorMsg" tone="error">{{ errorMsg }}</RinAlert>
 
-      <p v-if="message" class="rounded-[var(--rin-radius-md)] border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-600 dark:text-emerald-400">
-        {{ message }}
-      </p>
-      <p v-if="errorMsg" class="rounded-[var(--rin-radius-md)] border border-[var(--rin-danger)]/30 bg-[var(--rin-danger)]/10 px-4 py-2 text-xs text-[var(--rin-danger)]">
-        {{ errorMsg }}
-      </p>
-
-      <div v-if="loading" class="text-xs text-[var(--rin-text-muted)]">{{ t("common.loading") }}</div>
-      <RinEmptyState
-        v-else-if="items.length === 0"
-        :title="entryType === 'page' ? t('adminEntries.emptyPages') : t('adminEntries.emptyPosts')"
-      />
-      <RinCard v-else variant="elevated" padding="none">
-        <div class="divide-y divide-[var(--rin-border)]">
-          <div
-            v-for="item in items"
-            :key="item.id"
-            class="flex flex-wrap items-center justify-between gap-4 px-5 py-4"
-          >
-            <div class="min-w-0">
-              <div class="flex flex-wrap items-center gap-2">
-                <RouterLink :to="`/entries/${item.id}`" class="text-sm font-semibold hover:underline">
-                  {{ item.translations[0]?.title || item.slug }}
-                </RouterLink>
-                <RinBadge :tone="item.status === 'published' ? 'success' : 'muted'">
-                  {{ statusLabel(item.status) }}
-                </RinBadge>
-                <RinBadge v-if="item.pinned" tone="accent">{{ t("adminEntries.pinned") }}</RinBadge>
-              </div>
-              <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--rin-text-muted)]">
-                <code>/{{ item.type === "post" ? "post/" : "" }}{{ item.slug }}</code>
-                <span>·</span>
-                <span>{{ item.authorName }}</span>
-                <span>·</span>
-                <RinBadge
-                  v-for="tr in item.translations"
-                  :key="tr.locale"
-                  :tone="tr.renderMode === 'browser-full' ? 'default' : 'warning'"
-                >
-                  {{ LOCALE_LABELS[tr.locale] }} · {{ tr.renderMode === "browser-full" ? t("adminEntries.renderFull") : t("adminEntries.renderFallback") }}
-                </RinBadge>
-              </div>
-            </div>
-
-            <div class="flex items-center gap-1">
-              <RouterLink :to="`/entries/${item.id}`">
-                <RinButton variant="ghost" size="sm" :title="t('common.edit')">
-                  <Pencil class="w-4 h-4" />
-                </RinButton>
+    <div v-if="loading" class="admin-loading">{{ t("common.loading") }}</div>
+    <RinEmptyState
+      v-else-if="items.length === 0"
+      :title="entryType === 'page' ? t('adminEntries.emptyPages') : t('adminEntries.emptyPosts')"
+    />
+    <RinCard v-else variant="elevated" padding="none">
+      <div class="admin-divider-list">
+        <div
+          v-for="item in items"
+          :key="item.id"
+          class="admin-list-row"
+          style="padding: 1rem 1.25rem; flex-wrap: wrap;"
+        >
+          <RinColumn :gap="1" style="min-width: 0;">
+            <RinRow :gap="2" align="center" wrap>
+              <RouterLink :to="`/entries/${item.id}`" class="rin-text" data-size="sm" data-weight="semibold">
+                {{ item.translations[0]?.title || item.slug }}
               </RouterLink>
-              <RinButton variant="ghost" size="sm" :title="t('common.delete')" @click="handleDelete(item.id)">
-                <Trash2 class="w-4 h-4 text-[var(--rin-danger)]" />
+              <RinBadge :tone="item.status === 'published' ? 'success' : 'muted'">
+                {{ statusLabel(item.status) }}
+              </RinBadge>
+              <RinBadge v-if="item.pinned" tone="accent">{{ t("adminEntries.pinned") }}</RinBadge>
+            </RinRow>
+            <RinRow :gap="2" align="center" wrap class="rin-text" data-size="xs" data-tone="muted">
+              <code>/{{ item.type === "post" ? "post/" : "" }}{{ item.slug }}</code>
+              <span>·</span>
+              <span>{{ item.authorName }}</span>
+              <span>·</span>
+              <RinBadge
+                v-for="tr in item.translations"
+                :key="tr.locale"
+                :tone="tr.renderMode === 'browser-full' ? 'default' : 'warning'"
+              >
+                {{ LOCALE_LABELS[tr.locale] }} · {{ tr.renderMode === "browser-full" ? t("adminEntries.renderFull") : t("adminEntries.renderFallback") }}
+              </RinBadge>
+            </RinRow>
+          </RinColumn>
+
+          <RinRow :gap="1" align="center">
+            <RouterLink :to="`/entries/${item.id}`">
+              <RinButton variant="ghost" size="sm" :title="t('common.edit')">
+                <Pencil width="16" height="16" />
               </RinButton>
-            </div>
-          </div>
+            </RouterLink>
+            <RinButton variant="ghost" size="sm" :title="t('common.delete')" @click="handleDelete(item.id)">
+              <Trash2 width="16" height="16" class="rin-text" data-tone="danger" />
+            </RinButton>
+          </RinRow>
         </div>
-      </RinCard>
-    </div>
+      </div>
+    </RinCard>
+  </RinColumn>
 </template>

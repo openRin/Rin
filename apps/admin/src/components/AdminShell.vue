@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TranslationKey } from "@rin/i18n";
-import { RinBadge, RinButton, RinLocaleMenu } from "@rin/ui";
+import { RinBadge, RinButton, RinColumn, RinLocaleMenu, RinRow } from "@rin/ui";
 import {
   FileText,
   FolderKanban,
@@ -81,48 +81,44 @@ const navSections = computed(() => [
 </script>
 
 <template>
-  <div v-if="user" class="min-h-screen flex bg-[var(--rin-bg)] text-[var(--rin-text)]">
-    <aside class="w-60 shrink-0 border-r border-[var(--rin-border)] bg-[var(--rin-surface)] flex flex-col">
-      <div class="h-14 px-4 border-b border-[var(--rin-border)] flex items-center justify-between">
-        <span class="font-semibold text-sm tracking-tight">Rin</span>
+  <div v-if="user" class="admin-shell">
+    <aside class="admin-sidebar">
+      <div class="admin-sidebar-header">
+        <span class="admin-brand">Rin</span>
         <RinBadge tone="muted">{{ IS_DETACHED_ADMIN ? t("admin.detachedBadge") : t("admin.embeddedBadge") }}</RinBadge>
       </div>
 
-      <nav class="flex-1 p-3 space-y-1 overflow-y-auto">
+      <nav class="admin-nav">
         <template v-for="item in navSections" :key="item.to">
           <RouterLink
             v-if="!item.adminOnly || isAdminUser"
             :to="item.to"
-            :class="[
-              'w-full flex items-center gap-2.5 px-3 py-2 rounded-[var(--rin-radius-md)] text-xs font-medium transition-colors',
-              isNavActive(item.to)
-                ? 'bg-[var(--rin-surface-muted)] text-[var(--rin-text)]'
-                : 'text-[var(--rin-text-muted)] hover:bg-[var(--rin-surface-muted)] hover:text-[var(--rin-text)]',
-            ]"
+            class="admin-nav-link"
+            :data-active="isNavActive(item.to) ? 'true' : undefined"
           >
-            <component :is="item.icon" class="w-4 h-4" />
+            <component :is="item.icon" width="16" height="16" />
             <span>{{ item.label }}</span>
           </RouterLink>
         </template>
       </nav>
 
-      <div class="p-3 border-t border-[var(--rin-border)] flex items-center justify-between gap-2">
-        <div class="min-w-0">
-          <div class="text-xs font-medium truncate">{{ user.displayName }}</div>
-          <div class="text-[11px] text-[var(--rin-text-muted)] truncate">@{{ user.username }} · {{ roleLabel }}</div>
-        </div>
+      <div class="admin-sidebar-footer">
+        <RinColumn :gap="0" class="admin-user-meta">
+          <span class="rin-text" data-size="xs" data-weight="medium" data-truncate="true">{{ user.displayName }}</span>
+          <span class="rin-text" data-size="xs" data-tone="muted" data-truncate="true">@{{ user.username }} · {{ roleLabel }}</span>
+        </RinColumn>
         <RinButton variant="ghost" size="sm" @click="handleLogout" :title="t('auth.signOut')">
-          <LogOut class="w-4 h-4" />
+          <LogOut width="16" height="16" />
         </RinButton>
       </div>
     </aside>
 
-    <div class="flex-1 flex flex-col min-w-0">
-      <header class="h-14 px-6 border-b border-[var(--rin-border)] bg-[var(--rin-surface)] flex items-center justify-between">
-        <h1 class="text-sm font-semibold">{{ pageTitle }}</h1>
-        <div class="flex items-center gap-1.5">
+    <div class="admin-workspace">
+      <header class="admin-topbar">
+        <h1 class="rin-text" data-size="sm" data-weight="semibold">{{ pageTitle }}</h1>
+        <RinRow :gap="2" align="center">
           <RinButton v-if="!IS_DETACHED_ADMIN" as="a" href="/" variant="secondary" size="sm">
-            <Globe class="w-3.5 h-3.5" />
+            <Globe width="14" height="14" />
             <span>{{ t("admin.publicSite") }}</span>
           </RinButton>
           <RinLocaleMenu :items="localeMenuItems" :aria-label="t('common.language')" @select="setLocale" />
@@ -133,13 +129,13 @@ const navSections = computed(() => [
             :title="isDark ? t('common.lightMode') : t('common.darkMode')"
             @click="toggleDark"
           >
-            <Sun v-if="isDark" class="w-4 h-4" />
-            <Moon v-else class="w-4 h-4" />
+            <Sun v-if="isDark" width="16" height="16" />
+            <Moon v-else width="16" height="16" />
           </RinButton>
-        </div>
+        </RinRow>
       </header>
 
-      <main class="flex-1 p-6 max-w-5xl w-full mx-auto">
+      <main class="admin-main">
         <RouterView v-slot="{ Component, route: activeRoute }">
           <Transition name="rin-content" mode="out-in">
             <div :key="activeRoute.path" class="rin-route-view">

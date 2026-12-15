@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import type { MediaAssetDTO } from "@rin/contracts";
-import { RinBadge, RinButton, RinCard, RinEmptyState } from "@rin/ui";
+import {
+  RinAlert,
+  RinBadge,
+  RinButton,
+  RinCard,
+  RinColumn,
+  RinEmptyState,
+  RinGrid,
+  RinRow,
+} from "@rin/ui";
 import { Copy, Trash2, UploadCloud } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
@@ -46,55 +55,55 @@ async function handleDelete(id: number) {
 </script>
 
 <template>
-  <div class="space-y-6">
-      <RinCard
-        variant="flat"
-        padding="lg"
-        class="border border-dashed border-[var(--rin-border)] text-center cursor-pointer"
-        @click="fileInput?.click()"
-        @dragover.prevent
-        @drop.prevent="handleFiles($event.dataTransfer?.files ?? null)"
-      >
-        <UploadCloud class="w-8 h-8 mx-auto text-[var(--rin-text-muted)]" />
-        <p class="mt-2 text-sm font-medium">
+  <RinColumn :gap="6">
+    <RinCard
+      variant="flat"
+      padding="lg"
+      class="admin-dropzone"
+      @click="fileInput?.click()"
+      @dragover.prevent
+      @drop.prevent="handleFiles($event.dataTransfer?.files ?? null)"
+    >
+      <RinColumn :gap="2" align="center">
+        <UploadCloud width="32" height="32" class="rin-text" data-tone="muted" />
+        <span class="rin-text" data-size="sm" data-weight="medium">
           {{ uploading ? t("adminMedia.uploading") : t("adminMedia.uploadPrompt") }}
-        </p>
-        <input
-          ref="fileInput"
-          type="file"
-          multiple
-          accept="image/*"
-          class="hidden"
-          @change="handleFiles(($event.target as HTMLInputElement).files)"
-        />
-      </RinCard>
+        </span>
+      </RinColumn>
+      <input
+        ref="fileInput"
+        type="file"
+        multiple
+        accept="image/*"
+        hidden
+        @change="handleFiles(($event.target as HTMLInputElement).files)"
+      />
+    </RinCard>
 
-      <p v-if="errorMsg" class="rounded-[var(--rin-radius-md)] border border-[var(--rin-danger)]/30 bg-[var(--rin-danger)]/10 px-4 py-2 text-xs text-[var(--rin-danger)]">
-        {{ errorMsg }}
-      </p>
+    <RinAlert v-if="errorMsg" tone="error">{{ errorMsg }}</RinAlert>
 
-      <RinEmptyState v-if="assets.length === 0" :title="t('adminMedia.empty')" />
+    <RinEmptyState v-if="assets.length === 0" :title="t('adminMedia.empty')" />
 
-      <div v-else class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <RinCard v-for="asset in assets" :key="asset.id" variant="elevated" padding="sm">
-          <div class="aspect-video rounded-[var(--rin-radius-md)] overflow-hidden bg-[var(--rin-surface-muted)] mb-3">
-            <img :src="asset.url" :alt="asset.key" class="w-full h-full object-cover" loading="lazy" />
-          </div>
-          <div class="flex items-center justify-between gap-2 text-xs">
-            <div class="min-w-0">
+    <RinGrid v-else :cols="3" :gap="4">
+      <RinCard v-for="asset in assets" :key="asset.id" variant="elevated" padding="sm">
+        <RinColumn :gap="3">
+          <img :src="asset.url" :alt="asset.key" class="admin-media-thumb" loading="lazy" />
+          <RinRow :gap="2" align="center" justify="between">
+            <RinRow :gap="2" align="center">
               <RinBadge tone="muted">{{ asset.storageBackend.toUpperCase() }}</RinBadge>
-              <span class="ml-1.5 text-[var(--rin-text-muted)]">{{ Math.ceil(asset.sizeBytes / 1024) }} KB</span>
-            </div>
-            <div class="flex items-center gap-1">
+              <span class="rin-text" data-size="xs" data-tone="muted">{{ Math.ceil(asset.sizeBytes / 1024) }} KB</span>
+            </RinRow>
+            <RinRow :gap="1" align="center">
               <RinButton variant="ghost" size="sm" :title="t('adminMedia.copyMarkdown')" @click="copyMarkdown(asset)">
-                <Copy class="w-3.5 h-3.5" />
+                <Copy width="14" height="14" />
               </RinButton>
               <RinButton variant="ghost" size="sm" :title="t('common.delete')" @click="handleDelete(asset.id)">
-                <Trash2 class="w-3.5 h-3.5 text-[var(--rin-danger)]" />
+                <Trash2 width="14" height="14" class="rin-text" data-tone="danger" />
               </RinButton>
-            </div>
-          </div>
-        </RinCard>
-      </div>
-    </div>
+            </RinRow>
+          </RinRow>
+        </RinColumn>
+      </RinCard>
+    </RinGrid>
+  </RinColumn>
 </template>

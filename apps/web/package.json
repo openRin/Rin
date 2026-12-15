@@ -22,14 +22,14 @@
     "@rin/theme-shiue": "workspace:*",
     "@rin/ui": "workspace:*",
     "hono": "^4.13.24",
+    "lucide": "^1.0.0",
     "lucide-vue-next": "^1.0.0",
     "vue": "^3.5.47"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "latest",
-    "@tailwindcss/vite": "^4.3.5",
     "@vitejs/plugin-vue": "^6.1.1",
-    "tailwindcss": "^4.3.5",
+    "less": "^4.2.2",
     "typescript": "^5.9.3",
     "vite": "^8.4.3",
     "vue-tsc": "^3.4.1",

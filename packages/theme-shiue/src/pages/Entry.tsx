@@ -45,7 +45,7 @@ export function Entry({
           <article>
             {entry.isFallbackLocale ? (
               <div class="shiue-ai-callout">
-                <p class="text-xs">
+                <p>
                   {site.t("entry.untranslatedNotice", {
                     requested: LOCALE_LABELS[entry.requestedLocale],
                     resolved: LOCALE_LABELS[entry.locale],
@@ -90,7 +90,7 @@ export function Entry({
             {entry.aiSummary && site.modules["ai-summary"] ? (
               <aside class="shiue-ai-callout">
                 <div class="shiue-ai-callout-title">{site.t("entry.aiSummaryTitle")}</div>
-                <p class="text-sm">{entry.aiSummary}</p>
+                <p>{entry.aiSummary}</p>
               </aside>
             ) : null}
 

@@ -409,7 +409,7 @@ export function BaseLayout({
           </p>
 
           <fieldset
-            class="shiue-color-modes border-0 p-0 m-0"
+            class="shiue-color-modes"
             data-shiue-appearance
             aria-label={labels.appearanceGroup}
           >

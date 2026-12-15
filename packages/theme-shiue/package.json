@@ -9,7 +9,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./meta": "./src/meta.ts",
-    "./styles/shiue.css": "./src/styles/shiue.css"
+    "./styles/shiue.less": "./src/styles/shiue.less"
   },
   "scripts": {
     "check": "tsc --noEmit",

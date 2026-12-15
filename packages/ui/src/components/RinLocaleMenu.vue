@@ -72,7 +72,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="rootRef" class="relative inline-flex">
+  <div ref="rootRef" class="rin-locale-wrap">
     <RinButton
       variant="ghost"
       size="sm"
@@ -82,49 +82,34 @@ onBeforeUnmount(() => {
       :aria-expanded="open ? 'true' : 'false'"
       @click="toggleMenu"
     >
-      <Languages class="w-4 h-4" />
+      <Languages width="16" height="16" />
     </RinButton>
 
-    <div
-      v-if="open"
-      role="menu"
-      :class="[
-        'absolute top-full mt-1.5 z-50 min-w-36 rounded-[var(--rin-radius-md)] border border-[var(--rin-border)] bg-[var(--rin-surface)] p-1 shadow-lg text-[var(--rin-text)]',
-        props.align === 'left' ? 'left-0' : 'right-0',
-      ]"
-    >
+    <div v-if="open" role="menu" class="rin-locale-menu" :data-align="props.align">
       <template v-for="item in props.items" :key="item.locale">
         <a
           v-if="item.href"
           :href="item.href"
           role="menuitemradio"
           :aria-checked="item.active ? 'true' : 'false'"
+          class="rin-locale-item"
+          :data-active="item.active ? 'true' : undefined"
           @click="open = false"
-          :class="[
-            'flex items-center justify-between gap-3 rounded-[var(--rin-radius-sm)] px-2.5 py-1.5 text-xs whitespace-nowrap transition-colors',
-            item.active
-              ? 'bg-[var(--rin-surface-muted)] font-medium text-[var(--rin-text)]'
-              : 'text-[var(--rin-text-muted)] hover:bg-[var(--rin-surface-muted)] hover:text-[var(--rin-text)]',
-          ]"
         >
           <span>{{ item.label }}</span>
-          <Check v-if="item.active" class="w-3.5 h-3.5 shrink-0" />
+          <Check v-if="item.active" width="14" height="14" />
         </a>
         <button
           v-else
           type="button"
           role="menuitemradio"
           :aria-checked="item.active ? 'true' : 'false'"
+          class="rin-locale-item"
+          :data-active="item.active ? 'true' : undefined"
           @click="handleSelect(item.locale)"
-          :class="[
-            'w-full flex items-center justify-between gap-3 rounded-[var(--rin-radius-sm)] px-2.5 py-1.5 text-xs whitespace-nowrap text-left transition-colors cursor-pointer',
-            item.active
-              ? 'bg-[var(--rin-surface-muted)] font-medium text-[var(--rin-text)]'
-              : 'text-[var(--rin-text-muted)] hover:bg-[var(--rin-surface-muted)] hover:text-[var(--rin-text)]',
-          ]"
         >
           <span>{{ item.label }}</span>
-          <Check v-if="item.active" class="w-3.5 h-3.5 shrink-0" />
+          <Check v-if="item.active" width="14" height="14" />
         </button>
       </template>
     </div>

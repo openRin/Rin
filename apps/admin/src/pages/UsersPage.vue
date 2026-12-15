@@ -1,6 +1,17 @@
 <script setup lang="ts">
 import { ROLES, type Role, type UserDTO } from "@rin/contracts";
-import { RinBadge, RinButton, RinCard, RinInput, RinSelect, type RinSelectOption } from "@rin/ui";
+import {
+  RinAlert,
+  RinBadge,
+  RinButton,
+  RinCard,
+  RinColumn,
+  RinGrid,
+  RinInput,
+  RinRow,
+  RinSelect,
+  type RinSelectOption,
+} from "@rin/ui";
 import { Trash2, UserPlus } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
@@ -105,85 +116,86 @@ async function handleDelete(user: UserDTO) {
 </script>
 
 <template>
-  <div class="space-y-6">
-      <p v-if="errorMsg" class="rounded-[var(--rin-radius-md)] border border-[var(--rin-danger)]/30 bg-[var(--rin-danger)]/10 px-4 py-2 text-xs text-[var(--rin-danger)]">
-        {{ errorMsg }}
-      </p>
-      <p v-if="successMsg" class="rounded-[var(--rin-radius-md)] border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-600 dark:text-emerald-400">
-        {{ successMsg }}
-      </p>
+  <RinColumn :gap="6">
+    <RinAlert v-if="errorMsg" tone="error">{{ errorMsg }}</RinAlert>
+    <RinAlert v-if="successMsg" tone="success">{{ successMsg }}</RinAlert>
 
-      <RinCard variant="elevated" padding="md">
-        <h2 class="text-sm font-semibold mb-4 flex items-center gap-2">
-          <UserPlus class="w-4 h-4" />
+    <RinCard variant="elevated" padding="md">
+      <RinColumn :gap="4">
+        <RinRow :gap="2" align="center" as="h2" class="rin-text" data-size="sm" data-weight="semibold">
+          <UserPlus width="16" height="16" />
           <span>{{ t("adminUsers.createHeading") }}</span>
-        </h2>
-        <form class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 items-end" @submit.prevent="handleCreateUser">
-          <RinInput id="new-user" v-model="newUsername" :label="t('adminUsers.username')" required />
-          <RinInput id="new-display" v-model="newDisplayName" :label="t('adminUsers.displayName')" />
-          <RinInput id="new-pass" v-model="newPassword" type="password" :label="t('adminUsers.password')" required />
-          <div class="flex flex-col gap-1.5 min-w-0">
-            <label for="new-role" class="text-xs font-medium leading-5 truncate">{{ t("adminUsers.role") }}</label>
-            <div class="flex gap-2 items-center">
-              <div class="flex-1 min-w-0">
-                <RinSelect
-                  id="new-role"
-                  :model-value="newRole"
-                  :options="roleOptions"
-                  @update:model-value="newRole = $event as Role"
-                />
-              </div>
-              <RinButton type="submit" size="md" :disabled="creating">{{ t("common.add") }}</RinButton>
+        </RinRow>
+        <form @submit.prevent="handleCreateUser">
+          <RinGrid :cols="4" :gap="3" style="align-items: end;">
+            <RinInput id="new-user" v-model="newUsername" :label="t('adminUsers.username')" required />
+            <RinInput id="new-display" v-model="newDisplayName" :label="t('adminUsers.displayName')" />
+            <RinInput id="new-pass" v-model="newPassword" type="password" :label="t('adminUsers.password')" required />
+            <div class="rin-field">
+              <label for="new-role" class="rin-field-label">{{ t("adminUsers.role") }}</label>
+              <RinRow :gap="2" align="center">
+                <div style="flex: 1 1 0%; min-width: 0;">
+                  <RinSelect
+                    id="new-role"
+                    :model-value="newRole"
+                    :options="roleOptions"
+                    @update:model-value="newRole = $event as Role"
+                  />
+                </div>
+                <RinButton type="submit" size="md" :disabled="creating">{{ t("common.add") }}</RinButton>
+              </RinRow>
             </div>
-          </div>
+          </RinGrid>
         </form>
-      </RinCard>
+      </RinColumn>
+    </RinCard>
 
-      <RinCard variant="elevated" padding="none">
-        <div v-if="loading" class="p-6 text-xs text-[var(--rin-text-muted)]">{{ t("common.loading") }}</div>
-        <div v-else class="divide-y divide-[var(--rin-border)]">
-          <div
-            v-for="u in users"
-            :key="u.id"
-            class="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5"
-          >
-            <div>
-              <div class="flex items-center gap-2">
-                <span class="text-sm font-medium">{{ u.displayName }}</span>
-                <span class="text-xs text-[var(--rin-text-muted)]">@{{ u.username }}</span>
-                <RinBadge :tone="u.status === 'active' ? 'success' : 'warning'">
-                  {{ u.status === "active" ? t("adminUsers.status_active") : t("adminUsers.status_disabled") }}
-                </RinBadge>
-              </div>
-              <div class="text-xs text-[var(--rin-text-muted)] mt-0.5">
-                {{ u.email || t("adminUsers.noEmail") }} · {{ t("adminUsers.createdAt", { date: u.createdAt.slice(0, 10) }) }}
-              </div>
-            </div>
+    <RinCard variant="elevated" padding="none">
+      <div v-if="loading" class="admin-loading">{{ t("common.loading") }}</div>
+      <div v-else class="admin-divider-list">
+        <div
+          v-for="u in users"
+          :key="u.id"
+          class="admin-list-row"
+          style="padding: 0.875rem 1.25rem; flex-wrap: wrap;"
+        >
+          <RinColumn :gap="1">
+            <RinRow :gap="2" align="center">
+              <span class="rin-text" data-size="sm" data-weight="medium">{{ u.displayName }}</span>
+              <span class="rin-text" data-size="xs" data-tone="muted">@{{ u.username }}</span>
+              <RinBadge :tone="u.status === 'active' ? 'success' : 'warning'">
+                {{ u.status === "active" ? t("adminUsers.status_active") : t("adminUsers.status_disabled") }}
+              </RinBadge>
+            </RinRow>
+            <span class="rin-text" data-size="xs" data-tone="muted">
+              {{ u.email || t("adminUsers.noEmail") }} · {{ t("adminUsers.createdAt", { date: u.createdAt.slice(0, 10) }) }}
+            </span>
+          </RinColumn>
 
-            <div class="flex items-center gap-2">
-              <div class="w-28">
-                <RinSelect
-                  :model-value="u.role"
-                  :options="roleOptions"
-                  size="sm"
-                  @update:model-value="handleRoleChange(u, $event as Role)"
-                />
-              </div>
-              <RinButton variant="secondary" size="sm" @click="handleStatusToggle(u)">
-                {{ u.status === "active" ? t("common.disable") : t("common.enable") }}
-              </RinButton>
-              <RinButton
-                variant="ghost"
+          <RinRow :gap="2" align="center">
+            <div class="admin-select-inline">
+              <RinSelect
+                :model-value="u.role"
+                :options="roleOptions"
                 size="sm"
-                :disabled="u.id === currentUser?.id"
-                :title="t('common.delete')"
-                @click="handleDelete(u)"
-              >
-                <Trash2 class="w-4 h-4 text-[var(--rin-danger)]" />
-              </RinButton>
+                @update:model-value="handleRoleChange(u, $event as Role)"
+              />
             </div>
-          </div>
+            <RinButton variant="secondary" size="sm" @click="handleStatusToggle(u)">
+              {{ u.status === "active" ? t("common.disable") : t("common.enable") }}
+            </RinButton>
+            <RinButton
+              variant="ghost"
+              size="sm"
+              :disabled="u.id === currentUser?.id"
+              :title="t('common.delete')"
+              @click="handleDelete(u)"
+            >
+              <Trash2 width="16" height="16" class="rin-text" data-tone="danger" />
+            </RinButton>
+          </RinRow>
         </div>
-      </RinCard>
-    </div>
+      </div>
+    </RinCard>
+  </RinColumn>
 </template>

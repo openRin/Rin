@@ -188,10 +188,10 @@ describe("Hono SSR helpers", () => {
       action: jsx("a", { href: "/" }, "Home"),
     });
     const markup = await renderHtmlDocument(state);
-    expect(markup).toContain("border-dashed");
+    expect(markup).toContain("rin-empty-state");
     expect(markup).toContain("No &lt;posts&gt;</h3>");
     expect(markup).toContain("Try A &amp; B</p>");
-    expect(markup).toContain('<div class="mt-4"><a href="/">Home</a></div>');
+    expect(markup).toContain('<div class="rin-empty-action"><a href="/">Home</a></div>');
 
     const minimal = await renderHtmlDocument(RinEmptyState({ title: "Empty" }));
     expect(minimal).toContain("Empty</h3></div>");

@@ -1,0 +1,154 @@
+/** @jsxImportSource hono/jsx */
+import type {
+  EntryPageSlots,
+  FriendsPageSlots,
+  SearchPageSlots,
+  SsrNode,
+  ThemeRenderContext,
+} from "@rin/theme-sdk";
+import { buildAssetNodes, getAssetManifest } from "../lib/asset-manifest.ts";
+import type { LoadedRoute } from "../lib/route-loader.ts";
+import { HeaderActions } from "./components/HeaderActions.tsx";
+import { StaticComments } from "./components/StaticComments.tsx";
+import { createIslandTracker } from "./island.tsx";
+
+type RouteMode = LoadedRoute["mode"];
+type RouteOf<M extends RouteMode> = Extract<LoadedRoute, { mode: M }>;
+
+interface PageRenderer<M extends RouteMode> {
+  prepare?: (
+    route: RouteOf<M>,
+    slots: EntryPageSlots & FriendsPageSlots & SearchPageSlots,
+    renderIsland: ReturnType<typeof createIslandTracker>["renderIsland"],
+  ) => boolean;
+  render: (
+    route: RouteOf<M>,
+    slots: EntryPageSlots & FriendsPageSlots & SearchPageSlots,
+    render: ThemeRenderContext,
+    url: URL,
+  ) => SsrNode;
+}
+
+const PAGE_RENDERERS: { [M in RouteMode]: PageRenderer<M> } = {
+  home: {
+    render: (route, slots, render) => route.theme.pages.Home({ model: route.model, slots, render }),
+  },
+  entry: {
+    prepare(route, slots, renderIsland) {
+      const { siteViewModel: site, model } = route;
+      const { entry, stats, comments } = model;
+      const { locale, t, modules } = site;
+      const { hasCode, hasImages } = entry.features;
+
+      if (modules.analytics) {
+        const template = t("entry.viewsLabel", { pv: "__PV__", uv: "__UV__" });
+        slots.entryMeta = (
+          <span data-rin-visit-entry={entry.id} data-views-template={`· ${template}`}>
+            · {t("entry.viewsLabel", { pv: stats.pv, uv: stats.uv })}
+          </span>
+        );
+      }
+
+      // Register the comments island before computing preloads, ahead of Hono's lazy JSX render.
+      slots.afterContent = [
+        modules.comments &&
+          StaticComments({ entryId: entry.id, comments, locale, t, renderIsland }),
+        (hasCode || hasImages) && (
+          <div
+            hidden
+            data-rin-prose-enhance=""
+            data-rin-copy-label={hasCode ? "" : undefined}
+            data-rin-lightbox={hasImages ? "" : undefined}
+            data-copy-label={t("entry.copyCode")}
+            data-copied-label={t("entry.copiedCode")}
+            data-has-code={hasCode}
+            data-has-images={hasImages}
+          />
+        ),
+      ];
+
+      return modules.analytics || hasCode || hasImages;
+    },
+    render: (route, slots, render) =>
+      route.theme.pages.Entry({ model: route.model, slots, render }),
+  },
+  archive: {
+    render: (route, slots, render) =>
+      route.theme.pages.Archive({ model: route.model, slots, render }),
+  },
+  tags: {
+    render: (route, slots, render) => route.theme.pages.Tags({ model: route.model, slots, render }),
+  },
+  tag_detail: {
+    render: (route, slots, render) =>
+      route.theme.pages.TagDetail({ model: route.model, slots, render }),
+  },
+  moments: {
+    render: (route, slots, render) =>
+      route.theme.pages.Moments({ model: route.model, slots, render }),
+  },
+  friends: {
+    prepare(route, slots, renderIsland) {
+      slots.friendApply = renderIsland({
+        name: "FriendApply",
+        hydrate: "idle",
+        props: { locale: route.siteViewModel.locale },
+      });
+      return false;
+    },
+    render: (route, slots, render) =>
+      route.theme.pages.Friends({ model: route.model, slots, render }),
+  },
+  search: {
+    prepare(route, slots, renderIsland) {
+      const { siteViewModel: site, model } = route;
+      slots.searchIsland = renderIsland({
+        name: "Search",
+        props: {
+          locale: site.locale,
+          defaultLocale: site.defaultLocale,
+          initialQuery: model.initialQuery,
+        },
+      });
+      return false;
+    },
+    render: (route, slots, render) =>
+      route.theme.pages.Search({ model: route.model, slots, render }),
+  },
+  not_found: {
+    render: (route, slots, render, url) =>
+      route.theme.pages.NotFound({
+        model: { site: route.siteViewModel, path: url.pathname },
+        slots,
+        render,
+      }),
+  },
+};
+
+function dispatchPage<M extends RouteMode>(
+  renderer: PageRenderer<M>,
+  route: RouteOf<M>,
+  url: URL,
+): SsrNode {
+  const { siteViewModel: site, theme } = route;
+  const { used, renderIsland } = createIslandTracker();
+  const slots: EntryPageSlots & FriendsPageSlots & SearchPageSlots = {
+    headerActions: (
+      <HeaderActions site={site} showThemeToggle={theme.id !== "classic" && theme.id !== "shiue"} />
+    ),
+  };
+
+  const needsEnhancer = renderer.prepare?.(route, slots, renderIsland) ?? false;
+  const render: ThemeRenderContext = {
+    origin: url.origin,
+    pathname: url.pathname,
+    ...buildAssetNodes(getAssetManifest(), theme.id, used, needsEnhancer),
+  };
+
+  return renderer.render(route, slots, render, url);
+}
+
+export function renderThemeRoute(url: URL, route: LoadedRoute): SsrNode {
+  const renderer = PAGE_RENDERERS[route.mode] as PageRenderer<typeof route.mode>;
+  return dispatchPage(renderer, route, url);
+}

@@ -1,7 +1,17 @@
 <script setup lang="ts">
 import type { CommentDTO, SupportedLocale } from "@rin/contracts";
 import { createTranslator } from "@rin/i18n";
-import { RinBadge, RinButton, RinCard, RinInput } from "@rin/ui";
+import {
+  RinAlert,
+  RinBadge,
+  RinButton,
+  RinCard,
+  RinColumn,
+  RinGrid,
+  RinInput,
+  RinRow,
+  RinTextarea,
+} from "@rin/ui";
 import { onMounted, onUnmounted, ref, watch } from "vue";
 
 const props = defineProps<{
@@ -23,7 +33,7 @@ const replyTo = ref<{ id: number; authorName: string } | null>(null);
 const newComments = ref<CommentDTO[]>([]);
 
 const formRef = ref<HTMLFormElement | null>(null);
-const textareaRef = ref<HTMLTextAreaElement | null>(null);
+const textareaWrapRef = ref<HTMLElement | null>(null);
 
 const draftKey = `rin-comment-draft-${props.entryId}`;
 
@@ -59,7 +69,7 @@ function handleStaticReplyClick(event: Event) {
     authorName: trigger.dataset.rinCommentReplyName ?? "",
   };
   formRef.value?.scrollIntoView({ behavior: "smooth", block: "center" });
-  textareaRef.value?.focus();
+  textareaWrapRef.value?.querySelector("textarea")?.focus();
 }
 
 onMounted(() => {
@@ -148,69 +158,70 @@ async function submitComment() {
 </script>
 
 <template>
-  <div class="rin-comment-form space-y-4">
+  <RinColumn :gap="4" class="rin-comment-form">
     <RinCard variant="flat" padding="md">
-      <form ref="formRef" class="space-y-3" @submit.prevent="submitComment">
-        <div
-          v-if="replyTo"
-          class="flex items-center justify-between text-xs bg-[var(--rin-surface)] px-3 py-2 rounded-[var(--rin-radius-sm)] border border-[var(--rin-border)]"
-        >
-          <span>{{ t("comments.replyingTo", { name: replyTo.authorName }) }}</span>
-          <button
-            type="button"
-            class="underline text-[var(--rin-text-muted)] hover:text-[var(--rin-text)] cursor-pointer"
-            @click="replyTo = null"
-          >
-            {{ t("comments.cancelReply") }}
-          </button>
-        </div>
+      <form ref="formRef" @submit.prevent="submitComment">
+        <RinColumn :gap="3">
+          <RinRow v-if="replyTo" :gap="2" align="center" justify="between" class="rin-comment-reply-banner">
+            <span>{{ t("comments.replyingTo", { name: replyTo.authorName }) }}</span>
+            <button type="button" class="rin-comment-cancel-reply" @click="replyTo = null">
+              {{ t("comments.cancelReply") }}
+            </button>
+          </RinRow>
 
-        <div class="grid gap-3 sm:grid-cols-3">
-          <RinInput v-model="guestName" :placeholder="t('comments.nameLabel')" />
-          <RinInput v-model="guestEmail" type="email" :placeholder="t('comments.emailLabel')" />
-          <RinInput v-model="guestWebsite" type="url" :placeholder="t('comments.websiteLabel')" />
-        </div>
+          <RinGrid :cols="3" :gap="3">
+            <RinInput v-model="guestName" :placeholder="t('comments.nameLabel')" />
+            <RinInput v-model="guestEmail" type="email" :placeholder="t('comments.emailLabel')" />
+            <RinInput v-model="guestWebsite" type="url" :placeholder="t('comments.websiteLabel')" />
+          </RinGrid>
 
-        <textarea
-          ref="textareaRef"
-          v-model="content"
-          rows="3"
-          required
-          :placeholder="t('comments.contentPlaceholder')"
-          class="w-full rounded-[var(--rin-radius-md)] border border-[var(--rin-border)] bg-[var(--rin-bg)] px-3 py-2 text-sm text-[var(--rin-text)] focus:outline-none focus:border-[var(--rin-accent)]"
-        />
+          <div ref="textareaWrapRef">
+            <RinTextarea
+              v-model="content"
+              :rows="3"
+              required
+              :placeholder="t('comments.contentPlaceholder')"
+            />
+          </div>
 
-        <div v-if="errorMsg" class="text-xs text-[var(--rin-danger)]">{{ errorMsg }}</div>
-        <div v-if="statusMsg" class="text-xs text-[var(--rin-success)]">{{ statusMsg }}</div>
+          <RinAlert v-if="errorMsg" tone="error">{{ errorMsg }}</RinAlert>
+          <RinAlert v-if="statusMsg" tone="success">{{ statusMsg }}</RinAlert>
 
-        <div class="flex justify-end">
-          <RinButton type="submit" size="sm" :disabled="submitting">
-            {{ submitting ? t("comments.submitting") : t("comments.submit") }}
-          </RinButton>
-        </div>
+          <RinRow justify="end">
+            <RinButton type="submit" size="sm" :disabled="submitting">
+              {{ submitting ? t("comments.submitting") : t("comments.submit") }}
+            </RinButton>
+          </RinRow>
+        </RinColumn>
       </form>
     </RinCard>
 
-    <div v-if="newComments.length > 0" class="space-y-3">
+    <RinColumn v-if="newComments.length > 0" :gap="3">
       <RinCard v-for="item in newComments" :key="item.id" variant="elevated" padding="md">
-        <div class="flex items-center justify-between gap-2 text-xs">
-          <div class="flex items-center gap-2 font-medium text-[var(--rin-text)]">
-            <a
-              v-if="item.authorWebsite"
-              :href="item.authorWebsite"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="hover:underline"
-            >
-              {{ item.authorName }}
-            </a>
-            <span v-else>{{ item.authorName }}</span>
-            <RinBadge v-if="item.isRegisteredUser" tone="accent">{{ t("comments.authorBadge") }}</RinBadge>
-          </div>
-          <time class="text-[var(--rin-text-muted)]">{{ item.createdAt.slice(0, 16).replace("T", " ") }}</time>
-        </div>
-        <p class="mt-2 text-sm text-[var(--rin-text)] whitespace-pre-wrap break-words">{{ item.content }}</p>
+        <RinColumn :gap="2">
+          <RinRow :gap="2" align="center" justify="between">
+            <RinRow :gap="2" align="center" class="rin-text" data-size="xs" data-weight="medium">
+              <a
+                v-if="item.authorWebsite"
+                :href="item.authorWebsite"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="rin-comment-author-link"
+              >
+                {{ item.authorName }}
+              </a>
+              <span v-else>{{ item.authorName }}</span>
+              <RinBadge v-if="item.isRegisteredUser" tone="accent">{{ t("comments.authorBadge") }}</RinBadge>
+            </RinRow>
+            <time class="rin-text" data-size="xs" data-tone="muted">
+              {{ item.createdAt.slice(0, 16).replace("T", " ") }}
+            </time>
+          </RinRow>
+          <p class="rin-text" data-size="sm" style="white-space: pre-wrap; word-break: break-word;">
+            {{ item.content }}
+          </p>
+        </RinColumn>
       </RinCard>
-    </div>
-  </div>
+    </RinColumn>
+  </RinColumn>
 </template>

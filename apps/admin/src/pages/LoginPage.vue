@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RinButton, RinCard, RinInput, RinLocaleMenu } from "@rin/ui";
+import { RinAlert, RinButton, RinCard, RinColumn, RinInput, RinLocaleMenu } from "@rin/ui";
 import { ref } from "vue";
 import { useRouter } from "vue-router";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
@@ -33,37 +33,41 @@ async function handleSubmit() {
 </script>
 
 <template>
-  <div class="min-h-screen flex items-center justify-center p-4 bg-[var(--rin-bg)]">
-    <div class="fixed top-4 right-4 z-40">
+  <div class="admin-auth-screen">
+    <div style="position: fixed; top: 1rem; right: 1rem; z-index: 40;">
       <RinLocaleMenu :items="localeMenuItems" :aria-label="t('common.language')" @select="setLocale" />
     </div>
 
-    <RinCard variant="elevated" padding="lg" class="w-full max-w-sm">
-      <h1 class="text-xl font-semibold tracking-tight">{{ t("auth.loginTitle") }}</h1>
+    <RinCard variant="elevated" padding="lg" class="admin-auth-card">
+      <RinColumn :gap="6">
+        <h1 class="rin-text" data-size="xl" data-weight="semibold">{{ t("auth.loginTitle") }}</h1>
 
-      <form class="mt-6 space-y-4" @submit.prevent="handleSubmit">
-        <RinInput
-          id="login-user"
-          v-model="username"
-          :label="t('auth.username')"
-          autocomplete="username"
-          required
-        />
-        <RinInput
-          id="login-pass"
-          v-model="password"
-          type="password"
-          :label="t('auth.password')"
-          autocomplete="current-password"
-          required
-        />
+        <form @submit.prevent="handleSubmit">
+          <RinColumn :gap="4">
+            <RinInput
+              id="login-user"
+              v-model="username"
+              :label="t('auth.username')"
+              autocomplete="username"
+              required
+            />
+            <RinInput
+              id="login-pass"
+              v-model="password"
+              type="password"
+              :label="t('auth.password')"
+              autocomplete="current-password"
+              required
+            />
 
-        <p v-if="errorMessage" class="text-xs text-[var(--rin-danger)]">{{ errorMessage }}</p>
+            <RinAlert v-if="errorMessage" tone="error">{{ errorMessage }}</RinAlert>
 
-        <RinButton type="submit" class="w-full" :disabled="submitting">
-          {{ submitting ? t("auth.signingIn") : t("auth.signIn") }}
-        </RinButton>
-      </form>
+            <RinButton type="submit" style="width: 100%;" :disabled="submitting">
+              {{ submitting ? t("auth.signingIn") : t("auth.signIn") }}
+            </RinButton>
+          </RinColumn>
+        </form>
+      </RinColumn>
     </RinCard>
   </div>
 </template>

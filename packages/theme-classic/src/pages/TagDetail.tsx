@@ -1,7 +1,9 @@
 import { buildLocalizedPath } from "@rin/i18n/routing";
 import {
-  cx,
+  Column,
+  Masonry,
   RinEmptyState,
+  Row,
   type TagDetailPageViewModel,
   type ThemePageProps,
 } from "@rin/theme-sdk";
@@ -16,35 +18,39 @@ export function TagDetail({ model, slots, render }: ThemePageProps<TagDetailPage
 
   return (
     <BaseLayout site={site} render={render} headerActions={slots.headerActions} title={title}>
-      <header class="mb-6 flex flex-wrap items-end justify-between gap-4">
+      <Row as="header" gap={4} align="end" justify="between" wrap class="classic-page-header">
         <div>
-          <h1 class="text-4xl font-bold text-[var(--classic-text)]">
-            <span class="italic opacity-55 mr-1">#</span>
+          <h1 class="classic-page-title">
+            <span style="font-style: italic; opacity: 0.55; margin-right: 0.25rem;">#</span>
             {tagName}
           </h1>
-          <p class="mt-2.5 text-sm text-[var(--classic-text-muted)]">
+          <p class="classic-page-subtitle">
             {site.t("archive.postCount", { count: entries.length })}
           </p>
         </div>
 
         <a
           href={buildLocalizedPath("/tags", site.locale, site.defaultLocale)}
-          class="rounded-full bg-[var(--classic-surface)] px-4 py-1.5 text-xs font-medium text-[var(--classic-text)] hover:text-[var(--classic-theme)] transition-colors"
+          class="classic-surface-pill"
         >
           {site.t("tags.title")}
         </a>
-      </header>
+      </Row>
 
       {entries.length === 0 ? (
         <RinEmptyState title={site.t("tags.emptyDetail")} />
-      ) : (
-        <div
-          class={cx(isMasonry ? "columns-1 md:columns-2 gap-5 space-y-5" : "flex flex-col gap-4")}
-        >
+      ) : isMasonry ? (
+        <Masonry cols={2}>
           {entries.map((entry) => (
             <FeedCard entry={entry} site={site} variant={cardVariant} />
           ))}
-        </div>
+        </Masonry>
+      ) : (
+        <Column gap={4}>
+          {entries.map((entry) => (
+            <FeedCard entry={entry} site={site} variant={cardVariant} />
+          ))}
+        </Column>
       )}
     </BaseLayout>
   );

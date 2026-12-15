@@ -9,7 +9,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./meta": "./src/meta.ts",
-    "./styles/classic.css": "./src/styles/classic.css"
+    "./styles/classic.less": "./src/styles/classic.less"
   },
   "scripts": {
     "check": "tsc --noEmit",
@@ -20,7 +20,8 @@
     "@rin/i18n": "workspace:*",
     "@rin/theme-sdk": "workspace:*",
     "@rin/ui": "workspace:*",
-    "hono": "^4.13.24"
+    "hono": "^4.13.24",
+    "lucide": "^1.0.0"
   },
   "devDependencies": {
     "@types/bun": "latest",

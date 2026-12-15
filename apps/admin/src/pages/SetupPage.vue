@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import type { SupportedLocale } from "@rin/contracts";
-import { RinButton, RinCard, RinInput, RinLocaleMenu, RinSelect } from "@rin/ui";
+import {
+  RinAlert,
+  RinButton,
+  RinCard,
+  RinColumn,
+  RinInput,
+  RinLocaleMenu,
+  RinSelect,
+} from "@rin/ui";
 import { ref } from "vue";
 import { useRouter } from "vue-router";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
@@ -41,48 +49,52 @@ async function handleSubmit() {
 </script>
 
 <template>
-  <div class="min-h-screen flex items-center justify-center p-4 bg-[var(--rin-bg)]">
-    <div class="fixed top-4 right-4 z-40">
+  <div class="admin-auth-screen">
+    <div style="position: fixed; top: 1rem; right: 1rem; z-index: 40;">
       <RinLocaleMenu :items="localeMenuItems" :aria-label="t('common.language')" @select="setLocale" />
     </div>
 
-    <RinCard variant="elevated" padding="lg" class="w-full max-w-md">
-      <h1 class="text-xl font-semibold tracking-tight">{{ t("auth.setupTitle") }}</h1>
+    <RinCard variant="elevated" padding="lg" class="admin-auth-card-lg">
+      <RinColumn :gap="6">
+        <h1 class="rin-text" data-size="xl" data-weight="semibold">{{ t("auth.setupTitle") }}</h1>
 
-      <form class="mt-6 space-y-4" @submit.prevent="handleSubmit">
-        <RinInput id="site-name" v-model="siteName" :label="t('auth.siteName')" required />
-        <RinInput id="site-desc" v-model="siteDescription" :label="t('auth.siteDescription')" />
+        <form @submit.prevent="handleSubmit">
+          <RinColumn :gap="4">
+            <RinInput id="site-name" v-model="siteName" :label="t('auth.siteName')" required />
+            <RinInput id="site-desc" v-model="siteDescription" :label="t('auth.siteDescription')" />
 
-        <RinSelect
-          id="default-locale"
-          :model-value="defaultLocale"
-          :label="t('auth.defaultLocale')"
-          :options="localeSelectOptions"
-          @update:model-value="defaultLocale = $event as SupportedLocale"
-        />
+            <RinSelect
+              id="default-locale"
+              :model-value="defaultLocale"
+              :label="t('auth.defaultLocale')"
+              :options="localeSelectOptions"
+              @update:model-value="defaultLocale = $event as SupportedLocale"
+            />
 
-        <RinInput
-          id="admin-user"
-          v-model="username"
-          :label="t('auth.adminUsername')"
-          autocomplete="username"
-          required
-        />
-        <RinInput
-          id="admin-pass"
-          v-model="password"
-          type="password"
-          :label="t('auth.adminPassword')"
-          autocomplete="new-password"
-          required
-        />
+            <RinInput
+              id="admin-user"
+              v-model="username"
+              :label="t('auth.adminUsername')"
+              autocomplete="username"
+              required
+            />
+            <RinInput
+              id="admin-pass"
+              v-model="password"
+              type="password"
+              :label="t('auth.adminPassword')"
+              autocomplete="new-password"
+              required
+            />
 
-        <p v-if="errorMessage" class="text-xs text-[var(--rin-danger)]">{{ errorMessage }}</p>
+            <RinAlert v-if="errorMessage" tone="error">{{ errorMessage }}</RinAlert>
 
-        <RinButton type="submit" class="w-full" :disabled="submitting">
-          {{ submitting ? t("auth.creating") : t("auth.createSite") }}
-        </RinButton>
-      </form>
+            <RinButton type="submit" style="width: 100%;" :disabled="submitting">
+              {{ submitting ? t("auth.creating") : t("auth.createSite") }}
+            </RinButton>
+          </RinColumn>
+        </form>
+      </RinColumn>
     </RinCard>
   </div>
 </template>

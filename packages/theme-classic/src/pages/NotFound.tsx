@@ -1,5 +1,5 @@
 import { buildLocalizedPath } from "@rin/i18n/routing";
-import type { NotFoundPageViewModel, ThemePageProps } from "@rin/theme-sdk";
+import { Column, type NotFoundPageViewModel, Text, type ThemePageProps } from "@rin/theme-sdk";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
 
 export function NotFound({ model, slots, render }: ThemePageProps<NotFoundPageViewModel>) {
@@ -12,20 +12,24 @@ export function NotFound({ model, slots, render }: ThemePageProps<NotFoundPageVi
       headerActions={slots.headerActions}
       title={site.t("entry.notFoundTitle")}
     >
-      <div class="rounded-2xl bg-[var(--classic-surface)] p-10 text-center rin-classic-shadow">
-        <div class="text-5xl font-bold text-[var(--classic-theme)]">404</div>
-        <h1 class="mt-3 text-2xl font-bold text-[var(--classic-text)]">
-          {site.t("entry.notFoundTitle")}
-        </h1>
-        <p class="mt-2 text-sm text-[var(--classic-text-muted)]">{site.t("entry.notFoundDesc")}</p>
-        <div class="mt-6">
-          <a
-            href={buildLocalizedPath("/", site.locale, site.defaultLocale)}
-            class="inline-flex items-center justify-center rounded-full bg-[var(--classic-theme)] hover:bg-[var(--classic-theme-hover)] text-white px-5 py-2 text-sm font-medium transition-colors"
-          >
-            {site.t("entry.backHome")}
-          </a>
-        </div>
+      <div class="classic-404 classic-shadow">
+        <Column gap={3} align="center">
+          <div class="classic-404-code">404</div>
+          <Text as="h1" size="xl" weight="bold">
+            {site.t("entry.notFoundTitle")}
+          </Text>
+          <Text as="p" size="sm" tone="muted">
+            {site.t("entry.notFoundDesc")}
+          </Text>
+          <div style="margin-top: 0.75rem;">
+            <a
+              href={buildLocalizedPath("/", site.locale, site.defaultLocale)}
+              class="classic-pill-btn"
+            >
+              {site.t("entry.backHome")}
+            </a>
+          </div>
+        </Column>
       </div>
     </BaseLayout>
   );

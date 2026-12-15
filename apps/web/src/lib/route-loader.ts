@@ -163,6 +163,8 @@ async function fetchRawRouteData(
   return { site: preloadedSite ?? (await fetchSiteContextFast(db)), resolve: () => notFound };
 }
 
+export type LoadedRoute = Awaited<ReturnType<typeof loadRoute>>;
+
 export async function loadRoute(url: URL, workerEnv: WorkerRenderEnv) {
   const cacheVer = captureCacheVersion();
   const warmSite = getFreshWarmSite() ?? undefined;

@@ -15,7 +15,8 @@
       "!!**/.turbo",
       "!!**/.vite",
       "!!**/packages/db/migrations",
-      "!!**/worker-configuration.d.ts"
+      "!!**/worker-configuration.d.ts",
+      "!!**/*.less"
     ]
   },
   "formatter": {
@@ -23,11 +24,6 @@
     "indentStyle": "space",
     "indentWidth": 2,
     "lineWidth": 100
-  },
-  "css": {
-    "parser": {
-      "tailwindDirectives": true
-    }
   },
   "markdown": {
     "formatter": {

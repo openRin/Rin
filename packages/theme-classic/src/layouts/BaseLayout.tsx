@@ -75,8 +75,7 @@ const BODY_ENHANCE_SCRIPT = `(() => {
     const setMenuOpen = (open) => {
       menuToggle.setAttribute("aria-expanded", String(open));
       menuToggle.setAttribute("aria-label", open ? menuToggle.dataset.closeLabel || "Close menu" : menuToggle.dataset.openLabel || "Open menu");
-      mobileMenu.classList.toggle("hidden", !open);
-      mobileMenu.classList.toggle("flex", open);
+      mobileMenu.classList.toggle("is-open", open);
     };
     menuToggle.addEventListener("click", () => setMenuOpen(menuToggle.getAttribute("aria-expanded") !== "true"));
     document.addEventListener("click", (ev) => {
@@ -176,11 +175,8 @@ export function BaseLayout({
         {paletteCss ? <InlineStyle css={paletteCss} /> : null}
         {render.headExtra}
       </head>
-      <body class="min-h-screen flex flex-col bg-[var(--classic-bg)] text-[var(--classic-text)] antialiased">
-        <a
-          href="#main"
-          class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:rounded-full focus:bg-[var(--classic-surface)] focus:px-4 focus:py-2 focus:text-sm focus:shadow-lg"
-        >
+      <body>
+        <a href="#main" class="sr-only classic-skip-link">
           {labels.skipToContent}
         </a>
 
@@ -188,11 +184,11 @@ export function BaseLayout({
           {headerActions}
         </ClassicHeader>
 
-        <main id="main" class="flex-1 w-full" tabindex={-1}>
+        <main id="main" class="classic-main" tabindex={-1}>
           {wideLayout ? (
             children
           ) : (
-            <div class="rin-classic-wauto px-4 md:px-0 py-6 rin-classic-show">{children}</div>
+            <div class="classic-wauto classic-page-shell classic-show">{children}</div>
           )}
         </main>
 

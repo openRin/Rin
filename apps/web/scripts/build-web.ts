@@ -30,10 +30,10 @@ export function createAssetManifest(manifest: Manifest): WebAssetManifest {
 
   return {
     mode: "prod",
-    baseCss: `/${entry("src/styles/main.css").file}`,
+    baseCss: `/${entry("src/styles/main.less").file}`,
     themeCss: {
-      classic: `/${entry("src/styles/theme-classic.css").file}`,
-      shiue: `/${entry("src/styles/theme-shiue.css").file}`,
+      classic: `/${entry("src/styles/theme-classic.less").file}`,
+      shiue: `/${entry("src/styles/theme-shiue.less").file}`,
     },
     islandsEntry: `/${boot.file}`,
     enhancerEntry: `/${entry("src/client/enhancer.ts").file}`,

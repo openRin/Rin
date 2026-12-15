@@ -183,12 +183,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex flex-col gap-1.5 min-w-0">
-    <label
-      v-if="props.label"
-      :for="props.id"
-      class="text-xs font-medium text-[var(--rin-text)] leading-5 truncate"
-    >
+  <div class="rin-field">
+    <label v-if="props.label" :for="props.id" class="rin-field-label">
       {{ props.label }}
     </label>
     <button
@@ -199,20 +195,19 @@ onBeforeUnmount(() => {
       :disabled="props.disabled"
       aria-haspopup="listbox"
       :aria-expanded="open ? 'true' : 'false'"
+      class="rin-select-trigger"
+      :data-size="props.size"
       @click="toggleMenu"
       @keydown="handleKeydown"
-      :class="[
-        'w-full flex items-center justify-between gap-2 rounded-[var(--rin-radius-md)] border border-[var(--rin-border)] bg-[var(--rin-surface)] text-left text-[var(--rin-text)] transition-colors hover:border-[var(--rin-text-muted)] focus:border-[var(--rin-accent)] focus:outline-none disabled:opacity-50 cursor-pointer',
-        props.size === 'sm' ? 'h-8 px-2.5 text-xs' : 'h-9 px-3 text-sm',
-      ]"
     >
-      <span class="truncate" :class="!selectedOption && props.placeholder ? 'text-[var(--rin-text-muted)]' : ''">
+      <span
+        class="rin-text"
+        data-truncate="true"
+        :data-tone="!selectedOption && props.placeholder ? 'muted' : 'default'"
+      >
         {{ displayLabel }}
       </span>
-      <ChevronDown
-        class="w-3.5 h-3.5 shrink-0 text-[var(--rin-text-muted)] transition-transform duration-150"
-        :class="open ? 'rotate-180' : ''"
-      />
+      <ChevronDown class="rin-select-chevron" :data-open="open ? 'true' : undefined" />
     </button>
 
     <Teleport to="body">
@@ -221,7 +216,7 @@ onBeforeUnmount(() => {
         ref="menuRef"
         role="listbox"
         :style="menuStyle"
-        class="fixed z-[100] rounded-[var(--rin-radius-md)] border border-[var(--rin-border)] bg-[var(--rin-surface)] p-1 shadow-lg max-h-60 overflow-y-auto text-[var(--rin-text)]"
+        class="rin-select-menu"
       >
         <button
           v-for="(opt, index) in props.options"
@@ -230,22 +225,20 @@ onBeforeUnmount(() => {
           role="option"
           :aria-selected="opt.value === props.modelValue ? 'true' : 'false'"
           :disabled="opt.disabled"
+          class="rin-select-option"
+          :data-size="props.size"
+          :data-selected="opt.value === props.modelValue ? 'true' : undefined"
+          :data-active="activeIndex === index ? 'true' : undefined"
           @click="selectValue(opt)"
           @mouseenter="activeIndex = index"
-          :class="[
-            'w-full flex items-center justify-between gap-2 rounded-[var(--rin-radius-sm)] px-2.5 py-1.5 text-left transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none',
-            props.size === 'sm' ? 'text-xs' : 'text-sm',
-            opt.value === props.modelValue
-              ? 'bg-[var(--rin-surface-muted)] font-medium text-[var(--rin-text)]'
-              : activeIndex === index
-                ? 'bg-[var(--rin-surface-muted)]/70 text-[var(--rin-text)]'
-                : 'text-[var(--rin-text)] hover:bg-[var(--rin-surface-muted)]',
-          ]"
         >
-          <span class="truncate">{{ opt.label }}</span>
+          <span class="rin-text" data-truncate="true">{{ opt.label }}</span>
           <Check
             v-if="opt.value === props.modelValue"
-            class="w-3.5 h-3.5 shrink-0 text-[var(--rin-accent)]"
+            width="14"
+            height="14"
+            class="rin-text"
+            data-tone="accent"
           />
         </button>
       </div>

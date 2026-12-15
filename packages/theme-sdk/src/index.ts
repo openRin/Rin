@@ -1,3 +1,5 @@
+export * from "./components/Icon.tsx";
+export * from "./components/primitives.tsx";
 export * from "./components/RinEmptyState.tsx";
 export * from "./define.ts";
 export * from "./html.tsx";

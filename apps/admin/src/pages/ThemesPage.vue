@@ -2,10 +2,14 @@
 import type { ThemeMetadata, ThemeSettingValues } from "@rin/contracts";
 import type { TranslationKey } from "@rin/i18n";
 import {
+  RinAlert,
   RinBadge,
   RinButton,
   RinCard,
   RinCheckbox,
+  RinColumn,
+  RinGrid,
+  RinRow,
   RinSelect,
   type RinSelectOption,
 } from "@rin/ui";
@@ -87,52 +91,47 @@ async function handleSave() {
 </script>
 
 <template>
-  <div class="space-y-6">
-      <p v-if="message" class="rounded-[var(--rin-radius-md)] border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-600 dark:text-emerald-400">
-        {{ message }}
-      </p>
-      <p v-if="errorMsg" class="rounded-[var(--rin-radius-md)] border border-[var(--rin-danger)]/30 bg-[var(--rin-danger)]/10 px-4 py-2 text-xs text-[var(--rin-danger)]">
-        {{ errorMsg }}
-      </p>
+  <RinColumn :gap="6">
+    <RinAlert v-if="message" tone="success">{{ message }}</RinAlert>
+    <RinAlert v-if="errorMsg" tone="error">{{ errorMsg }}</RinAlert>
 
-      <div class="grid gap-4 sm:grid-cols-2">
-        <RinCard
-          v-for="theme in themes"
-          :key="theme.id"
-          variant="elevated"
-          padding="md"
-          :class="[
-            'cursor-pointer transition-all',
-            theme.id === activeThemeId ? 'ring-2 ring-[var(--rin-accent)]' : 'opacity-85 hover:opacity-100',
-          ]"
-          @click="selectTheme(theme)"
-        >
-          <div class="flex items-center justify-between gap-2">
-            <h3 class="text-sm font-semibold">{{ getThemeName(theme) }}</h3>
-            <RinBadge v-if="theme.id === activeThemeId" tone="accent">
-              {{ t("adminThemes.selected") }}
-            </RinBadge>
-          </div>
-        </RinCard>
-      </div>
+    <RinGrid :cols="2" :gap="4">
+      <RinCard
+        v-for="theme in themes"
+        :key="theme.id"
+        variant="elevated"
+        padding="md"
+        class="admin-theme-card"
+        :data-active="theme.id === activeThemeId ? 'true' : undefined"
+        @click="selectTheme(theme)"
+      >
+        <RinRow :gap="2" align="center" justify="between">
+          <h3 class="rin-text" data-size="sm" data-weight="semibold">{{ getThemeName(theme) }}</h3>
+          <RinBadge v-if="theme.id === activeThemeId" tone="accent">
+            {{ t("adminThemes.selected") }}
+          </RinBadge>
+        </RinRow>
+      </RinCard>
+    </RinGrid>
 
-      <RinCard v-if="selectedTheme" variant="elevated" padding="md">
-        <div class="flex items-center justify-between mb-4">
-          <h2 class="text-sm font-semibold">
+    <RinCard v-if="selectedTheme" variant="elevated" padding="md">
+      <RinColumn :gap="4">
+        <RinRow align="center" justify="between">
+          <h2 class="rin-text" data-size="sm" data-weight="semibold">
             {{ t("adminThemes.settingsTitle", { name: getThemeName(selectedTheme) }) }}
           </h2>
           <RinButton size="sm" :disabled="saving" @click="handleSave">
             {{ saving ? t("adminThemes.saving") : t("adminThemes.apply") }}
           </RinButton>
-        </div>
+        </RinRow>
 
-        <div class="space-y-4">
+        <RinColumn :gap="4">
           <div
             v-for="field in selectedTheme.settingsSchema"
             :key="field.key"
-            class="flex flex-col gap-1.5"
+            class="rin-field"
           >
-            <label :for="`field-${field.key}`" class="text-xs font-medium">
+            <label :for="`field-${field.key}`" class="rin-field-label">
               {{ getFieldLabel(field.key, field.label) }}
             </label>
 
@@ -141,7 +140,8 @@ async function handleSave() {
               :id="`field-${field.key}`"
               type="color"
               :value="String(formValues[field.key] ?? field.defaultValue)"
-              class="h-9 w-24 rounded-[var(--rin-radius-md)] border border-[var(--rin-border)] bg-[var(--rin-surface)] p-1 cursor-pointer"
+              class="rin-input"
+              style="width: 6rem; padding: 0.25rem; cursor: pointer;"
               @input="formValues[field.key] = ($event.target as HTMLInputElement).value"
             />
 
@@ -166,7 +166,7 @@ async function handleSave() {
               :id="`field-${field.key}`"
               rows="3"
               :value="String(formValues[field.key] ?? field.defaultValue)"
-              class="rounded-[var(--rin-radius-md)] border border-[var(--rin-border)] bg-[var(--rin-surface)] p-2.5 text-sm"
+              class="rin-textarea"
               @input="formValues[field.key] = ($event.target as HTMLTextAreaElement).value"
             />
 
@@ -178,7 +178,8 @@ async function handleSave() {
               :max="field.max"
               :step="field.step"
               :value="Number(formValues[field.key] ?? field.defaultValue)"
-              class="h-9 w-40 rounded-[var(--rin-radius-md)] border border-[var(--rin-border)] bg-[var(--rin-surface)] px-3 text-sm"
+              class="rin-input"
+              style="width: 10rem;"
               @input="formValues[field.key] = Number(($event.target as HTMLInputElement).value)"
             />
 
@@ -187,11 +188,12 @@ async function handleSave() {
               :id="`field-${field.key}`"
               type="text"
               :value="String(formValues[field.key] ?? field.defaultValue)"
-              class="h-9 rounded-[var(--rin-radius-md)] border border-[var(--rin-border)] bg-[var(--rin-surface)] px-3 text-sm"
+              class="rin-input"
               @input="formValues[field.key] = ($event.target as HTMLInputElement).value"
             />
           </div>
-        </div>
-      </RinCard>
-    </div>
+        </RinColumn>
+      </RinColumn>
+    </RinCard>
+  </RinColumn>
 </template>

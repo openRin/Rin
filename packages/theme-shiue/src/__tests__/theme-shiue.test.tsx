@@ -125,8 +125,8 @@ describe("@rin/theme-shiue settings and UI alignment", () => {
     expect(friendsHtml).not.toContain("shiue-main--feed");
   });
 
-  test("shiue.css preserves Cantarell font-face and monochrome dark button tokens", () => {
-    const css = readFileSync(resolve(import.meta.dir, "../styles/shiue.css"), "utf8");
+  test("shiue.less preserves Cantarell font-face and monochrome dark button tokens", () => {
+    const css = readFileSync(resolve(import.meta.dir, "../styles/shiue.less"), "utf8");
     expect(css).toContain("font-family: Cantarell");
     expect(css).toContain('url("/fonts/cantarell-latin-400.woff2")');
     expect(css).toContain("--shiue-button-fill: #222222");

@@ -1,7 +1,10 @@
 import {
+  Column,
   type FriendsPageSlots,
   type FriendsPageViewModel,
+  Grid,
   RinEmptyState,
+  Text,
   type ThemePageProps,
 } from "@rin/theme-sdk";
 import { getClassicLabels } from "../labels.ts";
@@ -25,86 +28,88 @@ export function Friends({
       title={site.t("friends.title")}
       description={site.t("friends.subtitle")}
     >
-      <header class="mb-6">
-        <h1 class="text-4xl font-bold text-[var(--classic-text)]">{site.t("friends.title")}</h1>
-        <p class="mt-2.5 text-sm text-[var(--classic-text-muted)]">{site.t("friends.subtitle")}</p>
+      <header class="classic-page-header">
+        <h1 class="classic-page-title">{site.t("friends.title")}</h1>
+        <p class="classic-page-subtitle">{site.t("friends.subtitle")}</p>
       </header>
 
-      {friends.length === 0 ? (
-        <RinEmptyState title={site.t("friends.empty")} />
-      ) : (
-        <div class="space-y-8">
-          {available.length > 0 ? (
-            <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-              {available.map((friend) => (
-                <a
-                  href={friend.siteUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="rounded-xl bg-[var(--classic-surface)] p-4 flex flex-col items-center text-center transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md group"
-                >
-                  <img
-                    src={friend.avatarUrl}
-                    alt={friend.name}
-                    loading="lazy"
-                    decoding="async"
-                    class="w-16 h-16 rounded-full object-cover border border-black/10 dark:border-white/10"
-                  />
-                  <h2 class="mt-3 text-sm font-bold text-[var(--classic-text)] group-hover:text-[var(--classic-theme)] transition-colors truncate max-w-full">
-                    {friend.name}
-                  </h2>
-                  {friend.description ? (
-                    <p class="mt-1 text-xs text-[var(--classic-text-muted)] line-clamp-2">
-                      {friend.description}
-                    </p>
-                  ) : null}
-                </a>
-              ))}
-            </div>
-          ) : null}
-
-          {away.length > 0 ? (
-            <section aria-labelledby="classic-friends-away">
-              <h2
-                id="classic-friends-away"
-                class="text-sm font-semibold text-[var(--classic-text-muted)] mb-3"
-              >
-                {labels.awayHeading}
-              </h2>
-              <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-                {away.map((friend) => (
+      <Column gap={8}>
+        {friends.length === 0 ? (
+          <RinEmptyState title={site.t("friends.empty")} />
+        ) : (
+          <Column gap={8}>
+            {available.length > 0 ? (
+              <Grid cols={4} gap={4}>
+                {available.map((friend) => (
                   <a
                     href={friend.siteUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    class="rounded-xl bg-[var(--classic-surface)] p-4 flex flex-col items-center text-center opacity-65 hover:opacity-100 transition-opacity"
+                    class="classic-friend-card"
                   >
-                    <img
-                      src={friend.avatarUrl}
-                      alt={friend.name}
-                      loading="lazy"
-                      decoding="async"
-                      class="w-16 h-16 rounded-full object-cover grayscale border border-black/10 dark:border-white/10"
-                    />
-                    <h3 class="mt-3 text-sm font-bold text-[var(--classic-text)] truncate max-w-full">
+                    <img src={friend.avatarUrl} alt={friend.name} loading="lazy" decoding="async" />
+                    <Text
+                      as="h2"
+                      size="sm"
+                      weight="bold"
+                      truncate
+                      style="margin-top: 0.75rem; max-width: 100%;"
+                    >
                       {friend.name}
-                    </h3>
+                    </Text>
                     {friend.description ? (
-                      <p class="mt-1 text-xs text-[var(--classic-text-muted)] line-clamp-2">
+                      <Text as="p" size="xs" tone="muted" clamp={2} style="margin-top: 0.25rem;">
                         {friend.description}
-                      </p>
+                      </Text>
                     ) : null}
                   </a>
                 ))}
-              </div>
-            </section>
-          ) : null}
-        </div>
-      )}
+              </Grid>
+            ) : null}
 
-      {slots.friendApply ? (
-        <div class="mt-8 rounded-2xl bg-[var(--classic-surface)] p-6">{slots.friendApply}</div>
-      ) : null}
+            {away.length > 0 ? (
+              <Column as="section" gap={3} aria-labelledby="classic-friends-away">
+                <Text as="h2" id="classic-friends-away" size="sm" weight="semibold" tone="muted">
+                  {labels.awayHeading}
+                </Text>
+                <Grid cols={4} gap={4}>
+                  {away.map((friend) => (
+                    <a
+                      href={friend.siteUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="classic-friend-card is-away"
+                    >
+                      <img
+                        src={friend.avatarUrl}
+                        alt={friend.name}
+                        loading="lazy"
+                        decoding="async"
+                      />
+                      <Text
+                        as="h3"
+                        size="sm"
+                        weight="bold"
+                        truncate
+                        style="margin-top: 0.75rem; max-width: 100%;"
+                      >
+                        {friend.name}
+                      </Text>
+                      {friend.description ? (
+                        <Text as="p" size="xs" tone="muted" clamp={2} style="margin-top: 0.25rem;">
+                          {friend.description}
+                        </Text>
+                      ) : null}
+                    </a>
+                  ))}
+                </Grid>
+              </Column>
+            ) : null}
+          </Column>
+        )}
+
+        {slots.friendApply ? <div class="classic-panel">{slots.friendApply}</div> : null}
+      </Column>
     </BaseLayout>
   );
 }

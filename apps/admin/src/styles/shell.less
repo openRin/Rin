@@ -1,0 +1,117 @@
+.admin-shell {
+  min-height: 100vh;
+  display: flex;
+  background: var(--rin-bg);
+  color: var(--rin-text);
+}
+
+.admin-sidebar {
+  width: 15rem;
+  flex-shrink: 0;
+  border-right: 1px solid var(--rin-border);
+  background: var(--rin-surface);
+  display: flex;
+  flex-direction: column;
+}
+
+.admin-sidebar-header {
+  height: 3.5rem;
+  padding-inline: 1rem;
+  border-bottom: 1px solid var(--rin-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.admin-brand {
+  font-weight: 600;
+  font-size: 0.875rem;
+  letter-spacing: -0.01em;
+}
+
+.admin-nav {
+  flex: 1 1 0%;
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  overflow-y: auto;
+}
+
+.admin-nav-link {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--rin-radius-md);
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--rin-text-muted);
+  transition:
+    background-color var(--rin-motion-fast),
+    color var(--rin-motion-fast);
+
+  &:hover,
+  &[data-active="true"] {
+    background: var(--rin-surface-muted);
+    color: var(--rin-text);
+  }
+}
+
+.admin-sidebar-footer {
+  padding: 0.75rem;
+  border-top: 1px solid var(--rin-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.admin-user-meta {
+  min-width: 0;
+}
+
+.admin-workspace {
+  flex: 1 1 0%;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.admin-topbar {
+  height: 3.5rem;
+  padding-inline: 1.5rem;
+  border-bottom: 1px solid var(--rin-border);
+  background: var(--rin-surface);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.admin-main {
+  flex: 1 1 0%;
+  padding: 1.5rem;
+  max-width: 64rem;
+  width: 100%;
+  margin-inline: auto;
+}
+
+.admin-auth-screen {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: var(--rin-bg);
+}
+
+.admin-auth-card {
+  width: 100%;
+  max-width: 24rem;
+}
+
+.admin-auth-card-lg {
+  width: 100%;
+  max-width: 28rem;
+}

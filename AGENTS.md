@@ -49,6 +49,10 @@ Dependencies flow strictly downward in this DAG:
 - **Focused Files**: Keep modules small, cohesive, and single-purpose (target < 300 lines per file). Split large pages or services early.
 - **No `.mjs` Source Files**: Use `.ts` or `.js` exclusively for source and config modules.
 - **Vue 3 Only (No React)**: All UI primitives, Islands, and Admin views use Vue 3 `<script setup lang="ts">` with explicit `defineProps<...>()` and `defineEmits<...>()` TypeScript types. Never add React dependencies.
+- **Pure Less Styling (No Tailwind CSS)**: All stylesheets use `.less` with shared CSS variables from `@rin/ui/styles/tokens.less`. Never re-introduce Tailwind CSS or utility-class soup.
+- **Layout & UI Primitives (No Raw Layout `<div>`s)**: Compose `@rin/theme-sdk` primitives (`Column`, `Row`, `Grid`, `Masonry`, `Container`, `Surface`, `Text`, `Avatar`, `Badge`, `Spacer`) in Hono JSX SSR/themes and `@rin/ui` primitives (`RinColumn`, `RinRow`, `RinGrid`, `RinMasonry`, `RinContainer`, `RinCard`, `RinAlert`, `RinTextarea`, `RinInput`, `RinButton`, `RinBadge`, `RinEmptyState`) in Vue instead of raw flex/grid `<div>`s.
+- **Tree-Shaken Icon Library Only (No Hand-Written `<svg>` Icons)**: Use `lucide-vue-next` in Vue and `<Icon icon={...} />` from `@rin/theme-sdk` with `lucide` named imports in Hono JSX SSR.
+- **Declarative Routing & Page Registry**: Keep Worker routing declarative via `apps/web/src/lib/router.ts` and SSR dispatch via `apps/web/src/ssr/page-registry.tsx`.
 - **Custom Form Controls**: Use `RinSelect` and `RinCheckbox` from `@rin/ui` instead of native `<select>` or `<input type="checkbox">`.
 - **Strict TypeScript**: `strict: true` everywhere. Avoid `any`; validate all external inputs and request bodies with `valibot` schemas from `@rin/contracts`.
 - **Cloudflare `workerd` & Free Tier Discipline**:

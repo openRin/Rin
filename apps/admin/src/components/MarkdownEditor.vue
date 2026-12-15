@@ -6,7 +6,7 @@ import { EditorState } from "@codemirror/state";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { EditorView, keymap } from "@codemirror/view";
 import type { CompiledMarkdownResult } from "@rin/markdown/browser";
-import { RinButton } from "@rin/ui";
+import { RinAlert, RinButton, RinRow } from "@rin/ui";
 import {
   Bold,
   Code,
@@ -179,58 +179,55 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="rounded-[var(--rin-radius-lg)] border border-[var(--rin-border)] bg-[var(--rin-surface)] overflow-hidden">
-    <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-[var(--rin-border)] bg-[var(--rin-surface-muted)]">
-      <div class="flex items-center gap-1">
+  <div class="admin-editor-box">
+    <RinRow :gap="2" align="center" justify="between" wrap class="admin-editor-toolbar">
+      <RinRow :gap="1" align="center">
         <RinButton variant="ghost" size="sm" :title="t('adminEditor.heading')" @click="insertSnippet('## ', '')">
-          <Heading2 class="w-4 h-4" />
+          <Heading2 width="16" height="16" />
         </RinButton>
         <RinButton variant="ghost" size="sm" :title="t('adminEditor.bold')" @click="insertSnippet('**', '**')">
-          <Bold class="w-4 h-4" />
+          <Bold width="16" height="16" />
         </RinButton>
         <RinButton variant="ghost" size="sm" :title="t('adminEditor.italic')" @click="insertSnippet('*', '*')">
-          <Italic class="w-4 h-4" />
+          <Italic width="16" height="16" />
         </RinButton>
         <RinButton variant="ghost" size="sm" :title="t('adminEditor.codeBlock')" @click="insertSnippet('\n```ts\n', '\n```\n')">
-          <Code class="w-4 h-4" />
+          <Code width="16" height="16" />
         </RinButton>
         <RinButton variant="ghost" size="sm" :title="t('adminEditor.link')" @click="insertSnippet('[', '](https://)')">
-          <Link2 class="w-4 h-4" />
+          <Link2 width="16" height="16" />
         </RinButton>
         <RinButton variant="ghost" size="sm" :title="t('adminEditor.uploadImage')" @click="fileInput?.click()">
-          <ImagePlus class="w-4 h-4" />
+          <ImagePlus width="16" height="16" />
         </RinButton>
-        <input ref="fileInput" type="file" accept="image/*" class="hidden" @change="handleFileSelect" />
-      </div>
+        <input ref="fileInput" type="file" accept="image/*" hidden @change="handleFileSelect" />
+      </RinRow>
 
-      <div class="flex items-center gap-1">
-        <span v-if="rendering" class="text-[11px] text-[var(--rin-text-muted)] mr-2">{{ t("adminEditor.rendering") }}</span>
+      <RinRow :gap="1" align="center">
+        <span v-if="rendering" class="rin-text" data-size="xs" data-tone="muted" style="margin-right: 0.5rem;">
+          {{ t("adminEditor.rendering") }}
+        </span>
         <RinButton :variant="viewMode === 'edit' ? 'secondary' : 'ghost'" size="sm" :title="t('adminEditor.modeEdit')" @click="viewMode = 'edit'">
-          <Pencil class="w-3.5 h-3.5" />
+          <Pencil width="14" height="14" />
         </RinButton>
         <RinButton :variant="viewMode === 'split' ? 'secondary' : 'ghost'" size="sm" :title="t('adminEditor.modeSplit')" @click="viewMode = 'split'">
-          <Columns2 class="w-3.5 h-3.5" />
+          <Columns2 width="14" height="14" />
         </RinButton>
         <RinButton :variant="viewMode === 'preview' ? 'secondary' : 'ghost'" size="sm" :title="t('adminEditor.modePreview')" @click="viewMode = 'preview'">
-          <Eye class="w-3.5 h-3.5" />
+          <Eye width="14" height="14" />
         </RinButton>
-      </div>
-    </div>
+      </RinRow>
+    </RinRow>
 
-    <p v-if="uploadError" class="px-3 py-1.5 text-xs text-[var(--rin-danger)] bg-[var(--rin-danger)]/10">
+    <RinAlert v-if="uploadError" tone="error" style="border-radius: 0; border-inline: 0; border-top: 0;">
       {{ uploadError }}
-    </p>
+    </RinAlert>
 
-    <div
-      :class="[
-        'grid',
-        viewMode === 'split' ? 'grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-[var(--rin-border)]' : 'grid-cols-1',
-      ]"
-    >
-      <div v-show="viewMode !== 'preview'" ref="editorHost" class="min-w-0" />
+    <div class="admin-editor-split" :data-split="viewMode === 'split' ? 'true' : undefined">
+      <div v-show="viewMode !== 'preview'" ref="editorHost" style="min-width: 0;" />
       <div
         v-show="viewMode !== 'edit'"
-        class="h-[540px] overflow-y-auto p-5 rin-prose bg-[var(--rin-bg)]"
+        class="admin-editor-preview rin-prose"
         v-html="previewHtml"
       />
     </div>

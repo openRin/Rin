@@ -28,12 +28,8 @@ function handleInput(event: Event) {
 </script>
 
 <template>
-  <div class="flex flex-col gap-1.5 min-w-0">
-    <label
-      v-if="props.label"
-      :for="props.id"
-      class="text-xs font-medium text-[var(--rin-text)] leading-5 truncate"
-    >
+  <div class="rin-field">
+    <label v-if="props.label" :for="props.id" class="rin-field-label">
       {{ props.label }}
     </label>
     <input
@@ -44,10 +40,10 @@ function handleInput(event: Event) {
       :required="props.required"
       :disabled="props.disabled"
       :autocomplete="props.autocomplete"
+      class="rin-input"
       @input="handleInput"
-      class="h-9 w-full rounded-[var(--rin-radius-md)] border border-[var(--rin-border)] bg-[var(--rin-surface)] px-3 text-sm text-[var(--rin-text)] placeholder:text-[var(--rin-text-muted)] focus:border-[var(--rin-accent)] focus:outline-none disabled:opacity-50"
     />
-    <p v-if="props.error" class="text-xs text-[var(--rin-danger)]">
+    <p v-if="props.error" class="rin-field-error">
       {{ props.error }}
     </p>
   </div>

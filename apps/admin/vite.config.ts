@@ -1,4 +1,3 @@
-import tailwindcss from "@tailwindcss/vite";
 import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vite";
 
@@ -7,7 +6,14 @@ const base = rawBase.endsWith("/") ? rawBase : `${rawBase}/`;
 
 export default defineConfig({
   base,
-  plugins: [vue(), tailwindcss()],
+  plugins: [vue()],
+  css: {
+    preprocessorOptions: {
+      less: {
+        math: "parens-division",
+      },
+    },
+  },
   server: {
     port: 4322,
     proxy: {

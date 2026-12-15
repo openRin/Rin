@@ -9,11 +9,15 @@ import {
 } from "@rin/contracts";
 import type { CompiledMarkdownResult } from "@rin/markdown/browser";
 import {
+  RinAlert,
   RinBadge,
   RinButton,
   RinCard,
   RinCheckbox,
+  RinColumn,
+  RinGrid,
   RinInput,
+  RinRow,
   RinSelect,
   type RinSelectOption,
 } from "@rin/ui";
@@ -320,26 +324,24 @@ async function translateCurrentEntry() {
 
 <template>
   <div>
-    <div v-if="loading" class="text-xs text-[var(--rin-text-muted)]">{{ t("common.loading") }}</div>
-    <div v-else class="space-y-5">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-2">
+    <div v-if="loading" class="admin-loading">{{ t("common.loading") }}</div>
+    <RinColumn v-else :gap="5">
+      <RinRow :gap="3" align="center" justify="between" wrap>
+        <RinRow :gap="2" align="center" wrap>
           <button
             v-for="tr in translations"
             :key="tr.locale"
             type="button"
-            :class="[
-              'px-3 py-1.5 rounded-[var(--rin-radius-md)] text-xs font-medium border flex items-center gap-1.5 cursor-pointer',
-              tr.locale === activeLocale
-                ? 'border-[var(--rin-accent)] bg-[var(--rin-surface)] text-[var(--rin-text)]'
-                : 'border-[var(--rin-border)] bg-[var(--rin-surface-muted)] text-[var(--rin-text-muted)]',
-            ]"
+            class="admin-locale-tab"
+            :data-active="tr.locale === activeLocale ? 'true' : undefined"
             @click="activeLocale = tr.locale"
           >
             <span>{{ LOCALE_LABELS[tr.locale] }}</span>
             <Trash2
               v-if="translations.length > 1"
-              class="w-3 h-3 opacity-60 hover:text-[var(--rin-danger)]"
+              width="12"
+              height="12"
+              style="opacity: 0.6;"
               @click.stop="removeTranslation(tr.locale)"
             />
           </button>
@@ -348,18 +350,19 @@ async function translateCurrentEntry() {
             v-for="loc in unusedLocales"
             :key="loc"
             type="button"
-            class="px-2.5 py-1.5 rounded-[var(--rin-radius-md)] border border-dashed border-[var(--rin-border)] text-xs text-[var(--rin-text-muted)] hover:text-[var(--rin-text)] flex items-center gap-1 cursor-pointer"
+            class="admin-locale-tab"
+            style="border-style: dashed;"
             @click="addTranslation(loc)"
           >
-            <Plus class="w-3 h-3" />
+            <Plus width="12" height="12" />
             <span>{{ LOCALE_LABELS[loc] }}</span>
           </button>
-        </div>
+        </RinRow>
 
-        <div class="flex flex-wrap items-center gap-2">
+        <RinRow :gap="2" align="center" wrap>
           <RinBadge :tone="status === 'published' ? 'success' : 'muted'">{{ statusBadgeLabel }}</RinBadge>
-          <div v-if="translateTargetOptions.length > 0" class="flex items-center gap-1.5">
-            <div class="w-32">
+          <RinRow v-if="translateTargetOptions.length > 0" :gap="2" align="center">
+            <div class="admin-select-target">
               <RinSelect
                 id="e-translate-target"
                 size="sm"
@@ -374,10 +377,10 @@ async function translateCurrentEntry() {
               :disabled="aiTranslating || saving"
               @click="translateCurrentEntry"
             >
-              <Languages class="w-3.5 h-3.5" />
+              <Languages width="14" height="14" />
               <span>{{ aiTranslating ? t("adminEditor.translating") : t("adminEditor.aiTranslate") }}</span>
             </RinButton>
-          </div>
+          </RinRow>
           <RinButton
             v-if="entryId"
             variant="secondary"
@@ -385,74 +388,73 @@ async function translateCurrentEntry() {
             :disabled="aiGenerating"
             @click="generateAiSummary"
           >
-            <Sparkles class="w-3.5 h-3.5" />
+            <Sparkles width="14" height="14" />
             <span>{{ aiGenerating ? t("adminEditor.summarizing") : t("adminEditor.aiSummary") }}</span>
           </RinButton>
           <RinButton variant="secondary" size="sm" :disabled="saving" @click="handleSave()">
-            <Save class="w-3.5 h-3.5" />
+            <Save width="14" height="14" />
             <span>{{ t("common.save") }}</span>
           </RinButton>
           <RinButton size="sm" :disabled="saving" @click="handleSave('published')">
             {{ t("adminEditor.publish") }}
           </RinButton>
-        </div>
-      </div>
+        </RinRow>
+      </RinRow>
 
-      <p v-if="errorMsg" class="rounded-[var(--rin-radius-md)] border border-[var(--rin-danger)]/30 bg-[var(--rin-danger)]/10 px-4 py-2 text-xs text-[var(--rin-danger)]">
-        {{ errorMsg }}
-      </p>
-      <p v-if="successMsg" class="rounded-[var(--rin-radius-md)] border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-600 dark:text-emerald-400">
-        {{ successMsg }}
-      </p>
+      <RinAlert v-if="errorMsg" tone="error">{{ errorMsg }}</RinAlert>
+      <RinAlert v-if="successMsg" tone="success">{{ successMsg }}</RinAlert>
 
-      <RinCard variant="elevated" padding="md" class="space-y-4">
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 items-end">
-          <RinInput id="e-slug" v-model="slug" :label="t('adminEditor.slug')" placeholder="my-first-post" />
-          <RinInput id="e-tags" v-model="tagsText" :label="t('adminEditor.tags')" :placeholder="t('adminEditor.tagsPlaceholder')" />
-          <RinSelect
-            id="e-type"
-            :model-value="type"
-            :label="t('common.type')"
-            :options="typeOptions"
-            @update:model-value="type = $event as EntryType"
-          />
-          <RinSelect
-            id="e-status"
-            :model-value="status"
-            :label="t('common.status')"
-            :options="statusOptions"
-            @update:model-value="status = $event as EntryStatus"
-          />
-        </div>
+      <RinCard variant="elevated" padding="md">
+        <RinColumn :gap="4">
+          <RinGrid :cols="4" :gap="4" style="align-items: end;">
+            <RinInput id="e-slug" v-model="slug" :label="t('adminEditor.slug')" placeholder="my-first-post" />
+            <RinInput id="e-tags" v-model="tagsText" :label="t('adminEditor.tags')" :placeholder="t('adminEditor.tagsPlaceholder')" />
+            <RinSelect
+              id="e-type"
+              :model-value="type"
+              :label="t('common.type')"
+              :options="typeOptions"
+              @update:model-value="type = $event as EntryType"
+            />
+            <RinSelect
+              id="e-status"
+              :model-value="status"
+              :label="t('common.status')"
+              :options="statusOptions"
+              @update:model-value="status = $event as EntryStatus"
+            />
+          </RinGrid>
 
-        <div class="flex flex-wrap items-end gap-4">
-          <RinInput id="e-cover" v-model="coverImage" :label="t('adminEditor.coverImage')" class="flex-1 min-w-56" />
-          <div class="flex items-center gap-5 h-9 shrink-0">
-            <RinCheckbox id="e-pinned" v-model="pinned" :label="t('adminEditor.pinned')" />
-            <RinCheckbox id="e-listed" v-model="listed" :label="t('adminEditor.listed')" />
-          </div>
-        </div>
+          <RinRow :gap="4" align="end" wrap>
+            <div style="flex: 1 1 14rem; min-width: 0;">
+              <RinInput id="e-cover" v-model="coverImage" :label="t('adminEditor.coverImage')" />
+            </div>
+            <RinRow :gap="5" align="center" style="height: 2.25rem; flex-shrink: 0;">
+              <RinCheckbox id="e-pinned" v-model="pinned" :label="t('adminEditor.pinned')" />
+              <RinCheckbox id="e-listed" v-model="listed" :label="t('adminEditor.listed')" />
+            </RinRow>
+          </RinRow>
+        </RinColumn>
       </RinCard>
 
       <template v-if="currentTranslation">
-        <RinCard variant="elevated" padding="md" class="space-y-4">
-          <RinInput
-            id="t-title"
-            v-model="currentTranslation.title"
-            :label="t('adminEditor.titleLabel', { locale: LOCALE_LABELS[currentTranslation.locale] })"
-            required
-          />
-          <RinInput
-            id="t-summary"
-            v-model="currentTranslation.summary"
-            :label="t('adminEditor.summaryLabel', { locale: LOCALE_LABELS[currentTranslation.locale] })"
-          />
-          <div
-            v-if="currentTranslation.aiSummary"
-            class="rounded-[var(--rin-radius-md)] border border-[var(--rin-border)] bg-[var(--rin-surface-muted)] p-3 text-xs"
-          >
-            <span class="font-semibold">{{ t("adminEditor.aiSummary") }}:</span> {{ currentTranslation.aiSummary }}
-          </div>
+        <RinCard variant="elevated" padding="md">
+          <RinColumn :gap="4">
+            <RinInput
+              id="t-title"
+              v-model="currentTranslation.title"
+              :label="t('adminEditor.titleLabel', { locale: LOCALE_LABELS[currentTranslation.locale] })"
+              required
+            />
+            <RinInput
+              id="t-summary"
+              v-model="currentTranslation.summary"
+              :label="t('adminEditor.summaryLabel', { locale: LOCALE_LABELS[currentTranslation.locale] })"
+            />
+            <RinAlert v-if="currentTranslation.aiSummary" tone="info">
+              <strong style="font-weight: 600;">{{ t("adminEditor.aiSummary") }}:</strong> {{ currentTranslation.aiSummary }}
+            </RinAlert>
+          </RinColumn>
         </RinCard>
 
         <MarkdownEditor
@@ -461,6 +463,6 @@ async function translateCurrentEntry() {
           @compiled="handleCompiled"
         />
       </template>
-    </div>
+    </RinColumn>
   </div>
 </template>
