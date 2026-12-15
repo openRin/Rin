@@ -223,12 +223,20 @@ async function startTranslation() {
     return;
   }
 
+  const sourceLocale = props.sourceLocale;
+  const sourceTitle = props.sourceTitle ?? "";
+  const sourceSummary = props.sourceSummary ?? "";
+  const sourceAiSummary = props.sourceAiSummary ?? "";
+  const sourceContentMd = props.sourceContentMd;
+  const blocksSnapshot = [...sourceBlocks.value];
+  const targets = [...selectedLocales.value];
+
   running.value = true;
   const pendingReview: ReviewItem[] = [];
   let appliedDirectCount = 0;
 
   try {
-    for (const targetLoc of selectedLocales.value) {
+    for (const targetLoc of targets) {
       currentProgress.value = LOCALE_LABELS[targetLoc];
       const existing = props.existingTargets[targetLoc];
       const isExisting = hasTargetContent(targetLoc) && existing;
@@ -236,14 +244,13 @@ async function startTranslation() {
 
       const res = await apiClient.aiTranslate({
         kind: props.kind,
-        sourceLocale: props.sourceLocale,
+        sourceLocale,
         targetLocale: targetLoc,
-        title: props.sourceTitle ?? "",
-        summary: props.sourceSummary ?? "",
-        aiSummary:
-          props.kind === "entry" && includeAiSummary.value ? (props.sourceAiSummary ?? "") : "",
-        contentMd: useBlockCall ? "" : props.sourceContentMd || props.sourceTitle || "",
-        blocks: useBlockCall ? pickedIndices.map((i) => sourceBlocks.value[i] ?? "") : undefined,
+        title: sourceTitle,
+        summary: sourceSummary,
+        aiSummary: props.kind === "entry" && includeAiSummary.value ? sourceAiSummary : "",
+        contentMd: useBlockCall ? "" : sourceContentMd || sourceTitle || "",
+        blocks: useBlockCall ? pickedIndices.map((i) => blocksSnapshot[i] ?? "") : undefined,
         instructions: instructions.value.trim(),
       });
 

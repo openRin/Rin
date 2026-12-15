@@ -97,11 +97,13 @@ async function load() {
   }
 }
 
-function addDraftLocale(loc: SupportedLocale) {
+function addDraftLocale(loc: SupportedLocale, activate = true) {
   if (!drafts.value.some((d) => d.locale === loc)) {
     drafts.value.push({ locale: loc, contentMd: "" });
   }
-  activeLocale.value = loc;
+  if (activate) {
+    activeLocale.value = loc;
+  }
 }
 
 function removeDraftLocale(loc: SupportedLocale) {
@@ -168,7 +170,7 @@ function openTranslateDialog() {
 }
 
 function applyTranslatedMoment(payload: TranslateApplyPayload) {
-  addDraftLocale(payload.locale);
+  addDraftLocale(payload.locale, false);
   const dest = drafts.value.find((d) => d.locale === payload.locale);
   if (dest) {
     dest.contentMd = payload.contentMd;

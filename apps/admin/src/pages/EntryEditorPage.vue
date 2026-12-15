@@ -239,7 +239,7 @@ onMounted(async () => {
   }
 });
 
-function addTranslation(loc: SupportedLocale) {
+function addTranslation(loc: SupportedLocale, activate = true) {
   if (!translations.some((tr) => tr.locale === loc)) {
     translations.push({
       locale: loc,
@@ -250,7 +250,9 @@ function addTranslation(loc: SupportedLocale) {
       compiled: null,
     });
   }
-  activeLocale.value = loc;
+  if (activate) {
+    activeLocale.value = loc;
+  }
 }
 
 function removeTranslation(loc: SupportedLocale) {
@@ -358,7 +360,7 @@ function openTranslateDialog() {
 }
 
 function applyTranslatedTarget(payload: TranslateApplyPayload) {
-  addTranslation(payload.locale);
+  addTranslation(payload.locale, false);
   const dest = translations.find((tr) => tr.locale === payload.locale);
   if (!dest) return;
   if (payload.title !== undefined) dest.title = payload.title;
