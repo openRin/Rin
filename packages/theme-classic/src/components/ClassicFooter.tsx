@@ -24,9 +24,19 @@ export function ClassicFooter({ site, labels }: Props) {
           </a>
         </span>
         <span aria-hidden="true">|</span>
-        <a href={rssHref}>RSS</a>
-        <a href={atomHref}>Atom</a>
-        <a href={jsonFeedHref}>JSON</a>
+        <details class="classic-rss-popover">
+          <summary class="classic-rss-trigger">RSS</summary>
+          <div class="classic-rss-card">
+            <p class="classic-rss-title">{labels.rssHeading}</p>
+            <Row gap={2} align="center">
+              <a href={rssHref}>RSS</a>
+              <span aria-hidden="true">|</span>
+              <a href={atomHref}>Atom</a>
+              <span aria-hidden="true">|</span>
+              <a href={jsonFeedHref}>JSON</a>
+            </Row>
+          </div>
+        </details>
         {site.embeddedAdminEnabled ? (
           <>
             <span aria-hidden="true">|</span>

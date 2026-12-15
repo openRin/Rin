@@ -89,6 +89,10 @@
   }
 }
 
+.rin-comments-wrap {
+  display: block;
+}
+
 .rin-comment-list,
 .rin-comment-replies {
   list-style: none;
@@ -110,13 +114,13 @@
 }
 
 .rin-comment-parent-link {
-  padding-left: 2.125rem;
+  padding-left: 2rem;
   font-size: 0.75rem;
   color: var(--rin-text-muted);
   text-decoration: none;
 
   &:hover {
-    color: var(--rin-accent);
+    color: var(--rin-text);
     text-decoration: underline;
   }
 }
@@ -158,27 +162,75 @@
 }
 
 .rin-comment-body {
-  padding-left: 2.125rem;
+  padding-left: 2rem;
   line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-word;
 }
 
-.rin-comment-reply-banner {
-  padding: 0.5rem 0.75rem;
-  border-radius: var(--rin-radius-sm);
-  border: 1px solid var(--rin-border);
-  background: var(--rin-surface);
-  font-size: 0.75rem;
+.rin-lightbox-dialog {
+  margin: auto;
+  border: 0;
+  padding: 0;
+  max-width: none;
+  max-height: none;
+  background: transparent;
+  outline: none;
+  cursor: zoom-out;
+
+  &::backdrop {
+    background: rgb(0 0 0 / 0.8);
+    backdrop-filter: blur(4px);
+  }
 }
 
-.rin-comment-cancel-reply {
-  text-decoration: underline;
-  color: var(--rin-text-muted);
+.rin-lightbox-frame {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  transform: scale(0.95);
+  opacity: 0;
+  transition:
+    transform var(--rin-motion-fast),
+    opacity var(--rin-motion-fast);
+
+  &[data-open="true"] {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.rin-lightbox-img {
+  max-height: 88vh;
+  max-width: 92vw;
+  border-radius: var(--rin-radius-lg);
+  box-shadow: var(--rin-shadow-lg);
+  object-fit: contain;
+  user-select: none;
+}
+
+.rin-lightbox-close {
+  position: absolute;
+  top: 1.5rem;
+  right: 1.5rem;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 9999px;
+  background: var(--rin-surface);
+  color: var(--rin-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.25rem;
+  line-height: 1;
+  box-shadow: var(--rin-shadow-sm);
   cursor: pointer;
+  transition: background-color var(--rin-motion-fast);
 
   &:hover {
-    color: var(--rin-text);
+    background: var(--rin-surface-muted);
   }
 }
 
@@ -189,4 +241,9 @@
 .rin-search-input-wrap {
   flex: 1 1 0%;
   min-width: 0;
+}
+
+.rin-friend-apply {
+  display: inline-flex;
+  align-items: center;
 }

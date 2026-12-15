@@ -11,7 +11,10 @@ export interface ClassicLabels {
   appearanceGroup: string;
   awayHeading: string;
   tocLabel: string;
+  rssHeading: string;
   postCount: (count: number) => string;
+  tagsCount: (count: number) => string;
+  momentsCount: (count: number) => string;
 }
 
 const LABELS: Record<SupportedLocale, ClassicLabels> = {
@@ -26,7 +29,10 @@ const LABELS: Record<SupportedLocale, ClassicLabels> = {
     appearanceGroup: "外观模式",
     awayHeading: "暂时离开",
     tocLabel: "文章目录",
+    rssHeading: "RSS 订阅",
     postCount: (count) => `共 ${count} 篇文章`,
+    tagsCount: (count) => `共 ${count} 个标签`,
+    momentsCount: (count) => `共 ${count} 条`,
   },
   "zh-TW": {
     articlesHeading: "文章",
@@ -39,7 +45,10 @@ const LABELS: Record<SupportedLocale, ClassicLabels> = {
     appearanceGroup: "外觀模式",
     awayHeading: "暫時離開",
     tocLabel: "文章目錄",
+    rssHeading: "RSS 訂閱",
     postCount: (count) => `共 ${count} 篇文章`,
+    tagsCount: (count) => `共 ${count} 個標籤`,
+    momentsCount: (count) => `共 ${count} 則`,
   },
   en: {
     articlesHeading: "Articles",
@@ -52,7 +61,10 @@ const LABELS: Record<SupportedLocale, ClassicLabels> = {
     appearanceGroup: "Appearance",
     awayHeading: "Temporarily away",
     tocLabel: "Contents",
+    rssHeading: "RSS Feed",
     postCount: (count) => `${count} posts`,
+    tagsCount: (count) => `${count} tags`,
+    momentsCount: (count) => `${count} moments`,
   },
   ja: {
     articlesHeading: "記事",
@@ -65,7 +77,10 @@ const LABELS: Record<SupportedLocale, ClassicLabels> = {
     appearanceGroup: "外観モード",
     awayHeading: "一時離脱中",
     tocLabel: "目次",
+    rssHeading: "RSS フィード",
     postCount: (count) => `${count} 件の記事`,
+    tagsCount: (count) => `${count} 件のタグ`,
+    momentsCount: (count) => `${count} 件`,
   },
 };
 

@@ -42,45 +42,53 @@ export function StaticComments({
   }
 
   return (
-    <Column as="section" id="comments" gap={5} data-rin-comments-root="">
-      <Row gap={3} align="center" justify="between" data-rin-comments-heading="">
-        <Row gap={2} align="center">
-          <Icon icon={MessageSquare} size={16} />
-          <Text as="h2" size="md" weight="semibold">
-            {t("comments.title")} (<span data-rin-comments-count="">{comments.length}</span>)
-          </Text>
+    <div class="rin-comments-wrap">
+      <Column as="section" id="comments" gap={4} data-rin-comments-root="">
+        <Row gap={3} align="center" justify="between" data-rin-comments-heading="">
+          <Row gap={2} align="center">
+            <Icon icon={MessageSquare} size={16} />
+            <Text as="h2" size="md" weight="semibold">
+              {t("comments.title")} (<span data-rin-comments-count="">{comments.length}</span>)
+            </Text>
+          </Row>
+          <button
+            type="button"
+            class="rin-button"
+            data-variant="secondary"
+            data-size="sm"
+            data-rin-new-comment=""
+          >
+            <Icon icon={PenLine} size={14} />
+            <span>{t("comments.write")}</span>
+          </button>
         </Row>
-        <button type="button" class="rin-btn rin-btn-secondary rin-btn-sm" data-rin-new-comment="">
-          <Icon icon={PenLine} size={14} />
-          <span>{t("comments.write")}</span>
-        </button>
-      </Row>
+
+        {roots.length === 0 ? (
+          <Text as="p" size="xs" tone="muted" data-rin-comments-empty="">
+            {t("comments.empty")}
+          </Text>
+        ) : (
+          <Column as="ol" gap={4} data-rin-static-comments="" class="rin-comment-list">
+            {roots.map((comment) => (
+              <CommentThread
+                key={comment.id}
+                comment={comment}
+                byId={byId}
+                childrenByParent={childrenByParent}
+                depth={0}
+                t={t}
+                visitedIds={new Set<number>()}
+              />
+            ))}
+          </Column>
+        )}
+      </Column>
 
       {renderIsland({
         name: "Comments",
         hydrate: "visible",
         props: { entryId, locale, turnstileSiteKey: turnstileSiteKey ?? "" },
       })}
-
-      {roots.length === 0 ? (
-        <Text as="p" size="xs" tone="muted" data-rin-comments-empty="">
-          {t("comments.empty")}
-        </Text>
-      ) : (
-        <Column as="ol" gap={4} data-rin-static-comments="" class="rin-comment-list">
-          {roots.map((comment) => (
-            <CommentThread
-              key={comment.id}
-              comment={comment}
-              byId={byId}
-              childrenByParent={childrenByParent}
-              depth={0}
-              t={t}
-              visitedIds={new Set<number>()}
-            />
-          ))}
-        </Column>
-      )}
-    </Column>
+    </div>
   );
 }

@@ -20,7 +20,7 @@ export function CommentThread({ comment, byId, childrenByParent, depth, t, visit
   const parentComment = comment.parentId !== null ? byId.get(comment.parentId) : undefined;
   const website = comment.authorWebsite;
   const replyListClass =
-    depth >= 3 ? "rin-comment-replies rin-comment-replies-flat" : "rin-comment-replies";
+    depth >= 1 ? "rin-comment-replies rin-comment-replies-flat" : "rin-comment-replies";
 
   return (
     <li id={`comment-${comment.id}`} data-rin-comment-item="" class="rin-comment-item">
@@ -76,9 +76,9 @@ export function CommentThread({ comment, byId, childrenByParent, depth, t, visit
             </Row>
           </Row>
 
-          {parentComment && (
+          {depth >= 2 && parentComment && (
             <a href={`#comment-${parentComment.id}`} class="rin-comment-parent-link">
-              {t("comments.replyingTo", { name: parentComment.authorName })}
+              {t("comments.repliedTo", { name: parentComment.authorName })}
             </a>
           )}
 

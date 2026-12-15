@@ -114,6 +114,17 @@ const BODY_ENHANCE_SCRIPT = `(() => {
     });
   });
 
+  document.addEventListener("click", (ev) => {
+    document.querySelectorAll(".classic-rss-popover[open]").forEach((el) => {
+      if (!el.contains(ev.target)) el.removeAttribute("open");
+    });
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") {
+      document.querySelectorAll(".classic-rss-popover[open]").forEach((el) => el.removeAttribute("open"));
+    }
+  });
+
   const desktopToc = document.querySelector(".classic-desktop-toc");
   if (desktopToc && "IntersectionObserver" in window) {
     const links = Array.from(desktopToc.querySelectorAll("a[href^='#']"));

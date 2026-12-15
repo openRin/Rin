@@ -23,10 +23,6 @@ async function recordVisit(el: HTMLElement) {
 function addCopyButtons(marker: HTMLElement) {
   const copyLabel = marker.dataset.copyLabel || marker.dataset.rinCopyLabel || "Copy";
   const copiedLabel = marker.dataset.copiedLabel || marker.dataset.rinCopiedLabel || "Copied";
-  const baseClass =
-    "rin-copy-btn absolute top-2.5 right-2.5 px-2.5 py-1 text-[11px] font-sans font-medium rounded-md border border-[var(--rin-border)] bg-[var(--rin-surface)]/85 backdrop-blur-xs text-[var(--rin-text-muted)] shadow-xs opacity-80 hover:opacity-100 hover:text-[var(--rin-text)] transition-all cursor-pointer";
-  const copiedClass =
-    "rin-copy-btn absolute top-2.5 right-2.5 px-2.5 py-1 text-[11px] font-sans font-medium rounded-md border border-emerald-500/40 bg-[var(--rin-surface)] text-emerald-600 dark:text-emerald-400 shadow-xs transition-all cursor-pointer";
 
   for (const pre of document.querySelectorAll<HTMLElement>(".rin-prose pre")) {
     if (pre.dataset.rinEnhanced === "1") continue;
@@ -36,15 +32,15 @@ function addCopyButtons(marker: HTMLElement) {
     button.type = "button";
     button.textContent = copyLabel;
     button.setAttribute("aria-label", copyLabel);
-    button.className = baseClass;
+    button.className = "rin-copy-btn";
     button.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(text);
         button.textContent = copiedLabel;
-        button.className = copiedClass;
+        button.dataset.copied = "true";
         setTimeout(() => {
           button.textContent = copyLabel;
-          button.className = baseClass;
+          delete button.dataset.copied;
         }, 1500);
       } catch {
         // Clipboard access may be blocked.
@@ -63,23 +59,20 @@ function addLightbox() {
     img.addEventListener("click", (event) => {
       event.preventDefault();
       const dialog = document.createElement("dialog");
-      dialog.className =
-        "m-auto border-0 p-0 max-w-none max-h-none bg-transparent outline-none cursor-zoom-out backdrop:bg-black/80 backdrop:backdrop-blur-sm";
+      dialog.className = "rin-lightbox-dialog";
 
       const frame = document.createElement("div");
-      frame.className =
-        "relative flex items-center justify-center p-4 transition-transform duration-200 scale-95 opacity-0";
+      frame.className = "rin-lightbox-frame";
 
       const zoom = new Image();
       zoom.src = img.currentSrc || img.src;
       zoom.alt = img.alt;
-      zoom.className = "max-h-[88vh] max-w-[92vw] rounded-xl shadow-2xl object-contain select-none";
+      zoom.className = "rin-lightbox-img";
 
       const closeBtn = document.createElement("button");
       closeBtn.type = "button";
       closeBtn.setAttribute("aria-label", "Close");
-      closeBtn.className =
-        "absolute top-6 right-6 h-11 w-11 rounded-full bg-[var(--rin-surface)] text-[var(--rin-text)] hover:bg-[var(--rin-surface-muted)] flex items-center justify-center text-lg leading-none shadow-md transition-colors cursor-pointer";
+      closeBtn.className = "rin-lightbox-close";
       closeBtn.textContent = "×";
       closeBtn.addEventListener("click", (ev) => {
         ev.stopPropagation();
@@ -93,8 +86,7 @@ function addLightbox() {
       document.body.append(dialog);
       dialog.showModal();
       requestAnimationFrame(() => {
-        frame.classList.remove("scale-95", "opacity-0");
-        frame.classList.add("scale-100", "opacity-100");
+        frame.dataset.open = "true";
       });
     });
   }
