@@ -1,0 +1,38 @@
+---
+import { buildLocalizedPath } from "@rin/i18n";
+import type { NotFoundPageViewModel } from "@rin/theme-sdk";
+import { getShiueLabels } from "../labels.ts";
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+interface Props {
+  model: NotFoundPageViewModel;
+}
+
+const { model } = Astro.props;
+const { site } = model;
+const labels = getShiueLabels(site.locale);
+---
+
+<BaseLayout site={site} title={site.t("entry.notFoundTitle")}>
+  <slot name="header-actions" slot="header-actions" />
+
+  <div class="shiue-not-found">
+    <p class="shiue-error-code" aria-hidden="true">404</p>
+    <h1>{site.t("entry.notFoundTitle")}</h1>
+    <div class="shiue-not-found-actions">
+      <a class="shiue-pill-button" href={buildLocalizedPath("/", site.locale, site.defaultLocale)}>
+        {site.t("entry.backHome")}
+      </a>
+      {
+        site.modules.search ? (
+          <a
+            class="shiue-not-found-search"
+            href={buildLocalizedPath("/search", site.locale, site.defaultLocale)}
+          >
+            {labels.searchLink}
+          </a>
+        ) : null
+      }
+    </div>
+  </div>
+</BaseLayout>

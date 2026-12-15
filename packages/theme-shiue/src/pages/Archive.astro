@@ -1,0 +1,49 @@
+---
+import { buildLocalizedPath } from "@rin/i18n";
+import type { ArchivePageViewModel } from "@rin/theme-sdk";
+import { RinEmptyState } from "@rin/ui";
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+interface Props {
+  model: ArchivePageViewModel;
+}
+
+const { model } = Astro.props;
+const { site, groups } = model;
+---
+
+<BaseLayout site={site} title={site.t("archive.title")} description={site.t("archive.subtitle")}>
+  <slot name="header-actions" slot="header-actions" />
+
+  <header class="shiue-page-heading">
+    <h1>{site.t("archive.title")}</h1>
+    <p>{site.t("archive.subtitle")}</p>
+  </header>
+
+  {
+    groups.length === 0 ? (
+      <RinEmptyState title={site.t("archive.empty")} />
+    ) : (
+      groups.map((group) => (
+        <section class="shiue-timeline-year" id={`year-${group.year}`}>
+          <h2>
+            {group.year}
+            <span>{site.t("archive.postCount", { count: group.entries.length })}</span>
+          </h2>
+          <ul>
+            {group.entries.map((entry) => {
+              const dateText = (entry.publishedAt ?? entry.updatedAt).slice(5, 10).replace("-", "/");
+              const href = buildLocalizedPath(`/post/${entry.slug}`, site.locale, site.defaultLocale);
+              return (
+                <li>
+                  <time datetime={entry.publishedAt ?? entry.updatedAt}>{dateText}</time>
+                  <a href={href}>{entry.title}</a>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))
+    )
+  }
+</BaseLayout>

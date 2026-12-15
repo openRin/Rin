@@ -1,0 +1,27 @@
+---
+import type { SearchPageViewModel } from "@rin/theme-sdk";
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+interface Props {
+  model: SearchPageViewModel;
+}
+
+const { model } = Astro.props;
+const { site } = model;
+---
+
+<BaseLayout
+  site={site}
+  title={site.t("search.title")}
+  description={site.t("search.subtitle")}
+  isFeed={true}
+>
+  <slot name="header-actions" slot="header-actions" />
+
+  <header class="shiue-page-heading">
+    <h1>{site.t("search.title")}</h1>
+    <p>{site.t("search.subtitle")}</p>
+  </header>
+
+  <slot name="search-island" />
+</BaseLayout>

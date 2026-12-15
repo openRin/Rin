@@ -4,4 +4,5 @@
 @source "../../../../packages/ui/src";
 @source "../../../../packages/theme-next/src";
 @source "../../../../packages/theme-classic/src";
+@source "../../../../packages/theme-shiue/src";
 @source "../islands";

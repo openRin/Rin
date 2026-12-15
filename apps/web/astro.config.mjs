@@ -17,6 +17,7 @@ export default defineConfig({
         "@rin/ui",
         "@rin/theme-next",
         "@rin/theme-classic",
+        "@rin/theme-shiue",
         "@rin/theme-sdk",
         "@rin/core",
         "@rin/server",

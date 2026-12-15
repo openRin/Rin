@@ -1,0 +1,46 @@
+---
+import { buildLocalizedPath } from "@rin/i18n";
+import type { TagDetailPageViewModel } from "@rin/theme-sdk";
+import { RinEmptyState } from "@rin/ui";
+import PostCard from "../components/PostCard.astro";
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+interface Props {
+  model: TagDetailPageViewModel;
+}
+
+const { model } = Astro.props;
+const { site, tagName, entries } = model;
+const title = `# ${tagName}`;
+const enableMasonry = site.themeSettings.enableMasonry !== false;
+---
+
+<BaseLayout site={site} title={site.t("tags.detailTitle", { tag: tagName })} isFeed={true}>
+  <slot name="header-actions" slot="header-actions" />
+
+  <header class="shiue-page-heading shiue-page-heading--split">
+    <h1>
+      <span class="shiue-heading-hash">#</span> {tagName}
+    </h1>
+    <p>{site.t("archive.postCount", { count: entries.length })}</p>
+    <a href={buildLocalizedPath("/tags", site.locale, site.defaultLocale)}>
+      {site.t("tags.title")} →
+    </a>
+  </header>
+
+  {
+    entries.length === 0 ? (
+      <RinEmptyState title={site.t("tags.emptyDetail")} />
+    ) : (
+      <div
+        class="shiue-article-list"
+        data-shiue-masonry={enableMasonry ? "" : undefined}
+        aria-label={title}
+      >
+        {entries.map((entry, idx) => (
+          <PostCard entry={entry} site={site} eager={idx === 0 && Boolean(entry.coverImage)} />
+        ))}
+      </div>
+    )
+  }
+</BaseLayout>
