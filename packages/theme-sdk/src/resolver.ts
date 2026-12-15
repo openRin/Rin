@@ -5,8 +5,9 @@ import {
   type ThemeMetadata,
   type ThemeSettingsSchema,
   type ThemeSettingValues,
-} from "@rin/contracts";
-import { buildLocalizedPath, type TranslateFn } from "@rin/i18n";
+} from "@rin/contracts/lite";
+import type { TranslateFn } from "@rin/i18n/async";
+import { buildLocalizedPath } from "@rin/i18n/routing";
 import type { RinTheme, ThemeLocaleLink, ThemeNavItem } from "./types.ts";
 
 export function resolveActiveTheme<TTheme extends ThemeMetadata>(

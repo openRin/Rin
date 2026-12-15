@@ -1,5 +1,5 @@
-import type { PublicSiteConfig } from "@rin/contracts";
-import { type ContentDataProvider, SETTING_KEYS } from "@rin/core";
+import type { PublicSiteConfig } from "@rin/contracts/lite";
+import { fetchSiteContextFast, SETTING_KEYS } from "@rin/core/fast-reader";
 
 export interface CacheMetaSnapshot {
   initialized: boolean;
@@ -19,14 +19,34 @@ let invalidationVersion = 0;
 let metaSlot: CacheSlot<CacheMetaSnapshot> | null = null;
 let siteSlot: CacheSlot<PublicSiteConfig> | null = null;
 let metaInFlight: Promise<CacheMetaSnapshot> | null = null;
-let siteInFlight: Promise<PublicSiteConfig> | null = null;
+
+export function captureCacheVersion(): number {
+  return invalidationVersion;
+}
 
 export function invalidateIsolateCaches(): void {
   invalidationVersion += 1;
   metaSlot = null;
   siteSlot = null;
   metaInFlight = null;
-  siteInFlight = null;
+}
+
+export function getFreshWarmSite(): PublicSiteConfig | null {
+  const slot = siteSlot;
+  if (!slot) return null;
+  const age = Date.now() - slot.fetchedAt;
+  const freshLimit = slot.value.initialized ? FRESH_INITIALIZED_MS : FRESH_UNINITIALIZED_MS;
+  return age < freshLimit ? slot.value : null;
+}
+
+export function setWarmSite(site: PublicSiteConfig, startVersion: number): void {
+  if (startVersion !== invalidationVersion) return;
+  const now = Date.now();
+  siteSlot = { value: site, fetchedAt: now };
+  metaSlot = {
+    value: { initialized: site.initialized, cacheEpoch: site.cacheEpoch },
+    fetchedAt: now,
+  };
 }
 
 async function queryCacheMeta(db: D1Database): Promise<CacheMetaSnapshot> {
@@ -55,9 +75,7 @@ async function queryCacheMeta(db: D1Database): Promise<CacheMetaSnapshot> {
 }
 
 function refreshMeta(db: D1Database): Promise<CacheMetaSnapshot> {
-  if (metaInFlight) {
-    return metaInFlight;
-  }
+  if (metaInFlight) return metaInFlight;
   const startVersion = invalidationVersion;
   const promise = queryCacheMeta(db)
     .then((value) => {
@@ -67,9 +85,7 @@ function refreshMeta(db: D1Database): Promise<CacheMetaSnapshot> {
       return value;
     })
     .finally(() => {
-      if (metaInFlight === promise) {
-        metaInFlight = null;
-      }
+      if (metaInFlight === promise) metaInFlight = null;
     });
   metaInFlight = promise;
   return promise;
@@ -83,9 +99,7 @@ export async function getCachedMeta(
   if (slot) {
     const age = Date.now() - slot.fetchedAt;
     const freshLimit = slot.value.initialized ? FRESH_INITIALIZED_MS : FRESH_UNINITIALIZED_MS;
-    if (age < freshLimit) {
-      return slot.value;
-    }
+    if (age < freshLimit) return slot.value;
     if (slot.value.initialized && age < STALE_TTL_MS && waitUntil) {
       waitUntil(refreshMeta(db));
       return slot.value;
@@ -94,43 +108,11 @@ export async function getCachedMeta(
   return refreshMeta(db);
 }
 
-function refreshSiteContext(provider: ContentDataProvider): Promise<PublicSiteConfig> {
-  if (siteInFlight) {
-    return siteInFlight;
-  }
-  const startVersion = invalidationVersion;
-  const promise = provider
-    .getSiteContext()
-    .then((value) => {
-      if (startVersion === invalidationVersion) {
-        siteSlot = { value, fetchedAt: Date.now() };
-      }
-      return value;
-    })
-    .finally(() => {
-      if (siteInFlight === promise) {
-        siteInFlight = null;
-      }
-    });
-  siteInFlight = promise;
-  return promise;
-}
-
-export async function getCachedSiteContext(
-  provider: ContentDataProvider,
-  waitUntil?: (promise: Promise<unknown>) => void,
-): Promise<PublicSiteConfig> {
-  const slot = siteSlot;
-  if (slot) {
-    const age = Date.now() - slot.fetchedAt;
-    const freshLimit = slot.value.initialized ? FRESH_INITIALIZED_MS : FRESH_UNINITIALIZED_MS;
-    if (age < freshLimit) {
-      return slot.value;
-    }
-    if (slot.value.initialized && age < STALE_TTL_MS && waitUntil) {
-      waitUntil(refreshSiteContext(provider));
-      return slot.value;
-    }
-  }
-  return refreshSiteContext(provider);
+export async function getCachedSiteContextFast(db: D1Database): Promise<PublicSiteConfig> {
+  const warm = getFreshWarmSite();
+  if (warm) return warm;
+  const version = captureCacheVersion();
+  const site = await fetchSiteContextFast(db);
+  setWarmSite(site, version);
+  return site;
 }

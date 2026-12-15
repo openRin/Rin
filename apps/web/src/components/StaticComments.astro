@@ -1,6 +1,6 @@
 ---
-import type { CommentDTO, SupportedLocale } from "@rin/contracts";
-import type { TranslateFn } from "@rin/i18n";
+import type { CommentDTO, SupportedLocale } from "@rin/contracts/lite";
+import type { TranslateFn } from "@rin/i18n/async";
 import CommentsIsland from "../islands/CommentsIsland.vue";
 import CommentThread from "./CommentThread.astro";
 
@@ -51,7 +51,7 @@ const topLevel = childrenByParent.get(0) ?? [];
     </h2>
   </div>
 
-  <CommentsIsland client:visible entryId={entryId} locale={locale} />
+  <CommentsIsland client:only="vue" entryId={entryId} locale={locale} />
 
   {
     topLevel.length === 0 ? (

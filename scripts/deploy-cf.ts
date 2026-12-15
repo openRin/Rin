@@ -131,6 +131,37 @@ function extractDeployedUrl(wranglerOutput: string, workerName: string): string 
   return generic?.[0] ?? null;
 }
 
+async function ensureD1ReadReplication(dbId: string): Promise<void> {
+  const token = process.env.CLOUDFLARE_API_TOKEN?.trim();
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
+  if (!token || !accountId) {
+    return;
+  }
+  try {
+    const res = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${dbId}`,
+      {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ read_replication: { mode: "auto" } }),
+      },
+    );
+    if (res.ok) {
+      console.log(`Enabled D1 global read replication (mode=auto) for "${dbId}".`);
+    } else {
+      const detail = await res.text().catch(() => "");
+      console.warn(
+        `Skipped D1 read replication setup (HTTP ${res.status}): ${detail.slice(0, 200)}`,
+      );
+    }
+  } catch (err) {
+    console.warn("Skipped D1 read replication setup due to network error:", err);
+  }
+}
+
 async function main() {
   const root = process.cwd();
   const workerName = process.env.WORKER_NAME?.trim() || "rin-next";
@@ -147,6 +178,7 @@ async function main() {
   }
 
   const dbId = await ensureD1Database(root, dbName);
+  await ensureD1ReadReplication(dbId);
   const wranglerPath = resolve(root, "apps/web/wrangler.jsonc");
   const originalJsonc = readFileSync(wranglerPath, "utf8");
 

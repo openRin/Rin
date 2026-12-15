@@ -72,7 +72,7 @@ class MockD1PreparedStatement {
 }
 
 export function createSqliteD1Mock(db: Database): D1Database {
-  return {
+  const base = {
     prepare(query: string) {
       return new MockD1PreparedStatement(db, query);
     },
@@ -87,8 +87,16 @@ export function createSqliteD1Mock(db: Database): D1Database {
       db.exec(query);
       return { count: 1, duration: 0 };
     },
+    withSession(_constraintOrBookmark?: string) {
+      return {
+        prepare: base.prepare,
+        batch: base.batch,
+        getBookmark: () => "mock-bookmark",
+      };
+    },
     async dump() {
       return new ArrayBuffer(0);
     },
-  } as unknown as D1Database;
+  };
+  return base as unknown as D1Database;
 }

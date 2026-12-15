@@ -1,8 +1,9 @@
 ---
-import { LOCALE_LABELS } from "@rin/contracts";
-import { buildLocalizedPath } from "@rin/i18n";
+import { LOCALE_LABELS } from "@rin/contracts/lite";
+import { buildLocalizedPath } from "@rin/i18n/routing";
 import type { EntryPageViewModel } from "@rin/theme-sdk";
-import { RinBadge, RinCard } from "@rin/ui";
+import RinBadge from "@rin/ui/astro/RinBadge.astro";
+import RinCard from "@rin/ui/astro/RinCard.astro";
 import BaseLayout from "../layouts/BaseLayout.astro";
 
 interface Props {

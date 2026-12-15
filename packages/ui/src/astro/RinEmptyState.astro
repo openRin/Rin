@@ -1,0 +1,21 @@
+---
+export interface Props {
+  title: string;
+  description?: string;
+}
+
+const { title, description } = Astro.props;
+const hasAction = Astro.slots.has("action");
+---
+
+<div class="flex flex-col items-center justify-center rounded-[var(--rin-radius-lg)] border border-dashed border-[var(--rin-border)] px-6 py-12 text-center">
+  <h3 class="text-sm font-medium text-[var(--rin-text)]">{title}</h3>
+  {description ? <p class="mt-1.5 max-w-md text-xs text-[var(--rin-text-muted)]">{description}</p> : null}
+  {
+    hasAction ? (
+      <div class="mt-4">
+        <slot name="action" />
+      </div>
+    ) : null
+  }
+</div>

@@ -1,35 +1,26 @@
-import { cf } from "@astrojs/cloudflare/hono";
-import { buildEdgeCacheKey } from "@rin/core";
-import {
-  createApiApp,
-  createPublicMetaApp,
-  handleQueue,
-  handleScheduled,
-  type RinEnv,
-} from "@rin/server";
-import { toThemeMetadata } from "@rin/theme-sdk";
-import { middleware, pages } from "astro/hono";
-import { Hono } from "hono";
-import { REGISTERED_THEMES } from "../rin.config.ts";
-import { getCachedMeta, invalidateIsolateCaches } from "./lib/isolate-cache.ts";
+import type { RinEnv } from "@rin/server";
+import { buildServedCacheResponse, matchEdgePage, storeEdgePage } from "./lib/edge-cache.ts";
 
-const app = new Hono<{ Bindings: RinEnv }>();
+const STATIC_EXT_RE =
+  /\.(css|js|mjs|ico|png|jpe?g|webp|avif|gif|svg|woff2?|ttf|map|txt|xml|json)$/i;
+const LOCALIZED_FEED_RE = /^\/[a-z]{2}(?:-[a-z]{2})?\/(?:rss\.xml|atom\.xml|feed\.json)$/i;
+const META_EXACT_PATHS = new Set([
+  "/robots.txt",
+  "/sitemap.xml",
+  "/rss.xml",
+  "/atom.xml",
+  "/feed.json",
+]);
 
-const apiApp = createApiApp({
-  themes: REGISTERED_THEMES.map(toThemeMetadata),
-});
-const metaApp = createPublicMetaApp();
-
-app.use("/api/*", async (c, next) => {
-  await next();
-  const method = c.req.method;
-  if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
-    invalidateIsolateCaches();
-  }
-});
-
-app.route("/api", apiApp);
-app.route("/", metaApp);
+function withImmutableHeader(response: Response): Response {
+  const headers = new Headers(response.headers);
+  headers.set("Cache-Control", "public, max-age=31536000, immutable");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
 
 async function serveEmbeddedAdmin(request: Request, env: RinEnv): Promise<Response> {
   if (env.RIN_DISABLE_EMBEDDED_ADMIN === "true" || !env.ASSETS) {
@@ -44,13 +35,7 @@ async function serveEmbeddedAdmin(request: Request, env: RinEnv): Promise<Respon
   const directAsset = await env.ASSETS.fetch(request);
   if (directAsset.status !== 404) {
     if (url.pathname.startsWith("/admin/assets/") || url.pathname === "/admin/favicon.svg") {
-      const headers = new Headers(directAsset.headers);
-      headers.set("Cache-Control", "public, max-age=31536000, immutable");
-      return new Response(directAsset.body, {
-        status: directAsset.status,
-        statusText: directAsset.statusText,
-        headers,
-      });
+      return withImmutableHeader(directAsset);
     }
     return directAsset;
   }
@@ -67,63 +52,14 @@ async function serveEmbeddedAdmin(request: Request, env: RinEnv): Promise<Respon
   return new Response("Not Found", { status: 404 });
 }
 
-app.all("/admin", (c) => serveEmbeddedAdmin(c.req.raw, c.env));
-app.all("/admin/*", (c) => serveEmbeddedAdmin(c.req.raw, c.env));
-
-const STATIC_EXT_RE =
-  /\.(css|js|mjs|ico|png|jpe?g|webp|avif|gif|svg|woff2?|ttf|map|txt|xml|json)$/i;
-
-function getDefaultEdgeCache(): Cache | null {
-  if (typeof caches !== "undefined" && "default" in caches) {
-    return (caches as unknown as { default: Cache }).default;
-  }
-  return null;
-}
-
-app.use("*", async (c, next) => {
-  const req = c.req.raw;
-  if (req.method !== "GET") {
-    return next();
-  }
-
-  const url = new URL(req.url);
-  if (url.pathname.startsWith("/_astro/") || STATIC_EXT_RE.test(url.pathname)) {
-    return next();
-  }
-
-  const edgeCache = getDefaultEdgeCache();
-  if (!edgeCache) {
-    return next();
-  }
-
-  let waitUntilFn: ((p: Promise<unknown>) => void) | undefined;
-  try {
-    const ctx = c.executionCtx;
-    waitUntilFn = (p) => ctx.waitUntil(p);
-  } catch {
-    waitUntilFn = undefined;
-  }
-
-  const { initialized, cacheEpoch } = await getCachedMeta(c.env.DB, waitUntilFn);
-  if (!initialized) {
-    return next();
-  }
-
-  const cacheKey = buildEdgeCacheKey(req.url, cacheEpoch);
-  const cached = await edgeCache.match(cacheKey);
-  if (cached) {
-    const hitHeaders = new Headers(cached.headers);
-    hitHeaders.set("X-Rin-Cache", "HIT");
-    return new Response(cached.body, {
-      status: cached.status,
-      statusText: cached.statusText,
-      headers: hitHeaders,
-    });
-  }
-
-  await next();
-
-  const res = c.res;
+async function renderAndStoreHtml(
+  request: Request,
+  env: RinEnv,
+  ctx: ExecutionContext | undefined,
+  waitUntilFn: ((p: Promise<unknown>) => void) | undefined,
+): Promise<Response> {
+  const { handleSsrRequest } = await import("./handlers/ssr.ts");
+  const res = await handleSsrRequest(request, env, ctx);
   const contentType = res.headers.get("content-type") ?? "";
   const cacheControl = res.headers.get("cache-control") ?? "";
   if (
@@ -131,27 +67,87 @@ app.use("*", async (c, next) => {
     contentType.includes("text/html") &&
     !cacheControl.includes("no-store")
   ) {
-    const missHeaders = new Headers(res.headers);
-    missHeaders.set("X-Rin-Cache", "MISS");
-    const responseToServe = new Response(res.body, {
-      status: res.status,
-      statusText: res.statusText,
-      headers: missHeaders,
-    });
-    const toCache = responseToServe.clone();
-    if (waitUntilFn) {
-      waitUntilFn(edgeCache.put(cacheKey, toCache));
-    }
-    c.res = responseToServe;
+    return storeEdgePage(request.url, res, waitUntilFn);
   }
-});
-
-app.use(cf());
-app.use(middleware());
-app.use(pages());
+  return res;
+}
 
 export default {
-  fetch: app.fetch,
-  scheduled: handleScheduled,
-  queue: handleQueue,
+  async fetch(request: Request, env: RinEnv, ctx?: ExecutionContext): Promise<Response> {
+    const url = new URL(request.url);
+    const { pathname } = url;
+
+    if (pathname === "/__rin_meta" || pathname.startsWith("/__rin_meta/")) {
+      return new Response("Not Found", { status: 404 });
+    }
+
+    if (pathname === "/admin" || pathname.startsWith("/admin/")) {
+      return serveEmbeddedAdmin(request, env);
+    }
+
+    if (pathname === "/api" || pathname.startsWith("/api/")) {
+      const { handleApiRequest } = await import("./handlers/api.ts");
+      return handleApiRequest(request, env, ctx);
+    }
+
+    if (
+      META_EXACT_PATHS.has(pathname) ||
+      pathname.startsWith("/blob/") ||
+      LOCALIZED_FEED_RE.test(pathname)
+    ) {
+      const { handleMetaRequest } = await import("./handlers/meta.ts");
+      return handleMetaRequest(request, env, ctx);
+    }
+
+    if (pathname.startsWith("/_astro/") || STATIC_EXT_RE.test(pathname)) {
+      if (env.ASSETS) {
+        const asset = await env.ASSETS.fetch(request);
+        if (asset.status !== 404) {
+          if (
+            pathname.startsWith("/_astro/") ||
+            pathname === "/favicon.svg" ||
+            pathname === "/favicon.ico"
+          ) {
+            return withImmutableHeader(asset);
+          }
+          return asset;
+        }
+      }
+      if (pathname === "/favicon.ico") {
+        const { handleMetaRequest } = await import("./handlers/meta.ts");
+        return handleMetaRequest(request, env, ctx);
+      }
+      return new Response("Not Found", { status: 404 });
+    }
+
+    const waitUntilFn =
+      ctx && typeof ctx.waitUntil === "function"
+        ? (p: Promise<unknown>) => ctx.waitUntil(p)
+        : undefined;
+
+    if (request.method === "GET") {
+      const hit = await matchEdgePage(request.url);
+      if (hit?.fresh) {
+        return buildServedCacheResponse(hit.response, "HIT");
+      }
+      if (hit && !hit.fresh) {
+        waitUntilFn?.(renderAndStoreHtml(request, env, ctx, waitUntilFn));
+        return buildServedCacheResponse(hit.response, "STALE");
+      }
+      return renderAndStoreHtml(request, env, ctx, waitUntilFn);
+    }
+
+    const { handleSsrRequest } = await import("./handlers/ssr.ts");
+    return handleSsrRequest(request, env, ctx);
+  },
+
+  async scheduled(controller: ScheduledController, env: RinEnv, ctx: ExecutionContext) {
+    const { handleScheduled } = await import("./handlers/background.ts");
+    return handleScheduled(controller, env, ctx);
+  },
+
+  async queue(batch: MessageBatch<unknown>, env: RinEnv, ctx: ExecutionContext) {
+    const { handleQueue } = await import("./handlers/background.ts");
+    return handleQueue(batch, env, ctx);
+  },
 } satisfies ExportedHandler<RinEnv>;

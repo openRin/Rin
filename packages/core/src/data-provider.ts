@@ -187,7 +187,17 @@ export class DirectDataProvider implements ContentDataProvider {
     const authorIds = [...new Set(entryRows.map((row) => row.authorId))];
 
     const [translationRows, authorRows, tagJoinRows] = await Promise.all([
-      this.db.select().from(entryTranslations).where(inArray(entryTranslations.entryId, entryIds)),
+      this.db
+        .select({
+          entryId: entryTranslations.entryId,
+          locale: entryTranslations.locale,
+          title: entryTranslations.title,
+          summary: entryTranslations.summary,
+          aiSummary: entryTranslations.aiSummary,
+          plainText: entryTranslations.plainText,
+        })
+        .from(entryTranslations)
+        .where(inArray(entryTranslations.entryId, entryIds)),
       this.db
         .select({
           id: users.id,
@@ -209,7 +219,17 @@ export class DirectDataProvider implements ContentDataProvider {
         .where(inArray(entryTags.entryId, entryIds)),
     ]);
 
-    const translationsByEntry = new Map<number, Array<typeof entryTranslations.$inferSelect>>();
+    const translationsByEntry = new Map<
+      number,
+      Array<{
+        entryId: number;
+        locale: string;
+        title: string;
+        summary: string;
+        aiSummary: string | null;
+        plainText: string;
+      }>
+    >();
     for (const tr of translationRows) {
       const list = translationsByEntry.get(tr.entryId) ?? [];
       list.push(tr);

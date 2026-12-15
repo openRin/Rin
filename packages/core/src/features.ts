@@ -4,7 +4,7 @@ import {
   type FeatureId,
   type FeatureManifest,
   type ModuleStateMap,
-} from "@rin/contracts";
+} from "@rin/contracts/lite";
 
 export const BUILTIN_FEATURES: readonly FeatureManifest[] = BUILTIN_FEATURE_MANIFESTS;
 

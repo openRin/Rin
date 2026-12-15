@@ -1,30 +1,46 @@
-import { env } from "cloudflare:workers";
-import { createPublicCacheHeaders, DirectDataProvider } from "@rin/core";
-import { createTranslator, resolveLocaleFromPath } from "@rin/i18n";
-import type { RinEnv } from "@rin/server";
+import type { PublicSiteConfig } from "@rin/contracts/lite";
+import { createPublicCacheHeaders } from "@rin/core/fast-reader";
+import { loadTranslator } from "@rin/i18n/async";
+import { normalizeLocaleTag, resolveLocaleFromPath } from "@rin/i18n/routing";
 import {
   buildThemeLocaleLinks,
   buildThemeNavItems,
-  resolveActiveTheme,
   resolveThemeSettings,
   type ThemeSiteViewModel,
 } from "@rin/theme-sdk";
-import { REGISTERED_THEMES } from "../../rin.config.ts";
+import { loadActiveTheme } from "../../rin.config.ts";
 
-import { getCachedSiteContext } from "./isolate-cache.ts";
+export interface WorkerRenderEnv {
+  DB: D1Database;
+  RIN_DISABLE_EMBEDDED_ADMIN?: string;
+}
 
-export async function createRenderContext(pathname: string) {
-  const workerEnv = env as unknown as RinEnv;
-  const provider = new DirectDataProvider(workerEnv.DB);
-  const site = await getCachedSiteContext(provider);
+export function extractCandidatePath(pathname: string): string {
+  const normalizedPath = pathname.startsWith("/") ? pathname : `/${pathname}`;
+  const segments = normalizedPath.split("/").filter(Boolean);
+  const firstSegment = segments[0];
+  if (firstSegment && normalizeLocaleTag(firstSegment)) {
+    const rest = segments.slice(1).join("/");
+    return rest ? `/${rest}` : "/";
+  }
+  return normalizedPath === "" ? "/" : normalizedPath;
+}
+
+export async function buildRenderContextFromSite(
+  pathname: string,
+  site: PublicSiteConfig,
+  workerEnv: Pick<WorkerRenderEnv, "RIN_DISABLE_EMBEDDED_ADMIN">,
+) {
   const resolvedLocale = resolveLocaleFromPath(
     pathname,
     site.i18n.enabledLocales,
     site.i18n.defaultLocale,
   );
-  const theme = resolveActiveTheme(REGISTERED_THEMES, site.activeThemeId);
+  const [theme, t] = await Promise.all([
+    loadActiveTheme(site.activeThemeId),
+    loadTranslator(resolvedLocale.locale),
+  ]);
   const themeSettings = resolveThemeSettings(theme.settingsSchema, site.themeSettings);
-  const t = createTranslator(resolvedLocale.locale);
   const embeddedAdminEnabled = workerEnv.RIN_DISABLE_EMBEDDED_ADMIN !== "true";
 
   const siteViewModel: ThemeSiteViewModel = {
@@ -44,7 +60,6 @@ export async function createRenderContext(pathname: string) {
   };
 
   return {
-    provider,
     site,
     theme,
     siteViewModel,

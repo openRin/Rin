@@ -1,4 +1,4 @@
-import { DirectDataProvider } from "@rin/core";
+import { DirectDataProvider, getReadSession } from "@rin/core";
 import { createDb } from "@rin/db";
 import { buildLocalizedPath } from "@rin/i18n";
 import { Hono } from "hono";
@@ -53,7 +53,9 @@ export function createPublicMetaApp() {
 
   app.get("/sitemap.xml", async (c) => {
     const origin = new URL(c.req.url).origin;
-    const provider = new DirectDataProvider(createDb(c.env.DB));
+    const provider = new DirectDataProvider(
+      createDb(getReadSession(c.env.DB) as unknown as D1Database),
+    );
     const site = await provider.getSiteContext();
     const defaultLocale = site.i18n.defaultLocale;
 

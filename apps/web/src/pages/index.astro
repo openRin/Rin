@@ -1,25 +1,39 @@
 ---
 import "../styles/main.css";
+import { env } from "cloudflare:workers";
+import { fetchPublishedEntriesBatchFast } from "@rin/core/fast-reader";
 import type { HomePageViewModel } from "@rin/theme-sdk";
 import HeaderActions from "../components/HeaderActions.astro";
-import { applyPublicPageHeaders, createRenderContext } from "../lib/render-context.ts";
+import { captureCacheVersion, getFreshWarmSite, setWarmSite } from "../lib/isolate-cache.ts";
+import {
+  applyPublicPageHeaders,
+  buildRenderContextFromSite,
+  type WorkerRenderEnv,
+} from "../lib/render-context.ts";
 
-const { provider, site, theme, siteViewModel, resolvedLocale } = await createRenderContext(
-  Astro.url.pathname,
-);
+const workerEnv = env as unknown as WorkerRenderEnv;
+const cacheVer = captureCacheVersion();
+const warmSite = getFreshWarmSite() ?? undefined;
 
 const rawPage = Number.parseInt(Astro.url.searchParams.get("page") ?? "1", 10);
 const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
 
-const result = await provider.listPublishedEntries(
-  {
-    locale: resolvedLocale.locale,
-    type: "post",
-    limit: site.pageSize,
-    offset: (page - 1) * site.pageSize,
-  },
-  site,
+const batch = await fetchPublishedEntriesBatchFast(workerEnv.DB, {
+  type: "post",
+  preloadedSite: warmSite,
+});
+setWarmSite(batch.site, cacheVer);
+
+const { site, theme, siteViewModel, resolvedLocale } = await buildRenderContextFromSite(
+  Astro.url.pathname,
+  batch.site,
+  workerEnv,
 );
+
+const result = batch.mapEntries(resolvedLocale.locale, {
+  limit: site.pageSize,
+  offset: (page - 1) * site.pageSize,
+});
 
 const model: HomePageViewModel = {
   site: siteViewModel,

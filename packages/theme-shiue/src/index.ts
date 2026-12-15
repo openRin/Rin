@@ -1,4 +1,5 @@
 import type { RinTheme } from "@rin/theme-sdk";
+import { themeShiueMeta } from "./meta.ts";
 import Archive from "./pages/Archive.astro";
 import Entry from "./pages/Entry.astro";
 import Friends from "./pages/Friends.astro";
@@ -11,13 +12,7 @@ import Tags from "./pages/Tags.astro";
 import { themeShiueSettingsSchema } from "./settings.ts";
 
 export const themeShiue: RinTheme = {
-  id: "shiue",
-  name: "Shiue",
-  version: "1.0.0",
-  description:
-    "Minimalist sticky pill header, Peace-style Masonry waterfall cards, and rose-pink typography inspired by OXeu/shiue.",
-  author: "Xeu / Rin",
-  settingsSchema: themeShiueSettingsSchema,
+  ...themeShiueMeta,
   pages: {
     Home,
     Entry,
@@ -31,5 +26,5 @@ export const themeShiue: RinTheme = {
   },
 };
 
-export { themeShiueSettingsSchema };
+export { themeShiueMeta, themeShiueSettingsSchema };
 export default themeShiue;

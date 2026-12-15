@@ -1,4 +1,5 @@
 import type { RinTheme } from "@rin/theme-sdk";
+import { themeClassicMeta } from "./meta.ts";
 import Archive from "./pages/Archive.astro";
 import Entry from "./pages/Entry.astro";
 import Friends from "./pages/Friends.astro";
@@ -11,12 +12,7 @@ import Tags from "./pages/Tags.astro";
 import { themeClassicSettingsSchema } from "./settings.ts";
 
 export const themeClassic: RinTheme = {
-  id: "classic",
-  name: "Rin Classic",
-  version: "1.0.0",
-  description: "Refined classic rounded-card aesthetic preserving original Rin warmth.",
-  author: "Rin",
-  settingsSchema: themeClassicSettingsSchema,
+  ...themeClassicMeta,
   pages: {
     Home,
     Entry,
@@ -30,5 +26,5 @@ export const themeClassic: RinTheme = {
   },
 };
 
-export { themeClassicSettingsSchema };
+export { themeClassicMeta, themeClassicSettingsSchema };
 export default themeClassic;

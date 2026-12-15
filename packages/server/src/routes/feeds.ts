@@ -1,5 +1,5 @@
 import type { PublicSiteConfig, SupportedLocale } from "@rin/contracts";
-import { createPublicCacheHeaders, DirectDataProvider } from "@rin/core";
+import { createPublicCacheHeaders, DirectDataProvider, getReadSession } from "@rin/core";
 import { createDb } from "@rin/db";
 import { buildLocalizedPath, normalizeLocaleTag } from "@rin/i18n";
 import type { Hono } from "hono";
@@ -26,7 +26,7 @@ async function resolveLocaleAndSite(
   site: PublicSiteConfig;
   locale: SupportedLocale | null;
 }> {
-  const provider = new DirectDataProvider(d1);
+  const provider = new DirectDataProvider(createDb(getReadSession(d1) as unknown as D1Database));
   const site = await provider.getSiteContext();
   if (!localeParam) {
     return { provider, site, locale: site.i18n.defaultLocale };

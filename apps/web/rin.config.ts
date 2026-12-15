@@ -1,10 +1,22 @@
-import themeClassic from "@rin/theme-classic";
-import themeNext from "@rin/theme-next";
+import type { ThemeMetadata } from "@rin/contracts/lite";
+import { themeClassicMeta } from "@rin/theme-classic/meta";
+import { themeNextMeta } from "@rin/theme-next/meta";
 import type { RinTheme } from "@rin/theme-sdk";
-import themeShiue from "@rin/theme-shiue";
+import { themeShiueMeta } from "@rin/theme-shiue/meta";
 
-/**
- * Registered themes built into the Worker.
- * To optimize bundle size in single-theme deployments, prune unused themes here.
- */
-export const REGISTERED_THEMES: readonly RinTheme[] = [themeNext, themeClassic, themeShiue];
+export const THEME_METADATA_LIST: readonly ThemeMetadata[] = [
+  themeNextMeta,
+  themeClassicMeta,
+  themeShiueMeta,
+];
+
+export async function loadActiveTheme(activeThemeId: string): Promise<RinTheme> {
+  switch (activeThemeId) {
+    case "shiue":
+      return (await import("@rin/theme-shiue")).default;
+    case "classic":
+      return (await import("@rin/theme-classic")).default;
+    default:
+      return (await import("@rin/theme-next")).default;
+  }
+}

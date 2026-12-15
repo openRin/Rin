@@ -1,0 +1,26 @@
+---
+export interface Props {
+  variant?: "bordered" | "elevated" | "flat";
+  padding?: "none" | "sm" | "md" | "lg";
+  class?: string;
+}
+
+const { variant = "bordered", padding = "md", class: className } = Astro.props;
+
+const variantClasses: Record<NonNullable<Props["variant"]>, string> = {
+  elevated: "bg-[var(--rin-surface)] border border-[var(--rin-border)] shadow-sm",
+  flat: "bg-[var(--rin-surface-muted)] border border-transparent",
+  bordered: "bg-[var(--rin-surface)] border border-[var(--rin-border)]",
+};
+
+const paddingClasses: Record<NonNullable<Props["padding"]>, string> = {
+  none: "p-0",
+  sm: "p-4",
+  md: "p-6",
+  lg: "p-8",
+};
+---
+
+<div class:list={["rounded-[var(--rin-radius-lg)]", variantClasses[variant], paddingClasses[padding], className]}>
+  <slot />
+</div>

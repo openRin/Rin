@@ -5,7 +5,7 @@ import {
   SUPPORTED_LOCALES,
   type SupportedLocale,
   type ThemeSettingValues,
-} from "@rin/contracts";
+} from "@rin/contracts/lite";
 import { resolveModuleStates } from "./features.ts";
 
 export const SETTING_KEYS = {

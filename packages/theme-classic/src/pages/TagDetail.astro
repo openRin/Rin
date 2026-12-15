@@ -1,7 +1,9 @@
 ---
-import { buildLocalizedPath } from "@rin/i18n";
+import { buildLocalizedPath } from "@rin/i18n/routing";
 import type { TagDetailPageViewModel } from "@rin/theme-sdk";
-import { RinButton, RinCard, RinEmptyState } from "@rin/ui";
+import RinButton from "@rin/ui/astro/RinButton.astro";
+import RinCard from "@rin/ui/astro/RinCard.astro";
+import RinEmptyState from "@rin/ui/astro/RinEmptyState.astro";
 import BaseLayout from "../layouts/BaseLayout.astro";
 
 interface Props {

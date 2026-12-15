@@ -1,4 +1,4 @@
-import type { SupportedLocale } from "@rin/contracts";
+import type { SupportedLocale } from "@rin/contracts/lite";
 
 export interface ShiueLabels {
   articlesHeading: string;

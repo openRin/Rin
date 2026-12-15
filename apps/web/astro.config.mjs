@@ -1,7 +1,26 @@
+import { resolve } from "node:path";
 import cloudflare from "@astrojs/cloudflare";
 import vue from "@astrojs/vue";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "astro/config";
+
+const lazyVueServerRendererPath = resolve("./src/lib/lazy-vue-server-renderer.ts");
+
+function rinLazyVueSsrPlugin() {
+  return {
+    name: "rin-lazy-vue-ssr",
+    enforce: "pre",
+    applyToEnvironment(environment) {
+      return environment.name === "ssr";
+    },
+    resolveId(id) {
+      if (id === "@astrojs/vue/server.js" || id.endsWith("/@astrojs/vue/dist/server.js")) {
+        return lazyVueServerRendererPath;
+      }
+      return null;
+    },
+  };
+}
 
 export default defineConfig({
   output: "server",
@@ -11,7 +30,7 @@ export default defineConfig({
   }),
   integrations: [vue()],
   vite: {
-    plugins: [tailwindcss()],
+    plugins: [tailwindcss(), rinLazyVueSsrPlugin()],
     ssr: {
       noExternal: [
         "@rin/ui",

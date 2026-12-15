@@ -1,4 +1,4 @@
-import { LOCALE_URL_SEGMENTS, SUPPORTED_LOCALES, type SupportedLocale } from "@rin/contracts";
+import { LOCALE_URL_SEGMENTS, SUPPORTED_LOCALES, type SupportedLocale } from "@rin/contracts/lite";
 
 const SEGMENT_TO_LOCALE = new Map<string, SupportedLocale>();
 for (const locale of SUPPORTED_LOCALES) {

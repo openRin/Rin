@@ -1,4 +1,5 @@
 import type { RinTheme } from "@rin/theme-sdk";
+import { themeNextMeta } from "./meta.ts";
 import Archive from "./pages/Archive.astro";
 import Entry from "./pages/Entry.astro";
 import Friends from "./pages/Friends.astro";
@@ -11,12 +12,7 @@ import Tags from "./pages/Tags.astro";
 import { themeNextSettingsSchema } from "./settings.ts";
 
 export const themeNext: RinTheme = {
-  id: "next",
-  name: "Rin Next Editorial",
-  version: "1.0.0",
-  description: "Modern editorial minimalism focused on clean typography and zero-JS reading speed.",
-  author: "Rin",
-  settingsSchema: themeNextSettingsSchema,
+  ...themeNextMeta,
   pages: {
     Home,
     Entry,
@@ -30,5 +26,5 @@ export const themeNext: RinTheme = {
   },
 };
 
-export { themeNextSettingsSchema };
+export { themeNextMeta, themeNextSettingsSchema };
 export default themeNext;

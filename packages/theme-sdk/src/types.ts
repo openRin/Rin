@@ -10,8 +10,8 @@ import type {
   TagDTO,
   ThemeMetadata,
   ThemeSettingValues,
-} from "@rin/contracts";
-import type { TranslateFn } from "@rin/i18n";
+} from "@rin/contracts/lite";
+import type { TranslateFn } from "@rin/i18n/async";
 
 export interface ThemeNavItem {
   label: string;

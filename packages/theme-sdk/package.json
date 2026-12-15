@@ -2,6 +2,7 @@
   "name": "@rin/theme-sdk",
   "version": "1.0.0-alpha.1",
   "private": true,
+  "sideEffects": false,
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
