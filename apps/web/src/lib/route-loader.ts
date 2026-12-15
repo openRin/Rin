@@ -172,16 +172,20 @@ async function fetchRawRouteData(
 
 export type LoadedRoute = Awaited<ReturnType<typeof loadRoute>>;
 
-export async function loadRoute(url: URL, workerEnv: WorkerRenderEnv) {
+export async function loadRoute(url: URL, workerEnv: WorkerRenderEnv, d1Bookmark?: string) {
   const cacheVer = captureCacheVersion();
-  const warmSite = getFreshWarmSite() ?? undefined;
+  const warmSite = d1Bookmark ? undefined : (getFreshWarmSite() ?? undefined);
+  const db =
+    d1Bookmark && typeof workerEnv.DB.withSession === "function"
+      ? (workerEnv.DB.withSession(d1Bookmark) as unknown as D1Database)
+      : workerEnv.DB;
   const candidatePath = extractCandidatePath(url.pathname);
-  let raw = await fetchRawRouteData(workerEnv.DB, candidatePath, url, warmSite);
+  let raw = await fetchRawRouteData(db, candidatePath, url, warmSite);
   if (!warmSite) setWarmSite(raw.site, cacheVer);
 
   const ctx = await buildRenderContextFromSite(url.pathname, raw.site, workerEnv);
   if (ctx.resolvedLocale.strippedPath !== candidatePath) {
-    raw = await fetchRawRouteData(workerEnv.DB, ctx.resolvedLocale.strippedPath, url, raw.site);
+    raw = await fetchRawRouteData(db, ctx.resolvedLocale.strippedPath, url, raw.site);
   }
 
   return { ...ctx, ...raw.resolve(ctx.siteViewModel) };

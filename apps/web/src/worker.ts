@@ -57,12 +57,6 @@ async function serveEmbeddedAdmin({ request, url, env }: WorkerContext): Promise
     if (spaIndex.status >= 200 && spaIndex.status < 300) {
       return spaIndex;
     }
-    const spaFallback = await env.ASSETS.fetch(
-      new Request(new URL("/admin/index.html", url.origin), request),
-    );
-    if (spaFallback.status !== 404) {
-      return spaFallback;
-    }
   }
 
   return new Response("Not Found", { status: 404 });
@@ -83,7 +77,7 @@ async function renderAndStoreHtml(
     contentType.includes("text/html") &&
     !cacheControl.includes("no-store")
   ) {
-    return storeEdgePage(request.url, res, waitUntilFn, env);
+    return storeEdgePage(request.url, res, waitUntilFn, env, request);
   }
   return res;
 }
@@ -117,11 +111,11 @@ async function handleSsr({ request, env, ctx, waitUntil }: WorkerContext): Promi
   if (request.method === "GET") {
     const hit = await matchEdgePage(request.url, env, waitUntil);
     if (hit?.fresh) {
-      return buildServedCacheResponse(hit.response, hit.cacheStatus ?? "HIT");
+      return buildServedCacheResponse(hit.response, hit.cacheStatus, request);
     }
-    if (hit && !hit.fresh) {
+    if (hit) {
       waitUntil?.(renderAndStoreHtml(request, env, ctx, waitUntil));
-      return buildServedCacheResponse(hit.response, hit.cacheStatus ?? "STALE");
+      return buildServedCacheResponse(hit.response, hit.cacheStatus, request);
     }
     return renderAndStoreHtml(request, env, ctx, waitUntil);
   }

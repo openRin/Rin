@@ -38,10 +38,7 @@ export async function handleApiRequest(
   const method = request.method;
   const { pathname } = new URL(request.url);
   const isMcpReadOnly = pathname === "/api/mcp" && res.headers.get("X-Rin-Mutated") !== "1";
-  const isNonMutatingPublicWrite =
-    pathname.startsWith("/api/v1/analytics/") ||
-    pathname.startsWith("/api/v1/auth/") ||
-    isMcpReadOnly;
+  const isNonMutatingPublicWrite = pathname.startsWith("/api/v1/auth/") || isMcpReadOnly;
   if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS" && !isNonMutatingPublicWrite) {
     invalidateIsolateCaches();
     let nextEpoch: number | undefined;
@@ -55,11 +52,7 @@ export async function handleApiRequest(
         // Ignore non-JSON bodies
       }
     }
-    const waitUntilFn =
-      ctx && typeof ctx.waitUntil === "function"
-        ? (p: Promise<unknown>) => ctx.waitUntil(p)
-        : undefined;
-    invalidateEdgeEpoch(new URL(request.url).origin, nextEpoch, waitUntilFn, env);
+    await invalidateEdgeEpoch(new URL(request.url).origin, nextEpoch, undefined, env);
   }
   return res;
 }

@@ -4,7 +4,7 @@ import { resolveKvNamespace } from "@openrin/server/bindings";
 export interface EdgeCacheMatchResult {
   response: Response;
   fresh: boolean;
-  cacheStatus?: "HIT" | "STALE" | "HIT-KV" | "STALE-KV";
+  cacheStatus: "HIT" | "STALE" | "HIT-KV" | "STALE-KV";
 }
 
 interface EpochMarkerPayload {
@@ -201,11 +201,23 @@ export async function matchEdgePage(
 export function buildServedCacheResponse(
   source: Response,
   cacheStatus: "HIT" | "MISS" | "STALE" | "HIT-KV" | "STALE-KV",
+  request?: Request,
 ): Response {
   const headers = new Headers(source.headers);
   headers.set("X-Rin-Cache", cacheStatus);
   headers.delete("X-Rin-Cached-At");
-  headers.set("Cache-Control", "public, max-age=60, s-maxage=300, stale-while-revalidate=600");
+  headers.set("Cache-Control", "public, max-age=0, must-revalidate");
+
+  const epoch = headers.get("x-rin-cache-epoch");
+  const etag = headers.get("etag") ?? (epoch ? `W/"rin-e${epoch}"` : null);
+  if (etag) {
+    headers.set("ETag", etag);
+    const ifNoneMatch = request?.headers.get("if-none-match");
+    if (ifNoneMatch?.split(",").some((token) => token.trim() === etag)) {
+      return new Response(null, { status: 304, headers });
+    }
+  }
+
   return new Response(source.body, {
     status: source.status,
     statusText: source.statusText,
@@ -218,6 +230,7 @@ export function storeEdgePage(
   response: Response,
   waitUntil?: (promise: Promise<unknown>) => void,
   env?: RinEnv,
+  request?: Request,
 ): Response {
   const edgeCache = getDefaultEdgeCache();
   const kv = env ? (resolveKvNamespace(env)?.binding ?? null) : null;
@@ -244,12 +257,16 @@ export function storeEdgePage(
   const kvClone = kv && isKvCacheableUrl(url) ? storedResponse.clone() : null;
 
   if (edgeCache) {
-    const putPromise = edgeCache
-      .put(buildPageCacheKey(requestUrl), storedResponse.clone())
-      .then(async () => {
+    const putPromise = (async () => {
+      try {
+        const existingMarker = await readEpochMarker(edgeCache, url.origin);
+        if (cacheEpoch < existingMarker.cacheEpoch) {
+          return;
+        }
+        await edgeCache.put(buildPageCacheKey(requestUrl), storedResponse.clone());
         const markerPayload: EpochMarkerPayload = {
-          cacheEpoch: Math.max(cacheEpoch, isolateKnownEpoch),
-          invalidatedAt: isolateInvalidatedAt,
+          cacheEpoch: Math.max(cacheEpoch, isolateKnownEpoch, existingMarker.cacheEpoch),
+          invalidatedAt: Math.max(isolateInvalidatedAt, existingMarker.invalidatedAt),
         };
         await edgeCache.put(
           buildEpochMarkerKey(url.origin),
@@ -260,10 +277,10 @@ export function storeEdgePage(
             },
           }),
         );
-      })
-      .catch(() => {
+      } catch {
         // Cache API persistence is best-effort
-      });
+      }
+    })();
     if (waitUntil) {
       waitUntil(putPromise);
     } else {
@@ -274,6 +291,7 @@ export function storeEdgePage(
   if (kv && kvClone) {
     const kvTask = (async () => {
       try {
+        if (cacheEpoch < isolateKnownEpoch) return;
         const html = await kvClone.text();
         if (html.length > MAX_KV_PAGE_BYTES) return;
         const payload: KvCachedPage = {
@@ -295,7 +313,7 @@ export function storeEdgePage(
     }
   }
 
-  return buildServedCacheResponse(storedResponse, "MISS");
+  return buildServedCacheResponse(storedResponse, "MISS", request);
 }
 
 export function invalidateEdgeEpoch(
@@ -303,7 +321,7 @@ export function invalidateEdgeEpoch(
   newEpoch?: number,
   waitUntil?: (promise: Promise<unknown>) => void,
   env?: RinEnv,
-): void {
+): Promise<void> {
   const now = Date.now();
   isolateInvalidatedAt = Math.max(isolateInvalidatedAt, now);
   if (typeof newEpoch === "number" && Number.isFinite(newEpoch) && newEpoch > isolateKnownEpoch) {
@@ -312,7 +330,7 @@ export function invalidateEdgeEpoch(
 
   const edgeCache = getDefaultEdgeCache();
   const kv = env ? (resolveKvNamespace(env)?.binding ?? null) : null;
-  if (!edgeCache && !kv) return;
+  if (!edgeCache && !kv) return Promise.resolve();
 
   const task = (async () => {
     const currentMarker = edgeCache
@@ -358,7 +376,6 @@ export function invalidateEdgeEpoch(
 
   if (waitUntil) {
     waitUntil(task);
-  } else {
-    void task;
   }
+  return task;
 }

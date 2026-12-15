@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { RinEnv } from "@openrin/server/bindings";
 import {
+  buildServedCacheResponse,
   invalidateEdgeEpoch,
   matchEdgePage,
   resetEdgeCacheStateForTests,
@@ -161,5 +162,66 @@ describe("KV-backed Edge Cache L2 & Epoch Sync", () => {
 
     const match = await matchEdgePage("https://blog.example.com/", env);
     expect(match).toBeNull();
+  });
+
+  test("serves HTML with must-revalidate + ETag, returns 304 on matching If-None-Match, and 200 after epoch bump", async () => {
+    const kv = createMockKv();
+    const env = {
+      DB: {} as D1Database,
+      CACHE_KV: kv as unknown as KVNamespace,
+    } as unknown as RinEnv;
+
+    const pending: Promise<unknown>[] = [];
+    const waitUntil = (p: Promise<unknown>) => {
+      pending.push(p);
+    };
+
+    const servedMiss = storeEdgePage(
+      "https://blog.example.com/",
+      new Response("<html><body>Theme A</body></html>", {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8", "X-Rin-Cache-Epoch": "1" },
+      }),
+      waitUntil,
+      env,
+    );
+    expect(servedMiss.status).toBe(200);
+    expect(servedMiss.headers.get("Cache-Control")).toBe("public, max-age=0, must-revalidate");
+    expect(servedMiss.headers.get("ETag")).toBe('W/"rin-e1"');
+    await Promise.all(pending);
+
+    const hit = await matchEdgePage("https://blog.example.com/", env);
+    expect(hit).not.toBeNull();
+    const revalidated = buildServedCacheResponse(
+      hit!.response,
+      hit!.cacheStatus,
+      new Request("https://blog.example.com/", {
+        headers: { "If-None-Match": 'W/"rin-e1"' },
+      }),
+    );
+    expect(revalidated.status).toBe(304);
+    expect(revalidated.headers.get("ETag")).toBe('W/"rin-e1"');
+
+    // Await invalidation without waitUntil and verify epoch 2 invalidates old KV entry
+    await invalidateEdgeEpoch("https://blog.example.com", 2, undefined, env);
+    resetEdgeCacheStateForTests();
+    const afterSwitch = await matchEdgePage("https://blog.example.com/", env);
+    expect(afterSwitch).toBeNull();
+
+    const freshRes = storeEdgePage(
+      "https://blog.example.com/",
+      new Response("<html><body>Theme B</body></html>", {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8", "X-Rin-Cache-Epoch": "2" },
+      }),
+      undefined,
+      env,
+      new Request("https://blog.example.com/", {
+        headers: { "If-None-Match": 'W/"rin-e1"' },
+      }),
+    );
+    expect(freshRes.status).toBe(200);
+    expect(freshRes.headers.get("ETag")).toBe('W/"rin-e2"');
+    expect(await freshRes.text()).toBe("<html><body>Theme B</body></html>");
   });
 });

@@ -1,5 +1,4 @@
 import type { PublicSiteConfig } from "@openrin/contracts/lite";
-import { createPublicCacheHeaders } from "@openrin/core/fast-reader";
 import { loadTranslator } from "@openrin/i18n/async";
 import { normalizeLocaleTag, resolveLocaleFromPath } from "@openrin/i18n/routing";
 import {
@@ -23,7 +22,7 @@ export function extractCandidatePath(pathname: string): string {
     const rest = segments.slice(1).join("/");
     return rest ? `/${rest}` : "/";
   }
-  return normalizedPath === "" ? "/" : normalizedPath;
+  return normalizedPath;
 }
 
 export async function buildRenderContextFromSite(
@@ -96,14 +95,7 @@ export function applyPublicPageHeaders(headers: Headers, initialized: boolean, c
     return;
   }
 
-  const cacheHeaders = createPublicCacheHeaders({
-    maxAge: 60,
-    sMaxAge: 300,
-    swr: 600,
-    cacheEpoch,
-  });
-
-  for (const [key, value] of Object.entries(cacheHeaders)) {
-    headers.set(key, value);
-  }
+  headers.set("Cache-Control", "public, max-age=0, must-revalidate");
+  headers.set("ETag", `W/"rin-e${cacheEpoch}"`);
+  headers.set("X-Rin-Cache-Epoch", String(cacheEpoch));
 }
