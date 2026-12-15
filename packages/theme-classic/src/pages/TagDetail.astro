@@ -1,0 +1,65 @@
+---
+import { buildLocalizedPath } from "@rin/i18n";
+import type { TagDetailPageViewModel } from "@rin/theme-sdk";
+import { RinButton, RinCard, RinEmptyState } from "@rin/ui";
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+interface Props {
+  model: TagDetailPageViewModel;
+}
+
+const { model } = Astro.props;
+const { site, tagName, entries } = model;
+const title = site.t("tags.detailTitle", { tag: tagName });
+---
+
+<BaseLayout site={site} title={title}>
+  <slot name="header-actions" slot="header-actions" />
+
+  <RinCard variant="elevated" padding="lg" class="mb-6">
+    <div class="flex items-center justify-between gap-4">
+      <div>
+        <h1 class="text-2xl font-bold text-[var(--rin-text)]">{title}</h1>
+        <p class="mt-1 text-xs text-[var(--rin-text-muted)]">
+          {site.t("archive.postCount", { count: entries.length })}
+        </p>
+      </div>
+      <RinButton
+        as="a"
+        href={buildLocalizedPath("/tags", site.locale, site.defaultLocale)}
+        variant="secondary"
+        size="sm"
+      >
+        {site.t("tags.title")}
+      </RinButton>
+    </div>
+  </RinCard>
+
+  {
+    entries.length === 0 ? (
+      <RinEmptyState title={site.t("tags.emptyDetail")} />
+    ) : (
+      <div class="grid gap-4">
+        {entries.map((entry) => {
+          const href = buildLocalizedPath(`/post/${entry.slug}`, site.locale, site.defaultLocale);
+          const dateText = (entry.publishedAt ?? entry.updatedAt).slice(0, 10);
+          return (
+            <RinCard variant="elevated" padding="md">
+              <div class="text-xs text-[var(--rin-text-muted)]">
+                <time datetime={entry.publishedAt ?? entry.updatedAt}>{dateText}</time>
+              </div>
+              <h2 class="mt-1.5 text-lg font-bold text-[var(--rin-text)]">
+                <a href={href} class="hover:text-[var(--rin-accent)] transition-colors">
+                  {entry.title}
+                </a>
+              </h2>
+              {entry.summary ? (
+                <p class="mt-1.5 text-sm text-[var(--rin-text-muted)] line-clamp-2">{entry.summary}</p>
+              ) : null}
+            </RinCard>
+          );
+        })}
+      </div>
+    )
+  }
+</BaseLayout>

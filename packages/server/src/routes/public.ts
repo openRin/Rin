@@ -36,8 +36,9 @@ export function createPublicRoutes(themes: readonly ThemeMetadata[] = []) {
       Math.max(1, Number.parseInt(c.req.query("limit") ?? "", 10) || site.pageSize),
     );
     const offset = Math.max(0, Number.parseInt(c.req.query("offset") ?? "", 10) || 0);
+    const tagSlug = c.req.query("tag")?.trim() || undefined;
 
-    const result = await provider.listPublishedEntries({ locale, type, limit, offset });
+    const result = await provider.listPublishedEntries({ locale, type, limit, offset, tagSlug });
     return c.json(result);
   });
 

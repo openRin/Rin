@@ -1,8 +1,11 @@
 import type {
   EntryDetailDTO,
   EntryFeatures,
+  EntryStatsDTO,
   EntrySummaryDTO,
   EntryType,
+  FriendDTO,
+  MomentDTO,
   PublicSiteConfig,
   SupportedLocale,
   TagDTO,
@@ -12,14 +15,18 @@ import type {
 import {
   createDb,
   entries,
+  entryStats,
   entryTags,
   entryTranslations,
+  friends,
+  moments,
   type RinDatabase,
   siteSettings,
   tags,
   users,
 } from "@rin/db";
 import { and, desc, eq, inArray } from "drizzle-orm";
+import { estimateHllCount } from "./hll.ts";
 import { DEFAULT_PUBLIC_SITE_CONFIG, parseSiteSettingsRows, SETTING_KEYS } from "./settings.ts";
 
 export interface ListEntriesQuery {
@@ -27,6 +34,7 @@ export interface ListEntriesQuery {
   type?: EntryType;
   limit?: number;
   offset?: number;
+  tagSlug?: string;
 }
 
 export interface ListEntriesResult {
@@ -39,6 +47,10 @@ export interface ContentDataProvider {
   listPublishedEntries(query: ListEntriesQuery): Promise<ListEntriesResult>;
   getEntryBySlug(slug: string, locale: SupportedLocale): Promise<EntryDetailDTO | null>;
   listTags(): Promise<TagDTO[]>;
+  listTagsWithCounts(locale: SupportedLocale): Promise<TagDTO[]>;
+  listMoments(limit?: number, offset?: number): Promise<{ items: MomentDTO[]; total: number }>;
+  listApprovedFriends(): Promise<FriendDTO[]>;
+  getEntryStats(entryId: number): Promise<EntryStatsDTO>;
   getThemeSettings(themeId: string): Promise<ThemeSettingValues>;
 }
 
@@ -106,13 +118,43 @@ export class DirectDataProvider implements ContentDataProvider {
     const limit = query.limit ?? site.pageSize;
     const offset = query.offset ?? 0;
 
+    let filterEntryIds: number[] | null = null;
+    if (query.tagSlug) {
+      try {
+        const tagRows = await this.db
+          .select({ id: tags.id })
+          .from(tags)
+          .where(eq(tags.slug, query.tagSlug))
+          .limit(1);
+        const tag = tagRows[0];
+        if (!tag) {
+          return { items: [], total: 0 };
+        }
+        const joins = await this.db
+          .select({ entryId: entryTags.entryId })
+          .from(entryTags)
+          .where(eq(entryTags.tagId, tag.id));
+        filterEntryIds = joins.map((j) => j.entryId);
+        if (filterEntryIds.length === 0) {
+          return { items: [], total: 0 };
+        }
+      } catch {
+        return { items: [], total: 0 };
+      }
+    }
+
     let entryRows: Array<typeof entries.$inferSelect> = [];
     try {
       entryRows = await this.db
         .select()
         .from(entries)
         .where(
-          and(eq(entries.type, type), eq(entries.status, "published"), eq(entries.listed, true)),
+          and(
+            eq(entries.type, type),
+            eq(entries.status, "published"),
+            eq(entries.listed, true),
+            filterEntryIds ? inArray(entries.id, filterEntryIds) : undefined,
+          ),
         )
         .orderBy(desc(entries.pinned), desc(entries.publishedAt), desc(entries.id));
     } catch {
@@ -325,6 +367,106 @@ export class DirectDataProvider implements ContentDataProvider {
       return [];
     }
   }
+
+  async listTagsWithCounts(locale: SupportedLocale): Promise<TagDTO[]> {
+    const published = await this.listPublishedEntries({
+      locale,
+      type: "post",
+      limit: 500,
+      offset: 0,
+    });
+    const counts = new Map<number, TagDTO>();
+    for (const entry of published.items) {
+      for (const tag of entry.tags) {
+        const prev = counts.get(tag.id);
+        if (prev) {
+          prev.count = (prev.count ?? 0) + 1;
+        } else {
+          counts.set(tag.id, { ...tag, count: 1 });
+        }
+      }
+    }
+    return [...counts.values()].sort((a, b) => (b.count ?? 0) - (a.count ?? 0));
+  }
+
+  async listMoments(limit = 20, offset = 0): Promise<{ items: MomentDTO[]; total: number }> {
+    try {
+      const rows = await this.db
+        .select({
+          moment: moments,
+          authorName: users.displayName,
+          authorAvatar: users.avatarUrl,
+        })
+        .from(moments)
+        .innerJoin(users, eq(moments.authorId, users.id))
+        .orderBy(desc(moments.createdAt), desc(moments.id));
+
+      const mapped: MomentDTO[] = rows.map((r) => ({
+        id: r.moment.id,
+        authorId: r.moment.authorId,
+        authorName: r.authorName,
+        authorAvatar: r.authorAvatar,
+        contentMd: r.moment.contentMd,
+        renderedHtml: r.moment.renderedHtml,
+        media: safeJson<string[]>(r.moment.mediaJson, []),
+        createdAt: r.moment.createdAt,
+        updatedAt: r.moment.updatedAt,
+      }));
+      return {
+        items: mapped.slice(offset, offset + limit),
+        total: mapped.length,
+      };
+    } catch {
+      return { items: [], total: 0 };
+    }
+  }
+
+  async listApprovedFriends(): Promise<FriendDTO[]> {
+    try {
+      const rows = await this.db
+        .select()
+        .from(friends)
+        .where(eq(friends.status, "approved"))
+        .orderBy(friends.sortOrder, desc(friends.id));
+
+      return rows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        description: row.description,
+        avatarUrl: row.avatarUrl,
+        siteUrl: row.siteUrl,
+        rssUrl: row.rssUrl,
+        status: row.status,
+        healthStatus: row.healthStatus,
+        lastCheckedAt: row.lastCheckedAt,
+        sortOrder: row.sortOrder,
+        createdAt: row.createdAt,
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  async getEntryStats(entryId: number): Promise<EntryStatsDTO> {
+    try {
+      const rows = await this.db
+        .select()
+        .from(entryStats)
+        .where(eq(entryStats.entryId, entryId))
+        .limit(1);
+      const row = rows[0];
+      if (!row) {
+        return { entryId, pv: 0, uv: 0 };
+      }
+      return {
+        entryId,
+        pv: row.pv,
+        uv: estimateHllCount(row.hllData),
+      };
+    } catch {
+      return { entryId, pv: 0, uv: 0 };
+    }
+  }
 }
 
 export class HttpDataProvider implements ContentDataProvider {
@@ -354,6 +496,9 @@ export class HttpDataProvider implements ContentDataProvider {
       limit: String(query.limit ?? 10),
       offset: String(query.offset ?? 0),
     });
+    if (query.tagSlug) {
+      params.set("tag", query.tagSlug);
+    }
     return this.fetchJson<ListEntriesResult>(`/api/v1/entries?${params.toString()}`);
   }
 
@@ -373,6 +518,25 @@ export class HttpDataProvider implements ContentDataProvider {
   async listTags(): Promise<TagDTO[]> {
     const data = await this.fetchJson<{ items: TagDTO[] }>("/api/v1/tags");
     return data.items;
+  }
+
+  async listTagsWithCounts(_locale: SupportedLocale): Promise<TagDTO[]> {
+    return this.listTags();
+  }
+
+  async listMoments(limit = 20, offset = 0): Promise<{ items: MomentDTO[]; total: number }> {
+    return this.fetchJson<{ items: MomentDTO[]; total: number }>(
+      `/api/v1/moments?limit=${limit}&offset=${offset}`,
+    );
+  }
+
+  async listApprovedFriends(): Promise<FriendDTO[]> {
+    const data = await this.fetchJson<{ items: FriendDTO[] }>("/api/v1/friends");
+    return data.items;
+  }
+
+  async getEntryStats(entryId: number): Promise<EntryStatsDTO> {
+    return this.fetchJson<EntryStatsDTO>(`/api/v1/analytics/stats/${entryId}`);
   }
 
   async getThemeSettings(themeId: string): Promise<ThemeSettingValues> {

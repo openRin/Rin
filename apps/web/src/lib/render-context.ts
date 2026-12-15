@@ -36,6 +36,7 @@ export async function createRenderContext(pathname: string) {
     enabledLocales: site.i18n.enabledLocales,
     localeLinks: buildThemeLocaleLinks(site, resolvedLocale.locale, resolvedLocale.strippedPath),
     navItems: buildThemeNavItems(site, resolvedLocale.locale, resolvedLocale.strippedPath, t),
+    modules: site.modules,
     themeSettings,
     t,
   };

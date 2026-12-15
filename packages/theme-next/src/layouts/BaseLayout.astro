@@ -7,15 +7,37 @@ interface Props {
   site: ThemeSiteViewModel;
   title?: string;
   description?: string;
+  ogImage?: string;
+  ogType?: "website" | "article";
+  hasMath?: boolean;
+  canonicalPath?: string;
 }
 
-const { site, title, description } = Astro.props;
+const {
+  site,
+  title,
+  description,
+  ogImage,
+  ogType = "website",
+  hasMath = false,
+  canonicalPath,
+} = Astro.props;
 const pageTitle = title ? `${title} — ${site.siteName}` : site.siteName;
 const pageDesc = description || site.siteDescription;
 const accentColor =
   typeof site.themeSettings.accentColor === "string" ? site.themeSettings.accentColor : "";
 const widthClass =
   site.themeSettings.contentWidth === "comfortable" ? "max-w-3xl" : "max-w-[680px]";
+const rssHref = buildLocalizedPath("/rss.xml", site.locale, site.defaultLocale);
+const origin = Astro.url.origin;
+const canonicalUrl = `${origin}${canonicalPath ?? Astro.url.pathname}`;
+const resolvedOgImage = ogImage
+  ? ogImage.startsWith("http://") || ogImage.startsWith("https://")
+    ? ogImage
+    : `${origin}${ogImage.startsWith("/") ? ogImage : `/${ogImage}`}`
+  : site.siteAvatar
+    ? site.siteAvatar
+    : "";
 ---
 
 <!doctype html>
@@ -25,10 +47,31 @@ const widthClass =
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{pageTitle}</title>
     <meta name="description" content={pageDesc} />
+    <link rel="canonical" href={canonicalUrl} />
+    <meta property="og:site_name" content={site.siteName} />
+    <meta property="og:title" content={pageTitle} />
+    <meta property="og:description" content={pageDesc} />
+    <meta property="og:type" content={ogType} />
+    <meta property="og:url" content={canonicalUrl} />
+    {resolvedOgImage ? <meta property="og:image" content={resolvedOgImage} /> : null}
+    <meta name="twitter:card" content={resolvedOgImage ? "summary_large_image" : "summary"} />
+    <meta name="twitter:title" content={pageTitle} />
+    <meta name="twitter:description" content={pageDesc} />
+    {resolvedOgImage ? <meta name="twitter:image" content={resolvedOgImage} /> : null}
+    <link rel="alternate" type="application/rss+xml" title={site.siteName} href={rssHref} />
     {
       site.localeLinks.map((link) => (
-        <link rel="alternate" hreflang={link.locale} href={link.href} />
+        <link rel="alternate" hreflang={link.locale} href={`${origin}${link.href}`} />
       ))
+    }
+    {
+      hasMath ? (
+        <link
+          rel="stylesheet"
+          href="https://cdn.jsdelivr.net/npm/katex@0.16.25/dist/katex.min.css"
+          crossorigin="anonymous"
+        />
+      ) : null
     }
     <script is:inline>
       (() => {
@@ -52,7 +95,7 @@ const widthClass =
       <div class:list={["mx-auto w-full px-5 h-16 flex items-center justify-between gap-4", widthClass]}>
         <a
           href={buildLocalizedPath("/", site.locale, site.defaultLocale)}
-          class="font-semibold tracking-tight text-base text-[var(--rin-text)] hover:opacity-80 transition-opacity"
+          class="font-semibold tracking-tight text-base text-[var(--rin-text)] hover:opacity-80 transition-opacity shrink-0"
         >
           {site.siteName}
         </a>
@@ -63,7 +106,7 @@ const widthClass =
               <a
                 href={item.href}
                 class:list={[
-                  "transition-colors hover:text-[var(--rin-text)]",
+                  "transition-colors hover:text-[var(--rin-text)] whitespace-nowrap",
                   item.active ? "text-[var(--rin-text)] font-medium" : "",
                 ]}
               >
@@ -73,7 +116,7 @@ const widthClass =
           }
         </nav>
 
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 shrink-0">
           {
             site.localeLinks.length > 1 ? (
               <div class="flex items-center gap-1 text-xs">
@@ -96,6 +139,22 @@ const widthClass =
           <slot name="header-actions" />
         </div>
       </div>
+
+      <nav class="sm:hidden border-t border-[var(--rin-border)]/70 px-5 py-2 flex items-center gap-4 overflow-x-auto text-xs text-[var(--rin-text-muted)]">
+        {
+          site.navItems.map((item) => (
+            <a
+              href={item.href}
+              class:list={[
+                "whitespace-nowrap transition-colors hover:text-[var(--rin-text)]",
+                item.active ? "text-[var(--rin-text)] font-medium" : "",
+              ]}
+            >
+              {item.label}
+            </a>
+          ))
+        }
+      </nav>
     </header>
 
     <main class:list={["flex-1 mx-auto w-full px-5 py-12", widthClass]}>
@@ -111,7 +170,7 @@ const widthClass =
       >
         <span>© {new Date().getFullYear()} {site.siteName}</span>
         <div class="flex items-center gap-4">
-          <a href="/rss.xml" class="hover:text-[var(--rin-text)] transition-colors">RSS</a>
+          <a href={rssHref} class="hover:text-[var(--rin-text)] transition-colors">RSS</a>
           {
             site.embeddedAdminEnabled ? (
               <a href="/admin/" class="hover:text-[var(--rin-text)] transition-colors">

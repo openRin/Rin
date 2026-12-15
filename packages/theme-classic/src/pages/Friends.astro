@@ -1,0 +1,65 @@
+---
+import type { FriendsPageViewModel } from "@rin/theme-sdk";
+import { RinBadge, RinCard, RinEmptyState } from "@rin/ui";
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+interface Props {
+  model: FriendsPageViewModel;
+}
+
+const { model } = Astro.props;
+const { site, friends } = model;
+---
+
+<BaseLayout site={site} title={site.t("friends.title")} description={site.t("friends.subtitle")}>
+  <slot name="header-actions" slot="header-actions" />
+
+  <RinCard variant="elevated" padding="lg" class="mb-6">
+    <h1 class="text-2xl font-bold text-[var(--rin-text)]">{site.t("friends.title")}</h1>
+    <p class="mt-1 text-sm text-[var(--rin-text-muted)]">{site.t("friends.subtitle")}</p>
+  </RinCard>
+
+  {
+    friends.length === 0 ? (
+      <RinEmptyState title={site.t("friends.empty")} />
+    ) : (
+      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {friends.map((friend) => (
+          <a href={friend.siteUrl} target="_blank" rel="noopener noreferrer" class="block group">
+            <RinCard
+              variant="elevated"
+              padding="md"
+              class="h-full transition-colors group-hover:border-[var(--rin-accent)]"
+            >
+              <div class="flex items-start gap-3">
+                <img
+                  src={friend.avatarUrl}
+                  alt={friend.name}
+                  loading="lazy"
+                  class="w-11 h-11 rounded-full object-cover border border-[var(--rin-border)] shrink-0"
+                />
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center justify-between gap-2">
+                    <h2 class="text-sm font-bold text-[var(--rin-text)] truncate">{friend.name}</h2>
+                    {friend.healthStatus === "healthy" ? (
+                      <RinBadge tone="success">{site.t("friends.healthy")}</RinBadge>
+                    ) : null}
+                  </div>
+                  {friend.description ? (
+                    <p class="mt-1 text-xs text-[var(--rin-text-muted)] line-clamp-2">
+                      {friend.description}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            </RinCard>
+          </a>
+        ))}
+      </div>
+    )
+  }
+
+  <div class="mt-8">
+    <slot name="friend-apply" />
+  </div>
+</BaseLayout>

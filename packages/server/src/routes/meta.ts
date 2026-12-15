@@ -3,6 +3,7 @@ import { createDb } from "@rin/db";
 import { buildLocalizedPath } from "@rin/i18n";
 import { Hono } from "hono";
 import type { RinEnv } from "../env.ts";
+import { registerFeedRoutes } from "./feeds.ts";
 
 const SAFE_BLOB_MIME_TYPES = new Set([
   "image/png",
@@ -24,6 +25,8 @@ function escapeXml(value: string): string {
 export function createPublicMetaApp() {
   const app = new Hono<{ Bindings: RinEnv }>();
 
+  registerFeedRoutes(app);
+
   app.get("/robots.txt", (c) => {
     const origin = new URL(c.req.url).origin;
     const lines = [
@@ -42,27 +45,77 @@ export function createPublicMetaApp() {
     const origin = new URL(c.req.url).origin;
     const provider = new DirectDataProvider(createDb(c.env.DB));
     const site = await provider.getSiteContext();
-    const urls: string[] = [];
+    const defaultLocale = site.i18n.defaultLocale;
 
-    for (const locale of site.i18n.enabledLocales) {
-      urls.push(`${origin}${buildLocalizedPath("/", locale, site.i18n.defaultLocale)}`);
-      const { items } = await provider.listPublishedEntries({
-        locale,
+    interface SitemapUrlNode {
+      loc: string;
+      lastmod?: string;
+      alternates: Array<{ hreflang: string; href: string }>;
+    }
+
+    const urlNodes: SitemapUrlNode[] = [];
+    const homeAlternates = site.i18n.enabledLocales.map((loc) => ({
+      hreflang: loc,
+      href: `${origin}${buildLocalizedPath("/", loc, defaultLocale)}`,
+    }));
+
+    for (const alt of homeAlternates) {
+      urlNodes.push({ loc: alt.href, alternates: homeAlternates });
+    }
+
+    const [postsRes, pagesRes] = await Promise.all([
+      provider.listPublishedEntries({
+        locale: defaultLocale,
         type: "post",
-        limit: 100,
+        limit: 500,
         offset: 0,
-      });
-      for (const item of items) {
-        const path = buildLocalizedPath(`/post/${item.slug}`, item.locale, site.i18n.defaultLocale);
-        urls.push(`${origin}${path}`);
+      }),
+      provider.listPublishedEntries({
+        locale: defaultLocale,
+        type: "page",
+        limit: 200,
+        offset: 0,
+      }),
+    ]);
+
+    const seenLocs = new Set(urlNodes.map((n) => n.loc));
+    for (const entry of [...postsRes.items, ...pagesRes.items]) {
+      const basePath = entry.type === "page" ? `/${entry.slug}` : `/post/${entry.slug}`;
+      const locales = entry.availableLocales.filter((loc) =>
+        site.i18n.enabledLocales.includes(loc),
+      );
+      const alternates = locales.map((loc) => ({
+        hreflang: loc,
+        href: `${origin}${buildLocalizedPath(basePath, loc, defaultLocale)}`,
+      }));
+      for (const alt of alternates) {
+        if (!seenLocs.has(alt.href)) {
+          seenLocs.add(alt.href);
+          urlNodes.push({
+            loc: alt.href,
+            lastmod: entry.updatedAt.slice(0, 10),
+            alternates,
+          });
+        }
       }
     }
 
-    const deduped = [...new Set(urls)];
     const xml = [
       '<?xml version="1.0" encoding="UTF-8"?>',
-      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-      ...deduped.map((loc) => `  <url><loc>${escapeXml(loc)}</loc></url>`),
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">',
+      ...urlNodes.map((node) => {
+        const inner = [
+          `    <loc>${escapeXml(node.loc)}</loc>`,
+          node.lastmod ? `    <lastmod>${escapeXml(node.lastmod)}</lastmod>` : "",
+          ...node.alternates.map(
+            (alt) =>
+              `    <xhtml:link rel="alternate" hreflang="${escapeXml(alt.hreflang)}" href="${escapeXml(alt.href)}" />`,
+          ),
+        ]
+          .filter(Boolean)
+          .join("\n");
+        return `  <url>\n${inner}\n  </url>`;
+      }),
       "</urlset>",
     ].join("\n");
 

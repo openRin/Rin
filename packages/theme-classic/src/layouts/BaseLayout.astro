@@ -7,14 +7,36 @@ interface Props {
   site: ThemeSiteViewModel;
   title?: string;
   description?: string;
+  ogImage?: string;
+  ogType?: "website" | "article";
+  hasMath?: boolean;
+  canonicalPath?: string;
 }
 
-const { site, title, description } = Astro.props;
+const {
+  site,
+  title,
+  description,
+  ogImage,
+  ogType = "website",
+  hasMath = false,
+  canonicalPath,
+} = Astro.props;
 const pageTitle = title ? `${title} - ${site.siteName}` : site.siteName;
 const pageDesc = description || site.siteDescription;
 const accentColor =
   typeof site.themeSettings.accentColor === "string" ? site.themeSettings.accentColor : "#fc466b";
 const isCompact = site.themeSettings.headerLayout === "compact";
+const rssHref = buildLocalizedPath("/rss.xml", site.locale, site.defaultLocale);
+const origin = Astro.url.origin;
+const canonicalUrl = `${origin}${canonicalPath ?? Astro.url.pathname}`;
+const resolvedOgImage = ogImage
+  ? ogImage.startsWith("http://") || ogImage.startsWith("https://")
+    ? ogImage
+    : `${origin}${ogImage.startsWith("/") ? ogImage : `/${ogImage}`}`
+  : site.siteAvatar
+    ? site.siteAvatar
+    : "";
 ---
 
 <!doctype html>
@@ -24,10 +46,31 @@ const isCompact = site.themeSettings.headerLayout === "compact";
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{pageTitle}</title>
     <meta name="description" content={pageDesc} />
+    <link rel="canonical" href={canonicalUrl} />
+    <meta property="og:site_name" content={site.siteName} />
+    <meta property="og:title" content={pageTitle} />
+    <meta property="og:description" content={pageDesc} />
+    <meta property="og:type" content={ogType} />
+    <meta property="og:url" content={canonicalUrl} />
+    {resolvedOgImage ? <meta property="og:image" content={resolvedOgImage} /> : null}
+    <meta name="twitter:card" content={resolvedOgImage ? "summary_large_image" : "summary"} />
+    <meta name="twitter:title" content={pageTitle} />
+    <meta name="twitter:description" content={pageDesc} />
+    {resolvedOgImage ? <meta name="twitter:image" content={resolvedOgImage} /> : null}
+    <link rel="alternate" type="application/rss+xml" title={site.siteName} href={rssHref} />
     {
       site.localeLinks.map((link) => (
-        <link rel="alternate" hreflang={link.locale} href={link.href} />
+        <link rel="alternate" hreflang={link.locale} href={`${origin}${link.href}`} />
       ))
+    }
+    {
+      hasMath ? (
+        <link
+          rel="stylesheet"
+          href="https://cdn.jsdelivr.net/npm/katex@0.16.25/dist/katex.min.css"
+          crossorigin="anonymous"
+        />
+      ) : null
     }
     <script is:inline>
       (() => {
@@ -52,7 +95,7 @@ const isCompact = site.themeSettings.headerLayout === "compact";
       >
         <a
           href={buildLocalizedPath("/", site.locale, site.defaultLocale)}
-          class="flex items-center gap-2.5 font-bold text-base text-[var(--rin-text)]"
+          class="flex items-center gap-2.5 font-bold text-base text-[var(--rin-text)] shrink-0"
         >
           <span class="h-2.5 w-2.5 rounded-full bg-[var(--rin-accent)]" />
           <span>{site.siteName}</span>
@@ -64,7 +107,7 @@ const isCompact = site.themeSettings.headerLayout === "compact";
               <a
                 href={item.href}
                 class:list={[
-                  "px-3 py-1.5 rounded-xl text-sm transition-colors",
+                  "px-3 py-1.5 rounded-xl text-sm transition-colors whitespace-nowrap",
                   item.active
                     ? "bg-[var(--rin-surface-muted)] text-[var(--rin-accent)] font-medium"
                     : "text-[var(--rin-text-muted)] hover:text-[var(--rin-text)] hover:bg-[var(--rin-surface-muted)]",
@@ -76,7 +119,7 @@ const isCompact = site.themeSettings.headerLayout === "compact";
           }
         </nav>
 
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 shrink-0">
           {
             site.localeLinks.length > 1 ? (
               <div class="flex items-center gap-1 text-xs">
@@ -99,6 +142,24 @@ const isCompact = site.themeSettings.headerLayout === "compact";
           <slot name="header-actions" />
         </div>
       </div>
+
+      <nav class="sm:hidden mx-auto max-w-5xl mt-2 rounded-xl border border-[var(--rin-border)] bg-[var(--rin-surface)]/90 px-3 py-1.5 flex items-center gap-2 overflow-x-auto text-xs">
+        {
+          site.navItems.map((item) => (
+            <a
+              href={item.href}
+              class:list={[
+                "px-2.5 py-1 rounded-lg whitespace-nowrap transition-colors",
+                item.active
+                  ? "bg-[var(--rin-surface-muted)] text-[var(--rin-accent)] font-medium"
+                  : "text-[var(--rin-text-muted)]",
+              ]}
+            >
+              {item.label}
+            </a>
+          ))
+        }
+      </nav>
     </header>
 
     <main class="flex-1 mx-auto w-full max-w-5xl px-4 py-8">
@@ -108,6 +169,8 @@ const isCompact = site.themeSettings.headerLayout === "compact";
     <footer class="py-8 px-4 text-center text-xs text-[var(--rin-text-muted)]">
       <p>
         Powered by Rin Next · {site.siteName}
+        {" · "}
+        <a href={rssHref} class="underline hover:text-[var(--rin-text)]">RSS</a>
         {
           site.embeddedAdminEnabled ? (
             <>

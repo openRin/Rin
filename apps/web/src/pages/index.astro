@@ -8,18 +8,21 @@ const { provider, site, theme, siteViewModel, resolvedLocale } = await createRen
   Astro.url.pathname,
 );
 
+const rawPage = Number.parseInt(Astro.url.searchParams.get("page") ?? "1", 10);
+const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
+
 const result = await provider.listPublishedEntries({
   locale: resolvedLocale.locale,
   type: "post",
   limit: site.pageSize,
-  offset: 0,
+  offset: (page - 1) * site.pageSize,
 });
 
 const model: HomePageViewModel = {
   site: siteViewModel,
   entries: result.items,
   total: result.total,
-  page: 1,
+  page,
   pageSize: site.pageSize,
 };
 

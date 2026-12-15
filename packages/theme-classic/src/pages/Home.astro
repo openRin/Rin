@@ -9,8 +9,12 @@ interface Props {
 }
 
 const { model } = Astro.props;
-const { site, entries } = model;
+const { site, entries, total, page, pageSize } = model;
 const isGrid = site.themeSettings.feedLayout === "masonry";
+const totalPages = Math.max(1, Math.ceil(total / pageSize));
+const baseHomeHref = buildLocalizedPath("/", site.locale, site.defaultLocale);
+const prevHref = page > 1 ? (page === 2 ? baseHomeHref : `${baseHomeHref}?page=${page - 1}`) : null;
+const nextHref = page < totalPages ? `${baseHomeHref}?page=${page + 1}` : null;
 ---
 
 <BaseLayout site={site}>
@@ -51,37 +55,68 @@ const isGrid = site.themeSettings.feedLayout === "masonry";
     entries.length === 0 ? (
       <RinEmptyState title={site.t("entry.emptyPosts")} />
     ) : (
-      <div class:list={["grid gap-5", isGrid ? "grid-cols-1 md:grid-cols-2" : "grid-cols-1"]}>
-        {entries.map((entry) => {
-          const href = buildLocalizedPath(`/post/${entry.slug}`, site.locale, site.defaultLocale);
-          const dateText = (entry.publishedAt ?? entry.updatedAt).slice(0, 10);
-          return (
-            <RinCard variant="elevated" padding="md">
-              <div class="flex items-center gap-2 text-xs text-[var(--rin-text-muted)] mb-2">
-                <time datetime={entry.publishedAt ?? entry.updatedAt}>{dateText}</time>
-                {entry.pinned ? <RinBadge tone="accent">{site.t("entry.pinned")}</RinBadge> : null}
-              </div>
-              <h2 class="text-lg font-bold text-[var(--rin-text)]">
-                <a href={href} class="hover:text-[var(--rin-accent)] transition-colors">
-                  {entry.title}
-                </a>
-              </h2>
-              {entry.summary ? (
-                <p class="mt-2 text-sm text-[var(--rin-text-muted)] line-clamp-3">
-                  {entry.summary}
-                </p>
-              ) : null}
-              {entry.tags.length > 0 ? (
-                <div class="mt-4 flex flex-wrap gap-1.5">
-                  {entry.tags.map((tag) => (
-                    <RinBadge tone="muted">#{tag.name}</RinBadge>
-                  ))}
+      <>
+        <div class:list={["grid gap-5", isGrid ? "grid-cols-1 md:grid-cols-2" : "grid-cols-1"]}>
+          {entries.map((entry) => {
+            const href = buildLocalizedPath(`/post/${entry.slug}`, site.locale, site.defaultLocale);
+            const dateText = (entry.publishedAt ?? entry.updatedAt).slice(0, 10);
+            return (
+              <RinCard variant="elevated" padding="md">
+                <div class="flex items-center gap-2 text-xs text-[var(--rin-text-muted)] mb-2">
+                  <time datetime={entry.publishedAt ?? entry.updatedAt}>{dateText}</time>
+                  {entry.pinned ? <RinBadge tone="accent">{site.t("entry.pinned")}</RinBadge> : null}
                 </div>
-              ) : null}
-            </RinCard>
-          );
-        })}
-      </div>
+                <h2 class="text-lg font-bold text-[var(--rin-text)]">
+                  <a href={href} class="hover:text-[var(--rin-accent)] transition-colors">
+                    {entry.title}
+                  </a>
+                </h2>
+                {entry.summary ? (
+                  <p class="mt-2 text-sm text-[var(--rin-text-muted)] line-clamp-3">
+                    {entry.summary}
+                  </p>
+                ) : null}
+                {entry.tags.length > 0 ? (
+                  <div class="mt-4 flex flex-wrap gap-1.5">
+                    {entry.tags.map((tag) => (
+                      <a
+                        href={buildLocalizedPath(`/tags/${tag.slug}`, site.locale, site.defaultLocale)}
+                        class="hover:opacity-80 transition-opacity"
+                      >
+                        <RinBadge tone="muted">#{tag.name}</RinBadge>
+                      </a>
+                    ))}
+                  </div>
+                ) : null}
+              </RinCard>
+            );
+          })}
+        </div>
+
+        {
+          totalPages > 1 ? (
+            <nav class="mt-8 flex items-center justify-between text-xs">
+              <div>
+                {prevHref ? (
+                  <RinButton as="a" href={prevHref} variant="secondary" size="sm">
+                    {site.t("entry.prevPage")}
+                  </RinButton>
+                ) : null}
+              </div>
+              <span class="text-[var(--rin-text-muted)]">
+                {site.t("entry.pageInfo", { page, totalPages })}
+              </span>
+              <div>
+                {nextHref ? (
+                  <RinButton as="a" href={nextHref} variant="secondary" size="sm">
+                    {site.t("entry.nextPage")}
+                  </RinButton>
+                ) : null}
+              </div>
+            </nav>
+          ) : null
+        }
+      </>
     )
   }
 </BaseLayout>

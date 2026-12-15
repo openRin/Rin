@@ -1,0 +1,63 @@
+---
+import { buildLocalizedPath } from "@rin/i18n";
+import type { ArchivePageViewModel } from "@rin/theme-sdk";
+import { RinBadge, RinCard, RinEmptyState } from "@rin/ui";
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+interface Props {
+  model: ArchivePageViewModel;
+}
+
+const { model } = Astro.props;
+const { site, groups } = model;
+---
+
+<BaseLayout site={site} title={site.t("archive.title")} description={site.t("archive.subtitle")}>
+  <slot name="header-actions" slot="header-actions" />
+
+  <RinCard variant="elevated" padding="lg" class="mb-6">
+    <h1 class="text-2xl font-bold text-[var(--rin-text)]">{site.t("archive.title")}</h1>
+    <p class="mt-1 text-sm text-[var(--rin-text-muted)]">{site.t("archive.subtitle")}</p>
+  </RinCard>
+
+  {
+    groups.length === 0 ? (
+      <RinEmptyState title={site.t("archive.empty")} />
+    ) : (
+      <div class="space-y-5">
+        {groups.map((group) => (
+          <RinCard variant="elevated" padding="md">
+            <div class="flex items-center justify-between pb-3 mb-3 border-b border-[var(--rin-border)]">
+              <h2 class="text-lg font-bold text-[var(--rin-text)]">{group.year}</h2>
+              <RinBadge tone="muted">
+                {site.t("archive.postCount", { count: group.entries.length })}
+              </RinBadge>
+            </div>
+            <ul class="space-y-2.5">
+              {group.entries.map((entry) => {
+                const dateText = (entry.publishedAt ?? entry.updatedAt).slice(5, 10);
+                const href = buildLocalizedPath(`/post/${entry.slug}`, site.locale, site.defaultLocale);
+                return (
+                  <li class="flex items-baseline gap-3 text-sm">
+                    <time
+                      datetime={entry.publishedAt ?? entry.updatedAt}
+                      class="w-12 shrink-0 text-xs font-mono text-[var(--rin-text-muted)]"
+                    >
+                      {dateText}
+                    </time>
+                    <a
+                      href={href}
+                      class="font-medium text-[var(--rin-text)] hover:text-[var(--rin-accent)] transition-colors"
+                    >
+                      {entry.title}
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          </RinCard>
+        ))}
+      </div>
+    )
+  }
+</BaseLayout>

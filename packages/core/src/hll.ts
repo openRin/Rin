@@ -1,0 +1,98 @@
+const HLL_P = 10;
+const HLL_M = 1 << HLL_P; // 1024 registers
+const HLL_ALPHA_M = 0.7213 / (1 + 1.079 / HLL_M);
+
+function encodeBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]!);
+  }
+  return btoa(binary);
+}
+
+function decodeBase64(encoded: string): Uint8Array {
+  const registers = new Uint8Array(HLL_M);
+  if (!encoded) {
+    return registers;
+  }
+  try {
+    const binary = atob(encoded);
+    const len = Math.min(HLL_M, binary.length);
+    for (let i = 0; i < len; i += 1) {
+      registers[i] = binary.charCodeAt(i);
+    }
+  } catch {
+    return registers;
+  }
+  return registers;
+}
+
+/**
+ * Computes 32-bit FNV-1a hash splits or extracts 64-bit equivalent from SHA-256 hex.
+ */
+function parseHashHex(hashHex: string): { bucket: number; leadingZerosPlusOne: number } {
+  // First 16 hex chars -> 64 bits split into bucket (10 bits) and remaining 54 bits
+  const high32 = Number.parseInt(hashHex.slice(0, 8), 16) >>> 0;
+  const low32 = Number.parseInt(hashHex.slice(8, 16), 16) >>> 0;
+  const bucket = high32 >>> (32 - HLL_P);
+  const remHigh = high32 & ((1 << (32 - HLL_P)) - 1);
+
+  let zeros = 0;
+  if (remHigh === 0) {
+    zeros += 32 - HLL_P;
+    zeros += Math.clz32(low32);
+  } else {
+    zeros += Math.clz32(remHigh) - HLL_P;
+  }
+
+  return {
+    bucket,
+    leadingZerosPlusOne: Math.min(255, zeros + 1),
+  };
+}
+
+export class HyperLogLog {
+  private readonly registers: Uint8Array;
+
+  constructor(serialized?: string) {
+    this.registers = serialized ? decodeBase64(serialized) : new Uint8Array(HLL_M);
+  }
+
+  addHashHex(hashHex: string): void {
+    const normalized = hashHex.padEnd(16, "0");
+    const { bucket, leadingZerosPlusOne } = parseHashHex(normalized);
+    if (leadingZerosPlusOne > this.registers[bucket]!) {
+      this.registers[bucket] = leadingZerosPlusOne;
+    }
+  }
+
+  count(): number {
+    let sum = 0;
+    let zeroCount = 0;
+    for (let i = 0; i < HLL_M; i += 1) {
+      const val = this.registers[i]!;
+      sum += 2 ** -val;
+      if (val === 0) {
+        zeroCount += 1;
+      }
+    }
+
+    let estimate = HLL_ALPHA_M * HLL_M * HLL_M * (1 / sum);
+    if (estimate <= 2.5 * HLL_M && zeroCount > 0) {
+      estimate = HLL_M * Math.log(HLL_M / zeroCount);
+    }
+
+    return Math.round(estimate);
+  }
+
+  serialize(): string {
+    return encodeBase64(this.registers);
+  }
+}
+
+export function estimateHllCount(serialized: string): number {
+  if (!serialized) {
+    return 0;
+  }
+  return new HyperLogLog(serialized).count();
+}

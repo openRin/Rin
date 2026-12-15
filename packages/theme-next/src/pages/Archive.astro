@@ -1,0 +1,65 @@
+---
+import { buildLocalizedPath } from "@rin/i18n";
+import type { ArchivePageViewModel } from "@rin/theme-sdk";
+import { RinEmptyState } from "@rin/ui";
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+interface Props {
+  model: ArchivePageViewModel;
+}
+
+const { model } = Astro.props;
+const { site, groups } = model;
+---
+
+<BaseLayout site={site} title={site.t("archive.title")} description={site.t("archive.subtitle")}>
+  <slot name="header-actions" slot="header-actions" />
+
+  <header class="mb-10">
+    <h1 class="text-2xl font-semibold tracking-tight text-[var(--rin-text)]">
+      {site.t("archive.title")}
+    </h1>
+    <p class="mt-1.5 text-sm text-[var(--rin-text-muted)]">{site.t("archive.subtitle")}</p>
+  </header>
+
+  {
+    groups.length === 0 ? (
+      <RinEmptyState title={site.t("archive.empty")} />
+    ) : (
+      <div class="space-y-10">
+        {groups.map((group) => (
+          <section>
+            <div class="flex items-baseline justify-between border-b border-[var(--rin-border)] pb-2 mb-4">
+              <h2 class="text-lg font-semibold text-[var(--rin-text)]">{group.year}</h2>
+              <span class="text-xs text-[var(--rin-text-muted)]">
+                {site.t("archive.postCount", { count: group.entries.length })}
+              </span>
+            </div>
+            <ul class="space-y-3">
+              {group.entries.map((entry) => {
+                const dateText = (entry.publishedAt ?? entry.updatedAt).slice(5, 10);
+                const href = buildLocalizedPath(`/post/${entry.slug}`, site.locale, site.defaultLocale);
+                return (
+                  <li class="flex items-baseline gap-4 text-sm">
+                    <time
+                      datetime={entry.publishedAt ?? entry.updatedAt}
+                      class="w-12 shrink-0 text-xs font-mono text-[var(--rin-text-muted)]"
+                    >
+                      {dateText}
+                    </time>
+                    <a
+                      href={href}
+                      class="text-[var(--rin-text)] hover:opacity-75 transition-opacity font-medium"
+                    >
+                      {entry.title}
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ))}
+      </div>
+    )
+  }
+</BaseLayout>

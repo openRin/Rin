@@ -1,7 +1,22 @@
 ---
 import "../styles/main.css";
-import type { EntryPageViewModel, HomePageViewModel, NotFoundPageViewModel } from "@rin/theme-sdk";
+import type {
+  ArchivePageViewModel,
+  EntryPageViewModel,
+  FriendsPageViewModel,
+  HomePageViewModel,
+  MomentsPageViewModel,
+  NotFoundPageViewModel,
+  SearchPageViewModel,
+  TagDetailPageViewModel,
+  TagsPageViewModel,
+} from "@rin/theme-sdk";
+import CodeEnhancerIsland from "../islands/CodeEnhancerIsland.vue";
+import CommentsIsland from "../islands/CommentsIsland.vue";
+import FriendApplyIsland from "../islands/FriendApplyIsland.vue";
+import SearchIsland from "../islands/SearchIsland.vue";
 import ThemeToggleIsland from "../islands/ThemeToggleIsland.vue";
+import ViewCounterIsland from "../islands/ViewCounterIsland.vue";
 import { applyPublicPageHeaders, createRenderContext } from "../lib/render-context.ts";
 
 const { provider, site, theme, siteViewModel, resolvedLocale } = await createRenderContext(
@@ -10,34 +25,131 @@ const { provider, site, theme, siteViewModel, resolvedLocale } = await createRen
 
 const path = resolvedLocale.strippedPath;
 const postMatch = path.match(/^\/post\/([^/]+)$/);
+const tagMatch = path.match(/^\/tags\/([^/]+)$/);
 const pageMatch = path !== "/" && !path.includes("/", 1) ? path.match(/^\/([^/]+)$/) : null;
 
-let mode: "home" | "entry" | "not_found" = "not_found";
+type RouteMode =
+  | "home"
+  | "entry"
+  | "archive"
+  | "tags"
+  | "tag_detail"
+  | "moments"
+  | "friends"
+  | "search"
+  | "not_found";
+
+let mode: RouteMode = "not_found";
 let homeModel: HomePageViewModel | null = null;
 let entryModel: EntryPageViewModel | null = null;
+let archiveModel: ArchivePageViewModel | null = null;
+let tagsModel: TagsPageViewModel | null = null;
+let tagDetailModel: TagDetailPageViewModel | null = null;
+let momentsModel: MomentsPageViewModel | null = null;
+let friendsModel: FriendsPageViewModel | null = null;
+let searchModel: SearchPageViewModel | null = null;
 
 if (path === "/") {
+  const rawPage = Number.parseInt(Astro.url.searchParams.get("page") ?? "1", 10);
+  const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
   const result = await provider.listPublishedEntries({
     locale: resolvedLocale.locale,
     type: "post",
     limit: site.pageSize,
-    offset: 0,
+    offset: (page - 1) * site.pageSize,
   });
   homeModel = {
     site: siteViewModel,
     entries: result.items,
     total: result.total,
-    page: 1,
+    page,
     pageSize: site.pageSize,
   };
   mode = "home";
+} else if (path === "/archive") {
+  const result = await provider.listPublishedEntries({
+    locale: resolvedLocale.locale,
+    type: "post",
+    limit: 500,
+    offset: 0,
+  });
+  const byYear = new Map<string, typeof result.items>();
+  for (const item of result.items) {
+    const year = (item.publishedAt ?? item.updatedAt).slice(0, 4) || "Unknown";
+    const list = byYear.get(year) ?? [];
+    list.push(item);
+    byYear.set(year, list);
+  }
+  archiveModel = {
+    site: siteViewModel,
+    groups: [...byYear.entries()]
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([year, entries]) => ({ year, entries })),
+  };
+  mode = "archive";
+} else if (path === "/tags") {
+  const tags = await provider.listTagsWithCounts(resolvedLocale.locale);
+  tagsModel = { site: siteViewModel, tags };
+  mode = "tags";
+} else if (tagMatch?.[1]) {
+  const slug = decodeURIComponent(tagMatch[1]);
+  const [tags, entriesRes] = await Promise.all([
+    provider.listTags(),
+    provider.listPublishedEntries({
+      locale: resolvedLocale.locale,
+      type: "post",
+      tagSlug: slug,
+      limit: 200,
+      offset: 0,
+    }),
+  ]);
+  const matchedTag = tags.find((t) => t.slug === slug);
+  if (matchedTag || entriesRes.items.length > 0) {
+    tagDetailModel = {
+      site: siteViewModel,
+      tagSlug: slug,
+      tagName: matchedTag?.name ?? slug,
+      entries: entriesRes.items,
+    };
+    mode = "tag_detail";
+  }
+} else if (path === "/moments") {
+  if (site.modules.moments) {
+    const res = await provider.listMoments(50, 0);
+    momentsModel = {
+      site: siteViewModel,
+      moments: res.items,
+      total: res.total,
+    };
+    mode = "moments";
+  }
+} else if (path === "/friends") {
+  if (site.modules.friends) {
+    const friends = await provider.listApprovedFriends();
+    friendsModel = {
+      site: siteViewModel,
+      friends,
+    };
+    mode = "friends";
+  }
+} else if (path === "/search") {
+  if (site.modules.search) {
+    searchModel = {
+      site: siteViewModel,
+      initialQuery: Astro.url.searchParams.get("q") ?? "",
+    };
+    mode = "search";
+  }
 } else if (postMatch?.[1]) {
   const entry = await provider.getEntryBySlug(
     decodeURIComponent(postMatch[1]),
     resolvedLocale.locale,
   );
   if (entry && entry.type === "post") {
-    entryModel = { site: siteViewModel, entry };
+    const stats = site.modules.analytics
+      ? await provider.getEntryStats(entry.id)
+      : { entryId: entry.id, pv: 0, uv: 0 };
+    entryModel = { site: siteViewModel, entry, stats };
     mode = "entry";
   }
 } else if (pageMatch?.[1]) {
@@ -46,7 +158,10 @@ if (path === "/") {
     resolvedLocale.locale,
   );
   if (entry && entry.type === "page") {
-    entryModel = { site: siteViewModel, entry };
+    const stats = site.modules.analytics
+      ? await provider.getEntryStats(entry.id)
+      : { entryId: entry.id, pv: 0, uv: 0 };
+    entryModel = { site: siteViewModel, entry, stats };
     mode = "entry";
   }
 }
@@ -65,6 +180,12 @@ const notFoundModel: NotFoundPageViewModel = {
 
 const HomeComponent = theme.pages.Home;
 const EntryComponent = theme.pages.Entry;
+const ArchiveComponent = theme.pages.Archive;
+const TagsComponent = theme.pages.Tags;
+const TagDetailComponent = theme.pages.TagDetail;
+const MomentsComponent = theme.pages.Moments;
+const FriendsComponent = theme.pages.Friends;
+const SearchComponent = theme.pages.Search;
 const NotFoundComponent = theme.pages.NotFound;
 ---
 
@@ -86,7 +207,96 @@ const NotFoundComponent = theme.pages.NotFound;
         lightLabel={siteViewModel.t("common.lightMode")}
         darkLabel={siteViewModel.t("common.darkMode")}
       />
+      {site.modules.analytics ? (
+        <ViewCounterIsland
+          client:idle
+          slot="entry-meta"
+          entryId={entryModel.entry.id}
+          initialPv={entryModel.stats.pv}
+          initialUv={entryModel.stats.uv}
+          locale={siteViewModel.locale}
+        />
+      ) : null}
+      <Fragment slot="after-content">
+        {site.modules.comments ? (
+          <CommentsIsland
+            client:visible
+            entryId={entryModel.entry.id}
+            locale={siteViewModel.locale}
+          />
+        ) : null}
+        {entryModel.entry.features.hasCode || entryModel.entry.features.hasImages ? (
+          <CodeEnhancerIsland
+            client:idle
+            hasCode={entryModel.entry.features.hasCode}
+            hasImages={entryModel.entry.features.hasImages}
+            locale={siteViewModel.locale}
+          />
+        ) : null}
+      </Fragment>
     </EntryComponent>
+  ) : mode === "archive" && archiveModel ? (
+    <ArchiveComponent model={archiveModel}>
+      <ThemeToggleIsland
+        client:idle
+        slot="header-actions"
+        lightLabel={siteViewModel.t("common.lightMode")}
+        darkLabel={siteViewModel.t("common.darkMode")}
+      />
+    </ArchiveComponent>
+  ) : mode === "tags" && tagsModel ? (
+    <TagsComponent model={tagsModel}>
+      <ThemeToggleIsland
+        client:idle
+        slot="header-actions"
+        lightLabel={siteViewModel.t("common.lightMode")}
+        darkLabel={siteViewModel.t("common.darkMode")}
+      />
+    </TagsComponent>
+  ) : mode === "tag_detail" && tagDetailModel ? (
+    <TagDetailComponent model={tagDetailModel}>
+      <ThemeToggleIsland
+        client:idle
+        slot="header-actions"
+        lightLabel={siteViewModel.t("common.lightMode")}
+        darkLabel={siteViewModel.t("common.darkMode")}
+      />
+    </TagDetailComponent>
+  ) : mode === "moments" && momentsModel ? (
+    <MomentsComponent model={momentsModel}>
+      <ThemeToggleIsland
+        client:idle
+        slot="header-actions"
+        lightLabel={siteViewModel.t("common.lightMode")}
+        darkLabel={siteViewModel.t("common.darkMode")}
+      />
+    </MomentsComponent>
+  ) : mode === "friends" && friendsModel ? (
+    <FriendsComponent model={friendsModel}>
+      <ThemeToggleIsland
+        client:idle
+        slot="header-actions"
+        lightLabel={siteViewModel.t("common.lightMode")}
+        darkLabel={siteViewModel.t("common.darkMode")}
+      />
+      <FriendApplyIsland client:visible slot="friend-apply" locale={siteViewModel.locale} />
+    </FriendsComponent>
+  ) : mode === "search" && searchModel ? (
+    <SearchComponent model={searchModel}>
+      <ThemeToggleIsland
+        client:idle
+        slot="header-actions"
+        lightLabel={siteViewModel.t("common.lightMode")}
+        darkLabel={siteViewModel.t("common.darkMode")}
+      />
+      <SearchIsland
+        client:idle
+        slot="search-island"
+        locale={siteViewModel.locale}
+        defaultLocale={siteViewModel.defaultLocale}
+        initialQuery={searchModel.initialQuery}
+      />
+    </SearchComponent>
   ) : (
     <NotFoundComponent model={notFoundModel}>
       <ThemeToggleIsland

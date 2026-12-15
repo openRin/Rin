@@ -1,0 +1,42 @@
+---
+import { buildLocalizedPath } from "@rin/i18n";
+import type { TagsPageViewModel } from "@rin/theme-sdk";
+import { RinBadge, RinEmptyState } from "@rin/ui";
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+interface Props {
+  model: TagsPageViewModel;
+}
+
+const { model } = Astro.props;
+const { site, tags } = model;
+---
+
+<BaseLayout site={site} title={site.t("tags.title")} description={site.t("tags.subtitle")}>
+  <slot name="header-actions" slot="header-actions" />
+
+  <header class="mb-10">
+    <h1 class="text-2xl font-semibold tracking-tight text-[var(--rin-text)]">
+      {site.t("tags.title")}
+    </h1>
+    <p class="mt-1.5 text-sm text-[var(--rin-text-muted)]">{site.t("tags.subtitle")}</p>
+  </header>
+
+  {
+    tags.length === 0 ? (
+      <RinEmptyState title={site.t("tags.empty")} />
+    ) : (
+      <div class="flex flex-wrap gap-3">
+        {tags.map((tag) => (
+          <a
+            href={buildLocalizedPath(`/tags/${tag.slug}`, site.locale, site.defaultLocale)}
+            class="inline-flex items-center gap-2 rounded-[var(--rin-radius-md)] border border-[var(--rin-border)] bg-[var(--rin-surface)] px-3.5 py-2 text-sm text-[var(--rin-text)] hover:border-[var(--rin-accent)] transition-colors"
+          >
+            <span>#{tag.name}</span>
+            {tag.count !== undefined ? <RinBadge tone="muted">{tag.count}</RinBadge> : null}
+          </a>
+        ))}
+      </div>
+    )
+  }
+</BaseLayout>

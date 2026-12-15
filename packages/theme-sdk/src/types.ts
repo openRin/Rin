@@ -1,7 +1,12 @@
 import type {
   EntryDetailDTO,
+  EntryStatsDTO,
   EntrySummaryDTO,
+  FriendDTO,
+  ModuleStateMap,
+  MomentDTO,
   SupportedLocale,
+  TagDTO,
   ThemeMetadata,
   ThemeSettingValues,
 } from "@rin/contracts";
@@ -31,6 +36,7 @@ export interface ThemeSiteViewModel {
   enabledLocales: SupportedLocale[];
   localeLinks: ThemeLocaleLink[];
   navItems: ThemeNavItem[];
+  modules: ModuleStateMap;
   themeSettings: ThemeSettingValues;
   t: TranslateFn;
 }
@@ -46,6 +52,43 @@ export interface HomePageViewModel {
 export interface EntryPageViewModel {
   site: ThemeSiteViewModel;
   entry: EntryDetailDTO;
+  stats: EntryStatsDTO;
+}
+
+export interface ArchivePageViewModel {
+  site: ThemeSiteViewModel;
+  groups: Array<{
+    year: string;
+    entries: EntrySummaryDTO[];
+  }>;
+}
+
+export interface TagsPageViewModel {
+  site: ThemeSiteViewModel;
+  tags: TagDTO[];
+}
+
+export interface TagDetailPageViewModel {
+  site: ThemeSiteViewModel;
+  tagSlug: string;
+  tagName: string;
+  entries: EntrySummaryDTO[];
+}
+
+export interface MomentsPageViewModel {
+  site: ThemeSiteViewModel;
+  moments: MomentDTO[];
+  total: number;
+}
+
+export interface FriendsPageViewModel {
+  site: ThemeSiteViewModel;
+  friends: FriendDTO[];
+}
+
+export interface SearchPageViewModel {
+  site: ThemeSiteViewModel;
+  initialQuery: string;
 }
 
 export interface NotFoundPageViewModel {
@@ -60,6 +103,12 @@ export interface RinTheme extends ThemeMetadata {
   pages: {
     Home: ThemePageComponent<HomePageViewModel>;
     Entry: ThemePageComponent<EntryPageViewModel>;
+    Archive: ThemePageComponent<ArchivePageViewModel>;
+    Tags: ThemePageComponent<TagsPageViewModel>;
+    TagDetail: ThemePageComponent<TagDetailPageViewModel>;
+    Moments: ThemePageComponent<MomentsPageViewModel>;
+    Friends: ThemePageComponent<FriendsPageViewModel>;
+    Search: ThemePageComponent<SearchPageViewModel>;
     NotFound: ThemePageComponent<NotFoundPageViewModel>;
   };
 }

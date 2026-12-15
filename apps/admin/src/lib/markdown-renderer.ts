@@ -1,16 +1,100 @@
 import { type CompiledMarkdownResult, renderMarkdownBrowser } from "@rin/markdown/browser";
+import type { HighlighterCore, LanguageRegistration } from "shiki/core";
 
-let shikiPromise: Promise<typeof import("shiki")> | null = null;
+const COMMON_LANG_LOADERS: Record<string, () => Promise<{ default: LanguageRegistration[] }>> = {
+  javascript: () => import("@shikijs/langs/javascript"),
+  js: () => import("@shikijs/langs/javascript"),
+  typescript: () => import("@shikijs/langs/typescript"),
+  ts: () => import("@shikijs/langs/typescript"),
+  jsx: () => import("@shikijs/langs/jsx"),
+  tsx: () => import("@shikijs/langs/tsx"),
+  vue: () => import("@shikijs/langs/vue"),
+  astro: () => import("@shikijs/langs/astro"),
+  html: () => import("@shikijs/langs/html"),
+  css: () => import("@shikijs/langs/css"),
+  json: () => import("@shikijs/langs/json"),
+  yaml: () => import("@shikijs/langs/yaml"),
+  yml: () => import("@shikijs/langs/yaml"),
+  markdown: () => import("@shikijs/langs/markdown"),
+  md: () => import("@shikijs/langs/markdown"),
+  bash: () => import("@shikijs/langs/shellscript"),
+  sh: () => import("@shikijs/langs/shellscript"),
+  shell: () => import("@shikijs/langs/shellscript"),
+  shellscript: () => import("@shikijs/langs/shellscript"),
+  python: () => import("@shikijs/langs/python"),
+  py: () => import("@shikijs/langs/python"),
+  rust: () => import("@shikijs/langs/rust"),
+  rs: () => import("@shikijs/langs/rust"),
+  go: () => import("@shikijs/langs/go"),
+  sql: () => import("@shikijs/langs/sql"),
+  diff: () => import("@shikijs/langs/diff"),
+  toml: () => import("@shikijs/langs/toml"),
+  dockerfile: () => import("@shikijs/langs/dockerfile"),
+  docker: () => import("@shikijs/langs/dockerfile"),
+  xml: () => import("@shikijs/langs/xml"),
+};
+
+let shikiPromise: Promise<HighlighterCore> | null = null;
+const loadedLangs = new Set<string>();
 let katexPromise: Promise<typeof import("katex")> | null = null;
 let mermaidPromise: Promise<typeof import("mermaid")> | null = null;
 let mermaidInitialized = false;
 let mermaidCounter = 0;
 
-function loadShiki() {
+async function loadShiki(): Promise<HighlighterCore> {
   if (!shikiPromise) {
-    shikiPromise = import("shiki");
+    shikiPromise = (async () => {
+      const [{ createHighlighterCore }, { createJavaScriptRegexEngine }, lightTheme, darkTheme] =
+        await Promise.all([
+          import("shiki/core"),
+          import("shiki/engine/javascript"),
+          import("@shikijs/themes/github-light"),
+          import("@shikijs/themes/github-dark"),
+        ]);
+      return createHighlighterCore({
+        themes: [lightTheme.default, darkTheme.default],
+        langs: [],
+        engine: createJavaScriptRegexEngine(),
+      });
+    })();
   }
   return shikiPromise;
+}
+
+async function highlightWithShiki(code: string, rawLang: string): Promise<string> {
+  const highlighter = await loadShiki();
+  const normalized = rawLang.trim().toLowerCase();
+  const loader = COMMON_LANG_LOADERS[normalized];
+  let effectiveLang = "text";
+
+  if (loader) {
+    if (!loadedLangs.has(normalized)) {
+      try {
+        const mod = await loader();
+        await highlighter.loadLanguage(mod.default);
+        loadedLangs.add(normalized);
+        effectiveLang = normalized;
+      } catch {
+        effectiveLang = "text";
+      }
+    } else {
+      effectiveLang = normalized;
+    }
+  }
+
+  try {
+    return highlighter.codeToHtml(code, {
+      lang: effectiveLang,
+      themes: { light: "github-light", dark: "github-dark" },
+      defaultColor: false,
+    });
+  } catch {
+    return highlighter.codeToHtml(code, {
+      lang: "text",
+      themes: { light: "github-light", dark: "github-dark" },
+      defaultColor: false,
+    });
+  }
 }
 
 function loadKatex() {
@@ -43,24 +127,7 @@ export async function compileMarkdownInBrowser(markdown: string): Promise<Compil
   const hasMermaid = /```mermaid\b/i.test(markdown);
 
   return renderMarkdownBrowser(markdown, {
-    highlightCode: hasCode
-      ? async (code, lang) => {
-          const { codeToHtml } = await loadShiki();
-          try {
-            return await codeToHtml(code, {
-              lang: lang || "text",
-              themes: { light: "github-light", dark: "github-dark" },
-              defaultColor: false,
-            });
-          } catch {
-            return await codeToHtml(code, {
-              lang: "text",
-              themes: { light: "github-light", dark: "github-dark" },
-              defaultColor: false,
-            });
-          }
-        }
-      : undefined,
+    highlightCode: hasCode ? highlightWithShiki : undefined,
     renderMath: hasMath
       ? async (expr, displayMode) => {
           const katex = (await loadKatex()).default;

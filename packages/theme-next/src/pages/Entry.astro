@@ -1,5 +1,6 @@
 ---
 import { LOCALE_LABELS } from "@rin/contracts";
+import { buildLocalizedPath } from "@rin/i18n";
 import type { EntryPageViewModel } from "@rin/theme-sdk";
 import { RinBadge, RinCard } from "@rin/ui";
 import BaseLayout from "../layouts/BaseLayout.astro";
@@ -13,7 +14,14 @@ const { site, entry } = model;
 const dateText = (entry.publishedAt ?? entry.updatedAt).slice(0, 10);
 ---
 
-<BaseLayout site={site} title={entry.title} description={entry.summary}>
+<BaseLayout
+  site={site}
+  title={entry.title}
+  description={entry.summary}
+  ogImage={entry.coverImage ?? undefined}
+  ogType="article"
+  hasMath={entry.features.hasMath}
+>
   <slot name="header-actions" slot="header-actions" />
 
   <article>
@@ -37,6 +45,7 @@ const dateText = (entry.publishedAt ?? entry.updatedAt).slice(0, 10);
         <span>{entry.author.displayName}</span>
         <span>·</span>
         <span>{site.t("entry.readingTime", { minutes: entry.readingTimeMinutes })}</span>
+        <slot name="entry-meta" />
       </div>
 
       <h1 class="mt-3 text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--rin-text)]">
@@ -47,12 +56,28 @@ const dateText = (entry.publishedAt ?? entry.updatedAt).slice(0, 10);
         entry.tags.length > 0 ? (
           <div class="mt-4 flex flex-wrap gap-1.5">
             {entry.tags.map((tag) => (
-              <RinBadge tone="muted">#{tag.name}</RinBadge>
+              <a
+                href={buildLocalizedPath(`/tags/${tag.slug}`, site.locale, site.defaultLocale)}
+                class="hover:opacity-80 transition-opacity"
+              >
+                <RinBadge tone="muted">#{tag.name}</RinBadge>
+              </a>
             ))}
           </div>
         ) : null
       }
     </header>
+
+    {
+      entry.aiSummary && site.modules["ai-summary"] ? (
+        <RinCard variant="flat" padding="md" class="mb-8 border-l-2 border-[var(--rin-accent)]">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-[var(--rin-text-muted)] mb-1.5">
+            {site.t("entry.aiSummaryTitle")}
+          </div>
+          <p class="text-sm leading-relaxed text-[var(--rin-text)]">{entry.aiSummary}</p>
+        </RinCard>
+      ) : null
+    }
 
     {
       entry.toc.length > 1 ? (

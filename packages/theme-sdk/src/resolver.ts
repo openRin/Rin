@@ -116,6 +116,14 @@ export function buildThemeNavItems(
     });
   }
 
+  if (site.modules.search) {
+    items.push({
+      label: t("nav.search"),
+      href: buildLocalizedPath("/search", locale, defaultLocale),
+      active: strippedPath.startsWith("/search"),
+    });
+  }
+
   return items;
 }
 
