@@ -11,11 +11,11 @@ import type {
   TagDetailPageViewModel,
   TagsPageViewModel,
 } from "@rin/theme-sdk";
+import HeaderActions from "../components/HeaderActions.astro";
+import StaticComments from "../components/StaticComments.astro";
 import CodeEnhancerIsland from "../islands/CodeEnhancerIsland.vue";
-import CommentsIsland from "../islands/CommentsIsland.vue";
 import FriendApplyIsland from "../islands/FriendApplyIsland.vue";
 import SearchIsland from "../islands/SearchIsland.vue";
-import ThemeToggleIsland from "../islands/ThemeToggleIsland.vue";
 import ViewCounterIsland from "../islands/ViewCounterIsland.vue";
 import { applyPublicPageHeaders, createRenderContext } from "../lib/render-context.ts";
 
@@ -52,12 +52,15 @@ let searchModel: SearchPageViewModel | null = null;
 if (path === "/") {
   const rawPage = Number.parseInt(Astro.url.searchParams.get("page") ?? "1", 10);
   const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
-  const result = await provider.listPublishedEntries({
-    locale: resolvedLocale.locale,
-    type: "post",
-    limit: site.pageSize,
-    offset: (page - 1) * site.pageSize,
-  });
+  const result = await provider.listPublishedEntries(
+    {
+      locale: resolvedLocale.locale,
+      type: "post",
+      limit: site.pageSize,
+      offset: (page - 1) * site.pageSize,
+    },
+    site,
+  );
   homeModel = {
     site: siteViewModel,
     entries: result.items,
@@ -67,12 +70,15 @@ if (path === "/") {
   };
   mode = "home";
 } else if (path === "/archive") {
-  const result = await provider.listPublishedEntries({
-    locale: resolvedLocale.locale,
-    type: "post",
-    limit: 500,
-    offset: 0,
-  });
+  const result = await provider.listPublishedEntries(
+    {
+      locale: resolvedLocale.locale,
+      type: "post",
+      limit: 500,
+      offset: 0,
+    },
+    site,
+  );
   const byYear = new Map<string, typeof result.items>();
   for (const item of result.items) {
     const year = (item.publishedAt ?? item.updatedAt).slice(0, 4) || "Unknown";
@@ -88,20 +94,23 @@ if (path === "/") {
   };
   mode = "archive";
 } else if (path === "/tags") {
-  const tags = await provider.listTagsWithCounts(resolvedLocale.locale);
+  const tags = await provider.listTagsWithCounts(resolvedLocale.locale, site);
   tagsModel = { site: siteViewModel, tags };
   mode = "tags";
 } else if (tagMatch?.[1]) {
   const slug = decodeURIComponent(tagMatch[1]);
   const [tags, entriesRes] = await Promise.all([
     provider.listTags(),
-    provider.listPublishedEntries({
-      locale: resolvedLocale.locale,
-      type: "post",
-      tagSlug: slug,
-      limit: 200,
-      offset: 0,
-    }),
+    provider.listPublishedEntries(
+      {
+        locale: resolvedLocale.locale,
+        type: "post",
+        tagSlug: slug,
+        limit: 200,
+        offset: 0,
+      },
+      site,
+    ),
   ]);
   const matchedTag = tags.find((t) => t.slug === slug);
   if (matchedTag || entriesRes.items.length > 0) {
@@ -115,7 +124,7 @@ if (path === "/") {
   }
 } else if (path === "/moments") {
   if (site.modules.moments) {
-    const res = await provider.listMoments(50, 0);
+    const res = await provider.listMoments(50, 0, resolvedLocale.locale);
     momentsModel = {
       site: siteViewModel,
       moments: res.items,
@@ -144,24 +153,32 @@ if (path === "/") {
   const entry = await provider.getEntryBySlug(
     decodeURIComponent(postMatch[1]),
     resolvedLocale.locale,
+    site,
   );
   if (entry && entry.type === "post") {
-    const stats = site.modules.analytics
-      ? await provider.getEntryStats(entry.id)
-      : { entryId: entry.id, pv: 0, uv: 0 };
-    entryModel = { site: siteViewModel, entry, stats };
+    const [stats, approvedComments] = await Promise.all([
+      site.modules.analytics
+        ? provider.getEntryStats(entry.id)
+        : Promise.resolve({ entryId: entry.id, pv: 0, uv: 0 }),
+      site.modules.comments ? provider.listApprovedComments(entry.id) : Promise.resolve([]),
+    ]);
+    entryModel = { site: siteViewModel, entry, stats, comments: approvedComments };
     mode = "entry";
   }
 } else if (pageMatch?.[1]) {
   const entry = await provider.getEntryBySlug(
     decodeURIComponent(pageMatch[1]),
     resolvedLocale.locale,
+    site,
   );
   if (entry && entry.type === "page") {
-    const stats = site.modules.analytics
-      ? await provider.getEntryStats(entry.id)
-      : { entryId: entry.id, pv: 0, uv: 0 };
-    entryModel = { site: siteViewModel, entry, stats };
+    const [stats, approvedComments] = await Promise.all([
+      site.modules.analytics
+        ? provider.getEntryStats(entry.id)
+        : Promise.resolve({ entryId: entry.id, pv: 0, uv: 0 }),
+      site.modules.comments ? provider.listApprovedComments(entry.id) : Promise.resolve([]),
+    ]);
+    entryModel = { site: siteViewModel, entry, stats, comments: approvedComments };
     mode = "entry";
   }
 }
@@ -192,21 +209,15 @@ const NotFoundComponent = theme.pages.NotFound;
 {
   mode === "home" && homeModel ? (
     <HomeComponent model={homeModel}>
-      <ThemeToggleIsland
-        client:idle
-        slot="header-actions"
-        lightLabel={siteViewModel.t("common.lightMode")}
-        darkLabel={siteViewModel.t("common.darkMode")}
-      />
+      <Fragment slot="header-actions">
+        <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue"} />
+      </Fragment>
     </HomeComponent>
   ) : mode === "entry" && entryModel ? (
     <EntryComponent model={entryModel}>
-      <ThemeToggleIsland
-        client:idle
-        slot="header-actions"
-        lightLabel={siteViewModel.t("common.lightMode")}
-        darkLabel={siteViewModel.t("common.darkMode")}
-      />
+      <Fragment slot="header-actions">
+        <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue"} />
+      </Fragment>
       {site.modules.analytics ? (
         <ViewCounterIsland
           client:idle
@@ -219,10 +230,11 @@ const NotFoundComponent = theme.pages.NotFound;
       ) : null}
       <Fragment slot="after-content">
         {site.modules.comments ? (
-          <CommentsIsland
-            client:visible
+          <StaticComments
             entryId={entryModel.entry.id}
+            comments={entryModel.comments}
             locale={siteViewModel.locale}
+            t={siteViewModel.t}
           />
         ) : null}
         {entryModel.entry.features.hasCode || entryModel.entry.features.hasImages ? (
@@ -237,58 +249,40 @@ const NotFoundComponent = theme.pages.NotFound;
     </EntryComponent>
   ) : mode === "archive" && archiveModel ? (
     <ArchiveComponent model={archiveModel}>
-      <ThemeToggleIsland
-        client:idle
-        slot="header-actions"
-        lightLabel={siteViewModel.t("common.lightMode")}
-        darkLabel={siteViewModel.t("common.darkMode")}
-      />
+      <Fragment slot="header-actions">
+        <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue"} />
+      </Fragment>
     </ArchiveComponent>
   ) : mode === "tags" && tagsModel ? (
     <TagsComponent model={tagsModel}>
-      <ThemeToggleIsland
-        client:idle
-        slot="header-actions"
-        lightLabel={siteViewModel.t("common.lightMode")}
-        darkLabel={siteViewModel.t("common.darkMode")}
-      />
+      <Fragment slot="header-actions">
+        <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue"} />
+      </Fragment>
     </TagsComponent>
   ) : mode === "tag_detail" && tagDetailModel ? (
     <TagDetailComponent model={tagDetailModel}>
-      <ThemeToggleIsland
-        client:idle
-        slot="header-actions"
-        lightLabel={siteViewModel.t("common.lightMode")}
-        darkLabel={siteViewModel.t("common.darkMode")}
-      />
+      <Fragment slot="header-actions">
+        <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue"} />
+      </Fragment>
     </TagDetailComponent>
   ) : mode === "moments" && momentsModel ? (
     <MomentsComponent model={momentsModel}>
-      <ThemeToggleIsland
-        client:idle
-        slot="header-actions"
-        lightLabel={siteViewModel.t("common.lightMode")}
-        darkLabel={siteViewModel.t("common.darkMode")}
-      />
+      <Fragment slot="header-actions">
+        <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue"} />
+      </Fragment>
     </MomentsComponent>
   ) : mode === "friends" && friendsModel ? (
     <FriendsComponent model={friendsModel}>
-      <ThemeToggleIsland
-        client:idle
-        slot="header-actions"
-        lightLabel={siteViewModel.t("common.lightMode")}
-        darkLabel={siteViewModel.t("common.darkMode")}
-      />
+      <Fragment slot="header-actions">
+        <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue"} />
+      </Fragment>
       <FriendApplyIsland client:visible slot="friend-apply" locale={siteViewModel.locale} />
     </FriendsComponent>
   ) : mode === "search" && searchModel ? (
     <SearchComponent model={searchModel}>
-      <ThemeToggleIsland
-        client:idle
-        slot="header-actions"
-        lightLabel={siteViewModel.t("common.lightMode")}
-        darkLabel={siteViewModel.t("common.darkMode")}
-      />
+      <Fragment slot="header-actions">
+        <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue"} />
+      </Fragment>
       <SearchIsland
         client:idle
         slot="search-island"
@@ -299,12 +293,9 @@ const NotFoundComponent = theme.pages.NotFound;
     </SearchComponent>
   ) : (
     <NotFoundComponent model={notFoundModel}>
-      <ThemeToggleIsland
-        client:idle
-        slot="header-actions"
-        lightLabel={siteViewModel.t("common.lightMode")}
-        darkLabel={siteViewModel.t("common.darkMode")}
-      />
+      <Fragment slot="header-actions">
+        <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue"} />
+      </Fragment>
     </NotFoundComponent>
   )
 }

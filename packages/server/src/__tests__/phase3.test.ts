@@ -47,7 +47,12 @@ async function setupPhase3Env() {
     resolve(import.meta.dir, "../../../db/migrations/0000_init.sql"),
     "utf8",
   );
+  const momentsSql = readFileSync(
+    resolve(import.meta.dir, "../../../db/migrations/0001_moment_translations.sql"),
+    "utf8",
+  );
   sqlite.exec(initSql);
+  sqlite.exec(momentsSql);
 
   const mockR2 = createMockR2Bucket();
   const env: RinEnv = {

@@ -24,14 +24,9 @@ const nextHref = page < totalPages ? `${baseHomeHref}?page=${page + 1}` : null;
     !site.initialized ? (
       <RinCard variant="elevated" padding="md" class="mb-6">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h2 class="text-sm font-semibold text-[var(--rin-text)]">
-              {site.t("entry.setupBannerTitle")}
-            </h2>
-            <p class="mt-1 text-xs text-[var(--rin-text-muted)]">
-              {site.t("entry.setupBannerDesc")}
-            </p>
-          </div>
+          <h2 class="text-sm font-semibold text-[var(--rin-text)]">
+            {site.t("entry.setupBannerTitle")}
+          </h2>
           {site.embeddedAdminEnabled ? (
             <RinButton as="a" href="/admin/setup" size="sm">
               {site.t("entry.setupBannerAction")}

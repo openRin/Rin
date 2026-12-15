@@ -1,0 +1,75 @@
+---
+import type { CommentDTO, SupportedLocale } from "@rin/contracts";
+import type { TranslateFn } from "@rin/i18n";
+import CommentsIsland from "../islands/CommentsIsland.vue";
+import CommentThread from "./CommentThread.astro";
+
+interface Props {
+  entryId: number;
+  comments: CommentDTO[];
+  locale: SupportedLocale;
+  t: TranslateFn;
+}
+
+const { entryId, comments, locale, t } = Astro.props;
+
+const byId = new Map<number, CommentDTO>();
+for (const c of comments) {
+  byId.set(c.id, c);
+}
+
+const childrenByParent = new Map<number, CommentDTO[]>();
+for (const c of comments) {
+  const parentKey = c.parentId !== null && byId.has(c.parentId) ? c.parentId : 0;
+  const bucket = childrenByParent.get(parentKey) ?? [];
+  bucket.push(c);
+  childrenByParent.set(parentKey, bucket);
+}
+
+const topLevel = childrenByParent.get(0) ?? [];
+---
+
+<section id="comments" data-rin-comments-root class="space-y-6">
+  <div class="flex items-center gap-2">
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      class="text-[var(--rin-text-muted)]"
+      aria-hidden="true"
+    >
+      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+    </svg>
+    <h2 class="text-base font-semibold text-[var(--rin-text)]">
+      {t("comments.title")} (<span data-rin-comments-count>{comments.length}</span>)
+    </h2>
+  </div>
+
+  <CommentsIsland client:visible entryId={entryId} locale={locale} />
+
+  {
+    topLevel.length === 0 ? (
+      <p data-rin-comments-empty class="text-xs text-[var(--rin-text-muted)]">
+        {t("comments.empty")}
+      </p>
+    ) : (
+      <ol data-rin-static-comments class="space-y-4">
+        {topLevel.map((comment) => (
+          <CommentThread
+            comment={comment}
+            childrenByParent={childrenByParent}
+            depth={0}
+            t={t}
+            visitedIds={new Set<number>()}
+          />
+        ))}
+      </ol>
+    )
+  }
+</section>

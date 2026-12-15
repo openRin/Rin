@@ -1,4 +1,5 @@
 import type {
+  CommentDTO,
   EntryDetailDTO,
   EntryFeatures,
   EntryStatsDTO,
@@ -6,6 +7,7 @@ import type {
   EntryType,
   FriendDTO,
   MomentDTO,
+  MomentTranslationsMap,
   PublicSiteConfig,
   SupportedLocale,
   TagDTO,
@@ -13,6 +15,7 @@ import type {
   TocItem,
 } from "@rin/contracts";
 import {
+  comments,
   createDb,
   entries,
   entryStats,
@@ -25,7 +28,7 @@ import {
   tags,
   users,
 } from "@rin/db";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { estimateHllCount } from "./hll.ts";
 import { DEFAULT_PUBLIC_SITE_CONFIG, parseSiteSettingsRows, SETTING_KEYS } from "./settings.ts";
 
@@ -44,11 +47,23 @@ export interface ListEntriesResult {
 
 export interface ContentDataProvider {
   getSiteContext(): Promise<PublicSiteConfig>;
-  listPublishedEntries(query: ListEntriesQuery): Promise<ListEntriesResult>;
-  getEntryBySlug(slug: string, locale: SupportedLocale): Promise<EntryDetailDTO | null>;
+  listPublishedEntries(
+    query: ListEntriesQuery,
+    preloadedSite?: PublicSiteConfig,
+  ): Promise<ListEntriesResult>;
+  getEntryBySlug(
+    slug: string,
+    locale: SupportedLocale,
+    preloadedSite?: PublicSiteConfig,
+  ): Promise<EntryDetailDTO | null>;
   listTags(): Promise<TagDTO[]>;
-  listTagsWithCounts(locale: SupportedLocale): Promise<TagDTO[]>;
-  listMoments(limit?: number, offset?: number): Promise<{ items: MomentDTO[]; total: number }>;
+  listTagsWithCounts(locale: SupportedLocale, preloadedSite?: PublicSiteConfig): Promise<TagDTO[]>;
+  listApprovedComments(entryId: number): Promise<CommentDTO[]>;
+  listMoments(
+    limit?: number,
+    offset?: number,
+    locale?: SupportedLocale,
+  ): Promise<{ items: MomentDTO[]; total: number }>;
   listApprovedFriends(): Promise<FriendDTO[]>;
   getEntryStats(entryId: number): Promise<EntryStatsDTO>;
   getThemeSettings(themeId: string): Promise<ThemeSettingValues>;
@@ -112,8 +127,11 @@ export class DirectDataProvider implements ContentDataProvider {
     }
   }
 
-  async listPublishedEntries(query: ListEntriesQuery): Promise<ListEntriesResult> {
-    const site = await this.getSiteContext();
+  async listPublishedEntries(
+    query: ListEntriesQuery,
+    preloadedSite?: PublicSiteConfig,
+  ): Promise<ListEntriesResult> {
+    const site = preloadedSite ?? (await this.getSiteContext());
     const type = query.type ?? "post";
     const limit = query.limit ?? site.pageSize;
     const offset = query.offset ?? 0;
@@ -262,8 +280,12 @@ export class DirectDataProvider implements ContentDataProvider {
     };
   }
 
-  async getEntryBySlug(slug: string, locale: SupportedLocale): Promise<EntryDetailDTO | null> {
-    const site = await this.getSiteContext();
+  async getEntryBySlug(
+    slug: string,
+    locale: SupportedLocale,
+    preloadedSite?: PublicSiteConfig,
+  ): Promise<EntryDetailDTO | null> {
+    const site = preloadedSite ?? (await this.getSiteContext());
     let entryRow: typeof entries.$inferSelect | undefined;
     try {
       const rows = await this.db
@@ -368,13 +390,19 @@ export class DirectDataProvider implements ContentDataProvider {
     }
   }
 
-  async listTagsWithCounts(locale: SupportedLocale): Promise<TagDTO[]> {
-    const published = await this.listPublishedEntries({
-      locale,
-      type: "post",
-      limit: 500,
-      offset: 0,
-    });
+  async listTagsWithCounts(
+    locale: SupportedLocale,
+    preloadedSite?: PublicSiteConfig,
+  ): Promise<TagDTO[]> {
+    const published = await this.listPublishedEntries(
+      {
+        locale,
+        type: "post",
+        limit: 500,
+        offset: 0,
+      },
+      preloadedSite,
+    );
     const counts = new Map<number, TagDTO>();
     for (const entry of published.items) {
       for (const tag of entry.tags) {
@@ -389,7 +417,11 @@ export class DirectDataProvider implements ContentDataProvider {
     return [...counts.values()].sort((a, b) => (b.count ?? 0) - (a.count ?? 0));
   }
 
-  async listMoments(limit = 20, offset = 0): Promise<{ items: MomentDTO[]; total: number }> {
+  async listMoments(
+    limit = 20,
+    offset = 0,
+    locale?: SupportedLocale,
+  ): Promise<{ items: MomentDTO[]; total: number }> {
     try {
       const rows = await this.db
         .select({
@@ -401,17 +433,22 @@ export class DirectDataProvider implements ContentDataProvider {
         .innerJoin(users, eq(moments.authorId, users.id))
         .orderBy(desc(moments.createdAt), desc(moments.id));
 
-      const mapped: MomentDTO[] = rows.map((r) => ({
-        id: r.moment.id,
-        authorId: r.moment.authorId,
-        authorName: r.authorName,
-        authorAvatar: r.authorAvatar,
-        contentMd: r.moment.contentMd,
-        renderedHtml: r.moment.renderedHtml,
-        media: safeJson<string[]>(r.moment.mediaJson, []),
-        createdAt: r.moment.createdAt,
-        updatedAt: r.moment.updatedAt,
-      }));
+      const mapped: MomentDTO[] = rows.map((r) => {
+        const translations = safeJson<MomentTranslationsMap>(r.moment.translationsJson, {});
+        const localized = locale ? translations[locale] : undefined;
+        return {
+          id: r.moment.id,
+          authorId: r.moment.authorId,
+          authorName: r.authorName,
+          authorAvatar: r.authorAvatar,
+          contentMd: localized?.contentMd ? localized.contentMd : r.moment.contentMd,
+          renderedHtml: localized?.contentMd ? localized.renderedHtml : r.moment.renderedHtml,
+          media: safeJson<string[]>(r.moment.mediaJson, []),
+          translations,
+          createdAt: r.moment.createdAt,
+          updatedAt: r.moment.updatedAt,
+        };
+      });
       return {
         items: mapped.slice(offset, offset + limit),
         total: mapped.length,
@@ -467,6 +504,36 @@ export class DirectDataProvider implements ContentDataProvider {
       return { entryId, pv: 0, uv: 0 };
     }
   }
+
+  async listApprovedComments(entryId: number): Promise<CommentDTO[]> {
+    try {
+      const rows = await this.db
+        .select({
+          comment: comments,
+          userDisplayName: users.displayName,
+          userAvatar: users.avatarUrl,
+        })
+        .from(comments)
+        .leftJoin(users, eq(comments.userId, users.id))
+        .where(and(eq(comments.entryId, entryId), eq(comments.status, "approved")))
+        .orderBy(asc(comments.createdAt), asc(comments.id));
+
+      return rows.map((r) => ({
+        id: r.comment.id,
+        entryId: r.comment.entryId,
+        parentId: r.comment.parentId,
+        authorName: r.userDisplayName ?? (r.comment.guestName || "Guest"),
+        authorAvatar: r.userAvatar ?? null,
+        authorWebsite: r.comment.guestWebsite || null,
+        isRegisteredUser: Boolean(r.comment.userId),
+        content: r.comment.content,
+        status: r.comment.status,
+        createdAt: r.comment.createdAt,
+      }));
+    } catch {
+      return [];
+    }
+  }
 }
 
 export class HttpDataProvider implements ContentDataProvider {
@@ -489,7 +556,10 @@ export class HttpDataProvider implements ContentDataProvider {
     return data.site;
   }
 
-  async listPublishedEntries(query: ListEntriesQuery): Promise<ListEntriesResult> {
+  async listPublishedEntries(
+    query: ListEntriesQuery,
+    _preloadedSite?: PublicSiteConfig,
+  ): Promise<ListEntriesResult> {
     const params = new URLSearchParams({
       locale: query.locale,
       type: query.type ?? "post",
@@ -502,7 +572,11 @@ export class HttpDataProvider implements ContentDataProvider {
     return this.fetchJson<ListEntriesResult>(`/api/v1/entries?${params.toString()}`);
   }
 
-  async getEntryBySlug(slug: string, locale: SupportedLocale): Promise<EntryDetailDTO | null> {
+  async getEntryBySlug(
+    slug: string,
+    locale: SupportedLocale,
+    _preloadedSite?: PublicSiteConfig,
+  ): Promise<EntryDetailDTO | null> {
     const response = await fetch(
       `${this.baseUrl}/api/v1/entries/${encodeURIComponent(slug)}?locale=${encodeURIComponent(locale)}`,
     );
@@ -520,13 +594,28 @@ export class HttpDataProvider implements ContentDataProvider {
     return data.items;
   }
 
-  async listTagsWithCounts(_locale: SupportedLocale): Promise<TagDTO[]> {
+  async listTagsWithCounts(
+    _locale: SupportedLocale,
+    _preloadedSite?: PublicSiteConfig,
+  ): Promise<TagDTO[]> {
     return this.listTags();
   }
 
-  async listMoments(limit = 20, offset = 0): Promise<{ items: MomentDTO[]; total: number }> {
+  async listApprovedComments(entryId: number): Promise<CommentDTO[]> {
+    const data = await this.fetchJson<{ items: CommentDTO[] }>(
+      `/api/v1/comments?entryId=${entryId}`,
+    );
+    return data.items;
+  }
+
+  async listMoments(
+    limit = 20,
+    offset = 0,
+    locale?: SupportedLocale,
+  ): Promise<{ items: MomentDTO[]; total: number }> {
+    const localeParam = locale ? `&locale=${encodeURIComponent(locale)}` : "";
     return this.fetchJson<{ items: MomentDTO[]; total: number }>(
-      `/api/v1/moments?limit=${limit}&offset=${offset}`,
+      `/api/v1/moments?limit=${limit}&offset=${offset}${localeParam}`,
     );
   }
 

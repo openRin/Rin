@@ -26,10 +26,7 @@ const pageNumbers = Array.from({ length: totalPages }, (_, idx) => idx + 1);
   {
     !site.initialized ? (
       <div class="shiue-setup-banner">
-        <div>
-          <h2>{site.t("entry.setupBannerTitle")}</h2>
-          <p>{site.t("entry.setupBannerDesc")}</p>
-        </div>
+        <h2>{site.t("entry.setupBannerTitle")}</h2>
         {site.embeddedAdminEnabled ? (
           <a class="shiue-pill-button" href="/admin/setup">
             {site.t("entry.setupBannerAction")}

@@ -6,6 +6,7 @@ import { errorPayload, handleAppError } from "./errors.ts";
 import { resolveAuthMiddleware } from "./middleware/auth.ts";
 import { dynamicCorsMiddleware } from "./middleware/cors.ts";
 import { createAdminSettingsRoutes } from "./routes/admin-settings.ts";
+import { createAdminAiRoutes } from "./routes/ai.ts";
 import { createAdminAnalyticsRoutes, createPublicAnalyticsRoutes } from "./routes/analytics.ts";
 import { createAuthRoutes } from "./routes/auth.ts";
 import { createAdminCommentsRoutes, createPublicCommentsRoutes } from "./routes/comments.ts";
@@ -50,6 +51,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Hono<ServerEnv>
   app.route("/v1/admin/comments", createAdminCommentsRoutes());
   app.route("/v1/admin/friends", createAdminFriendsRoutes());
   app.route("/v1/admin/analytics", createAdminAnalyticsRoutes());
+  app.route("/v1/admin/ai", createAdminAiRoutes());
   app.route("/v1/admin/import", createImporterRoutes());
   app.route("/v1/admin", createAdminSettingsRoutes(themes));
 

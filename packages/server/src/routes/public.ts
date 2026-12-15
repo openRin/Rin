@@ -20,6 +20,11 @@ export function createPublicRoutes(themes: readonly ThemeMetadata[] = []) {
       site,
       themes: [...themes],
     };
+    if (site.initialized) {
+      c.header("Cache-Control", "public, max-age=15, s-maxage=60, stale-while-revalidate=300");
+    } else {
+      c.header("Cache-Control", "no-store");
+    }
     return c.json(payload);
   });
 
@@ -38,7 +43,11 @@ export function createPublicRoutes(themes: readonly ThemeMetadata[] = []) {
     const offset = Math.max(0, Number.parseInt(c.req.query("offset") ?? "", 10) || 0);
     const tagSlug = c.req.query("tag")?.trim() || undefined;
 
-    const result = await provider.listPublishedEntries({ locale, type, limit, offset, tagSlug });
+    const result = await provider.listPublishedEntries(
+      { locale, type, limit, offset, tagSlug },
+      site,
+    );
+    c.header("Cache-Control", "public, max-age=15, s-maxage=60, stale-while-revalidate=300");
     return c.json(result);
   });
 
@@ -48,16 +57,18 @@ export function createPublicRoutes(themes: readonly ThemeMetadata[] = []) {
 
     const slug = c.req.param("slug");
     const locale = normalizeLocaleTag(c.req.query("locale")) ?? site.i18n.defaultLocale;
-    const entry = await provider.getEntryBySlug(slug, locale);
+    const entry = await provider.getEntryBySlug(slug, locale, site);
     if (!entry) {
       throw new AppError("NOT_FOUND", 404, `Entry "${slug}" not found`);
     }
+    c.header("Cache-Control", "public, max-age=15, s-maxage=60, stale-while-revalidate=300");
     return c.json(entry);
   });
 
   app.get("/tags", async (c) => {
     const provider = new DirectDataProvider(c.get("db"));
     const items = await provider.listTags();
+    c.header("Cache-Control", "public, max-age=15, s-maxage=60, stale-while-revalidate=300");
     return c.json({ items });
   });
 

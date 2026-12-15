@@ -1,7 +1,7 @@
 ---
 import "../styles/main.css";
 import type { HomePageViewModel } from "@rin/theme-sdk";
-import ThemeToggleIsland from "../islands/ThemeToggleIsland.vue";
+import HeaderActions from "../components/HeaderActions.astro";
 import { applyPublicPageHeaders, createRenderContext } from "../lib/render-context.ts";
 
 const { provider, site, theme, siteViewModel, resolvedLocale } = await createRenderContext(
@@ -11,12 +11,15 @@ const { provider, site, theme, siteViewModel, resolvedLocale } = await createRen
 const rawPage = Number.parseInt(Astro.url.searchParams.get("page") ?? "1", 10);
 const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
 
-const result = await provider.listPublishedEntries({
-  locale: resolvedLocale.locale,
-  type: "post",
-  limit: site.pageSize,
-  offset: (page - 1) * site.pageSize,
-});
+const result = await provider.listPublishedEntries(
+  {
+    locale: resolvedLocale.locale,
+    type: "post",
+    limit: site.pageSize,
+    offset: (page - 1) * site.pageSize,
+  },
+  site,
+);
 
 const model: HomePageViewModel = {
   site: siteViewModel,
@@ -32,10 +35,7 @@ const HomeComponent = theme.pages.Home;
 ---
 
 <HomeComponent model={model}>
-  <ThemeToggleIsland
-    client:idle
-    slot="header-actions"
-    lightLabel={siteViewModel.t("common.lightMode")}
-    darkLabel={siteViewModel.t("common.darkMode")}
-  />
+  <Fragment slot="header-actions">
+    <HeaderActions site={siteViewModel} showThemeToggle={theme.id !== "shiue"} />
+  </Fragment>
 </HomeComponent>

@@ -11,10 +11,12 @@ import {
 } from "@rin/theme-sdk";
 import { REGISTERED_THEMES } from "../../rin.config.ts";
 
+import { getCachedSiteContext } from "./isolate-cache.ts";
+
 export async function createRenderContext(pathname: string) {
   const workerEnv = env as unknown as RinEnv;
   const provider = new DirectDataProvider(workerEnv.DB);
-  const site = await provider.getSiteContext();
+  const site = await getCachedSiteContext(provider);
   const resolvedLocale = resolveLocaleFromPath(
     pathname,
     site.i18n.enabledLocales,

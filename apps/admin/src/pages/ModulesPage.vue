@@ -5,19 +5,32 @@ import {
   type ModuleStateMap,
   type UserDTO,
 } from "@rin/contracts";
+import type { TranslationKey } from "@rin/i18n";
 import { RinBadge, RinButton, RinCard } from "@rin/ui";
 import { onMounted, ref } from "vue";
 import AdminShell from "../components/AdminShell.vue";
 import { apiClient } from "../lib/api-client.ts";
+import { useAdminI18n } from "../lib/i18n.ts";
+import { ensureCurrentUser } from "../lib/session.ts";
 
+const { t } = useAdminI18n();
 const me = ref<UserDTO | null>(null);
 const modules = ref<ModuleStateMap | null>(null);
 const saving = ref(false);
 const message = ref("");
 
+function getModuleLabel(id: string, fallback: string): string {
+  const key = `adminModules.mod_${id.replaceAll("-", "_")}` as TranslationKey;
+  const translated = t(key);
+  return translated !== key ? translated : fallback;
+}
+
 onMounted(async () => {
-  const [meRes, settingsRes] = await Promise.all([apiClient.getMe(), apiClient.getAdminSettings()]);
-  me.value = meRes.user;
+  const [currentUser, settingsRes] = await Promise.all([
+    ensureCurrentUser(),
+    apiClient.getAdminSettings(),
+  ]);
+  me.value = currentUser;
   modules.value = { ...settingsRes.modules };
 });
 
@@ -29,7 +42,7 @@ async function toggleModule(id: FeatureId) {
   try {
     await apiClient.updateModules({ modules: next });
     modules.value = next;
-    message.value = "Module state saved and Edge Cache epoch bumped.";
+    message.value = t("adminModules.saved");
   } finally {
     saving.value = false;
   }
@@ -37,7 +50,7 @@ async function toggleModule(id: FeatureId) {
 </script>
 
 <template>
-  <AdminShell v-if="me" :user="me" title="Feature Modules">
+  <AdminShell v-if="me" :user="me" :title="t('adminModules.title')">
     <div class="space-y-4">
       <p v-if="message" class="rounded-[var(--rin-radius-md)] border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-600 dark:text-emerald-400">
         {{ message }}
@@ -45,18 +58,12 @@ async function toggleModule(id: FeatureId) {
 
       <div class="grid gap-4 sm:grid-cols-2">
         <RinCard v-for="feature in BUILTIN_FEATURE_MANIFESTS" :key="feature.id" variant="elevated" padding="md">
-          <div class="flex items-start justify-between gap-4">
-            <div>
-              <div class="flex items-center gap-2">
-                <h3 class="text-sm font-semibold">{{ feature.name }}</h3>
-                <RinBadge :tone="modules?.[feature.id] ? 'success' : 'muted'">
-                  {{ modules?.[feature.id] ? "Enabled" : "Disabled" }}
-                </RinBadge>
-              </div>
-              <p class="mt-1.5 text-xs text-[var(--rin-text-muted)]">{{ feature.description }}</p>
-              <div class="mt-2 flex flex-wrap gap-1">
-                <RinBadge v-for="slot in feature.slots" :key="slot" tone="muted">{{ slot }}</RinBadge>
-              </div>
+          <div class="flex items-center justify-between gap-4">
+            <div class="flex items-center gap-2">
+              <h3 class="text-sm font-semibold">{{ getModuleLabel(feature.id, feature.name) }}</h3>
+              <RinBadge :tone="modules?.[feature.id] ? 'success' : 'muted'">
+                {{ modules?.[feature.id] ? t("common.enabled") : t("common.disabled") }}
+              </RinBadge>
             </div>
 
             <RinButton
@@ -65,7 +72,7 @@ async function toggleModule(id: FeatureId) {
               :disabled="saving"
               @click="toggleModule(feature.id)"
             >
-              {{ modules?.[feature.id] ? "Disable" : "Enable" }}
+              {{ modules?.[feature.id] ? t("common.disable") : t("common.enable") }}
             </RinButton>
           </div>
         </RinCard>

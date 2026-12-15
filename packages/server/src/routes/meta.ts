@@ -27,6 +27,16 @@ export function createPublicMetaApp() {
 
   registerFeedRoutes(app);
 
+  app.get("/favicon.ico", (_c) => {
+    return new Response(null, {
+      status: 301,
+      headers: {
+        Location: "/favicon.svg",
+        "Cache-Control": "public, max-age=31536000, immutable",
+      },
+    });
+  });
+
   app.get("/robots.txt", (c) => {
     const origin = new URL(c.req.url).origin;
     const lines = [
@@ -64,18 +74,24 @@ export function createPublicMetaApp() {
     }
 
     const [postsRes, pagesRes] = await Promise.all([
-      provider.listPublishedEntries({
-        locale: defaultLocale,
-        type: "post",
-        limit: 500,
-        offset: 0,
-      }),
-      provider.listPublishedEntries({
-        locale: defaultLocale,
-        type: "page",
-        limit: 200,
-        offset: 0,
-      }),
+      provider.listPublishedEntries(
+        {
+          locale: defaultLocale,
+          type: "post",
+          limit: 500,
+          offset: 0,
+        },
+        site,
+      ),
+      provider.listPublishedEntries(
+        {
+          locale: defaultLocale,
+          type: "page",
+          limit: 200,
+          offset: 0,
+        },
+        site,
+      ),
     ]);
 
     const seenLocs = new Set(urlNodes.map((n) => n.loc));

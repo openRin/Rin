@@ -22,7 +22,12 @@ async function setupPhase5Env() {
     resolve(import.meta.dir, "../../../db/migrations/0000_init.sql"),
     "utf8",
   );
+  const momentsSql = readFileSync(
+    resolve(import.meta.dir, "../../../db/migrations/0001_moment_translations.sql"),
+    "utf8",
+  );
   sqlite.exec(initSql);
+  sqlite.exec(momentsSql);
 
   const env: RinEnv = {
     DB: createSqliteD1Mock(sqlite),
@@ -544,5 +549,166 @@ describe("@rin/server Phase 5 (All 7 Feature Modules + Syndication)", () => {
     const sitemapText = await sitemapRes.text();
     expect(sitemapText).toContain('xmlns:xhtml="http://www.w3.org/1999/xhtml"');
     expect(sitemapText).toContain("hreflang=");
+  });
+
+  test("AI translation supports entries and moments for editable drafts", async () => {
+    const { req, adminToken } = await setupPhase5Env();
+    const adminHeaders = {
+      Authorization: `Bearer ${adminToken}`,
+      "Content-Type": "application/json",
+    };
+
+    await req("/v1/admin/settings", {
+      method: "PATCH",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        ai: {
+          apiUrl: "https://ai.example/v1",
+          model: "gpt-test",
+          prompt: "",
+          apiKey: "sk-test-secret",
+        },
+      }),
+    });
+
+    const sameLocaleRes = await req("/v1/admin/ai/translate", {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        kind: "entry",
+        sourceLocale: "zh-CN",
+        targetLocale: "zh-CN",
+        title: "标题",
+        contentMd: "正文",
+      }),
+    });
+    expect(sameLocaleRes.status).toBe(400);
+
+    const originalFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    title: "Translated Title",
+                    summary: "Translated Summary",
+                    contentMd: "## Translated Heading\n\nBody text.",
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        )) as unknown as typeof fetch;
+
+      const entryTranslateRes = await req("/v1/admin/ai/translate", {
+        method: "POST",
+        headers: adminHeaders,
+        body: JSON.stringify({
+          kind: "entry",
+          sourceLocale: "zh-CN",
+          targetLocale: "en",
+          title: "中文标题",
+          summary: "中文摘要",
+          contentMd: "## 中文小节\n\n正文内容。",
+        }),
+      });
+      expect(entryTranslateRes.status).toBe(200);
+      const entryTranslated = (await entryTranslateRes.json()) as {
+        ok: boolean;
+        title?: string;
+        summary?: string;
+        contentMd?: string;
+      };
+      expect(entryTranslated.ok).toBe(true);
+      expect(entryTranslated.title).toBe("Translated Title");
+      expect(entryTranslated.summary).toBe("Translated Summary");
+      expect(entryTranslated.contentMd).toBe("## Translated Heading\n\nBody text.");
+
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify({
+            choices: [{ message: { content: "Translated **moment** note." } }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        )) as unknown as typeof fetch;
+
+      const momentTranslateRes = await req("/v1/admin/ai/translate", {
+        method: "POST",
+        headers: adminHeaders,
+        body: JSON.stringify({
+          kind: "moment",
+          sourceLocale: "zh-CN",
+          targetLocale: "en",
+          contentMd: "翻译一条**动态**笔记。",
+        }),
+      });
+      expect(momentTranslateRes.status).toBe(200);
+      const momentTranslated = (await momentTranslateRes.json()) as {
+        ok: boolean;
+        contentMd?: string;
+      };
+      expect(momentTranslated.ok).toBe(true);
+      expect(momentTranslated.contentMd).toBe("Translated **moment** note.");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("moments support multi-lingual translations and locale fallback", async () => {
+    const { req, adminToken } = await setupPhase5Env();
+    const adminHeaders = {
+      Authorization: `Bearer ${adminToken}`,
+      "Content-Type": "application/json",
+    };
+
+    const createRes = await req("/v1/moments", {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        contentMd: "中文默认动态",
+        translations: {
+          en: {
+            contentMd: "English **moment**",
+          },
+        },
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { moment: MomentDTO };
+    expect(created.moment.translations?.en?.contentMd).toBe("English **moment**");
+
+    const enList = (await (await req("/v1/moments?locale=en")).json()) as { items: MomentDTO[] };
+    expect(enList.items[0]?.contentMd).toBe("English **moment**");
+    expect(enList.items[0]?.renderedHtml).toContain("<strong>moment</strong>");
+
+    const zhList = (await (await req("/v1/moments?locale=zh-CN")).json()) as {
+      items: MomentDTO[];
+    };
+    expect(zhList.items[0]?.contentMd).toBe("中文默认动态");
+
+    const patchRes = await req(`/v1/moments/${created.moment.id}`, {
+      method: "PATCH",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        contentMd: "中文默认动态",
+        translations: {
+          en: { contentMd: "Updated English moment" },
+          ja: { contentMd: "日本語のモーメント" },
+        },
+      }),
+    });
+    expect(patchRes.status).toBe(200);
+
+    const jaList = (await (await req("/v1/moments?locale=ja")).json()) as { items: MomentDTO[] };
+    expect(jaList.items[0]?.contentMd).toBe("日本語のモーメント");
+
+    const enUpdatedList = (await (await req("/v1/moments?locale=en")).json()) as {
+      items: MomentDTO[];
+    };
+    expect(enUpdatedList.items[0]?.contentMd).toBe("Updated English moment");
   });
 });

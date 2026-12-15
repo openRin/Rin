@@ -1,5 +1,5 @@
 import { cf } from "@astrojs/cloudflare/hono";
-import { buildEdgeCacheKey, SETTING_KEYS } from "@rin/core";
+import { buildEdgeCacheKey } from "@rin/core";
 import {
   createApiApp,
   createPublicMetaApp,
@@ -11,6 +11,7 @@ import { toThemeMetadata } from "@rin/theme-sdk";
 import { middleware, pages } from "astro/hono";
 import { Hono } from "hono";
 import { REGISTERED_THEMES } from "../rin.config.ts";
+import { getCachedMeta, invalidateIsolateCaches } from "./lib/isolate-cache.ts";
 
 const app = new Hono<{ Bindings: RinEnv }>();
 
@@ -18,6 +19,14 @@ const apiApp = createApiApp({
   themes: REGISTERED_THEMES.map(toThemeMetadata),
 });
 const metaApp = createPublicMetaApp();
+
+app.use("/api/*", async (c, next) => {
+  await next();
+  const method = c.req.method;
+  if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
+    invalidateIsolateCaches();
+  }
+});
 
 app.route("/api", apiApp);
 app.route("/", metaApp);
@@ -34,6 +43,15 @@ async function serveEmbeddedAdmin(request: Request, env: RinEnv): Promise<Respon
 
   const directAsset = await env.ASSETS.fetch(request);
   if (directAsset.status !== 404) {
+    if (url.pathname.startsWith("/admin/assets/") || url.pathname === "/admin/favicon.svg") {
+      const headers = new Headers(directAsset.headers);
+      headers.set("Cache-Control", "public, max-age=31536000, immutable");
+      return new Response(directAsset.body, {
+        status: directAsset.status,
+        statusText: directAsset.statusText,
+        headers,
+      });
+    }
     return directAsset;
   }
 
@@ -62,33 +80,6 @@ function getDefaultEdgeCache(): Cache | null {
   return null;
 }
 
-async function readCacheMeta(
-  db: D1Database,
-): Promise<{ initialized: boolean; cacheEpoch: number }> {
-  try {
-    const res = await db
-      .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?)")
-      .bind(SETTING_KEYS.SITE_INITIALIZED, SETTING_KEYS.CACHE_EPOCH)
-      .all<{ key: string; value_json: string }>();
-
-    let initialized = false;
-    let cacheEpoch = 1;
-    for (const row of res.results ?? []) {
-      if (row.key === SETTING_KEYS.SITE_INITIALIZED) {
-        initialized = JSON.parse(row.value_json) === true;
-      } else if (row.key === SETTING_KEYS.CACHE_EPOCH) {
-        const parsed = Number(JSON.parse(row.value_json));
-        if (Number.isFinite(parsed) && parsed > 0) {
-          cacheEpoch = parsed;
-        }
-      }
-    }
-    return { initialized, cacheEpoch };
-  } catch {
-    return { initialized: false, cacheEpoch: 1 };
-  }
-}
-
 app.use("*", async (c, next) => {
   const req = c.req.raw;
   if (req.method !== "GET") {
@@ -100,17 +91,20 @@ app.use("*", async (c, next) => {
     return next();
   }
 
-  const cookie = req.headers.get("cookie") ?? "";
-  if (cookie.includes("rin_session=")) {
-    return next();
-  }
-
   const edgeCache = getDefaultEdgeCache();
   if (!edgeCache) {
     return next();
   }
 
-  const { initialized, cacheEpoch } = await readCacheMeta(c.env.DB);
+  let waitUntilFn: ((p: Promise<unknown>) => void) | undefined;
+  try {
+    const ctx = c.executionCtx;
+    waitUntilFn = (p) => ctx.waitUntil(p);
+  } catch {
+    waitUntilFn = undefined;
+  }
+
+  const { initialized, cacheEpoch } = await getCachedMeta(c.env.DB, waitUntilFn);
   if (!initialized) {
     return next();
   }
@@ -145,10 +139,8 @@ app.use("*", async (c, next) => {
       headers: missHeaders,
     });
     const toCache = responseToServe.clone();
-    try {
-      c.executionCtx.waitUntil(edgeCache.put(cacheKey, toCache));
-    } catch {
-      // ExecutionContext unavailable in unit tests
+    if (waitUntilFn) {
+      waitUntilFn(edgeCache.put(cacheKey, toCache));
     }
     c.res = responseToServe;
   }

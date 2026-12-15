@@ -1,17 +1,14 @@
 <script setup lang="ts">
-import {
-  type ImportResultDTO,
-  LOCALE_LABELS,
-  SUPPORTED_LOCALES,
-  type SupportedLocale,
-  type UserDTO,
-} from "@rin/contracts";
-import { RinButton, RinCard } from "@rin/ui";
+import type { ImportResultDTO, SupportedLocale, UserDTO } from "@rin/contracts";
+import { RinButton, RinCard, RinSelect } from "@rin/ui";
 import { Upload } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
 import AdminShell from "../components/AdminShell.vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import { useAdminI18n } from "../lib/i18n.ts";
+import { ensureCurrentUser } from "../lib/session.ts";
 
+const { localeSelectOptions, t } = useAdminI18n();
 const me = ref<UserDTO | null>(null);
 const activeTab = ref<"markdown" | "wordpress" | "rin-v0">("markdown");
 const locale = ref<SupportedLocale>("zh-CN");
@@ -25,8 +22,11 @@ const wpXml = ref("");
 const rinJson = ref("");
 
 onMounted(async () => {
-  const [meRes, bootstrap] = await Promise.all([apiClient.getMe(), apiClient.getSiteBootstrap()]);
-  me.value = meRes.user;
+  const [currentUser, bootstrap] = await Promise.all([
+    ensureCurrentUser(),
+    apiClient.getSiteBootstrap(),
+  ]);
+  me.value = currentUser;
   locale.value = bootstrap.site.i18n.defaultLocale;
 });
 
@@ -74,7 +74,9 @@ async function runImport() {
     }
   } catch (err) {
     errorMsg.value =
-      err instanceof ApiClientError || err instanceof Error ? err.message : "Import failed";
+      err instanceof ApiClientError || err instanceof Error
+        ? err.message
+        : t("adminImporter.importFailed");
   } finally {
     importing.value = false;
   }
@@ -82,7 +84,7 @@ async function runImport() {
 </script>
 
 <template>
-  <AdminShell v-if="me" :user="me" title="Content Importer">
+  <AdminShell v-if="me" :user="me" :title="t('adminImporter.title')">
     <div class="space-y-5">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-2">
@@ -91,38 +93,35 @@ async function runImport() {
             size="sm"
             @click="activeTab = 'markdown'; result = null"
           >
-            Markdown Frontmatter
+            {{ t("adminImporter.tabMarkdown") }}
           </RinButton>
           <RinButton
             :variant="activeTab === 'wordpress' ? 'primary' : 'secondary'"
             size="sm"
             @click="activeTab = 'wordpress'; result = null"
           >
-            WordPress WXR (XML)
+            {{ t("adminImporter.tabWordPress") }}
           </RinButton>
           <RinButton
             :variant="activeTab === 'rin-v0' ? 'primary' : 'secondary'"
             size="sm"
             @click="activeTab = 'rin-v0'; result = null"
           >
-            Rin v0.3.x JSON
+            {{ t("adminImporter.tabRinV0") }}
           </RinButton>
         </div>
 
-        <select
-          v-model="locale"
-          class="h-9 rounded-[var(--rin-radius-md)] border border-[var(--rin-border)] bg-[var(--rin-surface)] px-3 text-xs"
-        >
-          <option v-for="loc in SUPPORTED_LOCALES" :key="loc" :value="loc">
-            {{ LOCALE_LABELS[loc] }} ({{ loc }})
-          </option>
-        </select>
+        <div class="w-40">
+          <RinSelect
+            :model-value="locale"
+            :options="localeSelectOptions"
+            size="sm"
+            @update:model-value="locale = $event as SupportedLocale"
+          />
+        </div>
       </div>
 
       <RinCard variant="elevated" padding="md" class="space-y-4">
-        <label class="block text-xs font-medium text-[var(--rin-text-muted)]">
-          Upload file(s) or paste raw content below:
-        </label>
         <input
           type="file"
           :multiple="activeTab === 'markdown'"
@@ -133,12 +132,12 @@ async function runImport() {
 
         <div v-if="activeTab === 'markdown'">
           <p v-if="mdFiles.length > 0" class="text-xs text-emerald-600 mb-2">
-            {{ mdFiles.length }} Markdown file(s) ready for import.
+            {{ t("adminImporter.filesReady", { count: mdFiles.length }) }}
           </p>
           <textarea
             v-model="mdText"
             rows="10"
-            placeholder="---&#10;title: My Post&#10;slug: my-post&#10;tags: [rin, next]&#10;---&#10;Hello world..."
+            :placeholder="t('adminImporter.mdPlaceholder')"
             class="w-full font-mono rounded-[var(--rin-radius-md)] border border-[var(--rin-border)] bg-[var(--rin-bg)] p-3 text-xs"
           />
         </div>
@@ -147,7 +146,7 @@ async function runImport() {
           v-else-if="activeTab === 'wordpress'"
           v-model="wpXml"
           rows="10"
-          placeholder="Paste WordPress WXR XML export..."
+          :placeholder="t('adminImporter.wpPlaceholder')"
           class="w-full font-mono rounded-[var(--rin-radius-md)] border border-[var(--rin-border)] bg-[var(--rin-bg)] p-3 text-xs"
         />
 
@@ -163,10 +162,20 @@ async function runImport() {
 
         <RinCard v-if="result" variant="flat" padding="sm">
           <div class="text-xs space-y-1">
-            <div class="font-semibold">Import completed:</div>
-            <div>Entries: {{ result.importedEntries }} · Moments: {{ result.importedMoments }} · Friends: {{ result.importedFriends }} · Comments: {{ result.importedComments }} · Skipped: {{ result.skipped }}</div>
+            <div class="font-semibold">{{ t("adminImporter.completed") }}</div>
+            <div>
+              {{
+                t("adminImporter.summaryLine", {
+                  entries: result.importedEntries,
+                  moments: result.importedMoments,
+                  friends: result.importedFriends,
+                  comments: result.importedComments,
+                  skipped: result.skipped,
+                })
+              }}
+            </div>
             <div v-if="result.errors.length > 0" class="text-[var(--rin-danger)]">
-              Errors: {{ result.errors.join("; ") }}
+              {{ t("adminImporter.errorsPrefix") }}{{ result.errors.join("; ") }}
             </div>
           </div>
         </RinCard>
@@ -174,7 +183,7 @@ async function runImport() {
         <div class="flex justify-end">
           <RinButton :disabled="importing" size="sm" @click="runImport">
             <Upload class="w-3.5 h-3.5" />
-            <span>{{ importing ? "Importing..." : "Run Import" }}</span>
+            <span>{{ importing ? t("adminImporter.importing") : t("adminImporter.runImport") }}</span>
           </RinButton>
         </div>
       </RinCard>

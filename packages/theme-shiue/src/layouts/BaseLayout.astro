@@ -66,6 +66,7 @@ const inlineTokenVars = [
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>{pageTitle}</title>
     <meta name="description" content={pageDesc} />
     <link rel="canonical" href={canonicalUrl} />
@@ -144,18 +145,6 @@ const inlineTokenVars = [
             ))
           }
         </nav>
-
-        {
-          site.localeLinks.length > 1 ? (
-            <div class="shiue-locales" aria-label={site.t("common.language")}>
-              {site.localeLinks.map((link) => (
-                <a href={link.href} aria-current={link.active ? "true" : undefined}>
-                  {link.locale}
-                </a>
-              ))}
-            </div>
-          ) : null
-        }
 
         <slot name="header-actions" />
       </div>

@@ -9,14 +9,24 @@ import {
   type UserDTO,
 } from "@rin/contracts";
 import type { CompiledMarkdownResult } from "@rin/markdown/browser";
-import { RinBadge, RinButton, RinCard, RinInput } from "@rin/ui";
-import { Plus, Save, Sparkles, Trash2 } from "lucide-vue-next";
-import { computed, onMounted, reactive, ref } from "vue";
+import {
+  RinBadge,
+  RinButton,
+  RinCard,
+  RinCheckbox,
+  RinInput,
+  RinSelect,
+  type RinSelectOption,
+} from "@rin/ui";
+import { Languages, Plus, Save, Sparkles, Trash2 } from "lucide-vue-next";
+import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import AdminShell from "../components/AdminShell.vue";
 import MarkdownEditor from "../components/MarkdownEditor.vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import { useAdminI18n } from "../lib/i18n.ts";
 import { compileMarkdownInBrowser } from "../lib/markdown-renderer.ts";
+import { ensureCurrentUser } from "../lib/session.ts";
 
 interface EditableTranslation {
   locale: SupportedLocale;
@@ -29,6 +39,7 @@ interface EditableTranslation {
 
 const route = useRoute();
 const router = useRouter();
+const { t } = useAdminI18n();
 
 const entryId = computed(() => {
   const raw = route.params.id;
@@ -53,6 +64,8 @@ const translations = reactive<EditableTranslation[]>([]);
 const loading = ref(true);
 const saving = ref(false);
 const aiGenerating = ref(false);
+const aiTranslating = ref(false);
+const translateTarget = ref<SupportedLocale>("en");
 const errorMsg = ref("");
 const successMsg = ref("");
 
@@ -64,11 +77,52 @@ const unusedLocales = computed(() =>
   enabledLocales.value.filter((loc) => !translations.some((tr) => tr.locale === loc)),
 );
 
+const translateTargetOptions = computed<RinSelectOption[]>(() =>
+  enabledLocales.value
+    .filter((loc) => loc !== activeLocale.value)
+    .map((loc) => ({ value: loc, label: LOCALE_LABELS[loc] })),
+);
+
+function syncTranslateTarget() {
+  const validTargets = enabledLocales.value.filter((loc) => loc !== activeLocale.value);
+  if (validTargets.length > 0 && !validTargets.includes(translateTarget.value)) {
+    translateTarget.value = validTargets[0]!;
+  }
+}
+
+watch([activeLocale, enabledLocales], syncTranslateTarget, { immediate: true });
+
+const typeOptions = computed<RinSelectOption[]>(() => [
+  { value: "post", label: t("adminEditor.typePost") },
+  { value: "page", label: t("adminEditor.typePage") },
+]);
+
+const statusOptions = computed<RinSelectOption[]>(() => [
+  { value: "draft", label: t("adminEntries.statusDraft") },
+  { value: "published", label: t("adminEntries.statusPublished") },
+  { value: "archived", label: t("adminEntries.statusArchived") },
+]);
+
+const statusBadgeLabel = computed(() => {
+  switch (status.value) {
+    case "published":
+      return t("adminEntries.statusPublished");
+    case "archived":
+      return t("adminEntries.statusArchived");
+    default:
+      return t("adminEntries.statusDraft");
+  }
+});
+
 onMounted(async () => {
   try {
-    const [meRes, bootstrap] = await Promise.all([apiClient.getMe(), apiClient.getSiteBootstrap()]);
-    me.value = meRes.user;
+    const [currentUser, bootstrap] = await Promise.all([
+      ensureCurrentUser(),
+      apiClient.getSiteBootstrap(),
+    ]);
+    me.value = currentUser;
     enabledLocales.value = bootstrap.site.i18n.enabledLocales;
+    syncTranslateTarget();
 
     if (entryId.value) {
       const detail = await apiClient.getAdminEntry(entryId.value);
@@ -106,7 +160,7 @@ onMounted(async () => {
       });
     }
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : "Failed to load entry";
+    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminEditor.loadFailed");
   } finally {
     loading.value = false;
   }
@@ -187,21 +241,21 @@ async function handleSave(targetStatus?: EntryStatus) {
       coverImage: coverImage.value.trim() || null,
       tagSlugs: tagsText.value
         .split(",")
-        .map((t) => t.trim())
+        .map((tag) => tag.trim())
         .filter(Boolean),
       translations: compiledTranslations,
     };
 
     if (entryId.value) {
       await apiClient.updateEntry(entryId.value, payload);
-      successMsg.value = "Saved & pre-rendered successfully.";
+      successMsg.value = t("adminEditor.savedRendered");
     } else {
       const created = await apiClient.createEntry(payload);
       await router.replace(`/entries/${created.id}`);
-      successMsg.value = "Entry created.";
+      successMsg.value = t("adminEditor.createdNotice");
     }
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : "Failed to save entry";
+    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminEditor.saveFailed");
   } finally {
     saving.value = false;
   }
@@ -215,24 +269,70 @@ async function generateAiSummary() {
   try {
     const res = await apiClient.generateAiSummary(entryId.value, currentTranslation.value.locale);
     if (res.queued) {
-      successMsg.value = "AI summary queued in background worker.";
+      successMsg.value = t("adminEditor.aiQueued");
     } else if (res.ok && res.aiSummary) {
       currentTranslation.value.aiSummary = res.aiSummary;
-      successMsg.value = "AI summary generated and saved.";
+      successMsg.value = t("adminEditor.aiGenerated");
     } else {
-      errorMsg.value = res.reason ?? "Failed to generate AI summary";
+      errorMsg.value = res.reason ?? t("adminEditor.aiFailed");
     }
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : "Failed to generate AI summary";
+    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminEditor.aiFailed");
   } finally {
     aiGenerating.value = false;
+  }
+}
+
+async function translateCurrentEntry() {
+  const src = currentTranslation.value;
+  if (!src) return;
+  if (!src.title.trim() && !src.contentMd.trim()) {
+    errorMsg.value = t("adminEditor.translateEmpty");
+    return;
+  }
+  const targetLoc = translateTarget.value;
+  if (!targetLoc || targetLoc === src.locale) return;
+
+  aiTranslating.value = true;
+  errorMsg.value = "";
+  successMsg.value = "";
+  try {
+    const res = await apiClient.aiTranslate({
+      kind: "entry",
+      sourceLocale: src.locale,
+      targetLocale: targetLoc,
+      title: src.title,
+      summary: src.summary,
+      contentMd: src.contentMd || src.title,
+    });
+    if (!res.ok) {
+      errorMsg.value = res.reason ?? t("adminEditor.translateFailed");
+      return;
+    }
+    addTranslation(targetLoc);
+    const dest = translations.find((tr) => tr.locale === targetLoc);
+    if (dest) {
+      dest.title = res.title ?? src.title;
+      dest.summary = res.summary ?? "";
+      dest.contentMd = res.contentMd ?? "";
+      dest.compiled = null;
+    }
+    successMsg.value = t("adminEditor.translatedNotice");
+  } catch (err) {
+    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminEditor.translateFailed");
+  } finally {
+    aiTranslating.value = false;
   }
 }
 </script>
 
 <template>
-  <AdminShell v-if="me" :user="me" :title="entryId ? 'Edit Entry' : 'New Entry'">
-    <div v-if="loading" class="text-xs text-[var(--rin-text-muted)]">Loading...</div>
+  <AdminShell
+    v-if="me"
+    :user="me"
+    :title="entryId ? t('adminEditor.editEntry') : t('adminEditor.newEntry')"
+  >
+    <div v-if="loading" class="text-xs text-[var(--rin-text-muted)]">{{ t("common.loading") }}</div>
     <div v-else class="space-y-5">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-2">
@@ -264,12 +364,32 @@ async function generateAiSummary() {
             @click="addTranslation(loc)"
           >
             <Plus class="w-3 h-3" />
-            <span>{{ loc }}</span>
+            <span>{{ LOCALE_LABELS[loc] }}</span>
           </button>
         </div>
 
-        <div class="flex items-center gap-2">
-          <RinBadge :tone="status === 'published' ? 'success' : 'muted'">{{ status }}</RinBadge>
+        <div class="flex flex-wrap items-center gap-2">
+          <RinBadge :tone="status === 'published' ? 'success' : 'muted'">{{ statusBadgeLabel }}</RinBadge>
+          <div v-if="translateTargetOptions.length > 0" class="flex items-center gap-1.5">
+            <div class="w-32">
+              <RinSelect
+                id="e-translate-target"
+                size="sm"
+                :model-value="translateTarget"
+                :options="translateTargetOptions"
+                @update:model-value="translateTarget = $event as SupportedLocale"
+              />
+            </div>
+            <RinButton
+              variant="secondary"
+              size="sm"
+              :disabled="aiTranslating || saving"
+              @click="translateCurrentEntry"
+            >
+              <Languages class="w-3.5 h-3.5" />
+              <span>{{ aiTranslating ? t("adminEditor.translating") : t("adminEditor.aiTranslate") }}</span>
+            </RinButton>
+          </div>
           <RinButton
             v-if="entryId"
             variant="secondary"
@@ -278,14 +398,14 @@ async function generateAiSummary() {
             @click="generateAiSummary"
           >
             <Sparkles class="w-3.5 h-3.5" />
-            <span>{{ aiGenerating ? "Summarizing..." : "AI Summary" }}</span>
+            <span>{{ aiGenerating ? t("adminEditor.summarizing") : t("adminEditor.aiSummary") }}</span>
           </RinButton>
           <RinButton variant="secondary" size="sm" :disabled="saving" @click="handleSave()">
             <Save class="w-3.5 h-3.5" />
-            <span>Save</span>
+            <span>{{ t("common.save") }}</span>
           </RinButton>
           <RinButton size="sm" :disabled="saving" @click="handleSave('published')">
-            Publish
+            {{ t("adminEditor.publish") }}
           </RinButton>
         </div>
       </div>
@@ -298,44 +418,31 @@ async function generateAiSummary() {
       </p>
 
       <RinCard variant="elevated" padding="md" class="space-y-4">
-        <div class="grid gap-4 sm:grid-cols-4">
-          <RinInput id="e-slug" v-model="slug" label="Slug (URL)" placeholder="my-first-post" />
-          <RinInput id="e-tags" v-model="tagsText" label="Tags (comma-separated)" placeholder="astro, cloudflare" />
-          <div class="flex flex-col gap-1.5">
-            <label for="e-type" class="text-xs font-medium">Type</label>
-            <select
-              id="e-type"
-              v-model="type"
-              class="h-9 rounded-[var(--rin-radius-md)] border border-[var(--rin-border)] bg-[var(--rin-surface)] px-3 text-sm"
-            >
-              <option value="post">Post</option>
-              <option value="page">Custom Page</option>
-            </select>
-          </div>
-          <div class="flex flex-col gap-1.5">
-            <label for="e-status" class="text-xs font-medium">Status</label>
-            <select
-              id="e-status"
-              v-model="status"
-              class="h-9 rounded-[var(--rin-radius-md)] border border-[var(--rin-border)] bg-[var(--rin-surface)] px-3 text-sm"
-            >
-              <option value="draft">Draft</option>
-              <option value="published">Published</option>
-              <option value="archived">Archived</option>
-            </select>
-          </div>
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 items-end">
+          <RinInput id="e-slug" v-model="slug" :label="t('adminEditor.slug')" placeholder="my-first-post" />
+          <RinInput id="e-tags" v-model="tagsText" :label="t('adminEditor.tags')" :placeholder="t('adminEditor.tagsPlaceholder')" />
+          <RinSelect
+            id="e-type"
+            :model-value="type"
+            :label="t('common.type')"
+            :options="typeOptions"
+            @update:model-value="type = $event as EntryType"
+          />
+          <RinSelect
+            id="e-status"
+            :model-value="status"
+            :label="t('common.status')"
+            :options="statusOptions"
+            @update:model-value="status = $event as EntryStatus"
+          />
         </div>
 
-        <div class="flex flex-wrap items-center gap-6">
-          <RinInput id="e-cover" v-model="coverImage" label="Cover Image URL" class="flex-1 min-w-56" />
-          <label class="inline-flex items-center gap-2 text-xs pt-5 cursor-pointer">
-            <input v-model="pinned" type="checkbox" />
-            <span>Pinned</span>
-          </label>
-          <label class="inline-flex items-center gap-2 text-xs pt-5 cursor-pointer">
-            <input v-model="listed" type="checkbox" />
-            <span>Listed in public feeds</span>
-          </label>
+        <div class="flex flex-wrap items-end gap-4">
+          <RinInput id="e-cover" v-model="coverImage" :label="t('adminEditor.coverImage')" class="flex-1 min-w-56" />
+          <div class="flex items-center gap-5 h-9 shrink-0">
+            <RinCheckbox id="e-pinned" v-model="pinned" :label="t('adminEditor.pinned')" />
+            <RinCheckbox id="e-listed" v-model="listed" :label="t('adminEditor.listed')" />
+          </div>
         </div>
       </RinCard>
 
@@ -344,19 +451,19 @@ async function generateAiSummary() {
           <RinInput
             id="t-title"
             v-model="currentTranslation.title"
-            :label="`Title (${currentTranslation.locale})`"
+            :label="t('adminEditor.titleLabel', { locale: LOCALE_LABELS[currentTranslation.locale] })"
             required
           />
           <RinInput
             id="t-summary"
             v-model="currentTranslation.summary"
-            :label="`Summary (${currentTranslation.locale})`"
+            :label="t('adminEditor.summaryLabel', { locale: LOCALE_LABELS[currentTranslation.locale] })"
           />
           <div
             v-if="currentTranslation.aiSummary"
             class="rounded-[var(--rin-radius-md)] border border-[var(--rin-border)] bg-[var(--rin-surface-muted)] p-3 text-xs"
           >
-            <span class="font-semibold">AI Summary:</span> {{ currentTranslation.aiSummary }}
+            <span class="font-semibold">{{ t("adminEditor.aiSummary") }}:</span> {{ currentTranslation.aiSummary }}
           </div>
         </RinCard>
 

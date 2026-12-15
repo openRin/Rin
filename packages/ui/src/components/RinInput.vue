@@ -28,11 +28,11 @@ function handleInput(event: Event) {
 </script>
 
 <template>
-  <div class="flex flex-col gap-1.5">
+  <div class="flex flex-col gap-1.5 min-w-0">
     <label
       v-if="props.label"
       :for="props.id"
-      class="text-xs font-medium text-[var(--rin-text)]"
+      class="text-xs font-medium text-[var(--rin-text)] leading-5 truncate"
     >
       {{ props.label }}
     </label>

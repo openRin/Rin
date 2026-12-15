@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { UserDTO } from "@rin/contracts";
-import { createTranslator } from "@rin/i18n";
-import { RinBadge, RinButton } from "@rin/ui";
+import { RinBadge, RinButton, RinLocaleMenu } from "@rin/ui";
 import {
   FileText,
   FolderKanban,
@@ -24,6 +23,8 @@ import {
 import { computed, onMounted, ref } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { apiClient, IS_DETACHED_ADMIN } from "../lib/api-client.ts";
+import { useAdminI18n } from "../lib/i18n.ts";
+import { clearSession } from "../lib/session.ts";
 
 const props = withDefaults(
   defineProps<{
@@ -37,7 +38,7 @@ const props = withDefaults(
 
 const route = useRoute();
 const router = useRouter();
-const t = createTranslator("zh-CN");
+const { t, localeMenuItems, setLocale } = useAdminI18n();
 const isDark = ref(false);
 
 onMounted(() => {
@@ -56,37 +57,28 @@ function toggleDark() {
 
 async function handleLogout() {
   await apiClient.logout();
+  clearSession();
   await router.replace("/login");
 }
 
 const isAdminUser = computed(() => props.user.role === "admin");
 
+const roleLabel = computed(() => t(`adminUsers.role_${props.user.role}`));
+
 const navSections = computed(() => [
-  { to: "/", label: t("admin.dashboard"), icon: LayoutDashboard, adminOnly: false, ready: true },
-  { to: "/entries", label: t("admin.entries"), icon: FileText, adminOnly: false, ready: true },
-  { to: "/pages", label: t("admin.pages"), icon: FolderKanban, adminOnly: false, ready: true },
-  { to: "/moments", label: t("admin.moments"), icon: Sparkles, adminOnly: false, ready: true },
-  {
-    to: "/comments",
-    label: t("admin.comments"),
-    icon: MessageSquare,
-    adminOnly: true,
-    ready: true,
-  },
-  {
-    to: "/friends",
-    label: t("admin.friends"),
-    icon: HeartHandshake,
-    adminOnly: true,
-    ready: true,
-  },
-  { to: "/media", label: t("admin.media"), icon: Image, adminOnly: false, ready: true },
-  { to: "/importer", label: t("admin.importer"), icon: Upload, adminOnly: true, ready: true },
-  { to: "/modules", label: t("admin.modules"), icon: Puzzle, adminOnly: true, ready: true },
-  { to: "/themes", label: t("admin.themes"), icon: Palette, adminOnly: true, ready: true },
-  { to: "/users", label: t("admin.users"), icon: Users, adminOnly: true, ready: true },
-  { to: "/tokens", label: "API Tokens", icon: KeyRound, adminOnly: false, ready: true },
-  { to: "/settings", label: t("admin.settings"), icon: Settings, adminOnly: true, ready: true },
+  { to: "/", label: t("admin.dashboard"), icon: LayoutDashboard, adminOnly: false },
+  { to: "/entries", label: t("admin.entries"), icon: FileText, adminOnly: false },
+  { to: "/pages", label: t("admin.pages"), icon: FolderKanban, adminOnly: false },
+  { to: "/moments", label: t("admin.moments"), icon: Sparkles, adminOnly: false },
+  { to: "/comments", label: t("admin.comments"), icon: MessageSquare, adminOnly: true },
+  { to: "/friends", label: t("admin.friends"), icon: HeartHandshake, adminOnly: true },
+  { to: "/media", label: t("admin.media"), icon: Image, adminOnly: false },
+  { to: "/importer", label: t("admin.importer"), icon: Upload, adminOnly: true },
+  { to: "/modules", label: t("admin.modules"), icon: Puzzle, adminOnly: true },
+  { to: "/themes", label: t("admin.themes"), icon: Palette, adminOnly: true },
+  { to: "/users", label: t("admin.users"), icon: Users, adminOnly: true },
+  { to: "/tokens", label: t("admin.tokens"), icon: KeyRound, adminOnly: false },
+  { to: "/settings", label: t("admin.settings"), icon: Settings, adminOnly: true },
 ]);
 </script>
 
@@ -95,28 +87,23 @@ const navSections = computed(() => [
     <aside class="w-60 shrink-0 border-r border-[var(--rin-border)] bg-[var(--rin-surface)] flex flex-col">
       <div class="h-14 px-4 border-b border-[var(--rin-border)] flex items-center justify-between">
         <span class="font-semibold text-sm tracking-tight">Rin Next</span>
-        <RinBadge tone="muted">{{ IS_DETACHED_ADMIN ? "Detached" : "Embedded" }}</RinBadge>
+        <RinBadge tone="muted">{{ IS_DETACHED_ADMIN ? t("admin.detachedBadge") : t("admin.embeddedBadge") }}</RinBadge>
       </div>
 
       <nav class="flex-1 p-3 space-y-1 overflow-y-auto">
         <template v-for="item in navSections" :key="item.to">
           <RouterLink
             v-if="!item.adminOnly || isAdminUser"
-            :to="item.ready ? item.to : route.path"
+            :to="item.to"
             :class="[
-              'w-full flex items-center justify-between px-3 py-2 rounded-[var(--rin-radius-md)] text-xs font-medium transition-colors',
+              'w-full flex items-center gap-2.5 px-3 py-2 rounded-[var(--rin-radius-md)] text-xs font-medium transition-colors',
               route.path === item.to
                 ? 'bg-[var(--rin-surface-muted)] text-[var(--rin-text)]'
-                : item.ready
-                  ? 'text-[var(--rin-text-muted)] hover:bg-[var(--rin-surface-muted)] hover:text-[var(--rin-text)]'
-                  : 'text-[var(--rin-text-muted)] opacity-50 pointer-events-none',
+                : 'text-[var(--rin-text-muted)] hover:bg-[var(--rin-surface-muted)] hover:text-[var(--rin-text)]',
             ]"
           >
-            <span class="flex items-center gap-2.5">
-              <component :is="item.icon" class="w-4 h-4" />
-              <span>{{ item.label }}</span>
-            </span>
-            <span v-if="!item.ready" class="text-[10px] uppercase tracking-wider opacity-70">Soon</span>
+            <component :is="item.icon" class="w-4 h-4" />
+            <span>{{ item.label }}</span>
           </RouterLink>
         </template>
       </nav>
@@ -124,7 +111,7 @@ const navSections = computed(() => [
       <div class="p-3 border-t border-[var(--rin-border)] flex items-center justify-between gap-2">
         <div class="min-w-0">
           <div class="text-xs font-medium truncate">{{ props.user.displayName }}</div>
-          <div class="text-[11px] text-[var(--rin-text-muted)] truncate">@{{ props.user.username }} · {{ props.user.role }}</div>
+          <div class="text-[11px] text-[var(--rin-text-muted)] truncate">@{{ props.user.username }} · {{ roleLabel }}</div>
         </div>
         <RinButton variant="ghost" size="sm" @click="handleLogout" :title="t('auth.signOut')">
           <LogOut class="w-4 h-4" />
@@ -135,12 +122,19 @@ const navSections = computed(() => [
     <div class="flex-1 flex flex-col min-w-0">
       <header class="h-14 px-6 border-b border-[var(--rin-border)] bg-[var(--rin-surface)] flex items-center justify-between">
         <h1 class="text-sm font-semibold">{{ props.title || t("admin.dashboard") }}</h1>
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-1.5">
           <RinButton v-if="!IS_DETACHED_ADMIN" as="a" href="/" variant="secondary" size="sm">
             <Globe class="w-3.5 h-3.5" />
-            <span>Public Site</span>
+            <span>{{ t("admin.publicSite") }}</span>
           </RinButton>
-          <RinButton variant="ghost" size="sm" @click="toggleDark">
+          <RinLocaleMenu :items="localeMenuItems" :aria-label="t('common.language')" @select="setLocale" />
+          <RinButton
+            variant="ghost"
+            size="sm"
+            :aria-label="isDark ? t('common.lightMode') : t('common.darkMode')"
+            :title="isDark ? t('common.lightMode') : t('common.darkMode')"
+            @click="toggleDark"
+          >
             <Sun v-if="isDark" class="w-4 h-4" />
             <Moon v-else class="w-4 h-4" />
           </RinButton>

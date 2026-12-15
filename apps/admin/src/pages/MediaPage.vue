@@ -5,7 +5,10 @@ import { Copy, Trash2, UploadCloud } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
 import AdminShell from "../components/AdminShell.vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import { useAdminI18n } from "../lib/i18n.ts";
+import { ensureCurrentUser } from "../lib/session.ts";
 
+const { t } = useAdminI18n();
 const me = ref<UserDTO | null>(null);
 const assets = ref<MediaAssetDTO[]>([]);
 const fileInput = ref<HTMLInputElement | null>(null);
@@ -13,8 +16,8 @@ const uploading = ref(false);
 const errorMsg = ref("");
 
 async function loadMedia() {
-  const [meRes, mediaRes] = await Promise.all([apiClient.getMe(), apiClient.listMedia()]);
-  me.value = meRes.user;
+  const [currentUser, mediaRes] = await Promise.all([ensureCurrentUser(), apiClient.listMedia()]);
+  me.value = currentUser;
   assets.value = mediaRes.items;
 }
 
@@ -30,7 +33,7 @@ async function handleFiles(files: FileList | null) {
     }
     await loadMedia();
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : "Upload failed";
+    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminMedia.uploadFailed");
   } finally {
     uploading.value = false;
   }
@@ -47,7 +50,7 @@ async function handleDelete(id: number) {
 </script>
 
 <template>
-  <AdminShell v-if="me" :user="me" title="Media Library">
+  <AdminShell v-if="me" :user="me" :title="t('adminMedia.title')">
     <div class="space-y-6">
       <RinCard
         variant="flat"
@@ -59,10 +62,7 @@ async function handleDelete(id: number) {
       >
         <UploadCloud class="w-8 h-8 mx-auto text-[var(--rin-text-muted)]" />
         <p class="mt-2 text-sm font-medium">
-          {{ uploading ? "Uploading..." : "Click or drag images here to upload" }}
-        </p>
-        <p class="mt-1 text-xs text-[var(--rin-text-muted)]">
-          PNG, JPEG, WebP, GIF, AVIF up to 10 MB (R2 binding or S3 configured in Settings)
+          {{ uploading ? t("adminMedia.uploading") : t("adminMedia.uploadPrompt") }}
         </p>
         <input
           ref="fileInput"
@@ -78,7 +78,7 @@ async function handleDelete(id: number) {
         {{ errorMsg }}
       </p>
 
-      <RinEmptyState v-if="assets.length === 0" title="No uploaded media assets yet" />
+      <RinEmptyState v-if="assets.length === 0" :title="t('adminMedia.empty')" />
 
       <div v-else class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <RinCard v-for="asset in assets" :key="asset.id" variant="elevated" padding="sm">
@@ -91,10 +91,10 @@ async function handleDelete(id: number) {
               <span class="ml-1.5 text-[var(--rin-text-muted)]">{{ Math.ceil(asset.sizeBytes / 1024) }} KB</span>
             </div>
             <div class="flex items-center gap-1">
-              <RinButton variant="ghost" size="sm" title="Copy Markdown" @click="copyMarkdown(asset)">
+              <RinButton variant="ghost" size="sm" :title="t('adminMedia.copyMarkdown')" @click="copyMarkdown(asset)">
                 <Copy class="w-3.5 h-3.5" />
               </RinButton>
-              <RinButton variant="ghost" size="sm" @click="handleDelete(asset.id)">
+              <RinButton variant="ghost" size="sm" :title="t('common.delete')" @click="handleDelete(asset.id)">
                 <Trash2 class="w-3.5 h-3.5 text-[var(--rin-danger)]" />
               </RinButton>
             </div>

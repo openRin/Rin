@@ -29,6 +29,24 @@ jobs:
 
       - run: bun run build:admin:standalone
 
+      - name: Verify zero native select or checkbox controls
+        run: |
+          if grep -rnE "<select(\s|>)" apps/ packages/ --include="*.vue" --include="*.astro" --include="*.ts"; then
+            echo "Native <select> element detected. Use RinSelect instead."
+            exit 1
+          fi
+          if grep -rnE 'type=["'\'']checkbox["'\'']' apps/ packages/ --include="*.vue" --include="*.astro" --include="*.ts"; then
+            echo "Native checkbox detected. Use RinCheckbox instead."
+            exit 1
+          fi
+
+      - name: Verify immutable asset cache headers
+        run: |
+          grep -Fq '/_astro/*' apps/web/dist/client/_headers
+          grep -Fq '/admin/assets/*' apps/web/dist/client/_headers
+          grep -Fq '/favicon.svg' apps/web/dist/client/_headers
+          grep -Fq 'Cache-Control: public, max-age=31536000, immutable' apps/web/dist/client/_headers
+
       - name: Verify Tailwind CSS utilities emitted
         run: |
           grep -Fq 'flex-col' apps/web/dist/client/_astro/*.css

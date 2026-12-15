@@ -40,7 +40,12 @@ async function bootstrapTestApp() {
     resolve(import.meta.dir, "../../../db/migrations/0000_init.sql"),
     "utf8",
   );
+  const momentsSql = readFileSync(
+    resolve(import.meta.dir, "../../../db/migrations/0001_moment_translations.sql"),
+    "utf8",
+  );
   sqlite.exec(initSql);
+  sqlite.exec(momentsSql);
 
   const env: RinEnv = { DB: createSqliteD1Mock(sqlite) };
   const api = createApiApp({ themes: TEST_THEMES });

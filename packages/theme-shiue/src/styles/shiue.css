@@ -185,30 +185,6 @@ html.theme-shiue [hidden] {
   background: var(--shiue-nav-active-fill);
 }
 
-.shiue-locales {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-}
-.shiue-locales a {
-  padding: 6px 10px;
-  border-radius: var(--shiue-radius-control);
-  color: var(--shiue-muted);
-  transition:
-    background-color 160ms,
-    color 160ms;
-}
-.shiue-locales a:hover {
-  color: var(--shiue-text);
-  background: var(--shiue-surface-muted);
-}
-.shiue-locales a[aria-current="true"] {
-  background: var(--shiue-surface-muted);
-  color: var(--shiue-text);
-  font-weight: 600;
-}
-
 .shiue-nav-toggle {
   display: none;
   border: 0;

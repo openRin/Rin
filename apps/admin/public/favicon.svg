@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Rin</title>
+  <rect width="64" height="64" rx="16" fill="#18181b" />
+  <text
+    x="50%"
+    y="53%"
+    dominant-baseline="central"
+    text-anchor="middle"
+    fill="#fafafa"
+    font-family="ui-sans-serif, system-ui, -apple-system, sans-serif"
+    font-size="36"
+    font-weight="700"
+  >R</text>
+</svg>

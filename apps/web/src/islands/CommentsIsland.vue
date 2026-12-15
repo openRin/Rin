@@ -2,8 +2,7 @@
 import type { CommentDTO, SupportedLocale } from "@rin/contracts";
 import { createTranslator } from "@rin/i18n";
 import { RinBadge, RinButton, RinCard, RinInput } from "@rin/ui";
-import { MessageSquare, Reply } from "lucide-vue-next";
-import { computed, onMounted, ref } from "vue";
+import { onMounted, onUnmounted, ref, watch } from "vue";
 
 const props = defineProps<{
   entryId: number;
@@ -12,8 +11,6 @@ const props = defineProps<{
 
 const t = createTranslator(props.locale);
 
-const comments = ref<CommentDTO[]>([]);
-const loading = ref(true);
 const submitting = ref(false);
 const errorMsg = ref("");
 const statusMsg = ref("");
@@ -22,30 +19,70 @@ const guestName = ref("");
 const guestEmail = ref("");
 const guestWebsite = ref("");
 const content = ref("");
-const replyTo = ref<CommentDTO | null>(null);
+const replyTo = ref<{ id: number; authorName: string } | null>(null);
+const newComments = ref<CommentDTO[]>([]);
 
-const topLevelComments = computed(() => comments.value.filter((c) => c.parentId === null));
+const formRef = ref<HTMLFormElement | null>(null);
+const textareaRef = ref<HTMLTextAreaElement | null>(null);
 
-function getReplies(parentId: number): CommentDTO[] {
-  return comments.value.filter((c) => c.parentId === parentId);
-}
+const draftKey = `rin-comment-draft-${props.entryId}`;
 
-async function fetchComments() {
-  loading.value = true;
+function saveDraft() {
   try {
-    const res = await fetch(`/api/v1/comments?entryId=${props.entryId}`);
-    if (res.ok) {
-      const data = (await res.json()) as { items: CommentDTO[] };
-      comments.value = data.items;
+    const payload = {
+      guestName: guestName.value,
+      guestEmail: guestEmail.value,
+      guestWebsite: guestWebsite.value,
+      content: content.value,
+    };
+    if (!payload.guestName && !payload.guestEmail && !payload.guestWebsite && !payload.content) {
+      localStorage.removeItem(draftKey);
+      return;
     }
-  } finally {
-    loading.value = false;
+    localStorage.setItem(draftKey, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota or sandbox restrictions
   }
 }
 
+function handleStaticReplyClick(event: Event) {
+  const target = event.target as HTMLElement | null;
+  const trigger = target?.closest<HTMLElement>("[data-rin-comment-reply-id]");
+  if (!trigger) return;
+
+  const rawId = trigger.dataset.rinCommentReplyId;
+  const parsedId = rawId ? Number.parseInt(rawId, 10) : Number.NaN;
+  if (!Number.isFinite(parsedId)) return;
+
+  replyTo.value = {
+    id: parsedId,
+    authorName: trigger.dataset.rinCommentReplyName ?? "",
+  };
+  formRef.value?.scrollIntoView({ behavior: "smooth", block: "center" });
+  textareaRef.value?.focus();
+}
+
 onMounted(() => {
-  void fetchComments();
+  try {
+    const raw = localStorage.getItem(draftKey);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<Record<string, string>>;
+      guestName.value = parsed.guestName ?? "";
+      guestEmail.value = parsed.guestEmail ?? "";
+      guestWebsite.value = parsed.guestWebsite ?? "";
+      content.value = parsed.content ?? "";
+    }
+  } catch {
+    // Ignore corrupted draft data
+  }
+  document.addEventListener("click", handleStaticReplyClick);
 });
+
+onUnmounted(() => {
+  document.removeEventListener("click", handleStaticReplyClick);
+});
+
+watch([guestName, guestEmail, guestWebsite, content], saveDraft);
 
 async function submitComment() {
   errorMsg.value = "";
@@ -80,11 +117,27 @@ async function submitComment() {
 
     content.value = "";
     replyTo.value = null;
+    try {
+      localStorage.removeItem(draftKey);
+    } catch {
+      // Ignore storage errors
+    }
+
     if (data.comment?.status === "pending") {
       statusMsg.value = t("comments.pendingNotice");
-    } else {
+    } else if (data.comment) {
       statusMsg.value = t("comments.approvedNotice");
-      await fetchComments();
+      newComments.value.push(data.comment);
+
+      const emptyNode = document.querySelector<HTMLElement>("[data-rin-comments-empty]");
+      if (emptyNode) {
+        emptyNode.hidden = true;
+      }
+      const countNode = document.querySelector<HTMLElement>("[data-rin-comments-count]");
+      if (countNode) {
+        const currentCount = Number.parseInt(countNode.textContent ?? "0", 10) || 0;
+        countNode.textContent = String(currentCount + 1);
+      }
     }
   } catch (err) {
     errorMsg.value = err instanceof Error ? err.message : t("common.error");
@@ -95,16 +148,9 @@ async function submitComment() {
 </script>
 
 <template>
-  <section class="space-y-6">
-    <div class="flex items-center gap-2">
-      <MessageSquare class="w-4 h-4 text-[var(--rin-text-muted)]" />
-      <h2 class="text-base font-semibold text-[var(--rin-text)]">
-        {{ t("comments.title") }} ({{ comments.length }})
-      </h2>
-    </div>
-
+  <div class="space-y-4">
     <RinCard variant="flat" padding="md">
-      <form class="space-y-3" @submit.prevent="submitComment">
+      <form ref="formRef" class="space-y-3" @submit.prevent="submitComment">
         <div
           v-if="replyTo"
           class="flex items-center justify-between text-xs bg-[var(--rin-surface)] px-3 py-2 rounded-[var(--rin-radius-sm)] border border-[var(--rin-border)]"
@@ -112,7 +158,7 @@ async function submitComment() {
           <span>{{ t("comments.replyingTo", { name: replyTo.authorName }) }}</span>
           <button
             type="button"
-            class="underline text-[var(--rin-text-muted)] hover:text-[var(--rin-text)]"
+            class="underline text-[var(--rin-text-muted)] hover:text-[var(--rin-text)] cursor-pointer"
             @click="replyTo = null"
           >
             {{ t("comments.cancelReply") }}
@@ -126,6 +172,7 @@ async function submitComment() {
         </div>
 
         <textarea
+          ref="textareaRef"
           v-model="content"
           rows="3"
           required
@@ -144,16 +191,8 @@ async function submitComment() {
       </form>
     </RinCard>
 
-    <div v-if="loading" class="text-xs text-[var(--rin-text-muted)]">
-      {{ t("common.loading") }}
-    </div>
-
-    <div v-else-if="comments.length === 0" class="text-xs text-[var(--rin-text-muted)]">
-      {{ t("comments.empty") }}
-    </div>
-
-    <div v-else class="space-y-4">
-      <RinCard v-for="item in topLevelComments" :key="item.id" variant="elevated" padding="md">
+    <div v-if="newComments.length > 0" class="space-y-3">
+      <RinCard v-for="item in newComments" :key="item.id" variant="elevated" padding="md">
         <div class="flex items-center justify-between gap-2 text-xs">
           <div class="flex items-center gap-2 font-medium text-[var(--rin-text)]">
             <a
@@ -166,35 +205,12 @@ async function submitComment() {
               {{ item.authorName }}
             </a>
             <span v-else>{{ item.authorName }}</span>
-            <RinBadge v-if="item.isRegisteredUser" tone="accent">Author</RinBadge>
+            <RinBadge v-if="item.isRegisteredUser" tone="accent">{{ t("comments.authorBadge") }}</RinBadge>
           </div>
-          <div class="flex items-center gap-3 text-[var(--rin-text-muted)]">
-            <time>{{ item.createdAt.slice(0, 16).replace("T", " ") }}</time>
-            <button
-              type="button"
-              class="inline-flex items-center gap-1 hover:text-[var(--rin-text)]"
-              @click="replyTo = item"
-            >
-              <Reply class="w-3 h-3" />
-              <span>{{ t("comments.reply") }}</span>
-            </button>
-          </div>
+          <time class="text-[var(--rin-text-muted)]">{{ item.createdAt.slice(0, 16).replace("T", " ") }}</time>
         </div>
         <p class="mt-2 text-sm text-[var(--rin-text)] whitespace-pre-wrap break-words">{{ item.content }}</p>
-
-        <div
-          v-if="getReplies(item.id).length > 0"
-          class="mt-3 pl-4 border-l-2 border-[var(--rin-border)] space-y-3"
-        >
-          <div v-for="reply in getReplies(item.id)" :key="reply.id" class="text-sm">
-            <div class="flex items-center justify-between text-xs text-[var(--rin-text-muted)]">
-              <span class="font-medium text-[var(--rin-text)]">{{ reply.authorName }}</span>
-              <time>{{ reply.createdAt.slice(0, 16).replace("T", " ") }}</time>
-            </div>
-            <p class="mt-1 text-sm text-[var(--rin-text)] whitespace-pre-wrap break-words">{{ reply.content }}</p>
-          </div>
-        </div>
       </RinCard>
     </div>
-  </section>
+  </div>
 </template>

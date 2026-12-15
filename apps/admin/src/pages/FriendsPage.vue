@@ -5,7 +5,10 @@ import { Activity, Check, Plus, Trash2, X } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
 import AdminShell from "../components/AdminShell.vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import { useAdminI18n } from "../lib/i18n.ts";
+import { ensureCurrentUser } from "../lib/session.ts";
 
+const { t } = useAdminI18n();
 const me = ref<UserDTO | null>(null);
 const items = ref<FriendDTO[]>([]);
 const loading = ref(true);
@@ -18,6 +21,28 @@ const avatarUrl = ref("");
 const rssUrl = ref("");
 const description = ref("");
 
+function statusLabel(status: FriendStatus): string {
+  switch (status) {
+    case "approved":
+      return t("adminFriends.statusApproved");
+    case "rejected":
+      return t("adminFriends.statusRejected");
+    default:
+      return t("adminFriends.statusPending");
+  }
+}
+
+function healthLabel(health: FriendDTO["healthStatus"]): string {
+  switch (health) {
+    case "healthy":
+      return t("adminFriends.healthHealthy");
+    case "unreachable":
+      return t("adminFriends.healthUnreachable");
+    default:
+      return t("adminFriends.healthUnknown");
+  }
+}
+
 async function load() {
   loading.value = true;
   errorMsg.value = "";
@@ -25,7 +50,7 @@ async function load() {
     const res = await apiClient.listAdminFriends();
     items.value = res.items;
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : "Failed to load friends";
+    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminFriends.loadFailed");
   } finally {
     loading.value = false;
   }
@@ -33,11 +58,10 @@ async function load() {
 
 onMounted(async () => {
   try {
-    const meRes = await apiClient.getMe();
-    me.value = meRes.user;
+    me.value = await ensureCurrentUser();
     await load();
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : "Authentication failed";
+    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminFriends.authFailed");
     loading.value = false;
   }
 });
@@ -61,7 +85,7 @@ async function create() {
     description.value = "";
     await load();
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : "Failed to add friend";
+    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminFriends.createFailed");
   }
 }
 
@@ -87,31 +111,31 @@ async function checkAllHealth() {
 </script>
 
 <template>
-  <AdminShell v-if="me" :user="me" title="Friend Links">
+  <AdminShell v-if="me" :user="me" :title="t('adminFriends.title')">
     <div class="space-y-6">
       <div class="flex items-center justify-between gap-4">
-        <h2 class="text-sm font-semibold text-[var(--rin-text)]">Add Friend Link</h2>
+        <h2 class="text-sm font-semibold text-[var(--rin-text)]">{{ t("adminFriends.addHeading") }}</h2>
         <RinButton variant="secondary" size="sm" :disabled="checking" @click="checkAllHealth">
           <Activity class="w-3.5 h-3.5" />
-          <span>{{ checking ? "Checking..." : "Check All Health" }}</span>
+          <span>{{ checking ? t("adminFriends.checking") : t("adminFriends.checkHealth") }}</span>
         </RinButton>
       </div>
 
       <RinCard variant="elevated" padding="md">
         <form class="space-y-3" @submit.prevent="create">
           <div class="grid gap-3 sm:grid-cols-2">
-            <RinInput v-model="name" required label="Name" placeholder="Example Blog" />
-            <RinInput v-model="siteUrl" type="url" required label="Site URL" placeholder="https://example.com" />
+            <RinInput v-model="name" required :label="t('adminFriends.name')" placeholder="Example Blog" />
+            <RinInput v-model="siteUrl" type="url" required :label="t('adminFriends.siteUrl')" placeholder="https://example.com" />
           </div>
           <div class="grid gap-3 sm:grid-cols-2">
-            <RinInput v-model="avatarUrl" type="url" required label="Avatar URL" placeholder="https://example.com/avatar.png" />
-            <RinInput v-model="rssUrl" type="url" label="RSS URL (optional)" placeholder="https://example.com/rss.xml" />
+            <RinInput v-model="avatarUrl" type="url" required :label="t('adminFriends.avatarUrl')" placeholder="https://example.com/avatar.png" />
+            <RinInput v-model="rssUrl" type="url" :label="t('adminFriends.rssUrl')" placeholder="https://example.com/rss.xml" />
           </div>
-          <RinInput v-model="description" label="Description" placeholder="Independent writer" />
+          <RinInput v-model="description" :label="t('adminFriends.description')" />
           <div class="flex justify-end">
             <RinButton type="submit" size="sm">
               <Plus class="w-3.5 h-3.5" />
-              <span>Add Friend</span>
+              <span>{{ t("adminFriends.addButton") }}</span>
             </RinButton>
           </div>
         </form>
@@ -119,8 +143,8 @@ async function checkAllHealth() {
 
       <p v-if="errorMsg" class="text-xs text-[var(--rin-danger)]">{{ errorMsg }}</p>
 
-      <div v-if="loading" class="text-xs text-[var(--rin-text-muted)]">Loading...</div>
-      <RinEmptyState v-else-if="items.length === 0" title="No friend links yet" />
+      <div v-if="loading" class="text-xs text-[var(--rin-text-muted)]">{{ t("common.loading") }}</div>
+      <RinEmptyState v-else-if="items.length === 0" :title="t('adminFriends.empty')" />
 
       <div v-else class="grid gap-3 md:grid-cols-2">
         <RinCard v-for="f in items" :key="f.id" variant="elevated" padding="md">
@@ -132,22 +156,22 @@ async function checkAllHealth() {
                   {{ f.name }}
                 </a>
                 <RinBadge :tone="f.status === 'approved' ? 'success' : f.status === 'pending' ? 'warning' : 'muted'">
-                  {{ f.status }}
+                  {{ statusLabel(f.status) }}
                 </RinBadge>
                 <RinBadge :tone="f.healthStatus === 'healthy' ? 'success' : 'muted'">
-                  {{ f.healthStatus }}
+                  {{ healthLabel(f.healthStatus) }}
                 </RinBadge>
               </div>
               <p class="text-xs text-[var(--rin-text-muted)] truncate">{{ f.description || f.siteUrl }}</p>
             </div>
             <div class="flex items-center gap-1 shrink-0">
-              <RinButton v-if="f.status !== 'approved'" size="sm" variant="ghost" @click="setStatus(f.id, 'approved')">
+              <RinButton v-if="f.status !== 'approved'" size="sm" variant="ghost" :title="t('adminComments.approve')" @click="setStatus(f.id, 'approved')">
                 <Check class="w-3.5 h-3.5 text-emerald-600" />
               </RinButton>
-              <RinButton v-if="f.status !== 'rejected'" size="sm" variant="ghost" @click="setStatus(f.id, 'rejected')">
+              <RinButton v-if="f.status !== 'rejected'" size="sm" variant="ghost" :title="t('adminComments.reject')" @click="setStatus(f.id, 'rejected')">
                 <X class="w-3.5 h-3.5 text-amber-600" />
               </RinButton>
-              <RinButton size="sm" variant="ghost" @click="remove(f.id)">
+              <RinButton size="sm" variant="ghost" :title="t('common.delete')" @click="remove(f.id)">
                 <Trash2 class="w-3.5 h-3.5 text-[var(--rin-danger)]" />
               </RinButton>
             </div>

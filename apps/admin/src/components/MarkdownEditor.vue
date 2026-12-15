@@ -20,6 +20,7 @@ import {
 } from "lucide-vue-next";
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import { useAdminI18n } from "../lib/i18n.ts";
 import { compileMarkdownInBrowser } from "../lib/markdown-renderer.ts";
 
 const props = defineProps<{
@@ -30,6 +31,8 @@ const emit = defineEmits<{
   "update:modelValue": [value: string];
   compiled: [result: CompiledMarkdownResult];
 }>();
+
+const { t } = useAdminI18n();
 
 const editorHost = ref<HTMLElement | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
@@ -80,7 +83,8 @@ async function handleImageFile(file: File) {
     const { item } = await apiClient.uploadMedia(file);
     insertSnippet(`![${file.name}](${item.url})`, "");
   } catch (err) {
-    uploadError.value = err instanceof ApiClientError ? err.message : "Image upload failed";
+    uploadError.value =
+      err instanceof ApiClientError ? err.message : t("adminEditor.imageUploadFailed");
   }
 }
 
@@ -178,36 +182,36 @@ onBeforeUnmount(() => {
   <div class="rounded-[var(--rin-radius-lg)] border border-[var(--rin-border)] bg-[var(--rin-surface)] overflow-hidden">
     <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-[var(--rin-border)] bg-[var(--rin-surface-muted)]">
       <div class="flex items-center gap-1">
-        <RinButton variant="ghost" size="sm" title="Heading" @click="insertSnippet('## ', '')">
+        <RinButton variant="ghost" size="sm" :title="t('adminEditor.heading')" @click="insertSnippet('## ', '')">
           <Heading2 class="w-4 h-4" />
         </RinButton>
-        <RinButton variant="ghost" size="sm" title="Bold" @click="insertSnippet('**', '**')">
+        <RinButton variant="ghost" size="sm" :title="t('adminEditor.bold')" @click="insertSnippet('**', '**')">
           <Bold class="w-4 h-4" />
         </RinButton>
-        <RinButton variant="ghost" size="sm" title="Italic" @click="insertSnippet('*', '*')">
+        <RinButton variant="ghost" size="sm" :title="t('adminEditor.italic')" @click="insertSnippet('*', '*')">
           <Italic class="w-4 h-4" />
         </RinButton>
-        <RinButton variant="ghost" size="sm" title="Code block" @click="insertSnippet('\n```ts\n', '\n```\n')">
+        <RinButton variant="ghost" size="sm" :title="t('adminEditor.codeBlock')" @click="insertSnippet('\n```ts\n', '\n```\n')">
           <Code class="w-4 h-4" />
         </RinButton>
-        <RinButton variant="ghost" size="sm" title="Link" @click="insertSnippet('[', '](https://)')">
+        <RinButton variant="ghost" size="sm" :title="t('adminEditor.link')" @click="insertSnippet('[', '](https://)')">
           <Link2 class="w-4 h-4" />
         </RinButton>
-        <RinButton variant="ghost" size="sm" title="Upload image" @click="fileInput?.click()">
+        <RinButton variant="ghost" size="sm" :title="t('adminEditor.uploadImage')" @click="fileInput?.click()">
           <ImagePlus class="w-4 h-4" />
         </RinButton>
         <input ref="fileInput" type="file" accept="image/*" class="hidden" @change="handleFileSelect" />
       </div>
 
       <div class="flex items-center gap-1">
-        <span v-if="rendering" class="text-[11px] text-[var(--rin-text-muted)] mr-2">Rendering...</span>
-        <RinButton :variant="viewMode === 'edit' ? 'secondary' : 'ghost'" size="sm" @click="viewMode = 'edit'">
+        <span v-if="rendering" class="text-[11px] text-[var(--rin-text-muted)] mr-2">{{ t("adminEditor.rendering") }}</span>
+        <RinButton :variant="viewMode === 'edit' ? 'secondary' : 'ghost'" size="sm" :title="t('adminEditor.modeEdit')" @click="viewMode = 'edit'">
           <Pencil class="w-3.5 h-3.5" />
         </RinButton>
-        <RinButton :variant="viewMode === 'split' ? 'secondary' : 'ghost'" size="sm" @click="viewMode = 'split'">
+        <RinButton :variant="viewMode === 'split' ? 'secondary' : 'ghost'" size="sm" :title="t('adminEditor.modeSplit')" @click="viewMode = 'split'">
           <Columns2 class="w-3.5 h-3.5" />
         </RinButton>
-        <RinButton :variant="viewMode === 'preview' ? 'secondary' : 'ghost'" size="sm" @click="viewMode = 'preview'">
+        <RinButton :variant="viewMode === 'preview' ? 'secondary' : 'ghost'" size="sm" :title="t('adminEditor.modePreview')" @click="viewMode = 'preview'">
           <Eye class="w-3.5 h-3.5" />
         </RinButton>
       </div>

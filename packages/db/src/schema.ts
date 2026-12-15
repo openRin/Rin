@@ -226,6 +226,7 @@ export const moments = sqliteTable(
     contentMd: text("content_md").notNull(),
     renderedHtml: text("rendered_html").notNull(),
     mediaJson: text("media_json").default("[]").notNull(),
+    translationsJson: text("translations_json").default("{}").notNull(),
     createdAt: timestampText(),
     updatedAt: updatedAtText(),
   },

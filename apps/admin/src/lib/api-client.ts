@@ -4,6 +4,8 @@ import type {
   AdminEntryListItemDTO,
   AdminFriendInput,
   AdminSettingsResponse,
+  AiTranslateInput,
+  AiTranslateResponse,
   AnalyticsOverviewDTO,
   ApiErrorResponse,
   AuthMeResponse,
@@ -351,7 +353,7 @@ export const apiClient = {
     });
   },
 
-  // AI Summary & Analytics
+  // AI Summary, Translation & Analytics
   generateAiSummary(
     entryId: number,
     locale?: string,
@@ -359,6 +361,13 @@ export const apiClient = {
     return apiRequest(`/api/v1/admin/entries/${entryId}/ai-summary`, {
       method: "POST",
       body: JSON.stringify(locale ? { locale } : {}),
+    });
+  },
+
+  aiTranslate(input: AiTranslateInput): Promise<AiTranslateResponse> {
+    return apiRequest<AiTranslateResponse>("/api/v1/admin/ai/translate", {
+      method: "POST",
+      body: JSON.stringify(input),
     });
   },
 

@@ -1,10 +1,21 @@
 <script setup lang="ts">
 import type { ThemeMetadata, ThemeSettingValues, UserDTO } from "@rin/contracts";
-import { RinBadge, RinButton, RinCard } from "@rin/ui";
+import type { TranslationKey } from "@rin/i18n";
+import {
+  RinBadge,
+  RinButton,
+  RinCard,
+  RinCheckbox,
+  RinSelect,
+  type RinSelectOption,
+} from "@rin/ui";
 import { computed, onMounted, ref } from "vue";
 import AdminShell from "../components/AdminShell.vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import { useAdminI18n } from "../lib/i18n.ts";
+import { ensureCurrentUser } from "../lib/session.ts";
 
+const { t } = useAdminI18n();
 const me = ref<UserDTO | null>(null);
 const themes = ref<ThemeMetadata[]>([]);
 const activeThemeId = ref("next");
@@ -14,8 +25,28 @@ const message = ref("");
 const errorMsg = ref("");
 
 const selectedTheme = computed(
-  () => themes.value.find((t) => t.id === activeThemeId.value) ?? themes.value[0],
+  () => themes.value.find((item) => item.id === activeThemeId.value) ?? themes.value[0],
 );
+
+function translateOrFallback(key: string, fallback: string): string {
+  const translated = t(key as TranslationKey);
+  return translated !== key ? translated : fallback;
+}
+
+function getThemeName(theme: ThemeMetadata): string {
+  return translateOrFallback(`adminThemes.name_${theme.id}`, theme.name);
+}
+
+function getFieldLabel(key: string, fallback: string): string {
+  return translateOrFallback(`adminThemes.field_${key}`, fallback);
+}
+
+function getFieldOptions(options: readonly { label: string; value: string }[]): RinSelectOption[] {
+  return options.map((opt) => ({
+    value: opt.value,
+    label: translateOrFallback(`adminThemes.opt_${opt.value}`, opt.label),
+  }));
+}
 
 function syncSchemaDefaults(theme: ThemeMetadata | undefined, existing: ThemeSettingValues) {
   if (!theme) return;
@@ -28,8 +59,11 @@ function syncSchemaDefaults(theme: ThemeMetadata | undefined, existing: ThemeSet
 }
 
 onMounted(async () => {
-  const [meRes, settingsRes] = await Promise.all([apiClient.getMe(), apiClient.getAdminSettings()]);
-  me.value = meRes.user;
+  const [currentUser, settingsRes] = await Promise.all([
+    ensureCurrentUser(),
+    apiClient.getAdminSettings(),
+  ]);
+  me.value = currentUser;
   themes.value = settingsRes.themes;
   activeThemeId.value = settingsRes.activeThemeId;
   syncSchemaDefaults(selectedTheme.value, settingsRes.themeSettings);
@@ -49,9 +83,10 @@ async function handleSave() {
       activeThemeId: activeThemeId.value,
       themeSettings: formValues.value,
     });
-    message.value = `Theme "${activeThemeId.value}" and settings saved.`;
+    const name = selectedTheme.value ? getThemeName(selectedTheme.value) : activeThemeId.value;
+    message.value = t("adminThemes.saved", { name });
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : "Failed to save theme";
+    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminThemes.saveFailed");
   } finally {
     saving.value = false;
   }
@@ -59,7 +94,7 @@ async function handleSave() {
 </script>
 
 <template>
-  <AdminShell v-if="me" :user="me" title="Themes & Appearance">
+  <AdminShell v-if="me" :user="me" :title="t('adminThemes.title')">
     <div class="space-y-6">
       <p v-if="message" class="rounded-[var(--rin-radius-md)] border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-600 dark:text-emerald-400">
         {{ message }}
@@ -68,7 +103,7 @@ async function handleSave() {
         {{ errorMsg }}
       </p>
 
-      <div class="grid gap-4 sm:grid-cols-2">
+      <div class="grid gap-4 sm:grid-cols-3">
         <RinCard
           v-for="theme in themes"
           :key="theme.id"
@@ -81,20 +116,21 @@ async function handleSave() {
           @click="selectTheme(theme)"
         >
           <div class="flex items-center justify-between gap-2">
-            <h3 class="text-sm font-semibold">{{ theme.name }}</h3>
+            <h3 class="text-sm font-semibold">{{ getThemeName(theme) }}</h3>
             <RinBadge :tone="theme.id === activeThemeId ? 'accent' : 'muted'">
-              {{ theme.id === activeThemeId ? "Selected" : `v${theme.version}` }}
+              {{ theme.id === activeThemeId ? t("adminThemes.selected") : `v${theme.version}` }}
             </RinBadge>
           </div>
-          <p class="mt-1.5 text-xs text-[var(--rin-text-muted)]">{{ theme.description }}</p>
         </RinCard>
       </div>
 
       <RinCard v-if="selectedTheme" variant="elevated" padding="md">
         <div class="flex items-center justify-between mb-4">
-          <h2 class="text-sm font-semibold">{{ selectedTheme.name }} — Settings</h2>
+          <h2 class="text-sm font-semibold">
+            {{ t("adminThemes.settingsTitle", { name: getThemeName(selectedTheme) }) }}
+          </h2>
           <RinButton size="sm" :disabled="saving" @click="handleSave">
-            {{ saving ? "Saving..." : "Apply Theme & Settings" }}
+            {{ saving ? t("adminThemes.saving") : t("adminThemes.apply") }}
           </RinButton>
         </div>
 
@@ -104,10 +140,9 @@ async function handleSave() {
             :key="field.key"
             class="flex flex-col gap-1.5"
           >
-            <label :for="`field-${field.key}`" class="text-xs font-medium">{{ field.label }}</label>
-            <p v-if="field.description" class="text-[11px] text-[var(--rin-text-muted)]">
-              {{ field.description }}
-            </p>
+            <label :for="`field-${field.key}`" class="text-xs font-medium">
+              {{ getFieldLabel(field.key, field.label) }}
+            </label>
 
             <input
               v-if="field.type === 'color'"
@@ -118,27 +153,21 @@ async function handleSave() {
               @input="formValues[field.key] = ($event.target as HTMLInputElement).value"
             />
 
-            <select
+            <RinSelect
               v-else-if="field.type === 'select'"
               :id="`field-${field.key}`"
-              :value="String(formValues[field.key] ?? field.defaultValue)"
-              class="h-9 rounded-[var(--rin-radius-md)] border border-[var(--rin-border)] bg-[var(--rin-surface)] px-3 text-sm"
-              @change="formValues[field.key] = ($event.target as HTMLSelectElement).value"
-            >
-              <option v-for="opt in field.options" :key="opt.value" :value="opt.value">
-                {{ opt.label }}
-              </option>
-            </select>
+              :model-value="String(formValues[field.key] ?? field.defaultValue)"
+              :options="getFieldOptions(field.options)"
+              @update:model-value="formValues[field.key] = $event"
+            />
 
-            <label v-else-if="field.type === 'boolean'" class="inline-flex items-center gap-2 text-sm cursor-pointer">
-              <input
-                :id="`field-${field.key}`"
-                type="checkbox"
-                :checked="Boolean(formValues[field.key] ?? field.defaultValue)"
-                @change="formValues[field.key] = ($event.target as HTMLInputElement).checked"
-              />
-              <span>Enabled</span>
-            </label>
+            <RinCheckbox
+              v-else-if="field.type === 'boolean'"
+              :id="`field-${field.key}`"
+              :model-value="Boolean(formValues[field.key] ?? field.defaultValue)"
+              :label="t('common.enabled')"
+              @update:model-value="formValues[field.key] = $event"
+            />
 
             <textarea
               v-else-if="field.type === 'textarea'"

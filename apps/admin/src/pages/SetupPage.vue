@@ -1,17 +1,18 @@
 <script setup lang="ts">
-import { LOCALE_LABELS, SUPPORTED_LOCALES, type SupportedLocale } from "@rin/contracts";
-import { createTranslator } from "@rin/i18n";
-import { RinButton, RinCard, RinInput } from "@rin/ui";
+import type { SupportedLocale } from "@rin/contracts";
+import { RinButton, RinCard, RinInput, RinLocaleMenu, RinSelect } from "@rin/ui";
 import { ref } from "vue";
 import { useRouter } from "vue-router";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import { useAdminI18n } from "../lib/i18n.ts";
+import { markInitialized, setSessionUser } from "../lib/session.ts";
 
 const router = useRouter();
-const t = createTranslator("zh-CN");
+const { locale, localeMenuItems, localeSelectOptions, setLocale, t } = useAdminI18n();
 
 const siteName = ref("Rin Next");
-const siteDescription = ref("An edge-native, modular personal publication");
-const defaultLocale = ref<SupportedLocale>("zh-CN");
+const siteDescription = ref("");
+const defaultLocale = ref<SupportedLocale>(locale.value);
 const username = ref("admin");
 const password = ref("");
 const errorMessage = ref("");
@@ -21,13 +22,15 @@ async function handleSubmit() {
   errorMessage.value = "";
   submitting.value = true;
   try {
-    await apiClient.setupSite({
+    const res = await apiClient.setupSite({
       siteName: siteName.value,
       siteDescription: siteDescription.value,
       defaultLocale: defaultLocale.value,
       username: username.value,
       password: password.value,
     });
+    markInitialized();
+    setSessionUser(res.user);
     await router.replace("/");
   } catch (err) {
     errorMessage.value = err instanceof ApiClientError ? err.message : t("common.error");
@@ -39,28 +42,24 @@ async function handleSubmit() {
 
 <template>
   <div class="min-h-screen flex items-center justify-center p-4 bg-[var(--rin-bg)]">
+    <div class="fixed top-4 right-4 z-40">
+      <RinLocaleMenu :items="localeMenuItems" :aria-label="t('common.language')" @select="setLocale" />
+    </div>
+
     <RinCard variant="elevated" padding="lg" class="w-full max-w-md">
       <h1 class="text-xl font-semibold tracking-tight">{{ t("auth.setupTitle") }}</h1>
-      <p class="mt-1.5 text-xs text-[var(--rin-text-muted)]">{{ t("auth.setupSubtitle") }}</p>
 
       <form class="mt-6 space-y-4" @submit.prevent="handleSubmit">
         <RinInput id="site-name" v-model="siteName" :label="t('auth.siteName')" required />
         <RinInput id="site-desc" v-model="siteDescription" :label="t('auth.siteDescription')" />
 
-        <div class="flex flex-col gap-1.5">
-          <label for="default-locale" class="text-xs font-medium text-[var(--rin-text)]">
-            {{ t("auth.defaultLocale") }}
-          </label>
-          <select
-            id="default-locale"
-            v-model="defaultLocale"
-            class="h-9 rounded-[var(--rin-radius-md)] border border-[var(--rin-border)] bg-[var(--rin-surface)] px-3 text-sm text-[var(--rin-text)]"
-          >
-            <option v-for="loc in SUPPORTED_LOCALES" :key="loc" :value="loc">
-              {{ LOCALE_LABELS[loc] }} ({{ loc }})
-            </option>
-          </select>
-        </div>
+        <RinSelect
+          id="default-locale"
+          :model-value="defaultLocale"
+          :label="t('auth.defaultLocale')"
+          :options="localeSelectOptions"
+          @update:model-value="defaultLocale = $event as SupportedLocale"
+        />
 
         <RinInput
           id="admin-user"

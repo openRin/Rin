@@ -44,6 +44,7 @@ const resolvedOgImage = ogImage
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>{pageTitle}</title>
     <meta name="description" content={pageDesc} />
     <link rel="canonical" href={canonicalUrl} />
@@ -119,26 +120,7 @@ const resolvedOgImage = ogImage
           }
         </nav>
 
-        <div class="flex items-center gap-2 shrink-0">
-          {
-            site.localeLinks.length > 1 ? (
-              <div class="flex items-center gap-1 text-xs">
-                {site.localeLinks.map((link) => (
-                  <a
-                    href={link.href}
-                    class:list={[
-                      "px-2 py-1 rounded-lg transition-colors",
-                      link.active
-                        ? "bg-[var(--rin-accent)] text-[var(--rin-accent-foreground)] font-medium"
-                        : "text-[var(--rin-text-muted)] hover:bg-[var(--rin-surface-muted)]",
-                    ]}
-                  >
-                    {link.locale}
-                  </a>
-                ))}
-              </div>
-            ) : null
-          }
+        <div class="flex items-center gap-1.5 shrink-0">
           <slot name="header-actions" />
         </div>
       </div>

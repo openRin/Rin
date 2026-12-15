@@ -1,0 +1,31 @@
+---
+import type { ThemeSiteViewModel } from "@rin/theme-sdk";
+import LocaleSwitcherIsland from "../islands/LocaleSwitcherIsland.vue";
+import ThemeToggleIsland from "../islands/ThemeToggleIsland.vue";
+
+interface Props {
+  site: ThemeSiteViewModel;
+  showThemeToggle?: boolean;
+}
+
+const { site, showThemeToggle = true } = Astro.props;
+---
+
+{
+  site.localeLinks.length > 1 ? (
+    <LocaleSwitcherIsland
+      client:idle
+      links={site.localeLinks}
+      label={site.t("common.language")}
+    />
+  ) : null
+}
+{
+  showThemeToggle ? (
+    <ThemeToggleIsland
+      client:idle
+      lightLabel={site.t("common.lightMode")}
+      darkLabel={site.t("common.darkMode")}
+    />
+  ) : null
+}

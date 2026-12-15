@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { createTranslator } from "@rin/i18n";
-import { RinButton, RinCard, RinInput } from "@rin/ui";
+import { RinButton, RinCard, RinInput, RinLocaleMenu } from "@rin/ui";
 import { ref } from "vue";
 import { useRouter } from "vue-router";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import { useAdminI18n } from "../lib/i18n.ts";
+import { setSessionUser } from "../lib/session.ts";
 
 const router = useRouter();
-const t = createTranslator("zh-CN");
+const { t, localeMenuItems, setLocale } = useAdminI18n();
 
 const username = ref("");
 const password = ref("");
@@ -17,10 +18,11 @@ async function handleSubmit() {
   errorMessage.value = "";
   submitting.value = true;
   try {
-    await apiClient.login({
+    const res = await apiClient.login({
       username: username.value,
       password: password.value,
     });
+    setSessionUser(res.user);
     await router.replace("/");
   } catch (err) {
     errorMessage.value = err instanceof ApiClientError ? err.message : t("common.error");
@@ -32,9 +34,12 @@ async function handleSubmit() {
 
 <template>
   <div class="min-h-screen flex items-center justify-center p-4 bg-[var(--rin-bg)]">
+    <div class="fixed top-4 right-4 z-40">
+      <RinLocaleMenu :items="localeMenuItems" :aria-label="t('common.language')" @select="setLocale" />
+    </div>
+
     <RinCard variant="elevated" padding="lg" class="w-full max-w-sm">
       <h1 class="text-xl font-semibold tracking-tight">{{ t("auth.loginTitle") }}</h1>
-      <p class="mt-1 text-xs text-[var(--rin-text-muted)]">{{ t("auth.loginSubtitle") }}</p>
 
       <form class="mt-6 space-y-4" @submit.prevent="handleSubmit">
         <RinInput

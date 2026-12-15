@@ -5,12 +5,26 @@ import { Check, Trash2, X } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
 import AdminShell from "../components/AdminShell.vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import { useAdminI18n } from "../lib/i18n.ts";
+import { ensureCurrentUser } from "../lib/session.ts";
 
+const { t } = useAdminI18n();
 const me = ref<UserDTO | null>(null);
 const items = ref<AdminCommentDTO[]>([]);
 const filter = ref<"" | CommentStatus>("");
 const loading = ref(true);
 const errorMsg = ref("");
+
+function statusLabel(status: CommentStatus): string {
+  switch (status) {
+    case "approved":
+      return t("adminComments.approved");
+    case "rejected":
+      return t("adminComments.rejected");
+    default:
+      return t("adminComments.pending");
+  }
+}
 
 async function load() {
   loading.value = true;
@@ -19,7 +33,7 @@ async function load() {
     const res = await apiClient.listAdminComments(filter.value || undefined);
     items.value = res.items;
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : "Failed to load comments";
+    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminComments.loadFailed");
   } finally {
     loading.value = false;
   }
@@ -27,11 +41,10 @@ async function load() {
 
 onMounted(async () => {
   try {
-    const meRes = await apiClient.getMe();
-    me.value = meRes.user;
+    me.value = await ensureCurrentUser();
     await load();
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : "Authentication failed";
+    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminComments.authFailed");
     loading.value = false;
   }
 });
@@ -48,7 +61,7 @@ async function remove(id: number) {
 </script>
 
 <template>
-  <AdminShell v-if="me" :user="me" title="Comments Moderation">
+  <AdminShell v-if="me" :user="me" :title="t('adminComments.title')">
     <div class="space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2">
@@ -59,15 +72,15 @@ async function remove(id: number) {
             size="sm"
             @click="filter = tab; load()"
           >
-            {{ tab || "All" }}
+            {{ tab ? statusLabel(tab) : t("common.all") }}
           </RinButton>
         </div>
       </div>
 
       <p v-if="errorMsg" class="text-xs text-[var(--rin-danger)]">{{ errorMsg }}</p>
 
-      <div v-if="loading" class="text-xs text-[var(--rin-text-muted)]">Loading...</div>
-      <RinEmptyState v-else-if="items.length === 0" title="No comments found" />
+      <div v-if="loading" class="text-xs text-[var(--rin-text-muted)]">{{ t("common.loading") }}</div>
+      <RinEmptyState v-else-if="items.length === 0" :title="t('adminComments.empty')" />
 
       <div v-else class="space-y-3">
         <RinCard v-for="c in items" :key="c.id" variant="elevated" padding="md">
@@ -79,9 +92,9 @@ async function remove(id: number) {
                 <RinBadge
                   :tone="c.status === 'approved' ? 'success' : c.status === 'pending' ? 'warning' : 'muted'"
                 >
-                  {{ c.status }}
+                  {{ statusLabel(c.status) }}
                 </RinBadge>
-                <span class="text-[var(--rin-text-muted)]">on {{ c.entryTitle }}</span>
+                <span class="text-[var(--rin-text-muted)]">{{ t("adminComments.onEntry", { title: c.entryTitle }) }}</span>
               </div>
               <p class="text-sm text-[var(--rin-text)] whitespace-pre-wrap break-words">{{ c.content }}</p>
               <div class="text-[11px] text-[var(--rin-text-muted)]">
@@ -97,7 +110,7 @@ async function remove(id: number) {
                 @click="moderate(c.id, 'approved')"
               >
                 <Check class="w-3.5 h-3.5" />
-                <span>Approve</span>
+                <span>{{ t("adminComments.approve") }}</span>
               </RinButton>
               <RinButton
                 v-if="c.status !== 'rejected'"
@@ -106,9 +119,9 @@ async function remove(id: number) {
                 @click="moderate(c.id, 'rejected')"
               >
                 <X class="w-3.5 h-3.5" />
-                <span>Reject</span>
+                <span>{{ t("adminComments.reject") }}</span>
               </RinButton>
-              <RinButton size="sm" variant="ghost" @click="remove(c.id)">
+              <RinButton size="sm" variant="ghost" :title="t('common.delete')" @click="remove(c.id)">
                 <Trash2 class="w-3.5 h-3.5 text-[var(--rin-danger)]" />
               </RinButton>
             </div>

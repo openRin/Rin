@@ -54,7 +54,12 @@ describe("@rin/core", () => {
       resolve(import.meta.dir, "../../../db/migrations/0000_init.sql"),
       "utf8",
     );
+    const momentsSql = readFileSync(
+      resolve(import.meta.dir, "../../../db/migrations/0001_moment_translations.sql"),
+      "utf8",
+    );
     sqlite.exec(initSql);
+    sqlite.exec(momentsSql);
 
     emptyDb
       .insert(schema.siteSettings)

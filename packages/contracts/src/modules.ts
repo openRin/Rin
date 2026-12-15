@@ -36,6 +36,13 @@ export const ModerateCommentSchema = v.object({
   status: v.picklist(COMMENT_STATUSES),
 });
 
+export interface MomentTranslationDTO {
+  contentMd: string;
+  renderedHtml: string;
+}
+
+export type MomentTranslationsMap = Partial<Record<SupportedLocale, MomentTranslationDTO>>;
+
 export interface MomentDTO {
   id: number;
   authorId: number;
@@ -44,6 +51,7 @@ export interface MomentDTO {
   contentMd: string;
   renderedHtml: string;
   media: string[];
+  translations?: MomentTranslationsMap;
   createdAt: string;
   updatedAt: string;
 }
@@ -52,6 +60,16 @@ export const UpsertMomentSchema = v.object({
   contentMd: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(5000)),
   renderedHtml: v.optional(v.string()),
   media: v.optional(v.array(v.string()), []),
+  translations: v.optional(
+    v.record(
+      v.string(),
+      v.object({
+        contentMd: v.pipe(v.string(), v.trim(), v.maxLength(5000)),
+        renderedHtml: v.optional(v.string()),
+      }),
+    ),
+    {},
+  ),
 });
 
 export const FRIEND_STATUSES = ["pending", "approved", "rejected"] as const;
@@ -170,6 +188,23 @@ export const ImportRinV0Schema = v.object({
   locale: v.optional(SupportedLocaleSchema),
 });
 
+export const AiTranslateSchema = v.object({
+  kind: v.picklist(["entry", "moment"]),
+  sourceLocale: SupportedLocaleSchema,
+  targetLocale: SupportedLocaleSchema,
+  title: v.optional(v.string(), ""),
+  summary: v.optional(v.string(), ""),
+  contentMd: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(50000)),
+});
+
+export interface AiTranslateResponse {
+  ok: boolean;
+  title?: string;
+  summary?: string;
+  contentMd?: string;
+  reason?: string;
+}
+
 export type CreateCommentInput = v.InferInput<typeof CreateCommentSchema>;
 export type ModerateCommentInput = v.InferInput<typeof ModerateCommentSchema>;
 export type UpsertMomentInput = v.InferInput<typeof UpsertMomentSchema>;
@@ -180,3 +215,4 @@ export type RecordVisitInput = v.InferInput<typeof RecordVisitSchema>;
 export type ImportMarkdownInput = v.InferInput<typeof ImportMarkdownSchema>;
 export type ImportWordPressInput = v.InferInput<typeof ImportWordPressSchema>;
 export type ImportRinV0Input = v.InferInput<typeof ImportRinV0Schema>;
+export type AiTranslateInput = v.InferInput<typeof AiTranslateSchema>;

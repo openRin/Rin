@@ -13,7 +13,12 @@ describe("@rin/db schema and 0000_init.sql", () => {
       resolve(import.meta.dir, "../../migrations/0000_init.sql"),
       "utf8",
     );
+    const momentsSql = readFileSync(
+      resolve(import.meta.dir, "../../migrations/0001_moment_translations.sql"),
+      "utf8",
+    );
     sqlite.exec(initSql);
+    sqlite.exec(momentsSql);
 
     const db = drizzle(sqlite, { schema });
 

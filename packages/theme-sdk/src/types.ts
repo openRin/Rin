@@ -1,4 +1,5 @@
 import type {
+  CommentDTO,
   EntryDetailDTO,
   EntryStatsDTO,
   EntrySummaryDTO,
@@ -53,6 +54,7 @@ export interface EntryPageViewModel {
   site: ThemeSiteViewModel;
   entry: EntryDetailDTO;
   stats: EntryStatsDTO;
+  comments: CommentDTO[];
 }
 
 export interface ArchivePageViewModel {

@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import type { AdminEntryListItemDTO, EntryType, UserDTO } from "@rin/contracts";
+import {
+  type AdminEntryListItemDTO,
+  type EntryType,
+  LOCALE_LABELS,
+  type UserDTO,
+} from "@rin/contracts";
 import { RENDER_VERSION } from "@rin/markdown/browser";
 import { RinBadge, RinButton, RinCard, RinEmptyState } from "@rin/ui";
 import { FilePlus2, Pencil, RefreshCw, Trash2 } from "lucide-vue-next";
@@ -7,9 +12,12 @@ import { computed, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import AdminShell from "../components/AdminShell.vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import { useAdminI18n } from "../lib/i18n.ts";
 import { compileMarkdownInBrowser } from "../lib/markdown-renderer.ts";
+import { ensureCurrentUser } from "../lib/session.ts";
 
 const route = useRoute();
+const { t } = useAdminI18n();
 const entryType = computed<EntryType>(() => (route.meta.entryType === "page" ? "page" : "post"));
 
 const me = ref<UserDTO | null>(null);
@@ -19,18 +27,29 @@ const rerendering = ref(false);
 const message = ref("");
 const errorMsg = ref("");
 
+function statusLabel(status: string): string {
+  switch (status) {
+    case "published":
+      return t("adminEntries.statusPublished");
+    case "archived":
+      return t("adminEntries.statusArchived");
+    default:
+      return t("adminEntries.statusDraft");
+  }
+}
+
 async function loadEntries() {
   loading.value = true;
   errorMsg.value = "";
   try {
-    const [meRes, listRes] = await Promise.all([
-      apiClient.getMe(),
+    const [currentUser, listRes] = await Promise.all([
+      ensureCurrentUser(),
       apiClient.listAdminEntries(entryType.value),
     ]);
-    me.value = meRes.user;
+    me.value = currentUser;
     items.value = listRes.items;
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : "Failed to load entries";
+    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminEntries.loadFailed");
   } finally {
     loading.value = false;
   }
@@ -52,7 +71,7 @@ async function handleBatchRerender() {
   try {
     const { items: stale } = await apiClient.listStaleRenders();
     if (stale.length === 0) {
-      message.value = "All translations are already pre-rendered at latest version.";
+      message.value = t("adminEntries.allUpToDate");
       return;
     }
 
@@ -69,10 +88,10 @@ async function handleBatchRerender() {
       count += 1;
     }
 
-    message.value = `Re-rendered ${count} translation(s) with full browser Shiki/KaTeX/Mermaid.`;
+    message.value = t("adminEntries.rerenderDone", { count });
     await loadEntries();
   } catch (err) {
-    errorMsg.value = err instanceof ApiClientError ? err.message : "Batch re-render failed";
+    errorMsg.value = err instanceof ApiClientError ? err.message : t("adminEntries.rerenderFailed");
   } finally {
     rerendering.value = false;
   }
@@ -80,20 +99,22 @@ async function handleBatchRerender() {
 </script>
 
 <template>
-  <AdminShell v-if="me" :user="me" :title="entryType === 'page' ? 'Custom Pages' : 'Entries'">
+  <AdminShell
+    v-if="me"
+    :user="me"
+    :title="entryType === 'page' ? t('adminEntries.titlePages') : t('adminEntries.titlePosts')"
+  >
     <div class="space-y-5">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-2">
-          <RinButton variant="secondary" size="sm" :disabled="rerendering" @click="handleBatchRerender">
-            <RefreshCw class="w-3.5 h-3.5" />
-            <span>{{ rerendering ? "Re-rendering..." : "Re-render Stale Translations" }}</span>
-          </RinButton>
-        </div>
+        <RinButton variant="secondary" size="sm" :disabled="rerendering" @click="handleBatchRerender">
+          <RefreshCw class="w-3.5 h-3.5" />
+          <span>{{ rerendering ? t("adminEntries.rerendering") : t("adminEntries.rerenderStale") }}</span>
+        </RinButton>
 
         <RouterLink :to="`/entries/new?type=${entryType}`">
           <RinButton size="sm">
             <FilePlus2 class="w-3.5 h-3.5" />
-            <span>New {{ entryType === "page" ? "Page" : "Post" }}</span>
+            <span>{{ entryType === "page" ? t("adminEntries.newPage") : t("adminEntries.newPost") }}</span>
           </RinButton>
         </RouterLink>
       </div>
@@ -105,11 +126,10 @@ async function handleBatchRerender() {
         {{ errorMsg }}
       </p>
 
-      <div v-if="loading" class="text-xs text-[var(--rin-text-muted)]">Loading...</div>
+      <div v-if="loading" class="text-xs text-[var(--rin-text-muted)]">{{ t("common.loading") }}</div>
       <RinEmptyState
         v-else-if="items.length === 0"
-        :title="`No ${entryType}s yet`"
-        description="Create your first multi-lingual entry with full Markdown, KaTeX, and Mermaid."
+        :title="entryType === 'page' ? t('adminEntries.emptyPages') : t('adminEntries.emptyPosts')"
       />
       <RinCard v-else variant="elevated" padding="none">
         <div class="divide-y divide-[var(--rin-border)]">
@@ -124,9 +144,9 @@ async function handleBatchRerender() {
                   {{ item.translations[0]?.title || item.slug }}
                 </RouterLink>
                 <RinBadge :tone="item.status === 'published' ? 'success' : 'muted'">
-                  {{ item.status }}
+                  {{ statusLabel(item.status) }}
                 </RinBadge>
-                <RinBadge v-if="item.pinned" tone="accent">Pinned</RinBadge>
+                <RinBadge v-if="item.pinned" tone="accent">{{ t("adminEntries.pinned") }}</RinBadge>
               </div>
               <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--rin-text-muted)]">
                 <code>/{{ item.type === "post" ? "post/" : "" }}{{ item.slug }}</code>
@@ -138,18 +158,18 @@ async function handleBatchRerender() {
                   :key="tr.locale"
                   :tone="tr.renderMode === 'browser-full' ? 'default' : 'warning'"
                 >
-                  {{ tr.locale }} ({{ tr.renderMode === "browser-full" ? "full" : "fallback" }})
+                  {{ LOCALE_LABELS[tr.locale] }} · {{ tr.renderMode === "browser-full" ? t("adminEntries.renderFull") : t("adminEntries.renderFallback") }}
                 </RinBadge>
               </div>
             </div>
 
             <div class="flex items-center gap-1">
               <RouterLink :to="`/entries/${item.id}`">
-                <RinButton variant="ghost" size="sm">
+                <RinButton variant="ghost" size="sm" :title="t('common.edit')">
                   <Pencil class="w-4 h-4" />
                 </RinButton>
               </RouterLink>
-              <RinButton variant="ghost" size="sm" @click="handleDelete(item.id)">
+              <RinButton variant="ghost" size="sm" :title="t('common.delete')" @click="handleDelete(item.id)">
                 <Trash2 class="w-4 h-4 text-[var(--rin-danger)]" />
               </RinButton>
             </div>

@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import type { SearchHitDTO, SearchResponseDTO, SupportedLocale } from "@rin/contracts";
+import {
+  LOCALE_LABELS,
+  type SearchHitDTO,
+  type SearchResponseDTO,
+  type SupportedLocale,
+} from "@rin/contracts";
 import { buildLocalizedPath, createTranslator } from "@rin/i18n";
 import { RinBadge, RinButton, RinCard, RinEmptyState, RinInput } from "@rin/ui";
 import { Search } from "lucide-vue-next";
@@ -107,8 +112,8 @@ function buildEntryHref(hit: SearchHitDTO): string {
           <RinCard variant="elevated" padding="md" class="hover:border-[var(--rin-accent)] transition-colors">
             <div class="flex items-center justify-between gap-2 text-xs text-[var(--rin-text-muted)]">
               <div class="flex items-center gap-2">
-                <RinBadge tone="muted">{{ hit.type }}</RinBadge>
-                <RinBadge tone="muted">{{ hit.locale }}</RinBadge>
+                <RinBadge tone="muted">{{ hit.type === "page" ? t("adminEditor.typePage") : t("adminEditor.typePost") }}</RinBadge>
+                <RinBadge tone="muted">{{ LOCALE_LABELS[hit.locale] }}</RinBadge>
               </div>
               <time v-if="hit.publishedAt">{{ hit.publishedAt.slice(0, 10) }}</time>
             </div>
@@ -120,7 +125,5 @@ function buildEntryHref(hit: SearchHitDTO): string {
         </a>
       </div>
     </template>
-
-    <p v-else class="text-sm text-[var(--rin-text-muted)]">{{ t("search.emptyHint") }}</p>
   </div>
 </template>

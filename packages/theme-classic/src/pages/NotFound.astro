@@ -16,7 +16,7 @@ const { site } = model;
   <slot name="header-actions" slot="header-actions" />
 
   <RinCard variant="elevated" padding="md">
-    <RinEmptyState title={site.t("entry.notFoundTitle")} description={site.t("entry.notFoundDesc")}>
+    <RinEmptyState title={site.t("entry.notFoundTitle")}>
       <Fragment slot="action">
         <RinButton as="a" href={buildLocalizedPath("/", site.locale, site.defaultLocale)} size="sm">
           {site.t("entry.backHome")}

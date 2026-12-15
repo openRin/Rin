@@ -51,12 +51,15 @@ export function registerFeedRoutes(app: Hono<{ Bindings: RinEnv }>): void {
       return c.text("Not Found", 404);
     }
 
-    const { items } = await provider.listPublishedEntries({
-      locale,
-      type: "post",
-      limit: 30,
-      offset: 0,
-    });
+    const { items } = await provider.listPublishedEntries(
+      {
+        locale,
+        type: "post",
+        limit: 30,
+        offset: 0,
+      },
+      site,
+    );
     const feedPath = buildLocalizedPath("/rss.xml", locale, site.i18n.defaultLocale);
     const homePath = buildLocalizedPath("/", locale, site.i18n.defaultLocale);
 
@@ -104,12 +107,15 @@ export function registerFeedRoutes(app: Hono<{ Bindings: RinEnv }>): void {
       return c.text("Not Found", 404);
     }
 
-    const { items } = await provider.listPublishedEntries({
-      locale,
-      type: "post",
-      limit: 30,
-      offset: 0,
-    });
+    const { items } = await provider.listPublishedEntries(
+      {
+        locale,
+        type: "post",
+        limit: 30,
+        offset: 0,
+      },
+      site,
+    );
     const feedUrl = `${origin}${buildLocalizedPath("/atom.xml", locale, site.i18n.defaultLocale)}`;
     const homeUrl = `${origin}${buildLocalizedPath("/", locale, site.i18n.defaultLocale)}`;
     const latestUpdated = items[0]?.updatedAt ?? new Date().toISOString();
@@ -158,12 +164,15 @@ export function registerFeedRoutes(app: Hono<{ Bindings: RinEnv }>): void {
       return c.text("Not Found", 404);
     }
 
-    const { items } = await provider.listPublishedEntries({
-      locale,
-      type: "post",
-      limit: 30,
-      offset: 0,
-    });
+    const { items } = await provider.listPublishedEntries(
+      {
+        locale,
+        type: "post",
+        limit: 30,
+        offset: 0,
+      },
+      site,
+    );
     const feedUrl = `${origin}${buildLocalizedPath("/feed.json", locale, site.i18n.defaultLocale)}`;
     const homeUrl = `${origin}${buildLocalizedPath("/", locale, site.i18n.defaultLocale)}`;
 

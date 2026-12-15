@@ -1,7 +1,14 @@
 import { vValidator } from "@hono/valibot-validator";
-import { type MomentDTO, UpsertMomentSchema } from "@rin/contracts";
+import {
+  type MomentDTO,
+  type MomentTranslationsMap,
+  SUPPORTED_LOCALES,
+  type SupportedLocale,
+  UpsertMomentSchema,
+} from "@rin/contracts";
 import { bumpCacheEpoch, DirectDataProvider, hasPermission } from "@rin/core";
 import { moments } from "@rin/db";
+import { normalizeLocaleTag } from "@rin/i18n";
 import { renderMarkdownEdgeFallback, sanitizeRenderedHtml } from "@rin/markdown/edge";
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
@@ -29,6 +36,29 @@ function sanitizeMediaUrls(media: readonly string[]): string[] {
   return safe;
 }
 
+function sanitizeMomentTranslations(
+  raw: Record<string, { contentMd: string; renderedHtml?: string }> | undefined,
+): MomentTranslationsMap {
+  const clean: MomentTranslationsMap = {};
+  if (!raw) return clean;
+
+  for (const [key, value] of Object.entries(raw)) {
+    const locale = normalizeLocaleTag(key);
+    if (!locale || !SUPPORTED_LOCALES.includes(locale as SupportedLocale)) {
+      continue;
+    }
+    const contentMd = value.contentMd.trim();
+    if (!contentMd) {
+      continue;
+    }
+    clean[locale] = {
+      contentMd,
+      renderedHtml: compileMomentHtml(contentMd, value.renderedHtml),
+    };
+  }
+  return clean;
+}
+
 export function createMomentsRoutes() {
   const app = new Hono<ServerEnv>();
   app.use("*", requireFeature("moments"));
@@ -40,7 +70,8 @@ export function createMomentsRoutes() {
       Math.max(1, Number.parseInt(c.req.query("limit") ?? "20", 10) || 20),
     );
     const offset = Math.max(0, Number.parseInt(c.req.query("offset") ?? "0", 10) || 0);
-    const result = await provider.listMoments(limit, offset);
+    const locale = normalizeLocaleTag(c.req.query("locale")) ?? undefined;
+    const result = await provider.listMoments(limit, offset, locale);
     return c.json(result);
   });
 
@@ -68,6 +99,7 @@ export function createMomentsRoutes() {
       const input = c.req.valid("json");
       const renderedHtml = compileMomentHtml(input.contentMd, input.renderedHtml);
       const safeMedia = sanitizeMediaUrls(input.media);
+      const safeTranslations = sanitizeMomentTranslations(input.translations);
       const nowIso = new Date().toISOString();
 
       const inserted = await db
@@ -77,6 +109,7 @@ export function createMomentsRoutes() {
           contentMd: input.contentMd,
           renderedHtml,
           mediaJson: JSON.stringify(safeMedia),
+          translationsJson: JSON.stringify(safeTranslations),
           createdAt: nowIso,
           updatedAt: nowIso,
         })
@@ -96,6 +129,7 @@ export function createMomentsRoutes() {
         contentMd: row.contentMd,
         renderedHtml: row.renderedHtml,
         media: safeMedia,
+        translations: safeTranslations,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
       };
@@ -138,6 +172,7 @@ export function createMomentsRoutes() {
       const input = c.req.valid("json");
       const renderedHtml = compileMomentHtml(input.contentMd, input.renderedHtml);
       const safeMedia = sanitizeMediaUrls(input.media);
+      const safeTranslations = sanitizeMomentTranslations(input.translations);
       const nowIso = new Date().toISOString();
 
       await db
@@ -146,6 +181,7 @@ export function createMomentsRoutes() {
           contentMd: input.contentMd,
           renderedHtml,
           mediaJson: JSON.stringify(safeMedia),
+          translationsJson: JSON.stringify(safeTranslations),
           updatedAt: nowIso,
         })
         .where(eq(moments.id, id));

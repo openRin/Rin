@@ -99,7 +99,9 @@ async function highlightWithShiki(code: string, rawLang: string): Promise<string
 
 function loadKatex() {
   if (!katexPromise) {
-    katexPromise = import("katex");
+    katexPromise = Promise.all([import("katex"), import("katex/dist/katex.min.css")]).then(
+      ([mod]) => mod,
+    );
   }
   return katexPromise;
 }
