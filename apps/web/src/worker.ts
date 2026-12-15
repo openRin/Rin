@@ -58,7 +58,7 @@ async function renderAndStoreHtml(
   ctx: ExecutionContext | undefined,
   waitUntilFn: ((p: Promise<unknown>) => void) | undefined,
 ): Promise<Response> {
-  const { handleSsrRequest } = await import("./handlers/ssr.ts");
+  const { handleSsrRequest } = await import("./ssr/render-page.tsx");
   const res = await handleSsrRequest(request, env, ctx);
   const contentType = res.headers.get("content-type") ?? "";
   const cacheControl = res.headers.get("cache-control") ?? "";
@@ -99,12 +99,12 @@ export default {
       return handleMetaRequest(request, env, ctx);
     }
 
-    if (pathname.startsWith("/_astro/") || STATIC_EXT_RE.test(pathname)) {
+    if (pathname.startsWith("/assets/") || STATIC_EXT_RE.test(pathname)) {
       if (env.ASSETS) {
         const asset = await env.ASSETS.fetch(request);
         if (asset.status !== 404) {
           if (
-            pathname.startsWith("/_astro/") ||
+            pathname.startsWith("/assets/") ||
             pathname === "/favicon.svg" ||
             pathname === "/favicon.ico"
           ) {
@@ -137,7 +137,7 @@ export default {
       return renderAndStoreHtml(request, env, ctx, waitUntilFn);
     }
 
-    const { handleSsrRequest } = await import("./handlers/ssr.ts");
+    const { handleSsrRequest } = await import("./ssr/render-page.tsx");
     return handleSsrRequest(request, env, ctx);
   },
 

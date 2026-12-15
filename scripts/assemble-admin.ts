@@ -18,8 +18,8 @@ async function writeClientHeaders(webClientDist: string, includeAdmin: boolean):
   }
 
   const extraRules: string[] = [];
-  if (!existing.includes("/_astro/*")) {
-    extraRules.push("/_astro/*\n  Cache-Control: public, max-age=31536000, immutable");
+  if (!existing.split("\n").includes("/assets/*")) {
+    extraRules.push("/assets/*\n  Cache-Control: public, max-age=31536000, immutable");
   }
   if (!existing.includes("/favicon.svg")) {
     extraRules.push("/favicon.svg\n  Cache-Control: public, max-age=31536000, immutable");

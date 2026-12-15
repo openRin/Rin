@@ -12,6 +12,9 @@ import type {
   ThemeSettingValues,
 } from "@rin/contracts/lite";
 import type { TranslateFn } from "@rin/i18n/async";
+import type { Child } from "hono/jsx";
+
+export type SsrNode = Child;
 
 export interface ThemeNavItem {
   label: string;
@@ -98,19 +101,57 @@ export interface NotFoundPageViewModel {
   path: string;
 }
 
-// biome-ignore lint/suspicious/noExplicitAny: Astro .astro component factory signature uses AstroComponentFactory
-export type ThemePageComponent<TModel> = (_props: { model: TModel }) => any;
+export interface ThemeRenderContext {
+  origin: string;
+  pathname: string;
+  headAssets?: SsrNode;
+  bodyEndAssets?: SsrNode;
+  headExtra?: SsrNode;
+  bodyEndExtra?: SsrNode;
+}
+
+export interface ThemeBaseSlots {
+  headerActions?: SsrNode;
+}
+
+export interface EntryPageSlots extends ThemeBaseSlots {
+  entryMeta?: SsrNode;
+  afterContent?: SsrNode;
+}
+
+export interface FriendsPageSlots extends ThemeBaseSlots {
+  friendApply?: SsrNode;
+}
+
+export interface SearchPageSlots extends ThemeBaseSlots {
+  searchIsland?: SsrNode;
+}
+
+export interface ThemePageProps<TModel, TSlots = ThemeBaseSlots> {
+  model: TModel;
+  slots: TSlots;
+  render: ThemeRenderContext;
+}
+
+export type ThemePageComponent<TModel, TSlots = ThemeBaseSlots> = (
+  props: ThemePageProps<TModel, TSlots>,
+) => SsrNode;
+
+export interface RinThemeAssets {
+  stylesheets?: readonly string[];
+}
 
 export interface RinTheme extends ThemeMetadata {
+  assets?: RinThemeAssets;
   pages: {
     Home: ThemePageComponent<HomePageViewModel>;
-    Entry: ThemePageComponent<EntryPageViewModel>;
+    Entry: ThemePageComponent<EntryPageViewModel, EntryPageSlots>;
     Archive: ThemePageComponent<ArchivePageViewModel>;
     Tags: ThemePageComponent<TagsPageViewModel>;
     TagDetail: ThemePageComponent<TagDetailPageViewModel>;
     Moments: ThemePageComponent<MomentsPageViewModel>;
-    Friends: ThemePageComponent<FriendsPageViewModel>;
-    Search: ThemePageComponent<SearchPageViewModel>;
+    Friends: ThemePageComponent<FriendsPageViewModel, FriendsPageSlots>;
+    Search: ThemePageComponent<SearchPageViewModel, SearchPageSlots>;
     NotFound: ThemePageComponent<NotFoundPageViewModel>;
   };
 }

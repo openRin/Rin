@@ -4,15 +4,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "astro dev",
-    "build": "astro build",
-    "preview": "astro preview",
-    "check": "astro check",
+    "dev": "bun scripts/dev.ts",
+    "build": "bun scripts/build-web.ts",
+    "preview": "wrangler dev --config dist/server/wrangler.json --port 4321",
+    "check": "tsc --noEmit && vue-tsc -p tsconfig.islands.json --noEmit",
+    "test": "bun test",
     "cf-typegen": "wrangler types"
   },
   "dependencies": {
-    "@astrojs/cloudflare": "^14.4.11",
-    "@astrojs/vue": "^7.1.7",
     "@rin/contracts": "workspace:*",
     "@rin/core": "workspace:*",
     "@rin/db": "workspace:*",
@@ -22,17 +21,18 @@
     "@rin/theme-sdk": "workspace:*",
     "@rin/theme-shiue": "workspace:*",
     "@rin/ui": "workspace:*",
-    "astro": "^7.5.1",
     "hono": "^4.13.24",
     "lucide-vue-next": "^1.0.0",
     "vue": "^3.5.47"
   },
   "devDependencies": {
-    "@astrojs/check": "^0.9.12",
     "@cloudflare/workers-types": "latest",
     "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-vue": "^6.1.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3",
+    "vite": "^8.4.3",
+    "vue-tsc": "^3.4.1",
     "wrangler": "^4.173.1"
   }
 }

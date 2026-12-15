@@ -4,5 +4,7 @@
 @source "../../../../packages/ui/src";
 @source "../../../../packages/theme-classic/src";
 @source "../../../../packages/theme-shiue/src";
-@source "../components";
+@source "../../../../packages/theme-sdk/src";
+@source "../ssr";
+@source "../client";
 @source "../islands";

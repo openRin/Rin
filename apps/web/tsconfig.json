@@ -1,8 +1,16 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "jsx": "preserve",
+    "jsx": "react-jsx",
+    "jsxImportSource": "hono/jsx",
     "types": ["@cloudflare/workers-types"]
   },
-  "include": ["src/**/*.ts", "src/**/*.astro", "src/**/*.vue", "rin.config.ts"]
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "rin.config.ts",
+    "scripts/**/*.ts",
+    "vite.client.config.ts"
+  ],
+  "exclude": ["src/islands/**", "src/client/**", "dist/**"]
 }

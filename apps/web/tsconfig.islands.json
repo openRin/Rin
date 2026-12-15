@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "jsxImportSource": "hono/jsx",
+    "types": ["vite/client"]
+  },
+  "include": ["src/islands/**/*.vue", "src/client/**/*.ts", "src/env.d.ts"]
+}

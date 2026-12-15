@@ -8,8 +8,7 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./tokens.css": "./src/tokens.css",
-    "./astro/*.astro": "./src/astro/*.astro"
+    "./tokens.css": "./src/tokens.css"
   },
   "scripts": {
     "check": "vue-tsc --noEmit"

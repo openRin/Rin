@@ -1,14 +1,56 @@
 import { describe, expect, test } from "bun:test";
 import type { PublicSiteConfig, ThemeMetadata, ThemeSettingsSchema } from "@rin/contracts";
 import { createTranslator } from "@rin/i18n";
+import { jsx } from "hono/jsx";
 import {
   buildThemeLocaleLinks,
   buildThemeNavItems,
+  cx,
+  defineTheme,
+  defineThemeMeta,
+  escapeJsonForHtml,
+  InlineScript,
+  InlineStyle,
+  RawHtml,
+  RinEmptyState,
+  renderHtmlDocument,
   resolveActiveTheme,
   resolveThemeSettings,
+  toThemeMetadata,
 } from "../index.ts";
 
 describe("@rin/theme-sdk", () => {
+  test("defineThemeMeta and defineTheme preserve metadata, assets and typed pages", () => {
+    const metadata = {
+      id: "sample",
+      name: "Sample",
+      version: "1.0.0",
+      description: "Sample theme",
+      settingsSchema: [],
+    };
+    const meta = defineThemeMeta(metadata);
+    expect(meta).toBe(metadata);
+
+    const theme = defineTheme({
+      ...meta,
+      assets: { stylesheets: ["/sample.css"] },
+      pages: {
+        Home: ({ model, slots }) => [model.total, slots.headerActions],
+        Entry: ({ slots }) => [slots.entryMeta, slots.afterContent],
+        Archive: ({ model }) => model.groups.length,
+        Tags: ({ model }) => model.tags.length,
+        TagDetail: ({ model }) => model.tagName,
+        Moments: ({ model }) => model.moments.length,
+        Friends: ({ slots }) => slots.friendApply,
+        Search: ({ model, slots }) => [model.initialQuery, slots.searchIsland],
+        NotFound: ({ render }) => render.pathname,
+      },
+    });
+    expect(defineTheme(theme)).toBe(theme);
+    expect(theme.assets?.stylesheets).toEqual(["/sample.css"]);
+    expect(toThemeMetadata(theme)).toEqual(meta);
+  });
+
   test("resolveActiveTheme matches ID or falls back safely to first registered theme", () => {
     const themes: ThemeMetadata[] = [
       {
@@ -92,5 +134,66 @@ describe("@rin/theme-sdk", () => {
     const links = buildThemeLocaleLinks(site, "en", "/friends");
     expect(links.find((l) => l.locale === "zh-CN")?.href).toBe("/friends");
     expect(links.find((l) => l.locale === "en")?.href).toBe("/en/friends");
+  });
+});
+
+describe("Hono SSR helpers", () => {
+  test("cx joins classes in order and skips empty and disabled inputs", () => {
+    expect(cx("base", false, "", null, "active", undefined)).toBe("base active");
+    expect(cx()).toBe("");
+  });
+
+  test("escapeJsonForHtml prevents script breakouts and round-trips the original data", () => {
+    const data = { text: "</script><>&\u2028\u2029" };
+    const json = escapeJsonForHtml(data);
+    expect(json).toBe('{"text":"\\u003c/script\\u003e\\u003c\\u003e\\u0026\\u2028\\u2029"}');
+    expect(JSON.parse(json)).toEqual(data);
+    expect(escapeJsonForHtml(undefined)).toBe("null");
+  });
+
+  test("InlineScript and InlineStyle preserve code verbatim", async () => {
+    const code = 'if (x < 2 && y > 0) log("ok");';
+    const css = '.card > span::before { content: "<&>"; }';
+    expect(await renderHtmlDocument([InlineScript({ code }), InlineStyle({ css })])).toBe(
+      `<!doctype html>\n<script>${code}</script><style>${css}</style>`,
+    );
+  });
+
+  test("RawHtml preserves trusted markup and an existing doctype", async () => {
+    const html = "<!DOCTYPE html>\n<html><body><strong>Rin</strong></body></html>";
+    expect(await renderHtmlDocument(RawHtml({ html }))).toBe(html);
+  });
+
+  test("renderHtmlDocument adds a doctype and escapes untrusted text", async () => {
+    const text = "<script>bad()</script> &";
+    const escaped = "&lt;script&gt;bad()&lt;/script&gt; &amp;";
+    expect(await renderHtmlDocument(text)).toBe(`<!doctype html>\n${escaped}`);
+    expect(await renderHtmlDocument(jsx("p", null, text))).toBe(
+      `<!doctype html>\n<p>${escaped}</p>`,
+    );
+  });
+
+  test("renderHtmlDocument awaits nested children and distinguishes raw markup from text", async () => {
+    const body = jsx("body", null, Promise.resolve("<text>"), RawHtml({ html: "<hr>" }));
+    expect(await renderHtmlDocument(body)).toBe("<!doctype html>\n<body>&lt;text&gt;<hr></body>");
+    expect(await renderHtmlDocument(Promise.resolve("<text>"))).toBe(
+      "<!doctype html>\n&lt;text&gt;",
+    );
+  });
+
+  test("RinEmptyState renders escaped text and an optional action", async () => {
+    const state = RinEmptyState({
+      title: "No <posts>",
+      description: "Try A & B",
+      action: jsx("a", { href: "/" }, "Home"),
+    });
+    const markup = await renderHtmlDocument(state);
+    expect(markup).toContain("border-dashed");
+    expect(markup).toContain("No &lt;posts&gt;</h3>");
+    expect(markup).toContain("Try A &amp; B</p>");
+    expect(markup).toContain('<div class="mt-4"><a href="/">Home</a></div>');
+
+    const minimal = await renderHtmlDocument(RinEmptyState({ title: "Empty" }));
+    expect(minimal).toContain("Empty</h3></div>");
   });
 });

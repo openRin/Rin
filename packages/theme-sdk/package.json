@@ -15,7 +15,8 @@
   },
   "dependencies": {
     "@rin/contracts": "workspace:*",
-    "@rin/i18n": "workspace:*"
+    "@rin/i18n": "workspace:*",
+    "hono": "^4.13.24"
   },
   "devDependencies": {
     "@types/bun": "latest",
