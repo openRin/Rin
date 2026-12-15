@@ -66,8 +66,9 @@ export const dynamicCorsMiddleware: MiddlewareHandler<ServerEnv> = async (c, nex
         "Access-Control-Allow-Origin": origin,
         "Access-Control-Allow-Credentials": "true",
         "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type, Authorization, X-D1-Bookmark",
-        "Access-Control-Expose-Headers": "Server-Timing, X-D1-Bookmark",
+        "Access-Control-Allow-Headers":
+          "Content-Type, Authorization, X-D1-Bookmark, If-None-Match, Accept-Language, X-Rin-Locale, Mcp-Session-Id, MCP-Protocol-Version",
+        "Access-Control-Expose-Headers": "Server-Timing, X-D1-Bookmark, ETag, Mcp-Session-Id",
         "Access-Control-Max-Age": "86400",
         Vary: "Origin",
       },
@@ -79,7 +80,7 @@ export const dynamicCorsMiddleware: MiddlewareHandler<ServerEnv> = async (c, nex
   if (allowed) {
     c.header("Access-Control-Allow-Origin", origin);
     c.header("Access-Control-Allow-Credentials", "true");
-    c.header("Access-Control-Expose-Headers", "Server-Timing, X-D1-Bookmark");
+    c.header("Access-Control-Expose-Headers", "Server-Timing, X-D1-Bookmark, ETag, Mcp-Session-Id");
     c.header("Vary", "Origin");
   }
 };

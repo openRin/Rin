@@ -21,7 +21,7 @@ import {
   verifyPassword,
 } from "../crypto.ts";
 import type { ServerEnv } from "../env.ts";
-import { AppError, errorPayload } from "../errors.ts";
+import { AppError, validationErrorResponse } from "../errors.ts";
 import { requireAuth, SESSION_COOKIE_NAME } from "../middleware/auth.ts";
 
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 14;
@@ -47,10 +47,7 @@ export function createAuthRoutes() {
     "/login",
     vValidator("json", LoginSchema, (result, c) => {
       if (!result.success) {
-        return c.json(
-          errorPayload("VALIDATION_ERROR", "Invalid login payload", result.issues),
-          400,
-        );
+        return validationErrorResponse(c, "auth.invalidLoginPayload", result.issues);
       }
     }),
     async (c) => {
@@ -65,7 +62,7 @@ export function createAuthRoutes() {
 
       const userRow = found[0];
       if (!userRow?.passwordHash || userRow.status !== "active") {
-        throw new AppError("UNAUTHORIZED", 401, "Invalid username or password");
+        throw new AppError("UNAUTHORIZED", 401, "auth.invalidCredentials");
       }
 
       const timing = c.get("timing");
@@ -73,7 +70,7 @@ export function createAuthRoutes() {
         verifyPassword(input.password, userRow.passwordHash!),
       );
       if (!valid) {
-        throw new AppError("UNAUTHORIZED", 401, "Invalid username or password");
+        throw new AppError("UNAUTHORIZED", 401, "auth.invalidCredentials");
       }
 
       const sessionToken = generateOpaqueToken(32);
@@ -126,10 +123,7 @@ export function createAuthRoutes() {
     "/refresh",
     vValidator("json", RefreshTokenSchema, (result, c) => {
       if (!result.success) {
-        return c.json(
-          errorPayload("VALIDATION_ERROR", "Invalid refresh token payload", result.issues),
-          400,
-        );
+        return validationErrorResponse(c, "auth.invalidRefreshPayload", result.issues);
       }
     }),
     async (c) => {
@@ -153,7 +147,7 @@ export function createAuthRoutes() {
 
       const hit = rows[0];
       if (hit?.user.status !== "active") {
-        throw new AppError("UNAUTHORIZED", 401, "Invalid or expired refresh token");
+        throw new AppError("UNAUTHORIZED", 401, "auth.invalidRefreshToken");
       }
 
       const nextRefresh = generateOpaqueToken(32);
@@ -209,10 +203,7 @@ export function createAuthRoutes() {
     requireAuth,
     vValidator("json", UpdateProfileSchema, (result, c) => {
       if (!result.success) {
-        return c.json(
-          errorPayload("VALIDATION_ERROR", "Invalid profile update payload", result.issues),
-          400,
-        );
+        return validationErrorResponse(c, "auth.invalidProfilePayload", result.issues);
       }
     }),
     async (c) => {
@@ -223,7 +214,7 @@ export function createAuthRoutes() {
       const found = await db.select().from(users).where(eq(users.id, actor.id)).limit(1);
       const current = found[0];
       if (!current) {
-        throw new AppError("NOT_FOUND", 404, "User not found");
+        throw new AppError("NOT_FOUND", 404, "users.notFound");
       }
 
       const updates: Partial<typeof users.$inferInsert> = {
@@ -243,22 +234,18 @@ export function createAuthRoutes() {
         } else if (trimmedAvatar.startsWith("/blob/") || /^https?:\/\//i.test(trimmedAvatar)) {
           updates.avatarUrl = trimmedAvatar;
         } else {
-          throw new AppError(
-            "VALIDATION_ERROR",
-            400,
-            "Avatar URL must be an http(s) URL or /blob/ path",
-          );
+          throw new AppError("VALIDATION_ERROR", 400, "users.invalidAvatarUrl");
         }
       }
 
       if (input.newPassword !== undefined) {
         if (current.passwordHash) {
           if (!input.currentPassword) {
-            throw new AppError("VALIDATION_ERROR", 400, "Current password is required");
+            throw new AppError("VALIDATION_ERROR", 400, "auth.currentPasswordRequired");
           }
           const matches = await verifyPassword(input.currentPassword, current.passwordHash);
           if (!matches) {
-            throw new AppError("VALIDATION_ERROR", 400, "Current password is incorrect");
+            throw new AppError("VALIDATION_ERROR", 400, "auth.currentPasswordIncorrect");
           }
         }
         updates.passwordHash = await hashPassword(input.newPassword);
@@ -267,7 +254,7 @@ export function createAuthRoutes() {
       const updated = await db.update(users).set(updates).where(eq(users.id, actor.id)).returning();
       const row = updated[0];
       if (!row) {
-        throw new AppError("INTERNAL_ERROR", 500, "Failed to update profile");
+        throw new AppError("INTERNAL_ERROR", 500, "auth.profileUpdateFailed");
       }
 
       let cacheEpoch: number | undefined;

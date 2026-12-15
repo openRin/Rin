@@ -10,11 +10,14 @@ import {
 import type { CompiledMarkdownResult } from "@rin/markdown/browser";
 import { extractImagesFromMarkdown } from "@rin/markdown/edge";
 import {
+  confirmDialog,
   RinBadge,
   RinButton,
-  RinCard,
   RinCheckbox,
   RinColumn,
+  RinDialog,
+  RinDropdownMenu,
+  type RinDropdownMenuItem,
   RinGrid,
   RinImageUpload,
   RinInput,
@@ -24,7 +27,16 @@ import {
   RinTextarea,
   toast,
 } from "@rin/ui";
-import { GripVertical, Images, Languages, Plus, Save, Sparkles, Trash2 } from "lucide-vue-next";
+import {
+  GripVertical,
+  Images,
+  Languages,
+  Plus,
+  Save,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+} from "lucide-vue-next";
 import { computed, onMounted, reactive, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import AiTranslateDialog, {
@@ -37,6 +49,7 @@ import { ApiClientError, apiClient } from "../lib/api-client.ts";
 import { useAvatarUpload } from "../lib/avatar-upload.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { compileMarkdownInBrowser } from "../lib/markdown-renderer.ts";
+import { isModuleEnabled } from "../lib/modules.ts";
 
 interface EditableTranslation {
   locale: SupportedLocale;
@@ -105,6 +118,7 @@ function handleLocaleDragEnd() {
 }
 const saving = ref(false);
 const aiGenerating = ref(false);
+const settingsDialogOpen = ref(false);
 const translateDialogOpen = ref(false);
 const imagePickerOpen = ref(false);
 let pendingCoverUrlHandler: ((url: string) => Promise<void>) | null = null;
@@ -375,6 +389,68 @@ function handlePickedArticleImage(url: string) {
     coverImage.value = url;
   }
 }
+
+async function confirmRemoveActiveTranslation() {
+  const loc = activeLocale.value;
+  const ok = await confirmDialog({
+    title: t("adminConfirm.removeLocaleTitle"),
+    description: t("adminConfirm.removeLocaleDesc", { locale: LOCALE_LABELS[loc] }),
+    confirmLabel: t("common.delete"),
+    cancelLabel: t("common.cancel"),
+    tone: "danger",
+  });
+  if (ok) {
+    removeTranslation(loc);
+  }
+}
+
+async function confirmDeleteCurrentEntry() {
+  if (!entryId.value) return;
+  const title =
+    currentTranslation.value?.title || translations[0]?.title || slug.value || `#${entryId.value}`;
+  const ok = await confirmDialog({
+    title: t("adminConfirm.deleteEntryTitle"),
+    description: t("adminConfirm.deleteEntryDesc", { title }),
+    confirmLabel: t("common.delete"),
+    cancelLabel: t("common.cancel"),
+    tone: "danger",
+  });
+  if (!ok) return;
+  try {
+    await apiClient.deleteEntry(entryId.value);
+    await router.replace(type.value === "page" ? "/pages" : "/entries");
+  } catch (err) {
+    toast.error(err instanceof ApiClientError ? err.message : t("common.error"));
+  }
+}
+
+const editorMoreMenuItems = computed<RinDropdownMenuItem[]>(() => {
+  const menu: RinDropdownMenuItem[] = [];
+  if (translations.length > 1) {
+    menu.push({
+      id: "remove-locale",
+      label: t("adminConfirm.removeCurrentLocale", { locale: LOCALE_LABELS[activeLocale.value] }),
+      icon: Trash2,
+      tone: "danger",
+      onSelect: () => {
+        void confirmRemoveActiveTranslation();
+      },
+    });
+  }
+  if (entryId.value) {
+    menu.push({
+      id: "delete-entry",
+      label: t("common.delete"),
+      icon: Trash2,
+      tone: "danger",
+      separatorBefore: menu.length > 0,
+      onSelect: () => {
+        void confirmDeleteCurrentEntry();
+      },
+    });
+  }
+  return menu;
+});
 </script>
 
 <template>
@@ -400,12 +476,6 @@ function handlePickedArticleImage(url: string) {
             <GripVertical :size="12" style="opacity: 0.45; cursor: grab;" />
             <span>{{ LOCALE_LABELS[tr.locale] }}</span>
             <span v-if="idx === 0 && translations.length > 1" class="admin-locale-primary">★</span>
-            <Trash2
-              v-if="translations.length > 1"
-              :size="12"
-              style="opacity: 0.6;"
-              @click.stop="removeTranslation(tr.locale)"
-            />
           </button>
 
           <button
@@ -423,6 +493,10 @@ function handlePickedArticleImage(url: string) {
 
         <RinRow :gap="2" align="center" wrap>
           <RinBadge :tone="status === 'published' ? 'success' : 'muted'">{{ statusBadgeLabel }}</RinBadge>
+          <RinButton variant="secondary" size="sm" @click="settingsDialogOpen = true">
+            <SlidersHorizontal :size="14" />
+            <span>{{ t("adminEditor.entrySettings") }}</span>
+          </RinButton>
           <RinButton
             v-if="canTranslate"
             variant="secondary"
@@ -434,7 +508,7 @@ function handlePickedArticleImage(url: string) {
             <span>{{ t("adminEditor.aiTranslate") }}</span>
           </RinButton>
           <RinButton
-            v-if="entryId"
+            v-if="entryId && isModuleEnabled('ai-summary')"
             variant="secondary"
             size="sm"
             :disabled="aiGenerating"
@@ -450,12 +524,32 @@ function handlePickedArticleImage(url: string) {
           <RinButton size="sm" :disabled="saving" @click="handleSave('published')">
             {{ t("adminEditor.publish") }}
           </RinButton>
+          <RinDropdownMenu
+            v-if="editorMoreMenuItems.length > 0"
+            :items="editorMoreMenuItems"
+            :aria-label="t('common.moreActions')"
+          />
         </RinRow>
       </RinRow>
 
-      <RinCard variant="elevated" padding="md">
+      <template v-if="currentTranslation">
+        <RinInput
+          id="t-title"
+          v-model="currentTranslation.title"
+          :placeholder="t('adminEditor.titleLabel', { locale: LOCALE_LABELS[currentTranslation.locale] })"
+          required
+        />
+
+        <MarkdownEditor
+          :key="currentTranslation.locale"
+          v-model="currentTranslation.contentMd"
+          @compiled="handleCompiled"
+        />
+      </template>
+
+      <RinDialog v-model:open="settingsDialogOpen" :title="t('adminEditor.entrySettings')" size="lg">
         <RinColumn :gap="4">
-          <RinGrid :cols="4" :gap="4" style="align-items: end;">
+          <RinGrid :cols="2" :gap="4">
             <RinInput id="e-slug" v-model="slug" :label="t('adminEditor.slug')" placeholder="my-first-post" />
             <RinInput id="e-tags" v-model="tagsText" :label="t('adminEditor.tags')" :placeholder="t('adminEditor.tagsPlaceholder')" />
             <RinSelect
@@ -474,57 +568,43 @@ function handlePickedArticleImage(url: string) {
             />
           </RinGrid>
 
-          <RinRow :gap="4" align="end" wrap>
-            <div style="flex: 1 1 20rem; min-width: 0;">
-              <RinImageUpload
-                v-model="coverImage"
-                :upload-fn="uploadAvatar"
-                :aspect-ratio="16 / 9"
-                :output-width="1280"
-                shape="rounded"
-                :label="t('adminEditor.coverImage')"
-                :labels="avatarLabels"
+          <RinImageUpload
+            v-model="coverImage"
+            :upload-fn="uploadAvatar"
+            :aspect-ratio="16 / 9"
+            :output-width="1280"
+            shape="rounded"
+            :label="t('adminEditor.coverImage')"
+            :labels="avatarLabels"
+          >
+            <template #actions="{ openUrl, busy }">
+              <RinButton
+                type="button"
+                variant="secondary"
+                size="sm"
+                :disabled="busy"
+                @click="openArticleImagePicker(openUrl)"
               >
-                <template #actions="{ openUrl, busy }">
-                  <RinButton
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    :disabled="busy"
-                    @click="openArticleImagePicker(openUrl)"
-                  >
-                    <Images :size="14" />
-                    <span>{{ t("adminEditor.extractFromContent") }}</span>
-                  </RinButton>
-                </template>
-              </RinImageUpload>
-            </div>
-            <RinRow :gap="5" align="center" style="height: 2.25rem; flex-shrink: 0;">
-              <RinCheckbox id="e-pinned" v-model="pinned" :label="t('adminEditor.pinned')" />
-              <RinCheckbox id="e-listed" v-model="listed" :label="t('adminEditor.listed')" />
-            </RinRow>
-          </RinRow>
-        </RinColumn>
-      </RinCard>
+                <Images :size="14" />
+                <span>{{ t("adminEditor.extractFromContent") }}</span>
+              </RinButton>
+            </template>
+          </RinImageUpload>
 
-      <template v-if="currentTranslation">
-        <RinCard variant="elevated" padding="md">
-          <RinColumn :gap="4">
-            <RinInput
-              id="t-title"
-              v-model="currentTranslation.title"
-              :label="t('adminEditor.titleLabel', { locale: LOCALE_LABELS[currentTranslation.locale] })"
-              required
-            />
+          <template v-if="currentTranslation">
             <RinInput
               id="t-summary"
               v-model="currentTranslation.summary"
               :label="t('adminEditor.summaryLabel', { locale: LOCALE_LABELS[currentTranslation.locale] })"
             />
-            <RinColumn v-if="currentTranslation.aiSummary" :gap="2">
+            <RinColumn
+              v-if="isModuleEnabled('ai-summary') || Boolean(currentTranslation.aiSummary)"
+              :gap="2"
+            >
               <RinRow align="center" justify="between">
                 <span class="rin-field-label">{{ t("adminEditor.aiSummary") }}</span>
                 <RinButton
+                  v-if="currentTranslation.aiSummary"
                   type="button"
                   variant="ghost"
                   size="sm"
@@ -539,15 +619,20 @@ function handlePickedArticleImage(url: string) {
                 :placeholder="t('adminEditor.aiSummaryPlaceholder')"
               />
             </RinColumn>
-          </RinColumn>
-        </RinCard>
+          </template>
 
-        <MarkdownEditor
-          :key="currentTranslation.locale"
-          v-model="currentTranslation.contentMd"
-          @compiled="handleCompiled"
-        />
-      </template>
+          <RinRow :gap="5" align="center" wrap>
+            <RinCheckbox id="e-pinned" v-model="pinned" :label="t('adminEditor.pinned')" />
+            <RinCheckbox id="e-listed" v-model="listed" :label="t('adminEditor.listed')" />
+          </RinRow>
+
+          <RinRow justify="end">
+            <RinButton type="button" size="sm" @click="settingsDialogOpen = false">
+              {{ t("common.save") }}
+            </RinButton>
+          </RinRow>
+        </RinColumn>
+      </RinDialog>
 
       <AiTranslateDialog
         v-if="currentTranslation"

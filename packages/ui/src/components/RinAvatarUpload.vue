@@ -125,6 +125,16 @@ watch(cropOpen, (isOpen) => {
   }
 });
 
+watch(
+  cropCanvasRef,
+  (canvas) => {
+    if (canvas && sourceImg) {
+      drawCropStage();
+    }
+  },
+  { flush: "post" },
+);
+
 onBeforeUnmount(() => {
   cleanupSource();
 });
@@ -253,6 +263,7 @@ async function openCropperWithFile(file: File) {
   cropOpen.value = true;
   await nextTick();
   drawCropStage();
+  requestAnimationFrame(() => drawCropStage());
 }
 
 function handleFileSelect(ev: Event) {
@@ -497,7 +508,7 @@ async function confirmCrop() {
       </RinColumn>
     </div>
 
-    <RinDialog v-model:open="cropOpen" :title="mergedLabels.cropTitle" size="sm">
+    <RinDialog v-model:open="cropOpen" :title="mergedLabels.cropTitle" size="sm" top-layer>
       <RinColumn :gap="4" align="center">
         <div
           class="rin-avatar-crop-stage"

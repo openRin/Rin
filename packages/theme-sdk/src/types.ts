@@ -33,6 +33,8 @@ export interface ThemeSiteViewModel {
   siteName: string;
   siteDescription: string;
   siteAvatar: string;
+  siteFavicon?: string;
+  footerHtml?: string;
   initialized: boolean;
   embeddedAdminEnabled: boolean;
   locale: SupportedLocale;

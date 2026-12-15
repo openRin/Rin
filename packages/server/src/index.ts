@@ -5,7 +5,7 @@ import {
 } from "@rin/contracts";
 import { Hono } from "hono";
 import type { ServerEnv } from "./env.ts";
-import { errorPayload, handleAppError } from "./errors.ts";
+import { handleAppError, localizedErrorPayload } from "./errors.ts";
 import { resolveAuthMiddleware } from "./middleware/auth.ts";
 import { dynamicCorsMiddleware } from "./middleware/cors.ts";
 import { d1SessionMiddleware } from "./middleware/d1-session.ts";
@@ -19,6 +19,7 @@ import { createEntryRoutes } from "./routes/entries.ts";
 import { createAdminFriendsRoutes, createPublicFriendsRoutes } from "./routes/friends.ts";
 import { createHealthRoutes } from "./routes/health.ts";
 import { createImporterRoutes } from "./routes/importer.ts";
+import { createMcpRoutes } from "./routes/mcp.ts";
 import { createMediaRoutes } from "./routes/media.ts";
 import { createMomentsRoutes } from "./routes/moments.ts";
 import { createOAuthRoutes } from "./routes/oauth.ts";
@@ -93,8 +94,14 @@ export function createApiApp(options: CreateApiAppOptions = {}): Hono<ServerEnv>
   app.route("/v1/friends", createPublicFriendsRoutes());
   app.route("/v1/analytics", createPublicAnalyticsRoutes());
   app.route("/v1", createPublicRoutes(themes));
+  app.route(
+    "/mcp",
+    createMcpRoutes((req, env, execCtx) => app.fetch(req, env, execCtx)),
+  );
 
-  app.notFound((c) => c.json(errorPayload("NOT_FOUND", "API endpoint not found"), 404));
+  app.notFound((c) =>
+    c.json(localizedErrorPayload(c, "NOT_FOUND", "common.endpointNotFound"), 404),
+  );
   app.onError(handleAppError);
 
   return app;

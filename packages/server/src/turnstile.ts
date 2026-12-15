@@ -32,7 +32,7 @@ export async function verifyTurnstileIfEnabled(
 
   const trimmedToken = token?.trim() ?? "";
   if (!trimmedToken) {
-    throw new AppError("VALIDATION_ERROR", 400, "Please complete the Turnstile verification");
+    throw new AppError("VALIDATION_ERROR", 400, "turnstile.required");
   }
 
   const form = new URLSearchParams({
@@ -50,11 +50,11 @@ export async function verifyTurnstileIfEnabled(
   });
 
   if (!response.ok) {
-    throw new AppError("VALIDATION_ERROR", 400, "Turnstile verification service unavailable");
+    throw new AppError("VALIDATION_ERROR", 400, "turnstile.unavailable");
   }
 
   const data = (await response.json()) as { success?: boolean };
   if (!data.success) {
-    throw new AppError("VALIDATION_ERROR", 400, "Turnstile verification failed, please retry");
+    throw new AppError("VALIDATION_ERROR", 400, "turnstile.failed");
   }
 }

@@ -148,6 +148,23 @@ describe("@rin/server RBAC, PATs, Settings, Modules, Themes, and CORS", () => {
     const { pat, token } = (await patRes.json()) as CreatePatResponse;
     expect(token.startsWith("rin_pat_")).toBe(true);
 
+    const dupPatRes = await req("/v1/tokens", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        "Content-Type": "application/json",
+        "X-Rin-Locale": "zh-CN",
+      },
+      body: JSON.stringify({ name: "ci script" }),
+    });
+    expect(dupPatRes.status).toBe(409);
+    const dupErr = (await dupPatRes.json()) as {
+      error: { code: string; messageKey?: string; message: string };
+    };
+    expect(dupErr.error.code).toBe("CONFLICT");
+    expect(dupErr.error.messageKey).toBe("tokens.nameExists");
+    expect(dupErr.error.message).toBe("名称为“ci script”的访问令牌已存在");
+
     const meRes = await req("/v1/auth/me", {
       headers: { Authorization: `Bearer ${token}` },
     });

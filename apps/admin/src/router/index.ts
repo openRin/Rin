@@ -1,4 +1,6 @@
 import { createRouter, createWebHistory } from "vue-router";
+import { apiClient } from "../lib/api-client.ts";
+import { isModuleEnabled } from "../lib/modules.ts";
 import { ensureCurrentUser, ensureSetupStatus } from "../lib/session.ts";
 
 export const router = createRouter({
@@ -19,72 +21,72 @@ export const router = createRouter({
         {
           path: "entries",
           component: () => import("../pages/EntriesPage.vue"),
-          meta: { entryType: "post", titleKey: "adminEntries.titlePosts" },
+          meta: { entryType: "post", titleKey: "admin.entries" },
         },
         {
           path: "entries/new",
           component: () => import("../pages/EntryEditorPage.vue"),
-          meta: { titleKey: "adminEditor.newEntry" },
+          meta: { titleKey: "adminEditor.newEntry", wide: true },
         },
         {
           path: "entries/:id",
           component: () => import("../pages/EntryEditorPage.vue"),
-          meta: { titleKey: "adminEditor.editEntry" },
+          meta: { titleKey: "adminEditor.editEntry", wide: true },
         },
         {
           path: "pages",
           component: () => import("../pages/EntriesPage.vue"),
-          meta: { entryType: "page", titleKey: "adminEntries.titlePages" },
+          meta: { entryType: "page", titleKey: "admin.pages" },
         },
         {
           path: "moments",
           component: () => import("../pages/MomentsPage.vue"),
-          meta: { titleKey: "adminMoments.title" },
+          meta: { titleKey: "admin.moments", featureId: "moments" },
         },
         {
           path: "comments",
           component: () => import("../pages/CommentsPage.vue"),
-          meta: { titleKey: "adminComments.title" },
+          meta: { titleKey: "admin.comments", featureId: "comments" },
         },
         {
           path: "friends",
           component: () => import("../pages/FriendsPage.vue"),
-          meta: { titleKey: "adminFriends.title" },
+          meta: { titleKey: "admin.friends", featureId: "friends" },
         },
         {
           path: "media",
           component: () => import("../pages/MediaPage.vue"),
-          meta: { titleKey: "adminMedia.title" },
+          meta: { titleKey: "admin.media" },
         },
         {
           path: "importer",
           component: () => import("../pages/ImporterPage.vue"),
-          meta: { titleKey: "adminImporter.title" },
+          meta: { titleKey: "admin.importer", featureId: "importer" },
         },
         {
           path: "modules",
           component: () => import("../pages/ModulesPage.vue"),
-          meta: { titleKey: "adminModules.title" },
+          meta: { titleKey: "admin.modules" },
         },
         {
           path: "themes",
           component: () => import("../pages/ThemesPage.vue"),
-          meta: { titleKey: "adminThemes.title" },
+          meta: { titleKey: "admin.themes" },
         },
         {
           path: "users",
           component: () => import("../pages/UsersPage.vue"),
-          meta: { titleKey: "adminUsers.title" },
+          meta: { titleKey: "admin.users" },
         },
         {
           path: "tokens",
           component: () => import("../pages/TokensPage.vue"),
-          meta: { titleKey: "adminTokens.title" },
+          meta: { titleKey: "admin.tokens" },
         },
         {
           path: "settings",
           component: () => import("../pages/SettingsPage.vue"),
-          meta: { titleKey: "adminSettings.title" },
+          meta: { titleKey: "admin.settings" },
         },
       ],
     },
@@ -109,6 +111,18 @@ router.beforeEach(async (to) => {
     const user = await ensureCurrentUser();
     if (!user) {
       return "/login";
+    }
+  }
+
+  const featureId = to.meta.featureId;
+  if (typeof featureId === "string" && featureId) {
+    try {
+      await apiClient.ensureModuleStates();
+      if (!isModuleEnabled(featureId)) {
+        return "/";
+      }
+    } catch {
+      // Allow route if module check fails transiently; backend still enforces requireFeature
     }
   }
 

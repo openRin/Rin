@@ -266,12 +266,93 @@
 }
 
 
+.rin-dropdown-content {
+  z-index: 105;
+  min-width: 9.5rem;
+  border-radius: var(--rin-radius-md);
+  border: 1px solid var(--rin-border);
+  background: var(--rin-surface);
+  padding: 0.25rem;
+  box-shadow: var(--rin-shadow-lg);
+  color: var(--rin-text);
+
+  &:focus {
+    outline: none;
+  }
+}
+
+.rin-dropdown-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  border-radius: var(--rin-radius-sm);
+  padding: 0.4375rem 0.625rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  color: var(--rin-text);
+  transition:
+    background-color var(--rin-motion-fast),
+    color var(--rin-motion-fast);
+
+  &:focus {
+    outline: none;
+  }
+
+  &[data-highlighted] {
+    background: var(--rin-surface-muted);
+  }
+
+  &[data-disabled] {
+    opacity: 0.45;
+    pointer-events: none;
+  }
+
+  &[data-tone="danger"] {
+    color: var(--rin-danger);
+
+    &[data-highlighted] {
+      background: color-mix(in srgb, var(--rin-danger) 10%, transparent);
+    }
+  }
+}
+
+.rin-dropdown-item-icon {
+  flex-shrink: 0;
+}
+
+.rin-dropdown-separator {
+  height: 1px;
+  margin: 0.25rem 0.25rem;
+  background: var(--rin-border);
+}
+
+.rin-confirm-icon {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 9999px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--rin-danger) 12%, transparent);
+  color: var(--rin-danger);
+}
+
 .rin-dialog-overlay {
   position: fixed;
   inset: 0;
   z-index: 80;
   background: rgb(0 0 0 / 0.45);
   backdrop-filter: blur(2px);
+
+  &[data-top-layer="true"] {
+    z-index: 120;
+  }
 }
 
 .rin-dialog-content {
@@ -281,6 +362,10 @@
   transform: translate(-50%, -50%);
   z-index: 90;
   width: calc(100vw - 2rem);
+
+  &[data-top-layer="true"] {
+    z-index: 130;
+  }
   max-height: calc(100vh - 3rem);
   overflow-y: auto;
   border-radius: var(--rin-radius-lg);
@@ -485,6 +570,26 @@
   gap: 0.5rem;
   max-width: min(24rem, calc(100vw - 2rem));
   pointer-events: none;
+}
+
+@media (max-width: 639px) {
+  .rin-dialog-content {
+    width: calc(100vw - 1.5rem);
+    max-height: calc(100dvh - 2rem);
+    padding: var(--rin-space-4);
+  }
+
+  .rin-popover-content {
+    min-width: min(18rem, calc(100vw - 1.5rem));
+    max-width: calc(100vw - 1.5rem);
+  }
+
+  .rin-toaster {
+    top: 0.75rem;
+    right: 0.75rem;
+    left: 0.75rem;
+    max-width: none;
+  }
 }
 
 .rin-toast {

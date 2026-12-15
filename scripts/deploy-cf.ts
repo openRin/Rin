@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { fetchRemoteWorkerBindings, mergeRemoteBindingsIntoWranglerConfig } from "./cf-bindings.ts";
 
 interface WranglerD1Entry {
   uuid?: string;
@@ -206,9 +207,44 @@ async function main() {
     console.log("Building Admin + Web Worker...");
     runCapture(["bun", "run", "build"], root);
 
+    const apiToken = process.env.CLOUDFLARE_API_TOKEN?.trim();
+    const accountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
+    const distWranglerPath = resolve(root, "apps/web/dist/server/wrangler.json");
+    if (apiToken && accountId) {
+      const remoteBindings = await fetchRemoteWorkerBindings({
+        accountId,
+        apiToken,
+        workerName,
+      });
+      if (remoteBindings.length > 0) {
+        const distConfig = JSON.parse(readFileSync(distWranglerPath, "utf8")) as Record<
+          string,
+          unknown
+        >;
+        const { config: mergedConfig, preserved } = mergeRemoteBindingsIntoWranglerConfig(
+          distConfig,
+          remoteBindings,
+        );
+        if (preserved.length > 0) {
+          writeFileSync(distWranglerPath, JSON.stringify(mergedConfig, null, 2), "utf8");
+          console.log(
+            `Preserved ${preserved.length} Cloudflare Dashboard binding(s) for "${workerName}": ${preserved.join(", ")}`,
+          );
+        }
+      }
+    }
+
     console.log(`Deploying Worker "${workerName}"...`);
     deployOutput = runCapture(
-      ["bun", "x", "wrangler", "deploy", "--config", "apps/web/dist/server/wrangler.json"],
+      [
+        "bun",
+        "x",
+        "wrangler",
+        "deploy",
+        "--keep-vars",
+        "--config",
+        "apps/web/dist/server/wrangler.json",
+      ],
       root,
       { CI: "true" },
     );

@@ -18,8 +18,9 @@ import {
   signAccessToken,
 } from "../crypto.ts";
 import type { ServerEnv } from "../env.ts";
-import { AppError, errorPayload } from "../errors.ts";
+import { AppError, validationErrorResponse } from "../errors.ts";
 import { SESSION_COOKIE_NAME } from "../middleware/auth.ts";
+import { invalidateFeatureStatesCache } from "../middleware/feature.ts";
 
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 14; // 14 days
 const ACCESS_TOKEN_TTL_SECONDS = 60 * 15; // 15 minutes
@@ -55,13 +56,13 @@ export function createSetupRoutes() {
     "/",
     vValidator("json", SetupInitialAdminSchema, (result, c) => {
       if (!result.success) {
-        return c.json(errorPayload("VALIDATION_ERROR", "Invalid setup input", result.issues), 400);
+        return validationErrorResponse(c, "setup.invalidInput", result.issues);
       }
     }),
     async (c) => {
       const db = c.get("db");
       if (await isSiteInitialized(db)) {
-        throw new AppError("CONFLICT", 409, "Site is already initialized");
+        throw new AppError("CONFLICT", 409, "setup.alreadyInitialized");
       }
 
       const input = c.req.valid("json");
@@ -81,7 +82,7 @@ export function createSetupRoutes() {
 
       const adminUser = insertedUsers[0];
       if (!adminUser) {
-        throw new AppError("INTERNAL_ERROR", 500, "Failed to create administrator user");
+        throw new AppError("INTERNAL_ERROR", 500, "setup.createAdminFailed");
       }
 
       const signingSecret = c.env.JWT_SECRET || generateOpaqueToken(32);
@@ -171,6 +172,7 @@ export function createSetupRoutes() {
         responseBody.expiresIn = ACCESS_TOKEN_TTL_SECONDS;
       }
 
+      invalidateFeatureStatesCache(c.env.DB);
       return c.json(responseBody, 201);
     },
   );

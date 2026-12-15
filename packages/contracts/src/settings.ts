@@ -45,6 +45,8 @@ export interface AdminSettingsResponse {
   siteName: string;
   siteDescription: string;
   siteAvatar: string;
+  siteFavicon: string;
+  siteFooter: string;
   pageSize: number;
   i18n: I18nSettings;
   activeThemeId: string;
@@ -73,6 +75,8 @@ export const UpdateSiteSettingsSchema = v.object({
   siteName: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80))),
   siteDescription: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(240))),
   siteAvatar: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(512))),
+  siteFavicon: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(512))),
+  siteFooter: v.optional(v.pipe(v.string(), v.maxLength(10000))),
   pageSize: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(50))),
   i18n: v.optional(I18nSettingsSchema),
   corsOrigins: v.optional(v.array(v.pipe(v.string(), v.trim(), v.minLength(1)))),

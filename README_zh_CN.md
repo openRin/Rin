@@ -63,6 +63,7 @@ bun run deploy
 - [文档总览](./docs/README.md)
 - [架构说明](./docs/architecture.md)
 - [部署指南](./docs/guide/deploy.md)
+- [API 令牌与 MCP 服务](./docs/guide/api-and-mcp.md)
 - [社区插件与主题（`RIN_PLUGINS`）](./docs/guide/plugins.md)
 - [贡献指南](./CONTRIBUTING_zh_CN.md)
 - [安全政策](./SECURITY.md)

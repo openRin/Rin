@@ -13,7 +13,7 @@ import { renderMarkdownEdgeFallback, sanitizeRenderedHtml } from "@rin/markdown/
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import type { ServerEnv } from "../env.ts";
-import { AppError, errorPayload } from "../errors.ts";
+import { AppError, validationErrorResponse } from "../errors.ts";
 import { requireAuth } from "../middleware/auth.ts";
 import { requireFeature } from "../middleware/feature.ts";
 
@@ -80,10 +80,7 @@ export function createMomentsRoutes() {
     requireAuth,
     vValidator("json", UpsertMomentSchema, (result, c) => {
       if (!result.success) {
-        return c.json(
-          errorPayload("VALIDATION_ERROR", "Invalid moment payload", result.issues),
-          400,
-        );
+        return validationErrorResponse(c, "moments.invalidPayload", result.issues);
       }
     }),
     async (c) => {
@@ -92,7 +89,7 @@ export function createMomentsRoutes() {
         !hasPermission(user.role, "moments:manage:any") &&
         !hasPermission(user.role, "moments:manage:own")
       ) {
-        throw new AppError("FORBIDDEN", 403, "Insufficient permissions to create moments");
+        throw new AppError("FORBIDDEN", 403, "moments.missingCreatePermission");
       }
 
       const db = c.get("db");
@@ -117,7 +114,7 @@ export function createMomentsRoutes() {
 
       const row = inserted[0];
       if (!row) {
-        throw new AppError("INTERNAL_ERROR", 500, "Failed to create moment");
+        throw new AppError("INTERNAL_ERROR", 500, "moments.createFailed");
       }
 
       const cacheEpoch = await bumpCacheEpoch(db);
@@ -142,23 +139,20 @@ export function createMomentsRoutes() {
     requireAuth,
     vValidator("json", UpsertMomentSchema, (result, c) => {
       if (!result.success) {
-        return c.json(
-          errorPayload("VALIDATION_ERROR", "Invalid moment payload", result.issues),
-          400,
-        );
+        return validationErrorResponse(c, "moments.invalidPayload", result.issues);
       }
     }),
     async (c) => {
       const user = c.get("user")!;
       const id = Number.parseInt(c.req.param("id"), 10);
       if (!Number.isFinite(id)) {
-        throw new AppError("BAD_REQUEST", 400, "Invalid moment ID");
+        throw new AppError("BAD_REQUEST", 400, "moments.invalidId");
       }
 
       const db = c.get("db");
       const existing = (await db.select().from(moments).where(eq(moments.id, id)).limit(1))[0];
       if (!existing) {
-        throw new AppError("NOT_FOUND", 404, "Moment not found");
+        throw new AppError("NOT_FOUND", 404, "moments.notFound");
       }
       if (
         !hasPermission(user.role, "moments:manage:any") &&
@@ -166,7 +160,7 @@ export function createMomentsRoutes() {
           isOwner: existing.authorId === user.id,
         })
       ) {
-        throw new AppError("FORBIDDEN", 403, "You do not own this moment");
+        throw new AppError("FORBIDDEN", 403, "moments.notOwner");
       }
 
       const input = c.req.valid("json");
@@ -195,13 +189,13 @@ export function createMomentsRoutes() {
     const user = c.get("user")!;
     const id = Number.parseInt(c.req.param("id"), 10);
     if (!Number.isFinite(id)) {
-      throw new AppError("BAD_REQUEST", 400, "Invalid moment ID");
+      throw new AppError("BAD_REQUEST", 400, "moments.invalidId");
     }
 
     const db = c.get("db");
     const existing = (await db.select().from(moments).where(eq(moments.id, id)).limit(1))[0];
     if (!existing) {
-      throw new AppError("NOT_FOUND", 404, "Moment not found");
+      throw new AppError("NOT_FOUND", 404, "moments.notFound");
     }
     if (
       !hasPermission(user.role, "moments:manage:any") &&
@@ -209,7 +203,7 @@ export function createMomentsRoutes() {
         isOwner: existing.authorId === user.id,
       })
     ) {
-      throw new AppError("FORBIDDEN", 403, "You do not own this moment");
+      throw new AppError("FORBIDDEN", 403, "moments.notOwner");
     }
 
     await db.delete(moments).where(eq(moments.id, id));

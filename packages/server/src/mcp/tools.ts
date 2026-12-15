@@ -1,0 +1,502 @@
+import type { Permission, Role } from "@rin/contracts";
+import { hasPermission } from "@rin/core";
+
+export type McpInternalFetch = (request: Request) => Promise<Response>;
+
+export interface McpToolContext {
+  origin: string;
+  headers: Headers;
+  internalFetch: McpInternalFetch;
+}
+
+export interface McpToolCallResult {
+  data: unknown;
+  isError?: boolean;
+  mutated?: boolean;
+}
+
+export interface McpToolDefinition {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  mutating: boolean;
+  anyPermissions?: readonly Permission[];
+  execute: (args: Record<string, unknown>, ctx: McpToolContext) => Promise<McpToolCallResult>;
+}
+
+const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
+const num = (v: unknown): number | undefined =>
+  typeof v === "number" && Number.isFinite(v) ? v : undefined;
+const bool = (v: unknown): boolean | undefined => (typeof v === "boolean" ? v : undefined);
+
+async function callApi(
+  ctx: McpToolContext,
+  path: string,
+  init: { method?: string; body?: unknown } = {},
+): Promise<{ ok: boolean; status: number; data: unknown }> {
+  const headers = new Headers();
+  for (const key of ["authorization", "cookie", "accept-language", "x-rin-locale"]) {
+    const val = ctx.headers.get(key);
+    if (val) headers.set(key, val);
+  }
+  const hasBody = init.body !== undefined;
+  if (hasBody) {
+    headers.set("Content-Type", "application/json");
+  }
+  const req = new Request(new URL(path, ctx.origin).toString(), {
+    method: init.method ?? "GET",
+    headers,
+    ...(hasBody ? { body: JSON.stringify(init.body) } : {}),
+  });
+  const res = await ctx.internalFetch(req);
+  const text = await res.text();
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = { text };
+    }
+  }
+  return { ok: res.ok, status: res.status, data };
+}
+
+function toResult(
+  res: { ok: boolean; status: number; data: unknown },
+  mutating: boolean,
+): McpToolCallResult {
+  if (!res.ok) {
+    return { data: res.data ?? { error: { message: `HTTP ${res.status}` } }, isError: true };
+  }
+  return { data: res.data, mutated: mutating };
+}
+
+const query = (params: Record<string, string | number | undefined>): string => {
+  const sp = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== "") sp.set(k, String(v));
+  }
+  const qs = sp.toString();
+  return qs ? `?${qs}` : "";
+};
+
+const apiTool = (
+  name: string,
+  description: string,
+  inputSchema: Record<string, unknown>,
+  mutating: boolean,
+  anyPermissions: readonly Permission[] | undefined,
+  buildReq: (args: Record<string, unknown>) => { path: string; method?: string; body?: unknown },
+): McpToolDefinition => ({
+  name,
+  description,
+  inputSchema,
+  mutating,
+  anyPermissions,
+  async execute(args, ctx) {
+    const { path, method, body } = buildReq(args);
+    return toResult(await callApi(ctx, path, { method, body }), mutating);
+  },
+});
+
+const MCP_TOOLS: readonly McpToolDefinition[] = [
+  {
+    name: "get_site_info",
+    description: "Get site settings, enabled modules/locales, and the authenticated token owner.",
+    inputSchema: { type: "object", properties: {} },
+    mutating: false,
+    async execute(_args, ctx) {
+      const [siteRes, meRes] = await Promise.all([
+        callApi(ctx, "/v1/site"),
+        callApi(ctx, "/v1/auth/me"),
+      ]);
+      if (!siteRes.ok) return toResult(siteRes, false);
+      if (!meRes.ok) return toResult(meRes, false);
+      return { data: { site: siteRes.data, me: meRes.data } };
+    },
+  },
+  apiTool(
+    "search_entries",
+    "Full-text search across published entries.",
+    {
+      type: "object",
+      properties: {
+        q: { type: "string", description: "Search query string" },
+        locale: { type: "string", description: "Optional locale (zh-CN, zh-TW, en, ja)" },
+      },
+      required: ["q"],
+    },
+    false,
+    undefined,
+    (a) => ({ path: `/v1/search${query({ q: str(a.q), locale: str(a.locale) })}` }),
+  ),
+  apiTool(
+    "list_entries",
+    "List entries (posts or pages) accessible to the authenticated user.",
+    {
+      type: "object",
+      properties: {
+        type: { type: "string", enum: ["post", "page"] },
+      },
+    },
+    false,
+    ["entries:manage:own", "entries:manage:any"],
+    (a) => ({ path: `/v1/admin/entries${query({ type: str(a.type) })}` }),
+  ),
+  apiTool(
+    "get_entry",
+    "Get full details and translations for an entry by numeric ID.",
+    {
+      type: "object",
+      properties: { id: { type: "integer" } },
+      required: ["id"],
+    },
+    false,
+    ["entries:manage:own", "entries:manage:any"],
+    (a) => ({ path: `/v1/admin/entries/${num(a.id) ?? 0}` }),
+  ),
+  {
+    name: "create_entry",
+    description:
+      "Create a new blog post or page. Provide either a translations array or shorthand title + contentMd (uses site defaultLocale when locale is omitted).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        slug: { type: "string" },
+        type: { type: "string", enum: ["post", "page"] },
+        status: { type: "string", enum: ["draft", "published", "archived"] },
+        pinned: { type: "boolean" },
+        listed: { type: "boolean" },
+        coverImage: { type: ["string", "null"] },
+        tagSlugs: { type: "array", items: { type: "string" } },
+        locale: { type: "string" },
+        title: { type: "string" },
+        summary: { type: "string" },
+        contentMd: { type: "string" },
+        translations: { type: "array", items: { type: "object" } },
+      },
+      required: ["slug"],
+    },
+    mutating: true,
+    anyPermissions: ["entries:manage:own", "entries:manage:any"],
+    async execute(args, ctx) {
+      let translations = Array.isArray(args.translations) ? args.translations : undefined;
+      if (!translations && str(args.title)) {
+        let locale = str(args.locale);
+        if (!locale) {
+          const siteRes = await callApi(ctx, "/v1/site");
+          const siteData = siteRes.data as { site?: { i18n?: { defaultLocale?: string } } } | null;
+          locale = siteData?.site?.i18n?.defaultLocale ?? "zh-CN";
+        }
+        translations = [
+          {
+            locale,
+            title: str(args.title)!,
+            summary: str(args.summary) ?? "",
+            contentMd: str(args.contentMd) ?? "",
+          },
+        ];
+      }
+      const body = {
+        slug: str(args.slug) ?? "",
+        type: str(args.type) ?? "post",
+        status: str(args.status) ?? "draft",
+        pinned: bool(args.pinned) ?? false,
+        listed: bool(args.listed) ?? true,
+        coverImage: args.coverImage === null ? null : (str(args.coverImage) ?? null),
+        tagSlugs: Array.isArray(args.tagSlugs) ? args.tagSlugs : [],
+        translations: translations ?? [],
+      };
+      return toResult(await callApi(ctx, "/v1/admin/entries", { method: "POST", body }), true);
+    },
+  },
+  {
+    name: "update_entry",
+    description:
+      "Update an existing entry by ID. Fetches current entry state and merges provided fields.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "integer" },
+        slug: { type: "string" },
+        type: { type: "string", enum: ["post", "page"] },
+        status: { type: "string", enum: ["draft", "published", "archived"] },
+        pinned: { type: "boolean" },
+        listed: { type: "boolean" },
+        coverImage: { type: ["string", "null"] },
+        tagSlugs: { type: "array", items: { type: "string" } },
+        locale: { type: "string" },
+        title: { type: "string" },
+        summary: { type: "string" },
+        contentMd: { type: "string" },
+        translations: { type: "array", items: { type: "object" } },
+      },
+      required: ["id"],
+    },
+    mutating: true,
+    anyPermissions: ["entries:manage:own", "entries:manage:any"],
+    async execute(args, ctx) {
+      const id = num(args.id) ?? 0;
+      const currentRes = await callApi(ctx, `/v1/admin/entries/${id}`);
+      if (!currentRes.ok) return toResult(currentRes, false);
+      const cur = currentRes.data as {
+        slug: string;
+        type: string;
+        status: string;
+        pinned: boolean;
+        listed: boolean;
+        coverImage: string | null;
+        publishedAt: string | null;
+        tags?: Array<{ slug: string }>;
+        translations: Array<Record<string, unknown> & { locale: string }>;
+      };
+      const translations = Array.isArray(args.translations)
+        ? args.translations
+        : [...cur.translations];
+      if (
+        !Array.isArray(args.translations) &&
+        (str(args.title) || str(args.contentMd) !== undefined || str(args.summary) !== undefined)
+      ) {
+        const targetLocale = str(args.locale) ?? cur.translations[0]?.locale ?? "zh-CN";
+        const idx = translations.findIndex((t) => t.locale === targetLocale);
+        const base =
+          idx >= 0
+            ? translations[idx]!
+            : { locale: targetLocale, title: "", summary: "", contentMd: "" };
+        const merged = {
+          ...base,
+          ...(str(args.title) !== undefined ? { title: str(args.title) } : {}),
+          ...(str(args.summary) !== undefined ? { summary: str(args.summary) } : {}),
+          ...(str(args.contentMd) !== undefined ? { contentMd: str(args.contentMd) } : {}),
+        };
+        if (idx >= 0) translations[idx] = merged;
+        else translations.push(merged);
+      }
+      const body = {
+        slug: str(args.slug) ?? cur.slug,
+        type: str(args.type) ?? cur.type,
+        status: str(args.status) ?? cur.status,
+        pinned: bool(args.pinned) ?? cur.pinned,
+        listed: bool(args.listed) ?? cur.listed,
+        coverImage:
+          args.coverImage === undefined ? cur.coverImage : (args.coverImage as string | null),
+        publishedAt: cur.publishedAt,
+        tagSlugs: Array.isArray(args.tagSlugs)
+          ? args.tagSlugs
+          : (cur.tags ?? []).map((t) => t.slug),
+        translations,
+      };
+      return toResult(await callApi(ctx, `/v1/admin/entries/${id}`, { method: "PUT", body }), true);
+    },
+  },
+  apiTool(
+    "delete_entry",
+    "Delete an entry by numeric ID.",
+    { type: "object", properties: { id: { type: "integer" } }, required: ["id"] },
+    true,
+    ["entries:manage:own", "entries:manage:any"],
+    (a) => ({ path: `/v1/admin/entries/${num(a.id) ?? 0}`, method: "DELETE" }),
+  ),
+  apiTool(
+    "list_moments",
+    "List short-form moments.",
+    {
+      type: "object",
+      properties: { limit: { type: "integer" }, offset: { type: "integer" } },
+    },
+    false,
+    undefined,
+    (a) => ({ path: `/v1/moments${query({ limit: num(a.limit), offset: num(a.offset) })}` }),
+  ),
+  apiTool(
+    "create_moment",
+    "Publish a new moment (short note).",
+    {
+      type: "object",
+      properties: { contentMd: { type: "string" } },
+      required: ["contentMd"],
+    },
+    true,
+    ["moments:manage:own", "moments:manage:any"],
+    (a) => ({ path: "/v1/moments", method: "POST", body: { contentMd: str(a.contentMd) ?? "" } }),
+  ),
+  apiTool(
+    "update_moment",
+    "Update an existing moment by ID.",
+    {
+      type: "object",
+      properties: { id: { type: "integer" }, contentMd: { type: "string" } },
+      required: ["id", "contentMd"],
+    },
+    true,
+    ["moments:manage:own", "moments:manage:any"],
+    (a) => ({
+      path: `/v1/moments/${num(a.id) ?? 0}`,
+      method: "PATCH",
+      body: { contentMd: str(a.contentMd) ?? "" },
+    }),
+  ),
+  apiTool(
+    "delete_moment",
+    "Delete a moment by ID.",
+    { type: "object", properties: { id: { type: "integer" } }, required: ["id"] },
+    true,
+    ["moments:manage:own", "moments:manage:any"],
+    (a) => ({ path: `/v1/moments/${num(a.id) ?? 0}`, method: "DELETE" }),
+  ),
+  apiTool(
+    "list_comments",
+    "List comments for moderation.",
+    {
+      type: "object",
+      properties: { status: { type: "string", enum: ["pending", "approved", "rejected"] } },
+    },
+    false,
+    ["comments:moderate"],
+    (a) => ({ path: `/v1/admin/comments${query({ status: str(a.status) })}` }),
+  ),
+  apiTool(
+    "moderate_comment",
+    "Approve or reject a comment by ID.",
+    {
+      type: "object",
+      properties: {
+        id: { type: "integer" },
+        status: { type: "string", enum: ["pending", "approved", "rejected"] },
+      },
+      required: ["id", "status"],
+    },
+    true,
+    ["comments:moderate"],
+    (a) => ({
+      path: `/v1/admin/comments/${num(a.id) ?? 0}`,
+      method: "PATCH",
+      body: { status: str(a.status) ?? "approved" },
+    }),
+  ),
+  apiTool(
+    "delete_comment",
+    "Delete a comment by ID.",
+    { type: "object", properties: { id: { type: "integer" } }, required: ["id"] },
+    true,
+    ["comments:moderate"],
+    (a) => ({ path: `/v1/admin/comments/${num(a.id) ?? 0}`, method: "DELETE" }),
+  ),
+  apiTool(
+    "list_friends",
+    "List all friend links.",
+    { type: "object", properties: {} },
+    false,
+    ["friends:manage"],
+    () => ({ path: "/v1/admin/friends" }),
+  ),
+  apiTool(
+    "create_friend",
+    "Create a new friend link.",
+    {
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        siteUrl: { type: "string" },
+        avatarUrl: { type: "string" },
+        description: { type: "string" },
+        status: { type: "string", enum: ["pending", "approved", "rejected"] },
+      },
+      required: ["name", "siteUrl", "avatarUrl"],
+    },
+    true,
+    ["friends:manage"],
+    (a) => ({
+      path: "/v1/admin/friends",
+      method: "POST",
+      body: {
+        name: str(a.name) ?? "",
+        siteUrl: str(a.siteUrl) ?? "",
+        avatarUrl: str(a.avatarUrl) ?? "",
+        description: str(a.description) ?? "",
+        status: str(a.status) ?? "approved",
+        sortOrder: 0,
+      },
+    }),
+  ),
+  apiTool(
+    "update_friend",
+    "Update a friend link by ID.",
+    {
+      type: "object",
+      properties: {
+        id: { type: "integer" },
+        name: { type: "string" },
+        siteUrl: { type: "string" },
+        avatarUrl: { type: "string" },
+        description: { type: "string" },
+        status: { type: "string", enum: ["pending", "approved", "rejected"] },
+      },
+      required: ["id"],
+    },
+    true,
+    ["friends:manage"],
+    (a) => ({
+      path: `/v1/admin/friends/${num(a.id) ?? 0}`,
+      method: "PATCH",
+      body: {
+        ...(str(a.name) !== undefined ? { name: str(a.name) } : {}),
+        ...(str(a.siteUrl) !== undefined ? { siteUrl: str(a.siteUrl) } : {}),
+        ...(str(a.avatarUrl) !== undefined ? { avatarUrl: str(a.avatarUrl) } : {}),
+        ...(str(a.description) !== undefined ? { description: str(a.description) } : {}),
+        ...(str(a.status) !== undefined ? { status: str(a.status) } : {}),
+      },
+    }),
+  ),
+  apiTool(
+    "delete_friend",
+    "Delete a friend link by ID.",
+    { type: "object", properties: { id: { type: "integer" } }, required: ["id"] },
+    true,
+    ["friends:manage"],
+    (a) => ({ path: `/v1/admin/friends/${num(a.id) ?? 0}`, method: "DELETE" }),
+  ),
+  apiTool(
+    "list_media",
+    "List uploaded media assets and reference counts.",
+    { type: "object", properties: {} },
+    false,
+    ["media:upload"],
+    () => ({ path: "/v1/admin/media" }),
+  ),
+  apiTool(
+    "get_analytics_overview",
+    "Get site-wide PV/UV analytics overview.",
+    { type: "object", properties: {} },
+    false,
+    ["site:manage"],
+    () => ({ path: "/v1/admin/analytics/overview" }),
+  ),
+];
+
+export function canUseMcpTool(role: Role, tool: McpToolDefinition): boolean {
+  if (!tool.anyPermissions?.length) {
+    return true;
+  }
+  return tool.anyPermissions.some((perm) => hasPermission(role, perm));
+}
+
+export function listMcpToolsForRole(role: Role) {
+  return MCP_TOOLS.filter((tool) => canUseMcpTool(role, tool)).map((tool) => ({
+    name: tool.name,
+    description: tool.description,
+    inputSchema: tool.inputSchema,
+  }));
+}
+
+export async function executeMcpTool(
+  name: string,
+  args: Record<string, unknown>,
+  ctx: McpToolContext,
+): Promise<McpToolCallResult | null> {
+  const tool = MCP_TOOLS.find((item) => item.name === name);
+  if (!tool) {
+    return null;
+  }
+  return tool.execute(args, ctx);
+}

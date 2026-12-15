@@ -19,6 +19,7 @@ import {
   moments,
   type RinDatabase,
   tags,
+  users,
 } from "@rin/db";
 import {
   detectFeatures,
@@ -40,12 +41,65 @@ import {
   rewriteImageUrls,
 } from "../archive.ts";
 import type { ServerEnv } from "../env.ts";
-import { AppError, errorPayload } from "../errors.ts";
+import { AppError, validationErrorResponse } from "../errors.ts";
 import { syncEntryFts } from "../fts.ts";
 import { requirePermission } from "../middleware/auth.ts";
 import { requireFeature } from "../middleware/feature.ts";
-import { signAndFetchS3 } from "../storage.ts";
+import { resolveR2Bucket, signAndFetchS3 } from "../storage.ts";
 import type { StoredStorageConfig } from "./admin-settings.ts";
+
+function parseBoolField(val: unknown, fallback = true): boolean {
+  if (val === "false" || val === "0") return false;
+  if (val === "true" || val === "1") return true;
+  return fallback;
+}
+
+function normalizeSiteUrl(raw: string): string {
+  return raw.trim().replace(/\/+$/, "").toLowerCase();
+}
+
+function normalizeTs(raw?: string | null): string {
+  if (!raw) return "";
+  const d = new Date(raw);
+  return Number.isNaN(d.getTime()) ? raw.trim() : d.toISOString().slice(0, 19);
+}
+
+function collectArchiveNeededImages(
+  archive: RinArchiveData,
+  scopes: { includeEntries: boolean; includeMoments: boolean; includeFriends: boolean },
+): Set<string> {
+  const needed = new Set<string>();
+  if (scopes.includeEntries) {
+    for (const f of archive.feeds) {
+      if (f.coverImage) needed.add(f.coverImage);
+      if (f.content) {
+        for (const u of extractImageUrlsFromText(f.content)) needed.add(u);
+      }
+      for (const tr of f.translations ?? []) {
+        for (const u of extractImageUrlsFromText(tr.contentMd ?? "")) needed.add(u);
+      }
+    }
+  }
+  if (scopes.includeMoments) {
+    for (const m of archive.moments) {
+      if (m.content) {
+        for (const u of extractImageUrlsFromText(m.content)) needed.add(u);
+      }
+      for (const u of m.mediaUrls ?? []) needed.add(u);
+      if (m.translations) {
+        for (const tr of Object.values(m.translations)) {
+          for (const u of extractImageUrlsFromText(tr.contentMd ?? "")) needed.add(u);
+        }
+      }
+    }
+  }
+  if (scopes.includeFriends) {
+    for (const fr of archive.friends) {
+      if (fr.avatar) needed.add(fr.avatar);
+    }
+  }
+  return needed;
+}
 
 function slugify(raw: string, fallbackPrefix = "imported"): string {
   const clean = raw
@@ -298,10 +352,7 @@ export function createImporterRoutes() {
     "/markdown",
     vValidator("json", ImportMarkdownSchema, (result, c) => {
       if (!result.success) {
-        return c.json(
-          errorPayload("VALIDATION_ERROR", "Invalid markdown import payload", result.issues),
-          400,
-        );
+        return validationErrorResponse(c, "importer.invalidMarkdownPayload", result.issues);
       }
     }),
     async (c) => {
@@ -363,10 +414,7 @@ export function createImporterRoutes() {
     "/wordpress",
     vValidator("json", ImportWordPressSchema, (result, c) => {
       if (!result.success) {
-        return c.json(
-          errorPayload("VALIDATION_ERROR", "Invalid WordPress XML payload", result.issues),
-          400,
-        );
+        return validationErrorResponse(c, "importer.invalidWordPressPayload", result.issues);
       }
     }),
     async (c) => {
@@ -445,10 +493,18 @@ export function createImporterRoutes() {
     const body = await c.req.parseBody();
     const file = body.file;
     if (!(file instanceof File)) {
-      throw new AppError("VALIDATION_ERROR", 400, 'Expected multipart form field "file" (.zip)');
+      throw new AppError("VALIDATION_ERROR", 400, "importer.zipFieldRequired");
     }
 
     const rawLocale = typeof body.locale === "string" ? body.locale : undefined;
+    const includeEntries = parseBoolField(body.includeEntries, true);
+    const includeMoments = parseBoolField(body.includeMoments, true);
+    const includeFriends = parseBoolField(body.includeFriends, true);
+    const includeComments = parseBoolField(body.includeComments, true);
+    if (!includeEntries && !includeMoments && !includeFriends && !includeComments) {
+      throw new AppError("VALIDATION_ERROR", 400, "importer.selectContentType");
+    }
+
     const site = await new DirectDataProvider(db).getSiteContext();
     const locale: SupportedLocale =
       rawLocale && SUPPORTED_LOCALES.includes(rawLocale as SupportedLocale)
@@ -459,11 +515,10 @@ export function createImporterRoutes() {
     try {
       archive = parseRinArchiveZip(new Uint8Array(await file.arrayBuffer()));
     } catch (err) {
-      throw new AppError(
-        "VALIDATION_ERROR",
-        400,
-        err instanceof Error ? err.message : "Invalid ZIP archive",
-      );
+      if (err instanceof AppError) {
+        throw err;
+      }
+      throw new AppError("VALIDATION_ERROR", 400, "importer.invalidZip");
     }
 
     const stats: ImportResultDTO = {
@@ -477,8 +532,27 @@ export function createImporterRoutes() {
     };
 
     const urlRewriteMap = new Map<string, string>();
-    if (archive.images.length > 0) {
-      const s3Cfg = c.env.MEDIA_BUCKET
+    const neededImageUrls = collectArchiveNeededImages(archive, {
+      includeEntries,
+      includeMoments,
+      includeFriends,
+    });
+    const imagesToProcess = archive.images.filter((img) => neededImageUrls.has(img.originalUrl));
+    const r2 = resolveR2Bucket(c.env);
+
+    if (imagesToProcess.length > 0) {
+      const existingMediaRows = await db
+        .select({ url: mediaAssets.url })
+        .from(mediaAssets)
+        .where(
+          inArray(
+            mediaAssets.url,
+            imagesToProcess.map((i) => i.originalUrl),
+          ),
+        );
+      const existingMediaUrls = new Set(existingMediaRows.map((m) => m.url));
+
+      const s3Cfg = r2
         ? null
         : await readSetting<StoredStorageConfig>(db, SETTING_KEYS.STORAGE_S3, {
             s3Endpoint: "",
@@ -493,7 +567,7 @@ export function createImporterRoutes() {
         s3Cfg?.s3Endpoint && s3Cfg.s3Bucket && s3Cfg.s3AccessKeyId && s3Cfg.s3SecretAccessKey,
       );
 
-      if (!c.env.MEDIA_BUCKET && !hasS3) {
+      if (!r2 && !hasS3) {
         stats.errors.push(
           "No R2 or S3 media storage configured; kept original image URLs without uploading binary files.",
         );
@@ -502,7 +576,10 @@ export function createImporterRoutes() {
         const yyyy = now.getUTCFullYear();
         const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
 
-        for (const img of archive.images) {
+        for (const img of imagesToProcess) {
+          if (existingMediaUrls.has(img.originalUrl)) {
+            continue;
+          }
           const bytes = archive.imageFiles.get(img.path);
           if (!bytes || bytes.byteLength === 0) continue;
           try {
@@ -511,8 +588,8 @@ export function createImporterRoutes() {
             const key = `uploads/${yyyy}/${mm}/${crypto.randomUUID()}.${ext}`;
             let newUrl = "";
             let backend: "r2" | "s3" = "r2";
-            if (c.env.MEDIA_BUCKET) {
-              await c.env.MEDIA_BUCKET.put(key, bytes, {
+            if (r2) {
+              await r2.bucket.put(key, bytes, {
                 httpMetadata: { contentType: img.mimeType || "image/png" },
               });
               newUrl = `/blob/${key}`;
@@ -537,6 +614,7 @@ export function createImporterRoutes() {
               storageBackend: backend,
               uploaderId: user.id,
             });
+            existingMediaUrls.add(img.originalUrl);
             urlRewriteMap.set(img.originalUrl, newUrl);
             stats.importedMedia = (stats.importedMedia ?? 0) + 1;
           } catch (err) {
@@ -549,215 +627,359 @@ export function createImporterRoutes() {
     }
 
     const feedIdToEntryId = new Map<number, number>();
-    for (let i = 0; i < archive.feeds.length; i += 1) {
-      const f = archive.feeds[i]!;
-      try {
-        const rawSlug =
-          (typeof f.alias === "string" && f.alias.trim()) ||
-          (typeof f.slug === "string" && f.slug.trim()) ||
-          (typeof f.title === "string" && f.title.trim()) ||
-          `feed-${i + 1}`;
-        const slug = slugify(rawSlug, "rin");
+    if (includeEntries || includeComments) {
+      for (let i = 0; i < archive.feeds.length; i += 1) {
+        const f = archive.feeds[i]!;
+        try {
+          const rawSlug =
+            (typeof f.alias === "string" && f.alias.trim()) ||
+            (typeof f.slug === "string" && f.slug.trim()) ||
+            (typeof f.title === "string" && f.title.trim()) ||
+            `feed-${i + 1}`;
+          const slug = slugify(rawSlug, "rin");
 
-        const existing = await db
-          .select({ id: entries.id })
-          .from(entries)
-          .where(eq(entries.slug, slug))
-          .limit(1);
-        if (existing[0]) {
-          stats.skipped += 1;
-          if (typeof f.id === "number") feedIdToEntryId.set(f.id, existing[0].id);
-          continue;
+          const existing = await db
+            .select({ id: entries.id })
+            .from(entries)
+            .where(eq(entries.slug, slug))
+            .limit(1);
+          if (existing[0]) {
+            if (typeof f.id === "number") feedIdToEntryId.set(f.id, existing[0].id);
+            if (includeEntries) stats.skipped += 1;
+            continue;
+          }
+
+          if (!includeEntries) {
+            continue;
+          }
+
+          const nowIso = new Date().toISOString();
+          const status: EntryStatus =
+            f.status ?? (Number(f.draft ?? 0) === 1 ? "draft" : "published");
+          const listed = f.listed !== undefined ? Boolean(Number(f.listed)) : true;
+          const pinned = f.pinned !== undefined ? Boolean(Number(f.pinned)) : false;
+          const createdAt = (f.createdAt ? toIsoDate(f.createdAt) : null) ?? nowIso;
+          const publishedAt =
+            status === "published" ? (f.publishedAt ? toIsoDate(f.publishedAt) : createdAt) : null;
+          const coverImage = f.coverImage ? rewriteImageUrls(f.coverImage, urlRewriteMap) : null;
+
+          const entryType: EntryType =
+            f.type === "page" || f.type === "post" ? f.type : listed ? "post" : "page";
+          const inserted = await db
+            .insert(entries)
+            .values({
+              slug,
+              type: entryType,
+              status,
+              authorId: user.id,
+              coverImage,
+              pinned,
+              listed,
+              publishedAt,
+              createdAt,
+              updatedAt: (f.updatedAt ? toIsoDate(f.updatedAt) : null) ?? nowIso,
+            })
+            .returning();
+          const entryRow = inserted[0];
+          if (!entryRow) {
+            stats.skipped += 1;
+            continue;
+          }
+
+          const trList =
+            Array.isArray(f.translations) && f.translations.length > 0
+              ? f.translations
+              : [
+                  {
+                    locale,
+                    title:
+                      typeof f.title === "string" && f.title.trim()
+                        ? f.title.trim()
+                        : `Feed #${i + 1}`,
+                    summary: typeof f.summary === "string" ? f.summary : "",
+                    aiSummary: typeof f.aiSummary === "string" ? f.aiSummary : null,
+                    contentMd: typeof f.content === "string" ? f.content : "",
+                  },
+                ];
+
+          const ftsPayload: Array<{
+            locale: string;
+            title: string;
+            summary: string;
+            plainText: string;
+          }> = [];
+          for (const [sortOrder, tr] of trList.entries()) {
+            const rewrittenMd = rewriteImageUrls(tr.contentMd ?? "", urlRewriteMap);
+            const compiled = renderMarkdownEdgeFallback(rewrittenMd);
+            const trLocale = SUPPORTED_LOCALES.includes(tr.locale as SupportedLocale)
+              ? tr.locale
+              : locale;
+            const summary = (tr.summary ?? "").trim() || compiled.plainText.slice(0, 160);
+            await db.insert(entryTranslations).values({
+              entryId: entryRow.id,
+              locale: trLocale,
+              title: tr.title || slug,
+              summary,
+              aiSummary: tr.aiSummary ?? null,
+              contentMd: rewrittenMd,
+              renderedHtml: compiled.renderedHtml,
+              tocJson: JSON.stringify(compiled.toc),
+              featuresJson: JSON.stringify(compiled.features),
+              renderVersion: compiled.renderVersion,
+              renderMode: compiled.renderMode,
+              plainText: compiled.plainText,
+              sortOrder,
+              updatedAt: nowIso,
+            });
+            ftsPayload.push({
+              locale: trLocale,
+              title: tr.title || slug,
+              summary,
+              plainText: compiled.plainText,
+            });
+          }
+
+          const tagNames = Array.isArray(f.tags) ? f.tags.map(String).filter(Boolean) : [];
+          await syncTags(db, entryRow.id, tagNames);
+          await syncEntryFts(c.get("rawDb"), entryRow.id, status, ftsPayload);
+
+          if (typeof f.id === "number") {
+            feedIdToEntryId.set(f.id, entryRow.id);
+          }
+          stats.importedEntries += 1;
+        } catch (err) {
+          stats.errors.push(
+            `feed #${i + 1}: ${err instanceof Error ? err.message : "import error"}`,
+          );
         }
-
-        const nowIso = new Date().toISOString();
-        const status: EntryStatus =
-          f.status ?? (Number(f.draft ?? 0) === 1 ? "draft" : "published");
-        const listed = f.listed !== undefined ? Boolean(Number(f.listed)) : true;
-        const pinned = f.pinned !== undefined ? Boolean(Number(f.pinned)) : false;
-        const createdAt = (f.createdAt ? toIsoDate(f.createdAt) : null) ?? nowIso;
-        const publishedAt =
-          status === "published" ? (f.publishedAt ? toIsoDate(f.publishedAt) : createdAt) : null;
-        const coverImage = f.coverImage ? rewriteImageUrls(f.coverImage, urlRewriteMap) : null;
-
-        const entryType: EntryType = listed ? "post" : "page";
-        const inserted = await db
-          .insert(entries)
-          .values({
-            slug,
-            type: entryType,
-            status,
-            authorId: user.id,
-            coverImage,
-            pinned,
-            listed,
-            publishedAt,
-            createdAt,
-            updatedAt: (f.updatedAt ? toIsoDate(f.updatedAt) : null) ?? nowIso,
-          })
-          .returning();
-        const entryRow = inserted[0];
-        if (!entryRow) {
-          stats.skipped += 1;
-          continue;
-        }
-
-        const trList =
-          Array.isArray(f.translations) && f.translations.length > 0
-            ? f.translations
-            : [
-                {
-                  locale,
-                  title:
-                    typeof f.title === "string" && f.title.trim()
-                      ? f.title.trim()
-                      : `Feed #${i + 1}`,
-                  summary: typeof f.summary === "string" ? f.summary : "",
-                  aiSummary: typeof f.aiSummary === "string" ? f.aiSummary : null,
-                  contentMd: typeof f.content === "string" ? f.content : "",
-                },
-              ];
-
-        const ftsPayload: Array<{
-          locale: string;
-          title: string;
-          summary: string;
-          plainText: string;
-        }> = [];
-        for (const [sortOrder, tr] of trList.entries()) {
-          const rewrittenMd = rewriteImageUrls(tr.contentMd ?? "", urlRewriteMap);
-          const compiled = renderMarkdownEdgeFallback(rewrittenMd);
-          const trLocale = SUPPORTED_LOCALES.includes(tr.locale as SupportedLocale)
-            ? tr.locale
-            : locale;
-          const summary = (tr.summary ?? "").trim() || compiled.plainText.slice(0, 160);
-          await db.insert(entryTranslations).values({
-            entryId: entryRow.id,
-            locale: trLocale,
-            title: tr.title || slug,
-            summary,
-            aiSummary: tr.aiSummary ?? null,
-            contentMd: rewrittenMd,
-            renderedHtml: compiled.renderedHtml,
-            tocJson: JSON.stringify(compiled.toc),
-            featuresJson: JSON.stringify(compiled.features),
-            renderVersion: compiled.renderVersion,
-            renderMode: compiled.renderMode,
-            plainText: compiled.plainText,
-            sortOrder,
-            updatedAt: nowIso,
-          });
-          ftsPayload.push({
-            locale: trLocale,
-            title: tr.title || slug,
-            summary,
-            plainText: compiled.plainText,
-          });
-        }
-
-        const tagNames = Array.isArray(f.tags) ? f.tags.map(String).filter(Boolean) : [];
-        await syncTags(db, entryRow.id, tagNames);
-        await syncEntryFts(c.get("rawDb"), entryRow.id, status, ftsPayload);
-
-        if (typeof f.id === "number") {
-          feedIdToEntryId.set(f.id, entryRow.id);
-        }
-        stats.importedEntries += 1;
-      } catch (err) {
-        stats.errors.push(`feed #${i + 1}: ${err instanceof Error ? err.message : "import error"}`);
       }
     }
 
-    for (const fr of archive.friends) {
-      try {
-        const name = typeof fr.name === "string" ? fr.name.trim() : "";
-        const siteUrl = typeof fr.url === "string" ? fr.url.trim() : "";
-        const avatarUrl = rewriteImageUrls(
-          typeof fr.avatar === "string" ? fr.avatar.trim() : "",
-          urlRewriteMap,
-        );
-        if (!name || !siteUrl || !avatarUrl) {
+    if (includeFriends && archive.friends.length > 0) {
+      const existingFriendRows = await db.select({ siteUrl: friends.siteUrl }).from(friends);
+      const existingFriendUrls = new Set(
+        existingFriendRows.map((fr) => normalizeSiteUrl(fr.siteUrl)),
+      );
+
+      for (const fr of archive.friends) {
+        try {
+          const name = typeof fr.name === "string" ? fr.name.trim() : "";
+          const siteUrl = typeof fr.url === "string" ? fr.url.trim() : "";
+          const avatarUrl = rewriteImageUrls(
+            typeof fr.avatar === "string" ? fr.avatar.trim() : "",
+            urlRewriteMap,
+          );
+          if (!name || !siteUrl || !avatarUrl) {
+            stats.skipped += 1;
+            continue;
+          }
+          const normUrl = normalizeSiteUrl(siteUrl);
+          if (existingFriendUrls.has(normUrl)) {
+            stats.skipped += 1;
+            continue;
+          }
+          const friendStatus =
+            fr.status ?? (Number(fr.accepted ?? 1) === 1 ? "approved" : "pending");
+          await db.insert(friends).values({
+            name,
+            description: typeof fr.desc === "string" ? fr.desc : "",
+            avatarUrl,
+            siteUrl,
+            rssUrl: typeof fr.rssUrl === "string" ? fr.rssUrl : null,
+            status: friendStatus,
+            healthStatus: "unknown",
+            sortOrder: Number(fr.sortOrder ?? 0) || 0,
+          });
+          existingFriendUrls.add(normUrl);
+          stats.importedFriends += 1;
+        } catch {
           stats.skipped += 1;
-          continue;
         }
-        const friendStatus = fr.status ?? (Number(fr.accepted ?? 1) === 1 ? "approved" : "pending");
-        await db.insert(friends).values({
-          name,
-          description: typeof fr.desc === "string" ? fr.desc : "",
-          avatarUrl,
-          siteUrl,
-          rssUrl: typeof fr.rssUrl === "string" ? fr.rssUrl : null,
-          status: friendStatus,
-          healthStatus: "unknown",
-          sortOrder: Number(fr.sortOrder ?? 0) || 0,
-        });
-        stats.importedFriends += 1;
-      } catch {
-        stats.skipped += 1;
       }
     }
 
-    for (const m of archive.moments) {
-      try {
-        const rawContent = typeof m.content === "string" ? m.content.trim() : "";
-        if (!rawContent) {
-          stats.skipped += 1;
-          continue;
-        }
-        const rewrittenContent = rewriteImageUrls(rawContent, urlRewriteMap);
-        const compiled = renderMarkdownEdgeFallback(rewrittenContent);
-        const mediaUrls = Array.isArray(m.mediaUrls)
-          ? m.mediaUrls.map((u) => rewriteImageUrls(u, urlRewriteMap))
-          : [];
-        const translationsMap: Record<string, { contentMd: string; renderedHtml: string }> = {};
-        if (m.translations) {
-          for (const [loc, tr] of Object.entries(m.translations)) {
-            const md = rewriteImageUrls(tr.contentMd ?? "", urlRewriteMap);
-            if (md) {
-              translationsMap[loc] = {
-                contentMd: md,
-                renderedHtml: renderMarkdownEdgeFallback(md).renderedHtml,
-              };
+    if (includeMoments && archive.moments.length > 0) {
+      const existingMomentRows = await db
+        .select({ contentMd: moments.contentMd, createdAt: moments.createdAt })
+        .from(moments);
+      const existingMomentKeys = new Set(
+        existingMomentRows.map((m) => `${m.contentMd.trim()}\0${normalizeTs(m.createdAt)}`),
+      );
+      const existingMomentContents = new Set(existingMomentRows.map((m) => m.contentMd.trim()));
+
+      for (const m of archive.moments) {
+        try {
+          const rawContent = typeof m.content === "string" ? m.content.trim() : "";
+          if (!rawContent) {
+            stats.skipped += 1;
+            continue;
+          }
+          const rewrittenContent = rewriteImageUrls(rawContent, urlRewriteMap);
+          const createdAtIso = m.createdAt ? toIsoDate(m.createdAt) : null;
+          const momentKey = `${rewrittenContent.trim()}\0${normalizeTs(createdAtIso)}`;
+          if (
+            createdAtIso
+              ? existingMomentKeys.has(momentKey)
+              : existingMomentContents.has(rewrittenContent.trim())
+          ) {
+            stats.skipped += 1;
+            continue;
+          }
+
+          const compiled = renderMarkdownEdgeFallback(rewrittenContent);
+          const mediaUrls = Array.isArray(m.mediaUrls)
+            ? m.mediaUrls.map((u) => rewriteImageUrls(u, urlRewriteMap))
+            : [];
+          const translationsMap: Record<string, { contentMd: string; renderedHtml: string }> = {};
+          if (m.translations) {
+            for (const [loc, tr] of Object.entries(m.translations)) {
+              const md = rewriteImageUrls(tr.contentMd ?? "", urlRewriteMap);
+              if (md) {
+                translationsMap[loc] = {
+                  contentMd: md,
+                  renderedHtml: renderMarkdownEdgeFallback(md).renderedHtml,
+                };
+              }
             }
           }
+          await db.insert(moments).values({
+            authorId: user.id,
+            contentMd: rewrittenContent,
+            renderedHtml: compiled.renderedHtml,
+            mediaJson: JSON.stringify(mediaUrls),
+            translationsJson: JSON.stringify(translationsMap),
+            createdAt: createdAtIso ?? undefined,
+          });
+          existingMomentKeys.add(momentKey);
+          existingMomentContents.add(rewrittenContent.trim());
+          stats.importedMoments += 1;
+        } catch {
+          stats.skipped += 1;
         }
-        await db.insert(moments).values({
-          authorId: user.id,
-          contentMd: rewrittenContent,
-          renderedHtml: compiled.renderedHtml,
-          mediaJson: JSON.stringify(mediaUrls),
-          translationsJson: JSON.stringify(translationsMap),
-          createdAt: (m.createdAt ? toIsoDate(m.createdAt) : null) ?? undefined,
-        });
-        stats.importedMoments += 1;
-      } catch {
-        stats.skipped += 1;
       }
     }
 
-    for (const cm of archive.comments) {
-      try {
-        const targetEntryId = feedIdToEntryId.get(Number(cm.feedId));
-        const content = typeof cm.content === "string" ? cm.content.trim() : "";
-        if (!targetEntryId || !content) {
-          stats.skipped += 1;
-          continue;
+    if (includeComments && archive.comments.length > 0) {
+      const allUsers = await db
+        .select({ id: users.id, username: users.username, displayName: users.displayName })
+        .from(users);
+      const userByUsername = new Map(allUsers.map((u) => [u.username, u]));
+      const userDisplayById = new Map(allUsers.map((u) => [u.id, u.displayName]));
+
+      const targetEntryIds = [...new Set(feedIdToEntryId.values())];
+      const existingCommentsByKey = new Map<string, number>();
+      if (targetEntryIds.length > 0) {
+        const existingCommentRows = await db
+          .select({
+            id: comments.id,
+            entryId: comments.entryId,
+            userId: comments.userId,
+            guestName: comments.guestName,
+            content: comments.content,
+            createdAt: comments.createdAt,
+          })
+          .from(comments)
+          .where(inArray(comments.entryId, targetEntryIds));
+        for (const row of existingCommentRows) {
+          const tsKey = `${row.entryId}\0${row.content.trim()}\0${normalizeTs(row.createdAt)}`;
+          existingCommentsByKey.set(tsKey, row.id);
+          const authorName =
+            (row.userId ? userDisplayById.get(row.userId) : undefined) || row.guestName || "Guest";
+          const fallbackKey = `${row.entryId}\0${row.content.trim()}\0${authorName.trim().toLowerCase()}`;
+          if (!existingCommentsByKey.has(fallbackKey)) {
+            existingCommentsByKey.set(fallbackKey, row.id);
+          }
         }
-        const rawStatus = cm.status === "spam" ? "rejected" : cm.status;
-        const commentStatus: "pending" | "approved" | "rejected" =
-          rawStatus ?? (Number(cm.approved ?? 1) === 1 ? "approved" : "pending");
-        await db.insert(comments).values({
-          entryId: targetEntryId,
-          guestName: typeof cm.guestName === "string" && cm.guestName ? cm.guestName : "Guest",
-          guestEmail: typeof cm.guestEmail === "string" ? cm.guestEmail : "",
-          guestWebsite: typeof cm.guestWebsite === "string" ? cm.guestWebsite : "",
-          content,
-          status: commentStatus,
-          createdAt: (cm.createdAt ? toIsoDate(cm.createdAt) : null) ?? undefined,
-        });
-        stats.importedComments += 1;
-      } catch {
-        stats.skipped += 1;
+      }
+
+      const sortedComments = [...archive.comments].sort((a, b) => {
+        const aIsReply = a.parentId ? 1 : 0;
+        const bIsReply = b.parentId ? 1 : 0;
+        if (aIsReply !== bIsReply) return aIsReply - bIsReply;
+        return Number(a.id ?? 0) - Number(b.id ?? 0);
+      });
+
+      const oldCommentIdToNewId = new Map<number, number>();
+      const deferredParents: Array<{ newId: number; oldParentId: number }> = [];
+
+      for (const cm of sortedComments) {
+        try {
+          const targetEntryId = feedIdToEntryId.get(Number(cm.feedId));
+          const content = typeof cm.content === "string" ? cm.content.trim() : "";
+          if (!targetEntryId || !content) {
+            stats.skipped += 1;
+            continue;
+          }
+
+          const createdAtIso = cm.createdAt ? toIsoDate(cm.createdAt) : null;
+          const guestNameRaw =
+            typeof cm.guestName === "string" && cm.guestName.trim() ? cm.guestName.trim() : "Guest";
+          const tsKey = createdAtIso
+            ? `${targetEntryId}\0${content}\0${normalizeTs(createdAtIso)}`
+            : null;
+          const fallbackKey = `${targetEntryId}\0${content}\0${guestNameRaw.toLowerCase()}`;
+          const existingId =
+            (tsKey ? existingCommentsByKey.get(tsKey) : undefined) ??
+            existingCommentsByKey.get(fallbackKey);
+
+          if (existingId !== undefined) {
+            if (typeof cm.id === "number") {
+              oldCommentIdToNewId.set(cm.id, existingId);
+            }
+            stats.skipped += 1;
+            continue;
+          }
+
+          const matchedUser = cm.authorUsername ? userByUsername.get(cm.authorUsername) : undefined;
+          const oldParentId =
+            typeof cm.parentId === "number" && cm.parentId > 0 ? cm.parentId : null;
+          const resolvedParentId =
+            oldParentId !== null ? (oldCommentIdToNewId.get(oldParentId) ?? null) : null;
+
+          const rawStatus = cm.status === "spam" ? "rejected" : cm.status;
+          const commentStatus: "pending" | "approved" | "rejected" =
+            rawStatus ?? (Number(cm.approved ?? 1) === 1 ? "approved" : "pending");
+
+          const insertedRows = await db
+            .insert(comments)
+            .values({
+              entryId: targetEntryId,
+              userId: matchedUser?.id ?? null,
+              parentId: resolvedParentId,
+              guestName: matchedUser ? "" : guestNameRaw,
+              guestEmail: typeof cm.guestEmail === "string" ? cm.guestEmail : "",
+              guestWebsite: typeof cm.guestWebsite === "string" ? cm.guestWebsite : "",
+              content,
+              status: commentStatus,
+              createdAt: createdAtIso ?? undefined,
+            })
+            .returning({ id: comments.id });
+
+          const insertedId = insertedRows[0]?.id;
+          if (insertedId) {
+            if (typeof cm.id === "number") {
+              oldCommentIdToNewId.set(cm.id, insertedId);
+            }
+            if (oldParentId !== null && resolvedParentId === null) {
+              deferredParents.push({ newId: insertedId, oldParentId });
+            }
+            if (tsKey) existingCommentsByKey.set(tsKey, insertedId);
+            existingCommentsByKey.set(fallbackKey, insertedId);
+          }
+          stats.importedComments += 1;
+        } catch {
+          stats.skipped += 1;
+        }
+      }
+
+      for (const item of deferredParents) {
+        const resolvedParentId = oldCommentIdToNewId.get(item.oldParentId);
+        if (resolvedParentId && resolvedParentId !== item.newId) {
+          await db
+            .update(comments)
+            .set({ parentId: resolvedParentId })
+            .where(eq(comments.id, item.newId));
+        }
       }
     }
 
@@ -767,8 +989,8 @@ export function createImporterRoutes() {
 
   app.get("/export", async (c) => {
     const db = c.get("db");
-    const [entryRows, trRows, tagJoinRows, momentRows, commentRows, friendRows] = await Promise.all(
-      [
+    const [entryRows, trRows, tagJoinRows, momentRows, commentRows, friendRows, userRows] =
+      await Promise.all([
         db.select().from(entries).orderBy(asc(entries.id)),
         db
           .select()
@@ -781,8 +1003,11 @@ export function createImporterRoutes() {
         db.select().from(moments).orderBy(asc(moments.id)),
         db.select().from(comments).orderBy(asc(comments.id)),
         db.select().from(friends).orderBy(asc(friends.sortOrder), asc(friends.id)),
-      ],
-    );
+        db
+          .select({ id: users.id, username: users.username, displayName: users.displayName })
+          .from(users),
+      ]);
+    const userById = new Map(userRows.map((u) => [u.id, u]));
 
     const trByEntry = new Map<number, typeof trRows>();
     for (const tr of trRows) {
@@ -808,6 +1033,7 @@ export function createImporterRoutes() {
       }
       return {
         id: e.id,
+        type: e.type,
         alias: e.slug,
         slug: e.slug,
         title: primary?.title ?? e.slug,
@@ -884,18 +1110,22 @@ export function createImporterRoutes() {
       };
     });
 
-    const exportComments = commentRows.map((cm) => ({
-      id: cm.id,
-      feedId: cm.entryId,
-      parentId: cm.parentId,
-      content: cm.content,
-      guestName: cm.guestName,
-      guestEmail: cm.guestEmail,
-      guestWebsite: cm.guestWebsite,
-      approved: cm.status === "approved",
-      status: cm.status,
-      createdAt: cm.createdAt,
-    }));
+    const exportComments = commentRows.map((cm) => {
+      const commentAuthor = cm.userId ? userById.get(cm.userId) : undefined;
+      return {
+        id: cm.id,
+        feedId: cm.entryId,
+        parentId: cm.parentId,
+        authorUsername: commentAuthor?.username ?? null,
+        content: cm.content,
+        guestName: cm.guestName || commentAuthor?.displayName || "",
+        guestEmail: cm.guestEmail,
+        guestWebsite: cm.guestWebsite,
+        approved: cm.status === "approved",
+        status: cm.status,
+        createdAt: cm.createdAt,
+      };
+    });
 
     const images: RinArchiveImageEntry[] = [];
     const imageFiles = new Map<string, Uint8Array>();
@@ -905,14 +1135,15 @@ export function createImporterRoutes() {
         ? await db.select().from(mediaAssets).where(inArray(mediaAssets.url, urlList))
         : [];
     const mediaByUrl = new Map(mediaRows.map((m) => [m.url, m]));
+    const exportR2 = resolveR2Bucket(c.env);
 
     let imgIdx = 0;
     for (const url of urlList) {
       let bytes: Uint8Array | null = null;
       let mimeType = "image/png";
       const asset = mediaByUrl.get(url);
-      if (asset?.storageBackend === "r2" && c.env.MEDIA_BUCKET) {
-        const obj = await c.env.MEDIA_BUCKET.get(asset.key);
+      if (asset?.storageBackend === "r2" && exportR2) {
+        const obj = await exportR2.bucket.get(asset.key);
         if (obj) {
           bytes = new Uint8Array(await obj.arrayBuffer());
           mimeType = obj.httpMetadata?.contentType ?? asset.mimeType;

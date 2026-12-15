@@ -1,6 +1,12 @@
-import { type AiTranslateInput, type AiTranslateResponse, LOCALE_LABELS } from "@rin/contracts";
+import {
+  type AiTranslateInput,
+  type AiTranslateResponse,
+  LOCALE_LABELS,
+  type SupportedLocale,
+} from "@rin/contracts";
 import { readSetting, SETTING_KEYS } from "@rin/core";
 import type { RinDatabase } from "@rin/db";
+import { translateServerError } from "@rin/i18n/errors";
 import type { StoredAiConfig } from "./routes/admin-settings.ts";
 
 function stripJsonCodeFence(raw: string): string {
@@ -12,6 +18,7 @@ function stripJsonCodeFence(raw: string): string {
 export async function translateWithAi(
   db: RinDatabase,
   input: AiTranslateInput,
+  uiLocale: SupportedLocale = "en",
 ): Promise<AiTranslateResponse> {
   const aiConfig = await readSetting<StoredAiConfig>(db, SETTING_KEYS.AI_CONFIG, {
     apiUrl: "https://api.openai.com/v1",
@@ -21,7 +28,7 @@ export async function translateWithAi(
   });
 
   if (!aiConfig.apiKey || !aiConfig.apiUrl) {
-    return { ok: false, reason: "AI API key or URL is not configured" };
+    return { ok: false, reason: translateServerError(uiLocale, "ai.notConfigured") };
   }
 
   const sourceName = LOCALE_LABELS[input.sourceLocale];
@@ -105,7 +112,10 @@ export async function translateWithAi(
     });
 
     if (!response.ok) {
-      return { ok: false, reason: `AI provider returned HTTP ${response.status}` };
+      return {
+        ok: false,
+        reason: translateServerError(uiLocale, "ai.providerHttpError", { status: response.status }),
+      };
     }
 
     const json = (await response.json()) as {
@@ -113,21 +123,21 @@ export async function translateWithAi(
     };
     const rawContent = json.choices?.[0]?.message?.content?.trim();
     if (!rawContent) {
-      return { ok: false, reason: "AI response did not contain translated content" };
+      return { ok: false, reason: translateServerError(uiLocale, "ai.emptyTranslation") };
     }
 
     if (isBlockMode) {
       try {
         const parsed = JSON.parse(stripJsonCodeFence(rawContent)) as { blocks?: unknown };
         if (!Array.isArray(parsed.blocks) || parsed.blocks.length !== input.blocks!.length) {
-          return { ok: false, reason: "AI block translation length mismatch" };
+          return { ok: false, reason: translateServerError(uiLocale, "ai.blockLengthMismatch") };
         }
         const blocks = parsed.blocks.map((item, idx) =>
           typeof item === "string" && item.trim() ? item : (input.blocks![idx] ?? ""),
         );
         return { ok: true, blocks };
       } catch {
-        return { ok: false, reason: "Failed to parse JSON block translation response" };
+        return { ok: false, reason: translateServerError(uiLocale, "ai.parseBlockFailed") };
       }
     }
 
@@ -154,9 +164,13 @@ export async function translateWithAi(
         contentMd,
       };
     } catch {
-      return { ok: false, reason: "Failed to parse JSON translation response from AI provider" };
+      return { ok: false, reason: translateServerError(uiLocale, "ai.parseResponseFailed") };
     }
   } catch (err) {
-    return { ok: false, reason: err instanceof Error ? err.message : "AI translation failed" };
+    return {
+      ok: false,
+      reason:
+        err instanceof Error ? err.message : translateServerError(uiLocale, "ai.translateFailed"),
+    };
   }
 }

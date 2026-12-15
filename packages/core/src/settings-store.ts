@@ -58,6 +58,25 @@ export interface SiteSettingBatchEntry {
   isPublic: boolean;
 }
 
+export function prepareCacheEpochBumpStatement(
+  d1: D1Database,
+  nowIso = new Date().toISOString(),
+): D1PreparedStatement {
+  const epochSql =
+    "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, '2', 1, ?) " +
+    "ON CONFLICT(key) DO UPDATE SET value_json = CAST(COALESCE(CAST(site_settings.value_json AS INTEGER), 1) + 1 AS TEXT), is_public = 1, updated_at = excluded.updated_at " +
+    "RETURNING value_json";
+  return d1.prepare(epochSql).bind(SETTING_KEYS.CACHE_EPOCH, nowIso);
+}
+
+export function parseCacheEpochFromBatchResult(
+  result: D1Result<{ value_json?: string }> | undefined,
+): number {
+  const firstRow = result?.results?.[0];
+  const parsed = firstRow?.value_json ? Number.parseInt(firstRow.value_json, 10) : Number.NaN;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 2;
+}
+
 export async function upsertSiteSettingsWithEpochBump(
   d1: D1Database,
   entries: ReadonlyArray<SiteSettingBatchEntry>,
@@ -73,15 +92,8 @@ export async function upsertSiteSettingsWithEpochBump(
       .bind(entry.key, JSON.stringify(entry.value), entry.isPublic ? 1 : 0, nowIso),
   );
 
-  const epochSql =
-    "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, '2', 1, ?) " +
-    "ON CONFLICT(key) DO UPDATE SET value_json = CAST(COALESCE(CAST(site_settings.value_json AS INTEGER), 1) + 1 AS TEXT), is_public = 1, updated_at = excluded.updated_at " +
-    "RETURNING value_json";
-
-  stmts.push(d1.prepare(epochSql).bind(SETTING_KEYS.CACHE_EPOCH, nowIso));
+  stmts.push(prepareCacheEpochBumpStatement(d1, nowIso));
 
   const results = await d1.batch<{ value_json?: string }>(stmts);
-  const lastRow = results[results.length - 1]?.results?.[0];
-  const parsed = lastRow?.value_json ? Number.parseInt(lastRow.value_json, 10) : Number.NaN;
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 2;
+  return parseCacheEpochFromBatchResult(results[results.length - 1]);
 }

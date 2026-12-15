@@ -2,12 +2,15 @@
 import type { FriendDTO, FriendStatus } from "@rin/contracts";
 import { renderMarkdownEdgeFallback } from "@rin/markdown/edge";
 import {
+  confirmDialog,
   RinAvatarUpload,
   RinBadge,
   RinButton,
   RinCard,
   RinColumn,
   RinDialog,
+  RinDropdownMenu,
+  type RinDropdownMenuItem,
   RinEmptyState,
   RinGrid,
   RinInput,
@@ -15,18 +18,40 @@ import {
   RinTextarea,
   toast,
 } from "@rin/ui";
-import { Activity, Check, FileText, Plus, Trash2, X } from "lucide-vue-next";
-import { computed, onMounted, ref } from "vue";
+import { Activity, Check, ExternalLink, FileText, Plus, Trash2, X } from "lucide-vue-next";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { useRoute } from "vue-router";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
 import { useAvatarUpload } from "../lib/avatar-upload.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 
 const { t } = useAdminI18n();
+const route = useRoute();
 const { uploadAvatar, avatarLabels } = useAvatarUpload();
+
+const highlightedId = computed(() => {
+  const raw = route.query.highlight;
+  const parsed = typeof raw === "string" ? Number.parseInt(raw, 10) : Number.NaN;
+  return Number.isFinite(parsed) ? parsed : null;
+});
+
+watch(
+  [highlightedId, () => items.value.length],
+  async ([id]) => {
+    if (!id) return;
+    await nextTick();
+    document
+      .getElementById(`friend-${id}`)
+      ?.scrollIntoView({ behavior: "smooth", block: "center" });
+  },
+  { immediate: true },
+);
 
 const items = ref<FriendDTO[]>([]);
 const loading = ref(true);
+const hasLoaded = ref(false);
 const checking = ref(false);
+const creating = ref(false);
 const dialogOpen = ref(false);
 
 const name = ref("");
@@ -64,15 +89,27 @@ function healthLabel(health: FriendDTO["healthStatus"]): string {
   }
 }
 
-async function load() {
+const cachedFriends = apiClient.peekAdminFriends();
+const cachedSettings = apiClient.peekAdminSettings();
+if (cachedFriends) {
+  items.value = cachedFriends.items;
+  loading.value = false;
+  hasLoaded.value = true;
+}
+if (cachedSettings) {
+  noticeMd.value = cachedSettings.friends.noticeMd ?? "";
+}
+
+async function load(force = false) {
   loading.value = true;
   try {
     const [friendsRes, settingsRes] = await Promise.all([
-      apiClient.listAdminFriends(),
+      apiClient.listAdminFriends(force),
       apiClient.getAdminSettings(),
     ]);
     items.value = friendsRes.items;
     noticeMd.value = settingsRes.friends.noticeMd ?? "";
+    hasLoaded.value = true;
   } catch (err) {
     toast.error(err instanceof ApiClientError ? err.message : t("adminFriends.loadFailed"));
   } finally {
@@ -80,9 +117,11 @@ async function load() {
   }
 }
 
-onMounted(load);
+onMounted(() => load());
 
 async function create() {
+  if (creating.value) return;
+  creating.value = true;
   try {
     await apiClient.createFriend({
       name: name.value.trim(),
@@ -100,6 +139,8 @@ async function create() {
     await load();
   } catch (err) {
     toast.error(err instanceof ApiClientError ? err.message : t("adminFriends.createFailed"));
+  } finally {
+    creating.value = false;
   }
 }
 
@@ -121,20 +162,105 @@ async function saveNotice() {
 }
 
 async function setStatus(id: number, status: FriendStatus) {
-  await apiClient.updateFriend(id, { status });
-  await load();
+  const idx = items.value.findIndex((item) => item.id === id);
+  if (idx === -1) return;
+  const prev = items.value[idx];
+  if (!prev) return;
+  items.value[idx] = { ...prev, status };
+
+  try {
+    await apiClient.updateFriend(id, { status });
+  } catch (err) {
+    const currentIdx = items.value.findIndex((item) => item.id === id);
+    if (currentIdx !== -1) {
+      items.value[currentIdx] = prev;
+    }
+    toast.error(err instanceof ApiClientError ? err.message : t("common.error"));
+  }
 }
 
 async function remove(id: number) {
-  await apiClient.deleteFriend(id);
-  await load();
+  const idx = items.value.findIndex((item) => item.id === id);
+  if (idx === -1) return;
+  const removed = items.value[idx];
+  if (!removed) return;
+  items.value.splice(idx, 1);
+
+  try {
+    await apiClient.deleteFriend(id);
+  } catch (err) {
+    if (!items.value.some((item) => item.id === removed.id)) {
+      items.value.splice(Math.min(idx, items.value.length), 0, removed);
+    }
+    toast.error(err instanceof ApiClientError ? err.message : t("common.error"));
+  }
+}
+
+async function confirmReject(f: FriendDTO) {
+  const ok = await confirmDialog({
+    title: t("adminConfirm.rejectFriendTitle"),
+    description: t("adminConfirm.rejectFriendDesc", { name: f.name }),
+    confirmLabel: t("adminComments.reject"),
+    cancelLabel: t("common.cancel"),
+    tone: "danger",
+  });
+  if (ok) {
+    await setStatus(f.id, "rejected");
+  }
+}
+
+async function confirmRemove(f: FriendDTO) {
+  const ok = await confirmDialog({
+    title: t("adminConfirm.deleteFriendTitle"),
+    description: t("adminConfirm.deleteFriendDesc", { name: f.name }),
+    confirmLabel: t("common.delete"),
+    cancelLabel: t("common.cancel"),
+    tone: "danger",
+  });
+  if (ok) {
+    await remove(f.id);
+  }
+}
+
+function getFriendMenuItems(f: FriendDTO): RinDropdownMenuItem[] {
+  const menu: RinDropdownMenuItem[] = [
+    {
+      id: "open",
+      label: t("common.openInNewTab"),
+      icon: ExternalLink,
+      onSelect: () => {
+        window.open(f.siteUrl, "_blank", "noopener,noreferrer");
+      },
+    },
+  ];
+  if (f.status !== "rejected") {
+    menu.push({
+      id: "reject",
+      label: t("adminComments.reject"),
+      icon: X,
+      tone: "danger",
+      onSelect: () => {
+        void confirmReject(f);
+      },
+    });
+  }
+  menu.push({
+    id: "delete",
+    label: t("common.delete"),
+    icon: Trash2,
+    tone: "danger",
+    onSelect: () => {
+      void confirmRemove(f);
+    },
+  });
+  return menu;
 }
 
 async function checkAllHealth() {
   checking.value = true;
   try {
     await apiClient.checkFriendsHealth();
-    await load();
+    await load(true);
   } finally {
     checking.value = false;
   }
@@ -204,10 +330,10 @@ async function checkAllHealth() {
           />
           <RinInput v-model="description" :label="t('adminFriends.description')" />
           <RinRow :gap="2" justify="end">
-            <RinButton type="button" variant="secondary" size="sm" @click="dialogOpen = false">
+            <RinButton type="button" variant="secondary" size="sm" :disabled="creating" @click="dialogOpen = false">
               {{ t("common.cancel") }}
             </RinButton>
-            <RinButton type="submit" size="sm">
+            <RinButton type="submit" size="sm" :disabled="creating">
               <Plus :size="14" />
               <span>{{ t("adminFriends.addButton") }}</span>
             </RinButton>
@@ -216,11 +342,19 @@ async function checkAllHealth() {
       </form>
     </RinDialog>
 
-    <div v-if="loading" class="admin-loading">{{ t("common.loading") }}</div>
+    <div v-if="loading && !hasLoaded" class="admin-loading">{{ t("common.loading") }}</div>
     <RinEmptyState v-else-if="items.length === 0" :title="t('adminFriends.empty')" />
 
-    <RinGrid v-else :cols="2" :gap="3">
-      <RinCard v-for="f in items" :key="f.id" variant="elevated" padding="md">
+    <RinGrid v-else :cols="2" :gap="3" :class="{ 'admin-list-refreshing': loading }">
+      <TransitionGroup name="admin-list">
+        <RinCard
+          v-for="f in items"
+          :id="`friend-${f.id}`"
+          :key="f.id"
+          variant="elevated"
+          padding="md"
+          :class="{ 'admin-card-highlighted': highlightedId === f.id }"
+        >
         <RinRow :gap="3" align="start">
           <span class="rin-avatar" data-size="lg">
             <img :src="f.avatarUrl" :alt="f.name" />
@@ -243,15 +377,11 @@ async function checkAllHealth() {
             <RinButton v-if="f.status !== 'approved'" size="sm" variant="ghost" :title="t('adminComments.approve')" @click="setStatus(f.id, 'approved')">
               <Check :size="14" class="rin-text" data-tone="success" />
             </RinButton>
-            <RinButton v-if="f.status !== 'rejected'" size="sm" variant="ghost" :title="t('adminComments.reject')" @click="setStatus(f.id, 'rejected')">
-              <X :size="14" class="rin-text" data-tone="muted" />
-            </RinButton>
-            <RinButton size="sm" variant="ghost" :title="t('common.delete')" @click="remove(f.id)">
-              <Trash2 :size="14" class="rin-text" data-tone="danger" />
-            </RinButton>
+            <RinDropdownMenu :items="getFriendMenuItems(f)" :aria-label="t('common.moreActions')" />
           </RinRow>
         </RinRow>
-      </RinCard>
+        </RinCard>
+      </TransitionGroup>
     </RinGrid>
   </RinColumn>
 </template>

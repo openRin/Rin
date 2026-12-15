@@ -5,6 +5,7 @@ import { RinBadge, RinCard, RinColumn, RinGrid, RinRow } from "@rin/ui";
 import { computed, onMounted, ref } from "vue";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
+import { isModuleEnabled } from "../lib/modules.ts";
 import { sessionState } from "../lib/session.ts";
 
 const { t } = useAdminI18n();
@@ -27,6 +28,17 @@ function getModuleLabel(id: string): string {
   return translated !== key ? translated : id;
 }
 
+const cachedHealth = apiClient.peekHealth();
+const cachedBootstrap = apiClient.peekSiteBootstrap();
+const cachedOverview = apiClient.peekAnalyticsOverview();
+
+if (cachedHealth) health.value = cachedHealth;
+if (cachedBootstrap) bootstrap.value = cachedBootstrap;
+if (cachedOverview) overview.value = cachedOverview;
+if (cachedHealth && cachedBootstrap) {
+  loading.value = false;
+}
+
 onMounted(async () => {
   try {
     const [healthRes, siteRes] = await Promise.all([
@@ -36,12 +48,14 @@ onMounted(async () => {
     health.value = healthRes;
     bootstrap.value = siteRes;
 
-    if (sessionState.user?.role === "admin") {
+    if (sessionState.user?.role === "admin" && isModuleEnabled("analytics")) {
       try {
         overview.value = await apiClient.getAnalyticsOverview();
       } catch {
         overview.value = null;
       }
+    } else {
+      overview.value = null;
     }
   } finally {
     loading.value = false;
@@ -55,7 +69,7 @@ onMounted(async () => {
   </div>
 
   <RinColumn v-else :gap="6">
-    <RinGrid v-if="overview" :cols="4" :gap="4">
+    <RinGrid v-if="overview && isModuleEnabled('analytics')" :cols="4" :gap="4">
       <RinCard variant="elevated" padding="md">
         <span class="rin-text" data-size="xs" data-tone="muted">{{ t("adminDashboard.totalPv") }}</span>
         <div class="admin-stat-value">{{ overview.totalPv }}</div>

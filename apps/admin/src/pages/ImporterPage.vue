@@ -3,6 +3,7 @@ import type { ImportResultDTO, SupportedLocale } from "@rin/contracts";
 import {
   RinButton,
   RinCard,
+  RinCheckbox,
   RinColumn,
   RinFileUpload,
   RinRow,
@@ -26,6 +27,10 @@ const mdText = ref("");
 const mdFiles = ref<Array<{ filename: string; content: string }>>([]);
 const wpXml = ref("");
 const archiveFile = ref<File | null>(null);
+const includeEntries = ref(true);
+const includeMoments = ref(true);
+const includeFriends = ref(true);
+const includeComments = ref(true);
 
 const acceptAttr = computed(() => {
   if (activeTab.value === "markdown") return ".md,.markdown,.txt";
@@ -89,7 +94,20 @@ async function runImport() {
       if (!archiveFile.value) {
         throw new Error(t("adminImporter.archiveMissing"));
       }
-      result.value = await apiClient.importRinArchive(archiveFile.value, locale.value);
+      if (
+        !includeEntries.value &&
+        !includeMoments.value &&
+        !includeFriends.value &&
+        !includeComments.value
+      ) {
+        throw new Error(t("adminImporter.selectAtLeastOne"));
+      }
+      result.value = await apiClient.importRinArchive(archiveFile.value, locale.value, {
+        includeEntries: includeEntries.value,
+        includeMoments: includeMoments.value,
+        includeFriends: includeFriends.value,
+        includeComments: includeComments.value,
+      });
     }
     toast.success(t("adminImporter.completed"));
   } catch (err) {
@@ -177,6 +195,36 @@ async function runImport() {
           :placeholder="t('adminImporter.wpPlaceholder')"
           class="admin-mono-textarea"
         />
+
+        <RinColumn v-else :gap="2">
+          <span class="rin-field-label">{{ t("adminImporter.selectScopes") }}</span>
+          <RinRow :gap="5" wrap>
+            <RinCheckbox
+              id="imp-entries"
+              v-model="includeEntries"
+              :label="t('adminImporter.scopeEntries')"
+              :disabled="importing"
+            />
+            <RinCheckbox
+              id="imp-moments"
+              v-model="includeMoments"
+              :label="t('adminImporter.scopeMoments')"
+              :disabled="importing"
+            />
+            <RinCheckbox
+              id="imp-friends"
+              v-model="includeFriends"
+              :label="t('adminImporter.scopeFriends')"
+              :disabled="importing"
+            />
+            <RinCheckbox
+              id="imp-comments"
+              v-model="includeComments"
+              :label="t('adminImporter.scopeComments')"
+              :disabled="importing"
+            />
+          </RinRow>
+        </RinColumn>
 
         <RinCard v-if="result" variant="flat" padding="sm">
           <RinColumn :gap="1" class="rin-text" data-size="xs">

@@ -16,9 +16,11 @@ const props = withDefaults(
     title: string;
     description?: string;
     size?: "sm" | "md" | "lg";
+    topLayer?: boolean;
   }>(),
   {
     size: "md",
+    topLayer: false,
   },
 );
 
@@ -30,8 +32,15 @@ const emit = defineEmits<{
 <template>
   <DialogRoot :open="props.open" @update:open="emit('update:open', $event)">
     <DialogPortal>
-      <DialogOverlay class="rin-dialog-overlay" />
-      <DialogContent class="rin-dialog-content" :data-size="props.size">
+      <DialogOverlay
+        class="rin-dialog-overlay"
+        :data-top-layer="props.topLayer ? 'true' : undefined"
+      />
+      <DialogContent
+        class="rin-dialog-content"
+        :data-size="props.size"
+        :data-top-layer="props.topLayer ? 'true' : undefined"
+      >
         <div class="rin-dialog-header">
           <div class="rin-dialog-heading">
             <DialogTitle class="rin-dialog-title">{{ props.title }}</DialogTitle>

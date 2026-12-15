@@ -1,21 +1,35 @@
 <script setup lang="ts">
 import { type AdminEntryListItemDTO, type EntryType, LOCALE_LABELS } from "@rin/contracts";
 import { RENDER_VERSION } from "@rin/markdown/browser";
-import { RinBadge, RinButton, RinCard, RinColumn, RinEmptyState, RinRow, toast } from "@rin/ui";
-import { FilePlus2, Pencil, RefreshCw, Trash2 } from "lucide-vue-next";
+import {
+  confirmDialog,
+  RinBadge,
+  RinButton,
+  RinCard,
+  RinColumn,
+  RinDropdownMenu,
+  type RinDropdownMenuItem,
+  RinEmptyState,
+  RinRow,
+  toast,
+} from "@rin/ui";
+import { ExternalLink, FilePlus2, Pencil, RefreshCw, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
-import { RouterLink, useRoute } from "vue-router";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { compileMarkdownInBrowser } from "../lib/markdown-renderer.ts";
 
 const route = useRoute();
+const router = useRouter();
 const { t } = useAdminI18n();
 const entryType = computed<EntryType>(() => (route.meta.entryType === "page" ? "page" : "post"));
 
 const items = ref<AdminEntryListItemDTO[]>([]);
 const loading = ref(true);
+const hasLoaded = ref(false);
 const rerendering = ref(false);
+let loadSeq = 0;
 
 function statusLabel(status: string): string {
   switch (status) {
@@ -28,24 +42,106 @@ function statusLabel(status: string): string {
   }
 }
 
+const cachedEntries = apiClient.peekAdminEntries(entryType.value);
+if (cachedEntries) {
+  items.value = cachedEntries.items;
+  loading.value = false;
+  hasLoaded.value = true;
+}
+
 async function loadEntries() {
+  const seq = ++loadSeq;
   loading.value = true;
   try {
     const listRes = await apiClient.listAdminEntries(entryType.value);
+    if (seq !== loadSeq) return;
     items.value = listRes.items;
+    hasLoaded.value = true;
   } catch (err) {
+    if (seq !== loadSeq) return;
     toast.error(err instanceof ApiClientError ? err.message : t("adminEntries.loadFailed"));
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) {
+      loading.value = false;
+    }
   }
 }
 
 onMounted(loadEntries);
-watch(entryType, loadEntries);
+watch(entryType, (nextType) => {
+  const cached = apiClient.peekAdminEntries(nextType);
+  if (cached) {
+    items.value = cached.items;
+    hasLoaded.value = true;
+  } else {
+    hasLoaded.value = false;
+    items.value = [];
+  }
+  loadEntries();
+});
 
 async function handleDelete(id: number) {
-  await apiClient.deleteEntry(id);
-  await loadEntries();
+  const idx = items.value.findIndex((item) => item.id === id);
+  if (idx === -1) return;
+  const removed = items.value[idx];
+  if (!removed) return;
+  items.value.splice(idx, 1);
+
+  try {
+    await apiClient.deleteEntry(id);
+  } catch (err) {
+    if (!items.value.some((item) => item.id === removed.id)) {
+      items.value.splice(Math.min(idx, items.value.length), 0, removed);
+    }
+    toast.error(err instanceof ApiClientError ? err.message : t("common.error"));
+  }
+}
+
+async function confirmDelete(item: AdminEntryListItemDTO) {
+  const title = item.translations[0]?.title || item.slug;
+  const ok = await confirmDialog({
+    title: t("adminConfirm.deleteEntryTitle"),
+    description: t("adminConfirm.deleteEntryDesc", { title }),
+    confirmLabel: t("common.delete"),
+    cancelLabel: t("common.cancel"),
+    tone: "danger",
+  });
+  if (ok) {
+    await handleDelete(item.id);
+  }
+}
+
+function getEntryMenuItems(item: AdminEntryListItemDTO): RinDropdownMenuItem[] {
+  const menu: RinDropdownMenuItem[] = [];
+  if (item.status === "published") {
+    const publicPath = `/${item.type === "post" ? "post/" : ""}${item.slug}`;
+    menu.push({
+      id: "open",
+      label: t("common.openInNewTab"),
+      icon: ExternalLink,
+      onSelect: () => {
+        window.open(publicPath, "_blank", "noopener,noreferrer");
+      },
+    });
+  }
+  menu.push({
+    id: "edit",
+    label: t("common.edit"),
+    icon: Pencil,
+    onSelect: () => {
+      void router.push(`/entries/${item.id}`);
+    },
+  });
+  menu.push({
+    id: "delete",
+    label: t("common.delete"),
+    icon: Trash2,
+    tone: "danger",
+    onSelect: () => {
+      void confirmDelete(item);
+    },
+  });
+  return menu;
 }
 
 async function handleBatchRerender() {
@@ -96,12 +192,12 @@ async function handleBatchRerender() {
       </RouterLink>
     </RinRow>
 
-    <div v-if="loading" class="admin-loading">{{ t("common.loading") }}</div>
+    <div v-if="loading && !hasLoaded" class="admin-loading">{{ t("common.loading") }}</div>
     <RinEmptyState
       v-else-if="items.length === 0"
       :title="entryType === 'page' ? t('adminEntries.emptyPages') : t('adminEntries.emptyPosts')"
     />
-    <RinCard v-else variant="elevated" padding="none">
+    <RinCard v-else variant="elevated" padding="none" :class="{ 'admin-list-refreshing': loading }">
       <div class="admin-divider-list">
         <div
           v-for="item in items"
@@ -140,9 +236,7 @@ async function handleBatchRerender() {
                 <Pencil :size="15" />
               </RinButton>
             </RouterLink>
-            <RinButton variant="ghost" size="sm" :title="t('common.delete')" @click="handleDelete(item.id)">
-              <Trash2 :size="15" class="rin-text" data-tone="danger" />
-            </RinButton>
+            <RinDropdownMenu :items="getEntryMenuItems(item)" :aria-label="t('common.moreActions')" />
           </RinRow>
         </div>
       </div>

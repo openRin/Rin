@@ -244,5 +244,25 @@ describe("@rin/theme-classic settings and palette", () => {
     expect(searchHtml).toContain('<h1 class="sr-only">Search</h1>');
     expect(searchHtml).not.toContain("classic-page-header");
     expect(searchHtml).toContain('data-slot="search-island"');
+
+    const faviconSite = {
+      ...site,
+      siteFavicon: "https://cdn.example/icon.webp",
+      footerHtml: '<p><a href="/icp">ICP 123456</a></p>',
+    };
+    const faviconHtml = await renderHtmlDocument(
+      themeClassic.pages.Home({
+        model: { site: faviconSite, entries: [], total: 0, page: 1, pageSize: 10 },
+        slots: {},
+        render: { origin: "https://rin.example", pathname: "/" },
+      }),
+    );
+    expect(faviconHtml).toContain('<link rel="icon" href="https://cdn.example/icon.webp"/>');
+    // Footer row must be a <div> (not <p>) so HTML5 does not auto-close <p> before <details>.
+    expect(faviconHtml).toMatch(/<footer class="classic-footer[^>]*"><div class="rin-row"/);
+    expect(faviconHtml).not.toMatch(/<footer class="classic-footer[^>]*"><p class="rin-row"/);
+    expect(faviconHtml).toContain(
+      '<div class="classic-footer-custom"><p><a href="/icp">ICP 123456</a></p></div>',
+    );
   });
 });

@@ -90,10 +90,12 @@ export interface FriendDTO {
   createdAt: string;
 }
 
+const FriendAvatarUrlSchema = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(512));
+
 export const ApplyFriendSchema = v.object({
   name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80)),
   description: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(240)), ""),
-  avatarUrl: v.pipe(v.string(), v.trim(), v.url()),
+  avatarUrl: FriendAvatarUrlSchema,
   siteUrl: v.pipe(v.string(), v.trim(), v.url()),
   rssUrl: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.url())), null),
   turnstileToken: v.optional(v.pipe(v.string(), v.trim()), ""),
@@ -102,7 +104,7 @@ export const ApplyFriendSchema = v.object({
 export const AdminFriendSchema = v.object({
   name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80)),
   description: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(240)), ""),
-  avatarUrl: v.pipe(v.string(), v.trim(), v.url()),
+  avatarUrl: FriendAvatarUrlSchema,
   siteUrl: v.pipe(v.string(), v.trim(), v.url()),
   rssUrl: v.optional(v.nullable(v.string()), null),
   status: v.optional(v.picklist(FRIEND_STATUSES), "approved"),
@@ -112,7 +114,7 @@ export const AdminFriendSchema = v.object({
 export const UpdateFriendSchema = v.object({
   name: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80))),
   description: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(240))),
-  avatarUrl: v.optional(v.pipe(v.string(), v.trim(), v.url())),
+  avatarUrl: v.optional(FriendAvatarUrlSchema),
   siteUrl: v.optional(v.pipe(v.string(), v.trim(), v.url())),
   rssUrl: v.optional(v.nullable(v.string())),
   status: v.optional(v.picklist(FRIEND_STATUSES)),

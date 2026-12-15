@@ -1,4 +1,5 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { AppError } from "./errors.ts";
 
 export interface RinArchiveManifest {
   version: "rin-export-v1";
@@ -16,6 +17,7 @@ export interface RinArchiveTranslation {
 
 export interface RinArchiveFeed {
   id: number;
+  type?: "post" | "page";
   alias?: string | null;
   slug?: string | null;
   title?: string | null;
@@ -47,6 +49,7 @@ export interface RinArchiveComment {
   id?: number;
   feedId: number;
   parentId?: number | null;
+  authorUsername?: string | null;
   content: string;
   guestName?: string | null;
   guestEmail?: string | null;
@@ -136,7 +139,7 @@ export function parseRinArchiveZip(bytes: Uint8Array): RinArchiveData {
   const entries = unzipSync(bytes);
   const manifest = parseJsonEntry<RinArchiveManifest | null>(entries, "manifest.json", null);
   if (!manifest || manifest.version !== "rin-export-v1") {
-    throw new Error("Invalid Rin backup archive: missing or unsupported manifest.json");
+    throw new AppError("VALIDATION_ERROR", 400, "importer.invalidManifest");
   }
   const feeds = parseJsonEntry<RinArchiveFeed[]>(entries, "feeds.json", []);
   const moments = parseJsonEntry<RinArchiveMoment[]>(entries, "moments.json", []);

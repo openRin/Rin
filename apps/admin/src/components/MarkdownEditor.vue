@@ -16,6 +16,8 @@ import {
   ImagePlus,
   Italic,
   Link2,
+  Maximize2,
+  Minimize2,
   Pencil,
 } from "lucide-vue-next";
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
@@ -35,9 +37,22 @@ const emit = defineEmits<{
 const { t } = useAdminI18n();
 
 const editorHost = ref<HTMLElement | null>(null);
-const viewMode = ref<"split" | "edit" | "preview">("split");
+const viewMode = ref<"split" | "edit" | "preview">(
+  typeof window !== "undefined" && window.innerWidth < 768 ? "edit" : "split",
+);
 const previewHtml = ref("");
 const rendering = ref(false);
+const isFullscreen = ref(false);
+
+function toggleFullscreen() {
+  isFullscreen.value = !isFullscreen.value;
+}
+
+function handleEscapeKey(ev: KeyboardEvent) {
+  if (ev.key === "Escape" && isFullscreen.value) {
+    isFullscreen.value = false;
+  }
+}
 
 let cmView: EditorView | null = null;
 let renderTimer: ReturnType<typeof setTimeout> | null = null;
@@ -128,7 +143,7 @@ onMounted(() => {
       },
     }),
     EditorView.theme({
-      "&": { height: "540px", fontSize: "14px" },
+      "&": { height: "100%", fontSize: "14px" },
       "&.cm-focused": { outline: "none" },
       ".cm-scroller": {
         overflow: "auto",
@@ -150,6 +165,7 @@ onMounted(() => {
     parent: editorHost.value,
   });
 
+  window.addEventListener("keydown", handleEscapeKey);
   void triggerPreview(props.modelValue);
 });
 
@@ -168,15 +184,16 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  window.removeEventListener("keydown", handleEscapeKey);
   if (renderTimer) clearTimeout(renderTimer);
   cmView?.destroy();
 });
 </script>
 
 <template>
-  <div class="admin-editor-box">
+  <div class="admin-editor-box" :data-fullscreen="isFullscreen ? 'true' : undefined">
     <RinRow :gap="2" align="center" justify="between" wrap class="admin-editor-toolbar">
-      <RinRow :gap="1" align="center">
+      <RinRow :gap="1" align="center" wrap>
         <RinButton variant="ghost" size="sm" :title="t('adminEditor.heading')" @click="insertSnippet('## ', '')">
           <Heading2 :size="15" />
         </RinButton>
@@ -199,7 +216,7 @@ onBeforeUnmount(() => {
         </RinFileUpload>
       </RinRow>
 
-      <RinRow :gap="1" align="center">
+      <RinRow :gap="1" align="center" wrap>
         <span v-if="rendering" class="rin-text" data-size="xs" data-tone="muted" style="margin-right: 0.5rem;">
           {{ t("adminEditor.rendering") }}
         </span>
@@ -212,11 +229,20 @@ onBeforeUnmount(() => {
         <RinButton :variant="viewMode === 'preview' ? 'secondary' : 'ghost'" size="sm" :title="t('adminEditor.modePreview')" @click="viewMode = 'preview'">
           <Eye :size="14" />
         </RinButton>
+        <RinButton
+          variant="ghost"
+          size="sm"
+          :title="isFullscreen ? t('adminEditor.exitFullscreen') : t('adminEditor.fullscreen')"
+          @click="toggleFullscreen"
+        >
+          <Minimize2 v-if="isFullscreen" :size="14" />
+          <Maximize2 v-else :size="14" />
+        </RinButton>
       </RinRow>
     </RinRow>
 
     <div class="admin-editor-split" :data-split="viewMode === 'split' ? 'true' : undefined">
-      <div v-show="viewMode !== 'preview'" ref="editorHost" style="min-width: 0;" />
+      <div v-show="viewMode !== 'preview'" ref="editorHost" class="admin-editor-cm-host" />
       <div
         v-show="viewMode !== 'edit'"
         class="admin-editor-preview rin-prose"

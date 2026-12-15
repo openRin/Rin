@@ -366,10 +366,16 @@
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
+  white-space: nowrap;
+  flex-shrink: 0;
   border-radius: var(--rin-radius-md);
   border: 1px solid transparent;
   font-weight: 500;
   cursor: pointer;
+
+  > svg {
+    flex-shrink: 0;
+  }
   transition:
     background-color var(--rin-motion-fast),
     border-color var(--rin-motion-fast),

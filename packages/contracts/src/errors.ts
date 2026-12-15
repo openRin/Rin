@@ -12,6 +12,8 @@ export interface ApiErrorResponse {
   error: {
     code: ApiErrorCode;
     message: string;
+    messageKey?: string;
+    params?: Record<string, string | number>;
     details?: unknown;
   };
 }

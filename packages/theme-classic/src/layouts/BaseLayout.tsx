@@ -176,6 +176,7 @@ export function BaseLayout({
   const headerBehavior =
     rawBehavior === "static" || rawBehavior === "reveal" ? rawBehavior : "fixed";
   const rssHref = buildLocalizedPath("/rss.xml", site.locale, site.defaultLocale);
+  const faviconHref = site.siteFavicon?.trim() || "/favicon.png";
   const canonicalUrl = `${render.origin}${canonicalPath ?? render.pathname}`;
   const resolvedOgImage = ogImage
     ? ogImage.startsWith("http://") || ogImage.startsWith("https://")
@@ -198,7 +199,11 @@ export function BaseLayout({
       <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <link rel="icon" type="image/png" href="/favicon.png" />
+        <link
+          rel="icon"
+          href={faviconHref}
+          type={faviconHref.endsWith(".png") ? "image/png" : undefined}
+        />
         <title>{pageTitle}</title>
         <meta name="description" content={pageDesc} />
         <link rel="canonical" href={canonicalUrl} />

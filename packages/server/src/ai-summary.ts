@@ -1,6 +1,7 @@
 import { LOCALE_LABELS, type SupportedLocale } from "@rin/contracts";
 import { bumpCacheEpoch, readSetting, SETTING_KEYS } from "@rin/core";
 import { entryTranslations, type RinDatabase } from "@rin/db";
+import { translateServerError } from "@rin/i18n/errors";
 import { and, eq } from "drizzle-orm";
 import type { StoredAiConfig } from "./routes/admin-settings.ts";
 
@@ -15,6 +16,7 @@ export async function generateAiSummaryForEntry(
   entryId: number,
   locale?: string,
   override?: { title?: string; contentMd?: string },
+  uiLocale: SupportedLocale = "en",
 ): Promise<AiSummaryResult> {
   const aiConfig = await readSetting<StoredAiConfig>(db, SETTING_KEYS.AI_CONFIG, {
     apiUrl: "https://api.openai.com/v1",
@@ -24,7 +26,7 @@ export async function generateAiSummaryForEntry(
   });
 
   if (!aiConfig.apiKey || !aiConfig.apiUrl) {
-    return { ok: false, reason: "AI API key or URL is not configured" };
+    return { ok: false, reason: translateServerError(uiLocale, "ai.notConfigured") };
   }
 
   const rows = locale
@@ -41,7 +43,7 @@ export async function generateAiSummaryForEntry(
 
   const tr = rows[0];
   if (!tr) {
-    return { ok: false, reason: "Entry translation not found" };
+    return { ok: false, reason: translateServerError(uiLocale, "ai.translationNotFound") };
   }
 
   const resolvedTitle = override?.title?.trim() || tr.title;
@@ -49,7 +51,7 @@ export async function generateAiSummaryForEntry(
     .trim()
     .slice(0, 8000);
   if (!sourceText) {
-    return { ok: false, reason: "Entry content is empty" };
+    return { ok: false, reason: translateServerError(uiLocale, "ai.entryContentEmpty") };
   }
 
   const localeName = LOCALE_LABELS[tr.locale as SupportedLocale] ?? tr.locale;
@@ -57,6 +59,7 @@ export async function generateAiSummaryForEntry(
   const systemPrompt =
     `${basePrompt}\n` +
     `You MUST write the summary strictly in ${localeName} (${tr.locale}). ` +
+    "Limit the summary to 2-3 concise sentences (under 150 words / 200 Chinese characters). " +
     "Return only a concise plain-text summary without prefix labels or Markdown headings.";
 
   const endpoint = `${aiConfig.apiUrl.replace(/\/+$/, "")}/chat/completions`;
@@ -86,7 +89,10 @@ export async function generateAiSummaryForEntry(
     });
 
     if (!response.ok) {
-      return { ok: false, reason: `AI provider returned HTTP ${response.status}` };
+      return {
+        ok: false,
+        reason: translateServerError(uiLocale, "ai.providerHttpError", { status: response.status }),
+      };
     }
 
     const json = (await response.json()) as {
@@ -94,7 +100,7 @@ export async function generateAiSummaryForEntry(
     };
     const summaryText = json.choices?.[0]?.message?.content?.trim();
     if (!summaryText) {
-      return { ok: false, reason: "AI response did not contain a summary" };
+      return { ok: false, reason: translateServerError(uiLocale, "ai.emptySummary") };
     }
 
     await db
@@ -105,6 +111,10 @@ export async function generateAiSummaryForEntry(
     await bumpCacheEpoch(db);
     return { ok: true, aiSummary: summaryText };
   } catch (err) {
-    return { ok: false, reason: err instanceof Error ? err.message : "AI request failed" };
+    return {
+      ok: false,
+      reason:
+        err instanceof Error ? err.message : translateServerError(uiLocale, "ai.summaryFailed"),
+    };
   }
 }

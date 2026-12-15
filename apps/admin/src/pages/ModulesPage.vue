@@ -5,7 +5,19 @@ import {
   type ModuleStateMap,
 } from "@rin/contracts";
 import type { TranslationKey } from "@rin/i18n";
-import { RinBadge, RinButton, RinCard, RinColumn, RinGrid, RinRow, toast } from "@rin/ui";
+import {
+  confirmDialog,
+  RinBadge,
+  RinButton,
+  RinCard,
+  RinColumn,
+  RinDropdownMenu,
+  type RinDropdownMenuItem,
+  RinGrid,
+  RinRow,
+  toast,
+} from "@rin/ui";
+import { PowerOff } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
@@ -20,6 +32,14 @@ function getModuleLabel(feature: FeatureManifest): string {
   const key = `adminModules.mod_${feature.id.replaceAll("-", "_")}` as TranslationKey;
   const translated = t(key);
   return translated !== key ? translated : feature.name;
+}
+
+const cachedSettings = apiClient.peekAdminSettings();
+if (cachedSettings) {
+  if (cachedSettings.moduleManifests && cachedSettings.moduleManifests.length > 0) {
+    manifests.value = cachedSettings.moduleManifests;
+  }
+  modules.value = { ...cachedSettings.modules };
 }
 
 onMounted(async () => {
@@ -44,6 +64,34 @@ async function toggleModule(id: string) {
     saving.value = false;
   }
 }
+
+async function confirmDisableModule(feature: FeatureManifest) {
+  const ok = await confirmDialog({
+    title: t("adminConfirm.disableModuleTitle"),
+    description: t("adminConfirm.disableModuleDesc", { name: getModuleLabel(feature) }),
+    confirmLabel: t("common.disable"),
+    cancelLabel: t("common.cancel"),
+    tone: "danger",
+  });
+  if (ok) {
+    await toggleModule(feature.id);
+  }
+}
+
+function getModuleMenuItems(feature: FeatureManifest): RinDropdownMenuItem[] {
+  return [
+    {
+      id: "disable",
+      label: t("common.disable"),
+      icon: PowerOff,
+      tone: "danger",
+      disabled: saving.value,
+      onSelect: () => {
+        void confirmDisableModule(feature);
+      },
+    },
+  ];
+}
 </script>
 
 <template>
@@ -67,13 +115,19 @@ async function toggleModule(id: string) {
           </RinColumn>
 
           <RinButton
-            :variant="modules?.[feature.id] ? 'secondary' : 'primary'"
+            v-if="!modules?.[feature.id]"
+            variant="primary"
             size="sm"
             :disabled="saving"
             @click="toggleModule(feature.id)"
           >
-            {{ modules?.[feature.id] ? t("common.disable") : t("common.enable") }}
+            {{ t("common.enable") }}
           </RinButton>
+          <RinDropdownMenu
+            v-else
+            :items="getModuleMenuItems(feature)"
+            :aria-label="t('common.moreActions')"
+          />
         </RinRow>
       </RinCard>
     </RinGrid>

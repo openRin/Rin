@@ -20,9 +20,10 @@ import { renderMarkdownEdgeFallback } from "@rin/markdown/edge";
 import { resolveThemeSettings } from "@rin/theme-sdk";
 import { Hono } from "hono";
 import type { ServerEnv } from "../env.ts";
-import { AppError, errorPayload } from "../errors.ts";
+import { AppError, validationErrorResponse } from "../errors.ts";
 import { requirePermission } from "../middleware/auth.ts";
 import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
+import { invalidateFeatureStatesCache } from "../middleware/feature.ts";
 import { resolveR2Bucket } from "../storage.ts";
 import type { StoredTurnstilePublic } from "../turnstile.ts";
 import type { StoredGitHubOAuthConfig } from "./oauth.ts";
@@ -61,6 +62,11 @@ export interface StoredFriendsConfig {
 export interface StoredFriendsNotice {
   noticeMd: string;
   noticeHtml: string;
+}
+
+export interface StoredSiteFooter {
+  footerMd: string;
+  footerHtml: string;
 }
 
 const DEFAULT_OAUTH_GITHUB: StoredGitHubOAuthConfig = {
@@ -105,6 +111,11 @@ const DEFAULT_FRIENDS_NOTICE: StoredFriendsNotice = {
   noticeHtml: "",
 };
 
+const DEFAULT_SITE_FOOTER: StoredSiteFooter = {
+  footerMd: "",
+  footerHtml: "",
+};
+
 function safeJsonParse<T>(raw: string | undefined, fallback: T): T {
   if (!raw) return fallback;
   try {
@@ -122,7 +133,9 @@ function validateOriginUrl(raw: string): string {
     }
     return parsed.origin;
   } catch {
-    throw new AppError("VALIDATION_ERROR", 400, `Invalid CORS origin: ${raw}`);
+    throw new AppError("VALIDATION_ERROR", 400, "settings.invalidCorsOrigin", {
+      params: { origin: raw },
+    });
   }
 }
 
@@ -161,6 +174,14 @@ export function createAdminSettingsRoutes(
     }
 
     const site = parseSiteSettingsRows(publicRows);
+    const r2 = resolveR2Bucket(c.env);
+    const etag = `W/"admin-settings-e${site.cacheEpoch}-${r2?.bindingName ?? "none"}"`;
+    c.header("ETag", etag);
+    c.header("Cache-Control", "private, no-cache");
+    if (c.req.header("If-None-Match") === etag) {
+      return c.body(null, 304);
+    }
+
     const corsOrigins = safeJsonParse<string[]>(byKey.get(SETTING_KEYS.ADMIN_CORS_ORIGINS), []);
     const oauthGithub = safeJsonParse<StoredGitHubOAuthConfig>(
       byKey.get(SETTING_KEYS.OAUTH_GITHUB),
@@ -187,6 +208,10 @@ export function createAdminSettingsRoutes(
       byKey.get(SETTING_KEYS.FRIENDS_NOTICE),
       DEFAULT_FRIENDS_NOTICE,
     );
+    const siteFooter = safeJsonParse<StoredSiteFooter>(
+      byKey.get(SETTING_KEYS.SITE_FOOTER),
+      DEFAULT_SITE_FOOTER,
+    );
     const turnstilePub = safeJsonParse<StoredTurnstilePublic>(
       byKey.get(SETTING_KEYS.TURNSTILE_PUBLIC),
       { enabled: false, siteKey: "" },
@@ -198,12 +223,12 @@ export function createAdminSettingsRoutes(
       ? resolveThemeSettings(activeTheme.settingsSchema, site.themeSettings)
       : site.themeSettings;
 
-    const r2 = resolveR2Bucket(c.env);
-
     const payload: AdminSettingsResponse = {
       siteName: site.siteName,
       siteDescription: site.siteDescription,
       siteAvatar: site.siteAvatar,
+      siteFavicon: site.siteFavicon ?? "",
+      siteFooter: siteFooter.footerMd ?? "",
       pageSize: site.pageSize,
       i18n: site.i18n,
       activeThemeId: site.activeThemeId,
@@ -261,10 +286,7 @@ export function createAdminSettingsRoutes(
     requirePermission("site:manage"),
     vValidator("json", UpdateSiteSettingsSchema, (result, c) => {
       if (!result.success) {
-        return c.json(
-          errorPayload("VALIDATION_ERROR", "Invalid settings payload", result.issues),
-          400,
-        );
+        return validationErrorResponse(c, "settings.invalidPayload", result.issues);
       }
     }),
     async (c) => {
@@ -315,6 +337,18 @@ export function createAdminSettingsRoutes(
       }
       if (input.siteAvatar !== undefined) {
         updates.push({ key: SETTING_KEYS.SITE_AVATAR, value: input.siteAvatar, isPublic: true });
+      }
+      if (input.siteFavicon !== undefined) {
+        updates.push({ key: SETTING_KEYS.SITE_FAVICON, value: input.siteFavicon, isPublic: true });
+      }
+      if (input.siteFooter !== undefined) {
+        const footerMd = input.siteFooter;
+        const footerHtml = footerMd.trim() ? renderMarkdownEdgeFallback(footerMd).renderedHtml : "";
+        updates.push({
+          key: SETTING_KEYS.SITE_FOOTER,
+          value: { footerMd, footerHtml },
+          isPublic: true,
+        });
       }
       if (input.pageSize !== undefined) {
         updates.push({ key: SETTING_KEYS.SITE_PAGE_SIZE, value: input.pageSize, isPublic: true });
@@ -464,10 +498,7 @@ export function createAdminSettingsRoutes(
     requirePermission("modules:manage"),
     vValidator("json", UpdateModulesSchema, (result, c) => {
       if (!result.success) {
-        return c.json(
-          errorPayload("VALIDATION_ERROR", "Invalid modules payload", result.issues),
-          400,
-        );
+        return validationErrorResponse(c, "settings.invalidModulesPayload", result.issues);
       }
     }),
     async (c) => {
@@ -478,7 +509,9 @@ export function createAdminSettingsRoutes(
 
       for (const id of Object.keys(input.modules)) {
         if (!knownModuleIds.has(id)) {
-          throw new AppError("BAD_REQUEST", 400, `Unknown module "${id}"`);
+          throw new AppError("BAD_REQUEST", 400, "settings.unknownModule", {
+            params: { id },
+          });
         }
       }
 
@@ -491,6 +524,7 @@ export function createAdminSettingsRoutes(
           { key: SETTING_KEYS.MODULES_STATES, value: merged, isPublic: true },
         ]),
       );
+      invalidateFeatureStatesCache(c.env.DB);
       return c.json({ ok: true, modules: merged, cacheEpoch });
     },
   );
@@ -500,10 +534,7 @@ export function createAdminSettingsRoutes(
     requirePermission("site:manage"),
     vValidator("json", UpdateThemeSchema, (result, c) => {
       if (!result.success) {
-        return c.json(
-          errorPayload("VALIDATION_ERROR", "Invalid theme payload", result.issues),
-          400,
-        );
+        return validationErrorResponse(c, "settings.invalidThemePayload", result.issues);
       }
     }),
     async (c) => {
@@ -512,7 +543,9 @@ export function createAdminSettingsRoutes(
       const input = c.req.valid("json");
       const matched = themes.find((t) => t.id === input.activeThemeId);
       if (!matched) {
-        throw new AppError("NOT_FOUND", 404, `Theme "${input.activeThemeId}" is not registered`);
+        throw new AppError("NOT_FOUND", 404, "settings.themeNotRegistered", {
+          params: { themeId: input.activeThemeId },
+        });
       }
 
       const sanitized = resolveThemeSettings(matched.settingsSchema, input.themeSettings);

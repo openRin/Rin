@@ -3,6 +3,7 @@ import {
   cx,
   InlineScript,
   InlineStyle,
+  RawHtml,
   type SsrNode,
   type ThemeRenderContext,
   type ThemeSiteViewModel,
@@ -290,6 +291,7 @@ export function BaseLayout({
   const yearRange = footerSince === currentYear ? currentYear : `${footerSince}–${currentYear}`;
 
   const rssHref = buildLocalizedPath("/rss.xml", site.locale, site.defaultLocale);
+  const faviconHref = site.siteFavicon?.trim() || "/favicon.png";
   const homeHref = buildLocalizedPath("/", site.locale, site.defaultLocale);
   const canonicalUrl = `${render.origin}${canonicalPath ?? render.pathname}`;
   const resolvedOgImage = ogImage
@@ -317,7 +319,11 @@ export function BaseLayout({
       <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <link rel="icon" type="image/png" href="/favicon.png" />
+        <link
+          rel="icon"
+          href={faviconHref}
+          type={faviconHref.endsWith(".png") ? "image/png" : undefined}
+        />
         <title>{pageTitle}</title>
         <meta name="description" content={pageDesc} />
         <link rel="canonical" href={canonicalUrl} />
@@ -388,25 +394,32 @@ export function BaseLayout({
         </main>
 
         <footer class="shiue-footer">
-          <p>
-            © {yearRange} {site.siteName}
-            <span class="shiue-footer-dot" aria-hidden="true">
-              ·
-            </span>
-            <span>Rin / Shiue</span>
-            <span class="shiue-footer-dot" aria-hidden="true">
-              ·
-            </span>
-            <a href={rssHref}>RSS</a>
-            {site.embeddedAdminEnabled ? (
-              <>
-                <span class="shiue-footer-dot" aria-hidden="true">
-                  ·
-                </span>
-                <a href="/admin/">{site.t("nav.admin")}</a>
-              </>
+          <div class="shiue-footer-meta">
+            <p>
+              © {yearRange} {site.siteName}
+              <span class="shiue-footer-dot" aria-hidden="true">
+                ·
+              </span>
+              <span>Rin / Shiue</span>
+              <span class="shiue-footer-dot" aria-hidden="true">
+                ·
+              </span>
+              <a href={rssHref}>RSS</a>
+              {site.embeddedAdminEnabled ? (
+                <>
+                  <span class="shiue-footer-dot" aria-hidden="true">
+                    ·
+                  </span>
+                  <a href="/admin/">{site.t("nav.admin")}</a>
+                </>
+              ) : null}
+            </p>
+            {site.footerHtml ? (
+              <div class="shiue-footer-custom">
+                <RawHtml html={site.footerHtml} />
+              </div>
             ) : null}
-          </p>
+          </div>
 
           <fieldset
             class="shiue-color-modes"

@@ -24,7 +24,7 @@ import { and, asc, desc, eq, inArray, lt, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { generateAiSummaryForEntry } from "../ai-summary.ts";
 import type { ServerEnv } from "../env.ts";
-import { AppError, errorPayload } from "../errors.ts";
+import { AppError, resolveRequestLocaleFromContext, validationErrorResponse } from "../errors.ts";
 import { deleteEntryFts, syncEntryFts } from "../fts.ts";
 import { requireAuth } from "../middleware/auth.ts";
 import { requireFeature } from "../middleware/feature.ts";
@@ -103,7 +103,7 @@ export function createEntryRoutes() {
       !hasPermission(user.role, "entries:manage:any") &&
       !hasPermission(user.role, "entries:manage:own")
     ) {
-      throw new AppError("FORBIDDEN", 403, "Insufficient permissions to view admin entries");
+      throw new AppError("FORBIDDEN", 403, "entries.insufficientListPermission");
     }
 
     const db = c.get("db");
@@ -202,7 +202,7 @@ export function createEntryRoutes() {
       !hasPermission(user.role, "entries:manage:any") &&
       !hasPermission(user.role, "entries:manage:own")
     ) {
-      throw new AppError("FORBIDDEN", 403, "Insufficient permissions");
+      throw new AppError("FORBIDDEN", 403, "entries.insufficientPermission");
     }
 
     const db = c.get("db");
@@ -247,16 +247,16 @@ export function createEntryRoutes() {
     const user = c.get("user")!;
     const id = Number.parseInt(c.req.param("id"), 10);
     if (!Number.isFinite(id)) {
-      throw new AppError("BAD_REQUEST", 400, "Invalid entry ID");
+      throw new AppError("BAD_REQUEST", 400, "entries.invalidId");
     }
 
     const db = c.get("db");
     const entryRow = (await db.select().from(entries).where(eq(entries.id, id)).limit(1))[0];
     if (!entryRow) {
-      throw new AppError("NOT_FOUND", 404, "Entry not found");
+      throw new AppError("NOT_FOUND", 404, "entries.notFound");
     }
     if (!canManageEntry(user, entryRow.authorId)) {
-      throw new AppError("FORBIDDEN", 403, "You do not have permission to view this entry");
+      throw new AppError("FORBIDDEN", 403, "entries.noViewPermission");
     }
 
     const [translationRows, tagRows] = await Promise.all([
@@ -313,16 +313,13 @@ export function createEntryRoutes() {
     "/",
     vValidator("json", UpsertEntrySchema, (result, c) => {
       if (!result.success) {
-        return c.json(
-          errorPayload("VALIDATION_ERROR", "Invalid entry payload", result.issues),
-          400,
-        );
+        return validationErrorResponse(c, "entries.invalidPayload", result.issues);
       }
     }),
     async (c) => {
       const user = c.get("user")!;
       if (!hasPermission(user.role, "entries:manage:own", { isOwner: true })) {
-        throw new AppError("FORBIDDEN", 403, "Missing permission to create entries");
+        throw new AppError("FORBIDDEN", 403, "entries.missingCreatePermission");
       }
 
       const db = c.get("db");
@@ -334,7 +331,9 @@ export function createEntryRoutes() {
         .where(eq(entries.slug, input.slug))
         .limit(1);
       if (existing.length > 0) {
-        throw new AppError("CONFLICT", 409, `Slug "${input.slug}" already exists`);
+        throw new AppError("CONFLICT", 409, "entries.slugExists", {
+          params: { slug: input.slug },
+        });
       }
 
       const nowIso = new Date().toISOString();
@@ -358,7 +357,7 @@ export function createEntryRoutes() {
 
       const created = inserted[0];
       if (!created) {
-        throw new AppError("INTERNAL_ERROR", 500, "Failed to create entry");
+        throw new AppError("INTERNAL_ERROR", 500, "entries.createFailed");
       }
 
       const ftsPayload = [];
@@ -400,26 +399,23 @@ export function createEntryRoutes() {
     "/:id",
     vValidator("json", UpsertEntrySchema, (result, c) => {
       if (!result.success) {
-        return c.json(
-          errorPayload("VALIDATION_ERROR", "Invalid entry update payload", result.issues),
-          400,
-        );
+        return validationErrorResponse(c, "entries.invalidUpdatePayload", result.issues);
       }
     }),
     async (c) => {
       const user = c.get("user")!;
       const id = Number.parseInt(c.req.param("id"), 10);
       if (!Number.isFinite(id)) {
-        throw new AppError("BAD_REQUEST", 400, "Invalid entry ID");
+        throw new AppError("BAD_REQUEST", 400, "entries.invalidId");
       }
 
       const db = c.get("db");
       const existing = (await db.select().from(entries).where(eq(entries.id, id)).limit(1))[0];
       if (!existing) {
-        throw new AppError("NOT_FOUND", 404, "Entry not found");
+        throw new AppError("NOT_FOUND", 404, "entries.notFound");
       }
       if (!canManageEntry(user, existing.authorId)) {
-        throw new AppError("FORBIDDEN", 403, "You do not own this entry");
+        throw new AppError("FORBIDDEN", 403, "entries.notOwner");
       }
 
       const input = c.req.valid("json");
@@ -430,7 +426,9 @@ export function createEntryRoutes() {
           .where(eq(entries.slug, input.slug))
           .limit(1);
         if (collision.length > 0) {
-          throw new AppError("CONFLICT", 409, `Slug "${input.slug}" already exists`);
+          throw new AppError("CONFLICT", 409, "entries.slugExists", {
+            params: { slug: input.slug },
+          });
         }
       }
 
@@ -505,10 +503,7 @@ export function createEntryRoutes() {
     "/:id/translations/:locale/render",
     vValidator("json", PatchTranslationRenderSchema, (result, c) => {
       if (!result.success) {
-        return c.json(
-          errorPayload("VALIDATION_ERROR", "Invalid render payload", result.issues),
-          400,
-        );
+        return validationErrorResponse(c, "entries.invalidRenderPayload", result.issues);
       }
     }),
     async (c) => {
@@ -557,16 +552,16 @@ export function createEntryRoutes() {
     const user = c.get("user")!;
     const id = Number.parseInt(c.req.param("id"), 10);
     if (!Number.isFinite(id)) {
-      throw new AppError("BAD_REQUEST", 400, "Invalid entry ID");
+      throw new AppError("BAD_REQUEST", 400, "entries.invalidId");
     }
 
     const db = c.get("db");
     const existing = (await db.select().from(entries).where(eq(entries.id, id)).limit(1))[0];
     if (!existing) {
-      throw new AppError("NOT_FOUND", 404, "Entry not found");
+      throw new AppError("NOT_FOUND", 404, "entries.notFound");
     }
     if (!canManageEntry(user, existing.authorId)) {
-      throw new AppError("FORBIDDEN", 403, "You do not own this entry");
+      throw new AppError("FORBIDDEN", 403, "entries.notOwner");
     }
 
     await deleteEntryFts(c.get("rawDb"), id);
@@ -580,16 +575,16 @@ export function createEntryRoutes() {
     const user = c.get("user")!;
     const id = Number.parseInt(c.req.param("id"), 10);
     if (!Number.isFinite(id)) {
-      throw new AppError("BAD_REQUEST", 400, "Invalid entry ID");
+      throw new AppError("BAD_REQUEST", 400, "entries.invalidId");
     }
 
     const db = c.get("db");
     const existing = (await db.select().from(entries).where(eq(entries.id, id)).limit(1))[0];
     if (!existing) {
-      throw new AppError("NOT_FOUND", 404, "Entry not found");
+      throw new AppError("NOT_FOUND", 404, "entries.notFound");
     }
     if (!canManageEntry(user, existing.authorId)) {
-      throw new AppError("FORBIDDEN", 403, "You do not own this entry");
+      throw new AppError("FORBIDDEN", 403, "entries.notOwner");
     }
 
     let locale: string | undefined;
@@ -632,7 +627,13 @@ export function createEntryRoutes() {
       return c.json({ ok: true, queued: true });
     }
 
-    const res = await generateAiSummaryForEntry(db, id, locale, override);
+    const res = await generateAiSummaryForEntry(
+      db,
+      id,
+      locale,
+      override,
+      resolveRequestLocaleFromContext(c),
+    );
 
     return c.json({
       ok: res.ok,

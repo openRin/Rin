@@ -89,17 +89,11 @@ export function Entry({
 
               {entry.aiSummary && site.modules["ai-summary"] ? (
                 <aside class="classic-ai-summary">
-                  <Column gap={2}>
-                    <Row gap={2} align="center">
-                      <Icon icon={Sparkles} size={14} class="rin-text" />
-                      <Text size="sm" weight="medium" tone="accent">
-                        {site.t("entry.aiSummaryTitle")}
-                      </Text>
-                    </Row>
-                    <Text as="p" size="sm" tone="muted" style="white-space: pre-wrap;">
-                      {entry.aiSummary}
-                    </Text>
-                  </Column>
+                  <Row gap={2} align="center" class="classic-ai-summary-head">
+                    <Icon icon={Sparkles} size={15} class="classic-ai-summary-icon" />
+                    <span class="classic-ai-summary-title">{site.t("entry.aiSummaryTitle")}</span>
+                  </Row>
+                  <p class="classic-ai-summary-body">{entry.aiSummary}</p>
                 </aside>
               ) : null}
 

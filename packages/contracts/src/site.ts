@@ -13,6 +13,8 @@ export interface PublicSiteConfig {
   siteName: string;
   siteDescription: string;
   siteAvatar: string;
+  siteFavicon?: string;
+  footerHtml?: string;
   activeThemeId: string;
   themeSettings: ThemeSettingValues;
   i18n: I18nSettings;

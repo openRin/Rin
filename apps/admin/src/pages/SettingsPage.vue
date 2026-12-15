@@ -1,23 +1,26 @@
 <script setup lang="ts">
 import { LOCALE_LABELS, SUPPORTED_LOCALES, type SupportedLocale } from "@rin/contracts";
+import { renderMarkdownEdgeFallback } from "@rin/markdown/edge";
 import {
-  RinAvatarUpload,
   RinBadge,
   RinButton,
   RinCard,
   RinCheckbox,
   RinColumn,
   RinGrid,
+  RinImageUpload,
   RinInput,
   RinRow,
   RinSelect,
   RinTextarea,
   toast,
 } from "@rin/ui";
-import { onMounted, ref } from "vue";
+import { User } from "lucide-vue-next";
+import { computed, onMounted, ref } from "vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
 import { useAvatarUpload } from "../lib/avatar-upload.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
+import { sessionState } from "../lib/session.ts";
 
 const { localeSelectOptions, t } = useAdminI18n();
 const { uploadAvatar, avatarLabels } = useAvatarUpload();
@@ -27,7 +30,13 @@ const saving = ref(false);
 const siteName = ref("");
 const siteDescription = ref("");
 const siteAvatar = ref("");
+const siteFavicon = ref("");
+const siteFooter = ref("");
 const pageSize = ref(10);
+
+const footerPreviewHtml = computed(() =>
+  siteFooter.value.trim() ? renderMarkdownEdgeFallback(siteFooter.value).renderedHtml : "",
+);
 const defaultLocale = ref<SupportedLocale>("zh-CN");
 const enabledLocales = ref<SupportedLocale[]>(["zh-CN", "en"]);
 const showUntranslatedInList = ref(false);
@@ -67,50 +76,76 @@ const turnstileSiteKey = ref("");
 const turnstileSecretKey = ref("");
 const hasTurnstileSecret = ref(false);
 
+function applySettings(s: Awaited<ReturnType<typeof apiClient.getAdminSettings>>) {
+  siteName.value = s.siteName;
+  siteDescription.value = s.siteDescription;
+  siteAvatar.value = s.siteAvatar;
+  siteFavicon.value = s.siteFavicon ?? "";
+  siteFooter.value = s.siteFooter ?? "";
+  pageSize.value = s.pageSize;
+  defaultLocale.value = s.i18n.defaultLocale;
+  enabledLocales.value = [...s.i18n.enabledLocales];
+  showUntranslatedInList.value = s.i18n.showUntranslatedInList;
+  corsOriginsText.value = s.corsOrigins.join("\n");
+
+  githubEnabled.value = s.oauth.github.enabled;
+  githubClientId.value = s.oauth.github.clientId;
+  hasGithubSecret.value = s.oauth.github.hasClientSecret;
+
+  s3Endpoint.value = s.storage.s3Endpoint;
+  s3Bucket.value = s.storage.s3Bucket;
+  s3Region.value = s.storage.s3Region;
+  s3AccessHost.value = s.storage.s3AccessHost;
+  s3AccessKeyId.value = s.storage.s3AccessKeyId;
+  s3ForcePathStyle.value = s.storage.s3ForcePathStyle;
+  s3Folder.value = s.storage.s3Folder;
+  hasS3Secret.value = s.storage.hasSecretKey;
+  r2Bound.value = s.storage.r2Bound;
+  r2BindingName.value = s.storage.r2BindingName;
+
+  aiApiUrl.value = s.ai.apiUrl;
+  aiModel.value = s.ai.model;
+  aiPrompt.value = s.ai.prompt;
+  hasAiKey.value = s.ai.hasApiKey;
+
+  webhookUrl.value = s.webhook.url;
+  hasWebhookSecret.value = s.webhook.hasSecret;
+
+  commentsRequireApproval.value = s.comments.requireApproval;
+  friendsAutoAccept.value = s.friends.autoAccept;
+  turnstileEnabled.value = s.turnstile.enabled;
+  turnstileSiteKey.value = s.turnstile.siteKey;
+  hasTurnstileSecret.value = s.turnstile.hasSecretKey;
+}
+
+const cachedSettings = apiClient.peekAdminSettings();
+if (cachedSettings) {
+  applySettings(cachedSettings);
+  loading.value = false;
+}
+
 onMounted(async () => {
   try {
     const s = await apiClient.getAdminSettings();
-    siteName.value = s.siteName;
-    siteDescription.value = s.siteDescription;
-    siteAvatar.value = s.siteAvatar;
-    pageSize.value = s.pageSize;
-    defaultLocale.value = s.i18n.defaultLocale;
-    enabledLocales.value = [...s.i18n.enabledLocales];
-    showUntranslatedInList.value = s.i18n.showUntranslatedInList;
-    corsOriginsText.value = s.corsOrigins.join("\n");
-
-    githubEnabled.value = s.oauth.github.enabled;
-    githubClientId.value = s.oauth.github.clientId;
-    hasGithubSecret.value = s.oauth.github.hasClientSecret;
-
-    s3Endpoint.value = s.storage.s3Endpoint;
-    s3Bucket.value = s.storage.s3Bucket;
-    s3Region.value = s.storage.s3Region;
-    s3AccessHost.value = s.storage.s3AccessHost;
-    s3AccessKeyId.value = s.storage.s3AccessKeyId;
-    s3ForcePathStyle.value = s.storage.s3ForcePathStyle;
-    s3Folder.value = s.storage.s3Folder;
-    hasS3Secret.value = s.storage.hasSecretKey;
-    r2Bound.value = s.storage.r2Bound;
-    r2BindingName.value = s.storage.r2BindingName;
-
-    aiApiUrl.value = s.ai.apiUrl;
-    aiModel.value = s.ai.model;
-    aiPrompt.value = s.ai.prompt;
-    hasAiKey.value = s.ai.hasApiKey;
-
-    webhookUrl.value = s.webhook.url;
-    hasWebhookSecret.value = s.webhook.hasSecret;
-
-    commentsRequireApproval.value = s.comments.requireApproval;
-    friendsAutoAccept.value = s.friends.autoAccept;
-    turnstileEnabled.value = s.turnstile.enabled;
-    turnstileSiteKey.value = s.turnstile.siteKey;
-    hasTurnstileSecret.value = s.turnstile.hasSecretKey;
+    applySettings(s);
   } finally {
     loading.value = false;
   }
 });
+
+function applyAdminAvatar(target: "avatar" | "favicon") {
+  const url = sessionState.user?.avatarUrl?.trim();
+  if (!url) {
+    toast.info(t("adminSettings.noAdminAvatar"));
+    return;
+  }
+  if (target === "avatar") {
+    siteAvatar.value = url;
+  } else {
+    siteFavicon.value = url;
+  }
+  toast.success(t("adminSettings.adminAvatarApplied"));
+}
 
 function toggleLocale(loc: SupportedLocale) {
   if (enabledLocales.value.includes(loc)) {
@@ -133,6 +168,8 @@ async function handleSave() {
       siteName: siteName.value,
       siteDescription: siteDescription.value,
       siteAvatar: siteAvatar.value,
+      siteFavicon: siteFavicon.value,
+      siteFooter: siteFooter.value,
       pageSize: pageSize.value,
       i18n: {
         defaultLocale: defaultLocale.value,
@@ -204,14 +241,71 @@ async function handleSave() {
           <RinColumn :gap="4">
             <h2 class="rin-text" data-size="sm" data-weight="semibold">{{ t("adminSettings.generalSection") }}</h2>
             <RinInput id="s-name" v-model="siteName" :label="t('adminSettings.siteName')" required />
-            <RinAvatarUpload
-              v-model="siteAvatar"
-              :upload-fn="uploadAvatar"
-              :label="t('adminSettings.siteAvatar')"
-              :labels="avatarLabels"
-              shape="rounded"
-            />
+            <RinGrid :cols="2" :gap="4">
+              <RinImageUpload
+                v-model="siteAvatar"
+                :upload-fn="uploadAvatar"
+                :label="t('adminSettings.siteAvatar')"
+                :labels="avatarLabels"
+                :aspect-ratio="1"
+                :output-width="512"
+                shape="circle"
+              >
+                <template #actions="{ busy }">
+                  <RinButton
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    :disabled="busy"
+                    @click="applyAdminAvatar('avatar')"
+                  >
+                    <User :size="14" />
+                    <span>{{ t("adminSettings.useAdminAvatar") }}</span>
+                  </RinButton>
+                </template>
+              </RinImageUpload>
+              <RinImageUpload
+                v-model="siteFavicon"
+                :upload-fn="uploadAvatar"
+                :label="t('adminSettings.siteFavicon')"
+                :labels="avatarLabels"
+                :aspect-ratio="1"
+                :output-width="256"
+                shape="rounded"
+              >
+                <template #actions="{ busy }">
+                  <RinButton
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    :disabled="busy"
+                    @click="applyAdminAvatar('favicon')"
+                  >
+                    <User :size="14" />
+                    <span>{{ t("adminSettings.useAdminAvatar") }}</span>
+                  </RinButton>
+                </template>
+              </RinImageUpload>
+            </RinGrid>
             <RinInput id="s-desc" v-model="siteDescription" :label="t('adminSettings.siteDescription')" />
+
+            <RinTextarea
+              id="s-footer"
+              v-model="siteFooter"
+              :rows="3"
+              :label="t('adminSettings.siteFooter')"
+              :placeholder="t('adminSettings.siteFooterPlaceholder')"
+            />
+            <RinColumn v-if="footerPreviewHtml" :gap="1">
+              <span class="rin-field-label">{{ t("adminSettings.siteFooterPreview") }}</span>
+              <RinCard variant="bordered" padding="sm">
+                <div
+                  class="rin-prose"
+                  style="font-size: 0.8125rem; text-align: center;"
+                  v-html="footerPreviewHtml"
+                />
+              </RinCard>
+            </RinColumn>
 
             <RinGrid :cols="2" :gap="4">
               <RinSelect

@@ -7,12 +7,19 @@ import {
   CreateCommentSchema,
   ModerateCommentSchema,
 } from "@rin/contracts";
-import { bumpCacheEpoch, dispatchWebhook, readSetting, SETTING_KEYS } from "@rin/core";
-import { comments, entries, entryTranslations, users } from "@rin/db";
-import { and, asc, desc, eq } from "drizzle-orm";
+import {
+  bumpCacheEpoch,
+  dispatchWebhook,
+  parseCacheEpochFromBatchResult,
+  prepareCacheEpochBumpStatement,
+  readSetting,
+  SETTING_KEYS,
+} from "@rin/core";
+import { comments, entries, users } from "@rin/db";
+import { and, asc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import type { ServerEnv } from "../env.ts";
-import { AppError, errorPayload } from "../errors.ts";
+import { AppError, validationErrorResponse } from "../errors.ts";
 import { requirePermission } from "../middleware/auth.ts";
 import { requireFeature } from "../middleware/feature.ts";
 import { enqueueOrRunTask, type WaitUntilContext } from "../runtime.ts";
@@ -40,7 +47,7 @@ export function createPublicCommentsRoutes() {
   app.get("/", async (c) => {
     const entryId = Number.parseInt(c.req.query("entryId") ?? "", 10);
     if (!Number.isFinite(entryId) || entryId < 1) {
-      throw new AppError("BAD_REQUEST", 400, "Valid entryId is required");
+      throw new AppError("BAD_REQUEST", 400, "comments.validEntryIdRequired");
     }
 
     const db = c.get("db");
@@ -75,10 +82,7 @@ export function createPublicCommentsRoutes() {
     "/",
     vValidator("json", CreateCommentSchema, (result, c) => {
       if (!result.success) {
-        return c.json(
-          errorPayload("VALIDATION_ERROR", "Invalid comment payload", result.issues),
-          400,
-        );
+        return validationErrorResponse(c, "comments.invalidPayload", result.issues);
       }
     }),
     async (c) => {
@@ -100,7 +104,7 @@ export function createPublicCommentsRoutes() {
         .limit(1);
       const entry = entryRows[0];
       if (entry?.status !== "published") {
-        throw new AppError("NOT_FOUND", 404, "Published entry not found");
+        throw new AppError("NOT_FOUND", 404, "entries.publishedNotFound");
       }
 
       if (input.parentId !== null && input.parentId !== undefined) {
@@ -110,12 +114,12 @@ export function createPublicCommentsRoutes() {
           .where(and(eq(comments.id, input.parentId), eq(comments.entryId, input.entryId)))
           .limit(1);
         if (!parentRows[0]) {
-          throw new AppError("BAD_REQUEST", 400, "Invalid parent comment");
+          throw new AppError("BAD_REQUEST", 400, "comments.invalidParent");
         }
       }
 
       if (!user && !input.guestName.trim()) {
-        throw new AppError("VALIDATION_ERROR", 400, "Guest name is required");
+        throw new AppError("VALIDATION_ERROR", 400, "comments.guestNameRequired");
       }
 
       const commentsCfg = await readSetting<StoredCommentsConfig>(
@@ -149,7 +153,7 @@ export function createPublicCommentsRoutes() {
 
       const row = inserted[0];
       if (!row) {
-        throw new AppError("INTERNAL_ERROR", 500, "Failed to save comment");
+        throw new AppError("INTERNAL_ERROR", 500, "comments.saveFailed");
       }
 
       const dto: CommentDTO = {
@@ -213,54 +217,59 @@ export function createAdminCommentsRoutes() {
   app.use("*", requireFeature("comments"));
 
   app.get("/", async (c) => {
-    const db = c.get("db");
+    const rawDb = c.get("rawDb");
     const statusParam = c.req.query("status");
     const validStatus = COMMENT_STATUSES.includes(statusParam as CommentStatus)
       ? (statusParam as CommentStatus)
       : null;
 
-    const rows = await db
-      .select({
-        comment: comments,
-        userDisplayName: users.displayName,
-        userAvatar: users.avatarUrl,
-        entrySlug: entries.slug,
-      })
-      .from(comments)
-      .innerJoin(entries, eq(comments.entryId, entries.id))
-      .leftJoin(users, eq(comments.userId, users.id))
-      .where(validStatus ? eq(comments.status, validStatus) : undefined)
-      .orderBy(desc(comments.createdAt), desc(comments.id))
-      .limit(200);
+    const whereClause = validStatus ? "WHERE c.status = ?" : "";
+    const sql =
+      "SELECT c.id, c.entry_id, e.slug AS entry_slug, " +
+      "COALESCE((SELECT t.title FROM entry_translations t WHERE t.entry_id = c.entry_id ORDER BY t.sort_order ASC, t.id ASC LIMIT 1), e.slug) AS entry_title, " +
+      "c.parent_id, c.user_id, u.display_name AS user_display_name, u.avatar_url AS user_avatar, " +
+      "c.guest_name, c.guest_email, c.guest_website, c.content, c.status, c.created_at " +
+      "FROM comments c " +
+      "INNER JOIN entries e ON c.entry_id = e.id " +
+      "LEFT JOIN users u ON c.user_id = u.id " +
+      `${whereClause} ` +
+      "ORDER BY c.created_at DESC, c.id DESC " +
+      "LIMIT 200";
 
-    const translationRows = await db
-      .select({
-        entryId: entryTranslations.entryId,
-        title: entryTranslations.title,
-      })
-      .from(entryTranslations)
-      .orderBy(asc(entryTranslations.sortOrder), asc(entryTranslations.id));
-    const titleByEntry = new Map<number, string>();
-    for (const tr of translationRows) {
-      if (!titleByEntry.has(tr.entryId)) {
-        titleByEntry.set(tr.entryId, tr.title);
-      }
+    interface AdminCommentRow {
+      id: number;
+      entry_id: number;
+      entry_slug: string;
+      entry_title: string;
+      parent_id: number | null;
+      user_id: number | null;
+      user_display_name: string | null;
+      user_avatar: string | null;
+      guest_name: string;
+      guest_email: string;
+      guest_website: string;
+      content: string;
+      status: CommentStatus;
+      created_at: string;
     }
 
-    const items: AdminCommentDTO[] = rows.map((r) => ({
-      id: r.comment.id,
-      entryId: r.comment.entryId,
-      entrySlug: r.entrySlug,
-      entryTitle: titleByEntry.get(r.comment.entryId) ?? r.entrySlug,
-      parentId: r.comment.parentId,
-      authorName: r.userDisplayName ?? (r.comment.guestName || "Guest"),
-      authorAvatar: r.userAvatar ?? null,
-      authorWebsite: r.comment.guestWebsite || null,
-      guestEmail: r.comment.guestEmail,
-      isRegisteredUser: Boolean(r.comment.userId),
-      content: r.comment.content,
-      status: r.comment.status,
-      createdAt: r.comment.createdAt,
+    const stmt = validStatus ? rawDb.prepare(sql).bind(validStatus) : rawDb.prepare(sql);
+    const result = await stmt.all<AdminCommentRow>();
+
+    const items: AdminCommentDTO[] = (result.results ?? []).map((r) => ({
+      id: r.id,
+      entryId: r.entry_id,
+      entrySlug: r.entry_slug,
+      entryTitle: r.entry_title,
+      parentId: r.parent_id,
+      authorName: r.user_display_name ?? (r.guest_name || "Guest"),
+      authorAvatar: r.user_avatar ?? null,
+      authorWebsite: r.guest_website || null,
+      guestEmail: r.guest_email,
+      isRegisteredUser: Boolean(r.user_id),
+      content: r.content,
+      status: r.status,
+      createdAt: r.created_at,
     }));
 
     return c.json({ items });
@@ -270,32 +279,36 @@ export function createAdminCommentsRoutes() {
     "/:id",
     vValidator("json", ModerateCommentSchema, (result, c) => {
       if (!result.success) {
-        return c.json(
-          errorPayload("VALIDATION_ERROR", "Invalid moderation payload", result.issues),
-          400,
-        );
+        return validationErrorResponse(c, "comments.invalidModerationPayload", result.issues);
       }
     }),
     async (c) => {
       const id = Number.parseInt(c.req.param("id"), 10);
       if (!Number.isFinite(id)) {
-        throw new AppError("BAD_REQUEST", 400, "Invalid comment ID");
+        throw new AppError("BAD_REQUEST", 400, "comments.invalidId");
       }
 
-      const db = c.get("db");
+      const rawDb = c.get("rawDb");
       const input = c.req.valid("json");
-      const updated = await db
-        .update(comments)
-        .set({ status: input.status, updatedAt: new Date().toISOString() })
-        .where(eq(comments.id, id))
-        .returning();
+      const nowIso = new Date().toISOString();
 
-      if (!updated[0]) {
-        throw new AppError("NOT_FOUND", 404, "Comment not found");
+      const batchResults = await rawDb.batch([
+        rawDb
+          .prepare("UPDATE comments SET status = ?, updated_at = ? WHERE id = ? RETURNING status")
+          .bind(input.status, nowIso, id),
+        prepareCacheEpochBumpStatement(rawDb, nowIso),
+      ]);
+
+      const updatedRow = (batchResults[0]?.results?.[0] as { status?: CommentStatus } | undefined)
+        ?.status;
+      if (!updatedRow) {
+        throw new AppError("NOT_FOUND", 404, "comments.notFound");
       }
 
-      const cacheEpoch = await bumpCacheEpoch(db);
-      return c.json({ ok: true, status: updated[0].status, cacheEpoch });
+      const cacheEpoch = parseCacheEpochFromBatchResult(
+        batchResults[1] as D1Result<{ value_json?: string }> | undefined,
+      );
+      return c.json({ ok: true, status: updatedRow, cacheEpoch });
     },
   );
 
@@ -305,14 +318,23 @@ export function createAdminCommentsRoutes() {
       throw new AppError("BAD_REQUEST", 400, "Invalid comment ID");
     }
 
-    const db = c.get("db");
-    await db.update(comments).set({ parentId: null }).where(eq(comments.parentId, id));
-    const deleted = await db.delete(comments).where(eq(comments.id, id)).returning();
-    if (!deleted[0]) {
+    const rawDb = c.get("rawDb");
+    const nowIso = new Date().toISOString();
+
+    const batchResults = await rawDb.batch([
+      rawDb.prepare("UPDATE comments SET parent_id = NULL WHERE parent_id = ?").bind(id),
+      rawDb.prepare("DELETE FROM comments WHERE id = ? RETURNING id").bind(id),
+      prepareCacheEpochBumpStatement(rawDb, nowIso),
+    ]);
+
+    const deletedRow = batchResults[1]?.results?.[0] as { id?: number } | undefined;
+    if (!deletedRow) {
       throw new AppError("NOT_FOUND", 404, "Comment not found");
     }
 
-    const cacheEpoch = await bumpCacheEpoch(db);
+    const cacheEpoch = parseCacheEpochFromBatchResult(
+      batchResults[2] as D1Result<{ value_json?: string }> | undefined,
+    );
     return c.json({ ok: true, cacheEpoch });
   });
 

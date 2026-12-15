@@ -125,7 +125,7 @@ export const resolveAuthMiddleware: MiddlewareHandler<ServerEnv> = async (c, nex
 
 export const requireAuth: MiddlewareHandler<ServerEnv> = async (c, next) => {
   if (!c.get("user")) {
-    throw new AppError("UNAUTHORIZED", 401, "Authentication required");
+    throw new AppError("UNAUTHORIZED", 401, "auth.required");
   }
   return next();
 };
@@ -134,10 +134,12 @@ export function requirePermission(permission: Permission): MiddlewareHandler<Ser
   return async (c, next) => {
     const user = c.get("user");
     if (!user) {
-      throw new AppError("UNAUTHORIZED", 401, "Authentication required");
+      throw new AppError("UNAUTHORIZED", 401, "auth.required");
     }
     if (!hasPermission(user.role, permission)) {
-      throw new AppError("FORBIDDEN", 403, `Missing required permission: ${permission}`);
+      throw new AppError("FORBIDDEN", 403, "auth.missingPermission", {
+        params: { permission },
+      });
     }
     return next();
   };

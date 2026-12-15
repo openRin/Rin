@@ -30,6 +30,10 @@ function detectInitialLocale(): SupportedLocale {
 
 const activeLocale = ref<SupportedLocale>(detectInitialLocale());
 
+export function getAdminLocale(): SupportedLocale {
+  return activeLocale.value;
+}
+
 if (typeof document !== "undefined") {
   document.documentElement.lang = activeLocale.value;
 }

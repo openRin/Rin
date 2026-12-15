@@ -514,4 +514,177 @@ describe("Server-Timing headers and admin settings D1 RTT optimization", () => {
     expect(header).toContain('desc="SELECT users [replica/APAC sql=0.4ms]"');
     expect(header).toContain('desc="INSERT sessions [primary/WNAM sql=0.8ms]"');
   });
+
+  test("admin comments list, moderate, and delete each use <= 2 D1 RTTs once feature cache is warm", async () => {
+    const { app, env, sqlite, token, resetRtt, getRtt } = await setupServerTestEnv();
+    const now = new Date().toISOString();
+
+    sqlite
+      .prepare("UPDATE site_settings SET value_json = ? WHERE key = 'modules.states'")
+      .run(JSON.stringify({ analytics: true, comments: true }));
+
+    sqlite
+      .prepare(
+        "INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, rendered_html, toc_json, features_json, render_version, render_mode, sort_order, updated_at) VALUES (1, 'zh-CN', '测试文章标题', '', 'body', '<p>body</p>', '[]', '{}', 1, 'browser-full', 0, ?)",
+      )
+      .run(now);
+
+    sqlite
+      .prepare(
+        "INSERT INTO comments (id, entry_id, user_id, parent_id, guest_name, guest_email, guest_website, content, status, created_at, updated_at) VALUES (10, 1, NULL, NULL, 'Alice', 'alice@example.com', '', 'Parent comment', 'pending', ?, ?)",
+      )
+      .run(now, now);
+
+    sqlite
+      .prepare(
+        "INSERT INTO comments (id, entry_id, user_id, parent_id, guest_name, guest_email, guest_website, content, status, created_at, updated_at) VALUES (11, 1, NULL, 10, 'Bob', 'bob@example.com', '', 'Child reply', 'pending', ?, ?)",
+      )
+      .run(now, now);
+
+    // Warm requireFeature("comments") cache
+    const warmRes = await app.fetch(
+      new Request("https://rin.example/v1/admin/comments", {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      env,
+    );
+    expect(warmRes.status).toBe(200);
+
+    resetRtt();
+    const listRes = await app.fetch(
+      new Request("https://rin.example/v1/admin/comments", {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      env,
+    );
+    expect(listRes.status).toBe(200);
+    expect(getRtt()).toBeLessThanOrEqual(2);
+    const listBody = (await listRes.json()) as {
+      items: Array<{ id: number; entryTitle: string; parentId: number | null; status: string }>;
+    };
+    expect(listBody.items.length).toBe(2);
+    expect(listBody.items[0]?.entryTitle).toBe("测试文章标题");
+
+    resetRtt();
+    const patchRes = await app.fetch(
+      new Request("https://rin.example/v1/admin/comments/10", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ status: "approved" }),
+      }),
+      env,
+    );
+    expect(patchRes.status).toBe(200);
+    expect(getRtt()).toBeLessThanOrEqual(2);
+    const patchBody = (await patchRes.json()) as {
+      ok: boolean;
+      status: string;
+      cacheEpoch: number;
+    };
+    expect(patchBody.ok).toBe(true);
+    expect(patchBody.status).toBe("approved");
+    expect(patchBody.cacheEpoch).toBeGreaterThanOrEqual(2);
+
+    resetRtt();
+    const delRes = await app.fetch(
+      new Request("https://rin.example/v1/admin/comments/10", {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      env,
+    );
+    expect(delRes.status).toBe(200);
+    expect(getRtt()).toBeLessThanOrEqual(2);
+    const delBody = (await delRes.json()) as { ok: boolean; cacheEpoch: number };
+    expect(delBody.ok).toBe(true);
+    expect(delBody.cacheEpoch).toBeGreaterThan(patchBody.cacheEpoch);
+
+    const childRow = sqlite.prepare("SELECT parent_id FROM comments WHERE id = 11").get() as {
+      parent_id: number | null;
+    };
+    expect(childRow.parent_id).toBeNull();
+
+    const notFoundRes = await app.fetch(
+      new Request("https://rin.example/v1/admin/comments/999", {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      env,
+    );
+    expect(notFoundRes.status).toBe(404);
+  });
+
+  test("GET /v1/admin/settings and GET /v1/site emit ETag and return 304 Not Modified on If-None-Match", async () => {
+    const { app, env, token } = await setupServerTestEnv();
+
+    const adminRes1 = await app.fetch(
+      new Request("https://rin.example/v1/admin/settings", {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      env,
+    );
+    expect(adminRes1.status).toBe(200);
+    const adminEtag1 = adminRes1.headers.get("ETag");
+    expect(adminEtag1).toBeTruthy();
+
+    const adminRes304 = await app.fetch(
+      new Request("https://rin.example/v1/admin/settings", {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "If-None-Match": adminEtag1!,
+        },
+      }),
+      env,
+    );
+    expect(adminRes304.status).toBe(304);
+
+    const siteRes1 = await app.fetch(new Request("https://rin.example/v1/site"), env);
+    expect(siteRes1.status).toBe(200);
+    const siteEtag1 = siteRes1.headers.get("ETag");
+    expect(siteEtag1).toBeTruthy();
+
+    const siteRes304 = await app.fetch(
+      new Request("https://rin.example/v1/site", {
+        headers: { "If-None-Match": siteEtag1! },
+      }),
+      env,
+    );
+    expect(siteRes304.status).toBe(304);
+
+    await app.fetch(
+      new Request("https://rin.example/v1/admin/settings", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ siteName: "Rin ETag Updated" }),
+      }),
+      env,
+    );
+
+    const adminRes2 = await app.fetch(
+      new Request("https://rin.example/v1/admin/settings", {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "If-None-Match": adminEtag1!,
+        },
+      }),
+      env,
+    );
+    expect(adminRes2.status).toBe(200);
+    expect(adminRes2.headers.get("ETag")).not.toBe(adminEtag1);
+
+    const siteRes2 = await app.fetch(
+      new Request("https://rin.example/v1/site", {
+        headers: { "If-None-Match": siteEtag1! },
+      }),
+      env,
+    );
+    expect(siteRes2.status).toBe(200);
+    expect(siteRes2.headers.get("ETag")).not.toBe(siteEtag1);
+  });
 });

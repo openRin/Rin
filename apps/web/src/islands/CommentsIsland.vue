@@ -306,13 +306,21 @@ watch([guestName, guestEmail, guestWebsite, content], saveDraft);
 
 async function submitComment() {
   if (!content.value.trim()) return;
+  if (props.turnstileSiteKey && currentUser.value?.role !== "admin" && !turnstileToken.value) {
+    toast.error(t("friends.turnstileRequired"));
+    return;
+  }
 
   submitting.value = true;
   try {
     const activeReply = replyTo.value;
     const res = await fetch("/api/v1/comments", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "Accept-Language": props.locale,
+        "X-Rin-Locale": props.locale,
+      },
       credentials: "include",
       body: JSON.stringify({
         entryId: props.entryId,

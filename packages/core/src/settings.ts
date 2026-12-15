@@ -13,6 +13,8 @@ export const SETTING_KEYS = {
   SITE_NAME: "site.name",
   SITE_DESCRIPTION: "site.description",
   SITE_AVATAR: "site.avatar",
+  SITE_FAVICON: "site.favicon",
+  SITE_FOOTER: "site.footer",
   SITE_PAGE_SIZE: "site.page_size",
   THEME_ACTIVE: "theme.active",
   THEME_SETTINGS_PREFIX: "theme.settings.",
@@ -43,6 +45,8 @@ export const DEFAULT_PUBLIC_SITE_CONFIG: PublicSiteConfig = {
   siteName: "Rin",
   siteDescription: "A fast, modular personal blog",
   siteAvatar: "",
+  siteFavicon: "",
+  footerHtml: "",
   activeThemeId: "classic",
   themeSettings: {},
   i18n: DEFAULT_I18N_SETTINGS,
@@ -83,6 +87,7 @@ export function parseSiteSettingsRows(
     DEFAULT_PUBLIC_SITE_CONFIG.siteDescription,
   );
   const siteAvatar = safeJsonParse<string>(map.get(SETTING_KEYS.SITE_AVATAR), "");
+  const siteFavicon = safeJsonParse<string>(map.get(SETTING_KEYS.SITE_FAVICON), "");
   const activeThemeId = safeJsonParse<string>(
     map.get(SETTING_KEYS.THEME_ACTIVE),
     DEFAULT_PUBLIC_SITE_CONFIG.activeThemeId,
@@ -133,12 +138,19 @@ export function parseSiteSettingsRows(
   );
   const friendsNoticeHtml =
     typeof friendsNoticeRaw.noticeHtml === "string" ? friendsNoticeRaw.noticeHtml : "";
+  const siteFooterRaw = safeJsonParse<{ footerMd?: string; footerHtml?: string }>(
+    map.get(SETTING_KEYS.SITE_FOOTER),
+    {},
+  );
+  const footerHtml = typeof siteFooterRaw.footerHtml === "string" ? siteFooterRaw.footerHtml : "";
 
   return {
     initialized: Boolean(initialized),
     siteName: siteName || DEFAULT_PUBLIC_SITE_CONFIG.siteName,
     siteDescription,
     siteAvatar,
+    siteFavicon,
+    footerHtml,
     activeThemeId: activeThemeId || DEFAULT_PUBLIC_SITE_CONFIG.activeThemeId,
     themeSettings,
     i18n: {

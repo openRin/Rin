@@ -1,4 +1,5 @@
 import type { EntryStatsDTO } from "@rin/contracts/lite";
+import { copyToClipboard } from "@rin/ui/clipboard";
 
 async function recordVisit(el: HTMLElement) {
   const entryId = Number(el.dataset.rinVisitEntry);
@@ -34,17 +35,16 @@ function addCopyButtons(marker: HTMLElement) {
     button.setAttribute("aria-label", copyLabel);
     button.className = "rin-copy-btn";
     button.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(text);
-        button.textContent = copiedLabel;
-        button.dataset.copied = "true";
-        setTimeout(() => {
-          button.textContent = copyLabel;
-          delete button.dataset.copied;
-        }, 1500);
-      } catch {
-        // Clipboard access may be blocked.
-      }
+      await copyToClipboard(text, {
+        onSuccess: () => {
+          button.textContent = copiedLabel;
+          button.dataset.copied = "true";
+          setTimeout(() => {
+            button.textContent = copyLabel;
+            delete button.dataset.copied;
+          }, 1500);
+        },
+      });
     });
     pre.style.position = "relative";
     pre.append(button);

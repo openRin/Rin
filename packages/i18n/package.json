@@ -8,6 +8,7 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./errors": "./src/errors.ts",
     "./routing": "./src/routing.ts",
     "./async": "./src/async.ts"
   },

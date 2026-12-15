@@ -1,0 +1,252 @@
+import { Database } from "bun:sqlite";
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { AuthTokenResponse, FriendDTO, MediaAssetDTO } from "@rin/contracts";
+import { createApiApp, type RinEnv } from "../index.ts";
+import { createSqliteD1Mock } from "./d1-mock.ts";
+
+function createMemoryR2() {
+  const store = new Map<string, { body: Uint8Array; contentType?: string }>();
+  const bucket = {
+    async put(
+      key: string,
+      value: ArrayBuffer | Uint8Array | string,
+      opts?: { httpMetadata?: { contentType?: string } },
+    ) {
+      const bytes =
+        typeof value === "string"
+          ? new TextEncoder().encode(value)
+          : value instanceof Uint8Array
+            ? value
+            : new Uint8Array(value);
+      store.set(key, { body: bytes, contentType: opts?.httpMetadata?.contentType });
+      return { key };
+    },
+    async get(key: string) {
+      const item = store.get(key);
+      if (!item) return null;
+      return {
+        body: item.body,
+        httpMetadata: { contentType: item.contentType },
+        async arrayBuffer() {
+          return item.body.buffer.slice(
+            item.body.byteOffset,
+            item.body.byteOffset + item.body.byteLength,
+          );
+        },
+      };
+    },
+    async head(key: string) {
+      const item = store.get(key);
+      return item ? { key, size: item.body.byteLength } : null;
+    },
+    async list() {
+      return { objects: [], truncated: false };
+    },
+    async createMultipartUpload() {
+      return {} as R2MultipartUpload;
+    },
+    async delete(key: string) {
+      store.delete(key);
+    },
+  } as unknown as R2Bucket;
+  return { store, bucket };
+}
+
+async function setupEnv() {
+  const sqlite = new Database(":memory:");
+  sqlite.exec("PRAGMA foreign_keys = ON;");
+  sqlite.exec(
+    readFileSync(resolve(import.meta.dir, "../../../db/migrations/0000_init.sql"), "utf8"),
+  );
+  sqlite.exec(
+    readFileSync(
+      resolve(import.meta.dir, "../../../db/migrations/0001_moment_translations.sql"),
+      "utf8",
+    ),
+  );
+  sqlite.exec(
+    readFileSync(
+      resolve(import.meta.dir, "../../../db/migrations/0002_entry_translation_order.sql"),
+      "utf8",
+    ),
+  );
+
+  const r2 = createMemoryR2();
+  const env = { DB: createSqliteD1Mock(sqlite), blobs: r2.bucket } as RinEnv;
+  const api = createApiApp();
+  const req = (path: string, init?: RequestInit) =>
+    api.fetch(new Request(`https://rin.example${path}`, init), env);
+
+  const setupRes = await req("/v1/setup", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      siteName: "Rin Media Test",
+      defaultLocale: "zh-CN",
+      username: "admin",
+      password: "supersecretpassword",
+      mode: "token",
+    }),
+  });
+  expect(setupRes.status).toBe(201);
+  const token = ((await setupRes.json()) as AuthTokenResponse).accessToken!;
+
+  return { sqlite, r2, req, token };
+}
+
+describe("Media categories, multi-source reference tags, and friend avatar Turnstile guard", () => {
+  test("verifies Turnstile before storing friend avatar upload and tags friend source", async () => {
+    const { sqlite, r2, req, token } = await setupEnv();
+
+    // Enable Turnstile
+    const enableTs = await req("/v1/admin/settings", {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        turnstile: { enabled: true, siteKey: "site-key-123", secretKey: "secret-key-123" },
+      }),
+    });
+    expect(enableTs.status).toBe(200);
+
+    const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    const formBlocked = new FormData();
+    formBlocked.append("name", "Turnstile Friend");
+    formBlocked.append("siteUrl", "https://friend.example");
+    formBlocked.append("description", "Hello");
+    formBlocked.append("avatarFile", new File([pngBytes], "icon.png", { type: "image/png" }));
+
+    const blockedRes = await req("/v1/friends/apply", {
+      method: "POST",
+      body: formBlocked,
+    });
+    expect(blockedRes.status).toBe(400);
+    expect(r2.store.size).toBe(0);
+    const mediaCount = sqlite.query("SELECT COUNT(*) as c FROM media_assets").get() as {
+      c: number;
+    };
+    expect(mediaCount.c).toBe(0);
+
+    // Disable Turnstile and submit multipart friend application
+    await req("/v1/admin/settings", {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        turnstile: { enabled: false, siteKey: "" },
+      }),
+    });
+
+    const formOk = new FormData();
+    formOk.append("name", "Alice Blog");
+    formOk.append("siteUrl", "https://alice.example");
+    formOk.append("description", "Nice blog");
+    formOk.append("avatarFile", new File([pngBytes], "alice.png", { type: "image/png" }));
+
+    const applyRes = await req("/v1/friends/apply", {
+      method: "POST",
+      body: formOk,
+    });
+    expect(applyRes.status).toBe(201);
+    const createdFriend = ((await applyRes.json()) as { friend: FriendDTO }).friend;
+    expect(createdFriend.avatarUrl.startsWith("/blob/")).toBe(true);
+    expect(r2.store.size).toBe(1);
+
+    const mediaRes = await req("/v1/admin/media", {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(mediaRes.status).toBe(200);
+    const items = ((await mediaRes.json()) as { items: MediaAssetDTO[] }).items;
+    expect(items).toHaveLength(1);
+    expect(items[0]!.categories).toEqual([]);
+    expect(items[0]!.references).toEqual([
+      { kind: "friend", id: createdFriend.id, label: "Alice Blog" },
+    ]);
+  });
+
+  test("tracks multi-source tags and categories when favicon is also used in an entry", async () => {
+    const { req, token } = await setupEnv();
+    const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+
+    const upload = async (name: string) => {
+      const form = new FormData();
+      form.append("file", new File([pngBytes], name, { type: "image/png" }));
+      const res = await req("/v1/admin/media/upload", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: form,
+      });
+      expect(res.status).toBe(201);
+      return ((await res.json()) as { item: MediaAssetDTO }).item;
+    };
+
+    const faviconAsset = await upload("favicon.png");
+    const avatarAsset = await upload("admin-avatar.png");
+
+    await req("/v1/admin/settings", {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ siteFavicon: faviconAsset.url }),
+    });
+
+    await req("/v1/auth/profile", {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ avatarUrl: avatarAsset.url }),
+    });
+
+    const entryRes = await req("/v1/admin/entries", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        slug: "shared-favicon-post",
+        type: "post",
+        status: "published",
+        translations: [
+          {
+            locale: "zh-CN",
+            title: "引用站点图标的文章",
+            summary: "",
+            contentMd: `这里展示站点图标：![](${faviconAsset.url})`,
+          },
+        ],
+      }),
+    });
+    expect(entryRes.status).toBe(201);
+    const createdEntry = (await entryRes.json()) as { id: number };
+
+    const mediaRes = await req("/v1/admin/media", {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(mediaRes.status).toBe(200);
+    const items = ((await mediaRes.json()) as { items: MediaAssetDTO[] }).items;
+
+    const fav = items.find((item) => item.id === faviconAsset.id)!;
+    expect(fav.referenceCount).toBe(2);
+    expect(fav.categories).toEqual(["entry", "branding"]);
+    expect(fav.references).toEqual([
+      { kind: "entry", id: createdEntry.id, label: "引用站点图标的文章" },
+      { kind: "site_favicon", label: "site.favicon" },
+    ]);
+
+    const userAv = items.find((item) => item.id === avatarAsset.id)!;
+    expect(userAv.referenceCount).toBe(1);
+    expect(userAv.categories).toEqual(["branding"]);
+    expect(userAv.references?.[0]?.kind).toBe("user_avatar");
+  });
+});

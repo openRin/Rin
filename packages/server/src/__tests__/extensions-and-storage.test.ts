@@ -22,6 +22,12 @@ async function createTestApp(extra?: {
   );
   sqlite.exec(
     readFileSync(
+      resolve(import.meta.dir, "../../../db/migrations/0001_moment_translations.sql"),
+      "utf8",
+    ),
+  );
+  sqlite.exec(
+    readFileSync(
       resolve(import.meta.dir, "../../../db/migrations/0002_entry_translation_order.sql"),
       "utf8",
     ),
@@ -529,5 +535,255 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
       "手动微调中文摘要",
     );
     expect(detail.translations.find((t) => t.locale === "en")?.aiSummary).toBe("Synced AI summary");
+  });
+
+  test("siteFavicon and siteFooter persist via PATCH /v1/admin/settings and expose sanitized footerHtml via GET /v1/site", async () => {
+    const { app, env } = await createTestApp();
+    const cookie = await loginAsAdmin(app, env);
+
+    const patchRes = await app.fetch(
+      new Request("http://localhost/v1/admin/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({
+          siteFavicon: "/blob/site-favicon.webp",
+          siteFooter: "[备案号](https://beian.miit.gov.cn/)<script>alert(1)</script>",
+        }),
+      }),
+      env,
+    );
+    expect(patchRes.status).toBe(200);
+
+    const adminRes = await app.fetch(
+      new Request("http://localhost/v1/admin/settings", { headers: { Cookie: cookie } }),
+      env,
+    );
+    const adminJson = (await adminRes.json()) as { siteFavicon: string; siteFooter: string };
+    expect(adminJson.siteFavicon).toBe("/blob/site-favicon.webp");
+    expect(adminJson.siteFooter).toContain("[备案号]");
+
+    const publicRes = await app.fetch(new Request("http://localhost/v1/site"), env);
+    const publicJson = (await publicRes.json()) as {
+      site: { siteFavicon?: string; footerHtml?: string };
+    };
+    expect(publicJson.site.siteFavicon).toBe("/blob/site-favicon.webp");
+    expect(publicJson.site.footerHtml).toContain('href="https://beian.miit.gov.cn/"');
+    expect(publicJson.site.footerHtml).toContain("备案号");
+    expect(publicJson.site.footerHtml).not.toContain("<script>");
+  });
+
+  test("Rin archive export/import deduplicates all resources, supports selective scopes, and preserves nested comments", async () => {
+    const { app, env } = await createTestApp();
+    const cookie = await loginAsAdmin(app, env);
+
+    // 1. Seed post, listed page, moment, friend, and 3-level nested comments
+    const postRes = await app.fetch(
+      new Request("http://localhost/v1/admin/entries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({
+          slug: "archive-post",
+          type: "post",
+          status: "published",
+          listed: true,
+          translations: [
+            { locale: "zh-CN", title: "备份文章", contentMd: "正文", renderedHtml: "<p>正文</p>" },
+          ],
+        }),
+      }),
+      env,
+    );
+    const post = (await postRes.json()) as { id: number };
+
+    await app.fetch(
+      new Request("http://localhost/v1/admin/entries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({
+          slug: "about",
+          type: "page",
+          status: "published",
+          listed: true,
+          translations: [
+            { locale: "zh-CN", title: "关于", contentMd: "关于页", renderedHtml: "<p>关于页</p>" },
+          ],
+        }),
+      }),
+      env,
+    );
+
+    await app.fetch(
+      new Request("http://localhost/v1/moments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ contentMd: "一条动态", renderedHtml: "<p>一条动态</p>", media: [] }),
+      }),
+      env,
+    );
+
+    await app.fetch(
+      new Request("http://localhost/v1/admin/friends", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({
+          name: "Rin Friend",
+          siteUrl: "https://friend.example/",
+          avatarUrl: "http://127.0.0.1:1/avatar.png",
+          description: "Friend",
+          status: "approved",
+          sortOrder: 0,
+        }),
+      }),
+      env,
+    );
+
+    const rootCommentRes = await app.fetch(
+      new Request("http://localhost/v1/comments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ entryId: post.id, content: "根评论" }),
+      }),
+      env,
+    );
+    const rootComment = (await rootCommentRes.json()) as { comment: { id: number } };
+
+    const reply1Res = await app.fetch(
+      new Request("http://localhost/v1/comments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          entryId: post.id,
+          parentId: rootComment.comment.id,
+          guestName: "Alice",
+          content: "一级回复",
+        }),
+      }),
+      env,
+    );
+    const reply1 = (await reply1Res.json()) as { comment: { id: number } };
+
+    await app.fetch(
+      new Request("http://localhost/v1/comments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          entryId: post.id,
+          parentId: reply1.comment.id,
+          guestName: "Bob",
+          content: "二级回复",
+        }),
+      }),
+      env,
+    );
+
+    // 2. Export .zip
+    const exportRes = await app.fetch(
+      new Request("http://localhost/v1/admin/import/export", { headers: { Cookie: cookie } }),
+      env,
+    );
+    expect(exportRes.status).toBe(200);
+    const zipBytes = new Uint8Array(await exportRes.arrayBuffer());
+
+    // 3. Re-import into the SAME DB -> 0 duplicates
+    const sameForm = new FormData();
+    sameForm.append("file", new File([zipBytes], "backup.zip", { type: "application/zip" }));
+    const reimportRes = await app.fetch(
+      new Request("http://localhost/v1/admin/import/rin-archive", {
+        method: "POST",
+        headers: { Cookie: cookie },
+        body: sameForm,
+      }),
+      env,
+    );
+    expect(reimportRes.status).toBe(200);
+    const reimportStats = (await reimportRes.json()) as {
+      importedEntries: number;
+      importedMoments: number;
+      importedFriends: number;
+      importedComments: number;
+      skipped: number;
+    };
+    expect(reimportStats.importedEntries).toBe(0);
+    expect(reimportStats.importedMoments).toBe(0);
+    expect(reimportStats.importedFriends).toBe(0);
+    expect(reimportStats.importedComments).toBe(0);
+    expect(reimportStats.skipped).toBeGreaterThanOrEqual(7);
+
+    // 4. Fresh DB selective import: Friends ONLY
+    const fresh1 = await createTestApp();
+    const freshCookie1 = await loginAsAdmin(fresh1.app, fresh1.env);
+    const friendsOnlyForm = new FormData();
+    friendsOnlyForm.append("file", new File([zipBytes], "backup.zip", { type: "application/zip" }));
+    friendsOnlyForm.append("includeEntries", "false");
+    friendsOnlyForm.append("includeMoments", "false");
+    friendsOnlyForm.append("includeFriends", "true");
+    friendsOnlyForm.append("includeComments", "false");
+    const friendsOnlyRes = await fresh1.app.fetch(
+      new Request("http://localhost/v1/admin/import/rin-archive", {
+        method: "POST",
+        headers: { Cookie: freshCookie1 },
+        body: friendsOnlyForm,
+      }),
+      fresh1.env,
+    );
+    const friendsOnlyStats = (await friendsOnlyRes.json()) as {
+      importedEntries: number;
+      importedMoments: number;
+      importedFriends: number;
+      importedComments: number;
+    };
+    expect(friendsOnlyStats).toMatchObject({
+      importedEntries: 0,
+      importedMoments: 0,
+      importedFriends: 1,
+      importedComments: 0,
+    });
+
+    // 5. Fresh DB full import -> nested comments & page type preserved, second import skips all
+    const fresh2 = await createTestApp();
+    const freshCookie2 = await loginAsAdmin(fresh2.app, fresh2.env);
+    const fullForm = new FormData();
+    fullForm.append("file", new File([zipBytes], "backup.zip", { type: "application/zip" }));
+    const fullRes = await fresh2.app.fetch(
+      new Request("http://localhost/v1/admin/import/rin-archive", {
+        method: "POST",
+        headers: { Cookie: freshCookie2 },
+        body: fullForm,
+      }),
+      fresh2.env,
+    );
+    const fullStats = (await fullRes.json()) as {
+      importedEntries: number;
+      importedMoments: number;
+      importedFriends: number;
+      importedComments: number;
+    };
+    expect(fullStats).toMatchObject({
+      importedEntries: 2,
+      importedMoments: 1,
+      importedFriends: 1,
+      importedComments: 3,
+    });
+
+    const commentsListRes = await fresh2.app.fetch(
+      new Request("http://localhost/v1/admin/comments", { headers: { Cookie: freshCookie2 } }),
+      fresh2.env,
+    );
+    const commentsList = (await commentsListRes.json()) as {
+      items: Array<{ id: number; parentId: number | null; content: string }>;
+    };
+    const impRoot = commentsList.items.find((c) => c.content === "根评论");
+    const impReply1 = commentsList.items.find((c) => c.content === "一级回复");
+    const impReply2 = commentsList.items.find((c) => c.content === "二级回复");
+    expect(impRoot?.parentId).toBeNull();
+    expect(impReply1?.parentId).toBe(impRoot?.id);
+    expect(impReply2?.parentId).toBe(impReply1?.id);
+
+    const aboutRes = await fresh2.app.fetch(
+      new Request("http://localhost/v1/entries/about"),
+      fresh2.env,
+    );
+    const aboutEntry = (await aboutRes.json()) as { type: string };
+    expect(aboutEntry.type).toBe("page");
   });
 });

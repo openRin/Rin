@@ -11,7 +11,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { hashPassword } from "../crypto.ts";
 import type { ServerEnv } from "../env.ts";
-import { AppError, errorPayload } from "../errors.ts";
+import { AppError, validationErrorResponse } from "../errors.ts";
 import { requirePermission } from "../middleware/auth.ts";
 
 function toUserDto(row: typeof users.$inferSelect): UserDTO {
@@ -51,10 +51,7 @@ export function createUserRoutes() {
     "/",
     vValidator("json", CreateUserSchema, (result, c) => {
       if (!result.success) {
-        return c.json(
-          errorPayload("VALIDATION_ERROR", "Invalid user creation payload", result.issues),
-          400,
-        );
+        return validationErrorResponse(c, "users.invalidCreatePayload", result.issues);
       }
     }),
     async (c) => {
@@ -67,7 +64,9 @@ export function createUserRoutes() {
         .where(eq(users.username, input.username))
         .limit(1);
       if (existing.length > 0) {
-        throw new AppError("CONFLICT", 409, `Username "${input.username}" already exists`);
+        throw new AppError("CONFLICT", 409, "users.usernameExists", {
+          params: { username: input.username },
+        });
       }
 
       const inserted = await db
@@ -85,7 +84,7 @@ export function createUserRoutes() {
 
       const created = inserted[0];
       if (!created) {
-        throw new AppError("INTERNAL_ERROR", 500, "Failed to create user");
+        throw new AppError("INTERNAL_ERROR", 500, "users.createFailed");
       }
       return c.json({ user: toUserDto(created) }, 201);
     },
@@ -95,23 +94,20 @@ export function createUserRoutes() {
     "/:id",
     vValidator("json", UpdateUserSchema, (result, c) => {
       if (!result.success) {
-        return c.json(
-          errorPayload("VALIDATION_ERROR", "Invalid user update payload", result.issues),
-          400,
-        );
+        return validationErrorResponse(c, "users.invalidUpdatePayload", result.issues);
       }
     }),
     async (c) => {
       const id = Number.parseInt(c.req.param("id"), 10);
       if (!Number.isFinite(id)) {
-        throw new AppError("BAD_REQUEST", 400, "Invalid user ID");
+        throw new AppError("BAD_REQUEST", 400, "users.invalidId");
       }
 
       const db = c.get("db");
       const found = await db.select().from(users).where(eq(users.id, id)).limit(1);
       const target = found[0];
       if (!target) {
-        throw new AppError("NOT_FOUND", 404, "User not found");
+        throw new AppError("NOT_FOUND", 404, "users.notFound");
       }
 
       const input = c.req.valid("json");
@@ -125,11 +121,7 @@ export function createUserRoutes() {
       ) {
         const activeAdmins = await countActiveAdmins(db);
         if (activeAdmins <= 1) {
-          throw new AppError(
-            "BAD_REQUEST",
-            400,
-            "Cannot downgrade or disable the last active administrator",
-          );
+          throw new AppError("BAD_REQUEST", 400, "users.cannotDowngradeLastAdmin");
         }
       }
 
@@ -145,11 +137,7 @@ export function createUserRoutes() {
         } else if (trimmedAvatar.startsWith("/blob/") || /^https?:\/\//i.test(trimmedAvatar)) {
           updates.avatarUrl = trimmedAvatar;
         } else {
-          throw new AppError(
-            "VALIDATION_ERROR",
-            400,
-            "Avatar URL must be an http(s) URL or /blob/ path",
-          );
+          throw new AppError("VALIDATION_ERROR", 400, "users.invalidAvatarUrl");
         }
       }
       if (input.role !== undefined) updates.role = input.role;
@@ -173,24 +161,24 @@ export function createUserRoutes() {
     const actor = c.get("user")!;
     const id = Number.parseInt(c.req.param("id"), 10);
     if (!Number.isFinite(id)) {
-      throw new AppError("BAD_REQUEST", 400, "Invalid user ID");
+      throw new AppError("BAD_REQUEST", 400, "users.invalidId");
     }
 
     if (actor.id === id) {
-      throw new AppError("BAD_REQUEST", 400, "Cannot delete your own account");
+      throw new AppError("BAD_REQUEST", 400, "users.cannotDeleteSelf");
     }
 
     const db = c.get("db");
     const found = await db.select().from(users).where(eq(users.id, id)).limit(1);
     const target = found[0];
     if (!target) {
-      throw new AppError("NOT_FOUND", 404, "User not found");
+      throw new AppError("NOT_FOUND", 404, "users.notFound");
     }
 
     if (target.role === "admin" && target.status === "active") {
       const activeAdmins = await countActiveAdmins(db);
       if (activeAdmins <= 1) {
-        throw new AppError("BAD_REQUEST", 400, "Cannot delete the last active administrator");
+        throw new AppError("BAD_REQUEST", 400, "users.cannotDeleteLastAdmin");
       }
     }
 
@@ -200,11 +188,7 @@ export function createUserRoutes() {
       .where(eq(entries.authorId, id))
       .limit(1);
     if (ownedEntries.length > 0) {
-      throw new AppError(
-        "CONFLICT",
-        409,
-        "Cannot delete user who owns published or draft entries; disable the account instead",
-      );
+      throw new AppError("CONFLICT", 409, "users.cannotDeleteOwner");
     }
 
     await db.delete(users).where(eq(users.id, id));

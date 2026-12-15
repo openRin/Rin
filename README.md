@@ -63,6 +63,7 @@ See [Deploy Guide](./docs/guide/deploy.md) for GitHub Actions, zero-rebuild dyna
 - [Documentation Index](./docs/README.md)
 - [Architecture](./docs/architecture.md)
 - [Deploy Guide](./docs/guide/deploy.md)
+- [API Tokens & MCP Server](./docs/guide/api-and-mcp.md)
 - [Community Plugins & Themes (`RIN_PLUGINS`)](./docs/guide/plugins.md)
 - [Contributing](./CONTRIBUTING.md)
 - [Security Policy](./SECURITY.md)

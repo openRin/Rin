@@ -57,6 +57,13 @@ function syncSchemaDefaults(theme: ThemeMetadata | undefined, existing: ThemeSet
   formValues.value = next;
 }
 
+const cachedSettings = apiClient.peekAdminSettings();
+if (cachedSettings) {
+  themes.value = cachedSettings.themes;
+  activeThemeId.value = cachedSettings.activeThemeId;
+  syncSchemaDefaults(selectedTheme.value, cachedSettings.themeSettings);
+}
+
 onMounted(async () => {
   const settingsRes = await apiClient.getAdminSettings();
   themes.value = settingsRes.themes;

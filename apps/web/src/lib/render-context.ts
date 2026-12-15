@@ -58,6 +58,8 @@ export async function buildRenderContextFromSite(
     siteName: effectiveSite.siteName,
     siteDescription: effectiveSite.siteDescription,
     siteAvatar: effectiveSite.siteAvatar,
+    siteFavicon: effectiveSite.siteFavicon ?? "",
+    footerHtml: effectiveSite.footerHtml ?? "",
     initialized: effectiveSite.initialized,
     embeddedAdminEnabled,
     locale: resolvedLocale.locale,

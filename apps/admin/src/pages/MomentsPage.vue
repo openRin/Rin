@@ -7,11 +7,14 @@ import {
   type SupportedLocale,
 } from "@rin/contracts";
 import {
+  confirmDialog,
   RinBadge,
   RinButton,
   RinCard,
   RinColumn,
   RinDialog,
+  RinDropdownMenu,
+  type RinDropdownMenuItem,
   RinEmptyState,
   RinInput,
   RinRow,
@@ -36,6 +39,7 @@ interface MomentLocaleDraft {
 const { t } = useAdminI18n();
 const items = ref<MomentDTO[]>([]);
 const loading = ref(true);
+const hasLoaded = ref(false);
 const saving = ref(false);
 const translateDialogOpen = ref(false);
 
@@ -66,11 +70,26 @@ const existingTranslateTargets = computed<Partial<Record<SupportedLocale, Existi
   },
 );
 
+const cachedBootstrap = apiClient.peekSiteBootstrap();
+if (cachedBootstrap) {
+  defaultLocale.value = cachedBootstrap.site.i18n.defaultLocale;
+  enabledLocales.value = cachedBootstrap.site.i18n.enabledLocales;
+  resetForm();
+  dialogOpen.value = false;
+}
+const cachedMoments = apiClient.peekMoments(50, 0);
+if (cachedMoments) {
+  items.value = cachedMoments.items;
+  loading.value = false;
+  hasLoaded.value = true;
+}
+
 async function load() {
   loading.value = true;
   try {
     const res = await apiClient.listMoments(50, 0);
     items.value = res.items;
+    hasLoaded.value = true;
   } catch (err) {
     toast.error(err instanceof ApiClientError ? err.message : t("adminMoments.loadFailed"));
   } finally {
@@ -210,9 +229,87 @@ async function submit() {
 }
 
 async function remove(id: number) {
-  await apiClient.deleteMoment(id);
-  await load();
+  const idx = items.value.findIndex((item) => item.id === id);
+  if (idx === -1) return;
+  const removed = items.value[idx];
+  if (!removed) return;
+  items.value.splice(idx, 1);
+
+  try {
+    await apiClient.deleteMoment(id);
+  } catch (err) {
+    if (!items.value.some((item) => item.id === removed.id)) {
+      items.value.splice(Math.min(idx, items.value.length), 0, removed);
+    }
+    toast.error(err instanceof ApiClientError ? err.message : t("common.error"));
+  }
 }
+
+async function confirmRemove(m: MomentDTO) {
+  const ok = await confirmDialog({
+    title: t("adminConfirm.deleteMomentTitle"),
+    description: t("adminConfirm.deleteMomentDesc"),
+    confirmLabel: t("common.delete"),
+    cancelLabel: t("common.cancel"),
+    tone: "danger",
+  });
+  if (ok) {
+    await remove(m.id);
+  }
+}
+
+function getMomentMenuItems(m: MomentDTO): RinDropdownMenuItem[] {
+  return [
+    {
+      id: "edit",
+      label: t("common.edit"),
+      icon: Pencil,
+      onSelect: () => {
+        startEdit(m);
+      },
+    },
+    {
+      id: "delete",
+      label: t("common.delete"),
+      icon: Trash2,
+      tone: "danger",
+      onSelect: () => {
+        void confirmRemove(m);
+      },
+    },
+  ];
+}
+
+async function confirmRemoveActiveDraftLocale() {
+  const loc = activeLocale.value;
+  const ok = await confirmDialog({
+    title: t("adminConfirm.removeLocaleTitle"),
+    description: t("adminConfirm.removeLocaleDesc", { locale: LOCALE_LABELS[loc] }),
+    confirmLabel: t("common.delete"),
+    cancelLabel: t("common.cancel"),
+    tone: "danger",
+  });
+  if (ok) {
+    removeDraftLocale(loc);
+  }
+}
+
+const dialogMoreMenuItems = computed<RinDropdownMenuItem[]>(() => {
+  if (drafts.value.length <= 1 || activeLocale.value === defaultLocale.value) {
+    return [];
+  }
+  return [
+    {
+      id: "remove-locale",
+      label: t("adminConfirm.removeCurrentLocale", { locale: LOCALE_LABELS[activeLocale.value] }),
+      icon: Trash2,
+      tone: "danger",
+      onSelect: () => {
+        void confirmRemoveActiveDraftLocale();
+      },
+    },
+  ];
+});
 
 function getMomentLocales(m: MomentDTO): SupportedLocale[] {
   return Object.keys(m.translations ?? {}).filter((loc) =>
@@ -237,8 +334,9 @@ function getMomentLocales(m: MomentDTO): SupportedLocale[] {
     >
       <form @submit.prevent="submit">
         <RinColumn :gap="3">
-          <RinRow v-if="canTranslate" :gap="2" align="center" justify="end">
+          <RinRow v-if="canTranslate || dialogMoreMenuItems.length > 0" :gap="2" align="center" justify="end">
             <RinButton
+              v-if="canTranslate"
               type="button"
               variant="secondary"
               size="sm"
@@ -248,6 +346,11 @@ function getMomentLocales(m: MomentDTO): SupportedLocale[] {
               <Languages :size="14" />
               <span>{{ t("adminEditor.aiTranslate") }}</span>
             </RinButton>
+            <RinDropdownMenu
+              v-if="dialogMoreMenuItems.length > 0"
+              :items="dialogMoreMenuItems"
+              :aria-label="t('common.moreActions')"
+            />
           </RinRow>
 
           <RinRow :gap="2" align="center" wrap>
@@ -260,12 +363,6 @@ function getMomentLocales(m: MomentDTO): SupportedLocale[] {
               @click="activeLocale = draft.locale"
             >
               <span>{{ LOCALE_LABELS[draft.locale] }}</span>
-              <Trash2
-                v-if="drafts.length > 1 && draft.locale !== defaultLocale"
-                :size="12"
-                style="opacity: 0.6;"
-                @click.stop="removeDraftLocale(draft.locale)"
-              />
             </button>
 
             <button
@@ -317,11 +414,12 @@ function getMomentLocales(m: MomentDTO): SupportedLocale[] {
       @apply="applyTranslatedMoment"
     />
 
-    <div v-if="loading" class="admin-loading">{{ t("common.loading") }}</div>
+    <div v-if="loading && !hasLoaded" class="admin-loading">{{ t("common.loading") }}</div>
     <RinEmptyState v-else-if="items.length === 0" :title="t('adminMoments.empty')" />
 
-    <RinColumn v-else :gap="3">
-      <RinCard v-for="m in items" :key="m.id" variant="elevated" padding="md">
+    <RinColumn v-else :gap="3" :class="{ 'admin-list-refreshing': loading }">
+      <TransitionGroup name="admin-list">
+        <RinCard v-for="m in items" :key="m.id" variant="elevated" padding="md">
         <RinRow :gap="4" align="start" justify="between">
           <RinColumn :gap="2" style="min-width: 0; flex: 1 1 0%;">
             <RinRow :gap="2" align="center" wrap class="rin-text" data-size="xs" data-tone="muted">
@@ -336,12 +434,11 @@ function getMomentLocales(m: MomentDTO): SupportedLocale[] {
             <RinButton size="sm" variant="ghost" :title="t('common.edit')" @click="startEdit(m)">
               <Pencil :size="14" />
             </RinButton>
-            <RinButton size="sm" variant="ghost" :title="t('common.delete')" @click="remove(m.id)">
-              <Trash2 :size="14" class="rin-text" data-tone="danger" />
-            </RinButton>
+            <RinDropdownMenu :items="getMomentMenuItems(m)" :aria-label="t('common.moreActions')" />
           </RinRow>
         </RinRow>
-      </RinCard>
+        </RinCard>
+      </TransitionGroup>
     </RinColumn>
   </RinColumn>
 </template>

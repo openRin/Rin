@@ -69,7 +69,7 @@ export function createOAuthRoutes() {
     });
 
     if (!cfg.enabled || !cfg.clientId || !cfg.clientSecret) {
-      throw new AppError("BAD_REQUEST", 400, "GitHub OAuth is not configured");
+      throw new AppError("BAD_REQUEST", 400, "oauth.githubNotConfigured");
     }
 
     const provider = new GitHubOAuthProvider(cfg.clientId, cfg.clientSecret);
@@ -107,7 +107,7 @@ export function createOAuthRoutes() {
     deleteCookie(c, OAUTH_REDIRECT_COOKIE, { path: "/" });
 
     if (!code || !state || !expectedState || state !== expectedState) {
-      throw new AppError("BAD_REQUEST", 400, "Invalid OAuth state or missing code");
+      throw new AppError("BAD_REQUEST", 400, "oauth.invalidState");
     }
 
     const db = c.get("db");
@@ -117,7 +117,7 @@ export function createOAuthRoutes() {
       clientSecret: "",
     });
     if (!cfg.enabled || !cfg.clientId || !cfg.clientSecret) {
-      throw new AppError("BAD_REQUEST", 400, "GitHub OAuth is not configured");
+      throw new AppError("BAD_REQUEST", 400, "oauth.githubNotConfigured");
     }
 
     const provider = new GitHubOAuthProvider(cfg.clientId, cfg.clientSecret);
@@ -154,7 +154,7 @@ export function createOAuthRoutes() {
         .returning();
       userRow = inserted[0];
       if (!userRow) {
-        throw new AppError("INTERNAL_ERROR", 500, "Failed to create OAuth user");
+        throw new AppError("INTERNAL_ERROR", 500, "oauth.userCreateFailed");
       }
 
       await db.insert(oauthAccounts).values({
@@ -165,7 +165,7 @@ export function createOAuthRoutes() {
     }
 
     if (userRow.status !== "active") {
-      throw new AppError("FORBIDDEN", 403, "User account is disabled");
+      throw new AppError("FORBIDDEN", 403, "auth.accountDisabled");
     }
 
     const sessionToken = generateOpaqueToken(32);

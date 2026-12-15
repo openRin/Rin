@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { ROLES, type Role, type UserDTO } from "@rin/contracts";
 import {
+  confirmDialog,
   RinAvatarUpload,
   RinBadge,
   RinButton,
   RinCard,
   RinColumn,
   RinDialog,
+  RinDropdownMenu,
+  type RinDropdownMenuItem,
   RinGrid,
   RinInput,
   RinRow,
@@ -14,7 +17,7 @@ import {
   type RinSelectOption,
   toast,
 } from "@rin/ui";
-import { Pencil, Trash2, UserPlus } from "lucide-vue-next";
+import { Ban, Pencil, Trash2, UserPlus } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
 import { useAvatarUpload } from "../lib/avatar-upload.ts";
@@ -26,6 +29,7 @@ const { uploadAvatar, avatarLabels } = useAvatarUpload();
 const currentUser = computed(() => sessionState.user);
 const users = ref<UserDTO[]>([]);
 const loading = ref(true);
+const hasLoaded = ref(false);
 const dialogOpen = ref(false);
 const editDialogOpen = ref(false);
 const editingUser = ref<UserDTO | null>(null);
@@ -48,11 +52,19 @@ const roleOptions = computed<RinSelectOption[]>(() =>
   })),
 );
 
+const cachedUsers = apiClient.peekUsers();
+if (cachedUsers) {
+  users.value = cachedUsers.items;
+  loading.value = false;
+  hasLoaded.value = true;
+}
+
 async function loadData() {
   loading.value = true;
   try {
     const listRes = await apiClient.listUsers();
     users.value = listRes.items;
+    hasLoaded.value = true;
   } catch (err) {
     toast.error(err instanceof ApiClientError ? err.message : t("adminUsers.loadFailed"));
   } finally {
@@ -72,7 +84,7 @@ function openEditUser(user: UserDTO) {
 }
 
 async function handleSaveEdit() {
-  if (!editingUser.value) return;
+  if (!editingUser.value || savingEdit.value) return;
   savingEdit.value = true;
   try {
     const res = await apiClient.updateUser(editingUser.value.id, {
@@ -84,9 +96,12 @@ async function handleSaveEdit() {
     if (currentUser.value?.id === res.user.id) {
       setSessionUser(res.user);
     }
+    const idx = users.value.findIndex((item) => item.id === res.user.id);
+    if (idx !== -1) {
+      users.value[idx] = res.user;
+    }
     editDialogOpen.value = false;
     toast.success(t("adminUsers.userUpdated", { username: res.user.username }));
-    await loadData();
   } catch (err) {
     toast.error(err instanceof ApiClientError ? err.message : t("adminUsers.updateFailed"));
   } finally {
@@ -95,6 +110,7 @@ async function handleSaveEdit() {
 }
 
 async function handleCreateUser() {
+  if (creating.value) return;
   creating.value = true;
   try {
     await apiClient.createUser({
@@ -117,35 +133,118 @@ async function handleCreateUser() {
 }
 
 async function handleRoleChange(user: UserDTO, role: Role) {
+  const idx = users.value.findIndex((item) => item.id === user.id);
+  const prev = idx !== -1 ? users.value[idx] : null;
+  if (idx !== -1 && prev) {
+    users.value[idx] = { ...prev, role };
+  }
   try {
     await apiClient.updateUser(user.id, { role });
     toast.success(t("adminUsers.roleUpdated", { username: user.username }));
-    await loadData();
   } catch (err) {
+    if (idx !== -1 && prev && users.value[idx]?.id === user.id) {
+      users.value[idx] = prev;
+    }
     toast.error(err instanceof ApiClientError ? err.message : t("adminUsers.updateFailed"));
-    await loadData();
   }
 }
 
 async function handleStatusToggle(user: UserDTO) {
+  const idx = users.value.findIndex((item) => item.id === user.id);
+  const prev = idx !== -1 ? users.value[idx] : null;
+  const nextStatus = user.status === "active" ? "disabled" : "active";
+  if (idx !== -1 && prev) {
+    users.value[idx] = { ...prev, status: nextStatus };
+  }
   try {
-    const nextStatus = user.status === "active" ? "disabled" : "active";
     await apiClient.updateUser(user.id, { status: nextStatus });
     toast.success(t("adminUsers.statusUpdated", { username: user.username }));
-    await loadData();
   } catch (err) {
+    if (idx !== -1 && prev && users.value[idx]?.id === user.id) {
+      users.value[idx] = prev;
+    }
     toast.error(err instanceof ApiClientError ? err.message : t("adminUsers.updateFailed"));
   }
 }
 
 async function handleDelete(user: UserDTO) {
+  const idx = users.value.findIndex((item) => item.id === user.id);
+  if (idx === -1) return;
+  const removed = users.value[idx];
+  if (!removed) return;
+  users.value.splice(idx, 1);
   try {
     await apiClient.deleteUser(user.id);
     toast.success(t("adminUsers.userDeleted", { username: user.username }));
-    await loadData();
   } catch (err) {
+    if (!users.value.some((item) => item.id === removed.id)) {
+      users.value.splice(Math.min(idx, users.value.length), 0, removed);
+    }
     toast.error(err instanceof ApiClientError ? err.message : t("adminUsers.deleteFailed"));
   }
+}
+
+async function confirmDisable(user: UserDTO) {
+  const ok = await confirmDialog({
+    title: t("adminConfirm.disableUserTitle"),
+    description: t("adminConfirm.disableUserDesc", { username: user.username }),
+    confirmLabel: t("common.disable"),
+    cancelLabel: t("common.cancel"),
+    tone: "danger",
+  });
+  if (ok) {
+    await handleStatusToggle(user);
+  }
+}
+
+async function confirmDelete(user: UserDTO) {
+  const ok = await confirmDialog({
+    title: t("adminConfirm.deleteUserTitle"),
+    description: t("adminConfirm.deleteUserDesc", { username: user.username }),
+    confirmLabel: t("common.delete"),
+    cancelLabel: t("common.cancel"),
+    tone: "danger",
+  });
+  if (ok) {
+    await handleDelete(user);
+  }
+}
+
+function getUserMenuItems(user: UserDTO): RinDropdownMenuItem[] {
+  const isSelf = user.id === currentUser.value?.id;
+  const menu: RinDropdownMenuItem[] = [
+    {
+      id: "edit",
+      label: t("common.edit"),
+      icon: Pencil,
+      onSelect: () => {
+        openEditUser(user);
+      },
+    },
+  ];
+  if (user.status === "active") {
+    menu.push({
+      id: "disable",
+      label: t("common.disable"),
+      icon: Ban,
+      tone: "danger",
+      disabled: isSelf,
+      onSelect: () => {
+        void confirmDisable(user);
+      },
+    });
+  }
+  menu.push({
+    id: "delete",
+    label: t("common.delete"),
+    icon: Trash2,
+    tone: "danger",
+    disabled: isSelf,
+    onSelect: () => {
+      void confirmDelete(user);
+    },
+  });
+  return menu;
 }
 </script>
 
@@ -216,8 +315,8 @@ async function handleDelete(user: UserDTO) {
       </form>
     </RinDialog>
 
-    <RinCard variant="elevated" padding="none">
-      <div v-if="loading" class="admin-loading">{{ t("common.loading") }}</div>
+    <RinCard variant="elevated" padding="none" :class="{ 'admin-list-refreshing': loading && hasLoaded }">
+      <div v-if="loading && !hasLoaded" class="admin-loading">{{ t("common.loading") }}</div>
       <div v-else class="admin-divider-list">
         <div
           v-for="u in users"
@@ -231,7 +330,7 @@ async function handleDelete(user: UserDTO) {
               <span v-else>{{ (u.displayName || u.username).slice(0, 1).toUpperCase() }}</span>
             </span>
             <RinColumn :gap="1">
-              <RinRow :gap="2" align="center">
+              <RinRow :gap="2" align="center" wrap>
                 <span class="rin-text" data-size="sm" data-weight="medium">{{ u.displayName }}</span>
                 <span class="rin-text" data-size="xs" data-tone="muted">@{{ u.username }}</span>
                 <RinBadge :tone="u.status === 'active' ? 'success' : 'warning'">
@@ -244,7 +343,7 @@ async function handleDelete(user: UserDTO) {
             </RinColumn>
           </RinRow>
 
-          <RinRow :gap="2" align="center">
+          <RinRow :gap="2" align="center" wrap>
             <div class="admin-select-inline">
               <RinSelect
                 :model-value="u.role"
@@ -256,18 +355,15 @@ async function handleDelete(user: UserDTO) {
             <RinButton variant="ghost" size="sm" :title="t('common.edit')" @click="openEditUser(u)">
               <Pencil :size="15" />
             </RinButton>
-            <RinButton variant="secondary" size="sm" @click="handleStatusToggle(u)">
-              {{ u.status === "active" ? t("common.disable") : t("common.enable") }}
-            </RinButton>
             <RinButton
-              variant="ghost"
+              v-if="u.status !== 'active'"
+              variant="secondary"
               size="sm"
-              :disabled="u.id === currentUser?.id"
-              :title="t('common.delete')"
-              @click="handleDelete(u)"
+              @click="handleStatusToggle(u)"
             >
-              <Trash2 :size="15" class="rin-text" data-tone="danger" />
+              {{ t("common.enable") }}
             </RinButton>
+            <RinDropdownMenu :items="getUserMenuItems(u)" :aria-label="t('common.moreActions')" />
           </RinRow>
         </div>
       </div>

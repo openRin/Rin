@@ -21,6 +21,11 @@ export function createPublicRoutes(themes: readonly ThemeMetadata[] = []) {
   app.get("/site", async (c) => {
     const provider = createReadProvider(c.get("rawDb"));
     const site = await provider.getSiteContext();
+    const etag = `W/"site-e${site.cacheEpoch}-${site.initialized ? 1 : 0}"`;
+    c.header("ETag", etag);
+    if (c.req.header("If-None-Match") === etag) {
+      return c.body(null, 304);
+    }
     const payload: SiteBootstrapResponse = {
       site,
       themes: [...themes],
@@ -64,7 +69,7 @@ export function createPublicRoutes(themes: readonly ThemeMetadata[] = []) {
     const locale = normalizeLocaleTag(c.req.query("locale")) ?? site.i18n.defaultLocale;
     const entry = await provider.getEntryBySlug(slug, locale, site);
     if (!entry) {
-      throw new AppError("NOT_FOUND", 404, `Entry "${slug}" not found`);
+      throw new AppError("NOT_FOUND", 404, "entries.slugNotFound", { params: { slug } });
     }
     c.header("Cache-Control", "public, max-age=15, s-maxage=60, stale-while-revalidate=300");
     return c.json(entry);

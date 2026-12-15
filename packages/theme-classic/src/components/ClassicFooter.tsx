@@ -1,5 +1,5 @@
 import { buildLocalizedPath } from "@rin/i18n/routing";
-import { Icon, Row, type ThemeSiteViewModel } from "@rin/theme-sdk";
+import { Icon, RawHtml, Row, type ThemeSiteViewModel } from "@rin/theme-sdk";
 import { Monitor, Moon, Sun } from "lucide";
 import type { ClassicLabels } from "../labels.ts";
 
@@ -16,7 +16,7 @@ export function ClassicFooter({ site, labels }: Props) {
 
   return (
     <footer class="classic-footer classic-show">
-      <Row as="p" gap={2} align="center" justify="center" wrap>
+      <Row gap={2} align="center" justify="center" wrap>
         <span>
           © {currentYear} {site.siteName} · Powered by{" "}
           <a href="https://github.com/openRin/Rin" target="_blank" rel="noopener noreferrer">
@@ -44,6 +44,12 @@ export function ClassicFooter({ site, labels }: Props) {
           </>
         ) : null}
       </Row>
+
+      {site.footerHtml ? (
+        <div class="classic-footer-custom">
+          <RawHtml html={site.footerHtml} />
+        </div>
+      ) : null}
 
       <fieldset class="classic-mode-switch" aria-label={labels.appearanceGroup}>
         <button

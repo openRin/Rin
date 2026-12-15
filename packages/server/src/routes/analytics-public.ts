@@ -3,7 +3,12 @@ import { type EntryStatsDTO, RecordVisitSchema } from "@rin/contracts";
 import { addToHll, estimateHllCount } from "@rin/core/hll";
 import { type Context, Hono } from "hono";
 import type { ServerEnv } from "../env.ts";
-import { AppError, errorPayload, handleAppError } from "../errors.ts";
+import {
+  AppError,
+  handleAppError,
+  localizedErrorPayload,
+  validationErrorResponse,
+} from "../errors.ts";
 import { serverTimingMiddleware } from "../timing.ts";
 
 interface SettingRow {
@@ -31,7 +36,9 @@ function assertAnalyticsEnabled(rawJson: string | undefined): void {
   try {
     const parsed = JSON.parse(rawJson) as Record<string, unknown>;
     if (parsed.analytics === false) {
-      throw new AppError("MODULE_DISABLED", 403, 'Feature module "analytics" is disabled');
+      throw new AppError("MODULE_DISABLED", 403, "common.moduleDisabled", {
+        params: { featureId: "analytics" },
+      });
     }
   } catch (err) {
     if (err instanceof AppError) throw err;
@@ -57,7 +64,7 @@ export function createPublicAnalyticsRoutes() {
   app.get("/stats/:entryId", async (c) => {
     const entryId = Number.parseInt(c.req.param("entryId"), 10);
     if (!Number.isFinite(entryId) || entryId < 1) {
-      throw new AppError("BAD_REQUEST", 400, "Invalid entryId");
+      throw new AppError("BAD_REQUEST", 400, "analytics.invalidEntryId");
     }
 
     const db = c.get("rawDb") ?? c.env.DB;
@@ -88,10 +95,7 @@ export function createPublicAnalyticsRoutes() {
     "/visit",
     vValidator("json", RecordVisitSchema, (result, c) => {
       if (!result.success) {
-        return c.json(
-          errorPayload("VALIDATION_ERROR", "Invalid visit payload", result.issues),
-          400,
-        );
+        return validationErrorResponse(c, "analytics.invalidVisitPayload", result.issues);
       }
     }),
     async (c) => {
@@ -114,7 +118,7 @@ export function createPublicAnalyticsRoutes() {
       assertAnalyticsEnabled((modRes?.results[0] as SettingRow | undefined)?.value_json);
       const row = entryRes?.results[0] as VisitReadRow | undefined;
       if (row?.status !== "published") {
-        throw new AppError("NOT_FOUND", 404, "Published entry not found");
+        throw new AppError("NOT_FOUND", 404, "entries.publishedNotFound");
       }
 
       const ip =
@@ -164,7 +168,9 @@ export function createPublicAnalyticsApp(): Hono<ServerEnv> {
   const app = new Hono<ServerEnv>();
   app.use("*", serverTimingMiddleware);
   app.route("/api/v1/analytics", createPublicAnalyticsRoutes());
-  app.notFound((c) => c.json(errorPayload("NOT_FOUND", "API endpoint not found"), 404));
+  app.notFound((c) =>
+    c.json(localizedErrorPayload(c, "NOT_FOUND", "common.endpointNotFound"), 404),
+  );
   app.onError(handleAppError);
   return app;
 }

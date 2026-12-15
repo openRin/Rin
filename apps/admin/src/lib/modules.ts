@@ -1,0 +1,25 @@
+import { BUILTIN_FEATURE_MANIFESTS, type ModuleStateMap } from "@rin/contracts";
+import { ref } from "vue";
+
+function buildDefaultModuleStates(): ModuleStateMap {
+  const defaults: Record<string, boolean> = {};
+  for (const manifest of BUILTIN_FEATURE_MANIFESTS) {
+    defaults[manifest.id] = manifest.defaultEnabled;
+  }
+  return defaults as ModuleStateMap;
+}
+
+export const moduleStates = ref<ModuleStateMap>(buildDefaultModuleStates());
+export const hasLoadedModuleStates = ref(false);
+
+export function setModuleStates(next: Record<string, boolean>): void {
+  moduleStates.value = {
+    ...moduleStates.value,
+    ...next,
+  } as ModuleStateMap;
+  hasLoadedModuleStates.value = true;
+}
+
+export function isModuleEnabled(featureId: string): boolean {
+  return moduleStates.value[featureId] !== false;
+}

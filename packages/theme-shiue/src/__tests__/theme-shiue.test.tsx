@@ -145,6 +145,23 @@ describe("@rin/theme-shiue settings and UI alignment", () => {
     );
     expect(searchHtml).toContain('<h1 class="sr-only">Search</h1>');
     expect(searchHtml).not.toContain("shiue-page-heading");
+
+    const faviconSite = {
+      ...site,
+      siteFavicon: "/blob/favicon.png",
+      footerHtml: '<p><a href="/privacy">Privacy</a></p>',
+    };
+    const faviconHtml = await renderHtmlDocument(
+      themeShiue.pages.Home({
+        model: { site: faviconSite, entries: [], total: 0, page: 1, pageSize: 10 },
+        slots: {},
+        render: { origin: "https://rin.example", pathname: "/" },
+      }),
+    );
+    expect(faviconHtml).toContain('<link rel="icon" href="/blob/favicon.png" type="image/png"/>');
+    expect(faviconHtml).toContain(
+      '<div class="shiue-footer-custom"><p><a href="/privacy">Privacy</a></p></div>',
+    );
   });
 
   test("shiue.less preserves Cantarell font-face and monochrome dark button tokens", () => {

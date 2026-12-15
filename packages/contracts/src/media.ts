@@ -81,6 +81,24 @@ export const PatchTranslationRenderSchema = v.object({
   renderMode: v.optional(v.picklist(RENDER_MODES), "browser-full"),
 });
 
+export type MediaCategory = "entry" | "branding";
+
+export type MediaReferenceKind =
+  | "entry"
+  | "moment"
+  | "friend"
+  | "user_avatar"
+  | "site_avatar"
+  | "site_favicon"
+  | "site_footer"
+  | "friends_notice";
+
+export interface MediaReferenceDTO {
+  kind: MediaReferenceKind;
+  id?: number;
+  label: string;
+}
+
 export interface MediaAssetDTO {
   id: number;
   key: string;
@@ -90,6 +108,16 @@ export interface MediaAssetDTO {
   storageBackend: "r2" | "s3";
   uploaderId: number | null;
   createdAt: string;
+  referenceCount?: number;
+  references?: MediaReferenceDTO[];
+  categories?: MediaCategory[];
+}
+
+export interface CleanupUnusedMediaResponse {
+  ok: boolean;
+  deletedCount: number;
+  deletedIds: number[];
+  freedBytes: number;
 }
 
 export type PatchTranslationRenderInput = v.InferInput<typeof PatchTranslationRenderSchema>;

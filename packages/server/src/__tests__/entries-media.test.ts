@@ -295,4 +295,95 @@ describe("@rin/server Entries CRUD, XSS Sanitization, FTS5 Sync, and R2 Media", 
     ).json()) as AdminEntryDetailDTO;
     expect(detail2.translations.map((t) => t.locale)).toEqual(["zh-CN", "ja", "en"]);
   });
+
+  test("computes accurate media referenceCount and cleans up only unused media in R2 and D1", async () => {
+    const { req, env, adminToken } = await setupEntriesEnv();
+    const uploadImage = async (filename: string, bytes: Uint8Array) => {
+      const form = new FormData();
+      form.append("file", new File([new Uint8Array(bytes)], filename, { type: "image/png" }));
+      const res = await req("/v1/admin/media/upload", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${adminToken}` },
+        body: form,
+      });
+      expect(res.status).toBe(201);
+      return (
+        (await res.json()) as { item: { id: number; key: string; url: string; sizeBytes: number } }
+      ).item;
+    };
+
+    const usedAsset = await uploadImage("used.png", new Uint8Array([1, 2, 3, 4]));
+    const unusedAsset = await uploadImage("unused.png", new Uint8Array([5, 6, 7, 8, 9]));
+
+    // Reference usedAsset in an entry body AND siteAvatar (2 distinct references)
+    await req("/v1/admin/entries", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        slug: "media-ref-post",
+        type: "post",
+        status: "published",
+        translations: [
+          {
+            locale: "zh-CN",
+            title: "引用图片测试",
+            summary: "",
+            contentMd: `![used](${usedAsset.url})`,
+          },
+        ],
+      }),
+    });
+
+    await req("/v1/admin/settings", {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ siteAvatar: usedAsset.url }),
+    });
+
+    const listRes = await req("/v1/admin/media", {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(listRes.status).toBe(200);
+    const listBody = (await listRes.json()) as {
+      items: Array<{ id: number; referenceCount?: number }>;
+    };
+    const usedItem = listBody.items.find((i) => i.id === usedAsset.id);
+    const unusedItem = listBody.items.find((i) => i.id === unusedAsset.id);
+    expect(usedItem?.referenceCount).toBe(2);
+    expect(unusedItem?.referenceCount).toBe(0);
+
+    const cleanupRes = await req("/v1/admin/media/cleanup-unused", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(cleanupRes.status).toBe(200);
+    const cleanupBody = (await cleanupRes.json()) as {
+      ok: boolean;
+      deletedCount: number;
+      deletedIds: number[];
+      freedBytes: number;
+    };
+    expect(cleanupBody.ok).toBe(true);
+    expect(cleanupBody.deletedCount).toBe(1);
+    expect(cleanupBody.deletedIds).toEqual([unusedAsset.id]);
+    expect(cleanupBody.freedBytes).toBe(unusedAsset.sizeBytes);
+
+    // Unused object is removed from R2; used object remains intact
+    expect((await env.MEDIA_BUCKET?.get(unusedAsset.key)) ?? null).toBeNull();
+    expect(await env.MEDIA_BUCKET?.get(usedAsset.key)).not.toBeNull();
+
+    // Second cleanup is a safe no-op
+    const cleanup2Res = await req("/v1/admin/media/cleanup-unused", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    const cleanup2Body = (await cleanup2Res.json()) as { deletedCount: number };
+    expect(cleanup2Body.deletedCount).toBe(0);
+  });
 });
