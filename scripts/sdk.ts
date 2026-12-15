@@ -332,7 +332,10 @@ async function publishAllSdks(args: string[]) {
       if (out.trim()) console.log(out.trim());
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (skipExisting && msg.includes("previously published versions")) {
+      if (
+        skipExisting &&
+        (msg.includes("previously published versions") || msg.includes("previously staged version"))
+      ) {
         console.log(`Skipping ${pkg.name}@${pkg.version} (already published on registry)`);
         continue;
       }
