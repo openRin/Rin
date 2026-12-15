@@ -21,6 +21,12 @@ export const SETTING_KEYS = {
   CACHE_EPOCH: "cache.epoch",
   AUTH_SIGNING_SECRET: "auth.signing_secret",
   ADMIN_CORS_ORIGINS: "admin.cors_origins",
+  OAUTH_GITHUB: "oauth.github",
+  STORAGE_S3: "storage.s3",
+  AI_CONFIG: "ai.config",
+  WEBHOOK_CONFIG: "webhook.config",
+  COMMENTS_CONFIG: "comments.config",
+  FRIENDS_CONFIG: "friends.config",
 } as const;
 
 export const DEFAULT_I18N_SETTINGS: I18nSettings = {

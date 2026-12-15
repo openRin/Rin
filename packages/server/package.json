@@ -19,6 +19,7 @@
     "@rin/db": "workspace:*",
     "@rin/i18n": "workspace:*",
     "@rin/markdown": "workspace:*",
+    "@rin/theme-sdk": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.24",
     "valibot": "^1.6.0"

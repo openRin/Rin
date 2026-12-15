@@ -4,5 +4,7 @@ export * from "./errors.ts";
 export * from "./features.ts";
 export * from "./locales.ts";
 export * from "./roles.ts";
+export * from "./settings.ts";
 export * from "./site.ts";
 export * from "./themes.ts";
+export * from "./users.ts";

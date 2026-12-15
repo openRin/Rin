@@ -2,7 +2,12 @@ import { createRouter, createWebHistory } from "vue-router";
 import { apiClient } from "../lib/api-client.ts";
 import DashboardPage from "../pages/DashboardPage.vue";
 import LoginPage from "../pages/LoginPage.vue";
+import ModulesPage from "../pages/ModulesPage.vue";
+import SettingsPage from "../pages/SettingsPage.vue";
 import SetupPage from "../pages/SetupPage.vue";
+import ThemesPage from "../pages/ThemesPage.vue";
+import TokensPage from "../pages/TokensPage.vue";
+import UsersPage from "../pages/UsersPage.vue";
 
 export const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -10,6 +15,11 @@ export const router = createRouter({
     { path: "/setup", component: SetupPage },
     { path: "/login", component: LoginPage },
     { path: "/", component: DashboardPage, meta: { requiresAuth: true } },
+    { path: "/modules", component: ModulesPage, meta: { requiresAuth: true } },
+    { path: "/themes", component: ThemesPage, meta: { requiresAuth: true } },
+    { path: "/users", component: UsersPage, meta: { requiresAuth: true } },
+    { path: "/tokens", component: TokensPage, meta: { requiresAuth: true } },
+    { path: "/settings", component: SettingsPage, meta: { requiresAuth: true } },
     { path: "/:pathMatch(.*)*", redirect: "/" },
   ],
 });

@@ -1,12 +1,23 @@
 import type {
+  AdminSettingsResponse,
   ApiErrorResponse,
   AuthMeResponse,
   AuthTokenResponse,
+  CreatePatInput,
+  CreatePatResponse,
+  CreateUserInput,
   HealthResponse,
   LoginInput,
+  PatDTO,
   SetupInitialAdminInput,
   SetupStatusResponse,
   SiteBootstrapResponse,
+  UpdateModulesInput,
+  UpdateSiteSettingsInput,
+  UpdateThemeInput,
+  UpdateUserInput,
+  UserDTO,
+  UsersListResponse,
 } from "@rin/contracts";
 
 const ACCESS_TOKEN_KEY = "rin_admin_access_token";
@@ -84,9 +95,14 @@ async function tryRefreshTokens(): Promise<boolean> {
   return true;
 }
 
-async function request<T>(path: string, init: RequestInit = {}, retryOn401 = true): Promise<T> {
+export async function apiRequest<T>(
+  path: string,
+  init: RequestInit = {},
+  retryOn401 = true,
+): Promise<T> {
   const headers = new Headers(init.headers);
-  if (init.body && !headers.has("Content-Type")) {
+  const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
+  if (init.body && !isFormData && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 
@@ -104,7 +120,7 @@ async function request<T>(path: string, init: RequestInit = {}, retryOn401 = tru
   if (response.status === 401 && retryOn401 && IS_DETACHED_ADMIN) {
     const refreshed = await tryRefreshTokens();
     if (refreshed) {
-      return request<T>(path, init, false);
+      return apiRequest<T>(path, init, false);
     }
   }
 
@@ -127,12 +143,12 @@ async function request<T>(path: string, init: RequestInit = {}, retryOn401 = tru
 
 export const apiClient = {
   getSetupStatus(): Promise<SetupStatusResponse> {
-    return request<SetupStatusResponse>("/api/v1/setup/status");
+    return apiRequest<SetupStatusResponse>("/api/v1/setup/status");
   },
 
   async setupSite(input: Omit<SetupInitialAdminInput, "mode">): Promise<AuthTokenResponse> {
     const mode = IS_DETACHED_ADMIN ? "token" : "cookie";
-    const data = await request<AuthTokenResponse>("/api/v1/setup", {
+    const data = await apiRequest<AuthTokenResponse>("/api/v1/setup", {
       method: "POST",
       body: JSON.stringify({ ...input, mode }),
     });
@@ -144,7 +160,7 @@ export const apiClient = {
 
   async login(input: Omit<LoginInput, "mode">): Promise<AuthTokenResponse> {
     const mode = IS_DETACHED_ADMIN ? "token" : "cookie";
-    const data = await request<AuthTokenResponse>("/api/v1/auth/login", {
+    const data = await apiRequest<AuthTokenResponse>("/api/v1/auth/login", {
       method: "POST",
       body: JSON.stringify({ ...input, mode }),
     });
@@ -156,21 +172,89 @@ export const apiClient = {
 
   async logout(): Promise<void> {
     try {
-      await request<{ ok: boolean }>("/api/v1/auth/logout", { method: "POST" }, false);
+      await apiRequest<{ ok: boolean }>("/api/v1/auth/logout", { method: "POST" }, false);
     } finally {
       clearTokens();
     }
   },
 
   getMe(): Promise<AuthMeResponse> {
-    return request<AuthMeResponse>("/api/v1/auth/me");
+    return apiRequest<AuthMeResponse>("/api/v1/auth/me");
   },
 
   getHealth(): Promise<HealthResponse> {
-    return request<HealthResponse>("/api/v1/health");
+    return apiRequest<HealthResponse>("/api/v1/health");
   },
 
   getSiteBootstrap(): Promise<SiteBootstrapResponse> {
-    return request<SiteBootstrapResponse>("/api/v1/site");
+    return apiRequest<SiteBootstrapResponse>("/api/v1/site");
+  },
+
+  // Users & PATs
+  listUsers(): Promise<UsersListResponse> {
+    return apiRequest<UsersListResponse>("/api/v1/users");
+  },
+
+  createUser(input: CreateUserInput): Promise<{ user: UserDTO }> {
+    return apiRequest<{ user: UserDTO }>("/api/v1/users", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateUser(id: number, input: UpdateUserInput): Promise<{ user: UserDTO }> {
+    return apiRequest<{ user: UserDTO }>(`/api/v1/users/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    });
+  },
+
+  deleteUser(id: number): Promise<{ ok: boolean }> {
+    return apiRequest<{ ok: boolean }>(`/api/v1/users/${id}`, {
+      method: "DELETE",
+    });
+  },
+
+  listTokens(): Promise<{ items: PatDTO[] }> {
+    return apiRequest<{ items: PatDTO[] }>("/api/v1/tokens");
+  },
+
+  createToken(input: CreatePatInput): Promise<CreatePatResponse> {
+    return apiRequest<CreatePatResponse>("/api/v1/tokens", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  deleteToken(id: number): Promise<{ ok: boolean }> {
+    return apiRequest<{ ok: boolean }>(`/api/v1/tokens/${id}`, {
+      method: "DELETE",
+    });
+  },
+
+  // Settings, Modules & Themes
+  getAdminSettings(): Promise<AdminSettingsResponse> {
+    return apiRequest<AdminSettingsResponse>("/api/v1/admin/settings");
+  },
+
+  updateSiteSettings(input: UpdateSiteSettingsInput): Promise<{ ok: boolean; cacheEpoch: number }> {
+    return apiRequest<{ ok: boolean; cacheEpoch: number }>("/api/v1/admin/settings", {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateModules(input: UpdateModulesInput): Promise<{ ok: boolean; cacheEpoch: number }> {
+    return apiRequest<{ ok: boolean; cacheEpoch: number }>("/api/v1/admin/modules", {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateTheme(input: UpdateThemeInput): Promise<{ ok: boolean; activeThemeId: string }> {
+    return apiRequest<{ ok: boolean; activeThemeId: string }>("/api/v1/admin/theme", {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    });
   },
 };
