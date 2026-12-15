@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ROLES, type Role, type UserDTO } from "@rin/contracts";
+import { ROLES, type Role, type UserDTO } from "@openrin/contracts";
 import {
   confirmDialog,
   RinAvatarUpload,
@@ -16,7 +16,7 @@ import {
   RinSelect,
   type RinSelectOption,
   toast,
-} from "@rin/ui";
+} from "@openrin/ui";
 import { Ban, Pencil, Trash2, UserPlus } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";

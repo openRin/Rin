@@ -1,4 +1,4 @@
-import { AiTranslateSchema, type InferOutput } from "@rin/contracts";
+import { AiTranslateSchema, type InferOutput } from "@openrin/contracts";
 import { translateWithAi } from "../ai-translate.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError, resolveRequestLocaleFromContext, validateJson } from "../errors.ts";

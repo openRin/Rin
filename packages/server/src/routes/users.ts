@@ -6,8 +6,8 @@ import {
   type UserDTO,
   type UserStatus,
   type UsersListResponse,
-} from "@rin/contracts";
-import { bumpCacheEpoch } from "@rin/core";
+} from "@openrin/contracts";
+import { bumpCacheEpoch } from "@openrin/core";
 import {
   deleteRow,
   findMany,
@@ -17,7 +17,7 @@ import {
   sql,
   type TableRow,
   updateRow,
-} from "@rin/db";
+} from "@openrin/db";
 import { hashPassword } from "../crypto.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";

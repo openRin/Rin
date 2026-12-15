@@ -16,6 +16,7 @@ import type {
   AuthTokenResponse,
   CleanupUnusedMediaResponse,
   CommentStatus,
+  CreateGitHubAppManifestInput,
   CreatePatInput,
   CreatePatResponse,
   CreateUserInput,
@@ -30,6 +31,9 @@ import type {
   MomentDTO,
   PatchTranslationRenderInput,
   PatDTO,
+  PluginDeployRunDTO,
+  PluginDeployStatusDTO,
+  SelectPluginTargetInput,
   SetupInitialAdminInput,
   SetupStatusResponse,
   SiteBootstrapResponse,
@@ -45,9 +49,9 @@ import type {
   UpsertMomentInput,
   UserDTO,
   UsersListResponse,
-} from "@rin/contracts";
+} from "@openrin/contracts";
 
-import { translateServerError } from "@rin/i18n/errors";
+import { translateServerError } from "@openrin/i18n/errors";
 import {
   type CacheFetchResult,
   cachedFetch,
@@ -827,5 +831,44 @@ export const apiClient = {
     return apiRequest<AnalyticsCompactResponseDTO>("/api/v1/plugins/analytics-insights/compact", {
       method: "POST",
     });
+  },
+
+  // GitHub App & Plugin Deploy
+  getPluginDeployStatus(refresh = false): Promise<PluginDeployStatusDTO> {
+    return apiRequest<PluginDeployStatusDTO>(
+      `/api/v1/admin/plugins/status${refresh ? "?refresh=1" : ""}`,
+    );
+  },
+
+  createGitHubAppManifest(
+    input: CreateGitHubAppManifestInput = {},
+  ): Promise<{ actionUrl: string; manifestJson: string; state: string }> {
+    return mutateJson("POST", "/api/v1/admin/plugins/github-app/manifest", input);
+  },
+
+  syncGitHubAppInstallations(): Promise<PluginDeployStatusDTO> {
+    return mutateJson("POST", "/api/v1/admin/plugins/github-app/sync-installations");
+  },
+
+  updatePluginDeployTarget(input: SelectPluginTargetInput): Promise<PluginDeployStatusDTO> {
+    return mutateJson("PATCH", "/api/v1/admin/plugins/target", input);
+  },
+
+  savePluginRepos(plugins: string[]): Promise<PluginDeployStatusDTO> {
+    return mutateJson("PUT", "/api/v1/admin/plugins/repos", { plugins });
+  },
+
+  triggerPluginDeploy(): Promise<PluginDeployStatusDTO> {
+    return mutateJson("POST", "/api/v1/admin/plugins/deploy");
+  },
+
+  getPluginDeployRunStatus(): Promise<{ lastDeploy: PluginDeployRunDTO | null }> {
+    return apiRequest<{ lastDeploy: PluginDeployRunDTO | null }>(
+      "/api/v1/admin/plugins/deploy-status",
+    );
+  },
+
+  disconnectGitHubApp(): Promise<PluginDeployStatusDTO> {
+    return mutateJson("DELETE", "/api/v1/admin/plugins/github-app");
   },
 };

@@ -1,5 +1,5 @@
-/** @jsxImportSource @rin/theme-sdk */
-import { escapeJsonForHtml, type SsrNode } from "@rin/theme-sdk";
+/** @jsxImportSource @openrin/theme-sdk */
+import { escapeJsonForHtml, type SsrNode } from "@openrin/theme-sdk";
 
 export type IslandName = "Comments" | "FriendApply" | "Search";
 export type IslandHydrateMode = "load" | "idle" | "visible";

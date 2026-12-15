@@ -1,0 +1,367 @@
+import { Database } from "bun:sqlite";
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { AuthTokenResponse, PluginDeployStatusDTO } from "@openrin/contracts";
+import { signGitHubAppJwt, wrapPkcs1ToPkcs8 } from "../github-app.ts";
+import { createApiApp, type RinEnv } from "../index.ts";
+import { createSqliteD1Mock } from "./d1-mock.ts";
+
+function toPem(der: Uint8Array, label: string): string {
+  let bin = "";
+  for (let i = 0; i < der.length; i++) {
+    bin += String.fromCharCode(der[i]!);
+  }
+  const b64 = btoa(bin).replace(/(.{64})/g, "$1\n");
+  return `-----BEGIN ${label}-----\n${b64}\n-----END ${label}-----`;
+}
+
+function base64UrlDecode(input: string): Uint8Array<ArrayBuffer> {
+  const padded = input.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((input.length + 3) % 4);
+  const bin = atob(padded);
+  const out = new Uint8Array(new ArrayBuffer(bin.length));
+  for (let i = 0; i < bin.length; i++) {
+    out[i] = bin.charCodeAt(i);
+  }
+  return out;
+}
+
+async function generateTestRsaKeypair() {
+  const keyPair = (await crypto.subtle.generateKey(
+    {
+      name: "RSASSA-PKCS1-v1_5",
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: "SHA-256",
+    },
+    true,
+    ["sign", "verify"],
+  )) as CryptoKeyPair;
+
+  const pkcs8Der = new Uint8Array(await crypto.subtle.exportKey("pkcs8", keyPair.privateKey));
+  // Standard PKCS#8 RSA wrapper header is 26 bytes when total length is 2-byte DER (RSA-2048)
+  const pkcs1Der = pkcs8Der.slice(26);
+  const pkcs1Pem = toPem(pkcs1Der, "RSA PRIVATE KEY");
+  return { keyPair, pkcs1Der, pkcs8Der, pkcs1Pem };
+}
+
+async function bootstrapTestApp() {
+  const sqlite = new Database(":memory:");
+  sqlite.exec("PRAGMA foreign_keys = ON;");
+  const migrations = [
+    "0000_init.sql",
+    "0001_moment_translations.sql",
+    "0002_entry_translation_order.sql",
+    "0003_analytics_timeseries.sql",
+  ];
+  for (const file of migrations) {
+    sqlite.exec(readFileSync(resolve(import.meta.dir, `../../../db/migrations/${file}`), "utf8"));
+  }
+
+  const env: RinEnv = { DB: createSqliteD1Mock(sqlite) };
+  const api = createApiApp({ themes: [] });
+
+  const req = (path: string, init?: RequestInit) =>
+    api.fetch(new Request(`https://rin.example${path}`, init), env);
+
+  const setupRes = await req("/v1/setup", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      username: "admin",
+      password: "supersecretpassword123",
+      siteName: "Rin Test",
+      defaultLocale: "en",
+      mode: "token",
+    }),
+  });
+  expect(setupRes.status).toBe(201);
+  const setupBody = (await setupRes.json()) as AuthTokenResponse;
+  const authHeader = { authorization: `Bearer ${setupBody.accessToken!}` };
+
+  return { req, authHeader, sqlite };
+}
+
+describe("GitHub App & Actions plugin deploy", () => {
+  test("wrapPkcs1ToPkcs8 + signGitHubAppJwt produces valid RS256 JWT", async () => {
+    const { keyPair, pkcs1Der, pkcs8Der, pkcs1Pem } = await generateTestRsaKeypair();
+    const rewrapped = wrapPkcs1ToPkcs8(pkcs1Der);
+    expect(rewrapped).toEqual(pkcs8Der);
+
+    const jwt = await signGitHubAppJwt(123456, pkcs1Pem);
+    const parts = jwt.split(".");
+    expect(parts.length).toBe(3);
+
+    const header = JSON.parse(new TextDecoder().decode(base64UrlDecode(parts[0]!))) as {
+      alg: string;
+      typ: string;
+    };
+    const payload = JSON.parse(new TextDecoder().decode(base64UrlDecode(parts[1]!))) as {
+      iss: string;
+      iat: number;
+      exp: number;
+    };
+    expect(header).toEqual({ alg: "RS256", typ: "JWT" });
+    expect(payload.iss).toBe("123456");
+    expect(payload.exp).toBeGreaterThan(payload.iat);
+
+    const verified = await crypto.subtle.verify(
+      "RSASSA-PKCS1-v1_5",
+      keyPair.publicKey,
+      base64UrlDecode(parts[2]!),
+      new TextEncoder().encode(`${parts[0]}.${parts[1]}`),
+    );
+    expect(verified).toBe(true);
+  });
+
+  test("full GitHub App manifest, install, repo save (no auto-deploy), and manual deploy lifecycle", async () => {
+    const { pkcs1Pem } = await generateTestRsaKeypair();
+    const { req, authHeader } = await bootstrapTestApp();
+
+    const ghCalls: Array<{ method: string; url: string; body?: unknown }> = [];
+    const originalFetch = globalThis.fetch;
+
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const method = (init?.method ?? "GET").toUpperCase();
+      let parsedBody: unknown;
+      if (typeof init?.body === "string") {
+        try {
+          parsedBody = JSON.parse(init.body);
+        } catch {
+          parsedBody = init.body;
+        }
+      }
+      ghCalls.push({ method, url, body: parsedBody });
+
+      if (url === "https://api.github.com/app-manifests/gh_code/conversions" && method === "POST") {
+        return Response.json({
+          id: 98765,
+          slug: "rin-plugins-test",
+          name: "Rin Plugins Test",
+          html_url: "https://github.com/apps/rin-plugins-test",
+          pem: pkcs1Pem,
+        });
+      }
+      if (url === "https://api.github.com/app/installations?per_page=20" && method === "GET") {
+        return Response.json([
+          {
+            id: 42,
+            account: { login: "openRin", type: "Organization" },
+          },
+        ]);
+      }
+      if (url === "https://api.github.com/app/installations/42" && method === "GET") {
+        return Response.json({
+          id: 42,
+          account: { login: "openRin", type: "Organization" },
+        });
+      }
+      if (
+        url === "https://api.github.com/app/installations/42/access_tokens" &&
+        method === "POST"
+      ) {
+        return Response.json({ token: "ghs_install_token_123" }, { status: 201 });
+      }
+      if (
+        url === "https://api.github.com/installation/repositories?per_page=100" &&
+        method === "GET"
+      ) {
+        return Response.json({
+          repositories: [
+            { full_name: "openRin/rin", default_branch: "next" },
+            { full_name: "openRin/docs", default_branch: "main" },
+          ],
+        });
+      }
+      if (
+        url === "https://api.github.com/repos/openRin/rin/actions/workflows?per_page=50" &&
+        method === "GET"
+      ) {
+        return Response.json({
+          workflows: [
+            { id: 1, name: "CI", path: ".github/workflows/ci.yml", state: "active" },
+            {
+              id: 2,
+              name: "Deploy Next",
+              path: ".github/workflows/deploy-next.yml",
+              state: "active",
+            },
+          ],
+        });
+      }
+      if (
+        url === "https://api.github.com/repos/openRin/rin/actions/variables/RIN_PLUGINS" &&
+        method === "PATCH"
+      ) {
+        return new Response(null, { status: 404 });
+      }
+      if (
+        url === "https://api.github.com/repos/openRin/rin/actions/variables" &&
+        method === "POST"
+      ) {
+        return new Response(null, { status: 201 });
+      }
+      if (
+        url === "https://api.github.com/repos/openRin/rin/actions/variables/RIN_PLUGINS" &&
+        method === "DELETE"
+      ) {
+        return new Response(null, { status: 204 });
+      }
+      if (
+        url ===
+          "https://api.github.com/repos/openRin/rin/actions/workflows/deploy-next.yml/dispatches" &&
+        method === "POST"
+      ) {
+        return new Response(null, { status: 204 });
+      }
+      if (
+        url ===
+          "https://api.github.com/repos/openRin/rin/actions/workflows/deploy-next.yml/runs?per_page=1" &&
+        method === "GET"
+      ) {
+        return Response.json({
+          workflow_runs: [
+            {
+              id: 55501,
+              status: "queued",
+              conclusion: null,
+              html_url: "https://github.com/openRin/rin/actions/runs/55501",
+              created_at: "2026-12-15T18:30:00Z",
+              updated_at: "2026-12-15T18:30:00Z",
+            },
+          ],
+        });
+      }
+      return new Response(`Unexpected fetch: ${method} ${url}`, { status: 500 });
+    }) as typeof fetch;
+
+    try {
+      // 1. Create GitHub App manifest
+      const manifestRes = await req("/v1/admin/plugins/github-app/manifest", {
+        method: "POST",
+        headers: { ...authHeader, "content-type": "application/json" },
+        body: JSON.stringify({ appName: "Rin Plugins Test" }),
+      });
+      expect(manifestRes.status).toBe(200);
+      const manifestData = (await manifestRes.json()) as {
+        state: string;
+        actionUrl: string;
+        manifestJson: string;
+      };
+      expect(manifestData.actionUrl).toContain("https://github.com/settings/apps/new?state=");
+      const setCookieHeader = manifestRes.headers.get("set-cookie") ?? "";
+      const stateCookie = setCookieHeader.split(";")[0]!;
+      expect(stateCookie).toContain("rin_gh_app_state=");
+
+      // 2. Manifest callback
+      const cbRes = await req(
+        `/v1/admin/plugins/github-app/callback?code=gh_code&state=${encodeURIComponent(manifestData.state)}`,
+        {
+          headers: { ...authHeader, cookie: stateCookie },
+        },
+      );
+      expect(cbRes.status).toBe(302);
+      expect(cbRes.headers.get("location")).toBe(
+        "https://rin.example/admin/modules?gh_app=created",
+      );
+
+      // 3. Verify privateKeyPem is not leaked in status or public site settings
+      const statusRes = await req("/v1/admin/plugins/status", { headers: authHeader });
+      expect(statusRes.status).toBe(200);
+      const status1 = (await statusRes.json()) as PluginDeployStatusDTO;
+      expect(status1.app?.id).toBe(98765);
+      expect("privateKeyPem" in (status1.app ?? {})).toBe(false);
+
+      const siteRes = await req("/v1/site");
+      expect(siteRes.status).toBe(200);
+      const siteJson = (await siteRes.json()) as Record<string, unknown>;
+      expect(JSON.stringify(siteJson)).not.toContain("privateKeyPem");
+      expect(JSON.stringify(siteJson)).not.toContain("plugins.github_app");
+
+      // 4. Install callback auto-detects repo & deploy-next.yml
+      const installCbRes = await req(
+        "/v1/admin/plugins/github-app/install-callback?installation_id=42",
+        { headers: authHeader },
+      );
+      expect(installCbRes.status).toBe(302);
+      expect(installCbRes.headers.get("location")).toBe(
+        "https://rin.example/admin/modules?gh_app=installed",
+      );
+
+      const statusAfterInstall = (await (
+        await req("/v1/admin/plugins/status", { headers: authHeader })
+      ).json()) as PluginDeployStatusDTO;
+      expect(statusAfterInstall.installation?.id).toBe(42);
+      expect(statusAfterInstall.installation?.repoFullName).toBe("openRin/rin");
+      expect(statusAfterInstall.installation?.defaultBranch).toBe("next");
+      expect(statusAfterInstall.installation?.workflowFile).toBe("deploy-next.yml");
+
+      // 5. Save plugin repos -> normalizes, persists, does NOT trigger deploy
+      const callsBeforeSave = ghCalls.length;
+      const saveReposRes = await req("/v1/admin/plugins/repos", {
+        method: "PUT",
+        headers: { ...authHeader, "content-type": "application/json" },
+        body: JSON.stringify({
+          plugins: ["https://github.com/openRin/theme-shiue.git#main", "openRin/plugin-foo"],
+        }),
+      });
+      expect(saveReposRes.status).toBe(200);
+      const statusAfterSave = (await saveReposRes.json()) as PluginDeployStatusDTO;
+      expect(statusAfterSave.plugins).toEqual(["openRin/theme-shiue#main", "openRin/plugin-foo"]);
+      expect(statusAfterSave.hasPendingChanges).toBe(true);
+      expect(ghCalls.length).toBe(callsBeforeSave);
+
+      // 6. Explicit manual deploy -> sets RIN_PLUGINS variable and dispatches workflow
+      const deployRes = await req("/v1/admin/plugins/deploy", {
+        method: "POST",
+        headers: authHeader,
+      });
+      expect(deployRes.status).toBe(200);
+      const statusAfterDeploy = (await deployRes.json()) as PluginDeployStatusDTO;
+      expect(statusAfterDeploy.hasPendingChanges).toBe(false);
+      expect(statusAfterDeploy.lastDeploy?.id).toBe(55501);
+      expect(statusAfterDeploy.lastDeploy?.status).toBe("queued");
+
+      const varCreateCall = ghCalls.find(
+        (c) => c.method === "POST" && c.url.endsWith("/actions/variables"),
+      );
+      expect(varCreateCall?.body).toEqual({
+        name: "RIN_PLUGINS",
+        value: "openRin/theme-shiue#main\nopenRin/plugin-foo",
+      });
+      const dispatchCall = ghCalls.find((c) => c.url.includes("/dispatches"));
+      expect(dispatchCall?.body).toEqual({ ref: "next" });
+
+      // 7. Clearing plugins + deploy -> deletes RIN_PLUGINS variable
+      const clearRes = await req("/v1/admin/plugins/repos", {
+        method: "PUT",
+        headers: { ...authHeader, "content-type": "application/json" },
+        body: JSON.stringify({ plugins: [] }),
+      });
+      expect(clearRes.status).toBe(200);
+      const clearDeployRes = await req("/v1/admin/plugins/deploy", {
+        method: "POST",
+        headers: authHeader,
+      });
+      expect(clearDeployRes.status).toBe(200);
+      const varDeleteCall = ghCalls.find(
+        (c) => c.method === "DELETE" && c.url.endsWith("/actions/variables/RIN_PLUGINS"),
+      );
+      expect(varDeleteCall).toBeDefined();
+
+      // 8. Disconnect GitHub App
+      const disconnectRes = await req("/v1/admin/plugins/github-app", {
+        method: "DELETE",
+        headers: authHeader,
+      });
+      expect(disconnectRes.status).toBe(200);
+      const statusDisconnected = (await disconnectRes.json()) as PluginDeployStatusDTO;
+      expect(statusDisconnected.app).toBeNull();
+      expect(statusDisconnected.installation).toBeNull();
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});

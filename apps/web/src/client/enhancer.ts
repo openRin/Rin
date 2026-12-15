@@ -1,5 +1,5 @@
-import type { EntryStatsDTO } from "@rin/contracts/lite";
-import { copyToClipboard } from "@rin/ui/clipboard";
+import type { EntryStatsDTO } from "@openrin/contracts/lite";
+import { copyToClipboard } from "@openrin/ui/clipboard";
 
 async function recordVisit(el: HTMLElement) {
   const entryId = Number(el.dataset.rinVisitEntry);

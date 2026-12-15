@@ -9,8 +9,8 @@ import {
   type TocItem,
   UpsertEntrySchema,
   type UpsertTranslationInput,
-} from "@rin/contracts";
-import { bumpCacheEpoch, canManageEntry, hasPermission } from "@rin/core";
+} from "@openrin/contracts";
+import { bumpCacheEpoch, canManageEntry, hasPermission } from "@openrin/core";
 import {
   deleteRow,
   findMany,
@@ -21,7 +21,7 @@ import {
   queryAll,
   sql,
   updateRow,
-} from "@rin/db";
+} from "@openrin/db";
 import {
   detectFeatures,
   extractPlainText,
@@ -29,8 +29,9 @@ import {
   RENDER_VERSION,
   renderMarkdownEdgeFallback,
   sanitizeRenderedHtml,
-} from "@rin/markdown/edge";
+} from "@openrin/markdown/edge";
 import { generateAiSummaryForEntry } from "../ai-summary.ts";
+import { resolveTaskQueue } from "../cf-bindings.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError, resolveRequestLocaleFromContext, validateJson } from "../errors.ts";
 import { deleteEntryFts, syncEntryFts } from "../fts.ts";
@@ -581,13 +582,13 @@ export function createEntryRoutes() {
       execCtx = undefined;
     }
 
-    if (c.env.TASK_QUEUE) {
+    if (resolveTaskQueue(c.env)) {
       await enqueueOrRunTask(
         c.env,
         execCtx,
         { type: "ai-summary", data: { entryId: id, locale } },
         async () => {
-          await generateAiSummaryForEntry(db, id, locale);
+          await generateAiSummaryForEntry(db, id, locale, undefined, "en", c.env);
         },
       );
       return c.json({ ok: true, queued: true });
@@ -599,6 +600,7 @@ export function createEntryRoutes() {
       locale,
       override,
       resolveRequestLocaleFromContext(c),
+      c.env,
     );
 
     return c.json({

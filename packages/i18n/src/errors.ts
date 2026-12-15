@@ -1,4 +1,4 @@
-import type { SupportedLocale } from "@rin/contracts/lite";
+import type { SupportedLocale } from "@openrin/contracts/lite";
 import { EN_SERVER_ERRORS, type ServerErrorKey } from "./errors/en.ts";
 import { JA_SERVER_ERRORS } from "./errors/ja.ts";
 import { ZH_CN_SERVER_ERRORS } from "./errors/zh-CN.ts";

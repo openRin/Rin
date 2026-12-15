@@ -1,5 +1,5 @@
-import { readSetting, SETTING_KEYS } from "@rin/core";
-import type { RinDatabase } from "@rin/db";
+import { readSetting, SETTING_KEYS } from "@openrin/core";
+import type { RinDatabase } from "@openrin/db";
 import { AppError } from "./errors.ts";
 
 export interface StoredTurnstilePublic {

@@ -1,4 +1,4 @@
-import { type Permission, ROLE_PERMISSIONS, type Role } from "@rin/contracts";
+import { type Permission, ROLE_PERMISSIONS, type Role } from "@openrin/contracts";
 
 export function isAdmin(role: Role): boolean {
   return role === "admin";

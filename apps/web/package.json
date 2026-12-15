@@ -1,5 +1,5 @@
 {
-  "name": "@rin/web",
+  "name": "@openrin/web",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -12,14 +12,14 @@
     "cf-typegen": "wrangler types"
   },
   "dependencies": {
-    "@rin/contracts": "workspace:*",
-    "@rin/core": "workspace:*",
-    "@rin/db": "workspace:*",
-    "@rin/i18n": "workspace:*",
-    "@rin/server": "workspace:*",
-    "@rin/theme-classic": "workspace:*",
-    "@rin/theme-sdk": "workspace:*",
-    "@rin/ui": "workspace:*",
+    "@openrin/contracts": "workspace:*",
+    "@openrin/core": "workspace:*",
+    "@openrin/db": "workspace:*",
+    "@openrin/i18n": "workspace:*",
+    "@openrin/server": "workspace:*",
+    "@openrin/theme-classic": "workspace:*",
+    "@openrin/theme-sdk": "workspace:*",
+    "@openrin/ui": "workspace:*",
     "lucide": "^1.0.0"
   },
   "devDependencies": {

@@ -6,9 +6,9 @@ import {
   SUPPORTED_LOCALES,
   type SupportedLocale,
   type UpsertTranslationInput,
-} from "@rin/contracts";
-import type { CompiledMarkdownResult } from "@rin/markdown/browser";
-import { extractImagesFromMarkdown } from "@rin/markdown/edge";
+} from "@openrin/contracts";
+import type { CompiledMarkdownResult } from "@openrin/markdown/browser";
+import { extractImagesFromMarkdown } from "@openrin/markdown/edge";
 import {
   confirmDialog,
   RinBadge,
@@ -26,7 +26,7 @@ import {
   type RinSelectOption,
   RinTextarea,
   toast,
-} from "@rin/ui";
+} from "@openrin/ui";
 import {
   GripVertical,
   Images,

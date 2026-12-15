@@ -3,9 +3,9 @@ import {
   CreatePatSchema,
   type InferOutput,
   type PatDTO,
-} from "@rin/contracts";
-import { isAdmin } from "@rin/core";
-import { deleteRow, findMany, findOne, insertRow, queryOne, sql, type TableRow } from "@rin/db";
+} from "@openrin/contracts";
+import { isAdmin } from "@openrin/core";
+import { deleteRow, findMany, findOne, insertRow, queryOne, sql, type TableRow } from "@openrin/db";
 import { generateOpaqueToken, sha256Hex } from "../crypto.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";

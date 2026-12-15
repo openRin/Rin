@@ -1,4 +1,4 @@
-import type { UserDTO } from "@rin/contracts";
+import type { UserDTO } from "@openrin/contracts";
 import { reactive } from "vue";
 import { apiClient } from "./api-client.ts";
 

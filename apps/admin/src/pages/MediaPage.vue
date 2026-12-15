@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { MediaAssetDTO, MediaReferenceDTO } from "@rin/contracts";
+import type { MediaAssetDTO, MediaReferenceDTO } from "@openrin/contracts";
 import {
   confirmDialog,
   copyToClipboard,
@@ -14,7 +14,7 @@ import {
   RinGrid,
   RinRow,
   toast,
-} from "@rin/ui";
+} from "@openrin/ui";
 import {
   Copy,
   ExternalLink,

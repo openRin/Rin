@@ -8,7 +8,7 @@ import type {
   CreatePatResponse,
   ThemeMetadata,
   UsersListResponse,
-} from "@rin/contracts";
+} from "@openrin/contracts";
 import { createApiApp, type RinEnv } from "../index.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 
@@ -74,7 +74,7 @@ async function bootstrapTestApp() {
   return { req, adminToken: setup.accessToken! };
 }
 
-describe("@rin/server RBAC, PATs, Settings, Modules, Themes, and CORS", () => {
+describe("@openrin/server RBAC, PATs, Settings, Modules, Themes, and CORS", () => {
   test("creates users, enforces 3-role RBAC, and protects last active admin", async () => {
     const { req, adminToken } = await bootstrapTestApp();
     const authHeader = { Authorization: `Bearer ${adminToken}` };

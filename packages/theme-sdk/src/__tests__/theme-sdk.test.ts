@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { PublicSiteConfig, ThemeMetadata, ThemeSettingsSchema } from "@rin/contracts";
-import { createTranslator } from "@rin/i18n";
+import type { PublicSiteConfig, ThemeMetadata, ThemeSettingsSchema } from "@openrin/contracts";
+import { createTranslator } from "@openrin/i18n";
 import {
   buildThemeLocaleLinks,
   buildThemeNavItems,
@@ -19,7 +19,7 @@ import {
 } from "../index.ts";
 import { jsx, raw } from "../jsx-runtime.ts";
 
-describe("@rin/theme-sdk", () => {
+describe("@openrin/theme-sdk", () => {
   test("defineThemeMeta and defineTheme preserve metadata, assets and typed pages", () => {
     const metadata = {
       id: "sample",

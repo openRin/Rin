@@ -6,7 +6,7 @@ import {
   CreateCommentSchema,
   type InferOutput,
   ModerateCommentSchema,
-} from "@rin/contracts";
+} from "@openrin/contracts";
 import {
   bumpCacheEpoch,
   dispatchWebhook,
@@ -14,8 +14,8 @@ import {
   prepareCacheEpochBumpStatement,
   readSetting,
   SETTING_KEYS,
-} from "@rin/core";
-import { findOne, insertRow, queryAll, sql, type TableRow } from "@rin/db";
+} from "@openrin/core";
+import { findOne, insertRow, queryAll, sql, type TableRow } from "@openrin/db";
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
 import { requirePermission } from "../middleware/auth.ts";

@@ -1,4 +1,4 @@
-import { buildLocalizedPath } from "@rin/i18n/routing";
+import { buildLocalizedPath } from "@openrin/i18n/routing";
 import {
   Column,
   Masonry,
@@ -6,7 +6,7 @@ import {
   Row,
   type TagDetailPageViewModel,
   type ThemePageProps,
-} from "@rin/theme-sdk";
+} from "@openrin/theme-sdk";
 import { FeedCard } from "../components/FeedCard.tsx";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
 

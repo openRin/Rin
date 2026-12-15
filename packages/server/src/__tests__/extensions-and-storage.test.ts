@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { createDb } from "@rin/db";
+import { createDb } from "@openrin/db";
 import { hashPassword } from "../crypto.ts";
 import type { RinEnv, ServerEnv } from "../env.ts";
 import { type CreateApiAppOptions, createApiApp, Router } from "../index.ts";
@@ -362,7 +362,7 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
 
   test("AI summary locks to target locale, AI translate supports blocks + aiSummary synergy, and entry save preserves/updates aiSummary", async () => {
     const { app, env, d1 } = await createTestApp();
-    const { createDb } = await import("@rin/db");
+    const { createDb } = await import("@openrin/db");
     const db = createDb(d1);
     const cookie = await loginAsAdmin(app, env);
 

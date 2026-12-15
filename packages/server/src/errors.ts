@@ -4,13 +4,13 @@ import {
   type Schema,
   type SupportedLocale,
   v,
-} from "@rin/contracts";
+} from "@openrin/contracts";
 import {
   isServerErrorKey,
   resolveRequestLocale,
   type ServerErrorKey,
   translateServerError,
-} from "@rin/i18n/errors";
+} from "@openrin/i18n/errors";
 import type { ContentfulStatusCode, EnvSpec, MiddlewareHandler, RouterContext } from "./router.ts";
 
 export interface AppErrorOptions {

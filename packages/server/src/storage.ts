@@ -1,50 +1,8 @@
-import type { RinEnv } from "./env.ts";
 import type { StoredStorageConfig } from "./routes/admin-settings.ts";
 
+export { resolveR2Bucket } from "./cf-bindings.ts";
+
 const encoder = new TextEncoder();
-
-const PREFERRED_R2_BINDINGS = ["MEDIA_BUCKET", "R2_BUCKET", "R2"] as const;
-const IGNORED_ENV_BINDINGS = new Set(["DB", "ASSETS", "TASK_QUEUE"]);
-
-function hasBasicR2Methods(value: unknown): value is R2Bucket {
-  if (!value || typeof value !== "object") return false;
-  const candidate = value as Record<string, unknown>;
-  return (
-    typeof candidate.get === "function" &&
-    typeof candidate.put === "function" &&
-    typeof candidate.delete === "function"
-  );
-}
-
-function isFullR2Bucket(value: unknown): value is R2Bucket {
-  if (!hasBasicR2Methods(value)) return false;
-  const candidate = value as unknown as Record<string, unknown>;
-  return (
-    typeof candidate.head === "function" &&
-    typeof candidate.list === "function" &&
-    typeof candidate.createMultipartUpload === "function"
-  );
-}
-
-/**
- * Detect any R2 bucket bound dynamically in Cloudflare Dashboard without requiring a rebuild.
- */
-export function resolveR2Bucket(env: RinEnv): { bucket: R2Bucket; bindingName: string } | null {
-  const record = env as unknown as Record<string, unknown>;
-  for (const name of PREFERRED_R2_BINDINGS) {
-    const candidate = record[name];
-    if (hasBasicR2Methods(candidate)) {
-      return { bucket: candidate, bindingName: name };
-    }
-  }
-  for (const [name, candidate] of Object.entries(record)) {
-    if (IGNORED_ENV_BINDINGS.has(name)) continue;
-    if (isFullR2Bucket(candidate)) {
-      return { bucket: candidate, bindingName: name };
-    }
-  }
-  return null;
-}
 
 export function joinStorageKey(folder: string, key: string): string {
   const cleanFolder = folder.trim().replace(/^\/+|\/+$/g, "");

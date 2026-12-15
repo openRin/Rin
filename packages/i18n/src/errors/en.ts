@@ -3,6 +3,7 @@ export const EN_SERVER_ERRORS = {
   "common.endpointNotFound": "API endpoint not found",
   "common.requestFailed": "Request failed ({{status}})",
   "common.moduleDisabled": 'Feature module "{{featureId}}" is disabled',
+  "common.rateLimited": "Too many requests, please try again later",
 
   "auth.required": "Authentication required",
   "auth.missingPermission": "Missing required permission: {{permission}}",
@@ -130,6 +131,16 @@ export const EN_SERVER_ERRORS = {
   "ai.entryContentEmpty": "Entry content is empty",
   "ai.emptySummary": "AI response did not contain a summary",
   "ai.summaryFailed": "AI request failed",
+
+  "plugins.invalidManifestPayload": "Invalid GitHub App manifest parameters",
+  "plugins.invalidCallbackState": "Invalid or expired GitHub App callback state",
+  "plugins.manifestExchangeFailed": "Failed to exchange GitHub App manifest code",
+  "plugins.appNotConfigured": "GitHub App has not been created yet",
+  "plugins.installationNotFound": "GitHub App is not installed on any repository",
+  "plugins.invalidRepoSpec": "Invalid plugin repository spec: {{spec}}",
+  "plugins.invalidTargetPayload": "Invalid target repository or workflow parameters",
+  "plugins.githubApiError": "GitHub API returned HTTP {{status}}",
+  "plugins.deployFailed": "Failed to trigger GitHub Actions deployment",
 } as const;
 
 export type ServerErrorKey = keyof typeof EN_SERVER_ERRORS;

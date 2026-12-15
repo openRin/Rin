@@ -2,7 +2,7 @@ import {
   BUILTIN_FEATURE_MANIFESTS,
   type FeatureManifest,
   type ThemeMetadata,
-} from "@rin/contracts";
+} from "@openrin/contracts";
 import type { ServerEnv } from "./env.ts";
 import { handleAppError, localizedErrorPayload } from "./errors.ts";
 import { resolveAuthMiddleware } from "./middleware/auth.ts";
@@ -77,6 +77,9 @@ export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEn
   app.lazy("/v1/admin/import", () =>
     import("./routes/importer.ts").then((m) => m.createImporterRoutes()),
   );
+  app.lazy("/v1/admin/plugins", () =>
+    import("./routes/plugin-deploy.ts").then((m) => m.createPluginDeployRoutes()),
+  );
   app.lazy("/v1/admin", () =>
     import("./routes/admin-settings.ts").then((m) =>
       m.createAdminSettingsRoutes(themes, moduleManifests),
@@ -115,6 +118,18 @@ export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEn
   return app;
 }
 
+export {
+  type DetectedCloudflareBindings,
+  detectCloudflareBindings,
+  type ResolvedBinding,
+  resolveAnalyticsEngine,
+  resolveImagesBinding,
+  resolveKvNamespace,
+  resolveR2Bucket,
+  resolveRateLimiter,
+  resolveTaskQueue,
+  resolveWorkersAi,
+} from "./cf-bindings.ts";
 export type { RinEnv, ServerEnv, ServerVariables } from "./env.ts";
 export { AppError } from "./errors.ts";
 export {

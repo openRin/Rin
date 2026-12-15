@@ -1,5 +1,6 @@
-import { dispatchWebhook, fetchSiteContextFast, readSetting, SETTING_KEYS } from "@rin/core";
+import { dispatchWebhook, fetchSiteContextFast, readSetting, SETTING_KEYS } from "@openrin/core";
 import { generateAiSummaryForEntry } from "./ai-summary.ts";
+import { resolveTaskQueue } from "./cf-bindings.ts";
 import type { RinEnv } from "./env.ts";
 import { checkAllFriendsHealth } from "./friends-health.ts";
 import { compactAnalyticsBuckets } from "./plugins/analytics-insights/compactor.ts";
@@ -24,9 +25,17 @@ export async function enqueueOrRunTask(
   task: BackgroundTaskPayload,
   fallbackRunner: (payload: BackgroundTaskPayload) => Promise<void>,
 ): Promise<void> {
-  if (env.TASK_QUEUE) {
-    await env.TASK_QUEUE.send(task);
-    return;
+  const queue = resolveTaskQueue(env);
+  if (queue) {
+    try {
+      await queue.binding.send(task);
+      return;
+    } catch (err) {
+      console.warn(
+        `Queue binding "${queue.bindingName}" send failed, falling back to async runner:`,
+        err,
+      );
+    }
   }
 
   if (ctx) {
@@ -74,7 +83,7 @@ export async function handleQueue(
         const entryId = Number(task.data?.entryId);
         const locale = typeof task.data?.locale === "string" ? task.data.locale : undefined;
         if (Number.isFinite(entryId) && entryId > 0) {
-          await generateAiSummaryForEntry(db, entryId, locale);
+          await generateAiSummaryForEntry(db, entryId, locale, undefined, "en", env);
         }
       } else if (task?.type === "webhook") {
         const webhookCfg = await readSetting<StoredWebhookConfig>(db, SETTING_KEYS.WEBHOOK_CONFIG, {

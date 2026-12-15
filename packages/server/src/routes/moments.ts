@@ -5,11 +5,11 @@ import {
   SUPPORTED_LOCALES,
   type SupportedLocale,
   UpsertMomentSchema,
-} from "@rin/contracts";
-import { bumpCacheEpoch, fetchMomentsPageFast, hasPermission } from "@rin/core";
-import { deleteRow, findOne, insertRow, updateRow } from "@rin/db";
-import { normalizeLocaleTag } from "@rin/i18n";
-import { renderMarkdownEdgeFallback, sanitizeRenderedHtml } from "@rin/markdown/edge";
+} from "@openrin/contracts";
+import { bumpCacheEpoch, fetchMomentsPageFast, hasPermission } from "@openrin/core";
+import { deleteRow, findOne, insertRow, updateRow } from "@openrin/db";
+import { normalizeLocaleTag } from "@openrin/i18n";
+import { renderMarkdownEdgeFallback, sanitizeRenderedHtml } from "@openrin/markdown/edge";
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
 import { requireAuth } from "../middleware/auth.ts";

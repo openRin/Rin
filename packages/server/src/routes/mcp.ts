@@ -1,7 +1,7 @@
 import type { RinEnv, ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";
 import { executeMcpTool, listMcpToolsForRole, type McpToolContext } from "../mcp/tools.ts";
-import { Router, type RouterContext } from "../router.ts";
+import { Router, type RouterContext, type RouterExecutionContext } from "../router.ts";
 
 const SUPPORTED_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
 const DEFAULT_PROTOCOL_VERSION = "2025-03-26";
@@ -23,7 +23,7 @@ interface JsonRpcResponse {
 export type McpAppDispatch = (
   request: Request,
   env: RinEnv,
-  execCtx?: ExecutionContext,
+  execCtx?: RouterExecutionContext,
 ) => Promise<Response> | Response;
 
 function jsonRpcError(
@@ -39,7 +39,7 @@ function jsonRpcError(
   };
 }
 
-function getExecutionCtx(c: RouterContext<ServerEnv>): ExecutionContext | undefined {
+function getExecutionCtx(c: RouterContext<ServerEnv>): RouterExecutionContext | undefined {
   try {
     return c.executionCtx;
   } catch {

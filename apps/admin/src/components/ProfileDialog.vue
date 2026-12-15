@@ -8,7 +8,7 @@ import {
   RinInput,
   RinRow,
   toast,
-} from "@rin/ui";
+} from "@openrin/ui";
 import { ref, watch } from "vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
 import { useAvatarUpload } from "../lib/avatar-upload.ts";

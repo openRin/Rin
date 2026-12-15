@@ -5,7 +5,7 @@ import {
   type MomentTranslationsMap,
   SUPPORTED_LOCALES,
   type SupportedLocale,
-} from "@rin/contracts";
+} from "@openrin/contracts";
 import {
   confirmDialog,
   RinBadge,
@@ -20,7 +20,7 @@ import {
   RinRow,
   RinTextarea,
   toast,
-} from "@rin/ui";
+} from "@openrin/ui";
 import { Languages, Pencil, Plus, Send, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import AiTranslateDialog, {

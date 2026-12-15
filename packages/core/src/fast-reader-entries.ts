@@ -13,7 +13,7 @@ import type {
   SupportedLocale,
   TagDTO,
   TocItem,
-} from "@rin/contracts/lite";
+} from "@openrin/contracts/lite";
 import {
   appendSiteBatch,
   estimateReadingMinutes,

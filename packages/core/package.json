@@ -1,5 +1,5 @@
 {
-  "name": "@rin/core",
+  "name": "@openrin/core",
   "version": "1.0.0",
   "private": true,
   "sideEffects": false,
@@ -16,9 +16,9 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@rin/contracts": "workspace:*",
-    "@rin/db": "workspace:*",
-    "@rin/i18n": "workspace:*"
+    "@openrin/contracts": "workspace:*",
+    "@openrin/db": "workspace:*",
+    "@openrin/i18n": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "latest",

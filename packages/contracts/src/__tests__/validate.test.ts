@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as v from "../validate.ts";
 
-describe("@rin/contracts Micro-Validator", () => {
+describe("@openrin/contracts Micro-Validator", () => {
   test("validates objects, defaults, nullable, union, pipe, and reports nested paths", () => {
     const Schema = v.object({
       name: v.pipe(v.string(), v.trim(), v.minLength(2)),

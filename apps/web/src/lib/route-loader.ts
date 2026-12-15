@@ -1,11 +1,11 @@
-import type { PublicSiteConfig } from "@rin/contracts/lite";
+import type { PublicSiteConfig } from "@openrin/contracts/lite";
 import {
   fetchEntryPageFast,
   fetchFriendsPageFast,
   fetchMomentsPageFast,
   fetchPublishedEntriesBatchFast,
   fetchSiteContextFast,
-} from "@rin/core/fast-reader";
+} from "@openrin/core/fast-reader";
 import type {
   ArchivePageViewModel,
   EntryPageViewModel,
@@ -16,7 +16,7 @@ import type {
   TagDetailPageViewModel,
   TagsPageViewModel,
   ThemeSiteViewModel,
-} from "@rin/theme-sdk";
+} from "@openrin/theme-sdk";
 import { captureCacheVersion, getFreshWarmSite, setWarmSite } from "./isolate-cache.ts";
 import {
   buildRenderContextFromSite,

@@ -1,4 +1,4 @@
-/** @jsxImportSource @rin/theme-sdk */
+/** @jsxImportSource @openrin/theme-sdk */
 import { describe, expect, test } from "bun:test";
 import {
   Avatar,
@@ -13,7 +13,7 @@ import {
   Text,
 } from "../index.ts";
 
-describe("@rin/theme-sdk layout and UI primitives", () => {
+describe("@openrin/theme-sdk layout and UI primitives", () => {
   test("renders semantic layout and surface primitives without utility bloat", async () => {
     const html = await renderHtmlDocument(
       <Container size="md">

@@ -5,6 +5,7 @@ export const ZH_TW_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "common.endpointNotFound": "API 端點不存在",
   "common.requestFailed": "請求失敗（{{status}}）",
   "common.moduleDisabled": "功能模組「{{featureId}}」未啟用",
+  "common.rateLimited": "請求過於頻繁，請稍後再試",
 
   "auth.required": "請先登入",
   "auth.missingPermission": "缺少所需權限：{{permission}}",
@@ -130,4 +131,14 @@ export const ZH_TW_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "ai.entryContentEmpty": "文章內容為空",
   "ai.emptySummary": "AI 回應中未包含摘要內容",
   "ai.summaryFailed": "AI 請求失敗",
+
+  "plugins.invalidManifestPayload": "GitHub App 清單參數無效",
+  "plugins.invalidCallbackState": "GitHub App 回呼驗證失敗，請重新建立",
+  "plugins.manifestExchangeFailed": "GitHub App 清單兌換失敗",
+  "plugins.appNotConfigured": "尚未建立 GitHub App，請先一鍵建立",
+  "plugins.installationNotFound": "尚未將 GitHub App 安裝至任何儲存庫",
+  "plugins.invalidRepoSpec": "無效的外掛儲存庫位址：{{spec}}",
+  "plugins.invalidTargetPayload": "目標儲存庫或工作流程參數無效",
+  "plugins.githubApiError": "GitHub API 請求失敗（HTTP {{status}}）",
+  "plugins.deployFailed": "觸發 GitHub Actions 部署失敗",
 };

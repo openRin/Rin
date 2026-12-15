@@ -1,6 +1,6 @@
-import { LOCALE_LABELS, SUPPORTED_LOCALES, type SupportedLocale } from "@rin/contracts";
-import { createTranslator, normalizeLocaleTag, type TranslateFn } from "@rin/i18n";
-import type { RinLocaleMenuItem, RinSelectOption } from "@rin/ui";
+import { LOCALE_LABELS, SUPPORTED_LOCALES, type SupportedLocale } from "@openrin/contracts";
+import { createTranslator, normalizeLocaleTag, type TranslateFn } from "@openrin/i18n";
+import type { RinLocaleMenuItem, RinSelectOption } from "@openrin/ui";
 import { computed, ref } from "vue";
 
 const STORAGE_KEY = "rin-admin-locale";

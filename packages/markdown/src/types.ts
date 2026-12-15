@@ -1,4 +1,4 @@
-import type { EntryFeatures, RenderMode, TocItem } from "@rin/contracts";
+import type { EntryFeatures, RenderMode, TocItem } from "@openrin/contracts";
 
 export const RENDER_VERSION = 1;
 

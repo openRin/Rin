@@ -1,4 +1,4 @@
-import type { ThemeSettingsSchema } from "@rin/contracts/lite";
+import type { ThemeSettingsSchema } from "@openrin/contracts/lite";
 
 export const themeClassicSettingsSchema = [
   {

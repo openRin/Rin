@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { LOCALE_LABELS, type SupportedLocale } from "@rin/contracts";
-import { joinMarkdownBlocks, splitMarkdownBlocks } from "@rin/markdown/edge";
+import { LOCALE_LABELS, type SupportedLocale } from "@openrin/contracts";
+import { joinMarkdownBlocks, splitMarkdownBlocks } from "@openrin/markdown/edge";
 import {
   RinBadge,
   RinButton,
@@ -11,7 +11,7 @@ import {
   RinInput,
   RinRow,
   toast,
-} from "@rin/ui";
+} from "@openrin/ui";
 import { Languages } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";

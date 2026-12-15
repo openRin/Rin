@@ -55,7 +55,7 @@
   },
   "overrides": [
     {
-      "includes": ["packages/contracts/src/validate.ts", "packages/server/src/router.ts"],
+      "includes": ["packages/contracts/src/validate.ts", "packages/contracts/src/router.ts"],
       "linter": {
         "rules": {
           "suspicious": {

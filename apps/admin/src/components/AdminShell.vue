@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { FeatureId } from "@rin/contracts";
-import type { TranslationKey } from "@rin/i18n";
+import type { FeatureId } from "@openrin/contracts";
+import type { TranslationKey } from "@openrin/i18n";
 import {
   confirmDialog,
   RinButton,
@@ -9,7 +9,7 @@ import {
   type RinDropdownMenuItem,
   RinLocaleMenu,
   RinRow,
-} from "@rin/ui";
+} from "@openrin/ui";
 import {
   FileText,
   FolderKanban,

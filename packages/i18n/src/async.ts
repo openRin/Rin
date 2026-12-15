@@ -1,4 +1,4 @@
-import type { SupportedLocale } from "@rin/contracts/lite";
+import type { SupportedLocale } from "@openrin/contracts/lite";
 import type { TranslationDictionary } from "./dictionaries/zh-CN.ts";
 import type { TranslateFn, TranslationKey } from "./translator.ts";
 

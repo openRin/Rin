@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RinButton, RinColumn, RinDialog, RinEmptyState, RinRow } from "@rin/ui";
+import { RinButton, RinColumn, RinDialog, RinEmptyState, RinRow } from "@openrin/ui";
 import { useAdminI18n } from "../lib/i18n.ts";
 
 const open = defineModel<boolean>("open", { default: false });

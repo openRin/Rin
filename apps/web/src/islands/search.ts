@@ -3,9 +3,9 @@ import {
   type SearchHitDTO,
   type SearchResponseDTO,
   type SupportedLocale,
-} from "@rin/contracts/lite";
-import { loadTranslator } from "@rin/i18n/async";
-import { buildLocalizedPath } from "@rin/i18n/routing";
+} from "@openrin/contracts/lite";
+import { loadTranslator } from "@openrin/i18n/async";
+import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { Search } from "lucide";
 import { el, lucideSvg, showToast } from "./dom.ts";
 

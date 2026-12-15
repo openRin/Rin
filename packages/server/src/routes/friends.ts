@@ -6,15 +6,15 @@ import {
   type InferOutput,
   UpdateFriendSchema,
   v,
-} from "@rin/contracts";
+} from "@openrin/contracts";
 import {
   bumpCacheEpoch,
   dispatchWebhook,
   fetchFriendsPageFast,
   readSetting,
   SETTING_KEYS,
-} from "@rin/core";
-import { deleteRow, findMany, findOne, insertRow, type TableRow, updateRow } from "@rin/db";
+} from "@openrin/core";
+import { deleteRow, findMany, findOne, insertRow, type TableRow, updateRow } from "@openrin/db";
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson, validationErrorResponse } from "../errors.ts";
 import { checkAllFriendsHealth } from "../friends-health.ts";

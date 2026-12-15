@@ -1,6 +1,6 @@
-import type { CleanupUnusedMediaResponse } from "@rin/contracts";
-import { isAdmin, readSetting, SETTING_KEYS } from "@rin/core";
-import { deleteRow, findOne } from "@rin/db";
+import type { CleanupUnusedMediaResponse } from "@openrin/contracts";
+import { isAdmin, readSetting, SETTING_KEYS } from "@openrin/core";
+import { deleteRow, findOne } from "@openrin/db";
 import type { ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";
 import { storeUploadedImage } from "../media-upload.ts";

@@ -1,5 +1,5 @@
-import type { AuthMeResponse, CommentDTO, SupportedLocale, UserDTO } from "@rin/contracts/lite";
-import { loadTranslator, type TranslateFn } from "@rin/i18n/async";
+import type { AuthMeResponse, CommentDTO, SupportedLocale, UserDTO } from "@openrin/contracts/lite";
+import { loadTranslator, type TranslateFn } from "@openrin/i18n/async";
 import { Send } from "lucide";
 import { createDialog, createTurnstileWidget, el, lucideSvg, showToast } from "./dom.ts";
 

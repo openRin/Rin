@@ -1,5 +1,5 @@
-import type { AnalyticsOverviewDTO } from "@rin/contracts";
-import { estimateHllCount } from "@rin/core";
+import type { AnalyticsOverviewDTO } from "@openrin/contracts";
+import { estimateHllCount } from "@openrin/core";
 import type { ServerEnv } from "../env.ts";
 import { requirePermission } from "../middleware/auth.ts";
 import { Router } from "../router.ts";

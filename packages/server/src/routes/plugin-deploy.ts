@@ -1,0 +1,471 @@
+import {
+  CreateGitHubAppManifestSchema,
+  type InferOutput,
+  type PluginDeployAppDTO,
+  type PluginDeployInstallationDTO,
+  type PluginDeployRepoOptionDTO,
+  type PluginDeployRunDTO,
+  type PluginDeployStatusDTO,
+  type PluginDeployWorkflowOptionDTO,
+  SavePluginReposSchema,
+  SelectPluginTargetSchema,
+} from "@openrin/contracts";
+import { readSetting, SETTING_KEYS, upsertSiteSetting } from "@openrin/core";
+import { generateOpaqueToken } from "../crypto.ts";
+import type { ServerEnv } from "../env.ts";
+import { AppError, validateJson } from "../errors.ts";
+import {
+  buildGitHubAppManifest,
+  createInstallationAccessToken,
+  exchangeGitHubAppManifestCode,
+  getLatestWorkflowRun,
+  listAppInstallations,
+  listInstallationRepositories,
+  listRepositoryWorkflows,
+  normalizePluginRepoSpec,
+  pickDefaultDeployWorkflow,
+  syncRinPluginsVariable,
+  triggerWorkflowDispatch,
+} from "../github-app.ts";
+import { requirePermission } from "../middleware/auth.ts";
+import { deleteCookie, getCookie, Router, setCookie } from "../router.ts";
+
+const GITHUB_APP_STATE_COOKIE = "rin_gh_app_state";
+
+interface StoredGitHubApp extends PluginDeployAppDTO {
+  privateKeyPem: string;
+}
+
+export interface StoredPluginDeployConfig {
+  app: StoredGitHubApp | null;
+  installation: PluginDeployInstallationDTO | null;
+  plugins: string[];
+  lastSyncedPlugins: string[];
+  lastDeploy: PluginDeployRunDTO | null;
+}
+
+const DEFAULT_CONFIG: StoredPluginDeployConfig = {
+  app: null,
+  installation: null,
+  plugins: [],
+  lastSyncedPlugins: [],
+  lastDeploy: null,
+};
+
+function hasPendingPluginChanges(plugins: readonly string[], synced: readonly string[]): boolean {
+  if (plugins.length !== synced.length) return true;
+  return plugins.some((p, i) => p !== synced[i]);
+}
+
+function toPublicStatus(
+  cfg: StoredPluginDeployConfig,
+  extras?: {
+    availableRepos?: PluginDeployRepoOptionDTO[];
+    availableWorkflows?: PluginDeployWorkflowOptionDTO[];
+  },
+): PluginDeployStatusDTO {
+  const app: PluginDeployAppDTO | null = cfg.app
+    ? {
+        id: cfg.app.id,
+        slug: cfg.app.slug,
+        name: cfg.app.name,
+        htmlUrl: cfg.app.htmlUrl,
+        installUrl: cfg.app.installUrl,
+        createdAt: cfg.app.createdAt,
+      }
+    : null;
+
+  return {
+    app,
+    installation: cfg.installation,
+    plugins: cfg.plugins,
+    hasPendingChanges: hasPendingPluginChanges(cfg.plugins, cfg.lastSyncedPlugins),
+    lastDeploy: cfg.lastDeploy,
+    ...extras,
+  };
+}
+
+async function readDeployConfig(db: D1Database): Promise<StoredPluginDeployConfig> {
+  const stored = await readSetting<Partial<StoredPluginDeployConfig>>(
+    db,
+    SETTING_KEYS.PLUGIN_DEPLOY_CONFIG,
+    {},
+  );
+  return {
+    app: stored.app ?? null,
+    installation: stored.installation ?? null,
+    plugins: Array.isArray(stored.plugins) ? stored.plugins : [],
+    lastSyncedPlugins: Array.isArray(stored.lastSyncedPlugins) ? stored.lastSyncedPlugins : [],
+    lastDeploy: stored.lastDeploy ?? null,
+  };
+}
+
+async function saveDeployConfig(db: D1Database, cfg: StoredPluginDeployConfig): Promise<void> {
+  await upsertSiteSetting(db, SETTING_KEYS.PLUGIN_DEPLOY_CONFIG, cfg, false);
+}
+
+async function resolveInstallationBinding(
+  app: StoredGitHubApp,
+  installationId: number,
+  account?: { login: string; avatarUrl?: string },
+  existing?: PluginDeployInstallationDTO | null,
+): Promise<{
+  installation: PluginDeployInstallationDTO;
+  repos: PluginDeployRepoOptionDTO[];
+  workflows: PluginDeployWorkflowOptionDTO[];
+}> {
+  const token = await createInstallationAccessToken(app.id, app.privateKeyPem, installationId);
+  const repos = await listInstallationRepositories(token);
+  const matchedRepo = existing
+    ? repos.find((r) => r.fullName === existing.repoFullName)
+    : undefined;
+  const chosenRepo = matchedRepo ?? repos[0];
+  const repoFullName = chosenRepo?.fullName ?? existing?.repoFullName ?? "";
+  const defaultBranch = chosenRepo?.defaultBranch ?? existing?.defaultBranch ?? "main";
+
+  const workflows = repoFullName ? await listRepositoryWorkflows(token, repoFullName) : [];
+  const existingWorkflowValid =
+    existing?.workflowFile && workflows.some((w) => w.fileName === existing.workflowFile);
+  const workflowFile = existingWorkflowValid
+    ? existing!.workflowFile
+    : pickDefaultDeployWorkflow(workflows);
+
+  return {
+    installation: {
+      id: installationId,
+      accountLogin:
+        account?.login ?? existing?.accountLogin ?? repoFullName.split("/")[0] ?? "github",
+      accountAvatarUrl: account?.avatarUrl ?? existing?.accountAvatarUrl,
+      repoFullName,
+      defaultBranch,
+      workflowFile,
+      installedAt: existing?.installedAt ?? new Date().toISOString(),
+    },
+    repos,
+    workflows,
+  };
+}
+
+export function createPluginDeployRoutes() {
+  const app = new Router<ServerEnv>();
+  app.use("*", requirePermission("site:manage"));
+
+  app.get("/status", async (c) => {
+    const db = c.get("db");
+    const cfg = await readDeployConfig(db);
+    const refresh = c.req.query("refresh") === "1";
+
+    if (refresh && cfg.app && cfg.installation) {
+      try {
+        const token = await createInstallationAccessToken(
+          cfg.app.id,
+          cfg.app.privateKeyPem,
+          cfg.installation.id,
+        );
+        const [repos, workflows, latestRun] = await Promise.all([
+          listInstallationRepositories(token),
+          cfg.installation.repoFullName
+            ? listRepositoryWorkflows(token, cfg.installation.repoFullName)
+            : Promise.resolve([]),
+          cfg.installation.repoFullName
+            ? getLatestWorkflowRun(
+                token,
+                cfg.installation.repoFullName,
+                cfg.installation.workflowFile,
+                cfg.installation.defaultBranch,
+              )
+            : Promise.resolve(null),
+        ]);
+        if (latestRun) {
+          cfg.lastDeploy = latestRun;
+          await saveDeployConfig(db, cfg);
+        }
+        return c.json(
+          toPublicStatus(cfg, { availableRepos: repos, availableWorkflows: workflows }),
+        );
+      } catch {
+        // Fall back to stored status if GitHub API is transiently unreachable
+      }
+    }
+
+    return c.json(toPublicStatus(cfg));
+  });
+
+  app.post(
+    "/github-app/manifest",
+    validateJson(CreateGitHubAppManifestSchema, "plugins.invalidManifestPayload"),
+    async (c) => {
+      const db = c.get("db");
+      const input = c.req.valid<InferOutput<typeof CreateGitHubAppManifestSchema>>("json");
+      const siteName = await readSetting<string>(db, SETTING_KEYS.SITE_NAME, "Rin");
+      const origin = new URL(c.req.url).origin;
+      const state = generateOpaqueToken(20);
+
+      setCookie(c, GITHUB_APP_STATE_COOKIE, state, {
+        path: "/",
+        httpOnly: true,
+        secure: origin.startsWith("https:"),
+        sameSite: "Lax",
+        maxAge: 600,
+      });
+
+      const manifest = buildGitHubAppManifest({
+        origin,
+        siteName,
+        appName: input.appName,
+      });
+      const org = input.org?.trim();
+      const actionUrl = org
+        ? `https://github.com/organizations/${encodeURIComponent(org)}/settings/apps/new?state=${encodeURIComponent(state)}`
+        : `https://github.com/settings/apps/new?state=${encodeURIComponent(state)}`;
+
+      return c.json({
+        actionUrl,
+        manifestJson: JSON.stringify(manifest),
+        state,
+      });
+    },
+  );
+
+  app.get("/github-app/callback", async (c) => {
+    const code = c.req.query("code")?.trim();
+    const state = c.req.query("state")?.trim();
+    const expectedState = getCookie(c, GITHUB_APP_STATE_COOKIE);
+    deleteCookie(c, GITHUB_APP_STATE_COOKIE, { path: "/" });
+
+    if (!code || !state || !expectedState || state !== expectedState) {
+      throw new AppError("BAD_REQUEST", 400, "plugins.invalidCallbackState");
+    }
+
+    const db = c.get("db");
+    const created = await exchangeGitHubAppManifestCode(code);
+    const prev = await readDeployConfig(db);
+
+    const next: StoredPluginDeployConfig = {
+      ...prev,
+      app: {
+        id: created.id,
+        slug: created.slug,
+        name: created.name,
+        htmlUrl: created.htmlUrl,
+        installUrl: `https://github.com/apps/${created.slug}/installations/new`,
+        createdAt: new Date().toISOString(),
+        privateKeyPem: created.pem,
+      },
+      installation: null,
+    };
+    await saveDeployConfig(db, next);
+
+    const origin = new URL(c.req.url).origin;
+    return c.redirect(`${origin}/admin/modules?gh_app=created`, 302);
+  });
+
+  app.get("/github-app/install-callback", async (c) => {
+    const rawId = c.req.query("installation_id")?.trim() ?? "";
+    const installationId = Number.parseInt(rawId, 10);
+    if (!Number.isFinite(installationId) || installationId < 1) {
+      throw new AppError("BAD_REQUEST", 400, "plugins.installationNotFound");
+    }
+
+    const db = c.get("db");
+    const cfg = await readDeployConfig(db);
+    if (!cfg.app) {
+      throw new AppError("BAD_REQUEST", 400, "plugins.appNotConfigured");
+    }
+
+    const installations = await listAppInstallations(cfg.app.id, cfg.app.privateKeyPem);
+    const matched = installations.find((inst) => inst.id === installationId);
+    const bound = await resolveInstallationBinding(
+      cfg.app,
+      installationId,
+      matched ? { login: matched.accountLogin, avatarUrl: matched.accountAvatarUrl } : undefined,
+      cfg.installation,
+    );
+
+    await saveDeployConfig(db, {
+      ...cfg,
+      installation: bound.installation,
+    });
+
+    const origin = new URL(c.req.url).origin;
+    return c.redirect(`${origin}/admin/modules?gh_app=installed`, 302);
+  });
+
+  app.post("/github-app/sync-installations", async (c) => {
+    const db = c.get("db");
+    const cfg = await readDeployConfig(db);
+    if (!cfg.app) {
+      throw new AppError("BAD_REQUEST", 400, "plugins.appNotConfigured");
+    }
+
+    const installations = await listAppInstallations(cfg.app.id, cfg.app.privateKeyPem);
+    const target =
+      (cfg.installation && installations.find((i) => i.id === cfg.installation!.id)) ??
+      installations[0];
+
+    if (!target) {
+      throw new AppError("NOT_FOUND", 404, "plugins.installationNotFound");
+    }
+
+    const bound = await resolveInstallationBinding(
+      cfg.app,
+      target.id,
+      { login: target.accountLogin, avatarUrl: target.accountAvatarUrl },
+      cfg.installation,
+    );
+    const next: StoredPluginDeployConfig = { ...cfg, installation: bound.installation };
+    await saveDeployConfig(db, next);
+
+    return c.json(
+      toPublicStatus(next, {
+        availableRepos: bound.repos,
+        availableWorkflows: bound.workflows,
+      }),
+    );
+  });
+
+  app.patch(
+    "/target",
+    validateJson(SelectPluginTargetSchema, "plugins.invalidTargetPayload"),
+    async (c) => {
+      const db = c.get("db");
+      const cfg = await readDeployConfig(db);
+      if (!cfg.app) throw new AppError("BAD_REQUEST", 400, "plugins.appNotConfigured");
+      if (!cfg.installation) {
+        throw new AppError("BAD_REQUEST", 400, "plugins.installationNotFound");
+      }
+
+      const input = c.req.valid<InferOutput<typeof SelectPluginTargetSchema>>("json");
+      const token = await createInstallationAccessToken(
+        cfg.app.id,
+        cfg.app.privateKeyPem,
+        cfg.installation.id,
+      );
+      const workflows = await listRepositoryWorkflows(token, input.repoFullName);
+
+      const next: StoredPluginDeployConfig = {
+        ...cfg,
+        installation: {
+          ...cfg.installation,
+          repoFullName: input.repoFullName,
+          defaultBranch: input.defaultBranch || cfg.installation.defaultBranch || "main",
+          workflowFile: input.workflowFile || pickDefaultDeployWorkflow(workflows),
+        },
+      };
+      await saveDeployConfig(db, next);
+
+      return c.json(toPublicStatus(next, { availableWorkflows: workflows }));
+    },
+  );
+
+  app.put("/repos", validateJson(SavePluginReposSchema, "plugins.invalidRepoSpec"), async (c) => {
+    const db = c.get("db");
+    const input = c.req.valid<InferOutput<typeof SavePluginReposSchema>>("json");
+    const normalized: string[] = [];
+    const seen = new Set<string>();
+
+    for (const raw of input.plugins) {
+      const spec = normalizePluginRepoSpec(raw);
+      if (!spec) {
+        throw new AppError("VALIDATION_ERROR", 400, "plugins.invalidRepoSpec", {
+          params: { spec: raw },
+        });
+      }
+      if (!seen.has(spec)) {
+        seen.add(spec);
+        normalized.push(spec);
+      }
+    }
+
+    const cfg = await readDeployConfig(db);
+    const next: StoredPluginDeployConfig = {
+      ...cfg,
+      plugins: normalized,
+    };
+    await saveDeployConfig(db, next);
+
+    return c.json(toPublicStatus(next));
+  });
+
+  app.post("/deploy", async (c) => {
+    const db = c.get("db");
+    const cfg = await readDeployConfig(db);
+    if (!cfg.app) throw new AppError("BAD_REQUEST", 400, "plugins.appNotConfigured");
+    if (!cfg.installation || !cfg.installation.repoFullName) {
+      throw new AppError("BAD_REQUEST", 400, "plugins.installationNotFound");
+    }
+
+    const token = await createInstallationAccessToken(
+      cfg.app.id,
+      cfg.app.privateKeyPem,
+      cfg.installation.id,
+    );
+    await syncRinPluginsVariable(token, cfg.installation.repoFullName, cfg.plugins);
+    await triggerWorkflowDispatch(
+      token,
+      cfg.installation.repoFullName,
+      cfg.installation.workflowFile,
+      cfg.installation.defaultBranch,
+    );
+
+    const latestRun = await getLatestWorkflowRun(
+      token,
+      cfg.installation.repoFullName,
+      cfg.installation.workflowFile,
+      cfg.installation.defaultBranch,
+    ).catch(() => null);
+
+    const next: StoredPluginDeployConfig = {
+      ...cfg,
+      lastSyncedPlugins: [...cfg.plugins],
+      lastDeploy: latestRun ?? {
+        status: "queued",
+        conclusion: null,
+        triggeredAt: new Date().toISOString(),
+        workflowFile: cfg.installation.workflowFile,
+        ref: cfg.installation.defaultBranch,
+      },
+    };
+    await saveDeployConfig(db, next);
+
+    return c.json(toPublicStatus(next));
+  });
+
+  app.get("/deploy-status", async (c) => {
+    const db = c.get("db");
+    const cfg = await readDeployConfig(db);
+    if (!cfg.app || !cfg.installation?.repoFullName) {
+      return c.json({ lastDeploy: cfg.lastDeploy });
+    }
+
+    const token = await createInstallationAccessToken(
+      cfg.app.id,
+      cfg.app.privateKeyPem,
+      cfg.installation.id,
+    );
+    const latestRun = await getLatestWorkflowRun(
+      token,
+      cfg.installation.repoFullName,
+      cfg.installation.workflowFile,
+      cfg.installation.defaultBranch,
+    );
+    if (latestRun) {
+      cfg.lastDeploy = latestRun;
+      await saveDeployConfig(db, cfg);
+    }
+    return c.json({ lastDeploy: latestRun ?? cfg.lastDeploy });
+  });
+
+  app.delete("/github-app", async (c) => {
+    const db = c.get("db");
+    const cfg = await readDeployConfig(db);
+    const next: StoredPluginDeployConfig = {
+      ...DEFAULT_CONFIG,
+      plugins: cfg.plugins,
+    };
+    await saveDeployConfig(db, next);
+    return c.json(toPublicStatus(next));
+  });
+
+  return app;
+}

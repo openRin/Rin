@@ -1,7 +1,7 @@
-/** @jsxImportSource @rin/theme-sdk */
-import type { CommentDTO } from "@rin/contracts/lite";
-import type { TranslateFn } from "@rin/i18n/async";
-import { Avatar, Badge, Column, Icon, Row, Surface, Text } from "@rin/theme-sdk";
+/** @jsxImportSource @openrin/theme-sdk */
+import type { CommentDTO } from "@openrin/contracts/lite";
+import type { TranslateFn } from "@openrin/i18n/async";
+import { Avatar, Badge, Column, Icon, Row, Surface, Text } from "@openrin/theme-sdk";
 import { Reply } from "lucide";
 
 interface Props {

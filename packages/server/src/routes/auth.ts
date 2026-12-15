@@ -8,9 +8,9 @@ import {
   UpdateProfileSchema,
   type UserDTO,
   type UserStatus,
-} from "@rin/contracts";
-import { bumpCacheEpoch } from "@rin/core";
-import { findOne, insertRow, queryOne, sql, type TableRow, updateRow } from "@rin/db";
+} from "@openrin/contracts";
+import { bumpCacheEpoch } from "@openrin/core";
+import { findOne, insertRow, queryOne, sql, type TableRow, updateRow } from "@openrin/db";
 import {
   generateOpaqueToken,
   getOrCreateSigningSecret,

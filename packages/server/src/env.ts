@@ -1,4 +1,4 @@
-import type { UserDTO } from "@rin/contracts";
+import type { UserDTO } from "@openrin/contracts";
 import type { ServerTiming } from "./timing.ts";
 
 export interface RinEnv {
@@ -7,7 +7,25 @@ export interface RinEnv {
   MEDIA_BUCKET?: R2Bucket;
   R2_BUCKET?: R2Bucket;
   R2?: R2Bucket;
+  CACHE_KV?: KVNamespace;
+  RIN_KV?: KVNamespace;
+  KV?: KVNamespace;
   TASK_QUEUE?: Queue<unknown>;
+  RIN_QUEUE?: Queue<unknown>;
+  QUEUE?: Queue<unknown>;
+  IMAGES?: ImagesBinding;
+  CF_IMAGES?: ImagesBinding;
+  RIN_IMAGES?: ImagesBinding;
+  RATE_LIMITER?: RateLimit;
+  RIN_RATE_LIMITER?: RateLimit;
+  RATE_LIMIT?: RateLimit;
+  AI?: Ai;
+  WORKERS_AI?: Ai;
+  RIN_AI?: Ai;
+  ANALYTICS_ENGINE?: AnalyticsEngineDataset;
+  ANALYTICS?: AnalyticsEngineDataset;
+  RIN_ANALYTICS?: AnalyticsEngineDataset;
+  AE?: AnalyticsEngineDataset;
   JWT_SECRET?: string;
   RIN_DISABLE_EMBEDDED_ADMIN?: string;
 }

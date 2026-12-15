@@ -8,6 +8,7 @@ dist-ssr/
 build/
 .astro/
 .turbo/
+.vite/
 .wrangler/
 apps/web/.astro/
 apps/web/dist/
@@ -29,6 +30,7 @@ apps/web/src/generated/styles/
 # Logs & Coverage
 logs/
 *.log
+*.tgz
 npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*

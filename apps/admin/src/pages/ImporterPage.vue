@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ImportResultDTO, SupportedLocale } from "@rin/contracts";
+import type { ImportResultDTO, SupportedLocale } from "@openrin/contracts";
 import {
   RinButton,
   RinCard,
@@ -10,7 +10,7 @@ import {
   RinSelect,
   RinTextarea,
   toast,
-} from "@rin/ui";
+} from "@openrin/ui";
 import { Download, Upload } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";

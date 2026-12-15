@@ -1,6 +1,6 @@
-import type { EntrySummaryDTO } from "@rin/contracts/lite";
-import { buildLocalizedPath } from "@rin/i18n/routing";
-import { Column, cx, Row, Text, type ThemeSiteViewModel } from "@rin/theme-sdk";
+import type { EntrySummaryDTO } from "@openrin/contracts/lite";
+import { buildLocalizedPath } from "@openrin/i18n/routing";
+import { Column, cx, Row, Text, type ThemeSiteViewModel } from "@openrin/theme-sdk";
 
 interface Props {
   entry: EntrySummaryDTO;

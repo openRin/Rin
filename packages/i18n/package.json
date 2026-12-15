@@ -1,6 +1,23 @@
 {
-  "name": "@rin/i18n",
+  "name": "@openrin/i18n",
   "version": "1.0.0",
+  "description": "Lightweight i18n dictionaries, routing helpers, and typed translator for Rin themes and modules.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/openrin/rin.git",
+    "directory": "packages/i18n"
+  },
+  "homepage": "https://github.com/openrin/rin#readme",
+  "bugs": {
+    "url": "https://github.com/openrin/rin/issues"
+  },
+  "keywords": [
+    "rin",
+    "openrin",
+    "i18n",
+    "localization"
+  ],
   "private": true,
   "sideEffects": false,
   "type": "module",
@@ -17,7 +34,7 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@rin/contracts": "workspace:*"
+    "@openrin/contracts": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "latest",

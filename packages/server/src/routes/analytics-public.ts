@@ -1,5 +1,5 @@
-import { type EntryStatsDTO, type InferOutput, RecordVisitSchema } from "@rin/contracts";
-import { addToHll, estimateHllCount } from "@rin/core/hll";
+import { type EntryStatsDTO, type InferOutput, RecordVisitSchema } from "@openrin/contracts";
+import { addToHll, estimateHllCount } from "@openrin/core/hll";
 import type { ServerEnv } from "../env.ts";
 import { AppError, handleAppError, localizedErrorPayload, validateJson } from "../errors.ts";
 import {

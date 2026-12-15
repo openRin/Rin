@@ -7,7 +7,7 @@ import type {
   AuthTokenResponse,
   MediaAssetDTO,
   StaleRenderItemDTO,
-} from "@rin/contracts";
+} from "@openrin/contracts";
 import { createApiApp, createPublicMetaApp, type RinEnv } from "../index.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 
@@ -89,7 +89,7 @@ async function setupEntriesEnv() {
   return { sqlite, env, api, meta, req, adminToken: setupBody.accessToken! };
 }
 
-describe("@rin/server Entries CRUD, XSS Sanitization, FTS5 Sync, and R2 Media", () => {
+describe("@openrin/server Entries CRUD, XSS Sanitization, FTS5 Sync, and R2 Media", () => {
   test("creates multi-lingual entry, strips XSS, syncs FTS5, and enforces author ownership", async () => {
     const { sqlite, req, adminToken } = await setupEntriesEnv();
     const adminHeaders = {

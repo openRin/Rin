@@ -1,6 +1,6 @@
-import type { SearchHitDTO, SearchResponseDTO, SupportedLocale } from "@rin/contracts";
-import { fetchSiteContextFast } from "@rin/core";
-import { normalizeLocaleTag } from "@rin/i18n";
+import type { SearchHitDTO, SearchResponseDTO, SupportedLocale } from "@openrin/contracts";
+import { fetchSiteContextFast } from "@openrin/core";
+import { normalizeLocaleTag } from "@openrin/i18n";
 import type { ServerEnv } from "../env.ts";
 import { requireFeature } from "../middleware/feature.ts";
 import { Router } from "../router.ts";

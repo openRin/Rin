@@ -13,13 +13,13 @@
       },
     },
     "apps/admin": {
-      "name": "@rin/admin",
+      "name": "@openrin/admin",
       "version": "1.0.0",
       "dependencies": {
-        "@rin/contracts": "workspace:*",
-        "@rin/i18n": "workspace:*",
-        "@rin/markdown": "workspace:*",
-        "@rin/ui": "workspace:*",
+        "@openrin/contracts": "workspace:*",
+        "@openrin/i18n": "workspace:*",
+        "@openrin/markdown": "workspace:*",
+        "@openrin/ui": "workspace:*",
         "echarts": "^6.1.0",
         "katex": "^0.19.1",
         "lucide-vue-next": "^1.0.0",
@@ -38,17 +38,17 @@
       },
     },
     "apps/web": {
-      "name": "@rin/web",
+      "name": "@openrin/web",
       "version": "1.0.0",
       "dependencies": {
-        "@rin/contracts": "workspace:*",
-        "@rin/core": "workspace:*",
-        "@rin/db": "workspace:*",
-        "@rin/i18n": "workspace:*",
-        "@rin/server": "workspace:*",
-        "@rin/theme-classic": "workspace:*",
-        "@rin/theme-sdk": "workspace:*",
-        "@rin/ui": "workspace:*",
+        "@openrin/contracts": "workspace:*",
+        "@openrin/core": "workspace:*",
+        "@openrin/db": "workspace:*",
+        "@openrin/i18n": "workspace:*",
+        "@openrin/server": "workspace:*",
+        "@openrin/theme-classic": "workspace:*",
+        "@openrin/theme-sdk": "workspace:*",
+        "@openrin/ui": "workspace:*",
         "lucide": "^1.0.0",
       },
       "devDependencies": {
@@ -60,7 +60,7 @@
       },
     },
     "packages/contracts": {
-      "name": "@rin/contracts",
+      "name": "@openrin/contracts",
       "version": "1.0.0",
       "devDependencies": {
         "@types/bun": "latest",
@@ -68,12 +68,12 @@
       },
     },
     "packages/core": {
-      "name": "@rin/core",
+      "name": "@openrin/core",
       "version": "1.0.0",
       "dependencies": {
-        "@rin/contracts": "workspace:*",
-        "@rin/db": "workspace:*",
-        "@rin/i18n": "workspace:*",
+        "@openrin/contracts": "workspace:*",
+        "@openrin/db": "workspace:*",
+        "@openrin/i18n": "workspace:*",
       },
       "devDependencies": {
         "@cloudflare/workers-types": "latest",
@@ -82,10 +82,10 @@
       },
     },
     "packages/db": {
-      "name": "@rin/db",
+      "name": "@openrin/db",
       "version": "1.0.0",
       "dependencies": {
-        "@rin/contracts": "workspace:*",
+        "@openrin/contracts": "workspace:*",
       },
       "devDependencies": {
         "@cloudflare/workers-types": "latest",
@@ -94,10 +94,10 @@
       },
     },
     "packages/i18n": {
-      "name": "@rin/i18n",
+      "name": "@openrin/i18n",
       "version": "1.0.0",
       "dependencies": {
-        "@rin/contracts": "workspace:*",
+        "@openrin/contracts": "workspace:*",
       },
       "devDependencies": {
         "@types/bun": "latest",
@@ -105,10 +105,10 @@
       },
     },
     "packages/markdown": {
-      "name": "@rin/markdown",
+      "name": "@openrin/markdown",
       "version": "1.0.0",
       "dependencies": {
-        "@rin/contracts": "workspace:*",
+        "@openrin/contracts": "workspace:*",
         "marked": "^18.4.2",
       },
       "devDependencies": {
@@ -117,15 +117,15 @@
       },
     },
     "packages/server": {
-      "name": "@rin/server",
+      "name": "@openrin/server",
       "version": "1.0.0",
       "dependencies": {
-        "@rin/contracts": "workspace:*",
-        "@rin/core": "workspace:*",
-        "@rin/db": "workspace:*",
-        "@rin/i18n": "workspace:*",
-        "@rin/markdown": "workspace:*",
-        "@rin/theme-sdk": "workspace:*",
+        "@openrin/contracts": "workspace:*",
+        "@openrin/core": "workspace:*",
+        "@openrin/db": "workspace:*",
+        "@openrin/i18n": "workspace:*",
+        "@openrin/markdown": "workspace:*",
+        "@openrin/theme-sdk": "workspace:*",
         "fflate": "^0.8.4",
       },
       "devDependencies": {
@@ -135,13 +135,13 @@
       },
     },
     "packages/theme-classic": {
-      "name": "@rin/theme-classic",
+      "name": "@openrin/theme-classic",
       "version": "1.0.0",
       "dependencies": {
-        "@rin/contracts": "workspace:*",
-        "@rin/i18n": "workspace:*",
-        "@rin/theme-sdk": "workspace:*",
-        "@rin/ui": "workspace:*",
+        "@openrin/contracts": "workspace:*",
+        "@openrin/i18n": "workspace:*",
+        "@openrin/theme-sdk": "workspace:*",
+        "@openrin/ui": "workspace:*",
         "lucide": "^1.0.0",
       },
       "devDependencies": {
@@ -150,11 +150,11 @@
       },
     },
     "packages/theme-sdk": {
-      "name": "@rin/theme-sdk",
+      "name": "@openrin/theme-sdk",
       "version": "1.0.0",
       "dependencies": {
-        "@rin/contracts": "workspace:*",
-        "@rin/i18n": "workspace:*",
+        "@openrin/contracts": "workspace:*",
+        "@openrin/i18n": "workspace:*",
         "lucide": "^1.0.0",
       },
       "devDependencies": {
@@ -163,14 +163,16 @@
       },
     },
     "packages/ui": {
-      "name": "@rin/ui",
+      "name": "@openrin/ui",
       "version": "1.0.0",
       "dependencies": {
         "lucide-vue-next": "^1.0.0",
       },
       "devDependencies": {
+        "@vitejs/plugin-vue": "^6.1.1",
         "@vue/content-mapper": "4.0.0-alpha.12",
         "typescript": "7.1.1-rc",
+        "vite": "^8.4.4",
         "vue": "^3.5.47",
       },
       "peerDependencies": {
@@ -367,6 +369,28 @@
 
     "@mermaid-js/parser": ["@mermaid-js/parser@2.0.1", "", { "dependencies": { "@chevrotain/types": "~13.2.0" } }, "sha512-j37dj/h6p6pots1L7pLPPNuABEEu9WP4OYg9pW1g+nYG331j0+3canE9OagtYdytYvdSAMG+2fKU5cxep6LgjA=="],
 
+    "@openrin/admin": ["@openrin/admin@workspace:apps/admin"],
+
+    "@openrin/contracts": ["@openrin/contracts@workspace:packages/contracts"],
+
+    "@openrin/core": ["@openrin/core@workspace:packages/core"],
+
+    "@openrin/db": ["@openrin/db@workspace:packages/db"],
+
+    "@openrin/i18n": ["@openrin/i18n@workspace:packages/i18n"],
+
+    "@openrin/markdown": ["@openrin/markdown@workspace:packages/markdown"],
+
+    "@openrin/server": ["@openrin/server@workspace:packages/server"],
+
+    "@openrin/theme-classic": ["@openrin/theme-classic@workspace:packages/theme-classic"],
+
+    "@openrin/theme-sdk": ["@openrin/theme-sdk@workspace:packages/theme-sdk"],
+
+    "@openrin/ui": ["@openrin/ui@workspace:packages/ui"],
+
+    "@openrin/web": ["@openrin/web@workspace:apps/web"],
+
     "@oxc-project/types": ["@oxc-project/types@0.162.0", "", {}, "sha512-SVukuGasuFVkkizEZzNKauDslMfxkN7zxH/62XF81EBwOutSbuiR+ZfhUNB5ub3qPou2Wdr0Pho2Q5fGal2hLQ=="],
 
     "@poppinss/colors": ["@poppinss/colors@4.1.6", "", { "dependencies": { "kleur": "^4.1.5" } }, "sha512-H9xkIdFswbS8n1d6vmRd8+c10t2Qe+rZITbbDHHkQixH5+2x1FDGmi/0K+WgWiqQFKPSlIYB7jlH6Kpfn6Fleg=="],
@@ -374,28 +398,6 @@
     "@poppinss/dumper": ["@poppinss/dumper@0.6.5", "", { "dependencies": { "@poppinss/colors": "^4.1.5", "@sindresorhus/is": "^7.0.2", "supports-color": "^10.0.0" } }, "sha512-NBdYIb90J7LfOI32dOewKI1r7wnkiH6m920puQ3qHUeZkxNkQiFnXVWoE6YtFSv6QOiPPf7ys6i+HWWecDz7sw=="],
 
     "@poppinss/exception": ["@poppinss/exception@1.2.3", "", {}, "sha512-dCED+QRChTVatE9ibtoaxc+WkdzOSjYTKi/+uacHWIsfodVfpsueo3+DKpgU5Px8qXjgmXkSvhXvSCz3fnP9lw=="],
-
-    "@rin/admin": ["@rin/admin@workspace:apps/admin"],
-
-    "@rin/contracts": ["@rin/contracts@workspace:packages/contracts"],
-
-    "@rin/core": ["@rin/core@workspace:packages/core"],
-
-    "@rin/db": ["@rin/db@workspace:packages/db"],
-
-    "@rin/i18n": ["@rin/i18n@workspace:packages/i18n"],
-
-    "@rin/markdown": ["@rin/markdown@workspace:packages/markdown"],
-
-    "@rin/server": ["@rin/server@workspace:packages/server"],
-
-    "@rin/theme-classic": ["@rin/theme-classic@workspace:packages/theme-classic"],
-
-    "@rin/theme-sdk": ["@rin/theme-sdk@workspace:packages/theme-sdk"],
-
-    "@rin/ui": ["@rin/ui@workspace:packages/ui"],
-
-    "@rin/web": ["@rin/web@workspace:apps/web"],
 
     "@rolldown/binding-android-arm-eabi": ["@rolldown/binding-android-arm-eabi@1.5.0", "", { "os": "android", "cpu": "arm" }, "sha512-mVGBvtgeA4lVt+S5Cpd9fz+E/bzJTCSZkI+LX+SEayvqIR9LtN8Ue2WccYM2AOx7t4ggsEUmMi/OQt+xmqmlew=="],
 

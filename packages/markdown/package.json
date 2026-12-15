@@ -1,5 +1,5 @@
 {
-  "name": "@rin/markdown",
+  "name": "@openrin/markdown",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -15,7 +15,7 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@rin/contracts": "workspace:*",
+    "@openrin/contracts": "workspace:*",
     "marked": "^18.4.2"
   },
   "devDependencies": {

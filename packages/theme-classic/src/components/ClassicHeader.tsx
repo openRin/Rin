@@ -1,5 +1,5 @@
-import { buildLocalizedPath } from "@rin/i18n/routing";
-import { cx, Icon, Row, type SsrNode, type ThemeSiteViewModel } from "@rin/theme-sdk";
+import { buildLocalizedPath } from "@openrin/i18n/routing";
+import { cx, Icon, Row, type SsrNode, type ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { Menu, Search, Settings } from "lucide";
 import type { ClassicLabels } from "../labels.ts";
 

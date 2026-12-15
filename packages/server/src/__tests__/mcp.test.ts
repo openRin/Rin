@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { ApiErrorResponse, AuthTokenResponse, CreatePatResponse } from "@rin/contracts";
+import type { ApiErrorResponse, AuthTokenResponse, CreatePatResponse } from "@openrin/contracts";
 import { createApiApp, type RinEnv } from "../index.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 

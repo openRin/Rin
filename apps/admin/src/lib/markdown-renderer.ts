@@ -1,4 +1,4 @@
-import { type CompiledMarkdownResult, renderMarkdownBrowser } from "@rin/markdown/browser";
+import { type CompiledMarkdownResult, renderMarkdownBrowser } from "@openrin/markdown/browser";
 import type { HighlighterCore, LanguageRegistration } from "shiki/core";
 
 const COMMON_LANG_LOADERS: Record<string, () => Promise<{ default: LanguageRegistration[] }>> = {

@@ -1,4 +1,4 @@
-import { SETTING_KEYS } from "@rin/core";
+import { SETTING_KEYS } from "@openrin/core";
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();

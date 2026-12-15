@@ -1,4 +1,4 @@
-/** @jsxImportSource @rin/theme-sdk */
+/** @jsxImportSource @openrin/theme-sdk */
 import { cx } from "../html.tsx";
 import { jsx } from "../jsx-runtime.ts";
 import type { SsrNode } from "../types.ts";

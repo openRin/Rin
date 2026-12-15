@@ -1,8 +1,8 @@
 /// <reference types="bun" />
 import { describe, expect, test } from "bun:test";
-import type { CommentDTO } from "@rin/contracts/lite";
-import { loadTranslator } from "@rin/i18n/async";
-import { renderHtmlDocument } from "@rin/theme-sdk";
+import type { CommentDTO } from "@openrin/contracts/lite";
+import { loadTranslator } from "@openrin/i18n/async";
+import { renderHtmlDocument } from "@openrin/theme-sdk";
 import { buildAssetNodes, type WebAssetManifest } from "../../lib/asset-manifest.ts";
 import { StaticComments } from "../components/StaticComments.tsx";
 import { createIslandTracker } from "../island.tsx";

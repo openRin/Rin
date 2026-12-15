@@ -5,8 +5,8 @@ import type {
   AnalyticsMetricChartDTO,
   AnalyticsSeriesDTO,
   AnalyticsTimeseriesResponseDTO,
-} from "@rin/contracts";
-import { RinButton, RinColumn, RinGrid, RinPopover, RinRow, toast } from "@rin/ui";
+} from "@openrin/contracts";
+import { RinButton, RinColumn, RinGrid, RinPopover, RinRow, toast } from "@openrin/ui";
 import { Database, RefreshCw } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { apiClient } from "../../lib/api-client.ts";

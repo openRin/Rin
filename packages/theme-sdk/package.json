@@ -1,6 +1,25 @@
 {
-  "name": "@rin/theme-sdk",
+  "name": "@openrin/theme-sdk",
   "version": "1.0.0",
+  "description": "Synchronous Micro-JSX SSR runtime, layout primitives, and theme contracts for Rin themes.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/openrin/rin.git",
+    "directory": "packages/theme-sdk"
+  },
+  "homepage": "https://github.com/openrin/rin#readme",
+  "bugs": {
+    "url": "https://github.com/openrin/rin/issues"
+  },
+  "keywords": [
+    "rin",
+    "openrin",
+    "theme-sdk",
+    "jsx",
+    "ssr",
+    "cloudflare-workers"
+  ],
   "private": true,
   "sideEffects": false,
   "type": "module",
@@ -16,8 +35,8 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@rin/contracts": "workspace:*",
-    "@rin/i18n": "workspace:*",
+    "@openrin/contracts": "workspace:*",
+    "@openrin/i18n": "workspace:*",
     "lucide": "^1.0.0"
   },
   "devDependencies": {

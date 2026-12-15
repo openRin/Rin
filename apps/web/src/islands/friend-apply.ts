@@ -1,5 +1,5 @@
-import type { FriendDTO, SupportedLocale } from "@rin/contracts/lite";
-import { loadTranslator } from "@rin/i18n/async";
+import type { FriendDTO, SupportedLocale } from "@openrin/contracts/lite";
+import { loadTranslator } from "@openrin/i18n/async";
 import { Upload, X } from "lucide";
 import { createDialog, createTurnstileWidget, el, lucideSvg, showToast } from "./dom.ts";
 

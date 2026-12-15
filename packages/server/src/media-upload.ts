@@ -1,6 +1,6 @@
-import type { MediaAssetDTO } from "@rin/contracts";
-import { readSetting, SETTING_KEYS } from "@rin/core";
-import { insertRow, type TableRow } from "@rin/db";
+import type { MediaAssetDTO } from "@openrin/contracts";
+import { readSetting, SETTING_KEYS } from "@openrin/core";
+import { insertRow, type TableRow } from "@openrin/db";
 import type { ServerEnv } from "./env.ts";
 import { AppError } from "./errors.ts";
 import type { RouterContext } from "./router.ts";

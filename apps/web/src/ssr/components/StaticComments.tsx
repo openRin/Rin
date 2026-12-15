@@ -1,7 +1,7 @@
-/** @jsxImportSource @rin/theme-sdk */
-import type { CommentDTO, SupportedLocale } from "@rin/contracts/lite";
-import type { TranslateFn } from "@rin/i18n/async";
-import { Column, Icon, Row, Text } from "@rin/theme-sdk";
+/** @jsxImportSource @openrin/theme-sdk */
+import type { CommentDTO, SupportedLocale } from "@openrin/contracts/lite";
+import type { TranslateFn } from "@openrin/i18n/async";
+import { Column, Icon, Row, Text } from "@openrin/theme-sdk";
 import { MessageSquare, PenLine } from "lucide";
 import type { createIslandTracker } from "../island.tsx";
 import { CommentThread } from "./CommentThread.tsx";

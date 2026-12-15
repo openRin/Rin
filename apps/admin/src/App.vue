@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RinConfirmHost, RinToaster } from "@rin/ui";
+import { RinConfirmHost, RinToaster } from "@openrin/ui";
 </script>
 
 <template>

@@ -9,19 +9,23 @@
     "apps/*"
   ],
   "scripts": {
-    "dev": "bun --filter @rin/web dev",
-    "dev:admin": "bun --filter @rin/admin dev",
+    "dev": "bun --filter @openrin/web dev",
+    "dev:admin": "bun --filter @openrin/admin dev",
     "build": "bun run plugins:sync && bun run build:admin && bun run build:web && bun run assemble:embedded-admin",
     "plugins:sync": "bun scripts/fetch-plugins.ts",
-    "build:web": "bun --filter @rin/web build",
-    "build:admin": "bun --filter @rin/admin build",
+    "build:web": "bun --filter @openrin/web build",
+    "build:admin": "bun --filter @openrin/admin build",
     "assemble:embedded-admin": "bun scripts/assemble-admin.ts",
     "check": "turbo check",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "test": "bun test packages/ apps/web/src apps/admin/src scripts/",
     "db:migrate:local": "bun x wrangler d1 migrations apply DB --local --config apps/web/wrangler.jsonc",
-    "deploy": "bun scripts/deploy-cf.ts"
+    "deploy": "bun scripts/deploy-cf.ts",
+    "sdk:build": "bun scripts/sdk.ts build",
+    "sdk:pack": "bun scripts/sdk.ts pack",
+    "sdk:verify": "bun scripts/sdk.ts verify",
+    "sdk:publish": "bun scripts/sdk.ts publish"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",

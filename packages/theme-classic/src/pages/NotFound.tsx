@@ -1,5 +1,5 @@
-import { buildLocalizedPath } from "@rin/i18n/routing";
-import { Column, type NotFoundPageViewModel, Text, type ThemePageProps } from "@rin/theme-sdk";
+import { buildLocalizedPath } from "@openrin/i18n/routing";
+import { Column, type NotFoundPageViewModel, Text, type ThemePageProps } from "@openrin/theme-sdk";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
 
 export function NotFound({ model, slots, render }: ThemePageProps<NotFoundPageViewModel>) {

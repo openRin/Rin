@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { type AdminEntryListItemDTO, type EntryType, LOCALE_LABELS } from "@rin/contracts";
-import { RENDER_VERSION } from "@rin/markdown/browser";
+import { type AdminEntryListItemDTO, type EntryType, LOCALE_LABELS } from "@openrin/contracts";
+import { RENDER_VERSION } from "@openrin/markdown/browser";
 import {
   confirmDialog,
   RinBadge,
@@ -12,7 +12,7 @@ import {
   RinEmptyState,
   RinRow,
   toast,
-} from "@rin/ui";
+} from "@openrin/ui";
 import { ExternalLink, FilePlus2, Pencil, RefreshCw, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";

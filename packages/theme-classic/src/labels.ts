@@ -1,4 +1,4 @@
-import type { SupportedLocale } from "@rin/contracts/lite";
+import type { SupportedLocale } from "@openrin/contracts/lite";
 
 export interface ClassicLabels {
   articlesHeading: string;

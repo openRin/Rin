@@ -1,4 +1,4 @@
-import type { SupportedLocale } from "@rin/contracts";
+import type { SupportedLocale } from "@openrin/contracts";
 import { en } from "./dictionaries/en.ts";
 import { ja } from "./dictionaries/ja.ts";
 import { type TranslationDictionary, zhCN } from "./dictionaries/zh-CN.ts";

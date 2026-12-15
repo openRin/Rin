@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RinButton, RinInput, RinRow } from "@rin/ui";
+import { RinButton, RinInput, RinRow } from "@openrin/ui";
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { useAdminI18n } from "../../lib/i18n.ts";

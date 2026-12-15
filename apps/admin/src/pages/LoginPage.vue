@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RinButton, RinCard, RinColumn, RinInput, RinLocaleMenu, toast } from "@rin/ui";
+import { RinButton, RinCard, RinColumn, RinInput, RinLocaleMenu, toast } from "@openrin/ui";
 import { ref } from "vue";
 import { useRouter } from "vue-router";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";

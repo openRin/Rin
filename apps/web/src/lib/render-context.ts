@@ -1,13 +1,13 @@
-import type { PublicSiteConfig } from "@rin/contracts/lite";
-import { createPublicCacheHeaders } from "@rin/core/fast-reader";
-import { loadTranslator } from "@rin/i18n/async";
-import { normalizeLocaleTag, resolveLocaleFromPath } from "@rin/i18n/routing";
+import type { PublicSiteConfig } from "@openrin/contracts/lite";
+import { createPublicCacheHeaders } from "@openrin/core/fast-reader";
+import { loadTranslator } from "@openrin/i18n/async";
+import { normalizeLocaleTag, resolveLocaleFromPath } from "@openrin/i18n/routing";
 import {
   buildThemeLocaleLinks,
   buildThemeNavItems,
   resolveThemeSettings,
   type ThemeSiteViewModel,
-} from "@rin/theme-sdk";
+} from "@openrin/theme-sdk";
 import { COMMUNITY_MODULES, loadActiveTheme } from "../../rin.config.ts";
 
 export interface WorkerRenderEnv {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { SUPPORTED_LOCALES } from "@rin/contracts/lite";
+import { SUPPORTED_LOCALES } from "@openrin/contracts/lite";
 import {
   resolveRequestLocale,
   SERVER_ERROR_MESSAGES,

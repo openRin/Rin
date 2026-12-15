@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RinBadge, RinButton, RinCard, RinColumn, RinRow } from "@rin/ui";
+import { RinBadge, RinButton, RinCard, RinColumn, RinRow } from "@openrin/ui";
 import { computed, ref, watch } from "vue";
 import { useAdminI18n } from "../../lib/i18n.ts";
 import {

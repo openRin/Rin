@@ -1,5 +1,5 @@
-import type { Permission, Role, UserDTO, UserStatus } from "@rin/contracts";
-import { hasPermission } from "@rin/core";
+import type { Permission, Role, UserDTO, UserStatus } from "@openrin/contracts";
+import { hasPermission } from "@openrin/core";
 import { getOrCreateSigningSecret, sha256Hex, verifyAccessToken } from "../crypto.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";

@@ -1,4 +1,4 @@
-import { buildLocalizedPath } from "@rin/i18n/routing";
+import { buildLocalizedPath } from "@openrin/i18n/routing";
 import {
   Column,
   RinEmptyState,
@@ -6,7 +6,7 @@ import {
   type TagsPageViewModel,
   Text,
   type ThemePageProps,
-} from "@rin/theme-sdk";
+} from "@openrin/theme-sdk";
 import { getClassicLabels } from "../labels.ts";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
 

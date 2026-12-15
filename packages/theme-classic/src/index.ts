@@ -1,4 +1,4 @@
-import { defineTheme } from "@rin/theme-sdk";
+import { defineTheme } from "@openrin/theme-sdk";
 import { themeClassicMeta } from "./meta.ts";
 import { Archive } from "./pages/Archive.tsx";
 import { Entry } from "./pages/Entry.tsx";

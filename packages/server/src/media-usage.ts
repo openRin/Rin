@@ -3,7 +3,7 @@ import type {
   MediaCategory,
   MediaReferenceDTO,
   MediaReferenceKind,
-} from "@rin/contracts";
+} from "@openrin/contracts";
 import { encodeStorageKey } from "./storage.ts";
 
 interface RawMediaRow {

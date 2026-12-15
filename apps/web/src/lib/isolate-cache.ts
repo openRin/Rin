@@ -1,5 +1,5 @@
-import type { PublicSiteConfig } from "@rin/contracts/lite";
-import { fetchSiteContextFast, SETTING_KEYS } from "@rin/core/fast-reader";
+import type { PublicSiteConfig } from "@openrin/contracts/lite";
+import { fetchSiteContextFast, SETTING_KEYS } from "@openrin/core/fast-reader";
 
 export interface CacheMetaSnapshot {
   initialized: boolean;

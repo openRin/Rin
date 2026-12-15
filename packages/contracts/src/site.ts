@@ -36,14 +36,32 @@ export interface SetupStatusResponse {
   embeddedAdminEnabled: boolean;
 }
 
+export interface HealthBindingsStatus {
+  db: boolean;
+  r2: boolean;
+  kv: boolean;
+  queue: boolean;
+  images: boolean;
+  rateLimiter: boolean;
+  ai: boolean;
+  analyticsEngine: boolean;
+}
+
+export interface HealthBindingNames {
+  r2?: string | null;
+  kv?: string | null;
+  queue?: string | null;
+  images?: string | null;
+  rateLimiter?: string | null;
+  ai?: string | null;
+  analyticsEngine?: string | null;
+}
+
 export interface HealthResponse {
   ok: boolean;
   initialized: boolean;
   version: string;
   embeddedAdminEnabled: boolean;
-  bindings: {
-    db: boolean;
-    r2: boolean;
-    queue: boolean;
-  };
+  bindings: HealthBindingsStatus;
+  bindingNames?: HealthBindingNames;
 }

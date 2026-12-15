@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { FriendDTO, FriendStatus } from "@rin/contracts";
-import { renderMarkdownEdgeFallback } from "@rin/markdown/edge";
+import type { FriendDTO, FriendStatus } from "@openrin/contracts";
+import { renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
 import {
   confirmDialog,
   RinAvatarUpload,
@@ -17,7 +17,7 @@ import {
   RinRow,
   RinTextarea,
   toast,
-} from "@rin/ui";
+} from "@openrin/ui";
 import { Activity, Check, ExternalLink, FileText, Plus, Trash2, X } from "lucide-vue-next";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";

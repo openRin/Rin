@@ -1,6 +1,6 @@
-import type { ThemeMetadata } from "@rin/contracts/lite";
-import { themeClassicMeta } from "@rin/theme-classic/meta";
-import type { RinTheme } from "@rin/theme-sdk";
+import type { ThemeMetadata } from "@openrin/contracts/lite";
+import { themeClassicMeta } from "@openrin/theme-classic/meta";
+import type { RinTheme } from "@openrin/theme-sdk";
 import {
   COMMUNITY_MODULE_MANIFESTS,
   COMMUNITY_MODULES,
@@ -21,5 +21,5 @@ export async function loadActiveTheme(activeThemeId: string): Promise<RinTheme> 
     return communityTheme;
   }
 
-  return (await import("@rin/theme-classic")).default;
+  return (await import("@openrin/theme-classic")).default;
 }

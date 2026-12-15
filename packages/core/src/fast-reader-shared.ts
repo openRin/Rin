@@ -6,7 +6,7 @@ import type {
   NavPageItem,
   PublicSiteConfig,
   SupportedLocale,
-} from "@rin/contracts/lite";
+} from "@openrin/contracts/lite";
 import { DEFAULT_PUBLIC_SITE_CONFIG, parseSiteSettingsRows } from "./settings.ts";
 
 export { SETTING_KEYS } from "./settings.ts";

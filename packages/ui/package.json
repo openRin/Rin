@@ -1,6 +1,25 @@
 {
-  "name": "@rin/ui",
+  "name": "@openrin/ui",
   "version": "1.0.0",
+  "description": "App-agnostic Vue 3 UI primitives, Less design tokens, and browser utilities for Rin.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/openrin/rin.git",
+    "directory": "packages/ui"
+  },
+  "homepage": "https://github.com/openrin/rin#readme",
+  "bugs": {
+    "url": "https://github.com/openrin/rin/issues"
+  },
+  "keywords": [
+    "rin",
+    "openrin",
+    "ui",
+    "vue3",
+    "less",
+    "components"
+  ],
   "private": true,
   "sideEffects": false,
   "type": "module",
@@ -25,7 +44,9 @@
     "lucide-vue-next": "^1.0.0"
   },
   "devDependencies": {
+    "@vitejs/plugin-vue": "^6.1.1",
     "typescript": "7.1.1-rc",
+    "vite": "^8.4.4",
     "vue": "^3.5.47",
     "@vue/content-mapper": "4.0.0-alpha.12"
   }

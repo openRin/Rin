@@ -1,4 +1,4 @@
-import type { ThemeMetadata } from "@rin/contracts/lite";
+import type { ThemeMetadata } from "@openrin/contracts/lite";
 import type { RinTheme } from "./types.ts";
 
 export function defineTheme(theme: RinTheme): RinTheme {

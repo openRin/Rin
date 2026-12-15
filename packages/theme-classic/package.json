@@ -1,5 +1,5 @@
 {
-  "name": "@rin/theme-classic",
+  "name": "@openrin/theme-classic",
   "version": "1.0.0",
   "private": true,
   "sideEffects": false,
@@ -16,10 +16,10 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@rin/contracts": "workspace:*",
-    "@rin/i18n": "workspace:*",
-    "@rin/theme-sdk": "workspace:*",
-    "@rin/ui": "workspace:*",
+    "@openrin/contracts": "workspace:*",
+    "@openrin/i18n": "workspace:*",
+    "@openrin/theme-sdk": "workspace:*",
+    "@openrin/ui": "workspace:*",
     "lucide": "^1.0.0"
   },
   "devDependencies": {

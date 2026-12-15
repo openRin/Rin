@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { AnalyticsGranularity } from "@rin/contracts";
-import { RinPopover, RinRow, RinSelect, type RinSelectOption } from "@rin/ui";
+import type { AnalyticsGranularity } from "@openrin/contracts";
+import { RinPopover, RinRow, RinSelect, type RinSelectOption } from "@openrin/ui";
 import { Calendar } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { useAdminI18n } from "../../lib/i18n.ts";

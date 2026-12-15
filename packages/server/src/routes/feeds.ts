@@ -1,6 +1,6 @@
-import type { EntrySummaryDTO, PublicSiteConfig, SupportedLocale } from "@rin/contracts";
-import { createPublicCacheHeaders, fetchPublishedEntriesBatchFast } from "@rin/core";
-import { buildLocalizedPath, normalizeLocaleTag } from "@rin/i18n";
+import type { EntrySummaryDTO, PublicSiteConfig, SupportedLocale } from "@openrin/contracts";
+import { createPublicCacheHeaders, fetchPublishedEntriesBatchFast } from "@openrin/core";
+import { buildLocalizedPath, normalizeLocaleTag } from "@openrin/i18n";
 import type { ServerEnv } from "../env.ts";
 import type { Router, RouterContext } from "../router.ts";
 

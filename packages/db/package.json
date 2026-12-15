@@ -1,5 +1,5 @@
 {
-  "name": "@rin/db",
+  "name": "@openrin/db",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -13,7 +13,7 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@rin/contracts": "workspace:*"
+    "@openrin/contracts": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "latest",

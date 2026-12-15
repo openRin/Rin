@@ -4,7 +4,7 @@ import type {
   AnalyticsMetricChartDTO,
   AnalyticsSeriesDTO,
   AnalyticsTimeseriesResponseDTO,
-} from "@rin/contracts";
+} from "@openrin/contracts";
 import { AppError } from "../../errors.ts";
 import { floorToStep } from "./collector.ts";
 import { readBucketStorageStats } from "./compactor.ts";

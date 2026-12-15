@@ -36,6 +36,25 @@ For private GitHub repositories, provide `GITHUB_TOKEN` during the build.
 
 ## Authoring a Plugin
 
+### Standalone Development (npm SDKs)
+
+Develop themes or feature modules in an independent repository using the published `@openrin/*` SDK packages:
+
+```bash
+bun add -D @openrin/theme-sdk @openrin/contracts @openrin/i18n
+```
+
+For themes using Sync Micro-JSX (`.tsx`), set `jsxImportSource` in `tsconfig.json`:
+
+```json
+{
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "jsxImportSource": "@openrin/theme-sdk"
+  }
+}
+```
+
 Every plugin (or monorepo subpath) must contain a `rin-plugin.json` manifest at its root:
 
 ```json
@@ -76,7 +95,7 @@ Export a `RinTheme` as `default` from `entry` (and optionally `themeMeta` from `
 
 ```ts
 // src/meta.ts
-import type { ThemeMetadata } from "@rin/contracts/lite";
+import type { ThemeMetadata } from "@openrin/contracts/lite";
 
 export const themeMeta: ThemeMetadata = {
   id: "zen-nord",
@@ -92,7 +111,7 @@ export default themeMeta;
 
 ```ts
 // src/index.ts
-import { defineTheme } from "@rin/theme-sdk";
+import { defineTheme } from "@openrin/theme-sdk";
 import { themeMeta } from "./meta.ts";
 
 export default defineTheme({
@@ -111,8 +130,8 @@ Export a `RinFeatureModulePlugin` as `default` from `entry`:
 
 ```ts
 // src/index.ts
-import type { RinFeatureModulePlugin } from "@rin/contracts";
-import { Hono } from "hono";
+import type { RinFeatureModulePlugin } from "@openrin/contracts";
+import { Router } from "@openrin/contracts/router";
 
 const plugin: RinFeatureModulePlugin = {
   id: "guestbook",
@@ -122,7 +141,7 @@ const plugin: RinFeatureModulePlugin = {
   navItem: { label: "Guestbook", path: "/guestbook" },
   headHtml: ({ siteName }) => `<meta name="x-rin-site" content="${siteName}">`,
   createApiRoutes() {
-    const app = new Hono();
+    const app = new Router();
     app.get("/ping", (c) => c.json({ ok: true }));
     return app;
   },

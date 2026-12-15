@@ -1,4 +1,4 @@
-import { readSetting, resolveModuleStates, SETTING_KEYS } from "@rin/core";
+import { readSetting, resolveModuleStates, SETTING_KEYS } from "@openrin/core";
 import type { ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";
 import type { MiddlewareHandler } from "../router.ts";

@@ -1,5 +1,5 @@
-/** @jsxImportSource @rin/theme-sdk */
-import { Icon, InlineScript, type ThemeSiteViewModel } from "@rin/theme-sdk";
+/** @jsxImportSource @openrin/theme-sdk */
+import { Icon, InlineScript, type ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { Check, Languages, Moon, Sun } from "lucide";
 
 interface Props {

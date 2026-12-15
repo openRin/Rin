@@ -59,7 +59,7 @@ function setupMemoryDb() {
   return { sqlite, db: createTestD1(sqlite) };
 }
 
-describe("@rin/db SQL migrations & Micro-DB framework", () => {
+describe("@openrin/db SQL migrations & Micro-DB framework", () => {
   test("migrations execute cleanly and support inserts + FTS5 search", () => {
     const { sqlite } = setupMemoryDb();
     const user = sqlite

@@ -1,4 +1,4 @@
-import type { RinEnv } from "@rin/server";
+import type { RinEnv } from "@openrin/server";
 
 export interface WorkerContext {
   request: Request;

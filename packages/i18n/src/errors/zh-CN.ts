@@ -5,6 +5,7 @@ export const ZH_CN_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "common.endpointNotFound": "API 接口不存在",
   "common.requestFailed": "请求失败（{{status}}）",
   "common.moduleDisabled": "功能模块“{{featureId}}”未启用",
+  "common.rateLimited": "请求过于频繁，请稍后再试",
 
   "auth.required": "请先登录",
   "auth.missingPermission": "缺少所需权限：{{permission}}",
@@ -130,4 +131,14 @@ export const ZH_CN_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "ai.entryContentEmpty": "文章内容为空",
   "ai.emptySummary": "AI 响应中未包含摘要内容",
   "ai.summaryFailed": "AI 请求失败",
+
+  "plugins.invalidManifestPayload": "GitHub App 清单参数无效",
+  "plugins.invalidCallbackState": "GitHub App 回调校验失败，请重新发起创建",
+  "plugins.manifestExchangeFailed": "GitHub App 清单兑换失败",
+  "plugins.appNotConfigured": "尚未创建 GitHub App，请先一键创建",
+  "plugins.installationNotFound": "尚未将 GitHub App 安装到任何仓库",
+  "plugins.invalidRepoSpec": "无效的插件仓库地址：{{spec}}",
+  "plugins.invalidTargetPayload": "目标仓库或工作流参数无效",
+  "plugins.githubApiError": "GitHub API 请求失败（HTTP {{status}}）",
+  "plugins.deployFailed": "触发 GitHub Actions 部署失败",
 };

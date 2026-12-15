@@ -1,5 +1,5 @@
-import type { Permission, Role } from "@rin/contracts";
-import { hasPermission } from "@rin/core";
+import type { Permission, Role } from "@openrin/contracts";
+import { hasPermission } from "@openrin/core";
 
 export type McpInternalFetch = (request: Request) => Promise<Response>;
 

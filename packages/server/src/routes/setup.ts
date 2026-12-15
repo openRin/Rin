@@ -6,9 +6,9 @@ import {
   type SetupStatusResponse,
   type UserDTO,
   type UserStatus,
-} from "@rin/contracts";
-import { SETTING_KEYS } from "@rin/core";
-import { findOne, insertRow, prepInsert } from "@rin/db";
+} from "@openrin/contracts";
+import { SETTING_KEYS } from "@openrin/core";
+import { findOne, insertRow, prepInsert } from "@openrin/db";
 import {
   generateOpaqueToken,
   getOrCreateSigningSecret,

@@ -1,4 +1,4 @@
-/** @jsxImportSource @rin/theme-sdk */
+/** @jsxImportSource @openrin/theme-sdk */
 import type { IconNode } from "lucide";
 import { jsx } from "../jsx-runtime.ts";
 

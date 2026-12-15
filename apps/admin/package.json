@@ -1,5 +1,5 @@
 {
-  "name": "@rin/admin",
+  "name": "@openrin/admin",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -9,10 +9,10 @@
     "check": "tsc --runExternalCode --noEmit"
   },
   "dependencies": {
-    "@rin/contracts": "workspace:*",
-    "@rin/i18n": "workspace:*",
-    "@rin/markdown": "workspace:*",
-    "@rin/ui": "workspace:*",
+    "@openrin/contracts": "workspace:*",
+    "@openrin/i18n": "workspace:*",
+    "@openrin/markdown": "workspace:*",
+    "@openrin/ui": "workspace:*",
     "echarts": "^6.1.0",
     "katex": "^0.19.1",
     "lucide-vue-next": "^1.0.0",

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { SUPPORTED_LOCALES } from "@rin/contracts";
+import { SUPPORTED_LOCALES } from "@openrin/contracts";
 import {
   buildLocalizedPath,
   createTranslator,
@@ -8,7 +8,7 @@ import {
   resolveLocaleFromPath,
 } from "../index.ts";
 
-describe("@rin/i18n", () => {
+describe("@openrin/i18n", () => {
   test("all dictionaries share identical top-level and nested keys", () => {
     const baseKeys = Object.keys(DICTIONARIES["zh-CN"]);
     for (const locale of SUPPORTED_LOCALES) {

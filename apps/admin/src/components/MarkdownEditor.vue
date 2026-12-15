@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { CompiledMarkdownResult } from "@rin/markdown/browser";
-import { RinButton, RinFileUpload, RinRow, toast } from "@rin/ui";
+import type { CompiledMarkdownResult } from "@openrin/markdown/browser";
+import { RinButton, RinFileUpload, RinRow, toast } from "@openrin/ui";
 import {
   Bold,
   Code,

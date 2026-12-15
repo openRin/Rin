@@ -1,4 +1,4 @@
-import type { AnalyticsCompactResponseDTO, AnalyticsStorageStatsDTO } from "@rin/contracts";
+import type { AnalyticsCompactResponseDTO, AnalyticsStorageStatsDTO } from "@openrin/contracts";
 import { floorToStep } from "./collector.ts";
 import {
   ANALYTICS_STATE_KEY,

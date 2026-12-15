@@ -1,4 +1,4 @@
-import { BUILTIN_FEATURE_MANIFESTS, type ModuleStateMap } from "@rin/contracts";
+import { BUILTIN_FEATURE_MANIFESTS, type ModuleStateMap } from "@openrin/contracts";
 import { ref } from "vue";
 
 function buildDefaultModuleStates(): ModuleStateMap {

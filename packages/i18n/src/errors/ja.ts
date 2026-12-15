@@ -5,6 +5,7 @@ export const JA_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "common.endpointNotFound": "API エンドポイントが見つかりません",
   "common.requestFailed": "リクエストに失敗しました（{{status}}）",
   "common.moduleDisabled": "機能モジュール「{{featureId}}」は無効です",
+  "common.rateLimited": "リクエストが多すぎます。しばらくしてから再試行してください",
 
   "auth.required": "認証が必要です",
   "auth.missingPermission": "必要な権限がありません：{{permission}}",
@@ -133,4 +134,14 @@ export const JA_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "ai.entryContentEmpty": "記事の内容が空です",
   "ai.emptySummary": "AI の応答に要約が含まれていませんでした",
   "ai.summaryFailed": "AI リクエストに失敗しました",
+
+  "plugins.invalidManifestPayload": "GitHub App マニフェストパラメータが無効です",
+  "plugins.invalidCallbackState": "GitHub App コールバックの検証に失敗しました",
+  "plugins.manifestExchangeFailed": "GitHub App マニフェストの交換に失敗しました",
+  "plugins.appNotConfigured": "GitHub App がまだ作成されていません",
+  "plugins.installationNotFound": "GitHub App がリポジトリにインストールされていません",
+  "plugins.invalidRepoSpec": "無効なプラグインリポジトリ指定です: {{spec}}",
+  "plugins.invalidTargetPayload": "対象リポジトリまたはワークフローのパラメータが無効です",
+  "plugins.githubApiError": "GitHub API が HTTP {{status}} を返しました",
+  "plugins.deployFailed": "GitHub Actions デプロイの起動に失敗しました",
 };

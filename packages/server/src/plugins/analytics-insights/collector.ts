@@ -1,4 +1,4 @@
-import { SUPPORTED_LOCALES } from "@rin/contracts/lite";
+import { SUPPORTED_LOCALES } from "@openrin/contracts/lite";
 import { DIMENSION, type MetricCode, TIER, TIER_STEP } from "./constants.ts";
 
 const LOCALE_PREFIXES = new Set(SUPPORTED_LOCALES.map((loc) => loc.toLowerCase()));

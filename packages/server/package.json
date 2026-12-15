@@ -1,5 +1,5 @@
 {
-  "name": "@rin/server",
+  "name": "@openrin/server",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -7,19 +7,20 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./analytics": "./src/routes/analytics-public.ts"
+    "./analytics": "./src/routes/analytics-public.ts",
+    "./bindings": "./src/cf-bindings.ts"
   },
   "scripts": {
     "check": "tsc --noEmit",
     "test": "bun test"
   },
   "dependencies": {
-    "@rin/contracts": "workspace:*",
-    "@rin/core": "workspace:*",
-    "@rin/db": "workspace:*",
-    "@rin/i18n": "workspace:*",
-    "@rin/markdown": "workspace:*",
-    "@rin/theme-sdk": "workspace:*",
+    "@openrin/contracts": "workspace:*",
+    "@openrin/core": "workspace:*",
+    "@openrin/db": "workspace:*",
+    "@openrin/i18n": "workspace:*",
+    "@openrin/markdown": "workspace:*",
+    "@openrin/theme-sdk": "workspace:*",
     "fflate": "^0.8.4"
   },
   "devDependencies": {

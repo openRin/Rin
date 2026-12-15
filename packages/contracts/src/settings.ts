@@ -28,6 +28,8 @@ export interface AdminAiConfig {
   model: string;
   prompt: string;
   hasApiKey: boolean;
+  workersAiBound: boolean;
+  workersAiBindingName: string | null;
 }
 
 export interface AdminWebhookConfig {

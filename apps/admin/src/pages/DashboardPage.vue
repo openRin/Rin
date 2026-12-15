@@ -1,7 +1,11 @@
 <script setup lang="ts">
-import type { AnalyticsOverviewDTO, HealthResponse, SiteBootstrapResponse } from "@rin/contracts";
-import type { TranslationKey } from "@rin/i18n";
-import { RinBadge, RinCard, RinColumn, RinGrid, RinRow } from "@rin/ui";
+import type {
+  AnalyticsOverviewDTO,
+  HealthResponse,
+  SiteBootstrapResponse,
+} from "@openrin/contracts";
+import type { TranslationKey } from "@openrin/i18n";
+import { RinBadge, RinCard, RinColumn, RinGrid, RinRow } from "@openrin/ui";
 import { computed, onMounted, ref } from "vue";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";

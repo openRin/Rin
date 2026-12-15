@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { deleteCookie, getCookie, Router, setCookie } from "../router.ts";
 
-describe("@rin/server Micro-Fetch Router", () => {
+describe("@openrin/server Micro-Fetch Router", () => {
   test("routes params, wildcards, middlewares, cookies, and notFound/onError", async () => {
     const app = new Router<{ Bindings: { TOKEN: string }; Variables: { trace: string[] } }>();
 

@@ -1,4 +1,4 @@
-/** @jsxImportSource @rin/theme-sdk */
+/** @jsxImportSource @openrin/theme-sdk */
 import {
   type EntryPageSlots,
   type FriendsPageSlots,
@@ -6,7 +6,7 @@ import {
   type SearchPageSlots,
   type SsrNode,
   type ThemeRenderContext,
-} from "@rin/theme-sdk";
+} from "@openrin/theme-sdk";
 import { COMMUNITY_MODULES } from "../../rin.config.ts";
 import { buildAssetNodes, getAssetManifest } from "../lib/asset-manifest.ts";
 import type { LoadedRoute } from "../lib/route-loader.ts";

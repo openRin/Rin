@@ -4,8 +4,8 @@ import {
   LOCALE_LABELS,
   SUPPORTED_LOCALES,
   type SupportedLocale,
-} from "@rin/contracts";
-import { renderMarkdownEdgeFallback } from "@rin/markdown/edge";
+} from "@openrin/contracts";
+import { renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
 import {
   RinBadge,
   RinButton,
@@ -19,7 +19,7 @@ import {
   RinSelect,
   RinTextarea,
   toast,
-} from "@rin/ui";
+} from "@openrin/ui";
 import { User } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";

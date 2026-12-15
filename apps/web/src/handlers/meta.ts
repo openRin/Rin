@@ -1,4 +1,4 @@
-import { createPublicMetaApp, type RinEnv } from "@rin/server";
+import { createPublicMetaApp, type RinEnv } from "@openrin/server";
 
 let metaApp: ReturnType<typeof createPublicMetaApp> | null = null;
 

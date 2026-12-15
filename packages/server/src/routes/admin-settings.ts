@@ -7,7 +7,7 @@ import {
   UpdateModulesSchema,
   UpdateSiteSettingsSchema,
   UpdateThemeSchema,
-} from "@rin/contracts";
+} from "@openrin/contracts";
 import {
   parseSiteSettingsRows,
   readSetting,
@@ -15,9 +15,9 @@ import {
   SETTING_KEYS,
   type SiteSettingBatchEntry,
   upsertSiteSettingsWithEpochBump,
-} from "@rin/core";
-import { renderMarkdownEdgeFallback } from "@rin/markdown/edge";
-import { resolveThemeSettings } from "@rin/theme-sdk";
+} from "@openrin/core";
+import { renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
+import { resolveThemeSettings } from "@openrin/theme-sdk";
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
 import { requirePermission } from "../middleware/auth.ts";

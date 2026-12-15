@@ -11,7 +11,7 @@ import type {
   ImportResultDTO,
   MomentDTO,
   SearchResponseDTO,
-} from "@rin/contracts";
+} from "@openrin/contracts";
 import { createApiApp, createPublicMetaApp, type RinEnv } from "../index.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 
@@ -92,7 +92,7 @@ async function setupModulesEnv() {
   return { sqlite, env, api, meta, req, reqMeta, adminToken: setupBody.accessToken! };
 }
 
-describe("@rin/server Feature Modules and Syndication", () => {
+describe("@openrin/server Feature Modules and Syndication", () => {
   test("enforces MODULE_DISABLED (403) when module is toggled off", async () => {
     const { req, adminToken } = await setupModulesEnv();
     const adminHeaders = {

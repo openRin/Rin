@@ -1,3 +1,4 @@
+import type { Router } from "./router.ts";
 import * as v from "./validate.ts";
 
 export const PLUGIN_ID_REGEX = /^[a-z0-9][a-z0-9-]{1,48}$/;
@@ -50,7 +51,79 @@ export interface RinFeatureModulePlugin {
     label: string;
     path: string;
   };
-  createApiRoutes?: () => unknown;
+  createApiRoutes?: () => Router;
   headHtml?: (ctx: RinPluginHtmlContext) => string;
   bodyEndHtml?: (ctx: RinPluginHtmlContext) => string;
 }
+
+export interface PluginDeployAppDTO {
+  id: number;
+  slug: string;
+  name: string;
+  htmlUrl: string;
+  installUrl: string;
+  createdAt: string;
+}
+
+export interface PluginDeployRepoOptionDTO {
+  fullName: string;
+  defaultBranch: string;
+}
+
+export interface PluginDeployWorkflowOptionDTO {
+  path: string;
+  fileName: string;
+  name: string;
+}
+
+export interface PluginDeployInstallationDTO {
+  id: number;
+  accountLogin: string;
+  accountAvatarUrl?: string;
+  repoFullName: string;
+  defaultBranch: string;
+  workflowFile: string;
+  installedAt: string;
+}
+
+export interface PluginDeployRunDTO {
+  id?: number;
+  status?: string;
+  conclusion?: string | null;
+  htmlUrl?: string;
+  triggeredAt: string;
+  workflowFile: string;
+  ref: string;
+}
+
+export interface PluginDeployStatusDTO {
+  app: PluginDeployAppDTO | null;
+  installation: PluginDeployInstallationDTO | null;
+  plugins: string[];
+  hasPendingChanges: boolean;
+  lastDeploy: PluginDeployRunDTO | null;
+  availableRepos?: PluginDeployRepoOptionDTO[];
+  availableWorkflows?: PluginDeployWorkflowOptionDTO[];
+}
+
+export const CreateGitHubAppManifestSchema = v.object({
+  appName: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(34))),
+  org: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(64))),
+});
+
+export const SavePluginReposSchema = v.object({
+  plugins: v.pipe(
+    v.array(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(240))),
+    v.maxLength(50),
+  ),
+});
+
+export const SelectPluginTargetSchema = v.object({
+  repoFullName: v.pipe(v.string(), v.trim(), v.regex(/^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/)),
+  defaultBranch: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120))),
+  workflowFile: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120))),
+});
+
+export type CreateGitHubAppManifestInput = v.InferInput<typeof CreateGitHubAppManifestSchema>;
+export type SavePluginReposInput = v.InferInput<typeof SavePluginReposSchema>;
+export type SelectPluginTargetInput = v.InferInput<typeof SelectPluginTargetSchema>;

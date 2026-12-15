@@ -5,7 +5,7 @@ import {
   SUPPORTED_LOCALES,
   type SupportedLocale,
   type ThemeSettingValues,
-} from "@rin/contracts/lite";
+} from "@openrin/contracts/lite";
 import { resolveModuleStates } from "./features.ts";
 
 export const SETTING_KEYS = {
@@ -33,6 +33,7 @@ export const SETTING_KEYS = {
   TURNSTILE_PUBLIC: "turnstile.public",
   TURNSTILE_SECRET: "turnstile.secret",
   ANALYTICS_INSIGHTS_STATE: "analytics.insights.state",
+  PLUGIN_DEPLOY_CONFIG: "plugins.github_app",
 } as const;
 
 export const DEFAULT_I18N_SETTINGS: I18nSettings = {

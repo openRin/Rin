@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { RinEnv } from "@rin/server";
+import type { RinEnv } from "@openrin/server";
 import {
   anyOf,
   dispatchWorkerRoutes,

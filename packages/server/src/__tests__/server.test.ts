@@ -7,7 +7,7 @@ import type {
   AuthTokenResponse,
   HealthResponse,
   SetupStatusResponse,
-} from "@rin/contracts";
+} from "@openrin/contracts";
 import { hashPassword, signAccessToken, verifyAccessToken, verifyPassword } from "../crypto.ts";
 import { createApiApp, type RinEnv } from "../index.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
@@ -54,7 +54,7 @@ function setupTestServer() {
   return { sqlite, env, api, request };
 }
 
-describe("@rin/server", () => {
+describe("@openrin/server", () => {
   test("WebCrypto PBKDF2 password and HMAC token roundtrip", async () => {
     const hash = await hashPassword("super-secret-pass");
     expect(await verifyPassword("super-secret-pass", hash)).toBe(true);

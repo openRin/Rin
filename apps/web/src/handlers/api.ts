@@ -1,4 +1,4 @@
-import { createApiApp, type RinEnv, Router, type ServerEnv } from "@rin/server";
+import { createApiApp, type RinEnv, Router, type ServerEnv } from "@openrin/server";
 import { COMMUNITY_MODULES, THEME_METADATA_LIST } from "../../rin.config.ts";
 import { invalidateEdgeEpoch } from "../lib/edge-cache.ts";
 import { invalidateIsolateCaches } from "../lib/isolate-cache.ts";

@@ -3,7 +3,7 @@ import {
   FEATURE_IDS,
   type FeatureManifest,
   type ModuleStateMap,
-} from "@rin/contracts/lite";
+} from "@openrin/contracts/lite";
 
 export const BUILTIN_FEATURES: readonly FeatureManifest[] = BUILTIN_FEATURE_MANIFESTS;
 

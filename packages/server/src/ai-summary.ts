@@ -1,6 +1,6 @@
-import { LOCALE_LABELS, type SupportedLocale } from "@rin/contracts";
-import { bumpCacheEpoch, readSetting, SETTING_KEYS } from "@rin/core";
-import { translateServerError } from "@rin/i18n/errors";
+import { LOCALE_LABELS, type SupportedLocale } from "@openrin/contracts";
+import { bumpCacheEpoch, readSetting, SETTING_KEYS } from "@openrin/core";
+import { translateServerError } from "@openrin/i18n/errors";
 import type { StoredAiConfig } from "./routes/admin-settings.ts";
 
 export interface AiSummaryResult {

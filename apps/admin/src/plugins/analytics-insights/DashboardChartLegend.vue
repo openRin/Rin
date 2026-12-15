@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RinButton, RinInput } from "@rin/ui";
+import { RinButton, RinInput } from "@openrin/ui";
 import { computed, ref, watch } from "vue";
 import { useAdminI18n } from "../../lib/i18n.ts";
 import {

@@ -3,8 +3,8 @@ import {
   BUILTIN_FEATURE_MANIFESTS,
   type FeatureManifest,
   type ModuleStateMap,
-} from "@rin/contracts";
-import type { TranslationKey } from "@rin/i18n";
+} from "@openrin/contracts";
+import type { TranslationKey } from "@openrin/i18n";
 import {
   confirmDialog,
   RinBadge,
@@ -16,9 +16,10 @@ import {
   RinGrid,
   RinRow,
   toast,
-} from "@rin/ui";
+} from "@openrin/ui";
 import { PowerOff } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
+import PluginDeploySection from "../components/PluginDeploySection.vue";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 
@@ -131,5 +132,7 @@ function getModuleMenuItems(feature: FeatureManifest): RinDropdownMenuItem[] {
         </RinRow>
       </RinCard>
     </RinGrid>
+
+    <PluginDeploySection />
   </RinColumn>
 </template>

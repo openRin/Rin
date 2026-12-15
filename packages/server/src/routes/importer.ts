@@ -7,8 +7,8 @@ import {
   type InferOutput,
   SUPPORTED_LOCALES,
   type SupportedLocale,
-} from "@rin/contracts";
-import { bumpCacheEpoch, fetchSiteContextFast, readSetting, SETTING_KEYS } from "@rin/core";
+} from "@openrin/contracts";
+import { bumpCacheEpoch, fetchSiteContextFast, readSetting, SETTING_KEYS } from "@openrin/core";
 import {
   findMany,
   findOne,
@@ -19,7 +19,7 @@ import {
   sql,
   type TableRow,
   updateRow,
-} from "@rin/db";
+} from "@openrin/db";
 import {
   detectFeatures,
   extractPlainText,
@@ -27,7 +27,7 @@ import {
   RENDER_VERSION,
   renderMarkdownEdgeFallback,
   sanitizeRenderedHtml,
-} from "@rin/markdown/edge";
+} from "@openrin/markdown/edge";
 import {
   buildRinArchiveZip,
   extractImageUrlsFromText,

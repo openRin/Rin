@@ -1,6 +1,25 @@
 {
-  "name": "@rin/contracts",
+  "name": "@openrin/contracts",
   "version": "1.0.0",
+  "description": "Typed API contracts, micro-validator, and zero-dependency edge router for Rin plugins and themes.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/openrin/rin.git",
+    "directory": "packages/contracts"
+  },
+  "homepage": "https://github.com/openrin/rin#readme",
+  "bugs": {
+    "url": "https://github.com/openrin/rin/issues"
+  },
+  "keywords": [
+    "rin",
+    "openrin",
+    "contracts",
+    "validator",
+    "router",
+    "cloudflare-workers"
+  ],
   "private": true,
   "sideEffects": false,
   "type": "module",
@@ -8,7 +27,8 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./lite": "./src/lite.ts"
+    "./lite": "./src/lite.ts",
+    "./router": "./src/router.ts"
   },
   "scripts": {
     "check": "tsc --noEmit"

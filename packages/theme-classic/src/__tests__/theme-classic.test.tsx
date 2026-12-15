@@ -1,9 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { ThemeSettingValues } from "@rin/contracts/lite";
-import { createTranslator } from "@rin/i18n";
-import { renderHtmlDocument, resolveThemeSettings, type ThemeSiteViewModel } from "@rin/theme-sdk";
+import type { ThemeSettingValues } from "@openrin/contracts/lite";
+import { createTranslator } from "@openrin/i18n";
+import {
+  renderHtmlDocument,
+  resolveThemeSettings,
+  type ThemeSiteViewModel,
+} from "@openrin/theme-sdk";
 import { themeClassic } from "../index.ts";
 import { themeClassicSettingsSchema } from "../settings.ts";
 import { resolveClassicPalette } from "../theme-color.ts";
@@ -35,7 +39,7 @@ function createTestSite(overrides: ThemeSettingValues = {}): ThemeSiteViewModel 
   };
 }
 
-describe("@rin/theme-classic settings and palette", () => {
+describe("@openrin/theme-classic settings and palette", () => {
   test("provides authentic Rin Classic defaults and validates overrides cleanly", () => {
     const defaults = resolveThemeSettings(themeClassicSettingsSchema, {});
     expect(defaults.accentColor).toBe("#fc466b");

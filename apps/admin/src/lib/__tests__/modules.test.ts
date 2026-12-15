@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { BUILTIN_FEATURE_MANIFESTS } from "@rin/contracts";
+import { BUILTIN_FEATURE_MANIFESTS } from "@openrin/contracts";
 import { isModuleEnabled, moduleStates, setModuleStates } from "../modules.ts";
 
 describe("Admin reactive module states", () => {

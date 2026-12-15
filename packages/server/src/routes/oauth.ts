@@ -1,5 +1,5 @@
-import { readSetting, SETTING_KEYS } from "@rin/core";
-import { findOne, insertRow, prepInsert, queryOne, sql } from "@rin/db";
+import { readSetting, SETTING_KEYS } from "@openrin/core";
+import { findOne, insertRow, prepInsert, queryOne, sql } from "@openrin/db";
 import { generateOpaqueToken, sha256Hex } from "../crypto.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";

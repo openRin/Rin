@@ -3,13 +3,13 @@ import type {
   SiteBootstrapResponse,
   SupportedLocale,
   ThemeMetadata,
-} from "@rin/contracts";
+} from "@openrin/contracts";
 import {
   fetchEntryPageFast,
   fetchPublishedEntriesBatchFast,
   fetchSiteContextFast,
-} from "@rin/core";
-import { normalizeLocaleTag } from "@rin/i18n";
+} from "@openrin/core";
+import { normalizeLocaleTag } from "@openrin/i18n";
 import type { ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";
 import { Router } from "../router.ts";

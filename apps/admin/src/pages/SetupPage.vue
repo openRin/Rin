@@ -1,6 +1,14 @@
 <script setup lang="ts">
-import type { SupportedLocale } from "@rin/contracts";
-import { RinButton, RinCard, RinColumn, RinInput, RinLocaleMenu, RinSelect, toast } from "@rin/ui";
+import type { SupportedLocale } from "@openrin/contracts";
+import {
+  RinButton,
+  RinCard,
+  RinColumn,
+  RinInput,
+  RinLocaleMenu,
+  RinSelect,
+  toast,
+} from "@openrin/ui";
 import { ref } from "vue";
 import { useRouter } from "vue-router";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";

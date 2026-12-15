@@ -3,9 +3,10 @@ import {
   getReadSession,
   readSetting,
   SETTING_KEYS,
-} from "@rin/core";
-import { buildLocalizedPath } from "@rin/i18n";
+} from "@openrin/core";
+import { buildLocalizedPath } from "@openrin/i18n";
 import type { ServerEnv } from "../env.ts";
+import { maybeTransformImageResponse } from "../image-transform.ts";
 import { Router } from "../router.ts";
 import { buildSafeBlobHeaders, fetchS3Object, resolveR2Bucket } from "../storage.ts";
 import { serverTimingMiddleware } from "../timing.ts";
@@ -266,7 +267,7 @@ export function createPublicMetaApp() {
   });
 
   async function serveBlob(c: {
-    req: { path: string; method: string };
+    req: { raw: Request; path: string; method: string };
     env: ServerEnv["Bindings"];
     text: (t: string, s: 400 | 404 | 500) => Response;
   }) {
@@ -276,7 +277,13 @@ export function createPublicMetaApp() {
     }
     const method = c.req.method === "HEAD" ? "HEAD" : "GET";
     const res = await serveBlobKey(key, method, c.env);
-    return res ?? c.text("Not Found", 404);
+    if (!res) {
+      return c.text("Not Found", 404);
+    }
+    if (method === "GET") {
+      return maybeTransformImageResponse(c.env, c.req.raw, res);
+    }
+    return res;
   }
 
   app.get("/blob/*", serveBlob);

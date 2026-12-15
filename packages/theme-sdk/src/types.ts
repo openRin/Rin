@@ -10,8 +10,8 @@ import type {
   TagDTO,
   ThemeMetadata,
   ThemeSettingValues,
-} from "@rin/contracts/lite";
-import type { TranslateFn } from "@rin/i18n/async";
+} from "@openrin/contracts/lite";
+import type { TranslateFn } from "@openrin/i18n/async";
 import type { SsrNode } from "./jsx-runtime.ts";
 
 export type { SsrNode };

@@ -1,4 +1,4 @@
-import { AnalyticsTimeseriesQuerySchema, v } from "@rin/contracts";
+import { AnalyticsTimeseriesQuerySchema, v } from "@openrin/contracts";
 import type { ServerEnv } from "../../env.ts";
 import { validationErrorResponse } from "../../errors.ts";
 import { requirePermission } from "../../middleware/auth.ts";

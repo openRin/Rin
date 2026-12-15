@@ -1,5 +1,5 @@
-import type { SsrNode } from "@rin/theme-sdk";
-import { jsx } from "@rin/theme-sdk/jsx-runtime";
+import type { SsrNode } from "@openrin/theme-sdk";
+import { jsx } from "@openrin/theme-sdk/jsx-runtime";
 import type { IslandName } from "../ssr/island.tsx";
 
 export interface WebAssetManifest {

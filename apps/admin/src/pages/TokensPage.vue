@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { PatDTO } from "@rin/contracts";
+import type { PatDTO } from "@openrin/contracts";
 import {
   confirmDialog,
   copyToClipboard,
@@ -14,7 +14,7 @@ import {
   RinPopover,
   RinRow,
   toast,
-} from "@rin/ui";
+} from "@openrin/ui";
 import { Copy, KeyRound, Plug, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";

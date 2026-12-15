@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { ThemeMetadata, ThemeSettingValues } from "@rin/contracts";
-import type { TranslationKey } from "@rin/i18n";
+import type { ThemeMetadata, ThemeSettingValues } from "@openrin/contracts";
+import type { TranslationKey } from "@openrin/i18n";
 import {
   RinBadge,
   RinButton,
@@ -12,12 +12,14 @@ import {
   RinSelect,
   type RinSelectOption,
   toast,
-} from "@rin/ui";
+} from "@openrin/ui";
 import { computed, onMounted, ref } from "vue";
+import { useRouter } from "vue-router";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 
 const { t } = useAdminI18n();
+const router = useRouter();
 const themes = ref<ThemeMetadata[]>([]);
 const activeThemeId = ref("classic");
 const formValues = ref<ThemeSettingValues>({});
@@ -95,6 +97,11 @@ async function handleSave() {
 
 <template>
   <RinColumn :gap="6">
+    <RinRow justify="end">
+      <RinButton size="sm" variant="secondary" @click="router.push('/modules')">
+        {{ t("adminThemes.manageCommunity") }}
+      </RinButton>
+    </RinRow>
     <RinGrid :cols="2" :gap="4">
       <RinCard
         v-for="theme in themes"

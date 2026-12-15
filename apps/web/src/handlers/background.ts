@@ -1,1 +1,1 @@
-export { handleQueue, handleScheduled } from "@rin/server";
+export { handleQueue, handleScheduled } from "@openrin/server";

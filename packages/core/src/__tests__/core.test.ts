@@ -61,7 +61,7 @@ function createCoreD1TestMock(
   return client as unknown as D1Database;
 }
 
-describe("@rin/core", () => {
+describe("@openrin/core", () => {
   test("RBAC matrix enforces 3-role permissions and ownership", () => {
     expect(hasPermission("admin", "site:manage")).toBe(true);
     expect(hasPermission("author", "site:manage")).toBe(false);

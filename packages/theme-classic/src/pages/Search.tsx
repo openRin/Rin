@@ -1,4 +1,4 @@
-import type { SearchPageSlots, SearchPageViewModel, ThemePageProps } from "@rin/theme-sdk";
+import type { SearchPageSlots, SearchPageViewModel, ThemePageProps } from "@openrin/theme-sdk";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
 
 export function Search({

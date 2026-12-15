@@ -1,4 +1,4 @@
-import type { RinAvatarUploadLabels } from "@rin/ui";
+import type { RinAvatarUploadLabels } from "@openrin/ui";
 import { computed } from "vue";
 import { apiClient } from "./api-client.ts";
 import { useAdminI18n } from "./i18n.ts";

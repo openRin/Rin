@@ -9,7 +9,7 @@ import {
   splitMarkdownBlocks,
 } from "../edge.ts";
 
-describe("@rin/markdown", () => {
+describe("@openrin/markdown", () => {
   test("strips dangerous tags, event handlers, and javascript URIs", () => {
     const dirty = `
       <p onclick="alert(1)">Hello</p>

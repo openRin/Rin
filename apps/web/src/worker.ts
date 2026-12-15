@@ -1,4 +1,4 @@
-import type { RinEnv } from "@rin/server";
+import type { RinEnv } from "@openrin/server";
 import { buildServedCacheResponse, matchEdgePage, storeEdgePage } from "./lib/edge-cache.ts";
 import {
   anyOf,
@@ -90,7 +90,7 @@ let analyticsApp: {
 
 async function handleAnalyticsRequest({ request, env, ctx }: WorkerContext): Promise<Response> {
   if (!analyticsApp) {
-    const { createPublicAnalyticsApp } = await import("@rin/server/analytics");
+    const { createPublicAnalyticsApp } = await import("@openrin/server/analytics");
     analyticsApp = createPublicAnalyticsApp();
   }
   return analyticsApp.fetch(request, env, ctx);

@@ -1,5 +1,5 @@
-import { bumpCacheEpoch } from "@rin/core";
-import { findMany, updateRow } from "@rin/db";
+import { bumpCacheEpoch } from "@openrin/core";
+import { findMany, updateRow } from "@openrin/db";
 
 export async function checkAllFriendsHealth(
   db: D1Database,

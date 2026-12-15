@@ -1,5 +1,5 @@
-import type { HealthResponse } from "@rin/contracts";
-import { SETTING_KEYS } from "@rin/core";
+import type { HealthResponse } from "@openrin/contracts";
+import { SETTING_KEYS } from "@openrin/core";
 import type { ServerEnv } from "../env.ts";
 import { Router } from "../router.ts";
 import { resolveR2Bucket } from "../storage.ts";

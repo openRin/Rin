@@ -1,11 +1,11 @@
-import { buildLocalizedPath } from "@rin/i18n/routing";
+import { buildLocalizedPath } from "@openrin/i18n/routing";
 import {
   InlineScript,
   InlineStyle,
   type SsrNode,
   type ThemeRenderContext,
   type ThemeSiteViewModel,
-} from "@rin/theme-sdk";
+} from "@openrin/theme-sdk";
 import { ClassicFooter } from "../components/ClassicFooter.tsx";
 import { ClassicHeader } from "../components/ClassicHeader.tsx";
 import { getClassicLabels } from "../labels.ts";

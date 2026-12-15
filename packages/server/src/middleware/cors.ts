@@ -1,4 +1,4 @@
-import { readSetting, SETTING_KEYS } from "@rin/core";
+import { readSetting, SETTING_KEYS } from "@openrin/core";
 import type { ServerEnv } from "../env.ts";
 import type { MiddlewareHandler } from "../router.ts";
 

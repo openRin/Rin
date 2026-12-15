@@ -1,4 +1,4 @@
-import type { EntryStatus, EntryType } from "@rin/contracts";
+import type { EntryStatus, EntryType } from "@openrin/contracts";
 
 export interface ParsedMarkdownFrontmatter {
   title?: string;

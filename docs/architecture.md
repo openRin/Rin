@@ -38,14 +38,14 @@ scripts/
 1. **Worker Shell (`apps/web/src/worker.ts`)** routes requests declaratively (`apps/web/src/lib/router.ts`) without booting heavy bundles until needed:
    - Static `/assets/*`, `/admin/assets/*`, and `/favicon.png` serve directly from `ASSETS` with immutable cache headers.
    - Public `GET` pages check Cloudflare PoP `caches.default` first (with stale-while-revalidate refresh).
-   - `POST /api/v1/analytics/visit` and `GET /api/v1/analytics/stats/:entryId` lazy-load the lightweight `@rin/server/analytics` Hono sub-app (zero Drizzle/Admin bundle), using 1-RTT `DB.batch()` + `waitUntil` atomic upsert.
-   - Other `/api/*` calls lazy-load `@rin/server`; SSR misses lazy-load the Hono JSX renderer (`ssr/render-page.tsx`) and the active theme.
+   - `POST /api/v1/analytics/visit` and `GET /api/v1/analytics/stats/:entryId` lazy-load the lightweight `@openrin/server/analytics` Hono sub-app (zero Drizzle/Admin bundle), using 1-RTT `DB.batch()` + `waitUntil` atomic upsert.
+   - Other `/api/*` calls lazy-load `@openrin/server`; SSR misses lazy-load the Hono JSX renderer (`ssr/render-page.tsx`) and the active theme.
    - Pages with no interactive Vue islands or prose enhancements emit **0 `<script type="module">` tags**.
-2. **D1 Sessions API & Read Replication (`@rin/core` + `@rin/server`)**:
+2. **D1 Sessions API & Read Replication (`@openrin/core` + `@openrin/server`)**:
    - Read queries open D1 Sessions (`withSession`) so Cloudflare routes reads to the nearest D1 read replica.
    - Mutating API requests capture and propagate the D1 bookmark via the `rin_d1_bm` `HttpOnly` cookie and `X-D1-Bookmark` header for read-your-writes consistency.
    - `Server-Timing` reports detailed per-step timing (`d1`, `replica/primary`, region, SQL duration, auth, handler).
-3. **D1 Fast Reader (`@rin/core/fast-reader`)** batches page queries into a single round trip per SSR render.
+3. **D1 Fast Reader (`@openrin/core/fast-reader`)** batches page queries into a single round trip per SSR render.
 4. **Cache Invalidation** bumps `cache_epoch` whenever entries, comments, friends, modules, user profiles, or theme settings change.
 
 ---

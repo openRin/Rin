@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AdminCommentDTO, CommentStatus } from "@rin/contracts";
+import type { AdminCommentDTO, CommentStatus } from "@openrin/contracts";
 import {
   confirmDialog,
   RinBadge,
@@ -11,7 +11,7 @@ import {
   RinEmptyState,
   RinRow,
   toast,
-} from "@rin/ui";
+} from "@openrin/ui";
 import { Check, Trash2, X } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
 import { ApiClientError, apiClient } from "../lib/api-client.ts";

@@ -55,7 +55,7 @@ function setupTestDb() {
   return { sqlite, env: { DB: d1 } as unknown as RinEnv, getBatchCount: () => batchCount };
 }
 
-describe("@rin/server/analytics lightweight Hono sub-app", () => {
+describe("@openrin/server/analytics lightweight Hono sub-app", () => {
   test("POST /visit validates input, uses 1 D1 batch RTT, and schedules upsert via waitUntil", async () => {
     const app = createPublicAnalyticsApp();
     const { env, getBatchCount } = setupTestDb();

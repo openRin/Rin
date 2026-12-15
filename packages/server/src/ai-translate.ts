@@ -3,10 +3,10 @@ import {
   type AiTranslateResponse,
   LOCALE_LABELS,
   type SupportedLocale,
-} from "@rin/contracts";
-import { readSetting, SETTING_KEYS } from "@rin/core";
-import type { RinDatabase } from "@rin/db";
-import { translateServerError } from "@rin/i18n/errors";
+} from "@openrin/contracts";
+import { readSetting, SETTING_KEYS } from "@openrin/core";
+import type { RinDatabase } from "@openrin/db";
+import { translateServerError } from "@openrin/i18n/errors";
 import type { StoredAiConfig } from "./routes/admin-settings.ts";
 
 function stripJsonCodeFence(raw: string): string {

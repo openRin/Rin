@@ -1,4 +1,4 @@
-import type { EntryFeatures, TocItem } from "@rin/contracts";
+import type { EntryFeatures, TocItem } from "@openrin/contracts";
 import { Marked } from "marked";
 import { sanitizeRenderedHtml } from "./sanitize.ts";
 import { type CompiledMarkdownResult, RENDER_VERSION } from "./types.ts";
