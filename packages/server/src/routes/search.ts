@@ -3,6 +3,7 @@ import { fetchSiteContextFast } from "@openrin/core";
 import { normalizeLocaleTag } from "@openrin/i18n";
 import type { ServerEnv } from "../env.ts";
 import { requireFeature } from "../middleware/feature.ts";
+import { rateLimit } from "../middleware/rate-limit.ts";
 import { Router } from "../router.ts";
 
 export function sanitizeFtsQuery(raw: string): string {
@@ -45,7 +46,7 @@ export function createSearchRoutes() {
   const app = new Router<ServerEnv>();
   app.use("*", requireFeature("search"));
 
-  app.get("/", async (c) => {
+  app.get("/", rateLimit({ scope: "search:query", limit: 60, windowSec: 60 }), async (c) => {
     const rawQuery = (c.req.query("q") ?? "").trim();
     if (!rawQuery) {
       const empty: SearchResponseDTO = { query: "", items: [] };

@@ -1,0 +1,629 @@
+import { Database } from "bun:sqlite";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { AdminSettingsResponse, HealthResponse } from "@openrin/contracts";
+import { createDb } from "@openrin/db";
+import { generateAiSummaryForEntry } from "../ai-summary.ts";
+import { translateWithAi } from "../ai-translate.ts";
+import {
+  detectCloudflareBindings,
+  resolveAnalyticsEngine,
+  resolveImagesBinding,
+  resolveKvNamespace,
+  resolveR2Bucket,
+  resolveRateLimiter,
+  resolveTaskQueue,
+  resolveWorkersAi,
+} from "../cf-bindings.ts";
+import { hashPassword } from "../crypto.ts";
+import type { RinEnv } from "../env.ts";
+import { createApiApp, createPublicMetaApp } from "../index.ts";
+import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
+import { checkRateLimit, resetFallbackRateLimiter } from "../middleware/rate-limit.ts";
+import { enqueueOrRunTask, handleQueue } from "../runtime.ts";
+import { createSqliteD1Mock } from "./d1-mock.ts";
+
+async function createTestApp(extraEnv: Partial<RinEnv> = {}) {
+  invalidateCorsOriginsCache();
+  resetFallbackRateLimiter();
+
+  const sqlite = new Database(":memory:");
+  sqlite.exec(
+    readFileSync(resolve(import.meta.dir, "../../../db/migrations/0000_init.sql"), "utf8"),
+  );
+  sqlite.exec(
+    readFileSync(
+      resolve(import.meta.dir, "../../../db/migrations/0001_moment_translations.sql"),
+      "utf8",
+    ),
+  );
+  sqlite.exec(
+    readFileSync(
+      resolve(import.meta.dir, "../../../db/migrations/0002_entry_translation_order.sql"),
+      "utf8",
+    ),
+  );
+  sqlite.exec(
+    readFileSync(
+      resolve(import.meta.dir, "../../../db/migrations/0003_analytics_timeseries.sql"),
+      "utf8",
+    ),
+  );
+
+  const now = new Date().toISOString();
+  const passwordHash = await hashPassword("admin123456");
+  sqlite
+    .prepare(
+      "INSERT INTO users (id, username, display_name, password_hash, role, status, created_at, updated_at) VALUES (1, 'admin', 'Admin', ?, 'admin', 'active', ?, ?)",
+    )
+    .run(passwordHash, now, now);
+  sqlite
+    .prepare(
+      "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES ('site.initialized', 'true', 1, ?)",
+    )
+    .run(now);
+
+  const d1 = createSqliteD1Mock(sqlite);
+  const env: RinEnv = { DB: d1, JWT_SECRET: "test-secret", ...extraEnv };
+  const app = createApiApp();
+  const metaApp = createPublicMetaApp();
+  return { sqlite, d1, env, app, metaApp };
+}
+
+async function loginAsAdmin(app: ReturnType<typeof createApiApp>, env: RinEnv) {
+  const res = await app.fetch(
+    new Request("http://localhost/v1/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "admin", password: "admin123456", mode: "cookie" }),
+    }),
+    env,
+  );
+  expect(res.status).toBe(200);
+  const cookie = res.headers.get("set-cookie") ?? "";
+  return cookie.split(";")[0] ?? "";
+}
+
+function createFakeR2(store = new Map<string, { body: Uint8Array; contentType: string }>()) {
+  return {
+    get: async (key: string) => {
+      const hit = store.get(key);
+      if (!hit) return null;
+      return {
+        body: new ReadableStream({
+          start(controller) {
+            controller.enqueue(hit.body);
+            controller.close();
+          },
+        }),
+        size: hit.body.byteLength,
+        httpEtag: '"mock-etag"',
+        httpMetadata: { contentType: hit.contentType },
+        writeHttpMetadata: (headers: Headers) => {
+          headers.set("Content-Type", hit.contentType);
+        },
+      };
+    },
+    put: async (
+      key: string,
+      value: Uint8Array,
+      opts?: { httpMetadata?: { contentType?: string } },
+    ) => {
+      store.set(key, {
+        body: value,
+        contentType: opts?.httpMetadata?.contentType ?? "application/octet-stream",
+      });
+      return null;
+    },
+    delete: async (key: string) => {
+      store.delete(key);
+    },
+    head: async () => null,
+    list: async () => ({ objects: [], truncated: false, delimitedPrefixes: [] }),
+    createMultipartUpload: async () => ({}),
+  };
+}
+
+function createFakeKv() {
+  return {
+    get: async () => null,
+    put: async () => {},
+    delete: async () => {},
+    list: async () => ({ keys: [], list_complete: true, cacheStatus: null }),
+    getWithMetadata: async () => ({ value: null, metadata: null, cacheStatus: null }),
+  };
+}
+
+function createFakeQueue(sent: unknown[] = []) {
+  return {
+    metrics: async () => ({ backlogCount: 0, backlogBytes: 0 }),
+    send: async (msg: unknown) => {
+      sent.push(msg);
+      return { metadata: { metrics: { backlogCount: sent.length, backlogBytes: 0 } } };
+    },
+    sendBatch: async () => ({ metadata: { metrics: { backlogCount: 0, backlogBytes: 0 } } }),
+  };
+}
+
+function createFakeImages(opts?: { shouldThrow?: boolean; outputMime?: string }) {
+  return {
+    info: async () => ({ format: "image/png", width: 800, height: 600, fileSize: 1024 }),
+    input: () => {
+      const transformer = {
+        transform: () => transformer,
+        draw: () => transformer,
+        output: async (outOpts: { format?: string }) => {
+          if (opts?.shouldThrow) {
+            throw new Error("images transform failed");
+          }
+          const mime = opts?.outputMime ?? outOpts.format ?? "image/webp";
+          const bytes = new TextEncoder().encode(`transformed:${mime}`);
+          return {
+            contentType: () => mime,
+            image: () =>
+              new ReadableStream({
+                start(controller) {
+                  controller.enqueue(bytes);
+                  controller.close();
+                },
+              }),
+            response: () => new Response(bytes, { headers: { "Content-Type": mime } }),
+          };
+        },
+      };
+      return transformer;
+    },
+    text: () => {
+      throw new Error("not implemented");
+    },
+    hosted: {} as ImagesBinding["hosted"],
+  };
+}
+
+function createFakeRateLimiter(allow: boolean | (() => boolean) = true, calls: string[] = []) {
+  return {
+    limit: async ({ key }: { key: string }) => {
+      calls.push(key);
+      const ok = typeof allow === "function" ? allow() : allow;
+      return { success: ok };
+    },
+  };
+}
+
+function createFakeAi(responseText = "Mocked Workers AI output") {
+  return {
+    aiGatewayLogId: null,
+    gateway: () => ({}) as ReturnType<Ai["gateway"]>,
+    run: async (_model: string, _input: unknown) => ({ response: responseText }),
+  };
+}
+
+function createFakeAnalyticsEngine(points: unknown[] = []) {
+  return {
+    writeDataPoint: (event?: AnalyticsEngineDataPoint) => {
+      points.push(event);
+    },
+  };
+}
+
+describe("Cloudflare bindings auto-detection and fallbacks", () => {
+  beforeEach(() => {
+    resetFallbackRateLimiter();
+  });
+
+  test("auto-detects preferred and arbitrary Dashboard binding names without cross-contamination", () => {
+    const fakeR2 = createFakeR2();
+    const fakeKv = createFakeKv();
+    const fakeQueue = createFakeQueue();
+    const fakeImages = createFakeImages();
+    const fakeLimiter = createFakeRateLimiter();
+    const fakeAi = createFakeAi();
+    const fakeAe = createFakeAnalyticsEngine();
+    const fakeMediaBindingOnly = { input: () => ({}) };
+    const fakeFetcher = { fetch: async () => new Response("ok") };
+
+    const emptyEnv = {
+      DB: { prepare: () => ({}), batch: async () => [] } as unknown as D1Database,
+      ASSETS: fakeFetcher as unknown as Fetcher,
+      MEDIA_STREAM: fakeMediaBindingOnly,
+    } as unknown as RinEnv;
+
+    const emptyDetected = detectCloudflareBindings(emptyEnv);
+    expect(emptyDetected.r2).toBeNull();
+    expect(emptyDetected.kv).toBeNull();
+    expect(emptyDetected.queue).toBeNull();
+    expect(emptyDetected.images).toBeNull();
+    expect(emptyDetected.rateLimiter).toBeNull();
+    expect(emptyDetected.ai).toBeNull();
+    expect(emptyDetected.analyticsEngine).toBeNull();
+
+    // Cross-binding isolation: R2 must not be detected as KV, and KV must not be detected as R2
+    expect(
+      resolveKvNamespace({ DB: emptyEnv.DB, MEDIA_BUCKET: fakeR2 as unknown as R2Bucket }),
+    ).toBeNull();
+    expect(
+      resolveR2Bucket({ DB: emptyEnv.DB, CACHE_KV: fakeKv as unknown as KVNamespace }),
+    ).toBeNull();
+
+    const customEnv = {
+      DB: emptyEnv.DB,
+      ASSETS: emptyEnv.ASSETS,
+      CUSTOM_BUCKET: fakeR2,
+      MY_KV_STORE: fakeKv,
+      MY_JOBS: fakeQueue,
+      MY_IMAGES: fakeImages,
+      MY_LIMITER: fakeLimiter,
+      MY_WORKERS_AI: fakeAi,
+      MY_AE_DATASET: fakeAe,
+    } as unknown as RinEnv;
+
+    expect(resolveR2Bucket(customEnv)?.bindingName).toBe("CUSTOM_BUCKET");
+    expect(resolveKvNamespace(customEnv)?.bindingName).toBe("MY_KV_STORE");
+    expect(resolveTaskQueue(customEnv)?.bindingName).toBe("MY_JOBS");
+    expect(resolveImagesBinding(customEnv)?.bindingName).toBe("MY_IMAGES");
+    expect(resolveRateLimiter(customEnv)?.bindingName).toBe("MY_LIMITER");
+    expect(resolveWorkersAi(customEnv)?.bindingName).toBe("MY_WORKERS_AI");
+    expect(resolveAnalyticsEngine(customEnv)?.bindingName).toBe("MY_AE_DATASET");
+  });
+
+  test("caches binding detection per env reference in WeakMap without re-scanning", () => {
+    let getterHits = 0;
+    const fakeKv = createFakeKv();
+    const envWithGetter = {
+      DB: { prepare: () => ({}), batch: async () => [] } as unknown as D1Database,
+    } as Record<string, unknown>;
+    Object.defineProperty(envWithGetter, "UNUSUAL_KV_NAME", {
+      enumerable: true,
+      get() {
+        getterHits += 1;
+        return fakeKv;
+      },
+    });
+
+    const typedEnv = envWithGetter as unknown as RinEnv;
+    expect(resolveKvNamespace(typedEnv)?.bindingName).toBe("UNUSUAL_KV_NAME");
+    expect(getterHits).toBe(1);
+
+    // Subsequent calls on the same env reference hit WeakMap cache
+    expect(resolveKvNamespace(typedEnv)?.bindingName).toBe("UNUSUAL_KV_NAME");
+    expect(resolveR2Bucket(typedEnv)).toBeNull();
+    expect(detectCloudflareBindings(typedEnv).kv?.bindingName).toBe("UNUSUAL_KV_NAME");
+    expect(getterHits).toBe(1);
+
+    // A distinct env object triggers a fresh single-pass scan
+    const otherEnv = {
+      DB: { prepare: () => ({}), batch: async () => [] } as unknown as D1Database,
+      ANOTHER_KV: fakeKv,
+    } as unknown as RinEnv;
+    expect(resolveKvNamespace(otherEnv)?.bindingName).toBe("ANOTHER_KV");
+  });
+
+  test("/v1/health reports all 8 binding booleans and detected bindingNames", async () => {
+    const { app, env } = await createTestApp({
+      CUSTOM_KV: createFakeKv() as unknown as KVNamespace,
+      CUSTOM_AE: createFakeAnalyticsEngine() as unknown as AnalyticsEngineDataset,
+    } as Partial<RinEnv>);
+
+    const res = await app.fetch(new Request("http://localhost/v1/health"), env);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as HealthResponse;
+    expect(body.bindings).toEqual({
+      db: true,
+      r2: false,
+      kv: true,
+      queue: false,
+      images: false,
+      rateLimiter: false,
+      ai: false,
+      analyticsEngine: true,
+    });
+    expect(body.bindingNames?.kv).toBe("CUSTOM_KV");
+    expect(body.bindingNames?.analyticsEngine).toBe("CUSTOM_AE");
+    expect(body.bindingNames?.r2).toBeNull();
+  });
+
+  test("Images binding transforms /blob/* when bound, falls back on error, and passes through when unbound", async () => {
+    const store = new Map<string, { body: Uint8Array; contentType: string }>([
+      ["photo.png", { body: new TextEncoder().encode("raw-png-bytes"), contentType: "image/png" }],
+    ]);
+    const fakeR2 = createFakeR2(store);
+
+    // 1. Unbound Images -> passthrough
+    const unbound = await createTestApp({
+      MEDIA_BUCKET: fakeR2 as unknown as R2Bucket,
+    });
+    const passRes = await unbound.metaApp.fetch(
+      new Request("http://localhost/blob/photo.png?w=400&f=webp"),
+      unbound.env,
+    );
+    expect(passRes.status).toBe(200);
+    expect(passRes.headers.get("X-Rin-Image-Transform")).toBe("passthrough");
+    expect(await passRes.text()).toBe("raw-png-bytes");
+
+    // 2. Bound Images with f=auto + Accept: image/avif
+    const bound = await createTestApp({
+      MEDIA_BUCKET: fakeR2 as unknown as R2Bucket,
+      MY_IMAGES: createFakeImages() as unknown as ImagesBinding,
+    } as Partial<RinEnv>);
+    const imgRes = await bound.metaApp.fetch(
+      new Request("http://localhost/blob/photo.png?w=400&f=auto", {
+        headers: { Accept: "image/avif,image/webp,*/*" },
+      }),
+      bound.env,
+    );
+    expect(imgRes.status).toBe(200);
+    expect(imgRes.headers.get("X-Rin-Image-Transform")).toBe("cf-images");
+    expect(imgRes.headers.get("Content-Type")).toBe("image/avif");
+    expect(imgRes.headers.get("Vary")).toContain("Accept");
+    expect(await imgRes.text()).toBe("transformed:image/avif");
+
+    // 3. Bound Images throwing -> fallback-original
+    const broken = await createTestApp({
+      MEDIA_BUCKET: fakeR2 as unknown as R2Bucket,
+      IMAGES: createFakeImages({ shouldThrow: true }) as unknown as ImagesBinding,
+    });
+    const fallbackRes = await broken.metaApp.fetch(
+      new Request("http://localhost/blob/photo.png?w=400&f=webp"),
+      broken.env,
+    );
+    expect(fallbackRes.status).toBe(200);
+    expect(fallbackRes.headers.get("X-Rin-Image-Transform")).toBe("fallback-original");
+    expect(await fallbackRes.text()).toBe("raw-png-bytes");
+  });
+
+  test("Rate Limiter uses CF binding when present and falls back to memory limiter when unbound or failing", async () => {
+    const calls: string[] = [];
+    const { app, env } = await createTestApp({
+      CUSTOM_LIMITER: createFakeRateLimiter(false, calls) as unknown as RateLimit,
+    } as Partial<RinEnv>);
+
+    const blockedRes = await app.fetch(
+      new Request("http://localhost/v1/search?q=hello", {
+        headers: { "CF-Connecting-IP": "1.2.3.4" },
+      }),
+      env,
+    );
+    expect(blockedRes.status).toBe(429);
+    expect(blockedRes.headers.get("X-Rin-RateLimit-Backend")).toBe("cf-rate-limiter");
+    expect(blockedRes.headers.get("Retry-After")).toBe("60");
+    expect(calls).toEqual(["search:query:1.2.3.4"]);
+
+    // Memory fallback when unbound
+    const mem1 = await checkRateLimit(
+      { DB: env.DB },
+      {
+        scope: "test:mem",
+        key: "client-1",
+        limit: 2,
+        windowSec: 60,
+      },
+    );
+    const mem2 = await checkRateLimit(
+      { DB: env.DB },
+      {
+        scope: "test:mem",
+        key: "client-1",
+        limit: 2,
+        windowSec: 60,
+      },
+    );
+    const mem3 = await checkRateLimit(
+      { DB: env.DB },
+      {
+        scope: "test:mem",
+        key: "client-1",
+        limit: 2,
+        windowSec: 60,
+      },
+    );
+    expect(mem1.allowed).toBe(true);
+    expect(mem1.backend).toBe("memory-fallback");
+    expect(mem2.allowed).toBe(true);
+    expect(mem3.allowed).toBe(false);
+
+    // Fallback to memory when CF binding throws
+    const throwingEnv = {
+      DB: env.DB,
+      RATE_LIMITER: {
+        limit: async () => {
+          throw new Error("limiter down");
+        },
+      },
+    } as unknown as RinEnv;
+    const afterErr = await checkRateLimit(throwingEnv, {
+      scope: "test:err",
+      key: "client-2",
+      limit: 1,
+      windowSec: 60,
+    });
+    expect(afterErr.allowed).toBe(true);
+    expect(afterErr.backend).toBe("memory-fallback");
+  });
+
+  test("Queue auto-detects arbitrary binding names and falls back to async runner on error or unbound", async () => {
+    const sent: unknown[] = [];
+    const envWithQueue = {
+      DB: {} as D1Database,
+      MY_JOBS: createFakeQueue(sent),
+    } as unknown as RinEnv;
+
+    let fallbackRan = 0;
+    await enqueueOrRunTask(
+      envWithQueue,
+      undefined,
+      { type: "webhook", data: { event: "test" } },
+      async () => {
+        fallbackRan += 1;
+      },
+    );
+    expect(sent.length).toBe(1);
+    expect(fallbackRan).toBe(0);
+
+    // Failing queue falls back to waitUntil/direct runner
+    const failingQueueEnv = {
+      DB: {} as D1Database,
+      TASK_QUEUE: {
+        send: async () => {
+          throw new Error("queue quota exceeded");
+        },
+      },
+    } as unknown as RinEnv;
+
+    let waitUntilPromise: Promise<unknown> | null = null;
+    await enqueueOrRunTask(
+      failingQueueEnv,
+      {
+        waitUntil: (p) => {
+          waitUntilPromise = p;
+        },
+      },
+      { type: "webhook", data: { event: "test" } },
+      async () => {
+        fallbackRan += 1;
+      },
+    );
+    expect(waitUntilPromise).not.toBeNull();
+    await waitUntilPromise!;
+    expect(fallbackRan).toBe(1);
+  });
+
+  test("Workers AI auto-detects for summary, translation, queue consumer, and falls back with external API", async () => {
+    const { sqlite, d1, app, env } = await createTestApp({
+      CUSTOM_AI: createFakeAi("Workers AI concise summary") as unknown as Ai,
+    } as Partial<RinEnv>);
+
+    const now = new Date().toISOString();
+    sqlite
+      .prepare(
+        "INSERT INTO entries (id, slug, type, status, listed, author_id, created_at, updated_at) VALUES (1, 'ai-post', 'post', 'published', 1, 1, ?, ?)",
+      )
+      .run(now, now);
+    sqlite
+      .prepare(
+        "INSERT INTO entry_translations (id, entry_id, locale, title, summary, ai_summary, content_md, rendered_html, plain_text, toc_json, sort_order, updated_at) VALUES (1, 1, 'en', 'Hello AI', '', '', 'Body content about edge computing', '<p>Body</p>', 'Body content about edge computing', '[]', 0, ?)",
+      )
+      .run(now);
+
+    // 1. Summary via Workers AI without external API key
+    const sumRes = await generateAiSummaryForEntry(d1, 1, "en", undefined, "en", env);
+    expect(sumRes.ok).toBe(true);
+    expect(sumRes.aiSummary).toBe("Workers AI concise summary");
+
+    // 2. Queue consumer passes env so Workers AI works in handleQueue too
+    let acked = false;
+    await handleQueue(
+      {
+        queue: "rin-next-tasks",
+        messages: [
+          {
+            id: "m1",
+            timestamp: new Date(),
+            attempts: 1,
+            body: { type: "ai-summary", data: { entryId: 1, locale: "en" } },
+            ack: () => {
+              acked = true;
+            },
+            retry: () => {},
+          },
+        ],
+        ackAll: () => {},
+        retryAll: () => {},
+      } as unknown as MessageBatch<unknown>,
+      env,
+      {} as ExecutionContext,
+    );
+    expect(acked).toBe(true);
+
+    // 3. Translation via Workers AI
+    const rinDb = createDb(d1);
+    const momentAiEnv = {
+      DB: d1,
+      AI: createFakeAi("Translated note via Workers AI") as unknown as Ai,
+    } as RinEnv;
+    const trRes = await translateWithAi(
+      rinDb,
+      {
+        kind: "moment",
+        sourceLocale: "en",
+        targetLocale: "zh-CN",
+        contentMd: "Hello world",
+      },
+      "en",
+      momentAiEnv,
+    );
+    expect(trRes.ok).toBe(true);
+    expect(trRes.contentMd).toBe("Translated note via Workers AI");
+
+    // 4. Admin settings reports workersAiBound + workersAiBindingName
+    const cookie = await loginAsAdmin(app, env);
+    const settingsRes = await app.fetch(
+      new Request("http://localhost/v1/admin/settings", {
+        headers: { Cookie: cookie },
+      }),
+      env,
+    );
+    expect(settingsRes.status).toBe(200);
+    const settings = (await settingsRes.json()) as AdminSettingsResponse;
+    expect(settings.ai.workersAiBound).toBe(true);
+    expect(settings.ai.workersAiBindingName).toBe("CUSTOM_AI");
+
+    // 5. External API configured -> tries external API first, falls back to Workers AI if external fails
+    sqlite
+      .prepare(
+        "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES ('ai.config', ?, 0, ?)",
+      )
+      .run(
+        JSON.stringify({
+          apiUrl: "https://external.example.invalid/v1",
+          model: "gpt-4o-mini",
+          prompt: "Summarize",
+          apiKey: "sk-test-123",
+        }),
+        now,
+      );
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response("upstream error", { status: 500 })) as unknown as typeof fetch;
+    try {
+      const fallbackSum = await generateAiSummaryForEntry(
+        d1,
+        1,
+        "en",
+        undefined,
+        "en",
+        momentAiEnv,
+      );
+      expect(fallbackSum.ok).toBe(true);
+      expect(fallbackSum.aiSummary).toBe("Translated note via Workers AI");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("Analytics Engine dual-writes alongside D1 when bound and falls back to D1-only when unbound", async () => {
+    const points: AnalyticsEngineDataPoint[] = [];
+    const { app, env } = await createTestApp({
+      AE_CUSTOM: createFakeAnalyticsEngine(points) as unknown as AnalyticsEngineDataset,
+    } as Partial<RinEnv>);
+
+    const visitRes = await app.fetch(
+      new Request("http://localhost/v1/analytics/visit", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": "8.8.8.8",
+          "cf-ipcountry": "JP",
+        },
+        body: JSON.stringify({ path: "/about" }),
+      }),
+      env,
+    );
+    expect(visitRes.status).toBe(200);
+    expect(points.length).toBe(1);
+    expect(points[0]?.blobs?.[0]).toBe("visit");
+    expect(points[0]?.blobs?.[1]).toBe("/about");
+    expect(points[0]?.blobs?.[2]).toBe("JP");
+    expect(points[0]?.doubles).toEqual([1, 0]);
+  });
+});

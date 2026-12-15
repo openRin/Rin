@@ -2,6 +2,7 @@ import { type EntryStatsDTO, type InferOutput, RecordVisitSchema } from "@openri
 import { addToHll, estimateHllCount } from "@openrin/core/hll";
 import type { ServerEnv } from "../env.ts";
 import { AppError, handleAppError, localizedErrorPayload, validateJson } from "../errors.ts";
+import { rateLimit } from "../middleware/rate-limit.ts";
 import {
   isInsightsEnabledFromSettingsJson,
   normalizeRegionKey,
@@ -96,6 +97,7 @@ export function createPublicAnalyticsRoutes() {
 
   app.post(
     "/visit",
+    rateLimit({ scope: "analytics:visit", limit: 120, windowSec: 60 }),
     validateJson(RecordVisitSchema, "analytics.invalidVisitPayload"),
     async (c) => {
       const db = c.get("rawDb") ?? c.env.DB;
@@ -117,12 +119,16 @@ export function createPublicAnalyticsRoutes() {
           });
         }
         const writeInsights = (async () => {
-          await recordAnalyticsEvent(db, {
-            metric: METRIC.VISIT,
-            pagePath: path || "/",
-            ip,
-            region,
-          });
+          await recordAnalyticsEvent(
+            db,
+            {
+              metric: METRIC.VISIT,
+              pagePath: path || "/",
+              ip,
+              region,
+            },
+            c.env,
+          );
           await maybeRunOpportunisticCompaction(db);
         })();
         if (tryWaitUntil(c, writeInsights)) {
@@ -175,12 +181,17 @@ export function createPublicAnalyticsRoutes() {
           .bind(entryId, nextPv, nextHll, nowIso)
           .run();
         if (isInsightsEnabledFromSettingsJson(rawModulesJson)) {
-          await recordAnalyticsEvent(db, {
-            metric: METRIC.VISIT,
-            pagePath,
-            ip,
-            region,
-          });
+          await recordAnalyticsEvent(
+            db,
+            {
+              metric: METRIC.VISIT,
+              pagePath,
+              ip,
+              region,
+              entryId,
+            },
+            c.env,
+          );
           await maybeRunOpportunisticCompaction(db);
         }
       })();

@@ -22,6 +22,7 @@ import {
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
 import { requireAuth, SESSION_COOKIE_NAME } from "../middleware/auth.ts";
+import { rateLimit } from "../middleware/rate-limit.ts";
 import { deleteCookie, Router, setCookie } from "../router.ts";
 
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 14;
@@ -47,72 +48,78 @@ function toUserDto(row: TableRow<"users">): UserDTO {
 export function createAuthRoutes() {
   const app = new Router<ServerEnv>();
 
-  app.post("/login", validateJson(LoginSchema, "auth.invalidLoginPayload"), async (c) => {
-    const db = c.get("db");
-    const input = c.req.valid<InferOutput<typeof LoginSchema>>("json");
+  app.post(
+    "/login",
+    rateLimit({ scope: "auth:login", limit: 60, windowSec: 60 }),
+    validateJson(LoginSchema, "auth.invalidLoginPayload"),
+    async (c) => {
+      const db = c.get("db");
+      const input = c.req.valid<InferOutput<typeof LoginSchema>>("json");
 
-    const userRow = await findOne(db, "users", { username: input.username });
+      const userRow = await findOne(db, "users", { username: input.username });
 
-    if (!userRow?.password_hash || userRow.status !== "active") {
-      throw new AppError("UNAUTHORIZED", 401, "auth.invalidCredentials");
-    }
+      if (!userRow?.password_hash || userRow.status !== "active") {
+        throw new AppError("UNAUTHORIZED", 401, "auth.invalidCredentials");
+      }
 
-    const timing = c.get("timing");
-    const valid = await timing.time("pbkdf2", () =>
-      verifyPassword(input.password, userRow.password_hash!),
-    );
-    if (!valid) {
-      throw new AppError("UNAUTHORIZED", 401, "auth.invalidCredentials");
-    }
-
-    const sessionToken = generateOpaqueToken(32);
-    const refreshToken = generateOpaqueToken(32);
-    const sessionId = crypto.randomUUID();
-    const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000).toISOString();
-    const [tokenHash, refreshTokenHash] = await Promise.all([
-      sha256Hex(sessionToken),
-      sha256Hex(refreshToken),
-    ]);
-
-    await insertRow(db, "sessions", {
-      id: sessionId,
-      user_id: userRow.id,
-      token_hash: tokenHash,
-      refresh_token_hash: refreshTokenHash,
-      mode: input.mode,
-      user_agent: c.req.header("User-Agent") ?? "",
-      ip_address: c.req.header("CF-Connecting-IP") ?? "",
-      expires_at: expiresAt,
-      created_at: new Date().toISOString(),
-    });
-
-    const responseBody: AuthTokenResponse = {
-      user: toUserDto(userRow),
-    };
-
-    if (input.mode === "cookie") {
-      const isHttps = new URL(c.req.url).protocol === "https:";
-      setCookie(c, SESSION_COOKIE_NAME, sessionToken, {
-        path: "/",
-        httpOnly: true,
-        secure: isHttps,
-        sameSite: "Lax",
-        maxAge: SESSION_TTL_SECONDS,
-      });
-    } else {
-      const secret = await getOrCreateSigningSecret(db, c.env.JWT_SECRET, c.env.DB);
-      responseBody.accessToken = await timing.time("token_sign", () =>
-        signAccessToken({ sub: userRow.id, sid: sessionId }, secret, ACCESS_TOKEN_TTL_SECONDS),
+      const timing = c.get("timing");
+      const valid = await timing.time("pbkdf2", () =>
+        verifyPassword(input.password, userRow.password_hash!),
       );
-      responseBody.refreshToken = refreshToken;
-      responseBody.expiresIn = ACCESS_TOKEN_TTL_SECONDS;
-    }
+      if (!valid) {
+        throw new AppError("UNAUTHORIZED", 401, "auth.invalidCredentials");
+      }
 
-    return c.json(responseBody);
-  });
+      const sessionToken = generateOpaqueToken(32);
+      const refreshToken = generateOpaqueToken(32);
+      const sessionId = crypto.randomUUID();
+      const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000).toISOString();
+      const [tokenHash, refreshTokenHash] = await Promise.all([
+        sha256Hex(sessionToken),
+        sha256Hex(refreshToken),
+      ]);
+
+      await insertRow(db, "sessions", {
+        id: sessionId,
+        user_id: userRow.id,
+        token_hash: tokenHash,
+        refresh_token_hash: refreshTokenHash,
+        mode: input.mode,
+        user_agent: c.req.header("User-Agent") ?? "",
+        ip_address: c.req.header("CF-Connecting-IP") ?? "",
+        expires_at: expiresAt,
+        created_at: new Date().toISOString(),
+      });
+
+      const responseBody: AuthTokenResponse = {
+        user: toUserDto(userRow),
+      };
+
+      if (input.mode === "cookie") {
+        const isHttps = new URL(c.req.url).protocol === "https:";
+        setCookie(c, SESSION_COOKIE_NAME, sessionToken, {
+          path: "/",
+          httpOnly: true,
+          secure: isHttps,
+          sameSite: "Lax",
+          maxAge: SESSION_TTL_SECONDS,
+        });
+      } else {
+        const secret = await getOrCreateSigningSecret(db, c.env.JWT_SECRET, c.env.DB);
+        responseBody.accessToken = await timing.time("token_sign", () =>
+          signAccessToken({ sub: userRow.id, sid: sessionId }, secret, ACCESS_TOKEN_TTL_SECONDS),
+        );
+        responseBody.refreshToken = refreshToken;
+        responseBody.expiresIn = ACCESS_TOKEN_TTL_SECONDS;
+      }
+
+      return c.json(responseBody);
+    },
+  );
 
   app.post(
     "/refresh",
+    rateLimit({ scope: "auth:refresh", limit: 60, windowSec: 60 }),
     validateJson(RefreshTokenSchema, "auth.invalidRefreshPayload"),
     async (c) => {
       const db = c.get("db");

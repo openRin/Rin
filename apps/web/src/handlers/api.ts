@@ -59,7 +59,7 @@ export async function handleApiRequest(
       ctx && typeof ctx.waitUntil === "function"
         ? (p: Promise<unknown>) => ctx.waitUntil(p)
         : undefined;
-    invalidateEdgeEpoch(new URL(request.url).origin, nextEpoch, waitUntilFn);
+    invalidateEdgeEpoch(new URL(request.url).origin, nextEpoch, waitUntilFn, env);
   }
   return res;
 }

@@ -1,6 +1,10 @@
+import type { RinEnv } from "@openrin/server/bindings";
+import { resolveKvNamespace } from "@openrin/server/bindings";
+
 export interface EdgeCacheMatchResult {
   response: Response;
   fresh: boolean;
+  cacheStatus?: "HIT" | "STALE" | "HIT-KV" | "STALE-KV";
 }
 
 interface EpochMarkerPayload {
@@ -8,9 +12,21 @@ interface EpochMarkerPayload {
   invalidatedAt: number;
 }
 
+interface KvCachedPage {
+  html: string;
+  status: number;
+  contentType: string;
+  cacheEpoch: number;
+  cachedAt: number;
+}
+
 const EDGE_FRESH_MS = 60_000;
 const EDGE_STALE_MS = 600_000;
 const EPOCH_PATH = "/__rin_meta/epoch";
+const KV_EPOCH_KEY = "rin:meta:epoch";
+const KV_PAGE_PREFIX = "rin:page:";
+const KV_EPOCH_MEM_TTL_MS = 5_000;
+const MAX_KV_PAGE_BYTES = 256 * 1024;
 
 const CORE_PURGE_PATHS = [
   "/",
@@ -30,12 +46,49 @@ const CORE_PURGE_PATHS = [
 
 let isolateKnownEpoch = 0;
 let isolateInvalidatedAt = 0;
+let kvEpochFetchedAt = 0;
+
+export function resetEdgeCacheStateForTests(): void {
+  isolateKnownEpoch = 0;
+  isolateInvalidatedAt = 0;
+  kvEpochFetchedAt = 0;
+}
 
 function getDefaultEdgeCache(): Cache | null {
   if (typeof caches !== "undefined" && "default" in caches) {
     return (caches as unknown as { default: Cache }).default;
   }
   return null;
+}
+
+function isKvCacheableUrl(url: URL): boolean {
+  if (!url.search) return true;
+  const entries = [...url.searchParams.entries()];
+  if (entries.length !== 1) return false;
+  const [key, val] = entries[0]!;
+  return key === "page" && /^[1-9]\d{0,4}$/.test(val);
+}
+
+function buildKvPageKey(url: URL): string {
+  return `${KV_PAGE_PREFIX}${url.origin}${url.pathname}${url.search}`;
+}
+
+async function syncKvEpoch(kv: KVNamespace): Promise<void> {
+  const now = Date.now();
+  if (now - kvEpochFetchedAt < KV_EPOCH_MEM_TTL_MS) return;
+  kvEpochFetchedAt = now;
+  try {
+    const marker = await kv.get<Partial<EpochMarkerPayload>>(KV_EPOCH_KEY, "json");
+    if (!marker) return;
+    if (typeof marker.cacheEpoch === "number" && marker.cacheEpoch > isolateKnownEpoch) {
+      isolateKnownEpoch = marker.cacheEpoch;
+    }
+    if (typeof marker.invalidatedAt === "number" && marker.invalidatedAt > isolateInvalidatedAt) {
+      isolateInvalidatedAt = marker.invalidatedAt;
+    }
+  } catch {
+    // KV epoch sync is best-effort
+  }
 }
 
 function buildPageCacheKey(requestUrl: string): Request {
@@ -63,41 +116,91 @@ async function readEpochMarker(edgeCache: Cache, origin: string): Promise<EpochM
   }
 }
 
-export async function matchEdgePage(requestUrl: string): Promise<EdgeCacheMatchResult | null> {
+export async function matchEdgePage(
+  requestUrl: string,
+  env?: RinEnv,
+  waitUntil?: (promise: Promise<unknown>) => void,
+): Promise<EdgeCacheMatchResult | null> {
   const edgeCache = getDefaultEdgeCache();
-  if (!edgeCache) return null;
+  const kv = env ? (resolveKvNamespace(env)?.binding ?? null) : null;
+  if (!edgeCache && !kv) return null;
+
+  if (kv) {
+    await syncKvEpoch(kv);
+  }
 
   const url = new URL(requestUrl);
-  const [cached, marker] = await Promise.all([
-    edgeCache.match(buildPageCacheKey(requestUrl)),
-    readEpochMarker(edgeCache, url.origin),
-  ]);
+  if (edgeCache) {
+    const [cached, marker] = await Promise.all([
+      edgeCache.match(buildPageCacheKey(requestUrl)),
+      readEpochMarker(edgeCache, url.origin),
+    ]);
 
-  if (!cached) return null;
+    if (cached) {
+      const pageEpoch = Number.parseInt(cached.headers.get("x-rin-cache-epoch") ?? "0", 10) || 0;
+      const cachedAt = Number.parseInt(cached.headers.get("x-rin-cached-at") ?? "0", 10) || 0;
+      const activeEpoch = Math.max(isolateKnownEpoch, marker.cacheEpoch);
+      const activeInvalidatedAt = Math.max(isolateInvalidatedAt, marker.invalidatedAt);
 
-  const pageEpoch = Number.parseInt(cached.headers.get("x-rin-cache-epoch") ?? "0", 10) || 0;
-  const cachedAt = Number.parseInt(cached.headers.get("x-rin-cached-at") ?? "0", 10) || 0;
-  const activeEpoch = Math.max(isolateKnownEpoch, marker.cacheEpoch);
-  const activeInvalidatedAt = Math.max(isolateInvalidatedAt, marker.invalidatedAt);
-
-  if (pageEpoch < activeEpoch || (cachedAt > 0 && cachedAt < activeInvalidatedAt)) {
-    return null;
+      if (pageEpoch >= activeEpoch && (cachedAt <= 0 || cachedAt >= activeInvalidatedAt)) {
+        const age = cachedAt > 0 ? Date.now() - cachedAt : 0;
+        if (age < EDGE_STALE_MS) {
+          const fresh = age < EDGE_FRESH_MS;
+          return {
+            response: cached,
+            fresh,
+            cacheStatus: fresh ? "HIT" : "STALE",
+          };
+        }
+      }
+    }
   }
 
-  const age = cachedAt > 0 ? Date.now() - cachedAt : 0;
-  if (age >= EDGE_STALE_MS) {
-    return null;
+  if (kv && isKvCacheableUrl(url)) {
+    try {
+      const kvHit = await kv.get<Partial<KvCachedPage>>(buildKvPageKey(url), "json");
+      if (kvHit && typeof kvHit.html === "string") {
+        const pageEpoch = typeof kvHit.cacheEpoch === "number" ? kvHit.cacheEpoch : 0;
+        const cachedAt = typeof kvHit.cachedAt === "number" ? kvHit.cachedAt : 0;
+        if (pageEpoch >= isolateKnownEpoch && (cachedAt <= 0 || cachedAt >= isolateInvalidatedAt)) {
+          const age = cachedAt > 0 ? Date.now() - cachedAt : 0;
+          if (age < EDGE_STALE_MS) {
+            const fresh = age < EDGE_FRESH_MS;
+            const res = new Response(kvHit.html, {
+              status: typeof kvHit.status === "number" ? kvHit.status : 200,
+              headers: {
+                "Content-Type": kvHit.contentType || "text/html; charset=utf-8",
+                "X-Rin-Cache-Epoch": String(pageEpoch),
+                "X-Rin-Cached-At": String(cachedAt),
+                "Cache-Control": "public, max-age=600, s-maxage=600",
+              },
+            });
+            if (edgeCache) {
+              const backfill = edgeCache
+                .put(buildPageCacheKey(requestUrl), res.clone())
+                .catch(() => {});
+              if (waitUntil) waitUntil(backfill);
+              else void backfill;
+            }
+            return {
+              response: res,
+              fresh,
+              cacheStatus: fresh ? "HIT-KV" : "STALE-KV",
+            };
+          }
+        }
+      }
+    } catch {
+      // KV L2 read is best-effort
+    }
   }
 
-  return {
-    response: cached,
-    fresh: age < EDGE_FRESH_MS,
-  };
+  return null;
 }
 
 export function buildServedCacheResponse(
   source: Response,
-  cacheStatus: "HIT" | "MISS" | "STALE",
+  cacheStatus: "HIT" | "MISS" | "STALE" | "HIT-KV" | "STALE-KV",
 ): Response {
   const headers = new Headers(source.headers);
   headers.set("X-Rin-Cache", cacheStatus);
@@ -114,8 +217,10 @@ export function storeEdgePage(
   requestUrl: string,
   response: Response,
   waitUntil?: (promise: Promise<unknown>) => void,
+  env?: RinEnv,
 ): Response {
   const edgeCache = getDefaultEdgeCache();
+  const kv = env ? (resolveKvNamespace(env)?.binding ?? null) : null;
   const epochHeader = response.headers.get("x-rin-cache-epoch") ?? "1";
   const cacheEpoch = Number.parseInt(epochHeader, 10) || 1;
   const now = Date.now();
@@ -135,8 +240,10 @@ export function storeEdgePage(
     headers: storedHeaders,
   });
 
+  const url = new URL(requestUrl);
+  const kvClone = kv && isKvCacheableUrl(url) ? storedResponse.clone() : null;
+
   if (edgeCache) {
-    const url = new URL(requestUrl);
     const putPromise = edgeCache
       .put(buildPageCacheKey(requestUrl), storedResponse.clone())
       .then(async () => {
@@ -164,6 +271,30 @@ export function storeEdgePage(
     }
   }
 
+  if (kv && kvClone) {
+    const kvTask = (async () => {
+      try {
+        const html = await kvClone.text();
+        if (html.length > MAX_KV_PAGE_BYTES) return;
+        const payload: KvCachedPage = {
+          html,
+          status: storedResponse.status,
+          contentType: storedResponse.headers.get("content-type") || "text/html; charset=utf-8",
+          cacheEpoch,
+          cachedAt: now,
+        };
+        await kv.put(buildKvPageKey(url), JSON.stringify(payload), { expirationTtl: 600 });
+      } catch {
+        // KV L2 persistence is best-effort
+      }
+    })();
+    if (waitUntil) {
+      waitUntil(kvTask);
+    } else {
+      void kvTask;
+    }
+  }
+
   return buildServedCacheResponse(storedResponse, "MISS");
 }
 
@@ -171,6 +302,7 @@ export function invalidateEdgeEpoch(
   origin: string,
   newEpoch?: number,
   waitUntil?: (promise: Promise<unknown>) => void,
+  env?: RinEnv,
 ): void {
   const now = Date.now();
   isolateInvalidatedAt = Math.max(isolateInvalidatedAt, now);
@@ -179,38 +311,48 @@ export function invalidateEdgeEpoch(
   }
 
   const edgeCache = getDefaultEdgeCache();
-  if (!edgeCache) return;
+  const kv = env ? (resolveKvNamespace(env)?.binding ?? null) : null;
+  if (!edgeCache && !kv) return;
 
   const task = (async () => {
-    const currentMarker = await readEpochMarker(edgeCache, origin);
+    const currentMarker = edgeCache
+      ? await readEpochMarker(edgeCache, origin)
+      : { cacheEpoch: 0, invalidatedAt: 0 };
     const nextEpoch = Math.max(
       isolateKnownEpoch,
       currentMarker.cacheEpoch,
       typeof newEpoch === "number" ? newEpoch : 0,
     );
     isolateKnownEpoch = nextEpoch;
+    kvEpochFetchedAt = Date.now();
 
-    const ops: Array<Promise<unknown>> = [
-      edgeCache.put(
-        buildEpochMarkerKey(origin),
-        new Response(
-          JSON.stringify({
-            cacheEpoch: nextEpoch,
-            invalidatedAt: isolateInvalidatedAt,
-          } satisfies EpochMarkerPayload),
-          {
+    const epochPayload: EpochMarkerPayload = {
+      cacheEpoch: nextEpoch,
+      invalidatedAt: isolateInvalidatedAt,
+    };
+    const ops: Array<Promise<unknown>> = [];
+
+    if (edgeCache) {
+      ops.push(
+        edgeCache.put(
+          buildEpochMarkerKey(origin),
+          new Response(JSON.stringify(epochPayload), {
             headers: {
               "Content-Type": "application/json",
               "Cache-Control": "public, max-age=600, s-maxage=600",
             },
-          },
+          }),
         ),
-      ),
-    ];
-
-    for (const path of CORE_PURGE_PATHS) {
-      ops.push(edgeCache.delete(new Request(`${origin}${path}`, { method: "GET" })));
+      );
+      for (const path of CORE_PURGE_PATHS) {
+        ops.push(edgeCache.delete(new Request(`${origin}${path}`, { method: "GET" })));
+      }
     }
+
+    if (kv) {
+      ops.push(kv.put(KV_EPOCH_KEY, JSON.stringify(epochPayload)));
+    }
+
     await Promise.allSettled(ops);
   })();
 

@@ -79,7 +79,7 @@ async function renderAndStoreHtml(
     contentType.includes("text/html") &&
     !cacheControl.includes("no-store")
   ) {
-    return storeEdgePage(request.url, res, waitUntilFn);
+    return storeEdgePage(request.url, res, waitUntilFn, env);
   }
   return res;
 }
@@ -111,13 +111,13 @@ async function handleStaticAsset({ request, pathname, env }: WorkerContext): Pro
 
 async function handleSsr({ request, env, ctx, waitUntil }: WorkerContext): Promise<Response> {
   if (request.method === "GET") {
-    const hit = await matchEdgePage(request.url);
+    const hit = await matchEdgePage(request.url, env, waitUntil);
     if (hit?.fresh) {
-      return buildServedCacheResponse(hit.response, "HIT");
+      return buildServedCacheResponse(hit.response, hit.cacheStatus ?? "HIT");
     }
     if (hit && !hit.fresh) {
       waitUntil?.(renderAndStoreHtml(request, env, ctx, waitUntil));
-      return buildServedCacheResponse(hit.response, "STALE");
+      return buildServedCacheResponse(hit.response, hit.cacheStatus ?? "STALE");
     }
     return renderAndStoreHtml(request, env, ctx, waitUntil);
   }

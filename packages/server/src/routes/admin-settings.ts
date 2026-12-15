@@ -18,13 +18,13 @@ import {
 } from "@openrin/core";
 import { renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
 import { resolveThemeSettings } from "@openrin/theme-sdk";
+import { resolveR2Bucket, resolveWorkersAi } from "../cf-bindings.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
 import { requirePermission } from "../middleware/auth.ts";
 import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
 import { invalidateFeatureStatesCache } from "../middleware/feature.ts";
 import { Router } from "../router.ts";
-import { resolveR2Bucket } from "../storage.ts";
 import type { StoredTurnstilePublic } from "../turnstile.ts";
 import type { StoredGitHubOAuthConfig } from "./oauth.ts";
 
@@ -175,7 +175,8 @@ export function createAdminSettingsRoutes(
 
     const site = parseSiteSettingsRows(publicRows);
     const r2 = resolveR2Bucket(c.env);
-    const etag = `W/"admin-settings-e${site.cacheEpoch}-${r2?.bindingName ?? "none"}"`;
+    const workersAi = resolveWorkersAi(c.env);
+    const etag = `W/"admin-settings-e${site.cacheEpoch}-${r2?.bindingName ?? "none"}-${workersAi?.bindingName ?? "none"}"`;
     c.header("ETag", etag);
     c.header("Cache-Control", "private, no-cache");
     if (c.req.header("If-None-Match") === etag) {
@@ -261,6 +262,8 @@ export function createAdminSettingsRoutes(
         model: ai.model,
         prompt: ai.prompt,
         hasApiKey: Boolean(ai.apiKey),
+        workersAiBound: Boolean(workersAi),
+        workersAiBindingName: workersAi?.bindingName ?? null,
       },
       webhook: {
         url: webhook.url,

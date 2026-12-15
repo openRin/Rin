@@ -56,6 +56,13 @@ describe("Cloudflare remote binding preservation", () => {
       { type: "vectorize", name: "VEC", index_name: "posts-idx" },
       { type: "analytics_engine", name: "AE", dataset: "rin_events" },
       { type: "secrets_store_secret", name: "API_KEY", store_id: "st-1", secret_name: "key" },
+      { type: "images", name: "IMAGES" },
+      {
+        type: "ratelimit",
+        name: "RATE_LIMITER",
+        namespace_id: "1001",
+        simple: { limit: 60, period: 60 },
+      },
     ];
 
     const { config, preserved } = mergeRemoteBindingsIntoWranglerConfig(baseConfig, remoteBindings);
@@ -71,6 +78,8 @@ describe("Cloudflare remote binding preservation", () => {
       "vectorize:VEC",
       "analytics_engine:AE",
       "secrets_store_secret:API_KEY",
+      "images:IMAGES",
+      "ratelimit:RATE_LIMITER",
     ]);
 
     expect(config.r2_buckets).toEqual([
@@ -94,6 +103,10 @@ describe("Cloudflare remote binding preservation", () => {
     expect(config.analytics_engine_datasets).toEqual([{ binding: "AE", dataset: "rin_events" }]);
     expect(config.secrets_store_secrets).toEqual([
       { binding: "API_KEY", store_id: "st-1", secret_name: "key" },
+    ]);
+    expect(config.images).toEqual({ binding: "IMAGES" });
+    expect(config.ratelimits).toEqual([
+      { name: "RATE_LIMITER", namespace_id: "1001", simple: { limit: 60, period: 60 } },
     ]);
     expect(config.vars).toBeUndefined();
   });

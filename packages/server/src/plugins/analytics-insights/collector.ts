@@ -1,5 +1,7 @@
 import { SUPPORTED_LOCALES } from "@openrin/contracts/lite";
-import { DIMENSION, type MetricCode, TIER, TIER_STEP } from "./constants.ts";
+import { writeAnalyticsEnginePoint } from "../../analytics-engine.ts";
+import type { RinEnv } from "../../env.ts";
+import { DIMENSION, METRIC, type MetricCode, TIER, TIER_STEP } from "./constants.ts";
 
 const LOCALE_PREFIXES = new Set(SUPPORTED_LOCALES.map((loc) => loc.toLowerCase()));
 
@@ -143,19 +145,33 @@ export async function recordAnalyticsEvent(
     ip: string;
     region: string;
     nowSec?: number;
+    entryId?: number;
   },
+  env?: RinEnv,
 ): Promise<void> {
   const nowSec = input.nowSec ?? Math.floor(Date.now() / 1000);
   const bucketTs = floorToStep(nowSec, TIER_STEP[TIER.FINE_5M]);
+  const normalizedPath = normalizePagePath(input.pagePath);
+  const normalizedRegion = input.region || "unknown";
+  const normalizedIp = normalizeIpKey(input.ip);
+
+  writeAnalyticsEnginePoint(env, {
+    metric: input.metric === METRIC.COMMENT ? "comment" : "visit",
+    pagePath: normalizedPath,
+    region: normalizedRegion,
+    ip: normalizedIp,
+    entryId: input.entryId,
+  });
+
   const sql =
     "INSERT INTO analytics_buckets (tier, dimension, bucket_ts, metric, dim_key, count) VALUES (?, ?, ?, ?, ?, 1) " +
     "ON CONFLICT(tier, dimension, bucket_ts, metric, dim_key) DO UPDATE SET count = analytics_buckets.count + 1";
 
   const entries: Array<[number, string]> = [
     [DIMENSION.TOTAL, "all"],
-    [DIMENSION.PAGE, normalizePagePath(input.pagePath)],
-    [DIMENSION.REGION, input.region || "unknown"],
-    [DIMENSION.IP, normalizeIpKey(input.ip)],
+    [DIMENSION.PAGE, normalizedPath],
+    [DIMENSION.REGION, normalizedRegion],
+    [DIMENSION.IP, normalizedIp],
   ];
 
   try {

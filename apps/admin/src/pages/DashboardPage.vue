@@ -36,6 +36,84 @@ function getModuleLabel(id: string): string {
   return translated !== key ? translated : id;
 }
 
+interface BindingStatusRow {
+  id: string;
+  label: string;
+  bound: boolean;
+  tone: "success" | "warning" | "muted";
+  statusText: string;
+}
+
+const bindingRows = computed<BindingStatusRow[]>(() => {
+  const b = health.value?.bindings;
+  const names = health.value?.bindingNames;
+  const boundLabel = (name?: string | null) =>
+    name ? `${t("adminDashboard.bound")} · ${name}` : t("adminDashboard.bound");
+
+  return [
+    {
+      id: "db",
+      label: t("adminDashboard.bindingDb"),
+      bound: Boolean(b?.db),
+      tone: b?.db ? "success" : "warning",
+      statusText: b?.db ? t("adminDashboard.connected") : t("adminDashboard.missing"),
+    },
+    {
+      id: "r2",
+      label: t("adminDashboard.bindingR2"),
+      bound: Boolean(b?.r2),
+      tone: b?.r2 ? "success" : "muted",
+      statusText: b?.r2 ? boundLabel(names?.r2) : t("adminDashboard.s3Fallback"),
+    },
+    {
+      id: "kv",
+      label: t("adminDashboard.bindingKv"),
+      bound: Boolean(b?.kv),
+      tone: b?.kv ? "success" : "muted",
+      statusText: b?.kv ? boundLabel(names?.kv) : t("adminDashboard.kvFallback"),
+    },
+    {
+      id: "queue",
+      label: t("adminDashboard.bindingQueue"),
+      bound: Boolean(b?.queue),
+      tone: b?.queue ? "success" : "muted",
+      statusText: b?.queue ? boundLabel(names?.queue) : t("adminDashboard.waitUntilFallback"),
+    },
+    {
+      id: "images",
+      label: t("adminDashboard.bindingImages"),
+      bound: Boolean(b?.images),
+      tone: b?.images ? "success" : "muted",
+      statusText: b?.images ? boundLabel(names?.images) : t("adminDashboard.imagesFallback"),
+    },
+    {
+      id: "rateLimiter",
+      label: t("adminDashboard.bindingRateLimiter"),
+      bound: Boolean(b?.rateLimiter),
+      tone: b?.rateLimiter ? "success" : "muted",
+      statusText: b?.rateLimiter
+        ? boundLabel(names?.rateLimiter)
+        : t("adminDashboard.rateLimiterFallback"),
+    },
+    {
+      id: "ai",
+      label: t("adminDashboard.bindingAi"),
+      bound: Boolean(b?.ai),
+      tone: b?.ai ? "success" : "muted",
+      statusText: b?.ai ? boundLabel(names?.ai) : t("adminDashboard.aiFallback"),
+    },
+    {
+      id: "analyticsEngine",
+      label: t("adminDashboard.bindingAnalyticsEngine"),
+      bound: Boolean(b?.analyticsEngine),
+      tone: b?.analyticsEngine ? "success" : "muted",
+      statusText: b?.analyticsEngine
+        ? boundLabel(names?.analyticsEngine)
+        : t("adminDashboard.analyticsEngineFallback"),
+    },
+  ];
+});
+
 const cachedHealth = apiClient.peekHealth();
 const cachedBootstrap = apiClient.peekSiteBootstrap();
 const cachedOverview = apiClient.peekAnalyticsOverview();
@@ -140,22 +218,16 @@ onMounted(async () => {
         <RinColumn :gap="3">
           <h2 class="rin-text" data-size="sm" data-weight="semibold">{{ t("admin.bindings") }}</h2>
           <RinColumn :gap="2" class="rin-text" data-size="xs">
-            <RinRow align="center" justify="between">
-              <span>{{ t("adminDashboard.bindingDb") }}</span>
-              <RinBadge :tone="health?.bindings.db ? 'success' : 'warning'">
-                {{ health?.bindings.db ? t("adminDashboard.connected") : t("adminDashboard.missing") }}
-              </RinBadge>
-            </RinRow>
-            <RinRow align="center" justify="between">
-              <span>{{ t("adminDashboard.bindingR2") }}</span>
-              <RinBadge :tone="health?.bindings.r2 ? 'success' : 'muted'">
-                {{ health?.bindings.r2 ? t("adminDashboard.bound") : t("adminDashboard.s3Fallback") }}
-              </RinBadge>
-            </RinRow>
-            <RinRow align="center" justify="between">
-              <span>{{ t("adminDashboard.bindingQueue") }}</span>
-              <RinBadge :tone="health?.bindings.queue ? 'success' : 'muted'">
-                {{ health?.bindings.queue ? t("adminDashboard.bound") : t("adminDashboard.waitUntilFallback") }}
+            <RinRow
+              v-for="item in bindingRows"
+              :key="item.id"
+              align="center"
+              justify="between"
+              :gap="2"
+            >
+              <span class="rin-text" data-truncate="true">{{ item.label }}</span>
+              <RinBadge :tone="item.tone" style="flex-shrink: 0;">
+                {{ item.statusText }}
               </RinBadge>
             </RinRow>
           </RinColumn>

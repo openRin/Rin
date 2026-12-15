@@ -26,7 +26,12 @@ export function createAdminAiRoutes() {
         throw new AppError("BAD_REQUEST", 400, "ai.contentRequired");
       }
 
-      const res = await translateWithAi(c.get("db"), input, resolveRequestLocaleFromContext(c));
+      const res = await translateWithAi(
+        c.get("db"),
+        input,
+        resolveRequestLocaleFromContext(c),
+        c.env,
+      );
       return c.json(res);
     },
   );

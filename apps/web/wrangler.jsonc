@@ -16,14 +16,33 @@
       "migrations_dir": "../../packages/db/migrations"
     }
   ]
-  // Optional Cloudflare Free/Paid enhancements (uncomment as needed):
+  // Optional Cloudflare Free/Paid enhancements (uncomment as needed, or bind in Dashboard):
   // "r2_buckets": [
   //   { "binding": "MEDIA_BUCKET", "bucket_name": "rin-next-media" }
+  // ],
+  // "kv_namespaces": [
+  //   { "binding": "CACHE_KV", "id": "00000000000000000000000000000000" }
   // ],
   // "queues": {
   //   "producers": [{ "binding": "TASK_QUEUE", "queue": "rin-next-tasks" }],
   //   "consumers": [{ "queue": "rin-next-tasks", "max_batch_size": 1 }]
   // },
+  // "images": {
+  //   "binding": "IMAGES"
+  // },
+  // "ratelimits": [
+  //   {
+  //     "name": "RATE_LIMITER",
+  //     "namespace_id": "1001",
+  //     "simple": { "limit": 60, "period": 60 }
+  //   }
+  // ],
+  // "ai": {
+  //   "binding": "AI"
+  // },
+  // "analytics_engine_datasets": [
+  //   { "binding": "ANALYTICS_ENGINE", "dataset": "rin_analytics" }
+  // ],
   // "triggers": {
   //   "crons": ["*/20 * * * *"]
   // }

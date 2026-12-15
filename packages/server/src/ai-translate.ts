@@ -4,10 +4,10 @@ import {
   LOCALE_LABELS,
   type SupportedLocale,
 } from "@openrin/contracts";
-import { readSetting, SETTING_KEYS } from "@openrin/core";
 import type { RinDatabase } from "@openrin/db";
 import { translateServerError } from "@openrin/i18n/errors";
-import type { StoredAiConfig } from "./routes/admin-settings.ts";
+import { type ChatMessage, runAiChatCompletion } from "./ai-provider.ts";
+import type { RinEnv } from "./env.ts";
 
 function stripJsonCodeFence(raw: string): string {
   const trimmed = raw.trim();
@@ -19,21 +19,10 @@ export async function translateWithAi(
   db: RinDatabase,
   input: AiTranslateInput,
   uiLocale: SupportedLocale = "en",
+  env?: RinEnv,
 ): Promise<AiTranslateResponse> {
-  const aiConfig = await readSetting<StoredAiConfig>(db, SETTING_KEYS.AI_CONFIG, {
-    apiUrl: "https://api.openai.com/v1",
-    model: "gpt-4o-mini",
-    prompt: "",
-    apiKey: "",
-  });
-
-  if (!aiConfig.apiKey || !aiConfig.apiUrl) {
-    return { ok: false, reason: translateServerError(uiLocale, "ai.notConfigured") };
-  }
-
   const sourceName = LOCALE_LABELS[input.sourceLocale];
   const targetName = LOCALE_LABELS[input.targetLocale];
-  const endpoint = `${aiConfig.apiUrl.replace(/\/+$/, "")}/chat/completions`;
   const extraInstruction = input.instructions?.trim()
     ? ` Additional user instructions: ${input.instructions.trim()}`
     : "";
@@ -41,7 +30,7 @@ export async function translateWithAi(
   const isBlockMode = Array.isArray(input.blocks) && input.blocks.length > 0;
   const hasAiSummary = Boolean(input.aiSummary?.trim());
 
-  let messages: Array<{ role: string; content: string }>;
+  let messages: ChatMessage[];
   if (isBlockMode) {
     messages = [
       {
@@ -96,81 +85,60 @@ export async function translateWithAi(
     ];
   }
 
-  try {
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${aiConfig.apiKey}`,
-      },
-      body: JSON.stringify({
-        model: aiConfig.model || "gpt-4o-mini",
-        temperature: 0.2,
-        messages,
-      }),
-      signal: AbortSignal.timeout(45000),
-    });
+  const completion = await runAiChatCompletion(db, env, {
+    messages,
+    temperature: 0.2,
+    timeoutMs: 45000,
+    uiLocale,
+  });
 
-    if (!response.ok) {
-      return {
-        ok: false,
-        reason: translateServerError(uiLocale, "ai.providerHttpError", { status: response.status }),
-      };
-    }
+  if (!completion.ok) {
+    return { ok: false, reason: completion.reason };
+  }
 
-    const json = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
-    };
-    const rawContent = json.choices?.[0]?.message?.content?.trim();
-    if (!rawContent) {
-      return { ok: false, reason: translateServerError(uiLocale, "ai.emptyTranslation") };
-    }
+  const rawContent = completion.text;
+  if (!rawContent) {
+    return { ok: false, reason: translateServerError(uiLocale, "ai.emptyTranslation") };
+  }
 
-    if (isBlockMode) {
-      try {
-        const parsed = JSON.parse(stripJsonCodeFence(rawContent)) as { blocks?: unknown };
-        if (!Array.isArray(parsed.blocks) || parsed.blocks.length !== input.blocks!.length) {
-          return { ok: false, reason: translateServerError(uiLocale, "ai.blockLengthMismatch") };
-        }
-        const blocks = parsed.blocks.map((item, idx) =>
-          typeof item === "string" && item.trim() ? item : (input.blocks![idx] ?? ""),
-        );
-        return { ok: true, blocks };
-      } catch {
-        return { ok: false, reason: translateServerError(uiLocale, "ai.parseBlockFailed") };
-      }
-    }
-
-    if (input.kind === "moment") {
-      return { ok: true, contentMd: rawContent };
-    }
-
+  if (isBlockMode) {
     try {
-      const parsed = JSON.parse(stripJsonCodeFence(rawContent)) as {
-        title?: unknown;
-        summary?: unknown;
-        aiSummary?: unknown;
-        contentMd?: unknown;
-      };
-      const contentMd =
-        typeof parsed.contentMd === "string" && parsed.contentMd.trim()
-          ? parsed.contentMd
-          : (input.contentMd ?? "");
-      return {
-        ok: true,
-        title: typeof parsed.title === "string" ? parsed.title.trim() : "",
-        summary: typeof parsed.summary === "string" ? parsed.summary.trim() : "",
-        aiSummary: typeof parsed.aiSummary === "string" ? parsed.aiSummary.trim() : undefined,
-        contentMd,
-      };
+      const parsed = JSON.parse(stripJsonCodeFence(rawContent)) as { blocks?: unknown };
+      if (!Array.isArray(parsed.blocks) || parsed.blocks.length !== input.blocks!.length) {
+        return { ok: false, reason: translateServerError(uiLocale, "ai.blockLengthMismatch") };
+      }
+      const blocks = parsed.blocks.map((item, idx) =>
+        typeof item === "string" && item.trim() ? item : (input.blocks![idx] ?? ""),
+      );
+      return { ok: true, blocks };
     } catch {
-      return { ok: false, reason: translateServerError(uiLocale, "ai.parseResponseFailed") };
+      return { ok: false, reason: translateServerError(uiLocale, "ai.parseBlockFailed") };
     }
-  } catch (err) {
-    return {
-      ok: false,
-      reason:
-        err instanceof Error ? err.message : translateServerError(uiLocale, "ai.translateFailed"),
+  }
+
+  if (input.kind === "moment") {
+    return { ok: true, contentMd: rawContent };
+  }
+
+  try {
+    const parsed = JSON.parse(stripJsonCodeFence(rawContent)) as {
+      title?: unknown;
+      summary?: unknown;
+      aiSummary?: unknown;
+      contentMd?: unknown;
     };
+    const contentMd =
+      typeof parsed.contentMd === "string" && parsed.contentMd.trim()
+        ? parsed.contentMd
+        : (input.contentMd ?? "");
+    return {
+      ok: true,
+      title: typeof parsed.title === "string" ? parsed.title.trim() : "",
+      summary: typeof parsed.summary === "string" ? parsed.summary.trim() : "",
+      aiSummary: typeof parsed.aiSummary === "string" ? parsed.aiSummary.trim() : undefined,
+      contentMd,
+    };
+  } catch {
+    return { ok: false, reason: translateServerError(uiLocale, "ai.parseResponseFailed") };
   }
 }

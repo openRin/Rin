@@ -69,6 +69,8 @@ const aiModel = ref("");
 const aiPrompt = ref("");
 const aiApiKey = ref("");
 const hasAiKey = ref(false);
+const workersAiBound = ref(false);
+const workersAiBindingName = ref<string | null>(null);
 
 const webhookUrl = ref("");
 const webhookSecret = ref("");
@@ -162,6 +164,8 @@ function applySettings(s: AdminSettingsResponse) {
   aiModel.value = s.ai.model;
   aiPrompt.value = s.ai.prompt;
   hasAiKey.value = s.ai.hasApiKey;
+  workersAiBound.value = s.ai.workersAiBound;
+  workersAiBindingName.value = s.ai.workersAiBindingName;
 
   webhookUrl.value = s.webhook.url;
   hasWebhookSecret.value = s.webhook.hasSecret;
@@ -459,8 +463,20 @@ async function handleSave() {
           <RinColumn :gap="4">
             <RinRow align="center" justify="between" wrap>
               <h2 class="rin-text" data-size="sm" data-weight="semibold">{{ t("adminSettings.aiSection") }}</h2>
-              <RinBadge v-if="hasAiKey" tone="success">{{ t("adminSettings.secretSet") }}</RinBadge>
+              <RinRow :gap="2">
+                <RinBadge :tone="workersAiBound ? 'success' : 'muted'">
+                  {{
+                    workersAiBound
+                      ? t("adminSettings.workersAiBound", { name: workersAiBindingName ?? "AI" })
+                      : t("adminSettings.workersAiNotBound")
+                  }}
+                </RinBadge>
+                <RinBadge v-if="hasAiKey" tone="success">{{ t("adminSettings.secretSet") }}</RinBadge>
+              </RinRow>
             </RinRow>
+            <p class="rin-text" data-size="xs" data-tone="muted" style="line-height: 1.6;">
+              {{ t("adminSettings.workersAiHint") }}
+            </p>
             <RinGrid :cols="3" :gap="3">
               <RinInput id="ai-url" v-model="aiApiUrl" :label="t('adminSettings.aiApiUrl')" />
               <RinInput id="ai-model" v-model="aiModel" :label="t('adminSettings.aiModel')" />

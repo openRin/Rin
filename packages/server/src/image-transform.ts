@@ -156,7 +156,7 @@ export async function maybeTransformImageResponse(
       quality: parsed.quality,
     });
 
-    await fallbackStream.cancel().catch(() => {});
+    void fallbackStream.cancel().catch(() => {});
 
     const safeHeaders = buildSafeBlobHeaders(sourceResponse.headers, parsed.format);
     safeHeaders.set("Content-Type", result.contentType() || parsed.format);
@@ -173,7 +173,7 @@ export async function maybeTransformImageResponse(
     });
   } catch (err) {
     console.warn("Cloudflare Images transform failed, falling back to original blob:", err);
-    await transformStream.cancel().catch(() => {});
+    void transformStream.cancel().catch(() => {});
     const fallbackHeaders = new Headers(sourceResponse.headers);
     fallbackHeaders.set("X-Rin-Image-Transform", "fallback-original");
     return new Response(fallbackStream, {

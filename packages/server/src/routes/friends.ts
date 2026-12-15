@@ -21,6 +21,7 @@ import { checkAllFriendsHealth } from "../friends-health.ts";
 import { storeUploadedImage } from "../media-upload.ts";
 import { requirePermission } from "../middleware/auth.ts";
 import { requireFeature } from "../middleware/feature.ts";
+import { rateLimit } from "../middleware/rate-limit.ts";
 import { Router } from "../router.ts";
 import { enqueueOrRunTask, type WaitUntilContext } from "../runtime.ts";
 import { verifyTurnstileIfEnabled } from "../turnstile.ts";
@@ -70,136 +71,140 @@ export function createPublicFriendsRoutes() {
     return c.json({ items });
   });
 
-  app.post("/apply", async (c) => {
-    const db = c.get("db");
-    const user = c.get("user");
-    const contentType = c.req.header("content-type") ?? "";
-    const isMultipart = contentType.includes("multipart/form-data");
+  app.post(
+    "/apply",
+    rateLimit({ scope: "friends:apply", limit: 15, windowSec: 60, skipAdmin: true }),
+    async (c) => {
+      const db = c.get("db");
+      const user = c.get("user");
+      const contentType = c.req.header("content-type") ?? "";
+      const isMultipart = contentType.includes("multipart/form-data");
 
-    let name = "";
-    let description = "";
-    let siteUrlRaw = "";
-    let avatarUrlRaw = "";
-    let rssUrlRaw: string | null = null;
-    let turnstileToken = "";
-    let avatarFile: File | null = null;
+      let name = "";
+      let description = "";
+      let siteUrlRaw = "";
+      let avatarUrlRaw = "";
+      let rssUrlRaw: string | null = null;
+      let turnstileToken = "";
+      let avatarFile: File | null = null;
 
-    if (isMultipart) {
-      const body = await c.req.parseBody();
-      const strField = (val: unknown) => (typeof val === "string" ? val.trim() : "");
-      name = strField(body.name);
-      description = strField(body.description);
-      siteUrlRaw = strField(body.siteUrl);
-      avatarUrlRaw = strField(body.avatarUrl);
-      rssUrlRaw = strField(body.rssUrl) || null;
-      turnstileToken = strField(body.turnstileToken);
-      if (body.avatarFile instanceof File && body.avatarFile.size > 0) {
-        avatarFile = body.avatarFile;
+      if (isMultipart) {
+        const body = await c.req.parseBody();
+        const strField = (val: unknown) => (typeof val === "string" ? val.trim() : "");
+        name = strField(body.name);
+        description = strField(body.description);
+        siteUrlRaw = strField(body.siteUrl);
+        avatarUrlRaw = strField(body.avatarUrl);
+        rssUrlRaw = strField(body.rssUrl) || null;
+        turnstileToken = strField(body.turnstileToken);
+        if (body.avatarFile instanceof File && body.avatarFile.size > 0) {
+          avatarFile = body.avatarFile;
+        }
+
+        const parsed = v.safeParse(ApplyFriendSchema, {
+          name,
+          description,
+          siteUrl: siteUrlRaw,
+          avatarUrl: avatarFile ? "/blob/pending" : avatarUrlRaw,
+          rssUrl: rssUrlRaw,
+          turnstileToken,
+        });
+        if (!parsed.success) {
+          return validationErrorResponse(c, "friends.invalidApplyPayload", parsed.issues);
+        }
+        name = parsed.output.name;
+        description = parsed.output.description;
+        siteUrlRaw = parsed.output.siteUrl;
+        rssUrlRaw = parsed.output.rssUrl ?? null;
+        turnstileToken = parsed.output.turnstileToken;
+      } else {
+        let jsonBody: unknown;
+        try {
+          jsonBody = await c.req.json();
+        } catch {
+          throw new AppError("VALIDATION_ERROR", 400, "friends.invalidApplyPayload");
+        }
+        const parsed = v.safeParse(ApplyFriendSchema, jsonBody);
+        if (!parsed.success) {
+          return validationErrorResponse(c, "friends.invalidApplyPayload", parsed.issues);
+        }
+        name = parsed.output.name;
+        description = parsed.output.description;
+        siteUrlRaw = parsed.output.siteUrl;
+        avatarUrlRaw = parsed.output.avatarUrl;
+        rssUrlRaw = parsed.output.rssUrl ?? null;
+        turnstileToken = parsed.output.turnstileToken;
       }
 
-      const parsed = v.safeParse(ApplyFriendSchema, {
+      await verifyTurnstileIfEnabled(
+        db,
+        turnstileToken,
+        c.req.header("CF-Connecting-IP") ?? undefined,
+        user?.role === "admin",
+      );
+
+      const siteUrl = validateHttpUrl(siteUrlRaw);
+      const rssUrl = rssUrlRaw ? validateHttpUrl(rssUrlRaw) : null;
+      const avatarUrl = avatarFile
+        ? (await storeUploadedImage(c, avatarFile, user?.id ?? null)).url
+        : validateAvatarUrl(avatarUrlRaw);
+
+      const friendsCfg = await readSetting<StoredFriendsConfig>(db, SETTING_KEYS.FRIENDS_CONFIG, {
+        autoAccept: false,
+      });
+      const status = friendsCfg.autoAccept ? "approved" : "pending";
+      const nowIso = new Date().toISOString();
+
+      const row = await insertRow(db, "friends", {
         name,
         description,
-        siteUrl: siteUrlRaw,
-        avatarUrl: avatarFile ? "/blob/pending" : avatarUrlRaw,
-        rssUrl: rssUrlRaw,
-        turnstileToken,
+        avatar_url: avatarUrl,
+        site_url: siteUrl,
+        rss_url: rssUrl,
+        user_id: user?.id ?? null,
+        status,
+        health_status: "unknown",
+        sort_order: 0,
+        created_at: nowIso,
+        updated_at: nowIso,
       });
-      if (!parsed.success) {
-        return validationErrorResponse(c, "friends.invalidApplyPayload", parsed.issues);
+
+      const dto = toFriendDto(row);
+      const webhookCfg = await readSetting<StoredWebhookConfig>(db, SETTING_KEYS.WEBHOOK_CONFIG, {
+        url: "",
+        secret: "",
+      });
+      if (webhookCfg.url) {
+        let execCtx: WaitUntilContext | undefined;
+        try {
+          execCtx = c.executionCtx;
+        } catch {
+          execCtx = undefined;
+        }
+        await enqueueOrRunTask(
+          c.env,
+          execCtx,
+          {
+            type: "webhook",
+            data: { event: "friend.applied", payload: { friend: dto } },
+          },
+          async (task) => {
+            await dispatchWebhook(
+              webhookCfg,
+              String(task.data.event ?? "friend.applied"),
+              (task.data.payload as Record<string, unknown>) ?? {},
+            );
+          },
+        );
       }
-      name = parsed.output.name;
-      description = parsed.output.description;
-      siteUrlRaw = parsed.output.siteUrl;
-      rssUrlRaw = parsed.output.rssUrl ?? null;
-      turnstileToken = parsed.output.turnstileToken;
-    } else {
-      let jsonBody: unknown;
-      try {
-        jsonBody = await c.req.json();
-      } catch {
-        throw new AppError("VALIDATION_ERROR", 400, "friends.invalidApplyPayload");
+
+      if (status === "approved") {
+        await bumpCacheEpoch(db);
       }
-      const parsed = v.safeParse(ApplyFriendSchema, jsonBody);
-      if (!parsed.success) {
-        return validationErrorResponse(c, "friends.invalidApplyPayload", parsed.issues);
-      }
-      name = parsed.output.name;
-      description = parsed.output.description;
-      siteUrlRaw = parsed.output.siteUrl;
-      avatarUrlRaw = parsed.output.avatarUrl;
-      rssUrlRaw = parsed.output.rssUrl ?? null;
-      turnstileToken = parsed.output.turnstileToken;
-    }
 
-    await verifyTurnstileIfEnabled(
-      db,
-      turnstileToken,
-      c.req.header("CF-Connecting-IP") ?? undefined,
-      user?.role === "admin",
-    );
-
-    const siteUrl = validateHttpUrl(siteUrlRaw);
-    const rssUrl = rssUrlRaw ? validateHttpUrl(rssUrlRaw) : null;
-    const avatarUrl = avatarFile
-      ? (await storeUploadedImage(c, avatarFile, user?.id ?? null)).url
-      : validateAvatarUrl(avatarUrlRaw);
-
-    const friendsCfg = await readSetting<StoredFriendsConfig>(db, SETTING_KEYS.FRIENDS_CONFIG, {
-      autoAccept: false,
-    });
-    const status = friendsCfg.autoAccept ? "approved" : "pending";
-    const nowIso = new Date().toISOString();
-
-    const row = await insertRow(db, "friends", {
-      name,
-      description,
-      avatar_url: avatarUrl,
-      site_url: siteUrl,
-      rss_url: rssUrl,
-      user_id: user?.id ?? null,
-      status,
-      health_status: "unknown",
-      sort_order: 0,
-      created_at: nowIso,
-      updated_at: nowIso,
-    });
-
-    const dto = toFriendDto(row);
-    const webhookCfg = await readSetting<StoredWebhookConfig>(db, SETTING_KEYS.WEBHOOK_CONFIG, {
-      url: "",
-      secret: "",
-    });
-    if (webhookCfg.url) {
-      let execCtx: WaitUntilContext | undefined;
-      try {
-        execCtx = c.executionCtx;
-      } catch {
-        execCtx = undefined;
-      }
-      await enqueueOrRunTask(
-        c.env,
-        execCtx,
-        {
-          type: "webhook",
-          data: { event: "friend.applied", payload: { friend: dto } },
-        },
-        async (task) => {
-          await dispatchWebhook(
-            webhookCfg,
-            String(task.data.event ?? "friend.applied"),
-            (task.data.payload as Record<string, unknown>) ?? {},
-          );
-        },
-      );
-    }
-
-    if (status === "approved") {
-      await bumpCacheEpoch(db);
-    }
-
-    return c.json({ friend: dto }, 201);
-  });
+      return c.json({ friend: dto }, 201);
+    },
+  );
 
   return app;
 }

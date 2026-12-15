@@ -1,5 +1,7 @@
 import type { RinEnv } from "./env.ts";
 
+export type { RinEnv } from "./env.ts";
+
 export interface ResolvedBinding<T> {
   binding: T;
   bindingName: string;
@@ -29,6 +31,18 @@ const PREFERRED_ANALYTICS_ENGINE_BINDINGS = [
 ] as const;
 
 const IGNORED_SCAN_BINDINGS = new Set(["DB", "ASSETS"]);
+
+const EMPTY_DETECTED_BINDINGS: DetectedCloudflareBindings = {
+  r2: null,
+  kv: null,
+  queue: null,
+  images: null,
+  rateLimiter: null,
+  ai: null,
+  analyticsEngine: null,
+};
+
+const detectedBindingsCache = new WeakMap<object, DetectedCloudflareBindings>();
 
 function asObjectRecord(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== "object") return null;
@@ -138,93 +152,111 @@ function isAnalyticsEngineDataset(value: unknown): value is AnalyticsEngineDatas
   return Boolean(obj && hasFunctions(obj, ["writeDataPoint"]));
 }
 
-function resolveBindingByGuard<T>(
-  env: RinEnv | undefined,
+function pickPreferred<T>(
+  record: Record<string, unknown>,
   preferredNames: readonly string[],
-  preferredGuard: (value: unknown) => value is T,
-  scanGuard: (value: unknown) => value is T,
+  guard: (value: unknown) => value is T,
 ): ResolvedBinding<T> | null {
-  if (!env || typeof env !== "object") return null;
-  const record = env as unknown as Record<string, unknown>;
-
   for (const name of preferredNames) {
     const candidate = record[name];
-    if (preferredGuard(candidate)) {
+    if (guard(candidate)) {
       return { binding: candidate, bindingName: name };
     }
   }
-
-  for (const [name, candidate] of Object.entries(record)) {
-    if (IGNORED_SCAN_BINDINGS.has(name)) continue;
-    if (scanGuard(candidate)) {
-      return { binding: candidate, bindingName: name };
-    }
-  }
-
   return null;
+}
+
+function detectAllBindingsUncached(env: RinEnv): DetectedCloudflareBindings {
+  const record = env as unknown as Record<string, unknown>;
+
+  const preferredR2 = pickPreferred(record, PREFERRED_R2_BINDINGS, isPreferredR2Bucket);
+  let r2: { bucket: R2Bucket; bindingName: string } | null = preferredR2
+    ? { bucket: preferredR2.binding, bindingName: preferredR2.bindingName }
+    : null;
+  let kv = pickPreferred(record, PREFERRED_KV_BINDINGS, isPreferredKvNamespace);
+  let queue = pickPreferred(record, PREFERRED_QUEUE_BINDINGS, isPreferredQueue);
+  let images = pickPreferred(record, PREFERRED_IMAGES_BINDINGS, isPreferredImagesBinding);
+  let rateLimiter = pickPreferred(record, PREFERRED_RATE_LIMIT_BINDINGS, isPreferredRateLimiter);
+  let ai = pickPreferred(record, PREFERRED_AI_BINDINGS, isPreferredWorkersAi);
+  let analyticsEngine = pickPreferred(
+    record,
+    PREFERRED_ANALYTICS_ENGINE_BINDINGS,
+    isAnalyticsEngineDataset,
+  );
+
+  if (r2 && kv && queue && images && rateLimiter && ai && analyticsEngine) {
+    return { r2, kv, queue, images, rateLimiter, ai, analyticsEngine };
+  }
+
+  for (const name in record) {
+    if (!Object.hasOwn(record, name) || IGNORED_SCAN_BINDINGS.has(name)) continue;
+    const candidate = record[name];
+    if (!candidate || typeof candidate !== "object") continue;
+
+    if (!r2 && isFullR2Bucket(candidate)) {
+      r2 = { bucket: candidate, bindingName: name };
+    } else if (!kv && isFullKvNamespace(candidate)) {
+      kv = { binding: candidate, bindingName: name };
+    } else if (!queue && isFullQueue(candidate)) {
+      queue = { binding: candidate, bindingName: name };
+    } else if (!images && isFullImagesBinding(candidate)) {
+      images = { binding: candidate, bindingName: name };
+    } else if (!rateLimiter && isStrictRateLimiter(candidate)) {
+      rateLimiter = { binding: candidate, bindingName: name };
+    } else if (!ai && isFullWorkersAi(candidate)) {
+      ai = { binding: candidate, bindingName: name };
+    } else if (!analyticsEngine && isAnalyticsEngineDataset(candidate)) {
+      analyticsEngine = { binding: candidate, bindingName: name };
+    }
+
+    if (r2 && kv && queue && images && rateLimiter && ai && analyticsEngine) {
+      break;
+    }
+  }
+
+  return { r2, kv, queue, images, rateLimiter, ai, analyticsEngine };
 }
 
 /**
  * Detect any R2 bucket bound dynamically in Cloudflare Dashboard without requiring a rebuild.
  */
 export function resolveR2Bucket(env: RinEnv): { bucket: R2Bucket; bindingName: string } | null {
-  const resolved = resolveBindingByGuard(
-    env,
-    PREFERRED_R2_BINDINGS,
-    isPreferredR2Bucket,
-    isFullR2Bucket,
-  );
-  return resolved ? { bucket: resolved.binding, bindingName: resolved.bindingName } : null;
+  return detectCloudflareBindings(env).r2;
 }
 
 /**
  * Detect any KV namespace bound dynamically in Cloudflare Dashboard without requiring a rebuild.
  */
 export function resolveKvNamespace(env: RinEnv): ResolvedBinding<KVNamespace> | null {
-  return resolveBindingByGuard(
-    env,
-    PREFERRED_KV_BINDINGS,
-    isPreferredKvNamespace,
-    isFullKvNamespace,
-  );
+  return detectCloudflareBindings(env).kv;
 }
 
 /**
  * Detect any Queue producer bound dynamically in Cloudflare Dashboard without requiring a rebuild.
  */
 export function resolveTaskQueue(env: RinEnv): ResolvedBinding<Queue<unknown>> | null {
-  return resolveBindingByGuard(env, PREFERRED_QUEUE_BINDINGS, isPreferredQueue, isFullQueue);
+  return detectCloudflareBindings(env).queue;
 }
 
 /**
  * Detect any Cloudflare Images binding configured dynamically in Cloudflare Dashboard.
  */
 export function resolveImagesBinding(env: RinEnv): ResolvedBinding<ImagesBinding> | null {
-  return resolveBindingByGuard(
-    env,
-    PREFERRED_IMAGES_BINDINGS,
-    isPreferredImagesBinding,
-    isFullImagesBinding,
-  );
+  return detectCloudflareBindings(env).images;
 }
 
 /**
  * Detect any Cloudflare Rate Limiter binding configured dynamically in Cloudflare Dashboard.
  */
 export function resolveRateLimiter(env: RinEnv): ResolvedBinding<RateLimit> | null {
-  return resolveBindingByGuard(
-    env,
-    PREFERRED_RATE_LIMIT_BINDINGS,
-    isPreferredRateLimiter,
-    isStrictRateLimiter,
-  );
+  return detectCloudflareBindings(env).rateLimiter;
 }
 
 /**
  * Detect any Cloudflare Workers AI binding configured dynamically in Cloudflare Dashboard.
  */
 export function resolveWorkersAi(env: RinEnv): ResolvedBinding<Ai> | null {
-  return resolveBindingByGuard(env, PREFERRED_AI_BINDINGS, isPreferredWorkersAi, isFullWorkersAi);
+  return detectCloudflareBindings(env).ai;
 }
 
 /**
@@ -233,25 +265,21 @@ export function resolveWorkersAi(env: RinEnv): ResolvedBinding<Ai> | null {
 export function resolveAnalyticsEngine(
   env: RinEnv,
 ): ResolvedBinding<AnalyticsEngineDataset> | null {
-  return resolveBindingByGuard(
-    env,
-    PREFERRED_ANALYTICS_ENGINE_BINDINGS,
-    isAnalyticsEngineDataset,
-    isAnalyticsEngineDataset,
-  );
+  return detectCloudflareBindings(env).analyticsEngine;
 }
 
 /**
- * Detect all optional Cloudflare bindings in one pass.
+ * Detect all optional Cloudflare bindings in a single pass, cached per `env` reference via WeakMap.
  */
 export function detectCloudflareBindings(env: RinEnv): DetectedCloudflareBindings {
-  return {
-    r2: resolveR2Bucket(env),
-    kv: resolveKvNamespace(env),
-    queue: resolveTaskQueue(env),
-    images: resolveImagesBinding(env),
-    rateLimiter: resolveRateLimiter(env),
-    ai: resolveWorkersAi(env),
-    analyticsEngine: resolveAnalyticsEngine(env),
-  };
+  if (!env || typeof env !== "object") {
+    return EMPTY_DETECTED_BINDINGS;
+  }
+  const cached = detectedBindingsCache.get(env);
+  if (cached) {
+    return cached;
+  }
+  const detected = detectAllBindingsUncached(env);
+  detectedBindingsCache.set(env, detected);
+  return detected;
 }

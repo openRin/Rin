@@ -21,6 +21,7 @@ export interface RemoteWorkerBinding {
   script_name?: string;
   store_id?: string;
   secret_name?: string;
+  simple?: { limit?: number; period?: number };
   [key: string]: unknown;
 }
 
@@ -75,6 +76,7 @@ function collectExistingBindingNames(config: Record<string, unknown>): Set<strin
     names,
   );
   collectBindingNames(config.secrets_store_secrets, "binding", names);
+  collectBindingNames(config.ratelimits, "name", names);
   collectSingleBindingName(config.assets, names);
   collectSingleBindingName(config.ai, names);
   collectSingleBindingName(config.browser, names);
@@ -339,6 +341,25 @@ export function mergeRemoteBindingsIntoWranglerConfig(
           binding: b.name,
           store_id: b.store_id,
           secret_name: b.secret_name,
+        });
+        break;
+      }
+      case "ratelimit": {
+        if (
+          !b.namespace_id ||
+          typeof b.simple?.limit !== "number" ||
+          typeof b.simple?.period !== "number"
+        ) {
+          added = false;
+          break;
+        }
+        pushArrayEntry(next, "ratelimits", {
+          name: b.name,
+          namespace_id: b.namespace_id,
+          simple: {
+            limit: b.simple.limit,
+            period: b.simple.period,
+          },
         });
         break;
       }
