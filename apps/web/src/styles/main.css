@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "@rin/ui/tokens.css";
-@source "../../../packages/ui/src";
-@source "../../../packages/theme-next/src";
-@source "../../../packages/theme-classic/src";
+@custom-variant dark (&:where(.dark, .dark *));
+@source "../../../../packages/ui/src";
+@source "../../../../packages/theme-next/src";
+@source "../../../../packages/theme-classic/src";
 @source "../islands";

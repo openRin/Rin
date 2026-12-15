@@ -2,7 +2,7 @@
 export interface RinInputProps {
   modelValue: string;
   label?: string;
-  type?: "text" | "password" | "email" | "url";
+  type?: "text" | "password" | "email" | "url" | "search";
   placeholder?: string;
   required?: boolean;
   disabled?: boolean;
