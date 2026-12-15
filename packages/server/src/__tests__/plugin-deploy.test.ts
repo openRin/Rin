@@ -251,6 +251,17 @@ describe("GitHub App & Actions plugin deploy", () => {
         manifestJson: string;
       };
       expect(manifestData.actionUrl).toContain("https://github.com/settings/apps/new?state=");
+      const parsedManifest = JSON.parse(manifestData.manifestJson) as {
+        url: string;
+        hook_attributes: { url: string; active: boolean };
+        default_permissions: Record<string, string>;
+      };
+      expect(parsedManifest.url).toBe("https://rin.example");
+      expect(parsedManifest.hook_attributes).toEqual({
+        url: "https://rin.example/api/v1/health",
+        active: false,
+      });
+      expect(parsedManifest.default_permissions.actions_variables).toBe("write");
       const setCookieHeader = manifestRes.headers.get("set-cookie") ?? "";
       const stateCookie = setCookieHeader.split(";")[0]!;
       expect(stateCookie).toContain("rin_gh_app_state=");

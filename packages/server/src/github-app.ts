@@ -99,7 +99,10 @@ export function buildGitHubAppManifest(opts: {
     setup_url: `${origin}/api/v1/admin/plugins/github-app/install-callback`,
     setup_on_update: true,
     public: false,
-    hook_attributes: { active: false },
+    hook_attributes: {
+      url: `${origin}/api/v1/health`,
+      active: false,
+    },
     default_permissions: {
       actions: "write",
       actions_variables: "write",
