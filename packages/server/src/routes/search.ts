@@ -60,6 +60,7 @@ export function createSearchRoutes() {
     const localeBind: unknown[] = explicitLocale ? [explicitLocale] : [];
 
     const ftsQuery = sanitizeFtsQuery(rawQuery);
+    const nowIso = new Date().toISOString();
     const likePattern = `%${rawQuery.replace(/[%_\\]/g, "\\$&")}%`;
     const likeStmt = rawDb
       .prepare(
@@ -76,11 +77,12 @@ export function createSearchRoutes() {
          INNER JOIN entries e ON e.id = tr.entry_id
          WHERE e.status = 'published'
            AND e.listed = 1
+           AND (e.published_at IS NULL OR e.published_at <= ?)
            AND (tr.title LIKE ? ESCAPE '\\' OR tr.summary LIKE ? ESCAPE '\\' OR tr.plain_text LIKE ? ESCAPE '\\')
          ORDER BY (CASE WHEN tr.locale = ${localeExpr} THEN 0 ELSE 1 END), e.published_at DESC
          LIMIT 30`,
       )
-      .bind(likePattern, likePattern, likePattern, ...localeBind);
+      .bind(nowIso, likePattern, likePattern, likePattern, ...localeBind);
 
     let rows: SearchSqlRow[] = [];
 
@@ -103,10 +105,11 @@ export function createSearchRoutes() {
            WHERE entries_fts MATCH ?
              AND e.status = 'published'
              AND e.listed = 1
+             AND (e.published_at IS NULL OR e.published_at <= ?)
            ORDER BY (CASE WHEN tr.locale = ${localeExpr} THEN 0 ELSE 1 END), bm25(entries_fts)
            LIMIT 30`,
         )
-        .bind(ftsQuery, ...localeBind);
+        .bind(ftsQuery, nowIso, ...localeBind);
       try {
         const [ftsRes, likeRes] = await rawDb.batch<SearchSqlRow>([ftsStmt, likeStmt]);
         const ftsRows = ftsRes?.results ?? [];

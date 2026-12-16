@@ -147,7 +147,7 @@ async function fetchRawRouteData(
 
   if (slug) {
     const expectedType = match?.[1] === "post" ? "post" : "page";
-    const batch = await fetchEntryPageFast(db, slug, preloadedSite);
+    const batch = await fetchEntryPageFast(db, slug, preloadedSite, { type: expectedType });
     return {
       site: batch.site,
       resolve(site) {

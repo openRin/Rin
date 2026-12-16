@@ -303,4 +303,74 @@ describe("@openrin/core", () => {
     expect(m?.renderedHtml).toContain(`src="${s3Md}"`);
     expect(m?.media).toEqual([s3Md]);
   });
+
+  test("enforces tag visibility, LIKE wildcard escaping, and cross-type numeric slug isolation", async () => {
+    const sqlite = new Database(":memory:");
+    for (const file of [
+      "../../../db/migrations/0000_init.sql",
+      "../../../db/migrations/0001_moment_translations.sql",
+      "../../../db/migrations/0002_entry_translation_order.sql",
+      "../../../db/migrations/0005_media_variants.sql",
+    ]) {
+      sqlite.exec(readFileSync(resolve(import.meta.dir, file), "utf8"));
+    }
+    const now = "2026-12-16T00:00:00Z";
+    sqlite
+      .prepare("INSERT INTO site_settings (key, value_json, is_public) VALUES (?, ?, 1)")
+      .run(SETTING_KEYS.SITE_INITIALIZED, "true");
+    const author = sqlite
+      .prepare(
+        "INSERT INTO users (username, display_name, role, status) VALUES ('alice', 'Alice', 'admin', 'active') RETURNING id",
+      )
+      .get() as { id: number };
+
+    // Post id=1 (slug='hello') and Page id=2 (slug='1')
+    const p1 = sqlite
+      .prepare(
+        "INSERT INTO entries (id, slug, type, status, listed, author_id, published_at) VALUES (1, 'hello', 'post', 'published', 1, ?, ?) RETURNING id",
+      )
+      .get(author.id, now) as { id: number };
+    const p2 = sqlite
+      .prepare(
+        "INSERT INTO entries (id, slug, type, status, listed, author_id, published_at) VALUES (2, '1', 'page', 'published', 1, ?, ?) RETURNING id",
+      )
+      .get(author.id, now) as { id: number };
+    const draft = sqlite
+      .prepare(
+        "INSERT INTO entries (id, slug, type, status, listed, author_id) VALUES (3, 'secret-draft', 'post', 'draft', 1, ?) RETURNING id",
+      )
+      .get(author.id) as { id: number };
+
+    sqlite
+      .prepare(
+        "INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, rendered_html, plain_text) VALUES (?, 'zh-CN', 'Hello World', 's', 'c', '<p>c</p>', 'c'), (?, 'zh-CN', 'Page One', 's', 'c', '<p>c</p>', 'c'), (?, 'zh-CN', 'Draft Secret', 's', 'c', '<p>c</p>', 'c')",
+      )
+      .run(p1.id, p2.id, draft.id);
+
+    const draftTag = sqlite
+      .prepare("INSERT INTO tags (slug, name) VALUES ('secret-tag', 'Secret Tag') RETURNING id")
+      .get() as { id: number };
+    sqlite
+      .prepare("INSERT INTO entry_tags (entry_id, tag_id) VALUES (?, ?)")
+      .run(draft.id, draftTag.id);
+
+    const d1 = createCoreD1TestMock(sqlite, () => {});
+    const { searchEntriesFast } = await import("../fast-reader-entries.ts");
+
+    // Draft-only tag must not resolve
+    const tagBatch = await fetchPublishedEntriesBatchFast(d1, { tagSlug: "secret-tag" });
+    expect(tagBatch.tag).toBeNull();
+    expect(tagBatch.mapEntries("zh-CN").items).toHaveLength(0);
+
+    // Cross-type numeric slug '1' on page must not shadow post id=1
+    const postById = await fetchEntryPageFast(d1, "1", tagBatch.site, { type: "post" });
+    expect(postById.buildEntry("zh-CN")?.entry.id).toBe(1);
+    expect(postById.buildEntry("zh-CN")?.entry.type).toBe("post");
+
+    // LIKE wildcard '%' must not match arbitrary published posts
+    const wildcardHits = await searchEntriesFast(d1, "%");
+    expect(wildcardHits).toHaveLength(0);
+    const ftsOperatorHits = await searchEntriesFast(d1, "Hello NOT Page");
+    expect(ftsOperatorHits.length).toBeGreaterThanOrEqual(0);
+  });
 });

@@ -59,9 +59,10 @@ export function createPublicCommentsRoutes() {
       user_avatar: string | null;
     }
 
+    const nowIso = new Date().toISOString();
     const rows = await queryAll<PublicCommentRow>(
       c.get("db"),
-      sql`SELECT c.*, u.display_name AS user_display_name, u.avatar_url AS user_avatar FROM comments c LEFT JOIN users u ON c.user_id = u.id WHERE c.entry_id = ${entryId} AND c.status = 'approved' ORDER BY c.created_at ASC, c.id ASC`,
+      sql`SELECT c.*, u.display_name AS user_display_name, u.avatar_url AS user_avatar FROM comments c INNER JOIN entries e ON e.id = c.entry_id LEFT JOIN users u ON c.user_id = u.id WHERE c.entry_id = ${entryId} AND c.status = 'approved' AND e.status = 'published' AND (e.published_at IS NULL OR e.published_at <= ${nowIso}) ORDER BY c.created_at ASC, c.id ASC`,
     );
 
     const items: CommentDTO[] = rows.map((r) => ({
@@ -106,13 +107,15 @@ export function createPublicCommentsRoutes() {
             SETTING_KEYS.MODULES_STATES,
           ),
         db
-          .prepare("SELECT id, slug, type, status FROM entries WHERE id = ? LIMIT 1")
+          .prepare("SELECT id, slug, type, status, published_at FROM entries WHERE id = ? LIMIT 1")
           .bind(input.entryId),
       ];
       if (hasParent) {
         preStmts.push(
           db
-            .prepare("SELECT id FROM comments WHERE id = ? AND entry_id = ? LIMIT 1")
+            .prepare(
+              "SELECT id FROM comments WHERE id = ? AND entry_id = ? AND status = 'approved' LIMIT 1",
+            )
             .bind(input.parentId, input.entryId),
         );
       }
@@ -146,8 +149,13 @@ export function createPublicCommentsRoutes() {
         slug: string;
         type: string;
         status: string;
+        published_at: string | null;
       } | null;
-      if (entry?.status !== "published") {
+      const nowIso = new Date().toISOString();
+      if (
+        entry?.status !== "published" ||
+        (entry.published_at !== null && entry.published_at > nowIso)
+      ) {
         throw new AppError("NOT_FOUND", 404, "entries.publishedNotFound");
       }
 
@@ -163,7 +171,6 @@ export function createPublicCommentsRoutes() {
       const status: CommentStatus =
         commentsCfg.requireApproval && !isAdmin ? "pending" : "approved";
       const safeWebsite = sanitizeUrl(input.guestWebsite) ?? "";
-      const nowIso = new Date().toISOString();
 
       const writeStmts: D1PreparedStatement[] = [
         prepInsert(

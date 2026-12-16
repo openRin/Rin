@@ -112,17 +112,26 @@ export function createPublicAnalyticsRoutes() {
 
     const db = c.get("rawDb");
     const timing = c.get("timing");
+    const nowIso = new Date().toISOString();
     const modStmt = db.prepare(
       "SELECT value_json FROM site_settings WHERE key = 'modules.states' LIMIT 1",
     );
+    const entryStmt = db
+      .prepare(
+        "SELECT id FROM entries WHERE id = ? AND status = 'published' AND (published_at IS NULL OR published_at <= ?) LIMIT 1",
+      )
+      .bind(entryId, nowIso);
     const statStmt = db
       .prepare("SELECT pv, hll_data FROM entry_stats WHERE entry_id = ? LIMIT 1")
       .bind(entryId);
-    const [modRes, statRes] = await timing.time("d1_read", () =>
-      db.batch<SettingRow | StatRow>([modStmt, statStmt]),
+    const [modRes, entryRes, statRes] = await timing.time("d1_read", () =>
+      db.batch<SettingRow | { id: number } | StatRow>([modStmt, entryStmt, statStmt]),
     );
 
     assertAnalyticsEnabled((modRes?.results[0] as SettingRow | undefined)?.value_json);
+    if (!entryRes?.results[0]) {
+      throw new AppError("NOT_FOUND", 404, "entries.publishedNotFound");
+    }
     const row = statRes?.results[0] as StatRow | undefined;
 
     const dto: EntryStatsDTO = {

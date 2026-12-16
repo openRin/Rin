@@ -855,4 +855,80 @@ describe("@openrin/server Feature Modules and Syndication", () => {
     };
     expect(enUpdatedList.items[0]?.contentMd).toBe("Updated English moment");
   });
+
+  test("enforces entry visibility in GET comments, parent moderation status, and public stats", async () => {
+    const { req, adminToken } = await setupModulesEnv();
+    const adminHeaders = {
+      Authorization: `Bearer ${adminToken}`,
+      "Content-Type": "application/json",
+    };
+
+    const createRes = await req("/v1/admin/entries", {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        slug: "visibility-check",
+        type: "post",
+        status: "published",
+        translations: [{ locale: "zh-CN", title: "Visible", contentMd: "Hello" }],
+      }),
+    });
+    const { id: entryId } = (await createRes.json()) as { id: number };
+
+    // Enable comment moderation and post a pending comment
+    await req("/v1/admin/settings", {
+      method: "PATCH",
+      headers: adminHeaders,
+      body: JSON.stringify({ comments: { requireApproval: true } }),
+    });
+    const pendingRes = await req("/v1/comments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        entryId,
+        guestName: "PendingGuest",
+        content: "Needs approval",
+      }),
+    });
+    expect(pendingRes.status).toBe(201);
+    const { comment: pendingComment } = (await pendingRes.json()) as { comment: { id: number } };
+
+    // Reply to a pending comment must be rejected
+    const replyPendingRes = await req("/v1/comments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        entryId,
+        parentId: pendingComment.id,
+        guestName: "Replier",
+        content: "Replying to unapproved",
+      }),
+    });
+    expect(replyPendingRes.status).toBe(400);
+
+    // Approve comment, then revert entry to draft
+    await req(`/v1/admin/comments/${pendingComment.id}`, {
+      method: "PATCH",
+      headers: adminHeaders,
+      body: JSON.stringify({ status: "approved" }),
+    });
+    await req(`/v1/admin/entries/${entryId}`, {
+      method: "PUT",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        slug: "visibility-check",
+        type: "post",
+        status: "draft",
+        translations: [{ locale: "zh-CN", title: "Visible", contentMd: "Hello" }],
+      }),
+    });
+
+    // Draft entry must not expose comments or stats
+    const commentsRes = await req(`/v1/comments?entryId=${entryId}`);
+    expect(commentsRes.status).toBe(200);
+    expect(((await commentsRes.json()) as { items: unknown[] }).items).toHaveLength(0);
+
+    const statsRes = await req(`/v1/analytics/stats/${entryId}`);
+    expect(statsRes.status).toBe(404);
+  });
 });
