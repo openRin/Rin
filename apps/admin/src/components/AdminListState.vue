@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { RinColumn, RinEmptyState, RinGrid } from "@openrin/ui";
+import AdminSkeleton from "./AdminSkeleton.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -23,9 +24,11 @@ const props = withDefaults(
 </script>
 
 <template>
-  <div v-if="props.loading && !props.hasLoaded" class="admin-loading">
-    {{ props.loadingText }}
-  </div>
+  <AdminSkeleton
+    v-if="props.loading && !props.hasLoaded"
+    :variant="props.layout === 'grid' ? 'grid' : 'list'"
+    :cols="props.cols"
+  />
   <RinEmptyState
     v-else-if="props.empty"
     :title="props.emptyTitle"

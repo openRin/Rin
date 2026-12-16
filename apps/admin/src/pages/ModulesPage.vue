@@ -19,6 +19,7 @@ import {
 } from "@openrin/ui";
 import { PowerOff } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
+import AdminSkeleton from "../components/AdminSkeleton.vue";
 import PluginDeploySection from "../components/PluginDeploySection.vue";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
@@ -101,7 +102,8 @@ function getModuleMenuItems(feature: FeatureManifest): RinDropdownMenuItem[] {
 
 <template>
   <RinColumn :gap="4">
-    <RinGrid :cols="2" :gap="4">
+    <AdminSkeleton v-if="!modules" variant="grid" :cols="2" />
+    <RinGrid v-else :cols="2" :gap="4">
       <RinCard v-for="feature in manifests" :key="feature.id" variant="elevated" padding="md">
         <RinRow :gap="4" align="center" justify="between">
           <RinColumn :gap="1" style="min-width: 0;">

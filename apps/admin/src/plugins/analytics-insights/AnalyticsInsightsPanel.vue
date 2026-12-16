@@ -9,6 +9,7 @@ import type {
 import { RinButton, RinColumn, RinGrid, RinPopover, RinRow, toast } from "@openrin/ui";
 import { Database, RefreshCw } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
+import AdminSkeleton from "../../components/AdminSkeleton.vue";
 import { apiClient } from "../../lib/api-client.ts";
 import { useAdminI18n } from "../../lib/i18n.ts";
 import DashboardChartCard from "./DashboardChartCard.vue";
@@ -254,9 +255,11 @@ onMounted(() => {
       </button>
     </div>
 
-    <div v-if="loading && !data" class="admin-loading">
-      {{ t("common.loading") }}
-    </div>
+    <AdminSkeleton
+      v-if="loading && !data"
+      variant="inline"
+      :label="t('common.loading')"
+    />
 
     <RinGrid
       v-else

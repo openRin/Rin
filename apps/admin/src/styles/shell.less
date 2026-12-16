@@ -78,12 +78,42 @@
 }
 
 .admin-workspace {
+  position: relative;
   flex: 1 1 0%;
   height: 100%;
   display: flex;
   flex-direction: column;
   min-width: 0;
   overflow: hidden;
+}
+
+@keyframes admin-nav-progress-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
+.admin-nav-progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  overflow: hidden;
+  z-index: 30;
+  pointer-events: none;
+
+  &::after {
+    content: "";
+    display: block;
+    width: 35%;
+    height: 100%;
+    background: var(--rin-accent);
+    animation: admin-nav-progress-slide 1.1s ease-in-out infinite;
+  }
 }
 
 .admin-topbar {

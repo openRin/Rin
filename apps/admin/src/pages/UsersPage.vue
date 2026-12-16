@@ -20,6 +20,7 @@ import {
 } from "@openrin/ui";
 import { Ban, Pencil, Trash2, UserPlus } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
+import AdminSkeleton from "../components/AdminSkeleton.vue";
 import { useCachedList } from "../composables/useCachedList.ts";
 import { apiClient } from "../lib/api-client.ts";
 import { useAvatarUpload } from "../lib/avatar-upload.ts";
@@ -299,7 +300,7 @@ function getUserMenuItems(user: UserDTO): RinDropdownMenuItem[] {
     </RinDialog>
 
     <RinCard variant="elevated" padding="none" :class="{ 'admin-list-refreshing': loading && hasLoaded }">
-      <div v-if="loading && !hasLoaded" class="admin-loading">{{ t("common.loading") }}</div>
+      <AdminSkeleton v-if="loading && !hasLoaded" variant="list" :rows="4" embedded />
       <div v-else class="admin-divider-list">
         <div
           v-for="u in users"

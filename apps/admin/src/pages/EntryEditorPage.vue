@@ -32,6 +32,7 @@ import {
 } from "lucide-vue-next";
 import { computed, onMounted, reactive, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import AdminSkeleton from "../components/AdminSkeleton.vue";
 import AiTranslateDialog, {
   type ExistingTargetContent,
   type TranslateApplyPayload,
@@ -439,7 +440,7 @@ const editorMoreMenuItems = computed<RinDropdownMenuItem[]>(() => {
 
 <template>
   <div>
-    <div v-if="loading" class="admin-loading">{{ t("common.loading") }}</div>
+    <AdminSkeleton v-if="loading" variant="editor" />
     <RinColumn v-else :gap="5">
       <RinRow :gap="3" align="center" justify="between" wrap>
         <RinRow :gap="2" align="center" wrap>

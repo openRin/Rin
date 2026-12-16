@@ -26,6 +26,8 @@ export { default as RinMasonry } from "./components/RinMasonry.vue";
 export { default as RinPopover } from "./components/RinPopover.vue";
 export { default as RinRow } from "./components/RinRow.vue";
 export { default as RinSelect, type RinSelectOption } from "./components/RinSelect.vue";
+export { default as RinSkeleton } from "./components/RinSkeleton.vue";
+export { default as RinSpinner } from "./components/RinSpinner.vue";
 export { default as RinTextarea } from "./components/RinTextarea.vue";
 export { default as RinToaster } from "./components/RinToaster.vue";
 export {

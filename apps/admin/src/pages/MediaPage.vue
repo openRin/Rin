@@ -33,6 +33,7 @@ import {
 } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
+import AdminSkeleton from "../components/AdminSkeleton.vue";
 import MediaVariantsDialog from "../components/MediaVariantsDialog.vue";
 import { useCachedList } from "../composables/useCachedList.ts";
 import { usePolling } from "../composables/usePolling.ts";
@@ -55,6 +56,8 @@ const filter = ref<"all" | "entry" | "branding" | "unused">("all");
 
 const {
   items: assets,
+  loading,
+  hasLoaded,
   load: loadMedia,
   optimisticRemove,
 } = useCachedList<MediaAssetDTO>({
@@ -518,8 +521,10 @@ function getMediaMenuItems(asset: MediaAssetDTO): RinDropdownMenuItem[] {
       </RinRow>
     </RinRow>
 
+    <AdminSkeleton v-if="loading && !hasLoaded" variant="grid" :cols="3" />
+
     <RinEmptyState
-      v-if="filteredAssets.length === 0"
+      v-else-if="filteredAssets.length === 0"
       :title="
         filter === 'unused' && assets.length > 0
           ? t('adminMedia.emptyUnused')

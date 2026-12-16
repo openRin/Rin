@@ -30,6 +30,7 @@ import { usePolling } from "../composables/usePolling.ts";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { toastApiError } from "../lib/ui-utils.ts";
+import AdminSkeleton from "./AdminSkeleton.vue";
 import AddPluginRepoDialog from "./plugin-deploy/AddPluginRepoDialog.vue";
 import DeployTargetDialog from "./plugin-deploy/DeployTargetDialog.vue";
 import GitHubAppCreateDialog from "./plugin-deploy/GitHubAppCreateDialog.vue";
@@ -300,7 +301,7 @@ const runStatusMeta = computed(() => {
 
 <template>
   <RinColumn :gap="4">
-    <div v-if="!hasLoaded" class="admin-loading">{{ t("common.loading") }}</div>
+    <AdminSkeleton v-if="!hasLoaded" variant="inline" :label="t('common.loading')" />
     <template v-else>
       <!-- GitHub App Setup & Target Card -->
     <RinCard variant="elevated" padding="md">

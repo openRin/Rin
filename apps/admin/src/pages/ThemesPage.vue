@@ -19,6 +19,7 @@ import {
 import { Puzzle } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
+import AdminSkeleton from "../components/AdminSkeleton.vue";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { toastApiError } from "../lib/ui-utils.ts";
@@ -100,13 +101,18 @@ function hydrateFromSettings(res: AdminSettingsResponse, initial: boolean) {
 }
 
 const cachedSettings = apiClient.peekAdminSettings();
+const loading = ref(!cachedSettings);
 if (cachedSettings) {
   hydrateFromSettings(cachedSettings, true);
 }
 
 onMounted(async () => {
-  const settingsRes = await apiClient.getAdminSettings();
-  hydrateFromSettings(settingsRes, themes.value.length === 0);
+  try {
+    const settingsRes = await apiClient.getAdminSettings();
+    hydrateFromSettings(settingsRes, themes.value.length === 0);
+  } finally {
+    loading.value = false;
+  }
 });
 
 const selectedTheme = computed(
@@ -181,7 +187,8 @@ async function handleSave() {
 </script>
 
 <template>
-  <div class="admin-themes-layout">
+  <AdminSkeleton v-if="loading && themes.length === 0" variant="form" />
+  <div v-else class="admin-themes-layout">
     <RinCard variant="elevated" padding="none" class="admin-theme-rail">
       <div class="admin-theme-rail-header">
         <RinColumn :gap="3">

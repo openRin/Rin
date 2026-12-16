@@ -15,6 +15,7 @@ import {
 } from "@openrin/ui";
 import { Copy, KeyRound, Plug, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
+import AdminSkeleton from "../components/AdminSkeleton.vue";
 import { useCachedList } from "../composables/useCachedList.ts";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
@@ -30,6 +31,8 @@ const usageTab = ref<"mcp" | "rest">("mcp");
 
 const {
   items: tokens,
+  loading,
+  hasLoaded,
   load: loadData,
   optimisticRemove,
 } = useCachedList<PatDTO>({
@@ -197,7 +200,8 @@ function getTokenMenuItems(item: PatDTO): RinDropdownMenuItem[] {
     </RinDialog>
 
     <RinCard variant="elevated" padding="none">
-      <div v-if="tokens.length === 0" style="padding: 1.5rem;" class="rin-text" data-size="xs" data-tone="muted">
+      <AdminSkeleton v-if="loading && !hasLoaded" variant="list" :rows="3" embedded />
+      <div v-else-if="tokens.length === 0" style="padding: 1.5rem;" class="rin-text" data-size="xs" data-tone="muted">
         {{ t("adminTokens.empty") }}
       </div>
       <div v-else class="admin-divider-list">

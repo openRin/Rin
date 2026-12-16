@@ -1,7 +1,31 @@
+import { reactive } from "vue";
 import { createRouter, createWebHistory } from "vue-router";
+import AdminShell from "../components/AdminShell.vue";
 import { apiClient } from "../lib/api-client.ts";
-import { isModuleEnabled } from "../lib/modules.ts";
+import { hasLoadedModuleStates, isModuleEnabled } from "../lib/modules.ts";
 import { ensureCurrentUser, ensureSetupStatus } from "../lib/session.ts";
+import CommentsPage from "../pages/CommentsPage.vue";
+import DashboardPage from "../pages/DashboardPage.vue";
+import EntriesPage from "../pages/EntriesPage.vue";
+import FriendsPage from "../pages/FriendsPage.vue";
+import ImporterPage from "../pages/ImporterPage.vue";
+import MediaPage from "../pages/MediaPage.vue";
+import ModulesPage from "../pages/ModulesPage.vue";
+import MomentsPage from "../pages/MomentsPage.vue";
+import SettingsPage from "../pages/SettingsPage.vue";
+import ThemesPage from "../pages/ThemesPage.vue";
+import TokensPage from "../pages/TokensPage.vue";
+import UsersPage from "../pages/UsersPage.vue";
+
+export type RouteSkeletonVariant = "list" | "grid" | "dashboard" | "form" | "editor" | "inline";
+
+export const routeNavigationState = reactive({
+  pending: false,
+  targetPath: "",
+  targetTitleKey: "",
+  targetWide: false,
+  targetSkeleton: "list" as RouteSkeletonVariant,
+});
 
 export const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -10,83 +34,83 @@ export const router = createRouter({
     { path: "/login", component: () => import("../pages/LoginPage.vue") },
     {
       path: "/",
-      component: () => import("../components/AdminShell.vue"),
+      component: AdminShell,
       meta: { requiresAuth: true },
       children: [
         {
           path: "",
-          component: () => import("../pages/DashboardPage.vue"),
-          meta: { titleKey: "admin.dashboard" },
+          component: DashboardPage,
+          meta: { titleKey: "admin.dashboard", skeleton: "dashboard" },
         },
         {
           path: "entries",
-          component: () => import("../pages/EntriesPage.vue"),
-          meta: { entryType: "post", titleKey: "admin.entries" },
+          component: EntriesPage,
+          meta: { entryType: "post", titleKey: "admin.entries", skeleton: "list" },
         },
         {
           path: "entries/new",
           component: () => import("../pages/EntryEditorPage.vue"),
-          meta: { titleKey: "adminEditor.newEntry", wide: true },
+          meta: { titleKey: "adminEditor.newEntry", wide: true, skeleton: "editor" },
         },
         {
           path: "entries/:id",
           component: () => import("../pages/EntryEditorPage.vue"),
-          meta: { titleKey: "adminEditor.editEntry", wide: true },
+          meta: { titleKey: "adminEditor.editEntry", wide: true, skeleton: "editor" },
         },
         {
           path: "pages",
-          component: () => import("../pages/EntriesPage.vue"),
-          meta: { entryType: "page", titleKey: "admin.pages" },
+          component: EntriesPage,
+          meta: { entryType: "page", titleKey: "admin.pages", skeleton: "list" },
         },
         {
           path: "moments",
-          component: () => import("../pages/MomentsPage.vue"),
-          meta: { titleKey: "admin.moments", featureId: "moments" },
+          component: MomentsPage,
+          meta: { titleKey: "admin.moments", featureId: "moments", skeleton: "list" },
         },
         {
           path: "comments",
-          component: () => import("../pages/CommentsPage.vue"),
-          meta: { titleKey: "admin.comments", featureId: "comments" },
+          component: CommentsPage,
+          meta: { titleKey: "admin.comments", featureId: "comments", skeleton: "list" },
         },
         {
           path: "friends",
-          component: () => import("../pages/FriendsPage.vue"),
-          meta: { titleKey: "admin.friends", featureId: "friends" },
+          component: FriendsPage,
+          meta: { titleKey: "admin.friends", featureId: "friends", skeleton: "grid" },
         },
         {
           path: "media",
-          component: () => import("../pages/MediaPage.vue"),
-          meta: { titleKey: "admin.media" },
+          component: MediaPage,
+          meta: { titleKey: "admin.media", skeleton: "grid" },
         },
         {
           path: "importer",
-          component: () => import("../pages/ImporterPage.vue"),
-          meta: { titleKey: "admin.importer", featureId: "importer" },
+          component: ImporterPage,
+          meta: { titleKey: "admin.importer", featureId: "importer", skeleton: "form" },
         },
         {
           path: "modules",
-          component: () => import("../pages/ModulesPage.vue"),
-          meta: { titleKey: "admin.modules" },
+          component: ModulesPage,
+          meta: { titleKey: "admin.modules", skeleton: "grid" },
         },
         {
           path: "themes",
-          component: () => import("../pages/ThemesPage.vue"),
-          meta: { titleKey: "admin.themes" },
+          component: ThemesPage,
+          meta: { titleKey: "admin.themes", skeleton: "form" },
         },
         {
           path: "users",
-          component: () => import("../pages/UsersPage.vue"),
-          meta: { titleKey: "admin.users" },
+          component: UsersPage,
+          meta: { titleKey: "admin.users", skeleton: "list" },
         },
         {
           path: "tokens",
-          component: () => import("../pages/TokensPage.vue"),
-          meta: { titleKey: "admin.tokens" },
+          component: TokensPage,
+          meta: { titleKey: "admin.tokens", skeleton: "list" },
         },
         {
           path: "settings",
-          component: () => import("../pages/SettingsPage.vue"),
-          meta: { titleKey: "admin.settings" },
+          component: SettingsPage,
+          meta: { titleKey: "admin.settings", skeleton: "form" },
         },
       ],
     },
@@ -95,6 +119,14 @@ export const router = createRouter({
 });
 
 router.beforeEach(async (to) => {
+  routeNavigationState.pending = true;
+  routeNavigationState.targetPath = to.path;
+  routeNavigationState.targetTitleKey =
+    typeof to.meta.titleKey === "string" ? to.meta.titleKey : "";
+  routeNavigationState.targetWide = Boolean(to.meta.wide);
+  routeNavigationState.targetSkeleton =
+    (to.meta.skeleton as RouteSkeletonVariant | undefined) ?? "list";
+
   try {
     const initialized = await ensureSetupStatus();
     if (!initialized) {
@@ -116,17 +148,20 @@ router.beforeEach(async (to) => {
 
   const featureId = to.meta.featureId;
   if (typeof featureId === "string" && featureId) {
-    try {
-      await apiClient.ensureModuleStates();
+    if (hasLoadedModuleStates.value) {
       if (!isModuleEnabled(featureId)) {
         return "/";
       }
-    } catch {
-      // Allow route if module check fails transiently; backend still enforces requireFeature
+    } else {
+      void apiClient.ensureModuleStates().catch(() => {});
     }
   }
 
   return true;
+});
+
+router.afterEach(() => {
+  routeNavigationState.pending = false;
 });
 
 const CHUNK_RELOAD_KEY = "rin:admin-chunk-reload";
@@ -170,6 +205,7 @@ function recoverFromStaleChunk(fullPath: string): void {
 }
 
 router.onError((error, to) => {
+  routeNavigationState.pending = false;
   if (isChunkLoadError(error)) {
     recoverFromStaleChunk(to.fullPath);
   }

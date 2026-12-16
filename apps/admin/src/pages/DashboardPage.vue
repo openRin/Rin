@@ -7,6 +7,7 @@ import type {
 import type { TranslationKey } from "@openrin/i18n";
 import { RinBadge, RinCard, RinColumn, RinGrid, RinRow } from "@openrin/ui";
 import { computed, onMounted, ref } from "vue";
+import AdminSkeleton from "../components/AdminSkeleton.vue";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { isModuleEnabled } from "../lib/modules.ts";
@@ -141,9 +142,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div v-if="loading" class="admin-loading">
-    {{ t("common.loading") }}
-  </div>
+  <AdminSkeleton v-if="loading" variant="dashboard" />
 
   <RinColumn v-else :gap="6">
     <RinGrid v-if="overview && isModuleEnabled('analytics')" :cols="4" :gap="4">

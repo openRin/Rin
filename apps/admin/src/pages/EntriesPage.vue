@@ -23,12 +23,12 @@ import {
 import { ExternalLink, FilePlus2, Languages, Pencil, RefreshCw, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
+import AdminSkeleton from "../components/AdminSkeleton.vue";
 import BatchTranslateDialog from "../components/BatchTranslateDialog.vue";
 import { useCachedList } from "../composables/useCachedList.ts";
 import { usePolling } from "../composables/usePolling.ts";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
-import { compileMarkdownInBrowser } from "../lib/markdown-renderer.ts";
 import { toastApiError } from "../lib/ui-utils.ts";
 
 const route = useRoute();
@@ -230,6 +230,7 @@ async function handleBatchRerender() {
       return;
     }
 
+    const { compileMarkdownInBrowser } = await import("../lib/markdown-renderer.ts");
     let count = 0;
     for (const item of stale) {
       const compiled = await compileMarkdownInBrowser(item.contentMd);
@@ -289,7 +290,7 @@ async function handleBatchRerender() {
       </RouterLink>
     </RinRow>
 
-    <div v-if="loading && !hasLoaded" class="admin-loading">{{ t("common.loading") }}</div>
+    <AdminSkeleton v-if="loading && !hasLoaded" variant="list" />
     <RinEmptyState
       v-else-if="items.length === 0"
       :title="entryType === 'page' ? t('adminEntries.emptyPages') : t('adminEntries.emptyPosts')"

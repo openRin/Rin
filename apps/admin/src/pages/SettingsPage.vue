@@ -2,6 +2,7 @@
 import type { AdminSettingsResponse } from "@openrin/contracts";
 import { RinButton, RinColumn, RinRow, toast } from "@openrin/ui";
 import { computed, onMounted, reactive, ref } from "vue";
+import AdminSkeleton from "../components/AdminSkeleton.vue";
 import GeneralSettingsSection from "../components/settings/GeneralSettingsSection.vue";
 import IntegrationsSettingsSection from "../components/settings/IntegrationsSettingsSection.vue";
 import {
@@ -73,7 +74,7 @@ async function handleSave() {
 
 <template>
   <div>
-    <div v-if="loading" class="admin-loading">{{ t("common.loading") }}</div>
+    <AdminSkeleton v-if="loading" variant="form" />
     <form v-else class="admin-settings-form" @submit.prevent="handleSave">
       <RinColumn :gap="6">
         <GeneralSettingsSection :form="form" />

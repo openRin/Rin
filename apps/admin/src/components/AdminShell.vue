@@ -37,8 +37,10 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
-import { isModuleEnabled } from "../lib/modules.ts";
+import { hasLoadedModuleStates, isModuleEnabled } from "../lib/modules.ts";
 import { clearSession, sessionState } from "../lib/session.ts";
+import { routeNavigationState } from "../router/index.ts";
+import AdminSkeleton from "./AdminSkeleton.vue";
 import ProfileDialog from "./ProfileDialog.vue";
 
 const route = useRoute();
@@ -67,6 +69,16 @@ watch(
   () => {
     mobileNavOpen.value = false;
   },
+);
+
+watch(
+  [() => route.meta.featureId, hasLoadedModuleStates],
+  ([featureId, loaded]) => {
+    if (loaded && typeof featureId === "string" && featureId && !isModuleEnabled(featureId)) {
+      void router.replace("/");
+    }
+  },
+  { immediate: true },
 );
 
 onMounted(() => {
@@ -129,15 +141,20 @@ const userMenuItems = computed<RinDropdownMenuItem[]>(() => [
 
 const user = computed(() => sessionState.user);
 const isAdminUser = computed(() => user.value?.role === "admin");
-const isWideRoute = computed(() => Boolean(route.meta.wide));
+const isWideRoute = computed(() =>
+  routeNavigationState.pending ? routeNavigationState.targetWide : Boolean(route.meta.wide),
+);
 const roleLabel = computed(() => (user.value ? t(`adminUsers.role_${user.value.role}`) : ""));
 const pageTitle = computed(() => {
-  const key = route.meta.titleKey;
+  const key = routeNavigationState.pending
+    ? routeNavigationState.targetTitleKey
+    : route.meta.titleKey;
   return typeof key === "string" && key ? t(key as TranslationKey) : t("admin.dashboard");
 });
 
 function isNavActive(to: string): boolean {
-  return route.path === to || (to !== "/" && route.path.startsWith(`${to}/`));
+  const currentPath = routeNavigationState.pending ? routeNavigationState.targetPath : route.path;
+  return currentPath === to || (to !== "/" && currentPath.startsWith(`${to}/`));
 }
 
 const navSections = computed<
@@ -252,6 +269,7 @@ const navSections = computed<
     </aside>
 
     <div class="admin-workspace">
+      <div v-if="routeNavigationState.pending" class="admin-nav-progress" aria-hidden="true" />
       <header class="admin-topbar">
         <RinRow :gap="2" align="center" class="admin-topbar-title">
           <RinButton
@@ -295,12 +313,14 @@ const navSections = computed<
 
       <main class="admin-main">
         <div class="admin-main-inner" :data-wide="isWideRoute ? 'true' : undefined">
-          <RouterView v-slot="{ Component, route: activeRoute }">
-            <Transition name="rin-content" mode="out-in">
-              <div :key="activeRoute.path" class="rin-route-view">
-                <component :is="Component" />
-              </div>
-            </Transition>
+          <AdminSkeleton
+            v-if="routeNavigationState.pending"
+            :variant="routeNavigationState.targetSkeleton"
+          />
+          <RouterView v-else v-slot="{ Component, route: activeRoute }">
+            <div :key="activeRoute.path" class="rin-route-view">
+              <component :is="Component" />
+            </div>
           </RouterView>
         </div>
       </main>
@@ -309,27 +329,24 @@ const navSections = computed<
 </template>
 
 <style scoped>
-.rin-content-enter-active,
-.rin-content-leave-active {
-  transition:
-    opacity 140ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+.rin-route-view {
+  animation: rin-route-enter 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.rin-content-enter-from {
-  opacity: 0;
-  transform: translateY(4px);
-}
-
-.rin-content-leave-to {
-  opacity: 0;
-  transform: translateY(-2px);
+@keyframes rin-route-enter {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rin-content-enter-active,
-  .rin-content-leave-active {
-    transition: none;
+  .rin-route-view {
+    animation: none;
   }
 }
 </style>
