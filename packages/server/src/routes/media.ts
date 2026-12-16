@@ -21,7 +21,7 @@ import {
   startBatchMediaCompressJob,
   storeMediaVariants,
 } from "../media-compress.ts";
-import { storeUploadedImage } from "../media-upload.ts";
+import { MAX_UPLOAD_BYTES, storeUploadedImage } from "../media-upload.ts";
 import { listMediaWithReferenceCounts, listMediaWithReferenceCountsAndS3 } from "../media-usage.ts";
 import { requirePermission } from "../middleware/auth.ts";
 import { Router } from "../router.ts";
@@ -36,6 +36,26 @@ function parsePositiveDim(val: unknown): number | undefined {
   return Number.isFinite(num) && num > 0 && num <= 16384 ? num : undefined;
 }
 
+const ALLOWED_VARIANT_MIMES = new Set(["image/webp", "image/avif", "image/jpeg", "image/png"]);
+
+function assertValidVariantFile(file: File): string {
+  if (file.size <= 0 || file.size > MAX_UPLOAD_BYTES) {
+    throw new AppError("VALIDATION_ERROR", 400, "media.fileSizeRange");
+  }
+  const mimeType = file.type || "image/webp";
+  if (!ALLOWED_VARIANT_MIMES.has(mimeType)) {
+    throw new AppError("VALIDATION_ERROR", 400, "media.unsupportedFileType");
+  }
+  return mimeType;
+}
+
+function assertContentLengthWithin(rawHeader: string | undefined, maxBytes: number): void {
+  const contentLength = Number.parseInt(rawHeader ?? "", 10);
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    throw new AppError("VALIDATION_ERROR", 400, "media.fileSizeRange");
+  }
+}
+
 async function parseVariantsFromBody(
   body: Record<string, unknown>,
 ): Promise<IncomingMediaVariant[]> {
@@ -43,6 +63,7 @@ async function parseVariantsFromBody(
   for (const spec of MEDIA_VARIANT_PRESETS) {
     const file = body[`variant_${spec.preset}`];
     if (file instanceof File && file.size > 0) {
+      const mimeType = assertValidVariantFile(file);
       const w = parsePositiveDim(body[`variant_${spec.preset}_w`]) ?? spec.maxWidth;
       const h = parsePositiveDim(body[`variant_${spec.preset}_h`]) ?? w;
       result.push({
@@ -50,7 +71,7 @@ async function parseVariantsFromBody(
         width: w,
         height: h,
         bytes: new Uint8Array(await file.arrayBuffer()),
-        mimeType: file.type || "image/webp",
+        mimeType,
       });
     }
   }
@@ -118,6 +139,7 @@ export function createMediaRoutes() {
 
   app.post("/upload", async (c) => {
     const user = c.get("user")!;
+    assertContentLengthWithin(c.req.header("content-length"), MAX_UPLOAD_BYTES * 2);
     const body = await c.req.parseBody();
     const file = body.file;
     if (!(file instanceof File)) {
@@ -153,11 +175,13 @@ export function createMediaRoutes() {
       throw new AppError("FORBIDDEN", 403, "media.cannotDeleteOther");
     }
 
+    assertContentLengthWithin(c.req.header("content-length"), MAX_UPLOAD_BYTES * 2);
     const body = await c.req.parseBody();
     const incoming = await parseVariantsFromBody(body);
     if (incoming.length === 0 && body.file instanceof File && typeof body.preset === "string") {
       const preset = body.preset as MediaVariantPreset;
       if (MEDIA_VARIANT_PRESETS.some((p) => p.preset === preset)) {
+        const mimeType = assertValidVariantFile(body.file);
         const w = parsePositiveDim(body.width) ?? 320;
         const h = parsePositiveDim(body.height) ?? w;
         incoming.push({
@@ -165,7 +189,7 @@ export function createMediaRoutes() {
           width: w,
           height: h,
           bytes: new Uint8Array(await body.file.arrayBuffer()),
-          mimeType: body.file.type || "image/webp",
+          mimeType,
         });
       }
     }
@@ -226,19 +250,23 @@ export function createMediaRoutes() {
         .bind(...args)
         .all<{ id: number; mime_type: string; width: number | null; variant_count: number }>();
 
+      const imagesBound = Boolean(resolveImagesBinding(c.env));
       const pendingIds = (candidatesRes.results ?? [])
         .filter((row) =>
           input.overwrite
-            ? isCompressibleImageMime(row.mime_type) || isGenericBinaryMime(row.mime_type)
-            : needsThumbnailGeneration({
-                mimeType: row.mime_type,
-                width: row.width,
-                variantCount: Number(row.variant_count ?? 0),
-              }),
+            ? isCompressibleImageMime(row.mime_type, { allowAnimated: imagesBound }) ||
+              isGenericBinaryMime(row.mime_type)
+            : needsThumbnailGeneration(
+                {
+                  mimeType: row.mime_type,
+                  width: row.width,
+                  variantCount: Number(row.variant_count ?? 0),
+                },
+                { allowAnimated: imagesBound },
+              ),
         )
         .map((row) => row.id);
 
-      const imagesBound = Boolean(resolveImagesBinding(c.env));
       if (!imagesBound) {
         const browserPayload: BatchMediaCompressResponse = {
           ok: true,

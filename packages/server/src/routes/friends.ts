@@ -18,7 +18,7 @@ import { findMany, prepDelete, prepInsert, prepUpdate, type TableRow } from "@op
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson, validationErrorResponse } from "../errors.ts";
 import { checkAllFriendsHealth } from "../friends-health.ts";
-import { storeUploadedImage } from "../media-upload.ts";
+import { MAX_PUBLIC_AVATAR_BYTES, storeUploadedImage } from "../media-upload.ts";
 import { requirePermission } from "../middleware/auth.ts";
 import { requireFeature } from "../middleware/feature.ts";
 import { rateLimit } from "../middleware/rate-limit.ts";
@@ -95,6 +95,13 @@ export function createPublicFriendsRoutes() {
       let avatarFile: File | null = null;
 
       if (isMultipart) {
+        const contentLength = Number.parseInt(c.req.header("content-length") ?? "", 10);
+        if (
+          Number.isFinite(contentLength) &&
+          contentLength > MAX_PUBLIC_AVATAR_BYTES + 256 * 1024
+        ) {
+          throw new AppError("VALIDATION_ERROR", 400, "media.fileSizeRange");
+        }
         const body = await c.req.parseBody();
         const strField = (val: unknown) => (typeof val === "string" ? val.trim() : "");
         name = strField(body.name);
@@ -185,6 +192,8 @@ export function createPublicFriendsRoutes() {
               DEFAULT_STORAGE_S3,
             ),
             deferDbInsert: true,
+            maxBytes: MAX_PUBLIC_AVATAR_BYTES,
+            verifyMagicBytes: true,
           })
         : null;
       const avatarUrl = uploaded ? uploaded.asset.url : validateAvatarUrl(avatarUrlRaw);

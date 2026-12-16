@@ -4,6 +4,7 @@ import { insertRow, prepInsert, type TableRow } from "@openrin/db";
 import { resolveImagesBinding } from "./cf-bindings.ts";
 import type { ServerEnv } from "./env.ts";
 import { AppError } from "./errors.ts";
+import { sniffImageMimeFromBytes } from "./image-mime.ts";
 import {
   compressAssetWithImagesBinding,
   type IncomingMediaVariant,
@@ -14,7 +15,8 @@ import { enqueueOrRunTask } from "./runtime.ts";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "./settings-store.ts";
 import { encodeStorageKey, joinStorageKey, resolveR2Bucket, signAndFetchS3 } from "./storage.ts";
 
-const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+export const MAX_PUBLIC_AVATAR_BYTES = 2 * 1024 * 1024;
 const ALLOWED_IMAGE_MIME_TO_EXT: Record<string, string> = {
   "image/png": "png",
   "image/jpeg": "jpg",
@@ -48,6 +50,8 @@ export interface StoreUploadedImageOptions {
   width?: number;
   height?: number;
   pregeneratedVariants?: IncomingMediaVariant[];
+  maxBytes?: number;
+  verifyMagicBytes?: boolean;
 }
 
 export async function storeUploadedImage(
@@ -68,13 +72,22 @@ export async function storeUploadedImage(
   uploaderId: number | null,
   options?: StoreUploadedImageOptions,
 ): Promise<MediaAssetDTO | { asset: MediaAssetDTO; insertStmt: D1PreparedStatement }> {
-  if (file.size <= 0 || file.size > MAX_UPLOAD_BYTES) {
+  const maxBytes = options?.maxBytes ?? MAX_UPLOAD_BYTES;
+  if (file.size <= 0 || file.size > maxBytes) {
     throw new AppError("VALIDATION_ERROR", 400, "media.fileSizeRange");
   }
 
   const ext = ALLOWED_IMAGE_MIME_TO_EXT[file.type];
   if (!ext) {
     throw new AppError("VALIDATION_ERROR", 400, "media.unsupportedFileType");
+  }
+
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (options?.verifyMagicBytes) {
+    const detected = sniffImageMimeFromBytes(bytes.subarray(0, 16));
+    if (!detected || detected.mimeType !== file.type) {
+      throw new AppError("VALIDATION_ERROR", 400, "media.unsupportedFileType");
+    }
   }
 
   const now = new Date();
@@ -91,7 +104,6 @@ export async function storeUploadedImage(
     s3Cfg.s3Folder ?? "",
     `uploads/${yyyy}/${mm}/${crypto.randomUUID()}.${ext}`,
   );
-  const bytes = new Uint8Array(await file.arrayBuffer());
 
   let url = "";
   let backend: "r2" | "s3" = "r2";
@@ -167,7 +179,10 @@ export async function storeUploadedImage(
     } catch {
       dto.variants = [];
     }
-  } else if (isCompressibleImageMime(file.type) && resolveImagesBinding(c.env)) {
+  } else if (
+    resolveImagesBinding(c.env) &&
+    isCompressibleImageMime(file.type, { allowAnimated: true })
+  ) {
     const db = c.get("db");
     await enqueueOrRunTask(
       c.env,

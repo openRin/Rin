@@ -539,4 +539,57 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
     expect(binRes.status).toBe(200);
     expect(binRes.headers.get("Content-Type")).toBe("application/octet-stream");
   });
+
+  test("rejects spoofed or oversized public friend avatars and invalid variant uploads", async () => {
+    const { req, token } = await setupEnv();
+
+    // Turn off Turnstile for direct multipart testing
+    await req("/v1/admin/settings", {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ turnstile: { enabled: false, siteKey: "" } }),
+    });
+
+    // Spoofed HTML bytes disguised as image/png on public /friends/apply
+    const spoofedForm = new FormData();
+    spoofedForm.append("name", "Evil");
+    spoofedForm.append("siteUrl", "https://evil.example");
+    spoofedForm.append("description", "Hi");
+    spoofedForm.append(
+      "avatarFile",
+      new File([new TextEncoder().encode("<script>alert(1)</script>")], "evil.png", {
+        type: "image/png",
+      }),
+    );
+    const spoofedRes = await req("/v1/friends/apply", { method: "POST", body: spoofedForm });
+    expect(spoofedRes.status).toBe(400);
+
+    // Oversized (> 2MB) public friend avatar
+    const bigPng = new Uint8Array(2 * 1024 * 1024 + 10);
+    bigPng.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const bigForm = new FormData();
+    bigForm.append("name", "Big");
+    bigForm.append("siteUrl", "https://big.example");
+    bigForm.append("description", "Hi");
+    bigForm.append("avatarFile", new File([bigPng], "big.png", { type: "image/png" }));
+    const bigRes = await req("/v1/friends/apply", { method: "POST", body: bigForm });
+    expect(bigRes.status).toBe(400);
+
+    // Invalid MIME on variant upload
+    const badVariantForm = new FormData();
+    badVariantForm.append(
+      "file",
+      new File([new Uint8Array([1, 2, 3, 4])], "ok.png", { type: "image/png" }),
+    );
+    badVariantForm.append(
+      "variant_sm",
+      new File([new TextEncoder().encode("<html>bad</html>")], "bad.html", { type: "text/html" }),
+    );
+    const badVarRes = await req("/v1/admin/media/upload", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: badVariantForm,
+    });
+    expect(badVarRes.status).toBe(400);
+  });
 });

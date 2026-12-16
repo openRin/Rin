@@ -11,6 +11,8 @@ import {
 } from "../services/importer-archive.ts";
 import { importMarkdownItems, importWordPressXml } from "../services/importer-entries.ts";
 
+const MAX_ARCHIVE_UPLOAD_BYTES = 50 * 1024 * 1024;
+
 export function createImporterRoutes() {
   const app = new Router<ServerEnv>();
   app.use("*", requirePermission("site:manage"));
@@ -50,10 +52,17 @@ export function createImporterRoutes() {
 
   app.post("/rin-archive", async (c) => {
     const user = c.get("user")!;
+    const contentLength = Number.parseInt(c.req.header("content-length") ?? "", 10);
+    if (Number.isFinite(contentLength) && contentLength > MAX_ARCHIVE_UPLOAD_BYTES + 256 * 1024) {
+      throw new AppError("VALIDATION_ERROR", 400, "media.fileSizeRange");
+    }
     const body = await c.req.parseBody();
     const file = body.file;
     if (!(file instanceof File)) {
       throw new AppError("VALIDATION_ERROR", 400, "importer.zipFieldRequired");
+    }
+    if (file.size <= 0 || file.size > MAX_ARCHIVE_UPLOAD_BYTES) {
+      throw new AppError("VALIDATION_ERROR", 400, "media.fileSizeRange");
     }
 
     const rawLocale = typeof body.locale === "string" ? body.locale : undefined;
