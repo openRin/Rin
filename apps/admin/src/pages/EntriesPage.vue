@@ -7,7 +7,6 @@ import {
   LOCALE_LABELS,
   type SupportedLocale,
 } from "@openrin/contracts";
-import { RENDER_VERSION } from "@openrin/markdown/browser";
 import {
   confirmDialog,
   RinBadge,
@@ -29,6 +28,14 @@ import { useCachedList } from "../composables/useCachedList.ts";
 import { usePolling } from "../composables/usePolling.ts";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
+import {
+  checkStaleRenders,
+  isTranslationStale,
+  isTranslationVersionOutdated,
+  RENDER_VERSION,
+  renderVersionState,
+  runBatchRerender,
+} from "../lib/render-version.ts";
 import { toastApiError } from "../lib/ui-utils.ts";
 
 const route = useRoute();
@@ -36,7 +43,6 @@ const router = useRouter();
 const { t } = useAdminI18n();
 const entryType = computed<EntryType>(() => (route.meta.entryType === "page" ? "page" : "post"));
 
-const rerendering = ref(false);
 const translateDialogOpen = ref(false);
 const scopedTranslateEntry = ref<AdminEntryListItemDTO | null>(null);
 const enabledLocales = ref<SupportedLocale[]>(["zh-CN", "en"]);
@@ -247,45 +253,37 @@ const translateDoneCount = computed(() => {
 });
 
 async function handleBatchRerender() {
-  rerendering.value = true;
-  try {
-    const { items: stale } = await apiClient.listStaleRenders();
-    if (stale.length === 0) {
-      toast.info(t("adminEntries.allUpToDate"));
-      return;
-    }
-
-    const { compileMarkdownInBrowser } = await import("../lib/markdown-renderer.ts");
-    let count = 0;
-    for (const item of stale) {
-      const compiled = await compileMarkdownInBrowser(item.contentMd);
-      await apiClient.patchTranslationRender(item.entryId, item.locale, {
-        renderedHtml: compiled.renderedHtml,
-        toc: compiled.toc,
-        features: compiled.features,
-        renderVersion: RENDER_VERSION,
-        renderMode: "browser-full",
-      });
-      count += 1;
-    }
-
-    toast.success(t("adminEntries.rerenderDone", { count }));
-    await loadEntries();
-  } catch (err) {
-    toastApiError(err, t("adminEntries.rerenderFailed"));
-  } finally {
-    rerendering.value = false;
-  }
+  await runBatchRerender(t, { onComplete: loadEntries });
 }
+
+onMounted(() => {
+  void checkStaleRenders();
+});
 </script>
 
 <template>
   <RinColumn :gap="5">
     <RinRow :gap="3" align="center" justify="between" wrap>
       <RinRow :gap="2" align="center" wrap>
-        <RinButton variant="secondary" size="sm" :disabled="rerendering" @click="handleBatchRerender">
+        <RinButton
+          variant="secondary"
+          size="sm"
+          :disabled="renderVersionState.rerendering"
+          @click="handleBatchRerender"
+        >
           <RefreshCw :size="14" />
-          <span>{{ rerendering ? t("adminEntries.rerendering") : t("adminEntries.rerenderStale") }}</span>
+          <span>
+            {{
+              renderVersionState.rerendering
+                ? t("adminEntries.rerenderProgress", {
+                    done: renderVersionState.progressDone,
+                    total: renderVersionState.progressTotal,
+                  })
+                : renderVersionState.items.length > 0
+                  ? t("adminEntries.rerenderStaleWithCount", { count: renderVersionState.items.length })
+                  : t("adminEntries.rerenderStale")
+            }}
+          </span>
         </RinButton>
         <RinButton
           variant="secondary"
@@ -349,12 +347,15 @@ async function handleBatchRerender() {
               <RinBadge
                 v-for="tr in item.translations"
                 :key="tr.locale"
-                :tone="tr.renderMode === 'browser-full' ? 'default' : 'warning'"
+                :tone="isTranslationStale(tr) ? 'warning' : 'default'"
+                :title="isTranslationVersionOutdated(tr.renderVersion) ? t('adminEntries.renderVersionHint', { current: tr.renderVersion, latest: RENDER_VERSION }) : undefined"
               >
                 {{
-                  tr.renderMode === "browser-full"
+                  !isTranslationStale(tr)
                     ? LOCALE_LABELS[tr.locale]
-                    : `${LOCALE_LABELS[tr.locale]} · ${t("adminEntries.renderFallback")}`
+                    : isTranslationVersionOutdated(tr.renderVersion)
+                      ? `${LOCALE_LABELS[tr.locale]} · v${tr.renderVersion}`
+                      : `${LOCALE_LABELS[tr.locale]} · ${t("adminEntries.renderFallback")}`
                 }}
               </RinBadge>
             </RinRow>

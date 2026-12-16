@@ -19,7 +19,7 @@ import type {
   MediaVariantDTO,
   MomentDTO,
   PatchTranslationRenderInput,
-  StaleRenderItemDTO,
+  StaleRendersResponse,
   UpdateFriendInput,
   UpsertEntryInput,
   UpsertMomentInput,
@@ -76,8 +76,9 @@ export const contentApi = {
     return res;
   },
 
-  listStaleRenders(): Promise<{ items: StaleRenderItemDTO[] }> {
-    return apiRequest<{ items: StaleRenderItemDTO[] }>("/api/v1/admin/entries/stale-renders");
+  listStaleRenders(targetVersion?: number): Promise<StaleRendersResponse> {
+    const qs = targetVersion ? `?targetVersion=${targetVersion}` : "";
+    return apiRequest<StaleRendersResponse>(`/api/v1/admin/entries/stale-renders${qs}`);
   },
 
   patchTranslationRender(

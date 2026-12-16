@@ -26,6 +26,7 @@ import {
   Palette,
   Pencil,
   Puzzle,
+  RefreshCw,
   Settings,
   Sparkles,
   Sun,
@@ -38,10 +39,16 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { hasLoadedModuleStates, isModuleEnabled } from "../lib/modules.ts";
+import {
+  checkStaleRenders,
+  openRenderUpgradePrompt,
+  renderVersionState,
+} from "../lib/render-version.ts";
 import { clearSession, sessionState } from "../lib/session.ts";
 import { routeNavigationState } from "../router/index.ts";
 import AdminSkeleton from "./AdminSkeleton.vue";
 import ProfileDialog from "./ProfileDialog.vue";
+import RenderUpgradeDialog from "./RenderUpgradeDialog.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -84,6 +91,7 @@ watch(
 onMounted(() => {
   isDark.value = document.documentElement.classList.contains("dark");
   void apiClient.ensureModuleStates();
+  void checkStaleRenders({ autoPrompt: true });
   window.addEventListener("keydown", handleEscapeKey);
   desktopMediaQuery = window.matchMedia("(min-width: 768px)");
   desktopMediaQuery.addEventListener("change", handleMediaChange);
@@ -266,6 +274,7 @@ const navSections = computed<
         <RinDropdownMenu :items="userMenuItems" align="end" :aria-label="t('common.moreActions')" />
       </div>
       <ProfileDialog v-model:open="profileOpen" />
+      <RenderUpgradeDialog />
     </aside>
 
     <div class="admin-workspace">
@@ -286,6 +295,16 @@ const navSections = computed<
           <h1 class="rin-text" data-size="sm" data-weight="semibold" data-truncate="true">{{ pageTitle }}</h1>
         </RinRow>
         <RinRow :gap="2" align="center" style="flex-shrink: 0;">
+          <RinButton
+            v-if="renderVersionState.outdatedCount > 0"
+            variant="secondary"
+            size="sm"
+            :title="t('adminEntries.rerenderStale')"
+            @click="openRenderUpgradePrompt"
+          >
+            <RefreshCw :size="14" />
+            <span>{{ t("adminEntries.renderUpgradeChip", { count: renderVersionState.outdatedCount }) }}</span>
+          </RinButton>
           <RinButton
             as="a"
             href="/"

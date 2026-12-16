@@ -4,6 +4,7 @@ import {
   type InferOutput,
   PatchTranslationRenderSchema,
   type StaleRenderItemDTO,
+  type StaleRendersResponse,
   type SupportedLocale,
 } from "@openrin/contracts";
 import {
@@ -45,6 +46,12 @@ export function registerEntryBatchRoutes(app: Router<ServerEnv>): void {
       throw new AppError("FORBIDDEN", 403, "entries.insufficientPermission");
     }
 
+    const rawTargetVersion = Number.parseInt(c.req.query("targetVersion") ?? "", 10);
+    const targetVersion =
+      Number.isFinite(rawTargetVersion) && rawTargetVersion >= RENDER_VERSION
+        ? Math.min(rawTargetVersion, 10000)
+        : RENDER_VERSION;
+
     const db = c.get("db");
     const isAny = hasPermission(user.role, "entries:manage:any");
     const authorFilter = isAny ? sql`` : sql` AND e.author_id = ${user.id}`;
@@ -58,7 +65,7 @@ export function registerEntryBatchRoutes(app: Router<ServerEnv>): void {
       render_mode: string;
     }>(
       db,
-      sql`SELECT e.id AS entry_id, e.slug, t.locale, t.title, t.content_md, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE (t.render_mode = 'edge-fallback' OR t.render_version < ${RENDER_VERSION})${authorFilter}`,
+      sql`SELECT e.id AS entry_id, e.slug, t.locale, t.title, t.content_md, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE (t.render_mode = 'edge-fallback' OR t.render_version < ${targetVersion})${authorFilter}`,
     );
 
     const items: StaleRenderItemDTO[] = rows.map((r) => ({
@@ -71,7 +78,17 @@ export function registerEntryBatchRoutes(app: Router<ServerEnv>): void {
       renderMode: r.render_mode as StaleRenderItemDTO["renderMode"],
     }));
 
-    return c.json({ items });
+    const outdatedItems = items.filter((item) => item.renderVersion < targetVersion);
+    const payload: StaleRendersResponse = {
+      items,
+      currentRenderVersion: targetVersion,
+      outdatedCount: outdatedItems.length,
+      fallbackCount: items.filter((item) => item.renderMode === "edge-fallback").length,
+      minCachedVersion:
+        outdatedItems.length > 0 ? Math.min(...outdatedItems.map((i) => i.renderVersion)) : null,
+    };
+
+    return c.json(payload);
   });
 
   app.get("/translate-batch/status", async (c) => {

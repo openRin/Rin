@@ -46,6 +46,11 @@ import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { compileMarkdownInBrowser } from "../lib/markdown-renderer.ts";
 import { isModuleEnabled } from "../lib/modules.ts";
+import {
+  checkStaleRenders,
+  isTranslationVersionOutdated,
+  RENDER_VERSION,
+} from "../lib/render-version.ts";
 import { toastApiError } from "../lib/ui-utils.ts";
 
 interface EditableTranslation {
@@ -54,6 +59,7 @@ interface EditableTranslation {
   summary: string;
   aiSummary: string;
   contentMd: string;
+  cachedRenderVersion: number;
   compiled: CompiledMarkdownResult | null;
 }
 
@@ -246,6 +252,7 @@ onMounted(async () => {
           summary: tr.summary,
           aiSummary: tr.aiSummary ?? "",
           contentMd: tr.contentMd,
+          cachedRenderVersion: tr.renderVersion,
           compiled: null,
         });
       }
@@ -261,6 +268,7 @@ onMounted(async () => {
         summary: "",
         aiSummary: "",
         contentMd: "",
+        cachedRenderVersion: RENDER_VERSION,
         compiled: null,
       });
     }
@@ -279,6 +287,7 @@ function addTranslation(loc: SupportedLocale, activate = true) {
       summary: "",
       aiSummary: "",
       contentMd: "",
+      cachedRenderVersion: RENDER_VERSION,
       compiled: null,
     });
   }
@@ -344,10 +353,18 @@ async function handleSave(targetStatus?: EntryStatus) {
     if (entryId.value) {
       const updated = await apiClient.updateEntry(entryId.value, payload);
       slug.value = updated.slug;
+      for (const tr of translations) {
+        tr.cachedRenderVersion = RENDER_VERSION;
+      }
+      void checkStaleRenders({ force: true });
       toast.success(t("adminEditor.savedRendered"));
     } else {
       const created = await apiClient.createEntry(payload);
       slug.value = created.slug;
+      for (const tr of translations) {
+        tr.cachedRenderVersion = RENDER_VERSION;
+      }
+      void checkStaleRenders({ force: true });
       await router.replace(`/entries/${created.id}`);
       toast.success(t("adminEditor.createdNotice"));
     }
@@ -517,6 +534,13 @@ const editorMoreMenuItems = computed<RinDropdownMenuItem[]>(() => {
         <RinRow :gap="2" align="center" wrap>
           <RinBadge :tone="statusBadgeTone">{{ statusBadgeLabel }}</RinBadge>
           <RinBadge :tone="visibilityBadgeTone">{{ visibilityBadgeLabel }}</RinBadge>
+          <RinBadge
+            v-if="entryId && currentTranslation && isTranslationVersionOutdated(currentTranslation.cachedRenderVersion)"
+            tone="warning"
+            :title="t('adminEntries.renderVersionHint', { current: currentTranslation.cachedRenderVersion, latest: RENDER_VERSION })"
+          >
+            v{{ currentTranslation.cachedRenderVersion }} → v{{ RENDER_VERSION }}
+          </RinBadge>
           <RinButton
             v-if="publicEntryHref"
             as="a"

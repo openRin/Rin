@@ -11,6 +11,7 @@ import AdminSkeleton from "../components/AdminSkeleton.vue";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { isModuleEnabled } from "../lib/modules.ts";
+import { RENDER_VERSION } from "../lib/render-version.ts";
 import { sessionState } from "../lib/session.ts";
 import {
   ANALYTICS_INSIGHTS_PLUGIN_ID,
@@ -187,7 +188,9 @@ onMounted(async () => {
             <RinBadge :tone="health?.ok ? 'success' : 'warning'">
               {{ health?.ok ? t("adminDashboard.healthy") : t("adminDashboard.degraded") }}
             </RinBadge>
-            <span class="rin-text" data-size="xs" data-tone="muted">v{{ health?.version }}</span>
+            <span class="rin-text" data-size="xs" data-tone="muted">
+              v{{ health?.version }} · {{ t("adminDashboard.renderEngineVersion", { version: RENDER_VERSION }) }}
+            </span>
           </RinRow>
         </RinColumn>
       </RinCard>

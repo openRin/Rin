@@ -6,7 +6,7 @@ import type {
   AdminEntryDetailDTO,
   AuthTokenResponse,
   MediaAssetDTO,
-  StaleRenderItemDTO,
+  StaleRendersResponse,
 } from "@openrin/contracts";
 import { RENDER_VERSION } from "@openrin/markdown/edge";
 import { createApiApp, createPublicMetaApp, type RinEnv } from "../index.ts";
@@ -179,9 +179,13 @@ describe("@openrin/server Entries CRUD, XSS Sanitization, FTS5 Sync, and R2 Medi
       await req("/v1/admin/entries/stale-renders", {
         headers: { Authorization: `Bearer ${adminToken}` },
       })
-    ).json()) as { items: StaleRenderItemDTO[] };
+    ).json()) as StaleRendersResponse;
     expect(staleBody.items).toHaveLength(1);
     expect(staleBody.items[0]?.locale).toBe("en");
+    expect(staleBody.currentRenderVersion).toBe(RENDER_VERSION);
+    expect(staleBody.fallbackCount).toBe(1);
+    expect(staleBody.outdatedCount).toBe(0);
+    expect(staleBody.minCachedVersion).toBeNull();
 
     const patchRenderRes = await req(`/v1/admin/entries/${created.id}/translations/en/render`, {
       method: "PATCH",
@@ -193,6 +197,16 @@ describe("@openrin/server Entries CRUD, XSS Sanitization, FTS5 Sync, and R2 Medi
       }),
     });
     expect(patchRenderRes.status).toBe(200);
+
+    // Passing a newer client targetVersion flags cached entries as outdated
+    const upgradeCheck = (await (
+      await req(`/v1/admin/entries/stale-renders?targetVersion=${RENDER_VERSION + 1}`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      })
+    ).json()) as StaleRendersResponse;
+    expect(upgradeCheck.currentRenderVersion).toBe(RENDER_VERSION + 1);
+    expect(upgradeCheck.outdatedCount).toBe(2);
+    expect(upgradeCheck.minCachedVersion).toBe(RENDER_VERSION);
 
     // Author cannot edit or view Admin's entry (403)
     const authorForbidden = await req(`/v1/admin/entries/${created.id}`, {

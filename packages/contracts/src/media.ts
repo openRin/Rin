@@ -74,6 +74,14 @@ export interface StaleRenderItemDTO {
   renderMode: RenderMode;
 }
 
+export interface StaleRendersResponse {
+  items: StaleRenderItemDTO[];
+  currentRenderVersion: number;
+  outdatedCount: number;
+  fallbackCount: number;
+  minCachedVersion: number | null;
+}
+
 export const PatchTranslationRenderSchema = v.object({
   renderedHtml: v.string(),
   toc: v.optional(v.array(TocItemSchema)),
