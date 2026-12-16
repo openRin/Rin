@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Check, Languages } from "lucide-vue-next";
-import { onBeforeUnmount, ref, watch } from "vue";
+import { ref } from "vue";
+import { useDismissableLayer } from "../composables/useDismissableLayer.ts";
 import RinButton from "./RinButton.vue";
 
 export interface RinLocaleMenuItem {
@@ -37,36 +38,12 @@ function handleSelect(locale: string) {
   emit("select", locale);
 }
 
-function handleDocumentPointerDown(event: PointerEvent) {
-  if (!open.value) return;
-  const target = event.target as Node | null;
-  if (target && rootRef.value?.contains(target)) {
-    return;
-  }
-  open.value = false;
-}
-
-function handleKeydown(event: KeyboardEvent) {
-  if (event.key === "Escape") {
+useDismissableLayer({
+  open,
+  refs: [rootRef],
+  onDismiss: () => {
     open.value = false;
-  }
-}
-
-watch(open, (isOpen) => {
-  if (typeof window === "undefined") return;
-  if (isOpen) {
-    window.addEventListener("pointerdown", handleDocumentPointerDown, true);
-    window.addEventListener("keydown", handleKeydown);
-  } else {
-    window.removeEventListener("pointerdown", handleDocumentPointerDown, true);
-    window.removeEventListener("keydown", handleKeydown);
-  }
-});
-
-onBeforeUnmount(() => {
-  if (typeof window === "undefined") return;
-  window.removeEventListener("pointerdown", handleDocumentPointerDown, true);
-  window.removeEventListener("keydown", handleKeydown);
+  },
 });
 </script>
 

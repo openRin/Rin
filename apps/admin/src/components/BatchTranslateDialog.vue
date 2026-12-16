@@ -3,15 +3,16 @@ import {
   type AdminEntryListItemDTO,
   type BatchTranslateEntriesResponse,
   type EntryType,
-  LOCALE_LABELS,
   SUPPORTED_LOCALES,
   type SupportedLocale,
 } from "@openrin/contracts";
 import { RinBadge, RinButton, RinCheckbox, RinColumn, RinDialog, RinRow, toast } from "@openrin/ui";
 import { Languages } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
-import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
+import { toastApiError } from "../lib/ui-utils.ts";
+import LocaleCheckboxGroup from "./LocaleCheckboxGroup.vue";
 
 const props = defineProps<{
   open: boolean;
@@ -48,16 +49,6 @@ watch(
     }
   },
 );
-
-function toggleLocale(loc: SupportedLocale, checked: boolean) {
-  if (checked) {
-    if (!selectedLocales.value.includes(loc)) {
-      selectedLocales.value = [...selectedLocales.value, loc];
-    }
-  } else {
-    selectedLocales.value = selectedLocales.value.filter((item) => item !== loc);
-  }
-}
 
 const preview = computed(() => {
   const candidates = props.scopedEntry ? [props.scopedEntry] : props.entries;
@@ -103,9 +94,7 @@ async function handleSubmit() {
     emit("started", res);
     emit("update:open", false);
   } catch (err) {
-    toast.error(
-      err instanceof ApiClientError ? err.message : t("adminEntries.batchTranslateFailed"),
-    );
+    toastApiError(err, t("adminEntries.batchTranslateFailed"));
   } finally {
     submitting.value = false;
   }
@@ -146,16 +135,7 @@ async function handleSubmit() {
 
       <RinColumn :gap="2">
         <span class="rin-field-label">{{ t("adminEntries.batchTranslateTargetLocales") }}</span>
-        <RinRow :gap="4" wrap>
-          <RinCheckbox
-            v-for="loc in availableLocales"
-            :key="loc"
-            :id="`batch-loc-${loc}`"
-            :model-value="selectedLocales.includes(loc)"
-            :label="LOCALE_LABELS[loc]"
-            @update:model-value="toggleLocale(loc, $event)"
-          />
-        </RinRow>
+        <LocaleCheckboxGroup v-model="selectedLocales" :locales="availableLocales" />
       </RinColumn>
 
       <RinCheckbox

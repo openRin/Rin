@@ -7,8 +7,9 @@ import { storeUploadedImage } from "../media-upload.ts";
 import { listMediaWithReferenceCounts } from "../media-usage.ts";
 import { requirePermission } from "../middleware/auth.ts";
 import { Router } from "../router.ts";
+import type { StoredStorageConfig } from "../settings-store.ts";
 import { resolveR2Bucket, signAndFetchS3 } from "../storage.ts";
-import type { StoredStorageConfig } from "./admin-settings.ts";
+import { parseIdParam } from "../utils.ts";
 
 export function createMediaRoutes() {
   const app = new Router<ServerEnv>();
@@ -84,10 +85,7 @@ export function createMediaRoutes() {
 
   app.delete("/:id", async (c) => {
     const user = c.get("user")!;
-    const id = Number.parseInt(c.req.param("id"), 10);
-    if (!Number.isFinite(id)) {
-      throw new AppError("BAD_REQUEST", 400, "media.invalidId");
-    }
+    const id = parseIdParam(c, "id", "media.invalidId");
 
     const db = c.get("db");
     const asset = await findOne(db, "media_assets", { id });

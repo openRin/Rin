@@ -29,6 +29,7 @@ import { METRIC } from "../plugins/analytics-insights/constants.ts";
 import { Router } from "../router.ts";
 import { enqueueOrRunTask } from "../runtime.ts";
 import { verifyTurnstileIfEnabled } from "../turnstile.ts";
+import { parseIdParam } from "../utils.ts";
 import type { StoredCommentsConfig, StoredWebhookConfig } from "./admin-settings.ts";
 
 function sanitizeUrl(raw: string): string | null {
@@ -292,10 +293,7 @@ export function createAdminCommentsRoutes() {
     "/:id",
     validateJson(ModerateCommentSchema, "comments.invalidModerationPayload"),
     async (c) => {
-      const id = Number.parseInt(c.req.param("id"), 10);
-      if (!Number.isFinite(id)) {
-        throw new AppError("BAD_REQUEST", 400, "comments.invalidId");
-      }
+      const id = parseIdParam(c, "id", "comments.invalidId");
 
       const rawDb = c.get("rawDb");
       const input = c.req.valid<InferOutput<typeof ModerateCommentSchema>>("json");
@@ -322,10 +320,7 @@ export function createAdminCommentsRoutes() {
   );
 
   app.delete("/:id", async (c) => {
-    const id = Number.parseInt(c.req.param("id"), 10);
-    if (!Number.isFinite(id)) {
-      throw new AppError("BAD_REQUEST", 400, "Invalid comment ID");
-    }
+    const id = parseIdParam(c, "id", "comments.invalidId");
 
     const rawDb = c.get("rawDb");
     const nowIso = new Date().toISOString();

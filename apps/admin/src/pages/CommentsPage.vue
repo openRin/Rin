@@ -8,21 +8,31 @@ import {
   RinColumn,
   RinDropdownMenu,
   type RinDropdownMenuItem,
-  RinEmptyState,
   RinRow,
-  toast,
 } from "@openrin/ui";
 import { Check, Trash2, X } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
-import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import AdminListState from "../components/AdminListState.vue";
+import { useCachedList } from "../composables/useCachedList.ts";
+import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
+import { formatIsoDateTime, toastApiError } from "../lib/ui-utils.ts";
 
 const { t } = useAdminI18n();
-const items = ref<AdminCommentDTO[]>([]);
 const filter = ref<"" | CommentStatus>("");
-const loading = ref(true);
-const hasLoaded = ref(false);
-let loadSeq = 0;
+
+const {
+  items,
+  loading,
+  hasLoaded,
+  hydrateFromPeek,
+  load: fetchComments,
+  optimisticRemove,
+} = useCachedList<AdminCommentDTO>({
+  peek: () => apiClient.peekAdminComments(filter.value || undefined)?.items,
+  fetch: async () => (await apiClient.listAdminComments(filter.value || undefined)).items,
+  errorMessage: () => t("adminComments.loadFailed"),
+});
 
 function statusLabel(status: CommentStatus): string {
   switch (status) {
@@ -35,34 +45,9 @@ function statusLabel(status: CommentStatus): string {
   }
 }
 
-const cachedComments = apiClient.peekAdminComments(filter.value || undefined);
-if (cachedComments) {
-  items.value = cachedComments.items;
-  loading.value = false;
-  hasLoaded.value = true;
-}
-
 async function load() {
-  const cached = apiClient.peekAdminComments(filter.value || undefined);
-  if (cached) {
-    items.value = cached.items;
-    hasLoaded.value = true;
-  }
-  const seq = ++loadSeq;
-  loading.value = true;
-  try {
-    const res = await apiClient.listAdminComments(filter.value || undefined);
-    if (seq !== loadSeq) return;
-    items.value = res.items;
-    hasLoaded.value = true;
-  } catch (err) {
-    if (seq !== loadSeq) return;
-    toast.error(err instanceof ApiClientError ? err.message : t("adminComments.loadFailed"));
-  } finally {
-    if (seq === loadSeq) {
-      loading.value = false;
-    }
-  }
+  hydrateFromPeek();
+  await fetchComments();
 }
 
 onMounted(load);
@@ -89,38 +74,31 @@ async function moderate(id: number, status: CommentStatus) {
     } else if (!filter.value || filter.value === prev.status) {
       items.value.splice(Math.min(idx, items.value.length), 0, prev);
     }
-    toast.error(err instanceof ApiClientError ? err.message : t("common.error"));
+    toastApiError(err, t("common.error"));
   }
 }
 
 async function remove(id: number) {
-  const idx = items.value.findIndex((item) => item.id === id);
-  if (idx === -1) return;
-  const removed = items.value[idx];
-  if (!removed) return;
-  const detachedChildIds: number[] = [];
-
-  items.value.splice(idx, 1);
-  for (const child of items.value) {
-    if (child.parentId === id) {
-      detachedChildIds.push(child.id);
-      child.parentId = null;
-    }
-  }
-
-  try {
-    await apiClient.deleteComment(id);
-  } catch (err) {
-    if (!items.value.some((item) => item.id === removed.id)) {
-      items.value.splice(Math.min(idx, items.value.length), 0, removed);
-    }
-    for (const child of items.value) {
-      if (detachedChildIds.includes(child.id)) {
-        child.parentId = id;
+  let detachedChildIds: number[] = [];
+  await optimisticRemove(id, () => apiClient.deleteComment(id), {
+    fallbackError: t("common.error"),
+    onOptimistic: () => {
+      detachedChildIds = [];
+      for (const child of items.value) {
+        if (child.parentId === id) {
+          detachedChildIds.push(child.id);
+          child.parentId = null;
+        }
       }
-    }
-    toast.error(err instanceof ApiClientError ? err.message : t("common.error"));
-  }
+    },
+    onRollback: () => {
+      for (const child of items.value) {
+        if (detachedChildIds.includes(child.id)) {
+          child.parentId = id;
+        }
+      }
+    },
+  });
 }
 
 async function confirmReject(c: AdminCommentDTO) {
@@ -189,11 +167,13 @@ function getCommentMenuItems(c: AdminCommentDTO): RinDropdownMenuItem[] {
       </RinButton>
     </RinRow>
 
-    <div v-if="loading && !hasLoaded" class="admin-loading">{{ t("common.loading") }}</div>
-    <RinEmptyState v-else-if="items.length === 0" :title="t('adminComments.empty')" />
-
-    <RinColumn v-else :gap="3" :class="{ 'admin-list-refreshing': loading }">
-      <TransitionGroup name="admin-list">
+    <AdminListState
+      :loading="loading"
+      :has-loaded="hasLoaded"
+      :empty="items.length === 0"
+      :loading-text="t('common.loading')"
+      :empty-title="t('adminComments.empty')"
+    >
         <RinCard v-for="c in items" :key="c.id" variant="elevated" padding="md">
           <RinRow :gap="3" align="start" justify="between" wrap>
             <RinColumn :gap="1" style="flex: 1 1 0%; min-width: 0;">
@@ -209,7 +189,7 @@ function getCommentMenuItems(c: AdminCommentDTO): RinDropdownMenuItem[] {
               </RinRow>
               <p class="rin-text" data-size="sm" style="white-space: pre-wrap; word-break: break-word;">{{ c.content }}</p>
               <span class="rin-text" data-size="xs" data-tone="muted">
-                {{ c.createdAt.slice(0, 19).replace("T", " ") }}
+                {{ formatIsoDateTime(c.createdAt) }}
               </span>
             </RinColumn>
 
@@ -227,7 +207,6 @@ function getCommentMenuItems(c: AdminCommentDTO): RinDropdownMenuItem[] {
             </RinRow>
           </RinRow>
         </RinCard>
-      </TransitionGroup>
-    </RinColumn>
+    </AdminListState>
   </RinColumn>
 </template>

@@ -6,15 +6,10 @@ import {
   RinButton,
   RinCard,
   RinColumn,
-  RinDialog,
   RinDropdownMenu,
   type RinDropdownMenuItem,
   RinEmptyState,
-  RinInput,
   RinRow,
-  RinSelect,
-  type RinSelectOption,
-  RinTextarea,
   toast,
 } from "@openrin/ui";
 import {
@@ -29,10 +24,16 @@ import {
   Trash2,
   Unplug,
 } from "lucide-vue-next";
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import { usePolling } from "../composables/usePolling.ts";
+import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
+import { toastApiError } from "../lib/ui-utils.ts";
+import AddPluginRepoDialog from "./plugin-deploy/AddPluginRepoDialog.vue";
+import DeployTargetDialog from "./plugin-deploy/DeployTargetDialog.vue";
+import GitHubAppCreateDialog from "./plugin-deploy/GitHubAppCreateDialog.vue";
+import { buildRepoGitHubUrl, splitRepoSpec, submitManifestForm } from "./plugin-deploy/helpers.ts";
 
 const { t } = useAdminI18n();
 const emit = defineEmits<{ deployed: [] }>();
@@ -58,35 +59,19 @@ const deploying = ref(false);
 const refreshingRun = ref(false);
 
 const customDialogOpen = ref(false);
-const customAppName = ref("");
-const customOrg = ref("");
-
 const targetDialogOpen = ref(false);
-const savingTarget = ref(false);
-const loadingTargetMeta = ref(false);
-const targetRepo = ref("");
-const targetBranch = ref("");
-const targetWorkflow = ref("");
-
 const addRepoDialogOpen = ref(false);
-const newReposText = ref("");
 
-let pollTimer: number | null = null;
-
-function stopPolling() {
-  if (pollTimer !== null) {
-    window.clearInterval(pollTimer);
-    pollTimer = null;
-  }
-}
+const { start: startDeployPoll, stop: stopPolling } = usePolling(
+  () => refreshRunStatus(true),
+  5000,
+);
 
 function startPollingIfActive() {
   stopPolling();
   const st = status.value.lastDeploy?.status;
   if (st === "queued" || st === "in_progress") {
-    pollTimer = window.setInterval(() => {
-      void refreshRunStatus(true);
-    }, 5000);
+    startDeployPoll();
   }
 }
 
@@ -96,7 +81,7 @@ async function loadStatus(refresh = false) {
     startPollingIfActive();
   } catch (err) {
     if (refresh) {
-      toast.error(err instanceof ApiClientError ? err.message : t("common.error"));
+      toastApiError(err, t("common.error"));
     }
   } finally {
     hasLoaded.value = true;
@@ -115,23 +100,6 @@ onMounted(async () => {
   await loadStatus(ghAppQuery === "installed");
 });
 
-onUnmounted(() => {
-  stopPolling();
-});
-
-function submitManifestForm(actionUrl: string, manifestJson: string) {
-  const form = document.createElement("form");
-  form.method = "POST";
-  form.action = actionUrl;
-  const input = document.createElement("input");
-  input.type = "hidden";
-  input.name = "manifest";
-  input.value = manifestJson;
-  form.appendChild(input);
-  document.body.appendChild(form);
-  form.submit();
-}
-
 async function handleCreateApp(appName?: string, org?: string) {
   creatingApp.value = true;
   try {
@@ -142,7 +110,7 @@ async function handleCreateApp(appName?: string, org?: string) {
     customDialogOpen.value = false;
     submitManifestForm(res.actionUrl, res.manifestJson);
   } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("common.error"));
+    toastApiError(err, t("common.error"));
     creatingApp.value = false;
   }
 }
@@ -158,7 +126,7 @@ async function handleSyncInstallation() {
     status.value = await apiClient.syncGitHubAppInstallations();
     toast.success(t("adminPlugins.syncedToast"));
   } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("common.error"));
+    toastApiError(err, t("common.error"));
   } finally {
     syncingInstall.value = false;
   }
@@ -166,80 +134,7 @@ async function handleSyncInstallation() {
 
 async function openTargetDialog() {
   await loadStatus(true);
-  targetRepo.value = status.value.installation?.repoFullName ?? "";
-  targetBranch.value = status.value.installation?.defaultBranch ?? "main";
-  targetWorkflow.value = status.value.installation?.workflowFile ?? "deploy-next.yml";
   targetDialogOpen.value = true;
-}
-
-const repoOptions = computed<RinSelectOption[]>(() =>
-  (status.value.availableRepos ?? []).map((r) => ({
-    value: r.fullName,
-    label: `${r.fullName} (${r.defaultBranch})`,
-  })),
-);
-
-const workflowOptions = computed<RinSelectOption[]>(() =>
-  (status.value.availableWorkflows ?? []).map((w) => ({
-    value: w.fileName,
-    label: `${w.name} (${w.fileName})`,
-  })),
-);
-
-const branchOptions = computed<RinSelectOption[]>(() => {
-  const list = [...(status.value.availableBranches ?? [])];
-  if (targetBranch.value && !list.includes(targetBranch.value)) {
-    list.unshift(targetBranch.value);
-  }
-  return list.map((b) => ({ value: b, label: b }));
-});
-
-async function onTargetRepoChange(repoName: string) {
-  targetRepo.value = repoName;
-  const matched = status.value.availableRepos?.find((r) => r.fullName === repoName);
-  if (matched) targetBranch.value = matched.defaultBranch;
-
-  loadingTargetMeta.value = true;
-  try {
-    const nextStatus = await apiClient.getPluginDeployStatus(true, repoName);
-    status.value = nextStatus;
-    const workflows = nextStatus.availableWorkflows ?? [];
-    const branches = nextStatus.availableBranches ?? [];
-    const preferredWorkflow =
-      workflows.find((w) => w.fileName === "deploy-next.yml")?.fileName ??
-      workflows.find((w) => w.fileName === "deploy.yml")?.fileName ??
-      workflows[0]?.fileName ??
-      targetWorkflow.value;
-    targetWorkflow.value = preferredWorkflow;
-    if (preferredWorkflow.toLowerCase().includes("next") && branches.includes("next")) {
-      targetBranch.value = "next";
-    } else if (matched?.defaultBranch) {
-      targetBranch.value = matched.defaultBranch;
-    } else if (branches[0]) {
-      targetBranch.value = branches[0];
-    }
-  } catch {
-    // Keep local selection if refresh fails transiently
-  } finally {
-    loadingTargetMeta.value = false;
-  }
-}
-
-async function saveTarget() {
-  savingTarget.value = true;
-  try {
-    status.value = await apiClient.updatePluginDeployTarget({
-      repoFullName: targetRepo.value,
-      defaultBranch: targetBranch.value || undefined,
-      workflowFile: targetWorkflow.value || undefined,
-    });
-    targetDialogOpen.value = false;
-    toast.success(t("adminPlugins.targetSavedToast"));
-  } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("common.error"));
-  } finally {
-    savingTarget.value = false;
-  }
 }
 
 async function confirmDisconnect() {
@@ -256,7 +151,7 @@ async function confirmDisconnect() {
     stopPolling();
     toast.success(t("adminPlugins.disconnectedToast"));
   } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("common.error"));
+    toastApiError(err, t("common.error"));
   }
 }
 
@@ -290,42 +185,6 @@ const appMenuItems = computed<RinDropdownMenuItem[]>(() => [
   },
 ]);
 
-function splitRepoSpec(spec: string): { repo: string; ref: string | null } {
-  const idx = spec.indexOf("#");
-  if (idx === -1) return { repo: spec, ref: null };
-  return { repo: spec.slice(0, idx), ref: spec.slice(idx + 1) || null };
-}
-
-function fillExampleRepo() {
-  const lines = newReposText.value
-    .split(/\r?\n/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (!lines.includes("openRin/theme-shiue#main")) {
-    lines.push("openRin/theme-shiue#main");
-    newReposText.value = lines.join("\n");
-  }
-}
-
-async function saveAddedRepos() {
-  const additions = newReposText.value
-    .split(/[\r\n,;]+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (additions.length === 0) return;
-  savingRepos.value = true;
-  try {
-    status.value = await apiClient.savePluginRepos([...status.value.plugins, ...additions]);
-    newReposText.value = "";
-    addRepoDialogOpen.value = false;
-    toast.success(t("adminPlugins.repoAddedToast"));
-  } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("common.error"));
-  } finally {
-    savingRepos.value = false;
-  }
-}
-
 async function confirmRemoveRepo(spec: string) {
   const ok = await confirmDialog({
     title: t("adminPlugins.removeRepoTitle"),
@@ -342,23 +201,10 @@ async function confirmRemoveRepo(spec: string) {
     );
     toast.success(t("adminPlugins.repoRemovedToast"));
   } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("common.error"));
+    toastApiError(err, t("common.error"));
   } finally {
     savingRepos.value = false;
   }
-}
-
-function buildRepoGitHubUrl(spec: string): string {
-  const { repo, ref } = splitRepoSpec(spec);
-  const parts = repo.split("/").filter(Boolean);
-  const owner = parts[0] ?? "";
-  const name = parts[1] ?? "";
-  const subpath = parts.slice(2).join("/");
-  if (!owner || !name) return "https://github.com";
-  const base = `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
-  if (!ref && !subpath) return base;
-  const branch = encodeURIComponent(ref || "HEAD");
-  return subpath ? `${base}/tree/${branch}/${subpath}` : `${base}/tree/${branch}`;
 }
 
 function getRepoMenuItems(spec: string): RinDropdownMenuItem[] {
@@ -404,7 +250,7 @@ async function handleDeployNow() {
     toast.success(t("adminPlugins.deployTriggeredToast"));
     startPollingIfActive();
   } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("common.error"));
+    toastApiError(err, t("common.error"));
   } finally {
     deploying.value = false;
   }
@@ -643,109 +489,22 @@ const runStatusMeta = computed(() => {
     </RinCard>
     </template>
 
-    <!-- Custom App Creation Dialog -->
-    <RinDialog v-model:open="customDialogOpen" :title="t('adminPlugins.customDialogTitle')">
-      <RinColumn :gap="4">
-        <RinInput
-          v-model="customAppName"
-          :label="t('adminPlugins.appNameLabel')"
-          :placeholder="t('adminPlugins.appNamePlaceholder')"
-        />
-        <RinInput
-          v-model="customOrg"
-          :label="t('adminPlugins.orgLabel')"
-          :placeholder="t('adminPlugins.orgPlaceholder')"
-        />
-        <RinRow :gap="2" justify="end">
-          <RinButton variant="secondary" @click="customDialogOpen = false">
-            {{ t("common.cancel") }}
-          </RinButton>
-          <RinButton
-            variant="primary"
-            :disabled="creatingApp"
-            @click="handleCreateApp(customAppName, customOrg)"
-          >
-            {{ creatingApp ? t("adminPlugins.creating") : t("adminPlugins.createOneClick") }}
-          </RinButton>
-        </RinRow>
-      </RinColumn>
-    </RinDialog>
+    <GitHubAppCreateDialog
+      v-model:open="customDialogOpen"
+      :creating="creatingApp"
+      @submit="handleCreateApp"
+    />
 
-    <!-- Target Repo & Workflow Dialog -->
-    <RinDialog v-model:open="targetDialogOpen" :title="t('adminPlugins.targetDialogTitle')">
-      <RinColumn :gap="4">
-        <div v-if="repoOptions.length > 0" class="rin-field">
-          <label for="plugin-target-repo" class="rin-field-label">{{ t("adminPlugins.targetRepoLabel") }}</label>
-          <RinSelect
-            id="plugin-target-repo"
-            :model-value="targetRepo"
-            :options="repoOptions"
-            @update:model-value="onTargetRepoChange"
-          />
-        </div>
-        <RinInput v-else v-model="targetRepo" :label="t('adminPlugins.targetRepoLabel')" />
+    <DeployTargetDialog
+      v-model:open="targetDialogOpen"
+      :status="status"
+      @update:status="status = $event"
+    />
 
-        <div v-if="(status?.availableBranches?.length ?? 0) > 0" class="rin-field">
-          <label for="plugin-target-branch" class="rin-field-label">{{ t("adminPlugins.targetBranchLabel") }}</label>
-          <RinSelect
-            id="plugin-target-branch"
-            :model-value="targetBranch"
-            :options="branchOptions"
-            :disabled="loadingTargetMeta"
-            @update:model-value="targetBranch = $event"
-          />
-        </div>
-        <RinInput v-else v-model="targetBranch" :label="t('adminPlugins.targetBranchLabel')" />
-
-        <div v-if="workflowOptions.length > 0" class="rin-field">
-          <label for="plugin-target-workflow" class="rin-field-label">{{ t("adminPlugins.targetWorkflowLabel") }}</label>
-          <RinSelect
-            id="plugin-target-workflow"
-            :model-value="targetWorkflow"
-            :options="workflowOptions"
-            @update:model-value="targetWorkflow = $event"
-          />
-        </div>
-        <RinInput v-else v-model="targetWorkflow" :label="t('adminPlugins.targetWorkflowLabel')" />
-
-        <RinRow :gap="2" justify="end">
-          <RinButton variant="secondary" @click="targetDialogOpen = false">
-            {{ t("common.cancel") }}
-          </RinButton>
-          <RinButton variant="primary" :disabled="savingTarget || !targetRepo.trim()" @click="saveTarget">
-            {{ t("common.save") }}
-          </RinButton>
-        </RinRow>
-      </RinColumn>
-    </RinDialog>
-
-    <!-- Add Plugin Repositories Dialog -->
-    <RinDialog v-model:open="addRepoDialogOpen" :title="t('adminPlugins.addRepoDialogTitle')">
-      <RinColumn :gap="4">
-        <RinTextarea
-          v-model="newReposText"
-          :rows="4"
-          :label="t('adminPlugins.repoInputLabel')"
-          :placeholder="t('adminPlugins.repoInputPlaceholder')"
-        />
-        <RinRow :gap="2" align="center" justify="between" wrap>
-          <RinButton size="sm" variant="ghost" @click="fillExampleRepo">
-            {{ t("adminPlugins.quickAddExample") }}
-          </RinButton>
-          <RinRow :gap="2">
-            <RinButton variant="secondary" @click="addRepoDialogOpen = false">
-              {{ t("common.cancel") }}
-            </RinButton>
-            <RinButton
-              variant="primary"
-              :disabled="savingRepos || !newReposText.trim()"
-              @click="saveAddedRepos"
-            >
-              {{ t("common.save") }}
-            </RinButton>
-          </RinRow>
-        </RinRow>
-      </RinColumn>
-    </RinDialog>
+    <AddPluginRepoDialog
+      v-model:open="addRepoDialogOpen"
+      :existing-plugins="status.plugins"
+      @saved="status = $event"
+    />
   </RinColumn>
 </template>

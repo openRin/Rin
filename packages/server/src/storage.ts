@@ -1,4 +1,4 @@
-import type { StoredStorageConfig } from "./routes/admin-settings.ts";
+import type { StoredStorageConfig } from "./settings-store.ts";
 
 export { resolveR2Bucket } from "./cf-bindings.ts";
 

@@ -21,9 +21,10 @@ import {
 import { Activity, Check, ExternalLink, FileText, Plus, Trash2, X } from "lucide-vue-next";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
-import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import { apiClient } from "../lib/api-client.ts";
 import { useAvatarUpload } from "../lib/avatar-upload.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
+import { toastApiError } from "../lib/ui-utils.ts";
 
 const { t } = useAdminI18n();
 const route = useRoute();
@@ -111,7 +112,7 @@ async function load(force = false) {
     noticeMd.value = settingsRes.friends.noticeMd ?? "";
     hasLoaded.value = true;
   } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("adminFriends.loadFailed"));
+    toastApiError(err, t("adminFriends.loadFailed"));
   } finally {
     loading.value = false;
   }
@@ -138,7 +139,7 @@ async function create() {
     dialogOpen.value = false;
     await load();
   } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("adminFriends.createFailed"));
+    toastApiError(err, t("adminFriends.createFailed"));
   } finally {
     creating.value = false;
   }
@@ -155,7 +156,7 @@ async function saveNotice() {
     noticeDialogOpen.value = false;
     toast.success(t("adminFriends.noticeSaved"));
   } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("adminFriends.noticeSaveFailed"));
+    toastApiError(err, t("adminFriends.noticeSaveFailed"));
   } finally {
     savingNotice.value = false;
   }
@@ -175,7 +176,7 @@ async function setStatus(id: number, status: FriendStatus) {
     if (currentIdx !== -1) {
       items.value[currentIdx] = prev;
     }
-    toast.error(err instanceof ApiClientError ? err.message : t("common.error"));
+    toastApiError(err, t("common.error"));
   }
 }
 
@@ -192,7 +193,7 @@ async function remove(id: number) {
     if (!items.value.some((item) => item.id === removed.id)) {
       items.value.splice(Math.min(idx, items.value.length), 0, removed);
     }
-    toast.error(err instanceof ApiClientError ? err.message : t("common.error"));
+    toastApiError(err, t("common.error"));
   }
 }
 

@@ -1,9 +1,10 @@
-import type { Permission, Role, UserDTO, UserStatus } from "@openrin/contracts";
+import type { Permission, Role, UserStatus } from "@openrin/contracts";
 import { hasPermission } from "@openrin/core";
 import { getOrCreateSigningSecret, sha256Hex, verifyAccessToken } from "../crypto.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";
 import { getCookie, type MiddlewareHandler } from "../router.ts";
+import { toUserDto } from "../utils.ts";
 
 export const SESSION_COOKIE_NAME = "rin_session";
 
@@ -25,19 +26,6 @@ interface PatHitRow extends AuthUserRow {
 
 interface SessionHitRow extends AuthUserRow {
   session_id: string;
-}
-
-function toUserDto(row: AuthUserRow): UserDTO {
-  return {
-    id: row.id,
-    username: row.username,
-    displayName: row.display_name,
-    email: row.email,
-    avatarUrl: row.avatar_url,
-    role: row.role,
-    status: row.status,
-    createdAt: row.created_at,
-  };
 }
 
 export const resolveAuthMiddleware: MiddlewareHandler<ServerEnv> = async (c, next) => {

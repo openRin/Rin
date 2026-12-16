@@ -4,7 +4,7 @@ import { insertRow, type TableRow } from "@openrin/db";
 import type { ServerEnv } from "./env.ts";
 import { AppError } from "./errors.ts";
 import type { RouterContext } from "./router.ts";
-import type { StoredStorageConfig } from "./routes/admin-settings.ts";
+import type { StoredStorageConfig } from "./settings-store.ts";
 import { encodeStorageKey, joinStorageKey, resolveR2Bucket, signAndFetchS3 } from "./storage.ts";
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;

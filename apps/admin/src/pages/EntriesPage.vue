@@ -21,21 +21,21 @@ import {
   toast,
 } from "@openrin/ui";
 import { ExternalLink, FilePlus2, Languages, Pencil, RefreshCw, Trash2 } from "lucide-vue-next";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import BatchTranslateDialog from "../components/BatchTranslateDialog.vue";
-import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import { useCachedList } from "../composables/useCachedList.ts";
+import { usePolling } from "../composables/usePolling.ts";
+import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { compileMarkdownInBrowser } from "../lib/markdown-renderer.ts";
+import { toastApiError } from "../lib/ui-utils.ts";
 
 const route = useRoute();
 const router = useRouter();
 const { t } = useAdminI18n();
 const entryType = computed<EntryType>(() => (route.meta.entryType === "page" ? "page" : "post"));
 
-const items = ref<AdminEntryListItemDTO[]>([]);
-const loading = ref(true);
-const hasLoaded = ref(false);
 const rerendering = ref(false);
 const translateDialogOpen = ref(false);
 const scopedTranslateEntry = ref<AdminEntryListItemDTO | null>(null);
@@ -43,8 +43,24 @@ const enabledLocales = ref<SupportedLocale[]>(["zh-CN", "en"]);
 const defaultLocale = ref<SupportedLocale>("zh-CN");
 const queueBound = ref(false);
 const translateJob = ref<BatchTranslateJobStatus | null>(null);
-let pollTimer: number | null = null;
-let loadSeq = 0;
+
+const {
+  items,
+  loading,
+  hasLoaded,
+  hydrateFromPeek,
+  load: loadEntries,
+  optimisticRemove,
+} = useCachedList<AdminEntryListItemDTO>({
+  peek: () => apiClient.peekAdminEntries(entryType.value)?.items,
+  fetch: async () => (await apiClient.listAdminEntries(entryType.value)).items,
+  errorMessage: () => t("adminEntries.loadFailed"),
+});
+
+const { start: startTranslatePoll, stop: stopTranslatePoll } = usePolling(
+  pollTranslateStatus,
+  3000,
+);
 
 function statusLabel(status: string): string {
   switch (status) {
@@ -57,63 +73,22 @@ function statusLabel(status: string): string {
   }
 }
 
-const cachedEntries = apiClient.peekAdminEntries(entryType.value);
-if (cachedEntries) {
-  items.value = cachedEntries.items;
-  loading.value = false;
-  hasLoaded.value = true;
-}
-
-async function loadEntries() {
-  const seq = ++loadSeq;
-  loading.value = true;
-  try {
-    const listRes = await apiClient.listAdminEntries(entryType.value);
-    if (seq !== loadSeq) return;
-    items.value = listRes.items;
-    hasLoaded.value = true;
-  } catch (err) {
-    if (seq !== loadSeq) return;
-    toast.error(err instanceof ApiClientError ? err.message : t("adminEntries.loadFailed"));
-  } finally {
-    if (seq === loadSeq) {
-      loading.value = false;
-    }
-  }
-}
-
 onMounted(() => {
   void loadEntries();
   void loadTranslateMeta();
 });
-onBeforeUnmount(stopTranslatePoll);
-watch(entryType, (nextType) => {
-  const cached = apiClient.peekAdminEntries(nextType);
-  if (cached) {
-    items.value = cached.items;
-    hasLoaded.value = true;
-  } else {
+watch(entryType, () => {
+  if (!hydrateFromPeek()) {
     hasLoaded.value = false;
     items.value = [];
   }
-  loadEntries();
+  void loadEntries();
 });
 
 async function handleDelete(id: number) {
-  const idx = items.value.findIndex((item) => item.id === id);
-  if (idx === -1) return;
-  const removed = items.value[idx];
-  if (!removed) return;
-  items.value.splice(idx, 1);
-
-  try {
-    await apiClient.deleteEntry(id);
-  } catch (err) {
-    if (!items.value.some((item) => item.id === removed.id)) {
-      items.value.splice(Math.min(idx, items.value.length), 0, removed);
-    }
-    toast.error(err instanceof ApiClientError ? err.message : t("common.error"));
-  }
+  await optimisticRemove(id, () => apiClient.deleteEntry(id), {
+    fallbackError: t("common.error"),
+  });
 }
 
 async function confirmDelete(item: AdminEntryListItemDTO) {
@@ -187,20 +162,6 @@ async function loadTranslateMeta() {
   } catch {
     // Ignore optional status bootstrap errors
   }
-}
-
-function stopTranslatePoll() {
-  if (pollTimer !== null) {
-    window.clearInterval(pollTimer);
-    pollTimer = null;
-  }
-}
-
-function startTranslatePoll() {
-  stopTranslatePoll();
-  pollTimer = window.setInterval(() => {
-    void pollTranslateStatus();
-  }, 3000);
 }
 
 async function pollTranslateStatus() {
@@ -285,7 +246,7 @@ async function handleBatchRerender() {
     toast.success(t("adminEntries.rerenderDone", { count }));
     await loadEntries();
   } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("adminEntries.rerenderFailed"));
+    toastApiError(err, t("adminEntries.rerenderFailed"));
   } finally {
     rerendering.value = false;
   }

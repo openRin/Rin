@@ -1,41 +1,17 @@
 import {
   CreateUserSchema,
   type InferOutput,
-  type Role,
   UpdateUserSchema,
-  type UserDTO,
-  type UserStatus,
   type UsersListResponse,
 } from "@openrin/contracts";
 import { bumpCacheEpoch } from "@openrin/core";
-import {
-  deleteRow,
-  findMany,
-  findOne,
-  insertRow,
-  queryOne,
-  sql,
-  type TableRow,
-  updateRow,
-} from "@openrin/db";
+import { deleteRow, findMany, findOne, insertRow, queryOne, sql, updateRow } from "@openrin/db";
 import { hashPassword } from "../crypto.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
 import { requirePermission } from "../middleware/auth.ts";
 import { Router } from "../router.ts";
-
-function toUserDto(row: TableRow<"users">): UserDTO {
-  return {
-    id: row.id,
-    username: row.username,
-    displayName: row.display_name,
-    email: row.email,
-    avatarUrl: row.avatar_url,
-    role: row.role as Role,
-    status: row.status as UserStatus,
-    createdAt: row.created_at,
-  };
-}
+import { parseIdParam, toUserDto } from "../utils.ts";
 
 async function countActiveAdmins(db: D1Database): Promise<number> {
   const row = await queryOne<{ count: number }>(
@@ -83,10 +59,7 @@ export function createUserRoutes() {
   });
 
   app.patch("/:id", validateJson(UpdateUserSchema, "users.invalidUpdatePayload"), async (c) => {
-    const id = Number.parseInt(c.req.param("id"), 10);
-    if (!Number.isFinite(id)) {
-      throw new AppError("BAD_REQUEST", 400, "users.invalidId");
-    }
+    const id = parseIdParam(c, "id", "users.invalidId");
 
     const db = c.get("db");
     const target = await findOne(db, "users", { id });
@@ -150,10 +123,7 @@ export function createUserRoutes() {
 
   app.delete("/:id", async (c) => {
     const actor = c.get("user")!;
-    const id = Number.parseInt(c.req.param("id"), 10);
-    if (!Number.isFinite(id)) {
-      throw new AppError("BAD_REQUEST", 400, "users.invalidId");
-    }
+    const id = parseIdParam(c, "id", "users.invalidId");
 
     if (actor.id === id) {
       throw new AppError("BAD_REQUEST", 400, "users.cannotDeleteSelf");

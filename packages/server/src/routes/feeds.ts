@@ -3,15 +3,7 @@ import { createPublicCacheHeaders, fetchPublishedEntriesBatchFast } from "@openr
 import { buildLocalizedPath, normalizeLocaleTag } from "@openrin/i18n";
 import type { ServerEnv } from "../env.ts";
 import type { Router, RouterContext } from "../router.ts";
-
-function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
-}
+import { escapeXml } from "../utils.ts";
 
 function stripCdataEnd(value: string): string {
   return value.replace(/]]>/g, "]]]]><![CDATA[>");

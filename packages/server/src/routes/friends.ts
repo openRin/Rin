@@ -24,8 +24,9 @@ import { requireFeature } from "../middleware/feature.ts";
 import { rateLimit } from "../middleware/rate-limit.ts";
 import { Router } from "../router.ts";
 import { enqueueOrRunTask } from "../runtime.ts";
+import type { StoredFriendsConfig, StoredWebhookConfig } from "../settings-store.ts";
 import { verifyTurnstileIfEnabled } from "../turnstile.ts";
-import type { StoredFriendsConfig, StoredWebhookConfig } from "./admin-settings.ts";
+import { parseIdParam } from "../utils.ts";
 
 function toFriendDto(row: TableRow<"friends">): FriendDTO {
   return {
@@ -247,10 +248,7 @@ export function createAdminFriendsRoutes() {
   });
 
   app.patch("/:id", validateJson(UpdateFriendSchema, "friends.invalidUpdatePayload"), async (c) => {
-    const id = Number.parseInt(c.req.param("id"), 10);
-    if (!Number.isFinite(id)) {
-      throw new AppError("BAD_REQUEST", 400, "friends.invalidId");
-    }
+    const id = parseIdParam(c, "id", "friends.invalidId");
 
     const db = c.get("db");
     const input = c.req.valid<InferOutput<typeof UpdateFriendSchema>>("json");
@@ -284,10 +282,7 @@ export function createAdminFriendsRoutes() {
   });
 
   app.delete("/:id", async (c) => {
-    const id = Number.parseInt(c.req.param("id"), 10);
-    if (!Number.isFinite(id)) {
-      throw new AppError("BAD_REQUEST", 400, "friends.invalidId");
-    }
+    const id = parseIdParam(c, "id", "friends.invalidId");
 
     const db = c.get("db");
     const deleted = await deleteRow(db, "friends", { id });

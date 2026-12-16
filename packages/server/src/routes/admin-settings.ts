@@ -25,119 +25,38 @@ import { requirePermission } from "../middleware/auth.ts";
 import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
 import { invalidateFeatureStatesCache } from "../middleware/feature.ts";
 import { Router } from "../router.ts";
+import {
+  DEFAULT_AI_CONFIG,
+  DEFAULT_COMMENTS_CONFIG,
+  DEFAULT_FRIENDS_CONFIG,
+  DEFAULT_FRIENDS_NOTICE,
+  DEFAULT_OAUTH_GITHUB,
+  DEFAULT_SITE_FOOTER,
+  DEFAULT_STORAGE_S3,
+  DEFAULT_WEBHOOK_CONFIG,
+  resolveSecretUpdate,
+  type StoredAiConfig,
+  type StoredCommentsConfig,
+  type StoredFriendsConfig,
+  type StoredFriendsNotice,
+  type StoredSiteFooter,
+  type StoredStorageConfig,
+  type StoredWebhookConfig,
+  validateOriginUrl,
+} from "../settings-store.ts";
 import type { StoredTurnstilePublic } from "../turnstile.ts";
+import { safeJsonParse } from "../utils.ts";
 import type { StoredGitHubOAuthConfig } from "./oauth.ts";
 
-export interface StoredStorageConfig {
-  s3Endpoint: string;
-  s3Bucket: string;
-  s3Region: string;
-  s3AccessHost: string;
-  s3AccessKeyId: string;
-  s3ForcePathStyle: boolean;
-  s3Folder?: string;
-  s3SecretAccessKey: string;
-}
-
-export interface StoredAiConfig {
-  apiUrl: string;
-  model: string;
-  prompt: string;
-  apiKey: string;
-}
-
-export interface StoredWebhookConfig {
-  url: string;
-  secret: string;
-}
-
-export interface StoredCommentsConfig {
-  requireApproval: boolean;
-}
-
-export interface StoredFriendsConfig {
-  autoAccept: boolean;
-}
-
-export interface StoredFriendsNotice {
-  noticeMd: string;
-  noticeHtml: string;
-}
-
-export interface StoredSiteFooter {
-  footerMd: string;
-  footerHtml: string;
-}
-
-const DEFAULT_OAUTH_GITHUB: StoredGitHubOAuthConfig = {
-  enabled: false,
-  clientId: "",
-  clientSecret: "",
+export type {
+  StoredAiConfig,
+  StoredCommentsConfig,
+  StoredFriendsConfig,
+  StoredFriendsNotice,
+  StoredSiteFooter,
+  StoredStorageConfig,
+  StoredWebhookConfig,
 };
-
-const DEFAULT_STORAGE_S3: StoredStorageConfig = {
-  s3Endpoint: "",
-  s3Bucket: "",
-  s3Region: "auto",
-  s3AccessHost: "",
-  s3AccessKeyId: "",
-  s3ForcePathStyle: false,
-  s3Folder: "",
-  s3SecretAccessKey: "",
-};
-
-const DEFAULT_AI_CONFIG: StoredAiConfig = {
-  apiUrl: "https://api.openai.com/v1",
-  model: "gpt-4o-mini",
-  prompt: "Summarize the following article concisely in the same language.",
-  apiKey: "",
-};
-
-const DEFAULT_WEBHOOK_CONFIG: StoredWebhookConfig = {
-  url: "",
-  secret: "",
-};
-
-const DEFAULT_COMMENTS_CONFIG: StoredCommentsConfig = {
-  requireApproval: false,
-};
-
-const DEFAULT_FRIENDS_CONFIG: StoredFriendsConfig = {
-  autoAccept: false,
-};
-
-const DEFAULT_FRIENDS_NOTICE: StoredFriendsNotice = {
-  noticeMd: "",
-  noticeHtml: "",
-};
-
-const DEFAULT_SITE_FOOTER: StoredSiteFooter = {
-  footerMd: "",
-  footerHtml: "",
-};
-
-function safeJsonParse<T>(raw: string | undefined, fallback: T): T {
-  if (!raw) return fallback;
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-}
-
-function validateOriginUrl(raw: string): string {
-  try {
-    const parsed = new URL(raw);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      throw new Error("Invalid protocol");
-    }
-    return parsed.origin;
-  } catch {
-    throw new AppError("VALIDATION_ERROR", 400, "settings.invalidCorsOrigin", {
-      params: { origin: raw },
-    });
-  }
-}
 
 interface RawSettingRow {
   key: string;
@@ -373,7 +292,7 @@ export function createAdminSettingsRoutes(
           existingMap.get(SETTING_KEYS.OAUTH_GITHUB),
           DEFAULT_OAUTH_GITHUB,
         );
-        const nextSecret = input.oauth.github.clientSecret?.trim() || prev.clientSecret;
+        const nextSecret = resolveSecretUpdate(prev.clientSecret, input.oauth.github.clientSecret);
         updates.push({
           key: SETTING_KEYS.OAUTH_GITHUB,
           value: {
@@ -390,7 +309,10 @@ export function createAdminSettingsRoutes(
           existingMap.get(SETTING_KEYS.STORAGE_S3),
           DEFAULT_STORAGE_S3,
         );
-        const nextSecret = input.storage.s3SecretAccessKey?.trim() || prev.s3SecretAccessKey;
+        const nextSecret = resolveSecretUpdate(
+          prev.s3SecretAccessKey,
+          input.storage.s3SecretAccessKey,
+        );
         updates.push({
           key: SETTING_KEYS.STORAGE_S3,
           value: {
@@ -412,7 +334,7 @@ export function createAdminSettingsRoutes(
           existingMap.get(SETTING_KEYS.AI_CONFIG),
           DEFAULT_AI_CONFIG,
         );
-        const nextKey = input.ai.apiKey?.trim() || prev.apiKey;
+        const nextKey = resolveSecretUpdate(prev.apiKey, input.ai.apiKey);
         updates.push({
           key: SETTING_KEYS.AI_CONFIG,
           value: {
@@ -430,7 +352,7 @@ export function createAdminSettingsRoutes(
           existingMap.get(SETTING_KEYS.WEBHOOK_CONFIG),
           DEFAULT_WEBHOOK_CONFIG,
         );
-        const nextSecret = input.webhook.secret?.trim() || prev.secret;
+        const nextSecret = resolveSecretUpdate(prev.secret, input.webhook.secret);
         updates.push({
           key: SETTING_KEYS.WEBHOOK_CONFIG,
           value: { url: input.webhook.url, secret: nextSecret },

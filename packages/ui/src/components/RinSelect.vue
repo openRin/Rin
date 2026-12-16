@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { Check, ChevronDown } from "lucide-vue-next";
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, ref } from "vue";
+import { useDismissableLayer } from "../composables/useDismissableLayer.ts";
+import { useFloatingPosition } from "../composables/useFloatingPosition.ts";
 
 export interface RinSelectOption {
   value: string;
@@ -32,11 +34,6 @@ const open = ref(false);
 const activeIndex = ref(-1);
 const triggerRef = ref<HTMLButtonElement | null>(null);
 const menuRef = ref<HTMLDivElement | null>(null);
-const menuStyle = ref<{ top: string; left: string; minWidth: string }>({
-  top: "0px",
-  left: "0px",
-  minWidth: "140px",
-});
 
 const selectedOption = computed(() => props.options.find((opt) => opt.value === props.modelValue));
 
@@ -44,22 +41,22 @@ const displayLabel = computed(
   () => selectedOption.value?.label ?? props.placeholder ?? props.modelValue,
 );
 
-function updatePosition() {
-  const el = triggerRef.value;
-  if (!el) return;
-  const rect = el.getBoundingClientRect();
-  const margin = 6;
-  const estimatedHeight = Math.min(props.options.length * 34 + 12, 248);
-  const fitsBelow = rect.bottom + margin + estimatedHeight <= window.innerHeight - 8;
-  const top = fitsBelow ? rect.bottom + margin : Math.max(8, rect.top - margin - estimatedHeight);
-  const minWidth = Math.max(rect.width, 136);
-  const left = Math.min(rect.left, Math.max(8, window.innerWidth - minWidth - 8));
-  menuStyle.value = {
-    top: `${Math.round(top)}px`,
-    left: `${Math.round(left)}px`,
-    minWidth: `${Math.round(minWidth)}px`,
-  };
-}
+const { coords } = useFloatingPosition({
+  open,
+  triggerRef,
+  contentRef: menuRef,
+  align: "start",
+  sideOffset: 6,
+  minWidth: 136,
+  matchTriggerWidth: true,
+  estimatedHeight: () => Math.min(props.options.length * 34 + 12, 248),
+});
+
+const menuStyle = computed(() => ({
+  top: `${coords.value.top}px`,
+  left: `${coords.value.left}px`,
+  minWidth: `${coords.value.minWidth}px`,
+}));
 
 function closeMenu(restoreFocus = false) {
   open.value = false;
@@ -69,20 +66,18 @@ function closeMenu(restoreFocus = false) {
   }
 }
 
-async function openMenu() {
+function openMenu() {
   if (props.disabled || props.options.length === 0) return;
   const currentIdx = props.options.findIndex((opt) => opt.value === props.modelValue);
   activeIndex.value = Math.max(currentIdx, 0);
   open.value = true;
-  await nextTick();
-  updatePosition();
 }
 
 function toggleMenu() {
   if (open.value) {
     closeMenu();
   } else {
-    void openMenu();
+    openMenu();
   }
 }
 
@@ -114,7 +109,7 @@ function handleKeydown(event: KeyboardEvent) {
       event.key === " "
     ) {
       event.preventDefault();
-      void openMenu();
+      openMenu();
     }
     return;
   }
@@ -145,40 +140,11 @@ function handleKeydown(event: KeyboardEvent) {
   }
 }
 
-function handleDocumentPointerDown(event: PointerEvent) {
-  if (!open.value) return;
-  const target = event.target as Node | null;
-  if (!target) return;
-  if (triggerRef.value?.contains(target) || menuRef.value?.contains(target)) {
-    return;
-  }
-  closeMenu(false);
-}
-
-function handleViewportChange() {
-  if (open.value) {
-    updatePosition();
-  }
-}
-
-watch(open, (isOpen) => {
-  if (typeof window === "undefined") return;
-  if (isOpen) {
-    window.addEventListener("pointerdown", handleDocumentPointerDown, true);
-    window.addEventListener("resize", handleViewportChange);
-    window.addEventListener("scroll", handleViewportChange, true);
-  } else {
-    window.removeEventListener("pointerdown", handleDocumentPointerDown, true);
-    window.removeEventListener("resize", handleViewportChange);
-    window.removeEventListener("scroll", handleViewportChange, true);
-  }
-});
-
-onBeforeUnmount(() => {
-  if (typeof window === "undefined") return;
-  window.removeEventListener("pointerdown", handleDocumentPointerDown, true);
-  window.removeEventListener("resize", handleViewportChange);
-  window.removeEventListener("scroll", handleViewportChange, true);
+useDismissableLayer({
+  open,
+  refs: [triggerRef, menuRef],
+  onDismiss: () => closeMenu(false),
+  closeOnEscape: false,
 });
 </script>
 

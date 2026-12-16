@@ -11,7 +11,7 @@ import { translateWithAi } from "./ai-translate.ts";
 import { resolveWorkersAi } from "./cf-bindings.ts";
 import type { RinEnv } from "./env.ts";
 import { syncEntryFts } from "./fts.ts";
-import type { StoredAiConfig } from "./routes/admin-settings.ts";
+import type { StoredAiConfig } from "./settings-store.ts";
 
 export async function isAiConfigured(db: D1Database, env?: RinEnv): Promise<boolean> {
   if (env && resolveWorkersAi(env)) {

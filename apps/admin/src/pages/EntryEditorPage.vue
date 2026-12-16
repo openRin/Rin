@@ -13,23 +13,16 @@ import {
   confirmDialog,
   RinBadge,
   RinButton,
-  RinCheckbox,
   RinColumn,
-  RinDialog,
   RinDropdownMenu,
   type RinDropdownMenuItem,
-  RinGrid,
-  RinImageUpload,
   RinInput,
   RinRow,
-  RinSelect,
   type RinSelectOption,
-  RinTextarea,
   toast,
 } from "@openrin/ui";
 import {
   GripVertical,
-  Images,
   Languages,
   Plus,
   Save,
@@ -44,12 +37,13 @@ import AiTranslateDialog, {
   type TranslateApplyPayload,
 } from "../components/AiTranslateDialog.vue";
 import ArticleImagePickerDialog from "../components/ArticleImagePickerDialog.vue";
+import EntrySettingsDialog from "../components/EntrySettingsDialog.vue";
 import MarkdownEditor from "../components/MarkdownEditor.vue";
-import { ApiClientError, apiClient } from "../lib/api-client.ts";
-import { useAvatarUpload } from "../lib/avatar-upload.ts";
+import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { compileMarkdownInBrowser } from "../lib/markdown-renderer.ts";
 import { isModuleEnabled } from "../lib/modules.ts";
+import { toastApiError } from "../lib/ui-utils.ts";
 
 interface EditableTranslation {
   locale: SupportedLocale;
@@ -63,7 +57,6 @@ interface EditableTranslation {
 const route = useRoute();
 const router = useRouter();
 const { t } = useAdminI18n();
-const { uploadAvatar, avatarLabels } = useAvatarUpload();
 
 const entryId = computed(() => {
   const raw = route.params.id;
@@ -233,7 +226,7 @@ onMounted(async () => {
       });
     }
   } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("adminEditor.loadFailed"));
+    toastApiError(err, t("adminEditor.loadFailed"));
   } finally {
     loading.value = false;
   }
@@ -320,7 +313,7 @@ async function handleSave(targetStatus?: EntryStatus) {
       toast.success(t("adminEditor.createdNotice"));
     }
   } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("adminEditor.saveFailed"));
+    toastApiError(err, t("adminEditor.saveFailed"));
   } finally {
     saving.value = false;
   }
@@ -343,7 +336,7 @@ async function generateAiSummary() {
       toast.error(res.reason ?? t("adminEditor.aiFailed"));
     }
   } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("adminEditor.aiFailed"));
+    toastApiError(err, t("adminEditor.aiFailed"));
   } finally {
     aiGenerating.value = false;
   }
@@ -411,7 +404,7 @@ async function confirmDeleteCurrentEntry() {
     await apiClient.deleteEntry(entryId.value);
     await router.replace(type.value === "page" ? "/pages" : "/entries");
   } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("common.error"));
+    toastApiError(err, t("common.error"));
   }
 }
 
@@ -538,97 +531,20 @@ const editorMoreMenuItems = computed<RinDropdownMenuItem[]>(() => {
         />
       </template>
 
-      <RinDialog v-model:open="settingsDialogOpen" :title="t('adminEditor.entrySettings')" size="lg">
-        <RinColumn :gap="4">
-          <RinGrid :cols="2" :gap="4">
-            <RinInput
-              id="e-slug"
-              v-model="slug"
-              :label="t('adminEditor.slug')"
-              :placeholder="t('adminEditor.slugPlaceholder')"
-            />
-            <RinInput id="e-tags" v-model="tagsText" :label="t('adminEditor.tags')" :placeholder="t('adminEditor.tagsPlaceholder')" />
-            <RinSelect
-              id="e-type"
-              :model-value="type"
-              :label="t('common.type')"
-              :options="typeOptions"
-              @update:model-value="type = $event as EntryType"
-            />
-            <RinSelect
-              id="e-status"
-              :model-value="status"
-              :label="t('common.status')"
-              :options="statusOptions"
-              @update:model-value="status = $event as EntryStatus"
-            />
-          </RinGrid>
-
-          <RinImageUpload
-            v-model="coverImage"
-            :upload-fn="uploadAvatar"
-            :aspect-ratio="16 / 9"
-            :output-width="1280"
-            shape="rounded"
-            :label="t('adminEditor.coverImage')"
-            :labels="avatarLabels"
-          >
-            <template #actions="{ openUrl, busy }">
-              <RinButton
-                type="button"
-                variant="secondary"
-                size="sm"
-                :disabled="busy"
-                @click="openArticleImagePicker(openUrl)"
-              >
-                <Images :size="14" />
-                <span>{{ t("adminEditor.extractFromContent") }}</span>
-              </RinButton>
-            </template>
-          </RinImageUpload>
-
-          <template v-if="currentTranslation">
-            <RinInput
-              id="t-summary"
-              v-model="currentTranslation.summary"
-              :label="t('adminEditor.summaryLabel', { locale: LOCALE_LABELS[currentTranslation.locale] })"
-            />
-            <RinColumn
-              v-if="isModuleEnabled('ai-summary') || Boolean(currentTranslation.aiSummary)"
-              :gap="2"
-            >
-              <RinRow align="center" justify="between">
-                <span class="rin-field-label">{{ t("adminEditor.aiSummary") }}</span>
-                <RinButton
-                  v-if="currentTranslation.aiSummary"
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  @click="currentTranslation.aiSummary = ''"
-                >
-                  {{ t("adminEditor.clearAiSummary") }}
-                </RinButton>
-              </RinRow>
-              <RinTextarea
-                v-model="currentTranslation.aiSummary"
-                :rows="2"
-                :placeholder="t('adminEditor.aiSummaryPlaceholder')"
-              />
-            </RinColumn>
-          </template>
-
-          <RinRow :gap="5" align="center" wrap>
-            <RinCheckbox id="e-pinned" v-model="pinned" :label="t('adminEditor.pinned')" />
-            <RinCheckbox id="e-listed" v-model="listed" :label="t('adminEditor.listed')" />
-          </RinRow>
-
-          <RinRow justify="end">
-            <RinButton type="button" size="sm" @click="settingsDialogOpen = false">
-              {{ t("common.save") }}
-            </RinButton>
-          </RinRow>
-        </RinColumn>
-      </RinDialog>
+      <EntrySettingsDialog
+        v-model:open="settingsDialogOpen"
+        v-model:slug="slug"
+        v-model:tags-text="tagsText"
+        v-model:type="type"
+        v-model:status="status"
+        v-model:cover-image="coverImage"
+        v-model:pinned="pinned"
+        v-model:listed="listed"
+        :type-options="typeOptions"
+        :status-options="statusOptions"
+        :current-translation="currentTranslation ?? null"
+        @extract-cover="openArticleImagePicker"
+      />
 
       <AiTranslateDialog
         v-if="currentTranslation"

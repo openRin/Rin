@@ -11,6 +11,7 @@ import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
 import { requireAuth } from "../middleware/auth.ts";
 import { Router } from "../router.ts";
+import { parseIdParam } from "../utils.ts";
 
 function toPatDto(row: TableRow<"api_tokens">): PatDTO {
   let scopes: string[] = ["*"];
@@ -88,10 +89,7 @@ export function createTokenRoutes() {
 
   app.delete("/:id", async (c) => {
     const user = c.get("user")!;
-    const id = Number.parseInt(c.req.param("id"), 10);
-    if (!Number.isFinite(id)) {
-      throw new AppError("BAD_REQUEST", 400, "tokens.invalidId");
-    }
+    const id = parseIdParam(c, "id", "tokens.invalidId");
 
     const db = c.get("db");
     const token = await findOne(db, "api_tokens", { id });

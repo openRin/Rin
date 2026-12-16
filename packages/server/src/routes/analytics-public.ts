@@ -12,6 +12,7 @@ import { maybeRunOpportunisticCompaction } from "../plugins/analytics-insights/c
 import { METRIC } from "../plugins/analytics-insights/constants.ts";
 import { Router, type RouterContext } from "../router.ts";
 import { serverTimingMiddleware } from "../timing.ts";
+import { parseIdParam } from "../utils.ts";
 
 interface SettingRow {
   value_json: string;
@@ -62,10 +63,7 @@ export function createPublicAnalyticsRoutes() {
   const app = new Router<ServerEnv>();
 
   app.get("/stats/:entryId", async (c) => {
-    const entryId = Number.parseInt(c.req.param("entryId"), 10);
-    if (!Number.isFinite(entryId) || entryId < 1) {
-      throw new AppError("BAD_REQUEST", 400, "analytics.invalidEntryId");
-    }
+    const entryId = parseIdParam(c, "entryId", "analytics.invalidEntryId", { min: 1 });
 
     const db = c.get("rawDb");
     const timing = c.get("timing");

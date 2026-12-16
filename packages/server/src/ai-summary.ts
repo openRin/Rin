@@ -3,7 +3,7 @@ import { bumpCacheEpoch, readSetting, SETTING_KEYS } from "@openrin/core";
 import { translateServerError } from "@openrin/i18n/errors";
 import { runAiChatCompletion } from "./ai-provider.ts";
 import type { RinEnv } from "./env.ts";
-import type { StoredAiConfig } from "./routes/admin-settings.ts";
+import type { StoredAiConfig } from "./settings-store.ts";
 
 export interface AiSummaryResult {
   ok: boolean;

@@ -13,7 +13,7 @@ function detectInitialLocale(): SupportedLocale {
     // Ignore storage access errors
   }
 
-  const navLang = window.navigator?.language ?? "";
+  const navLang = typeof window !== "undefined" ? (window.navigator?.language ?? "") : "";
   const exact = normalizeLocaleTag(navLang);
   if (exact) return exact;
   const lower = navLang.toLowerCase();
@@ -32,7 +32,9 @@ export function getAdminLocale(): SupportedLocale {
   return activeLocale.value;
 }
 
-document.documentElement.lang = activeLocale.value;
+if (typeof document !== "undefined") {
+  document.documentElement.lang = activeLocale.value;
+}
 
 export function setAdminLocale(next: SupportedLocale | string): void {
   const normalized = normalizeLocaleTag(next);

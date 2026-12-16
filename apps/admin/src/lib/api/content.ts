@@ -1,0 +1,312 @@
+import type {
+  AdminCommentDTO,
+  AdminEntryDetailDTO,
+  AdminEntryListItemDTO,
+  AdminFriendInput,
+  AiTranslateInput,
+  AiTranslateResponse,
+  BatchTranslateEntriesInput,
+  BatchTranslateEntriesResponse,
+  BatchTranslateStatusResponse,
+  CleanupUnusedMediaResponse,
+  CommentStatus,
+  EntryType,
+  FriendDTO,
+  MediaAssetDTO,
+  MomentDTO,
+  PatchTranslationRenderInput,
+  StaleRenderItemDTO,
+  UpdateFriendInput,
+  UpsertEntryInput,
+  UpsertMomentInput,
+} from "@openrin/contracts";
+import { invalidateCache, patchCache, patchCacheByPrefix, peekCache } from "../cache.ts";
+import { apiRequest, cachedGet, mutateJson } from "./http.ts";
+
+export const contentApi = {
+  // Entries & Pages
+  peekAdminEntries(type?: EntryType): { items: AdminEntryListItemDTO[] } | undefined {
+    const qs = type ? `?type=${type}` : "";
+    return peekCache<{ items: AdminEntryListItemDTO[] }>(`/api/v1/admin/entries${qs}`);
+  },
+
+  listAdminEntries(type?: EntryType, force = false): Promise<{ items: AdminEntryListItemDTO[] }> {
+    const qs = type ? `?type=${type}` : "";
+    return cachedGet(`/api/v1/admin/entries${qs}`, force);
+  },
+
+  getAdminEntry(id: number): Promise<AdminEntryDetailDTO> {
+    return apiRequest<AdminEntryDetailDTO>(`/api/v1/admin/entries/${id}`);
+  },
+
+  createEntry(input: UpsertEntryInput): Promise<{ id: number; slug: string; cacheEpoch: number }> {
+    return mutateJson("POST", "/api/v1/admin/entries", input, [
+      "/api/v1/admin/entries",
+      "/api/v1/admin/analytics/overview",
+      "/api/v1/admin/media",
+    ]);
+  },
+
+  updateEntry(
+    id: number,
+    input: UpsertEntryInput,
+  ): Promise<{ id: number; slug: string; cacheEpoch: number }> {
+    return mutateJson("PUT", `/api/v1/admin/entries/${id}`, input, [
+      "/api/v1/admin/entries",
+      "/api/v1/admin/analytics/overview",
+      "/api/v1/admin/media",
+    ]);
+  },
+
+  async deleteEntry(id: number): Promise<{ ok: boolean }> {
+    const res = await mutateJson<{ ok: boolean }>(
+      "DELETE",
+      `/api/v1/admin/entries/${id}`,
+      undefined,
+      ["/api/v1/admin/analytics/overview", "/api/v1/admin/media"],
+    );
+    patchCacheByPrefix<{ items: AdminEntryListItemDTO[] }>("/api/v1/admin/entries", (prev) => ({
+      items: prev.items.filter((item) => item.id !== id),
+    }));
+    return res;
+  },
+
+  listStaleRenders(): Promise<{ items: StaleRenderItemDTO[] }> {
+    return apiRequest<{ items: StaleRenderItemDTO[] }>("/api/v1/admin/entries/stale-renders");
+  },
+
+  patchTranslationRender(
+    entryId: number,
+    locale: string,
+    input: PatchTranslationRenderInput,
+  ): Promise<{ ok: boolean }> {
+    return mutateJson(
+      "PATCH",
+      `/api/v1/admin/entries/${entryId}/translations/${encodeURIComponent(locale)}/render`,
+      input,
+      ["/api/v1/admin/entries"],
+    );
+  },
+
+  startBatchTranslateEntries(
+    input: BatchTranslateEntriesInput,
+  ): Promise<BatchTranslateEntriesResponse> {
+    return mutateJson("POST", "/api/v1/admin/entries/translate-batch", input, [
+      "/api/v1/admin/entries",
+    ]);
+  },
+
+  getBatchTranslateStatus(): Promise<BatchTranslateStatusResponse> {
+    return apiRequest<BatchTranslateStatusResponse>("/api/v1/admin/entries/translate-batch/status");
+  },
+
+  // Media
+  peekMedia(): { items: MediaAssetDTO[] } | undefined {
+    return peekCache<{ items: MediaAssetDTO[] }>("/api/v1/admin/media");
+  },
+
+  listMedia(force = false): Promise<{ items: MediaAssetDTO[] }> {
+    return cachedGet("/api/v1/admin/media", force);
+  },
+
+  async uploadMedia(file: File): Promise<{ item: MediaAssetDTO }> {
+    const form = new FormData();
+    form.append("file", file);
+    const res = await apiRequest<{ item: MediaAssetDTO }>("/api/v1/admin/media/upload", {
+      method: "POST",
+      body: form,
+    });
+    patchCache<{ items: MediaAssetDTO[] }>("/api/v1/admin/media", (prev) => ({
+      items: [res.item, ...prev.items],
+    }));
+    return res;
+  },
+
+  async deleteMedia(id: number): Promise<{ ok: boolean }> {
+    const res = await apiRequest<{ ok: boolean }>(`/api/v1/admin/media/${id}`, {
+      method: "DELETE",
+    });
+    patchCache<{ items: MediaAssetDTO[] }>("/api/v1/admin/media", (prev) => ({
+      items: prev.items.filter((item) => item.id !== id),
+    }));
+    return res;
+  },
+
+  async cleanupUnusedMedia(): Promise<CleanupUnusedMediaResponse> {
+    const res = await apiRequest<CleanupUnusedMediaResponse>("/api/v1/admin/media/cleanup-unused", {
+      method: "POST",
+    });
+    const removed = new Set(res.deletedIds);
+    patchCache<{ items: MediaAssetDTO[] }>("/api/v1/admin/media", (prev) => ({
+      items: prev.items.filter((item) => !removed.has(item.id)),
+    }));
+    return res;
+  },
+
+  // AI Summary & Translation
+  generateAiSummary(
+    entryId: number,
+    locale?: string,
+    override?: { title?: string; contentMd?: string },
+  ): Promise<{ ok: boolean; queued: boolean; aiSummary?: string; reason?: string }> {
+    return apiRequest(`/api/v1/admin/entries/${entryId}/ai-summary`, {
+      method: "POST",
+      body: JSON.stringify({
+        ...(locale ? { locale } : {}),
+        ...(override?.title !== undefined ? { title: override.title } : {}),
+        ...(override?.contentMd !== undefined ? { contentMd: override.contentMd } : {}),
+      }),
+    });
+  },
+
+  aiTranslate(input: AiTranslateInput): Promise<AiTranslateResponse> {
+    return apiRequest<AiTranslateResponse>("/api/v1/admin/ai/translate", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  // Comments
+  peekAdminComments(status?: CommentStatus): { items: AdminCommentDTO[] } | undefined {
+    const qs = status ? `?status=${status}` : "";
+    return peekCache<{ items: AdminCommentDTO[] }>(`/api/v1/admin/comments${qs}`);
+  },
+
+  listAdminComments(status?: CommentStatus, force = false): Promise<{ items: AdminCommentDTO[] }> {
+    const qs = status ? `?status=${status}` : "";
+    return cachedGet(`/api/v1/admin/comments${qs}`, force);
+  },
+
+  async moderateComment(
+    id: number,
+    status: CommentStatus,
+  ): Promise<{ ok: boolean; status: CommentStatus }> {
+    const res = await apiRequest<{ ok: boolean; status: CommentStatus }>(
+      `/api/v1/admin/comments/${id}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ status }),
+      },
+    );
+    patchCacheByPrefix<{ items: AdminCommentDTO[] }>("/api/v1/admin/comments", (prev, key) => {
+      const queryStatus = key.includes("?status=") ? key.split("?status=")[1] : "";
+      if (queryStatus && queryStatus !== status) {
+        return { items: prev.items.filter((item) => item.id !== id) };
+      }
+      return {
+        items: prev.items.map((item) => (item.id === id ? { ...item, status } : item)),
+      };
+    });
+    invalidateCache("/api/v1/admin/analytics/overview");
+    return res;
+  },
+
+  async deleteComment(id: number): Promise<{ ok: boolean }> {
+    const res = await apiRequest<{ ok: boolean }>(`/api/v1/admin/comments/${id}`, {
+      method: "DELETE",
+    });
+    patchCacheByPrefix<{ items: AdminCommentDTO[] }>("/api/v1/admin/comments", (prev) => ({
+      items: prev.items
+        .filter((item) => item.id !== id)
+        .map((item) => (item.parentId === id ? { ...item, parentId: null } : item)),
+    }));
+    invalidateCache("/api/v1/admin/analytics/overview");
+    return res;
+  },
+
+  // Moments
+  peekMoments(limit = 50, offset = 0): { items: MomentDTO[]; total: number } | undefined {
+    return peekCache<{ items: MomentDTO[]; total: number }>(
+      `/api/v1/moments?limit=${limit}&offset=${offset}`,
+    );
+  },
+
+  listMoments(
+    limit = 50,
+    offset = 0,
+    force = false,
+  ): Promise<{ items: MomentDTO[]; total: number }> {
+    return cachedGet(`/api/v1/moments?limit=${limit}&offset=${offset}`, force);
+  },
+
+  async createMoment(input: UpsertMomentInput): Promise<{ moment: MomentDTO }> {
+    const res = await mutateJson<{ moment: MomentDTO }>("POST", "/api/v1/moments", input, [
+      "/api/v1/admin/media",
+    ]);
+    patchCacheByPrefix<{ items: MomentDTO[]; total: number }>("/api/v1/moments", (prev) => ({
+      items: [res.moment, ...prev.items],
+      total: prev.total + 1,
+    }));
+    return res;
+  },
+
+  updateMoment(id: number, input: UpsertMomentInput): Promise<{ ok: boolean }> {
+    return mutateJson("PATCH", `/api/v1/moments/${id}`, input, [
+      "/api/v1/moments",
+      "/api/v1/admin/media",
+    ]);
+  },
+
+  async deleteMoment(id: number): Promise<{ ok: boolean }> {
+    const res = await mutateJson<{ ok: boolean }>("DELETE", `/api/v1/moments/${id}`, undefined, [
+      "/api/v1/admin/media",
+    ]);
+    patchCacheByPrefix<{ items: MomentDTO[]; total: number }>("/api/v1/moments", (prev) => ({
+      items: prev.items.filter((item) => item.id !== id),
+      total: Math.max(0, prev.total - 1),
+    }));
+    return res;
+  },
+
+  // Friends
+  peekAdminFriends(): { items: FriendDTO[] } | undefined {
+    return peekCache<{ items: FriendDTO[] }>("/api/v1/admin/friends");
+  },
+
+  listAdminFriends(force = false): Promise<{ items: FriendDTO[] }> {
+    return cachedGet("/api/v1/admin/friends", force);
+  },
+
+  async createFriend(input: AdminFriendInput): Promise<{ friend: FriendDTO }> {
+    const res = await mutateJson<{ friend: FriendDTO }>("POST", "/api/v1/admin/friends", input, [
+      "/api/v1/admin/analytics/overview",
+      "/api/v1/admin/media",
+    ]);
+    patchCache<{ items: FriendDTO[] }>("/api/v1/admin/friends", (prev) => ({
+      items: [res.friend, ...prev.items],
+    }));
+    return res;
+  },
+
+  async updateFriend(id: number, input: UpdateFriendInput): Promise<{ friend: FriendDTO }> {
+    const res = await mutateJson<{ friend: FriendDTO }>(
+      "PATCH",
+      `/api/v1/admin/friends/${id}`,
+      input,
+      ["/api/v1/admin/analytics/overview", "/api/v1/admin/media"],
+    );
+    patchCache<{ items: FriendDTO[] }>("/api/v1/admin/friends", (prev) => ({
+      items: prev.items.map((item) => (item.id === id ? res.friend : item)),
+    }));
+    return res;
+  },
+
+  async deleteFriend(id: number): Promise<{ ok: boolean }> {
+    const res = await mutateJson<{ ok: boolean }>(
+      "DELETE",
+      `/api/v1/admin/friends/${id}`,
+      undefined,
+      ["/api/v1/admin/analytics/overview", "/api/v1/admin/media"],
+    );
+    patchCache<{ items: FriendDTO[] }>("/api/v1/admin/friends", (prev) => ({
+      items: prev.items.filter((item) => item.id !== id),
+    }));
+    return res;
+  },
+
+  checkFriendsHealth(): Promise<{ checked: number }> {
+    return mutateJson("POST", "/api/v1/admin/friends/check-health", undefined, [
+      "/api/v1/admin/friends",
+    ]);
+  },
+};

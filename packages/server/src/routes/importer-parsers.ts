@@ -1,4 +1,5 @@
 import type { EntryStatus, EntryType } from "@openrin/contracts";
+import { slugify as baseSlugify } from "../utils.ts";
 
 export interface ParsedMarkdownFrontmatter {
   title?: string;
@@ -13,13 +14,7 @@ export interface ParsedMarkdownFrontmatter {
 }
 
 export function slugify(raw: string, fallbackPrefix = "imported"): string {
-  const clean = raw
-    .trim()
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}-]+/gu, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "");
-  return clean || `${fallbackPrefix}-${Date.now()}`;
+  return baseSlugify(raw, fallbackPrefix, { timestampFallback: true });
 }
 
 function unquoteYaml(val: string): string {

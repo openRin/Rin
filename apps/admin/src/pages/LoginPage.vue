@@ -2,9 +2,10 @@
 import { RinButton, RinCard, RinColumn, RinInput, RinLocaleMenu, toast } from "@openrin/ui";
 import { ref } from "vue";
 import { useRouter } from "vue-router";
-import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { setSessionUser } from "../lib/session.ts";
+import { toastApiError } from "../lib/ui-utils.ts";
 
 const router = useRouter();
 const { t, localeMenuItems, setLocale } = useAdminI18n();
@@ -23,7 +24,7 @@ async function handleSubmit() {
     setSessionUser(res.user);
     await router.replace("/");
   } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("common.error"));
+    toastApiError(err, t("common.error"));
   } finally {
     submitting.value = false;
   }

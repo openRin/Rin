@@ -19,17 +19,29 @@ import {
 } from "@openrin/ui";
 import { Ban, Pencil, Trash2, UserPlus } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
-import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import { useCachedList } from "../composables/useCachedList.ts";
+import { apiClient } from "../lib/api-client.ts";
 import { useAvatarUpload } from "../lib/avatar-upload.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { sessionState, setSessionUser } from "../lib/session.ts";
+import { toastApiError } from "../lib/ui-utils.ts";
 
 const { t } = useAdminI18n();
 const { uploadAvatar, avatarLabels } = useAvatarUpload();
 const currentUser = computed(() => sessionState.user);
-const users = ref<UserDTO[]>([]);
-const loading = ref(true);
-const hasLoaded = ref(false);
+const {
+  items: users,
+  loading,
+  hasLoaded,
+  load: loadData,
+  optimisticRemove,
+} = useCachedList<UserDTO>({
+  peek: () => apiClient.peekUsers()?.items,
+  fetch: async () => (await apiClient.listUsers()).items,
+  errorMessage: () => t("adminUsers.loadFailed"),
+});
+
+onMounted(loadData);
 const dialogOpen = ref(false);
 const editDialogOpen = ref(false);
 const editingUser = ref<UserDTO | null>(null);
@@ -51,28 +63,6 @@ const roleOptions = computed<RinSelectOption[]>(() =>
     label: t(`adminUsers.role_${r}`),
   })),
 );
-
-const cachedUsers = apiClient.peekUsers();
-if (cachedUsers) {
-  users.value = cachedUsers.items;
-  loading.value = false;
-  hasLoaded.value = true;
-}
-
-async function loadData() {
-  loading.value = true;
-  try {
-    const listRes = await apiClient.listUsers();
-    users.value = listRes.items;
-    hasLoaded.value = true;
-  } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("adminUsers.loadFailed"));
-  } finally {
-    loading.value = false;
-  }
-}
-
-onMounted(loadData);
 
 function openEditUser(user: UserDTO) {
   editingUser.value = user;
@@ -103,7 +93,7 @@ async function handleSaveEdit() {
     editDialogOpen.value = false;
     toast.success(t("adminUsers.userUpdated", { username: res.user.username }));
   } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("adminUsers.updateFailed"));
+    toastApiError(err, t("adminUsers.updateFailed"));
   } finally {
     savingEdit.value = false;
   }
@@ -126,7 +116,7 @@ async function handleCreateUser() {
     toast.success(t("adminUsers.userCreated"));
     await loadData();
   } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("adminUsers.createFailed"));
+    toastApiError(err, t("adminUsers.createFailed"));
   } finally {
     creating.value = false;
   }
@@ -145,7 +135,7 @@ async function handleRoleChange(user: UserDTO, role: Role) {
     if (idx !== -1 && prev && users.value[idx]?.id === user.id) {
       users.value[idx] = prev;
     }
-    toast.error(err instanceof ApiClientError ? err.message : t("adminUsers.updateFailed"));
+    toastApiError(err, t("adminUsers.updateFailed"));
   }
 }
 
@@ -163,24 +153,16 @@ async function handleStatusToggle(user: UserDTO) {
     if (idx !== -1 && prev && users.value[idx]?.id === user.id) {
       users.value[idx] = prev;
     }
-    toast.error(err instanceof ApiClientError ? err.message : t("adminUsers.updateFailed"));
+    toastApiError(err, t("adminUsers.updateFailed"));
   }
 }
 
 async function handleDelete(user: UserDTO) {
-  const idx = users.value.findIndex((item) => item.id === user.id);
-  if (idx === -1) return;
-  const removed = users.value[idx];
-  if (!removed) return;
-  users.value.splice(idx, 1);
-  try {
-    await apiClient.deleteUser(user.id);
+  const ok = await optimisticRemove(user.id, () => apiClient.deleteUser(user.id), {
+    fallbackError: t("adminUsers.deleteFailed"),
+  });
+  if (ok) {
     toast.success(t("adminUsers.userDeleted", { username: user.username }));
-  } catch (err) {
-    if (!users.value.some((item) => item.id === removed.id)) {
-      users.value.splice(Math.min(idx, users.value.length), 0, removed);
-    }
-    toast.error(err instanceof ApiClientError ? err.message : t("adminUsers.deleteFailed"));
   }
 }
 

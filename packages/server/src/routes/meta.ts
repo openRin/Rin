@@ -8,9 +8,10 @@ import { buildLocalizedPath } from "@openrin/i18n";
 import type { ServerEnv } from "../env.ts";
 import { maybeTransformImageResponse } from "../image-transform.ts";
 import { Router } from "../router.ts";
+import type { StoredStorageConfig } from "../settings-store.ts";
 import { buildSafeBlobHeaders, fetchS3Object, resolveR2Bucket } from "../storage.ts";
 import { serverTimingMiddleware } from "../timing.ts";
-import type { StoredStorageConfig } from "./admin-settings.ts";
+import { escapeXml } from "../utils.ts";
 import { registerFeedRoutes } from "./feeds.ts";
 
 function decodeBlobKey(rawPath: string): string | null {
@@ -28,15 +29,6 @@ function decodeBlobKey(rawPath: string): string | null {
   } catch {
     return null;
   }
-}
-
-function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }
 
 export function createPublicMetaApp() {

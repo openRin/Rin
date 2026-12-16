@@ -27,9 +27,10 @@ import AiTranslateDialog, {
   type ExistingTargetContent,
   type TranslateApplyPayload,
 } from "../components/AiTranslateDialog.vue";
-import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { compileMarkdownInBrowser } from "../lib/markdown-renderer.ts";
+import { toastApiError } from "../lib/ui-utils.ts";
 
 interface MomentLocaleDraft {
   locale: SupportedLocale;
@@ -91,7 +92,7 @@ async function load() {
     items.value = res.items;
     hasLoaded.value = true;
   } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("adminMoments.loadFailed"));
+    toastApiError(err, t("adminMoments.loadFailed"));
   } finally {
     loading.value = false;
   }
@@ -133,7 +134,7 @@ onMounted(async () => {
     dialogOpen.value = false;
     await load();
   } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("adminMoments.authFailed"));
+    toastApiError(err, t("adminMoments.authFailed"));
     loading.value = false;
   }
 });
@@ -224,7 +225,7 @@ async function submit() {
     dialogOpen.value = false;
     await load();
   } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("adminMoments.saveFailed"));
+    toastApiError(err, t("adminMoments.saveFailed"));
   } finally {
     saving.value = false;
   }
@@ -243,7 +244,7 @@ async function remove(id: number) {
     if (!items.value.some((item) => item.id === removed.id)) {
       items.value.splice(Math.min(idx, items.value.length), 0, removed);
     }
-    toast.error(err instanceof ApiClientError ? err.message : t("common.error"));
+    toastApiError(err, t("common.error"));
   }
 }
 

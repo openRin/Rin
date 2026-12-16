@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, ref } from "vue";
+import { useDismissableLayer } from "../composables/useDismissableLayer.ts";
+import { useFloatingPosition } from "../composables/useFloatingPosition.ts";
 
 const props = withDefaults(
   defineProps<{
@@ -25,7 +27,6 @@ const isOpen = computed(() => (props.open !== undefined ? props.open : internalO
 
 const triggerRef = ref<HTMLElement | null>(null);
 const contentRef = ref<HTMLElement | null>(null);
-const coords = ref<{ top: number; left: number }>({ top: 0, left: 0 });
 
 function setOpen(next: boolean) {
   if (props.open === undefined) {
@@ -38,77 +39,19 @@ function toggle() {
   setOpen(!isOpen.value);
 }
 
-function updatePosition() {
-  if (typeof window === "undefined") return;
-  const trigger = triggerRef.value;
-  const content = contentRef.value;
-  if (!trigger || !content) return;
+const { coords } = useFloatingPosition({
+  open: isOpen,
+  triggerRef,
+  contentRef,
+  align: computed(() => props.align),
+  sideOffset: computed(() => props.sideOffset),
+});
 
-  const rect = trigger.getBoundingClientRect();
-  const cw = content.offsetWidth;
-  const ch = content.offsetHeight;
-  const pad = 8;
-
-  let left = rect.left;
-  if (props.align === "center") {
-    left = rect.left + (rect.width - cw) / 2;
-  } else if (props.align === "end") {
-    left = rect.right - cw;
-  }
-  left = Math.max(pad, Math.min(left, window.innerWidth - cw - pad));
-
-  let top = rect.bottom + props.sideOffset;
-  if (top + ch > window.innerHeight - pad && rect.top - props.sideOffset - ch >= pad) {
-    top = rect.top - props.sideOffset - ch;
-  }
-  top = Math.max(pad, Math.min(top, window.innerHeight - ch - pad));
-
-  coords.value = { top, left };
-}
-
-function handlePointerDown(event: PointerEvent) {
-  const target = event.target as Node | null;
-  if (!target) return;
-  if (triggerRef.value?.contains(target) || contentRef.value?.contains(target)) {
-    return;
-  }
-  setOpen(false);
-}
-
-function handleKeydown(event: KeyboardEvent) {
-  if (event.key === "Escape") {
-    setOpen(false);
-  }
-}
-
-watch(
-  isOpen,
-  async (open) => {
-    if (typeof window === "undefined") return;
-    if (open) {
-      await nextTick();
-      updatePosition();
-      window.addEventListener("pointerdown", handlePointerDown);
-      window.addEventListener("keydown", handleKeydown);
-      window.addEventListener("resize", updatePosition);
-      window.addEventListener("scroll", updatePosition, true);
-    } else {
-      window.removeEventListener("pointerdown", handlePointerDown);
-      window.removeEventListener("keydown", handleKeydown);
-      window.removeEventListener("resize", updatePosition);
-      window.removeEventListener("scroll", updatePosition, true);
-    }
-  },
-  { immediate: true },
-);
-
-onBeforeUnmount(() => {
-  if (typeof window !== "undefined") {
-    window.removeEventListener("pointerdown", handlePointerDown);
-    window.removeEventListener("keydown", handleKeydown);
-    window.removeEventListener("resize", updatePosition);
-    window.removeEventListener("scroll", updatePosition, true);
-  }
+useDismissableLayer({
+  open: isOpen,
+  refs: [triggerRef, contentRef],
+  onDismiss: () => setOpen(false),
+  capturePointerDown: false,
 });
 </script>
 

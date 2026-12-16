@@ -4,10 +4,7 @@ import {
   type InferOutput,
   LoginSchema,
   RefreshTokenSchema,
-  type Role,
   UpdateProfileSchema,
-  type UserDTO,
-  type UserStatus,
 } from "@openrin/contracts";
 import { bumpCacheEpoch } from "@openrin/core";
 import { findOne, insertRow, queryOne, sql, type TableRow, updateRow } from "@openrin/db";
@@ -24,25 +21,13 @@ import { AppError, validateJson } from "../errors.ts";
 import { requireAuth, SESSION_COOKIE_NAME } from "../middleware/auth.ts";
 import { rateLimit } from "../middleware/rate-limit.ts";
 import { deleteCookie, Router, setCookie } from "../router.ts";
+import { toUserDto } from "../utils.ts";
 
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 14;
 const ACCESS_TOKEN_TTL_SECONDS = 60 * 15;
 
 interface RefreshHitRow extends TableRow<"users"> {
   session_id: string;
-}
-
-function toUserDto(row: TableRow<"users">): UserDTO {
-  return {
-    id: row.id,
-    username: row.username,
-    displayName: row.display_name,
-    email: row.email,
-    avatarUrl: row.avatar_url,
-    role: row.role as Role,
-    status: row.status as UserStatus,
-    createdAt: row.created_at,
-  };
 }
 
 export function createAuthRoutes() {

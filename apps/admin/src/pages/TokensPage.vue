@@ -2,7 +2,6 @@
 import type { PatDTO } from "@openrin/contracts";
 import {
   confirmDialog,
-  copyToClipboard,
   RinBadge,
   RinButton,
   RinCard,
@@ -13,12 +12,12 @@ import {
   RinInput,
   RinPopover,
   RinRow,
-  toast,
 } from "@openrin/ui";
 import { Copy, KeyRound, Plug, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
-import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
+import { copyWithToast, formatIsoDate, toastApiError } from "../lib/ui-utils.ts";
 
 const { t } = useAdminI18n();
 const tokens = ref<PatDTO[]>([]);
@@ -83,17 +82,16 @@ async function handleCreate() {
     popoverOpen.value = false;
     secretDialogOpen.value = true;
   } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("adminTokens.createFailed"));
+    toastApiError(err, t("adminTokens.createFailed"));
   } finally {
     creating.value = false;
   }
 }
 
 async function copyText(text: string, successMessage = t("common.copied")) {
-  if (!text) return;
-  await copyToClipboard(text, {
-    onSuccess: () => toast.success(successMessage),
-    onError: () => toast.error(t("common.copyFailed")),
+  await copyWithToast(text, {
+    success: successMessage,
+    error: t("common.copyFailed"),
   });
 }
 
@@ -110,7 +108,7 @@ async function handleDelete(id: number) {
     if (!tokens.value.some((item) => item.id === removed.id)) {
       tokens.value.splice(Math.min(idx, tokens.value.length), 0, removed);
     }
-    toast.error(err instanceof ApiClientError ? err.message : t("common.error"));
+    toastApiError(err, t("common.error"));
   }
 }
 
@@ -226,10 +224,10 @@ function getTokenMenuItems(item: PatDTO): RinDropdownMenuItem[] {
               <RinBadge tone="muted">{{ item.prefix }}...</RinBadge>
             </RinRow>
             <span class="rin-text" data-size="xs" data-tone="muted">
-              {{ t("adminTokens.createdAt", { date: item.createdAt.slice(0, 10) }) }} ·
+              {{ t("adminTokens.createdAt", { date: formatIsoDate(item.createdAt) }) }} ·
               {{
                 t("adminTokens.lastUsed", {
-                  date: item.lastUsedAt ? item.lastUsedAt.slice(0, 10) : t("adminTokens.neverUsed"),
+                  date: item.lastUsedAt ? formatIsoDate(item.lastUsedAt) : t("adminTokens.neverUsed"),
                 })
               }}
             </span>

@@ -15,9 +15,10 @@ import {
   Pencil,
 } from "lucide-vue-next";
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { compileMarkdownInBrowser } from "../lib/markdown-renderer.ts";
+import { toastApiError } from "../lib/ui-utils.ts";
 
 const props = defineProps<{
   modelValue: string;
@@ -122,7 +123,7 @@ async function handleImageFile(file: File) {
     const { item } = await apiClient.uploadMedia(file);
     insertSnippet(`![${file.name}](${item.url})`, "");
   } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("adminEditor.imageUploadFailed"));
+    toastApiError(err, t("adminEditor.imageUploadFailed"));
   }
 }
 

@@ -27,5 +27,17 @@ export { default as RinRow } from "./components/RinRow.vue";
 export { default as RinSelect, type RinSelectOption } from "./components/RinSelect.vue";
 export { default as RinTextarea } from "./components/RinTextarea.vue";
 export { default as RinToaster } from "./components/RinToaster.vue";
+export {
+  type UseDismissableLayerOptions,
+  useDismissableLayer,
+} from "./composables/useDismissableLayer.ts";
+export {
+  type ComputedFloatingPosition,
+  type ComputeFloatingPositionInput,
+  computeFloatingPosition,
+  type FloatingRect,
+  type UseFloatingPositionOptions,
+  useFloatingPosition,
+} from "./composables/useFloatingPosition.ts";
 export { confirmDialog, type RinConfirmOptions } from "./confirm.ts";
 export { type RinToastItem, type RinToastTone, toast, useToasts } from "./toast.ts";

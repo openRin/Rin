@@ -14,6 +14,7 @@ import { AppError, validateJson } from "../errors.ts";
 import { requireAuth } from "../middleware/auth.ts";
 import { requireFeature } from "../middleware/feature.ts";
 import { Router } from "../router.ts";
+import { parseIdParam, parsePagination } from "../utils.ts";
 
 function compileMomentHtml(contentMd: string, suppliedHtml?: string): string {
   if (suppliedHtml && suppliedHtml.trim().length > 0) {
@@ -62,11 +63,7 @@ export function createMomentsRoutes() {
   app.use("*", requireFeature("moments"));
 
   app.get("/", async (c) => {
-    const limit = Math.min(
-      50,
-      Math.max(1, Number.parseInt(c.req.query("limit") ?? "20", 10) || 20),
-    );
-    const offset = Math.max(0, Number.parseInt(c.req.query("offset") ?? "0", 10) || 0);
+    const { limit, offset } = parsePagination(c, { defaultLimit: 20, maxLimit: 50 });
     const locale = (normalizeLocaleTag(c.req.query("locale")) ?? undefined) as
       | SupportedLocale
       | undefined;
@@ -127,10 +124,7 @@ export function createMomentsRoutes() {
     validateJson(UpsertMomentSchema, "moments.invalidPayload"),
     async (c) => {
       const user = c.get("user")!;
-      const id = Number.parseInt(c.req.param("id"), 10);
-      if (!Number.isFinite(id)) {
-        throw new AppError("BAD_REQUEST", 400, "moments.invalidId");
-      }
+      const id = parseIdParam(c, "id", "moments.invalidId");
 
       const db = c.get("db");
       const existing = await findOne(db, "moments", { id });
@@ -172,10 +166,7 @@ export function createMomentsRoutes() {
 
   app.delete("/:id", requireAuth, async (c) => {
     const user = c.get("user")!;
-    const id = Number.parseInt(c.req.param("id"), 10);
-    if (!Number.isFinite(id)) {
-      throw new AppError("BAD_REQUEST", 400, "moments.invalidId");
-    }
+    const id = parseIdParam(c, "id", "moments.invalidId");
 
     const db = c.get("db");
     const existing = await findOne(db, "moments", { id });

@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { LOCALE_LABELS, type SupportedLocale } from "@openrin/contracts";
-import { joinMarkdownBlocks, splitMarkdownBlocks } from "@openrin/markdown/edge";
+import { splitMarkdownBlocks } from "@openrin/markdown/edge";
 import {
   RinBadge,
   RinButton,
-  RinCard,
   RinCheckbox,
   RinColumn,
   RinDialog,
@@ -14,41 +13,20 @@ import {
 } from "@openrin/ui";
 import { Languages } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
-import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import {
+  buildApplyPayload,
+  buildReviewItem,
+  type ExistingTargetContent,
+  type ReviewItem,
+  type TranslateApplyPayload,
+} from "../lib/ai-translate-review.ts";
+import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
+import { toastApiError } from "../lib/ui-utils.ts";
+import AiTranslateReviewStep from "./AiTranslateReviewStep.vue";
+import LocaleCheckboxGroup from "./LocaleCheckboxGroup.vue";
 
-export interface ExistingTargetContent {
-  title?: string;
-  summary?: string;
-  aiSummary?: string;
-  contentMd: string;
-}
-
-export interface TranslateApplyPayload {
-  locale: SupportedLocale;
-  title?: string;
-  summary?: string;
-  aiSummary?: string;
-  contentMd: string;
-}
-
-interface ReviewItem {
-  locale: SupportedLocale;
-  mode: "full" | "blocks";
-  existing: ExistingTargetContent;
-  proposedTitle: string;
-  proposedSummary: string;
-  proposedAiSummary: string;
-  acceptTitle: boolean;
-  acceptSummary: boolean;
-  acceptAiSummary: boolean;
-  blocks: Array<{
-    targetIndex: number;
-    originalText: string;
-    proposedText: string;
-    accepted: boolean;
-  }>;
-}
+export type { ExistingTargetContent, TranslateApplyPayload };
 
 const open = defineModel<boolean>("open", { default: false });
 
@@ -96,12 +74,6 @@ const hasExistingSelected = computed(() =>
   selectedLocales.value.some((loc) => hasTargetContent(loc)),
 );
 
-const activeReview = computed(
-  () =>
-    reviewItems.value.find((item) => item.locale === activeReviewLocale.value) ??
-    reviewItems.value[0],
-);
-
 watch(open, (isOpen) => {
   if (!isOpen) return;
   step.value = "select";
@@ -113,21 +85,10 @@ watch(open, (isOpen) => {
   reviewItems.value = [];
   activeReviewLocale.value = null;
 
-  // Pre-select brand-new locales only; never pre-select existing translations to avoid accidental overwrite.
   const newLocales = candidateLocales.value.filter((loc) => !hasTargetContent(loc));
   selectedLocales.value = newLocales;
   selectedBlockIndices.value = sourceBlocks.value.map((_, i) => i);
 });
-
-function toggleLocale(loc: SupportedLocale, checked: boolean) {
-  if (checked) {
-    if (!selectedLocales.value.includes(loc)) {
-      selectedLocales.value = [...selectedLocales.value, loc];
-    }
-  } else {
-    selectedLocales.value = selectedLocales.value.filter((l) => l !== loc);
-  }
-}
 
 function toggleBlock(idx: number, checked: boolean) {
   if (checked) {
@@ -137,76 +98,6 @@ function toggleBlock(idx: number, checked: boolean) {
   } else {
     selectedBlockIndices.value = selectedBlockIndices.value.filter((i) => i !== idx);
   }
-}
-
-function buildReviewItem(
-  locale: SupportedLocale,
-  existing: ExistingTargetContent,
-  res: {
-    title?: string;
-    summary?: string;
-    aiSummary?: string;
-    contentMd?: string;
-    blocks?: string[];
-  },
-  pickedIndices: number[],
-): ReviewItem {
-  const existingBlocks = splitMarkdownBlocks(existing.contentMd);
-  if (mode.value === "blocks" && res.blocks) {
-    const blocks = res.blocks.map((proposedText, idx) => {
-      const targetIndex = pickedIndices[idx] ?? existingBlocks.length + idx;
-      return {
-        targetIndex,
-        originalText: existingBlocks[targetIndex] ?? "",
-        proposedText,
-        accepted: true,
-      };
-    });
-    return {
-      locale,
-      mode: "blocks",
-      existing,
-      proposedTitle: existing.title ?? "",
-      proposedSummary: existing.summary ?? "",
-      proposedAiSummary: existing.aiSummary ?? "",
-      acceptTitle: false,
-      acceptSummary: false,
-      acceptAiSummary: false,
-      blocks,
-    };
-  }
-
-  const proposedBlocks = splitMarkdownBlocks(res.contentMd ?? "");
-  const count = Math.max(existingBlocks.length, proposedBlocks.length);
-  const blocks: ReviewItem["blocks"] = [];
-  for (let i = 0; i < count; i += 1) {
-    const orig = existingBlocks[i] ?? "";
-    const prop = proposedBlocks[i] ?? "";
-    if (orig !== prop) {
-      blocks.push({
-        targetIndex: i,
-        originalText: orig,
-        proposedText: prop,
-        accepted: true,
-      });
-    }
-  }
-  const proposedTitle = res.title ?? existing.title ?? "";
-  const proposedSummary = res.summary ?? existing.summary ?? "";
-  const proposedAiSummary = res.aiSummary ?? existing.aiSummary ?? "";
-
-  return {
-    locale,
-    mode: "full",
-    existing,
-    proposedTitle,
-    proposedSummary,
-    proposedAiSummary,
-    acceptTitle: Boolean(proposedTitle && proposedTitle !== (existing.title ?? "")),
-    acceptSummary: Boolean(proposedSummary && proposedSummary !== (existing.summary ?? "")),
-    acceptAiSummary: Boolean(proposedAiSummary && proposedAiSummary !== (existing.aiSummary ?? "")),
-    blocks,
-  };
 }
 
 async function startTranslation() {
@@ -271,7 +162,7 @@ async function startTranslation() {
         });
         appliedDirectCount += 1;
       } else {
-        pendingReview.push(buildReviewItem(targetLoc, existing, res, pickedIndices));
+        pendingReview.push(buildReviewItem(targetLoc, mode.value, existing, res, pickedIndices));
       }
     }
 
@@ -284,63 +175,17 @@ async function startTranslation() {
       toast.success(t("adminEditor.translatedNotice"));
     }
   } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("adminEditor.translateFailed"));
+    toastApiError(err, t("adminEditor.translateFailed"));
   } finally {
     running.value = false;
     currentProgress.value = "";
   }
 }
 
-function setAllReviewBlocks(accepted: boolean) {
-  const item = activeReview.value;
-  if (!item) return;
-  if (item.mode === "full") {
-    item.acceptTitle = accepted && Boolean(item.proposedTitle);
-    item.acceptSummary = accepted && Boolean(item.proposedSummary);
-    item.acceptAiSummary = accepted && Boolean(item.proposedAiSummary);
-  }
-  for (const blk of item.blocks) {
-    blk.accepted = accepted;
-  }
-}
-
 function applyReviewed() {
   for (const item of reviewItems.value) {
-    const mergedBlocks = splitMarkdownBlocks(item.existing.contentMd);
-    if (item.mode === "blocks") {
-      for (const blk of item.blocks) {
-        if (!blk.accepted) continue;
-        if (blk.targetIndex < mergedBlocks.length) {
-          mergedBlocks[blk.targetIndex] = blk.proposedText;
-        } else {
-          mergedBlocks.push(blk.proposedText);
-        }
-      }
-    } else {
-      const nextBlocks: string[] = [];
-      const changedByIndex = new Map(item.blocks.map((b) => [b.targetIndex, b]));
-      const total = Math.max(mergedBlocks.length, ...item.blocks.map((b) => b.targetIndex + 1));
-      for (let i = 0; i < total; i += 1) {
-        const diff = changedByIndex.get(i);
-        const val = diff
-          ? diff.accepted
-            ? diff.proposedText
-            : diff.originalText
-          : (mergedBlocks[i] ?? "");
-        if (val.trim()) nextBlocks.push(val);
-      }
-      mergedBlocks.splice(0, mergedBlocks.length, ...nextBlocks);
-    }
-
-    emit("apply", {
-      locale: item.locale,
-      title: item.acceptTitle ? item.proposedTitle : item.existing.title,
-      summary: item.acceptSummary ? item.proposedSummary : item.existing.summary,
-      aiSummary: item.acceptAiSummary ? item.proposedAiSummary : item.existing.aiSummary,
-      contentMd: joinMarkdownBlocks(mergedBlocks),
-    });
+    emit("apply", buildApplyPayload(item));
   }
-
   open.value = false;
   toast.success(t("adminEditor.translateApplied"));
 }
@@ -349,7 +194,11 @@ function applyReviewed() {
 <template>
   <RinDialog
     v-model:open="open"
-    :title="step === 'select' ? t('adminEditor.translateDialogTitle') : t('adminEditor.translateReviewTitle')"
+    :title="
+      step === 'select'
+        ? t('adminEditor.translateDialogTitle')
+        : t('adminEditor.translateReviewTitle')
+    "
     size="lg"
   >
     <RinColumn v-if="step === 'select'" :gap="4">
@@ -362,19 +211,21 @@ function applyReviewed() {
 
       <RinColumn :gap="2">
         <span class="rin-field-label">{{ t("adminEditor.translateTargetsLabel") }}</span>
-        <RinRow :gap="3" wrap>
-          <RinRow v-for="loc in candidateLocales" :key="loc" :gap="2" align="center">
-            <RinCheckbox
-              :model-value="selectedLocales.includes(loc)"
-              :label="LOCALE_LABELS[loc]"
-              :disabled="running"
-              @update:model-value="toggleLocale(loc, $event)"
-            />
-            <RinBadge :tone="hasTargetContent(loc) ? 'warning' : 'muted'">
-              {{ hasTargetContent(loc) ? t("adminEditor.translateTagExisting") : t("adminEditor.translateTagNew") }}
+        <LocaleCheckboxGroup
+          v-model="selectedLocales"
+          :locales="candidateLocales"
+          :disabled-locales="running ? candidateLocales : []"
+        >
+          <template #badge="{ locale }">
+            <RinBadge :tone="hasTargetContent(locale) ? 'warning' : 'muted'">
+              {{
+                hasTargetContent(locale)
+                  ? t("adminEditor.translateTagExisting")
+                  : t("adminEditor.translateTagNew")
+              }}
             </RinBadge>
-          </RinRow>
-        </RinRow>
+          </template>
+        </LocaleCheckboxGroup>
       </RinColumn>
 
       <RinColumn v-if="hasExistingSelected" :gap="3">
@@ -433,95 +284,37 @@ function applyReviewed() {
       />
 
       <RinRow :gap="2" align="center" justify="end">
-        <span v-if="running && currentProgress" class="rin-text" data-size="xs" data-tone="muted" style="margin-right: auto;">
+        <span
+          v-if="running && currentProgress"
+          class="rin-text"
+          data-size="xs"
+          data-tone="muted"
+          style="margin-right: auto;"
+        >
           {{ t("adminEditor.translating") }} ({{ currentProgress }})
         </span>
         <RinButton type="button" variant="secondary" size="sm" :disabled="running" @click="open = false">
           {{ t("common.cancel") }}
         </RinButton>
-        <RinButton type="button" size="sm" :disabled="running || selectedLocales.length === 0" @click="startTranslation">
+        <RinButton
+          type="button"
+          size="sm"
+          :disabled="running || selectedLocales.length === 0"
+          @click="startTranslation"
+        >
           <Languages :size="14" />
           <span>{{ running ? t("adminEditor.translating") : t("adminEditor.translateStart") }}</span>
         </RinButton>
       </RinRow>
     </RinColumn>
 
-    <RinColumn v-else-if="activeReview" :gap="4">
-      <RinRow v-if="reviewItems.length > 1" :gap="2" wrap>
-        <button
-          v-for="item in reviewItems"
-          :key="item.locale"
-          type="button"
-          class="admin-locale-tab"
-          :data-active="item.locale === activeReview.locale ? 'true' : undefined"
-          @click="activeReviewLocale = item.locale"
-        >
-          {{ LOCALE_LABELS[item.locale] }}
-        </button>
-      </RinRow>
-
-      <RinRow :gap="2" justify="end">
-        <RinButton type="button" variant="ghost" size="sm" @click="setAllReviewBlocks(true)">
-          {{ t("adminEditor.translateSelectAll") }}
-        </RinButton>
-        <RinButton type="button" variant="ghost" size="sm" @click="setAllReviewBlocks(false)">
-          {{ t("adminEditor.translateKeepAll") }}
-        </RinButton>
-      </RinRow>
-
-      <div class="admin-translate-block-list">
-        <RinCard v-if="activeReview.mode === 'full' && activeReview.proposedTitle !== (activeReview.existing.title ?? '')" variant="bordered" padding="sm">
-          <RinColumn :gap="2">
-            <RinCheckbox v-model="activeReview.acceptTitle" :label="t('adminEditor.titleLabel', { locale: LOCALE_LABELS[activeReview.locale] })" />
-            <div class="admin-translate-diff-row">
-              <span class="rin-text" data-size="xs" data-tone="muted">{{ t("adminEditor.translateOriginal") }}: {{ activeReview.existing.title }}</span>
-              <span class="rin-text" data-size="xs">{{ t("adminEditor.translateProposed") }}: {{ activeReview.proposedTitle }}</span>
-            </div>
-          </RinColumn>
-        </RinCard>
-
-        <RinCard v-if="activeReview.mode === 'full' && activeReview.proposedSummary !== (activeReview.existing.summary ?? '')" variant="bordered" padding="sm">
-          <RinColumn :gap="2">
-            <RinCheckbox v-model="activeReview.acceptSummary" :label="t('adminEditor.summaryLabel', { locale: LOCALE_LABELS[activeReview.locale] })" />
-            <div class="admin-translate-diff-row">
-              <span class="rin-text" data-size="xs" data-tone="muted">{{ t("adminEditor.translateOriginal") }}: {{ activeReview.existing.summary }}</span>
-              <span class="rin-text" data-size="xs">{{ t("adminEditor.translateProposed") }}: {{ activeReview.proposedSummary }}</span>
-            </div>
-          </RinColumn>
-        </RinCard>
-
-        <RinCard v-if="activeReview.mode === 'full' && activeReview.proposedAiSummary && activeReview.proposedAiSummary !== (activeReview.existing.aiSummary ?? '')" variant="bordered" padding="sm">
-          <RinColumn :gap="2">
-            <RinCheckbox v-model="activeReview.acceptAiSummary" :label="t('adminEditor.aiSummary')" />
-            <div class="admin-translate-diff-row">
-              <span class="rin-text" data-size="xs" data-tone="muted">{{ t("adminEditor.translateOriginal") }}: {{ activeReview.existing.aiSummary }}</span>
-              <span class="rin-text" data-size="xs">{{ t("adminEditor.translateProposed") }}: {{ activeReview.proposedAiSummary }}</span>
-            </div>
-          </RinColumn>
-        </RinCard>
-
-        <RinCard v-for="(blk, idx) in activeReview.blocks" :key="idx" variant="bordered" padding="sm">
-          <RinColumn :gap="2">
-            <RinCheckbox
-              v-model="blk.accepted"
-              :label="blk.originalText ? t('adminEditor.translateBlockReplace', { index: blk.targetIndex + 1 }) : t('adminEditor.translateBlockAppend')"
-            />
-            <div class="admin-translate-diff-row">
-              <span v-if="blk.originalText" class="rin-text" data-size="xs" data-tone="muted">{{ t("adminEditor.translateOriginal") }}: {{ blk.originalText }}</span>
-              <span class="rin-text" data-size="xs">{{ t("adminEditor.translateProposed") }}: {{ blk.proposedText }}</span>
-            </div>
-          </RinColumn>
-        </RinCard>
-      </div>
-
-      <RinRow :gap="2" justify="end">
-        <RinButton type="button" variant="secondary" size="sm" @click="step = 'select'">
-          {{ t("common.cancel") }}
-        </RinButton>
-        <RinButton type="button" size="sm" @click="applyReviewed">
-          {{ t("adminEditor.translateReviewApply") }}
-        </RinButton>
-      </RinRow>
-    </RinColumn>
+    <AiTranslateReviewStep
+      v-else
+      :review-items="reviewItems"
+      :active-locale="activeReviewLocale"
+      @update:active-locale="activeReviewLocale = $event"
+      @back="step = 'select'"
+      @apply="applyReviewed"
+    />
   </RinDialog>
 </template>

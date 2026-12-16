@@ -4,7 +4,7 @@ import type { RinDatabase } from "@openrin/db";
 import { translateServerError } from "@openrin/i18n/errors";
 import { resolveWorkersAi } from "./cf-bindings.ts";
 import type { RinEnv } from "./env.ts";
-import type { StoredAiConfig } from "./routes/admin-settings.ts";
+import type { StoredAiConfig } from "./settings-store.ts";
 
 export const DEFAULT_WORKERS_AI_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 

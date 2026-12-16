@@ -19,8 +19,9 @@ import {
 import { Puzzle } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
-import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
+import { toastApiError } from "../lib/ui-utils.ts";
 
 const { t } = useAdminI18n();
 const router = useRouter();
@@ -172,7 +173,7 @@ async function handleSave() {
     appliedThemeId.value = theme.id;
     toast.success(t("adminThemes.saved", { name: getThemeName(theme) }));
   } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("adminThemes.saveFailed"));
+    toastApiError(err, t("adminThemes.saveFailed"));
   } finally {
     saving.value = false;
   }

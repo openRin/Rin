@@ -10,10 +10,11 @@ import {
   toast,
 } from "@openrin/ui";
 import { ref, watch } from "vue";
-import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import { apiClient } from "../lib/api-client.ts";
 import { useAvatarUpload } from "../lib/avatar-upload.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { sessionState, setSessionUser } from "../lib/session.ts";
+import { toastApiError } from "../lib/ui-utils.ts";
 
 const open = defineModel<boolean>("open", { default: false });
 
@@ -51,7 +52,7 @@ async function handleSave() {
     open.value = false;
     toast.success(t("adminProfile.saved"));
   } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("adminProfile.saveFailed"));
+    toastApiError(err, t("adminProfile.saveFailed"));
   } finally {
     saving.value = false;
   }

@@ -2,7 +2,6 @@
 import type { MediaAssetDTO, MediaReferenceDTO } from "@openrin/contracts";
 import {
   confirmDialog,
-  copyToClipboard,
   RinBadge,
   RinButton,
   RinCard,
@@ -27,9 +26,10 @@ import {
 } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
-import { ApiClientError, apiClient } from "../lib/api-client.ts";
+import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { isModuleEnabled } from "../lib/modules.ts";
+import { copyWithToast, toastApiError } from "../lib/ui-utils.ts";
 
 const { t } = useAdminI18n();
 const router = useRouter();
@@ -161,16 +161,16 @@ async function handleFiles(files: File[]) {
     }
     await loadMedia(true);
   } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("adminMedia.uploadFailed"));
+    toastApiError(err, t("adminMedia.uploadFailed"));
   } finally {
     uploading.value = false;
   }
 }
 
 async function copyMarkdown(asset: MediaAssetDTO) {
-  await copyToClipboard(`![](${asset.url})`, {
-    onSuccess: () => toast.success(t("common.copied")),
-    onError: () => toast.error(t("common.copyFailed")),
+  await copyWithToast(`![](${asset.url})`, {
+    success: t("common.copied"),
+    error: t("common.copyFailed"),
   });
 }
 
@@ -187,7 +187,7 @@ async function handleDelete(id: number) {
     if (!assets.value.some((item) => item.id === removed.id)) {
       assets.value.splice(Math.min(idx, assets.value.length), 0, removed);
     }
-    toast.error(err instanceof ApiClientError ? err.message : t("common.error"));
+    toastApiError(err, t("common.error"));
   }
 }
 
@@ -240,7 +240,7 @@ async function confirmCleanupUnused() {
       toast.info(t("adminMedia.cleanupNone"));
     }
   } catch (err) {
-    toast.error(err instanceof ApiClientError ? err.message : t("common.error"));
+    toastApiError(err, t("common.error"));
   } finally {
     cleaning.value = false;
   }
