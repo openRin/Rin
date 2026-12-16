@@ -2,13 +2,13 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import {
   buildRinArchiveZip,
-  extractInlineDataImages,
-  type InlineDataImageState,
+  extractInlineDataImagesToRelative,
   parseRinArchiveZip,
 } from "../archive.ts";
+import { parseFrontmatter, serializeFrontmatter } from "../archive-yaml.ts";
 import type { RinEnv } from "../env.ts";
 import { exportRinArchiveStream, importRinArchive } from "../services/importer-archive.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
@@ -62,136 +62,297 @@ function setupExportDb() {
   return { sqlite, d1, db: d1, now };
 }
 
-describe("rin-export-v1 streaming & base64 extraction", () => {
-  test("buildRinArchiveZip stores raster images with STORE (method 0) and compresses JSON (method 8)", () => {
-    const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]);
-    const zipBytes = buildRinArchiveZip({
-      manifest: { version: "rin-export-v1", source: "next", exportedAt: "2026-12-16T00:00:00Z" },
-      feeds: [
-        {
-          id: 1,
-          title: "Hello",
-          content: "Body",
-        },
-      ],
-      moments: [],
-      comments: [],
-      friends: [],
-      images: [{ path: "images/0001.png", originalUrl: "/blob/pic.png", mimeType: "image/png" }],
-      imageFiles: new Map([["images/0001.png", pngBytes]]),
-    });
+function createMockR2Env(
+  d1: D1Database,
+  r2Store = new Map<string, { body: Uint8Array; contentType: string }>(),
+) {
+  return {
+    DB: d1,
+    MEDIA_BUCKET: {
+      get: async (key: string) => {
+        const hit = r2Store.get(key);
+        if (!hit) return null;
+        return {
+          body: new ReadableStream({
+            start(controller) {
+              controller.enqueue(hit.body);
+              controller.close();
+            },
+          }),
+          size: hit.body.byteLength,
+          arrayBuffer: async () => hit.body.slice().buffer,
+          httpMetadata: { contentType: hit.contentType },
+          writeHttpMetadata: (h: Headers) => h.set("Content-Type", hit.contentType),
+        };
+      },
+      put: async (
+        key: string,
+        value: Uint8Array,
+        opts?: { httpMetadata?: { contentType?: string } },
+      ) => {
+        r2Store.set(key, {
+          body: value,
+          contentType: opts?.httpMetadata?.contentType ?? "application/octet-stream",
+        });
+        return null;
+      },
+      head: async () => null,
+      delete: async (key: string) => {
+        r2Store.delete(key);
+      },
+    } as unknown as R2Bucket,
+  } as unknown as RinEnv;
+}
 
-    expect(getZipEntryCompressionMethod(zipBytes, "images/0001.png")).toBe(0);
-    expect(getZipEntryCompressionMethod(zipBytes, "feeds.json")).toBe(8);
-    const parsed = parseRinArchiveZip(zipBytes);
-    expect(parsed.imageFiles.get("images/0001.png")).toEqual(pngBytes);
+describe("rin-export-v2 markdown folder archive", () => {
+  test("serializeFrontmatter & parseFrontmatter handle colons, quotes, multi-line strings, and arrays", () => {
+    const md = serializeFrontmatter(
+      {
+        id: 42,
+        title: 'Hello: "World" & Friends',
+        summary: "Line 1\nLine 2: details",
+        tags: ["TypeScript", "Edge: Workers"],
+        listed: true,
+        cover: "./cover.png",
+      },
+      "# Heading\n\nBody with ![img](./0001.png)",
+    );
+    const parsed = parseFrontmatter(md);
+    expect(parsed.data.id).toBe(42);
+    expect(parsed.data.title).toBe('Hello: "World" & Friends');
+    expect(parsed.data.summary).toBe("Line 1\nLine 2: details");
+    expect(parsed.data.tags).toEqual(["TypeScript", "Edge: Workers"]);
+    expect(parsed.data.listed).toBe(true);
+    expect(parsed.data.cover).toBe("./cover.png");
+    expect(parsed.body.trim()).toBe("# Heading\n\nBody with ![img](./0001.png)");
   });
 
-  test("extractInlineDataImages extracts and deduplicates base64 images", () => {
+  test("extractInlineDataImagesToRelative extracts and deduplicates base64 images to ./000N.ext", () => {
     const pngB64 =
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
     let idx = 0;
-    const state: InlineDataImageState = {
-      nextIndex: () => {
-        idx += 1;
-        return idx;
-      },
-      dedupe: new Map(),
-      images: [],
-      imageFiles: new Map(),
+    const dedupe = new Map<string, string>();
+    const files: string[] = [];
+    const alloc = (_mime: string, ext: string, _bytes: Uint8Array, key: string) => {
+      const hit = dedupe.get(key);
+      if (hit) return hit;
+      idx += 1;
+      const rel = `./${String(idx).padStart(4, "0")}.${ext}`;
+      dedupe.set(key, rel);
+      files.push(rel);
+      return rel;
     };
 
-    const md1 = extractInlineDataImages(`![a](data:image/png;base64,${pngB64})`, state);
-    const md2 = extractInlineDataImages(`![b](data:image/png;base64,${pngB64})`, state);
-    expect(md1).toBe("![a](rin-inline://images/0001.png)");
-    expect(md2).toBe("![b](rin-inline://images/0001.png)");
-    expect(state.images).toHaveLength(1);
-    expect(state.imageFiles.get("images/0001.png")!.byteLength).toBeGreaterThan(0);
+    const md1 = extractInlineDataImagesToRelative(`![a](data:image/png;base64,${pngB64})`, alloc);
+    const md2 = extractInlineDataImagesToRelative(`![b](data:image/png;base64,${pngB64})`, alloc);
+    expect(md1).toBe("![a](./0001.png)");
+    expect(md2).toBe("![b](./0001.png)");
+    expect(files).toEqual(["./0001.png"]);
   });
 
-  test("exportRinArchiveStream extracts inline base64 images and round-trips through importRinArchive", async () => {
+  test("buildRinArchiveZip (v2) stores raster images with STORE (0) and markdown/json with DEFLATE (8)", () => {
+    const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]);
+    const zipBytes = buildRinArchiveZip({
+      manifest: { version: "rin-export-v2", source: "next", exportedAt: "2026-12-16T00:00:00Z" },
+      feeds: [{ id: 1, type: "post", slug: "hello", title: "Hello", content: "![x](./0001.png)" }],
+      moments: [],
+      comments: [],
+      friends: [],
+      images: [{ path: "posts/hello/0001.png", originalUrl: "./0001.png", mimeType: "image/png" }],
+      imageFiles: new Map([["posts/hello/0001.png", pngBytes]]),
+    });
+
+    expect(getZipEntryCompressionMethod(zipBytes, "posts/hello/0001.png")).toBe(0);
+    expect(getZipEntryCompressionMethod(zipBytes, "posts/hello/index.md")).toBe(8);
+    const parsed = parseRinArchiveZip(zipBytes);
+    expect(parsed.manifest.version).toBe("rin-export-v2");
+    expect(parsed.feeds[0]?.baseDir).toBe("posts/hello");
+    expect(parsed.imageFiles.get("posts/hello/0001.png")).toEqual(pngBytes);
+  });
+
+  test("exportRinArchiveStream exports per-article Markdown folders with relative paths and round-trips without image collisions", async () => {
     const { sqlite, d1, db, now } = setupExportDb();
     const pngB64 =
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    const r2Store = new Map<string, { body: Uint8Array; contentType: string }>([
+      ["uploads/cover-a.png", { body: new Uint8Array([1, 2, 3, 4]), contentType: "image/png" }],
+      ["uploads/post-b.png", { body: new Uint8Array([5, 6, 7, 8]), contentType: "image/png" }],
+      ["uploads/moment.png", { body: new Uint8Array([9, 10, 11, 12]), contentType: "image/png" }],
+      ["uploads/friend.png", { body: new Uint8Array([13, 14, 15, 16]), contentType: "image/png" }],
+    ]);
 
     sqlite
       .prepare(
-        "INSERT INTO entries (id, slug, type, status, listed, author_id, created_at, updated_at) VALUES (1, 'inline-post', 'post', 'published', 1, 1, ?, ?)",
+        "INSERT INTO media_assets (key, url, mime_type, size_bytes, storage_backend, uploader_id, created_at) VALUES (?, ?, 'image/png', 4, 'r2', 1, ?)",
+      )
+      .run("uploads/cover-a.png", "/blob/uploads/cover-a.png", now);
+    sqlite
+      .prepare(
+        "INSERT INTO media_assets (key, url, mime_type, size_bytes, storage_backend, uploader_id, created_at) VALUES (?, ?, 'image/png', 4, 'r2', 1, ?)",
+      )
+      .run("uploads/post-b.png", "/blob/uploads/post-b.png", now);
+    sqlite
+      .prepare(
+        "INSERT INTO media_assets (key, url, mime_type, size_bytes, storage_backend, uploader_id, created_at) VALUES (?, ?, 'image/png', 4, 'r2', 1, ?)",
+      )
+      .run("uploads/moment.png", "/blob/uploads/moment.png", now);
+    sqlite
+      .prepare(
+        "INSERT INTO media_assets (key, url, mime_type, size_bytes, storage_backend, uploader_id, created_at) VALUES (?, ?, 'image/png', 4, 'r2', 1, ?)",
+      )
+      .run("uploads/friend.png", "/blob/uploads/friend.png", now);
+
+    // Post A: inline base64 + cover + en translation
+    sqlite
+      .prepare(
+        "INSERT INTO entries (id, slug, type, status, listed, cover_image, author_id, created_at, updated_at) VALUES (1, 'post-a', 'post', 'published', 1, '/blob/uploads/cover-a.png', 1, ?, ?)",
       )
       .run(now, now);
     sqlite
       .prepare(
-        "INSERT INTO entry_translations (id, entry_id, locale, title, summary, ai_summary, content_md, rendered_html, plain_text, toc_json, sort_order, updated_at) VALUES (1, 1, 'en', 'Inline Post', '', '', ?, '<p></p>', '', '[]', 0, ?)",
+        "INSERT INTO entry_translations (id, entry_id, locale, title, summary, ai_summary, content_md, rendered_html, plain_text, toc_json, sort_order, updated_at) VALUES (1, 1, 'zh-CN', '文章 A', '摘要', '', ?, '<p></p>', '', '[]', 0, ?)",
       )
-      .run(`Hello ![b64](data:image/png;base64,${pngB64})`, now);
+      .run(`正文 ![b64](data:image/png;base64,${pngB64})`, now);
+    sqlite
+      .prepare(
+        "INSERT INTO entry_translations (id, entry_id, locale, title, summary, ai_summary, content_md, rendered_html, plain_text, toc_json, sort_order, updated_at) VALUES (2, 1, 'en', 'Post A', 'Summary', '', 'English body', '<p></p>', '', '[]', 1, ?)",
+      )
+      .run(now);
 
-    const r2Store = new Map<string, { body: Uint8Array; contentType: string }>();
-    const env = {
-      DB: d1,
-      MEDIA_BUCKET: {
-        get: async (key: string) => {
-          const hit = r2Store.get(key);
-          if (!hit) return null;
-          return {
-            body: new ReadableStream({
-              start(controller) {
-                controller.enqueue(hit.body);
-                controller.close();
-              },
-            }),
-            size: hit.body.byteLength,
-            arrayBuffer: async () => hit.body.slice().buffer,
-            httpMetadata: { contentType: hit.contentType },
-            writeHttpMetadata: (h: Headers) => h.set("Content-Type", hit.contentType),
-          };
-        },
-        put: async (
-          key: string,
-          value: Uint8Array,
-          opts?: { httpMetadata?: { contentType?: string } },
-        ) => {
-          r2Store.set(key, {
-            body: value,
-            contentType: opts?.httpMetadata?.contentType ?? "application/octet-stream",
-          });
-          return null;
-        },
-        head: async () => null,
-        delete: async (key: string) => {
-          r2Store.delete(key);
-        },
-      } as unknown as R2Bucket,
-    } as unknown as RinEnv;
+    // Post B: different ./0001.png bytes than Post A, plus Page
+    sqlite
+      .prepare(
+        "INSERT INTO entries (id, slug, type, status, listed, author_id, created_at, updated_at) VALUES (2, 'post-b', 'post', 'published', 1, 1, ?, ?)",
+      )
+      .run(now, now);
+    sqlite
+      .prepare(
+        "INSERT INTO entry_translations (id, entry_id, locale, title, summary, ai_summary, content_md, rendered_html, plain_text, toc_json, sort_order, updated_at) VALUES (3, 2, 'zh-CN', '文章 B', '', '', 'Body ![b](/blob/uploads/post-b.png)', '<p></p>', '', '[]', 0, ?)",
+      )
+      .run(now);
+    sqlite
+      .prepare(
+        "INSERT INTO entries (id, slug, type, status, listed, author_id, created_at, updated_at) VALUES (3, 'about', 'page', 'published', 1, 1, ?, ?)",
+      )
+      .run(now, now);
+    sqlite
+      .prepare(
+        "INSERT INTO entry_translations (id, entry_id, locale, title, summary, ai_summary, content_md, rendered_html, plain_text, toc_json, sort_order, updated_at) VALUES (4, 3, 'zh-CN', '关于', '', '', 'About page', '<p></p>', '', '[]', 0, ?)",
+      )
+      .run(now);
 
+    // Moment + Friend + Comment
+    sqlite
+      .prepare(
+        "INSERT INTO moments (id, author_id, content_md, rendered_html, media_json, translations_json, created_at, updated_at) VALUES (1, 1, 'Moment', '<p>Moment</p>', ?, '{}', ?, ?)",
+      )
+      .run(JSON.stringify(["/blob/uploads/moment.png"]), now, now);
+    sqlite
+      .prepare(
+        "INSERT INTO friends (id, name, description, avatar_url, site_url, status, sort_order, created_at, updated_at) VALUES (1, 'Friend 1', 'Desc', '/blob/uploads/friend.png', 'https://f.example', 'approved', 0, ?, ?)",
+      )
+      .run(now, now);
+    sqlite
+      .prepare(
+        "INSERT INTO comments (id, entry_id, guest_name, content, status, created_at, updated_at) VALUES (1, 1, 'Alice', 'Nice!', 'approved', ?, ?)",
+      )
+      .run(now, now);
+
+    const env = createMockR2Env(d1, r2Store);
     const stream = await exportRinArchiveStream(db, env);
     const zipBytes = new Uint8Array(await new Response(stream).arrayBuffer());
     const archive = unzipSync(zipBytes);
-    const feedsData = JSON.parse(strFromU8(archive["feeds.json"]!));
-    expect(feedsData[0].content).toBe("Hello ![b64](rin-inline://images/0001.png)");
-    expect(feedsData[0].content).not.toContain("data:image/");
-    expect(getZipEntryCompressionMethod(zipBytes, "images/0001.png")).toBe(0);
 
-    // Round-trip into a fresh DB via importRinArchive
+    const manifest = JSON.parse(strFromU8(archive["manifest.json"]!));
+    expect(manifest.version).toBe("rin-export-v2");
+    expect(archive["posts/post-a/index.md"]).toBeDefined();
+    expect(archive["posts/post-a/index.en.md"]).toBeDefined();
+    expect(archive["posts/post-a/0001.png"]).toBeDefined();
+    expect(archive["posts/post-a/cover.png"]).toBeDefined();
+    expect(archive["posts/post-b/index.md"]).toBeDefined();
+    expect(archive["posts/post-b/0001.png"]).toBeDefined();
+    expect(archive["pages/about/index.md"]).toBeDefined();
+    expect(archive["moments/0001/index.md"]).toBeDefined();
+    expect(archive["moments/0001/0001.png"]).toBeDefined();
+    expect(archive["friends/0001.png"]).toBeDefined();
+
+    const postAMd = strFromU8(archive["posts/post-a/index.md"]!);
+    expect(postAMd).toContain("./0001.png");
+    expect(postAMd).toContain("cover: ./cover.png");
+    expect(postAMd).not.toContain("rin-inline://");
+    expect(postAMd).not.toContain("data:image/");
+
+    const postBMd = strFromU8(archive["posts/post-b/index.md"]!);
+    expect(postBMd).toContain("./0001.png");
+
+    // Round-trip into a fresh DB -> Post A ./0001.png and Post B ./0001.png must NOT collide
     const target = setupExportDb();
-    const file = new File([zipBytes], "rin-backup.zip", { type: "application/zip" });
+    const targetR2 = new Map<string, { body: Uint8Array; contentType: string }>();
+    const targetEnv = createMockR2Env(target.d1, targetR2);
     const stats = await importRinArchive({
       db: target.db,
       d1: target.d1,
-      env: { ...env, DB: target.d1 } as unknown as RinEnv,
+      env: targetEnv,
       userId: 1,
-      file,
+      file: new File([zipBytes], "rin-backup.zip", { type: "application/zip" }),
       includeEntries: true,
       includeMoments: true,
       includeFriends: true,
       includeComments: true,
     });
-    expect(stats.importedEntries).toBe(1);
+    expect(stats.importedEntries).toBe(3);
+    expect(stats.importedMoments).toBe(1);
+    expect(stats.importedFriends).toBe(1);
+    expect(stats.importedComments).toBe(1);
+    expect(stats.importedMedia).toBe(5);
+
+    const trA = target.sqlite
+      .prepare(
+        "SELECT t.content_md FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE e.slug = 'post-a' AND t.locale = 'zh-CN'",
+      )
+      .get() as { content_md: string };
+    const trB = target.sqlite
+      .prepare(
+        "SELECT t.content_md FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE e.slug = 'post-b' AND t.locale = 'zh-CN'",
+      )
+      .get() as { content_md: string };
+    expect(trA.content_md).toMatch(/\/blob\/uploads\//);
+    expect(trB.content_md).toMatch(/\/blob\/uploads\//);
+    expect(trA.content_md).not.toBe(trB.content_md.replace("Body ![b]", "正文 ![b64]"));
+  });
+
+  test("importRinArchive deduplicates identical images across folders via SHA-256 and imports manifest-less Markdown ZIPs", async () => {
+    const sharedImg = new Uint8Array([137, 80, 78, 71, 9, 8, 7, 6]);
+    const zipBytes = zipSync({
+      "posts/one/index.md": strToU8("---\ntitle: One\n---\n\n![img](./pic.png)\n"),
+      "posts/one/pic.png": [sharedImg, { level: 0 }],
+      "posts/two/index.md": strToU8("---\ntitle: Two\n---\n\n![img](./pic.png)\n"),
+      "posts/two/pic.png": [sharedImg, { level: 0 }],
+    });
+
+    const target = setupExportDb();
+    const targetEnv = createMockR2Env(target.d1);
+    const stats = await importRinArchive({
+      db: target.db,
+      d1: target.d1,
+      env: targetEnv,
+      userId: 1,
+      file: new File([zipBytes], "markdown-folder.zip", { type: "application/zip" }),
+      includeEntries: true,
+      includeMoments: false,
+      includeFriends: false,
+      includeComments: false,
+    });
+    expect(stats.importedEntries).toBe(2);
     expect(stats.importedMedia).toBe(1);
 
-    const importedTr = target.sqlite
+    const tr1 = target.sqlite
       .prepare("SELECT content_md FROM entry_translations WHERE entry_id = 1")
       .get() as { content_md: string };
-    expect(importedTr.content_md).toMatch(/\/blob\/uploads\/\d{4}\/\d{2}\/[0-9a-f-]+\.png/);
-    expect(importedTr.content_md).not.toContain("rin-inline://");
+    const tr2 = target.sqlite
+      .prepare("SELECT content_md FROM entry_translations WHERE entry_id = 2")
+      .get() as { content_md: string };
+    expect(tr1.content_md).toBe(tr2.content_md);
+    expect(tr1.content_md).toMatch(/\/blob\/uploads\//);
   });
 });

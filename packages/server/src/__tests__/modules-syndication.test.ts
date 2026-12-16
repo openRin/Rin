@@ -595,7 +595,7 @@ describe("@openrin/server Feature Modules and Syndication", () => {
     expect(exportRes.status).toBe(200);
     expect(exportRes.headers.get("Content-Type")).toBe("application/zip");
     const exportedArchive = parseRinArchiveZip(new Uint8Array(await exportRes.arrayBuffer()));
-    expect(exportedArchive.manifest.version).toBe("rin-export-v1");
+    expect(exportedArchive.manifest.version).toBe("rin-export-v2");
     expect(exportedArchive.feeds.some((f) => f.slug === "imported-post")).toBe(true);
     expect(exportedArchive.moments.some((m) => m.content === "Imported moment!")).toBe(true);
     expect(exportedArchive.friends.some((f) => f.name === "Imported Friend")).toBe(true);
