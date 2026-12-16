@@ -44,8 +44,7 @@ interface RawEntryCoverRow {
 interface RawEntryTranslationRow {
   entry_id: number;
   title: string;
-  content_md: string;
-  rendered_html: string;
+  body: string;
 }
 
 interface RawCommentRow {
@@ -86,25 +85,82 @@ const SETTING_KEY_TO_KIND: Record<string, MediaReferenceKind> = {
   "friends.notice": "friends_notice",
 };
 
-function buildNeedles(asset: RawMediaRow): string[] {
-  const candidates = [asset.url, `/blob/${encodeStorageKey(asset.key)}`, asset.key];
+const INDEXED_NEEDLE_RE = /^[^\s"'<>()[\]\\`]+\.([a-z0-9]{1,8})$/i;
+
+function buildMinimalNeedles(asset: RawMediaRow): string[] {
   const unique: string[] = [];
-  for (const item of candidates) {
+  for (const item of [asset.url, `/blob/${encodeStorageKey(asset.key)}`, asset.key]) {
     if (item && !unique.includes(item)) {
       unique.push(item);
     }
   }
-  return unique;
+  return unique.filter(
+    (needle, i) => !unique.some((other, j) => i !== j && needle.includes(other)),
+  );
 }
 
-function matchesAny(haystack: string, needles: readonly string[]): boolean {
-  if (!haystack) return false;
-  for (const needle of needles) {
-    if (haystack.includes(needle)) {
-      return true;
+function extractBasename(value: string): string {
+  const slashIdx = value.lastIndexOf("/");
+  return (slashIdx >= 0 ? value.slice(slashIdx + 1) : value).toLowerCase();
+}
+
+interface IndexedNeedle {
+  assetIdx: number;
+  needle: string;
+}
+
+function createAssetMatcher(mediaRows: readonly RawMediaRow[]) {
+  const extSet = new Set<string>();
+  const byBasename = new Map<string, IndexedNeedle[]>();
+  const fallbackNeedles: IndexedNeedle[] = [];
+
+  for (let assetIdx = 0; assetIdx < mediaRows.length; assetIdx++) {
+    for (const needle of buildMinimalNeedles(mediaRows[assetIdx]!)) {
+      const m = INDEXED_NEEDLE_RE.exec(needle);
+      if (m) {
+        extSet.add(m[1]!.toLowerCase());
+        const base = extractBasename(needle);
+        const bucket = byBasename.get(base);
+        if (bucket) bucket.push({ assetIdx, needle });
+        else byBasename.set(base, [{ assetIdx, needle }]);
+      } else {
+        fallbackNeedles.push({ assetIdx, needle });
+      }
     }
   }
-  return false;
+
+  const tokenRe =
+    extSet.size > 0
+      ? new RegExp(
+          `[^\\s"'<>()\\[\\]\\\\\`]+\\.(?:${[...extSet].sort().join("|")})(?![a-z0-9])`,
+          "gi",
+        )
+      : null;
+
+  return function scanText(text: string, matched: Set<number>): void {
+    if (!text) return;
+    if (tokenRe) {
+      tokenRe.lastIndex = 0;
+      let match: RegExpExecArray | null = tokenRe.exec(text);
+      while (match !== null) {
+        const token = match[0];
+        const candidates = byBasename.get(extractBasename(token));
+        if (candidates) {
+          for (const { assetIdx, needle } of candidates) {
+            if (!matched.has(assetIdx) && token.includes(needle)) {
+              matched.add(assetIdx);
+            }
+          }
+        }
+        match = tokenRe.exec(text);
+      }
+    }
+    for (const { assetIdx, needle } of fallbackNeedles) {
+      if (!matched.has(assetIdx) && text.includes(needle)) {
+        matched.add(assetIdx);
+      }
+    }
+  };
 }
 
 function compactExcerpt(raw: string, maxLen = 28): string {
@@ -155,15 +211,19 @@ export async function listMediaWithReferenceCountsAndS3(
   const baseStmts = [
     rawDb.prepare("SELECT id, slug, cover_image FROM entries"),
     rawDb.prepare(
-      "SELECT entry_id, title, content_md, rendered_html FROM entry_translations ORDER BY sort_order ASC, id ASC",
+      "SELECT entry_id, title, CASE WHEN content_md != '' THEN content_md ELSE rendered_html END AS body FROM entry_translations ORDER BY sort_order ASC, id ASC",
     ),
     rawDb.prepare("SELECT id, content_md, media_json, translations_json FROM moments"),
     rawDb.prepare("SELECT id, name, avatar_url FROM friends WHERE avatar_url != ''"),
     rawDb.prepare(
       "SELECT id, username, display_name, avatar_url FROM users WHERE avatar_url IS NOT NULL AND avatar_url != ''",
     ),
-    rawDb.prepare("SELECT key, value_json FROM site_settings"),
-    rawDb.prepare("SELECT id, entry_id, content FROM comments"),
+    rawDb.prepare(
+      "SELECT key, value_json FROM site_settings WHERE key IN ('storage.s3', 'site.avatar', 'site.favicon', 'site.footer', 'friends.notice') OR instr(value_json, '/') > 0 OR instr(value_json, '.') > 0",
+    ),
+    rawDb.prepare(
+      "SELECT id, entry_id, content FROM comments WHERE instr(content, '/') > 0 OR instr(content, '.') > 0",
+    ),
   ];
 
   let mediaRows: RawMediaRow[] = [];
@@ -238,6 +298,20 @@ export async function listMediaWithReferenceCountsAndS3(
     commentRows = (commentsRes?.results ?? []) as RawCommentRow[];
   }
 
+  let s3Cfg: StoredStorageConfig | null = null;
+  const s3SettingRow = settingRows.find((row) => row.key === "storage.s3");
+  if (s3SettingRow?.value_json) {
+    try {
+      s3Cfg = JSON.parse(s3SettingRow.value_json) as StoredStorageConfig | null;
+    } catch {
+      s3Cfg = null;
+    }
+  }
+
+  if (mediaRows.length === 0) {
+    return { items: [], total, s3Cfg };
+  }
+
   const variantsByAsset = new Map<number, MediaVariantDTO[]>();
   for (const v of variantRows) {
     const list = variantsByAsset.get(v.asset_id) ?? [];
@@ -256,16 +330,6 @@ export async function listMediaWithReferenceCountsAndS3(
     variantsByAsset.set(v.asset_id, list);
   }
 
-  let s3Cfg: StoredStorageConfig | null = null;
-  const s3SettingRow = settingRows.find((row) => row.key === "storage.s3");
-  if (s3SettingRow?.value_json) {
-    try {
-      s3Cfg = JSON.parse(s3SettingRow.value_json) as StoredStorageConfig | null;
-    } catch {
-      s3Cfg = null;
-    }
-  }
-
   const entryLabelById = new Map<number, string>();
   for (const tr of entryTranslations) {
     if (!entryLabelById.has(tr.entry_id) && tr.title.trim()) {
@@ -278,84 +342,93 @@ export async function listMediaWithReferenceCountsAndS3(
     }
   }
 
-  const items = mediaRows.map((row) => {
-    const needles = buildNeedles(row);
-    const references: MediaReferenceDTO[] = [];
-    const matchedEntryIds = new Set<number>();
+  const scanText = createAssetMatcher(mediaRows);
+  const refsByAsset: MediaReferenceDTO[][] = mediaRows.map(() => []);
+  const matchedEntryIdsByAsset: Array<Set<number>> = mediaRows.map(() => new Set<number>());
+  const matched = new Set<number>();
 
-    for (const entry of entryCovers) {
-      if (entry.cover_image && matchesAny(entry.cover_image, needles)) {
-        matchedEntryIds.add(entry.id);
-      }
+  for (const entry of entryCovers) {
+    if (!entry.cover_image) continue;
+    matched.clear();
+    scanText(entry.cover_image, matched);
+    for (const assetIdx of matched) {
+      matchedEntryIdsByAsset[assetIdx]!.add(entry.id);
     }
-    for (const tr of entryTranslations) {
-      if (matchesAny(tr.content_md, needles) || matchesAny(tr.rendered_html, needles)) {
-        matchedEntryIds.add(tr.entry_id);
-      }
+  }
+
+  for (const tr of entryTranslations) {
+    if (!tr.body) continue;
+    matched.clear();
+    scanText(tr.body, matched);
+    for (const assetIdx of matched) {
+      matchedEntryIdsByAsset[assetIdx]!.add(tr.entry_id);
     }
-    for (const entryId of matchedEntryIds) {
-      references.push({
+  }
+
+  for (let assetIdx = 0; assetIdx < mediaRows.length; assetIdx++) {
+    const refs = refsByAsset[assetIdx]!;
+    for (const entryId of matchedEntryIdsByAsset[assetIdx]!) {
+      refs.push({
         kind: "entry",
         id: entryId,
         label: entryLabelById.get(entryId) ?? `#${entryId}`,
       });
     }
+  }
 
-    for (const moment of momentRows) {
-      if (
-        matchesAny(moment.content_md, needles) ||
-        matchesAny(moment.media_json, needles) ||
-        matchesAny(moment.translations_json, needles)
-      ) {
-        references.push({
-          kind: "moment",
-          id: moment.id,
-          label: compactExcerpt(moment.content_md) || `#${moment.id}`,
-        });
-      }
+  for (const moment of momentRows) {
+    matched.clear();
+    scanText(moment.content_md, matched);
+    scanText(moment.media_json, matched);
+    scanText(moment.translations_json, matched);
+    if (matched.size === 0) continue;
+    const label = compactExcerpt(moment.content_md) || `#${moment.id}`;
+    for (const assetIdx of matched) {
+      refsByAsset[assetIdx]!.push({ kind: "moment", id: moment.id, label });
     }
+  }
 
-    for (const friend of friendRows) {
-      if (matchesAny(friend.avatar_url, needles)) {
-        references.push({
-          kind: "friend",
-          id: friend.id,
-          label: friend.name,
-        });
-      }
+  for (const friend of friendRows) {
+    matched.clear();
+    scanText(friend.avatar_url, matched);
+    for (const assetIdx of matched) {
+      refsByAsset[assetIdx]!.push({ kind: "friend", id: friend.id, label: friend.name });
     }
+  }
 
-    for (const user of userRows) {
-      if (matchesAny(user.avatar_url, needles)) {
-        references.push({
-          kind: "user_avatar",
-          id: user.id,
-          label: user.display_name || user.username,
-        });
-      }
+  for (const user of userRows) {
+    matched.clear();
+    scanText(user.avatar_url, matched);
+    if (matched.size === 0) continue;
+    const label = user.display_name || user.username;
+    for (const assetIdx of matched) {
+      refsByAsset[assetIdx]!.push({ kind: "user_avatar", id: user.id, label });
     }
+  }
 
-    for (const comment of commentRows) {
-      if (matchesAny(comment.content, needles)) {
-        references.push({
-          kind: "comment",
-          id: comment.id,
-          label: compactExcerpt(comment.content) || `#${comment.id}`,
-        });
-      }
+  for (const comment of commentRows) {
+    matched.clear();
+    scanText(comment.content, matched);
+    if (matched.size === 0) continue;
+    const label = compactExcerpt(comment.content) || `#${comment.id}`;
+    for (const assetIdx of matched) {
+      refsByAsset[assetIdx]!.push({ kind: "comment", id: comment.id, label });
     }
+  }
 
-    for (const setting of settingRows) {
-      if (setting.key === "storage.s3") continue;
-      const kind = SETTING_KEY_TO_KIND[setting.key] ?? "setting";
-      if (matchesAny(setting.value_json, needles)) {
-        references.push({
-          kind,
-          label: setting.key,
-        });
-      }
+  for (const setting of settingRows) {
+    if (setting.key === "storage.s3") continue;
+    matched.clear();
+    scanText(setting.value_json, matched);
+    if (matched.size === 0) continue;
+    const kind = SETTING_KEY_TO_KIND[setting.key] ?? "setting";
+    for (const assetIdx of matched) {
+      refsByAsset[assetIdx]!.push({ kind, label: setting.key });
     }
+  }
 
+  const items = mediaRows.map((row, assetIdx) => {
+    const references = refsByAsset[assetIdx]!;
     const categories: MediaCategory[] = [];
     if (references.some((ref) => ref.kind === "entry" || ref.kind === "moment")) {
       categories.push("entry");

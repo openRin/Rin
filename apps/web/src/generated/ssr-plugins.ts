@@ -17,86 +17,51 @@ export async function loadCommunityTheme(activeThemeId: string): Promise<RinThem
   }
 }
 
-export const BUNDLED_SSR_PLUGINS: readonly CommunitySsrPluginEntry[] = [
-  {
-    id: "renderer-jsx",
-    defaultEnabled: true,
-    locked: true,
-    load: () =>
-      import("../../../../plugins/renderer-jsx/src/ssr.tsx").then(
-        (m) => m.default as SsrPluginDefinition,
-      ),
-  },
-  {
-    id: "tags",
-    defaultEnabled: true,
-    locked: false,
-    load: () =>
-      import("../../../../plugins/tags/src/ssr.tsx").then((m) => m.default as SsrPluginDefinition),
-  },
-  {
-    id: "comments",
-    defaultEnabled: true,
-    locked: false,
-    load: () =>
-      import("../../../../plugins/comments/src/ssr.tsx").then(
-        (m) => m.default as SsrPluginDefinition,
-      ),
-  },
-  {
-    id: "search",
-    defaultEnabled: true,
-    locked: false,
-    load: () =>
-      import("../../../../plugins/search/src/ssr.tsx").then(
-        (m) => m.default as SsrPluginDefinition,
-      ),
-  },
-  {
-    id: "moments",
-    defaultEnabled: true,
-    locked: false,
-    load: () =>
-      import("../../../../plugins/moments/src/ssr.tsx").then(
-        (m) => m.default as SsrPluginDefinition,
-      ),
-  },
-  {
-    id: "friends",
-    defaultEnabled: true,
-    locked: false,
-    load: () =>
-      import("../../../../plugins/friends/src/ssr.tsx").then(
-        (m) => m.default as SsrPluginDefinition,
-      ),
-  },
-  {
-    id: "analytics",
-    defaultEnabled: true,
-    locked: false,
-    load: () =>
-      import("../../../../plugins/analytics/src/ssr.tsx").then(
-        (m) => m.default as SsrPluginDefinition,
-      ),
-  },
-  {
-    id: "analytics-insights",
-    defaultEnabled: true,
-    locked: false,
-    load: () =>
-      import("../../../../plugins/analytics-insights/src/ssr.tsx").then(
-        (m) => m.default as SsrPluginDefinition,
-      ),
-  },
-  {
-    id: "ai-summary",
-    defaultEnabled: false,
-    locked: false,
-    load: () =>
-      import("../../../../plugins/ai-summary/src/ssr.tsx").then(
-        (m) => m.default as SsrPluginDefinition,
-      ),
-  },
-];
+export const BUNDLED_SSR_PLUGINS: readonly CommunitySsrPluginEntry[] = [{
+  id: "renderer-jsx",
+  defaultEnabled: true,
+  locked: true,
+  load: () => import("../../../../plugins/renderer-jsx/src/ssr.tsx").then((m) => m.default as SsrPluginDefinition),
+}, {
+  id: "tags",
+  defaultEnabled: true,
+  locked: false,
+  load: () => import("../../../../plugins/tags/src/ssr.tsx").then((m) => m.default as SsrPluginDefinition),
+}, {
+  id: "comments",
+  defaultEnabled: true,
+  locked: false,
+  load: () => import("../../../../plugins/comments/src/ssr.tsx").then((m) => m.default as SsrPluginDefinition),
+}, {
+  id: "search",
+  defaultEnabled: true,
+  locked: false,
+  load: () => import("../../../../plugins/search/src/ssr.tsx").then((m) => m.default as SsrPluginDefinition),
+}, {
+  id: "moments",
+  defaultEnabled: true,
+  locked: false,
+  load: () => import("../../../../plugins/moments/src/ssr.tsx").then((m) => m.default as SsrPluginDefinition),
+}, {
+  id: "friends",
+  defaultEnabled: true,
+  locked: false,
+  load: () => import("../../../../plugins/friends/src/ssr.tsx").then((m) => m.default as SsrPluginDefinition),
+}, {
+  id: "analytics",
+  defaultEnabled: true,
+  locked: false,
+  load: () => import("../../../../plugins/analytics/src/ssr.tsx").then((m) => m.default as SsrPluginDefinition),
+}, {
+  id: "analytics-insights",
+  defaultEnabled: true,
+  locked: false,
+  load: () => import("../../../../plugins/analytics-insights/src/ssr.tsx").then((m) => m.default as SsrPluginDefinition),
+}, {
+  id: "ai-summary",
+  defaultEnabled: false,
+  locked: false,
+  load: () => import("../../../../plugins/ai-summary/src/ssr.tsx").then((m) => m.default as SsrPluginDefinition),
+}];
 export const COMMUNITY_SSR_PLUGINS = BUNDLED_SSR_PLUGINS;
-export const FORCED_MODULE_IDS: readonly string[] = ["auth", "entries", "renderer-jsx", "themes"];
+export const FORCED_MODULE_IDS: readonly string[] = ["auth","entries","renderer-jsx","themes"];

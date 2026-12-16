@@ -2,6 +2,7 @@
   "name": "@openrin/server",
   "version": "1.0.1-alpha6",
   "private": true,
+  "sideEffects": false,
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
