@@ -53,7 +53,8 @@ jobs:
         run: |
           grep -Fq '/assets/*' apps/web/dist/client/_headers
           grep -Fq '/admin/assets/*' apps/web/dist/client/_headers
-          grep -Fq '/favicon.png' apps/web/dist/client/_headers
+          ! grep -Fq '/favicon' apps/web/dist/client/_headers
+          test ! -e apps/web/dist/client/favicon.png
           grep -Fq 'Cache-Control: public, max-age=31536000, immutable' apps/web/dist/client/_headers
 
       - name: Verify Pure Less CSS bundles emitted
