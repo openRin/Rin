@@ -11,12 +11,13 @@ export const momentsAdminPlugin = defineAdminPlugin({
         path: "/moments",
         name: "moments",
         component: () => import("./MomentsPage.vue"),
+        meta: { titleKey: "admin.moments", skeleton: "list" },
       }),
     );
     ctx.onDispose(
       admin.addNavItem({
         id: "moments",
-        labelKey: "nav.moments",
+        labelKey: "admin.moments",
         to: "/moments",
         icon: MessageCircle,
         section: "content",

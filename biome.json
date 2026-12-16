@@ -18,7 +18,8 @@
       "!!**/worker-configuration.d.ts",
       "!!**/*.less",
       "!!**/.rin-plugins",
-      "!!**/apps/web/src/generated/styles"
+      "!!**/apps/web/src/generated",
+      "!!**/apps/admin/src/generated"
     ]
   },
   "formatter": {

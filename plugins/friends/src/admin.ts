@@ -12,12 +12,13 @@ export const friendsAdminPlugin = defineAdminPlugin({
         path: "/friends",
         name: "friends",
         component: () => import("./FriendsPage.vue"),
+        meta: { titleKey: "admin.friends", skeleton: "list" },
       }),
     );
     ctx.onDispose(
       admin.addNavItem({
         id: "friends",
-        labelKey: "nav.friends",
+        labelKey: "admin.friends",
         to: "/friends",
         icon: Users,
         section: "content",

@@ -12,7 +12,7 @@ export const authAdminPlugin = defineAdminPlugin({
         path: "/users",
         name: "users",
         component: () => import("./UsersPage.vue"),
-        meta: { adminOnly: true },
+        meta: { adminOnly: true, titleKey: "admin.users", skeleton: "list" },
       }),
     );
     ctx.onDispose(
@@ -20,12 +20,13 @@ export const authAdminPlugin = defineAdminPlugin({
         path: "/tokens",
         name: "tokens",
         component: () => import("./TokensPage.vue"),
+        meta: { titleKey: "admin.tokens", skeleton: "list" },
       }),
     );
     ctx.onDispose(
       admin.addNavItem({
         id: "users",
-        labelKey: "nav.users",
+        labelKey: "admin.users",
         to: "/users",
         icon: UserCog,
         section: "system",
@@ -36,7 +37,7 @@ export const authAdminPlugin = defineAdminPlugin({
     ctx.onDispose(
       admin.addNavItem({
         id: "tokens",
-        labelKey: "nav.tokens",
+        labelKey: "admin.tokens",
         to: "/tokens",
         icon: KeyRound,
         section: "system",

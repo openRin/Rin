@@ -12,12 +12,13 @@ export const commentsAdminPlugin = defineAdminPlugin({
         path: "/comments",
         name: "comments",
         component: () => import("./CommentsPage.vue"),
+        meta: { titleKey: "admin.comments", skeleton: "list" },
       }),
     );
     ctx.onDispose(
       admin.addNavItem({
         id: "comments",
-        labelKey: "nav.comments",
+        labelKey: "admin.comments",
         to: "/comments",
         icon: MessageSquare,
         section: "content",

@@ -43,7 +43,7 @@ export const entriesAdminPlugin = defineAdminPlugin({
     ctx.onDispose(
       admin.addNavItem({
         id: "entries",
-        labelKey: "nav.entries",
+        labelKey: "admin.entries",
         to: "/entries",
         icon: FileText,
         section: "content",
@@ -53,7 +53,7 @@ export const entriesAdminPlugin = defineAdminPlugin({
     ctx.onDispose(
       admin.addNavItem({
         id: "pages",
-        labelKey: "nav.pages",
+        labelKey: "admin.pages",
         to: "/pages",
         icon: FileText,
         section: "content",

@@ -16,12 +16,13 @@ export const mediaAdminPlugin = defineAdminPlugin({
         path: "/media",
         name: "media",
         component: () => import("./MediaPage.vue"),
+        meta: { titleKey: "admin.media", skeleton: "grid" },
       }),
     );
     ctx.onDispose(
       admin.addNavItem({
         id: "media",
-        labelKey: "nav.media",
+        labelKey: "admin.media",
         to: "/media",
         icon: Image,
         section: "content",

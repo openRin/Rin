@@ -11,12 +11,13 @@ export const importerAdminPlugin = defineAdminPlugin({
         path: "/import",
         name: "import",
         component: () => import("./ImporterPage.vue"),
+        meta: { titleKey: "admin.importer", skeleton: "form" },
       }),
     );
     ctx.onDispose(
       admin.addNavItem({
         id: "importer",
-        labelKey: "nav.import",
+        labelKey: "admin.importer",
         to: "/import",
         icon: Upload,
         section: "system",
