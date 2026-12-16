@@ -37,7 +37,13 @@ export function buildAssetNodes(
   const headAssets: SsrNode[] = [];
   const scripts: SsrNode[] = [];
   if (manifest.mode === "dev") {
-    headAssets.push(jsx("script", { type: "module", src: "http://localhost:5173/@vite/client" }));
+    headAssets.push(
+      jsx("script", {
+        type: "module",
+        "data-cfasync": "false",
+        src: "http://localhost:5173/@vite/client",
+      }),
+    );
   }
   headAssets.push(jsx("link", { rel: "stylesheet", href: manifest.baseCss }));
   const themeCss = manifest.themeCss[themeId];
@@ -47,14 +53,20 @@ export function buildAssetNodes(
     if (modCss) headAssets.push(jsx("link", { rel: "stylesheet", href: modCss }));
   }
 
-  if (needsEnhancer) scripts.push(jsx("script", { type: "module", src: manifest.enhancerEntry }));
+  if (needsEnhancer) {
+    scripts.push(
+      jsx("script", { type: "module", "data-cfasync": "false", src: manifest.enhancerEntry }),
+    );
+  }
   if (usedIslands.size > 0) {
     const preloads = new Set<string>();
     for (const name of usedIslands) {
       for (const url of manifest.islandPreloads[name] ?? []) preloads.add(url);
     }
     for (const href of preloads) headAssets.push(jsx("link", { rel: "modulepreload", href }));
-    scripts.push(jsx("script", { type: "module", src: manifest.islandsEntry }));
+    scripts.push(
+      jsx("script", { type: "module", "data-cfasync": "false", src: manifest.islandsEntry }),
+    );
   }
   return { headAssets, bodyEndAssets: scripts.length ? scripts : null };
 }

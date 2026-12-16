@@ -138,7 +138,11 @@ export const settingsApi = {
       true,
     );
     setModuleStates(res.modules);
-    syncDocumentFavicon(res.siteFavicon);
+    if (!res.siteFavicon.trim()) {
+      syncDocumentFavicon("");
+    } else if (!this.peekSiteBootstrap()?.site.siteFavicon?.trim()) {
+      syncDocumentFavicon(res.siteFavicon);
+    }
     return res;
   },
 
@@ -154,6 +158,7 @@ export const settingsApi = {
     patchSettingsAndSiteAfterUpdate(input);
     if (input.siteFavicon !== undefined) {
       syncDocumentFavicon(input.siteFavicon, true);
+      invalidateCache("/api/v1/site");
     }
     return res;
   },

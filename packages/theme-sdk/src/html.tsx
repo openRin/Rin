@@ -13,7 +13,7 @@ export function RawHtml({ html }: { html: string }) {
 
 /** Use trusted script source. Serialize dynamic data with escapeJsonForHtml. */
 export function InlineScript({ code }: { code: string }) {
-  return <script>{raw(code)}</script>;
+  return <script data-cfasync="false">{raw(code)}</script>;
 }
 
 /** Only pass trusted theme CSS. */

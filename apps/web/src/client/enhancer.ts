@@ -1,19 +1,6 @@
 import type { EntryStatsDTO } from "@openrin/contracts/lite";
 import { copyToClipboard } from "@openrin/ui/clipboard";
-import {
-  readVisitCache,
-  runWhenVisible,
-  type VisitStorage,
-  writeVisitCache,
-} from "../lib/visit-beacon.ts";
-
-function getSessionStorageSafe(): VisitStorage | null {
-  try {
-    return typeof sessionStorage !== "undefined" ? sessionStorage : null;
-  } catch {
-    return null;
-  }
-}
+import { runWhenVisible } from "../lib/visit-beacon.ts";
 
 function formatViewsText(el: HTMLElement, template: string, pv: number, uv: number): void {
   el.textContent = template.replaceAll("__PV__", String(pv)).replaceAll("__UV__", String(uv));
@@ -23,26 +10,17 @@ async function recordVisit(el: HTMLElement) {
   const entryId = Number(el.dataset.rinVisitEntry);
   const template = el.dataset.viewsTemplate;
   if (!Number.isSafeInteger(entryId) || entryId <= 0 || !template) return;
-  const storage = getSessionStorageSafe();
-  const cacheKey = `rin:visit:entry:${entryId}`;
-  const cached = readVisitCache(storage, cacheKey);
-  if (cached) {
-    if (cached.pv !== undefined && cached.uv !== undefined) {
-      formatViewsText(el, template, cached.pv, cached.uv);
-    }
-    return;
-  }
   try {
     const res = await fetch("/api/v1/analytics/visit", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ entryId, path: window.location.pathname }),
+      keepalive: true,
     });
     if (!res.ok) return;
     const { pv, uv } = (await res.json()) as EntryStatsDTO;
     if (Number.isFinite(pv) && Number.isFinite(uv)) {
       formatViewsText(el, template, pv, uv);
-      writeVisitCache(storage, cacheKey, { ts: Date.now(), pv, uv });
     }
   } catch {
     // Keep the server-rendered counts if analytics is unavailable.
@@ -53,10 +31,6 @@ async function recordPageVisit() {
   const meta = document.querySelector<HTMLMetaElement>('meta[name="rin-visit-path"]');
   const path = meta?.content?.trim();
   if (!path) return;
-  const storage = getSessionStorageSafe();
-  const cacheKey = `rin:visit:path:${path}`;
-  if (readVisitCache(storage, cacheKey)) return;
-  writeVisitCache(storage, cacheKey, { ts: Date.now() });
   try {
     await fetch("/api/v1/analytics/visit", {
       method: "POST",

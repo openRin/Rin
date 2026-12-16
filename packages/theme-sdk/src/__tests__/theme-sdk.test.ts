@@ -188,7 +188,7 @@ describe("Hono SSR helpers", () => {
     const code = 'if (x < 2 && y > 0) log("ok");';
     const css = '.card > span::before { content: "<&>"; }';
     expect(await renderHtmlDocument([InlineScript({ code }), InlineStyle({ css })])).toBe(
-      `<!doctype html>\n<script>${code}</script><style>${css}</style>`,
+      `<!doctype html>\n<script data-cfasync="false">${code}</script><style>${css}</style>`,
     );
   });
 

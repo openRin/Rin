@@ -1,4 +1,24 @@
 export const FAVICON_STORAGE_KEY = "rin-site-favicon";
+export const EMPTY_FAVICON_HREF = "data:,";
+
+export function inferFaviconMimeType(href: string): string | undefined {
+  const clean = href.split(/[?#]/, 1)[0]?.toLowerCase() ?? "";
+  if (clean.endsWith(".webp")) return "image/webp";
+  if (clean.endsWith(".png")) return "image/png";
+  if (clean.endsWith(".svg")) return "image/svg+xml";
+  if (clean.endsWith(".ico")) return "image/x-icon";
+  return undefined;
+}
+
+function ensureHeadLink(rel: string): HTMLLinkElement {
+  let link = document.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`);
+  if (!link) {
+    link = document.createElement("link");
+    link.rel = rel;
+    document.head.appendChild(link);
+  }
+  return link;
+}
 
 export function syncDocumentFavicon(siteFavicon?: string | null, bustCache = false): void {
   const trimmed = siteFavicon?.trim() ?? "";
@@ -19,9 +39,13 @@ export function syncDocumentFavicon(siteFavicon?: string | null, bustCache = fal
     return;
   }
 
-  let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+  const iconLink = ensureHeadLink("icon");
   if (!trimmed) {
-    link?.remove();
+    if (iconLink.getAttribute("href") !== EMPTY_FAVICON_HREF) {
+      iconLink.setAttribute("href", EMPTY_FAVICON_HREF);
+    }
+    iconLink.removeAttribute("type");
+    document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]')?.remove();
     return;
   }
 
@@ -31,12 +55,18 @@ export function syncDocumentFavicon(siteFavicon?: string | null, bustCache = fal
     href = `${href}${sep}v=${Date.now()}`;
   }
 
-  if (!link) {
-    link = document.createElement("link");
-    link.rel = "icon";
-    document.head.appendChild(link);
+  if (iconLink.getAttribute("href") !== href) {
+    iconLink.setAttribute("href", href);
   }
-  if (link.getAttribute("href") !== href) {
-    link.setAttribute("href", href);
+  const mimeType = inferFaviconMimeType(trimmed);
+  if (mimeType) {
+    iconLink.setAttribute("type", mimeType);
+  } else {
+    iconLink.removeAttribute("type");
+  }
+
+  const appleLink = ensureHeadLink("apple-touch-icon");
+  if (appleLink.getAttribute("href") !== href) {
+    appleLink.setAttribute("href", href);
   }
 }

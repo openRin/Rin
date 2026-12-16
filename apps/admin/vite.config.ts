@@ -1,9 +1,18 @@
 import vue from "@vitejs/plugin-vue";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
+
+function cfasyncOptOut(): Plugin {
+  return {
+    name: "cfasync-opt-out",
+    transformIndexHtml(html) {
+      return html.replace(/<script(?![^>]*data-cfasync)/g, '<script data-cfasync="false"');
+    },
+  };
+}
 
 export default defineConfig({
   base: "/admin/",
-  plugins: [vue()],
+  plugins: [vue(), cfasyncOptOut()],
   css: {
     preprocessorMaxWorkers: 0,
     preprocessorOptions: {

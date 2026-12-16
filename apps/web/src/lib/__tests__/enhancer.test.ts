@@ -1,56 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import {
-  readVisitCache,
-  runWhenVisible,
-  VISIT_DEDUPE_TTL_MS,
-  type VisibilityDocument,
-  type VisitStorage,
-  writeVisitCache,
-} from "../visit-beacon.ts";
+import { runWhenVisible, type VisibilityDocument } from "../visit-beacon.ts";
 
-function createMemoryStorage(): VisitStorage & { map: Map<string, string> } {
-  const map = new Map<string, string>();
-  return {
-    map,
-    getItem: (key: string) => map.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      map.set(key, value);
-    },
-  };
-}
-
-describe("enhancer visit deduplication & visibility gating", () => {
-  test("readVisitCache and writeVisitCache handle fresh hits, expiry, corrupt JSON, and throwing storage", () => {
-    const storage = createMemoryStorage();
-    const now = 1_000_000;
-
-    writeVisitCache(storage, "rin:visit:entry:42", { ts: now, pv: 10, uv: 5 });
-    expect(readVisitCache(storage, "rin:visit:entry:42", now + 1000)).toEqual({
-      ts: now,
-      pv: 10,
-      uv: 5,
-    });
-
-    // Expired at TTL boundary
-    expect(readVisitCache(storage, "rin:visit:entry:42", now + VISIT_DEDUPE_TTL_MS)).toBeNull();
-
-    // Corrupt JSON
-    storage.map.set("rin:visit:entry:bad", "{not-json");
-    expect(readVisitCache(storage, "rin:visit:entry:bad", now)).toBeNull();
-
-    // Throwing storage
-    const brokenStorage: VisitStorage = {
-      getItem() {
-        throw new Error("blocked");
-      },
-      setItem() {
-        throw new Error("quota");
-      },
-    };
-    expect(() => writeVisitCache(brokenStorage, "k", { ts: now })).not.toThrow();
-    expect(readVisitCache(brokenStorage, "k", now)).toBeNull();
-  });
-
+describe("enhancer visit visibility gating", () => {
   test("runWhenVisible runs immediately when visible and defers until visibilitychange otherwise", () => {
     let calls = 0;
     const visibleDoc: VisibilityDocument = {

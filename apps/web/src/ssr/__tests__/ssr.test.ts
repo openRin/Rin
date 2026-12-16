@@ -34,7 +34,9 @@ describe("buildAssetNodes", () => {
   test("enhancing prose or recording visits needs only the enhancer", async () => {
     const { headAssets, bodyEndAssets } = buildAssetNodes(manifest, "classic", new Set(), true);
     const html = await renderHtmlDocument([headAssets, bodyEndAssets]);
-    expect(html).toContain('<script type="module" src="/enhancer.js"></script>');
+    expect(html).toContain(
+      '<script type="module" data-cfasync="false" src="/enhancer.js"></script>',
+    );
     expect(html).not.toContain("/islands.js");
     expect(html).not.toContain("modulepreload");
   });
@@ -52,7 +54,9 @@ describe("buildAssetNodes", () => {
     expect(head).not.toContain("/comments.js");
     expect(head).not.toContain("/apply.js");
     const body = await renderHtmlDocument(bodyEndAssets);
-    expect(body).toContain('<script type="module" src="/islands.js"></script>');
+    expect(body).toContain(
+      '<script type="module" data-cfasync="false" src="/islands.js"></script>',
+    );
     expect(body).not.toContain("/enhancer.js");
   });
 
@@ -323,4 +327,99 @@ test("moments page with images emits prose-enhance marker for lightbox", async (
   );
   expect(html).toContain("data-rin-prose-enhance");
   expect(html).toContain("data-rin-lightbox-target");
+});
+
+test("entry page with analytics disabled and analytics-insights enabled still emits rin-visit-path", async () => {
+  const t = await loadTranslator("en");
+  const modules = {
+    comments: false,
+    search: false,
+    moments: false,
+    friends: false,
+    analytics: false,
+    "analytics-insights": true,
+    "ai-summary": false,
+    importer: false,
+  };
+  const siteViewModel = {
+    initialized: true,
+    embeddedAdminEnabled: true,
+    siteName: "Rin",
+    siteDescription: "",
+    siteAvatar: "",
+    locale: "en" as const,
+    defaultLocale: "en" as const,
+    enabledLocales: ["en" as const],
+    localeLinks: [],
+    modules,
+    themeSettings: {},
+    navItems: [],
+    t,
+  };
+
+  const html = await renderHtmlDocument(
+    renderThemeRoute(new URL("https://rin.example/post/hello"), {
+      mode: "entry",
+      site: {
+        initialized: true,
+        siteName: "Rin",
+        siteDescription: "",
+        siteAvatar: "",
+        activeThemeId: "classic",
+        themeSettings: {},
+        i18n: {
+          defaultLocale: "en" as const,
+          enabledLocales: ["en" as const],
+          showUntranslatedInList: true,
+        },
+        modules,
+        cacheEpoch: 1,
+        pageSize: 10,
+      },
+      siteViewModel,
+      resolvedLocale: {
+        locale: "en" as const,
+        strippedPath: "/post/hello",
+        hasPrefix: false,
+        isDefault: true,
+      },
+      theme: themeClassic,
+      model: {
+        site: siteViewModel,
+        entry: {
+          id: 1,
+          slug: "hello",
+          type: "post",
+          status: "published",
+          pinned: false,
+          listed: true,
+          coverImage: null,
+          publishedAt: "2026-12-15T00:00:00Z",
+          updatedAt: "2026-12-15T00:00:00Z",
+          author: { id: 1, username: "admin", displayName: "Admin", avatarUrl: null },
+          tags: [],
+          locale: "en",
+          requestedLocale: "en",
+          isFallbackLocale: false,
+          availableLocales: ["en"],
+          title: "Hello",
+          summary: "",
+          aiSummary: null,
+          readingTimeMinutes: 1,
+          contentMd: "Hello",
+          renderedHtml: "<p>Hello</p>",
+          toc: [],
+          features: { hasCode: false, hasImages: false, hasMath: false, hasMermaid: false },
+          renderVersion: 1,
+          renderMode: "browser-full",
+        },
+        comments: [],
+        stats: { entryId: 1, pv: 0, uv: 0 },
+      },
+    }),
+  );
+
+  expect(html).toContain('<meta name="rin-visit-path" content="/post/hello" />');
+  expect(html).toContain('data-cfasync="false"');
+  expect(html).not.toContain("data-rin-visit-entry");
 });

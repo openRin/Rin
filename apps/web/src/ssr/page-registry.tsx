@@ -160,9 +160,9 @@ function dispatchPage<M extends RouteMode>(
 
   const bodyEndNodes: SsrNode[] = [];
   const needsPathVisitBeacon =
-    route.mode !== "entry" &&
     route.mode !== "not_found" &&
-    site.modules["analytics-insights"] !== false;
+    site.modules["analytics-insights"] !== false &&
+    (route.mode !== "entry" || !site.modules.analytics);
   const needsEnhancer =
     (renderer.prepare?.(route, slots, renderIsland, bodyEndNodes) ?? false) || needsPathVisitBeacon;
   const activeCommunity = COMMUNITY_MODULES.filter((mod) => site.modules[mod.manifest.id]);
