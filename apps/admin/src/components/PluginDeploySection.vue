@@ -39,13 +39,17 @@ const emit = defineEmits<{ deployed: [] }>();
 const route = useRoute();
 const router = useRouter();
 
-const status = ref<PluginDeployStatusDTO>({
-  app: null,
-  installation: null,
-  plugins: [],
-  hasPendingChanges: false,
-  lastDeploy: null,
-});
+const cachedStatus = apiClient.peekPluginDeployStatus();
+const hasLoaded = ref(Boolean(cachedStatus));
+const status = ref<PluginDeployStatusDTO>(
+  cachedStatus ?? {
+    app: null,
+    installation: null,
+    plugins: [],
+    hasPendingChanges: false,
+    lastDeploy: null,
+  },
+);
 
 const creatingApp = ref(false);
 const syncingInstall = ref(false);
@@ -94,6 +98,8 @@ async function loadStatus(refresh = false) {
     if (refresh) {
       toast.error(err instanceof ApiClientError ? err.message : t("common.error"));
     }
+  } finally {
+    hasLoaded.value = true;
   }
 }
 
@@ -448,7 +454,9 @@ const runStatusMeta = computed(() => {
 
 <template>
   <RinColumn :gap="4">
-    <!-- GitHub App Setup & Target Card -->
+    <div v-if="!hasLoaded" class="admin-loading">{{ t("common.loading") }}</div>
+    <template v-else>
+      <!-- GitHub App Setup & Target Card -->
     <RinCard variant="elevated" padding="md">
       <RinRow :gap="4" align="center" justify="between" wrap>
         <RinColumn :gap="1" style="min-width: 0;">
@@ -633,6 +641,7 @@ const runStatusMeta = computed(() => {
         </span>
       </RinColumn>
     </RinCard>
+    </template>
 
     <!-- Custom App Creation Dialog -->
     <RinDialog v-model:open="customDialogOpen" :title="t('adminPlugins.customDialogTitle')">

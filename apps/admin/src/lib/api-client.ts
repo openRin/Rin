@@ -63,6 +63,7 @@ import {
   patchCache,
   patchCacheByPrefix,
   peekCache,
+  setCache,
 } from "./cache.ts";
 import { syncDocumentFavicon } from "./favicon.ts";
 import { getAdminLocale } from "./i18n.ts";
@@ -840,12 +841,25 @@ export const apiClient = {
   },
 
   // GitHub App & Plugin Deploy
-  getPluginDeployStatus(refresh = false, repo?: string): Promise<PluginDeployStatusDTO> {
+  peekPluginDeployStatus(): PluginDeployStatusDTO | undefined {
+    return peekCache<PluginDeployStatusDTO>("/api/v1/admin/plugins/status");
+  },
+
+  async getPluginDeployStatus(refresh = false, repo?: string): Promise<PluginDeployStatusDTO> {
+    if (!refresh && !repo) {
+      return cachedGet<PluginDeployStatusDTO>("/api/v1/admin/plugins/status", false);
+    }
     const params = new URLSearchParams();
     if (refresh) params.set("refresh", "1");
     if (repo) params.set("repo", repo);
     const qs = params.toString();
-    return apiRequest<PluginDeployStatusDTO>(`/api/v1/admin/plugins/status${qs ? `?${qs}` : ""}`);
+    const res = await apiRequest<PluginDeployStatusDTO>(
+      `/api/v1/admin/plugins/status${qs ? `?${qs}` : ""}`,
+    );
+    if (!repo) {
+      setCache("/api/v1/admin/plugins/status", res);
+    }
+    return res;
   },
 
   createGitHubAppManifest(
@@ -854,30 +868,57 @@ export const apiClient = {
     return mutateJson("POST", "/api/v1/admin/plugins/github-app/manifest", input);
   },
 
-  syncGitHubAppInstallations(): Promise<PluginDeployStatusDTO> {
-    return mutateJson("POST", "/api/v1/admin/plugins/github-app/sync-installations");
+  async syncGitHubAppInstallations(): Promise<PluginDeployStatusDTO> {
+    const res = await mutateJson<PluginDeployStatusDTO>(
+      "POST",
+      "/api/v1/admin/plugins/github-app/sync-installations",
+    );
+    setCache("/api/v1/admin/plugins/status", res);
+    return res;
   },
 
-  updatePluginDeployTarget(input: SelectPluginTargetInput): Promise<PluginDeployStatusDTO> {
-    return mutateJson("PATCH", "/api/v1/admin/plugins/target", input);
+  async updatePluginDeployTarget(input: SelectPluginTargetInput): Promise<PluginDeployStatusDTO> {
+    const res = await mutateJson<PluginDeployStatusDTO>(
+      "PATCH",
+      "/api/v1/admin/plugins/target",
+      input,
+    );
+    setCache("/api/v1/admin/plugins/status", res);
+    return res;
   },
 
-  savePluginRepos(plugins: string[]): Promise<PluginDeployStatusDTO> {
-    return mutateJson("PUT", "/api/v1/admin/plugins/repos", { plugins });
+  async savePluginRepos(plugins: string[]): Promise<PluginDeployStatusDTO> {
+    const res = await mutateJson<PluginDeployStatusDTO>("PUT", "/api/v1/admin/plugins/repos", {
+      plugins,
+    });
+    setCache("/api/v1/admin/plugins/status", res);
+    return res;
   },
 
-  triggerPluginDeploy(): Promise<PluginDeployStatusDTO> {
-    return mutateJson("POST", "/api/v1/admin/plugins/deploy");
+  async triggerPluginDeploy(): Promise<PluginDeployStatusDTO> {
+    const res = await mutateJson<PluginDeployStatusDTO>("POST", "/api/v1/admin/plugins/deploy");
+    setCache("/api/v1/admin/plugins/status", res);
+    return res;
   },
 
-  getPluginDeployRunStatus(): Promise<{ lastDeploy: PluginDeployRunDTO | null }> {
-    return apiRequest<{ lastDeploy: PluginDeployRunDTO | null }>(
+  async getPluginDeployRunStatus(): Promise<{ lastDeploy: PluginDeployRunDTO | null }> {
+    const res = await apiRequest<{ lastDeploy: PluginDeployRunDTO | null }>(
       "/api/v1/admin/plugins/deploy-status",
     );
+    patchCache<PluginDeployStatusDTO>("/api/v1/admin/plugins/status", (prev) => ({
+      ...prev,
+      lastDeploy: res.lastDeploy,
+    }));
+    return res;
   },
 
-  disconnectGitHubApp(): Promise<PluginDeployStatusDTO> {
-    return mutateJson("DELETE", "/api/v1/admin/plugins/github-app");
+  async disconnectGitHubApp(): Promise<PluginDeployStatusDTO> {
+    const res = await mutateJson<PluginDeployStatusDTO>(
+      "DELETE",
+      "/api/v1/admin/plugins/github-app",
+    );
+    setCache("/api/v1/admin/plugins/status", res);
+    return res;
   },
 
   invalidatePluginCaches(): void {
