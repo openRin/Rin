@@ -204,6 +204,7 @@ export interface ImageProps extends BasePrimitiveProps {
   variants?: readonly MediaVariantDTO[];
   loading?: "lazy" | "eager";
   decoding?: "async" | "sync" | "auto";
+  referrerpolicy?: string;
 }
 
 export function RinImage({

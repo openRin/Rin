@@ -66,7 +66,12 @@ export function Friends({
                       rel="noopener noreferrer"
                       class="classic-friend-card"
                     >
-                      <RinImage src={friend.avatarUrl} alt={friend.name} size="xs" />
+                      <RinImage
+                        src={friend.avatarUrl}
+                        alt={friend.name}
+                        size="xs"
+                        referrerpolicy="no-referrer"
+                      />
                       <Text
                         as="h2"
                         size="md"
@@ -105,7 +110,12 @@ export function Friends({
                       rel="noopener noreferrer"
                       class="classic-friend-card is-away"
                     >
-                      <RinImage src={friend.avatarUrl} alt={friend.name} size="xs" />
+                      <RinImage
+                        src={friend.avatarUrl}
+                        alt={friend.name}
+                        size="xs"
+                        referrerpolicy="no-referrer"
+                      />
                       <Text
                         as="h3"
                         size="md"

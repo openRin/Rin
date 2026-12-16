@@ -317,7 +317,9 @@ export function createAdminFriendsRoutes() {
 
   app.post("/check-health", async (c) => {
     const db = c.get("db");
-    const results = await checkAllFriendsHealth(db);
+    const results = await checkAllFriendsHealth(db, {
+      selfHost: new URL(c.req.url).hostname,
+    });
     return c.json({ checked: results.length, results });
   });
 

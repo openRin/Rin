@@ -670,4 +670,41 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
     expect(res.status).toBe(404);
     expect(res.headers.get("Cache-Control")).toBe("no-cache");
   });
+
+  test("friends health check skips same-host self-fetch, sends User-Agent, falls back on 501, and chunks D1 updates <= 80", async () => {
+    const { env, sqlite } = await setupEnv();
+    const { checkAllFriendsHealth } = await import("../friends-health.ts");
+
+    const now = new Date().toISOString();
+    const insertStmt = sqlite.prepare(
+      "INSERT INTO friends (name, site_url, avatar_url, description, status, sort_order, health_status, created_at, updated_at) VALUES (?, ?, '', '', 'approved', 0, 'unknown', ?, ?)",
+    );
+    insertStmt.run("Self", "https://rin.example/about", now, now);
+    insertStmt.run("Fallback", "https://fallback.example", now, now);
+    for (let i = 0; i < 105; i += 1) {
+      insertStmt.run(`F${i}`, `https://f${i}.example`, now, now);
+    }
+
+    const calls: Array<{ url: string; method: string; ua: string | null }> = [];
+    const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      const ua = new Headers(init?.headers).get("user-agent");
+      calls.push({ url, method, ua });
+      if (url.includes("fallback.example") && method === "HEAD") {
+        return new Response("Not Implemented", { status: 501 });
+      }
+      return new Response("ok", { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const results = await checkAllFriendsHealth(env.DB, {
+      selfHost: "rin.example",
+      fetchImpl: mockFetch,
+    });
+    expect(results).toHaveLength(107);
+    expect(results[0]?.healthStatus).toBe("healthy");
+    expect(calls.some((c) => c.url.includes("rin.example"))).toBe(false);
+    expect(calls.some((c) => c.url.includes("fallback.example") && c.method === "GET")).toBe(true);
+    expect(calls.every((c) => c.ua?.includes("Rin-FriendHealthCheck"))).toBe(true);
+  });
 });

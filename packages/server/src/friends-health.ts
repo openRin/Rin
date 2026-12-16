@@ -1,24 +1,52 @@
 import { prepareCacheEpochBumpStatement } from "@openrin/core";
 
 const PROBE_CONCURRENCY = 6;
-const UPDATE_CHUNK_SIZE = 500;
+const UPDATE_CHUNK_SIZE = 80;
+const HEALTH_USER_AGENT = "Rin-FriendHealthCheck/1.0 (+https://github.com/openrin/rin)";
 
-async function probeFriendUrl(siteUrl: string): Promise<"healthy" | "unreachable"> {
+export interface CheckFriendsHealthOptions {
+  selfHost?: string;
+  fetchImpl?: typeof fetch;
+}
+
+function isSameHost(siteUrl: string, selfHost: string | undefined): boolean {
+  if (!selfHost) return false;
   try {
-    const response = await fetch(siteUrl, {
+    return new URL(siteUrl).hostname.toLowerCase() === selfHost.trim().toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
+async function probeFriendUrl(
+  siteUrl: string,
+  fetchImpl: typeof fetch,
+): Promise<"healthy" | "unreachable"> {
+  const headers = { "User-Agent": HEALTH_USER_AGENT };
+  try {
+    const response = await fetchImpl(siteUrl, {
       method: "HEAD",
+      headers,
       redirect: "follow",
       signal: AbortSignal.timeout(4000),
     });
+    await response.body?.cancel().catch(() => {});
     if (response.status >= 200 && response.status < 400) {
       return "healthy";
     }
-    if (response.status === 405 || response.status === 403) {
-      const getRes = await fetch(siteUrl, {
+    if (
+      response.status === 405 ||
+      response.status === 403 ||
+      response.status === 400 ||
+      response.status === 501
+    ) {
+      const getRes = await fetchImpl(siteUrl, {
         method: "GET",
+        headers,
         redirect: "follow",
         signal: AbortSignal.timeout(4000),
       });
+      await getRes.body?.cancel().catch(() => {});
       if (getRes.ok) {
         return "healthy";
       }
@@ -31,6 +59,7 @@ async function probeFriendUrl(siteUrl: string): Promise<"healthy" | "unreachable
 
 export async function checkAllFriendsHealth(
   db: D1Database,
+  options?: CheckFriendsHealthOptions,
 ): Promise<Array<{ id: number; healthStatus: string }>> {
   const res = await db
     .prepare("SELECT id, site_url FROM friends WHERE status = 'approved'")
@@ -40,6 +69,8 @@ export async function checkAllFriendsHealth(
     return [];
   }
 
+  const fetchImpl = options?.fetchImpl ?? fetch;
+  const selfHost = options?.selfHost;
   const results: Array<{ id: number; healthStatus: string }> = new Array(rows.length);
   let cursor = 0;
   const workerCount = Math.min(PROBE_CONCURRENCY, rows.length);
@@ -49,7 +80,9 @@ export async function checkAllFriendsHealth(
         const idx = cursor;
         cursor += 1;
         const friend = rows[idx]!;
-        const healthStatus = await probeFriendUrl(friend.site_url);
+        const healthStatus = isSameHost(friend.site_url, selfHost)
+          ? "healthy"
+          : await probeFriendUrl(friend.site_url, fetchImpl);
         results[idx] = { id: friend.id, healthStatus };
       }
     }),
