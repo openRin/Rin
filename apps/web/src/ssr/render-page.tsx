@@ -30,9 +30,10 @@ export async function handleSsrRequest(
   _ctx?: ExecutionContext,
 ): Promise<Response> {
   const url = new URL(request.url);
+  const bookmark = readD1BookmarkCookie(request);
   let route: Awaited<ReturnType<typeof loadRoute>>;
   try {
-    route = await loadRoute(url, env, readD1BookmarkCookie(request));
+    route = await loadRoute(url, env, bookmark);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (/no such table/i.test(msg) && env.RIN_DISABLE_EMBEDDED_ADMIN !== "true") {
@@ -52,7 +53,12 @@ export async function handleSsrRequest(
   if (missing) {
     headers.set("Cache-Control", "no-store");
   } else {
-    applyPublicPageHeaders(headers, route.site.initialized, route.site.cacheEpoch);
+    applyPublicPageHeaders(
+      headers,
+      route.site.initialized,
+      route.site.cacheEpoch,
+      Boolean(bookmark),
+    );
   }
   return new Response(html, { status: missing ? 404 : 200, headers });
 }

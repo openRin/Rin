@@ -27,26 +27,7 @@ const KV_EPOCH_KEY = "rin:meta:epoch";
 const KV_PAGE_PREFIX = "rin:page:";
 const KV_EPOCH_MEM_TTL_MS = 5_000;
 const MAX_KV_PAGE_BYTES = 256 * 1024;
-
-export const CORE_PURGE_PATHS = [
-  "/",
-  "/archive",
-  "/tags",
-  "/moments",
-  "/friends",
-  "/rss.xml",
-  "/atom.xml",
-  "/feed.json",
-  "/sitemap.xml",
-  "/en/",
-  "/en/archive",
-  "/en/tags",
-  "/en/moments",
-  "/en/friends",
-  "/zh-cn/",
-  "/zh-tw/",
-  "/ja/",
-];
+const LOCALE_PREFIX_RE = /^\/[a-z]{2}(?:-[a-z]{2})?(?=\/|$)/i;
 
 let isolateKnownEpoch = 0;
 let isolateInvalidatedAt = 0;
@@ -63,6 +44,20 @@ function getDefaultEdgeCache(): Cache | null {
     return (caches as unknown as { default: Cache }).default;
   }
   return null;
+}
+
+export function normalizeCacheUrl(requestUrl: string): URL {
+  const url = new URL(requestUrl);
+  url.hash = "";
+  const strippedPath = url.pathname.replace(LOCALE_PREFIX_RE, "") || "/";
+  if (strippedPath === "/search") {
+    const q = url.searchParams.get("q")?.trim() ?? "";
+    url.search = q ? `?q=${encodeURIComponent(q)}` : "";
+    return url;
+  }
+  const page = url.searchParams.get("page")?.trim() ?? "";
+  url.search = /^[1-9]\d{0,4}$/.test(page) && page !== "1" ? `?page=${page}` : "";
+  return url;
 }
 
 function isKvCacheableUrl(url: URL): boolean {
@@ -96,7 +91,7 @@ async function syncKvEpoch(kv: KVNamespace): Promise<void> {
 }
 
 function buildPageCacheKey(requestUrl: string): Request {
-  const url = new URL(requestUrl);
+  const url = normalizeCacheUrl(requestUrl);
   return new Request(`${url.origin}${url.pathname}${url.search}`, { method: "GET" });
 }
 
@@ -133,7 +128,7 @@ export async function matchEdgePage(
     await syncKvEpoch(kv);
   }
 
-  const url = new URL(requestUrl);
+  const url = normalizeCacheUrl(requestUrl);
   if (edgeCache) {
     const [cached, marker] = await Promise.all([
       edgeCache.match(buildPageCacheKey(requestUrl)),
@@ -202,23 +197,43 @@ export async function matchEdgePage(
   return null;
 }
 
+export const PUBLIC_HTML_CACHE_CONTROL = "public, max-age=60, stale-while-revalidate=600";
+export const PUBLIC_FEED_CACHE_CONTROL = "public, max-age=300, stale-while-revalidate=600";
+export const BYPASS_HTML_CACHE_CONTROL = "private, no-cache, must-revalidate";
+
+export function hasD1BookmarkCookie(request?: Request): boolean {
+  const cookie = request?.headers.get("cookie") ?? "";
+  return /(?:^|;\s*)rin_d1_bm=/.test(cookie);
+}
+
 export function buildServedCacheResponse(
   source: Response,
   cacheStatus: "HIT" | "MISS" | "STALE" | "HIT-KV" | "STALE-KV",
   request?: Request,
 ): Response {
   const headers = new Headers(source.headers);
+  const bypassBrowserCache = hasD1BookmarkCookie(request);
   headers.set("X-Rin-Cache", cacheStatus);
   headers.delete("X-Rin-Cached-At");
-  headers.set("Cache-Control", "public, max-age=0, must-revalidate");
+  headers.set(
+    "Cache-Control",
+    bypassBrowserCache
+      ? BYPASS_HTML_CACHE_CONTROL
+      : (headers.get("content-type") ?? "").includes("text/html")
+        ? PUBLIC_HTML_CACHE_CONTROL
+        : PUBLIC_FEED_CACHE_CONTROL,
+  );
 
   const epoch = headers.get("x-rin-cache-epoch");
   const etag = headers.get("etag") ?? (epoch ? `W/"rin-e${epoch}"` : null);
   if (etag) {
     headers.set("ETag", etag);
-    const ifNoneMatch = request?.headers.get("if-none-match");
-    if (ifNoneMatch?.split(",").some((token) => token.trim() === etag)) {
-      return new Response(null, { status: 304, headers });
+    if (!bypassBrowserCache) {
+      const ifNoneMatch = request?.headers.get("if-none-match");
+      if (ifNoneMatch?.split(",").some((token) => token.trim() === etag)) {
+        void source.body?.cancel().catch(() => {});
+        return new Response(null, { status: 304, headers });
+      }
     }
   }
 
@@ -257,17 +272,20 @@ export function storeEdgePage(
     headers: storedHeaders,
   });
 
-  const url = new URL(requestUrl);
-  const kvClone = kv && isKvCacheableUrl(url) ? storedResponse.clone() : null;
+  const url = normalizeCacheUrl(requestUrl);
+  const rawUrl = new URL(requestUrl);
+  const edgeClone = edgeCache ? storedResponse.clone() : null;
+  const kvClone = kv && isKvCacheableUrl(rawUrl) ? storedResponse.clone() : null;
 
-  if (edgeCache) {
+  if (edgeCache && edgeClone) {
     const putPromise = (async () => {
       try {
         const existingMarker = await readEpochMarker(edgeCache, url.origin);
         if (cacheEpoch < existingMarker.cacheEpoch) {
+          await edgeClone.body?.cancel().catch(() => {});
           return;
         }
-        await edgeCache.put(buildPageCacheKey(requestUrl), storedResponse.clone());
+        await edgeCache.put(buildPageCacheKey(requestUrl), edgeClone);
         const markerPayload: EpochMarkerPayload = {
           cacheEpoch: Math.max(cacheEpoch, isolateKnownEpoch, existingMarker.cacheEpoch),
           invalidatedAt: Math.max(isolateInvalidatedAt, existingMarker.invalidatedAt),
@@ -366,9 +384,6 @@ export function invalidateEdgeEpoch(
           }),
         ),
       );
-      for (const path of CORE_PURGE_PATHS) {
-        ops.push(edgeCache.delete(new Request(`${origin}${path}`, { method: "GET" })));
-      }
     }
 
     if (kv) {

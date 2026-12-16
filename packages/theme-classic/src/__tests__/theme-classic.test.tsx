@@ -257,7 +257,7 @@ describe("@openrin/theme-classic settings and palette", () => {
         render: { origin: "https://rin.example", pathname: "/" },
       }),
     );
-    expect(unsetFaviconHtml).not.toContain('rel="icon"');
+    expect(unsetFaviconHtml).toContain('<link rel="icon" href="data:,"/>');
     expect(unsetFaviconHtml).not.toContain("/favicon.png");
 
     const faviconSite = {

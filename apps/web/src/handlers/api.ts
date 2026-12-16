@@ -1,7 +1,14 @@
-import { createApiApp, type RinEnv, Router, type ServerEnv } from "@openrin/server";
+import {
+  createApiApp,
+  type RinEnv,
+  Router,
+  resolveMirrorBucket,
+  type ServerEnv,
+} from "@openrin/server";
 import { COMMUNITY_MODULES, FORCED_MODULE_IDS, THEME_METADATA_LIST } from "../../rin.config.ts";
 import { invalidateEdgeEpoch } from "../lib/edge-cache.ts";
 import { invalidateIsolateCaches } from "../lib/isolate-cache.ts";
+import { classifyMirrorMutation, syncMirrorFull, syncMirrorMutation } from "../lib/r2-mirror.ts";
 
 let apiRouter: Router<ServerEnv> | null = null;
 
@@ -15,6 +22,7 @@ function getApiRouter(): { router: Router<ServerEnv>; bootMs: number } {
         themes: THEME_METADATA_LIST,
         communityModules: COMMUNITY_MODULES,
         lockedModuleIds: FORCED_MODULE_IDS,
+        onMirrorSync: (origin, env) => syncMirrorFull(env, origin),
       }),
     );
     apiRouter = root;
@@ -54,20 +62,31 @@ export async function handleApiRequest(
   ) {
     invalidateIsolateCaches();
     let nextEpoch: number | undefined;
+    let parsedBody: Record<string, unknown> | null = null;
     if (res.headers.get("content-type")?.includes("application/json")) {
       try {
-        const body = (await res.clone().json()) as { cacheEpoch?: unknown };
-        if (typeof body?.cacheEpoch === "number" && Number.isFinite(body.cacheEpoch)) {
-          nextEpoch = body.cacheEpoch;
+        parsedBody = (await res.clone().json()) as Record<string, unknown>;
+        if (typeof parsedBody?.cacheEpoch === "number" && Number.isFinite(parsedBody.cacheEpoch)) {
+          nextEpoch = parsedBody.cacheEpoch;
         }
       } catch {
         // Ignore non-JSON bodies
       }
     }
     const waitUntil = ctx?.waitUntil ? (p: Promise<unknown>) => ctx.waitUntil(p) : undefined;
-    const invPromise = invalidateEdgeEpoch(new URL(request.url).origin, nextEpoch, waitUntil, env);
-    if (!waitUntil) {
-      await invPromise;
+    const origin = env.SITE_ORIGIN?.trim() || new URL(request.url).origin;
+    const tasks: Array<Promise<unknown>> = [
+      invalidateEdgeEpoch(new URL(request.url).origin, nextEpoch, waitUntil, env),
+    ];
+    if (resolveMirrorBucket(env)) {
+      const hint = classifyMirrorMutation(pathname, method, parsedBody);
+      tasks.push(syncMirrorMutation(env, origin, hint).catch(() => {}));
+    }
+    const combined = Promise.all(tasks);
+    if (waitUntil) {
+      waitUntil(combined);
+    } else {
+      await combined;
     }
   }
   return res;

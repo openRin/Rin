@@ -11,7 +11,7 @@ describe("Cloudflare remote binding preservation", () => {
       name: "rin-next",
       keep_vars: true,
       d1_databases: [{ binding: "DB", database_name: "rin-next", database_id: "db-123" }],
-      assets: { directory: "../client", binding: "ASSETS", run_worker_first: true },
+      assets: { directory: "../client", binding: "ASSETS" },
     };
 
     const remoteBindings: RemoteWorkerBinding[] = [
@@ -30,7 +30,6 @@ describe("Cloudflare remote binding preservation", () => {
     expect(config.assets).toEqual({
       directory: "../client",
       binding: "ASSETS",
-      run_worker_first: true,
     });
   });
 

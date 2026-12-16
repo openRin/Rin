@@ -4,6 +4,7 @@ import {
   buildServedCacheResponse,
   invalidateEdgeEpoch,
   matchEdgePage,
+  normalizeCacheUrl,
   resetEdgeCacheStateForTests,
   storeEdgePage,
 } from "../edge-cache.ts";
@@ -186,14 +187,16 @@ describe("KV-backed Edge Cache L2 & Epoch Sync", () => {
       env,
     );
     expect(servedMiss.status).toBe(200);
-    expect(servedMiss.headers.get("Cache-Control")).toBe("public, max-age=0, must-revalidate");
+    expect(servedMiss.headers.get("Cache-Control")).toBe(
+      "public, max-age=60, stale-while-revalidate=600",
+    );
     expect(servedMiss.headers.get("ETag")).toBe('W/"rin-e1"');
     await Promise.all(pending);
 
     const hit = await matchEdgePage("https://blog.example.com/", env);
     expect(hit).not.toBeNull();
     const revalidated = buildServedCacheResponse(
-      hit!.response,
+      hit!.response.clone(),
       hit!.cacheStatus,
       new Request("https://blog.example.com/", {
         headers: { "If-None-Match": 'W/"rin-e1"' },
@@ -201,6 +204,21 @@ describe("KV-backed Edge Cache L2 & Epoch Sync", () => {
     );
     expect(revalidated.status).toBe(304);
     expect(revalidated.headers.get("ETag")).toBe('W/"rin-e1"');
+
+    const bypassedForAuthor = buildServedCacheResponse(
+      hit!.response.clone(),
+      hit!.cacheStatus,
+      new Request("https://blog.example.com/", {
+        headers: {
+          Cookie: "rin_d1_bm=bookmark-1",
+          "If-None-Match": 'W/"rin-e1"',
+        },
+      }),
+    );
+    expect(bypassedForAuthor.status).toBe(200);
+    expect(bypassedForAuthor.headers.get("Cache-Control")).toBe(
+      "private, no-cache, must-revalidate",
+    );
 
     // Await invalidation without waitUntil and verify epoch 2 invalidates old KV entry
     await invalidateEdgeEpoch("https://blog.example.com", 2, undefined, env);
@@ -225,13 +243,7 @@ describe("KV-backed Edge Cache L2 & Epoch Sync", () => {
     expect(await freshRes.text()).toBe("<html><body>Theme B</body></html>");
   });
 
-  test("CORE_PURGE_PATHS includes feeds & sitemap and worker bypasses edge cache for rin_d1_bm or RIN_DISABLE_EDGE_CACHE", async () => {
-    const { CORE_PURGE_PATHS } = await import("../edge-cache.ts");
-    expect(CORE_PURGE_PATHS).toContain("/rss.xml");
-    expect(CORE_PURGE_PATHS).toContain("/atom.xml");
-    expect(CORE_PURGE_PATHS).toContain("/feed.json");
-    expect(CORE_PURGE_PATHS).toContain("/sitemap.xml");
-
+  test("worker bypasses edge cache for rin_d1_bm or RIN_DISABLE_EDGE_CACHE, rejects non-GET/HEAD with 405, and supports HEAD", async () => {
     const kv = createMockKv();
     await kv.put(
       "rin:page:https://blog.example.com/",
@@ -253,6 +265,25 @@ describe("KV-backed Edge Cache L2 & Epoch Sync", () => {
       } as unknown as D1Database,
       CACHE_KV: kv as unknown as KVNamespace,
     } as unknown as RinEnv;
+
+    // POST to SSR route returns 405 without touching D1
+    dbTouched = false;
+    const postRes = await worker.fetch(
+      new Request("https://blog.example.com/wp-login.php", { method: "POST" }),
+      baseEnv,
+    );
+    expect(postRes.status).toBe(405);
+    expect(postRes.headers.get("Allow")).toBe("GET, HEAD");
+    expect(dbTouched).toBe(false);
+
+    // HEAD reuses GET cache and returns empty body
+    const headRes = await worker.fetch(
+      new Request("https://blog.example.com/?utm_source=twitter", { method: "HEAD" }),
+      baseEnv,
+    );
+    expect(headRes.status).toBe(200);
+    expect(await headRes.text()).toBe("");
+    expect(dbTouched).toBe(false);
 
     // With rin_d1_bm cookie, worker must bypass edge cache and hit SSR
     dbTouched = false;
@@ -279,5 +310,79 @@ describe("KV-backed Edge Cache L2 & Epoch Sync", () => {
       // Expected from mock DB
     }
     expect(dbTouched).toBe(true);
+  });
+
+  test("normalizeCacheUrl strips tracking params while preserving ?page=N and /search?q=", () => {
+    expect(
+      normalizeCacheUrl("https://blog.example.com/?utm_source=x&fbclid=y#top").toString(),
+    ).toBe("https://blog.example.com/");
+    expect(normalizeCacheUrl("https://blog.example.com/?page=1&utm=1").toString()).toBe(
+      "https://blog.example.com/",
+    );
+    expect(normalizeCacheUrl("https://blog.example.com/?page=2&utm=1").toString()).toBe(
+      "https://blog.example.com/?page=2",
+    );
+    expect(normalizeCacheUrl("https://blog.example.com/en/search?q=rin&utm=1").toString()).toBe(
+      "https://blog.example.com/en/search?q=rin",
+    );
+  });
+
+  test("storeEdgePage clones response before returning body to caller and 304 cancels unused stream", async () => {
+    const cacheStore = new Map<string, Response>();
+    const originalCaches = (globalThis as { caches?: unknown }).caches;
+    (globalThis as { caches: unknown }).caches = {
+      default: {
+        match: async (req: Request) => cacheStore.get(req.url)?.clone() ?? null,
+        put: async (req: Request, res: Response) => {
+          // Consume body to prove edgeClone was not already consumed by caller
+          const text = await res.text();
+          cacheStore.set(req.url, new Response(text, { status: res.status, headers: res.headers }));
+        },
+        delete: async (req: Request) => cacheStore.delete(req.url),
+      },
+    };
+
+    try {
+      const pending: Promise<unknown>[] = [];
+      const res = storeEdgePage(
+        "https://blog.example.com/rss.xml?utm_source=feed",
+        new Response("<rss>ok</rss>", {
+          status: 200,
+          headers: {
+            "Content-Type": "application/rss+xml; charset=utf-8",
+            "X-Rin-Cache-Epoch": "1",
+          },
+        }),
+        (p) => pending.push(p),
+      );
+      expect(await res.text()).toBe("<rss>ok</rss>");
+      expect(res.headers.get("Cache-Control")).toBe(
+        "public, max-age=300, stale-while-revalidate=600",
+      );
+      await Promise.all(pending);
+
+      // Canonical key stored in caches.default without ?utm_source=feed
+      const hit = await matchEdgePage("https://blog.example.com/rss.xml");
+      expect(hit).not.toBeNull();
+      expect(await hit!.response.text()).toBe("<rss>ok</rss>");
+
+      // 304 cancels source body
+      let canceled = false;
+      const stream = new ReadableStream({
+        cancel() {
+          canceled = true;
+        },
+      });
+      const r304 = buildServedCacheResponse(
+        new Response(stream, { status: 200, headers: { "X-Rin-Cache-Epoch": "1" } }),
+        "HIT",
+        new Request("https://blog.example.com/", { headers: { "If-None-Match": 'W/"rin-e1"' } }),
+      );
+      expect(r304.status).toBe(304);
+      await Promise.resolve();
+      expect(canceled).toBe(true);
+    } finally {
+      (globalThis as { caches?: unknown }).caches = originalCaches;
+    }
   });
 });

@@ -110,7 +110,13 @@ export async function writeWranglerConfig() {
     main: "./index.js",
     no_bundle: true,
     rules: [{ type: "ESModule", globs: ["**/*.js"] }],
-    assets: { directory: "../client", binding: "ASSETS", run_worker_first: true },
+    assets: {
+      directory: "../client",
+      binding: "ASSETS",
+      ...(config.assets?.run_worker_first !== undefined
+        ? { run_worker_first: config.assets.run_worker_first }
+        : {}),
+    },
   } satisfies Unstable_RawConfig;
   await Bun.write(resolve(webDir, "dist/server/wrangler.json"), JSON.stringify(output, null, 2));
 }

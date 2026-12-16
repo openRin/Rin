@@ -353,21 +353,29 @@ export function createAdminCommentsRoutes() {
 
       const batchResults = await rawDb.batch([
         rawDb
-          .prepare("UPDATE comments SET status = ?, updated_at = ? WHERE id = ? RETURNING status")
+          .prepare(
+            "UPDATE comments SET status = ?, updated_at = ? WHERE id = ? RETURNING status, entry_id",
+          )
           .bind(input.status, nowIso, id),
         prepareCacheEpochBumpStatement(rawDb, nowIso),
       ]);
 
-      const updatedRow = (batchResults[0]?.results?.[0] as { status?: CommentStatus } | undefined)
-        ?.status;
-      if (!updatedRow) {
+      const updatedRow = batchResults[0]?.results?.[0] as
+        | { status?: CommentStatus; entry_id?: number }
+        | undefined;
+      if (!updatedRow?.status) {
         throw new AppError("NOT_FOUND", 404, "comments.notFound");
       }
 
       const cacheEpoch = parseCacheEpochFromBatchResult(
         batchResults[1] as D1Result<{ value_json?: string }> | undefined,
       );
-      return c.json({ ok: true, status: updatedRow, cacheEpoch });
+      return c.json({
+        ok: true,
+        status: updatedRow.status,
+        entryId: updatedRow.entry_id,
+        cacheEpoch,
+      });
     },
   );
 
@@ -379,19 +387,21 @@ export function createAdminCommentsRoutes() {
 
     const batchResults = await rawDb.batch([
       rawDb.prepare("UPDATE comments SET parent_id = NULL WHERE parent_id = ?").bind(id),
-      rawDb.prepare("DELETE FROM comments WHERE id = ? RETURNING id").bind(id),
+      rawDb.prepare("DELETE FROM comments WHERE id = ? RETURNING id, entry_id").bind(id),
       prepareCacheEpochBumpStatement(rawDb, nowIso),
     ]);
 
-    const deletedRow = batchResults[1]?.results?.[0] as { id?: number } | undefined;
-    if (!deletedRow) {
+    const deletedRow = batchResults[1]?.results?.[0] as
+      | { id?: number; entry_id?: number }
+      | undefined;
+    if (!deletedRow?.id) {
       throw new AppError("NOT_FOUND", 404, "Comment not found");
     }
 
     const cacheEpoch = parseCacheEpochFromBatchResult(
       batchResults[2] as D1Result<{ value_json?: string }> | undefined,
     );
-    return c.json({ ok: true, cacheEpoch });
+    return c.json({ ok: true, entryId: deletedRow.entry_id, cacheEpoch });
   });
 
   return app;

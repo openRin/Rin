@@ -21,6 +21,9 @@ async function writeClientHeaders(webClientDist: string, includeAdmin: boolean):
   if (!existing.split("\n").includes("/assets/*")) {
     extraRules.push("/assets/*\n  Cache-Control: public, max-age=31536000, immutable");
   }
+  if (!existing.split("\n").includes("/fonts/*")) {
+    extraRules.push("/fonts/*\n  Cache-Control: public, max-age=31536000, immutable");
+  }
   if (includeAdmin) {
     if (!existing.includes("/admin/\n")) {
       extraRules.push("/admin/\n  Cache-Control: no-cache, must-revalidate");

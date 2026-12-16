@@ -5,6 +5,7 @@ import {
   type SupportedLocale,
 } from "@openrin/contracts";
 import {
+  createPublicCacheHeaders,
   DEFAULT_I18N_SETTINGS,
   getReadSession,
   PUBLIC_ENTRY_LISTED_SQL,
@@ -131,7 +132,7 @@ export function createPublicMetaApp() {
 
   registerFeedRoutes(app);
 
-  const FAVICON_CACHE_CONTROL = "public, max-age=300, stale-while-revalidate=3600";
+  const FAVICON_CACHE_CONTROL = "public, max-age=3600, stale-while-revalidate=86400";
 
   async function serveBlobKey(
     key: string,
@@ -251,7 +252,7 @@ export function createPublicMetaApp() {
         status: 302,
         headers: {
           Location: siteFavicon,
-          "Cache-Control": "public, max-age=300",
+          "Cache-Control": FAVICON_CACHE_CONTROL,
         },
       });
     }
@@ -278,17 +279,17 @@ export function createPublicMetaApp() {
       `Sitemap: ${origin}/sitemap.xml`,
     ];
     return c.text(lines.join("\n"), 200, {
-      "Cache-Control": "public, max-age=3600",
+      "Cache-Control": "public, max-age=86400",
     });
   });
 
   app.get("/sitemap.xml", async (c) => {
     const origin = new URL(c.req.url).origin;
     const session = getReadSession(c.env.DB);
-    const [i18nRes, entriesRes] = await session.batch([
+    const [settingsRes, entriesRes] = await session.batch([
       session
-        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
-        .bind(SETTING_KEYS.I18N_CONFIG),
+        .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?)")
+        .bind(SETTING_KEYS.I18N_CONFIG, SETTING_KEYS.CACHE_EPOCH),
       session.prepare(
         "SELECT e.id, e.slug, e.type, e.updated_at, t.locale " +
           "FROM entries e INNER JOIN entry_translations t ON t.entry_id = e.id " +
@@ -297,8 +298,16 @@ export function createPublicMetaApp() {
       ),
     ]);
 
-    const rawI18n = (i18nRes?.results?.[0] as { value_json?: string } | undefined)?.value_json;
+    const settingsMap = new Map(
+      ((settingsRes?.results ?? []) as Array<{ key: string; value_json: string }>).map((r) => [
+        r.key,
+        r.value_json,
+      ]),
+    );
+    const rawI18n = settingsMap.get(SETTING_KEYS.I18N_CONFIG);
     const i18n = safeJsonParse<I18nSettings>(rawI18n, DEFAULT_I18N_SETTINGS);
+    const rawEpoch = safeJsonParse<number>(settingsMap.get(SETTING_KEYS.CACHE_EPOCH), 1);
+    const cacheEpoch = Number.isFinite(rawEpoch) && rawEpoch > 0 ? rawEpoch : 1;
     const defaultLocale = i18n.defaultLocale || DEFAULT_I18N_SETTINGS.defaultLocale;
     const enabledLocales =
       Array.isArray(i18n.enabledLocales) && i18n.enabledLocales.length > 0
@@ -399,7 +408,7 @@ export function createPublicMetaApp() {
 
     return c.body(xml, 200, {
       "Content-Type": "application/xml; charset=utf-8",
-      "Cache-Control": "public, max-age=600",
+      ...createPublicCacheHeaders({ maxAge: 300, sMaxAge: 600, cacheEpoch }),
     });
   });
 

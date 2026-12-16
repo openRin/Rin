@@ -101,13 +101,23 @@ export async function buildRenderContextFromSite(
   };
 }
 
-export function applyPublicPageHeaders(headers: Headers, initialized: boolean, cacheEpoch: number) {
+export function applyPublicPageHeaders(
+  headers: Headers,
+  initialized: boolean,
+  cacheEpoch: number,
+  bypassBrowserCache = false,
+) {
   if (!initialized) {
     headers.set("Cache-Control", "no-store");
     return;
   }
 
-  headers.set("Cache-Control", "public, max-age=0, must-revalidate");
+  headers.set(
+    "Cache-Control",
+    bypassBrowserCache
+      ? "private, no-cache, must-revalidate"
+      : "public, max-age=60, stale-while-revalidate=600",
+  );
   headers.set("ETag", `W/"rin-e${cacheEpoch}"`);
   headers.set("X-Rin-Cache-Epoch", String(cacheEpoch));
 }

@@ -5,7 +5,7 @@ import {
   type ThemeMetadata,
 } from "@openrin/contracts";
 import { parseLockedModuleIds } from "@openrin/core";
-import type { ServerEnv } from "./env.ts";
+import type { RinEnv, ServerEnv } from "./env.ts";
 import { handleAppError, localizedErrorPayload } from "./errors.ts";
 import { resolveAuthMiddleware } from "./middleware/auth.ts";
 import { dynamicCorsMiddleware } from "./middleware/cors.ts";
@@ -29,6 +29,7 @@ export interface CreateApiAppOptions {
   themes?: readonly ThemeMetadata[];
   communityModules?: readonly ServerCommunityModule[];
   lockedModuleIds?: readonly string[];
+  onMirrorSync?: (origin: string, env: RinEnv) => Promise<Record<string, unknown>>;
 }
 
 export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEnv> {
@@ -107,7 +108,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEn
   );
   app.lazy("/v1/admin", () =>
     import("./routes/admin-settings.ts").then((m) =>
-      m.createAdminSettingsRoutes(themes, moduleManifests, staticLockedIds),
+      m.createAdminSettingsRoutes(themes, moduleManifests, staticLockedIds, options.onMirrorSync),
     ),
   );
 
@@ -150,6 +151,7 @@ export {
   resolveAnalyticsEngine,
   resolveImagesBinding,
   resolveKvNamespace,
+  resolveMirrorBucket,
   resolveR2Bucket,
   resolveRateLimiter,
   resolveTaskQueue,

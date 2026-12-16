@@ -48,6 +48,7 @@ async function fetchRawRouteData(
   url: URL,
   preloadedSite?: PublicSiteConfig,
 ): Promise<RawRoute> {
+  const pageMatch = path.match(/^\/page\/([1-9]\d{0,4})$/);
   const match = path.match(/^\/(?:(tags|post)\/)?([^/]+)$/);
   let slug: string | undefined;
   if (match?.[2]) {
@@ -58,7 +59,7 @@ async function fetchRawRouteData(
     }
   }
   const tagSlug = match?.[1] === "tags" ? slug : undefined;
-  if (path === "/" || path === "/archive" || path === "/tags" || tagSlug) {
+  if (path === "/" || pageMatch || path === "/archive" || path === "/tags" || tagSlug) {
     const batch = await fetchPublishedEntriesBatchFast(db, {
       type: "post",
       tagSlug,
@@ -93,7 +94,7 @@ async function fetchRawRouteData(
             .map(([year, entries]) => ({ year, entries }));
           return { mode: "archive", model: { site, groups } };
         }
-        const rawPage = Number(url.searchParams.get("page"));
+        const rawPage = pageMatch ? Number(pageMatch[1]) : Number(url.searchParams.get("page"));
         const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1;
         const { pageSize } = batch.site;
         const { items, total } = batch.mapEntries(locale, {

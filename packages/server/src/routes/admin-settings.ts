@@ -20,8 +20,8 @@ import {
 } from "@openrin/core";
 import { renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
 import { resolveThemeSettings } from "@openrin/theme-sdk";
-import { resolveR2Bucket, resolveWorkersAi } from "../cf-bindings.ts";
-import type { ServerEnv } from "../env.ts";
+import { resolveMirrorBucket, resolveR2Bucket, resolveWorkersAi } from "../cf-bindings.ts";
+import type { RinEnv, ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
 import { requirePermission } from "../middleware/auth.ts";
 import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
@@ -71,6 +71,7 @@ export function createAdminSettingsRoutes(
   themes: readonly ThemeMetadata[] = [],
   moduleManifests: readonly FeatureManifest[] = BUILTIN_FEATURE_MANIFESTS,
   staticLockedIds: readonly string[] = [],
+  onMirrorSync?: (origin: string, env: RinEnv) => Promise<Record<string, unknown>>,
 ) {
   const app = new Router<ServerEnv>();
   const extraManifests = moduleManifests.filter((m) => m.community);
@@ -307,6 +308,23 @@ export function createAdminSettingsRoutes(
           s3Folder: input.storage.s3Folder ?? "",
           s3SecretAccessKey: trimmedSecret,
         };
+        if (resolveMirrorBucket(c.env) && value.s3AccessHost) {
+          let mediaOrigin = "";
+          let siteOrigin = "";
+          try {
+            mediaOrigin = new URL(value.s3AccessHost).origin.toLowerCase();
+            siteOrigin = new URL(c.env.SITE_ORIGIN?.trim() || c.req.url).origin.toLowerCase();
+          } catch {
+            // Invalid URLs will be handled or normalized elsewhere
+          }
+          if (mediaOrigin && siteOrigin && mediaOrigin === siteOrigin) {
+            throw new AppError(
+              "VALIDATION_ERROR",
+              400,
+              "Media public host (s3AccessHost) must use a separate origin from the static mirror site origin",
+            );
+          }
+        }
         if (trimmedSecret) {
           updates.push({ key: SETTING_KEYS.STORAGE_S3, value, isPublic: false });
         } else {
@@ -539,6 +557,15 @@ export function createAdminSettingsRoutes(
     const result = await applyPendingMigrations(c.get("rawDb"));
     invalidateFeatureStatesCache(c.env.DB);
     invalidateMetaSettingCaches();
+    return c.json(result);
+  });
+
+  app.post("/mirror/sync", requirePermission("site:manage"), async (c) => {
+    if (!resolveMirrorBucket(c.env) || !onMirrorSync) {
+      throw new AppError("BAD_REQUEST", 400, "R2 mirror bucket (SITE_BUCKET) is not configured");
+    }
+    const origin = c.env.SITE_ORIGIN?.trim() || new URL(c.req.url).origin;
+    const result = await onMirrorSync(origin, c.env);
     return c.json(result);
   });
 

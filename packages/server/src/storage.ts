@@ -44,6 +44,17 @@ export function normalizeHttpUrl(raw: string): string {
   return `https://${trimmed.replace(/^\/+/, "")}`;
 }
 
+export function buildSafeR2MediaHttpMetadata(contentType: string): R2HTTPMetadata {
+  const rawType = (contentType || "application/octet-stream").toLowerCase().trim();
+  const isSvg = rawType.startsWith("image/svg+xml");
+  const isActive = !isSvg && [...ACTIVE_CONTENT_TYPES].some((type) => rawType.startsWith(type));
+  return {
+    contentType: isActive ? "application/octet-stream" : rawType,
+    contentDisposition: isActive || isSvg ? "attachment" : "inline",
+    cacheControl: "public, max-age=31536000, immutable",
+  };
+}
+
 export function buildSafeBlobHeaders(
   sourceHeaders: Headers,
   fallbackContentType = "application/octet-stream",
@@ -258,7 +269,7 @@ export async function putStorageObject(
   const r2 = resolveR2Bucket(env);
   if (r2) {
     await r2.bucket.put(key, bytes, {
-      httpMetadata: { contentType },
+      httpMetadata: buildSafeR2MediaHttpMetadata(contentType),
     });
     return { url: buildPublicBlobUrl(s3Cfg, key), backend: "r2" };
   }

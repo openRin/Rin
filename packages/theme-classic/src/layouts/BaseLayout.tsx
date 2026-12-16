@@ -236,7 +236,9 @@ export function BaseLayout({
             />
             <link rel="apple-touch-icon" href={faviconHref} />
           </>
-        ) : null}
+        ) : (
+          <link rel="icon" href="data:," />
+        )}
         <title>{pageTitle}</title>
         <meta name="description" content={pageDesc} />
         <link rel="canonical" href={canonicalUrl} />

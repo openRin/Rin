@@ -30,7 +30,8 @@ const PREFERRED_ANALYTICS_ENGINE_BINDINGS = [
   "AE",
 ] as const;
 
-const IGNORED_SCAN_BINDINGS = new Set(["DB", "ASSETS"]);
+const PREFERRED_MIRROR_R2_BINDINGS = ["SITE_BUCKET", "MIRROR_BUCKET"] as const;
+const IGNORED_SCAN_BINDINGS = new Set(["DB", "ASSETS", "SITE_BUCKET", "MIRROR_BUCKET"]);
 
 const EMPTY_DETECTED_BINDINGS: DetectedCloudflareBindings = {
   r2: null,
@@ -215,6 +216,29 @@ function detectAllBindingsUncached(env: RinEnv): DetectedCloudflareBindings {
   }
 
   return { r2, kv, queue, images, rateLimiter, ai, analyticsEngine };
+}
+
+/**
+ * Detect a dedicated R2 bucket for static write-through site mirroring (`SITE_BUCKET` or `MIRROR_BUCKET`).
+ * Intentionally opt-in and isolated from `resolveR2Bucket` so media storage is never mixed with site HTML.
+ */
+export function resolveMirrorBucket(env: RinEnv): { bucket: R2Bucket; bindingName: string } | null {
+  if (!env || typeof env !== "object") {
+    return null;
+  }
+  const resolved = pickPreferred(
+    env as unknown as Record<string, unknown>,
+    PREFERRED_MIRROR_R2_BINDINGS,
+    isPreferredR2Bucket,
+  );
+  if (!resolved) {
+    return null;
+  }
+  const media = resolveR2Bucket(env);
+  if (media && media.bucket === resolved.binding) {
+    return null;
+  }
+  return { bucket: resolved.binding, bindingName: resolved.bindingName };
 }
 
 /**

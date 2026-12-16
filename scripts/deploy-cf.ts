@@ -6,6 +6,12 @@ import {
   mergeRemoteBindingsIntoWranglerConfig,
   type RemoteWorkerBinding,
 } from "./cf-bindings.ts";
+import {
+  assertDistinctMirrorBucket,
+  buildMirrorWorkerRoutes,
+  ensureMirrorZoneRules,
+  uploadMirrorAssets,
+} from "./sync-r2-mirror.ts";
 
 interface WranglerD1Entry {
   uuid?: string;
@@ -207,6 +213,11 @@ interface ParsedRootWranglerConfig {
   routes?: Array<{
     pattern: string;
     custom_domain?: boolean;
+    zone_name?: string;
+  }>;
+  r2_buckets?: Array<{
+    binding?: string;
+    bucket_name?: string;
   }>;
   d1_databases?: Array<{
     binding?: string;
@@ -314,12 +325,36 @@ async function main() {
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);
+  const mirrorDomains = (process.env.WORKER_MIRROR_DOMAINS ?? "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
   if (customDomains.length > 0) {
     distConfig.routes = customDomains.map((pattern) => ({ pattern, custom_domain: true }));
     distConfig.vars = {
       ...(distConfig.vars ?? {}),
       SITE_ORIGIN: `https://${customDomains[0]}`,
     };
+  } else if (mirrorDomains.length > 0) {
+    distConfig.routes = buildMirrorWorkerRoutes(
+      mirrorDomains,
+      process.env.CLOUDFLARE_ZONE_NAME?.trim() || undefined,
+    );
+    distConfig.vars = {
+      ...(distConfig.vars ?? {}),
+      SITE_ORIGIN: `https://${mirrorDomains[0]}`,
+    };
+  }
+
+  const siteBucketName = process.env.SITE_BUCKET_NAME?.trim();
+  if (siteBucketName) {
+    const existingBuckets = Array.isArray(distConfig.r2_buckets) ? distConfig.r2_buckets : [];
+    if (!existingBuckets.some((b) => b.binding === "SITE_BUCKET")) {
+      distConfig.r2_buckets = [
+        ...existingBuckets,
+        { binding: "SITE_BUCKET", bucket_name: siteBucketName },
+      ];
+    }
   }
 
   if (remoteBindings.length > 0) {
@@ -334,6 +369,7 @@ async function main() {
       );
     }
   }
+  assertDistinctMirrorBucket(distConfig.r2_buckets);
   writeFileSync(distWranglerPath, JSON.stringify(distConfig, null, 2), "utf8");
 
   if (dbId) {
@@ -386,8 +422,26 @@ async function main() {
     { CI: "true" },
   );
 
+  if (siteBucketName) {
+    const uploadedCount = await uploadMirrorAssets({
+      clientDistDir: resolve(root, "apps/web/dist/client"),
+      bucketName: siteBucketName,
+      accountId,
+      apiToken,
+      root,
+    });
+    console.log(`Synced ${uploadedCount} static asset(s) to R2 mirror bucket "${siteBucketName}".`);
+  }
+
+  const zoneId = process.env.CLOUDFLARE_ZONE_ID?.trim();
+  if (mirrorDomains.length > 0 && zoneId && apiToken) {
+    await ensureMirrorZoneRules({ zoneId, apiToken, domains: mirrorDomains });
+    console.log(`Updated Cloudflare Zone Transform & Cache Rules for ${mirrorDomains.join(", ")}.`);
+  }
+
   const deployedUrl =
     (customDomains[0] ? `https://${customDomains[0]}` : null) ??
+    (mirrorDomains[0] ? `https://${mirrorDomains[0]}` : null) ??
     extractDeployedUrl(deployOutput, workerName);
   if (deployedUrl) {
     console.log(`\nDeployed URL: ${deployedUrl}`);

@@ -59,8 +59,8 @@ WORKER_NAME=my-blog DB_NAME=my-blog-db bun run deploy
 
 1. 打开 **Cloudflare Dashboard → Workers & Pages → 你的 Worker → Settings → Bindings**。
 2. 点击 **Add → R2 bucket**。
-3. 将 **Variable name** 设为 `MEDIA_BUCKET`（推荐，Rin 也会自动识别任意名称的 R2 绑定）并选择存储桶。
-4. 保存后即可立即上传图片到 R2；后续通过 `bun run deploy` 部署时也会自动保留 Dashboard 绑定。若在 **后台 → 站点设置 → 公开访问域名** 填写了自定义 R2 域名，Rin 会直接返回该域名，否则通过 `/blob/<key>` 安全代理输出。
+3. 将 **Variable name** 设为 `MEDIA_BUCKET`（推荐，Rin 也会自动识别除 `SITE_BUCKET` / `MIRROR_BUCKET` 外的任意 R2 绑定）并选择媒体存储桶。
+4. 保存后即可立即上传图片到 R2；后续通过 `bun run deploy` 部署时也会自动保留 Dashboard 绑定。若在 **后台 → 站点设置 → 公开访问域名** 填写了自定义 R2 域名（例如 `https://media.example.com`），Rin 会直接返回该域名，否则通过 `/blob/<key>` 安全代理输出。
 
 ### 方案 B：S3 兼容对象存储
 
@@ -85,6 +85,9 @@ Rin 会自动识别 **Cloudflare Dashboard → Workers & Pages → Settings → 
 | **Images** | `IMAGES` | Cloudflare Images 媒体变换与缩略图生成绑定 |
 | **Rate Limiter** | `RATE_LIMITER` | 公开接口边缘限流 |
 | **Analytics Engine** | `ANALYTICS_ENGINE` | 可选自定义统计数据集写入 |
+| **R2 静态镜像桶** | `SITE_BUCKET` | 可选静态 HTML/RSS 写穿透镜像缓存桶（**必须与 `MEDIA_BUCKET` 严格隔离**，分别使用独立存储桶与独立域名，如主站 `blog.example.com` 绑 `SITE_BUCKET`，媒体 `media.example.com` 绑 `MEDIA_BUCKET`） |
+
+> **可选极速 0-Worker 读模式（R2 Write-Through Mirror）**：绑定独立缓存桶 `SITE_BUCKET` 并在部署时指定 `WORKER_MIRROR_DOMAINS=blog.example.com`、`SITE_BUCKET_NAME=<cache-bucket>`（可选 `CLOUDFLARE_ZONE_ID` + `CLOUDFLARE_API_TOKEN` 自动下发 Transform/Cache Rules），Worker 将仅挂载 `/api/*`，所有公开页面、Feed 与静态资源由 Cloudflare CDN + R2 直出（0 Worker 请求），发文/删文约 20ms 实时写穿透同步。为防止同源 XSS，严禁 `SITE_BUCKET` 与 `MEDIA_BUCKET` 共用同一存储桶或同一域名。
 
 - **定时任务（`triggers.crons`）**：如需定时执行友链健康检查，可按需编辑 [`wrangler.jsonc`](../../../wrangler.jsonc)；否则也可随时在 **后台 → 友链** 手动触发检测。
 - **Cloudflare Turnstile**：在 **后台 → 站点设置 → 审核与安全** 开启并填入 **Site Key** 与 **Secret Key** 后，公开评论与友链申请会自动受人机验证保护。

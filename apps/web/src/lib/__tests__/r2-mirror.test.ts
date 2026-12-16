@@ -1,0 +1,296 @@
+import { Database } from "bun:sqlite";
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { type RinEnv, resolveMirrorBucket, resolveR2Bucket } from "@openrin/server";
+import { createSqliteD1Mock } from "../../../../../packages/server/src/__tests__/d1-mock.ts";
+import { buildSafeR2MediaHttpMetadata } from "../../../../../packages/server/src/storage.ts";
+import { handleApiRequest } from "../../handlers/api.ts";
+import {
+  classifyMirrorMutation,
+  publicPathToR2Key,
+  r2KeyToPublicUrl,
+  syncMirrorFull,
+  syncMirrorMutation,
+} from "../r2-mirror.ts";
+
+function createFakeMirrorR2() {
+  const store = new Map<string, { body: Uint8Array; httpMetadata?: R2HTTPMetadata }>();
+  const bucket = {
+    store,
+    get: async (key: string) => {
+      const hit = store.get(key);
+      if (!hit) return null;
+      return {
+        body: new ReadableStream({
+          start(controller) {
+            controller.enqueue(hit.body);
+            controller.close();
+          },
+        }),
+        text: async () => new TextDecoder().decode(hit.body),
+        arrayBuffer: async () => hit.body.slice().buffer,
+        httpMetadata: hit.httpMetadata,
+      };
+    },
+    put: async (
+      key: string,
+      value: Uint8Array | string,
+      opts?: { httpMetadata?: R2HTTPMetadata },
+    ) => {
+      const bytes = typeof value === "string" ? new TextEncoder().encode(value) : value;
+      store.set(key, { body: bytes, httpMetadata: opts?.httpMetadata });
+      return null;
+    },
+    delete: async (key: string) => {
+      store.delete(key);
+    },
+  } as unknown as R2Bucket & {
+    store: Map<string, { body: Uint8Array; httpMetadata?: R2HTTPMetadata }>;
+  };
+  return bucket;
+}
+
+function setupMirrorDb() {
+  const sqlite = new Database(":memory:");
+  for (const file of [
+    "0000_init.sql",
+    "0001_moment_translations.sql",
+    "0002_entry_translation_order.sql",
+    "0003_analytics_timeseries.sql",
+    "0004_default_show_untranslated.sql",
+    "0005_media_variants.sql",
+  ]) {
+    sqlite.exec(
+      readFileSync(resolve(import.meta.dir, "../../../../../packages/db/migrations", file), "utf8"),
+    );
+  }
+  const now = new Date().toISOString();
+  sqlite
+    .prepare(
+      "INSERT INTO users (id, username, display_name, password_hash, role, status, created_at, updated_at) VALUES (1, 'admin', 'Admin', 'hash', 'admin', 'active', ?, ?)",
+    )
+    .run(now, now);
+  sqlite
+    .prepare(
+      "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES ('site.initialized', 'true', 1, ?), ('site.name', '\"Rin Mirror\"', 1, ?), ('i18n.config', '{\"defaultLocale\":\"en\",\"enabledLocales\":[\"en\"],\"localePrefixMode\":\"prefix-except-default\",\"showUntranslatedInList\":true}', 1, ?), ('site.page_size', '1', 1, ?)",
+    )
+    .run(now, now, now, now);
+
+  for (const [id, slug, title] of [
+    [1, "first-post", "First Post"],
+    [2, "second-post", "Second Post"],
+  ] as const) {
+    sqlite
+      .prepare(
+        "INSERT INTO entries (id, slug, type, status, listed, author_id, published_at, created_at, updated_at) VALUES (?, ?, 'post', 'published', 1, 1, ?, ?, ?)",
+      )
+      .run(id, slug, now, now, now);
+    sqlite
+      .prepare(
+        "INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, rendered_html, plain_text, toc_json, features_json, sort_order, updated_at) VALUES (?, 'en', ?, 'Summary', 'Body', '<p>Body</p>', 'Body', '[]', '{}', 0, ?)",
+      )
+      .run(id, title, now);
+  }
+  return { sqlite, db: createSqliteD1Mock(sqlite) };
+}
+
+describe("R2 Write-Through Mirror", () => {
+  test("pure helpers map paths, URLs, and mutation scopes cleanly", () => {
+    expect(publicPathToR2Key("/")).toBe("index.html");
+    expect(publicPathToR2Key("/post/hello")).toBe("post/hello/index.html");
+    expect(publicPathToR2Key("/en/")).toBe("en/index.html");
+    expect(publicPathToR2Key("/rss.xml")).toBe("rss.xml");
+    expect(publicPathToR2Key("/en/feed.json")).toBe("en/feed.json");
+
+    expect(r2KeyToPublicUrl("https://blog.example.com", "index.html")).toBe(
+      "https://blog.example.com/",
+    );
+    expect(r2KeyToPublicUrl("https://blog.example.com", "post/hello/index.html")).toBe(
+      "https://blog.example.com/post/hello",
+    );
+    expect(r2KeyToPublicUrl("https://blog.example.com", "rss.xml")).toBe(
+      "https://blog.example.com/rss.xml",
+    );
+
+    expect(classifyMirrorMutation("/api/v1/admin/entries/12", "PATCH", { id: 12 })).toEqual({
+      scope: "entry",
+      entryId: 12,
+    });
+    expect(classifyMirrorMutation("/api/v1/admin/comments/3", "PATCH", { entryId: 9 })).toEqual({
+      scope: "comment",
+      entryId: 9,
+    });
+    expect(classifyMirrorMutation("/api/v1/analytics/visit", "POST", null)).toEqual({
+      scope: "none",
+    });
+    expect(classifyMirrorMutation("/api/v1/admin/settings", "PATCH", null)).toEqual({
+      scope: "full",
+    });
+  });
+
+  test("resolveMirrorBucket is isolated from resolveR2Bucket and rejects shared bucket references", () => {
+    const siteBucket = createFakeMirrorR2();
+    const env = { DB: {} as D1Database, SITE_BUCKET: siteBucket } as unknown as RinEnv;
+    expect(resolveMirrorBucket(env)?.bindingName).toBe("SITE_BUCKET");
+    expect(resolveR2Bucket(env)).toBeNull();
+
+    const sharedRefEnv = {
+      DB: {} as D1Database,
+      MEDIA_BUCKET: siteBucket,
+      SITE_BUCKET: siteBucket,
+    } as unknown as RinEnv;
+    expect(resolveMirrorBucket(sharedRefEnv)).toBeNull();
+  });
+
+  test("buildSafeR2MediaHttpMetadata downgrades HTML/XML and forces attachment on SVG", () => {
+    expect(buildSafeR2MediaHttpMetadata("text/html; charset=utf-8")).toEqual({
+      contentType: "application/octet-stream",
+      contentDisposition: "attachment",
+      cacheControl: "public, max-age=31536000, immutable",
+    });
+    expect(buildSafeR2MediaHttpMetadata("image/svg+xml")).toEqual({
+      contentType: "image/svg+xml",
+      contentDisposition: "attachment",
+      cacheControl: "public, max-age=31536000, immutable",
+    });
+    expect(buildSafeR2MediaHttpMetadata("image/webp")).toEqual({
+      contentType: "image/webp",
+      contentDisposition: "inline",
+      cacheControl: "public, max-age=31536000, immutable",
+    });
+  });
+
+  test("syncMirrorFull and incremental entry/comment mutations write and delete R2 keys without static zombies", async () => {
+    const { sqlite, db } = setupMirrorDb();
+    const siteBucket = createFakeMirrorR2();
+    const env = {
+      DB: db,
+      SITE_BUCKET: siteBucket,
+      SITE_ORIGIN: "https://blog.example.com",
+    } as unknown as RinEnv;
+
+    const full = await syncMirrorFull(env, "https://blog.example.com");
+    expect(full.skipped).toBeUndefined();
+    expect(siteBucket.store.has("index.html")).toBe(true);
+    expect(siteBucket.store.has("page/2/index.html")).toBe(true);
+    expect(siteBucket.store.has("post/first-post/index.html")).toBe(true);
+    expect(siteBucket.store.has("post/second-post/index.html")).toBe(true);
+    expect(siteBucket.store.has("archive/index.html")).toBe(true);
+    expect(siteBucket.store.has("tags/index.html")).toBe(true);
+    expect(siteBucket.store.has("rss.xml")).toBe(true);
+    expect(siteBucket.store.has("atom.xml")).toBe(true);
+    expect(siteBucket.store.has("feed.json")).toBe(true);
+    expect(siteBucket.store.has("sitemap.xml")).toBe(true);
+    expect(siteBucket.store.has("robots.txt")).toBe(true);
+    expect(siteBucket.store.has("_rin_mirror_manifest.json")).toBe(true);
+    expect(siteBucket.store.get("index.html")?.httpMetadata?.contentType).toBe(
+      "text/html; charset=utf-8",
+    );
+
+    // Rename slug on entry 1 -> old key must be deleted, new key written
+    sqlite.prepare("UPDATE entries SET slug = 'renamed-post' WHERE id = 1").run();
+    const renameRes = await syncMirrorMutation(env, "https://blog.example.com", {
+      scope: "entry",
+      entryId: 1,
+    });
+    expect(renameRes.deleted).toBe(1);
+    expect(siteBucket.store.has("post/first-post/index.html")).toBe(false);
+    expect(siteBucket.store.has("post/renamed-post/index.html")).toBe(true);
+
+    // Unpublish entry 1 -> key must be deleted immediately
+    sqlite.prepare("UPDATE entries SET status = 'draft' WHERE id = 1").run();
+    const unpubRes = await syncMirrorMutation(env, "https://blog.example.com", {
+      scope: "entry",
+      entryId: 1,
+    });
+    expect(unpubRes.deleted).toBe(1);
+    expect(siteBucket.store.has("post/renamed-post/index.html")).toBe(false);
+
+    // Comment mutation refreshes only that entry
+    const commentRes = await syncMirrorMutation(env, "https://blog.example.com", {
+      scope: "comment",
+      entryId: 2,
+    });
+    expect(commentRes.written).toBe(1);
+    expect(siteBucket.store.has("post/second-post/index.html")).toBe(true);
+
+    // Unbound SITE_BUCKET returns 400 on /api/v1/admin/mirror/sync (and 401/403 when unauth)
+    const { hashPassword } = await import("../../../../../packages/server/src/crypto.ts");
+    const hash = await hashPassword("admin123456");
+    sqlite.prepare("UPDATE users SET password_hash = ? WHERE id = 1").run(hash);
+    const unboundEnv = { DB: db, JWT_SECRET: "secret" } as unknown as RinEnv;
+    const loginRes = await handleApiRequest(
+      new Request("https://blog.example.com/api/v1/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "admin", password: "admin123456", mode: "token" }),
+      }),
+      unboundEnv,
+    );
+    expect(loginRes.status).toBe(200);
+    const { accessToken: token } = (await loginRes.json()) as { accessToken: string };
+
+    const unboundSync = await handleApiRequest(
+      new Request("https://blog.example.com/api/v1/admin/mirror/sync", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      unboundEnv,
+    );
+    expect(unboundSync.status).toBe(400);
+
+    const boundSync = await handleApiRequest(
+      new Request("https://blog.example.com/api/v1/admin/mirror/sync", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      { ...env, JWT_SECRET: "secret" } as unknown as RinEnv,
+    );
+    expect(boundSync.status).toBe(200);
+    const boundJson = (await boundSync.json()) as { ok: boolean; written: number };
+    expect(boundJson.ok).toBe(true);
+    expect(boundJson.written).toBeGreaterThan(0);
+
+    // Same-origin s3AccessHost must be rejected when SITE_BUCKET mirror is active
+    const sameOriginRes = await handleApiRequest(
+      new Request("https://blog.example.com/api/v1/admin/settings", {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          storage: {
+            s3Endpoint: "",
+            s3Bucket: "",
+            s3Region: "auto",
+            s3AccessHost: "https://blog.example.com",
+            s3AccessKeyId: "",
+            s3ForcePathStyle: false,
+            s3Folder: "",
+          },
+        }),
+      }),
+      { ...env, JWT_SECRET: "secret" } as unknown as RinEnv,
+    );
+    expect(sameOriginRes.status).toBe(400);
+
+    const separateOriginRes = await handleApiRequest(
+      new Request("https://blog.example.com/api/v1/admin/settings", {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          storage: {
+            s3Endpoint: "",
+            s3Bucket: "",
+            s3Region: "auto",
+            s3AccessHost: "https://media.example.com",
+            s3AccessKeyId: "",
+            s3ForcePathStyle: false,
+            s3Folder: "",
+          },
+        }),
+      }),
+      { ...env, JWT_SECRET: "secret" } as unknown as RinEnv,
+    );
+    expect(separateOriginRes.status).toBe(200);
+  });
+});

@@ -1,5 +1,10 @@
 import type { RinEnv } from "@openrin/server";
-import { buildServedCacheResponse, matchEdgePage, storeEdgePage } from "./lib/edge-cache.ts";
+import {
+  buildServedCacheResponse,
+  hasD1BookmarkCookie,
+  matchEdgePage,
+  storeEdgePage,
+} from "./lib/edge-cache.ts";
 import {
   anyOf,
   dispatchWorkerRoutes,
@@ -11,19 +16,9 @@ import {
   type WorkerRoute,
 } from "./lib/router.ts";
 
-const STATIC_EXT_RE =
-  /\.(css|js|mjs|ico|png|jpe?g|webp|avif|gif|svg|woff2?|ttf|map|txt|xml|json)$/i;
 const LOCALIZED_FEED_RE = /^\/[a-z]{2}(?:-[a-z]{2})?\/(?:rss\.xml|atom\.xml|feed\.json)$/i;
-const META_EXACT_PATHS = [
-  "/robots.txt",
-  "/sitemap.xml",
-  "/rss.xml",
-  "/atom.xml",
-  "/feed.json",
-  "/favicon.ico",
-  "/favicon.png",
-  "/apple-touch-icon.png",
-];
+const FEED_SITEMAP_EXACT_PATHS = ["/sitemap.xml", "/rss.xml", "/atom.xml", "/feed.json"];
+const META_EXACT_PATHS = ["/robots.txt", "/favicon.ico", "/favicon.png", "/apple-touch-icon.png"];
 
 function withImmutableHeader(response: Response): Response {
   const headers = new Headers(response.headers);
@@ -75,30 +70,34 @@ async function serveEmbeddedAdmin({ request, url, env }: WorkerContext): Promise
   return new Response("Not Found", { status: 404 });
 }
 
-function hasD1BookmarkCookie(request: Request): boolean {
-  const cookie = request.headers.get("cookie") ?? "";
-  return /(?:^|;\s*)rin_d1_bm=/.test(cookie);
-}
-
-async function renderAndStoreHtml(
+async function renderAndStorePublic(
   request: Request,
   env: RinEnv,
   ctx: ExecutionContext | undefined,
   waitUntilFn: ((p: Promise<unknown>) => void) | undefined,
+  renderFn: (req: Request, env: RinEnv, ctx?: ExecutionContext) => Promise<Response>,
+  allowContentType: (contentType: string) => boolean,
 ): Promise<Response> {
-  const { handleSsrRequest } = await import("./ssr/render-page.tsx");
-  const res = await handleSsrRequest(request, env, ctx);
+  const res = await renderFn(request, env, ctx);
   const contentType = res.headers.get("content-type") ?? "";
   const cacheControl = res.headers.get("cache-control") ?? "";
   if (
     env.RIN_DISABLE_EDGE_CACHE !== "true" &&
     res.status === 200 &&
-    contentType.includes("text/html") &&
+    allowContentType(contentType) &&
     !cacheControl.includes("no-store")
   ) {
     return storeEdgePage(request.url, res, waitUntilFn, env, request);
   }
   return res;
+}
+
+function isHtmlContentType(contentType: string): boolean {
+  return contentType.includes("text/html");
+}
+
+function isFeedOrSitemapContentType(contentType: string): boolean {
+  return contentType.includes("xml") || contentType.includes("json");
 }
 
 let analyticsApp: {
@@ -113,41 +112,95 @@ async function handleAnalyticsRequest({ request, env, ctx }: WorkerContext): Pro
   return analyticsApp.fetch(request, env, ctx);
 }
 
-async function handleStaticAsset(ctx: WorkerContext): Promise<Response> {
-  const { request, pathname, env } = ctx;
+async function handleStaticAsset({ request, pathname, env }: WorkerContext): Promise<Response> {
   if (env.ASSETS) {
     const asset = await env.ASSETS.fetch(request);
     if (asset.status !== 404) {
-      if (pathname.startsWith("/assets/")) {
+      if (pathname.startsWith("/assets/") || pathname.startsWith("/fonts/")) {
         return withImmutableHeader(asset);
       }
       return asset;
     }
   }
-  if (pathname.startsWith("/assets/")) {
-    return new Response("Not Found", { status: 404 });
-  }
-  return handleSsr(ctx);
+  return new Response("Not Found", { status: 404 });
 }
 
-async function handleSsr({ request, env, ctx, waitUntil }: WorkerContext): Promise<Response> {
-  if (
-    request.method === "GET" &&
-    env.RIN_DISABLE_EDGE_CACHE !== "true" &&
-    !hasD1BookmarkCookie(request)
-  ) {
-    const hit = await matchEdgePage(request.url, env, waitUntil);
-    if (hit?.fresh) {
-      return buildServedCacheResponse(hit.response, hit.cacheStatus, request);
-    }
-    if (hit) {
-      waitUntil?.(renderAndStoreHtml(request, env, ctx, waitUntil));
-      return buildServedCacheResponse(hit.response, hit.cacheStatus, request);
-    }
-    return renderAndStoreHtml(request, env, ctx, waitUntil);
+async function handleCachedPublic(
+  { request, env, ctx, waitUntil }: WorkerContext,
+  renderFn: (req: Request, env: RinEnv, ctx?: ExecutionContext) => Promise<Response>,
+  allowContentType: (contentType: string) => boolean,
+): Promise<Response> {
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return new Response("Method Not Allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
   }
 
-  return renderAndStoreHtml(request, env, ctx, waitUntil);
+  const isHead = request.method === "HEAD";
+  const effectiveRequest = isHead
+    ? new Request(request.url, { method: "GET", headers: request.headers })
+    : request;
+
+  let res: Response;
+  if (env.RIN_DISABLE_EDGE_CACHE !== "true" && !hasD1BookmarkCookie(effectiveRequest)) {
+    const hit = await matchEdgePage(effectiveRequest.url, env, waitUntil);
+    if (hit?.fresh) {
+      res = buildServedCacheResponse(hit.response, hit.cacheStatus, effectiveRequest);
+    } else if (hit) {
+      waitUntil?.(
+        renderAndStorePublic(effectiveRequest, env, ctx, waitUntil, renderFn, allowContentType),
+      );
+      res = buildServedCacheResponse(hit.response, hit.cacheStatus, effectiveRequest);
+    } else {
+      res = await renderAndStorePublic(
+        effectiveRequest,
+        env,
+        ctx,
+        waitUntil,
+        renderFn,
+        allowContentType,
+      );
+    }
+  } else {
+    res = await renderAndStorePublic(
+      effectiveRequest,
+      env,
+      ctx,
+      waitUntil,
+      renderFn,
+      allowContentType,
+    );
+  }
+
+  if (isHead) {
+    void res.body?.cancel().catch(() => {});
+    return new Response(null, {
+      status: res.status,
+      statusText: res.statusText,
+      headers: res.headers,
+    });
+  }
+  return res;
+}
+
+async function handleSsr(ctx: WorkerContext): Promise<Response> {
+  return handleCachedPublic(
+    ctx,
+    async (req, env, execCtx) => {
+      const { handleSsrRequest } = await import("./ssr/render-page.tsx");
+      return handleSsrRequest(req, env, execCtx);
+    },
+    isHtmlContentType,
+  );
+}
+
+async function handleFeedOrSitemap(ctx: WorkerContext): Promise<Response> {
+  return handleCachedPublic(
+    ctx,
+    async (req, env, execCtx) => {
+      const { handleMetaRequest } = await import("./handlers/meta.ts");
+      return handleMetaRequest(req, env, execCtx);
+    },
+    isFeedOrSitemapContentType,
+  );
 }
 
 const ROUTES: readonly WorkerRoute[] = [
@@ -175,8 +228,13 @@ const ROUTES: readonly WorkerRoute[] = [
     },
   },
   {
-    name: "meta-feeds",
-    match: anyOf(exact(...META_EXACT_PATHS), prefix("/blob/"), pattern(LOCALIZED_FEED_RE)),
+    name: "feeds-sitemap",
+    match: anyOf(exact(...FEED_SITEMAP_EXACT_PATHS), pattern(LOCALIZED_FEED_RE)),
+    handle: handleFeedOrSitemap,
+  },
+  {
+    name: "meta-blobs",
+    match: anyOf(exact(...META_EXACT_PATHS), prefix("/blob/")),
     handle: async ({ request, env, ctx }) => {
       const { handleMetaRequest } = await import("./handlers/meta.ts");
       return handleMetaRequest(request, env, ctx);
@@ -184,7 +242,7 @@ const ROUTES: readonly WorkerRoute[] = [
   },
   {
     name: "static-assets",
-    match: anyOf(prefix("/assets/"), pattern(STATIC_EXT_RE)),
+    match: anyOf(prefix("/assets/"), prefix("/fonts/")),
     handle: handleStaticAsset,
   },
   {

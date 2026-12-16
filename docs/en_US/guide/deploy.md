@@ -59,8 +59,8 @@ You can bind an R2 bucket directly in the Cloudflare Dashboard at any time witho
 
 1. Open **Cloudflare Dashboard → Workers & Pages → your Worker → Settings → Bindings**.
 2. Click **Add → R2 bucket**.
-3. Set the **Variable name** to `MEDIA_BUCKET` (recommended, though Rin automatically detects any R2 bucket binding name) and select your bucket.
-4. Save—uploads immediately go to R2, and `bun run deploy` automatically preserves your Dashboard binding on future deploys. If you also configure a custom R2 public domain in **Admin → Settings → Public Access Host**, Rin returns that domain; otherwise media is served safely via `/blob/<key>`.
+3. Set the **Variable name** to `MEDIA_BUCKET` (recommended; Rin auto-detects any R2 media binding except `SITE_BUCKET` / `MIRROR_BUCKET`) and select your media bucket.
+4. Save—uploads immediately go to R2, and `bun run deploy` automatically preserves your Dashboard binding on future deploys. If you also configure a custom R2 public domain in **Admin → Settings → Public Access Host** (for example `https://media.example.com`), Rin returns that domain; otherwise media is served safely via `/blob/<key>`.
 
 ### Option B: S3-Compatible Storage
 
@@ -85,6 +85,9 @@ Rin automatically detects additional bindings added in **Cloudflare Dashboard �
 | **Images** | `IMAGES` | Cloudflare Images binding for media transformations |
 | **Rate Limiter** | `RATE_LIMITER` | Edge rate limiting for public endpoints |
 | **Analytics Engine** | `ANALYTICS_ENGINE` | Optional custom analytics dataset sink |
+| **R2 Static Mirror** | `SITE_BUCKET` | Optional write-through static HTML/RSS mirror cache bucket (**must be strictly isolated from `MEDIA_BUCKET`** with separate buckets and separate origins, e.g. `blog.example.com` -> `SITE_BUCKET`, `media.example.com` -> `MEDIA_BUCKET`) |
+
+> **Optional 0-Worker Read Mode (R2 Write-Through Mirror)**: Bind a dedicated cache bucket `SITE_BUCKET` and deploy with `WORKER_MIRROR_DOMAINS=blog.example.com` and `SITE_BUCKET_NAME=<cache-bucket>` (plus optional `CLOUDFLARE_ZONE_ID` + `CLOUDFLARE_API_TOKEN` to auto-configure Transform & Cache Rules). The Worker is mounted only on `/api/*`, while all public HTML, feeds, and static assets are served straight from Cloudflare CDN + R2 (0 Worker requests) with ~20ms write-through updates on publish/edit/delete. For same-origin XSS isolation, `SITE_BUCKET` and `MEDIA_BUCKET` must never share a bucket or origin.
 
 - **Cron Triggers (`triggers.crons`)**: Edit [`wrangler.jsonc`](../../../wrangler.jsonc) if you want scheduled friend link health checks; otherwise trigger checks manually in **Admin → Friends**.
 - **Cloudflare Turnstile**: Enable under **Admin → Settings → Moderation & Anti-Spam**, enter your Turnstile **Site Key** and **Secret Key**, and public comments + friend link applications are protected automatically.

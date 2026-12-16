@@ -7,6 +7,10 @@ export interface RinEnv {
   MEDIA_BUCKET?: R2Bucket;
   R2_BUCKET?: R2Bucket;
   R2?: R2Bucket;
+  SITE_BUCKET?: R2Bucket;
+  MIRROR_BUCKET?: R2Bucket;
+  CF_ZONE_ID?: string;
+  CF_API_TOKEN?: string;
   CACHE_KV?: KVNamespace;
   RIN_KV?: KVNamespace;
   KV?: KVNamespace;
