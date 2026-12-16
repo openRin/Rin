@@ -24,9 +24,9 @@ Open `http://localhost:4321` to preview the public site. For the Admin panel in 
 
 Only **Cloudflare Workers** + **D1** are required—no mandatory environment variables:
 
-- **Fork + GitHub Actions (Recommended)**: Set `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, and **`SITE_DOMAIN`** (e.g. `blog.example.com`) to auto-provision an isolated `SITE_BUCKET` R2 mirror, mount the Worker on `/api/*` only (**0 Worker requests on reads**), and enable Admin GitHub App plugin installs.
-- **Workers Git Integration**: Fork (`next` branch), import in the Cloudflare Dashboard (`bun run build` + `bun run deploy`), bind `DB` and `SITE_BUCKET`, and set `SITE_DOMAIN` for R2 Mirror mode.
-- **Developer CLI**: `bun install && SITE_DOMAIN=blog.example.com bun run deploy`.
+- **Fork + GitHub Actions (Recommended)**: Start with a least-privilege `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` (zero variables), then add **`SITE_DOMAIN`** (e.g. `blog.example.com`) to upgrade to the 0-Worker `SITE_BUCKET` **R2 Write-Through Mirror**.
+- **Workers Git Integration**: Fork (`next` branch), import in the Cloudflare Dashboard (`bun run build` + `bun run deploy`), bind `DB` to go live, and optionally add `SITE_BUCKET` + `SITE_DOMAIN` for R2 Mirror mode.
+- **Developer CLI**: `bun install && bun run deploy` (or `SITE_DOMAIN=blog.example.com bun run deploy`).
 
 See [Quick Start](./docs/en_US/guide/quick-start.md) and [Deploy Guide](./docs/en_US/guide/deploy.md) for step-by-step instructions, zero-rebuild dynamic Cloudflare bindings, S3 storage, Turnstile, and migrating from Rin v0 (`main`).
 

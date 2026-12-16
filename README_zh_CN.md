@@ -24,9 +24,9 @@ bun run dev
 
 仅需 **Cloudflare Workers** + **D1**，无需预先配置任何环境变量：
 
-- **Fork + GitHub Actions（推荐）**：配置 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID` 与 **`SITE_DOMAIN`**（如 `blog.example.com`），自动创建隔离的 `SITE_BUCKET` 镜像桶并将 Worker 仅挂 `/api/*`（**读流量 0 Worker 请求**），同时支持后台 GitHub App 插件安装。
-- **Workers 连接 GitHub**：Fork 后在 Cloudflare Dashboard 导入 `next` 分支（Build `bun run build`，Deploy `bun run deploy`），绑定 `DB` 与 `SITE_BUCKET` 并配置 `SITE_DOMAIN` 开启 R2 镜像。
-- **开发者本地 CLI**：`bun install && SITE_DOMAIN=blog.example.com bun run deploy`。
+- **Fork + GitHub Actions（推荐）**：先用最小权限 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID` 零变量上线，绑定域名后只需追加 **`SITE_DOMAIN`**（如 `blog.example.com`）即可升级为 0-Worker `SITE_BUCKET` **R2 写穿透镜像**。
+- **Workers 连接 GitHub**：Fork 后在 Cloudflare Dashboard 导入 `next` 分支（Build `bun run build`，Deploy `bun run deploy`），绑定 `DB` 即可上线，按需再绑定 `SITE_BUCKET` + `SITE_DOMAIN` 开启 R2 镜像。
+- **开发者本地 CLI**：`bun install && bun run deploy`（开启 R2 镜像：`SITE_DOMAIN=blog.example.com bun run deploy`）。
 
 查看 [快速开始](./docs/zh_CN/guide/quick-start.md) 与 [部署指南](./docs/zh_CN/guide/deploy.md) 了解完整部署步骤、免重建动态 Cloudflare 绑定、S3 存储、Turnstile 验证与从主分支（`main`）迁移指南。
 

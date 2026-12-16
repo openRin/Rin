@@ -1,22 +1,47 @@
 # Deploy Guide
 
-Rin runs on **Cloudflare Workers + D1 Free Tier** and recommends **[R2 Write-Through Mirror](../r2-mirror.md)** for **0 Worker requests on reads**.
+Rin runs on **Cloudflare Workers + D1 Free Tier**. Start with a **minimal viable deploy** (least-privilege token and zero variables), then upgrade to the recommended **[R2 Write-Through Mirror](../r2-mirror.md)** (**0 Worker requests on reads**) once you attach a domain.
 
 ---
 
 ## 1. Fork + GitHub Actions (Recommended)
 
-Set **just 1 variable (`SITE_DOMAIN`)** to automatically provision an isolated `<WORKER_NAME>-site` R2 mirror bucket, attach its Custom Domain, mount the Worker on `/api/*` only, upload static assets, and configure Free-Plan Transform & Cache Rules—while also enabling the Admin **GitHub App Plugin Manager**:
+### Step 1: Minimal Viable Deploy (Zero Variables)
 
 1. **Fork the repository**: Open [openRin/Rin](https://github.com/openRin/Rin), click **Fork**, and uncheck **"Copy the `main` branch only"** so `next` is included.
-2. **Add Secrets** (**Settings → Secrets and variables → Actions → Secrets**):
-   - `CLOUDFLARE_API_TOKEN` (`Workers Scripts: Edit`, `D1: Edit`, `Workers R2 Storage: Edit`, `Zone / Transform Rules + Cache Rules: Edit`, `Account Settings: Read`)
+2. **Create a least-privilege `CLOUDFLARE_API_TOKEN`** with only these **3 permissions**:
+
+   | Scope | Permission | Access | Purpose |
+   | :--- | :--- | :--- | :--- |
+   | **Account** | Workers Scripts | **Edit** | Deploy Worker and static assets |
+   | **Account** | D1 | **Edit** | Auto-create D1 database and apply migrations |
+   | **Account** | Account Settings | **Read** | Verify account and preserve bindings |
+
+3. **Add Secrets** (**Settings → Secrets and variables → Actions → Secrets**):
+   - `CLOUDFLARE_API_TOKEN`
    - `CLOUDFLARE_ACCOUNT_ID`
-3. **Add Variable** (**Actions → Variables**):
-   - `SITE_DOMAIN`: your primary domain (e.g. `blog.example.com`)
-   - *(All other settings are auto-derived and optional: `WORKER_NAME`, `DB_NAME`, `SITE_BUCKET_NAME`, `WORKER_CRONS`, `RIN_PLUGINS`)*
-4. Trigger **Deploy to Cloudflare Workers** on `next`, or push a commit to `next`.
-5. Open `https://<SITE_DOMAIN>/admin/setup` to initialize your admin account, then call `POST /api/v1/admin/mirror/sync` once to populate the initial mirror.
+4. Trigger **Deploy to Cloudflare Workers** on `next` (or push a commit to `next`).
+5. Visit `https://<your-worker>.workers.dev/admin/setup` to initialize your site.
+
+### Step 2: Upgrade to Recommended R2 Mirror
+
+Once you have a domain on Cloudflare, enable **0-Worker reads** in two steps:
+
+1. **Add R2 & Zone permissions to `CLOUDFLARE_API_TOKEN`**:
+
+   | Scope | Permission | Access | Purpose |
+   | :--- | :--- | :--- | :--- |
+   | **Account** | Workers R2 Storage | **Edit** | Create `SITE_BUCKET`, upload assets, attach custom domain |
+   | **Zone** | Zone | **Read** | Resolve Zone ID from `SITE_DOMAIN` |
+   | **Zone** | Workers Routes | **Edit** | Mount Worker on `/api/*` only |
+   | **Zone** | Transform Rules | **Edit** | Provision 3 Free-Plan Clean URL rewrite rules |
+   | **Zone** | Cache Rules | **Edit** | Provision static HTML & asset cache rule |
+
+2. **Add 1 Variable** (**Actions → Variables**):
+   - `SITE_DOMAIN`: `blog.example.com`
+3. Re-run **Deploy to Cloudflare Workers**, then call `POST /api/v1/admin/mirror/sync` once to populate the initial mirror.
+
+> *(Optional variables: `WORKER_NAME`, `DB_NAME`, `SITE_BUCKET_NAME`, `WORKER_CRONS`, `RIN_PLUGINS`)*
 
 ---
 
@@ -24,16 +49,22 @@ Set **just 1 variable (`SITE_DOMAIN`)** to automatically provision an isolated `
 
 For managing builds directly inside the Cloudflare Dashboard:
 
+### Step 1: Minimal Viable Deploy (Zero Secrets)
+
 1. **Fork the repository** (uncheck **"Copy the `main` branch only"** to include `next`).
 2. **Import repository**: In **Cloudflare Dashboard → Workers & Pages → Create → Import a repository**, select your fork and set **Production branch** to `next`.
 3. **Build & deploy commands**:
    - **Build command**: `bun run build`
    - **Deploy command**: `bun run deploy`
 4. **Bind D1**: Open **Worker → Settings → Bindings → Add → D1 database**, set **Variable name** to `DB`, and create or select a database.
-5. **Enable R2 Write-Through Mirror (Recommended)**:
-   - Open **Worker → Settings → Bindings → Add → R2 bucket**, bind a dedicated cache bucket as `SITE_BUCKET` (separate from `MEDIA_BUCKET`), and set `SITE_DOMAIN=blog.example.com`;
-   - Attach a Custom Domain (`blog.example.com`) to `SITE_BUCKET` and set the Worker Route to `blog.example.com/api/*` only.
-6. **Initialize**: Visit `https://<your-site>/admin/setup` (visiting `/` on an empty database also redirects there), then call `POST /api/v1/admin/mirror/sync` once to populate the initial mirror.
+5. **Initialize**: Visit `https://<your-worker>.workers.dev/admin/setup` (visiting `/` on an empty database also redirects there).
+
+### Step 2: Upgrade to Recommended R2 Mirror
+
+1. Open **Worker → Settings → Bindings → Add → R2 bucket**, bind a dedicated cache bucket as `SITE_BUCKET` (separate from `MEDIA_BUCKET`).
+2. Add `SITE_DOMAIN=blog.example.com` in Worker environment variables.
+3. Attach a Custom Domain (`blog.example.com`) to `SITE_BUCKET` and set the Worker Route to `blog.example.com/api/*` only.
+4. Call `POST /api/v1/admin/mirror/sync` once after setup to populate the initial mirror.
 
 > When future updates add database migrations, **Admin → Settings** shows a one-click **Apply Database Migrations** banner.
 
@@ -43,10 +74,15 @@ For managing builds directly inside the Cloudflare Dashboard:
 
 ```bash
 bun install
+
+# Minimal viable deploy (*.workers.dev, zero variables)
+bun run deploy
+
+# Recommended (custom domain + 0-Worker R2 Write-Through Mirror)
 SITE_DOMAIN=blog.example.com bun run deploy
 ```
 
-`bun run deploy` (`scripts/deploy-cf.ts`) automatically provisions D1 and `SITE_BUCKET`, enforces dual-bucket isolation, attaches the R2 Custom Domain, configures Free-Plan Transform & Cache Rules, mounts the Worker on `/api/*` only, uploads static assets, and preserves Dashboard bindings.
+`bun run deploy` (`scripts/deploy-cf.ts`) automatically provisions D1 (and `SITE_BUCKET`), enforces dual-bucket isolation, preserves Dashboard bindings, and deploys.
 
 ---
 

@@ -6,8 +6,8 @@ Get your own Rin blog running on **Cloudflare Workers + D1 Free Tier** in minute
 
 Rin supports two standard deployment paths (see the full [Deploy Guide](./deploy.md)):
 
-- **Fork + GitHub Actions (Recommended)**: Fork [openRin/Rin](https://github.com/openRin/Rin) (including the `next` branch), set `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, and `SITE_DOMAIN`, and run **Deploy to Cloudflare Workers** to auto-provision the 0-Worker **R2 Write-Through Mirror** and enable the Admin plugin manager.
-- **Cloudflare Workers Git Integration**: Import your fork in the Cloudflare Dashboard (`next` branch, Build command `bun run build`, Deploy command `bun run deploy`), bind `DB` and an isolated `SITE_BUCKET`, and open `/admin/setup` to initialize.
+- **Fork + GitHub Actions (Recommended)**: Fork [openRin/Rin](https://github.com/openRin/Rin) (including the `next` branch), start with a least-privilege `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` for a zero-variable deploy, then add `SITE_DOMAIN` to enable the 0-Worker **R2 Write-Through Mirror**.
+- **Cloudflare Workers Git Integration**: Import your fork in the Cloudflare Dashboard (`next` branch, Build command `bun run build`, Deploy command `bun run deploy`), bind `DB` to go live, then optionally bind `SITE_BUCKET` + `SITE_DOMAIN` for R2 Mirror mode.
 
 ---
 

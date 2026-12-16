@@ -6,8 +6,8 @@
 
 Rin 提供两种标准部署方式（详情与参数说明见 [部署指南](./deploy.md)）：
 
-- **Fork + GitHub Actions（推荐）**：Fork [openRin/Rin](https://github.com/openRin/Rin)（包含 `next` 分支），配置 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID` 与 `SITE_DOMAIN` 后运行 **Deploy to Cloudflare Workers**，即可全自动开启 0-Worker **R2 写穿透镜像** 并支持后台插件商店。
-- **Cloudflare Workers 连接 GitHub**：在 Cloudflare Dashboard 导入仓库（Production branch 设为 `next`，Build command `bun run build`，Deploy command `bun run deploy`），绑定 `DB` 与独立镜像桶 `SITE_BUCKET`，访问 `/admin/setup` 初始化。
+- **Fork + GitHub Actions（推荐）**：Fork [openRin/Rin](https://github.com/openRin/Rin)（包含 `next` 分支），先用最小权限 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID` 零变量上线；绑定域名后只需追加 `SITE_DOMAIN` 即可开启 0-Worker **R2 写穿透镜像**。
+- **Cloudflare Workers 连接 GitHub**：在 Cloudflare Dashboard 导入仓库（Production branch 设为 `next`，Build command `bun run build`，Deploy command `bun run deploy`），先绑定 `DB` 上线；后续按需绑定 `SITE_BUCKET` + `SITE_DOMAIN` 升级至 R2 镜像。
 
 ---
 

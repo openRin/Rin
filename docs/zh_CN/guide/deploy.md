@@ -1,22 +1,49 @@
 # 部署指南
 
-Rin 运行在 **Cloudflare Workers + D1 免费版** 之上，推荐配合 **[R2 写穿透镜像](../r2-mirror.md)** 实现读流量 **0 Worker 请求**。
+Rin 运行在 **Cloudflare Workers + D1 免费版** 之上，支持**最小可行部署（零变量上线）**，并在绑定域名后一键升级为推荐的 **[R2 写穿透镜像](../r2-mirror.md)**（读流量 **0 Worker 请求**）。
 
 ---
 
 ## 1. Fork + GitHub Actions（推荐）
 
-只需填写 **1 个域名变量 `SITE_DOMAIN`**，即可全自动创建隔离镜像桶 `<WORKER_NAME>-site`、绑定 R2 Custom Domain、将 Worker 仅挂载在 `/api/*`、同步静态资源并下发 Free Plan Transform/Cache Rules，同时支持后台 **GitHub App 插件管理器**：
+先用最小权限与零变量跑通上线，再按需追加 `SITE_DOMAIN` 升级至 R2 写穿透镜像：
+
+### 第一步：最小可行部署（零变量上线）
 
 1. **Fork 仓库**：打开 [openRin/Rin](https://github.com/openRin/Rin) 点击 **Fork**，取消勾选 **"Copy the `main` branch only"**（包含 `next` 分支）。
-2. **添加 Secrets**（**Settings → Secrets and variables → Actions → Secrets**）：
-   - `CLOUDFLARE_API_TOKEN`（权限：`Workers Scripts: Edit`、`D1: Edit`、`Workers R2 Storage: Edit`、`Zone / Transform Rules + Cache Rules: Edit`、`Account Settings: Read`）
+2. **创建最小权限 `CLOUDFLARE_API_TOKEN`**：在 Cloudflare Dashboard 创建一个仅包含以下 **3 项最小权限** 的 Token：
+
+   | 级别 | 权限项 | 权限 | 用途 |
+   | :--- | :--- | :--- | :--- |
+   | **Account** | Workers Scripts | **Edit** | 部署 Worker 与静态资源 |
+   | **Account** | D1 | **Edit** | 自动创建 D1 数据库并执行迁移 |
+   | **Account** | Account Settings | **Read** | 校验 Account 信息与绑定保留 |
+
+3. **添加 Secrets**（仓库 **Settings → Secrets and variables → Actions → Secrets**）：
+   - `CLOUDFLARE_API_TOKEN`
    - `CLOUDFLARE_ACCOUNT_ID`
-3. **添加 Variable**（**Actions → Variables**）：
-   - `SITE_DOMAIN`：你的主站域名（如 `blog.example.com`）
-   - *（其余可选变量：`WORKER_NAME`、`DB_NAME`、`SITE_BUCKET_NAME`、`WORKER_CRONS`、`RIN_PLUGINS`）*
 4. 在 **Actions** 页触发 **Deploy to Cloudflare Workers**（选择 `next` 分支），或向 `next` 推送提交。
-5. 访问 `https://<SITE_DOMAIN>/admin/setup` 完成初始化，随后在后台或调用 `POST /api/v1/admin/mirror/sync` 完成首次全量镜像。
+5. 访问 `https://<your-worker>.workers.dev/admin/setup` 完成初始化即可使用。
+
+### 第二步：升级为推荐配置（开启 R2 写穿透镜像）
+
+当你拥有托管在 Cloudflare 的域名时，只需两步即可将读流量降为 **0 Worker 请求**：
+
+1. **为 `CLOUDFLARE_API_TOKEN` 追加镜像权限**（若仅使用现有 Token，可直接编辑该 Token 追加）：
+
+   | 级别 | 权限项 | 权限 | 用途 |
+   | :--- | :--- | :--- | :--- |
+   | **Account** | Workers R2 Storage | **Edit** | 自动创建 `SITE_BUCKET` 镜像桶、上传静态资源、绑定自定义域名 |
+   | **Zone** | Zone | **Read** | 按域名自动查询 Zone ID |
+   | **Zone** | Workers Routes | **Edit** | 将 Worker 路由限制为仅 `/api/*` |
+   | **Zone** | Transform Rules | **Edit** | 下发 3 条 Free Plan Clean URL 重写规则 |
+   | **Zone** | Cache Rules | **Edit** | 下发静态 HTML / 资源边缘缓存规则 |
+
+2. **添加 1 个 Variable**（仓库 **Actions → Variables**）：
+   - `SITE_DOMAIN`：`blog.example.com`
+3. 重新运行一次 **Deploy to Cloudflare Workers**，随后调用 `POST /api/v1/admin/mirror/sync` 完成首次全量镜像。
+
+> *（其余可选变量：`WORKER_NAME`、`DB_NAME`、`SITE_BUCKET_NAME`、`WORKER_CRONS`、`RIN_PLUGINS`）*
 
 ---
 
@@ -24,16 +51,22 @@ Rin 运行在 **Cloudflare Workers + D1 免费版** 之上，推荐配合 **[R2 
 
 适合直接在 Cloudflare 控制台托管构建与部署：
 
+### 第一步：最小可行部署（零 Secret 上线）
+
 1. **Fork 仓库**（取消勾选 **"Copy the `main` branch only"** 以包含 `next` 分支）。
 2. **导入仓库**：打开 **Cloudflare Dashboard → Workers & Pages → Create → Import a repository**，选择你的 Fork 并将 **Production branch** 设为 `next`。
 3. **构建与部署命令**：
    - **Build command**：`bun run build`
    - **Deploy command**：`bun run deploy`
 4. **绑定 D1 数据库**：进入 **Worker → Settings → Bindings → Add → D1 database**，变量名设为 `DB` 并选择或创建数据库。
-5. **开启 R2 写穿透镜像（推荐）**：
-   - 进入 **Worker → Settings → Bindings → Add → R2 bucket**，绑定独立镜像桶 `SITE_BUCKET`（必须与媒体桶 `MEDIA_BUCKET` 分开），并在环境变量中添加 `SITE_DOMAIN=blog.example.com`；
-   - 在 Cloudflare Dashboard 为 `SITE_BUCKET` 绑定 Custom Domain（`blog.example.com`），并将 **Workers Routes** 仅设置为 `blog.example.com/api/*`。
-6. **完成初始化**：访问 `https://<your-site>/admin/setup` 创建管理员账号（空库访问首页也会自动跳转至 `/admin/setup`），随后调用一次 `POST /api/v1/admin/mirror/sync` 完成首次全量镜像。
+5. **完成初始化**：访问 `https://<your-worker>.workers.dev/admin/setup` 创建管理员账号（空库访问首页也会自动跳转至 `/admin/setup`）。
+
+### 第二步：升级为推荐配置（开启 R2 写穿透镜像）
+
+1. 进入 **Worker → Settings → Bindings → Add → R2 bucket**，绑定独立镜像桶 `SITE_BUCKET`（必须与媒体桶 `MEDIA_BUCKET` 分开）。
+2. 在环境变量中添加 `SITE_DOMAIN=blog.example.com`。
+3. 在 Cloudflare Dashboard 为 `SITE_BUCKET` 绑定 Custom Domain（`blog.example.com`），并将 **Workers Routes** 仅设置为 `blog.example.com/api/*`。
+4. 初始化后调用一次 `POST /api/v1/admin/mirror/sync` 完成首次全量镜像。
 
 > 后续版本包含数据库结构变更时，**后台 → 站点设置** 顶部会自动弹出「应用数据库迁移」提示，点击即可升级。
 
@@ -43,10 +76,15 @@ Rin 运行在 **Cloudflare Workers + D1 免费版** 之上，推荐配合 **[R2 
 
 ```bash
 bun install
+
+# 最小可行部署（*.workers.dev，零额外参数）
+bun run deploy
+
+# 推荐配置（绑定域名并开启 0-Worker R2 写穿透镜像）
 SITE_DOMAIN=blog.example.com bun run deploy
 ```
 
-`bun run deploy`（`scripts/deploy-cf.ts`）会自动确保 D1 与 `SITE_BUCKET` 存在、校验双桶隔离、绑定 R2 Custom Domain、下发 Free Plan Transform/Cache Rules、将 Worker 仅挂载在 `/api/*`、同步静态资源并保留 Dashboard 绑定。
+`bun run deploy`（`scripts/deploy-cf.ts`）会自动确保 D1（及 `SITE_BUCKET`）存在、校验双桶隔离、保留 Dashboard 绑定并完成部署。
 
 ---
 
