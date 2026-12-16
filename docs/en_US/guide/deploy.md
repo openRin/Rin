@@ -4,7 +4,15 @@ Rin runs as a **Unified Cloudflare Worker + D1 Free Tier** with zero required en
 
 ---
 
-## 1. Deploy via CLI
+## 1. One-Click Deploy to Cloudflare
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/openRin/Rin/tree/next)
+
+Click the button above to fork Rin and deploy directly via Cloudflare Workers Builds. After deployment, visit `https://<your-worker>.workers.dev/admin/setup` to initialize your site.
+
+---
+
+## 2. Deploy via CLI
 
 ```bash
 bun install
@@ -21,7 +29,7 @@ WORKER_NAME=my-blog DB_NAME=my-blog-db bun run deploy
 
 ---
 
-## 2. Deploy via GitHub Actions
+## 3. Deploy via GitHub Actions
 
 1. Add repository secrets in **Settings → Secrets and variables → Actions → Secrets**:
    - `CLOUDFLARE_API_TOKEN` (Workers Scripts Edit, D1 Edit, Account Settings Read)
@@ -32,7 +40,7 @@ WORKER_NAME=my-blog DB_NAME=my-blog-db bun run deploy
 
 ---
 
-## 3. Media Storage: Dynamic R2 Binding (No Rebuild Required) or S3
+## 4. Media Storage: Dynamic R2 Binding (No Rebuild Required) or S3
 
 ### Option A: Cloudflare R2 (Zero Rebuild)
 
@@ -54,7 +62,7 @@ Configure S3 credentials in **Admin → Settings → Media Storage (R2 / S3)**:
 
 ---
 
-## 4. Zero-Rebuild Optional Bindings & Turnstile
+## 5. Zero-Rebuild Optional Bindings & Turnstile
 
 Rin automatically detects additional bindings added in **Cloudflare Dashboard → Workers & Pages → Settings → Bindings** (no rebuild required, and preserved across redeploys):
 
@@ -67,12 +75,12 @@ Rin automatically detects additional bindings added in **Cloudflare Dashboard �
 | **Rate Limiter** | `RATE_LIMITER` | Edge rate limiting for public endpoints |
 | **Analytics Engine** | `ANALYTICS_ENGINE` | Optional custom analytics dataset sink |
 
-- **Cron Triggers (`triggers.crons`)**: Edit [wrangler.jsonc](../../apps/web/wrangler.jsonc) if you want scheduled friend link health checks; otherwise trigger checks manually in **Admin → Friends**.
+- **Cron Triggers (`triggers.crons`)**: Edit [`wrangler.jsonc`](../../../apps/web/wrangler.jsonc) if you want scheduled friend link health checks; otherwise trigger checks manually in **Admin → Friends**.
 - **Cloudflare Turnstile**: Enable under **Admin → Settings → Moderation & Anti-Spam**, enter your Turnstile **Site Key** and **Secret Key**, and public comments + friend link applications are protected automatically.
 
 ---
 
-## 5. Migrating from Rin v0 (`main`)
+## 6. Migrating from Rin v0 (`main`)
 
 1. In your existing Rin v0 (`main`) Admin panel, export a full backup `.zip` archive (`rin-export-v1` containing entries, images, aliases, moments, comments, and friends).
 2. In your new Rin instance, open **Admin → Importer → Rin Backup (.zip)**, select which data types to import, and upload the `.zip` archive.

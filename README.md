@@ -4,6 +4,7 @@ English | [简体中文](./README_zh_CN.md)
 
 [![CI](https://github.com/openRin/Rin/actions/workflows/ci.yml/badge.svg)](https://github.com/openRin/Rin/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/openRin/Rin/tree/next)
 
 An edge-first, modular open-source blogging platform built on **Sync Micro-JSX**, **Micro-Fetch Router**, **Typed Micro-DB** (pure D1 SQL), **Micro-Validator**, **Vue 3** (Admin SPA only), **zero-Vue vanilla TS Islands**, **Vite 8**, **Pure Less**, and **Cloudflare Workers + D1**.
 
@@ -21,6 +22,8 @@ Open `http://localhost:4321` to preview the public site. For the Admin panel in 
 
 ## Deploy to Cloudflare (Free Tier)
 
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/openRin/Rin/tree/next)
+
 Only **Cloudflare Workers** + **D1** are required—no mandatory environment variables.
 
 ```bash
@@ -28,7 +31,7 @@ bun install
 bun run deploy
 ```
 
-See [Deploy Guide](./docs/guide/deploy.md) for GitHub Actions, zero-rebuild dynamic Cloudflare bindings, S3 storage, Turnstile, and migrating from Rin v0 (`main`).
+See [Quick Start](./docs/en_US/guide/quick-start.md) and [Deploy Guide](./docs/en_US/guide/deploy.md) for one-click deployment, GitHub Actions, zero-rebuild dynamic Cloudflare bindings, S3 storage, Turnstile, and migrating from Rin v0 (`main`).
 
 ---
 
@@ -60,11 +63,12 @@ See [Deploy Guide](./docs/guide/deploy.md) for GitHub Actions, zero-rebuild dyna
 
 ## Documentation
 
-- [Documentation Index](./docs/README.md)
-- [Architecture](./docs/architecture.md)
-- [Deploy Guide](./docs/guide/deploy.md)
-- [API Tokens & MCP Server](./docs/guide/api-and-mcp.md)
-- [Community Plugins & Themes (`RIN_PLUGINS`)](./docs/guide/plugins.md)
+- [Documentation Index](./docs/en_US/index.md)
+- [Quick Start](./docs/en_US/guide/quick-start.md)
+- [Deploy Guide](./docs/en_US/guide/deploy.md)
+- [API Tokens & MCP Server](./docs/en_US/guide/api-and-mcp.md)
+- [Community Plugins & Themes (`RIN_PLUGINS`)](./docs/en_US/guide/plugins.md)
+- [Architecture](./docs/en_US/architecture.md)
 - [Contributing](./CONTRIBUTING.md)
 - [Security Policy](./SECURITY.md)
 - [License (MIT)](./LICENSE)

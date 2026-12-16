@@ -31,7 +31,7 @@ bun run dev:admin
 - `packages/*` — 协议契约（Micro-Validator 与 Micro-Fetch `Router`）、多语言字典、Markdown 渲染与消毒、Typed Micro-DB、UI 组件库、核心逻辑、Theme SDK、内置主题（`theme-classic`）与服务端 API
 - `scripts/*` — 构建期插件拉取（`fetch-plugins.ts`）、资源组装（`assemble-admin.ts`）、Cloudflare 绑定保留（`cf-bindings.ts`）、部署脚本（`deploy-cf.ts`）与 SDK 发布工具（`sdk.ts`）
 
-详见 [架构说明](./docs/architecture.md)。
+详见 [架构说明](./docs/zh_CN/architecture.md)。
 
 ---
 

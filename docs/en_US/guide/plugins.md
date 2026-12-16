@@ -2,7 +2,6 @@
 
 Rin supports build-time community **themes** and **feature modules**. You can manage plugin repositories directly in **Admin → Modules** via the built-in **GitHub App Plugin Manager**, or configure the `RIN_PLUGINS` environment variable / GitHub Actions Repository Variable manually. During `bun run build`, Rin fetches and bundles them directly into your Worker and static assets.
 
-> [!NOTE]
 > When `RIN_PLUGINS` is empty, Rin emits empty generated stubs with zero network calls and zero runtime bundle overhead.
 
 ---

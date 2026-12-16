@@ -4,6 +4,7 @@
 
 [![CI](https://github.com/openRin/Rin/actions/workflows/ci.yml/badge.svg)](https://github.com/openRin/Rin/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/openRin/Rin/tree/next)
 
 面向 Edge 架构的开源模块化博客平台，基于 **Sync Micro-JSX**、**Micro-Fetch Router**、**Typed Micro-DB**（纯 D1 SQL）、**Micro-Validator**、**Vue 3**（仅管理后台 SPA）、**零 Vue 原生 TS Islands**、**Vite 8**、**Pure Less** 与 **Cloudflare Workers + D1** 构建。
 
@@ -21,6 +22,8 @@ bun run dev
 
 ## 一键部署到 Cloudflare（免费版可用）
 
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/openRin/Rin/tree/next)
+
 仅需 **Cloudflare Workers** + **D1**，无需预先配置任何环境变量。
 
 ```bash
@@ -28,7 +31,7 @@ bun install
 bun run deploy
 ```
 
-查看 [部署指南](./docs/guide/deploy.md) 了解 GitHub Actions 自动部署、免重建动态 Cloudflare 绑定、S3 存储、Turnstile 验证与从主分支（`main`）迁移指南。
+查看 [快速开始](./docs/zh_CN/guide/quick-start.md) 与 [部署指南](./docs/zh_CN/guide/deploy.md) 了解一键部署、GitHub Actions 自动部署、免重建动态 Cloudflare 绑定、S3 存储、Turnstile 验证与从主分支（`main`）迁移指南。
 
 ---
 
@@ -60,11 +63,12 @@ bun run deploy
 
 ## 文档导航
 
-- [文档总览](./docs/README.md)
-- [架构说明](./docs/architecture.md)
-- [部署指南](./docs/guide/deploy.md)
-- [API 令牌与 MCP 服务](./docs/guide/api-and-mcp.md)
-- [社区插件与主题（`RIN_PLUGINS`）](./docs/guide/plugins.md)
+- [文档总览](./docs/zh_CN/index.md)
+- [快速开始](./docs/zh_CN/guide/quick-start.md)
+- [部署指南](./docs/zh_CN/guide/deploy.md)
+- [API 令牌与 MCP 服务](./docs/zh_CN/guide/api-and-mcp.md)
+- [社区插件与主题（`RIN_PLUGINS`）](./docs/zh_CN/guide/plugins.md)
+- [架构说明](./docs/zh_CN/architecture.md)
 - [贡献指南](./CONTRIBUTING_zh_CN.md)
 - [安全政策](./SECURITY.md)
 - [开源协议 (MIT)](./LICENSE)

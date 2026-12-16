@@ -31,7 +31,7 @@ bun run dev:admin
 - `packages/*` — Shared contracts (Micro-Validator & Micro-Fetch `Router`), i18n, Markdown sanitizer/renderer, Typed Micro-DB, UI kit, Core, Theme SDK, built-in `theme-classic`, and API server
 - `scripts/*` — Build-time plugin fetcher (`fetch-plugins.ts`), asset assembler (`assemble-admin.ts`), Cloudflare binding preserver (`cf-bindings.ts`), deploy helper (`deploy-cf.ts`), and SDK publisher (`sdk.ts`)
 
-See [Architecture](./docs/architecture.md) for package boundaries.
+See [Architecture](./docs/en_US/architecture.md) for package boundaries.
 
 ---
 

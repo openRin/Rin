@@ -50,16 +50,17 @@ scripts/
    - Mutating API requests capture and propagate the D1 bookmark via the `rin_d1_bm` `HttpOnly` cookie and `X-D1-Bookmark` header for read-your-writes consistency.
    - `Server-Timing` reports detailed per-step timing (`d1`, `replica/primary`, region, SQL duration, auth, handler).
 3. **D1 Fast Reader (`@openrin/core/fast-reader`)** batches page queries into a single round trip per SSR render and falls back to the base (`sort_order = 0`) translation when a requested locale is unavailable.
-4. **Cache Invalidation** bumps `cache_epoch` whenever entries, comments, friends, modules, user profiles, or theme settings change.
+4. **Cache Invalidation** bumps `cache_epoch` whenever entries, comments, friends, modules, user profiles, media variants, or theme settings change.
 
 ---
 
-## Dynamic Cloudflare Bindings & `/blob/*` Proxy
+## Dynamic Cloudflare Bindings, Media Variants & `/blob/*` Proxy
 
 - **Auto-Detected Bindings (`packages/server/src/cf-bindings.ts`)**: Automatically detects optional Cloudflare Dashboard bindings without code changes or rebuilds: **R2** (`MEDIA_BUCKET` / any R2 binding), **Workers AI** (`AI`), **KV** (`CACHE_KV`), **Queues** (`TASK_QUEUE`), **Images** (`IMAGES`), **Rate Limiter** (`RATE_LIMITER`), and **Analytics Engine** (`ANALYTICS_ENGINE`).
 - **Deploy-Safe Binding Preservation (`scripts/cf-bindings.ts`)**: Before deploying, `deploy-cf.ts` reads existing remote Worker bindings and preserves Dashboard-added bindings alongside `DB` and `ASSETS`.
 - **S3-Compatible Storage**: Supports both Virtual-Hosted and Path-Style URLs (`s3ForcePathStyle`), optional folder prefix (`s3Folder`), and custom public domain (`s3AccessHost`).
-- **Unified `/blob/*` Proxy**: Serves R2 objects and private S3 objects (when `s3AccessHost` is omitted) with hardened headers (`X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`, and `Content-Disposition: attachment` for active MIME types like SVG/HTML).
+- **Responsive Media Variants (`media_variants`)**: Generates `sm` (`320w`), `md` (`768w`), and `lg` (`1440w`) WebP thumbnails while preserving originals. SSR fast-readers and Admin Markdown preview automatically rewrite article prose, covers, moments, and avatars to prefer derived variants (`data-rin-original-src` keeps Lightbox zoom pointing at the original).
+- **Unified `/blob/*` Proxy**: Serves R2 objects and private S3 objects (when `s3AccessHost` is omitted) with hardened headers (`X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`), magic-byte MIME sniffing for legacy `application/octet-stream` raster images, cascading `?w=` variant fallback (`lg -> md -> sm`), and `Content-Disposition: attachment` for active MIME types like SVG/HTML.
 
 ---
 
@@ -73,9 +74,9 @@ scripts/
 
 ---
 
-## Content, Auth & Security
+## Content, Render Versioning, Auth & Security
 
-- **Pre-Render & Sanitize**: Rich Markdown (GitHub-style Callouts, Shiki & edge syntax highlighting, KaTeX, Mermaid SVG) compiles cleanly and passes through `sanitizeRenderedHtml` on the Worker before saving.
+- **Pre-Render & Versioned Cache**: Rich Markdown (GitHub-style Callouts, Shiki & edge syntax highlighting, KaTeX, Mermaid SVG) compiles cleanly and passes through `sanitizeRenderedHtml` before saving. `RENDER_VERSION` tracks the rendering engine version on each translation so Admin automatically detects outdated caches and prompts for one-click re-rendering.
 - **3-Role RBAC & Profile**: `admin`, `author`, and `member`, backed by PBKDF2-SHA256 passwords and HMAC-SHA256 session tokens or Personal Access Tokens (`rin_pat_...`). Logged-in users can update their display name, email, avatar, and password via `PATCH /api/v1/auth/profile`.
 - **AI & Analytics**: Supports one-click batch AI translation (Queue-backed with `waitUntil` fallback, Workers AI fallback when no external key is set) and `analytics-insights` time-series charts with tiered auto-compaction.
 - **Spam Protection**: Optional **Cloudflare Turnstile** verification protects public comment submissions (`POST /api/v1/comments`) and friend link applications (`POST /api/v1/friends/apply`), while authenticated administrators bypass it.
