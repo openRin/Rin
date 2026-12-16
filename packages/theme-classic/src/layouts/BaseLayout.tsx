@@ -95,21 +95,46 @@ const BODY_ENHANCE_SCRIPT = `(() => {
   document.querySelectorAll("[data-classic-menu-toggle]").forEach((toggle) => {
     const controlsId = toggle.getAttribute("aria-controls");
     const menu = controlsId ? document.getElementById(controlsId) : null;
+    const backdrop = controlsId ? document.querySelector("[data-classic-menu-backdrop='" + controlsId + "']") : null;
     if (!menu) return;
     const setOpen = (open) => {
       toggle.setAttribute("aria-expanded", String(open));
       toggle.setAttribute("aria-label", open ? toggle.dataset.closeLabel || "Close menu" : toggle.dataset.openLabel || "Open menu");
       menu.classList.toggle("is-open", open);
+      if (backdrop) backdrop.classList.toggle("is-open", open);
     };
     toggle.addEventListener("click", (ev) => {
       ev.stopPropagation();
       setOpen(toggle.getAttribute("aria-expanded") !== "true");
+    });
+    if (backdrop) {
+      backdrop.addEventListener("click", () => setOpen(false));
+    }
+    menu.querySelectorAll("a").forEach((a) => {
+      a.addEventListener("click", () => setOpen(false));
     });
     document.addEventListener("click", (ev) => {
       if (!toggle.contains(ev.target) && !menu.contains(ev.target)) setOpen(false);
     });
     document.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape") setOpen(false);
+    });
+  });
+
+  document.querySelectorAll("[data-classic-secret-admin]").forEach((el) => {
+    let clicks = 0;
+    let timer = 0;
+    el.addEventListener("click", (ev) => {
+      if (ev.target && ev.target.closest("a")) return;
+      clicks += 1;
+      clearTimeout(timer);
+      if (clicks >= 3) {
+        clicks = 0;
+        const target = el.getAttribute("data-classic-secret-admin");
+        if (target) window.location.assign(target);
+        return;
+      }
+      timer = setTimeout(() => { clicks = 0; }, 800);
     });
   });
 
@@ -124,28 +149,33 @@ const BODY_ENHANCE_SCRIPT = `(() => {
     }
   });
 
+  const mobileToc = document.querySelector(".classic-mobile-toc");
+  if (mobileToc) {
+    mobileToc.querySelectorAll("a[href^='#']").forEach((link) => {
+      link.addEventListener("click", () => {
+        mobileToc.removeAttribute("open");
+      });
+    });
+  }
+
   const desktopToc = document.querySelector(".classic-desktop-toc");
   if (desktopToc && "IntersectionObserver" in window) {
     const links = Array.from(desktopToc.querySelectorAll("a[href^='#']"));
     const headings = links.map((a) => document.getElementById((a.getAttribute("href") || "").slice(1))).filter(Boolean);
-    for (const link of links) {
-      link.addEventListener("click", (ev) => {
-        const target = document.getElementById((link.getAttribute("href") || "").slice(1));
-        if (!target) return;
-        ev.preventDefault();
-        const offset = Number.parseFloat(getComputedStyle(root).getPropertyValue("--header-scroll-offset")) || 96;
-        const top = Math.max(0, target.getBoundingClientRect().top + window.scrollY - offset);
-        window.scrollTo({ top, behavior: "smooth" });
-      });
-    }
     if (headings.length) {
       const observer = new IntersectionObserver((entries) => {
         const visible = entries.find((e) => e.isIntersecting);
         if (!visible) return;
         const activeId = visible.target.id;
         for (const link of links) {
-          if ((link.getAttribute("href") || "").slice(1) === activeId) link.setAttribute("aria-current", "location");
-          else link.removeAttribute("aria-current");
+          const isMatch = (link.getAttribute("href") || "").slice(1) === activeId;
+          if (isMatch) {
+            link.setAttribute("aria-current", "location");
+            const group = link.closest(".classic-toc-group");
+            if (group) group.setAttribute("open", "");
+          } else {
+            link.removeAttribute("aria-current");
+          }
         }
       }, { rootMargin: "-96px 0px -65% 0px" });
       for (const h of headings) observer.observe(h);

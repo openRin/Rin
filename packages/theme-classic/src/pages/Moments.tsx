@@ -68,6 +68,7 @@ export function Moments({ model, slots, render }: ThemePageProps<MomentsPageView
                         size="md"
                         sizes="(max-width: 768px) 100vw, 320px"
                         class="classic-moment-media"
+                        data-rin-lightbox-target=""
                       />
                     ))}
                   </Grid>

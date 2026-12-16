@@ -68,7 +68,9 @@ function addCopyButtons(marker: HTMLElement) {
 }
 
 function addLightbox() {
-  for (const img of document.querySelectorAll<HTMLImageElement>(".rin-prose img")) {
+  for (const img of document.querySelectorAll<HTMLImageElement>(
+    ".rin-prose img, img[data-rin-lightbox-target]",
+  )) {
     if (img.dataset.rinLightbox === "1") continue;
     img.dataset.rinLightbox = "1";
     img.style.cursor = "zoom-in";

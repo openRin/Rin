@@ -34,7 +34,7 @@ export function Home({ model, slots, render }: ThemePageProps<HomePageViewModel>
               <Text size="sm" weight="semibold">
                 {site.t("entry.setupBannerTitle")}
               </Text>
-              {site.embeddedAdminEnabled ? (
+              {site.embeddedAdminEnabled && site.themeSettings.showAdminEntry !== false ? (
                 <a href="/admin/setup" class="classic-pill-btn is-sm">
                   {site.t("entry.setupBannerAction")}
                 </a>

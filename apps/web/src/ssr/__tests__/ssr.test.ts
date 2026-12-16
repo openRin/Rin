@@ -240,3 +240,87 @@ test("entry page omits empty classic-panel when comments are disabled while keep
   expect(enabledHtml).toContain('class="classic-panel"');
   expect(enabledHtml).toContain('data-rin-island="Comments"');
 });
+
+test("moments page with images emits prose-enhance marker for lightbox", async () => {
+  const t = await loadTranslator("en");
+  const modules = {
+    comments: false,
+    search: false,
+    moments: true,
+    friends: false,
+    analytics: false,
+    "analytics-insights": false,
+    "ai-summary": false,
+    importer: false,
+  };
+  const siteViewModel = {
+    siteName: "Rin",
+    siteDescription: "Blog",
+    siteAvatar: "",
+    siteFavicon: "",
+    footerHtml: "",
+    initialized: true,
+    embeddedAdminEnabled: true,
+    locale: "en" as const,
+    defaultLocale: "en" as const,
+    enabledLocales: ["en" as const],
+    localeLinks: [],
+    navItems: [],
+    themeSettings: {},
+    modules,
+    t,
+  };
+
+  const html = await renderHtmlDocument(
+    renderThemeRoute(new URL("https://rin.example/moments"), {
+      mode: "moments",
+      site: {
+        siteName: "Rin",
+        siteDescription: "Blog",
+        siteAvatar: "",
+        siteFavicon: "",
+        footerHtml: "",
+        friendsNoticeHtml: "",
+        initialized: true,
+        activeThemeId: "classic",
+        themeSettings: {},
+        navPages: [],
+        i18n: {
+          defaultLocale: "en" as const,
+          enabledLocales: ["en" as const],
+          showUntranslatedInList: true,
+        },
+        modules,
+        cacheEpoch: 1,
+        pageSize: 10,
+      },
+      siteViewModel,
+      resolvedLocale: {
+        locale: "en" as const,
+        strippedPath: "/moments",
+        hasPrefix: false,
+        isDefault: true,
+      },
+      theme: themeClassic,
+      model: {
+        site: siteViewModel,
+        moments: [
+          {
+            id: 1,
+            authorId: 1,
+            authorName: "Admin",
+            authorAvatar: null,
+            contentMd: "Photo",
+            renderedHtml: "<p>Photo</p>",
+            media: ["/blob/uploads/pic.png"],
+            createdAt: "2026-12-16T00:00:00Z",
+            updatedAt: "2026-12-16T00:00:00Z",
+          },
+        ],
+        total: 1,
+      },
+    }),
+  );
+  expect(html).toContain("data-rin-prose-enhance");
+  expect(html).toContain("data-rin-lightbox-target");
+});

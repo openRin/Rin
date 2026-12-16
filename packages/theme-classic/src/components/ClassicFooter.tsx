@@ -13,11 +13,12 @@ export function ClassicFooter({ site, labels }: Props) {
   const rssHref = buildLocalizedPath("/rss.xml", site.locale, site.defaultLocale);
   const atomHref = buildLocalizedPath("/atom.xml", site.locale, site.defaultLocale);
   const jsonFeedHref = buildLocalizedPath("/feed.json", site.locale, site.defaultLocale);
+  const showAdminLink = site.embeddedAdminEnabled && site.themeSettings.showAdminEntry !== false;
 
   return (
     <footer class="classic-footer classic-show">
       <Row gap={2} align="center" justify="center" wrap>
-        <span>
+        <span data-classic-secret-admin={site.embeddedAdminEnabled ? "/admin/" : undefined}>
           © {currentYear} {site.siteName} · Powered by{" "}
           <a href="https://github.com/openRin/Rin" target="_blank" rel="noopener noreferrer">
             Rin
@@ -37,7 +38,7 @@ export function ClassicFooter({ site, labels }: Props) {
             </Row>
           </div>
         </details>
-        {site.embeddedAdminEnabled ? (
+        {showAdminLink ? (
           <>
             <span aria-hidden="true">|</span>
             <a href="/admin/">{site.t("nav.admin")}</a>

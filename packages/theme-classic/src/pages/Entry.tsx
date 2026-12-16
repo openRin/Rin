@@ -28,6 +28,48 @@ export function Entry({
   const hasToc = entry.toc.length > 1;
   const showCover = site.themeSettings.showCoverInEntry !== false;
 
+  const tocGroups: Array<{ item: (typeof entry.toc)[number]; children: typeof entry.toc }> = [];
+  for (const item of entry.toc) {
+    if (item.depth <= 2 || tocGroups.length === 0) {
+      tocGroups.push({ item, children: [] });
+    } else {
+      tocGroups[tocGroups.length - 1]!.children.push(item);
+    }
+  }
+  const renderTocItems = () =>
+    tocGroups.map((group) =>
+      group.children.length > 0 ? (
+        <li>
+          <details class="classic-toc-group">
+            <summary class="classic-toc-summary">
+              <a
+                href={`#${group.item.id}`}
+                class="classic-toc-link"
+                style={`padding-left: ${Math.max(0, group.item.depth - 1) * 10}px`}
+              >
+                {group.item.text}
+              </a>
+            </summary>
+            <Column as="ul" gap={1} class="classic-toc-sublist">
+              {group.children.map((child) => (
+                <li style={`padding-left: ${Math.max(0, child.depth - 1) * 10}px`}>
+                  <a href={`#${child.id}`} class="classic-toc-link">
+                    {child.text}
+                  </a>
+                </li>
+              ))}
+            </Column>
+          </details>
+        </li>
+      ) : (
+        <li style={`padding-left: ${Math.max(0, group.item.depth - 1) * 10}px`}>
+          <a href={`#${group.item.id}`} class="classic-toc-link">
+            {group.item.text}
+          </a>
+        </li>
+      ),
+    );
+
   return (
     <BaseLayout
       site={site}
@@ -78,13 +120,7 @@ export function Entry({
                 <details class="classic-mobile-toc">
                   <summary>{labels.tocLabel}</summary>
                   <Column as="ul" gap={1} class="classic-toc-list" style="margin-top: 0.625rem;">
-                    {entry.toc.map((item) => (
-                      <li style={`padding-left: ${Math.max(0, item.depth - 1) * 10}px`}>
-                        <a href={`#${item.id}`} class="classic-toc-link">
-                          {item.text}
-                        </a>
-                      </li>
-                    ))}
+                    {renderTocItems()}
                   </Column>
                 </details>
               ) : null}
@@ -159,13 +195,7 @@ export function Entry({
                 {labels.tocLabel}
               </Text>
               <Column as="ul" gap={1} class="classic-toc-list">
-                {entry.toc.map((item) => (
-                  <li style={`padding-left: ${Math.max(0, item.depth - 1) * 10}px`}>
-                    <a href={`#${item.id}`} class="classic-toc-link">
-                      {item.text}
-                    </a>
-                  </li>
-                ))}
+                {renderTocItems()}
               </Column>
             </aside>
           ) : null}

@@ -64,6 +64,7 @@ function HeaderControls({
   plain?: boolean;
   children?: SsrNode;
 }) {
+  const showAdminLink = site.embeddedAdminEnabled && site.themeSettings.showAdminEntry !== false;
   return (
     <Row gap={2} align="center">
       {site.modules.search ? (
@@ -80,7 +81,7 @@ function HeaderControls({
 
       <div class="classic-header-actions">{children}</div>
 
-      {site.embeddedAdminEnabled ? (
+      {showAdminLink ? (
         <a
           href="/admin/"
           aria-label={site.t("nav.admin")}
@@ -112,6 +113,7 @@ function MobileDropdown({
   plain?: boolean;
   children?: SsrNode;
 }) {
+  const showAdminLink = site.embeddedAdminEnabled && site.themeSettings.showAdminEntry !== false;
   return (
     <div class="classic-mobile-menu-wrap">
       <button
@@ -126,6 +128,8 @@ function MobileDropdown({
       >
         <Icon icon={Menu} size={16} />
       </button>
+
+      <div class="classic-mobile-backdrop" data-classic-menu-backdrop={menuId} aria-hidden="true" />
 
       <section
         id={menuId}
@@ -146,7 +150,7 @@ function MobileDropdown({
             {item.label}
           </a>
         ))}
-        {site.embeddedAdminEnabled ? (
+        {showAdminLink ? (
           <a href="/admin/" class="classic-mobile-link">
             {site.t("nav.admin")}
           </a>

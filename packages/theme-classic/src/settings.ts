@@ -66,4 +66,10 @@ export const themeClassicSettingsSchema = [
     type: "boolean",
     defaultValue: true,
   },
+  {
+    key: "showAdminEntry",
+    label: "Show Admin Entry",
+    type: "boolean",
+    defaultValue: true,
+  },
 ] as const satisfies ThemeSettingsSchema;

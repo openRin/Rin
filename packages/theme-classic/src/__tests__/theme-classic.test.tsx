@@ -394,4 +394,62 @@ describe("@openrin/theme-classic settings and palette", () => {
     );
     expect(noInvertHtml).not.toContain("is-svg-invert");
   });
+
+  test("gates admin entry links on showAdminEntry while keeping triple-click secret admin marker and collapsible TOC", async () => {
+    const render = { origin: "https://rin.example", pathname: "/" };
+    const hiddenAdminSite = createTestSite({ showAdminEntry: false });
+    const homeHtml = await renderHtmlDocument(
+      themeClassic.pages.Home({
+        model: { site: hiddenAdminSite, entries: [], total: 0, page: 1, pageSize: 10 },
+        slots: {},
+        render,
+      }),
+    );
+    expect(homeHtml).not.toContain('href="/admin/"');
+    expect(homeHtml).toContain('data-classic-secret-admin="/admin/"');
+
+    const entryHtml = await renderHtmlDocument(
+      themeClassic.pages.Entry({
+        model: {
+          site: hiddenAdminSite,
+          entry: {
+            id: 1,
+            slug: "toc-post",
+            type: "post",
+            status: "published",
+            pinned: false,
+            listed: true,
+            coverImage: null,
+            publishedAt: "2026-12-15T00:00:00Z",
+            updatedAt: "2026-12-15T00:00:00Z",
+            author: { id: 1, username: "xeu", displayName: "Xeu", avatarUrl: null },
+            tags: [],
+            locale: "en",
+            requestedLocale: "en",
+            isFallbackLocale: false,
+            availableLocales: ["en"],
+            title: "TOC Post",
+            summary: "",
+            aiSummary: null,
+            readingTimeMinutes: 2,
+            contentMd: "## Parent\n### Child",
+            renderedHtml: '<h2 id="parent">Parent</h2><h3 id="child">Child</h3>',
+            toc: [
+              { id: "parent", text: "Parent", depth: 2 },
+              { id: "child", text: "Child", depth: 3 },
+            ],
+            features: { hasCode: false, hasMath: false, hasMermaid: false, hasImages: false },
+            renderVersion: 2,
+            renderMode: "browser-full",
+          },
+          stats: { entryId: 1, pv: 0, uv: 0 },
+          comments: [],
+        },
+        slots: {},
+        render,
+      }),
+    );
+    expect(entryHtml).toContain('class="classic-toc-group"');
+    expect(entryHtml).toContain('href="#child"');
+  });
 });

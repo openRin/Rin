@@ -94,8 +94,14 @@ const PAGE_RENDERERS: { [M in RouteMode]: PageRenderer<M> } = {
       route.theme.pages.TagDetail({ model: route.model, slots, render }),
   },
   moments: {
-    prepare(route) {
-      return route.model.moments.some((m) => m.media.length > 0 || m.renderedHtml.includes("<img"));
+    prepare(route, _slots, _renderIsland, bodyEndNodes) {
+      const hasImages = route.model.moments.some(
+        (m) => m.media.length > 0 || m.renderedHtml.includes("<img"),
+      );
+      if (hasImages) {
+        bodyEndNodes.push(<div hidden data-rin-prose-enhance="" data-has-images="" />);
+      }
+      return hasImages;
     },
     render: (route, slots, render) =>
       route.theme.pages.Moments({ model: route.model, slots, render }),
