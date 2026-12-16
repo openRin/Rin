@@ -4,6 +4,7 @@ import { RinButton, RinCard, RinCheckbox, RinColumn, RinRow } from "@openrin/ui"
 import { computed } from "vue";
 import type { ReviewItem } from "../lib/ai-translate-review.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
+import TextDiffBlock from "./TextDiffBlock.vue";
 
 const props = defineProps<{
   reviewItems: ReviewItem[];
@@ -75,14 +76,12 @@ function setAllReviewBlocks(accepted: boolean) {
             v-model="activeReview.acceptTitle"
             :label="t('adminEditor.titleLabel', { locale: LOCALE_LABELS[activeReview.locale] })"
           />
-          <div class="admin-translate-diff-row">
-            <span class="rin-text" data-size="xs" data-tone="muted">
-              {{ t("adminEditor.translateOriginal") }}: {{ activeReview.existing.title }}
-            </span>
-            <span class="rin-text" data-size="xs">
-              {{ t("adminEditor.translateProposed") }}: {{ activeReview.proposedTitle }}
-            </span>
-          </div>
+          <TextDiffBlock
+            :original-text="activeReview.existing.title"
+            :proposed-text="activeReview.proposedTitle"
+            :original-label="t('adminEditor.translateOriginal')"
+            :proposed-label="t('adminEditor.translateProposed')"
+          />
         </RinColumn>
       </RinCard>
 
@@ -99,14 +98,12 @@ function setAllReviewBlocks(accepted: boolean) {
             v-model="activeReview.acceptSummary"
             :label="t('adminEditor.summaryLabel', { locale: LOCALE_LABELS[activeReview.locale] })"
           />
-          <div class="admin-translate-diff-row">
-            <span class="rin-text" data-size="xs" data-tone="muted">
-              {{ t("adminEditor.translateOriginal") }}: {{ activeReview.existing.summary }}
-            </span>
-            <span class="rin-text" data-size="xs">
-              {{ t("adminEditor.translateProposed") }}: {{ activeReview.proposedSummary }}
-            </span>
-          </div>
+          <TextDiffBlock
+            :original-text="activeReview.existing.summary"
+            :proposed-text="activeReview.proposedSummary"
+            :original-label="t('adminEditor.translateOriginal')"
+            :proposed-label="t('adminEditor.translateProposed')"
+          />
         </RinColumn>
       </RinCard>
 
@@ -124,14 +121,12 @@ function setAllReviewBlocks(accepted: boolean) {
             v-model="activeReview.acceptAiSummary"
             :label="t('adminEditor.aiSummary')"
           />
-          <div class="admin-translate-diff-row">
-            <span class="rin-text" data-size="xs" data-tone="muted">
-              {{ t("adminEditor.translateOriginal") }}: {{ activeReview.existing.aiSummary }}
-            </span>
-            <span class="rin-text" data-size="xs">
-              {{ t("adminEditor.translateProposed") }}: {{ activeReview.proposedAiSummary }}
-            </span>
-          </div>
+          <TextDiffBlock
+            :original-text="activeReview.existing.aiSummary"
+            :proposed-text="activeReview.proposedAiSummary"
+            :original-label="t('adminEditor.translateOriginal')"
+            :proposed-label="t('adminEditor.translateProposed')"
+          />
         </RinColumn>
       </RinCard>
 
@@ -145,14 +140,12 @@ function setAllReviewBlocks(accepted: boolean) {
                 : t('adminEditor.translateBlockAppend')
             "
           />
-          <div class="admin-translate-diff-row">
-            <span v-if="blk.originalText" class="rin-text" data-size="xs" data-tone="muted">
-              {{ t("adminEditor.translateOriginal") }}: {{ blk.originalText }}
-            </span>
-            <span class="rin-text" data-size="xs">
-              {{ t("adminEditor.translateProposed") }}: {{ blk.proposedText }}
-            </span>
-          </div>
+          <TextDiffBlock
+            :original-text="blk.originalText"
+            :proposed-text="blk.proposedText"
+            :original-label="t('adminEditor.translateOriginal')"
+            :proposed-label="t('adminEditor.translateProposed')"
+          />
         </RinColumn>
       </RinCard>
     </div>

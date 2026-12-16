@@ -601,12 +601,109 @@
   }
 }
 
-.admin-translate-diff-row {
+.admin-translate-diff-box {
+  border-radius: var(--rin-radius-sm);
+  border: 1px solid var(--rin-border);
+  overflow: hidden;
+  font-size: 0.75rem;
+  line-height: 1.55;
+  text-align: left;
+}
+
+.admin-diff-line {
   display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.4375rem 0.625rem;
+
+  & + & {
+    border-top: 1px solid var(--rin-border);
+  }
+
+  &[data-kind="removed"] {
+    background: rgba(220, 38, 38, 0.06);
+    color: var(--rin-text-muted);
+
+    .admin-diff-gutter {
+      color: #dc2626;
+    }
+  }
+
+  &[data-kind="added"] {
+    background: rgba(22, 163, 74, 0.07);
+    color: var(--rin-text);
+
+    .admin-diff-gutter {
+      color: #16a34a;
+    }
+  }
+}
+
+.admin-diff-gutter {
+  flex-shrink: 0;
+  width: 0.75rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 700;
+  text-align: center;
+  user-select: none;
+}
+
+.admin-diff-content {
+  min-width: 0;
+  flex: 1;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.admin-diff-tag {
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+.admin-diff-del {
+  background: rgba(220, 38, 38, 0.18);
+  color: #991b1b;
+  text-decoration: line-through;
+  text-decoration-color: rgba(185, 28, 28, 0.65);
+  border-radius: 3px;
+  padding: 0 0.125rem;
+}
+
+.admin-diff-add {
+  background: rgba(22, 163, 74, 0.2);
+  color: #166534;
+  text-decoration: none;
+  border-radius: 3px;
+  padding: 0 0.125rem;
+}
+
+:root.dark {
+  .admin-diff-line[data-kind="removed"] {
+    background: rgba(248, 113, 113, 0.1);
+
+    .admin-diff-gutter {
+      color: #f87171;
+    }
+  }
+
+  .admin-diff-line[data-kind="added"] {
+    background: rgba(74, 222, 128, 0.1);
+
+    .admin-diff-gutter {
+      color: #4ade80;
+    }
+  }
+
+  .admin-diff-del {
+    background: rgba(248, 113, 113, 0.24);
+    color: #fecaca;
+    text-decoration-color: rgba(248, 113, 113, 0.75);
+  }
+
+  .admin-diff-add {
+    background: rgba(74, 222, 128, 0.22);
+    color: #bbf7d0;
+  }
 }
 
 .admin-media-variants-btn {
