@@ -310,6 +310,11 @@ export const en: TranslationDictionary = {
     batchTranslateNothingNeeded: "All selected entries already have the target locales",
     batchTranslateModeQueue: "Queue worker",
     batchTranslateModeAsync: "Async background",
+    batchTranslateModeBrowser: "Browser chunked",
+    batchTranslateQueueHint: "Runs in Cloudflare Queue — safe to leave or close this tab.",
+    batchTranslateBrowserHint:
+      "No Queue bound: runs chunk-by-chunk from your browser to avoid Worker timeouts (keep tab open; each entry saves immediately).",
+    batchTranslateCancelled: "Batch translation cancelled",
     batchTranslateStartedQueue: "Queued {{count}} translation tasks",
     batchTranslateStartedAsync: "Started {{count}} async translation tasks",
     batchTranslateDone: "Translation finished: {{completed}} completed",

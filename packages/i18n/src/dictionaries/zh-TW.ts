@@ -309,6 +309,11 @@ export const zhTW: TranslationDictionary = {
     batchTranslateNothingNeeded: "目前所選範圍已包含全部目標語言，無需翻譯",
     batchTranslateModeQueue: "佇列並行執行",
     batchTranslateModeAsync: "非同步背景執行",
+    batchTranslateModeBrowser: "瀏覽器分批執行",
+    batchTranslateQueueHint: "由 Cloudflare Queue 在背景執行，可隨時離開或關閉頁面。",
+    batchTranslateBrowserHint:
+      "未綁定 Queue，將由瀏覽器逐條分批請求以防逾時（請保持頁面開啟，每完成一篇自動儲存）。",
+    batchTranslateCancelled: "已取消批次翻譯",
     batchTranslateStartedQueue: "已提交 {{count}} 個翻譯任務至背景佇列",
     batchTranslateStartedAsync: "已啟動 {{count}} 個非同步翻譯任務",
     batchTranslateDone: "一鍵翻譯完成：新增 {{completed}} 篇譯文",

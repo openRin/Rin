@@ -12,7 +12,10 @@ import type {
   BatchMediaCompressStatusResponse,
   BatchTranslateEntriesInput,
   BatchTranslateEntriesResponse,
+  BatchTranslateJobStatus,
   BatchTranslateStatusResponse,
+  BatchTranslateStepInput,
+  BatchTranslateStepResponse,
   CleanupUnusedMediaResponse,
   CommentStatus,
   EntryType,
@@ -106,6 +109,18 @@ export const contentApi = {
 
   getBatchTranslateStatus(): Promise<BatchTranslateStatusResponse> {
     return apiRequest<BatchTranslateStatusResponse>("/api/v1/admin/entries/translate-batch/status");
+  },
+
+  runBatchTranslateStep(input: BatchTranslateStepInput): Promise<BatchTranslateStepResponse> {
+    return mutateJson("POST", "/api/v1/admin/entries/translate-batch/step", input, [
+      "/api/v1/admin/entries",
+    ]);
+  },
+
+  cancelBatchTranslate(
+    jobId?: string,
+  ): Promise<{ ok: boolean; job: BatchTranslateJobStatus | null }> {
+    return mutateJson("POST", "/api/v1/admin/entries/translate-batch/cancel", { jobId });
   },
 
   // Media

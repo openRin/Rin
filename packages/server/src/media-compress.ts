@@ -41,14 +41,17 @@ export function toMediaVariantDto(row: TableRow<"media_variants">): MediaVariant
 }
 
 export const ACTIVE_COMPRESS_JOB_STALE_MS = 10 * 60 * 1000;
+export const ACTIVE_COMPRESS_JOB_STALE_MS_ASYNC = 90 * 1000;
 
 export function isBatchMediaCompressJobActive(
   job: BatchMediaCompressJobStatus | null,
   nowMs = Date.now(),
 ): boolean {
   if (job?.status !== "running") return false;
+  const threshold =
+    job.mode === "queue" ? ACTIVE_COMPRESS_JOB_STALE_MS : ACTIVE_COMPRESS_JOB_STALE_MS_ASYNC;
   const updatedMs = Date.parse(job.updatedAt || job.startedAt || "");
-  return Number.isFinite(updatedMs) && nowMs - updatedMs < ACTIVE_COMPRESS_JOB_STALE_MS;
+  return Number.isFinite(updatedMs) && nowMs - updatedMs < threshold;
 }
 
 export async function readBatchMediaCompressJob(
@@ -61,11 +64,21 @@ export async function readBatchMediaCompressJob(
   );
   if (!job || typeof job.id !== "string") return null;
   if (job.status === "running" && !isBatchMediaCompressJobActive(job)) {
-    return {
+    const stalled: BatchMediaCompressJobStatus = {
       ...job,
       status: "failed",
       finishedAt: job.finishedAt ?? job.updatedAt,
+      lastError: job.lastError || "Task interrupted before completion",
     };
+    await db
+      .prepare(
+        "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?) " +
+          "ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
+      )
+      .bind(SETTING_KEYS.MEDIA_COMPRESS_JOB, JSON.stringify(stalled), stalled.updatedAt)
+      .run()
+      .catch(() => {});
+    return stalled;
   }
   return job;
 }

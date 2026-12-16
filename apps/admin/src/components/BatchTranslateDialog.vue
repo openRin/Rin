@@ -83,12 +83,13 @@ async function handleSubmit() {
       type: props.scopedEntry ? undefined : props.entryType,
       targetLocales: selectedLocales.value,
       overwrite: overwrite.value,
+      clientDriven: !props.queueBound,
     });
     if (res.queuedTasks === 0) {
       toast.info(t("adminEntries.batchTranslateNothingNeeded"));
     } else if (res.mode === "queue") {
       toast.success(t("adminEntries.batchTranslateStartedQueue", { count: res.queuedTasks }));
-    } else {
+    } else if (res.mode !== "browser") {
       toast.success(t("adminEntries.batchTranslateStartedAsync", { count: res.queuedTasks }));
     }
     emit("started", res);
@@ -128,10 +129,14 @@ async function handleSubmit() {
           {{
             queueBound
               ? t("adminEntries.batchTranslateModeQueue")
-              : t("adminEntries.batchTranslateModeAsync")
+              : t("adminEntries.batchTranslateModeBrowser")
           }}
         </RinBadge>
       </RinRow>
+
+      <p v-if="!queueBound" class="rin-text" data-size="xs" data-tone="muted" style="line-height: 1.5;">
+        {{ t("adminEntries.batchTranslateBrowserHint") }}
+      </p>
 
       <RinColumn :gap="2">
         <span class="rin-field-label">{{ t("adminEntries.batchTranslateTargetLocales") }}</span>

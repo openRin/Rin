@@ -310,6 +310,12 @@ export const ja: TranslationDictionary = {
     batchTranslateNothingNeeded: "選択された範囲にはすでにすべての対象言語があります",
     batchTranslateModeQueue: "キュー実行",
     batchTranslateModeAsync: "非同期バックグラウンド",
+    batchTranslateModeBrowser: "ブラウザ分割実行",
+    batchTranslateQueueHint:
+      "Cloudflare Queue でバックグラウンド実行されます（タブを閉じても継続）。",
+    batchTranslateBrowserHint:
+      "Queue 未接続のためブラウザから分割実行します（タイムアウト防止のためタブを開いたままにしてください）。",
+    batchTranslateCancelled: "一括翻訳をキャンセルしました",
     batchTranslateStartedQueue: "{{count}} 件の翻訳タスクをキューに送信しました",
     batchTranslateStartedAsync: "{{count}} 件の非同期翻訳タスクを開始しました",
     batchTranslateDone: "一括翻訳が完了しました（{{completed}} 件成功）",

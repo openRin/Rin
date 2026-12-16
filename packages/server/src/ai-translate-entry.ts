@@ -33,6 +33,22 @@ export async function isAiConfigured(db: D1Database, env?: RinEnv): Promise<bool
   return Boolean(aiConfig.apiKey?.trim() && aiConfig.apiUrl?.trim());
 }
 
+export const ACTIVE_TRANSLATE_JOB_STALE_MS_QUEUE = 10 * 60 * 1000;
+export const ACTIVE_TRANSLATE_JOB_STALE_MS_ASYNC = 90 * 1000;
+
+export function isBatchTranslateJobActive(
+  job: BatchTranslateJobStatus | null,
+  nowMs = Date.now(),
+): boolean {
+  if (job?.status !== "running") return false;
+  const threshold =
+    job.mode === "queue"
+      ? ACTIVE_TRANSLATE_JOB_STALE_MS_QUEUE
+      : ACTIVE_TRANSLATE_JOB_STALE_MS_ASYNC;
+  const updatedMs = Date.parse(job.updatedAt || job.startedAt || "");
+  return Number.isFinite(updatedMs) && nowMs - updatedMs < threshold;
+}
+
 export async function readBatchTranslateJob(
   db: D1Database,
 ): Promise<BatchTranslateJobStatus | null> {
@@ -41,7 +57,43 @@ export async function readBatchTranslateJob(
     SETTING_KEYS.AI_TRANSLATE_JOB,
     null,
   );
-  return job && typeof job.id === "string" ? job : null;
+  if (!job || typeof job.id !== "string") return null;
+  if (job.status === "running" && !isBatchTranslateJobActive(job)) {
+    const stalled: BatchTranslateJobStatus = {
+      ...job,
+      status: "failed",
+      finishedAt: job.finishedAt ?? job.updatedAt,
+      lastError: job.lastError || "Task interrupted before completion",
+    };
+    await writeBatchTranslateJob(db, stalled).catch(() => {});
+    return stalled;
+  }
+  return job;
+}
+
+export async function cancelBatchTranslateJob(
+  db: D1Database,
+  jobId?: string,
+): Promise<BatchTranslateJobStatus | null> {
+  const job = await readSetting<BatchTranslateJobStatus | null>(
+    db,
+    SETTING_KEYS.AI_TRANSLATE_JOB,
+    null,
+  );
+  if (!job || typeof job.id !== "string") return null;
+  if (job.status === "running" && (!jobId || job.id === jobId)) {
+    const nowIso = new Date().toISOString();
+    const cancelled: BatchTranslateJobStatus = {
+      ...job,
+      status: "failed",
+      updatedAt: nowIso,
+      finishedAt: nowIso,
+      lastError: "Cancelled by user",
+    };
+    await writeBatchTranslateJob(db, cancelled);
+    return cancelled;
+  }
+  return job;
 }
 
 async function writeBatchTranslateJob(db: D1Database, job: BatchTranslateJobStatus): Promise<void> {

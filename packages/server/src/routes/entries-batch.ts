@@ -1,5 +1,6 @@
 import {
   BatchTranslateEntriesSchema,
+  BatchTranslateStepSchema,
   type I18nSettings,
   type InferOutput,
   PatchTranslationRenderSchema,
@@ -24,6 +25,7 @@ import {
   sanitizeRenderedHtml,
 } from "@openrin/markdown/edge";
 import {
+  cancelBatchTranslateJob,
   readBatchTranslateJob,
   startBatchTranslateJob,
   translateEntryToLocale,
@@ -233,7 +235,8 @@ export function registerEntryBatchRoutes(app: Router<ServerEnv>): void {
         }
       }
 
-      const expectedMode = resolveTaskQueue(c.env) ? "queue" : "async";
+      const queueBound = Boolean(resolveTaskQueue(c.env));
+      const expectedMode = queueBound ? "queue" : input.clientDriven ? "browser" : "async";
       if (tasks.length === 0) {
         return c.json({
           ok: true,
@@ -247,6 +250,21 @@ export function registerEntryBatchRoutes(app: Router<ServerEnv>): void {
 
       const jobId = crypto.randomUUID();
       await startBatchTranslateJob(rawDb, jobId, expectedMode, tasks.length);
+
+      if (expectedMode === "browser") {
+        return c.json(
+          {
+            ok: true,
+            mode: "browser",
+            jobId,
+            queuedTasks: tasks.length,
+            entryCount: distinctEntryIds.size,
+            targetLocales,
+            pendingTasks: tasks,
+          },
+          200,
+        );
+      }
 
       const payloadTasks: BackgroundTaskPayload[] = tasks.map((t) => ({
         type: "ai-translate-entry",
@@ -288,6 +306,63 @@ export function registerEntryBatchRoutes(app: Router<ServerEnv>): void {
       );
     },
   );
+
+  app.post(
+    "/translate-batch/step",
+    validateJson(BatchTranslateStepSchema, "ai.invalidTranslatePayload"),
+    async (c) => {
+      const user = c.get("user")!;
+      const isAny = hasPermission(user.role, "entries:manage:any");
+      const isOwn = hasPermission(user.role, "entries:manage:own");
+      if (!isAny && !isOwn) {
+        throw new AppError("FORBIDDEN", 403, "entries.insufficientPermission");
+      }
+
+      const input = c.req.valid<InferOutput<typeof BatchTranslateStepSchema>>("json");
+      const rawDb = c.get("rawDb");
+      if (!isAny) {
+        const entryRow = await findOne(c.get("db"), "entries", { id: input.entryId });
+        if (!entryRow) {
+          throw new AppError("NOT_FOUND", 404, "entries.notFound");
+        }
+        if (!canManageEntry(user, entryRow.author_id)) {
+          throw new AppError("FORBIDDEN", 403, "entries.notOwner");
+        }
+      }
+
+      const uiLocale = resolveRequestLocaleFromContext(c);
+      const res = await translateEntryToLocale(rawDb, input.entryId, input.targetLocale, {
+        sourceLocale: input.sourceLocale,
+        overwrite: Boolean(input.overwrite),
+        uiLocale,
+        env: c.env,
+        jobId: input.jobId,
+      });
+      const job = await readBatchTranslateJob(rawDb);
+      return c.json({ ok: res.ok, skipped: res.skipped, reason: res.reason, job });
+    },
+  );
+
+  app.post("/translate-batch/cancel", async (c) => {
+    const user = c.get("user")!;
+    if (
+      !hasPermission(user.role, "entries:manage:any") &&
+      !hasPermission(user.role, "entries:manage:own")
+    ) {
+      throw new AppError("FORBIDDEN", 403, "entries.insufficientPermission");
+    }
+    let jobId: string | undefined;
+    try {
+      const body = (await c.req.json()) as { jobId?: unknown };
+      if (typeof body?.jobId === "string" && body.jobId.trim()) {
+        jobId = body.jobId.trim();
+      }
+    } catch {
+      // Optional JSON body
+    }
+    const job = await cancelBatchTranslateJob(c.get("rawDb"), jobId);
+    return c.json({ ok: true, job });
+  });
 
   app.patch(
     "/:id/translations/:locale/render",

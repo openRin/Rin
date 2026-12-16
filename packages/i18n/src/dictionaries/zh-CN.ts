@@ -307,6 +307,11 @@ export const zhCN = {
     batchTranslateNothingNeeded: "当前所选范围已包含全部目标语言，无需翻译",
     batchTranslateModeQueue: "队列并发执行",
     batchTranslateModeAsync: "异步后台执行",
+    batchTranslateModeBrowser: "浏览器分批执行",
+    batchTranslateQueueHint: "由 Cloudflare Queue 在后台执行，可随时离开或关闭页面。",
+    batchTranslateBrowserHint:
+      "未绑定 Queue，将从浏览器逐条分批请求以防超时（请保持页面打开，每完成一篇自动保存）。",
+    batchTranslateCancelled: "已取消批量翻译",
     batchTranslateStartedQueue: "已提交 {{count}} 个翻译任务到后台队列",
     batchTranslateStartedAsync: "已启动 {{count}} 个异步翻译任务",
     batchTranslateDone: "一键翻译完成：新增 {{completed}} 篇译文",

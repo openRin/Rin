@@ -1060,5 +1060,125 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
       noAiEnv,
     );
     expect(failRes.status).toBe(400);
+
+    // 4. Browser-chunked mode (clientDriven: true without Queue) + /step + stale recovery + /cancel
+    const clientBatchRes = await asyncApp.fetch(
+      new Request("http://localhost/v1/admin/entries/translate-batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: asyncCookie },
+        body: JSON.stringify({ targetLocales: ["en"], overwrite: true, clientDriven: true }),
+      }),
+      asyncEnv,
+    );
+    expect(clientBatchRes.status).toBe(200);
+    const clientBatchBody = (await clientBatchRes.json()) as {
+      mode: string;
+      jobId: string;
+      queuedTasks: number;
+      pendingTasks: Array<{
+        entryId: number;
+        sourceLocale: string;
+        targetLocale: string;
+        overwrite: boolean;
+      }>;
+    };
+    expect(clientBatchBody.mode).toBe("browser");
+    expect(clientBatchBody.queuedTasks).toBe(1);
+    expect(clientBatchBody.pendingTasks).toHaveLength(1);
+
+    const stepRes = await asyncApp.fetch(
+      new Request("http://localhost/v1/admin/entries/translate-batch/step", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: asyncCookie },
+        body: JSON.stringify({
+          jobId: clientBatchBody.jobId,
+          ...clientBatchBody.pendingTasks[0]!,
+        }),
+      }),
+      asyncEnv,
+    );
+    expect(stepRes.status).toBe(200);
+    const stepBody = (await stepRes.json()) as {
+      ok: boolean;
+      job: { status: string; completed: number; total: number } | null;
+    };
+    expect(stepBody.ok).toBe(true);
+    expect(stepBody.job?.status).toBe("completed");
+    expect(stepBody.job?.completed).toBe(1);
+
+    // Stale async job (>90s without update) auto-marks as failed on status read
+    const staleIso = new Date(Date.now() - 120_000).toISOString();
+    asyncSqlite
+      .prepare(
+        "INSERT OR REPLACE INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?)",
+      )
+      .run(
+        "ai.translate_job",
+        JSON.stringify({
+          id: "stale-job-1",
+          mode: "async",
+          status: "running",
+          total: 87,
+          completed: 9,
+          failed: 0,
+          skipped: 0,
+          startedAt: staleIso,
+          updatedAt: staleIso,
+          finishedAt: null,
+        }),
+        staleIso,
+      );
+    const staleStatusRes = await asyncApp.fetch(
+      new Request("http://localhost/v1/admin/entries/translate-batch/status", {
+        headers: { Cookie: asyncCookie },
+      }),
+      asyncEnv,
+    );
+    expect(staleStatusRes.status).toBe(200);
+    const staleStatusBody = (await staleStatusRes.json()) as {
+      job: { id: string; status: string; completed: number } | null;
+    };
+    expect(staleStatusBody.job?.id).toBe("stale-job-1");
+    expect(staleStatusBody.job?.status).toBe("failed");
+    expect(staleStatusBody.job?.completed).toBe(9);
+
+    // Active running job can be cancelled explicitly via /cancel
+    const freshIso = new Date().toISOString();
+    asyncSqlite
+      .prepare(
+        "INSERT OR REPLACE INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?)",
+      )
+      .run(
+        "ai.translate_job",
+        JSON.stringify({
+          id: "active-job-1",
+          mode: "browser",
+          status: "running",
+          total: 10,
+          completed: 2,
+          failed: 0,
+          skipped: 0,
+          startedAt: freshIso,
+          updatedAt: freshIso,
+          finishedAt: null,
+        }),
+        freshIso,
+      );
+    const cancelRes = await asyncApp.fetch(
+      new Request("http://localhost/v1/admin/entries/translate-batch/cancel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: asyncCookie },
+        body: JSON.stringify({ jobId: "active-job-1" }),
+      }),
+      asyncEnv,
+    );
+    expect(cancelRes.status).toBe(200);
+    const cancelBody = (await cancelRes.json()) as {
+      ok: boolean;
+      job: { id: string; status: string } | null;
+    };
+    expect(cancelBody.ok).toBe(true);
+    expect(cancelBody.job?.id).toBe("active-job-1");
+    expect(cancelBody.job?.status).toBe("failed");
   });
 });

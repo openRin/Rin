@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import {
   type AdminEntryListItemDTO,
-  type BatchTranslateEntriesResponse,
-  type BatchTranslateJobStatus,
   type EntryType,
   LOCALE_LABELS,
   type SupportedLocale,
@@ -17,6 +15,7 @@ import {
   type RinDropdownMenuItem,
   RinEmptyState,
   RinRow,
+  RinSpinner,
   toast,
 } from "@openrin/ui";
 import { ExternalLink, FilePlus2, Languages, Pencil, RefreshCw, Trash2 } from "lucide-vue-next";
@@ -25,7 +24,6 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 import AdminSkeleton from "../components/AdminSkeleton.vue";
 import BatchTranslateDialog from "../components/BatchTranslateDialog.vue";
 import { useCachedList } from "../composables/useCachedList.ts";
-import { usePolling } from "../composables/usePolling.ts";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import {
@@ -37,6 +35,7 @@ import {
   runBatchRerender,
 } from "../lib/render-version.ts";
 import { toastApiError } from "../lib/ui-utils.ts";
+import { useBatchTranslate } from "../lib/use-batch-translate.ts";
 
 const route = useRoute();
 const router = useRouter();
@@ -47,8 +46,6 @@ const translateDialogOpen = ref(false);
 const scopedTranslateEntry = ref<AdminEntryListItemDTO | null>(null);
 const enabledLocales = ref<SupportedLocale[]>(["zh-CN", "en"]);
 const defaultLocale = ref<SupportedLocale>("zh-CN");
-const queueBound = ref(false);
-const translateJob = ref<BatchTranslateJobStatus | null>(null);
 
 const {
   items,
@@ -63,10 +60,17 @@ const {
   errorMessage: () => t("adminEntries.loadFailed"),
 });
 
-const { start: startTranslatePoll, stop: stopTranslatePoll } = usePolling(
-  pollTranslateStatus,
-  3000,
-);
+const {
+  queueBound,
+  translateJob,
+  isTranslating,
+  cancelling: cancellingTranslate,
+  translateDoneCount,
+  translatePercent,
+  applyStatus: applyTranslateStatus,
+  handleBatchTranslateStarted,
+  cancelTranslation,
+} = useBatchTranslate({ onComplete: loadEntries });
 
 function statusLabel(status: string): string {
   switch (status) {
@@ -185,40 +189,9 @@ async function loadTranslateMeta() {
     ]);
     enabledLocales.value = bootstrap.site.i18n.enabledLocales;
     defaultLocale.value = bootstrap.site.i18n.defaultLocale;
-    queueBound.value = statusRes.queueBound;
-    translateJob.value = statusRes.job;
-    if (statusRes.job?.status === "running") {
-      startTranslatePoll();
-    }
+    applyTranslateStatus(statusRes);
   } catch {
     // Ignore optional status bootstrap errors
-  }
-}
-
-async function pollTranslateStatus() {
-  try {
-    const res = await apiClient.getBatchTranslateStatus();
-    queueBound.value = res.queueBound;
-    const prevStatus = translateJob.value?.status;
-    translateJob.value = res.job;
-    if (res.job && res.job.status !== "running") {
-      stopTranslatePoll();
-      if (prevStatus === "running") {
-        await loadEntries();
-        if (res.job.failed > 0) {
-          toast.error(
-            t("adminEntries.batchTranslateDoneWithErrors", {
-              completed: res.job.completed,
-              failed: res.job.failed,
-            }),
-          );
-        } else {
-          toast.success(t("adminEntries.batchTranslateDone", { completed: res.job.completed }));
-        }
-      }
-    }
-  } catch {
-    stopTranslatePoll();
   }
 }
 
@@ -226,31 +199,6 @@ function openTranslateDialog(entry: AdminEntryListItemDTO | null = null) {
   scopedTranslateEntry.value = entry;
   translateDialogOpen.value = true;
 }
-
-function handleBatchTranslateStarted(res: BatchTranslateEntriesResponse) {
-  if (res.queuedTasks > 0) {
-    translateJob.value = {
-      id: res.jobId,
-      mode: res.mode,
-      status: "running",
-      total: res.queuedTasks,
-      completed: 0,
-      failed: 0,
-      skipped: 0,
-      startedAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      finishedAt: null,
-    };
-    startTranslatePoll();
-    void pollTranslateStatus();
-  }
-}
-
-const isTranslating = computed(() => translateJob.value?.status === "running");
-const translateDoneCount = computed(() => {
-  const j = translateJob.value;
-  return j ? j.completed + j.skipped + j.failed : 0;
-});
 
 async function handleBatchRerender() {
   await runBatchRerender(t, { onComplete: loadEntries });
@@ -312,6 +260,50 @@ onMounted(() => {
         </RinButton>
       </RouterLink>
     </RinRow>
+
+    <RinCard v-if="isTranslating" variant="elevated" padding="sm">
+      <RinColumn :gap="2">
+        <RinRow align="center" justify="between" :gap="2" wrap>
+          <RinRow align="center" :gap="2">
+            <RinSpinner size="sm" />
+            <span class="rin-text" data-size="xs" data-weight="medium">
+              {{
+                t("adminEntries.batchTranslating", {
+                  done: translateDoneCount,
+                  total: translateJob?.total ?? 0,
+                })
+              }}
+            </span>
+            <RinBadge :tone="translateJob?.mode === 'queue' ? 'success' : 'muted'">
+              {{
+                translateJob?.mode === "queue"
+                  ? t("adminEntries.batchTranslateModeQueue")
+                  : t("adminEntries.batchTranslateModeBrowser")
+              }}
+            </RinBadge>
+          </RinRow>
+          <RinButton
+            type="button"
+            variant="secondary"
+            size="sm"
+            :disabled="cancellingTranslate"
+            @click="cancelTranslation"
+          >
+            {{ t("common.cancel") }}
+          </RinButton>
+        </RinRow>
+        <div class="admin-render-progress-track">
+          <div class="admin-render-progress-bar" :style="{ width: `${translatePercent}%` }" />
+        </div>
+        <p class="rin-text" data-size="xs" data-tone="muted">
+          {{
+            translateJob?.mode === "queue"
+              ? t("adminEntries.batchTranslateQueueHint")
+              : t("adminEntries.batchTranslateBrowserHint")
+          }}
+        </p>
+      </RinColumn>
+    </RinCard>
 
     <AdminSkeleton v-if="loading && !hasLoaded" variant="list" />
     <RinEmptyState

@@ -308,9 +308,34 @@ export const BatchTranslateEntriesSchema = v.object({
   type: v.optional(v.picklist(["post", "page"])),
   targetLocales: v.optional(v.pipe(v.array(SupportedLocaleSchema), v.minLength(1))),
   overwrite: v.optional(v.boolean(), false),
+  clientDriven: v.optional(v.boolean(), false),
 });
 
-export type BatchTranslateMode = "queue" | "async";
+export type BatchTranslateMode = "queue" | "async" | "browser";
+
+export interface BatchTranslateTaskDTO {
+  entryId: number;
+  sourceLocale: SupportedLocale;
+  targetLocale: SupportedLocale;
+  overwrite: boolean;
+}
+
+export const BatchTranslateStepSchema = v.object({
+  jobId: v.pipe(v.string(), v.trim(), v.minLength(1)),
+  entryId: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  sourceLocale: SupportedLocaleSchema,
+  targetLocale: SupportedLocaleSchema,
+  overwrite: v.optional(v.boolean(), false),
+});
+
+export type BatchTranslateStepInput = v.InferInput<typeof BatchTranslateStepSchema>;
+
+export interface BatchTranslateStepResponse {
+  ok: boolean;
+  skipped?: boolean;
+  reason?: string;
+  job: BatchTranslateJobStatus | null;
+}
 
 export interface BatchTranslateJobStatus {
   id: string;
@@ -333,6 +358,7 @@ export interface BatchTranslateEntriesResponse {
   queuedTasks: number;
   entryCount: number;
   targetLocales: SupportedLocale[];
+  pendingTasks?: BatchTranslateTaskDTO[];
 }
 
 export interface BatchTranslateStatusResponse {
