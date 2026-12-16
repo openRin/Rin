@@ -15,7 +15,7 @@ import { resolveImagesBinding, resolveR2Bucket } from "./cf-bindings.ts";
 import type { RinEnv } from "./env.ts";
 import { isGenericBinaryMime, sniffImageMimeFromBytes } from "./image-mime.ts";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "./settings-store.ts";
-import { fetchS3Object, putStorageObject } from "./storage.ts";
+import { deleteStorageObject, fetchS3Object, putStorageObject } from "./storage.ts";
 
 export interface IncomingMediaVariant {
   preset: MediaVariantPreset;
@@ -40,6 +40,17 @@ export function toMediaVariantDto(row: TableRow<"media_variants">): MediaVariant
   };
 }
 
+export const ACTIVE_COMPRESS_JOB_STALE_MS = 10 * 60 * 1000;
+
+export function isBatchMediaCompressJobActive(
+  job: BatchMediaCompressJobStatus | null,
+  nowMs = Date.now(),
+): boolean {
+  if (job?.status !== "running") return false;
+  const updatedMs = Date.parse(job.updatedAt || job.startedAt || "");
+  return Number.isFinite(updatedMs) && nowMs - updatedMs < ACTIVE_COMPRESS_JOB_STALE_MS;
+}
+
 export async function readBatchMediaCompressJob(
   db: D1Database,
 ): Promise<BatchMediaCompressJobStatus | null> {
@@ -48,7 +59,15 @@ export async function readBatchMediaCompressJob(
     SETTING_KEYS.MEDIA_COMPRESS_JOB,
     null,
   );
-  return job && typeof job.id === "string" ? job : null;
+  if (!job || typeof job.id !== "string") return null;
+  if (job.status === "running" && !isBatchMediaCompressJobActive(job)) {
+    return {
+      ...job,
+      status: "failed",
+      finishedAt: job.finishedAt ?? job.updatedAt,
+    };
+  }
+  return job;
 }
 
 export async function startBatchMediaCompressJob(
@@ -156,6 +175,38 @@ export async function storeMediaVariants(
     return [];
   }
 
+  const needsS3Lookup = incomingVariants.length > 0 && opts?.s3Cfg === undefined;
+  let resolvedS3Cfg: StoredStorageConfig | null = opts?.s3Cfg ?? null;
+  if (needsS3Lookup) {
+    const [assetRes, s3Res] = await db.batch([
+      db.prepare("SELECT id FROM media_assets WHERE id = ? LIMIT 1").bind(asset.id),
+      db
+        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+        .bind(SETTING_KEYS.STORAGE_S3),
+    ]);
+    if (!assetRes?.results?.[0]) {
+      return [];
+    }
+    const rawS3 = (s3Res?.results?.[0] as { value_json?: string } | undefined)?.value_json;
+    if (rawS3) {
+      try {
+        resolvedS3Cfg = JSON.parse(rawS3) as StoredStorageConfig | null;
+      } catch {
+        resolvedS3Cfg = DEFAULT_STORAGE_S3;
+      }
+    } else {
+      resolvedS3Cfg = DEFAULT_STORAGE_S3;
+    }
+  } else {
+    const assetRow = await db
+      .prepare("SELECT id FROM media_assets WHERE id = ? LIMIT 1")
+      .bind(asset.id)
+      .first<{ id: number }>();
+    if (!assetRow) {
+      return [];
+    }
+  }
+
   const nowIso = new Date().toISOString();
   let uploadedRows: Array<{
     preset: MediaVariantPreset;
@@ -165,18 +216,21 @@ export async function storeMediaVariants(
     url: string;
     mimeType: string;
     sizeBytes: number;
+    backend: "r2" | "s3";
   }> = [];
 
   if (incomingVariants.length > 0) {
-    const s3Cfg =
-      opts?.s3Cfg ??
-      (await readSetting<StoredStorageConfig>(db, SETTING_KEYS.STORAGE_S3, DEFAULT_STORAGE_S3));
-
     uploadedRows = await Promise.all(
       incomingVariants.map(async (variant) => {
         const mimeType = variant.mimeType || "image/webp";
         const variantKey = buildVariantStorageKey(asset.key, variant.preset);
-        const { url } = await putStorageObject(env, s3Cfg, variantKey, variant.bytes, mimeType);
+        const { url, backend } = await putStorageObject(
+          env,
+          resolvedS3Cfg,
+          variantKey,
+          variant.bytes,
+          mimeType,
+        );
 
         return {
           preset: variant.preset,
@@ -186,6 +240,7 @@ export async function storeMediaVariants(
           url,
           mimeType,
           sizeBytes: variant.bytes.byteLength,
+          backend,
         };
       }),
     );
@@ -234,7 +289,21 @@ export async function storeMediaVariants(
     stmts.push(prepareCacheEpochBumpStatement(db, nowIso));
   }
 
-  const results = await db.batch(stmts);
+  let results: D1Result<unknown>[];
+  try {
+    results = await db.batch(stmts);
+  } catch (err) {
+    if (uploadedRows.length > 0) {
+      await Promise.all(
+        uploadedRows.map((row) => deleteStorageObject(env, resolvedS3Cfg, row.key, row.backend)),
+      );
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes("FOREIGN KEY constraint failed")) {
+      return [];
+    }
+    throw err;
+  }
   const dtos: MediaVariantDTO[] = [];
   for (let i = 0; i < uploadedRows.length; i += 1) {
     const row = results[i]?.results?.[0] as TableRow<"media_variants"> | undefined;
@@ -428,12 +497,18 @@ export async function compressAssetWithImagesBinding(
     }
 
     if (incoming.length > 0 || (origWidth > 0 && origHeight > 0) || detectedMimeType) {
-      await storeMediaVariants(env, db, asset, incoming, {
+      const stored = await storeMediaVariants(env, db, asset, incoming, {
         s3Cfg,
         sourceWidth: origWidth > 0 ? origWidth : undefined,
         sourceHeight: origHeight > 0 ? origHeight : undefined,
         detectedMimeType,
       });
+      if (incoming.length > 0 && stored.length === 0) {
+        if (opts?.jobId) {
+          await recordCompressOutcome(db, opts.jobId, "skipped");
+        }
+        return { ok: true, skipped: true, generatedVariants: 0, savedBytes: 0 };
+      }
     }
 
     if (opts?.jobId) {

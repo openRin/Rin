@@ -42,6 +42,7 @@ import MediaVariantsDialog from "../components/MediaVariantsDialog.vue";
 import { useCachedList } from "../composables/useCachedList.ts";
 import { usePolling } from "../composables/usePolling.ts";
 import { apiClient } from "../lib/api-client.ts";
+import { ApiClientError } from "../lib/api/http.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { compressUrlToVariants } from "../lib/image-compressor.ts";
 import { isModuleEnabled } from "../lib/modules.ts";
@@ -295,8 +296,10 @@ async function compressAssetsInBrowser(targetIds: number[]): Promise<{
             }
           }
         }
-      } catch {
-        failedCount += 1;
+      } catch (err) {
+        if (!(err instanceof ApiClientError && err.status === 404)) {
+          failedCount += 1;
+        }
       } finally {
         compressDone.value += 1;
       }
@@ -309,7 +312,7 @@ async function compressAssetsInBrowser(targetIds: number[]): Promise<{
 }
 
 async function runBatchCompress(overwrite = false, scopedIds?: number[]) {
-  if (compressing.value) return;
+  if (compressing.value || cleaning.value) return;
   compressing.value = true;
   compressDone.value = 0;
   compressTotal.value = 0;
@@ -399,6 +402,7 @@ async function confirmDelete(asset: MediaAssetDTO) {
 }
 
 async function confirmCleanupUnused() {
+  if (cleaning.value || compressing.value) return;
   const count = unusedAssets.value.length;
   if (count === 0) {
     toast.info(t("adminMedia.cleanupNone"));
@@ -430,6 +434,9 @@ async function confirmCleanupUnused() {
       toast.info(t("adminMedia.cleanupNone"));
     }
   } catch (err) {
+    if (err instanceof ApiClientError && err.status === 409) {
+      void checkRunningCompressJob();
+    }
     toastApiError(err, t("common.error"));
   } finally {
     cleaning.value = false;
@@ -441,7 +448,7 @@ const toolbarMenuItems = computed<RinDropdownMenuItem[]>(() => [
     id: "recompress-all",
     label: t("adminMedia.recompressAll"),
     icon: Layers,
-    disabled: compressing.value || assets.value.length === 0,
+    disabled: compressing.value || cleaning.value || assets.value.length === 0,
     onSelect: () => {
       void runBatchCompress(true);
     },
@@ -451,7 +458,7 @@ const toolbarMenuItems = computed<RinDropdownMenuItem[]>(() => [
     label: t("adminMedia.cleanupUnused", { count: unusedAssets.value.length }),
     icon: Trash2,
     tone: "danger",
-    disabled: cleaning.value || unusedAssets.value.length === 0,
+    disabled: cleaning.value || compressing.value || unusedAssets.value.length === 0,
     onSelect: () => {
       void confirmCleanupUnused();
     },
@@ -465,7 +472,7 @@ function getMediaMenuItems(asset: MediaAssetDTO): RinDropdownMenuItem[] {
       id: "compress",
       label: t("adminMedia.recompressOne"),
       icon: Layers,
-      disabled: compressing.value,
+      disabled: compressing.value || cleaning.value,
       onSelect: () => {
         void runBatchCompress(true, [asset.id]);
       },
@@ -485,6 +492,7 @@ function getMediaMenuItems(asset: MediaAssetDTO): RinDropdownMenuItem[] {
       label: t("common.delete"),
       icon: Trash2,
       tone: "danger",
+      disabled: cleaning.value || compressing.value,
       onSelect: () => {
         void confirmDelete(asset);
       },
@@ -541,7 +549,7 @@ function getMediaMenuItems(asset: MediaAssetDTO): RinDropdownMenuItem[] {
         <RinButton
           variant="secondary"
           size="sm"
-          :disabled="compressing || pendingCompressCount === 0"
+          :disabled="compressing || cleaning || pendingCompressCount === 0"
           @click="runBatchCompress(false)"
         >
           <Layers :size="14" />
@@ -628,7 +636,7 @@ function getMediaMenuItems(asset: MediaAssetDTO): RinDropdownMenuItem[] {
     <MediaVariantsDialog
       v-model:open="variantsDialogOpen"
       :asset="activeVariantsAsset"
-      :compressing="compressing"
+      :compressing="compressing || cleaning"
       @recompress="runBatchCompress(true, [$event.id])"
     />
   </RinColumn>

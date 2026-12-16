@@ -94,6 +94,7 @@ export const ZH_TW_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "media.notFound": "媒體資源不存在",
   "media.cannotDeleteOther": "不能刪除其他使用者的媒體資源",
   "media.invalidCompressPayload": "批次產生縮圖請求參數無效",
+  "media.compressInProgress": "縮圖產生任務正在進行中，請等待完成後再操作",
 
   "settings.invalidCorsOrigin": "無效的 CORS 來源：{{origin}}",
   "settings.invalidPayload": "站點設定參數無效",

@@ -274,6 +274,30 @@ export async function putStorageObject(
   return { url: uploaded.publicUrl, backend: "s3" };
 }
 
+export async function deleteStorageObject(
+  env: RinEnv,
+  s3Cfg: StoredStorageConfig | null | undefined,
+  key: string,
+  backend?: string,
+): Promise<void> {
+  if (!backend || backend === "r2") {
+    const r2 = resolveR2Bucket(env);
+    if (r2) {
+      await r2.bucket.delete(key).catch(() => {});
+      return;
+    }
+  }
+  if (
+    (!backend || backend === "s3") &&
+    s3Cfg?.s3Endpoint &&
+    s3Cfg?.s3Bucket &&
+    s3Cfg?.s3AccessKeyId &&
+    s3Cfg?.s3SecretAccessKey
+  ) {
+    await signAndFetchS3(s3Cfg, "DELETE", key).catch(() => {});
+  }
+}
+
 export async function readResponseBytesLimited(
   res: Response,
   maxBytes = MAX_STORAGE_READ_BYTES,

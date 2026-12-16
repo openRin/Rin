@@ -762,4 +762,253 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
     expect(r2.store.has(themeAsset.key)).toBe(true);
     expect(r2.store.has(unusedAsset.key)).toBe(false);
   });
+
+  test("cleanup-unused rejects concurrent active compress job with 409 and proceeds when job is stale or completed", async () => {
+    const { req, token, sqlite, r2 } = await setupEnv();
+
+    const upload = async (name: string) => {
+      const form = new FormData();
+      form.append(
+        "file",
+        new File([new Uint8Array([137, 80, 78, 71, 1, 2, 3])], name, { type: "image/png" }),
+      );
+      const res = await req("/v1/admin/media/upload", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: form,
+      });
+      expect(res.status).toBe(201);
+      return ((await res.json()) as { item: MediaAssetDTO }).item;
+    };
+
+    const unusedAsset = await upload("unused-conflict.png");
+
+    const nowIso = new Date().toISOString();
+    sqlite
+      .prepare(
+        "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES ('media.compress_job', ?, 0, ?) " +
+          "ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
+      )
+      .run(
+        JSON.stringify({
+          id: "job-active",
+          mode: "async",
+          status: "running",
+          total: 2,
+          completed: 0,
+          skipped: 0,
+          failed: 0,
+          generatedVariants: 0,
+          savedBytes: 0,
+          startedAt: nowIso,
+          updatedAt: nowIso,
+          finishedAt: null,
+        }),
+        nowIso,
+      );
+
+    const conflictRes = await req("/v1/admin/media/cleanup-unused", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(conflictRes.status).toBe(409);
+    const conflictJson = (await conflictRes.json()) as {
+      error: { code: string; messageKey?: string };
+    };
+    expect(conflictJson.error.code).toBe("CONFLICT");
+    expect(conflictJson.error.messageKey).toBe("media.compressInProgress");
+    expect(r2.store.has(unusedAsset.key)).toBe(true);
+
+    // Stale (>10 minutes) running job no longer blocks cleanup-unused
+    const staleIso = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+    sqlite
+      .prepare(
+        "UPDATE site_settings SET value_json = ?, updated_at = ? WHERE key = 'media.compress_job'",
+      )
+      .run(
+        JSON.stringify({
+          id: "job-stale",
+          mode: "async",
+          status: "running",
+          total: 2,
+          completed: 0,
+          skipped: 0,
+          failed: 0,
+          generatedVariants: 0,
+          savedBytes: 0,
+          startedAt: staleIso,
+          updatedAt: staleIso,
+          finishedAt: null,
+        }),
+        staleIso,
+      );
+
+    const staleCleanupRes = await req("/v1/admin/media/cleanup-unused", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(staleCleanupRes.status).toBe(200);
+    const staleCleanup = (await staleCleanupRes.json()) as { deletedIds: number[] };
+    expect(staleCleanup.deletedIds).toEqual([unusedAsset.id]);
+    expect(r2.store.has(unusedAsset.key)).toBe(false);
+
+    // Completed job also allows cleanup-unused
+    const unused2 = await upload("unused-after-complete.png");
+    sqlite
+      .prepare(
+        "UPDATE site_settings SET value_json = ?, updated_at = ? WHERE key = 'media.compress_job'",
+      )
+      .run(
+        JSON.stringify({
+          id: "job-done",
+          mode: "async",
+          status: "completed",
+          total: 1,
+          completed: 1,
+          skipped: 0,
+          failed: 0,
+          generatedVariants: 1,
+          savedBytes: 10,
+          startedAt: nowIso,
+          updatedAt: nowIso,
+          finishedAt: nowIso,
+        }),
+        nowIso,
+      );
+
+    const doneCleanupRes = await req("/v1/admin/media/cleanup-unused", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(doneCleanupRes.status).toBe(200);
+    const doneCleanup = (await doneCleanupRes.json()) as { deletedIds: number[] };
+    expect(doneCleanup.deletedIds).toEqual([unused2.id]);
+  });
+
+  test("storeMediaVariants skips missing assets and cleans up R2 blobs if parent asset is deleted mid-upload", async () => {
+    const { req, token, sqlite, r2, env } = await setupEnv();
+    const { storeMediaVariants } = await import("../media-compress.ts");
+    const db = createSqliteD1Mock(sqlite);
+
+    // 1. Missing asset skips R2 upload completely
+    const missingResult = await storeMediaVariants(
+      env,
+      db,
+      { id: 999999, key: "uploads/missing.png", storage_backend: "r2" },
+      [
+        {
+          preset: "sm",
+          width: 320,
+          height: 180,
+          bytes: new Uint8Array([1, 2, 3, 4]),
+          mimeType: "image/webp",
+        },
+      ],
+    );
+    expect(missingResult).toEqual([]);
+    expect(r2.store.size).toBe(0);
+
+    // 2. Asset deleted mid-upload (during R2 put) triggers FK failure -> cleans up freshly uploaded R2 variant
+    const form = new FormData();
+    form.append(
+      "file",
+      new File([new Uint8Array([137, 80, 78, 71, 1, 2, 3])], "race.png", { type: "image/png" }),
+    );
+    const uploadRes = await req("/v1/admin/media/upload", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: form,
+    });
+    expect(uploadRes.status).toBe(201);
+    const asset = ((await uploadRes.json()) as { item: MediaAssetDTO }).item;
+
+    const r2PutSpy = r2.bucket.put.bind(r2.bucket);
+    const raceEnv: RinEnv = {
+      ...env,
+      MEDIA_BUCKET: {
+        ...r2.bucket,
+        async put(
+          key: string,
+          value: ArrayBuffer | Uint8Array | string,
+          opts?: { httpMetadata?: { contentType?: string } },
+        ) {
+          const putRes = await r2PutSpy(key, value, opts);
+          sqlite.prepare("DELETE FROM media_assets WHERE id = ?").run(asset.id);
+          return putRes;
+        },
+      } as unknown as R2Bucket,
+    };
+
+    const raceResult = await storeMediaVariants(
+      raceEnv,
+      db,
+      { id: asset.id, key: asset.key, storage_backend: "r2" },
+      [
+        {
+          preset: "sm",
+          width: 320,
+          height: 180,
+          bytes: new Uint8Array([1, 2, 3, 4]),
+          mimeType: "image/webp",
+        },
+      ],
+    );
+    expect(raceResult).toEqual([]);
+    const remainingKeys = [...r2.store.keys()].filter(
+      (k) => k.includes(asset.key.replace(/^uploads\//, "")) || k.includes("_variants/"),
+    );
+    expect(remainingKeys).toEqual([asset.key]);
+  });
+
+  test("compressAssetWithImagesBinding skips cleanly without orphan R2 variants when asset is deleted during transform", async () => {
+    const { req, token, sqlite, r2, env } = await setupEnv();
+    const { compressAssetWithImagesBinding } = await import("../media-compress.ts");
+    const db = createSqliteD1Mock(sqlite);
+
+    const form = new FormData();
+    form.append(
+      "file",
+      new File([new Uint8Array(2048).fill(7)], "transform-race.png", { type: "image/png" }),
+    );
+    const uploadRes = await req("/v1/admin/media/upload", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: form,
+    });
+    expect(uploadRes.status).toBe(201);
+    const asset = ((await uploadRes.json()) as { item: MediaAssetDTO }).item;
+    sqlite.prepare("UPDATE media_assets SET width = 1200, height = 800 WHERE id = ?").run(asset.id);
+
+    const raceImages = {
+      input() {
+        return {
+          transform() {
+            return {
+              async output() {
+                sqlite.prepare("DELETE FROM media_assets WHERE id = ?").run(asset.id);
+                const smallBytes = new Uint8Array(128).fill(9);
+                return {
+                  contentType: () => "image/webp",
+                  image: () => new Blob([smallBytes]).stream(),
+                };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as ImagesBinding;
+
+    const result = await compressAssetWithImagesBinding(
+      { ...env, IMAGES: raceImages },
+      db,
+      asset.id,
+    );
+    expect(result).toEqual({
+      ok: true,
+      skipped: true,
+      generatedVariants: 0,
+      savedBytes: 0,
+    });
+    expect([...r2.store.keys()].filter((k) => k.startsWith("_variants/"))).toEqual([]);
+  });
 });

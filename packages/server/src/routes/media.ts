@@ -17,6 +17,7 @@ import { isGenericBinaryMime } from "../image-mime.ts";
 import {
   compressAssetWithImagesBinding,
   type IncomingMediaVariant,
+  isBatchMediaCompressJobActive,
   readBatchMediaCompressJob,
   startBatchMediaCompressJob,
   storeMediaVariants,
@@ -27,7 +28,7 @@ import { requirePermission } from "../middleware/auth.ts";
 import { Router } from "../router.ts";
 import { type BackgroundTaskPayload, enqueueOrRunTaskBatch } from "../runtime.ts";
 import type { StoredStorageConfig } from "../settings-store.ts";
-import { resolveR2Bucket, signAndFetchS3 } from "../storage.ts";
+import { deleteStorageObject } from "../storage.ts";
 import { parseIdParam } from "../utils.ts";
 
 function parsePositiveDim(val: unknown): number | undefined {
@@ -95,6 +96,11 @@ export function createMediaRoutes() {
     const user = c.get("user")!;
     const rawDb = c.get("rawDb");
 
+    const activeJob = await readBatchMediaCompressJob(rawDb);
+    if (isBatchMediaCompressJobActive(activeJob)) {
+      throw new AppError("CONFLICT", 409, "media.compressInProgress");
+    }
+
     const { items, s3Cfg } = await listMediaWithReferenceCountsAndS3(
       rawDb,
       isAdmin(user.role) ? { limit: 5000 } : { uploaderId: user.id, limit: 5000 },
@@ -110,16 +116,10 @@ export function createMediaRoutes() {
       return c.json(emptyPayload);
     }
 
-    const r2 = resolveR2Bucket(c.env);
-
     for (const asset of unused) {
       const keysToDelete = [asset.key, ...(asset.variants?.map((v) => v.key) ?? [])];
       for (const storageKey of keysToDelete) {
-        if (asset.storageBackend === "r2" && r2) {
-          await r2.bucket.delete(storageKey).catch(() => {});
-        } else if (asset.storageBackend === "s3" && s3Cfg?.s3Endpoint && s3Cfg.s3SecretAccessKey) {
-          await signAndFetchS3(s3Cfg, "DELETE", storageKey).catch(() => {});
-        }
+        await deleteStorageObject(c.env, s3Cfg, storageKey, asset.storageBackend);
       }
     }
 
@@ -291,6 +291,11 @@ export function createMediaRoutes() {
         return c.json(browserPayload);
       }
 
+      const activeJob = await readBatchMediaCompressJob(rawDb);
+      if (isBatchMediaCompressJobActive(activeJob)) {
+        throw new AppError("CONFLICT", 409, "media.compressInProgress");
+      }
+
       if (pendingIds.length === 0) {
         const emptyPayload: BatchMediaCompressResponse = {
           ok: true,
@@ -360,7 +365,6 @@ export function createMediaRoutes() {
       variantKeys = [];
     }
 
-    const r2 = resolveR2Bucket(c.env);
     let s3Cfg: StoredStorageConfig | null = null;
     if (asset.storage_backend === "s3") {
       const rawS3 = (lookupBatch[1]?.results?.[0] as { value_json?: string } | undefined)
@@ -375,11 +379,7 @@ export function createMediaRoutes() {
     }
 
     for (const storageKey of [asset.key, ...variantKeys]) {
-      if (asset.storage_backend === "r2" && r2) {
-        await r2.bucket.delete(storageKey).catch(() => {});
-      } else if (asset.storage_backend === "s3" && s3Cfg?.s3Endpoint && s3Cfg.s3SecretAccessKey) {
-        await signAndFetchS3(s3Cfg, "DELETE", storageKey).catch(() => {});
-      }
+      await deleteStorageObject(c.env, s3Cfg, storageKey, asset.storage_backend);
     }
 
     await deleteRow(db, "media_assets", { id });

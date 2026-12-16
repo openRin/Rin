@@ -96,6 +96,7 @@ export const JA_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "media.notFound": "メディアアセットが見つかりません",
   "media.cannotDeleteOther": "他のユーザーのメディアアセットは削除できません",
   "media.invalidCompressPayload": "サムネイル一括生成のリクエストパラメータが無効です",
+  "media.compressInProgress": "サムネイル生成タスクが実行中です。完了してから再度お試しください",
 
   "settings.invalidCorsOrigin": "無効な CORS オリジン：{{origin}}",
   "settings.invalidPayload": "サイト設定の入力が無効です",

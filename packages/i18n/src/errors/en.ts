@@ -94,6 +94,8 @@ export const EN_SERVER_ERRORS = {
   "media.notFound": "Media asset not found",
   "media.cannotDeleteOther": "Cannot delete another user's media asset",
   "media.invalidCompressPayload": "Invalid batch thumbnail generation payload",
+  "media.compressInProgress":
+    "Thumbnail generation is currently in progress. Please wait for it to finish.",
 
   "settings.invalidCorsOrigin": "Invalid CORS origin: {{origin}}",
   "settings.invalidPayload": "Invalid settings payload",
