@@ -1,3 +1,4 @@
+import type { MirrorSyncJobDTO } from "@openrin/contracts";
 import { fetchSiteContextFast } from "@openrin/core/fast-reader";
 import { buildLocalizedPath } from "@openrin/i18n";
 import { type RinEnv, resolveMirrorBucket } from "@openrin/server";
@@ -5,6 +6,7 @@ import { handleMetaRequest } from "../handlers/meta.ts";
 import { handleSsrRequest } from "../ssr/render-page.tsx";
 
 const MANIFEST_KEY = "_rin_mirror_manifest.json";
+const PROGRESS_KEY = "_rin_mirror_progress.json";
 const EXACT_FILE_RE =
   /^(?:robots\.txt|sitemap\.xml|rss\.xml|atom\.xml|feed\.json|[a-z]{2}(?:-[a-z]{2})?\/(?:rss\.xml|atom\.xml|feed\.json))$/i;
 const FEED_OR_META_PATH_RE =
@@ -186,6 +188,31 @@ async function writeMirrorManifest(bucket: R2Bucket, manifest: MirrorManifest): 
   });
 }
 
+export function createInitialMirrorJob(): MirrorSyncJobDTO {
+  const now = new Date().toISOString();
+  return {
+    status: "running",
+    total: 0,
+    completed: 0,
+    written: 0,
+    deleted: 0,
+    purged: 0,
+    startedAt: now,
+    updatedAt: now,
+    finishedAt: null,
+    durationMs: null,
+  };
+}
+
+export async function writeMirrorSyncProgress(
+  bucket: R2Bucket,
+  job: MirrorSyncJobDTO,
+): Promise<void> {
+  await bucket.put(PROGRESS_KEY, JSON.stringify(job), {
+    httpMetadata: { contentType: "application/json", cacheControl: "no-store" },
+  });
+}
+
 function buildCorePaths(
   locales: readonly string[],
   defaultLocale: string,
@@ -220,7 +247,11 @@ function entryToLocalizedPaths(
   return locales.map((loc) => buildLocalizedPath(base, loc as never, defaultLocale as never));
 }
 
-export async function syncMirrorFull(env: RinEnv, origin: string): Promise<MirrorSyncResult> {
+export async function syncMirrorFull(
+  env: RinEnv,
+  origin: string,
+  options?: { trackProgress?: boolean; startedAt?: string },
+): Promise<MirrorSyncResult> {
   const t0 = performance.now();
   const mirror = resolveMirrorBucket(env);
   if (!mirror) {
@@ -234,55 +265,129 @@ export async function syncMirrorFull(env: RinEnv, origin: string): Promise<Mirro
       skipped: true,
     };
   }
-  const prev = await readMirrorManifest(mirror.bucket);
-  const site = await fetchSiteContextFast(env.DB);
-  const [entriesRes, tagsRes] = await env.DB.batch([
-    env.DB.prepare(`SELECT id, slug, type, listed FROM entries WHERE ${PUBLISHED_SQL}`),
-    env.DB.prepare(
-      `SELECT DISTINCT t.slug FROM tags t INNER JOIN entry_tags et ON et.tag_id = t.id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL}`,
-    ),
-  ]);
-  const entries = (entriesRes?.results ?? []) as PublishedEntryRow[];
-  const listedPosts = entries.filter((e) => e.type === "post" && Boolean(e.listed)).length;
-  const { enabledLocales, defaultLocale } = site.i18n;
-  const paths = new Set(
-    buildCorePaths(enabledLocales, defaultLocale, listedPosts, site.pageSize, site.modules),
-  );
-  for (const row of (tagsRes?.results ?? []) as Array<{ slug: string }>) {
-    for (const loc of enabledLocales) {
-      paths.add(buildLocalizedPath(`/tags/${row.slug}`, loc as never, defaultLocale as never));
+  const trackProgress = Boolean(options?.trackProgress);
+  const startedAt = options?.startedAt ?? new Date().toISOString();
+  let total = 0;
+  let completed = 0;
+  let written = 0;
+  try {
+    const prev = await readMirrorManifest(mirror.bucket);
+    const site = await fetchSiteContextFast(env.DB);
+    const [entriesRes, tagsRes] = await env.DB.batch([
+      env.DB.prepare(`SELECT id, slug, type, listed FROM entries WHERE ${PUBLISHED_SQL}`),
+      env.DB.prepare(
+        `SELECT DISTINCT t.slug FROM tags t INNER JOIN entry_tags et ON et.tag_id = t.id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL}`,
+      ),
+    ]);
+    const entries = (entriesRes?.results ?? []) as PublishedEntryRow[];
+    const listedPosts = entries.filter((e) => e.type === "post" && Boolean(e.listed)).length;
+    const { enabledLocales, defaultLocale } = site.i18n;
+    const paths = new Set(
+      buildCorePaths(enabledLocales, defaultLocale, listedPosts, site.pageSize, site.modules),
+    );
+    for (const row of (tagsRes?.results ?? []) as Array<{ slug: string }>) {
+      for (const loc of enabledLocales) {
+        paths.add(buildLocalizedPath(`/tags/${row.slug}`, loc as never, defaultLocale as never));
+      }
     }
+    const entryKeys: Record<string, string[]> = {};
+    for (const entry of entries) {
+      const ePaths = entryToLocalizedPaths(entry, enabledLocales, defaultLocale);
+      entryKeys[String(entry.id)] = ePaths.map(publicPathToR2Key);
+      for (const p of ePaths) paths.add(p);
+    }
+    total = paths.size;
+    if (trackProgress) {
+      await writeMirrorSyncProgress(mirror.bucket, {
+        status: "running",
+        total,
+        completed: 0,
+        written: 0,
+        deleted: 0,
+        purged: 0,
+        startedAt,
+        updatedAt: new Date().toISOString(),
+        finishedAt: null,
+        durationMs: null,
+      }).catch(() => {});
+    }
+    const writtenKeys = new Set<string>();
+    await runBounded([...paths], async (p) => {
+      const key = await renderPathToR2(mirror.bucket, env, origin, p);
+      completed += 1;
+      if (key) {
+        writtenKeys.add(key);
+        written += 1;
+      }
+      if (trackProgress && (completed % 6 === 0 || completed === total)) {
+        await writeMirrorSyncProgress(mirror.bucket, {
+          status: "running",
+          total,
+          completed,
+          written,
+          deleted: 0,
+          purged: 0,
+          startedAt,
+          updatedAt: new Date().toISOString(),
+          finishedAt: null,
+          durationMs: null,
+        }).catch(() => {});
+      }
+    });
+    const staleKeys = (prev?.keys ?? []).filter((k) => !writtenKeys.has(k));
+    await runBounded(staleKeys, async (k) => {
+      await mirror.bucket.delete(k).catch(() => {});
+    });
+    await writeMirrorManifest(mirror.bucket, {
+      epoch: site.cacheEpoch,
+      keys: [...writtenKeys],
+      entryKeys,
+    });
+    const purgeUrls = [...writtenKeys, ...staleKeys].map((k) => r2KeyToPublicUrl(origin, k));
+    const purged = await purgeCloudflareZoneUrls(env, purgeUrls);
+    const durationMs = Math.round(performance.now() - t0);
+    if (trackProgress) {
+      const now = new Date().toISOString();
+      await writeMirrorSyncProgress(mirror.bucket, {
+        status: "completed",
+        total,
+        completed: total,
+        written: writtenKeys.size,
+        deleted: staleKeys.length,
+        purged,
+        startedAt,
+        updatedAt: now,
+        finishedAt: now,
+        durationMs,
+      }).catch(() => {});
+    }
+    return {
+      ok: true,
+      scope: "full",
+      written: writtenKeys.size,
+      deleted: staleKeys.length,
+      purged,
+      durationMs,
+    };
+  } catch (err) {
+    if (trackProgress) {
+      const now = new Date().toISOString();
+      await writeMirrorSyncProgress(mirror.bucket, {
+        status: "failed",
+        total,
+        completed,
+        written,
+        deleted: 0,
+        purged: 0,
+        startedAt,
+        updatedAt: now,
+        finishedAt: now,
+        durationMs: Math.round(performance.now() - t0),
+        error: err instanceof Error ? err.message : String(err),
+      }).catch(() => {});
+    }
+    throw err;
   }
-  const entryKeys: Record<string, string[]> = {};
-  for (const entry of entries) {
-    const ePaths = entryToLocalizedPaths(entry, enabledLocales, defaultLocale);
-    entryKeys[String(entry.id)] = ePaths.map(publicPathToR2Key);
-    for (const p of ePaths) paths.add(p);
-  }
-  const writtenKeys = new Set<string>();
-  await runBounded([...paths], async (p) => {
-    const key = await renderPathToR2(mirror.bucket, env, origin, p);
-    if (key) writtenKeys.add(key);
-  });
-  const staleKeys = (prev?.keys ?? []).filter((k) => !writtenKeys.has(k));
-  await runBounded(staleKeys, async (k) => {
-    await mirror.bucket.delete(k).catch(() => {});
-  });
-  await writeMirrorManifest(mirror.bucket, {
-    epoch: site.cacheEpoch,
-    keys: [...writtenKeys],
-    entryKeys,
-  });
-  const purgeUrls = [...writtenKeys, ...staleKeys].map((k) => r2KeyToPublicUrl(origin, k));
-  const purged = await purgeCloudflareZoneUrls(env, purgeUrls);
-  return {
-    ok: true,
-    scope: "full",
-    written: writtenKeys.size,
-    deleted: staleKeys.length,
-    purged,
-    durationMs: Math.round(performance.now() - t0),
-  };
 }
 
 export async function syncMirrorMutation(

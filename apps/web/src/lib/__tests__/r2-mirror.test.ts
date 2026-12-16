@@ -329,6 +329,7 @@ describe("R2 Write-Through Mirror", () => {
       pageCount: 0,
       epoch: null,
       siteOrigin: null,
+      job: null,
     });
 
     // 2. Bound SITE_BUCKET before initial sync
@@ -354,6 +355,7 @@ describe("R2 Write-Through Mirror", () => {
       pageCount: 0,
       epoch: null,
       siteOrigin: "https://blog.example.com",
+      job: null,
     });
 
     // 3. After POST /api/v1/admin/mirror/sync
@@ -387,5 +389,44 @@ describe("R2 Write-Through Mirror", () => {
     expect(initJson.pageCount).toBeGreaterThan(0);
     expect(initJson.epoch).toBeGreaterThanOrEqual(1);
     expect(initJson.siteOrigin).toBe("https://blog.example.com");
+
+    // 4. Background sync (?background=1) returns 202 immediately and tracks progress to completion
+    const bgTasks: Promise<unknown>[] = [];
+    const bgRes = await handleApiRequest(
+      new Request("https://blog.example.com/api/v1/admin/mirror/sync?background=1", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      boundEnv,
+      { waitUntil: (p: Promise<unknown>) => bgTasks.push(p) } as unknown as ExecutionContext,
+    );
+    expect(bgRes.status).toBe(202);
+    const bgJson = (await bgRes.json()) as {
+      accepted: boolean;
+      background: boolean;
+      job: { status: string };
+    };
+    expect(bgJson.accepted).toBe(true);
+    expect(bgJson.background).toBe(true);
+    expect(bgJson.job.status).toBe("running");
+
+    await Promise.all(bgTasks);
+
+    const afterBgRes = await handleApiRequest(
+      new Request("https://blog.example.com/api/v1/admin/mirror/status", {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      boundEnv,
+    );
+    expect(afterBgRes.status).toBe(200);
+    const afterBgJson = (await afterBgRes.json()) as {
+      initialized: boolean;
+      job: { status: string; total: number; completed: number; written: number } | null;
+    };
+    expect(afterBgJson.initialized).toBe(true);
+    expect(afterBgJson.job?.status).toBe("completed");
+    expect(afterBgJson.job?.total).toBeGreaterThan(0);
+    expect(afterBgJson.job?.completed).toBe(afterBgJson.job?.total);
+    expect(afterBgJson.job?.written).toBeGreaterThan(0);
   });
 });

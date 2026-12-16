@@ -847,4 +847,22 @@
   border-radius: 9999px;
   background: var(--rin-accent);
   transition: width 180ms ease;
+
+  &[data-indeterminate="true"] {
+    width: 40%;
+    animation: admin-mirror-progress-slide 1.15s ease-in-out infinite;
+  }
+}
+
+@keyframes admin-mirror-progress-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.admin-mirror-progress {
+  padding-top: 0.25rem;
 }

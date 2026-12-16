@@ -9,7 +9,9 @@ import {
   RinGrid,
   RinInput,
   RinRow,
+  RinSpinner,
 } from "@openrin/ui";
+import { computed } from "vue";
 import { useAdminI18n } from "../../lib/i18n.ts";
 import type { SettingsFormState } from "./settings-form.ts";
 
@@ -24,6 +26,15 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useAdminI18n();
+
+const mirrorJob = computed(() => props.mirrorStatus?.job ?? null);
+const mirrorTotal = computed(() => mirrorJob.value?.total ?? 0);
+const mirrorCompleted = computed(() => mirrorJob.value?.completed ?? 0);
+const mirrorPercent = computed(() =>
+  mirrorTotal.value > 0
+    ? Math.min(100, Math.round((mirrorCompleted.value / mirrorTotal.value) * 100))
+    : 0,
+);
 </script>
 
 <template>
@@ -71,6 +82,32 @@ const { t } = useAdminI18n();
       <RinRow v-if="props.mirrorStatus.siteOrigin" :gap="2" align="center">
         <code class="admin-migration-code">{{ props.mirrorStatus.siteOrigin }}</code>
       </RinRow>
+      <RinColumn v-if="props.syncingMirror" :gap="2" class="admin-mirror-progress">
+        <RinRow align="center" :gap="2">
+          <RinSpinner size="sm" />
+          <span class="rin-text" data-size="xs" data-weight="medium">
+            {{
+              mirrorTotal > 0
+                ? t("adminSettings.mirrorProgressRunning", {
+                    completed: mirrorCompleted,
+                    total: mirrorTotal,
+                    percent: mirrorPercent,
+                  })
+                : t("adminSettings.mirrorProgressPreparing")
+            }}
+          </span>
+        </RinRow>
+        <div class="admin-render-progress-track">
+          <div
+            class="admin-render-progress-bar"
+            :data-indeterminate="mirrorTotal === 0 ? 'true' : undefined"
+            :style="mirrorTotal > 0 ? { width: `${mirrorPercent}%` } : undefined"
+          />
+        </div>
+        <p class="rin-text" data-size="xs" data-tone="muted">
+          {{ t("adminSettings.mirrorBackgroundHint") }}
+        </p>
+      </RinColumn>
     </RinColumn>
   </RinCard>
 

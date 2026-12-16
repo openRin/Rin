@@ -183,6 +183,15 @@ const BODY_ENHANCE_SCRIPT = `(() => {
   }
 })();`;
 
+function inferFaviconMimeType(href: string): string | undefined {
+  const clean = href.split(/[?#]/, 1)[0]?.toLowerCase() ?? "";
+  if (clean.endsWith(".webp")) return "image/webp";
+  if (clean.endsWith(".png")) return "image/png";
+  if (clean.endsWith(".svg")) return "image/svg+xml";
+  if (clean.endsWith(".ico")) return "image/x-icon";
+  return undefined;
+}
+
 export function BaseLayout({
   site,
   render,
@@ -229,11 +238,7 @@ export function BaseLayout({
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         {faviconHref ? (
           <>
-            <link
-              rel="icon"
-              href={faviconHref}
-              type={faviconHref.endsWith(".png") ? "image/png" : undefined}
-            />
+            <link rel="icon" href={faviconHref} type={inferFaviconMimeType(faviconHref)} />
             <link rel="apple-touch-icon" href={faviconHref} />
           </>
         ) : (

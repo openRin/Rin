@@ -714,6 +714,12 @@ export const ja: TranslationDictionary = {
     mirrorSyncing: "同期中...",
     mirrorSynced: "ミラー同期完了：{{written}} 件書き込み（{{durationMs}} ms）",
     mirrorSyncFailed: "静的ミラーの同期に失敗しました",
+    mirrorSyncStarted: "バックグラウンド同期を開始しました。ページを閉じても問題ありません。",
+    mirrorProgressPreparing: "バックグラウンド同期を準備中...",
+    mirrorProgressRunning:
+      "バックグラウンドで同期中：{{completed}} / {{total}} ページ（{{percent}}%）",
+    mirrorBackgroundHint:
+      "Cloudflare Workers のバックグラウンドで実行されるため、このページを閉じても処理は継続されます。",
     generalSection: "サイト情報",
     i18nSection: "言語と表示",
     siteName: "サイト名",

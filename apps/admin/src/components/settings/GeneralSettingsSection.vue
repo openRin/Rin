@@ -101,7 +101,7 @@ function toggleLocale(loc: SupportedLocale) {
           :aspect-ratio="1"
           :output-width="256"
           :output-radius-ratio="0.22"
-          output-format="png"
+          output-format="webp"
           shape="rounded"
         >
           <template #actions="{ busy, openUrl }">

@@ -171,6 +171,20 @@ export interface ApplyMigrationsResponseDTO {
   pending: string[];
 }
 
+export interface MirrorSyncJobDTO {
+  status: "running" | "completed" | "failed";
+  total: number;
+  completed: number;
+  written: number;
+  deleted: number;
+  purged: number;
+  startedAt: string;
+  updatedAt: string;
+  finishedAt: string | null;
+  durationMs: number | null;
+  error?: string;
+}
+
 export interface MirrorStatusDTO {
   bound: boolean;
   bindingName: string | null;
@@ -178,6 +192,7 @@ export interface MirrorStatusDTO {
   pageCount: number;
   epoch: number | null;
   siteOrigin: string | null;
+  job?: MirrorSyncJobDTO | null;
 }
 
 export interface MirrorSyncResponseDTO {
@@ -188,4 +203,7 @@ export interface MirrorSyncResponseDTO {
   purged: number;
   durationMs: number;
   skipped?: boolean;
+  accepted?: boolean;
+  background?: boolean;
+  job?: MirrorSyncJobDTO | null;
 }

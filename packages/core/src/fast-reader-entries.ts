@@ -141,7 +141,7 @@ export async function fetchPublishedEntriesBatchFast(
   try {
     const { results, variantsByUrl } = await runBatchWithMediaVariants(session, stmts);
     const idx = preloadedSite ? 0 : 2;
-    const site = preloadedSite ?? parseSiteBatch(results);
+    const site = preloadedSite ?? parseSiteBatch(results, variantsByUrl);
     const entryRows = (results[idx]?.results ?? []) as RawEntryListRow[];
     const trRows = (results[idx + 1]?.results ?? []) as RawEntryLightTrRow[];
     const tagJoinRows = (results[idx + 2]?.results ?? []) as RawEntryTagJoinRow[];
@@ -366,7 +366,7 @@ export async function fetchEntryPageFast(
   try {
     const { results, variantsByUrl } = await runBatchWithMediaVariants(session, stmts);
     const idx = preloadedSite ? 0 : 2;
-    const site = preloadedSite ?? parseSiteBatch(results);
+    const site = preloadedSite ?? parseSiteBatch(results, variantsByUrl);
     const entryRow = (results[idx]?.results?.[0] ?? null) as RawEntryListRow | null;
     const trRows = (results[idx + 1]?.results ?? []) as RawEntryDetailTrRow[];
     const tagRows = (results[idx + 2]?.results ?? []) as Array<{

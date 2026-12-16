@@ -4,6 +4,7 @@ import {
   type FeatureManifest,
   type InferOutput,
   type MirrorStatusDTO,
+  type MirrorSyncJobDTO,
   type ThemeMetadata,
   UpdateModulesSchema,
   UpdateSiteSettingsSchema,
@@ -72,7 +73,11 @@ export function createAdminSettingsRoutes(
   themes: readonly ThemeMetadata[] = [],
   moduleManifests: readonly FeatureManifest[] = BUILTIN_FEATURE_MANIFESTS,
   staticLockedIds: readonly string[] = [],
-  onMirrorSync?: (origin: string, env: RinEnv) => Promise<Record<string, unknown>>,
+  onMirrorSync?: (
+    origin: string,
+    env: RinEnv,
+    options?: { background?: boolean; waitUntil?: (promise: Promise<unknown>) => void },
+  ) => Promise<Record<string, unknown>>,
 ) {
   const app = new Router<ServerEnv>();
   const extraManifests = moduleManifests.filter((m) => m.community);
@@ -572,17 +577,21 @@ export function createAdminSettingsRoutes(
         pageCount: 0,
         epoch: null,
         siteOrigin,
+        job: null,
       };
       return c.json(status);
     }
     let pageCount = 0;
     let epoch: number | null = null;
     let initialized = false;
+    let job: MirrorSyncJobDTO | null = null;
+    const [manifestObj, progressObj] = await Promise.all([
+      mirror.bucket.get("_rin_mirror_manifest.json").catch(() => null),
+      mirror.bucket.get("_rin_mirror_progress.json").catch(() => null),
+    ]);
     try {
-      const obj = await mirror.bucket.get("_rin_mirror_manifest.json");
-      if (obj) {
-        const raw = await obj.text();
-        const parsed = JSON.parse(raw) as { epoch?: unknown; keys?: unknown };
+      if (manifestObj) {
+        const parsed = JSON.parse(await manifestObj.text()) as { epoch?: unknown; keys?: unknown };
         if (Array.isArray(parsed.keys)) {
           pageCount = parsed.keys.length;
           initialized = pageCount > 0;
@@ -594,6 +603,28 @@ export function createAdminSettingsRoutes(
     } catch {
       // Uninitialized or unreadable manifest treated as not yet synced
     }
+    try {
+      if (progressObj) {
+        const parsedJob = JSON.parse(await progressObj.text()) as MirrorSyncJobDTO;
+        if (parsedJob && typeof parsedJob.status === "string") {
+          if (
+            parsedJob.status === "running" &&
+            Date.now() - Date.parse(parsedJob.updatedAt) > 120_000
+          ) {
+            job = {
+              ...parsedJob,
+              status: "failed",
+              finishedAt: parsedJob.updatedAt,
+              error: "Sync timed out or was interrupted",
+            };
+          } else {
+            job = parsedJob;
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed progress marker
+    }
     const status: MirrorStatusDTO = {
       bound: true,
       bindingName: mirror.bindingName,
@@ -601,6 +632,7 @@ export function createAdminSettingsRoutes(
       pageCount,
       epoch,
       siteOrigin,
+      job,
     };
     return c.json(status);
   });
@@ -610,8 +642,13 @@ export function createAdminSettingsRoutes(
       throw new AppError("BAD_REQUEST", 400, "R2 mirror bucket (SITE_BUCKET) is not configured");
     }
     const origin = c.env.SITE_ORIGIN?.trim() || new URL(c.req.url).origin;
-    const result = await onMirrorSync(origin, c.env);
-    return c.json(result);
+    const background = new URL(c.req.url).searchParams.get("background") === "1";
+    const waitUntil =
+      c.executionCtx && typeof c.executionCtx.waitUntil === "function"
+        ? (p: Promise<unknown>) => c.executionCtx!.waitUntil(p)
+        : undefined;
+    const result = await onMirrorSync(origin, c.env, { background, waitUntil });
+    return c.json(result, result.accepted === true ? 202 : 200);
   });
 
   return app;

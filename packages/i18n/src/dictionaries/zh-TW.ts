@@ -709,6 +709,11 @@ export const zhTW: TranslationDictionary = {
     mirrorSyncing: "正在同步...",
     mirrorSynced: "全量鏡像同步完成：寫入 {{written}} 個檔案，耗時 {{durationMs}} ms。",
     mirrorSyncFailed: "同步靜態鏡像失敗",
+    mirrorSyncStarted: "已啟動後台全量鏡像同步，可安全關閉頁面。",
+    mirrorProgressPreparing: "正在後台準備全量鏡像任務...",
+    mirrorProgressRunning: "正在後台同步靜態鏡像：{{completed}} / {{total}} 頁（{{percent}}%）",
+    mirrorBackgroundHint:
+      "此任務在 Cloudflare Worker 伺服器端後台執行，可隨時離開本頁或關閉瀏覽器。",
     generalSection: "站點資訊",
     i18nSection: "語言與閱讀",
     siteName: "站點名稱",

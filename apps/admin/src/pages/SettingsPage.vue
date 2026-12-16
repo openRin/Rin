@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AdminSettingsResponse, MirrorStatusDTO } from "@openrin/contracts";
+import type { AdminSettingsResponse } from "@openrin/contracts";
 import { RinButton, RinColumn, RinRow, toast } from "@openrin/ui";
 import { computed, onMounted, reactive, ref } from "vue";
 import AdminSkeleton from "../components/AdminSkeleton.vue";
@@ -17,14 +17,14 @@ import {
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { toastApiError } from "../lib/ui-utils.ts";
+import { useMirrorSync } from "../lib/use-mirror-sync.ts";
 
 const { t } = useAdminI18n();
 const loading = ref(true);
 const saving = ref(false);
 const applyingMigrations = ref(false);
 const pendingMigrations = ref<string[]>([]);
-const mirrorStatus = ref<MirrorStatusDTO | null>(null);
-const syncingMirror = ref(false);
+const { mirrorStatus, syncingMirror, setInitialMirrorStatus, triggerMirrorSync } = useMirrorSync();
 const form = reactive(createDefaultSettingsForm());
 const lastSavedSettings = ref<AdminSettingsResponse | null>(null);
 const savedSnapshot = ref("");
@@ -58,26 +58,11 @@ onMounted(async () => {
     if (migrationStatus) {
       pendingMigrations.value = migrationStatus.pending;
     }
-    mirrorStatus.value = mirror;
+    setInitialMirrorStatus(mirror);
   } finally {
     loading.value = false;
   }
 });
-
-async function handleSyncMirror() {
-  syncingMirror.value = true;
-  try {
-    const res = await apiClient.syncMirror();
-    toast.success(
-      t("adminSettings.mirrorSynced", { written: res.written, durationMs: res.durationMs }),
-    );
-    mirrorStatus.value = await apiClient.getMirrorStatus().catch(() => mirrorStatus.value);
-  } catch (err) {
-    toastApiError(err, t("adminSettings.mirrorSyncFailed"));
-  } finally {
-    syncingMirror.value = false;
-  }
-}
 
 async function handleApplyMigrations() {
   applyingMigrations.value = true;
@@ -131,14 +116,14 @@ async function handleSave() {
         <SiteMirrorBanner
           :status="mirrorStatus"
           :syncing="syncingMirror"
-          @sync="handleSyncMirror"
+          @sync="triggerMirrorSync"
         />
         <GeneralSettingsSection :form="form" />
         <IntegrationsSettingsSection
           :form="form"
           :mirror-status="mirrorStatus"
           :syncing-mirror="syncingMirror"
-          @sync-mirror="handleSyncMirror"
+          @sync-mirror="triggerMirrorSync"
         />
       </RinColumn>
 

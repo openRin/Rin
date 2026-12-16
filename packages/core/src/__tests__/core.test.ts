@@ -373,4 +373,46 @@ describe("@openrin/core", () => {
     const ftsOperatorHits = await searchEntriesFast(d1, "Hello NOT Page");
     expect(ftsOperatorHits.length).toBeGreaterThanOrEqual(0);
   });
+
+  test("fetchSiteContextFast rewrites siteAvatar and siteFavicon to compressed media variants when available", async () => {
+    const sqlite = new Database(":memory:");
+    for (const file of [
+      "../../../db/migrations/0000_init.sql",
+      "../../../db/migrations/0001_moment_translations.sql",
+      "../../../db/migrations/0002_entry_translation_order.sql",
+      "../../../db/migrations/0003_analytics_timeseries.sql",
+      "../../../db/migrations/0004_default_show_untranslated.sql",
+      "../../../db/migrations/0005_media_variants.sql",
+    ]) {
+      sqlite.exec(readFileSync(resolve(import.meta.dir, file), "utf8"));
+    }
+    const now = new Date().toISOString();
+    sqlite
+      .prepare(
+        "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 1, ?), (?, ?, 1, ?)",
+      )
+      .run(
+        SETTING_KEYS.SITE_AVATAR,
+        JSON.stringify("/blob/uploads/avatar.png"),
+        now,
+        SETTING_KEYS.SITE_FAVICON,
+        JSON.stringify("/blob/uploads/favicon.png"),
+        now,
+      );
+    sqlite
+      .prepare(
+        "INSERT INTO media_assets (id, key, url, mime_type, size_bytes, width, height, storage_backend, created_at) VALUES (1, 'uploads/avatar.png', '/blob/uploads/avatar.png', 'image/png', 1000, 512, 512, 'r2', ?), (2, 'uploads/favicon.png', '/blob/uploads/favicon.png', 'image/png', 1000, 256, 256, 'r2', ?)",
+      )
+      .run(now, now);
+    sqlite
+      .prepare(
+        "INSERT INTO media_variants (asset_id, preset, width, height, key, url, mime_type, size_bytes, created_at) VALUES (1, 'sm', 320, 320, 'uploads/variants/avatar-sm.webp', '/blob/uploads/variants/avatar-sm.webp', 'image/webp', 200, ?), (2, 'sm', 256, 256, 'uploads/variants/favicon-sm.webp', '/blob/uploads/variants/favicon-sm.webp', 'image/webp', 120, ?)",
+      )
+      .run(now, now);
+
+    const d1 = createCoreD1TestMock(sqlite);
+    const site = await fetchSiteContextFast(d1);
+    expect(site.siteAvatar).toBe("/blob/uploads/variants/avatar-sm.webp");
+    expect(site.siteFavicon).toBe("/blob/uploads/variants/favicon-sm.webp");
+  });
 });

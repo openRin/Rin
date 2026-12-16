@@ -715,6 +715,12 @@ export const en: TranslationDictionary = {
     mirrorSyncing: "Syncing...",
     mirrorSynced: "Mirror synced: {{written}} file(s) written in {{durationMs}} ms.",
     mirrorSyncFailed: "Failed to sync static mirror",
+    mirrorSyncStarted: "Background mirror sync started — safe to leave or close this tab.",
+    mirrorProgressPreparing: "Preparing background mirror sync...",
+    mirrorProgressRunning:
+      "Syncing static mirror in background: {{completed}} / {{total}} pages ({{percent}}%)",
+    mirrorBackgroundHint:
+      "Runs in the background on Cloudflare Workers — you can safely leave this page or close your browser.",
     generalSection: "Site Information",
     i18nSection: "Language & Reading",
     siteName: "Site Name",

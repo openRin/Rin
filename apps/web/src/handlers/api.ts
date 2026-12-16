@@ -8,7 +8,13 @@ import {
 import { COMMUNITY_MODULES, FORCED_MODULE_IDS, THEME_METADATA_LIST } from "../../rin.config.ts";
 import { invalidateEdgeEpoch } from "../lib/edge-cache.ts";
 import { invalidateIsolateCaches } from "../lib/isolate-cache.ts";
-import { classifyMirrorMutation, syncMirrorFull, syncMirrorMutation } from "../lib/r2-mirror.ts";
+import {
+  classifyMirrorMutation,
+  createInitialMirrorJob,
+  syncMirrorFull,
+  syncMirrorMutation,
+  writeMirrorSyncProgress,
+} from "../lib/r2-mirror.ts";
 
 let apiRouter: Router<ServerEnv> | null = null;
 
@@ -22,7 +28,33 @@ function getApiRouter(): { router: Router<ServerEnv>; bootMs: number } {
         themes: THEME_METADATA_LIST,
         communityModules: COMMUNITY_MODULES,
         lockedModuleIds: FORCED_MODULE_IDS,
-        onMirrorSync: (origin, env) => syncMirrorFull(env, origin),
+        onMirrorSync: async (origin, env, options) => {
+          const mirror = resolveMirrorBucket(env);
+          if (options?.background && options.waitUntil && mirror) {
+            const job = createInitialMirrorJob();
+            await writeMirrorSyncProgress(mirror.bucket, job).catch(() => {});
+            options.waitUntil(
+              syncMirrorFull(env, origin, { trackProgress: true, startedAt: job.startedAt }).catch(
+                () => {},
+              ),
+            );
+            return {
+              ok: true,
+              scope: "full",
+              written: 0,
+              deleted: 0,
+              purged: 0,
+              durationMs: 0,
+              accepted: true,
+              background: true,
+              job,
+            };
+          }
+          const res = await syncMirrorFull(env, origin, {
+            trackProgress: Boolean(options?.background),
+          });
+          return { ...res, background: false };
+        },
       }),
     );
     apiRouter = root;

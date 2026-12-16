@@ -29,7 +29,11 @@ export interface CreateApiAppOptions {
   themes?: readonly ThemeMetadata[];
   communityModules?: readonly ServerCommunityModule[];
   lockedModuleIds?: readonly string[];
-  onMirrorSync?: (origin: string, env: RinEnv) => Promise<Record<string, unknown>>;
+  onMirrorSync?: (
+    origin: string,
+    env: RinEnv,
+    options?: { background?: boolean; waitUntil?: (promise: Promise<unknown>) => void },
+  ) => Promise<Record<string, unknown>>;
 }
 
 export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEnv> {

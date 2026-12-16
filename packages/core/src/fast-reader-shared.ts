@@ -74,12 +74,26 @@ export function appendSiteBatch(session: FastD1Client, stmts: D1PreparedStatemen
   stmts.push(session.prepare(SITE_SQL), session.prepare(NAV_PAGES_SQL));
 }
 
-export function parseSiteBatch(results: ReadonlyArray<D1Result<unknown>>): PublicSiteConfig {
+export function parseSiteBatch(
+  results: ReadonlyArray<D1Result<unknown>>,
+  variantsByUrl?: MediaVariantsLookup,
+): PublicSiteConfig {
   const site = parseSiteResult(
     (results[0]?.results ?? []) as Array<{ key: string; value_json: string }>,
   );
   const navPages = buildNavPages((results[1]?.results ?? []) as RawNavPageRow[]);
-  return { ...site, navPages };
+  if (!variantsByUrl || variantsByUrl.size === 0) {
+    return { ...site, navPages };
+  }
+  return {
+    ...site,
+    siteAvatar:
+      resolveVariantUrlOrOriginal(site.siteAvatar, "xs", variantsByUrl) ?? site.siteAvatar,
+    siteFavicon: site.siteFavicon
+      ? (resolveVariantUrlOrOriginal(site.siteFavicon, "xs", variantsByUrl) ?? site.siteFavicon)
+      : "",
+    navPages,
+  };
 }
 
 export function parseSiteResult(
@@ -92,11 +106,11 @@ export function parseSiteResult(
 export async function fetchSiteContextFast(d1: D1Database): Promise<PublicSiteConfig> {
   try {
     const session = getReadSession(d1);
-    const results = await session.batch([
+    const { results, variantsByUrl } = await runBatchWithMediaVariants(session, [
       session.prepare(SITE_SQL),
       session.prepare(NAV_PAGES_SQL),
     ]);
-    return parseSiteBatch(results);
+    return parseSiteBatch(results, variantsByUrl);
   } catch {
     return DEFAULT_PUBLIC_SITE_CONFIG;
   }
@@ -212,7 +226,7 @@ export async function fetchFriendsPageFast(
   try {
     const { results, variantsByUrl } = await runBatchWithMediaVariants(session, stmts);
     const offset = preloadedSite ? 0 : 2;
-    const site = preloadedSite ?? parseSiteBatch(results);
+    const site = preloadedSite ?? parseSiteBatch(results, variantsByUrl);
     const friendRows = (results[offset]?.results ?? []) as RawFriendRow[];
     return {
       site,
@@ -272,7 +286,7 @@ export async function fetchMomentsPageFast(
   try {
     const { results, variantsByUrl } = await runBatchWithMediaVariants(session, stmts);
     const idx = preloadedSite ? 0 : 2;
-    const site = preloadedSite ?? parseSiteBatch(results);
+    const site = preloadedSite ?? parseSiteBatch(results, variantsByUrl);
     const momentRows = (results[idx]?.results ?? []) as RawMomentRow[];
     const countRow = (results[idx + 1]?.results?.[0] ?? null) as { total?: number } | null;
     const total = Number(countRow?.total ?? momentRows.length);

@@ -219,7 +219,8 @@ export const settingsApi = {
     return apiRequest<MirrorStatusDTO>("/api/v1/admin/mirror/status");
   },
 
-  syncMirror(): Promise<MirrorSyncResponseDTO> {
-    return mutateJson<MirrorSyncResponseDTO>("POST", "/api/v1/admin/mirror/sync");
+  syncMirror(options?: { background?: boolean }): Promise<MirrorSyncResponseDTO> {
+    const query = options?.background ? "?background=1" : "";
+    return mutateJson<MirrorSyncResponseDTO>("POST", `/api/v1/admin/mirror/sync${query}`);
   },
 };

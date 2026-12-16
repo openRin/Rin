@@ -272,7 +272,9 @@ describe("@openrin/theme-classic settings and palette", () => {
         render: { origin: "https://rin.example", pathname: "/" },
       }),
     );
-    expect(faviconHtml).toContain('<link rel="icon" href="https://cdn.example/icon.webp"/>');
+    expect(faviconHtml).toContain(
+      '<link rel="icon" href="https://cdn.example/icon.webp" type="image/webp"/>',
+    );
     expect(faviconHtml).toContain(
       '<link rel="apple-touch-icon" href="https://cdn.example/icon.webp"/>',
     );
