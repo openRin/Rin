@@ -48,7 +48,7 @@ export interface ResourceActionSpec {
   readonly handler: (ctx: {
     ids: readonly string[];
     db: EdgeD1Driver;
-  }) => Promise<{ updated?: number; message?: string } | void>;
+  }) => Promise<{ updated?: number; message?: string } | undefined>;
   readonly invalidateTags?: readonly string[] | ((ids: readonly string[]) => readonly string[]);
 }
 
@@ -60,7 +60,7 @@ export type ResourceSourceSpec<TRow extends Record<string, unknown> = Record<str
       readonly get?: (id: string) => Promise<TRow | null>;
       readonly create?: (data: Record<string, unknown>) => Promise<TRow>;
       readonly update?: (id: string, data: Record<string, unknown>) => Promise<TRow | null>;
-      readonly remove?: (id: string) => Promise<boolean | void>;
+      readonly remove?: (id: string) => Promise<boolean | undefined>;
     };
 
 export interface AdminResourceSpec<TRow extends Record<string, unknown> = Record<string, unknown>> {
