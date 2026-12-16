@@ -723,6 +723,8 @@ export const ja: TranslationDictionary = {
     workersAiNotBound: "Workers AI 未バインド",
     workersAiHint:
       "外部 API キーなしで Cloudflare Workers AI を利用するには、Cloudflare Dashboard → Workers → Settings → Bindings で AI バインディングを追加してください（推奨変数名: AI、任意の名前でも再ビルドなしで自動検出されます）。既定モデル: @cf/meta/llama-3.1-8b-instruct-fast。下に外部 API キーを設定した場合は外部 API が優先され、障害時に自動フォールバックします。",
+    workersAiModel: "Workers AI モデル",
+    workersAiModelHint: "空欄の場合は既定モデル @cf/meta/llama-3.1-8b-instruct-fast を使用します",
     webhookSection: "Webhook 通知",
     moderationSection: "モデレーション・認証",
     integrationsSection: "AI・Webhook・承認設定",

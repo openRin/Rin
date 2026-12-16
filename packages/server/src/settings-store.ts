@@ -15,6 +15,7 @@ export interface StoredStorageConfig {
 export interface StoredAiConfig {
   apiUrl: string;
   model: string;
+  workersAiModel?: string;
   prompt: string;
   apiKey: string;
 }
@@ -62,6 +63,7 @@ export const DEFAULT_STORAGE_S3: StoredStorageConfig = {
 export const DEFAULT_AI_CONFIG: StoredAiConfig = {
   apiUrl: "https://api.openai.com/v1",
   model: "gpt-4o-mini",
+  workersAiModel: "",
   prompt: "Summarize the following article concisely in the same language.",
   apiKey: "",
 };

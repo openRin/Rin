@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { DEFAULT_WORKERS_AI_MODEL } from "@openrin/contracts";
 import { RinBadge, RinCard, RinCheckbox, RinColumn, RinGrid, RinInput, RinRow } from "@openrin/ui";
 import { useAdminI18n } from "../../lib/i18n.ts";
 import type { SettingsFormState } from "./settings-form.ts";
@@ -90,6 +91,21 @@ const { t } = useAdminI18n();
       <p class="rin-text" data-size="xs" data-tone="muted" style="line-height: 1.6;">
         {{ t("adminSettings.workersAiHint") }}
       </p>
+      <RinColumn
+        v-if="props.form.workersAiBound"
+        :gap="1"
+        style="padding-bottom: 0.75rem; border-bottom: 1px solid var(--rin-border);"
+      >
+        <RinInput
+          id="workers-ai-model"
+          v-model="props.form.workersAiModel"
+          :label="t('adminSettings.workersAiModel')"
+          :placeholder="DEFAULT_WORKERS_AI_MODEL"
+        />
+        <p class="rin-text" data-size="xs" data-tone="muted" style="line-height: 1.5;">
+          {{ t("adminSettings.workersAiModelHint") }}
+        </p>
+      </RinColumn>
       <RinGrid :cols="3" :gap="3">
         <RinInput id="ai-url" v-model="props.form.aiApiUrl" :label="t('adminSettings.aiApiUrl')" />
         <RinInput id="ai-model" v-model="props.form.aiModel" :label="t('adminSettings.aiModel')" />

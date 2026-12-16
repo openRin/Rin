@@ -87,6 +87,7 @@ describe("admin refactored utils & helpers", () => {
       ai: {
         apiUrl: "https://api.openai.com/v1",
         model: "gpt-4o-mini",
+        workersAiModel: "",
         prompt: "Summarize",
         hasApiKey: true,
         workersAiBound: false,
@@ -104,9 +105,18 @@ describe("admin refactored utils & helpers", () => {
     expect(payload.siteName).toBe("My Blog");
     expect(payload.corsOrigins).toEqual(["https://example.com"]);
     expect(payload.oauth?.github?.clientSecret).toBe("");
+    expect(payload.ai?.workersAiModel).toBe("");
 
     form.siteName = "Updated Blog";
     expect(snapshotSettingsForm(form)).not.toBe(snap1);
+
+    form.siteName = "My Blog";
+    expect(snapshotSettingsForm(form)).toBe(snap1);
+    form.workersAiModel = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+    expect(snapshotSettingsForm(form)).not.toBe(snap1);
+    expect(buildSettingsUpdatePayload(form).ai?.workersAiModel).toBe(
+      "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    );
   });
 
   test("ai-translate-review builds block review items and merges accepted changes", () => {

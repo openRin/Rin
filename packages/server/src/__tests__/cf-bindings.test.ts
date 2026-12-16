@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { AdminSettingsResponse, HealthResponse } from "@openrin/contracts";
+import { DEFAULT_WORKERS_AI_MODEL, resolveWorkersAiModel } from "../ai-provider.ts";
 import { generateAiSummaryForEntry } from "../ai-summary.ts";
 import { translateWithAi } from "../ai-translate.ts";
 import {
@@ -190,11 +191,14 @@ function createFakeRateLimiter(allow: boolean | (() => boolean) = true, calls: s
   };
 }
 
-function createFakeAi(responseText = "Mocked Workers AI output") {
+function createFakeAi(responseText = "Mocked Workers AI output", calledModels?: string[]) {
   return {
     aiGatewayLogId: null,
     gateway: () => ({}) as ReturnType<Ai["gateway"]>,
-    run: async (_model: string, _input: unknown) => ({ response: responseText }),
+    run: async (model: string, _input: unknown) => {
+      calledModels?.push(model);
+      return { response: responseText };
+    },
   };
 }
 
@@ -488,8 +492,9 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
   });
 
   test("Workers AI auto-detects for summary, translation, queue consumer, and falls back with external API", async () => {
+    const calledModels: string[] = [];
     const { sqlite, d1, app, env } = await createTestApp({
-      CUSTOM_AI: createFakeAi("Workers AI concise summary") as unknown as Ai,
+      CUSTOM_AI: createFakeAi("Workers AI concise summary", calledModels) as unknown as Ai,
     } as Partial<RinEnv>);
 
     const now = new Date().toISOString();
@@ -504,10 +509,11 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
       )
       .run(now);
 
-    // 1. Summary via Workers AI without external API key
+    // 1. Summary via Workers AI without external API key uses default model
     const sumRes = await generateAiSummaryForEntry(d1, 1, "en", undefined, "en", env);
     expect(sumRes.ok).toBe(true);
     expect(sumRes.aiSummary).toBe("Workers AI concise summary");
+    expect(calledModels[0]).toBe(DEFAULT_WORKERS_AI_MODEL);
 
     // 2. Queue consumer passes env so Workers AI works in handleQueue too
     let acked = false;
@@ -554,8 +560,30 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
     expect(trRes.ok).toBe(true);
     expect(trRes.contentMd).toBe("Translated note via Workers AI");
 
-    // 4. Admin settings reports workersAiBound + workersAiBindingName
+    // 4. Admin settings reports workersAiBound + workersAiBindingName and persists custom workersAiModel
     const cookie = await loginAsAdmin(app, env);
+    const customWorkersAiModel = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+    const patchRes = await app.fetch(
+      new Request("http://localhost/v1/admin/settings", {
+        method: "PATCH",
+        headers: {
+          Cookie: cookie,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          ai: {
+            apiUrl: "https://api.openai.com/v1",
+            model: "gpt-4o-mini",
+            workersAiModel: customWorkersAiModel,
+            prompt: "Summarize",
+            apiKey: "",
+          },
+        }),
+      }),
+      env,
+    );
+    expect(patchRes.status).toBe(200);
+
     const settingsRes = await app.fetch(
       new Request("http://localhost/v1/admin/settings", {
         headers: { Cookie: cookie },
@@ -566,16 +594,28 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
     const settings = (await settingsRes.json()) as AdminSettingsResponse;
     expect(settings.ai.workersAiBound).toBe(true);
     expect(settings.ai.workersAiBindingName).toBe("CUSTOM_AI");
+    expect(settings.ai.workersAiModel).toBe(customWorkersAiModel);
 
-    // 5. External API configured -> tries external API first, falls back to Workers AI if external fails
+    // Custom Workers AI model is passed to ai.run
+    const customModelSum = await generateAiSummaryForEntry(d1, 1, "en", undefined, "en", env);
+    expect(customModelSum.ok).toBe(true);
+    expect(calledModels.at(-1)).toBe(customWorkersAiModel);
+
+    // 5. External API configured -> tries external API first, falls back to Workers AI (using workersAiModel) if external fails
+    const fallbackCalledModels: string[] = [];
+    const fallbackAiEnv = {
+      DB: d1,
+      AI: createFakeAi("Translated note via Workers AI", fallbackCalledModels) as unknown as Ai,
+    } as RinEnv;
     sqlite
       .prepare(
-        "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES ('ai.config', ?, 0, ?)",
+        "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES ('ai.config', ?, 0, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
       )
       .run(
         JSON.stringify({
           apiUrl: "https://external.example.invalid/v1",
           model: "gpt-4o-mini",
+          workersAiModel: customWorkersAiModel,
           prompt: "Summarize",
           apiKey: "sk-test-123",
         }),
@@ -591,13 +631,43 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
         "en",
         undefined,
         "en",
-        momentAiEnv,
+        fallbackAiEnv,
       );
       expect(fallbackSum.ok).toBe(true);
       expect(fallbackSum.aiSummary).toBe("Translated note via Workers AI");
+      expect(fallbackCalledModels).toEqual([customWorkersAiModel]);
     } finally {
       globalThis.fetch = originalFetch;
     }
+
+    // 6. resolveWorkersAiModel honors explicit workersAiModel, legacy @cf/@hf model, and default fallback
+    expect(
+      resolveWorkersAiModel({
+        apiUrl: "",
+        model: "gpt-4o-mini",
+        workersAiModel: customWorkersAiModel,
+        prompt: "",
+        apiKey: "",
+      }),
+    ).toBe(customWorkersAiModel);
+    expect(
+      resolveWorkersAiModel({
+        apiUrl: "",
+        model: "@hf/mistral/mistral-7b-instruct-v0.2",
+        workersAiModel: "",
+        prompt: "",
+        apiKey: "",
+      }),
+    ).toBe("@hf/mistral/mistral-7b-instruct-v0.2");
+    expect(
+      resolveWorkersAiModel({
+        apiUrl: "",
+        model: "gpt-4o-mini",
+        workersAiModel: "",
+        prompt: "",
+        apiKey: "",
+      }),
+    ).toBe(DEFAULT_WORKERS_AI_MODEL);
   });
 
   test("Analytics Engine dual-writes alongside D1 when bound and falls back to D1-only when unbound", async () => {

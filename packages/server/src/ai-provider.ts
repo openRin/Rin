@@ -1,4 +1,4 @@
-import type { SupportedLocale } from "@openrin/contracts";
+import { DEFAULT_WORKERS_AI_MODEL, type SupportedLocale } from "@openrin/contracts";
 import { readSetting, SETTING_KEYS } from "@openrin/core";
 import type { RinDatabase } from "@openrin/db";
 import { translateServerError } from "@openrin/i18n/errors";
@@ -6,7 +6,19 @@ import { resolveWorkersAi } from "./cf-bindings.ts";
 import type { RinEnv } from "./env.ts";
 import type { StoredAiConfig } from "./settings-store.ts";
 
-export const DEFAULT_WORKERS_AI_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
+export { DEFAULT_WORKERS_AI_MODEL };
+
+export function resolveWorkersAiModel(aiConfig: StoredAiConfig): string {
+  const explicit = aiConfig.workersAiModel?.trim();
+  if (explicit) {
+    return explicit;
+  }
+  const legacy = aiConfig.model?.trim() ?? "";
+  if (legacy.startsWith("@cf/") || legacy.startsWith("@hf/")) {
+    return legacy;
+  }
+  return DEFAULT_WORKERS_AI_MODEL;
+}
 
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
@@ -60,11 +72,7 @@ async function callWorkersAi(
   options: AiChatCompletionOptions,
 ): Promise<{ ok: true; text: string } | { ok: false; reason: string }> {
   const uiLocale = options.uiLocale ?? "en";
-  const trimmedModel = configuredModel.trim();
-  const model =
-    trimmedModel.startsWith("@cf/") || trimmedModel.startsWith("@hf/")
-      ? trimmedModel
-      : DEFAULT_WORKERS_AI_MODEL;
+  const model = configuredModel.trim() || DEFAULT_WORKERS_AI_MODEL;
 
   try {
     const runner = aiBinding as unknown as {
@@ -180,7 +188,7 @@ export async function runAiChatCompletion(
   for (const provider of order) {
     const res =
       provider === "workers-ai"
-        ? await callWorkersAi(workersAi!.binding, aiConfig.model ?? "", options)
+        ? await callWorkersAi(workersAi!.binding, resolveWorkersAiModel(aiConfig), options)
         : await callExternalOpenAi(aiConfig, options);
 
     if (res.ok) {

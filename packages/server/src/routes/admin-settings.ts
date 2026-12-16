@@ -181,6 +181,7 @@ export function createAdminSettingsRoutes(
       ai: {
         apiUrl: ai.apiUrl,
         model: ai.model,
+        workersAiModel: ai.workersAiModel ?? "",
         prompt: ai.prompt,
         hasApiKey: Boolean(ai.apiKey),
         workersAiBound: Boolean(workersAi),
@@ -310,6 +311,7 @@ export function createAdminSettingsRoutes(
         const value = {
           apiUrl: input.ai.apiUrl,
           model: input.ai.model,
+          workersAiModel: input.ai.workersAiModel ?? "",
           prompt: input.ai.prompt,
           apiKey: trimmedKey,
         };

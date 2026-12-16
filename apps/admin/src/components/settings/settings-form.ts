@@ -35,6 +35,7 @@ export interface SettingsFormState {
 
   aiApiUrl: string;
   aiModel: string;
+  workersAiModel: string;
   aiPrompt: string;
   aiApiKey: string;
   hasAiKey: boolean;
@@ -85,6 +86,7 @@ export function createDefaultSettingsForm(): SettingsFormState {
 
     aiApiUrl: "",
     aiModel: "",
+    workersAiModel: "",
     aiPrompt: "",
     aiApiKey: "",
     hasAiKey: false,
@@ -129,6 +131,7 @@ export function snapshotSettingsForm(form: SettingsFormState): string {
     s3SecretKey: form.s3SecretKey,
     aiApiUrl: form.aiApiUrl,
     aiModel: form.aiModel,
+    workersAiModel: form.workersAiModel,
     aiPrompt: form.aiPrompt,
     aiApiKey: form.aiApiKey,
     webhookUrl: form.webhookUrl,
@@ -176,6 +179,7 @@ export function applySettingsToForm(form: SettingsFormState, s: AdminSettingsRes
 
   form.aiApiUrl = s.ai.apiUrl;
   form.aiModel = s.ai.model;
+  form.workersAiModel = s.ai.workersAiModel ?? "";
   form.aiPrompt = s.ai.prompt;
   form.hasAiKey = s.ai.hasApiKey;
   form.workersAiBound = s.ai.workersAiBound;
@@ -230,6 +234,7 @@ export function buildSettingsUpdatePayload(form: SettingsFormState): UpdateSiteS
     ai: {
       apiUrl: form.aiApiUrl,
       model: form.aiModel,
+      workersAiModel: form.workersAiModel,
       prompt: form.aiPrompt,
       apiKey: form.aiApiKey,
     },

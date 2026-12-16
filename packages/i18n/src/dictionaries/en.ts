@@ -724,6 +724,8 @@ export const en: TranslationDictionary = {
     workersAiNotBound: "Workers AI Not Bound",
     workersAiHint:
       "To use Cloudflare Workers AI without external API keys, add an AI binding in Cloudflare Dashboard → Workers → Settings → Bindings (recommended variable name: AI, or any name — detected automatically with zero rebuild). Default model: @cf/meta/llama-3.1-8b-instruct-fast. Configuring an external API key below takes precedence with automatic fallback.",
+    workersAiModel: "Workers AI Model",
+    workersAiModelHint: "Leave blank to use the default model @cf/meta/llama-3.1-8b-instruct-fast",
     webhookSection: "Webhook",
     moderationSection: "Moderation & Anti-Spam",
     integrationsSection: "AI, Webhook & Moderation",

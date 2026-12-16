@@ -718,6 +718,8 @@ export const zhTW: TranslationDictionary = {
     workersAiNotBound: "Workers AI 未綁定",
     workersAiHint:
       "如需免外部 API 金鑰使用 Cloudflare Workers AI：在 Cloudflare Dashboard → Workers → Settings → Bindings 中新增 AI 綁定（建議變數名稱 AI，任意名稱皆可自動偵測，無需重新建置），預設模型 @cf/meta/llama-3.1-8b-instruct-fast。若下方設定了外部 API Key，將優先使用外部 API 並在失敗時自動回退。",
+    workersAiModel: "Workers AI 模型",
+    workersAiModelHint: "留空將使用預設模型 @cf/meta/llama-3.1-8b-instruct-fast",
     webhookSection: "Webhook 通知",
     moderationSection: "審核與人機驗證",
     integrationsSection: "AI、Webhook 與審核",

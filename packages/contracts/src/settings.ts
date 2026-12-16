@@ -23,9 +23,12 @@ export interface AdminStorageConfig {
   r2BindingName: string | null;
 }
 
+export const DEFAULT_WORKERS_AI_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
+
 export interface AdminAiConfig {
   apiUrl: string;
   model: string;
+  workersAiModel: string;
   prompt: string;
   hasApiKey: boolean;
   workersAiBound: boolean;
@@ -109,6 +112,7 @@ export const UpdateSiteSettingsSchema = v.object({
     v.object({
       apiUrl: v.pipe(v.string(), v.trim()),
       model: v.pipe(v.string(), v.trim()),
+      workersAiModel: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(160))),
       prompt: v.string(),
       apiKey: v.optional(v.string()),
     }),

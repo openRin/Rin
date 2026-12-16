@@ -54,6 +54,7 @@ function patchSettingsAndSiteAfterUpdate(input: UpdateSiteSettingsInput): void {
             ...prev.ai,
             apiUrl: input.ai.apiUrl,
             model: input.ai.model,
+            workersAiModel: input.ai.workersAiModel ?? prev.ai.workersAiModel,
             prompt: input.ai.prompt,
             hasApiKey: Boolean(input.ai.apiKey) || prev.ai.hasApiKey,
           },

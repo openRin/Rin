@@ -715,6 +715,8 @@ export const zhCN = {
     workersAiNotBound: "Workers AI 未绑定",
     workersAiHint:
       "如需免外部 API 密钥使用 Cloudflare Workers AI：在 Cloudflare Dashboard → Workers → Settings → Bindings 中添加 AI 绑定（建议变量名 AI，任意名称均可自动识别，无需重新构建），默认模型 @cf/meta/llama-3.1-8b-instruct-fast。若下方配置了外部 API Key，将优先使用外部 API 并在失败时自动回退。",
+    workersAiModel: "Workers AI 模型",
+    workersAiModelHint: "留空将使用默认模型 @cf/meta/llama-3.1-8b-instruct-fast",
     webhookSection: "Webhook 通知",
     moderationSection: "审核与人机验证",
     integrationsSection: "AI、Webhook 与审核",
