@@ -39,6 +39,8 @@ Rin 运行在 **Cloudflare Workers + D1 免费版** 之上，支持**最小可�
    | **Zone** | Transform Rules | **Edit** | 下发 3 条 Free Plan Clean URL 重写规则 |
    | **Zone** | Cache Rules | **Edit** | 下发静态 HTML / 资源边缘缓存规则 |
 
+   > 提示：`Zone`、`Workers Routes`、`Transform Rules`、`Cache Rules` 属于域名级权限。编辑 Token 时请点击底部的 **+ 添加新策略 → 添加新 Zone 策略**，再在权限下拉框中选择以上 4 项，并将作用域设为目标域名（或所有域名）。
+
 2. **添加 1 个 Variable**（仓库 **Actions → Variables**）：
    - `SITE_DOMAIN`：`blog.example.com`
 3. 重新运行一次 **Deploy to Cloudflare Workers**，随后打开 **管理后台**（仪表盘或 **站点设置**）点击顶部建议横幅中的 **立即同步镜像** 完成首次全量镜像。

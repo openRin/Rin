@@ -37,6 +37,8 @@ Once you have a domain on Cloudflare, enable **0-Worker reads** in two steps:
    | **Zone** | Transform Rules | **Edit** | Provision 3 Free-Plan Clean URL rewrite rules |
    | **Zone** | Cache Rules | **Edit** | Provision static HTML & asset cache rule |
 
+   > Note: `Zone`, `Workers Routes`, `Transform Rules`, and `Cache Rules` only appear in a **Zone** policy. When editing the token, click **+ Add new policy → Add new Zone policy**, add those 4 permissions, and select your target domain (or All zones).
+
 2. **Add 1 Variable** (**Actions → Variables**):
    - `SITE_DOMAIN`: `blog.example.com`
 3. Re-run **Deploy to Cloudflare Workers**, then open the **Admin Panel** (Dashboard or **Settings**) and click **Sync Mirror Now** in the top banner to populate the initial mirror.
