@@ -9,7 +9,6 @@ import { ExportService } from "../export";
 function getZipEntryCompressionMethod(zipBytes: Uint8Array, filename: string): number | null {
   const nameBytes = new TextEncoder().encode(filename);
   for (let i = 0; i + 30 + nameBytes.length <= zipBytes.length; i += 1) {
-    // Local file header signature: 0x04034b50 (little-endian: 50 4b 03 04)
     if (
       zipBytes[i] === 0x50 &&
       zipBytes[i + 1] === 0x4b &&
@@ -34,7 +33,7 @@ function getZipEntryCompressionMethod(zipBytes: Uint8Array, filename: string): n
   return null;
 }
 
-describe("ExportService", () => {
+describe("ExportService (rin-export-v2)", () => {
   let sqlite: Database;
   let env: Env;
   let app: Hono<{ Bindings: Env; Variables: Variables }>;
@@ -94,7 +93,7 @@ describe("ExportService", () => {
     expect(res.status).toBe(403);
   });
 
-  it("exports all feeds, aliases, tags, moments, comments, friends, and R2 images as rin-export-v1 .zip using STORE for raster images", async () => {
+  it("exports per-article Markdown + YAML frontmatter folders with STORE images", async () => {
     const res = await app.request(
       "/",
       { method: "GET", headers: { Authorization: "Bearer mock_token_1" } },
@@ -106,40 +105,33 @@ describe("ExportService", () => {
     const zipBytes = new Uint8Array(await res.arrayBuffer());
     const archive = unzipSync(zipBytes);
     const manifest = JSON.parse(strFromU8(archive["manifest.json"]!));
-    expect(manifest.version).toBe("rin-export-v1");
+    expect(manifest.version).toBe("rin-export-v2");
     expect(manifest.source).toBe("main");
 
-    const feedsData = JSON.parse(strFromU8(archive["feeds.json"]!));
-    expect(feedsData).toHaveLength(1);
-    expect(feedsData[0].type).toBe("post");
-    expect(feedsData[0].alias).toBe("hello-world");
-    expect(feedsData[0].tags).toEqual(["rin"]);
+    const postMd = strFromU8(archive["posts/hello-world/index.md"]!);
+    expect(postMd).toContain("slug: hello-world");
+    expect(postMd).toContain("title: \"Hello World\"");
+    expect(postMd).toContain("  - rin");
+    expect(postMd).toContain("Body ![pic](./0001.png)");
+    expect(archive["posts/hello-world/0001.png"]).toBeDefined();
+    expect(getZipEntryCompressionMethod(zipBytes, "posts/hello-world/0001.png")).toBe(0);
+    expect(getZipEntryCompressionMethod(zipBytes, "posts/hello-world/index.md")).toBe(8);
 
-    const momentsData = JSON.parse(strFromU8(archive["moments.json"]!));
-    expect(momentsData).toHaveLength(1);
-    expect(momentsData[0].content).toBe("Moment text");
+    const momentMd = strFromU8(archive["moments/0001/index.md"]!);
+    expect(momentMd).toContain("Moment text");
 
     const commentsData = JSON.parse(strFromU8(archive["comments.json"]!));
     expect(commentsData).toHaveLength(2);
     expect(commentsData[0].feedId).toBe(10);
-    expect(commentsData[0].parentId).toBeNull();
-    expect(commentsData[0].authorUsername).toBeNull();
-    expect(commentsData[1].authorUsername).toBe("admin");
-    expect(commentsData[1].parentId).toBeNull();
+    expect(commentsData[0].entrySlug).toBe("hello-world");
 
     const friendsData = JSON.parse(strFromU8(archive["friends.json"]!));
     expect(friendsData).toHaveLength(1);
-    expect(friendsData[0].name).toBe("Bob");
-
-    const imagesData = JSON.parse(strFromU8(archive["images.json"]!));
-    expect(imagesData).toHaveLength(2);
-    expect(archive[imagesData[0].path]).toBeDefined();
-    expect(archive[imagesData[1].path]).toBeDefined();
-    expect(getZipEntryCompressionMethod(zipBytes, imagesData[0].path)).toBe(0);
-    expect(getZipEntryCompressionMethod(zipBytes, "feeds.json")).toBe(8);
+    expect(friendsData[0].avatar).toBe("./friends/0001.png");
+    expect(archive["friends/0001.png"]).toBeDefined();
   });
 
-  it("supports selective export scopes and skips unselected sections and their images", async () => {
+  it("supports selective export scopes and skips unselected sections", async () => {
     const res = await app.request(
       "/?includeMoments=false&includeComments=false&includeFriends=false",
       { method: "GET", headers: { Authorization: "Bearer mock_token_1" } },
@@ -148,18 +140,15 @@ describe("ExportService", () => {
     expect(res.status).toBe(200);
 
     const archive = unzipSync(new Uint8Array(await res.arrayBuffer()));
-    expect(JSON.parse(strFromU8(archive["feeds.json"]!))).toHaveLength(1);
-    expect(JSON.parse(strFromU8(archive["moments.json"]!))).toEqual([]);
+    expect(archive["posts/hello-world/index.md"]).toBeDefined();
+    expect(archive["posts/hello-world/0001.png"]).toBeDefined();
+    expect(archive["moments/0001/index.md"]).toBeUndefined();
     expect(JSON.parse(strFromU8(archive["comments.json"]!))).toEqual([]);
     expect(JSON.parse(strFromU8(archive["friends.json"]!))).toEqual([]);
-
-    const imagesData = JSON.parse(strFromU8(archive["images.json"]!));
-    expect(imagesData).toHaveLength(1);
-    expect(imagesData[0].originalUrl).toBe("/api/blob/uploads/pic.png");
+    expect(archive["friends/0001.png"]).toBeUndefined();
   });
 
-  it("extracts inline base64 data:image URLs into binary zip files and reads S3_ACCESS_HOST directly from R2", async () => {
-    // 1x1 PNG base64
+  it("extracts inline base64 data:image URLs to relative ./0001.png and reads S3_ACCESS_HOST directly from R2", async () => {
     const pngB64 =
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
     sqlite.exec(`
@@ -185,18 +174,16 @@ describe("ExportService", () => {
       expect(fetchCalls).toBe(0);
 
       const archive = unzipSync(new Uint8Array(await res.arrayBuffer()));
-      const feedsData = JSON.parse(strFromU8(archive["feeds.json"]!));
-      const momentsData = JSON.parse(strFromU8(archive["moments.json"]!));
-      expect(feedsData[0].content).not.toContain("data:image/");
-      expect(feedsData[0].content).toContain("rin-inline://images/0001.png");
-      expect(momentsData[0].content).toContain("rin-inline://images/0001.png");
-
-      const imagesData = JSON.parse(strFromU8(archive["images.json"]!));
-      const inlineEntry = imagesData.find(
-        (img: { originalUrl: string }) => img.originalUrl === "rin-inline://images/0001.png",
-      );
-      expect(inlineEntry).toBeDefined();
-      expect(archive[inlineEntry.path]!.byteLength).toBeGreaterThan(0);
+      const postMd = strFromU8(archive["posts/hello-world/index.md"]!);
+      const momentMd = strFromU8(archive["moments/0001/index.md"]!);
+      expect(postMd).not.toContain("data:image/");
+      expect(postMd).not.toContain("rin-inline://");
+      expect(postMd).toContain("./0001.png");
+      expect(postMd).toContain("./0002.png");
+      expect(archive["posts/hello-world/0001.png"]).toBeDefined();
+      expect(archive["posts/hello-world/0002.png"]).toBeDefined();
+      expect(momentMd).toContain("./0001.png");
+      expect(archive["moments/0001/0001.png"]).toBeDefined();
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -211,6 +198,7 @@ describe("ExportService", () => {
     expect(res.status).toBe(200);
 
     const archive = unzipSync(new Uint8Array(await res.arrayBuffer()));
-    expect(JSON.parse(strFromU8(archive["images.json"]!))).toEqual([]);
+    expect(archive["posts/hello-world/0001.png"]).toBeUndefined();
+    expect(archive["friends/0001.png"]).toBeUndefined();
   });
 });

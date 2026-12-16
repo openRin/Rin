@@ -7,6 +7,7 @@ import { getStorageObject } from "../utils/storage";
 
 const IMAGE_URL_RE = /!\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)|<img\b[^>]*\bsrc=["']([^"']+)["']/gi;
 const DATA_IMAGE_RE = /data:image\/([a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)/gi;
+const SAFE_YAML_PLAIN_RE = /^[A-Za-z0-9_./+@-][A-Za-z0-9_./+@-]*$/;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const EXPORT_FETCH_CONCURRENCY = 8;
 const EXTERNAL_FETCH_TIMEOUT_MS = 3000;
@@ -21,23 +22,68 @@ const DATA_IMAGE_MIME_MAP: Record<string, { mimeType: string; ext: string }> = {
   "svg+xml": { mimeType: "image/svg+xml", ext: "svg" },
 };
 
-interface ExportImageMeta {
-  path: string;
-  originalUrl: string;
-  mimeType: string;
+function formatYamlScalar(value: unknown): string {
+  if (value === null) return "null";
+  if (typeof value === "boolean" || typeof value === "number") return String(value);
+  const str = String(value);
+  if (str.length === 0) return '""';
+  if (
+    SAFE_YAML_PLAIN_RE.test(str) &&
+    str !== "true" &&
+    str !== "false" &&
+    str !== "null" &&
+    str !== "~" &&
+    !Number.isFinite(Number(str))
+  ) {
+    return str;
+  }
+  return JSON.stringify(str);
 }
 
-interface InlineImageBinary {
-  path: string;
-  mimeType: string;
-  bytes: Uint8Array;
+function serializeFrontmatter(fields: Record<string, unknown>, body: string): string {
+  const lines: string[] = ["---"];
+  for (const [key, val] of Object.entries(fields)) {
+    if (val === undefined) continue;
+    if (Array.isArray(val)) {
+      if (val.length === 0) {
+        lines.push(`${key}: []`);
+      } else {
+        lines.push(`${key}:`);
+        for (const item of val) {
+          lines.push(`  - ${formatYamlScalar(item)}`);
+        }
+      }
+      continue;
+    }
+    lines.push(`${key}: ${formatYamlScalar(val)}`);
+  }
+  lines.push("---", "");
+  const cleanBody = body.replace(/^\r?\n+/, "");
+  return cleanBody ? `${lines.join("\n")}\n${cleanBody}\n` : `${lines.join("\n")}`;
 }
 
-interface InlineExtractState {
-  nextIndex: () => number;
-  dedupe: Map<string, string>;
-  images: ExportImageMeta[];
-  binaries: InlineImageBinary[];
+function sanitizeFolderName(raw: string, fallback: string): string {
+  const cleaned = raw
+    .trim()
+    .replace(/[/\\<>:"|?*\p{Cc}]/gu, "-")
+    .replace(/\.{2,}/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return cleaned || fallback;
+}
+
+function allocateFolderName(raw: string, fallback: string, used: Set<string>): string {
+  const base = sanitizeFolderName(raw, fallback);
+  if (!used.has(base)) {
+    used.add(base);
+    return base;
+  }
+  let n = 2;
+  while (used.has(`${base}-${n}`)) {
+    n += 1;
+  }
+  const candidate = `${base}-${n}`;
+  used.add(candidate);
+  return candidate;
 }
 
 function decodeBase64Bytes(rawBase64: string): Uint8Array | null {
@@ -60,32 +106,21 @@ function decodeBase64Bytes(rawBase64: string): Uint8Array | null {
   }
 }
 
-function extractInlineDataImages(text: string, state: InlineExtractState): string {
+function extractInlineDataImagesToRelative(
+  text: string,
+  allocateFile: (mimeType: string, ext: string, bytes: Uint8Array, dedupeKey: string) => string,
+): string {
   if (!text || !text.includes("data:image/")) {
     return text;
   }
   return text.replace(DATA_IMAGE_RE, (full, rawSubType: string, rawBase64: string) => {
     const subType = rawSubType.toLowerCase();
     const spec = DATA_IMAGE_MIME_MAP[subType];
-    if (!spec) {
-      return full;
-    }
-    const normalizedKey = `data:image/${subType};base64,${rawBase64.replace(/\s+/g, "")}`;
-    const existing = state.dedupe.get(normalizedKey);
-    if (existing) {
-      return existing;
-    }
+    if (!spec) return full;
+    const dedupeKey = `data:image/${subType};base64,${rawBase64.replace(/\s+/g, "")}`;
     const bytes = decodeBase64Bytes(rawBase64);
-    if (!bytes) {
-      return full;
-    }
-    const idx = state.nextIndex();
-    const path = `images/${String(idx).padStart(4, "0")}.${spec.ext}`;
-    const replacementUrl = `rin-inline://${path}`;
-    state.dedupe.set(normalizedKey, replacementUrl);
-    state.images.push({ path, originalUrl: replacementUrl, mimeType: spec.mimeType });
-    state.binaries.push({ path, mimeType: spec.mimeType, bytes });
-    return replacementUrl;
+    if (!bytes) return full;
+    return allocateFile(spec.mimeType, spec.ext, bytes, dedupeKey);
   });
 }
 
@@ -94,11 +129,22 @@ function extractImageUrls(text: string): string[] {
   const urls: string[] = [];
   for (const match of text.matchAll(IMAGE_URL_RE)) {
     const raw = (match[1] ?? match[2] ?? "").trim();
-    if (raw && !raw.startsWith("data:") && !raw.startsWith("rin-inline://")) {
+    if (raw && !raw.startsWith("data:") && !raw.startsWith("./")) {
       urls.push(raw);
     }
   }
   return urls;
+}
+
+function rewriteExportUrls(text: string, localMap: ReadonlyMap<string, string>): string {
+  if (!text || localMap.size === 0) return text;
+  let next = text;
+  for (const [oldUrl, relPath] of localMap) {
+    if (oldUrl !== relPath && next.includes(oldUrl)) {
+      next = next.split(oldUrl).join(relPath);
+    }
+  }
+  return next;
 }
 
 function toIsoString(value: Date | number | string | null | undefined): string | null {
@@ -180,10 +226,7 @@ async function readResponseBytesLimited(
 
 function hasS3Credentials(env: Env): boolean {
   return Boolean(
-    env.S3_ENDPOINT &&
-      env.S3_BUCKET &&
-      env.S3_ACCESS_KEY_ID &&
-      env.S3_SECRET_ACCESS_KEY,
+    env.S3_ENDPOINT && env.S3_BUCKET && env.S3_ACCESS_KEY_ID && env.S3_SECRET_ACCESS_KEY,
   );
 }
 
@@ -191,11 +234,15 @@ async function fetchImageAsset(
   url: string,
   env: Env,
   folder: string,
+  failedUrls: Set<string>,
 ): Promise<{ bytes: Uint8Array; mimeType: string } | null> {
+  if (failedUrls.has(url)) return null;
   const storageKey = extractStorageKey(url, env);
   if (storageKey) {
     const keyCandidates =
-      folder && !storageKey.startsWith(folder) ? [`${folder}${storageKey}`, storageKey] : [storageKey];
+      folder && !storageKey.startsWith(folder)
+        ? [`${folder}${storageKey}`, storageKey]
+        : [storageKey];
 
     if (env.R2_BUCKET) {
       for (const candidate of keyCandidates) {
@@ -206,6 +253,7 @@ async function fetchImageAsset(
           if (bytes.byteLength > 0 && bytes.byteLength <= MAX_IMAGE_BYTES) {
             return { bytes, mimeType };
           }
+          failedUrls.add(url);
           return null;
         }
       }
@@ -219,10 +267,11 @@ async function fetchImageAsset(
             if (bytes && bytes.byteLength > 0) {
               return { bytes, mimeType };
             }
+            failedUrls.add(url);
             return null;
           }
         } catch {
-          // Fall through to external fetch if direct S3 read fails
+          // Fall through to external fetch
         }
       }
     }
@@ -245,7 +294,32 @@ async function fetchImageAsset(
     }
   }
 
+  failedUrls.add(url);
   return null;
+}
+
+async function fetchUrlsConcurrently(
+  urls: readonly string[],
+  env: Env,
+  folder: string,
+  failedUrls: Set<string>,
+  onImage: (entry: { url: string; bytes: Uint8Array; mimeType: string }) => void,
+): Promise<void> {
+  if (urls.length === 0) return;
+  let cursor = 0;
+  const workerCount = Math.min(EXPORT_FETCH_CONCURRENCY, urls.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (cursor < urls.length) {
+        const currentUrl = urls[cursor];
+        cursor += 1;
+        if (!currentUrl) continue;
+        const fetched = await fetchImageAsset(currentUrl, env, folder, failedUrls);
+        if (!fetched) continue;
+        onImage({ url: currentUrl, ...fetched });
+      }
+    }),
+  );
 }
 
 function pushZipDeflate(zip: Zip, filename: string, bytes: Uint8Array) {
@@ -262,6 +336,13 @@ function pushZipImage(zip: Zip, filename: string, mimeType: string, bytes: Uint8
   const entry = new ZipPassThrough(filename);
   zip.add(entry);
   entry.push(bytes, true);
+}
+
+function inferImageExt(mimeType: string): string {
+  const sub = mimeType.split("/")[1]?.split(";")[0]?.trim().toLowerCase() ?? "png";
+  if (sub === "jpeg") return "jpg";
+  if (sub === "svg+xml") return "svg";
+  return sub.replace(/[^a-z0-9]/gi, "") || "png";
 }
 
 export function ExportService(): Hono {
@@ -321,56 +402,11 @@ export function ExportService(): Hono {
       tagsByFeed.set(row.feedId, list);
     }
 
-    let imgIdx = 0;
-    const inlineState: InlineExtractState = {
-      nextIndex: () => {
-        imgIdx += 1;
-        return imgIdx;
-      },
-      dedupe: new Map(),
-      images: [],
-      binaries: [],
-    };
-
-    const imageUrls = new Set<string>();
-    const exportFeeds = feedRows.map((f) => {
-      const content = includeImages ? extractInlineDataImages(f.content, inlineState) : f.content;
-      if (includeImages) {
-        for (const u of extractImageUrls(content)) imageUrls.add(u);
-      }
-      return {
-        id: f.id,
-        type: "post" as const,
-        alias: f.alias,
-        title: f.title,
-        summary: f.summary,
-        aiSummary: f.ai_summary,
-        content,
-        listed: f.listed,
-        draft: f.draft,
-        pinned: f.top,
-        tags: tagsByFeed.get(f.id) ?? [],
-        createdAt: toIsoString(f.createdAt),
-        updatedAt: toIsoString(f.updatedAt),
-      };
-    });
-
-    const exportMoments = momentRows.map((m) => {
-      const content = includeImages ? extractInlineDataImages(m.content, inlineState) : m.content;
-      if (includeImages) {
-        for (const u of extractImageUrls(content)) imageUrls.add(u);
-      }
-      return {
-        id: m.id,
-        content,
-        createdAt: toIsoString(m.createdAt),
-        updatedAt: toIsoString(m.updatedAt),
-      };
-    });
-
+    const feedAliasById = new Map(feedRows.map((f) => [f.id, f.alias]));
     const exportComments = commentRows.map((cm) => ({
       id: cm.id,
       feedId: cm.feedId,
+      entrySlug: feedAliasById.get(cm.feedId) ?? null,
       parentId: null,
       authorUsername: cm.authorUsername ?? null,
       content: cm.content,
@@ -381,28 +417,12 @@ export function ExportService(): Hono {
       createdAt: toIsoString(cm.createdAt),
     }));
 
-    const exportFriends = friendRows.map((fr) => {
-      if (includeImages && fr.avatar) imageUrls.add(fr.avatar);
-      return {
-        id: fr.id,
-        name: fr.name,
-        desc: fr.desc,
-        avatar: fr.avatar,
-        url: fr.url,
-        accepted: fr.accepted,
-        health: fr.health,
-        sortOrder: fr.sort_order,
-        createdAt: toIsoString(fr.createdAt),
-      };
-    });
-
     const manifest = {
-      version: "rin-export-v1",
+      version: "rin-export-v2",
       source: "main",
       exportedAt: new Date().toISOString(),
     };
-    const folder = c.env.S3_FOLDER ? `${c.env.S3_FOLDER.replace(/\/+$/, "")}/` : "";
-    const urlList = includeImages ? [...imageUrls] : [];
+    const folderPrefix = c.env.S3_FOLDER ? `${c.env.S3_FOLDER.replace(/\/+$/, "")}/` : "";
     const env = c.env;
 
     const stream = new ReadableStream<Uint8Array>({
@@ -422,38 +442,146 @@ export function ExportService(): Hono {
 
         try {
           pushZipDeflate(zip, "manifest.json", strToU8(JSON.stringify(manifest)));
-          pushZipDeflate(zip, "feeds.json", strToU8(JSON.stringify(exportFeeds)));
-          pushZipDeflate(zip, "moments.json", strToU8(JSON.stringify(exportMoments)));
           pushZipDeflate(zip, "comments.json", strToU8(JSON.stringify(exportComments)));
-          pushZipDeflate(zip, "friends.json", strToU8(JSON.stringify(exportFriends)));
 
-          const images: ExportImageMeta[] = [...inlineState.images];
-          for (const bin of inlineState.binaries) {
-            pushZipImage(zip, bin.path, bin.mimeType, bin.bytes);
+          const failedUrls = new Set<string>();
+          const usedPostDirs = new Set<string>();
+
+          for (const f of feedRows) {
+            const slug = f.alias || String(f.id);
+            const dirName = allocateFolderName(slug, String(f.id), usedPostDirs);
+            const dir = `posts/${dirName}`;
+
+            let fileIdx = 0;
+            const inlineDedupe = new Map<string, string>();
+            const localUrlMap = new Map<string, string>();
+
+            const cleanedBody = includeImages
+              ? extractInlineDataImagesToRelative(
+                  f.content,
+                  (mimeType, ext, bytes, dedupeKey) => {
+                    const hit = inlineDedupe.get(dedupeKey);
+                    if (hit) return hit;
+                    fileIdx += 1;
+                    const filename = `${String(fileIdx).padStart(4, "0")}.${ext}`;
+                    const rel = `./${filename}`;
+                    inlineDedupe.set(dedupeKey, rel);
+                    pushZipImage(zip, `${dir}/${filename}`, mimeType, bytes);
+                    return rel;
+                  },
+                )
+              : f.content;
+
+            if (includeImages) {
+              const urls = [...new Set(extractImageUrls(cleanedBody))];
+              await fetchUrlsConcurrently(urls, env, folderPrefix, failedUrls, ({ url, bytes, mimeType }) => {
+                fileIdx += 1;
+                const ext = inferImageExt(mimeType);
+                const filename = `${String(fileIdx).padStart(4, "0")}.${ext}`;
+                localUrlMap.set(url, `./${filename}`);
+                pushZipImage(zip, `${dir}/${filename}`, mimeType, bytes);
+              });
+            }
+
+            const finalBody = rewriteExportUrls(cleanedBody, localUrlMap);
+            const mdText = serializeFrontmatter(
+              {
+                id: f.id,
+                type: "post",
+                slug,
+                title: f.title ?? slug,
+                ...(f.summary ? { summary: f.summary } : {}),
+                ...(f.ai_summary ? { aiSummary: f.ai_summary } : {}),
+                status: f.draft ? "draft" : "published",
+                listed: Boolean(f.listed),
+                pinned: Boolean(f.top),
+                tags: tagsByFeed.get(f.id) ?? [],
+                createdAt: toIsoString(f.createdAt),
+                updatedAt: toIsoString(f.updatedAt),
+              },
+              finalBody,
+            );
+            pushZipDeflate(zip, `${dir}/index.md`, strToU8(mdText));
           }
 
-          if (urlList.length > 0) {
-            let cursor = 0;
-            const workerCount = Math.min(EXPORT_FETCH_CONCURRENCY, urlList.length);
-            await Promise.all(
-              Array.from({ length: workerCount }, async () => {
-                while (cursor < urlList.length) {
-                  const currentUrl = urlList[cursor];
-                  cursor += 1;
-                  if (!currentUrl) continue;
-                  const fetched = await fetchImageAsset(currentUrl, env, folder);
-                  if (!fetched) continue;
-                  imgIdx += 1;
-                  const ext = fetched.mimeType.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || "png";
-                  const path = `images/${String(imgIdx).padStart(4, "0")}.${ext}`;
-                  images.push({ path, originalUrl: currentUrl, mimeType: fetched.mimeType });
-                  pushZipImage(zip, path, fetched.mimeType, fetched.bytes);
-                }
-              }),
+          for (let mIdx = 0; mIdx < momentRows.length; mIdx += 1) {
+            const m = momentRows[mIdx]!;
+            const dir = `moments/${String(m.id ?? mIdx + 1).padStart(4, "0")}`;
+            let fileIdx = 0;
+            const inlineDedupe = new Map<string, string>();
+            const localUrlMap = new Map<string, string>();
+
+            const cleanedBody = includeImages
+              ? extractInlineDataImagesToRelative(
+                  m.content,
+                  (mimeType, ext, bytes, dedupeKey) => {
+                    const hit = inlineDedupe.get(dedupeKey);
+                    if (hit) return hit;
+                    fileIdx += 1;
+                    const filename = `${String(fileIdx).padStart(4, "0")}.${ext}`;
+                    const rel = `./${filename}`;
+                    inlineDedupe.set(dedupeKey, rel);
+                    pushZipImage(zip, `${dir}/${filename}`, mimeType, bytes);
+                    return rel;
+                  },
+                )
+              : m.content;
+
+            if (includeImages) {
+              const urls = [...new Set(extractImageUrls(cleanedBody))];
+              await fetchUrlsConcurrently(urls, env, folderPrefix, failedUrls, ({ url, bytes, mimeType }) => {
+                fileIdx += 1;
+                const ext = inferImageExt(mimeType);
+                const filename = `${String(fileIdx).padStart(4, "0")}.${ext}`;
+                localUrlMap.set(url, `./${filename}`);
+                pushZipImage(zip, `${dir}/${filename}`, mimeType, bytes);
+              });
+            }
+
+            const mdText = serializeFrontmatter(
+              {
+                id: m.id,
+                createdAt: toIsoString(m.createdAt),
+                updatedAt: toIsoString(m.updatedAt),
+              },
+              rewriteExportUrls(cleanedBody, localUrlMap),
+            );
+            pushZipDeflate(zip, `${dir}/index.md`, strToU8(mdText));
+          }
+
+          const friendAvatarMap = new Map<string, string>();
+          if (includeImages) {
+            const avatarUrls = [
+              ...new Set(friendRows.map((fr) => fr.avatar?.trim()).filter((u): u is string => Boolean(u))),
+            ];
+            let friendIdx = 0;
+            await fetchUrlsConcurrently(
+              avatarUrls,
+              env,
+              folderPrefix,
+              failedUrls,
+              ({ url, bytes, mimeType }) => {
+                friendIdx += 1;
+                const ext = inferImageExt(mimeType);
+                const path = `friends/${String(friendIdx).padStart(4, "0")}.${ext}`;
+                friendAvatarMap.set(url, `./${path}`);
+                pushZipImage(zip, path, mimeType, bytes);
+              },
             );
           }
 
-          pushZipDeflate(zip, "images.json", strToU8(JSON.stringify(images)));
+          const exportFriends = friendRows.map((fr) => ({
+            id: fr.id,
+            name: fr.name,
+            desc: fr.desc,
+            avatar: fr.avatar ? (friendAvatarMap.get(fr.avatar) ?? fr.avatar) : "",
+            url: fr.url,
+            accepted: fr.accepted,
+            health: fr.health,
+            sortOrder: fr.sort_order,
+            createdAt: toIsoString(fr.createdAt),
+          }));
+          pushZipDeflate(zip, "friends.json", strToU8(JSON.stringify(exportFriends)));
           zip.end();
         } catch (err) {
           controller.error(err);
