@@ -75,7 +75,7 @@ Rin automatically detects additional bindings added in **Cloudflare Dashboard �
 | **Rate Limiter** | `RATE_LIMITER` | Edge rate limiting for public endpoints |
 | **Analytics Engine** | `ANALYTICS_ENGINE` | Optional custom analytics dataset sink |
 
-- **Cron Triggers (`triggers.crons`)**: Edit [`wrangler.jsonc`](../../../apps/web/wrangler.jsonc) if you want scheduled friend link health checks; otherwise trigger checks manually in **Admin → Friends**.
+- **Cron Triggers (`triggers.crons`)**: Edit [`wrangler.jsonc`](../../../wrangler.jsonc) if you want scheduled friend link health checks; otherwise trigger checks manually in **Admin → Friends**.
 - **Cloudflare Turnstile**: Enable under **Admin → Settings → Moderation & Anti-Spam**, enter your Turnstile **Site Key** and **Secret Key**, and public comments + friend link applications are protected automatically.
 
 ---

@@ -61,25 +61,39 @@ export interface BatchMediaCompressStatusResponse {
 }
 
 const COMPRESSIBLE_IMAGE_MIMES = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
+const ANIMATED_IMAGE_MIMES = new Set(["image/gif"]);
 
-export function isCompressibleImageMime(mimeType: string): boolean {
-  const base = mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
-  return COMPRESSIBLE_IMAGE_MIMES.has(base);
+export interface ImageCompressionCapabilities {
+  allowAnimated?: boolean;
 }
 
-export function needsThumbnailGeneration(asset: {
-  mimeType: string;
-  width?: number | null;
-  variantCount?: number;
-  variants?: readonly unknown[];
-}): boolean {
+export function isCompressibleImageMime(
+  mimeType: string,
+  options?: ImageCompressionCapabilities,
+): boolean {
+  const base = mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (COMPRESSIBLE_IMAGE_MIMES.has(base)) {
+    return true;
+  }
+  return Boolean(options?.allowAnimated && ANIMATED_IMAGE_MIMES.has(base));
+}
+
+export function needsThumbnailGeneration(
+  asset: {
+    mimeType: string;
+    width?: number | null;
+    variantCount?: number;
+    variants?: readonly unknown[];
+  },
+  options?: ImageCompressionCapabilities,
+): boolean {
   const existing = asset.variantCount ?? asset.variants?.length ?? 0;
   if (existing > 0) {
     return false;
   }
   const baseMime = asset.mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
   const isCandidateMime =
-    isCompressibleImageMime(baseMime) ||
+    isCompressibleImageMime(baseMime, options) ||
     baseMime === "" ||
     baseMime === "application/octet-stream" ||
     baseMime === "binary/octet-stream";
@@ -141,11 +155,7 @@ export function isTransformableBlobUrl(url: string): boolean {
   const [pathPart, queryPart = ""] = trimmed.split("?");
   if (!pathPart) return false;
   const lowerPath = pathPart.toLowerCase();
-  if (
-    lowerPath.endsWith(".gif") ||
-    lowerPath.endsWith(".svg") ||
-    lowerPath.includes("/_variants/")
-  ) {
+  if (lowerPath.endsWith(".svg") || lowerPath.includes("/_variants/")) {
     return false;
   }
   if (queryPart) {

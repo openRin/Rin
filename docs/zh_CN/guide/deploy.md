@@ -75,7 +75,7 @@ Rin 会自动识别 **Cloudflare Dashboard → Workers & Pages → Settings → 
 | **Rate Limiter** | `RATE_LIMITER` | 公开接口边缘限流 |
 | **Analytics Engine** | `ANALYTICS_ENGINE` | 可选自定义统计数据集写入 |
 
-- **定时任务（`triggers.crons`）**：如需定时执行友链健康检查，可按需编辑 [`wrangler.jsonc`](../../../apps/web/wrangler.jsonc)；否则也可随时在 **后台 → 友链** 手动触发检测。
+- **定时任务（`triggers.crons`）**：如需定时执行友链健康检查，可按需编辑 [`wrangler.jsonc`](../../../wrangler.jsonc)；否则也可随时在 **后台 → 友链** 手动触发检测。
 - **Cloudflare Turnstile**：在 **后台 → 站点设置 → 审核与安全** 开启并填入 **Site Key** 与 **Secret Key** 后，公开评论与友链申请会自动受人机验证保护。
 
 ---

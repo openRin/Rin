@@ -3,7 +3,8 @@ import type { RinEnv } from "./env.ts";
 import { buildSafeBlobHeaders } from "./storage.ts";
 
 export type ImageFitMode = "scale-down" | "contain" | "cover" | "crop" | "pad";
-export type ImageOutputMime = "image/jpeg" | "image/png" | "image/webp" | "image/avif";
+export type ImageOutputMime =
+  "image/jpeg" | "image/png" | "image/webp" | "image/avif" | "image/gif";
 
 export interface ParsedImageTransform {
   width?: number;
@@ -20,6 +21,7 @@ const TRANSFORMABLE_SOURCE_TYPES = new Set<string>([
   "image/png",
   "image/webp",
   "image/avif",
+  "image/gif",
 ]);
 
 function parsePositiveInt(raw: string | null, min: number, max: number): number | undefined {
@@ -34,9 +36,13 @@ function resolveAutoOutputMime(
   sourceContentType: string,
 ): ImageOutputMime {
   const accept = (acceptHeader ?? "").toLowerCase();
+  const baseSource = sourceContentType.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (baseSource === "image/gif") {
+    return accept.includes("image/webp") ? "image/webp" : "image/gif";
+  }
   if (accept.includes("image/avif")) return "image/avif";
   if (accept.includes("image/webp")) return "image/webp";
-  if (sourceContentType.startsWith("image/png")) return "image/png";
+  if (baseSource === "image/png") return "image/png";
   return "image/jpeg";
 }
 
@@ -54,6 +60,7 @@ function normalizeFormatParam(
   }
   if (fmt === "avif") return { format: "image/avif", varyAccept: false };
   if (fmt === "webp") return { format: "image/webp", varyAccept: false };
+  if (fmt === "gif") return { format: "image/gif", varyAccept: false };
   if (fmt === "png") return { format: "image/png", varyAccept: false };
   if (fmt === "jpg" || fmt === "jpeg") return { format: "image/jpeg", varyAccept: false };
   return {
@@ -151,9 +158,13 @@ export async function maybeTransformImageResponse(
       });
     }
 
+    const baseSource = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
+    const isAnimatedSource = baseSource === "image/gif" || baseSource === "image/webp";
+
     const result = await transformer.output({
       format: parsed.format,
       quality: parsed.quality,
+      ...(isAnimatedSource ? { anim: true } : {}),
     });
 
     void fallbackStream.cancel().catch(() => {});

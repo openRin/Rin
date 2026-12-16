@@ -4,7 +4,7 @@ English | [简体中文](./README_zh_CN.md)
 
 [![CI](https://github.com/openRin/Rin/actions/workflows/ci.yml/badge.svg)](https://github.com/openRin/Rin/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/openRin/Rin/tree/next)
+[![Deploy to Cloudflare](https://img.shields.io/badge/Deploy%20to-Cloudflare-F38020?logo=cloudflare&logoColor=white)](https://deploy.workers.cloudflare.com/?url=https://github.com/openRin/Rin/tree/next)
 
 An edge-first, modular open-source blogging platform built on **Sync Micro-JSX**, **Micro-Fetch Router**, **Typed Micro-DB** (pure D1 SQL), **Micro-Validator**, **Vue 3** (Admin SPA only), **zero-Vue vanilla TS Islands**, **Vite 8**, **Pure Less**, and **Cloudflare Workers + D1**.
 

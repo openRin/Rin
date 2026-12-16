@@ -100,7 +100,7 @@ export function workerConfig(prodManifest?: WebAssetManifest): InlineConfig {
 }
 
 export async function writeWranglerConfig() {
-  const rawText = await Bun.file(resolve(webDir, "wrangler.jsonc")).text();
+  const rawText = await Bun.file(resolve(webDir, "../../wrangler.jsonc")).text();
   const { $schema: _schema, ...config } = Bun.JSONC.parse(rawText) as Unstable_RawConfig;
   for (const db of config.d1_databases ?? []) {
     db.migrations_dir = "../../../../packages/db/migrations";

@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/openRin/Rin/actions/workflows/ci.yml/badge.svg)](https://github.com/openRin/Rin/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/openRin/Rin/tree/next)
+[![Deploy to Cloudflare](https://img.shields.io/badge/Deploy%20to-Cloudflare-F38020?logo=cloudflare&logoColor=white)](https://deploy.workers.cloudflare.com/?url=https://github.com/openRin/Rin/tree/next)
 
 面向 Edge 架构的开源模块化博客平台，基于 **Sync Micro-JSX**、**Micro-Fetch Router**、**Typed Micro-DB**（纯 D1 SQL）、**Micro-Validator**、**Vue 3**（仅管理后台 SPA）、**零 Vue 原生 TS Islands**、**Vite 8**、**Pure Less** 与 **Cloudflare Workers + D1** 构建。
 

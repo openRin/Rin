@@ -37,11 +37,13 @@ describe("media-variants helpers", () => {
     expect(isCompressibleImageMime("image/png")).toBe(true);
     expect(isCompressibleImageMime("image/jpeg; charset=utf-8")).toBe(true);
     expect(isCompressibleImageMime("image/gif")).toBe(false);
+    expect(isCompressibleImageMime("image/gif", { allowAnimated: true })).toBe(true);
     expect(isCompressibleImageMime("image/svg+xml")).toBe(false);
 
     expect(isTransformableBlobUrl("/blob/uploads/2026/12/test.png")).toBe(true);
     expect(isTransformableBlobUrl("https://cdn.example.com/blob/uploads/test.webp")).toBe(true);
-    expect(isTransformableBlobUrl("/blob/uploads/anim.gif")).toBe(false);
+    expect(isTransformableBlobUrl("/blob/uploads/anim.gif")).toBe(true);
+    expect(isTransformableBlobUrl("/blob/uploads/icon.svg")).toBe(false);
     expect(isTransformableBlobUrl("/blob/_variants/uploads/test.png/sm.webp")).toBe(false);
     expect(isTransformableBlobUrl("/blob/uploads/test.png?w=320")).toBe(false);
     expect(isTransformableBlobUrl("https://external.example.com/img.png")).toBe(false);
@@ -205,6 +207,21 @@ describe("media-variants helpers", () => {
       false,
     );
     expect(needsThumbnailGeneration({ mimeType: "image/gif", width: 800 })).toBe(false);
+    expect(
+      needsThumbnailGeneration({ mimeType: "image/gif", width: 800 }, { allowAnimated: true }),
+    ).toBe(true);
+    expect(
+      needsThumbnailGeneration(
+        { mimeType: "image/gif", width: 320, variants: [] },
+        { allowAnimated: true },
+      ),
+    ).toBe(false);
+    expect(
+      needsThumbnailGeneration(
+        { mimeType: "image/gif", width: 800, variants: [{}] },
+        { allowAnimated: true },
+      ),
+    ).toBe(false);
     expect(needsThumbnailGeneration({ mimeType: "image/svg+xml", width: 800 })).toBe(false);
   });
 });

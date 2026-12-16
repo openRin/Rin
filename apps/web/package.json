@@ -9,7 +9,7 @@
     "preview": "wrangler dev --config dist/server/wrangler.json --persist-to .wrangler/state --port 4321",
     "check": "tsc --noEmit && tsc -p tsconfig.islands.json --noEmit",
     "test": "bun test",
-    "cf-typegen": "wrangler types"
+    "cf-typegen": "wrangler types --config ../../wrangler.jsonc"
   },
   "dependencies": {
     "@openrin/contracts": "workspace:*",

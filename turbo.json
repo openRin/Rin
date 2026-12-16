@@ -8,7 +8,8 @@
     "DB_NAME",
     "GITHUB_OUTPUT",
     "GITHUB_TOKEN",
-    "WORKER_NAME"
+    "WORKER_NAME",
+    "WORKERS_CI"
   ],
   "tasks": {
     "build": {

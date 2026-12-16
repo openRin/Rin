@@ -20,7 +20,7 @@
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "test": "bun test packages/ apps/web/src apps/admin/src scripts/",
-    "db:migrate:local": "bun x wrangler d1 migrations apply DB --local --config apps/web/wrangler.jsonc",
+    "db:migrate:local": "bun x wrangler d1 migrations apply DB --local --config wrangler.jsonc",
     "deploy": "bun scripts/deploy-cf.ts",
     "sdk:build": "bun scripts/sdk.ts build",
     "sdk:pack": "bun scripts/sdk.ts pack",

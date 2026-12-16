@@ -122,8 +122,10 @@ export const contentApi = {
     try {
       const compressed = await compressBlobToVariants(file);
       if (compressed) {
-        form.append("width", String(compressed.width));
-        form.append("height", String(compressed.height));
+        if (compressed.width > 0 && compressed.height > 0) {
+          form.append("width", String(compressed.width));
+          form.append("height", String(compressed.height));
+        }
         for (const v of compressed.variants) {
           form.append(`variant_${v.preset}`, v.file);
           form.append(`variant_${v.preset}_w`, String(v.width));
@@ -149,8 +151,13 @@ export const contentApi = {
     compressed: CompressedMediaResult,
   ): Promise<{ ok: boolean; variants: MediaVariantDTO[] }> {
     const form = new FormData();
-    form.append("sourceWidth", String(compressed.width));
-    form.append("sourceHeight", String(compressed.height));
+    if (compressed.width > 0 && compressed.height > 0) {
+      form.append("sourceWidth", String(compressed.width));
+      form.append("sourceHeight", String(compressed.height));
+    }
+    if (compressed.detectedMimeType) {
+      form.append("detectedMimeType", compressed.detectedMimeType);
+    }
     for (const v of compressed.variants) {
       form.append(`variant_${v.preset}`, v.file);
       form.append(`variant_${v.preset}_w`, String(v.width));
@@ -168,8 +175,9 @@ export const contentApi = {
         item.id === id
           ? {
               ...item,
-              width: compressed.width,
-              height: compressed.height,
+              ...(compressed.width > 0 ? { width: compressed.width } : {}),
+              ...(compressed.height > 0 ? { height: compressed.height } : {}),
+              ...(compressed.detectedMimeType ? { mimeType: compressed.detectedMimeType } : {}),
               variants: res.variants,
             }
           : item,

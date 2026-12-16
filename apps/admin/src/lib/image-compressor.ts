@@ -15,6 +15,7 @@ export interface CompressedMediaResult {
   width: number;
   height: number;
   variants: GeneratedMediaVariant[];
+  detectedMimeType?: string;
 }
 
 async function decodeImageFromBlob(blob: Blob): Promise<{
@@ -53,6 +54,21 @@ async function decodeImageFromBlob(blob: Blob): Promise<{
   }
 }
 
+async function isGifBlob(blob: Blob): Promise<boolean> {
+  if (blob.size < 6) {
+    return false;
+  }
+  const header = new Uint8Array(await blob.slice(0, 6).arrayBuffer());
+  return (
+    header[0] === 0x47 &&
+    header[1] === 0x49 &&
+    header[2] === 0x46 &&
+    header[3] === 0x38 &&
+    (header[4] === 0x37 || header[4] === 0x39) &&
+    header[5] === 0x61
+  );
+}
+
 export async function compressBlobToVariants(blob: Blob): Promise<CompressedMediaResult | null> {
   if (typeof document === "undefined") {
     return null;
@@ -64,6 +80,16 @@ export async function compressBlobToVariants(blob: Blob): Promise<CompressedMedi
     baseType !== "application/octet-stream" &&
     baseType !== "binary/octet-stream"
   ) {
+    return null;
+  }
+  if (await isGifBlob(blob)) {
+    if (
+      !baseType ||
+      baseType === "application/octet-stream" ||
+      baseType === "binary/octet-stream"
+    ) {
+      return { width: 0, height: 0, variants: [], detectedMimeType: "image/gif" };
+    }
     return null;
   }
 

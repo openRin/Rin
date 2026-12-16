@@ -50,6 +50,18 @@ async function createTestApp(extraEnv: Partial<RinEnv> = {}) {
       "utf8",
     ),
   );
+  sqlite.exec(
+    readFileSync(
+      resolve(import.meta.dir, "../../../db/migrations/0004_default_show_untranslated.sql"),
+      "utf8",
+    ),
+  );
+  sqlite.exec(
+    readFileSync(
+      resolve(import.meta.dir, "../../../db/migrations/0005_media_variants.sql"),
+      "utf8",
+    ),
+  );
 
   const now = new Date().toISOString();
   const passwordHash = await hashPassword("admin123456");
@@ -98,6 +110,7 @@ function createFakeR2(store = new Map<string, { body: Uint8Array; contentType: s
           },
         }),
         size: hit.body.byteLength,
+        arrayBuffer: async () => hit.body.slice().buffer,
         httpEtag: '"mock-etag"',
         httpMetadata: { contentType: hit.contentType },
         writeHttpMetadata: (headers: Headers) => {
@@ -146,19 +159,29 @@ function createFakeQueue(sent: unknown[] = []) {
   };
 }
 
-function createFakeImages(opts?: { shouldThrow?: boolean; outputMime?: string }) {
+function createFakeImages(opts?: {
+  shouldThrow?: boolean;
+  outputMime?: string;
+  outputBytes?: Uint8Array;
+  outputCalls?: Array<{ format: string; quality?: number; anim?: boolean }>;
+}) {
   return {
     info: async () => ({ format: "image/png", width: 800, height: 600, fileSize: 1024 }),
     input: () => {
       const transformer = {
         transform: () => transformer,
         draw: () => transformer,
-        output: async (outOpts: { format?: string }) => {
+        output: async (outOpts: { format?: string; quality?: number; anim?: boolean }) => {
+          opts?.outputCalls?.push({
+            format: outOpts.format ?? "",
+            quality: outOpts.quality,
+            anim: outOpts.anim,
+          });
           if (opts?.shouldThrow) {
             throw new Error("images transform failed");
           }
           const mime = opts?.outputMime ?? outOpts.format ?? "image/webp";
-          const bytes = new TextEncoder().encode(`transformed:${mime}`);
+          const bytes = opts?.outputBytes ?? new TextEncoder().encode(`transformed:${mime}`);
           return {
             contentType: () => mime,
             image: () =>
@@ -168,7 +191,8 @@ function createFakeImages(opts?: { shouldThrow?: boolean; outputMime?: string })
                   controller.close();
                 },
               }),
-            response: () => new Response(bytes, { headers: { "Content-Type": mime } }),
+            response: () =>
+              new Response(bytes as unknown as BodyInit, { headers: { "Content-Type": mime } }),
           };
         },
       };
@@ -373,6 +397,175 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
     expect(fallbackRes.status).toBe(200);
     expect(fallbackRes.headers.get("X-Rin-Image-Transform")).toBe("fallback-original");
     expect(await fallbackRes.text()).toBe("raw-png-bytes");
+
+    // 4. Animated GIF transform preserves anim: true, prefers animated WebP (never AVIF), and passes through when unbound
+    store.set("anim.gif", {
+      body: new TextEncoder().encode("GIF89a-raw-animated-gif-bytes-with-extra-payload"),
+      contentType: "image/gif",
+    });
+
+    const gifPassRes = await unbound.metaApp.fetch(
+      new Request("http://localhost/blob/anim.gif?w=400&f=auto", {
+        headers: { Accept: "image/avif,image/webp,*/*" },
+      }),
+      unbound.env,
+    );
+    expect(gifPassRes.status).toBe(200);
+    expect(gifPassRes.headers.get("X-Rin-Image-Transform")).toBe("passthrough");
+    expect(await gifPassRes.text()).toBe("GIF89a-raw-animated-gif-bytes-with-extra-payload");
+
+    const gifOutputCalls: Array<{ format: string; quality?: number; anim?: boolean }> = [];
+    const gifBound = await createTestApp({
+      MEDIA_BUCKET: fakeR2 as unknown as R2Bucket,
+      IMAGES: createFakeImages({ outputCalls: gifOutputCalls }) as unknown as ImagesBinding,
+    });
+
+    const gifWebpRes = await gifBound.metaApp.fetch(
+      new Request("http://localhost/blob/anim.gif?w=400&f=auto", {
+        headers: { Accept: "image/avif,image/webp,*/*" },
+      }),
+      gifBound.env,
+    );
+    expect(gifWebpRes.status).toBe(200);
+    expect(gifWebpRes.headers.get("X-Rin-Image-Transform")).toBe("cf-images");
+    expect(gifWebpRes.headers.get("Content-Type")).toBe("image/webp");
+    expect(gifOutputCalls.at(-1)).toEqual({ format: "image/webp", quality: 82, anim: true });
+
+    const gifOrigRes = await gifBound.metaApp.fetch(
+      new Request("http://localhost/blob/anim.gif?w=400&f=auto", {
+        headers: { Accept: "*/*" },
+      }),
+      gifBound.env,
+    );
+    expect(gifOrigRes.status).toBe(200);
+    expect(gifOrigRes.headers.get("Content-Type")).toBe("image/gif");
+    expect(gifOutputCalls.at(-1)).toEqual({ format: "image/gif", quality: 82, anim: true });
+
+    // 5. Batch compress includes GIF when IMAGES is bound (with anim: true) and skips GIF in browser mode when unbound
+    const nowIso = new Date().toISOString();
+    const origGifKey = "uploads/2026/12/anim.gif";
+    const origGifBytes = new Uint8Array(2048);
+    origGifBytes.set([0x47, 0x49, 0x46, 0x38, 0x39, 0x61], 0);
+    store.set(origGifKey, { body: origGifBytes, contentType: "image/gif" });
+    const insertGif = gifBound.sqlite
+      .prepare(
+        "INSERT INTO media_assets (key, url, mime_type, size_bytes, width, height, storage_backend, uploader_id, created_at) VALUES (?, ?, 'image/gif', ?, 800, 600, 'r2', 1, ?)",
+      )
+      .run(origGifKey, `/blob/${origGifKey}`, origGifBytes.byteLength, nowIso);
+    const gifAssetId = Number(insertGif.lastInsertRowid);
+
+    const cookie = await loginAsAdmin(gifBound.app, gifBound.env);
+    const batchRes = await gifBound.app.fetch(
+      new Request("http://localhost/v1/admin/media/compress-batch", {
+        method: "POST",
+        headers: { Cookie: cookie, "Content-Type": "application/json" },
+        body: JSON.stringify({ assetIds: [gifAssetId] }),
+      }),
+      gifBound.env,
+    );
+    expect(batchRes.status).toBe(202);
+    const batchJson = (await batchRes.json()) as { ok: boolean; totalAssets: number };
+    expect(batchJson.ok).toBe(true);
+    expect(batchJson.totalAssets).toBe(1);
+    expect(gifOutputCalls.some((c) => c.format === "image/webp" && c.anim === true)).toBe(true);
+
+    // Unbound IMAGES -> browser mode excludes GIF from pendingAssetIds
+    const unboundGif = await createTestApp({
+      MEDIA_BUCKET: fakeR2 as unknown as R2Bucket,
+    });
+    const unboundInsert = unboundGif.sqlite
+      .prepare(
+        "INSERT INTO media_assets (key, url, mime_type, size_bytes, width, height, storage_backend, uploader_id, created_at) VALUES (?, ?, 'image/gif', ?, 800, 600, 'r2', 1, ?)",
+      )
+      .run(origGifKey, `/blob/${origGifKey}`, origGifBytes.byteLength, nowIso);
+    const unboundCookie = await loginAsAdmin(unboundGif.app, unboundGif.env);
+    const unboundBatchRes = await unboundGif.app.fetch(
+      new Request("http://localhost/v1/admin/media/compress-batch", {
+        method: "POST",
+        headers: { Cookie: unboundCookie, "Content-Type": "application/json" },
+        body: JSON.stringify({ assetIds: [Number(unboundInsert.lastInsertRowid)] }),
+      }),
+      unboundGif.env,
+    );
+    expect(unboundBatchRes.status).toBe(200);
+    const unboundBatchJson = (await unboundBatchRes.json()) as {
+      mode: string;
+      totalAssets: number;
+      pendingAssetIds?: number[];
+    };
+    expect(unboundBatchJson.mode).toBe("browser");
+    expect(unboundBatchJson.totalAssets).toBe(0);
+    expect(unboundBatchJson.pendingAssetIds).toEqual([]);
+
+    // Oversized / untransformed GIF passthrough (>50MP) is not stored as a fake variant
+    const passthroughApp = await createTestApp({
+      MEDIA_BUCKET: fakeR2 as unknown as R2Bucket,
+      IMAGES: createFakeImages({
+        outputMime: "image/gif",
+        outputBytes: origGifBytes,
+      }) as unknown as ImagesBinding,
+    });
+    const passthroughInsert = passthroughApp.sqlite
+      .prepare(
+        "INSERT INTO media_assets (key, url, mime_type, size_bytes, width, height, storage_backend, uploader_id, created_at) VALUES (?, ?, 'image/gif', ?, 800, 600, 'r2', 1, ?)",
+      )
+      .run(origGifKey, `/blob/${origGifKey}`, origGifBytes.byteLength, nowIso);
+    const passthroughAssetId = Number(passthroughInsert.lastInsertRowid);
+    const { compressAssetWithImagesBinding } = await import("../media-compress.ts");
+    const passthroughResult = await compressAssetWithImagesBinding(
+      passthroughApp.env,
+      passthroughApp.d1,
+      passthroughAssetId,
+    );
+    expect(passthroughResult.ok).toBe(true);
+    expect(passthroughResult.generatedVariants).toBe(0);
+
+    // 6. Free-tier (unbound IMAGES) GET /blob/anim.gif?w=768 skips _variants R2 probes
+    const r2GetKeys: string[] = [];
+    const trackedR2 = {
+      ...fakeR2,
+      get: async (key: string) => {
+        r2GetKeys.push(key);
+        return fakeR2.get(key);
+      },
+    };
+    const freeGifApp = await createTestApp({
+      MEDIA_BUCKET: trackedR2 as unknown as R2Bucket,
+    });
+    const freeGifRes = await freeGifApp.metaApp.fetch(
+      new Request("http://localhost/blob/anim.gif?w=768"),
+      freeGifApp.env,
+    );
+    expect(freeGifRes.status).toBe(200);
+    expect(r2GetKeys).toEqual(["anim.gif"]);
+
+    // 7. POST /v1/admin/media/:id/variants with detectedMimeType=image/gif updates application/octet-stream asset
+    const legacyInsert = unboundGif.sqlite
+      .prepare(
+        "INSERT INTO media_assets (key, url, mime_type, size_bytes, storage_backend, uploader_id, created_at) VALUES (?, ?, 'application/octet-stream', ?, 'r2', 1, ?)",
+      )
+      .run(
+        "uploads/2026/12/legacy.octetstream",
+        "/blob/uploads/2026/12/legacy.octetstream",
+        origGifBytes.byteLength,
+        nowIso,
+      );
+    const legacyId = Number(legacyInsert.lastInsertRowid);
+    const detectForm = new FormData();
+    detectForm.append("detectedMimeType", "image/gif");
+    const detectRes = await unboundGif.app.fetch(
+      new Request(`http://localhost/v1/admin/media/${legacyId}/variants`, {
+        method: "POST",
+        headers: { Cookie: unboundCookie },
+        body: detectForm,
+      }),
+      unboundGif.env,
+    );
+    expect(detectRes.status).toBe(200);
+    const updatedRow = unboundGif.sqlite
+      .prepare("SELECT mime_type FROM media_assets WHERE id = ?")
+      .get(legacyId) as { mime_type: string };
+    expect(updatedRow.mime_type).toBe("image/gif");
   });
 
   test("Rate Limiter uses CF binding when present and falls back to memory limiter when unbound or failing", async () => {
