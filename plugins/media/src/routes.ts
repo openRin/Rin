@@ -4,11 +4,16 @@ import {
   type BatchMediaResponse,
   BatchMediaSchema,
   type CleanupUnusedMediaResponse,
+  type DeleteUnexpectedMediaResponse,
+  DeleteUnexpectedMediaSchema,
   type InferOutput,
   isCompressibleImageMime,
   MEDIA_VARIANT_PRESETS,
   type MediaVariantPreset,
   needsThumbnailGeneration,
+  type UnexpectedMediaFileDTO,
+  type UnexpectedMediaListResponse,
+  UploadMediaJsonSchema,
 } from "@openrin/contracts";
 import { isAdmin, SETTING_KEYS } from "@openrin/core";
 import { batchStatements, chunkArray, deleteRow, type TableRow } from "@openrin/db";
@@ -16,22 +21,28 @@ import {
   AppError,
   type BackgroundTaskPayload,
   compressAssetWithImagesBinding,
+  DEFAULT_STORAGE_S3,
   deleteStorageObject,
+  deleteStorageObjectsBatch,
   enqueueOrRunTaskBatch,
   type IncomingMediaVariant,
   isBatchMediaCompressJobActive,
   isGenericBinaryMime,
   listMediaWithReferenceCountsAndS3,
+  listStorageObjects,
   MAX_UPLOAD_BYTES,
   parseIdParam,
   parseOptionalPagination,
   Router,
   readBatchMediaCompressJob,
+  readResponseBytesLimited,
   requirePermission,
   resolveImagesBinding,
   resolveTaskQueue,
   type ServerEnv,
   type StoredStorageConfig,
+  safeJsonParse,
+  sniffImageMimeFromBytes,
   startBatchMediaCompressJob,
   storeMediaVariants,
   storeUploadedImage,
@@ -84,6 +95,60 @@ async function parseVariantsFromBody(
     }
   }
   return result;
+}
+
+function isBlockedRemoteHost(hostname: string): boolean {
+  const host = hostname
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "");
+  if (
+    host === "localhost" ||
+    host === "0.0.0.0" ||
+    host === "::1" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local")
+  ) {
+    return true;
+  }
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (ipv4) {
+    const a = Number(ipv4[1]);
+    const b = Number(ipv4[2]);
+    if (
+      a === 10 ||
+      a === 127 ||
+      a === 0 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const EXT_TO_MIME: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+  avif: "image/avif",
+  svg: "image/svg+xml",
+  ico: "image/x-icon",
+  json: "application/json",
+  txt: "text/plain",
+  md: "text/markdown",
+  zip: "application/zip",
+};
+
+function guessMimeFromKey(key: string): { mimeType: string; isImage: boolean } {
+  const dot = key.lastIndexOf(".");
+  const ext = dot !== -1 ? key.slice(dot + 1).toLowerCase() : "";
+  const mimeType = EXT_TO_MIME[ext] ?? "application/octet-stream";
+  return { mimeType, isImage: mimeType.startsWith("image/") };
 }
 
 export function createMediaRoutes() {
@@ -149,6 +214,100 @@ export function createMediaRoutes() {
 
   app.post("/upload", async (c) => {
     const user = c.get("user")!;
+    const contentType = c.req.header("content-type") ?? "";
+
+    if (contentType.includes("application/json")) {
+      let jsonBody: unknown;
+      try {
+        jsonBody = await c.req.json();
+      } catch {
+        throw new AppError("VALIDATION_ERROR", 400, "media.fileFieldRequired");
+      }
+      const parsed = (await import("@openrin/contracts")).v.safeParse(
+        UploadMediaJsonSchema,
+        jsonBody,
+      );
+      if (!parsed.success) {
+        throw new AppError("VALIDATION_ERROR", 400, "media.fileFieldRequired");
+      }
+      const input = parsed.output;
+      if (!input.dataBase64 && !input.sourceUrl) {
+        throw new AppError("VALIDATION_ERROR", 400, "media.fileFieldRequired");
+      }
+
+      let bytes: Uint8Array;
+      let fallbackMime = input.mimeType?.split(";")[0]?.trim().toLowerCase() ?? "";
+      let filename = input.filename?.trim() || "upload.png";
+
+      if (input.dataBase64) {
+        let b64 = input.dataBase64.trim();
+        const dataUriMatch = /^data:([^;,]+);base64,(.+)$/i.exec(b64);
+        if (dataUriMatch) {
+          if (!fallbackMime) fallbackMime = dataUriMatch[1]!.trim().toLowerCase();
+          b64 = dataUriMatch[2]!;
+        }
+        try {
+          const bin = atob(b64);
+          if (bin.length === 0 || bin.length > MAX_UPLOAD_BYTES) {
+            throw new AppError("VALIDATION_ERROR", 400, "media.fileSizeRange");
+          }
+          bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) {
+            bytes[i] = bin.charCodeAt(i);
+          }
+        } catch (err) {
+          if (err instanceof AppError) throw err;
+          throw new AppError("VALIDATION_ERROR", 400, "media.unsupportedFileType");
+        }
+      } else {
+        let parsedUrl: URL;
+        try {
+          parsedUrl = new URL(input.sourceUrl!);
+        } catch {
+          throw new AppError("VALIDATION_ERROR", 400, "media.unsupportedFileType");
+        }
+        if (
+          (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") ||
+          isBlockedRemoteHost(parsedUrl.hostname)
+        ) {
+          throw new AppError("VALIDATION_ERROR", 400, "media.unsupportedFileType");
+        }
+        const remoteRes = await fetch(parsedUrl.toString(), { redirect: "follow" }).catch(
+          () => null,
+        );
+        if (!remoteRes?.ok) {
+          throw new AppError("BAD_REQUEST", 400, "media.uploadFailed");
+        }
+        if (!fallbackMime) {
+          fallbackMime =
+            remoteRes.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
+        }
+        const fetchedBytes = await readResponseBytesLimited(remoteRes, MAX_UPLOAD_BYTES);
+        if (!fetchedBytes || fetchedBytes.byteLength === 0) {
+          throw new AppError("VALIDATION_ERROR", 400, "media.fileSizeRange");
+        }
+        bytes = fetchedBytes;
+        if (!input.filename) {
+          const lastSeg = parsedUrl.pathname.split("/").pop();
+          if (lastSeg) filename = lastSeg;
+        }
+      }
+
+      const sniffed = sniffImageMimeFromBytes(bytes.subarray(0, 16));
+      const mimeType =
+        sniffed?.mimeType ?? (fallbackMime === "image/svg+xml" ? "image/svg+xml" : fallbackMime);
+      if (!mimeType) {
+        throw new AppError("VALIDATION_ERROR", 400, "media.unsupportedFileType");
+      }
+
+      const file = new File([bytes.buffer as ArrayBuffer], filename, { type: mimeType });
+      const item = await storeUploadedImage(c, file, user.id, {
+        width: input.width,
+        height: input.height,
+      });
+      return c.json({ item }, 201);
+    }
+
     assertContentLengthWithin(c.req.header("content-length"), MAX_UPLOAD_BYTES * 2);
     const body = await c.req.parseBody();
     const file = body.file;
@@ -165,6 +324,138 @@ export function createMediaRoutes() {
     });
     return c.json({ item }, 201);
   });
+
+  app.get("/unexpected", async (c) => {
+    const user = c.get("user")!;
+    if (!isAdmin(user.role)) {
+      throw new AppError("FORBIDDEN", 403, "common.insufficientPermissions");
+    }
+    const rawDb = c.get("rawDb");
+    const [assetsRes, variantsRes, s3Res] = await rawDb.batch([
+      rawDb.prepare("SELECT key FROM media_assets"),
+      rawDb.prepare("SELECT key FROM media_variants"),
+      rawDb
+        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+        .bind(SETTING_KEYS.STORAGE_S3),
+    ]);
+
+    const indexedKeys = new Set<string>();
+    for (const row of (assetsRes?.results ?? []) as Array<{ key: string }>) {
+      indexedKeys.add(row.key);
+    }
+    for (const row of (variantsRes?.results ?? []) as Array<{ key: string }>) {
+      indexedKeys.add(row.key);
+    }
+
+    const s3Row = (s3Res?.results?.[0] ?? null) as { value_json?: string } | null;
+    const s3Cfg = safeJsonParse<StoredStorageConfig>(s3Row?.value_json, DEFAULT_STORAGE_S3);
+    const rawPrefix = c.req.query("prefix");
+    const defaultPrefix = (s3Cfg.s3Folder ?? "").trim().replace(/^\/+|\/+$/g, "");
+    const prefix =
+      rawPrefix !== undefined
+        ? rawPrefix.trim().replace(/^\/+/, "")
+        : defaultPrefix
+          ? `${defaultPrefix}/`
+          : "";
+
+    const listed = await listStorageObjects(c.env, s3Cfg, { prefix, maxObjects: 1000 });
+    const items: UnexpectedMediaFileDTO[] = [];
+    let totalBytes = 0;
+
+    for (const obj of listed.items) {
+      if (indexedKeys.has(obj.key)) continue;
+      if (obj.key.endsWith("/") && obj.sizeBytes === 0) continue;
+      const guessed = guessMimeFromKey(obj.key);
+      totalBytes += obj.sizeBytes;
+      items.push({
+        key: obj.key,
+        url: obj.url,
+        sizeBytes: obj.sizeBytes,
+        lastModified: obj.lastModified,
+        ...(obj.etag ? { etag: obj.etag } : {}),
+        storageBackend: obj.backend,
+        guessedMimeType: guessed.mimeType,
+        isImage: guessed.isImage,
+      });
+    }
+
+    const payload: UnexpectedMediaListResponse = {
+      items,
+      total: items.length,
+      totalBytes,
+      storageBackend: listed.backend,
+      prefix: listed.prefix,
+      truncated: listed.truncated,
+    };
+    return c.json(payload);
+  });
+
+  app.post(
+    "/unexpected/delete",
+    validateJson(DeleteUnexpectedMediaSchema, "media.invalidBatchPayload"),
+    async (c) => {
+      const user = c.get("user")!;
+      if (!isAdmin(user.role)) {
+        throw new AppError("FORBIDDEN", 403, "common.insufficientPermissions");
+      }
+      const rawDb = c.get("rawDb");
+      const input = c.req.valid<InferOutput<typeof DeleteUnexpectedMediaSchema>>("json");
+      const uniqueKeys = [...new Set(input.keys.map((k) => k.trim()).filter(Boolean))];
+      for (const k of uniqueKeys) {
+        if (k.startsWith("/") || k.includes("..")) {
+          throw new AppError("VALIDATION_ERROR", 400, "media.invalidBatchPayload");
+        }
+      }
+
+      const chunks = chunkArray(uniqueKeys, 80);
+      const assetStmts = chunks.map((chunk) =>
+        rawDb
+          .prepare(`SELECT key FROM media_assets WHERE key IN (${chunk.map(() => "?").join(", ")})`)
+          .bind(...chunk),
+      );
+      const variantStmts = chunks.map((chunk) =>
+        rawDb
+          .prepare(
+            `SELECT key FROM media_variants WHERE key IN (${chunk.map(() => "?").join(", ")})`,
+          )
+          .bind(...chunk),
+      );
+      const s3Stmt = rawDb
+        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+        .bind(SETTING_KEYS.STORAGE_S3);
+
+      const results = await rawDb.batch([...assetStmts, ...variantStmts, s3Stmt]);
+      const indexedSet = new Set<string>();
+      for (let i = 0; i < assetStmts.length + variantStmts.length; i++) {
+        for (const row of (results[i]?.results ?? []) as Array<{ key: string }>) {
+          indexedSet.add(row.key);
+        }
+      }
+
+      const skippedIndexedKeys: string[] = [];
+      const toDelete: string[] = [];
+      for (const k of uniqueKeys) {
+        if (indexedSet.has(k)) skippedIndexedKeys.push(k);
+        else toDelete.push(k);
+      }
+
+      const s3Row = (results[results.length - 1]?.results?.[0] ?? null) as {
+        value_json?: string;
+      } | null;
+      const s3Cfg = safeJsonParse<StoredStorageConfig>(s3Row?.value_json, DEFAULT_STORAGE_S3);
+
+      await deleteStorageObjectsBatch(c.env, s3Cfg, toDelete);
+
+      const payload: DeleteUnexpectedMediaResponse = {
+        ok: true,
+        deletedCount: toDelete.length,
+        deletedKeys: toDelete,
+        skippedIndexedKeys,
+        freedBytes: 0,
+      };
+      return c.json(payload);
+    },
+  );
 
   app.post("/:id/variants", async (c) => {
     const user = c.get("user")!;

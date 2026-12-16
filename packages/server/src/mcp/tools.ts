@@ -250,7 +250,7 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "create_entry",
     description:
-      "Create a new blog post or page. Provide either a translations array or shorthand title + contentMd (uses site defaultLocale when locale is omitted).",
+      "Create a new blog post or page. Provide either a translations array or shorthand title + contentMd (uses site defaultLocale when locale is omitted). To embed reliable hosted images or a coverImage, call upload_media first and use its returned url.",
     inputSchema: {
       type: "object",
       properties: {
@@ -307,7 +307,7 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "update_entry",
     description:
-      "Update an existing entry by ID. Fetches current entry state and merges provided fields.",
+      "Update an existing entry by ID. Fetches current entry state and merges provided fields. To embed reliable hosted images or a coverImage, call upload_media first and use its returned url.",
     inputSchema: {
       type: "object",
       properties: {
@@ -492,6 +492,71 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   ),
   apiTool(
+    "create_comment",
+    "Create/import a comment on an entry (useful for migration and sync; bypasses Turnstile).",
+    {
+      type: "object",
+      properties: {
+        entryId: { type: "integer" },
+        content: { type: "string" },
+        parentId: { type: ["integer", "null"] },
+        guestName: { type: "string" },
+        guestEmail: { type: "string" },
+        guestWebsite: { type: "string" },
+        status: { type: "string", enum: ["pending", "approved", "rejected"] },
+        createdAt: { type: "string", description: "Optional ISO-8601 timestamp for migration" },
+      },
+      required: ["entryId", "content"],
+    },
+    true,
+    ["comments:moderate"],
+    (a) => ({
+      path: "/v1/admin/comments",
+      method: "POST",
+      body: {
+        entryId: num(a.entryId) ?? 0,
+        content: str(a.content) ?? "",
+        ...(a.parentId !== undefined ? { parentId: num(a.parentId) ?? null } : {}),
+        ...(str(a.guestName) !== undefined ? { guestName: str(a.guestName) } : {}),
+        ...(str(a.guestEmail) !== undefined ? { guestEmail: str(a.guestEmail) } : {}),
+        ...(str(a.guestWebsite) !== undefined ? { guestWebsite: str(a.guestWebsite) } : {}),
+        ...(str(a.status) !== undefined ? { status: str(a.status) } : {}),
+        ...(str(a.createdAt) !== undefined ? { createdAt: str(a.createdAt) } : {}),
+      },
+    }),
+  ),
+  apiTool(
+    "update_comment",
+    "Update a comment's content, status, author info, or createdAt timestamp by ID.",
+    {
+      type: "object",
+      properties: {
+        id: { type: "integer" },
+        content: { type: "string" },
+        status: { type: "string", enum: ["pending", "approved", "rejected"] },
+        guestName: { type: "string" },
+        guestEmail: { type: "string" },
+        guestWebsite: { type: "string" },
+        createdAt: { type: "string" },
+      },
+      required: ["id"],
+    },
+    true,
+    ["comments:moderate"],
+    (a) => ({
+      path: `/v1/admin/comments/${num(a.id) ?? 0}`,
+      method: "PATCH",
+      body: {
+        ...(str(a.content) !== undefined ? { content: str(a.content) } : {}),
+        ...(str(a.status) !== undefined ? { status: str(a.status) } : {}),
+        ...(str(a.guestName) !== undefined ? { guestName: str(a.guestName) } : {}),
+        ...(str(a.guestEmail) !== undefined ? { guestEmail: str(a.guestEmail) } : {}),
+        ...(str(a.guestWebsite) !== undefined ? { guestWebsite: str(a.guestWebsite) } : {}),
+        ...(str(a.createdAt) !== undefined ? { createdAt: str(a.createdAt) } : {}),
+      },
+    }),
+  ),
+  apiTool(
     "moderate_comment",
     "Approve or reject a comment by ID.",
     {
@@ -650,6 +715,100 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   ),
   apiTool(
+    "upload_media",
+    "Upload an image into the Media Library from a remote sourceUrl or base64 data (dataBase64), returning its hosted url for use in posts or covers.",
+    {
+      type: "object",
+      properties: {
+        sourceUrl: {
+          type: "string",
+          description: "Public http/https image URL to fetch and store",
+        },
+        dataBase64: { type: "string", description: "Base64-encoded image bytes or data URI" },
+        mimeType: { type: "string", description: "Optional MIME type (e.g. image/png)" },
+        filename: { type: "string", description: "Optional original filename" },
+        width: { type: "integer" },
+        height: { type: "integer" },
+      },
+    },
+    true,
+    ["media:upload"],
+    (a) => ({
+      path: "/v1/admin/media/upload",
+      method: "POST",
+      body: {
+        ...(str(a.sourceUrl) !== undefined ? { sourceUrl: str(a.sourceUrl) } : {}),
+        ...(str(a.dataBase64) !== undefined ? { dataBase64: str(a.dataBase64) } : {}),
+        ...(str(a.mimeType) !== undefined ? { mimeType: str(a.mimeType) } : {}),
+        ...(str(a.filename) !== undefined ? { filename: str(a.filename) } : {}),
+        ...(num(a.width) !== undefined ? { width: num(a.width) } : {}),
+        ...(num(a.height) !== undefined ? { height: num(a.height) } : {}),
+      },
+    }),
+  ),
+  {
+    name: "delete_media",
+    description: "Delete one media asset by id, or batch-delete multiple media assets by ids.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "integer" },
+        ids: { type: "array", items: { type: "integer" } },
+      },
+    },
+    mutating: true,
+    anyPermissions: ["media:upload"],
+    async execute(args, ctx) {
+      const ids = Array.isArray(args.ids)
+        ? args.ids.map((x) => Number(x)).filter((n) => Number.isInteger(n) && n >= 1)
+        : [];
+      if (ids.length > 0) {
+        return toResult(
+          await callApi(ctx, "/v1/admin/media/batch", {
+            method: "POST",
+            body: { ids, action: "delete" },
+          }),
+          true,
+        );
+      }
+      const id = num(args.id) ?? 0;
+      return toResult(await callApi(ctx, `/v1/admin/media/${id}`, { method: "DELETE" }), true);
+    },
+  },
+  apiTool(
+    "list_unexpected_media",
+    "List storage objects (R2/S3) that exist outside the media_assets and media_variants database index.",
+    {
+      type: "object",
+      properties: {
+        prefix: { type: "string", description: "Optional storage key prefix to scan" },
+      },
+    },
+    false,
+    ["site:manage"],
+    (a) => ({
+      path: `/v1/admin/media/unexpected${query({ prefix: str(a.prefix) })}`,
+    }),
+  ),
+  apiTool(
+    "delete_unexpected_media",
+    "Delete unindexed unexpected storage objects by their storage keys (indexed assets/variants are automatically protected).",
+    {
+      type: "object",
+      properties: {
+        keys: { type: "array", items: { type: "string" } },
+      },
+      required: ["keys"],
+    },
+    true,
+    ["site:manage"],
+    (a) => ({
+      path: "/v1/admin/media/unexpected/delete",
+      method: "POST",
+      body: { keys: Array.isArray(a.keys) ? a.keys : [] },
+    }),
+  ),
+  apiTool(
     "get_analytics_overview",
     "Get site-wide PV/UV analytics overview.",
     { type: "object", properties: {} },
@@ -667,6 +826,10 @@ export const CORE_MCP_TOOL_NAMES = new Set([
   "update_entry",
   "delete_entry",
   "list_media",
+  "upload_media",
+  "delete_media",
+  "list_unexpected_media",
+  "delete_unexpected_media",
 ]);
 
 export const PLUGIN_MCP_TOOL_OWNERS: Record<string, string> = {
@@ -676,6 +839,8 @@ export const PLUGIN_MCP_TOOL_OWNERS: Record<string, string> = {
   update_moment: "moments",
   delete_moment: "moments",
   list_comments: "comments",
+  create_comment: "comments",
+  update_comment: "comments",
   moderate_comment: "comments",
   delete_comment: "comments",
   list_friends: "friends",

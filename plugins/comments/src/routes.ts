@@ -1,6 +1,7 @@
 import {
   type AdminCommentDTO,
   type AdminCommentEntrySummaryDTO,
+  AdminCreateCommentSchema,
   type BatchCommentsResponse,
   BatchCommentsSchema,
   COMMENT_STATUSES,
@@ -543,6 +544,91 @@ export function createAdminCommentsRoutes() {
     },
   );
 
+  app.post("/", validateJson(AdminCreateCommentSchema, "comments.invalidPayload"), async (c) => {
+    const rawDb = c.get("rawDb");
+    const user = c.get("user")!;
+    const input = c.req.valid<InferOutput<typeof AdminCreateCommentSchema>>("json");
+
+    let createdAtIso = new Date().toISOString();
+    if (input.createdAt) {
+      const parsedDate = new Date(input.createdAt);
+      if (Number.isNaN(parsedDate.getTime())) {
+        throw new AppError("VALIDATION_ERROR", 400, "comments.invalidPayload");
+      }
+      createdAtIso = parsedDate.toISOString();
+    }
+    const nowIso = new Date().toISOString();
+
+    const lookupStmts: D1PreparedStatement[] = [
+      rawDb.prepare("SELECT id, slug FROM entries WHERE id = ? LIMIT 1").bind(input.entryId),
+    ];
+    if (input.parentId !== null) {
+      lookupStmts.push(
+        rawDb
+          .prepare("SELECT id, entry_id FROM comments WHERE id = ? LIMIT 1")
+          .bind(input.parentId),
+      );
+    }
+    const lookupRes = await rawDb.batch(lookupStmts);
+    const entryRow = lookupRes[0]?.results?.[0] as { id?: number; slug?: string } | undefined;
+    if (!entryRow?.id) {
+      throw new AppError("NOT_FOUND", 404, "entries.notFound");
+    }
+    if (input.parentId !== null) {
+      const parentRow = lookupRes[1]?.results?.[0] as
+        | { id?: number; entry_id?: number }
+        | undefined;
+      if (!parentRow?.id || parentRow.entry_id !== input.entryId) {
+        throw new AppError("VALIDATION_ERROR", 400, "comments.invalidParent");
+      }
+    }
+
+    const resolvedGuestName =
+      input.guestName || (input.userId ? "" : user.displayName || user.username || "Admin");
+    const batchResults = await rawDb.batch([
+      prepInsert(
+        rawDb,
+        "comments",
+        {
+          entry_id: input.entryId,
+          user_id: input.userId,
+          parent_id: input.parentId,
+          guest_name: resolvedGuestName,
+          guest_email: input.guestEmail,
+          guest_website: input.guestWebsite,
+          content: input.content,
+          status: input.status,
+          created_at: createdAtIso,
+          updated_at: nowIso,
+        },
+        { returning: true },
+      ),
+      prepareCacheEpochBumpStatement(rawDb, nowIso),
+    ]);
+
+    const inserted = batchResults[0]?.results?.[0] as TableRow<"comments"> | undefined;
+    if (!inserted) {
+      throw new AppError("INTERNAL_ERROR", 500, "common.error");
+    }
+    const cacheEpoch = parseCacheEpochFromBatchResult(
+      batchResults[1] as D1Result<{ value_json?: string }> | undefined,
+    );
+
+    const dto: CommentDTO = {
+      id: inserted.id,
+      entryId: inserted.entry_id,
+      parentId: inserted.parent_id,
+      authorName: inserted.guest_name || user.displayName || "Guest",
+      authorAvatar: null,
+      authorWebsite: inserted.guest_website || null,
+      isRegisteredUser: Boolean(inserted.user_id),
+      content: inserted.content,
+      status: inserted.status as CommentStatus,
+      createdAt: inserted.created_at,
+    };
+    return c.json({ comment: dto, cacheEpoch }, 201);
+  });
+
   app.patch(
     "/:id",
     validateJson(ModerateCommentSchema, "comments.invalidModerationPayload"),
@@ -551,21 +637,57 @@ export function createAdminCommentsRoutes() {
 
       const rawDb = c.get("rawDb");
       const input = c.req.valid<InferOutput<typeof ModerateCommentSchema>>("json");
+      const sets: string[] = [];
+      const args: unknown[] = [];
+
+      if (input.status !== undefined) {
+        sets.push("status = ?");
+        args.push(input.status);
+      }
+      if (input.content !== undefined) {
+        sets.push("content = ?");
+        args.push(input.content);
+      }
+      if (input.guestName !== undefined) {
+        sets.push("guest_name = ?");
+        args.push(input.guestName);
+      }
+      if (input.guestEmail !== undefined) {
+        sets.push("guest_email = ?");
+        args.push(input.guestEmail);
+      }
+      if (input.guestWebsite !== undefined) {
+        sets.push("guest_website = ?");
+        args.push(input.guestWebsite);
+      }
+      if (input.createdAt !== undefined) {
+        const parsedDate = new Date(input.createdAt);
+        if (Number.isNaN(parsedDate.getTime())) {
+          throw new AppError("VALIDATION_ERROR", 400, "comments.invalidModerationPayload");
+        }
+        sets.push("created_at = ?");
+        args.push(parsedDate.toISOString());
+      }
+
+      if (sets.length === 0) {
+        throw new AppError("VALIDATION_ERROR", 400, "comments.invalidModerationPayload");
+      }
+
       const nowIso = new Date().toISOString();
+      sets.push("updated_at = ?");
+      args.push(nowIso, id);
 
       const batchResults = await rawDb.batch([
         rawDb
           .prepare(
-            "UPDATE comments SET status = ?, updated_at = ? WHERE id = ? RETURNING status, entry_id",
+            `UPDATE comments SET ${sets.join(", ")} WHERE id = ? RETURNING id, entry_id, parent_id, user_id, guest_name, guest_email, guest_website, content, status, created_at`,
           )
-          .bind(input.status, nowIso, id),
+          .bind(...args),
         prepareCacheEpochBumpStatement(rawDb, nowIso),
       ]);
 
-      const updatedRow = batchResults[0]?.results?.[0] as
-        | { status?: CommentStatus; entry_id?: number }
-        | undefined;
-      if (!updatedRow?.status) {
+      const updatedRow = batchResults[0]?.results?.[0] as TableRow<"comments"> | undefined;
+      if (!updatedRow?.id) {
         throw new AppError("NOT_FOUND", 404, "comments.notFound");
       }
 
@@ -574,7 +696,8 @@ export function createAdminCommentsRoutes() {
       );
       return c.json({
         ok: true,
-        status: updatedRow.status,
+        status: updatedRow.status as CommentStatus,
+        content: updatedRow.content,
         entryId: updatedRow.entry_id,
         cacheEpoch,
       });

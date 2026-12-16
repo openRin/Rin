@@ -3,6 +3,7 @@
   padding: var(--rin-space-4) var(--rin-space-5);
   border: 1px solid var(--rin-border);
   background: var(--rin-surface);
+  box-shadow: var(--rin-shadow-sm);
 
   &[data-compact="true"] {
     border-radius: var(--rin-radius-md);
@@ -10,8 +11,8 @@
   }
 
   &[data-tone="info"] {
-    border-color: color-mix(in srgb, var(--rin-accent) 30%, var(--rin-border));
-    background: color-mix(in srgb, var(--rin-accent) 6%, var(--rin-surface));
+    border-color: color-mix(in srgb, var(--rin-accent) 20%, var(--rin-border));
+    background: var(--rin-surface);
 
     .rin-callout-icon {
       color: var(--rin-accent);

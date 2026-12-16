@@ -47,6 +47,7 @@ import {
   compressUrlToVariants,
   copyWithToast,
   isModuleEnabled,
+  sessionState,
   toastApiError,
   useAdminI18n,
   useBatchSelection,
@@ -55,6 +56,7 @@ import {
 } from "@openrin/admin-sdk";
 import { mediaApi } from "./api.ts";
 import MediaVariantsDialog from "./MediaVariantsDialog.vue";
+import UnexpectedMediaSection from "./UnexpectedMediaSection.vue";
 
 const { t } = useAdminI18n();
 const router = useRouter();
@@ -66,7 +68,23 @@ const compressTotal = ref(0);
 const imagesBound = ref(cachedImagesBound);
 const activeVariantsAssetId = ref<number | null>(null);
 const variantsDialogOpen = ref(false);
-const filter = ref<"all" | "entry" | "branding" | "unused">("all");
+const filter = ref<"all" | "entry" | "branding" | "unused" | "unexpected">("all");
+const isAdminUser = computed(() => sessionState.user?.role === "admin");
+const filterOptions = computed(() => {
+  const base = [
+    { value: "all", label: t("adminMedia.filterAll", { count: assets.value.length }) },
+    { value: "entry", label: t("adminMedia.filterEntry", { count: entryAssets.value.length }) },
+    {
+      value: "branding",
+      label: t("adminMedia.filterBranding", { count: brandingAssets.value.length }),
+    },
+    { value: "unused", label: t("adminMedia.filterUnused", { count: unusedAssets.value.length }) },
+  ];
+  if (isAdminUser.value) {
+    base.push({ value: "unexpected", label: t("adminMedia.filterUnexpected") });
+  }
+  return base;
+});
 
 const {
   items: assets,
@@ -583,19 +601,16 @@ function getMediaMenuItems(asset: MediaAssetDTO): RinDropdownMenuItem[] {
       @select="handleFiles"
     />
 
-    <RinRow v-if="assets.length > 0" :gap="2" align="center" justify="between" wrap>
+    <RinRow v-if="assets.length > 0 || isAdminUser" :gap="2" align="center" justify="between" wrap>
       <RinSegmented
         :model-value="filter"
-        :options="[
-          { value: 'all', label: t('adminMedia.filterAll', { count: assets.length }) },
-          { value: 'entry', label: t('adminMedia.filterEntry', { count: entryAssets.length }) },
-          { value: 'branding', label: t('adminMedia.filterBranding', { count: brandingAssets.length }) },
-          { value: 'unused', label: t('adminMedia.filterUnused', { count: unusedAssets.length }) },
-        ]"
-        @update:model-value="filter = $event as 'all' | 'entry' | 'branding' | 'unused'"
+        :options="filterOptions"
+        @update:model-value="
+          filter = $event as 'all' | 'entry' | 'branding' | 'unused' | 'unexpected'
+        "
       />
 
-      <RinRow :gap="2" align="center" wrap>
+      <RinRow v-if="filter !== 'unexpected'" :gap="2" align="center" wrap>
         <AdminBatchControls
           :selecting="batch.selecting.value"
           :total="filteredAssets.length"
@@ -643,7 +658,10 @@ function getMediaMenuItems(asset: MediaAssetDTO): RinDropdownMenuItem[] {
       />
     </RinCallout>
 
+    <UnexpectedMediaSection v-if="filter === 'unexpected'" />
+
     <AdminListState
+      v-else
       :loading="loading"
       :has-loaded="hasLoaded"
       :empty="filteredAssets.length === 0"

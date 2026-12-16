@@ -1,20 +1,13 @@
 <script setup lang="ts">
 import {
   AdminSkeleton,
-  cachedGet,
   coreApi,
-  isModuleEnabled,
   PluginSlot,
-  peekCache,
   RENDER_VERSION,
   sessionState,
   useAdminI18n,
 } from "@openrin/admin-sdk";
-import type {
-  AnalyticsOverviewDTO,
-  HealthResponse,
-  SiteBootstrapResponse,
-} from "@openrin/contracts";
+import type { HealthResponse, SiteBootstrapResponse } from "@openrin/contracts";
 import type { TranslationKey } from "@openrin/i18n";
 import { RinBadge, RinCard, RinColumn, RinGrid, RinRow } from "@openrin/ui";
 import { computed, onMounted, ref } from "vue";
@@ -22,16 +15,7 @@ import { computed, onMounted, ref } from "vue";
 const { t } = useAdminI18n();
 const health = ref<HealthResponse | null>(null);
 const bootstrap = ref<SiteBootstrapResponse | null>(null);
-const overview = ref<AnalyticsOverviewDTO | null>(null);
 const loading = ref(true);
-
-const activeThemeName = computed(() => {
-  const id = bootstrap.value?.site.activeThemeId;
-  if (!id) return "";
-  const key = `adminThemes.name_${id}` as TranslationKey;
-  const translated = t(key);
-  return translated !== key ? translated : id;
-});
 
 function getModuleLabel(id: string): string {
   const key = `adminModules.mod_${id.replaceAll("-", "_")}` as TranslationKey;
@@ -112,11 +96,9 @@ const bindingRows = computed<BindingStatusRow[]>(() => {
 
 const cachedHealth = coreApi.peekHealth();
 const cachedBootstrap = coreApi.peekSiteBootstrap();
-const cachedOverview = peekCache<AnalyticsOverviewDTO>("/api/v1/admin/analytics/overview");
 
 if (cachedHealth) health.value = cachedHealth;
 if (cachedBootstrap) bootstrap.value = cachedBootstrap;
-if (cachedOverview) overview.value = cachedOverview;
 if (cachedHealth && cachedBootstrap) {
   loading.value = false;
 }
@@ -129,16 +111,6 @@ onMounted(async () => {
     ]);
     health.value = healthRes;
     bootstrap.value = siteRes;
-
-    if (sessionState.user?.role === "admin") {
-      overview.value = isModuleEnabled("analytics")
-        ? await cachedGet<AnalyticsOverviewDTO>("/api/v1/admin/analytics/overview").catch(
-            () => null,
-          )
-        : null;
-    } else {
-      overview.value = null;
-    }
   } finally {
     loading.value = false;
   }
@@ -149,63 +121,21 @@ onMounted(async () => {
   <AdminSkeleton v-if="loading" variant="dashboard" />
 
   <RinColumn v-else :gap="6">
-    <RinGrid v-if="overview && isModuleEnabled('analytics')" :cols="4" :gap="4">
-      <RinCard variant="elevated" padding="md">
-        <RinColumn :gap="2" justify="center" class="admin-stat-card-body">
-          <span class="rin-text" data-size="xs" data-tone="muted">{{ t("adminDashboard.totalPv") }}</span>
-          <div class="admin-stat-value">{{ overview.totalPv }}</div>
-        </RinColumn>
-      </RinCard>
-      <RinCard variant="elevated" padding="md">
-        <RinColumn :gap="2" justify="center" class="admin-stat-card-body">
-          <span class="rin-text" data-size="xs" data-tone="muted">{{ t("adminDashboard.publishedEntries") }}</span>
-          <div class="admin-stat-value">
-            {{ overview.publishedEntries }}
-            <span class="rin-text" data-size="xs" data-tone="muted" data-weight="normal">/ {{ overview.totalEntries }}</span>
-          </div>
-        </RinColumn>
-      </RinCard>
-      <RinCard variant="elevated" padding="md">
-        <RinColumn :gap="2" justify="center" class="admin-stat-card-body">
-          <span class="rin-text" data-size="xs" data-tone="muted">{{ t("adminDashboard.pendingComments") }}</span>
-          <div class="admin-stat-value">{{ overview.pendingComments }}</div>
-        </RinColumn>
-      </RinCard>
-      <RinCard variant="elevated" padding="md">
-        <RinColumn :gap="2" justify="center" class="admin-stat-card-body">
-          <span class="rin-text" data-size="xs" data-tone="muted">{{ t("adminDashboard.pendingFriends") }}</span>
-          <div class="admin-stat-value">{{ overview.pendingFriends }}</div>
-        </RinColumn>
-      </RinCard>
-    </RinGrid>
-
     <PluginSlot v-if="sessionState.user?.role === 'admin'" name="dashboard:widgets" />
 
-    <RinGrid :cols="2" :gap="4">
-      <RinCard variant="elevated" padding="md">
-        <RinColumn :gap="2">
-          <span class="rin-text" data-size="xs" data-tone="muted">{{ t("admin.systemHealth") }}</span>
-          <RinRow :gap="2" align="center">
-            <RinBadge :tone="health?.ok ? 'success' : 'warning'">
-              {{ health?.ok ? t("adminDashboard.healthy") : t("adminDashboard.degraded") }}
-            </RinBadge>
-            <span class="rin-text" data-size="xs" data-tone="muted">
-              v{{ health?.version }} · {{ t("adminDashboard.renderEngineVersion", { version: RENDER_VERSION }) }}
-            </span>
-          </RinRow>
-        </RinColumn>
-      </RinCard>
-
-      <RinCard variant="elevated" padding="md">
-        <RinColumn :gap="1">
-          <span class="rin-text" data-size="xs" data-tone="muted">{{ t("admin.activeTheme") }}</span>
-          <span class="rin-text" data-size="md" data-weight="semibold">{{ activeThemeName }}</span>
+    <RinCard variant="elevated" padding="md">
+      <RinColumn :gap="2">
+        <span class="rin-text" data-size="xs" data-tone="muted">{{ t("admin.systemHealth") }}</span>
+        <RinRow :gap="2" align="center">
+          <RinBadge :tone="health?.ok ? 'success' : 'warning'">
+            {{ health?.ok ? t("adminDashboard.healthy") : t("adminDashboard.degraded") }}
+          </RinBadge>
           <span class="rin-text" data-size="xs" data-tone="muted">
-            {{ t("adminDashboard.registeredThemes", { count: bootstrap?.themes.length ?? 0 }) }}
+            v{{ health?.version }} · {{ t("adminDashboard.renderEngineVersion", { version: RENDER_VERSION }) }}
           </span>
-        </RinColumn>
-      </RinCard>
-    </RinGrid>
+        </RinRow>
+      </RinColumn>
+    </RinCard>
 
     <RinGrid :cols="2" :gap="4">
       <RinCard variant="elevated" padding="md">
@@ -243,22 +173,5 @@ onMounted(async () => {
         </RinColumn>
       </RinCard>
     </RinGrid>
-
-    <RinCard v-if="overview && overview.topEntries.length > 0" variant="elevated" padding="md">
-      <RinColumn :gap="3">
-        <h2 class="rin-text" data-size="sm" data-weight="semibold">{{ t("adminDashboard.topEntries") }}</h2>
-        <div class="admin-divider-list rin-text" data-size="xs">
-          <div
-            v-for="item in overview.topEntries"
-            :key="item.entryId"
-            class="admin-list-row"
-            style="padding-block: 0.5rem;"
-          >
-            <span class="rin-text" data-weight="medium" data-truncate="true">{{ item.title }}</span>
-            <span class="rin-text" data-tone="muted" style="flex-shrink: 0;">{{ item.pv }} PV · {{ item.uv }} UV</span>
-          </div>
-        </div>
-      </RinColumn>
-    </RinCard>
   </RinColumn>
 </template>

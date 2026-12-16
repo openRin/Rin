@@ -125,7 +125,12 @@ export function createAdminPluginHost(entries: readonly ReconcilePluginEntry[] =
         ...item,
         order: item.order ?? 100,
       };
-      navItemsBacking.push(record);
+      const existingIdx = navItemsBacking.findIndex((x) => x.id === record.id);
+      if (existingIdx !== -1) {
+        navItemsBacking[existingIdx] = record;
+      } else {
+        navItemsBacking.push(record);
+      }
       navDirty = true;
       if (batchDepth === 0) flushReactiveRefs();
       return () => {
@@ -167,7 +172,12 @@ export function createAdminPluginHost(entries: readonly ReconcilePluginEntry[] =
         order: definition.order ?? 100,
       };
       const list = slotsBacking.get(slot) ?? [];
-      list.push(record);
+      const existingIdx = list.findIndex((x) => x.id === record.id);
+      if (existingIdx !== -1) {
+        list[existingIdx] = record;
+      } else {
+        list.push(record);
+      }
       slotsBacking.set(slot, list);
       slotsDirty = true;
       if (batchDepth === 0) flushReactiveRefs();

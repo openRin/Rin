@@ -22,6 +22,7 @@ import {
   RinCard,
   RinCheckbox,
   RinColumn,
+  RinDialog,
   RinDropdownMenu,
   type RinDropdownMenuItem,
   RinRow,
@@ -29,7 +30,7 @@ import {
   RinSelect,
   toast,
 } from "@openrin/ui";
-import { ArrowLeft, Check, ExternalLink, FileText, Trash2, X } from "lucide-vue-next";
+import { ArrowLeft, Check, ExternalLink, FileText, Pencil, Trash2, X } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { commentsApi } from "./api.ts";
@@ -352,8 +353,51 @@ async function confirmRemove(c: AdminCommentDTO) {
   if (ok) await remove(c.id);
 }
 
+const editingComment = ref<AdminCommentDTO | null>(null);
+const editContent = ref("");
+const savingEdit = ref(false);
+
+function openEditDialog(comment: AdminCommentDTO) {
+  editingComment.value = comment;
+  editContent.value = comment.content;
+}
+
+function closeEditDialog() {
+  if (savingEdit.value) return;
+  editingComment.value = null;
+}
+
+async function saveEdit() {
+  const target = editingComment.value;
+  const trimmed = editContent.value.trim();
+  if (!target || !trimmed || savingEdit.value) return;
+  savingEdit.value = true;
+  try {
+    await commentsApi.updateComment(target.id, { content: trimmed });
+    const idx = items.value.findIndex((item) => item.id === target.id);
+    if (idx !== -1 && items.value[idx]) {
+      items.value[idx] = { ...items.value[idx]!, content: trimmed };
+    }
+    toast.success(t("adminComments.updated"));
+    editingComment.value = null;
+  } catch (err) {
+    toastApiError(err, t("common.error"));
+  } finally {
+    savingEdit.value = false;
+  }
+}
+
 function getCommentMenuItems(c: AdminCommentDTO): RinDropdownMenuItem[] {
-  const menu: RinDropdownMenuItem[] = [];
+  const menu: RinDropdownMenuItem[] = [
+    {
+      id: "edit",
+      label: t("common.edit"),
+      icon: Pencil,
+      onSelect: () => {
+        openEditDialog(c);
+      },
+    },
+  ];
   if (c.status !== "rejected") {
     menu.push({
       id: "reject",
@@ -652,6 +696,38 @@ function getCommentMenuItems(c: AdminCommentDTO): RinDropdownMenuItem[] {
         </RinButton>
       </template>
     </AdminBatchBar>
+
+    <RinDialog
+      :open="Boolean(editingComment)"
+      :title="t('adminComments.editTitle')"
+      size="md"
+      @close="closeEditDialog"
+    >
+      <RinColumn :gap="3">
+        <label class="rin-text" data-size="xs" data-weight="medium">
+          {{ t("adminComments.contentLabel") }}
+        </label>
+        <textarea
+          v-model="editContent"
+          rows="5"
+          class="admin-comment-edit-textarea"
+          :placeholder="t('adminComments.contentPlaceholder')"
+        />
+        <RinRow :gap="2" justify="end">
+          <RinButton variant="ghost" size="sm" :disabled="savingEdit" @click="closeEditDialog">
+            {{ t("common.cancel") }}
+          </RinButton>
+          <RinButton
+            variant="primary"
+            size="sm"
+            :disabled="savingEdit || !editContent.trim()"
+            @click="void saveEdit()"
+          >
+            {{ savingEdit ? t("common.saving") : t("common.save") }}
+          </RinButton>
+        </RinRow>
+      </RinColumn>
+    </RinDialog>
   </RinColumn>
 </template>
 
@@ -682,6 +758,24 @@ function getCommentMenuItems(c: AdminCommentDTO): RinDropdownMenuItem[] {
 
   &:hover {
     border-color: var(--rin-border-strong, var(--rin-accent));
+  }
+}
+
+.admin-comment-edit-textarea {
+  width: 100%;
+  padding: 0.65rem 0.75rem;
+  border-radius: var(--rin-radius-md);
+  border: 1px solid var(--rin-border);
+  background: var(--rin-surface);
+  color: var(--rin-text);
+  font-family: inherit;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  resize: vertical;
+
+  &:focus {
+    outline: none;
+    border-color: var(--rin-accent);
   }
 }
 </style>

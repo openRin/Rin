@@ -13,8 +13,10 @@ import type {
   BatchMediaInput,
   BatchMediaResponse,
   CleanupUnusedMediaResponse,
+  DeleteUnexpectedMediaResponse,
   MediaAssetDTO,
   MediaVariantDTO,
+  UnexpectedMediaListResponse,
 } from "@openrin/contracts";
 
 export const mediaApi = {
@@ -141,6 +143,27 @@ export const mediaApi = {
     const removed = new Set(res.deletedIds);
     patchCache<{ items: MediaAssetDTO[] }>("/api/v1/admin/media", (prev) => ({
       items: prev.items.filter((item) => !removed.has(item.id)),
+    }));
+    return res;
+  },
+
+  listUnexpectedMedia(force = false): Promise<UnexpectedMediaListResponse> {
+    return cachedGet("/api/v1/admin/media/unexpected", force);
+  },
+
+  async deleteUnexpectedMedia(keys: string[]): Promise<DeleteUnexpectedMediaResponse> {
+    const res = await apiRequest<DeleteUnexpectedMediaResponse>(
+      "/api/v1/admin/media/unexpected/delete",
+      {
+        method: "POST",
+        body: JSON.stringify({ keys }),
+      },
+    );
+    const removed = new Set(res.deletedKeys);
+    patchCache<UnexpectedMediaListResponse>("/api/v1/admin/media/unexpected", (prev) => ({
+      ...prev,
+      items: prev.items.filter((item) => !removed.has(item.key)),
+      total: Math.max(0, prev.total - res.deletedCount),
     }));
     return res;
   },

@@ -306,4 +306,30 @@ describe("@openrin/markdown", () => {
     expect(mdHtml).toContain("rin-tok-string");
     expect(mdHtml).toContain("rin-tok-fn");
   });
+
+  test("linear sanitizer handles edge cases, Shiki styles, and large HTML fast", () => {
+    const edgeHtml = [
+      "<!-- hidden comment --><SCRIPT>evil()</SCRIPT><style>body{display:none}</style>",
+      '<p title="a > b" data-x="1">a < b and <span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">tok</span></p>',
+      "<textarea>dropped</textarea><script>also-kept",
+    ].join("");
+    const clean = sanitizeRenderedHtml(edgeHtml);
+    expect(clean).not.toContain("hidden comment");
+    expect(clean).not.toContain("evil()");
+    expect(clean).not.toContain("display:none");
+    expect(clean).not.toContain("dropped");
+    expect(clean).not.toContain("<script");
+    expect(clean).toContain("also-kept");
+    expect(clean).toContain('<p title="a &gt; b" data-x="1">'.replace("&gt;", ">"));
+    expect(clean).toContain('style="--shiki-light: #24292E; --shiki-dark: #E1E4E8"');
+
+    const shikiLine =
+      '<span class="line"><span style="color:#D73A49;--shiki-dark:#F97583">const</span><span style="color:#24292E;--shiki-dark:#E1E4E8"> x = 1;</span></span>\n';
+    const bigHtml = `<pre class="shiki"><code>${shikiLine.repeat(1200)}</code></pre>`;
+    const t0 = performance.now();
+    const out = sanitizeRenderedHtml(bigHtml);
+    const elapsedMs = performance.now() - t0;
+    expect(out).toContain("--shiki-dark: #F97583");
+    expect(elapsedMs).toBeLessThan(20);
+  });
 });

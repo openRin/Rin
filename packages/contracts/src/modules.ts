@@ -34,7 +34,24 @@ export const CreateCommentSchema = v.object({
 });
 
 export const ModerateCommentSchema = v.object({
-  status: v.picklist(COMMENT_STATUSES),
+  status: v.optional(v.picklist(COMMENT_STATUSES)),
+  content: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(4000))),
+  guestName: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(64))),
+  guestEmail: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(120))),
+  guestWebsite: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(240))),
+  createdAt: v.optional(v.pipe(v.string(), v.trim(), v.minLength(4), v.maxLength(64))),
+});
+
+export const AdminCreateCommentSchema = v.object({
+  entryId: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  parentId: v.optional(v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1))), null),
+  userId: v.optional(v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1))), null),
+  guestName: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(64)), ""),
+  guestEmail: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(120)), ""),
+  guestWebsite: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(240)), ""),
+  content: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(4000)),
+  status: v.optional(v.picklist(COMMENT_STATUSES), "approved"),
+  createdAt: v.optional(v.pipe(v.string(), v.trim(), v.minLength(4), v.maxLength(64))),
 });
 
 export const COMMENT_BATCH_ACTIONS = ["approve", "reject", "delete"] as const;
@@ -444,6 +461,7 @@ export interface BatchMomentsResponse {
 }
 
 export type CreateCommentInput = v.InferInput<typeof CreateCommentSchema>;
+export type AdminCreateCommentInput = v.InferInput<typeof AdminCreateCommentSchema>;
 export type ModerateCommentInput = v.InferInput<typeof ModerateCommentSchema>;
 export type BatchCommentsInput = v.InferInput<typeof BatchCommentsSchema>;
 export type UpsertMomentInput = v.InferInput<typeof UpsertMomentSchema>;

@@ -166,4 +166,57 @@ describe("AdminPluginHost", () => {
     await host.reconcile({ ...states });
     expect(reactiveRuns).toBe(1);
   });
+
+  it("deduplicates nav items and slots registered with the same id", async () => {
+    const DummyA = { template: "<div>A</div>" };
+    const DummyB = { template: "<div>B</div>" };
+    const host = createAdminPluginHost([
+      {
+        id: "dup-test",
+        load: () =>
+          defineAdminPlugin({
+            id: "dup-test",
+            inject: ["admin"],
+            apply(ctx) {
+              const admin = ctx.require("admin");
+              ctx.onDispose(
+                admin.addNavItem({
+                  id: "same-nav",
+                  to: "/a",
+                  label: "A",
+                  icon: FileText,
+                }),
+              );
+              ctx.onDispose(
+                admin.addNavItem({
+                  id: "same-nav",
+                  to: "/b",
+                  label: "B",
+                  icon: FileText,
+                }),
+              );
+              ctx.onDispose(
+                admin.addSlot("dashboard:widgets", {
+                  id: "same-slot",
+                  component: DummyA,
+                }),
+              );
+              ctx.onDispose(
+                admin.addSlot("dashboard:widgets", {
+                  id: "same-slot",
+                  component: DummyB,
+                }),
+              );
+            },
+          }),
+      },
+    ]);
+    await host.reconcile({ "dup-test": true });
+    expect(host.navItems.value.filter((i) => i.id === "same-nav").length).toBe(1);
+    expect(host.navItems.value.find((i) => i.id === "same-nav")?.to).toBe("/b");
+    expect(host.getSlotItems("dashboard:widgets").filter((s) => s.id === "same-slot").length).toBe(
+      1,
+    );
+    expect(host.getSlotItems("dashboard:widgets")[0]?.component).toBe(DummyB);
+  });
 });

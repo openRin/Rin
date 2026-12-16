@@ -11,6 +11,7 @@ import type {
   BatchCommentsInput,
   BatchCommentsResponse,
   CommentStatus,
+  ModerateCommentInput,
 } from "@openrin/contracts";
 
 function buildAdminCommentsPath(params?: { status?: CommentStatus; entryId?: number }): string {
@@ -50,6 +51,43 @@ export const commentsApi = {
 
   listAdminCommentEntries(force = false): Promise<{ items: AdminCommentEntrySummaryDTO[] }> {
     return cachedGet("/api/v1/admin/comments/entries", force);
+  },
+
+  async updateComment(
+    id: number,
+    patch: ModerateCommentInput,
+  ): Promise<{ ok: boolean; status: CommentStatus; content: string }> {
+    const res = await apiRequest<{ ok: boolean; status: CommentStatus; content: string }>(
+      `/api/v1/admin/comments/${id}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      },
+    );
+    patchCacheByPrefix<{ items: AdminCommentDTO[] }>("/api/v1/admin/comments", (prev, key) => {
+      if (key.startsWith("/api/v1/admin/comments/entries")) return prev;
+      return {
+        items: prev.items.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                ...(patch.status !== undefined ? { status: patch.status } : {}),
+                ...(patch.content !== undefined ? { content: patch.content } : {}),
+                ...(patch.guestName !== undefined && !item.isRegisteredUser
+                  ? { authorName: patch.guestName || "Guest" }
+                  : {}),
+                ...(patch.guestEmail !== undefined ? { guestEmail: patch.guestEmail } : {}),
+                ...(patch.guestWebsite !== undefined
+                  ? { authorWebsite: patch.guestWebsite || null }
+                  : {}),
+              }
+            : item,
+        ),
+      };
+    });
+    invalidateCache("/api/v1/admin/comments/entries");
+    invalidateCache("/api/v1/admin/analytics/overview");
+    return res;
   },
 
   async moderateComment(

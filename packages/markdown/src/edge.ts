@@ -24,6 +24,9 @@ edgeMarked.use({
 });
 
 function decodeBasicEntities(text: string): string {
+  if (text.indexOf("&") === -1) {
+    return text;
+  }
   return text
     .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
@@ -44,8 +47,43 @@ export function slugifyHeading(text: string): string {
   return normalized || "section";
 }
 
+function stripPreBlocks(html: string): string {
+  if (!/<pre\b/i.test(html)) {
+    return html;
+  }
+  const lower = html.toLowerCase();
+  const out: string[] = [];
+  let pos = 0;
+
+  while (pos < html.length) {
+    const openIdx = lower.indexOf("<pre", pos);
+    if (openIdx === -1) {
+      out.push(html.slice(pos));
+      break;
+    }
+    const nextChar = openIdx + 4 < lower.length ? lower.charCodeAt(openIdx + 4) : 62;
+    const isBoundary =
+      nextChar <= 32 || nextChar === 62 || nextChar === 47 || openIdx + 4 === lower.length;
+    if (!isBoundary) {
+      out.push(html.slice(pos, openIdx + 4));
+      pos = openIdx + 4;
+      continue;
+    }
+    out.push(html.slice(pos, openIdx), " ");
+    const closeIdx = lower.indexOf("</pre", openIdx + 4);
+    if (closeIdx === -1) {
+      pos = html.length;
+      break;
+    }
+    const closeGt = lower.indexOf(">", closeIdx + 5);
+    pos = closeGt === -1 ? html.length : closeGt + 1;
+  }
+
+  return out.join("");
+}
+
 export function extractPlainText(html: string): string {
-  const withoutCodeBlocks = html.replace(/<pre\b[^>]*>[\s\S]*?<\/pre>/gi, " ");
+  const withoutCodeBlocks = stripPreBlocks(html);
   const spacedBlocks = withoutCodeBlocks
     .replace(/<\/(?:p|div|h[1-6]|li|tr|td|th|blockquote|pre|section|article)>/gi, " ")
     .replace(/<(?:br|hr)\s*\/?>/gi, " ")
@@ -57,6 +95,9 @@ export function injectHeadingIdsAndExtractToc(html: string): {
   html: string;
   toc: TocItem[];
 } {
+  if (!/<h[1-6]\b/i.test(html)) {
+    return { html, toc: [] };
+  }
   const toc: TocItem[] = [];
   const usedIds = new Map<string, number>();
 

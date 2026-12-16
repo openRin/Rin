@@ -163,4 +163,53 @@ export interface CleanupUnusedMediaResponse {
   freedBytes: number;
 }
 
+export const UploadMediaJsonSchema = v.object({
+  sourceUrl: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(2048))),
+  dataBase64: v.optional(v.pipe(v.string(), v.trim())),
+  mimeType: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(120))),
+  filename: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(255))),
+  width: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(16384))),
+  height: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(16384))),
+});
+
+export type UploadMediaJsonInput = v.InferInput<typeof UploadMediaJsonSchema>;
+
+export interface UnexpectedMediaFileDTO {
+  key: string;
+  url: string;
+  sizeBytes: number;
+  lastModified: string | null;
+  etag?: string;
+  storageBackend: "r2" | "s3";
+  guessedMimeType: string;
+  isImage: boolean;
+}
+
+export interface UnexpectedMediaListResponse {
+  items: UnexpectedMediaFileDTO[];
+  total: number;
+  totalBytes: number;
+  storageBackend: "r2" | "s3" | "none";
+  prefix: string;
+  truncated: boolean;
+}
+
+export const DeleteUnexpectedMediaSchema = v.object({
+  keys: v.pipe(
+    v.array(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(1024))),
+    v.minLength(1),
+    v.maxLength(200),
+  ),
+});
+
+export type DeleteUnexpectedMediaInput = v.InferInput<typeof DeleteUnexpectedMediaSchema>;
+
+export interface DeleteUnexpectedMediaResponse {
+  ok: boolean;
+  deletedCount: number;
+  deletedKeys: string[];
+  skippedIndexedKeys: string[];
+  freedBytes: number;
+}
+
 export type PatchTranslationRenderInput = v.InferInput<typeof PatchTranslationRenderSchema>;

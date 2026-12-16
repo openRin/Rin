@@ -138,6 +138,7 @@ export const ja: TranslationDictionary = {
     comingSoon: "近日公開",
     tokens: "API トークン",
     publicSite: "サイトを見る",
+    insights: "インサイト",
   },
   common: {
     loading: "読み込み中...",
@@ -283,6 +284,9 @@ export const ja: TranslationDictionary = {
     renderUpgradeLater: "あとで",
     renderUpgradeNow: "今すぐ再描画",
     renderUpgradeChip: "要再描画 {{count}}",
+    rerenderRunningTitle: "記事を再描画中",
+    rerenderRunningDesc:
+      "ブラウザ側で HTML キャッシュを再生成し、完全な組版とシンタックスハイライトを適用しています。",
     newPost: "新規記事",
     newPage: "新規ページ",
     emptyPosts: "記事がありません",
@@ -467,6 +471,10 @@ export const ja: TranslationDictionary = {
     latestCommentAt: "最新コメント {{time}}",
     noCommentedEntries: "コメントのある記事はまだありません",
     viewEntryComments: "この記事のコメントをすべて表示",
+    editTitle: "コメントを編集",
+    contentLabel: "コメント内容",
+    contentPlaceholder: "コメント内容を入力...",
+    updated: "コメントを更新しました",
   },
   adminFriends: {
     title: "フレンドリンク",
@@ -556,6 +564,26 @@ export const ja: TranslationDictionary = {
     batchCompress: "選択を圧縮",
     batchDelete: "一括削除",
     batchDeleted: "{{count}} 件のメディアを削除し、{{size}} を解放しました",
+    filterUnexpected: "未登録ファイル",
+    unexpectedBanner:
+      "これらのファイルは {{backend}} ストレージ（プレフィックス: {{prefix}}）に存在しますが、メディアDBに未登録です。",
+    unexpectedCountSize: "{{count}} 件の未登録ファイル（合計 {{size}}）",
+    unexpectedTruncated: "（先頭 1000 件のみ表示）",
+    unexpectedRescan: "再スキャン",
+    unexpectedEmpty: "未登録ファイルは見つかりませんでした",
+    unexpectedStorageUnbound: "R2 または S3 ストレージが設定されていないためスキャンできません",
+    unexpectedSelectAll: "すべて選択 ({{count}})",
+    unexpectedSelectedCount: "{{count}} 件選択中",
+    unexpectedCopyKey: "Key をコピー",
+    unexpectedDeleteTitle: "未登録ファイルを削除",
+    unexpectedDeleteDesc:
+      "ストレージオブジェクト {{key}} を完全に削除しますか？この操作は取り消せません。",
+    unexpectedBatchDeleteTitle: "未登録ファイルを一括削除",
+    unexpectedBatchDeleteDesc:
+      "選択した {{count}} 件の未登録ファイルを完全に削除しますか？登録済みアセットは自動的に保護されます。",
+    unexpectedDeletedOne: "未登録ファイルを削除しました",
+    unexpectedDeletedBatch: "{{count}} 件の未登録ファイルを削除しました",
+    unexpectedSkippedIndexed: "{{count}} 件の登録済み保護ファイルをスキップしました",
   },
   adminImporter: {
     title: "インポート",

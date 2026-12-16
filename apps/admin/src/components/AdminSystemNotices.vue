@@ -41,6 +41,12 @@ const showRenderNotice = computed(
     (renderVersionState.promptOpen && renderVersionState.outdatedCount > 0) ||
     renderVersionState.rerendering,
 );
+const hasVersionUpgrade = computed(
+  () =>
+    renderVersionState.outdatedCount > 0 &&
+    renderVersionState.minCachedVersion !== null &&
+    renderVersionState.minCachedVersion < RENDER_VERSION,
+);
 
 const hasAnyNotice = computed(
   () => showMigrations.value || showMirrorNotice.value || showRenderNotice.value,
@@ -142,24 +148,33 @@ const renderProgressPercent = computed(() => {
     <RinCallout
       v-if="showRenderNotice"
       tone="info"
-      :title="t('adminEntries.renderUpgradeTitle', { version: RENDER_VERSION })"
+      :title="
+        hasVersionUpgrade
+          ? t('adminEntries.renderUpgradeTitle', { version: RENDER_VERSION })
+          : t('adminEntries.rerenderRunningTitle')
+      "
       :description="
-        t('adminEntries.renderUpgradeDesc', {
-          count: renderVersionState.outdatedCount,
-          minVersion: renderVersionState.minCachedVersion ?? 1,
-        })
+        hasVersionUpgrade
+          ? t('adminEntries.renderUpgradeDesc', {
+              count: renderVersionState.outdatedCount,
+              minVersion: renderVersionState.minCachedVersion ?? RENDER_VERSION,
+            })
+          : t('adminEntries.rerenderRunningDesc')
       "
     >
       <template #icon>
         <RefreshCw :size="16" />
       </template>
       <template #badges>
-        <RinBadge tone="warning">v{{ renderVersionState.minCachedVersion ?? 1 }}</RinBadge>
-        <span class="rin-text" data-size="xs" data-tone="muted">→</span>
+        <template v-if="hasVersionUpgrade">
+          <RinBadge tone="warning">v{{ renderVersionState.minCachedVersion }}</RinBadge>
+          <span class="rin-text" data-size="xs" data-tone="muted">→</span>
+        </template>
         <RinBadge tone="accent">v{{ RENDER_VERSION }}</RinBadge>
       </template>
       <template #actions>
         <RinButton
+          v-if="hasVersionUpgrade"
           variant="secondary"
           size="sm"
           :disabled="renderVersionState.rerendering"
