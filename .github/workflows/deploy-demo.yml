@@ -35,7 +35,9 @@ jobs:
           DB_NAME: rin-demo
           RIN_FORCE_PLUGINS: "openRin/plugin-demo-mode"
           WORKER_CRONS: "0 * * * *"
-          WORKER_CUSTOM_DOMAINS: "demo.openrin.org"
+          SITE_DOMAIN: ${{ vars.DEMO_SITE_DOMAIN }}
+          SITE_BUCKET_NAME: ${{ vars.DEMO_SITE_BUCKET_NAME }}
+          WORKER_CUSTOM_DOMAINS: ${{ vars.DEMO_SITE_DOMAIN != '' && '' || 'demo.openrin.org' }}
           RIN_PLUGINS: ${{ vars.RIN_PLUGINS }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bun scripts/deploy-cf.ts
@@ -57,10 +59,28 @@ jobs:
           echo "Setup response: ${SETUP}"
           echo "${SETUP}" | grep -q '"initialized":true'
 
+          check_url() {
+            local url="$1"
+            local status="000"
+            for attempt in 1 2 3 4 5 6; do
+              status=$(curl --retry 3 --retry-delay 2 -s -o /dev/null -w "%{http_code}" "${url}")
+              if [ "${status}" -eq 200 ]; then
+                echo "${url} -> HTTP ${status}"
+                return 0
+              fi
+              if { [ "${status}" -eq 403 ] || [ "${status}" -eq 404 ]; } && [ "${attempt}" -lt 6 ]; then
+                echo "${url} -> HTTP ${status} (waiting for R2 custom domain / mirror sync, retry ${attempt}/5)..."
+                sleep 10
+                continue
+              fi
+              break
+            done
+            echo "${url} -> HTTP ${status}"
+            return 1
+          }
+
           for path in "/" "/en/" "/moments" "/friends" "/admin/"; do
-            STATUS=$(curl --retry 5 --retry-delay 2 -s -o /dev/null -w "%{http_code}" "${SITE_URL}${path}")
-            echo "${path} -> HTTP ${STATUS}"
-            if [ "${STATUS}" -ne 200 ]; then
+            if ! check_url "${SITE_URL}${path}"; then
               echo "Smoke check failed for ${path}"
               exit 1
             fi
