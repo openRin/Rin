@@ -14,6 +14,7 @@ import {
   ensureR2CustomDomain,
   resolveMirrorConfig,
   resolveZoneForDomain,
+  uploadMirrorAssets,
 } from "../sync-r2-mirror.ts";
 
 describe("sync-r2-mirror helpers", () => {
@@ -364,5 +365,81 @@ describe("sync-r2-mirror helpers", () => {
     });
     expect(bootstrappedViaCli).toBe(true);
     expect(bootstrapCalls.length).toBe(2);
+  });
+
+  test("uploadMirrorAssets retries transient 503/429/network errors, skips retry on 403, and fails after exhausting retries", async () => {
+    const dir = mkdtempSync(resolve(tmpdir(), "rin-mirror-upload-"));
+    try {
+      mkdirSync(resolve(dir, "admin/assets"), { recursive: true });
+      writeFileSync(resolve(dir, "admin/assets/railroad.js"), "console.log(1)");
+
+      // 1. Recovers after 503, 429 (with Retry-After), and a thrown network error
+      let attempts = 0;
+      const retryFetch = (async () => {
+        attempts += 1;
+        if (attempts === 1) return new Response("unavailable", { status: 503 });
+        if (attempts === 2) {
+          return new Response("rate limited", {
+            status: 429,
+            headers: { "Retry-After": "0.001" },
+          });
+        }
+        if (attempts === 3) throw new Error("socket reset");
+        return new Response("{}", { status: 200 });
+      }) as unknown as typeof fetch;
+
+      const uploaded = await uploadMirrorAssets({
+        clientDistDir: dir,
+        bucketName: "rin-site",
+        accountId: "acc-1",
+        apiToken: "tok-1",
+        root: dir,
+        fetchImpl: retryFetch,
+        maxRetries: 4,
+        retryBaseDelayMs: 1,
+      });
+      expect(uploaded).toBe(1);
+      expect(attempts).toBe(4);
+
+      // 2. Non-retryable 403 fails immediately without retrying
+      let forbiddenAttempts = 0;
+      await expect(
+        uploadMirrorAssets({
+          clientDistDir: dir,
+          bucketName: "rin-site",
+          accountId: "acc-1",
+          apiToken: "tok-1",
+          root: dir,
+          fetchImpl: (async () => {
+            forbiddenAttempts += 1;
+            return new Response("forbidden", { status: 403 });
+          }) as unknown as typeof fetch,
+          maxRetries: 4,
+          retryBaseDelayMs: 1,
+        }),
+      ).rejects.toThrow(/admin\/assets\/railroad\.js \(403\)/);
+      expect(forbiddenAttempts).toBe(1);
+
+      // 3. Exhausting retries on persistent 503 throws clear error
+      let exhaustedAttempts = 0;
+      await expect(
+        uploadMirrorAssets({
+          clientDistDir: dir,
+          bucketName: "rin-site",
+          accountId: "acc-1",
+          apiToken: "tok-1",
+          root: dir,
+          fetchImpl: (async () => {
+            exhaustedAttempts += 1;
+            return new Response("service unavailable", { status: 503 });
+          }) as unknown as typeof fetch,
+          maxRetries: 2,
+          retryBaseDelayMs: 1,
+        }),
+      ).rejects.toThrow(/admin\/assets\/railroad\.js \(503\)/);
+      expect(exhaustedAttempts).toBe(3);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
