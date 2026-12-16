@@ -99,7 +99,7 @@ export function createAdminPluginRuntimeRoutes(host: ServerPluginHost) {
           id: item.id,
           name: entry.manifest.name,
           description: entry.manifest.description,
-          version: entry.manifest.version,
+          version: entry.manifest.version || (entry.manifest.community ? undefined : "1.0.0"),
           community: Boolean(entry.manifest.community),
           locked: lockedIds.has(item.id),
           enabled: item.enabled,

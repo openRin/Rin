@@ -9,11 +9,10 @@ import {
   RinColumn,
   RinDropdownMenu,
   type RinDropdownMenuItem,
-  RinGrid,
   RinRow,
   toast,
 } from "@openrin/ui";
-import { Lock, PowerOff, Settings2, Trash2 } from "lucide-vue-next";
+import { PowerOff, Settings2, Trash2 } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
 import AdminSkeleton from "../components/AdminSkeleton.vue";
 import PluginConfigDialog from "../components/PluginConfigDialog.vue";
@@ -145,113 +144,112 @@ function getModuleMenuItems(plugin: PluginRuntimeInfoDTO): RinDropdownMenuItem[]
 
 <template>
   <RinColumn :gap="5">
-    <AdminSkeleton v-if="loading" variant="grid" :cols="2" />
-    <RinGrid v-else :cols="2" :gap="4">
-      <RinCard v-for="plugin in plugins" :key="plugin.id" variant="elevated" padding="md">
-        <RinColumn :gap="3">
-          <RinRow :gap="3" align="start" justify="between">
-            <RinColumn :gap="1" style="min-width: 0;">
-              <RinRow :gap="2" align="center" wrap>
-                <h3 class="rin-text" data-size="sm" data-weight="semibold">
-                  {{ getPluginLabel(plugin) }}
-                </h3>
-                <RinBadge tone="muted">v{{ plugin.version }}</RinBadge>
-                <RinBadge :tone="getStateTone(plugin.state)">
-                  {{ getStateLabel(plugin.state) }}
-                </RinBadge>
-                <RinBadge v-if="plugin.community" tone="accent">
-                  {{ t("adminModules.communityBadge") }}
-                </RinBadge>
-                <RinBadge v-if="plugin.locked" tone="warning">
-                  <Lock :size="12" />
-                  {{ t("adminModules.lockedBadge") }}
-                </RinBadge>
-              </RinRow>
-              <span v-if="plugin.description" class="rin-text" data-size="xs" data-tone="muted">
-                {{ plugin.description }}
-              </span>
-            </RinColumn>
+    <AdminSkeleton v-if="loading" variant="list" />
 
-            <RinRow :gap="2" align="center" style="flex-shrink: 0;">
-              <RinButton
-                v-if="!plugin.enabled && plugin.configSchema.length > 0"
-                variant="secondary"
-                size="sm"
-                :disabled="saving"
-                @click="openConfig(plugin)"
-              >
-                <Settings2 :size="14" />
-                <span>{{ t("adminModules.configure") }}</span>
-              </RinButton>
-              <RinButton
-                v-if="!plugin.enabled"
-                variant="primary"
-                size="sm"
-                :disabled="saving"
-                @click="toggleModule(plugin.id)"
-              >
-                {{ t("common.enable") }}
-              </RinButton>
-              <RinButton
-                v-if="!plugin.enabled && !plugin.locked"
-                variant="ghost"
-                size="sm"
-                :disabled="saving"
-                :title="t('adminModules.purgeAction')"
-                :aria-label="t('adminModules.purgeAction')"
-                @click="openPurge(plugin.id, getPluginLabel(plugin))"
-              >
-                <Trash2 :size="14" />
-              </RinButton>
-              <RinDropdownMenu
-                v-if="plugin.enabled && !plugin.locked"
-                :items="getModuleMenuItems(plugin)"
-                :aria-label="t('common.moreActions')"
-              />
-              <RinButton
-                v-else-if="plugin.enabled && plugin.locked && plugin.configSchema.length > 0"
-                variant="secondary"
-                size="sm"
-                :disabled="saving"
-                @click="openConfig(plugin)"
-              >
-                <Settings2 :size="14" />
-                <span>{{ t("adminModules.configure") }}</span>
-              </RinButton>
+    <RinCard v-else variant="elevated" padding="none">
+      <div class="plugin-list">
+        <div v-for="plugin in plugins" :key="plugin.id" class="plugin-row">
+          <div class="plugin-main">
+            <RinRow :gap="2" align="center" wrap>
+              <h3 class="rin-text" data-size="sm" data-weight="semibold">
+                {{ getPluginLabel(plugin) }}
+              </h3>
+              <span v-if="plugin.version" class="plugin-version">v{{ plugin.version }}</span>
+              <RinBadge :tone="getStateTone(plugin.state)">
+                {{ getStateLabel(plugin.state) }}
+              </RinBadge>
+              <RinBadge v-if="plugin.locked && !plugin.community" tone="default">
+                {{ t("adminModules.builtinBadge") }}
+              </RinBadge>
+              <RinBadge v-else-if="plugin.community" tone="accent">
+                {{ t("adminModules.communityBadge") }}
+              </RinBadge>
             </RinRow>
-          </RinRow>
 
-          <RinRow
-            v-if="
-              plugin.providedServices.length > 0 ||
-              plugin.requiredServices.length > 0 ||
-              plugin.optionalServices.length > 0 ||
-              plugin.ownedTables.length > 0
-            "
-            :gap="2"
-            wrap
-            class="plugin-meta-row"
-          >
-            <RinBadge v-for="svc in plugin.providedServices" :key="`p:${svc}`" tone="accent">
-              {{ t("adminModules.providesLabel") }}: {{ svc }}
-            </RinBadge>
-            <RinBadge v-for="svc in plugin.requiredServices" :key="`r:${svc}`" tone="warning">
-              {{ t("adminModules.requiresLabel") }}: {{ svc }}
-            </RinBadge>
-            <RinBadge v-for="svc in plugin.optionalServices" :key="`o:${svc}`" tone="muted">
-              {{ t("adminModules.optionalLabel") }}: {{ svc }}
-            </RinBadge>
-            <RinBadge v-if="plugin.ownedTables.length > 0" tone="muted">
-              {{ t("adminModules.tablesLabel") }}: {{ plugin.ownedTables.length }}
-            </RinBadge>
-          </RinRow>
+            <p v-if="plugin.description" class="plugin-desc" :title="plugin.description">
+              {{ plugin.description }}
+            </p>
 
-          <p v-if="plugin.error" class="plugin-error-text">
-            {{ plugin.error }}
-          </p>
-        </RinColumn>
-      </RinCard>
-    </RinGrid>
+            <RinRow
+              v-if="
+                plugin.providedServices.length > 0 ||
+                plugin.requiredServices.length > 0 ||
+                plugin.optionalServices.length > 0 ||
+                plugin.ownedTables.length > 0
+              "
+              :gap="2"
+              wrap
+              class="plugin-meta-row"
+            >
+              <RinBadge v-for="svc in plugin.providedServices" :key="`p:${svc}`" tone="accent">
+                {{ t("adminModules.providesLabel") }}: {{ svc }}
+              </RinBadge>
+              <RinBadge v-for="svc in plugin.requiredServices" :key="`r:${svc}`" tone="default">
+                {{ t("adminModules.requiresLabel") }}: {{ svc }}
+              </RinBadge>
+              <RinBadge v-for="svc in plugin.optionalServices" :key="`o:${svc}`" tone="muted">
+                {{ t("adminModules.optionalLabel") }}: {{ svc }}
+              </RinBadge>
+              <RinBadge v-if="plugin.ownedTables.length > 0" tone="muted">
+                {{ t("adminModules.tablesLabel") }}: {{ plugin.ownedTables.length }}
+              </RinBadge>
+            </RinRow>
+
+            <p v-if="plugin.error" class="plugin-error-text">
+              {{ plugin.error }}
+            </p>
+          </div>
+
+          <RinRow :gap="2" align="center" class="plugin-actions">
+            <RinButton
+              v-if="!plugin.enabled && plugin.configSchema.length > 0"
+              variant="secondary"
+              size="sm"
+              :disabled="saving"
+              @click="openConfig(plugin)"
+            >
+              <Settings2 :size="14" />
+              <span>{{ t("adminModules.configure") }}</span>
+            </RinButton>
+            <RinButton
+              v-if="!plugin.enabled"
+              variant="primary"
+              size="sm"
+              :disabled="saving"
+              @click="toggleModule(plugin.id)"
+            >
+              {{ t("common.enable") }}
+            </RinButton>
+            <RinButton
+              v-if="!plugin.enabled && !plugin.locked"
+              variant="ghost"
+              size="sm"
+              :disabled="saving"
+              :title="t('adminModules.purgeAction')"
+              :aria-label="t('adminModules.purgeAction')"
+              @click="openPurge(plugin.id, getPluginLabel(plugin))"
+            >
+              <Trash2 :size="14" />
+            </RinButton>
+            <RinDropdownMenu
+              v-if="plugin.enabled && !plugin.locked"
+              :items="getModuleMenuItems(plugin)"
+              :aria-label="t('common.moreActions')"
+            />
+            <RinButton
+              v-else-if="plugin.enabled && plugin.locked && plugin.configSchema.length > 0"
+              variant="secondary"
+              size="sm"
+              :disabled="saving"
+              @click="openConfig(plugin)"
+            >
+              <Settings2 :size="14" />
+              <span>{{ t("adminModules.configure") }}</span>
+            </RinButton>
+          </RinRow>
+        </div>
+      </div>
+    </RinCard>
 
     <RinCard v-if="orphans.length > 0" variant="elevated" padding="md">
       <RinColumn :gap="3">
@@ -315,9 +313,59 @@ function getModuleMenuItems(plugin: PluginRuntimeInfoDTO): RinDropdownMenuItem[]
 </template>
 
 <style scoped lang="less">
+.plugin-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.plugin-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rin-space-4);
+  padding: var(--rin-space-4) var(--rin-space-5);
+  border-bottom: 1px solid var(--rin-border);
+
+  &:last-child {
+    border-bottom: none;
+  }
+
+  @media (max-width: 640px) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+.plugin-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rin-space-1);
+  min-width: 0;
+  flex: 1;
+}
+
+.plugin-version {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.75rem;
+  color: var(--rin-text-muted);
+}
+
+.plugin-desc {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--rin-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .plugin-meta-row {
-  padding-top: var(--rin-space-2);
-  border-top: 1px solid var(--rin-border);
+  margin-top: var(--rin-space-1);
+}
+
+.plugin-actions {
+  flex-shrink: 0;
 }
 
 .plugin-error-text {
