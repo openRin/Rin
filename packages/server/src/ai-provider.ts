@@ -38,9 +38,16 @@ export type AiChatCompletionResult =
   | { ok: true; text: string; provider: "workers-ai" | "external-api" }
   | { ok: false; reason: string };
 
+export function stripReasoningTags(text: string): string {
+  return text
+    .replace(/<(think|thinking|reasoning)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
+    .replace(/<(?:think|thinking|reasoning)\b[^>]*>[\s\S]*$/gi, "")
+    .trim();
+}
+
 function extractWorkersAiText(raw: unknown): string {
   if (typeof raw === "string") {
-    return raw.trim();
+    return stripReasoningTags(raw);
   }
   if (!raw || typeof raw !== "object") {
     return "";
@@ -51,17 +58,17 @@ function extractWorkersAiText(raw: unknown): string {
     choices?: Array<{ message?: { content?: unknown }; text?: unknown }>;
   };
   if (typeof obj.response === "string" && obj.response.trim()) {
-    return obj.response.trim();
+    return stripReasoningTags(obj.response);
   }
   if (typeof obj.result?.response === "string" && obj.result.response.trim()) {
-    return obj.result.response.trim();
+    return stripReasoningTags(obj.result.response);
   }
   const choice = obj.choices?.[0];
   if (typeof choice?.message?.content === "string" && choice.message.content.trim()) {
-    return choice.message.content.trim();
+    return stripReasoningTags(choice.message.content);
   }
   if (typeof choice?.text === "string" && choice.text.trim()) {
-    return choice.text.trim();
+    return stripReasoningTags(choice.text);
   }
   return "";
 }
@@ -136,7 +143,8 @@ async function callExternalOpenAi(
     const json = (await response.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
     };
-    const text = json.choices?.[0]?.message?.content?.trim();
+    const rawText = json.choices?.[0]?.message?.content;
+    const text = typeof rawText === "string" ? stripReasoningTags(rawText) : "";
     if (!text) {
       return { ok: false, reason: translateServerError(uiLocale, "ai.emptySummary") };
     }

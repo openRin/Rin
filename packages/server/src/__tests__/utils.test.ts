@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { stripReasoningTags } from "../ai-provider.ts";
 import { AppError, handleAppError } from "../errors.ts";
 import { Router } from "../router.ts";
 import { parsePositiveFeedId, resolveArchiveFeedSlug } from "../services/importer-archive.ts";
@@ -129,5 +130,17 @@ describe("server utils", () => {
       slug: null,
       feedId: null,
     });
+  });
+
+  test("stripReasoningTags removes paired and unclosed reasoning blocks", () => {
+    expect(stripReasoningTags("<think>internal thoughts</think>\nFinal summary.")).toBe(
+      "Final summary.",
+    );
+    expect(
+      stripReasoningTags(
+        '<thinking>step 1</thinking><REASONING>step 2</REASONING>{"title":"Hello"}',
+      ),
+    ).toBe('{"title":"Hello"}');
+    expect(stripReasoningTags("Summary text\n<think>cut off mid thought")).toBe("Summary text");
   });
 });

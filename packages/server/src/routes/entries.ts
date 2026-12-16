@@ -514,7 +514,7 @@ export function createEntryRoutes() {
       // Optional body
     }
 
-    if (resolveTaskQueue(c.env)) {
+    if (resolveTaskQueue(c.env) && !override) {
       await enqueueOrRunTask(
         c.env,
         c.executionCtx,
