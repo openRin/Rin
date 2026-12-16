@@ -647,4 +647,27 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
     expect(serveRes.headers.get("Content-Disposition")).toBe("inline");
     expect(serveRes.headers.get("Content-Security-Policy")).toContain("sandbox");
   });
+
+  test("degrades favicon storage errors to 404 instead of 500", async () => {
+    const { req, env, token } = await setupEnv();
+    const meta = createPublicMetaApp();
+
+    await req("/v1/admin/settings", {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ siteFavicon: "/blob/uploads/missing-or-broken.png" }),
+    });
+
+    const brokenEnv: RinEnv = {
+      ...env,
+      MEDIA_BUCKET: {
+        async get() {
+          throw new Error("R2 unavailable");
+        },
+      } as unknown as R2Bucket,
+    };
+    const res = await meta.fetch(new Request("https://rin.example/favicon.ico"), brokenEnv);
+    expect(res.status).toBe(404);
+    expect(res.headers.get("Cache-Control")).toBe("no-cache");
+  });
 });

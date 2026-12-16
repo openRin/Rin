@@ -233,8 +233,12 @@ export function createPublicMetaApp() {
     if (siteFavicon.startsWith("/blob/")) {
       const key = decodeBlobKey(siteFavicon);
       if (key) {
-        const blobRes = await serveBlobKey(key, method, c.env, FAVICON_CACHE_CONTROL, s3);
-        if (blobRes) return blobRes;
+        try {
+          const blobRes = await serveBlobKey(key, method, c.env, FAVICON_CACHE_CONTROL, s3);
+          if (blobRes) return blobRes;
+        } catch {
+          // Degrade gracefully on transient storage failures
+        }
       }
     } else if (/^https?:\/\//i.test(siteFavicon)) {
       return new Response(null, {

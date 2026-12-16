@@ -65,7 +65,7 @@ async function serveEmbeddedAdmin({ request, url, env }: WorkerContext): Promise
     return directAsset;
   }
 
-  if (!/\.\w+$/.test(url.pathname)) {
+  if (!url.pathname.startsWith("/admin/assets/")) {
     const spaIndex = await env.ASSETS.fetch(new Request(new URL("/admin/", url.origin), request));
     if (spaIndex.status >= 200 && spaIndex.status < 300) {
       return withNoCacheHeader(spaIndex);
@@ -107,7 +107,8 @@ async function handleAnalyticsRequest({ request, env, ctx }: WorkerContext): Pro
   return analyticsApp.fetch(request, env, ctx);
 }
 
-async function handleStaticAsset({ request, pathname, env }: WorkerContext): Promise<Response> {
+async function handleStaticAsset(ctx: WorkerContext): Promise<Response> {
+  const { request, pathname, env } = ctx;
   if (env.ASSETS) {
     const asset = await env.ASSETS.fetch(request);
     if (asset.status !== 404) {
@@ -117,7 +118,10 @@ async function handleStaticAsset({ request, pathname, env }: WorkerContext): Pro
       return asset;
     }
   }
-  return new Response("Not Found", { status: 404 });
+  if (pathname.startsWith("/assets/")) {
+    return new Response("Not Found", { status: 404 });
+  }
+  return handleSsr(ctx);
 }
 
 async function handleSsr({ request, env, ctx, waitUntil }: WorkerContext): Promise<Response> {

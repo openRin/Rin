@@ -55,5 +55,48 @@ describe("Embedded Admin SPA fallback", () => {
     );
     expect(assetRes.status).toBe(200);
     expect(assetRes.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
+
+    const dottedAdminRes = await worker.fetch(
+      new Request("https://rin.example/admin/entries/v1.0.0"),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(dottedAdminRes.status).toBe(200);
+    expect(await dottedAdminRes.text()).toContain("Admin SPA");
+
+    const missingBuildAsset = await worker.fetch(
+      new Request("https://rin.example/assets/missing.js"),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(missingBuildAsset.status).toBe(404);
+  });
+
+  test("falls back to SSR for non-asset dotted routes like /tags/node.js", async () => {
+    let ssrCalled = false;
+    const env = {
+      DB: {
+        prepare() {
+          ssrCalled = true;
+          throw new Error("stop-after-ssr-dispatch");
+        },
+      } as unknown as D1Database,
+      ASSETS: {
+        async fetch() {
+          return new Response("Not Found", { status: 404 });
+        },
+      } as unknown as Fetcher,
+    } satisfies RinEnv;
+
+    try {
+      await worker.fetch(
+        new Request("https://rin.example/tags/node.js"),
+        env,
+        {} as ExecutionContext,
+      );
+    } catch {
+      // Expected sentinel throw from mock DB inside SSR
+    }
+    expect(ssrCalled).toBe(true);
   });
 });
