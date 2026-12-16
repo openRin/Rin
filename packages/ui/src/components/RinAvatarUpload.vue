@@ -2,6 +2,7 @@
 import { Download, Image as ImageIcon, Upload, X, ZoomIn } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { toast } from "../toast.ts";
+import { normalizeRadiusRatio, traceRoundedRectPath } from "../utils/canvas-crop.ts";
 import RinButton from "./RinButton.vue";
 import RinColumn from "./RinColumn.vue";
 import RinDialog from "./RinDialog.vue";
@@ -55,6 +56,8 @@ const props = withDefaults(
     shape?: "circle" | "rounded";
     aspectRatio?: number;
     outputWidth?: number;
+    outputRadiusRatio?: number;
+    outputFormat?: "webp" | "png";
     maxSizeBytes?: number;
     disabled?: boolean;
     labels?: Partial<RinAvatarUploadLabels>;
@@ -63,6 +66,8 @@ const props = withDefaults(
     shape: "circle",
     aspectRatio: 1,
     outputWidth: 512,
+    outputRadiusRatio: 0,
+    outputFormat: "webp",
     maxSizeBytes: 10 * 1024 * 1024,
     disabled: false,
   },
@@ -102,6 +107,12 @@ const stageHeight = computed(() => Math.max(120, Math.round(stageWidth.value / p
 const finalOutWidth = computed(() => props.outputWidth);
 const finalOutHeight = computed(() =>
   Math.max(64, Math.round(finalOutWidth.value / props.aspectRatio)),
+);
+const effectiveRadiusRatio = computed(() => normalizeRadiusRatio(props.outputRadiusRatio));
+const dropBoxStyle = computed(() =>
+  effectiveRadiusRatio.value > 0
+    ? { borderRadius: `${Math.round(effectiveRadiusRatio.value * 100)}%` }
+    : undefined,
 );
 
 const isHttpUrl = computed(() => {
@@ -206,14 +217,18 @@ function drawCropStage() {
   ctx.beginPath();
   ctx.rect(0, 0, sw, sh);
   const isCircle = props.shape === "circle" && Math.abs(props.aspectRatio - 1) < 0.05;
+  const inset = 4;
+  const guideW = sw - inset * 2;
+  const guideH = sh - inset * 2;
+  const guideRadius =
+    effectiveRadiusRatio.value > 0
+      ? Math.round(Math.min(guideW, guideH) * effectiveRadiusRatio.value)
+      : 12;
+
   if (isCircle) {
     ctx.arc(sw / 2, sh / 2, Math.min(sw, sh) / 2 - 4, 0, Math.PI * 2, true);
   } else {
-    const r = 12;
-    const inset = 4;
-    const w = sw - inset * 2;
-    const h = sh - inset * 2;
-    ctx.roundRect(inset + w, inset, -w, h, r);
+    traceRoundedRectPath(ctx, inset, inset, guideW, guideH, guideRadius);
   }
   ctx.fill("evenodd");
 
@@ -223,7 +238,7 @@ function drawCropStage() {
   if (isCircle) {
     ctx.arc(sw / 2, sh / 2, Math.min(sw, sh) / 2 - 4, 0, Math.PI * 2);
   } else {
-    ctx.roundRect(4, 4, sw - 8, sh - 8, 12);
+    traceRoundedRectPath(ctx, inset, inset, guideW, guideH, guideRadius);
   }
   ctx.stroke();
   ctx.restore();
@@ -394,13 +409,31 @@ async function confirmCrop() {
     const dx = (outW - drawW) / 2 + offsetX.value * ratio;
     const dy = (outH - drawH) / 2 + offsetY.value * ratio;
 
+    ctx.clearRect(0, 0, outW, outH);
+    ctx.save();
+    if (effectiveRadiusRatio.value > 0) {
+      ctx.beginPath();
+      traceRoundedRectPath(
+        ctx,
+        0,
+        0,
+        outW,
+        outH,
+        Math.min(outW, outH) * effectiveRadiusRatio.value,
+      );
+      ctx.clip();
+    }
+
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(img, dx, dy, drawW, drawH);
+    ctx.restore();
 
     const blob =
-      (await new Promise<Blob | null>((resolve) => out.toBlob(resolve, "image/webp", 0.88))) ??
-      (await new Promise<Blob | null>((resolve) => out.toBlob(resolve, "image/png")));
+      props.outputFormat === "png"
+        ? await new Promise<Blob | null>((resolve) => out.toBlob(resolve, "image/png"))
+        : ((await new Promise<Blob | null>((resolve) => out.toBlob(resolve, "image/webp", 0.88))) ??
+          (await new Promise<Blob | null>((resolve) => out.toBlob(resolve, "image/png"))));
     if (!blob) throw new Error("Failed to encode cropped image");
 
     const ext = blob.type === "image/webp" ? "webp" : "png";
@@ -428,6 +461,7 @@ async function confirmCrop() {
         :data-shape="shape"
         :data-wide="aspectRatio > 1.2 ? 'true' : undefined"
         :data-dragging="dragging ? 'true' : undefined"
+        :style="dropBoxStyle"
         :disabled="disabled || busy"
         :title="mergedLabels.dropHint"
         @click="triggerFilePicker"

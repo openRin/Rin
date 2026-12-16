@@ -34,7 +34,7 @@ const footerPreviewHtml = computed(() =>
     : "",
 );
 
-function applyAdminAvatar(target: "avatar" | "favicon") {
+function applyAdminAvatar(target: "avatar" | "favicon", openUrl?: (url?: string) => Promise<void>) {
   const url = sessionState.user?.avatarUrl?.trim();
   if (!url) {
     toast.info(t("adminSettings.noAdminAvatar"));
@@ -42,9 +42,14 @@ function applyAdminAvatar(target: "avatar" | "favicon") {
   }
   if (target === "avatar") {
     props.form.siteAvatar = url;
-  } else {
-    props.form.siteFavicon = url;
+    toast.success(t("adminSettings.adminAvatarApplied"));
+    return;
   }
+  if (openUrl) {
+    void openUrl(url);
+    return;
+  }
+  props.form.siteFavicon = url;
   toast.success(t("adminSettings.adminAvatarApplied"));
 }
 
@@ -95,15 +100,17 @@ function toggleLocale(loc: SupportedLocale) {
           :labels="avatarLabels"
           :aspect-ratio="1"
           :output-width="256"
+          :output-radius-ratio="0.22"
+          output-format="png"
           shape="rounded"
         >
-          <template #actions="{ busy }">
+          <template #actions="{ busy, openUrl }">
             <RinButton
               type="button"
               variant="secondary"
               size="sm"
               :disabled="busy"
-              @click="applyAdminAvatar('favicon')"
+              @click="applyAdminAvatar('favicon', openUrl)"
             >
               <User :size="14" />
               <span>{{ t("adminSettings.useAdminAvatar") }}</span>

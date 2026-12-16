@@ -201,29 +201,10 @@ export function createPublicMetaApp() {
       });
     }
 
-    if (c.env.ASSETS) {
-      const assetRes = await c.env.ASSETS.fetch(
-        new Request(new URL("/favicon.png", c.req.url), { method }),
-      );
-      if (assetRes.status !== 404) {
-        const headers = new Headers(assetRes.headers);
-        headers.set("Cache-Control", FAVICON_CACHE_CONTROL);
-        return new Response(method === "HEAD" ? null : assetRes.body, {
-          status: assetRes.status,
-          statusText: assetRes.statusText,
-          headers,
-        });
-      }
-    }
-
-    if (c.req.path === "/favicon.png") {
-      return c.text("Not Found", 404);
-    }
-    return new Response(null, {
-      status: 302,
+    return new Response(method === "HEAD" ? null : "Not Found", {
+      status: 404,
       headers: {
-        Location: "/favicon.png",
-        "Cache-Control": "public, max-age=300",
+        "Cache-Control": "no-cache",
       },
     });
   }

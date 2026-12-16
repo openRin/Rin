@@ -39,7 +39,7 @@ scripts/
 ## Request Flow
 
 1. **Worker Shell (`apps/web/src/worker.ts`)** routes requests declaratively (`apps/web/src/lib/router.ts`) without booting heavy bundles until needed:
-   - Static `/assets/*`, `/admin/assets/*`, and `/favicon.png` serve directly from `ASSETS` with `immutable` cache headers.
+   - Static `/assets/*` and `/admin/assets/*` serve directly from `ASSETS` with `immutable` cache headers; `/favicon.ico`, `/favicon.png`, and `/apple-touch-icon.png` are served dynamically from the configured `site.favicon` setting (returning `404` when unset).
    - `/admin/` HTML and SPA fallback routes serve with `Cache-Control: no-cache, must-revalidate` so redeployments never leave stale lazy-chunk references; `apps/admin/src/router/index.ts` also recovers cleanly from chunk load errors.
    - Public `GET` pages use ETag / `must-revalidate` negotiation alongside Cloudflare PoP `caches.default` and optional KV L2 cache (`CACHE_KV`) keyed by `cache_epoch`.
    - `POST /api/v1/analytics/visit` and `GET /api/v1/analytics/stats/:entryId` lazy-load the lightweight `@openrin/server/analytics` handler, using 1-RTT `DB.batch()` + `waitUntil` atomic upsert.

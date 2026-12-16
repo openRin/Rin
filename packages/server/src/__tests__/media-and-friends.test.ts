@@ -271,14 +271,12 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
       } as unknown as Fetcher,
     };
 
-    // 1. Default unset siteFavicon falls back to ASSETS without immutable
-    const defaultIco = await meta.fetch(
-      new Request("https://rin.example/favicon.ico"),
-      envWithAssets,
-    );
-    expect(defaultIco.status).toBe(200);
-    expect(defaultIco.headers.get("Cache-Control")).not.toContain("immutable");
-    expect(new Uint8Array(await defaultIco.arrayBuffer())).toEqual(fallbackBytes);
+    // 1. Default unset siteFavicon returns 404 with no-cache instead of serving a built-in fallback
+    for (const path of ["/favicon.ico", "/favicon.png"]) {
+      const defaultRes = await meta.fetch(new Request(`https://rin.example${path}`), envWithAssets);
+      expect(defaultRes.status).toBe(404);
+      expect(defaultRes.headers.get("Cache-Control")).toBe("no-cache");
+    }
 
     // 2. Uploaded /blob/... siteFavicon is served directly with its Content-Type
     const form = new FormData();

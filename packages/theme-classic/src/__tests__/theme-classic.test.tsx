@@ -250,6 +250,16 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(searchHtml).not.toContain("classic-page-header");
     expect(searchHtml).toContain('data-slot="search-island"');
 
+    const unsetFaviconHtml = await renderHtmlDocument(
+      themeClassic.pages.Home({
+        model: { site: { ...site, siteFavicon: "" }, entries: [], total: 0, page: 1, pageSize: 10 },
+        slots: {},
+        render: { origin: "https://rin.example", pathname: "/" },
+      }),
+    );
+    expect(unsetFaviconHtml).not.toContain('rel="icon"');
+    expect(unsetFaviconHtml).not.toContain("/favicon.png");
+
     const faviconSite = {
       ...site,
       siteFavicon: "https://cdn.example/icon.webp",
@@ -263,6 +273,9 @@ describe("@openrin/theme-classic settings and palette", () => {
       }),
     );
     expect(faviconHtml).toContain('<link rel="icon" href="https://cdn.example/icon.webp"/>');
+    expect(faviconHtml).toContain(
+      '<link rel="apple-touch-icon" href="https://cdn.example/icon.webp"/>',
+    );
     // Footer row must be a <div> (not <p>) so HTML5 does not auto-close <p> before <details>.
     expect(faviconHtml).toMatch(/<footer class="classic-footer[^>]*"><div class="rin-row"/);
     expect(faviconHtml).not.toMatch(/<footer class="classic-footer[^>]*"><p class="rin-row"/);

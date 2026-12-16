@@ -1,5 +1,2 @@
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
-
-/favicon.png
-  Cache-Control: public, max-age=31536000, immutable

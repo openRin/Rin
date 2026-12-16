@@ -21,12 +21,6 @@ async function writeClientHeaders(webClientDist: string, includeAdmin: boolean):
   if (!existing.split("\n").includes("/assets/*")) {
     extraRules.push("/assets/*\n  Cache-Control: public, max-age=31536000, immutable");
   }
-  if (!existing.includes("/favicon.png")) {
-    extraRules.push("/favicon.png\n  Cache-Control: public, max-age=31536000, immutable");
-  }
-  if (!existing.includes("/favicon.ico")) {
-    extraRules.push("/favicon.ico\n  Cache-Control: public, max-age=31536000, immutable");
-  }
   if (includeAdmin) {
     if (!existing.includes("/admin/\n")) {
       extraRules.push("/admin/\n  Cache-Control: no-cache, must-revalidate");
@@ -36,9 +30,6 @@ async function writeClientHeaders(webClientDist: string, includeAdmin: boolean):
     }
     if (!existing.includes("/admin/assets/*")) {
       extraRules.push("/admin/assets/*\n  Cache-Control: public, max-age=31536000, immutable");
-    }
-    if (!existing.includes("/admin/favicon.png")) {
-      extraRules.push("/admin/favicon.png\n  Cache-Control: public, max-age=31536000, immutable");
     }
   }
 

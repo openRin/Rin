@@ -174,7 +174,7 @@ export function BaseLayout({
   const headerBehavior =
     rawBehavior === "static" || rawBehavior === "reveal" ? rawBehavior : "fixed";
   const rssHref = buildLocalizedPath("/rss.xml", site.locale, site.defaultLocale);
-  const faviconHref = site.siteFavicon?.trim() || "/favicon.png";
+  const faviconHref = site.siteFavicon?.trim() || "";
   const canonicalUrl = `${render.origin}${render.pathname}`;
   const resolvedOgImage = ogImage
     ? ogImage.startsWith("http://") || ogImage.startsWith("https://")
@@ -197,12 +197,16 @@ export function BaseLayout({
       <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <link
-          rel="icon"
-          href={faviconHref}
-          type={faviconHref.endsWith(".png") ? "image/png" : undefined}
-        />
-        <link rel="apple-touch-icon" href={faviconHref} />
+        {faviconHref ? (
+          <>
+            <link
+              rel="icon"
+              href={faviconHref}
+              type={faviconHref.endsWith(".png") ? "image/png" : undefined}
+            />
+            <link rel="apple-touch-icon" href={faviconHref} />
+          </>
+        ) : null}
         <title>{pageTitle}</title>
         <meta name="description" content={pageDesc} />
         <link rel="canonical" href={canonicalUrl} />

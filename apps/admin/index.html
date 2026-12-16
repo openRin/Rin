@@ -3,15 +3,21 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" href="/favicon.png" />
     <title>Rin Admin</title>
     <script>
       (() => {
         try {
-          const saved = localStorage.getItem("rin-theme-mode");
+          const savedTheme = localStorage.getItem("rin-theme-mode");
           const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-          if (saved === "dark" || (!saved && prefersDark)) {
+          if (savedTheme === "dark" || (!savedTheme && prefersDark)) {
             document.documentElement.classList.add("dark");
+          }
+          const savedFavicon = localStorage.getItem("rin-site-favicon");
+          if (savedFavicon?.trim()) {
+            const link = document.createElement("link");
+            link.rel = "icon";
+            link.href = savedFavicon.trim();
+            document.head.appendChild(link);
           }
         } catch {}
       })();
