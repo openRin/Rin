@@ -1,10 +1,10 @@
-# Plugin Architecture & Manifest (`rin-plugin.json` v2)
+# Plugin Architecture & Manifest (`rin-plugin.json` v3)
 
-Rin v2 combines **build-time split-entry bundling** with a **Cordis-style micro-kernel (`@openrin/plugin-kernel`)** at runtime:
+Rin v3 combines **build-time split-entry bundling**, the **Cordis-style micro-kernel (`@openrin/plugin-kernel`)**, and the **empty-shell Cloudflare edge base (`@openrin/edge-core`)**:
 
 - **Build-Time Split Bundling**: During `bun run build`, the plugin sync pipeline fetches, validates, and compiles community plugins into strict per-runtime entrypoints (`server`, `ssr`, `admin`, `islands`, `styles`) so Cloudflare Workers execute zero dynamic code with ultra-fast cold starts.
-- **Micro-Kernel Runtime (`@openrin/plugin-kernel`)**: Provides `Kernel`, `Fiber`, `Context`, `Service`, `inject`, `EventBus`, and deterministic **LIFO Dispose** so any plugin can provide/consume services, register routes, SSR pages/slots, Admin extensions, config schemas, and D1 migrations.
-- **100% Equal Treatment — Zero Built-in Privilege**: Core Host owns only the core tables (`users`, `oauth_accounts`, `sessions`, `api_tokens`, `entries`, `entry_translations`, `media_assets`, `media_variants`, `site_settings`, `d1_migrations`, `plugin_kv`, `plugin_tables`). All **10 built-in plugins** (`tags`, `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`, `mcp`) run on the exact same kernel and support identical Disable and Purge lifecycles.
+- **Micro-Kernel & Edge Base (`@openrin/plugin-kernel` + `@openrin/edge-core`)**: Provides `Kernel`, `Fiber`, `Context`, `Service`, `inject`, `EventBus`, and deterministic **LIFO Dispose**, backed by `@openrin/edge-core` drivers for D1, R2 Blob, Tasks/Queue, Assets, Tag-Based Static Engine, dual-mode `<cf-live>`, and declarative `ResourceRuntime`.
+- **100% Equal Treatment — Zero Built-in Privilege**: Kernel infrastructure tables are strictly limited to 7 generic tables (`site_settings`, `d1_migrations`, `plugin_kv`, `plugin_tables`, `static_pages`, `static_tag_index`, `static_revalidation_queue`). Foundation plugins (`auth`, `entries`, `media`, `renderer-jsx`), all **10 feature plugins** (`tags`, `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`, `mcp`), and community plugins share the exact same kernel and Disable/Purge lifecycle.
 
 > When `RIN_PLUGINS` and `RIN_FORCE_PLUGINS` are empty, Rin emits deterministic empty stubs with zero network requests and zero runtime overhead.
 

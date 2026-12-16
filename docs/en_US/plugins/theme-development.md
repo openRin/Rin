@@ -57,6 +57,7 @@ Configure `jsxImportSource` in `tsconfig.json`:
 
 ```json
 {
+  "manifestVersion": 2,
   "id": "zen-nord",
   "kind": "theme",
   "name": "Zen Nord",
@@ -132,7 +133,7 @@ export default themeMeta;
 
 ## Required Pages & ViewModels
 
-`defineTheme({ ...themeMeta, pages: { ... } })` requires all 9 page components. Each receives `{ model, slots, render }` (`ThemePageProps<TModel, TSlots>`):
+`defineTheme({ ...themeMeta, Layout: BaseLayout, pages: { ... } })` requires a shared `Layout` component (used by plugin SSR pages to inherit the active theme chrome) alongside the theme page components. Each receives `{ model, slots, render }` (`ThemePageProps<TModel, TSlots>`):
 
 | Page | `model` Type | `slots` Type | Key Fields |
 | :--- | :--- | :--- | :--- |

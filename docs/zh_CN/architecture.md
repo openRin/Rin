@@ -11,14 +11,16 @@ packages/
   contracts      共享 DTO、路由表、功能/插件 Schema、Micro-Validator (`v`) 与 Micro-Fetch `Router`
   i18n           类型安全的 UI 字典（zh-CN、zh-TW、en、ja）与本地化路径工具
   markdown       浏览器与边缘 Markdown 渲染器（Callouts、Shiki、KaTeX、Mermaid）及边缘 HTML/SVG 消毒器
-  db             基于纯 D1 SQL 的 Typed Micro-DB（`sql`、`findOne`、`findMany` 等）与 SQL 迁移
+  db             基于纯 D1 SQL 的 Typed Micro-DB（`sql`、`findOne`、`findMany` 等）、插件存储与 SQL 迁移
   ui             Vue 3 UI 原语、Pure Less 设计变量、Toast、Dialog、Turnstile
+  plugin-kernel  Workers 原生 Cordis 风格插件微内核（`Kernel`、`Fiber`、`Service`、`inject`、LIFO `Dispose`）
+  edge-core      零业务空壳 Cloudflare 微内核（5 大驱动、Static Engine、双模 `<cf-live>`、`ResourceRuntime`）
 
   core           RBAC 权限规则、站点设置存储、D1 读会话、边缘批处理读取器、HyperLogLog 与 Webhook
   theme-sdk      Sync Micro-JSX SSR 运行时（`@openrin/theme-sdk/jsx-runtime`）、布局原语、ViewModel 与 `defineTheme`
 
   theme-classic  内置 Rin Classic 主题（三栏居中导航、列表/正文封面图开关、圆角卡片）
-  server         类型安全 Micro-Fetch Router（`app.lazy()`）、WebCrypto 鉴权、动态 CF 绑定、R2/S3 代理、Turnstile、`.zip` 备份导入与 MCP
+  server         基于 `@openrin/plugin-kernel` 与 `@openrin/edge-core` 挂载基础插件（`auth`、`entries`、`media`）与 10 个功能插件
 
 apps/
   admin          Vue 3 + Vite 8 管理后台 SPA（内置托管于 `/admin/`）
@@ -44,7 +46,8 @@ scripts/
    - 未配置 `site.favicon` 时，SSR 输出内联 `<link rel="icon" href="data:," />` 以消除浏览器自动请求 `/favicon.ico`；直接请求 `/favicon.ico`、`/favicon.png` 与 `/apple-touch-icon.png` 时按 `site.favicon` 动态提供（未设置时返回 `404`）。
    - 公开 `GET`/`HEAD` 页面（匿名读者 `Cache-Control: public, max-age=60, stale-while-revalidate=600`；携带 `rin_d1_bm` 书签的作者会话为 `private, no-cache, must-revalidate`）与 RSS/Atom/JSON Feed、`/sitemap.xml` 共用统一边缘缓存（`caches.default`），通过 `normalizeCacheUrl` 规范化查询参数（剥离 `?utm_*`/`?fbclid=*`）、O(1) `cache_epoch` 失效，并对非 `GET`/`HEAD` 请求直接返回 `405`；同时支持 `/page/:num` 简洁分页路径与 `?page=N`。
    - `POST /api/v1/analytics/visit` 与 `GET /api/v1/analytics/stats/:entryId` 懒加载轻量级 `@openrin/server/analytics` 处理器，利用单次 RTT `DB.batch()` + `waitUntil` 原子更新统计。客户端访问信标（`apps/web/src/client/enhancer.ts` + `apps/web/src/lib/visit-beacon.ts`）仅在 `document.visibilityState === "visible"` 时触发，并在 `sessionStorage` 中做 10 分钟去重。
-   - 其余 `/api/*` 请求通过 `app.lazy()` 按路由懒加载 `@openrin/server`；SSR 缓存未命中时再按需加载 Sync Micro-JSX 渲染器（`ssr/render-page.tsx`）与当前启用主题。
+   - `/_live/boot.js`、`POST /_live/batch` 与 `GET /_live/f` 懒加载 `@openrin/edge-core/live`，为静态页提供双模 `<cf-live>` 片段刷新与 Island 按需水合。
+   - `/api/v1/admin/resources/*` 由 `@openrin/edge-core/resources` 驱动，为声明式插件自动提供分页查询、筛选、CRUD 与批量动作；其余 `/api/*` 请求通过 `ServerPluginHost` 挂载 `auth`、`entries`、`media` 与全部 10 个功能插件；SSR 缓存未命中时按需加载 `renderer-jsx` 与当前启用主题。
    - 不包含交互 Islands 或正文增强的纯静态阅读页面输出 **0 个 `<script type="module">` 标签**。
 2. **D1 Sessions API 与读写分离（`@openrin/core` + `@openrin/server`）**：
    - 读请求开启 D1 Session（`withSession("first-unconstrained")`），由 Cloudflare 自动路由至最近的 D1 只读副本。

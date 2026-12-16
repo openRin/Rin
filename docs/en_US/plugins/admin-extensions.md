@@ -1,6 +1,11 @@
-# Admin Console Extensions Guide (v2)
+# Admin Console Extensions Guide (v3)
 
-Feature plugins can extend the Vue 3 Admin SPA via `entries.admin` in `rin-plugin.json`. Registering navigation items, routes, slots, and locale messages with `ctx.onDispose(...)` ensures instant cleanup when disabled (including automatic redirect to `/` if the active route belongs to a disabled plugin).
+Rin v3 offers two ways to extend the Admin Console:
+
+1. **Declarative Resources (Zero Vue boilerplate, recommended for CRUD tables)**: Call `resources.register(pluginId, spec)` (`@openrin/edge-core/resources`) on the server to declare columns, filters, forms, and row/batch actions; Admin SPA renders `/resources/:pluginId/:resourceId` via `ResourcePage.vue` automatically.
+2. **Custom Vue Extensions (`entries.admin`)**: Use `defineAdminPlugin` to register custom navigation items, dynamic routes, slots, and locale messages.
+
+In both modes, disabling a plugin automatically disposes its nav items, routes, and slots (redirecting active disabled routes to `/`).
 
 ---
 

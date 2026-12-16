@@ -57,6 +57,7 @@ bun add -D @openrin/theme-sdk @openrin/contracts @openrin/i18n @openrin/ui lucid
 
 ```json
 {
+  "manifestVersion": 2,
   "id": "zen-nord",
   "kind": "theme",
   "name": "Zen Nord",
@@ -132,7 +133,7 @@ export default themeMeta;
 
 ## 9 个必需页面组件与 ViewModel
 
-`defineTheme({ ...themeMeta, pages: { ... } })` 要求实现以下全部 9 个页面组件。每个页面接收 `{ model, slots, render }`（类型为 `ThemePageProps<TModel, TSlots>`）：
+`defineTheme({ ...themeMeta, Layout: BaseLayout, pages: { ... } })` 要求导出通用 `Layout` 组件（供任意功能插件的 SSR 页面复用页头/页脚）以及核心页面组件。每个页面接收 `{ model, slots, render }`（类型为 `ThemePageProps<TModel, TSlots>`）：
 
 | 页面组件 | `model` 类型 | 特有 `slots` | 核心字段 |
 | :--- | :--- | :--- | :--- |

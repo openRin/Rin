@@ -1,10 +1,10 @@
-# 插件架构与清单（`rin-plugin.json` v2）
+# 插件架构与清单（`rin-plugin.json` v3）
 
-Rin v2 采用**构建期静态分片集成 + 运行期 Cordis 风格微内核动态调和**的插件架构：
+Rin v3 采用 **构建期静态分片集成 + 运行期 `@openrin/plugin-kernel` 微内核 + `@openrin/edge-core` 边缘技术底座** 的插件架构：
 
 - **构建期静态打包**：执行 `bun run build` 时，插件同步管线拉取、校验社区插件，并按运行环境生成分片入口（`server` / `ssr` / `admin` / `islands` / `styles`），确保 Cloudflare Workers 零动态代码执行、极速冷启动。
-- **运行期微内核（`@openrin/plugin-kernel`）**：基于 `Kernel`、`Fiber`、`Context`、`Service`、`inject`、`EventBus` 与确定性 **LIFO Dispose**，支持任意插件自由组合服务、注册路由/SSR 页面/管理后台扩展、声明配置 Schema 与 D1 迁移。
-- **内置与社区完全平等**：核心宿主（Core Host）仅保留核心博客表（`users`, `oauth_accounts`, `sessions`, `api_tokens`, `entries`, `entry_translations`, `media_assets`, `media_variants`, `site_settings`, `d1_migrations`, `plugin_kv`, `plugin_tables`）。全部 **10 个内置插件**（`tags`, `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`, `mcp`）与社区插件运行在完全相同的内核与清理契约上。
+- **运行期微内核（`@openrin/plugin-kernel` + `@openrin/edge-core`）**：基于 `Kernel`、`Fiber`、`Context`、`Service`、`inject`、`EventBus` 与确定性 **LIFO Dispose**，并由 `@openrin/edge-core` 下放 D1、R2 Blob、Tasks/Queue、Assets、Tag-Based Static Engine、双模 `<cf-live>` 与声明式 `ResourceRuntime`。
+- **内置与社区 100% 平等**：核心基础设施表仅保留 7 张内核表（`site_settings`、`d1_migrations`、`plugin_kv`、`plugin_tables`、`static_pages`、`static_tag_index`、`static_revalidation_queue`）。基础插件（`auth`、`entries`、`media`、`renderer-jsx`）与全部 **10 个功能插件**（`tags`、`comments`、`search`、`moments`、`friends`、`analytics`、`analytics-insights`、`ai-summary`、`importer`、`mcp`）及社区插件运行在完全相同的内核与清理契约上。
 
 > 当未配置任何社区插件（`RIN_PLUGINS` 与 `RIN_FORCE_PLUGINS` 均为空）时，构建管线会生成确定性的空桩文件，不会发起任何网络请求，也没有额外运行时体积开销。
 

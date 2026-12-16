@@ -1,6 +1,6 @@
-# Feature Plugin Development Guide (v2)
+# Feature Plugin Development Guide (v3)
 
-Rin v2 is powered by `@openrin/plugin-kernel`, a Workers-native Cordis-style micro-kernel. Each plugin uses split entrypoints (`server`, `ssr`, `admin`, `configSchema`, `migrations`) with `Service`, reactive `ctx.inject`, and deterministic LIFO `Dispose`.
+Rin v3 is powered by `@openrin/plugin-kernel` and `@openrin/edge-core`. Plugins use split entrypoints (`server`, `ssr`, `admin`, `configSchema`, `migrations`) with `Service`, reactive `ctx.inject`, Tag-Based Static Engine, dual-mode `<cf-live>`, declarative Admin resources, and deterministic LIFO `Dispose`.
 
 ---
 
@@ -49,6 +49,8 @@ export default defineServerPlugin({
 - **`server.kv`**: Isolated per-plugin KV store backed by `plugin_kv` (`get`, `set`, `delete`, `list`).
 - **`server.on(event, handler)`**: Subscribe to core lifecycle events (`entry:published`, `entry:deleted`, `comment:created`, etc.).
 - **`ctx.provide` & `ctx.inject`**: Declare required dependencies via top-level `inject: [...]` or optional reactive dependencies via `ctx.inject([...], cb)` inside `apply`. Built-in plugins like `comments`, `moments`, `friends`, `search`, and `analytics` integrate with the `mcp` plugin this way.
+- **`resources.register(pluginId, spec)` (`@openrin/edge-core/resources`)**: Expose any plugin-owned D1 table or custom adapter as a full Admin CRUD page and `/api/v1/admin/resources/*` API with zero Vue boilerplate.
+- **Static & Live (`@openrin/edge-core/static` / `live`)**: Register cacheable pages with `staticEngine.page()` / `invalidate(tags)`, and zero-JS `<cf-live>` fragments with `live.fragment()`.
 
 ---
 

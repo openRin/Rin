@@ -1,6 +1,6 @@
-# 功能插件开发指南（v2）
+# 功能插件开发指南（v3）
 
-Rin v2 使用 `@openrin/plugin-kernel` 提供 Cordis 风格的微内核能力：每个插件通过分片入口（`server`、`ssr`、`admin`、`configSchema`、`migrations`）运行，并支持 `Service`、`ctx.inject` 响应式依赖与确定性 LIFO `Dispose`。
+Rin v3 使用 `@openrin/plugin-kernel` 与 `@openrin/edge-core` 提供 Cordis 风格的微内核与边缘基础设施能力：插件通过分片入口（`server`、`ssr`、`admin`、`configSchema`、`migrations`）运行，并支持 `Service`、`ctx.inject` 响应式依赖、Tag-Based Static Engine、双模 `<cf-live>`、声明式后台资源与确定性 LIFO `Dispose`。
 
 ---
 
@@ -50,6 +50,8 @@ export default defineServerPlugin({
 - **`server.kv`**：基于 `plugin_kv` 表的插件隔离 KV 存储（`get` / `set` / `delete` / `list`）。
 - **`server.on(event, handler)`**：订阅核心生命周期事件（如 `entry:published`、`entry:deleted`、`comment:created` 等）。
 - **`ctx.provide(name, service)` & `ctx.inject([deps], cb)`**：注册共享服务或声明强依赖（`inject` 数组）与可选依赖（`apply` 内部 `ctx.inject`）。当 `mcp` 插件启用时，`mcp.registerTool(...)` / `mcp.registerApiTool(...)` 会自动生效；`mcp` 禁用时会自动清理，不影响插件本身运行。
+- **`resources.register(pluginId, spec)`（`@openrin/edge-core/resources`）**：通过声明式 Schema 直接将自有 D1 表暴露为管理后台 CRUD 页面与 `/api/v1/admin/resources/*` 接口，无需手写后台 Vue 页面。
+- **Static & Live（`@openrin/edge-core/static` / `live`）**：支持 `staticEngine.page()` / `staticEngine.invalidate(tags)` 按标签增量刷新 PoP 与 R2 镜像，以及 `live.fragment()` 提供 `<cf-live>` 零 JS 服务端动态片段。
 
 ---
 

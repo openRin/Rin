@@ -11,14 +11,16 @@ packages/
   contracts      Shared DTOs, routes, feature/plugin schemas, Micro-Validator (`v`), Micro-Fetch `Router`
   i18n           Typed UI dictionaries (zh-CN, zh-TW, en, ja) and locale routing helpers
   markdown       Browser & edge renderer (Callouts, Shiki, KaTeX, Mermaid) + Edge HTML/SVG sanitizer
-  db             Typed Micro-DB over pure D1 SQL (`sql`, `findOne`, `findMany`, etc.) and SQL migrations
+  db             Typed Micro-DB over pure D1 SQL (`sql`, `findOne`, `findMany`, etc.), plugin storage, and SQL migrations
   ui             Vue 3 UI primitives, Pure Less design tokens, Toast, Dialog, Turnstile
+  plugin-kernel  Workers-native Cordis-style plugin micro-kernel (`Kernel`, `Fiber`, `Service`, `inject`, LIFO `Dispose`)
+  edge-core      Zero-business-logic Cloudflare empty-shell kernel (5 drivers, Static Engine, `<cf-live>`, `ResourceRuntime`)
 
   core           RBAC rules, site settings store, D1 read sessions, Edge batch reader, HyperLogLog, webhooks
   theme-sdk      Sync Micro-JSX SSR runtime (`@openrin/theme-sdk/jsx-runtime`), layout primitives, ViewModels, `defineTheme`
 
   theme-classic  Built-in Rin Classic theme (3-track centered navbar, cover image toggles, rounded cards)
-  server         Typed Micro-Fetch Router (`app.lazy()`), WebCrypto auth, dynamic CF bindings, R2/S3 proxy, Turnstile, `.zip` backup/import, MCP
+  server         Mounts foundation plugins (`auth`, `entries`, `media`) + 10 feature plugins on `@openrin/plugin-kernel` + `@openrin/edge-core`
 
 apps/
   admin          Vue 3 + Vite 8 Admin SPA (embedded at `/admin/`)
@@ -44,7 +46,8 @@ scripts/
    - When `site.favicon` is unset, SSR emits `<link rel="icon" href="data:," />` so browsers do not fire automatic `/favicon.ico` requests; direct `/favicon.ico`, `/favicon.png`, and `/apple-touch-icon.png` requests serve from `site.favicon` (or `404` when unset).
    - Public `GET`/`HEAD` HTML (`Cache-Control: public, max-age=60, stale-while-revalidate=600` for anonymous readers; `private, no-cache, must-revalidate` for `rin_d1_bm` author sessions) and RSS/Atom/JSON feeds + `/sitemap.xml` share the unified edge cache (`caches.default`) with canonical query normalization (`normalizeCacheUrl` stripping `?utm_*`/`?fbclid=*`), O(1) `cache_epoch` invalidation, and `405` rejection on non-`GET`/`HEAD` requests. Clean pagination `/page/:num` is supported alongside `?page=N`.
    - `POST /api/v1/analytics/visit` and `GET /api/v1/analytics/stats/:entryId` lazy-load the lightweight `@openrin/server/analytics` handler, using 1-RTT `DB.batch()` + `waitUntil` atomic upsert. Client-side visit beacons (`apps/web/src/client/enhancer.ts` + `apps/web/src/lib/visit-beacon.ts`) are gated on `document.visibilityState === "visible"` and deduplicated for 10 minutes in `sessionStorage`.
-   - Other `/api/*` calls lazy-load `@openrin/server` via `app.lazy()`; SSR misses lazy-load the Sync Micro-JSX renderer (`ssr/render-page.tsx`) and the active theme.
+   - `/_live/boot.js`, `POST /_live/batch`, and `GET /_live/f` lazy-load `@openrin/edge-core/live` to power dual-mode `<cf-live>` server fragments and client islands.
+   - `/api/v1/admin/resources/*` is powered by `@openrin/edge-core/resources` for zero-boilerplate declarative plugin CRUD; other `/api/*` requests dispatch through `ServerPluginHost` (`auth`, `entries`, `media`, and all 10 feature plugins), while SSR misses lazy-load `renderer-jsx` and the active theme.
    - Pages with no interactive islands or prose enhancements emit **0 `<script type="module">` tags**.
 2. **D1 Sessions API & Read Replication (`@openrin/core` + `@openrin/server`)**:
    - Read queries open D1 Sessions (`withSession("first-unconstrained")`) so Cloudflare routes reads to the nearest D1 read replica.

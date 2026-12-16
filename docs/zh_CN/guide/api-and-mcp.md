@@ -1,6 +1,8 @@
-# API 令牌与内置 MCP 服务
+# API 令牌与插件化 MCP 服务
 
-Rin 提供 **个人访问令牌（PAT）**（`rin_pat_*`），可同时用于 HTTP REST API（`/api/v1/*`）以及内置的 **Streamable HTTP MCP 服务端点**（`/api/mcp`）。
+Rin 提供 **个人访问令牌（PAT）**（`rin_pat_*`），可同时用于 HTTP REST API（`/api/v1/*`）以及作为内置平等插件运行的 **Streamable HTTP MCP 服务端点**（`/api/mcp`）。在 v3 架构中，`mcp` 插件通过 `@openrin/plugin-kernel` 对外提供 `"mcp"` 服务，任意插件均可通过 `ctx.inject(["mcp"], ...)` 可选注册自己的工具。
+
+> 除核心内容接口外，v3 还提供插件运行时观测与清理接口（`/api/v1/admin/plugins/runtime`、`/:id/config`、`/:id/data`）、声明式资源接口（`/api/v1/admin/resources/*`）与双模实时端点（`/_live/boot.js`、`/_live/batch`、`/_live/f`）。
 
 ---
 

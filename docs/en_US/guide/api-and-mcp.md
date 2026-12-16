@@ -1,6 +1,8 @@
-# API Tokens & Built-in MCP Server
+# API Tokens & Plugin-Based MCP Server
 
-Rin provides **Personal Access Tokens (PATs)** (`rin_pat_*`) for both the HTTP REST API (`/api/v1/*`) and the built-in **Streamable HTTP MCP server** (`/api/mcp`).
+Rin provides **Personal Access Tokens (PATs)** (`rin_pat_*`) for both the HTTP REST API (`/api/v1/*`) and the **Streamable HTTP MCP server** (`/api/mcp`). In v3, `mcp` runs as an equal built-in plugin providing the `"mcp"` service so any plugin can optionally register tools via `ctx.inject(["mcp"], ...)`.
+
+> v3 also exposes plugin runtime & purge endpoints (`/api/v1/admin/plugins/runtime`, `/:id/config`, `/:id/data`), declarative CRUD endpoints (`/api/v1/admin/resources/*`), and dual-mode live endpoints (`/_live/boot.js`, `/_live/batch`, `/_live/f`).
 
 ---
 
