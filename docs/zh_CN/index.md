@@ -11,7 +11,7 @@
   - [插件架构与清单（`rin-plugin.json`）](./plugins/overview.md)
   - [主题开发指南](./plugins/theme-development.md)
   - [功能模块与服务端开发](./plugins/module-development.md)
-  - [管理后台扩展（`adminEntry`）](./plugins/admin-extensions.md)
+  - [管理后台扩展（`entries.admin` & 声明式资源）](./plugins/admin-extensions.md)
   - [本地调试、测试与发布](./plugins/testing-and-publishing.md)
 - [API 令牌与 MCP 服务](./guide/api-and-mcp.md) — 使用个人访问令牌调用 REST API，以及通过内置 Streamable HTTP MCP 端点（`/api/mcp`）接入 AI 客户端
 - [R2 写穿透镜像](./r2-mirror.md) — 0 Worker 读请求架构的优势、工作原理与双桶安全隔离

@@ -11,7 +11,7 @@ Welcome to the Rin documentation. All guides are written in pure GitHub-Flavored
   - [Plugin Architecture & Manifest (`rin-plugin.json`)](./plugins/overview.md)
   - [Theme Development Guide](./plugins/theme-development.md)
   - [Feature Modules & Server Hooks](./plugins/module-development.md)
-  - [Admin UI Extensions (`adminEntry`)](./plugins/admin-extensions.md)
+  - [Admin UI Extensions (`entries.admin` & Resources)](./plugins/admin-extensions.md)
   - [Local Dev, Testing & Publishing](./plugins/testing-and-publishing.md)
 - [API Tokens & MCP Server](./guide/api-and-mcp.md) — Authenticating REST API requests and connecting AI clients via the built-in Streamable HTTP MCP endpoint (`/api/mcp`)
 - [R2 Write-Through Mirror](./r2-mirror.md) — How 0-Worker reads, ~20ms live sync, and dual-bucket XSS isolation work
