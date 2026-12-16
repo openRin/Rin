@@ -16,11 +16,11 @@ import {
 import {
   createPluginKvStore,
   inspectPluginData,
+  listAllOwnedPluginTables,
   listOrphanedPluginIds,
-  listOwnedPluginTables,
   purgePluginStorage,
 } from "@openrin/db";
-import { getMigrationStatus } from "@openrin/db/migrations";
+import { BUNDLED_MIGRATIONS, getMigrationStatus } from "@openrin/db/migrations";
 import {
   maskSecretFields,
   mergeSecretConfigUpdate,
@@ -80,33 +80,107 @@ export function createAdminPluginRuntimeRoutes(
     const rawDb = c.get("rawDb");
     const manifests = host.getAllManifests();
     const lockedIds = parseLockedModuleIds(c.env.RIN_FORCE_PLUGINS, manifests);
-    const [overrides, configsMap, migStatus, activeThemeRow] = await Promise.all([
-      readModuleOverrides(rawDb),
-      readPluginConfigsMap(rawDb),
-      getMigrationStatus(rawDb, host.getAllMigrations()),
-      rawDb
-        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
-        .bind(SETTING_KEYS.THEME_ACTIVE)
-        .first<{ value_json?: string }>()
-        .catch(() => null),
-    ]);
+
+    let overrides: Partial<Record<string, boolean>> = {};
+    let configsMap: Record<string, Record<string, unknown>> = {};
+    let activeThemeRaw: string | undefined;
+    let appliedMigrationNames: string[] = [];
+    let registeredTableRows: Array<{ plugin_id: string; table_name: string }> | undefined;
+    let sqliteTables: string[] | undefined;
+    let pluginKvPluginIds: string[] | undefined;
+
+    try {
+      const [settingsRes, migRes, tblRes, masterRes, kvRes] = await rawDb.batch([
+        rawDb
+          .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?, ?)")
+          .bind(
+            SETTING_KEYS.MODULES_STATES,
+            SETTING_KEYS.PLUGIN_CONFIGS,
+            SETTING_KEYS.THEME_ACTIVE,
+          ),
+        rawDb.prepare("SELECT name FROM d1_migrations ORDER BY id ASC"),
+        rawDb.prepare("SELECT plugin_id, table_name FROM plugin_tables ORDER BY table_name ASC"),
+        rawDb.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name ASC"),
+        rawDb.prepare("SELECT DISTINCT plugin_id FROM plugin_kv"),
+      ]);
+
+      for (const row of (settingsRes?.results ?? []) as Array<{
+        key: string;
+        value_json: string;
+      }>) {
+        if (row.key === SETTING_KEYS.MODULES_STATES) {
+          const parsed = safeJsonParse<unknown>(row.value_json, {});
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            overrides = parsed as Partial<Record<string, boolean>>;
+          }
+        } else if (row.key === SETTING_KEYS.PLUGIN_CONFIGS) {
+          const parsed = safeJsonParse<unknown>(row.value_json, {});
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            configsMap = parsed as Record<string, Record<string, unknown>>;
+          }
+        } else if (row.key === SETTING_KEYS.THEME_ACTIVE) {
+          activeThemeRaw = row.value_json;
+        }
+      }
+
+      appliedMigrationNames = ((migRes?.results ?? []) as Array<{ name: string }>).map(
+        (r) => r.name,
+      );
+      registeredTableRows = (tblRes?.results ?? []) as Array<{
+        plugin_id: string;
+        table_name: string;
+      }>;
+      sqliteTables = ((masterRes?.results ?? []) as Array<{ name: string }>).map((r) => r.name);
+      pluginKvPluginIds = ((kvRes?.results ?? []) as Array<{ plugin_id: string }>).map(
+        (r) => r.plugin_id,
+      );
+    } catch {
+      const [fbOverrides, fbConfigs, fbMigStatus, fbActiveThemeRow] = await Promise.all([
+        readModuleOverrides(rawDb),
+        readPluginConfigsMap(rawDb),
+        getMigrationStatus(rawDb, host.getAllMigrations()),
+        rawDb
+          .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+          .bind(SETTING_KEYS.THEME_ACTIVE)
+          .first<{ value_json?: string }>()
+          .catch(() => null),
+      ]);
+      overrides = fbOverrides;
+      configsMap = fbConfigs;
+      appliedMigrationNames = fbMigStatus.applied;
+      activeThemeRaw = fbActiveThemeRow?.value_json;
+    }
+
+    const appliedSet = new Set(appliedMigrationNames);
+    const pendingSet = new Set(
+      [...BUNDLED_MIGRATIONS, ...host.getAllMigrations()]
+        .filter((m) => !appliedSet.has(m.name))
+        .map((m) => m.name),
+    );
     const states = resolveModuleStates(overrides, manifests, lockedIds);
     const snapshot = host.reconciler.snapshot(states);
-    const pendingSet = new Set(migStatus.pending);
 
-    const parsedActiveThemeId = activeThemeRow?.value_json
-      ? safeJsonParse<string>(activeThemeRow.value_json, DEFAULT_PUBLIC_SITE_CONFIG.activeThemeId)
+    const parsedActiveThemeId = activeThemeRaw
+      ? safeJsonParse<string>(activeThemeRaw, DEFAULT_PUBLIC_SITE_CONFIG.activeThemeId)
       : DEFAULT_PUBLIC_SITE_CONFIG.activeThemeId;
     const activeThemeId = themes.some((t) => t.id === parsedActiveThemeId)
       ? parsedActiveThemeId
       : (themes[0]?.id ?? DEFAULT_PUBLIC_SITE_CONFIG.activeThemeId);
+
+    const ownedTablesByPlugin = await listAllOwnedPluginTables(
+      rawDb,
+      snapshot.map((s) => s.id),
+      registeredTableRows && sqliteTables
+        ? { registeredRows: registeredTableRows, sqliteTables }
+        : undefined,
+    );
 
     const serverPlugins: PluginRuntimeInfoDTO[] = await Promise.all(
       snapshot.map(async (item) => {
         const entry = host.entries.get(item.id)!;
         const schema = entry.loadConfigSchema ? await entry.loadConfigSchema() : [];
         const rawCfg = configsMap[item.id] ?? {};
-        const ownedTables = await listOwnedPluginTables(rawDb, item.id);
+        const ownedTables = ownedTablesByPlugin.get(item.id) ?? [];
         const pendingMigrations = (entry.migrations ?? [])
           .map((m) => `plugin:${item.id}:${m.name}`)
           .filter((name) => pendingSet.has(name));
@@ -163,10 +237,33 @@ export function createAdminPluginRuntimeRoutes(
     const plugins: PluginRuntimeInfoDTO[] = [...serverPlugins, ...themePlugins];
 
     const knownIds = new Set([...host.entries.keys(), ...themes.map((t) => t.id)]);
-    const orphanIds = await listOrphanedPluginIds(rawDb, knownIds, Object.keys(configsMap));
+    const orphanIds = await listOrphanedPluginIds(
+      rawDb,
+      knownIds,
+      Object.keys(configsMap),
+      registeredTableRows && pluginKvPluginIds
+        ? {
+            pluginTablePluginIds: [...new Set(registeredTableRows.map((r) => r.plugin_id))],
+            pluginKvPluginIds,
+            appliedMigrationNames,
+          }
+        : undefined,
+    );
+    const orphanTablesById =
+      orphanIds.length > 0 && registeredTableRows && sqliteTables
+        ? await listAllOwnedPluginTables(rawDb, orphanIds, {
+            registeredRows: registeredTableRows,
+            sqliteTables,
+          })
+        : null;
     const orphans: PluginOrphanDataDTO[] = await Promise.all(
       orphanIds.map(async (id) => {
-        const inspected = await inspectPluginData(rawDb, id, Boolean(configsMap[id]));
+        const inspected = await inspectPluginData(
+          rawDb,
+          id,
+          Boolean(configsMap[id]),
+          orphanTablesById?.get(id),
+        );
         return {
           pluginId: id,
           tables: inspected.tables.map((t) => t.name),

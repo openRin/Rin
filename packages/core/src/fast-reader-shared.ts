@@ -38,16 +38,46 @@ export function safeJson<T>(raw: string | null | undefined, fallback: T): T {
   }
 }
 
+function isCjkCode(code: number): boolean {
+  return (
+    (code >= 0x4e00 && code <= 0x9fff) ||
+    (code >= 0x3400 && code <= 0x4dbf) ||
+    (code >= 0x3040 && code <= 0x309f) ||
+    (code >= 0x30a0 && code <= 0x30ff) ||
+    (code >= 0xf900 && code <= 0xfaff)
+  );
+}
+
+function isWhitespaceCode(code: number): boolean {
+  return code <= 32 || code === 0x3000 || code === 0x00a0 || code === 0xfeff;
+}
+
 export function estimateReadingMinutes(plainText: string): number {
-  const clean = plainText.trim();
-  if (!clean) return 1;
-  const cjkCount = (clean.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu) ?? [])
-    .length;
-  const wordCount = clean
-    .replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu, " ")
-    .split(/\s+/)
-    .filter(Boolean).length;
+  let cjkCount = 0;
+  let wordCount = 0;
+  let inWord = false;
+  for (let i = 0; i < plainText.length; i++) {
+    const code = plainText.charCodeAt(i);
+    if (isCjkCode(code)) {
+      cjkCount++;
+      inWord = false;
+    } else if (isWhitespaceCode(code)) {
+      inWord = false;
+    } else if (!inWord) {
+      wordCount++;
+      inWord = true;
+    }
+  }
+  if (cjkCount === 0 && wordCount === 0) return 1;
   return Math.max(1, Math.ceil(cjkCount / 300 + wordCount / 220));
+}
+
+export function estimateReadingMinutesFromLengths(charLen: number, byteLen: number): number {
+  if (charLen <= 0) return 1;
+  const cjkApprox = Math.max(0, Math.floor((byteLen - charLen) / 2));
+  const nonCjkChars = Math.max(0, charLen - cjkApprox);
+  const wordsApprox = nonCjkChars / 5.5;
+  return Math.max(1, Math.ceil(cjkApprox / 300 + wordsApprox / 220));
 }
 
 export interface RawNavPageRow {

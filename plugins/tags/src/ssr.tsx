@@ -1,6 +1,13 @@
 /** @jsxImportSource @openrin/theme-sdk */
 import type { TagDTO } from "@openrin/contracts/lite";
-import { fetchPublishedEntriesBatchFast, PUBLIC_ENTRY_LISTED_SQL } from "@openrin/core/fast-reader";
+import {
+  type FastBatchContributor,
+  fetchPublishedEntriesBatchFast,
+  NAV_PAGES_SQL,
+  PUBLIC_ENTRY_LISTED_SQL,
+  parseSiteBatch,
+  SITE_SQL,
+} from "@openrin/core/fast-reader";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
 import {
   Column,
@@ -105,19 +112,23 @@ export default defineSsrPlugin({
         id: "tags-index",
         match: (path) => (path === "/tags" ? {} : null),
         async load({ db, preloadedSite }) {
-          const batch = await fetchPublishedEntriesBatchFast(db as unknown as D1Database, {
-            type: "post",
-            preloadedSite: preloadedSite as never,
-            contributors: [],
-          });
-          const tagsRes = await db
-            .prepare(
-              `SELECT tg.id, tg.slug, tg.name, COUNT(DISTINCT et.entry_id) AS count FROM tags tg INNER JOIN entry_tags et ON et.tag_id = tg.id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND ${PUBLIC_ENTRY_LISTED_SQL} GROUP BY tg.id, tg.slug, tg.name ORDER BY count DESC, tg.name ASC`,
-            )
-            .all<TagDTO>();
+          const tagsSql = `SELECT tg.id, tg.slug, tg.name, COUNT(DISTINCT et.entry_id) AS count FROM tags tg INNER JOIN entry_tags et ON et.tag_id = tg.id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND ${PUBLIC_ENTRY_LISTED_SQL} GROUP BY tg.id, tg.slug, tg.name ORDER BY count DESC, tg.name ASC`;
+          if (preloadedSite) {
+            const tagsRes = await db.prepare(tagsSql).all<TagDTO>();
+            return {
+              data: { tags: tagsRes.results ?? [] },
+              site: preloadedSite,
+            };
+          }
+          const [siteRes, navRes, tagsRes] = await db.batch([
+            db.prepare(SITE_SQL),
+            db.prepare(NAV_PAGES_SQL),
+            db.prepare(tagsSql),
+          ]);
+          const site = parseSiteBatch([siteRes, navRes] as unknown as D1Result<unknown>[]);
           return {
-            data: { batch, tags: tagsRes.results ?? [] },
-            site: batch.site as unknown as Record<string, unknown>,
+            data: { tags: (tagsRes?.results ?? []) as unknown as TagDTO[] },
+            site: site as unknown as Record<string, unknown>,
           };
         },
         render({ data, theme, site, render, slots }) {
@@ -177,25 +188,49 @@ export default defineSsrPlugin({
         },
         async load({ db, preloadedSite }, params) {
           const tagSlug = params.slug!;
-          const tagRow = await db
-            .prepare(
-              `SELECT t.id, t.slug, t.name FROM tags t WHERE t.slug = ? AND EXISTS (SELECT 1 FROM entry_tags et INNER JOIN entries e ON e.id = et.entry_id WHERE et.tag_id = t.id AND e.type = 'post' AND ${PUBLIC_ENTRY_LISTED_SQL}) LIMIT 1`,
-            )
-            .bind(tagSlug)
-            .first<{ id: number; slug: string; name: string }>();
-          if (!tagRow) return null;
-          const entriesRes = await db
-            .prepare("SELECT et.entry_id FROM entry_tags et WHERE et.tag_id = ?")
-            .bind(tagRow.id)
-            .all<{ entry_id: number }>();
-          const taggedIds = new Set((entriesRes.results ?? []).map((r) => r.entry_id));
+          const tagsDetailContributor: FastBatchContributor = {
+            buildStatements(session, ctx) {
+              return [
+                session
+                  .prepare(
+                    `SELECT et.entry_id, tg.id AS tag_id, tg.slug, tg.name FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id INNER JOIN entries e ON et.entry_id = e.id WHERE e.type = ? AND ${PUBLIC_ENTRY_LISTED_SQL}`,
+                  )
+                  .bind(ctx.type),
+                session
+                  .prepare(
+                    `SELECT t.id, t.slug, t.name FROM tags t WHERE t.slug = ? AND EXISTS (SELECT 1 FROM entry_tags et INNER JOIN entries e ON e.id = et.entry_id WHERE et.tag_id = t.id AND e.type = ? AND ${PUBLIC_ENTRY_LISTED_SQL}) LIMIT 1`,
+                  )
+                  .bind(tagSlug, ctx.type),
+              ];
+            },
+            parseResults(results, offset, state) {
+              const rows = (results[offset]?.results ?? []) as Array<{
+                entry_id: number;
+                tag_id: number;
+                slug: string;
+                name: string;
+              }>;
+              const map = new Map<number, TagDTO[]>();
+              for (const row of rows) {
+                const list = map.get(row.entry_id) ?? [];
+                list.push({ id: row.tag_id, slug: row.slug, name: row.name });
+                map.set(row.entry_id, list);
+              }
+              state.tagsByEntry = map;
+              state.matchedTag = (results[offset + 1]?.results?.[0] ?? null) as TagDTO | null;
+              return 2;
+            },
+          };
+
           const batch = await fetchPublishedEntriesBatchFast(db as unknown as D1Database, {
             type: "post",
+            tagSlug,
             preloadedSite: preloadedSite as never,
-            contributors: [],
+            contributors: [tagsDetailContributor],
           });
+          if (!batch.tag) return null;
           return {
-            data: { batch, tagSlug, tagName: tagRow.name, taggedIds },
+            data: { batch, tagSlug, tagName: batch.tag.name },
             site: batch.site as unknown as Record<string, unknown>,
           };
         },
@@ -206,10 +241,8 @@ export default defineSsrPlugin({
             batch: Awaited<ReturnType<typeof fetchPublishedEntriesBatchFast>>;
             tagSlug: string;
             tagName: string;
-            taggedIds: Set<number>;
           };
-          const { items } = d.batch.mapEntries(s.locale, { limit: 500, offset: 0 });
-          const entries = items.filter((e) => d.taggedIds.has(e.id));
+          const { items: entries } = d.batch.mapEntries(s.locale, { limit: 500, offset: 0 });
           if (t.pages.TagDetail) {
             return t.pages.TagDetail({
               model: { site: s, tagSlug: d.tagSlug, tagName: d.tagName, entries },

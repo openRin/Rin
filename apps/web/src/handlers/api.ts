@@ -6,20 +6,9 @@ import {
   type ServerEnv,
 } from "@openrin/server";
 import { THEME_METADATA_LIST } from "../../rin.config.ts";
-import {
-  BUNDLED_SERVER_PLUGINS,
-  COMMUNITY_SERVER_PLUGINS,
-  FORCED_MODULE_IDS,
-} from "../generated/server-plugins.ts";
+import { BUNDLED_SERVER_PLUGINS, FORCED_MODULE_IDS } from "../generated/server-plugins.ts";
 import { invalidateEdgeEpoch } from "../lib/edge-cache.ts";
 import { invalidateIsolateCaches } from "../lib/isolate-cache.ts";
-import {
-  classifyMirrorMutation,
-  createInitialMirrorJob,
-  syncMirrorFull,
-  syncMirrorMutation,
-  writeMirrorSyncProgress,
-} from "../lib/r2-mirror.ts";
 
 let apiRouter: Router<ServerEnv> | null = null;
 
@@ -32,9 +21,11 @@ function getApiRouter(): { router: Router<ServerEnv>; bootMs: number } {
       createApiApp({
         themes: THEME_METADATA_LIST,
         plugins: BUNDLED_SERVER_PLUGINS,
-        communityPlugins: COMMUNITY_SERVER_PLUGINS,
         lockedModuleIds: FORCED_MODULE_IDS,
         onMirrorSync: async (origin, env, options) => {
+          const { createInitialMirrorJob, syncMirrorFull, writeMirrorSyncProgress } = await import(
+            "../lib/r2-mirror.ts"
+          );
           const mirror = resolveMirrorBucket(env);
           if (options?.background && options.waitUntil && mirror) {
             const job = createInitialMirrorJob();
@@ -117,6 +108,7 @@ export async function handleApiRequest(
       invalidateEdgeEpoch(new URL(request.url).origin, nextEpoch, waitUntil),
     ];
     if (resolveMirrorBucket(env)) {
+      const { classifyMirrorMutation, syncMirrorMutation } = await import("../lib/r2-mirror.ts");
       const hint = classifyMirrorMutation(pathname, method, parsedBody);
       tasks.push(syncMirrorMutation(env, origin, hint).catch(() => {}));
     }

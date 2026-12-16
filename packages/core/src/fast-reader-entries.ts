@@ -18,6 +18,7 @@ import { rewriteResponsiveImagesInHtml } from "@openrin/contracts/lite";
 import {
   appendSiteBatch,
   estimateReadingMinutes,
+  estimateReadingMinutesFromLengths,
   type FastD1Client,
   getReadSession,
   parseSiteBatch,
@@ -97,7 +98,9 @@ interface RawEntryLightTrRow {
   title: string;
   summary: string;
   ai_summary: string | null;
-  plain_text: string;
+  plain_len?: number;
+  plain_bytes?: number;
+  plain_text?: string;
   rendered_html?: string;
 }
 
@@ -129,8 +132,8 @@ export async function fetchPublishedEntriesBatchFast(
   const session = getReadSession(d1);
 
   const trCols = includeHtml
-    ? "t.entry_id, t.locale, t.title, t.summary, t.ai_summary, t.plain_text, t.rendered_html"
-    : "t.entry_id, t.locale, t.title, t.summary, t.ai_summary, t.plain_text";
+    ? "t.entry_id, t.locale, t.title, t.summary, t.ai_summary, COALESCE(LENGTH(t.plain_text), 0) AS plain_len, COALESCE(LENGTH(CAST(t.plain_text AS BLOB)), 0) AS plain_bytes, t.rendered_html"
+    : "t.entry_id, t.locale, t.title, t.summary, t.ai_summary, COALESCE(LENGTH(t.plain_text), 0) AS plain_len, COALESCE(LENGTH(CAST(t.plain_text AS BLOB)), 0) AS plain_bytes";
 
   const stmts: D1PreparedStatement[] = [];
   if (!preloadedSite) appendSiteBatch(session, stmts);
@@ -175,10 +178,15 @@ export async function fetchPublishedEntriesBatchFast(
       }
     }
 
-    const mapForLocale = (locale: SupportedLocale): EntrySummaryDTO[] => {
+    const filterEntriesForLocale = (locale: SupportedLocale) => {
       const defaultLocale = site.i18n.defaultLocale;
       const hideUntranslated = !site.i18n.showUntranslatedInList && locale !== defaultLocale;
-      const mapped: EntrySummaryDTO[] = [];
+      const filtered: Array<{
+        entry: RawEntryListRow;
+        entryTagList: TagDTO[];
+        list: RawEntryLightTrRow[];
+        chosen: RawEntryLightTrRow;
+      }> = [];
 
       for (const entry of entryRows) {
         const entryTagList = tagsByEntry.get(entry.id) ?? [];
@@ -192,8 +200,23 @@ export async function fetchPublishedEntriesBatchFast(
         if (hideUntranslated && !exact) continue;
         const chosen = exact ?? list[0];
         if (!chosen) continue;
+        filtered.push({ entry, entryTagList, list, chosen });
+      }
+      return filtered;
+    };
 
-        mapped.push({
+    return {
+      site,
+      tag: matchedTagRow,
+      extras: batchState.extras,
+      ...(htmlByEntryLocale ? { htmlByEntryLocale } : {}),
+      mapEntries(locale, pagination) {
+        const filtered = filterEntriesForLocale(locale);
+        const total = filtered.length;
+        const limit = pagination?.limit ?? site.pageSize;
+        const offset = pagination?.offset ?? 0;
+        const sliced = filtered.slice(offset, offset + limit);
+        const items: EntrySummaryDTO[] = sliced.map(({ entry, entryTagList, list, chosen }) => ({
           id: entry.id,
           slug: entry.slug,
           type: entry.type as EntryType,
@@ -217,31 +240,21 @@ export async function fetchPublishedEntriesBatchFast(
           title: chosen.title,
           summary: chosen.summary,
           aiSummary: chosen.ai_summary ?? null,
-          readingTimeMinutes: estimateReadingMinutes(chosen.plain_text ?? ""),
-        });
-      }
-      return mapped;
-    };
-
-    return {
-      site,
-      tag: matchedTagRow,
-      extras: batchState.extras,
-      ...(htmlByEntryLocale ? { htmlByEntryLocale } : {}),
-      mapEntries(locale, pagination) {
-        const all = mapForLocale(locale);
-        const limit = pagination?.limit ?? site.pageSize;
-        const offset = pagination?.offset ?? 0;
-        return {
-          items: all.slice(offset, offset + limit),
-          total: all.length,
-        };
+          readingTimeMinutes:
+            chosen.plain_text !== undefined
+              ? estimateReadingMinutes(chosen.plain_text)
+              : estimateReadingMinutesFromLengths(
+                  Number(chosen.plain_len ?? 0),
+                  Number(chosen.plain_bytes ?? 0),
+                ),
+        }));
+        return { items, total };
       },
       buildTagCounts(locale) {
-        const all = mapForLocale(locale);
+        const filtered = filterEntriesForLocale(locale);
         const counts = new Map<number, TagDTO>();
-        for (const item of all) {
-          for (const tag of item.tags) {
+        for (const { entryTagList } of filtered) {
+          for (const tag of entryTagList) {
             const prev = counts.get(tag.id);
             if (prev) {
               prev.count = (prev.count ?? 0) + 1;
@@ -264,6 +277,7 @@ export async function fetchPublishedEntriesBatchFast(
 }
 
 interface RawEntryDetailTrRow extends RawEntryLightTrRow {
+  plain_text: string;
   content_md: string;
   rendered_html: string;
   toc_json: string;

@@ -1,6 +1,6 @@
 import { BUNDLED_MIGRATIONS, type BundledMigration } from "./migrations-manifest.ts";
 
-export type { BundledMigration };
+export { BUNDLED_MIGRATIONS, type BundledMigration };
 
 import { recordPluginOwnedTables } from "./plugin-storage.ts";
 

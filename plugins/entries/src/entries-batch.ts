@@ -59,6 +59,8 @@ export function registerEntryBatchRoutes(app: Router<ServerEnv>): void {
         ? Math.min(rawTargetVersion, 10000)
         : RENDER_VERSION;
 
+    const summaryOnly = c.req.query("summaryOnly") === "1" || c.req.query("summaryOnly") === "true";
+
     const db = c.get("db");
     const isAny = hasPermission(user.role, "entries:manage:any");
     const authorFilter = isAny ? sql`` : sql` AND e.author_id = ${user.id}`;
@@ -67,12 +69,14 @@ export function registerEntryBatchRoutes(app: Router<ServerEnv>): void {
       slug: string;
       locale: string;
       title: string;
-      content_md: string;
+      content_md?: string;
       render_version: number;
       render_mode: string;
     }>(
       db,
-      sql`SELECT e.id AS entry_id, e.slug, t.locale, t.title, t.content_md, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE (t.render_mode = 'edge-fallback' OR t.render_version < ${targetVersion})${authorFilter}`,
+      summaryOnly
+        ? sql`SELECT e.id AS entry_id, e.slug, t.locale, t.title, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE (t.render_mode = 'edge-fallback' OR t.render_version < ${targetVersion})${authorFilter}`
+        : sql`SELECT e.id AS entry_id, e.slug, t.locale, t.title, t.content_md, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE (t.render_mode = 'edge-fallback' OR t.render_version < ${targetVersion})${authorFilter}`,
     );
 
     const items: StaleRenderItemDTO[] = rows.map((r) => ({
@@ -80,7 +84,7 @@ export function registerEntryBatchRoutes(app: Router<ServerEnv>): void {
       slug: r.slug,
       locale: r.locale as SupportedLocale,
       title: r.title,
-      contentMd: r.content_md,
+      contentMd: summaryOnly ? "" : (r.content_md ?? ""),
       renderVersion: r.render_version,
       renderMode: r.render_mode as StaleRenderItemDTO["renderMode"],
     }));

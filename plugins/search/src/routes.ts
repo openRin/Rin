@@ -30,7 +30,8 @@ interface SearchSqlRow {
   locale: string;
   title: string;
   summary: string;
-  plain_text: string;
+  snippet_text: string;
+  plain_prefix?: string;
   published_at: string | null;
 }
 
@@ -58,26 +59,34 @@ export function createSearchRoutes() {
     const localeBind: unknown[] = explicitLocale ? [explicitLocale] : [];
 
     const ftsQuery = sanitizeFtsQuery(rawQuery);
-    const likePattern = escapeLikePattern(rawQuery);
-    const likeStmt = rawDb
-      .prepare(
-        `SELECT
-           e.id AS entry_id,
-           e.slug AS slug,
-           e.type AS type,
-           tr.locale AS locale,
-           tr.title AS title,
-           tr.summary AS summary,
-           tr.plain_text AS plain_text,
-           e.published_at AS published_at
-         FROM entry_translations tr
-         INNER JOIN entries e ON e.id = tr.entry_id
-         WHERE ${PUBLIC_ENTRY_LISTED_SQL}
-           AND (tr.title LIKE ? ESCAPE '\\' OR tr.summary LIKE ? ESCAPE '\\' OR tr.plain_text LIKE ? ESCAPE '\\')
-         ORDER BY (CASE WHEN tr.locale = ${localeExpr} THEN 0 ELSE 1 END), e.published_at DESC
-         LIMIT ?`,
-      )
-      .bind(likePattern, likePattern, likePattern, ...localeBind, sqlLimit);
+    const runLikeFallback = async (): Promise<SearchSqlRow[]> => {
+      const likePattern = escapeLikePattern(rawQuery);
+      const likeRes = await rawDb
+        .prepare(
+          `SELECT
+             e.id AS entry_id,
+             e.slug AS slug,
+             e.type AS type,
+             tr.locale AS locale,
+             tr.title AS title,
+             tr.summary AS summary,
+             CASE
+               WHEN instr(lower(tr.plain_text), lower(?)) > 0
+               THEN substr(tr.plain_text, max(1, instr(lower(tr.plain_text), lower(?)) - 40), 220)
+               ELSE substr(tr.plain_text, 1, 200)
+             END AS snippet_text,
+             e.published_at AS published_at
+           FROM entry_translations tr
+           INNER JOIN entries e ON e.id = tr.entry_id
+           WHERE ${PUBLIC_ENTRY_LISTED_SQL}
+             AND (tr.title LIKE ? ESCAPE '\\' OR tr.summary LIKE ? ESCAPE '\\' OR tr.plain_text LIKE ? ESCAPE '\\')
+           ORDER BY (CASE WHEN tr.locale = ${localeExpr} THEN 0 ELSE 1 END), e.published_at DESC
+           LIMIT ?`,
+        )
+        .bind(rawQuery, rawQuery, likePattern, likePattern, likePattern, ...localeBind, sqlLimit)
+        .all<SearchSqlRow>();
+      return likeRes.results ?? [];
+    };
 
     let rows: SearchSqlRow[] = [];
 
@@ -91,7 +100,8 @@ export function createSearchRoutes() {
              tr.locale AS locale,
              tr.title AS title,
              tr.summary AS summary,
-             tr.plain_text AS plain_text,
+             snippet(entries_fts, 4, '', '', '…', 24) AS snippet_text,
+             substr(tr.plain_text, 1, 200) AS plain_prefix,
              e.published_at AS published_at
            FROM entries_fts
            INNER JOIN entries e ON e.id = CAST(entries_fts.entry_id AS INTEGER)
@@ -104,16 +114,14 @@ export function createSearchRoutes() {
         )
         .bind(ftsQuery, ...localeBind, sqlLimit);
       try {
-        const [ftsRes, likeRes] = await rawDb.batch<SearchSqlRow>([ftsStmt, likeStmt]);
-        const ftsRows = ftsRes?.results ?? [];
-        rows = ftsRows.length > 0 ? ftsRows : (likeRes?.results ?? []);
+        const ftsRes = await ftsStmt.all<SearchSqlRow>();
+        const ftsRows = ftsRes.results ?? [];
+        rows = ftsRows.length > 0 ? ftsRows : await runLikeFallback();
       } catch {
-        const likeRes = await likeStmt.all<SearchSqlRow>();
-        rows = likeRes.results ?? [];
+        rows = await runLikeFallback();
       }
     } else {
-      const likeRes = await likeStmt.all<SearchSqlRow>();
-      rows = likeRes.results ?? [];
+      rows = await runLikeFallback();
     }
 
     // Deduplicate by entryId preserving preferred locale order
@@ -122,6 +130,7 @@ export function createSearchRoutes() {
     for (const row of rows) {
       if (seen.has(row.entry_id)) continue;
       seen.add(row.entry_id);
+      const snippetSource = row.snippet_text?.trim() || row.plain_prefix || row.summary;
       allItems.push({
         entryId: row.entry_id,
         slug: row.slug,
@@ -129,7 +138,9 @@ export function createSearchRoutes() {
         locale: row.locale as SupportedLocale,
         title: row.title,
         summary: row.summary,
-        snippet: buildExcerpt(row.plain_text || row.summary, rawQuery),
+        snippet: row.snippet_text?.includes("…")
+          ? row.snippet_text.trim()
+          : buildExcerpt(snippetSource, rawQuery),
         publishedAt: row.published_at,
       });
     }

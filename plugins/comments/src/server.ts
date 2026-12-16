@@ -1,5 +1,5 @@
 import { defineServerPlugin, type PluginMigration } from "@openrin/plugin-kernel/server";
-import { getPluginMcpTools, type McpToolContext } from "@openrin/server/plugin-helpers";
+import { getPluginMcpTools, type McpToolContext } from "@openrin/server/mcp-tools";
 
 export const COMMENTS_MIGRATIONS: readonly PluginMigration[] = [
   {

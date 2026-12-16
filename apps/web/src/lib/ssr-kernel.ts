@@ -21,7 +21,7 @@ import type {
   SsrSlotProvider,
 } from "@openrin/plugin-kernel/ssr";
 import type { SsrNode, ThemeSiteViewModel } from "@openrin/theme-sdk";
-import { BUNDLED_SSR_PLUGINS, COMMUNITY_SSR_PLUGINS } from "../generated/ssr-plugins.ts";
+import { BUNDLED_SSR_PLUGINS } from "../generated/ssr-plugins.ts";
 
 export interface RegisteredSsrPluginEntry extends ReconcilePluginEntry {
   readonly load: () => SsrPluginDefinition | Promise<SsrPluginDefinition>;
@@ -221,7 +221,7 @@ let defaultSsrHost: SsrPluginHost | null = null;
 
 export function getSsrPluginHost(): SsrPluginHost {
   if (!defaultSsrHost) {
-    defaultSsrHost = new SsrPluginHost([...BUNDLED_SSR_PLUGINS, ...COMMUNITY_SSR_PLUGINS]);
+    defaultSsrHost = new SsrPluginHost(BUNDLED_SSR_PLUGINS);
   }
   return defaultSsrHost;
 }

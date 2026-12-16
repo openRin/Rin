@@ -1,8 +1,6 @@
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
-import { createPublicAnalyticsRoutes } from "@openrin/server/analytics";
-import { getPluginMcpTools, type McpToolContext } from "@openrin/server/plugin-helpers";
+import { getPluginMcpTools, type McpToolContext } from "@openrin/server/mcp-tools";
 import { ANALYTICS_MIGRATIONS } from "./migrations.ts";
-import { createAdminAnalyticsRoutes } from "./routes.ts";
 
 export { ANALYTICS_MIGRATIONS };
 
@@ -23,8 +21,16 @@ export default defineServerPlugin({
       },
     });
 
-    ctx.onDispose(router.lazy("/v1/analytics", async () => createPublicAnalyticsRoutes()));
-    ctx.onDispose(router.lazy("/v1/admin/analytics", async () => createAdminAnalyticsRoutes()));
+    ctx.onDispose(
+      router.lazy("/v1/analytics", () =>
+        import("@openrin/server/analytics").then((m) => m.createPublicAnalyticsRoutes()),
+      ),
+    );
+    ctx.onDispose(
+      router.lazy("/v1/admin/analytics", () =>
+        import("./routes.ts").then((m) => m.createAdminAnalyticsRoutes()),
+      ),
+    );
 
     ctx.inject(["mcp"], (mcpCtx) => {
       const mcp = mcpCtx.require("mcp");

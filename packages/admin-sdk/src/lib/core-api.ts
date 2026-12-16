@@ -493,8 +493,16 @@ export const coreApi = {
     invalidateCache("/api/v1/admin/plugins/runtime");
   },
 
-  listStaleRenders(targetVersion?: number): Promise<StaleRendersResponse> {
-    const qs = targetVersion ? `?targetVersion=${targetVersion}` : "";
-    return apiRequest<StaleRendersResponse>(`/api/v1/admin/entries/stale-renders${qs}`);
+  listStaleRenders(
+    targetVersion?: number,
+    options?: { summaryOnly?: boolean },
+  ): Promise<StaleRendersResponse> {
+    const params = new URLSearchParams();
+    if (targetVersion) params.set("targetVersion", String(targetVersion));
+    if (options?.summaryOnly) params.set("summaryOnly", "1");
+    const qs = params.toString();
+    return apiRequest<StaleRendersResponse>(
+      `/api/v1/admin/entries/stale-renders${qs ? `?${qs}` : ""}`,
+    );
   },
 };

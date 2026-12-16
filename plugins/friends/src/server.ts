@@ -1,7 +1,7 @@
+import { chunkArray } from "@openrin/db";
 import type { ResourceRuntimeService } from "@openrin/edge-core/resources";
 import { defineServerPlugin, type PluginMigration } from "@openrin/plugin-kernel/server";
-import { getPluginMcpTools, type McpToolContext } from "@openrin/server/plugin-helpers";
-import { checkAllFriendsHealth } from "./friends-health.ts";
+import { getPluginMcpTools, type McpToolContext } from "@openrin/server/mcp-tools";
 
 export const FRIENDS_MIGRATIONS: readonly PluginMigration[] = [
   {
@@ -51,6 +51,7 @@ export const friendsServerPlugin = defineServerPlugin({
 
     ctx.onDispose(
       cron.register("friends:health", async ({ db }) => {
+        const { checkAllFriendsHealth } = await import("./friends-health.ts");
         await checkAllFriendsHealth(db as unknown as D1Database).catch(() => {});
       }),
     );
@@ -150,8 +151,13 @@ export const friendsServerPlugin = defineServerPlugin({
               scope: "both",
               invalidateTags: ["friends:list"],
               async handler({ ids, db }) {
-                for (const id of ids) {
-                  await db.exec("UPDATE friends SET status = 'approved' WHERE id = ?", [id]);
+                if (ids.length === 0) return { updated: 0 };
+                for (const chunk of chunkArray(ids, 80)) {
+                  const placeholders = chunk.map(() => "?").join(", ");
+                  await db.exec(
+                    `UPDATE friends SET status = 'approved' WHERE id IN (${placeholders})`,
+                    chunk,
+                  );
                 }
                 return { updated: ids.length };
               },
@@ -163,8 +169,13 @@ export const friendsServerPlugin = defineServerPlugin({
               tone: "danger",
               invalidateTags: ["friends:list"],
               async handler({ ids, db }) {
-                for (const id of ids) {
-                  await db.exec("UPDATE friends SET status = 'rejected' WHERE id = ?", [id]);
+                if (ids.length === 0) return { updated: 0 };
+                for (const chunk of chunkArray(ids, 80)) {
+                  const placeholders = chunk.map(() => "?").join(", ");
+                  await db.exec(
+                    `UPDATE friends SET status = 'rejected' WHERE id IN (${placeholders})`,
+                    chunk,
+                  );
                 }
                 return { updated: ids.length };
               },

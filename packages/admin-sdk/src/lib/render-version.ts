@@ -1,6 +1,6 @@
 import type { StaleRenderItemDTO, StaleRendersResponse } from "@openrin/contracts";
 import type { TranslateFn } from "@openrin/i18n";
-import { RENDER_VERSION } from "@openrin/markdown/browser";
+import { RENDER_VERSION } from "@openrin/markdown/types";
 import { toast } from "@openrin/ui";
 import { reactive } from "vue";
 import { coreApi } from "./core-api.ts";
@@ -73,7 +73,7 @@ export async function checkStaleRenders(options?: {
   renderVersionState.loading = true;
   inflightCheck = (async () => {
     try {
-      const res = await coreApi.listStaleRenders(RENDER_VERSION);
+      const res = await coreApi.listStaleRenders(RENDER_VERSION, { summaryOnly: true });
       renderVersionState.items = res.items;
       renderVersionState.outdatedCount = res.outdatedCount;
       renderVersionState.fallbackCount = res.fallbackCount;

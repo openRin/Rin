@@ -28,7 +28,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./edge": "./src/edge.ts",
-    "./browser": "./src/browser.ts"
+    "./browser": "./src/browser.ts",
+    "./types": "./src/types.ts"
   },
   "scripts": {
     "check": "tsc --noEmit",

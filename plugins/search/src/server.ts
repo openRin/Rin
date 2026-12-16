@@ -1,13 +1,6 @@
-import { searchEntriesFast } from "@openrin/core";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
-import {
-  deleteEntryFts,
-  getPluginMcpTools,
-  type McpToolContext,
-  syncEntryFts,
-} from "@openrin/server/plugin-helpers";
+import { getPluginMcpTools, type McpToolContext } from "@openrin/server/mcp-tools";
 import { SEARCH_MIGRATIONS } from "./migrations.ts";
-import { createSearchRoutes } from "./routes.ts";
 
 export { SEARCH_MIGRATIONS };
 
@@ -25,19 +18,25 @@ export default defineServerPlugin({
 
     ctx.provide("search", {
       async search(query, options) {
+        const { searchEntriesFast } = await import("@openrin/core/fast-reader");
         return searchEntriesFast(db, query, options?.locale, options?.limit);
       },
     });
 
-    ctx.onDispose(router.lazy("/v1/search", async () => createSearchRoutes()));
+    ctx.onDispose(
+      router.lazy("/v1/search", () => import("./routes.ts").then((m) => m.createSearchRoutes())),
+    );
 
     const syncFromDb = async (entryId: number, status: string) => {
-      const trs = await db
-        .prepare(
-          "SELECT locale, title, summary, plain_text FROM entry_translations WHERE entry_id = ?",
-        )
-        .bind(entryId)
-        .all<{ locale: string; title: string; summary: string; plain_text: string }>();
+      const [{ syncEntryFts }, trs] = await Promise.all([
+        import("@openrin/server/plugin-helpers"),
+        db
+          .prepare(
+            "SELECT locale, title, summary, plain_text FROM entry_translations WHERE entry_id = ?",
+          )
+          .bind(entryId)
+          .all<{ locale: string; title: string; summary: string; plain_text: string }>(),
+      ]);
       const payload = (trs.results ?? []).map((t) => ({
         locale: t.locale,
         title: t.title,
@@ -57,11 +56,13 @@ export default defineServerPlugin({
       if (status === "published") {
         await syncFromDb(entryId, status);
       } else {
+        const { deleteEntryFts } = await import("@openrin/server/plugin-helpers");
         await deleteEntryFts(db, entryId).catch(() => {});
       }
     });
 
     ctx.on("entry:after-delete", async ({ entryId }) => {
+      const { deleteEntryFts } = await import("@openrin/server/plugin-helpers");
       await deleteEntryFts(db, entryId).catch(() => {});
     });
 

@@ -1,5 +1,4 @@
 import { defineServerPlugin, type PluginMigration } from "@openrin/plugin-kernel/server";
-import { compactAnalyticsBuckets } from "@openrin/server/analytics-insights-core";
 
 export const ANALYTICS_INSIGHTS_MIGRATIONS: readonly PluginMigration[] = [
   {
@@ -37,6 +36,7 @@ export const analyticsInsightsServerPlugin = defineServerPlugin({
 
     ctx.onDispose(
       cron.register("analytics-insights:compact", async ({ db }) => {
+        const { compactAnalyticsBuckets } = await import("@openrin/server/analytics-insights-core");
         await compactAnalyticsBuckets(db as unknown as D1Database).catch(() => {});
       }),
     );

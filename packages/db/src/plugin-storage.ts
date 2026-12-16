@@ -115,6 +115,77 @@ export async function recordPluginOwnedTables(
   );
 }
 
+export interface PreloadedPluginTablesData {
+  readonly registeredRows?: readonly { plugin_id: string; table_name: string }[];
+  readonly sqliteTables?: readonly string[];
+}
+
+export async function listAllOwnedPluginTables(
+  db: D1Database,
+  pluginIds: readonly string[],
+  preloaded?: PreloadedPluginTablesData,
+): Promise<Map<string, string[]>> {
+  let registeredRows = preloaded?.registeredRows;
+  let sqliteTables = preloaded?.sqliteTables;
+
+  if (!registeredRows || !sqliteTables) {
+    try {
+      const [regRes, masterRes] = await db.batch([
+        db.prepare("SELECT plugin_id, table_name FROM plugin_tables ORDER BY table_name ASC"),
+        db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name ASC"),
+      ]);
+      registeredRows ??= (regRes?.results ?? []) as Array<{
+        plugin_id: string;
+        table_name: string;
+      }>;
+      sqliteTables ??= ((masterRes?.results ?? []) as Array<{ name: string }>).map((r) => r.name);
+    } catch {
+      registeredRows ??= [];
+      try {
+        const masterRes = await db
+          .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name ASC")
+          .all<{ name: string }>();
+        sqliteTables ??= (masterRes.results ?? []).map((r) => r.name);
+      } catch {
+        sqliteTables ??= [];
+      }
+    }
+  }
+
+  const byPlugin = new Map<string, Set<string>>();
+  for (const id of pluginIds) {
+    byPlugin.set(id, new Set<string>());
+  }
+
+  for (const row of registeredRows) {
+    const set = byPlugin.get(row.plugin_id);
+    if (!set) continue;
+    if (!CORE_HOST_TABLES.has(row.table_name) && SAFE_TABLE_IDENT_RE.test(row.table_name)) {
+      set.add(row.table_name);
+    }
+  }
+
+  for (const id of pluginIds) {
+    const set = byPlugin.get(id)!;
+    const prefix = normalizePluginTablePrefix(id);
+    for (const name of sqliteTables) {
+      if (
+        name.startsWith(prefix) &&
+        !CORE_HOST_TABLES.has(name) &&
+        SAFE_TABLE_IDENT_RE.test(name)
+      ) {
+        set.add(name);
+      }
+    }
+  }
+
+  const out = new Map<string, string[]>();
+  for (const [id, set] of byPlugin) {
+    out.set(id, [...set].sort());
+  }
+  return out;
+}
+
 export async function listOwnedPluginTables(db: D1Database, pluginId: string): Promise<string[]> {
   const out = new Set<string>();
   try {
@@ -155,6 +226,7 @@ export async function inspectPluginData(
   db: D1Database,
   pluginId: string,
   hasConfig: boolean,
+  preloadedTableNames?: readonly string[],
 ): Promise<{
   pluginId: string;
   tables: Array<{ name: string; rowCount: number }>;
@@ -162,8 +234,31 @@ export async function inspectPluginData(
   hasConfig: boolean;
   migrationNames: string[];
 }> {
-  const tableNames = await listOwnedPluginTables(db, pluginId);
+  const tableNames = preloadedTableNames ?? (await listOwnedPluginTables(db, pluginId));
   const tables: Array<{ name: string; rowCount: number }> = [];
+  let kvCount = 0;
+  let migrationNames: string[] = [];
+
+  try {
+    const stmts: D1PreparedStatement[] = [
+      db.prepare("SELECT COUNT(*) AS cnt FROM plugin_kv WHERE plugin_id = ?").bind(pluginId),
+      db
+        .prepare("SELECT name FROM d1_migrations WHERE name LIKE ? ORDER BY id ASC")
+        .bind(`plugin:${pluginId}:%`),
+      ...tableNames.map((name) => db.prepare(`SELECT COUNT(*) AS cnt FROM "${name}"`)),
+    ];
+    const results = await db.batch(stmts);
+    const kvRow = (results[0]?.results?.[0] ?? null) as { cnt?: number } | null;
+    kvCount = Number(kvRow?.cnt ?? 0);
+    migrationNames = ((results[1]?.results ?? []) as Array<{ name: string }>).map((r) => r.name);
+    for (let i = 0; i < tableNames.length; i++) {
+      const row = (results[i + 2]?.results?.[0] ?? null) as { cnt?: number } | null;
+      tables.push({ name: tableNames[i]!, rowCount: Number(row?.cnt ?? 0) });
+    }
+    return { pluginId, tables, kvCount, hasConfig, migrationNames };
+  } catch {
+    // Fall back to individual fault-tolerant queries if a table or metadata table is missing
+  }
 
   for (const name of tableNames) {
     try {
@@ -176,7 +271,6 @@ export async function inspectPluginData(
     }
   }
 
-  let kvCount = 0;
   try {
     const kvRow = await db
       .prepare("SELECT COUNT(*) AS cnt FROM plugin_kv WHERE plugin_id = ?")
@@ -187,7 +281,6 @@ export async function inspectPluginData(
     kvCount = 0;
   }
 
-  let migrationNames: string[] = [];
   try {
     const migRes = await db
       .prepare("SELECT name FROM d1_migrations WHERE name LIKE ? ORDER BY id ASC")
@@ -207,46 +300,75 @@ export async function inspectPluginData(
   };
 }
 
+export interface PreloadedOrphanScanData {
+  readonly pluginTablePluginIds?: readonly string[];
+  readonly pluginKvPluginIds?: readonly string[];
+  readonly appliedMigrationNames?: readonly string[];
+}
+
 export async function listOrphanedPluginIds(
   db: D1Database,
   knownPluginIds: ReadonlySet<string>,
   configPluginIds: readonly string[],
+  preloaded?: PreloadedOrphanScanData,
 ): Promise<string[]> {
   const candidates = new Set<string>();
   for (const id of configPluginIds) {
     if (!knownPluginIds.has(id)) candidates.add(id);
   }
-  try {
-    const tblRes = await db
-      .prepare("SELECT DISTINCT plugin_id FROM plugin_tables")
-      .all<{ plugin_id: string }>();
-    for (const r of tblRes.results ?? []) {
-      if (!knownPluginIds.has(r.plugin_id)) candidates.add(r.plugin_id);
+  if (preloaded?.pluginTablePluginIds) {
+    for (const pid of preloaded.pluginTablePluginIds) {
+      if (!knownPluginIds.has(pid)) candidates.add(pid);
     }
-  } catch {
-    // ignore
-  }
-  try {
-    const kvRes = await db
-      .prepare("SELECT DISTINCT plugin_id FROM plugin_kv")
-      .all<{ plugin_id: string }>();
-    for (const r of kvRes.results ?? []) {
-      if (!knownPluginIds.has(r.plugin_id)) candidates.add(r.plugin_id);
+  } else {
+    try {
+      const tblRes = await db
+        .prepare("SELECT DISTINCT plugin_id FROM plugin_tables")
+        .all<{ plugin_id: string }>();
+      for (const r of tblRes.results ?? []) {
+        if (!knownPluginIds.has(r.plugin_id)) candidates.add(r.plugin_id);
+      }
+    } catch {
+      // ignore
     }
-  } catch {
-    // ignore
   }
-  try {
-    const migRes = await db
-      .prepare("SELECT name FROM d1_migrations WHERE name LIKE 'plugin:%'")
-      .all<{ name: string }>();
-    for (const r of migRes.results ?? []) {
-      const parts = r.name.split(":");
-      const pid = parts[1];
+
+  if (preloaded?.pluginKvPluginIds) {
+    for (const pid of preloaded.pluginKvPluginIds) {
+      if (!knownPluginIds.has(pid)) candidates.add(pid);
+    }
+  } else {
+    try {
+      const kvRes = await db
+        .prepare("SELECT DISTINCT plugin_id FROM plugin_kv")
+        .all<{ plugin_id: string }>();
+      for (const r of kvRes.results ?? []) {
+        if (!knownPluginIds.has(r.plugin_id)) candidates.add(r.plugin_id);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  if (preloaded?.appliedMigrationNames) {
+    for (const name of preloaded.appliedMigrationNames) {
+      if (!name.startsWith("plugin:")) continue;
+      const pid = name.split(":")[1];
       if (pid && !knownPluginIds.has(pid)) candidates.add(pid);
     }
-  } catch {
-    // ignore
+  } else {
+    try {
+      const migRes = await db
+        .prepare("SELECT name FROM d1_migrations WHERE name LIKE 'plugin:%'")
+        .all<{ name: string }>();
+      for (const r of migRes.results ?? []) {
+        const parts = r.name.split(":");
+        const pid = parts[1];
+        if (pid && !knownPluginIds.has(pid)) candidates.add(pid);
+      }
+    } catch {
+      // ignore
+    }
   }
   return [...candidates].sort();
 }

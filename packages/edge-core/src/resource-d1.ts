@@ -96,17 +96,18 @@ export async function queryD1ResourceList(
       : assertSafeIdent(source.defaultSort?.field ?? pk, "sort");
   const sortDir = (query.dir ?? source.defaultSort?.dir ?? "desc") === "asc" ? "ASC" : "DESC";
 
-  const countRow = await db.first<{ total: number }>(
-    `SELECT COUNT(*) AS total FROM "${table}" ${whereSql}`,
-    params,
-  );
-  const total = Number(countRow?.total ?? 0);
   const offset = (Math.max(1, query.page) - 1) * query.pageSize;
-
-  const items = await db.query<Record<string, unknown>>(
-    `SELECT ${selectCols.join(", ")} FROM "${table}" ${whereSql} ORDER BY "${sortField}" ${sortDir} LIMIT ? OFFSET ?`,
-    [...params, query.pageSize, offset],
-  );
+  const [countRes, listRes] = await db.batch<Record<string, unknown>>([
+    db.prepare(`SELECT COUNT(*) AS total FROM "${table}" ${whereSql}`).bind(...params),
+    db
+      .prepare(
+        `SELECT ${selectCols.join(", ")} FROM "${table}" ${whereSql} ORDER BY "${sortField}" ${sortDir} LIMIT ? OFFSET ?`,
+      )
+      .bind(...params, query.pageSize, offset),
+  ]);
+  const countRow = (countRes?.results?.[0] ?? null) as { total?: number } | null;
+  const total = Number(countRow?.total ?? 0);
+  const items = listRes?.results ?? [];
   return { items, total };
 }
 

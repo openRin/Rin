@@ -6,14 +6,9 @@ import {
   type McpToolExecutionContext,
   type McpToolResult,
 } from "@openrin/plugin-kernel/server";
-import {
-  attachInternalContext,
-  CORE_MCP_TOOLS,
-  canUseMcpTool,
-  type McpToolContext,
-  type RinEnv,
-} from "@openrin/server/plugin-helpers";
-import { createMcpRoutes, type McpAppDispatch } from "./routes.ts";
+import { CORE_MCP_TOOLS, canUseMcpTool, type McpToolContext } from "@openrin/server/mcp-tools";
+import type { RinEnv } from "@openrin/server/plugin-helpers";
+import type { McpAppDispatch } from "./routes.ts";
 
 export default defineServerPlugin({
   id: "mcp",
@@ -81,6 +76,7 @@ export default defineServerPlugin({
               headers,
               ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
             });
+            const { attachInternalContext } = await import("@openrin/server/plugin-helpers");
             attachInternalContext(req, {
               user: toolCtx.user,
               authMode: toolCtx.authMode,
@@ -149,6 +145,10 @@ export default defineServerPlugin({
 
     ctx.provide("mcp", mcpService);
     const router = ctx.require("router");
-    ctx.onDispose(router.lazy("/mcp", async () => createMcpRoutes(dispatch, mcpService)));
+    ctx.onDispose(
+      router.lazy("/mcp", () =>
+        import("./routes.ts").then((m) => m.createMcpRoutes(dispatch, mcpService)),
+      ),
+    );
   },
 });

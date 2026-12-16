@@ -95,6 +95,49 @@ export function createEntryRoutes() {
       render_mode: string;
     }> = [];
 
+    const mapTranslations = (
+      trRows: Array<{
+        entry_id: number;
+        locale: string;
+        title: string;
+        render_version: number;
+        render_mode: string;
+      }>,
+    ) => {
+      const trMap = new Map<number, AdminEntryListItemDTO["translations"]>();
+      for (const tr of trRows) {
+        const list = trMap.get(tr.entry_id) ?? [];
+        list.push({
+          locale: tr.locale as SupportedLocale,
+          title: tr.title,
+          renderVersion: tr.render_version,
+          renderMode: tr.render_mode as AdminEntryListItemDTO["translations"][number]["renderMode"],
+        });
+        trMap.set(tr.entry_id, list);
+      }
+      return trMap;
+    };
+
+    const buildItems = (
+      rows: Array<TableRow<"entries"> & { author_name: string | null }>,
+      trMap?: Map<number, AdminEntryListItemDTO["translations"]>,
+    ): AdminEntryListItemDTO[] =>
+      rows.map((row) => ({
+        id: row.id,
+        slug: row.slug,
+        type: row.type as AdminEntryListItemDTO["type"],
+        status: row.status as AdminEntryListItemDTO["status"],
+        pinned: Boolean(row.pinned),
+        listed: Boolean(row.listed),
+        coverImage: row.cover_image,
+        publishedAt: row.published_at,
+        updatedAt: row.updated_at,
+        authorId: row.author_id,
+        authorName: row.author_name ?? "Unknown",
+        translations: trMap?.get(row.id) ?? [],
+        tagSlugs: [],
+      }));
+
     if (pagination === null) {
       const [entryBatchRes, trBatchRes] = await db.batch([
         db
@@ -118,70 +161,55 @@ export function createEntryRoutes() {
 
       total = entryRows.length;
       translationRows = (trBatchRes?.results ?? []) as typeof translationRows;
-    } else {
-      const [countRes, entryBatchRes] = await db.batch([
-        db.prepare(`SELECT COUNT(*) AS total FROM entries e ${whereClause}`).bind(...args),
-        db
-          .prepare(
-            `SELECT e.*, u.display_name AS author_name FROM entries e LEFT JOIN users u ON e.author_id = u.id ${whereClause}ORDER BY e.pinned DESC, e.updated_at DESC, e.id DESC LIMIT ? OFFSET ?`,
-          )
-          .bind(...args, pagination.limit, pagination.offset),
-      ]);
-
-      total = Number((countRes?.results?.[0] as { total?: number } | undefined)?.total ?? 0);
-      entryRows = (entryBatchRes?.results ?? []) as Array<
-        TableRow<"entries"> & { author_name: string | null }
-      >;
-      if (entryRows.length === 0) {
-        return c.json({ items: [] as AdminEntryListItemDTO[], total });
+      const items = buildItems(entryRows, mapTranslations(translationRows));
+      if (host && items.length > 0) {
+        await host.kernel.events.serial("entry:hydrate-batch", {
+          entryIds: items.map((i) => i.id),
+          entries: items as unknown as Array<Record<string, unknown>>,
+        });
       }
-
-      const entryIds = entryRows.map((r) => r.id);
-      const placeholders = entryIds.map(() => "?").join(", ");
-      const [trBatchRes] = await db.batch([
-        db
-          .prepare(
-            `SELECT t.entry_id, t.locale, t.title, t.render_version, t.render_mode FROM entry_translations t WHERE t.entry_id IN (${placeholders}) ORDER BY t.sort_order ASC, t.id ASC`,
-          )
-          .bind(...entryIds),
-      ]);
-
-      translationRows = (trBatchRes?.results ?? []) as typeof translationRows;
+      return c.json({ items, total });
     }
 
-    const trMap = new Map<number, AdminEntryListItemDTO["translations"]>();
-    for (const tr of translationRows) {
-      const list = trMap.get(tr.entry_id) ?? [];
-      list.push({
-        locale: tr.locale as SupportedLocale,
-        title: tr.title,
-        renderVersion: tr.render_version,
-        renderMode: tr.render_mode as AdminEntryListItemDTO["translations"][number]["renderMode"],
-      });
-      trMap.set(tr.entry_id, list);
+    const [countRes, entryBatchRes] = await db.batch([
+      db.prepare(`SELECT COUNT(*) AS total FROM entries e ${whereClause}`).bind(...args),
+      db
+        .prepare(
+          `SELECT e.*, u.display_name AS author_name FROM entries e LEFT JOIN users u ON e.author_id = u.id ${whereClause}ORDER BY e.pinned DESC, e.updated_at DESC, e.id DESC LIMIT ? OFFSET ?`,
+        )
+        .bind(...args, pagination.limit, pagination.offset),
+    ]);
+
+    total = Number((countRes?.results?.[0] as { total?: number } | undefined)?.total ?? 0);
+    entryRows = (entryBatchRes?.results ?? []) as Array<
+      TableRow<"entries"> & { author_name: string | null }
+    >;
+    if (entryRows.length === 0) {
+      return c.json({ items: [] as AdminEntryListItemDTO[], total });
     }
 
-    const items: AdminEntryListItemDTO[] = entryRows.map((row) => ({
-      id: row.id,
-      slug: row.slug,
-      type: row.type as AdminEntryListItemDTO["type"],
-      status: row.status as AdminEntryListItemDTO["status"],
-      pinned: Boolean(row.pinned),
-      listed: Boolean(row.listed),
-      coverImage: row.cover_image,
-      publishedAt: row.published_at,
-      updatedAt: row.updated_at,
-      authorId: row.author_id,
-      authorName: row.author_name ?? "Unknown",
-      translations: trMap.get(row.id) ?? [],
-      tagSlugs: [],
-    }));
+    const entryIds = entryRows.map((r) => r.id);
+    const items = buildItems(entryRows);
+    const placeholders = entryIds.map(() => "?").join(", ");
 
-    if (host && items.length > 0) {
-      await host.kernel.events.serial("entry:hydrate-batch", {
-        entryIds: items.map((i) => i.id),
-        entries: items as unknown as Array<Record<string, unknown>>,
-      });
+    const [trBatchRes] = await Promise.all([
+      db
+        .prepare(
+          `SELECT t.entry_id, t.locale, t.title, t.render_version, t.render_mode FROM entry_translations t WHERE t.entry_id IN (${placeholders}) ORDER BY t.sort_order ASC, t.id ASC`,
+        )
+        .bind(...entryIds)
+        .all<(typeof translationRows)[number]>(),
+      host
+        ? host.kernel.events.serial("entry:hydrate-batch", {
+            entryIds,
+            entries: items as unknown as Array<Record<string, unknown>>,
+          })
+        : Promise.resolve(),
+    ]);
+
+    const trMap = mapTranslations(trBatchRes.results ?? []);
+    for (const item of items) {
+      item.translations = trMap.get(item.id) ?? [];
     }
 
     return c.json({ items, total });

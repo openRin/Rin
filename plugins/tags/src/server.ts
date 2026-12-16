@@ -1,12 +1,8 @@
-import type { SupportedLocale, TagDTO } from "@openrin/contracts";
-import {
-  type FastBatchContributor,
-  fetchPublishedEntriesBatchFast,
-  PUBLIC_ENTRY_LISTED_SQL,
-} from "@openrin/core";
-import { normalizeLocaleTag } from "@openrin/i18n";
+import type { TagDTO } from "@openrin/contracts";
+import { type FastBatchContributor, PUBLIC_ENTRY_LISTED_SQL } from "@openrin/core";
+import { chunkArray } from "@openrin/db";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
-import { Router, type ServerEnv, slugify } from "@openrin/server/plugin-helpers";
+import { slugify } from "@openrin/server/plugin-helpers";
 import { TAGS_MIGRATIONS } from "./migrations.ts";
 
 export { TAGS_MIGRATIONS };
@@ -87,18 +83,9 @@ export const tagsServerPlugin = defineServerPlugin({
     const db = ctx.require("db").raw;
     const router = ctx.require("router");
 
-    const tagsRouter = new Router<ServerEnv>();
-    tagsRouter.get("/", async (c) => {
-      const batch = await fetchPublishedEntriesBatchFast(c.get("rawDb"), {
-        type: "post",
-        contributors: [tagsFastBatchContributor],
-      });
-      const locale = normalizeLocaleTag(c.req.query("locale")) ?? batch.site.i18n.defaultLocale;
-      const items = batch.buildTagCounts(locale as SupportedLocale);
-      c.header("Cache-Control", "public, max-age=15, s-maxage=60, stale-while-revalidate=300");
-      return c.json({ items });
-    });
-    ctx.onDispose(router.route("/v1/tags", tagsRouter as unknown as Router));
+    ctx.onDispose(
+      router.lazy("/v1/tags", () => import("./routes.ts").then((m) => m.createTagsRoutes())),
+    );
 
     ctx.on("entry:write-batch", ({ entryId, isNew, body, nowIso, statements }) => {
       const rawTags = body.tagSlugs;
@@ -136,18 +123,25 @@ export const tagsServerPlugin = defineServerPlugin({
 
     ctx.on("entry:hydrate-batch", async ({ entryIds, entries }) => {
       if (entryIds.length === 0) return;
-      const placeholders = entryIds.map(() => "?").join(", ");
-      const res = await db
-        .prepare(
-          `SELECT et.entry_id, tg.slug FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id WHERE et.entry_id IN (${placeholders})`,
-        )
-        .bind(...entryIds)
-        .all<{ entry_id: number; slug: string }>();
       const tagMap = new Map<number, string[]>();
-      for (const r of res.results ?? []) {
-        const list = tagMap.get(r.entry_id) ?? [];
-        list.push(r.slug);
-        tagMap.set(r.entry_id, list);
+      const chunks = chunkArray(entryIds, 80);
+      const stmts = chunks.map((chunk) =>
+        db
+          .prepare(
+            `SELECT et.entry_id, tg.slug FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id WHERE et.entry_id IN (${chunk.map(() => "?").join(", ")})`,
+          )
+          .bind(...chunk),
+      );
+      const results =
+        stmts.length === 1
+          ? [await stmts[0]!.all<{ entry_id: number; slug: string }>()]
+          : await db.batch<{ entry_id: number; slug: string }>(stmts);
+      for (const res of results) {
+        for (const r of res.results ?? []) {
+          const list = tagMap.get(r.entry_id) ?? [];
+          list.push(r.slug);
+          tagMap.set(r.entry_id, list);
+        }
       }
       for (const entry of entries) {
         const id = Number(entry.id);
