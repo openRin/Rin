@@ -16,9 +16,13 @@ import {
   type TableRow,
 } from "@openrin/db";
 import { renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
+import { strToU8 } from "fflate";
 import {
   buildRinArchiveZip,
+  createRinArchiveZipStream,
   extractImageUrlsFromText,
+  extractInlineDataImages,
+  type InlineDataImageState,
   parseRinArchiveZip,
   type RinArchiveData,
   type RinArchiveFeed,
@@ -44,6 +48,8 @@ import { prepareSyncTagsStatements } from "./entry-writer.ts";
 const BATCH_CHUNK_SIZE = 50;
 const IN_QUERY_CHUNK_SIZE = 80;
 const MAX_EXPORT_IMAGE_BYTES = 10 * 1024 * 1024;
+const EXPORT_FETCH_CONCURRENCY = 8;
+const EXTERNAL_FETCH_TIMEOUT_MS = 3000;
 const UPLOAD_CONCURRENCY = 6;
 
 export function parsePositiveFeedId(raw: unknown): number | null {
@@ -878,7 +884,7 @@ export async function importRinArchive(params: {
   return stats;
 }
 
-export async function exportRinArchiveZip(db: RinDatabase, env: ServerEnv["Bindings"]) {
+async function prepareRinArchiveExport(db: RinDatabase) {
   const [
     entryBatchRes,
     trBatchRes,
@@ -940,14 +946,36 @@ export async function exportRinArchiveZip(db: RinDatabase, env: ServerEnv["Bindi
     tagsByEntry.set(row.entry_id, list);
   }
 
+  let imgIdx = 0;
+  const nextImageIndex = () => {
+    imgIdx += 1;
+    return imgIdx;
+  };
+  const inlineState: InlineDataImageState = {
+    nextIndex: nextImageIndex,
+    dedupe: new Map(),
+    images: [],
+    imageFiles: new Map(),
+  };
+
   const imageUrls = new Set<string>();
   const exportFeeds: RinArchiveFeed[] = entryRows.map((e) => {
     const eTrs = trByEntry.get(e.id) ?? [];
-    const primary = eTrs[0];
     if (e.cover_image) imageUrls.add(e.cover_image);
-    for (const tr of eTrs) {
-      for (const u of extractImageUrlsFromText(tr.content_md)) imageUrls.add(u);
-    }
+    const translations = eTrs.map((tr) => {
+      const contentMd = extractInlineDataImages(tr.content_md, inlineState);
+      for (const u of extractImageUrlsFromText(contentMd)) {
+        if (!u.startsWith("rin-inline://")) imageUrls.add(u);
+      }
+      return {
+        locale: tr.locale,
+        title: tr.title,
+        summary: tr.summary,
+        aiSummary: tr.ai_summary,
+        contentMd,
+      };
+    });
+    const primary = translations[0];
     return {
       id: e.id,
       type: e.type as EntryType,
@@ -955,21 +983,15 @@ export async function exportRinArchiveZip(db: RinDatabase, env: ServerEnv["Bindi
       slug: e.slug,
       title: primary?.title ?? e.slug,
       summary: primary?.summary ?? "",
-      aiSummary: primary?.ai_summary ?? null,
-      content: primary?.content_md ?? "",
+      aiSummary: primary?.aiSummary ?? null,
+      content: primary?.contentMd ?? "",
       listed: Boolean(e.listed),
       draft: e.status === "draft",
       status: e.status as EntryStatus,
       pinned: Boolean(e.pinned),
       coverImage: e.cover_image,
       tags: tagsByEntry.get(e.id) ?? [],
-      translations: eTrs.map((tr) => ({
-        locale: tr.locale,
-        title: tr.title,
-        summary: tr.summary,
-        aiSummary: tr.ai_summary,
-        contentMd: tr.content_md,
-      })),
+      translations,
       createdAt: e.created_at,
       updatedAt: e.updated_at,
       publishedAt: e.published_at,
@@ -977,7 +999,10 @@ export async function exportRinArchiveZip(db: RinDatabase, env: ServerEnv["Bindi
   });
 
   const exportMoments = momentRows.map((m) => {
-    for (const u of extractImageUrlsFromText(m.content_md)) imageUrls.add(u);
+    const content = extractInlineDataImages(m.content_md, inlineState);
+    for (const u of extractImageUrlsFromText(content)) {
+      if (!u.startsWith("rin-inline://")) imageUrls.add(u);
+    }
     let mediaUrls: string[] = [];
     try {
       mediaUrls = JSON.parse(m.media_json) as string[];
@@ -992,8 +1017,11 @@ export async function exportRinArchiveZip(db: RinDatabase, env: ServerEnv["Bindi
         translations = {};
         for (const [loc, val] of Object.entries(parsed)) {
           if (val?.contentMd) {
-            translations[loc] = { contentMd: val.contentMd };
-            for (const u of extractImageUrlsFromText(val.contentMd)) imageUrls.add(u);
+            const cleanedMd = extractInlineDataImages(val.contentMd, inlineState);
+            translations[loc] = { contentMd: cleanedMd };
+            for (const u of extractImageUrlsFromText(cleanedMd)) {
+              if (!u.startsWith("rin-inline://")) imageUrls.add(u);
+            }
           }
         }
       }
@@ -1002,7 +1030,7 @@ export async function exportRinArchiveZip(db: RinDatabase, env: ServerEnv["Bindi
     }
     return {
       id: m.id,
-      content: m.content_md,
+      content,
       ...(translations ? { translations } : {}),
       mediaUrls,
       createdAt: m.created_at,
@@ -1044,53 +1072,155 @@ export async function exportRinArchiveZip(db: RinDatabase, env: ServerEnv["Bindi
     };
   });
 
-  const images: RinArchiveImageEntry[] = [];
-  const imageFiles = new Map<string, Uint8Array>();
   const urlList = [...imageUrls];
   const mediaByUrl = new Map(mediaRows.map((m) => [m.url, m]));
   const rawS3Json = (s3SettingRes?.results?.[0] as { value_json?: string } | undefined)?.value_json;
   const exportS3Cfg = safeJsonParse<StoredStorageConfig>(rawS3Json, DEFAULT_STORAGE_S3);
 
-  let imgIdx = 0;
-  for (const url of urlList) {
-    let bytes: Uint8Array | null = null;
-    let mimeType = "image/png";
-    const asset = mediaByUrl.get(url);
-    if (asset) {
-      const stored = await getStorageObject(env, exportS3Cfg, asset.key, asset.storage_backend);
-      if (stored) {
-        bytes = stored.bytes;
-        mimeType = stored.contentType || asset.mime_type;
-      }
-    } else if (/^https?:\/\//i.test(url)) {
-      try {
-        const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
-        if (res.ok) {
-          bytes = await readResponseBytesLimited(res, MAX_EXPORT_IMAGE_BYTES);
-          mimeType = res.headers.get("content-type")?.split(";")[0]?.trim() || "image/png";
-        }
-      } catch {
-        // Skip unreachable external images cleanly
-      }
-    }
-    if (!bytes || bytes.byteLength === 0) continue;
-    imgIdx += 1;
-    const resolved = resolveImageMimeAndExt(bytes, mimeType, url);
-    const path = `images/${String(imgIdx).padStart(4, "0")}.${resolved.ext}`;
-    images.push({ path, originalUrl: url, mimeType: resolved.mimeType });
-    imageFiles.set(path, bytes);
-  }
-
-  return buildRinArchiveZip({
+  return {
     manifest: {
-      version: "rin-export-v1",
-      source: "next",
+      version: "rin-export-v1" as const,
+      source: "next" as const,
       exportedAt: new Date().toISOString(),
     },
-    feeds: exportFeeds,
-    moments: exportMoments,
-    comments: exportComments,
-    friends: exportFriends,
+    exportFeeds,
+    exportMoments,
+    exportComments,
+    exportFriends,
+    inlineState,
+    urlList,
+    mediaByUrl,
+    exportS3Cfg,
+    nextImageIndex,
+  };
+}
+
+async function fetchArchiveExportImage(
+  url: string,
+  env: ServerEnv["Bindings"],
+  exportS3Cfg: StoredStorageConfig,
+  mediaByUrl: ReadonlyMap<
+    string,
+    { id: number; key: string; url: string; mime_type: string; storage_backend: string }
+  >,
+): Promise<{ bytes: Uint8Array; mimeType: string } | null> {
+  let bytes: Uint8Array | null = null;
+  let mimeType = "image/png";
+  const asset = mediaByUrl.get(url);
+  if (asset) {
+    const stored = await getStorageObject(env, exportS3Cfg, asset.key, asset.storage_backend);
+    if (stored) {
+      bytes = stored.bytes;
+      mimeType = stored.contentType || asset.mime_type;
+    }
+  } else if (/^https?:\/\//i.test(url)) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(EXTERNAL_FETCH_TIMEOUT_MS) });
+      if (res.ok) {
+        bytes = await readResponseBytesLimited(res, MAX_EXPORT_IMAGE_BYTES);
+        mimeType = res.headers.get("content-type")?.split(";")[0]?.trim() || "image/png";
+      } else {
+        await res.body?.cancel().catch(() => {});
+      }
+    } catch {
+      // Skip unreachable external images cleanly
+    }
+  }
+  if (!bytes || bytes.byteLength === 0) return null;
+  return { bytes, mimeType };
+}
+
+async function fetchImagesConcurrently(
+  urlList: readonly string[],
+  env: ServerEnv["Bindings"],
+  exportS3Cfg: StoredStorageConfig,
+  mediaByUrl: ReadonlyMap<
+    string,
+    { id: number; key: string; url: string; mime_type: string; storage_backend: string }
+  >,
+  onImage: (entry: { url: string; bytes: Uint8Array; mimeType: string }) => void,
+): Promise<void> {
+  if (urlList.length === 0) return;
+  let cursor = 0;
+  const workerCount = Math.min(EXPORT_FETCH_CONCURRENCY, urlList.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (cursor < urlList.length) {
+        const currentUrl = urlList[cursor];
+        cursor += 1;
+        if (!currentUrl) continue;
+        const fetched = await fetchArchiveExportImage(currentUrl, env, exportS3Cfg, mediaByUrl);
+        if (!fetched) continue;
+        onImage({ url: currentUrl, ...fetched });
+      }
+    }),
+  );
+}
+
+export async function exportRinArchiveStream(
+  db: RinDatabase,
+  env: ServerEnv["Bindings"],
+): Promise<ReadableStream<Uint8Array>> {
+  const prepared = await prepareRinArchiveExport(db);
+  return createRinArchiveZipStream(async (writer) => {
+    writer.writeDeflate("manifest.json", strToU8(JSON.stringify(prepared.manifest)));
+    writer.writeDeflate("feeds.json", strToU8(JSON.stringify(prepared.exportFeeds)));
+    writer.writeDeflate("moments.json", strToU8(JSON.stringify(prepared.exportMoments)));
+    writer.writeDeflate("comments.json", strToU8(JSON.stringify(prepared.exportComments)));
+    writer.writeDeflate("friends.json", strToU8(JSON.stringify(prepared.exportFriends)));
+
+    const images: RinArchiveImageEntry[] = [...prepared.inlineState.images];
+    const inlineMimeByPath = new Map(
+      prepared.inlineState.images.map((img) => [img.path, img.mimeType]),
+    );
+    for (const [path, bytes] of prepared.inlineState.imageFiles) {
+      writer.writeImage(path, inlineMimeByPath.get(path) ?? "image/png", bytes);
+    }
+
+    await fetchImagesConcurrently(
+      prepared.urlList,
+      env,
+      prepared.exportS3Cfg,
+      prepared.mediaByUrl,
+      ({ url, bytes, mimeType }) => {
+        const idx = prepared.nextImageIndex();
+        const resolved = resolveImageMimeAndExt(bytes, mimeType, url);
+        const path = `images/${String(idx).padStart(4, "0")}.${resolved.ext}`;
+        images.push({ path, originalUrl: url, mimeType: resolved.mimeType });
+        writer.writeImage(path, resolved.mimeType, bytes);
+      },
+    );
+
+    writer.writeDeflate("images.json", strToU8(JSON.stringify(images)));
+    writer.close();
+  });
+}
+
+export async function exportRinArchiveZip(db: RinDatabase, env: ServerEnv["Bindings"]) {
+  const prepared = await prepareRinArchiveExport(db);
+  const images: RinArchiveImageEntry[] = [...prepared.inlineState.images];
+  const imageFiles = new Map<string, Uint8Array>(prepared.inlineState.imageFiles);
+
+  await fetchImagesConcurrently(
+    prepared.urlList,
+    env,
+    prepared.exportS3Cfg,
+    prepared.mediaByUrl,
+    ({ url, bytes, mimeType }) => {
+      const idx = prepared.nextImageIndex();
+      const resolved = resolveImageMimeAndExt(bytes, mimeType, url);
+      const path = `images/${String(idx).padStart(4, "0")}.${resolved.ext}`;
+      images.push({ path, originalUrl: url, mimeType: resolved.mimeType });
+      imageFiles.set(path, bytes);
+    },
+  );
+
+  return buildRinArchiveZip({
+    manifest: prepared.manifest,
+    feeds: prepared.exportFeeds,
+    moments: prepared.exportMoments,
+    comments: prepared.exportComments,
+    friends: prepared.exportFriends,
     images,
     imageFiles,
   });

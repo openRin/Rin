@@ -5,7 +5,7 @@ import { requirePermission } from "../middleware/auth.ts";
 import { requireFeature } from "../middleware/feature.ts";
 import { Router } from "../router.ts";
 import {
-  exportRinArchiveZip,
+  exportRinArchiveStream,
   importRinArchive,
   parseBoolField,
 } from "../services/importer-archive.ts";
@@ -90,9 +90,9 @@ export function createImporterRoutes() {
   });
 
   app.get("/export", async (c) => {
-    const zipBytes = await exportRinArchiveZip(c.get("db"), c.env);
+    const stream = await exportRinArchiveStream(c.get("db"), c.env);
     const dateTag = new Date().toISOString().slice(0, 10);
-    return new Response(Buffer.from(zipBytes), {
+    return new Response(stream, {
       status: 200,
       headers: {
         "Content-Type": "application/zip",

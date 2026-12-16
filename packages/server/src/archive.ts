@@ -1,4 +1,13 @@
-import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import {
+  strFromU8,
+  strToU8,
+  unzipSync,
+  Zip,
+  ZipDeflate,
+  ZipPassThrough,
+  type Zippable,
+  zipSync,
+} from "fflate";
 import { AppError } from "./errors.ts";
 
 export interface RinArchiveManifest {
@@ -90,6 +99,74 @@ export interface RinArchiveData {
 }
 
 const IMAGE_URL_RE = /!\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)|<img\b[^>]*\bsrc=["']([^"']+)["']/gi;
+const DATA_IMAGE_RE = /data:image\/([a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)/gi;
+const MAX_INLINE_IMAGE_BYTES = 10 * 1024 * 1024;
+
+const DATA_IMAGE_MIME_MAP: Record<string, { mimeType: string; ext: string }> = {
+  png: { mimeType: "image/png", ext: "png" },
+  jpeg: { mimeType: "image/jpeg", ext: "jpg" },
+  jpg: { mimeType: "image/jpeg", ext: "jpg" },
+  webp: { mimeType: "image/webp", ext: "webp" },
+  gif: { mimeType: "image/gif", ext: "gif" },
+  avif: { mimeType: "image/avif", ext: "avif" },
+  "svg+xml": { mimeType: "image/svg+xml", ext: "svg" },
+};
+
+export interface InlineDataImageState {
+  nextIndex: () => number;
+  dedupe: Map<string, string>;
+  images: RinArchiveImageEntry[];
+  imageFiles: Map<string, Uint8Array>;
+}
+
+function decodeBase64Bytes(rawBase64: string): Uint8Array | null {
+  try {
+    const clean = rawBase64.replace(/\s+/g, "");
+    if (!clean || clean.length * 0.75 > MAX_INLINE_IMAGE_BYTES + 4) {
+      return null;
+    }
+    const binary = atob(clean);
+    if (binary.length === 0 || binary.length > MAX_INLINE_IMAGE_BYTES) {
+      return null;
+    }
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
+export function extractInlineDataImages(text: string, state: InlineDataImageState): string {
+  if (!text?.includes("data:image/")) {
+    return text;
+  }
+  return text.replace(DATA_IMAGE_RE, (full, rawSubType: string, rawBase64: string) => {
+    const subType = rawSubType.toLowerCase();
+    const spec = DATA_IMAGE_MIME_MAP[subType];
+    if (!spec) {
+      return full;
+    }
+    const normalizedKey = `data:image/${subType};base64,${rawBase64.replace(/\s+/g, "")}`;
+    const existing = state.dedupe.get(normalizedKey);
+    if (existing) {
+      return existing;
+    }
+    const bytes = decodeBase64Bytes(rawBase64);
+    if (!bytes) {
+      return full;
+    }
+    const idx = state.nextIndex();
+    const path = `images/${String(idx).padStart(4, "0")}.${spec.ext}`;
+    const replacementUrl = `rin-inline://${path}`;
+    state.dedupe.set(normalizedKey, replacementUrl);
+    state.images.push({ path, originalUrl: replacementUrl, mimeType: spec.mimeType });
+    state.imageFiles.set(path, bytes);
+    return replacementUrl;
+  });
+}
 
 export function extractImageUrlsFromText(text: string): string[] {
   if (!text) return [];
@@ -114,19 +191,82 @@ export function rewriteImageUrls(text: string, urlMap: ReadonlyMap<string, strin
   return next;
 }
 
+function isSvgPathOrMime(path: string, mimeType?: string): boolean {
+  return path.toLowerCase().endsWith(".svg") || Boolean(mimeType?.toLowerCase().includes("svg"));
+}
+
 export function buildRinArchiveZip(data: RinArchiveData): Uint8Array {
-  const files: Record<string, Uint8Array> = {
-    "manifest.json": strToU8(JSON.stringify(data.manifest, null, 2)),
-    "feeds.json": strToU8(JSON.stringify(data.feeds, null, 2)),
-    "moments.json": strToU8(JSON.stringify(data.moments, null, 2)),
-    "comments.json": strToU8(JSON.stringify(data.comments, null, 2)),
-    "friends.json": strToU8(JSON.stringify(data.friends, null, 2)),
-    "images.json": strToU8(JSON.stringify(data.images, null, 2)),
+  const mimeByPath = new Map(data.images.map((img) => [img.path, img.mimeType]));
+  const files: Zippable = {
+    "manifest.json": [strToU8(JSON.stringify(data.manifest)), { level: 1 }],
+    "feeds.json": [strToU8(JSON.stringify(data.feeds)), { level: 1 }],
+    "moments.json": [strToU8(JSON.stringify(data.moments)), { level: 1 }],
+    "comments.json": [strToU8(JSON.stringify(data.comments)), { level: 1 }],
+    "friends.json": [strToU8(JSON.stringify(data.friends)), { level: 1 }],
+    "images.json": [strToU8(JSON.stringify(data.images)), { level: 1 }],
   };
   for (const [path, bytes] of data.imageFiles) {
-    files[path] = bytes;
+    const level = isSvgPathOrMime(path, mimeByPath.get(path)) ? 1 : 0;
+    files[path] = [bytes, { level }];
   }
-  return zipSync(files, { level: 6 });
+  return zipSync(files);
+}
+
+export interface RinArchiveStreamWriter {
+  writeDeflate(filename: string, bytes: Uint8Array): void;
+  writeImage(filename: string, mimeType: string, bytes: Uint8Array): void;
+  close(): void;
+  abort(err: unknown): void;
+}
+
+export function createRinArchiveZipStream(
+  producer: (writer: RinArchiveStreamWriter) => Promise<void>,
+): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const zip = new Zip((err, chunk, final) => {
+        if (err) {
+          controller.error(err);
+          return;
+        }
+        if (chunk && chunk.byteLength > 0) {
+          controller.enqueue(chunk);
+        }
+        if (final) {
+          controller.close();
+        }
+      });
+
+      const writer: RinArchiveStreamWriter = {
+        writeDeflate(filename, bytes) {
+          const entry = new ZipDeflate(filename, { level: 1 });
+          zip.add(entry);
+          entry.push(bytes, true);
+        },
+        writeImage(filename, mimeType, bytes) {
+          if (isSvgPathOrMime(filename, mimeType)) {
+            writer.writeDeflate(filename, bytes);
+            return;
+          }
+          const entry = new ZipPassThrough(filename);
+          zip.add(entry);
+          entry.push(bytes, true);
+        },
+        close() {
+          zip.end();
+        },
+        abort(err) {
+          controller.error(err);
+        },
+      };
+
+      try {
+        await producer(writer);
+      } catch (err) {
+        writer.abort(err);
+      }
+    },
+  });
 }
 
 function parseJsonEntry<T>(entries: Record<string, Uint8Array>, name: string, fallback: T): T {
