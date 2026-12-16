@@ -603,6 +603,72 @@ describe("@openrin/server Feature Modules and Syndication", () => {
     expect(exportedArchive.images.length).toBeGreaterThanOrEqual(1);
     expect(exportedArchive.imageFiles.size).toBeGreaterThanOrEqual(1);
 
+    // 3b. Old Rin archive without alias/slug uses numeric id or auto entry id, never title
+    const legacyZipBytes = buildRinArchiveZip({
+      manifest: {
+        version: "rin-export-v1",
+        source: "main",
+        exportedAt: "2026-12-15T00:00:00.000Z",
+      },
+      feeds: [
+        {
+          id: 42,
+          alias: null,
+          title: "纯中文标题不应成为Slug",
+          content: "Body for 42",
+        },
+        {
+          id: "43" as unknown as number,
+          alias: "",
+          title: "字符串ID文章",
+          content: "Body for 43",
+        },
+        {
+          id: 0,
+          alias: null,
+          title: "无ID旧文章",
+          content: "Body without id",
+        },
+      ],
+      friends: [],
+      moments: [],
+      comments: [],
+      images: [],
+      imageFiles: new Map(),
+    });
+    const legacyForm = new FormData();
+    legacyForm.append(
+      "file",
+      new File([new Uint8Array(legacyZipBytes)], "legacy-backup.zip", { type: "application/zip" }),
+    );
+    const legacyRes = await req("/v1/admin/import/rin-archive", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: legacyForm,
+    });
+    expect(legacyRes.status).toBe(200);
+    const legacyStats = (await legacyRes.json()) as ImportResultDTO;
+    expect(legacyStats.importedEntries).toBe(3);
+
+    const entry42 = (await (await req("/v1/entries/42")).json()) as { slug: string; title: string };
+    expect(entry42.slug).toBe("42");
+    expect(entry42.title).toBe("纯中文标题不应成为Slug");
+
+    const entry43 = (await (await req("/v1/entries/43")).json()) as { slug: string; title: string };
+    expect(entry43.slug).toBe("43");
+    expect(entry43.title).toBe("字符串ID文章");
+
+    const adminList = (await (
+      await req("/v1/admin/entries", { headers: { Authorization: `Bearer ${adminToken}` } })
+    ).json()) as {
+      items: Array<{ id: number; slug: string; translations: Array<{ title: string }> }>;
+    };
+    const noIdEntry = adminList.items.find((it) =>
+      it.translations.some((tr) => tr.title === "无ID旧文章"),
+    );
+    expect(noIdEntry).toBeDefined();
+    expect(noIdEntry!.slug).toBe(String(noIdEntry!.id));
+
     // 4. Multi-locale RSS / Atom / JSON Feed & enhanced Sitemap
     const rssRes = await reqMeta("/rss.xml");
     expect(rssRes.status).toBe(200);

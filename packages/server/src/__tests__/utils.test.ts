@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { AppError, handleAppError } from "../errors.ts";
 import { Router } from "../router.ts";
+import { parsePositiveFeedId, resolveArchiveFeedSlug } from "../services/importer-archive.ts";
 import { resolveSecretUpdate, validateOriginUrl } from "../settings-store.ts";
 import {
   escapeXml,
@@ -97,5 +98,36 @@ describe("server utils", () => {
     expect(resolveSecretUpdate("old-secret", "   ")).toBe("old-secret");
     expect(resolveSecretUpdate("old-secret", " new-secret ")).toBe("new-secret");
     expect(resolveSecretUpdate("old-secret", undefined, true)).toBe("");
+  });
+
+  test("archive feed slug resolution never falls back to title", () => {
+    expect(parsePositiveFeedId(42)).toBe(42);
+    expect(parsePositiveFeedId("43")).toBe(43);
+    expect(parsePositiveFeedId("0")).toBeNull();
+    expect(parsePositiveFeedId(-1)).toBeNull();
+    expect(parsePositiveFeedId("abc")).toBeNull();
+
+    expect(resolveArchiveFeedSlug({ id: 10, alias: "custom-alias", slug: null })).toEqual({
+      slug: "custom-alias",
+      feedId: 10,
+    });
+    expect(resolveArchiveFeedSlug({ id: 10, alias: null, slug: "my-slug" })).toEqual({
+      slug: "my-slug",
+      feedId: 10,
+    });
+    expect(resolveArchiveFeedSlug({ id: 42, alias: null, slug: null })).toEqual({
+      slug: "42",
+      feedId: 42,
+    });
+    expect(
+      resolveArchiveFeedSlug({ id: "43" as unknown as number, alias: "---", slug: "   " }),
+    ).toEqual({
+      slug: "43",
+      feedId: 43,
+    });
+    expect(resolveArchiveFeedSlug({ id: 0, alias: null, slug: null })).toEqual({
+      slug: null,
+      feedId: null,
+    });
   });
 });

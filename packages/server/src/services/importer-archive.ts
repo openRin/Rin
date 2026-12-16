@@ -21,14 +21,51 @@ import {
 import type { ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";
 import { prepareSyncEntryFtsStatements } from "../fts.ts";
-import { slugify, toIsoDate } from "../routes/importer-parsers.ts";
+import { toIsoDate } from "../routes/importer-parsers.ts";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "../settings-store.ts";
 import { resolveR2Bucket, signAndFetchS3 } from "../storage.ts";
-import { safeJsonParse } from "../utils.ts";
+import { slugify as baseSlugify, safeJsonParse } from "../utils.ts";
 import { prepareSyncTagsStatements } from "./entry-writer.ts";
 
 const BATCH_CHUNK_SIZE = 50;
 const UPLOAD_CONCURRENCY = 6;
+
+export function parsePositiveFeedId(raw: unknown): number | null {
+  if (typeof raw === "number") {
+    return Number.isSafeInteger(raw) && raw > 0 ? raw : null;
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (/^[1-9]\d*$/.test(trimmed)) {
+      const parsed = Number(trimmed);
+      return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+    }
+  }
+  return null;
+}
+
+export function resolveArchiveFeedSlug(feed: Pick<RinArchiveFeed, "id" | "alias" | "slug">): {
+  slug: string | null;
+  feedId: number | null;
+} {
+  const feedId = parsePositiveFeedId(feed.id);
+  const cleanExplicit = (val: unknown): string | null => {
+    if (typeof val !== "string") return null;
+    const trimmed = val.trim();
+    if (!trimmed) return null;
+    const cleaned = baseSlugify(trimmed, "");
+    return cleaned || null;
+  };
+
+  const explicit = cleanExplicit(feed.alias) ?? cleanExplicit(feed.slug);
+  if (explicit) {
+    return { slug: explicit, feedId };
+  }
+  if (feedId !== null) {
+    return { slug: String(feedId), feedId };
+  }
+  return { slug: null, feedId: null };
+}
 
 export function parseBoolField(val: unknown, fallback = true): boolean {
   if (val === "false" || val === "0") return false;
@@ -306,6 +343,7 @@ export async function importRinArchive(params: {
   interface PreparedArchiveFeed {
     feedId?: number;
     slug: string;
+    needsAutoIdSlug: boolean;
     entryType: EntryType;
     status: EntryStatus;
     coverImage: string | null;
@@ -335,23 +373,24 @@ export async function importRinArchive(params: {
   if (includeEntries || includeComments) {
     for (let i = 0; i < archive.feeds.length; i += 1) {
       const f = archive.feeds[i]!;
-      const rawSlug =
-        (typeof f.alias === "string" && f.alias.trim()) ||
-        (typeof f.slug === "string" && f.slug.trim()) ||
-        (typeof f.id === "number" && Number.isSafeInteger(f.id) && f.id > 0 ? String(f.id) : "") ||
-        (typeof f.title === "string" && f.title.trim()) ||
-        `feed-${i + 1}`;
-      const slug = slugify(rawSlug, "rin");
+      const { slug: resolvedSlug, feedId } = resolveArchiveFeedSlug(f);
 
-      const existingId = existingEntryIdBySlug.get(slug);
-      if (existingId !== undefined) {
-        if (typeof f.id === "number") feedIdToEntryId.set(f.id, existingId);
-        preExistingEntryIds.add(existingId);
-        if (includeEntries) stats.skipped += 1;
-        continue;
+      if (resolvedSlug !== null) {
+        const existingId = existingEntryIdBySlug.get(resolvedSlug);
+        if (existingId !== undefined) {
+          if (feedId !== null) feedIdToEntryId.set(feedId, existingId);
+          preExistingEntryIds.add(existingId);
+          if (includeEntries) stats.skipped += 1;
+          continue;
+        }
       }
       if (!includeEntries) continue;
-      existingEntryIdBySlug.set(slug, -1);
+
+      const needsAutoIdSlug = resolvedSlug === null;
+      const slug = resolvedSlug ?? `__pending_${crypto.randomUUID()}`;
+      if (resolvedSlug !== null) {
+        existingEntryIdBySlug.set(resolvedSlug, -1);
+      }
 
       const nowIso = new Date().toISOString();
       const status: EntryStatus = f.status ?? (Number(f.draft ?? 0) === 1 ? "draft" : "published");
@@ -390,7 +429,11 @@ export async function importRinArchive(params: {
         const summary = (tr.summary ?? "").trim() || compiled.plainText.slice(0, 160);
         return {
           locale: trLocale,
-          title: tr.title || slug,
+          title:
+            tr.title ||
+            (typeof f.title === "string" && f.title.trim()) ||
+            resolvedSlug ||
+            `Feed #${i + 1}`,
           summary,
           aiSummary: tr.aiSummary ?? null,
           contentMd: rewrittenMd,
@@ -405,8 +448,9 @@ export async function importRinArchive(params: {
       });
 
       feedsToInsert.push({
-        feedId: typeof f.id === "number" ? f.id : undefined,
+        feedId: feedId ?? undefined,
         slug,
+        needsAutoIdSlug,
         entryType,
         status,
         coverImage,
@@ -571,6 +615,12 @@ export async function importRinArchive(params: {
     if (f.feedId !== undefined) {
       feedIdToEntryId.set(f.feedId, inserted.id);
     }
+    if (f.needsAutoIdSlug) {
+      const idStr = String(inserted.id);
+      const finalSlug = existingEntryIdBySlug.has(idStr) ? `post-${idStr}` : idStr;
+      existingEntryIdBySlug.set(finalSlug, inserted.id);
+      childStmts.push(prepUpdate(db, "entries", { slug: finalSlug }, { id: inserted.id }));
+    }
     stats.importedEntries += 1;
 
     for (const tr of f.translations) {
@@ -681,7 +731,8 @@ export async function importRinArchive(params: {
     const pending: PendingComment[] = [];
 
     for (const cm of archive.comments) {
-      const targetEntryId = feedIdToEntryId.get(Number(cm.feedId));
+      const parsedFeedId = parsePositiveFeedId(cm.feedId);
+      const targetEntryId = parsedFeedId !== null ? feedIdToEntryId.get(parsedFeedId) : undefined;
       const content = typeof cm.content === "string" ? cm.content.trim() : "";
       if (!targetEntryId || !content) {
         stats.skipped += 1;
