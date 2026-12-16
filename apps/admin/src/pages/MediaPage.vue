@@ -1,3 +1,7 @@
+<script lang="ts">
+let cachedImagesBound = false;
+</script>
+
 <script setup lang="ts">
 import {
   isCompressibleImageMime,
@@ -50,6 +54,7 @@ const cleaning = ref(false);
 const compressing = ref(false);
 const compressDone = ref(0);
 const compressTotal = ref(0);
+const imagesBound = ref(cachedImagesBound);
 const activeVariantsAssetId = ref<number | null>(null);
 const variantsDialogOpen = ref(false);
 const filter = ref<"all" | "entry" | "branding" | "unused">("all");
@@ -125,6 +130,10 @@ function formatRefLabel(refItem: MediaReferenceDTO): string {
       return t("adminMedia.refSiteFooter");
     case "friends_notice":
       return t("adminMedia.refFriendsNotice");
+    case "comment":
+      return `${t("admin.comments")}: ${refItem.label}`;
+    case "setting":
+      return `${t("admin.settings")}: ${refItem.label}`;
   }
 }
 
@@ -172,11 +181,17 @@ const activeVariantsAsset = computed(
   () => assets.value.find((item) => item.id === activeVariantsAssetId.value) ?? null,
 );
 function canCompressAsset(asset: MediaAssetDTO): boolean {
-  return isCompressibleImageMime(asset.mimeType) || asset.mimeType === "application/octet-stream";
+  return (
+    isCompressibleImageMime(asset.mimeType, { allowAnimated: imagesBound.value }) ||
+    asset.mimeType === "application/octet-stream"
+  );
 }
 
 const pendingCompressCount = computed(
-  () => assets.value.filter((item) => needsThumbnailGeneration(item)).length,
+  () =>
+    assets.value.filter((item) =>
+      needsThumbnailGeneration(item, { allowAnimated: imagesBound.value }),
+    ).length,
 );
 
 const { start: startCompressPoll, stop: stopCompressPoll } = usePolling(pollCompressStatus, 2500);
@@ -189,6 +204,8 @@ onMounted(() => {
 async function checkRunningCompressJob() {
   try {
     const status = await apiClient.getBatchMediaCompressStatus();
+    cachedImagesBound = Boolean(status.imagesBound);
+    imagesBound.value = cachedImagesBound;
     if (status.job?.status === "running") {
       compressing.value = true;
       compressDone.value = status.job.completed + status.job.skipped + status.job.failed;
@@ -203,6 +220,8 @@ async function checkRunningCompressJob() {
 async function pollCompressStatus() {
   try {
     const res = await apiClient.getBatchMediaCompressStatus();
+    cachedImagesBound = Boolean(res.imagesBound);
+    imagesBound.value = cachedImagesBound;
     const job = res.job;
     if (!job) {
       stopCompressPoll();
@@ -264,7 +283,9 @@ async function compressAssetsInBrowser(targetIds: number[]): Promise<{
         const compressed = await compressUrlToVariants(asset.url);
         if (
           compressed &&
-          (compressed.variants.length > 0 || (!asset.width && compressed.width > 0))
+          (compressed.variants.length > 0 ||
+            (!asset.width && compressed.width > 0) ||
+            Boolean(compressed.detectedMimeType))
         ) {
           const res = await apiClient.uploadMediaVariants(asset.id, compressed);
           variantsCount += res.variants.length;

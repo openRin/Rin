@@ -312,6 +312,7 @@ function handleCompiled(result: CompiledMarkdownResult) {
 }
 
 async function handleSave(targetStatus?: EntryStatus) {
+  if (saving.value) return;
   if (targetStatus) {
     status.value = targetStatus;
   }

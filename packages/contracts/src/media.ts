@@ -95,12 +95,14 @@ export type MediaCategory = "entry" | "branding";
 export type MediaReferenceKind =
   | "entry"
   | "moment"
+  | "comment"
   | "friend"
   | "user_avatar"
   | "site_avatar"
   | "site_favicon"
   | "site_footer"
-  | "friends_notice";
+  | "friends_notice"
+  | "setting";
 
 export interface MediaReferenceDTO {
   kind: MediaReferenceKind;

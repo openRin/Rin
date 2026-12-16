@@ -210,6 +210,12 @@
   backdrop-filter: blur(2px);
 }
 
+@media (max-width: 1024px) {
+  body:has(.admin-drawer-backdrop) {
+    overflow: hidden;
+  }
+}
+
 .admin-drawer-fade-enter-active,
 .admin-drawer-fade-leave-active {
   transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);

@@ -707,4 +707,59 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
     expect(calls.some((c) => c.url.includes("fallback.example") && c.method === "GET")).toBe(true);
     expect(calls.every((c) => c.ua?.includes("Rin-FriendHealthCheck"))).toBe(true);
   });
+
+  test("media usage scan protects assets referenced in comments and theme/plugin settings from cleanup-unused", async () => {
+    const { req, r2, sqlite, token } = await setupEnv();
+    const upload = async (name: string) => {
+      const form = new FormData();
+      form.append("file", new File([new Uint8Array([1, 2, 3, 4])], name, { type: "image/png" }));
+      const res = await req("/v1/admin/media/upload", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: form,
+      });
+      expect(res.status).toBe(201);
+      return ((await res.json()) as { item: MediaAssetDTO }).item;
+    };
+
+    const commentAsset = await upload("in-comment.png");
+    const themeAsset = await upload("in-theme.png");
+    const unusedAsset = await upload("unused.png");
+
+    // Reference in an arbitrary theme/plugin site_settings key
+    sqlite
+      .prepare(
+        "INSERT OR REPLACE INTO site_settings (key, value_json, is_public, updated_at) VALUES ('theme.settings.custom', ?, 1, ?)",
+      )
+      .run(JSON.stringify({ banner: themeAsset.url }), new Date().toISOString());
+
+    // Reference in a comment
+    const entryRes = await req("/v1/admin/entries", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        slug: "media-comment-post",
+        type: "post",
+        status: "published",
+        translations: [{ locale: "zh-CN", title: "Post", contentMd: "Hello" }],
+      }),
+    });
+    const { id: entryId } = (await entryRes.json()) as { id: number };
+    await req("/v1/comments", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ entryId, content: `Check ![img](${commentAsset.url})` }),
+    });
+
+    const cleanupRes = await req("/v1/admin/media/cleanup-unused", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(cleanupRes.status).toBe(200);
+    const cleanup = (await cleanupRes.json()) as { deletedIds: number[] };
+    expect(cleanup.deletedIds).toEqual([unusedAsset.id]);
+    expect(r2.store.has(commentAsset.key)).toBe(true);
+    expect(r2.store.has(themeAsset.key)).toBe(true);
+    expect(r2.store.has(unusedAsset.key)).toBe(false);
+  });
 });

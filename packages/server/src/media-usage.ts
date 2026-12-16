@@ -45,6 +45,13 @@ interface RawEntryTranslationRow {
   entry_id: number;
   title: string;
   content_md: string;
+  rendered_html: string;
+}
+
+interface RawCommentRow {
+  id: number;
+  entry_id: number;
+  content: string;
 }
 
 interface RawMomentRow {
@@ -139,16 +146,15 @@ export async function listMediaWithReferenceCountsAndS3(
   const baseStmts = [
     rawDb.prepare("SELECT id, slug, cover_image FROM entries"),
     rawDb.prepare(
-      "SELECT entry_id, title, content_md FROM entry_translations ORDER BY sort_order ASC, id ASC",
+      "SELECT entry_id, title, content_md, rendered_html FROM entry_translations ORDER BY sort_order ASC, id ASC",
     ),
     rawDb.prepare("SELECT id, content_md, media_json, translations_json FROM moments"),
     rawDb.prepare("SELECT id, name, avatar_url FROM friends WHERE avatar_url != ''"),
     rawDb.prepare(
       "SELECT id, username, display_name, avatar_url FROM users WHERE avatar_url IS NOT NULL AND avatar_url != ''",
     ),
-    rawDb.prepare(
-      "SELECT key, value_json FROM site_settings WHERE key IN ('site.avatar', 'site.favicon', 'site.footer', 'friends.notice', 'storage.s3')",
-    ),
+    rawDb.prepare("SELECT key, value_json FROM site_settings"),
+    rawDb.prepare("SELECT id, entry_id, content FROM comments"),
   ];
 
   let mediaRows: RawMediaRow[] = [];
@@ -158,6 +164,7 @@ export async function listMediaWithReferenceCountsAndS3(
   let friendRows: RawFriendRow[] = [];
   let userRows: RawUserRow[] = [];
   let settingRows: RawSettingRow[] = [];
+  let commentRows: RawCommentRow[] = [];
   let variantRows: RawMediaVariantRow[] = [];
 
   try {
@@ -169,6 +176,7 @@ export async function listMediaWithReferenceCountsAndS3(
       friendsRes,
       usersRes,
       settingsRes,
+      commentsRes,
       variantsRes,
     ] = await rawDb.batch([
       buildMediaStmt(true),
@@ -184,6 +192,7 @@ export async function listMediaWithReferenceCountsAndS3(
     friendRows = (friendsRes?.results ?? []) as RawFriendRow[];
     userRows = (usersRes?.results ?? []) as RawUserRow[];
     settingRows = (settingsRes?.results ?? []) as RawSettingRow[];
+    commentRows = (commentsRes?.results ?? []) as RawCommentRow[];
     variantRows = (variantsRes?.results ?? []) as RawMediaVariantRow[];
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -198,6 +207,7 @@ export async function listMediaWithReferenceCountsAndS3(
       friendsRes,
       usersRes,
       settingsRes,
+      commentsRes,
     ] = await rawDb.batch([buildMediaStmt(false), ...baseStmts]);
     mediaRows = (mediaRes?.results ?? []) as RawMediaRow[];
     entryCovers = (entryCoversRes?.results ?? []) as RawEntryCoverRow[];
@@ -206,6 +216,7 @@ export async function listMediaWithReferenceCountsAndS3(
     friendRows = (friendsRes?.results ?? []) as RawFriendRow[];
     userRows = (usersRes?.results ?? []) as RawUserRow[];
     settingRows = (settingsRes?.results ?? []) as RawSettingRow[];
+    commentRows = (commentsRes?.results ?? []) as RawCommentRow[];
   }
 
   const variantsByAsset = new Map<number, MediaVariantDTO[]>();
@@ -259,7 +270,7 @@ export async function listMediaWithReferenceCountsAndS3(
       }
     }
     for (const tr of entryTranslations) {
-      if (matchesAny(tr.content_md, needles)) {
+      if (matchesAny(tr.content_md, needles) || matchesAny(tr.rendered_html, needles)) {
         matchedEntryIds.add(tr.entry_id);
       }
     }
@@ -305,9 +316,20 @@ export async function listMediaWithReferenceCountsAndS3(
       }
     }
 
+    for (const comment of commentRows) {
+      if (matchesAny(comment.content, needles)) {
+        references.push({
+          kind: "comment",
+          id: comment.id,
+          label: compactExcerpt(comment.content) || `#${comment.id}`,
+        });
+      }
+    }
+
     for (const setting of settingRows) {
-      const kind = SETTING_KEY_TO_KIND[setting.key];
-      if (kind && matchesAny(setting.value_json, needles)) {
+      if (setting.key === "storage.s3") continue;
+      const kind = SETTING_KEY_TO_KIND[setting.key] ?? "setting";
+      if (matchesAny(setting.value_json, needles)) {
         references.push({
           kind,
           label: setting.key,

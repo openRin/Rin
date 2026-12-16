@@ -4,7 +4,7 @@ import {
   type MediaVariantDTO,
   resolveImageSource,
 } from "@openrin/contracts/lite";
-import { computed, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 
 const props = withDefaults(
   defineProps<{
@@ -28,6 +28,7 @@ const emit = defineEmits<{
   error: [ev: Event];
 }>();
 
+const imgRef = ref<HTMLImageElement | null>(null);
 const fellBackToOriginal = ref(false);
 
 watch(
@@ -50,17 +51,26 @@ const activeSrc = computed(() =>
 
 const activeSrcset = computed(() => (fellBackToOriginal.value ? undefined : resolved.value.srcset));
 
-function handleError(ev: Event) {
+function handleError(ev?: Event) {
   if (!fellBackToOriginal.value && activeSrc.value !== resolved.value.originalSrc) {
     fellBackToOriginal.value = true;
     return;
   }
-  emit("error", ev);
+  if (ev) {
+    emit("error", ev);
+  }
 }
+
+onMounted(() => {
+  if (imgRef.value?.complete && imgRef.value.naturalWidth === 0) {
+    handleError();
+  }
+});
 </script>
 
 <template>
   <img
+    ref="imgRef"
     :src="activeSrc"
     :srcset="activeSrcset"
     :sizes="activeSrcset ? sizes : undefined"

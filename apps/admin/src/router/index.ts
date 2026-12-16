@@ -70,12 +70,22 @@ export const router = createRouter({
         {
           path: "comments",
           component: CommentsPage,
-          meta: { titleKey: "admin.comments", featureId: "comments", skeleton: "list" },
+          meta: {
+            titleKey: "admin.comments",
+            featureId: "comments",
+            adminOnly: true,
+            skeleton: "list",
+          },
         },
         {
           path: "friends",
           component: FriendsPage,
-          meta: { titleKey: "admin.friends", featureId: "friends", skeleton: "grid" },
+          meta: {
+            titleKey: "admin.friends",
+            featureId: "friends",
+            adminOnly: true,
+            skeleton: "grid",
+          },
         },
         {
           path: "media",
@@ -85,22 +95,27 @@ export const router = createRouter({
         {
           path: "importer",
           component: ImporterPage,
-          meta: { titleKey: "admin.importer", featureId: "importer", skeleton: "form" },
+          meta: {
+            titleKey: "admin.importer",
+            featureId: "importer",
+            adminOnly: true,
+            skeleton: "form",
+          },
         },
         {
           path: "modules",
           component: ModulesPage,
-          meta: { titleKey: "admin.modules", skeleton: "grid" },
+          meta: { titleKey: "admin.modules", adminOnly: true, skeleton: "grid" },
         },
         {
           path: "themes",
           component: ThemesPage,
-          meta: { titleKey: "admin.themes", skeleton: "form" },
+          meta: { titleKey: "admin.themes", adminOnly: true, skeleton: "form" },
         },
         {
           path: "users",
           component: UsersPage,
-          meta: { titleKey: "admin.users", skeleton: "list" },
+          meta: { titleKey: "admin.users", adminOnly: true, skeleton: "list" },
         },
         {
           path: "tokens",
@@ -110,7 +125,7 @@ export const router = createRouter({
         {
           path: "settings",
           component: SettingsPage,
-          meta: { titleKey: "admin.settings", skeleton: "form" },
+          meta: { titleKey: "admin.settings", adminOnly: true, skeleton: "form" },
         },
       ],
     },
@@ -143,6 +158,9 @@ router.beforeEach(async (to) => {
     const user = await ensureCurrentUser();
     if (!user) {
       return "/login";
+    }
+    if (to.matched.some((record) => record.meta.adminOnly) && user.role !== "admin") {
+      return "/";
     }
   }
 

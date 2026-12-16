@@ -164,6 +164,7 @@ function applyTranslatedMoment(payload: TranslateApplyPayload) {
 }
 
 async function submit() {
+  if (saving.value) return;
   const primaryDraft =
     drafts.value.find((d) => d.locale === defaultLocale.value) ?? drafts.value[0];
   const fallbackDraft = drafts.value.find((d) => d.contentMd.trim().length > 0);

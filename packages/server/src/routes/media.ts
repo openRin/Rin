@@ -97,7 +97,7 @@ export function createMediaRoutes() {
 
     const { items, s3Cfg } = await listMediaWithReferenceCountsAndS3(
       rawDb,
-      isAdmin(user.role) ? { limit: 500 } : { uploaderId: user.id, limit: 500 },
+      isAdmin(user.role) ? { limit: 5000 } : { uploaderId: user.id, limit: 5000 },
     );
     const unused = items.filter((item) => (item.referenceCount ?? 0) === 0);
     if (unused.length === 0) {
