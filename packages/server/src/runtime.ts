@@ -1,11 +1,17 @@
-import type { SupportedLocale } from "@openrin/contracts";
-import { dispatchWebhook, readSetting, resolveModuleStates, SETTING_KEYS } from "@openrin/core";
+import type { RinPluginScheduledContext, SupportedLocale } from "@openrin/contracts";
+import {
+  dispatchWebhook,
+  parseLockedModuleIds,
+  readSetting,
+  resolveModuleStates,
+  SETTING_KEYS,
+} from "@openrin/core";
 import { generateAiSummaryForEntry } from "./ai-summary.ts";
 import { translateEntryToLocale } from "./ai-translate-entry.ts";
 import { resolveKvNamespace, resolveTaskQueue } from "./cf-bindings.ts";
-import { isDemoMode, resetDemoDatabase } from "./demo/seed.ts";
 import type { RinEnv } from "./env.ts";
 import { checkAllFriendsHealth } from "./friends-health.ts";
+import type { ServerCommunityModule } from "./index.ts";
 import { compressAssetWithImagesBinding } from "./media-compress.ts";
 import { compactAnalyticsBuckets } from "./plugins/analytics-insights/compactor.ts";
 import type { StoredWebhookConfig } from "./routes/admin-settings.ts";
@@ -115,19 +121,17 @@ async function syncKvEpoch(env: RinEnv, db: D1Database): Promise<void> {
 }
 
 export async function handleScheduled(
-  _controller: ScheduledController,
+  controller: ScheduledController,
   env: RinEnv,
-  _ctx: ExecutionContext,
+  ctx: ExecutionContext,
+  communityModules: readonly ServerCommunityModule[] = [],
 ): Promise<void> {
   const db = env.DB;
-  if (isDemoMode(env)) {
-    await resetDemoDatabase(db, env);
-    await syncKvEpoch(env, db);
-    return;
-  }
   const nowIso = new Date().toISOString();
+  const extraManifests = communityModules.map((mod) => mod.manifest);
+  const lockedIds = parseLockedModuleIds(env.RIN_FORCE_PLUGINS, extraManifests);
 
-  let modules = resolveModuleStates();
+  let modules = resolveModuleStates(undefined, extraManifests, lockedIds);
   try {
     const [, modRes] = await db.batch([
       db.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(nowIso),
@@ -139,11 +143,34 @@ export async function handleScheduled(
     if (rawMod) {
       const parsed = JSON.parse(rawMod) as Partial<Record<string, boolean>>;
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        modules = resolveModuleStates(parsed);
+        modules = resolveModuleStates(parsed, extraManifests, lockedIds);
       }
     }
   } catch {
     // Best-effort cleanup and settings read
+  }
+
+  let skipDefault = false;
+  let invalidated = false;
+  for (const mod of communityModules) {
+    if (!mod.onScheduled || !modules[mod.manifest.id]) {
+      continue;
+    }
+    const outcome = await mod.onScheduled({
+      db: db as unknown as RinPluginScheduledContext["db"],
+      env: env as unknown as Record<string, unknown>,
+      controller,
+      ctx,
+    });
+    if (outcome?.invalidated) invalidated = true;
+    if (outcome?.skipDefault) skipDefault = true;
+  }
+
+  if (invalidated) {
+    await syncKvEpoch(env, db);
+  }
+  if (skipDefault) {
+    return;
   }
 
   if (modules.friends) {

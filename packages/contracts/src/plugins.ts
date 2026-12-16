@@ -1,4 +1,4 @@
-import type { Router } from "./router.ts";
+import type { MiddlewareHandler, Router } from "./router.ts";
 import * as v from "./validate.ts";
 
 export const PLUGIN_ID_REGEX = /^[a-z0-9][a-z0-9-]{1,48}$/;
@@ -28,6 +28,7 @@ export const RinPluginManifestSchema = v.object({
   version: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(32)), "0.1.0"),
   author: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(80)), "Community"),
   entry: PluginRelativePathSchema,
+  adminEntry: v.optional(PluginRelativePathSchema),
   meta: v.optional(PluginRelativePathSchema),
   styles: v.optional(PluginRelativePathSchema),
   defaultEnabled: v.optional(v.boolean(), true),
@@ -41,6 +42,35 @@ export interface RinPluginHtmlContext {
   pathname: string;
 }
 
+export interface RinD1Result<T = Record<string, unknown>> {
+  results?: T[];
+  success?: boolean;
+}
+
+export interface RinD1PreparedStatement {
+  bind(...values: unknown[]): RinD1PreparedStatement;
+  first<T = Record<string, unknown>>(colName?: string): Promise<T | null>;
+  all<T = Record<string, unknown>>(): Promise<RinD1Result<T>>;
+  run(): Promise<RinD1Result<unknown>>;
+}
+
+export interface RinD1Database {
+  prepare(query: string): RinD1PreparedStatement;
+  batch<T = Record<string, unknown>>(
+    statements: RinD1PreparedStatement[],
+  ): Promise<RinD1Result<T>[]>;
+}
+
+export interface RinPluginRuntimeContext {
+  db: RinD1Database;
+  env: Record<string, unknown>;
+}
+
+export interface RinPluginScheduledContext extends RinPluginRuntimeContext {
+  controller: unknown;
+  ctx: unknown;
+}
+
 export interface RinFeatureModulePlugin {
   id: string;
   name: string;
@@ -52,6 +82,11 @@ export interface RinFeatureModulePlugin {
     path: string;
   };
   createApiRoutes?: () => Router;
+  apiMiddleware?: MiddlewareHandler;
+  onBootstrap?: (ctx: RinPluginRuntimeContext) => Promise<{ mutated?: boolean } | undefined>;
+  onScheduled?: (
+    ctx: RinPluginScheduledContext,
+  ) => Promise<{ skipDefault?: boolean; invalidated?: boolean } | undefined>;
   headHtml?: (ctx: RinPluginHtmlContext) => string;
   bodyEndHtml?: (ctx: RinPluginHtmlContext) => string;
 }

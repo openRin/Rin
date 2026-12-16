@@ -16,3 +16,5 @@ export async function loadCommunityTheme(_activeThemeId: string): Promise<RinThe
 }
 
 export const COMMUNITY_MODULES: readonly RuntimeCommunityModule[] = [];
+
+export const FORCED_MODULE_IDS: readonly string[] = [];

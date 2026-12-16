@@ -114,8 +114,6 @@ export const zhCN = {
     adminPassword: "管理员密码（至少 8 位）",
     createSite: "完成初始化",
     creating: "初始化中...",
-    demoTitle: "演示模式",
-    demoDesc: "已自动填入演示账号，站点数据每小时自动重置。",
   },
   admin: {
     dashboard: "概览",
@@ -137,7 +135,6 @@ export const zhCN = {
     comingSoon: "敬请期待",
     tokens: "API 令牌",
     publicSite: "访问站点",
-    demoBadge: "演示模式 · 每小时重置",
   },
   common: {
     loading: "加载中...",
@@ -525,6 +522,7 @@ export const zhCN = {
     mod_ai_summary: "AI 摘要",
     mod_importer: "内容导入",
     communityBadge: "社区插件",
+    lockedBadge: "强制启用",
   },
   adminPlugins: {
     appTitle: "GitHub App 自动部署",

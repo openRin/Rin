@@ -1,7 +1,12 @@
-import { readSetting, resolveModuleStates, SETTING_KEYS } from "@openrin/core";
+import {
+  parseLockedModuleIds,
+  readSetting,
+  resolveModuleStates,
+  SETTING_KEYS,
+} from "@openrin/core";
 import type { ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";
-import type { MiddlewareHandler } from "../router.ts";
+import type { MiddlewareHandler, RouterContext } from "../router.ts";
 
 const FEATURE_CACHE_TTL_MS = 30_000;
 let featureStatesCache = new WeakMap<
@@ -29,26 +34,51 @@ export function invalidateFeatureStatesCache(d1?: D1Database): void {
   featureStatesCache = new WeakMap();
 }
 
-async function getFeatureStates(
-  c: Parameters<MiddlewareHandler<ServerEnv>>[0],
+export async function getFeatureStates(
+  c: RouterContext<ServerEnv>,
 ): Promise<{ states: Record<string, boolean>; cacheHit: boolean }> {
   const now = Date.now();
   const key = c.env.DB;
   const cached = featureStatesCache.get(key);
+  let states: Record<string, boolean>;
+  let cacheHit = false;
+
   if (cached && cached.expiresAt > now) {
-    return { states: cached.states, cacheHit: true };
+    states = cached.states;
+    cacheHit = true;
+  } else {
+    const db = c.get("db");
+    const parsed = await readSetting<unknown>(db, SETTING_KEYS.MODULES_STATES, {});
+    const overrides =
+      parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? (parsed as Partial<Record<string, boolean>>)
+        : {};
+    states = resolveModuleStates(overrides);
+    featureStatesCache.set(key, { states, expiresAt: now + FEATURE_CACHE_TTL_MS });
   }
 
-  const db = c.get("db");
-  const parsed = await readSetting<unknown>(db, SETTING_KEYS.MODULES_STATES, {});
-  const overrides =
-    parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Partial<Record<string, boolean>>)
-      : {};
+  const lockedIds = parseLockedModuleIds(c.env.RIN_FORCE_PLUGINS);
+  if (lockedIds.size > 0) {
+    const merged = { ...states };
+    for (const id of lockedIds) {
+      merged[id] = true;
+    }
+    return { states: merged, cacheHit };
+  }
+  return { states, cacheHit };
+}
 
-  const states = resolveModuleStates(overrides);
-  featureStatesCache.set(key, { states, expiresAt: now + FEATURE_CACHE_TTL_MS });
-  return { states, cacheHit: false };
+export async function isModuleActive(
+  c: RouterContext<ServerEnv>,
+  featureId: string,
+  defaultEnabled = false,
+  locked = false,
+): Promise<boolean> {
+  if (locked) return true;
+  const lockedIds = parseLockedModuleIds(c.env.RIN_FORCE_PLUGINS);
+  if (lockedIds.has(featureId)) return true;
+  const { states } = await getFeatureStates(c);
+  return states[featureId] ?? defaultEnabled;
 }
 
 export function requireFeature(

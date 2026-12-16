@@ -1,7 +1,6 @@
 import type { HealthResponse } from "@openrin/contracts";
 import { SETTING_KEYS } from "@openrin/core";
 import { detectCloudflareBindings } from "../cf-bindings.ts";
-import { isDemoMode } from "../demo/config.ts";
 import type { ServerEnv } from "../env.ts";
 import { Router } from "../router.ts";
 
@@ -31,7 +30,6 @@ export function createHealthRoutes() {
       initialized,
       version: "1.0.0",
       embeddedAdminEnabled: c.env.RIN_DISABLE_EMBEDDED_ADMIN !== "true",
-      demoMode: isDemoMode(c.env),
       bindings: {
         db: dbOk,
         r2: Boolean(detected.r2),

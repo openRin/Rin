@@ -4,10 +4,11 @@ import type { RinTheme } from "@openrin/theme-sdk";
 import {
   COMMUNITY_MODULES,
   COMMUNITY_THEME_METADATA_LIST,
+  FORCED_MODULE_IDS,
   loadCommunityTheme,
 } from "./src/generated/plugins.ts";
 
-export { COMMUNITY_MODULES };
+export { COMMUNITY_MODULES, FORCED_MODULE_IDS };
 
 export const THEME_METADATA_LIST: readonly ThemeMetadata[] = [
   themeClassicMeta,

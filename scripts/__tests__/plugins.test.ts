@@ -164,6 +164,7 @@ describe("RIN_PLUGINS parser and sync", () => {
           name: "Guestbook",
           description: "Visitor guestbook",
           entry: "./src/index.ts",
+          adminEntry: "./src/admin.ts",
           styles: "./src/style.css",
           defaultEnabled: true,
         }),
@@ -172,18 +173,35 @@ describe("RIN_PLUGINS parser and sync", () => {
         resolve(ws, "fixtures/demo-mod/src/index.ts"),
         "export default { id: 'guestbook', name: 'Guestbook' };\n",
       );
+      await Bun.write(
+        resolve(ws, "fixtures/demo-mod/src/admin.ts"),
+        "export default { id: 'guestbook' };\n",
+      );
       await Bun.write(resolve(ws, "fixtures/demo-mod/src/style.css"), ".gb { padding: 4px; }\n");
 
       const synced = await syncPlugins({
-        rawEnv: "local:./fixtures/demo-theme\nlocal:./fixtures/demo-mod",
+        rawEnv: "local:./fixtures/demo-theme",
+        forcedRawEnv: "local:./fixtures/demo-mod comments",
         workspaceRoot: ws,
       });
       expect(synced.themes).toEqual(["zen-nord"]);
       expect(synced.modules).toEqual(["guestbook"]);
+      expect(synced.forcedModules).toEqual(["comments", "guestbook"]);
 
       const generatedTs = readFileSync(resolve(ws, "apps/web/src/generated/plugins.ts"), "utf8");
       expect(generatedTs).toContain('"zen-nord"');
       expect(generatedTs).toContain('"guestbook"');
+      expect(generatedTs).toContain("locked: true");
+      expect(generatedTs).toContain(
+        'FORCED_MODULE_IDS: readonly string[] = ["comments","guestbook"]',
+      );
+
+      const adminGeneratedTs = readFileSync(
+        resolve(ws, "apps/admin/src/generated/plugins.ts"),
+        "utf8",
+      );
+      expect(adminGeneratedTs).toContain("ADMIN_PLUGINS");
+      expect(adminGeneratedTs).toContain("adminPlugin0");
 
       const stylesJson = JSON.parse(
         readFileSync(resolve(ws, "apps/web/src/generated/plugin-styles.json"), "utf8"),
@@ -209,8 +227,8 @@ describe("RIN_PLUGINS parser and sync", () => {
       ).rejects.toThrow("Duplicate or reserved theme id");
 
       // Empty env restores clean stub
-      const empty = await syncPlugins({ rawEnv: "", workspaceRoot: ws });
-      expect(empty).toEqual({ themes: [], modules: [] });
+      const empty = await syncPlugins({ rawEnv: "", forcedRawEnv: "", workspaceRoot: ws });
+      expect(empty).toEqual({ themes: [], modules: [], forcedModules: [] });
       expect(existsSync(resolve(ws, "apps/web/src/generated/styles"))).toBe(false);
     } finally {
       rmSync(ws, { recursive: true, force: true });

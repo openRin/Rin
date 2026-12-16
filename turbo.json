@@ -1,6 +1,12 @@
 {
   "$schema": "https://turbo.build/schema.json",
-  "globalEnv": ["RIN_ADMIN_BASE", "RIN_EMBED_ADMIN", "RIN_PLUGINS", "VITE_API_BASE"],
+  "globalEnv": [
+    "RIN_ADMIN_BASE",
+    "RIN_EMBED_ADMIN",
+    "RIN_FORCE_PLUGINS",
+    "RIN_PLUGINS",
+    "VITE_API_BASE"
+  ],
   "globalPassThroughEnv": [
     "ALLOW_PROD_DEPLOY",
     "CLOUDFLARE_ACCOUNT_ID",
@@ -8,8 +14,6 @@
     "DB_NAME",
     "GITHUB_OUTPUT",
     "GITHUB_TOKEN",
-    "RIN_DEMO_MODE",
-    "RIN_DEMO_RESET_INTERVAL",
     "WORKER_CRONS",
     "WORKER_CUSTOM_DOMAINS",
     "WORKER_NAME",

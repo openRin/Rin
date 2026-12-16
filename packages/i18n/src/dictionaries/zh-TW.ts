@@ -116,8 +116,6 @@ export const zhTW: TranslationDictionary = {
     adminPassword: "管理員密碼（至少 8 位）",
     createSite: "完成初始化",
     creating: "初始化中...",
-    demoTitle: "演示模式",
-    demoDesc: "已自動填入演示帳號，站點資料每小時自動重置。",
   },
   admin: {
     dashboard: "概覽",
@@ -139,7 +137,6 @@ export const zhTW: TranslationDictionary = {
     comingSoon: "敬請期待",
     tokens: "API 權杖",
     publicSite: "造訪站點",
-    demoBadge: "演示模式 · 每小時重置",
   },
   common: {
     loading: "載入中...",
@@ -527,6 +524,7 @@ export const zhTW: TranslationDictionary = {
     mod_ai_summary: "AI 摘要",
     mod_importer: "內容匯入",
     communityBadge: "社群外掛",
+    lockedBadge: "強制啟用",
   },
   adminPlugins: {
     appTitle: "GitHub App 自動部署",

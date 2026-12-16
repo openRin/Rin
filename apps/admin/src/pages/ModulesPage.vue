@@ -17,7 +17,7 @@ import {
   RinRow,
   toast,
 } from "@openrin/ui";
-import { PowerOff } from "lucide-vue-next";
+import { Lock, PowerOff } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
 import AdminSkeleton from "../components/AdminSkeleton.vue";
 import PluginDeploySection from "../components/PluginDeploySection.vue";
@@ -115,6 +115,10 @@ function getModuleMenuItems(feature: FeatureManifest): RinDropdownMenuItem[] {
               <RinBadge v-if="feature.community" tone="accent">
                 {{ t("adminModules.communityBadge") }}
               </RinBadge>
+              <RinBadge v-if="feature.locked" tone="warning">
+                <Lock :size="12" />
+                {{ t("adminModules.lockedBadge") }}
+              </RinBadge>
             </RinRow>
             <span v-if="feature.community && feature.description" class="rin-text" data-size="xs" data-tone="muted" data-truncate="true">
               {{ feature.description }}
@@ -131,7 +135,7 @@ function getModuleMenuItems(feature: FeatureManifest): RinDropdownMenuItem[] {
             {{ t("common.enable") }}
           </RinButton>
           <RinDropdownMenu
-            v-else
+            v-else-if="!feature.locked"
             :items="getModuleMenuItems(feature)"
             :aria-label="t('common.moreActions')"
           />

@@ -245,16 +245,6 @@ async function main() {
     };
   }
 
-  if (process.env.RIN_DEMO_MODE === "true") {
-    distConfig.vars = {
-      ...(distConfig.vars ?? {}),
-      RIN_DEMO_MODE: "true",
-      ...(process.env.RIN_DEMO_RESET_INTERVAL?.trim()
-        ? { RIN_DEMO_RESET_INTERVAL: process.env.RIN_DEMO_RESET_INTERVAL.trim() }
-        : {}),
-    };
-  }
-
   const crons = (process.env.WORKER_CRONS ?? "")
     .split(",")
     .map((item) => item.trim())

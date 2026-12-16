@@ -1,44 +1,31 @@
 <script setup lang="ts">
-import {
-  RinBadge,
-  RinButton,
-  RinCard,
-  RinColumn,
-  RinInput,
-  RinLocaleMenu,
-  RinRow,
-} from "@openrin/ui";
-import { Info } from "lucide-vue-next";
-import { computed, onMounted, ref, watch } from "vue";
+import { RinButton, RinCard, RinColumn, RinInput, RinLocaleMenu } from "@openrin/ui";
+import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
+import { ADMIN_PLUGINS } from "../generated/plugins.ts";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
-import { ensureSetupStatus, sessionState, setSessionUser } from "../lib/session.ts";
+import { setSessionUser } from "../lib/session.ts";
 import { toastApiError } from "../lib/ui-utils.ts";
 
 const router = useRouter();
-const { t, localeMenuItems, setLocale } = useAdminI18n();
+const { locale, t, localeMenuItems, setLocale } = useAdminI18n();
 
 const username = ref("");
 const password = ref("");
 const submitting = ref(false);
-const demoInfo = computed(() => sessionState.demo);
+const loginNoticePlugins = computed(() =>
+  ADMIN_PLUGINS.filter((plugin) => Boolean(plugin.loginNotice)),
+);
 
-function applyDemoDefaults() {
-  const demo = sessionState.demo;
-  if (!demo?.enabled) return;
-  if (!username.value) username.value = demo.username;
-  if (!password.value) password.value = demo.password;
-}
-
-watch(demoInfo, () => applyDemoDefaults(), { immediate: true });
-
-onMounted(async () => {
-  if (sessionState.initialized === null || !sessionState.demo) {
-    await ensureSetupStatus(true).catch(() => {});
+function handlePluginPrefill(payload: { username?: string; password?: string }) {
+  if (!username.value && payload.username) {
+    username.value = payload.username;
   }
-  applyDemoDefaults();
-});
+  if (!password.value && payload.password) {
+    password.value = payload.password;
+  }
+}
 
 async function handleSubmit() {
   submitting.value = true;
@@ -67,19 +54,9 @@ async function handleSubmit() {
       <RinColumn :gap="6">
         <h1 class="rin-text" data-size="xl" data-weight="semibold">{{ t("auth.loginTitle") }}</h1>
 
-        <RinCard v-if="demoInfo?.enabled" variant="bordered" padding="sm">
-          <RinColumn :gap="2">
-            <RinRow :gap="2" align="center">
-              <Info :size="15" />
-              <RinBadge tone="accent">{{ t("auth.demoTitle") }}</RinBadge>
-            </RinRow>
-            <p class="rin-text" data-size="xs" data-tone="muted">{{ t("auth.demoDesc") }}</p>
-            <RinRow :gap="2" align="center" wrap>
-              <RinBadge tone="muted">{{ t("auth.username") }}: {{ demoInfo.username }}</RinBadge>
-              <RinBadge tone="muted">{{ t("auth.password") }}: {{ demoInfo.password }}</RinBadge>
-            </RinRow>
-          </RinColumn>
-        </RinCard>
+        <template v-for="plugin in loginNoticePlugins" :key="plugin.id">
+          <component :is="plugin.loginNotice" :locale="locale" @prefill="handlePluginPrefill" />
+        </template>
 
         <form @submit.prevent="handleSubmit">
           <RinColumn :gap="4">

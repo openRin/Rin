@@ -1,5 +1,6 @@
 import type {
   EntryType,
+  FeatureManifest,
   SiteBootstrapResponse,
   SupportedLocale,
   ThemeMetadata,
@@ -8,19 +9,31 @@ import {
   fetchEntryPageFast,
   fetchPublishedEntriesBatchFast,
   fetchSiteContextFast,
+  parseLockedModuleIds,
+  resolveModuleStates,
 } from "@openrin/core";
 import { normalizeLocaleTag } from "@openrin/i18n";
 import type { ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";
 import { Router } from "../router.ts";
 
-export function createPublicRoutes(themes: readonly ThemeMetadata[] = []) {
+export function createPublicRoutes(
+  themes: readonly ThemeMetadata[] = [],
+  moduleManifests: readonly FeatureManifest[] = [],
+) {
   const app = new Router<ServerEnv>();
   const themeSig = themes.map((t) => `${t.id}@${t.version}`).join(",");
+  const extraManifests = moduleManifests.filter((m) => m.community);
 
   app.get("/site", async (c) => {
-    const site = await fetchSiteContextFast(c.get("rawDb"));
-    const etag = `W/"site-e${site.cacheEpoch}-${site.initialized ? 1 : 0}-${themeSig}"`;
+    const rawSite = await fetchSiteContextFast(c.get("rawDb"));
+    const lockedIds = parseLockedModuleIds(c.env.RIN_FORCE_PLUGINS, moduleManifests);
+    const site = {
+      ...rawSite,
+      modules: resolveModuleStates(rawSite.modules, extraManifests, lockedIds),
+    };
+    const lockSig = [...lockedIds].sort().join(",");
+    const etag = `W/"site-e${site.cacheEpoch}-${site.initialized ? 1 : 0}-${themeSig}-${lockSig}"`;
     c.header("ETag", etag);
     if (c.req.header("If-None-Match") === etag) {
       return c.body(null, 304);

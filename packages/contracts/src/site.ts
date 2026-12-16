@@ -31,17 +31,9 @@ export interface SiteBootstrapResponse {
   themes: ThemeMetadata[];
 }
 
-export interface DemoModeInfo {
-  enabled: boolean;
-  username: string;
-  password: string;
-  resetInterval: string;
-}
-
 export interface SetupStatusResponse {
   initialized: boolean;
   embeddedAdminEnabled: boolean;
-  demo?: DemoModeInfo;
 }
 
 export interface HealthBindingsStatus {
@@ -70,7 +62,6 @@ export interface HealthResponse {
   initialized: boolean;
   version: string;
   embeddedAdminEnabled: boolean;
-  demoMode?: boolean;
   bindings: HealthBindingsStatus;
   bindingNames?: HealthBindingNames;
 }

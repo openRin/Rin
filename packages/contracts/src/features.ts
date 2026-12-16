@@ -27,6 +27,7 @@ export interface FeatureManifest {
   slots: readonly FeatureSlot[];
   navPath?: string;
   community?: boolean;
+  locked?: boolean;
   version?: string;
 }
 

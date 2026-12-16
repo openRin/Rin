@@ -1,4 +1,5 @@
 import type { PublicSiteConfig } from "@openrin/contracts/lite";
+import { parseLockedModuleIds } from "@openrin/core";
 import { loadTranslator } from "@openrin/i18n/async";
 import { normalizeLocaleTag, resolveLocaleFromPath } from "@openrin/i18n/routing";
 import {
@@ -7,12 +8,12 @@ import {
   resolveThemeSettings,
   type ThemeSiteViewModel,
 } from "@openrin/theme-sdk";
-import { COMMUNITY_MODULES, loadActiveTheme } from "../../rin.config.ts";
+import { COMMUNITY_MODULES, FORCED_MODULE_IDS, loadActiveTheme } from "../../rin.config.ts";
 
 export interface WorkerRenderEnv {
   DB: D1Database;
   RIN_DISABLE_EMBEDDED_ADMIN?: string;
-  RIN_DEMO_MODE?: string;
+  RIN_FORCE_PLUGINS?: string;
 }
 
 export function extractCandidatePath(pathname: string): string {
@@ -29,7 +30,7 @@ export function extractCandidatePath(pathname: string): string {
 export async function buildRenderContextFromSite(
   pathname: string,
   site: PublicSiteConfig,
-  workerEnv: Pick<WorkerRenderEnv, "RIN_DISABLE_EMBEDDED_ADMIN">,
+  workerEnv: Pick<WorkerRenderEnv, "RIN_DISABLE_EMBEDDED_ADMIN" | "RIN_FORCE_PLUGINS">,
 ) {
   const resolvedLocale = resolveLocaleFromPath(
     pathname,
@@ -48,6 +49,16 @@ export async function buildRenderContextFromSite(
     if (resolvedModules[mod.manifest.id] === undefined) {
       resolvedModules[mod.manifest.id] = mod.manifest.defaultEnabled;
     }
+  }
+  const lockedIds = parseLockedModuleIds(
+    workerEnv.RIN_FORCE_PLUGINS,
+    COMMUNITY_MODULES.map((mod) => mod.manifest),
+  );
+  for (const id of FORCED_MODULE_IDS) {
+    lockedIds.add(id);
+  }
+  for (const id of lockedIds) {
+    resolvedModules[id] = true;
   }
   const effectiveSite: PublicSiteConfig = { ...site, modules: resolvedModules };
   const extraNavItems = COMMUNITY_MODULES.filter(

@@ -8,6 +8,7 @@ export * from "./media-variants.ts";
 export * from "./modules.ts";
 export * from "./plugins.ts";
 export * from "./roles.ts";
+export * from "./router.ts";
 export * from "./settings.ts";
 export * from "./site.ts";
 export * from "./themes.ts";

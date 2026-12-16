@@ -147,9 +147,8 @@ export const EN_SERVER_ERRORS = {
   "plugins.dispatchBranchError":
     'Workflow "{{workflow}}" was not found on branch "{{branch}}" or lacks workflow_dispatch. Switch to the right branch in Change Target.',
 
-  "demo.actionDisabled": "This action is disabled in Demo Mode",
-  "demo.sensitiveSettingsDisabled":
-    "External integrations and secret settings cannot be modified in Demo Mode",
+  "settings.moduleLocked":
+    'Module "{{id}}" is locked by deployment configuration and cannot be disabled',
 } as const;
 
 export type ServerErrorKey = keyof typeof EN_SERVER_ERRORS;

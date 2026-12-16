@@ -146,6 +146,5 @@ export const ZH_CN_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "plugins.dispatchBranchError":
     '分支 "{{branch}}" 未找到工作流 "{{workflow}}" 或未启用 workflow_dispatch，请在「修改目标」中切换正确分支',
 
-  "demo.actionDisabled": "演示模式下已禁用此操作",
-  "demo.sensitiveSettingsDisabled": "演示模式下不支持修改外部集成与密钥配置",
+  "settings.moduleLocked": '模块 "{{id}}" 已由部署配置强制锁定，无法在运行时关闭',
 };

@@ -10,6 +10,7 @@ import {
 } from "@openrin/contracts";
 import {
   parseCacheEpochFromBatchResult,
+  parseLockedModuleIds,
   parseSiteSettingsRows,
   prepareCacheEpochBumpStatement,
   resolveModuleStates,
@@ -20,7 +21,6 @@ import {
 import { renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
 import { resolveThemeSettings } from "@openrin/theme-sdk";
 import { resolveR2Bucket, resolveWorkersAi } from "../cf-bindings.ts";
-import { assertSafeDemoSettingsPatch } from "../demo/guard.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
 import { requirePermission } from "../middleware/auth.ts";
@@ -146,6 +146,10 @@ export function createAdminSettingsRoutes(
     const resolvedThemeSettings = activeTheme
       ? resolveThemeSettings(activeTheme.settingsSchema, site.themeSettings)
       : site.themeSettings;
+    const lockedIds = parseLockedModuleIds(c.env.RIN_FORCE_PLUGINS, moduleManifests);
+    const effectiveManifests = moduleManifests.map((m) =>
+      lockedIds.has(m.id) ? { ...m, locked: true } : m,
+    );
 
     const payload: AdminSettingsResponse = {
       siteName: site.siteName,
@@ -158,8 +162,8 @@ export function createAdminSettingsRoutes(
       activeThemeId: site.activeThemeId,
       themeSettings: resolvedThemeSettings,
       themes: [...themes],
-      modules: resolveModuleStates(site.modules, extraManifests),
-      moduleManifests: [...moduleManifests],
+      modules: resolveModuleStates(site.modules, extraManifests, lockedIds),
+      moduleManifests: effectiveManifests,
       corsOrigins,
       oauth: {
         github: {
@@ -216,7 +220,6 @@ export function createAdminSettingsRoutes(
       const rawDb = c.get("rawDb");
       const timing = c.get("timing");
       const input = c.req.valid<InferOutput<typeof UpdateSiteSettingsSchema>>("json");
-      assertSafeDemoSettingsPatch(c.env, input);
 
       const updates: SiteSettingBatchEntry[] = [];
       const preserveSecretUpdates: Array<{
@@ -434,17 +437,27 @@ export function createAdminSettingsRoutes(
       const timing = c.get("timing");
       const input = c.req.valid<InferOutput<typeof UpdateModulesSchema>>("json");
 
-      for (const id of Object.keys(input.modules)) {
+      const lockedIds = parseLockedModuleIds(c.env.RIN_FORCE_PLUGINS, moduleManifests);
+      for (const [id, enabled] of Object.entries(input.modules)) {
         if (!knownModuleIds.has(id)) {
           throw new AppError("BAD_REQUEST", 400, "settings.unknownModule", {
+            params: { id },
+          });
+        }
+        if (!enabled && lockedIds.has(id)) {
+          throw new AppError("FORBIDDEN", 403, "settings.moduleLocked", {
             params: { id },
           });
         }
       }
 
       const nowIso = new Date().toISOString();
-      const defaultMerged = resolveModuleStates(input.modules, extraManifests);
-      const patchJson = JSON.stringify(input.modules);
+      const forcedPatch: Record<string, boolean> = { ...input.modules };
+      for (const id of lockedIds) {
+        forcedPatch[id] = true;
+      }
+      const defaultMerged = resolveModuleStates(forcedPatch, extraManifests, lockedIds);
+      const patchJson = JSON.stringify(forcedPatch);
       const batchResults = await timing.time("modules_write", () =>
         rawDb.batch([
           rawDb
@@ -461,6 +474,7 @@ export function createAdminSettingsRoutes(
       const merged = resolveModuleStates(
         safeJsonParse<Record<string, boolean>>(rawValue, defaultMerged),
         extraManifests,
+        lockedIds,
       );
       const cacheEpoch = parseCacheEpochFromBatchResult(batchResults[1]);
       invalidateFeatureStatesCache(c.env.DB);

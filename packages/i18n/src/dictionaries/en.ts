@@ -117,8 +117,6 @@ export const en: TranslationDictionary = {
     adminPassword: "Admin password (8+ chars)",
     createSite: "Complete setup",
     creating: "Initializing...",
-    demoTitle: "Demo Mode",
-    demoDesc: "Pre-filled demo credentials. Data resets automatically every hour.",
   },
   admin: {
     dashboard: "Dashboard",
@@ -140,7 +138,6 @@ export const en: TranslationDictionary = {
     comingSoon: "Coming soon",
     tokens: "API Tokens",
     publicSite: "View Site",
-    demoBadge: "Demo · Hourly reset",
   },
   common: {
     loading: "Loading...",
@@ -531,6 +528,7 @@ export const en: TranslationDictionary = {
     mod_ai_summary: "AI Summary",
     mod_importer: "Importer",
     communityBadge: "Community",
+    lockedBadge: "Locked",
   },
   adminPlugins: {
     appTitle: "GitHub App Auto-Deploy",

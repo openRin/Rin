@@ -1,6 +1,6 @@
 {
   "name": "@openrin/server",
-  "version": "1.0.1-alpha2",
+  "version": "1.0.1-alpha3",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
@@ -8,8 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./analytics": "./src/routes/analytics-public.ts",
-    "./bindings": "./src/cf-bindings.ts",
-    "./demo": "./src/demo/seed.ts"
+    "./bindings": "./src/cf-bindings.ts"
   },
   "scripts": {
     "check": "tsc --noEmit",
