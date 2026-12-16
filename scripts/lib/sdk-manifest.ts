@@ -1,4 +1,11 @@
-export const SDK_PACKAGE_DIRS = ["contracts", "i18n", "theme-sdk", "ui"] as const;
+export const SDK_PACKAGE_DIRS = [
+  "contracts",
+  "i18n",
+  "markdown",
+  "theme-sdk",
+  "ui",
+  "ssg",
+] as const;
 export type SdkPackageDir = (typeof SDK_PACKAGE_DIRS)[number];
 
 export type PublishExportTarget = string | { types: string; default: string };

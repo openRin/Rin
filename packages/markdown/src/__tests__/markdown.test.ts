@@ -285,4 +285,25 @@ describe("@openrin/markdown", () => {
     expect(compiled.renderedHtml).toContain("Line one<br>Line two");
     expect(compiled.plainText).toBe("Line one Line two");
   });
+
+  test("highlights env, powershell, and markdown fenced blocks", () => {
+    const envHtml = renderMarkdownEdgeFallback("```env\nAPI_KEY=secret\n```").renderedHtml;
+    expect(envHtml).toContain('data-language="env"');
+    expect(envHtml).toContain("rin-tok-attr");
+
+    const psHtml = renderMarkdownEdgeFallback(
+      "```powershell\n# comment\necho $HOME\n```",
+    ).renderedHtml;
+    expect(psHtml).toContain('data-language="powershell"');
+    expect(psHtml).toContain("rin-tok-comment");
+    expect(psHtml).toContain("rin-tok-type");
+
+    const mdHtml = renderMarkdownEdgeFallback(
+      "```markdown\n# Title\n`code` [link](https://rin.org)\n```",
+    ).renderedHtml;
+    expect(mdHtml).toContain('data-language="markdown"');
+    expect(mdHtml).toContain("rin-tok-keyword");
+    expect(mdHtml).toContain("rin-tok-string");
+    expect(mdHtml).toContain("rin-tok-fn");
+  });
 });

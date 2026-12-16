@@ -107,6 +107,11 @@ async function buildAllSdks() {
       await buildUiPackage(pkgDir);
     } else {
       runOrThrow(["bun", "x", "tsc", "-p", "tsconfig.build.json"], pkgDir);
+      if (dir === "ssg") {
+        cpSync(resolve(pkgDir, "src/docs/styles"), resolve(distDir, "docs/styles"), {
+          recursive: true,
+        });
+      }
     }
 
     const sourcePkg = readSourcePkg(dir);
@@ -143,7 +148,7 @@ function packAllSdks(outDir: string): Record<SdkPackageDir, string> {
 
 function linkExternalDeps(consumerNodeModules: string) {
   const rootNodeModules = resolve(WORKSPACE_ROOT, "node_modules");
-  for (const dep of ["lucide", "lucide-vue-next", "vue"]) {
+  for (const dep of ["lucide", "lucide-vue-next", "vue", "marked", "less", "@types"]) {
     const src = resolve(rootNodeModules, dep);
     const dest = resolve(consumerNodeModules, dep);
     if (existsSync(src) && !existsSync(dest)) {
@@ -201,6 +206,7 @@ async function verifyAllSdks() {
             noEmit: true,
             jsx: "react-jsx",
             jsxImportSource: "@openrin/theme-sdk",
+            types: ["node"],
           },
           include: ["check.tsx"],
         },
@@ -211,11 +217,18 @@ async function verifyAllSdks() {
 
     writeFileSync(
       join(consumerDir, "check.tsx"),
-      `import type { ThemeMetadata } from "@openrin/contracts/lite";
+      `import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { ThemeMetadata } from "@openrin/contracts/lite";
 import { Router } from "@openrin/contracts/router";
 import { v, type RinFeatureModulePlugin } from "@openrin/contracts";
 import { createTranslator } from "@openrin/i18n";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
+import { renderMarkdownEdgeFallback } from "@openrin/markdown";
+import { renderMarkdownBrowser } from "@openrin/markdown/browser";
+import { buildStaticSite } from "@openrin/ssg";
+import { createDocsSite } from "@openrin/ssg/docs";
 import { Column, defineTheme, renderHtmlDocument, Text } from "@openrin/theme-sdk";
 import { RinButton, type RinDropdownMenuItem } from "@openrin/ui";
 import { copyToClipboard } from "@openrin/ui/clipboard";
@@ -276,6 +289,53 @@ const _uiRefs: [typeof RinButton, RinDropdownMenuItem["id"], typeof copyToClipbo
   copyToClipboard,
 ];
 void _uiRefs;
+
+const mdEdge = renderMarkdownEdgeFallback("# Hello\\n\\n\`\`\`ts\\nconst a = 1;\\n\`\`\`");
+if (!mdEdge.renderedHtml.includes("rin-code")) throw new Error("Markdown edge failed");
+const mdBrowser = await renderMarkdownBrowser("# Hello");
+if (!mdBrowser.renderedHtml.includes("Hello")) throw new Error("Markdown browser failed");
+
+const ssgRoot = mkdtempSync(join(tmpdir(), "rin-sdk-ssg-"));
+try {
+  mkdirSync(join(ssgRoot, "docs/zh"), { recursive: true });
+  writeFileSync(join(ssgRoot, "docs/zh/guide.md"), "# Guide\\n\\nHello SSG");
+  const docsSite = createDocsSite({
+    title: "Rin Verify",
+    outDir: join(ssgRoot, "out"),
+    base: "/docs/",
+    defaultVersion: "v1",
+    defaultLocale: "zh",
+    versions: [
+      {
+        id: "v1",
+        label: "v1",
+        rootDir: join(ssgRoot, "docs"),
+        landing: true,
+        locales: [
+          {
+            id: "zh",
+            label: "中文",
+            dir: "zh",
+            landing: {
+              title: "Rin",
+              tagline: "Test",
+              actions: [{ text: "Start", link: "/guide" }],
+              features: [{ title: "Edge", description: "Fast" }],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  const report = await buildStaticSite(docsSite);
+  if (report.pageCount < 2) throw new Error("SSG pageCount too low");
+  if (!existsSync(join(ssgRoot, "out/index.html"))) throw new Error("SSG missing index.html");
+  if (!existsSync(join(ssgRoot, "out", report.styles[0]!.path))) throw new Error("SSG missing CSS");
+  const htmlOut = readFileSync(join(ssgRoot, "out/index.html"), "utf8");
+  if (!htmlOut.includes("/docs/assets/style.")) throw new Error("SSG base path failed");
+} finally {
+  rmSync(ssgRoot, { recursive: true, force: true });
+}
 console.log("Verified @openrin/* packed SDKs (types + runtime)");
 `,
     );

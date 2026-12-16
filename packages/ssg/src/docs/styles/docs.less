@@ -1,0 +1,21 @@
+@import "@openrin/ui/styles/reset.less";
+@import "@openrin/ui/styles/tokens.less";
+@import "@openrin/ui/styles/primitives.less";
+@import "./header.less";
+@import "./landing.less";
+@import "./doc-layout.less";
+
+:root {
+  --rin-header-height: 60px;
+  --rin-sidebar-width: 260px;
+  --rin-toc-width: 220px;
+  --header-scroll-offset: 5rem;
+}
+
+.rin-docs-body {
+  min-height: 100vh;
+  background: var(--rin-bg);
+  color: var(--rin-text);
+  line-height: 1.6;
+  overflow-x: clip;
+}

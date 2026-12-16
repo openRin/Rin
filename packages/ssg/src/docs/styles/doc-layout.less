@@ -1,0 +1,219 @@
+.rin-docs-shell {
+  max-width: 1400px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: var(--rin-sidebar-width) minmax(0, 1fr);
+}
+
+.rin-docs-sidebar {
+  position: sticky;
+  top: var(--rin-header-height);
+  height: calc(100vh - var(--rin-header-height));
+  overflow-y: auto;
+  padding: 1.5rem 1rem 2rem 1.25rem;
+  border-right: 1px solid var(--rin-border);
+  background: var(--rin-bg);
+}
+
+.rin-sidebar-group-title {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--rin-text-muted);
+  padding: 0 0.625rem 0.45rem;
+}
+
+.rin-sidebar-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rin-sidebar-link {
+  display: block;
+  padding: 0.4rem 0.625rem;
+  border-radius: var(--rin-radius-sm);
+  font-size: 0.875rem;
+  color: var(--rin-text-muted);
+  text-decoration: none;
+  transition: color var(--rin-motion-fast), background var(--rin-motion-fast);
+
+  &:hover {
+    color: var(--rin-text);
+    background: var(--rin-surface-muted);
+  }
+  &.is-active {
+    color: var(--rin-text);
+    font-weight: 600;
+    background: var(--rin-surface);
+    box-shadow: var(--rin-shadow-sm);
+  }
+}
+
+.rin-docs-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--rin-toc-width);
+  gap: 2rem;
+  padding: 2rem 1.5rem 4rem 2.5rem;
+}
+
+.rin-docs-content {
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+  min-width: 0;
+}
+
+.rin-legacy-banner {
+  margin-bottom: 1.5rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--rin-radius-md);
+  border: 1px solid color-mix(in srgb, var(--rin-warning) 45%, var(--rin-border));
+  background: color-mix(in srgb, var(--rin-warning) 10%, var(--rin-surface));
+  color: var(--rin-text);
+
+  .lucide {
+    color: var(--rin-warning);
+    flex-shrink: 0;
+  }
+}
+
+.rin-legacy-link {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--rin-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.rin-pager {
+  margin-top: 3rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--rin-border);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.rin-pager-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.875rem 1rem;
+  border-radius: var(--rin-radius-md);
+  border: 1px solid var(--rin-border);
+  background: var(--rin-surface);
+  text-decoration: none;
+  color: var(--rin-text);
+  transition: border-color var(--rin-motion-fast);
+
+  &:hover {
+    border-color: var(--rin-text-muted);
+  }
+}
+
+.rin-pager-next {
+  text-align: right;
+  align-items: flex-end;
+}
+
+.rin-pager-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  color: var(--rin-text-muted);
+}
+
+.rin-pager-title {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.rin-docs-article-footer {
+  margin-top: 2.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--rin-border);
+}
+
+.rin-toc-sticky {
+  position: sticky;
+  top: calc(var(--rin-header-height) + 1.5rem);
+  max-height: calc(100vh - var(--rin-header-height) - 3rem);
+  overflow-y: auto;
+}
+
+.rin-toc-title {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--rin-text-muted);
+  margin-bottom: 0.625rem;
+}
+
+.rin-toc-list {
+  list-style: none;
+  border-left: 1px solid var(--rin-border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.rin-toc-item.is-sub .rin-toc-link {
+  padding-left: 1.375rem;
+}
+
+.rin-toc-link {
+  display: block;
+  padding: 0.2rem 0 0.2rem 0.75rem;
+  font-size: 0.8125rem;
+  color: var(--rin-text-muted);
+  text-decoration: none;
+  border-left: 2px solid transparent;
+  margin-left: -1px;
+
+  &:hover,
+  &.is-active {
+    color: var(--rin-text);
+    border-left-color: var(--rin-accent);
+  }
+}
+
+.rin-mobile-only { display: none; }
+.rin-sidebar-backdrop { display: none; }
+
+@media (max-width: 1120px) {
+  .rin-docs-main { grid-template-columns: minmax(0, 1fr); padding: 1.75rem 1.5rem 3rem; }
+  .rin-docs-toc { display: none; }
+}
+
+@media (max-width: 860px) {
+  .rin-mobile-only { display: inline-flex; }
+  .rin-docs-nav { display: none; }
+  .rin-docs-shell { grid-template-columns: minmax(0, 1fr); }
+  .rin-docs-sidebar {
+    position: fixed;
+    left: 0;
+    top: var(--rin-header-height);
+    width: min(82vw, 300px);
+    z-index: 45;
+    transform: translateX(-100%);
+    transition: transform var(--rin-motion-fast);
+    &[data-open="true"] { transform: translateX(0); }
+  }
+  .rin-sidebar-backdrop {
+    display: none;
+    position: fixed;
+    inset: var(--rin-header-height) 0 0 0;
+    background: rgb(0 0 0 / 0.4);
+    z-index: 42;
+    &[data-open="true"] { display: block; }
+  }
+}
+
+@media (max-width: 600px) {
+  .rin-search-label, .rin-kbd, .rin-hide-xs { display: none; }
+  .rin-pager { grid-template-columns: 1fr; }
+}

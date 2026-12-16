@@ -1,7 +1,27 @@
 {
   "name": "@openrin/markdown",
-  "version": "1.0.0",
+  "version": "1.0.1-alpha1",
+  "description": "Edge-safe and browser-extensible Markdown compiler, sanitizer, TOC extractor, and zero-dependency syntax highlighter for Rin.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/openRin/Rin.git",
+    "directory": "packages/markdown"
+  },
+  "homepage": "https://github.com/openRin/Rin#readme",
+  "bugs": {
+    "url": "https://github.com/openRin/Rin/issues"
+  },
+  "keywords": [
+    "rin",
+    "openrin",
+    "markdown",
+    "sanitize",
+    "highlight",
+    "cloudflare-workers"
+  ],
   "private": true,
+  "sideEffects": false,
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",

@@ -235,6 +235,17 @@ function highlightGeneral(code: string, lang: string): string {
   });
 }
 
+function highlightMarkdown(code: string): string {
+  const re = /^(#{1,6}\s+[^\n]*)|`[^`\n]+`|\[[^\]]+\]\([^)]+\)|^(?:[-*+]\s+|\d+\.\s+)/gm;
+  return tokenizeByPattern(code, re, (m) => {
+    const tok = m[0];
+    if (tok.startsWith("#")) return "keyword";
+    if (tok.startsWith("`")) return "string";
+    if (tok.startsWith("[")) return "fn";
+    return "attr";
+  });
+}
+
 /**
  * Zero-dependency edge-safe syntax highlighter producing `.rin-code` blocks
  * with `.rin-tok-*` spans that pass `sanitizeRenderedHtml`.
@@ -247,6 +258,8 @@ export function highlightCodeEdge(code: string, rawLang = ""): string {
     body = escapeCodeHtml(code);
   } else if (lang === "diff" || lang === "patch") {
     body = highlightDiff(code);
+  } else if (lang === "markdown" || lang === "md") {
+    body = highlightMarkdown(code);
   } else if (
     lang === "html" ||
     lang === "xml" ||
@@ -263,7 +276,9 @@ export function highlightCodeEdge(code: string, rawLang = ""): string {
     lang === "yaml" ||
     lang === "yml" ||
     lang === "toml" ||
-    lang === "ini"
+    lang === "ini" ||
+    lang === "env" ||
+    lang === "dotenv"
   ) {
     body = highlightData(code);
   } else if (
@@ -271,7 +286,10 @@ export function highlightCodeEdge(code: string, rawLang = ""): string {
     lang === "sh" ||
     lang === "shell" ||
     lang === "shellscript" ||
-    lang === "zsh"
+    lang === "zsh" ||
+    lang === "powershell" ||
+    lang === "ps1" ||
+    lang === "pwsh"
   ) {
     body = highlightShell(code);
   } else {
