@@ -1,23 +1,18 @@
-# Installing & Managing Plugins (`RIN_PLUGINS`)
+# Community Plugins & Themes
 
-Community themes and plugins are **bundled statically during `bun run build`**, keeping cold starts fast and runtime dependencies at zero. Manage them visually in Admin or via `RIN_PLUGINS`.
-
-> [!NOTE]
-> When `RIN_PLUGINS` is empty, Rin emits deterministic empty stubs with zero network calls.
-
----
+Rin bundles plugins and themes at build time during `bun run build`, so there is no runtime downloading. When no community plugins are configured, Rin makes no extra network requests and adds no extra bundle size.
 
 ## Installing Plugins
 
-### Option 1: One-Click in Admin (GitHub App)
+### Via Admin (GitHub App)
 
-1. Open **Admin → Modules**, click **Create GitHub App**, and install it on your Rin repo.
-2. Add a plugin spec (for example `openRin/theme-shiue#main`).
-3. Click **Deploy Now** to sync `RIN_PLUGINS` and trigger a fresh GitHub Actions build.
+1. Open **Admin → Modules**, click **Create GitHub App**, and install it on your Rin repository.
+2. Add a plugin or theme repository such as `openRin/theme-shiue#main`.
+3. Click **Deploy**, and Admin will update the repository variable and trigger a GitHub Actions build.
 
-### Option 2: Set `RIN_PLUGINS` Manually
+### Manually via `RIN_PLUGINS`
 
-Separate entries with newlines, commas, or spaces (`#` starts a comment):
+You can also set `RIN_PLUGINS` in your build environment using newlines, commas, or spaces as separators (`#` starts a comment):
 
 ```env
 RIN_PLUGINS="
@@ -27,34 +22,29 @@ RIN_PLUGINS="
 "
 ```
 
-Point directly to a local directory during development:
+If a plugin lives in a private repository, provide `GITHUB_TOKEN` in the build environment. For local development, point directly to a local directory:
 
 ```bash
 RIN_PLUGINS="local:./my-plugin" bun run build
 ```
 
-> [!TIP]
-> Provide `GITHUB_TOKEN` in your build environment if you install from private GitHub repositories.
-
----
-
 ## Building Your Own Plugin or Theme
 
-Rin plugins run on `@openrin/plugin-kernel` and `@openrin/edge-core` with split entrypoints (`server`, `ssr`, `admin`), dependency injection, and clean Purge support:
+If you want to build a plugin or theme yourself, check out the developer guides:
 
-- [Architecture & Manifest (`rin-plugin.json`)](../plugins/overview.md) — Manifest schema, split entries, and lifecycle cleanup
-- [Theme Development](../plugins/theme-development.md) — `defineTheme`, shared `Layout`, and styling
-- [Feature Plugin Development](../plugins/module-development.md) — `defineServerPlugin`, `defineSsrPlugin`, MCP tools, and D1 migrations
-- [Admin Extensions](../plugins/admin-extensions.md) — Declarative CRUD resources & custom Vue slots
-- [Testing & Publishing](../plugins/testing-and-publishing.md) — `local:` debugging and release checklist
+- [Plugin Architecture & Manifest (`rin-plugin.json`)](../plugins/overview.md): Manifest fields, entrypoints, disabling, and purging.
+- [Theme Development Guide](../plugins/theme-development.md): Directory layout, required pages, slots, and styling.
+- [Feature Plugin Development](../plugins/module-development.md): Server routes, KV storage, MCP tools, and D1 migrations.
+- [Admin Console Extensions](../plugins/admin-extensions.md): Declarative CRUD resources and custom Vue extensions.
+- [Local Dev, Testing & Publishing](../plugins/testing-and-publishing.md): Developing with `local:` and writing unit tests.
 
-### Minimal Starter
+### Minimal Plugin Example
 
 ```bash
 bun add -D @openrin/plugin-kernel @openrin/contracts @openrin/theme-sdk
 ```
 
-**1. `rin-plugin.json`**
+`rin-plugin.json`:
 
 ```json
 {
@@ -63,11 +53,13 @@ bun add -D @openrin/plugin-kernel @openrin/contracts @openrin/theme-sdk
   "kind": "plugin",
   "name": "Hello Plugin",
   "version": "1.0.0",
-  "server": "./src/server.ts"
+  "entries": {
+    "server": "./src/server.ts"
+  }
 }
 ```
 
-**2. `src/server.ts`**
+`src/server.ts`:
 
 ```ts
 import { Router } from "@openrin/contracts/router";

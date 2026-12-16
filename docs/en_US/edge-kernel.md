@@ -1,49 +1,22 @@
-# Edge Core Micro-Kernel (`@openrin/edge-core`)
+# Edge Core (`@openrin/edge-core`)
 
-`@openrin/edge-core` is Rin's zero-business-logic Cloudflare runtime layer. It handles infrastructure only—no blog, entry, media, auth, or JSX concepts live here.
+`@openrin/edge-core` is Rin's underlying runtime layer. It handles Cloudflare platform primitives and contains no blog-specific logic.
 
-Rin's foundation plugins (`auth`, `entries`, `media`, `renderer-jsx`) and all 10 feature plugins run on top of it, and you can also use it to build standalone Workers like guestbooks or status pages.
+Rin's built-in plugins (auth, entries, media, the JSX renderer, and all feature plugins) run on top of it. You can also use it on its own to build small edge apps such as a guestbook, status page, or docs site.
 
----
+## What It Provides
 
-## 5 Core Drivers (`@openrin/edge-core/drivers`)
+`@openrin/edge-core` wraps common Cloudflare capabilities behind a clean plugin-friendly API:
 
-| Driver | Responsibility | Free-Tier Fallback |
-| :--- | :--- | :--- |
-| **`EdgeD1Driver`** | Read Replication bookmarks, `plugin_kv`, `plugin_tables` ownership, equal `purgePlugin` | D1 required (Free Tier supported) |
-| **`EdgeBlobDriver`** | Unified R2 object read/write | Sets `available = false` when unbound |
-| **`EdgeTasksDriver`** | Queues & Cron jobs; auto-`ack()`s stale tasks from disabled plugins | Degrades cleanly to `waitUntil` |
-| **`EdgeAssetsDriver`** | `env.ASSETS` wrapper with `immutable` / `no-cache` headers | Returns `404` when unbound |
-| **`StaticEngineService`** | Default static caching, tag invalidation, optional R2 mirror | Uses global `epoch` invalidation without R2 |
+- Database and isolated plugin storage (`@openrin/edge-core/drivers`): D1 queries with read-after-write bookmarks, per-plugin KV storage, and table ownership tracking so purging a plugin cleans up its tables, KV keys, and migration history.
+- Object storage and background tasks: Unified wrappers for R2 and async tasks. If R2 is not bound, storage calls safely report unavailable; if Queues are not bound, tasks fall back to `waitUntil`.
+- Static page caching (`@openrin/edge-core/static`): Caches rendered pages at the edge and invalidates them by tag when data changes, optionally syncing rendered pages to an R2 bucket.
+- Live page fragments (`@openrin/edge-core/live`): Lets static HTML include `<cf-live>` tags that refresh small dynamic regions (on load, visibility, idle, or interaction) or hydrate an interactive script on demand.
+- Declarative admin resources (`@openrin/edge-core/resources`): Calling `resources.register(pluginId, spec)` on the server automatically exposes `/api/v1/admin/resources/*` endpoints and generates the matching list, filter, and form UI in the Admin console.
 
-> [!NOTE]
-> The kernel owns only 7 generic tables: `site_settings`, `d1_migrations`, `plugin_kv`, `plugin_tables`, `static_pages`, `static_tag_index`, and `static_revalidation_queue`.
+## Standalone Example
 
----
-
-## Static Engine + Dual-Mode `<cf-live>`
-
-- **Static Engine (`@openrin/edge-core/static`)**
-  - **0-SQL Reads**: PoP cache hits return immediately without touching D1.
-  - **Storm-Proof Writes**: Coalesces repeated invalidations per path, skips R2 writes if the content ETag didn't change, and escalates to a global `epoch` bump when >200 paths are affected.
-- **Dual-Mode `<cf-live>` (`@openrin/edge-core/live`)**
-  - Powered by a ~1KB script at `/_live/boot.js` with `load`, `visible`, `idle`, and `interaction` triggers.
-  - **Mode A (Zero Client JS)**: 16ms micro-batched requests to `/_live/batch` or cacheable `/_live/f`, with mandatory HTML sanitization.
-  - **Mode B (Client Islands)**: Lazy-loads ES modules (`island="<plugin>/<entry>"`) only when triggered; call `window.__cfLive.refresh(name)` to refresh Mode A fragments.
-
----
-
-## Declarative Admin: `resources.register`
-
-Skip writing repetitive Vue tables and CRUD endpoints—call `resources.register(pluginId, spec)` on the server:
-
-- Exposes `/api/v1/admin/resources/*` (list, search, filter, sort, create, update, delete, and batch actions).
-- Admin SPA renders `/resources/:pluginId/:resourceId` automatically via `ResourcePage.vue` and cleans up sidebar items on disable.
-- Enforces `isTableOwnedBy(pluginId, table)`, sensitive-table denylists, column allowlists, and `?` parameter binding.
-
----
-
-## 30-Line Standalone App (Non-Blog Example)
+Here is a minimal guestbook app built directly with `@openrin/edge-core` and `@openrin/plugin-kernel`:
 
 ```ts
 import { definePlugin } from "@openrin/plugin-kernel";

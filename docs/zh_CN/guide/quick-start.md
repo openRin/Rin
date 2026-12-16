@@ -1,19 +1,18 @@
 # 快速开始
 
-几分钟即可将 Rin 部署到 **Cloudflare Workers + D1 免费版**——无需自备服务器、无需任何必填环境变量，也不依赖付费绑定。
+Rin 可以直接运行在 Cloudflare Workers 和 D1 免费版上，不需要自备服务器，也不要求配置付费服务或额外环境变量。
 
-## 1. 部署到 Cloudflare
+## 部署到 Cloudflare
 
-Rin 提供两种标准部署方式（详情与参数说明见 [部署指南](./deploy.md)）：
+有三种常见方式，完整步骤见 [部署指南](./deploy.md)：
 
-- **Fork + GitHub Actions（推荐）**：Fork [openRin/Rin](https://github.com/openRin/Rin)（包含 `next` 分支），先用最小权限 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID` 零变量上线；绑定域名后只需追加 `SITE_DOMAIN` 即可开启 0-Worker **R2 写穿透镜像**。
-- **Cloudflare Workers 连接 GitHub**：在 Cloudflare Dashboard 导入仓库（Production branch 设为 `next`，Build command `bun run build`，Deploy command `bun run deploy`），先绑定 `DB` 上线；后续按需绑定 `SITE_BUCKET` + `SITE_DOMAIN` 升级至 R2 镜像。
+- Fork + GitHub Actions（推荐）：Fork [openRin/Rin](https://github.com/openRin/Rin)（记得包含 `next` 分支），填入 `CLOUDFLARE_API_TOKEN` 和 `CLOUDFLARE_ACCOUNT_ID` 就能直接上线。如果你有自己的域名，后续再加一个 `SITE_DOMAIN` 变量就能开启 R2 镜像。
+- Cloudflare Workers 连接 GitHub：在 Cloudflare Dashboard 导入仓库（分支选 `next`，构建命令填 `bun run build`，部署命令填 `bun run deploy`），绑定一个变量名为 `DB` 的 D1 数据库即可。
+- 本地 CLI：运行 `bun x wrangler login` 后执行 `bun run deploy`。
 
----
+## 本地开发
 
-## 2. 本地开发
-
-环境要求：[Bun](https://bun.sh/)（`>= 1.3`）。
+本地需要安装 [Bun](https://bun.sh/)（1.3 或更高版本）。
 
 ```bash
 git clone -b next https://github.com/openRin/Rin.git
@@ -23,16 +22,15 @@ bun run db:migrate:local
 bun run dev
 ```
 
-- **公开博客**：访问 `http://localhost:4321`
-- **管理后台**：
-  - **嵌入式模式**：先构建并组装一次后台资源（`bun run build:admin && bun run assemble:embedded-admin`），然后访问 `http://localhost:4321/admin/setup`。
-  - **热更新模式**：在第二个终端并行运行 `bun run dev:admin`。
+启动后可以访问：
 
----
+- 公开博客：`http://localhost:4321`
+- 管理后台（嵌入式）：先执行一次 `bun run build:admin && bun run assemble:embedded-admin`，然后访问 `http://localhost:4321/admin/setup`。
+- 管理后台（热更新）：在另一个终端运行 `bun run dev:admin`。
 
-## 3. 接下来
+## 接下来
 
-- **R2 写穿透镜像**：前往 [R2 写穿透镜像](../r2-mirror.md) 了解如何将读流量 Worker 请求降至 0 以及双桶隔离原理。
-- **部署与动态绑定**：前往 [部署指南](./deploy.md) 了解如何免重建挂载 R2、Workers AI、KV、Queues、Images、Rate Limiter、Analytics Engine 或 S3，以及从 Rin v0 迁移。
-- **主题与插件**：前往 [社区插件与主题指南](./plugins.md) 了解如何通过后台或 `RIN_PLUGINS` 安装 `openRin/theme-shiue` 等插件。
-- **API 与 AI 客户端**：前往 [API 令牌与 MCP 服务](./api-and-mcp.md) 创建访问令牌（`rin_pat_*`）并通过 `/api/mcp` 接入 Claude Code / Cursor。
+- 绑定域名并减少 Worker 请求：查看 [R2 写穿透镜像](../r2-mirror.md)。
+- 了解可选绑定、媒体存储或从 Rin v0 迁移：查看 [部署指南](./deploy.md)。
+- 安装主题或社区插件：查看 [社区插件与主题](./plugins.md)。
+- 通过脚本或 AI 客户端管理内容：查看 [API 令牌与 MCP 服务](./api-and-mcp.md)。

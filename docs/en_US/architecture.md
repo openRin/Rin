@@ -1,42 +1,29 @@
 # Architecture
 
-Rin runs on **Cloudflare Workers + D1** with three simple rules: **serve static assets for free, keep the core kernel tiny, and build features as equal plugins.**
+Rin runs on Cloudflare Workers and D1. A small runtime layer handles Cloudflare primitives, while posts, comments, search, media, and themes are all mounted as plugins on top of it.
 
----
+## Repository Layout
 
-## Workspace Map
+The workspace is organized into four layers:
 
-| Layer | Packages / Apps | Responsibility |
-| :--- | :--- | :--- |
-| **Foundations** | `contracts`, `i18n`, `markdown`, `db`, `ui` | DTOs & validator, 4-locale dictionaries, Markdown render/sanitize, D1 SQL helpers, Vue 3 UI primitives |
-| **Micro-Kernel** | `plugin-kernel`, `edge-core` | Plugin lifecycle & DI; D1, R2, Queue, Static Engine, `<cf-live>`, declarative resources |
-| **Blog Domain** | `core`, `theme-sdk`, `theme-classic`, `server` | RBAC & Fast Reader, Sync Micro-JSX, Classic theme, `auth`/`entries`/`media` + 10 feature plugins |
-| **Apps** | `apps/web`, `apps/admin` | Worker edge gateway + SSR + zero-Vue TS islands; Vue 3 Admin SPA (served at `/admin/`) |
-| **Tooling** | `scripts/` | Build-time plugin sync, `bun run deploy`, R2 mirror sync, `@openrin/*` SDK publisher |
+- Foundation packages: `@openrin/contracts`, `@openrin/i18n`, `@openrin/markdown`, `@openrin/db`, and `@openrin/ui` provide validation schemas, translations, Markdown rendering and sanitization, database helpers, and Vue 3 UI components.
+- Plugin and edge layer: `@openrin/plugin-kernel` manages plugin lifecycles and dependency injection, and `@openrin/edge-core` wraps Cloudflare D1, R2, background tasks, page caching, and live fragments.
+- Blog domain and themes: `@openrin/core` and `@openrin/server` implement the blog services and built-in plugins; `@openrin/theme-sdk` and `@openrin/theme-classic` handle server rendering and the default theme.
+- Applications: `apps/web` is the Cloudflare Worker entrypoint and lightweight frontend scripts; `apps/admin` is the Vue 3 admin console served under `/admin/`.
 
-> [!TIP]
-> Community themes (like [Shiue](https://github.com/openRin/theme-shiue)) live in separate repos and are bundled statically at build time via `RIN_PLUGINS`—no runtime fetches required.
+Community themes (such as [Shiue](https://github.com/openRin/theme-shiue)) and plugins live in their own repositories and are bundled in at build time via `RIN_PLUGINS`.
 
----
+## How Requests Are Handled
 
-## How a Request Flows
+1. Static files (`/assets/*`, `/fonts/*`, `/admin/`) are served directly by Cloudflare Static Assets without invoking the Worker.
+2. Public pages (post HTML, feeds, and `/sitemap.xml`) are served from the edge cache and automatically invalidated when content changes. If the [R2 Write-Through Mirror](./r2-mirror.md) is enabled, public reads go directly through CDN and R2 instead.
+3. Small dynamic parts inside a static page (such as view counts) load on demand through `/_live/boot.js`, `/_live/batch`, and `/_live/f`.
+4. `/api/*` and admin actions route to the server plugins; when a public page misses the cache, the server loads the renderer and active theme to build the HTML.
 
-1. **Static Assets First (0 Worker Requests)**
-   `/assets/*`, `/fonts/*`, `/admin/`, and `/admin/assets/*` are served directly from Workers Static Assets without waking a Worker.
-2. **Edge Cache for Public Pages**
-   HTML pages, RSS/Atom/JSON feeds, and `/sitemap.xml` share `caches.default` and invalidate in O(1) via `cacheEpoch`.
-3. **Live Regions via `/_live/*`**
-   Dynamic widgets inside static pages refresh on demand through `/_live/boot.js`, `/_live/batch`, and `/_live/f`.
-4. **APIs & Admin via `ServerPluginHost`**
-   `/api/v1/admin/resources/*` serves declarative plugin CRUD automatically; other `/api/*` routes lazy-load their plugin handlers, and SSR misses lazy-load `renderer-jsx` + the active theme.
+Reading pages without interactive widgets ship without module scripts.
 
-> [!NOTE]
-> Pure reading pages without interactive islands or prose enhancers ship **0 `<script type="module">` tags**.
+## Database and Optional Bindings
 
----
+Rin only requires a single D1 database to run. When D1 read replication is enabled, reads go to the nearest replica while writes carry a short session bookmark so newly saved edits appear right away.
 
-## Data Consistency & Optional Bindings
-
-- **D1 Read Replication**: Reads hit the nearest D1 replica; writes propagate a `rin_d1_bm` cookie so you always read your own writes.
-- **Single-RTT Page Queries**: `@openrin/core/fast-reader` batches page queries into one database round trip and falls back to the primary locale when a translation is missing.
-- **Auto-Detected Bindings** (`packages/server/src/cf-bindings.ts`): Bind **R2**, **Workers AI**, **Queues**, **Images**, **Rate Limiter**, or **Analytics Engine** in the Cloudflare Dashboard to enable them automatically—everything still works on the Free Tier without them.
+If you bind extra Cloudflare services in the Dashboard—such as R2 (`MEDIA_BUCKET`), Workers AI (`AI`), Queues (`TASK_QUEUE`), Images (`IMAGES`), Rate Limiter, or Analytics Engine—Rin detects and uses them automatically at runtime. When they are not bound, Rin falls back cleanly without breaking core features.

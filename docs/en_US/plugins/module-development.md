@@ -1,12 +1,10 @@
-# Feature Plugin Development Guide
+# Feature Plugin Development
 
-Rin is powered by `@openrin/plugin-kernel` and `@openrin/edge-core`. Plugins use split entrypoints (`server`, `ssr`, `admin`, `configSchema`, `migrations`) with `Service`, reactive `ctx.inject`, Tag-Based Static Engine, dual-mode `<cf-live>`, declarative Admin resources, and deterministic LIFO `Dispose`.
+Rin runs plugins on `@openrin/plugin-kernel` and `@openrin/edge-core`. Plugins split their code into `server`, `ssr`, `admin`, `configSchema`, and `migrations` entrypoints, with built-in support for service injection, live fragments, declarative admin resources, and automatic cleanup on disable.
 
----
+## Server Entry (`entries.server`)
 
-## 1. Server Entry (`entries.server`)
-
-Use `defineServerPlugin` to extend the Worker backend. Pass every returned `Disposer` to `ctx.onDispose(...)` so disabling the plugin cleans up routes, listeners, and services in reverse order.
+Use `defineServerPlugin` to extend the Worker backend. Pass every disposer returned by a registration call to `ctx.onDispose(...)` so disabling the plugin cleans everything up in reverse order.
 
 ```ts
 import { Router } from "@openrin/contracts/router";
@@ -18,7 +16,7 @@ export default defineServerPlugin({
   apply(ctx, config) {
     const server = ctx.require("server");
 
-    // 1. Mount routes under /api/v1/plugins/guestbook/*
+    // Mount routes under /api/v1/plugins/guestbook/*
     const app = new Router();
     app.get("/messages", async (c) => {
       const items = (await server.kv.get<string[]>("messages")) ?? [];
@@ -26,7 +24,7 @@ export default defineServerPlugin({
     });
     ctx.onDispose(server.mountRoutes("/api/v1/plugins/guestbook", app));
 
-    // 2. Optional MCP integration (auto-registers when mcp is active, auto-cleans when disabled)
+    // Optional MCP integration: registers when mcp is active, cleans up when disabled
     ctx.inject(["mcp"], (s) => {
       const mcp = s.require("mcp");
       return mcp.registerApiTool({
@@ -38,23 +36,21 @@ export default defineServerPlugin({
     });
   },
   async onUninstall({ db, kv }) {
-    // Called on Purge before Rin drops plugin-owned tables, plugin_kv, config, and migration records
+    // Called on Purge before Rin drops plugin-owned tables, KV keys, settings, and migration records
   },
 });
 ```
 
-### Server Capabilities
+Common server capabilities:
 
-- **`server.mountRoutes(prefix, router)`**: Mounts plugin API routes.
-- **`server.kv`**: Isolated per-plugin KV store backed by `plugin_kv` (`get`, `set`, `delete`, `list`).
-- **`server.on(event, handler)`**: Subscribe to core lifecycle events (`entry:published`, `entry:deleted`, `comment:created`, etc.).
-- **`ctx.provide` & `ctx.inject`**: Declare required dependencies via top-level `inject: [...]` or optional reactive dependencies via `ctx.inject([...], cb)` inside `apply`. Built-in plugins like `comments`, `moments`, `friends`, `search`, and `analytics` integrate with the `mcp` plugin this way.
-- **`resources.register(pluginId, spec)` (`@openrin/edge-core/resources`)**: Expose any plugin-owned D1 table or custom adapter as a full Admin CRUD page and `/api/v1/admin/resources/*` API with zero Vue boilerplate.
-- **Static & Live (`@openrin/edge-core/static` / `live`)**: Register cacheable pages with `staticEngine.page()` / `invalidate(tags)`, and zero-JS `<cf-live>` fragments with `live.fragment()`.
+- `server.mountRoutes(prefix, router)`: Mounts plugin API routes.
+- `server.kv`: Isolated per-plugin KV store (`get`, `set`, `delete`, `list`).
+- `server.on(event, handler)`: Subscribes to core events such as `entry:published`, `entry:deleted`, and `comment:created`.
+- `ctx.provide` and `ctx.inject`: Expose shared services, or declare required dependencies (top-level `inject` array) and optional reactive dependencies (`ctx.inject([...], cb)` inside `apply`). Built-in plugins such as `comments`, `moments`, `friends`, `search`, and `analytics` integrate with `mcp` this way.
+- `resources.register(pluginId, spec)` (`@openrin/edge-core/resources`): Exposes a plugin-owned D1 table as a full Admin CRUD page and `/api/v1/admin/resources/*` API without writing Vue boilerplate.
+- `@openrin/edge-core/static` and `live`: Register cacheable pages with `staticEngine.page()` / `invalidate(tags)` and dynamic `<cf-live>` fragments with `live.fragment()`.
 
----
-
-## 2. SSR Entry (`entries.ssr`)
+## SSR Entry (`entries.ssr`)
 
 Use `defineSsrPlugin` to add public navigation items, custom SSR pages, slot widgets, and client islands:
 
@@ -92,11 +88,9 @@ export default defineSsrPlugin({
 });
 ```
 
-> Themes (`kind: "theme"`) must export `Layout: (props: ThemeLayoutProps) => SsrNode` so any plugin SSR page inherits the active theme's header, footer, and chrome.
+Every theme exports a shared `Layout` component so plugin SSR pages inherit the active theme's header, footer, and styling automatically.
 
----
+## Config Schema and D1 Migrations
 
-## 3. Config Schema (`entries.configSchema`) & Migrations (`entries.migrations`)
-
-- **`entries.configSchema`**: Exports `PluginConfigField[]` (`string`, `textarea`, `secret`, `number`, `boolean`, `select`, `multiselect`, `stringArray`, `url`, `color`, `group`). **Admin → Modules → Configure** auto-generates the settings dialog, masks `secret` fields, and bumps `cacheEpoch` on save.
-- **`entries.migrations`**: Directory of `.sql` migrations. Owned tables remain intact when disabled and are cleanly dropped during **Purge**.
+- `entries.configSchema`: Exports `PluginConfigField[]` (`string`, `textarea`, `secret`, `number`, `boolean`, `select`, `multiselect`, `stringArray`, `url`, `color`, `group`). **Admin → Modules → Configure** generates the form automatically, masks `secret` values in API responses, and refreshes caches on save.
+- `entries.migrations`: Directory of `.sql` migration files (for example `0001_init.sql`). Owned tables stay intact when the plugin is disabled and are dropped on Purge.

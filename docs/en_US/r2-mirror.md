@@ -1,47 +1,30 @@
 # R2 Write-Through Mirror
 
-With a custom domain, **R2 Write-Through Mirror** serves all public reads directly from **Cloudflare CDN + R2**—using **0 Worker requests**. Only Admin, search, and writes hit `/api/*`.
-
----
-
-## Why Enable It?
-
-| Metric | Worker + D1 Only | Traditional CI SSG | R2 Write-Through Mirror |
-| :--- | :--- | :--- | :--- |
-| **Worker Requests on Reads** | 1 per visit | 0 | **0** (handles high traffic on Free Tier) |
-| **Publish / Edit Latency** | Instant | 30–90s CI rebuild | **~20ms incremental write-through** |
-| **Delete / Unpublish** | Instant | Stale pages linger | **Instant `R2.delete()`, zero stale pages** |
-| **Build Credentials** | Worker + D1 only | Needs DB access in CI | **Zero build-time DB credentials** |
-
----
+When you connect a custom domain, you can enable the R2 Write-Through Mirror so public pages are served directly from Cloudflare CDN and R2 without using Worker requests.
 
 ## How It Works
 
-- **99.9% Read Traffic**: Visitor → Cloudflare CDN → cache miss rewrites clean URLs to `/index.html` and reads directly from `SITE_BUCKET` (R2).
-- **0.1% Write Traffic**: Admin / comments / MCP → `/api/*` Worker writes to D1 → `ctx.waitUntil()` re-renders only affected pages into `SITE_BUCKET` (and `R2.delete()`s removed/unpublished slugs).
-- **First-Boot Redirect**: On an empty `SITE_BUCKET`, visiting `/` redirects straight to `/admin/setup`.
+With the mirror enabled, rendered public pages (posts, archives, feeds, and `/sitemap.xml`) are stored as static files in an R2 bucket (`SITE_BUCKET`) behind Cloudflare CDN. Visitors read those static files directly; only admin actions, search, comment submissions, and `/api/*` requests hit the Worker.
 
----
+Whenever you publish, edit, or delete a post, or when a new comment arrives, the Worker re-renders only the affected pages and updates or removes the files in `SITE_BUCKET` automatically.
 
-## Dual-Bucket Isolation (XSS Protection)
+If a visitor opens a fresh site before the initial sync has run, Rin redirects to `/admin/setup`.
+
+## Keeping Site and Media Buckets Separate
 
 > [!WARNING]
-> Because `SITE_BUCKET` serves `text/html` on your main origin, **never** store user-uploaded files in the same bucket or on the same domain.
+> `SITE_BUCKET` serves `text/html` directly on your main site origin. Never store user-uploaded files or attachments in `SITE_BUCKET`, as that would create a same-origin XSS risk.
 
-| Binding | Recommended Domain | Purpose & Safety |
-| :--- | :--- | :--- |
-| **`SITE_BUCKET`** | `blog.example.com` | Rendered HTML, feeds, sitemap, and static assets only |
-| **`MEDIA_BUCKET`** | `media.example.com` (or `/blob/*`) | Uploaded media only; HTML/XML/SVG are forced to `attachment` |
+- `SITE_BUCKET` (bound to your site domain, e.g. `blog.example.com`): stores rendered HTML, feeds, sitemaps, and frontend static assets only.
+- `MEDIA_BUCKET` (bound to a separate media domain, e.g. `media.example.com`, or served via `/blob/*`): stores uploaded media only; HTML, XML, and SVG uploads are forced to download as attachments.
 
-Rin enforces this isolation at runtime, during `bun run deploy`, and when saving `s3AccessHost` in Admin.
+Rin validates bucket and domain settings at runtime, during `bun run deploy`, and when saving storage settings in Admin so the two buckets cannot be mixed up.
 
----
+## Enabling and Syncing
 
-## Setup & Maintenance
-
-- **Enable**: Set `SITE_DOMAIN=blog.example.com` per the [Deploy Guide](./guide/deploy.md) and redeploy—Rin creates the bucket, binds the domain, and configures Zone rules automatically.
-- **Full Sync**: After setup or bulk import, click **Sync Mirror Now** in **Admin → Settings** (or call `POST /api/v1/admin/mirror/sync`).
-- **Sync Static Assets Only**: `SITE_DOMAIN=blog.example.com bun run mirror:sync-assets`.
+1. Follow the [Deploy Guide](./guide/deploy.md) to set `SITE_DOMAIN=blog.example.com` and run a deploy. The deploy script creates the bucket, attaches the custom domain, and configures the CDN rules automatically.
+2. After your first deploy or a bulk import, open **Site Settings** in Admin and click **Sync Mirror Now** (or call `POST /api/v1/admin/mirror/sync`).
+3. To sync only frontend static assets, run `SITE_DOMAIN=blog.example.com bun run mirror:sync-assets`.
 
 > [!TIP]
-> A newly bound R2 Custom Domain may return `Error 1014` or `InternalError` for **1–5 minutes** while Cloudflare provisions edge routing and TLS. Refresh once it settles.
+> A newly attached R2 custom domain can return `Error 1014` or `InternalError` for the first 1 to 5 minutes while Cloudflare provisions its edge certificate.

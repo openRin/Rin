@@ -1,23 +1,18 @@
-# 安装与管理插件（`RIN_PLUGINS`）
+# 安装与管理插件
 
-Rin 的插件与主题在 `bun run build` 时**静态打包进 Worker 与静态资源**，没有运行时下载开销。你可以在后台可视化安装，也可以直接写环境变量。
+Rin 的插件和主题会在 `bun run build` 时静态打包进项目，运行时不需要额外下载。如果你没有配置任何社区插件，Rin 不会发起额外的网络请求，也不会增加产物体积。
 
-> [!NOTE]
-> 不配置任何社区插件时，Rin 不会发起任何网络请求，也没有额外体积开销。
+## 安装方式
 
----
+### 在管理后台管理（GitHub App）
 
-## 安装插件的两种方式
+1. 打开 **管理后台 → 功能模块**，点击 **创建 GitHub App** 并授权安装到你的 Rin 仓库。
+2. 在插件列表中填入仓库地址，例如 `openRin/theme-shiue#main`。
+3. 点击 **立即部署**，后台会自动更新环境变量并触发 GitHub Actions 重新构建部署。
 
-### 方式一：后台一键管理（GitHub App）
+### 手动配置 `RIN_PLUGINS`
 
-1. 打开 **后台 → 功能模块**，点 **创建 GitHub App** 并授权安装到你的 Rin 仓库。
-2. 在插件列表填入目标仓库（例如 `openRin/theme-shiue#main`）。
-3. 点击 **立即部署**，后台会自动更新变量并触发 GitHub Actions 重新部署。
-
-### 方式二：手动配置 `RIN_PLUGINS`
-
-支持换行、逗号或空格分隔，`#` 开头为注释：
+你也可以在构建环境变量中配置 `RIN_PLUGINS`，支持换行、逗号或空格分隔，`#` 开头为注释：
 
 ```env
 RIN_PLUGINS="
@@ -27,34 +22,29 @@ RIN_PLUGINS="
 "
 ```
 
-本地调试直接指向相对目录即可：
+如果需要拉取私有仓库，在构建环境中提供 `GITHUB_TOKEN` 即可。本地开发调试时，可以直接指向本地相对目录：
 
 ```bash
 RIN_PLUGINS="local:./my-plugin" bun run build
 ```
 
-> [!TIP]
-> 需要拉取私有仓库时，在构建环境提供 `GITHUB_TOKEN` 即可。
+## 开发插件或主题
 
----
+如果你想编写自己的插件或主题，可以继续阅读以下文档：
 
-## 自己写一个插件或主题？
+- [插件架构与清单（`rin-plugin.json`）](../plugins/overview.md)：清单格式、入口划分以及禁用和彻底清理机制。
+- [主题开发指南](../plugins/theme-development.md)：主题目录结构、页面组件、插槽和样式规范。
+- [功能插件开发指南](../plugins/module-development.md)：服务端路由、KV 存储、MCP 工具和数据库迁移。
+- [管理后台扩展](../plugins/admin-extensions.md)：声明式 CRUD 资源和自定义 Vue 扩展。
+- [本地调试、测试与发布](../plugins/testing-and-publishing.md)：使用 `local:` 联调与单元测试示例。
 
-Rin 使用 `@openrin/plugin-kernel` 与 `@openrin/edge-core`，插件按运行环境拆分入口（`server` / `ssr` / `admin`），支持依赖注入与一键数据清理：
-
-- [插件架构与清单（`rin-plugin.json`）](../plugins/overview.md) — 清单规范、分片入口与生命周期清理
-- [主题开发指南](../plugins/theme-development.md) — `defineTheme`、`Layout` 组件与样式规范
-- [功能插件开发指南](../plugins/module-development.md) — `defineServerPlugin`、`defineSsrPlugin`、MCP 工具与 D1 迁移
-- [管理后台扩展](../plugins/admin-extensions.md) — 声明式 CRUD 资源与自定义 Vue 扩展
-- [调试、测试与发布](../plugins/testing-and-publishing.md) — `local:` 联调与测试清单
-
-### 快速起手模板
+### 最小插件示例
 
 ```bash
 bun add -D @openrin/plugin-kernel @openrin/contracts @openrin/theme-sdk
 ```
 
-**1. 清单 `rin-plugin.json`**
+清单文件 `rin-plugin.json`：
 
 ```json
 {
@@ -63,11 +53,13 @@ bun add -D @openrin/plugin-kernel @openrin/contracts @openrin/theme-sdk
   "kind": "plugin",
   "name": "Hello Plugin",
   "version": "1.0.0",
-  "server": "./src/server.ts"
+  "entries": {
+    "server": "./src/server.ts"
+  }
 }
 ```
 
-**2. 服务端入口 `src/server.ts`**
+服务端入口 `src/server.ts`：
 
 ```ts
 import { Router } from "@openrin/contracts/router";

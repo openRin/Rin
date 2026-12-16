@@ -1,13 +1,11 @@
-# Admin Console Extensions Guide
+# Admin Console Extensions
 
-Rin offers two ways to extend the Admin Console:
+There are two ways to extend the Rin Admin Console:
 
-1. **Declarative Resources (Zero Vue boilerplate, recommended for CRUD tables)**: Call `resources.register(pluginId, spec)` (`@openrin/edge-core/resources`) on the server to declare columns, filters, forms, and row/batch actions; Admin SPA renders `/resources/:pluginId/:resourceId` via `ResourcePage.vue` automatically.
-2. **Custom Vue Extensions (`entries.admin`)**: Use `defineAdminPlugin` to register custom navigation items, dynamic routes, slots, and locale messages.
+1. Declarative resources (recommended for CRUD tables): Call `resources.register(pluginId, spec)` (`@openrin/edge-core/resources`) on the server to declare columns, filters, forms, and actions. Admin automatically renders `/resources/:pluginId/:resourceId` and adds it to the sidebar with no Vue boilerplate.
+2. Custom Vue extensions (`entries.admin`): Use `defineAdminPlugin` to register custom navigation items, routes, slot widgets, and translations when you need a tailored UI.
 
-In both modes, disabling a plugin automatically disposes its nav items, routes, and slots (redirecting active disabled routes to `/`).
-
----
+In both cases, disabling a plugin removes its navigation items, routes, and slots automatically, redirecting away if you are currently viewing one of its pages.
 
 ## Entrypoint (`defineAdminPlugin`)
 
@@ -58,12 +56,10 @@ export default defineAdminPlugin({
 });
 ```
 
----
-
-## Available Slots (`AdminSlotName`)
+## Available Slots
 
 - `dashboard:widgets`: Dashboard cards (used by `analytics-insights`)
 - `editor:toolbar`, `editor:sidebar`, `editor:actions` (used by `ai-summary`), `editor:meta`: Entry editor extension points
 - `settings:tabs`: Settings page extension sections
 - `header:actions`: Topbar action buttons
-- `root:overlay`: Global root overlay components
+- `root:overlay`: Global overlay components

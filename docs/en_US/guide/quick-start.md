@@ -1,19 +1,18 @@
 # Quick Start
 
-Get your own Rin blog running on **Cloudflare Workers + D1 Free Tier** in minutes—no server, no mandatory environment variables, and no paid bindings required.
+Rin runs on the Cloudflare Workers and D1 free tier. You do not need your own server, paid bindings, or mandatory environment variables to get started.
 
-## 1. Deploy to Cloudflare
+## Deploy to Cloudflare
 
-Rin supports two standard deployment paths (see the full [Deploy Guide](./deploy.md)):
+There are three ways to deploy (see the [Deploy Guide](./deploy.md) for full details):
 
-- **Fork + GitHub Actions (Recommended)**: Fork [openRin/Rin](https://github.com/openRin/Rin) (including the `next` branch), start with a least-privilege `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` for a zero-variable deploy, then add `SITE_DOMAIN` to enable the 0-Worker **R2 Write-Through Mirror**.
-- **Cloudflare Workers Git Integration**: Import your fork in the Cloudflare Dashboard (`next` branch, Build command `bun run build`, Deploy command `bun run deploy`), bind `DB` to go live, then optionally bind `SITE_BUCKET` + `SITE_DOMAIN` for R2 Mirror mode.
+- Fork + GitHub Actions (recommended): Fork [openRin/Rin](https://github.com/openRin/Rin) (including the `next` branch), add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, and run the workflow. If you have a custom domain, you can later add `SITE_DOMAIN` to enable the R2 mirror.
+- Cloudflare Workers Git integration: Import your fork in the Cloudflare Dashboard (set the branch to `next`, build command to `bun run build`, and deploy command to `bun run deploy`), then bind a D1 database named `DB`.
+- Local CLI: Run `bun x wrangler login` followed by `bun run deploy`.
 
----
+## Local Development
 
-## 2. Local Development
-
-Prerequisites: [Bun](https://bun.sh/) (`>= 1.3`).
+You will need [Bun](https://bun.sh/) (1.3 or newer).
 
 ```bash
 git clone -b next https://github.com/openRin/Rin.git
@@ -23,16 +22,15 @@ bun run db:migrate:local
 bun run dev
 ```
 
-- **Public blog**: Open `http://localhost:4321`
-- **Admin panel**:
-  - **Embedded mode**: Build & assemble Admin assets once (`bun run build:admin && bun run assemble:embedded-admin`), then visit `http://localhost:4321/admin/setup`.
-  - **Hot-reload mode**: Run `bun run dev:admin` in a second terminal alongside `bun run dev`.
+Once running:
 
----
+- Public blog: `http://localhost:4321`
+- Admin panel (embedded): Run `bun run build:admin && bun run assemble:embedded-admin` once, then open `http://localhost:4321/admin/setup`.
+- Admin panel (hot reload): Run `bun run dev:admin` in a second terminal.
 
-## 3. Next Steps
+## Next Steps
 
-- **R2 Write-Through Mirror**: Read [R2 Write-Through Mirror](../r2-mirror.md) to learn how 0-Worker reads and dual-bucket XSS isolation work.
-- **Deploy & Bindings**: Configure optional zero-rebuild Cloudflare bindings (R2, Workers AI, KV, Queues, Images, Rate Limiter, Analytics Engine), S3, or Rin v0 migration in the [Deploy Guide](./deploy.md).
-- **Themes & Plugins**: Install community themes like `openRin/theme-shiue` via **Admin → Modules** or `RIN_PLUGINS` in the [Plugins Guide](./plugins.md).
-- **API & AI Clients**: Create a Personal Access Token (`rin_pat_*`) and connect Claude Code / Cursor via `/api/mcp` in the [API & MCP Guide](./api-and-mcp.md).
+- Serve public pages from R2 behind your own domain: [R2 Write-Through Mirror](../r2-mirror.md).
+- Configure media storage, optional bindings, or Rin v0 migration: [Deploy Guide](./deploy.md).
+- Install themes and plugins: [Community Plugins & Themes](./plugins.md).
+- Connect scripts or AI clients: [API Tokens & MCP Server](./api-and-mcp.md).

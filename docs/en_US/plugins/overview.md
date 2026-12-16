@@ -1,37 +1,22 @@
 # Plugin Architecture & Manifest (`rin-plugin.json`)
 
-Rin pairs **build-time split-entry bundling** with a **runtime micro-kernel (`@openrin/plugin-kernel` + `@openrin/edge-core`)**: plugins stay neatly split per runtime, bundle straight into the Worker, and can be toggled, hot-disposed, or purged cleanly at any time.
+Rin splits plugins by target runtime, bundles them statically during `bun run build`, and lets you enable, disable, or purge them at runtime. When no community plugins are configured, Rin makes no extra network requests and adds no extra bundle weight.
 
-> [!NOTE]
-> When no community plugins are configured, Rin makes zero network calls and adds zero bundle overhead.
+## Built-in and Community Plugins
 
----
+Rin runs its foundation plugins (`auth`, `entries`, `media`, `renderer-jsx`), built-in feature plugins (`tags`, `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`, `mcp`), and community plugins on the exact same lifecycle and storage contract. Community plugins have the same access to service injection, isolated KV, D1 migrations, and cleanup as built-in ones.
 
-## 100% Equal — Zero Built-in Privilege
+## What Happens During Build
 
-The kernel owns only 7 generic infrastructure tables: `site_settings`, `d1_migrations`, `plugin_kv`, `plugin_tables`, `static_pages`, `static_tag_index`, and `static_revalidation_queue`.
+Each time you run `bun run build` (or `bun run plugins:sync`), the build script processes `RIN_PLUGINS` and `RIN_FORCE_PLUGINS`:
 
-Foundation plugins (`auth`, `entries`, `media`, `renderer-jsx`), all 10 feature plugins (`tags`, `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`, `mcp`), and community plugins all share the exact same lifecycle and Purge contract.
+1. Fetches archives from GitHub (using `GITHUB_TOKEN` for private repos) or copies directories referenced with `local:`.
+2. Validates each `rin-plugin.json` (`manifestVersion: 2`), checking entrypoints and duplicate IDs.
+3. Wires the `server`, `ssr`, `admin`, and style entrypoints into their respective bundles.
 
----
+## Manifest Format: `rin-plugin.json`
 
-## What the Build Sync Does
-
-During `bun run build` (or `bun run plugins:sync`), `scripts/lib/plugins.ts` processes `RIN_PLUGINS` and `RIN_FORCE_PLUGINS`:
-
-1. **Fetch**: Downloads GitHub tarballs into `.rin-plugins/` (supports `GITHUB_TOKEN`) or copies `local:` directories.
-2. **Validate**: Checks `rin-plugin.json` (`manifestVersion: 2`) via `RinPluginManifestSchema`, verifying every declared file and rejecting ID collisions.
-3. **Emit Split Registries**:
-   - `apps/web/src/generated/server-plugins.ts` (Worker server entries + D1 migrations)
-   - `apps/web/src/generated/ssr-plugins.ts` (SSR pages, slots, and community themes)
-   - `apps/web/src/generated/islands.ts` & `plugin-assets.json` (Client islands & styles)
-   - `apps/admin/src/generated/plugins.ts` (Admin SPA extensions)
-
----
-
-## Manifest File: `rin-plugin.json`
-
-### Feature Plugin Example
+Feature plugin example:
 
 ```json
 {
@@ -53,7 +38,7 @@ During `bun run build` (or `bun run plugins:sync`), `scripts/lib/plugins.ts` pro
 }
 ```
 
-### Theme Plugin Example
+Theme example:
 
 ```json
 {
@@ -70,19 +55,17 @@ During `bun run build` (or `bun run plugins:sync`), `scripts/lib/plugins.ts` pro
 }
 ```
 
-| Field | Description |
+| Field | Purpose |
 | :--- | :--- |
-| `manifestVersion` | Required; must be `2` |
-| `id` / `kind` / `name` | Unique ID (`a-z0-9-`), kind (`"plugin"` or `"theme"`), and display name |
-| `entries.server` | Server Worker entry (`defineServerPlugin`) |
-| `entries.ssr` | SSR entry (`defineSsrPlugin` for plugins; `RinTheme` with `Layout` for themes) |
-| `entries.admin` | Admin SPA entry (`defineAdminPlugin`) |
-| `entries.configSchema` | Schema for auto-generated Admin config dialogs |
-| `entries.islands` / `migrations` / `styles` / `meta` | Client islands, D1 SQL migrations dir, styles, and standalone theme metadata |
+| `manifestVersion` | Required, always `2` |
+| `id`, `kind`, `name` | Unique ID (`a-z0-9-`), `"plugin"` or `"theme"`, and display name |
+| `entries.server` | Server entrypoint (`defineServerPlugin`) |
+| `entries.ssr` | SSR entrypoint (`defineSsrPlugin` for plugins, or `RinTheme` with `Layout` for themes) |
+| `entries.admin` | Admin UI entrypoint (`defineAdminPlugin`) |
+| `entries.configSchema` | Schema used to auto-generate the plugin settings dialog in Admin |
+| `entries.islands`, `migrations`, `styles`, `meta` | Client islands, D1 SQL migrations directory, stylesheet entrypoint, theme metadata |
 
----
+## Disabling vs Purging
 
-## Disable vs Purge
-
-- **Disable**: Disposes routes, listeners, cron jobs, SSR pages, and Admin nav/routes in reverse LIFO order (redirecting active disabled Admin routes to `/`), while **preserving D1 tables and `plugin_kv`** for re-enabling later.
-- **Purge**: In **Admin → Modules**, purging any disabled or orphaned plugin calls `onUninstall` and drops its owned tables, `plugin_kv` rows, stored config, and `d1_migrations` records.
+- Disabling a plugin unregisters its routes, listeners, scheduled tasks, SSR pages, and admin navigation in reverse registration order (and redirects away if you are viewing its admin page), while keeping its database tables and KV data intact so you can re-enable it later.
+- Purging a disabled plugin (or orphaned plugin data) from **Admin → Modules** calls `onUninstall` and drops all of its owned tables, KV keys, settings, and migration records.

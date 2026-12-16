@@ -1,42 +1,29 @@
 # 架构说明
 
-Rin 跑在 **Cloudflare Workers + D1** 上。核心思路很简单：**静态资源免费直出、底层微内核保持极简、博客功能全部插件化。**
+Rin 运行在 Cloudflare Workers 和 D1 上。底层只负责和 Cloudflare 平台打交道，文章、评论、搜索、媒体和主题都以插件的形式挂在上面。
 
----
+## 仓库结构
 
-## 工作区一览
+整个仓库按职责分成几层：
 
-| 层级 | 包 / 目录 | 负责什么 |
-| :--- | :--- | :--- |
-| **基础契约** | `contracts` / `i18n` / `markdown` / `db` / `ui` | DTO 与校验器、四语种字典、Markdown 渲染与消毒、D1 SQL 工具、Vue 3 UI 原语 |
-| **微内核底座** | `plugin-kernel` / `edge-core` | 插件生命周期与依赖注入；D1、R2、队列、Static Engine、`<cf-live>`、声明式资源 |
-| **博客领域** | `core` / `theme-sdk` / `theme-classic` / `server` | 权限与 Fast Reader、Sync Micro-JSX、内置 Classic 主题、`auth`/`entries`/`media` 与 10 个功能插件 |
-| **应用入口** | `apps/web` / `apps/admin` | Worker 边缘网关 + SSR + 原生 TS Islands；Vue 3 管理后台（托管于 `/admin/`） |
-| **自动化脚本** | `scripts/` | 插件拉取与代码生成、`bun run deploy` 一体化部署、R2 镜像同步、SDK 发布 |
+- 基础包：`@openrin/contracts`、`@openrin/i18n`、`@openrin/markdown`、`@openrin/db` 和 `@openrin/ui` 提供数据校验、多语言文案、Markdown 渲染与消毒、数据库辅助函数以及管理后台的基础 Vue 组件。
+- 插件与边缘层：`@openrin/plugin-kernel` 管理插件生命周期和依赖注入，`@openrin/edge-core` 封装 Cloudflare 的数据库、存储、后台任务、页面缓存和实时片段能力。
+- 博客功能与主题：`@openrin/core` 和 `@openrin/server` 实现博客逻辑并挂载内置插件；`@openrin/theme-sdk` 和 `@openrin/theme-classic` 负责服务端渲染和默认主题。
+- 应用入口：`apps/web` 是运行在边缘的 Worker 入口与前台交互脚本；`apps/admin` 是托管在 `/admin/` 下的 Vue 3 管理后台。
 
-> [!TIP]
-> 社区主题（例如 [Shiue](https://github.com/openRin/theme-shiue)）托管在独立仓库，构建时通过 `RIN_PLUGINS` 静态打包进来，不会增加运行时网络请求。
+社区主题（例如 [Shiue](https://github.com/openRin/theme-shiue)）和社区插件存放在各自独立的仓库中，构建时通过 `RIN_PLUGINS` 一起打包进项目。
 
----
+## 请求处理方式
 
-## 一次请求怎么走？
+1. 静态资源（`/assets/*`、`/fonts/*`、`/admin/`）直接由 Cloudflare 静态资源服务返回，不消耗 Worker 请求。
+2. 公开页面（文章 HTML、RSS/Atom/JSON 订阅和 `/sitemap.xml`）优先读取边缘缓存；内容更新时会自动让旧缓存失效。如果启用了 [R2 写穿透镜像](./r2-mirror.md)，公开页面会直接从 CDN 和 R2 返回。
+3. 页面里的局部动态内容（比如阅读计数）通过 `/_live/boot.js`、`/_live/batch` 和 `/_live/f` 按需加载，不需要把整页变成客户端应用。
+4. `/api/*` 和管理后台请求路由到服务端插件；当公开页面未命中缓存时，才会加载渲染器和当前主题生成 HTML。
 
-1. **静态资源先走 CDN（0 Worker 请求）**
-   `/assets/*`、`/fonts/*`、`/admin/`、`/admin/assets/*` 直接由 Workers Static Assets 返回，不消耗任何 Worker 配额。
-2. **公开页面先查边缘缓存**
-   HTML、RSS/Atom/JSON 与 `/sitemap.xml` 共用 `caches.default` 边缘缓存；命中直接返回，变更时通过 `cacheEpoch` 一键失效。
-3. **动态片段走 `/_live/*`**
-   静态壳子里的实时局部（如阅读统计）通过 `/_live/boot.js`、`/`_`live/batch` 与 `/_live/f` 按需刷新。
-4. **API 与管理后台走 `ServerPluginHost`**
-   `/api/v1/admin/resources/*` 自动处理声明式插件 CRUD；其余 `/api/*` 按路由懒加载对应插件，SSR 缓存未命中时才加载 `renderer-jsx` 与当前主题。
+纯阅读页面如果不包含交互组件，输出中不会带有任何模块化的前端脚本。
 
-> [!NOTE]
-> 不包含交互岛屿或代码增强的纯阅读页，会输出 **0 个 `<script type="module">` 标签**。
+## 数据库与可选绑定
 
----
+Rin 只需要一个 D1 数据库就能正常运行。开启 D1 只读副本后，读请求会路由到就近节点，而写入操作会带上短暂的会话书签，确保编辑完立刻刷新就能看到最新内容。
 
-## 数据一致性与可选绑定
-
-- **D1 读写分离**：读请求默认路由到最近的 D1 只读副本；写请求通过 `rin_d1_bm` Cookie 传递书签，保证“刚写完立刻能读到”。
-- **单 RTT 批处理**：`@openrin/core/fast-reader` 把整页查询合并成一次数据库往返；缺省译文自动回退到主语言。
-- **可选 Cloudflare 绑定**（`packages/server/src/cf-bindings.ts`）：在 Dashboard 绑定 **R2**、**Workers AI**、**Queues**、**Images**、**Rate Limiter** 或 **Analytics Engine** 后自动生效，不绑也能在 Free Tier 正常降级运行。
+如果你在 Cloudflare Dashboard 里额外绑定了 R2（`MEDIA_BUCKET`）、Workers AI（`AI`）、Queues（`TASK_QUEUE`）、Images（`IMAGES`）、Rate Limiter 或 Analytics Engine，Rin 会在运行时自动识别并启用对应能力；没有绑定时会自动降级或跳过，不影响基础功能使用。
