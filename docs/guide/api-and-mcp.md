@@ -18,7 +18,7 @@ Every API token inherits the exact role permissions of the user who created it:
 | :--- | :--- |
 | `admin` | Full access to entries, moments, comments, friends, media, analytics, settings, users, and tokens |
 | `author` | Manage own entries and moments, upload media, use AI translation/summary |
-| `member` | Read public content, query own profile (`/v1/auth/me`), read-only public MCP tools (`get_site_info`, `search_entries`, `list_moments`) |
+| `member` | Read public content, query own profile (`/api/v1/auth/me`), read-only public MCP tools (`get_site_info`, `search_entries`, `list_moments`) |
 
 ---
 
@@ -42,7 +42,7 @@ Optional localization headers:
 curl -H "Authorization: Bearer rin_pat_YOUR_TOKEN" \
   https://your-site.example/api/v1/admin/entries
 
-# Create a draft post
+# Create a draft post (omit "slug" to auto-assign the numeric entry ID; Unicode slugs are also supported)
 curl -X POST https://your-site.example/api/v1/admin/entries \
   -H "Authorization: Bearer rin_pat_YOUR_TOKEN" \
   -H "Content-Type: application/json" \

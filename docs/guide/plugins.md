@@ -1,30 +1,36 @@
 # Community Plugins & Themes (`RIN_PLUGINS`)
 
-Rin supports build-time community **themes** and **feature modules**. Configure the `RIN_PLUGINS` environment variable (or GitHub Actions Repository Variable) with GitHub repositories, and `bun run build` fetches and bundles them directly into your Worker and static assets.
+Rin supports build-time community **themes** and **feature modules**. You can manage plugin repositories directly in **Admin → Modules** via the built-in **GitHub App Plugin Manager**, or configure the `RIN_PLUGINS` environment variable / GitHub Actions Repository Variable manually. During `bun run build`, Rin fetches and bundles them directly into your Worker and static assets.
 
 > [!NOTE]
 > When `RIN_PLUGINS` is empty, Rin emits empty generated stubs with zero network calls and zero runtime bundle overhead.
 
 ---
 
-## Installing Plugins (`RIN_PLUGINS`)
+## Installing Plugins
+
+### Option A: One-Click via Admin (GitHub App)
+
+1. Open **Admin → Modules** and use **Create GitHub App** (one-click manifest flow) and **Install on Repository** to grant access to your Rin repository.
+2. Add plugin repositories in **Plugin Repositories** (for example, `openRin/theme-shiue#main`).
+3. Click **Deploy Now** to sync `RIN_PLUGINS` and trigger your GitHub Actions deployment workflow.
+
+### Option B: `RIN_PLUGINS` Variable
 
 Separate multiple entries with newlines, commas, semicolons, or spaces. Lines starting with `#` are treated as comments.
 
 ```env
 RIN_PLUGINS="
-  # Community theme
-  https://github.com/owner/rin-theme-example#main
+  # Official community theme (Shiue Masonry)
+  openRin/theme-shiue#main
   # Pin to a tag, commit, or monorepo subpath
   https://github.com/owner/rin-mod-guestbook@v1.0.0
   https://github.com/owner/rin-plugins/tree/main/packages/my-plugin
   https://github.com/owner/rin-pinned/commit/abc1234
-  # Shorthand
-  owner/another-plugin#dev
 "
 ```
 
-For local plugin development, you can also reference a workspace-relative directory:
+For local plugin development, reference a workspace-relative directory:
 
 ```bash
 RIN_PLUGINS="local:./my-plugin" bun run build
@@ -36,9 +42,9 @@ For private GitHub repositories, provide `GITHUB_TOKEN` during the build.
 
 ## Authoring a Plugin
 
-### Standalone Development (npm SDKs)
+### Standalone Development (`@openrin/*` npm SDKs)
 
-Develop themes or feature modules in an independent repository using the published `@openrin/*` SDK packages:
+Develop themes or feature modules in an independent repository using the published `@openrin/*` SDK packages (see [`openRin/theme-shiue`](https://github.com/openRin/theme-shiue) for a complete real-world example):
 
 ```bash
 bun add -D @openrin/theme-sdk @openrin/contracts @openrin/i18n
@@ -76,7 +82,7 @@ Every plugin (or monorepo subpath) must contain a `rin-plugin.json` manifest at 
 
 | Field | Required | Description |
 | :--- | :--- | :--- |
-| `id` | Yes | Unique kebab-case identifier (`2-49` chars, `[a-z0-9-]`), cannot collide with built-ins (`classic`, `shiue`, `comments`, `search`, `moments`, `friends`, `analytics`, `ai-summary`, `importer`). |
+| `id` | Yes | Unique kebab-case identifier (`2-49` chars, `[a-z0-9-]`), cannot collide with built-ins (`classic`, `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`). |
 | `kind` | Yes | `"theme"` or `"module"`. |
 | `name` | Yes | Display name (`1-80` chars). |
 | `entry` | Yes | Relative path to the TypeScript/JavaScript entry module. |

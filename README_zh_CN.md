@@ -5,7 +5,7 @@
 [![CI](https://github.com/openRin/Rin/actions/workflows/ci.yml/badge.svg)](https://github.com/openRin/Rin/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
-面向 Edge 架构的开源模块化博客平台，基于 **Hono JSX**、**Vue 3**、**Hono**、**Drizzle ORM**、**Vite 8**、**Pure Less** 与 **Cloudflare Workers + D1** 构建。
+面向 Edge 架构的开源模块化博客平台，基于 **Sync Micro-JSX**、**Micro-Fetch Router**、**Typed Micro-DB**（纯 D1 SQL）、**Micro-Validator**、**Vue 3**（仅管理后台 SPA）、**零 Vue 原生 TS Islands**、**Vite 8**、**Pure Less** 与 **Cloudflare Workers + D1** 构建。
 
 ---
 
@@ -28,18 +28,18 @@ bun install
 bun run deploy
 ```
 
-查看 [部署指南](./docs/guide/deploy.md) 了解 GitHub Actions 自动部署、无需重新构建的动态 R2 绑定、S3 存储、Turnstile 验证与从主分支（`main`）迁移指南。
+查看 [部署指南](./docs/guide/deploy.md) 了解 GitHub Actions 自动部署、免重建动态 Cloudflare 绑定、S3 存储、Turnstile 验证与从主分支（`main`）迁移指南。
 
 ---
 
 ## 核心特性
 
-- **极致边缘性能** — Workers 原生 Hono JSX SSR 结合 Cloudflare PoP 缓存（`caches.default`）、**D1 Sessions API 读写分离与副本路由**、`Server-Timing` 分步耗时诊断、单次 RTT 批处理查询与按需激活 Vue 3 Islands；纯阅读页面零客户端 JS。
-- **双内置主题与社区外观** — 默认提供 **Rin Classic**（三轨居中导航栏、多种顶栏与卡片样式）与 **Shiue**（瀑布流极简排版），并支持通过 `RIN_PLUGINS` 在构建期引入社区主题。
-- **所见即所得排版** — 后台写作时在浏览器完成 Shiki 高亮、KaTeX 公式与 Mermaid 图表预渲染，Worker 端通过 `sanitizeRenderedHtml` 做严格白名单清洗。
-- **模块化与社区插件生态** — 内置 **评论**（Shiue 风格紧凑弹窗 + 嵌套回复）、**FTS5 全文搜索**、**动态（Moments）**、**友链**、**PV/UV 统计**、**AI 摘要与多语言翻译**、**备份与导入**（Markdown / WordPress XML / Rin `.zip` 完整备份包 `rin-export-v1`）均可独立开关；同时支持通过 `RIN_PLUGINS` 在构建期接入社区功能模块。
-- **免重建动态 R2 与兼容 S3 存储** — 自动识别 Cloudflare Dashboard 中动态绑定的任意 R2 存储桶（推荐 `MEDIA_BUCKET`），兼容 S3 Path-Style、目录前缀、`/blob/*` 私有代理与 **Cloudflare Turnstile** 防刷。
-- **多语言与顺滑交互** — 原生支持 `zh-CN`、`zh-TW`、`en`、`ja`，支持文章语言标签拖拽排序、个人资料与头像编辑、全局无布局偏移 Toast 提示以及弹窗/浮层表单。
+- **极致边缘性能** — Workers 原生 Sync Micro-JSX SSR 结合 Cloudflare PoP 缓存（`caches.default`）、可选 KV 二级缓存（`CACHE_KV`）、ETag/`must-revalidate` 协商缓存、**D1 Sessions API 读写分离与副本路由**、`Server-Timing` 分步耗时诊断、单次 RTT 批处理查询与零 Vue 原生 TS Islands；纯阅读页面零客户端 JS。
+- **内置主题与社区外观** — 默认内置 **Rin Classic**（`@openrin/theme-classic`，支持列表/正文封面图开关），并可通过后台 **GitHub App 插件管理器** 或 `RIN_PLUGINS` 安装 **[Shiue](https://github.com/openRin/theme-shiue)** 等社区主题，在 Master-Detail 主题面板中统一配置。
+- **富文本 Markdown 排版** — 支持 GitHub 风格 Callouts（`NOTE`、`TIP`、`IMPORTANT`、`WARNING`、`CAUTION`）、Shiki 与边缘代码高亮、KaTeX 公式与 Mermaid 图表渲染，Worker 端通过 `sanitizeRenderedHtml` 做严格白名单清洗。
+- **模块化与社区插件生态** — 内置 **评论**（Shiue 风格紧凑弹窗 + 嵌套回复）、**FTS5 全文搜索**、**动态（Moments）**、**友链**、**PV/UV 统计**、**访问洞察（Analytics Insights）**（多维堆叠柱状图与分层自动压缩）、**AI 摘要与一键批量翻译**（支持 Queue 与异步回退）、**备份与导入**（Markdown / WordPress XML / Rin `.zip` 完整备份包 `rin-export-v1`）均可独立开关；同时支持通过 `RIN_PLUGINS` 与 `@openrin/*` npm SDK 构建社区插件。
+- **免重建动态 Cloudflare 绑定与 S3** — 自动识别 Cloudflare Dashboard 中动态绑定的 **R2**、**Workers AI**、**KV**、**Queues**、**Images**、**Rate Limiter** 与 **Analytics Engine**，并在部署时自动保留 Dashboard 绑定（`scripts/cf-bindings.ts`）；同时兼容 S3 Path-Style、目录前缀、`/blob/*` 私有代理与 **Cloudflare Turnstile** 防刷。
+- **多语言与顺滑交互** — 原生支持 `zh-CN`、`zh-TW`、`en`、`ja`，缺少对应翻译时列表默认回退展示主语言版本；支持 Unicode 与自增数字 ID Slug、文章语言标签拖拽排序、个人资料与头像裁剪、全局无布局偏移 Toast 提示以及弹窗/浮层表单。
 
 ---
 
@@ -54,7 +54,7 @@ bun run deploy
 | `bun run check` | 检查全部工作区类型（`TypeScript 7` + `@vue/content-mapper`） |
 | `bun run test` | 运行全部单元与集成测试 |
 | `bun run build` | 同步插件、构建管理后台与 Web Worker 并组装 `/admin/` |
-| `bun run deploy` | 构建并部署一体化的 Worker，同时自动应用 D1 迁移 |
+| `bun run deploy` | 构建并部署一体化 Worker、保留 Dashboard 绑定并自动应用 D1 迁移 |
 
 ---
 

@@ -26,10 +26,10 @@ bun run dev:admin
 
 ## Project Layout
 
-- `apps/web` — Cloudflare Worker entrypoint, Hono JSX SSR, Pure Less styles, and Vue 3 Islands
+- `apps/web` — Cloudflare Worker entrypoint, Sync Micro-JSX SSR, Pure Less styles, and zero-Vue vanilla TS Islands
 - `apps/admin` — Vue 3 + Vite 8 Admin SPA (embedded at `/admin/`)
-- `packages/*` — Shared contracts, i18n, Markdown sanitizer/renderer, DB schema, UI kit, Core, Theme SDK, Themes (`theme-classic`, `theme-shiue`), and Hono API server
-- `scripts/*` — Build-time plugin fetcher (`fetch-plugins.ts`), asset assembler, and Cloudflare deploy scripts
+- `packages/*` — Shared contracts (Micro-Validator & Micro-Fetch `Router`), i18n, Markdown sanitizer/renderer, Typed Micro-DB, UI kit, Core, Theme SDK, built-in `theme-classic`, and API server
+- `scripts/*` — Build-time plugin fetcher (`fetch-plugins.ts`), asset assembler (`assemble-admin.ts`), Cloudflare binding preserver (`cf-bindings.ts`), deploy helper (`deploy-cf.ts`), and SDK publisher (`sdk.ts`)
 
 See [Architecture](./docs/architecture.md) for package boundaries.
 
@@ -46,4 +46,4 @@ bun run test
 bun run build
 ```
 
-Follow [Conventional Commits](https://www.conventionalcommits.org/) (e.g., `feat:`, `fix:`, `docs:`, `refactor:`, `chore:`, `test:`). Compose `@rin/ui` and `@rin/theme-sdk` primitives instead of raw layout `<div>`s, use `RinSelect`, `RinCheckbox`, `RinDialog`, `RinPopover`, `RinFileUpload`, and `toast` (`RinToaster`) for transient feedback (avoid layout-shifting inline alerts), use Pure Less (`.less`), and avoid `.mjs` source files.
+Follow [Conventional Commits](https://www.conventionalcommits.org/) (e.g., `feat:`, `fix:`, `docs:`, `refactor:`, `chore:`, `test:`). Compose `@openrin/ui` and `@openrin/theme-sdk` primitives instead of raw layout `<div>`s, use `RinSelect`, `RinCheckbox`, `RinDialog`, `RinPopover`, `RinFileUpload`, and `toast` (`RinToaster`) for transient feedback (avoid layout-shifting inline alerts), use Pure Less (`.less`), and avoid `.mjs` source files.

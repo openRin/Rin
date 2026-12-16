@@ -10,7 +10,7 @@ Include the affected commit or release, attacker starting permissions, and a rep
 
 ## Threat Model
 
-Rin is a self-hosted blogging platform powered by Astro, Vue 3, Hono, Cloudflare Workers, and D1:
+Rin is a self-hosted blogging platform powered by Sync Micro-JSX SSR, Vue 3 (Admin SPA), Micro-Fetch Router, Cloudflare Workers, and D1:
 
 - **Trusted roles**: `admin` (full site, theme, module, and user control) and `author` (creates and edits own posts, moments, and media).
 - **Untrusted visitors**: anonymous readers and `member` accounts (comment submission, friend link applications).
@@ -22,7 +22,7 @@ In-scope vulnerabilities cross a trust boundary (e.g., auth/RBAC bypass, privile
 ## Out of Scope / Intended Behavior
 
 - **Admin-configured external URLs** — Requests to URLs set by the site administrator (webhooks, friend links, OAuth endpoints, AI API bases, S3 endpoints) are intended functionality.
-- **Allowlisted author embeds** — All authored HTML passes through `sanitizeRenderedHtml` in `@rin/markdown/edge`; public guest comments accept plain text only.
+- **Allowlisted author embeds** — All authored HTML passes through `sanitizeRenderedHtml` in `@openrin/markdown/edge`; public guest comments accept plain text only.
 - **Public content & metadata** — Published posts, moments, tags, friends, feeds, and site identity endpoints are public by design.
 - **Operator misconfiguration** — Security issues caused by operator deployment configuration, CORS allowlist choices, or secret exposure.
 - **Optional Cloudflare edge headers** — Missing optional edge rules (CSP, HSTS, rate limiting) without an actionable trust-boundary exploit.
