@@ -1,11 +1,18 @@
-import type { Permission, Role } from "@openrin/contracts";
+import type { Permission, Role, UserDTO } from "@openrin/contracts";
 import { hasPermission } from "@openrin/core";
+import type { RinDatabase } from "@openrin/db";
+import { attachInternalContext } from "../middleware/internal-context.ts";
 
 export type McpInternalFetch = (request: Request) => Promise<Response>;
 
 export interface McpToolContext {
   origin: string;
   headers: Headers;
+  user: UserDTO | null;
+  authMode: "cookie" | "bearer" | "pat" | null;
+  sessionId: string | null;
+  db: RinDatabase;
+  rawDb: D1Database;
   internalFetch: McpInternalFetch;
 }
 
@@ -47,6 +54,13 @@ async function callApi(
     method: init.method ?? "GET",
     headers,
     ...(hasBody ? { body: JSON.stringify(init.body) } : {}),
+  });
+  attachInternalContext(req, {
+    user: ctx.user,
+    authMode: ctx.authMode,
+    sessionId: ctx.sessionId,
+    db: ctx.db,
+    rawDb: ctx.rawDb,
   });
   const res = await ctx.internalFetch(req);
   const text = await res.text();
@@ -106,13 +120,14 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
     inputSchema: { type: "object", properties: {} },
     mutating: false,
     async execute(_args, ctx) {
-      const [siteRes, meRes] = await Promise.all([
-        callApi(ctx, "/v1/site"),
-        callApi(ctx, "/v1/auth/me"),
-      ]);
+      const siteRes = await callApi(ctx, "/v1/site");
       if (!siteRes.ok) return toResult(siteRes, false);
-      if (!meRes.ok) return toResult(meRes, false);
-      return { data: { site: siteRes.data, me: meRes.data } };
+      return {
+        data: {
+          site: siteRes.data,
+          me: { user: ctx.user, authMode: ctx.authMode },
+        },
+      };
     },
   },
   apiTool(

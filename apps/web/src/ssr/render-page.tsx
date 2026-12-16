@@ -13,7 +13,7 @@ function readD1BookmarkCookie(request: Request): string | undefined {
     const eq = part.indexOf("=");
     if (eq === -1) continue;
     const name = part.slice(0, eq).trim();
-    if (name !== "rin_d1_bookmark") continue;
+    if (name !== "rin_d1_bm") continue;
     try {
       const value = decodeURIComponent(part.slice(eq + 1).trim()).trim();
       return BOOKMARK_COOKIE_RE.test(value) ? value : undefined;

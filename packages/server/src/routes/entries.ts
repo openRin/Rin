@@ -7,30 +7,37 @@ import {
   type TocItem,
   UpsertEntrySchema,
 } from "@openrin/contracts";
-import { bumpCacheEpoch, canManageEntry, hasPermission } from "@openrin/core";
 import {
-  deleteRow,
-  findMany,
+  canManageEntry,
+  hasPermission,
+  parseCacheEpochFromBatchResult,
+  prepareCacheEpochBumpStatement,
+} from "@openrin/core";
+import {
   findOne,
   insertRow,
   prepDelete,
   prepInsert,
-  queryAll,
+  prepUpdate,
   sql,
-  updateRow,
+  type TableRow,
 } from "@openrin/db";
 import { generateAiSummaryForEntry } from "../ai-summary.ts";
 import { resolveTaskQueue } from "../cf-bindings.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError, resolveRequestLocaleFromContext, validateJson } from "../errors.ts";
-import { deleteEntryFts, syncEntryFts } from "../fts.ts";
+import { prepareDeleteEntryFtsStatement, prepareSyncEntryFtsStatements } from "../fts.ts";
 import { requireAuth } from "../middleware/auth.ts";
 import { requireFeature } from "../middleware/feature.ts";
 import { Router } from "../router.ts";
 import { enqueueOrRunTask } from "../runtime.ts";
-import { compileTranslation, syncTagsForEntry } from "../services/entry-writer.ts";
+import { compileTranslation, prepareSyncTagsStatements } from "../services/entry-writer.ts";
 import { parseIdParam, safeJsonParse } from "../utils.ts";
 import { registerEntryBatchRoutes } from "./entries-batch.ts";
+
+function isUniqueSlugError(err: unknown): boolean {
+  return err instanceof Error && /UNIQUE constraint failed/i.test(err.message);
+}
 
 export function createEntryRoutes() {
   const app = new Router<ServerEnv>();
@@ -48,47 +55,66 @@ export function createEntryRoutes() {
     const db = c.get("db");
     const typeFilter = c.req.query("type");
     const statusFilter = c.req.query("status");
-    const entryRows = await findMany(db, "entries", {
-      where: {
-        type: typeFilter === "post" || typeFilter === "page" ? typeFilter : undefined,
-        status:
-          statusFilter === "draft" || statusFilter === "published" || statusFilter === "archived"
-            ? statusFilter
-            : undefined,
-        author_id: !hasPermission(user.role, "entries:manage:any") ? user.id : undefined,
-      },
-      orderBy: "pinned DESC, updated_at DESC, id DESC",
-    });
+    const validType = typeFilter === "post" || typeFilter === "page" ? typeFilter : undefined;
+    const validStatus =
+      statusFilter === "draft" || statusFilter === "published" || statusFilter === "archived"
+        ? statusFilter
+        : undefined;
+    const authorIdFilter = !hasPermission(user.role, "entries:manage:any") ? user.id : undefined;
 
+    const conditions: string[] = [];
+    const args: unknown[] = [];
+    if (validType) {
+      conditions.push("e.type = ?");
+      args.push(validType);
+    }
+    if (validStatus) {
+      conditions.push("e.status = ?");
+      args.push(validStatus);
+    }
+    if (authorIdFilter !== undefined) {
+      conditions.push("e.author_id = ?");
+      args.push(authorIdFilter);
+    }
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")} ` : "";
+
+    const [entryBatchRes, trBatchRes, tagBatchRes] = await db.batch([
+      db
+        .prepare(
+          `SELECT e.*, u.display_name AS author_name FROM entries e LEFT JOIN users u ON e.author_id = u.id ${whereClause}ORDER BY e.pinned DESC, e.updated_at DESC, e.id DESC`,
+        )
+        .bind(...args),
+      db
+        .prepare(
+          `SELECT t.entry_id, t.locale, t.title, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id ${whereClause}ORDER BY t.sort_order ASC, t.id ASC`,
+        )
+        .bind(...args),
+      db
+        .prepare(
+          `SELECT et.entry_id, tg.slug FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id INNER JOIN entries e ON et.entry_id = e.id ${whereClause}`,
+        )
+        .bind(...args),
+    ]);
+
+    const entryRows = (entryBatchRes?.results ?? []) as Array<
+      TableRow<"entries"> & { author_name: string | null }
+    >;
     if (entryRows.length === 0) {
       return c.json({ items: [] as AdminEntryListItemDTO[] });
     }
 
-    const entryIds = entryRows.map((row) => row.id);
-    const authorIds = [...new Set(entryRows.map((row) => row.author_id))];
+    const translationRows = (trBatchRes?.results ?? []) as Array<{
+      entry_id: number;
+      locale: string;
+      title: string;
+      render_version: number;
+      render_mode: string;
+    }>;
+    const tagJoinRows = (tagBatchRes?.results ?? []) as Array<{
+      entry_id: number;
+      slug: string;
+    }>;
 
-    const [translationRows, authorRows, tagJoinRows] = await Promise.all([
-      queryAll<{
-        entry_id: number;
-        locale: string;
-        title: string;
-        render_version: number;
-        render_mode: string;
-      }>(
-        db,
-        sql`SELECT entry_id, locale, title, render_version, render_mode FROM entry_translations WHERE entry_id IN ${sql.in(entryIds)} ORDER BY sort_order ASC, id ASC`,
-      ),
-      queryAll<{ id: number; display_name: string }>(
-        db,
-        sql`SELECT id, display_name FROM users WHERE id IN ${sql.in(authorIds)}`,
-      ),
-      queryAll<{ entry_id: number; slug: string }>(
-        db,
-        sql`SELECT et.entry_id, t.slug FROM entry_tags et INNER JOIN tags t ON et.tag_id = t.id WHERE et.entry_id IN ${sql.in(entryIds)}`,
-      ),
-    ]);
-
-    const authorMap = new Map(authorRows.map((a) => [a.id, a.display_name]));
     const trMap = new Map<number, AdminEntryListItemDTO["translations"]>();
     for (const tr of translationRows) {
       const list = trMap.get(tr.entry_id) ?? [];
@@ -119,7 +145,7 @@ export function createEntryRoutes() {
       publishedAt: row.published_at,
       updatedAt: row.updated_at,
       authorId: row.author_id,
-      authorName: authorMap.get(row.author_id) ?? "Unknown",
+      authorName: row.author_name ?? "Unknown",
       translations: trMap.get(row.id) ?? [],
       tagSlugs: tagMap.get(row.id) ?? [],
     }));
@@ -134,7 +160,22 @@ export function createEntryRoutes() {
     const id = parseIdParam(c, "id", "entries.invalidId");
 
     const db = c.get("db");
-    const entryRow = await findOne(db, "entries", { id });
+    const [entryBatchRes, trBatchRes, tagBatchRes] = await db.batch([
+      db.prepare("SELECT * FROM entries WHERE id = ? LIMIT 1").bind(id),
+      db
+        .prepare(
+          "SELECT * FROM entry_translations WHERE entry_id = ? ORDER BY sort_order ASC, id ASC",
+        )
+        .bind(id),
+      db
+        .prepare(
+          sql`SELECT t.slug FROM entry_tags et INNER JOIN tags t ON et.tag_id = t.id WHERE et.entry_id = ${id}`
+            .text,
+        )
+        .bind(id),
+    ]);
+
+    const entryRow = (entryBatchRes?.results?.[0] ?? null) as TableRow<"entries"> | null;
     if (!entryRow) {
       throw new AppError("NOT_FOUND", 404, "entries.notFound");
     }
@@ -142,16 +183,8 @@ export function createEntryRoutes() {
       throw new AppError("FORBIDDEN", 403, "entries.noViewPermission");
     }
 
-    const [translationRows, tagRows] = await Promise.all([
-      findMany(db, "entry_translations", {
-        where: { entry_id: id },
-        orderBy: "sort_order ASC, id ASC",
-      }),
-      queryAll<{ slug: string }>(
-        db,
-        sql`SELECT t.slug FROM entry_tags et INNER JOIN tags t ON et.tag_id = t.id WHERE et.entry_id = ${id}`,
-      ),
-    ]);
+    const translationRows = (trBatchRes?.results ?? []) as TableRow<"entry_translations">[];
+    const tagRows = (tagBatchRes?.results ?? []) as Array<{ slug: string }>;
 
     const defaultFeatures: EntryFeatures = {
       hasCode: false,
@@ -200,45 +233,49 @@ export function createEntryRoutes() {
     const input = c.req.valid<InferOutput<typeof UpsertEntrySchema>>("json");
     const rawSlug = input.slug?.trim() ?? "";
 
-    if (rawSlug) {
-      const existing = await findOne(db, "entries", { slug: rawSlug });
-      if (existing) {
-        throw new AppError("CONFLICT", 409, "entries.slugExists", {
-          params: { slug: rawSlug },
-        });
-      }
-    }
-
     const nowIso = new Date().toISOString();
     const publishedAt =
       input.status === "published" ? (input.publishedAt ?? nowIso) : input.publishedAt;
 
-    const created = await insertRow(db, "entries", {
-      slug: rawSlug || `__pending_${crypto.randomUUID()}`,
-      type: input.type,
-      status: input.status,
-      author_id: user.id,
-      cover_image: input.coverImage ?? null,
-      pinned: input.pinned ? 1 : 0,
-      listed: input.listed ? 1 : 0,
-      published_at: publishedAt,
-      created_at: nowIso,
-      updated_at: nowIso,
-    });
+    let created: TableRow<"entries">;
+    try {
+      created = await insertRow(db, "entries", {
+        slug: rawSlug || `__pending_${crypto.randomUUID()}`,
+        type: input.type,
+        status: input.status,
+        author_id: user.id,
+        cover_image: input.coverImage ?? null,
+        pinned: input.pinned ? 1 : 0,
+        listed: input.listed ? 1 : 0,
+        published_at: publishedAt,
+        created_at: nowIso,
+        updated_at: nowIso,
+      });
+    } catch (err) {
+      if (rawSlug && isUniqueSlugError(err)) {
+        throw new AppError("CONFLICT", 409, "entries.slugExists", {
+          params: { slug: rawSlug },
+        });
+      }
+      throw err;
+    }
 
-    let finalSlug = rawSlug;
-    if (!finalSlug) {
-      const idSlug = String(created.id);
-      const taken = await findOne(db, "entries", { slug: idSlug });
-      finalSlug = taken ? `post-${created.id}` : idSlug;
-      await updateRow(db, "entries", { slug: finalSlug }, { id: created.id });
+    const writeStmts: D1PreparedStatement[] = [];
+    if (!rawSlug) {
+      const idStr = String(created.id);
+      writeStmts.push(
+        db
+          .prepare(
+            "UPDATE entries SET slug = CASE WHEN EXISTS(SELECT 1 FROM entries WHERE slug = ? AND id != ?) THEN 'post-' || ? ELSE ? END WHERE id = ? RETURNING slug",
+          )
+          .bind(idStr, created.id, idStr, idStr, created.id),
+      );
     }
 
     const ftsPayload = [];
-    const trStmts: D1PreparedStatement[] = [];
     for (const [sortOrder, tr] of input.translations.entries()) {
       const compiled = compileTranslation(tr);
-      trStmts.push(
+      writeStmts.push(
         prepInsert(db, "entry_translations", {
           entry_id: created.id,
           locale: tr.locale,
@@ -263,11 +300,23 @@ export function createEntryRoutes() {
         plainText: compiled.plainText,
       });
     }
-    if (trStmts.length > 0) await db.batch(trStmts);
 
-    await syncTagsForEntry(db, created.id, input.tagSlugs);
-    await syncEntryFts(c.get("rawDb"), created.id, created.status, ftsPayload);
-    const cacheEpoch = await bumpCacheEpoch(db);
+    writeStmts.push(
+      ...prepareSyncTagsStatements(db, created.id, input.tagSlugs, { replace: false, nowIso }),
+      ...prepareSyncEntryFtsStatements(c.get("rawDb"), created.id, created.status, ftsPayload, {
+        skipDelete: true,
+      }),
+      prepareCacheEpochBumpStatement(db, nowIso),
+    );
+
+    const batchResults = await db.batch(writeStmts);
+    const finalSlug = rawSlug
+      ? rawSlug
+      : (((batchResults[0]?.results?.[0] as { slug?: string } | undefined)?.slug ??
+          String(created.id)) as string);
+    const cacheEpoch = parseCacheEpochFromBatchResult(
+      batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }>,
+    );
 
     return c.json({ id: created.id, slug: finalSlug, cacheEpoch }, 201);
   });
@@ -277,7 +326,31 @@ export function createEntryRoutes() {
     const id = parseIdParam(c, "id", "entries.invalidId");
 
     const db = c.get("db");
-    const existing = await findOne(db, "entries", { id });
+    const input = c.req.valid<InferOutput<typeof UpsertEntrySchema>>("json");
+    const rawSlug = input.slug?.trim() ?? "";
+    const idSlug = String(id);
+
+    const preStmts: D1PreparedStatement[] = [
+      db
+        .prepare("SELECT id, slug, author_id, published_at FROM entries WHERE id = ? LIMIT 1")
+        .bind(id),
+      db.prepare("SELECT locale, ai_summary FROM entry_translations WHERE entry_id = ?").bind(id),
+    ];
+    if (!rawSlug) {
+      preStmts.push(
+        db
+          .prepare("SELECT 1 AS taken FROM entries WHERE slug = ? AND id != ? LIMIT 1")
+          .bind(idSlug, id),
+      );
+    }
+
+    const preResults = await db.batch(preStmts);
+    const existing = (preResults[0]?.results?.[0] ?? null) as {
+      id: number;
+      slug: string;
+      author_id: number;
+      published_at: string | null;
+    } | null;
     if (!existing) {
       throw new AppError("NOT_FOUND", 404, "entries.notFound");
     }
@@ -285,26 +358,20 @@ export function createEntryRoutes() {
       throw new AppError("FORBIDDEN", 403, "entries.notOwner");
     }
 
-    const input = c.req.valid<InferOutput<typeof UpsertEntrySchema>>("json");
-    const rawSlug = input.slug?.trim() ?? "";
-    let nextSlug = rawSlug;
-    if (!nextSlug) {
-      const idSlug = String(id);
-      if (existing.slug === idSlug) {
-        nextSlug = idSlug;
-      } else {
-        const taken = await findOne(db, "entries", { slug: idSlug });
-        nextSlug = taken && taken.id !== id ? `post-${id}` : idSlug;
-      }
-    }
-    if (nextSlug !== existing.slug) {
-      const collision = await findOne(db, "entries", { slug: nextSlug });
-      if (collision && collision.id !== id) {
-        throw new AppError("CONFLICT", 409, "entries.slugExists", {
-          params: { slug: nextSlug },
-        });
-      }
-    }
+    const idTaken = Boolean(preResults[2]?.results?.[0]);
+    const nextSlug = rawSlug
+      ? rawSlug
+      : existing.slug === idSlug
+        ? idSlug
+        : idTaken
+          ? `post-${id}`
+          : idSlug;
+
+    const prevTranslations = (preResults[1]?.results ?? []) as Array<{
+      locale: string;
+      ai_summary: string | null;
+    }>;
+    const aiSummaryMap = new Map(prevTranslations.map((t) => [t.locale, t.ai_summary]));
 
     const nowIso = new Date().toISOString();
     const publishedAt =
@@ -312,33 +379,29 @@ export function createEntryRoutes() {
         ? (input.publishedAt ?? existing.published_at ?? nowIso)
         : (input.publishedAt ?? existing.published_at);
 
-    await updateRow(
-      db,
-      "entries",
-      {
-        slug: nextSlug,
-        type: input.type,
-        status: input.status,
-        cover_image: input.coverImage ?? null,
-        pinned: input.pinned ? 1 : 0,
-        listed: input.listed ? 1 : 0,
-        published_at: publishedAt,
-        updated_at: nowIso,
-      },
-      { id },
-    );
-
-    // Preserve existing aiSummary per locale across edits
-    const prevTranslations = await findMany(db, "entry_translations", {
-      where: { entry_id: id },
-    });
-    const aiSummaryMap = new Map(prevTranslations.map((t) => [t.locale, t.ai_summary]));
-
     const ftsPayload = [];
-    const trStmts: D1PreparedStatement[] = [prepDelete(db, "entry_translations", { entry_id: id })];
+    const writeStmts: D1PreparedStatement[] = [
+      prepUpdate(
+        db,
+        "entries",
+        {
+          slug: nextSlug,
+          type: input.type,
+          status: input.status,
+          cover_image: input.coverImage ?? null,
+          pinned: input.pinned ? 1 : 0,
+          listed: input.listed ? 1 : 0,
+          published_at: publishedAt,
+          updated_at: nowIso,
+        },
+        { id },
+      ),
+      prepDelete(db, "entry_translations", { entry_id: id }),
+    ];
+
     for (const [sortOrder, tr] of input.translations.entries()) {
       const compiled = compileTranslation(tr);
-      trStmts.push(
+      writeStmts.push(
         prepInsert(db, "entry_translations", {
           entry_id: id,
           locale: tr.locale,
@@ -366,11 +429,28 @@ export function createEntryRoutes() {
         plainText: compiled.plainText,
       });
     }
-    await db.batch(trStmts);
 
-    await syncTagsForEntry(db, id, input.tagSlugs);
-    await syncEntryFts(c.get("rawDb"), id, input.status, ftsPayload);
-    const cacheEpoch = await bumpCacheEpoch(db);
+    writeStmts.push(
+      ...prepareSyncTagsStatements(db, id, input.tagSlugs, { replace: true, nowIso }),
+      ...prepareSyncEntryFtsStatements(c.get("rawDb"), id, input.status, ftsPayload),
+      prepareCacheEpochBumpStatement(db, nowIso),
+    );
+
+    let batchResults: D1Result[];
+    try {
+      batchResults = await db.batch(writeStmts);
+    } catch (err) {
+      if (isUniqueSlugError(err)) {
+        throw new AppError("CONFLICT", 409, "entries.slugExists", {
+          params: { slug: nextSlug },
+        });
+      }
+      throw err;
+    }
+
+    const cacheEpoch = parseCacheEpochFromBatchResult(
+      batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }>,
+    );
 
     return c.json({ id, slug: nextSlug, cacheEpoch });
   });
@@ -388,9 +468,14 @@ export function createEntryRoutes() {
       throw new AppError("FORBIDDEN", 403, "entries.notOwner");
     }
 
-    await deleteEntryFts(c.get("rawDb"), id);
-    await deleteRow(db, "entries", { id });
-    const cacheEpoch = await bumpCacheEpoch(db);
+    const results = await db.batch([
+      prepareDeleteEntryFtsStatement(c.get("rawDb"), id),
+      prepDelete(db, "entries", { id }),
+      prepareCacheEpochBumpStatement(db),
+    ]);
+    const cacheEpoch = parseCacheEpochFromBatchResult(
+      results[2] as D1Result<{ value_json?: string }>,
+    );
 
     return c.json({ ok: true, cacheEpoch });
   });

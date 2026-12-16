@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RinColumn, RinEmptyState } from "@openrin/ui";
+import { RinColumn, RinEmptyState, RinGrid } from "@openrin/ui";
 
 const props = withDefaults(
   defineProps<{
@@ -10,10 +10,14 @@ const props = withDefaults(
     emptyTitle: string;
     emptyDescription?: string;
     gap?: 2 | 3 | 4;
+    layout?: "column" | "grid";
+    cols?: 1 | 2 | 3 | 4;
   }>(),
   {
     emptyDescription: undefined,
     gap: 3,
+    layout: "column",
+    cols: 2,
   },
 );
 </script>
@@ -31,6 +35,16 @@ const props = withDefaults(
       <slot name="emptyAction" />
     </template>
   </RinEmptyState>
+  <RinGrid
+    v-else-if="props.layout === 'grid'"
+    :cols="props.cols"
+    :gap="props.gap"
+    :class="{ 'admin-list-refreshing': props.loading }"
+  >
+    <TransitionGroup name="admin-list">
+      <slot />
+    </TransitionGroup>
+  </RinGrid>
   <RinColumn v-else :gap="props.gap" :class="{ 'admin-list-refreshing': props.loading }">
     <TransitionGroup name="admin-list">
       <slot />

@@ -26,6 +26,7 @@ import {
 } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
+import { useCachedList } from "../composables/useCachedList.ts";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { isModuleEnabled } from "../lib/modules.ts";
@@ -33,15 +34,19 @@ import { copyWithToast, toastApiError } from "../lib/ui-utils.ts";
 
 const { t } = useAdminI18n();
 const router = useRouter();
-const assets = ref<MediaAssetDTO[]>([]);
 const uploading = ref(false);
 const cleaning = ref(false);
 const filter = ref<"all" | "entry" | "branding" | "unused">("all");
 
-const cachedMedia = apiClient.peekMedia();
-if (cachedMedia) {
-  assets.value = cachedMedia.items;
-}
+const {
+  items: assets,
+  load: loadMedia,
+  optimisticRemove,
+} = useCachedList<MediaAssetDTO>({
+  peek: () => apiClient.peekMedia()?.items,
+  fetch: async (force = false) => (await apiClient.listMedia(force)).items,
+  errorMessage: () => t("common.error"),
+});
 
 const entryAssets = computed(() =>
   assets.value.filter((item) => item.categories?.includes("entry")),
@@ -145,11 +150,6 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-async function loadMedia(force = false) {
-  const mediaRes = await apiClient.listMedia(force);
-  assets.value = mediaRes.items;
-}
-
 onMounted(() => loadMedia());
 
 async function handleFiles(files: File[]) {
@@ -175,20 +175,9 @@ async function copyMarkdown(asset: MediaAssetDTO) {
 }
 
 async function handleDelete(id: number) {
-  const idx = assets.value.findIndex((item) => item.id === id);
-  if (idx === -1) return;
-  const removed = assets.value[idx];
-  if (!removed) return;
-  assets.value.splice(idx, 1);
-
-  try {
-    await apiClient.deleteMedia(id);
-  } catch (err) {
-    if (!assets.value.some((item) => item.id === removed.id)) {
-      assets.value.splice(Math.min(idx, assets.value.length), 0, removed);
-    }
-    toastApiError(err, t("common.error"));
-  }
+  await optimisticRemove(id, () => apiClient.deleteMedia(id), {
+    fallbackError: t("common.error"),
+  });
 }
 
 async function confirmDelete(asset: MediaAssetDTO) {

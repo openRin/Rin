@@ -4,14 +4,21 @@ import type {
   I18nSettings,
   SupportedLocale,
 } from "@openrin/contracts";
-import { bumpCacheEpoch, DEFAULT_I18N_SETTINGS, readSetting, SETTING_KEYS } from "@openrin/core";
-import { findMany, findOne, insertRow, updateRow } from "@openrin/db";
+import {
+  DEFAULT_I18N_SETTINGS,
+  prepareCacheEpochBumpStatement,
+  readSetting,
+  SETTING_KEYS,
+} from "@openrin/core";
+import type { TableRow } from "@openrin/db";
+import { prepInsert, prepUpdate } from "@openrin/db";
 import { renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
 import { translateWithAi } from "./ai-translate.ts";
 import { resolveWorkersAi } from "./cf-bindings.ts";
 import type { RinEnv } from "./env.ts";
-import { syncEntryFts } from "./fts.ts";
-import type { StoredAiConfig } from "./settings-store.ts";
+import { prepareSyncEntryFtsStatements } from "./fts.ts";
+import { DEFAULT_AI_CONFIG, type StoredAiConfig } from "./settings-store.ts";
+import { safeJsonParse } from "./utils.ts";
 
 export async function isAiConfigured(db: D1Database, env?: RinEnv): Promise<boolean> {
   if (env && resolveWorkersAi(env)) {
@@ -70,32 +77,52 @@ export async function startBatchTranslateJob(
   return job;
 }
 
+export function prepareRecordBatchOutcomeStatement(
+  db: D1Database,
+  jobId: string,
+  outcome: "completed" | "skipped" | "failed",
+  errorMessage?: string,
+  nowIso = new Date().toISOString(),
+): D1PreparedStatement {
+  const addCompleted = outcome === "completed" ? 1 : 0;
+  const addSkipped = outcome === "skipped" ? 1 : 0;
+  const addFailed = outcome === "failed" ? 1 : 0;
+  const nextCompletedExpr = `(COALESCE(CAST(json_extract(value_json, '$.completed') AS INTEGER), 0) + ${addCompleted})`;
+  const nextSkippedExpr = `(COALESCE(CAST(json_extract(value_json, '$.skipped') AS INTEGER), 0) + ${addSkipped})`;
+  const nextFailedExpr = `(COALESCE(CAST(json_extract(value_json, '$.failed') AS INTEGER), 0) + ${addFailed})`;
+  const doneExpr = `(${nextCompletedExpr} + ${nextSkippedExpr} + ${nextFailedExpr} >= COALESCE(CAST(json_extract(value_json, '$.total') AS INTEGER), 0))`;
+  const statusExpr = `CASE WHEN ${doneExpr} THEN CASE WHEN ${nextFailedExpr} > 0 AND ${nextCompletedExpr} = 0 THEN 'failed' ELSE 'completed' END ELSE json_extract(value_json, '$.status') END`;
+  const finishedAtExpr = `CASE WHEN ${doneExpr} THEN ? ELSE json_extract(value_json, '$.finishedAt') END`;
+  const lastErrorExpr =
+    errorMessage !== undefined ? "?" : "json_extract(value_json, '$.lastError')";
+
+  const sql =
+    "UPDATE site_settings SET value_json = json_set(value_json, " +
+    `'$.completed', ${nextCompletedExpr}, ` +
+    `'$.skipped', ${nextSkippedExpr}, ` +
+    `'$.failed', ${nextFailedExpr}, ` +
+    "'$.updatedAt', ?, " +
+    `'$.lastError', ${lastErrorExpr}, ` +
+    `'$.status', ${statusExpr}, ` +
+    `'$.finishedAt', ${finishedAtExpr}` +
+    "), updated_at = ? " +
+    "WHERE key = ? AND json_valid(value_json) = 1 AND json_extract(value_json, '$.id') = ?";
+
+  const bindings: unknown[] = [nowIso];
+  if (errorMessage !== undefined) {
+    bindings.push(errorMessage);
+  }
+  bindings.push(nowIso, nowIso, SETTING_KEYS.AI_TRANSLATE_JOB, jobId);
+  return db.prepare(sql).bind(...bindings);
+}
+
 export async function recordBatchTranslateOutcome(
   db: D1Database,
   jobId: string,
   outcome: "completed" | "skipped" | "failed",
   errorMessage?: string,
 ): Promise<void> {
-  const current = await readBatchTranslateJob(db);
-  if (!current || current.id !== jobId) return;
-
-  const nowIso = new Date().toISOString();
-  const next: BatchTranslateJobStatus = {
-    ...current,
-    completed: current.completed + (outcome === "completed" ? 1 : 0),
-    skipped: current.skipped + (outcome === "skipped" ? 1 : 0),
-    failed: current.failed + (outcome === "failed" ? 1 : 0),
-    updatedAt: nowIso,
-    lastError: errorMessage ?? current.lastError,
-  };
-
-  const processed = next.completed + next.skipped + next.failed;
-  if (processed >= next.total) {
-    next.status = next.failed > 0 && next.completed === 0 ? "failed" : "completed";
-    next.finishedAt = nowIso;
-  }
-
-  await writeBatchTranslateJob(db, next);
+  await prepareRecordBatchOutcomeStatement(db, jobId, outcome, errorMessage).run();
 }
 
 export interface TranslateEntryOptions {
@@ -113,8 +140,8 @@ export async function translateEntryToLocale(
   targetLocale: SupportedLocale,
   options?: TranslateEntryOptions,
 ): Promise<{ ok: boolean; skipped?: boolean; reason?: string }> {
-  const finish = async (
-    outcome: "completed" | "skipped" | "failed",
+  const finishEarly = async (
+    outcome: "skipped" | "failed",
     result: { ok: boolean; skipped?: boolean; reason?: string },
   ) => {
     if (options?.jobId && !(outcome === "failed" && options.skipFailureRecord)) {
@@ -123,32 +150,51 @@ export async function translateEntryToLocale(
     return result;
   };
 
-  const entry = await findOne(db, "entries", { id: entryId });
+  const [entryRes, trRes, settingsRes] = await db.batch([
+    db.prepare("SELECT * FROM entries WHERE id = ? LIMIT 1").bind(entryId),
+    db
+      .prepare(
+        "SELECT * FROM entry_translations WHERE entry_id = ? ORDER BY sort_order ASC, id ASC",
+      )
+      .bind(entryId),
+    db
+      .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?)")
+      .bind(SETTING_KEYS.I18N_CONFIG, SETTING_KEYS.AI_CONFIG),
+  ]);
+
+  const entry = (entryRes?.results?.[0] ?? null) as TableRow<"entries"> | null;
   if (!entry) {
-    return finish("skipped", { ok: false, skipped: true });
+    return finishEarly("skipped", { ok: false, skipped: true });
   }
 
-  const translations = await findMany(db, "entry_translations", {
-    where: { entry_id: entryId },
-    orderBy: "sort_order ASC, id ASC",
-  });
+  const translations = (trRes?.results ?? []) as TableRow<"entry_translations">[];
   if (translations.length === 0) {
-    return finish("skipped", { ok: false, skipped: true });
+    return finishEarly("skipped", { ok: false, skipped: true });
   }
 
   const existingTarget = translations.find((tr) => tr.locale === targetLocale);
   if (existingTarget && !options?.overwrite) {
-    return finish("skipped", { ok: true, skipped: true });
+    return finishEarly("skipped", { ok: true, skipped: true });
   }
 
-  const i18n = await readSetting<I18nSettings>(db, SETTING_KEYS.I18N_CONFIG, DEFAULT_I18N_SETTINGS);
+  const settingsRows = (settingsRes?.results ?? []) as Array<{ key: string; value_json: string }>;
+  const settingsMap = new Map(settingsRows.map((r) => [r.key, r.value_json]));
+  const i18n = safeJsonParse<I18nSettings>(
+    settingsMap.get(SETTING_KEYS.I18N_CONFIG),
+    DEFAULT_I18N_SETTINGS,
+  );
+  const aiConfig = safeJsonParse<StoredAiConfig>(
+    settingsMap.get(SETTING_KEYS.AI_CONFIG),
+    DEFAULT_AI_CONFIG,
+  );
+
   const source =
     (options?.sourceLocale && translations.find((tr) => tr.locale === options.sourceLocale)) ||
     translations.find((tr) => tr.locale === i18n.defaultLocale) ||
     translations[0]!;
 
   if (source.locale === targetLocale) {
-    return finish("skipped", { ok: true, skipped: true });
+    return finishEarly("skipped", { ok: true, skipped: true });
   }
 
   const translated = await translateWithAi(
@@ -164,10 +210,11 @@ export async function translateEntryToLocale(
     },
     options?.uiLocale ?? "en",
     options?.env,
+    aiConfig,
   );
 
   if (!translated.ok) {
-    return finish("failed", { ok: false, reason: translated.reason });
+    return finishEarly("failed", { ok: false, reason: translated.reason });
   }
 
   const nextTitle = translated.title?.trim() || source.title;
@@ -177,14 +224,59 @@ export async function translateEntryToLocale(
   const compiled = renderMarkdownEdgeFallback(nextContentMd);
   const nowIso = new Date().toISOString();
 
+  const writeStmts: D1PreparedStatement[] = [];
+  let updatedTranslations: Array<{
+    locale: string;
+    title: string;
+    summary: string;
+    plainText: string;
+  }>;
+
   if (existingTarget) {
-    await updateRow(
-      db,
-      "entry_translations",
-      {
+    writeStmts.push(
+      prepUpdate(
+        db,
+        "entry_translations",
+        {
+          title: nextTitle,
+          summary: nextSummary,
+          ai_summary: nextAiSummary ?? existingTarget.ai_summary,
+          content_md: nextContentMd,
+          rendered_html: compiled.renderedHtml,
+          toc_json: JSON.stringify(compiled.toc),
+          features_json: JSON.stringify(compiled.features),
+          render_version: compiled.renderVersion,
+          render_mode: compiled.renderMode,
+          plain_text: compiled.plainText,
+          updated_at: nowIso,
+        },
+        { id: existingTarget.id },
+      ),
+    );
+    updatedTranslations = translations.map((tr) =>
+      tr.id === existingTarget.id
+        ? {
+            locale: tr.locale,
+            title: nextTitle,
+            summary: nextSummary,
+            plainText: compiled.plainText,
+          }
+        : {
+            locale: tr.locale,
+            title: tr.title,
+            summary: tr.summary,
+            plainText: tr.plain_text,
+          },
+    );
+  } else {
+    const maxSort = translations.reduce((max, tr) => Math.max(max, tr.sort_order), -1);
+    writeStmts.push(
+      prepInsert(db, "entry_translations", {
+        entry_id: entryId,
+        locale: targetLocale,
         title: nextTitle,
         summary: nextSummary,
-        ai_summary: nextAiSummary ?? existingTarget.ai_summary,
+        ai_summary: nextAiSummary,
         content_md: nextContentMd,
         rendered_html: compiled.renderedHtml,
         toc_json: JSON.stringify(compiled.toc),
@@ -192,46 +284,36 @@ export async function translateEntryToLocale(
         render_version: compiled.renderVersion,
         render_mode: compiled.renderMode,
         plain_text: compiled.plainText,
+        sort_order: maxSort + 1,
         updated_at: nowIso,
-      },
-      { id: existingTarget.id },
+      }),
     );
-  } else {
-    const maxSort = translations.reduce((max, tr) => Math.max(max, tr.sort_order), -1);
-    await insertRow(db, "entry_translations", {
-      entry_id: entryId,
-      locale: targetLocale,
-      title: nextTitle,
-      summary: nextSummary,
-      ai_summary: nextAiSummary,
-      content_md: nextContentMd,
-      rendered_html: compiled.renderedHtml,
-      toc_json: JSON.stringify(compiled.toc),
-      features_json: JSON.stringify(compiled.features),
-      render_version: compiled.renderVersion,
-      render_mode: compiled.renderMode,
-      plain_text: compiled.plainText,
-      sort_order: maxSort + 1,
-      updated_at: nowIso,
-    });
+    updatedTranslations = [
+      ...translations.map((tr) => ({
+        locale: tr.locale,
+        title: tr.title,
+        summary: tr.summary,
+        plainText: tr.plain_text,
+      })),
+      {
+        locale: targetLocale,
+        title: nextTitle,
+        summary: nextSummary,
+        plainText: compiled.plainText,
+      },
+    ];
   }
 
-  const refreshed = await findMany(db, "entry_translations", {
-    where: { entry_id: entryId },
-    orderBy: "sort_order ASC, id ASC",
-  });
-  await syncEntryFts(
-    db,
-    entryId,
-    entry.status,
-    refreshed.map((tr) => ({
-      locale: tr.locale,
-      title: tr.title,
-      summary: tr.summary,
-      plainText: tr.plain_text,
-    })),
+  writeStmts.push(
+    ...prepareSyncEntryFtsStatements(db, entryId, entry.status, updatedTranslations),
+    prepareCacheEpochBumpStatement(db, nowIso),
   );
-  await bumpCacheEpoch(db);
+  if (options?.jobId) {
+    writeStmts.push(
+      prepareRecordBatchOutcomeStatement(db, options.jobId, "completed", undefined, nowIso),
+    );
+  }
 
-  return finish("completed", { ok: true, skipped: false });
+  await db.batch(writeStmts);
+  return { ok: true, skipped: false };
 }

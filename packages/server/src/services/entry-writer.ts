@@ -1,5 +1,5 @@
 import type { UpsertTranslationInput } from "@openrin/contracts";
-import { findOne, prepDelete, prepInsert, type RinDatabase } from "@openrin/db";
+import { prepDelete, type RinDatabase } from "@openrin/db";
 import {
   detectFeatures,
   extractPlainText,
@@ -44,41 +44,58 @@ export function compileTranslation(tr: UpsertTranslationInput) {
   return renderMarkdownEdgeFallback(tr.contentMd);
 }
 
+export function prepareSyncTagsStatements(
+  db: RinDatabase,
+  entryId: number,
+  rawTagSlugs: readonly string[],
+  options: { replace?: boolean; nowIso?: string } = {},
+): D1PreparedStatement[] {
+  const stmts: D1PreparedStatement[] = [];
+  if (options.replace !== false) {
+    stmts.push(prepDelete(db, "entry_tags", { entry_id: entryId }));
+  }
+
+  const bySlug = new Map<string, string>();
+  for (const raw of rawTagSlugs) {
+    const name = raw.trim();
+    if (!name) continue;
+    const tagSlug = slugify(name, "tag");
+    if (!bySlug.has(tagSlug)) {
+      bySlug.set(tagSlug, name);
+    }
+  }
+
+  if (bySlug.size === 0) {
+    return stmts;
+  }
+
+  const nowIso = options.nowIso ?? new Date().toISOString();
+  for (const [tagSlug, name] of bySlug.entries()) {
+    stmts.push(
+      db
+        .prepare(
+          "INSERT INTO tags (slug, name, created_at) VALUES (?, ?, ?) ON CONFLICT(slug) DO NOTHING",
+        )
+        .bind(tagSlug, name, nowIso),
+    );
+    stmts.push(
+      db
+        .prepare(
+          "INSERT OR IGNORE INTO entry_tags (entry_id, tag_id, created_at) SELECT ?, id, ? FROM tags WHERE slug = ?",
+        )
+        .bind(entryId, nowIso, tagSlug),
+    );
+  }
+  return stmts;
+}
+
 export async function syncTagsForEntry(
   db: RinDatabase,
   entryId: number,
   rawTagSlugs: readonly string[],
   options: { replace?: boolean } = {},
 ) {
-  if (options.replace !== false) {
-    await db.batch([prepDelete(db, "entry_tags", { entry_id: entryId })]);
-  }
-
-  const uniqueNames = [...new Set(rawTagSlugs.map((t) => t.trim()).filter(Boolean))];
-  const nowIso = new Date().toISOString();
-  for (const name of uniqueNames) {
-    const tagSlug = slugify(name, "tag");
-    let tagRow = await findOne(db, "tags", { slug: tagSlug });
-    if (!tagRow) {
-      await db.batch([
-        prepInsert(
-          db,
-          "tags",
-          { slug: tagSlug, name, created_at: nowIso },
-          { onConflict: "DO NOTHING" },
-        ),
-      ]);
-      tagRow = await findOne(db, "tags", { slug: tagSlug });
-    }
-    if (tagRow) {
-      await db.batch([
-        prepInsert(
-          db,
-          "entry_tags",
-          { entry_id: entryId, tag_id: tagRow.id, created_at: nowIso },
-          { onConflict: "DO NOTHING" },
-        ),
-      ]);
-    }
-  }
+  const stmts = prepareSyncTagsStatements(db, entryId, rawTagSlugs, options);
+  if (stmts.length === 0) return;
+  await db.batch(stmts);
 }

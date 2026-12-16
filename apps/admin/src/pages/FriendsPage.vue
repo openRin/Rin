@@ -11,7 +11,6 @@ import {
   RinDialog,
   RinDropdownMenu,
   type RinDropdownMenuItem,
-  RinEmptyState,
   RinGrid,
   RinInput,
   RinRow,
@@ -21,6 +20,8 @@ import {
 import { Activity, Check, ExternalLink, FileText, Plus, Trash2, X } from "lucide-vue-next";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
+import AdminListState from "../components/AdminListState.vue";
+import { useCachedList } from "../composables/useCachedList.ts";
 import { apiClient } from "../lib/api-client.ts";
 import { useAvatarUpload } from "../lib/avatar-upload.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
@@ -48,9 +49,6 @@ watch(
   { immediate: true },
 );
 
-const items = ref<FriendDTO[]>([]);
-const loading = ref(true);
-const hasLoaded = ref(false);
 const checking = ref(false);
 const creating = ref(false);
 const dialogOpen = ref(false);
@@ -90,32 +88,22 @@ function healthLabel(health: FriendDTO["healthStatus"]): string {
   }
 }
 
-const cachedFriends = apiClient.peekAdminFriends();
-const cachedSettings = apiClient.peekAdminSettings();
-if (cachedFriends) {
-  items.value = cachedFriends.items;
-  loading.value = false;
-  hasLoaded.value = true;
-}
-if (cachedSettings) {
-  noticeMd.value = cachedSettings.friends.noticeMd ?? "";
-}
-
-async function load(force = false) {
-  loading.value = true;
-  try {
+const { items, loading, hasLoaded, load, optimisticRemove } = useCachedList<FriendDTO>({
+  peek: () => apiClient.peekAdminFriends()?.items,
+  fetch: async (force = false) => {
     const [friendsRes, settingsRes] = await Promise.all([
       apiClient.listAdminFriends(force),
       apiClient.getAdminSettings(),
     ]);
-    items.value = friendsRes.items;
     noticeMd.value = settingsRes.friends.noticeMd ?? "";
-    hasLoaded.value = true;
-  } catch (err) {
-    toastApiError(err, t("adminFriends.loadFailed"));
-  } finally {
-    loading.value = false;
-  }
+    return friendsRes.items;
+  },
+  errorMessage: () => t("adminFriends.loadFailed"),
+});
+
+const cachedSettings = apiClient.peekAdminSettings();
+if (cachedSettings) {
+  noticeMd.value = cachedSettings.friends.noticeMd ?? "";
 }
 
 onMounted(() => load());
@@ -181,20 +169,9 @@ async function setStatus(id: number, status: FriendStatus) {
 }
 
 async function remove(id: number) {
-  const idx = items.value.findIndex((item) => item.id === id);
-  if (idx === -1) return;
-  const removed = items.value[idx];
-  if (!removed) return;
-  items.value.splice(idx, 1);
-
-  try {
-    await apiClient.deleteFriend(id);
-  } catch (err) {
-    if (!items.value.some((item) => item.id === removed.id)) {
-      items.value.splice(Math.min(idx, items.value.length), 0, removed);
-    }
-    toastApiError(err, t("common.error"));
-  }
+  await optimisticRemove(id, () => apiClient.deleteFriend(id), {
+    fallbackError: t("common.error"),
+  });
 }
 
 async function confirmReject(f: FriendDTO) {
@@ -343,19 +320,23 @@ async function checkAllHealth() {
       </form>
     </RinDialog>
 
-    <div v-if="loading && !hasLoaded" class="admin-loading">{{ t("common.loading") }}</div>
-    <RinEmptyState v-else-if="items.length === 0" :title="t('adminFriends.empty')" />
-
-    <RinGrid v-else :cols="2" :gap="3" :class="{ 'admin-list-refreshing': loading }">
-      <TransitionGroup name="admin-list">
-        <RinCard
-          v-for="f in items"
-          :id="`friend-${f.id}`"
-          :key="f.id"
-          variant="elevated"
-          padding="md"
-          :class="{ 'admin-card-highlighted': highlightedId === f.id }"
-        >
+    <AdminListState
+      layout="grid"
+      :cols="2"
+      :loading="loading"
+      :has-loaded="hasLoaded"
+      :empty="items.length === 0"
+      :loading-text="t('common.loading')"
+      :empty-title="t('adminFriends.empty')"
+    >
+      <RinCard
+        v-for="f in items"
+        :id="`friend-${f.id}`"
+        :key="f.id"
+        variant="elevated"
+        padding="md"
+        :class="{ 'admin-card-highlighted': highlightedId === f.id }"
+      >
         <RinRow :gap="3" align="start">
           <span class="rin-avatar" data-size="lg">
             <img :src="f.avatarUrl" :alt="f.name" />
@@ -381,8 +362,7 @@ async function checkAllHealth() {
             <RinDropdownMenu :items="getFriendMenuItems(f)" :aria-label="t('common.moreActions')" />
           </RinRow>
         </RinRow>
-        </RinCard>
-      </TransitionGroup>
-    </RinGrid>
+      </RinCard>
+    </AdminListState>
   </RinColumn>
 </template>

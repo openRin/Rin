@@ -31,7 +31,37 @@ class MockD1PreparedStatement {
   }
 
   async all<T = Record<string, unknown>>() {
-    const results = this.execAll() as T[];
+    const stmt = this.db.prepare(this.sql);
+    const trimmed = this.sql.trimStart().toUpperCase();
+    const isDml =
+      trimmed.startsWith("INSERT") ||
+      trimmed.startsWith("UPDATE") ||
+      trimmed.startsWith("DELETE") ||
+      trimmed.startsWith("REPLACE") ||
+      trimmed.startsWith("WITH");
+    const hasReturning = /\bRETURNING\b/i.test(this.sql);
+
+    if (isDml && !hasReturning) {
+      const info = stmt.run(...(this.boundValues as []));
+      return {
+        results: [] as T[],
+        success: true,
+        meta: {
+          duration: 0,
+          size_after: 0,
+          rows_read: 0,
+          rows_written: info.changes,
+          last_row_id: Number(info.lastInsertRowid),
+          changed_db: info.changes > 0,
+          changes: info.changes,
+        },
+      };
+    }
+
+    const results = stmt.all(...(this.boundValues as [])) as T[];
+    const changes = isDml
+      ? ((this.db.query("SELECT changes() AS c").get() as { c: number } | null)?.c ?? 0)
+      : 0;
     return {
       results,
       success: true,
@@ -39,10 +69,10 @@ class MockD1PreparedStatement {
         duration: 0,
         size_after: 0,
         rows_read: results.length,
-        rows_written: 0,
+        rows_written: changes,
         last_row_id: 0,
-        changed_db: false,
-        changes: 0,
+        changed_db: changes > 0,
+        changes,
       },
     };
   }

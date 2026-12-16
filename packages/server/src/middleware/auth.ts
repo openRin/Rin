@@ -5,8 +5,49 @@ import type { ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";
 import { getCookie, type MiddlewareHandler } from "../router.ts";
 import { toUserDto } from "../utils.ts";
+import { peekInternalContext } from "./internal-context.ts";
 
 export const SESSION_COOKIE_NAME = "rin_session";
+const PAT_LAST_USED_THROTTLE_MS = 60_000;
+const patLastUsedByDb = new WeakMap<D1Database, Map<number, number>>();
+
+function shouldUpdatePatLastUsed(d1: D1Database, tokenId: number, nowMs: number): boolean {
+  let map = patLastUsedByDb.get(d1);
+  if (!map) {
+    map = new Map();
+    patLastUsedByDb.set(d1, map);
+  }
+  const prev = map.get(tokenId) ?? 0;
+  if (nowMs - prev < PAT_LAST_USED_THROTTLE_MS) {
+    return false;
+  }
+  map.set(tokenId, nowMs);
+  return true;
+}
+
+function isPublicReadOnlyPath(method: string, pathname: string): boolean {
+  if (method !== "GET" && method !== "HEAD") return false;
+  return (
+    pathname === "/api/v1/health" ||
+    pathname === "/v1/health" ||
+    pathname === "/api/v1/site" ||
+    pathname === "/v1/site" ||
+    pathname === "/api/v1/entries" ||
+    pathname === "/v1/entries" ||
+    pathname.startsWith("/api/v1/entries/") ||
+    pathname.startsWith("/v1/entries/") ||
+    pathname === "/api/v1/tags" ||
+    pathname === "/v1/tags" ||
+    pathname === "/api/v1/search" ||
+    pathname === "/v1/search" ||
+    pathname === "/api/v1/friends" ||
+    pathname === "/v1/friends" ||
+    pathname === "/api/v1/moments" ||
+    pathname === "/v1/moments" ||
+    pathname === "/api/v1/comments" ||
+    pathname === "/v1/comments"
+  );
+}
 
 interface AuthUserRow {
   id: number;
@@ -30,6 +71,15 @@ interface SessionHitRow extends AuthUserRow {
 
 export const resolveAuthMiddleware: MiddlewareHandler<ServerEnv> = async (c, next) => {
   const endTiming = c.get("timing")?.start("auth");
+  const inherited = peekInternalContext(c.req.raw);
+  if (inherited) {
+    c.set("user", inherited.user);
+    c.set("authMode", inherited.authMode);
+    c.set("sessionId", inherited.sessionId);
+    endTiming?.(inherited.authMode ? `${inherited.authMode}-inherited` : "anon-inherited");
+    return next();
+  }
+
   c.set("user", null);
   c.set("authMode", null);
   c.set("sessionId", null);
@@ -56,11 +106,19 @@ export const resolveAuthMiddleware: MiddlewareHandler<ServerEnv> = async (c, nex
         c.set("user", toUserDto(hit));
         c.set("authMode", "pat");
         authDesc = "pat";
-        await db
-          .prepare("UPDATE api_tokens SET last_used_at = ? WHERE id = ?")
-          .bind(nowIso, hit.token_id)
-          .run()
-          .catch(() => {});
+        if (shouldUpdatePatLastUsed(c.env.DB, hit.token_id, Date.now())) {
+          const touchPromise = c.env.DB.prepare(
+            "UPDATE api_tokens SET last_used_at = ? WHERE id = ?",
+          )
+            .bind(nowIso, hit.token_id)
+            .run()
+            .catch(() => {});
+          if (c.executionCtx && typeof c.executionCtx.waitUntil === "function") {
+            c.executionCtx.waitUntil(touchPromise);
+          } else {
+            await touchPromise;
+          }
+        }
       }
       endTiming?.(authDesc);
       return next();
@@ -86,6 +144,12 @@ export const resolveAuthMiddleware: MiddlewareHandler<ServerEnv> = async (c, nex
       }
     }
     endTiming?.(authDesc);
+    return next();
+  }
+
+  const pathname = new URL(c.req.url).pathname;
+  if (isPublicReadOnlyPath(c.req.method, pathname)) {
+    endTiming?.("public-skip");
     return next();
   }
 

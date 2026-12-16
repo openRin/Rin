@@ -1,5 +1,6 @@
 import type { ServerEnv } from "../env.ts";
 import { getCookie, type MiddlewareHandler, setCookie } from "../router.ts";
+import { peekInternalContext } from "./internal-context.ts";
 
 export const D1_BOOKMARK_COOKIE = "rin_d1_bm";
 export const D1_BOOKMARK_HEADER = "X-D1-Bookmark";
@@ -38,6 +39,14 @@ function createSessionScopedD1(baseDb: D1Database, session: D1DatabaseSession): 
 }
 
 export const d1SessionMiddleware: MiddlewareHandler<ServerEnv> = async (c, next) => {
+  const inherited = peekInternalContext(c.req.raw);
+  if (inherited) {
+    c.set("rawDb", inherited.rawDb);
+    c.set("db", inherited.db);
+    await next();
+    return;
+  }
+
   const baseDb = c.get("rawDb");
   const incomingBookmark =
     normalizeBookmark(c.req.header(D1_BOOKMARK_HEADER)) ??

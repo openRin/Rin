@@ -8,6 +8,7 @@ import type { RinDatabase } from "@openrin/db";
 import { translateServerError } from "@openrin/i18n/errors";
 import { type ChatMessage, runAiChatCompletion } from "./ai-provider.ts";
 import type { RinEnv } from "./env.ts";
+import type { StoredAiConfig } from "./settings-store.ts";
 
 function stripJsonCodeFence(raw: string): string {
   const trimmed = raw.trim();
@@ -20,6 +21,7 @@ export async function translateWithAi(
   input: AiTranslateInput,
   uiLocale: SupportedLocale = "en",
   env?: RinEnv,
+  preloadedAiConfig?: StoredAiConfig,
 ): Promise<AiTranslateResponse> {
   const sourceName = LOCALE_LABELS[input.sourceLocale];
   const targetName = LOCALE_LABELS[input.targetLocale];
@@ -90,6 +92,7 @@ export async function translateWithAi(
     temperature: 0.2,
     timeoutMs: 45000,
     uiLocale,
+    preloadedAiConfig,
   });
 
   if (!completion.ok) {

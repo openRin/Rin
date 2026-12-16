@@ -3,7 +3,7 @@ import { toastApiError } from "../lib/ui-utils.ts";
 
 export interface UseCachedListOptions<T> {
   peek?: () => T[] | undefined;
-  fetch: () => Promise<T[]>;
+  fetch: (force?: boolean) => Promise<T[]>;
   errorMessage: () => string;
   getId?: (item: T) => number | string;
 }
@@ -27,11 +27,11 @@ export function useCachedList<T>(options: UseCachedListOptions<T>) {
 
   hydrateFromPeek();
 
-  async function load(): Promise<void> {
+  async function load(force = false): Promise<void> {
     const seq = ++loadSeq;
     loading.value = true;
     try {
-      const next = await options.fetch();
+      const next = await options.fetch(force);
       if (seq !== loadSeq) return;
       items.value = next;
       hasLoaded.value = true;

@@ -15,18 +15,28 @@ import {
 } from "@openrin/ui";
 import { Copy, KeyRound, Plug, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
+import { useCachedList } from "../composables/useCachedList.ts";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { copyWithToast, formatIsoDate, toastApiError } from "../lib/ui-utils.ts";
 
 const { t } = useAdminI18n();
-const tokens = ref<PatDTO[]>([]);
 const newName = ref("");
 const creating = ref(false);
 const popoverOpen = ref(false);
 const secretDialogOpen = ref(false);
 const createdSecret = ref("");
 const usageTab = ref<"mcp" | "rest">("mcp");
+
+const {
+  items: tokens,
+  load: loadData,
+  optimisticRemove,
+} = useCachedList<PatDTO>({
+  peek: () => apiClient.peekTokens()?.items,
+  fetch: async () => (await apiClient.listTokens()).items,
+  errorMessage: () => t("common.error"),
+});
 
 const mcpEndpoint = `${window.location.origin}/api/mcp`;
 
@@ -56,17 +66,7 @@ const restCurlSnippet = computed(
     `curl -H "Authorization: Bearer ${t("adminTokens.tokenPlaceholderSecret")}" \\\n  ${origin}/api/v1/auth/me\n\ncurl -H "Authorization: Bearer ${t("adminTokens.tokenPlaceholderSecret")}" \\\n  ${origin}/api/v1/admin/entries`,
 );
 
-const cachedTokens = apiClient.peekTokens();
-if (cachedTokens) {
-  tokens.value = cachedTokens.items;
-}
-
-async function loadData() {
-  const tokRes = await apiClient.listTokens();
-  tokens.value = tokRes.items;
-}
-
-onMounted(loadData);
+onMounted(() => loadData());
 
 async function handleCreate() {
   if (creating.value) return;
@@ -96,20 +96,9 @@ async function copyText(text: string, successMessage = t("common.copied")) {
 }
 
 async function handleDelete(id: number) {
-  const idx = tokens.value.findIndex((item) => item.id === id);
-  if (idx === -1) return;
-  const removed = tokens.value[idx];
-  if (!removed) return;
-  tokens.value.splice(idx, 1);
-
-  try {
-    await apiClient.deleteToken(id);
-  } catch (err) {
-    if (!tokens.value.some((item) => item.id === removed.id)) {
-      tokens.value.splice(Math.min(idx, tokens.value.length), 0, removed);
-    }
-    toastApiError(err, t("common.error"));
-  }
+  await optimisticRemove(id, () => apiClient.deleteToken(id), {
+    fallbackError: t("common.error"),
+  });
 }
 
 async function confirmDelete(item: PatDTO) {

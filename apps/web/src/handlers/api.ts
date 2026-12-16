@@ -52,7 +52,11 @@ export async function handleApiRequest(
         // Ignore non-JSON bodies
       }
     }
-    await invalidateEdgeEpoch(new URL(request.url).origin, nextEpoch, undefined, env);
+    const waitUntil = ctx?.waitUntil ? (p: Promise<unknown>) => ctx.waitUntil(p) : undefined;
+    const invPromise = invalidateEdgeEpoch(new URL(request.url).origin, nextEpoch, waitUntil, env);
+    if (!waitUntil) {
+      await invPromise;
+    }
   }
   return res;
 }

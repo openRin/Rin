@@ -182,6 +182,11 @@ export function createMcpRoutes(dispatch: McpAppDispatch) {
     const toolCtx: McpToolContext = {
       origin,
       headers: c.req.raw.headers,
+      user: c.get("user") ?? null,
+      authMode: c.get("authMode") ?? null,
+      sessionId: c.get("sessionId") ?? null,
+      db: c.get("db"),
+      rawDb: c.get("rawDb"),
       internalFetch: (request) => Promise.resolve(dispatch(request, c.env, execCtx)),
     };
 

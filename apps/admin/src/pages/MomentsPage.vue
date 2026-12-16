@@ -15,7 +15,6 @@ import {
   RinDialog,
   RinDropdownMenu,
   type RinDropdownMenuItem,
-  RinEmptyState,
   RinInput,
   RinRow,
   RinTextarea,
@@ -23,10 +22,12 @@ import {
 } from "@openrin/ui";
 import { Languages, Pencil, Plus, Send, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
+import AdminListState from "../components/AdminListState.vue";
 import AiTranslateDialog, {
   type ExistingTargetContent,
   type TranslateApplyPayload,
 } from "../components/AiTranslateDialog.vue";
+import { useCachedList } from "../composables/useCachedList.ts";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { compileMarkdownInBrowser } from "../lib/markdown-renderer.ts";
@@ -38,11 +39,14 @@ interface MomentLocaleDraft {
 }
 
 const { t } = useAdminI18n();
-const items = ref<MomentDTO[]>([]);
-const loading = ref(true);
-const hasLoaded = ref(false);
 const saving = ref(false);
 const translateDialogOpen = ref(false);
+
+const { items, loading, hasLoaded, load, optimisticRemove } = useCachedList<MomentDTO>({
+  peek: () => apiClient.peekMoments(50, 0)?.items,
+  fetch: async () => (await apiClient.listMoments(50, 0)).items,
+  errorMessage: () => t("adminMoments.loadFailed"),
+});
 
 const defaultLocale = ref<SupportedLocale>("zh-CN");
 const enabledLocales = ref<SupportedLocale[]>([...SUPPORTED_LOCALES]);
@@ -77,25 +81,6 @@ if (cachedBootstrap) {
   enabledLocales.value = cachedBootstrap.site.i18n.enabledLocales;
   resetForm();
   dialogOpen.value = false;
-}
-const cachedMoments = apiClient.peekMoments(50, 0);
-if (cachedMoments) {
-  items.value = cachedMoments.items;
-  loading.value = false;
-  hasLoaded.value = true;
-}
-
-async function load() {
-  loading.value = true;
-  try {
-    const res = await apiClient.listMoments(50, 0);
-    items.value = res.items;
-    hasLoaded.value = true;
-  } catch (err) {
-    toastApiError(err, t("adminMoments.loadFailed"));
-  } finally {
-    loading.value = false;
-  }
 }
 
 function addDraftLocale(loc: SupportedLocale, activate = true) {
@@ -232,20 +217,9 @@ async function submit() {
 }
 
 async function remove(id: number) {
-  const idx = items.value.findIndex((item) => item.id === id);
-  if (idx === -1) return;
-  const removed = items.value[idx];
-  if (!removed) return;
-  items.value.splice(idx, 1);
-
-  try {
-    await apiClient.deleteMoment(id);
-  } catch (err) {
-    if (!items.value.some((item) => item.id === removed.id)) {
-      items.value.splice(Math.min(idx, items.value.length), 0, removed);
-    }
-    toastApiError(err, t("common.error"));
-  }
+  await optimisticRemove(id, () => apiClient.deleteMoment(id), {
+    fallbackError: t("common.error"),
+  });
 }
 
 async function confirmRemove(m: MomentDTO) {
@@ -417,12 +391,14 @@ function getMomentLocales(m: MomentDTO): SupportedLocale[] {
       @apply="applyTranslatedMoment"
     />
 
-    <div v-if="loading && !hasLoaded" class="admin-loading">{{ t("common.loading") }}</div>
-    <RinEmptyState v-else-if="items.length === 0" :title="t('adminMoments.empty')" />
-
-    <RinColumn v-else :gap="3" :class="{ 'admin-list-refreshing': loading }">
-      <TransitionGroup name="admin-list">
-        <RinCard v-for="m in items" :key="m.id" variant="elevated" padding="md">
+    <AdminListState
+      :loading="loading"
+      :has-loaded="hasLoaded"
+      :empty="items.length === 0"
+      :loading-text="t('common.loading')"
+      :empty-title="t('adminMoments.empty')"
+    >
+      <RinCard v-for="m in items" :key="m.id" variant="elevated" padding="md">
         <RinRow :gap="4" align="start" justify="between">
           <RinColumn :gap="2" style="min-width: 0; flex: 1 1 0%;">
             <RinRow :gap="2" align="center" wrap class="rin-text" data-size="xs" data-tone="muted">
@@ -440,8 +416,7 @@ function getMomentLocales(m: MomentDTO): SupportedLocale[] {
             <RinDropdownMenu :items="getMomentMenuItems(m)" :aria-label="t('common.moreActions')" />
           </RinRow>
         </RinRow>
-        </RinCard>
-      </TransitionGroup>
-    </RinColumn>
+      </RinCard>
+    </AdminListState>
   </RinColumn>
 </template>

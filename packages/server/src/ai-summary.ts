@@ -1,9 +1,14 @@
 import { LOCALE_LABELS, type SupportedLocale } from "@openrin/contracts";
-import { bumpCacheEpoch, readSetting, SETTING_KEYS } from "@openrin/core";
+import {
+  parseCacheEpochFromBatchResult,
+  prepareCacheEpochBumpStatement,
+  SETTING_KEYS,
+} from "@openrin/core";
 import { translateServerError } from "@openrin/i18n/errors";
 import { runAiChatCompletion } from "./ai-provider.ts";
 import type { RinEnv } from "./env.ts";
 import type { StoredAiConfig } from "./settings-store.ts";
+import { safeJsonParse } from "./utils.ts";
 
 export interface AiSummaryResult {
   ok: boolean;
@@ -27,26 +32,36 @@ export async function generateAiSummaryForEntry(
   uiLocale: SupportedLocale = "en",
   env?: RinEnv,
 ): Promise<AiSummaryResult> {
-  const aiConfig = await readSetting<StoredAiConfig>(db, SETTING_KEYS.AI_CONFIG, {
+  const defaultAiConfig: StoredAiConfig = {
     apiUrl: "https://api.openai.com/v1",
     model: "gpt-4o-mini",
     prompt: "Summarize the following article concisely.",
     apiKey: "",
-  });
+  };
 
-  const tr = locale
-    ? await db
+  const trStmt = locale
+    ? db
         .prepare(
           "SELECT id, locale, title, plain_text, content_md FROM entry_translations WHERE entry_id = ? AND locale = ? LIMIT 1",
         )
         .bind(entryId, locale)
-        .first<EntryTranslationRow>()
-    : await db
+    : db
         .prepare(
           "SELECT id, locale, title, plain_text, content_md FROM entry_translations WHERE entry_id = ? ORDER BY sort_order ASC, id ASC LIMIT 1",
         )
-        .bind(entryId)
-        .first<EntryTranslationRow>();
+        .bind(entryId);
+
+  const [aiRowRes, trRes] = await db.batch([
+    db
+      .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+      .bind(SETTING_KEYS.AI_CONFIG),
+    trStmt,
+  ]);
+  const aiRow = aiRowRes?.results?.[0] as { value_json?: string } | undefined;
+  const aiConfig = aiRow?.value_json
+    ? safeJsonParse<StoredAiConfig>(aiRow.value_json, defaultAiConfig)
+    : defaultAiConfig;
+  const tr = (trRes?.results?.[0] ?? null) as EntryTranslationRow | null;
 
   if (!tr) {
     return { ok: false, reason: translateServerError(uiLocale, "ai.translationNotFound") };
@@ -88,6 +103,7 @@ export async function generateAiSummaryForEntry(
     maxTokens: 300,
     timeoutMs: 20000,
     uiLocale,
+    preloadedAiConfig: aiConfig,
   });
 
   if (!completion.ok) {
@@ -95,12 +111,14 @@ export async function generateAiSummaryForEntry(
   }
 
   const summaryText = completion.text;
+  const nowIso = new Date().toISOString();
 
-  await db
-    .prepare("UPDATE entry_translations SET ai_summary = ?, updated_at = ? WHERE id = ?")
-    .bind(summaryText, new Date().toISOString(), tr.id)
-    .run();
-
-  await bumpCacheEpoch(db);
+  const batchResults = await db.batch([
+    db
+      .prepare("UPDATE entry_translations SET ai_summary = ?, updated_at = ? WHERE id = ?")
+      .bind(summaryText, nowIso, tr.id),
+    prepareCacheEpochBumpStatement(db, nowIso),
+  ]);
+  parseCacheEpochFromBatchResult(batchResults[1] as D1Result<{ value_json?: string }>);
   return { ok: true, aiSummary: summaryText };
 }

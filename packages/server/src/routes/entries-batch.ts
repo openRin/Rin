@@ -7,14 +7,14 @@ import {
   type SupportedLocale,
 } from "@openrin/contracts";
 import {
-  bumpCacheEpoch,
   canManageEntry,
   DEFAULT_I18N_SETTINGS,
   hasPermission,
-  readSetting,
+  parseCacheEpochFromBatchResult,
+  prepareCacheEpochBumpStatement,
   SETTING_KEYS,
 } from "@openrin/core";
-import { findMany, findOne, queryAll, sql, updateRow } from "@openrin/db";
+import { findOne, prepUpdate, queryAll, sql, type TableRow } from "@openrin/db";
 import {
   detectFeatures,
   extractPlainText,
@@ -23,17 +23,17 @@ import {
   sanitizeRenderedHtml,
 } from "@openrin/markdown/edge";
 import {
-  isAiConfigured,
   readBatchTranslateJob,
   startBatchTranslateJob,
   translateEntryToLocale,
 } from "../ai-translate-entry.ts";
-import { resolveTaskQueue } from "../cf-bindings.ts";
+import { resolveTaskQueue, resolveWorkersAi } from "../cf-bindings.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError, resolveRequestLocaleFromContext, validateJson } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { type BackgroundTaskPayload, enqueueOrRunTaskBatch } from "../runtime.ts";
-import { parseIdParam } from "../utils.ts";
+import type { StoredAiConfig } from "../settings-store.ts";
+import { parseIdParam, safeJsonParse } from "../utils.ts";
 
 export function registerEntryBatchRoutes(app: Router<ServerEnv>): void {
   app.get("/stale-renders", async (c) => {
@@ -101,31 +101,69 @@ export function registerEntryBatchRoutes(app: Router<ServerEnv>): void {
 
       const db = c.get("db");
       const rawDb = c.get("rawDb");
-      if (!(await isAiConfigured(db, c.env))) {
+      const input = c.req.valid<InferOutput<typeof BatchTranslateEntriesSchema>>("json");
+      const isAny = hasPermission(user.role, "entries:manage:any");
+
+      const entryConds: string[] = [];
+      const entryArgs: unknown[] = [];
+      if (input.type === "post" || input.type === "page") {
+        entryConds.push("type = ?");
+        entryArgs.push(input.type);
+      }
+      if (!isAny) {
+        entryConds.push("author_id = ?");
+        entryArgs.push(user.id);
+      }
+      if (input.entryIds?.length) {
+        entryConds.push(`id IN (${input.entryIds.map(() => "?").join(", ")})`);
+        entryArgs.push(...input.entryIds);
+      }
+      const entryWhereSql = entryConds.length > 0 ? `WHERE ${entryConds.join(" AND ")} ` : "";
+      const trWhereSql =
+        entryConds.length > 0
+          ? `WHERE ${entryConds
+              .join(" AND ")
+              .replace(/\btype\b/g, "e.type")
+              .replace(/\bauthor_id\b/g, "e.author_id")
+              .replace(/\bid IN\b/g, "e.id IN")} `
+          : "";
+
+      const [settingsRes, entriesRes, trRes] = await db.batch([
+        db
+          .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?)")
+          .bind(SETTING_KEYS.AI_CONFIG, SETTING_KEYS.I18N_CONFIG),
+        db.prepare(`SELECT * FROM entries ${entryWhereSql}ORDER BY id ASC`).bind(...entryArgs),
+        db
+          .prepare(
+            `SELECT t.entry_id, t.locale, t.sort_order FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id ${trWhereSql}ORDER BY t.sort_order ASC, t.id ASC`,
+          )
+          .bind(...entryArgs),
+      ]);
+
+      const settingsRows = (settingsRes?.results ?? []) as Array<{
+        key: string;
+        value_json: string;
+      }>;
+      const settingsMap = new Map(settingsRows.map((r) => [r.key, r.value_json]));
+      const aiConfig = safeJsonParse<StoredAiConfig>(settingsMap.get(SETTING_KEYS.AI_CONFIG), {
+        apiUrl: "",
+        model: "",
+        prompt: "",
+        apiKey: "",
+      });
+      const hasAi =
+        Boolean(resolveWorkersAi(c.env)) ||
+        Boolean(aiConfig.apiKey?.trim() && aiConfig.apiUrl?.trim());
+      if (!hasAi) {
         throw new AppError("BAD_REQUEST", 400, "ai.notConfigured");
       }
 
-      const input = c.req.valid<InferOutput<typeof BatchTranslateEntriesSchema>>("json");
-      const i18n = await readSetting<I18nSettings>(
-        db,
-        SETTING_KEYS.I18N_CONFIG,
+      const i18n = safeJsonParse<I18nSettings>(
+        settingsMap.get(SETTING_KEYS.I18N_CONFIG),
         DEFAULT_I18N_SETTINGS,
       );
       const targetLocales = [...new Set(input.targetLocales ?? i18n.enabledLocales)];
-
-      const isAny = hasPermission(user.role, "entries:manage:any");
-      const entryRows = await findMany(db, "entries", {
-        where: {
-          type: input.type,
-          author_id: isAny ? undefined : user.id,
-        },
-        orderBy: "id ASC",
-      });
-
-      const entryIdFilter = input.entryIds?.length ? new Set(input.entryIds) : null;
-      const candidateEntries = entryIdFilter
-        ? entryRows.filter((row) => entryIdFilter.has(row.id))
-        : entryRows;
+      const candidateEntries = (entriesRes?.results ?? []) as TableRow<"entries">[];
 
       if (candidateEntries.length === 0 || targetLocales.length === 0) {
         return c.json({
@@ -138,11 +176,11 @@ export function registerEntryBatchRoutes(app: Router<ServerEnv>): void {
         });
       }
 
-      const candidateIds = candidateEntries.map((row) => row.id);
-      const trRows = await queryAll<{ entry_id: number; locale: string; sort_order: number }>(
-        db,
-        sql`SELECT entry_id, locale, sort_order FROM entry_translations WHERE entry_id IN ${sql.in(candidateIds)} ORDER BY sort_order ASC, id ASC`,
-      );
+      const trRows = (trRes?.results ?? []) as Array<{
+        entry_id: number;
+        locale: string;
+        sort_order: number;
+      }>;
       const localesByEntry = new Map<number, SupportedLocale[]>();
       for (const tr of trRows) {
         const list = localesByEntry.get(tr.entry_id) ?? [];
@@ -258,22 +296,28 @@ export function registerEntryBatchRoutes(app: Router<ServerEnv>): void {
       const toc = input.toc && input.toc.length > 0 ? input.toc : extractedToc;
       const features = input.features ?? detectFeatures("", html);
 
-      await updateRow(
-        db,
-        "entry_translations",
-        {
-          rendered_html: html,
-          toc_json: JSON.stringify(toc),
-          features_json: JSON.stringify(features),
-          render_version: input.renderVersion,
-          render_mode: input.renderMode,
-          plain_text: plainText,
-          updated_at: new Date().toISOString(),
-        },
-        { entry_id: id, locale },
-      );
+      const nowIso = new Date().toISOString();
+      const results = await db.batch([
+        prepUpdate(
+          db,
+          "entry_translations",
+          {
+            rendered_html: html,
+            toc_json: JSON.stringify(toc),
+            features_json: JSON.stringify(features),
+            render_version: input.renderVersion,
+            render_mode: input.renderMode,
+            plain_text: plainText,
+            updated_at: nowIso,
+          },
+          { entry_id: id, locale },
+        ),
+        prepareCacheEpochBumpStatement(db, nowIso),
+      ]);
 
-      const cacheEpoch = await bumpCacheEpoch(db);
+      const cacheEpoch = parseCacheEpochFromBatchResult(
+        results[1] as D1Result<{ value_json?: string }>,
+      );
       return c.json({ ok: true, cacheEpoch });
     },
   );

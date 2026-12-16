@@ -19,6 +19,7 @@ export interface AiChatCompletionOptions {
   maxTokens?: number;
   timeoutMs?: number;
   uiLocale?: SupportedLocale;
+  preloadedAiConfig?: StoredAiConfig;
 }
 
 export type AiChatCompletionResult =
@@ -147,12 +148,14 @@ export async function runAiChatCompletion(
   options: AiChatCompletionOptions,
 ): Promise<AiChatCompletionResult> {
   const uiLocale = options.uiLocale ?? "en";
-  const aiConfig = await readSetting<StoredAiConfig>(db as D1Database, SETTING_KEYS.AI_CONFIG, {
-    apiUrl: "https://api.openai.com/v1",
-    model: "gpt-4o-mini",
-    prompt: "Summarize the following article concisely.",
-    apiKey: "",
-  });
+  const aiConfig =
+    options.preloadedAiConfig ??
+    (await readSetting<StoredAiConfig>(db as D1Database, SETTING_KEYS.AI_CONFIG, {
+      apiUrl: "https://api.openai.com/v1",
+      model: "gpt-4o-mini",
+      prompt: "Summarize the following article concisely.",
+      apiKey: "",
+    }));
 
   const workersAi = env ? resolveWorkersAi(env) : null;
   const hasExternal = Boolean(aiConfig.apiKey?.trim() && aiConfig.apiUrl?.trim());
