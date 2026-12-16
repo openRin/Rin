@@ -485,7 +485,8 @@ export const en: TranslationDictionary = {
     recompressOne: "Generate / Regenerate Thumbnails",
     compressingProgress: "Generating {{done}}/{{total}}",
     compressDone: "Generated {{count}} thumbnail(s) (originals preserved), saving {{size}}",
-    compressNone: "All images already have derived thumbnails",
+    compressFailed: "Failed to generate thumbnails for {{count}} image(s)",
+    compressNone: "All compressible images already have thumbnails or are already small enough",
   },
   adminImporter: {
     title: "Importer",

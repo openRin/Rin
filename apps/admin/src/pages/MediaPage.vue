@@ -3,6 +3,7 @@ import {
   isCompressibleImageMime,
   type MediaAssetDTO,
   type MediaReferenceDTO,
+  needsThumbnailGeneration,
 } from "@openrin/contracts";
 import {
   confirmDialog,
@@ -175,9 +176,7 @@ function canCompressAsset(asset: MediaAssetDTO): boolean {
 }
 
 const pendingCompressCount = computed(
-  () =>
-    assets.value.filter((item) => canCompressAsset(item) && (item.variants?.length ?? 0) === 0)
-      .length,
+  () => assets.value.filter((item) => needsThumbnailGeneration(item)).length,
 );
 
 const { start: startCompressPoll, stop: stopCompressPoll } = usePolling(pollCompressStatus, 2500);
@@ -216,12 +215,18 @@ async function pollCompressStatus() {
       stopCompressPoll();
       compressing.value = false;
       await loadMedia(true);
-      toast.success(
-        t("adminMedia.compressDone", {
-          count: job.generatedVariants,
-          size: formatBytes(job.savedBytes),
-        }),
-      );
+      if (job.generatedVariants > 0) {
+        toast.success(
+          t("adminMedia.compressDone", {
+            count: job.generatedVariants,
+            size: formatBytes(job.savedBytes),
+          }),
+        );
+      } else if (job.failed > 0) {
+        toast.error(t("adminMedia.compressFailed", { count: job.failed }));
+      } else {
+        toast.info(t("adminMedia.compressNone"));
+      }
     }
   } catch {
     stopCompressPoll();
@@ -237,9 +242,11 @@ function openVariantsDialog(asset: MediaAssetDTO) {
 async function compressAssetsInBrowser(targetIds: number[]): Promise<{
   variantsCount: number;
   savedBytes: number;
+  failedCount: number;
 }> {
   let variantsCount = 0;
   let savedBytes = 0;
+  let failedCount = 0;
   const assetById = new Map(assets.value.map((a) => [a.id, a]));
   let cursor = 0;
 
@@ -255,7 +262,10 @@ async function compressAssetsInBrowser(targetIds: number[]): Promise<{
       }
       try {
         const compressed = await compressUrlToVariants(asset.url);
-        if (compressed && compressed.variants.length > 0) {
+        if (
+          compressed &&
+          (compressed.variants.length > 0 || (!asset.width && compressed.width > 0))
+        ) {
           const res = await apiClient.uploadMediaVariants(asset.id, compressed);
           variantsCount += res.variants.length;
           for (const v of res.variants) {
@@ -265,7 +275,7 @@ async function compressAssetsInBrowser(targetIds: number[]): Promise<{
           }
         }
       } catch {
-        // Continue remaining assets even if one fails
+        failedCount += 1;
       } finally {
         compressDone.value += 1;
       }
@@ -274,7 +284,7 @@ async function compressAssetsInBrowser(targetIds: number[]): Promise<{
 
   const poolSize = Math.min(2, targetIds.length);
   await Promise.all(Array.from({ length: poolSize }, () => worker()));
-  return { variantsCount, savedBytes };
+  return { variantsCount, savedBytes, failedCount };
 }
 
 async function runBatchCompress(overwrite = false, scopedIds?: number[]) {
@@ -296,15 +306,21 @@ async function runBatchCompress(overwrite = false, scopedIds?: number[]) {
     compressTotal.value = res.totalAssets;
     if (res.mode === "browser") {
       const targetIds = res.pendingAssetIds ?? [];
-      const { variantsCount, savedBytes } = await compressAssetsInBrowser(targetIds);
+      const { variantsCount, savedBytes, failedCount } = await compressAssetsInBrowser(targetIds);
       await loadMedia(true);
       compressing.value = false;
-      toast.success(
-        t("adminMedia.compressDone", {
-          count: variantsCount,
-          size: formatBytes(savedBytes),
-        }),
-      );
+      if (variantsCount > 0) {
+        toast.success(
+          t("adminMedia.compressDone", {
+            count: variantsCount,
+            size: formatBytes(savedBytes),
+          }),
+        );
+      } else if (failedCount > 0) {
+        toast.error(t("adminMedia.compressFailed", { count: failedCount }));
+      } else {
+        toast.info(t("adminMedia.compressNone"));
+      }
       return;
     }
 

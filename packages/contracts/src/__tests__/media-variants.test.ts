@@ -6,6 +6,7 @@ import {
   isCompressibleImageMime,
   isTransformableBlobUrl,
   lookupVariantsForUrl,
+  needsThumbnailGeneration,
   pickPresetForWidth,
   resolveImageSource,
   rewriteResponsiveImagesInHtml,
@@ -182,5 +183,28 @@ describe("media-variants helpers", () => {
     expect(rewritten).toContain('src="/blob/_variants/uploads/2026/12/local.png/sm.webp"');
     expect(rewritten).toContain(`data-rin-original-src="${blobUrl}"`);
     expect(rewriteResponsiveImagesInHtml(rewritten, "lg", lookup)).toBe(rewritten);
+  });
+
+  test("needsThumbnailGeneration skips assets with variants, non-compressible mimes, or width <= 320px", () => {
+    expect(needsThumbnailGeneration({ mimeType: "image/png", width: null, variants: [] })).toBe(
+      true,
+    );
+    expect(needsThumbnailGeneration({ mimeType: "image/png", width: 800, variantCount: 0 })).toBe(
+      true,
+    );
+    expect(
+      needsThumbnailGeneration({ mimeType: "application/octet-stream", width: undefined }),
+    ).toBe(true);
+    expect(needsThumbnailGeneration({ mimeType: "image/png", width: 128, variants: [] })).toBe(
+      false,
+    );
+    expect(needsThumbnailGeneration({ mimeType: "image/png", width: 320, variantCount: 0 })).toBe(
+      false,
+    );
+    expect(needsThumbnailGeneration({ mimeType: "image/png", width: 1200, variants: [{}] })).toBe(
+      false,
+    );
+    expect(needsThumbnailGeneration({ mimeType: "image/gif", width: 800 })).toBe(false);
+    expect(needsThumbnailGeneration({ mimeType: "image/svg+xml", width: 800 })).toBe(false);
   });
 });

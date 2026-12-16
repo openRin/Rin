@@ -484,7 +484,8 @@ export const ja: TranslationDictionary = {
     recompressOne: "サムネイルを生成 / 再生成",
     compressingProgress: "サムネイル生成中 {{done}}/{{total}}",
     compressDone: "派生サムネイルを {{count}} 件生成しました（元画像は保持、{{size}} 削減）",
-    compressNone: "すべての画像に派生サムネイルが生成済みです",
+    compressFailed: "{{count}} 件の画像でサムネイル生成に失敗しました",
+    compressNone: "すべての対象画像にサムネイルが生成済み、または十分に小さいサイズです",
   },
   adminImporter: {
     title: "インポート",

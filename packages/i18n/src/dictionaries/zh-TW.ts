@@ -482,7 +482,8 @@ export const zhTW: TranslationDictionary = {
     recompressOne: "產生 / 重新產生縮圖",
     compressingProgress: "產生縮圖中 {{done}}/{{total}}",
     compressDone: "已產生 {{count}} 張派生縮圖（原圖已保留），節省 {{size}}",
-    compressNone: "所有圖片均已產生派生縮圖",
+    compressFailed: "{{count}} 張圖片未能產生縮圖（可能不支援該格式或跨網域受限）",
+    compressNone: "所有可壓縮圖片均已有縮圖，或尺寸已足夠小無需產生",
   },
   adminImporter: {
     title: "內容匯入",

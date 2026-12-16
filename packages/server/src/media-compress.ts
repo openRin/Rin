@@ -6,6 +6,7 @@ import {
   MEDIA_VARIANT_PRESETS,
   type MediaVariantDTO,
   type MediaVariantPreset,
+  MIN_THUMBNAIL_SOURCE_WIDTH,
   selectTargetPresetsForDimensions,
 } from "@openrin/contracts";
 import { prepareCacheEpochBumpStatement, readSetting, SETTING_KEYS } from "@openrin/core";
@@ -285,7 +286,11 @@ export async function compressAssetWithImagesBinding(
     if (
       !asset ||
       (!isCompressibleImageMime(asset.mime_type) && !isGenericAsset) ||
-      (!opts?.overwrite && existingCount > 0)
+      (!opts?.overwrite &&
+        (existingCount > 0 ||
+          (typeof asset.width === "number" &&
+            asset.width > 0 &&
+            asset.width <= MIN_THUMBNAIL_SOURCE_WIDTH)))
     ) {
       if (opts?.jobId) {
         await recordCompressOutcome(db, opts.jobId, "skipped");

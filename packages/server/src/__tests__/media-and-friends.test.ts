@@ -375,7 +375,19 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
     expect(lgFallbackRes.headers.get("X-Rin-Image-Transform")).toBe("pregenerated-md");
     expect(new Uint8Array(await lgFallbackRes.arrayBuffer())).toEqual(mdBytes);
 
-    // 4. Upload a second asset without variants, then test compress-batch in browser mode (no IMAGES) and IMAGES mode
+    // 4. Upload a small <= 320px asset (skipped by overwrite: false) and a normal unmeasured asset
+    const tinyForm = new FormData();
+    tinyForm.append("file", new File([origBytes], "tiny.png", { type: "image/png" }));
+    tinyForm.append("width", "128");
+    tinyForm.append("height", "128");
+    const tinyRes = await req("/v1/admin/media/upload", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: tinyForm,
+    });
+    expect(tinyRes.status).toBe(201);
+    const tinyAsset = ((await tinyRes.json()) as { item: MediaAssetDTO }).item;
+
     const form2 = new FormData();
     form2.append("file", new File([origBytes], "plain.png", { type: "image/png" }));
     const upload2Res = await req("/v1/admin/media/upload", {
@@ -398,6 +410,17 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
     };
     expect(browserBatchJson.mode).toBe("browser");
     expect(browserBatchJson.pendingAssetIds).toEqual([uploaded2.id]);
+    expect(browserBatchJson.pendingAssetIds).not.toContain(tinyAsset.id);
+
+    const overwriteBatchRes = await req("/v1/admin/media/compress-batch", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ overwrite: true }),
+    });
+    const overwriteBatchJson = (await overwriteBatchRes.json()) as {
+      pendingAssetIds?: number[];
+    };
+    expect(overwriteBatchJson.pendingAssetIds).toContain(tinyAsset.id);
 
     // 5. Upload variants via POST /:id/variants and verify cache_epoch bumps
     const epochBefore = (

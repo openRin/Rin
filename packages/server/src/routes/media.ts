@@ -6,6 +6,7 @@ import {
   isCompressibleImageMime,
   MEDIA_VARIANT_PRESETS,
   type MediaVariantPreset,
+  needsThumbnailGeneration,
 } from "@openrin/contracts";
 import { isAdmin, SETTING_KEYS } from "@openrin/core";
 import { deleteRow, type TableRow } from "@openrin/db";
@@ -220,16 +221,20 @@ export function createMediaRoutes() {
 
       const candidatesRes = await rawDb
         .prepare(
-          `SELECT a.id, a.mime_type, (SELECT COUNT(*) FROM media_variants mv WHERE mv.asset_id = a.id) AS variant_count FROM media_assets a ${whereSql}ORDER BY a.id DESC`,
+          `SELECT a.id, a.mime_type, a.width, (SELECT COUNT(*) FROM media_variants mv WHERE mv.asset_id = a.id) AS variant_count FROM media_assets a ${whereSql}ORDER BY a.id DESC`,
         )
         .bind(...args)
-        .all<{ id: number; mime_type: string; variant_count: number }>();
+        .all<{ id: number; mime_type: string; width: number | null; variant_count: number }>();
 
       const pendingIds = (candidatesRes.results ?? [])
-        .filter(
-          (row) =>
-            (isCompressibleImageMime(row.mime_type) || isGenericBinaryMime(row.mime_type)) &&
-            (input.overwrite || Number(row.variant_count ?? 0) === 0),
+        .filter((row) =>
+          input.overwrite
+            ? isCompressibleImageMime(row.mime_type) || isGenericBinaryMime(row.mime_type)
+            : needsThumbnailGeneration({
+                mimeType: row.mime_type,
+                width: row.width,
+                variantCount: Number(row.variant_count ?? 0),
+              }),
         )
         .map((row) => row.id);
 

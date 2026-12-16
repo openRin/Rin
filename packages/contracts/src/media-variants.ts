@@ -13,6 +13,8 @@ export const MEDIA_VARIANT_PRESETS: readonly MediaVariantPresetSpec[] = [
   { preset: "lg", maxWidth: 1440, quality: 84 },
 ] as const;
 
+export const MIN_THUMBNAIL_SOURCE_WIDTH = MEDIA_VARIANT_PRESETS[0]!.maxWidth;
+
 export interface MediaVariantDTO {
   id: number;
   assetId: number;
@@ -63,6 +65,35 @@ const COMPRESSIBLE_IMAGE_MIMES = new Set(["image/jpeg", "image/png", "image/webp
 export function isCompressibleImageMime(mimeType: string): boolean {
   const base = mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
   return COMPRESSIBLE_IMAGE_MIMES.has(base);
+}
+
+export function needsThumbnailGeneration(asset: {
+  mimeType: string;
+  width?: number | null;
+  variantCount?: number;
+  variants?: readonly unknown[];
+}): boolean {
+  const existing = asset.variantCount ?? asset.variants?.length ?? 0;
+  if (existing > 0) {
+    return false;
+  }
+  const baseMime = asset.mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
+  const isCandidateMime =
+    isCompressibleImageMime(baseMime) ||
+    baseMime === "" ||
+    baseMime === "application/octet-stream" ||
+    baseMime === "binary/octet-stream";
+  if (!isCandidateMime) {
+    return false;
+  }
+  if (
+    typeof asset.width === "number" &&
+    asset.width > 0 &&
+    asset.width <= MIN_THUMBNAIL_SOURCE_WIDTH
+  ) {
+    return false;
+  }
+  return true;
 }
 
 export function buildVariantStorageKey(originalKey: string, preset: MediaVariantPreset): string {

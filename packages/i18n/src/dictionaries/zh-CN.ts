@@ -480,7 +480,8 @@ export const zhCN = {
     recompressOne: "生成 / 重新生成缩略图",
     compressingProgress: "生成缩略图中 {{done}}/{{total}}",
     compressDone: "已生成 {{count}} 张派生缩略图（原图已保留），节省 {{size}}",
-    compressNone: "所有图片均已生成派生缩略图",
+    compressFailed: "{{count}} 张图片未能生成缩略图（可能不支持该格式或跨域受限）",
+    compressNone: "所有可压缩图片均已有缩略图，或尺寸已足够小无需生成",
   },
   adminImporter: {
     title: "内容导入",

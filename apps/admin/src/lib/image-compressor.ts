@@ -57,7 +57,13 @@ export async function compressBlobToVariants(blob: Blob): Promise<CompressedMedi
   if (typeof document === "undefined") {
     return null;
   }
-  if (blob.type && !isCompressibleImageMime(blob.type)) {
+  const baseType = blob.type.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (
+    baseType &&
+    !isCompressibleImageMime(baseType) &&
+    baseType !== "application/octet-stream" &&
+    baseType !== "binary/octet-stream"
+  ) {
     return null;
   }
 
