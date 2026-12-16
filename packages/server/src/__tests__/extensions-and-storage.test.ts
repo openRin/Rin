@@ -783,4 +783,97 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
     const aboutEntry = (await aboutRes.json()) as { type: string };
     expect(aboutEntry.type).toBe("page");
   });
+
+  test("rejects malformed archive JSON cleanly and improves WXR entity/tag/status/slug handling", async () => {
+    const { app, env } = await createTestApp();
+    const cookie = await loginAsAdmin(app, env);
+
+    // 1. Malformed archive JSON shape (feeds: {}) returns 400 instead of 500
+    const { zipSync, strToU8 } = await import("fflate");
+    const badZip = zipSync({
+      "manifest.json": strToU8(
+        JSON.stringify({
+          version: "rin-export-v1",
+          source: "next",
+          exportedAt: "2026-12-16T00:00:00Z",
+        }),
+      ),
+      "feeds.json": strToU8('{"not":"an-array"}'),
+    });
+    const badForm = new FormData();
+    badForm.append("file", new File([Buffer.from(badZip)], "bad.zip", { type: "application/zip" }));
+    const badRes = await app.fetch(
+      new Request("http://localhost/v1/admin/import/rin-archive", {
+        method: "POST",
+        headers: { Cookie: cookie },
+        body: badForm,
+      }),
+      env,
+    );
+    expect(badRes.status).toBe(400);
+
+    // 2. WXR entities, single-quoted tags/categories, trash skipping, and unique fallback slugs
+    const wxrXml = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:wp="http://wordpress.org/export/1.2/" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:excerpt="http://wordpress.org/export/1.2/excerpt/">
+  <channel>
+    <item>
+      <title>A &amp; B</title>
+      <wp:post_type>post</wp:post_type>
+      <wp:post_name></wp:post_name>
+      <wp:status>publish</wp:status>
+      <category domain='post_tag'><![CDATA[TagOne]]></category>
+      <category domain='category'><![CDATA[CatTwo]]></category>
+      <content:encoded><![CDATA[<p>Body 1</p>]]></content:encoded>
+    </item>
+    <item>
+      <title>纯中文标题二</title>
+      <wp:post_type>post</wp:post_type>
+      <wp:post_name></wp:post_name>
+      <wp:status>publish</wp:status>
+      <content:encoded><![CDATA[<p>Body 2</p>]]></content:encoded>
+    </item>
+    <item>
+      <title>纯中文标题三</title>
+      <wp:post_type>post</wp:post_type>
+      <wp:post_name></wp:post_name>
+      <wp:status>publish</wp:status>
+      <content:encoded><![CDATA[<p>Body 3</p>]]></content:encoded>
+    </item>
+    <item>
+      <title>Trashed Post</title>
+      <wp:post_type>post</wp:post_type>
+      <wp:status>trash</wp:status>
+      <content:encoded><![CDATA[<p>Trash</p>]]></content:encoded>
+    </item>
+  </channel>
+</rss>`;
+    const wxrRes = await app.fetch(
+      new Request("http://localhost/v1/admin/import/wordpress", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ xml: wxrXml }),
+      }),
+      env,
+    );
+    expect(wxrRes.status).toBe(200);
+    const wxrStats = (await wxrRes.json()) as { importedEntries: number; skipped: number };
+    expect(wxrStats.importedEntries).toBe(3);
+    expect(wxrStats.skipped).toBe(1);
+
+    const listRes = await app.fetch(
+      new Request("http://localhost/v1/admin/entries", { headers: { Cookie: cookie } }),
+      env,
+    );
+    const listJson = (await listRes.json()) as {
+      items: Array<{ id: number; translations: Array<{ title: string }> }>;
+    };
+    const ab = listJson.items.find((it) => it.translations.some((t) => t.title === "A & B"));
+    expect(ab).toBeDefined();
+    const detailRes = await app.fetch(
+      new Request(`http://localhost/v1/admin/entries/${ab!.id}`, { headers: { Cookie: cookie } }),
+      env,
+    );
+    const detailJson = (await detailRes.json()) as { tagSlugs: string[] };
+    expect(detailJson.tagSlugs.sort()).toEqual(["cattwo", "tagone"]);
+  });
 });

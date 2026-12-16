@@ -24,12 +24,72 @@ import { prepareSyncEntryFtsStatements } from "../fts.ts";
 import { resolveImageMimeAndExt } from "../image-mime.ts";
 import { toIsoDate } from "../routes/importer-parsers.ts";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "../settings-store.ts";
-import { resolveR2Bucket, signAndFetchS3 } from "../storage.ts";
+import {
+  encodeStorageKey,
+  fetchS3Object,
+  joinStorageKey,
+  normalizeHttpUrl,
+  resolveR2Bucket,
+  signAndFetchS3,
+} from "../storage.ts";
 import { slugify as baseSlugify, safeJsonParse } from "../utils.ts";
 import { prepareSyncTagsStatements } from "./entry-writer.ts";
 
 const BATCH_CHUNK_SIZE = 50;
+const IN_QUERY_CHUNK_SIZE = 80;
+const MAX_EXPORT_IMAGE_BYTES = 10 * 1024 * 1024;
 const UPLOAD_CONCURRENCY = 6;
+
+async function runBatched(db: RinDatabase, stmts: D1PreparedStatement[]) {
+  const allResults: D1Result[] = [];
+  for (let i = 0; i < stmts.length; i += BATCH_CHUNK_SIZE) {
+    const chunk = stmts.slice(i, i + BATCH_CHUNK_SIZE);
+    const res = await db.batch(chunk);
+    allResults.push(...res);
+  }
+  return allResults;
+}
+
+async function readResponseBytesLimited(
+  res: Response,
+  maxBytes: number,
+): Promise<Uint8Array | null> {
+  const contentLength = Number(res.headers.get("content-length") ?? "0");
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    await res.body?.cancel().catch(() => {});
+    return null;
+  }
+  if (!res.body) {
+    const buf = new Uint8Array(await res.arrayBuffer());
+    return buf.byteLength <= maxBytes ? buf : null;
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          return null;
+        }
+        chunks.push(value);
+      }
+    }
+  } catch {
+    return null;
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.byteLength;
+  }
+  return merged;
+}
 
 export function parsePositiveFeedId(raw: unknown): number | null {
   if (typeof raw === "number") {
@@ -283,14 +343,19 @@ export async function importRinArchive(params: {
             const { img, bytes } = uploadTargets[idx]!;
             try {
               const { mimeType, ext } = resolveImageMimeAndExt(bytes, img.mimeType, img.path);
-              const key = `uploads/${yyyy}/${mm}/${crypto.randomUUID()}.${ext}`;
+              const key = joinStorageKey(
+                s3Cfg?.s3Folder ?? "",
+                `uploads/${yyyy}/${mm}/${crypto.randomUUID()}.${ext}`,
+              );
               let newUrl = "";
               let backend: "r2" | "s3" = "r2";
               if (r2) {
                 await r2.bucket.put(key, bytes, {
                   httpMetadata: { contentType: mimeType },
                 });
-                newUrl = `/blob/${key}`;
+                const accessHost = normalizeHttpUrl(s3Cfg?.s3AccessHost ?? "");
+                const encodedKey = encodeStorageKey(key);
+                newUrl = accessHost ? `${accessHost}/${encodedKey}` : `/blob/${encodedKey}`;
                 backend = "r2";
               } else if (s3Cfg) {
                 const uploaded = await signAndFetchS3(s3Cfg, "PUT", key, bytes, mimeType);
@@ -595,7 +660,7 @@ export async function importRinArchive(params: {
   ];
 
   const feedInsertOffset = mediaInsertStmts.length;
-  const rootResults = rootStmts.length > 0 ? await db.batch(rootStmts) : [];
+  const rootResults = rootStmts.length > 0 ? await runBatched(db, rootStmts) : [];
 
   const nowIso = new Date().toISOString();
   const childStmts: D1PreparedStatement[] = [];
@@ -657,23 +722,33 @@ export async function importRinArchive(params: {
   // Also batch existing comments lookup into RTT 3 when needed
   const preIdsList = [...preExistingEntryIds];
   let existingCommentsReadIdx = -1;
+  let existingCommentsChunkCount = 0;
   if (includeComments && archive.comments.length > 0 && preIdsList.length > 0) {
     existingCommentsReadIdx = childStmts.length;
-    childStmts.push(
-      db
-        .prepare(
-          `SELECT id, entry_id, user_id, guest_name, content, created_at FROM comments WHERE entry_id IN (${preIdsList.map(() => "?").join(", ")})`,
-        )
-        .bind(...preIdsList),
-    );
+    for (let i = 0; i < preIdsList.length; i += IN_QUERY_CHUNK_SIZE) {
+      const chunk = preIdsList.slice(i, i + IN_QUERY_CHUNK_SIZE);
+      childStmts.push(
+        db
+          .prepare(
+            `SELECT id, entry_id, user_id, guest_name, content, created_at FROM comments WHERE entry_id IN (${chunk.map(() => "?").join(", ")})`,
+          )
+          .bind(...chunk),
+      );
+      existingCommentsChunkCount += 1;
+    }
   }
 
   const hasCommentsToProcess = includeComments && archive.comments.length > 0;
-  if (!hasCommentsToProcess) {
+  const hasAnyImportedRoot =
+    stats.importedEntries > 0 ||
+    stats.importedMoments > 0 ||
+    stats.importedFriends > 0 ||
+    (stats.importedMedia ?? 0) > 0;
+  if (!hasCommentsToProcess && hasAnyImportedRoot) {
     childStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
   }
 
-  const childResults = childStmts.length > 0 ? await db.batch(childStmts) : [];
+  const childResults = childStmts.length > 0 ? await runBatched(db, childStmts) : [];
 
   // RTT 4+: Comments
   if (hasCommentsToProcess) {
@@ -687,22 +762,27 @@ export async function importRinArchive(params: {
 
     const existingCommentsByKey = new Map<string, number>();
     if (existingCommentsReadIdx >= 0) {
-      const existingCommentRows = (childResults[existingCommentsReadIdx]?.results ?? []) as Array<{
-        id: number;
-        entry_id: number;
-        user_id: number | null;
-        guest_name: string;
-        content: string;
-        created_at: string;
-      }>;
-      for (const row of existingCommentRows) {
-        const tsKey = `${row.entry_id}\0${row.content.trim()}\0${normalizeTs(row.created_at)}`;
-        existingCommentsByKey.set(tsKey, row.id);
-        const authorName =
-          (row.user_id ? userDisplayById.get(row.user_id) : undefined) || row.guest_name || "Guest";
-        const fallbackKey = `${row.entry_id}\0${row.content.trim()}\0${authorName.trim().toLowerCase()}`;
-        if (!existingCommentsByKey.has(fallbackKey)) {
-          existingCommentsByKey.set(fallbackKey, row.id);
+      for (let k = 0; k < existingCommentsChunkCount; k += 1) {
+        const existingCommentRows = (childResults[existingCommentsReadIdx + k]?.results ??
+          []) as Array<{
+          id: number;
+          entry_id: number;
+          user_id: number | null;
+          guest_name: string;
+          content: string;
+          created_at: string;
+        }>;
+        for (const row of existingCommentRows) {
+          const tsKey = `${row.entry_id}\0${row.content.trim()}\0${normalizeTs(row.created_at)}`;
+          existingCommentsByKey.set(tsKey, row.id);
+          const authorName =
+            (row.user_id ? userDisplayById.get(row.user_id) : undefined) ||
+            row.guest_name ||
+            "Guest";
+          const fallbackKey = `${row.entry_id}\0${row.content.trim()}\0${authorName.trim().toLowerCase()}`;
+          if (!existingCommentsByKey.has(fallbackKey)) {
+            existingCommentsByKey.set(fallbackKey, row.id);
+          }
         }
       }
     }
@@ -862,6 +942,7 @@ export async function exportRinArchiveZip(db: RinDatabase, env: ServerEnv["Bindi
     friendBatchRes,
     userBatchRes,
     mediaBatchRes,
+    s3SettingRes,
   ] = await db.batch([
     db.prepare("SELECT * FROM entries ORDER BY id ASC"),
     db.prepare("SELECT * FROM entry_translations ORDER BY sort_order ASC, id ASC"),
@@ -873,6 +954,9 @@ export async function exportRinArchiveZip(db: RinDatabase, env: ServerEnv["Bindi
     db.prepare("SELECT * FROM friends ORDER BY sort_order ASC, id ASC"),
     db.prepare("SELECT id, username, display_name FROM users"),
     db.prepare("SELECT id, key, url, mime_type, storage_backend FROM media_assets"),
+    db
+      .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+      .bind(SETTING_KEYS.STORAGE_S3),
   ]);
 
   const entryRows = (entryBatchRes?.results ?? []) as TableRow<"entries">[];
@@ -1019,6 +1103,14 @@ export async function exportRinArchiveZip(db: RinDatabase, env: ServerEnv["Bindi
   const urlList = [...imageUrls];
   const mediaByUrl = new Map(mediaRows.map((m) => [m.url, m]));
   const exportR2 = resolveR2Bucket(env);
+  const rawS3Json = (s3SettingRes?.results?.[0] as { value_json?: string } | undefined)?.value_json;
+  const exportS3Cfg = safeJsonParse<StoredStorageConfig>(rawS3Json, DEFAULT_STORAGE_S3);
+  const canFetchS3 = Boolean(
+    exportS3Cfg.s3Endpoint &&
+      exportS3Cfg.s3Bucket &&
+      exportS3Cfg.s3AccessKeyId &&
+      exportS3Cfg.s3SecretAccessKey,
+  );
 
   let imgIdx = 0;
   for (const url of urlList) {
@@ -1031,15 +1123,18 @@ export async function exportRinArchiveZip(db: RinDatabase, env: ServerEnv["Bindi
         bytes = new Uint8Array(await obj.arrayBuffer());
         mimeType = obj.httpMetadata?.contentType ?? asset.mime_type;
       }
+    } else if (asset?.storage_backend === "s3" && canFetchS3) {
+      const s3Res = await fetchS3Object(exportS3Cfg, asset.key, "GET").catch(() => null);
+      if (s3Res) {
+        bytes = await readResponseBytesLimited(s3Res, MAX_EXPORT_IMAGE_BYTES);
+        mimeType = s3Res.headers.get("content-type")?.split(";")[0]?.trim() || asset.mime_type;
+      }
     } else if (/^https?:\/\//i.test(url)) {
       try {
         const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
         if (res.ok) {
-          const len = Number(res.headers.get("content-length") ?? "0");
-          if (len <= 10 * 1024 * 1024) {
-            bytes = new Uint8Array(await res.arrayBuffer());
-            mimeType = res.headers.get("content-type")?.split(";")[0]?.trim() || "image/png";
-          }
+          bytes = await readResponseBytesLimited(res, MAX_EXPORT_IMAGE_BYTES);
+          mimeType = res.headers.get("content-type")?.split(";")[0]?.trim() || "image/png";
         }
       } catch {
         // Skip unreachable external images cleanly

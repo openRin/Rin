@@ -132,22 +132,44 @@ export function buildRinArchiveZip(data: RinArchiveData): Uint8Array {
 function parseJsonEntry<T>(entries: Record<string, Uint8Array>, name: string, fallback: T): T {
   const raw = entries[name];
   if (!raw) return fallback;
-  return JSON.parse(strFromU8(raw)) as T;
+  try {
+    return JSON.parse(strFromU8(raw)) as T;
+  } catch {
+    throw new AppError("VALIDATION_ERROR", 400, "importer.invalidArchive");
+  }
+}
+
+function parseJsonArrayEntry<T>(
+  entries: Record<string, Uint8Array>,
+  name: string,
+  fallback: T[],
+): T[] {
+  const parsed = parseJsonEntry<unknown>(entries, name, fallback);
+  if (!Array.isArray(parsed)) {
+    throw new AppError("VALIDATION_ERROR", 400, "importer.invalidArchive");
+  }
+  return parsed as T[];
 }
 
 export function parseRinArchiveZip(bytes: Uint8Array): RinArchiveData {
-  const entries = unzipSync(bytes);
+  let entries: Record<string, Uint8Array>;
+  try {
+    entries = unzipSync(bytes);
+  } catch {
+    throw new AppError("VALIDATION_ERROR", 400, "importer.invalidArchive");
+  }
   const manifest = parseJsonEntry<RinArchiveManifest | null>(entries, "manifest.json", null);
   if (manifest?.version !== "rin-export-v1") {
     throw new AppError("VALIDATION_ERROR", 400, "importer.invalidManifest");
   }
-  const feeds = parseJsonEntry<RinArchiveFeed[]>(entries, "feeds.json", []);
-  const moments = parseJsonEntry<RinArchiveMoment[]>(entries, "moments.json", []);
-  const comments = parseJsonEntry<RinArchiveComment[]>(entries, "comments.json", []);
-  const friends = parseJsonEntry<RinArchiveFriend[]>(entries, "friends.json", []);
-  const images = parseJsonEntry<RinArchiveImageEntry[]>(entries, "images.json", []);
+  const feeds = parseJsonArrayEntry<RinArchiveFeed>(entries, "feeds.json", []);
+  const moments = parseJsonArrayEntry<RinArchiveMoment>(entries, "moments.json", []);
+  const comments = parseJsonArrayEntry<RinArchiveComment>(entries, "comments.json", []);
+  const friends = parseJsonArrayEntry<RinArchiveFriend>(entries, "friends.json", []);
+  const images = parseJsonArrayEntry<RinArchiveImageEntry>(entries, "images.json", []);
   const imageFiles = new Map<string, Uint8Array>();
   for (const img of images) {
+    if (!img || typeof img.path !== "string") continue;
     const fileBytes = entries[img.path];
     if (fileBytes) {
       imageFiles.set(img.path, fileBytes);

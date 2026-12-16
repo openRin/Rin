@@ -292,8 +292,8 @@ export async function importMarkdownItems(params: {
         .bind(SETTING_KEYS.I18N_CONFIG),
     );
   }
-  for (let i = 0; i < slugs.length; i += 500) {
-    const chunk = slugs.slice(i, i + 500);
+  for (let i = 0; i < slugs.length; i += 80) {
+    const chunk = slugs.slice(i, i + 80);
     preStmts.push(
       params.db
         .prepare(`SELECT slug FROM entries WHERE slug IN (${chunk.map(() => "?").join(", ")})`)
@@ -366,14 +366,23 @@ export async function importWordPressXml(params: {
       const contentHtml = extractXmlTag(block, "content:encoded");
       const excerpt = extractXmlTag(block, "excerpt:encoded");
       const wpStatus = extractXmlTag(block, "wp:status");
+      if (wpStatus === "trash" || wpStatus === "auto-draft") {
+        stats.skipped += 1;
+        continue;
+      }
       const postDate =
         extractXmlTag(block, "wp:post_date_gmt") || extractXmlTag(block, "wp:post_date");
       const status: EntryStatus =
         wpStatus === "publish" ? "published" : wpStatus === "draft" ? "draft" : "archived";
 
+      const rawSlug = slugify(postName, "wp");
+      const uniqueSlug = parsedItems.some((it) => it.slug === rawSlug)
+        ? `${rawSlug}-${i + 1}`
+        : rawSlug;
+
       parsedItems.push({
         label: `wp item #${i + 1}`,
-        slug: slugify(postName, "wp"),
+        slug: uniqueSlug,
         title,
         summary: excerpt,
         contentMd: extractPlainText(contentHtml),
@@ -403,8 +412,8 @@ export async function importWordPressXml(params: {
         .bind(SETTING_KEYS.I18N_CONFIG),
     );
   }
-  for (let i = 0; i < slugs.length; i += 500) {
-    const chunk = slugs.slice(i, i + 500);
+  for (let i = 0; i < slugs.length; i += 80) {
+    const chunk = slugs.slice(i, i + 80);
     preStmts.push(
       params.db
         .prepare(`SELECT slug FROM entries WHERE slug IN (${chunk.map(() => "?").join(", ")})`)

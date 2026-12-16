@@ -86,11 +86,23 @@ export function parseMarkdownFrontmatter(raw: string): ParsedMarkdownFrontmatter
   return result;
 }
 
-function unwrapCdata(raw: string): string {
+function decodeXmlEntities(raw: string): string {
   return raw
-    .replace(/^<!\[CDATA\[/, "")
-    .replace(/\]\]>$/, "")
-    .trim();
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(Number.parseInt(hex, 16)));
+}
+
+function unwrapCdata(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("<![CDATA[") && trimmed.endsWith("]]>")) {
+    return trimmed.slice(9, -3).trim();
+  }
+  return decodeXmlEntities(trimmed);
 }
 
 export function extractXmlTag(block: string, tagName: string): string {
@@ -101,17 +113,17 @@ export function extractXmlTag(block: string, tagName: string): string {
 }
 
 export function extractWxrTags(block: string): string[] {
-  const results: string[] = [];
-  const re = /<category[^>]*domain="post_tag"[^>]*>([\s\S]*?)<\/category>/gi;
+  const results = new Set<string>();
+  const re = /<category[^>]*domain=["'](?:post_tag|category)["'][^>]*>([\s\S]*?)<\/category>/gi;
   let match = re.exec(block);
   while (match) {
     if (match[1]) {
       const name = unwrapCdata(match[1]);
-      if (name) results.push(name);
+      if (name) results.add(name);
     }
     match = re.exec(block);
   }
-  return results;
+  return [...results];
 }
 
 export function toIsoDate(raw: string): string | null {
