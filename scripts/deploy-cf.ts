@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fetchRemoteWorkerBindings, mergeRemoteBindingsIntoWranglerConfig } from "./cf-bindings.ts";
 
@@ -94,35 +94,43 @@ async function ensureD1Database(root: string, dbName: string): Promise<string> {
   return resolved;
 }
 
-function patchWranglerConfig(
-  rawJsonc: string,
-  options: { workerName: string; dbName: string; dbId: string },
-): string {
-  let next = rawJsonc
-    .replace(/"name":\s*"[^"]+"/, `"name": "${options.workerName}"`)
-    .replace(/"database_name":\s*"[^"]+"/, `"database_name": "${options.dbName}"`)
-    .replace(/"database_id":\s*"[^"]+"/, `"database_id": "${options.dbId}"`);
-
-  if (!/"workers_dev"\s*:/.test(next)) {
-    next = next.replace(
-      `"name": "${options.workerName}",`,
-      `"name": "${options.workerName}",\n  "workers_dev": true,`,
-    );
-  }
-
-  return next;
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function extractDeployedUrl(wranglerOutput: string, workerName: string): string | null {
+export function extractDeployedUrl(wranglerOutput: string, workerName: string): string | null {
   const clean = stripAnsi(wranglerOutput);
   const preferred = clean.match(
-    new RegExp(`https://${workerName}\\.[a-z0-9-]+\\.workers\\.dev`, "i"),
+    new RegExp(`https://${escapeRegExp(workerName)}\\.[a-z0-9-]+\\.workers\\.dev`, "i"),
   );
   if (preferred?.[0]) {
     return preferred[0];
   }
   const generic = clean.match(/https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev/i);
-  return generic?.[0] ?? null;
+  if (generic?.[0]) {
+    return generic[0];
+  }
+  const lines = clean.split(/\r?\n/);
+  let inTriggers = false;
+  for (const line of lines) {
+    if (/^Deployed\b.*\btriggers/i.test(line.trim())) {
+      inTriggers = true;
+      continue;
+    }
+    if (inTriggers) {
+      const httpMatch = line.match(/https?:\/\/[^\s)]+/i);
+      if (httpMatch?.[0]) {
+        return httpMatch[0].replace(/\/\*$/, "").replace(/\/+$/, "");
+      }
+      const domainMatch = line.match(
+        /^\s*([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?:\s*\(custom domain\)|\s*\/\*|\s*$)/i,
+      );
+      if (domainMatch?.[1]) {
+        return `https://${domainMatch[1]}`;
+      }
+    }
+  }
+  return null;
 }
 
 async function ensureD1ReadReplication(dbId: string): Promise<void> {
@@ -156,12 +164,40 @@ async function ensureD1ReadReplication(dbId: string): Promise<void> {
   }
 }
 
+const PLACEHOLDER_D1_ID = "00000000-0000-0000-0000-000000000000";
+
+interface ParsedRootWranglerConfig {
+  name?: string;
+  workers_dev?: boolean;
+  d1_databases?: Array<{
+    binding?: string;
+    database_name?: string;
+    database_id?: string;
+    migrations_dir?: string;
+  }>;
+  [key: string]: unknown;
+}
+
 async function main() {
   const root = process.cwd();
-  const workerName = process.env.WORKER_NAME?.trim() || "rin-next";
-  const dbName = process.env.DB_NAME?.trim() || "rin-next";
+  const wranglerPath = resolve(root, "wrangler.jsonc");
+  const originalJsonc = readFileSync(wranglerPath, "utf8");
+  const parsedRoot = Bun.JSONC.parse(originalJsonc) as ParsedRootWranglerConfig;
+  const rootD1 = parsedRoot.d1_databases?.[0];
+  const hasProvisionedD1 = Boolean(rootD1?.database_id && rootD1.database_id !== PLACEHOLDER_D1_ID);
+  const hasExplicitOverrides = Boolean(
+    process.env.WORKER_NAME?.trim() || process.env.DB_NAME?.trim(),
+  );
+  const useProvisionedConfig = hasProvisionedD1 && !hasExplicitOverrides;
+
+  const workerName =
+    process.env.WORKER_NAME?.trim() || (useProvisionedConfig && parsedRoot.name) || "rin-next";
+  const dbName =
+    process.env.DB_NAME?.trim() || (useProvisionedConfig && rootD1?.database_name) || "rin-next";
 
   if (
+    !useProvisionedConfig &&
+    process.env.WORKERS_CI !== "1" &&
     (workerName === "rin-server" || dbName === "rin") &&
     process.env.ALLOW_PROD_DEPLOY !== "true"
   ) {
@@ -170,100 +206,101 @@ async function main() {
     );
   }
 
-  const dbId = await ensureD1Database(root, dbName);
-  await ensureD1ReadReplication(dbId);
-  const wranglerPath = resolve(root, "apps/web/wrangler.jsonc");
-  const originalJsonc = readFileSync(wranglerPath, "utf8");
-
-  let deployOutput = "";
-  try {
-    const patched = patchWranglerConfig(originalJsonc, {
-      workerName,
-      dbName,
-      dbId,
-    });
-    writeFileSync(wranglerPath, patched, "utf8");
-
-    console.log(`Applying remote D1 migrations for "${dbName}"...`);
-    runCapture(
-      [
-        "bun",
-        "x",
-        "wrangler",
-        "d1",
-        "migrations",
-        "apply",
-        "DB",
-        "--remote",
-        "-y",
-        "--config",
-        "apps/web/wrangler.jsonc",
-      ],
-      root,
-      { CI: "true" },
-    );
-
+  const distWranglerPath = resolve(root, "apps/web/dist/server/wrangler.json");
+  if (!(useProvisionedConfig && process.env.WORKERS_CI === "1" && existsSync(distWranglerPath))) {
     rmSync(resolve(root, "apps/web/dist"), { recursive: true, force: true });
     console.log("Building Admin + Web Worker...");
     runCapture(["bun", "run", "build"], root);
-
-    const apiToken = process.env.CLOUDFLARE_API_TOKEN?.trim();
-    const accountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
-    const distWranglerPath = resolve(root, "apps/web/dist/server/wrangler.json");
-    if (apiToken && accountId) {
-      const remoteBindings = await fetchRemoteWorkerBindings({
-        accountId,
-        apiToken,
-        workerName,
-      });
-      if (remoteBindings.length > 0) {
-        const distConfig = JSON.parse(readFileSync(distWranglerPath, "utf8")) as Record<
-          string,
-          unknown
-        >;
-        const { config: mergedConfig, preserved } = mergeRemoteBindingsIntoWranglerConfig(
-          distConfig,
-          remoteBindings,
-        );
-        if (preserved.length > 0) {
-          writeFileSync(distWranglerPath, JSON.stringify(mergedConfig, null, 2), "utf8");
-          console.log(
-            `Preserved ${preserved.length} Cloudflare Dashboard binding(s) for "${workerName}": ${preserved.join(", ")}`,
-          );
-        }
-      }
-    }
-
-    console.log(`Deploying Worker "${workerName}"...`);
-    deployOutput = runCapture(
-      [
-        "bun",
-        "x",
-        "wrangler",
-        "deploy",
-        "--keep-vars",
-        "--config",
-        "apps/web/dist/server/wrangler.json",
-      ],
-      root,
-      { CI: "true" },
-    );
-  } finally {
-    writeFileSync(wranglerPath, originalJsonc, "utf8");
   }
+
+  const dbId = useProvisionedConfig ? rootD1!.database_id! : await ensureD1Database(root, dbName);
+  const apiToken = process.env.CLOUDFLARE_API_TOKEN?.trim();
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
+
+  const [, remoteBindings] = await Promise.all([
+    ensureD1ReadReplication(dbId),
+    apiToken && accountId
+      ? fetchRemoteWorkerBindings({ accountId, apiToken, workerName })
+      : Promise.resolve([]),
+  ]);
+
+  let distConfig = JSON.parse(readFileSync(distWranglerPath, "utf8")) as ParsedRootWranglerConfig;
+  distConfig.name = workerName;
+  if (distConfig.workers_dev === undefined && !useProvisionedConfig) {
+    distConfig.workers_dev = true;
+  }
+  if (Array.isArray(distConfig.d1_databases) && distConfig.d1_databases.length > 0) {
+    distConfig.d1_databases[0] = {
+      ...distConfig.d1_databases[0],
+      database_name: dbName,
+      database_id: dbId,
+    };
+  }
+
+  if (remoteBindings.length > 0) {
+    const { config: mergedConfig, preserved } = mergeRemoteBindingsIntoWranglerConfig(
+      distConfig,
+      remoteBindings,
+    );
+    distConfig = mergedConfig as ParsedRootWranglerConfig;
+    if (preserved.length > 0) {
+      console.log(
+        `Preserved ${preserved.length} Cloudflare Dashboard binding(s) for "${workerName}": ${preserved.join(", ")}`,
+      );
+    }
+  }
+  writeFileSync(distWranglerPath, JSON.stringify(distConfig, null, 2), "utf8");
+
+  console.log(`Applying remote D1 migrations for "${dbName}"...`);
+  runCapture(
+    [
+      "bun",
+      "x",
+      "wrangler",
+      "d1",
+      "migrations",
+      "apply",
+      "DB",
+      "--remote",
+      "-y",
+      "--config",
+      "apps/web/dist/server/wrangler.json",
+    ],
+    root,
+    { CI: "true" },
+  );
+
+  console.log(`Deploying Worker "${workerName}"...`);
+  const deployOutput = runCapture(
+    [
+      "bun",
+      "x",
+      "wrangler",
+      "deploy",
+      "--keep-vars",
+      "--config",
+      "apps/web/dist/server/wrangler.json",
+    ],
+    root,
+    { CI: "true" },
+  );
 
   const deployedUrl = extractDeployedUrl(deployOutput, workerName);
-  if (!deployedUrl) {
+  if (deployedUrl) {
+    console.log(`\nDeployed URL: ${deployedUrl}`);
+    if (process.env.GITHUB_OUTPUT) {
+      appendFileSync(process.env.GITHUB_OUTPUT, `url=${deployedUrl}\n`, "utf8");
+    }
+  } else if (process.env.WORKERS_CI === "1") {
+    console.log(`\nWorker "${workerName}" deployed via Workers Builds.`);
+  } else {
     throw new Error("Wrangler deploy completed, but no *.workers.dev URL was found in output.");
-  }
-
-  console.log(`\nDeployed URL: ${deployedUrl}`);
-  if (process.env.GITHUB_OUTPUT) {
-    appendFileSync(process.env.GITHUB_OUTPUT, `url=${deployedUrl}\n`, "utf8");
   }
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+if (import.meta.main) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}
