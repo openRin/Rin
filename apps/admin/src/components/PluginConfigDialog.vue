@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { coreApi, useAdminI18n } from "@openrin/admin-sdk";
-import type { PluginRuntimeInfoDTO } from "@openrin/contracts";
+import { type PluginRuntimeInfoDTO, resolveLocalizedMetadata } from "@openrin/contracts";
 import { type PluginConfigField, SECRET_MASK_SENTINEL } from "@openrin/plugin-kernel/schema";
 import {
   RinButton,
@@ -25,7 +25,7 @@ const emit = defineEmits<{
   saved: [];
 }>();
 
-const { t } = useAdminI18n();
+const { t, locale } = useAdminI18n();
 const saving = ref(false);
 const draft = ref<Record<string, unknown>>({});
 
@@ -126,7 +126,7 @@ async function handleSave() {
 <template>
   <RinDialog
     v-model:open="open"
-    :title="plugin ? `${plugin.name} · ${t('adminModules.configure')}` : t('adminModules.configure')"
+    :title="plugin ? `${resolveLocalizedMetadata(plugin, locale).name} · ${t('adminModules.configure')}` : t('adminModules.configure')"
     size="md"
   >
     <RinColumn :gap="4">

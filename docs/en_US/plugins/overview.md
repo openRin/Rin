@@ -33,7 +33,13 @@ Feature plugin example:
   "migrations": "./migrations",
   "styles": "./src/styles/guestbook.less",
   "defaultEnabled": true,
-  "locked": false
+  "locked": false,
+  "i18n": {
+    "zh-CN": {
+      "name": "留言板",
+      "description": "基于 D1 与 MCP 的访客留言板"
+    }
+  }
 }
 ```
 

@@ -6,6 +6,20 @@
   "version": "1.0.0",
   "author": "Rin",
   "description": "Blogroll links, public application flow, and optional Cron health checks",
+  "i18n": {
+    "zh-CN": {
+      "name": "友情链接",
+      "description": "友链展示、公开申请审核、头像本地化与定时健康检查"
+    },
+    "zh-TW": {
+      "name": "友情連結",
+      "description": "友鏈展示、公開申請審核、頭像本地化與定時健康檢查"
+    },
+    "ja": {
+      "name": "リンク集",
+      "description": "相互リンク管理、公開申請フォーム、アイコン保存と定期ヘルスチェック"
+    }
+  },
   "defaultEnabled": true,
   "server": "./src/server.ts",
   "ssr": "./src/ssr.tsx",

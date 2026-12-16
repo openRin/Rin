@@ -4,6 +4,20 @@
   "kind": "plugin",
   "name": "Full-Text Search",
   "description": "Multi-lingual D1 FTS5 full-text search across entries",
+  "i18n": {
+    "zh-CN": {
+      "name": "全文搜索",
+      "description": "基于 D1 FTS5 的多语言全文检索与快捷键弹窗"
+    },
+    "zh-TW": {
+      "name": "全文搜尋",
+      "description": "基於 D1 FTS5 的多語系全文檢索與快速鍵彈窗"
+    },
+    "ja": {
+      "name": "全文検索",
+      "description": "D1 FTS5 による多言語全文検索とショートカットモーダル"
+    }
+  },
   "version": "1.0.0",
   "author": "Rin",
   "defaultEnabled": true,

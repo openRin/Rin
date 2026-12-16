@@ -11,6 +11,8 @@ export const FEATURE_IDS = [
   "mcp",
 ] as const;
 
+import type { LocalizedMetaMap } from "./localized-meta.ts";
+
 export type FeatureId = (typeof FEATURE_IDS)[number];
 
 export type FeatureSlot =
@@ -28,6 +30,7 @@ export interface FeatureManifest {
   id: string;
   name: string;
   description: string;
+  i18n?: LocalizedMetaMap;
   defaultEnabled: boolean;
   slots: readonly FeatureSlot[];
   navPath?: string;

@@ -1,3 +1,5 @@
+import type { LocalizedMetaMap } from "./localized-meta.ts";
+
 export type ThemeSettingFieldBase<TType extends string, TValue> = {
   key: string;
   label: string;
@@ -25,6 +27,7 @@ export interface ThemeMetadata {
   name: string;
   version: string;
   description: string;
+  i18n?: LocalizedMetaMap;
   author?: string;
   settingsSchema: ThemeSettingsSchema;
 }

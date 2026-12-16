@@ -1,3 +1,4 @@
+import type { LocalizedMetaMap } from "./localized-meta.ts";
 import * as v from "./validate.ts";
 
 export const PLUGIN_ID_REGEX = /^[a-z0-9][a-z0-9-]{1,48}$/;
@@ -15,6 +16,11 @@ export const PluginRelativePathSchema = v.pipe(
   v.check(isSafeRelativePluginPath, "Plugin path must be relative without '..'"),
 );
 
+export const PluginLocaleMetadataSchema = v.object({
+  name: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80))),
+  description: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(240))),
+});
+
 export const RinPluginManifestSchema = v.object({
   manifestVersion: v.literal(2),
   id: v.pipe(
@@ -29,6 +35,7 @@ export const RinPluginManifestSchema = v.object({
   author: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(80)), "Community"),
   defaultEnabled: v.optional(v.boolean(), true),
   locked: v.optional(v.boolean(), false),
+  i18n: v.optional(v.record(v.string(), PluginLocaleMetadataSchema)),
   // Theme entries (kind === "theme")
   entry: v.optional(PluginRelativePathSchema),
   meta: v.optional(PluginRelativePathSchema),
@@ -70,6 +77,7 @@ export interface PluginRuntimeInfoDTO {
   kind?: "plugin" | "theme";
   name: string;
   description: string;
+  i18n?: LocalizedMetaMap;
   version?: string;
   community: boolean;
   locked: boolean;

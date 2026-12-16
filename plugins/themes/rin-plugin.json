@@ -4,6 +4,20 @@
   "kind": "plugin",
   "name": "Themes & Appearance",
   "description": "Theme switcher, appearance settings, and dashboard theme summary",
+  "i18n": {
+    "zh-CN": {
+      "name": "主题管理",
+      "description": "站点主题切换、外观参数配置与首页主题卡片"
+    },
+    "zh-TW": {
+      "name": "主題管理",
+      "description": "站點主題切換、外觀參數設定與首頁主題卡片"
+    },
+    "ja": {
+      "name": "テーマ管理",
+      "description": "サイトテーマ切り替え、外観設定とダッシュボード表示"
+    }
+  },
   "version": "1.0.0",
   "author": "Rin",
   "defaultEnabled": true,

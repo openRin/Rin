@@ -6,6 +6,20 @@
   "version": "1.0.0",
   "author": "Rin",
   "description": "Import from Markdown, WordPress XML, or Rin JSON exports",
+  "i18n": {
+    "zh-CN": {
+      "name": "内容导入",
+      "description": "支持 Markdown、WordPress XML 与 Rin 归档导入导出"
+    },
+    "zh-TW": {
+      "name": "內容匯入",
+      "description": "支援 Markdown、WordPress XML 與 Rin 封存匯入匯出"
+    },
+    "ja": {
+      "name": "インポーター",
+      "description": "Markdown、WordPress XML、Rin アーカイブのインポート・エクスポート"
+    }
+  },
   "defaultEnabled": true,
   "server": "./src/server.ts",
   "admin": "./src/admin.ts"

@@ -6,6 +6,20 @@
   "version": "1.0.0",
   "author": "Rin",
   "description": "Time-series stacked charts for visits and comments with tiered auto-compaction",
+  "i18n": {
+    "zh-CN": {
+      "name": "统计图表",
+      "description": "访问与评论时序堆叠图表及自动分层压缩"
+    },
+    "zh-TW": {
+      "name": "統計圖表",
+      "description": "訪問與評論時序堆疊圖表及自動分層壓縮"
+    },
+    "ja": {
+      "name": "統計インサイト",
+      "description": "閲覧数・コメントの時系列グラフと自動階層圧縮"
+    }
+  },
   "defaultEnabled": true,
   "server": "./src/server.ts",
   "ssr": "./src/ssr.tsx",

@@ -4,6 +4,20 @@
   "kind": "plugin",
   "name": "JSX Edge Renderer",
   "description": "Synchronous Micro-JSX SSR document renderer service",
+  "i18n": {
+    "zh-CN": {
+      "name": "JSX 渲染引擎",
+      "description": "基于 JSX 的边缘服务端渲染与局部动态片段"
+    },
+    "zh-TW": {
+      "name": "JSX 渲染引擎",
+      "description": "基於 JSX 的邊緣伺服器端渲染與局部動態片段"
+    },
+    "ja": {
+      "name": "JSX レンダラー",
+      "description": "JSX ベースのエッジ SSR レンダリングとライブフラグメント"
+    }
+  },
   "version": "1.0.0",
   "author": "Rin",
   "defaultEnabled": true,

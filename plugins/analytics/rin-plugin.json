@@ -4,6 +4,20 @@
   "kind": "plugin",
   "name": "Analytics",
   "description": "Privacy-first PV counter and HyperLogLog UV estimation",
+  "i18n": {
+    "zh-CN": {
+      "name": "访问统计",
+      "description": "基于 HyperLogLog 的独立访客与浏览量统计"
+    },
+    "zh-TW": {
+      "name": "訪問統計",
+      "description": "基於 HyperLogLog 的獨立訪客與瀏覽量統計"
+    },
+    "ja": {
+      "name": "アクセス統計",
+      "description": "プライバシー重視の PV カウントと HyperLogLog UV 推定"
+    }
+  },
   "version": "1.0.0",
   "author": "Rin",
   "defaultEnabled": true,

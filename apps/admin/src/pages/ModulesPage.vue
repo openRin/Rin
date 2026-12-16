@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { AdminSkeleton, coreApi, setModuleStates, useAdminI18n } from "@openrin/admin-sdk";
-import type { ModuleStateMap, PluginOrphanDataDTO, PluginRuntimeInfoDTO } from "@openrin/contracts";
+import {
+  type ModuleStateMap,
+  type PluginOrphanDataDTO,
+  type PluginRuntimeInfoDTO,
+  resolveLocalizedMetadata,
+} from "@openrin/contracts";
 import type { TranslationKey } from "@openrin/i18n";
 import {
   confirmDialog,
@@ -20,7 +25,7 @@ import PluginConfigDialog from "../components/PluginConfigDialog.vue";
 import PluginDeploySection from "../components/PluginDeploySection.vue";
 import PluginPurgeDialog from "../components/PluginPurgeDialog.vue";
 
-const { t } = useAdminI18n();
+const { t, locale } = useAdminI18n();
 const router = useRouter();
 const plugins = ref<PluginRuntimeInfoDTO[]>([]);
 const orphans = ref<PluginOrphanDataDTO[]>([]);
@@ -36,10 +41,16 @@ const activePurgeId = ref<string | null>(null);
 const activePurgeName = ref("");
 
 function getPluginLabel(plugin: PluginRuntimeInfoDTO): string {
+  const resolved = resolveLocalizedMetadata(plugin, locale.value);
+  if (resolved.name !== plugin.name) return resolved.name;
   if (plugin.community || plugin.kind === "theme") return plugin.name;
   const key = `adminModules.mod_${plugin.id.replaceAll("-", "_")}` as TranslationKey;
   const translated = t(key);
   return translated !== key ? translated : plugin.name;
+}
+
+function getPluginDescription(plugin: PluginRuntimeInfoDTO): string {
+  return resolveLocalizedMetadata(plugin, locale.value).description;
 }
 
 function getStateTone(state: PluginRuntimeInfoDTO["state"]) {
@@ -181,8 +192,12 @@ function getModuleMenuItems(plugin: PluginRuntimeInfoDTO): RinDropdownMenuItem[]
               </RinBadge>
             </RinRow>
 
-            <p v-if="plugin.description" class="plugin-desc" :title="plugin.description">
-              {{ plugin.description }}
+            <p
+              v-if="getPluginDescription(plugin)"
+              class="plugin-desc"
+              :title="getPluginDescription(plugin)"
+            >
+              {{ getPluginDescription(plugin) }}
             </p>
 
             <RinRow

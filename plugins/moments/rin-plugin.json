@@ -6,6 +6,20 @@
   "version": "1.0.0",
   "author": "Rin",
   "description": "Lightweight short-form status stream and microblog",
+  "i18n": {
+    "zh-CN": {
+      "name": "动态随想",
+      "description": "轻量级短内容动态流与多语言随记"
+    },
+    "zh-TW": {
+      "name": "動態隨想",
+      "description": "輕量級短內容動態流與多語系隨記"
+    },
+    "ja": {
+      "name": "モーメント",
+      "description": "軽快な短文タイムラインと多言語マイクロブログ"
+    }
+  },
   "defaultEnabled": true,
   "server": "./src/server.ts",
   "ssr": "./src/ssr.tsx",

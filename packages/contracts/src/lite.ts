@@ -3,6 +3,7 @@ export type * from "./entries.ts";
 export type * from "./errors.ts";
 export * from "./features.ts";
 export * from "./locale-constants.ts";
+export * from "./localized-meta.ts";
 export type * from "./media.ts";
 export * from "./media-variants.ts";
 export type * from "./modules.ts";

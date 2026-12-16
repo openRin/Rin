@@ -276,6 +276,15 @@ describe("RIN_PLUGINS parser and sync", () => {
       expect(allRes.modules).toContain("entries");
       expect(allRes.modules).toContain("mcp");
 
+      // Verify i18n metadata from rin-plugin.json propagates into generated server & ssr outputs
+      const serverCode = readFileSync(
+        resolve(ws, "apps/web/src/generated/server-plugins.ts"),
+        "utf8",
+      );
+      expect(serverCode).toContain('"zh-CN":{"name":"身份认证与用户"');
+      const ssrCode = readFileSync(resolve(ws, "apps/web/src/generated/ssr-plugins.ts"), "utf8");
+      expect(ssrCode).toBeDefined();
+
       const subsetRes = await syncPlugins({
         rawEnv: "",
         builtinRawEnv: "auth,entries,media,renderer-jsx,themes",

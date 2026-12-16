@@ -6,6 +6,20 @@
   "version": "1.0.0",
   "author": "Rin",
   "description": "Media asset uploads, variants, and storage management",
+  "i18n": {
+    "zh-CN": {
+      "name": "媒体库",
+      "description": "图片上传、多规格压缩变体与对象存储管理"
+    },
+    "zh-TW": {
+      "name": "媒體庫",
+      "description": "圖片上傳、多規格壓縮變體與物件儲存管理"
+    },
+    "ja": {
+      "name": "メディアライブラリ",
+      "description": "画像アップロード、最適化バリアント生成とストレージ管理"
+    }
+  },
   "defaultEnabled": true,
   "server": "./src/server.ts",
   "admin": "./src/admin.ts"

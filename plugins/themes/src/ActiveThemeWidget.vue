@@ -1,19 +1,24 @@
 <script setup lang="ts">
 import { coreApi, useAdminI18n } from "@openrin/admin-sdk";
-import type { SiteBootstrapResponse } from "@openrin/contracts";
+import { resolveLocalizedMetadata, type SiteBootstrapResponse } from "@openrin/contracts";
 import type { TranslationKey } from "@openrin/i18n";
 import { RinCard, RinColumn } from "@openrin/ui";
 import { computed, onMounted, ref } from "vue";
 
-const { t } = useAdminI18n();
+const { t, locale } = useAdminI18n();
 const bootstrap = ref<SiteBootstrapResponse | null>(coreApi.peekSiteBootstrap() ?? null);
 
 const activeThemeName = computed(() => {
   const id = bootstrap.value?.site.activeThemeId;
   if (!id) return "";
+  const theme = bootstrap.value?.themes.find((item) => item.id === id);
+  if (theme) {
+    const resolved = resolveLocalizedMetadata(theme, locale.value);
+    if (resolved.name !== theme.name) return resolved.name;
+  }
   const key = `adminThemes.name_${id}` as TranslationKey;
   const translated = t(key);
-  return translated !== key ? translated : id;
+  return translated !== key ? translated : (theme?.name ?? id);
 });
 
 onMounted(async () => {

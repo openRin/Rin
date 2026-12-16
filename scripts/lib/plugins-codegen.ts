@@ -161,6 +161,7 @@ export async function writeGeneratedPluginFiles(
         id: item.manifest.id,
         name: item.manifest.name,
         description: item.manifest.description,
+        ...(item.manifest.i18n ? { i18n: item.manifest.i18n } : {}),
         version: item.manifest.version,
         defaultEnabled: isLocked ? true : item.manifest.defaultEnabled,
         slots: [],
@@ -190,6 +191,7 @@ export async function writeGeneratedPluginFiles(
       id: item.manifest.id,
       name: item.manifest.name,
       description: item.manifest.description,
+      ...(item.manifest.i18n ? { i18n: item.manifest.i18n } : {}),
       version: item.manifest.version,
       defaultEnabled: isLocked ? true : item.manifest.defaultEnabled,
       slots: [],
@@ -240,12 +242,10 @@ export async function writeGeneratedPluginFiles(
       ? "export const COMMUNITY_THEME_METADATA_LIST: readonly ThemeMetadata[] = [];"
       : `export const COMMUNITY_THEME_METADATA_LIST: readonly ThemeMetadata[] = [${themeEntries
           .map(
-            (_item, idx) =>
-              `((themeMeta${idx} as { themeMeta?: ThemeMetadata; default?: ThemeMetadata }).themeMeta ?? (themeMeta${idx} as { default?: ThemeMetadata }).default ?? (themeMeta${idx} as ThemeMetadata))`,
+            (item, idx) =>
+              `((meta) => ({ ...meta, id: ${JSON.stringify(item.manifest.id)}, ...(meta.i18n || ${JSON.stringify(item.manifest.i18n ?? null)} ? { i18n: { ...(${JSON.stringify(item.manifest.i18n ?? {})}), ...(meta.i18n ?? {}) } } : {}) }))(((themeMeta${idx} as { themeMeta?: ThemeMetadata; default?: ThemeMetadata }).themeMeta ?? (themeMeta${idx} as { default?: ThemeMetadata }).default ?? (themeMeta${idx} as ThemeMetadata)))`,
           )
-          .join(", ")}].map((meta, i) => ({ ...meta, id: [${themeEntries
-          .map((item) => JSON.stringify(item.manifest.id))
-          .join(", ")}][i]! }));`,
+          .join(", ")}];`,
   );
   ssrLines.push("");
   ssrLines.push(

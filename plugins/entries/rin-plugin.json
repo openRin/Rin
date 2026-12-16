@@ -6,6 +6,20 @@
   "version": "1.0.0",
   "author": "Rin",
   "description": "Multilingual posts, pages, and AI entry translation",
+  "i18n": {
+    "zh-CN": {
+      "name": "文章与页面",
+      "description": "多语言文章、独立页面管理与 AI 内容翻译"
+    },
+    "zh-TW": {
+      "name": "文章與頁面",
+      "description": "多語系文章、獨立頁面管理與 AI 內容翻譯"
+    },
+    "ja": {
+      "name": "記事とページ",
+      "description": "多言語記事・固定ページ管理と AI 翻訳"
+    }
+  },
   "defaultEnabled": true,
   "locked": true,
   "server": "./src/server.ts",

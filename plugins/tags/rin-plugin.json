@@ -4,6 +4,20 @@
   "kind": "plugin",
   "name": "Tags",
   "description": "Article tagging, tag archive pages, and tag cloud",
+  "i18n": {
+    "zh-CN": {
+      "name": "标签系统",
+      "description": "文章标签分类、标签归档页与标签云"
+    },
+    "zh-TW": {
+      "name": "標籤系統",
+      "description": "文章標籤分類、標籤彙整頁與標籤雲"
+    },
+    "ja": {
+      "name": "タグ機能",
+      "description": "記事タグ管理、タグ別アーカイブページとタグクラウド"
+    }
+  },
   "version": "1.0.0",
   "author": "Rin",
   "defaultEnabled": true,

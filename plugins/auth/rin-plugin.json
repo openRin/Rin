@@ -6,6 +6,20 @@
   "version": "1.0.0",
   "author": "Rin",
   "description": "Session authentication, OAuth, API tokens, users, and initial setup",
+  "i18n": {
+    "zh-CN": {
+      "name": "身份认证与用户",
+      "description": "会话登录、OAuth、API 令牌、用户管理与初始化引导"
+    },
+    "zh-TW": {
+      "name": "身分驗證與使用者",
+      "description": "工作階段登入、OAuth、API 權杖、使用者管理與初始化引導"
+    },
+    "ja": {
+      "name": "認証とユーザー",
+      "description": "セッションログイン、OAuth、APIトークン、ユーザー管理と初期設定"
+    }
+  },
   "defaultEnabled": true,
   "locked": true,
   "server": "./src/server.ts",

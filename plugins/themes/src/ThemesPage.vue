@@ -5,7 +5,12 @@ import {
   toastApiError,
   useAdminI18n,
 } from "@openrin/admin-sdk";
-import type { AdminSettingsResponse, ThemeMetadata, ThemeSettingValues } from "@openrin/contracts";
+import {
+  type AdminSettingsResponse,
+  resolveLocalizedMetadata,
+  type ThemeMetadata,
+  type ThemeSettingValues,
+} from "@openrin/contracts";
 import type { TranslationKey } from "@openrin/i18n";
 import {
   RinBadge,
@@ -26,7 +31,7 @@ import { Puzzle } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 
-const { t } = useAdminI18n();
+const { t, locale } = useAdminI18n();
 const router = useRouter();
 
 const themes = ref<ThemeMetadata[]>([]);
@@ -42,7 +47,13 @@ function translateOrFallback(key: string, fallback: string): string {
 }
 
 function getThemeName(theme: ThemeMetadata): string {
+  const resolved = resolveLocalizedMetadata(theme, locale.value);
+  if (resolved.name !== theme.name) return resolved.name;
   return translateOrFallback(`adminThemes.name_${theme.id}`, theme.name);
+}
+
+function getThemeDescription(theme: ThemeMetadata): string {
+  return resolveLocalizedMetadata(theme, locale.value).description;
 }
 
 function getFieldLabel(key: string, fallback: string): string {
@@ -129,7 +140,7 @@ const filteredThemes = computed(() => {
   const q = searchQuery.value.trim().toLowerCase();
   if (!q) return themes.value;
   return themes.value.filter((theme) => {
-    const haystack = [getThemeName(theme), theme.id, theme.author ?? "", theme.description ?? ""]
+    const haystack = [getThemeName(theme), theme.id, theme.author ?? "", getThemeDescription(theme)]
       .join(" ")
       .toLowerCase();
     return haystack.includes(q);
@@ -273,12 +284,12 @@ async function handleSave() {
                 <template v-if="selectedTheme.author"> · {{ selectedTheme.author }}</template>
               </span>
               <p
-                v-if="selectedTheme.description"
+                v-if="getThemeDescription(selectedTheme)"
                 class="rin-text"
                 data-size="sm"
                 data-tone="muted"
               >
-                {{ selectedTheme.description }}
+                {{ getThemeDescription(selectedTheme) }}
               </p>
             </RinColumn>
 

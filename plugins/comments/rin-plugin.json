@@ -6,6 +6,20 @@
   "version": "1.0.0",
   "author": "Rin",
   "description": "Guest and member discussions with moderation and notifications",
+  "i18n": {
+    "zh-CN": {
+      "name": "评论系统",
+      "description": "访客与成员评论讨论、审核管理与通知提醒"
+    },
+    "zh-TW": {
+      "name": "評論系統",
+      "description": "訪客與成員評論討論、審核管理與通知提醒"
+    },
+    "ja": {
+      "name": "コメント",
+      "description": "ゲスト・会員コメント、承認モデレーションと通知"
+    }
+  },
   "defaultEnabled": true,
   "server": "./src/server.ts",
   "ssr": "./src/ssr.tsx",
