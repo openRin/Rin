@@ -24,7 +24,15 @@ import { Router, setCookie } from "../router.ts";
 
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 14;
 const ACCESS_TOKEN_TTL_SECONDS = 60 * 15;
-const initializedCache = new WeakMap<D1Database, boolean>();
+let initializedCache = new WeakMap<D1Database, boolean>();
+
+export function invalidateSetupInitializedCache(d1?: D1Database): void {
+  if (d1) {
+    initializedCache.delete(d1);
+    return;
+  }
+  initializedCache = new WeakMap();
+}
 
 async function isSiteInitialized(db: D1Database, cacheKey?: D1Database): Promise<boolean> {
   if (cacheKey && initializedCache.get(cacheKey)) {

@@ -1,5 +1,6 @@
 import { type RinEnv, handleScheduled as serverHandleScheduled } from "@openrin/server";
-import { COMMUNITY_MODULES } from "../../rin.config.ts";
+import { COMMUNITY_MODULES, FORCED_MODULE_IDS } from "../../rin.config.ts";
+import { invalidateEdgeEpoch } from "../lib/edge-cache.ts";
 import { invalidateIsolateCaches } from "../lib/isolate-cache.ts";
 
 export { handleQueue } from "@openrin/server";
@@ -9,8 +10,17 @@ export async function handleScheduled(
   env: RinEnv,
   ctx: ExecutionContext,
 ): Promise<void> {
-  await serverHandleScheduled(controller, env, ctx, COMMUNITY_MODULES);
-  if (COMMUNITY_MODULES.some((mod) => typeof mod.onScheduled === "function")) {
+  const result = await serverHandleScheduled(
+    controller,
+    env,
+    ctx,
+    COMMUNITY_MODULES,
+    FORCED_MODULE_IDS,
+  );
+  if (result.invalidated) {
     invalidateIsolateCaches();
+    if (env.SITE_ORIGIN) {
+      await invalidateEdgeEpoch(env.SITE_ORIGIN, result.cacheEpoch, undefined, env);
+    }
   }
 }

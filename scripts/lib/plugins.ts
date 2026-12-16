@@ -508,7 +508,6 @@ export async function syncPlugins(options: SyncPluginsOptions): Promise<{
   headHtml: modPlugin${idx}.headHtml,
   bodyEndHtml: modPlugin${idx}.bodyEndHtml,
   apiMiddleware: modPlugin${idx}.apiMiddleware,
-  onBootstrap: modPlugin${idx}.onBootstrap,
   onScheduled: modPlugin${idx}.onScheduled,
   createApiRoutes: modPlugin${idx}.createApiRoutes
     ? () => modPlugin${idx}.createApiRoutes!() as Router<ServerEnv>

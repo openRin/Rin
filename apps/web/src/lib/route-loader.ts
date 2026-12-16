@@ -1,5 +1,4 @@
-import type { PublicSiteConfig, RinPluginRuntimeContext } from "@openrin/contracts/lite";
-import { parseLockedModuleIds } from "@openrin/core";
+import type { PublicSiteConfig } from "@openrin/contracts/lite";
 import {
   fetchEntryPageFast,
   fetchFriendsPageFast,
@@ -18,13 +17,7 @@ import type {
   TagsPageViewModel,
   ThemeSiteViewModel,
 } from "@openrin/theme-sdk";
-import { COMMUNITY_MODULES, FORCED_MODULE_IDS } from "../../rin.config.ts";
-import {
-  captureCacheVersion,
-  getFreshWarmSite,
-  invalidateIsolateCaches,
-  setWarmSite,
-} from "./isolate-cache.ts";
+import { captureCacheVersion, getFreshWarmSite, setWarmSite } from "./isolate-cache.ts";
 import {
   buildRenderContextFromSite,
   extractCandidatePath,
@@ -188,28 +181,6 @@ export async function loadRoute(url: URL, workerEnv: WorkerRenderEnv, d1Bookmark
       : workerEnv.DB;
   const candidatePath = extractCandidatePath(url.pathname);
   let raw = await fetchRawRouteData(db, candidatePath, url, warmSite);
-  if (!raw.site.initialized) {
-    const lockedIds = parseLockedModuleIds(
-      workerEnv.RIN_FORCE_PLUGINS,
-      COMMUNITY_MODULES.map((m) => m.manifest),
-    );
-    for (const id of FORCED_MODULE_IDS) lockedIds.add(id);
-    let mutated = false;
-    for (const mod of COMMUNITY_MODULES) {
-      if (!mod.onBootstrap) continue;
-      const enabled = lockedIds.has(mod.manifest.id) || raw.site.modules[mod.manifest.id];
-      if (!enabled) continue;
-      const res = await mod.onBootstrap({
-        db: workerEnv.DB as unknown as RinPluginRuntimeContext["db"],
-        env: workerEnv as unknown as Record<string, unknown>,
-      });
-      if (res?.mutated) mutated = true;
-    }
-    if (mutated) {
-      invalidateIsolateCaches();
-      raw = await fetchRawRouteData(db, candidatePath, url);
-    }
-  }
   if (!warmSite) setWarmSite(raw.site, cacheVer);
 
   const ctx = await buildRenderContextFromSite(url.pathname, raw.site, workerEnv);

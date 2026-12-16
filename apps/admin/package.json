@@ -1,6 +1,6 @@
 {
   "name": "@openrin/admin",
-  "version": "1.0.1-alpha4",
+  "version": "1.0.1-alpha5",
   "private": true,
   "type": "module",
   "scripts": {

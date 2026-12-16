@@ -1,9 +1,4 @@
-import {
-  parseLockedModuleIds,
-  readSetting,
-  resolveModuleStates,
-  SETTING_KEYS,
-} from "@openrin/core";
+import { parseLockedEnvIds, readSetting, resolveModuleStates, SETTING_KEYS } from "@openrin/core";
 import type { ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";
 import type { MiddlewareHandler, RouterContext } from "../router.ts";
@@ -57,7 +52,7 @@ export async function getFeatureStates(
     featureStatesCache.set(key, { states, expiresAt: now + FEATURE_CACHE_TTL_MS });
   }
 
-  const lockedIds = parseLockedModuleIds(c.env.RIN_FORCE_PLUGINS);
+  const lockedIds = parseLockedEnvIds(c.env.RIN_FORCE_PLUGINS);
   if (lockedIds.size > 0) {
     const merged = { ...states };
     for (const id of lockedIds) {
@@ -74,9 +69,9 @@ export async function isModuleActive(
   defaultEnabled = false,
   locked = false,
 ): Promise<boolean> {
-  if (locked) return true;
-  const lockedIds = parseLockedModuleIds(c.env.RIN_FORCE_PLUGINS);
-  if (lockedIds.has(featureId)) return true;
+  if (locked || parseLockedEnvIds(c.env.RIN_FORCE_PLUGINS).has(featureId)) {
+    return true;
+  }
   const { states } = await getFeatureStates(c);
   return states[featureId] ?? defaultEnabled;
 }
@@ -84,8 +79,15 @@ export async function isModuleActive(
 export function requireFeature(
   featureId: string,
   defaultEnabled = false,
+  staticLockedIds?: ReadonlySet<string>,
 ): MiddlewareHandler<ServerEnv> {
   return async (c, next) => {
+    if (
+      staticLockedIds?.has(featureId) ||
+      parseLockedEnvIds(c.env.RIN_FORCE_PLUGINS).has(featureId)
+    ) {
+      return next();
+    }
     const endTiming = c.get("timing")?.start("feature");
     const { states, cacheHit } = await getFeatureStates(c);
     endTiming?.(cacheHit ? "cache-hit" : "db");

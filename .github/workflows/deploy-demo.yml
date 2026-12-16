@@ -44,12 +44,15 @@ jobs:
           SITE_URL: ${{ steps.deploy.outputs.url }}
         run: |
           set -euo pipefail
-          echo "Smoke testing ${SITE_URL}..."
-          INFO=$(curl --retry 8 --retry-delay 3 --retry-all-errors -sf "${SITE_URL}/api/v1/plugins/demo-mode/info")
+          echo "Seeding & smoke testing ${SITE_URL}..."
+          SEED=$(curl --retry 8 --retry-delay 3 --retry-all-errors -sf -X POST "${SITE_URL}/api/v1/plugins/demo-mode/seed")
+          echo "Seed response: ${SEED}"
+
+          INFO=$(curl --retry 5 --retry-delay 2 --retry-all-errors -sf "${SITE_URL}/api/v1/plugins/demo-mode/info")
           echo "Demo plugin info: ${INFO}"
           echo "${INFO}" | grep -q '"enabled":true'
 
-          SETUP=$(curl --retry 8 --retry-delay 3 --retry-all-errors -sf "${SITE_URL}/api/v1/setup/status")
+          SETUP=$(curl --retry 5 --retry-delay 2 --retry-all-errors -sf "${SITE_URL}/api/v1/setup/status")
           echo "Setup response: ${SETUP}"
           echo "${SETUP}" | grep -q '"initialized":true'
 

@@ -5,22 +5,21 @@ import {
 } from "@openrin/contracts/lite";
 
 const MODULE_ID_RE = /^[a-z0-9][a-z0-9-]{1,48}$/;
+const EMPTY_LOCKED_SET: ReadonlySet<string> = new Set();
+
+let lastRawEnv: string | undefined;
+let lastParsedEnvSet: ReadonlySet<string> = EMPTY_LOCKED_SET;
 
 export const BUILTIN_FEATURES: readonly FeatureManifest[] = BUILTIN_FEATURE_MANIFESTS;
 
-export function parseLockedModuleIds(
-  rawEnv?: string,
-  manifests: readonly FeatureManifest[] = [],
-): Set<string> {
-  const locked = new Set<string>();
-  for (const manifest of manifests) {
-    if (manifest.locked) {
-      locked.add(manifest.id);
-    }
-  }
+export function parseLockedEnvIds(rawEnv?: string): ReadonlySet<string> {
   if (!rawEnv) {
-    return locked;
+    return EMPTY_LOCKED_SET;
   }
+  if (rawEnv === lastRawEnv) {
+    return lastParsedEnvSet;
+  }
+  const locked = new Set<string>();
   const tokens = rawEnv
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -31,6 +30,27 @@ export function parseLockedModuleIds(
   for (const token of tokens) {
     if (MODULE_ID_RE.test(token)) {
       locked.add(token);
+    }
+  }
+  lastRawEnv = rawEnv;
+  lastParsedEnvSet = locked;
+  return locked;
+}
+
+export function parseLockedModuleIds(
+  rawEnv?: string,
+  manifests: readonly FeatureManifest[] = [],
+  staticLockedIds: readonly string[] = [],
+): Set<string> {
+  const locked = new Set<string>(staticLockedIds);
+  for (const manifest of manifests) {
+    if (manifest.locked) {
+      locked.add(manifest.id);
+    }
+  }
+  if (rawEnv) {
+    for (const id of parseLockedEnvIds(rawEnv)) {
+      locked.add(id);
     }
   }
   return locked;

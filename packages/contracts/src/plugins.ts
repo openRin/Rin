@@ -61,12 +61,9 @@ export interface RinD1Database {
   ): Promise<RinD1Result<T>[]>;
 }
 
-export interface RinPluginRuntimeContext {
+export interface RinPluginScheduledContext {
   db: RinD1Database;
   env: Record<string, unknown>;
-}
-
-export interface RinPluginScheduledContext extends RinPluginRuntimeContext {
   controller: unknown;
   ctx: unknown;
 }
@@ -83,10 +80,7 @@ export interface RinFeatureModulePlugin {
   };
   createApiRoutes?: () => Router;
   apiMiddleware?: MiddlewareHandler;
-  onBootstrap?: (ctx: RinPluginRuntimeContext) => Promise<{ mutated?: boolean } | undefined>;
-  onScheduled?: (
-    ctx: RinPluginScheduledContext,
-  ) => Promise<{ skipDefault?: boolean; invalidated?: boolean } | undefined>;
+  onScheduled?: (ctx: RinPluginScheduledContext) => Promise<void>;
   headHtml?: (ctx: RinPluginHtmlContext) => string;
   bodyEndHtml?: (ctx: RinPluginHtmlContext) => string;
 }

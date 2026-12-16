@@ -13,8 +13,13 @@ import type { RinEnv } from "./env.ts";
 import { checkAllFriendsHealth } from "./friends-health.ts";
 import type { ServerCommunityModule } from "./index.ts";
 import { compressAssetWithImagesBinding } from "./media-compress.ts";
+import { invalidateCorsOriginsCache } from "./middleware/cors.ts";
+import { invalidateFeatureStatesCache } from "./middleware/feature.ts";
 import { compactAnalyticsBuckets } from "./plugins/analytics-insights/compactor.ts";
 import type { StoredWebhookConfig } from "./routes/admin-settings.ts";
+import { invalidateMetaSettingCaches } from "./routes/meta.ts";
+import { invalidateOAuthConfigCache } from "./routes/oauth.ts";
+import { invalidateSetupInitializedCache } from "./routes/setup.ts";
 
 export interface BackgroundTaskPayload {
   type: string;
@@ -120,24 +125,47 @@ async function syncKvEpoch(env: RinEnv, db: D1Database): Promise<void> {
   }
 }
 
+async function readCacheEpoch(db: D1Database): Promise<number> {
+  try {
+    const row = await db
+      .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+      .bind(SETTING_KEYS.CACHE_EPOCH)
+      .first<{ value_json?: string }>();
+    const parsed = row?.value_json ? Number(JSON.parse(row.value_json)) : 0;
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export interface HandleScheduledResult {
+  invalidated: boolean;
+  cacheEpoch?: number;
+}
+
 export async function handleScheduled(
   controller: ScheduledController,
   env: RinEnv,
   ctx: ExecutionContext,
   communityModules: readonly ServerCommunityModule[] = [],
-): Promise<void> {
+  staticLockedIds: readonly string[] = [],
+): Promise<HandleScheduledResult> {
   const db = env.DB;
   const nowIso = new Date().toISOString();
   const extraManifests = communityModules.map((mod) => mod.manifest);
-  const lockedIds = parseLockedModuleIds(env.RIN_FORCE_PLUGINS, extraManifests);
+  const lockedIds = parseLockedModuleIds(env.RIN_FORCE_PLUGINS, extraManifests, staticLockedIds);
 
   let modules = resolveModuleStates(undefined, extraManifests, lockedIds);
+  let epochBefore = 0;
   try {
-    const [, modRes] = await db.batch([
+    const [, modRes, epochRes] = await db.batch([
       db.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(nowIso),
       db
         .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
         .bind(SETTING_KEYS.MODULES_STATES),
+      db
+        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+        .bind(SETTING_KEYS.CACHE_EPOCH),
     ]);
     const rawMod = (modRes?.results?.[0] as { value_json?: string } | undefined)?.value_json;
     if (rawMod) {
@@ -146,31 +174,15 @@ export async function handleScheduled(
         modules = resolveModuleStates(parsed, extraManifests, lockedIds);
       }
     }
+    const rawEpoch = (epochRes?.results?.[0] as { value_json?: string } | undefined)?.value_json;
+    if (rawEpoch) {
+      const parsedEpoch = Number(JSON.parse(rawEpoch));
+      if (Number.isFinite(parsedEpoch) && parsedEpoch > 0) {
+        epochBefore = parsedEpoch;
+      }
+    }
   } catch {
     // Best-effort cleanup and settings read
-  }
-
-  let skipDefault = false;
-  let invalidated = false;
-  for (const mod of communityModules) {
-    if (!mod.onScheduled || !modules[mod.manifest.id]) {
-      continue;
-    }
-    const outcome = await mod.onScheduled({
-      db: db as unknown as RinPluginScheduledContext["db"],
-      env: env as unknown as Record<string, unknown>,
-      controller,
-      ctx,
-    });
-    if (outcome?.invalidated) invalidated = true;
-    if (outcome?.skipDefault) skipDefault = true;
-  }
-
-  if (invalidated) {
-    await syncKvEpoch(env, db);
-  }
-  if (skipDefault) {
-    return;
   }
 
   if (modules.friends) {
@@ -180,6 +192,35 @@ export async function handleScheduled(
   if (modules["analytics-insights"] !== false) {
     await compactAnalyticsBuckets(db).catch(() => {});
   }
+
+  let ranPluginScheduled = false;
+  for (const mod of communityModules) {
+    if (!mod.onScheduled || !modules[mod.manifest.id]) {
+      continue;
+    }
+    ranPluginScheduled = true;
+    await mod.onScheduled({
+      db: db as unknown as RinPluginScheduledContext["db"],
+      env: env as unknown as Record<string, unknown>,
+      controller,
+      ctx,
+    });
+  }
+
+  if (ranPluginScheduled) {
+    const epochAfter = await readCacheEpoch(db);
+    if (epochAfter > epochBefore) {
+      invalidateFeatureStatesCache(db);
+      invalidateCorsOriginsCache();
+      invalidateMetaSettingCaches(db);
+      invalidateOAuthConfigCache(db);
+      invalidateSetupInitializedCache(db);
+      await syncKvEpoch(env, db);
+      return { invalidated: true, cacheEpoch: epochAfter };
+    }
+  }
+
+  return { invalidated: false };
 }
 
 export async function handleQueue(

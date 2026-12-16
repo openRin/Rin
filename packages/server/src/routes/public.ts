@@ -20,6 +20,7 @@ import { Router } from "../router.ts";
 export function createPublicRoutes(
   themes: readonly ThemeMetadata[] = [],
   moduleManifests: readonly FeatureManifest[] = [],
+  staticLockedIds: readonly string[] = [],
 ) {
   const app = new Router<ServerEnv>();
   const themeSig = themes.map((t) => `${t.id}@${t.version}`).join(",");
@@ -27,7 +28,11 @@ export function createPublicRoutes(
 
   app.get("/site", async (c) => {
     const rawSite = await fetchSiteContextFast(c.get("rawDb"));
-    const lockedIds = parseLockedModuleIds(c.env.RIN_FORCE_PLUGINS, moduleManifests);
+    const lockedIds = parseLockedModuleIds(
+      c.env.RIN_FORCE_PLUGINS,
+      moduleManifests,
+      staticLockedIds,
+    );
     const site = {
       ...rawSite,
       modules: resolveModuleStates(rawSite.modules, extraManifests, lockedIds),

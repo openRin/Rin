@@ -70,6 +70,7 @@ interface RawSettingRow {
 export function createAdminSettingsRoutes(
   themes: readonly ThemeMetadata[] = [],
   moduleManifests: readonly FeatureManifest[] = BUILTIN_FEATURE_MANIFESTS,
+  staticLockedIds: readonly string[] = [],
 ) {
   const app = new Router<ServerEnv>();
   const extraManifests = moduleManifests.filter((m) => m.community);
@@ -99,7 +100,13 @@ export function createAdminSettingsRoutes(
     const site = parseSiteSettingsRows(publicRows);
     const r2 = resolveR2Bucket(c.env);
     const workersAi = resolveWorkersAi(c.env);
-    const etag = `W/"admin-settings-e${site.cacheEpoch}-${r2?.bindingName ?? "none"}-${workersAi?.bindingName ?? "none"}-${bundleSig}"`;
+    const lockedIds = parseLockedModuleIds(
+      c.env.RIN_FORCE_PLUGINS,
+      moduleManifests,
+      staticLockedIds,
+    );
+    const lockSig = [...lockedIds].sort().join(",");
+    const etag = `W/"admin-settings-e${site.cacheEpoch}-${r2?.bindingName ?? "none"}-${workersAi?.bindingName ?? "none"}-${bundleSig}-${lockSig}"`;
     c.header("ETag", etag);
     c.header("Cache-Control", "private, no-cache");
     if (c.req.header("If-None-Match") === etag) {
@@ -146,7 +153,6 @@ export function createAdminSettingsRoutes(
     const resolvedThemeSettings = activeTheme
       ? resolveThemeSettings(activeTheme.settingsSchema, site.themeSettings)
       : site.themeSettings;
-    const lockedIds = parseLockedModuleIds(c.env.RIN_FORCE_PLUGINS, moduleManifests);
     const effectiveManifests = moduleManifests.map((m) =>
       lockedIds.has(m.id) ? { ...m, locked: true } : m,
     );
@@ -437,7 +443,11 @@ export function createAdminSettingsRoutes(
       const timing = c.get("timing");
       const input = c.req.valid<InferOutput<typeof UpdateModulesSchema>>("json");
 
-      const lockedIds = parseLockedModuleIds(c.env.RIN_FORCE_PLUGINS, moduleManifests);
+      const lockedIds = parseLockedModuleIds(
+        c.env.RIN_FORCE_PLUGINS,
+        moduleManifests,
+        staticLockedIds,
+      );
       for (const [id, enabled] of Object.entries(input.modules)) {
         if (!knownModuleIds.has(id)) {
           throw new AppError("BAD_REQUEST", 400, "settings.unknownModule", {

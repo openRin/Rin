@@ -1,10 +1,10 @@
 import {
   BUILTIN_FEATURE_MANIFESTS,
   type FeatureManifest,
-  type RinPluginRuntimeContext,
   type RinPluginScheduledContext,
   type ThemeMetadata,
 } from "@openrin/contracts";
+import { parseLockedModuleIds } from "@openrin/core";
 import type { ServerEnv } from "./env.ts";
 import { handleAppError, localizedErrorPayload } from "./errors.ts";
 import { resolveAuthMiddleware } from "./middleware/auth.ts";
@@ -22,24 +22,24 @@ export interface ServerCommunityModule {
   manifest: FeatureManifest;
   createApiRoutes?: () => Router<ServerEnv>;
   apiMiddleware?: MiddlewareHandler<ServerEnv>;
-  onBootstrap?: (ctx: RinPluginRuntimeContext) => Promise<{ mutated?: boolean } | undefined>;
-  onScheduled?: (
-    ctx: RinPluginScheduledContext,
-  ) => Promise<{ skipDefault?: boolean; invalidated?: boolean } | undefined>;
+  onScheduled?: (ctx: RinPluginScheduledContext) => Promise<void>;
 }
 
 export interface CreateApiAppOptions {
   themes?: readonly ThemeMetadata[];
   communityModules?: readonly ServerCommunityModule[];
+  lockedModuleIds?: readonly string[];
 }
 
 export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEnv> {
   const themes = options.themes ?? [];
   const communityModules = options.communityModules ?? [];
+  const staticLockedIds = options.lockedModuleIds ?? [];
   const moduleManifests: FeatureManifest[] = [
     ...BUILTIN_FEATURE_MANIFESTS,
     ...communityModules.map((mod) => mod.manifest),
   ];
+  const staticLockedSet = parseLockedModuleIds(undefined, moduleManifests, staticLockedIds);
   const app = new Router<ServerEnv>();
 
   app.use("*", serverTimingMiddleware);
@@ -47,40 +47,14 @@ export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEn
   app.use("*", dynamicCorsMiddleware);
   app.use("*", resolveAuthMiddleware);
 
-  const bootstrapModules = communityModules.filter((mod) => typeof mod.onBootstrap === "function");
-  if (bootstrapModules.length > 0) {
-    app.use("*", async (c, next) => {
-      for (const mod of bootstrapModules) {
-        if (
-          await isModuleActive(
-            c,
-            mod.manifest.id,
-            mod.manifest.defaultEnabled,
-            Boolean(mod.manifest.locked),
-          )
-        ) {
-          await mod.onBootstrap!({
-            db: c.env.DB as unknown as RinPluginRuntimeContext["db"],
-            env: c.env as unknown as Record<string, unknown>,
-          });
-        }
-      }
-      await next();
-    });
-  }
-
   for (const mod of communityModules) {
-    if (mod.apiMiddleware) {
-      const mw = mod.apiMiddleware;
+    if (!mod.apiMiddleware) continue;
+    const mw = mod.apiMiddleware;
+    if (staticLockedSet.has(mod.manifest.id)) {
+      app.use("*", mw);
+    } else {
       app.use("*", async (c, next) => {
-        if (
-          await isModuleActive(
-            c,
-            mod.manifest.id,
-            mod.manifest.defaultEnabled,
-            Boolean(mod.manifest.locked),
-          )
-        ) {
+        if (await isModuleActive(c, mod.manifest.id, mod.manifest.defaultEnabled, false)) {
           const res = await mw(c, next);
           if (res instanceof Response) return res;
           return;
@@ -133,14 +107,14 @@ export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEn
   );
   app.lazy("/v1/admin", () =>
     import("./routes/admin-settings.ts").then((m) =>
-      m.createAdminSettingsRoutes(themes, moduleManifests),
+      m.createAdminSettingsRoutes(themes, moduleManifests, staticLockedIds),
     ),
   );
 
   for (const mod of communityModules) {
     if (mod.createApiRoutes) {
-      if (!mod.manifest.locked) {
-        const guard = requireFeature(mod.manifest.id, mod.manifest.defaultEnabled);
+      if (!staticLockedSet.has(mod.manifest.id)) {
+        const guard = requireFeature(mod.manifest.id, mod.manifest.defaultEnabled, staticLockedSet);
         app.use(`/v1/plugins/${mod.manifest.id}/*`, guard);
         app.use(`/v1/plugins/${mod.manifest.id}`, guard);
       }
@@ -156,7 +130,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEn
   app.lazy("/v1/friends", () =>
     import("./routes/friends.ts").then((m) => m.createPublicFriendsRoutes()),
   );
-  app.route("/v1", createPublicRoutes(themes, moduleManifests));
+  app.route("/v1", createPublicRoutes(themes, moduleManifests, staticLockedIds));
   app.lazy("/mcp", () =>
     import("./routes/mcp.ts").then((m) =>
       m.createMcpRoutes((req, env, execCtx) => app.fetch(req, env, execCtx)),

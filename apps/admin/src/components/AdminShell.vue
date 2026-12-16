@@ -36,7 +36,6 @@ import {
 } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
-import { ADMIN_PLUGINS } from "../generated/plugins.ts";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { hasLoadedModuleStates, isModuleEnabled } from "../lib/modules.ts";
@@ -53,10 +52,7 @@ import RenderUpgradeDialog from "./RenderUpgradeDialog.vue";
 
 const route = useRoute();
 const router = useRouter();
-const { locale, t, localeMenuItems, setLocale } = useAdminI18n();
-const topbarBadgePlugins = computed(() =>
-  ADMIN_PLUGINS.filter((plugin) => Boolean(plugin.topbarBadge)),
-);
+const { t, localeMenuItems, setLocale } = useAdminI18n();
 const isDark = ref(false);
 const profileOpen = ref(false);
 const mobileNavOpen = ref(false);
@@ -299,9 +295,6 @@ const navSections = computed<
           <h1 class="rin-text" data-size="sm" data-weight="semibold" data-truncate="true">{{ pageTitle }}</h1>
         </RinRow>
         <RinRow :gap="2" align="center" style="flex-shrink: 0;">
-          <template v-for="plugin in topbarBadgePlugins" :key="plugin.id">
-            <component :is="plugin.topbarBadge" :locale="locale" />
-          </template>
           <RinButton
             v-if="renderVersionState.outdatedCount > 0"
             variant="secondary"

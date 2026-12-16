@@ -12,7 +12,11 @@ import {
 } from "../index.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 
-function setupLockedModuleServer(communityModules: readonly ServerCommunityModule[] = []) {
+function setupLockedModuleServer(
+  communityModules: readonly ServerCommunityModule[] = [],
+  lockedModuleIds: readonly string[] = [],
+  forceEnv?: string,
+) {
   const sqlite = new Database(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON;");
   for (const file of [
@@ -28,7 +32,7 @@ function setupLockedModuleServer(communityModules: readonly ServerCommunityModul
 
   const env: RinEnv = {
     DB: createSqliteD1Mock(sqlite),
-    RIN_FORCE_PLUGINS: "comments",
+    RIN_FORCE_PLUGINS: forceEnv,
   };
 
   const api = createApiApp({
@@ -42,6 +46,7 @@ function setupLockedModuleServer(communityModules: readonly ServerCommunityModul
       },
     ],
     communityModules,
+    lockedModuleIds,
   });
 
   const request = (path: string, init?: RequestInit) =>
@@ -51,8 +56,8 @@ function setupLockedModuleServer(communityModules: readonly ServerCommunityModul
 }
 
 describe("@openrin/server forced & locked modules", () => {
-  test("enforces RIN_FORCE_PLUGINS in site bootstrap, admin settings, and PATCH /modules", async () => {
-    const { sqlite, request } = setupLockedModuleServer();
+  test("enforces static lockedModuleIds & RIN_FORCE_PLUGINS across site, settings ETag, and PATCH /modules", async () => {
+    const { sqlite, env, request } = setupLockedModuleServer([], ["comments"]);
 
     const pwHash = await hashPassword("admin123456");
     sqlite
@@ -62,7 +67,7 @@ describe("@openrin/server forced & locked modules", () => {
       .run(pwHash);
     sqlite
       .prepare(
-        "INSERT INTO site_settings (key, value_json, is_public) VALUES ('site.initialized', 'true', 1), ('modules.states', '{\"comments\":false}', 1)",
+        "INSERT INTO site_settings (key, value_json, is_public) VALUES ('site.initialized', 'true', 1), ('modules.states', '{\"comments\":false,\"moments\":false}', 1)",
       )
       .run();
 
@@ -78,13 +83,15 @@ describe("@openrin/server forced & locked modules", () => {
     });
     const { accessToken } = (await loginRes.json()) as { accessToken: string };
 
-    const settingsRes = await request("/v1/admin/settings", {
+    const settingsRes1 = await request("/v1/admin/settings", {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
-    expect(settingsRes.status).toBe(200);
-    const settingsJson = (await settingsRes.json()) as AdminSettingsResponse;
-    expect(settingsJson.modules.comments).toBe(true);
-    expect(settingsJson.moduleManifests?.find((m) => m.id === "comments")?.locked).toBe(true);
+    expect(settingsRes1.status).toBe(200);
+    const etag1 = settingsRes1.headers.get("ETag");
+    expect(etag1).toBeTruthy();
+    const settingsJson1 = (await settingsRes1.json()) as AdminSettingsResponse;
+    expect(settingsJson1.modules.comments).toBe(true);
+    expect(settingsJson1.moduleManifests?.find((m) => m.id === "comments")?.locked).toBe(true);
 
     const disableRes = await request("/v1/admin/modules", {
       method: "PATCH",
@@ -95,9 +102,22 @@ describe("@openrin/server forced & locked modules", () => {
       body: JSON.stringify({ modules: { comments: false } }),
     });
     expect(disableRes.status).toBe(403);
+
+    env.RIN_FORCE_PLUGINS = "moments";
+    const settingsRes2 = await request("/v1/admin/settings", {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "If-None-Match": etag1!,
+      },
+    });
+    expect(settingsRes2.status).toBe(200);
+    expect(settingsRes2.headers.get("ETag")).not.toBe(etag1);
+    const settingsJson2 = (await settingsRes2.json()) as AdminSettingsResponse;
+    expect(settingsJson2.modules.moments).toBe(true);
+    expect(settingsJson2.moduleManifests?.find((m) => m.id === "moments")?.locked).toBe(true);
   });
 
-  test("invokes community module onBootstrap, apiMiddleware, and onScheduled hooks", async () => {
+  test("invokes direct apiMiddleware for locked plugins and auto-invalidates caches on Cron cache.epoch bump", async () => {
     const events: string[] = [];
     const mod: ServerCommunityModule = {
       manifest: {
@@ -109,9 +129,6 @@ describe("@openrin/server forced & locked modules", () => {
         community: true,
         locked: true,
       },
-      async onBootstrap() {
-        events.push("bootstrap");
-      },
       async apiMiddleware(c, next) {
         events.push(`mw:${c.req.path}`);
         if (c.req.path === "/v1/blocked-by-plugin") {
@@ -119,25 +136,36 @@ describe("@openrin/server forced & locked modules", () => {
         }
         await next();
       },
-      async onScheduled() {
+      async onScheduled({ db }) {
         events.push("scheduled");
-        return { skipDefault: true };
+        await db
+          .prepare(
+            "INSERT INTO site_settings (key, value_json, is_public) VALUES ('cache.epoch', '2', 1) ON CONFLICT(key) DO UPDATE SET value_json = '5'",
+          )
+          .run();
       },
     };
 
-    const { env, request } = setupLockedModuleServer([mod]);
+    const { sqlite, env, request } = setupLockedModuleServer([mod], ["test-hook"]);
+    sqlite
+      .prepare(
+        "INSERT INTO site_settings (key, value_json, is_public) VALUES ('cache.epoch', '1', 1)",
+      )
+      .run();
+
     const okRes = await request("/v1/health");
     expect(okRes.status).toBe(200);
     const blockedRes = await request("/v1/blocked-by-plugin");
     expect(blockedRes.status).toBe(403);
 
-    await handleScheduled({} as ScheduledController, env, {} as ExecutionContext, [mod]);
-    expect(events).toEqual([
-      "bootstrap",
-      "mw:/v1/health",
-      "bootstrap",
-      "mw:/v1/blocked-by-plugin",
-      "scheduled",
-    ]);
+    const schedRes = await handleScheduled(
+      {} as ScheduledController,
+      env,
+      {} as ExecutionContext,
+      [mod],
+      ["test-hook"],
+    );
+    expect(schedRes).toEqual({ invalidated: true, cacheEpoch: 5 });
+    expect(events).toEqual(["mw:/v1/health", "mw:/v1/blocked-by-plugin", "scheduled"]);
   });
 });

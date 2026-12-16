@@ -262,6 +262,10 @@ async function main() {
     .filter(Boolean);
   if (customDomains.length > 0) {
     distConfig.routes = customDomains.map((pattern) => ({ pattern, custom_domain: true }));
+    distConfig.vars = {
+      ...(distConfig.vars ?? {}),
+      SITE_ORIGIN: `https://${customDomains[0]}`,
+    };
   }
 
   if (remoteBindings.length > 0) {

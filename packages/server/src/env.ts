@@ -30,6 +30,7 @@ export interface RinEnv {
   RIN_DISABLE_EMBEDDED_ADMIN?: string;
   RIN_DISABLE_EDGE_CACHE?: string;
   RIN_FORCE_PLUGINS?: string;
+  SITE_ORIGIN?: string;
 }
 
 export interface ServerVariables {
