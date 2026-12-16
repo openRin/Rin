@@ -32,8 +32,9 @@ import { requireFeature } from "../middleware/feature.ts";
 import { Router } from "../router.ts";
 import { enqueueOrRunTask } from "../runtime.ts";
 import { compileTranslation, prepareSyncTagsStatements } from "../services/entry-writer.ts";
-import { parseIdParam, safeJsonParse } from "../utils.ts";
+import { parseIdParam, parseOptionalPagination, safeJsonParse } from "../utils.ts";
 import { registerEntryBatchRoutes } from "./entries-batch.ts";
+import { registerEntryBulkRoutes } from "./entries-bulk.ts";
 
 function isUniqueSlugError(err: unknown): boolean {
   return err instanceof Error && /UNIQUE constraint failed/i.test(err.message);
@@ -77,43 +78,87 @@ export function createEntryRoutes() {
       args.push(authorIdFilter);
     }
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")} ` : "";
+    const pagination = parseOptionalPagination(c, { defaultLimit: 20, maxLimit: 100 });
 
-    const [entryBatchRes, trBatchRes, tagBatchRes] = await db.batch([
-      db
-        .prepare(
-          `SELECT e.*, u.display_name AS author_name FROM entries e LEFT JOIN users u ON e.author_id = u.id ${whereClause}ORDER BY e.pinned DESC, e.updated_at DESC, e.id DESC`,
-        )
-        .bind(...args),
-      db
-        .prepare(
-          `SELECT t.entry_id, t.locale, t.title, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id ${whereClause}ORDER BY t.sort_order ASC, t.id ASC`,
-        )
-        .bind(...args),
-      db
-        .prepare(
-          `SELECT et.entry_id, tg.slug FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id INNER JOIN entries e ON et.entry_id = e.id ${whereClause}`,
-        )
-        .bind(...args),
-    ]);
-
-    const entryRows = (entryBatchRes?.results ?? []) as Array<
-      TableRow<"entries"> & { author_name: string | null }
-    >;
-    if (entryRows.length === 0) {
-      return c.json({ items: [] as AdminEntryListItemDTO[] });
-    }
-
-    const translationRows = (trBatchRes?.results ?? []) as Array<{
+    let total = 0;
+    let entryRows: Array<TableRow<"entries"> & { author_name: string | null }> = [];
+    let translationRows: Array<{
       entry_id: number;
       locale: string;
       title: string;
       render_version: number;
       render_mode: string;
-    }>;
-    const tagJoinRows = (tagBatchRes?.results ?? []) as Array<{
+    }> = [];
+    let tagJoinRows: Array<{
       entry_id: number;
       slug: string;
-    }>;
+    }> = [];
+
+    if (pagination === null) {
+      const [entryBatchRes, trBatchRes, tagBatchRes] = await db.batch([
+        db
+          .prepare(
+            `SELECT e.*, u.display_name AS author_name FROM entries e LEFT JOIN users u ON e.author_id = u.id ${whereClause}ORDER BY e.pinned DESC, e.updated_at DESC, e.id DESC`,
+          )
+          .bind(...args),
+        db
+          .prepare(
+            `SELECT t.entry_id, t.locale, t.title, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id ${whereClause}ORDER BY t.sort_order ASC, t.id ASC`,
+          )
+          .bind(...args),
+        db
+          .prepare(
+            `SELECT et.entry_id, tg.slug FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id INNER JOIN entries e ON et.entry_id = e.id ${whereClause}`,
+          )
+          .bind(...args),
+      ]);
+
+      entryRows = (entryBatchRes?.results ?? []) as Array<
+        TableRow<"entries"> & { author_name: string | null }
+      >;
+      if (entryRows.length === 0) {
+        return c.json({ items: [] as AdminEntryListItemDTO[], total: 0 });
+      }
+
+      total = entryRows.length;
+      translationRows = (trBatchRes?.results ?? []) as typeof translationRows;
+      tagJoinRows = (tagBatchRes?.results ?? []) as typeof tagJoinRows;
+    } else {
+      const [countRes, entryBatchRes] = await db.batch([
+        db.prepare(`SELECT COUNT(*) AS total FROM entries e ${whereClause}`).bind(...args),
+        db
+          .prepare(
+            `SELECT e.*, u.display_name AS author_name FROM entries e LEFT JOIN users u ON e.author_id = u.id ${whereClause}ORDER BY e.pinned DESC, e.updated_at DESC, e.id DESC LIMIT ? OFFSET ?`,
+          )
+          .bind(...args, pagination.limit, pagination.offset),
+      ]);
+
+      total = Number((countRes?.results?.[0] as { total?: number } | undefined)?.total ?? 0);
+      entryRows = (entryBatchRes?.results ?? []) as Array<
+        TableRow<"entries"> & { author_name: string | null }
+      >;
+      if (entryRows.length === 0) {
+        return c.json({ items: [] as AdminEntryListItemDTO[], total });
+      }
+
+      const entryIds = entryRows.map((r) => r.id);
+      const placeholders = entryIds.map(() => "?").join(", ");
+      const [trBatchRes, tagBatchRes] = await db.batch([
+        db
+          .prepare(
+            `SELECT t.entry_id, t.locale, t.title, t.render_version, t.render_mode FROM entry_translations t WHERE t.entry_id IN (${placeholders}) ORDER BY t.sort_order ASC, t.id ASC`,
+          )
+          .bind(...entryIds),
+        db
+          .prepare(
+            `SELECT et.entry_id, tg.slug FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id WHERE et.entry_id IN (${placeholders})`,
+          )
+          .bind(...entryIds),
+      ]);
+
+      translationRows = (trBatchRes?.results ?? []) as typeof translationRows;
+      tagJoinRows = (tagBatchRes?.results ?? []) as typeof tagJoinRows;
+    }
 
     const trMap = new Map<number, AdminEntryListItemDTO["translations"]>();
     for (const tr of translationRows) {
@@ -150,10 +195,11 @@ export function createEntryRoutes() {
       tagSlugs: tagMap.get(row.id) ?? [],
     }));
 
-    return c.json({ items });
+    return c.json({ items, total });
   });
 
   registerEntryBatchRoutes(app);
+  registerEntryBulkRoutes(app);
 
   app.get("/:id", async (c) => {
     const user = c.get("user")!;

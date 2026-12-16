@@ -117,22 +117,27 @@ curl -X POST https://your-site.example/api/mcp \
 | Tool | Required Permission | Description |
 | :--- | :--- | :--- |
 | `get_site_info` | Authenticated | Site settings, enabled modules/locales, and token owner info |
-| `search_entries` | Authenticated | Full-text search across published entries |
-| `list_entries` | `entries:manage:own` / `any` | List posts or pages |
-| `get_entry` | `entries:manage:own` / `any` | Get entry details and all translations by ID |
+| `search_entries` | Authenticated | Full-text search across published entries (supports `limit` / `offset` pagination) |
+| `list_entries` | `entries:manage:own` / `any` | List posts or pages (supports `type` / `status` filters and `limit` / `offset` pagination) |
+| `get_entry` | `entries:manage:own` / `any` | Get entry details by ID; omits `renderedHtml` and `toc` by default, with opt-in `locale`, `includeRenderedHtml`, `includeToc` |
 | `create_entry` | `entries:manage:own` / `any` | Create a post/page (supports full `translations` or shorthand `title` + `contentMd`) |
 | `update_entry` | `entries:manage:own` / `any` | Partially update an existing entry by ID |
 | `delete_entry` | `entries:manage:own` / `any` | Delete an entry by ID |
-| `list_moments` | Authenticated | List short-form moments |
+| `list_moments` | Authenticated | List short-form moments (supports `limit` / `offset` pagination; omits `renderedHtml` and `translations` by default, opt-in via `includeRenderedHtml`, `includeTranslations`) |
 | `create_moment` | `moments:manage:own` / `any` | Publish a new moment |
 | `update_moment` | `moments:manage:own` / `any` | Update an existing moment by ID |
 | `delete_moment` | `moments:manage:own` / `any` | Delete a moment by ID |
-| `list_comments` | `comments:moderate` | List comments filtered by status |
+| `list_comments` | `comments:moderate` | List comments filtered by `status` / `entryId` (supports `limit` / `offset` pagination) |
 | `moderate_comment` | `comments:moderate` | Approve or reject a comment |
 | `delete_comment` | `comments:moderate` | Delete a comment by ID |
-| `list_friends` | `friends:manage` | List all friend links |
+| `list_friends` | `friends:manage` | List friend links (supports `status` filter and `limit` / `offset` pagination) |
 | `create_friend` | `friends:manage` | Create a friend link |
 | `update_friend` | `friends:manage` | Update a friend link by ID |
 | `delete_friend` | `friends:manage` | Delete a friend link by ID |
-| `list_media` | `media:upload` | List uploaded media assets and reference counts |
+| `list_media` | `media:upload` | List uploaded media assets and reference counts (supports `limit` / `offset` pagination; omits `references` and `variants` by default, opt-in via `includeReferences`, `includeVariants`) |
 | `get_analytics_overview` | `site:manage` | Get site-wide PV/UV analytics overview |
+
+#### Pagination & Opt-in Fields
+
+- **Pagination**: All list/search tools (`search_entries`, `list_entries`, `list_moments`, `list_comments`, `list_friends`, `list_media`) accept `limit` (default `20`) and `offset` (default `0`), returning `{ items, total, limit, offset, hasMore, nextOffset }` to prevent response truncation.
+- **Opt-in heavy fields**: To keep model context compact, `get_entry`, `list_moments`, and `list_media` omit verbose fields (`renderedHtml`, `toc`, `translations`, `references`, `variants`) by default while preserving summary metadata (`availableLocales`, `referenceCount`, `variantCount`). Pass the corresponding `include*` boolean flags or `locale` when full details are needed.

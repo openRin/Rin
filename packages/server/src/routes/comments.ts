@@ -30,7 +30,7 @@ import { METRIC } from "../plugins/analytics-insights/constants.ts";
 import { Router } from "../router.ts";
 import { enqueueOrRunTask } from "../runtime.ts";
 import { type StoredTurnstilePublic, verifyTurnstileWithConfig } from "../turnstile.ts";
-import { parseIdParam, safeJsonParse } from "../utils.ts";
+import { parseIdParam, parseOptionalPagination, safeJsonParse } from "../utils.ts";
 import type { StoredCommentsConfig, StoredWebhookConfig } from "./admin-settings.ts";
 
 function sanitizeUrl(raw: string): string | null {
@@ -290,9 +290,24 @@ export function createAdminCommentsRoutes() {
     const validStatus = COMMENT_STATUSES.includes(statusParam as CommentStatus)
       ? (statusParam as CommentStatus)
       : null;
+    const entryIdParam = Number.parseInt(c.req.query("entryId") ?? "", 10);
+    const validEntryId = Number.isFinite(entryIdParam) && entryIdParam >= 1 ? entryIdParam : null;
 
-    const whereClause = validStatus ? "WHERE c.status = ?" : "";
-    const sql =
+    const conditions: string[] = [];
+    const bindArgs: unknown[] = [];
+    if (validStatus) {
+      conditions.push("c.status = ?");
+      bindArgs.push(validStatus);
+    }
+    if (validEntryId !== null) {
+      conditions.push("c.entry_id = ?");
+      bindArgs.push(validEntryId);
+    }
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+    const pagination = parseOptionalPagination(c, { defaultLimit: 20, maxLimit: 100 });
+
+    const countSql = `SELECT COUNT(*) AS total FROM comments c INNER JOIN entries e ON c.entry_id = e.id ${whereClause}`;
+    const listSql =
       "SELECT c.id, c.entry_id, e.slug AS entry_slug, " +
       "COALESCE((SELECT t.title FROM entry_translations t WHERE t.entry_id = c.entry_id ORDER BY t.sort_order ASC, t.id ASC LIMIT 1), e.slug) AS entry_title, " +
       "c.parent_id, c.user_id, u.display_name AS user_display_name, u.avatar_url AS user_avatar, " +
@@ -302,7 +317,7 @@ export function createAdminCommentsRoutes() {
       "LEFT JOIN users u ON c.user_id = u.id " +
       `${whereClause} ` +
       "ORDER BY c.created_at DESC, c.id DESC " +
-      "LIMIT 200";
+      (pagination ? "LIMIT ? OFFSET ?" : "LIMIT 200");
 
     interface AdminCommentRow {
       id: number;
@@ -321,10 +336,14 @@ export function createAdminCommentsRoutes() {
       created_at: string;
     }
 
-    const stmt = validStatus ? rawDb.prepare(sql).bind(validStatus) : rawDb.prepare(sql);
-    const result = await stmt.all<AdminCommentRow>();
+    const countStmt = rawDb.prepare(countSql).bind(...bindArgs);
+    const listStmt = rawDb
+      .prepare(listSql)
+      .bind(...(pagination ? [...bindArgs, pagination.limit, pagination.offset] : bindArgs));
+    const [countRes, result] = await rawDb.batch([countStmt, listStmt]);
+    const total = Number((countRes?.results?.[0] as { total?: number } | undefined)?.total ?? 0);
 
-    const items: AdminCommentDTO[] = (result.results ?? []).map((r) => ({
+    const items: AdminCommentDTO[] = ((result?.results ?? []) as AdminCommentRow[]).map((r) => ({
       id: r.id,
       entryId: r.entry_id,
       entrySlug: r.entry_slug,
@@ -340,7 +359,7 @@ export function createAdminCommentsRoutes() {
       createdAt: r.created_at,
     }));
 
-    return c.json({ items });
+    return c.json({ items, total });
   });
 
   app.post(

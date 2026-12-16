@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AnalyticsGranularity } from "@openrin/contracts";
-import { RinPopover, RinRow, RinSelect, type RinSelectOption } from "@openrin/ui";
+import { RinPopover, RinRow, RinSegmented, RinSelect, type RinSelectOption } from "@openrin/ui";
 import { Calendar } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { useAdminI18n } from "../../lib/i18n.ts";
@@ -76,18 +76,13 @@ function applyCustomWindow(window: TimeWindow) {
 
 <template>
   <RinRow :gap="2" align="center" wrap class="rin-insights-time-controls">
-    <div class="rin-insights-segmented" role="group" :aria-label="t('adminInsights.rangeButtonLabel')">
-      <button
-        v-for="preset in presetItems"
-        :key="preset.key"
-        type="button"
-        class="rin-insights-seg-btn"
-        :data-active="time === preset.key"
-        @click="selectPreset(preset.key)"
-      >
-        {{ preset.label }}
-      </button>
-    </div>
+    <RinSegmented
+      :model-value="typeof time === 'string' ? time : ''"
+      :options="presetItems.map((p) => ({ value: p.key, label: p.label }))"
+      role="group"
+      :aria-label="t('adminInsights.rangeButtonLabel')"
+      @update:model-value="selectPreset($event as TimePresetKey)"
+    />
 
     <RinPopover v-model:open="popoverOpen" align="start" content-class="rin-insights-range-popover">
       <template #trigger>

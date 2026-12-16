@@ -116,5 +116,26 @@ export const UpsertEntrySchema = v.object({
   translations: v.pipe(v.array(UpsertTranslationSchema), v.minLength(1)),
 });
 
+export const ENTRY_BATCH_ACTIONS = ["publish", "unpublish", "pin", "unpin", "delete"] as const;
+export type EntryBatchAction = (typeof ENTRY_BATCH_ACTIONS)[number];
+
+export const BatchEntriesSchema = v.object({
+  ids: v.pipe(
+    v.array(v.pipe(v.number(), v.integer(), v.minValue(1))),
+    v.minLength(1),
+    v.maxLength(200),
+  ),
+  action: v.picklist(ENTRY_BATCH_ACTIONS),
+});
+
+export interface BatchEntriesResponse {
+  ok: boolean;
+  action: EntryBatchAction;
+  affectedCount: number;
+  affectedIds: number[];
+  cacheEpoch: number;
+}
+
 export type UpsertEntryInput = v.InferInput<typeof UpsertEntrySchema>;
 export type UpsertTranslationInput = v.InferInput<typeof UpsertTranslationSchema>;
+export type BatchEntriesInput = v.InferInput<typeof BatchEntriesSchema>;

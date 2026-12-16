@@ -5,7 +5,6 @@ import {
   RinAvatarUpload,
   RinBadge,
   RinButton,
-  RinCard,
   RinColumn,
   RinDialog,
   RinDropdownMenu,
@@ -20,7 +19,7 @@ import {
 } from "@openrin/ui";
 import { Ban, Pencil, Trash2, UserPlus } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
-import AdminSkeleton from "../components/AdminSkeleton.vue";
+import AdminListState from "../components/AdminListState.vue";
 import { useCachedList } from "../composables/useCachedList.ts";
 import { apiClient } from "../lib/api-client.ts";
 import { useAvatarUpload } from "../lib/avatar-upload.ts";
@@ -299,15 +298,20 @@ function getUserMenuItems(user: UserDTO): RinDropdownMenuItem[] {
       </form>
     </RinDialog>
 
-    <RinCard variant="elevated" padding="none" :class="{ 'admin-list-refreshing': loading && hasLoaded }">
-      <AdminSkeleton v-if="loading && !hasLoaded" variant="list" :rows="4" embedded />
-      <div v-else class="admin-divider-list">
-        <div
-          v-for="u in users"
-          :key="u.id"
-          class="admin-list-row"
-          style="padding: 0.875rem 1.25rem; flex-wrap: wrap;"
-        >
+    <AdminListState
+      :loading="loading"
+      :has-loaded="hasLoaded"
+      :empty="users.length === 0"
+      :empty-title="t('admin.users')"
+      layout="list-card"
+      :rows="4"
+    >
+      <div
+        v-for="u in users"
+        :key="u.id"
+        class="admin-list-row"
+        style="padding: 0.875rem 1.25rem; flex-wrap: wrap;"
+      >
           <RinRow :gap="3" align="center">
             <span class="rin-avatar" data-size="sm">
               <RinImage v-if="u.avatarUrl" :src="u.avatarUrl" :alt="u.displayName" size="xs" />
@@ -349,8 +353,7 @@ function getUserMenuItems(user: UserDTO): RinDropdownMenuItem[] {
             </RinButton>
             <RinDropdownMenu :items="getUserMenuItems(u)" :aria-label="t('common.moreActions')" />
           </RinRow>
-        </div>
       </div>
-    </RinCard>
+    </AdminListState>
   </RinColumn>
 </template>

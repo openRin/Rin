@@ -304,6 +304,15 @@ export const ja: TranslationDictionary = {
     batchTranslateTitle: "一括 AI 翻訳",
     batchTranslateScopeAll: "一覧内の{{type}}をスキャンし、不足している言語版を自動生成します。",
     batchTranslateScopeSingle: "「{{title}}」の不足している言語版を生成します。",
+    batchTranslateScopeSelected: "選択した {{count}} 件の記事に不足している言語版を生成します。",
+    batchPublish: "一括公開",
+    batchUnpublish: "下書きに戻す",
+    batchTranslateSelected: "選択を翻訳",
+    batchRerenderSelected: "選択を再描画",
+    batchDelete: "一括削除",
+    batchPublished: "{{count}} 件の記事を公開しました",
+    batchUnpublished: "{{count}} 件の記事を下書きに戻しました",
+    batchDeleted: "{{count}} 件の記事を削除しました",
     batchTranslateTargetLocales: "翻訳先の言語",
     batchTranslateOverwrite: "既存の翻訳を上書きする",
     batchTranslateSummary: "{{entries}} 件の記事に対して {{tasks}} 件の翻訳タスクを実行します",
@@ -411,6 +420,17 @@ export const ja: TranslationDictionary = {
     loadFailed: "読み込みに失敗しました",
     authFailed: "認証に失敗しました",
     saveFailed: "保存に失敗しました",
+    batchDelete: "一括削除",
+    batchDeleted: "{{count}} 件のつぶやきを削除しました",
+  },
+  adminBatch: {
+    manage: "一括選択",
+    done: "完了",
+    selectAll: "すべて選択 ({{count}})",
+    selectedProgress: "{{selected}} / {{total}} 件選択中",
+    selectedCount: "{{count}} 件選択中",
+    clearSelection: "選択解除",
+    selectItem: "{{label}} を選択",
   },
   adminComments: {
     title: "コメント管理",
@@ -465,6 +485,12 @@ export const ja: TranslationDictionary = {
     noticeEmptyHint: "空欄の場合、リンクページには申請ボタンのみ表示されます。",
     noticeSaved: "リンク申請案内を保存しました",
     noticeSaveFailed: "リンク申請案内の保存に失敗しました",
+    batchApprove: "一括承認",
+    batchReject: "一括却下",
+    batchDelete: "一括削除",
+    batchApproved: "{{count}} 件の相互リンクを承認しました",
+    batchRejected: "{{count}} 件の相互リンクを却下しました",
+    batchDeleted: "{{count}} 件の相互リンクを削除しました",
   },
   adminMedia: {
     title: "メディア",
@@ -503,6 +529,9 @@ export const ja: TranslationDictionary = {
     compressDone: "派生サムネイルを {{count}} 件生成しました（元画像は保持、{{size}} 削減）",
     compressFailed: "{{count}} 件の画像でサムネイル生成に失敗しました",
     compressNone: "すべての対象画像にサムネイルが生成済み、または十分に小さいサイズです",
+    batchCompress: "選択を圧縮",
+    batchDelete: "一括削除",
+    batchDeleted: "{{count}} 件のメディアを削除し、{{size}} を解放しました",
   },
   adminImporter: {
     title: "インポート",
@@ -695,6 +724,8 @@ export const ja: TranslationDictionary = {
     copyMcpConfig: "MCP 設定をコピー",
     mcpConfigCopied: "MCP 設定をコピーしました",
     tokenPlaceholderSecret: "REPLACE_WITH_YOUR_API_TOKEN",
+    batchRevoke: "一括取り消し",
+    batchRevoked: "{{count}} 件のトークンを取り消しました",
   },
   adminSettings: {
     title: "サイト設定",
@@ -831,6 +862,9 @@ export const ja: TranslationDictionary = {
   adminConfirm: {
     deleteEntryTitle: "コンテンツを削除",
     deleteEntryDesc: "「{{title}}」を削除してもよろしいですか？この操作は取り消せません。",
+    batchDeleteEntriesTitle: "コンテンツを一括削除",
+    batchDeleteEntriesDesc:
+      "選択した {{count}} 件のコンテンツを完全に削除しますか？この操作は取り消せません。",
     deleteCommentTitle: "コメントを削除",
     deleteCommentDesc:
       "{{author}} のコメントを削除してもよろしいですか？この操作は取り消せません。",
@@ -846,19 +880,36 @@ export const ja: TranslationDictionary = {
     deleteFriendDesc: "「{{name}}」を削除してもよろしいですか？この操作は取り消せません。",
     rejectFriendTitle: "相互リンクを却下",
     rejectFriendDesc: "「{{name}}」の相互リンク申請を却下しますか？",
+    batchRejectFriendsTitle: "相互リンクを一括却下",
+    batchRejectFriendsDesc:
+      "選択した {{count}} 件の相互リンクを却下しますか？公開ページには表示されなくなります。",
+    batchDeleteFriendsTitle: "相互リンクを一括削除",
+    batchDeleteFriendsDesc:
+      "選択した {{count}} 件の相互リンクを完全に削除しますか？この操作は取り消せません。",
     deleteMomentTitle: "つぶやきを削除",
     deleteMomentDesc: "このつぶやきを削除してもよろしいですか？この操作は取り消せません。",
+    batchDeleteMomentsTitle: "つぶやきを一括削除",
+    batchDeleteMomentsDesc:
+      "選択した {{count}} 件のつぶやきを完全に削除しますか？この操作は取り消せません。",
     deleteMediaTitle: "メディアを削除",
     deleteMediaDesc:
       "「{{key}}」を削除してもよろしいですか？参照している記事の画像が表示されなくなります。",
     deleteMediaInUseDesc:
       "「{{key}}」は現在 {{count}} 件で使用されています！削除すると記事やページ内の画像が表示されなくなります。続行しますか？",
+    batchDeleteMediaTitle: "メディアを一括削除",
+    batchDeleteMediaDesc:
+      "選択した {{count}} 件のメディア（合計 {{size}}）を完全に削除しますか？ストレージからも削除され、取り消せません。",
+    batchDeleteMediaInUseDesc:
+      "選択した {{count}} 件のメディア（合計 {{size}}）のうち {{inUse}} 件が現在使用中です！削除すると記事やページ内の画像が表示されなくなります。続行しますか？",
     cleanupMediaTitle: "未使用メディアを一括削除",
     cleanupMediaDesc:
       "参照されていない {{count}} 件のメディア（合計 {{size}}）を完全に削除しますか？ストレージからも削除され、取り消せません。",
     deleteTokenTitle: "API トークンを取り消す",
     deleteTokenDesc:
       "トークン「{{name}}」を取り消しますか？このトークンを使用しているクライアントは即座にアクセスできなくなります。",
+    batchRevokeTokensTitle: "API トークンを一括取り消し",
+    batchRevokeTokensDesc:
+      "選択した {{count}} 件の API トークンを取り消しますか？これらのトークンを使用しているクライアントは即座にアクセスできなくなります。",
     deleteUserTitle: "ユーザーを削除",
     deleteUserDesc: "@{{username}} を削除してもよろしいですか？この操作は取り消せません。",
     disableUserTitle: "ユーザーを無効化",

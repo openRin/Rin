@@ -2,6 +2,13 @@ import type { Permission, Role, UserDTO } from "@openrin/contracts";
 import { hasPermission } from "@openrin/core";
 import type { RinDatabase } from "@openrin/db";
 import { attachInternalContext } from "../middleware/internal-context.ts";
+import {
+  projectEntryDetail,
+  projectMediaItem,
+  projectMomentItem,
+  resolveMcpPagination,
+  toPaginatedPayload,
+} from "./format.ts";
 
 export type McpInternalFetch = (request: Request) => Promise<Response>;
 
@@ -78,11 +85,13 @@ async function callApi(
 function toResult(
   res: { ok: boolean; status: number; data: unknown },
   mutating: boolean,
+  transform?: (data: unknown) => unknown,
 ): McpToolCallResult {
   if (!res.ok) {
     return { data: res.data ?? { error: { message: `HTTP ${res.status}` } }, isError: true };
   }
-  return { data: res.data, mutated: mutating };
+  const data = transform ? transform(res.data) : res.data;
+  return { data, mutated: mutating };
 }
 
 const query = (params: Record<string, string | number | undefined>): string => {
@@ -94,6 +103,22 @@ const query = (params: Record<string, string | number | undefined>): string => {
   return qs ? `?${qs}` : "";
 };
 
+const paginationProps = (maxLimit: number, defaultLimit = 20) => ({
+  limit: {
+    type: "integer",
+    minimum: 1,
+    maximum: maxLimit,
+    default: defaultLimit,
+    description: `Page size (1-${maxLimit}, default ${defaultLimit}).`,
+  },
+  offset: {
+    type: "integer",
+    minimum: 0,
+    default: 0,
+    description: "Zero-based item offset for pagination (default 0).",
+  },
+});
+
 const apiTool = (
   name: string,
   description: string,
@@ -101,6 +126,7 @@ const apiTool = (
   mutating: boolean,
   anyPermissions: readonly Permission[] | undefined,
   buildReq: (args: Record<string, unknown>) => { path: string; method?: string; body?: unknown },
+  transform?: (data: unknown, args: Record<string, unknown>) => unknown,
 ): McpToolDefinition => ({
   name,
   description,
@@ -109,7 +135,8 @@ const apiTool = (
   anyPermissions,
   async execute(args, ctx) {
     const { path, method, body } = buildReq(args);
-    return toResult(await callApi(ctx, path, { method, body }), mutating);
+    const res = await callApi(ctx, path, { method, body });
+    return toResult(res, mutating, transform ? (data) => transform(data, args) : undefined);
   },
 });
 
@@ -132,43 +159,93 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
   },
   apiTool(
     "search_entries",
-    "Full-text search across published entries.",
+    "Full-text search across published entries with pagination.",
     {
       type: "object",
       properties: {
         q: { type: "string", description: "Search query string" },
         locale: { type: "string", description: "Optional locale (zh-CN, zh-TW, en, ja)" },
+        ...paginationProps(50),
       },
       required: ["q"],
     },
     false,
     undefined,
-    (a) => ({ path: `/v1/search${query({ q: str(a.q), locale: str(a.locale) })}` }),
+    (a) => {
+      const { limit, offset } = resolveMcpPagination(a, { maxLimit: 50 });
+      return {
+        path: `/v1/search${query({ q: str(a.q), locale: str(a.locale), limit, offset })}`,
+      };
+    },
+    (data, a) => {
+      const { limit, offset } = resolveMcpPagination(a, { maxLimit: 50 });
+      const res = (data ?? {}) as { query?: string; items?: unknown[]; total?: number };
+      const items = Array.isArray(res.items) ? res.items : [];
+      return toPaginatedPayload(items, res.total ?? items.length, limit, offset, {
+        query: res.query ?? str(a.q) ?? "",
+      });
+    },
   ),
   apiTool(
     "list_entries",
-    "List entries (posts or pages) accessible to the authenticated user.",
+    "List entries (posts or pages) accessible to the authenticated user with pagination.",
     {
       type: "object",
       properties: {
         type: { type: "string", enum: ["post", "page"] },
+        status: { type: "string", enum: ["draft", "published", "archived"] },
+        ...paginationProps(100),
       },
     },
     false,
     ["entries:manage:own", "entries:manage:any"],
-    (a) => ({ path: `/v1/admin/entries${query({ type: str(a.type) })}` }),
+    (a) => {
+      const { limit, offset } = resolveMcpPagination(a, { maxLimit: 100 });
+      return {
+        path: `/v1/admin/entries${query({ type: str(a.type), status: str(a.status), limit, offset })}`,
+      };
+    },
+    (data, a) => {
+      const { limit, offset } = resolveMcpPagination(a, { maxLimit: 100 });
+      const res = (data ?? {}) as { items?: unknown[]; total?: number };
+      const items = Array.isArray(res.items) ? res.items : [];
+      return toPaginatedPayload(items, res.total ?? items.length, limit, offset);
+    },
   ),
   apiTool(
     "get_entry",
-    "Get full details and translations for an entry by numeric ID.",
+    "Get details and translations for an entry by numeric ID. Heavy fields (renderedHtml, toc) are omitted by default; pass includeRenderedHtml/includeToc or locale to retrieve selectively.",
     {
       type: "object",
-      properties: { id: { type: "integer" } },
+      properties: {
+        id: { type: "integer" },
+        locale: {
+          type: "string",
+          description:
+            "Optional locale filter to return only one translation (availableLocales is always included).",
+        },
+        includeRenderedHtml: {
+          type: "boolean",
+          default: false,
+          description: "Include compiled renderedHtml per translation (omitted by default).",
+        },
+        includeToc: {
+          type: "boolean",
+          default: false,
+          description: "Include parsed TOC headings per translation (omitted by default).",
+        },
+      },
       required: ["id"],
     },
     false,
     ["entries:manage:own", "entries:manage:any"],
     (a) => ({ path: `/v1/admin/entries/${num(a.id) ?? 0}` }),
+    (data, a) =>
+      projectEntryDetail(data, {
+        locale: str(a.locale),
+        includeRenderedHtml: bool(a.includeRenderedHtml),
+        includeToc: bool(a.includeToc),
+      }),
   ),
   {
     name: "create_entry",
@@ -314,14 +391,43 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
   ),
   apiTool(
     "list_moments",
-    "List short-form moments.",
+    "List short-form moments with pagination. Heavy fields (renderedHtml, translations) are omitted by default; pass includeRenderedHtml/includeTranslations to retrieve them.",
     {
       type: "object",
-      properties: { limit: { type: "integer" }, offset: { type: "integer" } },
+      properties: {
+        ...paginationProps(50),
+        locale: { type: "string", description: "Optional locale to localize contentMd." },
+        includeRenderedHtml: {
+          type: "boolean",
+          default: false,
+          description: "Include compiled renderedHtml (omitted by default).",
+        },
+        includeTranslations: {
+          type: "boolean",
+          default: false,
+          description:
+            "Include full translations map (omitted by default; availableLocales is returned).",
+        },
+      },
     },
     false,
     undefined,
-    (a) => ({ path: `/v1/moments${query({ limit: num(a.limit), offset: num(a.offset) })}` }),
+    (a) => {
+      const { limit, offset } = resolveMcpPagination(a, { maxLimit: 50 });
+      return { path: `/v1/moments${query({ limit, offset, locale: str(a.locale) })}` };
+    },
+    (data, a) => {
+      const { limit, offset } = resolveMcpPagination(a, { maxLimit: 50 });
+      const res = (data ?? {}) as { items?: Array<Record<string, unknown>>; total?: number };
+      const rawItems = Array.isArray(res.items) ? res.items : [];
+      const items = rawItems.map((item) =>
+        projectMomentItem(item, {
+          includeRenderedHtml: bool(a.includeRenderedHtml),
+          includeTranslations: bool(a.includeTranslations),
+        }),
+      );
+      return toPaginatedPayload(items, res.total ?? items.length, limit, offset);
+    },
   ),
   apiTool(
     "create_moment",
@@ -361,14 +467,29 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
   ),
   apiTool(
     "list_comments",
-    "List comments for moderation.",
+    "List comments for moderation with pagination.",
     {
       type: "object",
-      properties: { status: { type: "string", enum: ["pending", "approved", "rejected"] } },
+      properties: {
+        status: { type: "string", enum: ["pending", "approved", "rejected"] },
+        entryId: { type: "integer", description: "Optional entry ID filter." },
+        ...paginationProps(100),
+      },
     },
     false,
     ["comments:moderate"],
-    (a) => ({ path: `/v1/admin/comments${query({ status: str(a.status) })}` }),
+    (a) => {
+      const { limit, offset } = resolveMcpPagination(a, { maxLimit: 100 });
+      return {
+        path: `/v1/admin/comments${query({ status: str(a.status), entryId: num(a.entryId), limit, offset })}`,
+      };
+    },
+    (data, a) => {
+      const { limit, offset } = resolveMcpPagination(a, { maxLimit: 100 });
+      const res = (data ?? {}) as { items?: unknown[]; total?: number };
+      const items = Array.isArray(res.items) ? res.items : [];
+      return toPaginatedPayload(items, res.total ?? items.length, limit, offset);
+    },
   ),
   apiTool(
     "moderate_comment",
@@ -399,11 +520,28 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
   ),
   apiTool(
     "list_friends",
-    "List all friend links.",
-    { type: "object", properties: {} },
+    "List friend links with optional status filter and pagination.",
+    {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["pending", "approved", "rejected"] },
+        ...paginationProps(100),
+      },
+    },
     false,
     ["friends:manage"],
-    () => ({ path: "/v1/admin/friends" }),
+    (a) => {
+      const { limit, offset } = resolveMcpPagination(a, { maxLimit: 100 });
+      return {
+        path: `/v1/admin/friends${query({ status: str(a.status), limit, offset })}`,
+      };
+    },
+    (data, a) => {
+      const { limit, offset } = resolveMcpPagination(a, { maxLimit: 100 });
+      const res = (data ?? {}) as { items?: unknown[]; total?: number };
+      const items = Array.isArray(res.items) ? res.items : [];
+      return toPaginatedPayload(items, res.total ?? items.length, limit, offset);
+    },
   ),
   apiTool(
     "create_friend",
@@ -473,11 +611,43 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
   ),
   apiTool(
     "list_media",
-    "List uploaded media assets and reference counts.",
-    { type: "object", properties: {} },
+    "List uploaded media assets and reference counts with pagination. Detailed references and variants arrays are omitted by default; pass includeReferences/includeVariants to retrieve them.",
+    {
+      type: "object",
+      properties: {
+        ...paginationProps(100),
+        includeReferences: {
+          type: "boolean",
+          default: false,
+          description:
+            "Include full references array per asset (omitted by default; referenceCount is always included).",
+        },
+        includeVariants: {
+          type: "boolean",
+          default: false,
+          description:
+            "Include generated image variants array per asset (omitted by default; variantCount is included).",
+        },
+      },
+    },
     false,
     ["media:upload"],
-    () => ({ path: "/v1/admin/media" }),
+    (a) => {
+      const { limit, offset } = resolveMcpPagination(a, { maxLimit: 100 });
+      return { path: `/v1/admin/media${query({ limit, offset })}` };
+    },
+    (data, a) => {
+      const { limit, offset } = resolveMcpPagination(a, { maxLimit: 100 });
+      const res = (data ?? {}) as { items?: Array<Record<string, unknown>>; total?: number };
+      const rawItems = Array.isArray(res.items) ? res.items : [];
+      const items = rawItems.map((item) =>
+        projectMediaItem(item, {
+          includeReferences: bool(a.includeReferences),
+          includeVariants: bool(a.includeVariants),
+        }),
+      );
+      return toPaginatedPayload(items, res.total ?? items.length, limit, offset);
+    },
   ),
   apiTool(
     "get_analytics_overview",

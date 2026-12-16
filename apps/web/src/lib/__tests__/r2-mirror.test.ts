@@ -117,6 +117,21 @@ describe("R2 Write-Through Mirror", () => {
       scope: "entry",
       entryId: 12,
     });
+    expect(classifyMirrorMutation("/api/v1/admin/entries/batch", "POST", null)).toEqual({
+      scope: "full",
+    });
+    expect(classifyMirrorMutation("/api/v1/admin/friends/batch", "POST", null)).toEqual({
+      scope: "friends",
+    });
+    expect(classifyMirrorMutation("/api/v1/moments/batch", "POST", null)).toEqual({
+      scope: "moments",
+    });
+    expect(classifyMirrorMutation("/api/v1/admin/media/batch", "POST", null)).toEqual({
+      scope: "none",
+    });
+    expect(classifyMirrorMutation("/api/v1/tokens/batch", "POST", null)).toEqual({
+      scope: "none",
+    });
     expect(classifyMirrorMutation("/api/v1/admin/comments/3", "PATCH", { entryId: 9 })).toEqual({
       scope: "comment",
       entryId: 9,

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RinColumn, RinEmptyState, RinGrid } from "@openrin/ui";
+import { RinCard, RinColumn, RinEmptyState, RinGrid } from "@openrin/ui";
 import AdminSkeleton from "./AdminSkeleton.vue";
 
 const props = withDefaults(
@@ -7,18 +7,21 @@ const props = withDefaults(
     loading: boolean;
     hasLoaded: boolean;
     empty: boolean;
-    loadingText: string;
+    loadingText?: string;
     emptyTitle: string;
     emptyDescription?: string;
     gap?: 2 | 3 | 4;
-    layout?: "column" | "grid";
+    layout?: "column" | "grid" | "list-card";
     cols?: 1 | 2 | 3 | 4;
+    rows?: number;
   }>(),
   {
+    loadingText: undefined,
     emptyDescription: undefined,
     gap: 3,
     layout: "column",
     cols: 2,
+    rows: 4,
   },
 );
 </script>
@@ -28,6 +31,7 @@ const props = withDefaults(
     v-if="props.loading && !props.hasLoaded"
     :variant="props.layout === 'grid' ? 'grid' : 'list'"
     :cols="props.cols"
+    :rows="props.rows"
   />
   <RinEmptyState
     v-else-if="props.empty"
@@ -48,6 +52,16 @@ const props = withDefaults(
       <slot />
     </TransitionGroup>
   </RinGrid>
+  <RinCard
+    v-else-if="props.layout === 'list-card'"
+    variant="elevated"
+    padding="none"
+    :class="{ 'admin-list-refreshing': props.loading }"
+  >
+    <div class="admin-divider-list">
+      <slot />
+    </div>
+  </RinCard>
   <RinColumn v-else :gap="props.gap" :class="{ 'admin-list-refreshing': props.loading }">
     <TransitionGroup name="admin-list">
       <slot />

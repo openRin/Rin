@@ -42,6 +42,7 @@ export const EN_SERVER_ERRORS = {
   "tokens.nameExists": 'API token named "{{name}}" already exists',
   "tokens.createFailed": "Failed to create API token",
   "tokens.invalidId": "Invalid token ID",
+  "tokens.invalidBatchPayload": "Invalid batch token payload",
   "tokens.notFound": "Token not found",
   "tokens.cannotDeleteOther": "Cannot delete another user's token",
 
@@ -55,12 +56,14 @@ export const EN_SERVER_ERRORS = {
   "entries.invalidPayload": "Invalid entry payload",
   "entries.invalidUpdatePayload": "Invalid entry update payload",
   "entries.invalidRenderPayload": "Invalid render payload",
+  "entries.invalidBatchPayload": "Invalid batch entry payload",
   "entries.missingCreatePermission": "Missing permission to create entries",
   "entries.slugExists": 'Slug "{{slug}}" already exists',
   "entries.createFailed": "Failed to create entry",
   "entries.notOwner": "You do not own this entry",
 
   "moments.invalidPayload": "Invalid moment payload",
+  "moments.invalidBatchPayload": "Invalid batch moment payload",
   "moments.missingCreatePermission": "Insufficient permissions to create moments",
   "moments.createFailed": "Failed to create moment",
   "moments.invalidId": "Invalid moment ID",
@@ -82,6 +85,7 @@ export const EN_SERVER_ERRORS = {
   "friends.applyFailed": "Failed to submit friend application",
   "friends.invalidPayload": "Invalid friend payload",
   "friends.invalidUpdatePayload": "Invalid friend update",
+  "friends.invalidBatchPayload": "Invalid batch friend payload",
   "friends.createFailed": "Failed to create friend",
   "friends.invalidId": "Invalid friend ID",
   "friends.notFound": "Friend not found",
@@ -95,6 +99,7 @@ export const EN_SERVER_ERRORS = {
   "media.notFound": "Media asset not found",
   "media.cannotDeleteOther": "Cannot delete another user's media asset",
   "media.invalidCompressPayload": "Invalid batch thumbnail generation payload",
+  "media.invalidBatchPayload": "Invalid batch media payload",
   "media.compressInProgress":
     "Thumbnail generation is currently in progress. Please wait for it to finish.",
 

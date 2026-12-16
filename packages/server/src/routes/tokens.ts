@@ -1,11 +1,13 @@
 import {
+  type BatchTokensResponse,
+  BatchTokensSchema,
   type CreatePatResponse,
   CreatePatSchema,
   type InferOutput,
   type PatDTO,
 } from "@openrin/contracts";
 import { isAdmin } from "@openrin/core";
-import { findMany, type TableRow } from "@openrin/db";
+import { chunkArray, findMany, type TableRow } from "@openrin/db";
 import { generateOpaqueToken, sha256Hex } from "../crypto.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
@@ -91,6 +93,39 @@ export function createTokenRoutes() {
       token: rawToken,
     };
     return c.json(payload, 201);
+  });
+
+  app.post("/batch", validateJson(BatchTokensSchema, "tokens.invalidBatchPayload"), async (c) => {
+    const user = c.get("user")!;
+    const rawDb = c.get("rawDb");
+    const input = c.req.valid<InferOutput<typeof BatchTokensSchema>>("json");
+    const uniqueIds = [...new Set(input.ids)];
+    const admin = isAdmin(user.role);
+    const chunks = chunkArray(uniqueIds, 80);
+    const ownerClause = admin ? "" : " AND user_id = ?";
+
+    const deleteStmts = chunks.map((chunk) => {
+      const placeholders = chunk.map(() => "?").join(", ");
+      const args = admin ? chunk : [...chunk, user.id];
+      return rawDb
+        .prepare(`DELETE FROM api_tokens WHERE id IN (${placeholders})${ownerClause} RETURNING id`)
+        .bind(...args);
+    });
+
+    const batchResults = await rawDb.batch(deleteStmts);
+    const affectedIds: number[] = [];
+    for (const res of batchResults) {
+      for (const row of (res.results ?? []) as Array<{ id?: number }>) {
+        if (typeof row.id === "number") affectedIds.push(row.id);
+      }
+    }
+
+    return c.json({
+      ok: true,
+      action: input.action,
+      affectedCount: affectedIds.length,
+      affectedIds,
+    } satisfies BatchTokensResponse);
   });
 
   app.delete("/:id", async (c) => {

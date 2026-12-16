@@ -2,51 +2,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.rin-insights-segmented {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.125rem;
-  min-height: 2rem;
-  padding: 0.1875rem;
-  border-radius: var(--rin-radius-md);
-  background: var(--rin-surface-muted);
-  border: 1px solid var(--rin-border);
-  width: fit-content;
-  max-width: 100%;
-}
-
-.rin-insights-seg-btn {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: var(--rin-text-muted);
-  font-size: 0.75rem;
-  font-weight: 500;
-  padding: 0.25rem 0.625rem;
-  border-radius: calc(var(--rin-radius-md) - 2px);
-  cursor: pointer;
-  white-space: nowrap;
-  transition:
-    background-color var(--rin-motion-fast),
-    color var(--rin-motion-fast);
-
-  &:hover {
-    color: var(--rin-text);
-  }
-
-  &:focus-visible {
-    outline: none;
-    box-shadow: inset 0 0 0 1px var(--rin-accent);
-  }
-
-  &[data-active="true"] {
-    background: var(--rin-surface);
-    color: var(--rin-text);
-    box-shadow: var(--rin-shadow-sm);
-  }
-}
-
 .rin-insights-range-trigger {
   appearance: none;
   display: inline-flex;

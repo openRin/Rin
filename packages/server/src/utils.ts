@@ -98,3 +98,18 @@ export function parsePagination(
   const offset = Math.max(0, Number.isFinite(rawOffset) ? rawOffset : defaultOffset);
   return { limit, offset };
 }
+
+export function parseOptionalPagination(
+  c: RouterContext<EnvSpec>,
+  opts?: { defaultLimit?: number; maxLimit?: number; defaultOffset?: number },
+): { limit: number; offset: number } | null {
+  const rawLimit = c.req.query("limit");
+  const rawOffset = c.req.query("offset");
+  if (
+    (rawLimit === undefined || rawLimit === "") &&
+    (rawOffset === undefined || rawOffset === "")
+  ) {
+    return null;
+  }
+  return parsePagination(c, opts);
+}

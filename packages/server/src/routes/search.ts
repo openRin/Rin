@@ -5,6 +5,7 @@ import type { ServerEnv } from "../env.ts";
 import { requireFeature } from "../middleware/feature.ts";
 import { rateLimit } from "../middleware/rate-limit.ts";
 import { Router } from "../router.ts";
+import { parseOptionalPagination } from "../utils.ts";
 
 export { sanitizeFtsQuery };
 
@@ -38,9 +39,14 @@ export function createSearchRoutes() {
   app.get("/", rateLimit({ scope: "search:query", limit: 60, windowSec: 60 }), async (c) => {
     const rawQuery = (c.req.query("q") ?? "").trim();
     if (!rawQuery) {
-      const empty: SearchResponseDTO = { query: "", items: [] };
+      const empty: SearchResponseDTO = { query: "", items: [], total: 0 };
       return c.json(empty);
     }
+
+    const pagination = parseOptionalPagination(c, { defaultLimit: 20, maxLimit: 50 });
+    const sqlLimit = pagination
+      ? Math.min(200, Math.max(30, (pagination.offset + pagination.limit) * 3))
+      : 30;
 
     const rawDb = c.get("rawDb");
     const explicitLocale = normalizeLocaleTag(c.req.query("locale"));
@@ -67,9 +73,9 @@ export function createSearchRoutes() {
          WHERE ${PUBLIC_ENTRY_LISTED_SQL}
            AND (tr.title LIKE ? ESCAPE '\\' OR tr.summary LIKE ? ESCAPE '\\' OR tr.plain_text LIKE ? ESCAPE '\\')
          ORDER BY (CASE WHEN tr.locale = ${localeExpr} THEN 0 ELSE 1 END), e.published_at DESC
-         LIMIT 30`,
+         LIMIT ?`,
       )
-      .bind(likePattern, likePattern, likePattern, ...localeBind);
+      .bind(likePattern, likePattern, likePattern, ...localeBind, sqlLimit);
 
     let rows: SearchSqlRow[] = [];
 
@@ -92,9 +98,9 @@ export function createSearchRoutes() {
            WHERE entries_fts MATCH ?
              AND ${PUBLIC_ENTRY_LISTED_SQL}
            ORDER BY (CASE WHEN tr.locale = ${localeExpr} THEN 0 ELSE 1 END), bm25(entries_fts)
-           LIMIT 30`,
+           LIMIT ?`,
         )
-        .bind(ftsQuery, ...localeBind);
+        .bind(ftsQuery, ...localeBind, sqlLimit);
       try {
         const [ftsRes, likeRes] = await rawDb.batch<SearchSqlRow>([ftsStmt, likeStmt]);
         const ftsRows = ftsRes?.results ?? [];
@@ -110,11 +116,11 @@ export function createSearchRoutes() {
 
     // Deduplicate by entryId preserving preferred locale order
     const seen = new Set<number>();
-    const items: SearchHitDTO[] = [];
+    const allItems: SearchHitDTO[] = [];
     for (const row of rows) {
       if (seen.has(row.entry_id)) continue;
       seen.add(row.entry_id);
-      items.push({
+      allItems.push({
         entryId: row.entry_id,
         slug: row.slug,
         type: row.type,
@@ -126,7 +132,12 @@ export function createSearchRoutes() {
       });
     }
 
-    const payload: SearchResponseDTO = { query: rawQuery, items };
+    const total = allItems.length;
+    const items = pagination
+      ? allItems.slice(pagination.offset, pagination.offset + pagination.limit)
+      : allItems;
+
+    const payload: SearchResponseDTO = { query: rawQuery, items, total };
     return c.json(payload);
   });
 

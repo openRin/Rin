@@ -1,6 +1,9 @@
 import {
   AdminFriendSchema,
   ApplyFriendSchema,
+  type BatchFriendsResponse,
+  BatchFriendsSchema,
+  FRIEND_STATUSES,
   type FriendDTO,
   type FriendStatus,
   type InferOutput,
@@ -14,7 +17,7 @@ import {
   prepareCacheEpochBumpStatement,
   SETTING_KEYS,
 } from "@openrin/core";
-import { findMany, prepDelete, prepInsert, prepUpdate, type TableRow } from "@openrin/db";
+import { chunkArray, prepDelete, prepInsert, prepUpdate, type TableRow } from "@openrin/db";
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson, validationErrorResponse } from "../errors.ts";
 import { checkAllFriendsHealth } from "../friends-health.ts";
@@ -31,7 +34,7 @@ import {
   type StoredWebhookConfig,
 } from "../settings-store.ts";
 import { type StoredTurnstilePublic, verifyTurnstileWithConfig } from "../turnstile.ts";
-import { parseIdParam, safeJsonParse } from "../utils.ts";
+import { parseIdParam, parseOptionalPagination, safeJsonParse } from "../utils.ts";
 
 function toFriendDto(row: TableRow<"friends">): FriendDTO {
   return {
@@ -273,10 +276,28 @@ export function createAdminFriendsRoutes() {
   app.use("*", requireFeature("friends"));
 
   app.get("/", async (c) => {
-    const rows = await findMany(c.get("db"), "friends", {
-      orderBy: "sort_order ASC, created_at DESC, id DESC",
-    });
-    return c.json({ items: rows.map(toFriendDto) });
+    const db = c.get("db");
+    const statusParam = c.req.query("status");
+    const validStatus = FRIEND_STATUSES.includes(statusParam as FriendStatus)
+      ? (statusParam as FriendStatus)
+      : null;
+    const whereClause = validStatus ? " WHERE status = ?" : "";
+    const bindArgs: unknown[] = validStatus ? [validStatus] : [];
+    const pagination = parseOptionalPagination(c, { defaultLimit: 20, maxLimit: 100 });
+
+    const countStmt = db
+      .prepare(`SELECT COUNT(*) AS total FROM friends${whereClause}`)
+      .bind(...bindArgs);
+    const listStmt = db
+      .prepare(
+        `SELECT * FROM friends${whereClause} ORDER BY sort_order ASC, created_at DESC, id DESC${pagination ? " LIMIT ? OFFSET ?" : ""}`,
+      )
+      .bind(...(pagination ? [...bindArgs, pagination.limit, pagination.offset] : bindArgs));
+
+    const [countRes, listRes] = await db.batch([countStmt, listStmt]);
+    const total = Number((countRes?.results?.[0] as { total?: number } | undefined)?.total ?? 0);
+    const rows = (listRes?.results ?? []) as TableRow<"friends">[];
+    return c.json({ items: rows.map(toFriendDto), total });
   });
 
   app.post("/", validateJson(AdminFriendSchema, "friends.invalidPayload"), async (c) => {
@@ -321,6 +342,49 @@ export function createAdminFriendsRoutes() {
       selfHost: new URL(c.req.url).hostname,
     });
     return c.json({ checked: results.length, results });
+  });
+
+  app.post("/batch", validateJson(BatchFriendsSchema, "friends.invalidBatchPayload"), async (c) => {
+    const rawDb = c.get("rawDb");
+    const input = c.req.valid<InferOutput<typeof BatchFriendsSchema>>("json");
+    const uniqueIds = [...new Set(input.ids)];
+    const chunks = chunkArray(uniqueIds, 80);
+    const nowIso = new Date().toISOString();
+    const epochStmt = prepareCacheEpochBumpStatement(rawDb, nowIso);
+
+    const stmts = chunks.map((chunk) => {
+      const placeholders = chunk.map(() => "?").join(", ");
+      if (input.action === "delete") {
+        return rawDb
+          .prepare(`DELETE FROM friends WHERE id IN (${placeholders}) RETURNING id`)
+          .bind(...chunk);
+      }
+      const status: FriendStatus = input.action === "approve" ? "approved" : "rejected";
+      return rawDb
+        .prepare(
+          `UPDATE friends SET status = ?, updated_at = ? WHERE id IN (${placeholders}) RETURNING id`,
+        )
+        .bind(status, nowIso, ...chunk);
+    });
+
+    const batchResults = await rawDb.batch([...stmts, epochStmt]);
+    const affectedIds: number[] = [];
+    for (let i = 0; i < stmts.length; i++) {
+      for (const row of (batchResults[i]?.results ?? []) as Array<{ id?: number }>) {
+        if (typeof row.id === "number") affectedIds.push(row.id);
+      }
+    }
+    const cacheEpoch = parseCacheEpochFromBatchResult(
+      batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }> | undefined,
+    );
+
+    return c.json({
+      ok: true,
+      action: input.action,
+      affectedCount: affectedIds.length,
+      affectedIds,
+      cacheEpoch,
+    } satisfies BatchFriendsResponse);
   });
 
   app.patch("/:id", validateJson(UpdateFriendSchema, "friends.invalidUpdatePayload"), async (c) => {

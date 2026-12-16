@@ -81,6 +81,9 @@ export function classifyMirrorMutation(
   ) {
     return { scope: "none" };
   }
+  if (pathname === "/api/v1/admin/entries/batch") {
+    return { scope: "full" };
+  }
   const entryMatch = pathname.match(/^\/api\/v1\/admin\/entries(?:\/(\d+))?/);
   if (entryMatch) {
     return {

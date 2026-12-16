@@ -117,22 +117,27 @@ curl -X POST https://your-site.example/api/mcp \
 | 工具名 | 所需权限 | 说明 |
 | :--- | :--- | :--- |
 | `get_site_info` | 已认证 | 获取站点配置、已启用模块/语言及当前用户信息 |
-| `search_entries` | 已认证 | 全文检索已发布文章与页面 |
-| `list_entries` | `entries:manage:own` / `any` | 列出文章或页面 |
-| `get_entry` | `entries:manage:own` / `any` | 按 ID 获取条目详情与全部语言译文 |
+| `search_entries` | 已认证 | 全文检索已发布文章与页面（支持 `limit` / `offset` 分页） |
+| `list_entries` | `entries:manage:own` / `any` | 列出文章或页面（支持 `type` / `status` 过滤及 `limit` / `offset` 分页） |
+| `get_entry` | `entries:manage:own` / `any` | 按 ID 获取条目详情；默认剔除 `renderedHtml` 和 `toc`，支持 `locale`、`includeRenderedHtml`、`includeToc` 按需取回 |
 | `create_entry` | `entries:manage:own` / `any` | 创建文章/页面（支持完整 `translations` 或简写 `title` + `contentMd`） |
 | `update_entry` | `entries:manage:own` / `any` | 按 ID 局部更新条目 |
 | `delete_entry` | `entries:manage:own` / `any` | 按 ID 删除条目 |
-| `list_moments` | 已认证 | 列出动态列表 |
+| `list_moments` | 已认证 | 列出动态列表（支持 `limit` / `offset` 分页；默认剔除 `renderedHtml` 和 `translations`，支持 `includeRenderedHtml`、`includeTranslations`） |
 | `create_moment` | `moments:manage:own` / `any` | 发布新动态 |
 | `update_moment` | `moments:manage:own` / `any` | 按 ID 更新动态 |
 | `delete_moment` | `moments:manage:own` / `any` | 按 ID 删除动态 |
-| `list_comments` | `comments:moderate` | 按状态筛选评论 |
+| `list_comments` | `comments:moderate` | 按 `status` / `entryId` 筛选评论（支持 `limit` / `offset` 分页） |
 | `moderate_comment` | `comments:moderate` | 审核通过或拒绝评论 |
 | `delete_comment` | `comments:moderate` | 按 ID 删除评论 |
-| `list_friends` | `friends:manage` | 列出所有友链 |
+| `list_friends` | `friends:manage` | 列出友链（支持 `status` 过滤及 `limit` / `offset` 分页） |
 | `create_friend` | `friends:manage` | 创建友链 |
 | `update_friend` | `friends:manage` | 按 ID 更新友链 |
 | `delete_friend` | `friends:manage` | 按 ID 删除友链 |
-| `list_media` | `media:upload` | 列出媒体资源及其引用计数 |
+| `list_media` | `media:upload` | 列出媒体资源及其引用计数（支持 `limit` / `offset` 分页；默认剔除 `references` 和 `variants`，支持 `includeReferences`、`includeVariants`） |
 | `get_analytics_overview` | `site:manage` | 获取全站 PV/UV 统计概览 |
+
+#### 分页与按需字段约定
+
+- **分页参数**：所有列表/搜索类工具（`search_entries`、`list_entries`、`list_moments`、`list_comments`、`list_friends`、`list_media`）均支持 `limit`（默认 `20`）和 `offset`（默认 `0`），并返回 `{ items, total, limit, offset, hasMore, nextOffset }`，避免单次响应过长被客户端截断。
+- **按需字段**：为节省模型上下文，`get_entry`、`list_moments`、`list_media` 默认省略冗余的大字段（如 `renderedHtml`、`toc`、`translations`、`references`、`variants`），并保留计数或可用语言列表（`availableLocales`、`referenceCount`、`variantCount`）；需要时传入对应的 `include*` 布尔参数或 `locale` 即可捞取。

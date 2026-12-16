@@ -4,7 +4,10 @@ import {
   confirmDialog,
   RinBadge,
   RinButton,
+  RinCallout,
   RinCard,
+  RinCheckbox,
+  RinCode,
   RinColumn,
   RinDialog,
   RinDropdownMenu,
@@ -12,10 +15,15 @@ import {
   RinInput,
   RinPopover,
   RinRow,
+  RinSegmented,
+  toast,
 } from "@openrin/ui";
-import { Copy, KeyRound, Plug, Trash2 } from "lucide-vue-next";
+import { KeyRound, Plug, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
-import AdminSkeleton from "../components/AdminSkeleton.vue";
+import AdminBatchBar from "../components/AdminBatchBar.vue";
+import AdminBatchControls from "../components/AdminBatchControls.vue";
+import AdminListState from "../components/AdminListState.vue";
+import { useBatchSelection } from "../composables/useBatchSelection.ts";
 import { useCachedList } from "../composables/useCachedList.ts";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
@@ -40,6 +48,8 @@ const {
   fetch: async () => (await apiClient.listTokens()).items,
   errorMessage: () => t("common.error"),
 });
+
+const batch = useBatchSelection(tokens);
 
 const mcpEndpoint = `${window.location.origin}/api/mcp`;
 
@@ -99,9 +109,36 @@ async function copyText(text: string, successMessage = t("common.copied")) {
 }
 
 async function handleDelete(id: number) {
-  await optimisticRemove(id, () => apiClient.deleteToken(id), {
+  const ok = await optimisticRemove(id, () => apiClient.deleteToken(id), {
     fallbackError: t("common.error"),
   });
+  if (ok) batch.removeFromSelection(id);
+}
+
+async function confirmBatchRevoke() {
+  const ids = batch.selectedItems.value.map((item) => item.id);
+  if (ids.length === 0 || batch.effectiveBusy.value) return;
+  const ok = await confirmDialog({
+    title: t("adminConfirm.batchRevokeTokensTitle"),
+    description: t("adminConfirm.batchRevokeTokensDesc", { count: ids.length }),
+    confirmLabel: t("adminTokens.batchRevoke"),
+    cancelLabel: t("common.cancel"),
+    tone: "danger",
+  });
+  if (!ok) return;
+
+  batch.busy.value = true;
+  try {
+    const res = await apiClient.batchTokens({ ids, action: "delete" });
+    const removed = new Set(res.affectedIds.length > 0 ? res.affectedIds : ids);
+    tokens.value = tokens.value.filter((item) => !removed.has(item.id));
+    batch.clearSelection();
+    toast.success(t("adminTokens.batchRevoked", { count: res.affectedCount }));
+  } catch (err) {
+    toastApiError(err, t("common.error"));
+  } finally {
+    batch.busy.value = false;
+  }
 }
 
 async function confirmDelete(item: PatDTO) {
@@ -133,8 +170,21 @@ function getTokenMenuItems(item: PatDTO): RinDropdownMenuItem[] {
 </script>
 
 <template>
-  <RinColumn :gap="6">
-    <RinRow justify="end">
+  <RinColumn :gap="6" :class="{ 'admin-has-batch-bar': batch.hasSelection.value }">
+    <RinRow :gap="3" align="center" justify="between" wrap>
+      <RinRow :gap="2" align="center" wrap>
+        <AdminBatchControls
+          :selecting="batch.selecting.value"
+          :total="tokens.length"
+          :selected-count="batch.selectedCount.value"
+          :all-selected="batch.allSelected.value"
+          :some-selected="batch.someSelected.value"
+          :disabled="batch.effectiveBusy.value"
+          @enter="batch.enterSelection"
+          @exit="batch.exitSelection"
+          @toggle-all="batch.toggleAll"
+        />
+      </RinRow>
       <RinPopover v-model:open="popoverOpen" align="end">
         <template #trigger>
           <RinButton size="sm">
@@ -172,20 +222,15 @@ function getTokenMenuItems(item: PatDTO): RinDropdownMenuItem[] {
 
     <RinDialog v-model:open="secretDialogOpen" :title="t('adminTokens.generateHeading')" size="md">
       <RinColumn :gap="3">
-        <div class="admin-token-banner">
-          <RinColumn :gap="3">
-            <span class="rin-text" data-size="xs" data-weight="medium" data-tone="success">
-              {{ t("adminTokens.secretNotice") }}
-            </span>
-            <RinRow :gap="2" align="center" justify="between" class="admin-token-secret-row">
-              <code class="admin-code-inline admin-token-secret">{{ createdSecret }}</code>
-              <RinButton variant="secondary" size="sm" @click="copyText(createdSecret)">
-                <Copy :size="14" />
-                <span>{{ t("common.copy") }}</span>
-              </RinButton>
-            </RinRow>
-          </RinColumn>
-        </div>
+        <RinCallout tone="success" :description="t('adminTokens.secretNotice')" compact>
+          <RinCode
+            :code="createdSecret"
+            variant="row"
+            copyable
+            :copy-label="t('common.copy')"
+            :copied-label="t('common.copied')"
+          />
+        </RinCallout>
         <RinRow justify="end">
           <RinButton
             variant="secondary"
@@ -199,19 +244,33 @@ function getTokenMenuItems(item: PatDTO): RinDropdownMenuItem[] {
       </RinColumn>
     </RinDialog>
 
-    <RinCard variant="elevated" padding="none">
-      <AdminSkeleton v-if="loading && !hasLoaded" variant="list" :rows="3" embedded />
-      <div v-else-if="tokens.length === 0" style="padding: 1.5rem;" class="rin-text" data-size="xs" data-tone="muted">
-        {{ t("adminTokens.empty") }}
-      </div>
-      <div v-else class="admin-divider-list">
-        <div
-          v-for="item in tokens"
-          :key="item.id"
-          class="admin-list-row"
-          style="padding: 0.875rem 1.25rem;"
-        >
-          <RinColumn :gap="1" style="min-width: 0;">
+    <AdminListState
+      :loading="loading"
+      :has-loaded="hasLoaded"
+      :empty="tokens.length === 0"
+      :empty-title="t('adminTokens.empty')"
+      layout="list-card"
+      :rows="3"
+    >
+      <div
+        v-for="item in tokens"
+        :key="item.id"
+        class="admin-list-row admin-selectable-row"
+        :data-selecting="batch.selecting.value ? 'true' : 'false'"
+        :data-selected="batch.isSelected(item.id) ? 'true' : 'false'"
+        style="padding: 0.875rem 1.25rem;"
+        @click="batch.handleItemClick(item.id, $event)"
+      >
+        <RinRow :gap="3" align="start" style="min-width: 0; flex: 1 1 0%;">
+          <RinCheckbox
+            v-if="batch.selecting.value"
+            class="admin-select-checkbox"
+            :model-value="batch.isSelected(item.id)"
+            :disabled="batch.effectiveBusy.value"
+            :aria-label="t('adminBatch.selectItem', { label: item.name })"
+            @select="(checked, ev) => batch.toggleItem(item.id, checked, ev)"
+          />
+          <RinColumn :gap="1" style="min-width: 0; flex: 1 1 0%;">
             <RinRow :gap="2" align="center">
               <span class="rin-text" data-size="sm" data-weight="medium">{{ item.name }}</span>
               <RinBadge tone="muted">{{ item.prefix }}...</RinBadge>
@@ -225,10 +284,10 @@ function getTokenMenuItems(item: PatDTO): RinDropdownMenuItem[] {
               }}
             </span>
           </RinColumn>
-          <RinDropdownMenu :items="getTokenMenuItems(item)" :aria-label="t('common.moreActions')" />
-        </div>
+        </RinRow>
+        <RinDropdownMenu :items="getTokenMenuItems(item)" :aria-label="t('common.moreActions')" />
       </div>
-    </RinCard>
+    </AdminListState>
 
     <RinCard variant="elevated" padding="md">
       <RinColumn :gap="4">
@@ -236,26 +295,14 @@ function getTokenMenuItems(item: PatDTO): RinDropdownMenuItem[] {
           <span class="rin-text" data-size="sm" data-weight="semibold">
             {{ t("adminTokens.usageHeading") }}
           </span>
-          <div class="admin-segmented-tabs" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              class="admin-segmented-tab"
-              :data-active="usageTab === 'mcp'"
-              @click="usageTab = 'mcp'"
-            >
-              {{ t("adminTokens.usageMcpTab") }}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="admin-segmented-tab"
-              :data-active="usageTab === 'rest'"
-              @click="usageTab = 'rest'"
-            >
-              {{ t("adminTokens.usageRestTab") }}
-            </button>
-          </div>
+          <RinSegmented
+            :model-value="usageTab"
+            :options="[
+              { value: 'mcp', label: t('adminTokens.usageMcpTab') },
+              { value: 'rest', label: t('adminTokens.usageRestTab') },
+            ]"
+            @update:model-value="usageTab = $event as 'mcp' | 'rest'"
+          />
         </RinRow>
 
         <template v-if="usageTab === 'mcp'">
@@ -266,29 +313,26 @@ function getTokenMenuItems(item: PatDTO): RinDropdownMenuItem[] {
             <span class="rin-text" data-size="xs" data-weight="medium">
               {{ t("adminTokens.mcpEndpointLabel") }}
             </span>
-            <RinRow :gap="2" align="center" justify="between" class="admin-code-inline-row">
-              <code class="admin-code-inline admin-token-secret">{{ mcpEndpoint }}</code>
-              <RinButton variant="secondary" size="sm" @click="copyText(mcpEndpoint)">
-                <Copy :size="14" />
-                <span>{{ t("common.copy") }}</span>
-              </RinButton>
-            </RinRow>
+            <RinCode
+              :code="mcpEndpoint"
+              variant="row"
+              copyable
+              :copy-label="t('common.copy')"
+              :copied-label="t('common.copied')"
+            />
           </RinColumn>
           <RinColumn :gap="2">
-            <RinRow align="center" justify="between" :gap="2">
-              <span class="rin-text" data-size="xs" data-weight="medium">
-                {{ t("adminTokens.mcpConfigLabel") }}
-              </span>
-              <RinButton
-                variant="secondary"
-                size="sm"
-                @click="copyText(mcpConfigSnippet, t('adminTokens.mcpConfigCopied'))"
-              >
-                <Copy :size="14" />
-                <span>{{ t("common.copy") }}</span>
-              </RinButton>
-            </RinRow>
-            <pre class="admin-code-block"><code>{{ mcpConfigSnippet }}</code></pre>
+            <span class="rin-text" data-size="xs" data-weight="medium">
+              {{ t("adminTokens.mcpConfigLabel") }}
+            </span>
+            <RinCode
+              :code="mcpConfigSnippet"
+              variant="block"
+              copyable
+              :copy-label="t('common.copy')"
+              :copied-label="t('common.copied')"
+              @copied="copyText(mcpConfigSnippet, t('adminTokens.mcpConfigCopied'))"
+            />
           </RinColumn>
         </template>
 
@@ -296,17 +340,35 @@ function getTokenMenuItems(item: PatDTO): RinDropdownMenuItem[] {
           <span class="rin-text" data-size="xs" data-tone="muted">
             {{ t("adminTokens.restHint") }}
           </span>
-          <RinColumn :gap="2">
-            <RinRow align="center" justify="end">
-              <RinButton variant="secondary" size="sm" @click="copyText(restCurlSnippet)">
-                <Copy :size="14" />
-                <span>{{ t("common.copy") }}</span>
-              </RinButton>
-            </RinRow>
-            <pre class="admin-code-block"><code>{{ restCurlSnippet }}</code></pre>
-          </RinColumn>
+          <RinCode
+            :code="restCurlSnippet"
+            variant="block"
+            copyable
+            :copy-label="t('common.copy')"
+            :copied-label="t('common.copied')"
+          />
         </template>
       </RinColumn>
     </RinCard>
+
+    <AdminBatchBar
+      :open="batch.hasSelection.value"
+      :selected-count="batch.selectedCount.value"
+      :busy="batch.effectiveBusy.value"
+      @clear="batch.clearSelection"
+    >
+      <template #actions>
+        <RinButton
+          type="button"
+          variant="danger"
+          size="sm"
+          :disabled="batch.effectiveBusy.value"
+          @click="void confirmBatchRevoke()"
+        >
+          <Trash2 :size="14" />
+          <span>{{ t("adminTokens.batchRevoke") }}</span>
+        </RinButton>
+      </template>
+    </AdminBatchBar>
   </RinColumn>
 </template>

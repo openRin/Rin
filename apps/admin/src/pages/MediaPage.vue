@@ -13,15 +13,17 @@ import {
   confirmDialog,
   RinBadge,
   RinButton,
+  RinCallout,
   RinCard,
+  RinCheckbox,
   RinColumn,
   RinDropdownMenu,
   type RinDropdownMenuItem,
-  RinEmptyState,
   RinFileUpload,
-  RinGrid,
   RinImage,
+  RinProgress,
   RinRow,
+  RinSegmented,
   toast,
 } from "@openrin/ui";
 import {
@@ -37,8 +39,11 @@ import {
 } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
-import AdminSkeleton from "../components/AdminSkeleton.vue";
+import AdminBatchBar from "../components/AdminBatchBar.vue";
+import AdminBatchControls from "../components/AdminBatchControls.vue";
+import AdminListState from "../components/AdminListState.vue";
 import MediaVariantsDialog from "../components/MediaVariantsDialog.vue";
+import { useBatchSelection } from "../composables/useBatchSelection.ts";
 import { useCachedList } from "../composables/useCachedList.ts";
 import { usePolling } from "../composables/usePolling.ts";
 import { apiClient } from "../lib/api-client.ts";
@@ -96,6 +101,19 @@ const filteredAssets = computed(() => {
       return assets.value;
   }
 });
+
+const batch = useBatchSelection(filteredAssets, {
+  isBusy: () => compressing.value || cleaning.value,
+});
+const selectedCompressibleIds = computed(() =>
+  batch.selectedItems.value.filter((item) => canCompressAsset(item)).map((item) => item.id),
+);
+const selectedBytes = computed(() =>
+  batch.selectedItems.value.reduce((acc, item) => acc + item.sizeBytes, 0),
+);
+const selectedInUseCount = computed(
+  () => batch.selectedItems.value.filter((item) => (item.referenceCount ?? 0) > 0).length,
+);
 
 function refIcon(kind: MediaReferenceDTO["kind"]) {
   switch (kind) {
@@ -379,9 +397,58 @@ async function copyMarkdown(asset: MediaAssetDTO) {
 }
 
 async function handleDelete(id: number) {
-  await optimisticRemove(id, () => apiClient.deleteMedia(id), {
+  const ok = await optimisticRemove(id, () => apiClient.deleteMedia(id), {
     fallbackError: t("common.error"),
   });
+  if (ok) batch.removeFromSelection(id);
+}
+
+async function confirmBatchDelete() {
+  const selected = batch.selectedItems.value;
+  if (selected.length === 0 || batch.effectiveBusy.value) return;
+  const count = selected.length;
+  const size = formatBytes(selectedBytes.value);
+  const inUse = selectedInUseCount.value;
+  const ok = await confirmDialog({
+    title: t("adminConfirm.batchDeleteMediaTitle"),
+    description:
+      inUse > 0
+        ? t("adminConfirm.batchDeleteMediaInUseDesc", { count, size, inUse })
+        : t("adminConfirm.batchDeleteMediaDesc", { count, size }),
+    confirmLabel: t("adminMedia.batchDelete"),
+    cancelLabel: t("common.cancel"),
+    tone: "danger",
+  });
+  if (!ok) return;
+
+  batch.busy.value = true;
+  try {
+    const ids = selected.map((item) => item.id);
+    const res = await apiClient.batchMedia({ ids, action: "delete" });
+    const removed = new Set(res.affectedIds.length > 0 ? res.affectedIds : ids);
+    assets.value = assets.value.filter((item) => !removed.has(item.id));
+    batch.clearSelection();
+    toast.success(
+      t("adminMedia.batchDeleted", {
+        count: res.affectedCount,
+        size: formatBytes(res.freedBytes),
+      }),
+    );
+  } catch (err) {
+    if (err instanceof ApiClientError && err.status === 409) {
+      void checkRunningCompressJob();
+    }
+    toastApiError(err, t("common.error"));
+  } finally {
+    batch.busy.value = false;
+  }
+}
+
+async function handleBatchCompressSelected() {
+  const ids = selectedCompressibleIds.value;
+  if (ids.length === 0 || batch.effectiveBusy.value) return;
+  await runBatchCompress(true, ids);
+  batch.clearSelection();
 }
 
 async function confirmDelete(asset: MediaAssetDTO) {
@@ -503,7 +570,7 @@ function getMediaMenuItems(asset: MediaAssetDTO): RinDropdownMenuItem[] {
 </script>
 
 <template>
-  <RinColumn :gap="6">
+  <RinColumn :gap="6" :class="{ 'admin-has-batch-bar': batch.hasSelection.value }">
     <RinFileUpload
       variant="dropzone"
       accept="image/*"
@@ -514,38 +581,29 @@ function getMediaMenuItems(asset: MediaAssetDTO): RinDropdownMenuItem[] {
     />
 
     <RinRow v-if="assets.length > 0" :gap="2" align="center" justify="between" wrap>
-      <RinRow :gap="2" align="center" wrap>
-        <RinButton
-          size="sm"
-          :variant="filter === 'all' ? 'primary' : 'secondary'"
-          @click="filter = 'all'"
-        >
-          {{ t("adminMedia.filterAll", { count: assets.length }) }}
-        </RinButton>
-        <RinButton
-          size="sm"
-          :variant="filter === 'entry' ? 'primary' : 'secondary'"
-          @click="filter = 'entry'"
-        >
-          {{ t("adminMedia.filterEntry", { count: entryAssets.length }) }}
-        </RinButton>
-        <RinButton
-          size="sm"
-          :variant="filter === 'branding' ? 'primary' : 'secondary'"
-          @click="filter = 'branding'"
-        >
-          {{ t("adminMedia.filterBranding", { count: brandingAssets.length }) }}
-        </RinButton>
-        <RinButton
-          size="sm"
-          :variant="filter === 'unused' ? 'primary' : 'secondary'"
-          @click="filter = 'unused'"
-        >
-          {{ t("adminMedia.filterUnused", { count: unusedAssets.length }) }}
-        </RinButton>
-      </RinRow>
+      <RinSegmented
+        :model-value="filter"
+        :options="[
+          { value: 'all', label: t('adminMedia.filterAll', { count: assets.length }) },
+          { value: 'entry', label: t('adminMedia.filterEntry', { count: entryAssets.length }) },
+          { value: 'branding', label: t('adminMedia.filterBranding', { count: brandingAssets.length }) },
+          { value: 'unused', label: t('adminMedia.filterUnused', { count: unusedAssets.length }) },
+        ]"
+        @update:model-value="filter = $event as 'all' | 'entry' | 'branding' | 'unused'"
+      />
 
-      <RinRow :gap="2" align="center">
+      <RinRow :gap="2" align="center" wrap>
+        <AdminBatchControls
+          :selecting="batch.selecting.value"
+          :total="filteredAssets.length"
+          :selected-count="batch.selectedCount.value"
+          :all-selected="batch.allSelected.value"
+          :some-selected="batch.someSelected.value"
+          :disabled="batch.effectiveBusy.value"
+          @enter="batch.enterSelection"
+          @exit="batch.exitSelection"
+          @toggle-all="batch.toggleAll"
+        />
         <RinButton
           variant="secondary"
           size="sm"
@@ -568,29 +626,63 @@ function getMediaMenuItems(asset: MediaAssetDTO): RinDropdownMenuItem[] {
       </RinRow>
     </RinRow>
 
-    <AdminSkeleton v-if="loading && !hasLoaded" variant="grid" :cols="3" />
+    <RinCallout v-if="compressing" tone="info" compact>
+      <RinProgress
+        spinning
+        :indeterminate="compressTotal === 0"
+        :value="compressTotal > 0 ? Math.round((compressDone / compressTotal) * 100) : 0"
+        :label="
+          t('adminMedia.compressingProgress', {
+            done: compressDone,
+            total: compressTotal,
+          })
+        "
+      />
+    </RinCallout>
 
-    <RinEmptyState
-      v-else-if="filteredAssets.length === 0"
-      :title="
+    <AdminListState
+      :loading="loading"
+      :has-loaded="hasLoaded"
+      :empty="filteredAssets.length === 0"
+      :empty-title="
         filter === 'unused' && assets.length > 0
           ? t('adminMedia.emptyUnused')
           : assets.length > 0
             ? t('adminMedia.emptyFiltered')
             : t('adminMedia.empty')
       "
-    />
-
-    <RinGrid v-else :cols="3" :gap="4">
-      <RinCard v-for="asset in filteredAssets" :key="asset.id" variant="elevated" padding="sm">
+      layout="grid"
+      :cols="3"
+      :gap="4"
+    >
+      <RinCard
+        v-for="asset in filteredAssets"
+        :key="asset.id"
+        variant="elevated"
+        padding="sm"
+        class="admin-selectable-item"
+        :data-selecting="batch.selecting.value ? 'true' : 'false'"
+        :data-selected="batch.isSelected(asset.id) ? 'true' : 'false'"
+        @click="batch.handleItemClick(asset.id, $event)"
+      >
         <RinColumn :gap="3">
-          <RinImage
-            :src="asset.url"
-            :variants="asset.variants"
-            size="sm"
-            :alt="asset.key"
-            class="admin-media-thumb"
-          />
+          <div class="admin-media-thumb-wrap">
+            <div v-if="batch.selecting.value" class="admin-media-select-badge">
+              <RinCheckbox
+                :model-value="batch.isSelected(asset.id)"
+                :disabled="batch.effectiveBusy.value"
+                :aria-label="t('adminBatch.selectItem', { label: asset.key })"
+                @select="(checked, ev) => batch.toggleItem(asset.id, checked, ev)"
+              />
+            </div>
+            <RinImage
+              :src="asset.url"
+              :variants="asset.variants"
+              size="sm"
+              :alt="asset.key"
+              class="admin-media-thumb"
+            />
+          </div>
           <RinRow :gap="2" align="center" justify="between" wrap>
             <RinRow :gap="1" align="center" wrap>
               <RinBadge tone="muted">{{ asset.storageBackend.toUpperCase() }}</RinBadge>
@@ -631,7 +723,7 @@ function getMediaMenuItems(asset: MediaAssetDTO): RinDropdownMenuItem[] {
           </RinRow>
         </RinColumn>
       </RinCard>
-    </RinGrid>
+    </AdminListState>
 
     <MediaVariantsDialog
       v-model:open="variantsDialogOpen"
@@ -639,5 +731,36 @@ function getMediaMenuItems(asset: MediaAssetDTO): RinDropdownMenuItem[] {
       :compressing="compressing || cleaning"
       @recompress="runBatchCompress(true, [$event.id])"
     />
+
+    <AdminBatchBar
+      :open="batch.hasSelection.value"
+      :selected-count="batch.selectedCount.value"
+      :busy="batch.effectiveBusy.value"
+      @clear="batch.clearSelection"
+    >
+      <template #actions>
+        <RinButton
+          v-if="selectedCompressibleIds.length > 0"
+          type="button"
+          variant="secondary"
+          size="sm"
+          :disabled="batch.effectiveBusy.value"
+          @click="void handleBatchCompressSelected()"
+        >
+          <Layers :size="14" />
+          <span>{{ t("adminMedia.batchCompress") }}</span>
+        </RinButton>
+        <RinButton
+          type="button"
+          variant="danger"
+          size="sm"
+          :disabled="batch.effectiveBusy.value"
+          @click="void confirmBatchDelete()"
+        >
+          <Trash2 :size="14" />
+          <span>{{ t("adminMedia.batchDelete") }}</span>
+        </RinButton>
+      </template>
+    </AdminBatchBar>
   </RinColumn>
 </template>

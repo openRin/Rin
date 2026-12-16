@@ -94,7 +94,7 @@ export async function checkStaleRenders(options?: {
 
 export async function runBatchRerender(
   t: TranslateFn,
-  options?: { onComplete?: () => Promise<void> | void },
+  options?: { entryIds?: readonly number[]; onComplete?: () => Promise<void> | void },
 ): Promise<number> {
   if (renderVersionState.rerendering) return 0;
   renderVersionState.rerendering = true;
@@ -103,13 +103,29 @@ export async function runBatchRerender(
 
   try {
     const res = await apiClient.listStaleRenders(RENDER_VERSION);
-    const stale = res.items;
+    const scopedIdSet = options?.entryIds?.length ? new Set(options.entryIds) : null;
+    const stale = scopedIdSet
+      ? res.items.filter((item) => scopedIdSet.has(item.entryId))
+      : res.items;
+
+    const applyRemainingState = (remaining: StaleRenderItemDTO[]) => {
+      const outdated = remaining.filter((item) => item.renderVersion < RENDER_VERSION);
+      renderVersionState.items = remaining;
+      renderVersionState.outdatedCount = outdated.length;
+      renderVersionState.fallbackCount = remaining.filter(
+        (item) => item.renderMode === "edge-fallback",
+      ).length;
+      renderVersionState.minCachedVersion =
+        outdated.length > 0 ? Math.min(...outdated.map((item) => item.renderVersion)) : null;
+      if (remaining.length === 0) {
+        renderVersionState.promptOpen = false;
+      }
+    };
+
     if (stale.length === 0) {
-      renderVersionState.items = [];
-      renderVersionState.outdatedCount = 0;
-      renderVersionState.fallbackCount = 0;
-      renderVersionState.minCachedVersion = null;
-      renderVersionState.promptOpen = false;
+      if (!scopedIdSet) {
+        applyRemainingState([]);
+      }
       toast.info(t("adminEntries.allUpToDate"));
       return 0;
     }
@@ -117,6 +133,7 @@ export async function runBatchRerender(
     renderVersionState.progressTotal = stale.length;
     const { compileMarkdownInBrowser } = await import("./markdown-renderer.ts");
     let count = 0;
+    const updatedKeys = new Set<string>();
 
     for (const item of stale) {
       const compiled = await compileMarkdownInBrowser(item.contentMd);
@@ -127,15 +144,15 @@ export async function runBatchRerender(
         renderVersion: RENDER_VERSION,
         renderMode: "browser-full",
       });
+      updatedKeys.add(`${item.entryId}:${item.locale}`);
       count += 1;
       renderVersionState.progressDone = count;
     }
 
-    renderVersionState.items = [];
-    renderVersionState.outdatedCount = 0;
-    renderVersionState.fallbackCount = 0;
-    renderVersionState.minCachedVersion = null;
-    renderVersionState.promptOpen = false;
+    const remaining = scopedIdSet
+      ? res.items.filter((item) => !updatedKeys.has(`${item.entryId}:${item.locale}`))
+      : [];
+    applyRemainingState(remaining);
     toast.success(t("adminEntries.rerenderDone", { count }));
     await options?.onComplete?.();
     return count;

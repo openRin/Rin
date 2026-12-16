@@ -155,6 +155,7 @@ export interface SearchHitDTO {
 export interface SearchResponseDTO {
   query: string;
   items: SearchHitDTO[];
+  total?: number;
 }
 
 export interface EntryStatsDTO {
@@ -366,13 +367,55 @@ export interface BatchTranslateStatusResponse {
   queueBound: boolean;
 }
 
+export const FRIEND_BATCH_ACTIONS = ["approve", "reject", "delete"] as const;
+export type FriendBatchAction = (typeof FRIEND_BATCH_ACTIONS)[number];
+
+export const BatchFriendsSchema = v.object({
+  ids: v.pipe(
+    v.array(v.pipe(v.number(), v.integer(), v.minValue(1))),
+    v.minLength(1),
+    v.maxLength(200),
+  ),
+  action: v.picklist(FRIEND_BATCH_ACTIONS),
+});
+
+export interface BatchFriendsResponse {
+  ok: boolean;
+  action: FriendBatchAction;
+  affectedCount: number;
+  affectedIds: number[];
+  cacheEpoch: number;
+}
+
+export const MOMENT_BATCH_ACTIONS = ["delete"] as const;
+export type MomentBatchAction = (typeof MOMENT_BATCH_ACTIONS)[number];
+
+export const BatchMomentsSchema = v.object({
+  ids: v.pipe(
+    v.array(v.pipe(v.number(), v.integer(), v.minValue(1))),
+    v.minLength(1),
+    v.maxLength(200),
+  ),
+  action: v.picklist(MOMENT_BATCH_ACTIONS),
+});
+
+export interface BatchMomentsResponse {
+  ok: boolean;
+  action: MomentBatchAction;
+  affectedCount: number;
+  affectedIds: number[];
+  cacheEpoch: number;
+}
+
 export type CreateCommentInput = v.InferInput<typeof CreateCommentSchema>;
 export type ModerateCommentInput = v.InferInput<typeof ModerateCommentSchema>;
 export type BatchCommentsInput = v.InferInput<typeof BatchCommentsSchema>;
 export type UpsertMomentInput = v.InferInput<typeof UpsertMomentSchema>;
+export type BatchMomentsInput = v.InferInput<typeof BatchMomentsSchema>;
 export type ApplyFriendInput = v.InferInput<typeof ApplyFriendSchema>;
 export type AdminFriendInput = v.InferInput<typeof AdminFriendSchema>;
 export type UpdateFriendInput = v.InferInput<typeof UpdateFriendSchema>;
+export type BatchFriendsInput = v.InferInput<typeof BatchFriendsSchema>;
 export type RecordVisitInput = v.InferInput<typeof RecordVisitSchema>;
 export type ImportMarkdownInput = v.InferInput<typeof ImportMarkdownSchema>;
 export type ImportWordPressInput = v.InferInput<typeof ImportWordPressSchema>;

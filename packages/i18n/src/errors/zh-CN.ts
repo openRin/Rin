@@ -43,6 +43,7 @@ export const ZH_CN_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "tokens.nameExists": "名称为“{{name}}”的访问令牌已存在",
   "tokens.createFailed": "创建 API 令牌失败",
   "tokens.invalidId": "令牌 ID 无效",
+  "tokens.invalidBatchPayload": "批量令牌操作参数无效",
   "tokens.notFound": "令牌不存在",
   "tokens.cannotDeleteOther": "不能删除其他用户的令牌",
 
@@ -56,12 +57,14 @@ export const ZH_CN_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "entries.invalidPayload": "文章参数无效",
   "entries.invalidUpdatePayload": "文章更新参数无效",
   "entries.invalidRenderPayload": "渲染内容参数无效",
+  "entries.invalidBatchPayload": "批量文章操作参数无效",
   "entries.missingCreatePermission": "缺少创建文章的权限",
   "entries.slugExists": "Slug“{{slug}}”已存在",
   "entries.createFailed": "创建文章失败",
   "entries.notOwner": "您不是该文章的作者，无权操作",
 
   "moments.invalidPayload": "动态参数无效",
+  "moments.invalidBatchPayload": "批量动态操作参数无效",
   "moments.missingCreatePermission": "缺少发布动态的权限",
   "moments.createFailed": "创建动态失败",
   "moments.invalidId": "动态 ID 无效",
@@ -83,6 +86,7 @@ export const ZH_CN_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "friends.applyFailed": "提交友链申请失败",
   "friends.invalidPayload": "友链参数无效",
   "friends.invalidUpdatePayload": "友链更新参数无效",
+  "friends.invalidBatchPayload": "批量友链操作参数无效",
   "friends.createFailed": "创建友链失败",
   "friends.invalidId": "友链 ID 无效",
   "friends.notFound": "友链不存在",
@@ -95,6 +99,7 @@ export const ZH_CN_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "media.notFound": "媒体资源不存在",
   "media.cannotDeleteOther": "不能删除其他用户的媒体资源",
   "media.invalidCompressPayload": "批量生成缩略图请求参数无效",
+  "media.invalidBatchPayload": "批量媒体操作参数无效",
   "media.compressInProgress": "缩略图生成任务正在进行中，请等待完成后再操作",
 
   "settings.invalidCorsOrigin": "无效的 CORS 来源：{{origin}}",

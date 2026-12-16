@@ -134,6 +134,28 @@ export const BatchMediaCompressSchema = v.object({
 
 export type BatchMediaCompressInput = v.InferInput<typeof BatchMediaCompressSchema>;
 
+export const MEDIA_BATCH_ACTIONS = ["delete"] as const;
+export type MediaBatchAction = (typeof MEDIA_BATCH_ACTIONS)[number];
+
+export const BatchMediaSchema = v.object({
+  ids: v.pipe(
+    v.array(v.pipe(v.number(), v.integer(), v.minValue(1))),
+    v.minLength(1),
+    v.maxLength(200),
+  ),
+  action: v.picklist(MEDIA_BATCH_ACTIONS),
+});
+
+export interface BatchMediaResponse {
+  ok: boolean;
+  action: MediaBatchAction;
+  affectedCount: number;
+  affectedIds: number[];
+  freedBytes: number;
+}
+
+export type BatchMediaInput = v.InferInput<typeof BatchMediaSchema>;
+
 export interface CleanupUnusedMediaResponse {
   ok: boolean;
   deletedCount: number;

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { LOCALE_LABELS, type SupportedLocale } from "@openrin/contracts";
-import { RinButton, RinCard, RinCheckbox, RinColumn, RinRow } from "@openrin/ui";
+import { RinButton, RinCard, RinCheckbox, RinColumn, RinRow, RinSegmented } from "@openrin/ui";
 import { computed } from "vue";
 import type { ReviewItem } from "../lib/ai-translate-review.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
@@ -36,22 +36,22 @@ function setAllReviewBlocks(accepted: boolean) {
     blk.accepted = accepted;
   }
 }
+const localeOptions = computed(() =>
+  props.reviewItems.map((item) => ({
+    value: item.locale,
+    label: LOCALE_LABELS[item.locale],
+  })),
+);
 </script>
 
 <template>
   <RinColumn v-if="activeReview" :gap="4">
-    <RinRow v-if="props.reviewItems.length > 1" :gap="2" wrap>
-      <button
-        v-for="item in props.reviewItems"
-        :key="item.locale"
-        type="button"
-        class="admin-locale-tab"
-        :data-active="item.locale === activeReview.locale ? 'true' : undefined"
-        @click="emit('update:activeLocale', item.locale)"
-      >
-        {{ LOCALE_LABELS[item.locale] }}
-      </button>
-    </RinRow>
+    <RinSegmented
+      v-if="props.reviewItems.length > 1"
+      :model-value="activeReview.locale"
+      :options="localeOptions"
+      @update:model-value="emit('update:activeLocale', $event as SupportedLocale)"
+    />
 
     <RinRow :gap="2" justify="end">
       <RinButton type="button" variant="ghost" size="sm" @click="setAllReviewBlocks(true)">

@@ -39,16 +39,13 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { hasLoadedModuleStates, isModuleEnabled } from "../lib/modules.ts";
-import {
-  checkStaleRenders,
-  openRenderUpgradePrompt,
-  renderVersionState,
-} from "../lib/render-version.ts";
+import { openRenderUpgradePrompt, renderVersionState } from "../lib/render-version.ts";
 import { clearSession, sessionState } from "../lib/session.ts";
+import { refreshSystemNotices } from "../lib/system-notices.ts";
 import { routeNavigationState } from "../router/index.ts";
 import AdminSkeleton from "./AdminSkeleton.vue";
+import AdminSystemNotices from "./AdminSystemNotices.vue";
 import ProfileDialog from "./ProfileDialog.vue";
-import RenderUpgradeDialog from "./RenderUpgradeDialog.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -91,7 +88,7 @@ watch(
 onMounted(() => {
   isDark.value = document.documentElement.classList.contains("dark");
   void apiClient.ensureModuleStates();
-  void checkStaleRenders({ autoPrompt: true });
+  void refreshSystemNotices(isAdminUser.value);
   window.addEventListener("keydown", handleEscapeKey);
   desktopMediaQuery = window.matchMedia("(min-width: 768px)");
   desktopMediaQuery.addEventListener("change", handleMediaChange);
@@ -149,6 +146,12 @@ const userMenuItems = computed<RinDropdownMenuItem[]>(() => [
 
 const user = computed(() => sessionState.user);
 const isAdminUser = computed(() => user.value?.role === "admin");
+
+watch(isAdminUser, (next, prev) => {
+  if (next && !prev) {
+    void refreshSystemNotices(true);
+  }
+});
 const isWideRoute = computed(() =>
   routeNavigationState.pending ? routeNavigationState.targetWide : Boolean(route.meta.wide),
 );
@@ -274,7 +277,6 @@ const navSections = computed<
         <RinDropdownMenu :items="userMenuItems" align="end" :aria-label="t('common.moreActions')" />
       </div>
       <ProfileDialog v-model:open="profileOpen" />
-      <RenderUpgradeDialog />
     </aside>
 
     <div class="admin-workspace">
@@ -296,7 +298,7 @@ const navSections = computed<
         </RinRow>
         <RinRow :gap="2" align="center" style="flex-shrink: 0;">
           <RinButton
-            v-if="renderVersionState.outdatedCount > 0"
+            v-if="renderVersionState.outdatedCount > 0 && !renderVersionState.promptOpen"
             variant="secondary"
             size="sm"
             :title="t('adminEntries.rerenderStale')"
@@ -332,6 +334,7 @@ const navSections = computed<
 
       <main class="admin-main">
         <div class="admin-main-inner" :data-wide="isWideRoute ? 'true' : undefined">
+          <AdminSystemNotices />
           <AdminSkeleton
             v-if="routeNavigationState.pending"
             :variant="routeNavigationState.targetSkeleton"

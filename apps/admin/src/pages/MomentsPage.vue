@@ -11,6 +11,7 @@ import {
   RinBadge,
   RinButton,
   RinCard,
+  RinCheckbox,
   RinColumn,
   RinDialog,
   RinDropdownMenu,
@@ -22,11 +23,14 @@ import {
 } from "@openrin/ui";
 import { Languages, Pencil, Plus, Send, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
+import AdminBatchBar from "../components/AdminBatchBar.vue";
+import AdminBatchControls from "../components/AdminBatchControls.vue";
 import AdminListState from "../components/AdminListState.vue";
 import AiTranslateDialog, {
   type ExistingTargetContent,
   type TranslateApplyPayload,
 } from "../components/AiTranslateDialog.vue";
+import { useBatchSelection } from "../composables/useBatchSelection.ts";
 import { useCachedList } from "../composables/useCachedList.ts";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
@@ -47,6 +51,8 @@ const { items, loading, hasLoaded, load, optimisticRemove } = useCachedList<Mome
   fetch: async () => (await apiClient.listMoments(50, 0)).items,
   errorMessage: () => t("adminMoments.loadFailed"),
 });
+
+const batch = useBatchSelection(items);
 
 const defaultLocale = ref<SupportedLocale>("zh-CN");
 const enabledLocales = ref<SupportedLocale[]>([...SUPPORTED_LOCALES]);
@@ -218,9 +224,36 @@ async function submit() {
 }
 
 async function remove(id: number) {
-  await optimisticRemove(id, () => apiClient.deleteMoment(id), {
+  const ok = await optimisticRemove(id, () => apiClient.deleteMoment(id), {
     fallbackError: t("common.error"),
   });
+  if (ok) batch.removeFromSelection(id);
+}
+
+async function confirmBatchDelete() {
+  const ids = batch.selectedItems.value.map((item) => item.id);
+  if (ids.length === 0 || batch.effectiveBusy.value) return;
+  const ok = await confirmDialog({
+    title: t("adminConfirm.batchDeleteMomentsTitle"),
+    description: t("adminConfirm.batchDeleteMomentsDesc", { count: ids.length }),
+    confirmLabel: t("adminMoments.batchDelete"),
+    cancelLabel: t("common.cancel"),
+    tone: "danger",
+  });
+  if (!ok) return;
+
+  batch.busy.value = true;
+  try {
+    const res = await apiClient.batchMoments({ ids, action: "delete" });
+    const removed = new Set(res.affectedIds.length > 0 ? res.affectedIds : ids);
+    items.value = items.value.filter((item) => !removed.has(item.id));
+    batch.clearSelection();
+    toast.success(t("adminMoments.batchDeleted", { count: res.affectedCount }));
+  } catch (err) {
+    toastApiError(err, t("common.error"));
+  } finally {
+    batch.busy.value = false;
+  }
 }
 
 async function confirmRemove(m: MomentDTO) {
@@ -297,8 +330,21 @@ function getMomentLocales(m: MomentDTO): SupportedLocale[] {
 </script>
 
 <template>
-  <RinColumn :gap="6">
-    <RinRow justify="end">
+  <RinColumn :gap="6" :class="{ 'admin-has-batch-bar': batch.hasSelection.value }">
+    <RinRow :gap="3" align="center" justify="between" wrap>
+      <RinRow :gap="2" align="center" wrap>
+        <AdminBatchControls
+          :selecting="batch.selecting.value"
+          :total="items.length"
+          :selected-count="batch.selectedCount.value"
+          :all-selected="batch.allSelected.value"
+          :some-selected="batch.someSelected.value"
+          :disabled="batch.effectiveBusy.value"
+          @enter="batch.enterSelection"
+          @exit="batch.exitSelection"
+          @toggle-all="batch.toggleAll"
+        />
+      </RinRow>
       <RinButton size="sm" @click="openCreateDialog">
         <Plus :size="14" />
         <span>{{ t("adminMoments.newTitle") }}</span>
@@ -399,17 +445,36 @@ function getMomentLocales(m: MomentDTO): SupportedLocale[] {
       :loading-text="t('common.loading')"
       :empty-title="t('adminMoments.empty')"
     >
-      <RinCard v-for="m in items" :key="m.id" variant="elevated" padding="md">
+      <RinCard
+        v-for="m in items"
+        :key="m.id"
+        variant="elevated"
+        padding="md"
+        class="admin-selectable-item"
+        :data-selecting="batch.selecting.value ? 'true' : 'false'"
+        :data-selected="batch.isSelected(m.id) ? 'true' : 'false'"
+        @click="batch.handleItemClick(m.id, $event)"
+      >
         <RinRow :gap="4" align="start" justify="between">
-          <RinColumn :gap="2" style="min-width: 0; flex: 1 1 0%;">
-            <RinRow :gap="2" align="center" wrap class="rin-text" data-size="xs" data-tone="muted">
-              <span>{{ m.authorName }} · {{ m.createdAt.slice(0, 16).replace("T", " ") }}</span>
-              <RinBadge v-for="loc in getMomentLocales(m)" :key="loc" tone="muted">
-                {{ LOCALE_LABELS[loc] }}
-              </RinBadge>
-            </RinRow>
-            <p class="rin-text" data-size="sm" style="white-space: pre-wrap;">{{ m.contentMd }}</p>
-          </RinColumn>
+          <RinRow :gap="3" align="start" style="min-width: 0; flex: 1 1 0%;">
+            <RinCheckbox
+              v-if="batch.selecting.value"
+              class="admin-select-checkbox"
+              :model-value="batch.isSelected(m.id)"
+              :disabled="batch.effectiveBusy.value"
+              :aria-label="t('adminBatch.selectItem', { label: `#${m.id}` })"
+              @select="(checked, ev) => batch.toggleItem(m.id, checked, ev)"
+            />
+            <RinColumn :gap="2" style="min-width: 0; flex: 1 1 0%;">
+              <RinRow :gap="2" align="center" wrap class="rin-text" data-size="xs" data-tone="muted">
+                <span>{{ m.authorName }} · {{ m.createdAt.slice(0, 16).replace("T", " ") }}</span>
+                <RinBadge v-for="loc in getMomentLocales(m)" :key="loc" tone="muted">
+                  {{ LOCALE_LABELS[loc] }}
+                </RinBadge>
+              </RinRow>
+              <p class="rin-text" data-size="sm" style="white-space: pre-wrap;">{{ m.contentMd }}</p>
+            </RinColumn>
+          </RinRow>
           <RinRow :gap="1" align="center" style="flex-shrink: 0;">
             <RinButton size="sm" variant="ghost" :title="t('common.edit')" @click="startEdit(m)">
               <Pencil :size="14" />
@@ -419,5 +484,25 @@ function getMomentLocales(m: MomentDTO): SupportedLocale[] {
         </RinRow>
       </RinCard>
     </AdminListState>
+
+    <AdminBatchBar
+      :open="batch.hasSelection.value"
+      :selected-count="batch.selectedCount.value"
+      :busy="batch.effectiveBusy.value"
+      @clear="batch.clearSelection"
+    >
+      <template #actions>
+        <RinButton
+          type="button"
+          variant="danger"
+          size="sm"
+          :disabled="batch.effectiveBusy.value"
+          @click="void confirmBatchDelete()"
+        >
+          <Trash2 :size="14" />
+          <span>{{ t("adminMoments.batchDelete") }}</span>
+        </RinButton>
+      </template>
+    </AdminBatchBar>
   </RinColumn>
 </template>

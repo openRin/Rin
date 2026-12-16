@@ -1,6 +1,8 @@
 import type {
   AuthMeResponse,
   AuthTokenResponse,
+  BatchTokensInput,
+  BatchTokensResponse,
   CreatePatInput,
   CreatePatResponse,
   CreateUserInput,
@@ -118,6 +120,15 @@ export const authApi = {
     const res = await mutateJson<{ ok: boolean }>("DELETE", `/api/v1/tokens/${id}`);
     patchCache<{ items: PatDTO[] }>("/api/v1/tokens", (prev) => ({
       items: prev.items.filter((t) => t.id !== id),
+    }));
+    return res;
+  },
+
+  async batchTokens(input: BatchTokensInput): Promise<BatchTokensResponse> {
+    const res = await mutateJson<BatchTokensResponse>("POST", "/api/v1/tokens/batch", input);
+    const removed = new Set(res.affectedIds.length > 0 ? res.affectedIds : input.ids);
+    patchCache<{ items: PatDTO[] }>("/api/v1/tokens", (prev) => ({
+      items: prev.items.filter((t) => !removed.has(t.id)),
     }));
     return res;
   },

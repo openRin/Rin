@@ -8,13 +8,11 @@ import type { TranslationKey } from "@openrin/i18n";
 import { RinBadge, RinCard, RinColumn, RinGrid, RinRow } from "@openrin/ui";
 import { computed, onMounted, ref } from "vue";
 import AdminSkeleton from "../components/AdminSkeleton.vue";
-import SiteMirrorBanner from "../components/settings/SiteMirrorBanner.vue";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { isModuleEnabled } from "../lib/modules.ts";
 import { RENDER_VERSION } from "../lib/render-version.ts";
 import { sessionState } from "../lib/session.ts";
-import { useMirrorSync } from "../lib/use-mirror-sync.ts";
 import {
   ANALYTICS_INSIGHTS_PLUGIN_ID,
   AnalyticsInsightsPanel,
@@ -24,7 +22,6 @@ const { t } = useAdminI18n();
 const health = ref<HealthResponse | null>(null);
 const bootstrap = ref<SiteBootstrapResponse | null>(null);
 const overview = ref<AnalyticsOverviewDTO | null>(null);
-const { mirrorStatus, syncingMirror, setInitialMirrorStatus, triggerMirrorSync } = useMirrorSync();
 const loading = ref(true);
 
 const activeThemeName = computed(() => {
@@ -133,17 +130,11 @@ onMounted(async () => {
     bootstrap.value = siteRes;
 
     if (sessionState.user?.role === "admin") {
-      const [overviewRes, mirrorRes] = await Promise.all([
-        isModuleEnabled("analytics")
-          ? apiClient.getAnalyticsOverview().catch(() => null)
-          : Promise.resolve(null),
-        apiClient.getMirrorStatus().catch(() => null),
-      ]);
-      overview.value = overviewRes;
-      setInitialMirrorStatus(mirrorRes);
+      overview.value = isModuleEnabled("analytics")
+        ? await apiClient.getAnalyticsOverview().catch(() => null)
+        : null;
     } else {
       overview.value = null;
-      setInitialMirrorStatus(null);
     }
   } finally {
     loading.value = false;
@@ -155,8 +146,6 @@ onMounted(async () => {
   <AdminSkeleton v-if="loading" variant="dashboard" />
 
   <RinColumn v-else :gap="6">
-    <SiteMirrorBanner :status="mirrorStatus" :syncing="syncingMirror" @sync="triggerMirrorSync" />
-
     <RinGrid v-if="overview && isModuleEnabled('analytics')" :cols="4" :gap="4">
       <RinCard variant="elevated" padding="md">
         <RinColumn :gap="2" justify="center" class="admin-stat-card-body">

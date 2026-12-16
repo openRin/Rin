@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { MirrorStatusDTO } from "@openrin/contracts";
-import { RinBadge, RinButton, RinCard, RinColumn, RinRow, RinSpinner } from "@openrin/ui";
+import { RinBadge, RinButton, RinCode, RinProgress, RinRow } from "@openrin/ui";
 import { computed } from "vue";
 import { useAdminI18n } from "../../lib/i18n.ts";
+import AdminSectionCard from "../AdminSectionCard.vue";
 
 const props = defineProps<{
   status: MirrorStatusDTO | null;
@@ -24,62 +25,51 @@ const percent = computed(() =>
 </script>
 
 <template>
-  <RinCard v-if="props.status?.bound && props.status.initialized" variant="elevated" padding="md">
-    <RinColumn :gap="3">
-      <RinRow align="center" justify="between" :gap="3" wrap>
-        <RinRow align="center" :gap="2" wrap>
-          <h2 class="rin-text" data-size="sm" data-weight="semibold">
-            {{ t("adminSettings.mirrorSection") }}
-          </h2>
-          <RinBadge tone="success">
-            {{
-              t("adminSettings.r2Bound", {
-                name: props.status.bindingName ?? "SITE_BUCKET",
-              })
-            }}
-          </RinBadge>
-          <RinBadge tone="success">
-            {{ t("adminSettings.mirrorSyncedPages", { count: props.status.pageCount }) }}
-          </RinBadge>
-        </RinRow>
-        <RinButton
-          type="button"
-          size="sm"
-          variant="secondary"
-          :disabled="props.syncing"
-          @click="emit('sync')"
-        >
-          {{ props.syncing ? t("adminSettings.mirrorSyncing") : t("adminSettings.mirrorRebuild") }}
-        </RinButton>
-      </RinRow>
-      <p class="rin-text" data-size="xs" data-tone="muted" style="line-height: 1.6;">
-        {{ t("adminSettings.mirrorSectionDesc") }}
-      </p>
-      <RinRow v-if="props.status.siteOrigin" :gap="2" align="center">
-        <code class="admin-migration-code">{{ props.status.siteOrigin }}</code>
-      </RinRow>
-      <RinColumn v-if="props.syncing" :gap="2" class="admin-mirror-progress">
-        <RinRow align="center" :gap="2">
-          <RinSpinner size="sm" />
-          <span class="rin-text" data-size="xs" data-weight="medium">
-            {{
-              total > 0
-                ? t("adminSettings.mirrorProgressRunning", { completed, total, percent })
-                : t("adminSettings.mirrorProgressPreparing")
-            }}
-          </span>
-        </RinRow>
-        <div class="admin-render-progress-track">
-          <div
-            class="admin-render-progress-bar"
-            :data-indeterminate="total === 0 ? 'true' : undefined"
-            :style="total > 0 ? { width: `${percent}%` } : undefined"
-          />
-        </div>
-        <p class="rin-text" data-size="xs" data-tone="muted">
-          {{ t("adminSettings.mirrorBackgroundHint") }}
-        </p>
-      </RinColumn>
-    </RinColumn>
-  </RinCard>
+  <AdminSectionCard
+    v-if="props.status?.bound && props.status.initialized"
+    :title="t('adminSettings.mirrorSection')"
+    :description="t('adminSettings.mirrorSectionDesc')"
+    :gap="3"
+  >
+    <template #badges>
+      <RinBadge tone="success">
+        {{
+          t("adminSettings.r2Bound", {
+            name: props.status.bindingName ?? "SITE_BUCKET",
+          })
+        }}
+      </RinBadge>
+      <RinBadge tone="success">
+        {{ t("adminSettings.mirrorSyncedPages", { count: props.status.pageCount }) }}
+      </RinBadge>
+    </template>
+    <template #actions>
+      <RinButton
+        type="button"
+        size="sm"
+        variant="secondary"
+        :disabled="props.syncing"
+        @click="emit('sync')"
+      >
+        {{ props.syncing ? t("adminSettings.mirrorSyncing") : t("adminSettings.mirrorRebuild") }}
+      </RinButton>
+    </template>
+
+    <RinRow v-if="props.status.siteOrigin" :gap="2" align="center">
+      <RinCode :code="props.status.siteOrigin" variant="chip" />
+    </RinRow>
+
+    <RinProgress
+      v-if="props.syncing"
+      spinning
+      :indeterminate="total === 0"
+      :value="percent"
+      :label="
+        total > 0
+          ? t('adminSettings.mirrorProgressRunning', { completed, total, percent })
+          : t('adminSettings.mirrorProgressPreparing')
+      "
+      :hint="t('adminSettings.mirrorBackgroundHint')"
+    />
+  </AdminSectionCard>
 </template>

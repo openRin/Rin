@@ -119,7 +119,7 @@ function compactExcerpt(raw: string, maxLen = 28): string {
 
 export async function listMediaWithReferenceCounts(
   rawDb: D1Database,
-  options: { uploaderId?: number; limit?: number } = {},
+  options: { uploaderId?: number; limit?: number; offset?: number } = {},
 ): Promise<MediaAssetDTO[]> {
   const { items } = await listMediaWithReferenceCountsAndS3(rawDb, options);
   return items;
@@ -127,9 +127,10 @@ export async function listMediaWithReferenceCounts(
 
 export async function listMediaWithReferenceCountsAndS3(
   rawDb: D1Database,
-  options: { uploaderId?: number; limit?: number } = {},
-): Promise<{ items: MediaAssetDTO[]; s3Cfg: StoredStorageConfig | null }> {
+  options: { uploaderId?: number; limit?: number; offset?: number } = {},
+): Promise<{ items: MediaAssetDTO[]; total: number; s3Cfg: StoredStorageConfig | null }> {
   const limit = options.limit ?? 200;
+  const offset = Math.max(0, options.offset ?? 0);
   const buildMediaStmt = (includeDimensions: boolean) => {
     const cols = includeDimensions
       ? "id, key, url, mime_type, size_bytes, width, height, storage_backend, uploader_id, created_at"
@@ -137,11 +138,19 @@ export async function listMediaWithReferenceCountsAndS3(
     return options.uploaderId !== undefined
       ? rawDb
           .prepare(
-            `SELECT ${cols} FROM media_assets WHERE uploader_id = ? ORDER BY id DESC LIMIT ?`,
+            `SELECT ${cols} FROM media_assets WHERE uploader_id = ? ORDER BY id DESC LIMIT ? OFFSET ?`,
           )
-          .bind(options.uploaderId, limit)
-      : rawDb.prepare(`SELECT ${cols} FROM media_assets ORDER BY id DESC LIMIT ?`).bind(limit);
+          .bind(options.uploaderId, limit, offset)
+      : rawDb
+          .prepare(`SELECT ${cols} FROM media_assets ORDER BY id DESC LIMIT ? OFFSET ?`)
+          .bind(limit, offset);
   };
+  const countMediaStmt =
+    options.uploaderId !== undefined
+      ? rawDb
+          .prepare("SELECT COUNT(*) AS total FROM media_assets WHERE uploader_id = ?")
+          .bind(options.uploaderId)
+      : rawDb.prepare("SELECT COUNT(*) AS total FROM media_assets");
 
   const baseStmts = [
     rawDb.prepare("SELECT id, slug, cover_image FROM entries"),
@@ -158,6 +167,7 @@ export async function listMediaWithReferenceCountsAndS3(
   ];
 
   let mediaRows: RawMediaRow[] = [];
+  let total = 0;
   let entryCovers: RawEntryCoverRow[] = [];
   let entryTranslations: RawEntryTranslationRow[] = [];
   let momentRows: RawMomentRow[] = [];
@@ -170,6 +180,7 @@ export async function listMediaWithReferenceCountsAndS3(
   try {
     const [
       mediaRes,
+      countRes,
       entryCoversRes,
       entryTranslationsRes,
       momentsRes,
@@ -180,12 +191,16 @@ export async function listMediaWithReferenceCountsAndS3(
       variantsRes,
     ] = await rawDb.batch([
       buildMediaStmt(true),
+      countMediaStmt,
       ...baseStmts,
       rawDb.prepare(
         "SELECT id, asset_id, preset, width, height, key, url, mime_type, size_bytes, created_at FROM media_variants ORDER BY width ASC",
       ),
     ]);
     mediaRows = (mediaRes?.results ?? []) as RawMediaRow[];
+    total = Number(
+      (countRes?.results?.[0] as { total?: number } | undefined)?.total ?? mediaRows.length,
+    );
     entryCovers = (entryCoversRes?.results ?? []) as RawEntryCoverRow[];
     entryTranslations = (entryTranslationsRes?.results ?? []) as RawEntryTranslationRow[];
     momentRows = (momentsRes?.results ?? []) as RawMomentRow[];
@@ -201,6 +216,7 @@ export async function listMediaWithReferenceCountsAndS3(
     }
     const [
       mediaRes,
+      countRes,
       entryCoversRes,
       entryTranslationsRes,
       momentsRes,
@@ -208,8 +224,11 @@ export async function listMediaWithReferenceCountsAndS3(
       usersRes,
       settingsRes,
       commentsRes,
-    ] = await rawDb.batch([buildMediaStmt(false), ...baseStmts]);
+    ] = await rawDb.batch([buildMediaStmt(false), countMediaStmt, ...baseStmts]);
     mediaRows = (mediaRes?.results ?? []) as RawMediaRow[];
+    total = Number(
+      (countRes?.results?.[0] as { total?: number } | undefined)?.total ?? mediaRows.length,
+    );
     entryCovers = (entryCoversRes?.results ?? []) as RawEntryCoverRow[];
     entryTranslations = (entryTranslationsRes?.results ?? []) as RawEntryTranslationRow[];
     momentRows = (momentsRes?.results ?? []) as RawMomentRow[];
@@ -370,5 +389,5 @@ export async function listMediaWithReferenceCountsAndS3(
       variants: variantsByAsset.get(row.id) ?? [],
     };
   });
-  return { items, s3Cfg };
+  return { items, total, s3Cfg };
 }

@@ -43,6 +43,7 @@ export const ZH_TW_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "tokens.nameExists": "名稱為「{{name}}」的存取權杖已存在",
   "tokens.createFailed": "建立 API 權杖失敗",
   "tokens.invalidId": "權杖 ID 無效",
+  "tokens.invalidBatchPayload": "批次權杖操作參數無效",
   "tokens.notFound": "權杖不存在",
   "tokens.cannotDeleteOther": "不能刪除其他使用者的權杖",
 
@@ -56,12 +57,14 @@ export const ZH_TW_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "entries.invalidPayload": "文章參數無效",
   "entries.invalidUpdatePayload": "文章更新參數無效",
   "entries.invalidRenderPayload": "算繪內容參數無效",
+  "entries.invalidBatchPayload": "批次文章操作參數無效",
   "entries.missingCreatePermission": "缺少建立文章的權限",
   "entries.slugExists": "Slug「{{slug}}」已存在",
   "entries.createFailed": "建立文章失敗",
   "entries.notOwner": "您不是此文章的作者，無權操作",
 
   "moments.invalidPayload": "動態參數無效",
+  "moments.invalidBatchPayload": "批次動態操作參數無效",
   "moments.missingCreatePermission": "缺少發布動態的權限",
   "moments.createFailed": "建立動態失敗",
   "moments.invalidId": "動態 ID 無效",
@@ -83,6 +86,7 @@ export const ZH_TW_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "friends.applyFailed": "送出友鏈申請失敗",
   "friends.invalidPayload": "友鏈參數無效",
   "friends.invalidUpdatePayload": "友鏈更新參數無效",
+  "friends.invalidBatchPayload": "批次友鏈操作參數無效",
   "friends.createFailed": "建立友鏈失敗",
   "friends.invalidId": "友鏈 ID 無效",
   "friends.notFound": "友鏈不存在",
@@ -95,6 +99,7 @@ export const ZH_TW_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "media.notFound": "媒體資源不存在",
   "media.cannotDeleteOther": "不能刪除其他使用者的媒體資源",
   "media.invalidCompressPayload": "批次產生縮圖請求參數無效",
+  "media.invalidBatchPayload": "批次媒體操作參數無效",
   "media.compressInProgress": "縮圖產生任務正在進行中，請等待完成後再操作",
 
   "settings.invalidCorsOrigin": "無效的 CORS 來源：{{origin}}",

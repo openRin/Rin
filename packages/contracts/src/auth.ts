@@ -69,8 +69,28 @@ export const UpdateProfileSchema = v.object({
   newPassword: v.optional(v.pipe(v.string(), v.minLength(8), v.maxLength(128))),
 });
 
+export const TOKEN_BATCH_ACTIONS = ["delete"] as const;
+export type TokenBatchAction = (typeof TOKEN_BATCH_ACTIONS)[number];
+
+export const BatchTokensSchema = v.object({
+  ids: v.pipe(
+    v.array(v.pipe(v.number(), v.integer(), v.minValue(1))),
+    v.minLength(1),
+    v.maxLength(200),
+  ),
+  action: v.picklist(TOKEN_BATCH_ACTIONS),
+});
+
+export interface BatchTokensResponse {
+  ok: boolean;
+  action: TokenBatchAction;
+  affectedCount: number;
+  affectedIds: number[];
+}
+
 export type SetupInitialAdminInput = v.InferInput<typeof SetupInitialAdminSchema>;
 export type LoginInput = v.InferInput<typeof LoginSchema>;
 export type RefreshTokenInput = v.InferInput<typeof RefreshTokenSchema>;
 export type CreatePatInput = v.InferInput<typeof CreatePatSchema>;
+export type BatchTokensInput = v.InferInput<typeof BatchTokensSchema>;
 export type UpdateProfileInput = v.InferInput<typeof UpdateProfileSchema>;

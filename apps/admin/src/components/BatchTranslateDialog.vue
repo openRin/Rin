@@ -18,7 +18,7 @@ const props = defineProps<{
   open: boolean;
   entries: readonly AdminEntryListItemDTO[];
   entryType: EntryType;
-  scopedEntry?: AdminEntryListItemDTO | null;
+  scopedEntries?: readonly AdminEntryListItemDTO[];
   enabledLocales: readonly SupportedLocale[];
   defaultLocale: SupportedLocale;
   queueBound: boolean;
@@ -50,8 +50,10 @@ watch(
   },
 );
 
+const scopedList = computed(() => props.scopedEntries ?? []);
+
 const preview = computed(() => {
-  const candidates = props.scopedEntry ? [props.scopedEntry] : props.entries;
+  const candidates = scopedList.value.length > 0 ? scopedList.value : props.entries;
   let tasks = 0;
   let entryCount = 0;
   for (const entry of candidates) {
@@ -79,8 +81,8 @@ async function handleSubmit() {
   submitting.value = true;
   try {
     const res = await apiClient.startBatchTranslateEntries({
-      entryIds: props.scopedEntry ? [props.scopedEntry.id] : undefined,
-      type: props.scopedEntry ? undefined : props.entryType,
+      entryIds: scopedList.value.length > 0 ? scopedList.value.map((e) => e.id) : undefined,
+      type: scopedList.value.length > 0 ? undefined : props.entryType,
       targetLocales: selectedLocales.value,
       overwrite: overwrite.value,
       clientDriven: !props.queueBound,
@@ -113,16 +115,20 @@ async function handleSubmit() {
       <RinRow align="center" justify="between" wrap :gap="2">
         <span class="rin-text" data-size="sm" data-tone="muted">
           {{
-            scopedEntry
+            scopedList.length === 1
               ? t("adminEntries.batchTranslateScopeSingle", {
-                  title: scopedEntry.translations[0]?.title || scopedEntry.slug,
+                  title: scopedList[0]?.translations[0]?.title || scopedList[0]?.slug || "",
                 })
-              : t("adminEntries.batchTranslateScopeAll", {
-                  type:
-                    entryType === "page"
-                      ? t("adminEditor.typePage")
-                      : t("adminEditor.typePost"),
-                })
+              : scopedList.length > 1
+                ? t("adminEntries.batchTranslateScopeSelected", {
+                    count: scopedList.length,
+                  })
+                : t("adminEntries.batchTranslateScopeAll", {
+                    type:
+                      entryType === "page"
+                        ? t("adminEditor.typePage")
+                        : t("adminEditor.typePost"),
+                  })
           }}
         </span>
         <RinBadge :tone="queueBound ? 'success' : 'muted'">

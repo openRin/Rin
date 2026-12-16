@@ -135,7 +135,7 @@ async function handleJsonRpcMessage(
           jsonrpc: "2.0",
           id: rpcId,
           result: {
-            content: [{ type: "text", text: JSON.stringify(outcome.data, null, 2) }],
+            content: [{ type: "text", text: JSON.stringify(outcome.data) }],
             ...(outcome.isError ? { isError: true } : {}),
           },
         },

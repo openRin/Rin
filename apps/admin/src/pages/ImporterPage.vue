@@ -2,11 +2,13 @@
 import type { ImportResultDTO, SupportedLocale } from "@openrin/contracts";
 import {
   RinButton,
+  RinCallout,
   RinCard,
   RinCheckbox,
   RinColumn,
   RinFileUpload,
   RinRow,
+  RinSegmented,
   RinSelect,
   RinTextarea,
   toast,
@@ -125,29 +127,15 @@ async function runImport() {
 <template>
   <RinColumn :gap="5">
     <RinRow :gap="3" align="center" justify="between" wrap>
-      <RinRow :gap="2" align="center">
-        <RinButton
-          :variant="activeTab === 'markdown' ? 'primary' : 'secondary'"
-          size="sm"
-          @click="switchTab('markdown')"
-        >
-          {{ t("adminImporter.tabMarkdown") }}
-        </RinButton>
-        <RinButton
-          :variant="activeTab === 'wordpress' ? 'primary' : 'secondary'"
-          size="sm"
-          @click="switchTab('wordpress')"
-        >
-          {{ t("adminImporter.tabWordPress") }}
-        </RinButton>
-        <RinButton
-          :variant="activeTab === 'rin-archive' ? 'primary' : 'secondary'"
-          size="sm"
-          @click="switchTab('rin-archive')"
-        >
-          {{ t("adminImporter.tabRinArchive") }}
-        </RinButton>
-      </RinRow>
+      <RinSegmented
+        :model-value="activeTab"
+        :options="[
+          { value: 'markdown', label: t('adminImporter.tabMarkdown') },
+          { value: 'wordpress', label: t('adminImporter.tabWordPress') },
+          { value: 'rin-archive', label: t('adminImporter.tabRinArchive') },
+        ]"
+        @update:model-value="switchTab($event as 'markdown' | 'wordpress' | 'rin-archive')"
+      />
 
       <RinRow :gap="2" align="center">
         <div style="width: 10rem;">
@@ -226,9 +214,13 @@ async function runImport() {
           </RinRow>
         </RinColumn>
 
-        <RinCard v-if="result" variant="flat" padding="sm">
+        <RinCallout
+          v-if="result"
+          :tone="result.errors.length > 0 ? 'warning' : 'success'"
+          :title="t('adminImporter.completed')"
+          compact
+        >
           <RinColumn :gap="1" class="rin-text" data-size="xs">
-            <span class="rin-text" data-weight="semibold">{{ t("adminImporter.completed") }}</span>
             <span>
               {{
                 t("adminImporter.summaryLine", {
@@ -247,7 +239,7 @@ async function runImport() {
               {{ t("adminImporter.errorsPrefix") }}{{ result.errors.join("; ") }}
             </span>
           </RinColumn>
-        </RinCard>
+        </RinCallout>
 
         <RinRow justify="end">
           <RinButton :disabled="importing" size="sm" @click="runImport">

@@ -1,6 +1,8 @@
 import {
   type BatchMediaCompressResponse,
   BatchMediaCompressSchema,
+  type BatchMediaResponse,
+  BatchMediaSchema,
   type CleanupUnusedMediaResponse,
   type InferOutput,
   isCompressibleImageMime,
@@ -9,7 +11,7 @@ import {
   needsThumbnailGeneration,
 } from "@openrin/contracts";
 import { isAdmin, SETTING_KEYS } from "@openrin/core";
-import { batchStatements, deleteRow, type TableRow } from "@openrin/db";
+import { batchStatements, chunkArray, deleteRow, type TableRow } from "@openrin/db";
 import { resolveImagesBinding, resolveTaskQueue } from "../cf-bindings.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
@@ -23,13 +25,13 @@ import {
   storeMediaVariants,
 } from "../media-compress.ts";
 import { MAX_UPLOAD_BYTES, storeUploadedImage } from "../media-upload.ts";
-import { listMediaWithReferenceCounts, listMediaWithReferenceCountsAndS3 } from "../media-usage.ts";
+import { listMediaWithReferenceCountsAndS3 } from "../media-usage.ts";
 import { requirePermission } from "../middleware/auth.ts";
 import { Router } from "../router.ts";
 import { type BackgroundTaskPayload, enqueueOrRunTaskBatch } from "../runtime.ts";
 import type { StoredStorageConfig } from "../settings-store.ts";
 import { deleteStorageObject } from "../storage.ts";
-import { parseIdParam } from "../utils.ts";
+import { parseIdParam, parseOptionalPagination } from "../utils.ts";
 
 function parsePositiveDim(val: unknown): number | undefined {
   if (typeof val !== "string" && typeof val !== "number") return undefined;
@@ -85,11 +87,13 @@ export function createMediaRoutes() {
 
   app.get("/", async (c) => {
     const user = c.get("user")!;
-    const items = await listMediaWithReferenceCounts(
-      c.get("rawDb"),
-      isAdmin(user.role) ? { limit: 200 } : { uploaderId: user.id, limit: 200 },
-    );
-    return c.json({ items });
+    const pagination = parseOptionalPagination(c, { defaultLimit: 20, maxLimit: 100 });
+    const { items, total } = await listMediaWithReferenceCountsAndS3(c.get("rawDb"), {
+      ...(isAdmin(user.role) ? {} : { uploaderId: user.id }),
+      limit: pagination?.limit ?? 200,
+      offset: pagination?.offset ?? 0,
+    });
+    return c.json({ items, total });
   });
 
   app.post("/cleanup-unused", async (c) => {
@@ -333,6 +337,115 @@ export function createMediaRoutes() {
       return c.json(payload, 202);
     },
   );
+
+  app.post("/batch", validateJson(BatchMediaSchema, "media.invalidBatchPayload"), async (c) => {
+    const user = c.get("user")!;
+    const rawDb = c.get("rawDb");
+    const activeJob = await readBatchMediaCompressJob(rawDb);
+    if (isBatchMediaCompressJobActive(activeJob)) {
+      throw new AppError("CONFLICT", 409, "media.compressInProgress");
+    }
+
+    const input = c.req.valid<InferOutput<typeof BatchMediaSchema>>("json");
+    const uniqueIds = [...new Set(input.ids)];
+    const admin = isAdmin(user.role);
+    const chunks = chunkArray(uniqueIds, 80);
+
+    const assetStmts = chunks.map((chunk) => {
+      const placeholders = chunk.map(() => "?").join(", ");
+      const args = admin ? chunk : [...chunk, user.id];
+      return rawDb
+        .prepare(
+          `SELECT id, key, size_bytes, storage_backend FROM media_assets WHERE id IN (${placeholders})${admin ? "" : " AND uploader_id = ?"}`,
+        )
+        .bind(...args);
+    });
+    const variantStmts = chunks.map((chunk) => {
+      const placeholders = chunk.map(() => "?").join(", ");
+      return rawDb
+        .prepare(`SELECT asset_id, key FROM media_variants WHERE asset_id IN (${placeholders})`)
+        .bind(...chunk);
+    });
+    const s3Stmt = rawDb
+      .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+      .bind(SETTING_KEYS.STORAGE_S3);
+
+    const lookupResults = await rawDb.batch([...assetStmts, ...variantStmts, s3Stmt]);
+    const matchedAssets: Array<{
+      id: number;
+      key: string;
+      size_bytes: number;
+      storage_backend: "r2" | "s3";
+    }> = [];
+    for (let i = 0; i < assetStmts.length; i++) {
+      for (const row of (lookupResults[i]?.results ?? []) as typeof matchedAssets) {
+        matchedAssets.push(row);
+      }
+    }
+
+    if (matchedAssets.length === 0) {
+      return c.json({
+        ok: true,
+        action: input.action,
+        affectedCount: 0,
+        affectedIds: [],
+        freedBytes: 0,
+      } satisfies BatchMediaResponse);
+    }
+
+    const variantsByAsset = new Map<number, string[]>();
+    for (let i = assetStmts.length; i < assetStmts.length + variantStmts.length; i++) {
+      for (const row of (lookupResults[i]?.results ?? []) as Array<{
+        asset_id: number;
+        key: string;
+      }>) {
+        const list = variantsByAsset.get(row.asset_id) ?? [];
+        list.push(row.key);
+        variantsByAsset.set(row.asset_id, list);
+      }
+    }
+
+    let s3Cfg: StoredStorageConfig | null = null;
+    if (matchedAssets.some((asset) => asset.storage_backend === "s3")) {
+      const rawS3 = (
+        lookupResults[lookupResults.length - 1]?.results?.[0] as { value_json?: string } | undefined
+      )?.value_json;
+      if (rawS3) {
+        try {
+          s3Cfg = JSON.parse(rawS3) as StoredStorageConfig | null;
+        } catch {
+          s3Cfg = null;
+        }
+      }
+    }
+
+    for (const asset of matchedAssets) {
+      const keysToDelete = [asset.key, ...(variantsByAsset.get(asset.id) ?? [])];
+      for (const storageKey of keysToDelete) {
+        await deleteStorageObject(c.env, s3Cfg, storageKey, asset.storage_backend);
+      }
+    }
+
+    const matchedIds = matchedAssets.map((asset) => asset.id);
+    await batchStatements(
+      rawDb,
+      chunkArray(matchedIds, 80).map((chunk) => {
+        const placeholders = chunk.map(() => "?").join(", ");
+        return rawDb
+          .prepare(`DELETE FROM media_assets WHERE id IN (${placeholders})`)
+          .bind(...chunk);
+      }),
+    );
+
+    const freedBytes = matchedAssets.reduce((sum, item) => sum + item.size_bytes, 0);
+    return c.json({
+      ok: true,
+      action: input.action,
+      affectedCount: matchedAssets.length,
+      affectedIds: matchedIds,
+      freedBytes,
+    } satisfies BatchMediaResponse);
+  });
 
   app.delete("/:id", async (c) => {
     const user = c.get("user")!;

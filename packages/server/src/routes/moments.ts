@@ -1,4 +1,6 @@
 import {
+  type BatchMomentsResponse,
+  BatchMomentsSchema,
   type InferOutput,
   type MomentDTO,
   type MomentTranslationsMap,
@@ -11,7 +13,14 @@ import {
   parseCacheEpochFromBatchResult,
   prepareCacheEpochBumpStatement,
 } from "@openrin/core";
-import { findOne, prepDelete, prepInsert, prepUpdate, type TableRow } from "@openrin/db";
+import {
+  chunkArray,
+  findOne,
+  prepDelete,
+  prepInsert,
+  prepUpdate,
+  type TableRow,
+} from "@openrin/db";
 import { normalizeLocaleTag } from "@openrin/i18n";
 import { renderMarkdownEdgeFallback, sanitizeRenderedHtml } from "@openrin/markdown/edge";
 import type { ServerEnv } from "../env.ts";
@@ -132,6 +141,55 @@ export function createMomentsRoutes() {
         updatedAt: row.updated_at,
       };
       return c.json({ moment, cacheEpoch }, 201);
+    },
+  );
+
+  app.post(
+    "/batch",
+    requireAuth,
+    validateJson(BatchMomentsSchema, "moments.invalidBatchPayload"),
+    async (c) => {
+      const user = c.get("user")!;
+      const isAny = hasPermission(user.role, "moments:manage:any");
+      const isOwn = hasPermission(user.role, "moments:manage:own", { isOwner: true });
+      if (!isAny && !isOwn) {
+        throw new AppError("FORBIDDEN", 403, "moments.notOwner");
+      }
+
+      const rawDb = c.get("rawDb");
+      const input = c.req.valid<InferOutput<typeof BatchMomentsSchema>>("json");
+      const uniqueIds = [...new Set(input.ids)];
+      const chunks = chunkArray(uniqueIds, 80);
+      const nowIso = new Date().toISOString();
+      const epochStmt = prepareCacheEpochBumpStatement(rawDb, nowIso);
+      const ownerClause = isAny ? "" : " AND author_id = ?";
+
+      const deleteStmts = chunks.map((chunk) => {
+        const placeholders = chunk.map(() => "?").join(", ");
+        const args = isAny ? chunk : [...chunk, user.id];
+        return rawDb
+          .prepare(`DELETE FROM moments WHERE id IN (${placeholders})${ownerClause} RETURNING id`)
+          .bind(...args);
+      });
+
+      const batchResults = await rawDb.batch([...deleteStmts, epochStmt]);
+      const affectedIds: number[] = [];
+      for (let i = 0; i < deleteStmts.length; i++) {
+        for (const row of (batchResults[i]?.results ?? []) as Array<{ id?: number }>) {
+          if (typeof row.id === "number") affectedIds.push(row.id);
+        }
+      }
+      const cacheEpoch = parseCacheEpochFromBatchResult(
+        batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }> | undefined,
+      );
+
+      return c.json({
+        ok: true,
+        action: input.action,
+        affectedCount: affectedIds.length,
+        affectedIds,
+        cacheEpoch,
+      } satisfies BatchMomentsResponse);
     },
   );
 

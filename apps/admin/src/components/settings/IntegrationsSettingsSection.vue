@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { DEFAULT_WORKERS_AI_MODEL, type MirrorStatusDTO } from "@openrin/contracts";
-import { RinBadge, RinCard, RinCheckbox, RinColumn, RinGrid, RinInput, RinRow } from "@openrin/ui";
+import { RinBadge, RinCheckbox, RinColumn, RinGrid, RinInput, RinRow } from "@openrin/ui";
 import { ref, watch } from "vue";
 import { useAdminI18n } from "../../lib/i18n.ts";
+import AdminSectionCard from "../AdminSectionCard.vue";
 import SiteMirrorCard from "./SiteMirrorCard.vue";
 import type { SettingsFormState } from "./settings-form.ts";
 
@@ -36,220 +37,191 @@ watch(
     @sync="emit('syncMirror')"
   />
 
-  <RinCard variant="elevated" padding="md">
-    <RinColumn :gap="4">
-      <RinRow align="center" justify="between" wrap>
-        <h2 class="rin-text" data-size="sm" data-weight="semibold">
-          {{ props.form.r2Bound ? t("adminSettings.r2Section") : t("adminSettings.s3Section") }}
-        </h2>
-        <RinRow :gap="2">
-          <RinBadge :tone="props.form.r2Bound ? 'success' : 'muted'">
-            {{
-              props.form.r2Bound
-                ? t("adminSettings.r2Bound", { name: props.form.r2BindingName ?? "R2" })
-                : t("adminSettings.r2NotBound")
-            }}
-          </RinBadge>
-          <RinBadge v-if="!props.form.r2Bound && props.form.hasS3Secret" tone="success">
-            {{ t("adminSettings.secretSet") }}
-          </RinBadge>
-        </RinRow>
-      </RinRow>
-      <p class="rin-text" data-size="xs" data-tone="muted" style="line-height: 1.6;">
-        {{ props.form.r2Bound ? t("adminSettings.r2BoundHint") : t("adminSettings.r2Hint") }}
-      </p>
-      <RinInput
-        v-if="props.form.r2Bound"
-        id="s3-host"
-        v-model="props.form.s3AccessHost"
-        :label="t('adminSettings.s3AccessHost')"
-        placeholder="https://media.example.com"
-      />
-      <template v-else>
-        <RinGrid :cols="2" :gap="3">
-          <RinInput id="s3-ep" v-model="props.form.s3Endpoint" :label="t('adminSettings.s3Endpoint')" />
-          <RinInput
-            id="s3-host"
-            v-model="props.form.s3AccessHost"
-            :label="t('adminSettings.s3AccessHost')"
-          />
-          <RinInput id="s3-bucket" v-model="props.form.s3Bucket" :label="t('adminSettings.s3Bucket')" />
-          <RinInput id="s3-region" v-model="props.form.s3Region" :label="t('adminSettings.s3Region')" />
-          <RinInput
-            id="s3-ak"
-            v-model="props.form.s3AccessKeyId"
-            :label="t('adminSettings.s3AccessKeyId')"
-          />
-          <RinInput
-            id="s3-sk"
-            v-model="props.form.s3SecretKey"
-            type="password"
-            :label="t('adminSettings.s3SecretKey')"
-          />
-          <RinInput
-            id="s3-folder"
-            v-model="props.form.s3Folder"
-            :label="t('adminSettings.s3Folder')"
-            placeholder="uploads"
-          />
-        </RinGrid>
-        <RinCheckbox
-          id="s3-path-style"
-          v-model="props.form.s3ForcePathStyle"
-          :label="t('adminSettings.s3ForcePathStyle')"
-        />
-      </template>
-    </RinColumn>
-  </RinCard>
-
-  <RinCard variant="elevated" padding="md">
-    <RinColumn :gap="4">
-      <RinRow align="center" justify="between" wrap>
-        <h2 class="rin-text" data-size="sm" data-weight="semibold">
-          {{ t("adminSettings.aiSection") }}
-        </h2>
-        <RinRow :gap="2">
-          <RinBadge :tone="props.form.workersAiBound ? 'success' : 'muted'">
-            {{
-              props.form.workersAiBound
-                ? t("adminSettings.workersAiBound", { name: props.form.workersAiBindingName ?? "AI" })
-                : t("adminSettings.workersAiNotBound")
-            }}
-          </RinBadge>
-          <RinBadge v-if="props.form.hasAiKey" tone="success">
-            {{ t("adminSettings.secretSet") }}
-          </RinBadge>
-        </RinRow>
-      </RinRow>
-      <p class="rin-text" data-size="xs" data-tone="muted" style="line-height: 1.6;">
-        {{ props.form.workersAiBound ? t("adminSettings.workersAiBoundHint") : t("adminSettings.workersAiHint") }}
-      </p>
-      <template v-if="props.form.workersAiBound">
-        <RinColumn :gap="1">
-          <RinInput
-            id="workers-ai-model"
-            v-model="props.form.workersAiModel"
-            :label="t('adminSettings.workersAiModel')"
-            :placeholder="DEFAULT_WORKERS_AI_MODEL"
-          />
-          <p class="rin-text" data-size="xs" data-tone="muted" style="line-height: 1.5;">
-            {{ t("adminSettings.workersAiModelHint") }}
-          </p>
-        </RinColumn>
-        <RinCheckbox
-          id="ai-use-external"
-          v-model="useExternalAi"
-          :label="t('adminSettings.aiUseExternalOverride')"
-        />
-      </template>
-      <RinGrid v-if="!props.form.workersAiBound || useExternalAi" :cols="3" :gap="3">
-        <RinInput id="ai-url" v-model="props.form.aiApiUrl" :label="t('adminSettings.aiApiUrl')" />
-        <RinInput id="ai-model" v-model="props.form.aiModel" :label="t('adminSettings.aiModel')" />
-        <RinInput
-          id="ai-key"
-          v-model="props.form.aiApiKey"
-          type="password"
-          :label="t('adminSettings.aiApiKey')"
-        />
-      </RinGrid>
-    </RinColumn>
-  </RinCard>
-
-  <RinCard variant="elevated" padding="md">
-    <RinColumn :gap="4">
-      <RinRow align="center" justify="between" wrap>
-        <h2 class="rin-text" data-size="sm" data-weight="semibold">
-          {{ t("adminSettings.webhookSection") }}
-        </h2>
-        <RinBadge v-if="props.form.hasWebhookSecret" tone="success">
-          {{ t("adminSettings.secretSet") }}
-        </RinBadge>
-      </RinRow>
+  <AdminSectionCard
+    :title="props.form.r2Bound ? t('adminSettings.r2Section') : t('adminSettings.s3Section')"
+    :description="props.form.r2Bound ? t('adminSettings.r2BoundHint') : t('adminSettings.r2Hint')"
+  >
+    <template #badges>
+      <RinBadge :tone="props.form.r2Bound ? 'success' : 'muted'">
+        {{
+          props.form.r2Bound
+            ? t("adminSettings.r2Bound", { name: props.form.r2BindingName ?? "R2" })
+            : t("adminSettings.r2NotBound")
+        }}
+      </RinBadge>
+      <RinBadge v-if="!props.form.r2Bound && props.form.hasS3Secret" tone="success">
+        {{ t("adminSettings.secretSet") }}
+      </RinBadge>
+    </template>
+    <RinInput
+      v-if="props.form.r2Bound"
+      id="s3-host"
+      v-model="props.form.s3AccessHost"
+      :label="t('adminSettings.s3AccessHost')"
+      placeholder="https://media.example.com"
+    />
+    <template v-else>
       <RinGrid :cols="2" :gap="3">
-        <RinInput id="wh-url" v-model="props.form.webhookUrl" :label="t('adminSettings.webhookUrl')" />
+        <RinInput id="s3-ep" v-model="props.form.s3Endpoint" :label="t('adminSettings.s3Endpoint')" />
         <RinInput
-          id="wh-sec"
-          v-model="props.form.webhookSecret"
+          id="s3-host"
+          v-model="props.form.s3AccessHost"
+          :label="t('adminSettings.s3AccessHost')"
+        />
+        <RinInput id="s3-bucket" v-model="props.form.s3Bucket" :label="t('adminSettings.s3Bucket')" />
+        <RinInput id="s3-region" v-model="props.form.s3Region" :label="t('adminSettings.s3Region')" />
+        <RinInput
+          id="s3-ak"
+          v-model="props.form.s3AccessKeyId"
+          :label="t('adminSettings.s3AccessKeyId')"
+        />
+        <RinInput
+          id="s3-sk"
+          v-model="props.form.s3SecretKey"
           type="password"
-          :label="t('adminSettings.webhookSecret')"
+          :label="t('adminSettings.s3SecretKey')"
+        />
+        <RinInput
+          id="s3-folder"
+          v-model="props.form.s3Folder"
+          :label="t('adminSettings.s3Folder')"
+          placeholder="uploads"
         />
       </RinGrid>
-    </RinColumn>
-  </RinCard>
-
-  <RinCard variant="elevated" padding="md">
-    <RinColumn :gap="4">
-      <RinRow align="center" justify="between" wrap>
-        <h2 class="rin-text" data-size="sm" data-weight="semibold">
-          {{ t("adminSettings.moderationSection") }}
-        </h2>
-        <RinBadge v-if="props.form.hasTurnstileSecret" tone="success">
-          {{ t("adminSettings.secretSet") }}
-        </RinBadge>
-      </RinRow>
-      <RinRow :gap="6" wrap>
-        <RinCheckbox
-          id="s-comments-approval"
-          v-model="props.form.commentsRequireApproval"
-          :label="t('adminSettings.commentsRequireApproval')"
-        />
-        <RinCheckbox
-          id="s-friends-auto"
-          v-model="props.form.friendsAutoAccept"
-          :label="t('adminSettings.friendsAutoAccept')"
-        />
-      </RinRow>
-      <RinColumn :gap="3" style="padding-top: 0.75rem; border-top: 1px solid var(--rin-border);">
-        <RinCheckbox
-          id="s-turnstile-enabled"
-          v-model="props.form.turnstileEnabled"
-          :label="t('adminSettings.turnstileEnabled')"
-        />
-        <RinGrid v-if="props.form.turnstileEnabled" :cols="2" :gap="3">
-          <RinInput
-            id="ts-site"
-            v-model="props.form.turnstileSiteKey"
-            :label="t('adminSettings.turnstileSiteKey')"
-          />
-          <RinInput
-            id="ts-sec"
-            v-model="props.form.turnstileSecretKey"
-            type="password"
-            :label="t('adminSettings.turnstileSecretKey')"
-          />
-        </RinGrid>
-      </RinColumn>
-    </RinColumn>
-  </RinCard>
-
-  <RinCard variant="elevated" padding="md">
-    <RinColumn :gap="4">
-      <RinRow align="center" justify="between" wrap>
-        <h2 class="rin-text" data-size="sm" data-weight="semibold">
-          {{ t("adminSettings.oauthSection") }}
-        </h2>
-        <RinBadge v-if="props.form.hasGithubSecret" tone="success">
-          {{ t("adminSettings.secretSet") }}
-        </RinBadge>
-      </RinRow>
       <RinCheckbox
-        id="s-gh-enabled"
-        v-model="props.form.githubEnabled"
-        :label="t('adminSettings.githubOAuth')"
+        id="s3-path-style"
+        v-model="props.form.s3ForcePathStyle"
+        :label="t('adminSettings.s3ForcePathStyle')"
       />
-      <RinGrid v-if="props.form.githubEnabled" :cols="2" :gap="3">
+    </template>
+  </AdminSectionCard>
+
+  <AdminSectionCard
+    :title="t('adminSettings.aiSection')"
+    :description="props.form.workersAiBound ? t('adminSettings.workersAiBoundHint') : t('adminSettings.workersAiHint')"
+  >
+    <template #badges>
+      <RinBadge :tone="props.form.workersAiBound ? 'success' : 'muted'">
+        {{
+          props.form.workersAiBound
+            ? t("adminSettings.workersAiBound", { name: props.form.workersAiBindingName ?? "AI" })
+            : t("adminSettings.workersAiNotBound")
+        }}
+      </RinBadge>
+      <RinBadge v-if="props.form.hasAiKey" tone="success">
+        {{ t("adminSettings.secretSet") }}
+      </RinBadge>
+    </template>
+    <template v-if="props.form.workersAiBound">
+      <RinColumn :gap="1">
         <RinInput
-          id="gh-id"
-          v-model="props.form.githubClientId"
-          :label="t('adminSettings.githubClientId')"
+          id="workers-ai-model"
+          v-model="props.form.workersAiModel"
+          :label="t('adminSettings.workersAiModel')"
+          :placeholder="DEFAULT_WORKERS_AI_MODEL"
+        />
+        <p class="rin-text" data-size="xs" data-tone="muted" style="line-height: 1.5;">
+          {{ t("adminSettings.workersAiModelHint") }}
+        </p>
+      </RinColumn>
+      <RinCheckbox
+        id="ai-use-external"
+        v-model="useExternalAi"
+        :label="t('adminSettings.aiUseExternalOverride')"
+      />
+    </template>
+    <RinGrid v-if="!props.form.workersAiBound || useExternalAi" :cols="3" :gap="3">
+      <RinInput id="ai-url" v-model="props.form.aiApiUrl" :label="t('adminSettings.aiApiUrl')" />
+      <RinInput id="ai-model" v-model="props.form.aiModel" :label="t('adminSettings.aiModel')" />
+      <RinInput
+        id="ai-key"
+        v-model="props.form.aiApiKey"
+        type="password"
+        :label="t('adminSettings.aiApiKey')"
+      />
+    </RinGrid>
+  </AdminSectionCard>
+
+  <AdminSectionCard :title="t('adminSettings.webhookSection')">
+    <template #badges>
+      <RinBadge v-if="props.form.hasWebhookSecret" tone="success">
+        {{ t("adminSettings.secretSet") }}
+      </RinBadge>
+    </template>
+    <RinGrid :cols="2" :gap="3">
+      <RinInput id="wh-url" v-model="props.form.webhookUrl" :label="t('adminSettings.webhookUrl')" />
+      <RinInput
+        id="wh-sec"
+        v-model="props.form.webhookSecret"
+        type="password"
+        :label="t('adminSettings.webhookSecret')"
+      />
+    </RinGrid>
+  </AdminSectionCard>
+
+  <AdminSectionCard :title="t('adminSettings.moderationSection')">
+    <template #badges>
+      <RinBadge v-if="props.form.hasTurnstileSecret" tone="success">
+        {{ t("adminSettings.secretSet") }}
+      </RinBadge>
+    </template>
+    <RinRow :gap="6" wrap>
+      <RinCheckbox
+        id="s-comments-approval"
+        v-model="props.form.commentsRequireApproval"
+        :label="t('adminSettings.commentsRequireApproval')"
+      />
+      <RinCheckbox
+        id="s-friends-auto"
+        v-model="props.form.friendsAutoAccept"
+        :label="t('adminSettings.friendsAutoAccept')"
+      />
+    </RinRow>
+    <RinColumn :gap="3" style="padding-top: 0.75rem; border-top: 1px solid var(--rin-border);">
+      <RinCheckbox
+        id="s-turnstile-enabled"
+        v-model="props.form.turnstileEnabled"
+        :label="t('adminSettings.turnstileEnabled')"
+      />
+      <RinGrid v-if="props.form.turnstileEnabled" :cols="2" :gap="3">
+        <RinInput
+          id="ts-site"
+          v-model="props.form.turnstileSiteKey"
+          :label="t('adminSettings.turnstileSiteKey')"
         />
         <RinInput
-          id="gh-sec"
-          v-model="props.form.githubClientSecret"
+          id="ts-sec"
+          v-model="props.form.turnstileSecretKey"
           type="password"
-          :label="t('adminSettings.githubClientSecret')"
+          :label="t('adminSettings.turnstileSecretKey')"
         />
       </RinGrid>
     </RinColumn>
-  </RinCard>
+  </AdminSectionCard>
+
+  <AdminSectionCard :title="t('adminSettings.oauthSection')">
+    <template #badges>
+      <RinBadge v-if="props.form.hasGithubSecret" tone="success">
+        {{ t("adminSettings.secretSet") }}
+      </RinBadge>
+    </template>
+    <RinCheckbox
+      id="s-gh-enabled"
+      v-model="props.form.githubEnabled"
+      :label="t('adminSettings.githubOAuth')"
+    />
+    <RinGrid v-if="props.form.githubEnabled" :cols="2" :gap="3">
+      <RinInput
+        id="gh-id"
+        v-model="props.form.githubClientId"
+        :label="t('adminSettings.githubClientId')"
+      />
+      <RinInput
+        id="gh-sec"
+        v-model="props.form.githubClientSecret"
+        type="password"
+        :label="t('adminSettings.githubClientSecret')"
+      />
+    </RinGrid>
+  </AdminSectionCard>
 </template>

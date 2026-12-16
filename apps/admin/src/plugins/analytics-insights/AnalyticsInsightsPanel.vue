@@ -6,7 +6,15 @@ import type {
   AnalyticsSeriesDTO,
   AnalyticsTimeseriesResponseDTO,
 } from "@openrin/contracts";
-import { RinButton, RinColumn, RinGrid, RinPopover, RinRow, toast } from "@openrin/ui";
+import {
+  RinButton,
+  RinColumn,
+  RinGrid,
+  RinPopover,
+  RinRow,
+  RinSegmented,
+  toast,
+} from "@openrin/ui";
 import { Database, RefreshCw } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import AdminSkeleton from "../../components/AdminSkeleton.vue";
@@ -240,20 +248,11 @@ onMounted(() => {
       :window="resolvedWindow"
     />
 
-    <div class="rin-insights-segmented" role="tablist">
-      <button
-        v-for="opt in groupOptions"
-        :key="opt.value"
-        type="button"
-        role="tab"
-        class="rin-insights-seg-btn"
-        :data-active="groupBy === opt.value"
-        :aria-selected="groupBy === opt.value"
-        @click="groupBy = opt.value"
-      >
-        {{ opt.label }}
-      </button>
-    </div>
+    <RinSegmented
+      :model-value="groupBy"
+      :options="groupOptions"
+      @update:model-value="groupBy = $event as AnalyticsGroupBy"
+    />
 
     <AdminSkeleton
       v-if="loading && !data"

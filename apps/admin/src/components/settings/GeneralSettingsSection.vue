@@ -19,6 +19,7 @@ import { computed } from "vue";
 import { useAvatarUpload } from "../../lib/avatar-upload.ts";
 import { useAdminI18n } from "../../lib/i18n.ts";
 import { sessionState } from "../../lib/session.ts";
+import AdminSectionCard from "../AdminSectionCard.vue";
 import type { SettingsFormState } from "./settings-form.ts";
 
 const props = defineProps<{
@@ -64,12 +65,8 @@ function toggleLocale(loc: SupportedLocale) {
 </script>
 
 <template>
-  <RinCard variant="elevated" padding="md">
-    <RinColumn :gap="4">
-      <h2 class="rin-text" data-size="sm" data-weight="semibold">
-        {{ t("adminSettings.generalSection") }}
-      </h2>
-      <RinInput id="s-name" v-model="props.form.siteName" :label="t('adminSettings.siteName')" required />
+  <AdminSectionCard :title="t('adminSettings.generalSection')">
+    <RinInput id="s-name" v-model="props.form.siteName" :label="t('adminSettings.siteName')" required />
       <RinGrid :cols="2" :gap="4">
         <RinImageUpload
           v-model="props.form.siteAvatar"
@@ -141,14 +138,9 @@ function toggleLocale(loc: SupportedLocale) {
           />
         </RinCard>
       </RinColumn>
-    </RinColumn>
-  </RinCard>
+  </AdminSectionCard>
 
-  <RinCard variant="elevated" padding="md">
-    <RinColumn :gap="4">
-      <h2 class="rin-text" data-size="sm" data-weight="semibold">
-        {{ t("adminSettings.i18nSection") }}
-      </h2>
+  <AdminSectionCard :title="t('adminSettings.i18nSection')">
       <RinGrid :cols="2" :gap="4">
         <RinSelect
           id="s-def-loc"
@@ -192,14 +184,9 @@ function toggleLocale(loc: SupportedLocale) {
         v-model="props.form.showUntranslatedInList"
         :label="t('adminSettings.showUntranslated')"
       />
-    </RinColumn>
-  </RinCard>
+  </AdminSectionCard>
 
-  <RinCard variant="elevated" padding="md">
-    <RinColumn :gap="4">
-      <h2 class="rin-text" data-size="sm" data-weight="semibold">
-        {{ t("adminSettings.corsSection") }}
-      </h2>
+  <AdminSectionCard :title="t('adminSettings.corsSection')">
       <RinTextarea
         id="s-cors"
         v-model="props.form.corsOriginsText"
@@ -208,6 +195,5 @@ function toggleLocale(loc: SupportedLocale) {
         :placeholder="t('adminSettings.corsPlaceholder')"
         class="admin-mono-textarea"
       />
-    </RinColumn>
-  </RinCard>
+  </AdminSectionCard>
 </template>

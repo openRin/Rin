@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { FriendDTO, FriendStatus } from "@openrin/contracts";
+import type { FriendBatchAction, FriendDTO, FriendStatus } from "@openrin/contracts";
 import { renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
 import {
   confirmDialog,
@@ -7,6 +7,7 @@ import {
   RinBadge,
   RinButton,
   RinCard,
+  RinCheckbox,
   RinColumn,
   RinDialog,
   RinDropdownMenu,
@@ -21,7 +22,10 @@ import {
 import { Activity, Check, ExternalLink, FileText, Plus, Trash2, X } from "lucide-vue-next";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
+import AdminBatchBar from "../components/AdminBatchBar.vue";
+import AdminBatchControls from "../components/AdminBatchControls.vue";
 import AdminListState from "../components/AdminListState.vue";
+import { useBatchSelection } from "../composables/useBatchSelection.ts";
 import { useCachedList } from "../composables/useCachedList.ts";
 import { apiClient } from "../lib/api-client.ts";
 import { useAvatarUpload } from "../lib/avatar-upload.ts";
@@ -107,6 +111,14 @@ if (cachedSettings) {
   noticeMd.value = cachedSettings.friends.noticeMd ?? "";
 }
 
+const batch = useBatchSelection(items, { isBusy: () => checking.value });
+const canBatchApprove = computed(() =>
+  batch.selectedItems.value.some((item) => item.status !== "approved"),
+);
+const canBatchReject = computed(() =>
+  batch.selectedItems.value.some((item) => item.status !== "rejected"),
+);
+
 onMounted(() => load());
 
 async function create() {
@@ -170,9 +182,61 @@ async function setStatus(id: number, status: FriendStatus) {
 }
 
 async function remove(id: number) {
-  await optimisticRemove(id, () => apiClient.deleteFriend(id), {
+  const ok = await optimisticRemove(id, () => apiClient.deleteFriend(id), {
     fallbackError: t("common.error"),
   });
+  if (ok) batch.removeFromSelection(id);
+}
+
+async function runBatchFriends(action: FriendBatchAction) {
+  const ids = batch.selectedItems.value.map((item) => item.id);
+  if (ids.length === 0 || batch.effectiveBusy.value) return;
+  batch.busy.value = true;
+  try {
+    const res = await apiClient.batchFriends({ ids, action });
+    const affected = new Set(res.affectedIds.length > 0 ? res.affectedIds : ids);
+    if (action === "delete") {
+      items.value = items.value.filter((item) => !affected.has(item.id));
+      toast.success(t("adminFriends.batchDeleted", { count: res.affectedCount }));
+    } else {
+      const nextStatus: FriendStatus = action === "approve" ? "approved" : "rejected";
+      items.value = items.value.map((item) =>
+        affected.has(item.id) ? { ...item, status: nextStatus } : item,
+      );
+      toast.success(
+        t(action === "approve" ? "adminFriends.batchApproved" : "adminFriends.batchRejected", {
+          count: res.affectedCount,
+        }),
+      );
+    }
+    batch.clearSelection();
+  } catch (err) {
+    toastApiError(err, t("common.error"));
+  } finally {
+    batch.busy.value = false;
+  }
+}
+
+async function confirmBatchReject() {
+  const ok = await confirmDialog({
+    title: t("adminConfirm.batchRejectFriendsTitle"),
+    description: t("adminConfirm.batchRejectFriendsDesc", { count: batch.selectedCount.value }),
+    confirmLabel: t("adminFriends.batchReject"),
+    cancelLabel: t("common.cancel"),
+    tone: "danger",
+  });
+  if (ok) await runBatchFriends("reject");
+}
+
+async function confirmBatchDelete() {
+  const ok = await confirmDialog({
+    title: t("adminConfirm.batchDeleteFriendsTitle"),
+    description: t("adminConfirm.batchDeleteFriendsDesc", { count: batch.selectedCount.value }),
+    confirmLabel: t("adminFriends.batchDelete"),
+    cancelLabel: t("common.cancel"),
+    tone: "danger",
+  });
+  if (ok) await runBatchFriends("delete");
 }
 
 async function confirmReject(f: FriendDTO) {
@@ -247,20 +311,35 @@ async function checkAllHealth() {
 </script>
 
 <template>
-  <RinColumn :gap="6">
-    <RinRow :gap="3" align="center" justify="end" wrap>
-      <RinButton variant="secondary" size="sm" @click="noticeDialogOpen = true">
-        <FileText :size="14" />
-        <span>{{ t("adminFriends.noticeButton") }}</span>
-      </RinButton>
-      <RinButton variant="secondary" size="sm" :disabled="checking" @click="checkAllHealth">
-        <Activity :size="14" />
-        <span>{{ checking ? t("adminFriends.checking") : t("adminFriends.checkHealth") }}</span>
-      </RinButton>
-      <RinButton size="sm" @click="dialogOpen = true">
-        <Plus :size="14" />
-        <span>{{ t("adminFriends.addButton") }}</span>
-      </RinButton>
+  <RinColumn :gap="6" :class="{ 'admin-has-batch-bar': batch.hasSelection.value }">
+    <RinRow :gap="3" align="center" justify="between" wrap>
+      <RinRow :gap="2" align="center" wrap>
+        <AdminBatchControls
+          :selecting="batch.selecting.value"
+          :total="items.length"
+          :selected-count="batch.selectedCount.value"
+          :all-selected="batch.allSelected.value"
+          :some-selected="batch.someSelected.value"
+          :disabled="batch.effectiveBusy.value"
+          @enter="batch.enterSelection"
+          @exit="batch.exitSelection"
+          @toggle-all="batch.toggleAll"
+        />
+      </RinRow>
+      <RinRow :gap="2" align="center" wrap>
+        <RinButton variant="secondary" size="sm" @click="noticeDialogOpen = true">
+          <FileText :size="14" />
+          <span>{{ t("adminFriends.noticeButton") }}</span>
+        </RinButton>
+        <RinButton variant="secondary" size="sm" :disabled="checking" @click="checkAllHealth">
+          <Activity :size="14" />
+          <span>{{ checking ? t("adminFriends.checking") : t("adminFriends.checkHealth") }}</span>
+        </RinButton>
+        <RinButton size="sm" @click="dialogOpen = true">
+          <Plus :size="14" />
+          <span>{{ t("adminFriends.addButton") }}</span>
+        </RinButton>
+      </RinRow>
     </RinRow>
 
     <RinDialog v-model:open="noticeDialogOpen" :title="t('adminFriends.noticeTitle')" size="lg">
@@ -336,9 +415,21 @@ async function checkAllHealth() {
         :key="f.id"
         variant="elevated"
         padding="md"
+        class="admin-selectable-item"
         :class="{ 'admin-card-highlighted': highlightedId === f.id }"
+        :data-selecting="batch.selecting.value ? 'true' : 'false'"
+        :data-selected="batch.isSelected(f.id) ? 'true' : 'false'"
+        @click="batch.handleItemClick(f.id, $event)"
       >
         <RinRow :gap="3" align="start">
+          <RinCheckbox
+            v-if="batch.selecting.value"
+            class="admin-select-checkbox"
+            :model-value="batch.isSelected(f.id)"
+            :disabled="batch.effectiveBusy.value"
+            :aria-label="t('adminBatch.selectItem', { label: f.name })"
+            @select="(checked, ev) => batch.toggleItem(f.id, checked, ev)"
+          />
           <span class="rin-avatar" data-size="lg">
             <RinImage :src="f.avatarUrl" :alt="f.name" size="xs" />
           </span>
@@ -365,5 +456,47 @@ async function checkAllHealth() {
         </RinRow>
       </RinCard>
     </AdminListState>
+
+    <AdminBatchBar
+      :open="batch.hasSelection.value"
+      :selected-count="batch.selectedCount.value"
+      :busy="batch.effectiveBusy.value"
+      @clear="batch.clearSelection"
+    >
+      <template #actions>
+        <RinButton
+          v-if="canBatchApprove"
+          type="button"
+          variant="secondary"
+          size="sm"
+          :disabled="batch.effectiveBusy.value"
+          @click="void runBatchFriends('approve')"
+        >
+          <Check :size="14" />
+          <span>{{ t("adminFriends.batchApprove") }}</span>
+        </RinButton>
+        <RinButton
+          v-if="canBatchReject"
+          type="button"
+          variant="secondary"
+          size="sm"
+          :disabled="batch.effectiveBusy.value"
+          @click="void confirmBatchReject()"
+        >
+          <X :size="14" />
+          <span>{{ t("adminFriends.batchReject") }}</span>
+        </RinButton>
+        <RinButton
+          type="button"
+          variant="danger"
+          size="sm"
+          :disabled="batch.effectiveBusy.value"
+          @click="void confirmBatchDelete()"
+        >
+          <Trash2 :size="14" />
+          <span>{{ t("adminFriends.batchDelete") }}</span>
+        </RinButton>
+      </template>
+    </AdminBatchBar>
   </RinColumn>
 </template>

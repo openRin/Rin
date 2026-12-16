@@ -4,6 +4,7 @@ import {
   confirmDialog,
   RinBadge,
   RinButton,
+  RinCallout,
   RinCard,
   RinColumn,
   RinDropdownMenu,
@@ -450,7 +451,7 @@ const runStatusMeta = computed(() => {
           </template>
         </RinEmptyState>
 
-        <div v-if="status.lastDeploy && runStatusMeta" class="admin-plugin-deploy-bar">
+        <RinCallout v-if="status.lastDeploy && runStatusMeta" tone="neutral" compact>
           <RinRow :gap="3" align="center" justify="between" wrap>
             <RinRow :gap="2" align="center" wrap>
               <RinBadge :tone="runStatusMeta.tone">{{ runStatusMeta.label }}</RinBadge>
@@ -482,7 +483,7 @@ const runStatusMeta = computed(() => {
               </RinButton>
             </RinRow>
           </RinRow>
-        </div>
+        </RinCallout>
         <span v-else-if="!status.installation" class="rin-text" data-size="xs" data-tone="muted">
           {{ t("adminPlugins.needInstallHint") }}
         </span>

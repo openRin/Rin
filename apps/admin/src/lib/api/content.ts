@@ -7,9 +7,17 @@ import type {
   AiTranslateResponse,
   BatchCommentsInput,
   BatchCommentsResponse,
+  BatchEntriesInput,
+  BatchEntriesResponse,
+  BatchFriendsInput,
+  BatchFriendsResponse,
   BatchMediaCompressInput,
   BatchMediaCompressResponse,
   BatchMediaCompressStatusResponse,
+  BatchMediaInput,
+  BatchMediaResponse,
+  BatchMomentsInput,
+  BatchMomentsResponse,
   BatchTranslateEntriesInput,
   BatchTranslateEntriesResponse,
   BatchTranslateJobStatus,
@@ -78,6 +86,45 @@ export const contentApi = {
     patchCacheByPrefix<{ items: AdminEntryListItemDTO[] }>("/api/v1/admin/entries", (prev) => ({
       items: prev.items.filter((item) => item.id !== id),
     }));
+    return res;
+  },
+
+  async batchEntries(input: BatchEntriesInput): Promise<BatchEntriesResponse> {
+    const res = await mutateJson<BatchEntriesResponse>(
+      "POST",
+      "/api/v1/admin/entries/batch",
+      input,
+      ["/api/v1/admin/analytics/overview", "/api/v1/admin/media"],
+    );
+    const affected = new Set(res.affectedIds.length > 0 ? res.affectedIds : input.ids);
+    const nowIso = new Date().toISOString();
+    patchCacheByPrefix<{ items: AdminEntryListItemDTO[] }>("/api/v1/admin/entries", (prev) => {
+      if (input.action === "delete") {
+        return { items: prev.items.filter((item) => !affected.has(item.id)) };
+      }
+      return {
+        items: prev.items.map((item) => {
+          if (!affected.has(item.id)) return item;
+          switch (input.action) {
+            case "publish":
+              return {
+                ...item,
+                status: "published",
+                publishedAt: item.publishedAt ?? nowIso,
+                updatedAt: nowIso,
+              };
+            case "unpublish":
+              return { ...item, status: "draft", updatedAt: nowIso };
+            case "pin":
+              return { ...item, pinned: true, updatedAt: nowIso };
+            case "unpin":
+              return { ...item, pinned: false, updatedAt: nowIso };
+            default:
+              return item;
+          }
+        }),
+      };
+    });
     return res;
   },
 
@@ -224,6 +271,18 @@ export const contentApi = {
     });
     patchCache<{ items: MediaAssetDTO[] }>("/api/v1/admin/media", (prev) => ({
       items: prev.items.filter((item) => item.id !== id),
+    }));
+    return res;
+  },
+
+  async batchMedia(input: BatchMediaInput): Promise<BatchMediaResponse> {
+    const res = await apiRequest<BatchMediaResponse>("/api/v1/admin/media/batch", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+    const removed = new Set(res.affectedIds.length > 0 ? res.affectedIds : input.ids);
+    patchCache<{ items: MediaAssetDTO[] }>("/api/v1/admin/media", (prev) => ({
+      items: prev.items.filter((item) => !removed.has(item.id)),
     }));
     return res;
   },
@@ -389,6 +448,18 @@ export const contentApi = {
     return res;
   },
 
+  async batchMoments(input: BatchMomentsInput): Promise<BatchMomentsResponse> {
+    const res = await mutateJson<BatchMomentsResponse>("POST", "/api/v1/moments/batch", input, [
+      "/api/v1/admin/media",
+    ]);
+    const removed = new Set(res.affectedIds.length > 0 ? res.affectedIds : input.ids);
+    patchCacheByPrefix<{ items: MomentDTO[]; total: number }>("/api/v1/moments", (prev) => ({
+      items: prev.items.filter((item) => !removed.has(item.id)),
+      total: Math.max(0, prev.total - res.affectedCount),
+    }));
+    return res;
+  },
+
   // Friends
   peekAdminFriends(): { items: FriendDTO[] } | undefined {
     return peekCache<{ items: FriendDTO[] }>("/api/v1/admin/friends");
@@ -432,6 +503,26 @@ export const contentApi = {
     patchCache<{ items: FriendDTO[] }>("/api/v1/admin/friends", (prev) => ({
       items: prev.items.filter((item) => item.id !== id),
     }));
+    return res;
+  },
+
+  async batchFriends(input: BatchFriendsInput): Promise<BatchFriendsResponse> {
+    const res = await mutateJson<BatchFriendsResponse>(
+      "POST",
+      "/api/v1/admin/friends/batch",
+      input,
+      ["/api/v1/admin/analytics/overview", "/api/v1/admin/media"],
+    );
+    const affected = new Set(res.affectedIds.length > 0 ? res.affectedIds : input.ids);
+    patchCache<{ items: FriendDTO[] }>("/api/v1/admin/friends", (prev) => {
+      if (input.action === "delete") {
+        return { items: prev.items.filter((item) => !affected.has(item.id)) };
+      }
+      const status = input.action === "approve" ? "approved" : "rejected";
+      return {
+        items: prev.items.map((item) => (affected.has(item.id) ? { ...item, status } : item)),
+      };
+    });
     return res;
   },
 

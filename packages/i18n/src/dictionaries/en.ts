@@ -304,6 +304,15 @@ export const en: TranslationDictionary = {
     batchTranslateTitle: "One-Click Batch Translation",
     batchTranslateScopeAll: "Scans {{type}} in this list and fills missing target locales.",
     batchTranslateScopeSingle: 'Generate missing language versions for "{{title}}".',
+    batchTranslateScopeSelected: "Fills missing target locales for {{count}} selected entries.",
+    batchPublish: "Publish",
+    batchUnpublish: "Set to draft",
+    batchTranslateSelected: "Translate",
+    batchRerenderSelected: "Re-render",
+    batchDelete: "Delete",
+    batchPublished: "Published {{count}} item(s)",
+    batchUnpublished: "Moved {{count}} item(s) to draft",
+    batchDeleted: "Deleted {{count}} item(s)",
     batchTranslateTargetLocales: "Target locales",
     batchTranslateOverwrite: "Overwrite existing translations",
     batchTranslateSummary: "{{tasks}} translation tasks across {{entries}} entries",
@@ -411,6 +420,17 @@ export const en: TranslationDictionary = {
     loadFailed: "Failed to load moments",
     authFailed: "Authentication failed",
     saveFailed: "Failed to save moment",
+    batchDelete: "Delete",
+    batchDeleted: "Deleted {{count}} moment(s)",
+  },
+  adminBatch: {
+    manage: "Select",
+    done: "Done",
+    selectAll: "Select all ({{count}})",
+    selectedProgress: "{{selected}} / {{total}} selected",
+    selectedCount: "{{count}} selected",
+    clearSelection: "Clear",
+    selectItem: "Select {{label}}",
   },
   adminComments: {
     title: "Comments",
@@ -465,6 +485,12 @@ export const en: TranslationDictionary = {
     noticeEmptyHint: "When empty, the Friends page shows only a compact apply button.",
     noticeSaved: "Friend link notice saved",
     noticeSaveFailed: "Failed to save friend link notice",
+    batchApprove: "Approve",
+    batchReject: "Reject",
+    batchDelete: "Delete",
+    batchApproved: "Approved {{count}} friend link(s)",
+    batchRejected: "Rejected {{count}} friend link(s)",
+    batchDeleted: "Deleted {{count}} friend link(s)",
   },
   adminMedia: {
     title: "Media",
@@ -503,6 +529,9 @@ export const en: TranslationDictionary = {
     compressDone: "Generated {{count}} thumbnail(s) (originals preserved), saving {{size}}",
     compressFailed: "Failed to generate thumbnails for {{count}} image(s)",
     compressNone: "All compressible images already have thumbnails or are already small enough",
+    batchCompress: "Compress",
+    batchDelete: "Delete",
+    batchDeleted: "Deleted {{count}} media file(s), freed {{size}}",
   },
   adminImporter: {
     title: "Importer",
@@ -695,6 +724,8 @@ export const en: TranslationDictionary = {
     copyMcpConfig: "Copy MCP Config",
     mcpConfigCopied: "MCP config copied",
     tokenPlaceholderSecret: "REPLACE_WITH_YOUR_API_TOKEN",
+    batchRevoke: "Revoke",
+    batchRevoked: "Revoked {{count}} token(s)",
   },
   adminSettings: {
     title: "Settings",
@@ -831,6 +862,9 @@ export const en: TranslationDictionary = {
   adminConfirm: {
     deleteEntryTitle: "Delete entry",
     deleteEntryDesc: 'Are you sure you want to delete "{{title}}"? This action cannot be undone.',
+    batchDeleteEntriesTitle: "Delete entries",
+    batchDeleteEntriesDesc:
+      "Permanently delete {{count}} selected item(s)? This action cannot be undone.",
     deleteCommentTitle: "Delete comment",
     deleteCommentDesc:
       "Are you sure you want to delete the comment by {{author}}? This action cannot be undone.",
@@ -846,17 +880,34 @@ export const en: TranslationDictionary = {
     deleteFriendDesc: 'Are you sure you want to delete "{{name}}"? This action cannot be undone.',
     rejectFriendTitle: "Reject friend link",
     rejectFriendDesc: 'Reject the friend link application from "{{name}}"?',
+    batchRejectFriendsTitle: "Reject friend links",
+    batchRejectFriendsDesc:
+      "Reject {{count}} selected friend link(s)? They will be hidden from public pages.",
+    batchDeleteFriendsTitle: "Delete friend links",
+    batchDeleteFriendsDesc:
+      "Permanently delete {{count}} selected friend link(s)? This action cannot be undone.",
     deleteMomentTitle: "Delete moment",
     deleteMomentDesc: "Are you sure you want to delete this moment? This action cannot be undone.",
+    batchDeleteMomentsTitle: "Delete moments",
+    batchDeleteMomentsDesc:
+      "Permanently delete {{count}} selected moment(s)? This action cannot be undone.",
     deleteMediaTitle: "Delete media asset",
     deleteMediaDesc: 'Are you sure you want to delete "{{key}}"? Images referencing it will break.',
     deleteMediaInUseDesc:
       '"{{key}}" is currently referenced {{count}} time(s)! Deleting it will break images where it is used. Continue?',
+    batchDeleteMediaTitle: "Delete media assets",
+    batchDeleteMediaDesc:
+      "Permanently delete {{count}} selected media file(s) ({{size}})? This also removes them from storage and cannot be undone.",
+    batchDeleteMediaInUseDesc:
+      "{{inUse}} of {{count}} selected media file(s) ({{size}}) are currently referenced! Deleting them will break images where they are used. Continue?",
     cleanupMediaTitle: "Clean up unused media",
     cleanupMediaDesc:
       "Permanently delete {{count}} unreferenced media file(s) ({{size}})? This also removes them from storage and cannot be undone.",
     deleteTokenTitle: "Revoke API token",
     deleteTokenDesc: 'Revoke token "{{name}}"? Any client using it will immediately lose access.',
+    batchRevokeTokensTitle: "Revoke API tokens",
+    batchRevokeTokensDesc:
+      "Revoke {{count}} selected API token(s)? Clients using them will immediately lose access.",
     deleteUserTitle: "Delete user",
     deleteUserDesc: "Are you sure you want to delete @{{username}}? This action cannot be undone.",
     disableUserTitle: "Disable user",

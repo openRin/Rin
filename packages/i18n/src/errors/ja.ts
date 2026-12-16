@@ -44,6 +44,7 @@ export const JA_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "tokens.nameExists": "「{{name}}」という名前の API トークンはすでに存在します",
   "tokens.createFailed": "API トークンの作成に失敗しました",
   "tokens.invalidId": "トークン ID が無効です",
+  "tokens.invalidBatchPayload": "一括トークン操作の入力が無効です",
   "tokens.notFound": "トークンが見つかりません",
   "tokens.cannotDeleteOther": "他のユーザーのトークンは削除できません",
 
@@ -57,12 +58,14 @@ export const JA_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "entries.invalidPayload": "記事の入力が無効です",
   "entries.invalidUpdatePayload": "記事更新の入力が無効です",
   "entries.invalidRenderPayload": "レンダー入力が無効です",
+  "entries.invalidBatchPayload": "一括記事操作の入力が無効です",
   "entries.missingCreatePermission": "記事を作成する権限がありません",
   "entries.slugExists": "スラッグ「{{slug}}」はすでに存在します",
   "entries.createFailed": "記事の作成に失敗しました",
   "entries.notOwner": "この記事の所有者ではないため操作できません",
 
   "moments.invalidPayload": "モーメントの入力が無効です",
+  "moments.invalidBatchPayload": "一括モーメント操作の入力が無効です",
   "moments.missingCreatePermission": "モーメントを作成する権限がありません",
   "moments.createFailed": "モーメントの作成に失敗しました",
   "moments.invalidId": "モーメント ID が無効です",
@@ -84,6 +87,7 @@ export const JA_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "friends.applyFailed": "相互リンク申請の送信に失敗しました",
   "friends.invalidPayload": "相互リンクの入力が無効です",
   "friends.invalidUpdatePayload": "相互リンク更新の入力が無効です",
+  "friends.invalidBatchPayload": "一括相互リンク操作の入力が無効です",
   "friends.createFailed": "相互リンクの作成に失敗しました",
   "friends.invalidId": "相互リンク ID が無効です",
   "friends.notFound": "相互リンクが見つかりません",
@@ -97,6 +101,7 @@ export const JA_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "media.notFound": "メディアアセットが見つかりません",
   "media.cannotDeleteOther": "他のユーザーのメディアアセットは削除できません",
   "media.invalidCompressPayload": "サムネイル一括生成のリクエストパラメータが無効です",
+  "media.invalidBatchPayload": "一括メディア操作の入力が無効です",
   "media.compressInProgress": "サムネイル生成タスクが実行中です。完了してから再度お試しください",
 
   "settings.invalidCorsOrigin": "無効な CORS オリジン：{{origin}}",
