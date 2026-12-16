@@ -107,7 +107,19 @@ describe("createDocsSite + buildStaticSite", () => {
 
     const cssFile = report.styles[0]!;
     expect(cssFile.css).toContain("--rin-bg");
+    expect(cssFile.css).toMatch(
+      /\.rin-docs-toc\{[^}]*position:\s*sticky;[^}]*top:\s*var\(--rin-header-height\)/,
+    );
+    expect(cssFile.css).toContain(".rin-code-block");
     expect(existsSync(join(outDir, cssFile.path))).toBe(true);
+
+    const clientJsFiles = (await import("node:fs"))
+      .readdirSync(join(outDir, "assets"))
+      .filter((name) => name.startsWith("docs.") && name.endsWith(".js"));
+    expect(clientJsFiles.length).toBe(1);
+    const clientJs = readFileSync(join(outDir, "assets", clientJsFiles[0]!), "utf8");
+    expect(clientJs).toContain("rin-code-block");
+    expect(clientJs).toContain("rin-copy-btn");
 
     const searchFiles = (await import("node:fs"))
       .readdirSync(join(outDir, "assets"))

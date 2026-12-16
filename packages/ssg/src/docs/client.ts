@@ -94,17 +94,30 @@ function copyText(text,btn){
   }
 }
 
-document.querySelectorAll(".rin-prose pre, [data-rin-copy-snippet]").forEach(function(pre){
-  if(pre.querySelector(".rin-copy-btn"))return;
-  var codeEl=pre.querySelector("code");
+document.querySelectorAll(".rin-prose pre, [data-rin-copy-snippet]").forEach(function(el){
+  var codeEl=el.querySelector("code");
   if(!codeEl)return;
+  var host=el;
+  if(el.tagName==="PRE"){
+    var parent=el.parentElement;
+    if(parent&&parent.classList.contains("rin-code-block")){
+      host=parent;
+    }else if(el.parentNode){
+      var wrap=document.createElement("div");
+      wrap.className="rin-code-block";
+      el.parentNode.insertBefore(wrap,el);
+      wrap.appendChild(el);
+      host=wrap;
+    }
+  }
+  if(host.querySelector(":scope > .rin-copy-btn"))return;
   var btn=document.createElement("button");
   btn.type="button";
   btn.className="rin-copy-btn";
   btn.textContent=root.lang==="zh"?"复制":"Copy";
   btn.setAttribute("data-copied-label",root.lang==="zh"?"已复制":"Copied");
   btn.addEventListener("click",function(){copyText(codeEl.textContent||"",btn);});
-  pre.appendChild(btn);
+  host.appendChild(btn);
 });
 
 var tocLinks=Array.prototype.slice.call(document.querySelectorAll("[data-rin-toc] a[href^='#']"));

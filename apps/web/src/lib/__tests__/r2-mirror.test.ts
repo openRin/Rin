@@ -429,4 +429,13 @@ describe("R2 Write-Through Mirror", () => {
     expect(afterBgJson.job?.completed).toBe(afterBgJson.job?.total);
     expect(afterBgJson.job?.written).toBeGreaterThan(0);
   });
+
+  test("classifyMirrorMutation triggers full mirror sync for demo-mode seed", () => {
+    expect(
+      classifyMirrorMutation("/api/v1/plugins/demo-mode/seed", "POST", {
+        seeded: true,
+        cacheEpoch: 1,
+      }),
+    ).toEqual({ scope: "full" });
+  });
 });

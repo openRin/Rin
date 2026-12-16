@@ -39,7 +39,17 @@ RIN_PLUGINS="local:./my-plugin" bun run build
 
 ---
 
-## 开发插件
+## 开发者文档系列
+
+如需从零开发社区主题或功能模块，请阅读完整的 **插件开发文档系列**：
+
+- [插件架构与清单（`rin-plugin.json`）](../plugins/overview.md) — 构建期同步管线、`RIN_PLUGINS` / `RIN_FORCE_PLUGINS`、清单校验规则与 `@openrin/*` SDK 包
+- [主题开发指南](../plugins/theme-development.md) — Sync Micro-JSX、`ThemeSettingsSchema`、9 个页面组件、Slots、响应式图片与样式规范
+- [功能模块与服务端开发](../plugins/module-development.md) — `createApiRoutes`、`Router` 与校验器 `v`、D1 数据库、`apiMiddleware` 与 `onScheduled` 定时任务
+- [管理后台扩展（`adminEntry`）](../plugins/admin-extensions.md) — 注入全局 Root 浮层、注册后台路由与使用 `@openrin/ui` 组件
+- [本地调试、测试与发布](../plugins/testing-and-publishing.md) — `local:` 联调、单元测试、R2 镜像兼容性清单与 GitHub 发布
+
+> 下面提供最小开发模板作为快速参考；完整细节请查看上方对应章节。
 
 ### 使用 `@openrin/*` npm SDK 独立开发
 

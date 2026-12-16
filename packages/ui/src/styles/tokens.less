@@ -173,6 +173,16 @@
     tab-size: 2;
   }
 
+  .rin-code-block {
+    position: relative;
+    margin: 1.25rem 0;
+
+    > pre,
+    > pre.shiki {
+      margin: 0;
+    }
+  }
+
   code {
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     font-size: 0.875em;
@@ -281,6 +291,7 @@
     position: absolute;
     top: 0.625rem;
     right: 0.625rem;
+    z-index: 1;
     padding: 0.25rem 0.625rem;
     border-radius: var(--rin-radius-sm);
     border: 1px solid var(--rin-border);

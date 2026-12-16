@@ -39,7 +39,17 @@ For private GitHub repositories, provide `GITHUB_TOKEN` during the build.
 
 ---
 
-## Authoring a Plugin
+## Plugin Developer Documentation Series
+
+To build a custom storefront theme or feature module from scratch, follow the dedicated **Plugin Development** series:
+
+- [Plugin Architecture & Manifest (`rin-plugin.json`)](../plugins/overview.md) — Build-time sync pipeline, `RIN_PLUGINS` vs `RIN_FORCE_PLUGINS`, manifest validation, and `@openrin/*` SDKs
+- [Theme Development Guide](../plugins/theme-development.md) — Sync Micro-JSX, `ThemeSettingsSchema`, the 9 required pages, slots, responsive images, and Less styling
+- [Feature Modules & Server Hooks](../plugins/module-development.md) — `createApiRoutes`, `Router` & validator `v`, D1 access, `apiMiddleware`, and `onScheduled` cron jobs
+- [Admin UI Extensions (`adminEntry`)](../plugins/admin-extensions.md) — Root overlays, custom Admin routes, and `@openrin/ui` components
+- [Local Dev, Testing & Publishing](../plugins/testing-and-publishing.md) — `local:` dev loop, unit tests, R2 mirror checklist, and GitHub releases
+
+> Below is a minimal quick-reference snippet; see the series above for full details.
 
 ### Standalone Development (`@openrin/*` npm SDKs)
 

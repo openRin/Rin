@@ -68,8 +68,14 @@ function addCopyButtons(marker: HTMLElement) {
         },
       });
     });
-    pre.style.position = "relative";
-    pre.append(button);
+    let wrap = pre.parentElement;
+    if (!wrap?.classList.contains("rin-code-block")) {
+      wrap = document.createElement("div");
+      wrap.className = "rin-code-block";
+      pre.parentNode?.insertBefore(wrap, pre);
+      wrap.append(pre);
+    }
+    wrap.append(button);
   }
 }
 

@@ -35,10 +35,10 @@ jobs:
           DB_NAME: rin-demo
           RIN_FORCE_PLUGINS: "openRin/plugin-demo-mode"
           WORKER_CRONS: "0 * * * *"
-          SITE_DOMAIN: ${{ vars.DEMO_SITE_DOMAIN }}
-          SITE_BUCKET_NAME: ${{ vars.DEMO_SITE_BUCKET_NAME }}
-          WORKER_CUSTOM_DOMAINS: ${{ vars.DEMO_SITE_DOMAIN != '' && '' || 'demo.openrin.org' }}
-          RIN_PLUGINS: ${{ vars.RIN_PLUGINS }}
+          SITE_DOMAIN: ${{ vars.DEMO_SITE_DOMAIN || 'demo.openrin.org' }}
+          SITE_BUCKET_NAME: ${{ vars.DEMO_SITE_BUCKET_NAME || 'rin-demo-site' }}
+          WORKER_CUSTOM_DOMAINS: ""
+          RIN_PLUGINS: ${{ vars.DEMO_RIN_PLUGINS || 'openRin/theme-shiue#main' }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bun scripts/deploy-cf.ts
 
@@ -50,6 +50,14 @@ jobs:
           echo "Seeding & smoke testing ${SITE_URL}..."
           SEED=$(curl --retry 8 --retry-delay 3 --retry-all-errors -sf -X POST "${SITE_URL}/api/v1/plugins/demo-mode/seed")
           echo "Seed response: ${SEED}"
+
+          HEALTH=$(curl --retry 5 --retry-delay 2 --retry-all-errors -sf "${SITE_URL}/api/v1/health")
+          echo "Health response: ${HEALTH}"
+          echo "${HEALTH}" | grep -q '"ok":true'
+          echo "${HEALTH}" | grep -q '"siteMirror":true'
+
+          SITE=$(curl --retry 5 --retry-delay 2 --retry-all-errors -sf "${SITE_URL}/api/v1/site")
+          echo "${SITE}" | grep -q '"id":"shiue"'
 
           INFO=$(curl --retry 5 --retry-delay 2 --retry-all-errors -sf "${SITE_URL}/api/v1/plugins/demo-mode/info")
           echo "Demo plugin info: ${INFO}"
