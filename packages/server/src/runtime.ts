@@ -8,7 +8,7 @@ import {
 } from "@openrin/core";
 import { generateAiSummaryForEntry } from "./ai-summary.ts";
 import { translateEntryToLocale } from "./ai-translate-entry.ts";
-import { resolveKvNamespace, resolveTaskQueue } from "./cf-bindings.ts";
+import { resolveTaskQueue } from "./cf-bindings.ts";
 import type { RinEnv } from "./env.ts";
 import { checkAllFriendsHealth } from "./friends-health.ts";
 import type { ServerCommunityModule } from "./index.ts";
@@ -105,26 +105,6 @@ export async function enqueueOrRunTaskBatch(
   return "async";
 }
 
-const KV_EPOCH_KEY = "rin:meta:epoch";
-
-async function syncKvEpoch(env: RinEnv, db: D1Database): Promise<void> {
-  const kv = resolveKvNamespace(env)?.binding;
-  if (!kv) return;
-  try {
-    const row = await db
-      .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
-      .bind(SETTING_KEYS.CACHE_EPOCH)
-      .first<{ value_json?: string }>();
-    const parsed = row?.value_json ? Number(JSON.parse(row.value_json)) : 0;
-    const cacheEpoch = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-    await kv.put(KV_EPOCH_KEY, JSON.stringify({ cacheEpoch, invalidatedAt: Date.now() }), {
-      expirationTtl: 86400,
-    });
-  } catch {
-    // Best-effort KV epoch sync
-  }
-}
-
 async function readCacheEpoch(db: D1Database): Promise<number> {
   try {
     const row = await db
@@ -187,7 +167,6 @@ export async function handleScheduled(
 
   if (modules.friends) {
     await checkAllFriendsHealth(db).catch(() => {});
-    await syncKvEpoch(env, db);
   }
   if (modules["analytics-insights"] !== false) {
     await compactAnalyticsBuckets(db).catch(() => {});
@@ -215,7 +194,6 @@ export async function handleScheduled(
       invalidateMetaSettingCaches(db);
       invalidateOAuthConfigCache(db);
       invalidateSetupInitializedCache(db);
-      await syncKvEpoch(env, db);
       return { invalidated: true, cacheEpoch: epochAfter };
     }
   }
@@ -238,7 +216,6 @@ export async function handleQueue(
         const locale = typeof task.data?.locale === "string" ? task.data.locale : undefined;
         if (Number.isFinite(entryId) && entryId > 0) {
           await generateAiSummaryForEntry(db, entryId, locale, undefined, "en", env);
-          await syncKvEpoch(env, db);
         }
       } else if (task?.type === "ai-translate-entry") {
         const entryId = Number(task.data?.entryId);
@@ -266,9 +243,6 @@ export async function handleQueue(
           if (!res.ok && !res.skipped && !isFinalAttempt) {
             throw new Error(res.reason || "AI entry translation failed");
           }
-          if (res.ok) {
-            await syncKvEpoch(env, db);
-          }
         }
       } else if (task?.type === "media-compress") {
         const assetId = Number(task.data?.assetId);
@@ -284,9 +258,6 @@ export async function handleQueue(
           });
           if (!res.ok && !res.skipped && !isFinalAttempt) {
             throw new Error("Media compression failed");
-          }
-          if (res.ok) {
-            await syncKvEpoch(env, db);
           }
         }
       } else if (task?.type === "webhook") {

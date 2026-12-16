@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import type { AdminSettingsResponse } from "@openrin/contracts";
+import type { AdminSettingsResponse, MirrorStatusDTO } from "@openrin/contracts";
 import { RinButton, RinColumn, RinRow, toast } from "@openrin/ui";
 import { computed, onMounted, reactive, ref } from "vue";
 import AdminSkeleton from "../components/AdminSkeleton.vue";
 import DatabaseMigrationBanner from "../components/settings/DatabaseMigrationBanner.vue";
 import GeneralSettingsSection from "../components/settings/GeneralSettingsSection.vue";
 import IntegrationsSettingsSection from "../components/settings/IntegrationsSettingsSection.vue";
+import SiteMirrorBanner from "../components/settings/SiteMirrorBanner.vue";
 import {
   applySettingsToForm,
   buildSettingsUpdatePayload,
@@ -22,6 +23,8 @@ const loading = ref(true);
 const saving = ref(false);
 const applyingMigrations = ref(false);
 const pendingMigrations = ref<string[]>([]);
+const mirrorStatus = ref<MirrorStatusDTO | null>(null);
+const syncingMirror = ref(false);
 const form = reactive(createDefaultSettingsForm());
 const lastSavedSettings = ref<AdminSettingsResponse | null>(null);
 const savedSnapshot = ref("");
@@ -44,9 +47,10 @@ if (cachedSettings) {
 
 onMounted(async () => {
   try {
-    const [s, migrationStatus] = await Promise.all([
+    const [s, migrationStatus, mirror] = await Promise.all([
       apiClient.getAdminSettings(),
       apiClient.getMigrationStatus().catch(() => null),
+      apiClient.getMirrorStatus().catch(() => null),
     ]);
     if (!hasChanges.value) {
       applySettings(s);
@@ -54,10 +58,26 @@ onMounted(async () => {
     if (migrationStatus) {
       pendingMigrations.value = migrationStatus.pending;
     }
+    mirrorStatus.value = mirror;
   } finally {
     loading.value = false;
   }
 });
+
+async function handleSyncMirror() {
+  syncingMirror.value = true;
+  try {
+    const res = await apiClient.syncMirror();
+    toast.success(
+      t("adminSettings.mirrorSynced", { written: res.written, durationMs: res.durationMs }),
+    );
+    mirrorStatus.value = await apiClient.getMirrorStatus().catch(() => mirrorStatus.value);
+  } catch (err) {
+    toastApiError(err, t("adminSettings.mirrorSyncFailed"));
+  } finally {
+    syncingMirror.value = false;
+  }
+}
 
 async function handleApplyMigrations() {
   applyingMigrations.value = true;
@@ -108,8 +128,18 @@ async function handleSave() {
           :applying="applyingMigrations"
           @apply="handleApplyMigrations"
         />
+        <SiteMirrorBanner
+          :status="mirrorStatus"
+          :syncing="syncingMirror"
+          @sync="handleSyncMirror"
+        />
         <GeneralSettingsSection :form="form" />
-        <IntegrationsSettingsSection :form="form" />
+        <IntegrationsSettingsSection
+          :form="form"
+          :mirror-status="mirrorStatus"
+          :syncing-mirror="syncingMirror"
+          @sync-mirror="handleSyncMirror"
+        />
       </RinColumn>
 
       <Transition name="admin-save-bar">

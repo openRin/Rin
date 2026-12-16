@@ -29,9 +29,6 @@
   //   // (main site domain e.g. blog.example.com -> SITE_BUCKET, Worker only on /api/*):
   //   // ,{ "binding": "SITE_BUCKET", "bucket_name": "rin-next-site" }
   // ],
-  // "kv_namespaces": [
-  //   { "binding": "CACHE_KV", "id": "00000000000000000000000000000000" }
-  // ],
   // "queues": {
   //   "producers": [{ "binding": "TASK_QUEUE", "queue": "rin-next-tasks" }],
   //   "consumers": [{ "queue": "rin-next-tasks", "max_batch_size": 1 }]

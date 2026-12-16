@@ -246,5 +246,46 @@ describe("sync-r2-mirror helpers", () => {
         fetchImpl: (async () => new Response(null, { status: 200 })) as unknown as typeof fetch,
       }),
     ).toBe(false);
+
+    // 5. Wrangler CLI fallbacks when API token/accountId are omitted
+    const bucketCreated = await ensureR2Bucket({
+      bucketName: "b1",
+      spawnImpl: (() => ({ status: 0, stdout: "Created", stderr: "" })) as never,
+    });
+    expect(bucketCreated).toEqual({ ok: true, created: true });
+
+    const bucketExists = await ensureR2Bucket({
+      bucketName: "b1",
+      spawnImpl: (() => ({ status: 1, stdout: "", stderr: "Bucket already exists" })) as never,
+    });
+    expect(bucketExists).toEqual({ ok: true, created: false });
+
+    const domainAdded = await ensureR2CustomDomain({
+      bucketName: "b1",
+      domain: "blog.example.com",
+      zoneId: "z-123",
+      spawnImpl: (() => ({ status: 0, stdout: "Added", stderr: "" })) as never,
+    });
+    expect(domainAdded).toEqual({ ok: true, created: true });
+
+    const domainMissingZone = await ensureR2CustomDomain({
+      bucketName: "b1",
+      domain: "blog.example.com",
+    });
+    expect(domainMissingZone.ok).toBe(false);
+
+    const bootstrapCalls: string[][] = [];
+    const bootstrappedViaCli = await ensureMirrorBootstrapIndex({
+      bucketName: "b1",
+      spawnImpl: ((_cmd: string, args: string[]) => {
+        bootstrapCalls.push(args);
+        if (args.includes("get")) {
+          return { status: 1, stdout: "", stderr: "The specified key does not exist." };
+        }
+        return { status: 0, stdout: "Put", stderr: "" };
+      }) as never,
+    });
+    expect(bootstrappedViaCli).toBe(true);
+    expect(bootstrapCalls.length).toBe(2);
   });
 });

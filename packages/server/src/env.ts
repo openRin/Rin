@@ -11,9 +11,6 @@ export interface RinEnv {
   MIRROR_BUCKET?: R2Bucket;
   CF_ZONE_ID?: string;
   CF_API_TOKEN?: string;
-  CACHE_KV?: KVNamespace;
-  RIN_KV?: KVNamespace;
-  KV?: KVNamespace;
   TASK_QUEUE?: Queue<unknown>;
   RIN_QUEUE?: Queue<unknown>;
   QUEUE?: Queue<unknown>;

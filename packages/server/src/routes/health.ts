@@ -1,6 +1,6 @@
 import type { HealthResponse } from "@openrin/contracts";
 import { SETTING_KEYS } from "@openrin/core";
-import { detectCloudflareBindings } from "../cf-bindings.ts";
+import { detectCloudflareBindings, resolveMirrorBucket } from "../cf-bindings.ts";
 import type { ServerEnv } from "../env.ts";
 import { Router } from "../router.ts";
 
@@ -24,6 +24,7 @@ export function createHealthRoutes() {
     }
 
     const detected = detectCloudflareBindings(c.env);
+    const mirror = resolveMirrorBucket(c.env);
 
     const payload: HealthResponse = {
       ok: dbOk,
@@ -33,7 +34,7 @@ export function createHealthRoutes() {
       bindings: {
         db: dbOk,
         r2: Boolean(detected.r2),
-        kv: Boolean(detected.kv),
+        siteMirror: Boolean(mirror),
         queue: Boolean(detected.queue),
         images: Boolean(detected.images),
         rateLimiter: Boolean(detected.rateLimiter),
@@ -42,7 +43,7 @@ export function createHealthRoutes() {
       },
       bindingNames: {
         r2: detected.r2?.bindingName ?? null,
-        kv: detected.kv?.bindingName ?? null,
+        siteMirror: mirror?.bindingName ?? null,
         queue: detected.queue?.bindingName ?? null,
         images: detected.images?.bindingName ?? null,
         rateLimiter: detected.rateLimiter?.bindingName ?? null,

@@ -1,17 +1,79 @@
 <script setup lang="ts">
-import { DEFAULT_WORKERS_AI_MODEL } from "@openrin/contracts";
-import { RinBadge, RinCard, RinCheckbox, RinColumn, RinGrid, RinInput, RinRow } from "@openrin/ui";
+import { DEFAULT_WORKERS_AI_MODEL, type MirrorStatusDTO } from "@openrin/contracts";
+import {
+  RinBadge,
+  RinButton,
+  RinCard,
+  RinCheckbox,
+  RinColumn,
+  RinGrid,
+  RinInput,
+  RinRow,
+} from "@openrin/ui";
 import { useAdminI18n } from "../../lib/i18n.ts";
 import type { SettingsFormState } from "./settings-form.ts";
 
 const props = defineProps<{
   form: SettingsFormState;
+  mirrorStatus?: MirrorStatusDTO | null;
+  syncingMirror?: boolean;
+}>();
+
+const emit = defineEmits<{
+  syncMirror: [];
 }>();
 
 const { t } = useAdminI18n();
 </script>
 
 <template>
+  <RinCard v-if="props.mirrorStatus?.bound && props.mirrorStatus.initialized" variant="elevated" padding="md">
+    <RinColumn :gap="3">
+      <RinRow align="center" justify="between" :gap="3" wrap>
+        <RinRow align="center" :gap="2" wrap>
+          <h2 class="rin-text" data-size="sm" data-weight="semibold">
+            {{ t("adminSettings.mirrorSection") }}
+          </h2>
+          <RinBadge tone="success">
+            {{
+              t("adminSettings.r2Bound", {
+                name: props.mirrorStatus.bindingName ?? "SITE_BUCKET",
+              })
+            }}
+          </RinBadge>
+          <RinBadge :tone="props.mirrorStatus.initialized ? 'success' : 'warning'">
+            {{
+              props.mirrorStatus.initialized
+                ? t("adminSettings.mirrorSyncedPages", { count: props.mirrorStatus.pageCount })
+                : t("adminSettings.mirrorNotInitialized")
+            }}
+          </RinBadge>
+        </RinRow>
+        <RinButton
+          type="button"
+          size="sm"
+          :variant="props.mirrorStatus.initialized ? 'secondary' : 'primary'"
+          :disabled="props.syncingMirror"
+          @click="emit('syncMirror')"
+        >
+          {{
+            props.syncingMirror
+              ? t("adminSettings.mirrorSyncing")
+              : props.mirrorStatus.initialized
+                ? t("adminSettings.mirrorRebuild")
+                : t("adminSettings.mirrorSyncNow")
+          }}
+        </RinButton>
+      </RinRow>
+      <p class="rin-text" data-size="xs" data-tone="muted" style="line-height: 1.6;">
+        {{ t("adminSettings.mirrorSectionDesc") }}
+      </p>
+      <RinRow v-if="props.mirrorStatus.siteOrigin" :gap="2" align="center">
+        <code class="admin-migration-code">{{ props.mirrorStatus.siteOrigin }}</code>
+      </RinRow>
+    </RinColumn>
+  </RinCard>
+
   <RinCard variant="elevated" padding="md">
     <RinColumn :gap="4">
       <RinRow align="center" justify="between" wrap>

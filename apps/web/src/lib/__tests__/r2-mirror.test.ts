@@ -293,4 +293,99 @@ describe("R2 Write-Through Mirror", () => {
     );
     expect(separateOriginRes.status).toBe(200);
   });
+
+  test("GET /api/v1/admin/mirror/status reports unbound, uninitialized, and initialized states", async () => {
+    const { db } = setupMirrorDb();
+    const { hashPassword } = await import("../../../../../packages/server/src/crypto.ts");
+    const adminHash = await hashPassword("adminpass123");
+    await db
+      .prepare("UPDATE users SET password_hash = ? WHERE username = 'admin'")
+      .bind(adminHash)
+      .run();
+
+    const loginRes = await handleApiRequest(
+      new Request("https://blog.example.com/api/v1/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "admin", password: "adminpass123", mode: "token" }),
+      }),
+      { DB: db, JWT_SECRET: "secret" } as unknown as RinEnv,
+    );
+    expect(loginRes.status).toBe(200);
+    const { accessToken: token } = (await loginRes.json()) as { accessToken: string };
+
+    // 1. Unbound SITE_BUCKET
+    const unboundRes = await handleApiRequest(
+      new Request("https://blog.example.com/api/v1/admin/mirror/status", {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      { DB: db, JWT_SECRET: "secret" } as unknown as RinEnv,
+    );
+    expect(unboundRes.status).toBe(200);
+    expect(await unboundRes.json()).toEqual({
+      bound: false,
+      bindingName: null,
+      initialized: false,
+      pageCount: 0,
+      epoch: null,
+      siteOrigin: null,
+    });
+
+    // 2. Bound SITE_BUCKET before initial sync
+    const siteBucket = createFakeMirrorR2();
+    const boundEnv = {
+      DB: db,
+      SITE_BUCKET: siteBucket,
+      SITE_ORIGIN: "https://blog.example.com",
+      JWT_SECRET: "secret",
+    } as unknown as RinEnv;
+
+    const uninitRes = await handleApiRequest(
+      new Request("https://blog.example.com/api/v1/admin/mirror/status", {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      boundEnv,
+    );
+    expect(uninitRes.status).toBe(200);
+    expect(await uninitRes.json()).toEqual({
+      bound: true,
+      bindingName: "SITE_BUCKET",
+      initialized: false,
+      pageCount: 0,
+      epoch: null,
+      siteOrigin: "https://blog.example.com",
+    });
+
+    // 3. After POST /api/v1/admin/mirror/sync
+    const syncRes = await handleApiRequest(
+      new Request("https://blog.example.com/api/v1/admin/mirror/sync", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      boundEnv,
+    );
+    expect(syncRes.status).toBe(200);
+
+    const initRes = await handleApiRequest(
+      new Request("https://blog.example.com/api/v1/admin/mirror/status", {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      boundEnv,
+    );
+    expect(initRes.status).toBe(200);
+    const initJson = (await initRes.json()) as {
+      bound: boolean;
+      bindingName: string;
+      initialized: boolean;
+      pageCount: number;
+      epoch: number | null;
+      siteOrigin: string | null;
+    };
+    expect(initJson.bound).toBe(true);
+    expect(initJson.bindingName).toBe("SITE_BUCKET");
+    expect(initJson.initialized).toBe(true);
+    expect(initJson.pageCount).toBeGreaterThan(0);
+    expect(initJson.epoch).toBeGreaterThanOrEqual(1);
+    expect(initJson.siteOrigin).toBe("https://blog.example.com");
+  });
 });

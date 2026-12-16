@@ -9,7 +9,6 @@ export interface ResolvedBinding<T> {
 
 export interface DetectedCloudflareBindings {
   r2: { bucket: R2Bucket; bindingName: string } | null;
-  kv: ResolvedBinding<KVNamespace> | null;
   queue: ResolvedBinding<Queue<unknown>> | null;
   images: ResolvedBinding<ImagesBinding> | null;
   rateLimiter: ResolvedBinding<RateLimit> | null;
@@ -18,7 +17,6 @@ export interface DetectedCloudflareBindings {
 }
 
 const PREFERRED_R2_BINDINGS = ["MEDIA_BUCKET", "R2_BUCKET", "R2"] as const;
-const PREFERRED_KV_BINDINGS = ["CACHE_KV", "RIN_KV", "KV"] as const;
 const PREFERRED_QUEUE_BINDINGS = ["TASK_QUEUE", "RIN_QUEUE", "QUEUE"] as const;
 const PREFERRED_IMAGES_BINDINGS = ["IMAGES", "CF_IMAGES", "RIN_IMAGES"] as const;
 const PREFERRED_RATE_LIMIT_BINDINGS = ["RATE_LIMITER", "RIN_RATE_LIMITER", "RATE_LIMIT"] as const;
@@ -35,7 +33,6 @@ const IGNORED_SCAN_BINDINGS = new Set(["DB", "ASSETS", "SITE_BUCKET", "MIRROR_BU
 
 const EMPTY_DETECTED_BINDINGS: DetectedCloudflareBindings = {
   r2: null,
-  kv: null,
   queue: null,
   images: null,
   rateLimiter: null,
@@ -74,24 +71,6 @@ function isFullR2Bucket(value: unknown): value is R2Bucket {
   const obj = asObjectRecord(value);
   if (!obj) return false;
   return hasFunctions(obj, ["get", "put", "delete", "head", "list", "createMultipartUpload"]);
-}
-
-function isPreferredKvNamespace(value: unknown): value is KVNamespace {
-  const obj = asObjectRecord(value);
-  if (!obj) return false;
-  return (
-    hasFunctions(obj, ["get", "put", "delete", "list"]) &&
-    hasNoneFunctions(obj, ["head", "createMultipartUpload"])
-  );
-}
-
-function isFullKvNamespace(value: unknown): value is KVNamespace {
-  const obj = asObjectRecord(value);
-  if (!obj) return false;
-  return (
-    hasFunctions(obj, ["get", "put", "delete", "list", "getWithMetadata"]) &&
-    hasNoneFunctions(obj, ["head", "createMultipartUpload"])
-  );
 }
 
 function isPreferredQueue(value: unknown): value is Queue<unknown> {
@@ -174,7 +153,6 @@ function detectAllBindingsUncached(env: RinEnv): DetectedCloudflareBindings {
   let r2: { bucket: R2Bucket; bindingName: string } | null = preferredR2
     ? { bucket: preferredR2.binding, bindingName: preferredR2.bindingName }
     : null;
-  let kv = pickPreferred(record, PREFERRED_KV_BINDINGS, isPreferredKvNamespace);
   let queue = pickPreferred(record, PREFERRED_QUEUE_BINDINGS, isPreferredQueue);
   let images = pickPreferred(record, PREFERRED_IMAGES_BINDINGS, isPreferredImagesBinding);
   let rateLimiter = pickPreferred(record, PREFERRED_RATE_LIMIT_BINDINGS, isPreferredRateLimiter);
@@ -185,8 +163,8 @@ function detectAllBindingsUncached(env: RinEnv): DetectedCloudflareBindings {
     isAnalyticsEngineDataset,
   );
 
-  if (r2 && kv && queue && images && rateLimiter && ai && analyticsEngine) {
-    return { r2, kv, queue, images, rateLimiter, ai, analyticsEngine };
+  if (r2 && queue && images && rateLimiter && ai && analyticsEngine) {
+    return { r2, queue, images, rateLimiter, ai, analyticsEngine };
   }
 
   for (const name in record) {
@@ -196,8 +174,6 @@ function detectAllBindingsUncached(env: RinEnv): DetectedCloudflareBindings {
 
     if (!r2 && isFullR2Bucket(candidate)) {
       r2 = { bucket: candidate, bindingName: name };
-    } else if (!kv && isFullKvNamespace(candidate)) {
-      kv = { binding: candidate, bindingName: name };
     } else if (!queue && isFullQueue(candidate)) {
       queue = { binding: candidate, bindingName: name };
     } else if (!images && isFullImagesBinding(candidate)) {
@@ -210,12 +186,12 @@ function detectAllBindingsUncached(env: RinEnv): DetectedCloudflareBindings {
       analyticsEngine = { binding: candidate, bindingName: name };
     }
 
-    if (r2 && kv && queue && images && rateLimiter && ai && analyticsEngine) {
+    if (r2 && queue && images && rateLimiter && ai && analyticsEngine) {
       break;
     }
   }
 
-  return { r2, kv, queue, images, rateLimiter, ai, analyticsEngine };
+  return { r2, queue, images, rateLimiter, ai, analyticsEngine };
 }
 
 /**
@@ -246,13 +222,6 @@ export function resolveMirrorBucket(env: RinEnv): { bucket: R2Bucket; bindingNam
  */
 export function resolveR2Bucket(env: RinEnv): { bucket: R2Bucket; bindingName: string } | null {
   return detectCloudflareBindings(env).r2;
-}
-
-/**
- * Detect any KV namespace bound dynamically in Cloudflare Dashboard without requiring a rebuild.
- */
-export function resolveKvNamespace(env: RinEnv): ResolvedBinding<KVNamespace> | null {
-  return detectCloudflareBindings(env).kv;
 }
 
 /**

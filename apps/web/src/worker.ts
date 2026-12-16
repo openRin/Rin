@@ -87,7 +87,7 @@ async function renderAndStorePublic(
     allowContentType(contentType) &&
     !cacheControl.includes("no-store")
   ) {
-    return storeEdgePage(request.url, res, waitUntilFn, env, request);
+    return storeEdgePage(request.url, res, waitUntilFn, request);
   }
   return res;
 }
@@ -141,7 +141,7 @@ async function handleCachedPublic(
 
   let res: Response;
   if (env.RIN_DISABLE_EDGE_CACHE !== "true" && !hasD1BookmarkCookie(effectiveRequest)) {
-    const hit = await matchEdgePage(effectiveRequest.url, env, waitUntil);
+    const hit = await matchEdgePage(effectiveRequest.url);
     if (hit?.fresh) {
       res = buildServedCacheResponse(hit.response, hit.cacheStatus, effectiveRequest);
     } else if (hit) {

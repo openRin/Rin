@@ -2,6 +2,8 @@ import type {
   AdminSettingsResponse,
   ApplyMigrationsResponseDTO,
   MigrationStatusDTO,
+  MirrorStatusDTO,
+  MirrorSyncResponseDTO,
   SiteBootstrapResponse,
   UpdateModulesInput,
   UpdateSiteSettingsInput,
@@ -211,5 +213,13 @@ export const settingsApi = {
     invalidateCache("/api/v1/admin/settings");
     invalidateCache("/api/v1/site");
     return res;
+  },
+
+  getMirrorStatus(): Promise<MirrorStatusDTO> {
+    return apiRequest<MirrorStatusDTO>("/api/v1/admin/mirror/status");
+  },
+
+  syncMirror(): Promise<MirrorSyncResponseDTO> {
+    return mutateJson<MirrorSyncResponseDTO>("POST", "/api/v1/admin/mirror/sync");
   },
 };

@@ -352,8 +352,13 @@ async function main() {
         zoneName ||= resolvedZone.zoneName;
       }
     }
-    if (siteBucketName && accountId && apiToken) {
-      const bucketRes = await ensureR2Bucket({ accountId, apiToken, bucketName: siteBucketName });
+    if (siteBucketName) {
+      const bucketRes = await ensureR2Bucket({
+        accountId,
+        apiToken,
+        bucketName: siteBucketName,
+        root,
+      });
       if (bucketRes.ok) {
         console.log(
           bucketRes.created
@@ -460,15 +465,14 @@ async function main() {
       console.log(
         `Synced ${uploadedCount} static asset(s) to R2 mirror bucket "${siteBucketName}".`,
       );
-      if (accountId && apiToken) {
-        const bootstrapped = await ensureMirrorBootstrapIndex({
-          accountId,
-          apiToken,
-          bucketName: siteBucketName,
-        });
-        if (bootstrapped) {
-          console.log(`Seeded /admin/setup redirect index.html in "${siteBucketName}".`);
-        }
+      const bootstrapped = await ensureMirrorBootstrapIndex({
+        accountId,
+        apiToken,
+        bucketName: siteBucketName,
+        root,
+      });
+      if (bootstrapped) {
+        console.log(`Seeded /admin/setup redirect index.html in "${siteBucketName}".`);
       }
     } catch (err) {
       if (isWorkersCi && isD1PermissionError(err)) {
@@ -481,8 +485,8 @@ async function main() {
     }
   }
 
-  if (mirrorDomains.length > 0 && zoneId && apiToken) {
-    if (siteBucketName && accountId) {
+  if (mirrorDomains.length > 0) {
+    if (siteBucketName && zoneId) {
       for (const domain of mirrorDomains) {
         const domainRes = await ensureR2CustomDomain({
           accountId,
@@ -490,6 +494,7 @@ async function main() {
           bucketName: siteBucketName,
           domain,
           zoneId,
+          root,
         });
         if (domainRes.ok) {
           console.log(
@@ -504,14 +509,20 @@ async function main() {
         }
       }
     }
-    try {
-      await ensureMirrorZoneRules({ zoneId, apiToken, domains: mirrorDomains });
-      console.log(
-        `Updated Cloudflare Zone Transform & Cache Rules for ${mirrorDomains.join(", ")}.`,
-      );
-    } catch (err) {
+    if (zoneId && apiToken) {
+      try {
+        await ensureMirrorZoneRules({ zoneId, apiToken, domains: mirrorDomains });
+        console.log(
+          `Updated Cloudflare Zone Transform & Cache Rules for ${mirrorDomains.join(", ")}.`,
+        );
+      } catch (err) {
+        console.warn(
+          `Skipped updating Cloudflare Zone Transform & Cache Rules: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    } else {
       console.warn(
-        `Skipped updating Cloudflare Zone Transform & Cache Rules: ${err instanceof Error ? err.message : String(err)}`,
+        `CLOUDFLARE_API_TOKEN is not set; skipped automatic Zone ID lookup and Cloudflare Transform/Cache Rules for ${mirrorDomains.join(", ")}. Set CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID and re-run \`bun run deploy\` to provision Clean URL Transform Rules and edge Cache Rule automatically.`,
       );
     }
   }

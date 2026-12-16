@@ -1,3 +1,8 @@
+import { spawnSync } from "node:child_process";
+import { rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 const CF_API_BASE = "https://api.cloudflare.com/client/v4";
 
 export interface ResolvedZone {
@@ -9,6 +14,16 @@ export interface MirrorProvisionResult {
   ok: boolean;
   created?: boolean;
   skippedReason?: string;
+}
+
+export type SpawnSyncFn = typeof spawnSync;
+
+function runWrangler(args: string[], root?: string, spawnImpl: SpawnSyncFn = spawnSync) {
+  return spawnImpl("bun", ["x", "wrangler", ...args], {
+    cwd: root ?? process.cwd(),
+    env: process.env,
+    encoding: "utf8",
+  });
 }
 
 export async function resolveZoneForDomain(params: {
@@ -41,112 +56,212 @@ export async function resolveZoneForDomain(params: {
 }
 
 export async function ensureR2Bucket(params: {
-  accountId: string;
-  apiToken: string;
+  accountId?: string;
+  apiToken?: string;
   bucketName: string;
+  root?: string;
   fetchImpl?: typeof fetch;
+  spawnImpl?: SpawnSyncFn;
 }): Promise<MirrorProvisionResult> {
-  const fetchImpl = params.fetchImpl ?? fetch;
-  try {
-    const res = await fetchImpl(
-      `${CF_API_BASE}/accounts/${encodeURIComponent(params.accountId)}/r2/buckets`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${params.apiToken}`,
-          "Content-Type": "application/json",
+  if (params.accountId && params.apiToken) {
+    const fetchImpl = params.fetchImpl ?? fetch;
+    try {
+      const res = await fetchImpl(
+        `${CF_API_BASE}/accounts/${encodeURIComponent(params.accountId)}/r2/buckets`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${params.apiToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ name: params.bucketName }),
         },
-        body: JSON.stringify({ name: params.bucketName }),
-      },
-    );
-    if (res.status === 200 || res.status === 201) {
-      return { ok: true, created: true };
+      );
+      if (res.status === 200 || res.status === 201) {
+        return { ok: true, created: true };
+      }
+      if (res.status === 409) {
+        return { ok: true, created: false };
+      }
+      if (res.status === 401 || res.status === 403) {
+        return { ok: false, skippedReason: `HTTP ${res.status} (insufficient R2 permission)` };
+      }
+      return { ok: false, skippedReason: `HTTP ${res.status}` };
+    } catch (err) {
+      return { ok: false, skippedReason: err instanceof Error ? err.message : String(err) };
     }
-    if (res.status === 409) {
-      return { ok: true, created: false };
-    }
-    if (res.status === 401 || res.status === 403) {
-      return { ok: false, skippedReason: `HTTP ${res.status} (insufficient R2 permission)` };
-    }
-    return { ok: false, skippedReason: `HTTP ${res.status}` };
-  } catch (err) {
-    return { ok: false, skippedReason: err instanceof Error ? err.message : String(err) };
   }
+
+  const proc = runWrangler(
+    ["r2", "bucket", "create", params.bucketName],
+    params.root,
+    params.spawnImpl,
+  );
+  if (proc.status === 0) {
+    return { ok: true, created: true };
+  }
+  const combined = `${proc.stdout ?? ""}${proc.stderr ?? ""}`;
+  if (/already exists/i.test(combined)) {
+    return { ok: true, created: false };
+  }
+  return {
+    ok: false,
+    skippedReason: combined.trim().slice(0, 200) || `wrangler exit ${proc.status ?? 1}`,
+  };
 }
 
 export async function ensureR2CustomDomain(params: {
-  accountId: string;
-  apiToken: string;
+  accountId?: string;
+  apiToken?: string;
   bucketName: string;
   domain: string;
-  zoneId: string;
+  zoneId?: string;
+  root?: string;
   fetchImpl?: typeof fetch;
+  spawnImpl?: SpawnSyncFn;
 }): Promise<MirrorProvisionResult> {
-  const fetchImpl = params.fetchImpl ?? fetch;
-  try {
-    const res = await fetchImpl(
-      `${CF_API_BASE}/accounts/${encodeURIComponent(params.accountId)}/r2/buckets/${encodeURIComponent(params.bucketName)}/domains/custom`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${params.apiToken}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          domain: params.domain,
-          zoneId: params.zoneId,
-          enabled: true,
-        }),
-      },
-    );
-    if (res.status === 200 || res.status === 201) {
-      return { ok: true, created: true };
-    }
-    if (res.status === 409) {
-      return { ok: true, created: false };
-    }
-    if (res.status === 401 || res.status === 403) {
-      return { ok: false, skippedReason: `HTTP ${res.status} (insufficient R2 permission)` };
-    }
-    return { ok: false, skippedReason: `HTTP ${res.status}` };
-  } catch (err) {
-    return { ok: false, skippedReason: err instanceof Error ? err.message : String(err) };
+  if (!params.zoneId) {
+    return { ok: false, skippedReason: "missing CLOUDFLARE_ZONE_ID or CLOUDFLARE_API_TOKEN" };
   }
+
+  if (params.accountId && params.apiToken) {
+    const fetchImpl = params.fetchImpl ?? fetch;
+    try {
+      const res = await fetchImpl(
+        `${CF_API_BASE}/accounts/${encodeURIComponent(params.accountId)}/r2/buckets/${encodeURIComponent(params.bucketName)}/domains/custom`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${params.apiToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            domain: params.domain,
+            zoneId: params.zoneId,
+            enabled: true,
+          }),
+        },
+      );
+      if (res.status === 200 || res.status === 201) {
+        return { ok: true, created: true };
+      }
+      if (res.status === 409) {
+        return { ok: true, created: false };
+      }
+      if (res.status === 401 || res.status === 403) {
+        return { ok: false, skippedReason: `HTTP ${res.status} (insufficient R2 permission)` };
+      }
+      return { ok: false, skippedReason: `HTTP ${res.status}` };
+    } catch (err) {
+      return { ok: false, skippedReason: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  const proc = runWrangler(
+    [
+      "r2",
+      "bucket",
+      "domain",
+      "add",
+      params.bucketName,
+      "--domain",
+      params.domain,
+      "--zone-id",
+      params.zoneId,
+      "-y",
+    ],
+    params.root,
+    params.spawnImpl,
+  );
+  if (proc.status === 0) {
+    return { ok: true, created: true };
+  }
+  const combined = `${proc.stdout ?? ""}${proc.stderr ?? ""}`;
+  if (/already/i.test(combined)) {
+    return { ok: true, created: false };
+  }
+  return {
+    ok: false,
+    skippedReason: combined.trim().slice(0, 200) || `wrangler exit ${proc.status ?? 1}`,
+  };
 }
 
 const BOOTSTRAP_HTML =
   '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=/admin/setup"><title>Redirecting…</title>';
 
 export async function ensureMirrorBootstrapIndex(params: {
-  accountId: string;
-  apiToken: string;
+  accountId?: string;
+  apiToken?: string;
   bucketName: string;
+  root?: string;
   fetchImpl?: typeof fetch;
+  spawnImpl?: SpawnSyncFn;
 }): Promise<boolean> {
-  const fetchImpl = params.fetchImpl ?? fetch;
-  const objectUrl = `${CF_API_BASE}/accounts/${encodeURIComponent(params.accountId)}/r2/buckets/${encodeURIComponent(params.bucketName)}/objects/index.html`;
+  if (params.accountId && params.apiToken) {
+    const fetchImpl = params.fetchImpl ?? fetch;
+    const objectUrl = `${CF_API_BASE}/accounts/${encodeURIComponent(params.accountId)}/r2/buckets/${encodeURIComponent(params.bucketName)}/objects/index.html`;
+    try {
+      const headRes = await fetchImpl(objectUrl, {
+        method: "HEAD",
+        headers: { Authorization: `Bearer ${params.apiToken}` },
+      });
+      if (headRes.status === 200) {
+        return false;
+      }
+      if (headRes.status !== 404) {
+        return false;
+      }
+      const putRes = await fetchImpl(objectUrl, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${params.apiToken}`,
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+        },
+        body: BOOTSTRAP_HTML,
+      });
+      return putRes.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  const getProc = runWrangler(
+    ["r2", "object", "get", `${params.bucketName}/index.html`, "--remote", "--pipe"],
+    params.root,
+    params.spawnImpl,
+  );
+  if (getProc.status === 0) {
+    return false;
+  }
+
+  const tmpPath = join(
+    tmpdir(),
+    `rin-bootstrap-${Date.now()}-${Math.random().toString(36).slice(2)}.html`,
+  );
   try {
-    const headRes = await fetchImpl(objectUrl, {
-      method: "HEAD",
-      headers: { Authorization: `Bearer ${params.apiToken}` },
-    });
-    if (headRes.status === 200) {
-      return false;
-    }
-    if (headRes.status !== 404) {
-      return false;
-    }
-    const putRes = await fetchImpl(objectUrl, {
-      method: "PUT",
-      headers: {
-        Authorization: `Bearer ${params.apiToken}`,
-        "Content-Type": "text/html; charset=utf-8",
-        "Cache-Control": "no-store",
-      },
-      body: BOOTSTRAP_HTML,
-    });
-    return putRes.ok;
+    writeFileSync(tmpPath, BOOTSTRAP_HTML, "utf8");
+    const putProc = runWrangler(
+      [
+        "r2",
+        "object",
+        "put",
+        `${params.bucketName}/index.html`,
+        "--file",
+        tmpPath,
+        "--content-type",
+        "text/html; charset=utf-8",
+        "--cache-control",
+        "no-store",
+        "--remote",
+      ],
+      params.root,
+      params.spawnImpl,
+    );
+    return putProc.status === 0;
   } catch {
     return false;
+  } finally {
+    rmSync(tmpPath, { force: true });
   }
 }

@@ -39,7 +39,7 @@ export interface SetupStatusResponse {
 export interface HealthBindingsStatus {
   db: boolean;
   r2: boolean;
-  kv: boolean;
+  siteMirror: boolean;
   queue: boolean;
   images: boolean;
   rateLimiter: boolean;
@@ -49,7 +49,7 @@ export interface HealthBindingsStatus {
 
 export interface HealthBindingNames {
   r2?: string | null;
-  kv?: string | null;
+  siteMirror?: string | null;
   queue?: string | null;
   images?: string | null;
   rateLimiter?: string | null;

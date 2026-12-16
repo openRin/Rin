@@ -3,6 +3,7 @@ import {
   BUILTIN_FEATURE_MANIFESTS,
   type FeatureManifest,
   type InferOutput,
+  type MirrorStatusDTO,
   type ThemeMetadata,
   UpdateModulesSchema,
   UpdateSiteSettingsSchema,
@@ -558,6 +559,50 @@ export function createAdminSettingsRoutes(
     invalidateFeatureStatesCache(c.env.DB);
     invalidateMetaSettingCaches();
     return c.json(result);
+  });
+
+  app.get("/mirror/status", requirePermission("site:manage"), async (c) => {
+    const mirror = resolveMirrorBucket(c.env);
+    const siteOrigin = c.env.SITE_ORIGIN?.trim() || null;
+    if (!mirror) {
+      const status: MirrorStatusDTO = {
+        bound: false,
+        bindingName: null,
+        initialized: false,
+        pageCount: 0,
+        epoch: null,
+        siteOrigin,
+      };
+      return c.json(status);
+    }
+    let pageCount = 0;
+    let epoch: number | null = null;
+    let initialized = false;
+    try {
+      const obj = await mirror.bucket.get("_rin_mirror_manifest.json");
+      if (obj) {
+        const raw = await obj.text();
+        const parsed = JSON.parse(raw) as { epoch?: unknown; keys?: unknown };
+        if (Array.isArray(parsed.keys)) {
+          pageCount = parsed.keys.length;
+          initialized = pageCount > 0;
+        }
+        if (typeof parsed.epoch === "number" && Number.isFinite(parsed.epoch)) {
+          epoch = parsed.epoch;
+        }
+      }
+    } catch {
+      // Uninitialized or unreadable manifest treated as not yet synced
+    }
+    const status: MirrorStatusDTO = {
+      bound: true,
+      bindingName: mirror.bindingName,
+      initialized,
+      pageCount,
+      epoch,
+      siteOrigin,
+    };
+    return c.json(status);
   });
 
   app.post("/mirror/sync", requirePermission("site:manage"), async (c) => {

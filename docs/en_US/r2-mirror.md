@@ -59,5 +59,5 @@ Because `SITE_BUCKET` serves `text/html; charset=utf-8` directly on your primary
 ## Enabling & Maintenance
 
 - **Setup**: Set `SITE_DOMAIN=blog.example.com` and run `bun run deploy` as shown in the [Deploy Guide](./guide/deploy.md).
-- **Manual full sync**: Call `POST /api/v1/admin/mirror/sync` as `admin` after initial setup or bulk imports.
+- **Initial & full rebuild**: After initial setup or bulk imports, click **Sync Mirror Now** / **Rebuild Mirror** in **Admin → Dashboard** or **Admin → Settings** (automation can also call `POST /api/v1/admin/mirror/sync`).
 - **Sync static assets only**: `SITE_DOMAIN=blog.example.com bun run mirror:sync-assets`.

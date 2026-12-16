@@ -42,7 +42,7 @@ scripts/
 1. **Worker 极简外壳（`apps/web/src/worker.ts`）** 采用 **Asset-First** 静态资源直出（不使用 `run_worker_first: true`），并通过声明式路由（`apps/web/src/lib/router.ts`）按需懒加载动态模块：
    - `/assets/*`、`/fonts/*`、`/admin/` 与 `/admin/assets/*` 由 Cloudflare Workers Static Assets 直接免费返回（**0 Worker 请求**），配合 `_headers` 设置 `immutable`（哈希静态资源与字体）及 `no-cache, must-revalidate`（`/admin/` 入口 HTML）；缺失的管理后台 SPA 深链接自动回落至 Worker，且 `apps/admin/src/router/index.ts` 内置 chunk 加载异常自动恢复。
    - 未配置 `site.favicon` 时，SSR 输出内联 `<link rel="icon" href="data:," />` 以消除浏览器自动请求 `/favicon.ico`；直接请求 `/favicon.ico`、`/favicon.png` 与 `/apple-touch-icon.png` 时按 `site.favicon` 动态提供（未设置时返回 `404`）。
-   - 公开 `GET`/`HEAD` 页面（匿名读者 `Cache-Control: public, max-age=60, stale-while-revalidate=600`；携带 `rin_d1_bm` 书签的作者会话为 `private, no-cache, must-revalidate`）与 RSS/Atom/JSON Feed、`/sitemap.xml` 共用统一边缘缓存（`caches.default` + 可选 `CACHE_KV`），通过 `normalizeCacheUrl` 规范化查询参数（剥离 `?utm_*`/`?fbclid=*`）、O(1) `cache_epoch` 失效，并对非 `GET`/`HEAD` 请求直接返回 `405`；同时支持 `/page/:num` 简洁分页路径与 `?page=N`。
+   - 公开 `GET`/`HEAD` 页面（匿名读者 `Cache-Control: public, max-age=60, stale-while-revalidate=600`；携带 `rin_d1_bm` 书签的作者会话为 `private, no-cache, must-revalidate`）与 RSS/Atom/JSON Feed、`/sitemap.xml` 共用统一边缘缓存（`caches.default`），通过 `normalizeCacheUrl` 规范化查询参数（剥离 `?utm_*`/`?fbclid=*`）、O(1) `cache_epoch` 失效，并对非 `GET`/`HEAD` 请求直接返回 `405`；同时支持 `/page/:num` 简洁分页路径与 `?page=N`。
    - `POST /api/v1/analytics/visit` 与 `GET /api/v1/analytics/stats/:entryId` 懒加载轻量级 `@openrin/server/analytics` 处理器，利用单次 RTT `DB.batch()` + `waitUntil` 原子更新统计。客户端访问信标（`apps/web/src/client/enhancer.ts` + `apps/web/src/lib/visit-beacon.ts`）仅在 `document.visibilityState === "visible"` 时触发，并在 `sessionStorage` 中做 10 分钟去重。
    - 其余 `/api/*` 请求通过 `app.lazy()` 按路由懒加载 `@openrin/server`；SSR 缓存未命中时再按需加载 Sync Micro-JSX 渲染器（`ssr/render-page.tsx`）与当前启用主题。
    - 不包含交互 Islands 或正文增强的纯静态阅读页面输出 **0 个 `<script type="module">` 标签**。
@@ -57,7 +57,7 @@ scripts/
 
 ## 动态 Cloudflare 绑定、媒体缩略图与 `/blob/*` 代理
 
-- **自动探测绑定（`packages/server/src/cf-bindings.ts`）**：无需修改代码或重建，自动探测 Cloudflare Dashboard 中添加的 **R2**（`MEDIA_BUCKET` 或除镜像桶外的任意 R2 绑定）、**Workers AI**（`AI`）、**KV**（`CACHE_KV`）、**Queues**（`TASK_QUEUE`）、**Images**（`IMAGES`）、**Rate Limiter**（`RATE_LIMITER`）与 **Analytics Engine**（`ANALYTICS_ENGINE`）。
+- **自动探测绑定（`packages/server/src/cf-bindings.ts`）**：无需修改代码或重建，自动探测 Cloudflare Dashboard 中添加的 **R2**（`MEDIA_BUCKET` 或除镜像桶外的任意 R2 绑定）、**Workers AI**（`AI`）、**Queues**（`TASK_QUEUE`）、**Images**（`IMAGES`）、**Rate Limiter**（`RATE_LIMITER`）与 **Analytics Engine**（`ANALYTICS_ENGINE`）。
 - **部署安全保留绑定（`scripts/cf-bindings.ts`）**：`deploy-cf.ts` 部署前会自动拉取线上 Worker 绑定列表，将 Dashboard 手动添加的绑定与 `DB`、`ASSETS` 合并保留。
 - **S3 兼容存储**：支持 Virtual-Hosted 与 Path-Style URL（`s3ForcePathStyle`）、目录前缀（`s3Folder`）与自定义公开域名（`s3AccessHost`）。
 - **响应式媒体缩略图（`media_variants`）**：为图片生成 `sm`（`320w`）、`md`（`768w`）、`lg`（`1440w`）WebP 派生缩略图并保留原图。SSR Fast Reader 与后台 Markdown 预览会自动重写正文图片、封面、动态图片与头像以优先加载派生图（`data-rin-original-src` 保留原图供 Lightbox 放大查看与失败回退）。

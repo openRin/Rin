@@ -10,7 +10,6 @@ import {
   detectCloudflareBindings,
   resolveAnalyticsEngine,
   resolveImagesBinding,
-  resolveKvNamespace,
   resolveR2Bucket,
   resolveRateLimiter,
   resolveTaskQueue,
@@ -241,7 +240,6 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
 
   test("auto-detects preferred and arbitrary Dashboard binding names without cross-contamination", () => {
     const fakeR2 = createFakeR2();
-    const fakeKv = createFakeKv();
     const fakeQueue = createFakeQueue();
     const fakeImages = createFakeImages();
     const fakeLimiter = createFakeRateLimiter();
@@ -258,26 +256,21 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
 
     const emptyDetected = detectCloudflareBindings(emptyEnv);
     expect(emptyDetected.r2).toBeNull();
-    expect(emptyDetected.kv).toBeNull();
     expect(emptyDetected.queue).toBeNull();
     expect(emptyDetected.images).toBeNull();
     expect(emptyDetected.rateLimiter).toBeNull();
     expect(emptyDetected.ai).toBeNull();
     expect(emptyDetected.analyticsEngine).toBeNull();
 
-    // Cross-binding isolation: R2 must not be detected as KV, and KV must not be detected as R2
+    // Cross-binding isolation: KV-like binding must not be detected as R2
     expect(
-      resolveKvNamespace({ DB: emptyEnv.DB, MEDIA_BUCKET: fakeR2 as unknown as R2Bucket }),
-    ).toBeNull();
-    expect(
-      resolveR2Bucket({ DB: emptyEnv.DB, CACHE_KV: fakeKv as unknown as KVNamespace }),
+      resolveR2Bucket({ DB: emptyEnv.DB, CACHE_KV: createFakeKv() } as unknown as RinEnv),
     ).toBeNull();
 
     const customEnv = {
       DB: emptyEnv.DB,
       ASSETS: emptyEnv.ASSETS,
       CUSTOM_BUCKET: fakeR2,
-      MY_KV_STORE: fakeKv,
       MY_JOBS: fakeQueue,
       MY_IMAGES: fakeImages,
       MY_LIMITER: fakeLimiter,
@@ -286,7 +279,6 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
     } as unknown as RinEnv;
 
     expect(resolveR2Bucket(customEnv)?.bindingName).toBe("CUSTOM_BUCKET");
-    expect(resolveKvNamespace(customEnv)?.bindingName).toBe("MY_KV_STORE");
     expect(resolveTaskQueue(customEnv)?.bindingName).toBe("MY_JOBS");
     expect(resolveImagesBinding(customEnv)?.bindingName).toBe("MY_IMAGES");
     expect(resolveRateLimiter(customEnv)?.bindingName).toBe("MY_LIMITER");
@@ -296,39 +288,39 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
 
   test("caches binding detection per env reference in WeakMap without re-scanning", () => {
     let getterHits = 0;
-    const fakeKv = createFakeKv();
+    const fakeQueue = createFakeQueue();
     const envWithGetter = {
       DB: { prepare: () => ({}), batch: async () => [] } as unknown as D1Database,
     } as Record<string, unknown>;
-    Object.defineProperty(envWithGetter, "UNUSUAL_KV_NAME", {
+    Object.defineProperty(envWithGetter, "UNUSUAL_QUEUE_NAME", {
       enumerable: true,
       get() {
         getterHits += 1;
-        return fakeKv;
+        return fakeQueue;
       },
     });
 
     const typedEnv = envWithGetter as unknown as RinEnv;
-    expect(resolveKvNamespace(typedEnv)?.bindingName).toBe("UNUSUAL_KV_NAME");
+    expect(resolveTaskQueue(typedEnv)?.bindingName).toBe("UNUSUAL_QUEUE_NAME");
     expect(getterHits).toBe(1);
 
     // Subsequent calls on the same env reference hit WeakMap cache
-    expect(resolveKvNamespace(typedEnv)?.bindingName).toBe("UNUSUAL_KV_NAME");
+    expect(resolveTaskQueue(typedEnv)?.bindingName).toBe("UNUSUAL_QUEUE_NAME");
     expect(resolveR2Bucket(typedEnv)).toBeNull();
-    expect(detectCloudflareBindings(typedEnv).kv?.bindingName).toBe("UNUSUAL_KV_NAME");
+    expect(detectCloudflareBindings(typedEnv).queue?.bindingName).toBe("UNUSUAL_QUEUE_NAME");
     expect(getterHits).toBe(1);
 
     // A distinct env object triggers a fresh single-pass scan
     const otherEnv = {
       DB: { prepare: () => ({}), batch: async () => [] } as unknown as D1Database,
-      ANOTHER_KV: fakeKv,
+      ANOTHER_QUEUE: fakeQueue,
     } as unknown as RinEnv;
-    expect(resolveKvNamespace(otherEnv)?.bindingName).toBe("ANOTHER_KV");
+    expect(resolveTaskQueue(otherEnv)?.bindingName).toBe("ANOTHER_QUEUE");
   });
 
   test("/v1/health reports all 8 binding booleans and detected bindingNames", async () => {
     const { app, env } = await createTestApp({
-      CUSTOM_KV: createFakeKv() as unknown as KVNamespace,
+      SITE_BUCKET: createFakeR2() as unknown as R2Bucket,
       CUSTOM_AE: createFakeAnalyticsEngine() as unknown as AnalyticsEngineDataset,
     } as Partial<RinEnv>);
 
@@ -338,14 +330,14 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
     expect(body.bindings).toEqual({
       db: true,
       r2: false,
-      kv: true,
+      siteMirror: true,
       queue: false,
       images: false,
       rateLimiter: false,
       ai: false,
       analyticsEngine: true,
     });
-    expect(body.bindingNames?.kv).toBe("CUSTOM_KV");
+    expect(body.bindingNames?.siteMirror).toBe("SITE_BUCKET");
     expect(body.bindingNames?.analyticsEngine).toBe("CUSTOM_AE");
     expect(body.bindingNames?.r2).toBeNull();
   });

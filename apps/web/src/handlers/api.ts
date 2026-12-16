@@ -76,7 +76,7 @@ export async function handleApiRequest(
     const waitUntil = ctx?.waitUntil ? (p: Promise<unknown>) => ctx.waitUntil(p) : undefined;
     const origin = env.SITE_ORIGIN?.trim() || new URL(request.url).origin;
     const tasks: Array<Promise<unknown>> = [
-      invalidateEdgeEpoch(new URL(request.url).origin, nextEpoch, waitUntil, env),
+      invalidateEdgeEpoch(new URL(request.url).origin, nextEpoch, waitUntil),
     ];
     if (resolveMirrorBucket(env)) {
       const hint = classifyMirrorMutation(pathname, method, parsedBody);

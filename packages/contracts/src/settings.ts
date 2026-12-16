@@ -170,3 +170,22 @@ export interface ApplyMigrationsResponseDTO {
   alreadyApplied: string[];
   pending: string[];
 }
+
+export interface MirrorStatusDTO {
+  bound: boolean;
+  bindingName: string | null;
+  initialized: boolean;
+  pageCount: number;
+  epoch: number | null;
+  siteOrigin: string | null;
+}
+
+export interface MirrorSyncResponseDTO {
+  ok: boolean;
+  scope: string;
+  written: number;
+  deleted: number;
+  purged: number;
+  durationMs: number;
+  skipped?: boolean;
+}

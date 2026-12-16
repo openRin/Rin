@@ -39,7 +39,7 @@ Once you have a domain on Cloudflare, enable **0-Worker reads** in two steps:
 
 2. **Add 1 Variable** (**Actions → Variables**):
    - `SITE_DOMAIN`: `blog.example.com`
-3. Re-run **Deploy to Cloudflare Workers**, then call `POST /api/v1/admin/mirror/sync` once to populate the initial mirror.
+3. Re-run **Deploy to Cloudflare Workers**, then open the **Admin Panel** (Dashboard or **Settings**) and click **Sync Mirror Now** in the top banner to populate the initial mirror.
 
 > *(Optional variables: `WORKER_NAME`, `DB_NAME`, `SITE_BUCKET_NAME`, `WORKER_CRONS`, `RIN_PLUGINS`)*
 
@@ -61,10 +61,9 @@ For managing builds directly inside the Cloudflare Dashboard:
 
 ### Step 2: Upgrade to Recommended R2 Mirror
 
-1. Open **Worker → Settings → Bindings → Add → R2 bucket**, bind a dedicated cache bucket as `SITE_BUCKET` (separate from `MEDIA_BUCKET`).
-2. Add `SITE_DOMAIN=blog.example.com` in Worker environment variables.
-3. Attach a Custom Domain (`blog.example.com`) to `SITE_BUCKET` and set the Worker Route to `blog.example.com/api/*` only.
-4. Call `POST /api/v1/admin/mirror/sync` once after setup to populate the initial mirror.
+1. **Recommended (auto-provision rules)**: Add `SITE_DOMAIN=blog.example.com`, `CLOUDFLARE_API_TOKEN` (with the R2 + Zone permissions above), and `CLOUDFLARE_ACCOUNT_ID` to your Workers Builds variables and re-deploy. `bun run deploy` will create `SITE_BUCKET`, attach the Custom Domain, mount `/api/*`, and provision the 3 Clean URL Transform Rules + 1 Cache Rule automatically.
+2. **Manual Dashboard setup (no token)**: Bind a dedicated cache bucket as `SITE_BUCKET` (separate from `MEDIA_BUCKET`), attach Custom Domain `blog.example.com` to `SITE_BUCKET`, set Worker Route to `blog.example.com/api/*` only, and manually add Transform Rules (rewriting `/`, `/post/*`, and `/admin/*` to `index.html`) plus an HTML Cache Rule in **Rules** (R2 Custom Domains do not resolve `index.html` or cache HTML by default).
+3. After setup, open the **Admin Panel** (Dashboard or **Settings**) and click **Sync Mirror Now** to populate the initial mirror.
 
 > When future updates add database migrations, **Admin → Settings** shows a one-click **Apply Database Migrations** banner.
 
@@ -75,14 +74,17 @@ For managing builds directly inside the Cloudflare Dashboard:
 ```bash
 bun install
 
-# Minimal viable deploy (*.workers.dev, zero variables)
+# Minimal viable deploy (Wrangler login only, no API token needed)
+bun x wrangler login
 bun run deploy
 
-# Recommended (custom domain + 0-Worker R2 Write-Through Mirror)
+# Recommended (custom domain + 0-Worker R2 Write-Through Mirror; token needed to auto-provision Zone rules)
+export CLOUDFLARE_API_TOKEN=...
+export CLOUDFLARE_ACCOUNT_ID=...
 SITE_DOMAIN=blog.example.com bun run deploy
 ```
 
-`bun run deploy` (`scripts/deploy-cf.ts`) automatically provisions D1 (and `SITE_BUCKET`), enforces dual-bucket isolation, preserves Dashboard bindings, and deploys.
+`bun run deploy` (`scripts/deploy-cf.ts`) provisions D1 and `SITE_BUCKET` (using Wrangler CLI when no API token is set), enforces dual-bucket isolation, preserves Dashboard bindings, and uploads assets. When `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are set, it also resolves the Zone ID, attaches the R2 Custom Domain, and provisions the 3 Clean URL Transform Rules and edge Cache Rule.
 
 ---
 
@@ -108,13 +110,12 @@ Rin auto-detects additional Dashboard bindings with zero rebuilds:
 | :--- | :--- | :--- |
 | **R2 Static Mirror** | `SITE_BUCKET` | Write-through static mirror cache (see [R2 Write-Through Mirror](../r2-mirror.md)) |
 | **Workers AI** | `AI` | Free-tier AI summaries & batch translation fallback |
-| **KV Namespace** | `CACHE_KV` | Cross-PoP L2 edge cache backing `caches.default` |
 | **Queues** | `TASK_QUEUE` | Async queue for batch AI translation, summaries, and webhooks |
 | **Images** | `IMAGES` | Cloudflare Images binding for media transformations |
 | **Rate Limiter** | `RATE_LIMITER` | Edge rate limiting for public endpoints |
 | **Analytics Engine** | `ANALYTICS_ENGINE` | Optional custom analytics dataset sink |
 
-- **Cron Triggers (`triggers.crons`)**: Uncomment `triggers.crons` in [`wrangler.jsonc`](../../../wrangler.jsonc) for scheduled friend link health checks.
+- **Cron Triggers**: Add a Cron Trigger directly in **Cloudflare Dashboard → Worker → Settings → Trigger Events → Cron Triggers** (e.g. `*/20 * * * *`) for scheduled friend link health checks — preserved across deployments without editing `wrangler.jsonc` (`WORKER_CRONS` is also supported in CI).
 - **Cloudflare Turnstile**: Enter your Turnstile **Site Key** and **Secret Key** in **Admin → Settings → Moderation & Anti-Spam** to protect comments and friend applications.
 
 ---

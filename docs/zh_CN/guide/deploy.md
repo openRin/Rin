@@ -41,7 +41,7 @@ Rin 运行在 **Cloudflare Workers + D1 免费版** 之上，支持**最小可�
 
 2. **添加 1 个 Variable**（仓库 **Actions → Variables**）：
    - `SITE_DOMAIN`：`blog.example.com`
-3. 重新运行一次 **Deploy to Cloudflare Workers**，随后调用 `POST /api/v1/admin/mirror/sync` 完成首次全量镜像。
+3. 重新运行一次 **Deploy to Cloudflare Workers**，随后打开 **管理后台**（仪表盘或 **站点设置**）点击顶部建议横幅中的 **立即同步镜像** 完成首次全量镜像。
 
 > *（其余可选变量：`WORKER_NAME`、`DB_NAME`、`SITE_BUCKET_NAME`、`WORKER_CRONS`、`RIN_PLUGINS`）*
 
@@ -63,10 +63,9 @@ Rin 运行在 **Cloudflare Workers + D1 免费版** 之上，支持**最小可�
 
 ### 第二步：升级为推荐配置（开启 R2 写穿透镜像）
 
-1. 进入 **Worker → Settings → Bindings → Add → R2 bucket**，绑定独立镜像桶 `SITE_BUCKET`（必须与媒体桶 `MEDIA_BUCKET` 分开）。
-2. 在环境变量中添加 `SITE_DOMAIN=blog.example.com`。
-3. 在 Cloudflare Dashboard 为 `SITE_BUCKET` 绑定 Custom Domain（`blog.example.com`），并将 **Workers Routes** 仅设置为 `blog.example.com/api/*`。
-4. 初始化后调用一次 `POST /api/v1/admin/mirror/sync` 完成首次全量镜像。
+1. **推荐（自动下发规则）**：在构建环境变量中添加 `SITE_DOMAIN=blog.example.com`，并补充包含上文 R2 与 Zone 权限的 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID`，重新触发部署；`bun run deploy` 会自动创建 `SITE_BUCKET`、绑定 Custom Domain、将 Worker 路由限制为 `/api/*` 并下发 3 条 Clean URL 重写规则与 1 条边缘缓存规则。
+2. **纯控制台手动配置（无 Token）**：绑定独立镜像桶 `SITE_BUCKET`（与 `MEDIA_BUCKET` 分开）、为 `SITE_BUCKET` 绑定 Custom Domain（`blog.example.com`）、将 **Workers Routes** 设为仅 `blog.example.com/api/*`，并在 **Rules → Transform Rules / Cache Rules** 中为 `/`、`/post/*`、`/admin/*` 手动补充 `index.html` 重写规则与静态 HTML 缓存规则（R2 Custom Domain 默认不会自动补全 `index.html` 也不缓存 HTML）。
+3. 部署与初始化完成后，在 **管理后台**（仪表盘或 **站点设置**）点击 **立即同步镜像** 完成首次全量镜像。
 
 > 后续版本包含数据库结构变更时，**后台 → 站点设置** 顶部会自动弹出「应用数据库迁移」提示，点击即可升级。
 
@@ -77,14 +76,17 @@ Rin 运行在 **Cloudflare Workers + D1 免费版** 之上，支持**最小可�
 ```bash
 bun install
 
-# 最小可行部署（*.workers.dev，零额外参数）
+# 最小可行部署（仅需 wrangler login，无需 API Token）
+bun x wrangler login
 bun run deploy
 
-# 推荐配置（绑定域名并开启 0-Worker R2 写穿透镜像）
+# 推荐配置（绑定域名并开启 0-Worker R2 写穿透镜像；自动下发域名与 Zone 规则需先导出 Token）
+export CLOUDFLARE_API_TOKEN=...
+export CLOUDFLARE_ACCOUNT_ID=...
 SITE_DOMAIN=blog.example.com bun run deploy
 ```
 
-`bun run deploy`（`scripts/deploy-cf.ts`）会自动确保 D1（及 `SITE_BUCKET`）存在、校验双桶隔离、保留 Dashboard 绑定并完成部署。
+`bun run deploy`（`scripts/deploy-cf.ts`）会自动确保 D1 与 `SITE_BUCKET` 存在、校验双桶隔离、保留 Dashboard 绑定并上传静态资源；当提供 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID` 时，还会自动解析 Zone ID、绑定 R2 Custom Domain 并下发 3 条 Clean URL 重写规则与 1 条缓存规则。
 
 ---
 
@@ -110,13 +112,12 @@ Rin 会自动识别 Cloudflare Dashboard 中额外添加的绑定（无需重建
 | :--- | :--- | :--- |
 | **R2 静态镜像桶** | `SITE_BUCKET` | 写穿透静态镜像缓存桶（见 [R2 写穿透镜像](../r2-mirror.md)） |
 | **Workers AI** | `AI` | 未配置外部 AI Key 时用于生成摘要与批量翻译 |
-| **KV Namespace** | `CACHE_KV` | `caches.default` 的跨数据中心 L2 边缘缓存 |
 | **Queues** | `TASK_QUEUE` | 批量 AI 翻译、摘要与 Webhook 异步队列 |
 | **Images** | `IMAGES` | Cloudflare Images 媒体变换与缩略图生成 |
 | **Rate Limiter** | `RATE_LIMITER` | 公开接口边缘限流 |
 | **Analytics Engine** | `ANALYTICS_ENGINE` | 可选自定义统计数据集写入 |
 
-- **定时任务（`triggers.crons`）**：如需定时执行友链健康检查，可在 [`wrangler.jsonc`](../../../wrangler.jsonc) 中取消注释 `triggers.crons`。
+- **定时任务（Cron Triggers）**：直接在 **Cloudflare Dashboard → Worker → Settings → Trigger Events → Cron Triggers** 添加（如 `*/20 * * * *`）即可定时执行友链健康检查，跨部署自动保留，无需修改 `wrangler.jsonc`（CI 场景也可选配 `WORKER_CRONS`）。
 - **Cloudflare Turnstile**：在 **后台 → 站点设置 → 审核与安全** 填入 **Site Key** 与 **Secret Key**，即可为公开评论与友链申请启用人机验证。
 
 ---

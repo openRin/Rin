@@ -150,7 +150,6 @@ export {
   detectCloudflareBindings,
   resolveAnalyticsEngine,
   resolveImagesBinding,
-  resolveKvNamespace,
   resolveMirrorBucket,
   resolveR2Bucket,
   resolveRateLimiter,

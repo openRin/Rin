@@ -2,17 +2,20 @@
 import type {
   AnalyticsOverviewDTO,
   HealthResponse,
+  MirrorStatusDTO,
   SiteBootstrapResponse,
 } from "@openrin/contracts";
 import type { TranslationKey } from "@openrin/i18n";
-import { RinBadge, RinCard, RinColumn, RinGrid, RinRow } from "@openrin/ui";
+import { RinBadge, RinCard, RinColumn, RinGrid, RinRow, toast } from "@openrin/ui";
 import { computed, onMounted, ref } from "vue";
 import AdminSkeleton from "../components/AdminSkeleton.vue";
+import SiteMirrorBanner from "../components/settings/SiteMirrorBanner.vue";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { isModuleEnabled } from "../lib/modules.ts";
 import { RENDER_VERSION } from "../lib/render-version.ts";
 import { sessionState } from "../lib/session.ts";
+import { toastApiError } from "../lib/ui-utils.ts";
 import {
   ANALYTICS_INSIGHTS_PLUGIN_ID,
   AnalyticsInsightsPanel,
@@ -22,6 +25,8 @@ const { t } = useAdminI18n();
 const health = ref<HealthResponse | null>(null);
 const bootstrap = ref<SiteBootstrapResponse | null>(null);
 const overview = ref<AnalyticsOverviewDTO | null>(null);
+const mirrorStatus = ref<MirrorStatusDTO | null>(null);
+const syncingMirror = ref(false);
 const loading = ref(true);
 
 const activeThemeName = computed(() => {
@@ -65,10 +70,12 @@ const bindingRows = computed<BindingStatusRow[]>(() => {
       statusText: b?.r2 ? boundLabel(names?.r2) : t("adminDashboard.s3Fallback"),
     },
     {
-      id: "kv",
-      label: t("adminDashboard.bindingKv"),
-      tone: b?.kv ? "success" : "muted",
-      statusText: b?.kv ? boundLabel(names?.kv) : t("adminDashboard.kvFallback"),
+      id: "siteMirror",
+      label: t("adminDashboard.bindingSiteMirror"),
+      tone: b?.siteMirror ? "success" : "muted",
+      statusText: b?.siteMirror
+        ? boundLabel(names?.siteMirror)
+        : t("adminDashboard.siteMirrorFallback"),
     },
     {
       id: "queue",
@@ -127,25 +134,46 @@ onMounted(async () => {
     health.value = healthRes;
     bootstrap.value = siteRes;
 
-    if (sessionState.user?.role === "admin" && isModuleEnabled("analytics")) {
-      try {
-        overview.value = await apiClient.getAnalyticsOverview();
-      } catch {
-        overview.value = null;
-      }
+    if (sessionState.user?.role === "admin") {
+      const [overviewRes, mirrorRes] = await Promise.all([
+        isModuleEnabled("analytics")
+          ? apiClient.getAnalyticsOverview().catch(() => null)
+          : Promise.resolve(null),
+        apiClient.getMirrorStatus().catch(() => null),
+      ]);
+      overview.value = overviewRes;
+      mirrorStatus.value = mirrorRes;
     } else {
       overview.value = null;
+      mirrorStatus.value = null;
     }
   } finally {
     loading.value = false;
   }
 });
+
+async function handleSyncMirror() {
+  syncingMirror.value = true;
+  try {
+    const res = await apiClient.syncMirror();
+    toast.success(
+      t("adminSettings.mirrorSynced", { written: res.written, durationMs: res.durationMs }),
+    );
+    mirrorStatus.value = await apiClient.getMirrorStatus().catch(() => mirrorStatus.value);
+  } catch (err) {
+    toastApiError(err, t("adminSettings.mirrorSyncFailed"));
+  } finally {
+    syncingMirror.value = false;
+  }
+}
 </script>
 
 <template>
   <AdminSkeleton v-if="loading" variant="dashboard" />
 
   <RinColumn v-else :gap="6">
+    <SiteMirrorBanner :status="mirrorStatus" :syncing="syncingMirror" @sync="handleSyncMirror" />
+
     <RinGrid v-if="overview && isModuleEnabled('analytics')" :cols="4" :gap="4">
       <RinCard variant="elevated" padding="md">
         <RinColumn :gap="2" justify="center" class="admin-stat-card-body">

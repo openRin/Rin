@@ -25,7 +25,7 @@ export async function handleScheduled(
   if (result.invalidated) {
     invalidateIsolateCaches();
     if (env.SITE_ORIGIN) {
-      await invalidateEdgeEpoch(env.SITE_ORIGIN, result.cacheEpoch, undefined, env);
+      await invalidateEdgeEpoch(env.SITE_ORIGIN, result.cacheEpoch);
       if (resolveMirrorBucket(env)) {
         await syncMirrorFull(env, env.SITE_ORIGIN).catch(() => {});
       }
