@@ -211,4 +211,27 @@ describe("@openrin/markdown", () => {
       "https://cdn.example/c.jpg",
     ]);
   });
+
+  test("preserves trusted iframe/video embeds with YouTube referrerpolicy, enables breaks, and strips pre code from plainText", () => {
+    const cleanYt = sanitizeRenderedHtml(
+      '<iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ" referrerpolicy="no-referrer" allowfullscreen><script>alert(1)</script></iframe>',
+    );
+    expect(cleanYt).toContain('<iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ"');
+    expect(cleanYt).toContain('loading="lazy"');
+    expect(cleanYt).toContain('referrerpolicy="strict-origin-when-cross-origin"');
+    expect(cleanYt).not.toContain("<script");
+
+    const cleanVideo = sanitizeRenderedHtml(
+      '<video controls src="/blob/demo.mp4" onerror="alert(1)"><source src="/blob/demo.mp4" type="video/mp4" /></video>',
+    );
+    expect(cleanVideo).toContain("<video controls");
+    expect(cleanVideo).toContain('<source src="/blob/demo.mp4" type="video/mp4">');
+    expect(cleanVideo).not.toContain("onerror");
+
+    const compiled = renderMarkdownEdgeFallback(
+      "Line one\nLine two\n\n```ts\nconst secret = 1;\n```",
+    );
+    expect(compiled.renderedHtml).toContain("Line one<br>Line two");
+    expect(compiled.plainText).toBe("Line one Line two");
+  });
 });

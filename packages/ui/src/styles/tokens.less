@@ -64,14 +64,16 @@
   h1,
   h2,
   h3,
-  h4 {
+  h4,
+  h5,
+  h6 {
     color: var(--rin-text);
     font-weight: 600;
     letter-spacing: -0.02em;
     margin-top: 2em;
     margin-bottom: 0.75em;
     line-height: 1.3;
-    scroll-margin-top: 5.5rem;
+    scroll-margin-top: var(--header-scroll-offset, 5.5rem);
   }
 
   h1 {
@@ -227,6 +229,52 @@
   th {
     background: var(--rin-surface-muted);
     font-weight: 600;
+  }
+
+  iframe {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    aspect-ratio: 16 / 9;
+    height: auto;
+    border: 0;
+    border-radius: var(--rin-radius-md);
+    margin: 1.25rem 0;
+  }
+
+  video {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    border-radius: var(--rin-radius-md);
+    margin: 1.25rem 0;
+  }
+
+  .katex-display {
+    overflow-x: auto;
+    overflow-y: hidden;
+    max-width: 100%;
+    padding: 0.35rem 0;
+    -webkit-overflow-scrolling: touch;
+
+    > .katex {
+      white-space: nowrap;
+
+      > .katex-html {
+        position: relative;
+        display: inline-block;
+        min-width: 100%;
+      }
+    }
+  }
+
+  @media (max-width: 640px) {
+    .katex-display .tag,
+    .katex-display .eqn-num {
+      position: static;
+      display: inline-block;
+      margin-left: 0.75rem;
+    }
   }
 
   .rin-copy-btn {

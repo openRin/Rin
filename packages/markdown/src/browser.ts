@@ -79,7 +79,7 @@ export async function renderMarkdownBrowser(
 
   const marked = new Marked({
     gfm: true,
-    breaks: false,
+    breaks: true,
   });
 
   marked.use({

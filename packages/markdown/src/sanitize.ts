@@ -1,7 +1,6 @@
 const DANGEROUS_CONTAINER_TAGS = [
   "script",
   "style",
-  "iframe",
   "object",
   "embed",
   "noscript",
@@ -10,7 +9,7 @@ const DANGEROUS_CONTAINER_TAGS = [
   "textarea",
 ];
 
-const VOID_TAGS = new Set(["br", "hr", "img", "input", "col", "stop", "use"]);
+const VOID_TAGS = new Set(["br", "hr", "img", "input", "col", "stop", "use", "source"]);
 
 const ALLOWED_TAGS = new Set([
   // Document & prose
@@ -66,6 +65,9 @@ const ALLOWED_TAGS = new Set([
   "div",
   "section",
   "input",
+  "video",
+  "audio",
+  "source",
   // KaTeX / MathML
   "math",
   "semantics",
@@ -122,6 +124,19 @@ const GLOBAL_ALLOWED_ATTRS = new Set([
 const TAG_ALLOWED_ATTRS: Record<string, ReadonlySet<string>> = {
   a: new Set(["href", "target", "rel"]),
   img: new Set(["src", "alt", "width", "height", "loading", "decoding"]),
+  video: new Set([
+    "src",
+    "poster",
+    "controls",
+    "preload",
+    "playsinline",
+    "muted",
+    "loop",
+    "width",
+    "height",
+  ]),
+  audio: new Set(["src", "controls", "preload", "muted", "loop"]),
+  source: new Set(["src", "type"]),
   input: new Set(["type", "checked", "disabled"]),
   th: new Set(["colspan", "rowspan", "align"]),
   td: new Set(["colspan", "rowspan", "align"]),
@@ -379,7 +394,12 @@ function sanitizeTagAttributes(tagName: string, rawAttrs: string): string {
       }
     }
 
-    if (attrName === "href" || attrName === "src" || attrName === "xlink:href") {
+    if (
+      attrName === "href" ||
+      attrName === "src" ||
+      attrName === "poster" ||
+      attrName === "xlink:href"
+    ) {
       if (!isSafeUri(rawVal, tagName, attrName)) {
         continue;
       }
@@ -416,6 +436,98 @@ function sanitizeTagAttributes(tagName: string, rawAttrs: string): string {
   return result.length > 0 ? ` ${result.join(" ")}` : "";
 }
 
+const ALLOWED_IFRAME_HOSTS = new Set([
+  "www.youtube.com",
+  "youtube.com",
+  "www.youtube-nocookie.com",
+  "youtube-nocookie.com",
+  "player.bilibili.com",
+  "bilibili.com",
+  "player.vimeo.com",
+  "vimeo.com",
+  "open.spotify.com",
+  "music.163.com",
+  "codepen.io",
+  "codesandbox.io",
+  "stackblitz.com",
+  "gist.github.com",
+]);
+
+const IFRAME_ALLOWED_ATTRS = new Set([
+  "src",
+  "title",
+  "width",
+  "height",
+  "allow",
+  "allowfullscreen",
+  "frameborder",
+  "loading",
+  "referrerpolicy",
+  "sandbox",
+  "class",
+  "style",
+]);
+
+const SAFE_IFRAME_REFERRER_POLICIES = new Set([
+  "strict-origin-when-cross-origin",
+  "origin",
+  "no-referrer-when-downgrade",
+]);
+
+function sanitizeIframeTag(rawAttrs: string): string {
+  const attrRegex = /([a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  const parsed = new Map<string, string | null>();
+  for (const match of rawAttrs.matchAll(attrRegex)) {
+    const rawName = match[1];
+    if (!rawName) continue;
+    const attrName = rawName.toLowerCase();
+    if (attrName.startsWith("on") || attrName === "srcdoc" || !IFRAME_ALLOWED_ATTRS.has(attrName)) {
+      continue;
+    }
+    const rawVal =
+      match[2] === undefined && match[3] === undefined && match[4] === undefined
+        ? null
+        : (match[2] ?? match[3] ?? match[4] ?? "");
+    parsed.set(attrName, rawVal);
+  }
+
+  const rawSrc = parsed.get("src")?.trim() ?? "";
+  let srcUrl: URL;
+  try {
+    srcUrl = new URL(rawSrc);
+  } catch {
+    return "";
+  }
+  if (srcUrl.protocol !== "https:" || !ALLOWED_IFRAME_HOSTS.has(srcUrl.hostname.toLowerCase())) {
+    return "";
+  }
+
+  const attrs: string[] = [`src="${escapeAttrValue(srcUrl.toString())}"`];
+  for (const [name, val] of parsed) {
+    if (name === "src" || name === "loading" || name === "referrerpolicy") continue;
+    if (name === "style") {
+      if (!val) continue;
+      const safeStyle = sanitizeInlineStyle(val);
+      if (safeStyle) attrs.push(`style="${escapeAttrValue(safeStyle)}"`);
+      continue;
+    }
+    if (val === null) {
+      attrs.push(name);
+    } else {
+      attrs.push(`${name}="${escapeAttrValue(val)}"`);
+    }
+  }
+
+  attrs.push('loading="lazy"');
+  const rawRef = parsed.get("referrerpolicy")?.trim().toLowerCase() ?? "";
+  const refPolicy = SAFE_IFRAME_REFERRER_POLICIES.has(rawRef)
+    ? rawRef
+    : "strict-origin-when-cross-origin";
+  attrs.push(`referrerpolicy="${refPolicy}"`);
+
+  return `<iframe ${attrs.join(" ")}></iframe>`;
+}
+
 /**
  * Pure zero-DOM HTML/SVG allowlist sanitizer safe for Cloudflare Workers.
  */
@@ -425,6 +537,18 @@ export function sanitizeRenderedHtml(html: string): string {
   }
 
   let output = html.replace(/<!--[\s\S]*?-->/g, "");
+
+  const preservedIframes: string[] = [];
+  output = output.replace(
+    /<iframe\b([^>]*)>[\s\S]*?<\/iframe\s*>|<iframe\b([^>]*)\/?>/gi,
+    (_, pairedAttrs?: string, selfAttrs?: string) => {
+      const sanitized = sanitizeIframeTag(pairedAttrs ?? selfAttrs ?? "");
+      if (!sanitized) return "";
+      const token = `__RIN_IFRAME_${preservedIframes.length}__`;
+      preservedIframes.push(sanitized);
+      return token;
+    },
+  );
 
   for (const tag of DANGEROUS_CONTAINER_TAGS) {
     const pairedRe = new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}\\s*>`, "gi");
@@ -449,6 +573,12 @@ export function sanitizeRenderedHtml(html: string): string {
       return `<${tagName}${attrs}${closing}`;
     },
   );
+
+  if (preservedIframes.length > 0) {
+    output = output.replace(/__RIN_IFRAME_(\d+)__/g, (_, idx: string) => {
+      return preservedIframes[Number(idx)] ?? "";
+    });
+  }
 
   return output.trim();
 }

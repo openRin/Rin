@@ -7,7 +7,7 @@ import { type CompiledMarkdownResult, RENDER_VERSION } from "./types.ts";
 
 const edgeMarked = new Marked({
   gfm: true,
-  breaks: false,
+  breaks: true,
 });
 
 edgeMarked.use({
@@ -45,7 +45,8 @@ export function slugifyHeading(text: string): string {
 }
 
 export function extractPlainText(html: string): string {
-  const spacedBlocks = html
+  const withoutCodeBlocks = html.replace(/<pre\b[^>]*>[\s\S]*?<\/pre>/gi, " ");
+  const spacedBlocks = withoutCodeBlocks
     .replace(/<\/(?:p|div|h[1-6]|li|tr|td|th|blockquote|pre|section|article)>/gi, " ")
     .replace(/<(?:br|hr)\s*\/?>/gi, " ")
     .replace(/<[^>]+>/g, "");
