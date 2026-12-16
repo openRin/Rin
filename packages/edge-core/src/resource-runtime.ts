@@ -110,6 +110,11 @@ export interface ResourceUiManifest {
 interface RegisteredResource {
   readonly pluginId: string;
   readonly spec: AdminResourceSpec<Record<string, unknown>>;
+  readonly allowedSelectCols: readonly string[];
+  readonly searchableCols: readonly string[];
+  readonly allowedFilterCols: ReadonlySet<string>;
+  readonly allowedWriteCols: ReadonlySet<string>;
+  readonly actionsById: ReadonlyMap<string, ResourceActionSpec>;
 }
 
 function collectFormKeys(fields: PluginConfigSchema): Set<string> {
@@ -126,6 +131,7 @@ function collectFormKeys(fields: PluginConfigSchema): Set<string> {
 
 export class ResourceRuntimeService {
   private readonly resources = new Map<string, RegisteredResource>();
+  private cachedManifest: ResourceUiManifest[] | null = null;
 
   private key(pluginId: string, resourceId: string): string {
     return `${pluginId}:${resourceId}`;
@@ -136,20 +142,42 @@ export class ResourceRuntimeService {
     spec: AdminResourceSpec<TRow>,
   ): Disposer {
     const k = this.key(pluginId, spec.id);
+    const typedSpec = spec as AdminResourceSpec<Record<string, unknown>>;
+    const allowedSelectCols = typedSpec.columns.map((col) => col.key);
+    const searchableCols = typedSpec.columns.filter((col) => col.searchable).map((col) => col.key);
+    const allowedFilterCols = new Set((typedSpec.filters ?? []).map((f) => f.key));
+    const allowedWriteCols = typedSpec.form
+      ? collectFormKeys(typedSpec.form.fields)
+      : new Set<string>();
+    const actionsById = new Map<string, ResourceActionSpec>();
+    for (const a of typedSpec.actions ?? []) {
+      actionsById.set(a.id, a);
+    }
+
     const entry: RegisteredResource = {
       pluginId,
-      spec: spec as AdminResourceSpec<Record<string, unknown>>,
+      spec: typedSpec,
+      allowedSelectCols,
+      searchableCols,
+      allowedFilterCols,
+      allowedWriteCols,
+      actionsById,
     };
     this.resources.set(k, entry);
+    this.cachedManifest = null;
     return () => {
       if (this.resources.get(k) === entry) {
         this.resources.delete(k);
+        this.cachedManifest = null;
       }
     };
   }
 
   getManifest(): ResourceUiManifest[] {
-    return [...this.resources.values()]
+    if (this.cachedManifest) {
+      return this.cachedManifest;
+    }
+    this.cachedManifest = [...this.resources.values()]
       .sort((a, b) => (a.spec.navOrder ?? 100) - (b.spec.navOrder ?? 100))
       .map(({ pluginId, spec }) => ({
         pluginId,
@@ -179,6 +207,7 @@ export class ResourceRuntimeService {
           ...(a.confirm ? { confirm: a.confirm } : {}),
         })),
       }));
+    return this.cachedManifest;
   }
 
   createRouter<TEnv extends { Bindings: object; Variables: object }>(options: {
@@ -231,20 +260,16 @@ export class ResourceRuntimeService {
 
     app.get("/:pluginId/:resourceId", async (c) => {
       const entry = await resolveEntry(c);
-      const url = new URL(c.req.url);
-      const page = Math.max(1, Number(url.searchParams.get("page") ?? "1") || 1);
-      const pageSize = Math.min(
-        100,
-        Math.max(1, Number(url.searchParams.get("pageSize") ?? "20") || 20),
-      );
-      const q = url.searchParams.get("q")?.trim() || undefined;
-      const sort = url.searchParams.get("sort")?.trim() || undefined;
-      const dirParam = url.searchParams.get("dir");
+      const page = Math.max(1, Number(c.req.query("page") ?? "1") || 1);
+      const pageSize = Math.min(100, Math.max(1, Number(c.req.query("pageSize") ?? "20") || 20));
+      const q = c.req.query("q")?.trim() || undefined;
+      const sort = c.req.query("sort")?.trim() || undefined;
+      const dirParam = c.req.query("dir");
       const dir = dirParam === "asc" || dirParam === "desc" ? dirParam : undefined;
       const filters: Record<string, string> = {};
       for (const f of entry.spec.filters ?? []) {
-        const val = url.searchParams.get(`filter[${f.key}]`) ?? url.searchParams.get(f.key);
-        if (val !== null && val !== "") filters[f.key] = val;
+        const val = c.req.query(`filter[${f.key}]`) ?? c.req.query(f.key);
+        if (val !== undefined && val !== "") filters[f.key] = val;
       }
 
       if (entry.spec.source.kind === "adapter") {
@@ -253,18 +278,13 @@ export class ResourceRuntimeService {
       }
 
       const db = options.getDb(c);
-      const allowedCols = entry.spec.columns.map((col) => col.key);
-      const searchableCols = entry.spec.columns
-        .filter((col) => col.searchable)
-        .map((col) => col.key);
-      const allowedFilters = new Set((entry.spec.filters ?? []).map((f) => f.key));
       const data = await queryD1ResourceList(
         db,
         entry.pluginId,
         entry.spec.source,
-        allowedCols,
-        searchableCols,
-        allowedFilters,
+        entry.allowedSelectCols,
+        entry.searchableCols,
+        entry.allowedFilterCols,
         { page, pageSize, q, sort, dir, filters },
       );
       return c.json({ ...data, page, pageSize });
@@ -294,7 +314,7 @@ export class ResourceRuntimeService {
           entry.pluginId,
           entry.spec.source,
           validated,
-          collectFormKeys(fields),
+          entry.allowedWriteCols,
         );
       }
       await emitInvalidate(entry.spec.invalidateTags, created, c);
@@ -308,8 +328,7 @@ export class ResourceRuntimeService {
       }
       const rowId = c.req.param("rowId");
       const rawBody = (await c.req.json()) as Record<string, unknown>;
-      const fields = entry.spec.form?.fields ?? [];
-      const allowedKeys = collectFormKeys(fields);
+      const allowedKeys = entry.allowedWriteCols;
       const filtered: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(rawBody)) {
         if (allowedKeys.size === 0 || allowedKeys.has(k)) filtered[k] = v;
@@ -359,7 +378,7 @@ export class ResourceRuntimeService {
     app.post("/:pluginId/:resourceId/actions/:actionId", async (c) => {
       const entry = await resolveEntry(c);
       const actionId = c.req.param("actionId");
-      const action = entry.spec.actions?.find((a) => a.id === actionId);
+      const action = entry.actionsById.get(actionId);
       if (!action) return c.json({ error: `Action "${actionId}" not found` }, 404);
       const body = (await c.req.json()) as { ids?: unknown[] };
       const ids = Array.isArray(body.ids) ? body.ids.map(String).filter(Boolean) : [];

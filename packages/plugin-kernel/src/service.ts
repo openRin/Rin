@@ -15,6 +15,7 @@ export type ServiceChangeListener = (name: string, available: boolean) => void;
 export class ServiceRegistry {
   private readonly records: Record<string, ServiceRecord> = Object.create(null);
   private readonly listeners = new Set<ServiceChangeListener>();
+  private readonly listenersByName = new Map<string, Set<ServiceChangeListener>>();
 
   get<K extends ServiceKey>(name: K): ServiceValue<K> | undefined {
     const rec = this.records[name];
@@ -36,6 +37,23 @@ export class ServiceRegistry {
     };
   }
 
+  onServiceChange(name: string, listener: ServiceChangeListener): () => void {
+    let set = this.listenersByName.get(name);
+    if (!set) {
+      set = new Set();
+      this.listenersByName.set(name, set);
+    }
+    set.add(listener);
+    return () => {
+      const current = this.listenersByName.get(name);
+      if (!current) return;
+      current.delete(listener);
+      if (current.size === 0) {
+        this.listenersByName.delete(name);
+      }
+    };
+  }
+
   provide<K extends ServiceKey>(name: K, impl: ServiceValue<K>, ownerId: string): Disposer {
     const prev = this.records[name];
     if (prev !== undefined) {
@@ -54,8 +72,16 @@ export class ServiceRegistry {
   }
 
   private notify(name: string, available: boolean): void {
-    for (const listener of this.listeners) {
-      listener(name, available);
+    const keyed = this.listenersByName.get(name);
+    if (keyed) {
+      for (const listener of keyed) {
+        listener(name, available);
+      }
+    }
+    if (this.listeners.size > 0) {
+      for (const listener of this.listeners) {
+        listener(name, available);
+      }
     }
   }
 }

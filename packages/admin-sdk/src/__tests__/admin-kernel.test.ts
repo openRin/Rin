@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import { FileText } from "lucide-vue-next";
+import { effect } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { createAdminPluginHost } from "../lib/admin-kernel.ts";
 
@@ -123,5 +124,46 @@ describe("AdminPluginHost", () => {
     expect(router.hasRoute("demo")).toBe(false);
     expect(router.currentRoute.value.path).toBe("/");
     expect(injectedPicker).toBe(null);
+  });
+
+  it("batches reactive ref flushes during reconcile and skips unchanged warm reconciles", async () => {
+    const entries = Array.from({ length: 8 }, (_, idx) => ({
+      id: `p-${idx}`,
+      load: () =>
+        defineAdminPlugin({
+          id: `p-${idx}`,
+          inject: ["admin"],
+          apply(ctx) {
+            const admin = ctx.require("admin");
+            ctx.onDispose(
+              admin.addNavItem({
+                id: `nav-${idx}`,
+                to: `/p-${idx}`,
+                label: `P${idx}`,
+                icon: FileText,
+                section: "content",
+                order: idx,
+              }),
+            );
+          },
+        }),
+    }));
+
+    const host = createAdminPluginHost(entries);
+    let reactiveRuns = 0;
+    effect(() => {
+      void host.navItems.value;
+      reactiveRuns++;
+    });
+    reactiveRuns = 0;
+
+    const states = Object.fromEntries(entries.map((e) => [e.id, true]));
+    await host.reconcile(states);
+    expect(reactiveRuns).toBe(1);
+    expect(host.navItems.value.length).toBe(8);
+
+    // Warm reconcile with identical states should trigger 0 reactive updates
+    await host.reconcile({ ...states });
+    expect(reactiveRuns).toBe(1);
   });
 });

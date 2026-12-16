@@ -51,7 +51,9 @@ export class SsrPluginHost {
 
   private readonly pages = new Map<string, SsrPageDefinition<unknown>>();
   private readonly slots = new Map<string, OrderedSlotItem[]>();
+  private readonly dirtySlots = new Set<string>();
   private readonly navItems: OrderedNavItem[] = [];
+  private navDirty = false;
   private readonly enhancerTriggers = new Set<(ctx: SsrEnhancerPredicateContext) => boolean>();
   private readonly batchContributors: Record<SsrPageBatchKind, SsrPageBatchContributor[]> = {
     entry: [],
@@ -80,8 +82,8 @@ export class SsrPluginHost {
           provider,
         };
         list.push(entry);
-        list.sort((a, b) => (a.order !== b.order ? a.order - b.order : a.id - b.id));
         this.slots.set(slot, list);
+        this.dirtySlots.add(slot);
         return () => {
           const cur = this.slots.get(slot);
           if (!cur) return;
@@ -96,7 +98,7 @@ export class SsrPluginHost {
           provider,
         };
         this.navItems.push(entry);
-        this.navItems.sort((a, b) => (a.order !== b.order ? a.order - b.order : a.id - b.id));
+        this.navDirty = true;
         return () => {
           const idx = this.navItems.indexOf(entry);
           if (idx !== -1) this.navItems.splice(idx, 1);
@@ -120,10 +122,14 @@ export class SsrPluginHost {
     this.kernel.provide("ssr", registry);
   }
 
-  async reconcile(modules: Readonly<Record<string, boolean>>, epoch?: number): Promise<void> {
-    // Include a quick state fingerprint so unit tests that mutate modules without bumping epoch still reconcile
-    const stateTag = epoch !== undefined ? epoch : undefined;
-    await this.reconciler.reconcile(modules, {}, stateTag);
+  reconcile(
+    modules: Readonly<Record<string, boolean>>,
+    epoch?: number,
+  ): Promise<boolean> | boolean {
+    if (epoch !== undefined && this.reconciler.isUpToDate(epoch)) {
+      return false;
+    }
+    return this.reconciler.reconcile(modules, undefined, epoch);
   }
 
   getBatchContributors(kind: SsrPageBatchKind): FastBatchContributor[] {
@@ -178,6 +184,10 @@ export class SsrPluginHost {
   }
 
   getNavItems(site: ThemeSiteViewModel | Record<string, unknown>): SsrNavItemInput[] {
+    if (this.navDirty) {
+      this.navItems.sort((a, b) => (a.order !== b.order ? a.order - b.order : a.id - b.id));
+      this.navDirty = false;
+    }
     const out: SsrNavItemInput[] = [];
     for (let i = 0; i < this.navItems.length; i++) {
       const item = this.navItems[i]!.provider(site as Record<string, unknown>);
@@ -190,6 +200,10 @@ export class SsrPluginHost {
     const list = this.slots.get(slot);
     if (!list || list.length === 0) {
       return { nodes: [], needsEnhancer: false };
+    }
+    if (this.dirtySlots.has(slot)) {
+      list.sort((a, b) => (a.order !== b.order ? a.order - b.order : a.id - b.id));
+      this.dirtySlots.delete(slot);
     }
     const nodes: SsrNode[] = [];
     let needsEnhancer = false;

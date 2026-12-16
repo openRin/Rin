@@ -74,9 +74,13 @@ export class EventBus implements EventEmitter {
     const bucket = this.buckets[event];
     if (!bucket || bucket.entries.length === 0) return null;
     if (bucket.dirty) {
-      bucket.sorted = [...bucket.entries].sort((a, b) =>
-        a.priority !== b.priority ? a.priority - b.priority : a.id - b.id,
-      );
+      if (bucket.entries.length === 1) {
+        bucket.sorted = [bucket.entries[0]!];
+      } else {
+        bucket.sorted = [...bucket.entries].sort((a, b) =>
+          a.priority !== b.priority ? a.priority - b.priority : a.id - b.id,
+        );
+      }
       bucket.dirty = false;
     }
     return bucket.sorted;
@@ -93,16 +97,17 @@ export class EventBus implements EventEmitter {
   ): Promise<void> {
     const list = this.getSorted(event);
     if (!list) return;
-    const tasks: Promise<unknown>[] = [];
+    let tasks: Promise<unknown>[] | null = null;
     for (let i = 0; i < list.length; i++) {
       const entry = list[i]!;
       if (entry.once) this.remove(event, entry.id);
       const res = entry.fn(...args);
       if (res && typeof (res as PromiseLike<unknown>).then === "function") {
+        tasks ??= [];
         tasks.push(res as Promise<unknown>);
       }
     }
-    if (tasks.length > 0) {
+    if (tasks) {
       await Promise.all(tasks);
     }
   }
@@ -116,7 +121,10 @@ export class EventBus implements EventEmitter {
     for (let i = 0; i < list.length; i++) {
       const entry = list[i]!;
       if (entry.once) this.remove(event, entry.id);
-      await entry.fn(...args);
+      const res = entry.fn(...args);
+      if (res && typeof (res as PromiseLike<unknown>).then === "function") {
+        await res;
+      }
     }
   }
 
@@ -129,7 +137,9 @@ export class EventBus implements EventEmitter {
     for (let i = 0; i < list.length; i++) {
       const entry = list[i]!;
       if (entry.once) this.remove(event, entry.id);
-      const result = await entry.fn(...args);
+      const raw = entry.fn(...args);
+      const result =
+        raw && typeof (raw as PromiseLike<unknown>).then === "function" ? await raw : raw;
       if (result !== undefined) {
         return result as R;
       }
@@ -144,7 +154,9 @@ export class EventBus implements EventEmitter {
     for (let i = 0; i < list.length; i++) {
       const entry = list[i]!;
       if (entry.once) this.remove(event, entry.id);
-      const next = await entry.fn(current, meta);
+      const raw = entry.fn(current, meta);
+      const next =
+        raw && typeof (raw as PromiseLike<unknown>).then === "function" ? await raw : raw;
       if (next !== undefined) {
         current = next as T;
       }

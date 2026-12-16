@@ -9,7 +9,12 @@ import {
 } from "./types.ts";
 
 export interface FiberHost {
-  readonly services: ServiceRegistry;
+  readonly services: ServiceRegistry & {
+    onServiceChange?: (
+      name: string,
+      listener: (name: string, available: boolean) => void,
+    ) => () => void;
+  };
   createContext(fiber: Fiber): PluginRuntimeContext;
   onFiberDisposed(fiber: Fiber): void;
   reportError(pluginId: string, phase: string, err: unknown): void;
@@ -98,54 +103,93 @@ export class Fiber implements PluginFiberHandle {
     return true;
   }
 
-  async start(): Promise<void> {
-    if (this.disposed) return;
+  start(): Promise<void> {
+    const res = this.startFast();
+    return res ?? Promise.resolve();
+  }
+
+  startFast(): Promise<void> | undefined {
+    if (this.disposed) return undefined;
 
     if (this.requiredServices.length > 0 && !this.unsubServices) {
-      this.unsubServices = this.host.services.onChange((name, available) => {
+      const handler = (_name: string, available: boolean) => {
         if (this.disposed) return;
-        if (!this.requiredServices.includes(name)) return;
         if (!available && this.state === "active") {
           this.host.trackTransition(this.unwindToPending());
         } else if (available && this.state === "pending" && this.allRequiredAvailable()) {
           this.host.trackTransition(this.activate());
         }
-      });
+      };
+      if (this.host.services.onServiceChange) {
+        if (this.requiredServices.length === 1) {
+          this.unsubServices = this.host.services.onServiceChange(
+            this.requiredServices[0]!,
+            handler,
+          );
+        } else {
+          const unsubs = this.requiredServices.map((svc) =>
+            this.host.services.onServiceChange!(svc, handler),
+          );
+          this.unsubServices = () => {
+            for (let i = 0; i < unsubs.length; i++) unsubs[i]!();
+          };
+        }
+      } else {
+        this.unsubServices = this.host.services.onChange((name, available) => {
+          if (this.requiredServices.includes(name)) handler(name, available);
+        });
+      }
     }
 
     if (this.allRequiredAvailable()) {
-      await this.activate();
-    } else {
-      this.state = "pending";
+      return this.activateFast();
     }
+    this.state = "pending";
+    return undefined;
   }
 
-  private async activate(): Promise<void> {
-    if (this.disposed || this.state === "active") return;
+  private activate(): Promise<void> {
+    return this.activateFast() ?? Promise.resolve();
+  }
+
+  private activateFast(): Promise<void> | undefined {
+    if (this.disposed || this.state === "active") return undefined;
     if (this.activePromise) {
-      await this.activePromise;
-      return;
+      return this.activePromise;
     }
 
-    const run = (async () => {
-      this.error = undefined;
-      try {
-        await this.def.apply(this.ctx, this.config);
-        if (!this.disposed) {
-          this.state = "active";
-        }
-      } catch (err) {
-        this.error = err instanceof Error ? err : new Error(String(err));
-        this.state = "failed";
-        this.host.reportError(this.id, "apply", err);
-        await this.unwindDisposers();
-      } finally {
-        this.activePromise = null;
+    this.error = undefined;
+    try {
+      const result = this.def.apply(this.ctx, this.config);
+      if (result && typeof (result as PromiseLike<void>).then === "function") {
+        const run = (async () => {
+          try {
+            await result;
+            if (!this.disposed) {
+              this.state = "active";
+            }
+          } catch (err) {
+            this.error = err instanceof Error ? err : new Error(String(err));
+            this.state = "failed";
+            this.host.reportError(this.id, "apply", err);
+            await this.unwindDisposers();
+          } finally {
+            this.activePromise = null;
+          }
+        })();
+        this.activePromise = run;
+        return run;
       }
-    })();
-
-    this.activePromise = run;
-    await run;
+      if (!this.disposed) {
+        this.state = "active";
+      }
+      return undefined;
+    } catch (err) {
+      this.error = err instanceof Error ? err : new Error(String(err));
+      this.state = "failed";
+      this.host.reportError(this.id, "apply", err);
+      return this.unwindDisposers();
+    }
   }
 
   private async unwindToPending(): Promise<void> {

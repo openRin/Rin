@@ -4,19 +4,35 @@ import type { PluginDefinition, ReconcilePluginEntry, ReconcileSnapshotEntry } f
 interface MountedState {
   readonly entry: ReconcilePluginEntry<unknown>;
   readonly configHash: string;
+  readonly configRef: unknown;
 }
 
-/**
- * Fast, deterministic FNV-1a 32-bit hash of JSON-serialized plugin config.
- */
-function hashConfig(config: unknown): string {
-  const json = config === undefined ? "{}" : (JSON.stringify(config) ?? "{}");
+function hashJson(json: string): string {
   let hash = 0x811c9dc5;
   for (let i = 0; i < json.length; i++) {
     hash ^= json.charCodeAt(i);
     hash = Math.imul(hash, 0x01000193);
   }
   return (hash >>> 0).toString(36);
+}
+
+const EMPTY_CONFIG_HASH = hashJson("{}");
+const EMPTY_CONFIG_OBJ: Record<string, unknown> = Object.freeze({});
+
+function isEmptyPlainObject(value: unknown): boolean {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  for (const _ in value as Record<string, unknown>) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Fast, deterministic FNV-1a 32-bit hash of JSON-serialized plugin config.
+ */
+function hashConfig(config: unknown): string {
+  if (config === undefined || isEmptyPlainObject(config)) return EMPTY_CONFIG_HASH;
+  return hashJson(JSON.stringify(config) ?? "{}");
 }
 
 /**
@@ -30,6 +46,8 @@ export class PluginReconciler {
   private readonly mounted = new Map<string, MountedState>();
   private readonly cachedDefs = new Map<string, PluginDefinition<unknown>>();
   private lastEpoch: number | undefined;
+  private lastStatesSnapshot: Record<string, boolean> | null = null;
+  private lastConfigsRef: Readonly<Record<string, Record<string, unknown>>> | null = null;
   private pendingReconcile: Promise<void> | null = null;
 
   constructor(kernel: Kernel) {
@@ -56,14 +74,53 @@ export class PluginReconciler {
 
   invalidateEpoch(): void {
     this.lastEpoch = undefined;
+    this.lastStatesSnapshot = null;
+    this.lastConfigsRef = null;
+  }
+
+  isUpToDate(epoch?: number): boolean {
+    return epoch !== undefined && this.lastEpoch === epoch;
+  }
+
+  private matchesLastStates(
+    moduleStates: Readonly<Record<string, boolean>>,
+    pluginConfigs: Readonly<Record<string, Record<string, unknown>>>,
+  ): boolean {
+    if (!this.lastStatesSnapshot) return false;
+    if (this.lastConfigsRef !== pluginConfigs) {
+      if (!isEmptyPlainObject(this.lastConfigsRef) || !isEmptyPlainObject(pluginConfigs)) {
+        return false;
+      }
+    }
+    for (const [id, entry] of this.registry) {
+      const enabled = entry.locked ? true : (moduleStates[id] ?? entry.defaultEnabled ?? true);
+      if (this.lastStatesSnapshot[id] !== enabled) return false;
+    }
+    return true;
   }
 
   async reconcile(
     moduleStates: Readonly<Record<string, boolean>>,
-    pluginConfigs: Readonly<Record<string, Record<string, unknown>>> = {},
+    pluginConfigs: Readonly<Record<string, Record<string, unknown>>> = EMPTY_CONFIG_OBJ as Record<
+      string,
+      Record<string, unknown>
+    >,
     epoch?: number,
   ): Promise<boolean> {
     if (epoch !== undefined && this.lastEpoch === epoch) {
+      if (this.kernel.hasPendingTransitions()) {
+        await this.kernel.flush();
+      }
+      return false;
+    }
+    if (
+      epoch === undefined &&
+      !this.pendingReconcile &&
+      this.matchesLastStates(moduleStates, pluginConfigs)
+    ) {
+      if (this.kernel.hasPendingTransitions()) {
+        await this.kernel.flush();
+      }
       return false;
     }
 
@@ -94,11 +151,12 @@ export class PluginReconciler {
       config: Record<string, unknown>;
       configHash: string;
     }> = [];
+    const nextSnapshot: Record<string, boolean> = {};
 
     for (const [id, entry] of this.registry) {
       const enabled = entry.locked ? true : (moduleStates[id] ?? entry.defaultEnabled ?? true);
-      const config = pluginConfigs[id] ?? {};
-      const configHash = hashConfig(config);
+      nextSnapshot[id] = enabled;
+      const config = pluginConfigs[id] ?? (EMPTY_CONFIG_OBJ as Record<string, unknown>);
       const prev = this.mounted.get(id);
 
       if (!enabled) {
@@ -109,28 +167,51 @@ export class PluginReconciler {
       }
 
       if (!prev) {
-        toMount.push({ entry, config, configHash });
-      } else if (prev.configHash !== configHash) {
-        await this.disposeEntry(id, prev.entry);
-        toMount.push({ entry, config, configHash });
+        toMount.push({ entry, config, configHash: hashConfig(config) });
+      } else if (prev.configRef !== config) {
+        const configHash = hashConfig(config);
+        if (prev.configHash !== configHash) {
+          await this.disposeEntry(id, prev.entry);
+          toMount.push({ entry, config, configHash });
+        } else {
+          this.mounted.set(id, { entry: prev.entry, configHash, configRef: config });
+        }
       }
     }
 
-    for (const item of toMount) {
-      let def = this.cachedDefs.get(item.entry.id);
-      if (!def) {
-        def = await item.entry.load();
-        this.cachedDefs.set(item.entry.id, def);
-      }
+    const needLoad = toMount.filter((item) => !this.cachedDefs.has(item.entry.id));
+    if (needLoad.length === 1) {
+      const item = needLoad[0]!;
+      this.cachedDefs.set(item.entry.id, await item.entry.load());
+    } else if (needLoad.length > 1) {
+      await Promise.all(
+        needLoad.map(async (item) => {
+          const def = await item.entry.load();
+          this.cachedDefs.set(item.entry.id, def);
+        }),
+      );
+    }
+
+    for (let i = 0; i < toMount.length; i++) {
+      const item = toMount[i]!;
+      const def = this.cachedDefs.get(item.entry.id)!;
       this.mounted.set(item.entry.id, {
         entry: item.entry,
         configHash: item.configHash,
+        configRef: item.config,
       });
-      await this.kernel.mount(item.entry.id, def, item.config);
+      const pending = this.kernel.mountFast(item.entry.id, def, item.config);
+      if (pending && typeof (pending as PromiseLike<unknown>).then === "function") {
+        await pending;
+      }
     }
 
-    await this.kernel.flush();
+    if (this.kernel.hasPendingTransitions()) {
+      await this.kernel.flush();
+    }
 
+    this.lastStatesSnapshot = nextSnapshot;
+    this.lastConfigsRef = pluginConfigs;
     if (epoch !== undefined) {
       this.lastEpoch = epoch;
     }

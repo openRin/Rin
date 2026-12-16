@@ -134,15 +134,31 @@ export class ServerPluginHost {
     return out;
   }
 
-  async reconcile(env: RinEnv, db: D1Database = env.DB): Promise<void> {
+  reconcile(env: RinEnv, db: D1Database = env.DB): Promise<void> | void {
     this.state.db = db;
     this.state.env = env;
     const cacheKey = env.DB ?? db;
 
     const now = Date.now();
-    let snap = snapshotCache.get(cacheKey);
+    const snap = snapshotCache.get(cacheKey);
+    if (snap && snap.expiresAt > now && this.reconciler.isUpToDate(snap.epoch)) {
+      this.state.pluginConfigs = snap.configs;
+      return;
+    }
+
+    return this.reconcileAsync(db, env.RIN_FORCE_PLUGINS, cacheKey, snap, now);
+  }
+
+  private async reconcileAsync(
+    db: D1Database,
+    forcedRawEnv: string | undefined,
+    cacheKey: D1Database,
+    existingSnap: CachedReconcileSnapshot | undefined,
+    now: number,
+  ): Promise<void> {
+    let snap = existingSnap;
     if (!snap || snap.expiresAt <= now) {
-      snap = await this.readSnapshotFromDb(db, env.RIN_FORCE_PLUGINS);
+      snap = await this.readSnapshotFromDb(db, forcedRawEnv);
       snapshotCache.set(cacheKey, snap);
       setCachedFeatureStates(cacheKey, snap.states);
     }

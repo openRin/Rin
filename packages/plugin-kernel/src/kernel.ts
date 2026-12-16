@@ -66,6 +66,10 @@ export class Kernel implements FiberHost, KernelContextBackend {
     this.transitions.add(tracked);
   }
 
+  hasPendingTransitions(): boolean {
+    return this.transitions.size > 0;
+  }
+
   async flush(): Promise<void> {
     while (this.transitions.size > 0) {
       await Promise.all([...this.transitions]);
@@ -111,14 +115,27 @@ export class Kernel implements FiberHost, KernelContextBackend {
     def: PluginDefinition<TConfig>,
     config: TConfig = {} as TConfig,
   ): Promise<PluginFiberHandle> {
+    return this.mountFast(id, def, config);
+  }
+
+  mountFast<TConfig = Record<string, unknown>>(
+    id: string,
+    def: PluginDefinition<TConfig>,
+    config: TConfig = {} as TConfig,
+  ): PluginFiberHandle | Promise<PluginFiberHandle> {
     const existing = this.fibers.get(id);
     if (existing) {
-      await existing.dispose();
+      return existing.dispose().then(async () => {
+        const fiber = new Fiber(id, def as PluginDefinition<unknown>, config, this, null);
+        this.fibers.set(id, fiber);
+        await fiber.start();
+        return fiber;
+      });
     }
     const fiber = new Fiber(id, def as PluginDefinition<unknown>, config, this, null);
     this.fibers.set(id, fiber);
-    await fiber.start();
-    return fiber;
+    const pending = fiber.startFast();
+    return pending ? pending.then(() => fiber) : fiber;
   }
 
   mountChild<TConfig>(

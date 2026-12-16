@@ -40,6 +40,21 @@ export interface RegisteredAdminSlotItem extends AdminSlotDefinition {
 
 let boundRouter: Router | null = null;
 
+function shallowBoolMapEqual(
+  a: Record<string, boolean> | null,
+  b: Readonly<Record<string, boolean>>,
+): boolean {
+  if (!a) return false;
+  const aKeys = Object.keys(a);
+  const bKeys = Object.keys(b);
+  if (aKeys.length !== bKeys.length) return false;
+  for (let i = 0; i < aKeys.length; i++) {
+    const k = aKeys[i]!;
+    if (a[k] !== b[k]) return false;
+  }
+  return true;
+}
+
 export function createAdminPluginHost(entries: readonly ReconcilePluginEntry[] = []) {
   const navItemsRef = shallowRef<RegisteredAdminNavItem[]>([]);
   const slotsRef = shallowRef<Map<string, RegisteredAdminSlotItem[]>>(new Map());
@@ -51,6 +66,47 @@ export function createAdminPluginHost(entries: readonly ReconcilePluginEntry[] =
   );
   const registeredRoutes = new Map<string, RouteRecordRaw>();
   let routerRef: Router | null = boundRouter;
+
+  const navItemsBacking: RegisteredAdminNavItem[] = [];
+  const slotsBacking = new Map<string, RegisteredAdminSlotItem[]>();
+  const configSchemasBacking = new Map<string, PluginConfigSchema>();
+  const pluginMessagesBacking = new Map<string, Record<string, Record<string, string>>>();
+  let batchDepth = 0;
+  let navDirty = false;
+  let slotsDirty = false;
+  let schemasDirty = false;
+  let messagesDirty = false;
+  let lastStatesSnapshot: Record<string, boolean> | null = null;
+
+  const flushReactiveRefs = () => {
+    if (navDirty) {
+      navItemsRef.value = [...navItemsBacking].sort((a, b) => a.order - b.order);
+      navDirty = false;
+    }
+    if (slotsDirty) {
+      const next = new Map<string, RegisteredAdminSlotItem[]>();
+      for (const [slot, list] of slotsBacking) {
+        next.set(
+          slot,
+          [...list].sort((a, b) => a.order - b.order),
+        );
+      }
+      slotsRef.value = next;
+      slotsDirty = false;
+    }
+    if (schemasDirty) {
+      configSchemasRef.value = new Map(configSchemasBacking);
+      schemasDirty = false;
+    }
+    if (messagesDirty) {
+      const next = new Map<string, Record<string, Record<string, string>>>();
+      for (const [loc, dicts] of pluginMessagesBacking) {
+        next.set(loc, { ...dicts });
+      }
+      pluginMessagesRef.value = next;
+      messagesDirty = false;
+    }
+  };
 
   const kernel: Kernel = createKernel();
   const reconciler = new PluginReconciler(kernel);
@@ -69,9 +125,16 @@ export function createAdminPluginHost(entries: readonly ReconcilePluginEntry[] =
         ...item,
         order: item.order ?? 100,
       };
-      navItemsRef.value = [...navItemsRef.value, record].sort((a, b) => a.order - b.order);
+      navItemsBacking.push(record);
+      navDirty = true;
+      if (batchDepth === 0) flushReactiveRefs();
       return () => {
-        navItemsRef.value = navItemsRef.value.filter((x) => x !== record);
+        const idx = navItemsBacking.indexOf(record);
+        if (idx !== -1) {
+          navItemsBacking.splice(idx, 1);
+          navDirty = true;
+          if (batchDepth === 0) flushReactiveRefs();
+        }
       };
     },
     addRoute(route: AdminRouteDefinition): Disposer {
@@ -103,20 +166,22 @@ export function createAdminPluginHost(entries: readonly ReconcilePluginEntry[] =
         ...definition,
         order: definition.order ?? 100,
       };
-      const next = new Map(slotsRef.value);
-      const list = [...(next.get(slot) ?? []), record].sort((a, b) => a.order - b.order);
-      next.set(slot, list);
-      slotsRef.value = next;
+      const list = slotsBacking.get(slot) ?? [];
+      list.push(record);
+      slotsBacking.set(slot, list);
+      slotsDirty = true;
+      if (batchDepth === 0) flushReactiveRefs();
 
       return () => {
-        const updated = new Map(slotsRef.value);
-        const filtered = (updated.get(slot) ?? []).filter((x) => x !== record);
-        if (filtered.length > 0) {
-          updated.set(slot, filtered);
-        } else {
-          updated.delete(slot);
+        const cur = slotsBacking.get(slot);
+        if (!cur) return;
+        const idx = cur.indexOf(record);
+        if (idx !== -1) {
+          cur.splice(idx, 1);
+          if (cur.length === 0) slotsBacking.delete(slot);
+          slotsDirty = true;
+          if (batchDepth === 0) flushReactiveRefs();
         }
-        slotsRef.value = updated;
       };
     },
     addMessages(locale: string, messages: Record<string, unknown>): Disposer {
@@ -127,27 +192,29 @@ export function createAdminPluginHost(entries: readonly ReconcilePluginEntry[] =
           stringMessages[k] = v;
         }
       }
-      const next = new Map(pluginMessagesRef.value);
-      const byLocale = { ...(next.get(locale) ?? {}), [bucketId]: stringMessages };
-      next.set(locale, byLocale);
-      pluginMessagesRef.value = next;
+      const byLocale = pluginMessagesBacking.get(locale) ?? {};
+      byLocale[bucketId] = stringMessages;
+      pluginMessagesBacking.set(locale, byLocale);
+      messagesDirty = true;
+      if (batchDepth === 0) flushReactiveRefs();
 
       return () => {
-        const updated = new Map(pluginMessagesRef.value);
-        const current = { ...(updated.get(locale) ?? {}) };
-        delete current[bucketId];
-        updated.set(locale, current);
-        pluginMessagesRef.value = updated;
+        const cur = pluginMessagesBacking.get(locale);
+        if (!cur || !(bucketId in cur)) return;
+        delete cur[bucketId];
+        messagesDirty = true;
+        if (batchDepth === 0) flushReactiveRefs();
       };
     },
     registerConfigSchema(id: string, schema: PluginConfigSchema): Disposer {
-      const next = new Map(configSchemasRef.value);
-      next.set(id, schema);
-      configSchemasRef.value = next;
+      configSchemasBacking.set(id, schema);
+      schemasDirty = true;
+      if (batchDepth === 0) flushReactiveRefs();
       return () => {
-        const updated = new Map(configSchemasRef.value);
-        updated.delete(id);
-        configSchemasRef.value = updated;
+        if (configSchemasBacking.delete(id)) {
+          schemasDirty = true;
+          if (batchDepth === 0) flushReactiveRefs();
+        }
       };
     },
   };
@@ -155,8 +222,22 @@ export function createAdminPluginHost(entries: readonly ReconcilePluginEntry[] =
   kernel.provide("admin", registry);
 
   async function reconcile(states: Record<string, boolean>): Promise<void> {
-    pluginStatesRef.value = { ...states };
-    await reconciler.reconcile(states);
+    if (shallowBoolMapEqual(lastStatesSnapshot, states)) {
+      return;
+    }
+    const nextStates = { ...states };
+    lastStatesSnapshot = nextStates;
+    pluginStatesRef.value = nextStates;
+
+    batchDepth++;
+    try {
+      await reconciler.reconcile(nextStates);
+    } finally {
+      batchDepth--;
+      if (batchDepth === 0) {
+        flushReactiveRefs();
+      }
+    }
 
     const targetRouter = routerRef ?? boundRouter;
     if (targetRouter) {

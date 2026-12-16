@@ -46,9 +46,9 @@ export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEn
   attachHostToApp(app, host);
   const moduleManifests = host.getAllManifests();
 
-  app.beforeDispatch(async (c) => {
+  app.beforeDispatch((c) => {
     c.set("pluginHost", host);
-    await host.reconcile(c.env, c.env.DB);
+    return host.reconcile(c.env, c.env.DB);
   });
 
   app.use("*", serverTimingMiddleware);
