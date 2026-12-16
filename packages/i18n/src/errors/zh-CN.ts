@@ -93,7 +93,7 @@ export const ZH_CN_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "media.invalidId": "媒体资源 ID 无效",
   "media.notFound": "媒体资源不存在",
   "media.cannotDeleteOther": "不能删除其他用户的媒体资源",
-  "media.invalidCompressPayload": "批量压缩请求参数无效",
+  "media.invalidCompressPayload": "批量生成缩略图请求参数无效",
 
   "settings.invalidCorsOrigin": "无效的 CORS 来源：{{origin}}",
   "settings.invalidPayload": "站点设置参数无效",

@@ -7,6 +7,7 @@ import {
   type SupportedLocale,
   type UpsertTranslationInput,
 } from "@openrin/contracts";
+import { buildLocalizedPath } from "@openrin/i18n";
 import type { CompiledMarkdownResult } from "@openrin/markdown/browser";
 import { extractImagesFromMarkdown } from "@openrin/markdown/edge";
 import {
@@ -22,6 +23,7 @@ import {
   toast,
 } from "@openrin/ui";
 import {
+  ExternalLink,
   GripVertical,
   Languages,
   Plus,
@@ -67,6 +69,7 @@ const entryId = computed(() => {
 });
 
 const enabledLocales = ref<SupportedLocale[]>([...SUPPORTED_LOCALES]);
+const defaultLocale = ref<SupportedLocale>("zh-CN");
 const activeLocale = ref<SupportedLocale>("zh-CN");
 
 const slug = ref("");
@@ -186,10 +189,45 @@ const statusBadgeLabel = computed(() => {
   }
 });
 
+const statusBadgeTone = computed<"success" | "warning" | "muted">(() => {
+  switch (status.value) {
+    case "published":
+      return "success";
+    case "draft":
+      return "warning";
+    default:
+      return "muted";
+  }
+});
+
+const visibilityBadgeLabel = computed(() => {
+  if (status.value !== "published") {
+    return t("adminEntries.visibilityPrivate");
+  }
+  return listed.value ? t("adminEntries.visibilityPublic") : t("adminEntries.visibilityUnlisted");
+});
+
+const visibilityBadgeTone = computed<"default" | "warning" | "muted">(() => {
+  if (status.value !== "published") {
+    return "muted";
+  }
+  return listed.value ? "default" : "warning";
+});
+
+const publicEntryHref = computed(() => {
+  const cleanSlug = slug.value.trim();
+  if (!entryId.value || status.value !== "published" || !cleanSlug) {
+    return null;
+  }
+  const basePath = type.value === "page" ? `/${cleanSlug}` : `/post/${cleanSlug}`;
+  return buildLocalizedPath(basePath, activeLocale.value, defaultLocale.value);
+});
+
 onMounted(async () => {
   try {
     const bootstrap = await apiClient.getSiteBootstrap();
     enabledLocales.value = bootstrap.site.i18n.enabledLocales;
+    defaultLocale.value = bootstrap.site.i18n.defaultLocale;
 
     if (entryId.value) {
       const detail = await apiClient.getAdminEntry(entryId.value);
@@ -477,7 +515,21 @@ const editorMoreMenuItems = computed<RinDropdownMenuItem[]>(() => {
         </RinRow>
 
         <RinRow :gap="2" align="center" wrap>
-          <RinBadge :tone="status === 'published' ? 'success' : 'muted'">{{ statusBadgeLabel }}</RinBadge>
+          <RinBadge :tone="statusBadgeTone">{{ statusBadgeLabel }}</RinBadge>
+          <RinBadge :tone="visibilityBadgeTone">{{ visibilityBadgeLabel }}</RinBadge>
+          <RinButton
+            v-if="publicEntryHref"
+            as="a"
+            :href="publicEntryHref"
+            target="_blank"
+            rel="noopener noreferrer"
+            variant="secondary"
+            size="sm"
+            :title="publicEntryHref"
+          >
+            <ExternalLink :size="14" />
+            <span>{{ t("adminEditor.viewEntry") }}</span>
+          </RinButton>
           <RinButton variant="secondary" size="sm" @click="settingsDialogOpen = true">
             <SlidersHorizontal :size="14" />
             <span>{{ t("adminEditor.entrySettings") }}</span>

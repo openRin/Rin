@@ -26,7 +26,6 @@ import {
   Globe,
   Layers,
   Link2,
-  Minimize2,
   Sparkles,
   Trash2,
   User,
@@ -401,7 +400,7 @@ const toolbarMenuItems = computed<RinDropdownMenuItem[]>(() => [
   {
     id: "recompress-all",
     label: t("adminMedia.recompressAll"),
-    icon: Minimize2,
+    icon: Layers,
     disabled: compressing.value || assets.value.length === 0,
     onSelect: () => {
       void runBatchCompress(true);
@@ -425,7 +424,7 @@ function getMediaMenuItems(asset: MediaAssetDTO): RinDropdownMenuItem[] {
     items.push({
       id: "compress",
       label: t("adminMedia.recompressOne"),
-      icon: Minimize2,
+      icon: Layers,
       disabled: compressing.value,
       onSelect: () => {
         void runBatchCompress(true, [asset.id]);
@@ -505,7 +504,7 @@ function getMediaMenuItems(asset: MediaAssetDTO): RinDropdownMenuItem[] {
           :disabled="compressing || pendingCompressCount === 0"
           @click="runBatchCompress(false)"
         >
-          <Minimize2 :size="14" />
+          <Layers :size="14" />
           <span>
             {{
               compressing

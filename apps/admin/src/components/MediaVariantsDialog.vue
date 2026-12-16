@@ -9,7 +9,7 @@ import {
   RinImage,
   RinRow,
 } from "@openrin/ui";
-import { Copy, ExternalLink, Minimize2 } from "lucide-vue-next";
+import { Copy, ExternalLink, Layers } from "lucide-vue-next";
 import { computed } from "vue";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { copyWithToast } from "../lib/ui-utils.ts";
@@ -79,7 +79,7 @@ function openExternal(url: string) {
             :disabled="props.compressing"
             @click="emit('recompress', props.asset)"
           >
-            <Minimize2 :size="14" />
+            <Layers :size="14" />
             <span>{{ t("adminMedia.recompressOne") }}</span>
           </RinButton>
           <RinButton

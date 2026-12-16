@@ -73,6 +73,31 @@ function statusLabel(status: string): string {
   }
 }
 
+function statusTone(status: string): "success" | "warning" | "muted" {
+  switch (status) {
+    case "published":
+      return "success";
+    case "draft":
+      return "warning";
+    default:
+      return "muted";
+  }
+}
+
+function visibilityLabel(item: AdminEntryListItemDTO): string {
+  if (item.status !== "published") {
+    return t("adminEntries.visibilityPrivate");
+  }
+  return item.listed ? t("adminEntries.visibilityPublic") : t("adminEntries.visibilityUnlisted");
+}
+
+function visibilityTone(item: AdminEntryListItemDTO): "default" | "warning" | "muted" {
+  if (item.status !== "published") {
+    return "muted";
+  }
+  return item.listed ? "default" : "warning";
+}
+
 onMounted(() => {
   void loadEntries();
   void loadTranslateMeta();
@@ -308,8 +333,11 @@ async function handleBatchRerender() {
               <RouterLink :to="`/entries/${item.id}`" class="rin-text" data-size="sm" data-weight="semibold">
                 {{ item.translations[0]?.title || item.slug }}
               </RouterLink>
-              <RinBadge :tone="item.status === 'published' ? 'success' : 'muted'">
+              <RinBadge :tone="statusTone(item.status)">
                 {{ statusLabel(item.status) }}
+              </RinBadge>
+              <RinBadge :tone="visibilityTone(item)">
+                {{ visibilityLabel(item) }}
               </RinBadge>
               <RinBadge v-if="item.pinned" tone="accent">{{ t("adminEntries.pinned") }}</RinBadge>
             </RinRow>
