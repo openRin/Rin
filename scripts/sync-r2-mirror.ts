@@ -7,6 +7,7 @@ export {
   ensureR2Bucket,
   ensureR2CustomDomain,
   type MirrorProvisionResult,
+  purgeZoneUrls,
   type ResolvedZone,
   resolveZoneForDomain,
 } from "./cf-r2-mirror-api.ts";

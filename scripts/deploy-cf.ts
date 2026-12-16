@@ -13,6 +13,7 @@ import {
   ensureMirrorZoneRules,
   ensureR2Bucket,
   ensureR2CustomDomain,
+  purgeZoneUrls,
   resolveMirrorConfig,
   resolveZoneForDomain,
   uploadMirrorAssets,
@@ -521,6 +522,14 @@ async function main() {
           console.log(
             `Updated Cloudflare Zone Transform & Cache Rules for ${attachedMirrorDomains.join(", ")}.`,
           );
+          await purgeZoneUrls({
+            zoneId,
+            apiToken,
+            urls: attachedMirrorDomains.flatMap((d) => [
+              `https://${d}/`,
+              `https://${d}/index.html`,
+            ]),
+          });
         } catch (err) {
           console.warn(
             `Skipped updating Cloudflare Zone Transform & Cache Rules: ${err instanceof Error ? err.message : String(err)}`,

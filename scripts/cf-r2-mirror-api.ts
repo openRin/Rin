@@ -316,3 +316,29 @@ export async function ensureMirrorBootstrapIndex(params: {
     rmSync(tmpPath, { force: true });
   }
 }
+
+export async function purgeZoneUrls(params: {
+  zoneId: string;
+  apiToken: string;
+  urls: readonly string[];
+  fetchImpl?: typeof fetch;
+}): Promise<boolean> {
+  if (params.urls.length === 0) return true;
+  const fetchImpl = params.fetchImpl ?? fetch;
+  try {
+    const res = await fetchImpl(
+      `${CF_API_BASE}/zones/${encodeURIComponent(params.zoneId)}/purge_cache`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${params.apiToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ files: params.urls }),
+      },
+    );
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
