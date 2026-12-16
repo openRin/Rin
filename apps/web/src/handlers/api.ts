@@ -38,8 +38,16 @@ export async function handleApiRequest(
   const method = request.method;
   const { pathname } = new URL(request.url);
   const isMcpReadOnly = pathname === "/api/mcp" && res.headers.get("X-Rin-Mutated") !== "1";
-  const isNonMutatingPublicWrite = pathname.startsWith("/api/v1/auth/") || isMcpReadOnly;
-  if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS" && !isNonMutatingPublicWrite) {
+  const isNonMutatingAuthWrite =
+    pathname.startsWith("/api/v1/auth/") && pathname !== "/api/v1/auth/profile";
+  const isNonMutatingPublicWrite = isNonMutatingAuthWrite || isMcpReadOnly;
+  if (
+    res.ok &&
+    method !== "GET" &&
+    method !== "HEAD" &&
+    method !== "OPTIONS" &&
+    !isNonMutatingPublicWrite
+  ) {
     invalidateIsolateCaches();
     let nextEpoch: number | undefined;
     if (res.headers.get("content-type")?.includes("application/json")) {

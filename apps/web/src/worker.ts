@@ -75,6 +75,11 @@ async function serveEmbeddedAdmin({ request, url, env }: WorkerContext): Promise
   return new Response("Not Found", { status: 404 });
 }
 
+function hasD1BookmarkCookie(request: Request): boolean {
+  const cookie = request.headers.get("cookie") ?? "";
+  return /(?:^|;\s*)rin_d1_bm=/.test(cookie);
+}
+
 async function renderAndStoreHtml(
   request: Request,
   env: RinEnv,
@@ -86,6 +91,7 @@ async function renderAndStoreHtml(
   const contentType = res.headers.get("content-type") ?? "";
   const cacheControl = res.headers.get("cache-control") ?? "";
   if (
+    env.RIN_DISABLE_EDGE_CACHE !== "true" &&
     res.status === 200 &&
     contentType.includes("text/html") &&
     !cacheControl.includes("no-store")
@@ -125,7 +131,11 @@ async function handleStaticAsset(ctx: WorkerContext): Promise<Response> {
 }
 
 async function handleSsr({ request, env, ctx, waitUntil }: WorkerContext): Promise<Response> {
-  if (request.method === "GET") {
+  if (
+    request.method === "GET" &&
+    env.RIN_DISABLE_EDGE_CACHE !== "true" &&
+    !hasD1BookmarkCookie(request)
+  ) {
     const hit = await matchEdgePage(request.url, env, waitUntil);
     if (hit?.fresh) {
       return buildServedCacheResponse(hit.response, hit.cacheStatus, request);
@@ -137,8 +147,7 @@ async function handleSsr({ request, env, ctx, waitUntil }: WorkerContext): Promi
     return renderAndStoreHtml(request, env, ctx, waitUntil);
   }
 
-  const { handleSsrRequest } = await import("./ssr/render-page.tsx");
-  return handleSsrRequest(request, env, ctx);
+  return renderAndStoreHtml(request, env, ctx, waitUntil);
 }
 
 const ROUTES: readonly WorkerRoute[] = [

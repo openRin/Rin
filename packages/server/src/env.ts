@@ -28,6 +28,7 @@ export interface RinEnv {
   AE?: AnalyticsEngineDataset;
   JWT_SECRET?: string;
   RIN_DISABLE_EMBEDDED_ADMIN?: string;
+  RIN_DISABLE_EDGE_CACHE?: string;
 }
 
 export interface ServerVariables {

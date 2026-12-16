@@ -28,12 +28,16 @@ const KV_PAGE_PREFIX = "rin:page:";
 const KV_EPOCH_MEM_TTL_MS = 5_000;
 const MAX_KV_PAGE_BYTES = 256 * 1024;
 
-const CORE_PURGE_PATHS = [
+export const CORE_PURGE_PATHS = [
   "/",
   "/archive",
   "/tags",
   "/moments",
   "/friends",
+  "/rss.xml",
+  "/atom.xml",
+  "/feed.json",
+  "/sitemap.xml",
   "/en/",
   "/en/archive",
   "/en/tags",

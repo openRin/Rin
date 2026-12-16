@@ -224,4 +224,60 @@ describe("KV-backed Edge Cache L2 & Epoch Sync", () => {
     expect(freshRes.headers.get("ETag")).toBe('W/"rin-e2"');
     expect(await freshRes.text()).toBe("<html><body>Theme B</body></html>");
   });
+
+  test("CORE_PURGE_PATHS includes feeds & sitemap and worker bypasses edge cache for rin_d1_bm or RIN_DISABLE_EDGE_CACHE", async () => {
+    const { CORE_PURGE_PATHS } = await import("../edge-cache.ts");
+    expect(CORE_PURGE_PATHS).toContain("/rss.xml");
+    expect(CORE_PURGE_PATHS).toContain("/atom.xml");
+    expect(CORE_PURGE_PATHS).toContain("/feed.json");
+    expect(CORE_PURGE_PATHS).toContain("/sitemap.xml");
+
+    const kv = createMockKv();
+    await kv.put(
+      "rin:page:https://blog.example.com/",
+      JSON.stringify({
+        html: "<html><body>Cached</body></html>",
+        cacheEpoch: 1,
+        cachedAt: Date.now(),
+      }),
+    );
+
+    const { default: worker } = await import("../../worker.ts");
+    let dbTouched = false;
+    const baseEnv = {
+      DB: {
+        prepare() {
+          dbTouched = true;
+          throw new Error("ssr-ran");
+        },
+      } as unknown as D1Database,
+      CACHE_KV: kv as unknown as KVNamespace,
+    } as unknown as RinEnv;
+
+    // With rin_d1_bm cookie, worker must bypass edge cache and hit SSR
+    dbTouched = false;
+    try {
+      await worker.fetch(
+        new Request("https://blog.example.com/", {
+          headers: { Cookie: "rin_d1_bm=bookmark-1" },
+        }),
+        baseEnv,
+      );
+    } catch {
+      // Expected from mock DB
+    }
+    expect(dbTouched).toBe(true);
+
+    // With RIN_DISABLE_EDGE_CACHE=true, worker must bypass edge cache and hit SSR
+    dbTouched = false;
+    try {
+      await worker.fetch(new Request("https://blog.example.com/"), {
+        ...baseEnv,
+        RIN_DISABLE_EDGE_CACHE: "true",
+      });
+    } catch {
+      // Expected from mock DB
+    }
+    expect(dbTouched).toBe(true);
+  });
 });
