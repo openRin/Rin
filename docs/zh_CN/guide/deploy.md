@@ -4,39 +4,50 @@ Rin 运行在 **一体化 Cloudflare Worker + D1 免费版** 之上，无需任�
 
 ---
 
-## 1. 一键部署到 Cloudflare
+## 1. Cloudflare Workers 连接 GitHub 仓库（推荐 · 零 Secret）
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/openRin/Rin/tree/next)
+无需配置 GitHub Secrets 或 API Token，直接在 Cloudflare 控制台连接你的 Fork 仓库即可自动构建与部署：
 
-点击上方按钮即可将 Rin 克隆到你的仓库并通过 Cloudflare Workers Builds 自动部署。部署完成后访问 `https://<your-worker>.workers.dev/admin/setup` 完成站点初始化。
+1. **Fork 仓库**：打开 [openRin/Rin](https://github.com/openRin/Rin) 点击 **Fork**，取消勾选 **"Copy the `main` branch only"**（确保包含 `next` 分支）。
+2. **连接仓库**：登录 **Cloudflare Dashboard → Workers & Pages → Create → Import a repository**，选择你 Fork 的仓库并将 **Production branch** 设为 `next`。
+3. **构建配置**：
+   - **Build command**：`bun run build`
+   - **Deploy command**：保持默认 `npx wrangler deploy`（若希望在构建机自动执行 D1 迁移，也可在 Build Token 具备 `D1:Edit` 权限时设为 `bun run deploy`）
+   - *（可选）* 在环境变量中配置 `RIN_PLUGINS`（如 `openRin/theme-shiue`）即可启用社区主题或插件。
+4. **绑定 D1 数据库**：进入 **Worker → Settings → Bindings → Add → D1 database**，将变量名设为 `DB` 并创建或选择一个 D1 数据库。
+5. **完成初始化**：访问 `https://<your-worker>.workers.dev/admin/setup`（若直接访问首页，空库也会自动跳转至 `/admin/setup`）创建管理员账号，Rin 会在提交初始化时自动建表并记录迁移状态。
+
+> 后续版本更新包含新的数据库表结构变更时，**后台 → 站点设置** 顶部会自动弹出「应用数据库迁移」提示，点击一次即可完成升级。
 
 ---
 
-## 2. 通过 CLI 部署
+## 2. Fork + GitHub Actions 自动部署（进阶 · 支持后台插件商店）
+
+如果你希望通过后台 **GitHub App 插件管理器** 一键安装社区主题/插件并自动触发云端重新构建，推荐使用 GitHub Actions：
+
+1. **Fork 仓库**（同样取消勾选 **"Copy the `main` branch only"** 以包含 `next` 分支）。
+2. 在仓库 **Settings → Secrets and variables → Actions → Secrets** 中添加：
+   - `CLOUDFLARE_API_TOKEN`（需具备 `Workers Scripts: Edit`、`D1: Edit`、`Account Settings: Read` 权限）
+   - `CLOUDFLARE_ACCOUNT_ID`
+3. *（可选）* 在 **Actions → Variables** 中自定义以下变量：
+   - `WORKER_NAME`（默认 `rin-next`）
+   - `DB_NAME`（默认 `rin-next`）
+   - `WORKER_CUSTOM_DOMAINS`（逗号分隔的自定义域名，如 `blog.example.com`）
+   - `WORKER_CRONS`（逗号分隔的 Cron 表达式，如 `0 * * * *`）
+   - `RIN_PLUGINS`（手动指定社区插件；也可后续在 **后台 → 功能模块** 连接 GitHub App 自动管理）
+4. 在 **Actions** 页手动触发 **Deploy to Cloudflare Workers**（选择 `next` 分支），或向 `next` 分支推送提交。
+5. 访问 `https://<your-worker>.workers.dev/admin/setup` 初始化管理员账号与站点设置。
+
+---
+
+## 3. 开发者本地 CLI
 
 ```bash
 bun install
-bun run deploy
-```
-
-自定义 Worker 或 D1 数据库名称：
-
-```bash
 WORKER_NAME=my-blog DB_NAME=my-blog-db bun run deploy
 ```
 
 `bun run deploy`（`scripts/deploy-cf.ts`）会自动确保 D1 数据库存在、按需开启读写分离副本、保留 Cloudflare Dashboard 中手动添加的绑定、执行 D1 迁移、同步 `RIN_PLUGINS`、构建后台与前端并完成 Wrangler 部署。
-
----
-
-## 3. 通过 GitHub Actions 自动部署
-
-1. 在仓库 **Settings → Secrets and variables → Actions → Secrets** 中添加：
-   - `CLOUDFLARE_API_TOKEN`（需具备 Workers Scripts Edit、D1 Edit、Account Settings Read 权限）
-   - `CLOUDFLARE_ACCOUNT_ID`
-2. *（可选）* 在 **后台 → 功能模块** 连接 **GitHub App 插件管理器**，直接在界面管理 `RIN_PLUGINS` 并触发部署；或在 **Variables** 中手动添加 `RIN_PLUGINS`（详见 [社区插件与主题指南](./plugins.md)）。
-3. 通过 `workflow_dispatch` 手动触发 **Deploy to Cloudflare Workers**（或推送到 `next` 分支）。
-4. 访问 `https://<your-worker>.workers.dev/admin/setup` 初始化管理员账号与站点设置。
 
 ---
 

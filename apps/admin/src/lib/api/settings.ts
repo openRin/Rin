@@ -1,14 +1,16 @@
 import type {
   AdminSettingsResponse,
+  ApplyMigrationsResponseDTO,
+  MigrationStatusDTO,
   SiteBootstrapResponse,
   UpdateModulesInput,
   UpdateSiteSettingsInput,
   UpdateThemeInput,
 } from "@openrin/contracts";
-import { patchCache, peekCache } from "../cache.ts";
+import { invalidateCache, patchCache, peekCache } from "../cache.ts";
 import { syncDocumentFavicon } from "../favicon.ts";
 import { hasLoadedModuleStates, moduleStates, setModuleStates } from "../modules.ts";
-import { CONFIG_TTL_MS, cachedGet, mutateJson } from "./http.ts";
+import { apiRequest, CONFIG_TTL_MS, cachedGet, mutateJson } from "./http.ts";
 
 function patchSettingsAndSiteAfterUpdate(input: UpdateSiteSettingsInput): void {
   patchCache<AdminSettingsResponse>("/api/v1/admin/settings", (prev) => ({
@@ -194,6 +196,20 @@ export const settingsApi = {
         ...(input.themeSettings ? { themeSettings: input.themeSettings } : {}),
       },
     }));
+    return res;
+  },
+
+  getMigrationStatus(): Promise<MigrationStatusDTO> {
+    return apiRequest<MigrationStatusDTO>("/api/v1/admin/migrations");
+  },
+
+  async applyMigrations(): Promise<ApplyMigrationsResponseDTO> {
+    const res = await mutateJson<ApplyMigrationsResponseDTO>(
+      "POST",
+      "/api/v1/admin/migrations/apply",
+    );
+    invalidateCache("/api/v1/admin/settings");
+    invalidateCache("/api/v1/site");
     return res;
   },
 };

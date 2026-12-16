@@ -681,6 +681,14 @@ export const ja: TranslationDictionary = {
   },
   adminSettings: {
     title: "サイト設定",
+    migrationsTitle: "未適用のデータベースマイグレーション",
+    migrationsDesc:
+      "現在の Worker には D1 データベースへ未適用のスキーマ変更が含まれています。下のボタンから適用してください。",
+    migrationsPending: "{{count}} 件未適用",
+    migrationsApply: "マイグレーションを適用",
+    migrationsApplying: "適用中...",
+    migrationsApplied: "{{count}} 件のマイグレーションを適用しました。",
+    migrationsApplyFailed: "マイグレーションの適用に失敗しました",
     generalSection: "サイト情報",
     i18nSection: "言語と表示",
     siteName: "サイト名",

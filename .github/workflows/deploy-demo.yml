@@ -12,6 +12,7 @@ concurrency:
 jobs:
   deploy:
     name: Deploy to Cloudflare Workers (rin-demo)
+    if: github.repository == 'openRin/Rin' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     environment:
       name: demo

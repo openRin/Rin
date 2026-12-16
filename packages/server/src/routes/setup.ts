@@ -64,7 +64,14 @@ export function createSetupRoutes() {
 
   app.post("/", validateJson(SetupInitialAdminSchema, "setup.invalidInput"), async (c) => {
     const db = c.get("db");
+    const rawDb = c.get("rawDb");
     if (await isSiteInitialized(db, c.env.DB)) {
+      throw new AppError("CONFLICT", 409, "setup.alreadyInitialized");
+    }
+
+    const { applyPendingMigrations } = await import("@openrin/db/migrations");
+    await applyPendingMigrations(rawDb);
+    if (await isSiteInitialized(rawDb, c.env.DB)) {
       throw new AppError("CONFLICT", 409, "setup.alreadyInitialized");
     }
 

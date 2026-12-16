@@ -1,7 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { fetchRemoteWorkerBindings, mergeRemoteBindingsIntoWranglerConfig } from "./cf-bindings.ts";
+import {
+  fetchRemoteWorkerBindings,
+  mergeRemoteBindingsIntoWranglerConfig,
+  type RemoteWorkerBinding,
+} from "./cf-bindings.ts";
 
 interface WranglerD1Entry {
   uuid?: string;
@@ -166,6 +170,33 @@ async function ensureD1ReadReplication(dbId: string): Promise<void> {
 
 const PLACEHOLDER_D1_ID = "00000000-0000-0000-0000-000000000000";
 
+export function isD1PermissionError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /(?:authentication error|code:\s*10000|unauthorized|forbidden|permission|status\s*40[13]|not authorized)/i.test(
+    msg,
+  );
+}
+
+export function resolveDeployTargetNames(
+  parsedRoot: ParsedRootWranglerConfig,
+  env: Record<string, string | undefined> = process.env,
+): { workerName: string; dbName: string } {
+  const rootD1 = parsedRoot.d1_databases?.[0];
+  return {
+    workerName: env.WORKER_NAME?.trim() || parsedRoot.name?.trim() || "rin-next",
+    dbName: env.DB_NAME?.trim() || rootD1?.database_name?.trim() || "rin-next",
+  };
+}
+
+export function resolveD1DatabaseIdFromBindings(
+  remoteBindings: readonly RemoteWorkerBinding[],
+  bindingName = "DB",
+): string | null {
+  const match = remoteBindings.find((b) => b.type === "d1" && b.name === bindingName);
+  const id = match?.id ?? match?.database_id;
+  return typeof id === "string" && id.trim() ? id.trim() : null;
+}
+
 interface ParsedRootWranglerConfig {
   name?: string;
   workers_dev?: boolean;
@@ -188,6 +219,7 @@ interface ParsedRootWranglerConfig {
 
 async function main() {
   const root = process.cwd();
+  const isWorkersCi = process.env.WORKERS_CI === "1";
   const wranglerPath = resolve(root, "wrangler.jsonc");
   const originalJsonc = readFileSync(wranglerPath, "utf8");
   const parsedRoot = Bun.JSONC.parse(originalJsonc) as ParsedRootWranglerConfig;
@@ -198,14 +230,11 @@ async function main() {
   );
   const useProvisionedConfig = hasProvisionedD1 && !hasExplicitOverrides;
 
-  const workerName =
-    process.env.WORKER_NAME?.trim() || (useProvisionedConfig && parsedRoot.name) || "rin-next";
-  const dbName =
-    process.env.DB_NAME?.trim() || (useProvisionedConfig && rootD1?.database_name) || "rin-next";
+  const { workerName, dbName } = resolveDeployTargetNames(parsedRoot);
 
   if (
     !useProvisionedConfig &&
-    process.env.WORKERS_CI !== "1" &&
+    !isWorkersCi &&
     (workerName === "rin-server" || dbName === "rin") &&
     process.env.ALLOW_PROD_DEPLOY !== "true"
   ) {
@@ -215,22 +244,42 @@ async function main() {
   }
 
   const distWranglerPath = resolve(root, "apps/web/dist/server/wrangler.json");
-  if (!(useProvisionedConfig && process.env.WORKERS_CI === "1" && existsSync(distWranglerPath))) {
+  if (!(isWorkersCi && existsSync(distWranglerPath))) {
     rmSync(resolve(root, "apps/web/dist"), { recursive: true, force: true });
     console.log("Building Admin + Web Worker...");
     runCapture(["bun", "run", "build"], root);
   }
 
-  const dbId = useProvisionedConfig ? rootD1!.database_id! : await ensureD1Database(root, dbName);
   const apiToken = process.env.CLOUDFLARE_API_TOKEN?.trim();
   const accountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
-
-  const [, remoteBindings] = await Promise.all([
-    ensureD1ReadReplication(dbId),
+  const remoteBindings =
     apiToken && accountId
-      ? fetchRemoteWorkerBindings({ accountId, apiToken, workerName })
-      : Promise.resolve([]),
-  ]);
+      ? await fetchRemoteWorkerBindings({ accountId, apiToken, workerName })
+      : [];
+
+  let dbId: string | null =
+    process.env.DB_ID?.trim() ||
+    (useProvisionedConfig ? rootD1!.database_id! : null) ||
+    resolveD1DatabaseIdFromBindings(remoteBindings, rootD1?.binding || "DB");
+
+  if (!dbId) {
+    try {
+      dbId = await ensureD1Database(root, dbName);
+    } catch (err) {
+      if (isWorkersCi && isD1PermissionError(err)) {
+        console.warn(
+          "Workers Builds token lacks D1 permission; proceeding without explicit database_id.",
+        );
+        dbId = null;
+      } else {
+        throw err;
+      }
+    }
+  }
+
+  if (dbId) {
+    await ensureD1ReadReplication(dbId);
+  }
 
   let distConfig = JSON.parse(readFileSync(distWranglerPath, "utf8")) as ParsedRootWranglerConfig;
   distConfig.name = workerName;
@@ -238,11 +287,16 @@ async function main() {
     distConfig.workers_dev = true;
   }
   if (Array.isArray(distConfig.d1_databases) && distConfig.d1_databases.length > 0) {
-    distConfig.d1_databases[0] = {
+    const nextD1 = {
       ...distConfig.d1_databases[0],
       database_name: dbName,
-      database_id: dbId,
     };
+    if (dbId) {
+      nextD1.database_id = dbId;
+    } else {
+      delete nextD1.database_id;
+    }
+    distConfig.d1_databases[0] = nextD1;
   }
 
   const crons = (process.env.WORKER_CRONS ?? "")
@@ -282,24 +336,40 @@ async function main() {
   }
   writeFileSync(distWranglerPath, JSON.stringify(distConfig, null, 2), "utf8");
 
-  console.log(`Applying remote D1 migrations for "${dbName}"...`);
-  runCapture(
-    [
-      "bun",
-      "x",
-      "wrangler",
-      "d1",
-      "migrations",
-      "apply",
-      "DB",
-      "--remote",
-      "-y",
-      "--config",
-      "apps/web/dist/server/wrangler.json",
-    ],
-    root,
-    { CI: "true" },
-  );
+  if (dbId) {
+    console.log(`Applying remote D1 migrations for "${dbName}"...`);
+    try {
+      runCapture(
+        [
+          "bun",
+          "x",
+          "wrangler",
+          "d1",
+          "migrations",
+          "apply",
+          "DB",
+          "--remote",
+          "-y",
+          "--config",
+          "apps/web/dist/server/wrangler.json",
+        ],
+        root,
+        { CI: "true" },
+      );
+    } catch (err) {
+      if (isWorkersCi && isD1PermissionError(err)) {
+        console.warn(
+          "Build token lacks D1:Edit permission; skipped CLI migrations — finish setup at /admin/setup or apply migrations in Admin -> Settings.",
+        );
+      } else {
+        throw err;
+      }
+    }
+  } else if (isWorkersCi) {
+    console.warn(
+      "Build token lacks D1:Edit permission; skipped CLI migrations — finish setup at /admin/setup or apply migrations in Admin -> Settings.",
+    );
+  }
 
   console.log(`Deploying Worker "${workerName}"...`);
   const deployOutput = runCapture(

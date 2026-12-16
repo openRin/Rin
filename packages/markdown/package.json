@@ -1,6 +1,6 @@
 {
   "name": "@openrin/markdown",
-  "version": "1.0.1-alpha5",
+  "version": "1.0.1-alpha6",
   "description": "Edge-safe and browser-extensible Markdown compiler, sanitizer, TOC extractor, and zero-dependency syntax highlighter for Rin.",
   "license": "MIT",
   "repository": {

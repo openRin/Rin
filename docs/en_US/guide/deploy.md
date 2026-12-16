@@ -4,39 +4,50 @@ Rin runs as a **Unified Cloudflare Worker + D1 Free Tier** with zero required en
 
 ---
 
-## 1. One-Click Deploy to Cloudflare
+## 1. Connect GitHub via Cloudflare Workers (Recommended · Zero Secrets)
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/openRin/Rin/tree/next)
+Deploy directly from the Cloudflare Dashboard with no GitHub Secrets or custom API tokens required:
 
-Click the button above to fork Rin and deploy directly via Cloudflare Workers Builds. After deployment, visit `https://<your-worker>.workers.dev/admin/setup` to initialize your site.
+1. **Fork the repository**: Open [openRin/Rin](https://github.com/openRin/Rin), click **Fork**, and uncheck **"Copy the `main` branch only"** so the `next` branch is included.
+2. **Import repository**: In **Cloudflare Dashboard → Workers & Pages → Create → Import a repository**, select your fork and set **Production branch** to `next`.
+3. **Build settings**:
+   - **Build command**: `bun run build`
+   - **Deploy command**: keep the default `npx wrangler deploy` (or set to `bun run deploy` if your Workers Builds token has `D1:Edit` permission)
+   - *(Optional)* Add `RIN_PLUGINS` (for example `openRin/theme-shiue`) in build/environment variables to bundle community themes or plugins.
+4. **Bind a D1 database**: Open **Worker → Settings → Bindings → Add → D1 database**, set **Variable name** to `DB`, and create or select a D1 database.
+5. **Initialize your site**: Visit `https://<your-worker>.workers.dev/admin/setup` (visiting `/` on an empty database also redirects automatically to `/admin/setup`). Rin automatically creates the schema and records D1 migrations when you submit setup.
+
+> When future updates introduce new database migrations, **Admin → Settings** displays a one-click **Apply Database Migrations** banner to upgrade your D1 schema safely.
 
 ---
 
-## 2. Deploy via CLI
+## 2. Fork + GitHub Actions (Advanced · Admin Plugin Manager)
+
+Choose this path if you want to install community themes/plugins from **Admin → Modules** via the **GitHub App Plugin Manager** and trigger automated rebuilds:
+
+1. **Fork the repository** (uncheck **"Copy the `main` branch only"** to include `next`).
+2. Add repository secrets in **Settings → Secrets and variables → Actions → Secrets**:
+   - `CLOUDFLARE_API_TOKEN` (`Workers Scripts: Edit`, `D1: Edit`, `Account Settings: Read`)
+   - `CLOUDFLARE_ACCOUNT_ID`
+3. *(Optional)* Customize **Actions → Variables**:
+   - `WORKER_NAME` (defaults to `rin-next`)
+   - `DB_NAME` (defaults to `rin-next`)
+   - `WORKER_CUSTOM_DOMAINS` (comma-separated custom domains, e.g. `blog.example.com`)
+   - `WORKER_CRONS` (comma-separated cron expressions, e.g. `0 * * * *`)
+   - `RIN_PLUGINS` (manual plugin list, or let the Admin GitHub App manage it automatically)
+4. Run **Deploy to Cloudflare Workers** manually via `workflow_dispatch` on `next`, or push to `next`.
+5. Open `https://<your-worker>.workers.dev/admin/setup` to initialize your administrator account and site settings.
+
+---
+
+## 3. Developer CLI
 
 ```bash
 bun install
-bun run deploy
-```
-
-Custom Worker or D1 database names:
-
-```bash
 WORKER_NAME=my-blog DB_NAME=my-blog-db bun run deploy
 ```
 
 `bun run deploy` (`scripts/deploy-cf.ts`) automatically ensures the D1 database exists, enables read replication if available, preserves any existing Dashboard-added bindings, applies D1 migrations, syncs `RIN_PLUGINS`, builds Admin + Web, and deploys via Wrangler.
-
----
-
-## 3. Deploy via GitHub Actions
-
-1. Add repository secrets in **Settings → Secrets and variables → Actions → Secrets**:
-   - `CLOUDFLARE_API_TOKEN` (Workers Scripts Edit, D1 Edit, Account Settings Read)
-   - `CLOUDFLARE_ACCOUNT_ID`
-2. *(Optional)* Connect the **GitHub App Plugin Manager** in **Admin → Modules** to manage `RIN_PLUGINS` and trigger deployments from the UI, or add a repository variable `RIN_PLUGINS` manually under **Variables** (see [Community Plugins Guide](./plugins.md)).
-3. Run **Deploy to Cloudflare Workers** manually via `workflow_dispatch` (or push to `next`).
-4. Open `https://<your-worker>.workers.dev/admin/setup` to initialize your administrator account and site settings.
 
 ---
 

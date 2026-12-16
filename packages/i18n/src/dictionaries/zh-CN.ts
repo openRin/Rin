@@ -673,6 +673,14 @@ export const zhCN = {
   },
   adminSettings: {
     title: "站点设置",
+    migrationsTitle: "发现待应用的数据库迁移",
+    migrationsDesc:
+      "当前 Worker 包含尚未同步到 D1 数据库的新表结构变更，点击下方按钮即可完成升级。",
+    migrationsPending: "{{count}} 项待应用",
+    migrationsApply: "应用数据库迁移",
+    migrationsApplying: "正在应用...",
+    migrationsApplied: "已成功应用 {{count}} 项数据库迁移。",
+    migrationsApplyFailed: "应用数据库迁移失败",
     generalSection: "站点信息",
     i18nSection: "语言与阅读",
     siteName: "站点名称",

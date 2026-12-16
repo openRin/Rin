@@ -3,6 +3,7 @@ import type { AdminSettingsResponse } from "@openrin/contracts";
 import { RinButton, RinColumn, RinRow, toast } from "@openrin/ui";
 import { computed, onMounted, reactive, ref } from "vue";
 import AdminSkeleton from "../components/AdminSkeleton.vue";
+import DatabaseMigrationBanner from "../components/settings/DatabaseMigrationBanner.vue";
 import GeneralSettingsSection from "../components/settings/GeneralSettingsSection.vue";
 import IntegrationsSettingsSection from "../components/settings/IntegrationsSettingsSection.vue";
 import {
@@ -19,6 +20,8 @@ import { toastApiError } from "../lib/ui-utils.ts";
 const { t } = useAdminI18n();
 const loading = ref(true);
 const saving = ref(false);
+const applyingMigrations = ref(false);
+const pendingMigrations = ref<string[]>([]);
 const form = reactive(createDefaultSettingsForm());
 const lastSavedSettings = ref<AdminSettingsResponse | null>(null);
 const savedSnapshot = ref("");
@@ -41,14 +44,37 @@ if (cachedSettings) {
 
 onMounted(async () => {
   try {
-    const s = await apiClient.getAdminSettings();
+    const [s, migrationStatus] = await Promise.all([
+      apiClient.getAdminSettings(),
+      apiClient.getMigrationStatus().catch(() => null),
+    ]);
     if (!hasChanges.value) {
       applySettings(s);
+    }
+    if (migrationStatus) {
+      pendingMigrations.value = migrationStatus.pending;
     }
   } finally {
     loading.value = false;
   }
 });
+
+async function handleApplyMigrations() {
+  applyingMigrations.value = true;
+  try {
+    const res = await apiClient.applyMigrations();
+    pendingMigrations.value = res.pending;
+    toast.success(t("adminSettings.migrationsApplied", { count: res.applied.length }));
+    const s = await apiClient.getAdminSettings(true);
+    if (!hasChanges.value) {
+      applySettings(s);
+    }
+  } catch (err) {
+    toastApiError(err, t("adminSettings.migrationsApplyFailed"));
+  } finally {
+    applyingMigrations.value = false;
+  }
+}
 
 function handleReset() {
   if (lastSavedSettings.value) {
@@ -77,6 +103,11 @@ async function handleSave() {
     <AdminSkeleton v-if="loading" variant="form" />
     <form v-else class="admin-settings-form" @submit.prevent="handleSave">
       <RinColumn :gap="6">
+        <DatabaseMigrationBanner
+          :pending="pendingMigrations"
+          :applying="applyingMigrations"
+          @apply="handleApplyMigrations"
+        />
         <GeneralSettingsSection :form="form" />
         <IntegrationsSettingsSection :form="form" />
       </RinColumn>

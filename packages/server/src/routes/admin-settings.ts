@@ -528,5 +528,19 @@ export function createAdminSettingsRoutes(
     },
   );
 
+  app.get("/migrations", requirePermission("site:manage"), async (c) => {
+    const { getMigrationStatus } = await import("@openrin/db/migrations");
+    const status = await getMigrationStatus(c.get("rawDb"));
+    return c.json(status);
+  });
+
+  app.post("/migrations/apply", requirePermission("site:manage"), async (c) => {
+    const { applyPendingMigrations } = await import("@openrin/db/migrations");
+    const result = await applyPendingMigrations(c.get("rawDb"));
+    invalidateFeatureStatesCache(c.env.DB);
+    invalidateMetaSettingCaches();
+    return c.json(result);
+  });
+
   return app;
 }

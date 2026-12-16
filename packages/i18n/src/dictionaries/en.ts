@@ -682,6 +682,14 @@ export const en: TranslationDictionary = {
   },
   adminSettings: {
     title: "Settings",
+    migrationsTitle: "Database Migrations Required",
+    migrationsDesc:
+      "This Worker includes newer database schema changes that have not yet been applied to your D1 database.",
+    migrationsPending: "{{count}} pending",
+    migrationsApply: "Apply Database Migrations",
+    migrationsApplying: "Applying...",
+    migrationsApplied: "Applied {{count}} database migration(s).",
+    migrationsApplyFailed: "Failed to apply database migrations",
     generalSection: "Site Information",
     i18nSection: "Language & Reading",
     siteName: "Site Name",

@@ -86,17 +86,25 @@ export function LandingPage(props: LandingPageProps) {
             <p class="rin-hero-tagline">{landing.tagline}</p>
 
             <Row gap={3} align="center" wrap={true} justify="center" class="rin-hero-actions">
-              {landing.deployCard ? (
-                <a
-                  href={landing.deployCard.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="rin-btn rin-btn-primary"
-                >
-                  <Icon icon={Cloud} size={16} />
-                  <span>{landing.deployCard.buttonText ?? landing.deployCard.label}</span>
-                </a>
-              ) : null}
+              {landing.deployCard
+                ? (() => {
+                    const isExternal = landing.deployCard.href.startsWith("http");
+                    const href = isExternal
+                      ? landing.deployCard.href
+                      : routeToHref(base, landing.deployCard.href, true);
+                    return (
+                      <a
+                        href={href}
+                        target={isExternal ? "_blank" : undefined}
+                        rel={isExternal ? "noopener noreferrer" : undefined}
+                        class="rin-btn rin-btn-primary"
+                      >
+                        <Icon icon={Cloud} size={16} />
+                        <span>{landing.deployCard.buttonText ?? landing.deployCard.label}</span>
+                      </a>
+                    );
+                  })()
+                : null}
 
               {landing.actions.map((action) => {
                 const href = action.link.startsWith("http")

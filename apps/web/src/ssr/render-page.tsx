@@ -30,7 +30,22 @@ export async function handleSsrRequest(
   _ctx?: ExecutionContext,
 ): Promise<Response> {
   const url = new URL(request.url);
-  const route = await loadRoute(url, env, readD1BookmarkCookie(request));
+  let route: Awaited<ReturnType<typeof loadRoute>>;
+  try {
+    route = await loadRoute(url, env, readD1BookmarkCookie(request));
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/no such table/i.test(msg) && env.RIN_DISABLE_EMBEDDED_ADMIN !== "true") {
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: `${url.origin}/admin/setup`,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+    throw err;
+  }
   const html = renderHtmlDocument(renderThemeRoute(url, route));
   const headers = new Headers({ "Content-Type": "text/html; charset=utf-8" });
   const missing = route.mode === "not_found";

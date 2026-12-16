@@ -22,6 +22,7 @@ permissions:
 jobs:
   publish:
     name: Build, Verify & Publish @openrin/* SDKs
+    if: github.repository == 'openRin/Rin'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

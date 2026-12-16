@@ -676,6 +676,14 @@ export const zhTW: TranslationDictionary = {
   },
   adminSettings: {
     title: "站點設定",
+    migrationsTitle: "發現待套用的資料庫遷移",
+    migrationsDesc:
+      "目前 Worker 包含尚未同步至 D1 資料庫的新資料表結構變更，點擊下方按鈕即可完成升級。",
+    migrationsPending: "{{count}} 項待套用",
+    migrationsApply: "套用資料庫遷移",
+    migrationsApplying: "正在套用...",
+    migrationsApplied: "已成功套用 {{count}} 項資料庫遷移。",
+    migrationsApplyFailed: "套用資料庫遷移失敗",
     generalSection: "站點資訊",
     i18nSection: "語言與閱讀",
     siteName: "站點名稱",

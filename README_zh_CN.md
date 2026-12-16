@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/openRin/Rin/actions/workflows/ci.yml/badge.svg)](https://github.com/openRin/Rin/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![Deploy to Cloudflare](https://img.shields.io/badge/Deploy%20to-Cloudflare-F38020?logo=cloudflare&logoColor=white)](https://deploy.workers.cloudflare.com/?url=https://github.com/openRin/Rin/tree/next)
+[![Deploy Guide](https://img.shields.io/badge/Deploy%20to-Cloudflare-F38020?logo=cloudflare&logoColor=white)](./docs/zh_CN/guide/deploy.md)
 
 面向 Edge 架构的开源模块化博客平台，基于 **Sync Micro-JSX**、**Micro-Fetch Router**、**Typed Micro-DB**（纯 D1 SQL）、**Micro-Validator**、**Vue 3**（仅管理后台 SPA）、**零 Vue 原生 TS Islands**、**Vite 8**、**Pure Less** 与 **Cloudflare Workers + D1** 构建。
 
@@ -20,18 +20,15 @@ bun run dev
 
 打开 `http://localhost:4321` 预览公开站点。本地调试管理后台时，可先执行 `bun run build:admin && bun run assemble:embedded-admin` 后访问 `http://localhost:4321/admin/setup`，或配合 `bun run dev:admin` 联调。
 
-## 一键部署到 Cloudflare（免费版可用）
+## 部署到 Cloudflare（免费版可用）
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/openRin/Rin/tree/next)
+仅需 **Cloudflare Workers** + **D1**，无需预先配置任何环境变量：
 
-仅需 **Cloudflare Workers** + **D1**，无需预先配置任何环境变量。
+- **Workers 连接 GitHub（推荐 · 零 Secret）**：Fork 后在 Cloudflare Dashboard 导入 `next` 分支（Build `bun run build`，Deploy `npx wrangler deploy`），绑定 D1 `DB` 后访问 `/admin/setup` 即可自动建表初始化。
+- **Fork + GitHub Actions（进阶）**：配置 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID`，支持全自动建库/迁移与后台 GitHub App 插件安装。
+- **开发者本地 CLI**：`bun install && bun run deploy`。
 
-```bash
-bun install
-bun run deploy
-```
-
-查看 [快速开始](./docs/zh_CN/guide/quick-start.md) 与 [部署指南](./docs/zh_CN/guide/deploy.md) 了解一键部署、GitHub Actions 自动部署、免重建动态 Cloudflare 绑定、S3 存储、Turnstile 验证与从主分支（`main`）迁移指南。
+查看 [快速开始](./docs/zh_CN/guide/quick-start.md) 与 [部署指南](./docs/zh_CN/guide/deploy.md) 了解完整部署步骤、免重建动态 Cloudflare 绑定、S3 存储、Turnstile 验证与从主分支（`main`）迁移指南。
 
 ---
 

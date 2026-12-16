@@ -2,14 +2,12 @@
 
 Get your own Rin blog running on **Cloudflare Workers + D1 Free Tier** in minutes—no server, no mandatory environment variables, and no paid bindings required.
 
-## 1. One-Click Deploy to Cloudflare
+## 1. Deploy to Cloudflare
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/openRin/Rin/tree/next)
+Rin supports two standard deployment paths (see the full [Deploy Guide](./deploy.md)):
 
-1. Click **Deploy to Cloudflare** above to clone Rin into your GitHub/GitLab account and provision the Worker + D1 database automatically.
-2. Once the first deployment finishes, open `https://<your-worker>.workers.dev/admin/setup` to create your administrator account and initialize site settings.
-
-> Need custom Worker/D1 names, GitHub Actions, R2/S3 media storage, or migration from Rin v0 (`main`)? See the full [Deploy Guide](./deploy.md).
+- **Connect GitHub via Cloudflare Workers (Recommended · Zero Secrets)**: Fork [openRin/Rin](https://github.com/openRin/Rin) (including the `next` branch), import the repository in the Cloudflare Dashboard (`next` branch, Build command `bun run build`, Deploy command `npx wrangler deploy`), bind a D1 database as `DB`, and open `https://<your-worker>.workers.dev/admin/setup` to auto-create tables and initialize your blog.
+- **Fork + GitHub Actions (Advanced · Admin Plugin Manager)**: Fork the repository, add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in Actions Secrets, and run **Deploy to Cloudflare Workers** (`next`) for automated D1 provisioning/migrations and one-click community plugin installs via the Admin GitHub App.
 
 ---
 
@@ -34,6 +32,6 @@ bun run dev
 
 ## 3. Next Steps
 
-- **Deploy & Bindings**: Configure optional zero-rebuild Cloudflare bindings (R2, Workers AI, KV, Queues, Images, Rate Limiter, Analytics Engine) or S3 in the [Deploy Guide](./deploy.md).
+- **Deploy & Bindings**: Configure optional zero-rebuild Cloudflare bindings (R2, Workers AI, KV, Queues, Images, Rate Limiter, Analytics Engine), S3, or Rin v0 migration in the [Deploy Guide](./deploy.md).
 - **Themes & Plugins**: Install community themes like `openRin/theme-shiue` via **Admin → Modules** or `RIN_PLUGINS` in the [Plugins Guide](./plugins.md).
 - **API & AI Clients**: Create a Personal Access Token (`rin_pat_*`) and connect Claude Code / Cursor via `/api/mcp` in the [API & MCP Guide](./api-and-mcp.md).

@@ -158,3 +158,15 @@ export const UpdateThemeSchema = v.object({
 export type UpdateSiteSettingsInput = v.InferInput<typeof UpdateSiteSettingsSchema>;
 export type UpdateModulesInput = v.InferInput<typeof UpdateModulesSchema>;
 export type UpdateThemeInput = v.InferInput<typeof UpdateThemeSchema>;
+
+export interface MigrationStatusDTO {
+  applied: string[];
+  pending: string[];
+  total: number;
+}
+
+export interface ApplyMigrationsResponseDTO {
+  applied: string[];
+  alreadyApplied: string[];
+  pending: string[];
+}

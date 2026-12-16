@@ -4,7 +4,7 @@ English | [简体中文](./README_zh_CN.md)
 
 [![CI](https://github.com/openRin/Rin/actions/workflows/ci.yml/badge.svg)](https://github.com/openRin/Rin/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![Deploy to Cloudflare](https://img.shields.io/badge/Deploy%20to-Cloudflare-F38020?logo=cloudflare&logoColor=white)](https://deploy.workers.cloudflare.com/?url=https://github.com/openRin/Rin/tree/next)
+[![Deploy Guide](https://img.shields.io/badge/Deploy%20to-Cloudflare-F38020?logo=cloudflare&logoColor=white)](./docs/en_US/guide/deploy.md)
 
 An edge-first, modular open-source blogging platform built on **Sync Micro-JSX**, **Micro-Fetch Router**, **Typed Micro-DB** (pure D1 SQL), **Micro-Validator**, **Vue 3** (Admin SPA only), **zero-Vue vanilla TS Islands**, **Vite 8**, **Pure Less**, and **Cloudflare Workers + D1**.
 
@@ -22,16 +22,13 @@ Open `http://localhost:4321` to preview the public site. For the Admin panel in 
 
 ## Deploy to Cloudflare (Free Tier)
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/openRin/Rin/tree/next)
+Only **Cloudflare Workers** + **D1** are required—no mandatory environment variables:
 
-Only **Cloudflare Workers** + **D1** are required—no mandatory environment variables.
+- **Workers Git Integration (Recommended · Zero Secrets)**: Fork (`next` branch), import in the Cloudflare Dashboard (`bun run build` + `npx wrangler deploy`), bind D1 `DB`, and open `/admin/setup` to auto-initialize tables.
+- **Fork + GitHub Actions (Advanced)**: Set `CLOUDFLARE_API_TOKEN` & `CLOUDFLARE_ACCOUNT_ID` for automated D1 provisioning and Admin GitHub App plugin installs.
+- **Developer CLI**: `bun install && bun run deploy`.
 
-```bash
-bun install
-bun run deploy
-```
-
-See [Quick Start](./docs/en_US/guide/quick-start.md) and [Deploy Guide](./docs/en_US/guide/deploy.md) for one-click deployment, GitHub Actions, zero-rebuild dynamic Cloudflare bindings, S3 storage, Turnstile, and migrating from Rin v0 (`main`).
+See [Quick Start](./docs/en_US/guide/quick-start.md) and [Deploy Guide](./docs/en_US/guide/deploy.md) for step-by-step instructions, zero-rebuild dynamic Cloudflare bindings, S3 storage, Turnstile, and migrating from Rin v0 (`main`).
 
 ---
 
