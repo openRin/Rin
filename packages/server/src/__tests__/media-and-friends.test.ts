@@ -592,4 +592,59 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
     });
     expect(badVarRes.status).toBe(400);
   });
+
+  test("normalizes protocol-less S3 URLs and serves sanitized SVG uploads inline with sandbox CSP", async () => {
+    const { req, r2, env, token } = await setupEnv();
+    const meta = createPublicMetaApp();
+    const { buildSafeBlobHeaders, buildS3Target } = await import("../storage.ts");
+
+    // 1. S3 URL normalization when protocol is omitted
+    const target = buildS3Target(
+      {
+        s3Endpoint: "s3.example.com",
+        s3Bucket: "media",
+        s3Region: "auto",
+        s3AccessHost: "cdn.example.com/",
+        s3AccessKeyId: "k",
+        s3SecretAccessKey: "s",
+        s3ForcePathStyle: true,
+        s3Folder: "",
+      },
+      "uploads/logo.svg",
+    );
+    expect(target.requestUrl).toBe("https://s3.example.com/media/uploads/logo.svg");
+    expect(target.publicUrl).toBe("https://cdn.example.com/uploads/logo.svg");
+
+    // 2. HTML stays downgraded to attachment while SVG is inline + sandboxed
+    const htmlHeaders = buildSafeBlobHeaders(new Headers({ "Content-Type": "text/html" }));
+    expect(htmlHeaders.get("Content-Type")).toBe("application/octet-stream");
+    expect(htmlHeaders.get("Content-Disposition")).toBe("attachment");
+
+    // 3. Admin SVG upload is sanitized and served inline with sandbox CSP
+    const dirtySvg =
+      '<svg viewBox="0 0 24 24" onload="alert(1)"><script>alert(2)</script><path d="M0 0h24v24H0z"/></svg>';
+    const form = new FormData();
+    form.append("file", new File([dirtySvg], "logo.svg", { type: "image/svg+xml" }));
+    const uploadRes = await req("/v1/admin/media/upload", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: form,
+    });
+    expect(uploadRes.status).toBe(201);
+    const uploaded = ((await uploadRes.json()) as { item: MediaAssetDTO }).item;
+    expect(uploaded.mimeType).toBe("image/svg+xml");
+
+    const storedObj = r2.store.get(uploaded.key);
+    expect(storedObj).toBeDefined();
+    const storedText = new TextDecoder().decode(storedObj!.body);
+    expect(storedText).toContain("<svg");
+    expect(storedText).not.toContain("<script");
+    expect(storedText).not.toContain("onload");
+
+    const serveRes = await meta.fetch(new Request(`https://rin.example${uploaded.url}`), env);
+    expect(serveRes.status).toBe(200);
+    expect(serveRes.headers.get("Content-Type")).toBe("image/svg+xml");
+    expect(serveRes.headers.get("Content-Disposition")).toBe("inline");
+    expect(serveRes.headers.get("Content-Security-Policy")).toContain("sandbox");
+  });
 });

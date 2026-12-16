@@ -28,10 +28,16 @@ export function encodeStorageKey(key: string): string {
 const ACTIVE_CONTENT_TYPES = new Set([
   "text/html",
   "application/xhtml+xml",
-  "image/svg+xml",
   "text/xml",
   "application/xml",
 ]);
+
+export function normalizeHttpUrl(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, "");
+  if (!trimmed) return "";
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed.replace(/^\/+/, "")}`;
+}
 
 export function buildSafeBlobHeaders(
   sourceHeaders: Headers,
@@ -55,12 +61,18 @@ export function buildSafeBlobHeaders(
   }
 
   const rawType = (sourceHeaders.get("content-type") || fallbackContentType).toLowerCase();
-  const isActive = [...ACTIVE_CONTENT_TYPES].some((type) => rawType.startsWith(type));
+  const isSvg = rawType.startsWith("image/svg+xml");
+  const isActive = !isSvg && [...ACTIVE_CONTENT_TYPES].some((type) => rawType.startsWith(type));
 
   headers.set("Content-Type", isActive ? "application/octet-stream" : rawType);
   headers.set("Content-Disposition", isActive ? "attachment" : "inline");
   headers.set("X-Content-Type-Options", "nosniff");
-  headers.set("Content-Security-Policy", "default-src 'none'; sandbox");
+  headers.set(
+    "Content-Security-Policy",
+    isSvg
+      ? "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+      : "default-src 'none'; sandbox",
+  );
   headers.set("Cross-Origin-Resource-Policy", "cross-origin");
   headers.set("Access-Control-Allow-Origin", "*");
   return headers;
@@ -108,7 +120,7 @@ export function buildS3Target(
   cfg: StoredStorageConfig,
   objectKey: string,
 ): { requestUrl: string; publicUrl: string } {
-  const baseEndpoint = cfg.s3Endpoint.trim().replace(/\/+$/, "");
+  const baseEndpoint = normalizeHttpUrl(cfg.s3Endpoint);
   const encodedKey = encodeStorageKey(objectKey);
   const ep = new URL(baseEndpoint);
   const epPath = ep.pathname.replace(/\/+$/, "");
@@ -120,7 +132,7 @@ export function buildS3Target(
     requestUrl = `${ep.protocol}//${cfg.s3Bucket.trim()}.${ep.host}${epPath}/${encodedKey}`;
   }
 
-  const accessHost = cfg.s3AccessHost.trim().replace(/\/+$/, "");
+  const accessHost = normalizeHttpUrl(cfg.s3AccessHost);
   const publicUrl = accessHost ? `${accessHost}/${encodedKey}` : `/blob/${encodedKey}`;
   return { requestUrl, publicUrl };
 }

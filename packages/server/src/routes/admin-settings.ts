@@ -44,6 +44,7 @@ import {
   type StoredWebhookConfig,
   validateOriginUrl,
 } from "../settings-store.ts";
+import { normalizeHttpUrl } from "../storage.ts";
 import type { StoredTurnstilePublic } from "../turnstile.ts";
 import { safeJsonParse } from "../utils.ts";
 import { invalidateMetaSettingCaches } from "./meta.ts";
@@ -286,10 +287,10 @@ export function createAdminSettingsRoutes(
       if (input.storage) {
         const trimmedSecret = input.storage.s3SecretAccessKey?.trim() ?? "";
         const value = {
-          s3Endpoint: input.storage.s3Endpoint,
+          s3Endpoint: normalizeHttpUrl(input.storage.s3Endpoint),
           s3Bucket: input.storage.s3Bucket,
           s3Region: input.storage.s3Region,
-          s3AccessHost: input.storage.s3AccessHost,
+          s3AccessHost: normalizeHttpUrl(input.storage.s3AccessHost),
           s3AccessKeyId: input.storage.s3AccessKeyId,
           s3ForcePathStyle: Boolean(input.storage.s3ForcePathStyle),
           s3Folder: input.storage.s3Folder ?? "",

@@ -15,7 +15,7 @@ import { resolveImagesBinding, resolveR2Bucket } from "./cf-bindings.ts";
 import type { RinEnv } from "./env.ts";
 import { isGenericBinaryMime, sniffImageMimeFromBytes } from "./image-mime.ts";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "./settings-store.ts";
-import { encodeStorageKey, fetchS3Object, signAndFetchS3 } from "./storage.ts";
+import { encodeStorageKey, fetchS3Object, normalizeHttpUrl, signAndFetchS3 } from "./storage.ts";
 
 export interface IncomingMediaVariant {
   preset: MediaVariantPreset;
@@ -156,7 +156,7 @@ export async function storeMediaVariants(
   const s3Cfg =
     opts?.s3Cfg ??
     (await readSetting<StoredStorageConfig>(db, SETTING_KEYS.STORAGE_S3, DEFAULT_STORAGE_S3));
-  const accessHost = s3Cfg.s3AccessHost?.trim().replace(/\/+$/, "") ?? "";
+  const accessHost = normalizeHttpUrl(s3Cfg.s3AccessHost ?? "");
   const nowIso = new Date().toISOString();
 
   const uploadedRows: Array<{
@@ -285,7 +285,7 @@ export async function compressAssetWithImagesBinding(
     const isGenericAsset = asset ? isGenericBinaryMime(asset.mime_type) : false;
     if (
       !asset ||
-      (!isCompressibleImageMime(asset.mime_type) && !isGenericAsset) ||
+      (!isCompressibleImageMime(asset.mime_type, { allowAnimated: true }) && !isGenericAsset) ||
       (!opts?.overwrite &&
         (existingCount > 0 ||
           (typeof asset.width === "number" &&
@@ -345,7 +345,7 @@ export async function compressAssetWithImagesBinding(
     let detectedMimeType: string | undefined;
     if (isGenericAsset) {
       const detected = sniffImageMimeFromBytes(origBytes);
-      if (!detected || !isCompressibleImageMime(detected.mimeType)) {
+      if (!detected || !isCompressibleImageMime(detected.mimeType, { allowAnimated: true })) {
         if (opts?.jobId) {
           await recordCompressOutcome(db, opts.jobId, "skipped");
         }
@@ -353,6 +353,10 @@ export async function compressAssetWithImagesBinding(
       }
       detectedMimeType = detected.mimeType;
     }
+
+    const effectiveMime =
+      (detectedMimeType ?? asset.mime_type).split(";")[0]?.trim().toLowerCase() ?? "";
+    const isAnimatedSource = effectiveMime === "image/gif" || effectiveMime === "image/webp";
 
     let origWidth = asset.width ?? 0;
     let origHeight = asset.height ?? 0;
@@ -388,12 +392,17 @@ export async function compressAssetWithImagesBinding(
       const result = await images.binding
         .input(stream)
         .transform({ width: spec.targetWidth, fit: "scale-down" })
-        .output({ format: "image/webp", quality: spec.quality });
+        .output({
+          format: "image/webp",
+          quality: spec.quality,
+          ...(isAnimatedSource ? { anim: true } : {}),
+        });
       const outBytes = new Uint8Array(await new Response(result.image()).arrayBuffer());
+      const outMime =
+        (result.contentType() || "image/webp").split(";")[0]?.trim().toLowerCase() || "image/webp";
       if (
-        origWidth > 0 &&
-        spec.targetWidth >= origWidth &&
-        outBytes.byteLength >= origBytes.byteLength * 0.95
+        outBytes.byteLength >= origBytes.byteLength * 0.95 &&
+        ((origWidth > 0 && spec.targetWidth >= origWidth) || outMime === "image/gif")
       ) {
         continue;
       }
@@ -407,7 +416,7 @@ export async function compressAssetWithImagesBinding(
         width: outW,
         height: outH,
         bytes: outBytes,
-        mimeType: result.contentType() || "image/webp",
+        mimeType: outMime,
       });
       if (outBytes.byteLength < origBytes.byteLength) {
         savedBytes += origBytes.byteLength - outBytes.byteLength;

@@ -254,6 +254,19 @@ async function openCropperWithFile(file: File) {
     toast.error(mergedLabels.value.invalidType);
     return;
   }
+  if (file.type === "image/svg+xml" && props.outputFormat !== "png") {
+    uploading.value = true;
+    try {
+      const url = await props.uploadFn(file);
+      emit("update:modelValue", url);
+      toast.success(mergedLabels.value.uploaded);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : mergedLabels.value.uploadFailed);
+    } finally {
+      uploading.value = false;
+    }
+    return;
+  }
 
   cleanupSource();
   const nextUrl = URL.createObjectURL(file);

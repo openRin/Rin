@@ -24,6 +24,8 @@ function Brand({
   mobileCompact?: boolean;
   showDescription?: boolean;
 }) {
+  const isSvgLogo = Boolean(site.siteAvatar) && /\.svg(?:$|[?#])/i.test(site.siteAvatar);
+  const invertSvg = isSvgLogo && site.themeSettings.invertSvgLogoInDark !== false;
   return (
     <a href={homeHref} class="classic-brand">
       {site.siteAvatar ? (
@@ -35,6 +37,7 @@ function Brand({
             "classic-brand-avatar",
             compact && "is-compact",
             mobileCompact && "is-mobile-compact",
+            invertSvg && "is-svg-invert",
           )}
         />
       ) : null}

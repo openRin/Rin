@@ -1,6 +1,7 @@
 import { isCompressibleImageMime, type MediaAssetDTO } from "@openrin/contracts";
 import { readSetting, SETTING_KEYS } from "@openrin/core";
 import { insertRow, prepInsert, type TableRow } from "@openrin/db";
+import { sanitizeRenderedHtml } from "@openrin/markdown/edge";
 import { resolveImagesBinding } from "./cf-bindings.ts";
 import type { ServerEnv } from "./env.ts";
 import { AppError } from "./errors.ts";
@@ -13,7 +14,13 @@ import {
 import type { RouterContext } from "./router.ts";
 import { enqueueOrRunTask } from "./runtime.ts";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "./settings-store.ts";
-import { encodeStorageKey, joinStorageKey, resolveR2Bucket, signAndFetchS3 } from "./storage.ts";
+import {
+  encodeStorageKey,
+  joinStorageKey,
+  normalizeHttpUrl,
+  resolveR2Bucket,
+  signAndFetchS3,
+} from "./storage.ts";
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const MAX_PUBLIC_AVATAR_BYTES = 2 * 1024 * 1024;
@@ -23,6 +30,7 @@ const ALLOWED_IMAGE_MIME_TO_EXT: Record<string, string> = {
   "image/webp": "webp",
   "image/gif": "gif",
   "image/avif": "avif",
+  "image/svg+xml": "svg",
 };
 
 export function toMediaDto(row: TableRow<"media_assets">): MediaAssetDTO {
@@ -82,8 +90,18 @@ export async function storeUploadedImage(
     throw new AppError("VALIDATION_ERROR", 400, "media.unsupportedFileType");
   }
 
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  if (options?.verifyMagicBytes) {
+  let bytes: Uint8Array = new Uint8Array(await file.arrayBuffer());
+  if (file.type === "image/svg+xml") {
+    if (options?.verifyMagicBytes) {
+      throw new AppError("VALIDATION_ERROR", 400, "media.unsupportedFileType");
+    }
+    const rawSvg = new TextDecoder().decode(bytes);
+    const sanitizedSvg = sanitizeRenderedHtml(rawSvg).trim();
+    if (!/<svg\b/i.test(sanitizedSvg)) {
+      throw new AppError("VALIDATION_ERROR", 400, "media.unsupportedFileType");
+    }
+    bytes = new TextEncoder().encode(sanitizedSvg);
+  } else if (options?.verifyMagicBytes) {
     const detected = sniffImageMimeFromBytes(bytes.subarray(0, 16));
     if (!detected || detected.mimeType !== file.type) {
       throw new AppError("VALIDATION_ERROR", 400, "media.unsupportedFileType");
@@ -113,7 +131,7 @@ export async function storeUploadedImage(
     await r2.bucket.put(key, bytes, {
       httpMetadata: { contentType: file.type },
     });
-    const accessHost = s3Cfg.s3AccessHost.trim().replace(/\/+$/, "");
+    const accessHost = normalizeHttpUrl(s3Cfg.s3AccessHost);
     const encodedKey = encodeStorageKey(key);
     url = accessHost ? `${accessHost}/${encodedKey}` : `/blob/${encodedKey}`;
     backend = "r2";

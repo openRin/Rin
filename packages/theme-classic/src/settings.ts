@@ -60,4 +60,10 @@ export const themeClassicSettingsSchema = [
     type: "boolean",
     defaultValue: true,
   },
+  {
+    key: "invertSvgLogoInDark",
+    label: "Invert SVG Logo in Dark Mode",
+    type: "boolean",
+    defaultValue: true,
+  },
 ] as const satisfies ThemeSettingsSchema;

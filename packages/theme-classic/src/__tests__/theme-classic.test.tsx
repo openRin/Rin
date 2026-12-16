@@ -364,4 +364,34 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(entryShown).toContain("classic-entry-cover");
     expect(entryHidden).not.toContain("classic-entry-cover");
   });
+
+  test("adds is-svg-invert class for SVG siteAvatar unless invertSvgLogoInDark is false", async () => {
+    const render = { origin: "https://rin.example", pathname: "/" };
+    const svgSite = {
+      ...createTestSite({ invertSvgLogoInDark: true }),
+      siteAvatar: "/blob/uploads/logo.svg",
+    };
+    const svgHtml = await renderHtmlDocument(
+      themeClassic.pages.Home({
+        model: { site: svgSite, entries: [], total: 0, page: 1, pageSize: 10 },
+        slots: {},
+        render,
+      }),
+    );
+    expect(svgHtml).toContain("classic-brand-avatar");
+    expect(svgHtml).toContain("is-svg-invert");
+
+    const noInvertSite = {
+      ...createTestSite({ invertSvgLogoInDark: false }),
+      siteAvatar: "/blob/uploads/logo.svg",
+    };
+    const noInvertHtml = await renderHtmlDocument(
+      themeClassic.pages.Home({
+        model: { site: noInvertSite, entries: [], total: 0, page: 1, pageSize: 10 },
+        slots: {},
+        render,
+      }),
+    );
+    expect(noInvertHtml).not.toContain("is-svg-invert");
+  });
 });
