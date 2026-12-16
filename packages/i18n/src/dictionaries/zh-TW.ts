@@ -745,8 +745,11 @@ export const zhTW: TranslationDictionary = {
     githubClientId: "GitHub Client ID",
     githubClientSecret: "GitHub Client Secret",
     s3Section: "媒體儲存（R2 / S3）",
+    r2Section: "媒體儲存（R2）",
     r2Bound: "R2 已綁定 ({{name}})",
     r2NotBound: "R2 未綁定",
+    r2BoundHint:
+      "已偵測到原生 R2 媒體桶綁定，檔案直接儲存於該 R2 桶。如為該桶綁定了獨立公開網域（如 https://media.example.com），可在下方填寫；留空則自動透過 /blob/... 安全代理提供存取。",
     r2Hint:
       "如需使用 Cloudflare R2：在 Cloudflare Dashboard → Workers → Settings → Bindings 中新增 R2 bucket（建議綁定名稱 MEDIA_BUCKET，任意名稱皆可自動偵測，無需重新建置）。若綁定了自訂網域，請填寫下方公開存取網域；否則將透過 /blob/... 自動代理存取。",
     s3Endpoint: "S3 Endpoint",
@@ -762,6 +765,9 @@ export const zhTW: TranslationDictionary = {
     workersAiNotBound: "Workers AI 未綁定",
     workersAiHint:
       "如需免外部 API 金鑰使用 Cloudflare Workers AI：在 Cloudflare Dashboard → Workers → Settings → Bindings 中新增 AI 綁定（建議變數名稱 AI，任意名稱皆可自動偵測，無需重新建置），預設模型 @cf/meta/llama-3.1-8b-instruct-fast。若下方設定了外部 API Key，將優先使用外部 API 並在失敗時自動回退。",
+    workersAiBoundHint:
+      "已偵測到 Cloudflare Workers AI 綁定，可直接使用內建免費額度產生摘要與翻譯，無需額外設定外部 API 金鑰。",
+    aiUseExternalOverride: "額外設定外部 OpenAI 相容 API（可選，設定後優先使用）",
     workersAiModel: "Workers AI 模型",
     workersAiModelHint: "留空將使用預設模型 @cf/meta/llama-3.1-8b-instruct-fast",
     webhookSection: "Webhook 通知",

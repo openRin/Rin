@@ -752,8 +752,11 @@ export const ja: TranslationDictionary = {
     githubClientId: "GitHub Client ID",
     githubClientSecret: "GitHub Client Secret",
     s3Section: "メディアストレージ (R2 / S3)",
+    r2Section: "メディアストレージ (R2)",
     r2Bound: "R2 バインド済み ({{name}})",
     r2NotBound: "R2 未バインド",
+    r2BoundHint:
+      "ネイティブの R2 バケットがバインドされています。カスタムドメインを接続している場合は公開アクセスホスト（例: https://media.example.com）を設定してください。未設定時は /blob/... 経由で配信されます。",
     r2Hint:
       "Cloudflare R2 を利用するには、Cloudflare Dashboard → Workers → Settings → Bindings で R2 バケットを追加してください（推奨変数名: MEDIA_BUCKET、任意の名前でも再ビルドなしで自動検出されます）。カスタムドメインがある場合は公開アクセスホストを設定してください（未設定時は /blob/... 経由で配信されます）。",
     s3Endpoint: "S3 エンドポイント",
@@ -769,6 +772,9 @@ export const ja: TranslationDictionary = {
     workersAiNotBound: "Workers AI 未バインド",
     workersAiHint:
       "外部 API キーなしで Cloudflare Workers AI を利用するには、Cloudflare Dashboard → Workers → Settings → Bindings で AI バインディングを追加してください（推奨変数名: AI、任意の名前でも再ビルドなしで自動検出されます）。既定モデル: @cf/meta/llama-3.1-8b-instruct-fast。下に外部 API キーを設定した場合は外部 API が優先され、障害時に自動フォールバックします。",
+    workersAiBoundHint:
+      "Cloudflare Workers AI がバインドされており、外部 API キーなしで要約や翻訳を利用できます。",
+    aiUseExternalOverride: "外部 OpenAI 互換 API を追加設定する（任意・設定時は優先）",
     workersAiModel: "Workers AI モデル",
     workersAiModelHint: "空欄の場合は既定モデル @cf/meta/llama-3.1-8b-instruct-fast を使用します",
     webhookSection: "Webhook 通知",

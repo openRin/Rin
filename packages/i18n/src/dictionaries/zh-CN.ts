@@ -741,8 +741,11 @@ export const zhCN = {
     githubClientId: "GitHub Client ID",
     githubClientSecret: "GitHub Client Secret",
     s3Section: "媒体存储（R2 / S3）",
+    r2Section: "媒体存储（R2）",
     r2Bound: "R2 已绑定 ({{name}})",
     r2NotBound: "R2 未绑定",
+    r2BoundHint:
+      "已检测到原生 R2 媒体桶绑定，文件直接存储于该 R2 桶。如为该桶绑定了独立公开域名（如 https://media.example.com），可在下方填写；留空则自动通过 /blob/... 安全代理提供访问。",
     r2Hint:
       "如需使用 Cloudflare R2：在 Cloudflare Dashboard → Workers → Settings → Bindings 中添加 R2 bucket（建议绑定名称 MEDIA_BUCKET，任意名称均可自动识别，无需重新构建）。若绑定了自定义域名，请填写下方公开访问域名；否则将通过 /blob/... 自动代理访问。",
     s3Endpoint: "S3 Endpoint",
@@ -758,6 +761,9 @@ export const zhCN = {
     workersAiNotBound: "Workers AI 未绑定",
     workersAiHint:
       "如需免外部 API 密钥使用 Cloudflare Workers AI：在 Cloudflare Dashboard → Workers → Settings → Bindings 中添加 AI 绑定（建议变量名 AI，任意名称均可自动识别，无需重新构建），默认模型 @cf/meta/llama-3.1-8b-instruct-fast。若下方配置了外部 API Key，将优先使用外部 API 并在失败时自动回退。",
+    workersAiBoundHint:
+      "已检测到 Cloudflare Workers AI 绑定，可直接使用内置免费额度生成摘要与翻译，无需额外配置外部 API 密钥。",
+    aiUseExternalOverride: "额外配置外部 OpenAI 兼容 API（可选，配置后优先使用）",
     workersAiModel: "Workers AI 模型",
     workersAiModelHint: "留空将使用默认模型 @cf/meta/llama-3.1-8b-instruct-fast",
     webhookSection: "Webhook 通知",

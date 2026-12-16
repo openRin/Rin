@@ -752,8 +752,11 @@ export const en: TranslationDictionary = {
     githubClientId: "GitHub Client ID",
     githubClientSecret: "GitHub Client Secret",
     s3Section: "Media Storage (R2 / S3)",
+    r2Section: "Media Storage (R2)",
     r2Bound: "R2 Bound ({{name}})",
     r2NotBound: "R2 Not Bound",
+    r2BoundHint:
+      "Native Cloudflare R2 media bucket is bound. Set a separate Public Access Host (e.g. https://media.example.com) below if you attached a custom R2 domain; otherwise media is served safely via /blob/...",
     r2Hint:
       "To use Cloudflare R2, add an R2 bucket binding in Cloudflare Dashboard → Workers → Settings → Bindings (recommended variable name: MEDIA_BUCKET, or any name — detected automatically with zero rebuild). Optionally set Public Access Host below for a custom R2 domain, otherwise blobs are served via /blob/...",
     s3Endpoint: "S3 Endpoint URL",
@@ -769,6 +772,9 @@ export const en: TranslationDictionary = {
     workersAiNotBound: "Workers AI Not Bound",
     workersAiHint:
       "To use Cloudflare Workers AI without external API keys, add an AI binding in Cloudflare Dashboard → Workers → Settings → Bindings (recommended variable name: AI, or any name — detected automatically with zero rebuild). Default model: @cf/meta/llama-3.1-8b-instruct-fast. Configuring an external API key below takes precedence with automatic fallback.",
+    workersAiBoundHint:
+      "Cloudflare Workers AI is bound and ready for summaries and translations with zero external API keys required.",
+    aiUseExternalOverride: "Configure external OpenAI-compatible API override (optional)",
     workersAiModel: "Workers AI Model",
     workersAiModelHint: "Leave blank to use the default model @cf/meta/llama-3.1-8b-instruct-fast",
     webhookSection: "Webhook",
