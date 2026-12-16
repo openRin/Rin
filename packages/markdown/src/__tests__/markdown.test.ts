@@ -14,7 +14,9 @@ describe("@openrin/markdown", () => {
     const dirty = `
       <p onclick="alert(1)">Hello</p>
       <script>alert("xss")</script>
-      <iframe src="https://evil.com"></iframe>
+      <iframe src="javascript:alert(1)"></iframe>
+      <iframe src="data:text/html,<script>alert(1)</script>"></iframe>
+      <iframe src="vbscript:msgbox(1)"></iframe>
       <a href="java&#x09;script:alert(1)">Click</a>
       <a href="https://rin.example" target="_blank">Safe</a>
       <img src="x" onerror="fetch('/steal')" />
@@ -212,14 +214,63 @@ describe("@openrin/markdown", () => {
     ]);
   });
 
-  test("preserves trusted iframe/video embeds with YouTube referrerpolicy, enables breaks, and strips pre code from plainText", () => {
-    const cleanYt = sanitizeRenderedHtml(
-      '<iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ" referrerpolicy="no-referrer" allowfullscreen><script>alert(1)</script></iframe>',
+  test("allows arbitrary http(s)/relative iframes, supports sandbox-isolated srcdoc, enables breaks, and strips pre code from plainText", () => {
+    const cleanCustom = sanitizeRenderedHtml(
+      '<iframe src="https://demo.custom-site.example/embed?a=1&amp;b=2" allowfullscreen><script>alert(1)</script></iframe>',
     );
-    expect(cleanYt).toContain('<iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ"');
-    expect(cleanYt).toContain('loading="lazy"');
-    expect(cleanYt).toContain('referrerpolicy="strict-origin-when-cross-origin"');
-    expect(cleanYt).not.toContain("<script");
+    expect(cleanCustom).toContain(
+      '<iframe src="https://demo.custom-site.example/embed?a=1&amp;b=2"',
+    );
+    expect(cleanCustom).toContain('loading="lazy"');
+    expect(cleanCustom).toContain('referrerpolicy="strict-origin-when-cross-origin"');
+    expect(cleanCustom).not.toContain("<script");
+    expect(sanitizeRenderedHtml(cleanCustom)).toBe(cleanCustom);
+
+    const cleanBili = sanitizeRenderedHtml(
+      '<iframe src="//player.bilibili.com/player.html?bvid=BV1xx&amp;p=1" referrerpolicy="no-referrer" loading="eager" onload="alert(1)"></iframe>',
+    );
+    expect(cleanBili).toContain('src="https://player.bilibili.com/player.html?bvid=BV1xx&amp;p=1"');
+    expect(cleanBili).toContain('referrerpolicy="no-referrer"');
+    expect(cleanBili).toContain('loading="eager"');
+    expect(cleanBili).not.toContain("onload");
+
+    const cleanRelative = sanitizeRenderedHtml('<iframe src="/demos/widget.html"></iframe>');
+    expect(cleanRelative).toContain('src="/demos/widget.html"');
+
+    const cleanSrcdoc = sanitizeRenderedHtml(
+      '<iframe srcdoc="<p>Hello &amp; Hi</p><script>console.log(1)</script>" onload="alert(1)"></iframe>',
+    );
+    expect(cleanSrcdoc).toContain(
+      'srcdoc="&lt;p&gt;Hello &amp; Hi&lt;/p&gt;&lt;script&gt;console.log(1)&lt;/script&gt;"',
+    );
+    expect(cleanSrcdoc).toContain('sandbox="allow-scripts"');
+    expect(cleanSrcdoc).not.toContain("onload");
+    expect(sanitizeRenderedHtml(cleanSrcdoc)).toBe(cleanSrcdoc);
+
+    const cleanSrcdocSandbox = sanitizeRenderedHtml(
+      '<iframe srcdoc="<p>Form</p>" sandbox="allow-scripts allow-same-origin allow-top-navigation allow-forms"></iframe>',
+    );
+    expect(cleanSrcdocSandbox).toContain('sandbox="allow-scripts allow-forms"');
+    expect(cleanSrcdocSandbox).not.toContain("allow-same-origin");
+    expect(cleanSrcdocSandbox).not.toContain("allow-top-navigation");
+
+    const restrictiveSrcdoc = sanitizeRenderedHtml(
+      '<iframe srcdoc="<p>Locked</p>" sandbox=""></iframe>',
+    );
+    expect(restrictiveSrcdoc).toContain('sandbox=""');
+    expect(restrictiveSrcdoc).not.toContain("allow-scripts");
+
+    const sameOriginAttempt = sanitizeRenderedHtml(
+      '<iframe srcdoc="<p>Locked</p>" sandbox="allow-same-origin"></iframe>',
+    );
+    expect(sameOriginAttempt).toContain('sandbox=""');
+
+    const adjacent = sanitizeRenderedHtml(
+      '<iframe src="https://a.example" /><p>between</p><iframe src="https://b.example"></iframe>',
+    );
+    expect(adjacent).toContain("<p>between</p>");
+    expect(adjacent).toContain('src="https://a.example/"');
+    expect(adjacent).toContain('src="https://b.example/"');
 
     const cleanVideo = sanitizeRenderedHtml(
       '<video controls src="/blob/demo.mp4" onerror="alert(1)"><source src="/blob/demo.mp4" type="video/mp4" /></video>',

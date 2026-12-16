@@ -436,43 +436,125 @@ function sanitizeTagAttributes(tagName: string, rawAttrs: string): string {
   return result.length > 0 ? ` ${result.join(" ")}` : "";
 }
 
-const ALLOWED_IFRAME_HOSTS = new Set([
-  "www.youtube.com",
-  "youtube.com",
-  "www.youtube-nocookie.com",
-  "youtube-nocookie.com",
-  "player.bilibili.com",
-  "bilibili.com",
-  "player.vimeo.com",
-  "vimeo.com",
-  "open.spotify.com",
-  "music.163.com",
-  "codepen.io",
-  "codesandbox.io",
-  "stackblitz.com",
-  "gist.github.com",
-]);
-
 const IFRAME_ALLOWED_ATTRS = new Set([
   "src",
+  "srcdoc",
   "title",
   "width",
   "height",
   "allow",
   "allowfullscreen",
   "frameborder",
+  "scrolling",
   "loading",
   "referrerpolicy",
   "sandbox",
+  "id",
+  "name",
   "class",
   "style",
 ]);
 
-const SAFE_IFRAME_REFERRER_POLICIES = new Set([
-  "strict-origin-when-cross-origin",
-  "origin",
+const VALID_IFRAME_REFERRER_POLICIES = new Set([
+  "no-referrer",
   "no-referrer-when-downgrade",
+  "origin",
+  "origin-when-cross-origin",
+  "same-origin",
+  "strict-origin",
+  "strict-origin-when-cross-origin",
+  "unsafe-url",
 ]);
+
+const VALID_IFRAME_LOADING = new Set(["lazy", "eager"]);
+
+const SAFE_SRCDOC_SANDBOX_TOKENS = new Set([
+  "allow-scripts",
+  "allow-forms",
+  "allow-popups",
+  "allow-modals",
+  "allow-downloads",
+  "allow-pointer-lock",
+  "allow-presentation",
+]);
+
+function decodeAttrEntities(value: string): string {
+  return value.replace(
+    /&(#x[0-9a-f]+;?|#[0-9]+;?|lt;|gt;|quot;|apos;|amp;)/gi,
+    (full, entity: string) => {
+      const lower = entity.toLowerCase();
+      if (lower === "lt;") return "<";
+      if (lower === "gt;") return ">";
+      if (lower === "quot;") return '"';
+      if (lower === "apos;") return "'";
+      if (lower === "amp;") return "&";
+      if (lower.startsWith("#x")) {
+        const code = Number.parseInt(lower.slice(2).replace(/;$/, ""), 16);
+        return Number.isFinite(code) && code > 0 && code <= 0x10ffff
+          ? String.fromCodePoint(code)
+          : full;
+      }
+      if (lower.startsWith("#")) {
+        const code = Number.parseInt(lower.slice(1).replace(/;$/, ""), 10);
+        return Number.isFinite(code) && code > 0 && code <= 0x10ffff
+          ? String.fromCodePoint(code)
+          : full;
+      }
+      return full;
+    },
+  );
+}
+
+function escapeIframeAttrValue(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function sanitizeIframeSrc(rawValue: string): string | null {
+  const decoded = decodeAttrEntities(rawValue).trim();
+  if (!decoded) {
+    return null;
+  }
+
+  let compact = "";
+  for (let i = 0; i < decoded.length; i += 1) {
+    const code = decoded.charCodeAt(i);
+    if (code <= 31 || code === 127) {
+      return null;
+    }
+    if (code > 32) {
+      compact += decoded[i];
+    }
+  }
+  if (!compact) {
+    return null;
+  }
+
+  if (compact.startsWith("//")) {
+    try {
+      const url = new URL(`https:${decoded}`);
+      return url.protocol === "https:" && url.hostname.length > 0 ? url.toString() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  if (compact.startsWith("/") || compact.startsWith("./") || compact.startsWith("../")) {
+    return decoded;
+  }
+
+  try {
+    const url = new URL(decoded);
+    return (url.protocol === "https:" || url.protocol === "http:") && url.hostname.length > 0
+      ? url.toString()
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 function sanitizeIframeTag(rawAttrs: string): string {
   const attrRegex = /([a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
@@ -481,7 +563,14 @@ function sanitizeIframeTag(rawAttrs: string): string {
     const rawName = match[1];
     if (!rawName) continue;
     const attrName = rawName.toLowerCase();
-    if (attrName.startsWith("on") || attrName === "srcdoc" || !IFRAME_ALLOWED_ATTRS.has(attrName)) {
+    if (attrName.startsWith("on")) {
+      continue;
+    }
+    const isAllowed =
+      IFRAME_ALLOWED_ATTRS.has(attrName) ||
+      attrName.startsWith("aria-") ||
+      attrName.startsWith("data-");
+    if (!isAllowed) {
       continue;
     }
     const rawVal =
@@ -491,20 +580,32 @@ function sanitizeIframeTag(rawAttrs: string): string {
     parsed.set(attrName, rawVal);
   }
 
-  const rawSrc = parsed.get("src")?.trim() ?? "";
-  let srcUrl: URL;
-  try {
-    srcUrl = new URL(rawSrc);
-  } catch {
-    return "";
-  }
-  if (srcUrl.protocol !== "https:" || !ALLOWED_IFRAME_HOSTS.has(srcUrl.hostname.toLowerCase())) {
+  const rawSrc = parsed.get("src");
+  const safeSrc = typeof rawSrc === "string" ? sanitizeIframeSrc(rawSrc) : null;
+  const hasSrcdoc = parsed.has("srcdoc");
+  if (!safeSrc && !hasSrcdoc) {
     return "";
   }
 
-  const attrs: string[] = [`src="${escapeAttrValue(srcUrl.toString())}"`];
+  const attrs: string[] = [];
+  if (safeSrc) {
+    attrs.push(`src="${escapeIframeAttrValue(safeSrc)}"`);
+  }
+  if (hasSrcdoc) {
+    const decodedSrcdoc = decodeAttrEntities(parsed.get("srcdoc") ?? "");
+    attrs.push(`srcdoc="${escapeIframeAttrValue(decodedSrcdoc)}"`);
+  }
+
   for (const [name, val] of parsed) {
-    if (name === "src" || name === "loading" || name === "referrerpolicy") continue;
+    if (
+      name === "src" ||
+      name === "srcdoc" ||
+      name === "sandbox" ||
+      name === "loading" ||
+      name === "referrerpolicy"
+    ) {
+      continue;
+    }
     if (name === "style") {
       if (!val) continue;
       const safeStyle = sanitizeInlineStyle(val);
@@ -518,12 +619,41 @@ function sanitizeIframeTag(rawAttrs: string): string {
     }
   }
 
-  attrs.push('loading="lazy"');
+  if (hasSrcdoc) {
+    if (parsed.has("sandbox")) {
+      const rawSandbox = parsed.get("sandbox") ?? "";
+      const keptTokens = Array.from(
+        new Set(
+          rawSandbox
+            .trim()
+            .toLowerCase()
+            .split(/\s+/)
+            .filter((token) => SAFE_SRCDOC_SANDBOX_TOKENS.has(token)),
+        ),
+      );
+      attrs.push(`sandbox="${keptTokens.join(" ")}"`);
+    } else {
+      attrs.push('sandbox="allow-scripts"');
+    }
+  } else if (parsed.has("sandbox")) {
+    const rawSandbox = parsed.get("sandbox");
+    if (rawSandbox === null || rawSandbox === undefined) {
+      attrs.push("sandbox");
+    } else {
+      attrs.push(`sandbox="${escapeAttrValue(rawSandbox)}"`);
+    }
+  }
+
+  const rawLoading = parsed.get("loading")?.trim().toLowerCase() ?? "";
+  const loading = VALID_IFRAME_LOADING.has(rawLoading) ? rawLoading : "lazy";
+  attrs.push(`loading="${loading}"`);
+
   const rawRef = parsed.get("referrerpolicy")?.trim().toLowerCase() ?? "";
-  const refPolicy = SAFE_IFRAME_REFERRER_POLICIES.has(rawRef)
-    ? rawRef
-    : "strict-origin-when-cross-origin";
-  attrs.push(`referrerpolicy="${refPolicy}"`);
+  if (VALID_IFRAME_REFERRER_POLICIES.has(rawRef)) {
+    attrs.push(`referrerpolicy="${rawRef}"`);
+  } else if (safeSrc) {
+    attrs.push('referrerpolicy="strict-origin-when-cross-origin"');
+  }
 
   return `<iframe ${attrs.join(" ")}></iframe>`;
 }
@@ -538,13 +668,18 @@ export function sanitizeRenderedHtml(html: string): string {
 
   let output = html.replace(/<!--[\s\S]*?-->/g, "");
 
+  let sentinel = "__RIN_IFRAME_";
+  while (output.includes(sentinel)) {
+    sentinel += "_";
+  }
+
   const preservedIframes: string[] = [];
   output = output.replace(
-    /<iframe\b([^>]*)>[\s\S]*?<\/iframe\s*>|<iframe\b([^>]*)\/?>/gi,
-    (_, pairedAttrs?: string, selfAttrs?: string) => {
-      const sanitized = sanitizeIframeTag(pairedAttrs ?? selfAttrs ?? "");
+    /<iframe\b((?:[^>"'/]|\/(?!>)|"[^"]*"|'[^']*')*)(?:\/>|>[\s\S]*?<\/iframe\s*>|>)/gi,
+    (_, rawAttrs?: string) => {
+      const sanitized = sanitizeIframeTag(rawAttrs ?? "");
       if (!sanitized) return "";
-      const token = `__RIN_IFRAME_${preservedIframes.length}__`;
+      const token = `${sentinel}${preservedIframes.length}__`;
       preservedIframes.push(sanitized);
       return token;
     },
@@ -575,7 +710,9 @@ export function sanitizeRenderedHtml(html: string): string {
   );
 
   if (preservedIframes.length > 0) {
-    output = output.replace(/__RIN_IFRAME_(\d+)__/g, (_, idx: string) => {
+    const escapedSentinel = sentinel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const placeholderRe = new RegExp(`${escapedSentinel}(\\d+)__`, "g");
+    output = output.replace(placeholderRe, (_, idx: string) => {
       return preservedIframes[Number(idx)] ?? "";
     });
   }
