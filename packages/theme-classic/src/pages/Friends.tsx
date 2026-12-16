@@ -5,6 +5,7 @@ import {
   Grid,
   RawHtml,
   RinEmptyState,
+  RinImage,
   Row,
   Text,
   type ThemePageProps,
@@ -65,12 +66,7 @@ export function Friends({
                       rel="noopener noreferrer"
                       class="classic-friend-card"
                     >
-                      <img
-                        src={friend.avatarUrl}
-                        alt={friend.name}
-                        loading="lazy"
-                        decoding="async"
-                      />
+                      <RinImage src={friend.avatarUrl} alt={friend.name} size="xs" />
                       <Text
                         as="h2"
                         size="md"
@@ -109,12 +105,7 @@ export function Friends({
                       rel="noopener noreferrer"
                       class="classic-friend-card is-away"
                     >
-                      <img
-                        src={friend.avatarUrl}
-                        alt={friend.name}
-                        loading="lazy"
-                        decoding="async"
-                      />
+                      <RinImage src={friend.avatarUrl} alt={friend.name} size="xs" />
                       <Text
                         as="h3"
                         size="md"

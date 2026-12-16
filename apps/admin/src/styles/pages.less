@@ -301,18 +301,36 @@
 }
 
 .admin-theme-color-swatch {
-  width: 2.5rem;
+  width: 2.375rem;
   height: 2.375rem;
   flex-shrink: 0;
-  padding: 0.1875rem;
+  padding: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  overflow: hidden;
   border-radius: var(--rin-radius-md);
   border: 1px solid var(--rin-border);
-  background: var(--rin-surface);
+  background: transparent;
   cursor: pointer;
+
+  &::-webkit-color-swatch-wrapper {
+    padding: 0;
+  }
+
+  &::-webkit-color-swatch {
+    border: none;
+    border-radius: 0;
+  }
+
+  &::-moz-color-swatch {
+    border: none;
+    border-radius: 0;
+  }
 
   &:focus-visible {
     outline: none;
     border-color: var(--rin-accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--rin-accent) 20%, transparent);
   }
 }
 
@@ -580,6 +598,51 @@
   gap: 0.25rem;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.admin-media-variants-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.5rem;
+  border-radius: 9999px;
+  border: 1px solid color-mix(in srgb, var(--rin-accent) 28%, var(--rin-border));
+  background: color-mix(in srgb, var(--rin-accent) 10%, var(--rin-surface));
+  color: var(--rin-accent);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+  transition:
+    background-color var(--rin-motion-fast),
+    border-color var(--rin-motion-fast);
+
+  &:hover,
+  &:focus-visible {
+    background: color-mix(in srgb, var(--rin-accent) 16%, var(--rin-surface));
+    border-color: var(--rin-accent);
+    outline: none;
+  }
+}
+
+.admin-media-variant-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.625rem 0.75rem;
+  border-radius: var(--rin-radius-md);
+  border: 1px solid var(--rin-border);
+  background: var(--rin-surface-muted);
+}
+
+.admin-media-variant-thumb {
+  width: 3.5rem;
+  height: 3.5rem;
+  flex-shrink: 0;
+  border-radius: var(--rin-radius-sm);
+  border: 1px solid var(--rin-border);
+  object-fit: cover;
+  background: var(--rin-surface);
 }
 
 @media (max-width: 767px) {

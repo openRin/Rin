@@ -1,4 +1,4 @@
-import { LOCALE_LABELS } from "@openrin/contracts/lite";
+import { LOCALE_LABELS, rewriteResponsiveImagesInHtml } from "@openrin/contracts/lite";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import {
   Avatar,
@@ -7,6 +7,7 @@ import {
   type EntryPageViewModel,
   Icon,
   RawHtml,
+  RinImage,
   Row,
   Text,
   type ThemePageProps,
@@ -100,12 +101,18 @@ export function Entry({
 
               {showCover && entry.coverImage ? (
                 <figure class="classic-entry-cover">
-                  <img src={entry.coverImage} alt={entry.title} decoding="async" />
+                  <RinImage
+                    src={entry.coverImage}
+                    alt={entry.title}
+                    size="lg"
+                    sizes="(max-width: 768px) 100vw, 840px"
+                    loading="eager"
+                  />
                 </figure>
               ) : null}
 
               <div class="rin-prose classic-prose" style="margin-top: 1rem;">
-                <RawHtml html={entry.renderedHtml} />
+                <RawHtml html={rewriteResponsiveImagesInHtml(entry.renderedHtml, "lg")} />
               </div>
 
               <Column as="footer" gap={2} style="margin-top: 1.5rem;">

@@ -19,6 +19,7 @@ export {
 export { default as RinEmptyState } from "./components/RinEmptyState.vue";
 export { default as RinFileUpload } from "./components/RinFileUpload.vue";
 export { default as RinGrid } from "./components/RinGrid.vue";
+export { default as RinImage } from "./components/RinImage.vue";
 export { default as RinInput } from "./components/RinInput.vue";
 export { default as RinLocaleMenu, type RinLocaleMenuItem } from "./components/RinLocaleMenu.vue";
 export { default as RinMasonry } from "./components/RinMasonry.vue";

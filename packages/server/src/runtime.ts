@@ -5,6 +5,7 @@ import { translateEntryToLocale } from "./ai-translate-entry.ts";
 import { resolveTaskQueue } from "./cf-bindings.ts";
 import type { RinEnv } from "./env.ts";
 import { checkAllFriendsHealth } from "./friends-health.ts";
+import { compressAssetWithImagesBinding } from "./media-compress.ts";
 import { compactAnalyticsBuckets } from "./plugins/analytics-insights/compactor.ts";
 import type { StoredWebhookConfig } from "./routes/admin-settings.ts";
 
@@ -168,6 +169,22 @@ export async function handleQueue(
           });
           if (!res.ok && !res.skipped && !isFinalAttempt) {
             throw new Error(res.reason || "AI entry translation failed");
+          }
+        }
+      } else if (task?.type === "media-compress") {
+        const assetId = Number(task.data?.assetId);
+        const overwrite = task.data?.overwrite === true;
+        const jobId = typeof task.data?.jobId === "string" ? task.data.jobId : undefined;
+        const attempts = typeof message.attempts === "number" ? message.attempts : 1;
+        const isFinalAttempt = attempts >= 3;
+        if (Number.isFinite(assetId) && assetId > 0) {
+          const res = await compressAssetWithImagesBinding(env, db, assetId, {
+            overwrite,
+            jobId,
+            skipFailureRecord: !isFinalAttempt,
+          });
+          if (!res.ok && !res.skipped && !isFinalAttempt) {
+            throw new Error("Media compression failed");
           }
         }
       } else if (task?.type === "webhook") {

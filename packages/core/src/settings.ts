@@ -25,6 +25,7 @@ export const SETTING_KEYS = {
   ADMIN_CORS_ORIGINS: "admin.cors_origins",
   OAUTH_GITHUB: "oauth.github",
   STORAGE_S3: "storage.s3",
+  MEDIA_COMPRESS_JOB: "media.compress_job",
   AI_CONFIG: "ai.config",
   AI_TRANSLATE_JOB: "ai.translate_job",
   WEBHOOK_CONFIG: "webhook.config",

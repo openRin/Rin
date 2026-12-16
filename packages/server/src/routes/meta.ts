@@ -1,4 +1,9 @@
-import type { I18nSettings, SupportedLocale } from "@openrin/contracts";
+import {
+  buildVariantStorageKey,
+  type I18nSettings,
+  pickPresetForWidth,
+  type SupportedLocale,
+} from "@openrin/contracts";
 import { DEFAULT_I18N_SETTINGS, getReadSession, SETTING_KEYS } from "@openrin/core";
 import { buildLocalizedPath } from "@openrin/i18n";
 import type { ServerEnv } from "../env.ts";
@@ -358,6 +363,34 @@ export function createPublicMetaApp() {
       return c.text("Bad Request", 400);
     }
     const method = c.req.method === "HEAD" ? "HEAD" : "GET";
+
+    if (method === "GET" && !key.startsWith("_variants/")) {
+      const reqUrl = new URL(c.req.raw.url);
+      const rawW = reqUrl.searchParams.get("w") ?? reqUrl.searchParams.get("width");
+      if (rawW) {
+        const w = Number.parseInt(rawW, 10);
+        if (Number.isFinite(w) && w >= 16 && w <= 4096) {
+          const preset = pickPresetForWidth(w);
+          const variantKey = buildVariantStorageKey(key, preset);
+          const variantRes = await serveBlobKey(
+            variantKey,
+            "GET",
+            c.env,
+            "public, max-age=31536000, immutable",
+          );
+          if (variantRes) {
+            const headers = new Headers(variantRes.headers);
+            headers.set("X-Rin-Image-Transform", `pregenerated-${preset}`);
+            return new Response(variantRes.body, {
+              status: variantRes.status,
+              statusText: variantRes.statusText,
+              headers,
+            });
+          }
+        }
+      }
+    }
+
     const res = await serveBlobKey(key, method, c.env);
     if (!res) {
       return c.text("Not Found", 404);

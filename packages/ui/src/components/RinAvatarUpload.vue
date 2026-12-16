@@ -6,6 +6,7 @@ import { normalizeRadiusRatio, traceRoundedRectPath } from "../utils/canvas-crop
 import RinButton from "./RinButton.vue";
 import RinColumn from "./RinColumn.vue";
 import RinDialog from "./RinDialog.vue";
+import RinImage from "./RinImage.vue";
 import RinInput from "./RinInput.vue";
 import RinRow from "./RinRow.vue";
 
@@ -469,9 +470,10 @@ async function confirmCrop() {
         @dragleave.prevent="dragging = false"
         @drop.prevent="handleDrop"
       >
-        <img
+        <RinImage
           v-if="modelValue && !previewFailed"
           :src="modelValue"
+          size="sm"
           alt=""
           @error="previewFailed = true"
         />

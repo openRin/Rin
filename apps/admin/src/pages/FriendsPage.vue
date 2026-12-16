@@ -12,6 +12,7 @@ import {
   RinDropdownMenu,
   type RinDropdownMenuItem,
   RinGrid,
+  RinImage,
   RinInput,
   RinRow,
   RinTextarea,
@@ -339,7 +340,7 @@ async function checkAllHealth() {
       >
         <RinRow :gap="3" align="start">
           <span class="rin-avatar" data-size="lg">
-            <img :src="f.avatarUrl" :alt="f.name" />
+            <RinImage :src="f.avatarUrl" :alt="f.name" size="xs" />
           </span>
           <RinColumn :gap="1" style="min-width: 0; flex: 1 1 0%;">
             <RinRow :gap="2" align="center" wrap>

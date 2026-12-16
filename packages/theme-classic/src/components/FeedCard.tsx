@@ -1,6 +1,6 @@
 import type { EntrySummaryDTO } from "@openrin/contracts/lite";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
-import { Column, cx, Row, Text, type ThemeSiteViewModel } from "@openrin/theme-sdk";
+import { Column, cx, RinImage, Row, Text, type ThemeSiteViewModel } from "@openrin/theme-sdk";
 
 interface Props {
   entry: EntrySummaryDTO;
@@ -20,7 +20,12 @@ export function FeedCard({ entry, site, variant }: Props) {
       {showCover && entry.coverImage ? (
         <a href={href} class="classic-card-cover-wrap" tabindex={-1}>
           <div class="classic-card-cover">
-            <img src={entry.coverImage} alt={entry.title} loading="lazy" decoding="async" />
+            <RinImage
+              src={entry.coverImage}
+              alt={entry.title}
+              size="md"
+              sizes="(max-width: 768px) 100vw, 420px"
+            />
           </div>
         </a>
       ) : null}

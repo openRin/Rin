@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import type { MediaAssetDTO, MediaReferenceDTO } from "@openrin/contracts";
+import {
+  isCompressibleImageMime,
+  type MediaAssetDTO,
+  type MediaReferenceDTO,
+} from "@openrin/contracts";
 import {
   confirmDialog,
   RinBadge,
@@ -11,6 +15,7 @@ import {
   RinEmptyState,
   RinFileUpload,
   RinGrid,
+  RinImage,
   RinRow,
   toast,
 } from "@openrin/ui";
@@ -19,16 +24,21 @@ import {
   ExternalLink,
   FileText,
   Globe,
+  Layers,
   Link2,
+  Minimize2,
   Sparkles,
   Trash2,
   User,
 } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
+import MediaVariantsDialog from "../components/MediaVariantsDialog.vue";
 import { useCachedList } from "../composables/useCachedList.ts";
+import { usePolling } from "../composables/usePolling.ts";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
+import { compressUrlToVariants } from "../lib/image-compressor.ts";
 import { isModuleEnabled } from "../lib/modules.ts";
 import { copyWithToast, toastApiError } from "../lib/ui-utils.ts";
 
@@ -36,6 +46,11 @@ const { t } = useAdminI18n();
 const router = useRouter();
 const uploading = ref(false);
 const cleaning = ref(false);
+const compressing = ref(false);
+const compressDone = ref(0);
+const compressTotal = ref(0);
+const activeVariantsAssetId = ref<number | null>(null);
+const variantsDialogOpen = ref(false);
 const filter = ref<"all" | "entry" | "branding" | "unused">("all");
 
 const {
@@ -150,7 +165,151 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-onMounted(() => loadMedia());
+const activeVariantsAsset = computed(
+  () => assets.value.find((item) => item.id === activeVariantsAssetId.value) ?? null,
+);
+const pendingCompressCount = computed(
+  () =>
+    assets.value.filter(
+      (item) => isCompressibleImageMime(item.mimeType) && (item.variants?.length ?? 0) === 0,
+    ).length,
+);
+
+const { start: startCompressPoll, stop: stopCompressPoll } = usePolling(pollCompressStatus, 2500);
+
+onMounted(() => {
+  void loadMedia();
+  void checkRunningCompressJob();
+});
+
+async function checkRunningCompressJob() {
+  try {
+    const status = await apiClient.getBatchMediaCompressStatus();
+    if (status.job?.status === "running") {
+      compressing.value = true;
+      compressDone.value = status.job.completed + status.job.skipped + status.job.failed;
+      compressTotal.value = status.job.total;
+      startCompressPoll();
+    }
+  } catch {
+    // Optional status check
+  }
+}
+
+async function pollCompressStatus() {
+  try {
+    const res = await apiClient.getBatchMediaCompressStatus();
+    const job = res.job;
+    if (!job) {
+      stopCompressPoll();
+      compressing.value = false;
+      return;
+    }
+    compressDone.value = job.completed + job.skipped + job.failed;
+    compressTotal.value = job.total;
+    if (job.status !== "running") {
+      stopCompressPoll();
+      compressing.value = false;
+      await loadMedia(true);
+      toast.success(
+        t("adminMedia.compressDone", {
+          count: job.generatedVariants,
+          size: formatBytes(job.savedBytes),
+        }),
+      );
+    }
+  } catch {
+    stopCompressPoll();
+    compressing.value = false;
+  }
+}
+
+function openVariantsDialog(asset: MediaAssetDTO) {
+  activeVariantsAssetId.value = asset.id;
+  variantsDialogOpen.value = true;
+}
+
+async function compressAssetsInBrowser(targetIds: number[]): Promise<{
+  variantsCount: number;
+  savedBytes: number;
+}> {
+  let variantsCount = 0;
+  let savedBytes = 0;
+  const assetById = new Map(assets.value.map((a) => [a.id, a]));
+  let cursor = 0;
+
+  async function worker() {
+    while (cursor < targetIds.length) {
+      const idx = cursor;
+      cursor += 1;
+      const id = targetIds[idx]!;
+      const asset = assetById.get(id);
+      if (!asset) {
+        compressDone.value += 1;
+        continue;
+      }
+      try {
+        const compressed = await compressUrlToVariants(asset.url);
+        if (compressed && compressed.variants.length > 0) {
+          const res = await apiClient.uploadMediaVariants(asset.id, compressed);
+          variantsCount += res.variants.length;
+          for (const v of res.variants) {
+            if (v.sizeBytes < asset.sizeBytes) {
+              savedBytes += asset.sizeBytes - v.sizeBytes;
+            }
+          }
+        }
+      } catch {
+        // Continue remaining assets even if one fails
+      } finally {
+        compressDone.value += 1;
+      }
+    }
+  }
+
+  const poolSize = Math.min(2, targetIds.length);
+  await Promise.all(Array.from({ length: poolSize }, () => worker()));
+  return { variantsCount, savedBytes };
+}
+
+async function runBatchCompress(overwrite = false, scopedIds?: number[]) {
+  if (compressing.value) return;
+  compressing.value = true;
+  compressDone.value = 0;
+  compressTotal.value = 0;
+  try {
+    const res = await apiClient.startBatchMediaCompress({
+      overwrite,
+      ...(scopedIds?.length ? { assetIds: scopedIds } : {}),
+    });
+    if (res.totalAssets === 0) {
+      compressing.value = false;
+      toast.info(t("adminMedia.compressNone"));
+      return;
+    }
+
+    compressTotal.value = res.totalAssets;
+    if (res.mode === "browser") {
+      const targetIds = res.pendingAssetIds ?? [];
+      const { variantsCount, savedBytes } = await compressAssetsInBrowser(targetIds);
+      await loadMedia(true);
+      compressing.value = false;
+      toast.success(
+        t("adminMedia.compressDone", {
+          count: variantsCount,
+          size: formatBytes(savedBytes),
+        }),
+      );
+      return;
+    }
+
+    startCompressPoll();
+    void pollCompressStatus();
+  } catch (err) {
+    compressing.value = false;
+    toastApiError(err, t("common.error"));
+  }
+}
 
 async function handleFiles(files: File[]) {
   if (files.length === 0) return;
@@ -237,6 +396,15 @@ async function confirmCleanupUnused() {
 
 const toolbarMenuItems = computed<RinDropdownMenuItem[]>(() => [
   {
+    id: "recompress-all",
+    label: t("adminMedia.recompressAll"),
+    icon: Minimize2,
+    disabled: compressing.value || assets.value.length === 0,
+    onSelect: () => {
+      void runBatchCompress(true);
+    },
+  },
+  {
     id: "cleanup-unused",
     label: t("adminMedia.cleanupUnused", { count: unusedAssets.value.length }),
     icon: Trash2,
@@ -249,7 +417,19 @@ const toolbarMenuItems = computed<RinDropdownMenuItem[]>(() => [
 ]);
 
 function getMediaMenuItems(asset: MediaAssetDTO): RinDropdownMenuItem[] {
-  return [
+  const items: RinDropdownMenuItem[] = [];
+  if (isCompressibleImageMime(asset.mimeType)) {
+    items.push({
+      id: "compress",
+      label: t("adminMedia.recompressOne"),
+      icon: Minimize2,
+      disabled: compressing.value,
+      onSelect: () => {
+        void runBatchCompress(true, [asset.id]);
+      },
+    });
+  }
+  items.push(
     {
       id: "open",
       label: t("common.openInNewTab"),
@@ -267,7 +447,8 @@ function getMediaMenuItems(asset: MediaAssetDTO): RinDropdownMenuItem[] {
         void confirmDelete(asset);
       },
     },
-  ];
+  );
+  return items;
 }
 </script>
 
@@ -314,7 +495,27 @@ function getMediaMenuItems(asset: MediaAssetDTO): RinDropdownMenuItem[] {
         </RinButton>
       </RinRow>
 
-      <RinDropdownMenu :items="toolbarMenuItems" :aria-label="t('common.moreActions')" />
+      <RinRow :gap="2" align="center">
+        <RinButton
+          variant="secondary"
+          size="sm"
+          :disabled="compressing || pendingCompressCount === 0"
+          @click="runBatchCompress(false)"
+        >
+          <Minimize2 :size="14" />
+          <span>
+            {{
+              compressing
+                ? t("adminMedia.compressingProgress", {
+                    done: compressDone,
+                    total: compressTotal,
+                  })
+                : t("adminMedia.compressAll", { count: pendingCompressCount })
+            }}
+          </span>
+        </RinButton>
+        <RinDropdownMenu :items="toolbarMenuItems" :aria-label="t('common.moreActions')" />
+      </RinRow>
     </RinRow>
 
     <RinEmptyState
@@ -331,7 +532,13 @@ function getMediaMenuItems(asset: MediaAssetDTO): RinDropdownMenuItem[] {
     <RinGrid v-else :cols="3" :gap="4">
       <RinCard v-for="asset in filteredAssets" :key="asset.id" variant="elevated" padding="sm">
         <RinColumn :gap="3">
-          <img :src="asset.url" :alt="asset.key" class="admin-media-thumb" loading="lazy" />
+          <RinImage
+            :src="asset.url"
+            :variants="asset.variants"
+            size="sm"
+            :alt="asset.key"
+            class="admin-media-thumb"
+          />
           <RinRow :gap="2" align="center" justify="between" wrap>
             <RinRow :gap="1" align="center" wrap>
               <RinBadge tone="muted">{{ asset.storageBackend.toUpperCase() }}</RinBadge>
@@ -342,6 +549,15 @@ function getMediaMenuItems(asset: MediaAssetDTO): RinDropdownMenuItem[] {
                     : t("adminMedia.unused")
                 }}
               </RinBadge>
+              <button
+                v-if="(asset.variants?.length ?? 0) > 0"
+                type="button"
+                class="admin-media-variants-btn"
+                @click="openVariantsDialog(asset)"
+              >
+                <Layers :size="12" />
+                <span>{{ t("adminMedia.variantsCount", { count: asset.variants?.length ?? 0 }) }}</span>
+              </button>
               <span class="rin-text" data-size="xs" data-tone="muted">{{ formatBytes(asset.sizeBytes) }}</span>
             </RinRow>
             <RinRow :gap="1" align="center">
@@ -368,5 +584,12 @@ function getMediaMenuItems(asset: MediaAssetDTO): RinDropdownMenuItem[] {
         </RinColumn>
       </RinCard>
     </RinGrid>
+
+    <MediaVariantsDialog
+      v-model:open="variantsDialogOpen"
+      :asset="activeVariantsAsset"
+      :compressing="compressing"
+      @recompress="runBatchCompress(true, [$event.id])"
+    />
   </RinColumn>
 </template>

@@ -60,6 +60,12 @@ async function setupEntriesEnv() {
       "utf8",
     ),
   );
+  sqlite.exec(
+    readFileSync(
+      resolve(import.meta.dir, "../../../db/migrations/0005_media_variants.sql"),
+      "utf8",
+    ),
+  );
 
   const mockR2 = createMockR2Bucket();
   const env: RinEnv = {

@@ -5,6 +5,9 @@ import type {
   AdminFriendInput,
   AiTranslateInput,
   AiTranslateResponse,
+  BatchMediaCompressInput,
+  BatchMediaCompressResponse,
+  BatchMediaCompressStatusResponse,
   BatchTranslateEntriesInput,
   BatchTranslateEntriesResponse,
   BatchTranslateStatusResponse,
@@ -13,6 +16,7 @@ import type {
   EntryType,
   FriendDTO,
   MediaAssetDTO,
+  MediaVariantDTO,
   MomentDTO,
   PatchTranslationRenderInput,
   StaleRenderItemDTO,
@@ -21,6 +25,7 @@ import type {
   UpsertMomentInput,
 } from "@openrin/contracts";
 import { invalidateCache, patchCache, patchCacheByPrefix, peekCache } from "../cache.ts";
+import { type CompressedMediaResult, compressBlobToVariants } from "../image-compressor.ts";
 import { apiRequest, cachedGet, mutateJson } from "./http.ts";
 
 export const contentApi = {
@@ -112,6 +117,22 @@ export const contentApi = {
   async uploadMedia(file: File): Promise<{ item: MediaAssetDTO }> {
     const form = new FormData();
     form.append("file", file);
+
+    try {
+      const compressed = await compressBlobToVariants(file);
+      if (compressed) {
+        form.append("width", String(compressed.width));
+        form.append("height", String(compressed.height));
+        for (const v of compressed.variants) {
+          form.append(`variant_${v.preset}`, v.file);
+          form.append(`variant_${v.preset}_w`, String(v.width));
+          form.append(`variant_${v.preset}_h`, String(v.height));
+        }
+      }
+    } catch {
+      // Fall back cleanly to uploading original file if client-side compression fails
+    }
+
     const res = await apiRequest<{ item: MediaAssetDTO }>("/api/v1/admin/media/upload", {
       method: "POST",
       body: form,
@@ -120,6 +141,55 @@ export const contentApi = {
       items: [res.item, ...prev.items],
     }));
     return res;
+  },
+
+  async uploadMediaVariants(
+    id: number,
+    compressed: CompressedMediaResult,
+  ): Promise<{ ok: boolean; variants: MediaVariantDTO[] }> {
+    const form = new FormData();
+    form.append("sourceWidth", String(compressed.width));
+    form.append("sourceHeight", String(compressed.height));
+    for (const v of compressed.variants) {
+      form.append(`variant_${v.preset}`, v.file);
+      form.append(`variant_${v.preset}_w`, String(v.width));
+      form.append(`variant_${v.preset}_h`, String(v.height));
+    }
+    const res = await apiRequest<{ ok: boolean; variants: MediaVariantDTO[] }>(
+      `/api/v1/admin/media/${id}/variants`,
+      {
+        method: "POST",
+        body: form,
+      },
+    );
+    patchCache<{ items: MediaAssetDTO[] }>("/api/v1/admin/media", (prev) => ({
+      items: prev.items.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              width: compressed.width,
+              height: compressed.height,
+              variants: res.variants,
+            }
+          : item,
+      ),
+    }));
+    return res;
+  },
+
+  getBatchMediaCompressStatus(): Promise<BatchMediaCompressStatusResponse> {
+    return apiRequest<BatchMediaCompressStatusResponse>(
+      "/api/v1/admin/media/compress-batch/status",
+    );
+  },
+
+  startBatchMediaCompress(
+    input: BatchMediaCompressInput = {},
+  ): Promise<BatchMediaCompressResponse> {
+    return apiRequest<BatchMediaCompressResponse>("/api/v1/admin/media/compress-batch", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
   },
 
   async deleteMedia(id: number): Promise<{ ok: boolean }> {

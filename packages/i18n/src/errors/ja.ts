@@ -95,6 +95,7 @@ export const JA_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "media.invalidId": "メディア ID が無効です",
   "media.notFound": "メディアアセットが見つかりません",
   "media.cannotDeleteOther": "他のユーザーのメディアアセットは削除できません",
+  "media.invalidCompressPayload": "一括圧縮のリクエストパラメータが無効です",
 
   "settings.invalidCorsOrigin": "無効な CORS オリジン：{{origin}}",
   "settings.invalidPayload": "サイト設定の入力が無効です",

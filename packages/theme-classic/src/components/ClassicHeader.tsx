@@ -1,5 +1,5 @@
 import { buildLocalizedPath } from "@openrin/i18n/routing";
-import { cx, Icon, Row, type SsrNode, type ThemeSiteViewModel } from "@openrin/theme-sdk";
+import { cx, Icon, RinImage, Row, type SsrNode, type ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { Menu, Search, Settings } from "lucide";
 import type { ClassicLabels } from "../labels.ts";
 
@@ -27,9 +27,10 @@ function Brand({
   return (
     <a href={homeHref} class="classic-brand">
       {site.siteAvatar ? (
-        <img
+        <RinImage
           src={site.siteAvatar}
           alt={site.siteName}
+          size="xs"
           class={cx(
             "classic-brand-avatar",
             compact && "is-compact",

@@ -11,6 +11,7 @@ import {
   RinDropdownMenu,
   type RinDropdownMenuItem,
   RinGrid,
+  RinImage,
   RinInput,
   RinRow,
   RinSelect,
@@ -308,7 +309,7 @@ function getUserMenuItems(user: UserDTO): RinDropdownMenuItem[] {
         >
           <RinRow :gap="3" align="center">
             <span class="rin-avatar" data-size="sm">
-              <img v-if="u.avatarUrl" :src="u.avatarUrl" :alt="u.displayName" />
+              <RinImage v-if="u.avatarUrl" :src="u.avatarUrl" :alt="u.displayName" size="xs" />
               <span v-else>{{ (u.displayName || u.username).slice(0, 1).toUpperCase() }}</span>
             </span>
             <RinColumn :gap="1">

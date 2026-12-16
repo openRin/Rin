@@ -1,9 +1,16 @@
-import type { MediaAssetDTO } from "@openrin/contracts";
+import { isCompressibleImageMime, type MediaAssetDTO } from "@openrin/contracts";
 import { readSetting, SETTING_KEYS } from "@openrin/core";
 import { insertRow, prepInsert, type TableRow } from "@openrin/db";
+import { resolveImagesBinding } from "./cf-bindings.ts";
 import type { ServerEnv } from "./env.ts";
 import { AppError } from "./errors.ts";
+import {
+  compressAssetWithImagesBinding,
+  type IncomingMediaVariant,
+  storeMediaVariants,
+} from "./media-compress.ts";
 import type { RouterContext } from "./router.ts";
+import { enqueueOrRunTask } from "./runtime.ts";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "./settings-store.ts";
 import { encodeStorageKey, joinStorageKey, resolveR2Bucket, signAndFetchS3 } from "./storage.ts";
 
@@ -23,18 +30,24 @@ export function toMediaDto(row: TableRow<"media_assets">): MediaAssetDTO {
     url: row.url,
     mimeType: row.mime_type,
     sizeBytes: row.size_bytes,
+    width: row.width ?? null,
+    height: row.height ?? null,
     storageBackend: row.storage_backend as "r2" | "s3",
     uploaderId: row.uploader_id,
     createdAt: row.created_at,
     referenceCount: 0,
     references: [],
     categories: [],
+    variants: [],
   };
 }
 
 export interface StoreUploadedImageOptions {
   preloadedS3Cfg?: StoredStorageConfig;
   deferDbInsert?: boolean;
+  width?: number;
+  height?: number;
+  pregeneratedVariants?: IncomingMediaVariant[];
 }
 
 export async function storeUploadedImage(
@@ -108,6 +121,8 @@ export async function storeUploadedImage(
     url,
     mime_type: file.type,
     size_bytes: file.size,
+    ...(options?.width && options.width > 0 ? { width: Math.round(options.width) } : {}),
+    ...(options?.height && options.height > 0 ? { height: Math.round(options.height) } : {}),
     storage_backend: backend,
     uploader_id: uploaderId,
     created_at: createdAt,
@@ -121,17 +136,48 @@ export async function storeUploadedImage(
         url,
         mimeType: file.type,
         sizeBytes: file.size,
+        width: options.width ?? null,
+        height: options.height ?? null,
         storageBackend: backend,
         uploaderId,
         createdAt,
         referenceCount: 0,
         references: [],
         categories: [],
+        variants: [],
       },
       insertStmt: prepInsert(c.get("db"), "media_assets", rowData),
     };
   }
 
   const inserted = await insertRow(c.get("db"), "media_assets", rowData);
-  return toMediaDto(inserted);
+  const dto = toMediaDto(inserted);
+
+  if (options?.pregeneratedVariants && options.pregeneratedVariants.length > 0) {
+    try {
+      dto.variants = await storeMediaVariants(
+        c.env,
+        c.get("db"),
+        inserted,
+        options.pregeneratedVariants,
+        {
+          s3Cfg,
+        },
+      );
+    } catch {
+      dto.variants = [];
+    }
+  } else if (isCompressibleImageMime(file.type) && resolveImagesBinding(c.env)) {
+    const db = c.get("db");
+    await enqueueOrRunTask(
+      c.env,
+      c.executionCtx,
+      { type: "media-compress", data: { assetId: inserted.id, overwrite: false } },
+      async () => {
+        await compressAssetWithImagesBinding(c.env, db, inserted.id, { overwrite: false });
+      },
+    );
+  }
+
+  return dto;
 }

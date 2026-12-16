@@ -3,6 +3,8 @@ import type {
   MediaCategory,
   MediaReferenceDTO,
   MediaReferenceKind,
+  MediaVariantDTO,
+  MediaVariantPreset,
 } from "@openrin/contracts";
 import type { StoredStorageConfig } from "./settings-store.ts";
 import { encodeStorageKey } from "./storage.ts";
@@ -13,8 +15,23 @@ interface RawMediaRow {
   url: string;
   mime_type: string;
   size_bytes: number;
+  width?: number | null;
+  height?: number | null;
   storage_backend: "r2" | "s3";
   uploader_id: number | null;
+  created_at: string;
+}
+
+interface RawMediaVariantRow {
+  id: number;
+  asset_id: number;
+  preset: string;
+  width: number;
+  height: number;
+  key: string;
+  url: string;
+  mime_type: string;
+  size_bytes: number;
   created_at: string;
 }
 
@@ -106,29 +123,20 @@ export async function listMediaWithReferenceCountsAndS3(
   options: { uploaderId?: number; limit?: number } = {},
 ): Promise<{ items: MediaAssetDTO[]; s3Cfg: StoredStorageConfig | null }> {
   const limit = options.limit ?? 200;
-  const mediaStmt =
-    options.uploaderId !== undefined
+  const buildMediaStmt = (includeDimensions: boolean) => {
+    const cols = includeDimensions
+      ? "id, key, url, mime_type, size_bytes, width, height, storage_backend, uploader_id, created_at"
+      : "id, key, url, mime_type, size_bytes, storage_backend, uploader_id, created_at";
+    return options.uploaderId !== undefined
       ? rawDb
           .prepare(
-            "SELECT id, key, url, mime_type, size_bytes, storage_backend, uploader_id, created_at FROM media_assets WHERE uploader_id = ? ORDER BY id DESC LIMIT ?",
+            `SELECT ${cols} FROM media_assets WHERE uploader_id = ? ORDER BY id DESC LIMIT ?`,
           )
           .bind(options.uploaderId, limit)
-      : rawDb
-          .prepare(
-            "SELECT id, key, url, mime_type, size_bytes, storage_backend, uploader_id, created_at FROM media_assets ORDER BY id DESC LIMIT ?",
-          )
-          .bind(limit);
+      : rawDb.prepare(`SELECT ${cols} FROM media_assets ORDER BY id DESC LIMIT ?`).bind(limit);
+  };
 
-  const [
-    mediaRes,
-    entryCoversRes,
-    entryTranslationsRes,
-    momentsRes,
-    friendsRes,
-    usersRes,
-    settingsRes,
-  ] = await rawDb.batch([
-    mediaStmt,
+  const baseStmts = [
     rawDb.prepare("SELECT id, slug, cover_image FROM entries"),
     rawDb.prepare(
       "SELECT entry_id, title, content_md FROM entry_translations ORDER BY sort_order ASC, id ASC",
@@ -141,15 +149,82 @@ export async function listMediaWithReferenceCountsAndS3(
     rawDb.prepare(
       "SELECT key, value_json FROM site_settings WHERE key IN ('site.avatar', 'site.favicon', 'site.footer', 'friends.notice', 'storage.s3')",
     ),
-  ]);
+  ];
 
-  const mediaRows = (mediaRes?.results ?? []) as RawMediaRow[];
-  const entryCovers = (entryCoversRes?.results ?? []) as RawEntryCoverRow[];
-  const entryTranslations = (entryTranslationsRes?.results ?? []) as RawEntryTranslationRow[];
-  const momentRows = (momentsRes?.results ?? []) as RawMomentRow[];
-  const friendRows = (friendsRes?.results ?? []) as RawFriendRow[];
-  const userRows = (usersRes?.results ?? []) as RawUserRow[];
-  const settingRows = (settingsRes?.results ?? []) as RawSettingRow[];
+  let mediaRows: RawMediaRow[] = [];
+  let entryCovers: RawEntryCoverRow[] = [];
+  let entryTranslations: RawEntryTranslationRow[] = [];
+  let momentRows: RawMomentRow[] = [];
+  let friendRows: RawFriendRow[] = [];
+  let userRows: RawUserRow[] = [];
+  let settingRows: RawSettingRow[] = [];
+  let variantRows: RawMediaVariantRow[] = [];
+
+  try {
+    const [
+      mediaRes,
+      entryCoversRes,
+      entryTranslationsRes,
+      momentsRes,
+      friendsRes,
+      usersRes,
+      settingsRes,
+      variantsRes,
+    ] = await rawDb.batch([
+      buildMediaStmt(true),
+      ...baseStmts,
+      rawDb.prepare(
+        "SELECT id, asset_id, preset, width, height, key, url, mime_type, size_bytes, created_at FROM media_variants ORDER BY width ASC",
+      ),
+    ]);
+    mediaRows = (mediaRes?.results ?? []) as RawMediaRow[];
+    entryCovers = (entryCoversRes?.results ?? []) as RawEntryCoverRow[];
+    entryTranslations = (entryTranslationsRes?.results ?? []) as RawEntryTranslationRow[];
+    momentRows = (momentsRes?.results ?? []) as RawMomentRow[];
+    friendRows = (friendsRes?.results ?? []) as RawFriendRow[];
+    userRows = (usersRes?.results ?? []) as RawUserRow[];
+    settingRows = (settingsRes?.results ?? []) as RawSettingRow[];
+    variantRows = (variantsRes?.results ?? []) as RawMediaVariantRow[];
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!msg.includes("no such table: media_variants") && !msg.includes("no such column: width")) {
+      throw err;
+    }
+    const [
+      mediaRes,
+      entryCoversRes,
+      entryTranslationsRes,
+      momentsRes,
+      friendsRes,
+      usersRes,
+      settingsRes,
+    ] = await rawDb.batch([buildMediaStmt(false), ...baseStmts]);
+    mediaRows = (mediaRes?.results ?? []) as RawMediaRow[];
+    entryCovers = (entryCoversRes?.results ?? []) as RawEntryCoverRow[];
+    entryTranslations = (entryTranslationsRes?.results ?? []) as RawEntryTranslationRow[];
+    momentRows = (momentsRes?.results ?? []) as RawMomentRow[];
+    friendRows = (friendsRes?.results ?? []) as RawFriendRow[];
+    userRows = (usersRes?.results ?? []) as RawUserRow[];
+    settingRows = (settingsRes?.results ?? []) as RawSettingRow[];
+  }
+
+  const variantsByAsset = new Map<number, MediaVariantDTO[]>();
+  for (const v of variantRows) {
+    const list = variantsByAsset.get(v.asset_id) ?? [];
+    list.push({
+      id: v.id,
+      assetId: v.asset_id,
+      preset: v.preset as MediaVariantPreset,
+      width: v.width,
+      height: v.height,
+      key: v.key,
+      url: v.url,
+      mimeType: v.mime_type,
+      sizeBytes: v.size_bytes,
+      createdAt: v.created_at,
+    });
+    variantsByAsset.set(v.asset_id, list);
+  }
 
   let s3Cfg: StoredStorageConfig | null = null;
   const s3SettingRow = settingRows.find((row) => row.key === "storage.s3");
@@ -262,12 +337,15 @@ export async function listMediaWithReferenceCountsAndS3(
       url: row.url,
       mimeType: row.mime_type,
       sizeBytes: row.size_bytes,
+      width: row.width ?? null,
+      height: row.height ?? null,
       storageBackend: row.storage_backend,
       uploaderId: row.uploader_id,
       createdAt: row.created_at,
       referenceCount: references.length,
       references,
       categories,
+      variants: variantsByAsset.get(row.id) ?? [],
     };
   });
   return { items, s3Cfg };

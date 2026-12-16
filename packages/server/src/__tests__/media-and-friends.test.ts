@@ -72,6 +72,12 @@ async function setupEnv() {
       "utf8",
     ),
   );
+  sqlite.exec(
+    readFileSync(
+      resolve(import.meta.dir, "../../../db/migrations/0005_media_variants.sql"),
+      "utf8",
+    ),
+  );
 
   const r2 = createMemoryR2();
   const env = { DB: createSqliteD1Mock(sqlite), blobs: r2.bucket } as RinEnv;
@@ -313,5 +319,146 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
     const extRes = await meta.fetch(new Request("https://rin.example/favicon.png"), envWithAssets);
     expect(extRes.status).toBe(302);
     expect(extRes.headers.get("Location")).toBe("https://cdn.example/custom-fav.png");
+  });
+
+  test("stores derived variants without listing them standalone, serves ?w= from R2, supports batch compression, and deletes variants on asset delete", async () => {
+    const { r2, req, env, token } = await setupEnv();
+    const meta = createPublicMetaApp();
+
+    const origBytes = new Uint8Array([137, 80, 78, 71, 1, 2, 3, 4, 5, 6, 7, 8]);
+    const smBytes = new Uint8Array([82, 73, 70, 70, 1, 2]);
+    const mdBytes = new Uint8Array([82, 73, 70, 70, 3, 4, 5]);
+
+    // 1. Upload with pregenerated sm & md variants
+    const form = new FormData();
+    form.append("file", new File([origBytes], "photo.png", { type: "image/png" }));
+    form.append("width", "1600");
+    form.append("height", "900");
+    form.append("variant_sm", new File([smBytes], "sm.webp", { type: "image/webp" }));
+    form.append("variant_sm_w", "320");
+    form.append("variant_sm_h", "180");
+    form.append("variant_md", new File([mdBytes], "md.webp", { type: "image/webp" }));
+    form.append("variant_md_w", "768");
+    form.append("variant_md_h", "432");
+
+    const uploadRes = await req("/v1/admin/media/upload", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: form,
+    });
+    expect(uploadRes.status).toBe(201);
+    const uploaded = ((await uploadRes.json()) as { item: MediaAssetDTO }).item;
+    expect(uploaded.width).toBe(1600);
+    expect(uploaded.height).toBe(900);
+    expect(uploaded.variants?.length).toBe(2);
+
+    // 2. Media list only contains original asset, with variants nested
+    const listRes = await req("/v1/admin/media", {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(listRes.status).toBe(200);
+    const listJson = (await listRes.json()) as { items: MediaAssetDTO[] };
+    expect(listJson.items.length).toBe(1);
+    expect(listJson.items[0]?.variants?.map((v) => v.preset)).toEqual(["sm", "md"]);
+
+    // 3. GET /blob/<key>?w=320 serves pregenerated sm variant, ?w=1440 falls back to original when lg is missing
+    const smRes = await meta.fetch(new Request(`https://rin.example${uploaded.url}?w=320`), env);
+    expect(smRes.status).toBe(200);
+    expect(smRes.headers.get("X-Rin-Image-Transform")).toBe("pregenerated-sm");
+    expect(new Uint8Array(await smRes.arrayBuffer())).toEqual(smBytes);
+
+    const lgFallbackRes = await meta.fetch(
+      new Request(`https://rin.example${uploaded.url}?w=1440`),
+      env,
+    );
+    expect(lgFallbackRes.status).toBe(200);
+    expect(new Uint8Array(await lgFallbackRes.arrayBuffer())).toEqual(origBytes);
+
+    // 4. Upload a second asset without variants, then test compress-batch in browser mode (no IMAGES) and IMAGES mode
+    const form2 = new FormData();
+    form2.append("file", new File([origBytes], "plain.png", { type: "image/png" }));
+    const upload2Res = await req("/v1/admin/media/upload", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: form2,
+    });
+    expect(upload2Res.status).toBe(201);
+    const uploaded2 = ((await upload2Res.json()) as { item: MediaAssetDTO }).item;
+
+    const browserBatchRes = await req("/v1/admin/media/compress-batch", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ overwrite: false }),
+    });
+    expect(browserBatchRes.status).toBe(200);
+    const browserBatchJson = (await browserBatchRes.json()) as {
+      mode: string;
+      pendingAssetIds?: number[];
+    };
+    expect(browserBatchJson.mode).toBe("browser");
+    expect(browserBatchJson.pendingAssetIds).toEqual([uploaded2.id]);
+
+    // 5. Upload variants via POST /:id/variants
+    const varForm = new FormData();
+    varForm.append("variant_sm", new File([smBytes], "sm.webp", { type: "image/webp" }));
+    varForm.append("variant_sm_w", "320");
+    varForm.append("variant_sm_h", "180");
+    varForm.append("sourceWidth", "640");
+    varForm.append("sourceHeight", "360");
+    const addVarRes = await req(`/v1/admin/media/${uploaded2.id}/variants`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: varForm,
+    });
+    expect(addVarRes.status).toBe(200);
+    const addVarJson = (await addVarRes.json()) as { ok: boolean; variants: { preset: string }[] };
+    expect(addVarJson.ok).toBe(true);
+    expect(addVarJson.variants.map((v) => v.preset)).toEqual(["sm"]);
+
+    // 6. Test compress-batch with IMAGES binding present
+    const fakeImages = {
+      input() {
+        return {
+          transform() {
+            return {
+              async output() {
+                return {
+                  contentType: () => "image/webp",
+                  image: () => new Blob([smBytes]).stream(),
+                };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as ImagesBinding;
+    const apiWithImages = createApiApp();
+    const imgBatchRes = await apiWithImages.fetch(
+      new Request("https://rin.example/v1/admin/media/compress-batch", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ overwrite: true, assetIds: [uploaded2.id] }),
+      }),
+      { ...env, IMAGES: fakeImages },
+    );
+    expect(imgBatchRes.status).toBe(202);
+    const imgBatchJson = (await imgBatchRes.json()) as { mode: string; totalAssets: number };
+    expect(imgBatchJson.mode).toBe("async");
+    expect(imgBatchJson.totalAssets).toBe(1);
+
+    // 7. Deleting asset also removes variant blobs from R2
+    const variantKeys = uploaded.variants!.map((v) => v.key);
+    for (const k of variantKeys) {
+      expect(r2.store.has(k)).toBe(true);
+    }
+    const delRes = await req(`/v1/admin/media/${uploaded.id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(delRes.status).toBe(200);
+    expect(r2.store.has(uploaded.key)).toBe(false);
+    for (const k of variantKeys) {
+      expect(r2.store.has(k)).toBe(false);
+    }
   });
 });

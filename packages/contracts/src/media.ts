@@ -9,6 +9,7 @@ import {
   TocItemSchema,
 } from "./entries.ts";
 import type { SupportedLocale } from "./locales.ts";
+import type { MediaVariantDTO } from "./media-variants.ts";
 import * as v from "./validate.ts";
 
 export interface AdminEntryTranslationSummary {
@@ -105,13 +106,23 @@ export interface MediaAssetDTO {
   url: string;
   mimeType: string;
   sizeBytes: number;
+  width?: number | null;
+  height?: number | null;
   storageBackend: "r2" | "s3";
   uploaderId: number | null;
   createdAt: string;
   referenceCount?: number;
   references?: MediaReferenceDTO[];
   categories?: MediaCategory[];
+  variants?: MediaVariantDTO[];
 }
+
+export const BatchMediaCompressSchema = v.object({
+  overwrite: v.optional(v.boolean(), false),
+  assetIds: v.optional(v.array(v.pipe(v.number(), v.integer(), v.minValue(1)))),
+});
+
+export type BatchMediaCompressInput = v.InferInput<typeof BatchMediaCompressSchema>;
 
 export interface CleanupUnusedMediaResponse {
   ok: boolean;

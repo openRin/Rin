@@ -81,7 +81,7 @@ function addLightbox() {
       frame.className = "rin-lightbox-frame";
 
       const zoom = new Image();
-      zoom.src = img.currentSrc || img.src;
+      zoom.src = img.dataset.rinOriginalSrc || img.currentSrc || img.src;
       zoom.alt = img.alt;
       zoom.className = "rin-lightbox-img";
 
@@ -108,7 +108,27 @@ function addLightbox() {
   }
 }
 
+function installImageFallbacks() {
+  for (const img of document.querySelectorAll<HTMLImageElement>("img[data-rin-original-src]")) {
+    if (img.dataset.rinFallbackBound === "1") continue;
+    img.dataset.rinFallbackBound = "1";
+    const fallbackToOriginal = () => {
+      const orig = img.dataset.rinOriginalSrc;
+      if (!orig || img.dataset.rinFellBack === "1") return;
+      img.dataset.rinFellBack = "1";
+      img.removeAttribute("srcset");
+      img.removeAttribute("sizes");
+      img.src = orig;
+    };
+    img.addEventListener("error", fallbackToOriginal);
+    if (img.complete && img.naturalWidth === 0) {
+      fallbackToOriginal();
+    }
+  }
+}
+
 function enhance() {
+  installImageFallbacks();
   const entryVisitEls = document.querySelectorAll<HTMLElement>("[data-rin-visit-entry]");
   for (const el of entryVisitEls) {
     void recordVisit(el);

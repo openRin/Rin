@@ -7,6 +7,7 @@ import {
   RinColumn,
   RinDropdownMenu,
   type RinDropdownMenuItem,
+  RinImage,
   RinLocaleMenu,
   RinRow,
 } from "@openrin/ui";
@@ -236,7 +237,7 @@ const navSections = computed<
           @click="mobileNavOpen = false; profileOpen = true"
         >
           <span class="rin-avatar" data-size="sm">
-            <img v-if="user.avatarUrl" :src="user.avatarUrl" :alt="user.displayName" />
+            <RinImage v-if="user.avatarUrl" :src="user.avatarUrl" :alt="user.displayName" size="xs" />
             <span v-else>{{ (user.displayName || user.username).slice(0, 1).toUpperCase() }}</span>
           </span>
           <RinColumn :gap="0" class="admin-user-meta">

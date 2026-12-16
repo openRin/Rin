@@ -1,15 +1,59 @@
-import type { CleanupUnusedMediaResponse } from "@openrin/contracts";
+import {
+  type BatchMediaCompressResponse,
+  BatchMediaCompressSchema,
+  type CleanupUnusedMediaResponse,
+  type InferOutput,
+  isCompressibleImageMime,
+  MEDIA_VARIANT_PRESETS,
+  type MediaVariantPreset,
+} from "@openrin/contracts";
 import { isAdmin, SETTING_KEYS } from "@openrin/core";
 import { deleteRow, type TableRow } from "@openrin/db";
+import { resolveImagesBinding, resolveTaskQueue } from "../cf-bindings.ts";
 import type { ServerEnv } from "../env.ts";
-import { AppError } from "../errors.ts";
+import { AppError, validateJson } from "../errors.ts";
+import {
+  compressAssetWithImagesBinding,
+  type IncomingMediaVariant,
+  readBatchMediaCompressJob,
+  startBatchMediaCompressJob,
+  storeMediaVariants,
+} from "../media-compress.ts";
 import { storeUploadedImage } from "../media-upload.ts";
 import { listMediaWithReferenceCounts, listMediaWithReferenceCountsAndS3 } from "../media-usage.ts";
 import { requirePermission } from "../middleware/auth.ts";
 import { Router } from "../router.ts";
+import { type BackgroundTaskPayload, enqueueOrRunTaskBatch } from "../runtime.ts";
 import type { StoredStorageConfig } from "../settings-store.ts";
 import { resolveR2Bucket, signAndFetchS3 } from "../storage.ts";
 import { parseIdParam } from "../utils.ts";
+
+function parsePositiveDim(val: unknown): number | undefined {
+  if (typeof val !== "string" && typeof val !== "number") return undefined;
+  const num = Number.parseInt(String(val), 10);
+  return Number.isFinite(num) && num > 0 && num <= 16384 ? num : undefined;
+}
+
+async function parseVariantsFromBody(
+  body: Record<string, unknown>,
+): Promise<IncomingMediaVariant[]> {
+  const result: IncomingMediaVariant[] = [];
+  for (const spec of MEDIA_VARIANT_PRESETS) {
+    const file = body[`variant_${spec.preset}`];
+    if (file instanceof File && file.size > 0) {
+      const w = parsePositiveDim(body[`variant_${spec.preset}_w`]) ?? spec.maxWidth;
+      const h = parsePositiveDim(body[`variant_${spec.preset}_h`]) ?? w;
+      result.push({
+        preset: spec.preset,
+        width: w,
+        height: h,
+        bytes: new Uint8Array(await file.arrayBuffer()),
+        mimeType: file.type || "image/webp",
+      });
+    }
+  }
+  return result;
+}
 
 export function createMediaRoutes() {
   const app = new Router<ServerEnv>();
@@ -46,10 +90,13 @@ export function createMediaRoutes() {
     const r2 = resolveR2Bucket(c.env);
 
     for (const asset of unused) {
-      if (asset.storageBackend === "r2" && r2) {
-        await r2.bucket.delete(asset.key).catch(() => {});
-      } else if (asset.storageBackend === "s3" && s3Cfg?.s3Endpoint && s3Cfg.s3SecretAccessKey) {
-        await signAndFetchS3(s3Cfg, "DELETE", asset.key).catch(() => {});
+      const keysToDelete = [asset.key, ...(asset.variants?.map((v) => v.key) ?? [])];
+      for (const storageKey of keysToDelete) {
+        if (asset.storageBackend === "r2" && r2) {
+          await r2.bucket.delete(storageKey).catch(() => {});
+        } else if (asset.storageBackend === "s3" && s3Cfg?.s3Endpoint && s3Cfg.s3SecretAccessKey) {
+          await signAndFetchS3(s3Cfg, "DELETE", storageKey).catch(() => {});
+        }
       }
     }
 
@@ -74,9 +121,166 @@ export function createMediaRoutes() {
     if (!(file instanceof File)) {
       throw new AppError("VALIDATION_ERROR", 400, "media.fileFieldRequired");
     }
-    const item = await storeUploadedImage(c, file, user.id);
+    const width = parsePositiveDim(body.width);
+    const height = parsePositiveDim(body.height);
+    const pregeneratedVariants = await parseVariantsFromBody(body);
+    const item = await storeUploadedImage(c, file, user.id, {
+      width,
+      height,
+      pregeneratedVariants,
+    });
     return c.json({ item }, 201);
   });
+
+  app.post("/:id/variants", async (c) => {
+    const user = c.get("user")!;
+    const id = parseIdParam(c, "id", "media.invalidId");
+    const db = c.get("db");
+
+    const lookupBatch = await db.batch([
+      db.prepare("SELECT * FROM media_assets WHERE id = ? LIMIT 1").bind(id),
+      db
+        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+        .bind(SETTING_KEYS.STORAGE_S3),
+    ]);
+    const asset = lookupBatch[0]?.results?.[0] as TableRow<"media_assets"> | undefined;
+    if (!asset) {
+      throw new AppError("NOT_FOUND", 404, "media.notFound");
+    }
+    if (asset.uploader_id !== user.id && !isAdmin(user.role)) {
+      throw new AppError("FORBIDDEN", 403, "media.cannotDeleteOther");
+    }
+
+    const body = await c.req.parseBody();
+    const incoming = await parseVariantsFromBody(body);
+    if (incoming.length === 0 && body.file instanceof File && typeof body.preset === "string") {
+      const preset = body.preset as MediaVariantPreset;
+      if (MEDIA_VARIANT_PRESETS.some((p) => p.preset === preset)) {
+        const w = parsePositiveDim(body.width) ?? 320;
+        const h = parsePositiveDim(body.height) ?? w;
+        incoming.push({
+          preset,
+          width: w,
+          height: h,
+          bytes: new Uint8Array(await body.file.arrayBuffer()),
+          mimeType: body.file.type || "image/webp",
+        });
+      }
+    }
+
+    let s3Cfg: StoredStorageConfig | null = null;
+    const rawS3 = (lookupBatch[1]?.results?.[0] as { value_json?: string } | undefined)?.value_json;
+    if (rawS3) {
+      try {
+        s3Cfg = JSON.parse(rawS3) as StoredStorageConfig | null;
+      } catch {
+        s3Cfg = null;
+      }
+    }
+
+    const variants = await storeMediaVariants(c.env, db, asset, incoming, {
+      s3Cfg,
+      sourceWidth: parsePositiveDim(body.sourceWidth),
+      sourceHeight: parsePositiveDim(body.sourceHeight),
+    });
+
+    return c.json({ ok: true, variants });
+  });
+
+  app.get("/compress-batch/status", async (c) => {
+    const job = await readBatchMediaCompressJob(c.get("rawDb"));
+    return c.json({
+      job,
+      imagesBound: Boolean(resolveImagesBinding(c.env)),
+      queueBound: Boolean(resolveTaskQueue(c.env)),
+    });
+  });
+
+  app.post(
+    "/compress-batch",
+    validateJson(BatchMediaCompressSchema, "media.invalidCompressPayload"),
+    async (c) => {
+      const user = c.get("user")!;
+      const rawDb = c.get("rawDb");
+      const input = c.req.valid<InferOutput<typeof BatchMediaCompressSchema>>("json");
+      const admin = isAdmin(user.role);
+
+      const conds: string[] = [];
+      const args: unknown[] = [];
+      if (!admin) {
+        conds.push("a.uploader_id = ?");
+        args.push(user.id);
+      }
+      if (input.assetIds?.length) {
+        conds.push(`a.id IN (${input.assetIds.map(() => "?").join(", ")})`);
+        args.push(...input.assetIds);
+      }
+      const whereSql = conds.length > 0 ? `WHERE ${conds.join(" AND ")} ` : "";
+
+      const candidatesRes = await rawDb
+        .prepare(
+          `SELECT a.id, a.mime_type, (SELECT COUNT(*) FROM media_variants mv WHERE mv.asset_id = a.id) AS variant_count FROM media_assets a ${whereSql}ORDER BY a.id DESC`,
+        )
+        .bind(...args)
+        .all<{ id: number; mime_type: string; variant_count: number }>();
+
+      const pendingIds = (candidatesRes.results ?? [])
+        .filter(
+          (row) =>
+            isCompressibleImageMime(row.mime_type) &&
+            (input.overwrite || Number(row.variant_count ?? 0) === 0),
+        )
+        .map((row) => row.id);
+
+      const imagesBound = Boolean(resolveImagesBinding(c.env));
+      if (!imagesBound) {
+        const browserPayload: BatchMediaCompressResponse = {
+          ok: true,
+          mode: "browser",
+          jobId: "",
+          totalAssets: pendingIds.length,
+          pendingAssetIds: pendingIds,
+        };
+        return c.json(browserPayload);
+      }
+
+      if (pendingIds.length === 0) {
+        const emptyPayload: BatchMediaCompressResponse = {
+          ok: true,
+          mode: resolveTaskQueue(c.env) ? "queue" : "async",
+          jobId: "",
+          totalAssets: 0,
+        };
+        return c.json(emptyPayload);
+      }
+
+      const jobId = crypto.randomUUID();
+      const expectedMode = resolveTaskQueue(c.env) ? "queue" : "async";
+      await startBatchMediaCompressJob(rawDb, jobId, expectedMode, pendingIds.length);
+
+      const tasks: BackgroundTaskPayload[] = pendingIds.map((assetId) => ({
+        type: "media-compress",
+        data: { assetId, overwrite: Boolean(input.overwrite), jobId },
+      }));
+
+      const mode = await enqueueOrRunTaskBatch(c.env, c.executionCtx, tasks, async (batchTasks) => {
+        for (const task of batchTasks) {
+          await compressAssetWithImagesBinding(c.env, rawDb, Number(task.data.assetId), {
+            overwrite: task.data.overwrite === true,
+            jobId,
+          });
+        }
+      });
+
+      const payload: BatchMediaCompressResponse = {
+        ok: true,
+        mode,
+        jobId,
+        totalAssets: pendingIds.length,
+      };
+      return c.json(payload, 202);
+    },
+  );
 
   app.delete("/:id", async (c) => {
     const user = c.get("user")!;
@@ -98,13 +302,22 @@ export function createMediaRoutes() {
       throw new AppError("FORBIDDEN", 403, "media.cannotDeleteOther");
     }
 
+    let variantKeys: string[] = [];
+    try {
+      const variantsRes = await db
+        .prepare("SELECT key FROM media_variants WHERE asset_id = ?")
+        .bind(id)
+        .all<{ key: string }>();
+      variantKeys = (variantsRes.results ?? []).map((r) => r.key);
+    } catch {
+      variantKeys = [];
+    }
+
     const r2 = resolveR2Bucket(c.env);
-    if (asset.storage_backend === "r2" && r2) {
-      await r2.bucket.delete(asset.key).catch(() => {});
-    } else if (asset.storage_backend === "s3") {
+    let s3Cfg: StoredStorageConfig | null = null;
+    if (asset.storage_backend === "s3") {
       const rawS3 = (lookupBatch[1]?.results?.[0] as { value_json?: string } | undefined)
         ?.value_json;
-      let s3Cfg: StoredStorageConfig | null = null;
       if (rawS3) {
         try {
           s3Cfg = JSON.parse(rawS3) as StoredStorageConfig | null;
@@ -112,8 +325,13 @@ export function createMediaRoutes() {
           s3Cfg = null;
         }
       }
-      if (s3Cfg?.s3Endpoint && s3Cfg.s3SecretAccessKey) {
-        await signAndFetchS3(s3Cfg, "DELETE", asset.key).catch(() => {});
+    }
+
+    for (const storageKey of [asset.key, ...variantKeys]) {
+      if (asset.storage_backend === "r2" && r2) {
+        await r2.bucket.delete(storageKey).catch(() => {});
+      } else if (asset.storage_backend === "s3" && s3Cfg?.s3Endpoint && s3Cfg.s3SecretAccessKey) {
+        await signAndFetchS3(s3Cfg, "DELETE", storageKey).catch(() => {});
       }
     }
 

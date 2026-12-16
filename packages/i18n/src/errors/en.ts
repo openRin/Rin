@@ -93,6 +93,7 @@ export const EN_SERVER_ERRORS = {
   "media.invalidId": "Invalid media ID",
   "media.notFound": "Media asset not found",
   "media.cannotDeleteOther": "Cannot delete another user's media asset",
+  "media.invalidCompressPayload": "Invalid batch compression payload",
 
   "settings.invalidCorsOrigin": "Invalid CORS origin: {{origin}}",
   "settings.invalidPayload": "Invalid settings payload",

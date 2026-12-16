@@ -4,6 +4,7 @@ export type * from "./errors.ts";
 export * from "./features.ts";
 export * from "./locale-constants.ts";
 export type * from "./media.ts";
+export * from "./media-variants.ts";
 export type * from "./modules.ts";
 export type * from "./plugins.ts";
 export type * from "./roles.ts";

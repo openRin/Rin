@@ -1,4 +1,9 @@
 /** @jsxImportSource @openrin/theme-sdk */
+import {
+  type ImageDisplaySize,
+  type MediaVariantDTO,
+  resolveImageSource,
+} from "@openrin/contracts/lite";
 import { cx } from "../html.tsx";
 import { jsx } from "../jsx-runtime.ts";
 import type { SsrNode } from "../types.ts";
@@ -191,6 +196,45 @@ export function Text({
   );
 }
 
+export interface ImageProps extends BasePrimitiveProps {
+  src: string;
+  alt?: string;
+  size?: ImageDisplaySize;
+  sizes?: string;
+  variants?: readonly MediaVariantDTO[];
+  loading?: "lazy" | "eager";
+  decoding?: "async" | "sync" | "auto";
+}
+
+export function RinImage({
+  src,
+  alt = "",
+  size = "md",
+  sizes,
+  variants,
+  loading = "lazy",
+  decoding = "async",
+  class: className,
+  ...rest
+}: ImageProps) {
+  const resolved = resolveImageSource(src, { size, variants });
+  return jsx("img", {
+    ...rest,
+    class: className,
+    src: resolved.src,
+    ...(resolved.srcset ? { srcset: resolved.srcset } : {}),
+    ...(resolved.srcset && sizes ? { sizes } : {}),
+    alt,
+    loading,
+    decoding,
+    ...(resolved.originalSrc && resolved.originalSrc !== resolved.src
+      ? { "data-rin-original-src": resolved.originalSrc }
+      : {}),
+  });
+}
+
+export const Image = RinImage;
+
 export interface AvatarProps extends BasePrimitiveProps {
   src?: string | null;
   alt?: string;
@@ -209,7 +253,7 @@ export function Avatar({ src, alt, name, size = "sm", ...rest }: AvatarProps) {
         "data-size": size,
         "aria-hidden": src ? undefined : "true",
       },
-      src ? <img src={src} alt={alt ?? name ?? ""} loading="lazy" /> : initial,
+      src ? <RinImage src={src} alt={alt ?? name ?? ""} size="xs" /> : initial,
     ),
   );
 }

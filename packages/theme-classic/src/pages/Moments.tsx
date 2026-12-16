@@ -1,3 +1,4 @@
+import { rewriteResponsiveImagesInHtml } from "@openrin/contracts/lite";
 import {
   Avatar,
   Column,
@@ -5,6 +6,7 @@ import {
   type MomentsPageViewModel,
   RawHtml,
   RinEmptyState,
+  RinImage,
   Row,
   Text,
   type ThemePageProps,
@@ -54,13 +56,19 @@ export function Moments({ model, slots, render }: ThemePageProps<MomentsPageView
                 </Row>
 
                 <div class="rin-prose classic-prose" style="font-size: 0.9375rem;">
-                  <RawHtml html={moment.renderedHtml} />
+                  <RawHtml html={rewriteResponsiveImagesInHtml(moment.renderedHtml, "md")} />
                 </div>
 
                 {moment.media.length > 0 ? (
                   <Grid cols={3} gap={2}>
                     {moment.media.map((url) => (
-                      <img src={url} alt="" loading="lazy" class="classic-moment-media" />
+                      <RinImage
+                        src={url}
+                        alt=""
+                        size="md"
+                        sizes="(max-width: 768px) 100vw, 320px"
+                        class="classic-moment-media"
+                      />
                     ))}
                   </Grid>
                 ) : null}

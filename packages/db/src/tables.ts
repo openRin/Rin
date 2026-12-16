@@ -133,8 +133,22 @@ export interface DbTables {
     url: string;
     mime_type: string;
     size_bytes: number;
+    width: number | null;
+    height: number | null;
     storage_backend: string;
     uploader_id: number | null;
+    created_at: string;
+  };
+  media_variants: {
+    id: number;
+    asset_id: number;
+    preset: string;
+    width: number;
+    height: number;
+    key: string;
+    url: string;
+    mime_type: string;
+    size_bytes: number;
     created_at: string;
   };
   site_settings: {
