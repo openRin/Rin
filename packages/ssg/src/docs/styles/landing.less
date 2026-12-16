@@ -141,6 +141,36 @@
   color: var(--rin-text-muted);
 }
 
+.rin-showcase-bar-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  color: inherit;
+  text-decoration: none;
+  transition: color 0.15s ease;
+
+  &:hover {
+    color: var(--rin-accent);
+  }
+}
+
+.rin-showcase-embed {
+  background: var(--rin-bg);
+}
+
+.rin-showcase-iframe {
+  display: block;
+  width: 100%;
+  height: 520px;
+  border: 0;
+  background: var(--rin-bg);
+
+  @media (min-width: 768px) {
+    height: 640px;
+  }
+}
+
 .rin-showcase-img {
   display: block;
   width: 100%;

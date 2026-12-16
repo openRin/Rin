@@ -39,7 +39,9 @@ export interface DocsLandingDeployCard {
 }
 
 export interface DocsLandingShowcase {
-  lightImage: string;
+  iframeUrl?: string;
+  iframeHeight?: number;
+  lightImage?: string;
   darkImage?: string;
   alt: string;
   caption?: string;

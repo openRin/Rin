@@ -1,6 +1,6 @@
 {
   "name": "@openrin/ssg",
-  "version": "1.0.1-alpha3",
+  "version": "1.0.1-alpha4",
   "description": "Lightweight static site generator and documentation preset powered by @openrin/theme-sdk and @openrin/markdown.",
   "license": "MIT",
   "repository": {

@@ -1,6 +1,6 @@
 {
   "name": "@openrin/ui",
-  "version": "1.0.1-alpha3",
+  "version": "1.0.1-alpha4",
   "description": "App-agnostic Vue 3 UI primitives, Less design tokens, and browser utilities for Rin.",
   "license": "MIT",
   "repository": {

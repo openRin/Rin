@@ -15,25 +15,59 @@ export interface LandingPageProps {
 
 export function LandingPage(props: LandingPageProps) {
   const { landing, base } = props;
-  const lightSrc = landing.showcase ? withBase(base, landing.showcase.lightImage) : "";
-  const darkSrc = landing.showcase?.darkImage ? withBase(base, landing.showcase.darkImage) : "";
+  const showcase = landing.showcase;
+  const isIframeShowcase = Boolean(showcase?.iframeUrl);
+  const lightSrc = showcase?.lightImage ? withBase(base, showcase.lightImage) : "";
+  const darkSrc = showcase?.darkImage ? withBase(base, showcase.darkImage) : "";
 
-  const showcaseInner = landing.showcase ? (
+  const showcaseBar = showcase?.caption ? (
+    <div class="rin-showcase-bar">
+      {isIframeShowcase && showcase.href ? (
+        <a
+          href={showcase.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="rin-showcase-bar-link"
+        >
+          <span class="rin-showcase-caption">{showcase.caption}</span>
+          <Icon icon={ExternalLink} size={13} />
+        </a>
+      ) : (
+        <>
+          <span class="rin-showcase-caption">{showcase.caption}</span>
+          {showcase.href ? <Icon icon={ExternalLink} size={13} /> : null}
+        </>
+      )}
+    </div>
+  ) : null;
+
+  const showcaseInner = showcase ? (
     <div class="rin-showcase-frame">
-      {landing.showcase.caption ? (
-        <div class="rin-showcase-bar">
-          <span class="rin-showcase-caption">{landing.showcase.caption}</span>
-          {landing.showcase.href ? <Icon icon={ExternalLink} size={13} /> : null}
+      {showcaseBar}
+      {isIframeShowcase ? (
+        <div class="rin-showcase-embed">
+          <iframe
+            src={showcase.iframeUrl}
+            title={showcase.alt}
+            class="rin-showcase-iframe"
+            style={showcase.iframeHeight ? `height:${showcase.iframeHeight}px;` : undefined}
+            referrerpolicy="no-referrer-when-downgrade"
+          />
         </div>
-      ) : null}
-      <img
-        src={lightSrc}
-        alt={landing.showcase.alt}
-        class={darkSrc ? "rin-showcase-img is-light" : "rin-showcase-img"}
-      />
-      {darkSrc ? (
-        <img src={darkSrc} alt={landing.showcase.alt} class="rin-showcase-img is-dark" />
-      ) : null}
+      ) : (
+        <>
+          {lightSrc ? (
+            <img
+              src={lightSrc}
+              alt={showcase.alt}
+              class={darkSrc ? "rin-showcase-img is-light" : "rin-showcase-img"}
+            />
+          ) : null}
+          {darkSrc ? (
+            <img src={darkSrc} alt={showcase.alt} class="rin-showcase-img is-dark" />
+          ) : null}
+        </>
+      )}
     </div>
   ) : null;
 
@@ -96,9 +130,9 @@ export function LandingPage(props: LandingPageProps) {
 
       {showcaseInner ? (
         <section class="rin-showcase-section">
-          {landing.showcase?.href ? (
+          {!isIframeShowcase && showcase?.href ? (
             <a
-              href={landing.showcase.href}
+              href={showcase.href}
               target="_blank"
               rel="noopener noreferrer"
               class="rin-showcase-link"
