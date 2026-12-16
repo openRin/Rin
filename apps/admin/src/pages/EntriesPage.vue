@@ -351,7 +351,11 @@ async function handleBatchRerender() {
                 :key="tr.locale"
                 :tone="tr.renderMode === 'browser-full' ? 'default' : 'warning'"
               >
-                {{ LOCALE_LABELS[tr.locale] }} · {{ tr.renderMode === "browser-full" ? t("adminEntries.renderFull") : t("adminEntries.renderFallback") }}
+                {{
+                  tr.renderMode === "browser-full"
+                    ? LOCALE_LABELS[tr.locale]
+                    : `${LOCALE_LABELS[tr.locale]} · ${t("adminEntries.renderFallback")}`
+                }}
               </RinBadge>
             </RinRow>
           </RinColumn>

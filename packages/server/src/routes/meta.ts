@@ -1,12 +1,13 @@
 import {
   buildVariantStorageKey,
+  getFallbackPresetsForWidth,
   type I18nSettings,
-  pickPresetForWidth,
   type SupportedLocale,
 } from "@openrin/contracts";
 import { DEFAULT_I18N_SETTINGS, getReadSession, SETTING_KEYS } from "@openrin/core";
 import { buildLocalizedPath } from "@openrin/i18n";
 import type { ServerEnv } from "../env.ts";
+import { isGenericBinaryMime, sniffBlobBodyMime, sniffImageMimeFromBytes } from "../image-mime.ts";
 import { maybeTransformImageResponse } from "../image-transform.ts";
 import { Router } from "../router.ts";
 import type { StoredStorageConfig } from "../settings-store.ts";
@@ -147,9 +148,25 @@ export function createPublicMetaApp() {
         const headObj = await r2.bucket.head(key);
         if (!headObj) return null;
         const sourceHeaders = new Headers();
-        headObj.writeHttpMetadata(sourceHeaders);
+        if (typeof headObj.writeHttpMetadata === "function") {
+          headObj.writeHttpMetadata(sourceHeaders);
+        }
         if (headObj.httpEtag) sourceHeaders.set("ETag", headObj.httpEtag);
         sourceHeaders.set("Content-Length", String(headObj.size));
+        if (isGenericBinaryMime(sourceHeaders.get("content-type"))) {
+          try {
+            const rangeObj = await r2.bucket.get(key, { range: { offset: 0, length: 16 } });
+            if (rangeObj) {
+              const headBytes = new Uint8Array(await rangeObj.arrayBuffer()).subarray(0, 16);
+              const detected = sniffImageMimeFromBytes(headBytes);
+              if (detected) {
+                sourceHeaders.set("Content-Type", detected.mimeType);
+              }
+            }
+          } catch {
+            // Keep existing metadata if range read is unsupported
+          }
+        }
         return new Response(null, { status: 200, headers: applyHeaders(sourceHeaders) });
       }
       const obj = await r2.bucket.get(key);
@@ -162,7 +179,18 @@ export function createPublicMetaApp() {
       }
       if (obj.httpEtag) sourceHeaders.set("ETag", obj.httpEtag);
       if (typeof obj.size === "number") sourceHeaders.set("Content-Length", String(obj.size));
-      return new Response(obj.body, { status: 200, headers: applyHeaders(sourceHeaders) });
+      let responseBody: ReadableStream<Uint8Array> | Uint8Array | null = obj.body;
+      if (isGenericBinaryMime(sourceHeaders.get("content-type"))) {
+        const sniffed = await sniffBlobBodyMime(obj.body);
+        responseBody = sniffed.body;
+        if (sniffed.detected) {
+          sourceHeaders.set("Content-Type", sniffed.detected.mimeType);
+        }
+      }
+      return new Response(responseBody as BodyInit | null, {
+        status: 200,
+        headers: applyHeaders(sourceHeaders),
+      });
     }
 
     const s3Cfg = preloadedS3 !== undefined ? preloadedS3 : await readCachedS3Config(env.DB);
@@ -173,6 +201,18 @@ export function createPublicMetaApp() {
     const res = await fetchS3Object(s3Cfg, key, method);
     if (!res) {
       return null;
+    }
+
+    if (method === "GET" && isGenericBinaryMime(res.headers.get("content-type"))) {
+      const sourceHeaders = new Headers(res.headers);
+      const sniffed = await sniffBlobBodyMime(res.body);
+      if (sniffed.detected) {
+        sourceHeaders.set("Content-Type", sniffed.detected.mimeType);
+      }
+      return new Response(sniffed.body as BodyInit | null, {
+        status: 200,
+        headers: applyHeaders(sourceHeaders),
+      });
     }
 
     return new Response(method === "HEAD" ? null : res.body, {
@@ -370,22 +410,23 @@ export function createPublicMetaApp() {
       if (rawW) {
         const w = Number.parseInt(rawW, 10);
         if (Number.isFinite(w) && w >= 16 && w <= 4096) {
-          const preset = pickPresetForWidth(w);
-          const variantKey = buildVariantStorageKey(key, preset);
-          const variantRes = await serveBlobKey(
-            variantKey,
-            "GET",
-            c.env,
-            "public, max-age=31536000, immutable",
-          );
-          if (variantRes) {
-            const headers = new Headers(variantRes.headers);
-            headers.set("X-Rin-Image-Transform", `pregenerated-${preset}`);
-            return new Response(variantRes.body, {
-              status: variantRes.status,
-              statusText: variantRes.statusText,
-              headers,
-            });
+          for (const preset of getFallbackPresetsForWidth(w)) {
+            const variantKey = buildVariantStorageKey(key, preset);
+            const variantRes = await serveBlobKey(
+              variantKey,
+              "GET",
+              c.env,
+              "public, max-age=31536000, immutable",
+            );
+            if (variantRes) {
+              const headers = new Headers(variantRes.headers);
+              headers.set("X-Rin-Image-Transform", `pregenerated-${preset}`);
+              return new Response(variantRes.body, {
+                status: variantRes.status,
+                statusText: variantRes.statusText,
+                headers,
+              });
+            }
           }
         }
       }

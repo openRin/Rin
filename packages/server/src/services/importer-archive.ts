@@ -21,6 +21,7 @@ import {
 import type { ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";
 import { prepareSyncEntryFtsStatements } from "../fts.ts";
+import { resolveImageMimeAndExt } from "../image-mime.ts";
 import { toIsoDate } from "../routes/importer-parsers.ts";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "../settings-store.ts";
 import { resolveR2Bucket, signAndFetchS3 } from "../storage.ts";
@@ -281,25 +282,18 @@ export async function importRinArchive(params: {
             cursor += 1;
             const { img, bytes } = uploadTargets[idx]!;
             try {
-              const extMatch = img.path.match(/\.([a-z0-9]+)$/i);
-              const ext = extMatch?.[1]?.toLowerCase() || "png";
+              const { mimeType, ext } = resolveImageMimeAndExt(bytes, img.mimeType, img.path);
               const key = `uploads/${yyyy}/${mm}/${crypto.randomUUID()}.${ext}`;
               let newUrl = "";
               let backend: "r2" | "s3" = "r2";
               if (r2) {
                 await r2.bucket.put(key, bytes, {
-                  httpMetadata: { contentType: img.mimeType || "image/png" },
+                  httpMetadata: { contentType: mimeType },
                 });
                 newUrl = `/blob/${key}`;
                 backend = "r2";
               } else if (s3Cfg) {
-                const uploaded = await signAndFetchS3(
-                  s3Cfg,
-                  "PUT",
-                  key,
-                  bytes,
-                  img.mimeType || "image/png",
-                );
+                const uploaded = await signAndFetchS3(s3Cfg, "PUT", key, bytes, mimeType);
                 newUrl = uploaded.publicUrl;
                 backend = "s3";
               }
@@ -307,7 +301,7 @@ export async function importRinArchive(params: {
                 prepInsert(db, "media_assets", {
                   key,
                   url: newUrl,
-                  mime_type: img.mimeType || "image/png",
+                  mime_type: mimeType,
                   size_bytes: bytes.byteLength,
                   storage_backend: backend,
                   uploader_id: userId,
@@ -1053,9 +1047,9 @@ export async function exportRinArchiveZip(db: RinDatabase, env: ServerEnv["Bindi
     }
     if (!bytes || bytes.byteLength === 0) continue;
     imgIdx += 1;
-    const ext = mimeType.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || "png";
-    const path = `images/${String(imgIdx).padStart(4, "0")}.${ext}`;
-    images.push({ path, originalUrl: url, mimeType });
+    const resolved = resolveImageMimeAndExt(bytes, mimeType, url);
+    const path = `images/${String(imgIdx).padStart(4, "0")}.${resolved.ext}`;
+    images.push({ path, originalUrl: url, mimeType: resolved.mimeType });
     imageFiles.set(path, bytes);
   }
 

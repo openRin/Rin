@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
+  buildMediaVariantsLookup,
   buildVariantStorageKey,
+  getFallbackPresetsForWidth,
   isCompressibleImageMime,
   isTransformableBlobUrl,
+  lookupVariantsForUrl,
   pickPresetForWidth,
   resolveImageSource,
   rewriteResponsiveImagesInHtml,
@@ -102,5 +105,82 @@ describe("media-variants helpers", () => {
     expect(rewritten).toContain('<img src="https://other.com/a.jpg" alt="ext">');
     // Idempotent on second run
     expect(rewriteResponsiveImagesInHtml(rewritten, "lg")).toBe(rewritten);
+  });
+
+  test("getFallbackPresetsForWidth cascades presets down to smaller sizes", () => {
+    expect(getFallbackPresetsForWidth(160)).toEqual(["sm"]);
+    expect(getFallbackPresetsForWidth(320)).toEqual(["sm"]);
+    expect(getFallbackPresetsForWidth(500)).toEqual(["md", "sm"]);
+    expect(getFallbackPresetsForWidth(768)).toEqual(["md", "sm"]);
+    expect(getFallbackPresetsForWidth(1440)).toEqual(["lg", "md", "sm"]);
+  });
+
+  test("lookupVariantsForUrl and rewriteResponsiveImagesInHtml support custom S3 hosts and /blob/ variants", () => {
+    const s3Url = "https://cdn.example.com/uploads/2026/12/shot.png";
+    const blobUrl = "/blob/uploads/2026/12/local.png";
+    const lookup = buildMediaVariantsLookup([
+      {
+        url: s3Url,
+        variants: [
+          {
+            id: 1,
+            assetId: 10,
+            preset: "sm",
+            width: 320,
+            height: 180,
+            key: "_variants/uploads/2026/12/shot.png/sm.webp",
+            url: "https://cdn.example.com/_variants/uploads/2026/12/shot.png/sm.webp",
+            mimeType: "image/webp",
+            sizeBytes: 4000,
+            createdAt: "2026-12-16T00:00:00Z",
+          },
+          {
+            id: 2,
+            assetId: 10,
+            preset: "md",
+            width: 768,
+            height: 432,
+            key: "_variants/uploads/2026/12/shot.png/md.webp",
+            url: "https://cdn.example.com/_variants/uploads/2026/12/shot.png/md.webp",
+            mimeType: "image/webp",
+            sizeBytes: 12000,
+            createdAt: "2026-12-16T00:00:00Z",
+          },
+        ],
+      },
+      {
+        url: `https://blog.example${blobUrl}`,
+        variants: [
+          {
+            id: 3,
+            assetId: 11,
+            preset: "sm",
+            width: 320,
+            height: 240,
+            key: "_variants/uploads/2026/12/local.png/sm.webp",
+            url: "/blob/_variants/uploads/2026/12/local.png/sm.webp",
+            mimeType: "image/webp",
+            sizeBytes: 3000,
+            createdAt: "2026-12-16T00:00:00Z",
+          },
+        ],
+      },
+    ]);
+
+    expect(lookupVariantsForUrl(s3Url, lookup)?.length).toBe(2);
+    expect(lookupVariantsForUrl(blobUrl, lookup)?.length).toBe(1);
+
+    const html = `<p><img src="${s3Url}" alt="s3"></p><p><img src="${blobUrl}" alt="local"></p>`;
+    const rewritten = rewriteResponsiveImagesInHtml(html, "lg", lookup);
+    expect(rewritten).toContain(
+      'src="https://cdn.example.com/_variants/uploads/2026/12/shot.png/md.webp"',
+    );
+    expect(rewritten).toContain(`data-rin-original-src="${s3Url}"`);
+    expect(rewritten).toContain(
+      'srcset="https://cdn.example.com/_variants/uploads/2026/12/shot.png/sm.webp 320w, https://cdn.example.com/_variants/uploads/2026/12/shot.png/md.webp 768w"',
+    );
+    expect(rewritten).toContain('src="/blob/_variants/uploads/2026/12/local.png/sm.webp"');
+    expect(rewritten).toContain(`data-rin-original-src="${blobUrl}"`);
+    expect(rewriteResponsiveImagesInHtml(rewritten, "lg", lookup)).toBe(rewritten);
   });
 });

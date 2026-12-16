@@ -1,6 +1,12 @@
 <script setup lang="ts">
+import {
+  buildMediaVariantsLookup,
+  type MediaAssetDTO,
+  type MediaVariantDTO,
+  rewriteResponsiveImagesInHtml,
+} from "@openrin/contracts";
 import type { CompiledMarkdownResult } from "@openrin/markdown/browser";
-import { RinButton, RinFileUpload, RinRow, toast } from "@openrin/ui";
+import { RinButton, RinFileUpload, RinRow } from "@openrin/ui";
 import {
   Bold,
   Code,
@@ -14,7 +20,7 @@ import {
   Minimize2,
   Pencil,
 } from "lucide-vue-next";
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { compileMarkdownInBrowser } from "../lib/markdown-renderer.ts";
@@ -36,6 +42,44 @@ const viewMode = ref<"split" | "edit" | "preview">(window.innerWidth < 768 ? "ed
 const previewHtml = ref("");
 const rendering = ref(false);
 const isFullscreen = ref(false);
+const variantsByUrl = ref<Map<string, readonly MediaVariantDTO[]>>(new Map());
+let mediaFetchPromise: Promise<void> | null = null;
+
+function syncVariantsFromAssets(items: readonly MediaAssetDTO[]) {
+  variantsByUrl.value = buildMediaVariantsLookup(items);
+}
+
+const initialMedia = apiClient.peekMedia();
+if (initialMedia?.items?.length) {
+  syncVariantsFromAssets(initialMedia.items);
+}
+
+function ensureMediaVariantsLoaded() {
+  if (mediaFetchPromise) return;
+  mediaFetchPromise = apiClient
+    .listMedia()
+    .then((res) => {
+      syncVariantsFromAssets(res.items);
+    })
+    .catch(() => {
+      mediaFetchPromise = null;
+    });
+}
+
+const renderedPreviewHtml = computed(() =>
+  rewriteResponsiveImagesInHtml(previewHtml.value, "md", variantsByUrl.value),
+);
+
+function handlePreviewImageError(event: Event) {
+  const target = event.target;
+  if (!(target instanceof HTMLImageElement)) return;
+  const orig = target.dataset.rinOriginalSrc;
+  if (!orig || target.dataset.rinFellBack === "1") return;
+  target.dataset.rinFellBack = "1";
+  target.removeAttribute("srcset");
+  target.removeAttribute("sizes");
+  target.src = orig;
+}
 
 function toggleFullscreen() {
   isFullscreen.value = !isFullscreen.value;
@@ -54,6 +98,9 @@ async function triggerPreview(source: string) {
   try {
     const compiled = await compileMarkdownInBrowser(source);
     previewHtml.value = compiled.renderedHtml;
+    if (compiled.renderedHtml.includes("<img")) {
+      ensureMediaVariantsLoaded();
+    }
     emit("compiled", compiled);
   } finally {
     rendering.value = false;
@@ -121,6 +168,16 @@ function handleEditorKeydown(event: KeyboardEvent) {
 async function handleImageFile(file: File) {
   try {
     const { item } = await apiClient.uploadMedia(file);
+    const cached = apiClient.peekMedia();
+    if (cached?.items) {
+      syncVariantsFromAssets(cached.items);
+    } else if (item.variants?.length) {
+      const next = new Map(variantsByUrl.value);
+      for (const [k, v] of buildMediaVariantsLookup([item])) {
+        next.set(k, v);
+      }
+      variantsByUrl.value = next;
+    }
     insertSnippet(`![${file.name}](${item.url})`, "");
   } catch (err) {
     toastApiError(err, t("adminEditor.imageUploadFailed"));
@@ -232,7 +289,8 @@ onBeforeUnmount(() => {
       <div
         v-show="viewMode !== 'edit'"
         class="admin-editor-preview rin-prose"
-        v-html="previewHtml"
+        @error.capture="handlePreviewImageError"
+        v-html="renderedPreviewHtml"
       />
     </div>
   </div>

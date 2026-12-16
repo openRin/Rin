@@ -8,10 +8,11 @@ import {
   type MediaVariantPreset,
   selectTargetPresetsForDimensions,
 } from "@openrin/contracts";
-import { readSetting, SETTING_KEYS } from "@openrin/core";
+import { prepareCacheEpochBumpStatement, readSetting, SETTING_KEYS } from "@openrin/core";
 import type { TableRow } from "@openrin/db";
 import { resolveImagesBinding, resolveR2Bucket } from "./cf-bindings.ts";
 import type { RinEnv } from "./env.ts";
+import { isGenericBinaryMime, sniffImageMimeFromBytes } from "./image-mime.ts";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "./settings-store.ts";
 import { encodeStorageKey, fetchS3Object, signAndFetchS3 } from "./storage.ts";
 
@@ -143,6 +144,7 @@ export async function storeMediaVariants(
     s3Cfg?: StoredStorageConfig | null;
     sourceWidth?: number;
     sourceHeight?: number;
+    detectedMimeType?: string;
   },
 ): Promise<MediaVariantDTO[]> {
   if (incomingVariants.length === 0 && !(opts?.sourceWidth && opts?.sourceHeight)) {
@@ -232,6 +234,18 @@ export async function storeMediaVariants(
     );
   }
 
+  if (opts?.detectedMimeType) {
+    stmts.push(
+      db
+        .prepare("UPDATE media_assets SET mime_type = ? WHERE id = ?")
+        .bind(opts.detectedMimeType, asset.id),
+    );
+  }
+
+  if (uploadedRows.length > 0) {
+    stmts.push(prepareCacheEpochBumpStatement(db, nowIso));
+  }
+
   const results = await db.batch(stmts);
   const dtos: MediaVariantDTO[] = [];
   for (let i = 0; i < uploadedRows.length; i += 1) {
@@ -267,9 +281,10 @@ export async function compressAssetWithImagesBinding(
     const existingCount = Number(
       (existingRes?.results?.[0] as { cnt?: number } | undefined)?.cnt ?? 0,
     );
+    const isGenericAsset = asset ? isGenericBinaryMime(asset.mime_type) : false;
     if (
       !asset ||
-      !isCompressibleImageMime(asset.mime_type) ||
+      (!isCompressibleImageMime(asset.mime_type) && !isGenericAsset) ||
       (!opts?.overwrite && existingCount > 0)
     ) {
       if (opts?.jobId) {
@@ -320,6 +335,18 @@ export async function compressAssetWithImagesBinding(
         await recordCompressOutcome(db, opts.jobId, "skipped");
       }
       return { ok: false, skipped: true, generatedVariants: 0, savedBytes: 0 };
+    }
+
+    let detectedMimeType: string | undefined;
+    if (isGenericAsset) {
+      const detected = sniffImageMimeFromBytes(origBytes);
+      if (!detected || !isCompressibleImageMime(detected.mimeType)) {
+        if (opts?.jobId) {
+          await recordCompressOutcome(db, opts.jobId, "skipped");
+        }
+        return { ok: true, skipped: true, generatedVariants: 0, savedBytes: 0 };
+      }
+      detectedMimeType = detected.mimeType;
     }
 
     let origWidth = asset.width ?? 0;
@@ -387,6 +414,7 @@ export async function compressAssetWithImagesBinding(
         s3Cfg,
         sourceWidth: origWidth > 0 ? origWidth : undefined,
         sourceHeight: origHeight > 0 ? origHeight : undefined,
+        detectedMimeType,
       });
     }
 

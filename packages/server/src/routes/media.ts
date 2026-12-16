@@ -12,6 +12,7 @@ import { deleteRow, type TableRow } from "@openrin/db";
 import { resolveImagesBinding, resolveTaskQueue } from "../cf-bindings.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
+import { isGenericBinaryMime } from "../image-mime.ts";
 import {
   compressAssetWithImagesBinding,
   type IncomingMediaVariant,
@@ -227,7 +228,7 @@ export function createMediaRoutes() {
       const pendingIds = (candidatesRes.results ?? [])
         .filter(
           (row) =>
-            isCompressibleImageMime(row.mime_type) &&
+            (isCompressibleImageMime(row.mime_type) || isGenericBinaryMime(row.mime_type)) &&
             (input.overwrite || Number(row.variant_count ?? 0) === 0),
         )
         .map((row) => row.id);

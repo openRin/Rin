@@ -1,24 +1,27 @@
-import type {
-  CommentDTO,
-  CommentStatus,
-  EntryDetailDTO,
-  EntryFeatures,
-  EntryStatsDTO,
-  EntryStatus,
-  EntrySummaryDTO,
-  EntryType,
-  PublicSiteConfig,
-  RenderMode,
-  SearchHitDTO,
-  SupportedLocale,
-  TagDTO,
-  TocItem,
+import {
+  type CommentDTO,
+  type CommentStatus,
+  type EntryDetailDTO,
+  type EntryFeatures,
+  type EntryStatsDTO,
+  type EntryStatus,
+  type EntrySummaryDTO,
+  type EntryType,
+  type PublicSiteConfig,
+  type RenderMode,
+  rewriteResponsiveImagesInHtml,
+  type SearchHitDTO,
+  type SupportedLocale,
+  type TagDTO,
+  type TocItem,
 } from "@openrin/contracts/lite";
 import {
   appendSiteBatch,
   estimateReadingMinutes,
   getReadSession,
   parseSiteBatch,
+  resolveVariantUrlOrOriginal,
+  runBatchWithMediaVariants,
   safeJson,
 } from "./fast-reader-shared.ts";
 import { estimateHllCount } from "./hll.ts";
@@ -99,7 +102,7 @@ export async function fetchPublishedEntriesBatchFast(
   }
 
   try {
-    const results = await session.batch(stmts);
+    const { results, variantsByUrl } = await runBatchWithMediaVariants(session, stmts);
     const idx = preloadedSite ? 0 : 2;
     const site = preloadedSite ?? parseSiteBatch(results);
     const entryRows = (results[idx]?.results ?? []) as RawEntryListRow[];
@@ -152,14 +155,14 @@ export async function fetchPublishedEntriesBatchFast(
           status: entry.status as EntryStatus,
           pinned: Boolean(entry.pinned),
           listed: Boolean(entry.listed),
-          coverImage: entry.cover_image ?? null,
+          coverImage: resolveVariantUrlOrOriginal(entry.cover_image, "md", variantsByUrl),
           publishedAt: entry.published_at ?? null,
           updatedAt: entry.updated_at,
           author: {
             id: entry.author_id,
             username: entry.username ?? "unknown",
             displayName: entry.display_name ?? "Unknown",
-            avatarUrl: entry.avatar_url ?? null,
+            avatarUrl: resolveVariantUrlOrOriginal(entry.avatar_url, "xs", variantsByUrl),
           },
           tags: entryTagList,
           locale: chosen.locale as SupportedLocale,
@@ -243,6 +246,23 @@ const DEFAULT_FEATURES: EntryFeatures = {
   hasImages: false,
 };
 
+function repairLegacyCalloutSvg(html: string): string {
+  if (!html.includes("rin-callout-title") || !html.includes("<svg")) {
+    return html;
+  }
+  return html.replace(
+    /(<div class="rin-callout-title"><svg\b[^>]*>)([\s\S]*?)(<\/svg>)/g,
+    (fullMatch, openSvg: string, inner: string, closeSvg: string) => {
+      if (inner.includes("</path>") || inner.includes("</circle>")) {
+        return fullMatch;
+      }
+      const fixedOpen = openSvg.replace(/\bviewbox=/g, "viewBox=");
+      const fixedInner = inner.replace(/<(path|circle)\b([^>]*?)(?<!\/)>/g, "<$1$2 />");
+      return `${fixedOpen}${fixedInner}${closeSvg}`;
+    },
+  );
+}
+
 const ENTRY_SUBQUERY = "(SELECT id FROM entries WHERE slug = ? AND status = 'published' LIMIT 1)";
 const ENTRY_SUBQUERY_BY_SLUG_OR_ID =
   "(SELECT id FROM entries WHERE (slug = ? OR id = ?) AND status = 'published' ORDER BY CASE WHEN slug = ? THEN 0 ELSE 1 END LIMIT 1)";
@@ -296,7 +316,7 @@ export async function fetchEntryPageFast(
   );
 
   try {
-    const results = await session.batch(stmts);
+    const { results, variantsByUrl } = await runBatchWithMediaVariants(session, stmts);
     const idx = preloadedSite ? 0 : 2;
     const site = preloadedSite ?? parseSiteBatch(results);
     const entryRow = (results[idx]?.results?.[0] ?? null) as RawEntryListRow | null;
@@ -327,14 +347,14 @@ export async function fetchEntryPageFast(
           status: entryRow.status as EntryStatus,
           pinned: Boolean(entryRow.pinned),
           listed: Boolean(entryRow.listed),
-          coverImage: entryRow.cover_image ?? null,
+          coverImage: resolveVariantUrlOrOriginal(entryRow.cover_image, "lg", variantsByUrl),
           publishedAt: entryRow.published_at ?? null,
           updatedAt: entryRow.updated_at,
           author: {
             id: entryRow.author_id,
             username: entryRow.username ?? "unknown",
             displayName: entryRow.display_name ?? "Unknown",
-            avatarUrl: entryRow.avatar_url ?? null,
+            avatarUrl: resolveVariantUrlOrOriginal(entryRow.avatar_url, "xs", variantsByUrl),
           },
           tags: tagRows.map((tg) => ({ id: tg.tag_id, slug: tg.slug, name: tg.name })),
           locale: chosen.locale as SupportedLocale,
@@ -346,7 +366,11 @@ export async function fetchEntryPageFast(
           aiSummary: chosen.ai_summary ?? null,
           readingTimeMinutes: estimateReadingMinutes(chosen.plain_text ?? ""),
           contentMd: chosen.content_md,
-          renderedHtml: chosen.rendered_html,
+          renderedHtml: rewriteResponsiveImagesInHtml(
+            repairLegacyCalloutSvg(chosen.rendered_html),
+            "lg",
+            variantsByUrl,
+          ),
           toc: safeJson<TocItem[]>(chosen.toc_json, []),
           features: safeJson<EntryFeatures>(chosen.features_json, DEFAULT_FEATURES),
           renderVersion: Number(chosen.render_version ?? 1),
@@ -366,7 +390,7 @@ export async function fetchEntryPageFast(
           entryId: r.entry_id,
           parentId: r.parent_id ?? null,
           authorName: r.user_display_name ?? (r.guest_name || "Guest"),
-          authorAvatar: r.user_avatar ?? null,
+          authorAvatar: resolveVariantUrlOrOriginal(r.user_avatar, "xs", variantsByUrl),
           authorWebsite: r.guest_website || null,
           isRegisteredUser: Boolean(r.user_id),
           content: r.content,

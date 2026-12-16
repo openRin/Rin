@@ -322,7 +322,7 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
   });
 
   test("stores derived variants without listing them standalone, serves ?w= from R2, supports batch compression, and deletes variants on asset delete", async () => {
-    const { r2, req, env, token } = await setupEnv();
+    const { sqlite, r2, req, env, token } = await setupEnv();
     const meta = createPublicMetaApp();
 
     const origBytes = new Uint8Array([137, 80, 78, 71, 1, 2, 3, 4, 5, 6, 7, 8]);
@@ -361,7 +361,7 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
     expect(listJson.items.length).toBe(1);
     expect(listJson.items[0]?.variants?.map((v) => v.preset)).toEqual(["sm", "md"]);
 
-    // 3. GET /blob/<key>?w=320 serves pregenerated sm variant, ?w=1440 falls back to original when lg is missing
+    // 3. GET /blob/<key>?w=320 serves pregenerated sm variant, ?w=1440 cascades down to md when lg is missing
     const smRes = await meta.fetch(new Request(`https://rin.example${uploaded.url}?w=320`), env);
     expect(smRes.status).toBe(200);
     expect(smRes.headers.get("X-Rin-Image-Transform")).toBe("pregenerated-sm");
@@ -372,7 +372,8 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
       env,
     );
     expect(lgFallbackRes.status).toBe(200);
-    expect(new Uint8Array(await lgFallbackRes.arrayBuffer())).toEqual(origBytes);
+    expect(lgFallbackRes.headers.get("X-Rin-Image-Transform")).toBe("pregenerated-md");
+    expect(new Uint8Array(await lgFallbackRes.arrayBuffer())).toEqual(mdBytes);
 
     // 4. Upload a second asset without variants, then test compress-batch in browser mode (no IMAGES) and IMAGES mode
     const form2 = new FormData();
@@ -398,7 +399,12 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
     expect(browserBatchJson.mode).toBe("browser");
     expect(browserBatchJson.pendingAssetIds).toEqual([uploaded2.id]);
 
-    // 5. Upload variants via POST /:id/variants
+    // 5. Upload variants via POST /:id/variants and verify cache_epoch bumps
+    const epochBefore = (
+      sqlite
+        .prepare("SELECT value_json FROM site_settings WHERE key = 'cache.epoch' LIMIT 1")
+        .get() as { value_json?: string } | undefined
+    )?.value_json;
     const varForm = new FormData();
     varForm.append("variant_sm", new File([smBytes], "sm.webp", { type: "image/webp" }));
     varForm.append("variant_sm_w", "320");
@@ -414,6 +420,13 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
     const addVarJson = (await addVarRes.json()) as { ok: boolean; variants: { preset: string }[] };
     expect(addVarJson.ok).toBe(true);
     expect(addVarJson.variants.map((v) => v.preset)).toEqual(["sm"]);
+    const epochAfter = (
+      sqlite
+        .prepare("SELECT value_json FROM site_settings WHERE key = 'cache.epoch' LIMIT 1")
+        .get() as { value_json?: string } | undefined
+    )?.value_json;
+    expect(epochAfter).toBeDefined();
+    expect(epochAfter).not.toBe(epochBefore);
 
     // 6. Test compress-batch with IMAGES binding present
     const fakeImages = {
@@ -460,5 +473,47 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
     for (const k of variantKeys) {
       expect(r2.store.has(k)).toBe(false);
     }
+  });
+
+  test("sniffs real image MIME for legacy .octetstream blobs so browsers preview inline instead of downloading", async () => {
+    const { r2, env } = await setupEnv();
+    const meta = createPublicMetaApp();
+
+    const pngBytes = new Uint8Array([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+      0x52, 0xde, 0xad, 0xbe, 0xef,
+    ]);
+    await r2.bucket.put("uploads/legacy/pic.octetstream", pngBytes, {
+      httpMetadata: { contentType: "application/octet-stream" },
+    });
+
+    const getRes = await meta.fetch(
+      new Request("https://rin.example/blob/uploads/legacy/pic.octetstream"),
+      env,
+    );
+    expect(getRes.status).toBe(200);
+    expect(getRes.headers.get("Content-Type")).toBe("image/png");
+    expect(getRes.headers.get("Content-Disposition")).toBe("inline");
+    expect(getRes.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(new Uint8Array(await getRes.arrayBuffer())).toEqual(pngBytes);
+
+    const headRes = await meta.fetch(
+      new Request("https://rin.example/blob/uploads/legacy/pic.octetstream", { method: "HEAD" }),
+      env,
+    );
+    expect(headRes.status).toBe(200);
+    expect(headRes.headers.get("Content-Type")).toBe("image/png");
+    expect(headRes.headers.get("Content-Disposition")).toBe("inline");
+
+    // Non-image binary blobs remain application/octet-stream
+    await r2.bucket.put("uploads/legacy/data.bin", new Uint8Array([0x00, 0x01, 0x02, 0x03]), {
+      httpMetadata: { contentType: "application/octet-stream" },
+    });
+    const binRes = await meta.fetch(
+      new Request("https://rin.example/blob/uploads/legacy/data.bin"),
+      env,
+    );
+    expect(binRes.status).toBe(200);
+    expect(binRes.headers.get("Content-Type")).toBe("application/octet-stream");
   });
 });

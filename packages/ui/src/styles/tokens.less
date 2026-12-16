@@ -314,25 +314,34 @@
   }
 
   .rin-callout {
-    --rin-callout-color: #2563eb;
+    --rin-callout-bg: #e0e7ff;
+    --rin-callout-border: #a5b4fc;
+    --rin-callout-color: #4f46e5;
     position: relative;
-    margin: 1.25rem 0;
-    padding: 0.875rem 1rem;
-    border-radius: var(--rin-radius-md);
-    border: 1px solid color-mix(in srgb, var(--rin-callout-color) 24%, var(--rin-border));
-    border-left: 3px solid var(--rin-callout-color);
-    background: color-mix(in srgb, var(--rin-callout-color) 7%, var(--rin-surface));
+    margin: 1rem 0;
+    padding: 1rem;
+    border-radius: 0.5rem;
+    border: 2px solid var(--rin-callout-border);
+    background: var(--rin-callout-bg);
 
     &[data-callout="tip"] {
+      --rin-callout-bg: #dcfce7;
+      --rin-callout-border: #86efac;
       --rin-callout-color: #16a34a;
     }
     &[data-callout="important"] {
+      --rin-callout-bg: #f3e8ff;
+      --rin-callout-border: #d8b4fe;
       --rin-callout-color: #9333ea;
     }
     &[data-callout="warning"] {
-      --rin-callout-color: #d97706;
+      --rin-callout-bg: #fef9c3;
+      --rin-callout-border: #fde047;
+      --rin-callout-color: #ca8a04;
     }
     &[data-callout="caution"] {
+      --rin-callout-bg: #fee2e2;
+      --rin-callout-border: #fca5a5;
       --rin-callout-color: #dc2626;
     }
   }
@@ -340,21 +349,29 @@
   .rin-callout-title {
     display: flex;
     align-items: center;
-    gap: 0.4375rem;
-    font-size: 0.875rem;
-    font-weight: 600;
+    gap: 0.375rem;
+    font-size: 0.9375rem;
+    font-weight: 700;
     line-height: 1.4;
     color: var(--rin-callout-color);
     margin-bottom: 0.375rem;
 
+    &:last-child {
+      margin-bottom: 0;
+    }
+
     svg {
       flex-shrink: 0;
+      width: 1rem;
+      height: 1rem;
+      stroke-linecap: round;
+      stroke-linejoin: round;
     }
   }
 
   .rin-callout-body {
     font-size: 0.9375rem;
-    line-height: 1.65;
+    line-height: 1.6;
     color: var(--rin-text);
 
     > :first-child {
@@ -424,20 +441,29 @@ html[data-color-mode="dark"] .rin-prose {
   }
 
   .rin-callout {
-    --rin-callout-color: #60a5fa;
-    background: color-mix(in srgb, var(--rin-callout-color) 11%, var(--rin-surface));
+    --rin-callout-bg: #312e81;
+    --rin-callout-border: #3730a3;
+    --rin-callout-color: #a5b4fc;
 
     &[data-callout="tip"] {
-      --rin-callout-color: #4ade80;
+      --rin-callout-bg: #14532d;
+      --rin-callout-border: #166534;
+      --rin-callout-color: #86efac;
     }
     &[data-callout="important"] {
-      --rin-callout-color: #c084fc;
+      --rin-callout-bg: #581c87;
+      --rin-callout-border: #6b21a8;
+      --rin-callout-color: #d8b4fe;
     }
     &[data-callout="warning"] {
-      --rin-callout-color: #fbbf24;
+      --rin-callout-bg: #713f12;
+      --rin-callout-border: #854d0e;
+      --rin-callout-color: #fde047;
     }
     &[data-callout="caution"] {
-      --rin-callout-color: #f87171;
+      --rin-callout-bg: #7f1d1d;
+      --rin-callout-border: #991b1b;
+      --rin-callout-color: #fca5a5;
     }
   }
 }

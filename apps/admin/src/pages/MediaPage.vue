@@ -170,11 +170,14 @@ function formatBytes(bytes: number): string {
 const activeVariantsAsset = computed(
   () => assets.value.find((item) => item.id === activeVariantsAssetId.value) ?? null,
 );
+function canCompressAsset(asset: MediaAssetDTO): boolean {
+  return isCompressibleImageMime(asset.mimeType) || asset.mimeType === "application/octet-stream";
+}
+
 const pendingCompressCount = computed(
   () =>
-    assets.value.filter(
-      (item) => isCompressibleImageMime(item.mimeType) && (item.variants?.length ?? 0) === 0,
-    ).length,
+    assets.value.filter((item) => canCompressAsset(item) && (item.variants?.length ?? 0) === 0)
+      .length,
 );
 
 const { start: startCompressPoll, stop: stopCompressPoll } = usePolling(pollCompressStatus, 2500);
@@ -420,7 +423,7 @@ const toolbarMenuItems = computed<RinDropdownMenuItem[]>(() => [
 
 function getMediaMenuItems(asset: MediaAssetDTO): RinDropdownMenuItem[] {
   const items: RinDropdownMenuItem[] = [];
-  if (isCompressibleImageMime(asset.mimeType)) {
+  if (canCompressAsset(asset)) {
     items.push({
       id: "compress",
       label: t("adminMedia.recompressOne"),
@@ -546,12 +549,8 @@ function getMediaMenuItems(asset: MediaAssetDTO): RinDropdownMenuItem[] {
           <RinRow :gap="2" align="center" justify="between" wrap>
             <RinRow :gap="1" align="center" wrap>
               <RinBadge tone="muted">{{ asset.storageBackend.toUpperCase() }}</RinBadge>
-              <RinBadge :tone="(asset.referenceCount ?? 0) > 0 ? 'success' : 'warning'">
-                {{
-                  (asset.referenceCount ?? 0) > 0
-                    ? t("adminMedia.usedCount", { count: asset.referenceCount ?? 0 })
-                    : t("adminMedia.unused")
-                }}
+              <RinBadge v-if="(asset.referenceCount ?? 0) === 0" tone="warning">
+                {{ t("adminMedia.unused") }}
               </RinBadge>
               <button
                 v-if="(asset.variants?.length ?? 0) > 0"

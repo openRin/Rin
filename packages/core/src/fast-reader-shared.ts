@@ -1,11 +1,19 @@
-import type {
-  FriendDTO,
-  FriendStatus,
-  MomentDTO,
-  MomentTranslationsMap,
-  NavPageItem,
-  PublicSiteConfig,
-  SupportedLocale,
+import {
+  buildMediaVariantsLookup,
+  type FriendDTO,
+  type FriendStatus,
+  type ImageDisplaySize,
+  lookupVariantsForUrl,
+  type MediaVariantDTO,
+  type MediaVariantPreset,
+  type MediaVariantsLookup,
+  type MomentDTO,
+  type MomentTranslationsMap,
+  type NavPageItem,
+  type PublicSiteConfig,
+  resolveImageSource,
+  rewriteResponsiveImagesInHtml,
+  type SupportedLocale,
 } from "@openrin/contracts/lite";
 import { DEFAULT_PUBLIC_SITE_CONFIG, parseSiteSettingsRows } from "./settings.ts";
 
@@ -108,6 +116,87 @@ interface RawFriendRow {
   created_at: string;
 }
 
+export const MEDIA_VARIANTS_LOOKUP_SQL =
+  "SELECT a.url AS asset_url, v.id, v.asset_id, v.preset, v.width, v.height, v.key, v.url, v.mime_type, v.size_bytes, v.created_at FROM media_variants v INNER JOIN media_assets a ON a.id = v.asset_id ORDER BY v.width ASC";
+
+interface RawMediaVariantLookupRow {
+  asset_url: string;
+  id: number;
+  asset_id: number;
+  preset: string;
+  width: number;
+  height: number;
+  key: string;
+  url: string;
+  mime_type: string;
+  size_bytes: number;
+  created_at: string;
+}
+
+export function parseMediaVariantsLookup(
+  rows: ReadonlyArray<RawMediaVariantLookupRow>,
+): Map<string, readonly MediaVariantDTO[]> {
+  if (rows.length === 0) return new Map();
+  const grouped = new Map<string, MediaVariantDTO[]>();
+  for (const row of rows) {
+    const list = grouped.get(row.asset_url) ?? [];
+    list.push({
+      id: row.id,
+      assetId: row.asset_id,
+      preset: row.preset as MediaVariantPreset,
+      width: Number(row.width),
+      height: Number(row.height),
+      key: row.key,
+      url: row.url,
+      mimeType: row.mime_type,
+      sizeBytes: Number(row.size_bytes),
+      createdAt: row.created_at,
+    });
+    grouped.set(row.asset_url, list);
+  }
+  return buildMediaVariantsLookup(
+    Array.from(grouped.entries(), ([url, variants]) => ({ url, variants })),
+  );
+}
+
+export async function runBatchWithMediaVariants(
+  session: FastD1Client,
+  baseStmts: D1PreparedStatement[],
+): Promise<{
+  results: D1Result<unknown>[];
+  variantsByUrl: Map<string, readonly MediaVariantDTO[]>;
+}> {
+  try {
+    const allResults = await session.batch([
+      ...baseStmts,
+      session.prepare(MEDIA_VARIANTS_LOOKUP_SQL),
+    ]);
+    const variantRows = (allResults[baseStmts.length]?.results ?? []) as RawMediaVariantLookupRow[];
+    return {
+      results: allResults.slice(0, baseStmts.length),
+      variantsByUrl: parseMediaVariantsLookup(variantRows),
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!msg.includes("no such table: media_variants") && !msg.includes("no such column: width")) {
+      throw err;
+    }
+    const results = await session.batch(baseStmts);
+    return { results, variantsByUrl: new Map() };
+  }
+}
+
+export function resolveVariantUrlOrOriginal(
+  url: string | null | undefined,
+  size: ImageDisplaySize,
+  variantsByUrl: MediaVariantsLookup,
+): string | null {
+  if (!url) return null;
+  const variants = lookupVariantsForUrl(url, variantsByUrl);
+  if (!variants || variants.length === 0) return url;
+  return resolveImageSource(url, { size, variants }).src;
+}
+
 export async function fetchFriendsPageFast(
   d1: D1Database,
   preloadedSite?: PublicSiteConfig,
@@ -121,7 +210,7 @@ export async function fetchFriendsPageFast(
     ),
   );
   try {
-    const results = await session.batch(stmts);
+    const { results, variantsByUrl } = await runBatchWithMediaVariants(session, stmts);
     const offset = preloadedSite ? 0 : 2;
     const site = preloadedSite ?? parseSiteBatch(results);
     const friendRows = (results[offset]?.results ?? []) as RawFriendRow[];
@@ -131,7 +220,7 @@ export async function fetchFriendsPageFast(
         id: r.id,
         name: r.name,
         description: r.description ?? "",
-        avatarUrl: r.avatar_url,
+        avatarUrl: resolveVariantUrlOrOriginal(r.avatar_url, "xs", variantsByUrl) ?? r.avatar_url,
         siteUrl: r.site_url,
         rssUrl: r.rss_url ?? null,
         status: r.status as FriendStatus,
@@ -181,7 +270,7 @@ export async function fetchMomentsPageFast(
     session.prepare("SELECT COUNT(*) AS total FROM moments"),
   );
   try {
-    const results = await session.batch(stmts);
+    const { results, variantsByUrl } = await runBatchWithMediaVariants(session, stmts);
     const idx = preloadedSite ? 0 : 2;
     const site = preloadedSite ?? parseSiteBatch(results);
     const momentRows = (results[idx]?.results ?? []) as RawMomentRow[];
@@ -193,14 +282,16 @@ export async function fetchMomentsPageFast(
         const items: MomentDTO[] = momentRows.map((r) => {
           const translations = safeJson<MomentTranslationsMap>(r.translations_json, {});
           const localized = locale ? translations[locale] : undefined;
+          const rawHtml = localized?.contentMd ? localized.renderedHtml : r.rendered_html;
+          const rawMedia = safeJson<string[]>(r.media_json, []);
           return {
             id: r.id,
             authorId: r.author_id,
             authorName: r.display_name,
-            authorAvatar: r.avatar_url ?? null,
+            authorAvatar: resolveVariantUrlOrOriginal(r.avatar_url, "xs", variantsByUrl),
             contentMd: localized?.contentMd ? localized.contentMd : r.content_md,
-            renderedHtml: localized?.contentMd ? localized.renderedHtml : r.rendered_html,
-            media: safeJson<string[]>(r.media_json, []),
+            renderedHtml: rewriteResponsiveImagesInHtml(rawHtml, "md", variantsByUrl),
+            media: rawMedia.map((u) => resolveVariantUrlOrOriginal(u, "md", variantsByUrl) ?? u),
             translations,
             createdAt: r.created_at,
             updatedAt: r.updated_at,

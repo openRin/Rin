@@ -137,6 +137,8 @@ const TAG_ALLOWED_ATTRS: Record<string, ReadonlySet<string>> = {
     "fill",
     "stroke",
     "stroke-width",
+    "stroke-linecap",
+    "stroke-linejoin",
     "preserveaspectratio",
   ]),
   g: new Set(["transform", "fill", "stroke", "stroke-width", "opacity", "clip-path"]),
@@ -165,7 +167,17 @@ const TAG_ALLOWED_ATTRS: Record<string, ReadonlySet<string>> = {
     "stroke-width",
     "transform",
   ]),
-  circle: new Set(["cx", "cy", "r", "fill", "stroke", "stroke-width", "transform"]),
+  circle: new Set([
+    "cx",
+    "cy",
+    "r",
+    "fill",
+    "stroke",
+    "stroke-width",
+    "stroke-linecap",
+    "stroke-linejoin",
+    "transform",
+  ]),
   ellipse: new Set(["cx", "cy", "rx", "ry", "fill", "stroke", "stroke-width", "transform"]),
   line: new Set([
     "x1",
@@ -308,6 +320,17 @@ function sanitizeInlineStyle(rawStyle: string): string | null {
   return kept.length > 0 ? kept.join("; ") : null;
 }
 
+const SVG_CAMELCASE_ATTRS: Record<string, string> = {
+  viewbox: "viewBox",
+  preserveaspectratio: "preserveAspectRatio",
+  gradientunits: "gradientUnits",
+  markerwidth: "markerWidth",
+  markerheight: "markerHeight",
+  markerunits: "markerUnits",
+  refx: "refX",
+  refy: "refY",
+};
+
 function escapeAttrValue(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 }
@@ -378,10 +401,11 @@ function sanitizeTagAttributes(tagName: string, rawAttrs: string): string {
       hasRel = true;
     }
 
+    const emitName = SVG_CAMELCASE_ATTRS[attrName] ?? attrName;
     if (match[2] === undefined && match[3] === undefined && match[4] === undefined) {
-      result.push(attrName);
+      result.push(emitName);
     } else {
-      result.push(`${attrName}="${escapeAttrValue(rawVal)}"`);
+      result.push(`${emitName}="${escapeAttrValue(rawVal)}"`);
     }
   }
 
@@ -409,7 +433,7 @@ export function sanitizeRenderedHtml(html: string): string {
   }
 
   output = output.replace(
-    /<(\/?)([a-zA-Z][a-zA-Z0-9:-]*)(\s+(?:[^>"']|"[^"]*"|'[^']*')*)?\s*(\/?)>/g,
+    /<(\/?)([a-zA-Z][a-zA-Z0-9:-]*)(\s+(?:[^>"'/]|\/(?!>)|"[^"]*"|'[^']*')*)?\s*(\/?)>/g,
     (_, closingSlash: string, rawTagName: string, rawAttrs = "", selfClosingSlash: string) => {
       const tagName = rawTagName.toLowerCase();
       if (!ALLOWED_TAGS.has(tagName)) {

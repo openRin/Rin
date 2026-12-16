@@ -76,6 +76,12 @@ export function pickPresetForWidth(width: number): MediaVariantPreset {
   return "lg";
 }
 
+export function getFallbackPresetsForWidth(width: number): readonly MediaVariantPreset[] {
+  if (width <= 320) return ["sm"];
+  if (width <= 768) return ["md", "sm"];
+  return ["lg", "md", "sm"];
+}
+
 export function selectTargetPresetsForDimensions(
   origWidth: number,
 ): Array<MediaVariantPresetSpec & { targetWidth: number }> {
@@ -190,6 +196,84 @@ export function resolveImageSource(
   return { src: trimmed, originalSrc: trimmed };
 }
 
+export type MediaVariantsLookup =
+  | ReadonlyMap<string, readonly MediaVariantDTO[]>
+  | Readonly<Record<string, readonly MediaVariantDTO[]>>;
+
+function decodeBasicHtmlEntities(val: string): string {
+  return val
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">");
+}
+
+function extractBlobPathname(url: string): string | null {
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("/blob/")) {
+    return trimmed.split(/[?#]/)[0] ?? null;
+  }
+  const match = trimmed.match(/^https?:\/\/[^/]+(\/blob\/[^?#]*)/i);
+  return match?.[1] ?? null;
+}
+
+function readLookupEntry(
+  lookup: MediaVariantsLookup,
+  key: string,
+): readonly MediaVariantDTO[] | undefined {
+  if (typeof (lookup as ReadonlyMap<string, readonly MediaVariantDTO[]>).get === "function") {
+    return (lookup as ReadonlyMap<string, readonly MediaVariantDTO[]>).get(key);
+  }
+  return (lookup as Readonly<Record<string, readonly MediaVariantDTO[]>>)[key];
+}
+
+export function lookupVariantsForUrl(
+  url: string,
+  lookup?: MediaVariantsLookup,
+): readonly MediaVariantDTO[] | undefined {
+  if (!lookup) return undefined;
+  const trimmed = url.trim();
+  if (!trimmed) return undefined;
+
+  const candidates = new Set<string>([trimmed]);
+  const withoutQuery = trimmed.split(/[?#]/)[0];
+  if (withoutQuery) {
+    candidates.add(withoutQuery);
+  }
+  const blobPathname = extractBlobPathname(trimmed);
+  if (blobPathname) {
+    candidates.add(blobPathname);
+  }
+
+  for (const key of candidates) {
+    const found = readLookupEntry(lookup, key);
+    if (found && found.length > 0) {
+      return found;
+    }
+  }
+  return undefined;
+}
+
+export function buildMediaVariantsLookup(
+  entries: Iterable<{ url: string; variants?: readonly MediaVariantDTO[] }>,
+): Map<string, readonly MediaVariantDTO[]> {
+  const map = new Map<string, readonly MediaVariantDTO[]>();
+  for (const entry of entries) {
+    const variants = entry.variants;
+    if (!variants || variants.length === 0) continue;
+    const trimmed = entry.url.trim();
+    if (!trimmed) continue;
+    map.set(trimmed, variants);
+    const blobPath = extractBlobPathname(trimmed);
+    if (blobPath && !map.has(blobPath)) {
+      map.set(blobPath, variants);
+    }
+  }
+  return map;
+}
+
 function escapeHtmlAttr(val: string): string {
   return val
     .replace(/&/g, "&amp;")
@@ -198,10 +282,17 @@ function escapeHtmlAttr(val: string): string {
     .replace(/>/g, "&gt;");
 }
 
-export function rewriteResponsiveImagesInHtml(html: string, size: ImageDisplaySize = "lg"): string {
+export function rewriteResponsiveImagesInHtml(
+  html: string,
+  size: ImageDisplaySize = "lg",
+  variantsLookup?: MediaVariantsLookup,
+): string {
   if (!html?.includes("<img")) {
     return html;
   }
+
+  const defaultSizes =
+    size === "md" ? "(max-width: 768px) 100vw, 768px" : "(max-width: 768px) 100vw, 820px";
 
   return html.replace(/<img\b([^>]*)>/gi, (fullTag, rawAttrs: string) => {
     if (/\bdata-rin-original-src\s*=/i.test(rawAttrs)) {
@@ -210,11 +301,23 @@ export function rewriteResponsiveImagesInHtml(html: string, size: ImageDisplaySi
 
     const srcMatch = rawAttrs.match(/\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
     const rawSrc = srcMatch?.[1] ?? srcMatch?.[2] ?? srcMatch?.[3] ?? "";
-    if (!rawSrc || !isTransformableBlobUrl(rawSrc)) {
+    const decodedSrc = decodeBasicHtmlEntities(rawSrc);
+    if (!decodedSrc) {
       return fullTag;
     }
 
-    const resolved = resolveImageSource(rawSrc, { size });
+    const matchedVariants = lookupVariantsForUrl(decodedSrc, variantsLookup);
+    const resolved =
+      matchedVariants && matchedVariants.length > 0
+        ? resolveImageSource(decodedSrc, { size, variants: matchedVariants })
+        : isTransformableBlobUrl(decodedSrc)
+          ? resolveImageSource(decodedSrc, { size })
+          : null;
+
+    if (!resolved || (resolved.src === resolved.originalSrc && !resolved.srcset)) {
+      return fullTag;
+    }
+
     const hasSrcset = /\bsrcset\s*=/i.test(rawAttrs);
     const hasSizes = /\bsizes\s*=/i.test(rawAttrs);
     const hasLoading = /\bloading\s*=/i.test(rawAttrs);
@@ -229,7 +332,7 @@ export function rewriteResponsiveImagesInHtml(html: string, size: ImageDisplaySi
     if (resolved.srcset && !hasSrcset) {
       extra.push(`srcset="${escapeHtmlAttr(resolved.srcset)}"`);
       if (!hasSizes) {
-        extra.push('sizes="(max-width: 768px) 100vw, 820px"');
+        extra.push(`sizes="${defaultSizes}"`);
       }
     }
     if (!hasLoading) {

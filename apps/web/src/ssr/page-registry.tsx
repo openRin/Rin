@@ -41,7 +41,8 @@ const PAGE_RENDERERS: { [M in RouteMode]: PageRenderer<M> } = {
       const { siteViewModel: site, model } = route;
       const { entry, stats, comments } = model;
       const { locale, t, modules } = site;
-      const { hasCode, hasImages } = entry.features;
+      const { hasCode } = entry.features;
+      const hasImages = entry.features.hasImages || entry.renderedHtml.includes("<img");
 
       if (modules.analytics) {
         const template = t("entry.viewsLabel", { pv: "__PV__", uv: "__UV__" });
@@ -93,6 +94,9 @@ const PAGE_RENDERERS: { [M in RouteMode]: PageRenderer<M> } = {
       route.theme.pages.TagDetail({ model: route.model, slots, render }),
   },
   moments: {
+    prepare(route) {
+      return route.model.moments.some((m) => m.media.length > 0 || m.renderedHtml.includes("<img"));
+    },
     render: (route, slots, render) =>
       route.theme.pages.Moments({ model: route.model, slots, render }),
   },

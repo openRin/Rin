@@ -109,6 +109,11 @@ describe("@openrin/markdown", () => {
     expect(compiled.renderedHtml).toContain('data-callout="important"');
     expect(compiled.renderedHtml).toContain('data-callout="warning"');
     expect(compiled.renderedHtml).toContain('data-callout="caution"');
+    expect(compiled.renderedHtml).toContain('viewBox="0 0 24 24"');
+    expect(compiled.renderedHtml).toContain('stroke-linecap="round"');
+    expect(compiled.renderedHtml).toContain('stroke-linejoin="round"');
+    expect(compiled.renderedHtml).toMatch(/<path\b[^>]*\/>/);
+    expect(compiled.renderedHtml).not.toMatch(/<path\b[^>]*[^/]><path\b/);
     expect(compiled.renderedHtml).toContain(
       "<blockquote>\n<p>Just a normal quote.</p>\n</blockquote>",
     );

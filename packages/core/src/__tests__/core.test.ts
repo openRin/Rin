@@ -225,4 +225,82 @@ describe("@openrin/core", () => {
 
     expect(sessionArgs.every((arg) => arg === "first-unconstrained")).toBe(true);
   });
+
+  test("fast readers rewrite entry prose, covers, and moment media using media_variants", async () => {
+    const sqlite = new Database(":memory:");
+    for (const file of [
+      "../../../db/migrations/0000_init.sql",
+      "../../../db/migrations/0001_moment_translations.sql",
+      "../../../db/migrations/0002_entry_translation_order.sql",
+      "../../../db/migrations/0005_media_variants.sql",
+    ]) {
+      sqlite.exec(readFileSync(resolve(import.meta.dir, file), "utf8"));
+    }
+
+    const now = "2026-12-16T00:00:00Z";
+    sqlite
+      .prepare("INSERT INTO site_settings (key, value_json, is_public) VALUES (?, ?, 1)")
+      .run(SETTING_KEYS.SITE_INITIALIZED, "true");
+
+    const author = sqlite
+      .prepare(
+        "INSERT INTO users (username, display_name, role, status) VALUES ('alice', 'Alice', 'admin', 'active') RETURNING id",
+      )
+      .get() as { id: number };
+
+    const s3Orig = "https://cdn.example.com/uploads/cover.png";
+    const s3Md = "https://cdn.example.com/_variants/uploads/cover.png/md.webp";
+    const blobOrig = "/blob/uploads/body.png";
+    const blobSm = "/blob/_variants/uploads/body.png/sm.webp";
+
+    const a1 = sqlite
+      .prepare(
+        "INSERT INTO media_assets (uploader_id, key, url, mime_type, size_bytes, storage_backend, created_at) VALUES (?, 'uploads/cover.png', ?, 'image/png', 100000, 's3', ?) RETURNING id",
+      )
+      .get(author.id, s3Orig, now) as { id: number };
+    const a2 = sqlite
+      .prepare(
+        "INSERT INTO media_assets (uploader_id, key, url, mime_type, size_bytes, storage_backend, created_at) VALUES (?, 'uploads/body.png', ?, 'image/png', 80000, 'r2', ?) RETURNING id",
+      )
+      .get(author.id, blobOrig, now) as { id: number };
+
+    sqlite
+      .prepare(
+        "INSERT INTO media_variants (asset_id, preset, width, height, key, url, mime_type, size_bytes, created_at) VALUES (?, 'md', 768, 432, '_variants/uploads/cover.png/md.webp', ?, 'image/webp', 12000, ?), (?, 'sm', 320, 180, '_variants/uploads/body.png/sm.webp', ?, 'image/webp', 5000, ?)",
+      )
+      .run(a1.id, s3Md, now, a2.id, blobSm, now);
+
+    const entry = sqlite
+      .prepare(
+        "INSERT INTO entries (slug, type, status, pinned, listed, cover_image, author_id, published_at) VALUES ('media-post', 'post', 'published', 0, 1, ?, ?, ?) RETURNING id",
+      )
+      .get(s3Orig, author.id, now) as { id: number };
+    sqlite
+      .prepare(
+        "INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, rendered_html, plain_text) VALUES (?, 'zh-CN', '图片测试', '', '', ?, '图片测试')",
+      )
+      .run(entry.id, `<p><img src="${s3Orig}" alt="c"><img src="${blobOrig}" alt="b"></p>`);
+    sqlite
+      .prepare(
+        "INSERT INTO moments (author_id, content_md, rendered_html, media_json) VALUES (?, 'm', ?, ?)",
+      )
+      .run(author.id, `<p><img src="${s3Orig}" alt="m"></p>`, JSON.stringify([s3Orig]));
+
+    const d1 = createCoreD1TestMock(sqlite, () => {});
+    const listBatch = await fetchPublishedEntriesBatchFast(d1);
+    expect(listBatch.mapEntries("zh-CN").items[0]?.coverImage).toBe(s3Md);
+
+    const entryBatch = await fetchEntryPageFast(d1, "media-post", listBatch.site);
+    const built = entryBatch.buildEntry("zh-CN");
+    expect(built?.entry.coverImage).toBe(s3Md);
+    expect(built?.entry.renderedHtml).toContain(`src="${s3Md}"`);
+    expect(built?.entry.renderedHtml).toContain(`data-rin-original-src="${s3Orig}"`);
+    expect(built?.entry.renderedHtml).toContain(`src="${blobSm}"`);
+    expect(built?.entry.renderedHtml).toContain(`data-rin-original-src="${blobOrig}"`);
+
+    const momentsBatch = await fetchMomentsPageFast(d1, { preloadedSite: listBatch.site });
+    const m = momentsBatch.localizeMoments("zh-CN").items[0];
+    expect(m?.renderedHtml).toContain(`src="${s3Md}"`);
+    expect(m?.media).toEqual([s3Md]);
+  });
 });
