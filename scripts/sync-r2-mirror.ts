@@ -200,7 +200,15 @@ export function buildMirrorZoneCacheRule(domains: readonly string[]): MirrorZone
     action: "set_cache_settings",
     action_parameters: {
       cache: true,
-      edge_ttl: { mode: "respect_origin" },
+      edge_ttl: {
+        mode: "respect_origin",
+        status_code_ttl: [
+          {
+            status_code_range: { from: 400, to: 599 },
+            value: 0,
+          },
+        ],
+      },
     },
     enabled: true,
   };

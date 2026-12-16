@@ -251,14 +251,15 @@ export async function ensureMirrorBootstrapIndex(params: {
     const fetchImpl = params.fetchImpl ?? fetch;
     const objectUrl = `${CF_API_BASE}/accounts/${encodeURIComponent(params.accountId)}/r2/buckets/${encodeURIComponent(params.bucketName)}/objects/index.html`;
     try {
-      const headRes = await fetchImpl(objectUrl, {
-        method: "HEAD",
+      const getRes = await fetchImpl(objectUrl, {
+        method: "GET",
         headers: { Authorization: `Bearer ${params.apiToken}` },
       });
-      if (headRes.status === 200) {
+      void getRes.body?.cancel().catch(() => {});
+      if (getRes.status === 200) {
         return false;
       }
-      if (headRes.status !== 404) {
+      if (getRes.status !== 404) {
         return false;
       }
       const putRes = await fetchImpl(objectUrl, {

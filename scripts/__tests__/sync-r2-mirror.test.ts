@@ -70,6 +70,10 @@ describe("sync-r2-mirror helpers", () => {
     expect(cacheRule.action).toBe("set_cache_settings");
     expect(cacheRule.expression).toContain('not starts_with(http.request.uri.path, "/api/")');
     expect(cacheRule.expression).toContain('not starts_with(http.request.uri.path, "/blob/")');
+    expect(cacheRule.action_parameters.edge_ttl).toEqual({
+      mode: "respect_origin",
+      status_code_ttl: [{ status_code_range: { from: 400, to: 599 }, value: 0 }],
+    });
   });
 
   test("ensureMirrorZoneRules preserves unrelated user rules idempotently", async () => {
@@ -297,7 +301,7 @@ describe("sync-r2-mirror helpers", () => {
     // 4. ensureMirrorBootstrapIndex writes redirect on 404 and skips on 200
     let putCalled = false;
     const bootstrap404Fetch = (async (_url: string, init?: RequestInit) => {
-      if (init?.method === "HEAD") return new Response(null, { status: 404 });
+      if (init?.method === "GET") return new Response(null, { status: 404 });
       putCalled = true;
       return new Response("{}", { status: 200 });
     }) as unknown as typeof fetch;
