@@ -173,7 +173,10 @@ export async function mountCommentsIsland(
   const draftKey = `rin-comment-draft-${props.entryId}`;
 
   let currentUser: UserDTO | null = null;
-  let authChecked = false;
+  let authResolved = false;
+  let authCheckPromise: Promise<void> | null = null;
+  let dialogOpen = false;
+  let openSeq = 0;
   let submitting = false;
   let replyTo: { id: number; authorName: string } | null = null;
   let turnstileToken = "";
@@ -406,24 +409,47 @@ export async function mountCommentsIsland(
     ),
   );
 
-  const dialog = createDialog({ title: t("comments.write"), size: "md", body: form });
+  const dialog = createDialog({
+    title: t("comments.write"),
+    size: "md",
+    body: form,
+    onClose: () => {
+      dialogOpen = false;
+    },
+  });
 
-  async function checkSessionOnce() {
-    if (authChecked) return;
-    authChecked = true;
-    try {
-      const res = await fetch("/api/v1/auth/me", { credentials: "include" });
-      if (res.ok) {
-        const data = (await res.json()) as AuthMeResponse;
-        currentUser = data.user;
-        renderIdentity();
+  function checkSessionOnce(): Promise<void> {
+    if (authCheckPromise) return authCheckPromise;
+    authCheckPromise = (async () => {
+      try {
+        const res = await fetch("/api/v1/auth/me", { credentials: "include" });
+        if (res.ok) {
+          const data = (await res.json()) as AuthMeResponse;
+          currentUser = data.user;
+          if (dialogOpen) {
+            renderIdentity();
+          }
+        }
+      } catch {
+        // Guest visitor
+      } finally {
+        authResolved = true;
       }
-    } catch {
-      // Guest visitor
-    }
+    })();
+    return authCheckPromise;
   }
 
-  function openDialog(targetReply: { id: number; authorName: string } | null = null) {
+  void checkSessionOnce();
+
+  async function openDialog(targetReply: { id: number; authorName: string } | null = null) {
+    const seq = ++openSeq;
+    if (!authResolved) {
+      await Promise.race([
+        checkSessionOnce(),
+        new Promise<void>((resolve) => setTimeout(resolve, 800)),
+      ]);
+      if (seq !== openSeq) return;
+    }
     replyTo = targetReply;
     dialog.setTitle(
       targetReply
@@ -431,15 +457,15 @@ export async function mountCommentsIsland(
         : t("comments.write"),
     );
     renderIdentity();
+    dialogOpen = true;
     dialog.open();
-    void checkSessionOnce();
   }
 
   document.addEventListener("click", (event) => {
     const target = event.target as HTMLElement | null;
     if (!target) return;
     if (target.closest("[data-rin-new-comment]")) {
-      openDialog(null);
+      void openDialog(null);
       return;
     }
     const replyTrigger = target.closest<HTMLElement>("[data-rin-comment-reply-id]");
@@ -447,7 +473,7 @@ export async function mountCommentsIsland(
     const rawId = replyTrigger.dataset.rinCommentReplyId;
     const parsedId = rawId ? Number.parseInt(rawId, 10) : Number.NaN;
     if (Number.isFinite(parsedId)) {
-      openDialog({
+      void openDialog({
         id: parsedId,
         authorName: replyTrigger.dataset.rinCommentReplyName ?? "",
       });
