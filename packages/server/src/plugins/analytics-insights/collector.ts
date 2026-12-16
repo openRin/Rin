@@ -136,18 +136,20 @@ export function floorToStep(timestampSec: number, stepSeconds: number): number {
   return Math.floor(timestampSec / stepSeconds) * stepSeconds;
 }
 
-export async function recordAnalyticsEvent(
+export interface AnalyticsEventInput {
+  metric: MetricCode;
+  pagePath: string;
+  ip: string;
+  region: string;
+  nowSec?: number;
+  entryId?: number;
+}
+
+export function prepareAnalyticsEventStatement(
   db: D1Database,
-  input: {
-    metric: MetricCode;
-    pagePath: string;
-    ip: string;
-    region: string;
-    nowSec?: number;
-    entryId?: number;
-  },
+  input: AnalyticsEventInput,
   env?: RinEnv,
-): Promise<void> {
+): D1PreparedStatement {
   const nowSec = input.nowSec ?? Math.floor(Date.now() / 1000);
   const bucketTs = floorToStep(nowSec, TIER_STEP[TIER.FINE_5M]);
   const normalizedPath = normalizePagePath(input.pagePath);
@@ -163,22 +165,44 @@ export async function recordAnalyticsEvent(
   });
 
   const sql =
-    "INSERT INTO analytics_buckets (tier, dimension, bucket_ts, metric, dim_key, count) VALUES (?, ?, ?, ?, ?, 1) " +
+    "INSERT INTO analytics_buckets (tier, dimension, bucket_ts, metric, dim_key, count) VALUES " +
+    "(?, ?, ?, ?, ?, 1), (?, ?, ?, ?, ?, 1), (?, ?, ?, ?, ?, 1), (?, ?, ?, ?, ?, 1) " +
     "ON CONFLICT(tier, dimension, bucket_ts, metric, dim_key) DO UPDATE SET count = analytics_buckets.count + 1";
 
-  const entries: Array<[number, string]> = [
-    [DIMENSION.TOTAL, "all"],
-    [DIMENSION.PAGE, normalizedPath],
-    [DIMENSION.REGION, normalizedRegion],
-    [DIMENSION.IP, normalizedIp],
-  ];
-
-  try {
-    await db.batch(
-      entries.map(([dimension, dimKey]) =>
-        db.prepare(sql).bind(TIER.FINE_5M, dimension, bucketTs, input.metric, dimKey),
-      ),
+  return db
+    .prepare(sql)
+    .bind(
+      TIER.FINE_5M,
+      DIMENSION.TOTAL,
+      bucketTs,
+      input.metric,
+      "all",
+      TIER.FINE_5M,
+      DIMENSION.PAGE,
+      bucketTs,
+      input.metric,
+      normalizedPath,
+      TIER.FINE_5M,
+      DIMENSION.REGION,
+      bucketTs,
+      input.metric,
+      normalizedRegion,
+      TIER.FINE_5M,
+      DIMENSION.IP,
+      bucketTs,
+      input.metric,
+      normalizedIp,
     );
+}
+
+export async function recordAnalyticsEvent(
+  db: D1Database,
+  input: AnalyticsEventInput,
+  env?: RinEnv,
+): Promise<void> {
+  const stmt = prepareAnalyticsEventStatement(db, input, env);
+  try {
+    await stmt.run();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (message.includes("no such table: analytics_buckets")) {

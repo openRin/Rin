@@ -1,10 +1,10 @@
 import type { MediaAssetDTO } from "@openrin/contracts";
 import { readSetting, SETTING_KEYS } from "@openrin/core";
-import { insertRow, type TableRow } from "@openrin/db";
+import { insertRow, prepInsert, type TableRow } from "@openrin/db";
 import type { ServerEnv } from "./env.ts";
 import { AppError } from "./errors.ts";
 import type { RouterContext } from "./router.ts";
-import type { StoredStorageConfig } from "./settings-store.ts";
+import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "./settings-store.ts";
 import { encodeStorageKey, joinStorageKey, resolveR2Bucket, signAndFetchS3 } from "./storage.ts";
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
@@ -32,11 +32,29 @@ export function toMediaDto(row: TableRow<"media_assets">): MediaAssetDTO {
   };
 }
 
+export interface StoreUploadedImageOptions {
+  preloadedS3Cfg?: StoredStorageConfig;
+  deferDbInsert?: boolean;
+}
+
 export async function storeUploadedImage(
   c: RouterContext<ServerEnv>,
   file: File,
   uploaderId: number | null,
-): Promise<MediaAssetDTO> {
+  options?: StoreUploadedImageOptions & { deferDbInsert?: false },
+): Promise<MediaAssetDTO>;
+export async function storeUploadedImage(
+  c: RouterContext<ServerEnv>,
+  file: File,
+  uploaderId: number | null,
+  options: StoreUploadedImageOptions & { deferDbInsert: true },
+): Promise<{ asset: MediaAssetDTO; insertStmt: D1PreparedStatement }>;
+export async function storeUploadedImage(
+  c: RouterContext<ServerEnv>,
+  file: File,
+  uploaderId: number | null,
+  options?: StoreUploadedImageOptions,
+): Promise<MediaAssetDTO | { asset: MediaAssetDTO; insertStmt: D1PreparedStatement }> {
   if (file.size <= 0 || file.size > MAX_UPLOAD_BYTES) {
     throw new AppError("VALIDATION_ERROR", 400, "media.fileSizeRange");
   }
@@ -49,16 +67,13 @@ export async function storeUploadedImage(
   const now = new Date();
   const yyyy = now.getUTCFullYear();
   const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
-  const s3Cfg = await readSetting<StoredStorageConfig>(c.get("db"), SETTING_KEYS.STORAGE_S3, {
-    s3Endpoint: "",
-    s3Bucket: "",
-    s3Region: "auto",
-    s3AccessHost: "",
-    s3AccessKeyId: "",
-    s3ForcePathStyle: false,
-    s3Folder: "",
-    s3SecretAccessKey: "",
-  });
+  const s3Cfg =
+    options?.preloadedS3Cfg ??
+    (await readSetting<StoredStorageConfig>(
+      c.get("db"),
+      SETTING_KEYS.STORAGE_S3,
+      DEFAULT_STORAGE_S3,
+    ));
   const key = joinStorageKey(
     s3Cfg.s3Folder ?? "",
     `uploads/${yyyy}/${mm}/${crypto.randomUUID()}.${ext}`,
@@ -87,15 +102,36 @@ export async function storeUploadedImage(
     backend = "s3";
   }
 
-  const inserted = await insertRow(c.get("db"), "media_assets", {
+  const createdAt = new Date().toISOString();
+  const rowData = {
     key,
     url,
     mime_type: file.type,
     size_bytes: file.size,
     storage_backend: backend,
     uploader_id: uploaderId,
-    created_at: new Date().toISOString(),
-  });
+    created_at: createdAt,
+  };
 
+  if (options?.deferDbInsert) {
+    return {
+      asset: {
+        id: 0,
+        key,
+        url,
+        mimeType: file.type,
+        sizeBytes: file.size,
+        storageBackend: backend,
+        uploaderId,
+        createdAt,
+        referenceCount: 0,
+        references: [],
+        categories: [],
+      },
+      insertStmt: prepInsert(c.get("db"), "media_assets", rowData),
+    };
+  }
+
+  const inserted = await insertRow(c.get("db"), "media_assets", rowData);
   return toMediaDto(inserted);
 }

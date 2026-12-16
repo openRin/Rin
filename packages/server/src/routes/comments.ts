@@ -8,14 +8,12 @@ import {
   ModerateCommentSchema,
 } from "@openrin/contracts";
 import {
-  bumpCacheEpoch,
   dispatchWebhook,
   parseCacheEpochFromBatchResult,
   prepareCacheEpochBumpStatement,
-  readSetting,
   SETTING_KEYS,
 } from "@openrin/core";
-import { findOne, insertRow, queryAll, sql, type TableRow } from "@openrin/db";
+import { prepInsert, queryAll, sql, type TableRow } from "@openrin/db";
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
 import { requirePermission } from "../middleware/auth.ts";
@@ -28,8 +26,8 @@ import {
 import { METRIC } from "../plugins/analytics-insights/constants.ts";
 import { Router } from "../router.ts";
 import { enqueueOrRunTask } from "../runtime.ts";
-import { verifyTurnstileIfEnabled } from "../turnstile.ts";
-import { parseIdParam } from "../utils.ts";
+import { type StoredTurnstilePublic, verifyTurnstileWithConfig } from "../turnstile.ts";
+import { parseIdParam, safeJsonParse } from "../utils.ts";
 import type { StoredCommentsConfig, StoredWebhookConfig } from "./admin-settings.ts";
 
 function sanitizeUrl(raw: string): string | null {
@@ -90,58 +88,108 @@ export function createPublicCommentsRoutes() {
       const db = c.get("db");
       const input = c.req.valid<InferOutput<typeof CreateCommentSchema>>("json");
       const user = c.get("user");
-
-      await verifyTurnstileIfEnabled(
-        db,
-        input.turnstileToken,
-        c.req.header("CF-Connecting-IP") ?? undefined,
-        user?.role === "admin",
-      );
-
-      const entry = await findOne(db, "entries", { id: input.entryId });
-      if (entry?.status !== "published") {
-        throw new AppError("NOT_FOUND", 404, "entries.publishedNotFound");
-      }
-
-      if (input.parentId !== null && input.parentId !== undefined) {
-        const parent = await findOne(db, "comments", {
-          id: input.parentId,
-          entry_id: input.entryId,
-        });
-        if (!parent) {
-          throw new AppError("BAD_REQUEST", 400, "comments.invalidParent");
-        }
-      }
+      const isAdmin = user?.role === "admin";
+      const hasParent = input.parentId !== null && input.parentId !== undefined;
 
       if (!user && !input.guestName.trim()) {
         throw new AppError("VALIDATION_ERROR", 400, "comments.guestNameRequired");
       }
 
-      const commentsCfg = await readSetting<StoredCommentsConfig>(
-        db,
-        SETTING_KEYS.COMMENTS_CONFIG,
-        {
-          requireApproval: false,
-        },
+      const preStmts: D1PreparedStatement[] = [
+        db
+          .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?, ?, ?, ?)")
+          .bind(
+            SETTING_KEYS.TURNSTILE_PUBLIC,
+            SETTING_KEYS.TURNSTILE_SECRET,
+            SETTING_KEYS.COMMENTS_CONFIG,
+            SETTING_KEYS.WEBHOOK_CONFIG,
+            SETTING_KEYS.MODULES_STATES,
+          ),
+        db
+          .prepare("SELECT id, slug, type, status FROM entries WHERE id = ? LIMIT 1")
+          .bind(input.entryId),
+      ];
+      if (hasParent) {
+        preStmts.push(
+          db
+            .prepare("SELECT id FROM comments WHERE id = ? AND entry_id = ? LIMIT 1")
+            .bind(input.parentId, input.entryId),
+        );
+      }
+
+      const preResults = await db.batch(preStmts);
+      const settingsRows = (preResults[0]?.results ?? []) as Array<{
+        key: string;
+        value_json: string;
+      }>;
+      const settingsMap = new Map(settingsRows.map((r) => [r.key, r.value_json]));
+
+      if (!isAdmin) {
+        const turnstilePub = safeJsonParse<StoredTurnstilePublic>(
+          settingsMap.get(SETTING_KEYS.TURNSTILE_PUBLIC),
+          { enabled: false, siteKey: "" },
+        );
+        const turnstileSecret = safeJsonParse<string>(
+          settingsMap.get(SETTING_KEYS.TURNSTILE_SECRET),
+          "",
+        );
+        await verifyTurnstileWithConfig(
+          turnstilePub,
+          turnstileSecret,
+          input.turnstileToken,
+          c.req.header("CF-Connecting-IP") ?? undefined,
+        );
+      }
+
+      const entry = (preResults[1]?.results?.[0] ?? null) as {
+        id: number;
+        slug: string;
+        type: string;
+        status: string;
+      } | null;
+      if (entry?.status !== "published") {
+        throw new AppError("NOT_FOUND", 404, "entries.publishedNotFound");
+      }
+
+      if (hasParent && !preResults[2]?.results?.[0]) {
+        throw new AppError("BAD_REQUEST", 400, "comments.invalidParent");
+      }
+
+      const commentsCfg = safeJsonParse<StoredCommentsConfig>(
+        settingsMap.get(SETTING_KEYS.COMMENTS_CONFIG),
+        { requireApproval: false },
       );
 
       const status: CommentStatus =
-        commentsCfg.requireApproval && user?.role !== "admin" ? "pending" : "approved";
+        commentsCfg.requireApproval && !isAdmin ? "pending" : "approved";
       const safeWebsite = sanitizeUrl(input.guestWebsite) ?? "";
       const nowIso = new Date().toISOString();
 
-      const row = await insertRow(db, "comments", {
-        entry_id: input.entryId,
-        user_id: user ? user.id : null,
-        parent_id: input.parentId ?? null,
-        guest_name: user ? user.displayName : input.guestName.trim(),
-        guest_email: user ? (user.email ?? "") : input.guestEmail.trim(),
-        guest_website: safeWebsite,
-        content: input.content.trim(),
-        status,
-        created_at: nowIso,
-        updated_at: nowIso,
-      });
+      const writeStmts: D1PreparedStatement[] = [
+        prepInsert(
+          db,
+          "comments",
+          {
+            entry_id: input.entryId,
+            user_id: user ? user.id : null,
+            parent_id: input.parentId ?? null,
+            guest_name: user ? user.displayName : input.guestName.trim(),
+            guest_email: user ? (user.email ?? "") : input.guestEmail.trim(),
+            guest_website: safeWebsite,
+            content: input.content.trim(),
+            status,
+            created_at: nowIso,
+            updated_at: nowIso,
+          },
+          { returning: true },
+        ),
+      ];
+      if (status === "approved") {
+        writeStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
+      }
+
+      const writeResults = await db.batch(writeStmts);
+      const row = writeResults[0]?.results?.[0] as TableRow<"comments">;
 
       const dto: CommentDTO = {
         id: row.id,
@@ -156,10 +204,10 @@ export function createPublicCommentsRoutes() {
         createdAt: row.created_at,
       };
 
-      const webhookCfg = await readSetting<StoredWebhookConfig>(db, SETTING_KEYS.WEBHOOK_CONFIG, {
-        url: "",
-        secret: "",
-      });
+      const webhookCfg = safeJsonParse<StoredWebhookConfig>(
+        settingsMap.get(SETTING_KEYS.WEBHOOK_CONFIG),
+        { url: "", secret: "" },
+      );
       if (webhookCfg.url) {
         await enqueueOrRunTask(
           c.env,
@@ -181,13 +229,8 @@ export function createPublicCommentsRoutes() {
         );
       }
 
-      if (status === "approved") {
-        await bumpCacheEpoch(db);
-      }
-
-      const modStates = await readSetting<Record<string, boolean>>(
-        db,
-        SETTING_KEYS.MODULES_STATES,
+      const modStates = safeJsonParse<Record<string, boolean>>(
+        settingsMap.get(SETTING_KEYS.MODULES_STATES),
         {},
       );
       if (modStates["analytics-insights"] !== false) {

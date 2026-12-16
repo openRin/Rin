@@ -9,6 +9,18 @@ let featureStatesCache = new WeakMap<
   { states: Record<string, boolean>; expiresAt: number }
 >();
 
+export function getCachedFeatureStates(d1: D1Database): Record<string, boolean> | null {
+  const cached = featureStatesCache.get(d1);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.states;
+  }
+  return null;
+}
+
+export function setCachedFeatureStates(d1: D1Database, states: Record<string, boolean>): void {
+  featureStatesCache.set(d1, { states, expiresAt: Date.now() + FEATURE_CACHE_TTL_MS });
+}
+
 export function invalidateFeatureStatesCache(d1?: D1Database): void {
   if (d1) {
     featureStatesCache.delete(d1);

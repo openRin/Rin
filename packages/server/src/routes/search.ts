@@ -1,5 +1,4 @@
 import type { SearchHitDTO, SearchResponseDTO, SupportedLocale } from "@openrin/contracts";
-import { fetchSiteContextFast } from "@openrin/core";
 import { normalizeLocaleTag } from "@openrin/i18n";
 import type { ServerEnv } from "../env.ts";
 import { requireFeature } from "../middleware/feature.ts";
@@ -53,18 +52,42 @@ export function createSearchRoutes() {
       return c.json(empty);
     }
 
-    const site = await fetchSiteContextFast(c.get("rawDb"));
-    const locale = normalizeLocaleTag(c.req.query("locale")) ?? site.i18n.defaultLocale;
+    const rawDb = c.get("rawDb");
+    const explicitLocale = normalizeLocaleTag(c.req.query("locale"));
+    const localeExpr = explicitLocale
+      ? "?"
+      : "COALESCE(json_extract((SELECT value_json FROM site_settings WHERE key = 'i18n.config' LIMIT 1), '$.defaultLocale'), 'zh-CN')";
+    const localeBind: unknown[] = explicitLocale ? [explicitLocale] : [];
+
     const ftsQuery = sanitizeFtsQuery(rawQuery);
+    const likePattern = `%${rawQuery.replace(/[%_\\]/g, "\\$&")}%`;
+    const likeStmt = rawDb
+      .prepare(
+        `SELECT
+           e.id AS entry_id,
+           e.slug AS slug,
+           e.type AS type,
+           tr.locale AS locale,
+           tr.title AS title,
+           tr.summary AS summary,
+           tr.plain_text AS plain_text,
+           e.published_at AS published_at
+         FROM entry_translations tr
+         INNER JOIN entries e ON e.id = tr.entry_id
+         WHERE e.status = 'published'
+           AND e.listed = 1
+           AND (tr.title LIKE ? ESCAPE '\\' OR tr.summary LIKE ? ESCAPE '\\' OR tr.plain_text LIKE ? ESCAPE '\\')
+         ORDER BY (CASE WHEN tr.locale = ${localeExpr} THEN 0 ELSE 1 END), e.published_at DESC
+         LIMIT 30`,
+      )
+      .bind(likePattern, likePattern, likePattern, ...localeBind);
 
     let rows: SearchSqlRow[] = [];
 
     if (ftsQuery) {
-      try {
-        const res = await c
-          .get("rawDb")
-          .prepare(
-            `SELECT
+      const ftsStmt = rawDb
+        .prepare(
+          `SELECT
              e.id AS entry_id,
              e.slug AS slug,
              e.type AS type,
@@ -80,43 +103,21 @@ export function createSearchRoutes() {
            WHERE entries_fts MATCH ?
              AND e.status = 'published'
              AND e.listed = 1
-           ORDER BY (CASE WHEN tr.locale = ? THEN 0 ELSE 1 END), bm25(entries_fts)
+           ORDER BY (CASE WHEN tr.locale = ${localeExpr} THEN 0 ELSE 1 END), bm25(entries_fts)
            LIMIT 30`,
-          )
-          .bind(ftsQuery, locale)
-          .all<SearchSqlRow>();
-        rows = res.results ?? [];
-      } catch {
-        rows = [];
-      }
-    }
-
-    // Fallback LIKE query for single-character CJK or punctuation-heavy terms
-    if (rows.length === 0) {
-      const likePattern = `%${rawQuery.replace(/[%_\\]/g, "\\$&")}%`;
-      const res = await c
-        .get("rawDb")
-        .prepare(
-          `SELECT
-           e.id AS entry_id,
-           e.slug AS slug,
-           e.type AS type,
-           tr.locale AS locale,
-           tr.title AS title,
-           tr.summary AS summary,
-           tr.plain_text AS plain_text,
-           e.published_at AS published_at
-         FROM entry_translations tr
-         INNER JOIN entries e ON e.id = tr.entry_id
-         WHERE e.status = 'published'
-           AND e.listed = 1
-           AND (tr.title LIKE ? ESCAPE '\\' OR tr.summary LIKE ? ESCAPE '\\' OR tr.plain_text LIKE ? ESCAPE '\\')
-         ORDER BY (CASE WHEN tr.locale = ? THEN 0 ELSE 1 END), e.published_at DESC
-         LIMIT 30`,
         )
-        .bind(likePattern, likePattern, likePattern, locale)
-        .all<SearchSqlRow>();
-      rows = res.results ?? [];
+        .bind(ftsQuery, ...localeBind);
+      try {
+        const [ftsRes, likeRes] = await rawDb.batch<SearchSqlRow>([ftsStmt, likeStmt]);
+        const ftsRows = ftsRes?.results ?? [];
+        rows = ftsRows.length > 0 ? ftsRows : (likeRes?.results ?? []);
+      } catch {
+        const likeRes = await likeStmt.all<SearchSqlRow>();
+        rows = likeRes.results ?? [];
+      }
+    } else {
+      const likeRes = await likeStmt.all<SearchSqlRow>();
+      rows = likeRes.results ?? [];
     }
 
     // Deduplicate by entryId preserving preferred locale order

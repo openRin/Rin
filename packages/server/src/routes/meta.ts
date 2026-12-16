@@ -1,9 +1,5 @@
-import {
-  fetchPublishedEntriesBatchFast,
-  getReadSession,
-  readSetting,
-  SETTING_KEYS,
-} from "@openrin/core";
+import type { I18nSettings, SupportedLocale } from "@openrin/contracts";
+import { DEFAULT_I18N_SETTINGS, getReadSession, SETTING_KEYS } from "@openrin/core";
 import { buildLocalizedPath } from "@openrin/i18n";
 import type { ServerEnv } from "../env.ts";
 import { maybeTransformImageResponse } from "../image-transform.ts";
@@ -11,8 +7,94 @@ import { Router } from "../router.ts";
 import type { StoredStorageConfig } from "../settings-store.ts";
 import { buildSafeBlobHeaders, fetchS3Object, resolveR2Bucket } from "../storage.ts";
 import { serverTimingMiddleware } from "../timing.ts";
-import { escapeXml } from "../utils.ts";
+import { escapeXml, safeJsonParse } from "../utils.ts";
 import { registerFeedRoutes } from "./feeds.ts";
+
+const META_SETTING_TTL_MS = 30_000;
+let metaSettingsCache = new WeakMap<
+  D1Database,
+  {
+    favicon?: { value: string; expiresAt: number };
+    s3?: { value: StoredStorageConfig | null; expiresAt: number };
+  }
+>();
+
+export function invalidateMetaSettingCaches(d1?: D1Database): void {
+  if (d1) {
+    metaSettingsCache.delete(d1);
+    return;
+  }
+  metaSettingsCache = new WeakMap();
+}
+
+async function readCachedS3Config(d1: D1Database): Promise<StoredStorageConfig | null> {
+  const now = Date.now();
+  const entry = metaSettingsCache.get(d1);
+  if (entry?.s3 && entry.s3.expiresAt > now) {
+    return entry.s3.value;
+  }
+  try {
+    const row = await getReadSession(d1)
+      .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+      .bind(SETTING_KEYS.STORAGE_S3)
+      .first<{ value_json?: string }>();
+    const value = row?.value_json
+      ? safeJsonParse<StoredStorageConfig | null>(row.value_json, null)
+      : null;
+    metaSettingsCache.set(d1, { ...entry, s3: { value, expiresAt: now + META_SETTING_TTL_MS } });
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+async function readCachedFaviconAndOptionalS3(
+  d1: D1Database,
+  needS3: boolean,
+): Promise<{ favicon: string; s3?: StoredStorageConfig | null }> {
+  const now = Date.now();
+  const entry = metaSettingsCache.get(d1);
+  const favFresh = entry?.favicon && entry.favicon.expiresAt > now;
+  const s3Fresh = !needS3 || (entry?.s3 && entry.s3.expiresAt > now);
+  if (favFresh && s3Fresh) {
+    return { favicon: entry!.favicon!.value, s3: entry?.s3?.value };
+  }
+
+  try {
+    const keys = needS3
+      ? [SETTING_KEYS.SITE_FAVICON, SETTING_KEYS.STORAGE_S3]
+      : [SETTING_KEYS.SITE_FAVICON];
+    const res = await getReadSession(d1)
+      .prepare(
+        `SELECT key, value_json FROM site_settings WHERE key IN (${keys.map(() => "?").join(", ")})`,
+      )
+      .bind(...keys)
+      .all<{ key: string; value_json: string }>();
+    const map = new Map((res.results ?? []).map((r) => [r.key, r.value_json]));
+    const rawFav = map.get(SETTING_KEYS.SITE_FAVICON);
+    const parsedFav = rawFav ? safeJsonParse<unknown>(rawFav, "") : "";
+    const favicon = typeof parsedFav === "string" ? parsedFav.trim() : "";
+
+    const nextEntry = {
+      ...entry,
+      favicon: { value: favicon, expiresAt: now + META_SETTING_TTL_MS },
+      ...(needS3
+        ? {
+            s3: {
+              value: map.get(SETTING_KEYS.STORAGE_S3)
+                ? safeJsonParse<StoredStorageConfig | null>(map.get(SETTING_KEYS.STORAGE_S3), null)
+                : null,
+              expiresAt: now + META_SETTING_TTL_MS,
+            },
+          }
+        : {}),
+    };
+    metaSettingsCache.set(d1, nextEntry);
+    return { favicon, s3: nextEntry.s3?.value };
+  } catch {
+    return { favicon: "", s3: null };
+  }
+}
 
 function decodeBlobKey(rawPath: string): string | null {
   const raw = rawPath.replace(/^\/blob\//, "");
@@ -44,6 +126,7 @@ export function createPublicMetaApp() {
     method: "GET" | "HEAD",
     env: ServerEnv["Bindings"],
     cacheControl?: string,
+    preloadedS3?: StoredStorageConfig | null,
   ): Promise<Response | null> {
     const applyHeaders = (sourceHeaders: Headers) => {
       const headers = buildSafeBlobHeaders(sourceHeaders);
@@ -77,11 +160,7 @@ export function createPublicMetaApp() {
       return new Response(obj.body, { status: 200, headers: applyHeaders(sourceHeaders) });
     }
 
-    const s3Cfg = await readSetting<StoredStorageConfig | null>(
-      getReadSession(env.DB) as unknown as D1Database,
-      SETTING_KEYS.STORAGE_S3,
-      null,
-    );
+    const s3Cfg = preloadedS3 !== undefined ? preloadedS3 : await readCachedS3Config(env.DB);
     if (!s3Cfg?.s3Endpoint || !s3Cfg.s3Bucket || !s3Cfg.s3AccessKeyId || !s3Cfg.s3SecretAccessKey) {
       return null;
     }
@@ -103,27 +182,13 @@ export function createPublicMetaApp() {
     text: (t: string, s: 400 | 404 | 500) => Response;
   }): Promise<Response> {
     const method = c.req.method === "HEAD" ? "HEAD" : "GET";
-    let siteFavicon = "";
-    try {
-      const session = getReadSession(c.env.DB);
-      const row = await session
-        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
-        .bind(SETTING_KEYS.SITE_FAVICON)
-        .first<{ value_json?: string }>();
-      if (row?.value_json) {
-        const parsed = JSON.parse(row.value_json);
-        if (typeof parsed === "string") {
-          siteFavicon = parsed.trim();
-        }
-      }
-    } catch {
-      siteFavicon = "";
-    }
+    const needS3 = !resolveR2Bucket(c.env);
+    const { favicon: siteFavicon, s3 } = await readCachedFaviconAndOptionalS3(c.env.DB, needS3);
 
     if (siteFavicon.startsWith("/blob/")) {
       const key = decodeBlobKey(siteFavicon);
       if (key) {
-        const blobRes = await serveBlobKey(key, method, c.env, FAVICON_CACHE_CONTROL);
+        const blobRes = await serveBlobKey(key, method, c.env, FAVICON_CACHE_CONTROL, s3);
         if (blobRes) return blobRes;
       }
     } else if (/^https?:\/\//i.test(siteFavicon)) {
@@ -183,13 +248,26 @@ export function createPublicMetaApp() {
 
   app.get("/sitemap.xml", async (c) => {
     const origin = new URL(c.req.url).origin;
-    const rawDb = c.get("rawDb");
-    const [postsBatch, pagesBatch] = await Promise.all([
-      fetchPublishedEntriesBatchFast(rawDb, { type: "post" }),
-      fetchPublishedEntriesBatchFast(rawDb, { type: "page" }),
+    const session = getReadSession(c.env.DB);
+    const [i18nRes, entriesRes] = await session.batch([
+      session
+        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+        .bind(SETTING_KEYS.I18N_CONFIG),
+      session.prepare(
+        "SELECT e.id, e.slug, e.type, e.updated_at, t.locale " +
+          "FROM entries e INNER JOIN entry_translations t ON t.entry_id = e.id " +
+          "WHERE e.type IN ('post', 'page') AND e.status = 'published' AND e.listed = 1 " +
+          "ORDER BY e.type ASC, e.pinned DESC, e.published_at DESC, e.id DESC, t.sort_order ASC, t.id ASC",
+      ),
     ]);
-    const site = postsBatch.site;
-    const defaultLocale = site.i18n.defaultLocale;
+
+    const rawI18n = (i18nRes?.results?.[0] as { value_json?: string } | undefined)?.value_json;
+    const i18n = safeJsonParse<I18nSettings>(rawI18n, DEFAULT_I18N_SETTINGS);
+    const defaultLocale = i18n.defaultLocale || DEFAULT_I18N_SETTINGS.defaultLocale;
+    const enabledLocales =
+      Array.isArray(i18n.enabledLocales) && i18n.enabledLocales.length > 0
+        ? i18n.enabledLocales
+        : DEFAULT_I18N_SETTINGS.enabledLocales;
 
     interface SitemapUrlNode {
       loc: string;
@@ -198,24 +276,56 @@ export function createPublicMetaApp() {
     }
 
     const urlNodes: SitemapUrlNode[] = [];
-    const homeAlternates = site.i18n.enabledLocales.map((loc) => ({
+    const homeAlternates = enabledLocales.map((loc) => ({
       hreflang: loc,
       href: `${origin}${buildLocalizedPath("/", loc, defaultLocale)}`,
     }));
-
     for (const alt of homeAlternates) {
       urlNodes.push({ loc: alt.href, alternates: homeAlternates });
     }
 
-    const postsRes = postsBatch.mapEntries(defaultLocale);
-    const pagesRes = pagesBatch.mapEntries(defaultLocale);
+    const entryMap = new Map<
+      number,
+      { slug: string; type: string; updatedAt: string; locales: SupportedLocale[] }
+    >();
+    const rows = (entriesRes?.results ?? []) as Array<{
+      id: number;
+      slug: string;
+      type: string;
+      updated_at: string;
+      locale: string;
+    }>;
+    for (const row of rows) {
+      let item = entryMap.get(row.id);
+      if (!item) {
+        item = {
+          slug: row.slug,
+          type: row.type,
+          updatedAt: row.updated_at,
+          locales: [],
+        };
+        entryMap.set(row.id, item);
+      }
+      const loc = row.locale as SupportedLocale;
+      if (enabledLocales.includes(loc) && !item.locales.includes(loc)) {
+        item.locales.push(loc);
+      }
+    }
 
     const seenLocs = new Set(urlNodes.map((n) => n.loc));
-    for (const entry of [...postsRes.items.slice(0, 500), ...pagesRes.items.slice(0, 200)]) {
+    let postCount = 0;
+    let pageCount = 0;
+    for (const entry of entryMap.values()) {
+      if (entry.type === "post") {
+        if (postCount >= 500) continue;
+        postCount += 1;
+      } else {
+        if (pageCount >= 200) continue;
+        pageCount += 1;
+      }
+
       const basePath = entry.type === "page" ? `/${entry.slug}` : `/post/${entry.slug}`;
-      const locales = entry.availableLocales.filter((loc) =>
-        site.i18n.enabledLocales.includes(loc),
-      );
+      const locales = entry.locales;
       const alternates = locales.map((loc) => ({
         hreflang: loc,
         href: `${origin}${buildLocalizedPath(basePath, loc, defaultLocale)}`,

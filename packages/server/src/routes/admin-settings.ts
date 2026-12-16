@@ -46,6 +46,7 @@ import {
 } from "../settings-store.ts";
 import type { StoredTurnstilePublic } from "../turnstile.ts";
 import { safeJsonParse } from "../utils.ts";
+import { invalidateMetaSettingCaches } from "./meta.ts";
 import type { StoredGitHubOAuthConfig } from "./oauth.ts";
 
 export type {
@@ -409,6 +410,9 @@ export function createAdminSettingsRoutes(
 
       if (input.corsOrigins !== undefined) {
         invalidateCorsOriginsCache();
+      }
+      if (input.siteFavicon !== undefined || input.storage !== undefined) {
+        invalidateMetaSettingCaches(c.env.DB);
       }
 
       return c.json({ ok: true, cacheEpoch });

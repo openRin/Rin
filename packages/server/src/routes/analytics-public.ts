@@ -6,6 +6,7 @@ import { rateLimit } from "../middleware/rate-limit.ts";
 import {
   isInsightsEnabledFromSettingsJson,
   normalizeRegionKey,
+  prepareAnalyticsEventStatement,
   recordAnalyticsEvent,
 } from "../plugins/analytics-insights/collector.ts";
 import { maybeRunOpportunisticCompaction } from "../plugins/analytics-insights/compactor.ts";
@@ -48,6 +49,50 @@ function assertAnalyticsEnabled(rawJson: string | undefined): void {
   } catch (err) {
     if (err instanceof AppError) throw err;
   }
+}
+
+async function runEntryVisitWrite(
+  db: D1Database,
+  entryId: number,
+  nextPv: number,
+  nextHll: string,
+  nowIso: string,
+  insightsEnabled: boolean,
+  insightInput: { pagePath: string; ip: string; region: string },
+  env: ServerEnv["Bindings"],
+): Promise<void> {
+  const entryStatsStmt = db
+    .prepare(
+      "INSERT INTO entry_stats (entry_id, pv, hll_data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(entry_id) DO UPDATE SET pv = entry_stats.pv + 1, hll_data = excluded.hll_data, updated_at = excluded.updated_at",
+    )
+    .bind(entryId, nextPv, nextHll, nowIso);
+
+  if (!insightsEnabled) {
+    await entryStatsStmt.run();
+    return;
+  }
+
+  const bucketStmt = prepareAnalyticsEventStatement(
+    db,
+    {
+      metric: METRIC.VISIT,
+      pagePath: insightInput.pagePath,
+      ip: insightInput.ip,
+      region: insightInput.region,
+      entryId,
+    },
+    env,
+  );
+  try {
+    await db.batch([bucketStmt, entryStatsStmt]);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!message.includes("no such table: analytics_buckets")) {
+      throw error;
+    }
+    await entryStatsStmt.run();
+  }
+  await maybeRunOpportunisticCompaction(db);
 }
 
 function tryWaitUntil(c: RouterContext<ServerEnv>, promise: Promise<unknown>): boolean {
@@ -149,6 +194,8 @@ export function createPublicAnalyticsRoutes() {
       const rawModulesJson = (modRes?.results[0] as SettingRow | undefined)?.value_json;
       assertAnalyticsEnabled(rawModulesJson);
       const row = entryRes?.results[0] as VisitReadRow | undefined;
+      const insightsEnabled = isInsightsEnabledFromSettingsJson(rawModulesJson);
+
       if (row?.status !== "published") {
         throw new AppError("NOT_FOUND", 404, "entries.publishedNotFound");
       }
@@ -167,28 +214,16 @@ export function createPublicAnalyticsRoutes() {
       const nowIso = new Date().toISOString();
       const pagePath = path || (row.type === "page" ? `/${row.slug}` : `/post/${row.slug}`);
 
-      const writePromise = (async () => {
-        await db
-          .prepare(
-            "INSERT INTO entry_stats (entry_id, pv, hll_data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(entry_id) DO UPDATE SET pv = entry_stats.pv + 1, hll_data = excluded.hll_data, updated_at = excluded.updated_at",
-          )
-          .bind(entryId, nextPv, nextHll, nowIso)
-          .run();
-        if (isInsightsEnabledFromSettingsJson(rawModulesJson)) {
-          await recordAnalyticsEvent(
-            db,
-            {
-              metric: METRIC.VISIT,
-              pagePath,
-              ip,
-              region,
-              entryId,
-            },
-            c.env,
-          );
-          await maybeRunOpportunisticCompaction(db);
-        }
-      })();
+      const writePromise = runEntryVisitWrite(
+        db,
+        entryId,
+        nextPv,
+        nextHll,
+        nowIso,
+        insightsEnabled,
+        { pagePath, ip, region },
+        c.env,
+      );
 
       if (tryWaitUntil(c, writePromise)) {
         timing.record("d1_write_bg", 0, "waitUntil");

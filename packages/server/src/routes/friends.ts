@@ -8,13 +8,13 @@ import {
   v,
 } from "@openrin/contracts";
 import {
-  bumpCacheEpoch,
   dispatchWebhook,
   fetchFriendsPageFast,
-  readSetting,
+  parseCacheEpochFromBatchResult,
+  prepareCacheEpochBumpStatement,
   SETTING_KEYS,
 } from "@openrin/core";
-import { deleteRow, findMany, findOne, insertRow, type TableRow, updateRow } from "@openrin/db";
+import { findMany, prepDelete, prepInsert, prepUpdate, type TableRow } from "@openrin/db";
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson, validationErrorResponse } from "../errors.ts";
 import { checkAllFriendsHealth } from "../friends-health.ts";
@@ -24,9 +24,14 @@ import { requireFeature } from "../middleware/feature.ts";
 import { rateLimit } from "../middleware/rate-limit.ts";
 import { Router } from "../router.ts";
 import { enqueueOrRunTask } from "../runtime.ts";
-import type { StoredFriendsConfig, StoredWebhookConfig } from "../settings-store.ts";
-import { verifyTurnstileIfEnabled } from "../turnstile.ts";
-import { parseIdParam } from "../utils.ts";
+import {
+  DEFAULT_STORAGE_S3,
+  type StoredFriendsConfig,
+  type StoredStorageConfig,
+  type StoredWebhookConfig,
+} from "../settings-store.ts";
+import { type StoredTurnstilePublic, verifyTurnstileWithConfig } from "../turnstile.ts";
+import { parseIdParam, safeJsonParse } from "../utils.ts";
 
 function toFriendDto(row: TableRow<"friends">): FriendDTO {
   return {
@@ -137,44 +142,97 @@ export function createPublicFriendsRoutes() {
         turnstileToken = parsed.output.turnstileToken;
       }
 
-      await verifyTurnstileIfEnabled(
-        db,
-        turnstileToken,
-        c.req.header("CF-Connecting-IP") ?? undefined,
-        user?.role === "admin",
-      );
-
       const siteUrl = validateHttpUrl(siteUrlRaw);
       const rssUrl = rssUrlRaw ? validateHttpUrl(rssUrlRaw) : null;
-      const avatarUrl = avatarFile
-        ? (await storeUploadedImage(c, avatarFile, user?.id ?? null)).url
-        : validateAvatarUrl(avatarUrlRaw);
+      const isAdmin = user?.role === "admin";
 
-      const friendsCfg = await readSetting<StoredFriendsConfig>(db, SETTING_KEYS.FRIENDS_CONFIG, {
-        autoAccept: false,
-      });
+      const settingKeys = [
+        SETTING_KEYS.TURNSTILE_PUBLIC,
+        SETTING_KEYS.TURNSTILE_SECRET,
+        SETTING_KEYS.FRIENDS_CONFIG,
+        SETTING_KEYS.WEBHOOK_CONFIG,
+        ...(avatarFile ? [SETTING_KEYS.STORAGE_S3] : []),
+      ];
+      const settingsRes = await db
+        .prepare(
+          `SELECT key, value_json FROM site_settings WHERE key IN (${settingKeys.map(() => "?").join(", ")})`,
+        )
+        .bind(...settingKeys)
+        .all<{ key: string; value_json: string }>();
+      const settingsMap = new Map((settingsRes.results ?? []).map((r) => [r.key, r.value_json]));
+
+      if (!isAdmin) {
+        const turnstilePub = safeJsonParse<StoredTurnstilePublic>(
+          settingsMap.get(SETTING_KEYS.TURNSTILE_PUBLIC),
+          { enabled: false, siteKey: "" },
+        );
+        const turnstileSecret = safeJsonParse<string>(
+          settingsMap.get(SETTING_KEYS.TURNSTILE_SECRET),
+          "",
+        );
+        await verifyTurnstileWithConfig(
+          turnstilePub,
+          turnstileSecret,
+          turnstileToken,
+          c.req.header("CF-Connecting-IP") ?? undefined,
+        );
+      }
+
+      const uploaded = avatarFile
+        ? await storeUploadedImage(c, avatarFile, user?.id ?? null, {
+            preloadedS3Cfg: safeJsonParse<StoredStorageConfig>(
+              settingsMap.get(SETTING_KEYS.STORAGE_S3),
+              DEFAULT_STORAGE_S3,
+            ),
+            deferDbInsert: true,
+          })
+        : null;
+      const avatarUrl = uploaded ? uploaded.asset.url : validateAvatarUrl(avatarUrlRaw);
+
+      const friendsCfg = safeJsonParse<StoredFriendsConfig>(
+        settingsMap.get(SETTING_KEYS.FRIENDS_CONFIG),
+        { autoAccept: false },
+      );
       const status = friendsCfg.autoAccept ? "approved" : "pending";
       const nowIso = new Date().toISOString();
 
-      const row = await insertRow(db, "friends", {
-        name,
-        description,
-        avatar_url: avatarUrl,
-        site_url: siteUrl,
-        rss_url: rssUrl,
-        user_id: user?.id ?? null,
-        status,
-        health_status: "unknown",
-        sort_order: 0,
-        created_at: nowIso,
-        updated_at: nowIso,
-      });
+      const writeStmts: D1PreparedStatement[] = [];
+      if (uploaded) {
+        writeStmts.push(uploaded.insertStmt);
+      }
+      const friendInsertIdx = writeStmts.length;
+      writeStmts.push(
+        prepInsert(
+          db,
+          "friends",
+          {
+            name,
+            description,
+            avatar_url: avatarUrl,
+            site_url: siteUrl,
+            rss_url: rssUrl,
+            user_id: user?.id ?? null,
+            status,
+            health_status: "unknown",
+            sort_order: 0,
+            created_at: nowIso,
+            updated_at: nowIso,
+          },
+          { returning: true },
+        ),
+      );
+      if (status === "approved") {
+        writeStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
+      }
+
+      const writeResults = await db.batch(writeStmts);
+      const row = writeResults[friendInsertIdx]?.results?.[0] as TableRow<"friends">;
 
       const dto = toFriendDto(row);
-      const webhookCfg = await readSetting<StoredWebhookConfig>(db, SETTING_KEYS.WEBHOOK_CONFIG, {
-        url: "",
-        secret: "",
-      });
+      const webhookCfg = safeJsonParse<StoredWebhookConfig>(
+        settingsMap.get(SETTING_KEYS.WEBHOOK_CONFIG),
+        { url: "", secret: "" },
+      );
       if (webhookCfg.url) {
         await enqueueOrRunTask(
           c.env,
@@ -191,10 +249,6 @@ export function createPublicFriendsRoutes() {
             );
           },
         );
-      }
-
-      if (status === "approved") {
-        await bumpCacheEpoch(db);
       }
 
       return c.json({ friend: dto }, 201);
@@ -224,20 +278,31 @@ export function createAdminFriendsRoutes() {
     const rssUrl = input.rssUrl?.trim() ? validateHttpUrl(input.rssUrl.trim()) : null;
     const nowIso = new Date().toISOString();
 
-    const row = await insertRow(db, "friends", {
-      name: input.name,
-      description: input.description,
-      avatar_url: avatarUrl,
-      site_url: siteUrl,
-      rss_url: rssUrl,
-      status: input.status,
-      sort_order: input.sortOrder,
-      health_status: "unknown",
-      created_at: nowIso,
-      updated_at: nowIso,
-    });
+    const results = await db.batch([
+      prepInsert(
+        db,
+        "friends",
+        {
+          name: input.name,
+          description: input.description,
+          avatar_url: avatarUrl,
+          site_url: siteUrl,
+          rss_url: rssUrl,
+          status: input.status,
+          sort_order: input.sortOrder,
+          health_status: "unknown",
+          created_at: nowIso,
+          updated_at: nowIso,
+        },
+        { returning: true },
+      ),
+      prepareCacheEpochBumpStatement(db, nowIso),
+    ]);
 
-    const cacheEpoch = await bumpCacheEpoch(db);
+    const row = results[0]?.results?.[0] as TableRow<"friends">;
+    const cacheEpoch = parseCacheEpochFromBatchResult(
+      results[1] as D1Result<{ value_json?: string }>,
+    );
     return c.json({ friend: toFriendDto(row), cacheEpoch }, 201);
   });
 
@@ -252,45 +317,60 @@ export function createAdminFriendsRoutes() {
 
     const db = c.get("db");
     const input = c.req.valid<InferOutput<typeof UpdateFriendSchema>>("json");
-    const existing = await findOne(db, "friends", { id });
-    if (!existing) {
+    const nowIso = new Date().toISOString();
+
+    const results = await db.batch([
+      prepUpdate(
+        db,
+        "friends",
+        {
+          updated_at: nowIso,
+          name: input.name,
+          description: input.description,
+          avatar_url:
+            input.avatarUrl !== undefined ? validateAvatarUrl(input.avatarUrl) : undefined,
+          site_url: input.siteUrl !== undefined ? validateHttpUrl(input.siteUrl) : undefined,
+          rss_url:
+            input.rssUrl !== undefined
+              ? input.rssUrl?.trim()
+                ? validateHttpUrl(input.rssUrl.trim())
+                : null
+              : undefined,
+          status: input.status,
+          sort_order: input.sortOrder,
+        },
+        { id },
+        { returning: true },
+      ),
+      prepareCacheEpochBumpStatement(db, nowIso),
+    ]);
+    const updated = (results[0]?.results?.[0] ?? null) as TableRow<"friends"> | null;
+    if (!updated) {
       throw new AppError("NOT_FOUND", 404, "friends.notFound");
     }
-
-    const updated = await updateRow(
-      db,
-      "friends",
-      {
-        updated_at: new Date().toISOString(),
-        name: input.name,
-        description: input.description,
-        avatar_url: input.avatarUrl !== undefined ? validateAvatarUrl(input.avatarUrl) : undefined,
-        site_url: input.siteUrl !== undefined ? validateHttpUrl(input.siteUrl) : undefined,
-        rss_url:
-          input.rssUrl !== undefined
-            ? input.rssUrl?.trim()
-              ? validateHttpUrl(input.rssUrl.trim())
-              : null
-            : undefined,
-        status: input.status,
-        sort_order: input.sortOrder,
-      },
-      { id },
+    const cacheEpoch = parseCacheEpochFromBatchResult(
+      results[1] as D1Result<{ value_json?: string }>,
     );
-    const cacheEpoch = await bumpCacheEpoch(db);
-    return c.json({ friend: toFriendDto(updated!), cacheEpoch });
+    return c.json({ friend: toFriendDto(updated), cacheEpoch });
   });
 
   app.delete("/:id", async (c) => {
     const id = parseIdParam(c, "id", "friends.invalidId");
 
     const db = c.get("db");
-    const deleted = await deleteRow(db, "friends", { id });
+    const nowIso = new Date().toISOString();
+    const results = await db.batch([
+      prepDelete(db, "friends", { id }, { returning: true }),
+      prepareCacheEpochBumpStatement(db, nowIso),
+    ]);
+    const deleted = results[0]?.results?.[0];
     if (!deleted) {
       throw new AppError("NOT_FOUND", 404, "friends.notFound");
     }
 
-    const cacheEpoch = await bumpCacheEpoch(db);
+    const cacheEpoch = parseCacheEpochFromBatchResult(
+      results[1] as D1Result<{ value_json?: string }>,
+    );
     return c.json({ ok: true, cacheEpoch });
   });
 
