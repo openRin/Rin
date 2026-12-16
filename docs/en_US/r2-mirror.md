@@ -60,4 +60,5 @@ Because `SITE_BUCKET` serves `text/html; charset=utf-8` directly on your primary
 
 - **Setup**: Set `SITE_DOMAIN=blog.example.com` and run `bun run deploy` as shown in the [Deploy Guide](./guide/deploy.md).
 - **Initial & full rebuild**: After initial setup or bulk imports, click **Sync Mirror Now** / **Rebuild Mirror** in **Admin → Dashboard** or **Admin → Settings** (automation can also call `POST /api/v1/admin/mirror/sync`).
+- **Initial domain warmup**: Newly attached R2 Custom Domains may briefly return `Error 1014` or `InternalError` for **1–5 minutes** while Cloudflare initializes edge routing and SSL across PoPs; wait briefly and refresh.
 - **Sync static assets only**: `SITE_DOMAIN=blog.example.com bun run mirror:sync-assets`.

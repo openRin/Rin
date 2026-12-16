@@ -39,9 +39,12 @@ Once you have a domain on Cloudflare, enable **0-Worker reads** in two steps:
 
    > Note: `Zone`, `Workers Routes`, `Transform Rules`, and `Cache Rules` only appear in a **Zone** policy. When editing the token, click **+ Add new policy → Add new Zone policy**, add those 4 permissions, and select your target domain (or All zones).
 
-2. **Add 1 Variable** (**Actions → Variables**):
+2. **Add 1 Variable** (**Actions → Variables** tab — not **Secrets**):
    - `SITE_DOMAIN`: `blog.example.com`
-3. Re-run **Deploy to Cloudflare Workers**, then open the **Admin Panel** (Dashboard or **Settings**) and click **Sync Mirror Now** in the top banner to populate the initial mirror.
+3. Re-run **Deploy to Cloudflare Workers** (if **Run workflow** is hidden on a non-default branch, click **Re-run all jobs** on the latest run).
+4. Once deployed, open the **Admin Panel** (Dashboard or **Settings**) and click **Sync Mirror Now** in the top banner to populate the initial mirror.
+
+   > Note: For **1–5 minutes** after a domain is first attached to an R2 Custom Domain, Cloudflare's edge may briefly return **`Error 1014`** or **`InternalError`** while routing and SSL initialize. This is expected — wait a minute and refresh.
 
 > *(Optional variables: `WORKER_NAME`, `DB_NAME`, `SITE_BUCKET_NAME`, `WORKER_CRONS`, `RIN_PLUGINS`)*
 
@@ -65,7 +68,7 @@ For managing builds directly inside the Cloudflare Dashboard:
 
 1. **Recommended (auto-provision rules)**: Add `SITE_DOMAIN=blog.example.com`, `CLOUDFLARE_API_TOKEN` (with the R2 + Zone permissions above), and `CLOUDFLARE_ACCOUNT_ID` to your Workers Builds variables and re-deploy. `bun run deploy` will create `SITE_BUCKET`, attach the Custom Domain, mount `/api/*`, and provision the 3 Clean URL Transform Rules + 1 Cache Rule automatically.
 2. **Manual Dashboard setup (no token)**: Bind a dedicated cache bucket as `SITE_BUCKET` (separate from `MEDIA_BUCKET`), attach Custom Domain `blog.example.com` to `SITE_BUCKET`, set Worker Route to `blog.example.com/api/*` only, and manually add Transform Rules (rewriting `/`, `/post/*`, and `/admin/*` to `index.html`) plus an HTML Cache Rule in **Rules** (R2 Custom Domains do not resolve `index.html` or cache HTML by default).
-3. After setup, open the **Admin Panel** (Dashboard or **Settings**) and click **Sync Mirror Now** to populate the initial mirror.
+3. After setup, open the **Admin Panel** (Dashboard or **Settings**) and click **Sync Mirror Now** to populate the initial mirror (if you briefly see `Error 1014` or `InternalError` during the first 1–5 minutes, wait for R2 Custom Domain edge initialization and refresh).
 
 > When future updates add database migrations, **Admin → Settings** shows a one-click **Apply Database Migrations** banner.
 

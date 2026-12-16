@@ -41,9 +41,12 @@ Rin 运行在 **Cloudflare Workers + D1 免费版** 之上，支持**最小可�
 
    > 提示：`Zone`、`Workers Routes`、`Transform Rules`、`Cache Rules` 属于域名级权限。编辑 Token 时请点击底部的 **+ 添加新策略 → 添加新 Zone 策略**，再在权限下拉框中选择以上 4 项，并将作用域设为目标域名（或所有域名）。
 
-2. **添加 1 个 Variable**（仓库 **Actions → Variables**）：
+2. **添加 1 个 Variable**（仓库 **Actions → Variables** 标签页，不要填进 **Secrets**）：
    - `SITE_DOMAIN`：`blog.example.com`
-3. 重新运行一次 **Deploy to Cloudflare Workers**，随后打开 **管理后台**（仪表盘或 **站点设置**）点击顶部建议横幅中的 **立即同步镜像** 完成首次全量镜像。
+3. 重新运行一次 **Deploy to Cloudflare Workers**（若仓库未显示手动触发按钮，可在最近一次部署记录右上角点击 **Re-run all jobs**）。
+4. 部署完成后打开 **管理后台**（仪表盘或 **站点设置**）点击顶部建议横幅中的 **立即同步镜像** 完成首次全量镜像。
+
+   > 提示：首次将域名绑定到 R2 Custom Domain 后的 **1–5 分钟**内，Cloudflare 边缘节点正在初始化路由与证书，期间访问可能短暂返回 **`Error 1014`** 或 **`InternalError`**，属正常现象，稍等片刻刷新即可。
 
 > *（其余可选变量：`WORKER_NAME`、`DB_NAME`、`SITE_BUCKET_NAME`、`WORKER_CRONS`、`RIN_PLUGINS`）*
 
@@ -67,7 +70,7 @@ Rin 运行在 **Cloudflare Workers + D1 免费版** 之上，支持**最小可�
 
 1. **推荐（自动下发规则）**：在构建环境变量中添加 `SITE_DOMAIN=blog.example.com`，并补充包含上文 R2 与 Zone 权限的 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID`，重新触发部署；`bun run deploy` 会自动创建 `SITE_BUCKET`、绑定 Custom Domain、将 Worker 路由限制为 `/api/*` 并下发 3 条 Clean URL 重写规则与 1 条边缘缓存规则。
 2. **纯控制台手动配置（无 Token）**：绑定独立镜像桶 `SITE_BUCKET`（与 `MEDIA_BUCKET` 分开）、为 `SITE_BUCKET` 绑定 Custom Domain（`blog.example.com`）、将 **Workers Routes** 设为仅 `blog.example.com/api/*`，并在 **Rules → Transform Rules / Cache Rules** 中为 `/`、`/post/*`、`/admin/*` 手动补充 `index.html` 重写规则与静态 HTML 缓存规则（R2 Custom Domain 默认不会自动补全 `index.html` 也不缓存 HTML）。
-3. 部署与初始化完成后，在 **管理后台**（仪表盘或 **站点设置**）点击 **立即同步镜像** 完成首次全量镜像。
+3. 部署与初始化完成后，在 **管理后台**（仪表盘或 **站点设置**）点击 **立即同步镜像** 完成首次全量镜像（首次绑定 R2 域名的 1–5 分钟内若出现 `Error 1014` 或 `InternalError`，等待边缘初始化完成刷新即可）。
 
 > 后续版本包含数据库结构变更时，**后台 → 站点设置** 顶部会自动弹出「应用数据库迁移」提示，点击即可升级。
 

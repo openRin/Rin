@@ -86,6 +86,26 @@ jobs:
 
           SETUP=$(curl --retry 5 --retry-delay 2 --retry-all-errors -sf "${SITE_URL}/api/v1/setup/status")
           echo "Setup status: ${SETUP}"
+          check_url() {
+            local url="$1"
+            local status="000"
+            for attempt in 1 2 3 4 5 6; do
+              status=$(curl --retry 3 --retry-delay 2 -s -o /dev/null -w "%{http_code}" "${url}")
+              if [ "${status}" -eq 200 ]; then
+                echo "${url} -> HTTP ${status}"
+                return 0
+              fi
+              if [ "${status}" -eq 403 ] && [ "${attempt}" -lt 6 ]; then
+                echo "${url} -> HTTP 403 (waiting for R2 custom domain warmup, retry ${attempt}/5)..."
+                sleep 10
+                continue
+              fi
+              break
+            done
+            echo "${url} -> HTTP ${status}"
+            return 1
+          }
+
           if echo "${SETUP}" | grep -q '"initialized":true'; then
             if echo "${HEALTH}" | grep -q '"siteMirror":true'; then
               PATHS=("/api/v1/site" "/")
@@ -94,9 +114,7 @@ jobs:
               PATHS=("/api/v1/site" "/" "/robots.txt" "/sitemap.xml" "/rss.xml")
             fi
             for path in "${PATHS[@]}"; do
-              STATUS=$(curl --retry 3 --retry-delay 2 -s -o /dev/null -w "%{http_code}" "${SITE_URL}${path}")
-              echo "${path} -> HTTP ${STATUS}"
-              if [ "${STATUS}" -ne 200 ]; then
+              if ! check_url "${SITE_URL}${path}"; then
                 echo "Smoke check failed for ${path}"
                 exit 1
               fi
@@ -105,9 +123,7 @@ jobs:
             echo "Site not initialized yet; skipping public SSR/feed smoke checks."
           fi
 
-          ADMIN_STATUS=$(curl --retry 3 --retry-delay 2 -s -o /dev/null -w "%{http_code}" "${SITE_URL}/admin/")
-          echo "/admin/ -> HTTP ${ADMIN_STATUS}"
-          if [ "${ADMIN_STATUS}" -ne 200 ]; then
+          if ! check_url "${SITE_URL}/admin/"; then
             echo "Embedded admin smoke check failed"
             exit 1
           fi

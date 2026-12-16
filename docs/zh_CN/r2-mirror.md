@@ -60,4 +60,5 @@
 
 - **开启方式**：在 [部署指南](./guide/deploy.md) 中配置 `SITE_DOMAIN=blog.example.com` 并执行 `bun run deploy`，即可自动完成建桶、绑定 Custom Domain、配置规则与资源上传。
 - **首次与全量重建**：初始化或大批量导入数据后，在 **管理后台**（仪表盘或 **站点设置**）点击 **立即同步镜像** / **重新全量同步**（自动化脚本亦可调用 `POST /api/v1/admin/mirror/sync`）。
+- **域名首次初始化提示**：新绑定的 R2 Custom Domain 在生效后的 **1–5 分钟**内可能短暂出现 `Error 1014` 或 `InternalError`，等待 Cloudflare 边缘路由与证书初始化完成刷新即可。
 - **单独同步静态资源**：`SITE_DOMAIN=blog.example.com bun run mirror:sync-assets`。
