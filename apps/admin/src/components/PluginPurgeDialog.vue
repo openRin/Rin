@@ -1,10 +1,9 @@
 <script setup lang="ts">
+import { coreApi, useAdminI18n } from "@openrin/admin-sdk";
 import type { PluginPurgePreviewDTO } from "@openrin/contracts";
 import { RinBadge, RinButton, RinColumn, RinDialog, RinInput, RinRow, toast } from "@openrin/ui";
 import { AlertTriangle } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
-import { apiClient } from "../lib/api-client.ts";
-import { useAdminI18n } from "../lib/i18n.ts";
 
 const open = defineModel<boolean>("open", { default: false });
 
@@ -35,7 +34,7 @@ watch(
     if (!isOpen || !id) return;
     loading.value = true;
     try {
-      preview.value = await apiClient.getPluginPurgePreview(id);
+      preview.value = await coreApi.getPluginPurgePreview(id);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t("adminModules.purgePreviewError"));
     } finally {
@@ -49,7 +48,7 @@ async function handlePurge() {
   if (!props.pluginId || !canConfirm.value) return;
   purging.value = true;
   try {
-    await apiClient.purgePluginData(props.pluginId);
+    await coreApi.purgePluginData(props.pluginId);
     toast.success(t("adminModules.purgeSuccess", { id: props.pluginId }));
     const id = props.pluginId;
     open.value = false;

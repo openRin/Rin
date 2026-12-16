@@ -28,6 +28,7 @@ export const RinPluginManifestSchema = v.object({
   version: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(32)), "0.1.0"),
   author: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(80)), "Community"),
   defaultEnabled: v.optional(v.boolean(), true),
+  locked: v.optional(v.boolean(), false),
   // Theme entries (kind === "theme")
   entry: v.optional(PluginRelativePathSchema),
   meta: v.optional(PluginRelativePathSchema),
@@ -66,6 +67,7 @@ export interface RinD1Database {
 
 export interface PluginRuntimeInfoDTO {
   id: string;
+  kind?: "plugin" | "theme";
   name: string;
   description: string;
   version?: string;

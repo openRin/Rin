@@ -1,23 +1,24 @@
 <script setup lang="ts">
-import type { AdminSettingsResponse } from "@openrin/contracts";
-import { RinButton, RinColumn, toast } from "@openrin/ui";
-import { computed, onMounted, reactive, ref } from "vue";
-import AdminFloatingBar from "../components/AdminFloatingBar.vue";
-import AdminSkeleton from "../components/AdminSkeleton.vue";
-import PluginSlot from "../components/PluginSlot.vue";
-import GeneralSettingsSection from "../components/settings/GeneralSettingsSection.vue";
-import IntegrationsSettingsSection from "../components/settings/IntegrationsSettingsSection.vue";
 import {
+  AdminFloatingBar,
+  AdminSectionCard,
+  AdminSkeleton,
   applySettingsToForm,
   buildSettingsUpdatePayload,
   commitSettingsSecrets,
+  coreApi,
   createDefaultSettingsForm,
+  PluginSlot,
   snapshotSettingsForm,
-} from "../components/settings/settings-form.ts";
-import { apiClient } from "../lib/api-client.ts";
-import { useAdminI18n } from "../lib/i18n.ts";
-import { toastApiError } from "../lib/ui-utils.ts";
-import { useMirrorSync } from "../lib/use-mirror-sync.ts";
+  toastApiError,
+  useAdminI18n,
+  useMirrorSync,
+} from "@openrin/admin-sdk";
+import type { AdminSettingsResponse } from "@openrin/contracts";
+import { RinBadge, RinButton, RinColumn, RinGrid, RinInput, toast } from "@openrin/ui";
+import { computed, onMounted, reactive, ref } from "vue";
+import GeneralSettingsSection from "../components/settings/GeneralSettingsSection.vue";
+import SiteMirrorCard from "../components/settings/SiteMirrorCard.vue";
 
 const { t } = useAdminI18n();
 const loading = ref(true);
@@ -37,7 +38,7 @@ function applySettings(s: AdminSettingsResponse) {
   savedSnapshot.value = snapshotSettingsForm(form);
 }
 
-const cachedSettings = apiClient.peekAdminSettings();
+const cachedSettings = coreApi.peekAdminSettings();
 if (cachedSettings) {
   applySettings(cachedSettings);
   loading.value = false;
@@ -45,7 +46,7 @@ if (cachedSettings) {
 
 onMounted(async () => {
   try {
-    const [s] = await Promise.all([apiClient.getAdminSettings(), loadMirrorStatus()]);
+    const [s] = await Promise.all([coreApi.getAdminSettings(), loadMirrorStatus()]);
     if (!hasChanges.value) {
       applySettings(s);
     }
@@ -63,9 +64,9 @@ function handleReset() {
 async function handleSave() {
   saving.value = true;
   try {
-    await apiClient.updateSiteSettings(buildSettingsUpdatePayload(form));
+    await coreApi.updateSiteSettings(buildSettingsUpdatePayload(form));
     commitSettingsSecrets(form);
-    lastSavedSettings.value = apiClient.peekAdminSettings() ?? lastSavedSettings.value;
+    lastSavedSettings.value = coreApi.peekAdminSettings() ?? lastSavedSettings.value;
     savedSnapshot.value = snapshotSettingsForm(form);
     toast.success(t("adminSettings.saved"));
   } catch (err) {
@@ -82,12 +83,28 @@ async function handleSave() {
     <form v-else class="admin-settings-form" @submit.prevent="handleSave">
       <RinColumn :gap="6">
         <GeneralSettingsSection :form="form" />
-        <IntegrationsSettingsSection
-          :form="form"
-          :mirror-status="mirrorStatus"
-          :syncing-mirror="syncingMirror"
-          @sync-mirror="triggerMirrorSync"
+        <SiteMirrorCard
+          :status="mirrorStatus ?? null"
+          :syncing="syncingMirror"
+          @sync="triggerMirrorSync"
         />
+        <AdminSectionCard :title="t('adminSettings.webhookSection')">
+          <template #badges>
+            <RinBadge v-if="form.hasWebhookSecret" tone="success">
+              {{ t("adminSettings.secretSet") }}
+            </RinBadge>
+          </template>
+          <RinGrid :cols="2" :gap="3">
+            <RinInput id="wh-url" v-model="form.webhookUrl" :label="t('adminSettings.webhookUrl')" />
+            <RinInput
+              id="wh-sec"
+              v-model="form.webhookSecret"
+              type="password"
+              :label="t('adminSettings.webhookSecret')"
+            />
+          </RinGrid>
+        </AdminSectionCard>
+        <PluginSlot name="settings:sections" :slot-props="{ form }" />
         <PluginSlot name="settings:tabs" :slot-props="{ form }" />
       </RinColumn>
 

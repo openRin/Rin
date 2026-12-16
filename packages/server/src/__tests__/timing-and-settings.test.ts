@@ -8,6 +8,7 @@ import { createApiApp } from "../index.ts";
 import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
 import { createPublicAnalyticsApp } from "../routes/analytics-public.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
+import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
 async function setupServerTestEnv() {
   invalidateCorsOriginsCache();
@@ -163,6 +164,7 @@ async function setupServerTestEnv() {
 
   const env = { DB: countingD1 } as unknown as RinEnv;
   const app = createApiApp({
+    plugins: TEST_BUILTIN_PLUGINS,
     themes: [
       {
         id: "classic",
@@ -409,7 +411,7 @@ describe("Server-Timing headers and admin settings D1 RTT optimization", () => {
       },
     } as unknown as D1Database;
 
-    const app = createApiApp();
+    const app = createApiApp({ plugins: TEST_BUILTIN_PLUGINS });
     const env = { DB: trackedD1 } as unknown as RinEnv;
 
     const setupRes = await app.fetch(

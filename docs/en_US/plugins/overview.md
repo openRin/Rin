@@ -4,11 +4,11 @@ Rin splits plugins by target runtime, bundles them statically during `bun run bu
 
 ## Built-in and Community Plugins
 
-Rin runs its foundation plugins (`auth`, `entries`, `media`, `renderer-jsx`), built-in feature plugins (`tags`, `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`, `mcp`), and community plugins on the exact same lifecycle and storage contract. Community plugins have the same access to service injection, isolated KV, D1 migrations, and cleanup as built-in ones.
+Rin keeps all 15 built-in plugins (`auth`, `entries`, `media`, `renderer-jsx`, `themes`, `tags`, `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`, `mcp`) in the top-level `plugins/*` workspace, running them on the exact same lifecycle and storage contract as community plugins. Community plugins have the same access to service injection, isolated KV, D1 migrations, and cleanup as built-in ones.
 
 ## What Happens During Build
 
-Each time you run `bun run build` (or `bun run plugins:sync`), the build script processes `RIN_PLUGINS` and `RIN_FORCE_PLUGINS`:
+Each time you run `bun run build` (or `bun run plugins:sync`), the build script processes `RIN_BUILTIN_PLUGINS`, `RIN_PLUGINS`, and `RIN_FORCE_PLUGINS`:
 
 1. Fetches archives from GitHub (using `GITHUB_TOKEN` for private repos) or copies directories referenced with `local:`.
 2. Validates each `rin-plugin.json` (`manifestVersion: 2`), checking entrypoints and duplicate IDs.
@@ -26,15 +26,14 @@ Feature plugin example:
   "name": "Guestbook",
   "description": "Community visitor guestbook powered by D1 & MCP",
   "version": "1.0.0",
-  "entries": {
-    "server": "./src/server.ts",
-    "ssr": "./src/ssr.tsx",
-    "admin": "./src/admin.ts",
-    "configSchema": "./src/config.ts",
-    "migrations": "./migrations",
-    "styles": "./src/styles/guestbook.less"
-  },
-  "defaultEnabled": true
+  "server": "./src/server.ts",
+  "ssr": "./src/ssr.tsx",
+  "admin": "./src/admin.ts",
+  "configSchema": "./src/config.ts",
+  "migrations": "./migrations",
+  "styles": "./src/styles/guestbook.less",
+  "defaultEnabled": true,
+  "locked": false
 }
 ```
 

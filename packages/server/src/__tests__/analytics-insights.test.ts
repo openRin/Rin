@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { createApiApp, handleScheduled, type RinEnv } from "../index.ts";
+import { queryAnalyticsTimeseries } from "../../../../plugins/analytics-insights/src/query.ts";
 import {
   compactAnalyticsBuckets,
   DIMENSION,
@@ -10,12 +10,13 @@ import {
   normalizeIpKey,
   normalizePagePath,
   normalizeRegionKey,
-  queryAnalyticsTimeseries,
   recordAnalyticsEvent,
   TIER,
-} from "../plugins/analytics-insights/index.ts";
+} from "../analytics-insights-core/index.ts";
+import { createApiApp, handleScheduled, type RinEnv } from "../index.ts";
 import { createPublicAnalyticsApp } from "../routes/analytics-public.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
+import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
 function setupDb() {
   const sqlite = new Database(":memory:");
@@ -202,7 +203,7 @@ describe("analytics-insights recording, compaction, and queries", () => {
   test("gates public path beacons and admin routes when analytics-insights is disabled", async () => {
     const { sqlite, env } = setupDb();
     const publicApp = createPublicAnalyticsApp();
-    const apiApp = createApiApp();
+    const apiApp = createApiApp({ plugins: TEST_BUILTIN_PLUGINS });
 
     // Enabled path-only beacon works
     const okRes = await publicApp.fetch(
@@ -251,6 +252,11 @@ describe("analytics-insights recording, compaction, and queries", () => {
     expect(blockedAdmin.status).toBe(404);
 
     // handleScheduled runs compaction cleanly
-    await handleScheduled({} as ScheduledController, env, {} as ExecutionContext);
+    await handleScheduled(
+      {} as ScheduledController,
+      env,
+      {} as ExecutionContext,
+      TEST_BUILTIN_PLUGINS,
+    );
   });
 });

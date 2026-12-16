@@ -8,6 +8,7 @@ export type AdminSlotName =
   | "editor:actions"
   | "editor:meta"
   | "settings:tabs"
+  | "settings:sections"
   | "header:actions"
   | "root:overlay"
   | (string & {});
@@ -18,6 +19,7 @@ export interface AdminNavItemDefinition {
   readonly label?: string;
   readonly labelKey?: string;
   readonly icon: unknown;
+  readonly section?: "content" | "appearance" | "system" | (string & {});
   readonly order?: number;
   readonly adminOnly?: boolean;
   readonly featureId?: string;

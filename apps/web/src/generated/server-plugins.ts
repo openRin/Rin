@@ -4,6 +4,9 @@ import type { BundledMigration } from "@openrin/db/migrations";
 import type { ReconcilePluginEntry } from "@openrin/plugin-kernel";
 import type { PluginConfigSchema } from "@openrin/plugin-kernel/schema";
 import type { PluginMigration, ServerPluginDefinition } from "@openrin/plugin-kernel/server";
+import migs10 from "../../../../plugins/analytics/src/migrations.ts";
+import migs7 from "../../../../plugins/search/src/migrations.ts";
+import migs5 from "../../../../plugins/tags/src/migrations.ts";
 
 export interface CommunityServerPluginEntry extends ReconcilePluginEntry {
   readonly manifest: FeatureManifest;
@@ -12,7 +15,457 @@ export interface CommunityServerPluginEntry extends ReconcilePluginEntry {
   readonly migrations?: readonly PluginMigration[];
 }
 
-export const COMMUNITY_SERVER_PLUGINS: readonly CommunityServerPluginEntry[] = [];
-export const COMMUNITY_PLUGIN_MIGRATIONS: readonly BundledMigration[] = [];
-export const COMMUNITY_FEATURE_MANIFESTS: readonly FeatureManifest[] = [];
-export const FORCED_MODULE_IDS: readonly string[] = [];
+export const BUNDLED_SERVER_PLUGINS: readonly CommunityServerPluginEntry[] = [
+  {
+    id: "auth",
+    defaultEnabled: true,
+    locked: true,
+    manifest: {
+      id: "auth",
+      name: "Authentication & Users",
+      description: "Session authentication, OAuth, API tokens, users, and initial setup",
+      version: "1.0.0",
+      defaultEnabled: true,
+      slots: [],
+      community: false,
+      locked: true,
+    },
+    load: () =>
+      import("../../../../plugins/auth/src/server.ts").then(
+        (m) => m.default as ServerPluginDefinition,
+      ),
+    loadConfigSchema: undefined,
+    migrations: undefined,
+  },
+  {
+    id: "entries",
+    defaultEnabled: true,
+    locked: true,
+    manifest: {
+      id: "entries",
+      name: "Entries & Pages",
+      description: "Multilingual posts, pages, and AI entry translation",
+      version: "1.0.0",
+      defaultEnabled: true,
+      slots: [],
+      community: false,
+      locked: true,
+    },
+    load: () =>
+      import("../../../../plugins/entries/src/server.ts").then(
+        (m) => m.default as ServerPluginDefinition,
+      ),
+    loadConfigSchema: undefined,
+    migrations: undefined,
+  },
+  {
+    id: "media",
+    defaultEnabled: true,
+    locked: false,
+    manifest: {
+      id: "media",
+      name: "Media Library",
+      description: "Media asset uploads, variants, and storage management",
+      version: "1.0.0",
+      defaultEnabled: true,
+      slots: [],
+      community: false,
+      locked: false,
+    },
+    load: () =>
+      import("../../../../plugins/media/src/server.ts").then(
+        (m) => m.default as ServerPluginDefinition,
+      ),
+    loadConfigSchema: undefined,
+    migrations: undefined,
+  },
+  {
+    id: "tags",
+    defaultEnabled: true,
+    locked: false,
+    manifest: {
+      id: "tags",
+      name: "Tags",
+      description: "Article tagging, tag archive pages, and tag cloud",
+      version: "1.0.0",
+      defaultEnabled: true,
+      slots: [],
+      community: false,
+      locked: false,
+    },
+    load: () =>
+      import("../../../../plugins/tags/src/server.ts").then(
+        (m) => m.default as ServerPluginDefinition,
+      ),
+    loadConfigSchema: undefined,
+    migrations: migs5 as readonly PluginMigration[],
+  },
+  {
+    id: "comments",
+    defaultEnabled: true,
+    locked: false,
+    manifest: {
+      id: "comments",
+      name: "Comments",
+      description: "Guest and member discussions with moderation and notifications",
+      version: "1.0.0",
+      defaultEnabled: true,
+      slots: [],
+      community: false,
+      locked: false,
+    },
+    load: () =>
+      import("../../../../plugins/comments/src/server.ts").then(
+        (m) => m.default as ServerPluginDefinition,
+      ),
+    loadConfigSchema: undefined,
+    migrations: undefined,
+  },
+  {
+    id: "search",
+    defaultEnabled: true,
+    locked: false,
+    manifest: {
+      id: "search",
+      name: "Full-Text Search",
+      description: "Multi-lingual D1 FTS5 full-text search across entries",
+      version: "1.0.0",
+      defaultEnabled: true,
+      slots: [],
+      community: false,
+      locked: false,
+    },
+    load: () =>
+      import("../../../../plugins/search/src/server.ts").then(
+        (m) => m.default as ServerPluginDefinition,
+      ),
+    loadConfigSchema: undefined,
+    migrations: migs7 as readonly PluginMigration[],
+  },
+  {
+    id: "moments",
+    defaultEnabled: true,
+    locked: false,
+    manifest: {
+      id: "moments",
+      name: "Moments",
+      description: "Lightweight short-form status stream and microblog",
+      version: "1.0.0",
+      defaultEnabled: true,
+      slots: [],
+      community: false,
+      locked: false,
+    },
+    load: () =>
+      import("../../../../plugins/moments/src/server.ts").then(
+        (m) => m.default as ServerPluginDefinition,
+      ),
+    loadConfigSchema: undefined,
+    migrations: undefined,
+  },
+  {
+    id: "friends",
+    defaultEnabled: true,
+    locked: false,
+    manifest: {
+      id: "friends",
+      name: "Friends",
+      description: "Blogroll links, public application flow, and optional Cron health checks",
+      version: "1.0.0",
+      defaultEnabled: true,
+      slots: [],
+      community: false,
+      locked: false,
+    },
+    load: () =>
+      import("../../../../plugins/friends/src/server.ts").then(
+        (m) => m.default as ServerPluginDefinition,
+      ),
+    loadConfigSchema: undefined,
+    migrations: undefined,
+  },
+  {
+    id: "analytics",
+    defaultEnabled: true,
+    locked: false,
+    manifest: {
+      id: "analytics",
+      name: "Analytics",
+      description: "Privacy-first PV counter and HyperLogLog UV estimation",
+      version: "1.0.0",
+      defaultEnabled: true,
+      slots: [],
+      community: false,
+      locked: false,
+    },
+    load: () =>
+      import("../../../../plugins/analytics/src/server.ts").then(
+        (m) => m.default as ServerPluginDefinition,
+      ),
+    loadConfigSchema: undefined,
+    migrations: migs10 as readonly PluginMigration[],
+  },
+  {
+    id: "analytics-insights",
+    defaultEnabled: true,
+    locked: false,
+    manifest: {
+      id: "analytics-insights",
+      name: "Analytics Insights",
+      description: "Time-series stacked charts for visits and comments with tiered auto-compaction",
+      version: "1.0.0",
+      defaultEnabled: true,
+      slots: [],
+      community: false,
+      locked: false,
+    },
+    load: () =>
+      import("../../../../plugins/analytics-insights/src/server.ts").then(
+        (m) => m.default as ServerPluginDefinition,
+      ),
+    loadConfigSchema: undefined,
+    migrations: undefined,
+  },
+  {
+    id: "ai-summary",
+    defaultEnabled: false,
+    locked: false,
+    manifest: {
+      id: "ai-summary",
+      name: "AI Summary",
+      description: "OpenAI-compatible entry summaries and translation via Queue or waitUntil",
+      version: "1.0.0",
+      defaultEnabled: false,
+      slots: [],
+      community: false,
+      locked: false,
+    },
+    load: () =>
+      import("../../../../plugins/ai-summary/src/server.ts").then(
+        (m) => m.default as ServerPluginDefinition,
+      ),
+    loadConfigSchema: () =>
+      import("../../../../plugins/ai-summary/src/config.ts").then(
+        (m) => m.default as PluginConfigSchema,
+      ),
+    migrations: undefined,
+  },
+  {
+    id: "importer",
+    defaultEnabled: true,
+    locked: false,
+    manifest: {
+      id: "importer",
+      name: "Data Importer",
+      description: "Import from Markdown, WordPress XML, or Rin JSON exports",
+      version: "1.0.0",
+      defaultEnabled: true,
+      slots: [],
+      community: false,
+      locked: false,
+    },
+    load: () =>
+      import("../../../../plugins/importer/src/server.ts").then(
+        (m) => m.default as ServerPluginDefinition,
+      ),
+    loadConfigSchema: undefined,
+    migrations: undefined,
+  },
+  {
+    id: "mcp",
+    defaultEnabled: true,
+    locked: false,
+    manifest: {
+      id: "mcp",
+      name: "MCP Server",
+      description: "Model Context Protocol endpoint and extensible plugin tool registry",
+      version: "1.0.0",
+      defaultEnabled: true,
+      slots: [],
+      community: false,
+      locked: false,
+    },
+    load: () =>
+      import("../../../../plugins/mcp/src/server.ts").then(
+        (m) => m.default as ServerPluginDefinition,
+      ),
+    loadConfigSchema: undefined,
+    migrations: undefined,
+  },
+];
+export const BUNDLED_PLUGIN_MIGRATIONS: readonly BundledMigration[] = [
+  ...(migs5 as readonly PluginMigration[]).map((m) => ({
+    name: `plugin:tags:${m.name}`,
+    sql: m.sql,
+    pluginId: "tags",
+    ownedTables: m.ownedTables,
+  })),
+  ...(migs7 as readonly PluginMigration[]).map((m) => ({
+    name: `plugin:search:${m.name}`,
+    sql: m.sql,
+    pluginId: "search",
+    ownedTables: m.ownedTables,
+  })),
+  ...(migs10 as readonly PluginMigration[]).map((m) => ({
+    name: `plugin:analytics:${m.name}`,
+    sql: m.sql,
+    pluginId: "analytics",
+    ownedTables: m.ownedTables,
+  })),
+];
+export const BUNDLED_FEATURE_MANIFESTS: readonly FeatureManifest[] = [
+  {
+    id: "auth",
+    name: "Authentication & Users",
+    description: "Session authentication, OAuth, API tokens, users, and initial setup",
+    version: "1.0.0",
+    defaultEnabled: true,
+    slots: [],
+    community: false,
+    locked: true,
+  },
+  {
+    id: "entries",
+    name: "Entries & Pages",
+    description: "Multilingual posts, pages, and AI entry translation",
+    version: "1.0.0",
+    defaultEnabled: true,
+    slots: [],
+    community: false,
+    locked: true,
+  },
+  {
+    id: "media",
+    name: "Media Library",
+    description: "Media asset uploads, variants, and storage management",
+    version: "1.0.0",
+    defaultEnabled: true,
+    slots: [],
+    community: false,
+    locked: false,
+  },
+  {
+    id: "renderer-jsx",
+    name: "JSX Edge Renderer",
+    description: "Synchronous Micro-JSX SSR document renderer service",
+    version: "1.0.0",
+    defaultEnabled: true,
+    slots: [],
+    community: false,
+    locked: true,
+  },
+  {
+    id: "themes",
+    name: "Themes & Appearance",
+    description: "Theme switcher, appearance settings, and dashboard theme summary",
+    version: "1.0.0",
+    defaultEnabled: true,
+    slots: [],
+    community: false,
+    locked: true,
+  },
+  {
+    id: "tags",
+    name: "Tags",
+    description: "Article tagging, tag archive pages, and tag cloud",
+    version: "1.0.0",
+    defaultEnabled: true,
+    slots: [],
+    community: false,
+    locked: false,
+  },
+  {
+    id: "comments",
+    name: "Comments",
+    description: "Guest and member discussions with moderation and notifications",
+    version: "1.0.0",
+    defaultEnabled: true,
+    slots: [],
+    community: false,
+    locked: false,
+  },
+  {
+    id: "search",
+    name: "Full-Text Search",
+    description: "Multi-lingual D1 FTS5 full-text search across entries",
+    version: "1.0.0",
+    defaultEnabled: true,
+    slots: [],
+    community: false,
+    locked: false,
+  },
+  {
+    id: "moments",
+    name: "Moments",
+    description: "Lightweight short-form status stream and microblog",
+    version: "1.0.0",
+    defaultEnabled: true,
+    slots: [],
+    community: false,
+    locked: false,
+  },
+  {
+    id: "friends",
+    name: "Friends",
+    description: "Blogroll links, public application flow, and optional Cron health checks",
+    version: "1.0.0",
+    defaultEnabled: true,
+    slots: [],
+    community: false,
+    locked: false,
+  },
+  {
+    id: "analytics",
+    name: "Analytics",
+    description: "Privacy-first PV counter and HyperLogLog UV estimation",
+    version: "1.0.0",
+    defaultEnabled: true,
+    slots: [],
+    community: false,
+    locked: false,
+  },
+  {
+    id: "analytics-insights",
+    name: "Analytics Insights",
+    description: "Time-series stacked charts for visits and comments with tiered auto-compaction",
+    version: "1.0.0",
+    defaultEnabled: true,
+    slots: [],
+    community: false,
+    locked: false,
+  },
+  {
+    id: "ai-summary",
+    name: "AI Summary",
+    description: "OpenAI-compatible entry summaries and translation via Queue or waitUntil",
+    version: "1.0.0",
+    defaultEnabled: false,
+    slots: [],
+    community: false,
+    locked: false,
+  },
+  {
+    id: "importer",
+    name: "Data Importer",
+    description: "Import from Markdown, WordPress XML, or Rin JSON exports",
+    version: "1.0.0",
+    defaultEnabled: true,
+    slots: [],
+    community: false,
+    locked: false,
+  },
+  {
+    id: "mcp",
+    name: "MCP Server",
+    description: "Model Context Protocol endpoint and extensible plugin tool registry",
+    version: "1.0.0",
+    defaultEnabled: true,
+    slots: [],
+    community: false,
+    locked: false,
+  },
+];
+export const COMMUNITY_SERVER_PLUGINS = BUNDLED_SERVER_PLUGINS;
+export const COMMUNITY_PLUGIN_MIGRATIONS = BUNDLED_PLUGIN_MIGRATIONS;
+export const COMMUNITY_FEATURE_MANIFESTS = BUNDLED_FEATURE_MANIFESTS;
+export const FORCED_MODULE_IDS: readonly string[] = ["auth", "entries", "renderer-jsx", "themes"];

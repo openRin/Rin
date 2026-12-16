@@ -14,11 +14,7 @@ export function createAssetManifest(manifest: Manifest): WebAssetManifest {
     return chunk;
   }
 
-  const islandEntries: Record<string, string> = {
-    Comments: "src/islands/comments.ts",
-    FriendApply: "src/islands/friend-apply.ts",
-    Search: "src/islands/search.ts",
-  };
+  const islandEntries: Record<string, string> = {};
   const themeCss: Record<string, string> = {
     classic: `/${entry("src/styles/theme-classic.less").file}`,
   };

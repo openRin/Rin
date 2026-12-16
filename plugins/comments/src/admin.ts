@@ -1,0 +1,37 @@
+import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
+import { MessageSquare } from "lucide-vue-next";
+import CommentsSettingsSection from "./CommentsSettingsSection.vue";
+
+export const commentsAdminPlugin = defineAdminPlugin({
+  id: "comments",
+  inject: ["admin"],
+  apply(ctx) {
+    const admin = ctx.require("admin");
+    ctx.onDispose(
+      admin.addRoute({
+        path: "/comments",
+        name: "comments",
+        component: () => import("./CommentsPage.vue"),
+      }),
+    );
+    ctx.onDispose(
+      admin.addNavItem({
+        id: "comments",
+        labelKey: "nav.comments",
+        to: "/comments",
+        icon: MessageSquare,
+        section: "content",
+        order: 30,
+      }),
+    );
+    ctx.onDispose(
+      admin.addSlot("settings:sections", {
+        id: "comments-settings",
+        component: CommentsSettingsSection,
+        order: 30,
+      }),
+    );
+  },
+});
+
+export default commentsAdminPlugin;

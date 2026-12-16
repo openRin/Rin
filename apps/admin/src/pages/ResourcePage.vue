@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { AdminSkeleton, coreApi, useAdminI18n } from "@openrin/admin-sdk";
 import type { ResourceUiManifest } from "@openrin/edge-core/resources";
 import type { PluginConfigField } from "@openrin/plugin-kernel/schema";
 import {
@@ -18,9 +19,6 @@ import {
 import { Pencil, Plus, Trash2 } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
-import AdminSkeleton from "../components/AdminSkeleton.vue";
-import { apiClient } from "../lib/api-client.ts";
-import { useAdminI18n } from "../lib/i18n.ts";
 
 const route = useRoute();
 const { t } = useAdminI18n();
@@ -64,7 +62,7 @@ function rowKey(row: Record<string, unknown>): string {
 async function loadAll() {
   loading.value = true;
   try {
-    const { resources } = await apiClient.getAdminResourcesManifest();
+    const { resources } = await coreApi.getAdminResourcesManifest();
     const found =
       resources.find((r) => r.pluginId === pluginId.value && r.id === resourceId.value) ?? null;
     manifest.value = found;
@@ -73,7 +71,7 @@ async function loadAll() {
       total.value = 0;
       return;
     }
-    const listRes = await apiClient.listAdminResource(pluginId.value, resourceId.value, {
+    const listRes = await coreApi.listAdminResource(pluginId.value, resourceId.value, {
       page: page.value,
       pageSize,
       q: search.value || undefined,
@@ -133,14 +131,14 @@ async function saveForm() {
       payload[f.key] = f.type === "number" ? Number(val) : val;
     }
     if (editingRowId.value) {
-      await apiClient.updateAdminResource(
+      await coreApi.updateAdminResource(
         pluginId.value,
         resourceId.value,
         editingRowId.value,
         payload,
       );
     } else {
-      await apiClient.createAdminResource(pluginId.value, resourceId.value, payload);
+      await coreApi.createAdminResource(pluginId.value, resourceId.value, payload);
     }
     formOpen.value = false;
     await loadAll();
@@ -162,7 +160,7 @@ async function deleteRow(row: Record<string, unknown>) {
     tone: "danger",
   });
   if (!ok) return;
-  await apiClient.deleteAdminResource(pluginId.value, resourceId.value, id);
+  await coreApi.deleteAdminResource(pluginId.value, resourceId.value, id);
   await loadAll();
 }
 
@@ -178,7 +176,7 @@ async function runAction(actionId: string, ids: string[], confirmMsg?: string) {
     });
     if (!ok) return;
   }
-  await apiClient.runAdminResourceAction(pluginId.value, resourceId.value, actionId, ids);
+  await coreApi.runAdminResourceAction(pluginId.value, resourceId.value, actionId, ids);
   await loadAll();
 }
 </script>

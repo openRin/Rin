@@ -6,6 +6,7 @@ import { hashPassword } from "../crypto.ts";
 import { createApiApp, type RinEnv } from "../index.ts";
 import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
+import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
 describe("v3 Edge Core Integration (demoted auth/entries/media + /v1/admin/resources)", () => {
   test("mounts auth, entries, media as equal plugins and serves friends declarative resource CRUD + actions", async () => {
@@ -38,7 +39,7 @@ describe("v3 Edge Core Integration (demoted auth/entries/media + /v1/admin/resou
       JWT_SECRET: "test-secret",
     };
 
-    const app = createApiApp();
+    const app = createApiApp({ plugins: TEST_BUILTIN_PLUGINS });
     const loginRes = await app.request(
       "/v1/auth/login",
       {

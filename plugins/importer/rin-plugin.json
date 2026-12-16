@@ -1,0 +1,12 @@
+{
+  "manifestVersion": 2,
+  "id": "importer",
+  "kind": "plugin",
+  "name": "Data Importer",
+  "version": "1.0.0",
+  "author": "Rin",
+  "description": "Import from Markdown, WordPress XML, or Rin JSON exports",
+  "defaultEnabled": true,
+  "server": "./src/server.ts",
+  "admin": "./src/admin.ts"
+}

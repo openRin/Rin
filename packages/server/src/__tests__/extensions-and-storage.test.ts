@@ -10,6 +10,7 @@ import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
 import { buildS3Target, resolveR2Bucket } from "../storage.ts";
 import { verifyTurnstileIfEnabled } from "../turnstile.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
+import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
 async function createTestApp(extra?: {
   communityPlugins?: CreateApiAppOptions["communityPlugins"];
@@ -47,7 +48,10 @@ async function createTestApp(extra?: {
 
   const d1 = createSqliteD1Mock(sqlite);
   const env: RinEnv = { DB: d1, JWT_SECRET: "test-secret" };
-  const app = createApiApp({ communityPlugins: extra?.communityPlugins });
+  const app = createApiApp({
+    plugins: TEST_BUILTIN_PLUGINS,
+    communityPlugins: extra?.communityPlugins,
+  });
   return { sqlite, d1, env, app };
 }
 

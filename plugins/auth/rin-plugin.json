@@ -1,0 +1,13 @@
+{
+  "manifestVersion": 2,
+  "id": "auth",
+  "kind": "plugin",
+  "name": "Authentication & Users",
+  "version": "1.0.0",
+  "author": "Rin",
+  "description": "Session authentication, OAuth, API tokens, users, and initial setup",
+  "defaultEnabled": true,
+  "locked": true,
+  "server": "./src/server.ts",
+  "admin": "./src/admin.ts"
+}

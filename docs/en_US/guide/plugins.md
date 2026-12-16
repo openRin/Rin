@@ -28,6 +28,14 @@ If a plugin lives in a private repository, provide `GITHUB_TOKEN` in the build e
 RIN_PLUGINS="local:./my-plugin" bun run build
 ```
 
+### Pruning Built-in Plugins (`RIN_BUILTIN_PLUGINS`)
+
+All 15 built-in plugins live in `plugins/*` and are bundled by default. To include only a custom subset at build time, set `RIN_BUILTIN_PLUGINS`:
+
+```bash
+RIN_BUILTIN_PLUGINS="auth,entries,media,renderer-jsx,themes" bun run build
+```
+
 ## Building Your Own Plugin or Theme
 
 If you want to build a plugin or theme yourself, check out the developer guides:

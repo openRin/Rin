@@ -14,6 +14,7 @@ import {
 } from "../index.ts";
 import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
+import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
 async function createV2TestServer(communityPlugins: readonly RegisteredServerPluginEntry[] = []) {
   invalidateCorsOriginsCache();
@@ -59,7 +60,7 @@ async function createV2TestServer(communityPlugins: readonly RegisteredServerPlu
   });
 
   const env: RinEnv = { DB: countedD1, JWT_SECRET: "v2-test-secret" };
-  const app = createApiApp({ communityPlugins });
+  const app = createApiApp({ plugins: TEST_BUILTIN_PLUGINS, communityPlugins });
 
   const loginRes = await app.fetch(
     new Request("http://localhost/v1/auth/login", {
@@ -361,5 +362,82 @@ describe("Plugin System v2 — Cordis-style Kernel, MCP Plugin, Equal Purge & Pe
     resetPrepareCount();
     await app.fetch(new Request("http://localhost/v1/health"), env);
     expect(getPrepareCount()).toBe(0);
+  });
+
+  test("GET /v1/admin/plugins/runtime includes bundled theme plugins with active state", async () => {
+    const { sqlite, env } = await createV2TestServer();
+    const now = new Date().toISOString();
+    sqlite
+      .prepare(
+        "INSERT OR REPLACE INTO site_settings (key, value_json, is_public, updated_at) VALUES ('theme.active', ?, 1, ?)",
+      )
+      .run(JSON.stringify("shiue"), now);
+
+    const app = createApiApp({
+      plugins: TEST_BUILTIN_PLUGINS,
+      themes: [
+        {
+          id: "classic",
+          name: "Rin Classic",
+          version: "1.0.0",
+          description: "Default built-in theme",
+          settingsSchema: [],
+        },
+        {
+          id: "shiue",
+          name: "Shiue",
+          version: "1.2.0",
+          description: "Masonry community theme",
+          settingsSchema: [],
+        },
+      ],
+    });
+
+    const loginRes = await app.fetch(
+      new Request("http://localhost/v1/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "admin", password: "admin123456", mode: "token" }),
+      }),
+      env,
+    );
+    const { accessToken } = (await loginRes.json()) as { accessToken: string };
+
+    const runtimeRes = await app.fetch(
+      new Request("http://localhost/v1/admin/plugins/runtime", {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      }),
+      env,
+    );
+    expect(runtimeRes.status).toBe(200);
+    const runtimeJson = (await runtimeRes.json()) as {
+      plugins: Array<{
+        id: string;
+        kind?: string;
+        enabled: boolean;
+        state: string;
+        community: boolean;
+        locked: boolean;
+      }>;
+    };
+
+    const classic = runtimeJson.plugins.find((p) => p.id === "classic");
+    const shiue = runtimeJson.plugins.find((p) => p.id === "shiue");
+    expect(classic).toMatchObject({
+      id: "classic",
+      kind: "theme",
+      enabled: false,
+      state: "disabled",
+      community: false,
+      locked: true,
+    });
+    expect(shiue).toMatchObject({
+      id: "shiue",
+      kind: "theme",
+      enabled: true,
+      state: "active",
+      community: true,
+      locked: false,
+    });
   });
 });

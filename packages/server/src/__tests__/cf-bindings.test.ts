@@ -22,6 +22,7 @@ import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
 import { checkRateLimit, resetFallbackRateLimiter } from "../middleware/rate-limit.ts";
 import { enqueueOrRunTask, handleQueue } from "../runtime.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
+import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
 async function createTestApp(extraEnv: Partial<RinEnv> = {}) {
   invalidateCorsOriginsCache();
@@ -77,7 +78,7 @@ async function createTestApp(extraEnv: Partial<RinEnv> = {}) {
 
   const d1 = createSqliteD1Mock(sqlite);
   const env: RinEnv = { DB: d1, JWT_SECRET: "test-secret", ...extraEnv };
-  const app = createApiApp();
+  const app = createApiApp({ plugins: TEST_BUILTIN_PLUGINS });
   const metaApp = createPublicMetaApp();
   return { sqlite, d1, env, app, metaApp };
 }

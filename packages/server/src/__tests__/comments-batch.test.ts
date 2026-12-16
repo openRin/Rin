@@ -7,6 +7,7 @@ import type { RinEnv } from "../env.ts";
 import { createApiApp } from "../index.ts";
 import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
+import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
 async function setupBatchCommentTestEnv() {
   invalidateCorsOriginsCache();
@@ -82,7 +83,7 @@ async function setupBatchCommentTestEnv() {
     DB: countedD1,
     JWT_SECRET: "test-jwt-secret-key-for-comments-batch-1234",
   };
-  const app = createApiApp();
+  const app = createApiApp({ plugins: TEST_BUILTIN_PLUGINS });
 
   async function login(username: string, password: string): Promise<string> {
     const res = await app.fetch(
@@ -333,5 +334,75 @@ describe("POST /v1/admin/comments/batch", () => {
       );
       expect(badRes.status).toBe(400);
     }
+  });
+
+  test("GET /v1/admin/comments/entries summarizes commented articles and ?entryId filters comments", async () => {
+    const { sqlite, app, env, adminToken } = await setupBatchCommentTestEnv();
+    const now = new Date().toISOString();
+
+    sqlite
+      .prepare(
+        "INSERT INTO entries (id, slug, type, status, author_id, created_at, updated_at, published_at) VALUES (2, 'second-post', 'post', 'published', 1, ?, ?, ?)",
+      )
+      .run(now, now, now);
+    sqlite
+      .prepare(
+        "INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, rendered_html, sort_order) VALUES (1, 'en', 'First Post', '', '', '', 0), (2, 'en', 'Second Post', '', '', '', 0)",
+      )
+      .run();
+
+    sqlite
+      .prepare(
+        "INSERT INTO comments (entry_id, guest_name, guest_email, guest_website, content, status, created_at, updated_at) VALUES " +
+          "(1, 'Alice', 'a@example.com', '', 'c1', 'approved', '2026-12-10T01:00:00Z', '2026-12-10T01:00:00Z'), " +
+          "(1, 'Bob', 'b@example.com', '', 'c2', 'pending', '2026-12-10T02:00:00Z', '2026-12-10T02:00:00Z'), " +
+          "(2, 'Carol', 'c@example.com', '', 'c3', 'pending', '2026-12-11T03:00:00Z', '2026-12-11T03:00:00Z')",
+      )
+      .run();
+
+    const entriesRes = await app.fetch(
+      new Request("https://rin.example/v1/admin/comments/entries", {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      }),
+      env,
+    );
+    expect(entriesRes.status).toBe(200);
+    const entriesJson = (await entriesRes.json()) as {
+      items: Array<{
+        entryId: number;
+        entryTitle: string;
+        totalCount: number;
+        pendingCount: number;
+        approvedCount: number;
+      }>;
+    };
+    expect(entriesJson.items.map((e) => e.entryId)).toEqual([2, 1]);
+    expect(entriesJson.items[0]).toMatchObject({
+      entryId: 2,
+      entryTitle: "Second Post",
+      totalCount: 1,
+      pendingCount: 1,
+      approvedCount: 0,
+    });
+    expect(entriesJson.items[1]).toMatchObject({
+      entryId: 1,
+      entryTitle: "First Post",
+      totalCount: 2,
+      pendingCount: 1,
+      approvedCount: 1,
+    });
+
+    const filteredRes = await app.fetch(
+      new Request("https://rin.example/v1/admin/comments?entryId=1", {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      }),
+      env,
+    );
+    expect(filteredRes.status).toBe(200);
+    const filteredJson = (await filteredRes.json()) as {
+      items: Array<{ entryId: number; content: string }>;
+    };
+    expect(filteredJson.items).toHaveLength(2);
+    expect(filteredJson.items.every((c) => c.entryId === 1)).toBe(true);
   });
 });

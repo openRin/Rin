@@ -1,0 +1,37 @@
+import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
+import { Users } from "lucide-vue-next";
+import FriendsSettingsSection from "./FriendsSettingsSection.vue";
+
+export const friendsAdminPlugin = defineAdminPlugin({
+  id: "friends",
+  inject: ["admin"],
+  apply(ctx) {
+    const admin = ctx.require("admin");
+    ctx.onDispose(
+      admin.addRoute({
+        path: "/friends",
+        name: "friends",
+        component: () => import("./FriendsPage.vue"),
+      }),
+    );
+    ctx.onDispose(
+      admin.addNavItem({
+        id: "friends",
+        labelKey: "nav.friends",
+        to: "/friends",
+        icon: Users,
+        section: "content",
+        order: 40,
+      }),
+    );
+    ctx.onDispose(
+      admin.addSlot("settings:sections", {
+        id: "friends-settings",
+        component: FriendsSettingsSection,
+        order: 40,
+      }),
+    );
+  },
+});
+
+export default friendsAdminPlugin;

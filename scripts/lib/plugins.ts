@@ -1,12 +1,30 @@
 import { cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
-import { FEATURE_IDS, PLUGIN_ID_REGEX, RinPluginManifestSchema, v } from "@openrin/contracts";
+import { PLUGIN_ID_REGEX, RinPluginManifestSchema, v } from "@openrin/contracts";
 import {
   type PluginCodegenEntry,
   type ThemeCodegenEntry,
   writeEmptyGeneratedPluginFiles,
   writeGeneratedPluginFiles,
 } from "./plugins-codegen.ts";
+
+export const DEFAULT_BUILTIN_PLUGINS = [
+  "auth",
+  "entries",
+  "media",
+  "renderer-jsx",
+  "themes",
+  "tags",
+  "comments",
+  "search",
+  "moments",
+  "friends",
+  "analytics",
+  "analytics-insights",
+  "ai-summary",
+  "importer",
+  "mcp",
+] as const;
 
 export type PluginSpec =
   | {
@@ -21,6 +39,11 @@ export type PluginSpec =
       kind: "local";
       raw: string;
       path: string;
+    }
+  | {
+      kind: "workspace";
+      raw: string;
+      path: string;
     };
 
 export interface PluginStylesConfig {
@@ -29,7 +52,6 @@ export interface PluginStylesConfig {
 }
 
 const BUILTIN_THEME_IDS = new Set(["classic"]);
-const BUILTIN_MODULE_IDS = new Set<string>(FEATURE_IDS);
 const GITHUB_SEGMENT_RE = /^[a-zA-Z0-9._-]+$/;
 
 function validateGitHubSegment(value: string, label: string, raw: string): string {
@@ -230,6 +252,7 @@ function resolveOptionalPluginFile(
 
 export interface SyncPluginsOptions {
   rawEnv: string;
+  builtinRawEnv?: string;
   forcedRawEnv?: string;
   workspaceRoot: string;
   githubToken?: string;
@@ -263,11 +286,38 @@ export async function syncPlugins(options: SyncPluginsOptions): Promise<{
   rmSync(generatedStylesDir, { recursive: true, force: true });
   rmSync(pluginsWorkDir, { recursive: true, force: true });
 
-  const baseSpecs = parsePluginSpecs(options.rawEnv).map((spec) => ({ spec, forced: false }));
+  const builtinSpecs: Array<{ spec: PluginSpec; forced: boolean; community: boolean }> = [];
+  if (options.builtinRawEnv !== undefined) {
+    for (const token of tokenizePluginInput(options.builtinRawEnv)) {
+      if (PLUGIN_ID_REGEX.test(token)) {
+        builtinSpecs.push({
+          spec: { kind: "workspace", raw: token, path: `plugins/${token}` },
+          forced: false,
+          community: false,
+        });
+      } else {
+        builtinSpecs.push({ spec: parsePluginSpec(token), forced: false, community: false });
+      }
+    }
+  } else if (existsSync(resolve(options.workspaceRoot, "plugins"))) {
+    for (const id of DEFAULT_BUILTIN_PLUGINS) {
+      builtinSpecs.push({
+        spec: { kind: "workspace", raw: id, path: `plugins/${id}` },
+        forced: false,
+        community: false,
+      });
+    }
+  }
+
+  const baseSpecs = parsePluginSpecs(options.rawEnv).map((spec) => ({
+    spec,
+    forced: false,
+    community: true,
+  }));
   const forcedTokens = tokenizePluginInput(options.forcedRawEnv ?? "");
   const forcedModuleIds = new Set<string>();
-  const combinedSpecs = [...baseSpecs];
-  const seenRawSpecs = new Set(baseSpecs.map((item) => item.spec.raw));
+  const combinedSpecs = [...builtinSpecs, ...baseSpecs];
+  const seenRawSpecs = new Set(combinedSpecs.map((item) => item.spec.raw));
 
   for (const token of forcedTokens) {
     if (PLUGIN_ID_REGEX.test(token)) {
@@ -280,7 +330,7 @@ export async function syncPlugins(options: SyncPluginsOptions): Promise<{
       existing.forced = true;
     } else if (!seenRawSpecs.has(spec.raw)) {
       seenRawSpecs.add(spec.raw);
-      combinedSpecs.push({ spec, forced: true });
+      combinedSpecs.push({ spec, forced: true, community: true });
     }
   }
 
@@ -296,15 +346,23 @@ export async function syncPlugins(options: SyncPluginsOptions): Promise<{
   const pluginEntries: PluginCodegenEntry[] = [];
 
   for (let i = 0; i < combinedSpecs.length; i += 1) {
-    const { spec, forced } = combinedSpecs[i]!;
+    const { spec, forced, community } = combinedSpecs[i]!;
     const destRoot = resolve(pluginsWorkDir, `plugin-${i}`);
+    let pluginRoot: string;
 
-    if (spec.kind === "local") {
+    if (spec.kind === "workspace") {
+      const srcDir = resolve(options.workspaceRoot, spec.path);
+      if (!existsSync(srcDir)) {
+        throw new Error(`Built-in workspace plugin directory not found: "${spec.path}"`);
+      }
+      pluginRoot = srcDir;
+    } else if (spec.kind === "local") {
       const srcDir = resolve(options.workspaceRoot, spec.path);
       if (!existsSync(srcDir)) {
         throw new Error(`Local plugin directory not found: "${spec.path}"`);
       }
       cpSync(srcDir, destRoot, { recursive: true });
+      pluginRoot = destRoot;
     } else {
       const archiveUrl = `https://codeload.github.com/${spec.owner}/${spec.repo}/tar.gz/${encodeURIComponent(spec.ref)}`;
       const headers: Record<string, string> = { "User-Agent": "rin-plugin-fetcher" };
@@ -319,10 +377,8 @@ export async function syncPlugins(options: SyncPluginsOptions): Promise<{
       }
       const tarGzBytes = new Uint8Array(await res.arrayBuffer());
       await extractTarGz(tarGzBytes, destRoot);
+      pluginRoot = spec.subpath ? resolve(destRoot, spec.subpath) : destRoot;
     }
-
-    const pluginRoot =
-      spec.kind === "github" && spec.subpath ? resolve(destRoot, spec.subpath) : destRoot;
     const manifestPath = resolve(pluginRoot, "rin-plugin.json");
     if (!existsSync(manifestPath)) {
       throw new Error(`Missing rin-plugin.json in plugin "${spec.raw}"`);
@@ -374,8 +430,8 @@ export async function syncPlugins(options: SyncPluginsOptions): Promise<{
         styleRel,
       });
     } else {
-      if (BUILTIN_MODULE_IDS.has(manifest.id) || seenModuleIds.has(manifest.id)) {
-        throw new Error(`Duplicate or reserved plugin id "${manifest.id}" in "${spec.raw}"`);
+      if (seenModuleIds.has(manifest.id)) {
+        throw new Error(`Duplicate plugin id "${manifest.id}" in "${spec.raw}"`);
       }
       seenModuleIds.add(manifest.id);
 
@@ -421,7 +477,7 @@ export async function syncPlugins(options: SyncPluginsOptions): Promise<{
         });
       }
 
-      const isLocked = forced || forcedModuleIds.has(manifest.id);
+      const isLocked = forced || Boolean(manifest.locked) || forcedModuleIds.has(manifest.id);
       if (isLocked) {
         forcedModuleIds.add(manifest.id);
       }
@@ -440,6 +496,7 @@ export async function syncPlugins(options: SyncPluginsOptions): Promise<{
         islandImports,
         styleRel,
         forced: isLocked,
+        community,
       });
     }
   }

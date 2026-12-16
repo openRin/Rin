@@ -1,4 +1,15 @@
 <script setup lang="ts">
+import {
+  AdminSkeleton,
+  cachedGet,
+  coreApi,
+  isModuleEnabled,
+  PluginSlot,
+  peekCache,
+  RENDER_VERSION,
+  sessionState,
+  useAdminI18n,
+} from "@openrin/admin-sdk";
 import type {
   AnalyticsOverviewDTO,
   HealthResponse,
@@ -7,13 +18,6 @@ import type {
 import type { TranslationKey } from "@openrin/i18n";
 import { RinBadge, RinCard, RinColumn, RinGrid, RinRow } from "@openrin/ui";
 import { computed, onMounted, ref } from "vue";
-import AdminSkeleton from "../components/AdminSkeleton.vue";
-import PluginSlot from "../components/PluginSlot.vue";
-import { apiClient } from "../lib/api-client.ts";
-import { useAdminI18n } from "../lib/i18n.ts";
-import { isModuleEnabled } from "../lib/modules.ts";
-import { RENDER_VERSION } from "../lib/render-version.ts";
-import { sessionState } from "../lib/session.ts";
 
 const { t } = useAdminI18n();
 const health = ref<HealthResponse | null>(null);
@@ -106,9 +110,9 @@ const bindingRows = computed<BindingStatusRow[]>(() => {
   ];
 });
 
-const cachedHealth = apiClient.peekHealth();
-const cachedBootstrap = apiClient.peekSiteBootstrap();
-const cachedOverview = apiClient.peekAnalyticsOverview();
+const cachedHealth = coreApi.peekHealth();
+const cachedBootstrap = coreApi.peekSiteBootstrap();
+const cachedOverview = peekCache<AnalyticsOverviewDTO>("/api/v1/admin/analytics/overview");
 
 if (cachedHealth) health.value = cachedHealth;
 if (cachedBootstrap) bootstrap.value = cachedBootstrap;
@@ -120,15 +124,17 @@ if (cachedHealth && cachedBootstrap) {
 onMounted(async () => {
   try {
     const [healthRes, siteRes] = await Promise.all([
-      apiClient.getHealth(),
-      apiClient.getSiteBootstrap(),
+      coreApi.getHealth(),
+      coreApi.getSiteBootstrap(),
     ]);
     health.value = healthRes;
     bootstrap.value = siteRes;
 
     if (sessionState.user?.role === "admin") {
       overview.value = isModuleEnabled("analytics")
-        ? await apiClient.getAnalyticsOverview().catch(() => null)
+        ? await cachedGet<AnalyticsOverviewDTO>("/api/v1/admin/analytics/overview").catch(
+            () => null,
+          )
         : null;
     } else {
       overview.value = null;

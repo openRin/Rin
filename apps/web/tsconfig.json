@@ -12,5 +12,5 @@
     "scripts/**/*.ts",
     "vite.client.config.ts"
   ],
-  "exclude": ["src/islands/**", "src/client/**", "dist/**"]
+  "exclude": ["src/islands/**", "src/client/**", "src/generated/islands.ts", "dist/**"]
 }

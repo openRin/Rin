@@ -5,6 +5,7 @@ import type {
   ThemeMetadata,
 } from "@openrin/contracts";
 import {
+  type FastBatchContributor,
   fetchEntryPageFast,
   fetchPublishedEntriesBatchFast,
   fetchSiteContextFast,
@@ -14,7 +15,6 @@ import {
 import { normalizeLocaleTag } from "@openrin/i18n";
 import type { ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";
-import { tagsEntryBatchContributor, tagsFastBatchContributor } from "../plugins/tags/server.ts";
 import { Router } from "../router.ts";
 
 export function createPublicRoutes(
@@ -63,11 +63,17 @@ export function createPublicRoutes(
     const offset = Math.max(0, Number.parseInt(c.req.query("offset") ?? "", 10) || 0);
     const tagSlug = c.req.query("tag")?.trim() || undefined;
 
-    const tagsActive = c.get("pluginHost")?.kernel.getFiber("tags")?.state === "active";
+    const host = c.get("pluginHost");
+    const contributors = host
+      ? ((await host.kernel.events.waterfall(
+          "public:entries-contributors",
+          [],
+        )) as FastBatchContributor[])
+      : [];
     const batch = await fetchPublishedEntriesBatchFast(rawDb, {
       type,
       tagSlug,
-      contributors: tagsActive ? [tagsFastBatchContributor] : [],
+      contributors,
     });
     const locale = normalizeLocaleTag(c.req.query("locale")) ?? batch.site.i18n.defaultLocale;
     const limit = Math.min(
@@ -86,9 +92,15 @@ export function createPublicRoutes(
 
   app.get("/entries/:slug", async (c) => {
     const slug = c.req.param("slug");
-    const tagsActive = c.get("pluginHost")?.kernel.getFiber("tags")?.state === "active";
+    const host = c.get("pluginHost");
+    const contributors = host
+      ? ((await host.kernel.events.waterfall(
+          "public:entry-contributors",
+          [],
+        )) as FastBatchContributor[])
+      : [];
     const batch = await fetchEntryPageFast(c.get("rawDb"), slug, undefined, {
-      contributors: tagsActive ? [tagsEntryBatchContributor] : [],
+      contributors,
     });
     const locale = normalizeLocaleTag(c.req.query("locale")) ?? batch.site.i18n.defaultLocale;
     const built = batch.buildEntry(locale);

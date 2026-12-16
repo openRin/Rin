@@ -9,13 +9,13 @@
     "check": "tsc --runExternalCode --noEmit"
   },
   "dependencies": {
+    "@openrin/admin-sdk": "workspace:*",
     "@openrin/contracts": "workspace:*",
     "@openrin/edge-core": "workspace:*",
     "@openrin/i18n": "workspace:*",
     "@openrin/markdown": "workspace:*",
     "@openrin/plugin-kernel": "workspace:*",
     "@openrin/ui": "workspace:*",
-    "echarts": "^6.1.0",
     "katex": "^0.19.1",
     "lucide-vue-next": "^1.0.0",
     "mermaid": "^12.4.1",

@@ -11,6 +11,7 @@ import type {
 } from "@openrin/contracts";
 import { createApiApp, type RinEnv } from "../index.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
+import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
 const TEST_THEMES: ThemeMetadata[] = [
   {
@@ -54,7 +55,7 @@ async function bootstrapTestApp() {
   );
 
   const env: RinEnv = { DB: createSqliteD1Mock(sqlite) };
-  const api = createApiApp({ themes: TEST_THEMES });
+  const api = createApiApp({ plugins: TEST_BUILTIN_PLUGINS, themes: TEST_THEMES });
 
   const req = (path: string, init?: RequestInit) =>
     api.fetch(new Request(`https://rin.example${path}`, init), env);

@@ -1,0 +1,13 @@
+{
+  "manifestVersion": 2,
+  "id": "analytics-insights",
+  "kind": "plugin",
+  "name": "Analytics Insights",
+  "version": "1.0.0",
+  "author": "Rin",
+  "description": "Time-series stacked charts for visits and comments with tiered auto-compaction",
+  "defaultEnabled": true,
+  "server": "./src/server.ts",
+  "ssr": "./src/ssr.tsx",
+  "admin": "./src/admin.ts"
+}

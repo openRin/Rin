@@ -1,0 +1,13 @@
+{
+  "manifestVersion": 2,
+  "id": "moments",
+  "kind": "plugin",
+  "name": "Moments",
+  "version": "1.0.0",
+  "author": "Rin",
+  "description": "Lightweight short-form status stream and microblog",
+  "defaultEnabled": true,
+  "server": "./src/server.ts",
+  "ssr": "./src/ssr.tsx",
+  "admin": "./src/admin.ts"
+}

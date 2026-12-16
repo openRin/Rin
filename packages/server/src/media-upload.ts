@@ -24,6 +24,7 @@ const ALLOWED_IMAGE_MIME_TO_EXT: Record<string, string> = {
   "image/webp": "webp",
   "image/gif": "gif",
   "image/avif": "avif",
+  "image/x-icon": "ico",
   "image/svg+xml": "svg",
 };
 

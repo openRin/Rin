@@ -8,8 +8,9 @@ The workspace is organized into four layers:
 
 - Foundation packages: `@openrin/contracts`, `@openrin/i18n`, `@openrin/markdown`, `@openrin/db`, and `@openrin/ui` provide validation schemas, translations, Markdown rendering and sanitization, database helpers, and Vue 3 UI components.
 - Plugin and edge layer: `@openrin/plugin-kernel` manages plugin lifecycles and dependency injection, and `@openrin/edge-core` wraps Cloudflare D1, R2, background tasks, page caching, and live fragments.
-- Blog domain and themes: `@openrin/core` and `@openrin/server` implement the blog services and built-in plugins; `@openrin/theme-sdk` and `@openrin/theme-classic` handle server rendering and the default theme.
-- Applications: `apps/web` is the Cloudflare Worker entrypoint and lightweight frontend scripts; `apps/admin` is the Vue 3 admin console served under `/admin/`.
+- Blog core, themes, and admin SDK: `@openrin/core` and `@openrin/server` provide shared blog helpers and an empty-shell API runtime; `@openrin/theme-sdk`, `@openrin/theme-classic`, and `@openrin/admin-sdk` handle SSR, the default theme, and the shared Admin SDK.
+- Built-in plugin workspace: `plugins/*` contains all 15 built-in plugins (`auth`, `entries`, `media`, `renderer-jsx`, `themes`, `tags`, `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`, `mcp`), bundled alongside community plugins via `RIN_BUILTIN_PLUGINS` and `RIN_PLUGINS`.
+- Applications: `apps/web` is the empty-shell Cloudflare Worker entrypoint; `apps/admin` is the empty-shell Vue 3 admin console under `/admin/` that mounts bundled admin plugins at boot.
 
 Community themes (such as [Shiue](https://github.com/openRin/theme-shiue)) and plugins live in their own repositories and are bundled in at build time via `RIN_PLUGINS`.
 

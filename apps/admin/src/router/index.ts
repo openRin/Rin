@@ -1,17 +1,16 @@
+import {
+  coreApi,
+  ensureCurrentUser,
+  ensureSetupStatus,
+  hasLoadedModuleStates,
+  isModuleEnabled,
+} from "@openrin/admin-sdk";
 import { reactive } from "vue";
 import { createRouter, createWebHistory } from "vue-router";
 import AdminShell from "../components/AdminShell.vue";
-import { apiClient } from "../lib/api-client.ts";
-import { hasLoadedModuleStates, isModuleEnabled } from "../lib/modules.ts";
-import { ensureCurrentUser, ensureSetupStatus } from "../lib/session.ts";
 import DashboardPage from "../pages/DashboardPage.vue";
-import EntriesPage from "../pages/EntriesPage.vue";
-import MediaPage from "../pages/MediaPage.vue";
 import ModulesPage from "../pages/ModulesPage.vue";
 import SettingsPage from "../pages/SettingsPage.vue";
-import ThemesPage from "../pages/ThemesPage.vue";
-import TokensPage from "../pages/TokensPage.vue";
-import UsersPage from "../pages/UsersPage.vue";
 
 export type RouteSkeletonVariant = "list" | "grid" | "dashboard" | "form" | "editor" | "inline";
 
@@ -40,49 +39,9 @@ export const router = createRouter({
           meta: { titleKey: "admin.dashboard", skeleton: "dashboard" },
         },
         {
-          path: "entries",
-          component: EntriesPage,
-          meta: { entryType: "post", titleKey: "admin.entries", skeleton: "list" },
-        },
-        {
-          path: "entries/new",
-          component: () => import("../pages/EntryEditorPage.vue"),
-          meta: { titleKey: "adminEditor.newEntry", wide: true, skeleton: "editor" },
-        },
-        {
-          path: "entries/:id",
-          component: () => import("../pages/EntryEditorPage.vue"),
-          meta: { titleKey: "adminEditor.editEntry", wide: true, skeleton: "editor" },
-        },
-        {
-          path: "pages",
-          component: EntriesPage,
-          meta: { entryType: "page", titleKey: "admin.pages", skeleton: "list" },
-        },
-        {
-          path: "media",
-          component: MediaPage,
-          meta: { titleKey: "admin.media", skeleton: "grid" },
-        },
-        {
           path: "modules",
           component: ModulesPage,
           meta: { titleKey: "admin.modules", adminOnly: true, skeleton: "grid" },
-        },
-        {
-          path: "themes",
-          component: ThemesPage,
-          meta: { titleKey: "admin.themes", adminOnly: true, skeleton: "form" },
-        },
-        {
-          path: "users",
-          component: UsersPage,
-          meta: { titleKey: "admin.users", adminOnly: true, skeleton: "list" },
-        },
-        {
-          path: "tokens",
-          component: TokensPage,
-          meta: { titleKey: "admin.tokens", skeleton: "list" },
         },
         {
           path: "settings",
@@ -97,7 +56,7 @@ export const router = createRouter({
         },
       ],
     },
-    { path: "/:pathMatch(.*)*", redirect: "/" },
+    { path: "/:pathMatch(.*)*", name: "admin-fallback", redirect: "/" },
   ],
 });
 
@@ -127,6 +86,15 @@ router.beforeEach(async (to) => {
     if (!user) {
       return "/login";
     }
+    if (!hasLoadedModuleStates.value) {
+      await coreApi.ensureModuleStates().catch(() => {});
+      if (to.name === "admin-fallback") {
+        const resolved = router.resolve(to.fullPath);
+        if (resolved.name && resolved.name !== "admin-fallback") {
+          return to.fullPath;
+        }
+      }
+    }
     if (to.matched.some((record) => record.meta.adminOnly) && user.role !== "admin") {
       return "/";
     }
@@ -139,7 +107,7 @@ router.beforeEach(async (to) => {
         return "/";
       }
     } else {
-      void apiClient.ensureModuleStates().catch(() => {});
+      void coreApi.ensureModuleStates().catch(() => {});
     }
   }
 

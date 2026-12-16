@@ -11,6 +11,7 @@ import type {
 import { RENDER_VERSION } from "@openrin/markdown/edge";
 import { createApiApp, createPublicMetaApp, type RinEnv } from "../index.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
+import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
 function createMockR2Bucket() {
   const store = new Map<string, { body: Uint8Array; contentType: string }>();
@@ -73,7 +74,7 @@ async function setupEntriesEnv() {
     MEDIA_BUCKET: mockR2.bucket,
   };
 
-  const api = createApiApp();
+  const api = createApiApp({ plugins: TEST_BUILTIN_PLUGINS });
   const meta = createPublicMetaApp();
 
   const req = (path: string, init?: RequestInit) =>

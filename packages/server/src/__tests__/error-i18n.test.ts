@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import type { ApiErrorResponse, AuthTokenResponse } from "@openrin/contracts";
 import { createApiApp, type RinEnv } from "../index.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
+import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
 function createBootstrappedEnv() {
   const sqlite = new Database(":memory:");
@@ -26,7 +27,7 @@ function createBootstrappedEnv() {
   );
 
   const env: RinEnv = { DB: createSqliteD1Mock(sqlite) };
-  const api = createApiApp();
+  const api = createApiApp({ plugins: TEST_BUILTIN_PLUGINS });
   const req = (path: string, init?: RequestInit) =>
     api.fetch(new Request(`https://rin.example${path}`, init), env);
 

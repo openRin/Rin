@@ -28,6 +28,14 @@ RIN_PLUGINS="
 RIN_PLUGINS="local:./my-plugin" bun run build
 ```
 
+### 裁剪内置插件（`RIN_BUILTIN_PLUGINS`）
+
+全部 15 个内置插件存放在 `plugins/*` 中。默认构建会打包全部内置插件；如果你希望在构建期按需裁剪（例如只保留核心文章与媒体能力），可以显式设置 `RIN_BUILTIN_PLUGINS`：
+
+```bash
+RIN_BUILTIN_PLUGINS="auth,entries,media,renderer-jsx,themes" bun run build
+```
+
 ## 开发插件或主题
 
 如果你想编写自己的插件或主题，可以继续阅读以下文档：

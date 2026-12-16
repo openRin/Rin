@@ -8,8 +8,9 @@ Rin 运行在 Cloudflare Workers 和 D1 上。底层只负责和 Cloudflare 平�
 
 - 基础包：`@openrin/contracts`、`@openrin/i18n`、`@openrin/markdown`、`@openrin/db` 和 `@openrin/ui` 提供数据校验、多语言文案、Markdown 渲染与消毒、数据库辅助函数以及管理后台的基础 Vue 组件。
 - 插件与边缘层：`@openrin/plugin-kernel` 管理插件生命周期和依赖注入，`@openrin/edge-core` 封装 Cloudflare 的数据库、存储、后台任务、页面缓存和实时片段能力。
-- 博客功能与主题：`@openrin/core` 和 `@openrin/server` 实现博客逻辑并挂载内置插件；`@openrin/theme-sdk` 和 `@openrin/theme-classic` 负责服务端渲染和默认主题。
-- 应用入口：`apps/web` 是运行在边缘的 Worker 入口与前台交互脚本；`apps/admin` 是托管在 `/admin/` 下的 Vue 3 管理后台。
+- 博客功能与主题：`@openrin/core` 和 `@openrin/server` 提供博客共享核心与纯空壳 API 运行时；`@openrin/theme-sdk`、`@openrin/theme-classic` 和 `@openrin/admin-sdk` 分别负责前台主题渲染、默认主题以及管理后台 SDK。
+- 内置插件工作区：`plugins/*` 存放全部 15 个内置插件（`auth`、`entries`、`media`、`renderer-jsx`、`themes`、`tags`、`comments`、`search`、`moments`、`friends`、`analytics`、`analytics-insights`、`ai-summary`、`importer`、`mcp`），构建时与社区插件一起通过 `RIN_BUILTIN_PLUGINS` 和 `RIN_PLUGINS` 同步打包。
+- 应用入口：`apps/web` 是运行在边缘的纯空壳 Worker 入口；`apps/admin` 是托管在 `/admin/` 下的 Vue 3 空壳管理后台，在启动时挂载打包进来的后台插件。
 
 社区主题（例如 [Shiue](https://github.com/openRin/theme-shiue)）和社区插件存放在各自独立的仓库中，构建时通过 `RIN_PLUGINS` 一起打包进项目。
 

@@ -1,5 +1,16 @@
 <script setup lang="ts">
 import {
+  applyPendingMigrations,
+  dismissRenderUpgradePrompt,
+  migrationState,
+  RENDER_VERSION,
+  renderVersionState,
+  runBatchRerender,
+  sessionState,
+  useAdminI18n,
+  useMirrorSync,
+} from "@openrin/admin-sdk";
+import {
   RinBadge,
   RinButton,
   RinCallout,
@@ -11,16 +22,6 @@ import {
 import { Database, Layers, RefreshCw } from "lucide-vue-next";
 import { computed } from "vue";
 import { useRoute } from "vue-router";
-import { useAdminI18n } from "../lib/i18n.ts";
-import {
-  dismissRenderUpgradePrompt,
-  RENDER_VERSION,
-  renderVersionState,
-  runBatchRerender,
-} from "../lib/render-version.ts";
-import { sessionState } from "../lib/session.ts";
-import { applyPendingMigrations, migrationState } from "../lib/system-notices.ts";
-import { useMirrorSync } from "../lib/use-mirror-sync.ts";
 
 const route = useRoute();
 const { t } = useAdminI18n();

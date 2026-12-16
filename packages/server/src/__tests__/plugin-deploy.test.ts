@@ -12,6 +12,7 @@ import type {
 import { signGitHubAppJwt, wrapPkcs1ToPkcs8 } from "../github-app.ts";
 import { createApiApp, type RinEnv } from "../index.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
+import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
 function toPem(der: Uint8Array, label: string): string {
   let bin = "";
@@ -65,7 +66,7 @@ async function bootstrapTestApp() {
   }
 
   const env: RinEnv = { DB: createSqliteD1Mock(sqlite) };
-  const api = createApiApp({ themes: [] });
+  const api = createApiApp({ plugins: TEST_BUILTIN_PLUGINS, themes: [] });
 
   const req = (path: string, init?: RequestInit) =>
     api.fetch(new Request(`https://rin.example${path}`, init), env);
@@ -437,8 +438,8 @@ describe("GitHub App & Actions plugin deploy", () => {
       settingsSchema: [],
     };
 
-    const appBefore = createApiApp({ themes: [classic] });
-    const appAfter = createApiApp({ themes: [classic, shiue] });
+    const appBefore = createApiApp({ plugins: TEST_BUILTIN_PLUGINS, themes: [classic] });
+    const appAfter = createApiApp({ plugins: TEST_BUILTIN_PLUGINS, themes: [classic, shiue] });
 
     const adminBefore = await appBefore.fetch(
       new Request("https://rin.example/v1/admin/settings", { headers: authHeader }),

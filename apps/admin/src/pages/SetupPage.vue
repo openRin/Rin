@@ -1,4 +1,11 @@
 <script setup lang="ts">
+import {
+  coreApi,
+  markInitialized,
+  setSessionUser,
+  toastApiError,
+  useAdminI18n,
+} from "@openrin/admin-sdk";
 import type { SupportedLocale } from "@openrin/contracts";
 import {
   RinButton,
@@ -11,10 +18,6 @@ import {
 } from "@openrin/ui";
 import { ref } from "vue";
 import { useRouter } from "vue-router";
-import { apiClient } from "../lib/api-client.ts";
-import { useAdminI18n } from "../lib/i18n.ts";
-import { markInitialized, setSessionUser } from "../lib/session.ts";
-import { toastApiError } from "../lib/ui-utils.ts";
 
 const router = useRouter();
 const { locale, localeMenuItems, localeSelectOptions, setLocale, t } = useAdminI18n();
@@ -29,7 +32,7 @@ const submitting = ref(false);
 async function handleSubmit() {
   submitting.value = true;
   try {
-    const res = await apiClient.setupSite({
+    const res = await coreApi.setupSite({
       siteName: siteName.value,
       siteDescription: siteDescription.value,
       defaultLocale: defaultLocale.value,

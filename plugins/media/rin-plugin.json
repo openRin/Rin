@@ -1,0 +1,12 @@
+{
+  "manifestVersion": 2,
+  "id": "media",
+  "kind": "plugin",
+  "name": "Media Library",
+  "version": "1.0.0",
+  "author": "Rin",
+  "description": "Media asset uploads, variants, and storage management",
+  "defaultEnabled": true,
+  "server": "./src/server.ts",
+  "admin": "./src/admin.ts"
+}

@@ -1,9 +1,8 @@
 <script setup lang="ts">
+import { AdminSectionCard, useAdminI18n } from "@openrin/admin-sdk";
 import type { MirrorStatusDTO } from "@openrin/contracts";
 import { RinBadge, RinButton, RinCode, RinProgress, RinRow } from "@openrin/ui";
 import { computed } from "vue";
-import { useAdminI18n } from "../../lib/i18n.ts";
-import AdminSectionCard from "../AdminSectionCard.vue";
 
 const props = defineProps<{
   status: MirrorStatusDTO | null;

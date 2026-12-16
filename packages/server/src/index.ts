@@ -11,7 +11,6 @@ import {
   type RegisteredServerPluginEntry,
   ServerPluginHost,
 } from "./plugin-host.ts";
-import { createBuiltinServerPlugins } from "./plugins/builtin.ts";
 import { Router } from "./router.ts";
 import { createHealthRoutes } from "./routes/health.ts";
 import { createPublicRoutes } from "./routes/public.ts";
@@ -19,6 +18,7 @@ import { serverTimingMiddleware } from "./timing.ts";
 
 export interface CreateApiAppOptions {
   themes?: readonly ThemeMetadata[];
+  plugins?: readonly RegisteredServerPluginEntry[];
   communityPlugins?: readonly RegisteredServerPluginEntry[];
   lockedModuleIds?: readonly string[];
   onMirrorSync?: (
@@ -32,15 +32,16 @@ export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEn
   const themes = options.themes ?? [];
   const staticLockedIds = options.lockedModuleIds ?? [];
   const app = new Router<ServerEnv>();
+  const allPlugins = [...(options.plugins ?? []), ...(options.communityPlugins ?? [])];
 
   const host = new ServerPluginHost(
     app,
     undefined as unknown as D1Database,
-    [
-      ...createBuiltinServerPlugins((req, env, execCtx) => app.fetch(req, env, execCtx)),
-      ...(options.communityPlugins ?? []),
-    ],
+    allPlugins,
     staticLockedIds,
+  );
+  host.kernel.provide("internalFetch", (req, env, execCtx) =>
+    app.fetch(req, env as RinEnv, execCtx as ExecutionContext),
   );
   attachHostToApp(app, host);
   const moduleManifests = host.getAllManifests();
@@ -85,7 +86,9 @@ export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEn
     import("./routes/plugin-deploy.ts").then((m) => m.createPluginDeployRoutes()),
   );
   app.lazy("/v1/admin/plugins", () =>
-    import("./routes/admin-plugins-runtime.ts").then((m) => m.createAdminPluginRuntimeRoutes(host)),
+    import("./routes/admin-plugins-runtime.ts").then((m) =>
+      m.createAdminPluginRuntimeRoutes(host, themes),
+    ),
   );
   app.lazy("/v1/admin", () =>
     import("./routes/admin-settings.ts").then((m) =>

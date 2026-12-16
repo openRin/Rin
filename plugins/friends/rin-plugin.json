@@ -1,0 +1,16 @@
+{
+  "manifestVersion": 2,
+  "id": "friends",
+  "kind": "plugin",
+  "name": "Friends",
+  "version": "1.0.0",
+  "author": "Rin",
+  "description": "Blogroll links, public application flow, and optional Cron health checks",
+  "defaultEnabled": true,
+  "server": "./src/server.ts",
+  "ssr": "./src/ssr.tsx",
+  "admin": "./src/admin.ts",
+  "islands": {
+    "FriendApply": "./src/island.ts"
+  }
+}

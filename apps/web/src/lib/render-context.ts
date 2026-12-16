@@ -9,7 +9,7 @@ import {
   type ThemeSiteViewModel,
 } from "@openrin/theme-sdk";
 import { FORCED_MODULE_IDS, loadActiveTheme } from "../../rin.config.ts";
-import { COMMUNITY_SSR_PLUGINS } from "../generated/ssr-plugins.ts";
+import { BUNDLED_SSR_PLUGINS, COMMUNITY_SSR_PLUGINS } from "../generated/ssr-plugins.ts";
 import { getSsrPluginHost, type SsrPluginHost } from "./ssr-kernel.ts";
 
 export interface WorkerRenderEnv {
@@ -35,7 +35,7 @@ export async function resolveEffectiveSite(
   ssrHost: SsrPluginHost = getSsrPluginHost(),
 ): Promise<PublicSiteConfig> {
   const resolvedModules = { ...site.modules };
-  for (const mod of COMMUNITY_SSR_PLUGINS) {
+  for (const mod of [...BUNDLED_SSR_PLUGINS, ...COMMUNITY_SSR_PLUGINS]) {
     if (resolvedModules[mod.id] === undefined) {
       resolvedModules[mod.id] = mod.defaultEnabled ?? true;
     }

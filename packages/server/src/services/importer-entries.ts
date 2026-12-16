@@ -18,15 +18,15 @@ import {
 } from "@openrin/db";
 import { extractPlainText, renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
 import { prepareSyncEntryFtsStatements } from "../fts.ts";
+import { safeJsonParse } from "../utils.ts";
+import { compileRawHtmlFallback, prepareSyncTagsStatements } from "./entry-writer.ts";
 import {
   extractWxrTags,
   extractXmlTag,
   parseMarkdownFrontmatter,
   slugify,
   toIsoDate,
-} from "../routes/importer-parsers.ts";
-import { safeJsonParse } from "../utils.ts";
-import { compileRawHtmlFallback, prepareSyncTagsStatements } from "./entry-writer.ts";
+} from "./importer-parsers.ts";
 
 const CHUNK_SIZE = 50;
 

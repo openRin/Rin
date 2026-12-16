@@ -1,0 +1,16 @@
+import type { PluginMigration } from "@openrin/plugin-kernel/server";
+
+export const ANALYTICS_MIGRATIONS: readonly PluginMigration[] = [
+  {
+    name: "0001_init_analytics.sql",
+    ownedTables: ["entry_stats"],
+    sql: `CREATE TABLE IF NOT EXISTS entry_stats (
+  entry_id INTEGER PRIMARY KEY NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+  pv INTEGER DEFAULT 0 NOT NULL,
+  hll_data TEXT DEFAULT '' NOT NULL,
+  updated_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL
+);`,
+  },
+];
+
+export default ANALYTICS_MIGRATIONS;

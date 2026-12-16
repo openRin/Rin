@@ -1,0 +1,12 @@
+{
+  "manifestVersion": 2,
+  "id": "themes",
+  "kind": "plugin",
+  "name": "Themes & Appearance",
+  "description": "Theme switcher, appearance settings, and dashboard theme summary",
+  "version": "1.0.0",
+  "author": "Rin",
+  "defaultEnabled": true,
+  "locked": true,
+  "admin": "./src/admin.ts"
+}

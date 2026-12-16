@@ -1,4 +1,11 @@
 <script setup lang="ts">
+import {
+  AdminSkeleton,
+  coreApi,
+  toastApiError,
+  useAdminI18n,
+  usePolling,
+} from "@openrin/admin-sdk";
 import type { PluginDeployStatusDTO } from "@openrin/contracts";
 import {
   confirmDialog,
@@ -27,11 +34,6 @@ import {
 } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { usePolling } from "../composables/usePolling.ts";
-import { apiClient } from "../lib/api-client.ts";
-import { useAdminI18n } from "../lib/i18n.ts";
-import { toastApiError } from "../lib/ui-utils.ts";
-import AdminSkeleton from "./AdminSkeleton.vue";
 import AddPluginRepoDialog from "./plugin-deploy/AddPluginRepoDialog.vue";
 import DeployTargetDialog from "./plugin-deploy/DeployTargetDialog.vue";
 import GitHubAppCreateDialog from "./plugin-deploy/GitHubAppCreateDialog.vue";
@@ -42,7 +44,7 @@ const emit = defineEmits<{ deployed: [] }>();
 const route = useRoute();
 const router = useRouter();
 
-const cachedStatus = apiClient.peekPluginDeployStatus();
+const cachedStatus = coreApi.peekPluginDeployStatus();
 const hasLoaded = ref(Boolean(cachedStatus));
 const status = ref<PluginDeployStatusDTO>(
   cachedStatus ?? {
@@ -79,7 +81,7 @@ function startPollingIfActive() {
 
 async function loadStatus(refresh = false) {
   try {
-    status.value = await apiClient.getPluginDeployStatus(refresh);
+    status.value = await coreApi.getPluginDeployStatus(refresh);
     startPollingIfActive();
   } catch (err) {
     if (refresh) {
@@ -105,7 +107,7 @@ onMounted(async () => {
 async function handleCreateApp(appName?: string, org?: string) {
   creatingApp.value = true;
   try {
-    const res = await apiClient.createGitHubAppManifest({
+    const res = await coreApi.createGitHubAppManifest({
       ...(appName?.trim() ? { appName: appName.trim() } : {}),
       ...(org?.trim() ? { org: org.trim() } : {}),
     });
@@ -125,7 +127,7 @@ function openInstallUrl() {
 async function handleSyncInstallation() {
   syncingInstall.value = true;
   try {
-    status.value = await apiClient.syncGitHubAppInstallations();
+    status.value = await coreApi.syncGitHubAppInstallations();
     toast.success(t("adminPlugins.syncedToast"));
   } catch (err) {
     toastApiError(err, t("common.error"));
@@ -149,7 +151,7 @@ async function confirmDisconnect() {
   });
   if (!ok) return;
   try {
-    status.value = await apiClient.disconnectGitHubApp();
+    status.value = await coreApi.disconnectGitHubApp();
     stopPolling();
     toast.success(t("adminPlugins.disconnectedToast"));
   } catch (err) {
@@ -198,7 +200,7 @@ async function confirmRemoveRepo(spec: string) {
   if (!ok) return;
   savingRepos.value = true;
   try {
-    status.value = await apiClient.savePluginRepos(
+    status.value = await coreApi.savePluginRepos(
       status.value.plugins.filter((item) => item !== spec),
     );
     toast.success(t("adminPlugins.repoRemovedToast"));
@@ -248,7 +250,7 @@ async function handleDeployNow() {
 
   deploying.value = true;
   try {
-    status.value = await apiClient.triggerPluginDeploy();
+    status.value = await coreApi.triggerPluginDeploy();
     toast.success(t("adminPlugins.deployTriggeredToast"));
     startPollingIfActive();
   } catch (err) {
@@ -263,7 +265,7 @@ async function refreshRunStatus(silent = false) {
   const prevRun = status.value.lastDeploy;
   const prevKey = `${prevRun?.id ?? ""}:${prevRun?.status ?? ""}:${prevRun?.conclusion ?? ""}`;
   try {
-    const res = await apiClient.getPluginDeployRunStatus();
+    const res = await coreApi.getPluginDeployRunStatus();
     status.value = { ...status.value, lastDeploy: res.lastDeploy };
     const nextRun = res.lastDeploy;
     const nextKey = `${nextRun?.id ?? ""}:${nextRun?.status ?? ""}:${nextRun?.conclusion ?? ""}`;
@@ -275,7 +277,7 @@ async function refreshRunStatus(silent = false) {
       nextRun.conclusion === "success" &&
       nextKey !== prevKey
     ) {
-      apiClient.invalidatePluginCaches();
+      coreApi.invalidatePluginCaches();
       emit("deployed");
     }
   } catch {

@@ -1,0 +1,16 @@
+{
+  "manifestVersion": 2,
+  "id": "comments",
+  "kind": "plugin",
+  "name": "Comments",
+  "version": "1.0.0",
+  "author": "Rin",
+  "description": "Guest and member discussions with moderation and notifications",
+  "defaultEnabled": true,
+  "server": "./src/server.ts",
+  "ssr": "./src/ssr.tsx",
+  "admin": "./src/admin.ts",
+  "islands": {
+    "Comments": "./src/island.ts"
+  }
+}

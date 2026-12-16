@@ -7,6 +7,7 @@ import type { RinEnv } from "../env.ts";
 import { createApiApp } from "../index.ts";
 import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
+import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
 async function setupBatchTestEnv() {
   invalidateCorsOriginsCache();
@@ -63,7 +64,7 @@ async function setupBatchTestEnv() {
     .run("modules.states", JSON.stringify({ moments: true, friends: true }), now);
 
   const db = createSqliteD1Mock(sqlite);
-  const app = createApiApp();
+  const app = createApiApp({ plugins: TEST_BUILTIN_PLUGINS });
   const env: RinEnv = {
     DB: db,
     JWT_SECRET: "test-jwt-secret-key-at-least-32-chars-long",

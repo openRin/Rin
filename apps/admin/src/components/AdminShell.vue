@@ -1,4 +1,18 @@
 <script setup lang="ts">
+import {
+  AdminSkeleton,
+  adminNavItems,
+  clearSession,
+  coreApi,
+  hasLoadedModuleStates,
+  isModuleEnabled,
+  openRenderUpgradePrompt,
+  PluginSlot,
+  refreshSystemNotices,
+  renderVersionState,
+  sessionState,
+  useAdminI18n,
+} from "@openrin/admin-sdk";
 import type { FeatureId } from "@openrin/contracts";
 import type { TranslationKey } from "@openrin/i18n";
 import {
@@ -13,17 +27,14 @@ import {
 } from "@openrin/ui";
 import {
   FileText,
-  FolderKanban,
   Globe,
   HeartHandshake,
   Image,
-  KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
   MessageSquare,
   Moon,
-  Palette,
   Pencil,
   Puzzle,
   RefreshCw,
@@ -36,17 +47,8 @@ import {
 } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
-import { adminNavItems } from "../lib/admin-kernel.ts";
-import { apiClient } from "../lib/api-client.ts";
-import { useAdminI18n } from "../lib/i18n.ts";
-import { hasLoadedModuleStates, isModuleEnabled } from "../lib/modules.ts";
-import { openRenderUpgradePrompt, renderVersionState } from "../lib/render-version.ts";
-import { clearSession, sessionState } from "../lib/session.ts";
-import { refreshSystemNotices } from "../lib/system-notices.ts";
 import { routeNavigationState } from "../router/index.ts";
-import AdminSkeleton from "./AdminSkeleton.vue";
 import AdminSystemNotices from "./AdminSystemNotices.vue";
-import PluginSlot from "./PluginSlot.vue";
 import ProfileDialog from "./ProfileDialog.vue";
 
 const route = useRoute();
@@ -89,7 +91,7 @@ watch(
 
 onMounted(() => {
   isDark.value = document.documentElement.classList.contains("dark");
-  void apiClient.ensureModuleStates();
+  void coreApi.ensureModuleStates();
   void refreshSystemNotices(isAdminUser.value);
   window.addEventListener("keydown", handleEscapeKey);
   desktopMediaQuery = window.matchMedia("(min-width: 768px)");
@@ -120,7 +122,7 @@ async function handleLogout() {
     tone: "danger",
   });
   if (!ok) return;
-  await apiClient.logout();
+  await coreApi.logout();
   clearSession();
   await router.replace("/login");
 }
@@ -183,6 +185,13 @@ const PLUGIN_ICON_MAP: Record<string, typeof LayoutDashboard> = {
   image: Image,
 };
 
+function resolveNavIcon(icon: unknown): typeof LayoutDashboard {
+  if (typeof icon === "string") {
+    return PLUGIN_ICON_MAP[icon] ?? Puzzle;
+  }
+  return (icon as typeof LayoutDashboard) || Puzzle;
+}
+
 const navSections = computed<
   Array<{
     to: string;
@@ -190,40 +199,39 @@ const navSections = computed<
     icon: typeof LayoutDashboard;
     adminOnly: boolean;
     featureId?: FeatureId;
+    order?: number;
   }>
 >(() => {
-  const dynamicContent = adminNavItems.value
-    .filter((item) => item.order < 50)
-    .map((item) => ({
-      to: item.to,
-      label: item.labelKey ? t(item.labelKey as TranslationKey) : (item.label ?? item.id),
-      icon: (typeof item.icon === "string" && PLUGIN_ICON_MAP[item.icon]) || Puzzle,
-      adminOnly: Boolean(item.adminOnly),
-      ...(item.featureId ? { featureId: item.featureId as FeatureId } : {}),
-    }));
+  const toEntry = (item: (typeof adminNavItems.value)[number]) => ({
+    to: item.to,
+    label: item.labelKey ? t(item.labelKey as TranslationKey) : (item.label ?? item.id),
+    icon: resolveNavIcon(item.icon),
+    adminOnly: Boolean(item.adminOnly),
+    order: item.order,
+    ...(item.featureId ? { featureId: item.featureId as FeatureId } : {}),
+  });
 
-  const dynamicSystem = adminNavItems.value
-    .filter((item) => item.order >= 50)
-    .map((item) => ({
-      to: item.to,
-      label: item.labelKey ? t(item.labelKey as TranslationKey) : (item.label ?? item.id),
-      icon: (typeof item.icon === "string" && PLUGIN_ICON_MAP[item.icon]) || Puzzle,
-      adminOnly: Boolean(item.adminOnly),
-      ...(item.featureId ? { featureId: item.featureId as FeatureId } : {}),
-    }));
+  const contentItems = adminNavItems.value
+    .filter((item) => (item.section ?? "content") === "content")
+    .map(toEntry)
+    .sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
+
+  const appearanceItems = adminNavItems.value
+    .filter((item) => item.section === "appearance")
+    .map(toEntry)
+    .sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
+
+  const systemItems = [
+    { to: "/modules", label: t("admin.modules"), icon: Puzzle, adminOnly: true, order: 10 },
+    ...adminNavItems.value.filter((item) => item.section === "system").map(toEntry),
+    { to: "/settings", label: t("admin.settings"), icon: Settings, adminOnly: true, order: 40 },
+  ].sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
 
   return [
     { to: "/", label: t("admin.dashboard"), icon: LayoutDashboard, adminOnly: false },
-    { to: "/entries", label: t("admin.entries"), icon: FileText, adminOnly: false },
-    { to: "/pages", label: t("admin.pages"), icon: FolderKanban, adminOnly: false },
-    ...dynamicContent,
-    { to: "/media", label: t("admin.media"), icon: Image, adminOnly: false },
-    ...dynamicSystem,
-    { to: "/modules", label: t("admin.modules"), icon: Puzzle, adminOnly: true },
-    { to: "/themes", label: t("admin.themes"), icon: Palette, adminOnly: true },
-    { to: "/users", label: t("admin.users"), icon: Users, adminOnly: true },
-    { to: "/tokens", label: t("admin.tokens"), icon: KeyRound, adminOnly: false },
-    { to: "/settings", label: t("admin.settings"), icon: Settings, adminOnly: true },
+    ...contentItems,
+    ...appearanceItems,
+    ...systemItems,
   ];
 });
 </script>

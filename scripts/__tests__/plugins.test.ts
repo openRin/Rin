@@ -259,4 +259,38 @@ describe("RIN_PLUGINS parser and sync", () => {
       rmSync(ws, { recursive: true, force: true });
     }
   });
+
+  test("syncPlugins resolves RIN_BUILTIN_PLUGINS (default all 15, partial subset, and empty string)", async () => {
+    const repoRoot = resolve(import.meta.dir, "../..");
+    const ws = mkdtempSync(join(tmpdir(), "rin-builtin-sync-test-"));
+    try {
+      mkdirSync(resolve(ws, "apps/web/src/generated"), { recursive: true });
+      mkdirSync(resolve(ws, "apps/admin/src/generated"), { recursive: true });
+      // Symlink workspace plugins/ into temp workspace
+      const { symlinkSync } = await import("node:fs");
+      symlinkSync(resolve(repoRoot, "plugins"), resolve(ws, "plugins"));
+
+      const allRes = await syncPlugins({ rawEnv: "", workspaceRoot: ws });
+      expect(allRes.modules.length).toBe(15);
+      expect(allRes.modules).toContain("auth");
+      expect(allRes.modules).toContain("entries");
+      expect(allRes.modules).toContain("mcp");
+
+      const subsetRes = await syncPlugins({
+        rawEnv: "",
+        builtinRawEnv: "auth,entries,media,renderer-jsx,themes",
+        workspaceRoot: ws,
+      });
+      expect(subsetRes.modules).toEqual(["auth", "entries", "media", "renderer-jsx", "themes"]);
+
+      const noneRes = await syncPlugins({
+        rawEnv: "",
+        builtinRawEnv: "",
+        workspaceRoot: ws,
+      });
+      expect(noneRes.modules).toEqual([]);
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
+    }
+  });
 });

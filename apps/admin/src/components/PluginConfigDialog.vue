@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { coreApi, useAdminI18n } from "@openrin/admin-sdk";
 import type { PluginRuntimeInfoDTO } from "@openrin/contracts";
 import { type PluginConfigField, SECRET_MASK_SENTINEL } from "@openrin/plugin-kernel/schema";
 import {
@@ -13,8 +14,6 @@ import {
   toast,
 } from "@openrin/ui";
 import { computed, ref, watch } from "vue";
-import { apiClient } from "../lib/api-client.ts";
-import { useAdminI18n } from "../lib/i18n.ts";
 
 const open = defineModel<boolean>("open", { default: false });
 
@@ -112,7 +111,7 @@ async function handleSave() {
 
   saving.value = true;
   try {
-    await apiClient.updatePluginConfig(props.plugin.id, payload);
+    await coreApi.updatePluginConfig(props.plugin.id, payload);
     toast.success(t("adminModules.configSaved"));
     open.value = false;
     emit("saved");

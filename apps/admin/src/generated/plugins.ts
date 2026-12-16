@@ -6,4 +6,105 @@ export interface CommunityAdminPluginEntry extends ReconcilePluginEntry {
   readonly load: () => Promise<AdminPluginDefinition>;
 }
 
-export const COMMUNITY_ADMIN_PLUGINS: readonly CommunityAdminPluginEntry[] = [];
+export const BUNDLED_ADMIN_PLUGINS: readonly CommunityAdminPluginEntry[] = [
+  {
+    id: "auth",
+    defaultEnabled: true,
+    locked: true,
+    load: () =>
+      import("../../../../plugins/auth/src/admin.ts").then(
+        (m) => m.default as AdminPluginDefinition,
+      ),
+  },
+  {
+    id: "entries",
+    defaultEnabled: true,
+    locked: true,
+    load: () =>
+      import("../../../../plugins/entries/src/admin.ts").then(
+        (m) => m.default as AdminPluginDefinition,
+      ),
+  },
+  {
+    id: "media",
+    defaultEnabled: true,
+    locked: false,
+    load: () =>
+      import("../../../../plugins/media/src/admin.ts").then(
+        (m) => m.default as AdminPluginDefinition,
+      ),
+  },
+  {
+    id: "themes",
+    defaultEnabled: true,
+    locked: true,
+    load: () =>
+      import("../../../../plugins/themes/src/admin.ts").then(
+        (m) => m.default as AdminPluginDefinition,
+      ),
+  },
+  {
+    id: "comments",
+    defaultEnabled: true,
+    locked: false,
+    load: () =>
+      import("../../../../plugins/comments/src/admin.ts").then(
+        (m) => m.default as AdminPluginDefinition,
+      ),
+  },
+  {
+    id: "moments",
+    defaultEnabled: true,
+    locked: false,
+    load: () =>
+      import("../../../../plugins/moments/src/admin.ts").then(
+        (m) => m.default as AdminPluginDefinition,
+      ),
+  },
+  {
+    id: "friends",
+    defaultEnabled: true,
+    locked: false,
+    load: () =>
+      import("../../../../plugins/friends/src/admin.ts").then(
+        (m) => m.default as AdminPluginDefinition,
+      ),
+  },
+  {
+    id: "analytics",
+    defaultEnabled: true,
+    locked: false,
+    load: () =>
+      import("../../../../plugins/analytics/src/admin.ts").then(
+        (m) => m.default as AdminPluginDefinition,
+      ),
+  },
+  {
+    id: "analytics-insights",
+    defaultEnabled: true,
+    locked: false,
+    load: () =>
+      import("../../../../plugins/analytics-insights/src/admin.ts").then(
+        (m) => m.default as AdminPluginDefinition,
+      ),
+  },
+  {
+    id: "ai-summary",
+    defaultEnabled: false,
+    locked: false,
+    load: () =>
+      import("../../../../plugins/ai-summary/src/admin.ts").then(
+        (m) => m.default as AdminPluginDefinition,
+      ),
+  },
+  {
+    id: "importer",
+    defaultEnabled: true,
+    locked: false,
+    load: () =>
+      import("../../../../plugins/importer/src/admin.ts").then(
+        (m) => m.default as AdminPluginDefinition,
+      ),
+  },
+];
+export const COMMUNITY_ADMIN_PLUGINS = BUNDLED_ADMIN_PLUGINS;

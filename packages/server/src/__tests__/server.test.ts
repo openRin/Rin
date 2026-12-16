@@ -11,6 +11,7 @@ import type {
 import { hashPassword, signAccessToken, verifyAccessToken, verifyPassword } from "../crypto.ts";
 import { createApiApp, type RinEnv } from "../index.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
+import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
 function setupTestServer() {
   const sqlite = new Database(":memory:");
@@ -37,6 +38,7 @@ function setupTestServer() {
   };
 
   const api = createApiApp({
+    plugins: TEST_BUILTIN_PLUGINS,
     themes: [
       {
         id: "classic",

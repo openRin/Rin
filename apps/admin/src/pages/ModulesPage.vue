@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { AdminSkeleton, coreApi, setModuleStates, useAdminI18n } from "@openrin/admin-sdk";
 import type { ModuleStateMap, PluginOrphanDataDTO, PluginRuntimeInfoDTO } from "@openrin/contracts";
 import type { TranslationKey } from "@openrin/i18n";
 import {
@@ -12,17 +13,15 @@ import {
   RinRow,
   toast,
 } from "@openrin/ui";
-import { PowerOff, Settings2, Trash2 } from "lucide-vue-next";
+import { Palette, PowerOff, Settings2, Trash2 } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
-import AdminSkeleton from "../components/AdminSkeleton.vue";
+import { useRouter } from "vue-router";
 import PluginConfigDialog from "../components/PluginConfigDialog.vue";
 import PluginDeploySection from "../components/PluginDeploySection.vue";
 import PluginPurgeDialog from "../components/PluginPurgeDialog.vue";
-import { apiClient } from "../lib/api-client.ts";
-import { useAdminI18n } from "../lib/i18n.ts";
-import { setModuleStates } from "../lib/modules.ts";
 
 const { t } = useAdminI18n();
+const router = useRouter();
 const plugins = ref<PluginRuntimeInfoDTO[]>([]);
 const orphans = ref<PluginOrphanDataDTO[]>([]);
 const modules = ref<ModuleStateMap | null>(null);
@@ -37,7 +36,7 @@ const activePurgeId = ref<string | null>(null);
 const activePurgeName = ref("");
 
 function getPluginLabel(plugin: PluginRuntimeInfoDTO): string {
-  if (plugin.community) return plugin.name;
+  if (plugin.community || plugin.kind === "theme") return plugin.name;
   const key = `adminModules.mod_${plugin.id.replaceAll("-", "_")}` as TranslationKey;
   const translated = t(key);
   return translated !== key ? translated : plugin.name;
@@ -60,8 +59,8 @@ function getStateLabel(state: PluginRuntimeInfoDTO["state"]): string {
 async function refreshAll(force = false) {
   try {
     const [settingsRes, runtimeRes] = await Promise.all([
-      apiClient.getAdminSettings(force),
-      apiClient.getPluginRuntime(),
+      coreApi.getAdminSettings(force),
+      coreApi.getPluginRuntime(),
     ]);
     modules.value = { ...settingsRes.modules };
     setModuleStates(settingsRes.modules);
@@ -81,7 +80,7 @@ async function toggleModule(id: string) {
   saving.value = true;
   const next = { ...modules.value, [id]: !modules.value[id] };
   try {
-    await apiClient.updateModules({ modules: next });
+    await coreApi.updateModules({ modules: next });
     modules.value = next;
     setModuleStates(next);
     await refreshAll(true);
@@ -115,6 +114,19 @@ function openPurge(id: string, name: string) {
   activePurgeId.value = id;
   activePurgeName.value = name;
   purgeDialogOpen.value = true;
+}
+
+async function activateTheme(plugin: PluginRuntimeInfoDTO) {
+  saving.value = true;
+  try {
+    await coreApi.updateTheme({ activeThemeId: plugin.id });
+    await refreshAll(true);
+    toast.success(t("adminModules.themeActivated", { name: getPluginLabel(plugin) }));
+  } catch {
+    toast.error(t("common.error"));
+  } finally {
+    saving.value = false;
+  }
 }
 
 function getModuleMenuItems(plugin: PluginRuntimeInfoDTO): RinDropdownMenuItem[] {
@@ -157,6 +169,9 @@ function getModuleMenuItems(plugin: PluginRuntimeInfoDTO): RinDropdownMenuItem[]
               <span v-if="plugin.version" class="plugin-version">v{{ plugin.version }}</span>
               <RinBadge :tone="getStateTone(plugin.state)">
                 {{ getStateLabel(plugin.state) }}
+              </RinBadge>
+              <RinBadge v-if="plugin.kind === 'theme'" tone="accent">
+                {{ t("adminModules.themeBadge") }}
               </RinBadge>
               <RinBadge v-if="plugin.locked && !plugin.community" tone="default">
                 {{ t("adminModules.builtinBadge") }}
@@ -201,51 +216,73 @@ function getModuleMenuItems(plugin: PluginRuntimeInfoDTO): RinDropdownMenuItem[]
           </div>
 
           <RinRow :gap="2" align="center" class="plugin-actions">
-            <RinButton
-              v-if="!plugin.enabled && plugin.configSchema.length > 0"
-              variant="secondary"
-              size="sm"
-              :disabled="saving"
-              @click="openConfig(plugin)"
-            >
-              <Settings2 :size="14" />
-              <span>{{ t("adminModules.configure") }}</span>
-            </RinButton>
-            <RinButton
-              v-if="!plugin.enabled"
-              variant="primary"
-              size="sm"
-              :disabled="saving"
-              @click="toggleModule(plugin.id)"
-            >
-              {{ t("common.enable") }}
-            </RinButton>
-            <RinButton
-              v-if="!plugin.enabled && !plugin.locked"
-              variant="ghost"
-              size="sm"
-              :disabled="saving"
-              :title="t('adminModules.purgeAction')"
-              :aria-label="t('adminModules.purgeAction')"
-              @click="openPurge(plugin.id, getPluginLabel(plugin))"
-            >
-              <Trash2 :size="14" />
-            </RinButton>
-            <RinDropdownMenu
-              v-if="plugin.enabled && !plugin.locked"
-              :items="getModuleMenuItems(plugin)"
-              :aria-label="t('common.moreActions')"
-            />
-            <RinButton
-              v-else-if="plugin.enabled && plugin.locked && plugin.configSchema.length > 0"
-              variant="secondary"
-              size="sm"
-              :disabled="saving"
-              @click="openConfig(plugin)"
-            >
-              <Settings2 :size="14" />
-              <span>{{ t("adminModules.configure") }}</span>
-            </RinButton>
+            <template v-if="plugin.kind === 'theme'">
+              <RinButton
+                v-if="!plugin.enabled"
+                variant="primary"
+                size="sm"
+                :disabled="saving"
+                @click="activateTheme(plugin)"
+              >
+                {{ t("common.enable") }}
+              </RinButton>
+              <RinButton
+                variant="secondary"
+                size="sm"
+                :disabled="saving"
+                @click="router.push('/themes')"
+              >
+                <Palette :size="14" />
+                <span>{{ t("adminModules.manageTheme") }}</span>
+              </RinButton>
+            </template>
+            <template v-else>
+              <RinButton
+                v-if="!plugin.enabled && plugin.configSchema.length > 0"
+                variant="secondary"
+                size="sm"
+                :disabled="saving"
+                @click="openConfig(plugin)"
+              >
+                <Settings2 :size="14" />
+                <span>{{ t("adminModules.configure") }}</span>
+              </RinButton>
+              <RinButton
+                v-if="!plugin.enabled"
+                variant="primary"
+                size="sm"
+                :disabled="saving"
+                @click="toggleModule(plugin.id)"
+              >
+                {{ t("common.enable") }}
+              </RinButton>
+              <RinButton
+                v-if="!plugin.enabled && !plugin.locked"
+                variant="ghost"
+                size="sm"
+                :disabled="saving"
+                :title="t('adminModules.purgeAction')"
+                :aria-label="t('adminModules.purgeAction')"
+                @click="openPurge(plugin.id, getPluginLabel(plugin))"
+              >
+                <Trash2 :size="14" />
+              </RinButton>
+              <RinDropdownMenu
+                v-if="plugin.enabled && !plugin.locked"
+                :items="getModuleMenuItems(plugin)"
+                :aria-label="t('common.moreActions')"
+              />
+              <RinButton
+                v-else-if="plugin.enabled && plugin.locked && plugin.configSchema.length > 0"
+                variant="secondary"
+                size="sm"
+                :disabled="saving"
+                @click="openConfig(plugin)"
+              >
+                <Settings2 :size="14" />
+                <span>{{ t("adminModules.configure") }}</span>
+              </RinButton>
+            </template>
           </RinRow>
         </div>
       </div>

@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { ApplyMigrationsResponseDTO, MigrationStatusDTO } from "@openrin/contracts";
 import { createApiApp, type RinEnv } from "../index.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
+import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
 describe("@openrin/server setup & admin migrations API", () => {
   test("POST /v1/setup auto-migrates a completely empty D1 DB and admin migration endpoints work", async () => {
@@ -11,6 +12,7 @@ describe("@openrin/server setup & admin migrations API", () => {
       DB: createSqliteD1Mock(sqlite),
     };
     const api = createApiApp({
+      plugins: TEST_BUILTIN_PLUGINS,
       themes: [
         {
           id: "classic",

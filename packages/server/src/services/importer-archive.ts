@@ -38,7 +38,6 @@ import type { ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";
 import { prepareSyncEntryFtsStatements } from "../fts.ts";
 import { resolveImageMimeAndExt } from "../image-mime.ts";
-import { toIsoDate } from "../routes/importer-parsers.ts";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "../settings-store.ts";
 import {
   getStorageObject,
@@ -49,6 +48,7 @@ import {
 } from "../storage.ts";
 import { slugify as baseSlugify, safeJsonParse } from "../utils.ts";
 import { prepareSyncTagsStatements } from "./entry-writer.ts";
+import { toIsoDate } from "./importer-parsers.ts";
 
 const BATCH_CHUNK_SIZE = 50;
 const IN_QUERY_CHUNK_SIZE = 80;

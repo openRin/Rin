@@ -1,12 +1,13 @@
-import {
-  type InferOutput,
-  PLUGIN_ID_REGEX,
-  PluginConfigUpdateSchema,
-  type PluginOrphanDataDTO,
-  type PluginPurgeResultDTO,
-  type PluginRuntimeInfoDTO,
+import type {
+  InferOutput,
+  PluginOrphanDataDTO,
+  PluginPurgeResultDTO,
+  PluginRuntimeInfoDTO,
+  ThemeMetadata,
 } from "@openrin/contracts";
+import { PLUGIN_ID_REGEX, PluginConfigUpdateSchema } from "@openrin/contracts";
 import {
+  DEFAULT_PUBLIC_SITE_CONFIG,
   parseLockedModuleIds,
   resolveModuleStates,
   SETTING_KEYS,
@@ -69,23 +70,38 @@ async function readModuleOverrides(db: D1Database): Promise<Partial<Record<strin
   }
 }
 
-export function createAdminPluginRuntimeRoutes(host: ServerPluginHost) {
+export function createAdminPluginRuntimeRoutes(
+  host: ServerPluginHost,
+  themes: readonly ThemeMetadata[] = [],
+) {
   const app = new Router<ServerEnv>();
 
   app.get("/runtime", requirePermission("site:manage"), async (c) => {
     const rawDb = c.get("rawDb");
     const manifests = host.getAllManifests();
     const lockedIds = parseLockedModuleIds(c.env.RIN_FORCE_PLUGINS, manifests);
-    const [overrides, configsMap, migStatus] = await Promise.all([
+    const [overrides, configsMap, migStatus, activeThemeRow] = await Promise.all([
       readModuleOverrides(rawDb),
       readPluginConfigsMap(rawDb),
       getMigrationStatus(rawDb, host.getAllMigrations()),
+      rawDb
+        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+        .bind(SETTING_KEYS.THEME_ACTIVE)
+        .first<{ value_json?: string }>()
+        .catch(() => null),
     ]);
     const states = resolveModuleStates(overrides, manifests, lockedIds);
     const snapshot = host.reconciler.snapshot(states);
     const pendingSet = new Set(migStatus.pending);
 
-    const plugins: PluginRuntimeInfoDTO[] = await Promise.all(
+    const parsedActiveThemeId = activeThemeRow?.value_json
+      ? safeJsonParse<string>(activeThemeRow.value_json, DEFAULT_PUBLIC_SITE_CONFIG.activeThemeId)
+      : DEFAULT_PUBLIC_SITE_CONFIG.activeThemeId;
+    const activeThemeId = themes.some((t) => t.id === parsedActiveThemeId)
+      ? parsedActiveThemeId
+      : (themes[0]?.id ?? DEFAULT_PUBLIC_SITE_CONFIG.activeThemeId);
+
+    const serverPlugins: PluginRuntimeInfoDTO[] = await Promise.all(
       snapshot.map(async (item) => {
         const entry = host.entries.get(item.id)!;
         const schema = entry.loadConfigSchema ? await entry.loadConfigSchema() : [];
@@ -97,6 +113,7 @@ export function createAdminPluginRuntimeRoutes(host: ServerPluginHost) {
 
         return {
           id: item.id,
+          kind: "plugin",
           name: entry.manifest.name,
           description: entry.manifest.description,
           version: entry.manifest.version || (entry.manifest.community ? undefined : "1.0.0"),
@@ -116,7 +133,34 @@ export function createAdminPluginRuntimeRoutes(host: ServerPluginHost) {
       }),
     );
 
-    const knownIds = new Set(host.entries.keys());
+    const existingIds = new Set(serverPlugins.map((p) => p.id));
+    const themePlugins: PluginRuntimeInfoDTO[] = themes
+      .filter((theme) => !existingIds.has(theme.id))
+      .map((theme) => {
+        const isActive = theme.id === activeThemeId;
+        return {
+          id: theme.id,
+          kind: "theme",
+          name: theme.name,
+          description: theme.description,
+          version: theme.version || (theme.id === "classic" ? "1.0.0" : undefined),
+          community: theme.id !== "classic",
+          locked: theme.id === "classic",
+          enabled: isActive,
+          state: isActive ? "active" : "disabled",
+          providedServices: [],
+          requiredServices: [],
+          optionalServices: [],
+          ownedTables: [],
+          pendingMigrations: [],
+          configSchema: [],
+          config: {},
+        };
+      });
+
+    const plugins: PluginRuntimeInfoDTO[] = [...serverPlugins, ...themePlugins];
+
+    const knownIds = new Set([...host.entries.keys(), ...themes.map((t) => t.id)]);
     const orphanIds = await listOrphanedPluginIds(rawDb, knownIds, Object.keys(configsMap));
     const orphans: PluginOrphanDataDTO[] = await Promise.all(
       orphanIds.map(async (id) => {

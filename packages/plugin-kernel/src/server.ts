@@ -162,6 +162,12 @@ export interface SearchService {
   reindexAll?(): Promise<number>;
 }
 
+export type InternalFetchService = (
+  request: Request,
+  env: unknown,
+  execCtx?: unknown,
+) => Response | Promise<Response>;
+
 export interface AnalyticsService {
   recordVisit(input: {
     entryId?: number;
@@ -223,6 +229,7 @@ declare module "./types.ts" {
     notifier: NotifierService;
     search: SearchService;
     analytics: AnalyticsService;
+    internalFetch: InternalFetchService;
     mcp: McpService;
   }
 
@@ -305,6 +312,8 @@ declare module "./types.ts" {
       meta: { locale: SupportedLocale },
     ) => FeedEntryItem[] | Promise<FeedEntryItem[]>;
     "sitemap:urls": (urls: SitemapUrlItem[]) => SitemapUrlItem[] | Promise<SitemapUrlItem[]>;
+    "public:entries-contributors": (contributors: unknown[]) => unknown[] | Promise<unknown[]>;
+    "public:entry-contributors": (contributors: unknown[]) => unknown[] | Promise<unknown[]>;
     "markdown:before-parse": (markdown: string) => string | Promise<string>;
     "markdown:after-render": (html: string, meta: { markdown: string }) => string | Promise<string>;
     "settings:after-update": (payload: { keys: readonly string[] }) => void | Promise<void>;

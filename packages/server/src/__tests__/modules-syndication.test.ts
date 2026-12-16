@@ -14,6 +14,7 @@ import type {
 } from "@openrin/contracts";
 import { createApiApp, createPublicMetaApp, type RinEnv } from "../index.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
+import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
 async function setupModulesEnv() {
   const sqlite = new Database(":memory:");
@@ -69,7 +70,7 @@ async function setupModulesEnv() {
     } as unknown as R2Bucket,
   };
 
-  const api = createApiApp();
+  const api = createApiApp({ plugins: TEST_BUILTIN_PLUGINS });
   const meta = createPublicMetaApp();
 
   const req = (path: string, init?: RequestInit) =>

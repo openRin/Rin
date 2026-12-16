@@ -12,6 +12,7 @@ import {
   type RinEnv,
 } from "../index.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
+import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
 function setupLockedModuleServer(
   communityPlugins: readonly RegisteredServerPluginEntry[] = [],
@@ -38,6 +39,7 @@ function setupLockedModuleServer(
   };
 
   const api = createApiApp({
+    plugins: TEST_BUILTIN_PLUGINS,
     themes: [
       {
         id: "classic",

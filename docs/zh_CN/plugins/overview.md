@@ -4,11 +4,11 @@ Rin 的插件在构建期按环境拆分并静态打包进产物里，运行时�
 
 ## 内置插件与社区插件
 
-Rin 把基础功能（`auth`、`entries`、`media`、`renderer-jsx`）、内置功能插件（`tags`、`comments`、`search`、`moments`、`friends`、`analytics`、`analytics-insights`、`ai-summary`、`importer`、`mcp`）以及社区插件放在同一套生命周期和数据隔离机制上运行。社区插件能用到的服务注入、KV 存储、D1 迁移和清理能力，与内置插件完全一致。
+Rin 将全部 15 个内置插件（`auth`、`entries`、`media`、`renderer-jsx`、`themes`、`tags`、`comments`、`search`、`moments`、`friends`、`analytics`、`analytics-insights`、`ai-summary`、`importer`、`mcp`）放在顶级 `plugins/*` 工作区中，与社区插件共用同一套生命周期和数据隔离机制。社区插件能用到的服务注入、KV 存储、D1 迁移和清理能力，与内置插件完全一致。
 
 ## 构建期同步
 
-每次运行 `bun run build`（或 `bun run plugins:sync`）时，构建脚本会读取 `RIN_PLUGINS` 和 `RIN_FORCE_PLUGINS`：
+每次运行 `bun run build`（或 `bun run plugins:sync`）时，构建脚本会读取 `RIN_BUILTIN_PLUGINS`、`RIN_PLUGINS` 和 `RIN_FORCE_PLUGINS`：
 
 1. 从 GitHub 下载对应仓库的压缩包（私有仓库可配置 `GITHUB_TOKEN`），或直接读取 `local:` 指定的本地目录。
 2. 校验每个插件的 `rin-plugin.json`（`manifestVersion: 2`），检查入口文件和插件 ID 是否有冲突。
@@ -26,15 +26,14 @@ Rin 把基础功能（`auth`、`entries`、`media`、`renderer-jsx`）、内置�
   "name": "Guestbook",
   "description": "Community visitor guestbook powered by D1 & MCP",
   "version": "1.0.0",
-  "entries": {
-    "server": "./src/server.ts",
-    "ssr": "./src/ssr.tsx",
-    "admin": "./src/admin.ts",
-    "configSchema": "./src/config.ts",
-    "migrations": "./migrations",
-    "styles": "./src/styles/guestbook.less"
-  },
-  "defaultEnabled": true
+  "server": "./src/server.ts",
+  "ssr": "./src/ssr.tsx",
+  "admin": "./src/admin.ts",
+  "configSchema": "./src/config.ts",
+  "migrations": "./migrations",
+  "styles": "./src/styles/guestbook.less",
+  "defaultEnabled": true,
+  "locked": false
 }
 ```
 

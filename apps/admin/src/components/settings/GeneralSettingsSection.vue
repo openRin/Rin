@@ -1,4 +1,11 @@
 <script setup lang="ts">
+import {
+  AdminSectionCard,
+  type SettingsFormState,
+  sessionState,
+  useAdminI18n,
+  useAvatarUpload,
+} from "@openrin/admin-sdk";
 import { LOCALE_LABELS, SUPPORTED_LOCALES, type SupportedLocale } from "@openrin/contracts";
 import { renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
 import {
@@ -16,11 +23,6 @@ import {
 } from "@openrin/ui";
 import { User } from "lucide-vue-next";
 import { computed } from "vue";
-import { useAvatarUpload } from "../../lib/avatar-upload.ts";
-import { useAdminI18n } from "../../lib/i18n.ts";
-import { sessionState } from "../../lib/session.ts";
-import AdminSectionCard from "../AdminSectionCard.vue";
-import type { SettingsFormState } from "./settings-form.ts";
 
 const props = defineProps<{
   form: SettingsFormState;

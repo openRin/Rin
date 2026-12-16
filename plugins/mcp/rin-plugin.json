@@ -1,0 +1,11 @@
+{
+  "manifestVersion": 2,
+  "id": "mcp",
+  "kind": "plugin",
+  "name": "MCP Server",
+  "description": "Model Context Protocol endpoint and extensible plugin tool registry",
+  "version": "1.0.0",
+  "author": "Rin",
+  "defaultEnabled": true,
+  "server": "./src/server.ts"
+}

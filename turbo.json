@@ -2,6 +2,7 @@
   "$schema": "https://turbo.build/schema.json",
   "globalEnv": [
     "RIN_ADMIN_BASE",
+    "RIN_BUILTIN_PLUGINS",
     "RIN_EMBED_ADMIN",
     "RIN_FORCE_PLUGINS",
     "RIN_PLUGINS",

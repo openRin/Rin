@@ -3,5 +3,10 @@
   "compilerOptions": {
     "types": ["vite/client"]
   },
-  "include": ["src/islands/**/*.ts", "src/client/**/*.ts", "src/env.d.ts"]
+  "include": [
+    "src/islands/**/*.ts",
+    "src/client/**/*.ts",
+    "src/generated/islands.ts",
+    "src/env.d.ts"
+  ]
 }

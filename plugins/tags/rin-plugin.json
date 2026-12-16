@@ -1,0 +1,13 @@
+{
+  "manifestVersion": 2,
+  "id": "tags",
+  "kind": "plugin",
+  "name": "Tags",
+  "description": "Article tagging, tag archive pages, and tag cloud",
+  "version": "1.0.0",
+  "author": "Rin",
+  "defaultEnabled": true,
+  "server": "./src/server.ts",
+  "ssr": "./src/ssr.tsx",
+  "migrations": "./src/migrations.ts"
+}

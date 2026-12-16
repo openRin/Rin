@@ -1,0 +1,13 @@
+{
+  "manifestVersion": 2,
+  "id": "entries",
+  "kind": "plugin",
+  "name": "Entries & Pages",
+  "version": "1.0.0",
+  "author": "Rin",
+  "description": "Multilingual posts, pages, and AI entry translation",
+  "defaultEnabled": true,
+  "locked": true,
+  "server": "./src/server.ts",
+  "admin": "./src/admin.ts"
+}

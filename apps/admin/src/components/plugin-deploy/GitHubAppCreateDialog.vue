@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import { useAdminI18n } from "@openrin/admin-sdk";
 import { RinButton, RinColumn, RinDialog, RinInput, RinRow } from "@openrin/ui";
 import { ref } from "vue";
-import { useAdminI18n } from "../../lib/i18n.ts";
 
 const open = defineModel<boolean>("open", { default: false });
 

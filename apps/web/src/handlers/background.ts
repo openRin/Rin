@@ -3,7 +3,11 @@ import {
   resolveMirrorBucket,
   handleScheduled as serverHandleScheduled,
 } from "@openrin/server";
-import { COMMUNITY_SERVER_PLUGINS, FORCED_MODULE_IDS } from "../generated/server-plugins.ts";
+import {
+  BUNDLED_SERVER_PLUGINS,
+  COMMUNITY_SERVER_PLUGINS,
+  FORCED_MODULE_IDS,
+} from "../generated/server-plugins.ts";
 import { invalidateEdgeEpoch } from "../lib/edge-cache.ts";
 import { invalidateIsolateCaches } from "../lib/isolate-cache.ts";
 import { syncMirrorFull } from "../lib/r2-mirror.ts";
@@ -19,7 +23,7 @@ export async function handleScheduled(
     controller,
     env,
     ctx,
-    COMMUNITY_SERVER_PLUGINS,
+    [...BUNDLED_SERVER_PLUGINS, ...COMMUNITY_SERVER_PLUGINS],
     FORCED_MODULE_IDS,
   );
   if (result.invalidated) {

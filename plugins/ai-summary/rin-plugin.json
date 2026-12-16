@@ -1,0 +1,14 @@
+{
+  "manifestVersion": 2,
+  "id": "ai-summary",
+  "kind": "plugin",
+  "name": "AI Summary",
+  "description": "OpenAI-compatible entry summaries and translation via Queue or waitUntil",
+  "version": "1.0.0",
+  "author": "Rin",
+  "defaultEnabled": false,
+  "server": "./src/server.ts",
+  "ssr": "./src/ssr.tsx",
+  "admin": "./src/admin.ts",
+  "configSchema": "./src/config.ts"
+}

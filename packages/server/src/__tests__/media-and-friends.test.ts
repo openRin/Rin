@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import type { AuthTokenResponse, FriendDTO, MediaAssetDTO } from "@openrin/contracts";
 import { createApiApp, createPublicMetaApp, type RinEnv } from "../index.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
+import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
 function createMemoryR2() {
   const store = new Map<string, { body: Uint8Array; contentType?: string }>();
@@ -81,7 +82,7 @@ async function setupEnv() {
 
   const r2 = createMemoryR2();
   const env = { DB: createSqliteD1Mock(sqlite), blobs: r2.bucket } as RinEnv;
-  const api = createApiApp();
+  const api = createApiApp({ plugins: TEST_BUILTIN_PLUGINS });
   const req = (path: string, init?: RequestInit) =>
     api.fetch(new Request(`https://rin.example${path}`, init), env);
 
@@ -468,7 +469,7 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
         };
       },
     } as unknown as ImagesBinding;
-    const apiWithImages = createApiApp();
+    const apiWithImages = createApiApp({ plugins: TEST_BUILTIN_PLUGINS });
     const imgBatchRes = await apiWithImages.fetch(
       new Request("https://rin.example/v1/admin/media/compress-batch", {
         method: "POST",
@@ -673,7 +674,9 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
 
   test("friends health check skips same-host self-fetch, sends User-Agent, falls back on 501, and chunks D1 updates <= 80", async () => {
     const { env, sqlite } = await setupEnv();
-    const { checkAllFriendsHealth } = await import("../friends-health.ts");
+    const { checkAllFriendsHealth } = await import(
+      "../../../../plugins/friends/src/friends-health.ts"
+    );
 
     const now = new Date().toISOString();
     const insertStmt = sqlite.prepare(
@@ -1010,5 +1013,146 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
       savedBytes: 0,
     });
     expect([...r2.store.keys()].filter((k) => k.startsWith("_variants/"))).toEqual([]);
+  });
+
+  test("localizes external friend avatars into R2 media library, skips local/unsafe URLs, and supports editing friend fields", async () => {
+    const { sqlite, r2, req, token } = await setupEnv();
+
+    const createExternal = await req("/v1/admin/friends", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        name: "External Friend",
+        description: "Old desc",
+        siteUrl: "https://friend-a.example",
+        avatarUrl: "https://cdn.friend-a.example/avatar.png",
+        status: "pending",
+      }),
+    });
+    expect(createExternal.status).toBe(201);
+    const friendA = ((await createExternal.json()) as { friend: FriendDTO }).friend;
+
+    const createLocal = await req("/v1/admin/friends", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        name: "Local Friend",
+        description: "Already hosted",
+        siteUrl: "https://friend-b.example",
+        avatarUrl: "/blob/uploads/2026/01/existing.png",
+        status: "approved",
+      }),
+    });
+    expect(createLocal.status).toBe(201);
+    const friendB = ((await createLocal.json()) as { friend: FriendDTO }).friend;
+
+    const createUnsafe = await req("/v1/admin/friends", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        name: "Loopback Friend",
+        description: "Unsafe",
+        siteUrl: "https://friend-c.example",
+        avatarUrl: "http://127.0.0.1:8080/avatar.png",
+        status: "pending",
+      }),
+    });
+    expect(createUnsafe.status).toBe(201);
+    const friendC = ((await createUnsafe.json()) as { friend: FriendDTO }).friend;
+
+    // Edit friend application fields via PATCH
+    const patchRes = await req(`/v1/admin/friends/${friendA.id}`, {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        name: "Updated Friend A",
+        description: "Fixed typo",
+        rssUrl: "https://friend-a.example/rss.xml",
+        status: "approved",
+      }),
+    });
+    expect(patchRes.status).toBe(200);
+    const patched = ((await patchRes.json()) as { friend: FriendDTO }).friend;
+    expect(patched.name).toBe("Updated Friend A");
+    expect(patched.description).toBe("Fixed typo");
+    expect(patched.rssUrl).toBe("https://friend-a.example/rss.xml");
+    expect(patched.status).toBe("approved");
+
+    // Localize avatars via POST /v1/admin/friends/localize-avatars
+    const pngBytes = new Uint8Array([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+      0x52,
+    ]);
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === "https://cdn.friend-a.example/avatar.png") {
+        return new Response(pngBytes, {
+          status: 200,
+          headers: { "Content-Type": "image/png" },
+        });
+      }
+      return new Response("not found", { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      const localizeRes = await req("/v1/admin/friends/localize-avatars", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ ids: [friendA.id, friendB.id, friendC.id] }),
+      });
+      expect(localizeRes.status).toBe(200);
+      const body = (await localizeRes.json()) as {
+        ok: boolean;
+        localizedCount: number;
+        skippedCount: number;
+        failedCount: number;
+        results: Array<{ id: number; status: string; avatarUrl?: string; reason?: string }>;
+      };
+      expect(body.ok).toBe(true);
+      expect(body.localizedCount).toBe(1);
+      expect(body.skippedCount).toBe(1);
+      expect(body.failedCount).toBe(1);
+
+      const resA = body.results.find((r) => r.id === friendA.id);
+      expect(resA?.status).toBe("localized");
+      expect(resA?.avatarUrl).toMatch(/^\/blob\/uploads\//);
+
+      const resB = body.results.find((r) => r.id === friendB.id);
+      expect(resB?.status).toBe("skipped");
+
+      const resC = body.results.find((r) => r.id === friendC.id);
+      expect(resC?.status).toBe("failed");
+
+      // Verify friend row & media_assets row in DB & R2
+      const updatedRow = sqlite
+        .prepare("SELECT avatar_url FROM friends WHERE id = ?")
+        .get(friendA.id) as { avatar_url: string };
+      expect(updatedRow.avatar_url).toBe(resA!.avatarUrl!);
+      const assetRow = sqlite
+        .prepare("SELECT key, url, mime_type FROM media_assets WHERE url = ?")
+        .get(resA!.avatarUrl!) as { key: string; url: string; mime_type: string } | null;
+      expect(assetRow).not.toBeNull();
+      expect(assetRow?.mime_type).toBe("image/png");
+      expect(r2.store.has(assetRow!.key)).toBe(true);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

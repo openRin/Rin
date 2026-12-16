@@ -1,16 +1,16 @@
 import { type EntryStatsDTO, type InferOutput, RecordVisitSchema } from "@openrin/contracts";
 import { addToHll, estimateHllCount } from "@openrin/core/hll";
-import type { ServerEnv } from "../env.ts";
-import { AppError, handleAppError, localizedErrorPayload, validateJson } from "../errors.ts";
-import { rateLimit } from "../middleware/rate-limit.ts";
 import {
   isInsightsEnabledFromSettingsJson,
   normalizeRegionKey,
   prepareAnalyticsEventStatement,
   recordAnalyticsEvent,
-} from "../plugins/analytics-insights/collector.ts";
-import { maybeRunOpportunisticCompaction } from "../plugins/analytics-insights/compactor.ts";
-import { METRIC } from "../plugins/analytics-insights/constants.ts";
+} from "../analytics-insights-core/collector.ts";
+import { maybeRunOpportunisticCompaction } from "../analytics-insights-core/compactor.ts";
+import { METRIC } from "../analytics-insights-core/constants.ts";
+import type { ServerEnv } from "../env.ts";
+import { AppError, handleAppError, localizedErrorPayload, validateJson } from "../errors.ts";
+import { rateLimit } from "../middleware/rate-limit.ts";
 import { Router, type RouterContext } from "../router.ts";
 import { serverTimingMiddleware } from "../timing.ts";
 import { parseIdParam } from "../utils.ts";

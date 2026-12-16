@@ -1,5 +1,10 @@
 import { AppError } from "./errors.ts";
-import type { StoredGitHubOAuthConfig } from "./routes/oauth.ts";
+
+export interface StoredGitHubOAuthConfig {
+  enabled: boolean;
+  clientId: string;
+  clientSecret: string;
+}
 
 export interface StoredStorageConfig {
   s3Endpoint: string;

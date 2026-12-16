@@ -1,19 +1,8 @@
-import { COMMUNITY_ISLANDS } from "../generated/islands.ts";
+import { BUNDLED_ISLANDS, COMMUNITY_ISLANDS } from "../generated/islands.ts";
 import type { IslandName } from "../ssr/island.tsx";
 
 const islands: Record<IslandName, (el: HTMLElement, props: never) => Promise<void>> = {
-  Comments: async (el, props) => {
-    const { mountCommentsIsland } = await import("../islands/comments.ts");
-    await mountCommentsIsland(el, props);
-  },
-  FriendApply: async (el, props) => {
-    const { mountFriendApplyIsland } = await import("../islands/friend-apply.ts");
-    await mountFriendApplyIsland(el, props);
-  },
-  Search: async (el, props) => {
-    const { mountSearchIsland } = await import("../islands/search.ts");
-    await mountSearchIsland(el, props);
-  },
+  ...BUNDLED_ISLANDS,
   ...COMMUNITY_ISLANDS,
 };
 

@@ -1,0 +1,12 @@
+{
+  "manifestVersion": 2,
+  "id": "renderer-jsx",
+  "kind": "plugin",
+  "name": "JSX Edge Renderer",
+  "description": "Synchronous Micro-JSX SSR document renderer service",
+  "version": "1.0.0",
+  "author": "Rin",
+  "defaultEnabled": true,
+  "locked": true,
+  "ssr": "./src/ssr.tsx"
+}

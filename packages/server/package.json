@@ -8,7 +8,9 @@
   "exports": {
     ".": "./src/index.ts",
     "./analytics": "./src/routes/analytics-public.ts",
-    "./bindings": "./src/cf-bindings.ts"
+    "./bindings": "./src/cf-bindings.ts",
+    "./plugin-helpers": "./src/plugin-helpers.ts",
+    "./analytics-insights-core": "./src/analytics-insights-core/index.ts"
   },
   "scripts": {
     "check": "tsc --noEmit",

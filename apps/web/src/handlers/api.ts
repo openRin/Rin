@@ -6,7 +6,11 @@ import {
   type ServerEnv,
 } from "@openrin/server";
 import { THEME_METADATA_LIST } from "../../rin.config.ts";
-import { COMMUNITY_SERVER_PLUGINS, FORCED_MODULE_IDS } from "../generated/server-plugins.ts";
+import {
+  BUNDLED_SERVER_PLUGINS,
+  COMMUNITY_SERVER_PLUGINS,
+  FORCED_MODULE_IDS,
+} from "../generated/server-plugins.ts";
 import { invalidateEdgeEpoch } from "../lib/edge-cache.ts";
 import { invalidateIsolateCaches } from "../lib/isolate-cache.ts";
 import {
@@ -27,6 +31,7 @@ function getApiRouter(): { router: Router<ServerEnv>; bootMs: number } {
       "/api",
       createApiApp({
         themes: THEME_METADATA_LIST,
+        plugins: BUNDLED_SERVER_PLUGINS,
         communityPlugins: COMMUNITY_SERVER_PLUGINS,
         lockedModuleIds: FORCED_MODULE_IDS,
         onMirrorSync: async (origin, env, options) => {

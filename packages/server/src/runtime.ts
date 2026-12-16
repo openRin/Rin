@@ -7,12 +7,10 @@ import { compressAssetWithImagesBinding } from "./media-compress.ts";
 import { invalidateCorsOriginsCache } from "./middleware/cors.ts";
 import { invalidateFeatureStatesCache } from "./middleware/feature.ts";
 import { type RegisteredServerPluginEntry, ServerPluginHost } from "./plugin-host.ts";
-import { createBuiltinServerPlugins } from "./plugins/builtin.ts";
 import { Router } from "./router.ts";
-import type { StoredWebhookConfig } from "./routes/admin-settings.ts";
 import { invalidateMetaSettingCaches } from "./routes/meta.ts";
-import { invalidateOAuthConfigCache } from "./routes/oauth.ts";
-import { invalidateSetupInitializedCache } from "./routes/setup.ts";
+import { invalidateOAuthConfigCache, invalidateSetupInitializedCache } from "./runtime-caches.ts";
+import type { StoredWebhookConfig } from "./settings-store.ts";
 
 export interface BackgroundTaskPayload {
   type: string;
@@ -114,19 +112,11 @@ export interface HandleScheduledResult {
 
 function createBackgroundHost(
   db: D1Database,
-  communityPlugins: readonly RegisteredServerPluginEntry[] = [],
+  plugins: readonly RegisteredServerPluginEntry[] = [],
   staticLockedIds: readonly string[] = [],
 ): ServerPluginHost {
   const dummyApp = new Router<ServerEnv>();
-  return new ServerPluginHost(
-    dummyApp,
-    db,
-    [
-      ...createBuiltinServerPlugins(() => new Response("Not Found", { status: 404 })),
-      ...communityPlugins,
-    ],
-    staticLockedIds,
-  );
+  return new ServerPluginHost(dummyApp, db, plugins, staticLockedIds);
 }
 
 export async function handleScheduled(

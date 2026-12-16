@@ -1,0 +1,16 @@
+{
+  "manifestVersion": 2,
+  "id": "search",
+  "kind": "plugin",
+  "name": "Full-Text Search",
+  "description": "Multi-lingual D1 FTS5 full-text search across entries",
+  "version": "1.0.0",
+  "author": "Rin",
+  "defaultEnabled": true,
+  "server": "./src/server.ts",
+  "ssr": "./src/ssr.tsx",
+  "islands": {
+    "Search": "./src/island.ts"
+  },
+  "migrations": "./src/migrations.ts"
+}

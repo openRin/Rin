@@ -169,9 +169,13 @@ describe("SSR Plugin System v2", () => {
 
   test("mounts renderer-jsx plugin and serves /_live/boot.js + /_live/batch", async () => {
     const { SsrPluginHost } = await import("../../lib/ssr-kernel.ts");
-    const { rendererJsxSsrPlugin } = await import("../../plugins/renderer-jsx.tsx");
+    const { default: rendererJsxSsrPlugin } = await import(
+      "../../../../../plugins/renderer-jsx/src/ssr.tsx"
+    );
     const { handleLiveRequest } = await import("../../handlers/live.ts");
-    const host = new SsrPluginHost([rendererJsxSsrPlugin]);
+    const host = new SsrPluginHost([
+      { id: "renderer-jsx", defaultEnabled: true, load: () => rendererJsxSsrPlugin },
+    ]);
     await host.reconcile({ "renderer-jsx": true } as Record<string, boolean>, 1);
     const renderer = host.kernel.services.get("renderer" as never) as
       | { renderDocument?: unknown }

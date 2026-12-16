@@ -1,5 +1,13 @@
 <script setup lang="ts">
 import {
+  coreApi,
+  sessionState,
+  setSessionUser,
+  toastApiError,
+  useAdminI18n,
+  useAvatarUpload,
+} from "@openrin/admin-sdk";
+import {
   RinAvatarUpload,
   RinButton,
   RinColumn,
@@ -10,11 +18,6 @@ import {
   toast,
 } from "@openrin/ui";
 import { ref, watch } from "vue";
-import { apiClient } from "../lib/api-client.ts";
-import { useAvatarUpload } from "../lib/avatar-upload.ts";
-import { useAdminI18n } from "../lib/i18n.ts";
-import { sessionState, setSessionUser } from "../lib/session.ts";
-import { toastApiError } from "../lib/ui-utils.ts";
 
 const open = defineModel<boolean>("open", { default: false });
 
@@ -41,7 +44,7 @@ watch(open, (isOpen) => {
 async function handleSave() {
   saving.value = true;
   try {
-    const res = await apiClient.updateProfile({
+    const res = await coreApi.updateProfile({
       displayName: displayName.value.trim(),
       email: email.value.trim() || null,
       avatarUrl: avatarUrl.value.trim() || null,

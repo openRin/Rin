@@ -1,11 +1,10 @@
 <script setup lang="ts">
+import { adminRootComponents, coreApi } from "@openrin/admin-sdk";
 import { RinConfirmHost, RinToaster } from "@openrin/ui";
 import { onMounted } from "vue";
-import { adminRootComponents } from "./lib/admin-kernel.ts";
-import { apiClient } from "./lib/api-client.ts";
 
 onMounted(() => {
-  void apiClient.getSiteBootstrap().catch(() => {});
+  void coreApi.getSiteBootstrap().catch(() => {});
 });
 </script>
 

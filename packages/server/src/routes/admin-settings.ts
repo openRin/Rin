@@ -30,6 +30,7 @@ import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
 import { invalidateFeatureStatesCache } from "../middleware/feature.ts";
 import { invalidateServerPluginSnapshot, type ServerPluginHost } from "../plugin-host.ts";
 import { Router } from "../router.ts";
+import { invalidateOAuthConfigCache } from "../runtime-caches.ts";
 import {
   DEFAULT_AI_CONFIG,
   DEFAULT_COMMENTS_CONFIG,
@@ -43,6 +44,7 @@ import {
   type StoredCommentsConfig,
   type StoredFriendsConfig,
   type StoredFriendsNotice,
+  type StoredGitHubOAuthConfig,
   type StoredSiteFooter,
   type StoredStorageConfig,
   type StoredWebhookConfig,
@@ -52,7 +54,6 @@ import { normalizeHttpUrl } from "../storage.ts";
 import type { StoredTurnstilePublic } from "../turnstile.ts";
 import { safeJsonParse } from "../utils.ts";
 import { invalidateMetaSettingCaches } from "./meta.ts";
-import { invalidateOAuthConfigCache, type StoredGitHubOAuthConfig } from "./oauth.ts";
 
 export type {
   StoredAiConfig,

@@ -4,9 +4,9 @@ import type { CommentDTO } from "@openrin/contracts/lite";
 import { loadTranslator } from "@openrin/i18n/async";
 import { themeClassic } from "@openrin/theme-classic";
 import { renderHtmlDocument } from "@openrin/theme-sdk";
+import { StaticComments } from "../../../../../plugins/comments/src/StaticComments.tsx";
 import { buildAssetNodes, type WebAssetManifest } from "../../lib/asset-manifest.ts";
 import { createTestSsrHost } from "../../lib/ssr-kernel.ts";
-import { StaticComments } from "../components/StaticComments.tsx";
 import { createIslandTracker } from "../island.tsx";
 import { renderThemeRoute } from "../page-registry.tsx";
 

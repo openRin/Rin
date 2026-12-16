@@ -1,0 +1,14 @@
+{
+  "manifestVersion": 2,
+  "id": "analytics",
+  "kind": "plugin",
+  "name": "Analytics",
+  "description": "Privacy-first PV counter and HyperLogLog UV estimation",
+  "version": "1.0.0",
+  "author": "Rin",
+  "defaultEnabled": true,
+  "server": "./src/server.ts",
+  "ssr": "./src/ssr.tsx",
+  "admin": "./src/admin.ts",
+  "migrations": "./src/migrations.ts"
+}

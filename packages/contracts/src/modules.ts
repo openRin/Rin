@@ -96,6 +96,18 @@ export const UpsertMomentSchema = v.object({
 export const FRIEND_STATUSES = ["pending", "approved", "rejected"] as const;
 export type FriendStatus = (typeof FRIEND_STATUSES)[number];
 
+export interface AdminCommentEntrySummaryDTO {
+  entryId: number;
+  entrySlug: string;
+  entryTitle: string;
+  entryType: "post" | "page";
+  totalCount: number;
+  pendingCount: number;
+  approvedCount: number;
+  rejectedCount: number;
+  latestCommentAt: string;
+}
+
 export interface FriendDTO {
   id: number;
   name: string;
@@ -387,6 +399,30 @@ export interface BatchFriendsResponse {
   cacheEpoch: number;
 }
 
+export const LocalizeFriendAvatarsSchema = v.object({
+  ids: v.pipe(
+    v.array(v.pipe(v.number(), v.integer(), v.minValue(1))),
+    v.minLength(1),
+    v.maxLength(50),
+  ),
+});
+
+export interface LocalizeFriendAvatarItemResult {
+  id: number;
+  status: "localized" | "skipped" | "failed";
+  avatarUrl?: string;
+  reason?: string;
+}
+
+export interface LocalizeFriendAvatarsResponse {
+  ok: boolean;
+  localizedCount: number;
+  skippedCount: number;
+  failedCount: number;
+  results: LocalizeFriendAvatarItemResult[];
+  cacheEpoch: number;
+}
+
 export const MOMENT_BATCH_ACTIONS = ["delete"] as const;
 export type MomentBatchAction = (typeof MOMENT_BATCH_ACTIONS)[number];
 
@@ -416,6 +452,7 @@ export type ApplyFriendInput = v.InferInput<typeof ApplyFriendSchema>;
 export type AdminFriendInput = v.InferInput<typeof AdminFriendSchema>;
 export type UpdateFriendInput = v.InferInput<typeof UpdateFriendSchema>;
 export type BatchFriendsInput = v.InferInput<typeof BatchFriendsSchema>;
+export type LocalizeFriendAvatarsInput = v.InferInput<typeof LocalizeFriendAvatarsSchema>;
 export type RecordVisitInput = v.InferInput<typeof RecordVisitSchema>;
 export type ImportMarkdownInput = v.InferInput<typeof ImportMarkdownSchema>;
 export type ImportWordPressInput = v.InferInput<typeof ImportWordPressSchema>;
