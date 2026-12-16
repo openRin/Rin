@@ -1,6 +1,6 @@
-# v3 边缘微内核（`@openrin/edge-core`）
+# 边缘微内核（`@openrin/edge-core`）
 
-Rin v3 将 **Cloudflare 边缘基础设施底座（`@openrin/edge-core`）** 与 **博客领域业务** 彻底剥离：
+Rin 将 **Cloudflare 边缘基础设施底座（`@openrin/edge-core`）** 与 **博客领域业务** 彻底剥离：
 
 - **零业务领域耦合**：`@openrin/edge-core` 仅依赖 `@openrin/plugin-kernel` 与 `@openrin/contracts`，不包含任何 Blog、Entry、Media、Auth、Admin UI、JSX 或 Markdown 概念。
 - **全员平等插件模型**：`auth`、`entries`、`media`、`renderer-jsx` 与全部 10 个功能插件（`tags`、`comments`、`search`、`moments`、`friends`、`analytics`、`analytics-insights`、`ai-summary`、`importer`、`mcp`）平等运行在同一套 `Kernel` / `PluginReconciler` / `Fiber` 生命周期之上。

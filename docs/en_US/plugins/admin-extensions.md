@@ -1,6 +1,6 @@
-# Admin Console Extensions Guide (v3)
+# Admin Console Extensions Guide
 
-Rin v3 offers two ways to extend the Admin Console:
+Rin offers two ways to extend the Admin Console:
 
 1. **Declarative Resources (Zero Vue boilerplate, recommended for CRUD tables)**: Call `resources.register(pluginId, spec)` (`@openrin/edge-core/resources`) on the server to declare columns, filters, forms, and row/batch actions; Admin SPA renders `/resources/:pluginId/:resourceId` via `ResourcePage.vue` automatically.
 2. **Custom Vue Extensions (`entries.admin`)**: Use `defineAdminPlugin` to register custom navigation items, dynamic routes, slots, and locale messages.

@@ -1,6 +1,6 @@
-# Feature Plugin Development Guide (v3)
+# Feature Plugin Development Guide
 
-Rin v3 is powered by `@openrin/plugin-kernel` and `@openrin/edge-core`. Plugins use split entrypoints (`server`, `ssr`, `admin`, `configSchema`, `migrations`) with `Service`, reactive `ctx.inject`, Tag-Based Static Engine, dual-mode `<cf-live>`, declarative Admin resources, and deterministic LIFO `Dispose`.
+Rin is powered by `@openrin/plugin-kernel` and `@openrin/edge-core`. Plugins use split entrypoints (`server`, `ssr`, `admin`, `configSchema`, `migrations`) with `Service`, reactive `ctx.inject`, Tag-Based Static Engine, dual-mode `<cf-live>`, declarative Admin resources, and deterministic LIFO `Dispose`.
 
 ---
 

@@ -1,6 +1,6 @@
-# 插件架构与清单（`rin-plugin.json` v3）
+# 插件架构与清单（`rin-plugin.json`）
 
-Rin v3 采用 **构建期静态分片集成 + 运行期 `@openrin/plugin-kernel` 微内核 + `@openrin/edge-core` 边缘技术底座** 的插件架构：
+Rin 采用 **构建期静态分片集成 + 运行期 `@openrin/plugin-kernel` 微内核 + `@openrin/edge-core` 边缘技术底座** 的插件架构：
 
 - **构建期静态打包**：执行 `bun run build` 时，插件同步管线拉取、校验社区插件，并按运行环境生成分片入口（`server` / `ssr` / `admin` / `islands` / `styles`），确保 Cloudflare Workers 零动态代码执行、极速冷启动。
 - **运行期微内核（`@openrin/plugin-kernel` + `@openrin/edge-core`）**：基于 `Kernel`、`Fiber`、`Context`、`Service`、`inject`、`EventBus` 与确定性 **LIFO Dispose**，并由 `@openrin/edge-core` 下放 D1、R2 Blob、Tasks/Queue、Assets、Tag-Based Static Engine、双模 `<cf-live>` 与声明式 `ResourceRuntime`。
@@ -28,7 +28,7 @@ Rin v3 采用 **构建期静态分片集成 + 运行期 `@openrin/plugin-kernel`
 
 ---
 
-## 清单文件：`rin-plugin.json`（v2）
+## 清单文件：`rin-plugin.json`
 
 ### 功能插件示例（`kind: "plugin"`）
 

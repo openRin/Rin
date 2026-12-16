@@ -1,6 +1,6 @@
-# Plugin Architecture & Manifest (`rin-plugin.json` v3)
+# Plugin Architecture & Manifest (`rin-plugin.json`)
 
-Rin v3 combines **build-time split-entry bundling**, the **Cordis-style micro-kernel (`@openrin/plugin-kernel`)**, and the **empty-shell Cloudflare edge base (`@openrin/edge-core`)**:
+Rin combines **build-time split-entry bundling**, the **Cordis-style micro-kernel (`@openrin/plugin-kernel`)**, and the **empty-shell Cloudflare edge base (`@openrin/edge-core`)**:
 
 - **Build-Time Split Bundling**: During `bun run build`, the plugin sync pipeline fetches, validates, and compiles community plugins into strict per-runtime entrypoints (`server`, `ssr`, `admin`, `islands`, `styles`) so Cloudflare Workers execute zero dynamic code with ultra-fast cold starts.
 - **Micro-Kernel & Edge Base (`@openrin/plugin-kernel` + `@openrin/edge-core`)**: Provides `Kernel`, `Fiber`, `Context`, `Service`, `inject`, `EventBus`, and deterministic **LIFO Dispose**, backed by `@openrin/edge-core` drivers for D1, R2 Blob, Tasks/Queue, Assets, Tag-Based Static Engine, dual-mode `<cf-live>`, and declarative `ResourceRuntime`.
@@ -26,7 +26,7 @@ Whenever `bun run build` (or `bun run plugins:sync`) runs, `scripts/lib/plugins.
 
 ---
 
-## Manifest File: `rin-plugin.json` (v2)
+## Manifest File: `rin-plugin.json`
 
 ### Feature Plugin (`kind: "plugin"`)
 

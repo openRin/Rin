@@ -1,6 +1,6 @@
-# v3 Edge Core Micro-Kernel (`@openrin/edge-core`)
+# Edge Core Micro-Kernel (`@openrin/edge-core`)
 
-Rin v3 separates the **Cloudflare Edge Infrastructure Kernel (`@openrin/edge-core`)** from blog domain logic:
+Rin separates the **Cloudflare Edge Infrastructure Kernel (`@openrin/edge-core`)** from blog domain logic:
 
 - **Zero Domain Coupling**: `@openrin/edge-core` depends only on `@openrin/plugin-kernel` and `@openrin/contracts`. It has zero knowledge of Blog, Entries, Media, Auth, Admin UI, JSX, or Markdown.
 - **100% Equal Plugin Model**: `auth`, `entries`, `media`, `renderer-jsx`, and all 10 feature plugins (`tags`, `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`, `mcp`) run on the exact same `Kernel` / `PluginReconciler` / `Fiber` lifecycle.

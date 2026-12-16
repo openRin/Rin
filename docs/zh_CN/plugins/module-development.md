@@ -1,6 +1,6 @@
-# 功能插件开发指南（v3）
+# 功能插件开发指南
 
-Rin v3 使用 `@openrin/plugin-kernel` 与 `@openrin/edge-core` 提供 Cordis 风格的微内核与边缘基础设施能力：插件通过分片入口（`server`、`ssr`、`admin`、`configSchema`、`migrations`）运行，并支持 `Service`、`ctx.inject` 响应式依赖、Tag-Based Static Engine、双模 `<cf-live>`、声明式后台资源与确定性 LIFO `Dispose`。
+Rin 使用 `@openrin/plugin-kernel` 与 `@openrin/edge-core` 提供 Cordis 风格的微内核与边缘基础设施能力：插件通过分片入口（`server`、`ssr`、`admin`、`configSchema`、`migrations`）运行，并支持 `Service`、`ctx.inject` 响应式依赖、Tag-Based Static Engine、双模 `<cf-live>`、声明式后台资源与确定性 LIFO `Dispose`。
 
 ---
 

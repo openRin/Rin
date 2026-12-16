@@ -1,6 +1,6 @@
-# 管理后台扩展开发指南（v3）
+# 管理后台扩展开发指南
 
-Rin v3 提供两种管理后台扩展方式：
+Rin 提供两种管理后台扩展方式：
 
 1. **声明式资源（零 Vue 样板，推荐用于 CRUD 数据管理）**：在服务端通过 `resources.register(pluginId, spec)`（`@openrin/edge-core/resources`）声明列、筛选器、表单与批量动作，后台自动通过 `ResourcePage.vue`（`/resources/:pluginId/:resourceId`）渲染管理页面并自动同步侧边栏。
 2. **自定义 Vue 扩展（`entries.admin`）**：通过 `defineAdminPlugin` 注册自定义导航菜单、动态路由、插槽组件（Slots）与多语言文案。
