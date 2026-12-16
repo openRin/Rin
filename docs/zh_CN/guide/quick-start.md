@@ -6,8 +6,8 @@
 
 Rin 提供两种标准部署方式（详情与参数说明见 [部署指南](./deploy.md)）：
 
-- **Cloudflare Workers 连接 GitHub 仓库（推荐 · 零 Secret）**：Fork [openRin/Rin](https://github.com/openRin/Rin)（包含 `next` 分支），在 Cloudflare Dashboard 导入仓库（Production branch 设为 `next`，Build command 设为 `bun run build`，Deploy command 保持默认 `npx wrangler deploy`），绑定名为 `DB` 的 D1 数据库后，访问 `https://<your-worker>.workers.dev/admin/setup` 即可自动建表并完成初始化。
-- **Fork + GitHub Actions（进阶 · 支持后台插件商店）**：Fork 仓库并在 Actions Secrets 中填入 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID`，运行 **Deploy to Cloudflare Workers**（`next` 分支），可全自动建库、迁移并配合 **后台 → 功能模块** 中的 GitHub App 一键安装社区主题与插件。
+- **Fork + GitHub Actions（推荐）**：Fork [openRin/Rin](https://github.com/openRin/Rin)（包含 `next` 分支），配置 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID` 与 `SITE_DOMAIN` 后运行 **Deploy to Cloudflare Workers**，即可全自动开启 0-Worker **R2 写穿透镜像** 并支持后台插件商店。
+- **Cloudflare Workers 连接 GitHub**：在 Cloudflare Dashboard 导入仓库（Production branch 设为 `next`，Build command `bun run build`，Deploy command `bun run deploy`），绑定 `DB` 与独立镜像桶 `SITE_BUCKET`，访问 `/admin/setup` 初始化。
 
 ---
 
@@ -32,6 +32,7 @@ bun run dev
 
 ## 3. 接下来
 
+- **R2 写穿透镜像**：前往 [R2 写穿透镜像](../r2-mirror.md) 了解如何将读流量 Worker 请求降至 0 以及双桶隔离原理。
 - **部署与动态绑定**：前往 [部署指南](./deploy.md) 了解如何免重建挂载 R2、Workers AI、KV、Queues、Images、Rate Limiter、Analytics Engine 或 S3，以及从 Rin v0 迁移。
 - **主题与插件**：前往 [社区插件与主题指南](./plugins.md) 了解如何通过后台或 `RIN_PLUGINS` 安装 `openRin/theme-shiue` 等插件。
 - **API 与 AI 客户端**：前往 [API 令牌与 MCP 服务](./api-and-mcp.md) 创建访问令牌（`rin_pat_*`）并通过 `/api/mcp` 接入 Claude Code / Cursor。

@@ -8,6 +8,7 @@
 - [部署指南](./guide/deploy.md) — Cloudflare Workers + D1 部署、GitHub Actions 自动部署、免重建动态绑定、S3 存储、Turnstile 防刷与从 Rin v0（`main`）迁移
 - [社区插件与主题（`RIN_PLUGINS`）](./guide/plugins.md) — 通过管理后台 GitHub App 或 `RIN_PLUGINS` 安装，以及使用 `@openrin/*` SDK 独立开发插件
 - [API 令牌与 MCP 服务](./guide/api-and-mcp.md) — 使用个人访问令牌调用 REST API，以及通过内置 Streamable HTTP MCP 端点（`/api/mcp`）接入 AI 客户端
+- [R2 写穿透镜像](./r2-mirror.md) — 0 Worker 读请求架构的优势、工作原理与双桶安全隔离
 - [架构说明](./architecture.md) — 工作区边界、Worker 请求流、D1 读写分离、动态 Cloudflare 绑定、媒体缩略图、渲染引擎版本管理与插件构建管线
 
 ## 项目链接

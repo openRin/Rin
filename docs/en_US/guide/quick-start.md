@@ -6,8 +6,8 @@ Get your own Rin blog running on **Cloudflare Workers + D1 Free Tier** in minute
 
 Rin supports two standard deployment paths (see the full [Deploy Guide](./deploy.md)):
 
-- **Connect GitHub via Cloudflare Workers (Recommended · Zero Secrets)**: Fork [openRin/Rin](https://github.com/openRin/Rin) (including the `next` branch), import the repository in the Cloudflare Dashboard (`next` branch, Build command `bun run build`, Deploy command `npx wrangler deploy`), bind a D1 database as `DB`, and open `https://<your-worker>.workers.dev/admin/setup` to auto-create tables and initialize your blog.
-- **Fork + GitHub Actions (Advanced · Admin Plugin Manager)**: Fork the repository, add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in Actions Secrets, and run **Deploy to Cloudflare Workers** (`next`) for automated D1 provisioning/migrations and one-click community plugin installs via the Admin GitHub App.
+- **Fork + GitHub Actions (Recommended)**: Fork [openRin/Rin](https://github.com/openRin/Rin) (including the `next` branch), set `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, and `SITE_DOMAIN`, and run **Deploy to Cloudflare Workers** to auto-provision the 0-Worker **R2 Write-Through Mirror** and enable the Admin plugin manager.
+- **Cloudflare Workers Git Integration**: Import your fork in the Cloudflare Dashboard (`next` branch, Build command `bun run build`, Deploy command `bun run deploy`), bind `DB` and an isolated `SITE_BUCKET`, and open `/admin/setup` to initialize.
 
 ---
 
@@ -32,6 +32,7 @@ bun run dev
 
 ## 3. Next Steps
 
+- **R2 Write-Through Mirror**: Read [R2 Write-Through Mirror](../r2-mirror.md) to learn how 0-Worker reads and dual-bucket XSS isolation work.
 - **Deploy & Bindings**: Configure optional zero-rebuild Cloudflare bindings (R2, Workers AI, KV, Queues, Images, Rate Limiter, Analytics Engine), S3, or Rin v0 migration in the [Deploy Guide](./deploy.md).
 - **Themes & Plugins**: Install community themes like `openRin/theme-shiue` via **Admin → Modules** or `RIN_PLUGINS` in the [Plugins Guide](./plugins.md).
 - **API & AI Clients**: Create a Personal Access Token (`rin_pat_*`) and connect Claude Code / Cursor via `/api/mcp` in the [API & MCP Guide](./api-and-mcp.md).
