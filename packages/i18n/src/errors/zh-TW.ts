@@ -74,6 +74,7 @@ export const ZH_TW_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "comments.guestNameRequired": "請填寫訪客暱稱",
   "comments.saveFailed": "儲存留言失敗",
   "comments.invalidModerationPayload": "留言審核參數無效",
+  "comments.invalidBatchPayload": "批次評論操作參數無效",
   "comments.invalidId": "留言 ID 無效",
   "comments.notFound": "留言不存在",
 

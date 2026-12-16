@@ -74,6 +74,7 @@ export const ZH_CN_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "comments.guestNameRequired": "请填写访客昵称",
   "comments.saveFailed": "保存评论失败",
   "comments.invalidModerationPayload": "评论审核参数无效",
+  "comments.invalidBatchPayload": "批量评论操作参数无效",
   "comments.invalidId": "评论 ID 无效",
   "comments.notFound": "评论不存在",
 

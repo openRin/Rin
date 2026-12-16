@@ -37,6 +37,26 @@ export const ModerateCommentSchema = v.object({
   status: v.picklist(COMMENT_STATUSES),
 });
 
+export const COMMENT_BATCH_ACTIONS = ["approve", "reject", "delete"] as const;
+export type CommentBatchAction = (typeof COMMENT_BATCH_ACTIONS)[number];
+
+export const BatchCommentsSchema = v.object({
+  ids: v.pipe(
+    v.array(v.pipe(v.number(), v.integer(), v.minValue(1))),
+    v.minLength(1),
+    v.maxLength(200),
+  ),
+  action: v.picklist(COMMENT_BATCH_ACTIONS),
+});
+
+export interface BatchCommentsResponse {
+  ok: boolean;
+  action: CommentBatchAction;
+  affectedCount: number;
+  affectedIds: number[];
+  cacheEpoch: number;
+}
+
 export interface MomentTranslationDTO {
   contentMd: string;
   renderedHtml: string;
@@ -322,6 +342,7 @@ export interface BatchTranslateStatusResponse {
 
 export type CreateCommentInput = v.InferInput<typeof CreateCommentSchema>;
 export type ModerateCommentInput = v.InferInput<typeof ModerateCommentSchema>;
+export type BatchCommentsInput = v.InferInput<typeof BatchCommentsSchema>;
 export type UpsertMomentInput = v.InferInput<typeof UpsertMomentSchema>;
 export type ApplyFriendInput = v.InferInput<typeof ApplyFriendSchema>;
 export type AdminFriendInput = v.InferInput<typeof AdminFriendSchema>;

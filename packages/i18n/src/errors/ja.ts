@@ -75,6 +75,7 @@ export const JA_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "comments.guestNameRequired": "ゲスト名を入力してください",
   "comments.saveFailed": "コメントの保存に失敗しました",
   "comments.invalidModerationPayload": "コメント審査の入力が無効です",
+  "comments.invalidBatchPayload": "一括コメント操作の入力が無効です",
   "comments.invalidId": "コメント ID が無効です",
   "comments.notFound": "コメントが見つかりません",
 

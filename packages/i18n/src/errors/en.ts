@@ -73,6 +73,7 @@ export const EN_SERVER_ERRORS = {
   "comments.guestNameRequired": "Guest name is required",
   "comments.saveFailed": "Failed to save comment",
   "comments.invalidModerationPayload": "Invalid moderation payload",
+  "comments.invalidBatchPayload": "Invalid batch comment payload",
   "comments.invalidId": "Invalid comment ID",
   "comments.notFound": "Comment not found",
 

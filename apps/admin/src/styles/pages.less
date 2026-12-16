@@ -799,6 +799,34 @@
   background: var(--rin-surface-muted);
 }
 
+.admin-comments-has-selection {
+  padding-bottom: 5.5rem;
+}
+
+.admin-comment-card {
+  transition:
+    border-color var(--rin-motion-fast),
+    background-color var(--rin-motion-fast);
+
+  &[data-selected="true"] {
+    border-color: color-mix(in srgb, var(--rin-accent) 55%, var(--rin-border));
+    background: color-mix(in srgb, var(--rin-accent) 5%, var(--rin-surface));
+  }
+}
+
+.admin-comment-checkbox {
+  margin-top: 0.125rem;
+  flex-shrink: 0;
+}
+
+.admin-batch-bar {
+  width: min(46rem, calc(100vw - 18rem));
+
+  @media (max-width: 767px) {
+    width: calc(100vw - 1.5rem);
+  }
+}
+
 .admin-plugin-deploy-bar {
   padding: 0.75rem 1rem;
   border-radius: var(--rin-radius-md);

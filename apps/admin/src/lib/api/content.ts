@@ -5,6 +5,8 @@ import type {
   AdminFriendInput,
   AiTranslateInput,
   AiTranslateResponse,
+  BatchCommentsInput,
+  BatchCommentsResponse,
   BatchMediaCompressInput,
   BatchMediaCompressResponse,
   BatchMediaCompressStatusResponse,
@@ -289,6 +291,41 @@ export const contentApi = {
         .filter((item) => item.id !== id)
         .map((item) => (item.parentId === id ? { ...item, parentId: null } : item)),
     }));
+    invalidateCache("/api/v1/admin/analytics/overview");
+    return res;
+  },
+
+  async batchComments(input: BatchCommentsInput): Promise<BatchCommentsResponse> {
+    const res = await apiRequest<BatchCommentsResponse>("/api/v1/admin/comments/batch", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+    const affected = new Set(res.affectedIds.length > 0 ? res.affectedIds : input.ids);
+    if (input.action === "delete") {
+      patchCacheByPrefix<{ items: AdminCommentDTO[] }>("/api/v1/admin/comments", (prev) => ({
+        items: prev.items
+          .filter((item) => !affected.has(item.id))
+          .map((item) =>
+            item.parentId !== null && affected.has(item.parentId)
+              ? { ...item, parentId: null }
+              : item,
+          ),
+      }));
+    } else {
+      const nextStatus: CommentStatus = input.action === "approve" ? "approved" : "rejected";
+      patchCacheByPrefix<{ items: AdminCommentDTO[] }>("/api/v1/admin/comments", (prev, key) => {
+        const queryStatus = key.includes("?status=") ? key.split("?status=")[1] : "";
+        if (queryStatus && queryStatus !== nextStatus) {
+          return { items: prev.items.filter((item) => !affected.has(item.id)) };
+        }
+        return {
+          items: prev.items.map((item) =>
+            affected.has(item.id) ? { ...item, status: nextStatus } : item,
+          ),
+        };
+      });
+      invalidateCache(`/api/v1/admin/comments?status=${nextStatus}`);
+    }
     invalidateCache("/api/v1/admin/analytics/overview");
     return res;
   },

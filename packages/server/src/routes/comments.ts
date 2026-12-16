@@ -1,5 +1,7 @@
 import {
   type AdminCommentDTO,
+  type BatchCommentsResponse,
+  BatchCommentsSchema,
   COMMENT_STATUSES,
   type CommentDTO,
   type CommentStatus,
@@ -14,7 +16,7 @@ import {
   prepareCacheEpochBumpStatement,
   SETTING_KEYS,
 } from "@openrin/core";
-import { prepInsert, type TableRow } from "@openrin/db";
+import { chunkArray, prepInsert, type TableRow } from "@openrin/db";
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
 import { requirePermission } from "../middleware/auth.ts";
@@ -340,6 +342,72 @@ export function createAdminCommentsRoutes() {
 
     return c.json({ items });
   });
+
+  app.post(
+    "/batch",
+    validateJson(BatchCommentsSchema, "comments.invalidBatchPayload"),
+    async (c) => {
+      const rawDb = c.get("rawDb");
+      const input = c.req.valid<InferOutput<typeof BatchCommentsSchema>>("json");
+      const uniqueIds = [...new Set(input.ids)];
+      const chunks = chunkArray(uniqueIds, 80);
+      const nowIso = new Date().toISOString();
+      const epochStmt = prepareCacheEpochBumpStatement(rawDb, nowIso);
+
+      let batchResults: D1Result[];
+      let resultOffset = 0;
+
+      if (input.action === "delete") {
+        const detachStmts = chunks.map((chunk) => {
+          const placeholders = chunk.map(() => "?").join(", ");
+          return rawDb
+            .prepare(`UPDATE comments SET parent_id = NULL WHERE parent_id IN (${placeholders})`)
+            .bind(...chunk);
+        });
+        const deleteStmts = chunks.map((chunk) => {
+          const placeholders = chunk.map(() => "?").join(", ");
+          return rawDb
+            .prepare(`DELETE FROM comments WHERE id IN (${placeholders}) RETURNING id`)
+            .bind(...chunk);
+        });
+        batchResults = await rawDb.batch([...detachStmts, ...deleteStmts, epochStmt]);
+        resultOffset = detachStmts.length;
+      } else {
+        const targetStatus: CommentStatus = input.action === "approve" ? "approved" : "rejected";
+        const updateStmts = chunks.map((chunk) => {
+          const placeholders = chunk.map(() => "?").join(", ");
+          return rawDb
+            .prepare(
+              `UPDATE comments SET status = ?, updated_at = ? WHERE id IN (${placeholders}) RETURNING id`,
+            )
+            .bind(targetStatus, nowIso, ...chunk);
+        });
+        batchResults = await rawDb.batch([...updateStmts, epochStmt]);
+      }
+
+      const affectedIds: number[] = [];
+      for (let i = resultOffset; i < resultOffset + chunks.length; i++) {
+        const rows = (batchResults[i]?.results ?? []) as Array<{ id?: number }>;
+        for (const row of rows) {
+          if (typeof row.id === "number") {
+            affectedIds.push(row.id);
+          }
+        }
+      }
+
+      const cacheEpoch = parseCacheEpochFromBatchResult(
+        batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }> | undefined,
+      );
+
+      return c.json({
+        ok: true,
+        action: input.action,
+        affectedCount: affectedIds.length,
+        affectedIds,
+        cacheEpoch,
+      } satisfies BatchCommentsResponse);
+    },
+  );
 
   app.patch(
     "/:id",
