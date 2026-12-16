@@ -9,7 +9,7 @@ import {
   needsThumbnailGeneration,
 } from "@openrin/contracts";
 import { isAdmin, SETTING_KEYS } from "@openrin/core";
-import { deleteRow, type TableRow } from "@openrin/db";
+import { batchStatements, deleteRow, type TableRow } from "@openrin/db";
 import { resolveImagesBinding, resolveTaskQueue } from "../cf-bindings.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
@@ -123,7 +123,8 @@ export function createMediaRoutes() {
       }
     }
 
-    await rawDb.batch(
+    await batchStatements(
+      rawDb,
       unused.map((asset) => rawDb.prepare("DELETE FROM media_assets WHERE id = ?").bind(asset.id)),
     );
 
@@ -204,10 +205,22 @@ export function createMediaRoutes() {
       }
     }
 
+    const rawDetectedMime =
+      typeof body.detectedMimeType === "string"
+        ? body.detectedMimeType.split(";")[0]?.trim().toLowerCase()
+        : undefined;
+    const validDetectedMime =
+      rawDetectedMime &&
+      isGenericBinaryMime(asset.mime_type) &&
+      ["image/gif", "image/png", "image/jpeg", "image/webp", "image/avif"].includes(rawDetectedMime)
+        ? rawDetectedMime
+        : undefined;
+
     const variants = await storeMediaVariants(c.env, db, asset, incoming, {
       s3Cfg,
       sourceWidth: parsePositiveDim(body.sourceWidth),
       sourceHeight: parsePositiveDim(body.sourceHeight),
+      detectedMimeType: validDetectedMime,
     });
 
     return c.json({ ok: true, variants });

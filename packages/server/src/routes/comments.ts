@@ -9,11 +9,12 @@ import {
 } from "@openrin/contracts";
 import {
   dispatchWebhook,
+  PUBLIC_ENTRY_VIEWABLE_SQL,
   parseCacheEpochFromBatchResult,
   prepareCacheEpochBumpStatement,
   SETTING_KEYS,
 } from "@openrin/core";
-import { prepInsert, queryAll, sql, type TableRow } from "@openrin/db";
+import { prepInsert, type TableRow } from "@openrin/db";
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
 import { requirePermission } from "../middleware/auth.ts";
@@ -59,11 +60,14 @@ export function createPublicCommentsRoutes() {
       user_avatar: string | null;
     }
 
-    const nowIso = new Date().toISOString();
-    const rows = await queryAll<PublicCommentRow>(
-      c.get("db"),
-      sql`SELECT c.*, u.display_name AS user_display_name, u.avatar_url AS user_avatar FROM comments c INNER JOIN entries e ON e.id = c.entry_id LEFT JOIN users u ON c.user_id = u.id WHERE c.entry_id = ${entryId} AND c.status = 'approved' AND e.status = 'published' AND (e.published_at IS NULL OR e.published_at <= ${nowIso}) ORDER BY c.created_at ASC, c.id ASC`,
-    );
+    const rowsRes = await c
+      .get("rawDb")
+      .prepare(
+        `SELECT c.*, u.display_name AS user_display_name, u.avatar_url AS user_avatar FROM comments c INNER JOIN entries e ON e.id = c.entry_id LEFT JOIN users u ON c.user_id = u.id WHERE c.entry_id = ? AND c.status = 'approved' AND ${PUBLIC_ENTRY_VIEWABLE_SQL} ORDER BY c.created_at ASC, c.id ASC`,
+      )
+      .bind(entryId)
+      .all<PublicCommentRow>();
+    const rows = rowsRes.results ?? [];
 
     const items: CommentDTO[] = rows.map((r) => ({
       id: r.id,
@@ -107,7 +111,9 @@ export function createPublicCommentsRoutes() {
             SETTING_KEYS.MODULES_STATES,
           ),
         db
-          .prepare("SELECT id, slug, type, status, published_at FROM entries WHERE id = ? LIMIT 1")
+          .prepare(
+            `SELECT e.id, e.slug, e.type, e.status FROM entries e WHERE e.id = ? AND ${PUBLIC_ENTRY_VIEWABLE_SQL} LIMIT 1`,
+          )
           .bind(input.entryId),
       ];
       if (hasParent) {
@@ -149,13 +155,8 @@ export function createPublicCommentsRoutes() {
         slug: string;
         type: string;
         status: string;
-        published_at: string | null;
       } | null;
-      const nowIso = new Date().toISOString();
-      if (
-        entry?.status !== "published" ||
-        (entry.published_at !== null && entry.published_at > nowIso)
-      ) {
+      if (!entry) {
         throw new AppError("NOT_FOUND", 404, "entries.publishedNotFound");
       }
 
@@ -171,6 +172,7 @@ export function createPublicCommentsRoutes() {
       const status: CommentStatus =
         commentsCfg.requireApproval && !isAdmin ? "pending" : "approved";
       const safeWebsite = sanitizeUrl(input.guestWebsite) ?? "";
+      const nowIso = new Date().toISOString();
 
       const writeStmts: D1PreparedStatement[] = [
         prepInsert(

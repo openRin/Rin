@@ -1,22 +1,12 @@
 import type { SearchHitDTO, SearchResponseDTO, SupportedLocale } from "@openrin/contracts";
+import { escapeLikePattern, PUBLIC_ENTRY_LISTED_SQL, sanitizeFtsQuery } from "@openrin/core";
 import { normalizeLocaleTag } from "@openrin/i18n";
 import type { ServerEnv } from "../env.ts";
 import { requireFeature } from "../middleware/feature.ts";
 import { rateLimit } from "../middleware/rate-limit.ts";
 import { Router } from "../router.ts";
 
-export function sanitizeFtsQuery(raw: string): string {
-  const cleaned = raw.replace(/["*^():+\-!@#$%&[\]{}|\\/<>?,.;='`~]/g, " ").trim();
-  const rawTokens = cleaned.split(/\s+/).filter(Boolean);
-  const ftsKeywords = new Set(["AND", "OR", "NOT", "NEAR"]);
-
-  const safeTokens = rawTokens
-    .filter((tok) => !ftsKeywords.has(tok.toUpperCase()))
-    .slice(0, 8)
-    .map((tok) => `"${tok}"*`);
-
-  return safeTokens.join(" ");
-}
+export { sanitizeFtsQuery };
 
 function buildExcerpt(text: string, query: string, maxLen = 140): string {
   if (!text) return "";
@@ -60,8 +50,7 @@ export function createSearchRoutes() {
     const localeBind: unknown[] = explicitLocale ? [explicitLocale] : [];
 
     const ftsQuery = sanitizeFtsQuery(rawQuery);
-    const nowIso = new Date().toISOString();
-    const likePattern = `%${rawQuery.replace(/[%_\\]/g, "\\$&")}%`;
+    const likePattern = escapeLikePattern(rawQuery);
     const likeStmt = rawDb
       .prepare(
         `SELECT
@@ -75,14 +64,12 @@ export function createSearchRoutes() {
            e.published_at AS published_at
          FROM entry_translations tr
          INNER JOIN entries e ON e.id = tr.entry_id
-         WHERE e.status = 'published'
-           AND e.listed = 1
-           AND (e.published_at IS NULL OR e.published_at <= ?)
+         WHERE ${PUBLIC_ENTRY_LISTED_SQL}
            AND (tr.title LIKE ? ESCAPE '\\' OR tr.summary LIKE ? ESCAPE '\\' OR tr.plain_text LIKE ? ESCAPE '\\')
          ORDER BY (CASE WHEN tr.locale = ${localeExpr} THEN 0 ELSE 1 END), e.published_at DESC
          LIMIT 30`,
       )
-      .bind(nowIso, likePattern, likePattern, likePattern, ...localeBind);
+      .bind(likePattern, likePattern, likePattern, ...localeBind);
 
     let rows: SearchSqlRow[] = [];
 
@@ -103,13 +90,11 @@ export function createSearchRoutes() {
            INNER JOIN entry_translations tr
              ON tr.entry_id = e.id AND tr.locale = entries_fts.locale
            WHERE entries_fts MATCH ?
-             AND e.status = 'published'
-             AND e.listed = 1
-             AND (e.published_at IS NULL OR e.published_at <= ?)
+             AND ${PUBLIC_ENTRY_LISTED_SQL}
            ORDER BY (CASE WHEN tr.locale = ${localeExpr} THEN 0 ELSE 1 END), bm25(entries_fts)
            LIMIT 30`,
         )
-        .bind(ftsQuery, nowIso, ...localeBind);
+        .bind(ftsQuery, ...localeBind);
       try {
         const [ftsRes, likeRes] = await rawDb.batch<SearchSqlRow>([ftsStmt, likeStmt]);
         const ftsRows = ftsRes?.results ?? [];

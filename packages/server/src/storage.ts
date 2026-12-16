@@ -1,6 +1,11 @@
+import { resolveR2Bucket } from "./cf-bindings.ts";
+import type { RinEnv } from "./env.ts";
+import { AppError } from "./errors.ts";
 import type { StoredStorageConfig } from "./settings-store.ts";
 
 export { resolveR2Bucket } from "./cf-bindings.ts";
+
+const MAX_STORAGE_READ_BYTES = 10 * 1024 * 1024;
 
 const encoder = new TextEncoder();
 
@@ -232,4 +237,112 @@ export async function fetchS3Object(
     throw new Error(`S3 ${method} failed (${response.status})`);
   }
   return response;
+}
+
+export function buildPublicBlobUrl(
+  s3Cfg: Pick<StoredStorageConfig, "s3AccessHost"> | null | undefined,
+  objectKey: string,
+): string {
+  const accessHost = normalizeHttpUrl(s3Cfg?.s3AccessHost ?? "");
+  const encodedKey = encodeStorageKey(objectKey);
+  return accessHost ? `${accessHost}/${encodedKey}` : `/blob/${encodedKey}`;
+}
+
+export async function putStorageObject(
+  env: RinEnv,
+  s3Cfg: StoredStorageConfig | null | undefined,
+  key: string,
+  bytes: Uint8Array,
+  contentType: string,
+): Promise<{ url: string; backend: "r2" | "s3" }> {
+  const r2 = resolveR2Bucket(env);
+  if (r2) {
+    await r2.bucket.put(key, bytes, {
+      httpMetadata: { contentType },
+    });
+    return { url: buildPublicBlobUrl(s3Cfg, key), backend: "r2" };
+  }
+  if (
+    !s3Cfg?.s3Endpoint ||
+    !s3Cfg?.s3Bucket ||
+    !s3Cfg?.s3AccessKeyId ||
+    !s3Cfg?.s3SecretAccessKey
+  ) {
+    throw new AppError("BAD_REQUEST", 400, "media.storageNotConfigured");
+  }
+  const uploaded = await signAndFetchS3(s3Cfg, "PUT", key, bytes, contentType);
+  return { url: uploaded.publicUrl, backend: "s3" };
+}
+
+export async function readResponseBytesLimited(
+  res: Response,
+  maxBytes = MAX_STORAGE_READ_BYTES,
+): Promise<Uint8Array | null> {
+  const contentLength = Number(res.headers.get("content-length") ?? "0");
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    await res.body?.cancel().catch(() => {});
+    return null;
+  }
+  if (!res.body) {
+    const buf = new Uint8Array(await res.arrayBuffer());
+    return buf.byteLength <= maxBytes ? buf : null;
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          return null;
+        }
+        chunks.push(value);
+      }
+    }
+  } catch {
+    return null;
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.byteLength;
+  }
+  return merged;
+}
+
+export async function getStorageObject(
+  env: RinEnv,
+  s3Cfg: StoredStorageConfig | null | undefined,
+  key: string,
+  preferredBackend?: string,
+): Promise<{ bytes: Uint8Array; contentType: string } | null> {
+  const r2 = resolveR2Bucket(env);
+  if (r2 && preferredBackend !== "s3") {
+    const obj = await r2.bucket.get(key);
+    if (obj) {
+      return {
+        bytes: new Uint8Array(await obj.arrayBuffer()),
+        contentType: obj.httpMetadata?.contentType ?? "application/octet-stream",
+      };
+    }
+  }
+  if (s3Cfg?.s3Endpoint && s3Cfg?.s3Bucket && s3Cfg?.s3AccessKeyId && s3Cfg?.s3SecretAccessKey) {
+    const s3Res = await fetchS3Object(s3Cfg, key, "GET").catch(() => null);
+    if (s3Res) {
+      const bytes = await readResponseBytesLimited(s3Res, MAX_STORAGE_READ_BYTES);
+      if (bytes) {
+        return {
+          bytes,
+          contentType:
+            s3Res.headers.get("content-type")?.split(";")[0]?.trim() || "application/octet-stream",
+        };
+      }
+    }
+  }
+  return null;
 }

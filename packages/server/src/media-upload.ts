@@ -14,13 +14,7 @@ import {
 import type { RouterContext } from "./router.ts";
 import { enqueueOrRunTask } from "./runtime.ts";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "./settings-store.ts";
-import {
-  encodeStorageKey,
-  joinStorageKey,
-  normalizeHttpUrl,
-  resolveR2Bucket,
-  signAndFetchS3,
-} from "./storage.ts";
+import { joinStorageKey, putStorageObject } from "./storage.ts";
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const MAX_PUBLIC_AVATAR_BYTES = 2 * 1024 * 1024;
@@ -123,27 +117,7 @@ export async function storeUploadedImage(
     `uploads/${yyyy}/${mm}/${crypto.randomUUID()}.${ext}`,
   );
 
-  let url = "";
-  let backend: "r2" | "s3" = "r2";
-  const r2 = resolveR2Bucket(c.env);
-
-  if (r2) {
-    await r2.bucket.put(key, bytes, {
-      httpMetadata: { contentType: file.type },
-    });
-    const accessHost = normalizeHttpUrl(s3Cfg.s3AccessHost);
-    const encodedKey = encodeStorageKey(key);
-    url = accessHost ? `${accessHost}/${encodedKey}` : `/blob/${encodedKey}`;
-    backend = "r2";
-  } else {
-    if (!s3Cfg.s3Endpoint || !s3Cfg.s3Bucket || !s3Cfg.s3AccessKeyId || !s3Cfg.s3SecretAccessKey) {
-      throw new AppError("BAD_REQUEST", 400, "media.storageNotConfigured");
-    }
-
-    const uploaded = await signAndFetchS3(s3Cfg, "PUT", key, bytes, file.type);
-    url = uploaded.publicUrl;
-    backend = "s3";
-  }
+  const { url, backend } = await putStorageObject(c.env, s3Cfg, key, bytes, file.type);
 
   const createdAt = new Date().toISOString();
   const rowData = {

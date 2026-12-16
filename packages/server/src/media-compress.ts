@@ -15,7 +15,7 @@ import { resolveImagesBinding, resolveR2Bucket } from "./cf-bindings.ts";
 import type { RinEnv } from "./env.ts";
 import { isGenericBinaryMime, sniffImageMimeFromBytes } from "./image-mime.ts";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "./settings-store.ts";
-import { encodeStorageKey, fetchS3Object, normalizeHttpUrl, signAndFetchS3 } from "./storage.ts";
+import { fetchS3Object, putStorageObject } from "./storage.ts";
 
 export interface IncomingMediaVariant {
   preset: MediaVariantPreset;
@@ -148,18 +148,16 @@ export async function storeMediaVariants(
     detectedMimeType?: string;
   },
 ): Promise<MediaVariantDTO[]> {
-  if (incomingVariants.length === 0 && !(opts?.sourceWidth && opts?.sourceHeight)) {
+  if (
+    incomingVariants.length === 0 &&
+    !(opts?.sourceWidth && opts?.sourceHeight) &&
+    !opts?.detectedMimeType
+  ) {
     return [];
   }
 
-  const r2 = resolveR2Bucket(env);
-  const s3Cfg =
-    opts?.s3Cfg ??
-    (await readSetting<StoredStorageConfig>(db, SETTING_KEYS.STORAGE_S3, DEFAULT_STORAGE_S3));
-  const accessHost = normalizeHttpUrl(s3Cfg.s3AccessHost ?? "");
   const nowIso = new Date().toISOString();
-
-  const uploadedRows: Array<{
+  let uploadedRows: Array<{
     preset: MediaVariantPreset;
     width: number;
     height: number;
@@ -169,39 +167,28 @@ export async function storeMediaVariants(
     sizeBytes: number;
   }> = [];
 
-  for (const variant of incomingVariants) {
-    const mimeType = variant.mimeType || "image/webp";
-    const variantKey = buildVariantStorageKey(asset.key, variant.preset);
-    let url = "";
+  if (incomingVariants.length > 0) {
+    const s3Cfg =
+      opts?.s3Cfg ??
+      (await readSetting<StoredStorageConfig>(db, SETTING_KEYS.STORAGE_S3, DEFAULT_STORAGE_S3));
 
-    if (r2) {
-      await r2.bucket.put(variantKey, variant.bytes, {
-        httpMetadata: { contentType: mimeType },
-      });
-      const encodedKey = encodeStorageKey(variantKey);
-      url = accessHost ? `${accessHost}/${encodedKey}` : `/blob/${encodedKey}`;
-    } else {
-      if (
-        !s3Cfg.s3Endpoint ||
-        !s3Cfg.s3Bucket ||
-        !s3Cfg.s3AccessKeyId ||
-        !s3Cfg.s3SecretAccessKey
-      ) {
-        throw new Error("Storage not configured for media variants");
-      }
-      const uploaded = await signAndFetchS3(s3Cfg, "PUT", variantKey, variant.bytes, mimeType);
-      url = uploaded.publicUrl;
-    }
+    uploadedRows = await Promise.all(
+      incomingVariants.map(async (variant) => {
+        const mimeType = variant.mimeType || "image/webp";
+        const variantKey = buildVariantStorageKey(asset.key, variant.preset);
+        const { url } = await putStorageObject(env, s3Cfg, variantKey, variant.bytes, mimeType);
 
-    uploadedRows.push({
-      preset: variant.preset,
-      width: Math.max(1, Math.round(variant.width)),
-      height: Math.max(1, Math.round(variant.height)),
-      key: variantKey,
-      url,
-      mimeType,
-      sizeBytes: variant.bytes.byteLength,
-    });
+        return {
+          preset: variant.preset,
+          width: Math.max(1, Math.round(variant.width)),
+          height: Math.max(1, Math.round(variant.height)),
+          key: variantKey,
+          url,
+          mimeType,
+          sizeBytes: variant.bytes.byteLength,
+        };
+      }),
+    );
   }
 
   const stmts: D1PreparedStatement[] = uploadedRows.map((row) =>
@@ -346,6 +333,12 @@ export async function compressAssetWithImagesBinding(
     if (isGenericAsset) {
       const detected = sniffImageMimeFromBytes(origBytes);
       if (!detected || !isCompressibleImageMime(detected.mimeType, { allowAnimated: true })) {
+        if (detected) {
+          await storeMediaVariants(env, db, asset, [], {
+            s3Cfg,
+            detectedMimeType: detected.mimeType,
+          });
+        }
         if (opts?.jobId) {
           await recordCompressOutcome(db, opts.jobId, "skipped");
         }
@@ -384,46 +377,57 @@ export async function compressAssetWithImagesBinding(
         ? selectTargetPresetsForDimensions(origWidth)
         : MEDIA_VARIANT_PRESETS.map((spec) => ({ ...spec, targetWidth: spec.maxWidth }));
 
+    const transformResults = await Promise.all(
+      targetSpecs.map(async (spec) => {
+        const stream = new Response(origBytes as unknown as BodyInit).body!;
+        const result = await images.binding
+          .input(stream)
+          .transform({ width: spec.targetWidth, fit: "scale-down" })
+          .output({
+            format: "image/webp",
+            quality: spec.quality,
+            ...(isAnimatedSource ? { anim: true } : {}),
+          });
+        const outBytes = new Uint8Array(await new Response(result.image()).arrayBuffer());
+        const outMime =
+          (result.contentType() || "image/webp").split(";")[0]?.trim().toLowerCase() ||
+          "image/webp";
+        if (
+          outBytes.byteLength >= origBytes.byteLength * 0.95 &&
+          ((origWidth > 0 && spec.targetWidth >= origWidth) || outMime === "image/gif")
+        ) {
+          return null;
+        }
+        const outW = spec.targetWidth;
+        const outH =
+          origWidth > 0 && origHeight > 0
+            ? Math.max(1, Math.round((origHeight * outW) / origWidth))
+            : outW;
+        return {
+          variant: {
+            preset: spec.preset,
+            width: outW,
+            height: outH,
+            bytes: outBytes,
+            mimeType: outMime,
+          } satisfies IncomingMediaVariant,
+          saved:
+            outBytes.byteLength < origBytes.byteLength
+              ? origBytes.byteLength - outBytes.byteLength
+              : 0,
+        };
+      }),
+    );
+
     const incoming: IncomingMediaVariant[] = [];
     let savedBytes = 0;
-
-    for (const spec of targetSpecs) {
-      const stream = new Response(origBytes as unknown as BodyInit).body!;
-      const result = await images.binding
-        .input(stream)
-        .transform({ width: spec.targetWidth, fit: "scale-down" })
-        .output({
-          format: "image/webp",
-          quality: spec.quality,
-          ...(isAnimatedSource ? { anim: true } : {}),
-        });
-      const outBytes = new Uint8Array(await new Response(result.image()).arrayBuffer());
-      const outMime =
-        (result.contentType() || "image/webp").split(";")[0]?.trim().toLowerCase() || "image/webp";
-      if (
-        outBytes.byteLength >= origBytes.byteLength * 0.95 &&
-        ((origWidth > 0 && spec.targetWidth >= origWidth) || outMime === "image/gif")
-      ) {
-        continue;
-      }
-      const outW = spec.targetWidth;
-      const outH =
-        origWidth > 0 && origHeight > 0
-          ? Math.max(1, Math.round((origHeight * outW) / origWidth))
-          : outW;
-      incoming.push({
-        preset: spec.preset,
-        width: outW,
-        height: outH,
-        bytes: outBytes,
-        mimeType: outMime,
-      });
-      if (outBytes.byteLength < origBytes.byteLength) {
-        savedBytes += origBytes.byteLength - outBytes.byteLength;
-      }
+    for (const item of transformResults) {
+      if (!item) continue;
+      incoming.push(item.variant);
+      savedBytes += item.saved;
     }
 
-    if (incoming.length > 0 || (origWidth > 0 && origHeight > 0)) {
+    if (incoming.length > 0 || (origWidth > 0 && origHeight > 0) || detectedMimeType) {
       await storeMediaVariants(env, db, asset, incoming, {
         s3Cfg,
         sourceWidth: origWidth > 0 ? origWidth : undefined,

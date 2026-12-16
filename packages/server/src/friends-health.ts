@@ -1,7 +1,7 @@
 import { prepareCacheEpochBumpStatement } from "@openrin/core";
+import { batchStatements, chunkArray } from "@openrin/db";
 
 const PROBE_CONCURRENCY = 6;
-const UPDATE_CHUNK_SIZE = 80;
 const HEALTH_USER_AGENT = "Rin-FriendHealthCheck/1.0 (+https://github.com/openrin/rin)";
 
 export interface CheckFriendsHealthOptions {
@@ -98,8 +98,7 @@ export async function checkAllFriendsHealth(
 
   const writeStmts: D1PreparedStatement[] = [];
   const pushBulkUpdates = (ids: number[], status: string) => {
-    for (let i = 0; i < ids.length; i += UPDATE_CHUNK_SIZE) {
-      const chunk = ids.slice(i, i + UPDATE_CHUNK_SIZE);
+    for (const chunk of chunkArray(ids, 80)) {
       const placeholders = chunk.map(() => "?").join(", ");
       writeStmts.push(
         db
@@ -114,6 +113,6 @@ export async function checkAllFriendsHealth(
   pushBulkUpdates(unreachableIds, "unreachable");
   writeStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
 
-  await db.batch(writeStmts);
+  await batchStatements(db, writeStmts);
   return results;
 }

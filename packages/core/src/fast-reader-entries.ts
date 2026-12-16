@@ -43,6 +43,27 @@ interface RawEntryListRow {
   avatar_url: string | null;
 }
 
+export const SQL_NOW_UTC = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+export const PUBLIC_ENTRY_VIEWABLE_SQL = `e.status = 'published' AND (e.published_at IS NULL OR e.published_at <= ${SQL_NOW_UTC})`;
+export const PUBLIC_ENTRY_LISTED_SQL = `${PUBLIC_ENTRY_VIEWABLE_SQL} AND e.listed = 1`;
+
+const FTS_UNSAFE_RE = /["'*():+\-!@#$%&[\]{}|\\/<>?,.;='`~^]/g;
+const FTS_KEYWORDS = new Set(["AND", "OR", "NOT", "NEAR"]);
+
+export function sanitizeFtsQuery(raw: string): string {
+  const cleaned = raw.replace(FTS_UNSAFE_RE, " ").trim();
+  const tokens = cleaned
+    .split(/\s+/)
+    .filter((tok) => tok.length > 0 && !FTS_KEYWORDS.has(tok.toUpperCase()))
+    .slice(0, 8)
+    .map((tok) => `"${tok}"*`);
+  return tokens.join(" ");
+}
+
+export function escapeLikePattern(raw: string): string {
+  return `%${raw.replace(/[%_\\]/g, "\\$&")}%`;
+}
+
 interface RawEntryLightTrRow {
   entry_id: number;
   locale: string;
@@ -50,6 +71,7 @@ interface RawEntryLightTrRow {
   summary: string;
   ai_summary: string | null;
   plain_text: string;
+  rendered_html?: string;
 }
 
 interface RawEntryTagJoinRow {
@@ -61,10 +83,16 @@ interface RawEntryTagJoinRow {
 
 export async function fetchPublishedEntriesBatchFast(
   d1: D1Database,
-  options?: { type?: EntryType; tagSlug?: string; preloadedSite?: PublicSiteConfig },
+  options?: {
+    type?: EntryType;
+    tagSlug?: string;
+    preloadedSite?: PublicSiteConfig;
+    includeHtml?: boolean;
+  },
 ): Promise<{
   site: PublicSiteConfig;
   tag: TagDTO | null;
+  htmlByEntryLocale?: Map<string, string>;
   mapEntries: (
     locale: SupportedLocale,
     pagination?: { limit?: number; offset?: number },
@@ -74,35 +102,39 @@ export async function fetchPublishedEntriesBatchFast(
   const type: EntryType = options?.type ?? "post";
   const tagSlug = options?.tagSlug?.trim() || undefined;
   const preloadedSite = options?.preloadedSite;
+  const includeHtml = Boolean(options?.includeHtml);
   const session = getReadSession(d1);
-  const nowIso = new Date().toISOString();
+
+  const trCols = includeHtml
+    ? "t.entry_id, t.locale, t.title, t.summary, t.ai_summary, t.plain_text, t.rendered_html"
+    : "t.entry_id, t.locale, t.title, t.summary, t.ai_summary, t.plain_text";
 
   const stmts: D1PreparedStatement[] = [];
   if (!preloadedSite) appendSiteBatch(session, stmts);
   stmts.push(
     session
       .prepare(
-        "SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE e.type = ? AND e.status = 'published' AND e.listed = 1 AND (e.published_at IS NULL OR e.published_at <= ?) ORDER BY e.pinned DESC, e.published_at DESC, e.id DESC",
+        `SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE e.type = ? AND ${PUBLIC_ENTRY_LISTED_SQL} ORDER BY e.pinned DESC, e.published_at DESC, e.id DESC`,
       )
-      .bind(type, nowIso),
+      .bind(type),
     session
       .prepare(
-        "SELECT t.entry_id, t.locale, t.title, t.summary, t.ai_summary, t.plain_text FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE e.type = ? AND e.status = 'published' AND e.listed = 1 AND (e.published_at IS NULL OR e.published_at <= ?) ORDER BY t.sort_order ASC, t.id ASC",
+        `SELECT ${trCols} FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE e.type = ? AND ${PUBLIC_ENTRY_LISTED_SQL} ORDER BY t.sort_order ASC, t.id ASC`,
       )
-      .bind(type, nowIso),
+      .bind(type),
     session
       .prepare(
-        "SELECT et.entry_id, tg.id AS tag_id, tg.slug, tg.name FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id INNER JOIN entries e ON et.entry_id = e.id WHERE e.type = ? AND e.status = 'published' AND e.listed = 1 AND (e.published_at IS NULL OR e.published_at <= ?)",
+        `SELECT et.entry_id, tg.id AS tag_id, tg.slug, tg.name FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id INNER JOIN entries e ON et.entry_id = e.id WHERE e.type = ? AND ${PUBLIC_ENTRY_LISTED_SQL}`,
       )
-      .bind(type, nowIso),
+      .bind(type),
   );
   if (tagSlug) {
     stmts.push(
       session
         .prepare(
-          "SELECT t.id, t.slug, t.name FROM tags t WHERE t.slug = ? AND EXISTS (SELECT 1 FROM entry_tags et INNER JOIN entries e ON e.id = et.entry_id WHERE et.tag_id = t.id AND e.type = ? AND e.status = 'published' AND e.listed = 1 AND (e.published_at IS NULL OR e.published_at <= ?)) LIMIT 1",
+          `SELECT t.id, t.slug, t.name FROM tags t WHERE t.slug = ? AND EXISTS (SELECT 1 FROM entry_tags et INNER JOIN entries e ON e.id = et.entry_id WHERE et.tag_id = t.id AND e.type = ? AND ${PUBLIC_ENTRY_LISTED_SQL}) LIMIT 1`,
         )
-        .bind(tagSlug, type, nowIso),
+        .bind(tagSlug, type),
     );
   }
 
@@ -121,11 +153,15 @@ export async function fetchPublishedEntriesBatchFast(
         } | null)
       : null;
 
+    const htmlByEntryLocale = includeHtml ? new Map<string, string>() : undefined;
     const trByEntry = new Map<number, RawEntryLightTrRow[]>();
     for (const tr of trRows) {
       const list = trByEntry.get(tr.entry_id) ?? [];
       list.push(tr);
       trByEntry.set(tr.entry_id, list);
+      if (htmlByEntryLocale) {
+        htmlByEntryLocale.set(`${tr.entry_id}:${tr.locale}`, tr.rendered_html ?? "");
+      }
     }
 
     const tagsByEntry = new Map<number, TagDTO[]>();
@@ -186,6 +222,7 @@ export async function fetchPublishedEntriesBatchFast(
     return {
       site,
       tag: matchedTagRow,
+      ...(htmlByEntryLocale ? { htmlByEntryLocale } : {}),
       mapEntries(locale, pagination) {
         const all = mapForLocale(locale);
         const limit = pagination?.limit ?? site.pageSize;
@@ -280,21 +317,19 @@ export async function fetchEntryPageFast(
   ) => { entry: EntryDetailDTO; stats: EntryStatsDTO; comments: CommentDTO[] } | null;
 }> {
   const session = getReadSession(d1);
-  const nowIso = new Date().toISOString();
   const numericId = /^[1-9]\d*$/.test(slug) ? Number(slug) : null;
   const isNumericLookup = numericId !== null && Number.isSafeInteger(numericId);
-  const typeClause = options?.type ? " AND type = ?" : "";
-  const aliasedTypeClause = options?.type ? " AND e.type = ?" : "";
+  const typeClause = options?.type ? " AND e.type = ?" : "";
   const subQuery = isNumericLookup
-    ? `(SELECT id FROM entries WHERE (slug = ? OR id = ?) AND status = 'published' AND (published_at IS NULL OR published_at <= ?)${typeClause} ORDER BY CASE WHEN slug = ? THEN 0 ELSE 1 END LIMIT 1)`
-    : `(SELECT id FROM entries WHERE slug = ? AND status = 'published' AND (published_at IS NULL OR published_at <= ?)${typeClause} LIMIT 1)`;
+    ? `(SELECT e.id FROM entries e WHERE (e.slug = ? OR e.id = ?) AND ${PUBLIC_ENTRY_VIEWABLE_SQL}${typeClause} ORDER BY CASE WHEN e.slug = ? THEN 0 ELSE 1 END LIMIT 1)`
+    : `(SELECT e.id FROM entries e WHERE e.slug = ? AND ${PUBLIC_ENTRY_VIEWABLE_SQL}${typeClause} LIMIT 1)`;
   const bindArgs: (string | number)[] = isNumericLookup
     ? options?.type
-      ? [slug, numericId, nowIso, options.type, slug]
-      : [slug, numericId, nowIso, slug]
+      ? [slug, numericId, options.type, slug]
+      : [slug, numericId, slug]
     : options?.type
-      ? [slug, nowIso, options.type]
-      : [slug, nowIso];
+      ? [slug, options.type]
+      : [slug];
 
   const stmts: D1PreparedStatement[] = [];
   if (!preloadedSite) appendSiteBatch(session, stmts);
@@ -302,8 +337,8 @@ export async function fetchEntryPageFast(
     session
       .prepare(
         isNumericLookup
-          ? `SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE (e.slug = ? OR e.id = ?) AND e.status = 'published' AND (e.published_at IS NULL OR e.published_at <= ?)${aliasedTypeClause} ORDER BY CASE WHEN e.slug = ? THEN 0 ELSE 1 END LIMIT 1`
-          : `SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE e.slug = ? AND e.status = 'published' AND (e.published_at IS NULL OR e.published_at <= ?)${aliasedTypeClause} LIMIT 1`,
+          ? `SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE (e.slug = ? OR e.id = ?) AND ${PUBLIC_ENTRY_VIEWABLE_SQL}${typeClause} ORDER BY CASE WHEN e.slug = ? THEN 0 ELSE 1 END LIMIT 1`
+          : `SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE e.slug = ? AND ${PUBLIC_ENTRY_VIEWABLE_SQL}${typeClause} LIMIT 1`,
       )
       .bind(...bindArgs),
     session
@@ -443,17 +478,10 @@ export async function searchEntriesFast(
   if (!trimmed) return [];
   const safeLimit = Math.min(Math.max(1, limit), 50);
   const session = getReadSession(d1);
-  const nowIso = new Date().toISOString();
 
-  const ftsTokens = trimmed
-    .split(/\s+/)
-    .map((tok) => tok.replace(/["'*():+\-!@#$%&[\]{}|\\/<>?,.;='`~^]/g, "").trim())
-    .filter((tok) => tok.length > 0 && !/^(?:AND|OR|NOT|NEAR)$/i.test(tok))
-    .slice(0, 8)
-    .map((tok) => `"${tok}"*`);
+  const ftsQuery = sanitizeFtsQuery(trimmed);
 
-  if (ftsTokens.length > 0) {
-    const ftsQuery = ftsTokens.join(" AND ");
+  if (ftsQuery) {
     const localeFilter = locale ? "AND t.locale = ? " : "";
     const sql =
       "SELECT e.id AS entry_id, e.slug, e.type, t.locale, t.title, t.summary, " +
@@ -461,13 +489,11 @@ export async function searchEntriesFast(
       "FROM entries_fts " +
       "INNER JOIN entries e ON entries_fts.entry_id = e.id " +
       "INNER JOIN entry_translations t ON t.entry_id = e.id AND t.locale = entries_fts.locale " +
-      `WHERE entries_fts MATCH ? AND e.status = 'published' AND e.listed = 1 AND (e.published_at IS NULL OR e.published_at <= ?) ${localeFilter}` +
+      `WHERE entries_fts MATCH ? AND ${PUBLIC_ENTRY_LISTED_SQL} ${localeFilter}` +
       "ORDER BY bm25(entries_fts) LIMIT ?";
 
     try {
-      const args: unknown[] = locale
-        ? [ftsQuery, nowIso, locale, safeLimit]
-        : [ftsQuery, nowIso, safeLimit];
+      const args: unknown[] = locale ? [ftsQuery, locale, safeLimit] : [ftsQuery, safeLimit];
       const res = await session
         .prepare(sql)
         .bind(...args)
@@ -487,19 +513,19 @@ export async function searchEntriesFast(
     }
   }
 
-  const pattern = `%${trimmed.replace(/[%_\\]/g, "\\$&")}%`;
+  const pattern = escapeLikePattern(trimmed);
   const localeClause = locale ? "AND t.locale = ? " : "";
   const likeSql =
     "SELECT e.id AS entry_id, e.slug, e.type, t.locale, t.title, t.summary, " +
     "substr(t.plain_text, 1, 160) AS snippet, e.published_at " +
     "FROM entries e INNER JOIN entry_translations t ON t.entry_id = e.id " +
-    `WHERE e.status = 'published' AND e.listed = 1 AND (e.published_at IS NULL OR e.published_at <= ?) ${localeClause}` +
+    `WHERE ${PUBLIC_ENTRY_LISTED_SQL} ${localeClause}` +
     "AND (t.title LIKE ? ESCAPE '\\' OR t.summary LIKE ? ESCAPE '\\' OR t.plain_text LIKE ? ESCAPE '\\') " +
     "ORDER BY e.published_at DESC LIMIT ?";
   try {
     const args: unknown[] = locale
-      ? [nowIso, locale, pattern, pattern, pattern, safeLimit]
-      : [nowIso, pattern, pattern, pattern, safeLimit];
+      ? [locale, pattern, pattern, pattern, safeLimit]
+      : [pattern, pattern, pattern, safeLimit];
     const res = await session
       .prepare(likeSql)
       .bind(...args)

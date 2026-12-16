@@ -8,7 +8,14 @@ import type {
   SupportedLocale,
 } from "@openrin/contracts";
 import { DEFAULT_I18N_SETTINGS, prepareCacheEpochBumpStatement, SETTING_KEYS } from "@openrin/core";
-import { findOne, insertRow, prepInsert, type RinDatabase, type TableRow } from "@openrin/db";
+import {
+  chunkArray,
+  findOne,
+  insertRow,
+  prepInsert,
+  type RinDatabase,
+  type TableRow,
+} from "@openrin/db";
 import { extractPlainText, renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
 import { prepareSyncEntryFtsStatements } from "../fts.ts";
 import {
@@ -292,8 +299,7 @@ export async function importMarkdownItems(params: {
         .bind(SETTING_KEYS.I18N_CONFIG),
     );
   }
-  for (let i = 0; i < slugs.length; i += 80) {
-    const chunk = slugs.slice(i, i + 80);
+  for (const chunk of chunkArray(slugs, 80)) {
     preStmts.push(
       params.db
         .prepare(`SELECT slug FROM entries WHERE slug IN (${chunk.map(() => "?").join(", ")})`)
@@ -412,8 +418,7 @@ export async function importWordPressXml(params: {
         .bind(SETTING_KEYS.I18N_CONFIG),
     );
   }
-  for (let i = 0; i < slugs.length; i += 80) {
-    const chunk = slugs.slice(i, i + 80);
+  for (const chunk of chunkArray(slugs, 80)) {
     preStmts.push(
       params.db
         .prepare(`SELECT slug FROM entries WHERE slug IN (${chunk.map(() => "?").join(", ")})`)

@@ -21,7 +21,7 @@ async function loadFeedData(
   locale: SupportedLocale | null;
   items: FeedItemWithHtml[];
 }> {
-  const batch = await fetchPublishedEntriesBatchFast(d1, { type: "post" });
+  const batch = await fetchPublishedEntriesBatchFast(d1, { type: "post", includeHtml: true });
   const site = batch.site;
   let locale: SupportedLocale | null = site.i18n.defaultLocale;
   if (localeParam) {
@@ -32,26 +32,9 @@ async function loadFeedData(
     return { site, locale: null, items: [] };
   }
   const topItems = batch.mapEntries(locale).items.slice(0, 30);
-  if (topItems.length === 0) {
-    return { site, locale, items: [] };
-  }
-
-  const placeholders = topItems.map(() => "?").join(", ");
-  const htmlRes = await d1
-    .prepare(
-      `SELECT entry_id, locale, rendered_html FROM entry_translations WHERE entry_id IN (${placeholders})`,
-    )
-    .bind(...topItems.map((item) => item.id))
-    .all<{ entry_id: number; locale: string; rendered_html: string }>();
-
-  const htmlMap = new Map<string, string>();
-  for (const row of htmlRes.results ?? []) {
-    htmlMap.set(`${row.entry_id}:${row.locale}`, row.rendered_html ?? "");
-  }
-
   const items: FeedItemWithHtml[] = topItems.map((item) => ({
     ...item,
-    renderedHtml: htmlMap.get(`${item.id}:${item.locale}`) ?? "",
+    renderedHtml: batch.htmlByEntryLocale?.get(`${item.id}:${item.locale}`) ?? "",
   }));
 
   return { site, locale, items };

@@ -112,15 +112,14 @@ export function createPublicAnalyticsRoutes() {
 
     const db = c.get("rawDb");
     const timing = c.get("timing");
-    const nowIso = new Date().toISOString();
     const modStmt = db.prepare(
       "SELECT value_json FROM site_settings WHERE key = 'modules.states' LIMIT 1",
     );
     const entryStmt = db
       .prepare(
-        "SELECT id FROM entries WHERE id = ? AND status = 'published' AND (published_at IS NULL OR published_at <= ?) LIMIT 1",
+        "SELECT id FROM entries WHERE id = ? AND status = 'published' AND (published_at IS NULL OR published_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1",
       )
-      .bind(entryId, nowIso);
+      .bind(entryId);
     const statStmt = db
       .prepare("SELECT pv, hll_data FROM entry_stats WHERE entry_id = ? LIMIT 1")
       .bind(entryId);

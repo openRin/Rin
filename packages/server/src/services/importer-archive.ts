@@ -7,7 +7,14 @@ import {
   type SupportedLocale,
 } from "@openrin/contracts";
 import { DEFAULT_I18N_SETTINGS, prepareCacheEpochBumpStatement, SETTING_KEYS } from "@openrin/core";
-import { prepInsert, prepUpdate, type RinDatabase, type TableRow } from "@openrin/db";
+import {
+  batchStatements,
+  chunkArray,
+  prepInsert,
+  prepUpdate,
+  type RinDatabase,
+  type TableRow,
+} from "@openrin/db";
 import { renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
 import {
   buildRinArchiveZip,
@@ -25,12 +32,11 @@ import { resolveImageMimeAndExt } from "../image-mime.ts";
 import { toIsoDate } from "../routes/importer-parsers.ts";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "../settings-store.ts";
 import {
-  encodeStorageKey,
-  fetchS3Object,
+  getStorageObject,
   joinStorageKey,
-  normalizeHttpUrl,
+  putStorageObject,
+  readResponseBytesLimited,
   resolveR2Bucket,
-  signAndFetchS3,
 } from "../storage.ts";
 import { slugify as baseSlugify, safeJsonParse } from "../utils.ts";
 import { prepareSyncTagsStatements } from "./entry-writer.ts";
@@ -39,57 +45,6 @@ const BATCH_CHUNK_SIZE = 50;
 const IN_QUERY_CHUNK_SIZE = 80;
 const MAX_EXPORT_IMAGE_BYTES = 10 * 1024 * 1024;
 const UPLOAD_CONCURRENCY = 6;
-
-async function runBatched(db: RinDatabase, stmts: D1PreparedStatement[]) {
-  const allResults: D1Result[] = [];
-  for (let i = 0; i < stmts.length; i += BATCH_CHUNK_SIZE) {
-    const chunk = stmts.slice(i, i + BATCH_CHUNK_SIZE);
-    const res = await db.batch(chunk);
-    allResults.push(...res);
-  }
-  return allResults;
-}
-
-async function readResponseBytesLimited(
-  res: Response,
-  maxBytes: number,
-): Promise<Uint8Array | null> {
-  const contentLength = Number(res.headers.get("content-length") ?? "0");
-  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
-    await res.body?.cancel().catch(() => {});
-    return null;
-  }
-  if (!res.body) {
-    const buf = new Uint8Array(await res.arrayBuffer());
-    return buf.byteLength <= maxBytes ? buf : null;
-  }
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (value) {
-        total += value.byteLength;
-        if (total > maxBytes) {
-          await reader.cancel().catch(() => {});
-          return null;
-        }
-        chunks.push(value);
-      }
-    }
-  } catch {
-    return null;
-  }
-  const merged = new Uint8Array(total);
-  let offset = 0;
-  for (const c of chunks) {
-    merged.set(c, offset);
-    offset += c.byteLength;
-  }
-  return merged;
-}
 
 export function parsePositiveFeedId(raw: unknown): number | null {
   if (typeof raw === "number") {
@@ -347,21 +302,13 @@ export async function importRinArchive(params: {
                 s3Cfg?.s3Folder ?? "",
                 `uploads/${yyyy}/${mm}/${crypto.randomUUID()}.${ext}`,
               );
-              let newUrl = "";
-              let backend: "r2" | "s3" = "r2";
-              if (r2) {
-                await r2.bucket.put(key, bytes, {
-                  httpMetadata: { contentType: mimeType },
-                });
-                const accessHost = normalizeHttpUrl(s3Cfg?.s3AccessHost ?? "");
-                const encodedKey = encodeStorageKey(key);
-                newUrl = accessHost ? `${accessHost}/${encodedKey}` : `/blob/${encodedKey}`;
-                backend = "r2";
-              } else if (s3Cfg) {
-                const uploaded = await signAndFetchS3(s3Cfg, "PUT", key, bytes, mimeType);
-                newUrl = uploaded.publicUrl;
-                backend = "s3";
-              }
+              const { url: newUrl, backend } = await putStorageObject(
+                env,
+                s3Cfg,
+                key,
+                bytes,
+                mimeType,
+              );
               mediaInsertStmts.push(
                 prepInsert(db, "media_assets", {
                   key,
@@ -660,7 +607,7 @@ export async function importRinArchive(params: {
   ];
 
   const feedInsertOffset = mediaInsertStmts.length;
-  const rootResults = rootStmts.length > 0 ? await runBatched(db, rootStmts) : [];
+  const rootResults = await batchStatements(db, rootStmts, BATCH_CHUNK_SIZE);
 
   const nowIso = new Date().toISOString();
   const childStmts: D1PreparedStatement[] = [];
@@ -725,8 +672,7 @@ export async function importRinArchive(params: {
   let existingCommentsChunkCount = 0;
   if (includeComments && archive.comments.length > 0 && preIdsList.length > 0) {
     existingCommentsReadIdx = childStmts.length;
-    for (let i = 0; i < preIdsList.length; i += IN_QUERY_CHUNK_SIZE) {
-      const chunk = preIdsList.slice(i, i + IN_QUERY_CHUNK_SIZE);
+    for (const chunk of chunkArray(preIdsList, IN_QUERY_CHUNK_SIZE)) {
       childStmts.push(
         db
           .prepare(
@@ -748,7 +694,7 @@ export async function importRinArchive(params: {
     childStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
   }
 
-  const childResults = childStmts.length > 0 ? await runBatched(db, childStmts) : [];
+  const childResults = await batchStatements(db, childStmts, BATCH_CHUNK_SIZE);
 
   // RTT 4+: Comments
   if (hasCommentsToProcess) {
@@ -1102,32 +1048,19 @@ export async function exportRinArchiveZip(db: RinDatabase, env: ServerEnv["Bindi
   const imageFiles = new Map<string, Uint8Array>();
   const urlList = [...imageUrls];
   const mediaByUrl = new Map(mediaRows.map((m) => [m.url, m]));
-  const exportR2 = resolveR2Bucket(env);
   const rawS3Json = (s3SettingRes?.results?.[0] as { value_json?: string } | undefined)?.value_json;
   const exportS3Cfg = safeJsonParse<StoredStorageConfig>(rawS3Json, DEFAULT_STORAGE_S3);
-  const canFetchS3 = Boolean(
-    exportS3Cfg.s3Endpoint &&
-      exportS3Cfg.s3Bucket &&
-      exportS3Cfg.s3AccessKeyId &&
-      exportS3Cfg.s3SecretAccessKey,
-  );
 
   let imgIdx = 0;
   for (const url of urlList) {
     let bytes: Uint8Array | null = null;
     let mimeType = "image/png";
     const asset = mediaByUrl.get(url);
-    if (asset?.storage_backend === "r2" && exportR2) {
-      const obj = await exportR2.bucket.get(asset.key);
-      if (obj) {
-        bytes = new Uint8Array(await obj.arrayBuffer());
-        mimeType = obj.httpMetadata?.contentType ?? asset.mime_type;
-      }
-    } else if (asset?.storage_backend === "s3" && canFetchS3) {
-      const s3Res = await fetchS3Object(exportS3Cfg, asset.key, "GET").catch(() => null);
-      if (s3Res) {
-        bytes = await readResponseBytesLimited(s3Res, MAX_EXPORT_IMAGE_BYTES);
-        mimeType = s3Res.headers.get("content-type")?.split(";")[0]?.trim() || asset.mime_type;
+    if (asset) {
+      const stored = await getStorageObject(env, exportS3Cfg, asset.key, asset.storage_backend);
+      if (stored) {
+        bytes = stored.bytes;
+        mimeType = stored.contentType || asset.mime_type;
       }
     } else if (/^https?:\/\//i.test(url)) {
       try {

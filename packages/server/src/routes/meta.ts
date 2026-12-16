@@ -4,8 +4,14 @@ import {
   type I18nSettings,
   type SupportedLocale,
 } from "@openrin/contracts";
-import { DEFAULT_I18N_SETTINGS, getReadSession, SETTING_KEYS } from "@openrin/core";
+import {
+  DEFAULT_I18N_SETTINGS,
+  getReadSession,
+  PUBLIC_ENTRY_LISTED_SQL,
+  SETTING_KEYS,
+} from "@openrin/core";
 import { buildLocalizedPath } from "@openrin/i18n";
+import { resolveImagesBinding } from "../cf-bindings.ts";
 import type { ServerEnv } from "../env.ts";
 import { isGenericBinaryMime, sniffBlobBodyMime, sniffImageMimeFromBytes } from "../image-mime.ts";
 import { maybeTransformImageResponse } from "../image-transform.ts";
@@ -279,19 +285,16 @@ export function createPublicMetaApp() {
   app.get("/sitemap.xml", async (c) => {
     const origin = new URL(c.req.url).origin;
     const session = getReadSession(c.env.DB);
-    const nowIso = new Date().toISOString();
     const [i18nRes, entriesRes] = await session.batch([
       session
         .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
         .bind(SETTING_KEYS.I18N_CONFIG),
-      session
-        .prepare(
-          "SELECT e.id, e.slug, e.type, e.updated_at, t.locale " +
-            "FROM entries e INNER JOIN entry_translations t ON t.entry_id = e.id " +
-            "WHERE e.type IN ('post', 'page') AND e.status = 'published' AND e.listed = 1 AND (e.published_at IS NULL OR e.published_at <= ?) " +
-            "ORDER BY e.type ASC, e.pinned DESC, e.published_at DESC, e.id DESC, t.sort_order ASC, t.id ASC",
-        )
-        .bind(nowIso),
+      session.prepare(
+        "SELECT e.id, e.slug, e.type, e.updated_at, t.locale " +
+          "FROM entries e INNER JOIN entry_translations t ON t.entry_id = e.id " +
+          `WHERE e.type IN ('post', 'page') AND ${PUBLIC_ENTRY_LISTED_SQL} ` +
+          "ORDER BY e.type ASC, e.pinned DESC, e.published_at DESC, e.id DESC, t.sort_order ASC, t.id ASC",
+      ),
     ]);
 
     const rawI18n = (i18nRes?.results?.[0] as { value_json?: string } | undefined)?.value_json;
@@ -411,7 +414,11 @@ export function createPublicMetaApp() {
     }
     const method = c.req.method === "HEAD" ? "HEAD" : "GET";
 
-    if (method === "GET" && !key.startsWith("_variants/")) {
+    if (
+      method === "GET" &&
+      !key.startsWith("_variants/") &&
+      !(key.toLowerCase().endsWith(".gif") && !resolveImagesBinding(c.env))
+    ) {
       const reqUrl = new URL(c.req.raw.url);
       const rawW = reqUrl.searchParams.get("w") ?? reqUrl.searchParams.get("width");
       if (rawW) {

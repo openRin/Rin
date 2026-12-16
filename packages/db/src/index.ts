@@ -188,3 +188,26 @@ export async function deleteRow<T extends TableName>(
 ): Promise<TableRow<T> | null> {
   return await prepDelete(db, table, where, { returning: true }).first<TableRow<T>>();
 }
+
+export function chunkArray<T>(items: readonly T[], size = 80): T[][] {
+  const step = Math.max(1, Math.floor(size));
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += step) {
+    out.push(items.slice(i, i + step));
+  }
+  return out;
+}
+
+export async function batchStatements(
+  db: D1Database,
+  stmts: readonly D1PreparedStatement[],
+  chunkSize = 50,
+): Promise<D1Result[]> {
+  if (stmts.length === 0) return [];
+  const results: D1Result[] = [];
+  for (const chunk of chunkArray(stmts, chunkSize)) {
+    const res = await db.batch(chunk);
+    results.push(...res);
+  }
+  return results;
+}
