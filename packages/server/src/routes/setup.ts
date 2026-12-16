@@ -79,7 +79,7 @@ export function createSetupRoutes() {
           defaultLocale: input.defaultLocale,
           enabledLocales:
             input.defaultLocale === "en" ? ["en", "zh-CN"] : [input.defaultLocale, "en"],
-          showUntranslatedInList: false,
+          showUntranslatedInList: true,
         }),
         1,
       ],

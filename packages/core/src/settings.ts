@@ -40,7 +40,7 @@ export const SETTING_KEYS = {
 export const DEFAULT_I18N_SETTINGS: I18nSettings = {
   defaultLocale: "zh-CN",
   enabledLocales: ["zh-CN", "en"],
-  showUntranslatedInList: false,
+  showUntranslatedInList: true,
 };
 
 export const DEFAULT_PUBLIC_SITE_CONFIG: PublicSiteConfig = {
@@ -159,7 +159,10 @@ export function parseSiteSettingsRows(
     i18n: {
       defaultLocale,
       enabledLocales: finalEnabled,
-      showUntranslatedInList: Boolean(i18nRaw.showUntranslatedInList),
+      showUntranslatedInList:
+        typeof i18nRaw.showUntranslatedInList === "boolean"
+          ? i18nRaw.showUntranslatedInList
+          : DEFAULT_I18N_SETTINGS.showUntranslatedInList,
     },
     modules: resolveModuleStates(moduleOverrides),
     cacheEpoch: Number.isFinite(cacheEpochRaw) && cacheEpochRaw > 0 ? cacheEpochRaw : 1,

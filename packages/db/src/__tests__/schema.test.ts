@@ -147,4 +147,37 @@ describe("@openrin/db SQL migrations & Micro-DB framework", () => {
     expect(deleted?.slug).toBe("ts");
     expect(await findOne(db, "tags", { slug: "ts" })).toBeNull();
   });
+
+  test("0004_default_show_untranslated enables showUntranslatedInList and bumps cache epoch", () => {
+    const { sqlite } = setupMemoryDb();
+    sqlite.prepare("INSERT INTO site_settings (key, value_json, is_public) VALUES (?, ?, 1)").run(
+      "i18n.config",
+      JSON.stringify({
+        defaultLocale: "zh-CN",
+        enabledLocales: ["zh-CN", "en"],
+        showUntranslatedInList: false,
+      }),
+    );
+    sqlite
+      .prepare("INSERT INTO site_settings (key, value_json, is_public) VALUES (?, ?, 1)")
+      .run("cache.epoch", "1");
+
+    sqlite.exec(
+      readFileSync(
+        resolve(import.meta.dir, "../../migrations/0004_default_show_untranslated.sql"),
+        "utf8",
+      ),
+    );
+
+    const i18nRow = sqlite
+      .prepare("SELECT value_json FROM site_settings WHERE key = 'i18n.config'")
+      .get() as { value_json: string };
+    const parsed = JSON.parse(i18nRow.value_json) as { showUntranslatedInList: unknown };
+    expect(parsed.showUntranslatedInList).toBe(true);
+
+    const epochRow = sqlite
+      .prepare("SELECT value_json FROM site_settings WHERE key = 'cache.epoch'")
+      .get() as { value_json: string };
+    expect(epochRow.value_json).toBe("2");
+  });
 });

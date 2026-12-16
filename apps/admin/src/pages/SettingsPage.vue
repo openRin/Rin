@@ -44,7 +44,7 @@ const footerPreviewHtml = computed(() =>
 );
 const defaultLocale = ref<SupportedLocale>("zh-CN");
 const enabledLocales = ref<SupportedLocale[]>(["zh-CN", "en"]);
-const showUntranslatedInList = ref(false);
+const showUntranslatedInList = ref(true);
 const corsOriginsText = ref("");
 
 const githubEnabled = ref(false);

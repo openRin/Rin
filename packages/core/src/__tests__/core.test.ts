@@ -172,6 +172,15 @@ describe("@openrin/core", () => {
     ]);
     expect(parsed.initialized).toBe(true);
     expect(parsed.activeThemeId).toBe("classic");
+    expect(parsed.i18n.showUntranslatedInList).toBe(true);
+
+    const parsedWithoutFlag = parseSiteSettingsRows([
+      {
+        key: SETTING_KEYS.I18N_CONFIG,
+        valueJson: JSON.stringify({ defaultLocale: "zh-CN", enabledLocales: ["zh-CN", "en"] }),
+      },
+    ]);
+    expect(parsedWithoutFlag.i18n.showUntranslatedInList).toBe(true);
 
     const sessionArgs: Array<string | undefined> = [];
     const d1 = createCoreD1TestMock(sqlite, (arg) => sessionArgs.push(arg));
@@ -190,6 +199,17 @@ describe("@openrin/core", () => {
     expect(listBatch.mapEntries("zh-CN").items[0]?.pinned).toBe(true);
     expect(listBatch.mapEntries("en").total).toBe(0);
     expect(listBatch.buildTagCounts("zh-CN")[0]?.count).toBe(1);
+
+    const fallbackListBatch = await fetchPublishedEntriesBatchFast(d1, {
+      tagSlug: "workers",
+      preloadedSite: parsed,
+    });
+    const fallbackEntries = fallbackListBatch.mapEntries("en");
+    expect(fallbackEntries.total).toBe(1);
+    expect(fallbackEntries.items[0]?.locale).toBe("zh-CN");
+    expect(fallbackEntries.items[0]?.requestedLocale).toBe("en");
+    expect(fallbackEntries.items[0]?.isFallbackLocale).toBe(true);
+    expect(fallbackListBatch.buildTagCounts("en")[0]?.count).toBe(1);
 
     const entryBatch = await fetchEntryPageFast(d1, "fast-ssr", friendsRes.site);
     const builtFallback = entryBatch.buildEntry("en");
