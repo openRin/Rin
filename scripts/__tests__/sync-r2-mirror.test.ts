@@ -44,9 +44,10 @@ describe("sync-r2-mirror helpers", () => {
     }
   });
 
-  test("builds /api/*-only Worker routes and Free-Plan-compatible Zone Transform & Cache rules", () => {
+  test("builds /api/* + /blob/* Worker routes and Free-Plan-compatible Zone Transform & Cache rules", () => {
     expect(buildMirrorWorkerRoutes(["blog.example.com"])).toEqual([
       { pattern: "blog.example.com/api/*", zone_name: "example.com" },
+      { pattern: "blog.example.com/blob/*", zone_name: "example.com" },
     ]);
 
     const transformRules = buildMirrorZoneTransformRules(["blog.example.com"]);
@@ -55,10 +56,20 @@ describe("sync-r2-mirror helpers", () => {
       expect(rule.expression).not.toContain("matches");
       expect(rule.expression).toContain('http.host in {"blog.example.com"}');
     }
+    expect(transformRules[1]?.expression).toContain(
+      'not starts_with(http.request.uri.path, "/admin/")',
+    );
+    expect(transformRules[1]?.expression).toContain(
+      'not starts_with(http.request.uri.path, "/blob/")',
+    );
+    expect(transformRules[2]?.expression).toContain(
+      'not starts_with(http.request.uri.path, "/blob/")',
+    );
 
     const cacheRule = buildMirrorZoneCacheRule(["blog.example.com"]);
     expect(cacheRule.action).toBe("set_cache_settings");
     expect(cacheRule.expression).toContain('not starts_with(http.request.uri.path, "/api/")');
+    expect(cacheRule.expression).toContain('not starts_with(http.request.uri.path, "/blob/")');
   });
 
   test("ensureMirrorZoneRules preserves unrelated user rules idempotently", async () => {
@@ -199,7 +210,7 @@ describe("sync-r2-mirror helpers", () => {
       }),
     ).toEqual({ ok: false, skippedReason: "HTTP 403 (insufficient R2 permission)" });
 
-    // 3. ensureR2CustomDomain handles 200, 409, and 403
+    // 3. ensureR2CustomDomain verifies existing R2 attachment, migrates Worker Custom Domain on 409, and rejects unknown 409s
     expect(
       await ensureR2CustomDomain({
         accountId: "acc",
@@ -207,19 +218,81 @@ describe("sync-r2-mirror helpers", () => {
         bucketName: "b1",
         domain: "blog.example.com",
         zoneId: "z-123",
-        fetchImpl: (async () => new Response("{}", { status: 200 })) as unknown as typeof fetch,
-      }),
-    ).toEqual({ ok: true, created: true });
-    expect(
-      await ensureR2CustomDomain({
-        accountId: "acc",
-        apiToken: "tok",
-        bucketName: "b1",
-        domain: "blog.example.com",
-        zoneId: "z-123",
-        fetchImpl: (async () => new Response("{}", { status: 409 })) as unknown as typeof fetch,
+        fetchImpl: (async (_url: string, init?: RequestInit) => {
+          if (init?.method === "GET") return new Response("{}", { status: 200 });
+          throw new Error("POST should not be called when already attached to R2");
+        }) as unknown as typeof fetch,
       }),
     ).toEqual({ ok: true, created: false });
+
+    expect(
+      await ensureR2CustomDomain({
+        accountId: "acc",
+        apiToken: "tok",
+        bucketName: "b1",
+        domain: "blog.example.com",
+        zoneId: "z-123",
+        fetchImpl: (async (_url: string, init?: RequestInit) => {
+          if (init?.method === "GET") return new Response("{}", { status: 404 });
+          return new Response("{}", { status: 200 });
+        }) as unknown as typeof fetch,
+      }),
+    ).toEqual({ ok: true, created: true });
+
+    let postAttempts = 0;
+    let deletedWorkerDomain = false;
+    expect(
+      await ensureR2CustomDomain({
+        accountId: "acc",
+        apiToken: "tok",
+        bucketName: "b1",
+        domain: "blog.example.com",
+        zoneId: "z-123",
+        workerName: "rin-next",
+        fetchImpl: (async (url: string, init?: RequestInit) => {
+          if (init?.method === "GET" && url.includes("/r2/buckets/")) {
+            return new Response("{}", { status: 404 });
+          }
+          if (init?.method === "GET" && url.includes("/workers/domains/records")) {
+            return new Response(
+              JSON.stringify({
+                result: [{ id: "dom-1", hostname: "blog.example.com", service: "rin-next" }],
+              }),
+              { status: 200 },
+            );
+          }
+          if (init?.method === "DELETE" && url.endsWith("/workers/domains/records/dom-1")) {
+            deletedWorkerDomain = true;
+            return new Response("{}", { status: 200 });
+          }
+          if (init?.method === "POST") {
+            postAttempts += 1;
+            return new Response("{}", { status: postAttempts === 1 ? 409 : 201 });
+          }
+          return new Response("{}", { status: 500 });
+        }) as unknown as typeof fetch,
+      }),
+    ).toEqual({ ok: true, created: true });
+    expect(deletedWorkerDomain).toBe(true);
+    expect(postAttempts).toBe(2);
+
+    const conflictFail = await ensureR2CustomDomain({
+      accountId: "acc",
+      apiToken: "tok",
+      bucketName: "b1",
+      domain: "blog.example.com",
+      zoneId: "z-123",
+      fetchImpl: (async (url: string, init?: RequestInit) => {
+        if (init?.method === "GET" && url.includes("/r2/buckets/")) {
+          return new Response("{}", { status: 404 });
+        }
+        if (init?.method === "GET" && url.includes("/workers/domains/records")) {
+          return new Response(JSON.stringify({ result: [] }), { status: 200 });
+        }
+        return new Response("{}", { status: 409 });
+      }) as unknown as typeof fetch,
+    });
+    expect(conflictFail.ok).toBe(false);
 
     // 4. ensureMirrorBootstrapIndex writes redirect on 404 and skips on 200
     let putCalled = false;

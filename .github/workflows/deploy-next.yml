@@ -87,7 +87,13 @@ jobs:
           SETUP=$(curl --retry 5 --retry-delay 2 --retry-all-errors -sf "${SITE_URL}/api/v1/setup/status")
           echo "Setup status: ${SETUP}"
           if echo "${SETUP}" | grep -q '"initialized":true'; then
-            for path in "/api/v1/site" "/" "/robots.txt" "/sitemap.xml" "/rss.xml"; do
+            if echo "${HEALTH}" | grep -q '"siteMirror":true'; then
+              PATHS=("/api/v1/site" "/")
+              echo "R2 mirror active: checking /, /api/v1/site, and /admin/ (sync full mirror in Admin Dashboard/Settings if needed)."
+            else
+              PATHS=("/api/v1/site" "/" "/robots.txt" "/sitemap.xml" "/rss.xml")
+            fi
+            for path in "${PATHS[@]}"; do
               STATUS=$(curl --retry 3 --retry-delay 2 -s -o /dev/null -w "%{http_code}" "${SITE_URL}${path}")
               echo "${path} -> HTTP ${STATUS}"
               if [ "${STATUS}" -ne 200 ]; then

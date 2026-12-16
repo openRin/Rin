@@ -116,6 +116,7 @@ export async function ensureR2CustomDomain(params: {
   bucketName: string;
   domain: string;
   zoneId?: string;
+  workerName?: string;
   root?: string;
   fetchImpl?: typeof fetch;
   spawnImpl?: SpawnSyncFn;
@@ -126,15 +127,20 @@ export async function ensureR2CustomDomain(params: {
 
   if (params.accountId && params.apiToken) {
     const fetchImpl = params.fetchImpl ?? fetch;
-    try {
-      const res = await fetchImpl(
-        `${CF_API_BASE}/accounts/${encodeURIComponent(params.accountId)}/r2/buckets/${encodeURIComponent(params.bucketName)}/domains/custom`,
+    const accountEncoded = encodeURIComponent(params.accountId);
+    const bucketEncoded = encodeURIComponent(params.bucketName);
+    const domainEncoded = encodeURIComponent(params.domain);
+    const headers = {
+      Authorization: `Bearer ${params.apiToken}`,
+      "Content-Type": "application/json",
+    };
+
+    const tryAttach = () =>
+      fetchImpl(
+        `${CF_API_BASE}/accounts/${accountEncoded}/r2/buckets/${bucketEncoded}/domains/custom`,
         {
           method: "POST",
-          headers: {
-            Authorization: `Bearer ${params.apiToken}`,
-            "Content-Type": "application/json",
-          },
+          headers,
           body: JSON.stringify({
             domain: params.domain,
             zoneId: params.zoneId,
@@ -142,12 +148,56 @@ export async function ensureR2CustomDomain(params: {
           }),
         },
       );
+
+    try {
+      const existingRes = await fetchImpl(
+        `${CF_API_BASE}/accounts/${accountEncoded}/r2/buckets/${bucketEncoded}/domains/custom/${domainEncoded}`,
+        { method: "GET", headers },
+      );
+      if (existingRes.status === 200) {
+        return { ok: true, created: false };
+      }
+
+      let res = await tryAttach();
       if (res.status === 200 || res.status === 201) {
         return { ok: true, created: true };
       }
+
       if (res.status === 409) {
-        return { ok: true, created: false };
+        const recordsRes = await fetchImpl(
+          `${CF_API_BASE}/accounts/${accountEncoded}/workers/domains/records?hostname=${domainEncoded}`,
+          { method: "GET", headers },
+        );
+        if (recordsRes.ok) {
+          const data = (await recordsRes.json()) as {
+            result?: Array<{ id?: string; hostname?: string; service?: string }>;
+          };
+          const match = (data.result ?? []).find(
+            (r) =>
+              r.id &&
+              r.hostname?.toLowerCase() === params.domain.toLowerCase() &&
+              (!params.workerName || r.service === params.workerName),
+          );
+          if (match?.id) {
+            const delRes = await fetchImpl(
+              `${CF_API_BASE}/accounts/${accountEncoded}/workers/domains/records/${encodeURIComponent(match.id)}`,
+              { method: "DELETE", headers },
+            );
+            if (delRes.ok) {
+              res = await tryAttach();
+              if (res.status === 200 || res.status === 201) {
+                return { ok: true, created: true };
+              }
+            }
+          }
+        }
+        return {
+          ok: false,
+          skippedReason:
+            "HTTP 409 (domain is already bound to another Worker or DNS record; remove the conflicting domain/DNS record in Cloudflare Dashboard first)",
+        };
       }
+
       if (res.status === 401 || res.status === 403) {
         return { ok: false, skippedReason: `HTTP ${res.status} (insufficient R2 permission)` };
       }

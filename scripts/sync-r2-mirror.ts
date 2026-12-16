@@ -146,10 +146,14 @@ export function buildMirrorWorkerRoutes(
   domains: readonly string[],
   zoneNameOverride?: string,
 ): Array<{ pattern: string; zone_name: string }> {
-  return domains.map((d) => ({
-    pattern: `${d.trim()}/api/*`,
-    zone_name: zoneNameOverride || inferZoneName(d),
-  }));
+  return domains.flatMap((d) => {
+    const host = d.trim();
+    const zone_name = zoneNameOverride || inferZoneName(host);
+    return [
+      { pattern: `${host}/api/*`, zone_name },
+      { pattern: `${host}/blob/*`, zone_name },
+    ];
+  });
 }
 
 function buildHostCondition(domains: readonly string[]): string {
@@ -169,7 +173,7 @@ export function buildMirrorZoneTransformRules(domains: readonly string[]): Mirro
     },
     {
       description: `${RIN_RULE_TAG} Trailing slash index.html rewrite`,
-      expression: `(${hostCond} and not starts_with(http.request.uri.path, "/api/") and ends_with(http.request.uri.path, "/"))`,
+      expression: `(${hostCond} and not starts_with(http.request.uri.path, "/api/") and not starts_with(http.request.uri.path, "/blob/") and not starts_with(http.request.uri.path, "/admin/") and ends_with(http.request.uri.path, "/"))`,
       action: "rewrite",
       action_parameters: {
         uri: { path: { expression: 'concat(http.request.uri.path, "index.html")' } },
@@ -178,7 +182,7 @@ export function buildMirrorZoneTransformRules(domains: readonly string[]): Mirro
     },
     {
       description: `${RIN_RULE_TAG} Clean URL index.html rewrite`,
-      expression: `(${hostCond} and not starts_with(http.request.uri.path, "/api/") and not starts_with(http.request.uri.path, "/admin/") and not ends_with(http.request.uri.path, "/") and not (http.request.uri.path contains "."))`,
+      expression: `(${hostCond} and not starts_with(http.request.uri.path, "/api/") and not starts_with(http.request.uri.path, "/blob/") and not starts_with(http.request.uri.path, "/admin/") and not ends_with(http.request.uri.path, "/") and not (http.request.uri.path contains "."))`,
       action: "rewrite",
       action_parameters: {
         uri: { path: { expression: 'concat(http.request.uri.path, "/index.html")' } },
@@ -192,7 +196,7 @@ export function buildMirrorZoneCacheRule(domains: readonly string[]): MirrorZone
   const hostCond = buildHostCondition(domains);
   return {
     description: `${RIN_RULE_TAG} Cache static R2 mirror HTML and assets`,
-    expression: `(${hostCond} and not starts_with(http.request.uri.path, "/api/") and not starts_with(http.request.uri.path, "/admin/"))`,
+    expression: `(${hostCond} and not starts_with(http.request.uri.path, "/api/") and not starts_with(http.request.uri.path, "/blob/") and not starts_with(http.request.uri.path, "/admin/"))`,
     action: "set_cache_settings",
     action_parameters: {
       cache: true,

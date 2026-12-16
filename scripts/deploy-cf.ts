@@ -486,6 +486,8 @@ async function main() {
   }
 
   if (mirrorDomains.length > 0) {
+    const attachedMirrorDomains: string[] = [];
+    const failedMirrorDomains: string[] = [];
     if (siteBucketName && zoneId) {
       for (const domain of mirrorDomains) {
         const domainRes = await ensureR2CustomDomain({
@@ -494,30 +496,40 @@ async function main() {
           bucketName: siteBucketName,
           domain,
           zoneId,
+          workerName,
           root,
         });
         if (domainRes.ok) {
+          attachedMirrorDomains.push(domain);
           console.log(
             domainRes.created
               ? `Attached R2 custom domain "${domain}" to "${siteBucketName}".`
               : `R2 custom domain "${domain}" already attached to "${siteBucketName}".`,
           );
         } else {
+          failedMirrorDomains.push(`${domain}: ${domainRes.skippedReason}`);
           console.warn(
-            `Skipped attaching R2 custom domain "${domain}" to "${siteBucketName}": ${domainRes.skippedReason}`,
+            `Failed attaching R2 custom domain "${domain}" to "${siteBucketName}": ${domainRes.skippedReason}`,
           );
         }
       }
     }
     if (zoneId && apiToken) {
-      try {
-        await ensureMirrorZoneRules({ zoneId, apiToken, domains: mirrorDomains });
-        console.log(
-          `Updated Cloudflare Zone Transform & Cache Rules for ${mirrorDomains.join(", ")}.`,
-        );
-      } catch (err) {
-        console.warn(
-          `Skipped updating Cloudflare Zone Transform & Cache Rules: ${err instanceof Error ? err.message : String(err)}`,
+      if (attachedMirrorDomains.length > 0) {
+        try {
+          await ensureMirrorZoneRules({ zoneId, apiToken, domains: attachedMirrorDomains });
+          console.log(
+            `Updated Cloudflare Zone Transform & Cache Rules for ${attachedMirrorDomains.join(", ")}.`,
+          );
+        } catch (err) {
+          console.warn(
+            `Skipped updating Cloudflare Zone Transform & Cache Rules: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      }
+      if (failedMirrorDomains.length > 0) {
+        throw new Error(
+          `R2 mirror custom domain attachment failed (${failedMirrorDomains.join("; ")}); skipped Zone Transform Rules to avoid breaking the live site.`,
         );
       }
     } else {
