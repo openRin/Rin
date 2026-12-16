@@ -28,6 +28,12 @@ async function writeClientHeaders(webClientDist: string, includeAdmin: boolean):
     extraRules.push("/favicon.ico\n  Cache-Control: public, max-age=31536000, immutable");
   }
   if (includeAdmin) {
+    if (!existing.includes("/admin/\n")) {
+      extraRules.push("/admin/\n  Cache-Control: no-cache, must-revalidate");
+    }
+    if (!existing.includes("/admin/index.html")) {
+      extraRules.push("/admin/index.html\n  Cache-Control: no-cache, must-revalidate");
+    }
     if (!existing.includes("/admin/assets/*")) {
       extraRules.push("/admin/assets/*\n  Cache-Control: public, max-age=31536000, immutable");
     }

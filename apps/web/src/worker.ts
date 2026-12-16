@@ -35,6 +35,16 @@ function withImmutableHeader(response: Response): Response {
   });
 }
 
+function withNoCacheHeader(response: Response): Response {
+  const headers = new Headers(response.headers);
+  headers.set("Cache-Control", "no-cache, must-revalidate");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 async function serveEmbeddedAdmin({ request, url, env }: WorkerContext): Promise<Response> {
   if (env.RIN_DISABLE_EMBEDDED_ADMIN === "true" || !env.ASSETS) {
     return new Response("Not Found", { status: 404 });
@@ -49,13 +59,16 @@ async function serveEmbeddedAdmin({ request, url, env }: WorkerContext): Promise
     if (url.pathname.startsWith("/admin/assets/")) {
       return withImmutableHeader(directAsset);
     }
+    if (directAsset.headers.get("content-type")?.includes("text/html")) {
+      return withNoCacheHeader(directAsset);
+    }
     return directAsset;
   }
 
   if (!/\.\w+$/.test(url.pathname)) {
     const spaIndex = await env.ASSETS.fetch(new Request(new URL("/admin/", url.origin), request));
     if (spaIndex.status >= 200 && spaIndex.status < 300) {
-      return spaIndex;
+      return withNoCacheHeader(spaIndex);
     }
   }
 

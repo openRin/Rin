@@ -128,3 +128,56 @@ router.beforeEach(async (to) => {
 
   return true;
 });
+
+const CHUNK_RELOAD_KEY = "rin:admin-chunk-reload";
+
+function isChunkLoadError(err: unknown): boolean {
+  const message =
+    err instanceof Error ? `${err.name}: ${err.message}` : typeof err === "string" ? err : "";
+  return (
+    message.includes("Failed to fetch dynamically imported module") ||
+    message.includes("Importing a module script failed") ||
+    message.includes("error loading dynamically imported module") ||
+    message.includes("Unable to preload CSS") ||
+    message.includes("ChunkLoadError")
+  );
+}
+
+function recoverFromStaleChunk(fullPath: string): void {
+  const base = import.meta.env.BASE_URL.replace(/\/+$/, "");
+  const cleanPath = fullPath.startsWith("/") ? fullPath : `/${fullPath}`;
+  const targetUrl = `${base}${cleanPath}` || "/";
+  try {
+    const raw = window.sessionStorage.getItem(CHUNK_RELOAD_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { url?: string; at?: number };
+      if (
+        parsed.url === targetUrl &&
+        typeof parsed.at === "number" &&
+        Date.now() - parsed.at < 15_000
+      ) {
+        return;
+      }
+    }
+    window.sessionStorage.setItem(
+      CHUNK_RELOAD_KEY,
+      JSON.stringify({ url: targetUrl, at: Date.now() }),
+    );
+  } catch {
+    // Proceed even if sessionStorage is unavailable
+  }
+  window.location.assign(targetUrl);
+}
+
+router.onError((error, to) => {
+  if (isChunkLoadError(error)) {
+    recoverFromStaleChunk(to.fullPath);
+  }
+});
+
+if (typeof window !== "undefined") {
+  window.addEventListener("vite:preloadError", (event) => {
+    event.preventDefault();
+    recoverFromStaleChunk(router.currentRoute.value.fullPath);
+  });
+}

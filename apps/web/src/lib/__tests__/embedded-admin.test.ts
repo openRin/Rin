@@ -20,6 +20,12 @@ describe("Embedded Admin SPA fallback", () => {
               headers: { "Content-Type": "text/html; charset=utf-8" },
             });
           }
+          if (url.pathname === "/admin/assets/app.js") {
+            return new Response("console.log('admin')", {
+              status: 200,
+              headers: { "Content-Type": "application/javascript" },
+            });
+          }
           return new Response("Not Found", { status: 404 });
         },
       } as Fetcher,
@@ -31,6 +37,23 @@ describe("Embedded Admin SPA fallback", () => {
       {} as ExecutionContext,
     );
     expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe("no-cache, must-revalidate");
     expect(await res.text()).toContain("Admin SPA");
+
+    const indexRes = await worker.fetch(
+      new Request("https://rin.example/admin/"),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(indexRes.status).toBe(200);
+    expect(indexRes.headers.get("Cache-Control")).toBe("no-cache, must-revalidate");
+
+    const assetRes = await worker.fetch(
+      new Request("https://rin.example/admin/assets/app.js"),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(assetRes.status).toBe(200);
+    expect(assetRes.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
   });
 });
