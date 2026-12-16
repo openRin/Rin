@@ -87,7 +87,26 @@ Rin 会自动识别 **Cloudflare Dashboard → Workers & Pages → Settings → 
 | **Analytics Engine** | `ANALYTICS_ENGINE` | 可选自定义统计数据集写入 |
 | **R2 静态镜像桶** | `SITE_BUCKET` | 可选静态 HTML/RSS 写穿透镜像缓存桶（**必须与 `MEDIA_BUCKET` 严格隔离**，分别使用独立存储桶与独立域名，如主站 `blog.example.com` 绑 `SITE_BUCKET`，媒体 `media.example.com` 绑 `MEDIA_BUCKET`） |
 
-> **可选极速 0-Worker 读模式（R2 Write-Through Mirror）**：绑定独立缓存桶 `SITE_BUCKET` 并在部署时指定 `WORKER_MIRROR_DOMAINS=blog.example.com`、`SITE_BUCKET_NAME=<cache-bucket>`（可选 `CLOUDFLARE_ZONE_ID` + `CLOUDFLARE_API_TOKEN` 自动下发 Transform/Cache Rules），Worker 将仅挂载 `/api/*`，所有公开页面、Feed 与静态资源由 Cloudflare CDN + R2 直出（0 Worker 请求），发文/删文约 20ms 实时写穿透同步。为防止同源 XSS，严禁 `SITE_BUCKET` 与 `MEDIA_BUCKET` 共用同一存储桶或同一域名。
+### 可选极速 0-Worker 读模式（双 R2 写穿透镜像）
+
+如果需要在 Cloudflare Free Tier 上扛住极高并发读流量，可启用写穿透镜像模式：所有公开 HTML、Feed、Sitemap 与前端静态资源直接由 **Cloudflare CDN + R2** 返回（**读请求 0 次 Worker 调用**），发文/改文/删文约 20ms 实时生效：
+
+1. **严格双桶 / 双域名隔离**（防止同源 XSS）：
+   - **`SITE_BUCKET`**（如 `rin-next-site`）→ 通过 R2 Custom Domain 绑定主站域名（如 `blog.example.com`）。
+   - **`MEDIA_BUCKET`**（如 `rin-next-media`）→ 通过独立媒体域名（如 `media.example.com`，填入 **后台 → 站点设置 → 公开访问域名** / `s3AccessHost`）或 `/blob/*` 提供访问。
+   - **Worker 路由** → **仅**挂载 `blog.example.com/api/*`。
+2. **携带镜像环境变量部署**：
+
+```bash
+WORKER_MIRROR_DOMAINS=blog.example.com \
+SITE_BUCKET_NAME=rin-next-site \
+CLOUDFLARE_ZONE_ID=<你的-Zone-ID> \
+CLOUDFLARE_API_TOKEN=<你的-API-Token> \
+bun run deploy
+```
+
+`deploy-cf.ts` 会自动将 Worker 路由限制在 `/api/*`、绑定 `SITE_BUCKET`（并强制校验不可与 `MEDIA_BUCKET` 共用同一存储桶）、上传 `apps/web/dist/client` 静态资源（也可随时单独执行 `SITE_BUCKET_NAME=rin-next-site bun run mirror:sync-assets`），并幂等下发 3 条 Free Plan 无正则 URL Rewrite Transform Rules 与 1 条 Cache Rule。
+3. **首次全量同步**：完成初始化后，使用管理员身份调用一次 `POST /api/v1/admin/mirror/sync` 将现有页面、Feed 与 Sitemap 写入 `SITE_BUCKET`；此后发文、改文、撤稿/删文及评论审核均自动增量同步。
 
 - **定时任务（`triggers.crons`）**：如需定时执行友链健康检查，可按需编辑 [`wrangler.jsonc`](../../../wrangler.jsonc)；否则也可随时在 **后台 → 友链** 手动触发检测。
 - **Cloudflare Turnstile**：在 **后台 → 站点设置 → 审核与安全** 开启并填入 **Site Key** 与 **Secret Key** 后，公开评论与友链申请会自动受人机验证保护。

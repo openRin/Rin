@@ -54,6 +54,10 @@ curl -X POST https://your-site.example/api/v1/admin/entries \
       { "locale": "zh-CN", "title": "来自 API 的问候", "contentMd": "通过 PAT 创建。" }
     ]
   }'
+
+# 触发全量 R2 静态镜像同步（需 `site:manage` 权限且已绑定 `SITE_BUCKET`）
+curl -X POST https://your-site.example/api/v1/admin/mirror/sync \
+  -H "Authorization: Bearer rin_pat_YOUR_TOKEN"
 ```
 
 ---

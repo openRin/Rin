@@ -54,6 +54,10 @@ curl -X POST https://your-site.example/api/v1/admin/entries \
       { "locale": "en", "title": "Hello from API", "contentMd": "Written via PAT." }
     ]
   }'
+
+# Trigger a full R2 static mirror sync (requires `site:manage` and bound `SITE_BUCKET`)
+curl -X POST https://your-site.example/api/v1/admin/mirror/sync \
+  -H "Authorization: Bearer rin_pat_YOUR_TOKEN"
 ```
 
 ---

@@ -29,6 +29,7 @@ scripts/
   assemble-admin.ts Assembles built Admin SPA assets into `apps/web/dist/client/admin`
   cf-bindings.ts    Preserves Dashboard-bound Cloudflare bindings across Wrangler deploys
   deploy-cf.ts      Unified Cloudflare Worker + D1 deployment helper
+  sync-r2-mirror.ts Syncs static assets to `SITE_BUCKET` and configures Free-Plan Zone Transform/Cache Rules
   sdk.ts            Builds, packs, verifies, and publishes `@openrin/*` npm SDK packages
 ```
 
@@ -38,11 +39,11 @@ scripts/
 
 ## Request Flow
 
-1. **Worker Shell (`apps/web/src/worker.ts`)** routes requests declaratively (`apps/web/src/lib/router.ts`) without booting heavy bundles until needed:
-   - Static `/assets/*` and `/admin/assets/*` serve directly from `ASSETS` with `immutable` cache headers; `/favicon.ico`, `/favicon.png`, and `/apple-touch-icon.png` are served dynamically from the configured `site.favicon` setting (returning `404` when unset).
-   - `/admin/` HTML and SPA fallback routes serve with `Cache-Control: no-cache, must-revalidate` so redeployments never leave stale lazy-chunk references; `apps/admin/src/router/index.ts` also recovers cleanly from chunk load errors.
-   - Public `GET` pages use ETag / `must-revalidate` negotiation alongside Cloudflare PoP `caches.default` and optional KV L2 cache (`CACHE_KV`) keyed by `cache_epoch`.
-   - `POST /api/v1/analytics/visit` and `GET /api/v1/analytics/stats/:entryId` lazy-load the lightweight `@openrin/server/analytics` handler, using 1-RTT `DB.batch()` + `waitUntil` atomic upsert.
+1. **Worker Shell (`apps/web/src/worker.ts`)** uses **Asset-First** static delivery (no `run_worker_first: true`) and routes dynamic requests declaratively (`apps/web/src/lib/router.ts`):
+   - `/assets/*`, `/fonts/*`, `/admin/`, and `/admin/assets/*` serve directly from Cloudflare Workers Static Assets (**0 Worker requests**, free & unlimited) with `_headers` (`immutable` for hashed assets/fonts, `no-cache, must-revalidate` for `/admin/` HTML); missing Admin SPA deep links fall through to the Worker, and `apps/admin/src/router/index.ts` recovers cleanly from stale lazy-chunk errors.
+   - When `site.favicon` is unset, SSR emits `<link rel="icon" href="data:," />` so browsers do not fire automatic `/favicon.ico` requests; direct `/favicon.ico`, `/favicon.png`, and `/apple-touch-icon.png` requests serve from `site.favicon` (or `404` when unset).
+   - Public `GET`/`HEAD` HTML (`Cache-Control: public, max-age=60, stale-while-revalidate=600` for anonymous readers; `private, no-cache, must-revalidate` for `rin_d1_bm` author sessions) and RSS/Atom/JSON feeds + `/sitemap.xml` share the unified edge cache (`caches.default` + optional `CACHE_KV`) with canonical query normalization (`normalizeCacheUrl` stripping `?utm_*`/`?fbclid=*`), O(1) `cache_epoch` invalidation, and `405` rejection on non-`GET`/`HEAD` requests. Clean pagination `/page/:num` is supported alongside `?page=N`.
+   - `POST /api/v1/analytics/visit` and `GET /api/v1/analytics/stats/:entryId` lazy-load the lightweight `@openrin/server/analytics` handler, using 1-RTT `DB.batch()` + `waitUntil` atomic upsert. Client-side visit beacons (`apps/web/src/client/enhancer.ts` + `apps/web/src/lib/visit-beacon.ts`) are gated on `document.visibilityState === "visible"` and deduplicated for 10 minutes in `sessionStorage`.
    - Other `/api/*` calls lazy-load `@openrin/server` via `app.lazy()`; SSR misses lazy-load the Sync Micro-JSX renderer (`ssr/render-page.tsx`) and the active theme.
    - Pages with no interactive islands or prose enhancements emit **0 `<script type="module">` tags**.
 2. **D1 Sessions API & Read Replication (`@openrin/core` + `@openrin/server`)**:
@@ -56,11 +57,12 @@ scripts/
 
 ## Dynamic Cloudflare Bindings, Media Variants & `/blob/*` Proxy
 
-- **Auto-Detected Bindings (`packages/server/src/cf-bindings.ts`)**: Automatically detects optional Cloudflare Dashboard bindings without code changes or rebuilds: **R2** (`MEDIA_BUCKET` / any R2 binding), **Workers AI** (`AI`), **KV** (`CACHE_KV`), **Queues** (`TASK_QUEUE`), **Images** (`IMAGES`), **Rate Limiter** (`RATE_LIMITER`), and **Analytics Engine** (`ANALYTICS_ENGINE`).
+- **Auto-Detected Bindings (`packages/server/src/cf-bindings.ts`)**: Automatically detects optional Cloudflare Dashboard bindings without code changes or rebuilds: **R2** (`MEDIA_BUCKET` / any non-mirror R2 binding), **Workers AI** (`AI`), **KV** (`CACHE_KV`), **Queues** (`TASK_QUEUE`), **Images** (`IMAGES`), **Rate Limiter** (`RATE_LIMITER`), and **Analytics Engine** (`ANALYTICS_ENGINE`).
 - **Deploy-Safe Binding Preservation (`scripts/cf-bindings.ts`)**: Before deploying, `deploy-cf.ts` reads existing remote Worker bindings and preserves Dashboard-added bindings alongside `DB` and `ASSETS`.
 - **S3-Compatible Storage**: Supports both Virtual-Hosted and Path-Style URLs (`s3ForcePathStyle`), optional folder prefix (`s3Folder`), and custom public domain (`s3AccessHost`).
 - **Responsive Media Variants (`media_variants`)**: Generates `sm` (`320w`), `md` (`768w`), and `lg` (`1440w`) WebP thumbnails while preserving originals. SSR fast-readers and Admin Markdown preview automatically rewrite article prose, covers, moments, and avatars to prefer derived variants (`data-rin-original-src` keeps Lightbox zoom pointing at the original).
-- **Unified `/blob/*` Proxy**: Serves R2 objects and private S3 objects (when `s3AccessHost` is omitted) with hardened headers (`X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`), magic-byte MIME sniffing for legacy `application/octet-stream` raster images, cascading `?w=` variant fallback (`lg -> md -> sm`), and `Content-Disposition: attachment` for active MIME types like SVG/HTML.
+- **Unified `/blob/*` Proxy & Safe R2 Media Metadata**: Serves R2 objects and private S3 objects (when `s3AccessHost` is omitted) with hardened headers (`X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`), magic-byte MIME sniffing for legacy `application/octet-stream` raster images, cascading `?w=` variant fallback (`lg -> md -> sm`), and `Content-Disposition: attachment` for active MIME types like SVG/HTML. Media uploads via `putStorageObject` also write `buildSafeR2MediaHttpMetadata` (`application/octet-stream` + `attachment` for HTML/XML, `attachment` for SVG, `inline` + `immutable` for raster images).
+- **Optional Dual-R2 Write-Through Mirror (`SITE_BUCKET` + Worker `/api/*`-only)**: Strictly isolated from `MEDIA_BUCKET` across runtime (`resolveMirrorBucket`), deploy (`assertDistinctMirrorBucket`), media uploads, and Admin settings (`s3AccessHost` same-origin rejection). Incremental write-through sync (`apps/web/src/lib/r2-mirror.ts`) updates affected HTML/feeds/sitemap in ~20ms and deletes removed, renamed, or unpublished keys via `_rin_mirror_manifest.json` (manual full rebuild via `POST /api/v1/admin/mirror/sync`, optional edge purge via `CF_ZONE_ID` + `CF_API_TOKEN`).
 
 ---
 

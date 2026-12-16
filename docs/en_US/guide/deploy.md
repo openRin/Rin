@@ -87,7 +87,26 @@ Rin automatically detects additional bindings added in **Cloudflare Dashboard �
 | **Analytics Engine** | `ANALYTICS_ENGINE` | Optional custom analytics dataset sink |
 | **R2 Static Mirror** | `SITE_BUCKET` | Optional write-through static HTML/RSS mirror cache bucket (**must be strictly isolated from `MEDIA_BUCKET`** with separate buckets and separate origins, e.g. `blog.example.com` -> `SITE_BUCKET`, `media.example.com` -> `MEDIA_BUCKET`) |
 
-> **Optional 0-Worker Read Mode (R2 Write-Through Mirror)**: Bind a dedicated cache bucket `SITE_BUCKET` and deploy with `WORKER_MIRROR_DOMAINS=blog.example.com` and `SITE_BUCKET_NAME=<cache-bucket>` (plus optional `CLOUDFLARE_ZONE_ID` + `CLOUDFLARE_API_TOKEN` to auto-configure Transform & Cache Rules). The Worker is mounted only on `/api/*`, while all public HTML, feeds, and static assets are served straight from Cloudflare CDN + R2 (0 Worker requests) with ~20ms write-through updates on publish/edit/delete. For same-origin XSS isolation, `SITE_BUCKET` and `MEDIA_BUCKET` must never share a bucket or origin.
+### Optional: 0-Worker Read Mode (Dual-R2 Write-Through Mirror)
+
+For ultra-high-traffic sites on the Cloudflare Free Tier, you can serve all public HTML, feeds, sitemap, and static assets directly from **Cloudflare CDN + R2** (**0 Worker requests on reads**) while keeping ~20ms live updates on publish/edit/delete:
+
+1. **Strict 2-Bucket / 2-Origin Isolation** (prevents same-origin XSS):
+   - **`SITE_BUCKET`** (e.g. `rin-next-site`) → bound to your primary site domain (`blog.example.com`) via R2 Custom Domain.
+   - **`MEDIA_BUCKET`** (e.g. `rin-next-media`) → bound to a separate media domain (`media.example.com`, set as **Public Access Host** / `s3AccessHost` in **Admin → Settings**) or served via `/blob/*`.
+   - **Worker Route** → mounted **only** on `blog.example.com/api/*`.
+2. **Deploy with mirror variables**:
+
+```bash
+WORKER_MIRROR_DOMAINS=blog.example.com \
+SITE_BUCKET_NAME=rin-next-site \
+CLOUDFLARE_ZONE_ID=<your-zone-id> \
+CLOUDFLARE_API_TOKEN=<your-api-token> \
+bun run deploy
+```
+
+`deploy-cf.ts` automatically mounts the Worker only on `/api/*`, binds `SITE_BUCKET` (verifying it never shares a bucket name with `MEDIA_BUCKET`), uploads `apps/web/dist/client` static assets (or run `SITE_BUCKET_NAME=rin-next-site bun run mirror:sync-assets` anytime), and idempotently configures the 3 Free-Plan URL Rewrite Transform Rules + 1 Cache Rule on your zone.
+3. **Initial full sync**: After setup, trigger `POST /api/v1/admin/mirror/sync` once (as `admin`) to populate existing pages, feeds, and sitemap in `SITE_BUCKET`. Subsequent publishes, edits, deletions, and comment moderations sync automatically.
 
 - **Cron Triggers (`triggers.crons`)**: Edit [`wrangler.jsonc`](../../../wrangler.jsonc) if you want scheduled friend link health checks; otherwise trigger checks manually in **Admin → Friends**.
 - **Cloudflare Turnstile**: Enable under **Admin → Settings → Moderation & Anti-Spam**, enter your Turnstile **Site Key** and **Secret Key**, and public comments + friend link applications are protected automatically.

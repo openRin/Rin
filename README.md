@@ -34,11 +34,11 @@ See [Quick Start](./docs/en_US/guide/quick-start.md) and [Deploy Guide](./docs/e
 
 ## Highlights
 
-- **Blazing Fast at the Edge** — Workers-native Sync Micro-JSX SSR paired with Cloudflare PoP cache (`caches.default`), optional KV L2 cache (`CACHE_KV`), ETag/`must-revalidate` revalidation, **D1 Sessions API & Read Replication** (`rin_d1_bm` bookmark propagation), detailed `Server-Timing` diagnostics, 1-RTT D1 batch queries, and zero-Vue vanilla TS Islands (0 JS on static prose pages).
+- **Blazing Fast at the Edge** — Asset-first Workers Static Assets (0 Worker requests for CSS/JS/fonts/Admin SPA), Sync Micro-JSX SSR paired with Cloudflare PoP cache (`caches.default`) and optional KV L2 cache (`CACHE_KV`) for HTML, feeds, and `/sitemap.xml` (canonical query normalization + O(1) `cache_epoch` invalidation), visibility-gated deduplicated analytics beacons, **D1 Sessions API & Read Replication** (`rin_d1_bm` bookmark propagation), detailed `Server-Timing` diagnostics, 1-RTT D1 batch queries, and zero-Vue vanilla TS Islands (0 JS on static prose pages).
 - **Built-in & Community Themes** — Built-in **Rin Classic** (`@openrin/theme-classic`) with cover image toggles, plus community themes such as **[Shiue](https://github.com/openRin/theme-shiue)** installed via the **Admin GitHub App Plugin Manager** or `RIN_PLUGINS`, configured in a scalable Master-Detail Themes panel.
 - **Rich Markdown** — GitHub-style Callouts (`NOTE`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`), Shiki & edge syntax highlighting, KaTeX math, and Mermaid diagrams render cleanly and pass through `sanitizeRenderedHtml` on the Worker.
 - **Modular & Extensible** — Toggleable built-in modules (**Comments** with Shiue-style modal composer & nested replies, **FTS5 Search**, **Moments**, **Friends**, **PV/UV Analytics**, **Analytics Insights** stacked time-series charts with tiered auto-compaction, **AI Summary & One-Click Batch Translation** with Queue/async fallback, and **Backup & Importer** supporting Markdown, WordPress XML, and Rin `.zip` `rin-export-v1` archives) plus build-time community modules and published `@openrin/*` npm SDKs.
-- **Zero-Rebuild Dynamic Cloudflare Bindings & S3** — Auto-detects Dashboard-bound **R2**, **Workers AI**, **KV**, **Queues**, **Images**, **Rate Limiter**, and **Analytics Engine**, and preserves Dashboard bindings across deploys (`scripts/cf-bindings.ts`), alongside S3-compatible storage (`s3ForcePathStyle`, `s3Folder`, `/blob/*` private proxy) and **Cloudflare Turnstile**.
+- **Zero-Rebuild Dynamic Cloudflare Bindings & Dual-R2 Mirror** — Auto-detects Dashboard-bound **R2** (`MEDIA_BUCKET`), **Workers AI**, **KV**, **Queues**, **Images**, **Rate Limiter**, and **Analytics Engine**, and preserves Dashboard bindings across deploys (`scripts/cf-bindings.ts`), alongside S3-compatible storage (`s3ForcePathStyle`, `s3Folder`, `/blob/*` private proxy) and **Cloudflare Turnstile**. Optional **Dual-R2 Write-Through Mirror** (`SITE_BUCKET` strictly isolated from `MEDIA_BUCKET`, Worker mounted on `/api/*` only) serves reads with **0 Worker requests**.
 - **Multi-Lingual & Author Experience** — Built-in UI & content localization for `zh-CN`, `zh-TW`, `en`, and `ja` with automatic base-locale fallback when translations are missing, Unicode & auto-numeric-ID slugs, drag-and-drop entry translation ordering, user profile & avatar cropping, zero-CLS global Toast notifications, and modal/popover forms.
 
 ---
@@ -55,6 +55,7 @@ See [Quick Start](./docs/en_US/guide/quick-start.md) and [Deploy Guide](./docs/e
 | `bun run test` | Run unit & integration tests across packages, web, and scripts |
 | `bun run build` | Sync plugins, build Admin + Web Worker, and assemble embedded `/admin/` |
 | `bun run deploy` | Build and deploy unified Worker, preserve Dashboard bindings, and apply D1 migrations |
+| `bun run mirror:sync-assets` | Upload `apps/web/dist/client` static assets to the `SITE_BUCKET` R2 mirror |
 
 ---
 
