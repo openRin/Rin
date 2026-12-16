@@ -675,16 +675,26 @@ describe("@openrin/server Feature Modules and Syndication", () => {
     const rssText = await rssRes.text();
     expect(rssText).toContain('<rss version="2.0"');
     expect(rssText).toContain("Imported MD");
+    expect(rssText).toContain("<content:encoded><![CDATA[");
 
     const enAtomRes = await reqMeta("/en/atom.xml");
     expect(enAtomRes.status).toBe(200);
-    expect(await enAtomRes.text()).toContain("http://www.w3.org/2005/Atom");
+    const atomText = await enAtomRes.text();
+    expect(atomText).toContain("http://www.w3.org/2005/Atom");
+    expect(atomText).toContain('<content type="html">');
 
     const jsonFeedRes = await reqMeta("/feed.json");
     expect(jsonFeedRes.status).toBe(200);
-    const jsonFeed = (await jsonFeedRes.json()) as { version: string; items: unknown[] };
+    const jsonFeed = (await jsonFeedRes.json()) as {
+      version: string;
+      items: Array<{ content_html?: string }>;
+    };
     expect(jsonFeed.version).toBe("https://jsonfeed.org/version/1.1");
     expect(jsonFeed.items.length).toBeGreaterThanOrEqual(3);
+    expect(jsonFeed.items[0]?.content_html).toBeDefined();
+
+    const { escapeXml } = await import("../utils.ts");
+    expect(escapeXml("Hello\x00\x08\x1fWorld")).toBe("HelloWorld");
 
     expect((await reqMeta("/xx/rss.xml")).status).toBe(404);
 

@@ -3,10 +3,14 @@ import { createPublicCacheHeaders, fetchPublishedEntriesBatchFast } from "@openr
 import { buildLocalizedPath, normalizeLocaleTag } from "@openrin/i18n";
 import type { ServerEnv } from "../env.ts";
 import type { Router, RouterContext } from "../router.ts";
-import { escapeXml } from "../utils.ts";
+import { escapeXml, stripInvalidXmlChars } from "../utils.ts";
+
+interface FeedItemWithHtml extends EntrySummaryDTO {
+  renderedHtml: string;
+}
 
 function stripCdataEnd(value: string): string {
-  return value.replace(/]]>/g, "]]]]><![CDATA[>");
+  return stripInvalidXmlChars(value).replace(/]]>/g, "]]]]><![CDATA[>");
 }
 
 async function loadFeedData(
@@ -15,7 +19,7 @@ async function loadFeedData(
 ): Promise<{
   site: PublicSiteConfig;
   locale: SupportedLocale | null;
-  items: EntrySummaryDTO[];
+  items: FeedItemWithHtml[];
 }> {
   const batch = await fetchPublishedEntriesBatchFast(d1, { type: "post" });
   const site = batch.site;
@@ -27,8 +31,30 @@ async function loadFeedData(
   if (!locale) {
     return { site, locale: null, items: [] };
   }
-  const { items } = batch.mapEntries(locale);
-  return { site, locale, items: items.slice(0, 30) };
+  const topItems = batch.mapEntries(locale).items.slice(0, 30);
+  if (topItems.length === 0) {
+    return { site, locale, items: [] };
+  }
+
+  const placeholders = topItems.map(() => "?").join(", ");
+  const htmlRes = await d1
+    .prepare(
+      `SELECT entry_id, locale, rendered_html FROM entry_translations WHERE entry_id IN (${placeholders})`,
+    )
+    .bind(...topItems.map((item) => item.id))
+    .all<{ entry_id: number; locale: string; rendered_html: string }>();
+
+  const htmlMap = new Map<string, string>();
+  for (const row of htmlRes.results ?? []) {
+    htmlMap.set(`${row.entry_id}:${row.locale}`, row.rendered_html ?? "");
+  }
+
+  const items: FeedItemWithHtml[] = topItems.map((item) => ({
+    ...item,
+    renderedHtml: htmlMap.get(`${item.id}:${item.locale}`) ?? "",
+  }));
+
+  return { site, locale, items };
 }
 
 export function registerFeedRoutes(app: Router<ServerEnv>): void {
@@ -44,7 +70,7 @@ export function registerFeedRoutes(app: Router<ServerEnv>): void {
 
     const xml = [
       '<?xml version="1.0" encoding="UTF-8"?>',
-      '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">',
+      '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/">',
       "  <channel>",
       `    <title>${escapeXml(site.siteName)}</title>`,
       `    <link>${escapeXml(`${origin}${homePath}`)}</link>`,
@@ -61,6 +87,11 @@ export function registerFeedRoutes(app: Router<ServerEnv>): void {
           `      <guid isPermaLink="true">${escapeXml(entryUrl)}</guid>`,
           `      <pubDate>${escapeXml(pubDate)}</pubDate>`,
           `      <description><![CDATA[${stripCdataEnd(item.summary)}]]></description>`,
+          ...(item.renderedHtml
+            ? [
+                `      <content:encoded><![CDATA[${stripCdataEnd(item.renderedHtml)}]]></content:encoded>`,
+              ]
+            : []),
           "    </item>",
         ].join("\n");
       }),
@@ -105,6 +136,9 @@ export function registerFeedRoutes(app: Router<ServerEnv>): void {
           `    <updated>${escapeXml(item.updatedAt)}</updated>`,
           `    <author><name>${escapeXml(item.author.displayName)}</name></author>`,
           `    <summary>${escapeXml(item.summary)}</summary>`,
+          ...(item.renderedHtml
+            ? [`    <content type="html">${escapeXml(item.renderedHtml)}</content>`]
+            : []),
           "  </entry>",
         ].join("\n");
       }),
@@ -141,6 +175,7 @@ export function registerFeedRoutes(app: Router<ServerEnv>): void {
           url,
           title: item.title,
           summary: item.summary,
+          ...(item.renderedHtml ? { content_html: item.renderedHtml } : {}),
           date_published: item.publishedAt ?? item.updatedAt,
           date_modified: item.updatedAt,
           authors: [{ name: item.author.displayName }],

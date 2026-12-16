@@ -27,8 +27,15 @@ export function toUserDto(row: UserRowLike): UserDTO {
   };
 }
 
+// biome-ignore lint/suspicious/noControlCharactersInRegex: XML 1.0 forbids these control characters
+const INVALID_XML_CHAR_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g;
+
+export function stripInvalidXmlChars(value: string): string {
+  return value.replace(INVALID_XML_CHAR_RE, "");
+}
+
 export function escapeXml(value: string): string {
-  return value
+  return stripInvalidXmlChars(value)
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
