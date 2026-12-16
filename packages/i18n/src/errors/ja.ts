@@ -148,4 +148,7 @@ export const JA_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "plugins.deployFailed": "GitHub Actions デプロイの起動に失敗しました",
   "plugins.dispatchBranchError":
     "ブランチ「{{branch}}」にワークフロー「{{workflow}}」が見つからないか workflow_dispatch が無効です。「対象を変更」から正しいブランチを選択してください。",
+
+  "demo.actionDisabled": "デモモードではこの操作は無効です",
+  "demo.sensitiveSettingsDisabled": "デモモードでは外部連携やシークレット設定は変更できません",
 };

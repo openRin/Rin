@@ -30,11 +30,29 @@ export interface DocsLandingFeature {
   icon?: "zap" | "layers" | "plug" | "terminal" | "shield" | "globe";
 }
 
+export interface DocsLandingDeployCard {
+  label: string;
+  description?: string;
+  href: string;
+  buttonText?: string;
+  buttonImageUrl?: string;
+}
+
+export interface DocsLandingShowcase {
+  lightImage: string;
+  darkImage?: string;
+  alt: string;
+  caption?: string;
+  href?: string;
+}
+
 export interface DocsLandingConfig {
   badge?: string;
   title: string;
   tagline: string;
   actions: DocsLandingAction[];
+  deployCard?: DocsLandingDeployCard;
+  showcase?: DocsLandingShowcase;
   quickStartCommand?: string;
   quickStartLabel?: string;
   featuresTitle?: string;

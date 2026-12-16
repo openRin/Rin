@@ -3,6 +3,7 @@ import type { FeatureId } from "@openrin/contracts";
 import type { TranslationKey } from "@openrin/i18n";
 import {
   confirmDialog,
+  RinBadge,
   RinButton,
   RinColumn,
   RinDropdownMenu,
@@ -295,6 +296,9 @@ const navSections = computed<
           <h1 class="rin-text" data-size="sm" data-weight="semibold" data-truncate="true">{{ pageTitle }}</h1>
         </RinRow>
         <RinRow :gap="2" align="center" style="flex-shrink: 0;">
+          <RinBadge v-if="sessionState.demo?.enabled" tone="accent">
+            {{ t("admin.demoBadge") }}
+          </RinBadge>
           <RinButton
             v-if="renderVersionState.outdatedCount > 0"
             variant="secondary"

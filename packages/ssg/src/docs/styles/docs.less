@@ -2,20 +2,147 @@
 @import "@openrin/ui/styles/tokens.less";
 @import "@openrin/ui/styles/primitives.less";
 @import "./header.less";
+@import "./search.less";
 @import "./landing.less";
 @import "./doc-layout.less";
+@import "./mobile.less";
 
 :root {
-  --rin-header-height: 60px;
+  --rin-header-height: 76px;
   --rin-sidebar-width: 260px;
-  --rin-toc-width: 220px;
-  --header-scroll-offset: 5rem;
+  --rin-toc-width: 230px;
+  --header-scroll-offset: 6rem;
+
+  --rin-bg: #f5f5f5;
+  --rin-surface: #ffffff;
+  --rin-surface-muted: #f5f5f5;
+  --rin-hover: #e5e5e5;
+  --rin-active: #d4d4d4;
+  --rin-text: #171717;
+  --rin-text-muted: #52525b;
+  --rin-border-rgb: 24 24 27;
+  --rin-border: rgb(24 24 27 / 0.1);
+  --rin-accent: #fc466b;
+  --rin-accent-rgb: 252 70 107;
+  --rin-accent-hover: #b0314b;
+  --rin-accent-active: #972a40;
+  --rin-accent-foreground: #ffffff;
+  --rin-radius-sm: 0.5rem;
+  --rin-radius-md: 0.75rem;
+  --rin-radius-lg: 1rem;
+  --rin-classic-shadow:
+    0 12px 32px -12px rgb(var(--rin-border-rgb) / 0.07),
+    0 2px 6px -1px rgb(var(--rin-border-rgb) / 0.04);
+  --rin-glass-bg: rgb(255 255 255 / 0.76);
+  --rin-glass-border: rgb(24 24 27 / 0.06);
+  --rin-glass-blur: blur(20px) saturate(160%);
+  color-scheme: light;
+}
+
+:root.dark,
+html[data-color-mode="dark"] {
+  --rin-bg: #1c1c1e;
+  --rin-surface: #333333;
+  --rin-surface-muted: #404040;
+  --rin-hover: #525252;
+  --rin-active: #737373;
+  --rin-text: #fafafa;
+  --rin-text-muted: #d4d4d8;
+  --rin-border-rgb: 255 255 255;
+  --rin-border: rgb(255 255 255 / 0.12);
+  --rin-accent: #fc466b;
+  --rin-accent-rgb: 252 70 107;
+  --rin-accent-hover: #b0314b;
+  --rin-accent-active: #972a40;
+  --rin-accent-foreground: #ffffff;
+  --rin-glass-bg: rgb(42 42 46 / 0.72);
+  --rin-glass-border: rgb(255 255 255 / 0.08);
+  color-scheme: dark;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
 }
 
 .rin-docs-body {
   min-height: 100vh;
+  display: flex;
+  flex-direction: column;
   background: var(--rin-bg);
   color: var(--rin-text);
   line-height: 1.6;
   overflow-x: clip;
+  font-family:
+    "Cantarell", "Source Han Serif CN VF", "Noto Sans SC", "PingFang SC", "Microsoft YaHei",
+    "Hiragino Sans GB", ui-sans-serif, system-ui, sans-serif;
+}
+
+.rin-docs-glow {
+  pointer-events: none;
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 20rem;
+  z-index: 0;
+  background: linear-gradient(to bottom, rgb(var(--rin-accent-rgb) / 0.1), transparent);
+}
+
+:root.dark .rin-docs-glow,
+html[data-color-mode="dark"] .rin-docs-glow {
+  background: linear-gradient(to bottom, rgb(var(--rin-accent-rgb) / 0.14), transparent);
+}
+
+@keyframes rinClassicAnvil {
+  0% {
+    transform: scale(0.98) translateY(8px);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+  }
+}
+
+.rin-classic-show {
+  animation: rinClassicAnvil 0.4s cubic-bezier(0.38, 0.1, 0.36, 0.9) forwards;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+.rin-docs-prose {
+  a {
+    color: var(--rin-accent);
+
+    &:hover {
+      color: var(--rin-accent-hover);
+    }
+  }
+
+  blockquote {
+    border-left-color: var(--rin-accent);
+    background-color: rgb(var(--rin-accent-rgb) / 0.05);
+    border-radius: 0 0.5rem 0.5rem 0;
+    padding: 0.75rem 1rem;
+  }
+
+  pre {
+    border-radius: 0.75rem;
+    border-color: rgb(var(--rin-border-rgb) / 0.08);
+  }
+
+  :not(pre) > code {
+    border-color: rgb(var(--rin-border-rgb) / 0.08);
+  }
+
+  a > img[src*="deploy.workers.cloudflare.com"],
+  a > img[src*="shields.io"] {
+    border-radius: 0;
+  }
 }

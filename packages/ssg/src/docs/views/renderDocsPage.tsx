@@ -62,7 +62,13 @@ export function renderLandingRoute(
         showMenuButton={false}
         isZh={input.isZh}
       />
-      <LandingPage base={input.ctx.base} landing={input.landing} footerText={input.footerText} />
+      <LandingPage
+        base={input.ctx.base}
+        logoHref={input.logoHref}
+        landing={input.landing}
+        footerText={input.footerText}
+        isZh={input.isZh}
+      />
     </DocumentShell>,
   );
 }
@@ -95,7 +101,9 @@ export function renderDocRoute(
         homeHref={input.homeHref}
         base={input.ctx.base}
         currentRoute={input.ctx.route}
+        currentSlug={input.page.slug}
         nav={input.nav}
+        sidebar={input.sidebar}
         versions={input.versions}
         locales={input.locales}
         githubUrl={input.githubUrl}

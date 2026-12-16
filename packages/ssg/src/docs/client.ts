@@ -1,19 +1,43 @@
 import { createHash } from "node:crypto";
 import { withBase } from "../paths.ts";
 
-export const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("rin-docs-theme");var d=t==="dark"||(!t&&window.matchMedia("(prefers-color-scheme:dark)").matches);var r=document.documentElement;r.classList.toggle("dark",d);r.dataset.colorMode=d?"dark":"light"}catch(e){}})();`;
+export const THEME_INIT_SCRIPT = `(function(){try{var m=localStorage.getItem("rin-docs-theme")||"auto";var d=m==="dark"||(m==="auto"&&window.matchMedia("(prefers-color-scheme:dark)").matches);var r=document.documentElement;r.classList.toggle("dark",d);r.dataset.colorMode=d?"dark":"light";r.dataset.themeMode=m}catch(e){}})();`;
 
 const CLIENT_SCRIPT_BODY = `(function(){
 var root=document.documentElement;
-var themeBtn=document.querySelector("[data-rin-theme-toggle]");
-if(themeBtn){
-  themeBtn.addEventListener("click",function(){
-    var next=!root.classList.contains("dark");
-    root.classList.toggle("dark",next);
-    root.dataset.colorMode=next?"dark":"light";
-    try{localStorage.setItem("rin-docs-theme",next?"dark":"light");}catch(e){}
+var mq=window.matchMedia?window.matchMedia("(prefers-color-scheme: dark)"):null;
+
+function applyThemeMode(mode){
+  var m=mode==="light"||mode==="dark"?mode:"auto";
+  var isDark=m==="dark"||(m==="auto"&&mq&&mq.matches);
+  root.classList.toggle("dark",Boolean(isDark));
+  root.dataset.colorMode=isDark?"dark":"light";
+  root.dataset.themeMode=m;
+  try{localStorage.setItem("rin-docs-theme",m);}catch(e){}
+  document.querySelectorAll("[data-rin-mode]").forEach(function(btn){
+    btn.setAttribute("aria-pressed",btn.getAttribute("data-rin-mode")===m?"true":"false");
   });
 }
+
+try{applyThemeMode(localStorage.getItem("rin-docs-theme")||"auto");}catch(e){}
+
+if(mq&&mq.addEventListener){
+  mq.addEventListener("change",function(){
+    if(root.dataset.themeMode==="auto")applyThemeMode("auto");
+  });
+}
+
+document.querySelectorAll("[data-rin-theme-toggle]").forEach(function(themeBtn){
+  themeBtn.addEventListener("click",function(){
+    applyThemeMode(root.classList.contains("dark")?"light":"dark");
+  });
+});
+
+document.querySelectorAll("[data-rin-mode]").forEach(function(btn){
+  btn.addEventListener("click",function(){
+    applyThemeMode(btn.getAttribute("data-rin-mode")||"auto");
+  });
+});
 
 document.querySelectorAll("[data-rin-dropdown]").forEach(function(dd){
   var trigger=dd.querySelector("[data-rin-dropdown-trigger]");
@@ -38,19 +62,22 @@ document.addEventListener("click",function(){
   });
 });
 
-var sidebar=document.querySelector("[data-rin-sidebar]");
-var backdrop=document.querySelector("[data-rin-sidebar-backdrop]");
+var drawer=document.querySelector("[data-rin-mobile-drawer]");
+var backdrop=document.querySelector("[data-rin-mobile-backdrop]");
 var menuBtn=document.querySelector("[data-rin-menu-toggle]");
-function setSidebar(open){
-  if(!sidebar)return;
-  sidebar.setAttribute("data-open",open?"true":"false");
+var closeDrawerBtn=document.querySelector("[data-rin-mobile-close]");
+function setDrawer(open){
+  if(!drawer)return;
+  drawer.setAttribute("data-open",open?"true":"false");
   if(backdrop)backdrop.setAttribute("data-open",open?"true":"false");
   if(menuBtn)menuBtn.setAttribute("aria-expanded",open?"true":"false");
+  document.body.style.overflow=open?"hidden":"";
 }
 if(menuBtn)menuBtn.addEventListener("click",function(){
-  setSidebar(sidebar&&sidebar.getAttribute("data-open")!=="true");
+  setDrawer(drawer&&drawer.getAttribute("data-open")!=="true");
 });
-if(backdrop)backdrop.addEventListener("click",function(){setSidebar(false);});
+if(closeDrawerBtn)closeDrawerBtn.addEventListener("click",function(){setDrawer(false);});
+if(backdrop)backdrop.addEventListener("click",function(){setDrawer(false);});
 
 function copyText(text,btn){
   var done=function(){
@@ -213,7 +240,7 @@ document.addEventListener("keydown",function(e){
     if(modal&&!modal.hidden)closeSearch();else openSearch();
   }else if(e.key==="Escape"){
     if(modal&&!modal.hidden)closeSearch();
-    setSidebar(false);
+    setDrawer(false);
     document.querySelectorAll("[data-rin-dropdown]").forEach(function(dd){dd.setAttribute("data-open","false");});
   }
 });

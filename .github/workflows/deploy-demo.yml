@@ -1,0 +1,63 @@
+name: Deploy Demo to Cloudflare Workers
+
+on:
+  push:
+    branches: [next]
+  workflow_dispatch: {}
+
+concurrency:
+  group: deploy-rin-demo
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to Cloudflare Workers (rin-demo)
+    runs-on: ubuntu-latest
+    environment:
+      name: demo
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+
+      - run: bun install --frozen-lockfile
+
+      - name: Deploy Demo Worker & Apply D1 Migrations
+        id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WORKER_NAME: rin-demo
+          DB_NAME: rin-demo
+          RIN_DEMO_MODE: "true"
+          WORKER_CRONS: "0 * * * *"
+          WORKER_CUSTOM_DOMAINS: "demo.openrin.org"
+          RIN_PLUGINS: ${{ vars.RIN_PLUGINS }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bun scripts/deploy-cf.ts
+
+      - name: Post-Deploy Smoke Test
+        env:
+          SITE_URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          set -euo pipefail
+          echo "Smoke testing ${SITE_URL}..."
+          HEALTH=$(curl --retry 5 --retry-delay 3 --retry-all-errors -sf "${SITE_URL}/api/v1/health")
+          echo "Health response: ${HEALTH}"
+          echo "${HEALTH}" | grep -q '"demoMode":true'
+
+          SETUP=$(curl --retry 3 --retry-delay 2 -sf "${SITE_URL}/api/v1/setup/status")
+          echo "Setup response: ${SETUP}"
+          echo "${SETUP}" | grep -q '"initialized":true'
+
+          for path in "/" "/en/" "/moments" "/friends" "/admin/"; do
+            STATUS=$(curl --retry 3 --retry-delay 2 -s -o /dev/null -w "%{http_code}" "${SITE_URL}${path}")
+            echo "${path} -> HTTP ${STATUS}"
+            if [ "${STATUS}" -ne 200 ]; then
+              echo "Smoke check failed for ${path}"
+              exit 1
+            fi
+          done

@@ -20,6 +20,7 @@ import {
   signAccessToken,
   verifyPassword,
 } from "../crypto.ts";
+import { ensureDemoSeeded, isDemoMode } from "../demo/seed.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
 import { requireAuth, SESSION_COOKIE_NAME } from "../middleware/auth.ts";
@@ -74,10 +75,21 @@ export function createAuthRoutes() {
             ]
           : []),
       ]);
-      const userRow = readBatch[0]?.results?.[0] as TableRow<"users"> | undefined;
+      let userRow = readBatch[0]?.results?.[0] as TableRow<"users"> | undefined;
       const preloadedSecret = needDbSecret
         ? parseStoredSecret(readBatch[1]?.results?.[0] as SecretRow | undefined)
         : undefined;
+
+      if (!userRow && isDemoMode(c.env)) {
+        const seeded = await ensureDemoSeeded(c.env.DB, c.env);
+        if (seeded) {
+          userRow =
+            (await db
+              .prepare("SELECT * FROM users WHERE username = ? LIMIT 1")
+              .bind(input.username)
+              .first<TableRow<"users">>()) ?? undefined;
+        }
+      }
 
       if (!userRow?.password_hash || userRow.status !== "active") {
         throw new AppError("UNAUTHORIZED", 401, "auth.invalidCredentials");

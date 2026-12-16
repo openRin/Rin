@@ -117,6 +117,8 @@ export const ja: TranslationDictionary = {
     adminPassword: "管理者パスワード（8文字以上）",
     createSite: "セットアップ完了",
     creating: "初期化中...",
+    demoTitle: "デモモード",
+    demoDesc: "デモ用アカウントを入力済みです。データは1時間ごとに自動リセットされます。",
   },
   admin: {
     dashboard: "ダッシュボード",
@@ -138,6 +140,7 @@ export const ja: TranslationDictionary = {
     comingSoon: "近日公開",
     tokens: "API トークン",
     publicSite: "サイトを見る",
+    demoBadge: "デモ · 毎時リセット",
   },
   common: {
     loading: "読み込み中...",

@@ -1,0 +1,203 @@
+.rin-mobile-only {
+  display: none;
+}
+
+.rin-mobile-backdrop,
+.rin-mobile-drawer {
+  display: none;
+}
+
+@media (max-width: 1120px) {
+  .rin-docs-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rin-docs-toc {
+    display: none;
+  }
+  .rin-mobile-toc {
+    display: block;
+  }
+}
+
+@media (max-width: 860px) {
+  .rin-desktop-only,
+  .rin-docs-nav-pill,
+  .rin-docs-nav-spacer,
+  .rin-docs-sidebar,
+  .rin-search-label,
+  .rin-hide-sm {
+    display: none;
+  }
+
+  .rin-mobile-only {
+    display: inline-flex;
+  }
+
+  .rin-docs-header {
+    padding: 0.75rem 1rem 0.25rem;
+  }
+
+  .rin-docs-header-inner {
+    grid-template-columns: minmax(0, 1fr) auto;
+    border-radius: 9999px;
+    border: 1px solid var(--rin-glass-border);
+    background: var(--rin-glass-bg);
+    backdrop-filter: var(--rin-glass-blur);
+    -webkit-backdrop-filter: var(--rin-glass-blur);
+    box-shadow: var(--rin-classic-shadow);
+    padding: 0.4rem 0.5rem 0.4rem 0.65rem;
+  }
+
+  .rin-docs-logo {
+    width: 2rem;
+    height: 2rem;
+    border-radius: 0.625rem;
+  }
+
+  .rin-docs-brand-title {
+    font-size: 1rem;
+  }
+
+  .rin-docs-controls {
+    gap: 0.25rem;
+  }
+
+  .rin-search-trigger,
+  .rin-docs-controls .rin-mobile-only {
+    width: 2.25rem;
+    height: 2.25rem;
+    padding: 0;
+    justify-content: center;
+    border-color: transparent;
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    color: var(--rin-text-muted);
+
+    &:hover {
+      background: rgb(var(--rin-border-rgb) / 0.06);
+      color: var(--rin-text);
+    }
+  }
+
+  .rin-docs-shell {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0.75rem 1rem 2rem;
+  }
+
+  .rin-docs-article-card {
+    padding: 1.25rem;
+  }
+
+  .rin-mobile-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 55;
+    background: rgb(0 0 0 / 0.28);
+    backdrop-filter: blur(2px);
+
+    &[data-open="true"] {
+      display: block;
+    }
+  }
+
+  .rin-mobile-drawer {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(86vw, 320px);
+    z-index: 60;
+    background: var(--rin-glass-bg);
+    backdrop-filter: blur(24px) saturate(160%);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
+    border-left: 1px solid var(--rin-glass-border);
+    box-shadow: var(--rin-classic-shadow);
+    padding: 1rem 1.125rem 1.5rem;
+    overflow-y: auto;
+    transform: translateX(105%);
+    transition: transform 0.22s ease;
+
+    &[data-open="true"] {
+      transform: translateX(0);
+    }
+
+    .rin-sidebar-link {
+      padding: 0.55rem 0.75rem;
+      font-size: 0.9375rem;
+    }
+  }
+
+  .rin-mobile-drawer-head {
+    padding-bottom: 0.75rem;
+    border-bottom: 1px solid var(--rin-border);
+  }
+
+  .rin-mobile-switch-row {
+    display: flex;
+    padding: 3px;
+    border-radius: 9999px;
+    background: var(--rin-surface-muted);
+    gap: 2px;
+  }
+
+  .rin-mobile-switch-pill {
+    flex: 1 1 0%;
+    text-align: center;
+    padding: 0.4rem 0.75rem;
+    border-radius: 9999px;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--rin-text-muted);
+    text-decoration: none;
+
+    &.is-active {
+      background: var(--rin-surface);
+      color: var(--rin-accent);
+      font-weight: 600;
+      box-shadow: var(--rin-classic-shadow);
+    }
+  }
+
+  .rin-mobile-drawer-foot {
+    margin-top: 0.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--rin-border);
+  }
+
+  .rin-mobile-action-pill {
+    flex: 1 1 0%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    height: 38px;
+    border-radius: 9999px;
+    border: 1px solid var(--rin-glass-border);
+    background: var(--rin-surface);
+    color: var(--rin-text);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    text-decoration: none;
+    cursor: pointer;
+  }
+}
+
+@media (max-width: 600px) {
+  .rin-pager {
+    grid-template-columns: 1fr;
+  }
+
+  .rin-docs-prose {
+    font-size: 0.9375rem;
+    line-height: 1.75;
+
+    :not(pre) > code {
+      overflow-wrap: anywhere;
+      font-size: 0.8125em;
+    }
+  }
+}

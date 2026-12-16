@@ -1,9 +1,10 @@
-import type { UserDTO } from "@openrin/contracts";
+import type { DemoModeInfo, UserDTO } from "@openrin/contracts";
 import { reactive } from "vue";
 import { apiClient } from "./api-client.ts";
 
 export const sessionState = reactive({
   initialized: null as boolean | null,
+  demo: null as DemoModeInfo | null,
   user: null as UserDTO | null,
   userChecked: false,
 });
@@ -22,6 +23,7 @@ export async function ensureSetupStatus(force = false): Promise<boolean> {
     .getSetupStatus()
     .then((status) => {
       sessionState.initialized = status.initialized;
+      sessionState.demo = status.demo ?? null;
       return status.initialized;
     })
     .finally(() => {

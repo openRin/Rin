@@ -12,6 +12,7 @@ import { COMMUNITY_MODULES, loadActiveTheme } from "../../rin.config.ts";
 export interface WorkerRenderEnv {
   DB: D1Database;
   RIN_DISABLE_EMBEDDED_ADMIN?: string;
+  RIN_DEMO_MODE?: string;
 }
 
 export function extractCandidatePath(pathname: string): string {

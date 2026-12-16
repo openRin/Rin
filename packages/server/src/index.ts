@@ -3,6 +3,7 @@ import {
   type FeatureManifest,
   type ThemeMetadata,
 } from "@openrin/contracts";
+import { createDemoGuardMiddleware } from "./demo/guard.ts";
 import type { ServerEnv } from "./env.ts";
 import { handleAppError, localizedErrorPayload } from "./errors.ts";
 import { resolveAuthMiddleware } from "./middleware/auth.ts";
@@ -39,6 +40,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEn
   app.use("*", d1SessionMiddleware);
   app.use("*", dynamicCorsMiddleware);
   app.use("*", resolveAuthMiddleware);
+  app.use("*", createDemoGuardMiddleware());
   app.use("*", async (c, next) => {
     const end = c.get("timing").start("handler");
     try {
@@ -128,6 +130,13 @@ export {
   resolveTaskQueue,
   resolveWorkersAi,
 } from "./cf-bindings.ts";
+export {
+  ensureDemoSeeded,
+  getDemoCredentials,
+  getDemoInfo,
+  isDemoMode,
+  resetDemoDatabase,
+} from "./demo/seed.ts";
 export type { RinEnv, ServerEnv } from "./env.ts";
 export { Router } from "./router.ts";
 export { createPublicMetaApp } from "./routes/meta.ts";

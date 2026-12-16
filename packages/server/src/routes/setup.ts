@@ -16,6 +16,7 @@ import {
   sha256Hex,
   signAccessToken,
 } from "../crypto.ts";
+import { ensureDemoSeeded, getDemoInfo, isDemoMode } from "../demo/seed.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
 import { SESSION_COOKIE_NAME } from "../middleware/auth.ts";
@@ -46,10 +47,21 @@ export function createSetupRoutes() {
   const app = new Router<ServerEnv>();
 
   app.get("/status", async (c) => {
-    const initialized = await isSiteInitialized(c.get("db"), c.env.DB);
+    let initialized = await isSiteInitialized(c.get("db"), c.env.DB);
+    if (!initialized && isDemoMode(c.env)) {
+      const seeded = await ensureDemoSeeded(c.env.DB, c.env);
+      if (seeded) {
+        initializedCache.set(c.env.DB, true);
+        initialized = true;
+      } else {
+        initialized = await isSiteInitialized(c.get("db"), c.env.DB);
+      }
+    }
+    const demo = getDemoInfo(c.env);
     const body: SetupStatusResponse = {
       initialized,
       embeddedAdminEnabled: c.env.RIN_DISABLE_EMBEDDED_ADMIN !== "true",
+      ...(demo ? { demo } : {}),
     };
     return c.json(body);
   });

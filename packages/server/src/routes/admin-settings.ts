@@ -20,6 +20,7 @@ import {
 import { renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
 import { resolveThemeSettings } from "@openrin/theme-sdk";
 import { resolveR2Bucket, resolveWorkersAi } from "../cf-bindings.ts";
+import { assertSafeDemoSettingsPatch } from "../demo/guard.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
 import { requirePermission } from "../middleware/auth.ts";
@@ -215,6 +216,7 @@ export function createAdminSettingsRoutes(
       const rawDb = c.get("rawDb");
       const timing = c.get("timing");
       const input = c.req.valid<InferOutput<typeof UpdateSiteSettingsSchema>>("json");
+      assertSafeDemoSettingsPatch(c.env, input);
 
       const updates: SiteSettingBatchEntry[] = [];
       const preserveSecretUpdates: Array<{

@@ -169,6 +169,14 @@ const PLACEHOLDER_D1_ID = "00000000-0000-0000-0000-000000000000";
 interface ParsedRootWranglerConfig {
   name?: string;
   workers_dev?: boolean;
+  vars?: Record<string, string>;
+  triggers?: {
+    crons?: string[];
+  };
+  routes?: Array<{
+    pattern: string;
+    custom_domain?: boolean;
+  }>;
   d1_databases?: Array<{
     binding?: string;
     database_name?: string;
@@ -237,6 +245,35 @@ async function main() {
     };
   }
 
+  if (process.env.RIN_DEMO_MODE === "true") {
+    distConfig.vars = {
+      ...(distConfig.vars ?? {}),
+      RIN_DEMO_MODE: "true",
+      ...(process.env.RIN_DEMO_RESET_INTERVAL?.trim()
+        ? { RIN_DEMO_RESET_INTERVAL: process.env.RIN_DEMO_RESET_INTERVAL.trim() }
+        : {}),
+    };
+  }
+
+  const crons = (process.env.WORKER_CRONS ?? "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+  if (crons.length > 0) {
+    distConfig.triggers = {
+      ...(distConfig.triggers ?? {}),
+      crons,
+    };
+  }
+
+  const customDomains = (process.env.WORKER_CUSTOM_DOMAINS ?? "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+  if (customDomains.length > 0) {
+    distConfig.routes = customDomains.map((pattern) => ({ pattern, custom_domain: true }));
+  }
+
   if (remoteBindings.length > 0) {
     const { config: mergedConfig, preserved } = mergeRemoteBindingsIntoWranglerConfig(
       distConfig,
@@ -285,7 +322,9 @@ async function main() {
     { CI: "true" },
   );
 
-  const deployedUrl = extractDeployedUrl(deployOutput, workerName);
+  const deployedUrl =
+    (customDomains[0] ? `https://${customDomains[0]}` : null) ??
+    extractDeployedUrl(deployOutput, workerName);
   if (deployedUrl) {
     console.log(`\nDeployed URL: ${deployedUrl}`);
     if (process.env.GITHUB_OUTPUT) {

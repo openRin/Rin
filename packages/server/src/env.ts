@@ -29,6 +29,10 @@ export interface RinEnv {
   JWT_SECRET?: string;
   RIN_DISABLE_EMBEDDED_ADMIN?: string;
   RIN_DISABLE_EDGE_CACHE?: string;
+  RIN_DEMO_MODE?: string;
+  RIN_DEMO_USERNAME?: string;
+  RIN_DEMO_PASSWORD?: string;
+  RIN_DEMO_RESET_INTERVAL?: string;
 }
 
 export interface ServerVariables {

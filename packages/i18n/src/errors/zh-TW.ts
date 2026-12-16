@@ -145,4 +145,7 @@ export const ZH_TW_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "plugins.deployFailed": "觸發 GitHub Actions 部署失敗",
   "plugins.dispatchBranchError":
     "分支「{{branch}}」未找到工作流程「{{workflow}}」或未啟用 workflow_dispatch，請在「修改目標」中切換正確分支",
+
+  "demo.actionDisabled": "演示模式下已停用此操作",
+  "demo.sensitiveSettingsDisabled": "演示模式下不支援修改外部整合與金鑰設定",
 };

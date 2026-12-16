@@ -3,6 +3,7 @@ import { dispatchWebhook, readSetting, resolveModuleStates, SETTING_KEYS } from 
 import { generateAiSummaryForEntry } from "./ai-summary.ts";
 import { translateEntryToLocale } from "./ai-translate-entry.ts";
 import { resolveKvNamespace, resolveTaskQueue } from "./cf-bindings.ts";
+import { isDemoMode, resetDemoDatabase } from "./demo/seed.ts";
 import type { RinEnv } from "./env.ts";
 import { checkAllFriendsHealth } from "./friends-health.ts";
 import { compressAssetWithImagesBinding } from "./media-compress.ts";
@@ -119,6 +120,11 @@ export async function handleScheduled(
   _ctx: ExecutionContext,
 ): Promise<void> {
   const db = env.DB;
+  if (isDemoMode(env)) {
+    await resetDemoDatabase(db, env);
+    await syncKvEpoch(env, db);
+    return;
+  }
   const nowIso = new Date().toISOString();
 
   let modules = resolveModuleStates();

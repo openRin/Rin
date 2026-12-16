@@ -17,7 +17,12 @@ import type {
   TagsPageViewModel,
   ThemeSiteViewModel,
 } from "@openrin/theme-sdk";
-import { captureCacheVersion, getFreshWarmSite, setWarmSite } from "./isolate-cache.ts";
+import {
+  captureCacheVersion,
+  getFreshWarmSite,
+  invalidateIsolateCaches,
+  setWarmSite,
+} from "./isolate-cache.ts";
 import {
   buildRenderContextFromSite,
   extractCandidatePath,
@@ -181,6 +186,13 @@ export async function loadRoute(url: URL, workerEnv: WorkerRenderEnv, d1Bookmark
       : workerEnv.DB;
   const candidatePath = extractCandidatePath(url.pathname);
   let raw = await fetchRawRouteData(db, candidatePath, url, warmSite);
+  if (workerEnv.RIN_DEMO_MODE === "true" && !raw.site.initialized) {
+    const { ensureDemoSeeded } = await import("@openrin/server/demo");
+    if (await ensureDemoSeeded(workerEnv.DB, workerEnv)) {
+      invalidateIsolateCaches();
+      raw = await fetchRawRouteData(db, candidatePath, url);
+    }
+  }
   if (!warmSite) setWarmSite(raw.site, cacheVer);
 
   const ctx = await buildRenderContextFromSite(url.pathname, raw.site, workerEnv);

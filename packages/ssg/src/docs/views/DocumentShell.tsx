@@ -3,6 +3,7 @@ import { Icon, InlineScript, Row, type SsrNode, Text } from "@openrin/theme-sdk"
 import { Search, X } from "lucide";
 import type { CompiledStyleAsset } from "../../types.ts";
 import { THEME_INIT_SCRIPT } from "../client.ts";
+import { Kbd } from "./Kbd.tsx";
 
 export interface DocumentShellProps {
   title: string;
@@ -76,12 +77,26 @@ export function DocumentShell(props: DocumentShellProps) {
               <div class="rin-search-results" data-rin-search-results="true" />
             </div>
             <Row justify="between" align="center" class="rin-search-foot">
-              <Text size="xs" tone="muted">
-                ↑ ↓ {props.isZh ? "选择" : "Navigate"} · ↵ {props.isZh ? "跳转" : "Open"}
-              </Text>
-              <Text size="xs" tone="muted">
-                {escHint}
-              </Text>
+              <Row gap={2} align="center">
+                <Row gap={1} align="center">
+                  <Kbd keys={["↑", "↓"]} />
+                  <Text size="xs" tone="muted">
+                    {props.isZh ? "选择" : "Navigate"}
+                  </Text>
+                </Row>
+                <Row gap={1} align="center">
+                  <Kbd keys={["↵"]} />
+                  <Text size="xs" tone="muted">
+                    {props.isZh ? "跳转" : "Open"}
+                  </Text>
+                </Row>
+              </Row>
+              <Row gap={1} align="center">
+                <Kbd keys={["Esc"]} />
+                <Text size="xs" tone="muted">
+                  {escHint}
+                </Text>
+              </Row>
             </Row>
           </div>
         </div>
