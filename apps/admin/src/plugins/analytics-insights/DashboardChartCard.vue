@@ -43,13 +43,14 @@ const legendLayout = computed<"inline" | "panel">(() =>
 
 const canUseLog = computed(() => supportsLogScale(props.chart, hidden.value));
 
-const { theme } = useCanvasChart(canvasRef, (currentTheme) =>
-  buildChartOption(props.chart, hidden.value, currentTheme, {
+const { theme } = useCanvasChart(canvasRef, (currentTheme) => {
+  if (!props.hasData) return null;
+  return buildChartOption(props.chart, hidden.value, currentTheme, {
     locale: locale.value,
     scale: canUseLog.value ? scale.value : "linear",
     highlightedId: highlightedId.value,
-  }),
-);
+  });
+});
 </script>
 
 <template>

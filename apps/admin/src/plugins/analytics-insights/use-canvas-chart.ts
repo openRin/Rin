@@ -2,7 +2,7 @@ import { BarChart } from "echarts/charts";
 import { GridComponent, TooltipComponent } from "echarts/components";
 import { type EChartsType, init as initChart, use as registerChartModules } from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
-import { onBeforeUnmount, onMounted, type Ref, ref, watchEffect } from "vue";
+import { onBeforeUnmount, onMounted, type Ref, ref, shallowRef, watchEffect } from "vue";
 import type { ChartTheme, DashboardChartOption } from "./chart-option.ts";
 
 registerChartModules([BarChart, GridComponent, TooltipComponent, CanvasRenderer]);
@@ -19,10 +19,10 @@ function detectTheme(): ChartTheme {
 
 export function useCanvasChart(
   container: Ref<HTMLElement | null>,
-  getOption: (theme: ChartTheme) => DashboardChartOption,
+  getOption: (theme: ChartTheme) => DashboardChartOption | null,
 ) {
   const theme = ref<ChartTheme>(detectTheme());
-  let chart: EChartsType | null = null;
+  const chart = shallowRef<EChartsType | null>(null);
   let observer: ResizeObserver | null = null;
   let classObserver: MutationObserver | null = null;
   let media: MediaQueryList | null = null;
@@ -43,17 +43,23 @@ export function useCanvasChart(
     });
 
     if (!container.value) return;
-    chart = initChart(container.value);
+    chart.value = initChart(container.value);
     observer = new ResizeObserver(() => {
       cancelAnimationFrame(resizeFrame);
-      resizeFrame = requestAnimationFrame(() => chart?.resize());
+      resizeFrame = requestAnimationFrame(() => chart.value?.resize());
     });
     observer.observe(container.value);
   });
 
   watchEffect(() => {
-    if (!chart) return;
-    chart.setOption(getOption(theme.value), { notMerge: true, lazyUpdate: true });
+    const instance = chart.value;
+    if (!instance) return;
+    const option = getOption(theme.value);
+    if (option === null) {
+      instance.clear();
+    } else {
+      instance.setOption(option, { notMerge: true });
+    }
   });
 
   onBeforeUnmount(() => {
@@ -61,8 +67,8 @@ export function useCanvasChart(
     media?.removeEventListener("change", updateTheme);
     classObserver?.disconnect();
     observer?.disconnect();
-    chart?.dispose();
-    chart = null;
+    chart.value?.dispose();
+    chart.value = null;
   });
 
   return { theme };
