@@ -2,6 +2,48 @@ import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, relative, resolve } from "node:path";
 
+export {
+  ensureMirrorBootstrapIndex,
+  ensureR2Bucket,
+  ensureR2CustomDomain,
+  type MirrorProvisionResult,
+  type ResolvedZone,
+  resolveZoneForDomain,
+} from "./cf-r2-mirror-api.ts";
+
+export interface MirrorConfigResolution {
+  mirrorDomains: string[];
+  siteBucketName: string | null;
+}
+
+function normalizeMirrorDomain(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^https?:\/\//i, "")
+    .replace(/\/.*$/, "")
+    .toLowerCase();
+}
+
+export function resolveMirrorConfig(
+  env: Record<string, string | undefined>,
+  workerName: string,
+  remoteBindings: ReadonlyArray<{ type: string; name: string; bucket_name?: string }> = [],
+): MirrorConfigResolution {
+  const rawDomains = env.SITE_DOMAIN?.trim() || env.WORKER_MIRROR_DOMAINS?.trim() || "";
+  const mirrorDomains = rawDomains.split(",").map(normalizeMirrorDomain).filter(Boolean);
+
+  const remoteMirrorBinding = remoteBindings.find(
+    (b) => b.type === "r2_bucket" && MIRROR_R2_BINDINGS.has(b.name) && b.bucket_name,
+  );
+  const explicitBucket = env.SITE_BUCKET_NAME?.trim();
+  const siteBucketName =
+    explicitBucket ||
+    remoteMirrorBinding?.bucket_name?.trim() ||
+    (mirrorDomains.length > 0 ? `${workerName}-site` : null);
+
+  return { mirrorDomains, siteBucketName };
+}
+
 export interface MirrorAssetFile {
   key: string;
   absPath: string;
@@ -281,18 +323,21 @@ export async function uploadMirrorAssets(params: {
 
 if (import.meta.main) {
   const root = process.cwd();
-  const bucketName = process.env.SITE_BUCKET_NAME?.trim();
-  if (!bucketName) {
+  const { siteBucketName } = resolveMirrorConfig(
+    process.env,
+    process.env.WORKER_NAME?.trim() || "rin-next",
+  );
+  if (!siteBucketName) {
     throw new Error(
-      "SITE_BUCKET_NAME is required to upload static assets to the R2 mirror bucket.",
+      "SITE_BUCKET_NAME or SITE_DOMAIN is required to upload static assets to the R2 mirror bucket.",
     );
   }
   const uploaded = await uploadMirrorAssets({
     clientDistDir: resolve(root, "apps/web/dist/client"),
-    bucketName,
+    bucketName: siteBucketName,
     accountId: process.env.CLOUDFLARE_ACCOUNT_ID?.trim(),
     apiToken: process.env.CLOUDFLARE_API_TOKEN?.trim(),
     root,
   });
-  console.log(`Uploaded ${uploaded} static asset(s) to R2 mirror bucket "${bucketName}".`);
+  console.log(`Uploaded ${uploaded} static asset(s) to R2 mirror bucket "${siteBucketName}".`);
 }

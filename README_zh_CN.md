@@ -24,9 +24,9 @@ bun run dev
 
 仅需 **Cloudflare Workers** + **D1**，无需预先配置任何环境变量：
 
-- **Workers 连接 GitHub（推荐 · 零 Secret）**：Fork 后在 Cloudflare Dashboard 导入 `next` 分支（Build `bun run build`，Deploy `npx wrangler deploy`），绑定 D1 `DB` 后访问 `/admin/setup` 即可自动建表初始化。
-- **Fork + GitHub Actions（进阶）**：配置 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID`，支持全自动建库/迁移与后台 GitHub App 插件安装。
-- **开发者本地 CLI**：`bun install && bun run deploy`。
+- **Fork + GitHub Actions（推荐 · 仅填 1 个 `SITE_DOMAIN` 自动开启 R2 镜像）**：配置 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID` 与 **`SITE_DOMAIN`**（如 `blog.example.com`），自动创建隔离的 `SITE_BUCKET` 镜像桶并将 Worker 仅挂 `/api/*`（**读流量 0 Worker 请求**），同时支持后台 GitHub App 插件安装。
+- **Workers 连接 GitHub（零 Secret 快速体验）**：Fork 后在 Cloudflare Dashboard 导入 `next` 分支（`bun run build` + `npx wrangler deploy`），绑定 D1 `DB` 后访问 `/admin/setup` 初始化；也可在控制台绑定 `SITE_BUCKET` 开启 R2 镜像。
+- **开发者本地 CLI**：`bun install && SITE_DOMAIN=blog.example.com bun run deploy`（不填 `SITE_DOMAIN` 则使用 `*.workers.dev` Asset-First 模式）。
 
 查看 [快速开始](./docs/zh_CN/guide/quick-start.md) 与 [部署指南](./docs/zh_CN/guide/deploy.md) 了解完整部署步骤、免重建动态 Cloudflare 绑定、S3 存储、Turnstile 验证与从主分支（`main`）迁移指南。
 

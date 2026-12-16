@@ -4,39 +4,39 @@ Rin runs as a **Unified Cloudflare Worker + D1 Free Tier** with zero required en
 
 ---
 
-## 1. Connect GitHub via Cloudflare Workers (Recommended · Zero Secrets)
+## 1. Fork + GitHub Actions (Recommended · 1-Param `SITE_DOMAIN` R2 Mirror)
 
-Deploy directly from the Cloudflare Dashboard with no GitHub Secrets or custom API tokens required:
+This is the recommended production setup: set **just one variable (`SITE_DOMAIN`)**, and the deploy script automatically creates an isolated `<worker>-site` R2 mirror bucket, attaches the R2 Custom Domain, mounts the Worker only on `/api/*` (**0 Worker requests on reads**), uploads static assets, and configures the Free-Plan Transform & Cache Rules—while also enabling the Admin **GitHub App Plugin Manager**:
 
 1. **Fork the repository**: Open [openRin/Rin](https://github.com/openRin/Rin), click **Fork**, and uncheck **"Copy the `main` branch only"** so the `next` branch is included.
-2. **Import repository**: In **Cloudflare Dashboard → Workers & Pages → Create → Import a repository**, select your fork and set **Production branch** to `next`.
-3. **Build settings**:
-   - **Build command**: `bun run build`
-   - **Deploy command**: keep the default `npx wrangler deploy` (or set to `bun run deploy` if your Workers Builds token has `D1:Edit` permission)
-   - *(Optional)* Add `RIN_PLUGINS` (for example `openRin/theme-shiue`) in build/environment variables to bundle community themes or plugins.
-4. **Bind a D1 database**: Open **Worker → Settings → Bindings → Add → D1 database**, set **Variable name** to `DB`, and create or select a D1 database.
-5. **Initialize your site**: Visit `https://<your-worker>.workers.dev/admin/setup` (visiting `/` on an empty database also redirects automatically to `/admin/setup`). Rin automatically creates the schema and records D1 migrations when you submit setup.
-
-> When future updates introduce new database migrations, **Admin → Settings** displays a one-click **Apply Database Migrations** banner to upgrade your D1 schema safely.
+2. Add repository secrets in **Settings → Secrets and variables → Actions → Secrets**:
+   - `CLOUDFLARE_API_TOKEN` (recommended scopes: `Workers Scripts: Edit`, `D1: Edit`, `Workers R2 Storage: Edit`, `Zone / Transform Rules + Cache Rules: Edit`, `Account Settings: Read`)
+   - `CLOUDFLARE_ACCOUNT_ID`
+3. Set just **1 variable** in **Actions → Variables** to enable the R2 Write-Through Mirror:
+   - `SITE_DOMAIN`: your primary domain (e.g. `blog.example.com`; omit it to fall back to `*.workers.dev` Asset-First mode)
+   - *(All other settings are auto-derived and optional)*: `WORKER_NAME` (default `rin-next`), `DB_NAME` (default `rin-next`), `SITE_BUCKET_NAME` (default `<WORKER_NAME>-site`), `WORKER_CRONS`, `RIN_PLUGINS`.
+4. Run **Deploy to Cloudflare Workers** manually via `workflow_dispatch` on `next`, or push to `next`.
+5. Open `https://<SITE_DOMAIN>/admin/setup` to initialize your administrator account and site settings (visiting `https://<SITE_DOMAIN>/` also redirects to `/admin/setup` automatically).
 
 ---
 
-## 2. Fork + GitHub Actions (Advanced · Admin Plugin Manager)
+## 2. Connect GitHub via Cloudflare Workers (Zero Secrets · Optional Dashboard R2 Mirror)
 
-Choose this path if you want to install community themes/plugins from **Admin → Modules** via the **GitHub App Plugin Manager** and trigger automated rebuilds:
+Deploy directly from the Cloudflare Dashboard with no GitHub Secrets required:
 
 1. **Fork the repository** (uncheck **"Copy the `main` branch only"** to include `next`).
-2. Add repository secrets in **Settings → Secrets and variables → Actions → Secrets**:
-   - `CLOUDFLARE_API_TOKEN` (`Workers Scripts: Edit`, `D1: Edit`, `Account Settings: Read`)
-   - `CLOUDFLARE_ACCOUNT_ID`
-3. *(Optional)* Customize **Actions → Variables**:
-   - `WORKER_NAME` (defaults to `rin-next`)
-   - `DB_NAME` (defaults to `rin-next`)
-   - `WORKER_CUSTOM_DOMAINS` (comma-separated custom domains, e.g. `blog.example.com`)
-   - `WORKER_CRONS` (comma-separated cron expressions, e.g. `0 * * * *`)
-   - `RIN_PLUGINS` (manual plugin list, or let the Admin GitHub App manage it automatically)
-4. Run **Deploy to Cloudflare Workers** manually via `workflow_dispatch` on `next`, or push to `next`.
-5. Open `https://<your-worker>.workers.dev/admin/setup` to initialize your administrator account and site settings.
+2. **Import repository**: In **Cloudflare Dashboard → Workers & Pages → Create → Import a repository**, select your fork and set **Production branch** to `next`.
+3. **Build settings**:
+   - **Build command**: `bun run build`
+   - **Deploy command**: keep `npx wrangler deploy` (or set to `bun run deploy`)
+   - *(Optional)* Add `RIN_PLUGINS` (for example `openRin/theme-shiue`) in build/environment variables to bundle community themes or plugins.
+4. **Bind a D1 database**: Open **Worker → Settings → Bindings → Add → D1 database**, set **Variable name** to `DB`, and create or select a D1 database.
+5. **Enable the recommended R2 Write-Through Mirror (Optional, Strongly Recommended)**:
+   - Open **Worker → Settings → Bindings → Add → R2 bucket**, bind a dedicated cache bucket as `SITE_BUCKET` (**must be separate from `MEDIA_BUCKET`**), and set `SITE_DOMAIN=blog.example.com` in environment variables;
+   - Attach a Custom Domain (`blog.example.com`) to `SITE_BUCKET` and mount the Worker Route **only** on `blog.example.com/api/*` (or use `bun run deploy` as Deploy command with a token that has R2 + Zone Rule permissions to automate this).
+6. **Initialize your site**: Visit `https://<your-site>/admin/setup` to create the schema and admin account; if `SITE_BUCKET` is bound, run `POST /api/v1/admin/mirror/sync` once after setup to populate the initial mirror.
+
+> When future updates introduce new database migrations, **Admin → Settings** displays a one-click **Apply Database Migrations** banner to upgrade your D1 schema safely.
 
 ---
 
@@ -44,10 +44,11 @@ Choose this path if you want to install community themes/plugins from **Admin �
 
 ```bash
 bun install
-WORKER_NAME=my-blog DB_NAME=my-blog-db bun run deploy
+# Recommended: pass just SITE_DOMAIN to auto-provision the 0-Worker R2 Write-Through Mirror
+SITE_DOMAIN=blog.example.com bun run deploy
 ```
 
-`bun run deploy` (`scripts/deploy-cf.ts`) automatically ensures the D1 database exists, enables read replication if available, preserves any existing Dashboard-added bindings, applies D1 migrations, syncs `RIN_PLUGINS`, builds Admin + Web, and deploys via Wrangler.
+`bun run deploy` (`scripts/deploy-cf.ts`) automatically ensures the D1 database and `SITE_BUCKET` (`<WORKER_NAME>-site`) exist, verifies `SITE_BUCKET` is isolated from `MEDIA_BUCKET`, attaches the R2 Custom Domain, configures Free-Plan Transform/Cache Rules, mounts the Worker on `/api/*` only, uploads static assets, and preserves Dashboard bindings.
 
 ---
 
@@ -87,26 +88,16 @@ Rin automatically detects additional bindings added in **Cloudflare Dashboard �
 | **Analytics Engine** | `ANALYTICS_ENGINE` | Optional custom analytics dataset sink |
 | **R2 Static Mirror** | `SITE_BUCKET` | Optional write-through static HTML/RSS mirror cache bucket (**must be strictly isolated from `MEDIA_BUCKET`** with separate buckets and separate origins, e.g. `blog.example.com` -> `SITE_BUCKET`, `media.example.com` -> `MEDIA_BUCKET`) |
 
-### Optional: 0-Worker Read Mode (Dual-R2 Write-Through Mirror)
+### Recommended Architecture: Dual-R2 Write-Through Mirror (0-Worker Reads · Isolated Buckets)
 
-For ultra-high-traffic sites on the Cloudflare Free Tier, you can serve all public HTML, feeds, sitemap, and static assets directly from **Cloudflare CDN + R2** (**0 Worker requests on reads**) while keeping ~20ms live updates on publish/edit/delete:
+All public HTML, feeds, sitemap, and static assets are served straight from **Cloudflare CDN + R2** (**0 Worker requests on reads**) with ~20ms write-through updates on publish/edit/delete:
 
 1. **Strict 2-Bucket / 2-Origin Isolation** (prevents same-origin XSS):
-   - **`SITE_BUCKET`** (e.g. `rin-next-site`) → bound to your primary site domain (`blog.example.com`) via R2 Custom Domain.
+   - **`SITE_BUCKET`** (auto-named `<WORKER_NAME>-site`) → bound to your primary site domain (`blog.example.com`) via R2 Custom Domain.
    - **`MEDIA_BUCKET`** (e.g. `rin-next-media`) → bound to a separate media domain (`media.example.com`, set as **Public Access Host** / `s3AccessHost` in **Admin → Settings**) or served via `/blob/*`.
    - **Worker Route** → mounted **only** on `blog.example.com/api/*`.
-2. **Deploy with mirror variables**:
-
-```bash
-WORKER_MIRROR_DOMAINS=blog.example.com \
-SITE_BUCKET_NAME=rin-next-site \
-CLOUDFLARE_ZONE_ID=<your-zone-id> \
-CLOUDFLARE_API_TOKEN=<your-api-token> \
-bun run deploy
-```
-
-`deploy-cf.ts` automatically mounts the Worker only on `/api/*`, binds `SITE_BUCKET` (verifying it never shares a bucket name with `MEDIA_BUCKET`), uploads `apps/web/dist/client` static assets (or run `SITE_BUCKET_NAME=rin-next-site bun run mirror:sync-assets` anytime), and idempotently configures the 3 Free-Plan URL Rewrite Transform Rules + 1 Cache Rule on your zone.
-3. **Initial full sync**: After setup, trigger `POST /api/v1/admin/mirror/sync` once (as `admin`) to populate existing pages, feeds, and sitemap in `SITE_BUCKET`. Subsequent publishes, edits, deletions, and comment moderations sync automatically.
+2. **Minimal configuration**: With `bun run deploy` or GitHub Actions, **only `SITE_DOMAIN=blog.example.com` is needed** (`SITE_BUCKET_NAME`, `CLOUDFLARE_ZONE_ID`, and `CLOUDFLARE_ZONE_NAME` are auto-resolved; run `SITE_DOMAIN=blog.example.com bun run mirror:sync-assets` anytime to re-upload static assets).
+3. **Initial full sync**: After finishing `/admin/setup`, trigger `POST /api/v1/admin/mirror/sync` once (as `admin`) to populate existing pages, feeds, and sitemap in `SITE_BUCKET`. Subsequent publishes, edits, deletions, and comment moderations sync automatically.
 
 - **Cron Triggers (`triggers.crons`)**: Edit [`wrangler.jsonc`](../../../wrangler.jsonc) if you want scheduled friend link health checks; otherwise trigger checks manually in **Admin → Friends**.
 - **Cloudflare Turnstile**: Enable under **Admin → Settings → Moderation & Anti-Spam**, enter your Turnstile **Site Key** and **Secret Key**, and public comments + friend link applications are protected automatically.

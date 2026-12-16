@@ -62,6 +62,11 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WORKER_NAME: ${{ vars.WORKER_NAME || 'rin-next' }}
           DB_NAME: ${{ vars.DB_NAME || 'rin-next' }}
+          SITE_DOMAIN: ${{ vars.SITE_DOMAIN }}
+          SITE_BUCKET_NAME: ${{ vars.SITE_BUCKET_NAME }}
+          WORKER_MIRROR_DOMAINS: ${{ vars.WORKER_MIRROR_DOMAINS }}
+          CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
+          CLOUDFLARE_ZONE_NAME: ${{ vars.CLOUDFLARE_ZONE_NAME }}
           WORKER_CUSTOM_DOMAINS: ${{ vars.WORKER_CUSTOM_DOMAINS }}
           WORKER_CRONS: ${{ vars.WORKER_CRONS }}
           RIN_PLUGINS: ${{ vars.RIN_PLUGINS }}
@@ -79,14 +84,20 @@ jobs:
           echo "Health response: ${HEALTH}"
           echo "${HEALTH}" | grep -q '"ok":true'
 
-          for path in "/api/v1/site" "/api/v1/setup/status" "/" "/robots.txt" "/sitemap.xml" "/rss.xml"; do
-            STATUS=$(curl --retry 3 --retry-delay 2 -s -o /dev/null -w "%{http_code}" "${SITE_URL}${path}")
-            echo "${path} -> HTTP ${STATUS}"
-            if [ "${STATUS}" -ne 200 ]; then
-              echo "Smoke check failed for ${path}"
-              exit 1
-            fi
-          done
+          SETUP=$(curl --retry 5 --retry-delay 2 --retry-all-errors -sf "${SITE_URL}/api/v1/setup/status")
+          echo "Setup status: ${SETUP}"
+          if echo "${SETUP}" | grep -q '"initialized":true'; then
+            for path in "/api/v1/site" "/" "/robots.txt" "/sitemap.xml" "/rss.xml"; do
+              STATUS=$(curl --retry 3 --retry-delay 2 -s -o /dev/null -w "%{http_code}" "${SITE_URL}${path}")
+              echo "${path} -> HTTP ${STATUS}"
+              if [ "${STATUS}" -ne 200 ]; then
+                echo "Smoke check failed for ${path}"
+                exit 1
+              fi
+            done
+          else
+            echo "Site not initialized yet; skipping public SSR/feed smoke checks."
+          fi
 
           ADMIN_STATUS=$(curl --retry 3 --retry-delay 2 -s -o /dev/null -w "%{http_code}" "${SITE_URL}/admin/")
           echo "/admin/ -> HTTP ${ADMIN_STATUS}"

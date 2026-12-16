@@ -8,7 +8,12 @@ import {
   buildMirrorZoneCacheRule,
   buildMirrorZoneTransformRules,
   collectMirrorAssetFiles,
+  ensureMirrorBootstrapIndex,
   ensureMirrorZoneRules,
+  ensureR2Bucket,
+  ensureR2CustomDomain,
+  resolveMirrorConfig,
+  resolveZoneForDomain,
 } from "../sync-r2-mirror.ts";
 
 describe("sync-r2-mirror helpers", () => {
@@ -116,5 +121,130 @@ describe("sync-r2-mirror helpers", () => {
     expect(() =>
       assertDistinctMirrorBucket([{ binding: "MEDIA_BUCKET", bucket_name: "rin-media" }]),
     ).not.toThrow();
+  });
+
+  test("resolveMirrorConfig derives bucket from 1-param SITE_DOMAIN and normalizes URLs", () => {
+    expect(resolveMirrorConfig({ SITE_DOMAIN: "https://Blog.Example.com/" }, "rin-next")).toEqual({
+      mirrorDomains: ["blog.example.com"],
+      siteBucketName: "rin-next-site",
+    });
+
+    expect(
+      resolveMirrorConfig({ SITE_DOMAIN: "blog.example.com" }, "rin-next", [
+        { type: "r2_bucket", name: "SITE_BUCKET", bucket_name: "custom-existing-site" },
+      ]),
+    ).toEqual({
+      mirrorDomains: ["blog.example.com"],
+      siteBucketName: "custom-existing-site",
+    });
+
+    expect(
+      resolveMirrorConfig({ WORKER_MIRROR_DOMAINS: "a.example.com, b.example.com" }, "myblog"),
+    ).toEqual({
+      mirrorDomains: ["a.example.com", "b.example.com"],
+      siteBucketName: "myblog-site",
+    });
+
+    expect(resolveMirrorConfig({}, "rin-next")).toEqual({
+      mirrorDomains: [],
+      siteBucketName: null,
+    });
+  });
+
+  test("CF R2 provisioning helpers resolve zones, create buckets, attach custom domains, and seed bootstrap index", async () => {
+    // 1. resolveZoneForDomain walks subdomain -> apex
+    const zoneFetch = (async (url: string) => {
+      if (url.includes("name=blog.example.com")) {
+        return new Response(JSON.stringify({ success: true, result: [] }), { status: 200 });
+      }
+      if (url.includes("name=example.com")) {
+        return new Response(
+          JSON.stringify({ success: true, result: [{ id: "z-123", name: "example.com" }] }),
+          { status: 200 },
+        );
+      }
+      return new Response("", { status: 404 });
+    }) as unknown as typeof fetch;
+    expect(
+      await resolveZoneForDomain({
+        domain: "blog.example.com",
+        apiToken: "tok",
+        fetchImpl: zoneFetch,
+      }),
+    ).toEqual({ zoneId: "z-123", zoneName: "example.com" });
+
+    // 2. ensureR2Bucket handles 201, 409, and 403 gracefully
+    expect(
+      await ensureR2Bucket({
+        accountId: "acc",
+        apiToken: "tok",
+        bucketName: "b1",
+        fetchImpl: (async () => new Response("{}", { status: 201 })) as unknown as typeof fetch,
+      }),
+    ).toEqual({ ok: true, created: true });
+    expect(
+      await ensureR2Bucket({
+        accountId: "acc",
+        apiToken: "tok",
+        bucketName: "b1",
+        fetchImpl: (async () => new Response("{}", { status: 409 })) as unknown as typeof fetch,
+      }),
+    ).toEqual({ ok: true, created: false });
+    expect(
+      await ensureR2Bucket({
+        accountId: "acc",
+        apiToken: "tok",
+        bucketName: "b1",
+        fetchImpl: (async () => new Response("{}", { status: 403 })) as unknown as typeof fetch,
+      }),
+    ).toEqual({ ok: false, skippedReason: "HTTP 403 (insufficient R2 permission)" });
+
+    // 3. ensureR2CustomDomain handles 200, 409, and 403
+    expect(
+      await ensureR2CustomDomain({
+        accountId: "acc",
+        apiToken: "tok",
+        bucketName: "b1",
+        domain: "blog.example.com",
+        zoneId: "z-123",
+        fetchImpl: (async () => new Response("{}", { status: 200 })) as unknown as typeof fetch,
+      }),
+    ).toEqual({ ok: true, created: true });
+    expect(
+      await ensureR2CustomDomain({
+        accountId: "acc",
+        apiToken: "tok",
+        bucketName: "b1",
+        domain: "blog.example.com",
+        zoneId: "z-123",
+        fetchImpl: (async () => new Response("{}", { status: 409 })) as unknown as typeof fetch,
+      }),
+    ).toEqual({ ok: true, created: false });
+
+    // 4. ensureMirrorBootstrapIndex writes redirect on 404 and skips on 200
+    let putCalled = false;
+    const bootstrap404Fetch = (async (_url: string, init?: RequestInit) => {
+      if (init?.method === "HEAD") return new Response(null, { status: 404 });
+      putCalled = true;
+      return new Response("{}", { status: 200 });
+    }) as unknown as typeof fetch;
+    expect(
+      await ensureMirrorBootstrapIndex({
+        accountId: "acc",
+        apiToken: "tok",
+        bucketName: "b1",
+        fetchImpl: bootstrap404Fetch,
+      }),
+    ).toBe(true);
+    expect(putCalled).toBe(true);
+
+    expect(
+      await ensureMirrorBootstrapIndex({
+        accountId: "acc",
+        apiToken: "tok",
+        bucketName: "b1",
+        fetchImpl: (async () => new Response(null, { status: 200 })) as unknown as typeof fetch,
+      }),
+    ).toBe(false);
   });
 });
