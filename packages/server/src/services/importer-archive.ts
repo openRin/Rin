@@ -1,21 +1,13 @@
 import {
   type EntryStatus,
   type EntryType,
+  type I18nSettings,
   type ImportResultDTO,
   SUPPORTED_LOCALES,
   type SupportedLocale,
 } from "@openrin/contracts";
-import { bumpCacheEpoch, fetchSiteContextFast, readSetting, SETTING_KEYS } from "@openrin/core";
-import {
-  findMany,
-  findOne,
-  insertRow,
-  queryAll,
-  type RinDatabase,
-  sql,
-  type TableRow,
-  updateRow,
-} from "@openrin/db";
+import { DEFAULT_I18N_SETTINGS, prepareCacheEpochBumpStatement, SETTING_KEYS } from "@openrin/core";
+import { prepInsert, prepUpdate, type RinDatabase, type TableRow } from "@openrin/db";
 import { renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
 import {
   buildRinArchiveZip,
@@ -28,11 +20,15 @@ import {
 } from "../archive.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";
-import { syncEntryFts } from "../fts.ts";
+import { prepareSyncEntryFtsStatements } from "../fts.ts";
 import { slugify, toIsoDate } from "../routes/importer-parsers.ts";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "../settings-store.ts";
 import { resolveR2Bucket, signAndFetchS3 } from "../storage.ts";
-import { syncTagsForEntry } from "./entry-writer.ts";
+import { safeJsonParse } from "../utils.ts";
+import { prepareSyncTagsStatements } from "./entry-writer.ts";
+
+const BATCH_CHUNK_SIZE = 50;
+const UPLOAD_CONCURRENCY = 6;
 
 export function parseBoolField(val: unknown, fallback = true): boolean {
   if (val === "false" || val === "0") return false;
@@ -111,12 +107,6 @@ export async function importRinArchive(params: {
     includeComments,
   } = params;
 
-  const site = await fetchSiteContextFast(db);
-  const locale: SupportedLocale =
-    params.rawLocale && SUPPORTED_LOCALES.includes(params.rawLocale as SupportedLocale)
-      ? (params.rawLocale as SupportedLocale)
-      : site.i18n.defaultLocale;
-
   let archive: RinArchiveData;
   try {
     archive = parseRinArchiveZip(new Uint8Array(await file.arrayBuffer()));
@@ -137,7 +127,10 @@ export async function importRinArchive(params: {
     errors: [],
   };
 
-  const urlRewriteMap = new Map<string, string>();
+  const explicitLocale =
+    params.rawLocale && SUPPORTED_LOCALES.includes(params.rawLocale as SupportedLocale)
+      ? (params.rawLocale as SupportedLocale)
+      : null;
   const neededImageUrls = collectArchiveNeededImages(archive, {
     includeEntries,
     includeMoments,
@@ -146,16 +139,80 @@ export async function importRinArchive(params: {
   const imagesToProcess = archive.images.filter((img) => neededImageUrls.has(img.originalUrl));
   const r2 = resolveR2Bucket(env);
 
-  if (imagesToProcess.length > 0) {
-    const existingMediaRows = await queryAll<{ url: string }>(
-      db,
-      sql`SELECT url FROM media_assets WHERE url IN ${sql.in(imagesToProcess.map((i) => i.originalUrl))}`,
-    );
-    const existingMediaUrls = new Set(existingMediaRows.map((m) => m.url));
+  const needI18n = !explicitLocale;
+  const needS3 = imagesToProcess.length > 0 && !r2;
+  const needEntriesPre = (includeEntries || includeComments) && archive.feeds.length > 0;
+  const needFriendsPre = includeFriends && archive.friends.length > 0;
+  const needMomentsPre = includeMoments && archive.moments.length > 0;
+  const needCommentsUsers = includeComments && archive.comments.length > 0;
 
+  const preStmts: D1PreparedStatement[] = [];
+  const preIdx: Record<string, number> = {};
+
+  if (needI18n || needS3) {
+    const keys = [
+      ...(needI18n ? [SETTING_KEYS.I18N_CONFIG] : []),
+      ...(needS3 ? [SETTING_KEYS.STORAGE_S3] : []),
+    ];
+    preIdx.settings = preStmts.length;
+    preStmts.push(
+      db
+        .prepare(
+          `SELECT key, value_json FROM site_settings WHERE key IN (${keys.map(() => "?").join(", ")})`,
+        )
+        .bind(...keys),
+    );
+  }
+  if (imagesToProcess.length > 0) {
+    preIdx.media = preStmts.length;
+    preStmts.push(db.prepare("SELECT url FROM media_assets"));
+  }
+  if (needEntriesPre) {
+    preIdx.entries = preStmts.length;
+    preStmts.push(db.prepare("SELECT id, slug FROM entries"));
+  }
+  if (needFriendsPre) {
+    preIdx.friends = preStmts.length;
+    preStmts.push(db.prepare("SELECT site_url FROM friends"));
+  }
+  if (needMomentsPre) {
+    preIdx.moments = preStmts.length;
+    preStmts.push(db.prepare("SELECT content_md, created_at FROM moments"));
+  }
+  if (needCommentsUsers) {
+    preIdx.users = preStmts.length;
+    preStmts.push(db.prepare("SELECT id, username, display_name FROM users"));
+  }
+
+  const preResults = preStmts.length > 0 ? await db.batch(preStmts) : [];
+
+  const settingsMap = new Map<string, string>();
+  if (preIdx.settings !== undefined) {
+    for (const r of (preResults[preIdx.settings]?.results ?? []) as Array<{
+      key: string;
+      value_json: string;
+    }>) {
+      settingsMap.set(r.key, r.value_json);
+    }
+  }
+  const locale: SupportedLocale =
+    explicitLocale ??
+    safeJsonParse<I18nSettings>(settingsMap.get(SETTING_KEYS.I18N_CONFIG), DEFAULT_I18N_SETTINGS)
+      .defaultLocale;
+
+  const urlRewriteMap = new Map<string, string>();
+  const mediaInsertStmts: D1PreparedStatement[] = [];
+
+  if (imagesToProcess.length > 0) {
+    const existingMediaUrls = new Set(
+      ((preResults[preIdx.media!]?.results ?? []) as Array<{ url: string }>).map((m) => m.url),
+    );
     const s3Cfg = r2
       ? null
-      : await readSetting<StoredStorageConfig>(db, SETTING_KEYS.STORAGE_S3, DEFAULT_STORAGE_S3);
+      : safeJsonParse<StoredStorageConfig>(
+          settingsMap.get(SETTING_KEYS.STORAGE_S3),
+          DEFAULT_STORAGE_S3,
+        );
     const hasS3 = Boolean(
       s3Cfg?.s3Endpoint && s3Cfg.s3Bucket && s3Cfg.s3AccessKeyId && s3Cfg.s3SecretAccessKey,
     );
@@ -168,208 +225,231 @@ export async function importRinArchive(params: {
       const now = new Date();
       const yyyy = now.getUTCFullYear();
       const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
+      const uploadTargets: Array<{ img: RinArchiveImageEntry; bytes: Uint8Array }> = [];
 
       for (const img of imagesToProcess) {
-        if (existingMediaUrls.has(img.originalUrl)) {
-          continue;
-        }
+        if (existingMediaUrls.has(img.originalUrl)) continue;
         const bytes = archive.imageFiles.get(img.path);
         if (!bytes || bytes.byteLength === 0) continue;
-        try {
-          const extMatch = img.path.match(/\.([a-z0-9]+)$/i);
-          const ext = extMatch?.[1]?.toLowerCase() || "png";
-          const key = `uploads/${yyyy}/${mm}/${crypto.randomUUID()}.${ext}`;
-          let newUrl = "";
-          let backend: "r2" | "s3" = "r2";
-          if (r2) {
-            await r2.bucket.put(key, bytes, {
-              httpMetadata: { contentType: img.mimeType || "image/png" },
-            });
-            newUrl = `/blob/${key}`;
-            backend = "r2";
-          } else if (s3Cfg) {
-            const uploaded = await signAndFetchS3(
-              s3Cfg,
-              "PUT",
-              key,
-              bytes,
-              img.mimeType || "image/png",
-            );
-            newUrl = uploaded.publicUrl;
-            backend = "s3";
-          }
-
-          await insertRow(db, "media_assets", {
-            key,
-            url: newUrl,
-            mime_type: img.mimeType || "image/png",
-            size_bytes: bytes.byteLength,
-            storage_backend: backend,
-            uploader_id: userId,
-            created_at: new Date().toISOString(),
-          });
-          existingMediaUrls.add(img.originalUrl);
-          urlRewriteMap.set(img.originalUrl, newUrl);
-          stats.importedMedia = (stats.importedMedia ?? 0) + 1;
-        } catch (err) {
-          stats.errors.push(
-            `image ${img.path}: ${err instanceof Error ? err.message : "upload failed"}`,
-          );
-        }
+        existingMediaUrls.add(img.originalUrl);
+        uploadTargets.push({ img, bytes });
       }
+
+      let cursor = 0;
+      const workerCount = Math.min(UPLOAD_CONCURRENCY, uploadTargets.length);
+      await Promise.all(
+        Array.from({ length: workerCount }, async () => {
+          while (cursor < uploadTargets.length) {
+            const idx = cursor;
+            cursor += 1;
+            const { img, bytes } = uploadTargets[idx]!;
+            try {
+              const extMatch = img.path.match(/\.([a-z0-9]+)$/i);
+              const ext = extMatch?.[1]?.toLowerCase() || "png";
+              const key = `uploads/${yyyy}/${mm}/${crypto.randomUUID()}.${ext}`;
+              let newUrl = "";
+              let backend: "r2" | "s3" = "r2";
+              if (r2) {
+                await r2.bucket.put(key, bytes, {
+                  httpMetadata: { contentType: img.mimeType || "image/png" },
+                });
+                newUrl = `/blob/${key}`;
+                backend = "r2";
+              } else if (s3Cfg) {
+                const uploaded = await signAndFetchS3(
+                  s3Cfg,
+                  "PUT",
+                  key,
+                  bytes,
+                  img.mimeType || "image/png",
+                );
+                newUrl = uploaded.publicUrl;
+                backend = "s3";
+              }
+              mediaInsertStmts.push(
+                prepInsert(db, "media_assets", {
+                  key,
+                  url: newUrl,
+                  mime_type: img.mimeType || "image/png",
+                  size_bytes: bytes.byteLength,
+                  storage_backend: backend,
+                  uploader_id: userId,
+                  created_at: new Date().toISOString(),
+                }),
+              );
+              urlRewriteMap.set(img.originalUrl, newUrl);
+              stats.importedMedia = (stats.importedMedia ?? 0) + 1;
+            } catch (err) {
+              stats.errors.push(
+                `image ${img.path}: ${err instanceof Error ? err.message : "upload failed"}`,
+              );
+            }
+          }
+        }),
+      );
     }
   }
 
+  // Prepare Entries
   const feedIdToEntryId = new Map<number, number>();
+  const existingEntryIdBySlug = new Map<string, number>();
+  const preExistingEntryIds = new Set<number>();
+  if (preIdx.entries !== undefined) {
+    for (const row of (preResults[preIdx.entries]?.results ?? []) as Array<{
+      id: number;
+      slug: string;
+    }>) {
+      existingEntryIdBySlug.set(row.slug, row.id);
+    }
+  }
+
+  interface PreparedArchiveFeed {
+    feedId?: number;
+    slug: string;
+    entryType: EntryType;
+    status: EntryStatus;
+    coverImage: string | null;
+    pinned: number;
+    listed: number;
+    publishedAt: string | null;
+    createdAt: string;
+    updatedAt: string;
+    tagNames: string[];
+    translations: Array<{
+      locale: string;
+      title: string;
+      summary: string;
+      aiSummary: string | null;
+      contentMd: string;
+      renderedHtml: string;
+      tocJson: string;
+      featuresJson: string;
+      renderVersion: number;
+      renderMode: string;
+      plainText: string;
+      sortOrder: number;
+    }>;
+  }
+
+  const feedsToInsert: PreparedArchiveFeed[] = [];
   if (includeEntries || includeComments) {
     for (let i = 0; i < archive.feeds.length; i += 1) {
       const f = archive.feeds[i]!;
-      try {
-        const rawSlug =
-          (typeof f.alias === "string" && f.alias.trim()) ||
-          (typeof f.slug === "string" && f.slug.trim()) ||
-          (typeof f.id === "number" && Number.isSafeInteger(f.id) && f.id > 0
-            ? String(f.id)
-            : "") ||
-          (typeof f.title === "string" && f.title.trim()) ||
-          `feed-${i + 1}`;
-        const slug = slugify(rawSlug, "rin");
+      const rawSlug =
+        (typeof f.alias === "string" && f.alias.trim()) ||
+        (typeof f.slug === "string" && f.slug.trim()) ||
+        (typeof f.id === "number" && Number.isSafeInteger(f.id) && f.id > 0 ? String(f.id) : "") ||
+        (typeof f.title === "string" && f.title.trim()) ||
+        `feed-${i + 1}`;
+      const slug = slugify(rawSlug, "rin");
 
-        const existing = await findOne(db, "entries", { slug });
-        if (existing) {
-          if (typeof f.id === "number") feedIdToEntryId.set(f.id, existing.id);
-          if (includeEntries) stats.skipped += 1;
-          continue;
-        }
-
-        if (!includeEntries) {
-          continue;
-        }
-
-        const nowIso = new Date().toISOString();
-        const status: EntryStatus =
-          f.status ?? (Number(f.draft ?? 0) === 1 ? "draft" : "published");
-        const listed = f.listed !== undefined ? Boolean(Number(f.listed)) : true;
-        const pinned = f.pinned !== undefined ? Boolean(Number(f.pinned)) : false;
-        const createdAt = (f.createdAt ? toIsoDate(f.createdAt) : null) ?? nowIso;
-        const publishedAt =
-          status === "published" ? (f.publishedAt ? toIsoDate(f.publishedAt) : createdAt) : null;
-        const fallbackCoverUrl =
-          extractImageUrlsFromText(f.translations?.[0]?.contentMd ?? f.content ?? "")[0] ?? null;
-        const rawCoverImage = f.coverImage?.trim() || fallbackCoverUrl;
-        const coverImage = rawCoverImage ? rewriteImageUrls(rawCoverImage, urlRewriteMap) : null;
-
-        const entryType: EntryType =
-          f.type === "page" || f.type === "post" ? f.type : listed ? "post" : "page";
-        const entryRow = await insertRow(db, "entries", {
-          slug,
-          type: entryType,
-          status,
-          author_id: userId,
-          cover_image: coverImage,
-          pinned: pinned ? 1 : 0,
-          listed: listed ? 1 : 0,
-          published_at: publishedAt,
-          created_at: createdAt,
-          updated_at: (f.updatedAt ? toIsoDate(f.updatedAt) : null) ?? nowIso,
-        });
-
-        const trList =
-          Array.isArray(f.translations) && f.translations.length > 0
-            ? f.translations
-            : [
-                {
-                  locale,
-                  title:
-                    typeof f.title === "string" && f.title.trim()
-                      ? f.title.trim()
-                      : `Feed #${i + 1}`,
-                  summary: typeof f.summary === "string" ? f.summary : "",
-                  aiSummary: typeof f.aiSummary === "string" ? f.aiSummary : null,
-                  contentMd: typeof f.content === "string" ? f.content : "",
-                },
-              ];
-
-        const ftsPayload: Array<{
-          locale: string;
-          title: string;
-          summary: string;
-          plainText: string;
-        }> = [];
-        for (const [sortOrder, tr] of trList.entries()) {
-          const rewrittenMd = rewriteImageUrls(tr.contentMd ?? "", urlRewriteMap);
-          const compiled = renderMarkdownEdgeFallback(rewrittenMd);
-          const trLocale = SUPPORTED_LOCALES.includes(tr.locale as SupportedLocale)
-            ? tr.locale
-            : locale;
-          const summary = (tr.summary ?? "").trim() || compiled.plainText.slice(0, 160);
-          await insertRow(db, "entry_translations", {
-            entry_id: entryRow.id,
-            locale: trLocale,
-            title: tr.title || slug,
-            summary,
-            ai_summary: tr.aiSummary ?? null,
-            content_md: rewrittenMd,
-            rendered_html: compiled.renderedHtml,
-            toc_json: JSON.stringify(compiled.toc),
-            features_json: JSON.stringify(compiled.features),
-            render_version: compiled.renderVersion,
-            render_mode: compiled.renderMode,
-            plain_text: compiled.plainText,
-            sort_order: sortOrder,
-            updated_at: nowIso,
-          });
-          ftsPayload.push({
-            locale: trLocale,
-            title: tr.title || slug,
-            summary,
-            plainText: compiled.plainText,
-          });
-        }
-
-        const tagNames = Array.isArray(f.tags) ? f.tags.map(String).filter(Boolean) : [];
-        await syncTagsForEntry(db, entryRow.id, tagNames, { replace: false });
-        await syncEntryFts(d1, entryRow.id, status, ftsPayload);
-
-        if (typeof f.id === "number") {
-          feedIdToEntryId.set(f.id, entryRow.id);
-        }
-        stats.importedEntries += 1;
-      } catch (err) {
-        stats.errors.push(`feed #${i + 1}: ${err instanceof Error ? err.message : "import error"}`);
+      const existingId = existingEntryIdBySlug.get(slug);
+      if (existingId !== undefined) {
+        if (typeof f.id === "number") feedIdToEntryId.set(f.id, existingId);
+        preExistingEntryIds.add(existingId);
+        if (includeEntries) stats.skipped += 1;
+        continue;
       }
+      if (!includeEntries) continue;
+      existingEntryIdBySlug.set(slug, -1);
+
+      const nowIso = new Date().toISOString();
+      const status: EntryStatus = f.status ?? (Number(f.draft ?? 0) === 1 ? "draft" : "published");
+      const listed = f.listed !== undefined ? Boolean(Number(f.listed)) : true;
+      const pinned = f.pinned !== undefined ? Boolean(Number(f.pinned)) : false;
+      const createdAt = (f.createdAt ? toIsoDate(f.createdAt) : null) ?? nowIso;
+      const publishedAt =
+        status === "published" ? (f.publishedAt ? toIsoDate(f.publishedAt) : createdAt) : null;
+      const fallbackCoverUrl =
+        extractImageUrlsFromText(f.translations?.[0]?.contentMd ?? f.content ?? "")[0] ?? null;
+      const rawCoverImage = f.coverImage?.trim() || fallbackCoverUrl;
+      const coverImage = rawCoverImage ? rewriteImageUrls(rawCoverImage, urlRewriteMap) : null;
+      const entryType: EntryType =
+        f.type === "page" || f.type === "post" ? f.type : listed ? "post" : "page";
+
+      const trList =
+        Array.isArray(f.translations) && f.translations.length > 0
+          ? f.translations
+          : [
+              {
+                locale,
+                title:
+                  typeof f.title === "string" && f.title.trim() ? f.title.trim() : `Feed #${i + 1}`,
+                summary: typeof f.summary === "string" ? f.summary : "",
+                aiSummary: typeof f.aiSummary === "string" ? f.aiSummary : null,
+                contentMd: typeof f.content === "string" ? f.content : "",
+              },
+            ];
+
+      const preparedTrs = trList.map((tr, sortOrder) => {
+        const rewrittenMd = rewriteImageUrls(tr.contentMd ?? "", urlRewriteMap);
+        const compiled = renderMarkdownEdgeFallback(rewrittenMd);
+        const trLocale = SUPPORTED_LOCALES.includes(tr.locale as SupportedLocale)
+          ? tr.locale
+          : locale;
+        const summary = (tr.summary ?? "").trim() || compiled.plainText.slice(0, 160);
+        return {
+          locale: trLocale,
+          title: tr.title || slug,
+          summary,
+          aiSummary: tr.aiSummary ?? null,
+          contentMd: rewrittenMd,
+          renderedHtml: compiled.renderedHtml,
+          tocJson: JSON.stringify(compiled.toc),
+          featuresJson: JSON.stringify(compiled.features),
+          renderVersion: compiled.renderVersion,
+          renderMode: compiled.renderMode,
+          plainText: compiled.plainText,
+          sortOrder,
+        };
+      });
+
+      feedsToInsert.push({
+        feedId: typeof f.id === "number" ? f.id : undefined,
+        slug,
+        entryType,
+        status,
+        coverImage,
+        pinned: pinned ? 1 : 0,
+        listed: listed ? 1 : 0,
+        publishedAt,
+        createdAt,
+        updatedAt: (f.updatedAt ? toIsoDate(f.updatedAt) : null) ?? nowIso,
+        tagNames: Array.isArray(f.tags) ? f.tags.map(String).filter(Boolean) : [],
+        translations: preparedTrs,
+      });
     }
   }
 
+  // Prepare Friends
+  const friendStmts: D1PreparedStatement[] = [];
   if (includeFriends && archive.friends.length > 0) {
-    const existingFriendRows = await queryAll<{ site_url: string }>(
-      db,
-      sql`SELECT site_url FROM friends`,
-    );
     const existingFriendUrls = new Set(
-      existingFriendRows.map((fr) => normalizeSiteUrl(fr.site_url)),
+      ((preResults[preIdx.friends!]?.results ?? []) as Array<{ site_url: string }>).map((fr) =>
+        normalizeSiteUrl(fr.site_url),
+      ),
     );
-
+    const nowIso = new Date().toISOString();
     for (const fr of archive.friends) {
-      try {
-        const name = typeof fr.name === "string" ? fr.name.trim() : "";
-        const siteUrl = typeof fr.url === "string" ? fr.url.trim() : "";
-        const avatarUrl = rewriteImageUrls(
-          typeof fr.avatar === "string" ? fr.avatar.trim() : "",
-          urlRewriteMap,
-        );
-        if (!name || !siteUrl || !avatarUrl) {
-          stats.skipped += 1;
-          continue;
-        }
-        const normUrl = normalizeSiteUrl(siteUrl);
-        if (existingFriendUrls.has(normUrl)) {
-          stats.skipped += 1;
-          continue;
-        }
-        const friendStatus = fr.status ?? (Number(fr.accepted ?? 1) === 1 ? "approved" : "pending");
-        const nowIso = new Date().toISOString();
-        await insertRow(db, "friends", {
+      const name = typeof fr.name === "string" ? fr.name.trim() : "";
+      const siteUrl = typeof fr.url === "string" ? fr.url.trim() : "";
+      const avatarUrl = rewriteImageUrls(
+        typeof fr.avatar === "string" ? fr.avatar.trim() : "",
+        urlRewriteMap,
+      );
+      if (!name || !siteUrl || !avatarUrl) {
+        stats.skipped += 1;
+        continue;
+      }
+      const normUrl = normalizeSiteUrl(siteUrl);
+      if (existingFriendUrls.has(normUrl)) {
+        stats.skipped += 1;
+        continue;
+      }
+      existingFriendUrls.add(normUrl);
+      const friendStatus = fr.status ?? (Number(fr.accepted ?? 1) === 1 ? "approved" : "pending");
+      friendStmts.push(
+        prepInsert(db, "friends", {
           name,
           description: typeof fr.desc === "string" ? fr.desc : "",
           avatar_url: avatarUrl,
@@ -380,62 +460,63 @@ export async function importRinArchive(params: {
           sort_order: Number(fr.sortOrder ?? 0) || 0,
           created_at: nowIso,
           updated_at: nowIso,
-        });
-        existingFriendUrls.add(normUrl);
-        stats.importedFriends += 1;
-      } catch {
-        stats.skipped += 1;
-      }
+        }),
+      );
+      stats.importedFriends += 1;
     }
   }
 
+  // Prepare Moments
+  const momentStmts: D1PreparedStatement[] = [];
   if (includeMoments && archive.moments.length > 0) {
-    const existingMomentRows = await queryAll<{ content_md: string; created_at: string }>(
-      db,
-      sql`SELECT content_md, created_at FROM moments`,
-    );
+    const existingMomentRows = (preResults[preIdx.moments!]?.results ?? []) as Array<{
+      content_md: string;
+      created_at: string;
+    }>;
     const existingMomentKeys = new Set(
       existingMomentRows.map((m) => `${m.content_md.trim()}\0${normalizeTs(m.created_at)}`),
     );
     const existingMomentContents = new Set(existingMomentRows.map((m) => m.content_md.trim()));
+    const nowIso = new Date().toISOString();
 
     for (const m of archive.moments) {
-      try {
-        const rawContent = typeof m.content === "string" ? m.content.trim() : "";
-        if (!rawContent) {
-          stats.skipped += 1;
-          continue;
-        }
-        const rewrittenContent = rewriteImageUrls(rawContent, urlRewriteMap);
-        const createdAtIso = m.createdAt ? toIsoDate(m.createdAt) : null;
-        const momentKey = `${rewrittenContent.trim()}\0${normalizeTs(createdAtIso)}`;
-        if (
-          createdAtIso
-            ? existingMomentKeys.has(momentKey)
-            : existingMomentContents.has(rewrittenContent.trim())
-        ) {
-          stats.skipped += 1;
-          continue;
-        }
+      const rawContent = typeof m.content === "string" ? m.content.trim() : "";
+      if (!rawContent) {
+        stats.skipped += 1;
+        continue;
+      }
+      const rewrittenContent = rewriteImageUrls(rawContent, urlRewriteMap);
+      const createdAtIso = m.createdAt ? toIsoDate(m.createdAt) : null;
+      const momentKey = `${rewrittenContent.trim()}\0${normalizeTs(createdAtIso)}`;
+      if (
+        createdAtIso
+          ? existingMomentKeys.has(momentKey)
+          : existingMomentContents.has(rewrittenContent.trim())
+      ) {
+        stats.skipped += 1;
+        continue;
+      }
+      existingMomentKeys.add(momentKey);
+      existingMomentContents.add(rewrittenContent.trim());
 
-        const compiled = renderMarkdownEdgeFallback(rewrittenContent);
-        const mediaUrls = Array.isArray(m.mediaUrls)
-          ? m.mediaUrls.map((u) => rewriteImageUrls(u, urlRewriteMap))
-          : [];
-        const translationsMap: Record<string, { contentMd: string; renderedHtml: string }> = {};
-        if (m.translations) {
-          for (const [loc, tr] of Object.entries(m.translations)) {
-            const md = rewriteImageUrls(tr.contentMd ?? "", urlRewriteMap);
-            if (md) {
-              translationsMap[loc] = {
-                contentMd: md,
-                renderedHtml: renderMarkdownEdgeFallback(md).renderedHtml,
-              };
-            }
+      const compiled = renderMarkdownEdgeFallback(rewrittenContent);
+      const mediaUrls = Array.isArray(m.mediaUrls)
+        ? m.mediaUrls.map((u) => rewriteImageUrls(u, urlRewriteMap))
+        : [];
+      const translationsMap: Record<string, { contentMd: string; renderedHtml: string }> = {};
+      if (m.translations) {
+        for (const [loc, tr] of Object.entries(m.translations)) {
+          const md = rewriteImageUrls(tr.contentMd ?? "", urlRewriteMap);
+          if (md) {
+            translationsMap[loc] = {
+              contentMd: md,
+              renderedHtml: renderMarkdownEdgeFallback(md).renderedHtml,
+            };
           }
         }
-        const nowIso = new Date().toISOString();
-        await insertRow(db, "moments", {
+      }
+      momentStmts.push(
+        prepInsert(db, "moments", {
           author_id: userId,
           content_md: rewrittenContent,
           rendered_html: compiled.renderedHtml,
@@ -443,38 +524,133 @@ export async function importRinArchive(params: {
           translations_json: JSON.stringify(translationsMap),
           created_at: createdAtIso ?? nowIso,
           updated_at: nowIso,
-        });
-        existingMomentKeys.add(momentKey);
-        existingMomentContents.add(rewrittenContent.trim());
-        stats.importedMoments += 1;
-      } catch {
-        stats.skipped += 1;
-      }
+        }),
+      );
+      stats.importedMoments += 1;
     }
   }
 
-  if (includeComments && archive.comments.length > 0) {
-    const allUsers = await queryAll<{ id: number; username: string; display_name: string }>(
-      db,
-      sql`SELECT id, username, display_name FROM users`,
+  // RTT 2: Root writes (media_assets, new entries RETURNING id, friends, moments)
+  const rootStmts: D1PreparedStatement[] = [
+    ...mediaInsertStmts,
+    ...feedsToInsert.map((f) =>
+      prepInsert(
+        db,
+        "entries",
+        {
+          slug: f.slug,
+          type: f.entryType,
+          status: f.status,
+          author_id: userId,
+          cover_image: f.coverImage,
+          pinned: f.pinned,
+          listed: f.listed,
+          published_at: f.publishedAt,
+          created_at: f.createdAt,
+          updated_at: f.updatedAt,
+        },
+        { returning: true },
+      ),
+    ),
+    ...friendStmts,
+    ...momentStmts,
+  ];
+
+  const feedInsertOffset = mediaInsertStmts.length;
+  const rootResults = rootStmts.length > 0 ? await db.batch(rootStmts) : [];
+
+  const nowIso = new Date().toISOString();
+  const childStmts: D1PreparedStatement[] = [];
+  for (let i = 0; i < feedsToInsert.length; i += 1) {
+    const f = feedsToInsert[i]!;
+    const inserted = rootResults[feedInsertOffset + i]?.results?.[0] as
+      | TableRow<"entries">
+      | undefined;
+    if (!inserted) continue;
+
+    if (f.feedId !== undefined) {
+      feedIdToEntryId.set(f.feedId, inserted.id);
+    }
+    stats.importedEntries += 1;
+
+    for (const tr of f.translations) {
+      childStmts.push(
+        prepInsert(db, "entry_translations", {
+          entry_id: inserted.id,
+          locale: tr.locale,
+          title: tr.title,
+          summary: tr.summary,
+          ai_summary: tr.aiSummary,
+          content_md: tr.contentMd,
+          rendered_html: tr.renderedHtml,
+          toc_json: tr.tocJson,
+          features_json: tr.featuresJson,
+          render_version: tr.renderVersion,
+          render_mode: tr.renderMode,
+          plain_text: tr.plainText,
+          sort_order: tr.sortOrder,
+          updated_at: nowIso,
+        }),
+      );
+    }
+    childStmts.push(
+      ...prepareSyncTagsStatements(db, inserted.id, f.tagNames, { replace: false, nowIso }),
+      ...prepareSyncEntryFtsStatements(
+        d1,
+        inserted.id,
+        f.status,
+        f.translations.map((tr) => ({
+          locale: tr.locale,
+          title: tr.title,
+          summary: tr.summary,
+          plainText: tr.plainText,
+        })),
+        { skipDelete: true },
+      ),
     );
+  }
+
+  // Also batch existing comments lookup into RTT 3 when needed
+  const preIdsList = [...preExistingEntryIds];
+  let existingCommentsReadIdx = -1;
+  if (includeComments && archive.comments.length > 0 && preIdsList.length > 0) {
+    existingCommentsReadIdx = childStmts.length;
+    childStmts.push(
+      db
+        .prepare(
+          `SELECT id, entry_id, user_id, guest_name, content, created_at FROM comments WHERE entry_id IN (${preIdsList.map(() => "?").join(", ")})`,
+        )
+        .bind(...preIdsList),
+    );
+  }
+
+  const hasCommentsToProcess = includeComments && archive.comments.length > 0;
+  if (!hasCommentsToProcess) {
+    childStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
+  }
+
+  const childResults = childStmts.length > 0 ? await db.batch(childStmts) : [];
+
+  // RTT 4+: Comments
+  if (hasCommentsToProcess) {
+    const allUsers = (preResults[preIdx.users!]?.results ?? []) as Array<{
+      id: number;
+      username: string;
+      display_name: string;
+    }>;
     const userByUsername = new Map(allUsers.map((u) => [u.username, u]));
     const userDisplayById = new Map(allUsers.map((u) => [u.id, u.display_name]));
 
-    const targetEntryIds = [...new Set(feedIdToEntryId.values())];
     const existingCommentsByKey = new Map<string, number>();
-    if (targetEntryIds.length > 0) {
-      const existingCommentRows = await queryAll<{
+    if (existingCommentsReadIdx >= 0) {
+      const existingCommentRows = (childResults[existingCommentsReadIdx]?.results ?? []) as Array<{
         id: number;
         entry_id: number;
         user_id: number | null;
         guest_name: string;
         content: string;
         created_at: string;
-      }>(
-        db,
-        sql`SELECT id, entry_id, user_id, guest_name, content, created_at FROM comments WHERE entry_id IN ${sql.in(targetEntryIds)}`,
-      );
+      }>;
       for (const row of existingCommentRows) {
         const tsKey = `${row.entry_id}\0${row.content.trim()}\0${normalizeTs(row.created_at)}`;
         existingCommentsByKey.set(tsKey, row.id);
@@ -487,113 +663,192 @@ export async function importRinArchive(params: {
       }
     }
 
-    const sortedComments = [...archive.comments].sort((a, b) => {
-      const aIsReply = a.parentId ? 1 : 0;
-      const bIsReply = b.parentId ? 1 : 0;
-      if (aIsReply !== bIsReply) return aIsReply - bIsReply;
-      return Number(a.id ?? 0) - Number(b.id ?? 0);
-    });
-
     const oldCommentIdToNewId = new Map<number, number>();
+    interface PendingComment {
+      oldId?: number;
+      entryId: number;
+      userId: number | null;
+      oldParentId: number | null;
+      guestName: string;
+      guestEmail: string;
+      guestWebsite: string;
+      content: string;
+      status: "pending" | "approved" | "rejected";
+      createdAt: string;
+      tsKey: string | null;
+      fallbackKey: string;
+    }
+    const pending: PendingComment[] = [];
+
+    for (const cm of archive.comments) {
+      const targetEntryId = feedIdToEntryId.get(Number(cm.feedId));
+      const content = typeof cm.content === "string" ? cm.content.trim() : "";
+      if (!targetEntryId || !content) {
+        stats.skipped += 1;
+        continue;
+      }
+      const createdAtIso = cm.createdAt ? toIsoDate(cm.createdAt) : null;
+      const guestNameRaw =
+        typeof cm.guestName === "string" && cm.guestName.trim() ? cm.guestName.trim() : "Guest";
+      const tsKey = createdAtIso
+        ? `${targetEntryId}\0${content}\0${normalizeTs(createdAtIso)}`
+        : null;
+      const fallbackKey = `${targetEntryId}\0${content}\0${guestNameRaw.toLowerCase()}`;
+      const existingId =
+        (tsKey ? existingCommentsByKey.get(tsKey) : undefined) ??
+        existingCommentsByKey.get(fallbackKey);
+
+      if (existingId !== undefined) {
+        if (typeof cm.id === "number") {
+          oldCommentIdToNewId.set(cm.id, existingId);
+        }
+        stats.skipped += 1;
+        continue;
+      }
+
+      const matchedUser = cm.authorUsername ? userByUsername.get(cm.authorUsername) : undefined;
+      const oldParentId = typeof cm.parentId === "number" && cm.parentId > 0 ? cm.parentId : null;
+      const rawStatus = cm.status === "spam" ? "rejected" : cm.status;
+      const commentStatus: "pending" | "approved" | "rejected" =
+        rawStatus ?? (Number(cm.approved ?? 1) === 1 ? "approved" : "pending");
+
+      pending.push({
+        oldId: typeof cm.id === "number" ? cm.id : undefined,
+        entryId: targetEntryId,
+        userId: matchedUser?.id ?? null,
+        oldParentId,
+        guestName: matchedUser ? "" : guestNameRaw,
+        guestEmail: typeof cm.guestEmail === "string" ? cm.guestEmail : "",
+        guestWebsite: typeof cm.guestWebsite === "string" ? cm.guestWebsite : "",
+        content,
+        status: commentStatus,
+        createdAt: createdAtIso ?? nowIso,
+        tsKey,
+        fallbackKey,
+      });
+    }
+
+    let remaining = pending;
     const deferredParents: Array<{ newId: number; oldParentId: number }> = [];
 
-    for (const cm of sortedComments) {
-      try {
-        const targetEntryId = feedIdToEntryId.get(Number(cm.feedId));
-        const content = typeof cm.content === "string" ? cm.content.trim() : "";
-        if (!targetEntryId || !content) {
-          stats.skipped += 1;
-          continue;
+    while (remaining.length > 0) {
+      const ready: PendingComment[] = [];
+      const nextRemaining: PendingComment[] = [];
+      for (const item of remaining) {
+        if (item.oldParentId === null || oldCommentIdToNewId.has(item.oldParentId)) {
+          ready.push(item);
+        } else {
+          nextRemaining.push(item);
         }
+      }
 
-        const createdAtIso = cm.createdAt ? toIsoDate(cm.createdAt) : null;
-        const guestNameRaw =
-          typeof cm.guestName === "string" && cm.guestName.trim() ? cm.guestName.trim() : "Guest";
-        const tsKey = createdAtIso
-          ? `${targetEntryId}\0${content}\0${normalizeTs(createdAtIso)}`
-          : null;
-        const fallbackKey = `${targetEntryId}\0${content}\0${guestNameRaw.toLowerCase()}`;
-        const existingId =
-          (tsKey ? existingCommentsByKey.get(tsKey) : undefined) ??
-          existingCommentsByKey.get(fallbackKey);
+      const wave = ready.length > 0 ? ready : remaining;
+      const isForceFlush = ready.length === 0;
+      if (isForceFlush) remaining = [];
+      else remaining = nextRemaining;
 
-        if (existingId !== undefined) {
-          if (typeof cm.id === "number") {
-            oldCommentIdToNewId.set(cm.id, existingId);
+      for (let start = 0; start < wave.length; start += BATCH_CHUNK_SIZE) {
+        const chunk = wave.slice(start, start + BATCH_CHUNK_SIZE);
+        const res = await db.batch(
+          chunk.map((item) =>
+            prepInsert(
+              db,
+              "comments",
+              {
+                entry_id: item.entryId,
+                user_id: item.userId,
+                parent_id:
+                  item.oldParentId !== null
+                    ? (oldCommentIdToNewId.get(item.oldParentId) ?? null)
+                    : null,
+                guest_name: item.guestName,
+                guest_email: item.guestEmail,
+                guest_website: item.guestWebsite,
+                content: item.content,
+                status: item.status,
+                created_at: item.createdAt,
+                updated_at: nowIso,
+              },
+              { returning: true },
+            ),
+          ),
+        );
+
+        for (let j = 0; j < chunk.length; j += 1) {
+          const item = chunk[j]!;
+          const inserted = res[j]?.results?.[0] as TableRow<"comments"> | undefined;
+          if (!inserted) continue;
+          if (item.oldId !== undefined) {
+            oldCommentIdToNewId.set(item.oldId, inserted.id);
           }
-          stats.skipped += 1;
-          continue;
+          if (item.oldParentId !== null && !oldCommentIdToNewId.has(item.oldParentId)) {
+            deferredParents.push({ newId: inserted.id, oldParentId: item.oldParentId });
+          }
+          if (item.tsKey) existingCommentsByKey.set(item.tsKey, inserted.id);
+          existingCommentsByKey.set(item.fallbackKey, inserted.id);
+          stats.importedComments += 1;
         }
-
-        const matchedUser = cm.authorUsername ? userByUsername.get(cm.authorUsername) : undefined;
-        const oldParentId = typeof cm.parentId === "number" && cm.parentId > 0 ? cm.parentId : null;
-        const resolvedParentId =
-          oldParentId !== null ? (oldCommentIdToNewId.get(oldParentId) ?? null) : null;
-
-        const rawStatus = cm.status === "spam" ? "rejected" : cm.status;
-        const commentStatus: "pending" | "approved" | "rejected" =
-          rawStatus ?? (Number(cm.approved ?? 1) === 1 ? "approved" : "pending");
-
-        const nowIso = new Date().toISOString();
-        const inserted = await insertRow(db, "comments", {
-          entry_id: targetEntryId,
-          user_id: matchedUser?.id ?? null,
-          parent_id: resolvedParentId,
-          guest_name: matchedUser ? "" : guestNameRaw,
-          guest_email: typeof cm.guestEmail === "string" ? cm.guestEmail : "",
-          guest_website: typeof cm.guestWebsite === "string" ? cm.guestWebsite : "",
-          content,
-          status: commentStatus,
-          created_at: createdAtIso ?? nowIso,
-          updated_at: nowIso,
-        });
-
-        const insertedId = inserted.id;
-        if (insertedId) {
-          if (typeof cm.id === "number") {
-            oldCommentIdToNewId.set(cm.id, insertedId);
-          }
-          if (oldParentId !== null && resolvedParentId === null) {
-            deferredParents.push({ newId: insertedId, oldParentId });
-          }
-          if (tsKey) existingCommentsByKey.set(tsKey, insertedId);
-          existingCommentsByKey.set(fallbackKey, insertedId);
-        }
-        stats.importedComments += 1;
-      } catch {
-        stats.skipped += 1;
       }
     }
 
+    const finalStmts: D1PreparedStatement[] = [];
     for (const item of deferredParents) {
       const resolvedParentId = oldCommentIdToNewId.get(item.oldParentId);
       if (resolvedParentId && resolvedParentId !== item.newId) {
-        await updateRow(db, "comments", { parent_id: resolvedParentId }, { id: item.newId });
+        finalStmts.push(
+          prepUpdate(db, "comments", { parent_id: resolvedParentId }, { id: item.newId }),
+        );
       }
     }
+    finalStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
+    await db.batch(finalStmts);
   }
 
-  await bumpCacheEpoch(db);
   return stats;
 }
 
 export async function exportRinArchiveZip(db: RinDatabase, env: ServerEnv["Bindings"]) {
-  const [entryRows, trRows, tagJoinRows, momentRows, commentRows, friendRows, userRows] =
-    await Promise.all([
-      findMany(db, "entries", { orderBy: "id ASC" }),
-      findMany(db, "entry_translations", { orderBy: "sort_order ASC, id ASC" }),
-      queryAll<{ entry_id: number; name: string }>(
-        db,
-        sql`SELECT et.entry_id, t.name FROM entry_tags et INNER JOIN tags t ON et.tag_id = t.id`,
-      ),
-      findMany(db, "moments", { orderBy: "id ASC" }),
-      findMany(db, "comments", { orderBy: "id ASC" }),
-      findMany(db, "friends", { orderBy: "sort_order ASC, id ASC" }),
-      queryAll<{ id: number; username: string; display_name: string }>(
-        db,
-        sql`SELECT id, username, display_name FROM users`,
-      ),
-    ]);
+  const [
+    entryBatchRes,
+    trBatchRes,
+    tagBatchRes,
+    momentBatchRes,
+    commentBatchRes,
+    friendBatchRes,
+    userBatchRes,
+    mediaBatchRes,
+  ] = await db.batch([
+    db.prepare("SELECT * FROM entries ORDER BY id ASC"),
+    db.prepare("SELECT * FROM entry_translations ORDER BY sort_order ASC, id ASC"),
+    db.prepare(
+      "SELECT et.entry_id, t.name FROM entry_tags et INNER JOIN tags t ON et.tag_id = t.id",
+    ),
+    db.prepare("SELECT * FROM moments ORDER BY id ASC"),
+    db.prepare("SELECT * FROM comments ORDER BY id ASC"),
+    db.prepare("SELECT * FROM friends ORDER BY sort_order ASC, id ASC"),
+    db.prepare("SELECT id, username, display_name FROM users"),
+    db.prepare("SELECT id, key, url, mime_type, storage_backend FROM media_assets"),
+  ]);
+
+  const entryRows = (entryBatchRes?.results ?? []) as TableRow<"entries">[];
+  const trRows = (trBatchRes?.results ?? []) as TableRow<"entry_translations">[];
+  const tagJoinRows = (tagBatchRes?.results ?? []) as Array<{ entry_id: number; name: string }>;
+  const momentRows = (momentBatchRes?.results ?? []) as TableRow<"moments">[];
+  const commentRows = (commentBatchRes?.results ?? []) as TableRow<"comments">[];
+  const friendRows = (friendBatchRes?.results ?? []) as TableRow<"friends">[];
+  const userRows = (userBatchRes?.results ?? []) as Array<{
+    id: number;
+    username: string;
+    display_name: string;
+  }>;
+  const mediaRows = (mediaBatchRes?.results ?? []) as Array<{
+    id: number;
+    key: string;
+    url: string;
+    mime_type: string;
+    storage_backend: string;
+  }>;
+
   const userById = new Map(userRows.map((u) => [u.id, u]));
 
   const trByEntry = new Map<number, typeof trRows>();
@@ -717,13 +972,6 @@ export async function exportRinArchiveZip(db: RinDatabase, env: ServerEnv["Bindi
   const images: RinArchiveImageEntry[] = [];
   const imageFiles = new Map<string, Uint8Array>();
   const urlList = [...imageUrls];
-  const mediaRows =
-    urlList.length > 0
-      ? await queryAll<TableRow<"media_assets">>(
-          db,
-          sql`SELECT * FROM media_assets WHERE url IN ${sql.in(urlList)}`,
-        )
-      : [];
   const mediaByUrl = new Map(mediaRows.map((m) => [m.url, m]));
   const exportR2 = resolveR2Bucket(env);
 

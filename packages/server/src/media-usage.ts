@@ -4,6 +4,7 @@ import type {
   MediaReferenceDTO,
   MediaReferenceKind,
 } from "@openrin/contracts";
+import type { StoredStorageConfig } from "./settings-store.ts";
 import { encodeStorageKey } from "./storage.ts";
 
 interface RawMediaRow {
@@ -96,6 +97,14 @@ export async function listMediaWithReferenceCounts(
   rawDb: D1Database,
   options: { uploaderId?: number; limit?: number } = {},
 ): Promise<MediaAssetDTO[]> {
+  const { items } = await listMediaWithReferenceCountsAndS3(rawDb, options);
+  return items;
+}
+
+export async function listMediaWithReferenceCountsAndS3(
+  rawDb: D1Database,
+  options: { uploaderId?: number; limit?: number } = {},
+): Promise<{ items: MediaAssetDTO[]; s3Cfg: StoredStorageConfig | null }> {
   const limit = options.limit ?? 200;
   const mediaStmt =
     options.uploaderId !== undefined
@@ -130,7 +139,7 @@ export async function listMediaWithReferenceCounts(
       "SELECT id, username, display_name, avatar_url FROM users WHERE avatar_url IS NOT NULL AND avatar_url != ''",
     ),
     rawDb.prepare(
-      "SELECT key, value_json FROM site_settings WHERE key IN ('site.avatar', 'site.favicon', 'site.footer', 'friends.notice')",
+      "SELECT key, value_json FROM site_settings WHERE key IN ('site.avatar', 'site.favicon', 'site.footer', 'friends.notice', 'storage.s3')",
     ),
   ]);
 
@@ -141,6 +150,16 @@ export async function listMediaWithReferenceCounts(
   const friendRows = (friendsRes?.results ?? []) as RawFriendRow[];
   const userRows = (usersRes?.results ?? []) as RawUserRow[];
   const settingRows = (settingsRes?.results ?? []) as RawSettingRow[];
+
+  let s3Cfg: StoredStorageConfig | null = null;
+  const s3SettingRow = settingRows.find((row) => row.key === "storage.s3");
+  if (s3SettingRow?.value_json) {
+    try {
+      s3Cfg = JSON.parse(s3SettingRow.value_json) as StoredStorageConfig | null;
+    } catch {
+      s3Cfg = null;
+    }
+  }
 
   const entryLabelById = new Map<number, string>();
   for (const tr of entryTranslations) {
@@ -154,7 +173,7 @@ export async function listMediaWithReferenceCounts(
     }
   }
 
-  return mediaRows.map((row) => {
+  const items = mediaRows.map((row) => {
     const needles = buildNeedles(row);
     const references: MediaReferenceDTO[] = [];
     const matchedEntryIds = new Set<number>();
@@ -251,4 +270,5 @@ export async function listMediaWithReferenceCounts(
       categories,
     };
   });
+  return { items, s3Cfg };
 }

@@ -88,19 +88,25 @@ function toPublicStatus(
   };
 }
 
+function normalizeStoredDeployConfig(
+  stored: Partial<StoredPluginDeployConfig> | null | undefined,
+): StoredPluginDeployConfig {
+  return {
+    app: stored?.app ?? null,
+    installation: stored?.installation ?? null,
+    plugins: Array.isArray(stored?.plugins) ? stored.plugins : [],
+    lastSyncedPlugins: Array.isArray(stored?.lastSyncedPlugins) ? stored.lastSyncedPlugins : [],
+    lastDeploy: stored?.lastDeploy ?? null,
+  };
+}
+
 async function readDeployConfig(db: D1Database): Promise<StoredPluginDeployConfig> {
   const stored = await readSetting<Partial<StoredPluginDeployConfig>>(
     db,
     SETTING_KEYS.PLUGIN_DEPLOY_CONFIG,
     {},
   );
-  return {
-    app: stored.app ?? null,
-    installation: stored.installation ?? null,
-    plugins: Array.isArray(stored.plugins) ? stored.plugins : [],
-    lastSyncedPlugins: Array.isArray(stored.lastSyncedPlugins) ? stored.lastSyncedPlugins : [],
-    lastDeploy: stored.lastDeploy ?? null,
-  };
+  return normalizeStoredDeployConfig(stored);
 }
 
 async function saveDeployConfig(db: D1Database, cfg: StoredPluginDeployConfig): Promise<void> {
@@ -199,7 +205,7 @@ export function createPluginDeployRoutes() {
               )
             : Promise.resolve(null),
         ]);
-        if (latestRun) {
+        if (latestRun && JSON.stringify(latestRun) !== JSON.stringify(cfg.lastDeploy)) {
           cfg.lastDeploy = latestRun;
           await saveDeployConfig(db, cfg);
         }
@@ -417,12 +423,32 @@ export function createPluginDeployRoutes() {
       }
     }
 
-    const cfg = await readDeployConfig(db);
-    const next: StoredPluginDeployConfig = {
-      ...cfg,
-      plugins: normalized,
-    };
-    await saveDeployConfig(db, next);
+    const nowIso = new Date().toISOString();
+    const initialCfg: StoredPluginDeployConfig = { ...DEFAULT_CONFIG, plugins: normalized };
+    const result = await db
+      .prepare(
+        "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?) ON CONFLICT(key) DO UPDATE SET value_json = json_set(COALESCE(site_settings.value_json, ?), '$.plugins', json(?)), updated_at = excluded.updated_at RETURNING value_json",
+      )
+      .bind(
+        SETTING_KEYS.PLUGIN_DEPLOY_CONFIG,
+        JSON.stringify(initialCfg),
+        nowIso,
+        JSON.stringify(DEFAULT_CONFIG),
+        JSON.stringify(normalized),
+      )
+      .all<{ value_json: string }>();
+
+    let next = initialCfg;
+    const rawJson = result.results?.[0]?.value_json;
+    if (rawJson) {
+      try {
+        next = normalizeStoredDeployConfig(
+          JSON.parse(rawJson) as Partial<StoredPluginDeployConfig>,
+        );
+      } catch {
+        next = initialCfg;
+      }
+    }
 
     return c.json(toPublicStatus(next));
   });
@@ -489,7 +515,7 @@ export function createPluginDeployRoutes() {
       cfg.installation.workflowFile,
       cfg.installation.defaultBranch,
     );
-    if (latestRun) {
+    if (latestRun && JSON.stringify(latestRun) !== JSON.stringify(cfg.lastDeploy)) {
       cfg.lastDeploy = latestRun;
       await saveDeployConfig(db, cfg);
     }
@@ -498,12 +524,26 @@ export function createPluginDeployRoutes() {
 
   app.delete("/github-app", async (c) => {
     const db = c.get("db");
-    const cfg = await readDeployConfig(db);
-    const next: StoredPluginDeployConfig = {
-      ...DEFAULT_CONFIG,
-      plugins: cfg.plugins,
-    };
-    await saveDeployConfig(db, next);
+    const nowIso = new Date().toISOString();
+    const defaultJson = JSON.stringify(DEFAULT_CONFIG);
+    const result = await db
+      .prepare(
+        "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?) ON CONFLICT(key) DO UPDATE SET value_json = json_set(?, '$.plugins', COALESCE(json_extract(site_settings.value_json, '$.plugins'), json('[]'))), updated_at = excluded.updated_at RETURNING value_json",
+      )
+      .bind(SETTING_KEYS.PLUGIN_DEPLOY_CONFIG, defaultJson, nowIso, defaultJson)
+      .all<{ value_json: string }>();
+
+    let next = DEFAULT_CONFIG;
+    const rawJson = result.results?.[0]?.value_json;
+    if (rawJson) {
+      try {
+        next = normalizeStoredDeployConfig(
+          JSON.parse(rawJson) as Partial<StoredPluginDeployConfig>,
+        );
+      } catch {
+        next = DEFAULT_CONFIG;
+      }
+    }
     return c.json(toPublicStatus(next));
   });
 

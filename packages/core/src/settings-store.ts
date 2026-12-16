@@ -63,9 +63,9 @@ export function prepareCacheEpochBumpStatement(
 }
 
 export function parseCacheEpochFromBatchResult(
-  result: D1Result<{ value_json?: string }> | undefined,
+  result: { results?: unknown[] } | undefined,
 ): number {
-  const firstRow = result?.results?.[0];
+  const firstRow = result?.results?.[0] as { value_json?: string } | undefined;
   const parsed = firstRow?.value_json ? Number.parseInt(firstRow.value_json, 10) : Number.NaN;
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 2;
 }

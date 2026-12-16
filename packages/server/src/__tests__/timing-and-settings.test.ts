@@ -322,12 +322,12 @@ describe("Server-Timing headers and admin settings D1 RTT optimization", () => {
     const body = (await res.json()) as { ok: boolean; cacheEpoch: number };
     expect(body.ok).toBe(true);
     expect(body.cacheEpoch).toBe(2);
-    expect(getRtt()).toBeLessThanOrEqual(3);
+    expect(getRtt()).toBeLessThanOrEqual(2);
 
     const timing = res.headers.get("Server-Timing") ?? "";
     expect(timing).toContain("cors;dur=");
     expect(timing).toContain("auth;dur=");
-    expect(timing).toContain("settings_read;dur=");
+    expect(timing).not.toContain("settings_read;dur=");
     expect(timing).toContain("settings_write;dur=");
     expect(timing).toContain("handler;dur=");
     expect(timing).toContain("total;dur=");

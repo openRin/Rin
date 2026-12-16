@@ -5,7 +5,7 @@ import {
   type PatDTO,
 } from "@openrin/contracts";
 import { isAdmin } from "@openrin/core";
-import { deleteRow, findMany, findOne, insertRow, queryOne, sql, type TableRow } from "@openrin/db";
+import { findMany, type TableRow } from "@openrin/db";
 import { generateOpaqueToken, sha256Hex } from "../crypto.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
@@ -53,32 +53,38 @@ export function createTokenRoutes() {
     const input = c.req.valid<InferOutput<typeof CreatePatSchema>>("json");
     const db = c.get("db");
 
-    const duplicate = await queryOne<{ id: number }>(
-      db,
-      sql`SELECT id FROM api_tokens WHERE user_id = ${user.id} AND lower(trim(name)) = ${input.name.toLowerCase()} LIMIT 1`,
-    );
-    if (duplicate) {
-      throw new AppError("CONFLICT", 409, "tokens.nameExists", {
-        params: { name: input.name },
-      });
-    }
-
     const rawToken = `rin_pat_${generateOpaqueToken(24)}`;
     const prefix = rawToken.slice(0, 14);
     const tokenHash = await sha256Hex(rawToken);
     const expiresAt = input.expiresInDays
       ? new Date(Date.now() + input.expiresInDays * 86_400_000).toISOString()
       : null;
+    const nowIso = new Date().toISOString();
+    const normalizedName = input.name.trim().toLowerCase();
 
-    const row = await insertRow(db, "api_tokens", {
-      user_id: user.id,
-      name: input.name,
-      token_hash: tokenHash,
-      prefix,
-      scopes_json: JSON.stringify(input.scopes),
-      expires_at: expiresAt,
-      created_at: new Date().toISOString(),
-    });
+    const insertResult = await db
+      .prepare(
+        "INSERT INTO api_tokens (user_id, name, token_hash, prefix, scopes_json, expires_at, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM api_tokens WHERE user_id = ? AND lower(trim(name)) = ?) RETURNING *",
+      )
+      .bind(
+        user.id,
+        input.name,
+        tokenHash,
+        prefix,
+        JSON.stringify(input.scopes),
+        expiresAt,
+        nowIso,
+        user.id,
+        normalizedName,
+      )
+      .all<TableRow<"api_tokens">>();
+
+    const row = insertResult.results?.[0];
+    if (!row) {
+      throw new AppError("CONFLICT", 409, "tokens.nameExists", {
+        params: { name: input.name },
+      });
+    }
 
     const payload: CreatePatResponse = {
       pat: toPatDto(row),
@@ -92,16 +98,31 @@ export function createTokenRoutes() {
     const id = parseIdParam(c, "id", "tokens.invalidId");
 
     const db = c.get("db");
-    const token = await findOne(db, "api_tokens", { id });
-    if (!token) {
-      throw new AppError("NOT_FOUND", 404, "tokens.notFound");
+    if (isAdmin(user.role)) {
+      const deleted = await db
+        .prepare("DELETE FROM api_tokens WHERE id = ? RETURNING id")
+        .bind(id)
+        .all<{ id: number }>();
+      if (!deleted.results?.[0]?.id) {
+        throw new AppError("NOT_FOUND", 404, "tokens.notFound");
+      }
+      return c.json({ ok: true });
     }
 
-    if (token.user_id !== user.id && !isAdmin(user.role)) {
+    const batchResults = await db.batch([
+      db.prepare("SELECT user_id FROM api_tokens WHERE id = ? LIMIT 1").bind(id),
+      db
+        .prepare("DELETE FROM api_tokens WHERE id = ? AND user_id = ? RETURNING id")
+        .bind(id, user.id),
+    ]);
+    const existing = batchResults[0]?.results?.[0] as { user_id: number } | undefined;
+    if (!existing) {
+      throw new AppError("NOT_FOUND", 404, "tokens.notFound");
+    }
+    if (!(batchResults[1]?.results?.[0] as { id: number } | undefined)?.id) {
       throw new AppError("FORBIDDEN", 403, "tokens.cannotDeleteOther");
     }
 
-    await deleteRow(db, "api_tokens", { id });
     return c.json({ ok: true });
   });
 

@@ -4,8 +4,8 @@ import {
   UpdateUserSchema,
   type UsersListResponse,
 } from "@openrin/contracts";
-import { bumpCacheEpoch } from "@openrin/core";
-import { deleteRow, findMany, findOne, insertRow, queryOne, sql, updateRow } from "@openrin/db";
+import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "@openrin/core";
+import { findMany, prepUpdate, type TableRow } from "@openrin/db";
 import { hashPassword } from "../crypto.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
@@ -13,12 +13,15 @@ import { requirePermission } from "../middleware/auth.ts";
 import { Router } from "../router.ts";
 import { parseIdParam, toUserDto } from "../utils.ts";
 
-async function countActiveAdmins(db: D1Database): Promise<number> {
-  const row = await queryOne<{ count: number }>(
-    db,
-    sql`SELECT COUNT(*) AS count FROM users WHERE role = 'admin' AND status = 'active'`,
-  );
-  return Number(row?.count ?? 0);
+interface UserWithAdminCountRow extends TableRow<"users"> {
+  active_admins: number;
+}
+
+interface DeleteUserDiagnosticRow {
+  role: string;
+  status: string;
+  active_admins: number;
+  has_entries: number;
 }
 
 export function createUserRoutes() {
@@ -35,52 +38,39 @@ export function createUserRoutes() {
     const db = c.get("db");
     const input = c.req.valid<InferOutput<typeof CreateUserSchema>>("json");
 
-    const existing = await findOne(db, "users", { username: input.username });
-    if (existing) {
+    const nowIso = new Date().toISOString();
+    const passwordHash = await hashPassword(input.password);
+    const createdResult = await db
+      .prepare(
+        "INSERT INTO users (username, display_name, email, avatar_url, password_hash, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(username) DO NOTHING RETURNING *",
+      )
+      .bind(
+        input.username,
+        input.displayName || input.username,
+        input.email ?? null,
+        input.avatarUrl ?? null,
+        passwordHash,
+        input.role,
+        "active",
+        nowIso,
+        nowIso,
+      )
+      .all<TableRow<"users">>();
+
+    const created = createdResult.results?.[0];
+    if (!created) {
       throw new AppError("CONFLICT", 409, "users.usernameExists", {
         params: { username: input.username },
       });
     }
-
-    const nowIso = new Date().toISOString();
-    const created = await insertRow(db, "users", {
-      username: input.username,
-      display_name: input.displayName || input.username,
-      email: input.email ?? null,
-      avatar_url: input.avatarUrl ?? null,
-      password_hash: await hashPassword(input.password),
-      role: input.role,
-      status: "active",
-      created_at: nowIso,
-      updated_at: nowIso,
-    });
 
     return c.json({ user: toUserDto(created) }, 201);
   });
 
   app.patch("/:id", validateJson(UpdateUserSchema, "users.invalidUpdatePayload"), async (c) => {
     const id = parseIdParam(c, "id", "users.invalidId");
-
     const db = c.get("db");
-    const target = await findOne(db, "users", { id });
-    if (!target) {
-      throw new AppError("NOT_FOUND", 404, "users.notFound");
-    }
-
     const input = c.req.valid<InferOutput<typeof UpdateUserSchema>>("json");
-    const nextRole = input.role ?? target.role;
-    const nextStatus = input.status ?? target.status;
-
-    if (
-      target.role === "admin" &&
-      target.status === "active" &&
-      (nextRole !== "admin" || nextStatus !== "active")
-    ) {
-      const activeAdmins = await countActiveAdmins(db);
-      if (activeAdmins <= 1) {
-        throw new AppError("BAD_REQUEST", 400, "users.cannotDowngradeLastAdmin");
-      }
-    }
 
     let nextAvatarUrl: string | null | undefined;
     if (input.avatarUrl !== undefined) {
@@ -94,31 +84,75 @@ export function createUserRoutes() {
       }
     }
 
-    const updated = await updateRow(
-      db,
-      "users",
-      {
-        updated_at: new Date().toISOString(),
-        display_name: input.displayName,
-        email: input.email === "" ? null : input.email,
-        avatar_url: nextAvatarUrl,
-        role: input.role,
-        status: input.status,
-        password_hash:
-          input.password !== undefined ? await hashPassword(input.password) : undefined,
-      },
-      { id },
-    );
+    const needPreRead =
+      input.role !== undefined ||
+      input.status !== undefined ||
+      input.displayName !== undefined ||
+      input.avatarUrl !== undefined;
 
-    let cacheEpoch: number | undefined;
-    if (
-      (input.displayName !== undefined && input.displayName !== target.display_name) ||
-      (input.avatarUrl !== undefined && nextAvatarUrl !== target.avatar_url)
-    ) {
-      cacheEpoch = await bumpCacheEpoch(db);
+    let target: UserWithAdminCountRow | undefined;
+    if (needPreRead) {
+      const targetResult = await db
+        .prepare(
+          "SELECT *, (SELECT COUNT(*) FROM users WHERE role = 'admin' AND status = 'active') AS active_admins FROM users WHERE id = ? LIMIT 1",
+        )
+        .bind(id)
+        .all<UserWithAdminCountRow>();
+      target = targetResult.results?.[0];
+      if (!target) {
+        throw new AppError("NOT_FOUND", 404, "users.notFound");
+      }
+
+      const nextRole = input.role ?? target.role;
+      const nextStatus = input.status ?? target.status;
+      if (
+        target.role === "admin" &&
+        target.status === "active" &&
+        (nextRole !== "admin" || nextStatus !== "active") &&
+        Number(target.active_admins ?? 0) <= 1
+      ) {
+        throw new AppError("BAD_REQUEST", 400, "users.cannotDowngradeLastAdmin");
+      }
     }
 
-    return c.json({ user: toUserDto(updated!), cacheEpoch });
+    const nowIso = new Date().toISOString();
+    const shouldBumpEpoch = Boolean(
+      target &&
+        ((input.displayName !== undefined && input.displayName !== target.display_name) ||
+          (input.avatarUrl !== undefined && nextAvatarUrl !== target.avatar_url)),
+    );
+    const passwordHash =
+      input.password !== undefined ? await hashPassword(input.password) : undefined;
+
+    const batchResults = await db.batch([
+      prepUpdate(
+        db,
+        "users",
+        {
+          updated_at: nowIso,
+          display_name: input.displayName,
+          email: input.email === "" ? null : input.email,
+          avatar_url: nextAvatarUrl,
+          role: input.role,
+          status: input.status,
+          password_hash: passwordHash,
+        },
+        { id },
+        { returning: true },
+      ),
+      ...(shouldBumpEpoch ? [prepareCacheEpochBumpStatement(db, nowIso)] : []),
+    ]);
+
+    const updated = batchResults[0]?.results?.[0] as TableRow<"users"> | undefined;
+    if (!updated) {
+      throw new AppError("NOT_FOUND", 404, "users.notFound");
+    }
+
+    const cacheEpoch = shouldBumpEpoch
+      ? parseCacheEpochFromBatchResult(batchResults[1])
+      : undefined;
+
+    return c.json({ user: toUserDto(updated), cacheEpoch });
   });
 
   app.delete("/:id", async (c) => {
@@ -130,24 +164,37 @@ export function createUserRoutes() {
     }
 
     const db = c.get("db");
-    const target = await findOne(db, "users", { id });
-    if (!target) {
+    const deletedResult = await db
+      .prepare(
+        "DELETE FROM users WHERE id = ? AND NOT (role = 'admin' AND status = 'active' AND (SELECT COUNT(*) FROM users WHERE role = 'admin' AND status = 'active') <= 1) AND NOT EXISTS (SELECT 1 FROM entries WHERE author_id = ?) RETURNING id",
+      )
+      .bind(id, id)
+      .all<{ id: number }>();
+
+    if (!deletedResult.results?.[0]?.id) {
+      const diagResult = await db
+        .prepare(
+          "SELECT u.role, u.status, (SELECT COUNT(*) FROM users WHERE role = 'admin' AND status = 'active') AS active_admins, EXISTS(SELECT 1 FROM entries WHERE author_id = ?) AS has_entries FROM users u WHERE u.id = ? LIMIT 1",
+        )
+        .bind(id, id)
+        .all<DeleteUserDiagnosticRow>();
+      const diag = diagResult.results?.[0];
+      if (!diag) {
+        throw new AppError("NOT_FOUND", 404, "users.notFound");
+      }
+      if (
+        diag.role === "admin" &&
+        diag.status === "active" &&
+        Number(diag.active_admins ?? 0) <= 1
+      ) {
+        throw new AppError("BAD_REQUEST", 400, "users.cannotDeleteLastAdmin");
+      }
+      if (Number(diag.has_entries ?? 0) > 0) {
+        throw new AppError("CONFLICT", 409, "users.cannotDeleteOwner");
+      }
       throw new AppError("NOT_FOUND", 404, "users.notFound");
     }
 
-    if (target.role === "admin" && target.status === "active") {
-      const activeAdmins = await countActiveAdmins(db);
-      if (activeAdmins <= 1) {
-        throw new AppError("BAD_REQUEST", 400, "users.cannotDeleteLastAdmin");
-      }
-    }
-
-    const ownedEntry = await findOne(db, "entries", { author_id: id });
-    if (ownedEntry) {
-      throw new AppError("CONFLICT", 409, "users.cannotDeleteOwner");
-    }
-
-    await deleteRow(db, "users", { id });
     return c.json({ ok: true });
   });
 

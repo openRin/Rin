@@ -9,8 +9,9 @@ import {
   UpdateThemeSchema,
 } from "@openrin/contracts";
 import {
+  parseCacheEpochFromBatchResult,
   parseSiteSettingsRows,
-  readSetting,
+  prepareCacheEpochBumpStatement,
   resolveModuleStates,
   SETTING_KEYS,
   type SiteSettingBatchEntry,
@@ -34,7 +35,6 @@ import {
   DEFAULT_SITE_FOOTER,
   DEFAULT_STORAGE_S3,
   DEFAULT_WEBHOOK_CONFIG,
-  resolveSecretUpdate,
   type StoredAiConfig,
   type StoredCommentsConfig,
   type StoredFriendsConfig,
@@ -47,7 +47,7 @@ import {
 import type { StoredTurnstilePublic } from "../turnstile.ts";
 import { safeJsonParse } from "../utils.ts";
 import { invalidateMetaSettingCaches } from "./meta.ts";
-import type { StoredGitHubOAuthConfig } from "./oauth.ts";
+import { invalidateOAuthConfigCache, type StoredGitHubOAuthConfig } from "./oauth.ts";
 
 export type {
   StoredAiConfig,
@@ -214,36 +214,12 @@ export function createAdminSettingsRoutes(
       const timing = c.get("timing");
       const input = c.req.valid<InferOutput<typeof UpdateSiteSettingsSchema>>("json");
 
-      const keysToRead: string[] = [];
-      if (input.oauth?.github && !input.oauth.github.clientSecret?.trim()) {
-        keysToRead.push(SETTING_KEYS.OAUTH_GITHUB);
-      }
-      if (input.storage && !input.storage.s3SecretAccessKey?.trim()) {
-        keysToRead.push(SETTING_KEYS.STORAGE_S3);
-      }
-      if (input.ai && !input.ai.apiKey?.trim()) {
-        keysToRead.push(SETTING_KEYS.AI_CONFIG);
-      }
-      if (input.webhook && !input.webhook.secret?.trim()) {
-        keysToRead.push(SETTING_KEYS.WEBHOOK_CONFIG);
-      }
-
-      const existingMap = new Map<string, string>();
-      if (keysToRead.length > 0) {
-        const rows = await timing.time("settings_read", async () => {
-          const placeholders = keysToRead.map(() => "?").join(", ");
-          const res = await rawDb
-            .prepare(`SELECT key, value_json FROM site_settings WHERE key IN (${placeholders})`)
-            .bind(...keysToRead)
-            .all<RawSettingRow>();
-          return res.results ?? [];
-        });
-        for (const row of rows) {
-          existingMap.set(row.key, row.value_json);
-        }
-      }
-
       const updates: SiteSettingBatchEntry[] = [];
+      const preserveSecretUpdates: Array<{
+        key: string;
+        value: unknown;
+        secretField: string;
+      }> = [];
 
       if (input.siteName !== undefined) {
         updates.push({ key: SETTING_KEYS.SITE_NAME, value: input.siteName, isPublic: true });
@@ -289,76 +265,77 @@ export function createAdminSettingsRoutes(
       }
 
       if (input.oauth?.github) {
-        const prev = safeJsonParse<StoredGitHubOAuthConfig>(
-          existingMap.get(SETTING_KEYS.OAUTH_GITHUB),
-          DEFAULT_OAUTH_GITHUB,
-        );
-        const nextSecret = resolveSecretUpdate(prev.clientSecret, input.oauth.github.clientSecret);
-        updates.push({
-          key: SETTING_KEYS.OAUTH_GITHUB,
-          value: {
-            enabled: input.oauth.github.enabled,
-            clientId: input.oauth.github.clientId,
-            clientSecret: nextSecret,
-          },
-          isPublic: false,
-        });
+        const trimmedSecret = input.oauth.github.clientSecret?.trim() ?? "";
+        const value = {
+          enabled: input.oauth.github.enabled,
+          clientId: input.oauth.github.clientId,
+          clientSecret: trimmedSecret,
+        };
+        if (trimmedSecret) {
+          updates.push({ key: SETTING_KEYS.OAUTH_GITHUB, value, isPublic: false });
+        } else {
+          preserveSecretUpdates.push({
+            key: SETTING_KEYS.OAUTH_GITHUB,
+            value,
+            secretField: "clientSecret",
+          });
+        }
       }
 
       if (input.storage) {
-        const prev = safeJsonParse<StoredStorageConfig>(
-          existingMap.get(SETTING_KEYS.STORAGE_S3),
-          DEFAULT_STORAGE_S3,
-        );
-        const nextSecret = resolveSecretUpdate(
-          prev.s3SecretAccessKey,
-          input.storage.s3SecretAccessKey,
-        );
-        updates.push({
-          key: SETTING_KEYS.STORAGE_S3,
-          value: {
-            s3Endpoint: input.storage.s3Endpoint,
-            s3Bucket: input.storage.s3Bucket,
-            s3Region: input.storage.s3Region,
-            s3AccessHost: input.storage.s3AccessHost,
-            s3AccessKeyId: input.storage.s3AccessKeyId,
-            s3ForcePathStyle: Boolean(input.storage.s3ForcePathStyle),
-            s3Folder: input.storage.s3Folder ?? "",
-            s3SecretAccessKey: nextSecret,
-          },
-          isPublic: false,
-        });
+        const trimmedSecret = input.storage.s3SecretAccessKey?.trim() ?? "";
+        const value = {
+          s3Endpoint: input.storage.s3Endpoint,
+          s3Bucket: input.storage.s3Bucket,
+          s3Region: input.storage.s3Region,
+          s3AccessHost: input.storage.s3AccessHost,
+          s3AccessKeyId: input.storage.s3AccessKeyId,
+          s3ForcePathStyle: Boolean(input.storage.s3ForcePathStyle),
+          s3Folder: input.storage.s3Folder ?? "",
+          s3SecretAccessKey: trimmedSecret,
+        };
+        if (trimmedSecret) {
+          updates.push({ key: SETTING_KEYS.STORAGE_S3, value, isPublic: false });
+        } else {
+          preserveSecretUpdates.push({
+            key: SETTING_KEYS.STORAGE_S3,
+            value,
+            secretField: "s3SecretAccessKey",
+          });
+        }
       }
 
       if (input.ai) {
-        const prev = safeJsonParse<StoredAiConfig>(
-          existingMap.get(SETTING_KEYS.AI_CONFIG),
-          DEFAULT_AI_CONFIG,
-        );
-        const nextKey = resolveSecretUpdate(prev.apiKey, input.ai.apiKey);
-        updates.push({
-          key: SETTING_KEYS.AI_CONFIG,
-          value: {
-            apiUrl: input.ai.apiUrl,
-            model: input.ai.model,
-            prompt: input.ai.prompt,
-            apiKey: nextKey,
-          },
-          isPublic: false,
-        });
+        const trimmedKey = input.ai.apiKey?.trim() ?? "";
+        const value = {
+          apiUrl: input.ai.apiUrl,
+          model: input.ai.model,
+          prompt: input.ai.prompt,
+          apiKey: trimmedKey,
+        };
+        if (trimmedKey) {
+          updates.push({ key: SETTING_KEYS.AI_CONFIG, value, isPublic: false });
+        } else {
+          preserveSecretUpdates.push({
+            key: SETTING_KEYS.AI_CONFIG,
+            value,
+            secretField: "apiKey",
+          });
+        }
       }
 
       if (input.webhook) {
-        const prev = safeJsonParse<StoredWebhookConfig>(
-          existingMap.get(SETTING_KEYS.WEBHOOK_CONFIG),
-          DEFAULT_WEBHOOK_CONFIG,
-        );
-        const nextSecret = resolveSecretUpdate(prev.secret, input.webhook.secret);
-        updates.push({
-          key: SETTING_KEYS.WEBHOOK_CONFIG,
-          value: { url: input.webhook.url, secret: nextSecret },
-          isPublic: false,
-        });
+        const trimmedSecret = input.webhook.secret?.trim() ?? "";
+        const value = { url: input.webhook.url, secret: trimmedSecret };
+        if (trimmedSecret) {
+          updates.push({ key: SETTING_KEYS.WEBHOOK_CONFIG, value, isPublic: false });
+        } else {
+          preserveSecretUpdates.push({
+            key: SETTING_KEYS.WEBHOOK_CONFIG,
+            value,
+            secretField: "secret",
+          });
+        }
       }
 
       if (input.comments) {
@@ -404,8 +381,29 @@ export function createAdminSettingsRoutes(
 
       const cacheEpoch = await timing.time(
         "settings_write",
-        () => upsertSiteSettingsWithEpochBump(rawDb, updates),
-        `${updates.length} keys`,
+        async () => {
+          const nowIso = new Date().toISOString();
+          const stmts = [
+            ...updates.map((entry) =>
+              rawDb
+                .prepare(
+                  "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, is_public = excluded.is_public, updated_at = excluded.updated_at",
+                )
+                .bind(entry.key, JSON.stringify(entry.value), entry.isPublic ? 1 : 0, nowIso),
+            ),
+            ...preserveSecretUpdates.map((entry) =>
+              rawDb
+                .prepare(
+                  `INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?) ON CONFLICT(key) DO UPDATE SET value_json = json_set(excluded.value_json, '$.${entry.secretField}', COALESCE(json_extract(site_settings.value_json, '$.${entry.secretField}'), '')), is_public = excluded.is_public, updated_at = excluded.updated_at`,
+                )
+                .bind(entry.key, JSON.stringify(entry.value), nowIso),
+            ),
+            prepareCacheEpochBumpStatement(rawDb, nowIso),
+          ];
+          const results = await rawDb.batch(stmts);
+          return parseCacheEpochFromBatchResult(results[results.length - 1]);
+        },
+        `${updates.length + preserveSecretUpdates.length} keys`,
       );
 
       if (input.corsOrigins !== undefined) {
@@ -413,6 +411,9 @@ export function createAdminSettingsRoutes(
       }
       if (input.siteFavicon !== undefined || input.storage !== undefined) {
         invalidateMetaSettingCaches(c.env.DB);
+      }
+      if (input.oauth !== undefined) {
+        invalidateOAuthConfigCache(c.env.DB);
       }
 
       return c.json({ ok: true, cacheEpoch });
@@ -424,7 +425,6 @@ export function createAdminSettingsRoutes(
     requirePermission("modules:manage"),
     validateJson(UpdateModulesSchema, "settings.invalidModulesPayload"),
     async (c) => {
-      const db = c.get("db");
       const rawDb = c.get("rawDb");
       const timing = c.get("timing");
       const input = c.req.valid<InferOutput<typeof UpdateModulesSchema>>("json");
@@ -437,15 +437,27 @@ export function createAdminSettingsRoutes(
         }
       }
 
-      const existing = await timing.time("modules_read", () =>
-        readSetting<Record<string, boolean>>(db, SETTING_KEYS.MODULES_STATES, {}),
-      );
-      const merged = resolveModuleStates({ ...existing, ...input.modules }, extraManifests);
-      const cacheEpoch = await timing.time("modules_write", () =>
-        upsertSiteSettingsWithEpochBump(rawDb, [
-          { key: SETTING_KEYS.MODULES_STATES, value: merged, isPublic: true },
+      const nowIso = new Date().toISOString();
+      const defaultMerged = resolveModuleStates(input.modules, extraManifests);
+      const patchJson = JSON.stringify(input.modules);
+      const batchResults = await timing.time("modules_write", () =>
+        rawDb.batch([
+          rawDb
+            .prepare(
+              "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 1, ?) ON CONFLICT(key) DO UPDATE SET value_json = json_patch(COALESCE(site_settings.value_json, '{}'), ?), is_public = 1, updated_at = excluded.updated_at RETURNING value_json",
+            )
+            .bind(SETTING_KEYS.MODULES_STATES, JSON.stringify(defaultMerged), nowIso, patchJson),
+          prepareCacheEpochBumpStatement(rawDb, nowIso),
         ]),
       );
+
+      const rawValue = (batchResults[0]?.results?.[0] as { value_json?: string } | undefined)
+        ?.value_json;
+      const merged = resolveModuleStates(
+        safeJsonParse<Record<string, boolean>>(rawValue, defaultMerged),
+        extraManifests,
+      );
+      const cacheEpoch = parseCacheEpochFromBatchResult(batchResults[1]);
       invalidateFeatureStatesCache(c.env.DB);
       return c.json({ ok: true, modules: merged, cacheEpoch });
     },

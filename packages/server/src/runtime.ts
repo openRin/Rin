@@ -1,5 +1,5 @@
 import type { SupportedLocale } from "@openrin/contracts";
-import { dispatchWebhook, fetchSiteContextFast, readSetting, SETTING_KEYS } from "@openrin/core";
+import { dispatchWebhook, readSetting, resolveModuleStates, SETTING_KEYS } from "@openrin/core";
 import { generateAiSummaryForEntry } from "./ai-summary.ts";
 import { translateEntryToLocale } from "./ai-translate-entry.ts";
 import { resolveTaskQueue } from "./cf-bindings.ts";
@@ -100,17 +100,29 @@ export async function handleScheduled(
   const db = env.DB;
   const nowIso = new Date().toISOString();
 
-  await db
-    .prepare("DELETE FROM sessions WHERE expires_at < ?")
-    .bind(nowIso)
-    .run()
-    .catch(() => {});
+  let modules = resolveModuleStates();
+  try {
+    const [, modRes] = await db.batch([
+      db.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(nowIso),
+      db
+        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+        .bind(SETTING_KEYS.MODULES_STATES),
+    ]);
+    const rawMod = (modRes?.results?.[0] as { value_json?: string } | undefined)?.value_json;
+    if (rawMod) {
+      const parsed = JSON.parse(rawMod) as Partial<Record<string, boolean>>;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        modules = resolveModuleStates(parsed);
+      }
+    }
+  } catch {
+    // Best-effort cleanup and settings read
+  }
 
-  const site = await fetchSiteContextFast(db);
-  if (site.modules.friends) {
+  if (modules.friends) {
     await checkAllFriendsHealth(db).catch(() => {});
   }
-  if (site.modules["analytics-insights"] !== false) {
+  if (modules["analytics-insights"] !== false) {
     await compactAnalyticsBuckets(db).catch(() => {});
   }
 }

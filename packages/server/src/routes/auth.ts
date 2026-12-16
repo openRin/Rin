@@ -6,8 +6,12 @@ import {
   RefreshTokenSchema,
   UpdateProfileSchema,
 } from "@openrin/contracts";
-import { bumpCacheEpoch } from "@openrin/core";
-import { findOne, insertRow, queryOne, sql, type TableRow, updateRow } from "@openrin/db";
+import {
+  parseCacheEpochFromBatchResult,
+  prepareCacheEpochBumpStatement,
+  SETTING_KEYS,
+} from "@openrin/core";
+import { findOne, insertRow, prepUpdate, type TableRow, updateRow } from "@openrin/db";
 import {
   generateOpaqueToken,
   getOrCreateSigningSecret,
@@ -26,8 +30,24 @@ import { toUserDto } from "../utils.ts";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 14;
 const ACCESS_TOKEN_TTL_SECONDS = 60 * 15;
 
-interface RefreshHitRow extends TableRow<"users"> {
-  session_id: string;
+interface SessionIdRow {
+  id: string;
+}
+
+interface SecretRow {
+  value_json: string;
+}
+
+function parseStoredSecret(row: SecretRow | undefined): string | undefined {
+  if (!row?.value_json) {
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(row.value_json);
+    return typeof parsed === "string" && parsed.length >= 16 ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function createAuthRoutes() {
@@ -41,7 +61,23 @@ export function createAuthRoutes() {
       const db = c.get("db");
       const input = c.req.valid<InferOutput<typeof LoginSchema>>("json");
 
-      const userRow = await findOne(db, "users", { username: input.username });
+      const envSecret =
+        c.env.JWT_SECRET && c.env.JWT_SECRET.length >= 16 ? c.env.JWT_SECRET : undefined;
+      const needDbSecret = input.mode !== "cookie" && !envSecret;
+      const readBatch = await db.batch([
+        db.prepare("SELECT * FROM users WHERE username = ? LIMIT 1").bind(input.username),
+        ...(needDbSecret
+          ? [
+              db
+                .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+                .bind(SETTING_KEYS.AUTH_SIGNING_SECRET),
+            ]
+          : []),
+      ]);
+      const userRow = readBatch[0]?.results?.[0] as TableRow<"users"> | undefined;
+      const preloadedSecret = needDbSecret
+        ? parseStoredSecret(readBatch[1]?.results?.[0] as SecretRow | undefined)
+        : undefined;
 
       if (!userRow?.password_hash || userRow.status !== "active") {
         throw new AppError("UNAUTHORIZED", 401, "auth.invalidCredentials");
@@ -90,7 +126,7 @@ export function createAuthRoutes() {
           maxAge: SESSION_TTL_SECONDS,
         });
       } else {
-        const secret = await getOrCreateSigningSecret(db, c.env.JWT_SECRET, c.env.DB);
+        const secret = await getOrCreateSigningSecret(db, envSecret ?? preloadedSecret, c.env.DB);
         responseBody.accessToken = await timing.time("token_sign", () =>
           signAccessToken({ sub: userRow.id, sid: sessionId }, secret, ACCESS_TOKEN_TTL_SECONDS),
         );
@@ -109,37 +145,54 @@ export function createAuthRoutes() {
     async (c) => {
       const db = c.get("db");
       const { refreshToken } = c.req.valid<InferOutput<typeof RefreshTokenSchema>>("json");
-      const refreshHash = await sha256Hex(refreshToken);
+      const nextRefresh = generateOpaqueToken(32);
+      const nextExpiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000).toISOString();
+      const [refreshHash, nextRefreshHash] = await Promise.all([
+        sha256Hex(refreshToken),
+        sha256Hex(nextRefresh),
+      ]);
       const nowIso = new Date().toISOString();
+      const envSecret =
+        c.env.JWT_SECRET && c.env.JWT_SECRET.length >= 16 ? c.env.JWT_SECRET : undefined;
 
-      const hit = await queryOne<RefreshHitRow>(
-        db,
-        sql`SELECT s.id AS session_id, u.* FROM sessions s INNER JOIN users u ON s.user_id = u.id WHERE s.refresh_token_hash = ${refreshHash} AND s.revoked_at IS NULL AND s.expires_at > ${nowIso} LIMIT 1`,
-      );
+      const batchResults = await db.batch([
+        db
+          .prepare(
+            "UPDATE sessions SET refresh_token_hash = ?, expires_at = ? WHERE refresh_token_hash = ? AND revoked_at IS NULL AND expires_at > ? AND EXISTS (SELECT 1 FROM users u WHERE u.id = sessions.user_id AND u.status = 'active') RETURNING id",
+          )
+          .bind(nextRefreshHash, nextExpiresAt, refreshHash, nowIso),
+        db
+          .prepare(
+            "SELECT u.* FROM sessions s INNER JOIN users u ON s.user_id = u.id WHERE s.refresh_token_hash = ? LIMIT 1",
+          )
+          .bind(nextRefreshHash),
+        ...(!envSecret
+          ? [
+              db
+                .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+                .bind(SETTING_KEYS.AUTH_SIGNING_SECRET),
+            ]
+          : []),
+      ]);
 
-      if (hit?.status !== "active") {
+      const updatedSession = batchResults[0]?.results?.[0] as SessionIdRow | undefined;
+      const hitUser = batchResults[1]?.results?.[0] as TableRow<"users"> | undefined;
+      if (!updatedSession?.id || hitUser?.status !== "active") {
         throw new AppError("UNAUTHORIZED", 401, "auth.invalidRefreshToken");
       }
 
-      const nextRefresh = generateOpaqueToken(32);
-      const nextExpiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000).toISOString();
-
-      await updateRow(
-        db,
-        "sessions",
-        { refresh_token_hash: await sha256Hex(nextRefresh), expires_at: nextExpiresAt },
-        { id: hit.session_id },
-      );
-
-      const secret = await getOrCreateSigningSecret(db, c.env.JWT_SECRET, c.env.DB);
+      const preloadedSecret = !envSecret
+        ? parseStoredSecret(batchResults[2]?.results?.[0] as SecretRow | undefined)
+        : undefined;
+      const secret = await getOrCreateSigningSecret(db, envSecret ?? preloadedSecret, c.env.DB);
       const accessToken = await signAccessToken(
-        { sub: hit.id, sid: hit.session_id },
+        { sub: hitUser.id, sid: updatedSession.id },
         secret,
         ACCESS_TOKEN_TTL_SECONDS,
       );
 
       const body: AuthTokenResponse = {
-        user: toUserDto(hit),
+        user: toUserDto(hitUser),
         accessToken,
         refreshToken: nextRefresh,
         expiresIn: ACCESS_TOKEN_TTL_SECONDS,
@@ -178,11 +231,6 @@ export function createAuthRoutes() {
       const db = c.get("db");
       const input = c.req.valid<InferOutput<typeof UpdateProfileSchema>>("json");
 
-      const current = await findOne(db, "users", { id: actor.id });
-      if (!current) {
-        throw new AppError("NOT_FOUND", 404, "users.notFound");
-      }
-
       let nextAvatarUrl: string | null | undefined;
       if (input.avatarUrl !== undefined) {
         const trimmedAvatar = input.avatarUrl?.trim() ?? "";
@@ -197,6 +245,10 @@ export function createAuthRoutes() {
 
       let nextPasswordHash: string | undefined;
       if (input.newPassword !== undefined) {
+        const current = await findOne(db, "users", { id: actor.id });
+        if (!current) {
+          throw new AppError("NOT_FOUND", 404, "users.notFound");
+        }
         if (current.password_hash) {
           if (!input.currentPassword) {
             throw new AppError("VALIDATION_ERROR", 400, "auth.currentPasswordRequired");
@@ -209,29 +261,36 @@ export function createAuthRoutes() {
         nextPasswordHash = await hashPassword(input.newPassword);
       }
 
-      const row = await updateRow(
-        db,
-        "users",
-        {
-          updated_at: new Date().toISOString(),
-          display_name: input.displayName,
-          email: input.email === "" ? null : input.email,
-          avatar_url: nextAvatarUrl,
-          password_hash: nextPasswordHash,
-        },
-        { id: actor.id },
-      );
+      const shouldBumpEpoch =
+        (input.displayName !== undefined && input.displayName !== actor.displayName) ||
+        (input.avatarUrl !== undefined && nextAvatarUrl !== actor.avatarUrl);
+      const nowIso = new Date().toISOString();
+
+      const updateResults = await db.batch([
+        prepUpdate(
+          db,
+          "users",
+          {
+            updated_at: nowIso,
+            display_name: input.displayName,
+            email: input.email === "" ? null : input.email,
+            avatar_url: nextAvatarUrl,
+            password_hash: nextPasswordHash,
+          },
+          { id: actor.id },
+          { returning: true },
+        ),
+        ...(shouldBumpEpoch ? [prepareCacheEpochBumpStatement(db, nowIso)] : []),
+      ]);
+
+      const row = updateResults[0]?.results?.[0] as TableRow<"users"> | undefined;
       if (!row) {
-        throw new AppError("INTERNAL_ERROR", 500, "auth.profileUpdateFailed");
+        throw new AppError("NOT_FOUND", 404, "users.notFound");
       }
 
-      let cacheEpoch: number | undefined;
-      if (
-        (input.displayName !== undefined && input.displayName !== current.display_name) ||
-        (input.avatarUrl !== undefined && nextAvatarUrl !== current.avatar_url)
-      ) {
-        cacheEpoch = await bumpCacheEpoch(db);
-      }
+      const cacheEpoch = shouldBumpEpoch
+        ? parseCacheEpochFromBatchResult(updateResults[1])
+        : undefined;
 
       return c.json({ user: toUserDto(row), cacheEpoch });
     },

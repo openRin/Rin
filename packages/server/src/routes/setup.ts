@@ -8,7 +8,7 @@ import {
   type UserStatus,
 } from "@openrin/contracts";
 import { SETTING_KEYS } from "@openrin/core";
-import { findOne, insertRow, prepInsert } from "@openrin/db";
+import { findOne, prepInsert, type TableRow } from "@openrin/db";
 import {
   generateOpaqueToken,
   getOrCreateSigningSecret,
@@ -24,11 +24,19 @@ import { Router, setCookie } from "../router.ts";
 
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 14;
 const ACCESS_TOKEN_TTL_SECONDS = 60 * 15;
+const initializedCache = new WeakMap<D1Database, boolean>();
 
-async function isSiteInitialized(db: D1Database): Promise<boolean> {
+async function isSiteInitialized(db: D1Database, cacheKey?: D1Database): Promise<boolean> {
+  if (cacheKey && initializedCache.get(cacheKey)) {
+    return true;
+  }
   try {
     const row = await findOne(db, "site_settings", { key: SETTING_KEYS.SITE_INITIALIZED });
-    return row?.value_json === "true";
+    const initialized = row?.value_json === "true";
+    if (initialized && cacheKey) {
+      initializedCache.set(cacheKey, true);
+    }
+    return initialized;
   } catch {
     return false;
   }
@@ -38,7 +46,7 @@ export function createSetupRoutes() {
   const app = new Router<ServerEnv>();
 
   app.get("/status", async (c) => {
-    const initialized = await isSiteInitialized(c.get("db"));
+    const initialized = await isSiteInitialized(c.get("db"), c.env.DB);
     const body: SetupStatusResponse = {
       initialized,
       embeddedAdminEnabled: c.env.RIN_DISABLE_EMBEDDED_ADMIN !== "true",
@@ -48,24 +56,13 @@ export function createSetupRoutes() {
 
   app.post("/", validateJson(SetupInitialAdminSchema, "setup.invalidInput"), async (c) => {
     const db = c.get("db");
-    if (await isSiteInitialized(db)) {
+    if (await isSiteInitialized(db, c.env.DB)) {
       throw new AppError("CONFLICT", 409, "setup.alreadyInitialized");
     }
 
     const input = c.req.valid<InferOutput<typeof SetupInitialAdminSchema>>("json");
     const passwordHash = await hashPassword(input.password);
     const nowIso = new Date().toISOString();
-
-    const adminUser = await insertRow(db, "users", {
-      username: input.username,
-      display_name: input.displayName || input.username,
-      email: input.email ?? null,
-      password_hash: passwordHash,
-      role: "admin",
-      status: "active",
-      created_at: nowIso,
-      updated_at: nowIso,
-    });
 
     const signingSecret = c.env.JWT_SECRET || generateOpaqueToken(32);
     const settingsToInsert: Array<[string, string, number]> = [
@@ -96,7 +93,22 @@ export function createSetupRoutes() {
       sha256Hex(refreshToken),
     ]);
 
-    await db.batch([
+    const batchResults = await db.batch([
+      prepInsert(
+        db,
+        "users",
+        {
+          username: input.username,
+          display_name: input.displayName || input.username,
+          email: input.email ?? null,
+          password_hash: passwordHash,
+          role: "admin",
+          status: "active",
+          created_at: nowIso,
+          updated_at: nowIso,
+        },
+        { returning: true },
+      ),
       ...settingsToInsert.map(([key, value_json, is_public]) =>
         prepInsert(
           db,
@@ -108,18 +120,28 @@ export function createSetupRoutes() {
           },
         ),
       ),
-      prepInsert(db, "sessions", {
-        id: sessionId,
-        user_id: adminUser.id,
-        token_hash: tokenHash,
-        refresh_token_hash: refreshTokenHash,
-        mode: input.mode,
-        user_agent: c.req.header("User-Agent") ?? "",
-        ip_address: c.req.header("CF-Connecting-IP") ?? "",
-        expires_at: expiresAt,
-        created_at: nowIso,
-      }),
+      db
+        .prepare(
+          "INSERT INTO sessions (id, user_id, token_hash, refresh_token_hash, mode, user_agent, ip_address, expires_at, created_at) VALUES (?, (SELECT id FROM users WHERE username = ? LIMIT 1), ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(
+          sessionId,
+          input.username,
+          tokenHash,
+          refreshTokenHash,
+          input.mode,
+          c.req.header("User-Agent") ?? "",
+          c.req.header("CF-Connecting-IP") ?? "",
+          expiresAt,
+          nowIso,
+        ),
     ]);
+
+    const adminUser = batchResults[0]?.results?.[0] as TableRow<"users"> | undefined;
+    if (!adminUser) {
+      throw new AppError("INTERNAL_ERROR", 500, "setup.failed");
+    }
+    initializedCache.set(c.env.DB, true);
 
     const userDto: UserDTO = {
       id: adminUser.id,

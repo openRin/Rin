@@ -5,9 +5,14 @@ import type {
   AnalyticsSeriesDTO,
   AnalyticsTimeseriesResponseDTO,
 } from "@openrin/contracts";
+import { SETTING_KEYS } from "@openrin/core";
 import { AppError } from "../../errors.ts";
 import { floorToStep } from "./collector.ts";
-import { readBucketStorageStats } from "./compactor.ts";
+import {
+  buildStorageStatsFromRows,
+  parseCompactionStateJson,
+  readBucketStorageStats,
+} from "./compactor.ts";
 import {
   GRANULARITY_SECONDS,
   GROUP_BY_DIMENSION,
@@ -246,30 +251,40 @@ export async function queryAnalyticsTimeseries(
 
   const dimension = GROUP_BY_DIMENSION[groupBy];
   let rows: BucketRow[] = [];
+  let storage: ReturnType<typeof buildStorageStatsFromRows>;
   try {
-    const res = await db
-      .prepare(
-        "SELECT (bucket_ts / ?) * ? AS slot_ts, metric, dim_key, SUM(count) AS total " +
-          "FROM analytics_buckets " +
-          "WHERE tier IN (0, 1, 2) AND dimension = ? AND bucket_ts >= ? AND bucket_ts < ? " +
-          "GROUP BY slot_ts, metric, dim_key",
-      )
-      .bind(bucketSeconds, bucketSeconds, dimension, firstSlot, lastSlot + bucketSeconds)
-      .all<BucketRow>();
-    rows = res.results ?? [];
+    const [tsRes, stateRes, tierRes] = await db.batch([
+      db
+        .prepare(
+          "SELECT (bucket_ts / ?) * ? AS slot_ts, metric, dim_key, SUM(count) AS total " +
+            "FROM analytics_buckets " +
+            "WHERE tier IN (0, 1, 2) AND dimension = ? AND bucket_ts >= ? AND bucket_ts < ? " +
+            "GROUP BY slot_ts, metric, dim_key",
+        )
+        .bind(bucketSeconds, bucketSeconds, dimension, firstSlot, lastSlot + bucketSeconds),
+      db
+        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+        .bind(SETTING_KEYS.ANALYTICS_INSIGHTS_STATE),
+      db.prepare("SELECT tier, COUNT(*) AS cnt FROM analytics_buckets GROUP BY tier"),
+    ]);
+    rows = (tsRes?.results ?? []) as BucketRow[];
+    const state = parseCompactionStateJson(
+      (stateRes?.results?.[0] as { value_json?: string } | undefined)?.value_json,
+    );
+    const tierRows = (tierRes?.results ?? []) as Array<{ tier: number; cnt: number }>;
+    storage = buildStorageStatsFromRows(tierRows, state);
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     if (!msg.includes("no such table: analytics_buckets")) {
       throw error;
     }
+    storage = await readBucketStorageStats(db);
   }
 
   const titleMap =
     groupBy === "page"
       ? await resolvePageTitles(db, [...new Set(rows.map((r) => r.dim_key))])
       : new Map<string, string>();
-
-  const storage = await readBucketStorageStats(db);
 
   return {
     startAt,

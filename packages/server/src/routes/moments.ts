@@ -5,8 +5,13 @@ import {
   type SupportedLocale,
   UpsertMomentSchema,
 } from "@openrin/contracts";
-import { bumpCacheEpoch, fetchMomentsPageFast, hasPermission } from "@openrin/core";
-import { deleteRow, findOne, insertRow, updateRow } from "@openrin/db";
+import {
+  fetchMomentsPageFast,
+  hasPermission,
+  parseCacheEpochFromBatchResult,
+  prepareCacheEpochBumpStatement,
+} from "@openrin/core";
+import { findOne, prepDelete, prepInsert, prepUpdate, type TableRow } from "@openrin/db";
 import { normalizeLocaleTag } from "@openrin/i18n";
 import { renderMarkdownEdgeFallback, sanitizeRenderedHtml } from "@openrin/markdown/edge";
 import type { ServerEnv } from "../env.ts";
@@ -91,17 +96,29 @@ export function createMomentsRoutes() {
       const safeTranslations = sanitizeMomentTranslations(input.translations);
       const nowIso = new Date().toISOString();
 
-      const row = await insertRow(db, "moments", {
-        author_id: user.id,
-        content_md: input.contentMd,
-        rendered_html: renderedHtml,
-        media_json: JSON.stringify(safeMedia),
-        translations_json: JSON.stringify(safeTranslations),
-        created_at: nowIso,
-        updated_at: nowIso,
-      });
+      const batchResults = await db.batch([
+        prepInsert(
+          db,
+          "moments",
+          {
+            author_id: user.id,
+            content_md: input.contentMd,
+            rendered_html: renderedHtml,
+            media_json: JSON.stringify(safeMedia),
+            translations_json: JSON.stringify(safeTranslations),
+            created_at: nowIso,
+            updated_at: nowIso,
+          },
+          { returning: true },
+        ),
+        prepareCacheEpochBumpStatement(db, nowIso),
+      ]);
 
-      const cacheEpoch = await bumpCacheEpoch(db);
+      const row = batchResults[0]?.results?.[0] as TableRow<"moments"> | undefined;
+      if (!row) {
+        throw new AppError("INTERNAL_ERROR", 500, "moments.createFailed");
+      }
+      const cacheEpoch = parseCacheEpochFromBatchResult(batchResults[1]);
       const moment: MomentDTO = {
         id: row.id,
         authorId: row.author_id,
@@ -146,20 +163,23 @@ export function createMomentsRoutes() {
       const safeTranslations = sanitizeMomentTranslations(input.translations);
       const nowIso = new Date().toISOString();
 
-      await updateRow(
-        db,
-        "moments",
-        {
-          content_md: input.contentMd,
-          rendered_html: renderedHtml,
-          media_json: JSON.stringify(safeMedia),
-          translations_json: JSON.stringify(safeTranslations),
-          updated_at: nowIso,
-        },
-        { id },
-      );
+      const batchResults = await db.batch([
+        prepUpdate(
+          db,
+          "moments",
+          {
+            content_md: input.contentMd,
+            rendered_html: renderedHtml,
+            media_json: JSON.stringify(safeMedia),
+            translations_json: JSON.stringify(safeTranslations),
+            updated_at: nowIso,
+          },
+          { id },
+        ),
+        prepareCacheEpochBumpStatement(db, nowIso),
+      ]);
 
-      const cacheEpoch = await bumpCacheEpoch(db);
+      const cacheEpoch = parseCacheEpochFromBatchResult(batchResults[1]);
       return c.json({ ok: true, cacheEpoch });
     },
   );
@@ -182,8 +202,11 @@ export function createMomentsRoutes() {
       throw new AppError("FORBIDDEN", 403, "moments.notOwner");
     }
 
-    await deleteRow(db, "moments", { id });
-    const cacheEpoch = await bumpCacheEpoch(db);
+    const batchResults = await db.batch([
+      prepDelete(db, "moments", { id }),
+      prepareCacheEpochBumpStatement(db),
+    ]);
+    const cacheEpoch = parseCacheEpochFromBatchResult(batchResults[1]);
     return c.json({ ok: true, cacheEpoch });
   });
 
