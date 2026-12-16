@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import { hashPassword } from "../crypto.ts";
 import type { RinEnv, ServerEnv } from "../env.ts";
 import { type CreateApiAppOptions, createApiApp, Router } from "../index.ts";
@@ -11,7 +12,7 @@ import { verifyTurnstileIfEnabled } from "../turnstile.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 
 async function createTestApp(extra?: {
-  communityModules?: CreateApiAppOptions["communityModules"];
+  communityPlugins?: CreateApiAppOptions["communityPlugins"];
 }) {
   invalidateCorsOriginsCache();
   const sqlite = new Database(":memory:");
@@ -46,7 +47,7 @@ async function createTestApp(extra?: {
 
   const d1 = createSqliteD1Mock(sqlite);
   const env: RinEnv = { DB: d1, JWT_SECRET: "test-secret" };
-  const app = createApiApp({ communityModules: extra?.communityModules });
+  const app = createApiApp({ communityPlugins: extra?.communityPlugins });
   return { sqlite, d1, env, app };
 }
 
@@ -219,10 +220,12 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
     );
   });
 
-  test("community module routes mount under /v1/plugins/:id and respect module toggle", async () => {
+  test("community plugin routes mount and dispose cleanly on module toggle", async () => {
     const { app, env } = await createTestApp({
-      communityModules: [
+      communityPlugins: [
         {
+          id: "guestbook",
+          defaultEnabled: true,
           manifest: {
             id: "guestbook",
             name: "Guestbook",
@@ -232,11 +235,16 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
             navPath: "/guestbook",
             community: true,
           },
-          createApiRoutes() {
-            const sub = new Router<ServerEnv>();
-            sub.get("/ping", (c) => c.json({ pong: true }));
-            return sub;
-          },
+          load: () =>
+            defineServerPlugin({
+              id: "guestbook",
+              inject: ["router"],
+              apply(ctx) {
+                const sub = new Router<ServerEnv>();
+                sub.get("/ping", (c) => c.json({ pong: true }));
+                ctx.onDispose(ctx.require("router").route("/v1/plugins/guestbook", sub as never));
+              },
+            }),
         },
       ],
     });
@@ -260,7 +268,7 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
       new Request("http://localhost/v1/plugins/guestbook/ping"),
       env,
     );
-    expect(pingBlocked.status).toBe(403);
+    expect(pingBlocked.status).toBe(404);
   });
 
   test("friends notice Markdown compiles & sanitizes XSS, preserves autoAccept, and site exposes navPages", async () => {

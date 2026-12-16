@@ -1,4 +1,8 @@
-import { BUNDLED_MIGRATIONS } from "./migrations-manifest.ts";
+import { BUNDLED_MIGRATIONS, type BundledMigration } from "./migrations-manifest.ts";
+
+export type { BundledMigration };
+
+import { recordPluginOwnedTables } from "./plugin-storage.ts";
 
 export interface MigrationStatus {
   applied: string[];
@@ -100,30 +104,45 @@ async function readAppliedMigrationNames(db: D1Database): Promise<string[]> {
   }
 }
 
-export async function getMigrationStatus(db: D1Database): Promise<MigrationStatus> {
+export async function getMigrationStatus(
+  db: D1Database,
+  extraMigrations: readonly BundledMigration[] = [],
+): Promise<MigrationStatus> {
+  const allMigrations = [...BUNDLED_MIGRATIONS, ...extraMigrations];
   const applied = await readAppliedMigrationNames(db);
   const appliedSet = new Set(applied);
-  const pending = BUNDLED_MIGRATIONS.filter((m) => !appliedSet.has(m.name)).map((m) => m.name);
+  const pending = allMigrations.filter((m) => !appliedSet.has(m.name)).map((m) => m.name);
   return {
     applied,
     pending,
-    total: BUNDLED_MIGRATIONS.length,
+    total: allMigrations.length,
   };
 }
 
-export async function applyPendingMigrations(db: D1Database): Promise<ApplyMigrationsResult> {
+export async function applyPendingMigrations(
+  db: D1Database,
+  extraMigrations: readonly BundledMigration[] = [],
+): Promise<ApplyMigrationsResult> {
   await db
     .prepare(
       "CREATE TABLE IF NOT EXISTS d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)",
     )
     .run();
 
+  const allMigrations = [...BUNDLED_MIGRATIONS, ...extraMigrations];
   const alreadyApplied = await readAppliedMigrationNames(db);
   const appliedSet = new Set(alreadyApplied);
   const newlyApplied: string[] = [];
 
-  for (const migration of BUNDLED_MIGRATIONS) {
-    if (appliedSet.has(migration.name)) continue;
+  for (const migration of allMigrations) {
+    if (appliedSet.has(migration.name)) {
+      if (migration.pluginId && migration.ownedTables?.length) {
+        await recordPluginOwnedTables(db, migration.pluginId, migration.ownedTables).catch(
+          () => {},
+        );
+      }
+      continue;
+    }
 
     const stmts = splitSqlStatements(migration.sql);
     const insertRecord = db
@@ -147,6 +166,10 @@ export async function applyPendingMigrations(db: D1Database): Promise<ApplyMigra
         }
       }
       await insertRecord.run();
+    }
+
+    if (migration.pluginId && migration.ownedTables?.length) {
+      await recordPluginOwnedTables(db, migration.pluginId, migration.ownedTables).catch(() => {});
     }
 
     appliedSet.add(migration.name);

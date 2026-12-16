@@ -2,18 +2,19 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { defineConfig } from "vite";
 
-interface PluginStylesJson {
+interface PluginAssetsJson {
   themes?: Record<string, string>;
   modules?: Record<string, string>;
+  islands?: Record<string, string>;
 }
 
 function readPluginStyleInputs(): Record<string, string> {
   try {
     const raw = readFileSync(
-      resolve(import.meta.dirname, "src/generated/plugin-styles.json"),
+      resolve(import.meta.dirname, "src/generated/plugin-assets.json"),
       "utf8",
     );
-    const parsed = JSON.parse(raw) as PluginStylesJson;
+    const parsed = JSON.parse(raw) as PluginAssetsJson;
     const inputs: Record<string, string> = {};
     for (const [id, path] of Object.entries(parsed.themes ?? {})) {
       inputs[`theme-${id}`] = path;

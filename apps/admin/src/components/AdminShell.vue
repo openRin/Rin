@@ -36,6 +36,7 @@ import {
 } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
+import { adminNavItems } from "../lib/admin-kernel.ts";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { hasLoadedModuleStates, isModuleEnabled } from "../lib/modules.ts";
@@ -45,6 +46,7 @@ import { refreshSystemNotices } from "../lib/system-notices.ts";
 import { routeNavigationState } from "../router/index.ts";
 import AdminSkeleton from "./AdminSkeleton.vue";
 import AdminSystemNotices from "./AdminSystemNotices.vue";
+import PluginSlot from "./PluginSlot.vue";
 import ProfileDialog from "./ProfileDialog.vue";
 
 const route = useRoute();
@@ -168,6 +170,19 @@ function isNavActive(to: string): boolean {
   return currentPath === to || (to !== "/" && currentPath.startsWith(`${to}/`));
 }
 
+const PLUGIN_ICON_MAP: Record<string, typeof LayoutDashboard> = {
+  sparkles: Sparkles,
+  "message-square": MessageSquare,
+  "heart-handshake": HeartHandshake,
+  upload: Upload,
+  puzzle: Puzzle,
+  "file-text": FileText,
+  settings: Settings,
+  globe: Globe,
+  users: Users,
+  image: Image,
+};
+
 const navSections = computed<
   Array<{
     to: string;
@@ -176,45 +191,41 @@ const navSections = computed<
     adminOnly: boolean;
     featureId?: FeatureId;
   }>
->(() => [
-  { to: "/", label: t("admin.dashboard"), icon: LayoutDashboard, adminOnly: false },
-  { to: "/entries", label: t("admin.entries"), icon: FileText, adminOnly: false },
-  { to: "/pages", label: t("admin.pages"), icon: FolderKanban, adminOnly: false },
-  {
-    to: "/moments",
-    label: t("admin.moments"),
-    icon: Sparkles,
-    adminOnly: false,
-    featureId: "moments",
-  },
-  {
-    to: "/comments",
-    label: t("admin.comments"),
-    icon: MessageSquare,
-    adminOnly: true,
-    featureId: "comments",
-  },
-  {
-    to: "/friends",
-    label: t("admin.friends"),
-    icon: HeartHandshake,
-    adminOnly: true,
-    featureId: "friends",
-  },
-  { to: "/media", label: t("admin.media"), icon: Image, adminOnly: false },
-  {
-    to: "/importer",
-    label: t("admin.importer"),
-    icon: Upload,
-    adminOnly: true,
-    featureId: "importer",
-  },
-  { to: "/modules", label: t("admin.modules"), icon: Puzzle, adminOnly: true },
-  { to: "/themes", label: t("admin.themes"), icon: Palette, adminOnly: true },
-  { to: "/users", label: t("admin.users"), icon: Users, adminOnly: true },
-  { to: "/tokens", label: t("admin.tokens"), icon: KeyRound, adminOnly: false },
-  { to: "/settings", label: t("admin.settings"), icon: Settings, adminOnly: true },
-]);
+>(() => {
+  const dynamicContent = adminNavItems.value
+    .filter((item) => item.order < 50)
+    .map((item) => ({
+      to: item.to,
+      label: item.labelKey ? t(item.labelKey as TranslationKey) : (item.label ?? item.id),
+      icon: (typeof item.icon === "string" && PLUGIN_ICON_MAP[item.icon]) || Puzzle,
+      adminOnly: Boolean(item.adminOnly),
+      ...(item.featureId ? { featureId: item.featureId as FeatureId } : {}),
+    }));
+
+  const dynamicSystem = adminNavItems.value
+    .filter((item) => item.order >= 50)
+    .map((item) => ({
+      to: item.to,
+      label: item.labelKey ? t(item.labelKey as TranslationKey) : (item.label ?? item.id),
+      icon: (typeof item.icon === "string" && PLUGIN_ICON_MAP[item.icon]) || Puzzle,
+      adminOnly: Boolean(item.adminOnly),
+      ...(item.featureId ? { featureId: item.featureId as FeatureId } : {}),
+    }));
+
+  return [
+    { to: "/", label: t("admin.dashboard"), icon: LayoutDashboard, adminOnly: false },
+    { to: "/entries", label: t("admin.entries"), icon: FileText, adminOnly: false },
+    { to: "/pages", label: t("admin.pages"), icon: FolderKanban, adminOnly: false },
+    ...dynamicContent,
+    { to: "/media", label: t("admin.media"), icon: Image, adminOnly: false },
+    ...dynamicSystem,
+    { to: "/modules", label: t("admin.modules"), icon: Puzzle, adminOnly: true },
+    { to: "/themes", label: t("admin.themes"), icon: Palette, adminOnly: true },
+    { to: "/users", label: t("admin.users"), icon: Users, adminOnly: true },
+    { to: "/tokens", label: t("admin.tokens"), icon: KeyRound, adminOnly: false },
+    { to: "/settings", label: t("admin.settings"), icon: Settings, adminOnly: true },
+  ];
+});
 </script>
 
 <template>
@@ -297,6 +308,7 @@ const navSections = computed<
           <h1 class="rin-text" data-size="sm" data-weight="semibold" data-truncate="true">{{ pageTitle }}</h1>
         </RinRow>
         <RinRow :gap="2" align="center" style="flex-shrink: 0;">
+          <PluginSlot name="header:actions" />
           <RinButton
             v-if="renderVersionState.outdatedCount > 0 && !renderVersionState.promptOpen"
             variant="secondary"

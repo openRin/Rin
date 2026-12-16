@@ -5,7 +5,8 @@ import {
   resolveMirrorBucket,
   type ServerEnv,
 } from "@openrin/server";
-import { COMMUNITY_MODULES, FORCED_MODULE_IDS, THEME_METADATA_LIST } from "../../rin.config.ts";
+import { THEME_METADATA_LIST } from "../../rin.config.ts";
+import { COMMUNITY_SERVER_PLUGINS, FORCED_MODULE_IDS } from "../generated/server-plugins.ts";
 import { invalidateEdgeEpoch } from "../lib/edge-cache.ts";
 import { invalidateIsolateCaches } from "../lib/isolate-cache.ts";
 import {
@@ -26,7 +27,7 @@ function getApiRouter(): { router: Router<ServerEnv>; bootMs: number } {
       "/api",
       createApiApp({
         themes: THEME_METADATA_LIST,
-        communityModules: COMMUNITY_MODULES,
+        communityPlugins: COMMUNITY_SERVER_PLUGINS,
         lockedModuleIds: FORCED_MODULE_IDS,
         onMirrorSync: async (origin, env, options) => {
           const mirror = resolveMirrorBucket(env);

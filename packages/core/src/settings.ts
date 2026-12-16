@@ -36,6 +36,7 @@ export const SETTING_KEYS = {
   TURNSTILE_SECRET: "turnstile.secret",
   ANALYTICS_INSIGHTS_STATE: "analytics.insights.state",
   PLUGIN_DEPLOY_CONFIG: "plugins.github_app",
+  PLUGIN_CONFIGS: "plugins.configs",
 } as const;
 
 export const DEFAULT_I18N_SETTINGS: I18nSettings = {

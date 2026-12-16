@@ -81,7 +81,7 @@ export function buildThemeNavItems(
   locale: SupportedLocale,
   strippedPath: string,
   t: TranslateFn,
-  extraNavItems: readonly { label: string; path: string }[] = [],
+  pluginNavItems: readonly { label: string; path: string }[] = [],
 ): ThemeNavItem[] {
   const defaultLocale = site.i18n.defaultLocale;
   const items: ThemeNavItem[] = [
@@ -95,26 +95,16 @@ export function buildThemeNavItems(
       href: buildLocalizedPath("/archive", locale, defaultLocale),
       active: strippedPath.startsWith("/archive"),
     },
-    {
-      label: t("nav.tags"),
-      href: buildLocalizedPath("/tags", locale, defaultLocale),
-      active: strippedPath.startsWith("/tags"),
-    },
   ];
 
-  if (site.modules.moments) {
+  for (const extra of pluginNavItems) {
+    const cleanPath = extra.path.startsWith("/") ? extra.path : `/${extra.path}`;
+    const href = buildLocalizedPath(cleanPath, locale, defaultLocale);
+    if (items.some((item) => item.href === href)) continue;
     items.push({
-      label: t("nav.moments"),
-      href: buildLocalizedPath("/moments", locale, defaultLocale),
-      active: strippedPath.startsWith("/moments"),
-    });
-  }
-
-  if (site.modules.friends) {
-    items.push({
-      label: t("nav.friends"),
-      href: buildLocalizedPath("/friends", locale, defaultLocale),
-      active: strippedPath.startsWith("/friends"),
+      label: extra.label,
+      href,
+      active: strippedPath === cleanPath || strippedPath.startsWith(`${cleanPath}/`),
     });
   }
 
@@ -127,23 +117,6 @@ export function buildThemeNavItems(
     items.push({
       label,
       href,
-      active: strippedPath === cleanPath || strippedPath.startsWith(`${cleanPath}/`),
-    });
-  }
-
-  if (site.modules.search) {
-    items.push({
-      label: t("nav.search"),
-      href: buildLocalizedPath("/search", locale, defaultLocale),
-      active: strippedPath.startsWith("/search"),
-    });
-  }
-
-  for (const extra of extraNavItems) {
-    const cleanPath = extra.path.startsWith("/") ? extra.path : `/${extra.path}`;
-    items.push({
-      label: extra.label,
-      href: buildLocalizedPath(cleanPath, locale, defaultLocale),
       active: strippedPath === cleanPath || strippedPath.startsWith(`${cleanPath}/`),
     });
   }

@@ -19,6 +19,31 @@ export function createAssetManifest(manifest: Manifest): WebAssetManifest {
     FriendApply: "src/islands/friend-apply.ts",
     Search: "src/islands/search.ts",
   };
+  const themeCss: Record<string, string> = {
+    classic: `/${entry("src/styles/theme-classic.less").file}`,
+  };
+  const pluginCss: Record<string, string> = {};
+  try {
+    const pluginAssets = JSON.parse(
+      readFileSync(resolve(webDir, "src/generated/plugin-assets.json"), "utf8"),
+    ) as {
+      themes?: Record<string, string>;
+      modules?: Record<string, string>;
+      islands?: Record<string, string>;
+    };
+    for (const [id, relPath] of Object.entries(pluginAssets.themes ?? {})) {
+      themeCss[id] = `/${entry(relPath).file}`;
+    }
+    for (const [id, relPath] of Object.entries(pluginAssets.modules ?? {})) {
+      pluginCss[id] = `/${entry(relPath).file}`;
+    }
+    for (const [name, relPath] of Object.entries(pluginAssets.islands ?? {})) {
+      islandEntries[name] = relPath;
+    }
+  } catch {
+    // No community plugin assets configured.
+  }
+
   const boot = entry("src/client/islands-boot.ts");
   function preloads(name: string) {
     const files = new Set<string>();
@@ -35,22 +60,9 @@ export function createAssetManifest(manifest: Manifest): WebAssetManifest {
     return [...files];
   }
 
-  const themeCss: Record<string, string> = {
-    classic: `/${entry("src/styles/theme-classic.less").file}`,
-  };
-  const pluginCss: Record<string, string> = {};
-  try {
-    const pluginStyles = JSON.parse(
-      readFileSync(resolve(webDir, "src/generated/plugin-styles.json"), "utf8"),
-    ) as { themes?: Record<string, string>; modules?: Record<string, string> };
-    for (const [id, relPath] of Object.entries(pluginStyles.themes ?? {})) {
-      themeCss[id] = `/${entry(relPath).file}`;
-    }
-    for (const [id, relPath] of Object.entries(pluginStyles.modules ?? {})) {
-      pluginCss[id] = `/${entry(relPath).file}`;
-    }
-  } catch {
-    // No community styles configured.
+  const islandPreloads: Record<string, string[]> = {};
+  for (const name of Object.keys(islandEntries)) {
+    islandPreloads[name] = preloads(name);
   }
 
   return {
@@ -60,11 +72,7 @@ export function createAssetManifest(manifest: Manifest): WebAssetManifest {
     pluginCss,
     islandsEntry: `/${boot.file}`,
     enhancerEntry: `/${entry("src/client/enhancer.ts").file}`,
-    islandPreloads: {
-      Comments: preloads("Comments"),
-      FriendApply: preloads("FriendApply"),
-      Search: preloads("Search"),
-    },
+    islandPreloads,
   };
 }
 

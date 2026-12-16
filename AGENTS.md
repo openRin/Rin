@@ -8,10 +8,11 @@ Edge blogging platform: Cloudflare Workers + D1, Workers-native micro-frameworks
 
 ## Acyclic DAG (strictly downward `@openrin/*`)
 
-1. `contracts`, `i18n`, `markdown`, `db`, `ui` — `ui` is app-agnostic (no router/API/business logic).
-2. `core`, `theme-sdk` — `theme-sdk` never imports `@openrin/db` or `cloudflare:workers`.
-3. `theme-classic`, `server` — themes only import `theme-sdk`, `ui`, `i18n`, `contracts` (never D1/`cloudflare:workers`).
-4. `apps/web`, `apps/admin` — `apps/admin` uses HTTP only (`@openrin/contracts`).
+1. `contracts`, `i18n`, `markdown`, `db`, `ui`, `plugin-kernel` — `ui` and `plugin-kernel` are app-agnostic (no router/API/D1/business logic).
+2. `edge-core` — Zero-business-logic Cloudflare empty-shell kernel (`drivers`, `static`, `live`, `resources`, `worker`); depends only on `contracts` and `plugin-kernel`.
+3. `core`, `theme-sdk` — `theme-sdk` never imports `@openrin/db` or `cloudflare:workers`.
+4. `theme-classic`, `server` — themes only import `theme-sdk`, `ui`, `i18n`, `contracts` (never D1/`cloudflare:workers`); `RinTheme` must export `Layout: (props: ThemeLayoutProps) => SsrNode`. `server` mounts foundation plugins (`auth`, `entries`, `media`) + 10 feature plugins on `@openrin/plugin-kernel` + `@openrin/edge-core`.
+5. `apps/web`, `apps/admin` — `apps/admin` uses HTTP only (`@openrin/contracts`, `@openrin/plugin-kernel`, `@openrin/edge-core/resources`). `apps/web` runs `renderer-jsx` + 8 SSR plugins and `/_live/*` endpoints. All plugins share equal storage/Disable/Purge semantics.
 
 ## Rules
 

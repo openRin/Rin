@@ -29,7 +29,6 @@ import {
   Plus,
   Save,
   SlidersHorizontal,
-  Sparkles,
   Trash2,
 } from "lucide-vue-next";
 import { computed, onMounted, reactive, ref } from "vue";
@@ -42,6 +41,7 @@ import AiTranslateDialog, {
 import ArticleImagePickerDialog from "../components/ArticleImagePickerDialog.vue";
 import EntrySettingsDialog from "../components/EntrySettingsDialog.vue";
 import MarkdownEditor from "../components/MarkdownEditor.vue";
+import PluginSlot from "../components/PluginSlot.vue";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { compileMarkdownInBrowser } from "../lib/markdown-renderer.ts";
@@ -569,16 +569,14 @@ const editorMoreMenuItems = computed<RinDropdownMenuItem[]>(() => {
             <Languages :size="14" />
             <span>{{ t("adminEditor.aiTranslate") }}</span>
           </RinButton>
-          <RinButton
-            v-if="entryId && isModuleEnabled('ai-summary')"
-            variant="secondary"
-            size="sm"
-            :disabled="aiGenerating"
-            @click="generateAiSummary"
-          >
-            <Sparkles :size="14" />
-            <span>{{ aiGenerating ? t("adminEditor.summarizing") : t("adminEditor.aiSummary") }}</span>
-          </RinButton>
+          <PluginSlot
+            name="editor:actions"
+            :slot-props="{
+              entryId,
+              aiGenerating,
+              onGenerateAiSummary: generateAiSummary,
+            }"
+          />
           <RinButton variant="secondary" size="sm" :disabled="saving" @click="handleSave()">
             <Save :size="14" />
             <span>{{ t("common.save") }}</span>

@@ -22,6 +22,7 @@ import { Images } from "lucide-vue-next";
 import { useAvatarUpload } from "../lib/avatar-upload.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { isModuleEnabled } from "../lib/modules.ts";
+import PluginSlot from "./PluginSlot.vue";
 
 const open = defineModel<boolean>("open", { default: false });
 const slug = defineModel<string>("slug", { default: "" });
@@ -61,6 +62,7 @@ const { uploadAvatar, avatarLabels } = useAvatarUpload();
           :placeholder="t('adminEditor.slugPlaceholder')"
         />
         <RinInput
+          v-if="isModuleEnabled('tags')"
           id="e-tags"
           v-model="tagsText"
           :label="t('adminEditor.tags')"
@@ -143,6 +145,11 @@ const { uploadAvatar, avatarLabels } = useAvatarUpload();
         <RinCheckbox id="e-pinned" v-model="pinned" :label="t('adminEditor.pinned')" />
         <RinCheckbox id="e-listed" v-model="listed" :label="t('adminEditor.listed')" />
       </RinRow>
+
+      <PluginSlot
+        name="editor:meta"
+        :slot-props="{ tagsText, currentTranslation: props.currentTranslation }"
+      />
 
       <RinRow justify="end">
         <RinButton type="button" size="sm" @click="open = false">

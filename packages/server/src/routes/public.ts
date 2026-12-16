@@ -2,7 +2,6 @@ import type {
   EntryType,
   FeatureManifest,
   SiteBootstrapResponse,
-  SupportedLocale,
   ThemeMetadata,
 } from "@openrin/contracts";
 import {
@@ -15,6 +14,7 @@ import {
 import { normalizeLocaleTag } from "@openrin/i18n";
 import type { ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";
+import { tagsEntryBatchContributor, tagsFastBatchContributor } from "../plugins/tags/server.ts";
 import { Router } from "../router.ts";
 
 export function createPublicRoutes(
@@ -63,7 +63,12 @@ export function createPublicRoutes(
     const offset = Math.max(0, Number.parseInt(c.req.query("offset") ?? "", 10) || 0);
     const tagSlug = c.req.query("tag")?.trim() || undefined;
 
-    const batch = await fetchPublishedEntriesBatchFast(rawDb, { type, tagSlug });
+    const tagsActive = c.get("pluginHost")?.kernel.getFiber("tags")?.state === "active";
+    const batch = await fetchPublishedEntriesBatchFast(rawDb, {
+      type,
+      tagSlug,
+      contributors: tagsActive ? [tagsFastBatchContributor] : [],
+    });
     const locale = normalizeLocaleTag(c.req.query("locale")) ?? batch.site.i18n.defaultLocale;
     const limit = Math.min(
       50,
@@ -81,7 +86,10 @@ export function createPublicRoutes(
 
   app.get("/entries/:slug", async (c) => {
     const slug = c.req.param("slug");
-    const batch = await fetchEntryPageFast(c.get("rawDb"), slug);
+    const tagsActive = c.get("pluginHost")?.kernel.getFiber("tags")?.state === "active";
+    const batch = await fetchEntryPageFast(c.get("rawDb"), slug, undefined, {
+      contributors: tagsActive ? [tagsEntryBatchContributor] : [],
+    });
     const locale = normalizeLocaleTag(c.req.query("locale")) ?? batch.site.i18n.defaultLocale;
     const built = batch.buildEntry(locale);
     if (!built) {
@@ -89,14 +97,6 @@ export function createPublicRoutes(
     }
     c.header("Cache-Control", "public, max-age=15, s-maxage=60, stale-while-revalidate=300");
     return c.json(built.entry);
-  });
-
-  app.get("/tags", async (c) => {
-    const batch = await fetchPublishedEntriesBatchFast(c.get("rawDb"), { type: "post" });
-    const locale = normalizeLocaleTag(c.req.query("locale")) ?? batch.site.i18n.defaultLocale;
-    const items = batch.buildTagCounts(locale as SupportedLocale);
-    c.header("Cache-Control", "public, max-age=15, s-maxage=60, stale-while-revalidate=300");
-    return c.json({ items });
   });
 
   return app;

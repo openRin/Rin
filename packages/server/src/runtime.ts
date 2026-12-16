@@ -1,21 +1,14 @@
-import type { RinPluginScheduledContext, SupportedLocale } from "@openrin/contracts";
-import {
-  dispatchWebhook,
-  parseLockedModuleIds,
-  readSetting,
-  resolveModuleStates,
-  SETTING_KEYS,
-} from "@openrin/core";
-import { generateAiSummaryForEntry } from "./ai-summary.ts";
+import type { RinD1Database, SupportedLocale } from "@openrin/contracts";
+import { dispatchWebhook, readSetting, SETTING_KEYS } from "@openrin/core";
 import { translateEntryToLocale } from "./ai-translate-entry.ts";
 import { resolveTaskQueue } from "./cf-bindings.ts";
-import type { RinEnv } from "./env.ts";
-import { checkAllFriendsHealth } from "./friends-health.ts";
-import type { ServerCommunityModule } from "./index.ts";
+import type { RinEnv, ServerEnv } from "./env.ts";
 import { compressAssetWithImagesBinding } from "./media-compress.ts";
 import { invalidateCorsOriginsCache } from "./middleware/cors.ts";
 import { invalidateFeatureStatesCache } from "./middleware/feature.ts";
-import { compactAnalyticsBuckets } from "./plugins/analytics-insights/compactor.ts";
+import { type RegisteredServerPluginEntry, ServerPluginHost } from "./plugin-host.ts";
+import { createBuiltinServerPlugins } from "./plugins/builtin.ts";
+import { Router } from "./router.ts";
 import type { StoredWebhookConfig } from "./routes/admin-settings.ts";
 import { invalidateMetaSettingCaches } from "./routes/meta.ts";
 import { invalidateOAuthConfigCache } from "./routes/oauth.ts";
@@ -30,10 +23,6 @@ export interface WaitUntilContext {
   waitUntil(promise: Promise<unknown>): void;
 }
 
-/**
- * Dispatches work to Cloudflare Queue when bound, gracefully falling back
- * to ctx.waitUntil() so Free Tier deployments work with zero Queue bindings.
- */
 export async function enqueueOrRunTask(
   env: RinEnv,
   ctx: WaitUntilContext | undefined,
@@ -123,37 +112,41 @@ export interface HandleScheduledResult {
   cacheEpoch?: number;
 }
 
+function createBackgroundHost(
+  db: D1Database,
+  communityPlugins: readonly RegisteredServerPluginEntry[] = [],
+  staticLockedIds: readonly string[] = [],
+): ServerPluginHost {
+  const dummyApp = new Router<ServerEnv>();
+  return new ServerPluginHost(
+    dummyApp,
+    db,
+    [
+      ...createBuiltinServerPlugins(() => new Response("Not Found", { status: 404 })),
+      ...communityPlugins,
+    ],
+    staticLockedIds,
+  );
+}
+
 export async function handleScheduled(
   controller: ScheduledController,
   env: RinEnv,
   ctx: ExecutionContext,
-  communityModules: readonly ServerCommunityModule[] = [],
+  communityPlugins: readonly RegisteredServerPluginEntry[] = [],
   staticLockedIds: readonly string[] = [],
+  existingHost?: ServerPluginHost,
 ): Promise<HandleScheduledResult> {
   const db = env.DB;
   const nowIso = new Date().toISOString();
-  const extraManifests = communityModules.map((mod) => mod.manifest);
-  const lockedIds = parseLockedModuleIds(env.RIN_FORCE_PLUGINS, extraManifests, staticLockedIds);
-
-  let modules = resolveModuleStates(undefined, extraManifests, lockedIds);
   let epochBefore = 0;
   try {
-    const [, modRes, epochRes] = await db.batch([
+    const [, epochRes] = await db.batch([
       db.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(nowIso),
-      db
-        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
-        .bind(SETTING_KEYS.MODULES_STATES),
       db
         .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
         .bind(SETTING_KEYS.CACHE_EPOCH),
     ]);
-    const rawMod = (modRes?.results?.[0] as { value_json?: string } | undefined)?.value_json;
-    if (rawMod) {
-      const parsed = JSON.parse(rawMod) as Partial<Record<string, boolean>>;
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        modules = resolveModuleStates(parsed, extraManifests, lockedIds);
-      }
-    }
     const rawEpoch = (epochRes?.results?.[0] as { value_json?: string } | undefined)?.value_json;
     if (rawEpoch) {
       const parsedEpoch = Number(JSON.parse(rawEpoch));
@@ -162,40 +155,26 @@ export async function handleScheduled(
       }
     }
   } catch {
-    // Best-effort cleanup and settings read
+    // Best-effort cleanup and epoch read
   }
 
-  if (modules.friends) {
-    await checkAllFriendsHealth(db).catch(() => {});
-  }
-  if (modules["analytics-insights"] !== false) {
-    await compactAnalyticsBuckets(db).catch(() => {});
-  }
+  const host = existingHost ?? createBackgroundHost(db, communityPlugins, staticLockedIds);
+  await host.reconcile(env, db);
+  await host.runCronAll({
+    db: db as unknown as RinD1Database,
+    env: env as unknown as Record<string, unknown>,
+    controller,
+    execCtx: ctx,
+  });
 
-  let ranPluginScheduled = false;
-  for (const mod of communityModules) {
-    if (!mod.onScheduled || !modules[mod.manifest.id]) {
-      continue;
-    }
-    ranPluginScheduled = true;
-    await mod.onScheduled({
-      db: db as unknown as RinPluginScheduledContext["db"],
-      env: env as unknown as Record<string, unknown>,
-      controller,
-      ctx,
-    });
-  }
-
-  if (ranPluginScheduled) {
-    const epochAfter = await readCacheEpoch(db);
-    if (epochAfter > epochBefore) {
-      invalidateFeatureStatesCache(db);
-      invalidateCorsOriginsCache();
-      invalidateMetaSettingCaches(db);
-      invalidateOAuthConfigCache(db);
-      invalidateSetupInitializedCache(db);
-      return { invalidated: true, cacheEpoch: epochAfter };
-    }
+  const epochAfter = await readCacheEpoch(db);
+  if (epochAfter > epochBefore) {
+    invalidateFeatureStatesCache(db);
+    invalidateCorsOriginsCache();
+    invalidateMetaSettingCaches(db);
+    invalidateOAuthConfigCache(db);
+    invalidateSetupInitializedCache(db);
+    return { invalidated: true, cacheEpoch: epochAfter };
   }
 
   return { invalidated: false };
@@ -205,17 +184,33 @@ export async function handleQueue(
   batch: MessageBatch<unknown>,
   env: RinEnv,
   _ctx: ExecutionContext,
+  communityPlugins: readonly RegisteredServerPluginEntry[] = [],
+  staticLockedIds: readonly string[] = [],
+  existingHost?: ServerPluginHost,
 ): Promise<void> {
   const db = env.DB;
+  const host = existingHost ?? createBackgroundHost(db, communityPlugins, staticLockedIds);
+  await host.reconcile(env, db);
 
   for (const message of batch.messages) {
     try {
       const task = message.body as BackgroundTaskPayload | null;
-      if (task?.type === "ai-summary") {
-        const entryId = Number(task.data?.entryId);
-        const locale = typeof task.data?.locale === "string" ? task.data.locale : undefined;
-        if (Number.isFinite(entryId) && entryId > 0) {
-          await generateAiSummaryForEntry(db, entryId, locale, undefined, "en", env);
+      const attempts = typeof message.attempts === "number" ? message.attempts : 1;
+      const isFinalAttempt = attempts >= 3;
+
+      if (task?.type === "media-compress") {
+        const assetId = Number(task.data?.assetId);
+        const overwrite = task.data?.overwrite === true;
+        const jobId = typeof task.data?.jobId === "string" ? task.data.jobId : undefined;
+        if (Number.isFinite(assetId) && assetId > 0) {
+          const res = await compressAssetWithImagesBinding(env, db, assetId, {
+            overwrite,
+            jobId,
+            skipFailureRecord: !isFinalAttempt,
+          });
+          if (!res.ok && !res.skipped && !isFinalAttempt) {
+            throw new Error("Media compression failed");
+          }
         }
       } else if (task?.type === "ai-translate-entry") {
         const entryId = Number(task.data?.entryId);
@@ -229,8 +224,6 @@ export async function handleQueue(
             : undefined;
         const overwrite = task.data?.overwrite === true;
         const jobId = typeof task.data?.jobId === "string" ? task.data.jobId : undefined;
-        const attempts = typeof message.attempts === "number" ? message.attempts : 1;
-        const isFinalAttempt = attempts >= 3;
 
         if (Number.isFinite(entryId) && entryId > 0 && targetLocale) {
           const res = await translateEntryToLocale(db, entryId, targetLocale, {
@@ -244,22 +237,6 @@ export async function handleQueue(
             throw new Error(res.reason || "AI entry translation failed");
           }
         }
-      } else if (task?.type === "media-compress") {
-        const assetId = Number(task.data?.assetId);
-        const overwrite = task.data?.overwrite === true;
-        const jobId = typeof task.data?.jobId === "string" ? task.data.jobId : undefined;
-        const attempts = typeof message.attempts === "number" ? message.attempts : 1;
-        const isFinalAttempt = attempts >= 3;
-        if (Number.isFinite(assetId) && assetId > 0) {
-          const res = await compressAssetWithImagesBinding(env, db, assetId, {
-            overwrite,
-            jobId,
-            skipFailureRecord: !isFinalAttempt,
-          });
-          if (!res.ok && !res.skipped && !isFinalAttempt) {
-            throw new Error("Media compression failed");
-          }
-        }
       } else if (task?.type === "webhook") {
         const webhookCfg = await readSetting<StoredWebhookConfig>(db, SETTING_KEYS.WEBHOOK_CONFIG, {
           url: "",
@@ -270,6 +247,18 @@ export async function handleQueue(
             webhookCfg,
             String(task.data?.event ?? "rin.event"),
             (task.data?.payload as Record<string, unknown>) ?? {},
+          );
+        }
+      } else if (task?.type) {
+        const handled = await host.dispatchQueueTask(task.type, task.data ?? {}, {
+          db: db as unknown as RinD1Database,
+          env: env as unknown as Record<string, unknown>,
+          attempts,
+          isFinalAttempt,
+        });
+        if (!handled) {
+          console.warn(
+            `[queue] Dropping task "${task.type}" because no active plugin handles it (disabled or uninstalled).`,
           );
         }
       }

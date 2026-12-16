@@ -13,25 +13,16 @@ import {
   parseCacheEpochFromBatchResult,
   prepareCacheEpochBumpStatement,
 } from "@openrin/core";
-import {
-  findOne,
-  insertRow,
-  prepDelete,
-  prepInsert,
-  prepUpdate,
-  sql,
-  type TableRow,
-} from "@openrin/db";
+import { findOne, insertRow, prepDelete, prepInsert, prepUpdate, type TableRow } from "@openrin/db";
 import { generateAiSummaryForEntry } from "../ai-summary.ts";
 import { resolveTaskQueue } from "../cf-bindings.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError, resolveRequestLocaleFromContext, validateJson } from "../errors.ts";
-import { prepareDeleteEntryFtsStatement, prepareSyncEntryFtsStatements } from "../fts.ts";
 import { requireAuth } from "../middleware/auth.ts";
 import { requireFeature } from "../middleware/feature.ts";
 import { Router } from "../router.ts";
 import { enqueueOrRunTask } from "../runtime.ts";
-import { compileTranslation, prepareSyncTagsStatements } from "../services/entry-writer.ts";
+import { compileTranslation } from "../services/entry-writer.ts";
 import { parseIdParam, parseOptionalPagination, safeJsonParse } from "../utils.ts";
 import { registerEntryBatchRoutes } from "./entries-batch.ts";
 import { registerEntryBulkRoutes } from "./entries-bulk.ts";
@@ -77,6 +68,14 @@ export function createEntryRoutes() {
       conditions.push("e.author_id = ?");
       args.push(authorIdFilter);
     }
+    const host = c.get("pluginHost");
+    if (host) {
+      await host.kernel.events.serial("entries:filter", {
+        query: c.req.query(),
+        conditions,
+        params: args,
+      });
+    }
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")} ` : "";
     const pagination = parseOptionalPagination(c, { defaultLimit: 20, maxLimit: 100 });
 
@@ -89,13 +88,9 @@ export function createEntryRoutes() {
       render_version: number;
       render_mode: string;
     }> = [];
-    let tagJoinRows: Array<{
-      entry_id: number;
-      slug: string;
-    }> = [];
 
     if (pagination === null) {
-      const [entryBatchRes, trBatchRes, tagBatchRes] = await db.batch([
+      const [entryBatchRes, trBatchRes] = await db.batch([
         db
           .prepare(
             `SELECT e.*, u.display_name AS author_name FROM entries e LEFT JOIN users u ON e.author_id = u.id ${whereClause}ORDER BY e.pinned DESC, e.updated_at DESC, e.id DESC`,
@@ -104,11 +99,6 @@ export function createEntryRoutes() {
         db
           .prepare(
             `SELECT t.entry_id, t.locale, t.title, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id ${whereClause}ORDER BY t.sort_order ASC, t.id ASC`,
-          )
-          .bind(...args),
-        db
-          .prepare(
-            `SELECT et.entry_id, tg.slug FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id INNER JOIN entries e ON et.entry_id = e.id ${whereClause}`,
           )
           .bind(...args),
       ]);
@@ -122,7 +112,6 @@ export function createEntryRoutes() {
 
       total = entryRows.length;
       translationRows = (trBatchRes?.results ?? []) as typeof translationRows;
-      tagJoinRows = (tagBatchRes?.results ?? []) as typeof tagJoinRows;
     } else {
       const [countRes, entryBatchRes] = await db.batch([
         db.prepare(`SELECT COUNT(*) AS total FROM entries e ${whereClause}`).bind(...args),
@@ -143,21 +132,15 @@ export function createEntryRoutes() {
 
       const entryIds = entryRows.map((r) => r.id);
       const placeholders = entryIds.map(() => "?").join(", ");
-      const [trBatchRes, tagBatchRes] = await db.batch([
+      const [trBatchRes] = await db.batch([
         db
           .prepare(
             `SELECT t.entry_id, t.locale, t.title, t.render_version, t.render_mode FROM entry_translations t WHERE t.entry_id IN (${placeholders}) ORDER BY t.sort_order ASC, t.id ASC`,
           )
           .bind(...entryIds),
-        db
-          .prepare(
-            `SELECT et.entry_id, tg.slug FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id WHERE et.entry_id IN (${placeholders})`,
-          )
-          .bind(...entryIds),
       ]);
 
       translationRows = (trBatchRes?.results ?? []) as typeof translationRows;
-      tagJoinRows = (tagBatchRes?.results ?? []) as typeof tagJoinRows;
     }
 
     const trMap = new Map<number, AdminEntryListItemDTO["translations"]>();
@@ -170,13 +153,6 @@ export function createEntryRoutes() {
         renderMode: tr.render_mode as AdminEntryListItemDTO["translations"][number]["renderMode"],
       });
       trMap.set(tr.entry_id, list);
-    }
-
-    const tagMap = new Map<number, string[]>();
-    for (const row of tagJoinRows) {
-      const list = tagMap.get(row.entry_id) ?? [];
-      list.push(row.slug);
-      tagMap.set(row.entry_id, list);
     }
 
     const items: AdminEntryListItemDTO[] = entryRows.map((row) => ({
@@ -192,8 +168,15 @@ export function createEntryRoutes() {
       authorId: row.author_id,
       authorName: row.author_name ?? "Unknown",
       translations: trMap.get(row.id) ?? [],
-      tagSlugs: tagMap.get(row.id) ?? [],
+      tagSlugs: [],
     }));
+
+    if (host && items.length > 0) {
+      await host.kernel.events.serial("entry:hydrate-batch", {
+        entryIds: items.map((i) => i.id),
+        entries: items as unknown as Array<Record<string, unknown>>,
+      });
+    }
 
     return c.json({ items, total });
   });
@@ -206,17 +189,11 @@ export function createEntryRoutes() {
     const id = parseIdParam(c, "id", "entries.invalidId");
 
     const db = c.get("db");
-    const [entryBatchRes, trBatchRes, tagBatchRes] = await db.batch([
+    const [entryBatchRes, trBatchRes] = await db.batch([
       db.prepare("SELECT * FROM entries WHERE id = ? LIMIT 1").bind(id),
       db
         .prepare(
           "SELECT * FROM entry_translations WHERE entry_id = ? ORDER BY sort_order ASC, id ASC",
-        )
-        .bind(id),
-      db
-        .prepare(
-          sql`SELECT t.slug FROM entry_tags et INNER JOIN tags t ON et.tag_id = t.id WHERE et.entry_id = ${id}`
-            .text,
         )
         .bind(id),
     ]);
@@ -230,7 +207,6 @@ export function createEntryRoutes() {
     }
 
     const translationRows = (trBatchRes?.results ?? []) as TableRow<"entry_translations">[];
-    const tagRows = (tagBatchRes?.results ?? []) as Array<{ slug: string }>;
 
     const defaultFeatures: EntryFeatures = {
       hasCode: false,
@@ -250,7 +226,7 @@ export function createEntryRoutes() {
       publishedAt: entryRow.published_at,
       updatedAt: entryRow.updated_at,
       authorId: entryRow.author_id,
-      tagSlugs: tagRows.map((t) => t.slug),
+      tagSlugs: [],
       translations: translationRows.map((tr) => ({
         id: tr.id,
         locale: tr.locale as SupportedLocale,
@@ -265,6 +241,14 @@ export function createEntryRoutes() {
         renderMode: tr.render_mode as AdminEntryDetailDTO["translations"][number]["renderMode"],
       })),
     };
+
+    const host = c.get("pluginHost");
+    if (host) {
+      await host.kernel.events.serial("entry:hydrate-batch", {
+        entryIds: [detail.id],
+        entries: [detail as unknown as Record<string, unknown>],
+      });
+    }
 
     return c.json(detail);
   });
@@ -318,9 +302,10 @@ export function createEntryRoutes() {
       );
     }
 
-    const ftsPayload = [];
+    const host = c.get("pluginHost");
+    const markdownHooks = host?.kernel.service("markdown")?.getHooks();
     for (const [sortOrder, tr] of input.translations.entries()) {
-      const compiled = compileTranslation(tr);
+      const compiled = compileTranslation(tr, markdownHooks);
       writeStmts.push(
         prepInsert(db, "entry_translations", {
           entry_id: created.id,
@@ -339,21 +324,18 @@ export function createEntryRoutes() {
           updated_at: nowIso,
         }),
       );
-      ftsPayload.push({
-        locale: tr.locale,
-        title: tr.title,
-        summary: tr.summary,
-        plainText: compiled.plainText,
-      });
     }
 
-    writeStmts.push(
-      ...prepareSyncTagsStatements(db, created.id, input.tagSlugs, { replace: false, nowIso }),
-      ...prepareSyncEntryFtsStatements(c.get("rawDb"), created.id, created.status, ftsPayload, {
-        skipDelete: true,
-      }),
-      prepareCacheEpochBumpStatement(db, nowIso),
-    );
+    if (host) {
+      await host.kernel.events.serial("entry:write-batch", {
+        entryId: created.id,
+        isNew: true,
+        body: input as unknown as Record<string, unknown>,
+        nowIso,
+        statements: writeStmts,
+      });
+    }
+    writeStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
 
     const batchResults = await db.batch(writeStmts);
     const finalSlug = rawSlug
@@ -363,6 +345,22 @@ export function createEntryRoutes() {
     const cacheEpoch = parseCacheEpochFromBatchResult(
       batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }>,
     );
+
+    if (host) {
+      await host.kernel.events.parallel("entry:after-create", {
+        entryId: created.id,
+        slug: finalSlug,
+        type: created.type,
+        status: created.status,
+      });
+      if (created.status === "published") {
+        await host.kernel.events.parallel("entry:after-publish", {
+          entryId: created.id,
+          slug: finalSlug,
+          type: created.type,
+        });
+      }
+    }
 
     return c.json({ id: created.id, slug: finalSlug, cacheEpoch }, 201);
   });
@@ -378,7 +376,9 @@ export function createEntryRoutes() {
 
     const preStmts: D1PreparedStatement[] = [
       db
-        .prepare("SELECT id, slug, author_id, published_at FROM entries WHERE id = ? LIMIT 1")
+        .prepare(
+          "SELECT id, slug, author_id, published_at, status FROM entries WHERE id = ? LIMIT 1",
+        )
         .bind(id),
       db.prepare("SELECT locale, ai_summary FROM entry_translations WHERE entry_id = ?").bind(id),
     ];
@@ -396,6 +396,7 @@ export function createEntryRoutes() {
       slug: string;
       author_id: number;
       published_at: string | null;
+      status: string;
     } | null;
     if (!existing) {
       throw new AppError("NOT_FOUND", 404, "entries.notFound");
@@ -425,7 +426,6 @@ export function createEntryRoutes() {
         ? (input.publishedAt ?? existing.published_at ?? nowIso)
         : (input.publishedAt ?? existing.published_at);
 
-    const ftsPayload = [];
     const writeStmts: D1PreparedStatement[] = [
       prepUpdate(
         db,
@@ -445,8 +445,10 @@ export function createEntryRoutes() {
       prepDelete(db, "entry_translations", { entry_id: id }),
     ];
 
+    const host = c.get("pluginHost");
+    const markdownHooks = host?.kernel.service("markdown")?.getHooks();
     for (const [sortOrder, tr] of input.translations.entries()) {
-      const compiled = compileTranslation(tr);
+      const compiled = compileTranslation(tr, markdownHooks);
       writeStmts.push(
         prepInsert(db, "entry_translations", {
           entry_id: id,
@@ -468,19 +470,18 @@ export function createEntryRoutes() {
           updated_at: nowIso,
         }),
       );
-      ftsPayload.push({
-        locale: tr.locale,
-        title: tr.title,
-        summary: tr.summary,
-        plainText: compiled.plainText,
-      });
     }
 
-    writeStmts.push(
-      ...prepareSyncTagsStatements(db, id, input.tagSlugs, { replace: true, nowIso }),
-      ...prepareSyncEntryFtsStatements(c.get("rawDb"), id, input.status, ftsPayload),
-      prepareCacheEpochBumpStatement(db, nowIso),
-    );
+    if (host) {
+      await host.kernel.events.serial("entry:write-batch", {
+        entryId: id,
+        isNew: false,
+        body: input as unknown as Record<string, unknown>,
+        nowIso,
+        statements: writeStmts,
+      });
+    }
+    writeStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
 
     let batchResults: D1Result[];
     try {
@@ -497,6 +498,22 @@ export function createEntryRoutes() {
     const cacheEpoch = parseCacheEpochFromBatchResult(
       batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }>,
     );
+
+    if (host) {
+      await host.kernel.events.parallel("entry:after-update", {
+        entryId: id,
+        slug: nextSlug,
+        type: input.type,
+        status: input.status,
+      });
+      if (input.status === "published" && existing.status !== "published") {
+        await host.kernel.events.parallel("entry:after-publish", {
+          entryId: id,
+          slug: nextSlug,
+          type: input.type,
+        });
+      }
+    }
 
     return c.json({ id, slug: nextSlug, cacheEpoch });
   });
@@ -515,13 +532,17 @@ export function createEntryRoutes() {
     }
 
     const results = await db.batch([
-      prepareDeleteEntryFtsStatement(c.get("rawDb"), id),
       prepDelete(db, "entries", { id }),
       prepareCacheEpochBumpStatement(db),
     ]);
     const cacheEpoch = parseCacheEpochFromBatchResult(
-      results[2] as D1Result<{ value_json?: string }>,
+      results[1] as D1Result<{ value_json?: string }>,
     );
+
+    const host = c.get("pluginHost");
+    if (host) {
+      await host.kernel.events.parallel("entry:after-delete", { entryId: id });
+    }
 
     return c.json({ ok: true, cacheEpoch });
   });

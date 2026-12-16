@@ -5,6 +5,7 @@ import { loadTranslator } from "@openrin/i18n/async";
 import { themeClassic } from "@openrin/theme-classic";
 import { renderHtmlDocument } from "@openrin/theme-sdk";
 import { buildAssetNodes, type WebAssetManifest } from "../../lib/asset-manifest.ts";
+import { createTestSsrHost } from "../../lib/ssr-kernel.ts";
 import { StaticComments } from "../components/StaticComments.tsx";
 import { createIslandTracker } from "../island.tsx";
 import { renderThemeRoute } from "../page-registry.tsx";
@@ -144,8 +145,9 @@ test("StaticComments nests replies, stops cyclic ancestry and registers the visi
 
 test("entry page omits empty classic-panel when comments are disabled while keeping prose-enhance marker", async () => {
   const t = await loadTranslator("en");
-  const buildRoute = (commentsEnabled: boolean) => {
+  const buildRoute = async (commentsEnabled: boolean) => {
     const modules = {
+      tags: false,
       comments: commentsEnabled,
       search: false,
       moments: false,
@@ -154,7 +156,10 @@ test("entry page omits empty classic-panel when comments are disabled while keep
       "analytics-insights": false,
       "ai-summary": false,
       importer: false,
+      mcp: false,
     };
+    const ssrHost = createTestSsrHost();
+    await ssrHost.reconcile(modules);
     const siteViewModel = {
       initialized: true,
       embeddedAdminEnabled: true,
@@ -197,6 +202,7 @@ test("entry page omits empty classic-panel when comments are disabled while keep
         isDefault: true,
       },
       theme: themeClassic,
+      ssrHost,
       model: {
         site: siteViewModel,
         entry: {
@@ -233,13 +239,13 @@ test("entry page omits empty classic-panel when comments are disabled while keep
   };
 
   const disabledHtml = await renderHtmlDocument(
-    renderThemeRoute(new URL("https://rin.example/posts/hello"), buildRoute(false)),
+    renderThemeRoute(new URL("https://rin.example/posts/hello"), await buildRoute(false)),
   );
   expect(disabledHtml).toContain("data-rin-prose-enhance");
   expect(disabledHtml).not.toContain('class="classic-panel"');
 
   const enabledHtml = await renderHtmlDocument(
-    renderThemeRoute(new URL("https://rin.example/posts/hello"), buildRoute(true)),
+    renderThemeRoute(new URL("https://rin.example/posts/hello"), await buildRoute(true)),
   );
   expect(enabledHtml).toContain('class="classic-panel"');
   expect(enabledHtml).toContain('data-rin-island="Comments"');
@@ -248,6 +254,7 @@ test("entry page omits empty classic-panel when comments are disabled while keep
 test("moments page with images emits prose-enhance marker for lightbox", async () => {
   const t = await loadTranslator("en");
   const modules = {
+    tags: false,
     comments: false,
     search: false,
     moments: true,
@@ -256,7 +263,10 @@ test("moments page with images emits prose-enhance marker for lightbox", async (
     "analytics-insights": false,
     "ai-summary": false,
     importer: false,
+    mcp: false,
   };
+  const ssrHost = createTestSsrHost();
+  await ssrHost.reconcile(modules);
   const siteViewModel = {
     siteName: "Rin",
     siteDescription: "Blog",
@@ -275,9 +285,39 @@ test("moments page with images emits prose-enhance marker for lightbox", async (
     t,
   };
 
+  const mockMomentsBatch = {
+    localizeMoments: () => ({
+      items: [
+        {
+          id: 1,
+          authorId: 1,
+          authorName: "Admin",
+          authorAvatar: null,
+          contentMd: "Photo",
+          renderedHtml: "<p>Photo</p>",
+          media: ["/blob/uploads/pic.png"],
+          createdAt: "2026-12-16T00:00:00Z",
+          updatedAt: "2026-12-16T00:00:00Z",
+        },
+      ],
+      total: 1,
+    }),
+  };
+
+  const matched = await ssrHost.matchAndLoadPage(
+    "/moments",
+    new URL("https://rin.example/moments"),
+    {
+      prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }),
+      batch: async () => [{ results: [] }, { results: [] }],
+    } as unknown as D1Database,
+    siteViewModel as unknown as Record<string, unknown>,
+  );
+  expect(matched).not.toBeNull();
+
   const html = await renderHtmlDocument(
     renderThemeRoute(new URL("https://rin.example/moments"), {
-      mode: "moments",
+      mode: "plugin",
       site: {
         siteName: "Rin",
         siteDescription: "Blog",
@@ -306,22 +346,10 @@ test("moments page with images emits prose-enhance marker for lightbox", async (
         isDefault: true,
       },
       theme: themeClassic,
-      model: {
-        site: siteViewModel,
-        moments: [
-          {
-            id: 1,
-            authorId: 1,
-            authorName: "Admin",
-            authorAvatar: null,
-            contentMd: "Photo",
-            renderedHtml: "<p>Photo</p>",
-            media: ["/blob/uploads/pic.png"],
-            createdAt: "2026-12-16T00:00:00Z",
-            updatedAt: "2026-12-16T00:00:00Z",
-          },
-        ],
-        total: 1,
+      ssrHost,
+      pluginPage: {
+        def: matched!.def,
+        loaded: { data: mockMomentsBatch },
       },
     }),
   );
@@ -332,6 +360,7 @@ test("moments page with images emits prose-enhance marker for lightbox", async (
 test("entry page with analytics disabled and analytics-insights enabled still emits rin-visit-path", async () => {
   const t = await loadTranslator("en");
   const modules = {
+    tags: false,
     comments: false,
     search: false,
     moments: false,
@@ -340,7 +369,10 @@ test("entry page with analytics disabled and analytics-insights enabled still em
     "analytics-insights": true,
     "ai-summary": false,
     importer: false,
+    mcp: false,
   };
+  const ssrHost = createTestSsrHost();
+  await ssrHost.reconcile(modules);
   const siteViewModel = {
     initialized: true,
     embeddedAdminEnabled: true,
@@ -384,6 +416,7 @@ test("entry page with analytics disabled and analytics-insights enabled still em
         isDefault: true,
       },
       theme: themeClassic,
+      ssrHost,
       model: {
         site: siteViewModel,
         entry: {

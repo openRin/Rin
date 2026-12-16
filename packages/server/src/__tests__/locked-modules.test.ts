@@ -3,17 +3,18 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { AdminSettingsResponse, SiteBootstrapResponse } from "@openrin/contracts";
+import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import { hashPassword } from "../crypto.ts";
 import {
   createApiApp,
   handleScheduled,
+  type RegisteredServerPluginEntry,
   type RinEnv,
-  type ServerCommunityModule,
 } from "../index.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 
 function setupLockedModuleServer(
-  communityModules: readonly ServerCommunityModule[] = [],
+  communityPlugins: readonly RegisteredServerPluginEntry[] = [],
   lockedModuleIds: readonly string[] = [],
   forceEnv?: string,
 ) {
@@ -26,6 +27,7 @@ function setupLockedModuleServer(
     "0003_analytics_timeseries.sql",
     "0004_default_show_untranslated.sql",
     "0005_media_variants.sql",
+    "0006_plugin_storage.sql",
   ]) {
     sqlite.exec(readFileSync(resolve(import.meta.dir, `../../../db/migrations/${file}`), "utf8"));
   }
@@ -45,7 +47,7 @@ function setupLockedModuleServer(
         settingsSchema: [],
       },
     ],
-    communityModules,
+    communityPlugins,
     lockedModuleIds,
   });
 
@@ -119,7 +121,10 @@ describe("@openrin/server forced & locked modules", () => {
 
   test("invokes direct apiMiddleware for locked plugins and auto-invalidates caches on Cron cache.epoch bump", async () => {
     const events: string[] = [];
-    const mod: ServerCommunityModule = {
+    const mod: RegisteredServerPluginEntry = {
+      id: "test-hook",
+      defaultEnabled: true,
+      locked: true,
       manifest: {
         id: "test-hook",
         name: "Test Hook",
@@ -129,21 +134,32 @@ describe("@openrin/server forced & locked modules", () => {
         community: true,
         locked: true,
       },
-      async apiMiddleware(c, next) {
-        events.push(`mw:${c.req.path}`);
-        if (c.req.path === "/v1/blocked-by-plugin") {
-          return c.json({ blocked: true }, 403);
-        }
-        await next();
-      },
-      async onScheduled({ db }) {
-        events.push("scheduled");
-        await db
-          .prepare(
-            "INSERT INTO site_settings (key, value_json, is_public) VALUES ('cache.epoch', '2', 1) ON CONFLICT(key) DO UPDATE SET value_json = '5'",
-          )
-          .run();
-      },
+      load: () =>
+        defineServerPlugin({
+          id: "test-hook",
+          inject: ["router", "cron"],
+          apply(ctx) {
+            ctx.onDispose(
+              ctx.require("router").use("*", async (c, next) => {
+                events.push(`mw:${c.req.path}`);
+                if (c.req.path === "/v1/blocked-by-plugin") {
+                  return c.json({ blocked: true }, 403);
+                }
+                await next();
+              }),
+            );
+            ctx.onDispose(
+              ctx.require("cron").register("test-hook:cron", async ({ db }) => {
+                events.push("scheduled");
+                await db
+                  .prepare(
+                    "INSERT INTO site_settings (key, value_json, is_public) VALUES ('cache.epoch', '2', 1) ON CONFLICT(key) DO UPDATE SET value_json = '5'",
+                  )
+                  .run();
+              }),
+            );
+          },
+        }),
     };
 
     const { sqlite, env, request } = setupLockedModuleServer([mod], ["test-hook"]);

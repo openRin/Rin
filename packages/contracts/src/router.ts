@@ -291,8 +291,23 @@ function matchPrefix(path: string, prefix: string): string | null {
 
 export class Router<E extends EnvSpec = any> {
   private readonly layers: Layer<E>[] = [];
+  private readonly _beforeDispatch: Array<(c: RouterContext<E>) => Promise<void> | void> = [];
+  private readonly _beforeDispatchRan = new WeakSet<RouterContext<E>>();
   private _notFound: Handler<E> = (c) => c.text("404 Not Found", 404);
   private _onError?: ErrorHandler<E>;
+
+  beforeDispatch(hook: (c: RouterContext<E>) => Promise<void> | void): this {
+    this._beforeDispatch.push(hook);
+    return this;
+  }
+
+  async _runBeforeDispatch(c: RouterContext<E>): Promise<void> {
+    if (this._beforeDispatch.length === 0 || this._beforeDispatchRan.has(c)) return;
+    this._beforeDispatchRan.add(c);
+    for (let i = 0; i < this._beforeDispatch.length; i++) {
+      await this._beforeDispatch[i]!(c);
+    }
+  }
 
   use(pathOrHandler: string | MiddlewareHandler<E>, ...handlers: MiddlewareHandler<E>[]): this {
     if (typeof pathOrHandler === "function") {
@@ -305,6 +320,27 @@ export class Router<E extends EnvSpec = any> {
       this.layers.push({ kind: "mw", matcher: compilePattern(pathOrHandler), handlers });
     }
     return this;
+  }
+
+  useDisposable(
+    pathOrHandler: string | MiddlewareHandler<E>,
+    ...handlers: MiddlewareHandler<E>[]
+  ): () => void {
+    const layer: Layer<E> =
+      typeof pathOrHandler === "function"
+        ? {
+            kind: "mw",
+            matcher: compilePattern("*"),
+            handlers: [pathOrHandler, ...handlers],
+          }
+        : { kind: "mw", matcher: compilePattern(pathOrHandler), handlers };
+    const firstRouteIdx = this.layers.findIndex((l) => l.kind !== "mw");
+    if (firstRouteIdx === -1) {
+      this.layers.push(layer);
+    } else {
+      this.layers.splice(firstRouteIdx, 0, layer);
+    }
+    return () => this.removeLayer(layer);
   }
 
   on(methods: string | string[], path: string, ...handlers: Handler<E>[]): this {
@@ -333,10 +369,31 @@ export class Router<E extends EnvSpec = any> {
     return this;
   }
 
+  routeDisposable(prefix: string, sub: Router<E>): () => void {
+    const norm = prefix === "/" ? "" : prefix.replace(/\/+$/, "");
+    const layer: Layer<E> = { kind: "mount", prefix: norm, sub };
+    this.layers.push(layer);
+    return () => this.removeLayer(layer);
+  }
+
   lazy(prefix: string, loader: () => Promise<Router<E>>): this {
     const norm = prefix === "/" ? "" : prefix.replace(/\/+$/, "");
     this.layers.push({ kind: "mount", prefix: norm, loader });
     return this;
+  }
+
+  lazyDisposable(prefix: string, loader: () => Promise<Router<E>>): () => void {
+    const norm = prefix === "/" ? "" : prefix.replace(/\/+$/, "");
+    const layer: Layer<E> = { kind: "mount", prefix: norm, loader };
+    this.layers.push(layer);
+    return () => this.removeLayer(layer);
+  }
+
+  private removeLayer(layer: Layer<E>): void {
+    const idx = this.layers.indexOf(layer);
+    if (idx !== -1) {
+      this.layers.splice(idx, 1);
+    }
   }
 
   notFound(handler: Handler<E>): this {
@@ -350,6 +407,7 @@ export class Router<E extends EnvSpec = any> {
   }
 
   async _dispatch(c: RouterContext<E>, path: string): Promise<boolean> {
+    await this._runBeforeDispatch(c);
     const method = c.req.method;
     const mws: Handler<E>[] = [];
     let matchedHandler: Handler<E> | null = null;
@@ -393,6 +451,7 @@ export class Router<E extends EnvSpec = any> {
           }
           if (layer.sub) {
             const sub = layer.sub;
+            await sub._runBeforeDispatch(c);
             const subMatched = await sub._hasMatch(subPath, method);
             if (subMatched) {
               matchedHandler = async (ctx) => {
@@ -447,6 +506,9 @@ export class Router<E extends EnvSpec = any> {
   }
 
   private async _hasMatch(path: string, method: string): Promise<boolean> {
+    if (this._beforeDispatch.length > 0 && this.layers.length === 0) {
+      return true;
+    }
     for (const layer of this.layers) {
       if (layer.kind === "route") {
         if (

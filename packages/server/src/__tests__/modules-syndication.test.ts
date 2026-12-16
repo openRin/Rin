@@ -108,12 +108,12 @@ describe("@openrin/server Feature Modules and Syndication", () => {
     expect(disableRes.status).toBe(200);
 
     const mRes = await req("/v1/moments");
-    expect(mRes.status).toBe(403);
+    expect(mRes.status).toBe(404);
     const mErr = (await mRes.json()) as { error: { code: string } };
-    expect(mErr.error.code).toBe("MODULE_DISABLED");
+    expect(mErr.error.code).toBe("NOT_FOUND");
 
     const sRes = await req("/v1/search?q=hello");
-    expect(sRes.status).toBe(403);
+    expect(sRes.status).toBe(404);
 
     await req("/v1/admin/modules", {
       method: "PATCH",

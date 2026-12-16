@@ -1,38 +1,29 @@
 import type { PublicSiteConfig } from "@openrin/contracts/lite";
 import {
   fetchEntryPageFast,
-  fetchFriendsPageFast,
-  fetchMomentsPageFast,
   fetchPublishedEntriesBatchFast,
   fetchSiteContextFast,
 } from "@openrin/core/fast-reader";
 import type {
   ArchivePageViewModel,
   EntryPageViewModel,
-  FriendsPageViewModel,
   HomePageViewModel,
-  MomentsPageViewModel,
-  SearchPageViewModel,
-  TagDetailPageViewModel,
-  TagsPageViewModel,
   ThemeSiteViewModel,
 } from "@openrin/theme-sdk";
 import { captureCacheVersion, getFreshWarmSite, setWarmSite } from "./isolate-cache.ts";
 import {
   buildRenderContextFromSite,
   extractCandidatePath,
+  resolveEffectiveSite,
   type WorkerRenderEnv,
 } from "./render-context.ts";
+import { getSsrPluginHost, type MatchedSsrPage, type SsrPluginHost } from "./ssr-kernel.ts";
 
 type Page =
   | { mode: "home"; model: HomePageViewModel }
   | { mode: "entry"; model: EntryPageViewModel }
   | { mode: "archive"; model: ArchivePageViewModel }
-  | { mode: "tags"; model: TagsPageViewModel }
-  | { mode: "tag_detail"; model: TagDetailPageViewModel }
-  | { mode: "moments"; model: MomentsPageViewModel }
-  | { mode: "friends"; model: FriendsPageViewModel }
-  | { mode: "search"; model: SearchPageViewModel }
+  | { mode: "plugin"; pluginPage: MatchedSsrPage }
   | { mode: "not_found" };
 
 interface RawRoute {
@@ -46,40 +37,21 @@ async function fetchRawRouteData(
   db: D1Database,
   path: string,
   url: URL,
-  preloadedSite?: PublicSiteConfig,
+  preloadedSite: PublicSiteConfig,
+  ssrHost: SsrPluginHost,
 ): Promise<RawRoute> {
   const pageMatch = path.match(/^\/page\/([1-9]\d{0,4})$/);
-  const match = path.match(/^\/(?:(tags|post)\/)?([^/]+)$/);
-  let slug: string | undefined;
-  if (match?.[2]) {
-    try {
-      slug = decodeURIComponent(match[2]);
-    } catch {
-      // Malformed URL segments fall through to the regular 404 page.
-    }
-  }
-  const tagSlug = match?.[1] === "tags" ? slug : undefined;
-  if (path === "/" || pageMatch || path === "/archive" || path === "/tags" || tagSlug) {
+
+  if (path === "/" || pageMatch || path === "/archive") {
     const batch = await fetchPublishedEntriesBatchFast(db, {
       type: "post",
-      tagSlug,
       preloadedSite,
+      contributors: ssrHost.getBatchContributors("entries"),
     });
     return {
       site: batch.site,
       resolve(site) {
         const { locale } = site;
-        if (path === "/tags") {
-          return { mode: "tags", model: { site, tags: batch.buildTagCounts(locale) } };
-        }
-        if (tagSlug) {
-          const { items: entries } = batch.mapEntries(locale, { limit: 200, offset: 0 });
-          if (!batch.tag && !entries.length) return notFound;
-          return {
-            mode: "tag_detail",
-            model: { site, tagSlug, tagName: batch.tag?.name ?? tagSlug, entries },
-          };
-        }
         if (path === "/archive") {
           const { items } = batch.mapEntries(locale, { limit: 500, offset: 0 });
           const byYear = new Map<string, typeof items>();
@@ -106,49 +78,37 @@ async function fetchRawRouteData(
     };
   }
 
-  if (path === "/moments") {
-    const batch = await fetchMomentsPageFast(db, { limit: 50, offset: 0, preloadedSite });
+  const matchedPluginPage = await ssrHost.matchAndLoadPage(
+    path,
+    url,
+    db,
+    preloadedSite as unknown as Record<string, unknown>,
+  );
+  if (matchedPluginPage) {
     return {
-      site: batch.site,
-      resolve(site) {
-        if (!site.modules.moments) return notFound;
-        const { items, total } = batch.localizeMoments(site.locale);
-        return { mode: "moments", model: { site, moments: items, total } };
+      site: (matchedPluginPage.loaded.site as unknown as PublicSiteConfig) ?? preloadedSite,
+      resolve() {
+        return { mode: "plugin", pluginPage: matchedPluginPage };
       },
     };
   }
 
-  if (path === "/friends") {
-    const batch = await fetchFriendsPageFast(db, preloadedSite);
-    return {
-      site: batch.site,
-      resolve(site) {
-        if (!site.modules.friends) return notFound;
-        return {
-          mode: "friends",
-          model: {
-            site,
-            friends: batch.friends,
-            noticeHtml: batch.site.friendsNoticeHtml || "",
-          },
-        };
-      },
-    };
-  }
-
-  if (path === "/search") {
-    return {
-      site: preloadedSite ?? (await fetchSiteContextFast(db)),
-      resolve(site) {
-        if (!site.modules.search) return notFound;
-        return { mode: "search", model: { site, initialQuery: url.searchParams.get("q") ?? "" } };
-      },
-    };
+  const match = path.match(/^\/(?:(post)\/)?([^/]+)$/);
+  let slug: string | undefined;
+  if (match?.[2]) {
+    try {
+      slug = decodeURIComponent(match[2]);
+    } catch {
+      // Malformed URL segments fall through to the regular 404 page.
+    }
   }
 
   if (slug) {
     const expectedType = match?.[1] === "post" ? "post" : "page";
-    const batch = await fetchEntryPageFast(db, slug, preloadedSite, { type: expectedType });
+    const batch = await fetchEntryPageFast(db, slug, preloadedSite, {
+      type: expectedType,
+      contributors: ssrHost.getBatchContributors("entry"),
+    });
     return {
       site: batch.site,
       resolve(site) {
@@ -157,37 +117,41 @@ async function fetchRawRouteData(
         const { entry, stats, comments } = built;
         return {
           mode: "entry",
-          model: {
-            site,
-            entry,
-            stats: site.modules.analytics ? stats : { entryId: entry.id, pv: 0, uv: 0 },
-            comments: site.modules.comments ? comments : [],
-          },
+          model: { site, entry, stats, comments },
         };
       },
     };
   }
 
-  return { site: preloadedSite ?? (await fetchSiteContextFast(db)), resolve: () => notFound };
+  return { site: preloadedSite, resolve: () => notFound };
 }
 
 export type LoadedRoute = Awaited<ReturnType<typeof loadRoute>>;
 
-export async function loadRoute(url: URL, workerEnv: WorkerRenderEnv, d1Bookmark?: string) {
+export async function loadRoute(
+  url: URL,
+  workerEnv: WorkerRenderEnv,
+  d1Bookmark?: string,
+  ssrHost: SsrPluginHost = getSsrPluginHost(),
+) {
   const cacheVer = captureCacheVersion();
   const warmSite = d1Bookmark ? undefined : (getFreshWarmSite() ?? undefined);
   const db =
     d1Bookmark && typeof workerEnv.DB.withSession === "function"
       ? (workerEnv.DB.withSession(d1Bookmark) as unknown as D1Database)
       : workerEnv.DB;
-  const candidatePath = extractCandidatePath(url.pathname);
-  let raw = await fetchRawRouteData(db, candidatePath, url, warmSite);
-  if (!warmSite) setWarmSite(raw.site, cacheVer);
 
-  const ctx = await buildRenderContextFromSite(url.pathname, raw.site, workerEnv);
+  const baseSite = warmSite ?? (await fetchSiteContextFast(db));
+  if (!warmSite) setWarmSite(baseSite, cacheVer);
+  const effectiveSite = await resolveEffectiveSite(baseSite, workerEnv, ssrHost);
+
+  const candidatePath = extractCandidatePath(url.pathname);
+  let raw = await fetchRawRouteData(db, candidatePath, url, effectiveSite, ssrHost);
+
+  const ctx = await buildRenderContextFromSite(url.pathname, raw.site, workerEnv, ssrHost);
   if (ctx.resolvedLocale.strippedPath !== candidatePath) {
-    raw = await fetchRawRouteData(db, ctx.resolvedLocale.strippedPath, url, raw.site);
+    raw = await fetchRawRouteData(db, ctx.resolvedLocale.strippedPath, url, ctx.site, ssrHost);
   }
 
-  return { ...ctx, ...raw.resolve(ctx.siteViewModel) };
+  return { ...ctx, ...raw.resolve(ctx.siteViewModel), ssrHost };
 }

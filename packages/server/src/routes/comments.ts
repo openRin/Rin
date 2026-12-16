@@ -102,6 +102,23 @@ export function createPublicCommentsRoutes() {
         throw new AppError("VALIDATION_ERROR", 400, "comments.guestNameRequired");
       }
 
+      const host = c.get("pluginHost");
+      if (host) {
+        const decision = await host.kernel.events.bail("comment:before-create", {
+          entryId: input.entryId,
+          content: input.content,
+          guestName: input.guestName,
+          guestEmail: input.guestEmail,
+        });
+        if (decision && typeof decision === "object" && "reject" in decision && decision.reject) {
+          throw new AppError(
+            "FORBIDDEN",
+            403,
+            (decision as { reason?: string }).reason || "Comment rejected by plugin",
+          );
+        }
+      }
+
       const preStmts: D1PreparedStatement[] = [
         db
           .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?, ?, ?, ?)")

@@ -98,6 +98,10 @@ export function boolean(message = "Expected boolean"): Schema<boolean> {
   );
 }
 
+export function unknown(): Schema<unknown> {
+  return make((input) => ({ success: true, output: input }));
+}
+
 export function literal<const T extends string | number | boolean>(
   value: T,
   message = `Expected ${JSON.stringify(value)}`,

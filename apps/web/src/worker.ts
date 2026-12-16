@@ -241,6 +241,14 @@ const ROUTES: readonly WorkerRoute[] = [
     },
   },
   {
+    name: "cf-live",
+    match: prefix("/_live/"),
+    handle: async ({ request, env }) => {
+      const { handleLiveRequest } = await import("./handlers/live.ts");
+      return handleLiveRequest(request, env);
+    },
+  },
+  {
     name: "static-assets",
     match: anyOf(prefix("/assets/"), prefix("/fonts/")),
     handle: handleStaticAsset,

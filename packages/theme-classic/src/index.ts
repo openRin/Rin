@@ -1,4 +1,5 @@
 import { defineTheme } from "@openrin/theme-sdk";
+import { BaseLayout } from "./layouts/BaseLayout.tsx";
 import { themeClassicMeta } from "./meta.ts";
 import { Archive } from "./pages/Archive.tsx";
 import { Entry } from "./pages/Entry.tsx";
@@ -16,6 +17,7 @@ export const themeClassic = defineTheme({
   assets: {
     stylesheets: ["classic"],
   },
+  Layout: BaseLayout,
   pages: {
     Home,
     Entry,

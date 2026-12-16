@@ -1,0 +1,201 @@
+import type { ServiceRegistry } from "./service.ts";
+import {
+  type Disposer,
+  type FiberState,
+  normalizeInject,
+  type PluginDefinition,
+  type PluginFiberHandle,
+  type PluginRuntimeContext,
+} from "./types.ts";
+
+export interface FiberHost {
+  readonly services: ServiceRegistry;
+  createContext(fiber: Fiber): PluginRuntimeContext;
+  onFiberDisposed(fiber: Fiber): void;
+  reportError(pluginId: string, phase: string, err: unknown): void;
+  trackTransition(promise: Promise<void>): void;
+}
+
+/**
+ * Deterministic lifecycle unit for a mounted plugin.
+ * Tracks all registered side effects and unwinds them in strict LIFO order.
+ */
+export class Fiber implements PluginFiberHandle {
+  readonly id: string;
+  readonly def: PluginDefinition<unknown>;
+  readonly config: unknown;
+  readonly requiredServices: readonly string[];
+  readonly optionalServices: readonly string[];
+  readonly providedServices: string[] = [];
+  readonly children = new Set<Fiber>();
+  readonly parent: Fiber | null;
+
+  state: FiberState = "pending";
+  error?: Error;
+
+  private readonly host: FiberHost;
+  private readonly disposers: Disposer[] = [];
+  private readonly ctx: PluginRuntimeContext;
+  private unsubServices?: () => void;
+  private activePromise: Promise<void> | null = null;
+  private disposed = false;
+
+  constructor(
+    id: string,
+    def: PluginDefinition<unknown>,
+    config: unknown,
+    host: FiberHost,
+    parent: Fiber | null = null,
+  ) {
+    this.id = id;
+    this.def = def;
+    this.config = config;
+    this.host = host;
+    this.parent = parent;
+    const normalized = normalizeInject(def.inject);
+    this.requiredServices = normalized.required;
+    this.optionalServices = normalized.optional;
+    this.ctx = host.createContext(this);
+    if (parent) {
+      parent.children.add(this);
+    }
+  }
+
+  addDisposer(disposer: Disposer): Disposer {
+    if (this.disposed || this.state === "disposing" || this.state === "disposed") {
+      // Immediately dispose if fiber is already tearing down.
+      Promise.resolve(disposer()).catch((err) =>
+        this.host.reportError(this.id, "late-dispose", err),
+      );
+      return () => {};
+    }
+    this.disposers.push(disposer);
+    return () => {
+      const idx = this.disposers.indexOf(disposer);
+      if (idx !== -1) {
+        this.disposers.splice(idx, 1);
+      }
+      return disposer();
+    };
+  }
+
+  recordProvidedService(name: string): void {
+    if (!this.providedServices.includes(name)) {
+      this.providedServices.push(name);
+    }
+  }
+
+  getContext(): PluginRuntimeContext {
+    return this.ctx;
+  }
+
+  private allRequiredAvailable(): boolean {
+    for (let i = 0; i < this.requiredServices.length; i++) {
+      if (!this.host.services.has(this.requiredServices[i]!)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  async start(): Promise<void> {
+    if (this.disposed) return;
+
+    if (this.requiredServices.length > 0 && !this.unsubServices) {
+      this.unsubServices = this.host.services.onChange((name, available) => {
+        if (this.disposed) return;
+        if (!this.requiredServices.includes(name)) return;
+        if (!available && this.state === "active") {
+          this.host.trackTransition(this.unwindToPending());
+        } else if (available && this.state === "pending" && this.allRequiredAvailable()) {
+          this.host.trackTransition(this.activate());
+        }
+      });
+    }
+
+    if (this.allRequiredAvailable()) {
+      await this.activate();
+    } else {
+      this.state = "pending";
+    }
+  }
+
+  private async activate(): Promise<void> {
+    if (this.disposed || this.state === "active") return;
+    if (this.activePromise) {
+      await this.activePromise;
+      return;
+    }
+
+    const run = (async () => {
+      this.error = undefined;
+      try {
+        await this.def.apply(this.ctx, this.config);
+        if (!this.disposed) {
+          this.state = "active";
+        }
+      } catch (err) {
+        this.error = err instanceof Error ? err : new Error(String(err));
+        this.state = "failed";
+        this.host.reportError(this.id, "apply", err);
+        await this.unwindDisposers();
+      } finally {
+        this.activePromise = null;
+      }
+    })();
+
+    this.activePromise = run;
+    await run;
+  }
+
+  private async unwindToPending(): Promise<void> {
+    if (this.disposed || this.state === "disposing") return;
+    this.state = "disposing";
+    await this.unwindChildren();
+    await this.unwindDisposers();
+    if (!this.disposed) {
+      this.state = "pending";
+      if (this.allRequiredAvailable()) {
+        await this.activate();
+      }
+    }
+  }
+
+  private async unwindChildren(): Promise<void> {
+    const childList = [...this.children].reverse();
+    for (const child of childList) {
+      await child.dispose();
+    }
+    this.children.clear();
+  }
+
+  private async unwindDisposers(): Promise<void> {
+    while (this.disposers.length > 0) {
+      const fn = this.disposers.pop()!;
+      try {
+        await fn();
+      } catch (err) {
+        this.host.reportError(this.id, "dispose", err);
+      }
+    }
+    this.providedServices.length = 0;
+  }
+
+  async dispose(): Promise<void> {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.state = "disposing";
+    this.unsubServices?.();
+    this.unsubServices = undefined;
+
+    if (this.activePromise) {
+      await this.activePromise.catch(() => {});
+    }
+
+    await this.unwindChildren();
+    await this.unwindDisposers();
+    this.state = "disposed";
+    this.parent?.children.delete(this);
+    this.host.onFiberDisposed(this);
+  }
+}

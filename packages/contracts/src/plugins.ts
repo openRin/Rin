@@ -1,4 +1,3 @@
-import type { MiddlewareHandler, Router } from "./router.ts";
 import * as v from "./validate.ts";
 
 export const PLUGIN_ID_REGEX = /^[a-z0-9][a-z0-9-]{1,48}$/;
@@ -17,30 +16,34 @@ export const PluginRelativePathSchema = v.pipe(
 );
 
 export const RinPluginManifestSchema = v.object({
+  manifestVersion: v.literal(2),
   id: v.pipe(
     v.string(),
     v.trim(),
     v.regex(PLUGIN_ID_REGEX, "Plugin id must be 2-49 lowercase alphanumeric/hyphen characters"),
   ),
-  kind: v.picklist(["theme", "module"]),
+  kind: v.picklist(["theme", "plugin"]),
   name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80)),
   description: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(240)), ""),
   version: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(32)), "0.1.0"),
   author: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(80)), "Community"),
-  entry: PluginRelativePathSchema,
-  adminEntry: v.optional(PluginRelativePathSchema),
-  meta: v.optional(PluginRelativePathSchema),
-  styles: v.optional(PluginRelativePathSchema),
   defaultEnabled: v.optional(v.boolean(), true),
+  // Theme entries (kind === "theme")
+  entry: v.optional(PluginRelativePathSchema),
+  meta: v.optional(PluginRelativePathSchema),
+  // Split runtime entries (kind === "plugin")
+  server: v.optional(PluginRelativePathSchema),
+  ssr: v.optional(PluginRelativePathSchema),
+  admin: v.optional(PluginRelativePathSchema),
+  configSchema: v.optional(PluginRelativePathSchema),
+  islands: v.optional(
+    v.record(v.pipe(v.string(), v.trim(), v.minLength(1)), PluginRelativePathSchema),
+  ),
+  migrations: v.optional(PluginRelativePathSchema),
+  styles: v.optional(PluginRelativePathSchema),
 });
 
 export type RinPluginManifest = v.InferOutput<typeof RinPluginManifestSchema>;
-
-export interface RinPluginHtmlContext {
-  siteName: string;
-  locale: string;
-  pathname: string;
-}
 
 export interface RinD1Result<T = Record<string, unknown>> {
   results?: T[];
@@ -61,29 +64,56 @@ export interface RinD1Database {
   ): Promise<RinD1Result<T>[]>;
 }
 
-export interface RinPluginScheduledContext {
-  db: RinD1Database;
-  env: Record<string, unknown>;
-  controller: unknown;
-  ctx: unknown;
-}
-
-export interface RinFeatureModulePlugin {
+export interface PluginRuntimeInfoDTO {
   id: string;
   name: string;
-  description?: string;
+  description: string;
   version?: string;
-  defaultEnabled?: boolean;
-  navItem?: {
-    label: string;
-    path: string;
-  };
-  createApiRoutes?: () => Router;
-  apiMiddleware?: MiddlewareHandler;
-  onScheduled?: (ctx: RinPluginScheduledContext) => Promise<void>;
-  headHtml?: (ctx: RinPluginHtmlContext) => string;
-  bodyEndHtml?: (ctx: RinPluginHtmlContext) => string;
+  community: boolean;
+  locked: boolean;
+  enabled: boolean;
+  state: "active" | "pending" | "disposing" | "disposed" | "failed" | "disabled";
+  error?: string;
+  providedServices: string[];
+  requiredServices: string[];
+  optionalServices: string[];
+  ownedTables: string[];
+  pendingMigrations: string[];
+  configSchema: unknown[];
+  config: Record<string, unknown>;
 }
+
+export interface PluginOrphanDataDTO {
+  pluginId: string;
+  tables: string[];
+  kvCount: number;
+  hasConfig: boolean;
+  migrationCount: number;
+}
+
+export interface PluginPurgePreviewDTO {
+  pluginId: string;
+  tables: Array<{ name: string; rowCount: number }>;
+  kvCount: number;
+  hasConfig: boolean;
+  migrationNames: string[];
+}
+
+export interface PluginPurgeResultDTO {
+  ok: boolean;
+  pluginId: string;
+  droppedTables: string[];
+  deletedKvRows: number;
+  clearedConfig: boolean;
+  clearedMigrations: number;
+  cacheEpoch: number;
+}
+
+export const PluginConfigUpdateSchema = v.object({
+  config: v.record(v.string(), v.unknown()),
+});
+
+export type PluginConfigUpdateInput = v.InferInput<typeof PluginConfigUpdateSchema>;
 
 export interface PluginDeployAppDTO {
   id: number;

@@ -211,3 +211,16 @@ export async function batchStatements(
   }
   return results;
 }
+
+export {
+  CORE_HOST_TABLES,
+  createPluginKvStore,
+  inspectPluginData,
+  listOrphanedPluginIds,
+  listOwnedPluginTables,
+  normalizePluginTablePrefix,
+  type PluginKvStoreLike,
+  purgePluginStorage,
+  recordPluginOwnedTables,
+  validatePluginTableName,
+} from "./plugin-storage.ts";

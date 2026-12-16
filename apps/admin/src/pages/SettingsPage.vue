@@ -4,6 +4,7 @@ import { RinButton, RinColumn, toast } from "@openrin/ui";
 import { computed, onMounted, reactive, ref } from "vue";
 import AdminFloatingBar from "../components/AdminFloatingBar.vue";
 import AdminSkeleton from "../components/AdminSkeleton.vue";
+import PluginSlot from "../components/PluginSlot.vue";
 import GeneralSettingsSection from "../components/settings/GeneralSettingsSection.vue";
 import IntegrationsSettingsSection from "../components/settings/IntegrationsSettingsSection.vue";
 import {
@@ -87,6 +88,7 @@ async function handleSave() {
           :syncing-mirror="syncingMirror"
           @sync-mirror="triggerMirrorSync"
         />
+        <PluginSlot name="settings:tabs" :slot-props="{ form }" />
       </RinColumn>
 
       <AdminFloatingBar :open="hasChanges || saving" :label="t('adminSettings.unsavedNotice')">

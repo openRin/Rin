@@ -115,6 +115,7 @@ export interface ThemeRenderContext {
 
 export interface ThemeBaseSlots {
   headerActions?: SsrNode;
+  extra?: Record<string, SsrNode>;
 }
 
 export interface EntryPageSlots extends ThemeBaseSlots {
@@ -144,17 +145,33 @@ export interface RinThemeAssets {
   stylesheets?: readonly string[];
 }
 
+export interface ThemeLayoutProps {
+  site: ThemeSiteViewModel;
+  render: ThemeRenderContext;
+  headerActions?: SsrNode;
+  title?: string;
+  description?: string;
+  ogImage?: string;
+  ogType?: "website" | "article";
+  hasMath?: boolean;
+  wideLayout?: boolean;
+  children?: SsrNode;
+}
+
 export interface RinTheme extends ThemeMetadata {
   assets?: RinThemeAssets;
+  Layout: (props: ThemeLayoutProps) => SsrNode;
   pages: {
     Home: ThemePageComponent<HomePageViewModel>;
     Entry: ThemePageComponent<EntryPageViewModel, EntryPageSlots>;
     Archive: ThemePageComponent<ArchivePageViewModel>;
-    Tags: ThemePageComponent<TagsPageViewModel>;
-    TagDetail: ThemePageComponent<TagDetailPageViewModel>;
-    Moments: ThemePageComponent<MomentsPageViewModel>;
-    Friends: ThemePageComponent<FriendsPageViewModel, FriendsPageSlots>;
-    Search: ThemePageComponent<SearchPageViewModel, SearchPageSlots>;
     NotFound: ThemePageComponent<NotFoundPageViewModel>;
+    Tags?: ThemePageComponent<TagsPageViewModel>;
+    TagDetail?: ThemePageComponent<TagDetailPageViewModel>;
+    Moments?: ThemePageComponent<MomentsPageViewModel>;
+    Friends?: ThemePageComponent<FriendsPageViewModel, FriendsPageSlots>;
+    Search?: ThemePageComponent<SearchPageViewModel, SearchPageSlots>;
+    // biome-ignore lint/suspicious/noExplicitAny: generic page registry allows arbitrary theme page models
+    [pageKey: string]: ThemePageComponent<any, any> | undefined;
   };
 }

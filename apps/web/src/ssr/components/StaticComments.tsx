@@ -57,6 +57,7 @@ export function StaticComments({
             data-variant="secondary"
             data-size="sm"
             data-rin-new-comment=""
+            data-rin-island-trigger="Comments"
           >
             <Icon icon={PenLine} size={14} />
             <span>{t("comments.write")}</span>

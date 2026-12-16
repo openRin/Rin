@@ -4,14 +4,10 @@ import AdminShell from "../components/AdminShell.vue";
 import { apiClient } from "../lib/api-client.ts";
 import { hasLoadedModuleStates, isModuleEnabled } from "../lib/modules.ts";
 import { ensureCurrentUser, ensureSetupStatus } from "../lib/session.ts";
-import CommentsPage from "../pages/CommentsPage.vue";
 import DashboardPage from "../pages/DashboardPage.vue";
 import EntriesPage from "../pages/EntriesPage.vue";
-import FriendsPage from "../pages/FriendsPage.vue";
-import ImporterPage from "../pages/ImporterPage.vue";
 import MediaPage from "../pages/MediaPage.vue";
 import ModulesPage from "../pages/ModulesPage.vue";
-import MomentsPage from "../pages/MomentsPage.vue";
 import SettingsPage from "../pages/SettingsPage.vue";
 import ThemesPage from "../pages/ThemesPage.vue";
 import TokensPage from "../pages/TokensPage.vue";
@@ -34,6 +30,7 @@ export const router = createRouter({
     { path: "/login", component: () => import("../pages/LoginPage.vue") },
     {
       path: "/",
+      name: "admin-shell",
       component: AdminShell,
       meta: { requiresAuth: true },
       children: [
@@ -63,44 +60,9 @@ export const router = createRouter({
           meta: { entryType: "page", titleKey: "admin.pages", skeleton: "list" },
         },
         {
-          path: "moments",
-          component: MomentsPage,
-          meta: { titleKey: "admin.moments", featureId: "moments", skeleton: "list" },
-        },
-        {
-          path: "comments",
-          component: CommentsPage,
-          meta: {
-            titleKey: "admin.comments",
-            featureId: "comments",
-            adminOnly: true,
-            skeleton: "list",
-          },
-        },
-        {
-          path: "friends",
-          component: FriendsPage,
-          meta: {
-            titleKey: "admin.friends",
-            featureId: "friends",
-            adminOnly: true,
-            skeleton: "grid",
-          },
-        },
-        {
           path: "media",
           component: MediaPage,
           meta: { titleKey: "admin.media", skeleton: "grid" },
-        },
-        {
-          path: "importer",
-          component: ImporterPage,
-          meta: {
-            titleKey: "admin.importer",
-            featureId: "importer",
-            adminOnly: true,
-            skeleton: "form",
-          },
         },
         {
           path: "modules",
@@ -126,6 +88,12 @@ export const router = createRouter({
           path: "settings",
           component: SettingsPage,
           meta: { titleKey: "admin.settings", adminOnly: true, skeleton: "form" },
+        },
+        {
+          path: "resources/:pluginId/:resourceId",
+          name: "plugin-resource",
+          component: () => import("../pages/ResourcePage.vue"),
+          meta: { skeleton: "list" },
         },
       ],
     },

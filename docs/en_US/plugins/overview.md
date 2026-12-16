@@ -1,115 +1,96 @@
-# Plugin Architecture & Manifest (`rin-plugin.json`)
+# Plugin Architecture & Manifest (`rin-plugin.json` v2)
 
-Rin uses a **build-time static bundling + runtime toggle** plugin architecture. Every community **theme** and **feature module** is fetched, validated, and compiled into strongly typed registries during `bun run build`, then bundled directly into the Cloudflare Worker and static client assets. This keeps edge cold starts fast and avoids runtime supply-chain or subrequest overhead.
+Rin v2 combines **build-time split-entry bundling** with a **Cordis-style micro-kernel (`@openrin/plugin-kernel`)** at runtime:
 
-> When both `RIN_PLUGINS` and `RIN_FORCE_PLUGINS` are empty, Rin emits deterministic empty stubs with zero network calls and zero runtime bundle overhead.
+- **Build-Time Split Bundling**: During `bun run build`, the plugin sync pipeline fetches, validates, and compiles community plugins into strict per-runtime entrypoints (`server`, `ssr`, `admin`, `islands`, `styles`) so Cloudflare Workers execute zero dynamic code with ultra-fast cold starts.
+- **Micro-Kernel Runtime (`@openrin/plugin-kernel`)**: Provides `Kernel`, `Fiber`, `Context`, `Service`, `inject`, `EventBus`, and deterministic **LIFO Dispose** so any plugin can provide/consume services, register routes, SSR pages/slots, Admin extensions, config schemas, and D1 migrations.
+- **100% Equal Treatment — Zero Built-in Privilege**: Core Host owns only the core tables (`users`, `oauth_accounts`, `sessions`, `api_tokens`, `entries`, `entry_translations`, `media_assets`, `media_variants`, `site_settings`, `d1_migrations`, `plugin_kv`, `plugin_tables`). All **10 built-in plugins** (`tags`, `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`, `mcp`) run on the exact same kernel and support identical Disable and Purge lifecycles.
+
+> When `RIN_PLUGINS` and `RIN_FORCE_PLUGINS` are empty, Rin emits deterministic empty stubs with zero network requests and zero runtime overhead.
 
 ---
 
 ## Build-Time Sync Pipeline
 
-Whenever `bun run build` (or `bun scripts/fetch-plugins.ts`) runs, `scripts/lib/plugins.ts` executes four stages:
+Whenever `bun run build` (or `bun run plugins:sync`) runs, `scripts/lib/plugins.ts` performs:
 
-1. **Resolve Specs**: Combines `RIN_PLUGINS` (user-managed community plugins) and `RIN_FORCE_PLUGINS` (build-time locked modules).
-2. **Fetch & Extract**:
-   - GitHub specs download `https://codeload.github.com/<owner>/<repo>/tar.gz/<ref>` and extract safely into `.rin-plugins/plugin-<i>` (with path-traversal protection). Private repositories use `GITHUB_TOKEN`.
-   - Local specs (`local:` / `file:`) are copied directly from the workspace path.
-3. **Validate Manifest**: Reads `rin-plugin.json` at the plugin root (or monorepo subpath), validates it against `RinPluginManifestSchema` from `@openrin/contracts`, verifies all declared files (`entry`, `meta`, `adminEntry`, `styles`), and checks for ID collisions with built-ins.
-4. **Emit Generated Registries**:
-   - `apps/web/src/generated/plugins.ts`: exports `COMMUNITY_THEME_METADATA_LIST`, `loadCommunityTheme(activeThemeId)`, `COMMUNITY_MODULES`, and `FORCED_MODULE_IDS`.
-   - `apps/web/src/generated/styles/*` and `apps/web/src/generated/plugin-styles.json`: generates `.less` / `.css` wrappers bundled by Vite.
-   - `apps/admin/src/generated/plugins.ts`: exports `ADMIN_PLUGINS` for the Admin SPA.
-
-### `RIN_PLUGINS` vs `RIN_FORCE_PLUGINS`
-
-| Env Var | Purpose | Admin Modules UI | API Middleware / Route Guard |
-| :--- | :--- | :--- | :--- |
-| `RIN_PLUGINS` | Standard community themes or modules | Can be enabled/disabled in **Admin → Modules** | Guarded by `requireFeature("<id>")` and `site_settings` state |
-| `RIN_FORCE_PLUGINS` | Force-bundled & locked modules (accepts module IDs or full specs) | Shown as locked; cannot be toggled off | Bypasses runtime toggle check (e.g. `openRin/plugin-demo-mode`) |
+1. **Resolve Specs**: Merges `RIN_PLUGINS` and `RIN_FORCE_PLUGINS`.
+2. **Fetch & Extract**: Downloads GitHub tarballs into `.rin-plugins/plugin-<i>` (with path-traversal protection; supports `GITHUB_TOKEN`) or copies `local:` / `file:` directories.
+3. **Validate Manifest**: Validates `rin-plugin.json` (`manifestVersion: 2`) via `RinPluginManifestSchema`, verifies every declared entrypoint file, and rejects ID collisions.
+4. **Emit Split Registries**:
+   - `apps/web/src/generated/server-plugins.ts`: Server plugin entries, D1 migrations, and forced plugin IDs.
+   - `apps/web/src/generated/ssr-plugins.ts`: SSR plugin entries and community theme registry.
+   - `apps/web/src/generated/islands.ts`: Client hydration islands registry.
+   - `apps/web/src/generated/plugin-assets.json`: Theme/plugin CSS asset paths.
+   - `apps/admin/src/generated/plugins.ts`: Admin SPA `COMMUNITY_ADMIN_PLUGINS`.
 
 ---
 
-## Supported Source Spec Formats
+## Manifest File: `rin-plugin.json` (v2)
 
-Separate multiple entries with newlines, commas, semicolons, or spaces. Lines starting with `#` are ignored as comments:
-
-| Format | Example | Notes |
-| :--- | :--- | :--- |
-| Default branch shorthand | `openRin/theme-shiue` | Fetches `HEAD` |
-| Branch or tag | `openRin/theme-shiue#main`, `owner/repo@v1.2.0` | `#` or `@` selects branch/tag |
-| Full GitHub URL | `https://github.com/owner/rin-mod-guestbook@v1.0.0` | Trailing `.git` is stripped automatically |
-| Monorepo subpath | `https://github.com/owner/rin-plugins/tree/main/packages/my-plugin` | Targets a branch and subdirectory |
-| Commit SHA | `https://github.com/owner/repo/commit/abc1234` | Pins to an exact commit |
-| Local directory | `local:./my-plugin`, `file:../rin-plugin-demo` | Relative to Rin workspace root |
-
----
-
-## Manifest File: `rin-plugin.json`
-
-Every plugin root (or monorepo subpath) must provide `rin-plugin.json`.
-
-### Complete Example
+### Feature Plugin (`kind: "plugin"`)
 
 ```json
 {
+  "manifestVersion": 2,
   "id": "guestbook",
-  "kind": "module",
+  "kind": "plugin",
   "name": "Guestbook",
-  "description": "Community visitor guestbook powered by D1",
+  "description": "Community visitor guestbook powered by D1 & MCP",
   "version": "1.0.0",
   "author": "Your Name",
-  "entry": "./src/index.ts",
-  "adminEntry": "./src/admin.ts",
-  "styles": "./src/styles/guestbook.less",
+  "entries": {
+    "server": "./src/server.ts",
+    "ssr": "./src/ssr.tsx",
+    "admin": "./src/admin.ts",
+    "configSchema": "./src/config.ts",
+    "migrations": "./migrations",
+    "styles": "./src/styles/guestbook.less"
+  },
   "defaultEnabled": true
 }
 ```
 
-### Field Reference & Validation Rules
+### Theme Plugin (`kind: "theme"`)
 
-| Field | Required | Type | Default | Rules & Description |
-| :--- | :--- | :--- | :--- | :--- |
-| `id` | Yes | `string` | — | Must match `^[a-z0-9][a-z0-9-]{1,48}$` (`2-49` lowercase alphanumeric/hyphen chars). Must not collide with built-ins. |
-| `kind` | Yes | `"theme" \| "module"` | — | Declares whether the plugin is a storefront theme or a feature module. |
-| `name` | Yes | `string` | — | `1-80` chars display name shown in Admin. |
-| `entry` | Yes | `string` | — | Safe relative path (no `..`, `\`, or leading `/`). Themes export `RinTheme`; modules export `RinFeatureModulePlugin`. |
-| `meta` | No | `string` | — | *(Theme only)* Relative path exporting `ThemeMetadata` separately so API bundles stay small. |
-| `adminEntry` | No | `string` | — | *(Module only)* Relative path to Admin SPA extension exporting `RinAdminPlugin`. |
-| `styles` | No | `string` | — | Relative path to a `.less` or `.css` file compiled by Vite and loaded when the theme/module is active. |
-| `description` | No | `string` | `""` | Short summary (`<= 240` chars). |
-| `version` | No | `string` | `"0.1.0"` | Semver string (`<= 32` chars). |
-| `author` | No | `string` | `"Community"` | Author name (`<= 80` chars). |
-| `defaultEnabled` | No | `boolean` | `true` | *(Module only)* Initial enabled state before an admin toggles it. |
+```json
+{
+  "manifestVersion": 2,
+  "id": "shiue",
+  "kind": "theme",
+  "name": "Shiue",
+  "version": "1.0.0",
+  "entries": {
+    "ssr": "./src/index.ts",
+    "meta": "./src/meta.ts",
+    "styles": "./src/styles/theme.less"
+  }
+}
+```
 
-> **Reserved Built-in IDs**: Theme `classic`; Modules `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`. Community plugins cannot reuse these IDs.
+### Manifest Fields
 
----
-
-## `@openrin/*` SDKs & Runtime Boundaries
-
-Install the published `@openrin/*` packages when developing standalone plugins:
-
-| Package | Exports | Use Case |
+| Field | Required | Description |
 | :--- | :--- | :--- |
-| `@openrin/theme-sdk` | `defineTheme`, `defineThemeMeta`, Sync Micro-JSX, layout & image primitives | Theme authoring |
-| `@openrin/contracts` | `RinFeatureModulePlugin`, D1 types, `Router`, validator `v`, DTOs | Module backend & shared types |
-| `@openrin/contracts/lite` | Lightweight types & responsive image resolver (zero server runtime) | Theme SSR / client scripts |
-| `@openrin/i18n` | `buildLocalizedPath` and locale helpers | Themes & modules |
-| `@openrin/markdown/edge` | `renderMarkdownEdgeFallback`, `sanitizeRenderedHtml` | Sanitizing user Markdown/HTML |
-| `@openrin/ui` | `RinButton`, `RinCard`, `RinBadge`, `RinDialog`, `toast`, CSS/Less tokens | Admin extensions & Less styling |
-
-### Runtime Constraints (Cloudflare Workers Free Tier)
-
-- **No Node-only APIs**: Runtime plugin code runs inside `workerd`. Never import `node:fs`, `node:child_process`, `node:path`, or native addons. Use Web Crypto (`crypto.subtle`) for hashing/tokens.
-- **No Paid Binding Assumptions**: Only `DB` (D1) and `ASSETS` are guaranteed. Guard any optional binding checks gracefully.
-- **HTML Safety**: Any user-supplied or editor HTML/SVG rendered on public pages must pass `sanitizeRenderedHtml()` from `@openrin/markdown/edge`.
-- **No Raw `<svg>`**: Use `<Icon icon={...} />` (`@openrin/theme-sdk` + `lucide`) in SSR themes and `lucide-vue-next` (`:size="N"`) in Admin extensions.
+| `manifestVersion` | Yes | Must be `2`. |
+| `id` | Yes | Matches `^[a-z0-9][a-z0-9-]{1,48}$`; must not collide with built-in IDs. |
+| `kind` | Yes | `"plugin"` or `"theme"`. |
+| `name` | Yes | `1-80` character display name. |
+| `entries.server` | No | Server Worker entrypoint (default export `defineServerPlugin(...)`). |
+| `entries.ssr` | No | SSR entrypoint (plugins export `defineSsrPlugin(...)`; themes export `RinTheme` with required `Layout`). |
+| `entries.admin` | No | Admin SPA entrypoint (default export `defineAdminPlugin(...)`). |
+| `entries.configSchema` | No | Standalone `PluginConfigSchema` for auto-generated Admin settings forms. |
+| `entries.islands` | No | Client interactive Island entry map. |
+| `entries.migrations` | No | Plugin-owned D1 SQL migrations directory. |
+| `entries.styles` | No | `.less` or `.css` entrypoint. |
+| `entries.meta` | No | *(Theme only)* Standalone `ThemeMetadata` entrypoint. |
+| `defaultEnabled` | No | Default enabled state (`true` by default). |
 
 ---
 
-## Next Steps
+## 4-Layer Cleanup & Equal Purge
 
-- Build a storefront theme: [Theme Development Guide](./theme-development.md)
-- Build backend routes, middleware, and cron jobs: [Feature Modules & Server Hooks](./module-development.md)
-- Extend the Admin SPA: [Admin UI Extensions (`adminEntry`)](./admin-extensions.md)
-- Test locally and publish: [Local Dev, Testing & Publishing](./testing-and-publishing.md)
+1. **Runtime LIFO Dispose**: Disabling a plugin or losing a required service automatically disposes routes, event listeners, scheduled jobs, markdown hooks, SSR pages/slots, and Admin nav/routes (auto-redirecting active disabled Admin routes to `/`), cascading to dependents.
+2. **Edge Cache & Queue Convergence**: State/config updates bump `cacheEpoch`, invalidate edge PoP caches, clean R2 mirrors, and `ack()` stale queue tasks for disabled plugins.
+3. **Disable vs Purge**: Disabling preserves D1 tables and `plugin_kv`. Explicit **Purge Data** (available in **Admin → Modules** for any disabled or orphaned plugin) runs `onUninstall`, drops owned non-Core-Host tables, and deletes `plugin_kv`, `plugins.configs[id]`, and `d1_migrations` records.
+4. **Runtime Observability**: `GET /api/v1/admin/plugins/runtime` reports each plugin's Fiber state (`active`, `pending`, `disabled`, `failed`), provided/required/optional services, owned tables, and orphaned plugin data.

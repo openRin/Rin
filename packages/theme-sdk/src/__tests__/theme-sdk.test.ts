@@ -34,6 +34,7 @@ describe("@openrin/theme-sdk", () => {
     const theme = defineTheme({
       ...meta,
       assets: { stylesheets: ["/sample.css"] },
+      Layout: ({ children }) => children ?? null,
       pages: {
         Home: ({ model, slots }) => [model.total, slots.headerActions],
         Entry: ({ slots }) => [slots.entryMeta, slots.afterContent],
@@ -115,6 +116,7 @@ describe("@openrin/theme-sdk", () => {
         showUntranslatedInList: false,
       },
       modules: {
+        tags: true,
         comments: true,
         search: true,
         moments: false,
@@ -123,6 +125,7 @@ describe("@openrin/theme-sdk", () => {
         "analytics-insights": true,
         "ai-summary": false,
         importer: true,
+        mcp: true,
       },
       cacheEpoch: 1,
       pageSize: 10,
@@ -132,13 +135,14 @@ describe("@openrin/theme-sdk", () => {
       ],
     };
 
-    const nav = buildThemeNavItems(site, "en", "/friends", createTranslator("en"));
+    const pluginNav = [{ label: "Friends", path: "/friends" }];
+    const nav = buildThemeNavItems(site, "en", "/friends", createTranslator("en"), pluginNav);
     expect(nav.some((n) => n.href.includes("/moments"))).toBe(false);
     expect(nav.find((n) => n.href === "/en/friends")?.active).toBe(true);
     expect(nav.find((n) => n.href === "/en/about")?.label).toBe("About");
     expect(nav.filter((n) => n.href === "/en/friends")).toHaveLength(1);
 
-    const zhNav = buildThemeNavItems(site, "zh-CN", "/about", createTranslator("zh-CN"));
+    const zhNav = buildThemeNavItems(site, "zh-CN", "/about", createTranslator("zh-CN"), pluginNav);
     const aboutItem = zhNav.find((n) => n.href === "/about");
     expect(aboutItem?.label).toBe("关于");
     expect(aboutItem?.active).toBe(true);

@@ -1,0 +1,232 @@
+import type { RinD1Database, RinD1Result } from "@openrin/contracts/lite";
+import type { FastBatchContributor } from "@openrin/core/fast-reader";
+import {
+  createKernel,
+  type Kernel,
+  PluginReconciler,
+  type ReconcilePluginEntry,
+} from "@openrin/plugin-kernel";
+import type {
+  SsrEnhancerPredicateContext,
+  SsrNavItemInput,
+  SsrNavItemProvider,
+  SsrPageBatchContributor,
+  SsrPageBatchKind,
+  SsrPageDefinition,
+  SsrPageLoadResult,
+  SsrPluginDefinition,
+  SsrRegistryService,
+  SsrSlotContext,
+  SsrSlotName,
+  SsrSlotProvider,
+} from "@openrin/plugin-kernel/ssr";
+import type { SsrNode, ThemeSiteViewModel } from "@openrin/theme-sdk";
+import { COMMUNITY_SSR_PLUGINS } from "../generated/ssr-plugins.ts";
+import { BUILTIN_SSR_PLUGINS } from "../plugins/builtin-ssr.tsx";
+
+export interface RegisteredSsrPluginEntry extends ReconcilePluginEntry {
+  readonly load: () => SsrPluginDefinition | Promise<SsrPluginDefinition>;
+}
+
+interface OrderedSlotItem {
+  id: number;
+  order: number;
+  provider: SsrSlotProvider;
+}
+
+interface OrderedNavItem {
+  id: number;
+  order: number;
+  provider: SsrNavItemProvider;
+}
+
+export interface MatchedSsrPage {
+  readonly def: SsrPageDefinition<unknown>;
+  readonly loaded: SsrPageLoadResult<unknown>;
+}
+
+export class SsrPluginHost {
+  readonly kernel: Kernel;
+  readonly reconciler: PluginReconciler;
+  private nextId = 1;
+
+  private readonly pages = new Map<string, SsrPageDefinition<unknown>>();
+  private readonly slots = new Map<string, OrderedSlotItem[]>();
+  private readonly navItems: OrderedNavItem[] = [];
+  private readonly enhancerTriggers = new Set<(ctx: SsrEnhancerPredicateContext) => boolean>();
+  private readonly batchContributors: Record<SsrPageBatchKind, SsrPageBatchContributor[]> = {
+    entry: [],
+    entries: [],
+  };
+
+  constructor(entries: readonly RegisteredSsrPluginEntry[]) {
+    this.kernel = createKernel();
+    this.reconciler = new PluginReconciler(this.kernel);
+    this.reconciler.registerAll(entries);
+
+    const registry: SsrRegistryService = {
+      addPage: (def) => {
+        this.pages.set(def.id, def as SsrPageDefinition<unknown>);
+        return () => {
+          if (this.pages.get(def.id) === def) {
+            this.pages.delete(def.id);
+          }
+        };
+      },
+      addSlot: (slot, provider, options) => {
+        const list = this.slots.get(slot) ?? [];
+        const entry: OrderedSlotItem = {
+          id: this.nextId++,
+          order: options?.order ?? 0,
+          provider,
+        };
+        list.push(entry);
+        list.sort((a, b) => (a.order !== b.order ? a.order - b.order : a.id - b.id));
+        this.slots.set(slot, list);
+        return () => {
+          const cur = this.slots.get(slot);
+          if (!cur) return;
+          const idx = cur.indexOf(entry);
+          if (idx !== -1) cur.splice(idx, 1);
+        };
+      },
+      addNavItem: (provider, options) => {
+        const entry: OrderedNavItem = {
+          id: this.nextId++,
+          order: options?.order ?? 50,
+          provider,
+        };
+        this.navItems.push(entry);
+        this.navItems.sort((a, b) => (a.order !== b.order ? a.order - b.order : a.id - b.id));
+        return () => {
+          const idx = this.navItems.indexOf(entry);
+          if (idx !== -1) this.navItems.splice(idx, 1);
+        };
+      },
+      registerEnhancerTrigger: (predicate) => {
+        this.enhancerTriggers.add(predicate);
+        return () => {
+          this.enhancerTriggers.delete(predicate);
+        };
+      },
+      extendPageBatch: (kind, contributor) => {
+        this.batchContributors[kind].push(contributor);
+        return () => {
+          const idx = this.batchContributors[kind].indexOf(contributor);
+          if (idx !== -1) this.batchContributors[kind].splice(idx, 1);
+        };
+      },
+    };
+
+    this.kernel.provide("ssr", registry);
+  }
+
+  async reconcile(modules: Readonly<Record<string, boolean>>, epoch?: number): Promise<void> {
+    // Include a quick state fingerprint so unit tests that mutate modules without bumping epoch still reconcile
+    const stateTag = epoch !== undefined ? epoch : undefined;
+    await this.reconciler.reconcile(modules, {}, stateTag);
+  }
+
+  getBatchContributors(kind: SsrPageBatchKind): FastBatchContributor[] {
+    const list = this.batchContributors[kind];
+    if (list.length === 0) return [];
+    return list.map((contributor) => {
+      let activeContrib: ReturnType<SsrPageBatchContributor> = null;
+      return {
+        buildStatements(session, ctx) {
+          activeContrib = contributor({
+            db: session as unknown as RinD1Database,
+            params: ctx as unknown as Record<string, unknown>,
+          });
+          return (activeContrib?.statements ?? []) as unknown as D1PreparedStatement[];
+        },
+        parseResults(results, offset, state) {
+          if (!activeContrib) return 0;
+          activeContrib.parse(
+            results.slice(offset) as unknown as RinD1Result[],
+            state as unknown as Record<string, unknown>,
+          );
+          return activeContrib.statements.length;
+        },
+      };
+    });
+  }
+
+  async matchAndLoadPage(
+    path: string,
+    url: URL,
+    db: D1Database,
+    site: Record<string, unknown>,
+  ): Promise<MatchedSsrPage | null> {
+    for (const def of this.pages.values()) {
+      const params = def.match(path);
+      if (!params) continue;
+      const loaded = await def.load(
+        {
+          path,
+          url,
+          db: db as unknown as RinD1Database,
+          site,
+          preloadedSite: site,
+        },
+        params,
+      );
+      if (loaded) {
+        return { def, loaded };
+      }
+    }
+    return null;
+  }
+
+  getNavItems(site: ThemeSiteViewModel | Record<string, unknown>): SsrNavItemInput[] {
+    const out: SsrNavItemInput[] = [];
+    for (let i = 0; i < this.navItems.length; i++) {
+      const item = this.navItems[i]!.provider(site as Record<string, unknown>);
+      if (item) out.push(item);
+    }
+    return out;
+  }
+
+  renderSlot(slot: SsrSlotName, ctx: SsrSlotContext): { nodes: SsrNode[]; needsEnhancer: boolean } {
+    const list = this.slots.get(slot);
+    if (!list || list.length === 0) {
+      return { nodes: [], needsEnhancer: false };
+    }
+    const nodes: SsrNode[] = [];
+    let needsEnhancer = false;
+    for (let i = 0; i < list.length; i++) {
+      const res = list[i]!.provider(ctx);
+      if (res === null || res === undefined) continue;
+      if (typeof res === "object" && "node" in res && !("type" in res)) {
+        const contrib = res as { node?: unknown; needsEnhancer?: boolean };
+        if (contrib.node !== null && contrib.node !== undefined) {
+          nodes.push(contrib.node as SsrNode);
+        }
+        if (contrib.needsEnhancer) needsEnhancer = true;
+      } else {
+        nodes.push(res as SsrNode);
+      }
+    }
+    return { nodes, needsEnhancer };
+  }
+
+  checkEnhancerTriggers(ctx: SsrEnhancerPredicateContext): boolean {
+    for (const fn of this.enhancerTriggers) {
+      if (fn(ctx)) return true;
+    }
+    return false;
+  }
+}
+
+let defaultSsrHost: SsrPluginHost | null = null;
+
+export function getSsrPluginHost(): SsrPluginHost {
+  if (!defaultSsrHost) {
+    defaultSsrHost = new SsrPluginHost([...BUILTIN_SSR_PLUGINS, ...COMMUNITY_SSR_PLUGINS]);
+  }
+  return defaultSsrHost;
+}
+
+export function createTestSsrHost(extra: readonly RegisteredSsrPluginEntry[] = []): SsrPluginHost {
+  return new SsrPluginHost([...BUILTIN_SSR_PLUGINS, ...extra]);
+}

@@ -1,16 +1,13 @@
 import "./styles/main.less";
 import { createApp } from "vue";
 import App from "./App.vue";
-import { ADMIN_PLUGINS } from "./generated/plugins.ts";
-import { installAdminPlugins } from "./lib/admin-plugins.ts";
-import { useAdminI18n } from "./lib/i18n.ts";
+import { attachAdminRouter, reconcileAdminPlugins } from "./lib/admin-kernel.ts";
+import { moduleStates } from "./lib/modules.ts";
 import { router } from "./router/index.ts";
 
-const app = createApp(App);
-app.use(router);
-installAdminPlugins(ADMIN_PLUGINS, {
-  app,
-  router,
-  locale: useAdminI18n().locale,
+attachAdminRouter(router);
+void reconcileAdminPlugins(moduleStates.value).then(() => {
+  const app = createApp(App);
+  app.use(router);
+  app.mount("#app");
 });
-app.mount("#app");

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { RinConfirmHost, RinToaster } from "@openrin/ui";
 import { onMounted } from "vue";
-import { adminRootComponents } from "./lib/admin-plugins.ts";
+import { adminRootComponents } from "./lib/admin-kernel.ts";
 import { apiClient } from "./lib/api-client.ts";
 
 onMounted(() => {

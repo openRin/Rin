@@ -137,6 +137,7 @@ describe("RIN_PLUGINS parser and sync", () => {
       await Bun.write(
         resolve(ws, "fixtures/demo-theme/rin-plugin.json"),
         JSON.stringify({
+          manifestVersion: 2,
           id: "zen-nord",
           kind: "theme",
           name: "Zen Nord",
@@ -159,23 +160,34 @@ describe("RIN_PLUGINS parser and sync", () => {
       await Bun.write(
         resolve(ws, "fixtures/demo-mod/rin-plugin.json"),
         JSON.stringify({
+          manifestVersion: 2,
           id: "guestbook",
-          kind: "module",
+          kind: "plugin",
           name: "Guestbook",
           description: "Visitor guestbook",
-          entry: "./src/index.ts",
-          adminEntry: "./src/admin.ts",
+          server: "./src/server.ts",
+          ssr: "./src/ssr.ts",
+          admin: "./src/admin.ts",
+          islands: { Form: "./src/island.ts" },
           styles: "./src/style.css",
           defaultEnabled: true,
         }),
       );
       await Bun.write(
-        resolve(ws, "fixtures/demo-mod/src/index.ts"),
-        "export default { id: 'guestbook', name: 'Guestbook' };\n",
+        resolve(ws, "fixtures/demo-mod/src/server.ts"),
+        "export default { id: 'guestbook', apply() {} };\n",
+      );
+      await Bun.write(
+        resolve(ws, "fixtures/demo-mod/src/ssr.ts"),
+        "export default { id: 'guestbook', apply() {} };\n",
       );
       await Bun.write(
         resolve(ws, "fixtures/demo-mod/src/admin.ts"),
-        "export default { id: 'guestbook' };\n",
+        "export default { id: 'guestbook', apply() {} };\n",
+      );
+      await Bun.write(
+        resolve(ws, "fixtures/demo-mod/src/island.ts"),
+        "export default async function mount() {}\n",
       );
       await Bun.write(resolve(ws, "fixtures/demo-mod/src/style.css"), ".gb { padding: 4px; }\n");
 
@@ -188,26 +200,38 @@ describe("RIN_PLUGINS parser and sync", () => {
       expect(synced.modules).toEqual(["guestbook"]);
       expect(synced.forcedModules).toEqual(["comments", "guestbook"]);
 
-      const generatedTs = readFileSync(resolve(ws, "apps/web/src/generated/plugins.ts"), "utf8");
-      expect(generatedTs).toContain('"zen-nord"');
-      expect(generatedTs).toContain('"guestbook"');
-      expect(generatedTs).toContain("locked: true");
-      expect(generatedTs).toContain(
-        'FORCED_MODULE_IDS: readonly string[] = ["comments","guestbook"]',
+      const serverTs = readFileSync(
+        resolve(ws, "apps/web/src/generated/server-plugins.ts"),
+        "utf8",
       );
+      expect(serverTs).toContain('"guestbook"');
+      expect(serverTs).toContain("locked: true");
+      expect(serverTs).toContain('FORCED_MODULE_IDS: readonly string[] = ["comments","guestbook"]');
+
+      const ssrTs = readFileSync(resolve(ws, "apps/web/src/generated/ssr-plugins.ts"), "utf8");
+      expect(ssrTs).toContain('"zen-nord"');
+      expect(ssrTs).toContain('"guestbook"');
+
+      const islandsTs = readFileSync(resolve(ws, "apps/web/src/generated/islands.ts"), "utf8");
+      expect(islandsTs).toContain('"guestbook:Form"');
 
       const adminGeneratedTs = readFileSync(
         resolve(ws, "apps/admin/src/generated/plugins.ts"),
         "utf8",
       );
-      expect(adminGeneratedTs).toContain("ADMIN_PLUGINS");
-      expect(adminGeneratedTs).toContain("adminPlugin0");
+      expect(adminGeneratedTs).toContain("COMMUNITY_ADMIN_PLUGINS");
+      expect(adminGeneratedTs).toContain('"guestbook"');
 
-      const stylesJson = JSON.parse(
-        readFileSync(resolve(ws, "apps/web/src/generated/plugin-styles.json"), "utf8"),
-      ) as { themes: Record<string, string>; modules: Record<string, string> };
-      expect(stylesJson.themes["zen-nord"]).toBe("src/generated/styles/theme-zen-nord.less");
-      expect(stylesJson.modules.guestbook).toBe("src/generated/styles/plugin-guestbook.css");
+      const assetsJson = JSON.parse(
+        readFileSync(resolve(ws, "apps/web/src/generated/plugin-assets.json"), "utf8"),
+      ) as {
+        themes: Record<string, string>;
+        modules: Record<string, string>;
+        islands: Record<string, string>;
+      };
+      expect(assetsJson.themes["zen-nord"]).toBe("src/generated/styles/theme-zen-nord.less");
+      expect(assetsJson.modules.guestbook).toBe("src/generated/styles/plugin-guestbook.css");
+      expect(assetsJson.islands["guestbook:Form"]).toBeDefined();
       expect(existsSync(resolve(ws, "apps/web/src/generated/styles/theme-zen-nord.less"))).toBe(
         true,
       );
@@ -216,6 +240,7 @@ describe("RIN_PLUGINS parser and sync", () => {
       await Bun.write(
         resolve(ws, "fixtures/demo-theme/rin-plugin.json"),
         JSON.stringify({
+          manifestVersion: 2,
           id: "classic",
           kind: "theme",
           name: "Classic Override",

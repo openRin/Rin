@@ -1,4 +1,5 @@
 import type { UserDTO } from "@openrin/contracts";
+import type { ServerPluginHost } from "./plugin-host.ts";
 import type { ServerTiming } from "./timing.ts";
 
 export interface RinEnv {
@@ -41,6 +42,7 @@ export interface ServerVariables {
   user: UserDTO | null;
   authMode: "cookie" | "bearer" | "pat" | null;
   sessionId: string | null;
+  pluginHost?: ServerPluginHost;
 }
 
 export type ServerEnv = {

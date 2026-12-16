@@ -1,31 +1,58 @@
-import {
-  type CommentDTO,
-  type CommentStatus,
-  type EntryDetailDTO,
-  type EntryFeatures,
-  type EntryStatsDTO,
-  type EntryStatus,
-  type EntrySummaryDTO,
-  type EntryType,
-  type PublicSiteConfig,
-  type RenderMode,
-  rewriteResponsiveImagesInHtml,
-  type SearchHitDTO,
-  type SupportedLocale,
-  type TagDTO,
-  type TocItem,
+import type {
+  CommentDTO,
+  EntryDetailDTO,
+  EntryFeatures,
+  EntryStatsDTO,
+  EntryStatus,
+  EntrySummaryDTO,
+  EntryType,
+  MediaVariantsLookup,
+  PublicSiteConfig,
+  RenderMode,
+  SearchHitDTO,
+  SupportedLocale,
+  TagDTO,
+  TocItem,
 } from "@openrin/contracts/lite";
+import { rewriteResponsiveImagesInHtml } from "@openrin/contracts/lite";
 import {
   appendSiteBatch,
   estimateReadingMinutes,
+  type FastD1Client,
   getReadSession,
   parseSiteBatch,
   resolveVariantUrlOrOriginal,
   runBatchWithMediaVariants,
   safeJson,
 } from "./fast-reader-shared.ts";
-import { estimateHllCount } from "./hll.ts";
 import { DEFAULT_PUBLIC_SITE_CONFIG } from "./settings.ts";
+
+export interface FastBatchState {
+  tagsByEntry?: Map<number, TagDTO[]>;
+  matchedTag?: TagDTO | null;
+  entryTags?: TagDTO[];
+  stats?: EntryStatsDTO;
+  comments?: CommentDTO[];
+  extras?: Record<string, unknown>;
+}
+
+export interface FastBatchContributor {
+  buildStatements: (
+    session: FastD1Client,
+    ctx: {
+      type: EntryType;
+      tagSlug?: string;
+      subQuery?: string;
+      bindArgs?: readonly (string | number)[];
+    },
+  ) => D1PreparedStatement[];
+  parseResults: (
+    results: ReadonlyArray<D1Result<unknown>>,
+    offset: number,
+    state: FastBatchState,
+    variantsByUrl?: MediaVariantsLookup,
+  ) => number;
+}
 
 interface RawEntryListRow {
   id: number;
@@ -74,13 +101,6 @@ interface RawEntryLightTrRow {
   rendered_html?: string;
 }
 
-interface RawEntryTagJoinRow {
-  entry_id: number;
-  tag_id: number;
-  slug: string;
-  name: string;
-}
-
 export async function fetchPublishedEntriesBatchFast(
   d1: D1Database,
   options?: {
@@ -88,11 +108,13 @@ export async function fetchPublishedEntriesBatchFast(
     tagSlug?: string;
     preloadedSite?: PublicSiteConfig;
     includeHtml?: boolean;
+    contributors?: readonly FastBatchContributor[];
   },
 ): Promise<{
   site: PublicSiteConfig;
   tag: TagDTO | null;
   htmlByEntryLocale?: Map<string, string>;
+  extras?: Record<string, unknown>;
   mapEntries: (
     locale: SupportedLocale,
     pagination?: { limit?: number; offset?: number },
@@ -103,6 +125,7 @@ export async function fetchPublishedEntriesBatchFast(
   const tagSlug = options?.tagSlug?.trim() || undefined;
   const preloadedSite = options?.preloadedSite;
   const includeHtml = Boolean(options?.includeHtml);
+  const contributors = options?.contributors ?? [];
   const session = getReadSession(d1);
 
   const trCols = includeHtml
@@ -122,36 +145,24 @@ export async function fetchPublishedEntriesBatchFast(
         `SELECT ${trCols} FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE e.type = ? AND ${PUBLIC_ENTRY_LISTED_SQL} ORDER BY t.sort_order ASC, t.id ASC`,
       )
       .bind(type),
-    session
-      .prepare(
-        `SELECT et.entry_id, tg.id AS tag_id, tg.slug, tg.name FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id INNER JOIN entries e ON et.entry_id = e.id WHERE e.type = ? AND ${PUBLIC_ENTRY_LISTED_SQL}`,
-      )
-      .bind(type),
   );
-  if (tagSlug) {
-    stmts.push(
-      session
-        .prepare(
-          `SELECT t.id, t.slug, t.name FROM tags t WHERE t.slug = ? AND EXISTS (SELECT 1 FROM entry_tags et INNER JOIN entries e ON e.id = et.entry_id WHERE et.tag_id = t.id AND e.type = ? AND ${PUBLIC_ENTRY_LISTED_SQL}) LIMIT 1`,
-        )
-        .bind(tagSlug, type),
-    );
+  for (const contrib of contributors) {
+    stmts.push(...contrib.buildStatements(session, { type, tagSlug }));
   }
 
   try {
     const { results, variantsByUrl } = await runBatchWithMediaVariants(session, stmts);
-    const idx = preloadedSite ? 0 : 2;
+    let idx = preloadedSite ? 0 : 2;
     const site = preloadedSite ?? parseSiteBatch(results, variantsByUrl);
-    const entryRows = (results[idx]?.results ?? []) as RawEntryListRow[];
-    const trRows = (results[idx + 1]?.results ?? []) as RawEntryLightTrRow[];
-    const tagJoinRows = (results[idx + 2]?.results ?? []) as RawEntryTagJoinRow[];
-    const matchedTagRow = tagSlug
-      ? ((results[idx + 3]?.results?.[0] ?? null) as {
-          id: number;
-          slug: string;
-          name: string;
-        } | null)
-      : null;
+    const entryRows = (results[idx++]?.results ?? []) as RawEntryListRow[];
+    const trRows = (results[idx++]?.results ?? []) as RawEntryLightTrRow[];
+
+    const batchState: FastBatchState = { extras: {} };
+    for (const contrib of contributors) {
+      idx += contrib.parseResults(results, idx, batchState, variantsByUrl);
+    }
+    const matchedTagRow = batchState.matchedTag ?? null;
+    const tagsByEntry = batchState.tagsByEntry ?? new Map<number, TagDTO[]>();
 
     const htmlByEntryLocale = includeHtml ? new Map<string, string>() : undefined;
     const trByEntry = new Map<number, RawEntryLightTrRow[]>();
@@ -162,13 +173,6 @@ export async function fetchPublishedEntriesBatchFast(
       if (htmlByEntryLocale) {
         htmlByEntryLocale.set(`${tr.entry_id}:${tr.locale}`, tr.rendered_html ?? "");
       }
-    }
-
-    const tagsByEntry = new Map<number, TagDTO[]>();
-    for (const row of tagJoinRows) {
-      const list = tagsByEntry.get(row.entry_id) ?? [];
-      list.push({ id: row.tag_id, slug: row.slug, name: row.name });
-      tagsByEntry.set(row.entry_id, list);
     }
 
     const mapForLocale = (locale: SupportedLocale): EntrySummaryDTO[] => {
@@ -222,6 +226,7 @@ export async function fetchPublishedEntriesBatchFast(
     return {
       site,
       tag: matchedTagRow,
+      extras: batchState.extras,
       ...(htmlByEntryLocale ? { htmlByEntryLocale } : {}),
       mapEntries(locale, pagination) {
         const all = mapForLocale(locale);
@@ -267,20 +272,6 @@ interface RawEntryDetailTrRow extends RawEntryLightTrRow {
   render_mode: string;
 }
 
-interface RawCommentRow {
-  id: number;
-  entry_id: number;
-  parent_id: number | null;
-  guest_name: string;
-  guest_website: string;
-  user_id: number | null;
-  content: string;
-  status: string;
-  created_at: string;
-  user_display_name: string | null;
-  user_avatar: string | null;
-}
-
 const DEFAULT_FEATURES: EntryFeatures = {
   hasCode: false,
   hasMath: false,
@@ -309,14 +300,19 @@ export async function fetchEntryPageFast(
   d1: D1Database,
   slug: string,
   preloadedSite?: PublicSiteConfig,
-  options?: { type?: "post" | "page" },
+  options?: { type?: "post" | "page"; contributors?: readonly FastBatchContributor[] },
 ): Promise<{
   site: PublicSiteConfig;
-  buildEntry: (
-    locale: SupportedLocale,
-  ) => { entry: EntryDetailDTO; stats: EntryStatsDTO; comments: CommentDTO[] } | null;
+  extras?: Record<string, unknown>;
+  buildEntry: (locale: SupportedLocale) => {
+    entry: EntryDetailDTO;
+    stats: EntryStatsDTO;
+    comments: CommentDTO[];
+    extras?: Record<string, unknown>;
+  } | null;
 }> {
   const session = getReadSession(d1);
+  const contributors = options?.contributors ?? [];
   const numericId = /^[1-9]\d*$/.test(slug) ? Number(slug) : null;
   const isNumericLookup = numericId !== null && Number.isSafeInteger(numericId);
   const typeClause = options?.type ? " AND e.type = ?" : "";
@@ -346,43 +342,32 @@ export async function fetchEntryPageFast(
         `SELECT entry_id, locale, title, summary, ai_summary, content_md, rendered_html, toc_json, features_json, render_version, render_mode, plain_text FROM entry_translations WHERE entry_id = ${subQuery} ORDER BY sort_order ASC, id ASC`,
       )
       .bind(...bindArgs),
-    session
-      .prepare(
-        `SELECT tg.id AS tag_id, tg.slug, tg.name FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id WHERE et.entry_id = ${subQuery}`,
-      )
-      .bind(...bindArgs),
-    session
-      .prepare(
-        `SELECT entry_id, pv, hll_data FROM entry_stats WHERE entry_id = ${subQuery} LIMIT 1`,
-      )
-      .bind(...bindArgs),
-    session
-      .prepare(
-        `SELECT c.id, c.entry_id, c.parent_id, c.guest_name, c.guest_website, c.user_id, c.content, c.status, c.created_at, u.display_name AS user_display_name, u.avatar_url AS user_avatar FROM comments c LEFT JOIN users u ON c.user_id = u.id WHERE c.entry_id = ${subQuery} AND c.status = 'approved' ORDER BY c.created_at ASC, c.id ASC`,
-      )
-      .bind(...bindArgs),
   );
+  for (const contrib of contributors) {
+    stmts.push(
+      ...contrib.buildStatements(session, {
+        type: options?.type ?? "post",
+        subQuery,
+        bindArgs,
+      }),
+    );
+  }
 
   try {
     const { results, variantsByUrl } = await runBatchWithMediaVariants(session, stmts);
-    const idx = preloadedSite ? 0 : 2;
+    let idx = preloadedSite ? 0 : 2;
     const site = preloadedSite ?? parseSiteBatch(results, variantsByUrl);
-    const entryRow = (results[idx]?.results?.[0] ?? null) as RawEntryListRow | null;
-    const trRows = (results[idx + 1]?.results ?? []) as RawEntryDetailTrRow[];
-    const tagRows = (results[idx + 2]?.results ?? []) as Array<{
-      tag_id: number;
-      slug: string;
-      name: string;
-    }>;
-    const statsRow = (results[idx + 3]?.results?.[0] ?? null) as {
-      entry_id: number;
-      pv: number;
-      hll_data: string;
-    } | null;
-    const commentRows = (results[idx + 4]?.results ?? []) as RawCommentRow[];
+    const entryRow = (results[idx++]?.results?.[0] ?? null) as RawEntryListRow | null;
+    const trRows = (results[idx++]?.results ?? []) as RawEntryDetailTrRow[];
+
+    const batchState: FastBatchState = { extras: {} };
+    for (const contrib of contributors) {
+      idx += contrib.parseResults(results, idx, batchState, variantsByUrl);
+    }
 
     return {
       site,
+      extras: batchState.extras,
       buildEntry(locale) {
         if (!entryRow || trRows.length === 0) return null;
         const chosen = trRows.find((t) => t.locale === locale) ?? trRows[0];
@@ -404,7 +389,7 @@ export async function fetchEntryPageFast(
             displayName: entryRow.display_name ?? "Unknown",
             avatarUrl: resolveVariantUrlOrOriginal(entryRow.avatar_url, "xs", variantsByUrl),
           },
-          tags: tagRows.map((tg) => ({ id: tg.tag_id, slug: tg.slug, name: tg.name })),
+          tags: batchState.entryTags ?? [],
           locale: chosen.locale as SupportedLocale,
           requestedLocale: locale,
           isFallbackLocale: chosen.locale !== locale,
@@ -425,28 +410,15 @@ export async function fetchEntryPageFast(
           renderMode: chosen.render_mode as RenderMode,
         };
 
-        const stats: EntryStatsDTO = statsRow
-          ? {
-              entryId: entryRow.id,
-              pv: Number(statsRow.pv ?? 0),
-              uv: estimateHllCount(statsRow.hll_data ?? ""),
-            }
-          : { entryId: entryRow.id, pv: 0, uv: 0 };
+        const stats: EntryStatsDTO = batchState.stats ?? {
+          entryId: entryRow.id,
+          pv: 0,
+          uv: 0,
+        };
 
-        const comments: CommentDTO[] = commentRows.map((r) => ({
-          id: r.id,
-          entryId: r.entry_id,
-          parentId: r.parent_id ?? null,
-          authorName: r.user_display_name ?? (r.guest_name || "Guest"),
-          authorAvatar: resolveVariantUrlOrOriginal(r.user_avatar, "xs", variantsByUrl),
-          authorWebsite: r.guest_website || null,
-          isRegisteredUser: Boolean(r.user_id),
-          content: r.content,
-          status: r.status as CommentStatus,
-          createdAt: r.created_at,
-        }));
+        const comments: CommentDTO[] = batchState.comments ?? [];
 
-        return { entry, stats, comments };
+        return { entry, stats, comments, extras: batchState.extras };
       },
     };
   } catch {

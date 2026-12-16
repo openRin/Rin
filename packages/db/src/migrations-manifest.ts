@@ -1,6 +1,8 @@
 export interface BundledMigration {
   readonly name: string;
   readonly sql: string;
+  readonly pluginId?: string;
+  readonly ownedTables?: readonly string[];
 }
 
 export const BUNDLED_MIGRATIONS: readonly BundledMigration[] = [
@@ -251,6 +253,86 @@ CREATE TABLE IF NOT EXISTS media_variants (
 
 CREATE UNIQUE INDEX IF NOT EXISTS media_variants_asset_preset_unique ON media_variants (asset_id, preset);
 CREATE INDEX IF NOT EXISTS media_variants_asset_idx ON media_variants (asset_id);
+`,
+  },
+  {
+    name: "0006_plugin_storage.sql",
+    sql: `-- Plugin key-value store and table ownership registry
+CREATE TABLE IF NOT EXISTS plugin_kv (
+  plugin_id TEXT NOT NULL,
+  key TEXT NOT NULL,
+  value_json TEXT NOT NULL,
+  updated_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
+  PRIMARY KEY (plugin_id, key)
+);
+
+CREATE TABLE IF NOT EXISTS plugin_tables (
+  plugin_id TEXT NOT NULL,
+  table_name TEXT NOT NULL,
+  created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
+  PRIMARY KEY (plugin_id, table_name)
+);
+
+-- Seed ownership for existing built-in plugin tables if present
+INSERT OR IGNORE INTO plugin_tables (plugin_id, table_name)
+SELECT 'tags', name FROM sqlite_master WHERE type = 'table' AND name IN ('tags', 'entry_tags');
+INSERT OR IGNORE INTO plugin_tables (plugin_id, table_name)
+SELECT 'comments', name FROM sqlite_master WHERE type = 'table' AND name = 'comments';
+INSERT OR IGNORE INTO plugin_tables (plugin_id, table_name)
+SELECT 'moments', name FROM sqlite_master WHERE type = 'table' AND name = 'moments';
+INSERT OR IGNORE INTO plugin_tables (plugin_id, table_name)
+SELECT 'friends', name FROM sqlite_master WHERE type = 'table' AND name = 'friends';
+INSERT OR IGNORE INTO plugin_tables (plugin_id, table_name)
+SELECT 'analytics', name FROM sqlite_master WHERE type = 'table' AND name = 'entry_stats';
+INSERT OR IGNORE INTO plugin_tables (plugin_id, table_name)
+SELECT 'analytics-insights', name FROM sqlite_master WHERE type = 'table' AND name = 'analytics_buckets';
+INSERT OR IGNORE INTO plugin_tables (plugin_id, table_name)
+SELECT 'search', name FROM sqlite_master WHERE type = 'table' AND name = 'entries_fts';
+`,
+  },
+  {
+    name: "0007_edge_static_engine.sql",
+    sql: `-- v3 Edge Static Engine tables + ownership registration for demoted foundation plugins
+CREATE TABLE IF NOT EXISTS static_pages (
+  path         TEXT PRIMARY KEY,
+  plugin_id    TEXT NOT NULL,
+  content_type TEXT NOT NULL DEFAULT 'text/html; charset=utf-8',
+  etag         TEXT NOT NULL,
+  tags_hash    TEXT NOT NULL,
+  render_epoch INTEGER NOT NULL,
+  r2_key       TEXT,
+  updated_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_static_pages_plugin ON static_pages(plugin_id);
+
+CREATE TABLE IF NOT EXISTS static_tag_index (
+  tag       TEXT NOT NULL,
+  path      TEXT NOT NULL,
+  plugin_id TEXT NOT NULL,
+  PRIMARY KEY (tag, path)
+);
+CREATE INDEX IF NOT EXISTS idx_static_tag_path   ON static_tag_index(path);
+CREATE INDEX IF NOT EXISTS idx_static_tag_plugin ON static_tag_index(plugin_id);
+
+CREATE TABLE IF NOT EXISTS static_revalidation_queue (
+  path         TEXT PRIMARY KEY,
+  plugin_id    TEXT NOT NULL,
+  reason_tag   TEXT NOT NULL,
+  target_epoch INTEGER NOT NULL,
+  status       TEXT NOT NULL DEFAULT 'pending',
+  attempts     INTEGER NOT NULL DEFAULT 0,
+  lease_until  INTEGER NOT NULL DEFAULT 0,
+  updated_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_reval_pending ON static_revalidation_queue(status, lease_until);
+
+-- Seed ownership for demoted foundation plugins (auth, entries, media)
+INSERT OR IGNORE INTO plugin_tables (plugin_id, table_name)
+SELECT 'auth', name FROM sqlite_master WHERE type = 'table' AND name IN ('users', 'oauth_accounts', 'sessions', 'api_tokens');
+INSERT OR IGNORE INTO plugin_tables (plugin_id, table_name)
+SELECT 'entries', name FROM sqlite_master WHERE type = 'table' AND name IN ('entries', 'entry_translations');
+INSERT OR IGNORE INTO plugin_tables (plugin_id, table_name)
+SELECT 'media', name FROM sqlite_master WHERE type = 'table' AND name IN ('media_assets', 'media_variants');
 `,
   },
 ];

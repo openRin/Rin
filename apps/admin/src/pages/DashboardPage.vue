@@ -8,15 +8,12 @@ import type { TranslationKey } from "@openrin/i18n";
 import { RinBadge, RinCard, RinColumn, RinGrid, RinRow } from "@openrin/ui";
 import { computed, onMounted, ref } from "vue";
 import AdminSkeleton from "../components/AdminSkeleton.vue";
+import PluginSlot from "../components/PluginSlot.vue";
 import { apiClient } from "../lib/api-client.ts";
 import { useAdminI18n } from "../lib/i18n.ts";
 import { isModuleEnabled } from "../lib/modules.ts";
 import { RENDER_VERSION } from "../lib/render-version.ts";
 import { sessionState } from "../lib/session.ts";
-import {
-  ANALYTICS_INSIGHTS_PLUGIN_ID,
-  AnalyticsInsightsPanel,
-} from "../plugins/analytics-insights/index.ts";
 
 const { t } = useAdminI18n();
 const health = ref<HealthResponse | null>(null);
@@ -176,9 +173,7 @@ onMounted(async () => {
       </RinCard>
     </RinGrid>
 
-    <AnalyticsInsightsPanel
-      v-if="sessionState.user?.role === 'admin' && isModuleEnabled(ANALYTICS_INSIGHTS_PLUGIN_ID)"
-    />
+    <PluginSlot v-if="sessionState.user?.role === 'admin'" name="dashboard:widgets" />
 
     <RinGrid :cols="2" :gap="4">
       <RinCard variant="elevated" padding="md">

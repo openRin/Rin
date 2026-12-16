@@ -1,4 +1,5 @@
 export const FEATURE_IDS = [
+  "tags",
   "comments",
   "search",
   "moments",
@@ -7,6 +8,7 @@ export const FEATURE_IDS = [
   "analytics-insights",
   "ai-summary",
   "importer",
+  "mcp",
 ] as const;
 
 export type FeatureId = (typeof FEATURE_IDS)[number];
@@ -17,7 +19,10 @@ export type FeatureSlot =
   | "entry:after-content"
   | "entry:meta"
   | "admin:sidebar"
-  | "admin:dashboard";
+  | "admin:dashboard"
+  | "editor:actions"
+  | "editor:meta"
+  | (string & {});
 
 export interface FeatureManifest {
   id: string;
@@ -34,6 +39,14 @@ export interface FeatureManifest {
 export type ModuleStateMap = Record<FeatureId, boolean> & Record<string, boolean>;
 
 export const BUILTIN_FEATURE_MANIFESTS: readonly FeatureManifest[] = [
+  {
+    id: "tags",
+    name: "Tags",
+    description: "Entry tagging, tag cloud directory, and tag-based filtering",
+    defaultEnabled: true,
+    slots: ["nav:primary", "editor:meta"],
+    navPath: "/tags",
+  },
   {
     id: "comments",
     name: "Comments",
@@ -84,7 +97,7 @@ export const BUILTIN_FEATURE_MANIFESTS: readonly FeatureManifest[] = [
     name: "AI Summary",
     description: "OpenAI-compatible entry summaries via Queue or waitUntil fallback",
     defaultEnabled: false,
-    slots: ["entry:meta"],
+    slots: ["entry:meta", "editor:actions"],
   },
   {
     id: "importer",
@@ -92,5 +105,12 @@ export const BUILTIN_FEATURE_MANIFESTS: readonly FeatureManifest[] = [
     description: "Import from Markdown, WordPress XML, or Rin JSON exports",
     defaultEnabled: true,
     slots: ["admin:sidebar"],
+  },
+  {
+    id: "mcp",
+    name: "MCP Server",
+    description: "Model Context Protocol endpoint and extensible plugin tool registry",
+    defaultEnabled: true,
+    slots: [],
   },
 ] as const;

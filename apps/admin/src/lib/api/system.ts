@@ -10,9 +10,14 @@ import type {
   ImportWordPressInput,
   PluginDeployRunDTO,
   PluginDeployStatusDTO,
+  PluginOrphanDataDTO,
+  PluginPurgePreviewDTO,
+  PluginPurgeResultDTO,
+  PluginRuntimeInfoDTO,
   SelectPluginTargetInput,
   SupportedLocale,
 } from "@openrin/contracts";
+import type { ResourceUiManifest } from "@openrin/edge-core/resources";
 import { invalidateCache, patchCache, peekCache, setCache } from "../cache.ts";
 import { apiRequest, cachedGet, mutateJson } from "./http.ts";
 
@@ -189,8 +194,130 @@ export const systemApi = {
     return res;
   },
 
+  // Plugin Runtime, Config & Purge
+  getPluginRuntime(): Promise<{
+    plugins: PluginRuntimeInfoDTO[];
+    orphans: PluginOrphanDataDTO[];
+  }> {
+    return apiRequest<{
+      plugins: PluginRuntimeInfoDTO[];
+      orphans: PluginOrphanDataDTO[];
+    }>("/api/v1/admin/plugins/runtime");
+  },
+
+  updatePluginConfig(
+    id: string,
+    config: Record<string, unknown>,
+  ): Promise<{
+    ok: boolean;
+    pluginId: string;
+    config: Record<string, unknown>;
+    cacheEpoch: number;
+  }> {
+    return mutateJson("PUT", `/api/v1/admin/plugins/${encodeURIComponent(id)}/config`, { config }, [
+      "/api/v1/admin/plugins/runtime",
+      "/api/v1/admin/settings",
+    ]);
+  },
+
+  getPluginPurgePreview(id: string): Promise<PluginPurgePreviewDTO> {
+    return apiRequest<PluginPurgePreviewDTO>(
+      `/api/v1/admin/plugins/${encodeURIComponent(id)}/purge-preview`,
+    );
+  },
+
+  purgePluginData(id: string): Promise<PluginPurgeResultDTO> {
+    return mutateJson("DELETE", `/api/v1/admin/plugins/${encodeURIComponent(id)}/data`, undefined, [
+      "/api/v1/admin/plugins/runtime",
+      "/api/v1/admin/settings",
+      "/api/v1/site",
+    ]);
+  },
+
+  // Declarative Resources
+  getAdminResourcesManifest(): Promise<{ resources: ResourceUiManifest[] }> {
+    return apiRequest<{ resources: ResourceUiManifest[] }>("/api/v1/admin/resources/manifest");
+  },
+
+  listAdminResource(
+    pluginId: string,
+    resourceId: string,
+    params: {
+      page?: number;
+      pageSize?: number;
+      q?: string;
+      sort?: string;
+      dir?: "asc" | "desc";
+      filters?: Record<string, string>;
+    } = {},
+  ): Promise<{ items: Record<string, unknown>[]; total: number; page: number; pageSize: number }> {
+    const qs = new URLSearchParams();
+    if (params.page) qs.set("page", String(params.page));
+    if (params.pageSize) qs.set("pageSize", String(params.pageSize));
+    if (params.q) qs.set("q", params.q);
+    if (params.sort) qs.set("sort", params.sort);
+    if (params.dir) qs.set("dir", params.dir);
+    for (const [k, v] of Object.entries(params.filters ?? {})) {
+      if (v !== "") qs.set(`filter[${k}]`, v);
+    }
+    const query = qs.toString();
+    return apiRequest(
+      `/api/v1/admin/resources/${encodeURIComponent(pluginId)}/${encodeURIComponent(resourceId)}${query ? `?${query}` : ""}`,
+    );
+  },
+
+  createAdminResource(
+    pluginId: string,
+    resourceId: string,
+    body: Record<string, unknown>,
+  ): Promise<{ item: Record<string, unknown> }> {
+    return mutateJson(
+      "POST",
+      `/api/v1/admin/resources/${encodeURIComponent(pluginId)}/${encodeURIComponent(resourceId)}`,
+      body,
+    );
+  },
+
+  updateAdminResource(
+    pluginId: string,
+    resourceId: string,
+    rowId: string,
+    body: Record<string, unknown>,
+  ): Promise<{ item: Record<string, unknown> }> {
+    return mutateJson(
+      "PATCH",
+      `/api/v1/admin/resources/${encodeURIComponent(pluginId)}/${encodeURIComponent(resourceId)}/${encodeURIComponent(rowId)}`,
+      body,
+    );
+  },
+
+  deleteAdminResource(
+    pluginId: string,
+    resourceId: string,
+    rowId: string,
+  ): Promise<{ ok: boolean }> {
+    return mutateJson(
+      "DELETE",
+      `/api/v1/admin/resources/${encodeURIComponent(pluginId)}/${encodeURIComponent(resourceId)}/${encodeURIComponent(rowId)}`,
+    );
+  },
+
+  runAdminResourceAction(
+    pluginId: string,
+    resourceId: string,
+    actionId: string,
+    ids: string[],
+  ): Promise<{ ok: boolean; updated?: number; message?: string }> {
+    return mutateJson(
+      "POST",
+      `/api/v1/admin/resources/${encodeURIComponent(pluginId)}/${encodeURIComponent(resourceId)}/actions/${encodeURIComponent(actionId)}`,
+      { ids },
+    );
+  },
+
   invalidatePluginCaches(): void {
     invalidateCache("/api/v1/admin/settings");
     invalidateCache("/api/v1/site");
+    invalidateCache("/api/v1/admin/plugins/runtime");
   },
 };

@@ -659,7 +659,44 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
   ),
 ];
 
-export function canUseMcpTool(role: Role, tool: McpToolDefinition): boolean {
+export const CORE_MCP_TOOL_NAMES = new Set([
+  "get_site_info",
+  "list_entries",
+  "get_entry",
+  "create_entry",
+  "update_entry",
+  "delete_entry",
+  "list_media",
+]);
+
+export const PLUGIN_MCP_TOOL_OWNERS: Record<string, string> = {
+  search_entries: "search",
+  list_moments: "moments",
+  create_moment: "moments",
+  update_moment: "moments",
+  delete_moment: "moments",
+  list_comments: "comments",
+  moderate_comment: "comments",
+  delete_comment: "comments",
+  list_friends: "friends",
+  create_friend: "friends",
+  update_friend: "friends",
+  delete_friend: "friends",
+  get_analytics_overview: "analytics",
+};
+
+export const CORE_MCP_TOOLS: readonly McpToolDefinition[] = MCP_TOOLS.filter((t) =>
+  CORE_MCP_TOOL_NAMES.has(t.name),
+);
+
+export function getPluginMcpTools(pluginId: string): McpToolDefinition[] {
+  return MCP_TOOLS.filter((t) => PLUGIN_MCP_TOOL_OWNERS[t.name] === pluginId);
+}
+
+export function canUseMcpTool(
+  role: Role,
+  tool: { anyPermissions?: readonly Permission[] },
+): boolean {
   if (!tool.anyPermissions?.length) {
     return true;
   }

@@ -222,7 +222,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ThemeMetadata } from "@openrin/contracts/lite";
 import { Router } from "@openrin/contracts/router";
-import { v, type RinFeatureModulePlugin } from "@openrin/contracts";
+import { v } from "@openrin/contracts";
+import { createKernel } from "@openrin/plugin-kernel";
+import { defineServerPlugin } from "@openrin/plugin-kernel/server";
+import { LiveEngineService } from "@openrin/edge-core/live";
+import { ResourceRuntimeService } from "@openrin/edge-core/resources";
+import { StaticEngineService } from "@openrin/edge-core/static";
 import { createTranslator } from "@openrin/i18n";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { renderMarkdownEdgeFallback } from "@openrin/markdown";
@@ -245,6 +250,7 @@ const StubPage = () => <Text>ok</Text>;
 
 const theme = defineTheme({
   ...meta,
+  Layout: ({ children }) => <Column>{children}</Column>,
   pages: {
     Home: StubPage,
     Entry: StubPage,
@@ -258,15 +264,17 @@ const theme = defineTheme({
   },
 });
 
-const mod: RinFeatureModulePlugin = {
+const serverPlugin = defineServerPlugin({
   id: "verify-mod",
-  name: "Verify Mod",
-  createApiRoutes() {
-    const app = new Router();
-    app.get("/ping", (c) => c.json({ ok: true }));
-    return app;
-  },
-};
+  apply() {},
+});
+const kernel = createKernel();
+if (!serverPlugin.id || !kernel) throw new Error("plugin-kernel failed");
+const _edgeRefs = [new LiveEngineService(), new StaticEngineService(), new ResourceRuntimeService()];
+if (_edgeRefs.length !== 3) throw new Error("edge-core failed");
+
+const app = new Router();
+app.get("/ping", (c) => c.json({ ok: true }));
 
 const parsed = v.safeParse(v.object({ ok: v.boolean() }), { ok: true });
 if (!parsed.success) throw new Error("validator failed");
@@ -280,7 +288,7 @@ const html = renderHtmlDocument(
 );
 if (!html.includes("Verify")) throw new Error("JSX render failed");
 
-const res = await mod.createApiRoutes!().request("/ping");
+const res = await app.request("/ping");
 if ((await res.json() as { ok: boolean }).ok !== true) throw new Error("Router failed");
 
 const _uiRefs: [typeof RinButton, RinDropdownMenuItem["id"], typeof copyToClipboard] = [

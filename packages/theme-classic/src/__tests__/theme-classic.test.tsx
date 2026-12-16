@@ -25,6 +25,7 @@ function createTestSite(overrides: ThemeSettingValues = {}): ThemeSiteViewModel 
     localeLinks: [{ locale: "en", label: "English", href: "/", active: true }],
     navItems: [{ label: "Home", href: "/", active: true }],
     modules: {
+      tags: true,
       comments: true,
       search: true,
       moments: true,
@@ -33,6 +34,7 @@ function createTestSite(overrides: ThemeSettingValues = {}): ThemeSiteViewModel 
       "analytics-insights": true,
       "ai-summary": true,
       importer: false,
+      mcp: true,
     },
     themeSettings: resolveThemeSettings(themeClassicSettingsSchema, overrides),
     t: createTranslator("en"),
@@ -219,7 +221,7 @@ describe("@openrin/theme-classic settings and palette", () => {
     const render = { origin: "https://rin.example", pathname: "/friends" };
 
     const plainFriendsHtml = await renderHtmlDocument(
-      themeClassic.pages.Friends({
+      themeClassic.pages.Friends!({
         model: { site, friends: [], noticeHtml: "" },
         slots: { friendApply: <span data-slot="apply-btn" /> },
         render,
@@ -229,7 +231,7 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(plainFriendsHtml).not.toContain("classic-friend-notice");
 
     const noticeFriendsHtml = await renderHtmlDocument(
-      themeClassic.pages.Friends({
+      themeClassic.pages.Friends!({
         model: { site, friends: [], noticeHtml: "<p>Mutual links only.</p>" },
         slots: { friendApply: <span data-slot="apply-btn" /> },
         render,
@@ -240,7 +242,7 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(noticeFriendsHtml).toContain('data-slot="apply-btn"');
 
     const searchHtml = await renderHtmlDocument(
-      themeClassic.pages.Search({
+      themeClassic.pages.Search!({
         model: { site, initialQuery: "" },
         slots: { searchIsland: <div data-slot="search-island" /> },
         render: { origin: "https://rin.example", pathname: "/search" },

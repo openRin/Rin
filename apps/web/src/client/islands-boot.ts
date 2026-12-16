@@ -1,3 +1,4 @@
+import { COMMUNITY_ISLANDS } from "../generated/islands.ts";
 import type { IslandName } from "../ssr/island.tsx";
 
 const islands: Record<IslandName, (el: HTMLElement, props: never) => Promise<void>> = {
@@ -13,6 +14,7 @@ const islands: Record<IslandName, (el: HTMLElement, props: never) => Promise<voi
     const { mountSearchIsland } = await import("../islands/search.ts");
     await mountSearchIsland(el, props);
   },
+  ...COMMUNITY_ISLANDS,
 };
 
 async function mount(el: HTMLElement) {
@@ -21,7 +23,7 @@ async function mount(el: HTMLElement) {
 
   const props = JSON.parse(el.dataset.props ?? "{}") as never;
   el.dataset.rinMounted = "1";
-  await islands[name](el, props);
+  await islands[name]!(el, props);
 }
 
 const observer =
@@ -54,15 +56,16 @@ for (const el of document.querySelectorAll<HTMLElement>(
 document.addEventListener("click", (event) => {
   const target = event.target as HTMLElement | null;
   const trigger = target?.closest<HTMLElement>(
-    "[data-rin-new-comment], [data-rin-comment-reply-id]",
+    "[data-rin-island-trigger], [data-rin-new-comment], [data-rin-comment-reply-id]",
   );
   if (!trigger) return;
-  const commentsIsland = document.querySelector<HTMLElement>(
-    '[data-rin-island="Comments"]:not([data-rin-mounted])',
+  const islandName = trigger.dataset.rinIslandTrigger || "Comments";
+  const islandEl = document.querySelector<HTMLElement>(
+    `[data-rin-island="${CSS.escape(islandName)}"]:not([data-rin-mounted])`,
   );
-  if (!commentsIsland) return;
-  observer?.unobserve(commentsIsland);
-  void mount(commentsIsland).then(() => {
+  if (!islandEl) return;
+  observer?.unobserve(islandEl);
+  void mount(islandEl).then(() => {
     trigger.click();
   });
 });

@@ -70,7 +70,7 @@ export function createSetupRoutes() {
     }
 
     const { applyPendingMigrations } = await import("@openrin/db/migrations");
-    await applyPendingMigrations(rawDb);
+    await applyPendingMigrations(rawDb, c.get("pluginHost")?.getAllMigrations());
     if (await isSiteInitialized(rawDb, c.env.DB)) {
       throw new AppError("CONFLICT", 409, "setup.alreadyInitialized");
     }

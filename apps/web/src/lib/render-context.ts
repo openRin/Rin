@@ -8,7 +8,9 @@ import {
   resolveThemeSettings,
   type ThemeSiteViewModel,
 } from "@openrin/theme-sdk";
-import { COMMUNITY_MODULES, FORCED_MODULE_IDS, loadActiveTheme } from "../../rin.config.ts";
+import { FORCED_MODULE_IDS, loadActiveTheme } from "../../rin.config.ts";
+import { COMMUNITY_SSR_PLUGINS } from "../generated/ssr-plugins.ts";
+import { getSsrPluginHost, type SsrPluginHost } from "./ssr-kernel.ts";
 
 export interface WorkerRenderEnv {
   DB: D1Database;
@@ -27,45 +29,48 @@ export function extractCandidatePath(pathname: string): string {
   return normalizedPath;
 }
 
-export async function buildRenderContextFromSite(
-  pathname: string,
+export async function resolveEffectiveSite(
   site: PublicSiteConfig,
-  workerEnv: Pick<WorkerRenderEnv, "RIN_DISABLE_EMBEDDED_ADMIN" | "RIN_FORCE_PLUGINS">,
-) {
-  const resolvedLocale = resolveLocaleFromPath(
-    pathname,
-    site.i18n.enabledLocales,
-    site.i18n.defaultLocale,
-  );
-  const [theme, t] = await Promise.all([
-    loadActiveTheme(site.activeThemeId),
-    loadTranslator(resolvedLocale.locale),
-  ]);
-  const themeSettings = resolveThemeSettings(theme.settingsSchema, site.themeSettings);
-  const embeddedAdminEnabled = workerEnv.RIN_DISABLE_EMBEDDED_ADMIN !== "true";
-
+  workerEnv: Pick<WorkerRenderEnv, "RIN_FORCE_PLUGINS">,
+  ssrHost: SsrPluginHost = getSsrPluginHost(),
+): Promise<PublicSiteConfig> {
   const resolvedModules = { ...site.modules };
-  for (const mod of COMMUNITY_MODULES) {
-    if (resolvedModules[mod.manifest.id] === undefined) {
-      resolvedModules[mod.manifest.id] = mod.manifest.defaultEnabled;
+  for (const mod of COMMUNITY_SSR_PLUGINS) {
+    if (resolvedModules[mod.id] === undefined) {
+      resolvedModules[mod.id] = mod.defaultEnabled ?? true;
     }
   }
-  const lockedIds = parseLockedModuleIds(
-    workerEnv.RIN_FORCE_PLUGINS,
-    COMMUNITY_MODULES.map((mod) => mod.manifest),
-  );
+  const lockedIds = parseLockedModuleIds(workerEnv.RIN_FORCE_PLUGINS);
   for (const id of FORCED_MODULE_IDS) {
     lockedIds.add(id);
   }
   for (const id of lockedIds) {
     resolvedModules[id] = true;
   }
-  const effectiveSite: PublicSiteConfig = { ...site, modules: resolvedModules };
-  const extraNavItems = COMMUNITY_MODULES.filter(
-    (mod) => resolvedModules[mod.manifest.id] && mod.navItem,
-  ).map((mod) => mod.navItem!);
+  await ssrHost.reconcile(resolvedModules, site.cacheEpoch);
+  return { ...site, modules: resolvedModules };
+}
 
-  const siteViewModel: ThemeSiteViewModel = {
+export async function buildRenderContextFromSite(
+  pathname: string,
+  site: PublicSiteConfig,
+  workerEnv: Pick<WorkerRenderEnv, "RIN_DISABLE_EMBEDDED_ADMIN" | "RIN_FORCE_PLUGINS">,
+  ssrHost: SsrPluginHost = getSsrPluginHost(),
+) {
+  const resolvedLocale = resolveLocaleFromPath(
+    pathname,
+    site.i18n.enabledLocales,
+    site.i18n.defaultLocale,
+  );
+  const [theme, t, effectiveSite] = await Promise.all([
+    loadActiveTheme(site.activeThemeId),
+    loadTranslator(resolvedLocale.locale),
+    resolveEffectiveSite(site, workerEnv, ssrHost),
+  ]);
+  const themeSettings = resolveThemeSettings(theme.settingsSchema, effectiveSite.themeSettings);
+  const embeddedAdminEnabled = workerEnv.RIN_DISABLE_EMBEDDED_ADMIN !== "true";
+
+  const baseViewModel: ThemeSiteViewModel = {
     siteName: effectiveSite.siteName,
     siteDescription: effectiveSite.siteDescription,
     siteAvatar: effectiveSite.siteAvatar,
@@ -81,16 +86,22 @@ export async function buildRenderContextFromSite(
       resolvedLocale.locale,
       resolvedLocale.strippedPath,
     ),
+    navItems: [],
+    modules: effectiveSite.modules,
+    themeSettings,
+    t,
+  };
+
+  const pluginNavItems = ssrHost.getNavItems(baseViewModel);
+  const siteViewModel: ThemeSiteViewModel = {
+    ...baseViewModel,
     navItems: buildThemeNavItems(
       effectiveSite,
       resolvedLocale.locale,
       resolvedLocale.strippedPath,
       t,
-      extraNavItems,
+      pluginNavItems,
     ),
-    modules: resolvedModules,
-    themeSettings,
-    t,
   };
 
   return {
@@ -104,7 +115,7 @@ export async function buildRenderContextFromSite(
 export function applyPublicPageHeaders(
   headers: Headers,
   initialized: boolean,
-  cacheEpoch: number,
+  _cacheEpoch: number,
   bypassBrowserCache = false,
 ) {
   if (!initialized) {
@@ -118,6 +129,4 @@ export function applyPublicPageHeaders(
       ? "private, no-cache, must-revalidate"
       : "public, max-age=60, stale-while-revalidate=600",
   );
-  headers.set("ETag", `W/"rin-e${cacheEpoch}"`);
-  headers.set("X-Rin-Cache-Epoch", String(cacheEpoch));
 }

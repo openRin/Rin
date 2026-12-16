@@ -1,5 +1,7 @@
 export const SDK_PACKAGE_DIRS = [
   "contracts",
+  "plugin-kernel",
+  "edge-core",
   "i18n",
   "markdown",
   "theme-sdk",

@@ -1,34 +1,33 @@
 # @openrin/contracts
 
-Typed API contracts, zero-dependency Micro-Validator (`v`), and Micro-Fetch `Router` for Rin themes and community feature modules.
+Typed API contracts, zero-dependency Micro-Validator (`v`), Micro-Fetch `Router`, and v2 Plugin Manifest schemas (`manifestVersion: 2`) for Rin plugins and themes.
 
 ## Install
 
 ```bash
-bun add -D @openrin/contracts
+bun add -D @openrin/contracts @openrin/plugin-kernel
 ```
 
 ## Entrypoints
 
-- `@openrin/contracts` — Full DTOs, schemas, plugin manifests, and Micro-Validator (`v`).
-- `@openrin/contracts/lite` — Lightweight TypeScript interfaces (`ThemeMetadata`, `FeatureManifest`, etc.) with zero runtime weight.
-- `@openrin/contracts/router` — Zero-dependency edge `Router` for community feature modules (`createApiRoutes`).
+- `@openrin/contracts` — Full DTOs, Zod-like Micro-Validator (`v`), and `RinPluginManifestSchema` (`manifestVersion: 2`).
+- `@openrin/contracts/lite` — Lightweight TypeScript interfaces (`ThemeMetadata`, `FeatureManifest`, `PluginRuntimeInfoDTO`, etc.) with zero runtime weight.
+- `@openrin/contracts/router` — Zero-dependency edge `Router` with `useDisposable` / `routeDisposable` / `lazyDisposable`.
 
-## Example
+## Example (Plugin v2 Server Entry)
 
 ```ts
 import { Router } from "@openrin/contracts/router";
-import type { RinFeatureModulePlugin } from "@openrin/contracts";
+import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 
-const plugin: RinFeatureModulePlugin = {
+export default defineServerPlugin({
   id: "hello",
-  name: "Hello",
-  createApiRoutes() {
+  inject: ["server"],
+  apply(ctx) {
+    const server = ctx.require("server");
     const app = new Router();
     app.get("/ping", (c) => c.json({ ok: true }));
-    return app;
+    ctx.onDispose(server.mountRoutes("/api/v1/plugins/hello", app));
   },
-};
-
-export default plugin;
+});
 ```

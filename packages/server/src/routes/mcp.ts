@@ -1,3 +1,4 @@
+import type { McpService } from "@openrin/plugin-kernel/server";
 import type { RinEnv, ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";
 import { executeMcpTool, listMcpToolsForRole, type McpToolContext } from "../mcp/tools.ts";
@@ -47,6 +48,7 @@ async function handleJsonRpcMessage(
   msg: JsonRpcRequest,
   c: RouterContext<ServerEnv>,
   toolCtx: McpToolContext,
+  mcpService?: McpService,
 ): Promise<{ response: JsonRpcResponse | null; mutated: boolean }> {
   const hasId = msg.id !== undefined;
   const rpcId = hasId ? (msg.id as string | number | null) : null;
@@ -101,11 +103,18 @@ async function handleJsonRpcMessage(
     }
 
     case "tools/list": {
+      const tools = mcpService
+        ? mcpService.listTools(user.role).map((t) => ({
+            name: t.name,
+            description: t.description,
+            inputSchema: t.inputSchema,
+          }))
+        : listMcpToolsForRole(user.role);
       return {
         response: {
           jsonrpc: "2.0",
           id: rpcId,
-          result: { tools: listMcpToolsForRole(user.role) },
+          result: { tools },
         },
         mutated: false,
       };
@@ -123,7 +132,17 @@ async function handleJsonRpcMessage(
         params.arguments && typeof params.arguments === "object"
           ? (params.arguments as Record<string, unknown>)
           : {};
-      const outcome = await executeMcpTool(toolName, args, toolCtx);
+      const outcome = mcpService
+        ? await mcpService.executeTool(toolName, args, {
+            origin: toolCtx.origin,
+            headers: toolCtx.headers,
+            user: toolCtx.user,
+            authMode: toolCtx.authMode,
+            sessionId: toolCtx.sessionId,
+            rawDb: toolCtx.rawDb as never,
+            internalFetch: toolCtx.internalFetch,
+          })
+        : await executeMcpTool(toolName, args, toolCtx);
       if (!outcome) {
         return {
           response: jsonRpcError(rpcId, -32601, `Unknown tool: ${toolName}`),
@@ -151,7 +170,7 @@ async function handleJsonRpcMessage(
   }
 }
 
-export function createMcpRoutes(dispatch: McpAppDispatch) {
+export function createMcpRoutes(dispatch: McpAppDispatch, mcpService?: McpService) {
   const app = new Router<ServerEnv>();
 
   app.use("*", async (c, next) => {
@@ -199,7 +218,7 @@ export function createMcpRoutes(dispatch: McpAppDispatch) {
       for (const item of payload) {
         const msg =
           item && typeof item === "object" ? (item as JsonRpcRequest) : ({} as JsonRpcRequest);
-        const res = await handleJsonRpcMessage(msg, c, toolCtx);
+        const res = await handleJsonRpcMessage(msg, c, toolCtx, mcpService);
         if (res.mutated) mutated = true;
         if (res.response) responses.push(res.response);
       }
@@ -212,7 +231,7 @@ export function createMcpRoutes(dispatch: McpAppDispatch) {
       return c.json(jsonRpcError(null, -32600, "Invalid Request"), 400);
     }
 
-    const res = await handleJsonRpcMessage(payload as JsonRpcRequest, c, toolCtx);
+    const res = await handleJsonRpcMessage(payload as JsonRpcRequest, c, toolCtx, mcpService);
     if (res.mutated) c.header("X-Rin-Mutated", "1");
     if (!res.response) return c.body(null, 202);
     return c.json(res.response);

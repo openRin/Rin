@@ -2,6 +2,7 @@ import { LOCALE_LABELS, SUPPORTED_LOCALES, type SupportedLocale } from "@openrin
 import { createTranslator, normalizeLocaleTag, type TranslateFn } from "@openrin/i18n";
 import type { RinLocaleMenuItem, RinSelectOption } from "@openrin/ui";
 import { computed, ref } from "vue";
+import { lookupAdminPluginMessage } from "./admin-kernel.ts";
 
 const STORAGE_KEY = "rin-admin-locale";
 
@@ -50,7 +51,16 @@ export function setAdminLocale(next: SupportedLocale | string): void {
 
 export function useAdminI18n() {
   const translator = computed(() => createTranslator(activeLocale.value));
-  const t: TranslateFn = (key, params) => translator.value(key, params);
+  const t: TranslateFn = (key, params) => {
+    const pluginMessage = lookupAdminPluginMessage(activeLocale.value, String(key));
+    if (pluginMessage !== undefined) {
+      if (!params) return pluginMessage;
+      return pluginMessage
+        .replace(/\{\{(\w+)\}\}/g, (_m, k) => (k in params ? String(params[k]) : `{{${k}}}`))
+        .replace(/\{(\w+)\}/g, (_m, k) => (k in params ? String(params[k]) : `{${k}}`));
+    }
+    return translator.value(key, params);
+  };
 
   const localeMenuItems = computed<RinLocaleMenuItem[]>(() =>
     SUPPORTED_LOCALES.map((loc) => ({

@@ -248,7 +248,7 @@ describe("analytics-insights recording, compaction, and queries", () => {
       }),
       env,
     );
-    expect(blockedAdmin.status).toBe(403);
+    expect(blockedAdmin.status).toBe(404);
 
     // handleScheduled runs compaction cleanly
     await handleScheduled({} as ScheduledController, env, {} as ExecutionContext);

@@ -28,6 +28,7 @@ import { AppError, validateJson } from "../errors.ts";
 import { requirePermission } from "../middleware/auth.ts";
 import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
 import { invalidateFeatureStatesCache } from "../middleware/feature.ts";
+import { invalidateServerPluginSnapshot, type ServerPluginHost } from "../plugin-host.ts";
 import { Router } from "../router.ts";
 import {
   DEFAULT_AI_CONFIG,
@@ -78,6 +79,7 @@ export function createAdminSettingsRoutes(
     env: RinEnv,
     options?: { background?: boolean; waitUntil?: (promise: Promise<unknown>) => void },
   ) => Promise<Record<string, unknown>>,
+  host?: ServerPluginHost,
 ) {
   const app = new Router<ServerEnv>();
   const extraManifests = moduleManifests.filter((m) => m.community);
@@ -512,6 +514,18 @@ export function createAdminSettingsRoutes(
       );
       const cacheEpoch = parseCacheEpochFromBatchResult(batchResults[1]);
       invalidateFeatureStatesCache(c.env.DB);
+      invalidateServerPluginSnapshot(c.env.DB);
+      if (host) {
+        // Auto-apply pending migrations for any newly enabled plugin
+        const newlyEnabledMigs = host
+          .getAllMigrations()
+          .filter((m) => m.pluginId && merged[m.pluginId]);
+        if (newlyEnabledMigs.length > 0) {
+          const { applyPendingMigrations } = await import("@openrin/db/migrations");
+          await applyPendingMigrations(rawDb, newlyEnabledMigs).catch(() => {});
+        }
+        await host.reconcile(c.env, c.env.DB);
+      }
       return c.json({ ok: true, modules: merged, cacheEpoch });
     },
   );
@@ -554,14 +568,15 @@ export function createAdminSettingsRoutes(
 
   app.get("/migrations", requirePermission("site:manage"), async (c) => {
     const { getMigrationStatus } = await import("@openrin/db/migrations");
-    const status = await getMigrationStatus(c.get("rawDb"));
+    const status = await getMigrationStatus(c.get("rawDb"), host?.getAllMigrations());
     return c.json(status);
   });
 
   app.post("/migrations/apply", requirePermission("site:manage"), async (c) => {
     const { applyPendingMigrations } = await import("@openrin/db/migrations");
-    const result = await applyPendingMigrations(c.get("rawDb"));
+    const result = await applyPendingMigrations(c.get("rawDb"), host?.getAllMigrations());
     invalidateFeatureStatesCache(c.env.DB);
+    invalidateServerPluginSnapshot(c.get("rawDb"));
     invalidateMetaSettingCaches();
     return c.json(result);
   });

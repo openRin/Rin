@@ -4,6 +4,7 @@ import {
   detectFeatures,
   extractPlainText,
   injectHeadingIdsAndExtractToc,
+  type MarkdownPluginHooks,
   RENDER_VERSION,
   renderMarkdownEdgeFallback,
   sanitizeRenderedHtml,
@@ -24,7 +25,10 @@ export function compileRawHtmlFallback(contentMd: string, rawHtml: string) {
   };
 }
 
-export function compileTranslation(tr: UpsertTranslationInput) {
+export function compileTranslation(
+  tr: UpsertTranslationInput,
+  markdownHooks?: MarkdownPluginHooks,
+) {
   if (tr.renderedHtml && tr.renderedHtml.trim().length > 0) {
     const clean = sanitizeRenderedHtml(tr.renderedHtml);
     const { html, toc: extractedToc } = injectHeadingIdsAndExtractToc(clean);
@@ -41,7 +45,7 @@ export function compileTranslation(tr: UpsertTranslationInput) {
     };
   }
 
-  return renderMarkdownEdgeFallback(tr.contentMd);
+  return renderMarkdownEdgeFallback(tr.contentMd, markdownHooks);
 }
 
 export function prepareSyncTagsStatements(

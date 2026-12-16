@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import type { FastBatchContributor } from "../fast-reader-entries.ts";
 import {
   BUILTIN_FEATURES,
   buildEdgeCacheKey,
@@ -73,9 +74,11 @@ describe("@openrin/core", () => {
   });
 
   test("FeatureRegistry resolves defaults and overrides", () => {
-    expect(BUILTIN_FEATURES).toHaveLength(8);
+    expect(BUILTIN_FEATURES).toHaveLength(10);
     const defaults = resolveModuleStates();
     expect(defaults.comments).toBe(true);
+    expect(defaults.tags).toBe(true);
+    expect(defaults.mcp).toBe(true);
     expect(defaults["ai-summary"]).toBe(false);
 
     const custom = resolveModuleStates({ comments: false, "ai-summary": true });
@@ -194,7 +197,109 @@ describe("@openrin/core", () => {
     expect(momentsRes.localizeMoments("en").items[0]?.contentMd).toBe("English note");
     expect(momentsRes.localizeMoments("zh-CN").total).toBe(1);
 
-    const listBatch = await fetchPublishedEntriesBatchFast(d1, { tagSlug: "workers" });
+    const tagsListContributor: FastBatchContributor = {
+      buildStatements(session, ctx) {
+        const type = String(ctx.type ?? "post");
+        const tagSlug = typeof ctx.tagSlug === "string" ? ctx.tagSlug : undefined;
+        const stmts = [
+          session
+            .prepare(
+              "SELECT et.entry_id, tg.id AS tag_id, tg.slug, tg.name FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id INNER JOIN entries e ON et.entry_id = e.id WHERE e.type = ? AND e.status = 'published' AND e.listed = 1",
+            )
+            .bind(type),
+        ];
+        if (tagSlug) {
+          stmts.push(
+            session.prepare("SELECT id, slug, name FROM tags WHERE slug = ? LIMIT 1").bind(tagSlug),
+          );
+        }
+        return stmts;
+      },
+      parseResults(results, offset, state) {
+        const tagJoinRows = (results[offset]?.results ?? []) as Array<{
+          entry_id: number;
+          tag_id: number;
+          slug: string;
+          name: string;
+        }>;
+        const map = new Map<number, Array<{ id: number; slug: string; name: string }>>();
+        for (const row of tagJoinRows) {
+          const list = map.get(row.entry_id) ?? [];
+          list.push({ id: row.tag_id, slug: row.slug, name: row.name });
+          map.set(row.entry_id, list);
+        }
+        state.tagsByEntry = map;
+        let consumed = 1;
+        if (results[offset + 1]) {
+          state.matchedTag = (results[offset + 1]?.results?.[0] ?? null) as {
+            id: number;
+            slug: string;
+            name: string;
+          } | null;
+          consumed++;
+        }
+        return consumed;
+      },
+    };
+
+    const entryBatchContributors: FastBatchContributor[] = [
+      {
+        buildStatements(session, ctx) {
+          const subQuery = String(ctx.subQuery ?? "");
+          const bindArgs = Array.isArray(ctx.bindArgs) ? (ctx.bindArgs as unknown[]) : [];
+          return [
+            session
+              .prepare(
+                `SELECT entry_id, pv, hll_data FROM entry_stats WHERE entry_id = ${subQuery} LIMIT 1`,
+              )
+              .bind(...bindArgs),
+            session
+              .prepare(
+                `SELECT c.id, c.entry_id, c.parent_id, c.guest_name, c.guest_website, c.user_id, c.content, c.status, c.created_at, u.display_name AS user_display_name, u.avatar_url AS user_avatar FROM comments c LEFT JOIN users u ON c.user_id = u.id WHERE c.entry_id = ${subQuery} AND c.status = 'approved' ORDER BY c.created_at ASC, c.id ASC`,
+              )
+              .bind(...bindArgs),
+          ];
+        },
+        parseResults(results, offset, state) {
+          const statsRow = results[offset]?.results?.[0] as
+            | { entry_id: number; pv: number; hll_data: string }
+            | undefined;
+          if (statsRow) {
+            state.stats = { entryId: statsRow.entry_id, pv: Number(statsRow.pv ?? 0), uv: 0 };
+          }
+          const commentRows = (results[offset + 1]?.results ?? []) as Array<{
+            id: number;
+            entry_id: number;
+            parent_id: number | null;
+            guest_name: string;
+            guest_website: string;
+            user_id: number | null;
+            content: string;
+            status: "approved" | "pending" | "rejected";
+            created_at: string;
+            user_display_name: string | null;
+          }>;
+          state.comments = commentRows.map((r) => ({
+            id: r.id,
+            entryId: r.entry_id,
+            parentId: r.parent_id ?? null,
+            authorName: r.user_display_name ?? (r.guest_name || "Guest"),
+            authorAvatar: null,
+            authorWebsite: r.guest_website || null,
+            isRegisteredUser: Boolean(r.user_id),
+            content: r.content,
+            status: r.status,
+            createdAt: r.created_at,
+          }));
+          return 2;
+        },
+      },
+    ];
+
+    const listBatch = await fetchPublishedEntriesBatchFast(d1, {
+      tagSlug: "workers",
+      contributors: [tagsListContributor],
+    });
     expect(listBatch.tag?.name).toBe("Workers");
     expect(listBatch.mapEntries("zh-CN").items[0]?.pinned).toBe(true);
     expect(listBatch.mapEntries("en").total).toBe(0);
@@ -203,6 +308,7 @@ describe("@openrin/core", () => {
     const fallbackListBatch = await fetchPublishedEntriesBatchFast(d1, {
       tagSlug: "workers",
       preloadedSite: parsed,
+      contributors: [tagsListContributor],
     });
     const fallbackEntries = fallbackListBatch.mapEntries("en");
     expect(fallbackEntries.total).toBe(1);
@@ -211,7 +317,9 @@ describe("@openrin/core", () => {
     expect(fallbackEntries.items[0]?.isFallbackLocale).toBe(true);
     expect(fallbackListBatch.buildTagCounts("en")[0]?.count).toBe(1);
 
-    const entryBatch = await fetchEntryPageFast(d1, "fast-ssr", friendsRes.site);
+    const entryBatch = await fetchEntryPageFast(d1, "fast-ssr", friendsRes.site, {
+      contributors: entryBatchContributors,
+    });
     const builtFallback = entryBatch.buildEntry("en");
     expect(builtFallback).not.toBeNull();
     expect(builtFallback?.entry.isFallbackLocale).toBe(true);

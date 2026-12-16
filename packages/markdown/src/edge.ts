@@ -96,16 +96,37 @@ export function detectFeatures(markdown: string, html: string): EntryFeatures {
   };
 }
 
-export function renderMarkdownEdgeFallback(markdown: string): CompiledMarkdownResult {
-  const rawHtml = edgeMarked.parse(markdown || "", { async: false }) as string;
-  const sanitized = sanitizeRenderedHtml(transformCallouts(rawHtml));
+export interface MarkdownPluginHooks {
+  beforeParse?: ReadonlyArray<(markdown: string) => string>;
+  afterRender?: ReadonlyArray<(html: string, markdown: string) => string>;
+}
+
+export function renderMarkdownEdgeFallback(
+  markdown: string,
+  hooks?: MarkdownPluginHooks,
+): CompiledMarkdownResult {
+  let source = markdown || "";
+  if (hooks?.beforeParse && hooks.beforeParse.length > 0) {
+    for (const fn of hooks.beforeParse) {
+      source = fn(source);
+    }
+  }
+  const rawHtml = edgeMarked.parse(source, { async: false }) as string;
+  let sanitized = sanitizeRenderedHtml(transformCallouts(rawHtml));
+  if (hooks?.afterRender && hooks.afterRender.length > 0) {
+    let transformed = sanitized;
+    for (const fn of hooks.afterRender) {
+      transformed = fn(transformed, source);
+    }
+    sanitized = sanitizeRenderedHtml(transformed);
+  }
   const { html, toc } = injectHeadingIdsAndExtractToc(sanitized);
 
   return {
     renderedHtml: html,
     plainText: extractPlainText(html),
     toc,
-    features: detectFeatures(markdown, html),
+    features: detectFeatures(source, html),
     renderVersion: RENDER_VERSION,
     renderMode: "edge-fallback",
   };

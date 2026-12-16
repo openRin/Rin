@@ -10,8 +10,10 @@
   },
   "dependencies": {
     "@openrin/contracts": "workspace:*",
+    "@openrin/edge-core": "workspace:*",
     "@openrin/i18n": "workspace:*",
     "@openrin/markdown": "workspace:*",
+    "@openrin/plugin-kernel": "workspace:*",
     "@openrin/ui": "workspace:*",
     "echarts": "^6.1.0",
     "katex": "^0.19.1",

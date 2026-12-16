@@ -1,33 +1,25 @@
-import {
-  BUILTIN_FEATURE_MANIFESTS,
-  type FeatureManifest,
-  type RinPluginScheduledContext,
-  type ThemeMetadata,
-} from "@openrin/contracts";
-import { parseLockedModuleIds } from "@openrin/core";
+import type { Permission, ThemeMetadata } from "@openrin/contracts";
+import { hasPermission } from "@openrin/core";
+import { EdgeD1Driver } from "@openrin/edge-core/drivers";
 import type { RinEnv, ServerEnv } from "./env.ts";
-import { handleAppError, localizedErrorPayload } from "./errors.ts";
-import { resolveAuthMiddleware } from "./middleware/auth.ts";
+import { AppError, handleAppError, localizedErrorPayload } from "./errors.ts";
+import { requireAuth, resolveAuthMiddleware } from "./middleware/auth.ts";
 import { dynamicCorsMiddleware } from "./middleware/cors.ts";
 import { d1SessionMiddleware } from "./middleware/d1-session.ts";
-import { isModuleActive, requireFeature } from "./middleware/feature.ts";
-import { type MiddlewareHandler, Router } from "./router.ts";
-import { createPublicAnalyticsRoutes } from "./routes/analytics-public.ts";
-import { createAuthRoutes } from "./routes/auth.ts";
+import {
+  attachHostToApp,
+  type RegisteredServerPluginEntry,
+  ServerPluginHost,
+} from "./plugin-host.ts";
+import { createBuiltinServerPlugins } from "./plugins/builtin.ts";
+import { Router } from "./router.ts";
 import { createHealthRoutes } from "./routes/health.ts";
 import { createPublicRoutes } from "./routes/public.ts";
 import { serverTimingMiddleware } from "./timing.ts";
 
-export interface ServerCommunityModule {
-  manifest: FeatureManifest;
-  createApiRoutes?: () => Router<ServerEnv>;
-  apiMiddleware?: MiddlewareHandler<ServerEnv>;
-  onScheduled?: (ctx: RinPluginScheduledContext) => Promise<void>;
-}
-
 export interface CreateApiAppOptions {
   themes?: readonly ThemeMetadata[];
-  communityModules?: readonly ServerCommunityModule[];
+  communityPlugins?: readonly RegisteredServerPluginEntry[];
   lockedModuleIds?: readonly string[];
   onMirrorSync?: (
     origin: string,
@@ -38,37 +30,30 @@ export interface CreateApiAppOptions {
 
 export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEnv> {
   const themes = options.themes ?? [];
-  const communityModules = options.communityModules ?? [];
   const staticLockedIds = options.lockedModuleIds ?? [];
-  const moduleManifests: FeatureManifest[] = [
-    ...BUILTIN_FEATURE_MANIFESTS,
-    ...communityModules.map((mod) => mod.manifest),
-  ];
-  const staticLockedSet = parseLockedModuleIds(undefined, moduleManifests, staticLockedIds);
   const app = new Router<ServerEnv>();
+
+  const host = new ServerPluginHost(
+    app,
+    undefined as unknown as D1Database,
+    [
+      ...createBuiltinServerPlugins((req, env, execCtx) => app.fetch(req, env, execCtx)),
+      ...(options.communityPlugins ?? []),
+    ],
+    staticLockedIds,
+  );
+  attachHostToApp(app, host);
+  const moduleManifests = host.getAllManifests();
+
+  app.beforeDispatch(async (c) => {
+    c.set("pluginHost", host);
+    await host.reconcile(c.env, c.env.DB);
+  });
 
   app.use("*", serverTimingMiddleware);
   app.use("*", d1SessionMiddleware);
   app.use("*", dynamicCorsMiddleware);
   app.use("*", resolveAuthMiddleware);
-
-  for (const mod of communityModules) {
-    if (!mod.apiMiddleware) continue;
-    const mw = mod.apiMiddleware;
-    if (staticLockedSet.has(mod.manifest.id)) {
-      app.use("*", mw);
-    } else {
-      app.use("*", async (c, next) => {
-        if (await isModuleActive(c, mod.manifest.id, mod.manifest.defaultEnabled, false)) {
-          const res = await mw(c, next);
-          if (res instanceof Response) return res;
-          return;
-        }
-        await next();
-        return;
-      });
-    }
-  }
   app.use("*", async (c, next) => {
     const end = c.get("timing").start("handler");
     try {
@@ -79,68 +64,42 @@ export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEn
   });
 
   app.route("/v1/health", createHealthRoutes());
-  app.route("/v1/auth", createAuthRoutes());
-  app.route("/v1/analytics", createPublicAnalyticsRoutes());
 
-  app.lazy("/v1/setup", () => import("./routes/setup.ts").then((m) => m.createSetupRoutes()));
-  app.lazy("/v1/auth/oauth", () => import("./routes/oauth.ts").then((m) => m.createOAuthRoutes()));
-  app.lazy("/v1/tokens", () => import("./routes/tokens.ts").then((m) => m.createTokenRoutes()));
-  app.lazy("/v1/users", () => import("./routes/users.ts").then((m) => m.createUserRoutes()));
-
-  app.lazy("/v1/admin/entries", () =>
-    import("./routes/entries.ts").then((m) => m.createEntryRoutes()),
-  );
-  app.lazy("/v1/admin/media", () => import("./routes/media.ts").then((m) => m.createMediaRoutes()));
-  app.lazy("/v1/admin/comments", () =>
-    import("./routes/comments.ts").then((m) => m.createAdminCommentsRoutes()),
-  );
-  app.lazy("/v1/admin/friends", () =>
-    import("./routes/friends.ts").then((m) => m.createAdminFriendsRoutes()),
-  );
-  app.lazy("/v1/admin/analytics", () =>
-    import("./routes/analytics.ts").then((m) => m.createAdminAnalyticsRoutes()),
-  );
-  app.lazy("/v1/plugins/analytics-insights", () =>
-    import("./plugins/analytics-insights/routes.ts").then((m) => m.createAnalyticsInsightsRoutes()),
-  );
-  app.lazy("/v1/admin/ai", () => import("./routes/ai.ts").then((m) => m.createAdminAiRoutes()));
-  app.lazy("/v1/admin/import", () =>
-    import("./routes/importer.ts").then((m) => m.createImporterRoutes()),
+  app.route(
+    "/v1/admin/resources",
+    host.resources.createRouter<ServerEnv>({
+      getDb: (c) => new EdgeD1Driver(c.get("rawDb")),
+      requireAuth: requireAuth,
+      checkPermission: (c, perm) => {
+        const user = c.get("user");
+        if (!user || !hasPermission(user.role, perm as Permission)) {
+          throw new AppError("FORBIDDEN", 403, "common.insufficientPermissions");
+        }
+      },
+      onInvalidateTags: async () => {
+        await host.state.bumpCacheEpoch();
+      },
+    }),
   );
   app.lazy("/v1/admin/plugins", () =>
     import("./routes/plugin-deploy.ts").then((m) => m.createPluginDeployRoutes()),
   );
+  app.lazy("/v1/admin/plugins", () =>
+    import("./routes/admin-plugins-runtime.ts").then((m) => m.createAdminPluginRuntimeRoutes(host)),
+  );
   app.lazy("/v1/admin", () =>
     import("./routes/admin-settings.ts").then((m) =>
-      m.createAdminSettingsRoutes(themes, moduleManifests, staticLockedIds, options.onMirrorSync),
+      m.createAdminSettingsRoutes(
+        themes,
+        moduleManifests,
+        staticLockedIds,
+        options.onMirrorSync,
+        host,
+      ),
     ),
   );
 
-  for (const mod of communityModules) {
-    if (mod.createApiRoutes) {
-      if (!staticLockedSet.has(mod.manifest.id)) {
-        const guard = requireFeature(mod.manifest.id, mod.manifest.defaultEnabled, staticLockedSet);
-        app.use(`/v1/plugins/${mod.manifest.id}/*`, guard);
-        app.use(`/v1/plugins/${mod.manifest.id}`, guard);
-      }
-      app.route(`/v1/plugins/${mod.manifest.id}`, mod.createApiRoutes());
-    }
-  }
-
-  app.lazy("/v1/comments", () =>
-    import("./routes/comments.ts").then((m) => m.createPublicCommentsRoutes()),
-  );
-  app.lazy("/v1/search", () => import("./routes/search.ts").then((m) => m.createSearchRoutes()));
-  app.lazy("/v1/moments", () => import("./routes/moments.ts").then((m) => m.createMomentsRoutes()));
-  app.lazy("/v1/friends", () =>
-    import("./routes/friends.ts").then((m) => m.createPublicFriendsRoutes()),
-  );
   app.route("/v1", createPublicRoutes(themes, moduleManifests, staticLockedIds));
-  app.lazy("/mcp", () =>
-    import("./routes/mcp.ts").then((m) =>
-      m.createMcpRoutes((req, env, execCtx) => app.fetch(req, env, execCtx)),
-    ),
-  );
 
   app.notFound((c) =>
     c.json(localizedErrorPayload(c, "NOT_FOUND", "common.endpointNotFound"), 404),
@@ -161,6 +120,11 @@ export {
   resolveWorkersAi,
 } from "./cf-bindings.ts";
 export type { RinEnv, ServerEnv } from "./env.ts";
+export {
+  getHostForApp,
+  type RegisteredServerPluginEntry,
+  ServerPluginHost,
+} from "./plugin-host.ts";
 export { Router } from "./router.ts";
 export { createPublicMetaApp } from "./routes/meta.ts";
 export { handleQueue, handleScheduled } from "./runtime.ts";
