@@ -1,14 +1,6 @@
 import { buildLocalizedPath } from "@openrin/i18n/routing";
-import {
-  Column,
-  type HomePageViewModel,
-  Masonry,
-  RinEmptyState,
-  Row,
-  Surface,
-  Text,
-  type ThemePageProps,
-} from "@openrin/theme-sdk";
+import { type HomePageViewModel, Masonry, Surface, type ThemePageProps } from "@openrin/theme-sdk";
+import { Column, RinEmptyState, Row, Text } from "@openrin/ui/ssr";
 import { FeedCard } from "../components/FeedCard.tsx";
 import { getClassicLabels } from "../labels.ts";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";

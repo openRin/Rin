@@ -1,7 +1,8 @@
-/** @jsxImportSource @openrin/theme-sdk */
+/** @jsxImportSource @openrin/jsx */
 import type { CommentDTO, SupportedLocale } from "@openrin/contracts/lite";
 import type { TranslateFn } from "@openrin/i18n/async";
-import { Column, Icon, Row, type SsrNode, Text } from "@openrin/theme-sdk";
+import type { SsrNode } from "@openrin/jsx";
+import { Column, Icon, Row, Text } from "@openrin/ui/ssr";
 import { MessageSquare, PenLine } from "lucide";
 import { CommentThread } from "./CommentThread.tsx";
 

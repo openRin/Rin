@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { getAdminPluginHost, onApiResponse, refreshSystemNotices } from "@openrin/admin-sdk";
+import { getAdminPluginHost, onApiResponse, refreshSystemNotices } from "@openrin/admin-runtime";
 import { toast } from "@openrin/ui";
 import {
   loadMirrorStatus,

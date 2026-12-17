@@ -1,5 +1,5 @@
-/** @jsxImportSource @openrin/theme-sdk */
-import { escapeJsonForHtml, type SsrNode } from "@openrin/theme-sdk";
+/** @jsxImportSource @openrin/jsx */
+import { escapeJsonForHtml, type SsrNode } from "@openrin/jsx";
 
 export type IslandName = string;
 export type IslandHydrateMode = "load" | "idle" | "visible";

@@ -1,4 +1,4 @@
-import { apiRequest, invalidateCache, mutateJson } from "@openrin/admin-sdk";
+import { apiRequest, invalidateCache, mutateJson } from "@openrin/admin-runtime";
 import type {
   ImportMarkdownInput,
   ImportResultDTO,

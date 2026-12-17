@@ -3,8 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { RinEnv } from "@openrin/server";
-import { createSqliteD1Mock } from "../../../../../packages/server/src/__tests__/d1-mock.ts";
-import { sha256Hex } from "../../../../../packages/server/src/crypto.ts";
+import { sha256Hex } from "@openrin/server/crypto";
+import { createSqliteD1Mock } from "../../../../../apps/web/src/__tests__/server/d1-mock.ts";
 import { handleMcpFastRequest } from "../../handlers/mcp-fast.ts";
 
 async function setupMcpFastEnv(moduleStates: Record<string, boolean> = {}) {
@@ -22,10 +22,7 @@ async function setupMcpFastEnv(moduleStates: Record<string, boolean> = {}) {
     "0008_perf_indexes.sql",
   ]) {
     sqlite.exec(
-      readFileSync(
-        resolve(import.meta.dir, `../../../../../node_modules/@openrin/db/migrations/${file}`),
-        "utf8",
-      ),
+      readFileSync(resolve(import.meta.dir, `../../../../../migrations/${file}`), "utf8"),
     );
   }
 

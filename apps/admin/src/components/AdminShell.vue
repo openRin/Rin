@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { AdminSkeleton, isModuleEnabled, PluginSlot } from "@openrin/admin-sdk";
+import { isModuleEnabled } from "@openrin/admin-runtime";
+import { AdminSkeleton, PluginSlot } from "@openrin/admin-ui";
 import { RinButton, RinLocaleMenu, RinRow } from "@openrin/ui";
 import { Globe, Menu, Moon, Sun, X } from "lucide-vue-next";
 import { RouterLink } from "vue-router";

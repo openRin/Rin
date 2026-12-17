@@ -1,4 +1,4 @@
-import { coreApi as apiClient, toastApiError, useAdminI18n } from "@openrin/admin-sdk";
+import { coreApi as apiClient, toastApiError, useAdminI18n } from "@openrin/admin-runtime";
 import {
   type AdminSettingsResponse,
   resolveLocalizedMetadata,

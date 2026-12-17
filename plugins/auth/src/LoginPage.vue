@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { coreApi, setSessionUser, toastApiError, useAdminI18n } from "@openrin/admin-sdk";
+import { coreApi, setSessionUser, toastApiError, useAdminI18n } from "@openrin/admin-runtime";
 import { RinButton, RinCard, RinColumn, RinInput, RinLocaleMenu } from "@openrin/ui";
 import { ref } from "vue";
 import { useRouter } from "vue-router";

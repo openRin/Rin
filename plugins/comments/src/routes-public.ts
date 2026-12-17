@@ -1,3 +1,4 @@
+import { PUBLIC_ENTRY_VIEWABLE_SQL } from "@openrin/blog-core";
 import {
   type CommentDTO,
   type CommentStatus,
@@ -5,11 +6,7 @@ import {
   type InferOutput,
 } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
-import {
-  PUBLIC_ENTRY_VIEWABLE_SQL,
-  prepareCacheEpochBumpStatement,
-  SETTING_KEYS,
-} from "@openrin/core";
+import { prepareCacheEpochBumpStatement, SETTING_KEYS } from "@openrin/core";
 import { prepInsert, type TableRow } from "@openrin/db";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type {

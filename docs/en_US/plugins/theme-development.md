@@ -46,7 +46,7 @@ Configure `jsxImportSource` in `tsconfig.json`:
     "moduleResolution": "Bundler",
     "strict": true,
     "jsx": "react-jsx",
-    "jsxImportSource": "@openrin/theme-sdk"
+    "jsxImportSource": "@openrin/jsx"
   }
 }
 ```

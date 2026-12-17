@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { clearSession, coreApi, sessionState, useAdminI18n } from "@openrin/admin-sdk";
+import { clearSession, coreApi, sessionState, useAdminI18n } from "@openrin/admin-runtime";
 import {
   confirmDialog,
   RinColumn,

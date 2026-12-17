@@ -1,4 +1,4 @@
-import { fetchSiteContextFast } from "@openrin/core/fast-reader";
+import { fetchSiteContextFast } from "@openrin/blog-core/fast-reader";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { type RinEnv, resolveMirrorBucket } from "@openrin/server";
 import {

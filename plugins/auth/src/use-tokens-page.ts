@@ -4,7 +4,7 @@ import {
   useAdminI18n,
   useBatchSelection,
   useCachedList,
-} from "@openrin/admin-sdk";
+} from "@openrin/admin-runtime";
 import type { PatDTO } from "@openrin/contracts";
 import { confirmDialog, type RinDropdownMenuItem, toast } from "@openrin/ui";
 import { Trash2 } from "lucide-vue-next";

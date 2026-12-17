@@ -1,5 +1,7 @@
 import { buildLocalizedPath } from "@openrin/i18n/routing";
-import { cx, Icon, RinImage, Row, type SsrNode, type ThemeSiteViewModel } from "@openrin/theme-sdk";
+import { cx, type SsrNode } from "@openrin/jsx";
+import { RinImage, type ThemeSiteViewModel } from "@openrin/theme-sdk";
+import { Icon, Row } from "@openrin/ui/ssr";
 import { Menu, Search, Settings } from "lucide";
 import type { ClassicLabels } from "../labels.ts";
 

@@ -3,11 +3,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { ThemeSettingValues } from "@openrin/contracts/lite";
 import { createTranslator } from "@openrin/i18n";
-import {
-  renderHtmlDocument,
-  resolveThemeSettings,
-  type ThemeSiteViewModel,
-} from "@openrin/theme-sdk";
+import { renderHtmlDocument } from "@openrin/jsx";
+import { resolveThemeSettings, type ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { themeClassic } from "../index.ts";
 import { themeClassicSettingsSchema } from "../settings.ts";
 import { resolveClassicPalette } from "../theme-color.ts";

@@ -1,15 +1,11 @@
+import { RawHtml } from "@openrin/jsx";
 import {
-  Column,
   type FriendsPageSlots,
   type FriendsPageViewModel,
-  Grid,
-  RawHtml,
-  RinEmptyState,
   RinImage,
-  Row,
-  Text,
   type ThemePageProps,
 } from "@openrin/theme-sdk";
+import { Column, Grid, RinEmptyState, Row, Text } from "@openrin/ui/ssr";
 import { getClassicLabels } from "../labels.ts";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
 

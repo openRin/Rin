@@ -63,7 +63,7 @@ export default defineAdminPlugin({
 
 - `dashboard:widgets`：仪表盘卡片（例如 `analytics-insights`）
 - `editor:toolbar`、`editor:sidebar`、`editor:actions`（例如 `ai-summary`）、`editor:meta`：文章编辑器扩展点
-- `settings:sections`：站点设置页面扩展区块，配合 `@openrin/admin-sdk` 的 `ensureSettingsSection(form, id, defaults)` 即可响应式读写 `sections.<id>`。
+- `settings:sections`：站点设置页面扩展区块，配合 `@openrin/admin-runtime / @openrin/admin-ui` 的 `ensureSettingsSection(form, id, defaults)` 即可响应式读写 `sections.<id>`。
 - `settings:tabs`：站点设置扩展标签页
 - `header:actions`：后台顶栏操作区
 - `shell:notices`：全局顶部系统通知横幅区域（如数据库迁移提醒、镜像待刷新提示）

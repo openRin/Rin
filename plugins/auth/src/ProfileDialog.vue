@@ -6,7 +6,7 @@ import {
   toastApiError,
   useAdminI18n,
   useAvatarUpload,
-} from "@openrin/admin-sdk";
+} from "@openrin/admin-runtime";
 import {
   RinButton,
   RinColumn,

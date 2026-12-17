@@ -1,10 +1,7 @@
+import { canManageEntry } from "@openrin/blog-core";
 import { type InferOutput, type RinD1Database, UpsertEntrySchema } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
-import {
-  canManageEntry,
-  parseCacheEpochFromBatchResult,
-  prepareCacheEpochBumpStatement,
-} from "@openrin/core";
+import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "@openrin/core";
 import { prepDelete, prepInsert, prepUpdate } from "@openrin/db";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";

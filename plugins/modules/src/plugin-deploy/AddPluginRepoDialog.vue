@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { toastApiError, useAdminI18n } from "@openrin/admin-sdk";
+import { toastApiError, useAdminI18n } from "@openrin/admin-runtime";
 import type { PluginDeployStatusDTO } from "@openrin/contracts";
 import { RinButton, RinColumn, RinDialog, RinRow, RinTextarea, toast } from "@openrin/ui";
 import { ref } from "vue";

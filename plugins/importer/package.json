@@ -8,13 +8,15 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@openrin/admin-sdk": "workspace:*",
-    "@openrin/contracts": "1.0.1-alpha9",
-    "@openrin/plugin-kernel": "1.0.1-alpha9",
-    "@openrin/server": "workspace:*",
-    "@openrin/ui": "1.0.1-alpha9",
+    "@openrin/contracts": "1.0.1-alpha13",
+    "@openrin/plugin-kernel": "1.0.1-alpha13",
+    "@openrin/server": "1.0.1-alpha13",
+    "@openrin/ui": "1.0.1-alpha13",
     "lucide-vue-next": "^1.0.0",
-    "vue": "^3.5.30"
+    "vue": "^3.5.30",
+    "@openrin/admin-runtime": "1.0.1-alpha13",
+    "@openrin/admin-ui": "1.0.1-alpha13",
+    "@openrin/blog-core": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "latest",

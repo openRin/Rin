@@ -1,3 +1,4 @@
+import { canManageEntry } from "@openrin/blog-core";
 import {
   type InferOutput,
   PatchTranslationRenderSchema,
@@ -8,7 +9,6 @@ import {
 } from "@openrin/contracts";
 import { Router, type RouterContext } from "@openrin/contracts/router";
 import {
-  canManageEntry,
   hasPermission,
   parseCacheEpochFromBatchResult,
   prepareCacheEpochBumpStatement,

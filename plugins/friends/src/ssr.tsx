@@ -1,18 +1,13 @@
-/** @jsxImportSource @openrin/theme-sdk */
+/** @jsxImportSource @openrin/jsx */
 import type { MediaVariantsLookup } from "@openrin/contracts/lite";
+import type { SsrNode } from "@openrin/jsx";
 import {
   defineSsrPlugin,
   type SsrMediaService,
   type SsrRegistryService,
 } from "@openrin/plugin-kernel/ssr";
-import {
-  Column,
-  Container,
-  type RinTheme,
-  type SsrNode,
-  Text,
-  type ThemeSiteViewModel,
-} from "@openrin/theme-sdk";
+import type { RinTheme, ThemeSiteViewModel } from "@openrin/theme-sdk";
+import { Column, Container, Text } from "@openrin/ui/ssr";
 import { fetchFriendsPageFast } from "./fast-reader.ts";
 
 export const friendsSsrPlugin = defineSsrPlugin({

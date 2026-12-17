@@ -1,9 +1,6 @@
+import { fetchSiteContextFast } from "@openrin/blog-core";
 import type { SiteBootstrapResponse } from "@openrin/contracts";
-import {
-  fetchSiteContextFast,
-  parseLockedModuleIds,
-  resolveBundledModuleStates,
-} from "@openrin/core";
+import { parseLockedModuleIds, resolveBundledModuleStates } from "@openrin/core";
 import type { RinEnv } from "@openrin/server";
 import { THEME_METADATA_LIST } from "../../rin.config.ts";
 import { BUNDLED_FEATURE_MANIFESTS, FORCED_MODULE_IDS } from "../generated/server-plugins.ts";

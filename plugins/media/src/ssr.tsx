@@ -1,5 +1,5 @@
+import type { FastD1Client } from "@openrin/blog-core/fast-reader";
 import type { RinD1Database } from "@openrin/contracts/lite";
-import type { FastD1Client } from "@openrin/core/fast-reader";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
 import {
   buildMediaVariantsQueryStatements,

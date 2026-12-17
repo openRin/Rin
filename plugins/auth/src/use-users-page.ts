@@ -5,7 +5,7 @@ import {
   useAdminI18n,
   useAvatarUpload,
   useCachedList,
-} from "@openrin/admin-sdk";
+} from "@openrin/admin-runtime";
 import { ROLES, type Role, type UserDTO } from "@openrin/contracts";
 import { confirmDialog, type RinDropdownMenuItem, type RinSelectOption, toast } from "@openrin/ui";
 import { Ban, Pencil, Trash2 } from "lucide-vue-next";

@@ -1,10 +1,11 @@
-/** @jsxImportSource @openrin/theme-sdk */
-import type { EntrySummaryDTO, PublicSiteConfig, SupportedLocale } from "@openrin/contracts/lite";
+/** @jsxImportSource @openrin/jsx */
+
 import {
   type FastBatchContributor,
   fetchEntryPageFast,
   fetchPublishedEntriesBatchFast,
-} from "@openrin/core/fast-reader";
+} from "@openrin/blog-core/fast-reader";
+import type { EntrySummaryDTO, PublicSiteConfig, SupportedLocale } from "@openrin/contracts/lite";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
 import type {
   ArchivePageViewModel,

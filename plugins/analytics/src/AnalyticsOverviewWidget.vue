@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { cachedGet, peekCache, sessionState, useAdminI18n } from "@openrin/admin-sdk";
+import { cachedGet, peekCache, sessionState, useAdminI18n } from "@openrin/admin-runtime";
 import type { AnalyticsOverviewDTO } from "@openrin/contracts";
 import { RinButton, RinCard, RinColumn, RinGrid, RinRow } from "@openrin/ui";
 import { ExternalLink, Pencil } from "lucide-vue-next";

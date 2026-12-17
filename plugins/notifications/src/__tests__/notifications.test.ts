@@ -5,12 +5,12 @@ import { resolve } from "node:path";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import { createApiApp } from "@openrin/server";
 import { hashPassword } from "@openrin/server/crypto";
-import { createSqliteD1Mock } from "../../../../packages/server/src/__tests__/d1-mock.ts";
+import { createSqliteD1Mock } from "../../../../apps/web/src/__tests__/server/d1-mock.ts";
 import {
   createMockTaskQueue,
   drainMockTaskQueue,
   TEST_BUILTIN_PLUGINS,
-} from "../../../../packages/server/src/__tests__/test-plugins.ts";
+} from "../../../../apps/web/src/__tests__/server/test-plugins.ts";
 import { NOTIFICATIONS_MIGRATIONS } from "../migrations.ts";
 import { cloudflareEmailProvider } from "../providers/cloudflare-email.ts";
 import { resendEmailProvider } from "../providers/resend.ts";
@@ -26,9 +26,9 @@ afterEach(() => {
 function setupNotificationsDb() {
   const sqlite = new Database(":memory:");
   for (const file of [
-    "../../../../node_modules/@openrin/db/migrations/0000_init.sql",
-    "../../../../node_modules/@openrin/db/migrations/0002_entry_translation_order.sql",
-    "../../../../node_modules/@openrin/db/migrations/0006_plugin_storage.sql",
+    "../../../../migrations/0000_init.sql",
+    "../../../../migrations/0002_entry_translation_order.sql",
+    "../../../../migrations/0006_plugin_storage.sql",
   ]) {
     sqlite.exec(readFileSync(resolve(import.meta.dir, file), "utf8"));
   }

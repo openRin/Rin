@@ -4,7 +4,7 @@ import {
   useAdminI18n,
   useBatchSelection,
   useCachedList,
-} from "@openrin/admin-sdk";
+} from "@openrin/admin-runtime";
 import type { FriendDTO, FriendStatus } from "@openrin/contracts";
 import { toast } from "@openrin/ui";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";

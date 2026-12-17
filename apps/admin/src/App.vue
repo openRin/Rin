@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { adminRootComponents, coreApi } from "@openrin/admin-sdk";
+import { adminRootComponents, coreApi } from "@openrin/admin-runtime";
 import { RinConfirmHost, RinToaster } from "@openrin/ui";
 import { onMounted } from "vue";
 

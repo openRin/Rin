@@ -3,8 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { RinEnv } from "@openrin/server";
-import { createSqliteD1Mock } from "../../../../packages/server/src/__tests__/d1-mock.ts";
-import { createMockTaskQueue } from "../../../../packages/server/src/__tests__/test-plugins.ts";
+import { createSqliteD1Mock } from "../../../../apps/web/src/__tests__/server/d1-mock.ts";
+import { createMockTaskQueue } from "../../../../apps/web/src/__tests__/server/test-plugins.ts";
 import {
   buildRinArchiveZip,
   extractInlineDataImagesToRelative,
@@ -51,12 +51,7 @@ function setupExportDb() {
     "0004_default_show_untranslated.sql",
     "0005_media_variants.sql",
   ]) {
-    sqlite.exec(
-      readFileSync(
-        resolve(import.meta.dir, `../../../../node_modules/@openrin/db/migrations/${file}`),
-        "utf8",
-      ),
-    );
+    sqlite.exec(readFileSync(resolve(import.meta.dir, `../../../../migrations/${file}`), "utf8"));
   }
   const now = new Date().toISOString();
   sqlite

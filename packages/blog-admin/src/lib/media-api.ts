@@ -5,7 +5,7 @@ import {
   compressBlobToVariants,
   patchCache,
   peekCache,
-} from "@openrin/admin-sdk";
+} from "@openrin/admin-runtime";
 import type { MediaAssetDTO } from "@openrin/contracts";
 
 export const adminMediaApi = {

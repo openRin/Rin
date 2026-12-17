@@ -3,7 +3,7 @@ import {
   toastApiError,
   type useAdminI18n,
   type useBatchSelection,
-} from "@openrin/admin-sdk";
+} from "@openrin/admin-runtime";
 import type { MediaAssetDTO } from "@openrin/contracts";
 import { confirmDialog, type RinDropdownMenuItem, toast } from "@openrin/ui";
 import { ExternalLink, Layers, Trash2 } from "lucide-vue-next";

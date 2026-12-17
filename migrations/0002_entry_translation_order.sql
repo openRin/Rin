@@ -1,0 +1,1 @@
+ALTER TABLE entry_translations ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;

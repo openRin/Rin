@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { copyWithToast, useAdminI18n } from "@openrin/admin-sdk";
+import { copyWithToast, useAdminI18n } from "@openrin/admin-runtime";
 import type { MediaAssetDTO } from "@openrin/contracts";
 import {
   RinBadge,

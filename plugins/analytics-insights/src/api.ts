@@ -1,4 +1,4 @@
-import { apiRequest } from "@openrin/admin-sdk";
+import { apiRequest } from "@openrin/admin-runtime";
 import type {
   AnalyticsCompactResponseDTO,
   AnalyticsGranularity,

@@ -3,9 +3,9 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { type RinEnv, resolveMirrorBucket, resolveR2Bucket } from "@openrin/server";
-import { createSqliteD1Mock } from "../../../../../packages/server/src/__tests__/d1-mock.ts";
-import { createMockTaskQueue } from "../../../../../packages/server/src/__tests__/test-plugins.ts";
-import { buildSafeR2MediaHttpMetadata } from "../../../../../packages/server/src/storage.ts";
+import { buildSafeR2MediaHttpMetadata } from "@openrin/server/storage";
+import { createSqliteD1Mock } from "../../../../../apps/web/src/__tests__/server/d1-mock.ts";
+import { createMockTaskQueue } from "../../../../../apps/web/src/__tests__/server/test-plugins.ts";
 import { handleApiRequest } from "../../handlers/api.ts";
 import { handleQueue as handleBackgroundQueue } from "../../handlers/background.ts";
 import {
@@ -78,12 +78,7 @@ function setupMirrorDb() {
     "0004_default_show_untranslated.sql",
     "0005_media_variants.sql",
   ]) {
-    sqlite.exec(
-      readFileSync(
-        resolve(import.meta.dir, "../../../../../node_modules/@openrin/db/migrations", file),
-        "utf8",
-      ),
-    );
+    sqlite.exec(readFileSync(resolve(import.meta.dir, "../../../../../migrations", file), "utf8"));
   }
   const now = new Date().toISOString();
   sqlite
@@ -270,7 +265,7 @@ describe("R2 Write-Through Mirror", () => {
     expect(siteBucket.store.has("post/second-post/index.html")).toBe(true);
 
     // Unbound SITE_BUCKET returns 400 on /api/v1/admin/mirror/sync (and 401/403 when unauth)
-    const { hashPassword } = await import("../../../../../packages/server/src/crypto.ts");
+    const { hashPassword } = await import("@openrin/server/crypto");
     const hash = await hashPassword("admin123456");
     sqlite.prepare("UPDATE users SET password_hash = ? WHERE id = 1").run(hash);
     const unboundEnv = { DB: db, JWT_SECRET: "secret" } as unknown as RinEnv;
@@ -362,7 +357,7 @@ describe("R2 Write-Through Mirror", () => {
 
   test("GET /api/v1/admin/mirror/status reports unbound, uninitialized, and initialized states", async () => {
     const { db } = setupMirrorDb();
-    const { hashPassword } = await import("../../../../../packages/server/src/crypto.ts");
+    const { hashPassword } = await import("@openrin/server/crypto");
     const adminHash = await hashPassword("adminpass123");
     await db
       .prepare("UPDATE users SET password_hash = ? WHERE username = 'admin'")
@@ -618,7 +613,7 @@ describe("R2 Write-Through Mirror", () => {
     const { sqlite, db } = setupMirrorDb();
     const siteBucket = createFakeMirrorR2();
     const queue = createMockTaskQueue();
-    const { hashPassword } = await import("../../../../../packages/server/src/crypto.ts");
+    const { hashPassword } = await import("@openrin/server/crypto");
     const hash = await hashPassword("admin123456");
     sqlite.prepare("UPDATE users SET password_hash = ? WHERE id = 1").run(hash);
 

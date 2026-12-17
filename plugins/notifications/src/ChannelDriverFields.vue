@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useAdminI18n } from "@openrin/admin-sdk";
+import { useAdminI18n } from "@openrin/admin-runtime";
 import type { PluginConfigField } from "@openrin/plugin-kernel/server";
 import {
   RinButton,

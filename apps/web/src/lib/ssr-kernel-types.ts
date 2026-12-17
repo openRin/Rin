@@ -1,3 +1,4 @@
+import type { SsrNode } from "@openrin/jsx";
 import type { ReconcilePluginEntry } from "@openrin/plugin-kernel";
 import type {
   SsrNavItemProvider,
@@ -6,7 +7,6 @@ import type {
   SsrPluginDefinition,
   SsrSlotProvider,
 } from "@openrin/plugin-kernel/ssr";
-import type { SsrNode } from "@openrin/theme-sdk";
 
 export interface RegisteredSsrPluginEntry extends ReconcilePluginEntry {
   readonly load: () => SsrPluginDefinition | Promise<SsrPluginDefinition>;

@@ -1,17 +1,14 @@
 import { LOCALE_LABELS } from "@openrin/contracts/lite";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
+import { RawHtml } from "@openrin/jsx";
 import {
   Avatar,
-  Column,
   type EntryPageSlots,
   type EntryPageViewModel,
-  Icon,
-  RawHtml,
   RinImage,
-  Row,
-  Text,
   type ThemePageProps,
 } from "@openrin/theme-sdk";
+import { Column, Icon, Row, Text } from "@openrin/ui/ssr";
 import { Sparkles } from "lucide";
 import { getClassicLabels } from "../labels.ts";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";

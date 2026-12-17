@@ -33,7 +33,7 @@ Themes are pure functions, so you can test them directly in `bun test` with `ren
 
 ```ts
 import { describe, expect, test } from "bun:test";
-import { renderHtmlDocument } from "@openrin/theme-sdk";
+import { renderHtmlDocument } from "@openrin/jsx";
 import theme from "../src/index.ts";
 
 describe("my-theme", () => {

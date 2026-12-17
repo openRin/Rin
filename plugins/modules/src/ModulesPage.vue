@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AdminSkeleton } from "@openrin/admin-sdk";
+import { AdminSkeleton } from "@openrin/admin-ui";
 import {
   RinBadge,
   RinButton,

@@ -1,4 +1,4 @@
-/** @jsxImportSource @openrin/theme-sdk */
+/** @jsxImportSource @openrin/jsx */
 import type { EntryStatsDTO } from "@openrin/contracts/lite";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
 import type { ThemeSiteViewModel } from "@openrin/theme-sdk";

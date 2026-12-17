@@ -1,10 +1,10 @@
-/** @jsxImportSource @openrin/theme-sdk */
+/** @jsxImportSource @openrin/jsx */
+
+import { renderHtmlDocument, type SsrNode } from "@openrin/jsx";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
 import {
   type RinTheme,
   raw,
-  renderHtmlDocument,
-  type SsrNode,
   type ThemeRenderContext,
   type ThemeSiteViewModel,
 } from "@openrin/theme-sdk";

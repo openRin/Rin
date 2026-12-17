@@ -1,4 +1,4 @@
-import { coreApi, setModuleStates, toastApiError, useAdminI18n } from "@openrin/admin-sdk";
+import { coreApi, setModuleStates, toastApiError, useAdminI18n } from "@openrin/admin-runtime";
 import {
   type ModuleStateMap,
   type PluginDeployStatusDTO,

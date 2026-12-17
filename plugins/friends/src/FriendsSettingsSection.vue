@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import {
-  AdminSectionCard,
   ensureSettingsSection,
   type SettingsFormState,
   useAdminI18n,
-} from "@openrin/admin-sdk";
+} from "@openrin/admin-runtime";
+import { AdminSectionCard } from "@openrin/admin-ui";
 import { RinCheckbox } from "@openrin/ui";
 import { computed } from "vue";
 

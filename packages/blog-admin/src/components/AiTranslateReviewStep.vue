@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useAdminI18n } from "@openrin/admin-sdk";
+import { useAdminI18n } from "@openrin/admin-runtime";
 import { LOCALE_LABELS, type SupportedLocale } from "@openrin/contracts";
 import { RinButton, RinCard, RinCheckbox, RinColumn, RinRow, RinSegmented } from "@openrin/ui";
 import { computed } from "vue";

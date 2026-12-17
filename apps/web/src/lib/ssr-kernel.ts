@@ -1,5 +1,6 @@
+import type { FastBatchContributor } from "@openrin/blog-core/fast-reader";
 import type { RinD1Database, RinD1Result } from "@openrin/contracts/lite";
-import type { FastBatchContributor } from "@openrin/core/fast-reader";
+import type { SsrNode } from "@openrin/jsx";
 import { createKernel, type Kernel, PluginReconciler } from "@openrin/plugin-kernel";
 import type {
   SsrEnhancerPredicateContext,
@@ -12,7 +13,7 @@ import type {
   SsrSlotContext,
   SsrSlotName,
 } from "@openrin/plugin-kernel/ssr";
-import type { SsrNode, ThemeSiteViewModel } from "@openrin/theme-sdk";
+import type { ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { BUNDLED_SSR_PLUGINS } from "../generated/ssr-plugins.ts";
 import {
   type MatchedSsrPage,

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { AdminSectionCard, useAdminI18n } from "@openrin/admin-sdk";
+import { useAdminI18n } from "@openrin/admin-runtime";
+import { AdminSectionCard } from "@openrin/admin-ui";
 import type { MirrorStatusDTO } from "@openrin/contracts";
 import { RinBadge, RinButton, RinCode, RinProgress, RinRow } from "@openrin/ui";
 import { computed } from "vue";

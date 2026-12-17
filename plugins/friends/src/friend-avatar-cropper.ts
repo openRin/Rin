@@ -1,11 +1,11 @@
 import type { loadTranslator } from "@openrin/i18n/async";
-import { createDialog, el, lucideSvg, showToast } from "@openrin/theme-sdk/dom";
 import {
   clampCropOffsets,
   decodeImageFile,
   drawCropStageCanvas,
   exportCroppedImageBlob,
 } from "@openrin/ui/canvas-crop";
+import { createDialog, el, lucideSvg, showToast } from "@openrin/ui/dom";
 import { ZoomIn } from "lucide";
 
 type Translator = Awaited<ReturnType<typeof loadTranslator>>;

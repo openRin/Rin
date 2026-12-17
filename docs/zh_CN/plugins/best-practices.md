@@ -8,9 +8,9 @@ Rin 的工作区严格遵循自顶向下的无环依赖图（`AGENTS.md`）：
 
 1. **基础层**：`@openrin/contracts`、`@openrin/i18n`、`@openrin/markdown`、`@openrin/db`、`@openrin/ui`、`@openrin/plugin-kernel`。
 2. **边缘空壳层**：`@openrin/edge-core`（仅依赖 `contracts` 与 `plugin-kernel`，不包含任何业务逻辑）。
-3. **核心与 SDK 层**：`@openrin/core`、`@openrin/theme-sdk`、`@openrin/admin-sdk`。
+3. **核心与 SDK 层**：`@openrin/core`、`@openrin/theme-sdk`、`@openrin/admin-runtime / @openrin/admin-ui`。
    - **主题与 SSR 插件**：只允许导入 `@openrin/theme-sdk`、`@openrin/ui`、`@openrin/i18n`、`@openrin/contracts`（或 `@openrin/contracts/lite`），**严禁**导入 `@openrin/db` 或 `cloudflare:workers`。
-   - **管理后台（Admin）扩展**：仅通过 HTTP 与 `@openrin/admin-sdk`、`@openrin/ui`、`@openrin/contracts`、`@openrin/plugin-kernel/admin` 通信。
+   - **管理后台（Admin）扩展**：仅通过 HTTP 与 `@openrin/admin-runtime / @openrin/admin-ui`、`@openrin/ui`、`@openrin/contracts`、`@openrin/plugin-kernel/admin` 通信。
 4. **服务端叶子子路径导入**：在插件 `server.ts` 中，优先从叶子子路径导入工具，避免拉入整个 `@openrin/server` 根入口导致冷启动体积膨胀：
    - `@openrin/server/auth`
    - `@openrin/server/cache-scope`
@@ -39,7 +39,7 @@ Rin 的工作区严格遵循自顶向下的无环依赖图（`AGENTS.md`）：
 - **HTML 安全**：任何用户或编辑器产出的 HTML / SVG 在存储或渲染前必须经过 `@openrin/markdown/edge` 的 `sanitizeRenderedHtml`（基于 `HTMLRewriter`）。
 - **密钥脱敏**：配置 Schema 中的敏感字段使用 `type: "secret"`（后台读回时自动脱敏为 `SECRET_MASK_SENTINEL` `"••••••••"`）；自定义设置区块使用 `createJsonSettingsSection` 的 `secretField` 保留未修改的旧密钥。
 - **存储桶隔离**：静态站镜像使用 `SITE_BUCKET`（`resolveMirrorBucket`），媒体文件使用 `MEDIA_BUCKET`（`resolveR2Bucket`），两者不得混用同一域名或桶职责。
-- **UI  discipline**：管理后台（Vue 3）统一使用 `@openrin/ui` 的 `Rin*` 原语、Pure `.less` 与 `@openrin/ui/styles/tokens.less`（禁用 Tailwind）、`lucide-vue-next`（`:size="N"`，禁止手写 `<svg>`）；客户端交互岛屿（`islands`）必须使用零 Vue 的原生 TypeScript（`@openrin/theme-sdk/dom`）。
+- **UI  discipline**：管理后台（Vue 3）统一使用 `@openrin/ui` 的 `Rin*` 原语、Pure `.less` 与 `@openrin/ui/styles/tokens.less`（禁用 Tailwind）、`lucide-vue-next`（`:size="N"`，禁止手写 `<svg>`）；客户端交互岛屿（`islands`）必须使用零 Vue 的原生 TypeScript（`@openrin/ui/dom`）。
 
 ---
 
@@ -200,12 +200,12 @@ ctx.onDispose(
 );
 ```
 
-### 10. 在客户端岛屿中引入 Vue 或手写 `<svg>` vs 零框架 `@openrin/theme-sdk/dom`
+### 10. 在客户端岛屿中引入 Vue 或手写 `<svg>` vs 零框架 `@openrin/ui/dom`
 
 ```ts
 // ❌ Bad: 在 apps/web 的 island 中引入 Vue，或手写 <svg> 字符串
-// ✅ Good: 使用 @openrin/theme-sdk/dom 的 el + lucideSvg
-import { el, lucideSvg } from "@openrin/theme-sdk/dom";
+// ✅ Good: 使用 @openrin/ui/dom 的 el + lucideSvg
+import { el, lucideSvg } from "@openrin/ui/dom";
 import { Send } from "lucide";
 
 const btn = el("button", { type: "submit" }, lucideSvg(Send, 14), " Send");

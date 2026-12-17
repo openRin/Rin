@@ -1,10 +1,6 @@
 <script setup lang="ts">
-import {
-  AdminBatchBar,
-  AdminBatchControls,
-  AdminListState,
-  formatIsoDate,
-} from "@openrin/admin-sdk";
+import { formatIsoDate } from "@openrin/admin-runtime";
+import { AdminBatchBar, AdminBatchControls, AdminListState } from "@openrin/admin-ui";
 import {
   RinBadge,
   RinButton,

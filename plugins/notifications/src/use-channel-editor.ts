@@ -1,4 +1,4 @@
-import { toastApiError, useAdminI18n } from "@openrin/admin-sdk";
+import { toastApiError, useAdminI18n } from "@openrin/admin-runtime";
 import type { PluginConfigField } from "@openrin/plugin-kernel/server";
 import { toast } from "@openrin/ui";
 import { computed, reactive, ref, watch } from "vue";

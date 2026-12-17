@@ -1,9 +1,9 @@
-import type { SearchHitDTO, SupportedLocale } from "@openrin/contracts";
 import {
   getReadSession,
   isMissingTableError,
   PUBLIC_ENTRY_LISTED_SQL,
-} from "@openrin/core/fast-reader";
+} from "@openrin/blog-core/fast-reader";
+import type { SearchHitDTO, SupportedLocale } from "@openrin/contracts";
 
 const FTS_UNSAFE_RE = /["'*():+\-!@#$%&[\]{}|\\/<>?,.;='`~^]/g;
 const FTS_KEYWORDS = new Set(["AND", "OR", "NOT", "NEAR"]);

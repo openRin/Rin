@@ -6,7 +6,7 @@ import {
 } from "@openrin/contracts/lite";
 import { loadTranslator } from "@openrin/i18n/async";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
-import { el, lucideSvg, showToast } from "@openrin/theme-sdk/dom";
+import { el, lucideSvg, showToast } from "@openrin/ui/dom";
 import { Search } from "lucide";
 
 export interface SearchIslandProps {

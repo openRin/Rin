@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useAdminI18n, useAvatarUpload } from "@openrin/admin-sdk";
+import { useAdminI18n, useAvatarUpload } from "@openrin/admin-runtime";
 import type { FriendStatus } from "@openrin/contracts";
 import {
   RinButton,

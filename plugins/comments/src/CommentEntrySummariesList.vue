@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { AdminListState, formatIsoDateTime, useAdminI18n } from "@openrin/admin-sdk";
+import { formatIsoDateTime, useAdminI18n } from "@openrin/admin-runtime";
+import { AdminListState } from "@openrin/admin-ui";
 import type { AdminCommentEntrySummaryDTO } from "@openrin/contracts";
 import { RinBadge, RinButton, RinCard, RinColumn, RinRow } from "@openrin/ui";
 import { ExternalLink } from "lucide-vue-next";

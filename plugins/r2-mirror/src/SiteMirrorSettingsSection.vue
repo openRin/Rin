@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { SettingsFormState } from "@openrin/admin-sdk";
+import type { SettingsFormState } from "@openrin/admin-runtime";
 import { onMounted } from "vue";
 import SiteMirrorCard from "./SiteMirrorCard.vue";
 import { useMirrorSync } from "./use-mirror-sync.ts";

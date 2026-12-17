@@ -7,8 +7,9 @@
     "check": "tsc --noEmit"
   },
   "dependencies": {
-    "@openrin/plugin-kernel": "1.0.1-alpha9",
-    "@openrin/theme-sdk": "1.0.1-alpha9"
+    "@openrin/plugin-kernel": "1.0.1-alpha13",
+    "@openrin/theme-sdk": "1.0.1-alpha13",
+    "@openrin/jsx": "1.0.1-alpha13"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "latest",

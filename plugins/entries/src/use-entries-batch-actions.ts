@@ -1,4 +1,4 @@
-import { coreApi, toastApiError, useAdminI18n, useBatchSelection } from "@openrin/admin-sdk";
+import { coreApi, toastApiError, useAdminI18n, useBatchSelection } from "@openrin/admin-runtime";
 import type { AdminEntryListItemDTO, EntryBatchAction, SupportedLocale } from "@openrin/contracts";
 import { confirmDialog, type RinDropdownMenuItem, toast } from "@openrin/ui";
 import { ExternalLink, Languages, Pencil, Trash2 } from "lucide-vue-next";

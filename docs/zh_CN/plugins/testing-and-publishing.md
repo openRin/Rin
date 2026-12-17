@@ -33,7 +33,7 @@ RIN_PLUGINS="local:../my-rin-plugin" bun run build
 
 ```ts
 import { describe, expect, test } from "bun:test";
-import { renderHtmlDocument } from "@openrin/theme-sdk";
+import { renderHtmlDocument } from "@openrin/jsx";
 import theme from "../src/index.ts";
 
 describe("my-theme", () => {

@@ -4,7 +4,7 @@ import {
   invalidateCache,
   patchCacheByPrefix,
   peekCache,
-} from "@openrin/admin-sdk";
+} from "@openrin/admin-runtime";
 import type {
   AdminCommentDTO,
   AdminCommentEntrySummaryDTO,

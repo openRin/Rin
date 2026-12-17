@@ -1,5 +1,6 @@
-/** @jsxImportSource @openrin/theme-sdk */
-import type { EntryPageSlots, SsrNode, ThemeRenderContext } from "@openrin/theme-sdk";
+/** @jsxImportSource @openrin/jsx */
+import type { SsrNode } from "@openrin/jsx";
+import type { EntryPageSlots, ThemeRenderContext } from "@openrin/theme-sdk";
 import { buildAssetNodes, getAssetManifest } from "../lib/asset-manifest.ts";
 import type { LoadedRoute } from "../lib/route-loader.ts";
 import { HeaderActions } from "./components/HeaderActions.tsx";

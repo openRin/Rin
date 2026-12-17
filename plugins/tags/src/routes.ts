@@ -1,6 +1,7 @@
+import { PUBLIC_ENTRY_LISTED_SQL } from "@openrin/blog-core";
 import type { TagDTO } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
-import { PUBLIC_ENTRY_LISTED_SQL, SETTING_KEYS } from "@openrin/core";
+import { SETTING_KEYS } from "@openrin/core";
 import { normalizeLocaleTag } from "@openrin/i18n/routing";
 import type { ServerEnv } from "@openrin/server";
 import { safeJsonParse } from "@openrin/server/utils";

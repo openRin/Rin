@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { isModuleEnabled, PluginSlot, useAdminI18n, useAvatarUpload } from "@openrin/admin-sdk";
+import { isModuleEnabled, useAdminI18n, useAvatarUpload } from "@openrin/admin-runtime";
+import { PluginSlot } from "@openrin/admin-ui";
 import {
   type EntryStatus,
   type EntryType,

@@ -292,7 +292,7 @@ describe("PoP Edge Cache (caches.default) & Epoch Sync", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const { createSqliteD1Mock } = await import(
-      "../../../../../packages/server/src/__tests__/d1-mock.ts"
+      "../../../../../apps/web/src/__tests__/server/d1-mock.ts"
     );
     const { invalidateIsolateCaches } = await import("../isolate-cache.ts");
     const { default: worker } = await import("../../worker.ts");
@@ -311,10 +311,7 @@ describe("PoP Edge Cache (caches.default) & Epoch Sync", () => {
       "0005_media_variants.sql",
     ]) {
       sqlite.exec(
-        readFileSync(
-          resolve(import.meta.dir, "../../../../../node_modules/@openrin/db/migrations", file),
-          "utf8",
-        ),
+        readFileSync(resolve(import.meta.dir, "../../../../../migrations", file), "utf8"),
       );
     }
     const now = new Date().toISOString();

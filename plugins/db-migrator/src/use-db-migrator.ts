@@ -1,4 +1,4 @@
-import { ApiClientError, useAdminI18n } from "@openrin/admin-sdk";
+import { ApiClientError, useAdminI18n } from "@openrin/admin-runtime";
 import { confirmDialog, toast } from "@openrin/ui";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { dbMigratorApi } from "./api.ts";

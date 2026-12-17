@@ -1,10 +1,10 @@
+import { PUBLIC_ENTRY_LISTED_SQL } from "@openrin/blog-core";
 import type { I18nSettings, SupportedLocale } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
 import {
   createPublicCacheHeaders,
   DEFAULT_I18N_SETTINGS,
   getReadSession,
-  PUBLIC_ENTRY_LISTED_SQL,
   SETTING_KEYS,
 } from "@openrin/core";
 import { buildLocalizedPath } from "@openrin/i18n/routing";

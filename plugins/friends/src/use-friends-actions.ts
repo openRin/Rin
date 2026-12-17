@@ -1,4 +1,4 @@
-import { toastApiError, type useAdminI18n, type useBatchSelection } from "@openrin/admin-sdk";
+import { toastApiError, type useAdminI18n, type useBatchSelection } from "@openrin/admin-runtime";
 import type { FriendBatchAction, FriendDTO, FriendStatus } from "@openrin/contracts";
 import { confirmDialog, type RinDropdownMenuItem, toast } from "@openrin/ui";
 import { Download, ExternalLink, Pencil, Trash2, X } from "lucide-vue-next";

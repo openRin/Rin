@@ -1,5 +1,7 @@
 import { buildLocalizedPath } from "@openrin/i18n/routing";
-import { Icon, RawHtml, Row, type ThemeSiteViewModel } from "@openrin/theme-sdk";
+import { RawHtml } from "@openrin/jsx";
+import type { ThemeSiteViewModel } from "@openrin/theme-sdk";
+import { Icon, Row } from "@openrin/ui/ssr";
 import { Monitor, Moon, Sun } from "lucide";
 import type { ClassicLabels } from "../labels.ts";
 

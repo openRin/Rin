@@ -5,7 +5,7 @@ import {
   useAdminI18n,
   useBatchSelection,
   useCachedList,
-} from "@openrin/admin-sdk";
+} from "@openrin/admin-runtime";
 import type { MediaAssetDTO } from "@openrin/contracts";
 import { computed, onMounted, ref } from "vue";
 import { mediaApi } from "./api.ts";

@@ -1,6 +1,6 @@
 import type { CommentDTO, UserDTO } from "@openrin/contracts/lite";
 import type { TranslateFn } from "@openrin/i18n/async";
-import { el, lucideSvg } from "@openrin/theme-sdk/dom";
+import { el, lucideSvg } from "@openrin/ui/dom";
 import { Reply } from "lucide";
 
 export function renderCommentIdentity(

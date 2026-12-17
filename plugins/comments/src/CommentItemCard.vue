@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { formatIsoDateTime, useAdminI18n } from "@openrin/admin-sdk";
+import { formatIsoDateTime, useAdminI18n } from "@openrin/admin-runtime";
 import type { AdminCommentDTO, CommentStatus } from "@openrin/contracts";
 import {
   RinBadge,

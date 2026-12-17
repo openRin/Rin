@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { AdminSectionCard, useAdminI18n } from "@openrin/admin-sdk";
+import { useAdminI18n } from "@openrin/admin-runtime";
+import { AdminSectionCard } from "@openrin/admin-ui";
 import { RinBadge, RinButton, RinCallout, RinProgress, type RinProgressTone } from "@openrin/ui";
 import { Square, Trash2 } from "lucide-vue-next";
 import { computed } from "vue";

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { coreApi, useAdminI18n } from "@openrin/admin-sdk";
+import { coreApi, useAdminI18n } from "@openrin/admin-runtime";
 import { resolveLocalizedMetadata, type SiteBootstrapResponse } from "@openrin/contracts";
 import type { TranslationKey } from "@openrin/i18n";
 import { RinCard, RinColumn } from "@openrin/ui";

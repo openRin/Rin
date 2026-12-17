@@ -1,10 +1,6 @@
 <script setup lang="ts">
-import {
-  AdminBatchBar,
-  AdminBatchControls,
-  AdminListState,
-  useCachedList,
-} from "@openrin/admin-sdk";
+import { useCachedList } from "@openrin/admin-runtime";
+import { AdminBatchBar, AdminBatchControls, AdminListState } from "@openrin/admin-ui";
 import type { AdminEntryListItemDTO, EntryType } from "@openrin/contracts";
 import { RinButton, RinColumn, RinRow } from "@openrin/ui";
 import { Archive, FilePlus2, Languages, Send, Trash2 } from "lucide-vue-next";

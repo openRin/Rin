@@ -1,4 +1,4 @@
-import { toastApiError } from "@openrin/admin-sdk";
+import { toastApiError } from "@openrin/admin-runtime";
 import type { AdminCommentDTO, CommentBatchAction, CommentStatus } from "@openrin/contracts";
 import type { TranslateFn } from "@openrin/i18n";
 import { confirmDialog, type RinDropdownMenuItem, toast } from "@openrin/ui";

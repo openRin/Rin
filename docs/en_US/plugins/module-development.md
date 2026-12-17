@@ -59,9 +59,9 @@ Common server capabilities:
 Use `defineSsrPlugin` to add public navigation items, custom SSR pages, slot widgets, and client islands:
 
 ```tsx
-/** @jsxImportSource @openrin/theme-sdk */
+/** @jsxImportSource @openrin/jsx */
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
-import { Container, Heading, Text } from "@openrin/theme-sdk";
+import { Container, Heading, Text } from "@openrin/ui/ssr";
 
 export default defineSsrPlugin({
   id: "guestbook",

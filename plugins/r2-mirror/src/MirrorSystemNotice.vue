@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { sessionState, useAdminI18n } from "@openrin/admin-sdk";
+import { sessionState, useAdminI18n } from "@openrin/admin-runtime";
 import { RinBadge, RinButton, RinCallout, RinCode, RinProgress } from "@openrin/ui";
 import { Layers } from "lucide-vue-next";
 import { computed } from "vue";

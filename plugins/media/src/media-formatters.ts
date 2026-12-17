@@ -1,4 +1,4 @@
-import { isModuleEnabled } from "@openrin/admin-sdk";
+import { isModuleEnabled } from "@openrin/admin-runtime";
 import type { MediaReferenceDTO } from "@openrin/contracts";
 import type { TranslateFn } from "@openrin/i18n";
 import { FileText, Globe, Link2, Sparkles, User } from "lucide-vue-next";

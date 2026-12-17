@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
+import { getReadSession } from "@openrin/blog-core/fast-reader";
 import type { Role, UserStatus } from "@openrin/contracts";
-import { getReadSession } from "@openrin/core/fast-reader";
 import type { RinEnv } from "@openrin/server";
 import { API_AOT_DISPATCH } from "../generated/api-dispatch.ts";
 

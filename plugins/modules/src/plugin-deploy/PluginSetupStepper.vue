@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useAdminI18n } from "@openrin/admin-sdk";
+import { useAdminI18n } from "@openrin/admin-runtime";
 import type { PluginDeployStatusDTO } from "@openrin/contracts";
 import { RinBadge, RinButton, RinCallout, RinColumn, RinRow } from "@openrin/ui";
 import { CheckCircle2, ExternalLink, Github, RefreshCw, Unplug } from "lucide-vue-next";

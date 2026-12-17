@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useAdminI18n } from "@openrin/admin-sdk";
+import { useAdminI18n } from "@openrin/admin-runtime";
 import type { BatchTranslateJobStatus } from "@openrin/contracts";
 import { RinBadge, RinButton, RinCallout, RinProgress } from "@openrin/ui";
 

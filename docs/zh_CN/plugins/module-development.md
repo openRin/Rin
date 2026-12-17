@@ -59,9 +59,9 @@ export default defineServerPlugin({
 使用 `defineSsrPlugin` 为公开站点添加导航链接、自定义页面、插槽卡片或客户端交互组件：
 
 ```tsx
-/** @jsxImportSource @openrin/theme-sdk */
+/** @jsxImportSource @openrin/jsx */
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
-import { Container, Heading, Text } from "@openrin/theme-sdk";
+import { Container, Heading, Text } from "@openrin/ui/ssr";
 
 export default defineSsrPlugin({
   id: "guestbook",

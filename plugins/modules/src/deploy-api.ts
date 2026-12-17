@@ -5,7 +5,7 @@ import {
   patchCache,
   peekCache,
   setCache,
-} from "@openrin/admin-sdk";
+} from "@openrin/admin-runtime";
 import type {
   CreateGitHubAppManifestInput,
   PluginDeployRunDTO,

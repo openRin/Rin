@@ -1,16 +1,11 @@
-/** @jsxImportSource @openrin/theme-sdk */
+/** @jsxImportSource @openrin/jsx */
 import { describe, expect, test } from "bun:test";
 import { loadTranslator } from "@openrin/i18n/async";
+import { renderHtmlDocument, type SsrNode } from "@openrin/jsx";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
 import { themeClassic } from "@openrin/theme-classic";
-import {
-  Container,
-  type RinTheme,
-  renderHtmlDocument,
-  type SsrNode,
-  Text,
-  type ThemeSiteViewModel,
-} from "@openrin/theme-sdk";
+import type { RinTheme, ThemeSiteViewModel } from "@openrin/theme-sdk";
+import { Container, Text } from "@openrin/ui/ssr";
 import { createTestSsrHost } from "../../lib/ssr-kernel.ts";
 import { renderThemeRoute } from "../page-registry.tsx";
 

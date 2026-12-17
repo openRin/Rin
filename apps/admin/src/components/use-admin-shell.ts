@@ -7,7 +7,7 @@ import {
   refreshSystemNotices,
   sessionState,
   useAdminI18n,
-} from "@openrin/admin-sdk";
+} from "@openrin/admin-runtime";
 import type { FeatureId } from "@openrin/contracts";
 import type { ResourceUiManifest } from "@openrin/edge-core/resources";
 import type { TranslationKey } from "@openrin/i18n";

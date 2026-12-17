@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { LocaleCheckboxGroup, toastApiError, useAdminI18n } from "@openrin/admin-sdk";
+import { toastApiError, useAdminI18n } from "@openrin/admin-runtime";
+import { LocaleCheckboxGroup } from "@openrin/admin-ui";
 import {
   type AdminEntryListItemDTO,
   type BatchTranslateEntriesResponse,

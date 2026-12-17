@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { coreApi, useAdminI18n } from "@openrin/admin-sdk";
+import { coreApi, useAdminI18n } from "@openrin/admin-runtime";
 import type { PluginPurgePreviewDTO } from "@openrin/contracts";
 import { RinBadge, RinButton, RinColumn, RinDialog, RinInput, RinRow, toast } from "@openrin/ui";
 import { AlertTriangle } from "lucide-vue-next";

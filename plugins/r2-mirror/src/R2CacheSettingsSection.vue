@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import {
-  AdminSectionCard,
   coreApi,
   ensureSettingsSection,
   isModuleEnabled,
   type SettingsFormState,
   useAdminI18n,
-} from "@openrin/admin-sdk";
+} from "@openrin/admin-runtime";
+import { AdminSectionCard } from "@openrin/admin-ui";
 import {
   buildR2CacheControl,
   DEFAULT_R2_CACHE_CONFIG,

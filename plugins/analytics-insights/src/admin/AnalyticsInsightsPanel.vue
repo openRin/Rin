@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { AdminSkeleton, useAdminI18n } from "@openrin/admin-sdk";
+import { useAdminI18n } from "@openrin/admin-runtime";
+import { AdminSkeleton } from "@openrin/admin-ui";
 import type {
   AnalyticsGranularity,
   AnalyticsGroupBy,

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { AdminSkeleton, coreApi, PluginSlot, sessionState, useAdminI18n } from "@openrin/admin-sdk";
+import { coreApi, sessionState, useAdminI18n } from "@openrin/admin-runtime";
+import { AdminSkeleton, PluginSlot } from "@openrin/admin-ui";
 import type { HealthResponse, SiteBootstrapResponse } from "@openrin/contracts";
 import type { TranslationKey } from "@openrin/i18n";
 import { RENDER_VERSION } from "@openrin/markdown/types";

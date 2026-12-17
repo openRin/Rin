@@ -5,7 +5,7 @@ import {
   setSessionUser,
   toastApiError,
   useAdminI18n,
-} from "@openrin/admin-sdk";
+} from "@openrin/admin-runtime";
 import type { SupportedLocale } from "@openrin/contracts";
 import { RinButton, RinCard, RinColumn, RinInput, RinLocaleMenu, RinSelect } from "@openrin/ui";
 import { ref } from "vue";

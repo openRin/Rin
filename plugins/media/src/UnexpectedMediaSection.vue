@@ -1,14 +1,12 @@
 <script setup lang="ts">
 import {
-  AdminBatchBar,
-  AdminBatchControls,
-  AdminListState,
   copyWithToast,
   formatIsoDateTime,
   toastApiError,
   useAdminI18n,
   useBatchSelection,
-} from "@openrin/admin-sdk";
+} from "@openrin/admin-runtime";
+import { AdminBatchBar, AdminBatchControls, AdminListState } from "@openrin/admin-ui";
 import type { UnexpectedMediaFileDTO } from "@openrin/contracts";
 import {
   confirmDialog,

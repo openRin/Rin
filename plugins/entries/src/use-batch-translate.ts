@@ -1,4 +1,4 @@
-import { useAdminI18n, usePolling } from "@openrin/admin-sdk";
+import { useAdminI18n, usePolling } from "@openrin/admin-runtime";
 import type {
   BatchTranslateEntriesResponse,
   BatchTranslateJobStatus,

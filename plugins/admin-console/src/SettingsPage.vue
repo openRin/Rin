@@ -1,17 +1,15 @@
 <script setup lang="ts">
 import {
-  AdminFloatingBar,
-  AdminSkeleton,
   applySettingsToForm,
   buildSettingsUpdatePayload,
   commitSettingsSecrets,
   coreApi,
   createDefaultSettingsForm,
-  PluginSlot,
   snapshotSettingsForm,
   toastApiError,
   useAdminI18n,
-} from "@openrin/admin-sdk";
+} from "@openrin/admin-runtime";
+import { AdminFloatingBar, AdminSkeleton, PluginSlot } from "@openrin/admin-ui";
 import type { AdminSettingsResponse } from "@openrin/contracts";
 import { RinButton, RinColumn, toast } from "@openrin/ui";
 import { computed, nextTick, onMounted, reactive, ref } from "vue";

@@ -1,4 +1,4 @@
-import { apiRequest, mutateJson, toastApiError, useAdminI18n } from "@openrin/admin-sdk";
+import { apiRequest, mutateJson, toastApiError, useAdminI18n } from "@openrin/admin-runtime";
 import type { MirrorStatusDTO, MirrorSyncJobDTO, MirrorSyncResponseDTO } from "@openrin/contracts";
 import { toast } from "@openrin/ui";
 import { computed, ref } from "vue";

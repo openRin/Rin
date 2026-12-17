@@ -2,8 +2,8 @@
 import { describe, expect, test } from "bun:test";
 import type { CommentDTO } from "@openrin/contracts/lite";
 import { loadTranslator } from "@openrin/i18n/async";
+import { renderHtmlDocument } from "@openrin/jsx";
 import { themeClassic } from "@openrin/theme-classic";
-import { renderHtmlDocument } from "@openrin/theme-sdk";
 import { StaticComments } from "../../../../../plugins/comments/src/StaticComments.tsx";
 import { buildAssetNodes, type WebAssetManifest } from "../../lib/asset-manifest.ts";
 import { createTestSsrHost } from "../../lib/ssr-kernel.ts";

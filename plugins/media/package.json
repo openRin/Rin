@@ -7,14 +7,17 @@
     "check": "tsc --runExternalCode --noEmit"
   },
   "dependencies": {
-    "@openrin/admin-sdk": "workspace:*",
-    "@openrin/contracts": "1.0.1-alpha9",
-    "@openrin/core": "workspace:*",
-    "@openrin/db": "1.0.1-alpha9",
-    "@openrin/plugin-kernel": "1.0.1-alpha9",
-    "@openrin/server": "workspace:*",
-    "@openrin/ui": "1.0.1-alpha9",
-    "lucide-vue-next": "^1.0.0"
+    "@openrin/contracts": "1.0.1-alpha13",
+    "@openrin/core": "1.0.1-alpha13",
+    "@openrin/db": "1.0.1-alpha13",
+    "@openrin/plugin-kernel": "1.0.1-alpha13",
+    "@openrin/server": "1.0.1-alpha13",
+    "@openrin/ui": "1.0.1-alpha13",
+    "lucide-vue-next": "^1.0.0",
+    "@openrin/admin-runtime": "1.0.1-alpha13",
+    "@openrin/admin-ui": "1.0.1-alpha13",
+    "@openrin/blog-core": "workspace:*",
+    "@openrin/jsx": "1.0.1-alpha13"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "latest",

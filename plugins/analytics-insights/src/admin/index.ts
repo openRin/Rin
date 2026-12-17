@@ -1,4 +1,4 @@
-import { AdminSkeleton } from "@openrin/admin-sdk";
+import { AdminSkeleton } from "@openrin/admin-ui";
 import { RinCard } from "@openrin/ui";
 import { defineAsyncComponent, h } from "vue";
 

@@ -1,6 +1,6 @@
 import type { loadTranslator } from "@openrin/i18n/async";
-import { el, lucideSvg, showToast } from "@openrin/theme-sdk/dom";
 import { fetchImageFileFromUrl } from "@openrin/ui/canvas-crop";
+import { el, lucideSvg, showToast } from "@openrin/ui/dom";
 import { Crop, Download, Image as ImageIcon, Upload, X } from "lucide";
 import { createFriendAvatarCropper } from "./friend-avatar-cropper";
 

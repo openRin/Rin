@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import {
-  AdminSectionCard,
   isModuleEnabled,
   type SettingsFormState,
   sessionState,
   useAdminI18n,
   useAvatarUpload,
-} from "@openrin/admin-sdk";
+} from "@openrin/admin-runtime";
+import { AdminSectionCard } from "@openrin/admin-ui";
 import { LOCALE_LABELS, SUPPORTED_LOCALES, type SupportedLocale } from "@openrin/contracts";
 import {
   RinButton,

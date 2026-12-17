@@ -46,7 +46,7 @@ bun add -D @openrin/theme-sdk @openrin/contracts @openrin/i18n @openrin/ui lucid
     "moduleResolution": "Bundler",
     "strict": true,
     "jsx": "react-jsx",
-    "jsxImportSource": "@openrin/theme-sdk"
+    "jsxImportSource": "@openrin/jsx"
   }
 }
 ```

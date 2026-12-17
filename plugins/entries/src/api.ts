@@ -4,7 +4,7 @@ import {
   mutateJson,
   patchCacheByPrefix,
   peekCache,
-} from "@openrin/admin-sdk";
+} from "@openrin/admin-runtime";
 import { adminMediaApi } from "@openrin/blog-admin";
 import type {
   AdminEntryDetailDTO,

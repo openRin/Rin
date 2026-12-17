@@ -60,7 +60,7 @@ export default defineAdminPlugin({
 
 - `dashboard:widgets`: Dashboard cards (used by `analytics-insights`)
 - `editor:toolbar`, `editor:sidebar`, `editor:actions` (used by `ai-summary`), `editor:meta`: Entry editor extension points
-- `settings:sections`: Settings page extension cards. Read and mutate your plugin's `sections.<id>` object reactively with `ensureSettingsSection(form, id, defaults)` from `@openrin/admin-sdk`.
+- `settings:sections`: Settings page extension cards. Read and mutate your plugin's `sections.<id>` object reactively with `ensureSettingsSection(form, id, defaults)` from `@openrin/admin-runtime / @openrin/admin-ui`.
 - `settings:tabs`: Settings page tab panels
 - `header:actions`: Topbar action buttons
 - `shell:notices`: Global top banner area (such as pending migrations or mirror refresh notices)

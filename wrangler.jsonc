@@ -18,7 +18,7 @@
     {
       "binding": "DB",
       "database_name": "rin-next",
-      "migrations_dir": "./node_modules/@openrin/db/migrations"
+      "migrations_dir": "./migrations"
     }
   ],
   "queues": {

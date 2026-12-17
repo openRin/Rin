@@ -1,4 +1,4 @@
-import { onApiResponse } from "@openrin/admin-sdk";
+import { onApiResponse } from "@openrin/admin-runtime";
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import MirrorSystemNotice from "./MirrorSystemNotice.vue";
 import R2CacheSettingsSection from "./R2CacheSettingsSection.vue";

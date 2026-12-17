@@ -8,9 +8,9 @@ Rin enforces a strictly downward Acyclic DAG across all workspace packages (`AGE
 
 1. **Foundation**: `@openrin/contracts`, `@openrin/i18n`, `@openrin/markdown`, `@openrin/db`, `@openrin/ui`, `@openrin/plugin-kernel`.
 2. **Edge Kernel**: `@openrin/edge-core` (depends only on `contracts` and `plugin-kernel`; zero business logic).
-3. **Core & SDKs**: `@openrin/core`, `@openrin/theme-sdk`, `@openrin/admin-sdk`.
+3. **Core & SDKs**: `@openrin/core`, `@openrin/theme-sdk`, `@openrin/admin-runtime / @openrin/admin-ui`.
    - **Themes & SSR plugins**: May only import `@openrin/theme-sdk`, `@openrin/ui`, `@openrin/i18n`, and `@openrin/contracts` (or `@openrin/contracts/lite`). **Never** import `@openrin/db` or `cloudflare:workers`.
-   - **Admin extensions**: Communicate via HTTP using `@openrin/admin-sdk`, `@openrin/ui`, `@openrin/contracts`, and `@openrin/plugin-kernel/admin`.
+   - **Admin extensions**: Communicate via HTTP using `@openrin/admin-runtime / @openrin/admin-ui`, `@openrin/ui`, `@openrin/contracts`, and `@openrin/plugin-kernel/admin`.
 4. **Leaf Subpath Imports on Server**: In `server.ts`, always import from leaf subpaths rather than the `@openrin/server` root to keep cold-start bundle size minimal:
    - `@openrin/server/auth`
    - `@openrin/server/cache-scope`
@@ -39,7 +39,7 @@ Rin enforces a strictly downward Acyclic DAG across all workspace packages (`AGE
 - **HTML Safety**: All user- or editor-supplied HTML/SVG must pass through `sanitizeRenderedHtml` from `@openrin/markdown/edge` (powered by `HTMLRewriter`).
 - **Secret Masking**: Use `type: "secret"` in `PluginConfigSchema` (masked as `SECRET_MASK_SENTINEL` `"••••••••"` on read), and use `secretField` in `createJsonSettingsSection` to preserve unchanged secrets on save.
 - **Bucket Separation**: Static site mirroring uses `SITE_BUCKET` (`resolveMirrorBucket`), while media uploads use `MEDIA_BUCKET` (`resolveR2Bucket`). Keep their origins and responsibilities separate.
-- **UI Discipline**: Admin (Vue 3) must use `@openrin/ui` `Rin*` primitives, Pure `.less` with `@openrin/ui/styles/tokens.less` (no Tailwind), and `lucide-vue-next` (`:size="N"`, no hand-written `<svg>`). Client islands (`islands`) must be zero-Vue vanilla TS using `@openrin/theme-sdk/dom`.
+- **UI Discipline**: Admin (Vue 3) must use `@openrin/ui` `Rin*` primitives, Pure `.less` with `@openrin/ui/styles/tokens.less` (no Tailwind), and `lucide-vue-next` (`:size="N"`, no hand-written `<svg>`). Client islands (`islands`) must be zero-Vue vanilla TS using `@openrin/ui/dom`.
 
 ---
 
@@ -200,12 +200,12 @@ ctx.onDispose(
 );
 ```
 
-### 10. Importing Vue or Hand-Written `<svg>` in Islands vs `@openrin/theme-sdk/dom`
+### 10. Importing Vue or Hand-Written `<svg>` in Islands vs `@openrin/ui/dom`
 
 ```ts
 // ❌ Bad: Importing Vue in apps/web islands or writing raw <svg> strings
 // ✅ Good: Zero-Vue vanilla TS with el + lucideSvg
-import { el, lucideSvg } from "@openrin/theme-sdk/dom";
+import { el, lucideSvg } from "@openrin/ui/dom";
 import { Send } from "lucide";
 
 const btn = el("button", { type: "submit" }, lucideSvg(Send, 14), " Send");

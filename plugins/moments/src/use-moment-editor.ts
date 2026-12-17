@@ -1,4 +1,4 @@
-import { coreApi, toastApiError, useAdminI18n } from "@openrin/admin-sdk";
+import { coreApi, toastApiError, useAdminI18n } from "@openrin/admin-runtime";
 import type { ExistingTargetContent, TranslateApplyPayload } from "@openrin/blog-admin";
 import {
   LOCALE_LABELS,

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import "../styles/translate.less";
-import { LocaleCheckboxGroup, useAdminI18n } from "@openrin/admin-sdk";
+import { useAdminI18n } from "@openrin/admin-runtime";
+import { LocaleCheckboxGroup } from "@openrin/admin-ui";
 import { LOCALE_LABELS, type SupportedLocale } from "@openrin/contracts";
 import {
   RinBadge,

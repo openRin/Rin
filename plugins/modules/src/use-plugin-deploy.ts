@@ -1,4 +1,4 @@
-import { coreApi, toastApiError, useAdminI18n, usePolling } from "@openrin/admin-sdk";
+import { coreApi, toastApiError, useAdminI18n, usePolling } from "@openrin/admin-runtime";
 import type { PluginDeployStatusDTO } from "@openrin/contracts";
 import { confirmDialog, type RinDropdownMenuItem, toast } from "@openrin/ui";
 import { ExternalLink, Settings2, Trash2, Unplug } from "lucide-vue-next";

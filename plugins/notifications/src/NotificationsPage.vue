@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { AdminSectionCard, AdminSkeleton, toastApiError, useAdminI18n } from "@openrin/admin-sdk";
+import { toastApiError, useAdminI18n } from "@openrin/admin-runtime";
+import { AdminSectionCard, AdminSkeleton } from "@openrin/admin-ui";
 import {
   confirmDialog,
   RinBadge,

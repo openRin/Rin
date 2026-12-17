@@ -1,10 +1,7 @@
+import { fetchPublishedEntriesBatchFast } from "@openrin/blog-core";
 import type { EntrySummaryDTO, PublicSiteConfig, SupportedLocale } from "@openrin/contracts";
 import type { Router, RouterContext } from "@openrin/contracts/router";
-import {
-  createPublicCacheHeaders,
-  fetchPublishedEntriesBatchFast,
-  isMissingTableError,
-} from "@openrin/core";
+import { createPublicCacheHeaders, isMissingTableError } from "@openrin/core";
 import { buildLocalizedPath, normalizeLocaleTag } from "@openrin/i18n/routing";
 import type { ServerEnv } from "@openrin/server";
 import { escapeXml, stripInvalidXmlChars } from "@openrin/server/utils";

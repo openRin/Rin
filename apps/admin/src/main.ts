@@ -4,7 +4,7 @@ import {
   initAdminPluginHost,
   moduleStates,
   reconcileAdminPlugins,
-} from "@openrin/admin-sdk";
+} from "@openrin/admin-runtime";
 import { createApp } from "vue";
 import App from "./App.vue";
 import { BUNDLED_ADMIN_PLUGINS } from "./generated/plugins.ts";

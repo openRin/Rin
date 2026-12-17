@@ -4,7 +4,7 @@ import {
   migrationState,
   sessionState,
   useAdminI18n,
-} from "@openrin/admin-sdk";
+} from "@openrin/admin-runtime";
 import { RinBadge, RinButton, RinCallout, RinCode, RinColumn, RinRow } from "@openrin/ui";
 import { Database } from "lucide-vue-next";
 import { computed } from "vue";

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useAdminI18n } from "@openrin/admin-sdk";
+import { useAdminI18n } from "@openrin/admin-runtime";
 import { RinButton, RinColumn, RinDialog, RinEmptyState, RinImage, RinRow } from "@openrin/ui";
 
 const open = defineModel<boolean>("open", { default: false });

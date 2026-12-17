@@ -1,4 +1,4 @@
-import { toastApiError, type useAdminI18n } from "@openrin/admin-sdk";
+import { toastApiError, type useAdminI18n } from "@openrin/admin-runtime";
 import type { TranslateApplyPayload } from "@openrin/blog-admin";
 import { LOCALE_LABELS, type SupportedLocale } from "@openrin/contracts";
 import { confirmDialog, type RinDropdownMenuItem, toast } from "@openrin/ui";

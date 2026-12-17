@@ -2,7 +2,7 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "jsx": "react-jsx",
-    "jsxImportSource": "@openrin/theme-sdk",
+    "jsxImportSource": "@openrin/jsx",
     "types": ["bun"]
   },
   "include": ["src/**/*.ts", "src/**/*.tsx"]

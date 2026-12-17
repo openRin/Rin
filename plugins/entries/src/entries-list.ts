@@ -1,3 +1,4 @@
+import { canManageEntry } from "@openrin/blog-core";
 import type {
   AdminEntryDetailDTO,
   AdminEntryListItemDTO,
@@ -7,7 +8,7 @@ import type {
   TocItem,
 } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
-import { canManageEntry, hasPermission } from "@openrin/core";
+import { hasPermission } from "@openrin/core";
 import type { TableRow } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
 import { AppError } from "@openrin/server/errors";

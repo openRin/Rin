@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AdminBatchBar, AdminBatchControls, AdminListState } from "@openrin/admin-sdk";
+import { AdminBatchBar, AdminBatchControls, AdminListState } from "@openrin/admin-ui";
 import type { FriendDTO, FriendStatus } from "@openrin/contracts";
 import {
   RinBadge,

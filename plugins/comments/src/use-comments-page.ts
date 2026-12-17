@@ -1,4 +1,9 @@
-import { toastApiError, useAdminI18n, useBatchSelection, useCachedList } from "@openrin/admin-sdk";
+import {
+  toastApiError,
+  useAdminI18n,
+  useBatchSelection,
+  useCachedList,
+} from "@openrin/admin-runtime";
 import type {
   AdminCommentDTO,
   AdminCommentEntrySummaryDTO,

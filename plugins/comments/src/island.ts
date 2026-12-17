@@ -1,12 +1,6 @@
 import type { AuthMeResponse, CommentDTO, SupportedLocale, UserDTO } from "@openrin/contracts/lite";
 import { loadTranslator, type TranslateFn } from "@openrin/i18n/async";
-import {
-  createDialog,
-  createTurnstileWidget,
-  el,
-  lucideSvg,
-  showToast,
-} from "@openrin/theme-sdk/dom";
+import { createDialog, createTurnstileWidget, el, lucideSvg, showToast } from "@openrin/ui/dom";
 import { Send } from "lucide";
 import { appendCommentToThread, renderCommentIdentity } from "./island-dom.ts";
 

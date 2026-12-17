@@ -36,7 +36,7 @@ export default defineServerPlugin({
 
     const syncFromDb = async (targetDb: D1Database, entryId: number, status: string) => {
       const [{ syncEntryFts }, trs] = await Promise.all([
-        import("@openrin/core/entry-fts"),
+        import("@openrin/blog-core/entry-fts"),
         targetDb
           .prepare(
             "SELECT locale, title, summary, plain_text FROM entry_translations WHERE entry_id = ?",
@@ -64,13 +64,13 @@ export default defineServerPlugin({
       if (status === "published") {
         await syncFromDb(targetDb, entryId, status);
       } else {
-        const { deleteEntryFts } = await import("@openrin/core/entry-fts");
+        const { deleteEntryFts } = await import("@openrin/blog-core/entry-fts");
         await deleteEntryFts(targetDb, entryId).catch(() => {});
       }
     });
 
     ctx.on("entry:after-delete", async ({ entryId, db: reqDb }) => {
-      const { deleteEntryFts } = await import("@openrin/core/entry-fts");
+      const { deleteEntryFts } = await import("@openrin/blog-core/entry-fts");
       await deleteEntryFts((reqDb ?? dbSvc.raw) as unknown as D1Database, entryId).catch(() => {});
     });
 

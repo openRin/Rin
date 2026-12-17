@@ -3,7 +3,7 @@ import {
   compressUrlToVariants,
   toastApiError,
   usePolling,
-} from "@openrin/admin-sdk";
+} from "@openrin/admin-runtime";
 import {
   isCompressibleImageMime,
   type MediaAssetDTO,

@@ -1,5 +1,5 @@
+import { fetchSiteContextFast } from "@openrin/blog-core/fast-reader";
 import type { PublicSiteConfig } from "@openrin/contracts/lite";
-import { fetchSiteContextFast } from "@openrin/core/fast-reader";
 import { captureCacheVersion, getFreshWarmSite, setWarmSite } from "./isolate-cache.ts";
 import {
   buildRenderContextFromSite,

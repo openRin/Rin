@@ -23,6 +23,7 @@
   "defaultEnabled": true,
   "locked": true,
   "server": "./src/server.ts",
+  "migrations": "./src/migrations.ts",
   "ssr": "./src/ssr.tsx",
   "admin": "./src/admin.ts",
   "serverCapabilities": {

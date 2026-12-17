@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AdminSectionCard, AdminSkeleton } from "@openrin/admin-sdk";
+import { AdminSectionCard, AdminSkeleton } from "@openrin/admin-ui";
 import {
   RinBadge,
   RinButton,

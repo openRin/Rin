@@ -4,7 +4,7 @@ import {
   ensureSetupStatus,
   hasLoadedModuleStates,
   isModuleEnabled,
-} from "@openrin/admin-sdk";
+} from "@openrin/admin-runtime";
 import { reactive } from "vue";
 import { createRouter, createWebHistory } from "vue-router";
 import AdminShell from "../components/AdminShell.vue";

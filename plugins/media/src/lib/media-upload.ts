@@ -1,3 +1,4 @@
+import type {} from "@openrin/blog-core";
 import {
   buildR2CacheControl,
   isCompressibleImageMime,

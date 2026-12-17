@@ -1,4 +1,4 @@
-import { apiRequest, mutateJson } from "@openrin/admin-sdk";
+import { apiRequest, mutateJson } from "@openrin/admin-runtime";
 import type {
   DbMigrationJobDTO,
   DbMigratorStatusResponse,

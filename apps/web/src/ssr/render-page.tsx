@@ -1,5 +1,5 @@
+import { renderHtmlDocument } from "@openrin/jsx";
 import type { RinEnv } from "@openrin/server";
-import { renderHtmlDocument } from "@openrin/theme-sdk";
 import { applyPublicPageHeaders } from "../lib/render-context.ts";
 import { loadRoute } from "../lib/route-loader.ts";
 import { renderThemeRoute } from "./page-registry.tsx";

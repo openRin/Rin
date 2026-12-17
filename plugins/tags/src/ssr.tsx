@@ -1,5 +1,5 @@
-/** @jsxImportSource @openrin/theme-sdk */
-import type { EntryType, TagDTO } from "@openrin/contracts/lite";
+/** @jsxImportSource @openrin/jsx */
+
 import {
   type FastD1Client,
   fetchPublishedEntriesBatchFast,
@@ -7,17 +7,11 @@ import {
   PUBLIC_ENTRY_LISTED_SQL,
   parseSiteBatch,
   SITE_SQL,
-} from "@openrin/core/fast-reader";
+} from "@openrin/blog-core/fast-reader";
+import type { EntryType, TagDTO } from "@openrin/contracts/lite";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
-import {
-  Column,
-  Container,
-  RinEmptyState,
-  type RinTheme,
-  Row,
-  Text,
-  type ThemeSiteViewModel,
-} from "@openrin/theme-sdk";
+import type { RinTheme, ThemeSiteViewModel } from "@openrin/theme-sdk";
+import { Column, Container, RinEmptyState, Row, Text } from "@openrin/ui/ssr";
 import { tagsEntriesContributor, tagsEntryContributor } from "./contributors.ts";
 
 export default defineSsrPlugin({

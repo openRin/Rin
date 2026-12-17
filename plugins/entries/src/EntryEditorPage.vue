@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AdminSkeleton, PluginSlot } from "@openrin/admin-sdk";
+import { AdminSkeleton, PluginSlot } from "@openrin/admin-ui";
 import { AiTranslateDialog, MarkdownEditor } from "@openrin/blog-admin";
 import { LOCALE_LABELS } from "@openrin/contracts";
 import { RinBadge, RinButton, RinColumn, RinDropdownMenu, RinInput, RinRow } from "@openrin/ui";

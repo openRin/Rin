@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { SchemaFieldList, useAdminI18n } from "@openrin/admin-sdk";
+import { useAdminI18n } from "@openrin/admin-runtime";
+import { SchemaFieldList } from "@openrin/admin-ui";
 import type { PluginConfigField } from "@openrin/plugin-kernel/schema";
 import { RinButton, RinColumn, RinDialog, RinRow } from "@openrin/ui";
 

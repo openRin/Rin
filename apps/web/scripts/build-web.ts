@@ -107,7 +107,7 @@ export async function writeWranglerConfig() {
   const rawText = await Bun.file(resolve(webDir, "../../wrangler.jsonc")).text();
   const { $schema: _schema, ...config } = Bun.JSONC.parse(rawText) as Unstable_RawConfig;
   for (const db of config.d1_databases ?? []) {
-    db.migrations_dir = "../../../../node_modules/@openrin/db/migrations";
+    db.migrations_dir = "../../../../migrations";
   }
   const output = {
     ...config,

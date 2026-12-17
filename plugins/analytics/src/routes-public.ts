@@ -1,7 +1,8 @@
 import { Buffer } from "node:buffer";
+import { PUBLIC_ENTRY_VIEWABLE_SQL } from "@openrin/blog-core";
 import { type EntryStatsDTO, type InferOutput, RecordVisitSchema } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
-import { PUBLIC_ENTRY_VIEWABLE_SQL, parseLockedEnvIds } from "@openrin/core";
+import { parseLockedEnvIds } from "@openrin/core";
 import type { ServerEnv } from "@openrin/server";
 import {
   AppError,

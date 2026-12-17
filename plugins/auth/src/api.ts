@@ -1,4 +1,4 @@
-import { cachedGet, mutateJson, patchCache, peekCache } from "@openrin/admin-sdk";
+import { cachedGet, mutateJson, patchCache, peekCache } from "@openrin/admin-runtime";
 import type {
   BatchTokensInput,
   BatchTokensResponse,

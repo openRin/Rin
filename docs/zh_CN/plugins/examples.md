@@ -204,16 +204,11 @@ export default defineServerPlugin<{ requireApproval?: boolean }>({
 ### 1.5 SSR 入口 `src/ssr.tsx`
 
 ```tsx
-/** @jsxImportSource @openrin/theme-sdk */
+/** @jsxImportSource @openrin/jsx */
+import type { SsrNode } from "@openrin/jsx";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
-import {
-  Column,
-  Container,
-  Text,
-  type RinTheme,
-  type SsrNode,
-  type ThemeSiteViewModel,
-} from "@openrin/theme-sdk";
+import type { RinTheme, ThemeSiteViewModel } from "@openrin/theme-sdk";
+import { Column, Container, Text } from "@openrin/ui/ssr";
 
 interface MessageRow {
   id: number;
@@ -304,7 +299,7 @@ export default defineSsrPlugin({
 ### 1.6 零框架客户端岛屿 `src/island.ts`
 
 ```ts
-import { el, showToast } from "@openrin/theme-sdk/dom";
+import { el, showToast } from "@openrin/ui/dom";
 
 export interface GuestbookIslandProps {
   locale: string;

@@ -6,24 +6,24 @@ Rin runs on Cloudflare Workers and D1. A small runtime layer handles Cloudflare 
 
 The workspace is organized as a strict downward Acyclic DAG across six layers:
 
-- **Layer 1 (Foundation packages)**: `@openrin/contracts`, `@openrin/i18n`, `@openrin/markdown`, `@openrin/db`, `@openrin/ui`, and `@openrin/plugin-kernel` provide validation schemas, translations, Markdown rendering and sanitization, database helpers, Vue 3 UI components, and plugin lifecycles with dependency injection.
+- **Layer 1 (Foundation packages)**: `@openrin/contracts`, `@openrin/jsx`, `@openrin/i18n`, `@openrin/markdown`, `@openrin/db`, `@openrin/ui` (Vue 3, `./ssr`, and `./dom`), and `@openrin/plugin-kernel` provide validation schemas, Sync Micro-JSX, translations, Markdown rendering and sanitization, database helpers, UI primitives, and plugin lifecycles with dependency injection.
 - **Layer 2 (Edge kernel)**: `@openrin/edge-core` wraps Cloudflare D1, R2, background tasks, page caching, declarative Admin resources, and `<cf-live>` live fragments (see [Edge Kernel](./edge-kernel.md)).
-- **Layer 3 (Core & SDKs)**: `@openrin/core`, `@openrin/theme-sdk`, and `@openrin/admin-sdk` provide shared blog helpers, the storefront SSR SDK, and the Admin SDK.
-- **Layer 4 (Themes & server shell)**: `@openrin/theme-classic` provides the default theme, and `@openrin/server` provides the empty-shell API runtime.
+- **Layer 3 (Core & SDKs)**: `@openrin/core`, `@openrin/theme-sdk`, `@openrin/admin-runtime`, and `@openrin/admin-ui` (from `openRin/sdk`) plus `@openrin/blog-core` (local blog fast-readers, FTS/tags, and `@openrin/db` table types).
+- **Layer 4 (Themes & server shell)**: `@openrin/theme-classic` provides the default blog theme, and `@openrin/server` provides the empty-shell API runtime.
 - **Layer 5 (Plugins workspace)**: `plugins/*` contains all 20 default built-in plugins (`admin-console`, `auth`, `turnstile`, `oauth-github`, `entries`, `media`, `renderer-jsx`, `themes`, `tags`, `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`, `notifications`, `modules`, `mcp`; with `admin-console`, `auth`, `entries`, `renderer-jsx`, and `modules` locked, and `entries` owning `/v1/entries` plus blog SSR routes) as well as opt-in official plugins (`db-migrator`), bundled alongside community plugins via `RIN_PROFILE`, `RIN_BUILTIN_PLUGINS`, and `RIN_PLUGINS` (see [Architecture & Manifest](./plugins/overview.md)).
 - **Layer 6 (Empty-shell applications)**: `apps/web` is the empty-shell Cloudflare Worker entrypoint (`fetch`, `scheduled`, `queue`, and `email` handlers); `apps/admin` is a 100% pure dynamic Vue 3 shell under `/admin/` where Dashboard, Login, Setup, Settings, and Modules are all mounted from plugins at boot.
 
 Community themes (such as [Shiue](https://github.com/openRin/theme-shiue)) and plugins live in their own repositories and are bundled in at build time via `RIN_PLUGINS`.
 
-> **Standalone SDK Repository ([`openRin/sdk`](https://github.com/openRin/sdk))**: The 9 foundational packages across Layers 1–2 (`@openrin/contracts`, `@openrin/db`, `@openrin/plugin-kernel`, `@openrin/edge-core`, `@openrin/i18n`, `@openrin/markdown`, `@openrin/theme-sdk`, `@openrin/ui`, and `@openrin/ssg`) are maintained and published from `openRin/sdk` and consumed at exact pinned npm versions (currently `1.0.1-alpha9`), keeping lower layers stable while application repos iterate primarily on upper-layer plugins.
+> **Standalone SDK Repository ([`openRin/sdk`](https://github.com/openRin/sdk))**: All 13 foundational packages (`@openrin/contracts`, `@openrin/jsx`, `@openrin/db`, `@openrin/plugin-kernel`, `@openrin/edge-core`, `@openrin/i18n`, `@openrin/markdown`, `@openrin/ui`, `@openrin/theme-sdk`, `@openrin/core`, `@openrin/server`, `@openrin/admin-runtime`, and `@openrin/admin-ui`) are maintained and published from `openRin/sdk` and consumed at exact pinned npm versions (currently `1.0.1-alpha13`), keeping lower layers stable while application repos (`openRin/Rin`, `openRin/stats`, `openRin/docs`) focus strictly on domain packages and plugins.
 
 ```mermaid
 flowchart TB
-    L1["Layer 1: Foundation (@openrin/contracts, i18n, markdown, db, ui, plugin-kernel)"]
+    L1["Layer 1: Foundation (@openrin/contracts, jsx, i18n, markdown, db, ui, plugin-kernel)"]
     L2["Layer 2: Edge Kernel (@openrin/edge-core)"]
-    L3["Layer 3: Core & SDKs (@openrin/core, theme-sdk, admin-sdk)"]
+    L3["Layer 3: Core & SDKs (@openrin/core, theme-sdk, admin-runtime, admin-ui, blog-core)"]
     L4["Layer 4: Themes & Server Shell (@openrin/theme-classic, @openrin/server)"]
-    L5["Layer 5: Plugins Workspace (plugins/*: 18 Built-in + db-migrator + Community)"]
+    L5["Layer 5: Plugins Workspace (plugins/*: 20 Built-in + db-migrator + Community)"]
     L6["Layer 6: Empty-Shell Apps (apps/web Worker, apps/admin Vue 3 SPA)"]
     L1 --> L2 --> L3 --> L4 --> L5 --> L6
 ```

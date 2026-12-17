@@ -7,8 +7,8 @@
     "check": "tsc --noEmit"
   },
   "dependencies": {
-    "@openrin/plugin-kernel": "1.0.1-alpha9",
-    "@openrin/server": "workspace:*"
+    "@openrin/plugin-kernel": "1.0.1-alpha13",
+    "@openrin/server": "1.0.1-alpha13"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "latest",

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import "../styles/editor.less";
-import { toastApiError, useAdminI18n } from "@openrin/admin-sdk";
+import { toastApiError, useAdminI18n } from "@openrin/admin-runtime";
 import {
   buildMediaVariantsLookup,
   type MediaAssetDTO,

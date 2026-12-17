@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ApiClientError, coreApi, useAdminI18n } from "@openrin/admin-sdk";
+import { ApiClientError, coreApi, useAdminI18n } from "@openrin/admin-runtime";
 import type { ImportResultDTO, SupportedLocale } from "@openrin/contracts";
 import {
   RinButton,

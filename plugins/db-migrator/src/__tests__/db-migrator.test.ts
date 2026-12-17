@@ -11,13 +11,12 @@ import {
   type RinEnv,
   resolveAllD1Bindings,
 } from "@openrin/server";
-import { createSqliteD1Mock } from "../../../../packages/server/src/__tests__/d1-mock.ts";
+import { handleHealthRequest } from "@openrin/server/health";
+import { createSqliteD1Mock } from "../../../../apps/web/src/__tests__/server/d1-mock.ts";
 import {
   createMockTaskQueue,
   TEST_BUILTIN_PLUGINS,
-} from "../../../../packages/server/src/__tests__/test-plugins.ts";
-import { getIsolateCache } from "../../../../packages/server/src/isolate-cache.ts";
-import { handleHealthRequest } from "../../../../packages/server/src/routes/health.ts";
+} from "../../../../apps/web/src/__tests__/server/test-plugins.ts";
 import { generateApiDispatchSource } from "../../../../scripts/lib/aot-dispatch-codegen.ts";
 import dbMigratorServerPlugin from "../server.ts";
 import { DB_MIGRATOR_JOB_KEY, type DbMigratorStatusResponse } from "../types.ts";
@@ -43,7 +42,7 @@ async function drainMigratorQueue(
   queue: ReturnType<typeof createMockTaskQueue>,
   env: RinEnv,
 ): Promise<void> {
-  const { handleQueue } = await import("../../../../packages/server/src/runtime.ts");
+  const { handleQueue } = await import("@openrin/server/runtime");
   while (queue.messages.length > 0) {
     const batch = queue.messages.splice(0, queue.messages.length);
     await handleQueue(
@@ -64,12 +63,7 @@ function createMigratedSqlite(): Database {
     "0002_entry_translation_order.sql",
     "0005_media_variants.sql",
   ]) {
-    sqlite.exec(
-      readFileSync(
-        resolve(import.meta.dir, `../../../../node_modules/@openrin/db/migrations/${file}`),
-        "utf8",
-      ),
-    );
+    sqlite.exec(readFileSync(resolve(import.meta.dir, `../../../../migrations/${file}`), "utf8"));
   }
   return sqlite;
 }
@@ -245,7 +239,7 @@ describe("db-migrator plugin", () => {
       const msg = queue.messages[0]!;
       seenTasks.push((msg.body as { type: string }).type);
       const batch = queue.messages.splice(0, 1);
-      const { handleQueue } = await import("../../../../packages/server/src/runtime.ts");
+      const { handleQueue } = await import("@openrin/server/runtime");
       await handleQueue(
         { messages: batch } as unknown as MessageBatch<unknown>,
         env,
@@ -345,7 +339,7 @@ describe("db-migrator plugin", () => {
       queuePluginIds: ["db-migrator"],
       alwaysActivePluginIds: [],
     };
-    const { handleQueue } = await import("../../../../packages/server/src/runtime.ts");
+    const { handleQueue } = await import("@openrin/server/runtime");
     while (queue.messages.length > 0) {
       const batch = queue.messages.splice(0, queue.messages.length);
       await handleQueue(
@@ -414,7 +408,6 @@ describe("db-migrator plugin", () => {
     expect(statusJson.bindings.map((b) => b.bindingName)).toEqual(["DB_TARGET"]);
 
     // Zero D1 bindings must return clean 503 instead of WeakMap TypeError
-    expect(() => getIsolateCache(undefined)).not.toThrow();
     const emptyEnv = {} as RinEnv;
     const emptyHealth = await handleHealthRequest(emptyEnv);
     expect(emptyHealth.status).toBe(503);

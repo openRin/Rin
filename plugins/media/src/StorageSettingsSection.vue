@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import {
-  AdminSectionCard,
   apiRequest,
   coreApi,
   ensureSettingsSection,
   type SettingsFormState,
   toastApiError,
   useAdminI18n,
-} from "@openrin/admin-sdk";
+} from "@openrin/admin-runtime";
+import { AdminSectionCard } from "@openrin/admin-ui";
 import {
   RinBadge,
   RinButton,

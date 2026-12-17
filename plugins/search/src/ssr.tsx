@@ -1,11 +1,9 @@
-/** @jsxImportSource @openrin/theme-sdk */
+/** @jsxImportSource @openrin/jsx */
+
+import type { SsrNode } from "@openrin/jsx";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
-import {
-  Container,
-  type RinTheme,
-  type SsrNode,
-  type ThemeSiteViewModel,
-} from "@openrin/theme-sdk";
+import type { RinTheme, ThemeSiteViewModel } from "@openrin/theme-sdk";
+import { Container } from "@openrin/ui/ssr";
 
 export default defineSsrPlugin({
   id: "search",

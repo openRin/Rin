@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useAdminI18n } from "@openrin/admin-sdk";
+import { useAdminI18n } from "@openrin/admin-runtime";
 import { renderMarkdownEdgeSync } from "@openrin/markdown/browser";
 import { RinButton, RinCard, RinColumn, RinDialog, RinRow, RinTextarea } from "@openrin/ui";
 import { computed } from "vue";

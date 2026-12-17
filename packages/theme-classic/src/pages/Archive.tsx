@@ -1,12 +1,6 @@
 import { buildLocalizedPath } from "@openrin/i18n/routing";
-import {
-  type ArchivePageViewModel,
-  Column,
-  RinEmptyState,
-  Row,
-  Text,
-  type ThemePageProps,
-} from "@openrin/theme-sdk";
+import type { ArchivePageViewModel, ThemePageProps } from "@openrin/theme-sdk";
+import { Column, RinEmptyState, Row, Text } from "@openrin/ui/ssr";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
 
 export function Archive({ model, slots, render }: ThemePageProps<ArchivePageViewModel>) {

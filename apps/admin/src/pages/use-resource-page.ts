@@ -1,4 +1,4 @@
-import { coreApi, useAdminI18n } from "@openrin/admin-sdk";
+import { coreApi, useAdminI18n } from "@openrin/admin-runtime";
 import type { ResourceUiManifest } from "@openrin/edge-core/resources";
 import type { PluginConfigField } from "@openrin/plugin-kernel/schema";
 import { confirmDialog, toast } from "@openrin/ui";
