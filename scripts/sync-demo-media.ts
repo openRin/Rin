@@ -158,7 +158,8 @@ async function fetchWithRetry(url: string, init?: RequestInit, retries = 5): Pro
     try {
       const res = await fetch(url, init);
       if (res.status < 500) return res;
-      lastErr = new Error(`HTTP ${res.status} for ${url}`);
+      const body = (await res.text().catch(() => "")).trim().slice(0, 300);
+      lastErr = new Error(`HTTP ${res.status} for ${url}${body ? `: ${body}` : ""}`);
     } catch (err) {
       lastErr = err;
     }
