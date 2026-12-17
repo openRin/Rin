@@ -88,6 +88,7 @@ export interface McpToolResult {
   readonly data: unknown;
   readonly isError?: boolean;
   readonly mutated?: boolean;
+  readonly cacheScope?: string;
 }
 
 export interface McpToolDefinition {

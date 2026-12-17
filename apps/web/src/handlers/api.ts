@@ -3,6 +3,7 @@ import {
   type RinEnv,
   Router,
   resolveMirrorBucket,
+  resolveTaskQueue,
   type ServerEnv,
 } from "@openrin/server";
 import { THEME_METADATA_LIST } from "../../rin.config.ts";
@@ -112,14 +113,36 @@ export async function handleApiRequest(
       invalidateEdgeEpoch(new URL(request.url).origin, nextEpoch),
     ];
     if (resolveMirrorBucket(env)) {
-      const { classifyMirrorMutation, parseCacheScopeHeader, syncMirrorMutation } = await import(
-        "../lib/r2-mirror.ts"
-      );
-      const hint =
-        parseCacheScopeHeader(cacheScopeHeader) ??
-        classifyMirrorMutation(pathname, method, parsedBody);
       const d1Bookmark = res.headers.get("X-D1-Bookmark")?.trim() || undefined;
-      tasks.push(syncMirrorMutation(env, origin, hint, { d1Bookmark }).catch(() => {}));
+      const queue = resolveTaskQueue(env);
+      if (queue) {
+        tasks.push(
+          queue.binding
+            .send({
+              type: "mirror:sync",
+              data: {
+                origin,
+                pathname,
+                method,
+                cacheScopeHeader,
+                parsedBody,
+                d1Bookmark,
+              },
+            })
+            .catch(() => {}),
+        );
+      } else {
+        tasks.push(
+          (async () => {
+            const { classifyMirrorMutation, parseCacheScopeHeader, syncMirrorMutation } =
+              await import("../lib/r2-mirror.ts");
+            const hint =
+              parseCacheScopeHeader(cacheScopeHeader) ??
+              classifyMirrorMutation(pathname, method, parsedBody);
+            await syncMirrorMutation(env, origin, hint, { d1Bookmark });
+          })().catch(() => {}),
+        );
+      }
     }
     const combined = Promise.all(tasks);
     if (waitUntil) {

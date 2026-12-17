@@ -53,7 +53,7 @@ async function handleJsonRpcMessage(
   c: RouterContext<ServerEnv>,
   toolCtx: McpToolContext,
   mcpService?: McpService,
-): Promise<{ response: JsonRpcResponse | null; mutated: boolean }> {
+): Promise<{ response: JsonRpcResponse | null; mutated: boolean; cacheScope?: string }> {
   const hasId = msg.id !== undefined;
   const rpcId = hasId ? (msg.id as string | number | null) : null;
 
@@ -163,6 +163,7 @@ async function handleJsonRpcMessage(
           },
         },
         mutated: Boolean(outcome.mutated && !outcome.isError),
+        ...(outcome.cacheScope ? { cacheScope: outcome.cacheScope } : {}),
       };
     }
 
@@ -219,14 +220,26 @@ export function createMcpRoutes(dispatch: McpAppDispatch, mcpService?: McpServic
       }
       const responses: JsonRpcResponse[] = [];
       let mutated = false;
+      const scopes = new Set<string>();
       for (const item of payload) {
         const msg =
           item && typeof item === "object" ? (item as JsonRpcRequest) : ({} as JsonRpcRequest);
         const res = await handleJsonRpcMessage(msg, c, toolCtx, mcpService);
-        if (res.mutated) mutated = true;
+        if (res.mutated) {
+          mutated = true;
+          if (res.cacheScope) scopes.add(res.cacheScope);
+        }
         if (res.response) responses.push(res.response);
       }
-      if (mutated) c.header("X-Rin-Mutated", "1");
+      if (mutated) {
+        c.header("X-Rin-Mutated", "1");
+        const nonNone = [...scopes].filter((s) => s !== "none");
+        if (scopes.size > 0 && nonNone.length === 0) {
+          c.header("X-Rin-Cache-Scope", "none");
+        } else if (nonNone.length === 1 && nonNone.length === scopes.size) {
+          c.header("X-Rin-Cache-Scope", nonNone[0]!);
+        }
+      }
       if (responses.length === 0) return c.body(null, 202);
       return c.json(responses);
     }
@@ -236,7 +249,10 @@ export function createMcpRoutes(dispatch: McpAppDispatch, mcpService?: McpServic
     }
 
     const res = await handleJsonRpcMessage(payload as JsonRpcRequest, c, toolCtx, mcpService);
-    if (res.mutated) c.header("X-Rin-Mutated", "1");
+    if (res.mutated) {
+      c.header("X-Rin-Mutated", "1");
+      if (res.cacheScope) c.header("X-Rin-Cache-Scope", res.cacheScope);
+    }
     if (!res.response) return c.body(null, 202);
     return c.json(res.response);
   });
