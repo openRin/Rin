@@ -96,7 +96,6 @@ async function renderAndStorePublic(
   request: Request,
   env: RinEnv,
   ctx: ExecutionContext | undefined,
-  waitUntilFn: ((p: Promise<unknown>) => void) | undefined,
   renderFn: (req: Request, env: RinEnv, ctx?: ExecutionContext) => Promise<Response>,
   allowContentType: (contentType: string) => boolean,
 ): Promise<Response> {
@@ -109,7 +108,7 @@ async function renderAndStorePublic(
     allowContentType(contentType) &&
     !cacheControl.includes("no-store")
   ) {
-    return storeEdgePage(request.url, res, waitUntilFn, request);
+    return storeEdgePage(request.url, res, request);
   }
   return res;
 }
@@ -159,7 +158,7 @@ async function handleStaticAsset({ request, pathname, env }: WorkerContext): Pro
 }
 
 async function handleCachedPublic(
-  { request, env, ctx, waitUntil }: WorkerContext,
+  { request, env, ctx }: WorkerContext,
   renderFn: (req: Request, env: RinEnv, ctx?: ExecutionContext) => Promise<Response>,
   allowContentType: (contentType: string) => boolean,
 ): Promise<Response> {
@@ -177,30 +176,14 @@ async function handleCachedPublic(
     const hit = await matchEdgePage(effectiveRequest.url);
     if (hit?.fresh) {
       res = buildServedCacheResponse(hit.response, hit.cacheStatus, effectiveRequest);
-    } else if (hit) {
-      waitUntil?.(
-        renderAndStorePublic(effectiveRequest, env, ctx, waitUntil, renderFn, allowContentType),
-      );
-      res = buildServedCacheResponse(hit.response, hit.cacheStatus, effectiveRequest);
     } else {
-      res = await renderAndStorePublic(
-        effectiveRequest,
-        env,
-        ctx,
-        waitUntil,
-        renderFn,
-        allowContentType,
-      );
+      if (hit) {
+        void hit.response.body?.cancel().catch(() => {});
+      }
+      res = await renderAndStorePublic(effectiveRequest, env, ctx, renderFn, allowContentType);
     }
   } else {
-    res = await renderAndStorePublic(
-      effectiveRequest,
-      env,
-      ctx,
-      waitUntil,
-      renderFn,
-      allowContentType,
-    );
+    res = await renderAndStorePublic(effectiveRequest, env, ctx, renderFn, allowContentType);
   }
 
   if (isHead) {
@@ -325,10 +308,6 @@ const ROUTES: readonly WorkerRoute[] = [
 export default {
   async fetch(request: Request, env: RinEnv, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
-    const waitUntil =
-      ctx && typeof ctx.waitUntil === "function"
-        ? (p: Promise<unknown>) => ctx.waitUntil(p)
-        : undefined;
 
     return dispatchWorkerRoutes(ROUTES, {
       request,
@@ -336,7 +315,6 @@ export default {
       pathname: url.pathname,
       env,
       ctx,
-      waitUntil,
     });
   },
 

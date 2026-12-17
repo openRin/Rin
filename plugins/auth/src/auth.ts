@@ -12,13 +12,14 @@ import {
   prepareCacheEpochBumpStatement,
   SETTING_KEYS,
 } from "@openrin/core";
-import { findOne, insertRow, prepUpdate, type TableRow, updateRow } from "@openrin/db";
+import { findOne, prepInsert, prepUpdate, type TableRow, updateRow } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
 import { invalidateAuthCache, requireAuth, SESSION_COOKIE_NAME } from "@openrin/server/auth";
 import {
   generateOpaqueToken,
   getOrCreateSigningSecret,
   hashPassword,
+  needsPasswordRehash,
   sha256Hex,
   signAccessToken,
   verifyPassword,
@@ -84,7 +85,7 @@ export function createAuthRoutes() {
       }
 
       const timing = c.get("timing");
-      const valid = await timing.time("pbkdf2", () =>
+      const valid = await timing.time("kdf_verify", () =>
         verifyPassword(input.password, userRow.password_hash!),
       );
       if (!valid) {
@@ -94,23 +95,38 @@ export function createAuthRoutes() {
       const sessionToken = generateOpaqueToken(32);
       const refreshToken = generateOpaqueToken(32);
       const sessionId = crypto.randomUUID();
+      const nowIso = new Date().toISOString();
       const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000).toISOString();
-      const [tokenHash, refreshTokenHash] = await Promise.all([
+      const shouldUpgradeHash = needsPasswordRehash(userRow.password_hash!);
+      const [tokenHash, refreshTokenHash, upgradedHash] = await Promise.all([
         sha256Hex(sessionToken),
         sha256Hex(refreshToken),
+        shouldUpgradeHash ? hashPassword(input.password) : Promise.resolve(null),
       ]);
 
-      await insertRow(db, "sessions", {
-        id: sessionId,
-        user_id: userRow.id,
-        token_hash: tokenHash,
-        refresh_token_hash: refreshTokenHash,
-        mode: input.mode,
-        user_agent: c.req.header("User-Agent") ?? "",
-        ip_address: c.req.header("CF-Connecting-IP") ?? "",
-        expires_at: expiresAt,
-        created_at: new Date().toISOString(),
-      });
+      await db.batch([
+        prepInsert(db, "sessions", {
+          id: sessionId,
+          user_id: userRow.id,
+          token_hash: tokenHash,
+          refresh_token_hash: refreshTokenHash,
+          mode: input.mode,
+          user_agent: c.req.header("User-Agent") ?? "",
+          ip_address: c.req.header("CF-Connecting-IP") ?? "",
+          expires_at: expiresAt,
+          created_at: nowIso,
+        }),
+        ...(upgradedHash
+          ? [
+              prepUpdate(
+                db,
+                "users",
+                { password_hash: upgradedHash, updated_at: nowIso },
+                { id: userRow.id },
+              ),
+            ]
+          : []),
+      ]);
 
       const responseBody: AuthTokenResponse = {
         user: toUserDto(userRow),

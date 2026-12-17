@@ -78,12 +78,18 @@ export const mediaServerPlugin = defineServerPlugin({
         queue.register("media:backfill-refs", async (data, qCtx) => {
           const offset = Number(data.offset);
           const batchSize = Number(data.batchSize);
+          const rawStage = typeof data.stage === "string" ? data.stage : "light";
+          const stage =
+            rawStage === "moments" || rawStage === "comments" || rawStage === "entries"
+              ? rawStage
+              : "light";
           const { runMediaRefsBackfillChunk } = await import("@openrin/server/media-usage");
           await runMediaRefsBackfillChunk(
             qCtx.db as unknown as D1Database,
             qCtx.env as unknown as RinEnv,
             Number.isFinite(offset) ? offset : 0,
             Number.isFinite(batchSize) && batchSize > 0 ? batchSize : 10,
+            stage,
           );
         }),
       );

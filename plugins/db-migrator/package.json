@@ -1,0 +1,25 @@
+{
+  "name": "@openrin/plugin-db-migrator",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --runExternalCode --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@openrin/admin-sdk": "workspace:*",
+    "@openrin/contracts": "workspace:*",
+    "@openrin/plugin-kernel": "workspace:*",
+    "@openrin/server": "workspace:*",
+    "@openrin/ui": "workspace:*",
+    "lucide-vue-next": "^1.0.0",
+    "vue": "^3.5.30"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "latest",
+    "@types/bun": "latest",
+    "@vue/content-mapper": "4.0.0-alpha.12",
+    "typescript": "7.1.1-rc"
+  }
+}

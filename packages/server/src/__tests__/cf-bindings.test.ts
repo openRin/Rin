@@ -22,9 +22,9 @@ import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
 import { checkRateLimit, resetFallbackRateLimiter } from "../middleware/rate-limit.ts";
 import { createPublicMetaApp } from "../routes/meta.ts";
 import { handleQueue } from "../runtime.ts";
-import { enqueueOrRunTask } from "../task-queue.ts";
+import { enqueueTask } from "../task-queue.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
-import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
+import { createMockTaskQueue, drainMockTaskQueue, TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
 async function createTestApp(extraEnv: Partial<RinEnv> = {}) {
   invalidateCorsOriginsCache();
@@ -410,9 +410,11 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
     expect(await gifPassRes.text()).toBe("GIF89a-raw-animated-gif-bytes-with-extra-payload");
 
     const gifOutputCalls: Array<{ format: string; quality?: number; anim?: boolean }> = [];
+    const gifQueue = createMockTaskQueue();
     const gifBound = await createTestApp({
       MEDIA_BUCKET: fakeR2 as unknown as R2Bucket,
       IMAGES: createFakeImages({ outputCalls: gifOutputCalls }) as unknown as ImagesBinding,
+      TASK_QUEUE: gifQueue.binding,
     });
 
     const gifWebpRes = await gifBound.metaApp.fetch(
@@ -462,6 +464,7 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
     const batchJson = (await batchRes.json()) as { ok: boolean; totalAssets: number };
     expect(batchJson.ok).toBe(true);
     expect(batchJson.totalAssets).toBe(1);
+    await drainMockTaskQueue(gifQueue, gifBound.env);
     expect(gifOutputCalls.some((c) => c.format === "image/webp" && c.anim === true)).toBe(true);
 
     // Unbound IMAGES -> browser mode excludes GIF from pendingAssetIds
@@ -632,51 +635,20 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
     expect(afterErr.backend).toBe("memory-fallback");
   });
 
-  test("Queue auto-detects arbitrary binding names and falls back to async runner on error or unbound", async () => {
+  test("Queue auto-detects arbitrary binding names and throws 503 when unbound", async () => {
     const sent: unknown[] = [];
     const envWithQueue = {
       DB: {} as D1Database,
       MY_JOBS: createFakeQueue(sent),
     } as unknown as RinEnv;
 
-    let fallbackRan = 0;
-    await enqueueOrRunTask(
-      envWithQueue,
-      undefined,
-      { type: "webhook", data: { event: "test" } },
-      async () => {
-        fallbackRan += 1;
-      },
-    );
+    await enqueueTask(envWithQueue, { type: "webhook", data: { event: "test" } });
     expect(sent.length).toBe(1);
-    expect(fallbackRan).toBe(0);
 
-    // Failing queue falls back to waitUntil/direct runner
-    const failingQueueEnv = {
-      DB: {} as D1Database,
-      TASK_QUEUE: {
-        send: async () => {
-          throw new Error("queue quota exceeded");
-        },
-      },
-    } as unknown as RinEnv;
-
-    let waitUntilPromise: Promise<unknown> | null = null;
-    await enqueueOrRunTask(
-      failingQueueEnv,
-      {
-        waitUntil: (p) => {
-          waitUntilPromise = p;
-        },
-      },
-      { type: "webhook", data: { event: "test" } },
-      async () => {
-        fallbackRan += 1;
-      },
-    );
-    expect(waitUntilPromise).not.toBeNull();
-    await waitUntilPromise!;
-    expect(fallbackRan).toBe(1);
+    const unboundEnv = { DB: {} as D1Database } as unknown as RinEnv;
+    await expect(
+      enqueueTask(unboundEnv, { type: "webhook", data: { event: "test" } }),
+    ).rejects.toThrow();
   });
 
   test("Workers AI auto-detects for summary, translation, queue consumer, and falls back with external API", async () => {
@@ -1005,58 +977,45 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
     expect(statusBody.job?.completed).toBe(1);
     expect(statusBody.job?.failed).toBe(0);
 
-    // 2. Unbound Queue -> async fallback
+    // 2. Unbound Queue returns 503 queue.notConfigured, and re-running on Queue skips already-translated entries
     const {
-      app: asyncApp,
-      env: asyncEnv,
-      sqlite: asyncSqlite,
+      app: unboundApp,
+      env: unboundEnv,
+      sqlite: unboundSqlite,
     } = await createTestApp({
       AI: createFakeAi(fakeAiJson) as unknown as Ai,
     } as Partial<RinEnv>);
-    const asyncCookie = await loginAsAdmin(asyncApp, asyncEnv);
+    const unboundCookie = await loginAsAdmin(unboundApp, unboundEnv);
+    const nowIso = new Date().toISOString();
+    unboundSqlite
+      .prepare(
+        "INSERT INTO entries (id, slug, type, status, author_id, created_at, updated_at) VALUES (99, 'unbound-test', 'post', 'published', 1, ?, ?)",
+      )
+      .run(nowIso, nowIso);
+    unboundSqlite
+      .prepare(
+        "INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, rendered_html, toc_json, features_json, plain_text, updated_at) VALUES (99, 'zh-CN', '第二篇', '', '正文', '<p>正文</p>', '[]', '{}', '正文', ?)",
+      )
+      .run(nowIso);
 
-    const create2Res = await asyncApp.fetch(
-      new Request("http://localhost/v1/admin/entries", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Cookie: asyncCookie },
-        body: JSON.stringify({
-          type: "post",
-          status: "published",
-          translations: [
-            { locale: "zh-CN", title: "第二篇", summary: "", contentMd: "第二篇正文" },
-          ],
-        }),
-      }),
-      asyncEnv,
-    );
-    const created2 = (await create2Res.json()) as { id: number };
-
-    const asyncBatchRes = await asyncApp.fetch(
+    const unboundBatchRes = await unboundApp.fetch(
       new Request("http://localhost/v1/admin/entries/translate-batch", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Cookie: asyncCookie },
+        headers: { "Content-Type": "application/json", Cookie: unboundCookie },
         body: JSON.stringify({ targetLocales: ["en"] }),
       }),
-      asyncEnv,
+      unboundEnv,
     );
-    expect(asyncBatchRes.status).toBe(202);
-    const asyncBatchBody = (await asyncBatchRes.json()) as { mode: string; queuedTasks: number };
-    expect(asyncBatchBody.mode).toBe("async");
-    expect(asyncBatchBody.queuedTasks).toBe(1);
+    expect(unboundBatchRes.status).toBe(503);
 
-    const enRow2 = asyncSqlite
-      .prepare("SELECT title FROM entry_translations WHERE entry_id = ? AND locale = 'en'")
-      .get(created2.id) as { title: string } | null;
-    expect(enRow2?.title).toBe("Translated Title");
-
-    // Re-running without overwrite skips already-translated entries
-    const noopRes = await asyncApp.fetch(
+    // Re-running without overwrite on Queue-bound env skips already-translated entries
+    const noopRes = await queueApp.fetch(
       new Request("http://localhost/v1/admin/entries/translate-batch", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Cookie: asyncCookie },
+        headers: { "Content-Type": "application/json", Cookie: queueCookie },
         body: JSON.stringify({ targetLocales: ["en"] }),
       }),
-      asyncEnv,
+      queueEnv,
     );
     expect(noopRes.status).toBe(200);
     const noopBody = (await noopRes.json()) as { queuedTasks: number };
@@ -1076,13 +1035,13 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
     expect(failRes.status).toBe(400);
 
     // 4. Browser-chunked mode (clientDriven: true without Queue) + /step + stale recovery + /cancel
-    const clientBatchRes = await asyncApp.fetch(
+    const clientBatchRes = await unboundApp.fetch(
       new Request("http://localhost/v1/admin/entries/translate-batch", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Cookie: asyncCookie },
+        headers: { "Content-Type": "application/json", Cookie: unboundCookie },
         body: JSON.stringify({ targetLocales: ["en"], overwrite: true, clientDriven: true }),
       }),
-      asyncEnv,
+      unboundEnv,
     );
     expect(clientBatchRes.status).toBe(200);
     const clientBatchBody = (await clientBatchRes.json()) as {
@@ -1100,16 +1059,16 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
     expect(clientBatchBody.queuedTasks).toBe(1);
     expect(clientBatchBody.pendingTasks).toHaveLength(1);
 
-    const stepRes = await asyncApp.fetch(
+    const stepRes = await unboundApp.fetch(
       new Request("http://localhost/v1/admin/entries/translate-batch/step", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Cookie: asyncCookie },
+        headers: { "Content-Type": "application/json", Cookie: unboundCookie },
         body: JSON.stringify({
           jobId: clientBatchBody.jobId,
           ...clientBatchBody.pendingTasks[0]!,
         }),
       }),
-      asyncEnv,
+      unboundEnv,
     );
     expect(stepRes.status).toBe(200);
     const stepBody = (await stepRes.json()) as {
@@ -1122,7 +1081,7 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
 
     // Stale async job (>90s without update) auto-marks as failed on status read
     const staleIso = new Date(Date.now() - 120_000).toISOString();
-    asyncSqlite
+    unboundSqlite
       .prepare(
         "INSERT OR REPLACE INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?)",
       )
@@ -1142,11 +1101,11 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
         }),
         staleIso,
       );
-    const staleStatusRes = await asyncApp.fetch(
+    const staleStatusRes = await unboundApp.fetch(
       new Request("http://localhost/v1/admin/entries/translate-batch/status", {
-        headers: { Cookie: asyncCookie },
+        headers: { Cookie: unboundCookie },
       }),
-      asyncEnv,
+      unboundEnv,
     );
     expect(staleStatusRes.status).toBe(200);
     const staleStatusBody = (await staleStatusRes.json()) as {
@@ -1158,7 +1117,7 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
 
     // Active running job can be cancelled explicitly via /cancel
     const freshIso = new Date().toISOString();
-    asyncSqlite
+    unboundSqlite
       .prepare(
         "INSERT OR REPLACE INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?)",
       )
@@ -1178,13 +1137,13 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
         }),
         freshIso,
       );
-    const cancelRes = await asyncApp.fetch(
+    const cancelRes = await unboundApp.fetch(
       new Request("http://localhost/v1/admin/entries/translate-batch/cancel", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Cookie: asyncCookie },
+        headers: { "Content-Type": "application/json", Cookie: unboundCookie },
         body: JSON.stringify({ jobId: "active-job-1" }),
       }),
-      asyncEnv,
+      unboundEnv,
     );
     expect(cancelRes.status).toBe(200);
     const cancelBody = (await cancelRes.json()) as {

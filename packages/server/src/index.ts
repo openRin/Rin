@@ -24,7 +24,7 @@ export interface CreateApiAppOptions {
   onMirrorSync?: (
     origin: string,
     env: RinEnv,
-    options?: { background?: boolean; waitUntil?: (promise: Promise<unknown>) => void },
+    options?: { background?: boolean },
   ) => Promise<Record<string, unknown>>;
 }
 
@@ -123,6 +123,8 @@ export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEn
 
 export {
   detectCloudflareBindings,
+  type ResolvedD1Binding,
+  resolveAllD1Bindings,
   resolveAnalyticsEngine,
   resolveImagesBinding,
   resolveMirrorBucket,

@@ -1,13 +1,4 @@
-import {
-  strFromU8,
-  strToU8,
-  unzipSync,
-  Zip,
-  ZipDeflate,
-  ZipPassThrough,
-  type Zippable,
-  zipSync,
-} from "fflate";
+import { Buffer } from "node:buffer";
 import {
   allocateUniqueFolderName,
   parseFrontmatter,
@@ -15,6 +6,7 @@ import {
   serializeFrontmatter,
 } from "./archive-yaml.ts";
 import { AppError } from "./errors.ts";
+import { buildNativeZip, createNativeZipStream, unzipNative } from "./zip-native.ts";
 
 export interface RinArchiveManifest {
   version: "rin-export-v1" | "rin-export-v2";
@@ -139,15 +131,11 @@ function decodeBase64Bytes(rawBase64: string): Uint8Array | null {
     if (!clean || clean.length * 0.75 > MAX_INLINE_IMAGE_BYTES + 4) {
       return null;
     }
-    const binary = atob(clean);
-    if (binary.length === 0 || binary.length > MAX_INLINE_IMAGE_BYTES) {
+    const buf = Buffer.from(clean, "base64");
+    if (buf.byteLength === 0 || buf.byteLength > MAX_INLINE_IMAGE_BYTES) {
       return null;
     }
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return bytes;
+    return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
   } catch {
     return null;
   }
@@ -264,29 +252,33 @@ export function buildMomentMarkdownFile(
   );
 }
 
-export function buildRinArchiveZip(data: RinArchiveData): Uint8Array {
+export async function buildRinArchiveZip(data: RinArchiveData): Promise<Uint8Array> {
   const mimeByPath = new Map(data.images.map((img) => [img.path, img.mimeType]));
+  const items: Array<{ name: string; bytes: Uint8Array; compress: boolean }> = [];
+  const pushJson = (name: string, value: unknown) => {
+    items.push({ name, bytes: Buffer.from(JSON.stringify(value), "utf8"), compress: true });
+  };
+
   if (data.manifest.version === "rin-export-v1") {
-    const files: Zippable = {
-      "manifest.json": [strToU8(JSON.stringify(data.manifest)), { level: 1 }],
-      "feeds.json": [strToU8(JSON.stringify(data.feeds)), { level: 1 }],
-      "moments.json": [strToU8(JSON.stringify(data.moments)), { level: 1 }],
-      "comments.json": [strToU8(JSON.stringify(data.comments)), { level: 1 }],
-      "friends.json": [strToU8(JSON.stringify(data.friends)), { level: 1 }],
-      "images.json": [strToU8(JSON.stringify(data.images)), { level: 1 }],
-    };
+    pushJson("manifest.json", data.manifest);
+    pushJson("feeds.json", data.feeds);
+    pushJson("moments.json", data.moments);
+    pushJson("comments.json", data.comments);
+    pushJson("friends.json", data.friends);
+    pushJson("images.json", data.images);
     for (const [path, bytes] of data.imageFiles) {
-      const level = isSvgPathOrMime(path, mimeByPath.get(path)) ? 1 : 0;
-      files[path] = [bytes, { level }];
+      items.push({
+        name: path,
+        bytes,
+        compress: isSvgPathOrMime(path, mimeByPath.get(path)),
+      });
     }
-    return zipSync(files);
+    return buildNativeZip(items);
   }
 
-  const files: Zippable = {
-    "manifest.json": [strToU8(JSON.stringify(data.manifest)), { level: 1 }],
-    "comments.json": [strToU8(JSON.stringify(data.comments)), { level: 1 }],
-    "friends.json": [strToU8(JSON.stringify(data.friends)), { level: 1 }],
-  };
+  pushJson("manifest.json", data.manifest);
+  pushJson("comments.json", data.comments);
+  pushJson("friends.json", data.friends);
 
   const usedPostDirs = new Set<string>();
   const usedPageDirs = new Set<string>();
@@ -333,15 +325,16 @@ export function buildRinArchiveZip(data: RinArchiveData): Uint8Array {
         },
         tr.contentMd,
       );
-      files[filename] = [strToU8(md), { level: 1 }];
+      items.push({ name: filename, bytes: Buffer.from(md, "utf8"), compress: true });
     });
   }
 
   data.moments.forEach((m, idx) => {
     const folder = m.baseDir?.split("/")[1] || String(m.id ?? idx + 1).padStart(4, "0");
     const dir = `moments/${folder}`;
-    files[`${dir}/index.md`] = [
-      strToU8(
+    items.push({
+      name: `${dir}/index.md`,
+      bytes: Buffer.from(
         buildMomentMarkdownFile(
           {
             id: m.id,
@@ -351,29 +344,37 @@ export function buildRinArchiveZip(data: RinArchiveData): Uint8Array {
           },
           m.content,
         ),
+        "utf8",
       ),
-      { level: 1 },
-    ];
+      compress: true,
+    });
     if (m.translations) {
       for (const [loc, tr] of Object.entries(m.translations)) {
-        files[`${dir}/index.${loc}.md`] = [
-          strToU8(buildMomentMarkdownFile({ id: m.id, locale: loc }, tr.contentMd)),
-          { level: 1 },
-        ];
+        items.push({
+          name: `${dir}/index.${loc}.md`,
+          bytes: Buffer.from(
+            buildMomentMarkdownFile({ id: m.id, locale: loc }, tr.contentMd),
+            "utf8",
+          ),
+          compress: true,
+        });
       }
     }
   });
 
   for (const [path, bytes] of data.imageFiles) {
-    const level = isSvgPathOrMime(path, mimeByPath.get(path)) ? 1 : 0;
-    files[path] = [bytes, { level }];
+    items.push({
+      name: path,
+      bytes,
+      compress: isSvgPathOrMime(path, mimeByPath.get(path)),
+    });
   }
-  return zipSync(files);
+  return buildNativeZip(items);
 }
 
 export interface RinArchiveStreamWriter {
-  writeDeflate(filename: string, bytes: Uint8Array): void;
-  writeImage(filename: string, mimeType: string, bytes: Uint8Array): void;
+  writeDeflate(filename: string, bytes: Uint8Array): Promise<void>;
+  writeImage(filename: string, mimeType: string, bytes: Uint8Array): Promise<void>;
   close(): void;
   abort(err: unknown): void;
 }
@@ -381,50 +382,26 @@ export interface RinArchiveStreamWriter {
 export function createRinArchiveZipStream(
   producer: (writer: RinArchiveStreamWriter) => Promise<void>,
 ): ReadableStream<Uint8Array> {
-  return new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const zip = new Zip((err, chunk, final) => {
-        if (err) {
-          controller.error(err);
+  return createNativeZipStream(async (nativeWriter) => {
+    const writer: RinArchiveStreamWriter = {
+      writeDeflate(filename, bytes) {
+        return nativeWriter.writeDeflate(filename, bytes);
+      },
+      async writeImage(filename, mimeType, bytes) {
+        if (isSvgPathOrMime(filename, mimeType)) {
+          await nativeWriter.writeDeflate(filename, bytes);
           return;
         }
-        if (chunk && chunk.byteLength > 0) {
-          controller.enqueue(chunk);
-        }
-        if (final) {
-          controller.close();
-        }
-      });
-
-      const writer: RinArchiveStreamWriter = {
-        writeDeflate(filename, bytes) {
-          const entry = new ZipDeflate(filename, { level: 1 });
-          zip.add(entry);
-          entry.push(bytes, true);
-        },
-        writeImage(filename, mimeType, bytes) {
-          if (isSvgPathOrMime(filename, mimeType)) {
-            writer.writeDeflate(filename, bytes);
-            return;
-          }
-          const entry = new ZipPassThrough(filename);
-          zip.add(entry);
-          entry.push(bytes, true);
-        },
-        close() {
-          zip.end();
-        },
-        abort(err) {
-          controller.error(err);
-        },
-      };
-
-      try {
-        await producer(writer);
-      } catch (err) {
-        writer.abort(err);
-      }
-    },
+        nativeWriter.writeStore(filename, bytes);
+      },
+      close() {
+        nativeWriter.close();
+      },
+      abort(err) {
+        nativeWriter.abort(err);
+      },
+    };
+    await producer(writer);
   });
 }
 
@@ -432,7 +409,7 @@ function parseJsonEntry<T>(entries: Record<string, Uint8Array>, name: string, fa
   const raw = entries[name];
   if (!raw) return fallback;
   try {
-    return JSON.parse(strFromU8(raw)) as T;
+    return JSON.parse(Buffer.from(raw).toString("utf8")) as T;
   } catch {
     throw new AppError("VALIDATION_ERROR", 400, "importer.invalidArchive");
   }
@@ -487,11 +464,11 @@ function parseV2MarkdownArchive(
     const filename = parts.slice(2).join("/");
     if (root === "posts" || root === "pages") {
       const list = postGroups.get(dir) ?? [];
-      list.push({ filename, raw: strFromU8(rawBytes) });
+      list.push({ filename, raw: Buffer.from(rawBytes).toString("utf8") });
       postGroups.set(dir, list);
     } else if (root === "moments") {
       const list = momentGroups.get(dir) ?? [];
-      list.push({ filename, raw: strFromU8(rawBytes) });
+      list.push({ filename, raw: Buffer.from(rawBytes).toString("utf8") });
       momentGroups.set(dir, list);
     }
   }
@@ -652,10 +629,10 @@ function parseV2MarkdownArchive(
   return { manifest, feeds, moments, comments, friends, images, imageFiles };
 }
 
-export function parseRinArchiveZip(bytes: Uint8Array): RinArchiveData {
+export async function parseRinArchiveZip(bytes: Uint8Array): Promise<RinArchiveData> {
   let entries: Record<string, Uint8Array>;
   try {
-    entries = unzipSync(bytes);
+    entries = await unzipNative(bytes);
   } catch {
     throw new AppError("VALIDATION_ERROR", 400, "importer.invalidArchive");
   }

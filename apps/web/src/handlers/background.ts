@@ -17,6 +17,10 @@ interface MirrorSyncTaskData {
   cacheScopeHeader?: string | null;
   parsedBody?: Record<string, unknown> | null;
   d1Bookmark?: string;
+  trackProgress?: boolean;
+  startedAt?: string;
+  jobId?: string;
+  offset?: number;
 }
 
 export async function handleQueue(
@@ -24,13 +28,16 @@ export async function handleQueue(
   env: RinEnv,
   ctx: ExecutionContext,
 ): Promise<void> {
-  const mirrorMessages: Array<Message<unknown>> = [];
+  const mirrorSyncMessages: Array<Message<unknown>> = [];
+  const mirrorBatchMessages: Array<Message<unknown>> = [];
   const otherMessages: Array<Message<unknown>> = [];
 
   for (const msg of batch.messages) {
     const body = msg.body as { type?: string } | null;
     if (body?.type === "mirror:sync") {
-      mirrorMessages.push(msg);
+      mirrorSyncMessages.push(msg);
+    } else if (body?.type === "mirror:render-batch" || body?.type === "mirror:finalize") {
+      mirrorBatchMessages.push(msg);
     } else {
       otherMessages.push(msg);
     }
@@ -75,13 +82,6 @@ export async function handleQueue(
                   })
                   .catch(() => {});
               }
-            } else {
-              const { syncMirrorMutation } = await import("../lib/r2-mirror.ts");
-              for (const entryId of compiledEntryIds) {
-                await syncMirrorMutation(env, env.SITE_ORIGIN, { scope: "entry", entryId }).catch(
-                  () => {},
-                );
-              }
             }
           }
         }
@@ -89,8 +89,42 @@ export async function handleQueue(
     }
   }
 
-  if (mirrorMessages.length > 0) {
-    const { classifyMirrorMutation, parseCacheScopeHeader, syncMirrorFull, syncMirrorMutation } =
+  if (mirrorBatchMessages.length > 0) {
+    const { processMirrorFinalize, processMirrorRenderBatch } = await import("../lib/r2-mirror.ts");
+    for (const msg of mirrorBatchMessages) {
+      const body = msg.body as { type?: string; data?: MirrorSyncTaskData } | null;
+      const data = body?.data ?? {};
+      const origin = data.origin?.trim() || env.SITE_ORIGIN?.trim() || "";
+      if (!origin || !data.jobId) {
+        msg.ack();
+        continue;
+      }
+      try {
+        if (body?.type === "mirror:render-batch") {
+          await processMirrorRenderBatch(env, {
+            jobId: data.jobId,
+            origin,
+            offset: Number(data.offset ?? 0),
+            d1Bookmark: data.d1Bookmark,
+            trackProgress: data.trackProgress,
+          });
+        } else if (body?.type === "mirror:finalize") {
+          await processMirrorFinalize(env, {
+            jobId: data.jobId,
+            origin,
+            trackProgress: data.trackProgress,
+          });
+        }
+        msg.ack();
+      } catch (err) {
+        console.error(`[queue] ${body?.type} failed:`, err);
+        msg.retry();
+      }
+    }
+  }
+
+  if (mirrorSyncMessages.length > 0) {
+    const { classifyMirrorMutation, dispatchMirrorSyncChunked, parseCacheScopeHeader } =
       await import("../lib/r2-mirror.ts");
     const deduped = new Map<
       string,
@@ -98,6 +132,8 @@ export async function handleQueue(
         origin: string;
         hint: MirrorMutationHint;
         d1Bookmark?: string;
+        trackProgress?: boolean;
+        startedAt?: string;
         msgs: Array<Message<unknown>>;
       }
     >();
@@ -105,8 +141,10 @@ export async function handleQueue(
     let hasFull = false;
     let fullOrigin = env.SITE_ORIGIN?.trim() || "";
     let fullBookmark: string | undefined;
+    let fullTrackProgress = false;
+    let fullStartedAt: string | undefined;
 
-    for (const msg of mirrorMessages) {
+    for (const msg of mirrorSyncMessages) {
       const body = msg.body as { data?: MirrorSyncTaskData } | null;
       const data = body?.data ?? {};
       const origin = data.origin?.trim() || env.SITE_ORIGIN?.trim() || "";
@@ -129,31 +167,55 @@ export async function handleQueue(
         hasFull = true;
         fullOrigin = origin;
         if (data.d1Bookmark) fullBookmark = data.d1Bookmark;
+        if (data.trackProgress) fullTrackProgress = true;
+        if (data.startedAt) fullStartedAt = data.startedAt;
       }
       const key = `${origin}|${hint.scope}|${hint.entryId ?? ""}`;
       const existing = deduped.get(key);
       if (existing) {
         if (data.d1Bookmark) existing.d1Bookmark = data.d1Bookmark;
+        if (data.trackProgress) existing.trackProgress = true;
+        if (data.startedAt) existing.startedAt = data.startedAt;
         existing.msgs.push(msg);
       } else {
-        deduped.set(key, { origin, hint, d1Bookmark: data.d1Bookmark, msgs: [msg] });
+        deduped.set(key, {
+          origin,
+          hint,
+          d1Bookmark: data.d1Bookmark,
+          trackProgress: data.trackProgress,
+          startedAt: data.startedAt,
+          msgs: [msg],
+        });
       }
     }
 
     if (hasFull && fullOrigin) {
       try {
-        await syncMirrorFull(env, fullOrigin, { d1Bookmark: fullBookmark });
-        for (const msg of mirrorMessages) msg.ack();
+        await dispatchMirrorSyncChunked(
+          env,
+          fullOrigin,
+          { scope: "full" },
+          {
+            d1Bookmark: fullBookmark,
+            trackProgress: fullTrackProgress,
+            startedAt: fullStartedAt,
+          },
+        );
+        for (const msg of mirrorSyncMessages) msg.ack();
       } catch (err) {
         console.error("[queue] mirror:sync full failed:", err);
-        for (const msg of mirrorMessages) msg.retry();
+        for (const msg of mirrorSyncMessages) msg.retry();
       }
       return;
     }
 
     for (const group of deduped.values()) {
       try {
-        await syncMirrorMutation(env, group.origin, group.hint, { d1Bookmark: group.d1Bookmark });
+        await dispatchMirrorSyncChunked(env, group.origin, group.hint, {
+          d1Bookmark: group.d1Bookmark,
+          trackProgress: group.trackProgress,
+          startedAt: group.startedAt,
+        });
         for (const msg of group.msgs) msg.ack();
       } catch (err) {
         console.error("[queue] mirror:sync failed:", err);
@@ -182,8 +244,20 @@ export async function handleScheduled(
     if (env.SITE_ORIGIN) {
       await invalidateEdgeEpoch(env.SITE_ORIGIN, result.cacheEpoch);
       if (resolveMirrorBucket(env)) {
-        const { syncMirrorFull } = await import("../lib/r2-mirror.ts");
-        await syncMirrorFull(env, env.SITE_ORIGIN).catch(() => {});
+        const queue = resolveTaskQueue(env);
+        if (queue) {
+          await queue.binding
+            .send({
+              type: "mirror:sync",
+              data: {
+                origin: env.SITE_ORIGIN,
+                pathname: "/__cron",
+                method: "POST",
+                cacheScopeHeader: "full",
+              },
+            })
+            .catch(() => {});
+        }
       }
     }
   }

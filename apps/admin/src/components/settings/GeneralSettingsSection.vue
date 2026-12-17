@@ -7,7 +7,7 @@ import {
   useAvatarUpload,
 } from "@openrin/admin-sdk";
 import { LOCALE_LABELS, SUPPORTED_LOCALES, type SupportedLocale } from "@openrin/contracts";
-import { renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
+import { renderMarkdownEdgeSync } from "@openrin/markdown/browser";
 import {
   RinButton,
   RinCard,
@@ -32,9 +32,7 @@ const { localeSelectOptions, t } = useAdminI18n();
 const { uploadAvatar, avatarLabels } = useAvatarUpload();
 
 const footerPreviewHtml = computed(() =>
-  props.form.siteFooter.trim()
-    ? renderMarkdownEdgeFallback(props.form.siteFooter).renderedHtml
-    : "",
+  props.form.siteFooter.trim() ? renderMarkdownEdgeSync(props.form.siteFooter).renderedHtml : "",
 );
 
 function applyAdminAvatar(target: "avatar" | "favicon", openUrl?: (url?: string) => Promise<void>) {

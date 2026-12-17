@@ -3,7 +3,7 @@
   "id": "ai-summary",
   "kind": "plugin",
   "name": "AI Summary",
-  "description": "OpenAI-compatible entry summaries and translation via Queue or waitUntil",
+  "description": "OpenAI-compatible entry summaries and translation via Cloudflare Queue",
   "i18n": {
     "zh-CN": {
       "name": "AI 摘要",

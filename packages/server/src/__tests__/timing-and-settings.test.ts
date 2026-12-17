@@ -208,7 +208,7 @@ describe("Server-Timing headers and admin settings D1 RTT optimization", () => {
 
     expect(loginRes.headers.get("Timing-Allow-Origin")).toBe("*");
     const loginTiming = loginRes.headers.get("Server-Timing") ?? "";
-    expect(loginTiming).toContain("pbkdf2;dur=");
+    expect(loginTiming).toContain("kdf_verify;dur=");
     expect(loginTiming).toContain("token_sign;dur=");
     expect(loginTiming).toContain("total;dur=");
 

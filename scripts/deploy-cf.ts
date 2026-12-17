@@ -83,7 +83,42 @@ function extractUuidFromCreateOutput(output: string): string | null {
   return match?.[1] ?? null;
 }
 
-async function ensureD1Database(root: string, dbName: string): Promise<string> {
+export const VALID_D1_LOCATIONS = ["weur", "eeur", "apac", "oc", "wnam", "enam"] as const;
+export type D1LocationHint = (typeof VALID_D1_LOCATIONS)[number];
+
+export function resolveD1Location(
+  env: Record<string, string | undefined> = process.env,
+): D1LocationHint {
+  const raw = env.D1_LOCATION?.trim() || env.DB_LOCATION?.trim();
+  if (!raw) {
+    return "apac";
+  }
+  const normalized = raw.toLowerCase();
+  if ((VALID_D1_LOCATIONS as readonly string[]).includes(normalized)) {
+    return normalized as D1LocationHint;
+  }
+  throw new Error(
+    `Invalid D1_LOCATION "${raw}". Expected one of: ${VALID_D1_LOCATIONS.join(", ")}.`,
+  );
+}
+
+export function resolveQueueName(
+  parsedRoot: ParsedRootWranglerConfig,
+  workerName: string,
+  env: Record<string, string | undefined> = process.env,
+): string {
+  return (
+    env.QUEUE_NAME?.trim() ||
+    parsedRoot.queues?.producers?.[0]?.queue?.trim() ||
+    `${workerName}-tasks`
+  );
+}
+
+async function ensureD1Database(
+  root: string,
+  dbName: string,
+  location: D1LocationHint,
+): Promise<string> {
   const listRes = runQuietCapture(["bun", "x", "wrangler", "d1", "list", "--json"], root);
   if (listRes.status === 0) {
     const existing = findD1Uuid(listRes.stdout, dbName);
@@ -95,8 +130,11 @@ async function ensureD1Database(root: string, dbName: string): Promise<string> {
     console.warn(`wrangler d1 list returned status ${listRes.status}: ${listRes.stderr}`);
   }
 
-  console.log(`Creating D1 database "${dbName}"...`);
-  const createOut = runCapture(["bun", "x", "wrangler", "d1", "create", dbName], root);
+  console.log(`Creating D1 database "${dbName}" in location "${location}"...`);
+  const createOut = runCapture(
+    ["bun", "x", "wrangler", "d1", "create", dbName, "--location", location],
+    root,
+  );
   const directUuid = extractUuidFromCreateOutput(createOut);
   if (directUuid) {
     return directUuid;
@@ -209,12 +247,39 @@ export function resolveD1DatabaseIdFromBindings(
   return typeof id === "string" && id.trim() ? id.trim() : null;
 }
 
+async function ensureQueue(root: string, queueName: string): Promise<void> {
+  const listRes = runQuietCapture(["bun", "x", "wrangler", "queues", "list"], root);
+  if (listRes.status === 0 && listRes.stdout.includes(queueName)) {
+    console.log(`Found existing Queue "${queueName}".`);
+    return;
+  }
+  console.log(`Creating Cloudflare Queue "${queueName}"...`);
+  const createRes = runQuietCapture(["bun", "x", "wrangler", "queues", "create", queueName], root);
+  if (createRes.status === 0) {
+    if (createRes.stdout) process.stdout.write(createRes.stdout);
+    return;
+  }
+  const combined = `${createRes.stdout}\n${createRes.stderr}`;
+  if (/already exists|11009/i.test(combined)) {
+    console.log(`Queue "${queueName}" already exists.`);
+    return;
+  }
+  if (createRes.stderr) process.stderr.write(createRes.stderr);
+  throw new Error(
+    `Command failed (${createRes.status}): bun x wrangler queues create ${queueName}`,
+  );
+}
+
 interface ParsedRootWranglerConfig {
   name?: string;
   workers_dev?: boolean;
   vars?: Record<string, string>;
   triggers?: {
     crons?: string[];
+  };
+  queues?: {
+    producers?: Array<{ binding?: string; queue?: string }>;
+    consumers?: Array<{ queue?: string; max_batch_size?: number }>;
   };
   routes?: Array<{
     pattern: string;
@@ -248,6 +313,8 @@ async function main() {
   const useProvisionedConfig = hasProvisionedD1 && !hasExplicitOverrides;
 
   const { workerName, dbName } = resolveDeployTargetNames(parsedRoot);
+  const d1Location = resolveD1Location();
+  const queueName = resolveQueueName(parsedRoot, workerName);
 
   if (
     !useProvisionedConfig &&
@@ -281,7 +348,7 @@ async function main() {
 
   if (!dbId) {
     try {
-      dbId = await ensureD1Database(root, dbName);
+      dbId = await ensureD1Database(root, dbName, d1Location);
     } catch (err) {
       if (isWorkersCi && isD1PermissionError(err)) {
         console.warn(
@@ -298,8 +365,24 @@ async function main() {
     await ensureD1ReadReplication(dbId);
   }
 
+  try {
+    await ensureQueue(root, queueName);
+  } catch (err) {
+    if (isWorkersCi && isD1PermissionError(err)) {
+      console.warn(
+        `Build token lacks Queues:Edit permission; skipped creating queue "${queueName}". Ensure it exists in Cloudflare Dashboard.`,
+      );
+    } else {
+      throw err;
+    }
+  }
+
   let distConfig = JSON.parse(readFileSync(distWranglerPath, "utf8")) as ParsedRootWranglerConfig;
   distConfig.name = workerName;
+  distConfig.queues = {
+    producers: [{ binding: "TASK_QUEUE", queue: queueName }],
+    consumers: [{ queue: queueName, max_batch_size: 1 }],
+  };
   if (distConfig.workers_dev === undefined && !useProvisionedConfig) {
     distConfig.workers_dev = true;
   }

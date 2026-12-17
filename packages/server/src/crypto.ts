@@ -1,3 +1,5 @@
+import { Buffer } from "node:buffer";
+import { scrypt, timingSafeEqual } from "node:crypto";
 import { SETTING_KEYS } from "@openrin/core";
 import { getIsolateCache } from "./isolate-cache.ts";
 
@@ -5,32 +7,18 @@ const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
 function toBase64Url(bytes: Uint8Array): string {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 1) {
-    binary += String.fromCharCode(bytes[i]!);
-  }
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64url");
 }
 
 function fromBase64Url(input: string): Uint8Array {
-  const padded = input.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((input.length + 3) % 4);
-  const binary = atob(padded);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
+  return new Uint8Array(Buffer.from(input, "base64url"));
 }
 
 function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.length !== b.length) {
+  if (a.byteLength !== b.byteLength) {
     return false;
   }
-  let diff = 0;
-  for (let i = 0; i < a.length; i += 1) {
-    diff |= a[i]! ^ b[i]!;
-  }
-  return diff === 0;
+  return timingSafeEqual(a, b);
 }
 
 export function generateOpaqueToken(byteLength = 32): string {
@@ -41,46 +29,76 @@ export function generateOpaqueToken(byteLength = 32): string {
 
 export async function sha256Hex(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", textEncoder.encode(value));
-  const bytes = new Uint8Array(digest);
-  let hex = "";
-  for (let i = 0; i < bytes.length; i += 1) {
-    hex += bytes[i]!.toString(16).padStart(2, "0");
-  }
-  return hex;
+  return Buffer.from(digest).toString("hex");
 }
 
-const PBKDF2_ITERATIONS = 100_000;
-const MAX_PBKDF2_ITERATIONS = 600_000;
+const SCRYPT_N = 1024;
+const SCRYPT_R = 8;
+const SCRYPT_P = 1;
+const SCRYPT_KEYLEN = 32;
+const MAX_PBKDF2_ITERATIONS = 100_000;
+
+function deriveScrypt(
+  password: string,
+  salt: Uint8Array,
+  N: number,
+  r: number,
+  p: number,
+  keylen: number,
+): Promise<Uint8Array> {
+  return new Promise((resolve, reject) => {
+    scrypt(password, salt, keylen, { N, r, p }, (err, derivedKey) => {
+      if (err) {
+        reject(err);
+        return;
+      }
+      resolve(new Uint8Array(derivedKey.buffer, derivedKey.byteOffset, derivedKey.byteLength));
+    });
+  });
+}
+
+export function needsPasswordRehash(storedHash: string): boolean {
+  return !storedHash.startsWith(`scrypt$${SCRYPT_N}$${SCRYPT_R}$${SCRYPT_P}$`);
+}
 
 export async function hashPassword(password: string): Promise<string> {
   const salt = new Uint8Array(16);
   crypto.getRandomValues(salt);
-
-  const keyMaterial = await crypto.subtle.importKey(
-    "raw",
-    textEncoder.encode(password),
-    "PBKDF2",
-    false,
-    ["deriveBits"],
-  );
-
-  const bits = await crypto.subtle.deriveBits(
-    {
-      name: "PBKDF2",
-      salt,
-      iterations: PBKDF2_ITERATIONS,
-      hash: "SHA-256",
-    },
-    keyMaterial,
-    256,
-  );
-
-  const hashBytes = new Uint8Array(bits);
-  return `pbkdf2$${PBKDF2_ITERATIONS}$${toBase64Url(salt)}$${toBase64Url(hashBytes)}`;
+  const hashBytes = await deriveScrypt(password, salt, SCRYPT_N, SCRYPT_R, SCRYPT_P, SCRYPT_KEYLEN);
+  return `scrypt$${SCRYPT_N}$${SCRYPT_R}$${SCRYPT_P}$${toBase64Url(salt)}$${toBase64Url(hashBytes)}`;
 }
 
 export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
   const parts = storedHash.split("$");
+  if (parts[0] === "scrypt" && parts.length === 6) {
+    const N = Number.parseInt(parts[1]!, 10);
+    const r = Number.parseInt(parts[2]!, 10);
+    const p = Number.parseInt(parts[3]!, 10);
+    const isPow2 = Number.isInteger(N) && N >= 1024 && N <= 32_768 && (N & (N - 1)) === 0;
+    if (
+      !isPow2 ||
+      !Number.isInteger(r) ||
+      r < 1 ||
+      r > 16 ||
+      !Number.isInteger(p) ||
+      p < 1 ||
+      p > 4
+    ) {
+      return false;
+    }
+    try {
+      const salt = fromBase64Url(parts[4]!);
+      const expected = fromBase64Url(parts[5]!);
+      if (salt.byteLength === 0 || expected.byteLength === 0) {
+        return false;
+      }
+      const derived = await deriveScrypt(password, salt, N, r, p, expected.byteLength);
+      return constantTimeEqual(derived, expected);
+    } catch {
+      return false;
+    }
+  }
+
   if (parts.length !== 4 || parts[0] !== "pbkdf2") {
     return false;
   }

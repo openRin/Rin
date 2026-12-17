@@ -6,7 +6,7 @@ When you connect a custom domain, you can enable the R2 Write-Through Mirror so 
 
 With the mirror enabled, rendered public pages (posts, archives, feeds, and `/sitemap.xml`) are stored as static files in an R2 bucket (`SITE_BUCKET`) behind Cloudflare CDN. Visitors read those static files directly; only admin actions, search, comment submissions, and `/api/*` requests hit the Worker.
 
-Whenever you publish, edit, or delete a post, or when a new comment arrives, the Worker re-renders only the affected pages and updates or removes the files in `SITE_BUCKET` automatically.
+Whenever you publish, edit, or delete a post, or when a new comment arrives, `TASK_QUEUE` re-renders only the affected pages and updates or removes the files in `SITE_BUCKET` automatically. Full mirror syncs are chunked across Queue batches (`mirror:render-batch` → `mirror:finalize`) so large sites stay well within Cloudflare Free Tier's 10ms CPU limit.
 
 If a visitor opens a fresh site before the initial sync has run, Rin redirects to `/admin/setup`.
 

@@ -1,23 +1,21 @@
-import { resolveTaskQueue } from "./cf-bindings.ts";
 import type { RinEnv } from "./env.ts";
 import { compactExcerpt, extractReferencedMediaKeys } from "./media-usage.ts";
+import { enqueueTask } from "./task-queue.ts";
 
 const BACKFILL_SETTINGS_KEY = "media.refs_backfilling";
 const INDEXED_SETTINGS_KEY = "media.refs_indexed";
 const MEDIA_BACKFILL_TASK = "media:backfill-refs";
 
+export type MediaBackfillStage = "light" | "moments" | "comments" | "entries";
+
 async function indexLightweightTables(rawDb: D1Database): Promise<D1PreparedStatement[]> {
-  const [momentsRes, friendsRes, usersRes, settingsRes, commentsRes] = await rawDb.batch([
-    rawDb.prepare("SELECT id, content_md, media_json, translations_json FROM moments"),
+  const [friendsRes, usersRes, settingsRes] = await rawDb.batch([
     rawDb.prepare("SELECT id, name, avatar_url FROM friends WHERE avatar_url != ''"),
     rawDb.prepare(
       "SELECT id, username, display_name, avatar_url FROM users WHERE avatar_url IS NOT NULL AND avatar_url != ''",
     ),
     rawDb.prepare(
       "SELECT key, value_json FROM site_settings WHERE key IN ('site.avatar', 'site.favicon', 'site.footer', 'friends.notice')",
-    ),
-    rawDb.prepare(
-      "SELECT id, content FROM comments WHERE instr(content, '/blob/') > 0 OR instr(content, 'http') > 0 OR instr(content, 'uploads/') > 0",
     ),
   ]);
 
@@ -36,17 +34,6 @@ async function indexLightweightTables(rawDb: D1Database): Promise<D1PreparedStat
     "friends.notice": "friends_notice",
   };
 
-  for (const m of (momentsRes?.results ?? []) as Array<{
-    id: number;
-    content_md: string;
-    media_json: string;
-    translations_json: string;
-  }>) {
-    const label = compactExcerpt(m.content_md) || `#${m.id}`;
-    for (const k of extractReferencedMediaKeys([m.content_md, m.media_json, m.translations_json])) {
-      stmts.push(insert(k, "moment", m.id, label));
-    }
-  }
   for (const f of (friendsRes?.results ?? []) as Array<{
     id: number;
     name: string;
@@ -73,13 +60,15 @@ async function indexLightweightTables(rawDb: D1Database): Promise<D1PreparedStat
       stmts.push(insert(k, kind, 0, s.key));
     }
   }
-  for (const c of (commentsRes?.results ?? []) as Array<{ id: number; content: string }>) {
-    const label = compactExcerpt(c.content) || `#${c.id}`;
-    for (const k of extractReferencedMediaKeys([c.content])) {
-      stmts.push(insert(k, "comment", c.id, label));
-    }
-  }
   return stmts;
+}
+
+async function flushStatements(rawDb: D1Database, stmts: D1PreparedStatement[]): Promise<void> {
+  for (let i = 0; i < stmts.length; i += 50) {
+    const slice = stmts.slice(i, i + 50);
+    if (slice.length === 1) await slice[0]!.run();
+    else await rawDb.batch(slice);
+  }
 }
 
 export async function runMediaRefsBackfillChunk(
@@ -87,15 +76,86 @@ export async function runMediaRefsBackfillChunk(
   env: RinEnv,
   offset: number,
   batchSize = 10,
+  stage: MediaBackfillStage = "light",
 ): Promise<{ done: boolean; processedEntries: number }> {
   const safeOffset = Math.max(0, Math.floor(offset));
   const safeLimit = Math.max(1, Math.min(50, Math.floor(batchSize)));
-  const stmts: D1PreparedStatement[] = [];
+  const insert = (key: string, kind: string, id: number, label: string) =>
+    rawDb
+      .prepare(
+        "INSERT OR IGNORE INTO media_references (media_key, ref_kind, ref_id, ref_label) VALUES (?, ?, ?, ?)",
+      )
+      .bind(key, kind, id, label);
 
-  if (safeOffset === 0) {
-    stmts.push(...(await indexLightweightTables(rawDb)));
+  if (stage === "light") {
+    const stmts = await indexLightweightTables(rawDb);
+    await flushStatements(rawDb, stmts);
+    await enqueueTask(env, {
+      type: MEDIA_BACKFILL_TASK,
+      data: { stage: "moments", offset: 0, batchSize: 20 },
+    });
+    return { done: false, processedEntries: 0 };
   }
 
+  if (stage === "moments") {
+    const momentLimit = Math.max(1, Math.min(50, Math.floor(batchSize || 20)));
+    const momentsRes = await rawDb
+      .prepare(
+        "SELECT id, content_md, media_json, translations_json FROM moments ORDER BY id ASC LIMIT ? OFFSET ?",
+      )
+      .bind(momentLimit, safeOffset)
+      .all<{ id: number; content_md: string; media_json: string; translations_json: string }>();
+    const moments = momentsRes.results ?? [];
+    const stmts: D1PreparedStatement[] = [];
+    for (const m of moments) {
+      const label = compactExcerpt(m.content_md) || `#${m.id}`;
+      for (const k of extractReferencedMediaKeys([
+        m.content_md,
+        m.media_json,
+        m.translations_json,
+      ])) {
+        stmts.push(insert(k, "moment", m.id, label));
+      }
+    }
+    await flushStatements(rawDb, stmts);
+    const hasMore = moments.length === momentLimit;
+    await enqueueTask(env, {
+      type: MEDIA_BACKFILL_TASK,
+      data: hasMore
+        ? { stage: "moments", offset: safeOffset + momentLimit, batchSize: momentLimit }
+        : { stage: "comments", offset: 0, batchSize: 20 },
+    });
+    return { done: false, processedEntries: 0 };
+  }
+
+  if (stage === "comments") {
+    const commentLimit = Math.max(1, Math.min(50, Math.floor(batchSize || 20)));
+    const commentsRes = await rawDb
+      .prepare(
+        "SELECT id, content FROM comments WHERE instr(content, '/blob/') > 0 OR instr(content, 'http') > 0 OR instr(content, 'uploads/') > 0 ORDER BY id ASC LIMIT ? OFFSET ?",
+      )
+      .bind(commentLimit, safeOffset)
+      .all<{ id: number; content: string }>();
+    const comments = commentsRes.results ?? [];
+    const stmts: D1PreparedStatement[] = [];
+    for (const c of comments) {
+      const label = compactExcerpt(c.content) || `#${c.id}`;
+      for (const k of extractReferencedMediaKeys([c.content])) {
+        stmts.push(insert(k, "comment", c.id, label));
+      }
+    }
+    await flushStatements(rawDb, stmts);
+    const hasMore = comments.length === commentLimit;
+    await enqueueTask(env, {
+      type: MEDIA_BACKFILL_TASK,
+      data: hasMore
+        ? { stage: "comments", offset: safeOffset + commentLimit, batchSize: commentLimit }
+        : { stage: "entries", offset: 0, batchSize: 10 },
+    });
+    return { done: false, processedEntries: 0 };
+  }
+
+  const stmts: D1PreparedStatement[] = [];
   const entriesRes = await rawDb
     .prepare("SELECT id, slug, cover_image FROM entries ORDER BY id ASC LIMIT ? OFFSET ?")
     .bind(safeLimit, safeOffset)
@@ -135,13 +195,7 @@ export async function runMediaRefsBackfillChunk(
         ...trs.map((t) => t.content_md || t.rendered_html),
       ];
       for (const k of extractReferencedMediaKeys(texts)) {
-        stmts.push(
-          rawDb
-            .prepare(
-              "INSERT OR IGNORE INTO media_references (media_key, ref_kind, ref_id, ref_label) VALUES (?, 'entry', ?, ?)",
-            )
-            .bind(k, entry.id, label),
-        );
+        stmts.push(insert(k, "entry", entry.id, label));
       }
     }
   }
@@ -159,20 +213,13 @@ export async function runMediaRefsBackfillChunk(
     );
   }
 
-  for (let i = 0; i < stmts.length; i += 50) {
-    const slice = stmts.slice(i, i + 50);
-    if (slice.length === 1) await slice[0]!.run();
-    else await rawDb.batch(slice);
-  }
+  await flushStatements(rawDb, stmts);
 
   if (hasMore) {
-    const queue = resolveTaskQueue(env);
-    if (queue) {
-      await queue.binding.send({
-        type: MEDIA_BACKFILL_TASK,
-        data: { offset: safeOffset + safeLimit, batchSize: safeLimit },
-      });
-    }
+    await enqueueTask(env, {
+      type: MEDIA_BACKFILL_TASK,
+      data: { stage: "entries", offset: safeOffset + safeLimit, batchSize: safeLimit },
+    });
   }
 
   return { done: !hasMore, processedEntries: entries.length };

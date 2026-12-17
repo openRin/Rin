@@ -1,5 +1,4 @@
 export interface RouterExecutionContext {
-  waitUntil(promise: Promise<unknown>): void;
   passThroughOnException?(): void;
 }
 

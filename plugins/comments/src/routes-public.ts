@@ -17,7 +17,7 @@ import { AppError, validateJson } from "@openrin/server/errors";
 import { syncMediaReferencesSafe } from "@openrin/server/media-usage";
 import { rateLimit } from "@openrin/server/rate-limit";
 import type { StoredWebhookConfig } from "@openrin/server/settings-store";
-import { enqueueOrRunTask } from "@openrin/server/task-queue";
+import { enqueueTask } from "@openrin/server/task-queue";
 import { type StoredTurnstilePublic, verifyTurnstileWithConfig } from "@openrin/server/turnstile";
 import { safeJsonParse } from "@openrin/server/utils";
 import { mapPublicCommentRow, type PublicCommentRow, sanitizeUrl } from "./mappers.ts";
@@ -194,24 +194,13 @@ export function createPublicCommentsRoutes() {
         { url: "", secret: "" },
       );
       if (webhookCfg.url) {
-        await enqueueOrRunTask(
-          c.env,
-          c.executionCtx,
-          {
-            type: "webhook",
-            data: {
-              event: "comment.created",
-              payload: { comment: dto, entrySlug: entry.slug },
-            },
+        await enqueueTask(c.env, {
+          type: "webhook",
+          data: {
+            event: "comment.created",
+            payload: { comment: dto, entrySlug: entry.slug },
           },
-          async (task) => {
-            await dispatchWebhook(
-              webhookCfg,
-              String(task.data.event ?? "comment.created"),
-              (task.data.payload as Record<string, unknown>) ?? {},
-            );
-          },
-        );
+        });
       }
 
       const rawDb = c.get("rawDb");
@@ -238,12 +227,7 @@ export function createPublicCommentsRoutes() {
         .catch(() => {});
 
       if (emitPromise) {
-        const insightCtx = c.executionCtx;
-        if (insightCtx && typeof insightCtx.waitUntil === "function") {
-          insightCtx.waitUntil(emitPromise);
-        } else {
-          await emitPromise;
-        }
+        await emitPromise;
       }
 
       return c.json({ comment: dto }, 201);

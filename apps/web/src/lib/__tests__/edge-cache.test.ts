@@ -46,11 +46,6 @@ describe("PoP Edge Cache (caches.default) & Epoch Sync", () => {
     const mock = installMockEdgeCache();
     restoreCaches = mock.restore;
 
-    const pending: Promise<unknown>[] = [];
-    const waitUntil = (p: Promise<unknown>) => {
-      pending.push(p);
-    };
-
     const htmlRes = new Response("<html><body>Hello Rin</body></html>", {
       status: 200,
       headers: {
@@ -59,10 +54,9 @@ describe("PoP Edge Cache (caches.default) & Epoch Sync", () => {
       },
     });
 
-    const servedMiss = storeEdgePage("https://blog.example.com/", htmlRes, waitUntil);
+    const servedMiss = await storeEdgePage("https://blog.example.com/", htmlRes);
     expect(servedMiss.headers.get("X-Rin-Cache")).toBe("MISS");
     expect(await servedMiss.text()).toBe("<html><body>Hello Rin</body></html>");
-    await Promise.all(pending);
 
     expect(mock.cacheStore.has("https://blog.example.com/")).toBe(true);
 
@@ -78,24 +72,15 @@ describe("PoP Edge Cache (caches.default) & Epoch Sync", () => {
     const mock = installMockEdgeCache();
     restoreCaches = mock.restore;
 
-    const pending: Promise<unknown>[] = [];
-    const waitUntil = (p: Promise<unknown>) => {
-      pending.push(p);
-    };
-
-    storeEdgePage(
+    await storeEdgePage(
       "https://blog.example.com/post/hello",
       new Response("<html><body>Old</body></html>", {
         status: 200,
         headers: { "Content-Type": "text/html; charset=utf-8", "X-Rin-Cache-Epoch": "1" },
       }),
-      waitUntil,
     );
-    await Promise.all(pending);
 
-    pending.length = 0;
-    await invalidateEdgeEpoch("https://blog.example.com", 2, waitUntil);
-    await Promise.all(pending);
+    await invalidateEdgeEpoch("https://blog.example.com", 2);
 
     resetEdgeCacheStateForTests();
     const staleHit = await matchEdgePage("https://blog.example.com/post/hello");
@@ -106,25 +91,18 @@ describe("PoP Edge Cache (caches.default) & Epoch Sync", () => {
     const mock = installMockEdgeCache();
     restoreCaches = mock.restore;
 
-    const pending: Promise<unknown>[] = [];
-    const waitUntil = (p: Promise<unknown>) => {
-      pending.push(p);
-    };
-
-    const servedMiss = storeEdgePage(
+    const servedMiss = await storeEdgePage(
       "https://blog.example.com/",
       new Response("<html><body>Theme A</body></html>", {
         status: 200,
         headers: { "Content-Type": "text/html; charset=utf-8", "X-Rin-Cache-Epoch": "1" },
       }),
-      waitUntil,
     );
     expect(servedMiss.status).toBe(200);
     expect(servedMiss.headers.get("Cache-Control")).toBe(
       "public, max-age=60, stale-while-revalidate=600",
     );
     expect(servedMiss.headers.get("ETag")).toBe('W/"rin-e1"');
-    await Promise.all(pending);
 
     const hit = await matchEdgePage("https://blog.example.com/");
     expect(hit).not.toBeNull();
@@ -158,13 +136,12 @@ describe("PoP Edge Cache (caches.default) & Epoch Sync", () => {
     const afterSwitch = await matchEdgePage("https://blog.example.com/");
     expect(afterSwitch).toBeNull();
 
-    const freshRes = storeEdgePage(
+    const freshRes = await storeEdgePage(
       "https://blog.example.com/",
       new Response("<html><body>Theme B</body></html>", {
         status: 200,
         headers: { "Content-Type": "text/html; charset=utf-8", "X-Rin-Cache-Epoch": "2" },
       }),
-      undefined,
       new Request("https://blog.example.com/", {
         headers: { "If-None-Match": 'W/"rin-e1"' },
       }),
@@ -261,8 +238,7 @@ describe("PoP Edge Cache (caches.default) & Epoch Sync", () => {
     const mock = installMockEdgeCache();
     restoreCaches = mock.restore;
 
-    const pending: Promise<unknown>[] = [];
-    const res = storeEdgePage(
+    const res = await storeEdgePage(
       "https://blog.example.com/rss.xml?utm_source=feed",
       new Response("<rss>ok</rss>", {
         status: 200,
@@ -271,13 +247,11 @@ describe("PoP Edge Cache (caches.default) & Epoch Sync", () => {
           "X-Rin-Cache-Epoch": "1",
         },
       }),
-      (p) => pending.push(p),
     );
     expect(await res.text()).toBe("<rss>ok</rss>");
     expect(res.headers.get("Cache-Control")).toBe(
       "public, max-age=300, stale-while-revalidate=600",
     );
-    await Promise.all(pending);
 
     const hit = await matchEdgePage("https://blog.example.com/rss.xml");
     expect(hit).not.toBeNull();

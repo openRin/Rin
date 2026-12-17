@@ -6,6 +6,7 @@ import {
   resolveTaskQueue,
   type ServerEnv,
 } from "@openrin/server";
+import { requireTaskQueue } from "@openrin/server/task-queue";
 import { THEME_METADATA_LIST } from "../../rin.config.ts";
 import { API_AOT_DISPATCH } from "../generated/api-dispatch.ts";
 import { BUNDLED_SERVER_PLUGINS, FORCED_MODULE_IDS } from "../generated/server-plugins.ts";
@@ -26,18 +27,11 @@ function getApiRouter(): { router: Router<ServerEnv>; bootMs: number } {
         lockedModuleIds: FORCED_MODULE_IDS,
         aotDispatch: API_AOT_DISPATCH,
         onMirrorSync: async (origin, env, options) => {
-          const { createInitialMirrorJob, syncMirrorFull, writeMirrorSyncProgress } = await import(
+          const { createInitialMirrorJob, writeMirrorSyncProgress } = await import(
             "../lib/r2-mirror.ts"
           );
           const mirror = resolveMirrorBucket(env);
-          if (options?.background && options.waitUntil && mirror) {
-            const job = createInitialMirrorJob();
-            await writeMirrorSyncProgress(mirror.bucket, job).catch(() => {});
-            options.waitUntil(
-              syncMirrorFull(env, origin, { trackProgress: true, startedAt: job.startedAt }).catch(
-                () => {},
-              ),
-            );
+          if (!mirror) {
             return {
               ok: true,
               scope: "full",
@@ -45,15 +39,34 @@ function getApiRouter(): { router: Router<ServerEnv>; bootMs: number } {
               deleted: 0,
               purged: 0,
               durationMs: 0,
-              accepted: true,
-              background: true,
-              job,
+              skipped: true,
             };
           }
-          const res = await syncMirrorFull(env, origin, {
-            trackProgress: Boolean(options?.background),
+          const queue = requireTaskQueue(env);
+          const job = createInitialMirrorJob();
+          await writeMirrorSyncProgress(mirror.bucket, job).catch(() => {});
+          await queue.binding.send({
+            type: "mirror:sync",
+            data: {
+              origin,
+              pathname: "/api/v1/admin/mirror/sync",
+              method: "POST",
+              cacheScopeHeader: "full",
+              trackProgress: Boolean(options?.background ?? true),
+              startedAt: job.startedAt,
+            },
           });
-          return { ...res, background: false };
+          return {
+            ok: true,
+            scope: "full",
+            written: 0,
+            deleted: 0,
+            purged: 0,
+            durationMs: 0,
+            accepted: true,
+            background: true,
+            job,
+          };
         },
       }),
     );
@@ -107,48 +120,26 @@ export async function handleApiRequest(
         // Ignore non-JSON bodies
       }
     }
-    const waitUntil = ctx?.waitUntil ? (p: Promise<unknown>) => ctx.waitUntil(p) : undefined;
     const origin = env.SITE_ORIGIN?.trim() || new URL(request.url).origin;
-    const tasks: Array<Promise<unknown>> = [
-      invalidateEdgeEpoch(new URL(request.url).origin, nextEpoch),
-    ];
+    await invalidateEdgeEpoch(new URL(request.url).origin, nextEpoch);
     if (resolveMirrorBucket(env)) {
       const d1Bookmark = res.headers.get("X-D1-Bookmark")?.trim() || undefined;
       const queue = resolveTaskQueue(env);
       if (queue) {
-        tasks.push(
-          queue.binding
-            .send({
-              type: "mirror:sync",
-              data: {
-                origin,
-                pathname,
-                method,
-                cacheScopeHeader,
-                parsedBody,
-                d1Bookmark,
-              },
-            })
-            .catch(() => {}),
-        );
-      } else {
-        tasks.push(
-          (async () => {
-            const { classifyMirrorMutation, parseCacheScopeHeader, syncMirrorMutation } =
-              await import("../lib/r2-mirror.ts");
-            const hint =
-              parseCacheScopeHeader(cacheScopeHeader) ??
-              classifyMirrorMutation(pathname, method, parsedBody);
-            await syncMirrorMutation(env, origin, hint, { d1Bookmark });
-          })().catch(() => {}),
-        );
+        await queue.binding
+          .send({
+            type: "mirror:sync",
+            data: {
+              origin,
+              pathname,
+              method,
+              cacheScopeHeader,
+              parsedBody,
+              d1Bookmark,
+            },
+          })
+          .catch(() => {});
       }
-    }
-    const combined = Promise.all(tasks);
-    if (waitUntil) {
-      waitUntil(combined);
-    } else {
-      await combined;
     }
   }
   return res;

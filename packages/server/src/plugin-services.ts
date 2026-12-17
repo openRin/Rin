@@ -16,7 +16,6 @@ import type {
   SettingsService,
   StorageService,
 } from "@openrin/plugin-kernel/server";
-import { resolveTaskQueue } from "./cf-bindings.ts";
 import type { RinEnv, ServerEnv } from "./env.ts";
 import type { Router } from "./router.ts";
 import {
@@ -27,7 +26,7 @@ import {
   type StoredStorageConfig,
   type StoredWebhookConfig,
 } from "./settings-store.ts";
-import { enqueueOrRunTask } from "./task-queue.ts";
+import { enqueueTask } from "./task-queue.ts";
 
 function buildBlobPath(key: string): string {
   const encoded = key
@@ -116,19 +115,10 @@ export function createHostServices(
         }
       };
     },
-    enqueue: async (env, execCtx, task) => {
+    enqueue: async (env, _execCtx, task) => {
       const rinEnv = env as unknown as RinEnv;
-      await enqueueOrRunTask(rinEnv, execCtx, task, async (payload) => {
-        const handler = state.queueHandlers.get(payload.type);
-        if (!handler) return;
-        await handler(payload.data, {
-          db: (env.DB ?? state.db) as unknown as RinD1Database,
-          env,
-          attempts: 1,
-          isFinalAttempt: true,
-        });
-      });
-      return resolveTaskQueue(rinEnv) ? "queue" : "async";
+      await enqueueTask(rinEnv, task);
+      return "queue";
     },
   };
 

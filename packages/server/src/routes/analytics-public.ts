@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { type EntryStatsDTO, type InferOutput, RecordVisitSchema } from "@openrin/contracts";
 import { PUBLIC_ENTRY_VIEWABLE_SQL, parseLockedEnvIds } from "@openrin/core";
 import { addToHll, estimateHllCount } from "@openrin/core/hll";
@@ -7,7 +8,6 @@ import {
   prepareAnalyticsEventStatement,
   recordAnalyticsEvent,
 } from "../analytics-insights-core/collector.ts";
-import { maybeRunOpportunisticCompaction } from "../analytics-insights-core/compactor.ts";
 import { METRIC } from "../analytics-insights-core/constants.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError, handleAppError, localizedErrorPayload, validateJson } from "../errors.ts";
@@ -35,7 +35,7 @@ interface VisitReadRow {
 
 async function sha256HexPrefix(input: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return Buffer.from(digest).toString("hex");
 }
 
 function assertAnalyticsEnabled(rawJson: string | undefined, forceEnv?: string): void {
@@ -94,16 +94,6 @@ async function runEntryVisitWrite(
     }
     await entryStatsStmt.run();
   }
-  await maybeRunOpportunisticCompaction(db);
-}
-
-function tryWaitUntil(c: RouterContext<ServerEnv>, promise: Promise<unknown>): boolean {
-  const ctx = c.executionCtx;
-  if (ctx && typeof ctx.waitUntil === "function") {
-    ctx.waitUntil(promise);
-    return true;
-  }
-  return false;
 }
 
 export function createPublicAnalyticsRoutes() {
@@ -170,8 +160,8 @@ export function createPublicAnalyticsRoutes() {
             params: { featureId: "analytics-insights" },
           });
         }
-        const writeInsights = (async () => {
-          await recordAnalyticsEvent(
+        await timing.time("d1_write", () =>
+          recordAnalyticsEvent(
             db,
             {
               metric: METRIC.VISIT,
@@ -180,14 +170,8 @@ export function createPublicAnalyticsRoutes() {
               region,
             },
             c.env,
-          );
-          await maybeRunOpportunisticCompaction(db);
-        })();
-        if (tryWaitUntil(c, writeInsights)) {
-          timing.record("d1_write_bg", 0, "waitUntil");
-        } else {
-          await timing.time("d1_write", () => writeInsights);
-        }
+          ),
+        );
         c.header("Cache-Control", "no-store");
         return c.json({ ok: true });
       }
@@ -229,22 +213,18 @@ export function createPublicAnalyticsRoutes() {
       const nowIso = new Date().toISOString();
       const pagePath = path || (row.type === "page" ? `/${row.slug}` : `/post/${row.slug}`);
 
-      const writePromise = runEntryVisitWrite(
-        db,
-        entryId,
-        nextPv,
-        nextHll,
-        nowIso,
-        insightsEnabled,
-        { pagePath, ip, region },
-        c.env,
+      await timing.time("d1_write", () =>
+        runEntryVisitWrite(
+          db,
+          entryId,
+          nextPv,
+          nextHll,
+          nowIso,
+          insightsEnabled,
+          { pagePath, ip, region },
+          c.env,
+        ),
       );
-
-      if (tryWaitUntil(c, writePromise)) {
-        timing.record("d1_write_bg", 0, "waitUntil");
-      } else {
-        await timing.time("d1_write", () => writePromise);
-      }
 
       const dto: EntryStatsDTO = {
         entryId,

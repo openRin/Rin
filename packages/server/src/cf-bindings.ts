@@ -28,6 +28,14 @@ const PREFERRED_ANALYTICS_ENGINE_BINDINGS = [
   "AE",
 ] as const;
 
+const PREFERRED_SECONDARY_D1_BINDINGS = [
+  "DB_TARGET",
+  "TARGET_DB",
+  "MIGRATION_DB",
+  "NEW_DB",
+  "DB_NEW",
+  "DB_SECONDARY",
+] as const;
 const PREFERRED_MIRROR_R2_BINDINGS = ["SITE_BUCKET", "MIRROR_BUCKET"] as const;
 const IGNORED_SCAN_BINDINGS = new Set(["DB", "ASSETS", "SITE_BUCKET", "MIRROR_BUCKET"]);
 
@@ -132,6 +140,24 @@ function isAnalyticsEngineDataset(value: unknown): value is AnalyticsEngineDatas
   return Boolean(obj && hasFunctions(obj, ["writeDataPoint"]));
 }
 
+function isD1DatabaseBinding(value: unknown): value is D1Database {
+  const obj = asObjectRecord(value);
+  if (!obj) return false;
+  return (
+    hasFunctions(obj, ["prepare", "batch"]) &&
+    hasNoneFunctions(obj, [
+      "get",
+      "put",
+      "send",
+      "limit",
+      "run",
+      "writeDataPoint",
+      "input",
+      "fetch",
+    ])
+  );
+}
+
 function pickPreferred<T>(
   record: Record<string, unknown>,
   preferredNames: readonly string[],
@@ -192,6 +218,55 @@ function detectAllBindingsUncached(env: RinEnv): DetectedCloudflareBindings {
   }
 
   return { r2, queue, images, rateLimiter, ai, analyticsEngine };
+}
+
+export interface ResolvedD1Binding extends ResolvedBinding<D1Database> {
+  isPrimary: boolean;
+}
+
+/**
+ * Detect all D1 database bindings on `env`, placing primary `DB` first, then preferred
+ * secondary names, then any remaining D1-compatible bindings sorted alphabetically.
+ */
+export function resolveAllD1Bindings(env: RinEnv): ResolvedD1Binding[] {
+  if (!env || typeof env !== "object") {
+    return [];
+  }
+  const record = env as unknown as Record<string, unknown>;
+  const seen = new Set<string>();
+  const results: ResolvedD1Binding[] = [];
+
+  if (isD1DatabaseBinding(record.DB)) {
+    seen.add("DB");
+    results.push({ binding: record.DB, bindingName: "DB", isPrimary: true });
+  }
+
+  for (const name of PREFERRED_SECONDARY_D1_BINDINGS) {
+    if (seen.has(name)) continue;
+    const candidate = record[name];
+    if (isD1DatabaseBinding(candidate)) {
+      seen.add(name);
+      results.push({ binding: candidate, bindingName: name, isPrimary: false });
+    }
+  }
+
+  const extraNames: string[] = [];
+  for (const name in record) {
+    if (!Object.hasOwn(record, name) || seen.has(name)) continue;
+    if (isD1DatabaseBinding(record[name])) {
+      extraNames.push(name);
+    }
+  }
+  extraNames.sort();
+  for (const name of extraNames) {
+    results.push({
+      binding: record[name] as D1Database,
+      bindingName: name,
+      isPrimary: false,
+    });
+  }
+
+  return results;
 }
 
 /**

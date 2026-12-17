@@ -1,12 +1,12 @@
 import { Marked } from "marked";
+import { transformCallouts } from "./callouts.ts";
 import {
   detectFeatures,
   extractPlainText,
   highlightCodeEdge,
   injectHeadingIdsAndExtractToc,
-  sanitizeRenderedHtml,
-  transformCallouts,
 } from "./edge.ts";
+import { sanitizeRenderedHtml } from "./sanitize.ts";
 import {
   type BrowserMarkdownOptions,
   type CompiledMarkdownResult,
@@ -145,5 +145,34 @@ export async function renderMarkdownBrowser(
   };
 }
 
-export { extractPlainText, sanitizeRenderedHtml } from "./edge.ts";
+export function renderMarkdownEdgeSync(markdown: string): CompiledMarkdownResult {
+  const source = markdown || "";
+  const marked = new Marked({ gfm: true, breaks: true });
+  marked.use({
+    renderer: {
+      code({ text, lang }) {
+        const language = (lang || "").trim().toLowerCase();
+        if (language === "mermaid") {
+          const escaped = escapeHtml(text);
+          return `<pre data-language="mermaid"><code>${escaped}</code></pre>\n`;
+        }
+        return `${highlightCodeEdge(text, language)}\n`;
+      },
+    },
+  });
+  const rawHtml = marked.parse(source, { async: false }) as string;
+  const sanitized = sanitizeRenderedHtml(transformCallouts(rawHtml));
+  const { html, toc } = injectHeadingIdsAndExtractToc(sanitized);
+  return {
+    renderedHtml: html,
+    plainText: extractPlainText(html),
+    toc,
+    features: detectFeatures(source, html),
+    renderVersion: RENDER_VERSION,
+    renderMode: "edge-fallback",
+  };
+}
+
+export { extractPlainText } from "./edge.ts";
+export { sanitizeRenderedHtml } from "./sanitize.ts";
 export * from "./types.ts";

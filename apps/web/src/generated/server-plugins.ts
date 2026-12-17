@@ -104,7 +104,7 @@ export const BUNDLED_SERVER_PLUGINS: readonly BundledServerPluginEntry[] = [{
   id: "ai-summary",
   defaultEnabled: false,
   locked: false,
-  manifest: {"id":"ai-summary","name":"AI Summary","description":"OpenAI-compatible entry summaries and translation via Queue or waitUntil","i18n":{"zh-CN":{"name":"AI 摘要","description":"基于 Workers AI 或兼容接口自动生成文章摘要"},"zh-TW":{"name":"AI 摘要","description":"基於 Workers AI 或相容介面自動產生文章摘要"},"ja":{"name":"AI 要約","description":"Workers AI や OpenAI 互換 API による記事要約・翻訳"}},"version":"1.0.0","defaultEnabled":false,"slots":[],"community":false,"locked":false},
+  manifest: {"id":"ai-summary","name":"AI Summary","description":"OpenAI-compatible entry summaries and translation via Cloudflare Queue","i18n":{"zh-CN":{"name":"AI 摘要","description":"基于 Workers AI 或兼容接口自动生成文章摘要"},"zh-TW":{"name":"AI 摘要","description":"基於 Workers AI 或相容介面自動產生文章摘要"},"ja":{"name":"AI 要約","description":"Workers AI や OpenAI 互換 API による記事要約・翻訳"}},"version":"1.0.0","defaultEnabled":false,"slots":[],"community":false,"locked":false},
   load: () => import("../../../../plugins/ai-summary/src/server.ts").then((m) => m.default as ServerPluginDefinition),
   loadConfigSchema: () => import("../../../../plugins/ai-summary/src/config.ts").then((m) => m.default as PluginConfigSchema),
   migrations: undefined,

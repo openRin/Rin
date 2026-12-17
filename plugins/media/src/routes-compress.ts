@@ -13,11 +13,14 @@ import { resolveImagesBinding, resolveTaskQueue } from "@openrin/server/bindings
 import { validateJson } from "@openrin/server/errors";
 import { isGenericBinaryMime } from "@openrin/server/image-mime";
 import {
-  compressAssetWithImagesBinding,
   readBatchMediaCompressJob,
   startBatchMediaCompressJob,
 } from "@openrin/server/media-compress";
-import { type BackgroundTaskPayload, enqueueOrRunTaskBatch } from "@openrin/server/task-queue";
+import {
+  type BackgroundTaskPayload,
+  enqueueTaskBatch,
+  requireTaskQueue,
+} from "@openrin/server/task-queue";
 import { assertNoActiveCompressJob } from "./storage-helpers.ts";
 
 export function registerMediaCompressRoutes(app: Router<ServerEnv>): void {
@@ -109,28 +112,21 @@ export function registerMediaCompressRoutes(app: Router<ServerEnv>): void {
         } satisfies BatchMediaCompressResponse);
       }
 
+      requireTaskQueue(c.env);
       const jobId = crypto.randomUUID();
-      const expectedMode = resolveTaskQueue(c.env) ? "queue" : "async";
-      await startBatchMediaCompressJob(rawDb, jobId, expectedMode, pendingIds.length);
+      await startBatchMediaCompressJob(rawDb, jobId, "queue", pendingIds.length);
 
       const tasks: BackgroundTaskPayload[] = pendingIds.map((assetId) => ({
         type: "media-compress",
         data: { assetId, overwrite: Boolean(input.overwrite), jobId },
       }));
 
-      const mode = await enqueueOrRunTaskBatch(c.env, c.executionCtx, tasks, async (batchTasks) => {
-        for (const task of batchTasks) {
-          await compressAssetWithImagesBinding(c.env, rawDb, Number(task.data.assetId), {
-            overwrite: task.data.overwrite === true,
-            jobId,
-          });
-        }
-      });
+      await enqueueTaskBatch(c.env, tasks);
 
       return c.json(
         {
           ok: true,
-          mode,
+          mode: "queue",
           jobId,
           totalAssets: pendingIds.length,
         } satisfies BatchMediaCompressResponse,

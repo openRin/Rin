@@ -271,13 +271,22 @@ describe("listMediaWithReferenceCountsAndS3", () => {
     const first = await listMediaWithReferenceCountsAndS3(d1, { env });
     expect(first.items.length).toBe(1);
     expect(queued.length).toBe(1);
-    expect(queued[0]).toEqual({ type: "media:backfill-refs", data: { offset: 0 } });
+    expect(queued[0]).toEqual({
+      type: "media:backfill-refs",
+      data: { stage: "light", offset: 0 },
+    });
 
-    // Run chunks manually
-    const c1 = await runMediaRefsBackfillChunk(d1, env, 0, 15);
+    // Run 4-stage chunks manually (light -> moments -> comments -> entries)
+    const cLight = await runMediaRefsBackfillChunk(d1, env, 0, 10, "light");
+    expect(cLight.done).toBe(false);
+    const cMoments = await runMediaRefsBackfillChunk(d1, env, 0, 20, "moments");
+    expect(cMoments.done).toBe(false);
+    const cComments = await runMediaRefsBackfillChunk(d1, env, 0, 20, "comments");
+    expect(cComments.done).toBe(false);
+    const c1 = await runMediaRefsBackfillChunk(d1, env, 0, 15, "entries");
     expect(c1.done).toBe(false);
     expect(c1.processedEntries).toBe(15);
-    const c2 = await runMediaRefsBackfillChunk(d1, env, 15, 15);
+    const c2 = await runMediaRefsBackfillChunk(d1, env, 15, 15, "entries");
     expect(c2.done).toBe(true);
     expect(c2.processedEntries).toBe(10);
 

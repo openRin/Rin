@@ -11,7 +11,7 @@ export interface AiSummaryConfig extends Record<string, unknown> {
 export default defineServerPlugin<AiSummaryConfig>({
   id: "ai-summary",
   name: "AI Summary",
-  description: "OpenAI-compatible entry summaries and translation via Queue or waitUntil",
+  description: "OpenAI-compatible entry summaries and translation via Cloudflare Queue",
   defaultEnabled: false,
   configSchema: AI_SUMMARY_CONFIG_SCHEMA,
   inject: { required: ["queue", "ai"], optional: ["db"] },

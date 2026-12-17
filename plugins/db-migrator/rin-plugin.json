@@ -1,0 +1,30 @@
+{
+  "manifestVersion": 2,
+  "id": "db-migrator",
+  "kind": "plugin",
+  "name": "Database Migrator",
+  "version": "1.0.0",
+  "author": "Rin",
+  "description": "Migrate schema and data between two bound D1 databases via Cloudflare Queue",
+  "i18n": {
+    "zh-CN": {
+      "name": "D1 数据库迁移",
+      "description": "绑定两个 D1 数据库，通过 Cloudflare Queue 分批安全迁移表结构与数据"
+    },
+    "zh-TW": {
+      "name": "D1 資料庫遷移",
+      "description": "綁定兩個 D1 資料庫，透過 Cloudflare Queue 分批安全遷移結構與資料"
+    },
+    "ja": {
+      "name": "D1 データベース移行",
+      "description": "2 つの D1 データベースをバインドし、Cloudflare Queue 経由で安全に移行します"
+    }
+  },
+  "defaultEnabled": true,
+  "server": "./src/server.ts",
+  "admin": "./src/admin.ts",
+  "serverCapabilities": {
+    "routes": ["/v1/admin/db-migrator"],
+    "queue": true
+  }
+}

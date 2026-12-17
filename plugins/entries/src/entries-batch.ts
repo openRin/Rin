@@ -41,7 +41,11 @@ import {
   validationErrorResponse,
 } from "@openrin/server/errors";
 import type { StoredAiConfig } from "@openrin/server/settings-store";
-import { type BackgroundTaskPayload, enqueueOrRunTaskBatch } from "@openrin/server/task-queue";
+import {
+  type BackgroundTaskPayload,
+  enqueueTaskBatch,
+  requireTaskQueue,
+} from "@openrin/server/task-queue";
 import { parseIdParam, safeJsonParse } from "@openrin/server/utils";
 
 export function createStaleRendersRouter(): Router<ServerEnv> {
@@ -62,6 +66,17 @@ export function createStaleRendersRouter(): Router<ServerEnv> {
         : RENDER_VERSION;
 
     const summaryOnly = c.req.query("summaryOnly") === "1" || c.req.query("summaryOnly") === "true";
+    const rawLimit = Number.parseInt(c.req.query("limit") ?? "", 10);
+    const rawOffset = Number.parseInt(c.req.query("offset") ?? "", 10);
+    const limit = summaryOnly
+      ? Number.isFinite(rawLimit) && rawLimit > 0
+        ? Math.min(rawLimit, 500)
+        : null
+      : Number.isFinite(rawLimit) && rawLimit > 0
+        ? Math.min(rawLimit, 100)
+        : 50;
+    const offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? rawOffset : 0;
+    const limitClause = limit !== null ? sql` LIMIT ${limit} OFFSET ${offset}` : sql``;
 
     const db = c.get("db");
     const isAny = hasPermission(user.role, "entries:manage:any");
@@ -77,8 +92,8 @@ export function createStaleRendersRouter(): Router<ServerEnv> {
     }>(
       db,
       summaryOnly
-        ? sql`SELECT e.id AS entry_id, e.slug, t.locale, t.title, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_mode = 'edge-fallback'${authorFilter} UNION SELECT e.id AS entry_id, e.slug, t.locale, t.title, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_version < ${targetVersion}${authorFilter}`
-        : sql`SELECT e.id AS entry_id, e.slug, t.locale, t.title, t.content_md, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_mode = 'edge-fallback'${authorFilter} UNION SELECT e.id AS entry_id, e.slug, t.locale, t.title, t.content_md, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_version < ${targetVersion}${authorFilter}`,
+        ? sql`SELECT e.id AS entry_id, e.slug, t.locale, t.title, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_mode = 'edge-fallback'${authorFilter} UNION SELECT e.id AS entry_id, e.slug, t.locale, t.title, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_version < ${targetVersion}${authorFilter}${limitClause}`
+        : sql`SELECT e.id AS entry_id, e.slug, t.locale, t.title, t.content_md, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_mode = 'edge-fallback'${authorFilter} UNION SELECT e.id AS entry_id, e.slug, t.locale, t.title, t.content_md, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_version < ${targetVersion}${authorFilter}${limitClause}`,
     );
 
     const items: StaleRenderItemDTO[] = rows.map((r) => ({
@@ -281,32 +296,15 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
         );
       }
 
+      requireTaskQueue(c.env);
+
       const payloadTasks: BackgroundTaskPayload[] = tasks.map((t) => ({
         type: "ai-translate-entry",
         data: { ...t, jobId },
       }));
-      const uiLocale = resolveRequestLocaleFromContext(c);
 
-      const mode = await enqueueOrRunTaskBatch(
-        c.env,
-        c.executionCtx,
-        payloadTasks,
-        async (batchTasks) => {
-          for (const task of batchTasks) {
-            const entryId = Number(task.data.entryId);
-            const targetLocale = task.data.targetLocale as SupportedLocale;
-            const sourceLocale = task.data.sourceLocale as SupportedLocale;
-            const overwrite = task.data.overwrite === true;
-            await translateEntryToLocale(rawDb, entryId, targetLocale, {
-              sourceLocale,
-              overwrite,
-              uiLocale,
-              env: c.env,
-              jobId,
-            });
-          }
-        },
-      );
+      await enqueueTaskBatch(c.env, payloadTasks);
+      const mode = "queue" as const;
 
       return c.json(
         {
@@ -408,7 +406,7 @@ export async function handlePatchTranslationRender(c: RouterContext<ServerEnv>):
     throw new AppError("FORBIDDEN", 403, "entries.notOwner");
   }
 
-  const clean = sanitizeRenderedHtml(input.renderedHtml);
+  const clean = await sanitizeRenderedHtml(input.renderedHtml);
   const { html, toc: extractedToc } = injectHeadingIdsAndExtractToc(clean);
   const plainText = extractPlainText(html);
   const toc = input.toc && input.toc.length > 0 ? input.toc : extractedToc;

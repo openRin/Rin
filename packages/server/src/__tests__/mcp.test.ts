@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import type { ApiErrorResponse, AuthTokenResponse, CreatePatResponse } from "@openrin/contracts";
 import { createApiApp, type RinEnv } from "../index.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
-import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
+import { createMockTaskQueue, drainMockTaskQueue, TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
 async function bootstrapMcpTest() {
   const sqlite = new Database(":memory:");
@@ -32,10 +32,16 @@ async function bootstrapMcpTest() {
     ),
   );
 
-  const env: RinEnv = { DB: createSqliteD1Mock(sqlite) };
+  const mockQueue = createMockTaskQueue();
+  const env: RinEnv = { DB: createSqliteD1Mock(sqlite), TASK_QUEUE: mockQueue.binding };
   const api = createApiApp({ plugins: TEST_BUILTIN_PLUGINS });
-  const req = (path: string, init?: RequestInit) =>
-    api.fetch(new Request(`https://rin.example${path}`, init), env);
+  const req = async (path: string, init?: RequestInit) => {
+    const res = await api.fetch(new Request(`https://rin.example${path}`, init), env);
+    if (mockQueue.messages.length > 0) {
+      await drainMockTaskQueue(mockQueue, env);
+    }
+    return res;
+  };
 
   const setupRes = await req("/v1/setup", {
     method: "POST",

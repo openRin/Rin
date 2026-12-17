@@ -157,12 +157,11 @@ export function buildServedCacheResponse(
   });
 }
 
-export function storeEdgePage(
+export async function storeEdgePage(
   requestUrl: string,
   response: Response,
-  waitUntil?: (promise: Promise<unknown>) => void,
   request?: Request,
-): Response {
+): Promise<Response> {
   const edgeCache = getDefaultEdgeCache();
   const epochHeader = response.headers.get("x-rin-cache-epoch") ?? "1";
   const cacheEpoch = Number.parseInt(epochHeader, 10) || 1;
@@ -187,13 +186,11 @@ export function storeEdgePage(
   const edgeClone = edgeCache ? storedResponse.clone() : null;
 
   if (edgeCache && edgeClone) {
-    const putPromise = (async () => {
-      try {
-        const existingMarker = await readEpochMarker(edgeCache, url.origin);
-        if (cacheEpoch < existingMarker.cacheEpoch) {
-          await edgeClone.body?.cancel().catch(() => {});
-          return;
-        }
+    try {
+      const existingMarker = await readEpochMarker(edgeCache, url.origin);
+      if (cacheEpoch < existingMarker.cacheEpoch) {
+        await edgeClone.body?.cancel().catch(() => {});
+      } else {
         await edgeCache.put(buildPageCacheKey(requestUrl), edgeClone);
         const markerPayload: EpochMarkerPayload = {
           cacheEpoch: Math.max(cacheEpoch, isolateKnownEpoch, existingMarker.cacheEpoch),
@@ -208,25 +205,16 @@ export function storeEdgePage(
             },
           }),
         );
-      } catch {
-        // Cache API persistence is best-effort
       }
-    })();
-    if (waitUntil) {
-      waitUntil(putPromise);
-    } else {
-      void putPromise;
+    } catch {
+      // Cache API persistence is best-effort
     }
   }
 
   return buildServedCacheResponse(storedResponse, "MISS", request);
 }
 
-export function invalidateEdgeEpoch(
-  origin: string,
-  newEpoch?: number,
-  waitUntil?: (promise: Promise<unknown>) => void,
-): Promise<void> {
+export async function invalidateEdgeEpoch(origin: string, newEpoch?: number): Promise<void> {
   const now = Date.now();
   isolateInvalidatedAt = Math.max(isolateInvalidatedAt, now);
   if (typeof newEpoch === "number" && Number.isFinite(newEpoch) && newEpoch > isolateKnownEpoch) {
@@ -234,37 +222,30 @@ export function invalidateEdgeEpoch(
   }
 
   const edgeCache = getDefaultEdgeCache();
-  if (!edgeCache) return Promise.resolve();
+  if (!edgeCache) return;
 
-  const task = (async () => {
-    const currentMarker = await readEpochMarker(edgeCache, origin);
-    const nextEpoch = Math.max(
-      isolateKnownEpoch,
-      currentMarker.cacheEpoch,
-      typeof newEpoch === "number" ? newEpoch : 0,
-    );
-    isolateKnownEpoch = nextEpoch;
+  const currentMarker = await readEpochMarker(edgeCache, origin);
+  const nextEpoch = Math.max(
+    isolateKnownEpoch,
+    currentMarker.cacheEpoch,
+    typeof newEpoch === "number" ? newEpoch : 0,
+  );
+  isolateKnownEpoch = nextEpoch;
 
-    const epochPayload: EpochMarkerPayload = {
-      cacheEpoch: nextEpoch,
-      invalidatedAt: isolateInvalidatedAt,
-    };
+  const epochPayload: EpochMarkerPayload = {
+    cacheEpoch: nextEpoch,
+    invalidatedAt: isolateInvalidatedAt,
+  };
 
-    await edgeCache
-      .put(
-        buildEpochMarkerKey(origin),
-        new Response(JSON.stringify(epochPayload), {
-          headers: {
-            "Content-Type": "application/json",
-            "Cache-Control": "public, max-age=600, s-maxage=600",
-          },
-        }),
-      )
-      .catch(() => {});
-  })();
-
-  if (waitUntil) {
-    waitUntil(task);
-  }
-  return task;
+  await edgeCache
+    .put(
+      buildEpochMarkerKey(origin),
+      new Response(JSON.stringify(epochPayload), {
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "public, max-age=600, s-maxage=600",
+        },
+      }),
+    )
+    .catch(() => {});
 }

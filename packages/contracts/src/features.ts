@@ -105,7 +105,7 @@ export const BUILTIN_FEATURE_MANIFESTS: readonly FeatureManifest[] = [
   {
     id: "ai-summary",
     name: "AI Summary",
-    description: "OpenAI-compatible entry summaries via Queue or waitUntil fallback",
+    description: "OpenAI-compatible entry summaries via Cloudflare Queue",
     version: "1.0.0",
     defaultEnabled: false,
     slots: ["entry:meta", "editor:actions"],

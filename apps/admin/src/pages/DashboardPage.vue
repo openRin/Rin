@@ -60,8 +60,8 @@ const bindingRows = computed<BindingStatusRow[]>(() => {
     {
       id: "queue",
       label: t("adminDashboard.bindingQueue"),
-      tone: b?.queue ? "success" : "muted",
-      statusText: b?.queue ? boundLabel(names?.queue) : t("adminDashboard.waitUntilFallback"),
+      tone: b?.queue ? "success" : "warning",
+      statusText: b?.queue ? boundLabel(names?.queue) : t("adminDashboard.missing"),
     },
     {
       id: "images",

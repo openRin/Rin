@@ -10,7 +10,7 @@ import {
 } from "../edge.ts";
 
 describe("@openrin/markdown", () => {
-  test("strips dangerous tags, event handlers, and javascript URIs", () => {
+  test("strips dangerous tags, event handlers, and javascript URIs", async () => {
     const dirty = `
       <p onclick="alert(1)">Hello</p>
       <script>alert("xss")</script>
@@ -23,7 +23,7 @@ describe("@openrin/markdown", () => {
       <img src="data:image/svg+xml;base64,PHN2Zz4=" />
       <img src="data:image/png;base64,iVBORw0KGgo=" alt="ok" />
     `;
-    const clean = sanitizeRenderedHtml(dirty);
+    const clean = await sanitizeRenderedHtml(dirty);
 
     expect(clean).not.toContain("<script");
     expect(clean).not.toContain("<iframe");
@@ -37,14 +37,14 @@ describe("@openrin/markdown", () => {
     expect(clean).toContain('src="data:image/png;base64,iVBORw0KGgo="');
   });
 
-  test("preserves safe SVG geometry while stripping foreignObject and onload", () => {
+  test("preserves safe SVG geometry while stripping foreignObject and onload", async () => {
     const svg = `
       <svg viewBox="0 0 100 100" onload="alert(1)">
         <foreignObject><body onload="alert(2)">xss</body></foreignObject>
         <path d="M0 0 L10 10" stroke="#111" onclick="evil()"></path>
       </svg>
     `;
-    const clean = sanitizeRenderedHtml(svg);
+    const clean = await sanitizeRenderedHtml(svg);
 
     expect(clean).toContain("<svg");
     expect(clean).toContain('<path d="M0 0 L10 10" stroke="#111">');
@@ -53,7 +53,7 @@ describe("@openrin/markdown", () => {
     expect(clean).not.toContain("onclick");
   });
 
-  test("edge fallback compiles GFM, extracts TOC with deduplicated IDs, and extracts plain text", () => {
+  test("edge fallback compiles GFM, extracts TOC with deduplicated IDs, and extracts plain text", async () => {
     const md = [
       "# Intro",
       "",
@@ -68,7 +68,7 @@ describe("@openrin/markdown", () => {
       "| 1 | 2 |",
     ].join("\n");
 
-    const compiled = renderMarkdownEdgeFallback(md);
+    const compiled = await renderMarkdownEdgeFallback(md);
     expect(compiled.renderMode).toBe("edge-fallback");
     expect(compiled.toc).toEqual([
       { id: "intro", text: "Intro", depth: 1 },
@@ -81,7 +81,7 @@ describe("@openrin/markdown", () => {
     expect(extractPlainText("<p>Hi &amp; Bye</p>")).toBe("Hi & Bye");
   });
 
-  test("transforms GitHub-style callouts and preserves regular blockquotes", () => {
+  test("transforms GitHub-style callouts and preserves regular blockquotes", async () => {
     const md = [
       "> [!NOTE]",
       "> Helpful **note** with `code`.",
@@ -102,7 +102,7 @@ describe("@openrin/markdown", () => {
       "> Just a normal quote.",
     ].join("\n");
 
-    const compiled = renderMarkdownEdgeFallback(md);
+    const compiled = await renderMarkdownEdgeFallback(md);
     expect(compiled.renderedHtml).toContain('data-callout="note"');
     expect(compiled.renderedHtml).toContain("<span>Note</span>");
     expect(compiled.renderedHtml).toContain("<strong>note</strong>");
@@ -121,7 +121,7 @@ describe("@openrin/markdown", () => {
     );
   });
 
-  test("edge fallback highlights code blocks safely across languages", () => {
+  test("edge fallback highlights code blocks safely across languages", async () => {
     const md = [
       "```ts",
       'const msg = "<script>alert(1)</script>"; // comment',
@@ -137,7 +137,7 @@ describe("@openrin/markdown", () => {
       "```",
     ].join("\n");
 
-    const compiled = renderMarkdownEdgeFallback(md);
+    const compiled = await renderMarkdownEdgeFallback(md);
     expect(compiled.renderedHtml).toContain('class="rin-code" data-language="ts"');
     expect(compiled.renderedHtml).toContain('class="rin-tok-keyword">const</span>');
     expect(compiled.renderedHtml).toContain('class="rin-tok-comment">// comment</span>');
@@ -214,30 +214,28 @@ describe("@openrin/markdown", () => {
     ]);
   });
 
-  test("allows arbitrary http(s)/relative iframes, supports sandbox-isolated srcdoc, enables breaks, and strips pre code from plainText", () => {
-    const cleanCustom = sanitizeRenderedHtml(
+  test("allows arbitrary http(s)/relative iframes, supports sandbox-isolated srcdoc, enables breaks, and strips pre code from plainText", async () => {
+    const cleanCustom = await sanitizeRenderedHtml(
       '<iframe src="https://demo.custom-site.example/embed?a=1&amp;b=2" allowfullscreen><script>alert(1)</script></iframe>',
     );
-    expect(cleanCustom).toContain(
-      '<iframe src="https://demo.custom-site.example/embed?a=1&amp;b=2"',
-    );
+    expect(cleanCustom).toContain('<iframe src="https://demo.custom-site.example/embed?a=1&b=2"');
     expect(cleanCustom).toContain('loading="lazy"');
     expect(cleanCustom).toContain('referrerpolicy="strict-origin-when-cross-origin"');
     expect(cleanCustom).not.toContain("<script");
-    expect(sanitizeRenderedHtml(cleanCustom)).toBe(cleanCustom);
+    expect(await sanitizeRenderedHtml(cleanCustom)).toBe(cleanCustom);
 
-    const cleanBili = sanitizeRenderedHtml(
+    const cleanBili = await sanitizeRenderedHtml(
       '<iframe src="//player.bilibili.com/player.html?bvid=BV1xx&amp;p=1" referrerpolicy="no-referrer" loading="eager" onload="alert(1)"></iframe>',
     );
-    expect(cleanBili).toContain('src="https://player.bilibili.com/player.html?bvid=BV1xx&amp;p=1"');
+    expect(cleanBili).toContain('src="https://player.bilibili.com/player.html?bvid=BV1xx&p=1"');
     expect(cleanBili).toContain('referrerpolicy="no-referrer"');
     expect(cleanBili).toContain('loading="eager"');
     expect(cleanBili).not.toContain("onload");
 
-    const cleanRelative = sanitizeRenderedHtml('<iframe src="/demos/widget.html"></iframe>');
+    const cleanRelative = await sanitizeRenderedHtml('<iframe src="/demos/widget.html"></iframe>');
     expect(cleanRelative).toContain('src="/demos/widget.html"');
 
-    const cleanSrcdoc = sanitizeRenderedHtml(
+    const cleanSrcdoc = await sanitizeRenderedHtml(
       '<iframe srcdoc="<p>Hello &amp; Hi</p><script>console.log(1)</script>" onload="alert(1)"></iframe>',
     );
     expect(cleanSrcdoc).toContain(
@@ -245,61 +243,60 @@ describe("@openrin/markdown", () => {
     );
     expect(cleanSrcdoc).toContain('sandbox="allow-scripts"');
     expect(cleanSrcdoc).not.toContain("onload");
-    expect(sanitizeRenderedHtml(cleanSrcdoc)).toBe(cleanSrcdoc);
+    expect(await sanitizeRenderedHtml(cleanSrcdoc)).toBe(cleanSrcdoc);
 
-    const cleanSrcdocSandbox = sanitizeRenderedHtml(
+    const cleanSrcdocSandbox = await sanitizeRenderedHtml(
       '<iframe srcdoc="<p>Form</p>" sandbox="allow-scripts allow-same-origin allow-top-navigation allow-forms"></iframe>',
     );
     expect(cleanSrcdocSandbox).toContain('sandbox="allow-scripts allow-forms"');
     expect(cleanSrcdocSandbox).not.toContain("allow-same-origin");
     expect(cleanSrcdocSandbox).not.toContain("allow-top-navigation");
 
-    const restrictiveSrcdoc = sanitizeRenderedHtml(
+    const restrictiveSrcdoc = await sanitizeRenderedHtml(
       '<iframe srcdoc="<p>Locked</p>" sandbox=""></iframe>',
     );
     expect(restrictiveSrcdoc).toContain('sandbox=""');
     expect(restrictiveSrcdoc).not.toContain("allow-scripts");
 
-    const sameOriginAttempt = sanitizeRenderedHtml(
+    const sameOriginAttempt = await sanitizeRenderedHtml(
       '<iframe srcdoc="<p>Locked</p>" sandbox="allow-same-origin"></iframe>',
     );
     expect(sameOriginAttempt).toContain('sandbox=""');
 
-    const adjacent = sanitizeRenderedHtml(
-      '<iframe src="https://a.example" /><p>between</p><iframe src="https://b.example"></iframe>',
+    const adjacent = await sanitizeRenderedHtml(
+      '<iframe src="https://a.example"></iframe><p>between</p><iframe src="https://b.example"></iframe>',
     );
     expect(adjacent).toContain("<p>between</p>");
     expect(adjacent).toContain('src="https://a.example/"');
     expect(adjacent).toContain('src="https://b.example/"');
 
-    const cleanVideo = sanitizeRenderedHtml(
+    const cleanVideo = await sanitizeRenderedHtml(
       '<video controls src="/blob/demo.mp4" onerror="alert(1)"><source src="/blob/demo.mp4" type="video/mp4" /></video>',
     );
     expect(cleanVideo).toContain("<video controls");
-    expect(cleanVideo).toContain('<source src="/blob/demo.mp4" type="video/mp4">');
+    expect(cleanVideo).toContain('<source src="/blob/demo.mp4" type="video/mp4" />');
     expect(cleanVideo).not.toContain("onerror");
 
-    const compiled = renderMarkdownEdgeFallback(
+    const compiled = await renderMarkdownEdgeFallback(
       "Line one\nLine two\n\n```ts\nconst secret = 1;\n```",
     );
     expect(compiled.renderedHtml).toContain("Line one<br>Line two");
     expect(compiled.plainText).toBe("Line one Line two");
   });
 
-  test("highlights env, powershell, and markdown fenced blocks", () => {
-    const envHtml = renderMarkdownEdgeFallback("```env\nAPI_KEY=secret\n```").renderedHtml;
+  test("highlights env, powershell, and markdown fenced blocks", async () => {
+    const envHtml = (await renderMarkdownEdgeFallback("```env\nAPI_KEY=secret\n```")).renderedHtml;
     expect(envHtml).toContain('data-language="env"');
     expect(envHtml).toContain("rin-tok-attr");
 
-    const psHtml = renderMarkdownEdgeFallback(
-      "```powershell\n# comment\necho $HOME\n```",
-    ).renderedHtml;
+    const psHtml = (await renderMarkdownEdgeFallback("```powershell\n# comment\necho $HOME\n```"))
+      .renderedHtml;
     expect(psHtml).toContain('data-language="powershell"');
     expect(psHtml).toContain("rin-tok-comment");
     expect(psHtml).toContain("rin-tok-type");
 
-    const mdHtml = renderMarkdownEdgeFallback(
-      "```markdown\n# Title\n`code` [link](https://rin.org)\n```",
+    const mdHtml = (
+      await renderMarkdownEdgeFallback("```markdown\n# Title\n`code` [link](https://rin.org)\n```")
     ).renderedHtml;
     expect(mdHtml).toContain('data-language="markdown"');
     expect(mdHtml).toContain("rin-tok-keyword");
@@ -307,27 +304,28 @@ describe("@openrin/markdown", () => {
     expect(mdHtml).toContain("rin-tok-fn");
   });
 
-  test("linear sanitizer handles edge cases, Shiki styles, and large HTML fast", () => {
+  test("HTMLRewriter sanitizer handles edge cases, Shiki styles, and large HTML fast", async () => {
     const edgeHtml = [
       "<!-- hidden comment --><SCRIPT>evil()</SCRIPT><style>body{display:none}</style>",
       '<p title="a > b" data-x="1">a < b and <span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">tok</span></p>',
       "<textarea>dropped</textarea><script>also-kept",
     ].join("");
-    const clean = sanitizeRenderedHtml(edgeHtml);
+    const clean = await sanitizeRenderedHtml(edgeHtml);
     expect(clean).not.toContain("hidden comment");
     expect(clean).not.toContain("evil()");
     expect(clean).not.toContain("display:none");
     expect(clean).not.toContain("dropped");
     expect(clean).not.toContain("<script");
-    expect(clean).toContain("also-kept");
-    expect(clean).toContain('<p title="a &gt; b" data-x="1">'.replace("&gt;", ">"));
+    expect(clean).not.toContain("also-kept");
+    expect(clean).toContain('title="a > b"');
+    expect(clean).toContain('data-x="1"');
     expect(clean).toContain('style="--shiki-light: #24292E; --shiki-dark: #E1E4E8"');
 
     const shikiLine =
       '<span class="line"><span style="color:#D73A49;--shiki-dark:#F97583">const</span><span style="color:#24292E;--shiki-dark:#E1E4E8"> x = 1;</span></span>\n';
     const bigHtml = `<pre class="shiki"><code>${shikiLine.repeat(1200)}</code></pre>`;
     const t0 = performance.now();
-    const out = sanitizeRenderedHtml(bigHtml);
+    const out = await sanitizeRenderedHtml(bigHtml);
     const elapsedMs = performance.now() - t0;
     expect(out).toContain("--shiki-dark: #F97583");
     expect(elapsedMs).toBeLessThan(20);

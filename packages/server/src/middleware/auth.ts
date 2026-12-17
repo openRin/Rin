@@ -149,17 +149,10 @@ export const resolveAuthMiddleware: MiddlewareHandler<ServerEnv> = async (c, nex
         c.set("user", matchedUser);
         c.set("authMode", "pat");
         if (shouldUpdatePatLastUsed(c.env.DB, matchedTokenId, nowMs)) {
-          const touchPromise = c.env.DB.prepare(
-            "UPDATE api_tokens SET last_used_at = ? WHERE id = ?",
-          )
+          await c.env.DB.prepare("UPDATE api_tokens SET last_used_at = ? WHERE id = ?")
             .bind(nowIso, matchedTokenId)
             .run()
             .catch(() => {});
-          if (c.executionCtx && typeof c.executionCtx.waitUntil === "function") {
-            c.executionCtx.waitUntil(touchPromise);
-          } else {
-            await touchPromise;
-          }
         }
       }
       endTiming?.(authDesc);

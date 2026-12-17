@@ -168,7 +168,9 @@ export function createAdminSettingsRoutes(
       }
       if (input.siteFooter !== undefined) {
         const footerMd = input.siteFooter;
-        const footerHtml = footerMd.trim() ? renderMarkdownEdgeFallback(footerMd).renderedHtml : "";
+        const footerHtml = footerMd.trim()
+          ? (await renderMarkdownEdgeFallback(footerMd)).renderedHtml
+          : "";
         updates.push({
           key: SETTING_KEYS.SITE_FOOTER,
           value: { footerMd, footerHtml },
@@ -204,7 +206,7 @@ export function createAdminSettingsRoutes(
           if (!sec || !secInput || typeof secInput !== "object" || Array.isArray(secInput)) {
             throw new AppError("VALIDATION_ERROR", 400, "settings.invalidPayload");
           }
-          sec.write({
+          await sec.write({
             input: secInput,
             env: envRecord,
             reqUrl: c.req.url,

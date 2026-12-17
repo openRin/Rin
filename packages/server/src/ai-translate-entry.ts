@@ -273,7 +273,7 @@ export async function translateEntryToLocale(
   const nextSummary = translated.summary ?? "";
   const nextAiSummary = translated.aiSummary?.trim() || null;
   const nextContentMd = translated.contentMd?.trim() ? translated.contentMd : source.content_md;
-  const compiled = renderMarkdownEdgeFallback(nextContentMd);
+  const compiled = await renderMarkdownEdgeFallback(nextContentMd);
   const nowIso = new Date().toISOString();
 
   const writeStmts: D1PreparedStatement[] = [];

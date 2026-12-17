@@ -7,6 +7,7 @@ const HEALTH_USER_AGENT = "Rin-FriendHealthCheck/1.0 (+https://github.com/openri
 export interface CheckFriendsHealthOptions {
   selfHost?: string;
   fetchImpl?: typeof fetch;
+  limit?: number;
 }
 
 function isSameHost(siteUrl: string, selfHost: string | undefined): boolean {
@@ -61,8 +62,12 @@ export async function checkAllFriendsHealth(
   db: D1Database,
   options?: CheckFriendsHealthOptions,
 ): Promise<Array<{ id: number; healthStatus: string }>> {
+  const limit = Math.max(1, Math.min(200, Math.floor(options?.limit ?? 20)));
   const res = await db
-    .prepare("SELECT id, site_url FROM friends WHERE status = 'approved'")
+    .prepare(
+      "SELECT id, site_url FROM friends WHERE status = 'approved' ORDER BY last_checked_at ASC LIMIT ?",
+    )
+    .bind(limit)
     .all<{ id: number; site_url: string }>();
   const rows = res.results ?? [];
   if (rows.length === 0) {

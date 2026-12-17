@@ -2,7 +2,6 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import {
   buildRinArchiveZip,
   extractInlineDataImagesToRelative,
@@ -11,7 +10,9 @@ import {
 import { parseFrontmatter, serializeFrontmatter } from "../archive-yaml.ts";
 import type { RinEnv } from "../env.ts";
 import { exportRinArchiveStream, importRinArchive } from "../services/importer-archive.ts";
+import { buildNativeZip, unzipNative } from "../zip-native.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
+import { createMockTaskQueue } from "./test-plugins.ts";
 
 function getZipEntryCompressionMethod(zipBytes: Uint8Array, filename: string): number | null {
   const nameBytes = new TextEncoder().encode(filename);
@@ -68,6 +69,7 @@ function createMockR2Env(
 ) {
   return {
     DB: d1,
+    TASK_QUEUE: createMockTaskQueue().binding,
     MEDIA_BUCKET: {
       get: async (key: string) => {
         const hit = r2Store.get(key);
@@ -150,9 +152,9 @@ describe("rin-export-v2 markdown folder archive", () => {
     expect(files).toEqual(["./0001.png"]);
   });
 
-  test("buildRinArchiveZip (v2) stores raster images with STORE (0) and markdown/json with DEFLATE (8)", () => {
+  test("buildRinArchiveZip (v2) stores raster images with STORE (0) and markdown/json with DEFLATE (8)", async () => {
     const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]);
-    const zipBytes = buildRinArchiveZip({
+    const zipBytes = await buildRinArchiveZip({
       manifest: { version: "rin-export-v2", source: "next", exportedAt: "2026-12-16T00:00:00Z" },
       feeds: [{ id: 1, type: "post", slug: "hello", title: "Hello", content: "![x](./0001.png)" }],
       moments: [],
@@ -164,7 +166,7 @@ describe("rin-export-v2 markdown folder archive", () => {
 
     expect(getZipEntryCompressionMethod(zipBytes, "posts/hello/0001.png")).toBe(0);
     expect(getZipEntryCompressionMethod(zipBytes, "posts/hello/index.md")).toBe(8);
-    const parsed = parseRinArchiveZip(zipBytes);
+    const parsed = await parseRinArchiveZip(zipBytes);
     expect(parsed.manifest.version).toBe("rin-export-v2");
     expect(parsed.feeds[0]?.baseDir).toBe("posts/hello");
     expect(parsed.imageFiles.get("posts/hello/0001.png")).toEqual(pngBytes);
@@ -261,9 +263,9 @@ describe("rin-export-v2 markdown folder archive", () => {
     const env = createMockR2Env(d1, r2Store);
     const stream = await exportRinArchiveStream(db, env);
     const zipBytes = new Uint8Array(await new Response(stream).arrayBuffer());
-    const archive = unzipSync(zipBytes);
+    const archive = await unzipNative(zipBytes);
 
-    const manifest = JSON.parse(strFromU8(archive["manifest.json"]!));
+    const manifest = JSON.parse(Buffer.from(archive["manifest.json"]!).toString("utf8"));
     expect(manifest.version).toBe("rin-export-v2");
     expect(archive["posts/post-a/index.md"]).toBeDefined();
     expect(archive["posts/post-a/index.en.md"]).toBeDefined();
@@ -276,13 +278,13 @@ describe("rin-export-v2 markdown folder archive", () => {
     expect(archive["moments/0001/0001.png"]).toBeDefined();
     expect(archive["friends/0001.png"]).toBeDefined();
 
-    const postAMd = strFromU8(archive["posts/post-a/index.md"]!);
+    const postAMd = Buffer.from(archive["posts/post-a/index.md"]!).toString("utf8");
     expect(postAMd).toContain("./0001.png");
     expect(postAMd).toContain("cover: ./cover.png");
     expect(postAMd).not.toContain("rin-inline://");
     expect(postAMd).not.toContain("data:image/");
 
-    const postBMd = strFromU8(archive["posts/post-b/index.md"]!);
+    const postBMd = Buffer.from(archive["posts/post-b/index.md"]!).toString("utf8");
     expect(postBMd).toContain("./0001.png");
 
     // Round-trip into a fresh DB -> Post A ./0001.png and Post B ./0001.png must NOT collide
@@ -294,7 +296,9 @@ describe("rin-export-v2 markdown folder archive", () => {
       d1: target.d1,
       env: targetEnv,
       userId: 1,
-      file: new File([zipBytes], "rin-backup.zip", { type: "application/zip" }),
+      file: new File([zipBytes as unknown as BlobPart], "rin-backup.zip", {
+        type: "application/zip",
+      }),
       includeEntries: true,
       includeMoments: true,
       includeFriends: true,
@@ -323,12 +327,20 @@ describe("rin-export-v2 markdown folder archive", () => {
 
   test("importRinArchive deduplicates identical images across folders via SHA-256 and imports manifest-less Markdown ZIPs", async () => {
     const sharedImg = new Uint8Array([137, 80, 78, 71, 9, 8, 7, 6]);
-    const zipBytes = zipSync({
-      "posts/one/index.md": strToU8("---\ntitle: One\n---\n\n![img](./pic.png)\n"),
-      "posts/one/pic.png": [sharedImg, { level: 0 }],
-      "posts/two/index.md": strToU8("---\ntitle: Two\n---\n\n![img](./pic.png)\n"),
-      "posts/two/pic.png": [sharedImg, { level: 0 }],
-    });
+    const zipBytes = await buildNativeZip([
+      {
+        name: "posts/one/index.md",
+        bytes: Buffer.from("---\ntitle: One\n---\n\n![img](./pic.png)\n", "utf8"),
+        compress: true,
+      },
+      { name: "posts/one/pic.png", bytes: sharedImg, compress: false },
+      {
+        name: "posts/two/index.md",
+        bytes: Buffer.from("---\ntitle: Two\n---\n\n![img](./pic.png)\n", "utf8"),
+        compress: true,
+      },
+      { name: "posts/two/pic.png", bytes: sharedImg, compress: false },
+    ]);
 
     const target = setupExportDb();
     const targetEnv = createMockR2Env(target.d1);
@@ -337,7 +349,9 @@ describe("rin-export-v2 markdown folder archive", () => {
       d1: target.d1,
       env: targetEnv,
       userId: 1,
-      file: new File([zipBytes], "markdown-folder.zip", { type: "application/zip" }),
+      file: new File([zipBytes as unknown as BlobPart], "markdown-folder.zip", {
+        type: "application/zip",
+      }),
       includeEntries: true,
       includeMoments: false,
       includeFriends: false,

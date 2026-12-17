@@ -1,12 +1,14 @@
 import type { MirrorSyncJobDTO } from "@openrin/contracts";
 import { fetchSiteContextFast } from "@openrin/core/fast-reader";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
-import { type RinEnv, resolveMirrorBucket } from "@openrin/server";
+import { type RinEnv, resolveMirrorBucket, resolveTaskQueue } from "@openrin/server";
 import { handleMetaRequest } from "../handlers/meta.ts";
 import { handleSsrRequest } from "../ssr/render-page.tsx";
 
 const MANIFEST_KEY = "_rin_mirror_manifest.json";
 const PROGRESS_KEY = "_rin_mirror_progress.json";
+const JOB_PLAN_PREFIX = "_rin_mirror_job_";
+const MIRROR_BATCH_SIZE = 4;
 const EXACT_FILE_RE =
   /^(?:robots\.txt|sitemap\.xml|rss\.xml|atom\.xml|feed\.json|[a-z]{2}(?:-[a-z]{2})?\/(?:rss\.xml|atom\.xml|feed\.json))$/i;
 const FEED_OR_META_PATH_RE =
@@ -286,6 +288,386 @@ function entryToLocalizedPaths(
 ): string[] {
   const base = entry.type === "page" ? `/${entry.slug}` : `/post/${entry.slug}`;
   return locales.map((loc) => buildLocalizedPath(base, loc as never, defaultLocale as never));
+}
+
+interface MirrorJobPlan {
+  jobId: string;
+  scope: string;
+  startedAt: string;
+  epoch: number;
+  pathsToWrite: string[];
+  keysToDelete: string[];
+  writtenKeys: string[];
+  baseKeys: string[];
+  entryKeys: Record<string, string[]>;
+}
+
+async function prepareMirrorPlan(
+  env: RinEnv,
+  hint: MirrorMutationHint,
+  d1Bookmark?: string,
+): Promise<{
+  scope: string;
+  epoch: number;
+  pathsToWrite: string[];
+  keysToDelete: string[];
+  baseKeys: string[];
+  entryKeys: Record<string, string[]>;
+} | null> {
+  const mirror = resolveMirrorBucket(env);
+  if (!mirror || hint.scope === "none") return null;
+
+  const db = resolveMirrorDb(env.DB, d1Bookmark);
+  const manifest = hint.scope === "full" ? null : await readMirrorManifest(mirror.bucket);
+
+  if (hint.scope === "full" || !manifest) {
+    const prev = await readMirrorManifest(mirror.bucket);
+    const site = await fetchSiteContextFast(db);
+    const [entriesRes, tagsRes] = await db.batch([
+      db.prepare(`SELECT id, slug, type, listed FROM entries WHERE ${PUBLISHED_SQL}`),
+      db.prepare(
+        `SELECT DISTINCT t.slug FROM tags t INNER JOIN entry_tags et ON et.tag_id = t.id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL}`,
+      ),
+    ]);
+    const entries = (entriesRes?.results ?? []) as PublishedEntryRow[];
+    const listedPosts = entries.filter((e) => e.type === "post" && Boolean(e.listed)).length;
+    const { enabledLocales, defaultLocale } = site.i18n;
+    const paths = new Set(
+      buildCorePaths(enabledLocales, defaultLocale, listedPosts, site.pageSize, site.modules),
+    );
+    for (const row of (tagsRes?.results ?? []) as Array<{ slug: string }>) {
+      for (const loc of enabledLocales) {
+        paths.add(buildLocalizedPath(`/tags/${row.slug}`, loc as never, defaultLocale as never));
+      }
+    }
+    const entryKeys: Record<string, string[]> = {};
+    for (const entry of entries) {
+      const ePaths = entryToLocalizedPaths(entry, enabledLocales, defaultLocale);
+      entryKeys[String(entry.id)] = ePaths.map(publicPathToR2Key);
+      for (const p of ePaths) paths.add(p);
+    }
+    const plannedKeys = new Set([...paths].map(publicPathToR2Key));
+    const keysToDelete = (prev?.keys ?? []).filter((k) => !plannedKeys.has(k));
+    return {
+      scope: "full",
+      epoch: site.cacheEpoch,
+      pathsToWrite: [...paths],
+      keysToDelete,
+      baseKeys: [],
+      entryKeys,
+    };
+  }
+
+  const site = await fetchSiteContextFast(db);
+  const { enabledLocales, defaultLocale } = site.i18n;
+  const lp = (p: string, loc: string) =>
+    buildLocalizedPath(p, loc as never, defaultLocale as never);
+  const pathsToWrite = new Set<string>();
+  const keysToDelete = new Set<string>();
+  const keySet = new Set(manifest.keys);
+  const entryKeys = { ...manifest.entryKeys };
+
+  if (hint.scope === "moments" || hint.scope === "friends") {
+    const enabled = Boolean(site.modules[hint.scope]);
+    for (const loc of enabledLocales) {
+      const p = lp(`/${hint.scope}`, loc);
+      if (enabled) pathsToWrite.add(p);
+      else keysToDelete.add(publicPathToR2Key(p));
+    }
+  } else if (hint.scope === "comment") {
+    if (!hint.entryId) {
+      return prepareMirrorPlan(env, { scope: "full" }, d1Bookmark);
+    }
+    const row = await db
+      .prepare(`SELECT slug, type FROM entries WHERE id = ? AND ${PUBLISHED_SQL} LIMIT 1`)
+      .bind(hint.entryId)
+      .first<{ slug: string; type: "post" | "page" }>();
+    if (row) {
+      for (const p of entryToLocalizedPaths(row, enabledLocales, defaultLocale))
+        pathsToWrite.add(p);
+    }
+  } else if (hint.scope === "entry") {
+    const entryIdStr = hint.entryId ? String(hint.entryId) : "";
+    const prevEntryKeys = entryIdStr ? (entryKeys[entryIdStr] ?? []) : [];
+    const [entryRow, countRow, entryTagsRes] = await db.batch([
+      hint.entryId
+        ? db
+            .prepare(`SELECT id, slug, type FROM entries WHERE id = ? AND ${PUBLISHED_SQL} LIMIT 1`)
+            .bind(hint.entryId)
+        : db.prepare("SELECT NULL AS id WHERE 0"),
+      db.prepare(
+        `SELECT COUNT(*) AS cnt FROM entries WHERE type = 'post' AND listed = 1 AND ${PUBLISHED_SQL}`,
+      ),
+      hint.entryId
+        ? db
+            .prepare(
+              "SELECT t.slug FROM tags t INNER JOIN entry_tags et ON et.tag_id = t.id WHERE et.entry_id = ?",
+            )
+            .bind(hint.entryId)
+        : db.prepare("SELECT NULL AS slug WHERE 0"),
+    ]);
+    const entry = (entryRow?.results?.[0] ?? null) as {
+      id: number;
+      slug: string;
+      type: "post" | "page";
+    } | null;
+    if (entry?.type === "page" || prevEntryKeys.some((k) => !isPostMirrorKey(k))) {
+      return prepareMirrorPlan(env, { scope: "full" }, d1Bookmark);
+    }
+    const newEntryPaths = entry ? entryToLocalizedPaths(entry, enabledLocales, defaultLocale) : [];
+    const newEntryKeys = newEntryPaths.map(publicPathToR2Key);
+    for (const oldKey of prevEntryKeys) {
+      if (!newEntryKeys.includes(oldKey)) keysToDelete.add(oldKey);
+    }
+    if (entryIdStr) {
+      if (newEntryKeys.length > 0) entryKeys[entryIdStr] = newEntryKeys;
+      else delete entryKeys[entryIdStr];
+    }
+    const listedPosts = Number((countRow?.results?.[0] as { cnt?: number } | undefined)?.cnt ?? 0);
+    for (const p of newEntryPaths) pathsToWrite.add(p);
+    for (const p of buildCorePaths(
+      enabledLocales,
+      defaultLocale,
+      listedPosts,
+      site.pageSize,
+      site.modules,
+    )) {
+      if (!p.endsWith("/moments") && !p.endsWith("/friends") && !p.endsWith("/search"))
+        pathsToWrite.add(p);
+    }
+    for (const row of (entryTagsRes?.results ?? []) as Array<{ slug: string }>) {
+      for (const loc of enabledLocales) pathsToWrite.add(lp(`/tags/${row.slug}`, loc));
+    }
+    if (!entry) {
+      for (const loc of enabledLocales) pathsToWrite.add(lp("/tags", loc));
+    }
+  }
+
+  for (const k of keysToDelete) keySet.delete(k);
+  return {
+    scope: hint.scope,
+    epoch: site.cacheEpoch,
+    pathsToWrite: [...pathsToWrite],
+    keysToDelete: [...keysToDelete],
+    baseKeys: [...keySet],
+    entryKeys,
+  };
+}
+
+export async function dispatchMirrorSyncChunked(
+  env: RinEnv,
+  origin: string,
+  hint: MirrorMutationHint,
+  options?: { trackProgress?: boolean; startedAt?: string; d1Bookmark?: string },
+): Promise<{ queued: boolean; written: number }> {
+  const mirror = resolveMirrorBucket(env);
+  const plan = await prepareMirrorPlan(env, hint, options?.d1Bookmark);
+  if (!mirror || !plan) {
+    return { queued: false, written: 0 };
+  }
+  const startedAt = options?.startedAt ?? new Date().toISOString();
+  const trackProgress = Boolean(options?.trackProgress);
+
+  if (plan.pathsToWrite.length <= MIRROR_BATCH_SIZE) {
+    const writtenKeys: string[] = [];
+    for (const p of plan.pathsToWrite) {
+      const key = await renderPathToR2(mirror.bucket, env, origin, p, options?.d1Bookmark);
+      if (key) writtenKeys.push(key);
+    }
+    for (let i = 0; i < plan.keysToDelete.length; i += 20) {
+      await Promise.all(
+        plan.keysToDelete.slice(i, i + 20).map((k) => mirror.bucket.delete(k).catch(() => {})),
+      );
+    }
+    const finalKeys = [...new Set([...plan.baseKeys, ...writtenKeys])];
+    await writeMirrorManifest(mirror.bucket, {
+      epoch: plan.epoch,
+      keys: finalKeys,
+      entryKeys: plan.entryKeys,
+    });
+    const purgeUrls = [...writtenKeys, ...plan.keysToDelete].map((k) =>
+      r2KeyToPublicUrl(origin, k),
+    );
+    const purged = await purgeCloudflareZoneUrls(env, purgeUrls);
+    if (trackProgress) {
+      const now = new Date().toISOString();
+      await writeMirrorSyncProgress(mirror.bucket, {
+        status: "completed",
+        total: plan.pathsToWrite.length,
+        completed: plan.pathsToWrite.length,
+        written: writtenKeys.length,
+        deleted: plan.keysToDelete.length,
+        purged,
+        startedAt,
+        updatedAt: now,
+        finishedAt: now,
+        durationMs: Math.max(0, Date.now() - Date.parse(startedAt)),
+      }).catch(() => {});
+    }
+    return { queued: false, written: writtenKeys.length };
+  }
+
+  const queue = resolveTaskQueue(env);
+  if (!queue) {
+    throw new Error("TASK_QUEUE is required for chunked mirror sync");
+  }
+  const jobId = crypto.randomUUID();
+  const jobPlan: MirrorJobPlan = {
+    jobId,
+    scope: plan.scope,
+    startedAt,
+    epoch: plan.epoch,
+    pathsToWrite: plan.pathsToWrite,
+    keysToDelete: plan.keysToDelete,
+    writtenKeys: [],
+    baseKeys: plan.baseKeys,
+    entryKeys: plan.entryKeys,
+  };
+  await mirror.bucket.put(`${JOB_PLAN_PREFIX}${jobId}.json`, JSON.stringify(jobPlan), {
+    httpMetadata: { contentType: "application/json", cacheControl: "no-store" },
+  });
+  if (trackProgress) {
+    await writeMirrorSyncProgress(mirror.bucket, {
+      status: "running",
+      total: plan.pathsToWrite.length,
+      completed: 0,
+      written: 0,
+      deleted: 0,
+      purged: 0,
+      startedAt,
+      updatedAt: new Date().toISOString(),
+      finishedAt: null,
+      durationMs: null,
+    }).catch(() => {});
+  }
+  await queue.binding.send({
+    type: "mirror:render-batch",
+    data: {
+      jobId,
+      origin,
+      offset: 0,
+      d1Bookmark: options?.d1Bookmark,
+      trackProgress,
+    },
+  });
+  return { queued: true, written: 0 };
+}
+
+export async function processMirrorRenderBatch(
+  env: RinEnv,
+  data: {
+    jobId: string;
+    origin: string;
+    offset: number;
+    d1Bookmark?: string;
+    trackProgress?: boolean;
+  },
+): Promise<void> {
+  const mirror = resolveMirrorBucket(env);
+  const queue = resolveTaskQueue(env);
+  if (!mirror || !queue) return;
+
+  const planKey = `${JOB_PLAN_PREFIX}${data.jobId}.json`;
+  const obj = await mirror.bucket.get(planKey);
+  if (!obj) return;
+  const plan = JSON.parse(await obj.text()) as MirrorJobPlan;
+
+  const offset = Math.max(0, data.offset);
+  const batchPaths = plan.pathsToWrite.slice(offset, offset + MIRROR_BATCH_SIZE);
+  for (const p of batchPaths) {
+    const key = await renderPathToR2(mirror.bucket, env, data.origin, p, data.d1Bookmark);
+    if (key) plan.writtenKeys.push(key);
+  }
+
+  await mirror.bucket.put(planKey, JSON.stringify(plan), {
+    httpMetadata: { contentType: "application/json", cacheControl: "no-store" },
+  });
+
+  const nextOffset = offset + batchPaths.length;
+  if (data.trackProgress) {
+    await writeMirrorSyncProgress(mirror.bucket, {
+      status: "running",
+      total: plan.pathsToWrite.length,
+      completed: Math.min(nextOffset, plan.pathsToWrite.length),
+      written: plan.writtenKeys.length,
+      deleted: 0,
+      purged: 0,
+      startedAt: plan.startedAt,
+      updatedAt: new Date().toISOString(),
+      finishedAt: null,
+      durationMs: null,
+    }).catch(() => {});
+  }
+
+  if (nextOffset < plan.pathsToWrite.length) {
+    await queue.binding.send({
+      type: "mirror:render-batch",
+      data: {
+        jobId: data.jobId,
+        origin: data.origin,
+        offset: nextOffset,
+        d1Bookmark: data.d1Bookmark,
+        trackProgress: data.trackProgress,
+      },
+    });
+  } else {
+    await queue.binding.send({
+      type: "mirror:finalize",
+      data: {
+        jobId: data.jobId,
+        origin: data.origin,
+        trackProgress: data.trackProgress,
+      },
+    });
+  }
+}
+
+export async function processMirrorFinalize(
+  env: RinEnv,
+  data: { jobId: string; origin: string; trackProgress?: boolean },
+): Promise<void> {
+  const mirror = resolveMirrorBucket(env);
+  if (!mirror) return;
+
+  const planKey = `${JOB_PLAN_PREFIX}${data.jobId}.json`;
+  const obj = await mirror.bucket.get(planKey);
+  if (!obj) return;
+  const plan = JSON.parse(await obj.text()) as MirrorJobPlan;
+
+  for (let i = 0; i < plan.keysToDelete.length; i += 20) {
+    await Promise.all(
+      plan.keysToDelete.slice(i, i + 20).map((k) => mirror.bucket.delete(k).catch(() => {})),
+    );
+  }
+
+  const finalKeys = [...new Set([...plan.baseKeys, ...plan.writtenKeys])];
+  await writeMirrorManifest(mirror.bucket, {
+    epoch: plan.epoch,
+    keys: finalKeys,
+    entryKeys: plan.entryKeys,
+  });
+
+  const purgeUrls = [...plan.writtenKeys, ...plan.keysToDelete].map((k) =>
+    r2KeyToPublicUrl(data.origin, k),
+  );
+  const purged = await purgeCloudflareZoneUrls(env, purgeUrls);
+  await mirror.bucket.delete(planKey).catch(() => {});
+
+  if (data.trackProgress) {
+    const now = new Date().toISOString();
+    await writeMirrorSyncProgress(mirror.bucket, {
+      status: "completed",
+      total: plan.pathsToWrite.length,
+      completed: plan.pathsToWrite.length,
+      written: plan.writtenKeys.length,
+      deleted: plan.keysToDelete.length,
+      purged,
+      startedAt: plan.startedAt,
+      updatedAt: now,
+      finishedAt: now,
+      durationMs: Math.max(0, Date.now() - Date.parse(plan.startedAt)),
+    }).catch(() => {});
+  }
 }
 
 export async function syncMirrorFull(

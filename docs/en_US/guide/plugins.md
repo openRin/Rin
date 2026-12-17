@@ -28,13 +28,63 @@ If a plugin lives in a private repository, provide `GITHUB_TOKEN` in the build e
 RIN_PLUGINS="local:./my-plugin" bun run build
 ```
 
-### Pruning Built-in Plugins (`RIN_BUILTIN_PLUGINS`)
+### Pruning & Opt-in Built-in Plugins (`RIN_BUILTIN_PLUGINS` / `RIN_PLUGINS`)
 
-All 15 built-in plugins live in `plugins/*` and are bundled by default. To include only a custom subset at build time, set `RIN_BUILTIN_PLUGINS`:
+Rin includes 15 default built-in plugins in `plugins/*`, plus optional built-in plugins (such as `db-migrator`) that are **not** bundled by default.
+
+To include an opt-in built-in plugin, add `builtin:<id>` to `RIN_PLUGINS`:
+
+```bash
+RIN_PLUGINS="builtin:db-migrator" bun run build
+```
+
+To customize the exact list of built-in plugins bundled at build time, set `RIN_BUILTIN_PLUGINS`:
 
 ```bash
 RIN_BUILTIN_PLUGINS="auth,entries,media,renderer-jsx,themes" bun run build
 ```
+
+## Available Plugins
+
+### Core Built-in Plugins (Locked, Always Bundled)
+
+| ID | Description |
+| :--- | :--- |
+| `auth` | Authentication, sessions, PATs, GitHub OAuth, and RBAC |
+| `entries` | Posts, pages, multi-lingual translations, and Queue compilation |
+| `renderer-jsx` | Edge SSR JSX renderer and Live Islands runtime |
+| `themes` | Theme registry, settings, and active theme resolution |
+
+### Default Bundled Built-in Plugins
+
+| ID | Default Runtime State | Description |
+| :--- | :--- | :--- |
+| `media` | Enabled | Media library, R2/S3 signed uploads, and image variants |
+| `tags` | Enabled | Entry tagging, tag cloud, and tag filtering |
+| `comments` | Enabled | Nested comments, moderation, Turnstile, and webhooks |
+| `search` | Enabled | Multi-lingual D1 FTS5 full-text search |
+| `moments` | Enabled | Short-form status stream and microblog |
+| `friends` | Enabled | Blogroll links, applications, and Cron health checks |
+| `analytics` | Enabled | Privacy-first PV counter and HyperLogLog UV tracking |
+| `analytics-insights` | Enabled | Time-series visit & comment charts with tiered compaction |
+| `ai-summary` | Disabled | OpenAI-compatible summaries and batch translation via Queue |
+| `importer` | Enabled | Markdown, WordPress XML, and Rin `.zip` backup import/export |
+| `mcp` | Enabled | Built-in Streamable HTTP MCP server (`/mcp`) |
+
+### Opt-in Official Built-in Plugins (Require Explicit ENV)
+
+These plugins live in `plugins/*` and are **not installed by default**. Enable them at build time via `RIN_PLUGINS="builtin:<id>"` (or include `<id>` in `RIN_BUILTIN_PLUGINS`):
+
+| ID | Spec | Description |
+| :--- | :--- | :--- |
+| `db-migrator` | `builtin:db-migrator` | D1 database region migrator (requires 2 bound D1 databases + `TASK_QUEUE`) |
+
+### Official External Themes & Plugins (GitHub `RIN_PLUGINS`)
+
+| Spec | Description |
+| :--- | :--- |
+| `openRin/theme-shiue#main` | Shiue community theme |
+| `openRin/plugin-demo-mode` | Read-only demo sandbox mode and sample data seeder |
 
 ## Building Your Own Plugin or Theme
 

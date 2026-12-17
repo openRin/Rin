@@ -3,7 +3,6 @@ import { Router } from "@openrin/contracts/router";
 import type { ServerEnv } from "@openrin/server";
 import {
   compactAnalyticsBuckets,
-  maybeRunOpportunisticCompaction,
   readBucketStorageStats,
 } from "@openrin/server/analytics-insights-core";
 import { requirePermission } from "@openrin/server/auth";
@@ -29,8 +28,6 @@ export function createAnalyticsInsightsRoutes() {
 
     const rawDb = c.get("rawDb");
     const data = await queryAnalyticsTimeseries(rawDb, parsed.output);
-
-    c.executionCtx?.waitUntil(maybeRunOpportunisticCompaction(rawDb));
 
     return c.json(data);
   });

@@ -90,7 +90,7 @@ export async function loadMarkdownDirectory(
 
     const compiled = hasHooks
       ? await renderMarkdownBrowser(rewrittenBody, opts.markdown)
-      : renderMarkdownEdgeFallback(rewrittenBody);
+      : await renderMarkdownEdgeFallback(rewrittenBody);
 
     const slug = relativeToSlug(relativePath);
     const routePath =

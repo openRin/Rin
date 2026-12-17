@@ -33,6 +33,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WORKER_NAME: rin-demo
           DB_NAME: rin-demo
+          D1_LOCATION: ${{ vars.D1_LOCATION }}
+          QUEUE_NAME: ${{ vars.DEMO_QUEUE_NAME || 'rin-demo-tasks' }}
           RIN_FORCE_PLUGINS: "openRin/plugin-demo-mode"
           WORKER_CRONS: "0 * * * *"
           SITE_DOMAIN: ${{ vars.DEMO_SITE_DOMAIN || 'demo.openrin.org' }}

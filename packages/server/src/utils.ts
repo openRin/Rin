@@ -34,13 +34,16 @@ export function stripInvalidXmlChars(value: string): string {
   return value.replace(INVALID_XML_CHAR_RE, "");
 }
 
+const XML_ESCAPE_MAP: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&apos;",
+};
+
 export function escapeXml(value: string): string {
-  return stripInvalidXmlChars(value)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
+  return stripInvalidXmlChars(value).replace(/[&<>"']/g, (ch) => XML_ESCAPE_MAP[ch] ?? ch);
 }
 
 export function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {

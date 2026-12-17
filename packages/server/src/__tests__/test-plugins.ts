@@ -12,7 +12,9 @@ import mediaServerPlugin from "../../../../plugins/media/src/server.ts";
 import momentsServerPlugin from "../../../../plugins/moments/src/server.ts";
 import searchServerPlugin from "../../../../plugins/search/src/server.ts";
 import tagsServerPlugin from "../../../../plugins/tags/src/server.ts";
+import type { RinEnv } from "../env.ts";
 import type { RegisteredServerPluginEntry } from "../plugin-host.ts";
+import { handleQueue } from "../runtime.ts";
 
 function toEntry(plugin: ServerPluginDefinition): RegisteredServerPluginEntry {
   return {
@@ -46,3 +48,37 @@ export const TEST_BUILTIN_PLUGINS: readonly RegisteredServerPluginEntry[] = [
   importerServerPlugin,
   mcpServerPlugin,
 ].map(toEntry);
+
+export interface MockTaskQueue {
+  messages: Array<{ body: unknown; attempts: number; ack: () => void; retry: () => void }>;
+  binding: Queue<unknown>;
+}
+
+export function createMockTaskQueue(): MockTaskQueue {
+  const messages: MockTaskQueue["messages"] = [];
+  const binding = {
+    async send(body: unknown) {
+      messages.push({ body, attempts: 1, ack() {}, retry() {} });
+    },
+    async sendBatch(items: Iterable<MessageSendRequest<unknown>>) {
+      for (const it of items) {
+        messages.push({ body: it.body, attempts: 1, ack() {}, retry() {} });
+      }
+    },
+  } as unknown as Queue<unknown>;
+  return { messages, binding };
+}
+
+export async function drainMockTaskQueue(queue: MockTaskQueue, env: RinEnv) {
+  let lastResult: { invalidated: boolean } = { invalidated: false };
+  while (queue.messages.length > 0) {
+    const batch = queue.messages.splice(0, queue.messages.length);
+    lastResult = await handleQueue(
+      { messages: batch } as unknown as MessageBatch<unknown>,
+      env,
+      {} as ExecutionContext,
+      TEST_BUILTIN_PLUGINS,
+    );
+  }
+  return lastResult;
+}

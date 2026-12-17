@@ -15,7 +15,7 @@ import type {
 import { createApiApp, type RinEnv } from "../index.ts";
 import { createPublicMetaApp } from "../routes/meta.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
-import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
+import { createMockTaskQueue, drainMockTaskQueue, TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
 async function setupModulesEnv() {
   const sqlite = new Database(":memory:");
@@ -37,9 +37,11 @@ async function setupModulesEnv() {
     ),
   );
 
+  const mockQueue = createMockTaskQueue();
   const r2Store = new Map<string, { bytes: Uint8Array; contentType: string }>();
   const env: RinEnv = {
     DB: createSqliteD1Mock(sqlite),
+    TASK_QUEUE: mockQueue.binding,
     MEDIA_BUCKET: {
       async put(
         key: string,
@@ -74,8 +76,13 @@ async function setupModulesEnv() {
   const api = createApiApp({ plugins: TEST_BUILTIN_PLUGINS });
   const meta = createPublicMetaApp();
 
-  const req = (path: string, init?: RequestInit) =>
-    api.fetch(new Request(`https://rin.example${path}`, init), env);
+  const req = async (path: string, init?: RequestInit) => {
+    const res = await api.fetch(new Request(`https://rin.example${path}`, init), env);
+    if (mockQueue.messages.length > 0) {
+      await drainMockTaskQueue(mockQueue, env);
+    }
+    return res;
+  };
   const reqMeta = (path: string) => meta.fetch(new Request(`https://rin.example${path}`), env);
 
   const setupRes = await req("/v1/setup", {
@@ -458,9 +465,9 @@ describe("@openrin/server Feature Modules and Syndication", () => {
         body: JSON.stringify({ locale: "zh-CN" }),
       });
       expect(aiRes.status).toBe(200);
-      const aiBody = (await aiRes.json()) as { ok: boolean; aiSummary?: string };
+      const aiBody = (await aiRes.json()) as { ok: boolean; queued?: boolean };
       expect(aiBody.ok).toBe(true);
-      expect(aiBody.aiSummary).toBe("Concise AI summary of Rin.");
+      expect(aiBody.queued).toBe(true);
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -533,7 +540,7 @@ describe("@openrin/server Feature Modules and Syndication", () => {
     // 3. Rin Backup Archive (.zip) importer + export round-trip
     const { buildRinArchiveZip, parseRinArchiveZip } = await import("../archive.ts");
     const samplePng = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
-    const zipBytes = buildRinArchiveZip({
+    const zipBytes = await buildRinArchiveZip({
       manifest: {
         version: "rin-export-v1",
         source: "main",
@@ -598,7 +605,7 @@ describe("@openrin/server Feature Modules and Syndication", () => {
     });
     expect(exportRes.status).toBe(200);
     expect(exportRes.headers.get("Content-Type")).toBe("application/zip");
-    const exportedArchive = parseRinArchiveZip(new Uint8Array(await exportRes.arrayBuffer()));
+    const exportedArchive = await parseRinArchiveZip(new Uint8Array(await exportRes.arrayBuffer()));
     expect(exportedArchive.manifest.version).toBe("rin-export-v2");
     expect(exportedArchive.feeds.some((f) => f.slug === "imported-post")).toBe(true);
     expect(exportedArchive.moments.some((m) => m.content === "Imported moment!")).toBe(true);
@@ -608,7 +615,7 @@ describe("@openrin/server Feature Modules and Syndication", () => {
     expect(exportedArchive.imageFiles.size).toBeGreaterThanOrEqual(1);
 
     // 3b. Old Rin archive without alias/slug uses numeric id or auto entry id, never title
-    const legacyZipBytes = buildRinArchiveZip({
+    const legacyZipBytes = await buildRinArchiveZip({
       manifest: {
         version: "rin-export-v1",
         source: "main",

@@ -25,6 +25,8 @@ export const DEFAULT_BUILTIN_PLUGINS = [
   "mcp",
 ] as const;
 
+export const OPTIONAL_BUILTIN_PLUGINS = ["db-migrator"] as const;
+
 export type PluginSpec =
   | {
       kind: "github";
@@ -74,6 +76,14 @@ export function parsePluginSpec(token: string): PluginSpec {
   const raw = token.trim();
   if (!raw) {
     throw new Error("Empty plugin spec");
+  }
+
+  if (raw.startsWith("builtin:")) {
+    const id = raw.slice("builtin:".length).trim();
+    if (!id || !PLUGIN_ID_REGEX.test(id)) {
+      throw new Error(`Invalid built-in plugin id in spec: "${raw}"`);
+    }
+    return { kind: "workspace", raw, path: `plugins/${id}` };
   }
 
   if (raw.startsWith("local:") || raw.startsWith("file:")) {
@@ -321,11 +331,14 @@ export async function syncPlugins(options: SyncPluginsOptions): Promise<{
     }
   }
 
-  const baseSpecs = parsePluginSpecs(options.rawEnv).map((spec) => ({
-    spec,
-    forced: false,
-    community: true,
-  }));
+  const builtinPaths = new Set(builtinSpecs.map((item) => item.spec.path));
+  const baseSpecs = parsePluginSpecs(options.rawEnv)
+    .filter((spec) => spec.kind !== "workspace" || !builtinPaths.has(spec.path))
+    .map((spec) => ({
+      spec,
+      forced: false,
+      community: true,
+    }));
   const forcedTokens = tokenizePluginInput(options.forcedRawEnv ?? "");
   const forcedModuleIds = new Set<string>();
   const combinedSpecs = [...builtinSpecs, ...baseSpecs];

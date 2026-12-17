@@ -38,7 +38,7 @@ export const friendsSettingsSection: AdminSettingsSection = {
       noticeMd: notice.noticeMd ?? "",
     };
   },
-  write({ input, updates }) {
+  async write({ input, updates }) {
     if (input.autoAccept !== undefined) {
       updates.push({
         key: SETTING_KEYS.FRIENDS_CONFIG,
@@ -51,7 +51,9 @@ export const friendsSettingsSection: AdminSettingsSection = {
         throw new AppError("VALIDATION_ERROR", 400, "settings.invalidPayload");
       }
       const noticeMd = input.noticeMd;
-      const noticeHtml = noticeMd.trim() ? renderMarkdownEdgeFallback(noticeMd).renderedHtml : "";
+      const noticeHtml = noticeMd.trim()
+        ? (await renderMarkdownEdgeFallback(noticeMd)).renderedHtml
+        : "";
       updates.push({
         key: SETTING_KEYS.FRIENDS_NOTICE,
         value: { noticeMd, noticeHtml },

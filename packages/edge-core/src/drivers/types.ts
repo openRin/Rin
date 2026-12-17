@@ -90,7 +90,6 @@ export interface EdgeMessageBatch<T = unknown> {
 }
 
 export interface EdgeExecutionContext {
-  waitUntil(promise: Promise<unknown>): void;
   passThroughOnException?(): void;
 }
 

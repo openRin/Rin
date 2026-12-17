@@ -62,6 +62,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WORKER_NAME: ${{ vars.WORKER_NAME || 'rin-next' }}
           DB_NAME: ${{ vars.DB_NAME || 'rin-next' }}
+          D1_LOCATION: ${{ vars.D1_LOCATION }}
+          QUEUE_NAME: ${{ vars.QUEUE_NAME }}
           SITE_DOMAIN: ${{ vars.SITE_DOMAIN }}
           SITE_BUCKET_NAME: ${{ vars.SITE_BUCKET_NAME }}
           WORKER_MIRROR_DOMAINS: ${{ vars.WORKER_MIRROR_DOMAINS }}

@@ -18,14 +18,10 @@ import {
 import { findOne, insertRow, prepDelete, prepInsert, prepUpdate, type TableRow } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
 import { requireAuth } from "@openrin/server/auth";
-import { resolveTaskQueue } from "@openrin/server/bindings";
 import { AppError, resolveRequestLocaleFromContext, validateJson } from "@openrin/server/errors";
+import { enqueueTask, enqueueTaskBatch, requireTaskQueue } from "@openrin/server/task-queue";
 import { parseIdParam, parseOptionalPagination, safeJsonParse } from "@openrin/server/utils";
-import {
-  COMPILE_TRANSLATION_TASK,
-  compileEntryTranslationTask,
-  MAX_INLINE_QUEUE_HTML_BYTES,
-} from "./translation-compile.ts";
+import { COMPILE_TRANSLATION_TASK, MAX_INLINE_QUEUE_HTML_BYTES } from "./translation-compile.ts";
 
 function isUniqueSlugError(err: unknown): boolean {
   return err instanceof Error && /UNIQUE constraint failed/i.test(err.message);
@@ -390,8 +386,7 @@ export function createEntryRoutes() {
     }
 
     const host = c.get("pluginHost");
-    const markdownHooks = host?.kernel.service("markdown")?.getHooks();
-    const hasQueue = Boolean(resolveTaskQueue(c.env));
+    requireTaskQueue(c.env);
     const compileTasks: Array<{ type: string; data: Record<string, unknown> }> = [];
     const defaultFeaturesJson = JSON.stringify({
       hasCode: false,
@@ -400,67 +395,51 @@ export function createEntryRoutes() {
       hasImages: false,
     });
 
-    if (hasQueue) {
-      for (const [sortOrder, tr] of input.translations.entries()) {
-        writeStmts.push(
-          prepInsert(db, "entry_translations", {
-            entry_id: created.id,
-            locale: tr.locale,
-            title: tr.title,
-            summary: tr.summary,
-            ai_summary: tr.aiSummary?.trim() || null,
-            content_md: tr.contentMd,
-            rendered_html: "",
-            toc_json: "[]",
-            features_json: defaultFeaturesJson,
-            render_version: 0,
-            render_mode: "edge-fallback",
-            plain_text: "",
-            sort_order: sortOrder,
-            updated_at: nowIso,
-          }),
-        );
-        const incomingHtml = tr.renderedHtml?.trim() ?? "";
-        compileTasks.push({
-          type: COMPILE_TRANSLATION_TASK,
-          data: {
-            entryId: created.id,
-            locale: tr.locale,
-            ...(incomingHtml && incomingHtml.length <= MAX_INLINE_QUEUE_HTML_BYTES
+    for (const [sortOrder, tr] of input.translations.entries()) {
+      const incomingHtml = tr.renderedHtml?.trim() ?? "";
+      const hasOversizedHtml = incomingHtml.length > MAX_INLINE_QUEUE_HTML_BYTES;
+      writeStmts.push(
+        prepInsert(db, "entry_translations", {
+          entry_id: created.id,
+          locale: tr.locale,
+          title: tr.title,
+          summary: tr.summary,
+          ai_summary: tr.aiSummary?.trim() || null,
+          content_md: tr.contentMd,
+          rendered_html: hasOversizedHtml ? (tr.renderedHtml ?? "") : "",
+          toc_json: "[]",
+          features_json: defaultFeaturesJson,
+          render_version: 0,
+          render_mode: "edge-fallback",
+          plain_text: "",
+          sort_order: sortOrder,
+          updated_at: nowIso,
+        }),
+      );
+      compileTasks.push({
+        type: COMPILE_TRANSLATION_TASK,
+        data: {
+          entryId: created.id,
+          locale: tr.locale,
+          ...(incomingHtml
+            ? hasOversizedHtml
               ? {
+                  useStoredHtml: true,
+                  toc: tr.toc,
+                  features: tr.features,
+                  renderVersion: tr.renderVersion,
+                  renderMode: tr.renderMode,
+                }
+              : {
                   renderedHtml: tr.renderedHtml,
                   toc: tr.toc,
                   features: tr.features,
                   renderVersion: tr.renderVersion,
                   renderMode: tr.renderMode,
                 }
-              : {}),
-          },
-        });
-      }
-    } else {
-      const { compileTranslation } = await import("@openrin/server/entry-writer");
-      for (const [sortOrder, tr] of input.translations.entries()) {
-        const compiled = compileTranslation(tr, markdownHooks);
-        writeStmts.push(
-          prepInsert(db, "entry_translations", {
-            entry_id: created.id,
-            locale: tr.locale,
-            title: tr.title,
-            summary: tr.summary,
-            ai_summary: tr.aiSummary?.trim() || null,
-            content_md: tr.contentMd,
-            rendered_html: compiled.renderedHtml,
-            toc_json: JSON.stringify(compiled.toc),
-            features_json: JSON.stringify(compiled.features),
-            render_version: compiled.renderVersion,
-            render_mode: compiled.renderMode,
-            plain_text: compiled.plainText,
-            sort_order: sortOrder,
-            updated_at: nowIso,
-          }),
-        );
-      }
+            : {}),
+        },
+      });
     }
 
     if (host) {
@@ -485,12 +464,7 @@ export function createEntryRoutes() {
     );
 
     if (compileTasks.length > 0) {
-      const { enqueueOrRunTaskBatch } = await import("@openrin/server/task-queue");
-      await enqueueOrRunTaskBatch(c.env, c.executionCtx, compileTasks, async (tasks) => {
-        for (const t of tasks) {
-          await compileEntryTranslationTask(db, t.data, markdownHooks);
-        }
-      });
+      await enqueueTaskBatch(c.env, compileTasks);
     }
 
     const refTexts: Array<string | null | undefined> = [input.coverImage];
@@ -617,8 +591,6 @@ export function createEntryRoutes() {
     ];
 
     const host = c.get("pluginHost");
-    const markdownHooks = host?.kernel.service("markdown")?.getHooks();
-    const hasQueue = Boolean(resolveTaskQueue(c.env));
     const compileTasks: Array<{ type: string; data: Record<string, unknown> }> = [];
     const defaultFeaturesJson = JSON.stringify({
       hasCode: false,
@@ -626,9 +598,6 @@ export function createEntryRoutes() {
       hasMermaid: false,
       hasImages: false,
     });
-    let compileTranslationFn:
-      | typeof import("@openrin/server/entry-writer").compileTranslation
-      | undefined;
 
     for (const [sortOrder, tr] of input.translations.entries()) {
       const prev = prevByLocale.get(tr.locale);
@@ -660,7 +629,9 @@ export function createEntryRoutes() {
             updated_at: nowIso,
           }),
         );
-      } else if (hasQueue) {
+      } else {
+        requireTaskQueue(c.env);
+        const hasOversizedHtml = incomingHtml.length > MAX_INLINE_QUEUE_HTML_BYTES;
         writeStmts.push(
           prepInsert(db, "entry_translations", {
             entry_id: id,
@@ -669,7 +640,7 @@ export function createEntryRoutes() {
             summary: tr.summary,
             ai_summary: aiSummary,
             content_md: tr.contentMd,
-            rendered_html: prev?.rendered_html ?? "",
+            rendered_html: hasOversizedHtml ? (tr.renderedHtml ?? "") : (prev?.rendered_html ?? ""),
             toc_json: prev?.toc_json ?? "[]",
             features_json: prev?.features_json ?? defaultFeaturesJson,
             render_version: 0,
@@ -684,40 +655,25 @@ export function createEntryRoutes() {
           data: {
             entryId: id,
             locale: tr.locale,
-            ...(incomingHtml && incomingHtml.length <= MAX_INLINE_QUEUE_HTML_BYTES
-              ? {
-                  renderedHtml: tr.renderedHtml,
-                  toc: tr.toc,
-                  features: tr.features,
-                  renderVersion: tr.renderVersion,
-                  renderMode: tr.renderMode,
-                }
+            ...(incomingHtml
+              ? hasOversizedHtml
+                ? {
+                    useStoredHtml: true,
+                    toc: tr.toc,
+                    features: tr.features,
+                    renderVersion: tr.renderVersion,
+                    renderMode: tr.renderMode,
+                  }
+                : {
+                    renderedHtml: tr.renderedHtml,
+                    toc: tr.toc,
+                    features: tr.features,
+                    renderVersion: tr.renderVersion,
+                    renderMode: tr.renderMode,
+                  }
               : {}),
           },
         });
-      } else {
-        if (!compileTranslationFn) {
-          compileTranslationFn = (await import("@openrin/server/entry-writer")).compileTranslation;
-        }
-        const compiled = compileTranslationFn(tr, markdownHooks);
-        writeStmts.push(
-          prepInsert(db, "entry_translations", {
-            entry_id: id,
-            locale: tr.locale,
-            title: tr.title,
-            summary: tr.summary,
-            ai_summary: aiSummary,
-            content_md: tr.contentMd,
-            rendered_html: compiled.renderedHtml,
-            toc_json: JSON.stringify(compiled.toc),
-            features_json: JSON.stringify(compiled.features),
-            render_version: compiled.renderVersion,
-            render_mode: compiled.renderMode,
-            plain_text: compiled.plainText,
-            sort_order: sortOrder,
-            updated_at: nowIso,
-          }),
-        );
       }
     }
 
@@ -750,12 +706,7 @@ export function createEntryRoutes() {
     );
 
     if (compileTasks.length > 0) {
-      const { enqueueOrRunTaskBatch } = await import("@openrin/server/task-queue");
-      await enqueueOrRunTaskBatch(c.env, c.executionCtx, compileTasks, async (tasks) => {
-        for (const t of tasks) {
-          await compileEntryTranslationTask(db, t.data, markdownHooks);
-        }
-      });
+      await enqueueTaskBatch(c.env, compileTasks);
     }
 
     const refTexts: Array<string | null | undefined> = [input.coverImage];
@@ -874,17 +825,8 @@ export function createEntryRoutes() {
       // Optional body
     }
 
-    if (resolveTaskQueue(c.env) && !override) {
-      const { enqueueOrRunTask } = await import("@openrin/server/task-queue");
-      await enqueueOrRunTask(
-        c.env,
-        c.executionCtx,
-        { type: "ai-summary", data: { entryId: id, locale } },
-        async () => {
-          const { generateAiSummaryForEntry } = await import("@openrin/server/ai-summary");
-          await generateAiSummaryForEntry(db, id, locale, undefined, "en", c.env);
-        },
-      );
+    if (!override) {
+      await enqueueTask(c.env, { type: "ai-summary", data: { entryId: id, locale } });
       return c.json({ ok: true, queued: true });
     }
 

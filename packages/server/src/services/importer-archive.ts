@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import {
   type EntryStatus,
   type EntryType,
@@ -15,8 +16,6 @@ import {
   type RinDatabase,
   type TableRow,
 } from "@openrin/db";
-import { renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
-import { strToU8 } from "fflate";
 import {
   buildFeedMarkdownFile,
   buildMomentMarkdownFile,
@@ -46,6 +45,7 @@ import {
   readResponseBytesLimited,
   resolveR2Bucket,
 } from "../storage.ts";
+import { enqueueTaskBatch, requireTaskQueue } from "../task-queue.ts";
 import { slugify as baseSlugify, safeJsonParse } from "../utils.ts";
 import { prepareSyncTagsStatements } from "./entry-writer.ts";
 import { toIsoDate } from "./importer-parsers.ts";
@@ -185,7 +185,7 @@ export async function importRinArchive(params: {
 
   let archive: RinArchiveData;
   try {
-    archive = parseRinArchiveZip(new Uint8Array(await file.arrayBuffer()));
+    archive = await parseRinArchiveZip(new Uint8Array(await file.arrayBuffer()));
   } catch (err) {
     if (err instanceof AppError) {
       throw err;
@@ -497,6 +497,12 @@ export async function importRinArchive(params: {
               },
             ];
 
+      const defaultFeaturesJson = JSON.stringify({
+        hasCode: false,
+        hasMath: false,
+        hasMermaid: false,
+        hasImages: false,
+      });
       const preparedTrs = trList.map((tr, sortOrder) => {
         const rewrittenMd = rewriteRelativeRefsInText(
           tr.contentMd ?? "",
@@ -504,11 +510,10 @@ export async function importRinArchive(params: {
           zipPathToUploadedUrl,
           urlRewriteMap,
         );
-        const compiled = renderMarkdownEdgeFallback(rewrittenMd);
         const trLocale = SUPPORTED_LOCALES.includes(tr.locale as SupportedLocale)
           ? tr.locale
           : locale;
-        const summary = (tr.summary ?? "").trim() || compiled.plainText.slice(0, 160);
+        const summary = (tr.summary ?? "").trim();
         return {
           locale: trLocale,
           title:
@@ -519,12 +524,12 @@ export async function importRinArchive(params: {
           summary,
           aiSummary: tr.aiSummary ?? null,
           contentMd: rewrittenMd,
-          renderedHtml: compiled.renderedHtml,
-          tocJson: JSON.stringify(compiled.toc),
-          featuresJson: JSON.stringify(compiled.features),
-          renderVersion: compiled.renderVersion,
-          renderMode: compiled.renderMode,
-          plainText: compiled.plainText,
+          renderedHtml: "",
+          tocJson: "[]",
+          featuresJson: defaultFeaturesJson,
+          renderVersion: 0,
+          renderMode: "edge-fallback" as const,
+          plainText: "",
           sortOrder,
         };
       });
@@ -636,7 +641,6 @@ export async function importRinArchive(params: {
       existingMomentKeys.add(momentKey);
       existingMomentContents.add(rewrittenContent.trim());
 
-      const compiled = renderMarkdownEdgeFallback(rewrittenContent);
       const mediaUrls = Array.isArray(m.mediaUrls)
         ? m.mediaUrls.map((u) =>
             rewriteRelativeRefsInText(
@@ -659,24 +663,33 @@ export async function importRinArchive(params: {
           if (md) {
             translationsMap[loc] = {
               contentMd: md,
-              renderedHtml: renderMarkdownEdgeFallback(md).renderedHtml,
+              renderedHtml: "",
             };
           }
         }
       }
       momentStmts.push(
-        prepInsert(db, "moments", {
-          author_id: userId,
-          content_md: rewrittenContent,
-          rendered_html: compiled.renderedHtml,
-          media_json: JSON.stringify(mediaUrls),
-          translations_json: JSON.stringify(translationsMap),
-          created_at: createdAtIso ?? nowIso,
-          updated_at: nowIso,
-        }),
+        prepInsert(
+          db,
+          "moments",
+          {
+            author_id: userId,
+            content_md: rewrittenContent,
+            rendered_html: "",
+            media_json: JSON.stringify(mediaUrls),
+            translations_json: JSON.stringify(translationsMap),
+            created_at: createdAtIso ?? nowIso,
+            updated_at: nowIso,
+          },
+          { returning: true },
+        ),
       );
       stats.importedMoments += 1;
     }
+  }
+
+  if (feedsToInsert.length > 0 || momentStmts.length > 0) {
+    requireTaskQueue(env);
   }
 
   // RTT 2: Root writes (media_assets, new entries RETURNING id, friends, moments)
@@ -706,7 +719,21 @@ export async function importRinArchive(params: {
   ];
 
   const feedInsertOffset = mediaInsertStmts.length;
+  const momentInsertOffset = mediaInsertStmts.length + feedsToInsert.length + friendStmts.length;
   const rootResults = await batchStatements(db, rootStmts, BATCH_CHUNK_SIZE);
+
+  const compileTasks: Array<{ type: string; data: Record<string, unknown> }> = [];
+  for (let i = 0; i < momentStmts.length; i += 1) {
+    const insertedMoment = rootResults[momentInsertOffset + i]?.results?.[0] as
+      | TableRow<"moments">
+      | undefined;
+    if (insertedMoment) {
+      compileTasks.push({
+        type: "moments:compile",
+        data: { momentId: insertedMoment.id },
+      });
+    }
+  }
 
   const nowIso = new Date().toISOString();
   const childStmts: D1PreparedStatement[] = [];
@@ -747,6 +774,10 @@ export async function importRinArchive(params: {
           updated_at: nowIso,
         }),
       );
+      compileTasks.push({
+        type: "entries:compile-translation",
+        data: { entryId: inserted.id, locale: tr.locale },
+      });
     }
     childStmts.push(
       ...prepareSyncTagsStatements(db, inserted.id, f.tagNames, { replace: false, nowIso }),
@@ -980,6 +1011,10 @@ export async function importRinArchive(params: {
     await db.batch(finalStmts);
   }
 
+  if (compileTasks.length > 0) {
+    await enqueueTaskBatch(env, compileTasks);
+  }
+
   return stats;
 }
 
@@ -1032,7 +1067,7 @@ async function fetchImagesConcurrently(
     { id: number; key: string; url: string; mime_type: string; storage_backend: string }
   >,
   failedUrls: Set<string>,
-  onImage: (entry: { url: string; bytes: Uint8Array; mimeType: string }) => void,
+  onImage: (entry: { url: string; bytes: Uint8Array; mimeType: string }) => Promise<void> | void,
 ): Promise<void> {
   if (urlList.length === 0) return;
   let cursor = 0;
@@ -1051,7 +1086,7 @@ async function fetchImagesConcurrently(
           failedUrls,
         );
         if (!fetched) continue;
-        onImage({ url: currentUrl, ...fetched });
+        await onImage({ url: currentUrl, ...fetched });
       }
     }),
   );
@@ -1148,8 +1183,8 @@ export async function exportRinArchiveStream(
   });
 
   return createRinArchiveZipStream(async (writer) => {
-    writer.writeDeflate("manifest.json", strToU8(JSON.stringify(manifest)));
-    writer.writeDeflate("comments.json", strToU8(JSON.stringify(exportComments)));
+    await writer.writeDeflate("manifest.json", Buffer.from(JSON.stringify(manifest), "utf8"));
+    await writer.writeDeflate("comments.json", Buffer.from(JSON.stringify(exportComments), "utf8"));
 
     const failedUrls = new Set<string>();
     const usedPostDirs = new Set<string>();
@@ -1198,6 +1233,7 @@ export async function exportRinArchiveStream(
         const pendingUrls = new Set<string>();
         if (e.cover_image) pendingUrls.add(e.cover_image);
 
+        const pendingInline: Array<{ path: string; mimeType: string; bytes: Uint8Array }> = [];
         const processedTrs = eTrs.map((tr) => {
           const cleanedMd = extractInlineDataImagesToRelative(
             tr.content_md,
@@ -1208,7 +1244,7 @@ export async function exportRinArchiveStream(
               const filename = `${String(fileIdx).padStart(4, "0")}.${ext}`;
               const rel = `./${filename}`;
               inlineDedupe.set(dedupeKey, rel);
-              writer.writeImage(`${dir}/${filename}`, mimeType, bytes);
+              pendingInline.push({ path: `${dir}/${filename}`, mimeType, bytes });
               return rel;
             },
           );
@@ -1217,6 +1253,9 @@ export async function exportRinArchiveStream(
           }
           return { tr, contentMd: cleanedMd };
         });
+        for (const item of pendingInline) {
+          await writer.writeImage(item.path, item.mimeType, item.bytes);
+        }
 
         await fetchImagesConcurrently(
           [...pendingUrls],
@@ -1224,7 +1263,7 @@ export async function exportRinArchiveStream(
           exportS3Cfg,
           mediaByUrl,
           failedUrls,
-          ({ url, bytes, mimeType }) => {
+          async ({ url, bytes, mimeType }) => {
             const resolved = resolveImageMimeAndExt(bytes, mimeType, url);
             const isCoverOnly = url === e.cover_image && !localUrlMap.has(url);
             let filename: string;
@@ -1235,14 +1274,15 @@ export async function exportRinArchiveStream(
               filename = `${String(fileIdx).padStart(4, "0")}.${resolved.ext}`;
             }
             localUrlMap.set(url, `./${filename}`);
-            writer.writeImage(`${dir}/${filename}`, resolved.mimeType, bytes);
+            await writer.writeImage(`${dir}/${filename}`, resolved.mimeType, bytes);
           },
         );
 
         const rewrittenCover = e.cover_image ? rewriteExportUrls(e.cover_image, localUrlMap) : null;
         const entryStatus = e.status as EntryStatus;
 
-        processedTrs.forEach(({ tr, contentMd }, idx) => {
+        for (let idx = 0; idx < processedTrs.length; idx += 1) {
+          const { tr, contentMd } = processedTrs[idx]!;
           const mdBody = rewriteExportUrls(contentMd, localUrlMap);
           const filename = idx === 0 ? `${dir}/index.md` : `${dir}/index.${tr.locale}.md`;
           const mdText = buildFeedMarkdownFile(
@@ -1266,8 +1306,8 @@ export async function exportRinArchiveStream(
             },
             mdBody,
           );
-          writer.writeDeflate(filename, strToU8(mdText));
-        });
+          await writer.writeDeflate(filename, Buffer.from(mdText, "utf8"));
+        }
       }
     }
 
@@ -1299,6 +1339,7 @@ export async function exportRinArchiveStream(
         const localUrlMap = new Map<string, string>();
         const pendingUrls = new Set<string>();
 
+        const pendingInline: Array<{ path: string; mimeType: string; bytes: Uint8Array }> = [];
         const allocInline = (
           mimeType: string,
           ext: string,
@@ -1311,7 +1352,7 @@ export async function exportRinArchiveStream(
           const filename = `${String(fileIdx).padStart(4, "0")}.${ext}`;
           const rel = `./${filename}`;
           inlineDedupe.set(dedupeKey, rel);
-          writer.writeImage(`${dir}/${filename}`, mimeType, bytes);
+          pendingInline.push({ path: `${dir}/${filename}`, mimeType, bytes });
           return rel;
         };
 
@@ -1348,12 +1389,12 @@ export async function exportRinArchiveStream(
           exportS3Cfg,
           mediaByUrl,
           failedUrls,
-          ({ url, bytes, mimeType }) => {
+          async ({ url, bytes, mimeType }) => {
             const resolved = resolveImageMimeAndExt(bytes, mimeType, url);
             fileIdx += 1;
             const filename = `${String(fileIdx).padStart(4, "0")}.${resolved.ext}`;
             localUrlMap.set(url, `./${filename}`);
-            writer.writeImage(`${dir}/${filename}`, resolved.mimeType, bytes);
+            await writer.writeImage(`${dir}/${filename}`, resolved.mimeType, bytes);
           },
         );
 
@@ -1367,14 +1408,14 @@ export async function exportRinArchiveStream(
           },
           rewriteExportUrls(cleanedContent, localUrlMap),
         );
-        writer.writeDeflate(`${dir}/index.md`, strToU8(primaryMd));
+        await writer.writeDeflate(`${dir}/index.md`, Buffer.from(primaryMd, "utf8"));
 
         for (const tr of cleanedTranslations) {
           const trMd = buildMomentMarkdownFile(
             { id: m.id, locale: tr.locale },
             rewriteExportUrls(tr.contentMd, localUrlMap),
           );
-          writer.writeDeflate(`${dir}/index.${tr.locale}.md`, strToU8(trMd));
+          await writer.writeDeflate(`${dir}/index.${tr.locale}.md`, Buffer.from(trMd, "utf8"));
         }
       }
       if (momentChunk.length < 100) break;
@@ -1393,12 +1434,12 @@ export async function exportRinArchiveStream(
       exportS3Cfg,
       mediaByUrl,
       failedUrls,
-      ({ url, bytes, mimeType }) => {
+      async ({ url, bytes, mimeType }) => {
         const resolved = resolveImageMimeAndExt(bytes, mimeType, url);
         friendImgIdx += 1;
         const path = `friends/${String(friendImgIdx).padStart(4, "0")}.${resolved.ext}`;
         friendAvatarMap.set(url, `./${path}`);
-        writer.writeImage(path, resolved.mimeType, bytes);
+        await writer.writeImage(path, resolved.mimeType, bytes);
       },
     );
 
@@ -1415,7 +1456,7 @@ export async function exportRinArchiveStream(
       sortOrder: fr.sort_order,
       createdAt: fr.created_at,
     }));
-    writer.writeDeflate("friends.json", strToU8(JSON.stringify(exportFriends)));
+    await writer.writeDeflate("friends.json", Buffer.from(JSON.stringify(exportFriends), "utf8"));
     writer.close();
   });
 }

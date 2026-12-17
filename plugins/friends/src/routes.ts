@@ -31,7 +31,7 @@ import {
   type StoredStorageConfig,
   type StoredWebhookConfig,
 } from "@openrin/server/settings-store";
-import { enqueueOrRunTask } from "@openrin/server/task-queue";
+import { enqueueTask } from "@openrin/server/task-queue";
 import { type StoredTurnstilePublic, verifyTurnstileWithConfig } from "@openrin/server/turnstile";
 import { parseIdParam, parseOptionalPagination, safeJsonParse } from "@openrin/server/utils";
 import { fetchFriendsPageFast } from "./fast-reader.ts";
@@ -248,21 +248,10 @@ export function createPublicFriendsRoutes() {
         { url: "", secret: "" },
       );
       if (webhookCfg.url) {
-        await enqueueOrRunTask(
-          c.env,
-          c.executionCtx,
-          {
-            type: "webhook",
-            data: { event: "friend.applied", payload: { friend: dto } },
-          },
-          async (task) => {
-            await dispatchWebhook(
-              webhookCfg,
-              String(task.data.event ?? "friend.applied"),
-              (task.data.payload as Record<string, unknown>) ?? {},
-            );
-          },
-        );
+        await enqueueTask(c.env, {
+          type: "webhook",
+          data: { event: "friend.applied", payload: { friend: dto } },
+        });
       }
 
       return c.json({ friend: dto }, 201);

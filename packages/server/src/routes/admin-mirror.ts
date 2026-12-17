@@ -8,7 +8,7 @@ import { Router } from "../router.ts";
 export type MirrorSyncHandler = (
   origin: string,
   env: RinEnv,
-  options?: { background?: boolean; waitUntil?: (promise: Promise<unknown>) => void },
+  options?: { background?: boolean },
 ) => Promise<Record<string, unknown>>;
 
 export function createAdminMirrorRoutes(onMirrorSync?: MirrorSyncHandler) {
@@ -91,11 +91,7 @@ export function createAdminMirrorRoutes(onMirrorSync?: MirrorSyncHandler) {
     }
     const origin = c.env.SITE_ORIGIN?.trim() || new URL(c.req.url).origin;
     const background = new URL(c.req.url).searchParams.get("background") === "1";
-    const waitUntil =
-      c.executionCtx && typeof c.executionCtx.waitUntil === "function"
-        ? (p: Promise<unknown>) => c.executionCtx!.waitUntil(p)
-        : undefined;
-    const result = await onMirrorSync(origin, c.env, { background, waitUntil });
+    const result = await onMirrorSync(origin, c.env, { background });
     return c.json(result, result.accepted === true ? 202 : 200);
   });
 

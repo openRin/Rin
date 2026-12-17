@@ -10,7 +10,7 @@ import { resolveTaskQueue } from "./cf-bindings.ts";
 import type { RinEnv } from "./env.ts";
 import type { StoredStorageConfig } from "./settings-store.ts";
 import { encodeStorageKey } from "./storage.ts";
-import { enqueueOrRunTask, type WaitUntilContext } from "./task-queue.ts";
+import { enqueueTask } from "./task-queue.ts";
 
 export { runMediaRefsBackfillChunk } from "./media-usage-backfill.ts";
 
@@ -308,7 +308,6 @@ export async function listMediaWithReferenceCountsAndS3(
     limit?: number;
     offset?: number;
     env?: RinEnv;
-    executionCtx?: WaitUntilContext;
   } = {},
 ): Promise<{ items: MediaAssetDTO[]; total: number; s3Cfg: StoredStorageConfig | null }> {
   const limit = options.limit ?? 200;
@@ -568,12 +567,10 @@ export async function listMediaWithReferenceCountsAndS3(
           .bind(nowIso, nowIso)
           .run()
           .catch(() => {});
-        await enqueueOrRunTask(
-          options.env,
-          options.executionCtx,
-          { type: "media:backfill-refs", data: { offset: 0 } },
-          async () => {},
-        );
+        await enqueueTask(options.env, {
+          type: "media:backfill-refs",
+          data: { stage: "light", offset: 0 },
+        });
       }
     }
     await queryMediaReferencesForPage();

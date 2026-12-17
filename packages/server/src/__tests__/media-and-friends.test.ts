@@ -6,7 +6,7 @@ import type { AuthTokenResponse, FriendDTO, MediaAssetDTO } from "@openrin/contr
 import { createApiApp, type RinEnv } from "../index.ts";
 import { createPublicMetaApp } from "../routes/meta.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
-import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
+import { createMockTaskQueue, drainMockTaskQueue, TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
 function createMemoryR2() {
   const store = new Map<string, { body: Uint8Array; contentType?: string }>();
@@ -84,10 +84,20 @@ async function setupEnv() {
   );
 
   const r2 = createMemoryR2();
-  const env = { DB: createSqliteD1Mock(sqlite), blobs: r2.bucket } as RinEnv;
+  const mockQueue = createMockTaskQueue();
+  const env = {
+    DB: createSqliteD1Mock(sqlite),
+    blobs: r2.bucket,
+    TASK_QUEUE: mockQueue.binding,
+  } as RinEnv;
   const api = createApiApp({ plugins: TEST_BUILTIN_PLUGINS });
-  const req = (path: string, init?: RequestInit) =>
-    api.fetch(new Request(`https://rin.example${path}`, init), env);
+  const req = async (path: string, init?: RequestInit) => {
+    const res = await api.fetch(new Request(`https://rin.example${path}`, init), env);
+    if (mockQueue.messages.length > 0) {
+      await drainMockTaskQueue(mockQueue, env);
+    }
+    return res;
+  };
 
   const setupRes = await req("/v1/setup", {
     method: "POST",
@@ -103,7 +113,7 @@ async function setupEnv() {
   expect(setupRes.status).toBe(201);
   const token = ((await setupRes.json()) as AuthTokenResponse).accessToken!;
 
-  return { sqlite, r2, req, env, token };
+  return { sqlite, r2, req, env, token, queue: mockQueue };
 }
 
 describe("Media categories, multi-source reference tags, and friend avatar Turnstile guard", () => {
@@ -330,7 +340,7 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
   });
 
   test("stores derived variants without listing them standalone, serves ?w= from R2, supports batch compression, and deletes variants on asset delete", async () => {
-    const { sqlite, r2, req, env, token } = await setupEnv();
+    const { sqlite, r2, req, env, token, queue } = await setupEnv();
     const meta = createPublicMetaApp();
 
     const origBytes = new Uint8Array([137, 80, 78, 71, 1, 2, 3, 4, 5, 6, 7, 8]);
@@ -487,8 +497,9 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
     );
     expect(imgBatchRes.status).toBe(202);
     const imgBatchJson = (await imgBatchRes.json()) as { mode: string; totalAssets: number };
-    expect(imgBatchJson.mode).toBe("async");
+    expect(imgBatchJson.mode).toBe("queue");
     expect(imgBatchJson.totalAssets).toBe(1);
+    await drainMockTaskQueue(queue, { ...env, IMAGES: fakeImages } as RinEnv);
 
     // 7. Deleting asset also removes variant blobs from R2
     const variantKeys = uploaded.variants!.map((v) => v.key);
@@ -710,6 +721,7 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
     const results = await checkAllFriendsHealth(env.DB, {
       selfHost: "rin.example",
       fetchImpl: mockFetch,
+      limit: 120,
     });
     expect(results).toHaveLength(107);
     expect(results[0]?.healthStatus).toBe("healthy");

@@ -210,7 +210,7 @@ export function registerFeedRoutes(app: Router<ServerEnv>): void {
       }),
     };
 
-    return c.body(JSON.stringify(jsonFeed, null, 2), 200, {
+    return c.body(JSON.stringify(jsonFeed), 200, {
       "Content-Type": "application/feed+json; charset=utf-8",
       ...createPublicCacheHeaders({ maxAge: 300, sMaxAge: 600, cacheEpoch: site.cacheEpoch }),
     });

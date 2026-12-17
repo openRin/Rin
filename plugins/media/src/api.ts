@@ -13,9 +13,11 @@ import type {
   BatchMediaInput,
   BatchMediaResponse,
   CleanupUnusedMediaResponse,
+  CompleteMediaUploadResponse,
   DeleteUnexpectedMediaResponse,
   MediaAssetDTO,
   MediaVariantDTO,
+  PresignMediaUploadResponse,
   UnexpectedMediaListResponse,
 } from "@openrin/contracts";
 
@@ -29,24 +31,88 @@ export const mediaApi = {
   },
 
   async uploadMedia(file: File): Promise<{ item: MediaAssetDTO }> {
-    const form = new FormData();
-    form.append("file", file);
+    let compressed: CompressedMediaResult | null = null;
+    try {
+      compressed = await compressBlobToVariants(file);
+    } catch {
+      compressed = null;
+    }
 
     try {
-      const compressed = await compressBlobToVariants(file);
-      if (compressed) {
-        if (compressed.width > 0 && compressed.height > 0) {
-          form.append("width", String(compressed.width));
-          form.append("height", String(compressed.height));
+      const presign = await apiRequest<PresignMediaUploadResponse>("/api/v1/admin/media/presign", {
+        method: "POST",
+        body: JSON.stringify({
+          filename: file.name,
+          contentType: file.type || "application/octet-stream",
+          sizeBytes: file.size,
+          ...(compressed && compressed.width > 0 && compressed.height > 0
+            ? { width: compressed.width, height: compressed.height }
+            : {}),
+          ...(compressed && compressed.variants.length > 0
+            ? {
+                variants: compressed.variants.map((v) => ({
+                  preset: v.preset,
+                  width: v.width,
+                  height: v.height,
+                  contentType: v.file.type || "image/webp",
+                  sizeBytes: v.file.size,
+                })),
+              }
+            : {}),
+        }),
+      });
+
+      const uploadOne = async (url: string, headers: Record<string, string>, body: Blob) => {
+        const putRes = await fetch(url, {
+          method: "PUT",
+          headers,
+          body,
+          ...(url.startsWith("/") ? { credentials: "include" as const } : {}),
+        });
+        if (!putRes.ok) {
+          throw new Error(`Signed upload failed (${putRes.status})`);
         }
-        for (const v of compressed.variants) {
-          form.append(`variant_${v.preset}`, v.file);
-          form.append(`variant_${v.preset}_w`, String(v.width));
-          form.append(`variant_${v.preset}_h`, String(v.height));
+      };
+
+      const uploads: Array<Promise<void>> = [uploadOne(presign.uploadUrl, presign.headers, file)];
+      if (compressed && presign.variants.length > 0) {
+        const variantMap = new Map(compressed.variants.map((v) => [v.preset, v]));
+        for (const target of presign.variants) {
+          const matched = variantMap.get(target.preset);
+          if (matched) {
+            uploads.push(uploadOne(target.uploadUrl, target.headers, matched.file));
+          }
         }
       }
+      await Promise.all(uploads);
+
+      const completed = await apiRequest<CompleteMediaUploadResponse>(
+        "/api/v1/admin/media/complete",
+        {
+          method: "POST",
+          body: JSON.stringify({ completeToken: presign.completeToken }),
+        },
+      );
+      patchCache<{ items: MediaAssetDTO[] }>("/api/v1/admin/media", (prev) => ({
+        items: [completed.item, ...prev.items],
+      }));
+      return completed;
     } catch {
-      // Fall back cleanly to uploading original file if client-side compression fails
+      // Fallback to multipart /upload when direct browser PUT (e.g. external S3 CORS) fails
+    }
+
+    const form = new FormData();
+    form.append("file", file);
+    if (compressed) {
+      if (compressed.width > 0 && compressed.height > 0) {
+        form.append("width", String(compressed.width));
+        form.append("height", String(compressed.height));
+      }
+      for (const v of compressed.variants) {
+        form.append(`variant_${v.preset}`, v.file);
+        form.append(`variant_${v.preset}_w`, String(v.width));
+        form.append(`variant_${v.preset}_h`, String(v.height));
+      }
     }
 
     const res = await apiRequest<{ item: MediaAssetDTO }>("/api/v1/admin/media/upload", {

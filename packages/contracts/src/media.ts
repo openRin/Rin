@@ -9,7 +9,7 @@ import {
   TocItemSchema,
 } from "./entries.ts";
 import type { SupportedLocale } from "./locales.ts";
-import type { MediaVariantDTO } from "./media-variants.ts";
+import type { MediaVariantDTO, MediaVariantPreset } from "./media-variants.ts";
 import * as v from "./validate.ts";
 
 export interface AdminEntryTranslationSummary {
@@ -173,6 +173,60 @@ export const UploadMediaJsonSchema = v.object({
 });
 
 export type UploadMediaJsonInput = v.InferInput<typeof UploadMediaJsonSchema>;
+
+export const PresignMediaVariantSchema = v.object({
+  preset: v.picklist(["sm", "md", "lg"]),
+  width: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(16384)),
+  height: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(16384)),
+  contentType: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120)),
+  sizeBytes: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(10 * 1024 * 1024)),
+});
+
+export const PresignMediaUploadSchema = v.object({
+  filename: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(255))),
+  contentType: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120)),
+  sizeBytes: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(10 * 1024 * 1024)),
+  width: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(16384))),
+  height: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(16384))),
+  variants: v.optional(v.array(PresignMediaVariantSchema)),
+});
+
+export interface PresignedUploadTargetDTO {
+  uploadUrl: string;
+  headers: Record<string, string>;
+  key: string;
+  url: string;
+}
+
+export interface PresignedMediaVariantTargetDTO extends PresignedUploadTargetDTO {
+  preset: MediaVariantPreset;
+  width: number;
+  height: number;
+  contentType: string;
+  sizeBytes: number;
+}
+
+export interface PresignMediaUploadResponse {
+  mode: "s3-presigned" | "worker-signed";
+  uploadUrl: string;
+  headers: Record<string, string>;
+  key: string;
+  url: string;
+  expiresAt: string;
+  completeToken: string;
+  variants: PresignedMediaVariantTargetDTO[];
+}
+
+export const CompleteMediaUploadSchema = v.object({
+  completeToken: v.pipe(v.string(), v.trim(), v.minLength(1)),
+});
+
+export interface CompleteMediaUploadResponse {
+  item: MediaAssetDTO;
+}
+
+export type PresignMediaUploadInput = v.InferInput<typeof PresignMediaUploadSchema>;
+export type CompleteMediaUploadInput = v.InferInput<typeof CompleteMediaUploadSchema>;
 
 export interface UnexpectedMediaFileDTO {
   key: string;

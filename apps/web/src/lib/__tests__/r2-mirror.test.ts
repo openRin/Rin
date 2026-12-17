@@ -4,8 +4,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { type RinEnv, resolveMirrorBucket, resolveR2Bucket } from "@openrin/server";
 import { createSqliteD1Mock } from "../../../../../packages/server/src/__tests__/d1-mock.ts";
+import { createMockTaskQueue } from "../../../../../packages/server/src/__tests__/test-plugins.ts";
 import { buildSafeR2MediaHttpMetadata } from "../../../../../packages/server/src/storage.ts";
 import { handleApiRequest } from "../../handlers/api.ts";
+import { handleQueue as handleBackgroundQueue } from "../../handlers/background.ts";
 import {
   classifyMirrorMutation,
   publicPathToR2Key,
@@ -13,6 +15,17 @@ import {
   syncMirrorFull,
   syncMirrorMutation,
 } from "../r2-mirror.ts";
+
+async function drainMirrorQueue(queue: ReturnType<typeof createMockTaskQueue>, env: RinEnv) {
+  while (queue.messages.length > 0) {
+    const batch = queue.messages.splice(0, queue.messages.length);
+    await handleBackgroundQueue(
+      { messages: batch } as unknown as MessageBatch<unknown>,
+      env,
+      {} as ExecutionContext,
+    );
+  }
+}
 
 function createFakeMirrorR2() {
   const store = new Map<string, { body: Uint8Array; httpMetadata?: R2HTTPMetadata }>();
@@ -274,17 +287,25 @@ describe("R2 Write-Through Mirror", () => {
     );
     expect(unboundSync.status).toBe(400);
 
+    const syncQueue = createMockTaskQueue();
+    const syncEnv = {
+      ...env,
+      JWT_SECRET: "secret",
+      TASK_QUEUE: syncQueue.binding,
+    } as unknown as RinEnv;
     const boundSync = await handleApiRequest(
       new Request("https://blog.example.com/api/v1/admin/mirror/sync", {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
       }),
-      { ...env, JWT_SECRET: "secret" } as unknown as RinEnv,
+      syncEnv,
     );
-    expect(boundSync.status).toBe(200);
-    const boundJson = (await boundSync.json()) as { ok: boolean; written: number };
+    expect(boundSync.status).toBe(202);
+    const boundJson = (await boundSync.json()) as { ok: boolean; accepted?: boolean };
     expect(boundJson.ok).toBe(true);
-    expect(boundJson.written).toBeGreaterThan(0);
+    expect(boundJson.accepted).toBe(true);
+    await drainMirrorQueue(syncQueue, syncEnv);
+    expect(siteBucket.store.size).toBeGreaterThan(0);
 
     // Same-origin s3AccessHost must be rejected when SITE_BUCKET mirror is active
     const sameOriginRes = await handleApiRequest(
@@ -372,11 +393,13 @@ describe("R2 Write-Through Mirror", () => {
 
     // 2. Bound SITE_BUCKET before initial sync
     const siteBucket = createFakeMirrorR2();
+    const boundQueue = createMockTaskQueue();
     const boundEnv = {
       DB: db,
       SITE_BUCKET: siteBucket,
       SITE_ORIGIN: "https://blog.example.com",
       JWT_SECRET: "secret",
+      TASK_QUEUE: boundQueue.binding,
     } as unknown as RinEnv;
 
     const uninitRes = await handleApiRequest(
@@ -404,7 +427,8 @@ describe("R2 Write-Through Mirror", () => {
       }),
       boundEnv,
     );
-    expect(syncRes.status).toBe(200);
+    expect(syncRes.status).toBe(202);
+    await drainMirrorQueue(boundQueue, boundEnv);
 
     const initRes = await handleApiRequest(
       new Request("https://blog.example.com/api/v1/admin/mirror/status", {
@@ -429,14 +453,12 @@ describe("R2 Write-Through Mirror", () => {
     expect(initJson.siteOrigin).toBe("https://blog.example.com");
 
     // 4. Background sync (?background=1) returns 202 immediately and tracks progress to completion
-    const bgTasks: Promise<unknown>[] = [];
     const bgRes = await handleApiRequest(
       new Request("https://blog.example.com/api/v1/admin/mirror/sync?background=1", {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
       }),
       boundEnv,
-      { waitUntil: (p: Promise<unknown>) => bgTasks.push(p) } as unknown as ExecutionContext,
     );
     expect(bgRes.status).toBe(202);
     const bgJson = (await bgRes.json()) as {
@@ -448,7 +470,7 @@ describe("R2 Write-Through Mirror", () => {
     expect(bgJson.background).toBe(true);
     expect(bgJson.job.status).toBe("running");
 
-    await Promise.all(bgTasks);
+    await drainMirrorQueue(boundQueue, boundEnv);
 
     const afterBgRes = await handleApiRequest(
       new Request("https://blog.example.com/api/v1/admin/mirror/status", {
@@ -524,5 +546,45 @@ describe("R2 Write-Through Mirror", () => {
     expect(siteBucket.store.has("about/index.html")).toBe(false);
     const cleanedPostHtml = await (await siteBucket.get("post/second-post/index.html"))!.text();
     expect(cleanedPostHtml).not.toContain('href="/about"');
+  });
+
+  test("chunked mirror:render-batch chains batches and finalizes manifest via mirror:finalize", async () => {
+    const { db } = await setupMirrorDb();
+    const siteBucket = createFakeMirrorR2();
+    const queue = createMockTaskQueue();
+    const env = {
+      DB: db,
+      SITE_BUCKET: siteBucket,
+      SITE_ORIGIN: "https://blog.example.com",
+      TASK_QUEUE: queue.binding,
+    } as unknown as RinEnv;
+
+    await queue.binding.send({
+      type: "mirror:sync",
+      data: {
+        origin: "https://blog.example.com",
+        cacheScopeHeader: "full",
+        trackProgress: true,
+        startedAt: new Date().toISOString(),
+      },
+    });
+
+    const seenTypes: string[] = [];
+    while (queue.messages.length > 0) {
+      const msg = queue.messages.shift()!;
+      const body = msg.body as { type: string };
+      seenTypes.push(body.type);
+      await handleBackgroundQueue(
+        { messages: [msg] } as unknown as MessageBatch<unknown>,
+        env,
+        {} as ExecutionContext,
+      );
+    }
+
+    expect(seenTypes[0]).toBe("mirror:sync");
+    expect(seenTypes.filter((t) => t === "mirror:render-batch").length).toBeGreaterThanOrEqual(2);
+    expect(seenTypes[seenTypes.length - 1]).toBe("mirror:finalize");
+    expect(siteBucket.store.has("_rin_mirror_manifest.json")).toBe(true);
+    expect(siteBucket.store.has("index.html")).toBe(true);
   });
 });

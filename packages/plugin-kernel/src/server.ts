@@ -68,7 +68,7 @@ export interface QueueService {
   ): Disposer;
   enqueue(
     env: Record<string, unknown>,
-    execCtx: { waitUntil(p: Promise<unknown>): void } | undefined,
+    execCtx: unknown,
     task: { type: string; data: Record<string, unknown> },
   ): Promise<"queue" | "async">;
 }
@@ -340,7 +340,6 @@ declare module "./types.ts" {
       pagePath?: string;
       ip?: string;
       region?: string;
-      waitUntil?: (promise: Promise<unknown>) => void;
     }) => void | Promise<void>;
     "comment:after-moderate": (payload: {
       commentId: number;

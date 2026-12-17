@@ -23,8 +23,10 @@ Rin 运行在 Cloudflare Workers 和 D1 上。底层只负责和 Cloudflare 平�
 
 纯阅读页面如果不包含交互组件，输出中不会带有任何模块化的前端脚本。
 
-## 数据库与可选绑定
+## 数据库、队列与可选绑定
 
-Rin 只需要一个 D1 数据库就能正常运行。开启 D1 只读副本后，读请求会路由到就近节点，而写入操作会带上短暂的会话书签，确保编辑完立刻刷新就能看到最新内容。
+Rin 基于 Cloudflare 免费版设计，只需绑定一个 D1 数据库（`DB`）与一个 Cloudflare Queue（`TASK_QUEUE`，`max_batch_size: 1`）。所有重计算任务——Markdown 编译与原生 `HTMLRewriter` 安全清洗、AI 摘要与批量翻译、R2 镜像分片重建、以及 Webhook 投递——全部通过 Queue 异步执行（彻底取消 `waitUntil`），确保每次调用都在 10ms CPU 预算内安全完成，并让浏览器后台、CLI 与 MCP 客户端拥有完全一致的体验。密码校验采用 Workers 原生 `node:crypto` `scrypt`，归档压缩使用原生 `CompressionStream("deflate-raw")`，媒体上传支持 R2/S3 签名直传（`presign` → `PUT` → `complete`）。
 
-如果你在 Cloudflare Dashboard 里额外绑定了 R2（`MEDIA_BUCKET`）、Workers AI（`AI`）、Queues（`TASK_QUEUE`）、Images（`IMAGES`）、Rate Limiter 或 Analytics Engine，Rin 会在运行时自动识别并启用对应能力；没有绑定时会自动降级或跳过，不影响基础功能使用。
+开启 D1 只读副本后，读请求会路由到就近节点，而写入操作会带上短暂的会话书签，确保编辑完立刻刷新就能看到最新内容。
+
+如果你在 Cloudflare Dashboard 里额外绑定了 R2（`MEDIA_BUCKET`）、Workers AI（`AI`）、Images（`IMAGES`）、Rate Limiter 或 Analytics Engine，Rin 会在运行时自动识别并启用对应能力；没有绑定时会自动降级或跳过，不影响基础功能使用。

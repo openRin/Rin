@@ -20,7 +20,11 @@
       "database_name": "rin-next",
       "migrations_dir": "./packages/db/migrations"
     }
-  ]
+  ],
+  "queues": {
+    "producers": [{ "binding": "TASK_QUEUE", "queue": "rin-next-tasks" }],
+    "consumers": [{ "queue": "rin-next-tasks", "max_batch_size": 1 }]
+  }
   // Optional Cloudflare Free/Paid enhancements (uncomment as needed, or bind in Dashboard):
   // "r2_buckets": [
   //   // Media storage bucket (serve via separate origin e.g. media.example.com or /blob/*):
@@ -29,10 +33,6 @@
   //   // (main site domain e.g. blog.example.com -> SITE_BUCKET, Worker only on /api/*):
   //   // ,{ "binding": "SITE_BUCKET", "bucket_name": "rin-next-site" }
   // ],
-  // "queues": {
-  //   "producers": [{ "binding": "TASK_QUEUE", "queue": "rin-next-tasks" }],
-  //   "consumers": [{ "queue": "rin-next-tasks", "max_batch_size": 1 }]
-  // },
   // "images": {
   //   "binding": "IMAGES"
   // },

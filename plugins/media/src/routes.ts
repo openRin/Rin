@@ -4,18 +4,25 @@ import { requirePermission } from "@openrin/server/auth";
 import { cacheScopeMiddleware } from "@openrin/server/cache-scope";
 import { registerMediaAssetRoutes } from "./routes-assets.ts";
 import { registerMediaCompressRoutes } from "./routes-compress.ts";
+import { registerMediaPresignRoutes, registerMediaSignedPutRoute } from "./routes-signed.ts";
 import { registerMediaUnexpectedRoutes } from "./routes-unexpected.ts";
 import { registerMediaUploadRoutes } from "./routes-upload.ts";
 
 export function createMediaRoutes() {
   const app = new Router<ServerEnv>();
-  app.use("*", requirePermission("media:upload"));
   app.use("*", cacheScopeMiddleware("none"));
 
-  registerMediaAssetRoutes(app);
-  registerMediaUploadRoutes(app);
-  registerMediaUnexpectedRoutes(app);
-  registerMediaCompressRoutes(app);
+  registerMediaSignedPutRoute(app);
+
+  const authed = new Router<ServerEnv>();
+  authed.use("*", requirePermission("media:upload"));
+
+  registerMediaAssetRoutes(authed);
+  registerMediaUploadRoutes(authed);
+  registerMediaPresignRoutes(authed);
+  registerMediaUnexpectedRoutes(authed);
+  registerMediaCompressRoutes(authed);
+  app.route("/", authed);
 
   return app;
 }

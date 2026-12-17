@@ -23,8 +23,10 @@ Community themes (such as [Shiue](https://github.com/openRin/theme-shiue)) and p
 
 Reading pages without interactive widgets ship without module scripts.
 
-## Database and Optional Bindings
+## Database, Queue, and Optional Bindings
 
-Rin only requires a single D1 database to run. When D1 read replication is enabled, reads go to the nearest replica while writes carry a short session bookmark so newly saved edits appear right away.
+Rin runs on Cloudflare's Free Tier with a D1 database (`DB`) and a Cloudflare Queue (`TASK_QUEUE`, `max_batch_size: 1`). Every heavy task—Markdown/HTML compilation (`HTMLRewriter` sanitization), AI summaries & batch translation, chunked R2 mirror rebuilds, native `CompressionStream` archive processing, and webhook delivery—executes in Queue invocations with a fresh 10ms CPU budget (zero `waitUntil`), ensuring identical behavior across the Admin browser, CLI, and MCP clients. Passwords use native `node:crypto` `scrypt`, and media uploads support signed R2/S3 `PUT` URLs (`presign` → `PUT` → `complete`).
 
-If you bind extra Cloudflare services in the Dashboard—such as R2 (`MEDIA_BUCKET`), Workers AI (`AI`), Queues (`TASK_QUEUE`), Images (`IMAGES`), Rate Limiter, or Analytics Engine—Rin detects and uses them automatically at runtime. When they are not bound, Rin falls back cleanly without breaking core features.
+When D1 read replication is enabled, reads go to the nearest replica while writes carry a short session bookmark so newly saved edits appear right away.
+
+If you bind extra Cloudflare services in the Dashboard—such as R2 (`MEDIA_BUCKET`), Workers AI (`AI`), Images (`IMAGES`), Rate Limiter, or Analytics Engine—Rin detects and uses them automatically at runtime. When they are not bound, Rin falls back cleanly without breaking core features.

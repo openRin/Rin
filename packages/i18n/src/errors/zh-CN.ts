@@ -153,4 +153,13 @@ export const ZH_CN_SERVER_ERRORS: Record<ServerErrorKey, string> = {
     '分支 "{{branch}}" 未找到工作流 "{{workflow}}" 或未启用 workflow_dispatch，请在「修改目标」中切换正确分支',
 
   "settings.moduleLocked": '模块 "{{id}}" 已由部署配置强制锁定，无法在运行时关闭',
+  "queue.notConfigured": "未绑定 Cloudflare Queue (TASK_QUEUE)，后台任务与内容编译需要配置队列绑定",
+
+  "dbMigrator.needTwoDatabases": "需要绑定两个不同的 D1 数据库（例如 DB 与 DB_TARGET）才能执行迁移",
+  "dbMigrator.bindingNotFound": '未找到 D1 数据库绑定 "{{name}}"',
+  "dbMigrator.sameBinding": "源数据库与目标数据库不能选择同一个绑定名",
+  "dbMigrator.samePhysicalDatabase": "源绑定与目标绑定指向了同一个物理 D1 数据库，无法原地自迁移",
+  "dbMigrator.targetNotEmpty": "目标 D1 数据库非空，如需覆盖迁移请先确认覆盖选项",
+  "dbMigrator.jobAlreadyRunning": "当前已有 D1 数据库迁移任务正在执行中",
+  "dbMigrator.invalidPayload": "数据库迁移参数无效",
 };

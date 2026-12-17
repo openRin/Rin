@@ -1,13 +1,13 @@
 # 快速开始
 
-Rin 可以直接运行在 Cloudflare Workers 和 D1 免费版上，不需要自备服务器，也不要求配置付费服务或额外环境变量。
+Rin 可以直接运行在 Cloudflare Workers、D1 和 Queues 免费版上，不需要自备服务器，也不要求配置付费服务或额外环境变量。
 
 ## 部署到 Cloudflare
 
 有三种常见方式，完整步骤见 [部署指南](./deploy.md)：
 
-- Fork + GitHub Actions（推荐）：Fork [openRin/Rin](https://github.com/openRin/Rin)（记得包含 `next` 分支），填入 `CLOUDFLARE_API_TOKEN` 和 `CLOUDFLARE_ACCOUNT_ID` 就能直接上线。如果你有自己的域名，后续再加一个 `SITE_DOMAIN` 变量就能开启 R2 镜像。
-- Cloudflare Workers 连接 GitHub：在 Cloudflare Dashboard 导入仓库（分支选 `next`，构建命令填 `bun run build`，部署命令填 `bun run deploy`），绑定一个变量名为 `DB` 的 D1 数据库即可。
+- Fork + GitHub Actions（推荐）：Fork [openRin/Rin](https://github.com/openRin/Rin)（记得包含 `next` 分支），填入 `CLOUDFLARE_API_TOKEN`（需包含 **Workers Scripts**、**D1** 与 **Queues** 编辑权限）和 `CLOUDFLARE_ACCOUNT_ID` 就能直接上线。如果你有自己的域名，后续再加一个 `SITE_DOMAIN` 变量就能开启 R2 镜像。
+- Cloudflare Workers 连接 GitHub：在 Cloudflare Dashboard 导入仓库（分支选 `next`，构建命令填 `bun run build`，部署命令填 `bun run deploy`），绑定名为 `DB` 的 D1 数据库和名为 `TASK_QUEUE` 的 Queue 即可。
 - 本地 CLI：运行 `bun x wrangler login` 后执行 `bun run deploy`。
 
 ## 本地开发

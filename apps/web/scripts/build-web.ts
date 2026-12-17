@@ -90,7 +90,7 @@ export function workerConfig(prodManifest?: WebAssetManifest): InlineConfig {
       minify: true,
       target: "es2022",
       rollupOptions: {
-        external: [/^cloudflare:/],
+        external: [/^cloudflare:/, /^node:/],
         output: {
           format: "es",
           // Vite otherwise inlines lazy handlers for a single webworker entry.

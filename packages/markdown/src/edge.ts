@@ -2,7 +2,7 @@ import type { EntryFeatures, TocItem } from "@openrin/contracts";
 import { Marked } from "marked";
 import { transformCallouts } from "./callouts.ts";
 import { highlightCodeEdge } from "./highlight.ts";
-import { sanitizeRenderedHtml } from "./sanitize.ts";
+import { sanitizeRenderedHtmlRewriter } from "./sanitize-rewriter.ts";
 import { type CompiledMarkdownResult, RENDER_VERSION } from "./types.ts";
 
 let edgeMarkedInstance: Marked | null = null;
@@ -151,25 +151,23 @@ export interface MarkdownPluginHooks {
   afterRender?: ReadonlyArray<(html: string, markdown: string) => string>;
 }
 
-export function renderMarkdownEdgeFallback(
+export async function renderMarkdownEdgeFallback(
   markdown: string,
   hooks?: MarkdownPluginHooks,
-): CompiledMarkdownResult {
+): Promise<CompiledMarkdownResult> {
   let source = markdown || "";
   if (hooks?.beforeParse && hooks.beforeParse.length > 0) {
     for (const fn of hooks.beforeParse) {
       source = fn(source);
     }
   }
-  const rawHtml = getEdgeMarked().parse(source, { async: false }) as string;
-  let sanitized = sanitizeRenderedHtml(transformCallouts(rawHtml));
+  let htmlCandidate = transformCallouts(getEdgeMarked().parse(source, { async: false }) as string);
   if (hooks?.afterRender && hooks.afterRender.length > 0) {
-    let transformed = sanitized;
     for (const fn of hooks.afterRender) {
-      transformed = fn(transformed, source);
+      htmlCandidate = fn(htmlCandidate, source);
     }
-    sanitized = sanitizeRenderedHtml(transformed);
   }
+  const sanitized = await sanitizeRenderedHtmlRewriter(htmlCandidate);
   const { html, toc } = injectHeadingIdsAndExtractToc(sanitized);
 
   return {
@@ -185,5 +183,5 @@ export function renderMarkdownEdgeFallback(
 export { extractImagesFromMarkdown, joinMarkdownBlocks, splitMarkdownBlocks } from "./blocks.ts";
 export { transformCallouts } from "./callouts.ts";
 export { highlightCodeEdge } from "./highlight.ts";
-export { sanitizeRenderedHtml } from "./sanitize.ts";
+export { sanitizeRenderedHtmlRewriter as sanitizeRenderedHtml } from "./sanitize-rewriter.ts";
 export { type CompiledMarkdownResult, RENDER_VERSION } from "./types.ts";

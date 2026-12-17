@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import {
   MEDIA_VARIANT_PRESETS,
   type MediaVariantPreset,
@@ -55,14 +56,15 @@ export function registerMediaUploadRoutes(app: Router<ServerEnv>): void {
           b64 = dataUriMatch[2]!;
         }
         try {
-          const bin = atob(b64);
-          if (bin.length === 0 || bin.length > MAX_UPLOAD_BYTES) {
+          const cleanB64 = b64.replace(/\s+/g, "");
+          if (!cleanB64 || cleanB64.length * 0.75 > MAX_UPLOAD_BYTES + 4) {
             throw new AppError("VALIDATION_ERROR", 400, "media.fileSizeRange");
           }
-          bytes = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i++) {
-            bytes[i] = bin.charCodeAt(i);
+          const decoded = Buffer.from(cleanB64, "base64");
+          if (decoded.byteLength === 0 || decoded.byteLength > MAX_UPLOAD_BYTES) {
+            throw new AppError("VALIDATION_ERROR", 400, "media.fileSizeRange");
           }
+          bytes = new Uint8Array(decoded.buffer, decoded.byteOffset, decoded.byteLength);
         } catch (err) {
           if (err instanceof AppError) throw err;
           throw new AppError("VALIDATION_ERROR", 400, "media.unsupportedFileType");

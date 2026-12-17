@@ -3,7 +3,9 @@ import {
   extractDeployedUrl,
   isD1PermissionError,
   resolveD1DatabaseIdFromBindings,
+  resolveD1Location,
   resolveDeployTargetNames,
+  resolveQueueName,
 } from "../deploy-cf.ts";
 
 describe("deploy-cf helpers", () => {
@@ -62,5 +64,30 @@ Deployed rin-next triggers (0.95 sec)
   test("isD1PermissionError detects Cloudflare auth/permission failures", () => {
     expect(isD1PermissionError(new Error("Authentication error [code: 10000]"))).toBe(true);
     expect(isD1PermissionError(new Error("Command failed (1): wrangler d1 list"))).toBe(false);
+  });
+
+  test("resolveD1Location defaults to apac, honors env overrides, and rejects invalid regions", () => {
+    expect(resolveD1Location({})).toBe("apac");
+    expect(resolveD1Location({ D1_LOCATION: "wnam" })).toBe("wnam");
+    expect(resolveD1Location({ DB_LOCATION: "WEUR" })).toBe("weur");
+    expect(() => resolveD1Location({ D1_LOCATION: "invalid-region" })).toThrow();
+  });
+
+  test("resolveQueueName prefers QUEUE_NAME env, then wrangler.jsonc, then <workerName>-tasks", () => {
+    expect(resolveQueueName({}, "rin-next", {})).toBe("rin-next-tasks");
+    expect(
+      resolveQueueName(
+        { queues: { producers: [{ queue: "custom-q", binding: "TASK_QUEUE" }] } },
+        "rin-next",
+        {},
+      ),
+    ).toBe("custom-q");
+    expect(
+      resolveQueueName(
+        { queues: { producers: [{ queue: "custom-q", binding: "TASK_QUEUE" }] } },
+        "rin-next",
+        { QUEUE_NAME: "override-q" },
+      ),
+    ).toBe("override-q");
   });
 });

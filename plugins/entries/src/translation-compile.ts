@@ -28,9 +28,12 @@ export async function compileEntryTranslationTask(
     return false;
   }
 
+  const useStoredHtml = data.useStoredHtml === true;
   const row = (await db
     .prepare(
-      "SELECT id, title, summary, content_md FROM entry_translations WHERE entry_id = ? AND locale = ? LIMIT 1",
+      useStoredHtml
+        ? "SELECT id, title, summary, content_md, rendered_html FROM entry_translations WHERE entry_id = ? AND locale = ? LIMIT 1"
+        : "SELECT id, title, summary, content_md FROM entry_translations WHERE entry_id = ? AND locale = ? LIMIT 1",
     )
     .bind(entryId, locale)
     .first()) as {
@@ -38,14 +41,20 @@ export async function compileEntryTranslationTask(
     title: string;
     summary: string;
     content_md: string;
+    rendered_html?: string;
   } | null;
 
   if (!row) {
     return false;
   }
 
-  const renderedHtml = typeof data.renderedHtml === "string" ? data.renderedHtml : undefined;
-  const compiled = compileTranslation(
+  const renderedHtml =
+    typeof data.renderedHtml === "string"
+      ? data.renderedHtml
+      : useStoredHtml && typeof row.rendered_html === "string" && row.rendered_html.trim()
+        ? row.rendered_html
+        : undefined;
+  const compiled = await compileTranslation(
     {
       locale: locale as SupportedLocale,
       title: row.title,
@@ -83,6 +92,14 @@ export async function compileEntryTranslationTask(
       ),
     prepareCacheEpochBumpStatement(db, nowIso),
   ]);
+
+  if (compiled.plainText) {
+    await db
+      .prepare("UPDATE entries_fts SET plain_text = ? WHERE entry_id = ? AND locale = ?")
+      .bind(compiled.plainText, entryId, locale)
+      .run()
+      .catch(() => {});
+  }
 
   return true;
 }

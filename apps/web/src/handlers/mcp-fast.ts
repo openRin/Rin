@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import type { Role, UserStatus } from "@openrin/contracts";
 import { getReadSession } from "@openrin/core/fast-reader";
 import type { RinEnv } from "@openrin/server";
@@ -32,12 +33,7 @@ interface PatFastRow {
 
 async function sha256HexFast(input: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", encoder.encode(input));
-  const bytes = new Uint8Array(digest);
-  let hex = "";
-  for (let i = 0; i < bytes.length; i++) {
-    hex += bytes[i]!.toString(16).padStart(2, "0");
-  }
-  return hex;
+  return Buffer.from(digest).toString("hex");
 }
 
 function shouldTouchPat(d1: D1Database, tokenId: number, nowMs: number): boolean {
@@ -215,15 +211,10 @@ export async function handleMcpFastRequest(
   }
 
   if (shouldTouchPat(env.DB, hit.token_id, Date.now())) {
-    const touch = env.DB.prepare("UPDATE api_tokens SET last_used_at = ? WHERE id = ?")
+    await env.DB.prepare("UPDATE api_tokens SET last_used_at = ? WHERE id = ?")
       .bind(nowIso, hit.token_id)
       .run()
       .catch(() => {});
-    if (ctx && typeof ctx.waitUntil === "function") {
-      ctx.waitUntil(touch);
-    } else {
-      await touch;
-    }
   }
 
   if (batchItems) {

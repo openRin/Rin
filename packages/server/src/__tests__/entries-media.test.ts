@@ -12,8 +12,9 @@ import { RENDER_VERSION } from "@openrin/markdown/edge";
 import { createApiApp, type RinEnv } from "../index.ts";
 import { createPublicMetaApp } from "../routes/meta.ts";
 import { handleQueue } from "../runtime.ts";
+import { createPresignedS3PutUrl } from "../storage.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
-import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
+import { createMockTaskQueue, drainMockTaskQueue, TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
 function createMockR2Bucket() {
   const store = new Map<string, { body: Uint8Array; contentType: string }>();
@@ -34,6 +35,14 @@ function createMockR2Bucket() {
       if (!item) return null;
       return {
         body: item.body,
+        httpMetadata: { contentType: item.contentType },
+      };
+    },
+    async head(key: string) {
+      const item = store.get(key);
+      if (!item) return null;
+      return {
+        size: item.body.byteLength,
         httpMetadata: { contentType: item.contentType },
       };
     },
@@ -73,16 +82,23 @@ async function setupEntriesEnv() {
   );
 
   const mockR2 = createMockR2Bucket();
+  const mockQueue = createMockTaskQueue();
   const env: RinEnv = {
     DB: createSqliteD1Mock(sqlite),
     MEDIA_BUCKET: mockR2.bucket,
+    TASK_QUEUE: mockQueue.binding,
   };
 
   const api = createApiApp({ plugins: TEST_BUILTIN_PLUGINS });
   const meta = createPublicMetaApp();
 
-  const req = (path: string, init?: RequestInit) =>
-    api.fetch(new Request(`https://rin.example${path}`, init), env);
+  const req = async (path: string, init?: RequestInit) => {
+    const res = await api.fetch(new Request(`https://rin.example${path}`, init), env);
+    if (mockQueue.messages.length > 0) {
+      await drainMockTaskQueue(mockQueue, env);
+    }
+    return res;
+  };
 
   const setupBody = (await (
     await req("/v1/setup", {
@@ -706,5 +722,112 @@ describe("@openrin/server Entries CRUD, XSS Sanitization, FTS5 Sync, and R2 Medi
     ).json()) as AdminEntryDetailDTO;
     expect(detailAfter.translations[0]?.renderedHtml).toContain("Hello Zh");
     expect(detailAfter.translations[1]?.renderedHtml).toContain("Updated En");
+  });
+
+  test("returns 503 queue.notConfigured when TASK_QUEUE is missing on entry write", async () => {
+    const { api, env, adminToken } = await setupEntriesEnv();
+    const noQueueEnv: RinEnv = { DB: env.DB, MEDIA_BUCKET: env.MEDIA_BUCKET };
+    const res = await api.fetch(
+      new Request("https://rin.example/v1/admin/entries", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${adminToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          slug: "no-queue-entry",
+          type: "post",
+          status: "draft",
+          translations: [{ locale: "en", title: "No Queue", summary: "s", contentMd: "body" }],
+        }),
+      }),
+      noQueueEnv,
+    );
+    expect(res.status).toBe(503);
+    const body = (await res.json()) as { error?: { code?: string; message?: string } };
+    expect(body.error?.message).toBeDefined();
+  });
+
+  test("signed upload flow (presign -> signed-put -> complete), S3 presigned URL, and 512KB SVG limit", async () => {
+    const { req, adminToken } = await setupEntriesEnv();
+    const authHeaders = {
+      Authorization: `Bearer ${adminToken}`,
+      "Content-Type": "application/json",
+    };
+
+    // 1. Oversized SVG (> 512KB) rejected on presign
+    const oversizedSvgRes = await req("/v1/admin/media/presign", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        filename: "huge.svg",
+        contentType: "image/svg+xml",
+        sizeBytes: 600 * 1024,
+      }),
+    });
+    expect(oversizedSvgRes.status).toBe(400);
+
+    // 2. Presign PNG upload
+    const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4]);
+    const presignRes = await req("/v1/admin/media/presign", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        filename: "signed.png",
+        contentType: "image/png",
+        sizeBytes: pngBytes.byteLength,
+        width: 100,
+        height: 100,
+      }),
+    });
+    expect(presignRes.status).toBe(200);
+    const presign = (await presignRes.json()) as {
+      mode: string;
+      uploadUrl: string;
+      headers: Record<string, string>;
+      key: string;
+      completeToken: string;
+    };
+    expect(presign.mode).toBe("worker-signed");
+    expect(presign.uploadUrl).toContain("/v1/admin/media/signed-put/");
+
+    // 3. PUT directly to signed-put URL (no Bearer header needed, token authenticates)
+    const uploadPath = new URL(presign.uploadUrl, "https://rin.example").pathname.replace(
+      /^\/api/,
+      "",
+    );
+    const putRes = await req(uploadPath, {
+      method: "PUT",
+      headers: presign.headers,
+      body: pngBytes,
+    });
+    expect(putRes.status).toBe(200);
+
+    // 4. Complete upload -> persists media_assets record
+    const completeRes = await req("/v1/admin/media/complete", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ completeToken: presign.completeToken }),
+    });
+    expect(completeRes.status).toBe(201);
+    const completed = (await completeRes.json()) as { item: MediaAssetDTO };
+    expect(completed.item.key).toBe(presign.key);
+
+    // 5. Verify S3 SigV4 presigned PUT URL format
+    const s3Presigned = await createPresignedS3PutUrl(
+      {
+        s3Endpoint: "https://s3.example.com",
+        s3Bucket: "my-media",
+        s3Region: "auto",
+        s3AccessHost: "",
+        s3AccessKeyId: "AKIAIOSFODNN7EXAMPLE",
+        s3SecretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+        s3ForcePathStyle: true,
+      },
+      "uploads/2026/test.png",
+      "image/png",
+      600,
+    );
+    const parsedUrl = new URL(s3Presigned.uploadUrl);
+    expect(parsedUrl.searchParams.get("X-Amz-Algorithm")).toBe("AWS4-HMAC-SHA256");
+    expect(parsedUrl.searchParams.get("X-Amz-Expires")).toBe("600");
+    expect(parsedUrl.searchParams.get("X-Amz-Signature")).toMatch(/^[0-9a-f]{64}$/);
   });
 });

@@ -6,19 +6,16 @@ import { resolveImagesBinding } from "./cf-bindings.ts";
 import type { ServerEnv } from "./env.ts";
 import { AppError } from "./errors.ts";
 import { sniffImageMimeFromBytes } from "./image-mime.ts";
-import {
-  compressAssetWithImagesBinding,
-  type IncomingMediaVariant,
-  storeMediaVariants,
-} from "./media-compress.ts";
+import { type IncomingMediaVariant, storeMediaVariants } from "./media-compress.ts";
 import type { RouterContext } from "./router.ts";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "./settings-store.ts";
 import { joinStorageKey, putStorageObject } from "./storage.ts";
-import { enqueueOrRunTask } from "./task-queue.ts";
+import { enqueueTask } from "./task-queue.ts";
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+export const MAX_SVG_UPLOAD_BYTES = 512 * 1024;
 export const MAX_PUBLIC_AVATAR_BYTES = 2 * 1024 * 1024;
-const ALLOWED_IMAGE_MIME_TO_EXT: Record<string, string> = {
+export const ALLOWED_IMAGE_MIME_TO_EXT: Record<string, string> = {
   "image/png": "png",
   "image/jpeg": "jpg",
   "image/webp": "webp",
@@ -75,7 +72,8 @@ export async function storeUploadedImage(
   uploaderId: number | null,
   options?: StoreUploadedImageOptions,
 ): Promise<MediaAssetDTO | { asset: MediaAssetDTO; insertStmt: D1PreparedStatement }> {
-  const maxBytes = options?.maxBytes ?? MAX_UPLOAD_BYTES;
+  const isSvg = file.type === "image/svg+xml";
+  const maxBytes = options?.maxBytes ?? (isSvg ? MAX_SVG_UPLOAD_BYTES : MAX_UPLOAD_BYTES);
   if (file.size <= 0 || file.size > maxBytes) {
     throw new AppError("VALIDATION_ERROR", 400, "media.fileSizeRange");
   }
@@ -91,7 +89,7 @@ export async function storeUploadedImage(
       throw new AppError("VALIDATION_ERROR", 400, "media.unsupportedFileType");
     }
     const rawSvg = new TextDecoder().decode(bytes);
-    const sanitizedSvg = sanitizeRenderedHtml(rawSvg).trim();
+    const sanitizedSvg = (await sanitizeRenderedHtml(rawSvg)).trim();
     if (!/<svg\b/i.test(sanitizedSvg)) {
       throw new AppError("VALIDATION_ERROR", 400, "media.unsupportedFileType");
     }
@@ -176,15 +174,10 @@ export async function storeUploadedImage(
     resolveImagesBinding(c.env) &&
     isCompressibleImageMime(file.type, { allowAnimated: true })
   ) {
-    const db = c.get("db");
-    await enqueueOrRunTask(
-      c.env,
-      c.executionCtx,
-      { type: "media-compress", data: { assetId: inserted.id, overwrite: false } },
-      async () => {
-        await compressAssetWithImagesBinding(c.env, db, inserted.id, { overwrite: false });
-      },
-    );
+    await enqueueTask(c.env, {
+      type: "media-compress",
+      data: { assetId: inserted.id, overwrite: false },
+    });
   }
 
   return dto;

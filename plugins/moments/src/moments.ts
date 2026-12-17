@@ -31,11 +31,11 @@ import { syncMediaReferencesSafe } from "@openrin/server/media-usage";
 import { parseIdParam, parsePagination } from "@openrin/server/utils";
 import { fetchMomentsPageFast } from "./fast-reader.ts";
 
-function compileMomentHtml(contentMd: string, suppliedHtml?: string): string {
+async function compileMomentHtml(contentMd: string, suppliedHtml?: string): Promise<string> {
   if (suppliedHtml && suppliedHtml.trim().length > 0) {
     return sanitizeRenderedHtml(suppliedHtml);
   }
-  return renderMarkdownEdgeFallback(contentMd).renderedHtml;
+  return (await renderMarkdownEdgeFallback(contentMd)).renderedHtml;
 }
 
 function sanitizeMediaUrls(media: readonly string[]): string[] {
@@ -50,9 +50,9 @@ function sanitizeMediaUrls(media: readonly string[]): string[] {
   return safe;
 }
 
-function sanitizeMomentTranslations(
+async function sanitizeMomentTranslations(
   raw: Record<string, { contentMd: string; renderedHtml?: string }> | undefined,
-): MomentTranslationsMap {
+): Promise<MomentTranslationsMap> {
   const clean: MomentTranslationsMap = {};
   if (!raw) return clean;
 
@@ -67,7 +67,7 @@ function sanitizeMomentTranslations(
     }
     clean[locale] = {
       contentMd,
-      renderedHtml: compileMomentHtml(contentMd, value.renderedHtml),
+      renderedHtml: await compileMomentHtml(contentMd, value.renderedHtml),
     };
   }
   return clean;
@@ -101,9 +101,9 @@ export function createMomentsRoutes() {
 
       const db = c.get("db");
       const input = c.req.valid<InferOutput<typeof UpsertMomentSchema>>("json");
-      const renderedHtml = compileMomentHtml(input.contentMd, input.renderedHtml);
+      const renderedHtml = await compileMomentHtml(input.contentMd, input.renderedHtml);
       const safeMedia = sanitizeMediaUrls(input.media);
-      const safeTranslations = sanitizeMomentTranslations(input.translations);
+      const safeTranslations = await sanitizeMomentTranslations(input.translations);
       const nowIso = new Date().toISOString();
 
       const batchResults = await db.batch([
@@ -222,9 +222,9 @@ export function createMomentsRoutes() {
       }
 
       const input = c.req.valid<InferOutput<typeof UpsertMomentSchema>>("json");
-      const renderedHtml = compileMomentHtml(input.contentMd, input.renderedHtml);
+      const renderedHtml = await compileMomentHtml(input.contentMd, input.renderedHtml);
       const safeMedia = sanitizeMediaUrls(input.media);
-      const safeTranslations = sanitizeMomentTranslations(input.translations);
+      const safeTranslations = await sanitizeMomentTranslations(input.translations);
       const nowIso = new Date().toISOString();
 
       const batchResults = await db.batch([

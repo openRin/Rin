@@ -25,6 +25,7 @@ export function createImporterRoutes() {
       const stats = await importMarkdownItems({
         db: c.get("db"),
         d1: c.get("rawDb"),
+        env: c.env,
         authorId: user.id,
         input,
       });
@@ -41,6 +42,7 @@ export function createImporterRoutes() {
       const stats = await importWordPressXml({
         db: c.get("db"),
         d1: c.get("rawDb"),
+        env: c.env,
         authorId: user.id,
         input,
       });

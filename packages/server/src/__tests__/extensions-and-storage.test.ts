@@ -3,14 +3,14 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
-import { hashPassword } from "../crypto.ts";
+import { hashPassword, needsPasswordRehash, verifyPassword } from "../crypto.ts";
 import type { RinEnv, ServerEnv } from "../env.ts";
 import { type CreateApiAppOptions, createApiApp, Router } from "../index.ts";
 import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
 import { buildS3Target, resolveR2Bucket } from "../storage.ts";
 import { verifyTurnstileIfEnabled } from "../turnstile.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
-import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
+import { createMockTaskQueue, drainMockTaskQueue, TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
 async function createTestApp(extra?: {
   communityPlugins?: CreateApiAppOptions["communityPlugins"];
@@ -47,15 +47,29 @@ async function createTestApp(extra?: {
     .run(now);
 
   const d1 = createSqliteD1Mock(sqlite);
-  const env: RinEnv = { DB: d1, JWT_SECRET: "test-secret" };
-  const app = createApiApp({
+  const mockQueue = createMockTaskQueue();
+  const env: RinEnv = { DB: d1, JWT_SECRET: "test-secret", TASK_QUEUE: mockQueue.binding };
+  const rawApp = createApiApp({
     plugins: TEST_BUILTIN_PLUGINS,
     communityPlugins: extra?.communityPlugins,
   });
-  return { sqlite, d1, env, app };
+  const app = {
+    ...rawApp,
+    async fetch(request: Request, reqEnv: RinEnv = env, ctx?: ExecutionContext) {
+      const res = await rawApp.fetch(request, reqEnv, ctx);
+      if (mockQueue.messages.length > 0) {
+        await drainMockTaskQueue(mockQueue, reqEnv);
+      }
+      return res;
+    },
+  };
+  return { sqlite, d1, env, app, queue: mockQueue };
 }
 
-async function loginAsAdmin(app: ReturnType<typeof createApiApp>, env: RinEnv) {
+async function loginAsAdmin(
+  app: { fetch(request: Request, env: RinEnv): Promise<Response> },
+  env: RinEnv,
+) {
   const res = await app.fetch(
     new Request("http://localhost/v1/auth/login", {
       method: "POST",
@@ -806,17 +820,26 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
     const cookie = await loginAsAdmin(app, env);
 
     // 1. Malformed archive JSON shape (feeds: {}) returns 400 instead of 500
-    const { zipSync, strToU8 } = await import("fflate");
-    const badZip = zipSync({
-      "manifest.json": strToU8(
-        JSON.stringify({
-          version: "rin-export-v1",
-          source: "next",
-          exportedAt: "2026-12-16T00:00:00Z",
-        }),
-      ),
-      "feeds.json": strToU8('{"not":"an-array"}'),
-    });
+    const { buildNativeZip } = await import("../zip-native.ts");
+    const badZip = await buildNativeZip([
+      {
+        name: "manifest.json",
+        bytes: Buffer.from(
+          JSON.stringify({
+            version: "rin-export-v1",
+            source: "next",
+            exportedAt: "2026-12-16T00:00:00Z",
+          }),
+          "utf8",
+        ),
+        compress: true,
+      },
+      {
+        name: "feeds.json",
+        bytes: Buffer.from('{"not":"an-array"}', "utf8"),
+        compress: true,
+      },
+    ]);
     const badForm = new FormData();
     badForm.append("file", new File([Buffer.from(badZip)], "bad.zip", { type: "application/zip" }));
     const badRes = await app.fetch(
@@ -892,5 +915,53 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
     );
     const detailJson = (await detailRes.json()) as { tagSlugs: string[] };
     expect(detailJson.tagSlugs.sort()).toEqual(["cattwo", "tagone"]);
+  });
+
+  test("scrypt password hashing, legacy PBKDF2 auto-rehash on login, and >100k iteration cap", async () => {
+    const scryptHash = await hashPassword("secret-pass-123");
+    expect(scryptHash.startsWith("scrypt$")).toBe(true);
+    expect(await verifyPassword("secret-pass-123", scryptHash)).toBe(true);
+    expect(await verifyPassword("wrong-pass", scryptHash)).toBe(false);
+    expect(needsPasswordRehash(scryptHash)).toBe(false);
+
+    // Reject PBKDF2 hashes above 100k iterations (Cloudflare Free Tier CPU limit)
+    expect(await verifyPassword("secret-pass-123", "pbkdf2$150000$abcd$efgh")).toBe(false);
+
+    // Create legacy 100k PBKDF2 hash and verify login auto-upgrades it to scrypt$
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const keyMaterial = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode("admin123456"),
+      "PBKDF2",
+      false,
+      ["deriveBits"],
+    );
+    const derived = new Uint8Array(
+      await crypto.subtle.deriveBits(
+        { name: "PBKDF2", salt, iterations: 100_000, hash: "SHA-256" },
+        keyMaterial,
+        256,
+      ),
+    );
+    const legacyHash = `pbkdf2$100000$${Buffer.from(salt).toString("base64url")}$${Buffer.from(derived).toString("base64url")}`;
+    expect(needsPasswordRehash(legacyHash)).toBe(true);
+    expect(await verifyPassword("admin123456", legacyHash)).toBe(true);
+
+    const { sqlite, app, env } = await createTestApp();
+    sqlite.prepare("UPDATE users SET password_hash = ? WHERE id = 1").run(legacyHash);
+    const loginRes = await app.fetch(
+      new Request("http://localhost/v1/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "admin", password: "admin123456", mode: "token" }),
+      }),
+      env,
+    );
+    expect(loginRes.status).toBe(200);
+
+    const updatedUser = sqlite.prepare("SELECT password_hash FROM users WHERE id = 1").get() as {
+      password_hash: string;
+    };
+    expect(updatedUser.password_hash.startsWith("scrypt$")).toBe(true);
   });
 });

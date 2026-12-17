@@ -11,8 +11,8 @@ import {
 } from "@openrin/markdown/edge";
 import { slugify } from "../utils.ts";
 
-export function compileRawHtmlFallback(contentMd: string, rawHtml: string) {
-  const clean = sanitizeRenderedHtml(rawHtml);
+export async function compileRawHtmlFallback(contentMd: string, rawHtml: string) {
+  const clean = await sanitizeRenderedHtml(rawHtml);
   const { html, toc } = injectHeadingIdsAndExtractToc(clean);
   const plainText = extractPlainText(html);
   return {
@@ -25,12 +25,12 @@ export function compileRawHtmlFallback(contentMd: string, rawHtml: string) {
   };
 }
 
-export function compileTranslation(
+export async function compileTranslation(
   tr: UpsertTranslationInput,
   markdownHooks?: MarkdownPluginHooks,
 ) {
   if (tr.renderedHtml && tr.renderedHtml.trim().length > 0) {
-    const clean = sanitizeRenderedHtml(tr.renderedHtml);
+    const clean = await sanitizeRenderedHtml(tr.renderedHtml);
     const { html, toc: extractedToc } = injectHeadingIdsAndExtractToc(clean);
     const plainText = extractPlainText(html);
     const toc = tr.toc && tr.toc.length > 0 ? tr.toc : extractedToc;

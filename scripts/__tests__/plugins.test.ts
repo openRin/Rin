@@ -273,7 +273,7 @@ describe("RIN_PLUGINS parser and sync", () => {
     }
   });
 
-  test("syncPlugins resolves RIN_BUILTIN_PLUGINS (default all 15, partial subset, and empty string)", async () => {
+  test("syncPlugins resolves RIN_BUILTIN_PLUGINS (default 15, opt-in builtin:db-migrator, partial subset, and empty string)", async () => {
     const repoRoot = resolve(import.meta.dir, "../..");
     const ws = mkdtempSync(join(tmpdir(), "rin-builtin-sync-test-"));
     try {
@@ -287,7 +287,12 @@ describe("RIN_PLUGINS parser and sync", () => {
       expect(allRes.modules.length).toBe(15);
       expect(allRes.modules).toContain("auth");
       expect(allRes.modules).toContain("entries");
+      expect(allRes.modules).not.toContain("db-migrator");
       expect(allRes.modules).toContain("mcp");
+
+      const optInRes = await syncPlugins({ rawEnv: "builtin:db-migrator", workspaceRoot: ws });
+      expect(optInRes.modules.length).toBe(16);
+      expect(optInRes.modules).toContain("db-migrator");
 
       // Verify i18n metadata from rin-plugin.json propagates into generated server & ssr outputs
       const serverCode = readFileSync(

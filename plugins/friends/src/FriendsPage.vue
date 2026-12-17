@@ -11,7 +11,7 @@ import {
   useCachedList,
 } from "@openrin/admin-sdk";
 import type { FriendBatchAction, FriendDTO, FriendStatus } from "@openrin/contracts";
-import { renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
+import { renderMarkdownEdgeSync } from "@openrin/markdown/browser";
 import {
   confirmDialog,
   RinAvatarUpload,
@@ -74,7 +74,7 @@ const noticeMd = ref("");
 const savingNotice = ref(false);
 
 const noticePreviewHtml = computed(() =>
-  noticeMd.value.trim() ? renderMarkdownEdgeFallback(noticeMd.value).renderedHtml : "",
+  noticeMd.value.trim() ? renderMarkdownEdgeSync(noticeMd.value).renderedHtml : "",
 );
 
 function statusLabel(status: FriendStatus): string {

@@ -27,7 +27,7 @@ Rin runs on the Cloudflare Workers and D1 free tier. You can start on `workers.d
 
 1. In the Cloudflare Dashboard, go to **Workers & Pages → Create → Import a repository**, select your fork, and set the production branch to `next`.
 2. Set the build command to `bun run build` and the deploy command to `bun run deploy`.
-3. Under **Settings → Bindings**, bind a D1 database with the variable name `DB`.
+3. Under **Settings → Bindings**, bind a D1 database with the variable name `DB` and a Cloudflare Queue with the variable name `TASK_QUEUE` (`max_batch_size: 1`, `max_batch_timeout: 5`).
 4. After the first deploy, visit `/admin/setup`. To enable the R2 mirror later, add `SITE_DOMAIN=blog.example.com` and `CLOUDFLARE_API_TOKEN` to the environment variables.
 
 When a future update includes database migrations, **Site Settings** displays an **Apply Database Migrations** button at the top so you can upgrade with one click.
@@ -49,9 +49,20 @@ SITE_DOMAIN=blog.example.com bun run deploy
 
 ## Media Storage and Optional Bindings
 
-- Cloudflare R2 (recommended): Bind an R2 bucket named `MEDIA_BUCKET` (keep it separate from `SITE_BUCKET`), then set your media URL (for example `https://media.example.com`) under **Site Settings**.
-- S3-compatible storage: Enter your Endpoint, Bucket, and credentials under **Site Settings → Media Storage (R2 / S3)**.
-- Optional bindings: Binding `AI` (Workers AI), `TASK_QUEUE` (Queues), `IMAGES`, `RATE_LIMITER`, `ANALYTICS_ENGINE`, or adding a Cron Trigger in the Dashboard enables those features automatically. Subsequent deploys preserve Dashboard-managed bindings.
+- Required bindings: `DB` (D1 database; `scripts/deploy-cf.ts` defaults new D1 databases to `apac`, override with `D1_LOCATION=wnam|enam|weur|eeur|apac|oc`) and `TASK_QUEUE` (Cloudflare Queue with `max_batch_size: 1`, created automatically by `deploy-cf.ts` when `CLOUDFLARE_API_TOKEN` includes **Account → Queues → Edit**; override queue name with `QUEUE_NAME`).
+- Cloudflare R2 (recommended): Bind an R2 bucket named `MEDIA_BUCKET` (keep it separate from `SITE_BUCKET`), then set your media URL (for example `https://media.example.com`) under **Site Settings**. Uploads use signed PUT URLs (`presign` → `PUT` → `complete`).
+- S3-compatible storage: Enter your Endpoint, Bucket, and credentials under **Site Settings → Media Storage (R2 / S3)** (uses SigV4 presigned `PUT` URLs).
+- Optional bindings: Binding `AI` (Workers AI), `IMAGES`, `RATE_LIMITER`, `ANALYTICS_ENGINE`, or adding a Cron Trigger in the Dashboard enables those features automatically. Subsequent deploys preserve Dashboard-managed bindings.
+
+## Migrating D1 to Another Region
+
+If you previously created your D1 database in an unintended region, use the opt-in **Database Migrator** plugin (`db-migrator`, **not installed by default**):
+
+1. Add `builtin:db-migrator` to your `RIN_PLUGINS` build variable (for example under **GitHub Actions → Variables**, separated by newline or comma) and redeploy so the plugin is bundled.
+2. Create a new D1 database in your target region (for example `bun x wrangler d1 create rin-apac --location apac`).
+3. Bind it to your Worker as a second D1 binding (such as `DB_TARGET`) in **Workers & Pages → Settings → Bindings**.
+4. Open **Admin → System → DB Migrator**, select `DB` → `DB_TARGET`, and start the Queue-driven migration (`TASK_QUEUE`).
+5. Once verification passes, point the primary `DB` binding in the Cloudflare Dashboard to the new D1 database, remove `DB_TARGET`, and remove `builtin:db-migrator` from `RIN_PLUGINS`.
 
 ## Migrating from Rin v0
 

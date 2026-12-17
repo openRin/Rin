@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import type { Disposer } from "@openrin/plugin-kernel";
 import { CF_LIVE_BOOT_SCRIPT } from "./live-boot.ts";
 
@@ -28,7 +29,7 @@ export interface LiveBatchItemResult {
   readonly maxAge?: number;
 }
 
-export type LiveHtmlSanitizer = (html: string) => string;
+export type LiveHtmlSanitizer = (html: string) => string | Promise<string>;
 
 function defaultSanitizeHtml(html: string): string {
   return html
@@ -39,17 +40,8 @@ function defaultSanitizeHtml(html: string): string {
     .replace(/'/g, "&#39;");
 }
 
-const utf8Decoder = new TextDecoder();
-
 function decodeBase64UrlUtf8(encoded: string): string {
-  let base64 = encoded.replace(/-/g, "+").replace(/_/g, "/");
-  while (base64.length % 4 !== 0) base64 += "=";
-  const bin = atob(base64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) {
-    bytes[i] = bin.charCodeAt(i);
-  }
-  return utf8Decoder.decode(bytes);
+  return Buffer.from(encoded, "base64url").toString("utf8");
 }
 
 export class LiveEngineService {
@@ -138,7 +130,7 @@ export class LiveEngineService {
 
         try {
           const rawHtml = await def.render({ req, url, params: validatedParams });
-          const html = def.trustedHtml ? rawHtml : this.sanitizeHtml(rawHtml);
+          const html = def.trustedHtml ? rawHtml : await this.sanitizeHtml(rawHtml);
           return {
             id: item.id,
             status: "ok",

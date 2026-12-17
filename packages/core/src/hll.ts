@@ -3,6 +3,9 @@ const HLL_M = 1 << HLL_P; // 1024 registers
 const HLL_ALPHA_M = 0.7213 / (1 + 1.079 / HLL_M);
 
 function encodeBase64(bytes: Uint8Array): string {
+  if (typeof Buffer !== "undefined") {
+    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
+  }
   let binary = "";
   for (let i = 0; i < bytes.length; i += 1) {
     binary += String.fromCharCode(bytes[i]!);
@@ -13,6 +16,11 @@ function encodeBase64(bytes: Uint8Array): string {
 function decodeBase64(encoded: string): Uint8Array {
   const registers = new Uint8Array(HLL_M);
   try {
+    if (typeof Buffer !== "undefined") {
+      const buf = Buffer.from(encoded, "base64");
+      registers.set(buf.subarray(0, HLL_M));
+      return registers;
+    }
     const binary = atob(encoded);
     const len = Math.min(HLL_M, binary.length);
     for (let i = 0; i < len; i += 1) {

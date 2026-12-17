@@ -1,13 +1,13 @@
 # Quick Start
 
-Rin runs on the Cloudflare Workers and D1 free tier. You do not need your own server, paid bindings, or mandatory environment variables to get started.
+Rin runs on the Cloudflare Workers, D1, and Queues free tier. You do not need your own server, paid bindings, or mandatory environment variables to get started.
 
 ## Deploy to Cloudflare
 
 There are three ways to deploy (see the [Deploy Guide](./deploy.md) for full details):
 
-- Fork + GitHub Actions (recommended): Fork [openRin/Rin](https://github.com/openRin/Rin) (including the `next` branch), add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, and run the workflow. If you have a custom domain, you can later add `SITE_DOMAIN` to enable the R2 mirror.
-- Cloudflare Workers Git integration: Import your fork in the Cloudflare Dashboard (set the branch to `next`, build command to `bun run build`, and deploy command to `bun run deploy`), then bind a D1 database named `DB`.
+- Fork + GitHub Actions (recommended): Fork [openRin/Rin](https://github.com/openRin/Rin) (including the `next` branch), add `CLOUDFLARE_API_TOKEN` (with **Workers Scripts**, **D1**, and **Queues** Edit permissions) and `CLOUDFLARE_ACCOUNT_ID`, and run the workflow. If you have a custom domain, you can later add `SITE_DOMAIN` to enable the R2 mirror.
+- Cloudflare Workers Git integration: Import your fork in the Cloudflare Dashboard (set the branch to `next`, build command to `bun run build`, and deploy command to `bun run deploy`), then bind a D1 database named `DB` and a Queue named `TASK_QUEUE`.
 - Local CLI: Run `bun x wrangler login` followed by `bun run deploy`.
 
 ## Local Development

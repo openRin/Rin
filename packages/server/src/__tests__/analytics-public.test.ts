@@ -56,7 +56,7 @@ function setupTestDb() {
 }
 
 describe("@openrin/server/analytics lightweight Hono sub-app", () => {
-  test("POST /visit validates input, uses 1 D1 batch RTT, and schedules upsert via waitUntil", async () => {
+  test("POST /visit validates input and records PV + UV in 1 D1 batch RTT without waitUntil", async () => {
     const app = createPublicAnalyticsApp();
     const { env, getBatchCount } = setupTestDb();
     const pending: Promise<unknown>[] = [];
@@ -102,8 +102,7 @@ describe("@openrin/server/analytics lightweight Hono sub-app", () => {
     );
     expect(okRes.status).toBe(200);
     expect(getBatchCount()).toBe(2);
-    expect(pending).toHaveLength(1);
-    await Promise.all(pending);
+    expect(pending).toHaveLength(0);
 
     const body = (await okRes.json()) as { entryId: number; pv: number; uv: number };
     expect(body).toEqual({ entryId: 1, pv: 1, uv: 1 });

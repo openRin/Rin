@@ -9,7 +9,7 @@ import { createApiApp, type RegisteredServerPluginEntry, type RinEnv, Router } f
 import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
 import { handleQueue } from "../runtime.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
-import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
+import { createMockTaskQueue, TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
 async function createV2TestServer(communityPlugins: readonly RegisteredServerPluginEntry[] = []) {
   invalidateCorsOriginsCache();
@@ -54,7 +54,12 @@ async function createV2TestServer(communityPlugins: readonly RegisteredServerPlu
     },
   });
 
-  const env: RinEnv = { DB: countedD1, JWT_SECRET: "v2-test-secret" };
+  const mockQueue = createMockTaskQueue();
+  const env: RinEnv = {
+    DB: countedD1,
+    JWT_SECRET: "v2-test-secret",
+    TASK_QUEUE: mockQueue.binding,
+  };
   const app = createApiApp({ plugins: TEST_BUILTIN_PLUGINS, communityPlugins });
 
   const loginRes = await app.fetch(

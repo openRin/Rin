@@ -6,7 +6,6 @@ export interface WorkerContext {
   pathname: string;
   env: RinEnv;
   ctx?: ExecutionContext;
-  waitUntil?: (promise: Promise<unknown>) => void;
 }
 
 export type RouteMatcher = (ctx: WorkerContext) => boolean;

@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { resolveR2Bucket } from "./cf-bindings.ts";
 import type { RinEnv } from "./env.ts";
 import { AppError } from "./errors.ts";
@@ -96,11 +97,7 @@ export function buildSafeBlobHeaders(
 
 function toHex(buffer: ArrayBuffer | Uint8Array): string {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-  let hex = "";
-  for (let i = 0; i < bytes.length; i += 1) {
-    hex += bytes[i]!.toString(16).padStart(2, "0");
-  }
-  return hex;
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("hex");
 }
 
 function toOwnedArrayBuffer(bytes: Uint8Array): ArrayBuffer {
@@ -108,6 +105,10 @@ function toOwnedArrayBuffer(bytes: Uint8Array): ArrayBuffer {
     ? (bytes.buffer as ArrayBuffer)
     : (bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
 }
+
+const EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+const MAX_SIGNING_KEY_CACHE = 16;
+const signingKeyCache = new Map<string, ArrayBuffer>();
 
 async function sha256Bytes(data: Uint8Array | string): Promise<string> {
   const bytes = typeof data === "string" ? encoder.encode(data) : data;
@@ -132,10 +133,21 @@ async function getSigningKey(
   dateStamp: string,
   region: string,
 ): Promise<ArrayBuffer> {
+  const cacheKey = `${dateStamp}|${region}|${secretKey}`;
+  const cached = signingKeyCache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
   const kDate = await hmacSha256(encoder.encode(`AWS4${secretKey}`), dateStamp);
   const kRegion = await hmacSha256(kDate, region);
   const kService = await hmacSha256(kRegion, "s3");
-  return hmacSha256(kService, "aws4_request");
+  const signingKey = await hmacSha256(kService, "aws4_request");
+  if (signingKeyCache.size >= MAX_SIGNING_KEY_CACHE) {
+    const oldest = signingKeyCache.keys().next().value;
+    if (oldest !== undefined) signingKeyCache.delete(oldest);
+  }
+  signingKeyCache.set(cacheKey, signingKey);
+  return signingKey;
 }
 
 export function buildS3Target(
@@ -190,7 +202,7 @@ async function executeSignedS3(
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
   const dateStamp = amzDate.slice(0, 8);
   const region = cfg.s3Region.trim() || "auto";
-  const payloadHash = await sha256Bytes(body ?? new Uint8Array(0));
+  const payloadHash = method === "PUT" ? "UNSIGNED-PAYLOAD" : EMPTY_SHA256;
 
   const headers: Record<string, string> = {
     host: url.host,
@@ -287,6 +299,130 @@ export function buildPublicBlobUrl(
   const accessHost = normalizeHttpUrl(s3Cfg?.s3AccessHost ?? "");
   const encodedKey = encodeStorageKey(objectKey);
   return accessHost ? `${accessHost}/${encodedKey}` : `/blob/${encodedKey}`;
+}
+
+export async function createPresignedS3PutUrl(
+  cfg: StoredStorageConfig,
+  objectKey: string,
+  contentType: string,
+  expiresSeconds = 600,
+): Promise<{
+  uploadUrl: string;
+  publicUrl: string;
+  headers: Record<string, string>;
+  expiresAt: string;
+}> {
+  const { requestUrl, publicUrl } = buildS3Target(cfg, objectKey);
+  const url = new URL(requestUrl);
+  const now = new Date();
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
+  const dateStamp = amzDate.slice(0, 8);
+  const region = cfg.s3Region.trim() || "auto";
+  const ttl = Math.max(60, Math.min(3600, Math.floor(expiresSeconds)));
+  const credentialScope = `${dateStamp}/${region}/s3/aws4_request`;
+  const signedHeaders = "content-type;host";
+
+  const queryParams: Record<string, string> = {
+    "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+    "X-Amz-Credential": `${cfg.s3AccessKeyId.trim()}/${credentialScope}`,
+    "X-Amz-Date": amzDate,
+    "X-Amz-Expires": String(ttl),
+    "X-Amz-SignedHeaders": signedHeaders,
+  };
+  const canonicalQueryString = Object.keys(queryParams)
+    .sort()
+    .map((k) => `${encodeRfc3986(k)}=${encodeRfc3986(queryParams[k]!)}`)
+    .join("&");
+
+  const canonicalHeaders = `content-type:${contentType}\nhost:${url.host}\n`;
+  const canonicalRequest = [
+    "PUT",
+    url.pathname,
+    canonicalQueryString,
+    canonicalHeaders,
+    signedHeaders,
+    "UNSIGNED-PAYLOAD",
+  ].join("\n");
+
+  const stringToSign = [
+    "AWS4-HMAC-SHA256",
+    amzDate,
+    credentialScope,
+    await sha256Bytes(canonicalRequest),
+  ].join("\n");
+
+  const signingKey = await getSigningKey(cfg.s3SecretAccessKey, dateStamp, region);
+  const signature = toHex(await hmacSha256(signingKey, stringToSign));
+
+  return {
+    uploadUrl: `${url.origin}${url.pathname}?${canonicalQueryString}&X-Amz-Signature=${signature}`,
+    publicUrl,
+    headers: { "Content-Type": contentType },
+    expiresAt: new Date(now.getTime() + ttl * 1000).toISOString(),
+  };
+}
+
+export async function putStorageObjectStream(
+  env: RinEnv,
+  s3Cfg: StoredStorageConfig | null | undefined,
+  key: string,
+  body: ReadableStream<Uint8Array> | Uint8Array,
+  contentType: string,
+): Promise<{ url: string; backend: "r2" | "s3" }> {
+  const r2 = resolveR2Bucket(env);
+  if (r2) {
+    await r2.bucket.put(key, body as ReadableStream<Uint8Array> | Uint8Array, {
+      httpMetadata: buildSafeR2MediaHttpMetadata(contentType),
+    });
+    return { url: buildPublicBlobUrl(s3Cfg, key), backend: "r2" };
+  }
+  if (
+    !s3Cfg?.s3Endpoint ||
+    !s3Cfg?.s3Bucket ||
+    !s3Cfg?.s3AccessKeyId ||
+    !s3Cfg?.s3SecretAccessKey
+  ) {
+    throw new AppError("BAD_REQUEST", 400, "media.storageNotConfigured");
+  }
+  const bytes =
+    body instanceof Uint8Array ? body : new Uint8Array(await new Response(body).arrayBuffer());
+  const uploaded = await signAndFetchS3(s3Cfg, "PUT", key, bytes, contentType);
+  return { url: uploaded.publicUrl, backend: "s3" };
+}
+
+export async function headStorageObject(
+  env: RinEnv,
+  s3Cfg: StoredStorageConfig | null | undefined,
+  key: string,
+  backend?: "r2" | "s3",
+): Promise<{ sizeBytes: number; contentType: string | null } | null> {
+  if (!backend || backend === "r2") {
+    const r2 = resolveR2Bucket(env);
+    if (r2) {
+      const head = await r2.bucket.head(key);
+      if (!head) return null;
+      return {
+        sizeBytes: typeof head.size === "number" ? head.size : 0,
+        contentType: head.httpMetadata?.contentType ?? null,
+      };
+    }
+  }
+  if (
+    (!backend || backend === "s3") &&
+    s3Cfg?.s3Endpoint &&
+    s3Cfg?.s3Bucket &&
+    s3Cfg?.s3AccessKeyId &&
+    s3Cfg?.s3SecretAccessKey
+  ) {
+    const res = await fetchS3Object(s3Cfg, key, "HEAD");
+    if (!res) return null;
+    const len = Number.parseInt(res.headers.get("content-length") ?? "", 10);
+    return {
+      sizeBytes: Number.isFinite(len) && len >= 0 ? len : 0,
+      contentType: res.headers.get("content-type"),
+    };
+  }
+  return null;
 }
 
 export async function putStorageObject(

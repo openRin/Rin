@@ -29,6 +29,6 @@
     "routes": ["/v1/moments"],
     "publicReadRoutes": ["/v1/moments"],
     "events": ["sitemap:urls"],
-    "services": ["mcp"]
+    "services": ["queue", "mcp"]
   }
 }

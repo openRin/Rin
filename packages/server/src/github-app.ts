@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import type {
   PluginDeployRepoOptionDTO,
   PluginDeployRunDTO,
@@ -42,21 +43,15 @@ function decodePem(pem: string): { isPkcs1: boolean; der: Uint8Array } {
     .replace(/-----BEGIN [^-]+-----/g, "")
     .replace(/-----END [^-]+-----/g, "")
     .replace(/\s+/g, "");
-  const binary = atob(base64);
-  const der = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    der[i] = binary.charCodeAt(i);
-  }
-  return { isPkcs1, der };
+  return { isPkcs1, der: new Uint8Array(Buffer.from(base64, "base64")) };
 }
 
 function base64UrlEncode(input: Uint8Array | string): string {
-  const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
-  let bin = "";
-  for (let i = 0; i < bytes.length; i++) {
-    bin += String.fromCharCode(bytes[i]!);
-  }
-  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const buf =
+    typeof input === "string"
+      ? Buffer.from(input, "utf8")
+      : Buffer.from(input.buffer, input.byteOffset, input.byteLength);
+  return buf.toString("base64url");
 }
 
 export async function signGitHubAppJwt(appId: number, privateKeyPem: string): Promise<string> {
