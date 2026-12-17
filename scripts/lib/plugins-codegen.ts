@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import type { RinPluginManifest } from "@openrin/contracts";
+import { generateApiDispatchSource } from "./aot-dispatch-codegen.ts";
 
 export interface ThemeCodegenEntry {
   manifest: RinPluginManifest;
@@ -100,11 +101,13 @@ export const COMMUNITY_ADMIN_PLUGINS = BUNDLED_ADMIN_PLUGINS;
 `;
 
   const assetsJson: PluginAssetsConfig = { themes: {}, modules: {}, islands: {} };
+  const apiDispatchTs = generateApiDispatchSource([]);
 
   await Promise.all([
     Bun.write(resolve(generatedDir, "server-plugins.ts"), serverTs),
     Bun.write(resolve(generatedDir, "ssr-plugins.ts"), ssrTs),
     Bun.write(resolve(generatedDir, "islands.ts"), islandsTs),
+    Bun.write(resolve(generatedDir, "api-dispatch.ts"), apiDispatchTs),
     Bun.write(resolve(adminGeneratedDir, "plugins.ts"), adminTs),
     Bun.write(
       resolve(generatedDir, "plugin-assets.json"),
@@ -347,10 +350,13 @@ export const COMMUNITY_ADMIN_PLUGINS = BUNDLED_ADMIN_PLUGINS;
     islands: Object.fromEntries(islandEntries.map((e) => [e.key, e.webRel])),
   };
 
+  const apiDispatchTs = generateApiDispatchSource(pluginEntries);
+
   await Promise.all([
     Bun.write(resolve(generatedDir, "server-plugins.ts"), `${serverLines.join("\n")}\n`),
     Bun.write(resolve(generatedDir, "ssr-plugins.ts"), `${ssrLines.join("\n")}\n`),
     Bun.write(resolve(generatedDir, "islands.ts"), islandsTs),
+    Bun.write(resolve(generatedDir, "api-dispatch.ts"), apiDispatchTs),
     Bun.write(resolve(adminGeneratedDir, "plugins.ts"), `${adminTs}\n`),
     Bun.write(
       resolve(generatedDir, "plugin-assets.json"),

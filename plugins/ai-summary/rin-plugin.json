@@ -24,5 +24,9 @@
   "server": "./src/server.ts",
   "ssr": "./src/ssr.tsx",
   "admin": "./src/admin.ts",
-  "configSchema": "./src/config.ts"
+  "configSchema": "./src/config.ts",
+  "serverCapabilities": {
+    "events": ["entry:after-publish"],
+    "services": ["queue"]
+  }
 }

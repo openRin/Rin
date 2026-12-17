@@ -1,16 +1,30 @@
 import type { RinEnv } from "@openrin/server";
 import { resolveMirrorBucket } from "@openrin/server/bindings";
-import { handleScheduled as serverHandleScheduled } from "@openrin/server/runtime";
 import {
-  BUNDLED_SERVER_PLUGINS,
-  COMMUNITY_SERVER_PLUGINS,
-  FORCED_MODULE_IDS,
-} from "../generated/server-plugins.ts";
+  handleQueue as serverHandleQueue,
+  handleScheduled as serverHandleScheduled,
+} from "@openrin/server/runtime";
+import { API_AOT_DISPATCH } from "../generated/api-dispatch.ts";
+import { BUNDLED_SERVER_PLUGINS, FORCED_MODULE_IDS } from "../generated/server-plugins.ts";
 import { invalidateEdgeEpoch } from "../lib/edge-cache.ts";
 import { invalidateIsolateCaches } from "../lib/isolate-cache.ts";
 import { syncMirrorFull } from "../lib/r2-mirror.ts";
 
-export { handleQueue } from "@openrin/server/runtime";
+export async function handleQueue(
+  batch: MessageBatch<unknown>,
+  env: RinEnv,
+  ctx: ExecutionContext,
+): Promise<void> {
+  return serverHandleQueue(
+    batch,
+    env,
+    ctx,
+    BUNDLED_SERVER_PLUGINS,
+    FORCED_MODULE_IDS,
+    undefined,
+    API_AOT_DISPATCH,
+  );
+}
 
 export async function handleScheduled(
   controller: ScheduledController,
@@ -21,8 +35,10 @@ export async function handleScheduled(
     controller,
     env,
     ctx,
-    [...BUNDLED_SERVER_PLUGINS, ...COMMUNITY_SERVER_PLUGINS],
+    BUNDLED_SERVER_PLUGINS,
     FORCED_MODULE_IDS,
+    undefined,
+    API_AOT_DISPATCH,
   );
   if (result.invalidated) {
     invalidateIsolateCaches();

@@ -26,5 +26,10 @@
   "admin": "./src/admin.ts",
   "islands": {
     "Comments": "./src/island.ts"
+  },
+  "serverCapabilities": {
+    "routes": ["/v1/comments", "/v1/admin/comments"],
+    "publicReadRoutes": ["/v1/comments"],
+    "services": ["mcp"]
   }
 }

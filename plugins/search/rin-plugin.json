@@ -26,5 +26,11 @@
   "islands": {
     "Search": "./src/island.ts"
   },
-  "migrations": "./src/migrations.ts"
+  "migrations": "./src/migrations.ts",
+  "serverCapabilities": {
+    "routes": ["/v1/search"],
+    "publicReadRoutes": ["/v1/search"],
+    "events": ["entry:after-create", "entry:after-update", "entry:after-delete"],
+    "services": ["mcp"]
+  }
 }

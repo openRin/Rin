@@ -77,6 +77,7 @@ export function createAdminPluginRuntimeRoutes(
   const app = new Router<ServerEnv>();
 
   app.get("/runtime", requirePermission("site:manage"), async (c) => {
+    await host.reconcile(c.env, c.env.DB);
     const rawDb = c.get("rawDb");
     const manifests = host.getAllManifests();
     const lockedIds = parseLockedModuleIds(c.env.RIN_FORCE_PLUGINS, manifests);

@@ -22,5 +22,8 @@
   },
   "defaultEnabled": true,
   "server": "./src/server.ts",
-  "admin": "./src/admin.ts"
+  "admin": "./src/admin.ts",
+  "serverCapabilities": {
+    "routes": ["/v1/admin/media"]
+  }
 }

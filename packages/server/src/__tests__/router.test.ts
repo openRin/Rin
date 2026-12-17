@@ -81,4 +81,60 @@ describe("@openrin/server Micro-Fetch Router", () => {
     expect(loads).toBe(1);
     expect(await r2.json()).toEqual({ stats: true });
   });
+
+  test("preserves route precedence on warm index, decodes params, handles wildcards, HEAD, and disposables", async () => {
+    const app = new Router();
+    const seenPaths: string[] = [];
+
+    app.beforeDispatch((_c, path) => {
+      seenPaths.push(path);
+    });
+
+    // Dynamic registered BEFORE static -> dynamic must win even after warm index builds (2nd+ hit)
+    app.get("/dyn-first/:id", (c) => c.json({ kind: "dyn", id: c.req.param("id") }));
+    app.get("/dyn-first/special", (c) => c.json({ kind: "static" }));
+
+    // Static registered BEFORE dynamic -> static must win
+    app.get("/static-first/me", (c) => c.json({ kind: "static" }));
+    app.get("/static-first/:id", (c) => c.json({ kind: "dyn", id: c.req.param("id") }));
+
+    // Wildcard
+    app.get("/blob/*", (c) => c.json({ blob: true, path: c.req.path }));
+
+    // all() and HEAD -> GET
+    app.all("/any", (c) => c.json({ method: c.req.method }));
+
+    // 1st hit (cold one-shot)
+    expect(await (await app.request("/dyn-first/special")).json()).toEqual({
+      kind: "dyn",
+      id: "special",
+    });
+    // 2nd+ hits (warm index)
+    expect(await (await app.request("/dyn-first/special")).json()).toEqual({
+      kind: "dyn",
+      id: "special",
+    });
+    expect(await (await app.request("/static-first/me/")).json()).toEqual({ kind: "static" });
+    expect(await (await app.request("/static-first/hello%20world")).json()).toEqual({
+      kind: "dyn",
+      id: "hello world",
+    });
+
+    expect((await app.request("/blob")).status).toBe(200);
+    expect((await app.request("/blob/a/b/c")).status).toBe(200);
+    expect((await app.request("/")).status).toBe(404);
+
+    const headRes = await app.request("/static-first/me", { method: "HEAD" });
+    expect(headRes.status).toBe(200);
+    expect((await app.request("/any", { method: "PUT" })).status).toBe(200);
+
+    // Disposable route invalidates warm index
+    const sub = new Router();
+    sub.get("/ping", (c) => c.json({ pong: true }));
+    const dispose = app.routeDisposable("/temp", sub);
+    expect(await (await app.request("/temp/ping")).json()).toEqual({ pong: true });
+    expect(seenPaths[seenPaths.length - 1]).toBe("/temp/ping");
+    dispose();
+    expect((await app.request("/temp/ping")).status).toBe(404);
+  });
 });

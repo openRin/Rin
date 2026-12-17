@@ -23,5 +23,11 @@
   "defaultEnabled": true,
   "server": "./src/server.ts",
   "ssr": "./src/ssr.tsx",
-  "admin": "./src/admin.ts"
+  "admin": "./src/admin.ts",
+  "serverCapabilities": {
+    "routes": ["/v1/moments"],
+    "publicReadRoutes": ["/v1/moments"],
+    "events": ["sitemap:urls"],
+    "services": ["mcp"]
+  }
 }

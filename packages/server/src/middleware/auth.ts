@@ -147,10 +147,15 @@ export const resolveAuthMiddleware: MiddlewareHandler<ServerEnv> = async (c, nex
     return next();
   }
 
-  const pathname = new URL(c.req.url).pathname;
-  if (isPublicReadOnlyPath(c.req.method, pathname)) {
-    endTiming?.("public-skip");
-    return next();
+  if (c.req.method === "GET" || c.req.method === "HEAD") {
+    const host = c.get("pluginHost");
+    const isPublic = host?.aotDispatch?.isPublicReadPath
+      ? host.isPublicReadPath(c.req.path)
+      : isPublicReadOnlyPath(c.req.method, c.req.path);
+    if (isPublic) {
+      endTiming?.("public-skip");
+      return next();
+    }
   }
 
   const cookieToken = getCookie(c, SESSION_COOKIE_NAME);

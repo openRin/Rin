@@ -26,5 +26,11 @@
   "admin": "./src/admin.ts",
   "islands": {
     "FriendApply": "./src/island.ts"
+  },
+  "serverCapabilities": {
+    "routes": ["/v1/friends", "/v1/admin/friends"],
+    "publicReadRoutes": ["/v1/friends"],
+    "events": ["sitemap:urls"],
+    "services": ["mcp", "resources", "cron"]
   }
 }

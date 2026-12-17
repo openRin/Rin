@@ -6,7 +6,11 @@ import type { RinEnv, ServerEnv } from "./env.ts";
 import { compressAssetWithImagesBinding } from "./media-compress.ts";
 import { invalidateCorsOriginsCache } from "./middleware/cors.ts";
 import { invalidateFeatureStatesCache } from "./middleware/feature.ts";
-import { type RegisteredServerPluginEntry, ServerPluginHost } from "./plugin-host.ts";
+import {
+  type AotPluginDispatch,
+  type RegisteredServerPluginEntry,
+  ServerPluginHost,
+} from "./plugin-host.ts";
 import { Router } from "./router.ts";
 import { invalidateMetaSettingCaches } from "./routes/meta.ts";
 import { invalidateOAuthConfigCache, invalidateSetupInitializedCache } from "./runtime-caches.ts";
@@ -114,9 +118,10 @@ function createBackgroundHost(
   db: D1Database,
   plugins: readonly RegisteredServerPluginEntry[] = [],
   staticLockedIds: readonly string[] = [],
+  aotDispatch?: AotPluginDispatch,
 ): ServerPluginHost {
   const dummyApp = new Router<ServerEnv>();
-  return new ServerPluginHost(dummyApp, db, plugins, staticLockedIds);
+  return new ServerPluginHost(dummyApp, db, plugins, staticLockedIds, aotDispatch);
 }
 
 export async function handleScheduled(
@@ -126,6 +131,7 @@ export async function handleScheduled(
   communityPlugins: readonly RegisteredServerPluginEntry[] = [],
   staticLockedIds: readonly string[] = [],
   existingHost?: ServerPluginHost,
+  aotDispatch?: AotPluginDispatch,
 ): Promise<HandleScheduledResult> {
   const db = env.DB;
   const nowIso = new Date().toISOString();
@@ -148,8 +154,9 @@ export async function handleScheduled(
     // Best-effort cleanup and epoch read
   }
 
-  const host = existingHost ?? createBackgroundHost(db, communityPlugins, staticLockedIds);
-  await host.reconcile(env, db);
+  const host =
+    existingHost ?? createBackgroundHost(db, communityPlugins, staticLockedIds, aotDispatch);
+  await host.reconcileForCron(env, db);
   await host.runCronAll({
     db: db as unknown as RinD1Database,
     env: env as unknown as Record<string, unknown>,
@@ -177,10 +184,12 @@ export async function handleQueue(
   communityPlugins: readonly RegisteredServerPluginEntry[] = [],
   staticLockedIds: readonly string[] = [],
   existingHost?: ServerPluginHost,
+  aotDispatch?: AotPluginDispatch,
 ): Promise<void> {
   const db = env.DB;
-  const host = existingHost ?? createBackgroundHost(db, communityPlugins, staticLockedIds);
-  await host.reconcile(env, db);
+  const host =
+    existingHost ?? createBackgroundHost(db, communityPlugins, staticLockedIds, aotDispatch);
+  await host.reconcileForQueue(env, db);
 
   for (const message of batch.messages) {
     try {

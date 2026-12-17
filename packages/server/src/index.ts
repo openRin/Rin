@@ -7,6 +7,7 @@ import { requireAuth, resolveAuthMiddleware } from "./middleware/auth.ts";
 import { dynamicCorsMiddleware } from "./middleware/cors.ts";
 import { d1SessionMiddleware } from "./middleware/d1-session.ts";
 import {
+  type AotPluginDispatch,
   attachHostToApp,
   type RegisteredServerPluginEntry,
   ServerPluginHost,
@@ -21,6 +22,7 @@ export interface CreateApiAppOptions {
   plugins?: readonly RegisteredServerPluginEntry[];
   communityPlugins?: readonly RegisteredServerPluginEntry[];
   lockedModuleIds?: readonly string[];
+  aotDispatch?: AotPluginDispatch;
   onMirrorSync?: (
     origin: string,
     env: RinEnv,
@@ -39,6 +41,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEn
     undefined as unknown as D1Database,
     allPlugins,
     staticLockedIds,
+    options.aotDispatch,
   );
   host.kernel.provide("internalFetch", (req, env, execCtx) =>
     app.fetch(req, env as RinEnv, execCtx as ExecutionContext),
@@ -46,9 +49,9 @@ export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEn
   attachHostToApp(app, host);
   const moduleManifests = host.getAllManifests();
 
-  app.beforeDispatch((c) => {
+  app.beforeDispatch((c, path) => {
     c.set("pluginHost", host);
-    return host.reconcile(c.env, c.env.DB);
+    return host.reconcileForPath(path, c.env, c.env.DB);
   });
 
   app.use("*", serverTimingMiddleware);
@@ -66,8 +69,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEn
 
   app.route("/v1/health", createHealthRoutes());
 
-  app.route(
-    "/v1/admin/resources",
+  app.lazy("/v1/admin/resources", async () =>
     host.resources.createRouter<ServerEnv>({
       getDb: (c) => new EdgeD1Driver(c.get("rawDb")),
       requireAuth: requireAuth,
@@ -124,6 +126,7 @@ export {
 } from "./cf-bindings.ts";
 export type { RinEnv, ServerEnv } from "./env.ts";
 export {
+  type AotPluginDispatch,
   getHostForApp,
   type RegisteredServerPluginEntry,
   ServerPluginHost,

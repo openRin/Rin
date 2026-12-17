@@ -23,5 +23,8 @@
   "defaultEnabled": true,
   "locked": true,
   "server": "./src/server.ts",
-  "admin": "./src/admin.ts"
+  "admin": "./src/admin.ts",
+  "serverCapabilities": {
+    "routes": ["/v1/admin/entries", "/v1/admin/ai"]
+  }
 }

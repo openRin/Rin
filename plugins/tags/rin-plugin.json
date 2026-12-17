@@ -23,5 +23,17 @@
   "defaultEnabled": true,
   "server": "./src/server.ts",
   "ssr": "./src/ssr.tsx",
-  "migrations": "./src/migrations.ts"
+  "migrations": "./src/migrations.ts",
+  "serverCapabilities": {
+    "routes": ["/v1/tags"],
+    "publicReadRoutes": ["/v1/tags"],
+    "events": [
+      "entry:write-batch",
+      "entry:hydrate-batch",
+      "public:entries-contributors",
+      "public:entry-contributors",
+      "entries:filter",
+      "sitemap:urls"
+    ]
+  }
 }

@@ -10,15 +10,37 @@ import {
   dispatchWorkerRoutes,
   exact,
   fallback,
-  pattern,
   prefix,
   type WorkerContext,
   type WorkerRoute,
 } from "./lib/router.ts";
 
-const LOCALIZED_FEED_RE = /^\/[a-z]{2}(?:-[a-z]{2})?\/(?:rss\.xml|atom\.xml|feed\.json)$/i;
 const FEED_SITEMAP_EXACT_PATHS = ["/sitemap.xml", "/rss.xml", "/atom.xml", "/feed.json"];
 const META_EXACT_PATHS = ["/robots.txt", "/favicon.ico", "/favicon.png", "/apple-touch-icon.png"];
+
+function isAsciiAlpha(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+}
+
+function isLocalizedFeedPath(pathname: string): boolean {
+  if (pathname.charCodeAt(0) !== 47) return false;
+  const secondSlash = pathname.indexOf("/", 1);
+  if (secondSlash !== 3 && secondSlash !== 6) return false;
+  if (!isAsciiAlpha(pathname.charCodeAt(1)) || !isAsciiAlpha(pathname.charCodeAt(2))) {
+    return false;
+  }
+  if (secondSlash === 6) {
+    if (
+      pathname.charCodeAt(3) !== 45 ||
+      !isAsciiAlpha(pathname.charCodeAt(4)) ||
+      !isAsciiAlpha(pathname.charCodeAt(5))
+    ) {
+      return false;
+    }
+  }
+  const suffix = pathname.slice(secondSlash + 1).toLowerCase();
+  return suffix === "rss.xml" || suffix === "atom.xml" || suffix === "feed.json";
+}
 
 function withImmutableHeader(response: Response): Response {
   const headers = new Headers(response.headers);
@@ -253,7 +275,9 @@ const ROUTES: readonly WorkerRoute[] = [
   },
   {
     name: "feeds-sitemap",
-    match: anyOf(exact(...FEED_SITEMAP_EXACT_PATHS), pattern(LOCALIZED_FEED_RE)),
+    match: anyOf(exact(...FEED_SITEMAP_EXACT_PATHS), ({ pathname }) =>
+      isLocalizedFeedPath(pathname),
+    ),
     handle: handleFeedOrSitemap,
   },
   {

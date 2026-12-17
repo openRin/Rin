@@ -21,5 +21,9 @@
   "version": "1.0.0",
   "author": "Rin",
   "defaultEnabled": true,
-  "server": "./src/server.ts"
+  "server": "./src/server.ts",
+  "serverCapabilities": {
+    "routes": ["/mcp"],
+    "services": ["mcp"]
+  }
 }

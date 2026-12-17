@@ -6,6 +6,7 @@ import {
   type ServerEnv,
 } from "@openrin/server";
 import { THEME_METADATA_LIST } from "../../rin.config.ts";
+import { API_AOT_DISPATCH } from "../generated/api-dispatch.ts";
 import { BUNDLED_SERVER_PLUGINS, FORCED_MODULE_IDS } from "../generated/server-plugins.ts";
 import { invalidateEdgeEpoch } from "../lib/edge-cache.ts";
 import { invalidateIsolateCaches } from "../lib/isolate-cache.ts";
@@ -22,6 +23,7 @@ function getApiRouter(): { router: Router<ServerEnv>; bootMs: number } {
         themes: THEME_METADATA_LIST,
         plugins: BUNDLED_SERVER_PLUGINS,
         lockedModuleIds: FORCED_MODULE_IDS,
+        aotDispatch: API_AOT_DISPATCH,
         onMirrorSync: async (origin, env, options) => {
           const { createInitialMirrorJob, syncMirrorFull, writeMirrorSyncProgress } = await import(
             "../lib/r2-mirror.ts"

@@ -21,6 +21,15 @@ export const PluginLocaleMetadataSchema = v.object({
   description: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(240))),
 });
 
+export const PluginServerCapabilitiesSchema = v.object({
+  routes: v.optional(v.array(v.pipe(v.string(), v.trim(), v.minLength(1)))),
+  publicReadRoutes: v.optional(v.array(v.pipe(v.string(), v.trim(), v.minLength(1)))),
+  events: v.optional(v.array(v.pipe(v.string(), v.trim(), v.minLength(1)))),
+  services: v.optional(v.array(v.pipe(v.string(), v.trim(), v.minLength(1)))),
+});
+
+export type PluginServerCapabilities = v.InferOutput<typeof PluginServerCapabilitiesSchema>;
+
 export const RinPluginManifestSchema = v.object({
   manifestVersion: v.literal(2),
   id: v.pipe(
@@ -36,6 +45,7 @@ export const RinPluginManifestSchema = v.object({
   defaultEnabled: v.optional(v.boolean(), true),
   locked: v.optional(v.boolean(), false),
   i18n: v.optional(v.record(v.string(), PluginLocaleMetadataSchema)),
+  serverCapabilities: v.optional(PluginServerCapabilitiesSchema),
   // Theme entries (kind === "theme")
   entry: v.optional(PluginRelativePathSchema),
   meta: v.optional(PluginRelativePathSchema),

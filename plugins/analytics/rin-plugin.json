@@ -24,5 +24,9 @@
   "server": "./src/server.ts",
   "ssr": "./src/ssr.tsx",
   "admin": "./src/admin.ts",
-  "migrations": "./src/migrations.ts"
+  "migrations": "./src/migrations.ts",
+  "serverCapabilities": {
+    "routes": ["/v1/analytics", "/v1/admin/analytics"],
+    "services": ["mcp"]
+  }
 }

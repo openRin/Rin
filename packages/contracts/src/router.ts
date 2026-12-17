@@ -259,175 +259,137 @@ export class RouterContext<E extends EnvSpec = any> {
   }
 }
 
-const EMPTY_PARAMS: Record<string, string> = Object.freeze({});
+import {
+  classifyPattern,
+  EMPTY_PARAMS,
+  matchPattern,
+  matchPrefix,
+  normalizePrefix,
+  type PatternKind,
+  stripTrailingSlashes,
+} from "./router-match.ts";
 
-function splitSegments(path: string): string[] {
-  const out: string[] = [];
-  let start = 0;
-  const len = path.length;
-  for (let i = 0; i <= len; i++) {
-    if (i === len || path.charCodeAt(i) === 47) {
-      if (i > start) {
-        out.push(path.slice(start, i));
-      }
-      start = i + 1;
-    }
-  }
-  return out;
+interface MwLayer<E extends EnvSpec> {
+  kind: "mw";
+  pattern: string;
+  patternKind: PatternKind;
+  handlers: Handler<E>[];
 }
 
-function stripTrailingSlashes(p: string): string {
-  if (p === "/") return "/";
-  let end = p.length;
-  while (end > 1 && p.charCodeAt(end - 1) === 47) end--;
-  return end === p.length ? p : p.slice(0, end);
+interface RouteLayer<E extends EnvSpec> {
+  kind: "route";
+  method: string | null;
+  methods: readonly string[] | null;
+  pattern: string;
+  patternKind: PatternKind;
+  handlers: Handler<E>[];
 }
 
-interface CompiledPattern {
-  match: (path: string, preSplit?: readonly string[]) => Record<string, string> | null;
+interface MountLayer<E extends EnvSpec> {
+  kind: "mount";
+  prefix: string;
+  sub?: Router<E>;
+  loader?: () => Promise<Router<E>>;
+  loaded?: Promise<Router<E>>;
 }
 
-function compilePattern(pattern: string): CompiledPattern {
-  const norm = stripTrailingSlashes(pattern);
-  if (norm === "*" || norm === "/*") {
-    return { match: () => EMPTY_PARAMS };
-  }
-  if (!norm.includes(":") && !norm.includes("*")) {
-    const normLen = norm.length;
-    return {
-      match: (path) => {
-        if (path === norm) return EMPTY_PARAMS;
-        if (normLen > 1 && path.length > normLen && path.charCodeAt(normLen) === 47) {
-          return stripTrailingSlashes(path) === norm ? EMPTY_PARAMS : null;
-        }
-        if (normLen === 1 && path.length > 1 && stripTrailingSlashes(path) === "/") {
-          return EMPTY_PARAMS;
-        }
-        return null;
-      },
-    };
-  }
-  const segs = splitSegments(norm);
-  const segCount = segs.length;
-  let hasWildcard = false;
-  const paramNames: Array<string | null> = new Array(segCount);
-  const staticChecks: Array<{ index: number; value: string }> = [];
-  const paramIndices: number[] = [];
+type Layer<E extends EnvSpec> = MwLayer<E> | RouteLayer<E> | MountLayer<E>;
 
-  for (let i = 0; i < segCount; i++) {
-    const s = segs[i]!;
-    if (s === "*") {
-      hasWildcard = true;
-      paramNames[i] = null;
-      break;
-    }
-    if (s.charCodeAt(0) === 58) {
-      paramNames[i] = s.slice(1);
-      paramIndices.push(i);
-    } else {
-      paramNames[i] = null;
-      staticChecks.push({ index: i, value: s });
-    }
-  }
-
-  return {
-    match: (path, preSplit) => {
-      const pSegs = preSplit ?? splitSegments(path);
-      if (hasWildcard) {
-        if (pSegs.length < segCount - 1) return null;
-      } else if (pSegs.length !== segCount) {
-        return null;
-      }
-      for (let i = 0; i < staticChecks.length; i++) {
-        const chk = staticChecks[i]!;
-        if (pSegs[chk.index] !== chk.value) return null;
-      }
-      if (paramIndices.length === 0) return EMPTY_PARAMS;
-      const params: Record<string, string> = {};
-      for (let i = 0; i < paramIndices.length; i++) {
-        const idx = paramIndices[i]!;
-        const val = pSegs[idx]!;
-        const key = paramNames[idx]!;
-        if (val.indexOf("%") !== -1) {
-          try {
-            params[key] = decodeURIComponent(val);
-          } catch {
-            params[key] = val;
-          }
-        } else {
-          params[key] = val;
-        }
-      }
-      return params;
-    },
-  };
+interface WarmIndex<E extends EnvSpec> {
+  staticRoutes: Map<string, Handler<E>[]>;
+  fallbackLayers: Layer<E>[];
+  allMws: Handler<E>[];
+  conditionalMws: MwLayer<E>[];
 }
-
-type Layer<E extends EnvSpec> =
-  | {
-      kind: "mw";
-      matcher: CompiledPattern;
-      handlers: Handler<E>[];
-    }
-  | {
-      kind: "route";
-      methods: Set<string>;
-      matcher: CompiledPattern;
-      handlers: Handler<E>[];
-    }
-  | {
-      kind: "mount";
-      prefix: string;
-      sub?: Router<E>;
-      loader?: () => Promise<Router<E>>;
-      loaded?: Promise<Router<E>>;
-    };
 
 type ResolvedMatch<E extends EnvSpec> =
   | {
       kind: "route";
       handlers: Handler<E>[];
       params: Record<string, string>;
+      mws?: Handler<E>[];
     }
   | {
       kind: "mount";
       sub: Router<E>;
       subPath: string;
       childMatch: ResolvedMatch<E>;
+      mws?: Handler<E>[];
     };
 
-function matchPrefix(path: string, prefix: string): string | null {
-  if (prefix === "" || prefix === "/") return path;
-  const len = prefix.length;
-  if (!path.startsWith(prefix)) return null;
-  if (path.length === len) return "/";
-  if (path.charCodeAt(len) === 47) return path.slice(len);
-  return null;
+const ALL_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"] as const;
+
+function matchesMethod<E extends EnvSpec>(layer: RouteLayer<E>, method: string): boolean {
+  if (layer.method !== null) {
+    return (
+      layer.method === "*" ||
+      layer.method === method ||
+      (method === "HEAD" && layer.method === "GET")
+    );
+  }
+  const list = layer.methods!;
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i]!;
+    if (m === method || (method === "HEAD" && m === "GET")) return true;
+  }
+  return false;
+}
+
+function methodsOverlap<E extends EnvSpec>(a: RouteLayer<E>, b: RouteLayer<E>): boolean {
+  if (a.method === "*" || b.method === "*") return true;
+  if (b.method !== null) {
+    return matchesMethod(a, b.method) || (b.method === "GET" && matchesMethod(a, "HEAD"));
+  }
+  const list = b.methods!;
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i]!;
+    if (matchesMethod(a, m) || (m === "GET" && matchesMethod(a, "HEAD"))) return true;
+  }
+  return false;
+}
+
+function setStaticRoute<E extends EnvSpec>(
+  map: Map<string, Handler<E>[]>,
+  method: string,
+  pattern: string,
+  handlers: Handler<E>[],
+): void {
+  const key = `${method}\0${pattern}`;
+  if (!map.has(key)) map.set(key, handlers);
+  if (method === "GET") {
+    const headKey = `HEAD\0${pattern}`;
+    if (!map.has(headKey)) map.set(headKey, handlers);
+  }
 }
 
 export class Router<E extends EnvSpec = any> {
   private readonly layers: Layer<E>[] = [];
-  private readonly _beforeDispatch: Array<(c: RouterContext<E>) => Promise<void> | void> = [];
+  private readonly _beforeDispatch: Array<
+    (c: RouterContext<E>, path: string) => Promise<void> | void
+  > = [];
   private readonly _beforeDispatchRan = new WeakSet<RouterContext<E>>();
   private _notFound: Handler<E> = (c) => c.text("404 Not Found", 404);
   private _onError?: ErrorHandler<E>;
+  private mwCount = 0;
+  private hitCount = 0;
+  private warmIndex: WarmIndex<E> | null = null;
 
-  beforeDispatch(hook: (c: RouterContext<E>) => Promise<void> | void): this {
+  beforeDispatch(hook: (c: RouterContext<E>, path: string) => Promise<void> | void): this {
     this._beforeDispatch.push(hook);
     return this;
   }
 
-  _runBeforeDispatch(c: RouterContext<E>): Promise<void> | undefined {
+  _runBeforeDispatch(c: RouterContext<E>, path: string): Promise<void> | undefined {
     if (this._beforeDispatch.length === 0 || this._beforeDispatchRan.has(c)) return undefined;
     this._beforeDispatchRan.add(c);
     for (let i = 0; i < this._beforeDispatch.length; i++) {
-      const res = this._beforeDispatch[i]!(c);
+      const res = this._beforeDispatch[i]!(c, path);
       if (res && typeof (res as PromiseLike<void>).then === "function") {
         const startIdx = i + 1;
         return (async () => {
           await res;
           for (let j = startIdx; j < this._beforeDispatch.length; j++) {
-            await this._beforeDispatch[j]!(c);
+            await this._beforeDispatch[j]!(c, path);
           }
         })();
       }
@@ -435,16 +397,26 @@ export class Router<E extends EnvSpec = any> {
     return undefined;
   }
 
-  use(pathOrHandler: string | MiddlewareHandler<E>, ...handlers: MiddlewareHandler<E>[]): this {
+  private createMwLayer(
+    pathOrHandler: string | MiddlewareHandler<E>,
+    handlers: MiddlewareHandler<E>[],
+  ): MwLayer<E> {
     if (typeof pathOrHandler === "function") {
-      this.layers.push({
+      return {
         kind: "mw",
-        matcher: compilePattern("*"),
+        pattern: "*",
+        patternKind: "all",
         handlers: [pathOrHandler, ...handlers],
-      });
-    } else {
-      this.layers.push({ kind: "mw", matcher: compilePattern(pathOrHandler), handlers });
+      };
     }
+    const { norm, kind } = classifyPattern(pathOrHandler);
+    return { kind: "mw", pattern: norm, patternKind: kind, handlers };
+  }
+
+  use(pathOrHandler: string | MiddlewareHandler<E>, ...handlers: MiddlewareHandler<E>[]): this {
+    this.layers.push(this.createMwLayer(pathOrHandler, handlers));
+    this.mwCount += 1;
+    this.warmIndex = null;
     return this;
   }
 
@@ -452,31 +424,38 @@ export class Router<E extends EnvSpec = any> {
     pathOrHandler: string | MiddlewareHandler<E>,
     ...handlers: MiddlewareHandler<E>[]
   ): () => void {
-    const layer: Layer<E> =
-      typeof pathOrHandler === "function"
-        ? {
-            kind: "mw",
-            matcher: compilePattern("*"),
-            handlers: [pathOrHandler, ...handlers],
-          }
-        : { kind: "mw", matcher: compilePattern(pathOrHandler), handlers };
+    const layer = this.createMwLayer(pathOrHandler, handlers);
     const firstRouteIdx = this.layers.findIndex((l) => l.kind !== "mw");
     if (firstRouteIdx === -1) {
       this.layers.push(layer);
     } else {
       this.layers.splice(firstRouteIdx, 0, layer);
     }
+    this.mwCount += 1;
+    this.warmIndex = null;
     return () => this.removeLayer(layer);
   }
 
   on(methods: string | string[], path: string, ...handlers: Handler<E>[]): this {
-    const list = (Array.isArray(methods) ? methods : [methods]).map((m) => m.toUpperCase());
+    const { norm, kind } = classifyPattern(path);
+    let method: string | null = null;
+    let methodList: readonly string[] | null = null;
+    if (typeof methods === "string") {
+      method = methods.toUpperCase();
+    } else if (methods.length === 1) {
+      method = methods[0]!.toUpperCase();
+    } else {
+      methodList = methods.map((m) => m.toUpperCase());
+    }
     this.layers.push({
       kind: "route",
-      methods: new Set(list),
-      matcher: compilePattern(path),
+      method,
+      methods: methodList,
+      pattern: norm,
+      patternKind: kind,
       handlers,
     });
+    this.warmIndex = null;
     return this;
   }
 
@@ -486,32 +465,43 @@ export class Router<E extends EnvSpec = any> {
   patch = (path: string, ...h: Handler<E>[]) => this.on("PATCH", path, ...h);
   delete = (path: string, ...h: Handler<E>[]) => this.on("DELETE", path, ...h);
   options = (path: string, ...h: Handler<E>[]) => this.on("OPTIONS", path, ...h);
-  all = (path: string, ...h: Handler<E>[]) =>
-    this.on(["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"], path, ...h);
+  all = (path: string, ...h: Handler<E>[]): this => {
+    const { norm, kind } = classifyPattern(path);
+    this.layers.push({
+      kind: "route",
+      method: "*",
+      methods: null,
+      pattern: norm,
+      patternKind: kind,
+      handlers: h,
+    });
+    this.warmIndex = null;
+    return this;
+  };
 
   route(prefix: string, sub: Router<E>): this {
-    const norm = prefix === "/" ? "" : prefix.replace(/\/+$/, "");
-    this.layers.push({ kind: "mount", prefix: norm, sub });
+    this.layers.push({ kind: "mount", prefix: normalizePrefix(prefix), sub });
+    this.warmIndex = null;
     return this;
   }
 
   routeDisposable(prefix: string, sub: Router<E>): () => void {
-    const norm = prefix === "/" ? "" : prefix.replace(/\/+$/, "");
-    const layer: Layer<E> = { kind: "mount", prefix: norm, sub };
+    const layer: Layer<E> = { kind: "mount", prefix: normalizePrefix(prefix), sub };
     this.layers.push(layer);
+    this.warmIndex = null;
     return () => this.removeLayer(layer);
   }
 
   lazy(prefix: string, loader: () => Promise<Router<E>>): this {
-    const norm = prefix === "/" ? "" : prefix.replace(/\/+$/, "");
-    this.layers.push({ kind: "mount", prefix: norm, loader });
+    this.layers.push({ kind: "mount", prefix: normalizePrefix(prefix), loader });
+    this.warmIndex = null;
     return this;
   }
 
   lazyDisposable(prefix: string, loader: () => Promise<Router<E>>): () => void {
-    const norm = prefix === "/" ? "" : prefix.replace(/\/+$/, "");
-    const layer: Layer<E> = { kind: "mount", prefix: norm, loader };
+    const layer: Layer<E> = { kind: "mount", prefix: normalizePrefix(prefix), loader };
     this.layers.push(layer);
+    this.warmIndex = null;
     return () => this.removeLayer(layer);
   }
 
@@ -519,6 +509,10 @@ export class Router<E extends EnvSpec = any> {
     const idx = this.layers.indexOf(layer);
     if (idx !== -1) {
       this.layers.splice(idx, 1);
+      if (layer.kind === "mw") {
+        this.mwCount = Math.max(0, this.mwCount - 1);
+      }
+      this.warmIndex = null;
     }
   }
 
@@ -532,22 +526,115 @@ export class Router<E extends EnvSpec = any> {
     return this;
   }
 
-  async _resolve(
+  private buildWarmIndex(): WarmIndex<E> {
+    const staticRoutes = new Map<string, Handler<E>[]>();
+    const fallbackLayers: Layer<E>[] = [];
+    const allMws: Handler<E>[] = [];
+    const conditionalMws: MwLayer<E>[] = [];
+    const earlierDynamicRoutes: RouteLayer<E>[] = [];
+    const earlierMountPrefixes: string[] = [];
+
+    for (let i = 0; i < this.layers.length; i++) {
+      const layer = this.layers[i]!;
+      if (layer.kind === "mw") {
+        if (layer.patternKind === "all") {
+          for (let j = 0; j < layer.handlers.length; j++) {
+            allMws.push(layer.handlers[j]!);
+          }
+        } else {
+          conditionalMws.push(layer);
+        }
+        continue;
+      }
+
+      if (layer.kind === "mount") {
+        earlierMountPrefixes.push(layer.prefix);
+        fallbackLayers.push(layer);
+        continue;
+      }
+
+      let shadowed = layer.patternKind !== "static" || layer.handlers.length === 0;
+      if (!shadowed) {
+        for (let m = 0; m < earlierMountPrefixes.length; m++) {
+          if (matchPrefix(layer.pattern, earlierMountPrefixes[m]!) !== null) {
+            shadowed = true;
+            break;
+          }
+        }
+      }
+      if (!shadowed) {
+        for (let d = 0; d < earlierDynamicRoutes.length; d++) {
+          const dyn = earlierDynamicRoutes[d]!;
+          if (
+            methodsOverlap(dyn, layer) &&
+            matchPattern(dyn.pattern, dyn.patternKind, layer.pattern) !== null
+          ) {
+            shadowed = true;
+            break;
+          }
+        }
+      }
+
+      if (!shadowed) {
+        if (layer.method === "*") {
+          for (let k = 0; k < ALL_METHODS.length; k++) {
+            setStaticRoute(staticRoutes, ALL_METHODS[k]!, layer.pattern, layer.handlers);
+          }
+        } else if (layer.method !== null) {
+          setStaticRoute(staticRoutes, layer.method, layer.pattern, layer.handlers);
+        } else {
+          const list = layer.methods!;
+          for (let k = 0; k < list.length; k++) {
+            setStaticRoute(staticRoutes, list[k]!, layer.pattern, layer.handlers);
+          }
+        }
+      } else {
+        if (layer.patternKind !== "static") {
+          earlierDynamicRoutes.push(layer);
+        }
+        fallbackLayers.push(layer);
+      }
+    }
+
+    const index: WarmIndex<E> = { staticRoutes, fallbackLayers, allMws, conditionalMws };
+    this.warmIndex = index;
+    return index;
+  }
+
+  private getWarmIndex(): WarmIndex<E> | null {
+    this.hitCount += 1;
+    if (this.hitCount < 2) return null;
+    return this.warmIndex ?? this.buildWarmIndex();
+  }
+
+  private collectWarmMws(warm: WarmIndex<E>, path: string): Handler<E>[] {
+    if (warm.conditionalMws.length === 0) {
+      return warm.allMws;
+    }
+    const mws = warm.allMws.slice();
+    for (let i = 0; i < warm.conditionalMws.length; i++) {
+      const mw = warm.conditionalMws[i]!;
+      if (matchPattern(mw.pattern, mw.patternKind, path) !== null) {
+        for (let j = 0; j < mw.handlers.length; j++) {
+          mws.push(mw.handlers[j]!);
+        }
+      }
+    }
+    return mws;
+  }
+
+  private async resolveLayerList(
+    layers: Layer<E>[],
     path: string,
     method: string,
     c: RouterContext<E>,
   ): Promise<ResolvedMatch<E> | null> {
-    const pendingBd = this._runBeforeDispatch(c);
-    if (pendingBd) await pendingBd;
-
-    let segs: string[] | undefined;
-    for (let i = 0; i < this.layers.length; i++) {
-      const layer = this.layers[i]!;
+    for (let i = 0; i < layers.length; i++) {
+      const layer = layers[i]!;
       if (layer.kind === "route") {
-        if (layer.methods.has(method) || (method === "HEAD" && layer.methods.has("GET"))) {
-          segs ??= splitSegments(path);
-          const params = layer.matcher.match(path, segs);
-          if (params !== null && layer.handlers.length > 0) {
+        if (layer.handlers.length > 0 && matchesMethod(layer, method)) {
+          const params = matchPattern(layer.pattern, layer.patternKind, path);
+          if (params !== null) {
             return { kind: "route", handlers: layer.handlers, params };
           }
         }
@@ -570,42 +657,57 @@ export class Router<E extends EnvSpec = any> {
     return null;
   }
 
-  async _dispatch(
-    c: RouterContext<E>,
+  async _resolve(
     path: string,
-    preResolved?: ResolvedMatch<E>,
-  ): Promise<boolean> {
-    const pendingBd = this._runBeforeDispatch(c);
+    method: string,
+    c: RouterContext<E>,
+  ): Promise<ResolvedMatch<E> | null> {
+    const pendingBd = this._runBeforeDispatch(c, path);
     if (pendingBd) await pendingBd;
 
-    const method = c.req.method;
-    const mws: Handler<E>[] = [];
-    let resolved: ResolvedMatch<E> | null = preResolved ?? null;
-    let segs: string[] | undefined;
+    const warm = this.getWarmIndex();
+    if (warm) {
+      const normPath =
+        path.length > 1 && path.charCodeAt(path.length - 1) === 47
+          ? stripTrailingSlashes(path)
+          : path;
+      const staticHandlers = warm.staticRoutes.get(`${method}\0${normPath}`);
+      if (staticHandlers) {
+        const mws = this.mwCount > 0 ? this.collectWarmMws(warm, path) : undefined;
+        return { kind: "route", handlers: staticHandlers, params: EMPTY_PARAMS, mws };
+      }
+      const match = await this.resolveLayerList(warm.fallbackLayers, path, method, c);
+      if (!match) return null;
+      if (this.mwCount > 0) {
+        match.mws = this.collectWarmMws(warm, path);
+      }
+      return match;
+    }
 
+    const mws: Handler<E>[] = [];
     for (let i = 0; i < this.layers.length; i++) {
       const layer = this.layers[i]!;
       if (layer.kind === "mw") {
-        segs ??= splitSegments(path);
-        if (layer.matcher.match(path, segs) !== null) {
+        if (matchPattern(layer.pattern, layer.patternKind, path) !== null) {
           for (let j = 0; j < layer.handlers.length; j++) {
             mws.push(layer.handlers[j]!);
           }
         }
         continue;
       }
-      if (resolved !== null) continue;
       if (layer.kind === "route") {
-        if (layer.methods.has(method) || (method === "HEAD" && layer.methods.has("GET"))) {
-          segs ??= splitSegments(path);
-          const params = layer.matcher.match(path, segs);
-          if (params !== null && layer.handlers.length > 0) {
-            resolved = { kind: "route", handlers: layer.handlers, params };
+        if (layer.handlers.length > 0 && matchesMethod(layer, method)) {
+          const params = matchPattern(layer.pattern, layer.patternKind, path);
+          if (params !== null) {
+            return {
+              kind: "route",
+              handlers: layer.handlers,
+              params,
+              mws: mws.length > 0 ? mws : undefined,
+            };
           }
         }
-        continue;
-      }
-      if (layer.kind === "mount") {
+      } else if (layer.kind === "mount") {
         const subPath = matchPrefix(path, layer.prefix);
         if (subPath !== null) {
           if (!layer.sub && layer.loader) {
@@ -615,7 +717,84 @@ export class Router<E extends EnvSpec = any> {
           if (layer.sub) {
             const childMatch = await layer.sub._resolve(subPath, method, c);
             if (childMatch) {
-              resolved = { kind: "mount", sub: layer.sub, subPath, childMatch };
+              return {
+                kind: "mount",
+                sub: layer.sub,
+                subPath,
+                childMatch,
+                mws: mws.length > 0 ? mws : undefined,
+              };
+            }
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  async _dispatch(
+    c: RouterContext<E>,
+    path: string,
+    preResolved?: ResolvedMatch<E>,
+    preResolvedMws?: Handler<E>[],
+  ): Promise<boolean> {
+    const pendingBd = this._runBeforeDispatch(c, path);
+    if (pendingBd) await pendingBd;
+
+    const method = c.req.method;
+    let mws: Handler<E>[] = preResolvedMws ?? [];
+    let resolved: ResolvedMatch<E> | null = preResolved ?? null;
+
+    if (!preResolved) {
+      const warm = this.getWarmIndex();
+      if (warm) {
+        if (this.mwCount > 0) {
+          mws = this.collectWarmMws(warm, path);
+        }
+        const normPath =
+          path.length > 1 && path.charCodeAt(path.length - 1) === 47
+            ? stripTrailingSlashes(path)
+            : path;
+        const staticHandlers = warm.staticRoutes.get(`${method}\0${normPath}`);
+        if (staticHandlers) {
+          resolved = { kind: "route", handlers: staticHandlers, params: EMPTY_PARAMS };
+        } else {
+          resolved = await this.resolveLayerList(warm.fallbackLayers, path, method, c);
+        }
+      } else {
+        for (let i = 0; i < this.layers.length; i++) {
+          const layer = this.layers[i]!;
+          if (layer.kind === "mw") {
+            if (matchPattern(layer.pattern, layer.patternKind, path) !== null) {
+              for (let j = 0; j < layer.handlers.length; j++) {
+                mws.push(layer.handlers[j]!);
+              }
+            }
+            continue;
+          }
+          if (resolved !== null) continue;
+          if (layer.kind === "route") {
+            if (layer.handlers.length > 0 && matchesMethod(layer, method)) {
+              const params = matchPattern(layer.pattern, layer.patternKind, path);
+              if (params !== null) {
+                resolved = { kind: "route", handlers: layer.handlers, params };
+              }
+            }
+            continue;
+          }
+          if (layer.kind === "mount") {
+            const subPath = matchPrefix(path, layer.prefix);
+            if (subPath !== null) {
+              if (!layer.sub && layer.loader) {
+                layer.loaded ??= layer.loader();
+                layer.sub = await layer.loaded;
+              }
+              if (layer.sub) {
+                const childMatch = await layer.sub._resolve(subPath, method, c);
+                if (childMatch) {
+                  resolved = { kind: "mount", sub: layer.sub, subPath, childMatch };
+                }
+              }
             }
           }
         }
@@ -652,7 +831,12 @@ export class Router<E extends EnvSpec = any> {
       const prevPath = c._path;
       c._path = resolved.subPath;
       try {
-        await resolved.sub._dispatch(c, resolved.subPath, resolved.childMatch);
+        await resolved.sub._dispatch(
+          c,
+          resolved.subPath,
+          resolved.childMatch,
+          resolved.childMatch.mws,
+        );
       } finally {
         c._path = prevPath;
       }

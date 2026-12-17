@@ -21,6 +21,20 @@ interface EventBucket {
 export class EventBus implements EventEmitter {
   private readonly buckets: Record<string, EventBucket> = Object.create(null);
   private nextId = 1;
+  private beforeDispatchHook?: (event: string) => Promise<void> | void;
+
+  setBeforeDispatch(hook?: (event: string) => Promise<void> | void): void {
+    this.beforeDispatchHook = hook;
+  }
+
+  private runBeforeDispatch(event: string): Promise<void> | undefined {
+    if (!this.beforeDispatchHook) return undefined;
+    const res = this.beforeDispatchHook(event);
+    if (res && typeof (res as PromiseLike<void>).then === "function") {
+      return res as Promise<void>;
+    }
+    return undefined;
+  }
 
   on<K extends EventKey>(
     event: K,
@@ -95,6 +109,8 @@ export class EventBus implements EventEmitter {
     event: K,
     ...args: EventCallback<K> extends (...a: infer A) => unknown ? A : [unknown?]
   ): Promise<void> {
+    const pending = this.runBeforeDispatch(event);
+    if (pending) await pending;
     const list = this.getSorted(event);
     if (!list) return;
     let tasks: Promise<unknown>[] | null = null;
@@ -116,6 +132,8 @@ export class EventBus implements EventEmitter {
     event: K,
     ...args: EventCallback<K> extends (...a: infer A) => unknown ? A : [unknown?]
   ): Promise<void> {
+    const pending = this.runBeforeDispatch(event);
+    if (pending) await pending;
     const list = this.getSorted(event);
     if (!list) return;
     for (let i = 0; i < list.length; i++) {
@@ -132,6 +150,8 @@ export class EventBus implements EventEmitter {
     event: K,
     ...args: EventCallback<K> extends (...a: infer A) => unknown ? A : [unknown?]
   ): Promise<R | undefined> {
+    const pending = this.runBeforeDispatch(event);
+    if (pending) await pending;
     const list = this.getSorted(event);
     if (!list) return undefined;
     for (let i = 0; i < list.length; i++) {
@@ -148,6 +168,8 @@ export class EventBus implements EventEmitter {
   }
 
   async waterfall<T>(event: EventKey, initialValue: T, meta?: unknown): Promise<T> {
+    const pending = this.runBeforeDispatch(event);
+    if (pending) await pending;
     const list = this.getSorted(event);
     if (!list) return initialValue;
     let current = initialValue;

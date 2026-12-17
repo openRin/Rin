@@ -20,6 +20,14 @@ import { setCachedFeatureStates } from "./middleware/feature.ts";
 import { createHostServices, type HostServiceState } from "./plugin-services.ts";
 import type { Router } from "./router.ts";
 
+export interface AotPluginDispatch {
+  readonly resolveRoutePluginIds: (path: string) => readonly string[];
+  readonly eventSubscribers: Readonly<Record<string, readonly string[]>>;
+  readonly cronPluginIds: readonly string[];
+  readonly queuePluginIds: readonly string[];
+  readonly isPublicReadPath?: (path: string) => boolean;
+}
+
 export interface RegisteredServerPluginEntry extends ReconcilePluginEntry {
   readonly manifest: FeatureManifest;
   readonly load: () => ServerPluginDefinition | Promise<ServerPluginDefinition>;
@@ -51,15 +59,23 @@ export class ServerPluginHost {
   readonly entries = new Map<string, RegisteredServerPluginEntry>();
   readonly state: HostServiceState;
   readonly resources = new ResourceRuntimeService();
+  readonly aotDispatch?: AotPluginDispatch;
+  private readonly activatedEvents = new Set<string>();
+  private activatedEventsEpoch: number | undefined;
 
   constructor(
     app: Router<ServerEnv>,
     initialDb: D1Database,
     plugins: readonly RegisteredServerPluginEntry[],
     lockedIds: readonly string[] = [],
+    aotDispatch?: AotPluginDispatch,
   ) {
+    this.aotDispatch = aotDispatch;
     this.kernel = createKernel();
     this.reconciler = new PluginReconciler(this.kernel);
+    if (aotDispatch) {
+      this.kernel.events.setBeforeDispatch((event) => this.ensureEventSubscribers(event));
+    }
     const lockedSet = new Set(lockedIds);
 
     for (const p of plugins) {
@@ -97,6 +113,8 @@ export class ServerPluginHost {
       invalidateIsolate: () => {
         invalidateServerPluginSnapshot(this.state.db);
         this.reconciler.invalidateEpoch();
+        this.activatedEvents.clear();
+        this.activatedEventsEpoch = undefined;
       },
     };
 
@@ -147,6 +165,98 @@ export class ServerPluginHost {
     }
 
     return this.reconcileAsync(db, env.RIN_FORCE_PLUGINS, cacheKey, snap, now);
+  }
+
+  isPublicReadPath(path: string): boolean {
+    return this.aotDispatch?.isPublicReadPath?.(path) ?? false;
+  }
+
+  reconcileForPath(path: string, env: RinEnv, db: D1Database = env.DB): Promise<void> | void {
+    if (!this.aotDispatch) {
+      return this.reconcile(env, db);
+    }
+    const targetIds = this.aotDispatch.resolveRoutePluginIds(path);
+    return this.reconcileForPluginIds(targetIds, env, db);
+  }
+
+  reconcileForCron(env: RinEnv, db: D1Database = env.DB): Promise<void> | void {
+    if (!this.aotDispatch) {
+      return this.reconcile(env, db);
+    }
+    return this.reconcileForPluginIds(this.aotDispatch.cronPluginIds, env, db);
+  }
+
+  reconcileForQueue(env: RinEnv, db: D1Database = env.DB): Promise<void> | void {
+    if (!this.aotDispatch) {
+      return this.reconcile(env, db);
+    }
+    return this.reconcileForPluginIds(this.aotDispatch.queuePluginIds, env, db);
+  }
+
+  private reconcileForPluginIds(
+    targetIds: readonly string[],
+    env: RinEnv,
+    db: D1Database,
+  ): Promise<void> | void {
+    this.state.db = db;
+    this.state.env = env;
+    const cacheKey = env.DB ?? db;
+    const now = Date.now();
+    const snap = snapshotCache.get(cacheKey);
+    if (snap && snap.expiresAt > now && this.reconciler.isSubsetUpToDate(targetIds, snap.epoch)) {
+      this.state.pluginConfigs = snap.configs;
+      return;
+    }
+    return this.reconcileSubsetAsync(targetIds, db, env.RIN_FORCE_PLUGINS, cacheKey, snap, now);
+  }
+
+  private ensureEventSubscribers(event: string): Promise<void> | void {
+    if (!this.aotDispatch) return undefined;
+    const cacheKey = this.state.env?.DB ?? this.state.db;
+    const snap = snapshotCache.get(cacheKey);
+    if (snap && this.activatedEventsEpoch !== snap.epoch) {
+      this.activatedEvents.clear();
+      this.activatedEventsEpoch = snap.epoch;
+    }
+    if (this.activatedEvents.has(event)) return undefined;
+
+    const subs = this.aotDispatch.eventSubscribers[event];
+    if (!subs || subs.length === 0) {
+      this.activatedEvents.add(event);
+      return undefined;
+    }
+    if (snap && snap.expiresAt > Date.now() && this.reconciler.isSubsetUpToDate(subs, snap.epoch)) {
+      this.activatedEvents.add(event);
+      return undefined;
+    }
+    const env = this.state.env ?? ({ DB: this.state.db } as RinEnv);
+    const pending = this.reconcileForPluginIds(subs, env, this.state.db);
+    if (pending && typeof (pending as PromiseLike<void>).then === "function") {
+      return pending.then(() => {
+        this.activatedEvents.add(event);
+      });
+    }
+    this.activatedEvents.add(event);
+    return undefined;
+  }
+
+  private async reconcileSubsetAsync(
+    targetIds: readonly string[],
+    db: D1Database,
+    forcedRawEnv: string | undefined,
+    cacheKey: D1Database,
+    existingSnap: CachedReconcileSnapshot | undefined,
+    now: number,
+  ): Promise<void> {
+    let snap = existingSnap;
+    if (!snap || snap.expiresAt <= now) {
+      snap = await this.readSnapshotFromDb(db, forcedRawEnv);
+      snapshotCache.set(cacheKey, snap);
+      setCachedFeatureStates(cacheKey, snap.states);
+    }
+
+    this.state.pluginConfigs = snap.configs;
+    await this.reconciler.reconcileSubset(targetIds, snap.states, snap.configs, snap.epoch);
   }
 
   private async reconcileAsync(

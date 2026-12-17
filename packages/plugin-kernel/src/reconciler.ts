@@ -46,6 +46,7 @@ export class PluginReconciler {
   private readonly mounted = new Map<string, MountedState>();
   private readonly cachedDefs = new Map<string, PluginDefinition<unknown>>();
   private lastEpoch: number | undefined;
+  private syncedEpoch: number | undefined;
   private lastStatesSnapshot: Record<string, boolean> | null = null;
   private lastConfigsRef: Readonly<Record<string, Record<string, unknown>>> | null = null;
   private pendingReconcile: Promise<void> | null = null;
@@ -74,12 +75,29 @@ export class PluginReconciler {
 
   invalidateEpoch(): void {
     this.lastEpoch = undefined;
+    this.syncedEpoch = undefined;
     this.lastStatesSnapshot = null;
     this.lastConfigsRef = null;
   }
 
   isUpToDate(epoch?: number): boolean {
     return epoch !== undefined && this.lastEpoch === epoch;
+  }
+
+  isSubsetUpToDate(targetIds: readonly string[], epoch?: number): boolean {
+    if (epoch === undefined) return false;
+    if (this.lastEpoch === epoch) return true;
+    if (this.syncedEpoch !== epoch || !this.lastStatesSnapshot) return false;
+    for (let i = 0; i < targetIds.length; i++) {
+      const id = targetIds[i]!;
+      const entry = this.registry.get(id);
+      if (!entry) continue;
+      const enabled = entry.locked
+        ? true
+        : (this.lastStatesSnapshot[id] ?? entry.defaultEnabled ?? true);
+      if (enabled && !this.mounted.has(id)) return false;
+    }
+    return true;
   }
 
   private matchesLastStates(
@@ -214,6 +232,141 @@ export class PluginReconciler {
     this.lastConfigsRef = pluginConfigs;
     if (epoch !== undefined) {
       this.lastEpoch = epoch;
+      this.syncedEpoch = epoch;
+    }
+  }
+
+  async reconcileSubset(
+    targetIds: readonly string[],
+    moduleStates: Readonly<Record<string, boolean>>,
+    pluginConfigs: Readonly<Record<string, Record<string, unknown>>> = EMPTY_CONFIG_OBJ as Record<
+      string,
+      Record<string, unknown>
+    >,
+    epoch?: number,
+  ): Promise<boolean> {
+    if (this.pendingReconcile) {
+      await this.pendingReconcile;
+    }
+    if (this.isSubsetUpToDate(targetIds, epoch)) {
+      if (this.kernel.hasPendingTransitions()) {
+        await this.kernel.flush();
+      }
+      return false;
+    }
+
+    const run = this.performSubsetReconcile(targetIds, moduleStates, pluginConfigs, epoch);
+    this.pendingReconcile = run;
+    try {
+      await run;
+    } finally {
+      this.pendingReconcile = null;
+    }
+    return true;
+  }
+
+  private async performSubsetReconcile(
+    targetIds: readonly string[],
+    moduleStates: Readonly<Record<string, boolean>>,
+    pluginConfigs: Readonly<Record<string, Record<string, unknown>>>,
+    epoch?: number,
+  ): Promise<void> {
+    const epochChanged =
+      epoch === undefined || (epoch !== this.syncedEpoch && epoch !== this.lastEpoch);
+    if (epochChanged) {
+      const nextSnapshot: Record<string, boolean> = {};
+      for (const [id, entry] of this.registry) {
+        const enabled = entry.locked ? true : (moduleStates[id] ?? entry.defaultEnabled ?? true);
+        nextSnapshot[id] = enabled;
+        const prev = this.mounted.get(id);
+        if (!prev) continue;
+        if (!enabled) {
+          await this.disposeEntry(id, prev.entry);
+          continue;
+        }
+        const config = pluginConfigs[id] ?? (EMPTY_CONFIG_OBJ as Record<string, unknown>);
+        if (prev.configRef !== config) {
+          const configHash = hashConfig(config);
+          if (prev.configHash !== configHash) {
+            await this.disposeEntry(id, prev.entry);
+          } else {
+            this.mounted.set(id, { entry: prev.entry, configHash, configRef: config });
+          }
+        }
+      }
+      this.lastStatesSnapshot = nextSnapshot;
+      this.lastConfigsRef = pluginConfigs;
+      if (epoch !== undefined) {
+        this.syncedEpoch = epoch;
+        if (this.lastEpoch !== epoch) {
+          this.lastEpoch = undefined;
+        }
+      }
+    }
+
+    const toMount: Array<{
+      entry: ReconcilePluginEntry<unknown>;
+      config: Record<string, unknown>;
+      configHash: string;
+    }> = [];
+    const seen = new Set<string>();
+    for (let i = 0; i < targetIds.length; i++) {
+      const id = targetIds[i]!;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const entry = this.registry.get(id);
+      if (!entry) continue;
+      const enabled = entry.locked ? true : (moduleStates[id] ?? entry.defaultEnabled ?? true);
+      if (!enabled || this.mounted.has(id)) continue;
+      const config = pluginConfigs[id] ?? (EMPTY_CONFIG_OBJ as Record<string, unknown>);
+      toMount.push({ entry, config, configHash: hashConfig(config) });
+    }
+
+    if (toMount.length === 1) {
+      const item = toMount[0]!;
+      if (!this.cachedDefs.has(item.entry.id)) {
+        this.cachedDefs.set(item.entry.id, await item.entry.load());
+      }
+      const def = this.cachedDefs.get(item.entry.id)!;
+      this.mounted.set(item.entry.id, {
+        entry: item.entry,
+        configHash: item.configHash,
+        configRef: item.config,
+      });
+      const pending = this.kernel.mountFast(item.entry.id, def, item.config);
+      if (pending && typeof (pending as PromiseLike<unknown>).then === "function") {
+        await pending;
+      }
+    } else if (toMount.length > 1) {
+      const needLoad = toMount.filter((item) => !this.cachedDefs.has(item.entry.id));
+      if (needLoad.length === 1) {
+        const item = needLoad[0]!;
+        this.cachedDefs.set(item.entry.id, await item.entry.load());
+      } else if (needLoad.length > 1) {
+        await Promise.all(
+          needLoad.map(async (item) => {
+            const def = await item.entry.load();
+            this.cachedDefs.set(item.entry.id, def);
+          }),
+        );
+      }
+      for (let i = 0; i < toMount.length; i++) {
+        const item = toMount[i]!;
+        const def = this.cachedDefs.get(item.entry.id)!;
+        this.mounted.set(item.entry.id, {
+          entry: item.entry,
+          configHash: item.configHash,
+          configRef: item.config,
+        });
+        const pending = this.kernel.mountFast(item.entry.id, def, item.config);
+        if (pending && typeof (pending as PromiseLike<unknown>).then === "function") {
+          await pending;
+        }
+      }
+    }
+
+    if (this.kernel.hasPendingTransitions()) {
+      await this.kernel.flush();
     }
   }
 

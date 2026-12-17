@@ -16,12 +16,10 @@ import type {
   SettingsService,
   StorageService,
 } from "@openrin/plugin-kernel/server";
-import { runAiChatCompletion } from "./ai-provider.ts";
 import { resolveTaskQueue } from "./cf-bindings.ts";
 import type { RinEnv, ServerEnv } from "./env.ts";
 import { invalidateFeatureStatesCache } from "./middleware/feature.ts";
 import type { Router } from "./router.ts";
-import { enqueueOrRunTask } from "./runtime.ts";
 import {
   DEFAULT_AI_CONFIG,
   DEFAULT_STORAGE_S3,
@@ -30,7 +28,20 @@ import {
   type StoredStorageConfig,
   type StoredWebhookConfig,
 } from "./settings-store.ts";
-import { buildPublicBlobUrl, deleteStorageObject, putStorageObject } from "./storage.ts";
+
+function buildBlobPath(key: string): string {
+  const encoded = key
+    .split("/")
+    .filter((seg) => seg.length > 0)
+    .map((seg) =>
+      encodeURIComponent(seg).replace(
+        /[!'()*]/g,
+        (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
+      ),
+    )
+    .join("/");
+  return `/blob/${encoded}`;
+}
 
 export interface HostServiceState {
   db: D1Database;
@@ -107,6 +118,7 @@ export function createHostServices(
     },
     enqueue: async (env, execCtx, task) => {
       const rinEnv = env as unknown as RinEnv;
+      const { enqueueOrRunTask } = await import("./runtime.ts");
       await enqueueOrRunTask(rinEnv, execCtx, task, async (payload) => {
         const handler = state.queueHandlers.get(payload.type);
         if (!handler) return;
@@ -174,6 +186,7 @@ export function createHostServices(
             { role: "user" as const, content: prompt },
           ]
         : [{ role: "user" as const, content: prompt }];
+      const { runAiChatCompletion } = await import("./ai-provider.ts");
       const res = await runAiChatCompletion(state.db, state.env, {
         messages,
         maxTokens: options?.maxTokens,
@@ -184,7 +197,7 @@ export function createHostServices(
   };
 
   const storageService: StorageService = {
-    getPublicUrl: (key) => buildPublicBlobUrl(null, key),
+    getPublicUrl: (key) => buildBlobPath(key),
     async putObject(key, body, contentType) {
       const s3 = await readSetting<StoredStorageConfig>(
         state.db,
@@ -198,6 +211,7 @@ export function createHostServices(
           : body instanceof Uint8Array
             ? body
             : new Uint8Array(body);
+      const { putStorageObject } = await import("./storage.ts");
       await putStorageObject(state.env, s3, key, bytes, contentType);
     },
     async deleteObject(key) {
@@ -207,6 +221,7 @@ export function createHostServices(
         DEFAULT_STORAGE_S3,
       );
       if (!state.env) throw new Error("ServerEnv unavailable for storage delete");
+      const { deleteStorageObject } = await import("./storage.ts");
       await deleteStorageObject(state.env, s3, key);
     },
   };
