@@ -98,7 +98,7 @@ export function Entry({
               ) : null}
 
               <header>
-                <Row gap={2} align="center" wrap>
+                <Row gap={2} align="center" wrap class="classic-entry-meta">
                   <Text as="time" size="xs" tone="muted">
                     {site.t("entry.publishedOn")} {publishedDate}
                   </Text>

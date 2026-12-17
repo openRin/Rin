@@ -205,6 +205,7 @@ describe("@openrin/theme-classic settings and palette", () => {
     );
     expect(entryHtml).toContain("Hello &lt;World&gt;");
     expect(entryHtml).toContain("<p>Trusted <strong>body</strong></p>");
+    expect(entryHtml).toContain("classic-entry-meta");
     expect(entryHtml).toContain('data-slot="meta"');
     expect(entryHtml).toContain('data-slot="after"');
   });

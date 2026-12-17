@@ -183,9 +183,9 @@ function getSecondsText(
 
 <style scoped lang="less">
 .r2-cache-rule-card {
-  padding: 0.875rem 1rem;
-  border-radius: var(--rin-radius-md);
-  border: 1px solid var(--rin-border);
-  background: var(--rin-surface-muted);
+  padding: 1rem 1.125rem;
+  border-radius: var(--rin-radius-lg);
+  border: 1px solid color-mix(in srgb, var(--rin-border) 80%, transparent);
+  background: color-mix(in srgb, var(--rin-surface-muted) 25%, var(--rin-surface));
 }
 </style>
