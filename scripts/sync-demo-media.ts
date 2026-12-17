@@ -158,8 +158,11 @@ async function fetchWithRetry(url: string, init?: RequestInit, retries = 5): Pro
     try {
       const res = await fetch(url, init);
       if (res.status < 500) return res;
-      const body = (await res.text().catch(() => "")).trim().slice(0, 300);
-      lastErr = new Error(`HTTP ${res.status} for ${url}${body ? `: ${body}` : ""}`);
+      const rawBody = (await res.text().catch(() => "")).trim();
+      const titleMatch = rawBody.match(/<title[^>]*>([^<]+)<\/title>/i);
+      const errMatch = rawBody.match(/\bError\s+\d+\b[^<\n]{0,80}/i);
+      const summary = titleMatch?.[1]?.trim() || errMatch?.[0]?.trim() || rawBody.slice(0, 300);
+      lastErr = new Error(`HTTP ${res.status} for ${url}${summary ? `: ${summary}` : ""}`);
     } catch (err) {
       lastErr = err;
     }

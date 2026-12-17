@@ -99,7 +99,7 @@ jobs:
             fi
           done
 
-          FIRST_COVER=$(curl -sf "${SITE_URL}/api/v1/posts?limit=1" | bun -e 'const d = JSON.parse(await Bun.stdin.text()); console.log(d.items?.[0]?.coverImage ?? "");')
+          FIRST_COVER=$(curl -sf "${SITE_URL}/api/v1/entries?limit=1" | bun -e 'const d = JSON.parse(await Bun.stdin.text()); console.log(d.items?.[0]?.coverImage ?? "");')
           if [ -z "${FIRST_COVER}" ] || [[ "${FIRST_COVER}" != /blob/* ]]; then
             echo "Expected /blob/... coverImage on first demo post, got: ${FIRST_COVER}"
             exit 1
