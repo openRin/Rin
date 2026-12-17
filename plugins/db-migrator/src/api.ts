@@ -6,8 +6,9 @@ import type {
 } from "./types.ts";
 
 export const dbMigratorApi = {
-  getStatus(): Promise<DbMigratorStatusResponse> {
-    return apiRequest<DbMigratorStatusResponse>("/api/v1/admin/db-migrator/status", {
+  getStatus(options?: { light?: boolean }): Promise<DbMigratorStatusResponse> {
+    const query = options?.light ? "?light=1" : "";
+    return apiRequest<DbMigratorStatusResponse>(`/api/v1/admin/db-migrator/status${query}`, {
       method: "GET",
     });
   },

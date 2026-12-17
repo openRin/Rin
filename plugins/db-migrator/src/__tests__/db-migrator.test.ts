@@ -143,6 +143,14 @@ describe("db-migrator plugin", () => {
       await single.req("/v1/admin/db-migrator/status", { headers: single.authHeaders })
     ).json()) as DbMigratorStatusResponse;
     expect(status1.bindings).toHaveLength(1);
+    expect(status1.bindings[0]?.tableCount).toBeGreaterThan(0);
+
+    const lightStatus = (await (
+      await single.req("/v1/admin/db-migrator/status?light=1", { headers: single.authHeaders })
+    ).json()) as DbMigratorStatusResponse;
+    expect(lightStatus.bindings).toHaveLength(1);
+    expect(lightStatus.bindings[0]?.tableCount).toBe(-1);
+    expect(lightStatus.bindings[0]?.totalRows).toBe(-1);
     expect(status1.queueBound).toBe(true);
 
     const failSingle = await single.req("/v1/admin/db-migrator/start", {

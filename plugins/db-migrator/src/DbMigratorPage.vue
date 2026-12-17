@@ -23,6 +23,7 @@ import type { DbMigratorStatusResponse } from "./types.ts";
 const { t } = useAdminI18n();
 
 const loading = ref(true);
+const refreshing = ref(false);
 const submitting = ref(false);
 const status = ref<DbMigratorStatusResponse | null>(null);
 const sourceBinding = ref("");
@@ -30,7 +31,8 @@ const targetBinding = ref("");
 const overwriteTarget = ref(false);
 const confirmOverwriteOpen = ref(false);
 
-let pollTimer: ReturnType<typeof setInterval> | null = null;
+let pollTimer: ReturnType<typeof setTimeout> | null = null;
+let unmounted = false;
 
 const bindings = computed(() => status.value?.bindings ?? []);
 const job = computed(() => status.value?.job ?? null);
@@ -92,10 +94,21 @@ const phaseBadgeVariant = computed(() => {
   return "neutral";
 });
 
-async function loadStatus() {
+async function loadStatus(options?: { light?: boolean }) {
+  if (refreshing.value) return;
+  refreshing.value = true;
   try {
-    const res = await dbMigratorApi.getStatus();
-    status.value = res;
+    const res = await dbMigratorApi.getStatus({ light: options?.light });
+    if (options?.light && status.value) {
+      const prevByName = new Map(status.value.bindings.map((b) => [b.bindingName, b]));
+      const mergedBindings = res.bindings.map((b) => {
+        if (b.tableCount >= 0) return b;
+        return prevByName.get(b.bindingName) ?? b;
+      });
+      status.value = { ...res, bindings: mergedBindings };
+    } else {
+      status.value = res;
+    }
     if (
       res.bindings.length > 0 &&
       !res.bindings.some((b) => b.bindingName === sourceBinding.value)
@@ -114,23 +127,33 @@ async function loadStatus() {
   } catch (err) {
     toast.error(err instanceof ApiClientError ? err.message : t("common.error"));
   } finally {
+    refreshing.value = false;
     loading.value = false;
   }
 }
 
 function stopPolling() {
   if (pollTimer) {
-    clearInterval(pollTimer);
+    clearTimeout(pollTimer);
     pollTimer = null;
   }
 }
 
-watch(isRunning, (running) => {
+function scheduleNextPoll() {
+  stopPolling();
+  if (unmounted || !isRunning.value) return;
+  pollTimer = setTimeout(async () => {
+    await loadStatus({ light: true });
+    scheduleNextPoll();
+  }, 2000);
+}
+
+watch(isRunning, (running, prevRunning) => {
   stopPolling();
   if (running) {
-    pollTimer = setInterval(() => {
-      void loadStatus();
-    }, 2000);
+    scheduleNextPoll();
+  } else if (prevRunning) {
+    void loadStatus();
   }
 });
 
@@ -204,6 +227,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  unmounted = true;
   stopPolling();
 });
 </script>
@@ -218,8 +242,14 @@ onUnmounted(() => {
         </RinRow>
         <p class="dbm-subtitle">{{ t("adminDbMigrator.subtitle") }}</p>
       </RinColumn>
-      <RinButton variant="secondary" size="sm" :disabled="loading" @click="loadStatus">
-        <RefreshCw :size="14" />
+      <RinButton
+        variant="secondary"
+        size="sm"
+        :disabled="loading || refreshing"
+        :loading="refreshing && !loading"
+        @click="loadStatus()"
+      >
+        <RefreshCw v-if="!(refreshing && !loading)" :size="14" />
         <span>{{ t("common.refresh") }}</span>
       </RinButton>
     </RinRow>

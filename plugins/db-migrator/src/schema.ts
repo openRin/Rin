@@ -102,17 +102,17 @@ function topoSortTables(
   return sorted;
 }
 
-export async function countTableRows(db: D1Database, tableName: string): Promise<number> {
+export function prepareCountTableRows(db: D1Database, tableName: string): D1PreparedStatement {
   if (tableName === "site_settings") {
-    const row = await db
+    return db
       .prepare("SELECT COUNT(*) AS cnt FROM site_settings WHERE key NOT IN (?, ?)")
-      .bind(DB_MIGRATOR_JOB_KEY, DB_MIGRATOR_PROBE_KEY)
-      .first<{ cnt?: number }>();
-    return Number(row?.cnt ?? 0);
+      .bind(DB_MIGRATOR_JOB_KEY, DB_MIGRATOR_PROBE_KEY);
   }
-  const row = await db
-    .prepare(`SELECT COUNT(*) AS cnt FROM ${quoteIdent(tableName)}`)
-    .first<{ cnt?: number }>();
+  return db.prepare(`SELECT COUNT(*) AS cnt FROM ${quoteIdent(tableName)}`);
+}
+
+export async function countTableRows(db: D1Database, tableName: string): Promise<number> {
+  const row = await prepareCountTableRows(db, tableName).first<{ cnt?: number }>();
   return Number(row?.cnt ?? 0);
 }
 
@@ -137,8 +137,19 @@ export async function summarizeBinding(
     });
 
   let totalRows = 0;
-  for (const tbl of userTables) {
-    totalRows += await countTableRows(db, tbl).catch(() => 0);
+  if (userTables.length > 0) {
+    try {
+      const batchRes = await db.batch<{ cnt?: number }>(
+        userTables.map((tbl) => prepareCountTableRows(db, tbl)),
+      );
+      for (const res of batchRes) {
+        totalRows += Number(res.results?.[0]?.cnt ?? 0);
+      }
+    } catch {
+      for (const tbl of userTables) {
+        totalRows += await countTableRows(db, tbl).catch(() => 0);
+      }
+    }
   }
   return { tableCount: userTables.length, totalRows };
 }
@@ -176,16 +187,20 @@ export async function introspectDatabase(db: D1Database): Promise<IntrospectedDa
     .sort();
 
   const fkDeps = new Map<string, Set<string>>();
-  for (const tbl of regularTableNames) {
-    const fkRes = await db
-      .prepare(`PRAGMA foreign_key_list(${quoteIdent(tbl)})`)
-      .all<{ table: string }>()
-      .catch(() => ({ results: [] as Array<{ table: string }> }));
-    const parents = new Set<string>();
-    for (const fk of fkRes.results ?? []) {
-      if (fk.table) parents.add(fk.table);
+  if (regularTableNames.length > 0) {
+    const fkBatch = await db
+      .batch<{ table: string }>(
+        regularTableNames.map((tbl) => db.prepare(`PRAGMA foreign_key_list(${quoteIdent(tbl)})`)),
+      )
+      .catch(() => null);
+    for (let i = 0; i < regularTableNames.length; i += 1) {
+      const tbl = regularTableNames[i]!;
+      const parents = new Set<string>();
+      for (const fk of fkBatch?.[i]?.results ?? []) {
+        if (fk.table) parents.add(fk.table);
+      }
+      fkDeps.set(tbl, parents);
     }
-    fkDeps.set(tbl, parents);
   }
 
   const orderedRegular = topoSortTables(regularTableNames, fkDeps);
@@ -195,29 +210,31 @@ export async function introspectDatabase(db: D1Database): Promise<IntrospectedDa
   const tables: DbMigrationTablePlan[] = [];
   let totalRows = 0;
 
-  for (const tbl of orderedAllTables) {
-    const infoRes = await db
-      .prepare(`PRAGMA table_info(${quoteIdent(tbl)})`)
-      .all<{ name: string }>();
-    const columns = (infoRes.results ?? []).map((c) => c.name).filter(Boolean);
-    const isVirtualFts = virtualFtsNames.has(tbl);
-
-    let hasRowId = true;
-    try {
-      await db.prepare(`SELECT rowid FROM ${quoteIdent(tbl)} LIMIT 1`).first();
-    } catch {
-      hasRowId = false;
+  if (orderedAllTables.length > 0) {
+    const metaStmts: D1PreparedStatement[] = [];
+    for (const tbl of orderedAllTables) {
+      metaStmts.push(db.prepare(`PRAGMA table_info(${quoteIdent(tbl)})`));
+      metaStmts.push(prepareCountTableRows(db, tbl));
     }
+    const metaResults = await db.batch(metaStmts);
 
-    const sourceRows = await countTableRows(db, tbl);
-    totalRows += sourceRows;
-    tables.push({
-      name: tbl,
-      columns,
-      hasRowId,
-      isVirtualFts,
-      sourceRows,
-    });
+    for (let i = 0; i < orderedAllTables.length; i += 1) {
+      const tbl = orderedAllTables[i]!;
+      const infoRes = metaResults[i * 2] as D1Result<{ name: string }> | undefined;
+      const countRes = metaResults[i * 2 + 1] as D1Result<{ cnt?: number }> | undefined;
+      const columns = (infoRes?.results ?? []).map((c) => c.name).filter(Boolean);
+      const isVirtualFts = virtualFtsNames.has(tbl);
+      const hasRowId = isVirtualFts || !/\bWITHOUT\s+ROWID\b/i.test(tableSqlByName.get(tbl) ?? "");
+      const sourceRows = Number(countRes?.results?.[0]?.cnt ?? 0);
+      totalRows += sourceRows;
+      tables.push({
+        name: tbl,
+        columns,
+        hasRowId,
+        isVirtualFts,
+        sourceRows,
+      });
+    }
   }
 
   const ddlStatements: string[] = [];

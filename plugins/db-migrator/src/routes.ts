@@ -28,22 +28,37 @@ export function createDbMigratorRoutes() {
 
   app.get("/status", async (c) => {
     const detected = resolveAllD1Bindings(c.env);
-    const bindings: DbBindingSummaryDTO[] = await Promise.all(
-      detected.map(async (item) => {
-        const summary = await summarizeBinding(item.binding).catch(() => ({
-          tableCount: 0,
-          totalRows: 0,
-        }));
-        return {
-          bindingName: item.bindingName,
-          isPrimary: item.isPrimary,
-          tableCount: summary.tableCount,
-          totalRows: summary.totalRows,
-        };
-      }),
-    );
+    const light = c.req.query("light") === "1" || c.req.query("light") === "true";
 
-    const job = await readMigrationJob(c.get("rawDb"));
+    const [bindings, job] = await Promise.all([
+      light
+        ? Promise.resolve(
+            detected.map(
+              (item): DbBindingSummaryDTO => ({
+                bindingName: item.bindingName,
+                isPrimary: item.isPrimary,
+                tableCount: -1,
+                totalRows: -1,
+              }),
+            ),
+          )
+        : Promise.all(
+            detected.map(async (item) => {
+              const summary = await summarizeBinding(item.binding).catch(() => ({
+                tableCount: 0,
+                totalRows: 0,
+              }));
+              return {
+                bindingName: item.bindingName,
+                isPrimary: item.isPrimary,
+                tableCount: summary.tableCount,
+                totalRows: summary.totalRows,
+              };
+            }),
+          ),
+      readMigrationJob(c.get("rawDb")),
+    ]);
+
     return c.json({
       bindings,
       queueBound: Boolean(resolveTaskQueue(c.env)),
