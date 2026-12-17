@@ -1,19 +1,26 @@
 <script setup lang="ts">
+import "./moments.less";
 import {
   AdminBatchBar,
   AdminBatchControls,
   AdminListState,
+  adminMediaApi,
   toastApiError,
   useAdminI18n,
   useBatchSelection,
   useCachedList,
 } from "@openrin/admin-sdk";
 import {
+  buildMediaVariantsLookup,
   LOCALE_LABELS,
+  type MediaAssetDTO,
+  type MediaVariantDTO,
   type MomentDTO,
+  rewriteResponsiveImagesInHtml,
   SUPPORTED_LOCALES,
   type SupportedLocale,
 } from "@openrin/contracts";
+import { renderMarkdownEdgeSync } from "@openrin/markdown/browser";
 import {
   confirmDialog,
   RinBadge,
@@ -23,11 +30,13 @@ import {
   RinColumn,
   RinDropdownMenu,
   type RinDropdownMenuItem,
+  RinGrid,
+  RinImage,
   RinRow,
   toast,
 } from "@openrin/ui";
 import { Pencil, Plus, Trash2 } from "lucide-vue-next";
-import { onMounted } from "vue";
+import { onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { momentsApi } from "./api.ts";
 
@@ -41,6 +50,57 @@ const { items, loading, hasLoaded, load, optimisticRemove } = useCachedList<Mome
 });
 
 const batch = useBatchSelection(items);
+const variantsByUrl = ref<Map<string, readonly MediaVariantDTO[]>>(new Map());
+let mediaFetchPromise: Promise<void> | null = null;
+
+function syncVariantsFromAssets(assets: readonly MediaAssetDTO[]) {
+  variantsByUrl.value = buildMediaVariantsLookup(assets);
+}
+
+const initialMedia = adminMediaApi.peekMedia();
+if (initialMedia?.items?.length) {
+  syncVariantsFromAssets(initialMedia.items);
+}
+
+function ensureMediaVariantsLoaded() {
+  if (mediaFetchPromise) return;
+  mediaFetchPromise = adminMediaApi
+    .listMedia()
+    .then((res) => {
+      syncVariantsFromAssets(res.items);
+    })
+    .catch(() => {
+      mediaFetchPromise = null;
+    });
+}
+
+watch(
+  items,
+  (list) => {
+    if (list.some((m) => m.renderedHtml?.includes("<img") || m.contentMd.includes("!["))) {
+      ensureMediaVariantsLoaded();
+    }
+  },
+  { immediate: true },
+);
+
+function renderMomentHtml(m: MomentDTO): string {
+  const html = m.renderedHtml?.trim()
+    ? m.renderedHtml
+    : renderMarkdownEdgeSync(m.contentMd).renderedHtml;
+  return rewriteResponsiveImagesInHtml(html, "sm", variantsByUrl.value);
+}
+
+function handlePreviewImageError(event: Event) {
+  const target = event.target;
+  if (!(target instanceof HTMLImageElement)) return;
+  const orig = target.dataset.rinOriginalSrc;
+  if (!orig || target.dataset.rinFellBack === "1") return;
+  target.dataset.rinFellBack = "1";
+  target.removeAttribute("srcset");
+  target.removeAttribute("sizes");
+  target.src = orig;
+}
 
 onMounted(async () => {
   try {
@@ -182,7 +242,21 @@ function getMomentLocales(m: MomentDTO): SupportedLocale[] {
                   {{ LOCALE_LABELS[loc] }}
                 </RinBadge>
               </RinRow>
-              <p class="rin-text" data-size="sm" style="white-space: pre-wrap;">{{ m.contentMd }}</p>
+              <div
+                class="rin-prose admin-moment-prose"
+                @error.capture="handlePreviewImageError"
+                v-html="renderMomentHtml(m)"
+              />
+              <RinGrid v-if="m.media.length > 0" :cols="3" :gap="2">
+                <RinImage
+                  v-for="url in m.media"
+                  :key="url"
+                  :src="url"
+                  alt=""
+                  size="sm"
+                  class="admin-moment-media-thumb"
+                />
+              </RinGrid>
             </RinColumn>
           </RinRow>
           <RinRow :gap="1" align="center" style="flex-shrink: 0;">
