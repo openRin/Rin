@@ -1,4 +1,4 @@
-import type { AnalyticsOverviewDTO } from "@openrin/contracts";
+import type { AnalyticsOverviewDTO, EntryStatus, EntryType } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import { estimateHllCount } from "@openrin/core";
 import type { ServerEnv } from "@openrin/server";
@@ -13,6 +13,8 @@ interface OverviewCountsRow {
 interface TopEntryRow {
   entry_id: number;
   slug: string;
+  type: string;
+  status: string;
   pv: number;
   hll_data: string;
   title: string;
@@ -32,7 +34,7 @@ export function createAdminAnalyticsRoutes() {
           "(SELECT COALESCE(SUM(pv), 0) FROM entry_stats) AS total_pv",
       ),
       db.prepare(
-        "SELECT s.entry_id, e.slug, s.pv, s.hll_data, " +
+        "SELECT s.entry_id, e.slug, e.type, e.status, s.pv, s.hll_data, " +
           "COALESCE((SELECT t.title FROM entry_translations t WHERE t.entry_id = s.entry_id ORDER BY t.sort_order ASC, t.id ASC LIMIT 1), e.slug) AS title " +
           "FROM entry_stats s INNER JOIN entries e ON s.entry_id = e.id ORDER BY s.pv DESC LIMIT 10",
       ),
@@ -64,6 +66,8 @@ export function createAdminAnalyticsRoutes() {
       topEntries: topRows.map((r) => ({
         entryId: r.entry_id,
         slug: r.slug,
+        type: r.type as EntryType,
+        status: r.status as EntryStatus,
         title: r.title,
         pv: Number(r.pv ?? 0),
         uv: estimateHllCount(r.hll_data ?? ""),

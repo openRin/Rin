@@ -1,3 +1,8 @@
+import {
+  DEFAULT_R2_CACHE_CONFIG,
+  normalizeR2CacheConfig,
+  type R2CacheConfig,
+} from "@openrin/contracts";
 import { SETTING_KEYS } from "@openrin/core";
 import type { AdminSettingsSection, PreserveSecretEntry } from "@openrin/plugin-kernel/server";
 import { resolveMirrorBucket, resolveR2Bucket, resolveWorkersAi } from "./cf-bindings.ts";
@@ -198,8 +203,24 @@ export const turnstileSettingsSection: AdminSettingsSection = {
   },
 };
 
+export const r2CacheSettingsSection = createJsonSettingsSection<R2CacheConfig>({
+  id: "r2Cache",
+  key: SETTING_KEYS.R2_CACHE_CONFIG,
+  defaults: DEFAULT_R2_CACHE_CONFIG,
+  toAdmin(stored) {
+    return { ...normalizeR2CacheConfig(stored) };
+  },
+  fromInput(input) {
+    return normalizeR2CacheConfig(input);
+  },
+  afterWrite({ env }) {
+    invalidateMetaSettingCaches((env as unknown as RinEnv).DB);
+  },
+});
+
 export const HOST_SETTINGS_SECTIONS: readonly AdminSettingsSection[] = [
   storageSettingsSection,
+  r2CacheSettingsSection,
   aiSettingsSection,
   webhookSettingsSection,
   turnstileSettingsSection,

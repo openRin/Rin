@@ -401,6 +401,8 @@ describe("@openrin/server Feature Modules and Syndication", () => {
     const overview = (await overviewRes.json()) as AnalyticsOverviewDTO;
     expect(overview.totalPv).toBe(3);
     expect(overview.topEntries[0]?.slug).toBe("popular-post");
+    expect(overview.topEntries[0]?.type).toBe("post");
+    expect(overview.topEntries[0]?.status).toBe("published");
   });
 
   test("AI summary generation persists result via OpenAI-compatible endpoint", async () => {

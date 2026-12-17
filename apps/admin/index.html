@@ -13,8 +13,9 @@
           if (savedTheme === "dark" || (!savedTheme && prefersDark)) {
             document.documentElement.classList.add("dark");
           }
+          const currentLink = document.querySelector('link[rel="icon"]');
           const savedFavicon = localStorage.getItem("rin-site-favicon")?.trim();
-          if (savedFavicon) {
+          if (savedFavicon && (!currentLink || currentLink.getAttribute("href") === "data:,")) {
             const clean = savedFavicon.split(/[?#]/, 1)[0]?.toLowerCase() ?? "";
             const mime = clean.endsWith(".webp")
               ? "image/webp"

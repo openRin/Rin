@@ -1,7 +1,9 @@
 import {
+  buildR2CacheControl,
   buildVariantStorageKey,
   getFallbackPresetsForWidth,
   type I18nSettings,
+  normalizeR2CacheConfig,
   type SupportedLocale,
 } from "@openrin/contracts";
 import {
@@ -19,7 +21,12 @@ import { maybeTransformImageResponse } from "../image-transform.ts";
 import { getIsolateCache, invalidateIsolateCache } from "../isolate-cache.ts";
 import { Router } from "../router.ts";
 import type { StoredStorageConfig } from "../settings-store.ts";
-import { buildSafeBlobHeaders, fetchS3Object, resolveR2Bucket } from "../storage.ts";
+import {
+  buildSafeBlobHeaders,
+  DEFAULT_MEDIA_CACHE_CONTROL,
+  fetchS3Object,
+  resolveR2Bucket,
+} from "../storage.ts";
 import { serverTimingMiddleware } from "../timing.ts";
 import { escapeXml, safeJsonParse } from "../utils.ts";
 import { registerFeedRoutes } from "./feeds.ts";
@@ -102,6 +109,38 @@ async function readCachedFaviconAndOptionalS3(
     return { favicon, s3: nextEntry.s3?.value };
   } catch {
     return { favicon: "", s3: null };
+  }
+}
+
+export async function readCachedSiteFavicon(d1: D1Database): Promise<string> {
+  const { favicon } = await readCachedFaviconAndOptionalS3(d1, false);
+  return favicon;
+}
+
+async function readCachedMediaCacheControl(d1: D1Database): Promise<string> {
+  const now = Date.now();
+  const bucket = getIsolateCache(d1);
+  const entry = bucket.metaSettings;
+  if (entry?.mediaCacheControl && entry.mediaCacheControl.expiresAt > now) {
+    return entry.mediaCacheControl.value;
+  }
+  try {
+    const row = await getReadSession(d1)
+      .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+      .bind(SETTING_KEYS.R2_CACHE_CONFIG)
+      .first<{ value_json?: string }>();
+    const raw = row?.value_json ? safeJsonParse<unknown>(row.value_json, null) : null;
+    const value = buildR2CacheControl(
+      normalizeR2CacheConfig(raw).media,
+      DEFAULT_MEDIA_CACHE_CONTROL,
+    );
+    bucket.metaSettings = {
+      ...entry,
+      mediaCacheControl: { value, expiresAt: now + META_SETTING_TTL_MS },
+    };
+    return value;
+  } catch {
+    return DEFAULT_MEDIA_CACHE_CONTROL;
   }
 }
 
@@ -414,6 +453,10 @@ export function createPublicMetaApp() {
     }
     const method = c.req.method === "HEAD" ? "HEAD" : "GET";
 
+    const mediaCacheControl = await readCachedMediaCacheControl(c.env.DB);
+    const cacheOverride =
+      mediaCacheControl !== DEFAULT_MEDIA_CACHE_CONTROL ? mediaCacheControl : undefined;
+
     if (
       method === "GET" &&
       !key.startsWith("_variants/") &&
@@ -426,12 +469,7 @@ export function createPublicMetaApp() {
         if (Number.isFinite(w) && w >= 16 && w <= 4096) {
           for (const preset of getFallbackPresetsForWidth(w)) {
             const variantKey = buildVariantStorageKey(key, preset);
-            const variantRes = await serveBlobKey(
-              variantKey,
-              "GET",
-              c.env,
-              "public, max-age=31536000, immutable",
-            );
+            const variantRes = await serveBlobKey(variantKey, "GET", c.env, mediaCacheControl);
             if (variantRes) {
               const headers = new Headers(variantRes.headers);
               headers.set("X-Rin-Image-Transform", `pregenerated-${preset}`);
@@ -446,7 +484,7 @@ export function createPublicMetaApp() {
       }
     }
 
-    const res = await serveBlobKey(key, method, c.env);
+    const res = await serveBlobKey(key, method, c.env, cacheOverride);
     if (!res) {
       return c.text("Not Found", 404);
     }

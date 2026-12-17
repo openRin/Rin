@@ -11,7 +11,6 @@ import {
 import { ROLES, type Role, type UserDTO } from "@openrin/contracts";
 import {
   confirmDialog,
-  RinAvatarUpload,
   RinBadge,
   RinButton,
   RinColumn,
@@ -20,6 +19,7 @@ import {
   type RinDropdownMenuItem,
   RinGrid,
   RinImage,
+  RinImageUpload,
   RinInput,
   RinRow,
   RinSelect,
@@ -281,7 +281,7 @@ function getUserMenuItems(user: UserDTO): RinDropdownMenuItem[] {
             <RinInput id="edit-display" v-model="editDisplayName" :label="t('adminUsers.displayName')" required />
             <RinInput id="edit-email" v-model="editEmail" type="email" :label="t('adminProfile.email')" />
           </RinGrid>
-          <RinAvatarUpload
+          <RinImageUpload
             v-model="editAvatarUrl"
             :upload-fn="uploadAvatar"
             :label="t('adminProfile.avatarUrl')"

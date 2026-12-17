@@ -100,7 +100,7 @@ export async function matchEdgePage(requestUrl: string): Promise<EdgeCacheMatchR
   return null;
 }
 
-export const PUBLIC_HTML_CACHE_CONTROL = "public, max-age=60, stale-while-revalidate=600";
+export const PUBLIC_HTML_CACHE_CONTROL = "no-cache";
 export const PUBLIC_FEED_CACHE_CONTROL = "public, max-age=300, stale-while-revalidate=600";
 export const BYPASS_HTML_CACHE_CONTROL = "private, no-cache, must-revalidate";
 

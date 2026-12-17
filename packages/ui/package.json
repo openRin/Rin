@@ -28,6 +28,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./clipboard": "./src/clipboard.ts",
+    "./canvas-crop": "./src/utils/canvas-crop.ts",
     "./styles/index.less": "./src/styles/index.less",
     "./styles/tokens.less": "./src/styles/tokens.less",
     "./styles/primitives.less": "./src/styles/primitives.less",

@@ -9,6 +9,7 @@ export * from "./media.ts";
 export * from "./media-variants.ts";
 export * from "./modules.ts";
 export * from "./plugins.ts";
+export * from "./r2-cache.ts";
 export * from "./roles.ts";
 export * from "./router.ts";
 export * from "./settings.ts";

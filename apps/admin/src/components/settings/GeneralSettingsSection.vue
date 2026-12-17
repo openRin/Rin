@@ -35,23 +35,15 @@ const footerPreviewHtml = computed(() =>
   props.form.siteFooter.trim() ? renderMarkdownEdgeSync(props.form.siteFooter).renderedHtml : "",
 );
 
-function applyAdminAvatar(target: "avatar" | "favicon", openUrl?: (url?: string) => Promise<void>) {
+function applyAdminAvatar(openUrl?: (url?: string) => Promise<void>) {
   const url = sessionState.user?.avatarUrl?.trim();
   if (!url) {
     toast.info(t("adminSettings.noAdminAvatar"));
     return;
   }
-  if (target === "avatar") {
-    props.form.siteAvatar = url;
-    toast.success(t("adminSettings.adminAvatarApplied"));
-    return;
-  }
   if (openUrl) {
     void openUrl(url);
-    return;
   }
-  props.form.siteFavicon = url;
-  toast.success(t("adminSettings.adminAvatarApplied"));
 }
 
 function toggleLocale(loc: SupportedLocale) {
@@ -77,13 +69,13 @@ function toggleLocale(loc: SupportedLocale) {
           :output-width="512"
           shape="circle"
         >
-          <template #actions="{ busy }">
+          <template #actions="{ busy, openUrl }">
             <RinButton
               type="button"
               variant="secondary"
               size="sm"
               :disabled="busy"
-              @click="applyAdminAvatar('avatar')"
+              @click="applyAdminAvatar(openUrl)"
             >
               <User :size="14" />
               <span>{{ t("adminSettings.useAdminAvatar") }}</span>
@@ -107,7 +99,7 @@ function toggleLocale(loc: SupportedLocale) {
               variant="secondary"
               size="sm"
               :disabled="busy"
-              @click="applyAdminAvatar('favicon', openUrl)"
+              @click="applyAdminAvatar(openUrl)"
             >
               <User :size="14" />
               <span>{{ t("adminSettings.useAdminAvatar") }}</span>

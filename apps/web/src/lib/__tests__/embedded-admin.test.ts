@@ -99,4 +99,18 @@ describe("Embedded Admin SPA fallback", () => {
     }
     expect(ssrCalled).toBe(true);
   });
+
+  test("injectFaviconIntoAdminHtml replaces data:, icon link and preserves empty when unset", async () => {
+    const { injectFaviconIntoAdminHtml } = await import("../admin-html.ts");
+    const baseHtml = '<html><head><link rel="icon" href="data:," /></head><body></body></html>';
+
+    expect(injectFaviconIntoAdminHtml(baseHtml, "")).toBe(baseHtml);
+
+    const injected = injectFaviconIntoAdminHtml(baseHtml, "/blob/uploads/fav.webp");
+    expect(injected).toContain(
+      '<link rel="icon" href="/blob/uploads/fav.webp" type="image/webp" />',
+    );
+    expect(injected).toContain('<link rel="apple-touch-icon" href="/blob/uploads/fav.webp" />');
+    expect(injected).not.toContain('href="data:,"');
+  });
 });

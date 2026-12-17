@@ -7,7 +7,7 @@ import {
   lucideSvg,
   showToast,
 } from "@openrin/theme-sdk/dom";
-import { Send } from "lucide";
+import { Reply, Send } from "lucide";
 
 export interface CommentsIslandProps {
   entryId: number;
@@ -23,7 +23,7 @@ function buildCommentElement(
 ): HTMLLIElement {
   const avatar = el(
     "span",
-    { class: "rin-avatar", dataset: { size: "sm" } },
+    { class: "rin-avatar", dataset: { size: "sm", rinCommentAvatar: "" } },
     comment.authorAvatar
       ? el("img", { src: comment.authorAvatar, alt: comment.authorName, loading: "lazy" })
       : (comment.authorName.trim().slice(0, 1) || "?").toUpperCase(),
@@ -72,6 +72,7 @@ function buildCommentElement(
         rinCommentReplyName: comment.authorName,
       },
     },
+    lucideSvg(Reply, 12),
     el("span", { class: "rin-text", dataset: { tone: "muted", size: "xs" } }, t("comments.reply")),
   );
 

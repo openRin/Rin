@@ -1,4 +1,9 @@
-import { isCompressibleImageMime, type MediaAssetDTO } from "@openrin/contracts";
+import {
+  buildR2CacheControl,
+  isCompressibleImageMime,
+  type MediaAssetDTO,
+  normalizeR2CacheConfig,
+} from "@openrin/contracts";
 import { readSetting, SETTING_KEYS } from "@openrin/core";
 import { insertRow, prepInsert, type TableRow } from "@openrin/db";
 import { sanitizeRenderedHtml } from "@openrin/markdown/edge";
@@ -9,7 +14,7 @@ import { sniffImageMimeFromBytes } from "./image-mime.ts";
 import { type IncomingMediaVariant, storeMediaVariants } from "./media-compress.ts";
 import type { RouterContext } from "./router.ts";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "./settings-store.ts";
-import { joinStorageKey, putStorageObject } from "./storage.ts";
+import { DEFAULT_MEDIA_CACHE_CONTROL, joinStorageKey, putStorageObject } from "./storage.ts";
 import { enqueueTask } from "./task-queue.ts";
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
@@ -104,19 +109,29 @@ export async function storeUploadedImage(
   const now = new Date();
   const yyyy = now.getUTCFullYear();
   const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
-  const s3Cfg =
-    options?.preloadedS3Cfg ??
-    (await readSetting<StoredStorageConfig>(
-      c.get("db"),
-      SETTING_KEYS.STORAGE_S3,
-      DEFAULT_STORAGE_S3,
-    ));
+  const [s3Cfg, rawR2Cache] = await Promise.all([
+    options?.preloadedS3Cfg !== undefined
+      ? Promise.resolve(options.preloadedS3Cfg)
+      : readSetting<StoredStorageConfig>(c.get("db"), SETTING_KEYS.STORAGE_S3, DEFAULT_STORAGE_S3),
+    readSetting<unknown>(c.get("db"), SETTING_KEYS.R2_CACHE_CONFIG, null),
+  ]);
+  const mediaCacheControl = buildR2CacheControl(
+    normalizeR2CacheConfig(rawR2Cache).media,
+    DEFAULT_MEDIA_CACHE_CONTROL,
+  );
   const key = joinStorageKey(
     s3Cfg.s3Folder ?? "",
     `uploads/${yyyy}/${mm}/${crypto.randomUUID()}.${ext}`,
   );
 
-  const { url, backend } = await putStorageObject(c.env, s3Cfg, key, bytes, file.type);
+  const { url, backend } = await putStorageObject(
+    c.env,
+    s3Cfg,
+    key,
+    bytes,
+    file.type,
+    mediaCacheControl,
+  );
 
   const createdAt = new Date().toISOString();
   const rowData = {

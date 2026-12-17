@@ -14,7 +14,6 @@ import type { FriendBatchAction, FriendDTO, FriendStatus } from "@openrin/contra
 import { renderMarkdownEdgeSync } from "@openrin/markdown/browser";
 import {
   confirmDialog,
-  RinAvatarUpload,
   RinBadge,
   RinButton,
   RinCard,
@@ -25,6 +24,7 @@ import {
   type RinDropdownMenuItem,
   RinGrid,
   RinImage,
+  RinImageUpload,
   RinInput,
   RinRow,
   RinSelect,
@@ -512,7 +512,7 @@ async function localizeAvatars(ids: number[], clearBatchSelection: boolean) {
             <RinInput v-model="name" required :label="t('adminFriends.name')" placeholder="Example Blog" />
             <RinInput v-model="siteUrl" type="url" required :label="t('adminFriends.siteUrl')" placeholder="https://example.com" />
           </RinGrid>
-          <RinAvatarUpload
+          <RinImageUpload
             v-model="avatarUrl"
             :upload-fn="uploadAvatar"
             :label="t('adminFriends.avatarUrl')"

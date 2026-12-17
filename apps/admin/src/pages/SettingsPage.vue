@@ -19,6 +19,7 @@ import type { AdminSettingsResponse } from "@openrin/contracts";
 import { RinBadge, RinButton, RinColumn, RinGrid, RinInput, toast } from "@openrin/ui";
 import { computed, nextTick, onMounted, reactive, ref } from "vue";
 import GeneralSettingsSection from "../components/settings/GeneralSettingsSection.vue";
+import R2CacheSettingsSection from "../components/settings/R2CacheSettingsSection.vue";
 import SiteMirrorCard from "../components/settings/SiteMirrorCard.vue";
 
 const { t } = useAdminI18n();
@@ -95,6 +96,7 @@ async function handleSave() {
           :syncing="syncingMirror"
           @sync="triggerMirrorSync"
         />
+        <R2CacheSettingsSection :form="form" />
         <AdminSectionCard :title="t('adminSettings.webhookSection')">
           <template #badges>
             <RinBadge v-if="webhook.hasSecret" tone="success">

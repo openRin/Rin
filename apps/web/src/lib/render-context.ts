@@ -127,9 +127,7 @@ export function applyPublicPageHeaders(
 
   headers.set(
     "Cache-Control",
-    bypassBrowserCache
-      ? "private, no-cache, must-revalidate"
-      : "public, max-age=60, stale-while-revalidate=600",
+    bypassBrowserCache ? "private, no-cache, must-revalidate" : "no-cache",
   );
   headers.set("ETag", `W/"rin-e${cacheEpoch}"`);
   headers.set("X-Rin-Cache-Epoch", String(cacheEpoch));

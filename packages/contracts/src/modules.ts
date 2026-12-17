@@ -1,3 +1,4 @@
+import type { EntryStatus, EntryType } from "./entries.ts";
 import { type SupportedLocale, SupportedLocaleSchema } from "./locales.ts";
 import * as v from "./validate.ts";
 
@@ -279,6 +280,8 @@ export interface AnalyticsOverviewDTO {
   topEntries: Array<{
     entryId: number;
     slug: string;
+    type?: EntryType;
+    status?: EntryStatus;
     title: string;
     pv: number;
     uv: number;

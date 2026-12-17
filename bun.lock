@@ -282,6 +282,7 @@
         "@openrin/server": "workspace:*",
         "@openrin/theme-sdk": "workspace:*",
         "@openrin/ui": "workspace:*",
+        "lucide-vue-next": "^1.0.0",
       },
       "devDependencies": {
         "@cloudflare/workers-types": "latest",
@@ -290,6 +291,7 @@
         "@vue/content-mapper": "4.0.0-alpha.12",
         "typescript": "7.1.1-rc",
         "vue": "^3.5.47",
+        "vue-router": "^5.7.1",
       },
     },
     "plugins/analytics-insights": {

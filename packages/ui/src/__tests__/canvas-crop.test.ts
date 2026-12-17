@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { normalizeRadiusRatio, traceRoundedRectPath } from "../utils/canvas-crop.ts";
+import {
+  clampCropOffsets,
+  getCropBaseScale,
+  normalizeRadiusRatio,
+  traceRoundedRectPath,
+} from "../utils/canvas-crop.ts";
 
 describe("canvas-crop helpers", () => {
   test("normalizeRadiusRatio clamps invalid, negative, and oversized ratios", () => {
@@ -34,5 +39,21 @@ describe("canvas-crop helpers", () => {
     traceRoundedRectPath(mockCtx, 0, 0, 100, 100, 0);
     expect(ops[0]).toEqual({ op: "moveTo", args: [0, 0] });
     expect(ops[1]).toEqual({ op: "arcTo", args: [100, 0, 100, 100, 0] });
+  });
+
+  test("getCropBaseScale and clampCropOffsets keep image covering the stage", () => {
+    // 1000x500 landscape image inside 280x280 square stage -> scale = 280/500 = 0.56
+    expect(getCropBaseScale(1000, 500, 280, 280)).toBeCloseTo(0.56, 4);
+    expect(clampCropOffsets(1000, 500, 280, 280, 1, 999, 999)).toEqual({ x: 140, y: 0 });
+    expect(clampCropOffsets(1000, 500, 280, 280, 1, -999, -999)).toEqual({ x: -140, y: 0 });
+
+    // 600x900 portrait image inside 320x180 wide stage -> scale = 320/600
+    const scale = getCropBaseScale(600, 900, 320, 180);
+    expect(scale).toBeCloseTo(320 / 600, 4);
+    expect(clampCropOffsets(600, 900, 320, 180, 1, 50, -500)).toEqual({ x: 0, y: -150 });
+    // At zoom 2, horizontal pan is unlocked
+    const zoomed = clampCropOffsets(600, 900, 320, 180, 2, 500, 0);
+    expect(zoomed.x).toBe(160);
+    expect(zoomed.y).toBe(0);
   });
 });

@@ -111,9 +111,12 @@ export interface DialogHandle {
   setTitle: (title: string) => void;
 }
 
+const openDialogClosers: Array<() => void> = [];
+
 export function createDialog(options: {
   title: string;
   size?: "sm" | "md" | "lg";
+  topLayer?: boolean;
   body: HTMLElement;
   onClose?: () => void;
 }): DialogHandle {
@@ -122,7 +125,7 @@ export function createDialog(options: {
   let content: HTMLElement | null = null;
 
   function onKeydown(event: KeyboardEvent) {
-    if (event.key === "Escape") {
+    if (event.key === "Escape" && openDialogClosers[openDialogClosers.length - 1] === close) {
       event.stopPropagation();
       close();
     }
@@ -130,6 +133,8 @@ export function createDialog(options: {
 
   function close() {
     if (!overlay && !content) return;
+    const idx = openDialogClosers.lastIndexOf(close);
+    if (idx !== -1) openDialogClosers.splice(idx, 1);
     overlay?.remove();
     content?.remove();
     overlay = null;
@@ -140,7 +145,12 @@ export function createDialog(options: {
 
   function open() {
     if (content) return;
-    overlay = el("div", { class: "rin-dialog-overlay", onClick: close });
+    const topLayer = options.topLayer ? "true" : undefined;
+    overlay = el("div", {
+      class: "rin-dialog-overlay",
+      dataset: { topLayer },
+      onClick: close,
+    });
     const closeBtn = el(
       "button",
       { type: "button", class: "rin-dialog-close", "aria-label": "Close", onClick: close },
@@ -152,7 +162,7 @@ export function createDialog(options: {
         class: "rin-dialog-content",
         role: "dialog",
         "aria-modal": "true",
-        dataset: { size: options.size ?? "md" },
+        dataset: { size: options.size ?? "md", topLayer },
       },
       el(
         "div",
@@ -162,6 +172,7 @@ export function createDialog(options: {
       ),
       el("div", { class: "rin-dialog-body" }, options.body),
     );
+    openDialogClosers.push(close);
     document.body.append(overlay, content);
     window.addEventListener("keydown", onKeydown);
   }

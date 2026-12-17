@@ -1,12 +1,14 @@
 import {
   type BatchMediaCompressJobStatus,
   type BatchMediaCompressMode,
+  buildR2CacheControl,
   buildVariantStorageKey,
   isCompressibleImageMime,
   MEDIA_VARIANT_PRESETS,
   type MediaVariantDTO,
   type MediaVariantPreset,
   MIN_THUMBNAIL_SOURCE_WIDTH,
+  normalizeR2CacheConfig,
   selectTargetPresetsForDimensions,
 } from "@openrin/contracts";
 import { prepareCacheEpochBumpStatement, readSetting, SETTING_KEYS } from "@openrin/core";
@@ -15,7 +17,12 @@ import { resolveImagesBinding, resolveR2Bucket } from "./cf-bindings.ts";
 import type { RinEnv } from "./env.ts";
 import { isGenericBinaryMime, sniffImageMimeFromBytes } from "./image-mime.ts";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "./settings-store.ts";
-import { deleteStorageObject, fetchS3Object, putStorageObject } from "./storage.ts";
+import {
+  DEFAULT_MEDIA_CACHE_CONTROL,
+  deleteStorageObject,
+  fetchS3Object,
+  putStorageObject,
+} from "./storage.ts";
 
 export interface IncomingMediaVariant {
   preset: MediaVariantPreset;
@@ -233,6 +240,13 @@ export async function storeMediaVariants(
   }> = [];
 
   if (incomingVariants.length > 0) {
+    const rawR2Cache = await readSetting<unknown>(db, SETTING_KEYS.R2_CACHE_CONFIG, null).catch(
+      () => null,
+    );
+    const mediaCacheControl = buildR2CacheControl(
+      normalizeR2CacheConfig(rawR2Cache).media,
+      DEFAULT_MEDIA_CACHE_CONTROL,
+    );
     uploadedRows = await Promise.all(
       incomingVariants.map(async (variant) => {
         const mimeType = variant.mimeType || "image/webp";
@@ -243,6 +257,7 @@ export async function storeMediaVariants(
           variantKey,
           variant.bytes,
           mimeType,
+          mediaCacheControl,
         );
 
         return {

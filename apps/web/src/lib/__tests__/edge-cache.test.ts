@@ -99,9 +99,7 @@ describe("PoP Edge Cache (caches.default) & Epoch Sync", () => {
       }),
     );
     expect(servedMiss.status).toBe(200);
-    expect(servedMiss.headers.get("Cache-Control")).toBe(
-      "public, max-age=60, stale-while-revalidate=600",
-    );
+    expect(servedMiss.headers.get("Cache-Control")).toBe("no-cache");
     expect(servedMiss.headers.get("ETag")).toBe('W/"rin-e1"');
 
     const hit = await matchEdgePage("https://blog.example.com/");
@@ -284,7 +282,7 @@ describe("PoP Edge Cache (caches.default) & Epoch Sync", () => {
 
     const initHeaders = new Headers();
     applyPublicPageHeaders(initHeaders, true, 5);
-    expect(initHeaders.get("Cache-Control")).toBe("public, max-age=60, stale-while-revalidate=600");
+    expect(initHeaders.get("Cache-Control")).toBe("no-cache");
     expect(initHeaders.get("ETag")).toBe('W/"rin-e5"');
     expect(initHeaders.get("X-Rin-Cache-Epoch")).toBe("5");
   });

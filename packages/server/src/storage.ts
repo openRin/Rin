@@ -45,14 +45,19 @@ export function normalizeHttpUrl(raw: string): string {
   return `https://${trimmed.replace(/^\/+/, "")}`;
 }
 
-export function buildSafeR2MediaHttpMetadata(contentType: string): R2HTTPMetadata {
+export const DEFAULT_MEDIA_CACHE_CONTROL = "public, max-age=31536000, immutable";
+
+export function buildSafeR2MediaHttpMetadata(
+  contentType: string,
+  cacheControl?: string,
+): R2HTTPMetadata {
   const rawType = (contentType || "application/octet-stream").toLowerCase().trim();
   const isSvg = rawType.startsWith("image/svg+xml");
   const isActive = !isSvg && [...ACTIVE_CONTENT_TYPES].some((type) => rawType.startsWith(type));
   return {
     contentType: isActive ? "application/octet-stream" : rawType,
     contentDisposition: isActive || isSvg ? "attachment" : "inline",
-    cacheControl: "public, max-age=31536000, immutable",
+    cacheControl: cacheControl?.trim() || DEFAULT_MEDIA_CACHE_CONTROL,
   };
 }
 
@@ -368,11 +373,12 @@ export async function putStorageObjectStream(
   key: string,
   body: ReadableStream<Uint8Array> | Uint8Array,
   contentType: string,
+  cacheControl?: string,
 ): Promise<{ url: string; backend: "r2" | "s3" }> {
   const r2 = resolveR2Bucket(env);
   if (r2) {
     await r2.bucket.put(key, body as ReadableStream<Uint8Array> | Uint8Array, {
-      httpMetadata: buildSafeR2MediaHttpMetadata(contentType),
+      httpMetadata: buildSafeR2MediaHttpMetadata(contentType, cacheControl),
     });
     return { url: buildPublicBlobUrl(s3Cfg, key), backend: "r2" };
   }
@@ -431,11 +437,12 @@ export async function putStorageObject(
   key: string,
   bytes: Uint8Array,
   contentType: string,
+  cacheControl?: string,
 ): Promise<{ url: string; backend: "r2" | "s3" }> {
   const r2 = resolveR2Bucket(env);
   if (r2) {
     await r2.bucket.put(key, bytes, {
-      httpMetadata: buildSafeR2MediaHttpMetadata(contentType),
+      httpMetadata: buildSafeR2MediaHttpMetadata(contentType, cacheControl),
     });
     return { url: buildPublicBlobUrl(s3Cfg, key), backend: "r2" };
   }

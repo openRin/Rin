@@ -1,13 +1,25 @@
 <script setup lang="ts">
 import { cachedGet, peekCache, sessionState, useAdminI18n } from "@openrin/admin-sdk";
 import type { AnalyticsOverviewDTO } from "@openrin/contracts";
-import { RinCard, RinColumn, RinGrid } from "@openrin/ui";
+import { RinButton, RinCard, RinColumn, RinGrid, RinRow } from "@openrin/ui";
+import { ExternalLink, Pencil } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
+import { RouterLink } from "vue-router";
+
+type TopEntryItem = AnalyticsOverviewDTO["topEntries"][number];
 
 const { t } = useAdminI18n();
 const overview = ref<AnalyticsOverviewDTO | null>(
   peekCache<AnalyticsOverviewDTO>("/api/v1/admin/analytics/overview") ?? null,
 );
+
+function isPublished(item: TopEntryItem): boolean {
+  return item.status !== "draft" && item.status !== "archived";
+}
+
+function getPublicEntryPath(item: TopEntryItem): string {
+  return item.type === "page" ? `/${item.slug}` : `/post/${item.slug}`;
+}
 
 onMounted(async () => {
   if (sessionState.user?.role !== "admin") {
@@ -62,11 +74,79 @@ onMounted(async () => {
             class="admin-list-row"
             style="padding-block: 0.5rem;"
           >
-            <span class="rin-text" data-weight="medium" data-truncate="true">{{ item.title }}</span>
-            <span class="rin-text" data-tone="muted" style="flex-shrink: 0;">{{ item.pv }} PV · {{ item.uv }} UV</span>
+            <a
+              v-if="isPublished(item)"
+              :href="getPublicEntryPath(item)"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="admin-top-entry-link"
+              :title="t('common.openInNewTab')"
+            >
+              <span class="rin-text" data-weight="medium" data-truncate="true">{{ item.title }}</span>
+              <ExternalLink :size="12" class="admin-top-entry-ext" />
+            </a>
+            <RouterLink
+              v-else
+              :to="`/entries/${item.entryId}`"
+              class="admin-top-entry-link"
+            >
+              <span class="rin-text" data-weight="medium" data-truncate="true">{{ item.title }}</span>
+            </RouterLink>
+
+            <RinRow :gap="2" align="center" style="flex-shrink: 0;">
+              <span class="rin-text admin-top-entry-stats" data-tone="muted">{{ item.pv }} PV · {{ item.uv }} UV</span>
+              <RouterLink :to="`/entries/${item.entryId}`">
+                <RinButton
+                  variant="ghost"
+                  size="sm"
+                  :title="t('common.edit')"
+                  :aria-label="t('common.edit')"
+                >
+                  <Pencil :size="14" />
+                </RinButton>
+              </RouterLink>
+            </RinRow>
           </div>
         </div>
       </RinColumn>
     </RinCard>
   </RinColumn>
 </template>
+
+<style scoped lang="less">
+.admin-top-entry-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--rin-text);
+  text-decoration: none;
+  transition: color var(--rin-motion-fast);
+
+  &:hover {
+    color: var(--rin-accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+
+    .admin-top-entry-ext {
+      opacity: 1;
+      color: var(--rin-accent);
+    }
+  }
+}
+
+.admin-top-entry-ext {
+  flex-shrink: 0;
+  color: var(--rin-text-muted);
+  opacity: 0.55;
+  transition:
+    opacity var(--rin-motion-fast),
+    color var(--rin-motion-fast);
+}
+
+.admin-top-entry-stats {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+</style>

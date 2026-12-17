@@ -1,9 +1,17 @@
-import type { MirrorSyncJobDTO } from "@openrin/contracts";
+import {
+  buildR2CacheControl,
+  DEFAULT_R2_CACHE_CONFIG,
+  type MirrorSyncJobDTO,
+  normalizeR2CacheConfig,
+  type R2CacheConfig,
+} from "@openrin/contracts";
+import { readSetting, SETTING_KEYS } from "@openrin/core";
 import { fetchSiteContextFast } from "@openrin/core/fast-reader";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { type RinEnv, resolveMirrorBucket, resolveTaskQueue } from "@openrin/server";
 import { handleMetaRequest } from "../handlers/meta.ts";
 import { handleSsrRequest } from "../ssr/render-page.tsx";
+import { injectFaviconIntoAdminHtml } from "./admin-html.ts";
 
 const MANIFEST_KEY = "_rin_mirror_manifest.json";
 const PROGRESS_KEY = "_rin_mirror_progress.json";
@@ -174,12 +182,59 @@ async function runBounded<T>(items: readonly T[], fn: (item: T) => Promise<void>
   await Promise.all(workers);
 }
 
+async function readMirrorR2CacheConfig(db: D1Database): Promise<R2CacheConfig> {
+  try {
+    const raw = await readSetting<unknown>(db, SETTING_KEYS.R2_CACHE_CONFIG, null);
+    return raw ? normalizeR2CacheConfig(raw) : DEFAULT_R2_CACHE_CONFIG;
+  } catch {
+    return DEFAULT_R2_CACHE_CONFIG;
+  }
+}
+
+async function syncMirrorAdminFavicon(
+  bucket: R2Bucket,
+  env: RinEnv,
+  origin: string,
+  siteFavicon: string,
+): Promise<string[]> {
+  if (!siteFavicon.trim()) return [];
+  try {
+    let rawHtml = "";
+    if (env.ASSETS) {
+      const assetRes = await env.ASSETS.fetch(
+        new Request(`${origin.replace(/\/+$/, "")}/admin/index.html`, { method: "GET" }),
+      );
+      if (assetRes.ok) {
+        rawHtml = await assetRes.text();
+      }
+    }
+    if (!rawHtml) {
+      const obj = await bucket.get("admin/index.html");
+      if (obj) rawHtml = await obj.text();
+    }
+    if (!rawHtml) return [];
+    const updatedHtml = injectFaviconIntoAdminHtml(rawHtml, siteFavicon);
+    if (updatedHtml === rawHtml) return [];
+    await bucket.put("admin/index.html", updatedHtml, {
+      httpMetadata: {
+        contentType: "text/html; charset=utf-8",
+        cacheControl: "no-cache, must-revalidate",
+      },
+    });
+    const base = origin.replace(/\/+$/, "");
+    return [`${base}/admin/`, `${base}/admin/index.html`];
+  } catch {
+    return [];
+  }
+}
+
 async function renderPathToR2(
   bucket: R2Bucket,
   env: RinEnv,
   origin: string,
   pathname: string,
   d1Bookmark?: string,
+  r2Cache?: R2CacheConfig,
 ): Promise<string | null> {
   const req = new Request(`${origin.replace(/\/+$/, "")}${pathname}`, {
     method: "GET",
@@ -196,15 +251,13 @@ async function renderPathToR2(
   const contentType =
     res.headers.get("content-type") ||
     (pathname === "/robots.txt" ? "text/plain; charset=utf-8" : "text/html; charset=utf-8");
-  const hasZonePurge = Boolean(env.CF_ZONE_ID?.trim() && env.CF_API_TOKEN?.trim());
+  const cfg = r2Cache ?? DEFAULT_R2_CACHE_CONFIG;
   const cacheControl =
     pathname === "/robots.txt"
       ? "public, max-age=86400"
       : isMeta
-        ? "public, max-age=300, s-maxage=600"
-        : hasZonePurge
-          ? "public, max-age=0, s-maxage=300, stale-while-revalidate=600, must-revalidate"
-          : "public, max-age=0, must-revalidate";
+        ? buildR2CacheControl(cfg.feeds, "public, max-age=300, s-maxage=600")
+        : buildR2CacheControl(cfg.html, "no-cache");
   await bucket.put(key, bytes, { httpMetadata: { contentType, cacheControl } });
   return key;
 }
@@ -215,9 +268,12 @@ async function renderBatchToR2(
   origin: string,
   paths: readonly string[],
   d1Bookmark?: string,
+  r2Cache?: R2CacheConfig,
 ): Promise<string[]> {
+  const resolvedCache =
+    r2Cache ?? (await readMirrorR2CacheConfig(resolveMirrorDb(env.DB, d1Bookmark)));
   const keys = await Promise.all(
-    paths.map((p) => renderPathToR2(bucket, env, origin, p, d1Bookmark)),
+    paths.map((p) => renderPathToR2(bucket, env, origin, p, d1Bookmark, resolvedCache)),
   );
   return keys.filter((k): k is string => Boolean(k));
 }
@@ -766,7 +822,10 @@ export async function syncMirrorFull(
   try {
     const db = resolveMirrorDb(env.DB, options?.d1Bookmark);
     const prev = await readMirrorManifest(mirror.bucket);
-    const site = await fetchSiteContextFast(db);
+    const [site, r2Cache] = await Promise.all([
+      fetchSiteContextFast(db),
+      readMirrorR2CacheConfig(db),
+    ]);
     const [entriesRes, tagsRes] = await db.batch([
       db.prepare(`SELECT id, slug, type, listed FROM entries WHERE ${PUBLISHED_SQL}`),
       db.prepare(
@@ -807,7 +866,7 @@ export async function syncMirrorFull(
     }
     const writtenKeys = new Set<string>();
     await runBounded([...paths], async (p) => {
-      const key = await renderPathToR2(mirror.bucket, env, origin, p, options?.d1Bookmark);
+      const key = await renderPathToR2(mirror.bucket, env, origin, p, options?.d1Bookmark, r2Cache);
       completed += 1;
       if (key) {
         writtenKeys.add(key);
@@ -837,7 +896,16 @@ export async function syncMirrorFull(
       keys: [...writtenKeys],
       entryKeys,
     });
-    const purgeUrls = collectPurgeUrls(origin, [...writtenKeys, ...staleKeys]);
+    const adminPurgeUrls = await syncMirrorAdminFavicon(
+      mirror.bucket,
+      env,
+      origin,
+      site.siteFavicon ?? "",
+    );
+    const purgeUrls = [
+      ...collectPurgeUrls(origin, [...writtenKeys, ...staleKeys]),
+      ...adminPurgeUrls,
+    ];
     const purged = await purgeCloudflareZoneUrls(env, purgeUrls);
     const durationMs = Math.round(performance.now() - t0);
     if (trackProgress) {

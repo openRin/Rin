@@ -30,6 +30,7 @@ export interface IsolateCacheBucket {
   metaSettings?: {
     favicon?: { value: string; expiresAt: number };
     s3?: { value: StoredStorageConfig | null; expiresAt: number };
+    mediaCacheControl?: { value: string; expiresAt: number };
   };
   signingSecret?: string;
   setupInitialized?: boolean;

@@ -62,6 +62,33 @@ function withNoCacheHeader(response: Response): Response {
   });
 }
 
+async function serveAdminHtmlWithFavicon(assetResponse: Response, env: RinEnv): Promise<Response> {
+  if (!env.DB) {
+    return withNoCacheHeader(assetResponse);
+  }
+  try {
+    const [{ readCachedSiteFavicon }, { injectFaviconIntoAdminHtml }] = await Promise.all([
+      import("@openrin/server/meta"),
+      import("./lib/admin-html.ts"),
+    ]);
+    const favicon = await readCachedSiteFavicon(env.DB);
+    if (!favicon) {
+      return withNoCacheHeader(assetResponse);
+    }
+    const html = await assetResponse.text();
+    const headers = new Headers(assetResponse.headers);
+    headers.set("Cache-Control", "no-cache, must-revalidate");
+    headers.delete("Content-Length");
+    return new Response(injectFaviconIntoAdminHtml(html, favicon), {
+      status: assetResponse.status,
+      statusText: assetResponse.statusText,
+      headers,
+    });
+  } catch {
+    return withNoCacheHeader(assetResponse);
+  }
+}
+
 async function serveEmbeddedAdmin({ request, url, env }: WorkerContext): Promise<Response> {
   if (env.RIN_DISABLE_EMBEDDED_ADMIN === "true" || !env.ASSETS) {
     return new Response("Not Found", { status: 404 });
@@ -77,7 +104,7 @@ async function serveEmbeddedAdmin({ request, url, env }: WorkerContext): Promise
       return withImmutableHeader(directAsset);
     }
     if (directAsset.headers.get("content-type")?.includes("text/html")) {
-      return withNoCacheHeader(directAsset);
+      return serveAdminHtmlWithFavicon(directAsset, env);
     }
     return directAsset;
   }
@@ -85,7 +112,7 @@ async function serveEmbeddedAdmin({ request, url, env }: WorkerContext): Promise
   if (!url.pathname.startsWith("/admin/assets/")) {
     const spaIndex = await env.ASSETS.fetch(new Request(new URL("/admin/", url.origin), request));
     if (spaIndex.status >= 200 && spaIndex.status < 300) {
-      return withNoCacheHeader(spaIndex);
+      return serveAdminHtmlWithFavicon(spaIndex, env);
     }
   }
 

@@ -40,7 +40,7 @@ export {
   buildReviewItem,
   type ReviewItem,
 } from "./lib/ai-translate-review.ts";
-export { useAvatarUpload } from "./lib/avatar-upload.ts";
+export { useAvatarUpload, useImageUpload } from "./lib/avatar-upload.ts";
 export {
   type CacheFetchResult,
   cachedFetch,

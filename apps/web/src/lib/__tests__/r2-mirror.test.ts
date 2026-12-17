@@ -623,9 +623,44 @@ describe("R2 Write-Through Mirror", () => {
     const { invalidateIsolateCaches } = await import("../isolate-cache.ts");
     invalidateIsolateCaches();
     await syncMirrorFull(env, "https://blog.example.com");
-    expect(siteBucket.store.get("index.html")?.httpMetadata?.cacheControl).toBe(
-      "public, max-age=0, must-revalidate",
+    expect(siteBucket.store.get("index.html")?.httpMetadata?.cacheControl).toBe("no-cache");
+
+    // Custom r2.cache setting in D1 controls HTML & Feed Cache-Control headers and refreshes admin/index.html favicon
+    sqlite
+      .prepare(
+        "INSERT OR REPLACE INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, datetime('now'))",
+      )
+      .run(
+        "r2.cache",
+        JSON.stringify({
+          html: { policy: "public", maxAge: 120, sMaxAge: 600 },
+          feeds: { policy: "no-cache" },
+          media: { policy: "immutable", maxAge: 86400 },
+        }),
+      );
+    sqlite
+      .prepare(
+        "INSERT OR REPLACE INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 1, datetime('now'))",
+      )
+      .run("site.favicon", JSON.stringify("/blob/uploads/fav.webp"));
+    await siteBucket.put(
+      "admin/index.html",
+      '<html><head><link rel="icon" href="data:," /></head></html>',
+      { httpMetadata: { contentType: "text/html; charset=utf-8", cacheControl: "no-cache" } },
     );
+
+    await syncMirrorFull(env, "https://blog.example.com");
+    expect(siteBucket.store.get("index.html")?.httpMetadata?.cacheControl).toBe(
+      "public, max-age=120, s-maxage=600",
+    );
+    expect(siteBucket.store.get("rss.xml")?.httpMetadata?.cacheControl).toBe("no-cache");
+    const adminHtml = new TextDecoder().decode(siteBucket.store.get("admin/index.html")?.body);
+    expect(adminHtml).toContain(
+      '<link rel="icon" href="/blob/uploads/fav.webp" type="image/webp" />',
+    );
+
+    // Reset r2.cache back to default for the remaining incremental sync assertions
+    sqlite.prepare("DELETE FROM site_settings WHERE key = 'r2.cache'").run();
 
     const loginRes = await handleApiRequest(
       new Request("https://blog.example.com/api/v1/auth/login", {

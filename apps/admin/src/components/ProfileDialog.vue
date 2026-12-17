@@ -8,11 +8,11 @@ import {
   useAvatarUpload,
 } from "@openrin/admin-sdk";
 import {
-  RinAvatarUpload,
   RinButton,
   RinColumn,
   RinDialog,
   RinGrid,
+  RinImageUpload,
   RinInput,
   RinRow,
   toast,
@@ -66,7 +66,7 @@ async function handleSave() {
   <RinDialog v-model:open="open" :title="t('adminProfile.title')" size="md">
     <form @submit.prevent="handleSave">
       <RinColumn :gap="4">
-        <RinAvatarUpload
+        <RinImageUpload
           v-model="avatarUrl"
           :upload-fn="uploadAvatar"
           :label="t('adminProfile.avatarUrl')"

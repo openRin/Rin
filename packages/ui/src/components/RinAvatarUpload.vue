@@ -1,8 +1,15 @@
 <script setup lang="ts">
-import { Download, Image as ImageIcon, Upload, X, ZoomIn } from "lucide-vue-next";
+import { Crop, Download, Image as ImageIcon, Upload, X, ZoomIn } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { toast } from "../toast.ts";
-import { normalizeRadiusRatio, traceRoundedRectPath } from "../utils/canvas-crop.ts";
+import {
+  clampCropOffsets,
+  decodeImageFile,
+  drawCropStageCanvas,
+  exportCroppedImageBlob,
+  fetchImageFileFromUrl,
+  normalizeRadiusRatio,
+} from "../utils/canvas-crop.ts";
 import RinButton from "./RinButton.vue";
 import RinColumn from "./RinColumn.vue";
 import RinDialog from "./RinDialog.vue";
@@ -13,6 +20,7 @@ import RinRow from "./RinRow.vue";
 export interface RinAvatarUploadLabels {
   chooseFile: string;
   downloadFromUrl: string;
+  cropCurrent: string;
   downloading: string;
   clear: string;
   dropHint: string;
@@ -32,10 +40,11 @@ export interface RinAvatarUploadLabels {
 const DEFAULT_LABELS: RinAvatarUploadLabels = {
   chooseFile: "选择图片",
   downloadFromUrl: "从 URL 导入",
+  cropCurrent: "裁剪",
   downloading: "下载中...",
   clear: "清除",
-  dropHint: "点击或拖拽图片到左侧预览框上传并裁剪，或输入图片链接",
-  cropTitle: "裁剪头像",
+  dropHint: "点击或拖拽图片到此上传并裁剪",
+  cropTitle: "裁剪图片",
   zoom: "缩放",
   confirmUpload: "裁剪并上传",
   uploading: "上传中...",
@@ -74,22 +83,18 @@ const props = withDefaults(
   },
 );
 
-const emit = defineEmits<{
-  "update:modelValue": [value: string];
-}>();
+const emit = defineEmits<{ "update:modelValue": [value: string] }>();
 
 const mergedLabels = computed<RinAvatarUploadLabels>(() => ({
   ...DEFAULT_LABELS,
   ...props.labels,
 }));
-
 const fileInputRef = ref<HTMLInputElement | null>(null);
 const cropCanvasRef = ref<HTMLCanvasElement | null>(null);
 const dragging = ref(false);
 const downloading = ref(false);
 const uploading = ref(false);
 const previewFailed = ref(false);
-
 const cropOpen = ref(false);
 const zoom = ref(1);
 const offsetX = ref(0);
@@ -102,6 +107,7 @@ let pointerStartX = 0;
 let pointerStartY = 0;
 let dragOriginX = 0;
 let dragOriginY = 0;
+let decodeSeq = 0;
 
 const stageWidth = computed(() => (props.aspectRatio > 1.1 ? 320 : 280));
 const stageHeight = computed(() => Math.max(120, Math.round(stageWidth.value / props.aspectRatio)));
@@ -115,12 +121,11 @@ const dropBoxStyle = computed(() =>
     ? { borderRadius: `${Math.round(effectiveRadiusRatio.value * 100)}%` }
     : undefined,
 );
-
-const isHttpUrl = computed(() => {
+const isExternalUrl = computed(() => /^https?:\/\/.+/i.test(props.modelValue.trim()));
+const isRelativeUrl = computed(() => {
   const raw = props.modelValue.trim();
-  return /^https?:\/\/.+/i.test(raw) || raw.startsWith("/");
+  return raw.startsWith("/") && !raw.startsWith("//");
 });
-
 const busy = computed(() => downloading.value || uploading.value);
 
 watch(
@@ -129,28 +134,17 @@ watch(
     previewFailed.value = false;
   },
 );
-
 watch(cropOpen, (isOpen) => {
-  if (!isOpen) {
-    cleanupSource();
-  }
+  if (!isOpen) cleanupSource();
 });
-
 watch(
   cropCanvasRef,
   (canvas) => {
-    if (canvas && sourceImg) {
-      drawCropStage();
-    }
+    if (canvas && sourceImg) drawStage();
   },
   { flush: "post" },
 );
-
-onBeforeUnmount(() => {
-  cleanupSource();
-});
-
-let decodeSeq = 0;
+onBeforeUnmount(() => cleanupSource());
 
 function cleanupSource() {
   decodeSeq += 1;
@@ -161,91 +155,23 @@ function cleanupSource() {
   sourceImg = null;
 }
 
-function triggerFilePicker() {
-  if (props.disabled || busy.value) return;
-  fileInputRef.value?.click();
-}
-
-function getBaseScale(img: HTMLImageElement): number {
-  return Math.max(
-    stageWidth.value / (img.naturalWidth || 1),
-    stageHeight.value / (img.naturalHeight || 1),
-  );
-}
-
-function clampOffsets(img: HTMLImageElement, nextZoom: number, x: number, y: number) {
-  const scale = getBaseScale(img) * nextZoom;
-  const drawW = img.naturalWidth * scale;
-  const drawH = img.naturalHeight * scale;
-  const maxX = Math.max(0, (drawW - stageWidth.value) / 2);
-  const maxY = Math.max(0, (drawH - stageHeight.value) / 2);
-  return {
-    x: Math.min(maxX, Math.max(-maxX, x)),
-    y: Math.min(maxY, Math.max(-maxY, y)),
-  };
-}
-
-function drawCropStage() {
+function drawStage() {
   const canvas = cropCanvasRef.value;
-  const img = sourceImg;
-  if (!canvas || !img) return;
+  if (!canvas || !sourceImg) return;
+  drawCropStageCanvas(canvas, sourceImg, {
+    stageWidth: stageWidth.value,
+    stageHeight: stageHeight.value,
+    zoom: zoom.value,
+    offsetX: offsetX.value,
+    offsetY: offsetY.value,
+    shape: props.shape,
+    aspectRatio: props.aspectRatio,
+    outputRadiusRatio: effectiveRadiusRatio.value,
+  });
+}
 
-  const sw = stageWidth.value;
-  const sh = stageHeight.value;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const pxW = sw * dpr;
-  const pxH = sh * dpr;
-  if (canvas.width !== pxW || canvas.height !== pxH) {
-    canvas.width = pxW;
-    canvas.height = pxH;
-  }
-
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  ctx.save();
-  ctx.scale(dpr, dpr);
-  ctx.clearRect(0, 0, sw, sh);
-
-  const scale = getBaseScale(img) * zoom.value;
-  const drawW = img.naturalWidth * scale;
-  const drawH = img.naturalHeight * scale;
-  const dx = (sw - drawW) / 2 + offsetX.value;
-  const dy = (sh - drawH) / 2 + offsetY.value;
-
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(img, dx, dy, drawW, drawH);
-
-  // Subtle crop guide overlay
-  ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
-  ctx.beginPath();
-  ctx.rect(0, 0, sw, sh);
-  const isCircle = props.shape === "circle" && Math.abs(props.aspectRatio - 1) < 0.05;
-  const inset = 4;
-  const guideW = sw - inset * 2;
-  const guideH = sh - inset * 2;
-  const guideRadius =
-    effectiveRadiusRatio.value > 0
-      ? Math.round(Math.min(guideW, guideH) * effectiveRadiusRatio.value)
-      : 12;
-
-  if (isCircle) {
-    ctx.arc(sw / 2, sh / 2, Math.min(sw, sh) / 2 - 4, 0, Math.PI * 2, true);
-  } else {
-    traceRoundedRectPath(ctx, inset, inset, guideW, guideH, guideRadius);
-  }
-  ctx.fill("evenodd");
-
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.8)";
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  if (isCircle) {
-    ctx.arc(sw / 2, sh / 2, Math.min(sw, sh) / 2 - 4, 0, Math.PI * 2);
-  } else {
-    traceRoundedRectPath(ctx, inset, inset, guideW, guideH, guideRadius);
-  }
-  ctx.stroke();
-  ctx.restore();
+function triggerFilePicker() {
+  if (!props.disabled && !busy.value) fileInputRef.value?.click();
 }
 
 async function openCropperWithFile(file: File) {
@@ -260,8 +186,7 @@ async function openCropperWithFile(file: File) {
   if (file.type === "image/svg+xml" && props.outputFormat !== "png") {
     uploading.value = true;
     try {
-      const url = await props.uploadFn(file);
-      emit("update:modelValue", url);
+      emit("update:modelValue", await props.uploadFn(file));
       toast.success(mergedLabels.value.uploaded);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : mergedLabels.value.uploadFailed);
@@ -273,93 +198,52 @@ async function openCropperWithFile(file: File) {
 
   cleanupSource();
   const seq = ++decodeSeq;
-  const nextUrl = URL.createObjectURL(file);
-  const img = new Image();
+  let decoded: { img: HTMLImageElement; objectUrl: string };
   try {
-    await new Promise<void>((resolve, reject) => {
-      img.onload = () => resolve();
-      img.onerror = () => reject(new Error("decode failed"));
-      img.src = nextUrl;
-    });
+    decoded = await decodeImageFile(file);
   } catch {
-    URL.revokeObjectURL(nextUrl);
-    if (seq === decodeSeq) {
-      toast.error(mergedLabels.value.invalidType);
-    }
+    if (seq === decodeSeq) toast.error(mergedLabels.value.invalidType);
     return;
   }
-
   if (seq !== decodeSeq) {
-    URL.revokeObjectURL(nextUrl);
+    URL.revokeObjectURL(decoded.objectUrl);
     return;
   }
 
-  sourceUrl = nextUrl;
-  sourceImg = img;
+  sourceUrl = decoded.objectUrl;
+  sourceImg = decoded.img;
   zoom.value = 1;
   offsetX.value = 0;
   offsetY.value = 0;
   cropOpen.value = true;
   await nextTick();
-  requestAnimationFrame(() => drawCropStage());
+  requestAnimationFrame(drawStage);
 }
 
 function handleFileSelect(ev: Event) {
   const input = ev.target as HTMLInputElement;
   const file = input.files?.[0];
   input.value = "";
-  if (file) {
-    void openCropperWithFile(file);
-  }
+  if (file) void openCropperWithFile(file);
 }
 
 function handleDrop(ev: DragEvent) {
   dragging.value = false;
   if (props.disabled || busy.value) return;
   const file = ev.dataTransfer?.files?.[0];
-  if (file) {
-    void openCropperWithFile(file);
-  }
+  if (file) void openCropperWithFile(file);
 }
 
 async function importFromUrl(rawOverride?: string) {
-  const raw = (rawOverride ?? props.modelValue).trim();
-  const isRelative = raw.startsWith("/") && !raw.startsWith("//");
-  let fetchTarget = raw;
-  if (!isRelative) {
-    let parsed: URL;
-    try {
-      parsed = new URL(raw);
-      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-        throw new Error("protocol");
-      }
-      fetchTarget = parsed.toString();
-    } catch {
-      toast.error(mergedLabels.value.invalidUrl);
-      return;
-    }
-  }
-
   downloading.value = true;
   try {
-    // Download strictly in the browser — never proxy external URLs through the backend.
-    const res = await fetch(
-      fetchTarget,
-      isRelative ? { credentials: "same-origin" } : { mode: "cors" },
-    );
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
-    const blob = await res.blob();
-    if (blob.size > props.maxSizeBytes) {
-      toast.error(mergedLabels.value.fileTooLarge);
-      return;
-    }
-    const mime = blob.type?.startsWith("image/") ? blob.type : "image/png";
-    const file = new File([blob], "image.png", { type: mime });
+    const file = await fetchImageFileFromUrl(rawOverride ?? props.modelValue, props.maxSizeBytes);
     await openCropperWithFile(file);
-  } catch {
-    toast.error(mergedLabels.value.corsError);
+  } catch (err) {
+    const code = err instanceof Error ? err.message : "";
+    if (code === "INVALID_URL") toast.error(mergedLabels.value.invalidUrl);
+    else if (code === "FILE_TOO_LARGE") toast.error(mergedLabels.value.fileTooLarge);
+    else toast.error(mergedLabels.value.corsError);
   } finally {
     downloading.value = false;
   }
@@ -378,93 +262,64 @@ function handlePointerDown(ev: PointerEvent) {
 
 function handlePointerMove(ev: PointerEvent) {
   if (!pointerActive || !sourceImg) return;
-  const clamped = clampOffsets(
-    sourceImg,
+  const clamped = clampCropOffsets(
+    sourceImg.naturalWidth,
+    sourceImg.naturalHeight,
+    stageWidth.value,
+    stageHeight.value,
     zoom.value,
     dragOriginX + (ev.clientX - pointerStartX),
     dragOriginY + (ev.clientY - pointerStartY),
   );
   offsetX.value = clamped.x;
   offsetY.value = clamped.y;
-  drawCropStage();
+  drawStage();
 }
 
-function handlePointerEnd() {
-  pointerActive = false;
+function updateZoom(nextZoom: number) {
+  if (!sourceImg) return;
+  zoom.value = Math.min(3, Math.max(1, nextZoom));
+  const clamped = clampCropOffsets(
+    sourceImg.naturalWidth,
+    sourceImg.naturalHeight,
+    stageWidth.value,
+    stageHeight.value,
+    zoom.value,
+    offsetX.value,
+    offsetY.value,
+  );
+  offsetX.value = clamped.x;
+  offsetY.value = clamped.y;
+  drawStage();
 }
 
 function handleZoomInput(ev: Event) {
-  if (!sourceImg) return;
   const val = Number.parseFloat((ev.target as HTMLInputElement).value);
-  zoom.value = Number.isFinite(val) ? Math.min(3, Math.max(1, val)) : 1;
-  const clamped = clampOffsets(sourceImg, zoom.value, offsetX.value, offsetY.value);
-  offsetX.value = clamped.x;
-  offsetY.value = clamped.y;
-  drawCropStage();
+  updateZoom(Number.isFinite(val) ? val : 1);
 }
 
 function handleWheel(ev: WheelEvent) {
-  if (!sourceImg) return;
-  const delta = ev.deltaY < 0 ? 0.1 : -0.1;
-  zoom.value = Math.min(3, Math.max(1, Number((zoom.value + delta).toFixed(2))));
-  const clamped = clampOffsets(sourceImg, zoom.value, offsetX.value, offsetY.value);
-  offsetX.value = clamped.x;
-  offsetY.value = clamped.y;
-  drawCropStage();
+  updateZoom(Number((zoom.value + (ev.deltaY < 0 ? 0.1 : -0.1)).toFixed(2)));
 }
 
 async function confirmCrop() {
-  const img = sourceImg;
-  if (!img || uploading.value) return;
-
+  if (!sourceImg || uploading.value) return;
   uploading.value = true;
   try {
-    const outW = finalOutWidth.value;
-    const outH = finalOutHeight.value;
-    const out = document.createElement("canvas");
-    out.width = outW;
-    out.height = outH;
-    const ctx = out.getContext("2d");
-    if (!ctx) throw new Error("Canvas unavailable");
-
-    const ratio = outW / stageWidth.value;
-    const scale = getBaseScale(img) * zoom.value * ratio;
-    const drawW = img.naturalWidth * scale;
-    const drawH = img.naturalHeight * scale;
-    const dx = (outW - drawW) / 2 + offsetX.value * ratio;
-    const dy = (outH - drawH) / 2 + offsetY.value * ratio;
-
-    ctx.clearRect(0, 0, outW, outH);
-    ctx.save();
-    if (effectiveRadiusRatio.value > 0) {
-      ctx.beginPath();
-      traceRoundedRectPath(
-        ctx,
-        0,
-        0,
-        outW,
-        outH,
-        Math.min(outW, outH) * effectiveRadiusRatio.value,
-      );
-      ctx.clip();
-    }
-
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(img, dx, dy, drawW, drawH);
-    ctx.restore();
-
-    const blob =
-      props.outputFormat === "png"
-        ? await new Promise<Blob | null>((resolve) => out.toBlob(resolve, "image/png"))
-        : ((await new Promise<Blob | null>((resolve) => out.toBlob(resolve, "image/webp", 0.88))) ??
-          (await new Promise<Blob | null>((resolve) => out.toBlob(resolve, "image/png"))));
-    if (!blob) throw new Error("Failed to encode cropped image");
-
+    const blob = await exportCroppedImageBlob(sourceImg, {
+      stageWidth: stageWidth.value,
+      stageHeight: stageHeight.value,
+      outputWidth: finalOutWidth.value,
+      outputHeight: finalOutHeight.value,
+      zoom: zoom.value,
+      offsetX: offsetX.value,
+      offsetY: offsetY.value,
+      outputRadiusRatio: effectiveRadiusRatio.value,
+      outputFormat: props.outputFormat,
+    });
     const ext = blob.type === "image/webp" ? "webp" : "png";
-    const file = new File([blob], `avatar-${Date.now()}.${ext}`, { type: blob.type });
-    const url = await props.uploadFn(file);
-    emit("update:modelValue", url);
+    const file = new File([blob], `image-${Date.now()}.${ext}`, { type: blob.type });
+    emit("update:modelValue", await props.uploadFn(file));
     cropOpen.value = false;
     toast.success(mergedLabels.value.uploaded);
   } catch (err) {
@@ -478,7 +333,6 @@ async function confirmCrop() {
 <template>
   <div class="rin-field">
     <span v-if="label" class="rin-field-label">{{ label }}</span>
-
     <div class="rin-avatar-upload">
       <button
         type="button"
@@ -494,70 +348,27 @@ async function confirmCrop() {
         @dragleave.prevent="dragging = false"
         @drop.prevent="handleDrop"
       >
-        <RinImage
-          v-if="modelValue && !previewFailed"
-          :src="modelValue"
-          size="sm"
-          alt=""
-          @error="previewFailed = true"
-        />
+        <RinImage v-if="modelValue && !previewFailed" :src="modelValue" size="sm" alt="" @error="previewFailed = true" />
         <ImageIcon v-else :size="22" class="rin-avatar-upload-placeholder" />
-        <span class="rin-avatar-upload-overlay" aria-hidden="true">
-          <Upload :size="16" />
-        </span>
+        <span class="rin-avatar-upload-overlay" aria-hidden="true"><Upload :size="16" /></span>
       </button>
 
-      <input
-        ref="fileInputRef"
-        type="file"
-        accept="image/*"
-        class="sr-only"
-        :disabled="disabled || busy"
-        @change="handleFileSelect"
-      />
+      <input ref="fileInputRef" type="file" accept="image/*" class="sr-only" :disabled="disabled || busy" @change="handleFileSelect" />
 
       <RinColumn :gap="2" style="flex: 1 1 14rem; min-width: 0;">
-        <RinInput
-          :model-value="modelValue"
-          :placeholder="placeholder || 'https://...'"
-          :disabled="disabled || busy"
-          @update:model-value="emit('update:modelValue', $event)"
-        />
+        <RinInput :model-value="modelValue" :placeholder="placeholder || 'https://...'" :disabled="disabled || busy" @update:model-value="emit('update:modelValue', $event)" />
         <RinRow :gap="2" wrap>
-          <RinButton
-            type="button"
-            variant="secondary"
-            size="sm"
-            :disabled="disabled || busy"
-            @click="triggerFilePicker"
-          >
+          <RinButton type="button" variant="secondary" size="sm" :disabled="disabled || busy" @click="triggerFilePicker">
             <Upload :size="14" />
             <span>{{ mergedLabels.chooseFile }}</span>
           </RinButton>
-          <RinButton
-            v-if="isHttpUrl"
-            type="button"
-            variant="secondary"
-            size="sm"
-            :disabled="disabled || busy"
-            @click="importFromUrl()"
-          >
-            <Download :size="14" />
-            <span>{{ downloading ? mergedLabels.downloading : mergedLabels.downloadFromUrl }}</span>
+          <RinButton v-if="isRelativeUrl || isExternalUrl" type="button" variant="secondary" size="sm" :disabled="disabled || busy" @click="importFromUrl()">
+            <Crop v-if="isRelativeUrl" :size="14" />
+            <Download v-else :size="14" />
+            <span>{{ downloading ? mergedLabels.downloading : isRelativeUrl ? mergedLabels.cropCurrent : mergedLabels.downloadFromUrl }}</span>
           </RinButton>
-          <slot
-            name="actions"
-            :open-url="importFromUrl"
-            :busy="busy"
-          />
-          <RinButton
-            v-if="modelValue"
-            type="button"
-            variant="ghost"
-            size="sm"
-            :disabled="disabled || busy"
-            @click="emit('update:modelValue', '')"
-          >
+          <slot name="actions" :open-url="importFromUrl" :busy="busy" />
+          <RinButton v-if="modelValue" type="button" variant="ghost" size="sm" :disabled="disabled || busy" @click="emit('update:modelValue', '')">
             <X :size="14" />
             <span>{{ mergedLabels.clear }}</span>
           </RinButton>
@@ -567,46 +378,26 @@ async function confirmCrop() {
 
     <RinDialog v-model:open="cropOpen" :title="mergedLabels.cropTitle" size="sm" top-layer>
       <RinColumn :gap="4" align="center">
-        <div
-          class="rin-avatar-crop-stage"
-          :style="{ width: `${stageWidth}px`, height: `${stageHeight}px` }"
-        >
+        <div class="rin-avatar-crop-stage" :style="{ width: `${stageWidth}px`, height: `${stageHeight}px` }">
           <canvas
             ref="cropCanvasRef"
             class="rin-avatar-crop-canvas"
             :style="{ width: `${stageWidth}px`, height: `${stageHeight}px` }"
             @pointerdown="handlePointerDown"
             @pointermove="handlePointerMove"
-            @pointerup="handlePointerEnd"
-            @pointercancel="handlePointerEnd"
+            @pointerup="pointerActive = false"
+            @pointercancel="pointerActive = false"
             @wheel.prevent="handleWheel"
           />
         </div>
-
         <RinRow :gap="3" align="center" style="width: 100%;">
           <ZoomIn :size="15" class="rin-text" data-tone="muted" />
-          <input
-            type="range"
-            min="1"
-            max="3"
-            step="0.01"
-            :value="zoom"
-            :aria-label="mergedLabels.zoom"
-            class="rin-avatar-crop-zoom"
-            @input="handleZoomInput"
-          />
-          <span class="rin-text" data-size="xs" data-tone="muted" style="width: 2.5rem; text-align: right;">
-            {{ zoom.toFixed(1) }}×
-          </span>
+          <input type="range" min="1" max="3" step="0.01" :value="zoom" :aria-label="mergedLabels.zoom" class="rin-avatar-crop-zoom" @input="handleZoomInput" />
+          <span class="rin-text" data-size="xs" data-tone="muted" style="width: 2.5rem; text-align: right;">{{ zoom.toFixed(1) }}×</span>
         </RinRow>
-
         <RinRow :gap="2" justify="end" style="width: 100%;">
-          <RinButton type="button" variant="secondary" size="sm" :disabled="uploading" @click="cropOpen = false">
-            {{ mergedLabels.cancel }}
-          </RinButton>
-          <RinButton type="button" size="sm" :disabled="uploading" @click="confirmCrop">
-            {{ uploading ? mergedLabels.uploading : mergedLabels.confirmUpload }}
-          </RinButton>
+          <RinButton type="button" variant="secondary" size="sm" :disabled="uploading" @click="cropOpen = false">{{ mergedLabels.cancel }}</RinButton>
+          <RinButton type="button" size="sm" :disabled="uploading" @click="confirmCrop">{{ uploading ? mergedLabels.uploading : mergedLabels.confirmUpload }}</RinButton>
         </RinRow>
       </RinColumn>
     </RinDialog>
