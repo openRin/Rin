@@ -8,7 +8,7 @@ import { handleSsrRequest } from "../ssr/render-page.tsx";
 const MANIFEST_KEY = "_rin_mirror_manifest.json";
 const PROGRESS_KEY = "_rin_mirror_progress.json";
 const JOB_PLAN_PREFIX = "_rin_mirror_job_";
-const MIRROR_BATCH_SIZE = 4;
+const MIRROR_BATCH_SIZE = 6;
 const EXACT_FILE_RE =
   /^(?:robots\.txt|sitemap\.xml|rss\.xml|atom\.xml|feed\.json|[a-z]{2}(?:-[a-z]{2})?\/(?:rss\.xml|atom\.xml|feed\.json))$/i;
 const FEED_OR_META_PATH_RE =
@@ -59,6 +59,26 @@ export function r2KeyToPublicUrl(origin: string, key: string): string {
   if (key === "index.html") return `${base}/`;
   if (key.endsWith("/index.html")) return `${base}/${key.slice(0, -"/index.html".length)}`;
   return `${base}/${key}`;
+}
+
+export function r2KeyToPurgeUrls(origin: string, key: string): string[] {
+  const base = origin.replace(/\/+$/, "");
+  if (key === "index.html") return [`${base}/`, `${base}/index.html`];
+  if (key.endsWith("/index.html")) {
+    const clean = key.slice(0, -"/index.html".length);
+    return [`${base}/${clean}`, `${base}/${clean}/`, `${base}/${key}`];
+  }
+  return [`${base}/${key}`];
+}
+
+function collectPurgeUrls(origin: string, keys: readonly string[]): string[] {
+  const urls = new Set<string>();
+  for (const key of keys) {
+    for (const url of r2KeyToPurgeUrls(origin, key)) {
+      urls.add(url);
+    }
+  }
+  return [...urls];
 }
 
 function isPostMirrorKey(key: string): boolean {
@@ -176,14 +196,30 @@ async function renderPathToR2(
   const contentType =
     res.headers.get("content-type") ||
     (pathname === "/robots.txt" ? "text/plain; charset=utf-8" : "text/html; charset=utf-8");
+  const hasZonePurge = Boolean(env.CF_ZONE_ID?.trim() && env.CF_API_TOKEN?.trim());
   const cacheControl =
     pathname === "/robots.txt"
       ? "public, max-age=86400"
       : isMeta
         ? "public, max-age=300, s-maxage=600"
-        : "public, max-age=60, s-maxage=300, stale-while-revalidate=600";
+        : hasZonePurge
+          ? "public, max-age=0, s-maxage=300, stale-while-revalidate=600, must-revalidate"
+          : "public, max-age=0, must-revalidate";
   await bucket.put(key, bytes, { httpMetadata: { contentType, cacheControl } });
   return key;
+}
+
+async function renderBatchToR2(
+  bucket: R2Bucket,
+  env: RinEnv,
+  origin: string,
+  paths: readonly string[],
+  d1Bookmark?: string,
+): Promise<string[]> {
+  const keys = await Promise.all(
+    paths.map((p) => renderPathToR2(bucket, env, origin, p, d1Bookmark)),
+  );
+  return keys.filter((k): k is string => Boolean(k));
 }
 
 async function purgeCloudflareZoneUrls(env: RinEnv, urls: readonly string[]): Promise<number> {
@@ -424,6 +460,15 @@ async function prepareMirrorPlan(
       else delete entryKeys[entryIdStr];
     }
     const listedPosts = Number((countRow?.results?.[0] as { cnt?: number } | undefined)?.cnt ?? 0);
+    // Prioritize default-locale homepage, edited entry, archive, and other homepages first.
+    pathsToWrite.add(lp("/", defaultLocale));
+    if (entry) {
+      pathsToWrite.add(lp(`/post/${entry.slug}`, defaultLocale));
+    }
+    pathsToWrite.add(lp("/archive", defaultLocale));
+    for (const loc of enabledLocales) {
+      if (loc !== defaultLocale) pathsToWrite.add(lp("/", loc));
+    }
     for (const p of newEntryPaths) pathsToWrite.add(p);
     for (const p of buildCorePaths(
       enabledLocales,
@@ -432,8 +477,15 @@ async function prepareMirrorPlan(
       site.pageSize,
       site.modules,
     )) {
-      if (!p.endsWith("/moments") && !p.endsWith("/friends") && !p.endsWith("/search"))
+      if (
+        p !== "/robots.txt" &&
+        !p.endsWith("/moments") &&
+        !p.endsWith("/friends") &&
+        !p.endsWith("/search") &&
+        !(entry && p.endsWith("/tags"))
+      ) {
         pathsToWrite.add(p);
+      }
     }
     for (const row of (entryTagsRes?.results ?? []) as Array<{ slug: string }>) {
       for (const loc of enabledLocales) pathsToWrite.add(lp(`/tags/${row.slug}`, loc));
@@ -469,11 +521,13 @@ export async function dispatchMirrorSyncChunked(
   const trackProgress = Boolean(options?.trackProgress);
 
   if (plan.pathsToWrite.length <= MIRROR_BATCH_SIZE) {
-    const writtenKeys: string[] = [];
-    for (const p of plan.pathsToWrite) {
-      const key = await renderPathToR2(mirror.bucket, env, origin, p, options?.d1Bookmark);
-      if (key) writtenKeys.push(key);
-    }
+    const writtenKeys = await renderBatchToR2(
+      mirror.bucket,
+      env,
+      origin,
+      plan.pathsToWrite,
+      options?.d1Bookmark,
+    );
     for (let i = 0; i < plan.keysToDelete.length; i += 20) {
       await Promise.all(
         plan.keysToDelete.slice(i, i + 20).map((k) => mirror.bucket.delete(k).catch(() => {})),
@@ -485,9 +539,7 @@ export async function dispatchMirrorSyncChunked(
       keys: finalKeys,
       entryKeys: plan.entryKeys,
     });
-    const purgeUrls = [...writtenKeys, ...plan.keysToDelete].map((k) =>
-      r2KeyToPublicUrl(origin, k),
-    );
+    const purgeUrls = collectPurgeUrls(origin, [...writtenKeys, ...plan.keysToDelete]);
     const purged = await purgeCloudflareZoneUrls(env, purgeUrls);
     if (trackProgress) {
       const now = new Date().toISOString();
@@ -511,6 +563,22 @@ export async function dispatchMirrorSyncChunked(
   if (!queue) {
     throw new Error("TASK_QUEUE is required for chunked mirror sync");
   }
+
+  const shouldRenderFirstBatchNow = !trackProgress && plan.scope !== "full";
+  const initialWritten = shouldRenderFirstBatchNow
+    ? await renderBatchToR2(
+        mirror.bucket,
+        env,
+        origin,
+        plan.pathsToWrite.slice(0, MIRROR_BATCH_SIZE),
+        options?.d1Bookmark,
+      )
+    : [];
+  if (initialWritten.length > 0) {
+    await purgeCloudflareZoneUrls(env, collectPurgeUrls(origin, initialWritten)).catch(() => 0);
+  }
+  const initialOffset = shouldRenderFirstBatchNow ? MIRROR_BATCH_SIZE : 0;
+
   const jobId = crypto.randomUUID();
   const jobPlan: MirrorJobPlan = {
     jobId,
@@ -519,7 +587,7 @@ export async function dispatchMirrorSyncChunked(
     epoch: plan.epoch,
     pathsToWrite: plan.pathsToWrite,
     keysToDelete: plan.keysToDelete,
-    writtenKeys: [],
+    writtenKeys: initialWritten,
     baseKeys: plan.baseKeys,
     entryKeys: plan.entryKeys,
   };
@@ -545,12 +613,12 @@ export async function dispatchMirrorSyncChunked(
     data: {
       jobId,
       origin,
-      offset: 0,
+      offset: initialOffset,
       d1Bookmark: options?.d1Bookmark,
       trackProgress,
     },
   });
-  return { queued: true, written: 0 };
+  return { queued: true, written: initialWritten.length };
 }
 
 export async function processMirrorRenderBatch(
@@ -574,10 +642,14 @@ export async function processMirrorRenderBatch(
 
   const offset = Math.max(0, data.offset);
   const batchPaths = plan.pathsToWrite.slice(offset, offset + MIRROR_BATCH_SIZE);
-  for (const p of batchPaths) {
-    const key = await renderPathToR2(mirror.bucket, env, data.origin, p, data.d1Bookmark);
-    if (key) plan.writtenKeys.push(key);
-  }
+  const batchWritten = await renderBatchToR2(
+    mirror.bucket,
+    env,
+    data.origin,
+    batchPaths,
+    data.d1Bookmark,
+  );
+  plan.writtenKeys.push(...batchWritten);
 
   await mirror.bucket.put(planKey, JSON.stringify(plan), {
     httpMetadata: { contentType: "application/json", cacheControl: "no-store" },
@@ -647,9 +719,7 @@ export async function processMirrorFinalize(
     entryKeys: plan.entryKeys,
   });
 
-  const purgeUrls = [...plan.writtenKeys, ...plan.keysToDelete].map((k) =>
-    r2KeyToPublicUrl(data.origin, k),
-  );
+  const purgeUrls = collectPurgeUrls(data.origin, [...plan.writtenKeys, ...plan.keysToDelete]);
   const purged = await purgeCloudflareZoneUrls(env, purgeUrls);
   await mirror.bucket.delete(planKey).catch(() => {});
 
@@ -767,7 +837,7 @@ export async function syncMirrorFull(
       keys: [...writtenKeys],
       entryKeys,
     });
-    const purgeUrls = [...writtenKeys, ...staleKeys].map((k) => r2KeyToPublicUrl(origin, k));
+    const purgeUrls = collectPurgeUrls(origin, [...writtenKeys, ...staleKeys]);
     const purged = await purgeCloudflareZoneUrls(env, purgeUrls);
     const durationMs = Math.round(performance.now() - t0);
     if (trackProgress) {
@@ -907,6 +977,15 @@ export async function syncMirrorMutation(
       else delete manifest.entryKeys[entryIdStr];
     }
     const listedPosts = Number((countRow?.results?.[0] as { cnt?: number } | undefined)?.cnt ?? 0);
+    // Prioritize default-locale homepage, edited entry, archive, and other homepages first.
+    pathsToWrite.add(lp("/", defaultLocale));
+    if (entry) {
+      pathsToWrite.add(lp(`/post/${entry.slug}`, defaultLocale));
+    }
+    pathsToWrite.add(lp("/archive", defaultLocale));
+    for (const loc of enabledLocales) {
+      if (loc !== defaultLocale) pathsToWrite.add(lp("/", loc));
+    }
     for (const p of newEntryPaths) pathsToWrite.add(p);
     for (const p of buildCorePaths(
       enabledLocales,
@@ -915,8 +994,15 @@ export async function syncMirrorMutation(
       site.pageSize,
       site.modules,
     )) {
-      if (!p.endsWith("/moments") && !p.endsWith("/friends") && !p.endsWith("/search"))
+      if (
+        p !== "/robots.txt" &&
+        !p.endsWith("/moments") &&
+        !p.endsWith("/friends") &&
+        !p.endsWith("/search") &&
+        !(entry && p.endsWith("/tags"))
+      ) {
         pathsToWrite.add(p);
+      }
     }
     for (const row of (entryTagsRes?.results ?? []) as Array<{ slug: string }>) {
       for (const loc of enabledLocales) pathsToWrite.add(lp(`/tags/${row.slug}`, loc));
@@ -941,7 +1027,7 @@ export async function syncMirrorMutation(
   manifest.epoch = site.cacheEpoch;
   manifest.keys = [...keySet];
   await writeMirrorManifest(mirror.bucket, manifest);
-  const purgeUrls = [...writtenKeys, ...keysToDelete].map((k) => r2KeyToPublicUrl(origin, k));
+  const purgeUrls = collectPurgeUrls(origin, [...writtenKeys, ...keysToDelete]);
   const purged = await purgeCloudflareZoneUrls(env, purgeUrls);
   return {
     ok: true,

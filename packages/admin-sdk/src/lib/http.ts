@@ -42,6 +42,7 @@ export async function apiRequestWithMeta<T>(
 
   const response = await fetch(path, {
     ...init,
+    cache: init.cache ?? (etag ? "no-cache" : "no-store"),
     headers,
     credentials: "include",
   });

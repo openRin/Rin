@@ -10,7 +10,9 @@ export interface EditableTranslation {
   summary: string;
   aiSummary: string;
   contentMd: string;
+  initialContentMd?: string;
   cachedRenderVersion: number;
+  cachedRenderMode?: "browser-full" | "edge-fallback";
   compiled: CompiledMarkdownResult | null;
 }
 

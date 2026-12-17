@@ -29,7 +29,7 @@ const {
   optimisticRemove,
 } = useCachedList<AdminEntryListItemDTO>({
   peek: () => entriesApi.peekAdminEntries(entryType.value)?.items,
-  fetch: async () => (await entriesApi.listAdminEntries(entryType.value)).items,
+  fetch: async (force) => (await entriesApi.listAdminEntries(entryType.value, force)).items,
   errorMessage: () => t("adminEntries.loadFailed"),
 });
 

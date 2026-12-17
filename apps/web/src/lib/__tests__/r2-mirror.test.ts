@@ -12,6 +12,7 @@ import {
   classifyMirrorMutation,
   publicPathToR2Key,
   r2KeyToPublicUrl,
+  r2KeyToPurgeUrls,
   syncMirrorFull,
   syncMirrorMutation,
 } from "../r2-mirror.ts";
@@ -586,5 +587,126 @@ describe("R2 Write-Through Mirror", () => {
     expect(seenTypes[seenTypes.length - 1]).toBe("mirror:finalize");
     expect(siteBucket.store.has("_rin_mirror_manifest.json")).toBe(true);
     expect(siteBucket.store.has("index.html")).toBe(true);
+  });
+
+  test("r2KeyToPurgeUrls expands clean URL, trailing slash, and index.html variants", () => {
+    expect(r2KeyToPurgeUrls("https://blog.example.com", "index.html")).toEqual([
+      "https://blog.example.com/",
+      "https://blog.example.com/index.html",
+    ]);
+    expect(r2KeyToPurgeUrls("https://blog.example.com", "archive/index.html")).toEqual([
+      "https://blog.example.com/archive",
+      "https://blog.example.com/archive/",
+      "https://blog.example.com/archive/index.html",
+    ]);
+    expect(r2KeyToPurgeUrls("https://blog.example.com", "rss.xml")).toEqual([
+      "https://blog.example.com/rss.xml",
+    ]);
+  });
+
+  test("incremental entry sync sets must-revalidate, renders homepage immediately, and defers mirror sync until compile completes", async () => {
+    const { sqlite, db } = setupMirrorDb();
+    const siteBucket = createFakeMirrorR2();
+    const queue = createMockTaskQueue();
+    const { hashPassword } = await import("../../../../../packages/server/src/crypto.ts");
+    const hash = await hashPassword("admin123456");
+    sqlite.prepare("UPDATE users SET password_hash = ? WHERE id = 1").run(hash);
+
+    const env = {
+      DB: db,
+      SITE_BUCKET: siteBucket,
+      SITE_ORIGIN: "https://blog.example.com",
+      JWT_SECRET: "secret",
+      TASK_QUEUE: queue.binding,
+    } as unknown as RinEnv;
+
+    const { invalidateIsolateCaches } = await import("../isolate-cache.ts");
+    invalidateIsolateCaches();
+    await syncMirrorFull(env, "https://blog.example.com");
+    expect(siteBucket.store.get("index.html")?.httpMetadata?.cacheControl).toBe(
+      "public, max-age=0, must-revalidate",
+    );
+
+    const loginRes = await handleApiRequest(
+      new Request("https://blog.example.com/api/v1/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "admin", password: "admin123456", mode: "token" }),
+      }),
+      env,
+    );
+    const { accessToken: token } = (await loginRes.json()) as { accessToken: string };
+
+    // 1. Title-only edit on entry 2 (on page 1 because page_size=1, ordered by id DESC) -> immediate mirror:sync
+    const titleEditRes = await handleApiRequest(
+      new Request("https://blog.example.com/api/v1/admin/entries/2", {
+        method: "PUT",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          slug: "second-post",
+          type: "post",
+          status: "published",
+          listed: true,
+          translations: [
+            {
+              locale: "en",
+              title: "Updated Title Fast",
+              summary: "Summary",
+              contentMd: "Body",
+            },
+          ],
+        }),
+      }),
+      env,
+    );
+    expect(titleEditRes.status).toBe(200);
+    expect(titleEditRes.headers.get("X-Rin-Mirror-Deferred")).toBeNull();
+    expect(queue.messages.length).toBe(1);
+    expect((queue.messages[0]!.body as { type: string }).type).toBe("mirror:sync");
+
+    // Processing just the initial mirror:sync message must update index.html immediately
+    const firstMsg = queue.messages.shift()!;
+    await handleBackgroundQueue(
+      { messages: [firstMsg] } as unknown as MessageBatch<unknown>,
+      env,
+      {} as ExecutionContext,
+    );
+    const updatedIdx = await (await siteBucket.get("index.html"))!.text();
+    expect(updatedIdx).toContain("Updated Title Fast");
+    await drainMirrorQueue(queue, env);
+
+    // 2. Content edit (removing image) -> defers mirror:sync until entries:compile-translation completes
+    const contentEditRes = await handleApiRequest(
+      new Request("https://blog.example.com/api/v1/admin/entries/2", {
+        method: "PUT",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          slug: "second-post",
+          type: "post",
+          status: "published",
+          listed: true,
+          translations: [
+            {
+              locale: "en",
+              title: "Updated Title Fast",
+              summary: "Summary",
+              contentMd: "Clean Body Without Image",
+              renderedHtml: "<p>Clean Body Without Image</p>",
+              renderVersion: 3,
+              renderMode: "browser-full",
+            },
+          ],
+        }),
+      }),
+      env,
+    );
+    expect(contentEditRes.status).toBe(200);
+    expect(contentEditRes.headers.get("X-Rin-Mirror-Deferred")).toBe("1");
+    expect(queue.messages.length).toBe(1);
+    expect((queue.messages[0]!.body as { type: string }).type).toBe("entries:compile-translation");
+
+    await drainMirrorQueue(queue, env);
+    const updatedPost = await (await siteBucket.get("post/second-post/index.html"))!.text();
+    expect(updatedPost).toContain("Clean Body Without Image");
   });
 });

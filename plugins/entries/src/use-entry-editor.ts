@@ -125,7 +125,9 @@ export function useEntryEditor() {
             summary: tr.summary,
             aiSummary: tr.aiSummary ?? "",
             contentMd: tr.contentMd,
+            initialContentMd: tr.contentMd,
             cachedRenderVersion: tr.renderVersion,
+            cachedRenderMode: tr.renderMode,
             compiled: null,
           });
         }
@@ -146,7 +148,9 @@ export function useEntryEditor() {
           summary: "",
           aiSummary: "",
           contentMd: "",
+          initialContentMd: "",
           cachedRenderVersion: RENDER_VERSION,
+          cachedRenderMode: "browser-full",
           compiled: null,
         });
       }
@@ -173,7 +177,9 @@ export function useEntryEditor() {
         summary: "",
         aiSummary: "",
         contentMd: "",
+        initialContentMd: "",
         cachedRenderVersion: RENDER_VERSION,
+        cachedRenderMode: "browser-full",
         compiled: null,
       });
     }
@@ -199,6 +205,24 @@ export function useEntryEditor() {
     try {
       const compiledTranslations: UpsertTranslationInput[] = [];
       for (const tr of translations) {
+        const canReuseStoredRender = Boolean(
+          entryId.value &&
+            tr.compiled === null &&
+            tr.initialContentMd !== undefined &&
+            tr.contentMd === tr.initialContentMd &&
+            tr.cachedRenderVersion >= RENDER_VERSION &&
+            tr.cachedRenderMode === "browser-full",
+        );
+        if (canReuseStoredRender) {
+          compiledTranslations.push({
+            locale: tr.locale,
+            title: tr.title || slug.value,
+            summary: tr.summary,
+            aiSummary: tr.aiSummary.trim() || null,
+            contentMd: tr.contentMd,
+          });
+          continue;
+        }
         const compiled = tr.compiled ?? (await compileMarkdownInBrowser(tr.contentMd));
         compiledTranslations.push({
           locale: tr.locale,
@@ -231,13 +255,21 @@ export function useEntryEditor() {
       if (entryId.value) {
         const updated = await entriesApi.updateEntry(entryId.value, payload);
         slug.value = updated.slug;
-        for (const tr of translations) tr.cachedRenderVersion = RENDER_VERSION;
+        for (const tr of translations) {
+          tr.initialContentMd = tr.contentMd;
+          tr.cachedRenderVersion = RENDER_VERSION;
+          tr.cachedRenderMode = "browser-full";
+        }
         void checkStaleRenders({ force: true });
         toast.success(t("adminEditor.savedRendered"));
       } else {
         const created = await entriesApi.createEntry(payload);
         slug.value = created.slug;
-        for (const tr of translations) tr.cachedRenderVersion = RENDER_VERSION;
+        for (const tr of translations) {
+          tr.initialContentMd = tr.contentMd;
+          tr.cachedRenderVersion = RENDER_VERSION;
+          tr.cachedRenderMode = "browser-full";
+        }
         void checkStaleRenders({ force: true });
         await router.replace(`/entries/${created.id}`);
         toast.success(t("adminEditor.createdNotice"));

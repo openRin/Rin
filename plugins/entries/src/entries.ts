@@ -494,6 +494,9 @@ export function createEntryRoutes() {
       }
     }
 
+    if (compileTasks.length > 0 && created.status === "published" && c.env.SITE_ORIGIN?.trim()) {
+      c.header("X-Rin-Mirror-Deferred", "1");
+    }
     c.header("X-Rin-Cache-Scope", created.status === "published" ? `entry:${created.id}` : "none");
     return c.json({ id: created.id, slug: finalSlug, type: created.type, cacheEpoch }, 201);
   });
@@ -736,6 +739,9 @@ export function createEntryRoutes() {
       }
     }
 
+    if (compileTasks.length > 0 && input.status === "published" && c.env.SITE_ORIGIN?.trim()) {
+      c.header("X-Rin-Mirror-Deferred", "1");
+    }
     c.header(
       "X-Rin-Cache-Scope",
       input.status === "published" || existing.status === "published" ? `entry:${id}` : "none",

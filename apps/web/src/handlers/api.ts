@@ -120,9 +120,13 @@ export async function handleApiRequest(
         // Ignore non-JSON bodies
       }
     }
-    const origin = env.SITE_ORIGIN?.trim() || new URL(request.url).origin;
-    await invalidateEdgeEpoch(new URL(request.url).origin, nextEpoch);
-    if (resolveMirrorBucket(env)) {
+    const requestOrigin = new URL(request.url).origin;
+    const origin = env.SITE_ORIGIN?.trim() || requestOrigin;
+    await invalidateEdgeEpoch(requestOrigin, nextEpoch);
+    if (origin !== requestOrigin) {
+      await invalidateEdgeEpoch(origin, nextEpoch);
+    }
+    if (resolveMirrorBucket(env) && res.headers.get("X-Rin-Mirror-Deferred") !== "1") {
       const d1Bookmark = res.headers.get("X-D1-Bookmark")?.trim() || undefined;
       const queue = resolveTaskQueue(env);
       if (queue) {
