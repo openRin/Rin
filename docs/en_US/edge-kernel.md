@@ -1,6 +1,6 @@
 # Edge Core
 
-`@openrin/edge-core` is Rin's underlying runtime layer. It handles Cloudflare platform primitives and contains no blog-specific logic.
+`@openrin/edge-core` is Rin's underlying runtime layer. It handles Cloudflare platform primitives and contains no blog-specific logic. Together with the other 8 foundation packages, it is published to npm from [`openRin/sdk`](https://github.com/openRin/sdk) and consumed at an exact pinned version.
 
 Rin's built-in plugins (auth, entries, media, the JSX renderer, and all feature plugins) run on top of it. You can also use it on its own to build small edge apps such as a guestbook, status page, or docs site.
 

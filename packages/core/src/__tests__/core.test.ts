@@ -105,9 +105,9 @@ describe("@openrin/core", () => {
 
     const sqlite = new Database(":memory:");
     for (const file of [
-      "../../../db/migrations/0000_init.sql",
-      "../../../db/migrations/0001_moment_translations.sql",
-      "../../../db/migrations/0002_entry_translation_order.sql",
+      "../../../../node_modules/@openrin/db/migrations/0000_init.sql",
+      "../../../../node_modules/@openrin/db/migrations/0001_moment_translations.sql",
+      "../../../../node_modules/@openrin/db/migrations/0002_entry_translation_order.sql",
     ]) {
       sqlite.exec(readFileSync(resolve(import.meta.dir, file), "utf8"));
     }
@@ -298,10 +298,10 @@ describe("@openrin/core", () => {
   test("fast readers rewrite entry prose, covers, and moment media using media_variants", async () => {
     const sqlite = new Database(":memory:");
     for (const file of [
-      "../../../db/migrations/0000_init.sql",
-      "../../../db/migrations/0001_moment_translations.sql",
-      "../../../db/migrations/0002_entry_translation_order.sql",
-      "../../../db/migrations/0005_media_variants.sql",
+      "../../../../node_modules/@openrin/db/migrations/0000_init.sql",
+      "../../../../node_modules/@openrin/db/migrations/0001_moment_translations.sql",
+      "../../../../node_modules/@openrin/db/migrations/0002_entry_translation_order.sql",
+      "../../../../node_modules/@openrin/db/migrations/0005_media_variants.sql",
     ]) {
       sqlite.exec(readFileSync(resolve(import.meta.dir, file), "utf8"));
     }
@@ -383,10 +383,10 @@ describe("@openrin/core", () => {
   test("enforces tag visibility, LIKE wildcard escaping, and cross-type numeric slug isolation", async () => {
     const sqlite = new Database(":memory:");
     for (const file of [
-      "../../../db/migrations/0000_init.sql",
-      "../../../db/migrations/0001_moment_translations.sql",
-      "../../../db/migrations/0002_entry_translation_order.sql",
-      "../../../db/migrations/0005_media_variants.sql",
+      "../../../../node_modules/@openrin/db/migrations/0000_init.sql",
+      "../../../../node_modules/@openrin/db/migrations/0001_moment_translations.sql",
+      "../../../../node_modules/@openrin/db/migrations/0002_entry_translation_order.sql",
+      "../../../../node_modules/@openrin/db/migrations/0005_media_variants.sql",
     ]) {
       sqlite.exec(readFileSync(resolve(import.meta.dir, file), "utf8"));
     }
@@ -455,12 +455,12 @@ describe("@openrin/core", () => {
   test("fetchSiteContextFast rewrites siteAvatar and siteFavicon to compressed media variants when available", async () => {
     const sqlite = new Database(":memory:");
     for (const file of [
-      "../../../db/migrations/0000_init.sql",
-      "../../../db/migrations/0001_moment_translations.sql",
-      "../../../db/migrations/0002_entry_translation_order.sql",
-      "../../../db/migrations/0003_analytics_timeseries.sql",
-      "../../../db/migrations/0004_default_show_untranslated.sql",
-      "../../../db/migrations/0005_media_variants.sql",
+      "../../../../node_modules/@openrin/db/migrations/0000_init.sql",
+      "../../../../node_modules/@openrin/db/migrations/0001_moment_translations.sql",
+      "../../../../node_modules/@openrin/db/migrations/0002_entry_translation_order.sql",
+      "../../../../node_modules/@openrin/db/migrations/0003_analytics_timeseries.sql",
+      "../../../../node_modules/@openrin/db/migrations/0004_default_show_untranslated.sql",
+      "../../../../node_modules/@openrin/db/migrations/0005_media_variants.sql",
     ]) {
       sqlite.exec(readFileSync(resolve(import.meta.dir, file), "utf8"));
     }

@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { AuthTokenResponse } from "@openrin/contracts";
+import { type AuthTokenResponse, RinPluginManifestSchema, v } from "@openrin/contracts";
 import {
   type AotPluginDispatch,
   createApiApp,
@@ -11,8 +11,6 @@ import {
   type RinEnv,
   resolveAllD1Bindings,
 } from "@openrin/server";
-import { RinPluginManifestSchema } from "../../../../packages/contracts/src/plugins.ts";
-import { parse } from "../../../../packages/contracts/src/validate.ts";
 import { createSqliteD1Mock } from "../../../../packages/server/src/__tests__/d1-mock.ts";
 import {
   createMockTaskQueue,
@@ -67,7 +65,10 @@ function createMigratedSqlite(): Database {
     "0005_media_variants.sql",
   ]) {
     sqlite.exec(
-      readFileSync(resolve(import.meta.dir, `../../../../packages/db/migrations/${file}`), "utf8"),
+      readFileSync(
+        resolve(import.meta.dir, `../../../../node_modules/@openrin/db/migrations/${file}`),
+        "utf8",
+      ),
     );
   }
   return sqlite;
@@ -313,7 +314,7 @@ describe("db-migrator plugin", () => {
 
   test("rin-plugin.json declares queue service capability for AOT dispatch and runs under aotDispatch", async () => {
     const rawManifest = readFileSync(resolve(import.meta.dir, "../../rin-plugin.json"), "utf8");
-    const manifest = parse(RinPluginManifestSchema, JSON.parse(rawManifest));
+    const manifest = v.parse(RinPluginManifestSchema, JSON.parse(rawManifest));
     const aotSource = generateApiDispatchSource([
       {
         manifest,

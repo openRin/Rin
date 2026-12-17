@@ -14,7 +14,6 @@
       "!!**/.wrangler",
       "!!**/.turbo",
       "!!**/.vite",
-      "!!**/packages/db/migrations",
       "!!**/worker-configuration.d.ts",
       "!!**/*.less",
       "!!**/.rin-plugins",
@@ -55,16 +54,6 @@
     }
   },
   "overrides": [
-    {
-      "includes": ["packages/contracts/src/validate.ts", "packages/contracts/src/router.ts"],
-      "linter": {
-        "rules": {
-          "suspicious": {
-            "noExplicitAny": "off"
-          }
-        }
-      }
-    },
     {
       "includes": ["**/*.vue"],
       "linter": {

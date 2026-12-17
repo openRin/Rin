@@ -7,7 +7,7 @@
     "check": "tsc --noEmit"
   },
   "dependencies": {
-    "@openrin/plugin-kernel": "workspace:*",
+    "@openrin/plugin-kernel": "1.0.1-alpha9",
     "@openrin/server": "workspace:*"
   },
   "devDependencies": {

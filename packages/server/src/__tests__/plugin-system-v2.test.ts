@@ -24,7 +24,12 @@ async function createV2TestServer(communityPlugins: readonly RegisteredServerPlu
     "0005_media_variants.sql",
     "0006_plugin_storage.sql",
   ]) {
-    sqlite.exec(readFileSync(resolve(import.meta.dir, `../../../db/migrations/${file}`), "utf8"));
+    sqlite.exec(
+      readFileSync(
+        resolve(import.meta.dir, `../../../../node_modules/@openrin/db/migrations/${file}`),
+        "utf8",
+      ),
+    );
   }
 
   const now = new Date().toISOString();

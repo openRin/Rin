@@ -35,10 +35,10 @@ function createMockTaskQueue() {
 function setupDb() {
   const sqlite = new Database(":memory:");
   for (const file of [
-    "../../../db/migrations/0000_init.sql",
-    "../../../db/migrations/0001_moment_translations.sql",
-    "../../../db/migrations/0002_entry_translation_order.sql",
-    "../../../db/migrations/0005_media_variants.sql",
+    "../../../../node_modules/@openrin/db/migrations/0000_init.sql",
+    "../../../../node_modules/@openrin/db/migrations/0001_moment_translations.sql",
+    "../../../../node_modules/@openrin/db/migrations/0002_entry_translation_order.sql",
+    "../../../../node_modules/@openrin/db/migrations/0005_media_variants.sql",
   ]) {
     sqlite.exec(readFileSync(resolve(import.meta.dir, file), "utf8"));
   }

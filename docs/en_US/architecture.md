@@ -15,6 +15,8 @@ The workspace is organized as a strict downward Acyclic DAG across six layers:
 
 Community themes (such as [Shiue](https://github.com/openRin/theme-shiue)) and plugins live in their own repositories and are bundled in at build time via `RIN_PLUGINS`.
 
+> **Standalone SDK Repository ([`openRin/sdk`](https://github.com/openRin/sdk))**: The 9 foundational packages across Layers 1–2 (`@openrin/contracts`, `@openrin/db`, `@openrin/plugin-kernel`, `@openrin/edge-core`, `@openrin/i18n`, `@openrin/markdown`, `@openrin/theme-sdk`, `@openrin/ui`, and `@openrin/ssg`) are maintained and published from `openRin/sdk` and consumed at exact pinned npm versions (currently `1.0.1-alpha9`), keeping lower layers stable while application repos iterate primarily on upper-layer plugins.
+
 ```mermaid
 flowchart TB
     L1["Layer 1: Foundation (@openrin/contracts, i18n, markdown, db, ui, plugin-kernel)"]

@@ -32,35 +32,53 @@ async function createTestApp(extraEnv: Partial<RinEnv> = {}) {
 
   const sqlite = new Database(":memory:");
   sqlite.exec(
-    readFileSync(resolve(import.meta.dir, "../../../db/migrations/0000_init.sql"), "utf8"),
-  );
-  sqlite.exec(
     readFileSync(
-      resolve(import.meta.dir, "../../../db/migrations/0001_moment_translations.sql"),
+      resolve(import.meta.dir, "../../../../node_modules/@openrin/db/migrations/0000_init.sql"),
       "utf8",
     ),
   );
   sqlite.exec(
     readFileSync(
-      resolve(import.meta.dir, "../../../db/migrations/0002_entry_translation_order.sql"),
+      resolve(
+        import.meta.dir,
+        "../../../../node_modules/@openrin/db/migrations/0001_moment_translations.sql",
+      ),
       "utf8",
     ),
   );
   sqlite.exec(
     readFileSync(
-      resolve(import.meta.dir, "../../../db/migrations/0003_analytics_timeseries.sql"),
+      resolve(
+        import.meta.dir,
+        "../../../../node_modules/@openrin/db/migrations/0002_entry_translation_order.sql",
+      ),
       "utf8",
     ),
   );
   sqlite.exec(
     readFileSync(
-      resolve(import.meta.dir, "../../../db/migrations/0004_default_show_untranslated.sql"),
+      resolve(
+        import.meta.dir,
+        "../../../../node_modules/@openrin/db/migrations/0003_analytics_timeseries.sql",
+      ),
       "utf8",
     ),
   );
   sqlite.exec(
     readFileSync(
-      resolve(import.meta.dir, "../../../db/migrations/0005_media_variants.sql"),
+      resolve(
+        import.meta.dir,
+        "../../../../node_modules/@openrin/db/migrations/0004_default_show_untranslated.sql",
+      ),
+      "utf8",
+    ),
+  );
+  sqlite.exec(
+    readFileSync(
+      resolve(
+        import.meta.dir,
+        "../../../../node_modules/@openrin/db/migrations/0005_media_variants.sql",
+      ),
       "utf8",
     ),
   );

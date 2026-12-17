@@ -121,7 +121,12 @@ describe("Profile 2 (status): Edge Status & Alert Desk E2E", () => {
     const sqlite = new Database(":memory:");
     sqlite.exec("PRAGMA foreign_keys = ON;");
     for (const file of ["0000_init.sql", "0006_plugin_storage.sql"]) {
-      sqlite.exec(readFileSync(resolve(import.meta.dir, `../../../db/migrations/${file}`), "utf8"));
+      sqlite.exec(
+        readFileSync(
+          resolve(import.meta.dir, `../../../../node_modules/@openrin/db/migrations/${file}`),
+          "utf8",
+        ),
+      );
     }
 
     const now = new Date().toISOString();

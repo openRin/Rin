@@ -26,17 +26,14 @@
     "test": "bun test packages/ plugins/ apps/web/src apps/admin/src scripts/",
     "db:migrate:local": "bun x wrangler d1 migrations apply DB --local --config wrangler.jsonc",
     "deploy": "bun scripts/deploy-cf.ts",
-    "mirror:sync-assets": "bun scripts/sync-r2-mirror.ts",
-    "sdk:build": "bun scripts/sdk.ts build",
-    "sdk:pack": "bun scripts/sdk.ts pack",
-    "sdk:verify": "bun scripts/sdk.ts verify",
-    "sdk:publish": "bun scripts/sdk.ts publish"
+    "mirror:sync-assets": "bun scripts/sync-r2-mirror.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
     "@types/bun": "latest",
     "turbo": "^2.11.14",
     "typescript": "7.1.1-rc",
-    "wrangler": "^4.173.1"
+    "wrangler": "^4.173.1",
+    "@openrin/db": "1.0.1-alpha9"
   }
 }

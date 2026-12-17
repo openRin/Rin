@@ -16,10 +16,10 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@openrin/contracts": "workspace:*",
-    "@openrin/i18n": "workspace:*",
-    "@openrin/theme-sdk": "workspace:*",
-    "@openrin/ui": "workspace:*",
+    "@openrin/contracts": "1.0.1-alpha9",
+    "@openrin/i18n": "1.0.1-alpha9",
+    "@openrin/theme-sdk": "1.0.1-alpha9",
+    "@openrin/ui": "1.0.1-alpha9",
     "lucide": "^1.0.0"
   },
   "devDependencies": {

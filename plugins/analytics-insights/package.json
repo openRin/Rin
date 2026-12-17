@@ -9,12 +9,12 @@
   },
   "dependencies": {
     "@openrin/admin-sdk": "workspace:*",
-    "@openrin/contracts": "workspace:*",
+    "@openrin/contracts": "1.0.1-alpha9",
     "@openrin/core": "workspace:*",
-    "@openrin/plugin-kernel": "workspace:*",
+    "@openrin/plugin-kernel": "1.0.1-alpha9",
     "@openrin/server": "workspace:*",
-    "@openrin/theme-sdk": "workspace:*",
-    "@openrin/ui": "workspace:*",
+    "@openrin/theme-sdk": "1.0.1-alpha9",
+    "@openrin/ui": "1.0.1-alpha9",
     "echarts": "^6.1.0",
     "lucide-vue-next": "^1.0.0",
     "vue": "^3.5.30"

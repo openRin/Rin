@@ -26,9 +26,9 @@ afterEach(() => {
 function setupNotificationsDb() {
   const sqlite = new Database(":memory:");
   for (const file of [
-    "../../../../packages/db/migrations/0000_init.sql",
-    "../../../../packages/db/migrations/0002_entry_translation_order.sql",
-    "../../../../packages/db/migrations/0006_plugin_storage.sql",
+    "../../../../node_modules/@openrin/db/migrations/0000_init.sql",
+    "../../../../node_modules/@openrin/db/migrations/0002_entry_translation_order.sql",
+    "../../../../node_modules/@openrin/db/migrations/0006_plugin_storage.sql",
   ]) {
     sqlite.exec(readFileSync(resolve(import.meta.dir, file), "utf8"));
   }

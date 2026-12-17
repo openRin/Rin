@@ -9,17 +9,26 @@ import { createSqliteD1Mock } from "./d1-mock.ts";
 function setupTestDb() {
   const sqlite = new Database(":memory:");
   sqlite.exec(
-    readFileSync(resolve(import.meta.dir, "../../../db/migrations/0000_init.sql"), "utf8"),
-  );
-  sqlite.exec(
     readFileSync(
-      resolve(import.meta.dir, "../../../db/migrations/0002_entry_translation_order.sql"),
+      resolve(import.meta.dir, "../../../../node_modules/@openrin/db/migrations/0000_init.sql"),
       "utf8",
     ),
   );
   sqlite.exec(
     readFileSync(
-      resolve(import.meta.dir, "../../../db/migrations/0003_analytics_timeseries.sql"),
+      resolve(
+        import.meta.dir,
+        "../../../../node_modules/@openrin/db/migrations/0002_entry_translation_order.sql",
+      ),
+      "utf8",
+    ),
+  );
+  sqlite.exec(
+    readFileSync(
+      resolve(
+        import.meta.dir,
+        "../../../../node_modules/@openrin/db/migrations/0003_analytics_timeseries.sql",
+      ),
       "utf8",
     ),
   );

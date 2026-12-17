@@ -23,7 +23,12 @@ describe("v3 Edge Core Integration (demoted auth/entries/media + /v1/admin/resou
       "0006_plugin_storage.sql",
       "0007_edge_static_engine.sql",
     ]) {
-      sqlite.exec(readFileSync(resolve(import.meta.dir, `../../../db/migrations/${file}`), "utf8"));
+      sqlite.exec(
+        readFileSync(
+          resolve(import.meta.dir, `../../../../node_modules/@openrin/db/migrations/${file}`),
+          "utf8",
+        ),
+      );
     }
 
     const now = new Date().toISOString();

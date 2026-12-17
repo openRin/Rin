@@ -14,11 +14,17 @@ async function setupBatchCommentTestEnv() {
 
   const sqlite = new Database(":memory:");
   sqlite.exec(
-    readFileSync(resolve(import.meta.dir, "../../../db/migrations/0000_init.sql"), "utf8"),
+    readFileSync(
+      resolve(import.meta.dir, "../../../../node_modules/@openrin/db/migrations/0000_init.sql"),
+      "utf8",
+    ),
   );
   sqlite.exec(
     readFileSync(
-      resolve(import.meta.dir, "../../../db/migrations/0002_entry_translation_order.sql"),
+      resolve(
+        import.meta.dir,
+        "../../../../node_modules/@openrin/db/migrations/0002_entry_translation_order.sql",
+      ),
       "utf8",
     ),
   );

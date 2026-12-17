@@ -51,7 +51,12 @@ function setupExportDb() {
     "0004_default_show_untranslated.sql",
     "0005_media_variants.sql",
   ]) {
-    sqlite.exec(readFileSync(resolve(import.meta.dir, `../../../db/migrations/${file}`), "utf8"));
+    sqlite.exec(
+      readFileSync(
+        resolve(import.meta.dir, `../../../../node_modules/@openrin/db/migrations/${file}`),
+        "utf8",
+      ),
+    );
   }
   const now = new Date().toISOString();
   sqlite

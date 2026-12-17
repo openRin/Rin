@@ -62,7 +62,12 @@ async function bootstrapTestApp() {
     "0003_analytics_timeseries.sql",
   ];
   for (const file of migrations) {
-    sqlite.exec(readFileSync(resolve(import.meta.dir, `../../../db/migrations/${file}`), "utf8"));
+    sqlite.exec(
+      readFileSync(
+        resolve(import.meta.dir, `../../../../node_modules/@openrin/db/migrations/${file}`),
+        "utf8",
+      ),
+    );
   }
 
   const env: RinEnv = { DB: createSqliteD1Mock(sqlite) };

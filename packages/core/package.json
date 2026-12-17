@@ -16,7 +16,7 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@openrin/contracts": "workspace:*"
+    "@openrin/contracts": "1.0.1-alpha9"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "latest",

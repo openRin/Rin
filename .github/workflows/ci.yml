@@ -27,10 +27,6 @@ jobs:
 
       - run: bun run build
 
-      - run: bun run sdk:build
-
-      - run: bun run sdk:verify
-
       - name: Verify zero .mjs source files
         run: |
           if find apps packages scripts -name "*.mjs" -not -path "*/dist/*" -not -path "*/node_modules/*" | grep -q .; then

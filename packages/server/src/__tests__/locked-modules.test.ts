@@ -26,7 +26,12 @@ function setupLockedModuleServer(
     "0005_media_variants.sql",
     "0006_plugin_storage.sql",
   ]) {
-    sqlite.exec(readFileSync(resolve(import.meta.dir, `../../../db/migrations/${file}`), "utf8"));
+    sqlite.exec(
+      readFileSync(
+        resolve(import.meta.dir, `../../../../node_modules/@openrin/db/migrations/${file}`),
+        "utf8",
+      ),
+    );
   }
 
   const env: RinEnv = {
@@ -195,7 +200,12 @@ describe("@openrin/server forced & locked modules", () => {
       "0005_media_variants.sql",
       "0006_plugin_storage.sql",
     ]) {
-      sqlite.exec(readFileSync(resolve(import.meta.dir, `../../../db/migrations/${file}`), "utf8"));
+      sqlite.exec(
+        readFileSync(
+          resolve(import.meta.dir, `../../../../node_modules/@openrin/db/migrations/${file}`),
+          "utf8",
+        ),
+      );
     }
     const env: RinEnv = { DB: createSqliteD1Mock(sqlite) };
     const pwHash = await hashPassword("admin123456");
@@ -284,7 +294,12 @@ describe("@openrin/server forced & locked modules", () => {
       "0005_media_variants.sql",
       "0006_plugin_storage.sql",
     ]) {
-      sqlite.exec(readFileSync(resolve(import.meta.dir, `../../../db/migrations/${file}`), "utf8"));
+      sqlite.exec(
+        readFileSync(
+          resolve(import.meta.dir, `../../../../node_modules/@openrin/db/migrations/${file}`),
+          "utf8",
+        ),
+      );
     }
     const env: RinEnv = { DB: createSqliteD1Mock(sqlite) };
 

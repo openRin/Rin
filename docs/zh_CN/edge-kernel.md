@@ -1,6 +1,6 @@
 # 边缘内核
 
-`@openrin/edge-core` 是 Rin 的底层运行时底座，只处理 Cloudflare 平台相关的基础能力，不包含任何博客业务。
+`@openrin/edge-core` 是 Rin 的底层运行时底座，只处理 Cloudflare 平台相关的基础能力，不包含任何博客业务。它与其余 8 个基础包一同由 [`openRin/sdk`](https://github.com/openRin/sdk) 发布至 npm，并在应用仓库中以精确锁定版本引入。
 
 Rin 内置的认证、文章、媒体库、渲染器以及所有功能插件都运行在这套底座上。你也可以单独引入它来搭建留言板、文档站或状态页等小型应用。
 

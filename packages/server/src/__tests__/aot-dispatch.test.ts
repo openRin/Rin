@@ -28,7 +28,12 @@ async function setupAotApp() {
     "0007_edge_static_engine.sql",
     "0008_perf_indexes.sql",
   ]) {
-    sqlite.exec(readFileSync(resolve(import.meta.dir, `../../../db/migrations/${file}`), "utf8"));
+    sqlite.exec(
+      readFileSync(
+        resolve(import.meta.dir, `../../../../node_modules/@openrin/db/migrations/${file}`),
+        "utf8",
+      ),
+    );
   }
   for (const plugin of TEST_BUILTIN_PLUGINS) {
     for (const mig of plugin.migrations ?? []) {

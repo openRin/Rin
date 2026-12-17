@@ -7,9 +7,9 @@
     "check": "tsc --noEmit"
   },
   "dependencies": {
-    "@openrin/contracts": "workspace:*",
-    "@openrin/edge-core": "workspace:*",
-    "@openrin/plugin-kernel": "workspace:*"
+    "@openrin/contracts": "1.0.1-alpha9",
+    "@openrin/edge-core": "1.0.1-alpha9",
+    "@openrin/plugin-kernel": "1.0.1-alpha9"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "latest",

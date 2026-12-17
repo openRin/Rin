@@ -15,6 +15,8 @@ Rin 运行在 Cloudflare Workers 和 D1 上。底层只负责和 Cloudflare 平�
 
 社区主题（例如 [Shiue](https://github.com/openRin/theme-shiue)）和社区插件存放在各自独立的仓库中，构建时通过 `RIN_PLUGINS` 一起打包进项目。
 
+> **独立 SDK 仓库（[`openRin/sdk`](https://github.com/openRin/sdk)）**：第 1、2 层的 9 个基础包（`@openrin/contracts`、`@openrin/db`、`@openrin/plugin-kernel`、`@openrin/edge-core`、`@openrin/i18n`、`@openrin/markdown`、`@openrin/theme-sdk`、`@openrin/ui`、`@openrin/ssg`）已拆分至独立仓库 `openRin/sdk` 统一维护与发包，应用仓库通过精确锁定的 npm 版本（当前为 `1.0.1-alpha9`）引入，从而稳定底层契约并让业务迭代集中在插件层。
+
 ```mermaid
 flowchart TB
     L1["Layer 1: 基础原语 (@openrin/contracts, i18n, markdown, db, ui, plugin-kernel)"]

@@ -6,6 +6,7 @@
       "name": "rin-next",
       "devDependencies": {
         "@biomejs/biome": "^2.6.11",
+        "@openrin/db": "1.0.1-alpha9",
         "@types/bun": "latest",
         "turbo": "^2.11.14",
         "typescript": "7.1.1-rc",
@@ -17,12 +18,12 @@
       "version": "1.0.1-alpha8",
       "dependencies": {
         "@openrin/admin-sdk": "workspace:*",
-        "@openrin/contracts": "workspace:*",
-        "@openrin/edge-core": "workspace:*",
-        "@openrin/i18n": "workspace:*",
-        "@openrin/markdown": "workspace:*",
-        "@openrin/plugin-kernel": "workspace:*",
-        "@openrin/ui": "workspace:*",
+        "@openrin/contracts": "1.0.1-alpha9",
+        "@openrin/edge-core": "1.0.1-alpha9",
+        "@openrin/i18n": "1.0.1-alpha9",
+        "@openrin/markdown": "1.0.1-alpha9",
+        "@openrin/plugin-kernel": "1.0.1-alpha9",
+        "@openrin/ui": "1.0.1-alpha9",
         "lucide-vue-next": "^1.0.0",
         "vue": "^3.5.47",
         "vue-router": "^5.7.1",
@@ -39,17 +40,17 @@
       "name": "@openrin/web",
       "version": "1.0.1-alpha8",
       "dependencies": {
-        "@openrin/contracts": "workspace:*",
+        "@openrin/contracts": "1.0.1-alpha9",
         "@openrin/core": "workspace:*",
-        "@openrin/db": "workspace:*",
-        "@openrin/edge-core": "workspace:*",
-        "@openrin/i18n": "workspace:*",
-        "@openrin/markdown": "workspace:*",
-        "@openrin/plugin-kernel": "workspace:*",
+        "@openrin/db": "1.0.1-alpha9",
+        "@openrin/edge-core": "1.0.1-alpha9",
+        "@openrin/i18n": "1.0.1-alpha9",
+        "@openrin/markdown": "1.0.1-alpha9",
+        "@openrin/plugin-kernel": "1.0.1-alpha9",
         "@openrin/server": "workspace:*",
         "@openrin/theme-classic": "workspace:*",
-        "@openrin/theme-sdk": "workspace:*",
-        "@openrin/ui": "workspace:*",
+        "@openrin/theme-sdk": "1.0.1-alpha9",
+        "@openrin/ui": "1.0.1-alpha9",
         "katex": "^0.19.1",
         "lucide": "^1.0.0",
         "mermaid": "^12.4.1",
@@ -68,12 +69,12 @@
       "name": "@openrin/admin-sdk",
       "version": "1.0.1-alpha8",
       "dependencies": {
-        "@openrin/contracts": "workspace:*",
-        "@openrin/edge-core": "workspace:*",
-        "@openrin/i18n": "workspace:*",
-        "@openrin/markdown": "workspace:*",
-        "@openrin/plugin-kernel": "workspace:*",
-        "@openrin/ui": "workspace:*",
+        "@openrin/contracts": "1.0.1-alpha9",
+        "@openrin/edge-core": "1.0.1-alpha9",
+        "@openrin/i18n": "1.0.1-alpha9",
+        "@openrin/markdown": "1.0.1-alpha9",
+        "@openrin/plugin-kernel": "1.0.1-alpha9",
+        "@openrin/ui": "1.0.1-alpha9",
         "lucide-vue-next": "^1.0.0",
       },
       "devDependencies": {
@@ -90,77 +91,14 @@
         "vue-router": "^5.0.0",
       },
     },
-    "packages/contracts": {
-      "name": "@openrin/contracts",
-      "version": "1.0.1-alpha8",
-      "devDependencies": {
-        "@types/bun": "latest",
-        "typescript": "7.1.1-rc",
-      },
-    },
     "packages/core": {
       "name": "@openrin/core",
       "version": "1.0.1-alpha8",
       "dependencies": {
-        "@openrin/contracts": "workspace:*",
+        "@openrin/contracts": "1.0.1-alpha9",
       },
       "devDependencies": {
         "@cloudflare/workers-types": "latest",
-        "@types/bun": "latest",
-        "typescript": "7.1.1-rc",
-      },
-    },
-    "packages/db": {
-      "name": "@openrin/db",
-      "version": "1.0.1-alpha8",
-      "devDependencies": {
-        "@cloudflare/workers-types": "latest",
-        "@types/bun": "latest",
-        "typescript": "7.1.1-rc",
-      },
-    },
-    "packages/edge-core": {
-      "name": "@openrin/edge-core",
-      "version": "1.0.1-alpha8",
-      "dependencies": {
-        "@openrin/contracts": "workspace:*",
-        "@openrin/plugin-kernel": "workspace:*",
-      },
-      "devDependencies": {
-        "@types/bun": "latest",
-        "typescript": "7.1.1-rc",
-      },
-    },
-    "packages/i18n": {
-      "name": "@openrin/i18n",
-      "version": "1.0.1-alpha8",
-      "dependencies": {
-        "@openrin/contracts": "workspace:*",
-      },
-      "devDependencies": {
-        "@types/bun": "latest",
-        "typescript": "7.1.1-rc",
-      },
-    },
-    "packages/markdown": {
-      "name": "@openrin/markdown",
-      "version": "1.0.1-alpha8",
-      "dependencies": {
-        "@openrin/contracts": "workspace:*",
-        "marked": "^18.4.2",
-      },
-      "devDependencies": {
-        "@types/bun": "latest",
-        "typescript": "7.1.1-rc",
-      },
-    },
-    "packages/plugin-kernel": {
-      "name": "@openrin/plugin-kernel",
-      "version": "1.0.1-alpha8",
-      "dependencies": {
-        "@openrin/contracts": "workspace:*",
-      },
-      "devDependencies": {
         "@types/bun": "latest",
         "typescript": "7.1.1-rc",
       },
@@ -169,14 +107,14 @@
       "name": "@openrin/server",
       "version": "1.0.1-alpha8",
       "dependencies": {
-        "@openrin/contracts": "workspace:*",
+        "@openrin/contracts": "1.0.1-alpha9",
         "@openrin/core": "workspace:*",
-        "@openrin/db": "workspace:*",
-        "@openrin/edge-core": "workspace:*",
-        "@openrin/i18n": "workspace:*",
-        "@openrin/markdown": "workspace:*",
-        "@openrin/plugin-kernel": "workspace:*",
-        "@openrin/theme-sdk": "workspace:*",
+        "@openrin/db": "1.0.1-alpha9",
+        "@openrin/edge-core": "1.0.1-alpha9",
+        "@openrin/i18n": "1.0.1-alpha9",
+        "@openrin/markdown": "1.0.1-alpha9",
+        "@openrin/plugin-kernel": "1.0.1-alpha9",
+        "@openrin/theme-sdk": "1.0.1-alpha9",
       },
       "devDependencies": {
         "@cloudflare/workers-types": "latest",
@@ -184,84 +122,33 @@
         "typescript": "7.1.1-rc",
       },
     },
-    "packages/ssg": {
-      "name": "@openrin/ssg",
-      "version": "1.0.1-alpha8",
-      "dependencies": {
-        "@openrin/contracts": "workspace:*",
-        "@openrin/i18n": "workspace:*",
-        "@openrin/markdown": "workspace:*",
-        "@openrin/theme-sdk": "workspace:*",
-        "@openrin/ui": "workspace:*",
-        "less": "^4.2.2",
-        "lucide": "^1.0.0",
-      },
-      "devDependencies": {
-        "@types/bun": "latest",
-        "@types/node": "^22",
-        "typescript": "7.1.1-rc",
-      },
-    },
     "packages/theme-classic": {
       "name": "@openrin/theme-classic",
       "version": "1.0.1-alpha8",
       "dependencies": {
-        "@openrin/contracts": "workspace:*",
-        "@openrin/i18n": "workspace:*",
-        "@openrin/theme-sdk": "workspace:*",
-        "@openrin/ui": "workspace:*",
+        "@openrin/contracts": "1.0.1-alpha9",
+        "@openrin/i18n": "1.0.1-alpha9",
+        "@openrin/theme-sdk": "1.0.1-alpha9",
+        "@openrin/ui": "1.0.1-alpha9",
         "lucide": "^1.0.0",
       },
       "devDependencies": {
         "@types/bun": "latest",
         "typescript": "7.1.1-rc",
       },
-    },
-    "packages/theme-sdk": {
-      "name": "@openrin/theme-sdk",
-      "version": "1.0.1-alpha8",
-      "dependencies": {
-        "@openrin/contracts": "workspace:*",
-        "@openrin/i18n": "workspace:*",
-        "lucide": "^1.0.0",
-      },
-      "devDependencies": {
-        "@types/bun": "latest",
-        "typescript": "7.1.1-rc",
-      },
-    },
-    "packages/ui": {
-      "name": "@openrin/ui",
-      "version": "1.0.1-alpha8",
-      "dependencies": {
-        "lucide-vue-next": "^1.0.0",
-      },
-      "devDependencies": {
-        "@vitejs/plugin-vue": "^6.1.1",
-        "@vue/content-mapper": "4.0.0-alpha.12",
-        "typescript": "7.1.1-rc",
-        "vite": "^8.4.4",
-        "vue": "^3.5.47",
-      },
-      "peerDependencies": {
-        "vue": "^3.5.0",
-      },
-      "optionalPeers": [
-        "vue",
-      ],
     },
     "plugins/admin-console": {
       "name": "@openrin/plugin-admin-console",
       "version": "1.0.0",
       "dependencies": {
         "@openrin/admin-sdk": "workspace:*",
-        "@openrin/contracts": "workspace:*",
+        "@openrin/contracts": "1.0.1-alpha9",
         "@openrin/core": "workspace:*",
-        "@openrin/i18n": "workspace:*",
-        "@openrin/markdown": "workspace:*",
-        "@openrin/plugin-kernel": "workspace:*",
+        "@openrin/i18n": "1.0.1-alpha9",
+        "@openrin/markdown": "1.0.1-alpha9",
+        "@openrin/plugin-kernel": "1.0.1-alpha9",
         "@openrin/server": "workspace:*",
-        "@openrin/ui": "workspace:*",
+        "@openrin/ui": "1.0.1-alpha9",
         "lucide-vue-next": "^1.0.0",
       },
       "devDependencies": {
@@ -279,11 +166,11 @@
       "version": "1.0.0",
       "dependencies": {
         "@openrin/admin-sdk": "workspace:*",
-        "@openrin/contracts": "workspace:*",
-        "@openrin/plugin-kernel": "workspace:*",
+        "@openrin/contracts": "1.0.1-alpha9",
+        "@openrin/plugin-kernel": "1.0.1-alpha9",
         "@openrin/server": "workspace:*",
-        "@openrin/theme-sdk": "workspace:*",
-        "@openrin/ui": "workspace:*",
+        "@openrin/theme-sdk": "1.0.1-alpha9",
+        "@openrin/ui": "1.0.1-alpha9",
         "lucide-vue-next": "^1.0.0",
       },
       "devDependencies": {
@@ -299,9 +186,9 @@
       "name": "@openrin/plugin-alert-webhooks",
       "version": "1.0.0",
       "dependencies": {
-        "@openrin/contracts": "workspace:*",
-        "@openrin/edge-core": "workspace:*",
-        "@openrin/plugin-kernel": "workspace:*",
+        "@openrin/contracts": "1.0.1-alpha9",
+        "@openrin/edge-core": "1.0.1-alpha9",
+        "@openrin/plugin-kernel": "1.0.1-alpha9",
       },
       "devDependencies": {
         "@cloudflare/workers-types": "latest",
@@ -314,12 +201,12 @@
       "version": "1.0.0",
       "dependencies": {
         "@openrin/admin-sdk": "workspace:*",
-        "@openrin/contracts": "workspace:*",
+        "@openrin/contracts": "1.0.1-alpha9",
         "@openrin/core": "workspace:*",
-        "@openrin/plugin-kernel": "workspace:*",
+        "@openrin/plugin-kernel": "1.0.1-alpha9",
         "@openrin/server": "workspace:*",
-        "@openrin/theme-sdk": "workspace:*",
-        "@openrin/ui": "workspace:*",
+        "@openrin/theme-sdk": "1.0.1-alpha9",
+        "@openrin/ui": "1.0.1-alpha9",
         "lucide-vue-next": "^1.0.0",
       },
       "devDependencies": {
@@ -337,12 +224,12 @@
       "version": "1.0.0",
       "dependencies": {
         "@openrin/admin-sdk": "workspace:*",
-        "@openrin/contracts": "workspace:*",
+        "@openrin/contracts": "1.0.1-alpha9",
         "@openrin/core": "workspace:*",
-        "@openrin/plugin-kernel": "workspace:*",
+        "@openrin/plugin-kernel": "1.0.1-alpha9",
         "@openrin/server": "workspace:*",
-        "@openrin/theme-sdk": "workspace:*",
-        "@openrin/ui": "workspace:*",
+        "@openrin/theme-sdk": "1.0.1-alpha9",
+        "@openrin/ui": "1.0.1-alpha9",
         "echarts": "^6.1.0",
         "lucide-vue-next": "^1.0.0",
         "vue": "^3.5.30",
@@ -359,12 +246,12 @@
       "version": "1.0.0",
       "dependencies": {
         "@openrin/admin-sdk": "workspace:*",
-        "@openrin/contracts": "workspace:*",
+        "@openrin/contracts": "1.0.1-alpha9",
         "@openrin/core": "workspace:*",
-        "@openrin/db": "workspace:*",
-        "@openrin/plugin-kernel": "workspace:*",
+        "@openrin/db": "1.0.1-alpha9",
+        "@openrin/plugin-kernel": "1.0.1-alpha9",
         "@openrin/server": "workspace:*",
-        "@openrin/ui": "workspace:*",
+        "@openrin/ui": "1.0.1-alpha9",
         "lucide-vue-next": "^1.0.0",
       },
       "devDependencies": {
@@ -381,14 +268,14 @@
       "version": "1.0.0",
       "dependencies": {
         "@openrin/admin-sdk": "workspace:*",
-        "@openrin/contracts": "workspace:*",
+        "@openrin/contracts": "1.0.1-alpha9",
         "@openrin/core": "workspace:*",
-        "@openrin/db": "workspace:*",
-        "@openrin/i18n": "workspace:*",
-        "@openrin/plugin-kernel": "workspace:*",
+        "@openrin/db": "1.0.1-alpha9",
+        "@openrin/i18n": "1.0.1-alpha9",
+        "@openrin/plugin-kernel": "1.0.1-alpha9",
         "@openrin/server": "workspace:*",
-        "@openrin/theme-sdk": "workspace:*",
-        "@openrin/ui": "workspace:*",
+        "@openrin/theme-sdk": "1.0.1-alpha9",
+        "@openrin/ui": "1.0.1-alpha9",
         "lucide": "^1.0.0",
         "lucide-vue-next": "^1.0.0",
       },
@@ -407,10 +294,10 @@
       "version": "1.0.0",
       "dependencies": {
         "@openrin/admin-sdk": "workspace:*",
-        "@openrin/contracts": "workspace:*",
-        "@openrin/plugin-kernel": "workspace:*",
+        "@openrin/contracts": "1.0.1-alpha9",
+        "@openrin/plugin-kernel": "1.0.1-alpha9",
         "@openrin/server": "workspace:*",
-        "@openrin/ui": "workspace:*",
+        "@openrin/ui": "1.0.1-alpha9",
         "lucide-vue-next": "^1.0.0",
         "vue": "^3.5.30",
       },
@@ -426,15 +313,15 @@
       "version": "1.0.0",
       "dependencies": {
         "@openrin/admin-sdk": "workspace:*",
-        "@openrin/contracts": "workspace:*",
+        "@openrin/contracts": "1.0.1-alpha9",
         "@openrin/core": "workspace:*",
-        "@openrin/db": "workspace:*",
-        "@openrin/i18n": "workspace:*",
-        "@openrin/markdown": "workspace:*",
-        "@openrin/plugin-kernel": "workspace:*",
+        "@openrin/db": "1.0.1-alpha9",
+        "@openrin/i18n": "1.0.1-alpha9",
+        "@openrin/markdown": "1.0.1-alpha9",
+        "@openrin/plugin-kernel": "1.0.1-alpha9",
         "@openrin/server": "workspace:*",
-        "@openrin/theme-sdk": "workspace:*",
-        "@openrin/ui": "workspace:*",
+        "@openrin/theme-sdk": "1.0.1-alpha9",
+        "@openrin/ui": "1.0.1-alpha9",
         "lucide-vue-next": "^1.0.0",
       },
       "devDependencies": {
@@ -452,16 +339,16 @@
       "version": "1.0.0",
       "dependencies": {
         "@openrin/admin-sdk": "workspace:*",
-        "@openrin/contracts": "workspace:*",
+        "@openrin/contracts": "1.0.1-alpha9",
         "@openrin/core": "workspace:*",
-        "@openrin/db": "workspace:*",
-        "@openrin/edge-core": "workspace:*",
-        "@openrin/i18n": "workspace:*",
-        "@openrin/markdown": "workspace:*",
-        "@openrin/plugin-kernel": "workspace:*",
+        "@openrin/db": "1.0.1-alpha9",
+        "@openrin/edge-core": "1.0.1-alpha9",
+        "@openrin/i18n": "1.0.1-alpha9",
+        "@openrin/markdown": "1.0.1-alpha9",
+        "@openrin/plugin-kernel": "1.0.1-alpha9",
         "@openrin/server": "workspace:*",
-        "@openrin/theme-sdk": "workspace:*",
-        "@openrin/ui": "workspace:*",
+        "@openrin/theme-sdk": "1.0.1-alpha9",
+        "@openrin/ui": "1.0.1-alpha9",
         "lucide": "^1.0.0",
         "lucide-vue-next": "^1.0.0",
       },
@@ -480,10 +367,10 @@
       "version": "1.0.0",
       "dependencies": {
         "@openrin/admin-sdk": "workspace:*",
-        "@openrin/contracts": "workspace:*",
-        "@openrin/plugin-kernel": "workspace:*",
+        "@openrin/contracts": "1.0.1-alpha9",
+        "@openrin/plugin-kernel": "1.0.1-alpha9",
         "@openrin/server": "workspace:*",
-        "@openrin/ui": "workspace:*",
+        "@openrin/ui": "1.0.1-alpha9",
         "lucide-vue-next": "^1.0.0",
         "vue": "^3.5.30",
       },
@@ -498,10 +385,10 @@
       "name": "@openrin/plugin-incidents",
       "version": "1.0.0",
       "dependencies": {
-        "@openrin/contracts": "workspace:*",
-        "@openrin/db": "workspace:*",
-        "@openrin/edge-core": "workspace:*",
-        "@openrin/plugin-kernel": "workspace:*",
+        "@openrin/contracts": "1.0.1-alpha9",
+        "@openrin/db": "1.0.1-alpha9",
+        "@openrin/edge-core": "1.0.1-alpha9",
+        "@openrin/plugin-kernel": "1.0.1-alpha9",
         "@openrin/server": "workspace:*",
       },
       "devDependencies": {
@@ -514,7 +401,7 @@
       "name": "@openrin/plugin-mcp",
       "version": "1.0.0",
       "dependencies": {
-        "@openrin/plugin-kernel": "workspace:*",
+        "@openrin/plugin-kernel": "1.0.1-alpha9",
         "@openrin/server": "workspace:*",
       },
       "devDependencies": {
@@ -528,12 +415,12 @@
       "version": "1.0.0",
       "dependencies": {
         "@openrin/admin-sdk": "workspace:*",
-        "@openrin/contracts": "workspace:*",
+        "@openrin/contracts": "1.0.1-alpha9",
         "@openrin/core": "workspace:*",
-        "@openrin/db": "workspace:*",
-        "@openrin/plugin-kernel": "workspace:*",
+        "@openrin/db": "1.0.1-alpha9",
+        "@openrin/plugin-kernel": "1.0.1-alpha9",
         "@openrin/server": "workspace:*",
-        "@openrin/ui": "workspace:*",
+        "@openrin/ui": "1.0.1-alpha9",
         "lucide-vue-next": "^1.0.0",
       },
       "devDependencies": {
@@ -551,10 +438,10 @@
       "version": "1.0.0",
       "dependencies": {
         "@openrin/admin-sdk": "workspace:*",
-        "@openrin/contracts": "workspace:*",
-        "@openrin/i18n": "workspace:*",
-        "@openrin/plugin-kernel": "workspace:*",
-        "@openrin/ui": "workspace:*",
+        "@openrin/contracts": "1.0.1-alpha9",
+        "@openrin/i18n": "1.0.1-alpha9",
+        "@openrin/plugin-kernel": "1.0.1-alpha9",
+        "@openrin/ui": "1.0.1-alpha9",
         "lucide-vue-next": "^1.0.0",
       },
       "devDependencies": {
@@ -570,15 +457,15 @@
       "version": "1.0.0",
       "dependencies": {
         "@openrin/admin-sdk": "workspace:*",
-        "@openrin/contracts": "workspace:*",
+        "@openrin/contracts": "1.0.1-alpha9",
         "@openrin/core": "workspace:*",
-        "@openrin/db": "workspace:*",
-        "@openrin/i18n": "workspace:*",
-        "@openrin/markdown": "workspace:*",
-        "@openrin/plugin-kernel": "workspace:*",
+        "@openrin/db": "1.0.1-alpha9",
+        "@openrin/i18n": "1.0.1-alpha9",
+        "@openrin/markdown": "1.0.1-alpha9",
+        "@openrin/plugin-kernel": "1.0.1-alpha9",
         "@openrin/server": "workspace:*",
-        "@openrin/theme-sdk": "workspace:*",
-        "@openrin/ui": "workspace:*",
+        "@openrin/theme-sdk": "1.0.1-alpha9",
+        "@openrin/ui": "1.0.1-alpha9",
         "lucide-vue-next": "^1.0.0",
       },
       "devDependencies": {
@@ -595,12 +482,12 @@
       "version": "1.0.0",
       "dependencies": {
         "@openrin/admin-sdk": "workspace:*",
-        "@openrin/contracts": "workspace:*",
-        "@openrin/db": "workspace:*",
-        "@openrin/edge-core": "workspace:*",
-        "@openrin/plugin-kernel": "workspace:*",
+        "@openrin/contracts": "1.0.1-alpha9",
+        "@openrin/db": "1.0.1-alpha9",
+        "@openrin/edge-core": "1.0.1-alpha9",
+        "@openrin/plugin-kernel": "1.0.1-alpha9",
         "@openrin/server": "workspace:*",
-        "@openrin/ui": "workspace:*",
+        "@openrin/ui": "1.0.1-alpha9",
         "lucide-vue-next": "^1.0.0",
       },
       "devDependencies": {
@@ -617,16 +504,16 @@
       "version": "1.0.0",
       "dependencies": {
         "@openrin/admin-sdk": "workspace:*",
-        "@openrin/contracts": "workspace:*",
+        "@openrin/contracts": "1.0.1-alpha9",
         "@openrin/core": "workspace:*",
-        "@openrin/db": "workspace:*",
-        "@openrin/edge-core": "workspace:*",
-        "@openrin/i18n": "workspace:*",
-        "@openrin/markdown": "workspace:*",
-        "@openrin/plugin-kernel": "workspace:*",
+        "@openrin/db": "1.0.1-alpha9",
+        "@openrin/edge-core": "1.0.1-alpha9",
+        "@openrin/i18n": "1.0.1-alpha9",
+        "@openrin/markdown": "1.0.1-alpha9",
+        "@openrin/plugin-kernel": "1.0.1-alpha9",
         "@openrin/server": "workspace:*",
-        "@openrin/theme-sdk": "workspace:*",
-        "@openrin/ui": "workspace:*",
+        "@openrin/theme-sdk": "1.0.1-alpha9",
+        "@openrin/ui": "1.0.1-alpha9",
         "lucide": "^1.0.0",
         "lucide-vue-next": "^1.0.0",
       },
@@ -644,8 +531,8 @@
       "name": "@openrin/plugin-renderer-jsx",
       "version": "1.0.0",
       "dependencies": {
-        "@openrin/plugin-kernel": "workspace:*",
-        "@openrin/theme-sdk": "workspace:*",
+        "@openrin/plugin-kernel": "1.0.1-alpha9",
+        "@openrin/theme-sdk": "1.0.1-alpha9",
       },
       "devDependencies": {
         "@cloudflare/workers-types": "latest",
@@ -657,12 +544,12 @@
       "name": "@openrin/plugin-search",
       "version": "1.0.0",
       "dependencies": {
-        "@openrin/contracts": "workspace:*",
+        "@openrin/contracts": "1.0.1-alpha9",
         "@openrin/core": "workspace:*",
-        "@openrin/i18n": "workspace:*",
-        "@openrin/plugin-kernel": "workspace:*",
+        "@openrin/i18n": "1.0.1-alpha9",
+        "@openrin/plugin-kernel": "1.0.1-alpha9",
         "@openrin/server": "workspace:*",
-        "@openrin/theme-sdk": "workspace:*",
+        "@openrin/theme-sdk": "1.0.1-alpha9",
         "lucide": "^1.0.0",
       },
       "devDependencies": {
@@ -675,10 +562,10 @@
       "name": "@openrin/plugin-status-page",
       "version": "1.0.0",
       "dependencies": {
-        "@openrin/contracts": "workspace:*",
+        "@openrin/contracts": "1.0.1-alpha9",
         "@openrin/core": "workspace:*",
-        "@openrin/plugin-kernel": "workspace:*",
-        "@openrin/theme-sdk": "workspace:*",
+        "@openrin/plugin-kernel": "1.0.1-alpha9",
+        "@openrin/theme-sdk": "1.0.1-alpha9",
         "lucide": "^1.0.0",
       },
       "devDependencies": {
@@ -691,12 +578,12 @@
       "name": "@openrin/plugin-tags",
       "version": "1.0.0",
       "dependencies": {
-        "@openrin/contracts": "workspace:*",
+        "@openrin/contracts": "1.0.1-alpha9",
         "@openrin/core": "workspace:*",
-        "@openrin/i18n": "workspace:*",
-        "@openrin/plugin-kernel": "workspace:*",
+        "@openrin/i18n": "1.0.1-alpha9",
+        "@openrin/plugin-kernel": "1.0.1-alpha9",
         "@openrin/server": "workspace:*",
-        "@openrin/theme-sdk": "workspace:*",
+        "@openrin/theme-sdk": "1.0.1-alpha9",
       },
       "devDependencies": {
         "@cloudflare/workers-types": "latest",
@@ -709,10 +596,10 @@
       "version": "1.0.0",
       "dependencies": {
         "@openrin/admin-sdk": "workspace:*",
-        "@openrin/contracts": "workspace:*",
-        "@openrin/i18n": "workspace:*",
-        "@openrin/plugin-kernel": "workspace:*",
-        "@openrin/ui": "workspace:*",
+        "@openrin/contracts": "1.0.1-alpha9",
+        "@openrin/i18n": "1.0.1-alpha9",
+        "@openrin/plugin-kernel": "1.0.1-alpha9",
+        "@openrin/ui": "1.0.1-alpha9",
         "lucide-vue-next": "^1.0.0",
       },
       "devDependencies": {
@@ -917,17 +804,17 @@
 
     "@openrin/admin-sdk": ["@openrin/admin-sdk@workspace:packages/admin-sdk"],
 
-    "@openrin/contracts": ["@openrin/contracts@workspace:packages/contracts"],
+    "@openrin/contracts": ["@openrin/contracts@1.0.1-alpha9", "", {}, "sha512-8fywMqNgRQV5lKOxaSv2NkWA/N7zLoqL7eIwlGRe8sx5pu02SlrhlYT2Z1al4rJmhqyut1hbKSbGyoh/ailJBA=="],
 
     "@openrin/core": ["@openrin/core@workspace:packages/core"],
 
-    "@openrin/db": ["@openrin/db@workspace:packages/db"],
+    "@openrin/db": ["@openrin/db@1.0.1-alpha9", "", {}, "sha512-agL87P5H3nAM6R1ZGuKDzXvZQLRB0kYzg+tHhsd0p+s/4BWjTr87yVy0KWNf6vEO00cZ4Pi21KwrHkdTYtqKZw=="],
 
-    "@openrin/edge-core": ["@openrin/edge-core@workspace:packages/edge-core"],
+    "@openrin/edge-core": ["@openrin/edge-core@1.0.1-alpha9", "", { "dependencies": { "@openrin/contracts": "1.0.1-alpha9", "@openrin/plugin-kernel": "1.0.1-alpha9" } }, "sha512-FqnSNHmxOvmVafScXVYv6Vd26Kv43kn4P7SsJYq8JaiEH3A3oeFSPjohBLHlY0yVQaAfejiGUYhxIqbGkYi35A=="],
 
-    "@openrin/i18n": ["@openrin/i18n@workspace:packages/i18n"],
+    "@openrin/i18n": ["@openrin/i18n@1.0.1-alpha9", "", { "dependencies": { "@openrin/contracts": "1.0.1-alpha9" } }, "sha512-87sNj7H6iScw1f/SP1Q0+IhmGkJ3+s8atFRxbv76M2sNnrhQLsxuq/GibjM0v3mO9Lko0VfcN5TYG1boA1K+bQ=="],
 
-    "@openrin/markdown": ["@openrin/markdown@workspace:packages/markdown"],
+    "@openrin/markdown": ["@openrin/markdown@1.0.1-alpha9", "", { "dependencies": { "@openrin/contracts": "1.0.1-alpha9", "marked": "^18.4.2" } }, "sha512-3nXZrGbHelcm5hsT2hQsJovOkTJcEZMoBGf1WjKb9QY03Eo2Te4u5vPdw9StyX1rTOoimmRxRd8LLKrLyEYajA=="],
 
     "@openrin/plugin-admin-console": ["@openrin/plugin-admin-console@workspace:plugins/admin-console"],
 
@@ -953,7 +840,7 @@
 
     "@openrin/plugin-incidents": ["@openrin/plugin-incidents@workspace:plugins/incidents"],
 
-    "@openrin/plugin-kernel": ["@openrin/plugin-kernel@workspace:packages/plugin-kernel"],
+    "@openrin/plugin-kernel": ["@openrin/plugin-kernel@1.0.1-alpha9", "", { "dependencies": { "@openrin/contracts": "1.0.1-alpha9" } }, "sha512-kHdGcdpegxoJVTwvMH3fGJENnjoQEW7fXZZuq5N6R0m0Yj5+wwDUcoBH1kwkqo6EwP6B6csKcuSzo/COkAd7ug=="],
 
     "@openrin/plugin-mcp": ["@openrin/plugin-mcp@workspace:plugins/mcp"],
 
@@ -979,13 +866,11 @@
 
     "@openrin/server": ["@openrin/server@workspace:packages/server"],
 
-    "@openrin/ssg": ["@openrin/ssg@workspace:packages/ssg"],
-
     "@openrin/theme-classic": ["@openrin/theme-classic@workspace:packages/theme-classic"],
 
-    "@openrin/theme-sdk": ["@openrin/theme-sdk@workspace:packages/theme-sdk"],
+    "@openrin/theme-sdk": ["@openrin/theme-sdk@1.0.1-alpha9", "", { "dependencies": { "@openrin/contracts": "1.0.1-alpha9", "@openrin/i18n": "1.0.1-alpha9", "lucide": "^1.0.0" } }, "sha512-gRYghw2mvUaypegCWjomG1J+NfxtLXE9nlwqyVA0jUDLzD+taVvydlQE5DAdFsFmZeCiG+Bj7pQv6Ub25LVlyQ=="],
 
-    "@openrin/ui": ["@openrin/ui@workspace:packages/ui"],
+    "@openrin/ui": ["@openrin/ui@1.0.1-alpha9", "", { "dependencies": { "@openrin/contracts": "1.0.1-alpha9", "lucide-vue-next": "^1.0.0" }, "peerDependencies": { "vue": "^3.5.0" }, "optionalPeers": ["vue"] }, "sha512-To+6b1iJbVw4PUSuIK/8Nl1FJJC8i14Dvnnqd+pmKKZSHRGcZXBTGBj9lWUStP+YZWZY4Fog8mJyBaDCsezD8g=="],
 
     "@openrin/web": ["@openrin/web@workspace:apps/web"],
 
@@ -1137,7 +1022,7 @@
 
     "@types/mdast": ["@types/mdast@4.0.4", "", { "dependencies": { "@types/unist": "*" } }, "sha512-kGaNbPh1k7AFzgpud/gMdvIm5xuECykRR+JnWKQno9TAXVa6WIVCGTPvYGekIDL4uwCZQSYbUxNBSb1aUo79oA=="],
 
-    "@types/node": ["@types/node@22.20.8", "", { "dependencies": { "undici-types": "~6.21.0" } }, "sha512-HIbu2jGjtyPQptTmB/D/rtGXwdz5ZRxQ9AkMJCT/t7jNNg/+91X+pOBGV9/PC1Qt78QXrnptUfkssoDQyWgsAA=="],
+    "@types/node": ["@types/node@26.6.12", "", { "dependencies": { "undici-types": "~8.9.0" } }, "sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg=="],
 
     "@types/node-fetch": ["@types/node-fetch@2.6.13", "", { "dependencies": { "@types/node": "*", "form-data": "^4.0.4" } }, "sha512-QGpRVpzSaUs30JBSGPjOg4Uveu384erbHBoT1zeONvyCfwQxIkUshLAOqN/k9EjGviPRmWTTe6aH2qySWKTVSw=="],
 
@@ -1637,7 +1522,7 @@
 
     "undici": ["undici@8.13.1", "", {}, "sha512-Kt7EaPjh0s93lJH/PmW3d5rhkcpUa6fS3jqZ7+YGxNd9L7Xy/i827xe4C2uhhq+pJebM4tQOl5AgHmW11G5Skg=="],
 
-    "undici-types": ["undici-types@6.21.0", "", {}, "sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ=="],
+    "undici-types": ["undici-types@8.14.1", "", {}, "sha512-yzyRonQ9qjBl2nyeY0t5/7K6j54Liqfi7zPRCn+GH1a+sIAUG+PMatjpIeKyZKgphmKmvtl5nX7xa3J6RJMqgQ=="],
 
     "unenv": ["unenv@2.0.0-rc.24", "", { "dependencies": { "pathe": "^2.0.3" } }, "sha512-i7qRCmY42zmCwnYlh9H2SvLEypEFGye5iRmEMKjcGi7zk9UquigRjFtTLz0TYqr0ZGLZhaMHl/foy1bZR+Cwlw=="],
 
@@ -1711,9 +1596,7 @@
 
     "@openrin/plugin-status-page/@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261216.1", "", {}, "sha512-/mL94z0tfDmCqzcRegW8hJ/O8R8qMXXcTISmmmbWWVg7+t3m9O7s4h9o+NeIES5ZQH1i7C/rx6jg4Z4W5AgATw=="],
 
-    "@types/node-fetch/@types/node": ["@types/node@26.6.12", "", { "dependencies": { "undici-types": "~8.9.0" } }, "sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg=="],
-
-    "@types/ws/@types/node": ["@types/node@26.6.12", "", { "dependencies": { "undici-types": "~8.9.0" } }, "sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg=="],
+    "@types/node/undici-types": ["undici-types@8.9.0", "", {}, "sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg=="],
 
     "@vue-macros/common/local-pkg": ["local-pkg@1.2.1", "", { "dependencies": { "mlly": "^1.7.4", "pkg-types": "^2.3.0", "quansync": "^0.2.11" } }, "sha512-++gUqRDEvcnN6Zhqrr+y/CkVEHhlrR96vZn3nZZPYzMcBUyBtTKzB9NadClFIsIVSsu+3i9tfk/erqy9kAmt7Q=="],
 
@@ -1722,10 +1605,6 @@
     "ast-walker-scope/@babel/parser": ["@babel/parser@8.1.7", "", { "dependencies": { "@babel/types": "^8.1.6" }, "bin": { "parser": "bin/babel-parser.js" } }, "sha512-IeoTsDpexObyay4A7bgKja/7NjfJ1rJiDylxwudtKuNwDB9LTjZfe+KCzqIGVL4hIr6QGAdpPWtiJwZdaivP/Q=="],
 
     "ast-walker-scope/ast-kit": ["ast-kit@3.0.1", "", { "dependencies": { "@babel/parser": "^8.1.0", "estree-walker": "^3.0.3", "pathe": "^2.0.3" } }, "sha512-fCGiQvmHghhf858e/SVGh2aUo/FsbtB5qB8bifo6ygHK5OMcGna56FUvS0IrYvo+unYwIi1nCklEh/KUaOKVmg=="],
-
-    "bun-types/@types/node": ["@types/node@26.6.12", "", { "dependencies": { "undici-types": "~8.9.0" } }, "sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg=="],
-
-    "bun-types/undici-types": ["undici-types@8.14.1", "", {}, "sha512-yzyRonQ9qjBl2nyeY0t5/7K6j54Liqfi7zPRCn+GH1a+sIAUG+PMatjpIeKyZKgphmKmvtl5nX7xa3J6RJMqgQ=="],
 
     "cloudflare/@types/node": ["@types/node@18.19.130", "", { "dependencies": { "undici-types": "~5.26.4" } }, "sha512-GRaXQx6jGfL8sKfaIDD6OupbIHBr9jv7Jnaml9tB7l4v068PAOXqfcujMMo5PhbIs6ggR1XODELqahT2R8v0fg=="],
 
@@ -1755,15 +1634,9 @@
 
     "@babel/parser/@babel/types/@babel/helper-validator-identifier": ["@babel/helper-validator-identifier@7.29.17", "", {}, "sha512-AG+olLB+teKhkQ2WYJeaZqJwNLjtWTz1waQIP/tEYITzVzpdHLP7IXx2c/bH2JTsNCgvWlkqdCv91xcb8lul8Q=="],
 
-    "@types/node-fetch/@types/node/undici-types": ["undici-types@8.9.0", "", {}, "sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg=="],
-
-    "@types/ws/@types/node/undici-types": ["undici-types@8.9.0", "", {}, "sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg=="],
-
     "@vue-macros/common/local-pkg/quansync": ["quansync@0.2.11", "", {}, "sha512-AifT7QEbW9Nri4tAwR5M/uzpBuqfZf+zwaEM/QkzEjj7NBuFD2rBuy0K3dE+8wltbezDV7JMA0WfnCPYRSYbXA=="],
 
     "ast-walker-scope/ast-kit/estree-walker": ["estree-walker@3.0.3", "", { "dependencies": { "@types/estree": "^1.0.0" } }, "sha512-7RUKfXgSMMkzt6ZuXmqapOurLGPPfgj6l9uRZ7lRGolvk0y2yocc35LdcxKC5PQZdn2DMqioAQ2NoWcrTKmm6g=="],
-
-    "bun-types/@types/node/undici-types": ["undici-types@8.9.0", "", {}, "sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg=="],
 
     "cloudflare/@types/node/undici-types": ["undici-types@5.26.5", "", {}, "sha512-JlCMO+ehdEIKqlFxk6IfVoAUVmgz7cU7zD/h9XZ0qzeosSHmUJVOzSQvvYSYWXkFXC+IfLKSIffhv0sVZup6pA=="],
 

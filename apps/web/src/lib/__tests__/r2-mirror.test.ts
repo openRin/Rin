@@ -79,7 +79,10 @@ function setupMirrorDb() {
     "0005_media_variants.sql",
   ]) {
     sqlite.exec(
-      readFileSync(resolve(import.meta.dir, "../../../../../packages/db/migrations", file), "utf8"),
+      readFileSync(
+        resolve(import.meta.dir, "../../../../../node_modules/@openrin/db/migrations", file),
+        "utf8",
+      ),
     );
   }
   const now = new Date().toISOString();

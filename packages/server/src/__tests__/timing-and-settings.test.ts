@@ -15,11 +15,17 @@ async function setupServerTestEnv() {
 
   const sqlite = new Database(":memory:");
   sqlite.exec(
-    readFileSync(resolve(import.meta.dir, "../../../db/migrations/0000_init.sql"), "utf8"),
+    readFileSync(
+      resolve(import.meta.dir, "../../../../node_modules/@openrin/db/migrations/0000_init.sql"),
+      "utf8",
+    ),
   );
   sqlite.exec(
     readFileSync(
-      resolve(import.meta.dir, "../../../db/migrations/0002_entry_translation_order.sql"),
+      resolve(
+        import.meta.dir,
+        "../../../../node_modules/@openrin/db/migrations/0002_entry_translation_order.sql",
+      ),
       "utf8",
     ),
   );
@@ -396,11 +402,17 @@ describe("Server-Timing headers and admin settings D1 RTT optimization", () => {
   test("d1SessionMiddleware opens first-unconstrained on GET and propagates bookmarks on mutations", async () => {
     const sqlite = new Database(":memory:");
     sqlite.exec(
-      readFileSync(resolve(import.meta.dir, "../../../db/migrations/0000_init.sql"), "utf8"),
+      readFileSync(
+        resolve(import.meta.dir, "../../../../node_modules/@openrin/db/migrations/0000_init.sql"),
+        "utf8",
+      ),
     );
     sqlite.exec(
       readFileSync(
-        resolve(import.meta.dir, "../../../db/migrations/0002_entry_translation_order.sql"),
+        resolve(
+          import.meta.dir,
+          "../../../../node_modules/@openrin/db/migrations/0002_entry_translation_order.sql",
+        ),
         "utf8",
       ),
     );

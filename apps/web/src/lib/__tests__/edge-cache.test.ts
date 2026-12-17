@@ -312,7 +312,7 @@ describe("PoP Edge Cache (caches.default) & Epoch Sync", () => {
     ]) {
       sqlite.exec(
         readFileSync(
-          resolve(import.meta.dir, "../../../../../packages/db/migrations", file),
+          resolve(import.meta.dir, "../../../../../node_modules/@openrin/db/migrations", file),
           "utf8",
         ),
       );

@@ -59,24 +59,33 @@ async function setupEntriesEnv() {
   const sqlite = new Database(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON;");
   const initSql = readFileSync(
-    resolve(import.meta.dir, "../../../db/migrations/0000_init.sql"),
+    resolve(import.meta.dir, "../../../../node_modules/@openrin/db/migrations/0000_init.sql"),
     "utf8",
   );
   const momentsSql = readFileSync(
-    resolve(import.meta.dir, "../../../db/migrations/0001_moment_translations.sql"),
+    resolve(
+      import.meta.dir,
+      "../../../../node_modules/@openrin/db/migrations/0001_moment_translations.sql",
+    ),
     "utf8",
   );
   sqlite.exec(initSql);
   sqlite.exec(momentsSql);
   sqlite.exec(
     readFileSync(
-      resolve(import.meta.dir, "../../../db/migrations/0002_entry_translation_order.sql"),
+      resolve(
+        import.meta.dir,
+        "../../../../node_modules/@openrin/db/migrations/0002_entry_translation_order.sql",
+      ),
       "utf8",
     ),
   );
   sqlite.exec(
     readFileSync(
-      resolve(import.meta.dir, "../../../db/migrations/0005_media_variants.sql"),
+      resolve(
+        import.meta.dir,
+        "../../../../node_modules/@openrin/db/migrations/0005_media_variants.sql",
+      ),
       "utf8",
     ),
   );
@@ -613,10 +622,10 @@ describe("@openrin/server Entries CRUD, XSS Sanitization, FTS5 Sync, and R2 Medi
   test("POST/PUT with TASK_QUEUE enqueues per-locale compilation and handleQueue compiles & bumps cacheEpoch", async () => {
     const sqlite = new Database(":memory:");
     for (const file of [
-      "../../../db/migrations/0000_init.sql",
-      "../../../db/migrations/0001_moment_translations.sql",
-      "../../../db/migrations/0002_entry_translation_order.sql",
-      "../../../db/migrations/0005_media_variants.sql",
+      "../../../../node_modules/@openrin/db/migrations/0000_init.sql",
+      "../../../../node_modules/@openrin/db/migrations/0001_moment_translations.sql",
+      "../../../../node_modules/@openrin/db/migrations/0002_entry_translation_order.sql",
+      "../../../../node_modules/@openrin/db/migrations/0005_media_variants.sql",
     ]) {
       sqlite.exec(readFileSync(resolve(import.meta.dir, file), "utf8"));
     }
