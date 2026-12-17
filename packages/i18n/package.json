@@ -1,6 +1,6 @@
 {
   "name": "@openrin/i18n",
-  "version": "1.0.1-alpha7",
+  "version": "1.0.1-alpha8",
   "description": "Lightweight i18n dictionaries, routing helpers, and typed translator for Rin themes and modules.",
   "license": "MIT",
   "repository": {

@@ -106,6 +106,9 @@ watch(isAdminUser, (next, prev) => {
 const isWideRoute = computed(() =>
   routeNavigationState.pending ? routeNavigationState.targetWide : Boolean(route.meta.wide),
 );
+const isFlushRoute = computed(() =>
+  routeNavigationState.pending ? routeNavigationState.targetFlush : Boolean(route.meta.flush),
+);
 const pageTitle = computed(() => {
   const key = routeNavigationState.pending
     ? routeNavigationState.targetTitleKey
@@ -258,8 +261,12 @@ const navSections = computed<
         </RinRow>
       </header>
 
-      <main class="admin-main">
-        <div class="admin-main-inner" :data-wide="isWideRoute ? 'true' : undefined">
+      <main class="admin-main" :data-flush="isFlushRoute ? 'true' : undefined">
+        <div
+          class="admin-main-inner"
+          :data-wide="isWideRoute || isFlushRoute ? 'true' : undefined"
+          :data-flush="isFlushRoute ? 'true' : undefined"
+        >
           <PluginSlot name="shell:notices" />
           <AdminSkeleton
             v-if="routeNavigationState.pending"

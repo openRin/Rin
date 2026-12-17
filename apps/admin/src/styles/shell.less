@@ -133,6 +133,13 @@
   overflow-y: auto;
   overflow-x: hidden;
   padding: 1.5rem;
+
+  &[data-flush="true"] {
+    padding: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
 }
 
 .admin-main-inner {
@@ -142,6 +149,29 @@
 
   &[data-wide="true"] {
     max-width: none;
+  }
+
+  &[data-flush="true"] {
+    max-width: none;
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+
+    > .admin-system-notices:not(:empty) {
+      padding: 0.75rem 1rem 0;
+      margin-bottom: 0.5rem;
+      flex-shrink: 0;
+    }
+
+    > .rin-route-view {
+      flex: 1 1 0%;
+      min-height: 0;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
   }
 }
 
@@ -253,6 +283,10 @@
   .admin-main {
     padding: 1rem;
     padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+
+    &[data-flush="true"] {
+      padding: 0;
+    }
   }
 
   .admin-profile-trigger-icon {

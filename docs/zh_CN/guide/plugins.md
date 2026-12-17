@@ -88,7 +88,7 @@ RIN_BUILTIN_PLUGINS="admin-console,auth,entries,media,renderer-jsx,themes,module
 | :--- | :--- |
 | `openRin/theme-shiue#main` | Shiue 社区主题 |
 | `openRin/plugin-demo-mode` | 只读演示沙盒模式与示例数据播种 |
-| `openRin/plugin-mailbox` | 接入 Cloudflare Email Routing 的管理员双栏邮箱收件箱 |
+| `openRin/plugin-mailbox` | 接入 Cloudflare Email Routing 的管理员三栏邮箱收件箱 |
 
 ## 开发插件或主题
 

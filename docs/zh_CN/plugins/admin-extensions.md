@@ -75,4 +75,5 @@ export default defineAdminPlugin({
 - `ctx.on("admin:refresh-notices", ...)`：订阅全局后台系统通知刷新（可通过 `getAdminPluginHost().kernel.events.parallel("admin:refresh-notices", { isAdmin, force })` 触发）。
 
 - `admin.addMessages(locale, messages)`：同时支持扁平点号键（如 `{ "plugin.mailbox.nav": "邮箱收件箱" }`）与嵌套对象（如 `{ plugin: { mailbox: { nav: "邮箱收件箱" } } }`）。
+- `admin.addRoute(route)` 的 `meta` 支持布局控制：`wide: true` 取消内容区最大宽度限制，`flush: true` 进一步移除内边距并将内容区设为全高 Flex 容器（适合三栏收件箱等全铺工作区）。
 - `admin.addRootRoute(route)`：注册顶层全屏路由（例如登录页、初始化向导页），不嵌套在后台侧边栏壳层内部。

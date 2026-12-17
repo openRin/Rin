@@ -1,6 +1,6 @@
 {
   "name": "@openrin/admin-sdk",
-  "version": "1.0.1-alpha7",
+  "version": "1.0.1-alpha8",
   "description": "Shared Admin SDK, plugin host, HTTP/cache utilities, and UI primitives for Rin Admin plugins.",
   "license": "MIT",
   "private": true,

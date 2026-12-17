@@ -88,7 +88,7 @@ These plugins live in `plugins/*` and are **not installed by default**. Enable t
 | :--- | :--- |
 | `openRin/theme-shiue#main` | Shiue community theme |
 | `openRin/plugin-demo-mode` | Read-only demo sandbox mode and sample data seeder |
-| `openRin/plugin-mailbox` | Cloudflare Email Routing receiver and admin-only two-panel inbox |
+| `openRin/plugin-mailbox` | Cloudflare Email Routing receiver and admin-only three-panel inbox |
 
 ## Building Your Own Plugin or Theme
 

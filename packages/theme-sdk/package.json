@@ -1,6 +1,6 @@
 {
   "name": "@openrin/theme-sdk",
-  "version": "1.0.1-alpha7",
+  "version": "1.0.1-alpha8",
   "description": "Synchronous Micro-JSX SSR runtime, layout primitives, and theme contracts for Rin themes.",
   "license": "MIT",
   "repository": {

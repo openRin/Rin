@@ -118,6 +118,8 @@ describe("createDocsSite + buildStaticSite", () => {
     );
     expect(cssFile.css).toContain(".rin-code-block");
     expect(cssFile.css).toContain(".rin-mermaid");
+    expect(cssFile.css).toMatch(/filter:\s*none\s*!important/);
+    expect(cssFile.css).toMatch(/box-shadow:\s*none\s*!important/);
     expect(existsSync(join(outDir, cssFile.path))).toBe(true);
 
     const clientJsFiles = (await import("node:fs"))
@@ -130,6 +132,12 @@ describe("createDocsSite + buildStaticSite", () => {
     expect(clientJs).toContain("data-language");
     expect(clientJs).toContain('"mermaid"');
     expect(clientJs).toContain("mermaid.esm.min.mjs");
+    expect(clientJs).toContain("redux-color");
+    expect(clientJs).toContain("redux-dark-color");
+    expect(clientJs).toContain("borderColorArray");
+    expect(clientJs).toContain("bkgColorArray");
+    expect(clientJs).toContain("nodeShadow");
+    expect(clientJs).toContain('removeAttribute("filter")');
     expect(() => new Function(clientJs)).not.toThrow();
 
     const searchFiles = (await import("node:fs"))

@@ -16,6 +16,7 @@ export const routeNavigationState = reactive({
   targetPath: "",
   targetTitleKey: "",
   targetWide: false,
+  targetFlush: false,
   targetSkeleton: "list" as RouteSkeletonVariant,
 });
 
@@ -51,6 +52,7 @@ router.beforeEach(async (to) => {
   routeNavigationState.targetTitleKey =
     typeof to.meta.titleKey === "string" ? to.meta.titleKey : "";
   routeNavigationState.targetWide = Boolean(to.meta.wide);
+  routeNavigationState.targetFlush = Boolean(to.meta.flush);
   routeNavigationState.targetSkeleton =
     (to.meta.skeleton as RouteSkeletonVariant | undefined) ?? "list";
 

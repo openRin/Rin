@@ -152,10 +152,11 @@ html[data-color-mode="dark"] .rin-docs-glow {
 
   .rin-mermaid {
     margin: 1.5rem 0;
-    padding: 1rem 1.25rem;
-    border-radius: 0.75rem;
+    padding: 1.25rem 1rem;
+    border-radius: 0.875rem;
     border: 1px solid rgb(var(--rin-border-rgb) / 0.08);
-    background: rgb(var(--rin-border-rgb) / 0.02);
+    background: transparent;
+    box-shadow: none;
     display: flex;
     justify-content: center;
     overflow-x: auto;
@@ -165,10 +166,16 @@ html[data-color-mode="dark"] .rin-docs-glow {
       height: auto;
       font-family: inherit;
     }
+
+    svg,
+    svg * {
+      filter: none !important;
+      box-shadow: none !important;
+    }
   }
 }
 
 :root.dark .rin-docs-prose .rin-mermaid,
 html[data-color-mode="dark"] .rin-docs-prose .rin-mermaid {
-  background: rgb(var(--rin-border-rgb) / 0.04);
+  background: transparent;
 }

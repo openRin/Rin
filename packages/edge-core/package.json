@@ -1,6 +1,6 @@
 {
   "name": "@openrin/edge-core",
-  "version": "1.0.1-alpha7",
+  "version": "1.0.1-alpha8",
   "description": "Zero-business-logic Cloudflare Workers empty-shell micro-kernel with D1, R2, Static Engine, Dual-Mode <cf-live>, and Declarative Resources.",
   "license": "MIT",
   "repository": {

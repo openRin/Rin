@@ -70,5 +70,6 @@ export default defineAdminPlugin({
 ## Kernel Events & Extension Helpers
 
 - `admin.addMessages(locale, messages)`: Accepts both flat dot-keys (`{ "plugin.mailbox.nav": "Mailbox" }`) and nested objects (`{ plugin: { mailbox: { nav: "Mailbox" } } }`).
+- `admin.addRoute(route)` `meta` layout flags: `wide: true` removes the default max-width constraint, and `flush: true` also removes main padding and turns the container into a full-height flex viewport (ideal for three-column workspaces).
 - `admin.addRootRoute(route)`: Register a top-level route outside the admin sidebar shell (used by login and setup wizards).
 - `ctx.on("admin:refresh-notices", ...)`: Subscribe to global admin system notice refreshes (or trigger them via `getAdminPluginHost().kernel.events.parallel("admin:refresh-notices", { isAdmin, force })`).
