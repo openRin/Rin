@@ -1,0 +1,30 @@
+{
+  "manifestVersion": 2,
+  "id": "r2-mirror",
+  "kind": "plugin",
+  "name": "R2 Site Mirror",
+  "description": "R2 static site mirror sync and cache header settings",
+  "i18n": {
+    "zh-CN": {
+      "name": "R2 站点镜像",
+      "description": "R2 静态站点镜像同步与缓存策略设置"
+    },
+    "zh-TW": {
+      "name": "R2 站點鏡像",
+      "description": "R2 靜態站點鏡像同步與快取策略設定"
+    },
+    "ja": {
+      "name": "R2 サイトミラー",
+      "description": "R2 静的サイトミラー同期とキャッシュヘッダー設定"
+    }
+  },
+  "version": "1.0.0",
+  "author": "Rin",
+  "defaultEnabled": true,
+  "server": "./src/server.ts",
+  "admin": "./src/admin.ts",
+  "serverCapabilities": {
+    "routes": ["/v1/admin/mirror"],
+    "events": ["admin:settings-sections"]
+  }
+}

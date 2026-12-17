@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { coreApi, toastApiError, useAdminI18n } from "@openrin/admin-sdk";
+import { toastApiError, useAdminI18n } from "@openrin/admin-sdk";
 import type { PluginDeployStatusDTO } from "@openrin/contracts";
 import {
   RinButton,
@@ -12,6 +12,7 @@ import {
   toast,
 } from "@openrin/ui";
 import { computed, ref, watch } from "vue";
+import { pluginDeployApi } from "../deploy-api.ts";
 
 const open = defineModel<boolean>("open", { default: false });
 
@@ -66,7 +67,7 @@ async function onTargetRepoChange(repoName: string) {
 
   loadingTargetMeta.value = true;
   try {
-    const nextStatus = await coreApi.getPluginDeployStatus(true, repoName);
+    const nextStatus = await pluginDeployApi.getPluginDeployStatus(true, repoName);
     emit("update:status", nextStatus);
     const workflows = nextStatus.availableWorkflows ?? [];
     const branches = nextStatus.availableBranches ?? [];
@@ -93,7 +94,7 @@ async function onTargetRepoChange(repoName: string) {
 async function saveTarget() {
   savingTarget.value = true;
   try {
-    const next = await coreApi.updatePluginDeployTarget({
+    const next = await pluginDeployApi.updatePluginDeployTarget({
       repoFullName: targetRepo.value,
       defaultBranch: targetBranch.value || undefined,
       workflowFile: targetWorkflow.value || undefined,

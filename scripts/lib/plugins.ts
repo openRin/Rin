@@ -26,6 +26,7 @@ export const DEFAULT_BUILTIN_PLUGINS = [
   "ai-summary",
   "importer",
   "notifications",
+  "r2-mirror",
   "modules",
   "mcp",
 ] as const;

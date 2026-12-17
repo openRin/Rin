@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import "../styles/editor.less";
+import { toastApiError, useAdminI18n } from "@openrin/admin-sdk";
 import {
   buildMediaVariantsLookup,
   type MediaAssetDTO,
@@ -22,9 +23,7 @@ import {
   Pencil,
 } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { useAdminI18n } from "../lib/i18n.ts";
 import { adminMediaApi } from "../lib/media-api.ts";
-import { toastApiError } from "../lib/ui-utils.ts";
 
 const props = defineProps<{
   modelValue: string;

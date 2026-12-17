@@ -1,9 +1,8 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { TranslateFn } from "@openrin/i18n";
-import { toast } from "@openrin/ui";
 import { getAdminPluginHost } from "../lib/admin-kernel.ts";
 import { coreApi } from "../lib/core-api.ts";
-import { apiRequestWithMeta, registerMirrorRebuildHandler } from "../lib/http.ts";
+import { apiRequestWithMeta, onApiResponse } from "../lib/http.ts";
 import {
   applyPendingMigrations,
   checkPendingMigrations,
@@ -11,12 +10,6 @@ import {
   refreshSystemNotices,
   resetSystemNoticesForTest,
 } from "../lib/system-notices.ts";
-import {
-  markMirrorNeedsRebuild,
-  resetMirrorSyncForTest,
-  setInitialMirrorStatus,
-  useMirrorSync,
-} from "../lib/use-mirror-sync.ts";
 
 const spies: Array<{ mockRestore: () => void }> = [];
 
@@ -24,7 +17,6 @@ afterEach(() => {
   for (const spy of spies.splice(0)) {
     spy.mockRestore();
   }
-  resetMirrorSyncForTest();
   resetSystemNoticesForTest();
 });
 
@@ -75,26 +67,13 @@ describe("system-notices", () => {
     expect(refreshedSettings).toBe(true);
   });
 
-  test("refreshSystemNotices skips admin-only checks for non-admins and runs them for admins", async () => {
+  test("refreshSystemNotices skips admin-only checks for non-admins and emits event", async () => {
     let migCalls = 0;
-    let mirrorCalls = 0;
 
     spies.push(
       spyOn(coreApi, "getMigrationStatus").mockImplementation(async () => {
         migCalls += 1;
         return { applied: [], pending: ["0004_extra.sql"], total: 1 };
-      }),
-      spyOn(coreApi, "getMirrorStatus").mockImplementation(async () => {
-        mirrorCalls += 1;
-        return {
-          bound: true,
-          bindingName: "SITE_BUCKET",
-          initialized: false,
-          pageCount: 0,
-          epoch: 1,
-          siteOrigin: "https://blog.example",
-          job: null,
-        };
       }),
     );
 
@@ -105,61 +84,25 @@ describe("system-notices", () => {
     try {
       await refreshSystemNotices(false, true);
       expect(migCalls).toBe(0);
-      expect(mirrorCalls).toBe(0);
 
       await refreshSystemNotices(true, true);
       expect(migCalls).toBe(1);
-      expect(mirrorCalls).toBe(1);
       expect(received).toEqual([
         { isAdmin: false, force: true },
         { isAdmin: true, force: true },
       ]);
       expect(migrationState.pending).toEqual(["0004_extra.sql"]);
-      expect(useMirrorSync().mirrorStatus.value?.initialized).toBe(false);
     } finally {
       dispose();
     }
   });
 
-  test("markMirrorNeedsRebuild sets needsRebuild once and deduplicates repeated toasts", () => {
-    const toastSpy = spyOn(toast, "info").mockImplementation(() => "" as never);
-    spies.push(toastSpy);
-
-    // Uninitialized mirror does not set needsRebuild or emit toast
-    setInitialMirrorStatus({
-      bound: true,
-      bindingName: "SITE_BUCKET",
-      initialized: false,
-      pageCount: 0,
-      epoch: 1,
-      siteOrigin: "https://blog.example",
-      job: null,
-    });
-    markMirrorNeedsRebuild();
-    expect(useMirrorSync().mirrorStatus.value?.needsRebuild).toBeUndefined();
-    expect(toastSpy).toHaveBeenCalledTimes(0);
-
-    // Initialized mirror sets needsRebuild and emits toast only on false -> true transition
-    setInitialMirrorStatus({
-      bound: true,
-      bindingName: "SITE_BUCKET",
-      initialized: true,
-      pageCount: 5,
-      epoch: 2,
-      siteOrigin: "https://blog.example",
-      job: null,
-      needsRebuild: false,
-    });
-    markMirrorNeedsRebuild();
-    markMirrorNeedsRebuild();
-    expect(useMirrorSync().mirrorStatus.value?.needsRebuild).toBe(true);
-    expect(toastSpy).toHaveBeenCalledTimes(1);
-  });
-
-  test("apiRequestWithMeta invokes registered rebuild handler when X-Rin-Mirror-Rebuild-Required is 1", async () => {
+  test("apiRequestWithMeta invokes registered onApiResponse listeners", async () => {
     let triggered = 0;
-    registerMirrorRebuildHandler(() => {
-      triggered += 1;
+    const dispose = onApiResponse((response) => {
+      if (response.headers.get("X-Rin-Mirror-Rebuild-Required") === "1") {
+        triggered += 1;
+      }
     });
     const fetchSpy = spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify({ ok: true }), {
@@ -178,7 +121,7 @@ describe("system-notices", () => {
       expect(res.data).toEqual({ ok: true });
       expect(triggered).toBe(1);
     } finally {
-      registerMirrorRebuildHandler(markMirrorNeedsRebuild);
+      dispose();
     }
   });
 });

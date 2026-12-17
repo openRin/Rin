@@ -1,0 +1,155 @@
+import { buildLocalizedPath } from "@openrin/i18n/routing";
+import type { MirrorMutationHint } from "./types.ts";
+
+const EXACT_FILE_RE =
+  /^(?:robots\.txt|sitemap\.xml|rss\.xml|atom\.xml|feed\.json|[a-z]{2}(?:-[a-z]{2})?\/(?:rss\.xml|atom\.xml|feed\.json))$/i;
+
+export const FEED_OR_META_PATH_RE =
+  /^\/(?:robots\.txt|sitemap\.xml|rss\.xml|atom\.xml|feed\.json|[a-z]{2}(?:-[a-z]{2})?\/(?:rss\.xml|atom\.xml|feed\.json))$/i;
+
+export function publicPathToR2Key(pathname: string): string {
+  const trimmed = pathname.replace(/^\/+/, "");
+  if (!trimmed) return "index.html";
+  if (trimmed.endsWith("/")) return `${trimmed}index.html`;
+  if (EXACT_FILE_RE.test(trimmed)) return trimmed;
+  return `${trimmed}/index.html`;
+}
+
+export function r2KeyToPublicUrl(origin: string, key: string): string {
+  const base = origin.replace(/\/+$/, "");
+  if (key === "index.html") return `${base}/`;
+  if (key.endsWith("/index.html")) return `${base}/${key.slice(0, -"/index.html".length)}`;
+  return `${base}/${key}`;
+}
+
+export function r2KeyToPurgeUrls(origin: string, key: string): string[] {
+  const base = origin.replace(/\/+$/, "");
+  if (key === "index.html") return [`${base}/`, `${base}/index.html`];
+  if (key.endsWith("/index.html")) {
+    const clean = key.slice(0, -"/index.html".length);
+    return [`${base}/${clean}`, `${base}/${clean}/`, `${base}/${key}`];
+  }
+  return [`${base}/${key}`];
+}
+
+export function collectPurgeUrls(origin: string, keys: readonly string[]): string[] {
+  const urls = new Set<string>();
+  for (const key of keys) {
+    for (const url of r2KeyToPurgeUrls(origin, key)) {
+      urls.add(url);
+    }
+  }
+  return [...urls];
+}
+
+export function isPostMirrorKey(key: string): boolean {
+  return /^(?:[a-z]{2}(?:-[a-z]{2})?\/)?post\//i.test(key);
+}
+
+function readPositiveInt(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
+export function parseCacheScopeHeader(raw: string | null): MirrorMutationHint | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (trimmed === "none" || trimmed === "full" || trimmed === "moments" || trimmed === "friends") {
+    return { scope: trimmed };
+  }
+  if (trimmed.startsWith("entry:")) {
+    const id = Number(trimmed.slice(6));
+    return Number.isSafeInteger(id) && id > 0
+      ? { scope: "entry", entryId: id }
+      : { scope: "entry" };
+  }
+  if (trimmed.startsWith("comment:")) {
+    const id = Number(trimmed.slice(8));
+    return Number.isSafeInteger(id) && id > 0
+      ? { scope: "comment", entryId: id }
+      : { scope: "comment" };
+  }
+  return null;
+}
+
+export function classifyMirrorMutation(
+  pathname: string,
+  _method: string,
+  body: Record<string, unknown> | null,
+): MirrorMutationHint {
+  if (
+    pathname.startsWith("/api/v1/admin/media") ||
+    pathname.startsWith("/api/v1/tokens") ||
+    pathname.startsWith("/api/v1/admin/plugins") ||
+    pathname.startsWith("/api/v1/admin/ai") ||
+    pathname.startsWith("/api/v1/analytics") ||
+    pathname.startsWith("/api/v1/admin/analytics") ||
+    pathname.startsWith("/api/v1/plugins/analytics-insights") ||
+    pathname === "/api/v1/admin/mirror/sync" ||
+    pathname.startsWith("/api/v1/admin/migrations") ||
+    pathname.startsWith("/api/v1/admin/notifications") ||
+    pathname.startsWith("/api/v1/plugins/db-migrator")
+  ) {
+    return { scope: "none" };
+  }
+  if (pathname === "/api/v1/admin/entries/batch") {
+    return { scope: "full" };
+  }
+  const entryMatch = pathname.match(/^\/api\/v1\/admin\/entries(?:\/(\d+))?/);
+  if (entryMatch) {
+    if (body?.type === "page" || body?.previousType === "page") {
+      return { scope: "full" };
+    }
+    return {
+      scope: "entry",
+      entryId: readPositiveInt(body?.id) ?? (entryMatch[1] ? Number(entryMatch[1]) : undefined),
+    };
+  }
+  if (pathname.startsWith("/api/v1/comments") || pathname.startsWith("/api/v1/admin/comments")) {
+    const nested = body?.comment as Record<string, unknown> | undefined;
+    return {
+      scope: "comment",
+      entryId: readPositiveInt(body?.entryId) ?? readPositiveInt(nested?.entryId),
+    };
+  }
+  if (pathname.startsWith("/api/v1/moments") || pathname.startsWith("/api/v1/admin/moments")) {
+    return { scope: "moments" };
+  }
+  if (pathname.startsWith("/api/v1/friends") || pathname.startsWith("/api/v1/admin/friends")) {
+    return { scope: "friends" };
+  }
+  return { scope: "full" };
+}
+
+export function buildCorePaths(
+  locales: readonly string[],
+  defaultLocale: string,
+  totalListedPosts: number,
+  pageSize: number,
+  modules: Record<string, boolean>,
+): string[] {
+  const paths = new Set<string>(["/sitemap.xml", "/robots.txt"]);
+  const totalPages = Math.max(1, Math.ceil(totalListedPosts / Math.max(1, pageSize)));
+  for (const loc of locales) {
+    const lp = (p: string) => buildLocalizedPath(p, loc as never, defaultLocale as never);
+    paths.add(lp("/"));
+    for (let p = 2; p <= totalPages; p += 1) paths.add(lp(`/page/${p}`));
+    paths.add(lp("/archive"));
+    paths.add(lp("/tags"));
+    if (modules.moments) paths.add(lp("/moments"));
+    if (modules.friends) paths.add(lp("/friends"));
+    if (modules.search) paths.add(lp("/search"));
+    paths.add(lp("/rss.xml"));
+    paths.add(lp("/atom.xml"));
+    paths.add(lp("/feed.json"));
+  }
+  return [...paths];
+}
+
+export function entryToLocalizedPaths(
+  entry: { slug: string; type: "post" | "page" },
+  locales: readonly string[],
+  defaultLocale: string,
+): string[] {
+  const base = entry.type === "page" ? `/${entry.slug}` : `/post/${entry.slug}`;
+  return locales.map((loc) => buildLocalizedPath(base, loc as never, defaultLocale as never));
+}

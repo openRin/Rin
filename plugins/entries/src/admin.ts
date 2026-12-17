@@ -10,6 +10,18 @@ export const entriesAdminPlugin = defineAdminPlugin({
   apply(ctx) {
     const admin = ctx.require("admin");
     ctx.onDispose(
+      admin.addMessages("en", { adminSettings: { entriesReadingSection: "Reading & Display" } }),
+    );
+    ctx.onDispose(
+      admin.addMessages("zh-CN", { adminSettings: { entriesReadingSection: "阅读与展示" } }),
+    );
+    ctx.onDispose(
+      admin.addMessages("zh-TW", { adminSettings: { entriesReadingSection: "閱讀與顯示" } }),
+    );
+    ctx.onDispose(
+      admin.addMessages("ja", { adminSettings: { entriesReadingSection: "閲覧と表示" } }),
+    );
+    ctx.onDispose(
       admin.addRoute({
         path: "/entries",
         name: "entries",

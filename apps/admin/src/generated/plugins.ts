@@ -82,6 +82,11 @@ export const BUNDLED_ADMIN_PLUGINS: readonly BundledAdminPluginEntry[] = [{
   locked: false,
   load: () => import("../../../../plugins/notifications/src/admin.ts").then((m) => m.default as AdminPluginDefinition),
 }, {
+  id: "r2-mirror",
+  defaultEnabled: true,
+  locked: false,
+  load: () => import("../../../../plugins/r2-mirror/src/admin.ts").then((m) => m.default as AdminPluginDefinition),
+}, {
   id: "modules",
   defaultEnabled: true,
   locked: true,

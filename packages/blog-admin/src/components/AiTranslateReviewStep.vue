@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import { useAdminI18n } from "@openrin/admin-sdk";
 import { LOCALE_LABELS, type SupportedLocale } from "@openrin/contracts";
 import { RinButton, RinCard, RinCheckbox, RinColumn, RinRow, RinSegmented } from "@openrin/ui";
 import { computed } from "vue";
 import type { ReviewItem } from "../lib/ai-translate-review.ts";
-import { useAdminI18n } from "../lib/i18n.ts";
 import TextDiffBlock from "./TextDiffBlock.vue";
 
 const props = defineProps<{

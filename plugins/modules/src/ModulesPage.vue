@@ -28,6 +28,7 @@ import {
 import { Github, Package, Search, Trash2, X } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { pluginDeployApi } from "./deploy-api.ts";
 import ModulePluginRow from "./ModulePluginRow.vue";
 import PluginConfigDialog from "./PluginConfigDialog.vue";
 import PluginPurgeDialog from "./PluginPurgeDialog.vue";
@@ -54,7 +55,9 @@ const activePurgeId = ref<string | null>(null);
 const activePurgeName = ref("");
 
 const manageDialogOpen = ref(false);
-const deployStatus = ref<PluginDeployStatusDTO | null>(coreApi.peekPluginDeployStatus() ?? null);
+const deployStatus = ref<PluginDeployStatusDTO | null>(
+  pluginDeployApi.peekPluginDeployStatus() ?? null,
+);
 
 function getPluginLabel(plugin: PluginRuntimeInfoDTO): string {
   const resolved = resolveLocalizedMetadata(plugin, locale.value);
@@ -141,7 +144,7 @@ onMounted(async () => {
       void router.replace({ query: { ...route.query, manage: undefined } });
     }
   }
-  void coreApi
+  void pluginDeployApi
     .getPluginDeployStatus(false)
     .then((s) => {
       deployStatus.value = s;

@@ -1,14 +1,8 @@
 <script setup lang="ts">
-import {
-  AdminSkeleton,
-  coreApi,
-  PluginSlot,
-  RENDER_VERSION,
-  sessionState,
-  useAdminI18n,
-} from "@openrin/admin-sdk";
+import { AdminSkeleton, coreApi, PluginSlot, sessionState, useAdminI18n } from "@openrin/admin-sdk";
 import type { HealthResponse, SiteBootstrapResponse } from "@openrin/contracts";
 import type { TranslationKey } from "@openrin/i18n";
+import { RENDER_VERSION } from "@openrin/markdown/types";
 import { RinBadge, RinCard, RinColumn, RinGrid, RinRow } from "@openrin/ui";
 import { computed, onMounted, ref } from "vue";
 

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { coreApi, toastApiError, useAdminI18n } from "@openrin/admin-sdk";
+import { toastApiError, useAdminI18n } from "@openrin/admin-sdk";
 import type { PluginDeployStatusDTO } from "@openrin/contracts";
 import { RinButton, RinColumn, RinDialog, RinRow, RinTextarea, toast } from "@openrin/ui";
 import { ref } from "vue";
+import { pluginDeployApi } from "../deploy-api.ts";
 
 const open = defineModel<boolean>("open", { default: false });
 
@@ -37,7 +38,7 @@ async function saveAddedRepos() {
   if (additions.length === 0) return;
   savingRepos.value = true;
   try {
-    const next = await coreApi.savePluginRepos([...props.existingPlugins, ...additions]);
+    const next = await pluginDeployApi.savePluginRepos([...props.existingPlugins, ...additions]);
     newReposText.value = "";
     open.value = false;
     emit("saved", next);

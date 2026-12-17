@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { AdminSkeleton, AiTranslateDialog, MarkdownEditor, PluginSlot } from "@openrin/admin-sdk";
+import { AdminSkeleton, PluginSlot } from "@openrin/admin-sdk";
+import { AiTranslateDialog, MarkdownEditor } from "@openrin/blog-admin";
 import { LOCALE_LABELS } from "@openrin/contracts";
 import { RinBadge, RinButton, RinColumn, RinDropdownMenu, RinInput, RinRow } from "@openrin/ui";
 import { ExternalLink, Languages, Save, SlidersHorizontal } from "lucide-vue-next";

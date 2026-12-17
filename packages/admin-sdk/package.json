@@ -23,7 +23,6 @@
     "@openrin/contracts": "1.0.1-alpha9",
     "@openrin/edge-core": "1.0.1-alpha9",
     "@openrin/i18n": "1.0.1-alpha9",
-    "@openrin/markdown": "1.0.1-alpha9",
     "@openrin/plugin-kernel": "1.0.1-alpha9",
     "@openrin/ui": "1.0.1-alpha9",
     "lucide-vue-next": "^1.0.0"

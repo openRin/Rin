@@ -34,6 +34,7 @@ import {
 } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { pluginDeployApi } from "./deploy-api.ts";
 import AddPluginRepoDialog from "./plugin-deploy/AddPluginRepoDialog.vue";
 import DeployTargetDialog from "./plugin-deploy/DeployTargetDialog.vue";
 import GitHubAppCreateDialog from "./plugin-deploy/GitHubAppCreateDialog.vue";
@@ -53,7 +54,7 @@ const emit = defineEmits<{
 const route = useRoute();
 const router = useRouter();
 
-const cachedStatus = coreApi.peekPluginDeployStatus();
+const cachedStatus = pluginDeployApi.peekPluginDeployStatus();
 const hasLoaded = ref(Boolean(cachedStatus));
 const status = ref<PluginDeployStatusDTO>(
   cachedStatus ?? {
@@ -100,7 +101,11 @@ function startPollingIfActive() {
 async function loadStatus(refresh = false, showToast = false, force = false) {
   if (showToast) refreshingRepos.value = true;
   try {
-    status.value = await coreApi.getPluginDeployStatus(refresh, undefined, force || showToast);
+    status.value = await pluginDeployApi.getPluginDeployStatus(
+      refresh,
+      undefined,
+      force || showToast,
+    );
     startPollingIfActive();
     if (showToast) {
       if (status.value.pluginsSyncError) {
@@ -136,7 +141,7 @@ onMounted(async () => {
 async function handleCreateApp(appName?: string, org?: string) {
   creatingApp.value = true;
   try {
-    const res = await coreApi.createGitHubAppManifest({
+    const res = await pluginDeployApi.createGitHubAppManifest({
       ...(appName?.trim() ? { appName: appName.trim() } : {}),
       ...(org?.trim() ? { org: org.trim() } : {}),
     });
@@ -156,7 +161,7 @@ function openInstallUrl() {
 async function handleSyncInstallation() {
   syncingInstall.value = true;
   try {
-    status.value = await coreApi.syncGitHubAppInstallations();
+    status.value = await pluginDeployApi.syncGitHubAppInstallations();
     toast.success(t("adminPlugins.syncedToast"));
   } catch (err) {
     toastApiError(err, t("common.error"));
@@ -180,7 +185,7 @@ async function confirmDisconnect() {
   });
   if (!ok) return;
   try {
-    status.value = await coreApi.disconnectGitHubApp();
+    status.value = await pluginDeployApi.disconnectGitHubApp();
     stopPolling();
     toast.success(t("adminPlugins.disconnectedToast"));
   } catch (err) {
@@ -229,7 +234,7 @@ async function confirmRemoveRepo(spec: string) {
   if (!ok) return;
   savingRepos.value = true;
   try {
-    status.value = await coreApi.savePluginRepos(
+    status.value = await pluginDeployApi.savePluginRepos(
       status.value.plugins.filter((item) => item !== spec),
     );
     toast.success(t("adminPlugins.repoRemovedFromEnvToast"));
@@ -283,7 +288,7 @@ async function handleDeployNow() {
 
   deploying.value = true;
   try {
-    status.value = await coreApi.triggerPluginDeploy();
+    status.value = await pluginDeployApi.triggerPluginDeploy();
     toast.success(t("adminPlugins.deployTriggeredToast"));
     startPollingIfActive();
   } catch (err) {
@@ -298,7 +303,7 @@ async function refreshRunStatus(silent = false) {
   const prevRun = status.value.lastDeploy;
   const prevKey = `${prevRun?.id ?? ""}:${prevRun?.status ?? ""}:${prevRun?.conclusion ?? ""}`;
   try {
-    const res = await coreApi.getPluginDeployRunStatus();
+    const res = await pluginDeployApi.getPluginDeployRunStatus();
     status.value = { ...status.value, lastDeploy: res.lastDeploy };
     const nextRun = res.lastDeploy;
     const nextKey = `${nextRun?.id ?? ""}:${nextRun?.status ?? ""}:${nextRun?.conclusion ?? ""}`;

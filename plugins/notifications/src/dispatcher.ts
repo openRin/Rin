@@ -1,5 +1,5 @@
 import type { RinD1Database } from "@openrin/contracts";
-import { dispatchWebhook, isMissingTableError, readSetting, SETTING_KEYS } from "@openrin/core";
+import { isMissingTableError, readSetting, SETTING_KEYS } from "@openrin/core";
 import type {
   NotificationProviderDefinition,
   NotificationSendResult,
@@ -11,6 +11,7 @@ import type { StoredWebhookConfig } from "@openrin/server/settings-store";
 import { safeJsonParse } from "@openrin/server/utils";
 import { BUILTIN_NOTIFICATION_EVENTS } from "./events.ts";
 import { type ChannelTemplatesConfig, renderNotificationTemplate } from "./templates.ts";
+import { dispatchWebhook } from "./webhook.ts";
 
 export interface NotificationChannelRow {
   id: number;

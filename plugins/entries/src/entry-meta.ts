@@ -1,4 +1,4 @@
-import type { ExistingTargetContent } from "@openrin/admin-sdk";
+import type { ExistingTargetContent } from "@openrin/blog-admin";
 import type { EntryType, SupportedLocale } from "@openrin/contracts";
 import { buildLocalizedPath } from "@openrin/i18n";
 import { extractImagesFromMarkdown } from "@openrin/markdown/edge";

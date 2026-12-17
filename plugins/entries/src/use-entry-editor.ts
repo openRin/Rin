@@ -1,9 +1,5 @@
-import {
-  coreApi,
-  type TranslateApplyPayload,
-  toastApiError,
-  useAdminI18n,
-} from "@openrin/admin-sdk";
+import { coreApi, toastApiError, useAdminI18n } from "@openrin/admin-sdk";
+import type { TranslateApplyPayload } from "@openrin/blog-admin";
 import {
   type EntryStatus,
   type EntryType,

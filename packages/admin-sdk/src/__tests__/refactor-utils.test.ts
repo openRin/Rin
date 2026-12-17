@@ -4,7 +4,6 @@ import {
   buildRepoGitHubUrl,
   splitRepoSpec,
 } from "../../../../plugins/modules/src/plugin-deploy/helpers.ts";
-import { buildApplyPayload, buildReviewItem } from "../lib/ai-translate-review.ts";
 import { ApiClientError } from "../lib/http.ts";
 import {
   applySettingsToForm,
@@ -132,20 +131,5 @@ describe("admin refactored utils & helpers", () => {
       (buildSettingsUpdatePayload(form).sections?.ai as { workersAiModel?: string } | undefined)
         ?.workersAiModel,
     ).toBe("@cf/meta/llama-3.3-70b-instruct-fp8-fast");
-  });
-
-  test("ai-translate-review builds block review items and merges accepted changes", () => {
-    const item = buildReviewItem(
-      "en",
-      "blocks",
-      { title: "Hello", contentMd: "Block A\n\nBlock B" },
-      { blocks: ["Translated B"] },
-      [1],
-    );
-    expect(item.blocks).toHaveLength(1);
-    expect(item.blocks[0]?.originalText).toBe("Block B");
-
-    const applied = buildApplyPayload(item);
-    expect(applied.contentMd).toBe("Block A\n\nTranslated B");
   });
 });

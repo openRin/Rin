@@ -1,3 +1,4 @@
+import type { MirrorSyncHandler } from "@openrin/plugin-r2-mirror/types";
 import {
   createApiApp,
   type RinEnv,
@@ -36,12 +37,37 @@ function getApiRouter(): { router: Router<ServerEnv>; bootMs: number } {
         featureManifests: BUNDLED_FEATURE_MANIFESTS,
         lockedModuleIds: FORCED_MODULE_IDS,
         aotDispatch: API_AOT_DISPATCH,
-        onMirrorSync: async (origin, env, options) => {
-          const { createInitialMirrorJob, writeMirrorSyncProgress } = await import(
-            "../lib/r2-mirror.ts"
-          );
-          const mirror = resolveMirrorBucket(env);
-          if (!mirror) {
+        onKernelInit(kernel) {
+          const mirrorSync: MirrorSyncHandler = async (origin, env, options) => {
+            const { createInitialMirrorJob, writeMirrorSyncProgress } = await import(
+              "../lib/r2-mirror.ts"
+            );
+            const mirror = resolveMirrorBucket(env);
+            if (!mirror) {
+              return {
+                ok: true,
+                scope: "full",
+                written: 0,
+                deleted: 0,
+                purged: 0,
+                durationMs: 0,
+                skipped: true,
+              };
+            }
+            const queue = requireTaskQueue(env);
+            const job = createInitialMirrorJob();
+            await writeMirrorSyncProgress(mirror.bucket, job).catch(() => {});
+            await queue.binding.send({
+              type: "mirror:sync",
+              data: {
+                origin,
+                pathname: "/api/v1/admin/mirror/sync",
+                method: "POST",
+                cacheScopeHeader: "full",
+                trackProgress: Boolean(options?.background ?? true),
+                startedAt: job.startedAt,
+              },
+            });
             return {
               ok: true,
               scope: "full",
@@ -49,34 +75,12 @@ function getApiRouter(): { router: Router<ServerEnv>; bootMs: number } {
               deleted: 0,
               purged: 0,
               durationMs: 0,
-              skipped: true,
+              accepted: true,
+              background: true,
+              job,
             };
-          }
-          const queue = requireTaskQueue(env);
-          const job = createInitialMirrorJob();
-          await writeMirrorSyncProgress(mirror.bucket, job).catch(() => {});
-          await queue.binding.send({
-            type: "mirror:sync",
-            data: {
-              origin,
-              pathname: "/api/v1/admin/mirror/sync",
-              method: "POST",
-              cacheScopeHeader: "full",
-              trackProgress: Boolean(options?.background ?? true),
-              startedAt: job.startedAt,
-            },
-          });
-          return {
-            ok: true,
-            scope: "full",
-            written: 0,
-            deleted: 0,
-            purged: 0,
-            durationMs: 0,
-            accepted: true,
-            background: true,
-            job,
           };
+          kernel.provide("mirrorSync" as never, mirrorSync as never);
         },
       }),
     );

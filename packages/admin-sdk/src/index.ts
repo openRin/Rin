@@ -1,21 +1,13 @@
 /// <reference types="vite/client" />
-export { RENDER_VERSION } from "@openrin/markdown/types";
 export { default as AdminBatchBar } from "./components/AdminBatchBar.vue";
 export { default as AdminBatchControls } from "./components/AdminBatchControls.vue";
 export { default as AdminFloatingBar } from "./components/AdminFloatingBar.vue";
 export { default as AdminListState } from "./components/AdminListState.vue";
 export { default as AdminSectionCard } from "./components/AdminSectionCard.vue";
 export { default as AdminSkeleton } from "./components/AdminSkeleton.vue";
-export {
-  default as AiTranslateDialog,
-  type ExistingTargetContent,
-  type TranslateApplyPayload,
-} from "./components/AiTranslateDialog.vue";
 export { default as LocaleCheckboxGroup } from "./components/LocaleCheckboxGroup.vue";
-export { default as MarkdownEditor } from "./components/MarkdownEditor.vue";
 export { default as PluginSlot } from "./components/PluginSlot.vue";
 export { default as SchemaFieldList, type LeafSchemaField } from "./components/SchemaFieldList.vue";
-export { default as TextDiffBlock } from "./components/TextDiffBlock.vue";
 export {
   type UseBatchSelectionOptions,
   useBatchSelection,
@@ -37,11 +29,6 @@ export {
   type RegisteredAdminSlotItem,
   reconcileAdminPlugins,
 } from "./lib/admin-kernel.ts";
-export {
-  buildApplyPayload,
-  buildReviewItem,
-  type ReviewItem,
-} from "./lib/ai-translate-review.ts";
 export { useAvatarUpload, useImageUpload } from "./lib/avatar-upload.ts";
 export {
   type CacheFetchResult,
@@ -63,7 +50,7 @@ export {
   cachedGet,
   LIST_TTL_MS,
   mutateJson,
-  registerMirrorRebuildHandler,
+  onApiResponse,
 } from "./lib/http.ts";
 export {
   getAdminLocale,
@@ -75,7 +62,6 @@ export {
   compressBlobToVariants,
   compressUrlToVariants,
 } from "./lib/image-compressor.ts";
-export { adminMediaApi } from "./lib/media-api.ts";
 export {
   hasLoadedModuleStates,
   isModuleEnabled,
@@ -107,15 +93,9 @@ export {
   resetSystemNoticesForTest,
 } from "./lib/system-notices.ts";
 export {
-  computeTextDiff,
-  type SplitTextDiff,
-  type TextDiffSegment,
-} from "./lib/text-diff.ts";
-export {
   copyWithToast,
   formatIsoDate,
   formatIsoDateTime,
   getApiErrorMessage,
   toastApiError,
 } from "./lib/ui-utils.ts";
-export { markMirrorNeedsRebuild, useMirrorSync } from "./lib/use-mirror-sync.ts";

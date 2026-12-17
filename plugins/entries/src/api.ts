@@ -1,11 +1,11 @@
 import {
-  adminMediaApi,
   apiRequest,
   cachedGet,
   mutateJson,
   patchCacheByPrefix,
   peekCache,
 } from "@openrin/admin-sdk";
+import { adminMediaApi } from "@openrin/blog-admin";
 import type {
   AdminEntryDetailDTO,
   AdminEntryListItemDTO,

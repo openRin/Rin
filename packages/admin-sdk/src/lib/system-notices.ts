@@ -4,7 +4,6 @@ import { reactive } from "vue";
 import { getAdminPluginHost } from "./admin-kernel.ts";
 import { coreApi } from "./core-api.ts";
 import { toastApiError } from "./ui-utils.ts";
-import { loadMirrorStatus, resetMirrorSyncForTest } from "./use-mirror-sync.ts";
 
 export const migrationState = reactive({
   checked: false,
@@ -63,7 +62,7 @@ export async function refreshSystemNotices(isAdmin: boolean, force = false): Pro
     getAdminPluginHost().kernel.events.parallel("admin:refresh-notices", { isAdmin, force }),
   ];
   if (isAdmin) {
-    tasks.push(checkPendingMigrations(force), loadMirrorStatus(force));
+    tasks.push(checkPendingMigrations(force));
   }
   await Promise.all(tasks);
 }
@@ -73,5 +72,4 @@ export function resetSystemNoticesForTest(): void {
   migrationState.pending = [];
   migrationState.applying = false;
   inflightMigrationCheck = null;
-  resetMirrorSyncForTest();
 }

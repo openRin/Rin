@@ -22,14 +22,6 @@ export interface BundledServerPluginEntry extends ReconcilePluginEntry {
 }
 
 export const BUNDLED_SERVER_PLUGINS: readonly BundledServerPluginEntry[] = [{
-  id: "admin-console",
-  defaultEnabled: true,
-  locked: true,
-  manifest: {"id":"admin-console","name":"Admin Console","description":"Core admin dashboard, general settings, site mirror, and system notices","i18n":{"zh-CN":{"name":"管理控制台","description":"后台仪表盘、站点设置、镜像同步与系统通知"},"zh-TW":{"name":"管理控制台","description":"後台儀表板、站點設定、鏡像同步與系統通知"},"ja":{"name":"管理コンソール","description":"管理ダッシュボード、基本設定、サイトミラーとシステム通知"}},"version":"1.0.0","defaultEnabled":true,"slots":[],"community":false,"locked":true},
-  load: () => import("../../../../plugins/admin-console/src/server.ts").then((m) => m.default as ServerPluginDefinition),
-  loadConfigSchema: undefined,
-  migrations: undefined,
-}, {
   id: "auth",
   defaultEnabled: true,
   locked: true,
@@ -150,6 +142,14 @@ export const BUNDLED_SERVER_PLUGINS: readonly BundledServerPluginEntry[] = [{
   loadConfigSchema: undefined,
   migrations: (migs17 as readonly PluginMigration[]),
 }, {
+  id: "r2-mirror",
+  defaultEnabled: true,
+  locked: false,
+  manifest: {"id":"r2-mirror","name":"R2 Site Mirror","description":"R2 static site mirror sync and cache header settings","i18n":{"zh-CN":{"name":"R2 站点镜像","description":"R2 静态站点镜像同步与缓存策略设置"},"zh-TW":{"name":"R2 站點鏡像","description":"R2 靜態站點鏡像同步與快取策略設定"},"ja":{"name":"R2 サイトミラー","description":"R2 静的サイトミラー同期とキャッシュヘッダー設定"}},"version":"1.0.0","defaultEnabled":true,"slots":[],"community":false,"locked":false},
+  load: () => import("../../../../plugins/r2-mirror/src/server.ts").then((m) => m.default as ServerPluginDefinition),
+  loadConfigSchema: undefined,
+  migrations: undefined,
+}, {
   id: "modules",
   defaultEnabled: true,
   locked: true,
@@ -167,5 +167,5 @@ export const BUNDLED_SERVER_PLUGINS: readonly BundledServerPluginEntry[] = [{
   migrations: undefined,
 }];
 export const BUNDLED_PLUGIN_MIGRATIONS: readonly BundledMigration[] = [...(migs5 as readonly PluginMigration[]).map((m) => ({ name: `plugin:media:${m.name}`, sql: m.sql, pluginId: "media", ownedTables: m.ownedTables })), ...(migs8 as readonly PluginMigration[]).map((m) => ({ name: `plugin:tags:${m.name}`, sql: m.sql, pluginId: "tags", ownedTables: m.ownedTables })), ...(migs9 as readonly PluginMigration[]).map((m) => ({ name: `plugin:comments:${m.name}`, sql: m.sql, pluginId: "comments", ownedTables: m.ownedTables })), ...(migs10 as readonly PluginMigration[]).map((m) => ({ name: `plugin:search:${m.name}`, sql: m.sql, pluginId: "search", ownedTables: m.ownedTables })), ...(migs11 as readonly PluginMigration[]).map((m) => ({ name: `plugin:moments:${m.name}`, sql: m.sql, pluginId: "moments", ownedTables: m.ownedTables })), ...(migs12 as readonly PluginMigration[]).map((m) => ({ name: `plugin:friends:${m.name}`, sql: m.sql, pluginId: "friends", ownedTables: m.ownedTables })), ...(migs13 as readonly PluginMigration[]).map((m) => ({ name: `plugin:analytics:${m.name}`, sql: m.sql, pluginId: "analytics", ownedTables: m.ownedTables })), ...(migs14 as readonly PluginMigration[]).map((m) => ({ name: `plugin:analytics-insights:${m.name}`, sql: m.sql, pluginId: "analytics-insights", ownedTables: m.ownedTables })), ...(migs17 as readonly PluginMigration[]).map((m) => ({ name: `plugin:notifications:${m.name}`, sql: m.sql, pluginId: "notifications", ownedTables: m.ownedTables }))];
-export const BUNDLED_FEATURE_MANIFESTS: readonly FeatureManifest[] = [BUNDLED_SERVER_PLUGINS[0]!.manifest, BUNDLED_SERVER_PLUGINS[1]!.manifest, BUNDLED_SERVER_PLUGINS[2]!.manifest, BUNDLED_SERVER_PLUGINS[3]!.manifest, BUNDLED_SERVER_PLUGINS[4]!.manifest, BUNDLED_SERVER_PLUGINS[5]!.manifest, {"id":"renderer-jsx","name":"JSX Edge Renderer","description":"Synchronous Micro-JSX SSR document renderer service","i18n":{"zh-CN":{"name":"JSX 渲染引擎","description":"基于 JSX 的边缘服务端渲染与局部动态片段"},"zh-TW":{"name":"JSX 渲染引擎","description":"基於 JSX 的邊緣伺服器端渲染與局部動態片段"},"ja":{"name":"JSX レンダラー","description":"JSX ベースのエッジ SSR レンダリングとライブフラグメント"}},"version":"1.0.0","defaultEnabled":true,"slots":[],"community":false,"locked":true}, {"id":"themes","name":"Themes & Appearance","description":"Theme switcher, appearance settings, and dashboard theme summary","i18n":{"zh-CN":{"name":"主题管理","description":"站点主题切换、外观参数配置与首页主题卡片"},"zh-TW":{"name":"主題管理","description":"站點主題切換、外觀參數設定與首頁主題卡片"},"ja":{"name":"テーマ管理","description":"サイトテーマ切り替え、外観設定とダッシュボード表示"}},"version":"1.0.0","defaultEnabled":true,"slots":[],"community":false,"locked":false}, BUNDLED_SERVER_PLUGINS[6]!.manifest, BUNDLED_SERVER_PLUGINS[7]!.manifest, BUNDLED_SERVER_PLUGINS[8]!.manifest, BUNDLED_SERVER_PLUGINS[9]!.manifest, BUNDLED_SERVER_PLUGINS[10]!.manifest, BUNDLED_SERVER_PLUGINS[11]!.manifest, BUNDLED_SERVER_PLUGINS[12]!.manifest, BUNDLED_SERVER_PLUGINS[13]!.manifest, BUNDLED_SERVER_PLUGINS[14]!.manifest, BUNDLED_SERVER_PLUGINS[15]!.manifest, BUNDLED_SERVER_PLUGINS[16]!.manifest, BUNDLED_SERVER_PLUGINS[17]!.manifest];
+export const BUNDLED_FEATURE_MANIFESTS: readonly FeatureManifest[] = [{"id":"admin-console","name":"Admin Console","description":"Core admin dashboard, general settings, and system notices","i18n":{"zh-CN":{"name":"管理控制台","description":"后台仪表盘、站点设置与系统通知"},"zh-TW":{"name":"管理控制台","description":"後台儀表板、站點設定與系統通知"},"ja":{"name":"管理コンソール","description":"管理ダッシュボード、基本設定とシステム通知"}},"version":"1.0.0","defaultEnabled":true,"slots":[],"community":false,"locked":true}, BUNDLED_SERVER_PLUGINS[0]!.manifest, BUNDLED_SERVER_PLUGINS[1]!.manifest, BUNDLED_SERVER_PLUGINS[2]!.manifest, BUNDLED_SERVER_PLUGINS[3]!.manifest, BUNDLED_SERVER_PLUGINS[4]!.manifest, {"id":"renderer-jsx","name":"JSX Edge Renderer","description":"Synchronous Micro-JSX SSR document renderer service","i18n":{"zh-CN":{"name":"JSX 渲染引擎","description":"基于 JSX 的边缘服务端渲染与局部动态片段"},"zh-TW":{"name":"JSX 渲染引擎","description":"基於 JSX 的邊緣伺服器端渲染與局部動態片段"},"ja":{"name":"JSX レンダラー","description":"JSX ベースのエッジ SSR レンダリングとライブフラグメント"}},"version":"1.0.0","defaultEnabled":true,"slots":[],"community":false,"locked":true}, {"id":"themes","name":"Themes & Appearance","description":"Theme switcher, appearance settings, and dashboard theme summary","i18n":{"zh-CN":{"name":"主题管理","description":"站点主题切换、外观参数配置与首页主题卡片"},"zh-TW":{"name":"主題管理","description":"站點主題切換、外觀參數設定與首頁主題卡片"},"ja":{"name":"テーマ管理","description":"サイトテーマ切り替え、外観設定とダッシュボード表示"}},"version":"1.0.0","defaultEnabled":true,"slots":[],"community":false,"locked":false}, BUNDLED_SERVER_PLUGINS[5]!.manifest, BUNDLED_SERVER_PLUGINS[6]!.manifest, BUNDLED_SERVER_PLUGINS[7]!.manifest, BUNDLED_SERVER_PLUGINS[8]!.manifest, BUNDLED_SERVER_PLUGINS[9]!.manifest, BUNDLED_SERVER_PLUGINS[10]!.manifest, BUNDLED_SERVER_PLUGINS[11]!.manifest, BUNDLED_SERVER_PLUGINS[12]!.manifest, BUNDLED_SERVER_PLUGINS[13]!.manifest, BUNDLED_SERVER_PLUGINS[14]!.manifest, BUNDLED_SERVER_PLUGINS[15]!.manifest, BUNDLED_SERVER_PLUGINS[16]!.manifest, BUNDLED_SERVER_PLUGINS[17]!.manifest];
 export const FORCED_MODULE_IDS: readonly string[] = ["admin-console","auth","entries","renderer-jsx","modules"];

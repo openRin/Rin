@@ -1,6 +1,7 @@
 import type { FeatureManifest, Permission, ThemeMetadata } from "@openrin/contracts";
 import { hasPermission } from "@openrin/core";
 import { EdgeD1Driver } from "@openrin/edge-core/drivers";
+import type { Kernel } from "@openrin/plugin-kernel";
 import { normalizePrimaryD1Env, resolvePrimaryD1 } from "./cf-bindings.ts";
 import type { RinEnv, ServerEnv } from "./env.ts";
 import { AppError, handleAppError, localizedErrorPayload } from "./errors.ts";
@@ -23,11 +24,7 @@ export interface CreateApiAppOptions {
   featureManifests?: readonly FeatureManifest[];
   lockedModuleIds?: readonly string[];
   aotDispatch?: AotPluginDispatch;
-  onMirrorSync?: (
-    origin: string,
-    env: RinEnv,
-    options?: { background?: boolean },
-  ) => Promise<Record<string, unknown>>;
+  onKernelInit?: (kernel: Kernel) => void;
 }
 
 export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEnv> {
@@ -46,6 +43,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEn
   host.kernel.provide("internalFetch", (req, env, execCtx) =>
     app.fetch(req, env as RinEnv, execCtx as ExecutionContext),
   );
+  options.onKernelInit?.(host.kernel);
   attachHostToApp(app, host);
   const serverManifests = host.getAllManifests();
   const seenManifestIds = new Set(serverManifests.map((m) => m.id));
@@ -106,9 +104,6 @@ export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEn
     import("./routes/admin-settings.ts").then((m) =>
       m.createAdminSettingsRoutes(themes, moduleManifests, staticLockedIds, host),
     ),
-  );
-  app.lazy("/v1/admin/mirror", () =>
-    import("./routes/admin-mirror.ts").then((m) => m.createAdminMirrorRoutes(options.onMirrorSync)),
   );
   app.lazy("/v1/admin", () =>
     import("./routes/admin-system.ts").then((m) =>

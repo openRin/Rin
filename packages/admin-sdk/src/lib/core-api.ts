@@ -3,19 +3,13 @@ import type {
   ApplyMigrationsResponseDTO,
   AuthMeResponse,
   AuthTokenResponse,
-  CreateGitHubAppManifestInput,
   HealthResponse,
   LoginInput,
   MigrationStatusDTO,
-  MirrorStatusDTO,
-  MirrorSyncResponseDTO,
-  PluginDeployRunDTO,
-  PluginDeployStatusDTO,
   PluginOrphanDataDTO,
   PluginPurgePreviewDTO,
   PluginPurgeResultDTO,
   PluginRuntimeInfoDTO,
-  SelectPluginTargetInput,
   SetupInitialAdminInput,
   SetupStatusResponse,
   SiteBootstrapResponse,
@@ -25,11 +19,11 @@ import type {
   UpdateThemeInput,
   UserDTO,
 } from "@openrin/contracts";
-import type { ResourceUiManifest } from "@openrin/edge-core/resources";
-import { clearCache, invalidateCache, patchCache, peekCache, setCache } from "./cache.ts";
+import { clearCache, invalidateCache, patchCache, peekCache } from "./cache.ts";
 import { syncDocumentFavicon } from "./favicon.ts";
 import { apiRequest, CONFIG_TTL_MS, cachedGet, mutateJson } from "./http.ts";
 import { hasLoadedModuleStates, moduleStates, setModuleStates } from "./modules.ts";
+import { adminResourceApi } from "./resource-api.ts";
 import { clearSecretsInObject, mergeSectionRecords } from "./settings-form.ts";
 
 function patchSettingsAndSiteAfterUpdate(input: UpdateSiteSettingsInput): void {
@@ -55,10 +49,6 @@ function patchSettingsAndSiteAfterUpdate(input: UpdateSiteSettingsInput): void {
     };
   });
 
-  const turnstileSec = input.sections?.turnstile as
-    | { enabled?: boolean; siteKey?: string }
-    | undefined;
-
   patchCache<SiteBootstrapResponse>("/api/v1/site", (prev) => ({
     ...prev,
     site: {
@@ -69,9 +59,6 @@ function patchSettingsAndSiteAfterUpdate(input: UpdateSiteSettingsInput): void {
       ...(input.siteFavicon !== undefined ? { siteFavicon: input.siteFavicon } : {}),
       ...(input.pageSize !== undefined ? { pageSize: input.pageSize } : {}),
       ...(input.i18n !== undefined ? { i18n: input.i18n } : {}),
-      ...(turnstileSec
-        ? { turnstileSiteKey: turnstileSec.enabled ? (turnstileSec.siteKey ?? "") : "" }
-        : {}),
     },
   }));
 }
@@ -173,6 +160,8 @@ export const coreApi = {
     patchSettingsAndSiteAfterUpdate(input);
     if (input.siteFavicon !== undefined) {
       syncDocumentFavicon(input.siteFavicon, true);
+    }
+    if (input.siteFavicon !== undefined || input.sections !== undefined) {
       invalidateCache("/api/v1/site");
     }
     return res;
@@ -235,99 +224,6 @@ export const coreApi = {
     return res;
   },
 
-  getMirrorStatus(): Promise<MirrorStatusDTO> {
-    return apiRequest<MirrorStatusDTO>("/api/v1/admin/mirror/status");
-  },
-
-  syncMirror(options?: { background?: boolean }): Promise<MirrorSyncResponseDTO> {
-    const query = options?.background ? "?background=1" : "";
-    return mutateJson<MirrorSyncResponseDTO>("POST", `/api/v1/admin/mirror/sync${query}`);
-  },
-
-  peekPluginDeployStatus(): PluginDeployStatusDTO | undefined {
-    return peekCache<PluginDeployStatusDTO>("/api/v1/admin/plugins/status");
-  },
-
-  async getPluginDeployStatus(
-    refresh = false,
-    repo?: string,
-    force = false,
-  ): Promise<PluginDeployStatusDTO> {
-    if (!refresh && !repo) {
-      return cachedGet<PluginDeployStatusDTO>("/api/v1/admin/plugins/status", force);
-    }
-    const params = new URLSearchParams();
-    if (refresh) params.set("refresh", "1");
-    if (repo) params.set("repo", repo);
-    const qs = params.toString();
-    const res = await apiRequest<PluginDeployStatusDTO>(
-      `/api/v1/admin/plugins/status${qs ? `?${qs}` : ""}`,
-    );
-    if (!repo) {
-      setCache("/api/v1/admin/plugins/status", res);
-    }
-    return res;
-  },
-
-  createGitHubAppManifest(
-    input: CreateGitHubAppManifestInput = {},
-  ): Promise<{ actionUrl: string; manifestJson: string; state: string }> {
-    return mutateJson("POST", "/api/v1/admin/plugins/github-app/manifest", input);
-  },
-
-  async syncGitHubAppInstallations(): Promise<PluginDeployStatusDTO> {
-    const res = await mutateJson<PluginDeployStatusDTO>(
-      "POST",
-      "/api/v1/admin/plugins/github-app/sync-installations",
-    );
-    setCache("/api/v1/admin/plugins/status", res);
-    return res;
-  },
-
-  async updatePluginDeployTarget(input: SelectPluginTargetInput): Promise<PluginDeployStatusDTO> {
-    const res = await mutateJson<PluginDeployStatusDTO>(
-      "PATCH",
-      "/api/v1/admin/plugins/target",
-      input,
-    );
-    setCache("/api/v1/admin/plugins/status", res);
-    return res;
-  },
-
-  async savePluginRepos(plugins: string[]): Promise<PluginDeployStatusDTO> {
-    const res = await mutateJson<PluginDeployStatusDTO>("PUT", "/api/v1/admin/plugins/repos", {
-      plugins,
-    });
-    setCache("/api/v1/admin/plugins/status", res);
-    return res;
-  },
-
-  async triggerPluginDeploy(): Promise<PluginDeployStatusDTO> {
-    const res = await mutateJson<PluginDeployStatusDTO>("POST", "/api/v1/admin/plugins/deploy");
-    setCache("/api/v1/admin/plugins/status", res);
-    return res;
-  },
-
-  async getPluginDeployRunStatus(): Promise<{ lastDeploy: PluginDeployRunDTO | null }> {
-    const res = await apiRequest<{ lastDeploy: PluginDeployRunDTO | null }>(
-      "/api/v1/admin/plugins/deploy-status",
-    );
-    patchCache<PluginDeployStatusDTO>("/api/v1/admin/plugins/status", (prev) => ({
-      ...prev,
-      lastDeploy: res.lastDeploy,
-    }));
-    return res;
-  },
-
-  async disconnectGitHubApp(): Promise<PluginDeployStatusDTO> {
-    const res = await mutateJson<PluginDeployStatusDTO>(
-      "DELETE",
-      "/api/v1/admin/plugins/github-app",
-    );
-    setCache("/api/v1/admin/plugins/status", res);
-    return res;
-  },
-
   getPluginRuntime(): Promise<{
     plugins: PluginRuntimeInfoDTO[];
     orphans: PluginOrphanDataDTO[];
@@ -367,85 +263,7 @@ export const coreApi = {
     ]);
   },
 
-  getAdminResourcesManifest(): Promise<{ resources: ResourceUiManifest[] }> {
-    return apiRequest<{ resources: ResourceUiManifest[] }>("/api/v1/admin/resources/manifest");
-  },
-
-  listAdminResource(
-    pluginId: string,
-    resourceId: string,
-    params: {
-      page?: number;
-      pageSize?: number;
-      q?: string;
-      sort?: string;
-      dir?: "asc" | "desc";
-      filters?: Record<string, string>;
-    } = {},
-  ): Promise<{ items: Record<string, unknown>[]; total: number; page: number; pageSize: number }> {
-    const qs = new URLSearchParams();
-    if (params.page) qs.set("page", String(params.page));
-    if (params.pageSize) qs.set("pageSize", String(params.pageSize));
-    if (params.q) qs.set("q", params.q);
-    if (params.sort) qs.set("sort", params.sort);
-    if (params.dir) qs.set("dir", params.dir);
-    for (const [k, v] of Object.entries(params.filters ?? {})) {
-      if (v !== "") qs.set(`filter[${k}]`, v);
-    }
-    const query = qs.toString();
-    return apiRequest(
-      `/api/v1/admin/resources/${encodeURIComponent(pluginId)}/${encodeURIComponent(resourceId)}${query ? `?${query}` : ""}`,
-    );
-  },
-
-  createAdminResource(
-    pluginId: string,
-    resourceId: string,
-    body: Record<string, unknown>,
-  ): Promise<{ item: Record<string, unknown> }> {
-    return mutateJson(
-      "POST",
-      `/api/v1/admin/resources/${encodeURIComponent(pluginId)}/${encodeURIComponent(resourceId)}`,
-      body,
-    );
-  },
-
-  updateAdminResource(
-    pluginId: string,
-    resourceId: string,
-    rowId: string,
-    body: Record<string, unknown>,
-  ): Promise<{ item: Record<string, unknown> }> {
-    return mutateJson(
-      "PATCH",
-      `/api/v1/admin/resources/${encodeURIComponent(pluginId)}/${encodeURIComponent(resourceId)}/${encodeURIComponent(rowId)}`,
-      body,
-    );
-  },
-
-  deleteAdminResource(
-    pluginId: string,
-    resourceId: string,
-    rowId: string,
-  ): Promise<{ ok: boolean }> {
-    return mutateJson(
-      "DELETE",
-      `/api/v1/admin/resources/${encodeURIComponent(pluginId)}/${encodeURIComponent(resourceId)}/${encodeURIComponent(rowId)}`,
-    );
-  },
-
-  runAdminResourceAction(
-    pluginId: string,
-    resourceId: string,
-    actionId: string,
-    ids: string[],
-  ): Promise<{ ok: boolean; updated?: number; message?: string }> {
-    return mutateJson(
-      "POST",
-      `/api/v1/admin/resources/${encodeURIComponent(pluginId)}/${encodeURIComponent(resourceId)}/actions/${encodeURIComponent(actionId)}`,
-      { ids },
-    );
-  },
+  ...adminResourceApi,
 
   invalidatePluginCaches(): void {
     invalidateCache("/api/v1/admin/settings");

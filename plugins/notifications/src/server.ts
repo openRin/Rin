@@ -69,22 +69,25 @@ export const notificationsServerPlugin = defineServerPlugin({
 
     ctx.inject(["queue"], (qPluginCtx) => {
       const queue = qPluginCtx.require("queue");
-      qPluginCtx.onDispose(
-        queue.register("notifications:dispatch", async (data, qCtx) => {
-          const event = typeof data.event === "string" ? data.event : "rin.event";
-          const payload =
-            data.payload && typeof data.payload === "object"
-              ? (data.payload as Record<string, unknown>)
-              : {};
-          await dispatchNotificationEvent(
-            qCtx.db as unknown as D1Database,
-            qCtx.env as unknown as RinEnv,
-            notifier,
-            event,
-            payload,
-          );
-        }),
-      );
+      const handleDispatch = async (
+        data: Record<string, unknown>,
+        qCtx: { db: unknown; env: unknown },
+      ) => {
+        const event = typeof data.event === "string" ? data.event : "rin.event";
+        const payload =
+          data.payload && typeof data.payload === "object"
+            ? (data.payload as Record<string, unknown>)
+            : {};
+        await dispatchNotificationEvent(
+          qCtx.db as unknown as D1Database,
+          qCtx.env as unknown as RinEnv,
+          notifier,
+          event,
+          payload,
+        );
+      };
+      qPluginCtx.onDispose(queue.register("notifications:dispatch", handleDispatch));
+      qPluginCtx.onDispose(queue.register("webhook", handleDispatch));
       qPluginCtx.onDispose(
         queue.register("notifications:send-channel", async (data, qCtx) => {
           const channelId = Number(data.channelId);

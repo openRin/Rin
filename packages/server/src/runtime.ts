@@ -1,5 +1,5 @@
 import type { RinD1Database } from "@openrin/contracts";
-import { dispatchWebhook, readSetting, SETTING_KEYS } from "@openrin/core";
+import { SETTING_KEYS } from "@openrin/core";
 import type { InboundEmailMessage } from "@openrin/plugin-kernel/server";
 import { normalizePrimaryD1Env } from "./cf-bindings.ts";
 import type { RinEnv, ServerEnv } from "./env.ts";
@@ -10,7 +10,6 @@ import {
   ServerPluginHost,
 } from "./plugin-host.ts";
 import { Router } from "./router.ts";
-import type { StoredWebhookConfig } from "./settings-store.ts";
 import type { BackgroundTaskPayload } from "./task-queue.ts";
 
 async function readCacheEpoch(db: D1Database): Promise<number> {
@@ -101,33 +100,7 @@ export async function handleQueue(
       const attempts = typeof message.attempts === "number" ? message.attempts : 1;
       const isFinalAttempt = attempts >= 3;
 
-      if (task?.type === "webhook") {
-        const event = String(task.data?.event ?? "rin.event");
-        const payload = (task.data?.payload as Record<string, unknown>) ?? {};
-        const handled = await host.dispatchQueueTask(
-          "notifications:dispatch",
-          { event, payload },
-          {
-            db: db as unknown as RinD1Database,
-            env: resolvedEnv as unknown as Record<string, unknown>,
-            attempts,
-            isFinalAttempt,
-          },
-        );
-        if (!handled) {
-          const webhookCfg = await readSetting<StoredWebhookConfig>(
-            db,
-            SETTING_KEYS.WEBHOOK_CONFIG,
-            {
-              url: "",
-              secret: "",
-            },
-          );
-          if (webhookCfg.url) {
-            await dispatchWebhook(webhookCfg, event, payload);
-          }
-        }
-      } else if (task?.type) {
+      if (task?.type) {
         const handled = await host.dispatchQueueTask(task.type, task.data ?? {}, {
           db: db as unknown as RinD1Database,
           env: resolvedEnv as unknown as Record<string, unknown>,

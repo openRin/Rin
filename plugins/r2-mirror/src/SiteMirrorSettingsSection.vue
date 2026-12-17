@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { type SettingsFormState, useMirrorSync } from "@openrin/admin-sdk";
+import type { SettingsFormState } from "@openrin/admin-sdk";
 import { onMounted } from "vue";
 import SiteMirrorCard from "./SiteMirrorCard.vue";
+import { useMirrorSync } from "./use-mirror-sync.ts";
 
 defineProps<{
   form?: SettingsFormState;

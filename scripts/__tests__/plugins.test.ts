@@ -284,19 +284,20 @@ describe("RIN_PLUGINS parser and sync", () => {
       symlinkSync(resolve(repoRoot, "plugins"), resolve(ws, "plugins"));
 
       const allRes = await syncPlugins({ rawEnv: "", workspaceRoot: ws });
-      expect(allRes.modules.length).toBe(20);
+      expect(allRes.modules.length).toBe(21);
       expect(allRes.modules).toContain("admin-console");
       expect(allRes.modules).toContain("auth");
       expect(allRes.modules).toContain("turnstile");
       expect(allRes.modules).toContain("oauth-github");
       expect(allRes.modules).toContain("entries");
       expect(allRes.modules).toContain("notifications");
+      expect(allRes.modules).toContain("r2-mirror");
       expect(allRes.modules).toContain("modules");
       expect(allRes.modules).not.toContain("db-migrator");
       expect(allRes.modules).toContain("mcp");
 
       const optInRes = await syncPlugins({ rawEnv: "builtin:db-migrator", workspaceRoot: ws });
-      expect(optInRes.modules.length).toBe(21);
+      expect(optInRes.modules.length).toBe(22);
       expect(optInRes.modules).toContain("db-migrator");
 
       // Verify i18n metadata from rin-plugin.json propagates into generated server & ssr outputs

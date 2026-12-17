@@ -1,5 +1,4 @@
 import type { ServerPluginDefinition } from "@openrin/plugin-kernel/server";
-import adminConsoleServerPlugin from "../../../../plugins/admin-console/src/server.ts";
 import aiSummaryServerPlugin from "../../../../plugins/ai-summary/src/server.ts";
 import analyticsServerPlugin from "../../../../plugins/analytics/src/server.ts";
 import analyticsInsightsServerPlugin from "../../../../plugins/analytics-insights/src/server.ts";
@@ -14,6 +13,7 @@ import modulesServerPlugin from "../../../../plugins/modules/src/server.ts";
 import momentsServerPlugin from "../../../../plugins/moments/src/server.ts";
 import notificationsServerPlugin from "../../../../plugins/notifications/src/server.ts";
 import oauthGithubServerPlugin from "../../../../plugins/oauth-github/src/server.ts";
+import r2MirrorServerPlugin from "../../../../plugins/r2-mirror/src/server.ts";
 import searchServerPlugin from "../../../../plugins/search/src/server.ts";
 import tagsServerPlugin from "../../../../plugins/tags/src/server.ts";
 import turnstileServerPlugin from "../../../../plugins/turnstile/src/server.ts";
@@ -39,7 +39,6 @@ function toEntry(plugin: ServerPluginDefinition): RegisteredServerPluginEntry {
 }
 
 export const TEST_BUILTIN_PLUGINS: readonly RegisteredServerPluginEntry[] = [
-  adminConsoleServerPlugin,
   authServerPlugin,
   turnstileServerPlugin,
   oauthGithubServerPlugin,
@@ -55,6 +54,7 @@ export const TEST_BUILTIN_PLUGINS: readonly RegisteredServerPluginEntry[] = [
   aiSummaryServerPlugin,
   importerServerPlugin,
   notificationsServerPlugin,
+  r2MirrorServerPlugin,
   modulesServerPlugin,
   mcpServerPlugin,
 ].map(toEntry);

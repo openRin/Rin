@@ -8,6 +8,7 @@ import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import type { RinEnv } from "@openrin/server";
 import { invalidateMetaSettingCaches } from "@openrin/server/meta";
 import { createJsonSettingsSection } from "@openrin/server/settings";
+import type { MirrorSyncHandler } from "./types.ts";
 
 export const r2CacheSettingsSection = createJsonSettingsSection<R2CacheConfig>({
   id: "r2Cache",
@@ -24,14 +25,25 @@ export const r2CacheSettingsSection = createJsonSettingsSection<R2CacheConfig>({
   },
 });
 
-export const adminConsoleServerPlugin = defineServerPlugin({
-  id: "admin-console",
-  name: "Admin Console",
-  description: "Core admin dashboard, general settings, site mirror, and system notices",
+export const r2MirrorServerPlugin = defineServerPlugin({
+  id: "r2-mirror",
+  name: "R2 Site Mirror",
+  description: "R2 static site mirror sync and cache header settings",
   defaultEnabled: true,
+  inject: { required: ["router"], optional: ["mirrorSync"] },
   apply(ctx) {
+    const router = ctx.require("router");
+    ctx.onDispose(
+      router.lazy("/v1/admin/mirror", () =>
+        import("./routes.ts").then((m) =>
+          m.createAdminMirrorRoutes(
+            () => ctx.service("mirrorSync") as MirrorSyncHandler | undefined,
+          ),
+        ),
+      ),
+    );
     ctx.on("admin:settings-sections", (sections) => [...sections, r2CacheSettingsSection]);
   },
 });
 
-export default adminConsoleServerPlugin;
+export default r2MirrorServerPlugin;

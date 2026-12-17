@@ -4,12 +4,12 @@ import {
   AdminBatchBar,
   AdminBatchControls,
   AdminListState,
-  adminMediaApi,
   toastApiError,
   useAdminI18n,
   useBatchSelection,
   useCachedList,
 } from "@openrin/admin-sdk";
+import { adminMediaApi } from "@openrin/blog-admin";
 import {
   buildMediaVariantsLookup,
   LOCALE_LABELS,

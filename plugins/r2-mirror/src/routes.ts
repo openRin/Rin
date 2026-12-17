@@ -1,17 +1,10 @@
 import type { MirrorStatusDTO, MirrorSyncJobDTO } from "@openrin/contracts";
-import { resolveMirrorBucket } from "../cf-bindings.ts";
-import type { RinEnv, ServerEnv } from "../env.ts";
-import { AppError } from "../errors.ts";
-import { requirePermission } from "../middleware/auth.ts";
-import { Router } from "../router.ts";
+import { Router, resolveMirrorBucket, type ServerEnv } from "@openrin/server";
+import { requirePermission } from "@openrin/server/auth";
+import { AppError } from "@openrin/server/errors";
+import type { MirrorSyncHandler } from "./types.ts";
 
-export type MirrorSyncHandler = (
-  origin: string,
-  env: RinEnv,
-  options?: { background?: boolean },
-) => Promise<Record<string, unknown>>;
-
-export function createAdminMirrorRoutes(onMirrorSync?: MirrorSyncHandler) {
+export function createAdminMirrorRoutes(getMirrorSync: () => MirrorSyncHandler | undefined) {
   const app = new Router<ServerEnv>();
 
   app.get("/status", requirePermission("site:manage"), async (c) => {
@@ -109,6 +102,7 @@ export function createAdminMirrorRoutes(onMirrorSync?: MirrorSyncHandler) {
   });
 
   app.post("/sync", requirePermission("site:manage"), async (c) => {
+    const onMirrorSync = getMirrorSync();
     if (!resolveMirrorBucket(c.env) || !onMirrorSync) {
       throw new AppError("BAD_REQUEST", 400, "R2 mirror bucket (SITE_BUCKET) is not configured");
     }

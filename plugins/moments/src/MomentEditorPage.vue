@@ -1,14 +1,11 @@
 <script setup lang="ts">
+import { AdminSkeleton, coreApi, toastApiError, useAdminI18n } from "@openrin/admin-sdk";
 import {
-  AdminSkeleton,
   AiTranslateDialog,
-  coreApi,
   type ExistingTargetContent,
   MarkdownEditor,
   type TranslateApplyPayload,
-  toastApiError,
-  useAdminI18n,
-} from "@openrin/admin-sdk";
+} from "@openrin/blog-admin";
 import {
   LOCALE_LABELS,
   type MomentDTO,

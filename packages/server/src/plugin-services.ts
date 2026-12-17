@@ -1,5 +1,5 @@
 import type { Permission, RinD1Database, Role } from "@openrin/contracts";
-import { dispatchWebhook, hasPermission, readSetting, SETTING_KEYS } from "@openrin/core";
+import { hasPermission, readSetting, SETTING_KEYS } from "@openrin/core";
 import { createPluginKvStore, validatePluginTableName } from "@openrin/db";
 import type {
   AiService,
@@ -27,10 +27,8 @@ import type { Router } from "./router.ts";
 import {
   DEFAULT_AI_CONFIG,
   DEFAULT_STORAGE_S3,
-  DEFAULT_WEBHOOK_CONFIG,
   type StoredAiConfig,
   type StoredStorageConfig,
-  type StoredWebhookConfig,
 } from "./settings-store.ts";
 import { enqueueTask } from "./task-queue.ts";
 
@@ -241,15 +239,6 @@ export function createHostServices(
     async notify(event, payload) {
       if (notificationDispatcher) {
         await notificationDispatcher(event, payload);
-        return;
-      }
-      const webhookCfg = await readSetting<StoredWebhookConfig>(
-        state.db,
-        SETTING_KEYS.WEBHOOK_CONFIG,
-        DEFAULT_WEBHOOK_CONFIG,
-      );
-      if (webhookCfg.url) {
-        await dispatchWebhook(webhookCfg, event, payload);
       }
     },
     async enqueue(event, payload) {

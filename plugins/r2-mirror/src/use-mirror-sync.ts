@@ -1,10 +1,7 @@
-import type { MirrorStatusDTO, MirrorSyncJobDTO } from "@openrin/contracts";
+import { apiRequest, mutateJson, toastApiError, useAdminI18n } from "@openrin/admin-sdk";
+import type { MirrorStatusDTO, MirrorSyncJobDTO, MirrorSyncResponseDTO } from "@openrin/contracts";
 import { toast } from "@openrin/ui";
 import { computed, ref } from "vue";
-import { coreApi } from "./core-api.ts";
-import { registerMirrorRebuildHandler } from "./http.ts";
-import { useAdminI18n } from "./i18n.ts";
-import { toastApiError } from "./ui-utils.ts";
 
 const mirrorStatus = ref<MirrorStatusDTO | null>(null);
 const startingSync = ref(false);
@@ -61,7 +58,7 @@ function handleJobTransition(next: MirrorStatusDTO | null) {
 
 async function refreshMirrorStatus(): Promise<MirrorStatusDTO | null> {
   try {
-    const next = await coreApi.getMirrorStatus();
+    const next = await apiRequest<MirrorStatusDTO>("/api/v1/admin/mirror/status");
     mirrorStatus.value = next;
     loaded = true;
     handleJobTransition(next);
@@ -111,14 +108,15 @@ export function markMirrorNeedsRebuild(): void {
   }
 }
 
-registerMirrorRebuildHandler(markMirrorNeedsRebuild);
-
 export async function triggerMirrorSync(): Promise<void> {
   if (syncingMirror.value) return;
   const { t } = useAdminI18n();
   startingSync.value = true;
   try {
-    const res = await coreApi.syncMirror({ background: true });
+    const res = await mutateJson<MirrorSyncResponseDTO>(
+      "POST",
+      "/api/v1/admin/mirror/sync?background=1",
+    );
     if (res.background && res.accepted) {
       wasRunning = true;
       if (mirrorStatus.value) {
