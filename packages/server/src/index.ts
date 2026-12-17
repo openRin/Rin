@@ -106,8 +106,8 @@ export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEn
 
   app.route("/v1", createPublicRoutes(themes, moduleManifests, staticLockedIds));
 
-  app.notFound((c) =>
-    c.json(localizedErrorPayload(c, "NOT_FOUND", "common.endpointNotFound"), 404),
+  app.notFound(async (c) =>
+    c.json(await localizedErrorPayload(c, "NOT_FOUND", "common.endpointNotFound"), 404),
   );
   app.onError(handleAppError);
 

@@ -8,14 +8,20 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./ai-summary": "./src/ai-summary.ts",
+    "./ai-translate": "./src/ai-translate-entry.ts",
     "./analytics": "./src/routes/analytics-public.ts",
+    "./analytics-insights-core": "./src/analytics-insights-core/index.ts",
     "./bindings": "./src/cf-bindings.ts",
+    "./entry-writer": "./src/services/entry-writer.ts",
+    "./fts": "./src/fts.ts",
     "./health": "./src/routes/health.ts",
+    "./internal-context": "./src/middleware/internal-context.ts",
+    "./mcp-tools": "./src/mcp/tools.ts",
+    "./media-usage": "./src/media-usage.ts",
     "./meta": "./src/routes/meta.ts",
     "./plugin-helpers": "./src/plugin-helpers.ts",
-    "./runtime": "./src/runtime.ts",
-    "./mcp-tools": "./src/mcp/tools.ts",
-    "./analytics-insights-core": "./src/analytics-insights-core/index.ts"
+    "./runtime": "./src/runtime.ts"
   },
   "scripts": {
     "check": "tsc --noEmit",

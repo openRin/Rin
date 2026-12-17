@@ -256,8 +256,8 @@ export function createPublicAnalyticsApp(): Router<ServerEnv> {
   const app = new Router<ServerEnv>();
   app.use("*", serverTimingMiddleware);
   app.route("/api/v1/analytics", createPublicAnalyticsRoutes());
-  app.notFound((c) =>
-    c.json(localizedErrorPayload(c, "NOT_FOUND", "common.endpointNotFound"), 404),
+  app.notFound(async (c) =>
+    c.json(await localizedErrorPayload(c, "NOT_FOUND", "common.endpointNotFound"), 404),
   );
   app.onError(handleAppError);
   return app;

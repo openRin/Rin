@@ -16,9 +16,6 @@ import {
 import { findOne, insertRow, prepDelete, prepInsert, prepUpdate, type TableRow } from "@openrin/db";
 import {
   AppError,
-  compileTranslation,
-  enqueueOrRunTask,
-  generateAiSummaryForEntry,
   parseIdParam,
   parseOptionalPagination,
   Router,
@@ -28,11 +25,8 @@ import {
   resolveTaskQueue,
   type ServerEnv,
   safeJsonParse,
-  syncMediaReferencesSafe,
   validateJson,
 } from "@openrin/server/plugin-helpers";
-import { registerEntryBatchRoutes } from "./entries-batch.ts";
-import { registerEntryBulkRoutes } from "./entries-bulk.ts";
 
 function isUniqueSlugError(err: unknown): boolean {
   return err instanceof Error && /UNIQUE constraint failed/i.test(err.message);
@@ -216,8 +210,16 @@ export function createEntryRoutes() {
     return c.json({ items, total });
   });
 
-  registerEntryBatchRoutes(app);
-  registerEntryBulkRoutes(app);
+  app.lazy("/stale-renders", () =>
+    import("./entries-batch.ts").then((m) => m.createStaleRendersRouter()),
+  );
+  app.lazy("/translate-batch", () =>
+    import("./entries-batch.ts").then((m) => m.createTranslateBatchRouter()),
+  );
+  app.lazy("/batch", () => import("./entries-bulk.ts").then((m) => m.createEntryBulkRouter()));
+  app.patch("/:id/translations/:locale/render", async (c) =>
+    (await import("./entries-batch.ts")).handlePatchTranslationRender(c),
+  );
 
   app.get("/:id", async (c) => {
     const user = c.get("user")!;
@@ -339,6 +341,7 @@ export function createEntryRoutes() {
 
     const host = c.get("pluginHost");
     const markdownHooks = host?.kernel.service("markdown")?.getHooks();
+    const { compileTranslation } = await import("@openrin/server/entry-writer");
     for (const [sortOrder, tr] of input.translations.entries()) {
       const compiled = compileTranslation(tr, markdownHooks);
       writeStmts.push(
@@ -386,6 +389,7 @@ export function createEntryRoutes() {
       refTexts.push(tr.contentMd, tr.renderedHtml);
     }
     const refLabel = input.translations.find((t) => t.title.trim())?.title.trim() || finalSlug;
+    const { syncMediaReferencesSafe } = await import("@openrin/server/media-usage");
     await syncMediaReferencesSafe(c.get("rawDb"), "entry", created.id, refLabel, refTexts);
 
     if (host) {
@@ -490,6 +494,7 @@ export function createEntryRoutes() {
 
     const host = c.get("pluginHost");
     const markdownHooks = host?.kernel.service("markdown")?.getHooks();
+    const { compileTranslation } = await import("@openrin/server/entry-writer");
     for (const [sortOrder, tr] of input.translations.entries()) {
       const compiled = compileTranslation(tr, markdownHooks);
       writeStmts.push(
@@ -547,6 +552,7 @@ export function createEntryRoutes() {
       refTexts.push(tr.contentMd, tr.renderedHtml);
     }
     const refLabel = input.translations.find((t) => t.title.trim())?.title.trim() || nextSlug;
+    const { syncMediaReferencesSafe } = await import("@openrin/server/media-usage");
     await syncMediaReferencesSafe(c.get("rawDb"), "entry", id, refLabel, refTexts);
 
     if (host) {
@@ -595,6 +601,7 @@ export function createEntryRoutes() {
       results[1] as D1Result<{ value_json?: string }>,
     );
 
+    const { syncMediaReferencesSafe } = await import("@openrin/server/media-usage");
     await syncMediaReferencesSafe(c.get("rawDb"), "entry", id, "", []);
 
     const host = c.get("pluginHost");
@@ -640,17 +647,20 @@ export function createEntryRoutes() {
     }
 
     if (resolveTaskQueue(c.env) && !override) {
+      const { enqueueOrRunTask } = await import("@openrin/server/runtime");
       await enqueueOrRunTask(
         c.env,
         c.executionCtx,
         { type: "ai-summary", data: { entryId: id, locale } },
         async () => {
+          const { generateAiSummaryForEntry } = await import("@openrin/server/ai-summary");
           await generateAiSummaryForEntry(db, id, locale, undefined, "en", c.env);
         },
       );
       return c.json({ ok: true, queued: true });
     }
 
+    const { generateAiSummaryForEntry } = await import("@openrin/server/ai-summary");
     const res = await generateAiSummaryForEntry(
       db,
       id,

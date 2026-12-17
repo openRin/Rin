@@ -9,12 +9,7 @@ import {
   prepareCacheEpochBumpStatement,
 } from "@openrin/core";
 import { chunkArray } from "@openrin/db";
-import {
-  AppError,
-  type Router,
-  type ServerEnv,
-  validateJson,
-} from "@openrin/server/plugin-helpers";
+import { AppError, Router, type ServerEnv, validateJson } from "@openrin/server/plugin-helpers";
 
 interface TranslationFtsRow {
   entry_id: number;
@@ -62,8 +57,9 @@ function collectAffectedIds(
   return affectedIds;
 }
 
-export function registerEntryBulkRoutes(app: Router<ServerEnv>): void {
-  app.post("/batch", validateJson(BatchEntriesSchema, "entries.invalidBatchPayload"), async (c) => {
+export function createEntryBulkRouter(): Router<ServerEnv> {
+  const app = new Router<ServerEnv>();
+  app.post("/", validateJson(BatchEntriesSchema, "entries.invalidBatchPayload"), async (c) => {
     const user = c.get("user")!;
     const isAny = hasPermission(user.role, "entries:manage:any");
     const isOwn = hasPermission(user.role, "entries:manage:own");
@@ -201,4 +197,5 @@ export function registerEntryBulkRoutes(app: Router<ServerEnv>): void {
       cacheEpoch,
     } satisfies BatchEntriesResponse);
   });
+  return app;
 }

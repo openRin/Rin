@@ -5,12 +5,8 @@ import {
   type SupportedLocale,
   v,
 } from "@openrin/contracts";
-import {
-  isServerErrorKey,
-  resolveRequestLocale,
-  type ServerErrorKey,
-  translateServerError,
-} from "@openrin/i18n/errors";
+import type { ServerErrorKey } from "@openrin/i18n/errors";
+import { resolveRequestLocale } from "@openrin/i18n/routing";
 import type { ContentfulStatusCode, EnvSpec, MiddlewareHandler, RouterContext } from "./router.ts";
 
 export interface AppErrorOptions {
@@ -42,19 +38,16 @@ export class AppError extends Error {
     messageOrKey: string,
     optionsOrDetails?: AppErrorOptions | unknown,
   ) {
-    const isKey = isServerErrorKey(messageOrKey);
+    const looksLikeKey = !messageOrKey.includes(" ") && messageOrKey.includes(".");
     const opts =
-      isKey && optionsOrDetails && typeof optionsOrDetails === "object"
+      looksLikeKey && optionsOrDetails && typeof optionsOrDetails === "object"
         ? (optionsOrDetails as AppErrorOptions)
         : undefined;
-    const fallbackMessage = isKey
-      ? translateServerError("en", messageOrKey, opts?.params)
-      : messageOrKey;
-    super(fallbackMessage);
+    super(messageOrKey);
     this.code = code;
     this.status = status;
-    if (isKey) {
-      this.messageKey = messageOrKey;
+    if (looksLikeKey) {
+      this.messageKey = messageOrKey as ServerErrorKey;
       this.params = opts?.params;
       this.details = opts?.details;
     } else {
@@ -81,23 +74,24 @@ export function errorPayload(
   };
 }
 
-export function localizedErrorPayload(
+export async function localizedErrorPayload(
   c: RouterContext<EnvSpec>,
   code: ApiErrorCode,
   key: ServerErrorKey,
   options?: AppErrorOptions,
-): ApiErrorResponse {
+): Promise<ApiErrorResponse> {
+  const { translateServerError } = await import("@openrin/i18n/errors");
   const locale = resolveRequestLocaleFromContext(c);
   const message = translateServerError(locale, key, options?.params);
   return errorPayload(code, message, options?.details, key, options?.params);
 }
 
-export function validationErrorResponse(
+export async function validationErrorResponse(
   c: RouterContext<EnvSpec>,
   key: ServerErrorKey,
   issues: unknown,
-): Response {
-  return c.json(localizedErrorPayload(c, "VALIDATION_ERROR", key, { details: issues }), 400);
+): Promise<Response> {
+  return c.json(await localizedErrorPayload(c, "VALIDATION_ERROR", key, { details: issues }), 400);
 }
 
 export function validateJson<TIn, TOut>(
@@ -120,16 +114,14 @@ export function validateJson<TIn, TOut>(
   };
 }
 
-export function handleAppError(err: Error, c: RouterContext<EnvSpec>): Response {
+export async function handleAppError(err: Error, c: RouterContext<EnvSpec>): Promise<Response> {
+  const { isServerErrorKey, translateServerError } = await import("@openrin/i18n/errors");
   const locale = resolveRequestLocaleFromContext(c);
   if (err instanceof AppError) {
-    const message = err.messageKey
-      ? translateServerError(locale, err.messageKey, err.params)
-      : err.message;
-    return c.json(
-      errorPayload(err.code, message, err.details, err.messageKey, err.params),
-      err.status,
-    );
+    const validKey =
+      err.messageKey && isServerErrorKey(err.messageKey) ? err.messageKey : undefined;
+    const message = validKey ? translateServerError(locale, validKey, err.params) : err.message;
+    return c.json(errorPayload(err.code, message, err.details, validKey, err.params), err.status);
   }
 
   console.error("Unhandled server error:", err);

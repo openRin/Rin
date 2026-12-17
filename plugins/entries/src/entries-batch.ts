@@ -7,6 +7,7 @@ import {
   type StaleRenderItemDTO,
   type StaleRendersResponse,
   type SupportedLocale,
+  v,
 } from "@openrin/contracts";
 import {
   canManageEntry,
@@ -30,7 +31,8 @@ import {
   cancelBatchTranslateJob,
   enqueueOrRunTaskBatch,
   parseIdParam,
-  type Router,
+  Router,
+  type RouterContext,
   readBatchTranslateJob,
   resolveRequestLocaleFromContext,
   resolveTaskQueue,
@@ -41,10 +43,12 @@ import {
   startBatchTranslateJob,
   translateEntryToLocale,
   validateJson,
+  validationErrorResponse,
 } from "@openrin/server/plugin-helpers";
 
-export function registerEntryBatchRoutes(app: Router<ServerEnv>): void {
-  app.get("/stale-renders", async (c) => {
+export function createStaleRendersRouter(): Router<ServerEnv> {
+  const app = new Router<ServerEnv>();
+  app.get("/", async (c) => {
     const user = c.get("user")!;
     if (
       !hasPermission(user.role, "entries:manage:any") &&
@@ -101,8 +105,12 @@ export function registerEntryBatchRoutes(app: Router<ServerEnv>): void {
 
     return c.json(payload);
   });
+  return app;
+}
 
-  app.get("/translate-batch/status", async (c) => {
+export function createTranslateBatchRouter(): Router<ServerEnv> {
+  const app = new Router<ServerEnv>();
+  app.get("/status", async (c) => {
     const user = c.get("user")!;
     if (
       !hasPermission(user.role, "entries:manage:any") &&
@@ -116,7 +124,7 @@ export function registerEntryBatchRoutes(app: Router<ServerEnv>): void {
   });
 
   app.post(
-    "/translate-batch",
+    "/",
     validateJson(BatchTranslateEntriesSchema, "ai.invalidTranslatePayload"),
     async (c) => {
       const user = c.get("user")!;
@@ -317,7 +325,7 @@ export function registerEntryBatchRoutes(app: Router<ServerEnv>): void {
   );
 
   app.post(
-    "/translate-batch/step",
+    "/step",
     validateJson(BatchTranslateStepSchema, "ai.invalidTranslatePayload"),
     async (c) => {
       const user = c.get("user")!;
@@ -352,7 +360,7 @@ export function registerEntryBatchRoutes(app: Router<ServerEnv>): void {
     },
   );
 
-  app.post("/translate-batch/cancel", async (c) => {
+  app.post("/cancel", async (c) => {
     const user = c.get("user")!;
     if (
       !hasPermission(user.role, "entries:manage:any") &&
@@ -372,54 +380,63 @@ export function registerEntryBatchRoutes(app: Router<ServerEnv>): void {
     const job = await cancelBatchTranslateJob(c.get("rawDb"), jobId);
     return c.json({ ok: true, job });
   });
+  return app;
+}
 
-  app.patch(
-    "/:id/translations/:locale/render",
-    validateJson(PatchTranslationRenderSchema, "entries.invalidRenderPayload"),
-    async (c) => {
-      const user = c.get("user")!;
-      const id = parseIdParam(c, "id", "entries.invalidId");
-      const locale = c.req.param("locale");
+export async function handlePatchTranslationRender(c: RouterContext<ServerEnv>): Promise<Response> {
+  let rawBody: unknown;
+  try {
+    rawBody = await c.req.json();
+  } catch {
+    return validationErrorResponse(c, "entries.invalidRenderPayload", [
+      { message: "Invalid JSON body" },
+    ]);
+  }
+  const parsed = v.safeParse(PatchTranslationRenderSchema, rawBody);
+  if (!parsed.success) {
+    return validationErrorResponse(c, "entries.invalidRenderPayload", parsed.issues);
+  }
+  const input = parsed.output;
+  const user = c.get("user")!;
+  const id = parseIdParam(c, "id", "entries.invalidId");
+  const locale = c.req.param("locale");
 
-      const db = c.get("db");
-      const entryRow = await findOne(db, "entries", { id });
-      if (!entryRow) {
-        throw new AppError("NOT_FOUND", 404, "entries.notFound");
-      }
-      if (!canManageEntry(user, entryRow.author_id)) {
-        throw new AppError("FORBIDDEN", 403, "entries.notOwner");
-      }
+  const db = c.get("db");
+  const entryRow = await findOne(db, "entries", { id });
+  if (!entryRow) {
+    throw new AppError("NOT_FOUND", 404, "entries.notFound");
+  }
+  if (!canManageEntry(user, entryRow.author_id)) {
+    throw new AppError("FORBIDDEN", 403, "entries.notOwner");
+  }
 
-      const input = c.req.valid<InferOutput<typeof PatchTranslationRenderSchema>>("json");
-      const clean = sanitizeRenderedHtml(input.renderedHtml);
-      const { html, toc: extractedToc } = injectHeadingIdsAndExtractToc(clean);
-      const plainText = extractPlainText(html);
-      const toc = input.toc && input.toc.length > 0 ? input.toc : extractedToc;
-      const features = input.features ?? detectFeatures("", html);
+  const clean = sanitizeRenderedHtml(input.renderedHtml);
+  const { html, toc: extractedToc } = injectHeadingIdsAndExtractToc(clean);
+  const plainText = extractPlainText(html);
+  const toc = input.toc && input.toc.length > 0 ? input.toc : extractedToc;
+  const features = input.features ?? detectFeatures("", html);
 
-      const nowIso = new Date().toISOString();
-      const results = await db.batch([
-        prepUpdate(
-          db,
-          "entry_translations",
-          {
-            rendered_html: html,
-            toc_json: JSON.stringify(toc),
-            features_json: JSON.stringify(features),
-            render_version: input.renderVersion,
-            render_mode: input.renderMode,
-            plain_text: plainText,
-            updated_at: nowIso,
-          },
-          { entry_id: id, locale },
-        ),
-        prepareCacheEpochBumpStatement(db, nowIso),
-      ]);
+  const nowIso = new Date().toISOString();
+  const results = await db.batch([
+    prepUpdate(
+      db,
+      "entry_translations",
+      {
+        rendered_html: html,
+        toc_json: JSON.stringify(toc),
+        features_json: JSON.stringify(features),
+        render_version: input.renderVersion,
+        render_mode: input.renderMode,
+        plain_text: plainText,
+        updated_at: nowIso,
+      },
+      { entry_id: id, locale },
+    ),
+    prepareCacheEpochBumpStatement(db, nowIso),
+  ]);
 
-      const cacheEpoch = parseCacheEpochFromBatchResult(
-        results[1] as D1Result<{ value_json?: string }>,
-      );
-      return c.json({ ok: true, cacheEpoch });
-    },
+  const cacheEpoch = parseCacheEpochFromBatchResult(
+    results[1] as D1Result<{ value_json?: string }>,
   );
+  return c.json({ ok: true, cacheEpoch });
 }

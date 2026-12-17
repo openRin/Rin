@@ -29,7 +29,7 @@ export default defineServerPlugin({
 
     const syncFromDb = async (entryId: number, status: string) => {
       const [{ syncEntryFts }, trs] = await Promise.all([
-        import("@openrin/server/plugin-helpers"),
+        import("@openrin/server/fts"),
         db
           .prepare(
             "SELECT locale, title, summary, plain_text FROM entry_translations WHERE entry_id = ?",
@@ -56,13 +56,13 @@ export default defineServerPlugin({
       if (status === "published") {
         await syncFromDb(entryId, status);
       } else {
-        const { deleteEntryFts } = await import("@openrin/server/plugin-helpers");
+        const { deleteEntryFts } = await import("@openrin/server/fts");
         await deleteEntryFts(db, entryId).catch(() => {});
       }
     });
 
     ctx.on("entry:after-delete", async ({ entryId }) => {
-      const { deleteEntryFts } = await import("@openrin/server/plugin-helpers");
+      const { deleteEntryFts } = await import("@openrin/server/fts");
       await deleteEntryFts(db, entryId).catch(() => {});
     });
 

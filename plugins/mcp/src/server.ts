@@ -76,7 +76,7 @@ export default defineServerPlugin({
               headers,
               ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
             });
-            const { attachInternalContext } = await import("@openrin/server/plugin-helpers");
+            const { attachInternalContext } = await import("@openrin/server/internal-context");
             attachInternalContext(req, {
               user: toolCtx.user,
               authMode: toolCtx.authMode,

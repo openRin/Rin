@@ -24,7 +24,7 @@ export default defineServerPlugin<AiSummaryConfig>({
         const entryId = Number(data.entryId);
         const locale = typeof data.locale === "string" ? data.locale : undefined;
         if (Number.isFinite(entryId) && entryId > 0) {
-          const { generateAiSummaryForEntry } = await import("@openrin/server/plugin-helpers");
+          const { generateAiSummaryForEntry } = await import("@openrin/server/ai-summary");
           await generateAiSummaryForEntry(
             qCtx.db as unknown as D1Database,
             entryId,
@@ -52,7 +52,7 @@ export default defineServerPlugin<AiSummaryConfig>({
         const jobId = typeof data.jobId === "string" ? data.jobId : undefined;
 
         if (Number.isFinite(entryId) && entryId > 0 && targetLocale) {
-          const { translateEntryToLocale } = await import("@openrin/server/plugin-helpers");
+          const { translateEntryToLocale } = await import("@openrin/server/ai-translate");
           const res = await translateEntryToLocale(
             qCtx.db as unknown as D1Database,
             entryId,
@@ -75,7 +75,7 @@ export default defineServerPlugin<AiSummaryConfig>({
     if (config.autoSummarizeOnPublish) {
       ctx.on("entry:after-publish", async ({ entryId }) => {
         const db = ctx.require("db").raw as unknown as D1Database;
-        const { generateAiSummaryForEntry } = await import("@openrin/server/plugin-helpers");
+        const { generateAiSummaryForEntry } = await import("@openrin/server/ai-summary");
         await generateAiSummaryForEntry(db, entryId, undefined, undefined, "en").catch(() => {});
       });
     }
