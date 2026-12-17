@@ -12,9 +12,9 @@ import {
   storeMediaVariants,
 } from "./media-compress.ts";
 import type { RouterContext } from "./router.ts";
-import { enqueueOrRunTask } from "./runtime.ts";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "./settings-store.ts";
 import { joinStorageKey, putStorageObject } from "./storage.ts";
+import { enqueueOrRunTask } from "./task-queue.ts";
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const MAX_PUBLIC_AVATAR_BYTES = 2 * 1024 * 1024;

@@ -283,7 +283,7 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
       new Request("http://localhost/v1/admin/settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json", Cookie: cookie },
-        body: JSON.stringify({ friends: { autoAccept: true } }),
+        body: JSON.stringify({ sections: { friends: { autoAccept: true } } }),
       }),
       env,
     );
@@ -294,7 +294,9 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
         method: "PATCH",
         headers: { "Content-Type": "application/json", Cookie: cookie },
         body: JSON.stringify({
-          friends: { noticeMd: "## 申请须知\n\n请先添加本站友链<script>alert(1)</script>" },
+          sections: {
+            friends: { noticeMd: "## 申请须知\n\n请先添加本站友链<script>alert(1)</script>" },
+          },
         }),
       }),
       env,
@@ -306,10 +308,10 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
       env,
     );
     const adminSettings = (await adminSettingsRes.json()) as {
-      friends: { autoAccept: boolean; noticeMd: string };
+      sections: { friends: { autoAccept: boolean; noticeMd: string } };
     };
-    expect(adminSettings.friends.autoAccept).toBe(true);
-    expect(adminSettings.friends.noticeMd).toContain("## 申请须知");
+    expect(adminSettings.sections.friends.autoAccept).toBe(true);
+    expect(adminSettings.sections.friends.noticeMd).toContain("## 申请须知");
 
     // Create a published listed page ("about") and an unlisted/draft page
     const createAboutRes = await app.fetch(
@@ -358,13 +360,14 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
     expect(siteRes.status).toBe(200);
     const siteJson = (await siteRes.json()) as {
       site: {
-        friendsNoticeHtml?: string;
         navPages?: Array<{ slug: string; titles: Record<string, string> }>;
       };
     };
-    expect(siteJson.site.friendsNoticeHtml).toContain("<h2");
-    expect(siteJson.site.friendsNoticeHtml).toContain("申请须知");
-    expect(siteJson.site.friendsNoticeHtml).not.toContain("<script>");
+    const { fetchFriendsPageFast } = await import("../../../../plugins/friends/src/fast-reader.ts");
+    const friendsPage = await fetchFriendsPageFast(env.DB);
+    expect(friendsPage.noticeHtml).toContain("<h2");
+    expect(friendsPage.noticeHtml).toContain("申请须知");
+    expect(friendsPage.noticeHtml).not.toContain("<script>");
     expect(siteJson.site.navPages?.some((p) => p.slug === "about" && p.titles.en === "About")).toBe(
       true,
     );
@@ -382,11 +385,13 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
         method: "PATCH",
         headers: { "Content-Type": "application/json", Cookie: cookie },
         body: JSON.stringify({
-          ai: {
-            apiUrl: "https://ai.example/v1",
-            model: "gpt-4o-mini",
-            prompt: "Summarize concisely.",
-            apiKey: "sk-test",
+          sections: {
+            ai: {
+              apiUrl: "https://ai.example/v1",
+              model: "gpt-4o-mini",
+              prompt: "Summarize concisely.",
+              apiKey: "sk-test",
+            },
           },
         }),
       }),

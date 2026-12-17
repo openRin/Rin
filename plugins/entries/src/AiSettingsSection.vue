@@ -1,8 +1,13 @@
 <script setup lang="ts">
-import { AdminSectionCard, type SettingsFormState, useAdminI18n } from "@openrin/admin-sdk";
+import {
+  AdminSectionCard,
+  ensureSettingsSection,
+  type SettingsFormState,
+  useAdminI18n,
+} from "@openrin/admin-sdk";
 import { DEFAULT_WORKERS_AI_MODEL } from "@openrin/contracts";
 import { RinBadge, RinCheckbox, RinColumn, RinGrid, RinInput } from "@openrin/ui";
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 
 const props = defineProps<{
   form: SettingsFormState;
@@ -10,13 +15,24 @@ const props = defineProps<{
 
 const { t } = useAdminI18n();
 
-const useExternalAi = ref(Boolean(props.form.hasAiKey || props.form.aiApiKey.trim()));
+const ai = computed(() =>
+  ensureSettingsSection(props.form, "ai", {
+    apiUrl: "",
+    model: "",
+    workersAiModel: "",
+    prompt: "",
+    apiKey: "",
+    hasApiKey: false,
+    workersAiBound: false,
+    workersAiBindingName: null as string | null,
+  }),
+);
+
+const useExternalAi = ref(Boolean(ai.value.hasApiKey || ai.value.apiKey.trim()));
 watch(
-  () => props.form.hasAiKey,
+  () => ai.value.hasApiKey,
   (hasKey) => {
-    if (hasKey) {
-      useExternalAi.value = true;
-    }
+    if (hasKey) useExternalAi.value = true;
   },
 );
 </script>
@@ -24,25 +40,25 @@ watch(
 <template>
   <AdminSectionCard
     :title="t('adminSettings.aiSection')"
-    :description="props.form.workersAiBound ? t('adminSettings.workersAiBoundHint') : t('adminSettings.workersAiHint')"
+    :description="ai.workersAiBound ? t('adminSettings.workersAiBoundHint') : t('adminSettings.workersAiHint')"
   >
     <template #badges>
-      <RinBadge :tone="props.form.workersAiBound ? 'success' : 'muted'">
+      <RinBadge :tone="ai.workersAiBound ? 'success' : 'muted'">
         {{
-          props.form.workersAiBound
-            ? t("adminSettings.workersAiBound", { name: props.form.workersAiBindingName ?? "AI" })
+          ai.workersAiBound
+            ? t("adminSettings.workersAiBound", { name: ai.workersAiBindingName ?? "AI" })
             : t("adminSettings.workersAiNotBound")
         }}
       </RinBadge>
-      <RinBadge v-if="props.form.hasAiKey" tone="success">
+      <RinBadge v-if="ai.hasApiKey" tone="success">
         {{ t("adminSettings.secretSet") }}
       </RinBadge>
     </template>
-    <template v-if="props.form.workersAiBound">
+    <template v-if="ai.workersAiBound">
       <RinColumn :gap="1">
         <RinInput
           id="workers-ai-model"
-          v-model="props.form.workersAiModel"
+          v-model="ai.workersAiModel"
           :label="t('adminSettings.workersAiModel')"
           :placeholder="DEFAULT_WORKERS_AI_MODEL"
         />
@@ -56,12 +72,12 @@ watch(
         :label="t('adminSettings.aiUseExternalOverride')"
       />
     </template>
-    <RinGrid v-if="!props.form.workersAiBound || useExternalAi" :cols="3" :gap="3">
-      <RinInput id="ai-url" v-model="props.form.aiApiUrl" :label="t('adminSettings.aiApiUrl')" />
-      <RinInput id="ai-model" v-model="props.form.aiModel" :label="t('adminSettings.aiModel')" />
+    <RinGrid v-if="!ai.workersAiBound || useExternalAi" :cols="3" :gap="3">
+      <RinInput id="ai-url" v-model="ai.apiUrl" :label="t('adminSettings.aiApiUrl')" />
+      <RinInput id="ai-model" v-model="ai.model" :label="t('adminSettings.aiModel')" />
       <RinInput
         id="ai-key"
-        v-model="props.form.aiApiKey"
+        v-model="ai.apiKey"
         type="password"
         :label="t('adminSettings.aiApiKey')"
       />

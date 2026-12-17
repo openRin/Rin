@@ -1,7 +1,7 @@
 import type { SupportedLocale } from "@openrin/contracts";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
+import type { RinEnv } from "@openrin/server";
 import { registerPluginMcpTools } from "@openrin/server/mcp-tools";
-import type { RinEnv } from "@openrin/server/plugin-helpers";
 
 export const entriesServerPlugin = defineServerPlugin({
   id: "entries",

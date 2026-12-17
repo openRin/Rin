@@ -3,12 +3,8 @@ import {
   BUILTIN_FEATURE_MANIFESTS,
   type FeatureManifest,
   type InferOutput,
-  type MirrorStatusDTO,
-  type MirrorSyncJobDTO,
   type ThemeMetadata,
-  UpdateModulesSchema,
   UpdateSiteSettingsSchema,
-  UpdateThemeSchema,
 } from "@openrin/contracts";
 import {
   parseCacheEpochFromBatchResult,
@@ -18,51 +14,25 @@ import {
   resolveModuleStates,
   SETTING_KEYS,
   type SiteSettingBatchEntry,
-  upsertSiteSettingsWithEpochBump,
 } from "@openrin/core";
 import { renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
+import type { AdminSettingsSection, PreserveSecretEntry } from "@openrin/plugin-kernel/server";
 import { resolveThemeSettings } from "@openrin/theme-sdk";
-import { resolveMirrorBucket, resolveR2Bucket, resolveWorkersAi } from "../cf-bindings.ts";
-import type { RinEnv, ServerEnv } from "../env.ts";
+import { resolveR2Bucket, resolveWorkersAi } from "../cf-bindings.ts";
+import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
+import { HOST_SETTINGS_SECTIONS } from "../host-settings-sections.ts";
 import { requirePermission } from "../middleware/auth.ts";
 import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
-import { invalidateServerPluginSnapshot, type ServerPluginHost } from "../plugin-host.ts";
+import type { ServerPluginHost } from "../plugin-host.ts";
 import { Router } from "../router.ts";
-import { invalidateOAuthConfigCache } from "../runtime-caches.ts";
 import {
-  DEFAULT_AI_CONFIG,
-  DEFAULT_COMMENTS_CONFIG,
-  DEFAULT_FRIENDS_CONFIG,
-  DEFAULT_FRIENDS_NOTICE,
-  DEFAULT_OAUTH_GITHUB,
   DEFAULT_SITE_FOOTER,
-  DEFAULT_STORAGE_S3,
-  DEFAULT_WEBHOOK_CONFIG,
-  type StoredAiConfig,
-  type StoredCommentsConfig,
-  type StoredFriendsConfig,
-  type StoredFriendsNotice,
-  type StoredGitHubOAuthConfig,
   type StoredSiteFooter,
-  type StoredStorageConfig,
-  type StoredWebhookConfig,
   validateOriginUrl,
 } from "../settings-store.ts";
-import { normalizeHttpUrl } from "../storage.ts";
-import type { StoredTurnstilePublic } from "../turnstile.ts";
 import { safeJsonParse } from "../utils.ts";
 import { invalidateMetaSettingCaches } from "./meta.ts";
-
-export type {
-  StoredAiConfig,
-  StoredCommentsConfig,
-  StoredFriendsConfig,
-  StoredFriendsNotice,
-  StoredSiteFooter,
-  StoredStorageConfig,
-  StoredWebhookConfig,
-};
 
 interface RawSettingRow {
   key: string;
@@ -70,23 +40,25 @@ interface RawSettingRow {
   is_public?: number;
 }
 
+async function collectSettingsSections(
+  host?: ServerPluginHost,
+): Promise<readonly AdminSettingsSection[]> {
+  if (!host) return HOST_SETTINGS_SECTIONS;
+  const pluginSections = await host.kernel.events.waterfall("admin:settings-sections", []);
+  return [...HOST_SETTINGS_SECTIONS, ...pluginSections];
+}
+
 export function createAdminSettingsRoutes(
   themes: readonly ThemeMetadata[] = [],
   moduleManifests: readonly FeatureManifest[] = BUILTIN_FEATURE_MANIFESTS,
   staticLockedIds: readonly string[] = [],
-  onMirrorSync?: (
-    origin: string,
-    env: RinEnv,
-    options?: { background?: boolean; waitUntil?: (promise: Promise<unknown>) => void },
-  ) => Promise<Record<string, unknown>>,
   host?: ServerPluginHost,
 ) {
   const app = new Router<ServerEnv>();
   const extraManifests = moduleManifests.filter((m) => m.community);
-  const knownModuleIds = new Set(moduleManifests.map((m) => m.id));
   const bundleSig = `${themes.map((t) => `${t.id}@${t.version}`).join(",")}|${moduleManifests.map((m) => m.id).join(",")}`;
 
-  app.get("/settings", requirePermission("site:manage"), async (c) => {
+  app.get("/", requirePermission("site:manage"), async (c) => {
     const rawDb = c.get("rawDb");
     const timing = c.get("timing");
 
@@ -106,6 +78,9 @@ export function createAdminSettingsRoutes(
       }
     }
 
+    host?.primeSnapshotFromSettingsMap(c.env, rawDb, byKey);
+    const sectionsList = await collectSettingsSections(host);
+
     const site = parseSiteSettingsRows(publicRows);
     const r2 = resolveR2Bucket(c.env);
     const workersAi = resolveWorkersAi(c.env);
@@ -115,7 +90,8 @@ export function createAdminSettingsRoutes(
       staticLockedIds,
     );
     const lockSig = [...lockedIds].sort().join(",");
-    const etag = `W/"admin-settings-e${site.cacheEpoch}-${r2?.bindingName ?? "none"}-${workersAi?.bindingName ?? "none"}-${bundleSig}-${lockSig}"`;
+    const secSig = sectionsList.map((s) => s.id).join(",");
+    const etag = `W/"admin-settings-e${site.cacheEpoch}-${r2?.bindingName ?? "none"}-${workersAi?.bindingName ?? "none"}-${bundleSig}-${lockSig}-${secSig}"`;
     c.header("ETag", etag);
     c.header("Cache-Control", "private, no-cache");
     if (c.req.header("If-None-Match") === etag) {
@@ -123,40 +99,10 @@ export function createAdminSettingsRoutes(
     }
 
     const corsOrigins = safeJsonParse<string[]>(byKey.get(SETTING_KEYS.ADMIN_CORS_ORIGINS), []);
-    const oauthGithub = safeJsonParse<StoredGitHubOAuthConfig>(
-      byKey.get(SETTING_KEYS.OAUTH_GITHUB),
-      DEFAULT_OAUTH_GITHUB,
-    );
-    const storage = safeJsonParse<StoredStorageConfig>(
-      byKey.get(SETTING_KEYS.STORAGE_S3),
-      DEFAULT_STORAGE_S3,
-    );
-    const ai = safeJsonParse<StoredAiConfig>(byKey.get(SETTING_KEYS.AI_CONFIG), DEFAULT_AI_CONFIG);
-    const webhook = safeJsonParse<StoredWebhookConfig>(
-      byKey.get(SETTING_KEYS.WEBHOOK_CONFIG),
-      DEFAULT_WEBHOOK_CONFIG,
-    );
-    const commentsCfg = safeJsonParse<StoredCommentsConfig>(
-      byKey.get(SETTING_KEYS.COMMENTS_CONFIG),
-      DEFAULT_COMMENTS_CONFIG,
-    );
-    const friendsCfg = safeJsonParse<StoredFriendsConfig>(
-      byKey.get(SETTING_KEYS.FRIENDS_CONFIG),
-      DEFAULT_FRIENDS_CONFIG,
-    );
-    const friendsNotice = safeJsonParse<StoredFriendsNotice>(
-      byKey.get(SETTING_KEYS.FRIENDS_NOTICE),
-      DEFAULT_FRIENDS_NOTICE,
-    );
     const siteFooter = safeJsonParse<StoredSiteFooter>(
       byKey.get(SETTING_KEYS.SITE_FOOTER),
       DEFAULT_SITE_FOOTER,
     );
-    const turnstilePub = safeJsonParse<StoredTurnstilePublic>(
-      byKey.get(SETTING_KEYS.TURNSTILE_PUBLIC),
-      { enabled: false, siteKey: "" },
-    );
-    const turnstileSecret = safeJsonParse<string>(byKey.get(SETTING_KEYS.TURNSTILE_SECRET), "");
 
     const activeTheme = themes.find((t) => t.id === site.activeThemeId) ?? themes[0];
     const resolvedThemeSettings = activeTheme
@@ -165,6 +111,12 @@ export function createAdminSettingsRoutes(
     const effectiveManifests = moduleManifests.map((m) =>
       lockedIds.has(m.id) ? { ...m, locked: true } : m,
     );
+
+    const envRecord = c.env as unknown as Record<string, unknown>;
+    const sections: Record<string, Record<string, unknown>> = {};
+    for (const sec of sectionsList) {
+      sections[sec.id] = sec.read({ byKey, env: envRecord });
+    }
 
     const payload: AdminSettingsResponse = {
       siteName: site.siteName,
@@ -180,55 +132,14 @@ export function createAdminSettingsRoutes(
       modules: resolveModuleStates(site.modules, extraManifests, lockedIds),
       moduleManifests: effectiveManifests,
       corsOrigins,
-      oauth: {
-        github: {
-          enabled: oauthGithub.enabled,
-          clientId: oauthGithub.clientId,
-          hasClientSecret: Boolean(oauthGithub.clientSecret),
-        },
-      },
-      storage: {
-        s3Endpoint: storage.s3Endpoint,
-        s3Bucket: storage.s3Bucket,
-        s3Region: storage.s3Region,
-        s3AccessHost: storage.s3AccessHost,
-        s3AccessKeyId: storage.s3AccessKeyId,
-        s3ForcePathStyle: storage.s3ForcePathStyle,
-        s3Folder: storage.s3Folder ?? "",
-        hasSecretKey: Boolean(storage.s3SecretAccessKey),
-        r2Bound: Boolean(r2),
-        r2BindingName: r2?.bindingName ?? null,
-      },
-      ai: {
-        apiUrl: ai.apiUrl,
-        model: ai.model,
-        workersAiModel: ai.workersAiModel ?? "",
-        prompt: ai.prompt,
-        hasApiKey: Boolean(ai.apiKey),
-        workersAiBound: Boolean(workersAi),
-        workersAiBindingName: workersAi?.bindingName ?? null,
-      },
-      webhook: {
-        url: webhook.url,
-        hasSecret: Boolean(webhook.secret),
-      },
-      comments: commentsCfg,
-      friends: {
-        autoAccept: friendsCfg.autoAccept,
-        noticeMd: friendsNotice.noticeMd ?? "",
-      },
-      turnstile: {
-        enabled: Boolean(turnstilePub.enabled),
-        siteKey: turnstilePub.siteKey ?? "",
-        hasSecretKey: Boolean(turnstileSecret),
-      },
+      sections,
     };
 
     return c.json(payload);
   });
 
   app.patch(
-    "/settings",
+    "/",
     requirePermission("site:manage"),
     validateJson(UpdateSiteSettingsSchema, "settings.invalidPayload"),
     async (c) => {
@@ -237,11 +148,7 @@ export function createAdminSettingsRoutes(
       const input = c.req.valid<InferOutput<typeof UpdateSiteSettingsSchema>>("json");
 
       const updates: SiteSettingBatchEntry[] = [];
-      const preserveSecretUpdates: Array<{
-        key: string;
-        value: unknown;
-        secretField: string;
-      }> = [];
+      const preserveSecrets: PreserveSecretEntry[] = [];
 
       if (input.siteName !== undefined) {
         updates.push({ key: SETTING_KEYS.SITE_NAME, value: input.siteName, isPublic: true });
@@ -286,136 +193,25 @@ export function createAdminSettingsRoutes(
         updates.push({ key: SETTING_KEYS.ADMIN_CORS_ORIGINS, value: normalized, isPublic: false });
       }
 
-      if (input.oauth?.github) {
-        const trimmedSecret = input.oauth.github.clientSecret?.trim() ?? "";
-        const value = {
-          enabled: input.oauth.github.enabled,
-          clientId: input.oauth.github.clientId,
-          clientSecret: trimmedSecret,
-        };
-        if (trimmedSecret) {
-          updates.push({ key: SETTING_KEYS.OAUTH_GITHUB, value, isPublic: false });
-        } else {
-          preserveSecretUpdates.push({
-            key: SETTING_KEYS.OAUTH_GITHUB,
-            value,
-            secretField: "clientSecret",
-          });
-        }
-      }
-
-      if (input.storage) {
-        const trimmedSecret = input.storage.s3SecretAccessKey?.trim() ?? "";
-        const value = {
-          s3Endpoint: normalizeHttpUrl(input.storage.s3Endpoint),
-          s3Bucket: input.storage.s3Bucket,
-          s3Region: input.storage.s3Region,
-          s3AccessHost: normalizeHttpUrl(input.storage.s3AccessHost),
-          s3AccessKeyId: input.storage.s3AccessKeyId,
-          s3ForcePathStyle: Boolean(input.storage.s3ForcePathStyle),
-          s3Folder: input.storage.s3Folder ?? "",
-          s3SecretAccessKey: trimmedSecret,
-        };
-        if (resolveMirrorBucket(c.env) && value.s3AccessHost) {
-          let mediaOrigin = "";
-          let siteOrigin = "";
-          try {
-            mediaOrigin = new URL(value.s3AccessHost).origin.toLowerCase();
-            siteOrigin = new URL(c.env.SITE_ORIGIN?.trim() || c.req.url).origin.toLowerCase();
-          } catch {
-            // Invalid URLs will be handled or normalized elsewhere
+      const envRecord = c.env as unknown as Record<string, unknown>;
+      const touchedSections: AdminSettingsSection[] = [];
+      const sectionEntries = Object.entries(input.sections ?? {});
+      if (sectionEntries.length > 0) {
+        const sectionsList = await collectSettingsSections(host);
+        const byId = new Map(sectionsList.map((s) => [s.id, s]));
+        for (const [secId, secInput] of sectionEntries) {
+          const sec = byId.get(secId);
+          if (!sec || !secInput || typeof secInput !== "object" || Array.isArray(secInput)) {
+            throw new AppError("VALIDATION_ERROR", 400, "settings.invalidPayload");
           }
-          if (mediaOrigin && siteOrigin && mediaOrigin === siteOrigin) {
-            throw new AppError(
-              "VALIDATION_ERROR",
-              400,
-              "Media public host (s3AccessHost) must use a separate origin from the static mirror site origin",
-            );
-          }
-        }
-        if (trimmedSecret) {
-          updates.push({ key: SETTING_KEYS.STORAGE_S3, value, isPublic: false });
-        } else {
-          preserveSecretUpdates.push({
-            key: SETTING_KEYS.STORAGE_S3,
-            value,
-            secretField: "s3SecretAccessKey",
+          sec.write({
+            input: secInput,
+            env: envRecord,
+            reqUrl: c.req.url,
+            updates,
+            preserveSecrets,
           });
-        }
-      }
-
-      if (input.ai) {
-        const trimmedKey = input.ai.apiKey?.trim() ?? "";
-        const value = {
-          apiUrl: input.ai.apiUrl,
-          model: input.ai.model,
-          workersAiModel: input.ai.workersAiModel ?? "",
-          prompt: input.ai.prompt,
-          apiKey: trimmedKey,
-        };
-        if (trimmedKey) {
-          updates.push({ key: SETTING_KEYS.AI_CONFIG, value, isPublic: false });
-        } else {
-          preserveSecretUpdates.push({
-            key: SETTING_KEYS.AI_CONFIG,
-            value,
-            secretField: "apiKey",
-          });
-        }
-      }
-
-      if (input.webhook) {
-        const trimmedSecret = input.webhook.secret?.trim() ?? "";
-        const value = { url: input.webhook.url, secret: trimmedSecret };
-        if (trimmedSecret) {
-          updates.push({ key: SETTING_KEYS.WEBHOOK_CONFIG, value, isPublic: false });
-        } else {
-          preserveSecretUpdates.push({
-            key: SETTING_KEYS.WEBHOOK_CONFIG,
-            value,
-            secretField: "secret",
-          });
-        }
-      }
-
-      if (input.comments) {
-        updates.push({ key: SETTING_KEYS.COMMENTS_CONFIG, value: input.comments, isPublic: false });
-      }
-
-      if (input.friends) {
-        if (input.friends.autoAccept !== undefined) {
-          updates.push({
-            key: SETTING_KEYS.FRIENDS_CONFIG,
-            value: { autoAccept: input.friends.autoAccept },
-            isPublic: false,
-          });
-        }
-        if (input.friends.noticeMd !== undefined) {
-          const noticeMd = input.friends.noticeMd;
-          const noticeHtml = noticeMd.trim()
-            ? renderMarkdownEdgeFallback(noticeMd).renderedHtml
-            : "";
-          updates.push({
-            key: SETTING_KEYS.FRIENDS_NOTICE,
-            value: { noticeMd, noticeHtml },
-            isPublic: true,
-          });
-        }
-      }
-
-      if (input.turnstile) {
-        updates.push({
-          key: SETTING_KEYS.TURNSTILE_PUBLIC,
-          value: { enabled: input.turnstile.enabled, siteKey: input.turnstile.siteKey },
-          isPublic: true,
-        });
-        const nextTurnstileSecret = input.turnstile.secretKey?.trim();
-        if (nextTurnstileSecret) {
-          updates.push({
-            key: SETTING_KEYS.TURNSTILE_SECRET,
-            value: nextTurnstileSecret,
-            isPublic: false,
-          });
+          touchedSections.push(sec);
         }
       }
 
@@ -431,238 +227,41 @@ export function createAdminSettingsRoutes(
                 )
                 .bind(entry.key, JSON.stringify(entry.value), entry.isPublic ? 1 : 0, nowIso),
             ),
-            ...preserveSecretUpdates.map((entry) =>
-              rawDb
+            ...preserveSecrets.map((entry) => {
+              if (!/^[a-zA-Z0-9_]+$/.test(entry.secretField)) {
+                throw new AppError("VALIDATION_ERROR", 400, "settings.invalidPayload");
+              }
+              return rawDb
                 .prepare(
                   `INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?) ON CONFLICT(key) DO UPDATE SET value_json = json_set(excluded.value_json, '$.${entry.secretField}', COALESCE(json_extract(site_settings.value_json, '$.${entry.secretField}'), '')), is_public = excluded.is_public, updated_at = excluded.updated_at`,
                 )
-                .bind(entry.key, JSON.stringify(entry.value), nowIso),
-            ),
+                .bind(entry.key, JSON.stringify(entry.value), nowIso);
+            }),
             prepareCacheEpochBumpStatement(rawDb, nowIso),
           ];
           const results = await rawDb.batch(stmts);
           return parseCacheEpochFromBatchResult(results[results.length - 1]);
         },
-        `${updates.length + preserveSecretUpdates.length} keys`,
+        `${updates.length + preserveSecrets.length} keys`,
       );
 
       if (input.corsOrigins !== undefined) {
         invalidateCorsOriginsCache(c.env.DB);
       }
-      if (input.siteFavicon !== undefined || input.storage !== undefined) {
+      if (input.siteFavicon !== undefined) {
         invalidateMetaSettingCaches(c.env.DB);
       }
-      if (input.oauth !== undefined) {
-        invalidateOAuthConfigCache(c.env.DB);
+      for (const sec of touchedSections) {
+        try {
+          await sec.afterWrite?.({ env: envRecord, db: c.env.DB });
+        } catch (err) {
+          console.error(`[settings:${sec.id}] afterWrite failed:`, err);
+        }
       }
 
       return c.json({ ok: true, cacheEpoch });
     },
   );
-
-  app.patch(
-    "/modules",
-    requirePermission("modules:manage"),
-    validateJson(UpdateModulesSchema, "settings.invalidModulesPayload"),
-    async (c) => {
-      const rawDb = c.get("rawDb");
-      const timing = c.get("timing");
-      const input = c.req.valid<InferOutput<typeof UpdateModulesSchema>>("json");
-
-      const lockedIds = parseLockedModuleIds(
-        c.env.RIN_FORCE_PLUGINS,
-        moduleManifests,
-        staticLockedIds,
-      );
-      for (const [id, enabled] of Object.entries(input.modules)) {
-        if (!knownModuleIds.has(id)) {
-          throw new AppError("BAD_REQUEST", 400, "settings.unknownModule", {
-            params: { id },
-          });
-        }
-        if (!enabled && lockedIds.has(id)) {
-          throw new AppError("FORBIDDEN", 403, "settings.moduleLocked", {
-            params: { id },
-          });
-        }
-      }
-
-      const nowIso = new Date().toISOString();
-      const forcedPatch: Record<string, boolean> = { ...input.modules };
-      for (const id of lockedIds) {
-        forcedPatch[id] = true;
-      }
-      const defaultMerged = resolveModuleStates(forcedPatch, extraManifests, lockedIds);
-      const patchJson = JSON.stringify(forcedPatch);
-      const batchResults = await timing.time("modules_write", () =>
-        rawDb.batch([
-          rawDb
-            .prepare(
-              "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 1, ?) ON CONFLICT(key) DO UPDATE SET value_json = json_patch(COALESCE(site_settings.value_json, '{}'), ?), is_public = 1, updated_at = excluded.updated_at RETURNING value_json",
-            )
-            .bind(SETTING_KEYS.MODULES_STATES, JSON.stringify(defaultMerged), nowIso, patchJson),
-          prepareCacheEpochBumpStatement(rawDb, nowIso),
-        ]),
-      );
-
-      const rawValue = (batchResults[0]?.results?.[0] as { value_json?: string } | undefined)
-        ?.value_json;
-      const merged = resolveModuleStates(
-        safeJsonParse<Record<string, boolean>>(rawValue, defaultMerged),
-        extraManifests,
-        lockedIds,
-      );
-      const cacheEpoch = parseCacheEpochFromBatchResult(batchResults[1]);
-      invalidateServerPluginSnapshot(c.env.DB);
-      if (host) {
-        // Auto-apply pending migrations for any newly enabled plugin
-        const newlyEnabledMigs = host
-          .getAllMigrations()
-          .filter((m) => m.pluginId && merged[m.pluginId]);
-        if (newlyEnabledMigs.length > 0) {
-          const { applyPendingMigrations } = await import("@openrin/db/migrations");
-          await applyPendingMigrations(rawDb, newlyEnabledMigs);
-        }
-        await host.reconcile(c.env, c.get("db"));
-      }
-      return c.json({ ok: true, modules: merged, cacheEpoch });
-    },
-  );
-
-  app.patch(
-    "/theme",
-    requirePermission("site:manage"),
-    validateJson(UpdateThemeSchema, "settings.invalidThemePayload"),
-    async (c) => {
-      const rawDb = c.get("rawDb");
-      const timing = c.get("timing");
-      const input = c.req.valid<InferOutput<typeof UpdateThemeSchema>>("json");
-      const matched = themes.find((t) => t.id === input.activeThemeId);
-      if (!matched) {
-        throw new AppError("NOT_FOUND", 404, "settings.themeNotRegistered", {
-          params: { themeId: input.activeThemeId },
-        });
-      }
-
-      const sanitized = resolveThemeSettings(matched.settingsSchema, input.themeSettings);
-      const cacheEpoch = await timing.time("theme_write", () =>
-        upsertSiteSettingsWithEpochBump(rawDb, [
-          { key: SETTING_KEYS.THEME_ACTIVE, value: matched.id, isPublic: true },
-          {
-            key: `${SETTING_KEYS.THEME_SETTINGS_PREFIX}${matched.id}`,
-            value: sanitized,
-            isPublic: true,
-          },
-        ]),
-      );
-
-      return c.json({
-        ok: true,
-        activeThemeId: matched.id,
-        themeSettings: sanitized,
-        cacheEpoch,
-      });
-    },
-  );
-
-  app.get("/migrations", requirePermission("site:manage"), async (c) => {
-    const { getMigrationStatus } = await import("@openrin/db/migrations");
-    const status = await getMigrationStatus(c.get("rawDb"), host?.getAllMigrations());
-    return c.json(status);
-  });
-
-  app.post("/migrations/apply", requirePermission("site:manage"), async (c) => {
-    const { applyPendingMigrations } = await import("@openrin/db/migrations");
-    const result = await applyPendingMigrations(c.get("rawDb"), host?.getAllMigrations());
-    invalidateServerPluginSnapshot(c.env.DB);
-    invalidateMetaSettingCaches(c.env.DB);
-    return c.json(result);
-  });
-
-  app.get("/mirror/status", requirePermission("site:manage"), async (c) => {
-    const mirror = resolveMirrorBucket(c.env);
-    const siteOrigin = c.env.SITE_ORIGIN?.trim() || null;
-    if (!mirror) {
-      const status: MirrorStatusDTO = {
-        bound: false,
-        bindingName: null,
-        initialized: false,
-        pageCount: 0,
-        epoch: null,
-        siteOrigin,
-        job: null,
-      };
-      return c.json(status);
-    }
-    let pageCount = 0;
-    let epoch: number | null = null;
-    let initialized = false;
-    let job: MirrorSyncJobDTO | null = null;
-    const [manifestObj, progressObj] = await Promise.all([
-      mirror.bucket.get("_rin_mirror_manifest.json").catch(() => null),
-      mirror.bucket.get("_rin_mirror_progress.json").catch(() => null),
-    ]);
-    try {
-      if (manifestObj) {
-        const parsed = JSON.parse(await manifestObj.text()) as { epoch?: unknown; keys?: unknown };
-        if (Array.isArray(parsed.keys)) {
-          pageCount = parsed.keys.length;
-          initialized = pageCount > 0;
-        }
-        if (typeof parsed.epoch === "number" && Number.isFinite(parsed.epoch)) {
-          epoch = parsed.epoch;
-        }
-      }
-    } catch {
-      // Uninitialized or unreadable manifest treated as not yet synced
-    }
-    try {
-      if (progressObj) {
-        const parsedJob = JSON.parse(await progressObj.text()) as MirrorSyncJobDTO;
-        if (parsedJob && typeof parsedJob.status === "string") {
-          if (
-            parsedJob.status === "running" &&
-            Date.now() - Date.parse(parsedJob.updatedAt) > 120_000
-          ) {
-            job = {
-              ...parsedJob,
-              status: "failed",
-              finishedAt: parsedJob.updatedAt,
-              error: "Sync timed out or was interrupted",
-            };
-          } else {
-            job = parsedJob;
-          }
-        }
-      }
-    } catch {
-      // Ignore malformed progress marker
-    }
-    const status: MirrorStatusDTO = {
-      bound: true,
-      bindingName: mirror.bindingName,
-      initialized,
-      pageCount,
-      epoch,
-      siteOrigin,
-      job,
-    };
-    return c.json(status);
-  });
-
-  app.post("/mirror/sync", requirePermission("site:manage"), async (c) => {
-    if (!resolveMirrorBucket(c.env) || !onMirrorSync) {
-      throw new AppError("BAD_REQUEST", 400, "R2 mirror bucket (SITE_BUCKET) is not configured");
-    }
-    const origin = c.env.SITE_ORIGIN?.trim() || new URL(c.req.url).origin;
-    const background = new URL(c.req.url).searchParams.get("background") === "1";
-    const waitUntil =
-      c.executionCtx && typeof c.executionCtx.waitUntil === "function"
-        ? (p: Promise<unknown>) => c.executionCtx!.waitUntil(p)
-        : undefined;
-    const result = await onMirrorSync(origin, c.env, { background, waitUntil });
-    return c.json(result, result.accepted === true ? 202 : 200);
-  });
 
   return app;
 }

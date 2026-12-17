@@ -15,43 +15,55 @@ export interface SettingsFormState {
   enabledLocales: SupportedLocale[];
   showUntranslatedInList: boolean;
   corsOriginsText: string;
+  sections: Record<string, Record<string, unknown>>;
+}
 
-  githubEnabled: boolean;
-  githubClientId: string;
-  githubClientSecret: string;
-  hasGithubSecret: boolean;
+function cloneRecord(obj: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      out[k] = cloneRecord(v as Record<string, unknown>);
+    } else if (Array.isArray(v)) {
+      out[k] = [...v];
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
 
-  s3Endpoint: string;
-  s3Bucket: string;
-  s3Region: string;
-  s3AccessHost: string;
-  s3AccessKeyId: string;
-  s3ForcePathStyle: boolean;
-  s3Folder: string;
-  s3SecretKey: string;
-  hasS3Secret: boolean;
-  r2Bound: boolean;
-  r2BindingName: string | null;
-
-  aiApiUrl: string;
-  aiModel: string;
-  workersAiModel: string;
-  aiPrompt: string;
-  aiApiKey: string;
-  hasAiKey: boolean;
-  workersAiBound: boolean;
-  workersAiBindingName: string | null;
-
-  webhookUrl: string;
-  webhookSecret: string;
-  hasWebhookSecret: boolean;
-
-  commentsRequireApproval: boolean;
-  friendsAutoAccept: boolean;
-  turnstileEnabled: boolean;
-  turnstileSiteKey: string;
-  turnstileSecretKey: string;
-  hasTurnstileSecret: boolean;
+export function ensureSettingsSection<T extends Record<string, unknown>>(
+  form: SettingsFormState,
+  id: string,
+  defaults: T,
+): T {
+  const existing = form.sections[id];
+  if (!existing) {
+    const created = cloneRecord(defaults) as T;
+    form.sections[id] = created;
+    return created;
+  }
+  for (const [k, v] of Object.entries(defaults)) {
+    if (existing[k] === undefined) {
+      existing[k] =
+        v && typeof v === "object" && !Array.isArray(v)
+          ? cloneRecord(v as Record<string, unknown>)
+          : v;
+    } else if (
+      v &&
+      typeof v === "object" &&
+      !Array.isArray(v) &&
+      existing[k] &&
+      typeof existing[k] === "object" &&
+      !Array.isArray(existing[k])
+    ) {
+      const targetSub = existing[k] as Record<string, unknown>;
+      for (const [sk, sv] of Object.entries(v as Record<string, unknown>)) {
+        if (targetSub[sk] === undefined) targetSub[sk] = sv;
+      }
+    }
+  }
+  return existing as T;
 }
 
 export function createDefaultSettingsForm(): SettingsFormState {
@@ -66,43 +78,7 @@ export function createDefaultSettingsForm(): SettingsFormState {
     enabledLocales: ["zh-CN", "en"],
     showUntranslatedInList: true,
     corsOriginsText: "",
-
-    githubEnabled: false,
-    githubClientId: "",
-    githubClientSecret: "",
-    hasGithubSecret: false,
-
-    s3Endpoint: "",
-    s3Bucket: "",
-    s3Region: "auto",
-    s3AccessHost: "",
-    s3AccessKeyId: "",
-    s3ForcePathStyle: false,
-    s3Folder: "",
-    s3SecretKey: "",
-    hasS3Secret: false,
-    r2Bound: false,
-    r2BindingName: null,
-
-    aiApiUrl: "",
-    aiModel: "",
-    workersAiModel: "",
-    aiPrompt: "",
-    aiApiKey: "",
-    hasAiKey: false,
-    workersAiBound: false,
-    workersAiBindingName: null,
-
-    webhookUrl: "",
-    webhookSecret: "",
-    hasWebhookSecret: false,
-
-    commentsRequireApproval: false,
-    friendsAutoAccept: false,
-    turnstileEnabled: false,
-    turnstileSiteKey: "",
-    turnstileSecretKey: "",
-    hasTurnstileSecret: false,
+    sections: {},
   };
 }
 
@@ -118,39 +94,11 @@ export function snapshotSettingsForm(form: SettingsFormState): string {
     enabledLocales: form.enabledLocales,
     showUntranslatedInList: form.showUntranslatedInList,
     corsOriginsText: form.corsOriginsText,
-    githubEnabled: form.githubEnabled,
-    githubClientId: form.githubClientId,
-    githubClientSecret: form.githubClientSecret,
-    s3Endpoint: form.s3Endpoint,
-    s3Bucket: form.s3Bucket,
-    s3Region: form.s3Region,
-    s3AccessHost: form.s3AccessHost,
-    s3AccessKeyId: form.s3AccessKeyId,
-    s3ForcePathStyle: form.s3ForcePathStyle,
-    s3Folder: form.s3Folder,
-    s3SecretKey: form.s3SecretKey,
-    aiApiUrl: form.aiApiUrl,
-    aiModel: form.aiModel,
-    workersAiModel: form.workersAiModel,
-    aiPrompt: form.aiPrompt,
-    aiApiKey: form.aiApiKey,
-    webhookUrl: form.webhookUrl,
-    webhookSecret: form.webhookSecret,
-    commentsRequireApproval: form.commentsRequireApproval,
-    friendsAutoAccept: form.friendsAutoAccept,
-    turnstileEnabled: form.turnstileEnabled,
-    turnstileSiteKey: form.turnstileSiteKey,
-    turnstileSecretKey: form.turnstileSecretKey,
+    sections: form.sections,
   });
 }
 
 export function applySettingsToForm(form: SettingsFormState, s: AdminSettingsResponse): void {
-  form.githubClientSecret = "";
-  form.s3SecretKey = "";
-  form.aiApiKey = "";
-  form.webhookSecret = "";
-  form.turnstileSecretKey = "";
-
   form.siteName = s.siteName;
   form.siteDescription = s.siteDescription;
   form.siteAvatar = s.siteAvatar;
@@ -161,38 +109,7 @@ export function applySettingsToForm(form: SettingsFormState, s: AdminSettingsRes
   form.enabledLocales = [...s.i18n.enabledLocales];
   form.showUntranslatedInList = s.i18n.showUntranslatedInList;
   form.corsOriginsText = s.corsOrigins.join("\n");
-
-  form.githubEnabled = s.oauth.github.enabled;
-  form.githubClientId = s.oauth.github.clientId;
-  form.hasGithubSecret = s.oauth.github.hasClientSecret;
-
-  form.s3Endpoint = s.storage.s3Endpoint;
-  form.s3Bucket = s.storage.s3Bucket;
-  form.s3Region = s.storage.s3Region;
-  form.s3AccessHost = s.storage.s3AccessHost;
-  form.s3AccessKeyId = s.storage.s3AccessKeyId;
-  form.s3ForcePathStyle = s.storage.s3ForcePathStyle;
-  form.s3Folder = s.storage.s3Folder;
-  form.hasS3Secret = s.storage.hasSecretKey;
-  form.r2Bound = s.storage.r2Bound;
-  form.r2BindingName = s.storage.r2BindingName;
-
-  form.aiApiUrl = s.ai.apiUrl;
-  form.aiModel = s.ai.model;
-  form.workersAiModel = s.ai.workersAiModel ?? "";
-  form.aiPrompt = s.ai.prompt;
-  form.hasAiKey = s.ai.hasApiKey;
-  form.workersAiBound = s.ai.workersAiBound;
-  form.workersAiBindingName = s.ai.workersAiBindingName;
-
-  form.webhookUrl = s.webhook.url;
-  form.hasWebhookSecret = s.webhook.hasSecret;
-
-  form.commentsRequireApproval = s.comments.requireApproval;
-  form.friendsAutoAccept = s.friends.autoAccept;
-  form.turnstileEnabled = s.turnstile.enabled;
-  form.turnstileSiteKey = s.turnstile.siteKey;
-  form.hasTurnstileSecret = s.turnstile.hasSecretKey;
+  form.sections = cloneRecord(s.sections ?? {}) as Record<string, Record<string, unknown>>;
 }
 
 export function buildSettingsUpdatePayload(form: SettingsFormState): UpdateSiteSettingsInput {
@@ -214,53 +131,58 @@ export function buildSettingsUpdatePayload(form: SettingsFormState): UpdateSiteS
       showUntranslatedInList: form.showUntranslatedInList,
     },
     corsOrigins,
-    oauth: {
-      github: {
-        enabled: form.githubEnabled,
-        clientId: form.githubClientId,
-        clientSecret: form.githubClientSecret,
-      },
-    },
-    storage: {
-      s3Endpoint: form.s3Endpoint,
-      s3Bucket: form.s3Bucket,
-      s3Region: form.s3Region,
-      s3AccessHost: form.s3AccessHost,
-      s3AccessKeyId: form.s3AccessKeyId,
-      s3ForcePathStyle: form.s3ForcePathStyle,
-      s3Folder: form.s3Folder,
-      s3SecretAccessKey: form.s3SecretKey,
-    },
-    ai: {
-      apiUrl: form.aiApiUrl,
-      model: form.aiModel,
-      workersAiModel: form.workersAiModel,
-      prompt: form.aiPrompt,
-      apiKey: form.aiApiKey,
-    },
-    webhook: {
-      url: form.webhookUrl,
-      secret: form.webhookSecret,
-    },
-    comments: { requireApproval: form.commentsRequireApproval },
-    friends: { autoAccept: form.friendsAutoAccept },
-    turnstile: {
-      enabled: form.turnstileEnabled,
-      siteKey: form.turnstileSiteKey,
-      secretKey: form.turnstileSecretKey,
-    },
+    sections: cloneRecord(form.sections) as Record<string, Record<string, unknown>>,
   };
 }
 
+const SECRET_FLAG_MAP: ReadonlyArray<[secretKey: string, flagKey: string]> = [
+  ["clientSecret", "hasClientSecret"],
+  ["s3SecretAccessKey", "hasSecretKey"],
+  ["apiKey", "hasApiKey"],
+  ["secret", "hasSecret"],
+  ["secretKey", "hasSecretKey"],
+];
+
+export function clearSecretsInObject(obj: Record<string, unknown>): void {
+  for (const [secretKey, flagKey] of SECRET_FLAG_MAP) {
+    if (typeof obj[secretKey] === "string" && obj[secretKey]) {
+      if (flagKey in obj) obj[flagKey] = true;
+      obj[secretKey] = "";
+    }
+  }
+  for (const val of Object.values(obj)) {
+    if (val && typeof val === "object" && !Array.isArray(val)) {
+      clearSecretsInObject(val as Record<string, unknown>);
+    }
+  }
+}
+
+export function mergeSectionRecords(
+  base: Record<string, unknown>,
+  patch: Record<string, unknown>,
+): Record<string, unknown> {
+  const out = cloneRecord(base);
+  for (const [k, v] of Object.entries(patch)) {
+    if (
+      v &&
+      typeof v === "object" &&
+      !Array.isArray(v) &&
+      out[k] &&
+      typeof out[k] === "object" &&
+      !Array.isArray(out[k])
+    ) {
+      out[k] = mergeSectionRecords(out[k] as Record<string, unknown>, v as Record<string, unknown>);
+    } else if (v && typeof v === "object" && !Array.isArray(v)) {
+      out[k] = cloneRecord(v as Record<string, unknown>);
+    } else if (Array.isArray(v)) {
+      out[k] = [...v];
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
 export function commitSettingsSecrets(form: SettingsFormState): void {
-  if (form.githubClientSecret) form.hasGithubSecret = true;
-  if (form.s3SecretKey) form.hasS3Secret = true;
-  if (form.aiApiKey) form.hasAiKey = true;
-  if (form.webhookSecret) form.hasWebhookSecret = true;
-  if (form.turnstileSecretKey) form.hasTurnstileSecret = true;
-  form.githubClientSecret = "";
-  form.s3SecretKey = "";
-  form.aiApiKey = "";
-  form.webhookSecret = "";
-  form.turnstileSecretKey = "";
+  clearSecretsInObject(form.sections);
 }

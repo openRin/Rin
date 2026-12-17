@@ -1,6 +1,7 @@
 /** @jsxImportSource @openrin/theme-sdk */
-import type { TagDTO } from "@openrin/contracts/lite";
+import type { EntryType, TagDTO } from "@openrin/contracts/lite";
 import {
+  type FastD1Client,
   fetchPublishedEntriesBatchFast,
   NAV_PAGES_SQL,
   PUBLIC_ENTRY_LISTED_SQL,
@@ -17,12 +18,14 @@ import {
   Text,
   type ThemeSiteViewModel,
 } from "@openrin/theme-sdk";
+import { tagsEntriesContributor, tagsEntryContributor } from "./contributors.ts";
 
 export default defineSsrPlugin({
   id: "tags",
-  inject: ["ssr"],
+  inject: { required: ["ssr"], optional: ["ssrMedia"] },
   apply(ctx) {
     const ssr = ctx.require("ssr");
+    const ssrMedia = ctx.service("ssrMedia");
     ctx.onDispose(
       ssr.addNavItem(
         (site) => {
@@ -35,43 +38,39 @@ export default defineSsrPlugin({
 
     ctx.onDispose(
       ssr.extendPageBatch("entries", ({ db, params }) => {
-        const type = String(params.type ?? "post");
+        const session = db as unknown as FastD1Client;
+        const type = (params.type ?? "post") as EntryType;
         const tagSlug = typeof params.tagSlug === "string" ? params.tagSlug : undefined;
-        const stmts = [
-          db
-            .prepare(
-              `SELECT et.entry_id, tg.id AS tag_id, tg.slug, tg.name FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id INNER JOIN entries e ON et.entry_id = e.id WHERE e.type = ? AND ${PUBLIC_ENTRY_LISTED_SQL}`,
-            )
-            .bind(type),
-        ];
-        if (tagSlug) {
-          stmts.push(
-            db
-              .prepare(
-                `SELECT t.id, t.slug, t.name FROM tags t WHERE t.slug = ? AND EXISTS (SELECT 1 FROM entry_tags et INNER JOIN entries e ON e.id = et.entry_id WHERE et.tag_id = t.id AND e.type = ? AND ${PUBLIC_ENTRY_LISTED_SQL}) LIMIT 1`,
-              )
-              .bind(tagSlug, type),
-          );
-        }
+        const entryIds = Array.isArray(params.entryIds) ? (params.entryIds as number[]) : undefined;
+        const filterPlan = tagsEntriesContributor.buildFilter?.(session, { type, tagSlug });
+        const stmts =
+          tagsEntriesContributor.buildStatements?.(session, {
+            type,
+            tagSlug,
+            entryIds,
+          }) ?? [];
         return {
-          statements: stmts,
+          filter: filterPlan
+            ? {
+                whereSql: filterPlan.whereSql,
+                whereArgs: filterPlan.whereArgs,
+                rtt1Statements: filterPlan.rtt1Statements as never[],
+                parseRtt1: filterPlan.parseRtt1
+                  ? (results, state) => {
+                      filterPlan.parseRtt1!(results as never[], 0, state as never);
+                    }
+                  : undefined,
+              }
+            : null,
+          statements: stmts as never[],
           parse(results, state) {
-            const rows = (results[0]?.results ?? []) as Array<{
-              entry_id: number;
-              tag_id: number;
-              slug: string;
-              name: string;
-            }>;
-            const map = new Map<number, TagDTO[]>();
-            for (const row of rows) {
-              const list = map.get(row.entry_id) ?? [];
-              list.push({ id: row.tag_id, slug: row.slug, name: row.name });
-              map.set(row.entry_id, list);
-            }
-            state.tagsByEntry = map;
-            if (tagSlug && results[1]) {
-              state.matchedTag = (results[1]?.results?.[0] ?? null) as TagDTO | null;
-            }
+            tagsEntriesContributor.parseResults?.(
+              results as never[],
+              0,
+              state as never,
+              undefined,
+              stmts.length,
+            );
           },
         };
       }),
@@ -80,27 +79,18 @@ export default defineSsrPlugin({
     ctx.onDispose(
       ssr.extendPageBatch("entry", ({ db, params }) => {
         const subQuery = params.subQuery as string | undefined;
-        const bindArgs = params.bindArgs as unknown[] | undefined;
+        const bindArgs = params.bindArgs as (string | number)[] | undefined;
         if (!subQuery || !bindArgs) return null;
+        const stmts =
+          tagsEntryContributor.buildStatements?.(db as unknown as FastD1Client, {
+            type: "post",
+            subQuery,
+            bindArgs,
+          }) ?? [];
         return {
-          statements: [
-            db
-              .prepare(
-                `SELECT tg.id AS tag_id, tg.slug, tg.name FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id WHERE et.entry_id = ${subQuery}`,
-              )
-              .bind(...bindArgs),
-          ],
+          statements: stmts as never[],
           parse(results, state) {
-            const rows = (results[0]?.results ?? []) as Array<{
-              tag_id: number;
-              slug: string;
-              name: string;
-            }>;
-            state.entryTags = rows.map((tg) => ({
-              id: tg.tag_id,
-              slug: tg.slug,
-              name: tg.name,
-            }));
+            tagsEntryContributor.parseResults?.(results as never[], 0, state as never);
           },
         };
       }),
@@ -187,11 +177,31 @@ export default defineSsrPlugin({
         },
         async load({ db, preloadedSite }, params) {
           const tagSlug = params.slug!;
+          const contributors = [
+            tagsEntriesContributor,
+            ...(ssrMedia
+              ? [
+                  {
+                    async afterBatch(
+                      session: unknown,
+                      batchCtx: { mediaUrls: readonly string[] },
+                      state: Record<string, unknown>,
+                    ) {
+                      state.variantsByUrl = await ssrMedia.fetchVariants(
+                        session,
+                        batchCtx.mediaUrls,
+                      );
+                    },
+                  },
+                ]
+              : []),
+          ];
           const batch = await fetchPublishedEntriesBatchFast(db as unknown as D1Database, {
             type: "post",
             tagSlug,
             preloadedSite: preloadedSite as never,
             pagination: { limit: 100, offset: 0 },
+            contributors: contributors as never,
           });
           if (!batch.tag) return null;
           return {

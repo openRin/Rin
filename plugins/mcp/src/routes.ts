@@ -1,15 +1,12 @@
+import { Router, type RouterContext, type RouterExecutionContext } from "@openrin/contracts/router";
 import type { McpService } from "@openrin/plugin-kernel/server";
+import type { RinEnv, ServerEnv } from "@openrin/server";
+import { AppError } from "@openrin/server/errors";
 import {
-  AppError,
   executeMcpTool,
   listMcpToolsForRole,
   type McpToolContext,
-  type RinEnv,
-  Router,
-  type RouterContext,
-  type RouterExecutionContext,
-  type ServerEnv,
-} from "@openrin/server/plugin-helpers";
+} from "@openrin/server/mcp-tools";
 
 const SUPPORTED_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
 const DEFAULT_PROTOCOL_VERSION = "2025-03-26";

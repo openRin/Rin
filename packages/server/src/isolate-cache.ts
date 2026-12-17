@@ -1,5 +1,5 @@
 import type { UserDTO } from "@openrin/contracts";
-import type { StoredGitHubOAuthConfig, StoredStorageConfig } from "./settings-store.ts";
+import type { StoredStorageConfig } from "./settings-store.ts";
 
 export interface CachedReconcileSnapshot {
   states: Record<string, boolean>;
@@ -16,11 +16,14 @@ export interface CachedAuthHit {
   expiresAt: number;
 }
 
+export interface PluginSnapshotSlot {
+  readonly forcedEnv: string | undefined;
+  value?: CachedReconcileSnapshot;
+  pending?: Promise<CachedReconcileSnapshot>;
+}
+
 export interface IsolateCacheBucket {
-  snapshot?: CachedReconcileSnapshot;
-  snapshotInFlight?: Promise<CachedReconcileSnapshot>;
-  snapshotGen?: number;
-  featureStates?: { states: Record<string, boolean>; expiresAt: number };
+  pluginSnapshot?: PluginSnapshotSlot;
   authHits: Map<string, CachedAuthHit>;
   patLastUsed: Map<number, number>;
   corsOrigins?: { origins: string[]; expiresAt: number };
@@ -29,7 +32,6 @@ export interface IsolateCacheBucket {
     s3?: { value: StoredStorageConfig | null; expiresAt: number };
   };
   signingSecret?: string;
-  oauthConfig?: { value: StoredGitHubOAuthConfig; expiresAt: number };
   setupInitialized?: boolean;
 }
 

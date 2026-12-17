@@ -1,5 +1,5 @@
 /** @jsxImportSource @openrin/theme-sdk */
-import { fetchMomentsPageFast } from "@openrin/core/fast-reader";
+import type { MediaVariantsLookup } from "@openrin/contracts/lite";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
 import {
   Column,
@@ -9,12 +9,14 @@ import {
   Text,
   type ThemeSiteViewModel,
 } from "@openrin/theme-sdk";
+import { fetchMomentsPageFast } from "./fast-reader.ts";
 
 export const momentsSsrPlugin = defineSsrPlugin({
   id: "moments",
-  inject: ["ssr"],
+  inject: { required: ["ssr"], optional: ["ssrMedia"] },
   apply(ctx) {
     const ssr = ctx.require("ssr");
+    const ssrMedia = ctx.service("ssrMedia");
     ctx.onDispose(
       ssr.addNavItem(
         (site) => {
@@ -34,6 +36,10 @@ export const momentsSsrPlugin = defineSsrPlugin({
             limit: 50,
             offset: 0,
             preloadedSite: preloadedSite as never,
+            fetchVariants: ssrMedia
+              ? async (client, urls) =>
+                  (await ssrMedia.fetchVariants(client, urls)) as MediaVariantsLookup
+              : undefined,
           });
           return {
             data: batch,

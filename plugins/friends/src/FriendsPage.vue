@@ -56,18 +56,6 @@ const highlightedId = computed(() => {
   return Number.isFinite(parsed) ? parsed : null;
 });
 
-watch(
-  [highlightedId, () => items.value.length],
-  async ([id]) => {
-    if (!id) return;
-    await nextTick();
-    document
-      .getElementById(`friend-${id}`)
-      ?.scrollIntoView({ behavior: "smooth", block: "center" });
-  },
-  { immediate: true },
-);
-
 const checking = ref(false);
 const localizingAvatars = ref(false);
 const savingFriend = ref(false);
@@ -118,7 +106,7 @@ const { items, loading, hasLoaded, load, optimisticRemove } = useCachedList<Frie
       friendsApi.listAdminFriends(force),
       coreApi.getAdminSettings(),
     ]);
-    noticeMd.value = settingsRes.friends.noticeMd ?? "";
+    noticeMd.value = String((settingsRes.sections.friends?.noticeMd as string | undefined) ?? "");
     return friendsRes.items;
   },
   errorMessage: () => t("adminFriends.loadFailed"),
@@ -126,8 +114,20 @@ const { items, loading, hasLoaded, load, optimisticRemove } = useCachedList<Frie
 
 const cachedSettings = coreApi.peekAdminSettings();
 if (cachedSettings) {
-  noticeMd.value = cachedSettings.friends.noticeMd ?? "";
+  noticeMd.value = String((cachedSettings.sections.friends?.noticeMd as string | undefined) ?? "");
 }
+
+watch(
+  [highlightedId, () => items.value.length],
+  async ([id]) => {
+    if (!id) return;
+    await nextTick();
+    document
+      .getElementById(`friend-${id}`)
+      ?.scrollIntoView({ behavior: "smooth", block: "center" });
+  },
+  { immediate: true },
+);
 
 const batch = useBatchSelection(items, {
   isBusy: () => checking.value || localizingAvatars.value,
@@ -220,8 +220,10 @@ async function saveNotice() {
   savingNotice.value = true;
   try {
     await coreApi.updateSiteSettings({
-      friends: {
-        noticeMd: noticeMd.value,
+      sections: {
+        friends: {
+          noticeMd: noticeMd.value,
+        },
       },
     });
     noticeDialogOpen.value = false;

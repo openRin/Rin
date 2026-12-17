@@ -49,8 +49,10 @@ function createMemoryR2() {
     async createMultipartUpload() {
       return {} as R2MultipartUpload;
     },
-    async delete(key: string) {
-      store.delete(key);
+    async delete(keys: string | string[]) {
+      for (const k of Array.isArray(keys) ? keys : [keys]) {
+        store.delete(k);
+      }
     },
   } as unknown as R2Bucket;
   return { store, bucket };
@@ -116,7 +118,9 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        turnstile: { enabled: true, siteKey: "site-key-123", secretKey: "secret-key-123" },
+        sections: {
+          turnstile: { enabled: true, siteKey: "site-key-123", secretKey: "secret-key-123" },
+        },
       }),
     });
     expect(enableTs.status).toBe(200);
@@ -147,7 +151,9 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        turnstile: { enabled: false, siteKey: "" },
+        sections: {
+          turnstile: { enabled: false, siteKey: "" },
+        },
       }),
     });
 
@@ -549,7 +555,7 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
     await req("/v1/admin/settings", {
       method: "PATCH",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ turnstile: { enabled: false, siteKey: "" } }),
+      body: JSON.stringify({ sections: { turnstile: { enabled: false, siteKey: "" } } }),
     });
 
     // Spoofed HTML bytes disguised as image/png on public /friends/apply

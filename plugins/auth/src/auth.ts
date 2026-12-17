@@ -6,31 +6,26 @@ import {
   RefreshTokenSchema,
   UpdateProfileSchema,
 } from "@openrin/contracts";
+import { deleteCookie, Router, setCookie } from "@openrin/contracts/router";
 import {
   parseCacheEpochFromBatchResult,
   prepareCacheEpochBumpStatement,
   SETTING_KEYS,
 } from "@openrin/core";
 import { findOne, insertRow, prepUpdate, type TableRow, updateRow } from "@openrin/db";
+import type { ServerEnv } from "@openrin/server";
+import { invalidateAuthCache, requireAuth, SESSION_COOKIE_NAME } from "@openrin/server/auth";
 import {
-  AppError,
-  deleteCookie,
   generateOpaqueToken,
   getOrCreateSigningSecret,
   hashPassword,
-  invalidateAuthCache,
-  Router,
-  rateLimit,
-  requireAuth,
-  SESSION_COOKIE_NAME,
-  type ServerEnv,
-  setCookie,
   sha256Hex,
   signAccessToken,
-  toUserDto,
-  validateJson,
   verifyPassword,
-} from "@openrin/server/plugin-helpers";
+} from "@openrin/server/crypto";
+import { AppError, validateJson } from "@openrin/server/errors";
+import { rateLimit } from "@openrin/server/rate-limit";
+import { toUserDto } from "@openrin/server/utils";
 
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 14;
 const ACCESS_TOKEN_TTL_SECONDS = 60 * 15;

@@ -3,20 +3,26 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { BUILTIN_FEATURE_MANIFESTS } from "@openrin/contracts/lite";
+import { fetchFriendsPageFast } from "../../../../plugins/friends/src/fast-reader.ts";
+import {
+  fetchMediaVariantsForUrls,
+  mediaEntriesBatchContributor,
+  mediaEntryBatchContributor,
+} from "../../../../plugins/media/src/fast-reader.ts";
+import { fetchMomentsPageFast } from "../../../../plugins/moments/src/fast-reader.ts";
+import { searchEntriesFast } from "../../../../plugins/search/src/fast-search.ts";
+import { tagsEntriesContributor } from "../../../../plugins/tags/src/contributors.ts";
 import type { FastBatchContributor } from "../fast-reader-entries.ts";
 import {
   buildEdgeCacheKey,
   canManageEntry,
   fetchEntryPageFast,
-  fetchFriendsPageFast,
-  fetchMomentsPageFast,
   fetchPublishedEntriesBatchFast,
   fetchSiteContextFast,
   hasPermission,
   parseSiteSettingsRows,
   resolveModuleStates,
   SETTING_KEYS,
-  searchEntriesFast,
 } from "../index.ts";
 
 function createCoreD1TestMock(
@@ -197,50 +203,7 @@ describe("@openrin/core", () => {
     expect(momentsRes.localizeMoments("en").items[0]?.contentMd).toBe("English note");
     expect(momentsRes.localizeMoments("zh-CN").total).toBe(1);
 
-    const tagsListContributor: FastBatchContributor = {
-      buildStatements(session, ctx) {
-        const type = String(ctx.type ?? "post");
-        const tagSlug = typeof ctx.tagSlug === "string" ? ctx.tagSlug : undefined;
-        const stmts = [
-          session
-            .prepare(
-              "SELECT et.entry_id, tg.id AS tag_id, tg.slug, tg.name FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id INNER JOIN entries e ON et.entry_id = e.id WHERE e.type = ? AND e.status = 'published' AND e.listed = 1",
-            )
-            .bind(type),
-        ];
-        if (tagSlug) {
-          stmts.push(
-            session.prepare("SELECT id, slug, name FROM tags WHERE slug = ? LIMIT 1").bind(tagSlug),
-          );
-        }
-        return stmts;
-      },
-      parseResults(results, offset, state) {
-        const tagJoinRows = (results[offset]?.results ?? []) as Array<{
-          entry_id: number;
-          tag_id: number;
-          slug: string;
-          name: string;
-        }>;
-        const map = new Map<number, Array<{ id: number; slug: string; name: string }>>();
-        for (const row of tagJoinRows) {
-          const list = map.get(row.entry_id) ?? [];
-          list.push({ id: row.tag_id, slug: row.slug, name: row.name });
-          map.set(row.entry_id, list);
-        }
-        state.tagsByEntry = map;
-        let consumed = 1;
-        if (results[offset + 1]) {
-          state.matchedTag = (results[offset + 1]?.results?.[0] ?? null) as {
-            id: number;
-            slug: string;
-            name: string;
-          } | null;
-          consumed++;
-        }
-        return consumed;
-      },
-    };
+    const tagsListContributor = tagsEntriesContributor;
 
     const entryBatchContributors: FastBatchContributor[] = [
       {
@@ -303,7 +266,6 @@ describe("@openrin/core", () => {
     expect(listBatch.tag?.name).toBe("Workers");
     expect(listBatch.mapEntries("zh-CN").items[0]?.pinned).toBe(true);
     expect(listBatch.mapEntries("en").total).toBe(0);
-    expect(listBatch.buildTagCounts("zh-CN")[0]?.count).toBe(1);
 
     const fallbackListBatch = await fetchPublishedEntriesBatchFast(d1, {
       tagSlug: "workers",
@@ -315,7 +277,6 @@ describe("@openrin/core", () => {
     expect(fallbackEntries.items[0]?.locale).toBe("zh-CN");
     expect(fallbackEntries.items[0]?.requestedLocale).toBe("en");
     expect(fallbackEntries.items[0]?.isFallbackLocale).toBe(true);
-    expect(fallbackListBatch.buildTagCounts("en")[0]?.count).toBe(1);
 
     const entryBatch = await fetchEntryPageFast(d1, "fast-ssr", friendsRes.site, {
       contributors: entryBatchContributors,
@@ -395,10 +356,14 @@ describe("@openrin/core", () => {
       .run(author.id, `<p><img src="${s3Orig}" alt="m"></p>`, JSON.stringify([s3Orig]));
 
     const d1 = createCoreD1TestMock(sqlite, () => {});
-    const listBatch = await fetchPublishedEntriesBatchFast(d1);
+    const listBatch = await fetchPublishedEntriesBatchFast(d1, {
+      contributors: [mediaEntriesBatchContributor],
+    });
     expect(listBatch.mapEntries("zh-CN").items[0]?.coverImage).toBe(s3Md);
 
-    const entryBatch = await fetchEntryPageFast(d1, "media-post", listBatch.site);
+    const entryBatch = await fetchEntryPageFast(d1, "media-post", listBatch.site, {
+      contributors: [mediaEntryBatchContributor],
+    });
     const built = entryBatch.buildEntry("zh-CN");
     expect(built?.entry.coverImage).toBe(s3Md);
     expect(built?.entry.renderedHtml).toContain(`src="${s3Md}"`);
@@ -406,7 +371,10 @@ describe("@openrin/core", () => {
     expect(built?.entry.renderedHtml).toContain(`src="${blobSm}"`);
     expect(built?.entry.renderedHtml).toContain(`data-rin-original-src="${blobOrig}"`);
 
-    const momentsBatch = await fetchMomentsPageFast(d1, { preloadedSite: listBatch.site });
+    const momentsBatch = await fetchMomentsPageFast(d1, {
+      preloadedSite: listBatch.site,
+      fetchVariants: (client, urls) => fetchMediaVariantsForUrls(client, urls),
+    });
     const m = momentsBatch.localizeMoments("zh-CN").items[0];
     expect(m?.renderedHtml).toContain(`src="${s3Md}"`);
     expect(m?.media).toEqual([s3Md]);
@@ -463,10 +431,12 @@ describe("@openrin/core", () => {
       .run(draft.id, draftTag.id);
 
     const d1 = createCoreD1TestMock(sqlite, () => {});
-    const { searchEntriesFast } = await import("../fast-reader-entries.ts");
 
     // Draft-only tag must not resolve
-    const tagBatch = await fetchPublishedEntriesBatchFast(d1, { tagSlug: "secret-tag" });
+    const tagBatch = await fetchPublishedEntriesBatchFast(d1, {
+      tagSlug: "secret-tag",
+      contributors: [tagsEntriesContributor],
+    });
     expect(tagBatch.tag).toBeNull();
     expect(tagBatch.mapEntries("zh-CN").items).toHaveLength(0);
 
@@ -520,7 +490,7 @@ describe("@openrin/core", () => {
 
     const d1 = createCoreD1TestMock(sqlite);
     const site = await fetchSiteContextFast(d1);
-    expect(site.siteAvatar).toBe("/blob/uploads/variants/avatar-sm.webp");
-    expect(site.siteFavicon).toBe("/blob/uploads/variants/favicon-sm.webp");
+    expect(site.siteAvatar).toBe("/blob/uploads/avatar.png");
+    expect(site.siteFavicon).toBe("/blob/uploads/favicon.png");
   });
 });

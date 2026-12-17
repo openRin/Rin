@@ -21,7 +21,8 @@ import { createApiApp } from "../index.ts";
 import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
 import { checkRateLimit, resetFallbackRateLimiter } from "../middleware/rate-limit.ts";
 import { createPublicMetaApp } from "../routes/meta.ts";
-import { enqueueOrRunTask, handleQueue } from "../runtime.ts";
+import { handleQueue } from "../runtime.ts";
+import { enqueueOrRunTask } from "../task-queue.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
@@ -758,12 +759,14 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          ai: {
-            apiUrl: "https://api.openai.com/v1",
-            model: "gpt-4o-mini",
-            workersAiModel: customWorkersAiModel,
-            prompt: "Summarize",
-            apiKey: "",
+          sections: {
+            ai: {
+              apiUrl: "https://api.openai.com/v1",
+              model: "gpt-4o-mini",
+              workersAiModel: customWorkersAiModel,
+              prompt: "Summarize",
+              apiKey: "",
+            },
           },
         }),
       }),
@@ -779,9 +782,14 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
     );
     expect(settingsRes.status).toBe(200);
     const settings = (await settingsRes.json()) as AdminSettingsResponse;
-    expect(settings.ai.workersAiBound).toBe(true);
-    expect(settings.ai.workersAiBindingName).toBe("CUSTOM_AI");
-    expect(settings.ai.workersAiModel).toBe(customWorkersAiModel);
+    const aiSec = settings.sections.ai as {
+      workersAiBound: boolean;
+      workersAiBindingName: string | null;
+      workersAiModel: string;
+    };
+    expect(aiSec.workersAiBound).toBe(true);
+    expect(aiSec.workersAiBindingName).toBe("CUSTOM_AI");
+    expect(aiSec.workersAiModel).toBe(customWorkersAiModel);
 
     // Custom Workers AI model is passed to ai.run
     const customModelSum = await generateAiSummaryForEntry(d1, 1, "en", undefined, "en", env);

@@ -16,6 +16,13 @@ function stripCdataEnd(value: string): string {
 async function loadFeedData(
   d1: D1Database,
   localeParam?: string,
+  host?: {
+    kernel: {
+      events: {
+        waterfall<T>(event: "public:entries-contributors", initialValue: T): Promise<T>;
+      };
+    };
+  },
 ): Promise<{
   site: PublicSiteConfig;
   locale: SupportedLocale | null;
@@ -30,6 +37,9 @@ async function loadFeedData(
     });
     return { site: batch.site, locale: null, items: [] };
   }
+  const contributors = host
+    ? ((await host.kernel.events.waterfall("public:entries-contributors", [])) as never[])
+    : [];
   const batch = await fetchPublishedEntriesBatchFast(d1, {
     type: "post",
     includeHtml: true,
@@ -38,6 +48,7 @@ async function loadFeedData(
       offset: 0,
       ...(requestedLocale ? { locale: requestedLocale } : {}),
     },
+    contributors,
   });
   const site = batch.site;
   let locale: SupportedLocale | null = site.i18n.defaultLocale;
@@ -59,7 +70,11 @@ async function loadFeedData(
 export function registerFeedRoutes(app: Router<ServerEnv>): void {
   const handleRss = async (c: RouterContext<ServerEnv>) => {
     const origin = new URL(c.req.url).origin;
-    const { site, locale, items } = await loadFeedData(c.get("rawDb"), c.req.param("locale"));
+    const { site, locale, items } = await loadFeedData(
+      c.get("rawDb"),
+      c.req.param("locale"),
+      c.get("pluginHost"),
+    );
     if (!locale) {
       return c.text("Not Found", 404);
     }
@@ -106,7 +121,11 @@ export function registerFeedRoutes(app: Router<ServerEnv>): void {
 
   const handleAtom = async (c: RouterContext<ServerEnv>) => {
     const origin = new URL(c.req.url).origin;
-    const { site, locale, items } = await loadFeedData(c.get("rawDb"), c.req.param("locale"));
+    const { site, locale, items } = await loadFeedData(
+      c.get("rawDb"),
+      c.req.param("locale"),
+      c.get("pluginHost"),
+    );
     if (!locale) {
       return c.text("Not Found", 404);
     }
@@ -155,7 +174,11 @@ export function registerFeedRoutes(app: Router<ServerEnv>): void {
 
   const handleJsonFeed = async (c: RouterContext<ServerEnv>) => {
     const origin = new URL(c.req.url).origin;
-    const { site, locale, items } = await loadFeedData(c.get("rawDb"), c.req.param("locale"));
+    const { site, locale, items } = await loadFeedData(
+      c.get("rawDb"),
+      c.req.param("locale"),
+      c.get("pluginHost"),
+    );
     if (!locale) {
       return c.text("Not Found", 404);
     }

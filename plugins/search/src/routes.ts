@@ -1,13 +1,11 @@
 import type { SearchHitDTO, SearchResponseDTO, SupportedLocale } from "@openrin/contracts";
-import { escapeLikePattern, PUBLIC_ENTRY_LISTED_SQL, sanitizeFtsQuery } from "@openrin/core";
+import { Router } from "@openrin/contracts/router";
+import { PUBLIC_ENTRY_LISTED_SQL } from "@openrin/core";
 import { normalizeLocaleTag } from "@openrin/i18n/routing";
-import {
-  parseOptionalPagination,
-  Router,
-  rateLimit,
-  requireFeature,
-  type ServerEnv,
-} from "@openrin/server/plugin-helpers";
+import type { ServerEnv } from "@openrin/server";
+import { rateLimit } from "@openrin/server/rate-limit";
+import { parseOptionalPagination } from "@openrin/server/utils";
+import { escapeLikePattern, sanitizeFtsQuery } from "./fast-search.ts";
 
 export { sanitizeFtsQuery };
 
@@ -37,7 +35,6 @@ interface SearchSqlRow {
 
 export function createSearchRoutes() {
   const app = new Router<ServerEnv>();
-  app.use("*", requireFeature("search"));
 
   app.get("/", rateLimit({ scope: "search:query", limit: 60, windowSec: 60 }), async (c) => {
     const rawQuery = (c.req.query("q") ?? "").trim();

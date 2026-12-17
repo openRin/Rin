@@ -3,13 +3,15 @@ import {
   BatchEntriesSchema,
   type InferOutput,
 } from "@openrin/contracts";
+import { Router } from "@openrin/contracts/router";
 import {
   hasPermission,
   parseCacheEpochFromBatchResult,
   prepareCacheEpochBumpStatement,
 } from "@openrin/core";
 import { chunkArray } from "@openrin/db";
-import { AppError, Router, type ServerEnv, validateJson } from "@openrin/server/plugin-helpers";
+import type { ServerEnv } from "@openrin/server";
+import { AppError, validateJson } from "@openrin/server/errors";
 
 async function resolveTargetEntryIds(
   rawDb: D1Database,

@@ -1,4 +1,5 @@
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
+import { oauthSettingsSection } from "./settings.ts";
 
 export const authServerPlugin = defineServerPlugin({
   id: "auth",
@@ -24,6 +25,7 @@ export const authServerPlugin = defineServerPlugin({
     ctx.onDispose(
       router.lazy("/v1/setup", () => import("./setup.ts").then((m) => m.createSetupRoutes())),
     );
+    ctx.on("admin:settings-sections", (sections) => [...sections, oauthSettingsSection]);
 
     ctx.inject(["cron"], (cronCtx) => {
       const cron = cronCtx.require("cron");

@@ -198,8 +198,10 @@ describe("@openrin/server RBAC, PATs, Settings, Modules, Themes, and CORS", () =
       body: JSON.stringify({
         siteName: "Updated Rin",
         corsOrigins: ["https://admin.rin.example"],
-        oauth: {
-          github: { enabled: true, clientId: "gh_id_123", clientSecret: "super-secret" },
+        sections: {
+          oauth: {
+            github: { enabled: true, clientId: "gh_id_123", clientSecret: "super-secret" },
+          },
         },
       }),
     });
@@ -228,14 +230,18 @@ describe("@openrin/server RBAC, PATs, Settings, Modules, Themes, and CORS", () =
       method: "PATCH",
       headers,
       body: JSON.stringify({
-        oauth: { github: { enabled: true, clientId: "gh_id_123", clientSecret: "" } },
+        sections: {
+          oauth: { github: { enabled: true, clientId: "gh_id_123", clientSecret: "" } },
+        },
       }),
     });
 
     const settings = (await (
       await req("/v1/admin/settings", { headers: { Authorization: `Bearer ${adminToken}` } })
     ).json()) as AdminSettingsResponse;
-    expect(settings.oauth.github.hasClientSecret).toBe(true);
+    expect(
+      (settings.sections.oauth as { github: { hasClientSecret: boolean } }).github.hasClientSecret,
+    ).toBe(true);
     expect(settings.corsOrigins).toEqual(["https://admin.rin.example"]);
 
     // Switch theme with malicious hex color -> falls back to default #fc466b

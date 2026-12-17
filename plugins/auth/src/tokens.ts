@@ -6,20 +6,15 @@ import {
   type InferOutput,
   type PatDTO,
 } from "@openrin/contracts";
+import { Router } from "@openrin/contracts/router";
 import { isAdmin } from "@openrin/core";
 import { chunkArray, findMany, type TableRow } from "@openrin/db";
-import {
-  AppError,
-  cacheScopeMiddleware,
-  generateOpaqueToken,
-  invalidateAuthCache,
-  parseIdParam,
-  Router,
-  requireAuth,
-  type ServerEnv,
-  sha256Hex,
-  validateJson,
-} from "@openrin/server/plugin-helpers";
+import type { ServerEnv } from "@openrin/server";
+import { invalidateAuthCache, requireAuth } from "@openrin/server/auth";
+import { cacheScopeMiddleware } from "@openrin/server/cache-scope";
+import { generateOpaqueToken, sha256Hex } from "@openrin/server/crypto";
+import { AppError, validateJson } from "@openrin/server/errors";
+import { parseIdParam } from "@openrin/server/utils";
 
 function toPatDto(row: TableRow<"api_tokens">): PatDTO {
   let scopes: string[] = ["*"];

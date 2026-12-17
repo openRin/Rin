@@ -60,6 +60,11 @@ export default defineAdminPlugin({
 
 - `dashboard:widgets`: Dashboard cards (used by `analytics-insights`)
 - `editor:toolbar`, `editor:sidebar`, `editor:actions` (used by `ai-summary`), `editor:meta`: Entry editor extension points
-- `settings:tabs`: Settings page extension sections
+- `settings:sections`: Settings page extension cards. Read and mutate your plugin's `sections.<id>` object reactively with `ensureSettingsSection(form, id, defaults)` from `@openrin/admin-sdk`.
+- `settings:tabs`: Settings page tab panels
 - `header:actions`: Topbar action buttons
 - `root:overlay`: Global overlay components
+
+## Kernel Events
+
+- `ctx.on("admin:refresh-notices", ...)`: Subscribe to global admin system notice refreshes (or trigger them via `getAdminPluginHost().kernel.events.parallel("admin:refresh-notices", { isAdmin, force })`).

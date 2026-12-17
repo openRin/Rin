@@ -1,0 +1,254 @@
+import {
+  type CommentDTO,
+  type CommentStatus,
+  CreateCommentSchema,
+  type InferOutput,
+} from "@openrin/contracts";
+import { Router } from "@openrin/contracts/router";
+import {
+  dispatchWebhook,
+  PUBLIC_ENTRY_VIEWABLE_SQL,
+  prepareCacheEpochBumpStatement,
+  SETTING_KEYS,
+} from "@openrin/core";
+import { prepInsert, type TableRow } from "@openrin/db";
+import type { ServerEnv } from "@openrin/server";
+import { AppError, validateJson } from "@openrin/server/errors";
+import { syncMediaReferencesSafe } from "@openrin/server/media-usage";
+import { rateLimit } from "@openrin/server/rate-limit";
+import type { StoredWebhookConfig } from "@openrin/server/settings-store";
+import { enqueueOrRunTask } from "@openrin/server/task-queue";
+import { type StoredTurnstilePublic, verifyTurnstileWithConfig } from "@openrin/server/turnstile";
+import { safeJsonParse } from "@openrin/server/utils";
+import { mapPublicCommentRow, type PublicCommentRow, sanitizeUrl } from "./mappers.ts";
+import type { StoredCommentsConfig } from "./settings.ts";
+
+export function createPublicCommentsRoutes() {
+  const app = new Router<ServerEnv>();
+
+  app.get("/", async (c) => {
+    const entryId = Number.parseInt(c.req.query("entryId") ?? "", 10);
+    if (!Number.isFinite(entryId) || entryId < 1) {
+      throw new AppError("BAD_REQUEST", 400, "comments.validEntryIdRequired");
+    }
+
+    const rowsRes = await c
+      .get("rawDb")
+      .prepare(
+        `SELECT c.*, u.display_name AS user_display_name, u.avatar_url AS user_avatar FROM comments c INNER JOIN entries e ON e.id = c.entry_id LEFT JOIN users u ON c.user_id = u.id WHERE c.entry_id = ? AND c.status = 'approved' AND ${PUBLIC_ENTRY_VIEWABLE_SQL} ORDER BY c.created_at ASC, c.id ASC`,
+      )
+      .bind(entryId)
+      .all<PublicCommentRow>();
+
+    return c.json({ items: (rowsRes.results ?? []).map(mapPublicCommentRow) });
+  });
+
+  app.post(
+    "/",
+    rateLimit({ scope: "comments:create", limit: 20, windowSec: 60, skipAdmin: true }),
+    validateJson(CreateCommentSchema, "comments.invalidPayload"),
+    async (c) => {
+      const db = c.get("db");
+      const input = c.req.valid<InferOutput<typeof CreateCommentSchema>>("json");
+      const user = c.get("user");
+      const isAdmin = user?.role === "admin";
+      const hasParent = input.parentId !== null && input.parentId !== undefined;
+
+      if (!user && !input.guestName.trim()) {
+        throw new AppError("VALIDATION_ERROR", 400, "comments.guestNameRequired");
+      }
+
+      const host = c.get("pluginHost");
+      if (host) {
+        const decision = await host.kernel.events.bail("comment:before-create", {
+          entryId: input.entryId,
+          content: input.content,
+          guestName: input.guestName,
+          guestEmail: input.guestEmail,
+        });
+        if (decision && typeof decision === "object" && "reject" in decision && decision.reject) {
+          throw new AppError(
+            "FORBIDDEN",
+            403,
+            (decision as { reason?: string }).reason || "Comment rejected by plugin",
+          );
+        }
+      }
+
+      const preStmts: D1PreparedStatement[] = [
+        db
+          .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?, ?, ?, ?)")
+          .bind(
+            SETTING_KEYS.TURNSTILE_PUBLIC,
+            SETTING_KEYS.TURNSTILE_SECRET,
+            SETTING_KEYS.COMMENTS_CONFIG,
+            SETTING_KEYS.WEBHOOK_CONFIG,
+            SETTING_KEYS.MODULES_STATES,
+          ),
+        db
+          .prepare(
+            `SELECT e.id, e.slug, e.type, e.status FROM entries e WHERE e.id = ? AND ${PUBLIC_ENTRY_VIEWABLE_SQL} LIMIT 1`,
+          )
+          .bind(input.entryId),
+      ];
+      if (hasParent) {
+        preStmts.push(
+          db
+            .prepare(
+              "SELECT id FROM comments WHERE id = ? AND entry_id = ? AND status = 'approved' LIMIT 1",
+            )
+            .bind(input.parentId, input.entryId),
+        );
+      }
+
+      const preResults = await db.batch(preStmts);
+      const settingsRows = (preResults[0]?.results ?? []) as Array<{
+        key: string;
+        value_json: string;
+      }>;
+      const settingsMap = new Map(settingsRows.map((r) => [r.key, r.value_json]));
+
+      if (!isAdmin) {
+        const turnstilePub = safeJsonParse<StoredTurnstilePublic>(
+          settingsMap.get(SETTING_KEYS.TURNSTILE_PUBLIC),
+          { enabled: false, siteKey: "" },
+        );
+        const turnstileSecret = safeJsonParse<string>(
+          settingsMap.get(SETTING_KEYS.TURNSTILE_SECRET),
+          "",
+        );
+        await verifyTurnstileWithConfig(
+          turnstilePub,
+          turnstileSecret,
+          input.turnstileToken,
+          c.req.header("CF-Connecting-IP") ?? undefined,
+        );
+      }
+
+      const entry = (preResults[1]?.results?.[0] ?? null) as {
+        id: number;
+        slug: string;
+        type: string;
+        status: string;
+      } | null;
+      if (!entry) {
+        throw new AppError("NOT_FOUND", 404, "entries.publishedNotFound");
+      }
+
+      if (hasParent && !preResults[2]?.results?.[0]) {
+        throw new AppError("BAD_REQUEST", 400, "comments.invalidParent");
+      }
+
+      const commentsCfg = safeJsonParse<StoredCommentsConfig>(
+        settingsMap.get(SETTING_KEYS.COMMENTS_CONFIG),
+        { requireApproval: false },
+      );
+
+      const status: CommentStatus =
+        commentsCfg.requireApproval && !isAdmin ? "pending" : "approved";
+      const safeWebsite = sanitizeUrl(input.guestWebsite) ?? "";
+      const nowIso = new Date().toISOString();
+
+      const writeStmts: D1PreparedStatement[] = [
+        prepInsert(
+          db,
+          "comments",
+          {
+            entry_id: input.entryId,
+            user_id: user ? user.id : null,
+            parent_id: input.parentId ?? null,
+            guest_name: user ? user.displayName : input.guestName.trim(),
+            guest_email: user ? (user.email ?? "") : input.guestEmail.trim(),
+            guest_website: safeWebsite,
+            content: input.content.trim(),
+            status,
+            created_at: nowIso,
+            updated_at: nowIso,
+          },
+          { returning: true },
+        ),
+      ];
+      if (status === "approved") {
+        writeStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
+      }
+
+      const writeResults = await db.batch(writeStmts);
+      const row = writeResults[0]?.results?.[0] as TableRow<"comments">;
+      await syncMediaReferencesSafe(c.get("rawDb"), "comment", row.id, `#${row.id}`, [row.content]);
+
+      const dto: CommentDTO = {
+        id: row.id,
+        entryId: row.entry_id,
+        parentId: row.parent_id,
+        authorName: user ? user.displayName : row.guest_name,
+        authorAvatar: user?.avatarUrl ?? null,
+        authorWebsite: row.guest_website || null,
+        isRegisteredUser: Boolean(user),
+        content: row.content,
+        status: row.status as CommentStatus,
+        createdAt: row.created_at,
+      };
+
+      const webhookCfg = safeJsonParse<StoredWebhookConfig>(
+        settingsMap.get(SETTING_KEYS.WEBHOOK_CONFIG),
+        { url: "", secret: "" },
+      );
+      if (webhookCfg.url) {
+        await enqueueOrRunTask(
+          c.env,
+          c.executionCtx,
+          {
+            type: "webhook",
+            data: {
+              event: "comment.created",
+              payload: { comment: dto, entrySlug: entry.slug },
+            },
+          },
+          async (task) => {
+            await dispatchWebhook(
+              webhookCfg,
+              String(task.data.event ?? "comment.created"),
+              (task.data.payload as Record<string, unknown>) ?? {},
+            );
+          },
+        );
+      }
+
+      const rawDb = c.get("rawDb");
+      const ip =
+        c.req.header("cf-connecting-ip") ??
+        c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ??
+        "anon";
+      const pagePath = entry.type === "page" ? `/${entry.slug}` : `/post/${entry.slug}`;
+      const rawCountry = ((c.req.raw as unknown as { cf?: { country?: string } }).cf?.country ?? "")
+        .trim()
+        .toUpperCase();
+      const emitPromise = host?.kernel.events
+        .parallel("comment:after-create", {
+          db: rawDb as never,
+          env: c.env as unknown as Record<string, unknown>,
+          entryId: input.entryId,
+          commentId: dto.id,
+          status: dto.status,
+          authorName: dto.authorName || "Guest",
+          pagePath,
+          ip,
+          region: /^[A-Z]{2}$/.test(rawCountry) ? rawCountry : "unknown",
+        })
+        .catch(() => {});
+
+      if (emitPromise) {
+        const insightCtx = c.executionCtx;
+        if (insightCtx && typeof insightCtx.waitUntil === "function") {
+          insightCtx.waitUntil(emitPromise);
+        } else {
+          await emitPromise;
+        }
+      }
+
+      return c.json({ comment: dto }, 201);
+    },
+  );
+
+  return app;
+}

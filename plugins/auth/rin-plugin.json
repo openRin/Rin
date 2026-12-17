@@ -26,6 +26,7 @@
   "admin": "./src/admin.ts",
   "serverCapabilities": {
     "routes": ["/v1/auth", "/v1/auth/oauth", "/v1/tokens", "/v1/users", "/v1/setup"],
+    "events": ["admin:settings-sections"],
     "services": ["cron"]
   }
 }

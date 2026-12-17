@@ -30,77 +30,34 @@ import { clearCache, invalidateCache, patchCache, peekCache, setCache } from "./
 import { syncDocumentFavicon } from "./favicon.ts";
 import { apiRequest, CONFIG_TTL_MS, cachedGet, mutateJson } from "./http.ts";
 import { hasLoadedModuleStates, moduleStates, setModuleStates } from "./modules.ts";
+import { clearSecretsInObject, mergeSectionRecords } from "./settings-form.ts";
 
 function patchSettingsAndSiteAfterUpdate(input: UpdateSiteSettingsInput): void {
-  patchCache<AdminSettingsResponse>("/api/v1/admin/settings", (prev) => ({
-    ...prev,
-    ...(input.siteName !== undefined ? { siteName: input.siteName } : {}),
-    ...(input.siteDescription !== undefined ? { siteDescription: input.siteDescription } : {}),
-    ...(input.siteAvatar !== undefined ? { siteAvatar: input.siteAvatar } : {}),
-    ...(input.siteFavicon !== undefined ? { siteFavicon: input.siteFavicon } : {}),
-    ...(input.siteFooter !== undefined ? { siteFooter: input.siteFooter } : {}),
-    ...(input.pageSize !== undefined ? { pageSize: input.pageSize } : {}),
-    ...(input.i18n !== undefined ? { i18n: input.i18n } : {}),
-    ...(input.corsOrigins !== undefined ? { corsOrigins: input.corsOrigins } : {}),
-    ...(input.oauth?.github
-      ? {
-          oauth: {
-            github: {
-              enabled: input.oauth.github.enabled,
-              clientId: input.oauth.github.clientId,
-              hasClientSecret:
-                Boolean(input.oauth.github.clientSecret) || prev.oauth.github.hasClientSecret,
-            },
-          },
-        }
-      : {}),
-    ...(input.storage
-      ? {
-          storage: {
-            ...prev.storage,
-            s3Endpoint: input.storage.s3Endpoint,
-            s3Bucket: input.storage.s3Bucket,
-            s3Region: input.storage.s3Region,
-            s3AccessHost: input.storage.s3AccessHost,
-            s3AccessKeyId: input.storage.s3AccessKeyId,
-            s3ForcePathStyle: input.storage.s3ForcePathStyle ?? prev.storage.s3ForcePathStyle,
-            s3Folder: input.storage.s3Folder ?? prev.storage.s3Folder,
-            hasSecretKey: Boolean(input.storage.s3SecretAccessKey) || prev.storage.hasSecretKey,
-          },
-        }
-      : {}),
-    ...(input.ai
-      ? {
-          ai: {
-            ...prev.ai,
-            apiUrl: input.ai.apiUrl,
-            model: input.ai.model,
-            workersAiModel: input.ai.workersAiModel ?? prev.ai.workersAiModel,
-            prompt: input.ai.prompt,
-            hasApiKey: Boolean(input.ai.apiKey) || prev.ai.hasApiKey,
-          },
-        }
-      : {}),
-    ...(input.webhook
-      ? {
-          webhook: {
-            url: input.webhook.url,
-            hasSecret: Boolean(input.webhook.secret) || prev.webhook.hasSecret,
-          },
-        }
-      : {}),
-    ...(input.comments ? { comments: { ...prev.comments, ...input.comments } } : {}),
-    ...(input.friends ? { friends: { ...prev.friends, ...input.friends } } : {}),
-    ...(input.turnstile
-      ? {
-          turnstile: {
-            enabled: input.turnstile.enabled,
-            siteKey: input.turnstile.siteKey,
-            hasSecretKey: Boolean(input.turnstile.secretKey) || prev.turnstile.hasSecretKey,
-          },
-        }
-      : {}),
-  }));
+  patchCache<AdminSettingsResponse>("/api/v1/admin/settings", (prev) => {
+    const nextSections = { ...prev.sections };
+    if (input.sections) {
+      for (const [secId, secInput] of Object.entries(input.sections)) {
+        nextSections[secId] = mergeSectionRecords(prev.sections[secId] ?? {}, secInput);
+      }
+      clearSecretsInObject(nextSections);
+    }
+    return {
+      ...prev,
+      ...(input.siteName !== undefined ? { siteName: input.siteName } : {}),
+      ...(input.siteDescription !== undefined ? { siteDescription: input.siteDescription } : {}),
+      ...(input.siteAvatar !== undefined ? { siteAvatar: input.siteAvatar } : {}),
+      ...(input.siteFavicon !== undefined ? { siteFavicon: input.siteFavicon } : {}),
+      ...(input.siteFooter !== undefined ? { siteFooter: input.siteFooter } : {}),
+      ...(input.pageSize !== undefined ? { pageSize: input.pageSize } : {}),
+      ...(input.i18n !== undefined ? { i18n: input.i18n } : {}),
+      ...(input.corsOrigins !== undefined ? { corsOrigins: input.corsOrigins } : {}),
+      sections: nextSections,
+    };
+  });
+
+  const turnstileSec = input.sections?.turnstile as
+    | { enabled?: boolean; siteKey?: string }
+    | undefined;
 
   patchCache<SiteBootstrapResponse>("/api/v1/site", (prev) => ({
     ...prev,
@@ -112,8 +69,8 @@ function patchSettingsAndSiteAfterUpdate(input: UpdateSiteSettingsInput): void {
       ...(input.siteFavicon !== undefined ? { siteFavicon: input.siteFavicon } : {}),
       ...(input.pageSize !== undefined ? { pageSize: input.pageSize } : {}),
       ...(input.i18n !== undefined ? { i18n: input.i18n } : {}),
-      ...(input.turnstile
-        ? { turnstileSiteKey: input.turnstile.enabled ? input.turnstile.siteKey : "" }
+      ...(turnstileSec
+        ? { turnstileSiteKey: turnstileSec.enabled ? (turnstileSec.siteKey ?? "") : "" }
         : {}),
     },
   }));
@@ -167,7 +124,7 @@ export const coreApi = {
 
   async getSiteBootstrap(force = false): Promise<SiteBootstrapResponse> {
     const res = await cachedGet<SiteBootstrapResponse>("/api/v1/site", force, CONFIG_TTL_MS, true);
-    setModuleStates(res.site.modules);
+    await setModuleStates(res.site.modules).catch(() => {});
     syncDocumentFavicon(res.site.siteFavicon);
     return res;
   },
@@ -175,7 +132,7 @@ export const coreApi = {
   async ensureModuleStates(force = false) {
     const cachedSettings = this.peekAdminSettings();
     if (!force && cachedSettings && !hasLoadedModuleStates.value) {
-      setModuleStates(cachedSettings.modules);
+      await setModuleStates(cachedSettings.modules).catch(() => {});
     }
     if (!force && hasLoadedModuleStates.value) {
       return moduleStates.value;
@@ -195,7 +152,7 @@ export const coreApi = {
       CONFIG_TTL_MS,
       true,
     );
-    setModuleStates(res.modules);
+    await setModuleStates(res.modules).catch(() => {});
     if (!res.siteFavicon.trim()) {
       syncDocumentFavicon("");
     } else if (!this.peekSiteBootstrap()?.site.siteFavicon?.trim()) {

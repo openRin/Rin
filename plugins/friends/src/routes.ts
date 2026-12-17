@@ -11,40 +11,33 @@ import {
   UpdateFriendSchema,
   v,
 } from "@openrin/contracts";
+import { Router } from "@openrin/contracts/router";
 import {
   dispatchWebhook,
-  fetchFriendsPageFast,
   parseCacheEpochFromBatchResult,
   prepareCacheEpochBumpStatement,
   SETTING_KEYS,
 } from "@openrin/core";
 import { chunkArray, prepDelete, prepInsert, prepUpdate, type TableRow } from "@openrin/db";
+import type { ServerEnv } from "@openrin/server";
+import { requirePermission } from "@openrin/server/auth";
+import { cacheScopeMiddleware } from "@openrin/server/cache-scope";
+import { AppError, validateJson, validationErrorResponse } from "@openrin/server/errors";
+import { MAX_PUBLIC_AVATAR_BYTES, storeUploadedImage } from "@openrin/server/media-upload";
+import { syncMediaReferencesSafe } from "@openrin/server/media-usage";
+import { rateLimit } from "@openrin/server/rate-limit";
 import {
-  AppError,
-  cacheScopeMiddleware,
   DEFAULT_STORAGE_S3,
-  enqueueOrRunTask,
-  MAX_PUBLIC_AVATAR_BYTES,
-  parseIdParam,
-  parseOptionalPagination,
-  Router,
-  rateLimit,
-  requireFeature,
-  requirePermission,
-  type ServerEnv,
-  type StoredFriendsConfig,
   type StoredStorageConfig,
-  type StoredTurnstilePublic,
   type StoredWebhookConfig,
-  safeJsonParse,
-  storeUploadedImage,
-  syncMediaReferencesSafe,
-  validateJson,
-  validationErrorResponse,
-  verifyTurnstileWithConfig,
-} from "@openrin/server/plugin-helpers";
+} from "@openrin/server/settings-store";
+import { enqueueOrRunTask } from "@openrin/server/task-queue";
+import { type StoredTurnstilePublic, verifyTurnstileWithConfig } from "@openrin/server/turnstile";
+import { parseIdParam, parseOptionalPagination, safeJsonParse } from "@openrin/server/utils";
+import { fetchFriendsPageFast } from "./fast-reader.ts";
 import { localizeFriendAvatars } from "./friends-avatars.ts";
 import { checkAllFriendsHealth } from "./friends-health.ts";
+import type { StoredFriendsConfig } from "./settings.ts";
 
 function toFriendDto(row: TableRow<"friends">): FriendDTO {
   return {
@@ -83,7 +76,6 @@ function validateAvatarUrl(raw: string): string {
 
 export function createPublicFriendsRoutes() {
   const app = new Router<ServerEnv>();
-  app.use("*", requireFeature("friends"));
 
   app.get("/", async (c) => {
     const { friends: items } = await fetchFriendsPageFast(c.get("db"));
@@ -283,7 +275,6 @@ export function createPublicFriendsRoutes() {
 export function createAdminFriendsRoutes() {
   const app = new Router<ServerEnv>();
   app.use("*", requirePermission("friends:manage"));
-  app.use("*", requireFeature("friends"));
   app.use("*", cacheScopeMiddleware("friends"));
 
   app.get("/", async (c) => {

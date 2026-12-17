@@ -1,0 +1,213 @@
+import type {
+  CommentDTO,
+  EntryDetailDTO,
+  EntryFeatures,
+  EntryStatsDTO,
+  EntryStatus,
+  EntryType,
+  MediaVariantsLookup,
+  PublicSiteConfig,
+  RenderMode,
+  SupportedLocale,
+  TocItem,
+} from "@openrin/contracts/lite";
+import { rewriteResponsiveImagesInHtml } from "@openrin/contracts/lite";
+import {
+  type FastBatchContributor,
+  type FastBatchState,
+  PUBLIC_ENTRY_VIEWABLE_SQL,
+  type RawEntryListRow,
+} from "./fast-reader-entries.ts";
+import {
+  appendSiteBatch,
+  estimateReadingMinutes,
+  extractImageUrlsFromHtml,
+  getReadSession,
+  isMissingTableError,
+  parseSiteBatch,
+  resolveVariantUrlOrOriginal,
+  safeJson,
+} from "./fast-reader-shared.ts";
+import { DEFAULT_PUBLIC_SITE_CONFIG } from "./settings.ts";
+
+interface RawEntryDetailTrRow {
+  entry_id: number;
+  locale: string;
+  title: string;
+  summary: string;
+  ai_summary: string | null;
+  content_md: string;
+  rendered_html: string;
+  toc_json: string | null;
+  features_json: string | null;
+  render_version: number | null;
+  render_mode: string;
+  plain_text: string;
+}
+
+const DEFAULT_FEATURES: EntryFeatures = {
+  hasCode: false,
+  hasMath: false,
+  hasMermaid: false,
+  hasImages: false,
+};
+
+export async function fetchEntryPageFast(
+  d1: D1Database,
+  slug: string,
+  preloadedSite?: PublicSiteConfig,
+  options?: { type?: "post" | "page"; contributors?: readonly FastBatchContributor[] },
+): Promise<{
+  site: PublicSiteConfig;
+  extras?: Record<string, unknown>;
+  buildEntry: (locale: SupportedLocale) => {
+    entry: EntryDetailDTO;
+    stats: EntryStatsDTO;
+    comments: CommentDTO[];
+    extras?: Record<string, unknown>;
+  } | null;
+}> {
+  const session = getReadSession(d1);
+  const contributors = options?.contributors ?? [];
+  const numericId = /^[1-9]\d*$/.test(slug) ? Number(slug) : null;
+  const isNumericLookup = numericId !== null && Number.isSafeInteger(numericId);
+  const typeClause = options?.type ? " AND e.type = ?" : "";
+  const subQuery = isNumericLookup
+    ? `(SELECT e.id FROM entries e WHERE (e.slug = ? OR e.id = ?) AND ${PUBLIC_ENTRY_VIEWABLE_SQL}${typeClause} ORDER BY CASE WHEN e.slug = ? THEN 0 ELSE 1 END LIMIT 1)`
+    : `(SELECT e.id FROM entries e WHERE e.slug = ? AND ${PUBLIC_ENTRY_VIEWABLE_SQL}${typeClause} LIMIT 1)`;
+  const bindArgs: (string | number)[] = isNumericLookup
+    ? options?.type
+      ? [slug, numericId, options.type, slug]
+      : [slug, numericId, slug]
+    : options?.type
+      ? [slug, options.type]
+      : [slug];
+
+  const stmts: D1PreparedStatement[] = [];
+  if (!preloadedSite) appendSiteBatch(session, stmts);
+  stmts.push(
+    session
+      .prepare(
+        isNumericLookup
+          ? `SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE (e.slug = ? OR e.id = ?) AND ${PUBLIC_ENTRY_VIEWABLE_SQL}${typeClause} ORDER BY CASE WHEN e.slug = ? THEN 0 ELSE 1 END LIMIT 1`
+          : `SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE e.slug = ? AND ${PUBLIC_ENTRY_VIEWABLE_SQL}${typeClause} LIMIT 1`,
+      )
+      .bind(...bindArgs),
+    session
+      .prepare(
+        `SELECT entry_id, locale, title, summary, ai_summary, content_md, rendered_html, toc_json, features_json, render_version, render_mode, plain_text FROM entry_translations WHERE entry_id = ${subQuery} ORDER BY sort_order ASC, id ASC`,
+      )
+      .bind(...bindArgs),
+  );
+  const contribCounts: number[] = [];
+  for (const contrib of contributors) {
+    const cStmts =
+      contrib.buildStatements?.(session, {
+        type: options?.type ?? "post",
+        subQuery,
+        bindArgs,
+      }) ?? [];
+    contribCounts.push(cStmts.length);
+    stmts.push(...cStmts);
+  }
+
+  try {
+    const results = await session.batch(stmts);
+    let idx = preloadedSite ? 0 : 2;
+    const rawSite = preloadedSite ?? parseSiteBatch(results);
+    const entryRow = (results[idx++]?.results?.[0] ?? null) as RawEntryListRow | null;
+    const trRows = (results[idx++]?.results ?? []) as RawEntryDetailTrRow[];
+
+    const mediaUrls: Array<string | null | undefined> = preloadedSite
+      ? []
+      : [rawSite.siteAvatar, rawSite.siteFavicon];
+    if (entryRow) {
+      mediaUrls.push(entryRow.cover_image, entryRow.avatar_url);
+    }
+    for (const tr of trRows) {
+      if (tr.rendered_html) {
+        mediaUrls.push(...extractImageUrlsFromHtml(tr.rendered_html));
+      }
+    }
+
+    const batchState: FastBatchState = { extras: {} };
+    for (const contrib of contributors) {
+      if (contrib.afterBatch) {
+        await contrib.afterBatch(
+          session,
+          { mediaUrls: mediaUrls.filter((u): u is string => Boolean(u)) },
+          batchState,
+        );
+      }
+    }
+
+    const variantsByUrl: MediaVariantsLookup = batchState.variantsByUrl ?? new Map();
+    const site = preloadedSite ?? parseSiteBatch(results, variantsByUrl);
+
+    for (let c = 0; c < contributors.length; c++) {
+      const count = contribCounts[c] ?? 0;
+      if (count === 0) continue;
+      contributors[c]!.parseResults?.(results, idx, batchState, variantsByUrl, count);
+      idx += count;
+    }
+
+    return {
+      site,
+      extras: batchState.extras,
+      buildEntry(locale) {
+        if (!entryRow || trRows.length === 0) return null;
+        const chosen = trRows.find((t) => t.locale === locale) ?? trRows[0];
+        if (!chosen) return null;
+
+        const entry: EntryDetailDTO = {
+          id: entryRow.id,
+          slug: entryRow.slug,
+          type: entryRow.type as EntryType,
+          status: entryRow.status as EntryStatus,
+          pinned: Boolean(entryRow.pinned),
+          listed: Boolean(entryRow.listed),
+          coverImage: resolveVariantUrlOrOriginal(entryRow.cover_image, "lg", variantsByUrl),
+          publishedAt: entryRow.published_at ?? null,
+          updatedAt: entryRow.updated_at,
+          author: {
+            id: entryRow.author_id,
+            username: entryRow.username ?? "unknown",
+            displayName: entryRow.display_name ?? "Unknown",
+            avatarUrl: resolveVariantUrlOrOriginal(entryRow.avatar_url, "xs", variantsByUrl),
+          },
+          tags: batchState.entryTags ?? [],
+          locale: chosen.locale as SupportedLocale,
+          requestedLocale: locale,
+          isFallbackLocale: chosen.locale !== locale,
+          availableLocales: trRows.map((t) => t.locale as SupportedLocale),
+          title: chosen.title,
+          summary: chosen.summary,
+          aiSummary: chosen.ai_summary ?? null,
+          readingTimeMinutes: estimateReadingMinutes(chosen.plain_text ?? ""),
+          contentMd: chosen.content_md,
+          renderedHtml: rewriteResponsiveImagesInHtml(chosen.rendered_html, "lg", variantsByUrl),
+          toc: safeJson<TocItem[]>(chosen.toc_json, []),
+          features: safeJson<EntryFeatures>(chosen.features_json, DEFAULT_FEATURES),
+          renderVersion: Number(chosen.render_version ?? 1),
+          renderMode: chosen.render_mode as RenderMode,
+        };
+
+        const stats: EntryStatsDTO = batchState.stats ?? {
+          entryId: entryRow.id,
+          pv: 0,
+          uv: 0,
+        };
+
+        const comments: CommentDTO[] = batchState.comments ?? [];
+
+        return { entry, stats, comments, extras: batchState.extras };
+      },
+    };
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+    return {
+      site: preloadedSite ?? DEFAULT_PUBLIC_SITE_CONFIG,
+      buildEntry: () => null,
+    };
+  }
+}

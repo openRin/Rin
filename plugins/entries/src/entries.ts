@@ -8,6 +8,7 @@ import {
   type TocItem,
   UpsertEntrySchema,
 } from "@openrin/contracts";
+import { Router } from "@openrin/contracts/router";
 import {
   canManageEntry,
   hasPermission,
@@ -15,19 +16,11 @@ import {
   prepareCacheEpochBumpStatement,
 } from "@openrin/core";
 import { findOne, insertRow, prepDelete, prepInsert, prepUpdate, type TableRow } from "@openrin/db";
-import {
-  AppError,
-  parseIdParam,
-  parseOptionalPagination,
-  Router,
-  requireAuth,
-  requireFeature,
-  resolveRequestLocaleFromContext,
-  resolveTaskQueue,
-  type ServerEnv,
-  safeJsonParse,
-  validateJson,
-} from "@openrin/server/plugin-helpers";
+import type { ServerEnv } from "@openrin/server";
+import { requireAuth } from "@openrin/server/auth";
+import { resolveTaskQueue } from "@openrin/server/bindings";
+import { AppError, resolveRequestLocaleFromContext, validateJson } from "@openrin/server/errors";
+import { parseIdParam, parseOptionalPagination, safeJsonParse } from "@openrin/server/utils";
 
 function isUniqueSlugError(err: unknown): boolean {
   return err instanceof Error && /UNIQUE constraint failed/i.test(err.message);
@@ -677,7 +670,13 @@ export function createEntryRoutes() {
     return c.json({ ok: true, type: existing.type, cacheEpoch });
   });
 
-  app.post("/:id/ai-summary", requireFeature("ai-summary"), async (c) => {
+  app.post("/:id/ai-summary", async (c) => {
+    const host = c.get("pluginHost");
+    if (host && !(await host.isPluginEnabled("ai-summary", c.env, c.get("db")))) {
+      throw new AppError("MODULE_DISABLED", 403, "common.moduleDisabled", {
+        params: { featureId: "ai-summary" },
+      });
+    }
     const user = c.get("user")!;
     const id = parseIdParam(c, "id", "entries.invalidId");
 
@@ -712,7 +711,7 @@ export function createEntryRoutes() {
     }
 
     if (resolveTaskQueue(c.env) && !override) {
-      const { enqueueOrRunTask } = await import("@openrin/server/runtime");
+      const { enqueueOrRunTask } = await import("@openrin/server/task-queue");
       await enqueueOrRunTask(
         c.env,
         c.executionCtx,

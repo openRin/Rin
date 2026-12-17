@@ -36,8 +36,10 @@ function createMockR2Bucket() {
         httpMetadata: { contentType: item.contentType },
       };
     },
-    async delete(key: string) {
-      store.delete(key);
+    async delete(keys: string | string[]) {
+      for (const k of Array.isArray(keys) ? keys : [keys]) {
+        store.delete(k);
+      }
     },
   };
   return { bucket: bucket as unknown as R2Bucket, store };

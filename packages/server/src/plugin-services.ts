@@ -27,6 +27,7 @@ import {
   type StoredStorageConfig,
   type StoredWebhookConfig,
 } from "./settings-store.ts";
+import { enqueueOrRunTask } from "./task-queue.ts";
 
 function buildBlobPath(key: string): string {
   const encoded = key
@@ -117,7 +118,6 @@ export function createHostServices(
     },
     enqueue: async (env, execCtx, task) => {
       const rinEnv = env as unknown as RinEnv;
-      const { enqueueOrRunTask } = await import("./runtime.ts");
       await enqueueOrRunTask(rinEnv, execCtx, task, async (payload) => {
         const handler = state.queueHandlers.get(payload.type);
         if (!handler) return;

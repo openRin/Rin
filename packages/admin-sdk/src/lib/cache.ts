@@ -12,15 +12,13 @@ export interface CacheFetchResult<T> {
 
 const store = new Map<string, CacheEntry<unknown>>();
 const inFlight = new Map<string, Promise<unknown>>();
-const keyEpochs = new Map<string, number>();
-let clearEpoch = 0;
 
-function getKeyEpoch(key: string): number {
-  return keyEpochs.get(key) ?? 0;
-}
-
-function bumpKeyEpoch(key: string): void {
-  keyEpochs.set(key, getKeyEpoch(key) + 1);
+function deleteInFlightByPrefix(prefix: string): void {
+  for (const key of inFlight.keys()) {
+    if (key.startsWith(prefix)) {
+      inFlight.delete(key);
+    }
+  }
 }
 
 export function peekCache<T>(key: string): T | undefined {
@@ -32,10 +30,12 @@ export function getCacheEntry<T>(key: string): CacheEntry<T> | undefined {
 }
 
 export function setCache<T>(key: string, data: T, etag: string | null = null): void {
+  inFlight.delete(key);
   store.set(key, { data, etag, fetchedAt: Date.now() });
 }
 
 export function patchCache<T>(key: string, updater: (prev: T) => T): void {
+  inFlight.delete(key);
   const existing = store.get(key) as CacheEntry<T> | undefined;
   if (!existing) return;
   store.set(key, {
@@ -46,6 +46,7 @@ export function patchCache<T>(key: string, updater: (prev: T) => T): void {
 }
 
 export function patchCacheByPrefix<T>(prefix: string, updater: (prev: T, key: string) => T): void {
+  deleteInFlightByPrefix(prefix);
   for (const [key, entry] of store.entries()) {
     if (key.startsWith(prefix)) {
       store.set(key, {
@@ -59,24 +60,16 @@ export function patchCacheByPrefix<T>(prefix: string, updater: (prev: T, key: st
 
 export function invalidateCache(keyOrPrefix: string): void {
   for (const key of store.keys()) {
-    if (key === keyOrPrefix || key.startsWith(keyOrPrefix)) {
+    if (key.startsWith(keyOrPrefix)) {
       store.delete(key);
-      bumpKeyEpoch(key);
     }
   }
-  for (const key of inFlight.keys()) {
-    if (key === keyOrPrefix || key.startsWith(keyOrPrefix)) {
-      inFlight.delete(key);
-      bumpKeyEpoch(key);
-    }
-  }
+  deleteInFlightByPrefix(keyOrPrefix);
 }
 
 export function clearCache(): void {
-  clearEpoch += 1;
   store.clear();
   inFlight.clear();
-  keyEpochs.clear();
 }
 
 export async function cachedFetch<T>(
@@ -99,27 +92,28 @@ export async function cachedFetch<T>(
     }
   }
 
-  const startClearEpoch = clearEpoch;
-  const startKeyEpoch = getKeyEpoch(key);
-  const promise = (async () => {
+  let promise!: Promise<T>;
+  promise = (async () => {
     const res = await fetcher(existing?.etag ?? null);
-    if (clearEpoch !== startClearEpoch || getKeyEpoch(key) !== startKeyEpoch) {
+    if (inFlight.get(key) !== promise) {
       if (res.data !== undefined) return res.data;
-      return cachedFetch(key, fetcher, { ...options, force: true });
+      if (res.notModified) {
+        return cachedFetch(key, fetcher, { ...options, force: false });
+      }
+      throw new Error(`Cache fetcher for "${key}" returned no data`);
     }
     if (res.notModified && existing) {
-      const refreshed: CacheEntry<T> = {
+      store.set(key, {
         data: existing.data,
         etag: res.etag ?? existing.etag,
         fetchedAt: Date.now(),
-      };
-      store.set(key, refreshed);
+      });
       return existing.data;
     }
     if (res.data === undefined) {
       throw new Error(`Cache fetcher for "${key}" returned no data`);
     }
-    setCache(key, res.data, res.etag);
+    store.set(key, { data: res.data, etag: res.etag, fetchedAt: Date.now() });
     return res.data;
   })().finally(() => {
     if (inFlight.get(key) === promise) {

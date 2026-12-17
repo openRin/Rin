@@ -2,9 +2,8 @@
 import { useAdminI18n } from "@openrin/admin-sdk";
 import { RinBadge, RinButton, RinCallout, RinProgress } from "@openrin/ui";
 import { RefreshCw } from "lucide-vue-next";
-import { computed, onBeforeUnmount, onMounted } from "vue";
+import { computed } from "vue";
 import {
-  checkStaleRenders,
   dismissRenderUpgradePrompt,
   RENDER_VERSION,
   renderVersionState,
@@ -32,20 +31,6 @@ const renderProgressPercent = computed(() => {
     100,
     Math.round((renderVersionState.progressDone / renderVersionState.progressTotal) * 100),
   );
-});
-
-function handleRefreshEvent(event: Event) {
-  const force = Boolean((event as CustomEvent<{ force?: boolean }>).detail?.force);
-  void checkStaleRenders({ force, autoPrompt: true });
-}
-
-onMounted(() => {
-  void checkStaleRenders({ autoPrompt: true });
-  window.addEventListener("rin:refresh-notices", handleRefreshEvent);
-});
-
-onBeforeUnmount(() => {
-  window.removeEventListener("rin:refresh-notices", handleRefreshEvent);
 });
 </script>
 

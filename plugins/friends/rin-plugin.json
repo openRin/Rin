@@ -31,7 +31,7 @@
   "serverCapabilities": {
     "routes": ["/v1/friends", "/v1/admin/friends"],
     "publicReadRoutes": ["/v1/friends"],
-    "events": ["sitemap:urls", "analytics:overview-batch"],
+    "events": ["sitemap:urls", "analytics:overview-batch", "admin:settings-sections"],
     "services": ["mcp", "resources", "cron"]
   }
 }

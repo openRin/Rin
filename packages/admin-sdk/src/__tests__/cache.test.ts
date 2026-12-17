@@ -1,4 +1,3 @@
-/// <reference types="bun" />
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   cachedFetch,
@@ -7,76 +6,85 @@ import {
   invalidateCache,
   patchCache,
   peekCache,
+  setCache,
 } from "../lib/cache.ts";
 
-describe("Admin client cache", () => {
-  afterEach(clearCache);
+function deferred<T>() {
+  let resolve!: (val: T) => void;
+  let reject!: (err: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 
-  test("reuses fresh TTL cache and deduplicates concurrent in-flight requests", async () => {
+afterEach(() => {
+  clearCache();
+});
+
+describe("admin-sdk cache", () => {
+  test("concurrent force: true supersedes earlier in-flight fetch without clobbering", async () => {
+    const d1 = deferred<{ data: string; etag: string }>();
+    const d2 = deferred<{ data: string; etag: string }>();
+
+    const p1 = cachedFetch("k", () => d1.promise);
+    const p2 = cachedFetch("k", () => d2.promise, { force: true });
+
+    d2.resolve({ data: "fresh", etag: "e2" });
+    expect(await p2).toBe("fresh");
+    expect(peekCache("k")).toBe("fresh");
+
+    d1.resolve({ data: "stale", etag: "e1" });
+    expect(await p1).toBe("stale");
+    expect(peekCache("k")).toBe("fresh");
+  });
+
+  test("invalidateCache mid-fetch prevents stale writeback and retries 304 cleanly", async () => {
+    setCache("item", "v1", "e1");
+    const d1 = deferred<{ data?: string; etag: string | null; notModified?: boolean }>();
+    const p1 = cachedFetch("item", () => d1.promise, { ttlMs: 0 });
+
+    invalidateCache("item");
+    expect(peekCache("item")).toBeUndefined();
+
+    d1.resolve({ data: "v1-late", etag: "e1" });
+    expect(await p1).toBe("v1-late");
+    expect(peekCache("item")).toBeUndefined();
+
     let calls = 0;
-    const fetcher = async () => {
-      calls += 1;
-      await new Promise((r) => setTimeout(r, 10));
-      return { data: { siteName: "Rin" }, etag: 'W/"1"' };
-    };
-
-    const [a, b] = await Promise.all([
-      cachedFetch("/api/v1/admin/settings", fetcher, { ttlMs: 60_000 }),
-      cachedFetch("/api/v1/admin/settings", fetcher, { ttlMs: 60_000 }),
-    ]);
-
-    expect(calls).toBe(1);
-    expect(a.siteName).toBe("Rin");
-    expect(b.siteName).toBe("Rin");
-
-    const c = await cachedFetch("/api/v1/admin/settings", fetcher, { ttlMs: 60_000 });
-    expect(calls).toBe(1);
-    expect(c.siteName).toBe("Rin");
-    expect(peekCache<{ siteName: string }>("/api/v1/admin/settings")?.siteName).toBe("Rin");
-  });
-
-  test("revalidates with ETag and reuses cached payload on 304 Not Modified", async () => {
-    let seenEtag: string | null = null;
-
-    await cachedFetch(
-      "/api/v1/site",
-      async (etag) => {
-        seenEtag = etag;
-        return { data: { siteName: "Rin" }, etag: 'W/"site-e1"' };
+    const d2 = deferred<{ data?: string; etag: string | null; notModified?: boolean }>();
+    const p2 = cachedFetch(
+      "item",
+      (etag) => {
+        calls += 1;
+        if (calls === 1) return d2.promise;
+        expect(etag).toBeNull();
+        return Promise.resolve({ data: "v2", etag: "e2" });
       },
       { ttlMs: 0 },
     );
-    expect(seenEtag).toBeNull();
-
-    const second = await cachedFetch<{ siteName: string }>(
-      "/api/v1/site",
-      async (etag) => {
-        seenEtag = etag;
-        return { notModified: true, etag: 'W/"site-e1"' };
-      },
-      { ttlMs: 0 },
-    );
-    expect(seenEtag as string | null).toBe('W/"site-e1"');
-    expect(second.siteName).toBe("Rin");
+    invalidateCache("item");
+    d2.resolve({ etag: "e1", notModified: true });
+    expect(await p2).toBe("v2");
+    expect(getCacheEntry("item")?.etag).toBe("e2");
   });
 
-  test("patchCache updates data incrementally and clears stale ETag", async () => {
-    await cachedFetch(
-      "/api/v1/admin/settings",
-      async () => ({ data: { siteName: "Old", pageSize: 10 }, etag: 'W/"s-1"' }),
-      { ttlMs: 60_000 },
-    );
+  test("patchCache and setCache mid-fetch revoke stale in-flight writeback", async () => {
+    setCache("list", ["a"]);
+    const d = deferred<{ data: string[]; etag: string | null }>();
+    const p = cachedFetch("list", () => d.promise, { ttlMs: 0 });
 
-    patchCache<{ siteName: string; pageSize: number }>("/api/v1/admin/settings", (prev) => ({
-      ...prev,
-      siteName: "New",
-    }));
+    patchCache<string[]>("list", (prev) => [...prev, "b"]);
+    d.resolve({ data: ["a"], etag: null });
+    await p;
+    expect(peekCache<string[]>("list")).toEqual(["a", "b"]);
 
-    const entry = getCacheEntry<{ siteName: string; pageSize: number }>("/api/v1/admin/settings");
-    expect(entry?.data).toEqual({ siteName: "New", pageSize: 10 });
-    expect(entry?.etag).toBeNull();
-
-    invalidateCache("/api/v1/admin/");
-    expect(peekCache("/api/v1/admin/settings")).toBeUndefined();
+    const d2 = deferred<{ data: string[]; etag: string | null }>();
+    const p2 = cachedFetch("list", () => d2.promise, { ttlMs: 0 });
+    setCache("list", ["c"]);
+    d2.resolve({ data: ["stale"], etag: null });
+    await p2;
+    expect(peekCache<string[]>("list")).toEqual(["c"]);
   });
 });

@@ -91,9 +91,22 @@ export interface SsrPageBatchContext {
   readonly preloadedSite?: Record<string, unknown>;
 }
 
+export interface SsrPageBatchFilterPlan {
+  readonly whereSql: string;
+  readonly whereArgs: readonly (string | number)[];
+  readonly rtt1Statements?: RinD1PreparedStatement[];
+  readonly parseRtt1?: (results: RinD1Result[], state: Record<string, unknown>) => void;
+}
+
 export interface SsrPageBatchContribution {
-  readonly statements: RinD1PreparedStatement[];
-  readonly parse: (results: RinD1Result[], state: Record<string, unknown>) => void;
+  readonly filter?: SsrPageBatchFilterPlan | null;
+  readonly statements?: RinD1PreparedStatement[];
+  readonly parse?: (results: RinD1Result[], state: Record<string, unknown>) => void;
+  readonly afterBatch?: (
+    db: RinD1Database,
+    ctx: { mediaUrls: readonly string[] },
+    state: Record<string, unknown>,
+  ) => Promise<void>;
 }
 
 export type SsrPageBatchKind = "entry" | "entries";
@@ -116,9 +129,14 @@ export interface SsrRegistryService {
   extendPageBatch(kind: SsrPageBatchKind, contributor: SsrPageBatchContributor): Disposer;
 }
 
+export interface SsrMediaService {
+  fetchVariants(db: unknown, urls: Iterable<string | null | undefined>): Promise<unknown>;
+}
+
 declare module "./types.ts" {
   interface Services {
     ssr: SsrRegistryService;
+    ssrMedia: SsrMediaService;
   }
 }
 

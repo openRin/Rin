@@ -90,15 +90,17 @@ export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEn
       m.createAdminPluginRuntimeRoutes(host, themes),
     ),
   );
-  app.lazy("/v1/admin", () =>
+  app.lazy("/v1/admin/settings", () =>
     import("./routes/admin-settings.ts").then((m) =>
-      m.createAdminSettingsRoutes(
-        themes,
-        moduleManifests,
-        staticLockedIds,
-        options.onMirrorSync,
-        host,
-      ),
+      m.createAdminSettingsRoutes(themes, moduleManifests, staticLockedIds, host),
+    ),
+  );
+  app.lazy("/v1/admin/mirror", () =>
+    import("./routes/admin-mirror.ts").then((m) => m.createAdminMirrorRoutes(options.onMirrorSync)),
+  );
+  app.lazy("/v1/admin", () =>
+    import("./routes/admin-system.ts").then((m) =>
+      m.createAdminSystemRoutes(themes, moduleManifests, staticLockedIds, host),
     ),
   );
 
@@ -133,6 +135,7 @@ export type { RinEnv, ServerEnv } from "./env.ts";
 export {
   type AotPluginDispatch,
   getHostForApp,
+  invalidateServerPluginSnapshot,
   type RegisteredServerPluginEntry,
   ServerPluginHost,
 } from "./plugin-host.ts";

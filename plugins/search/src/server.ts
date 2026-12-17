@@ -19,7 +19,7 @@ export default defineServerPlugin({
 
     ctx.provide("search", {
       async search(query, options) {
-        const { searchEntriesFast } = await import("@openrin/core/fast-reader");
+        const { searchEntriesFast } = await import("./fast-search.ts");
         return searchEntriesFast(
           dbSvc.raw as unknown as D1Database,
           query,

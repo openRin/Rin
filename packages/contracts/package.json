@@ -27,6 +27,7 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./ai-constants": "./src/ai-constants.ts",
     "./lite": "./src/lite.ts",
     "./router": "./src/router.ts",
     "./validate": "./src/validate.ts"

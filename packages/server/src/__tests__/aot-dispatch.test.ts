@@ -72,7 +72,7 @@ describe("AOT Compile-Time Dispatch & On-Demand Plugin Activation", () => {
     const res = await app.fetch(new Request("http://localhost/v1/entries"), env);
     expect(res.status).toBe(200);
     const active = host.kernel.listFibers().map((f) => f.id);
-    expect(active).toEqual(["tags"]);
+    expect(active).toEqual(["media", "tags"]);
   });
 
   test("POST /mcp activates mcp + MCP tool plugins, and disabling comments removes its tools", async () => {

@@ -4,12 +4,6 @@ import { PLUGIN_ID_REGEX } from "./plugins.ts";
 import type { ThemeMetadata, ThemeSettingValues } from "./themes.ts";
 import * as v from "./validate.ts";
 
-export interface AdminOAuthGitHubConfig {
-  enabled: boolean;
-  clientId: string;
-  hasClientSecret: boolean;
-}
-
 export interface AdminStorageConfig {
   s3Endpoint: string;
   s3Bucket: string;
@@ -22,8 +16,6 @@ export interface AdminStorageConfig {
   r2Bound: boolean;
   r2BindingName: string | null;
 }
-
-export const DEFAULT_WORKERS_AI_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
 export interface AdminAiConfig {
   apiUrl: string;
@@ -60,20 +52,7 @@ export interface AdminSettingsResponse {
   modules: ModuleStateMap;
   moduleManifests?: FeatureManifest[];
   corsOrigins: string[];
-  oauth: {
-    github: AdminOAuthGitHubConfig;
-  };
-  storage: AdminStorageConfig;
-  ai: AdminAiConfig;
-  webhook: AdminWebhookConfig;
-  comments: {
-    requireApproval: boolean;
-  };
-  friends: {
-    autoAccept: boolean;
-    noticeMd: string;
-  };
-  turnstile: AdminTurnstileConfig;
+  sections: Record<string, Record<string, unknown>>;
 }
 
 export const UpdateSiteSettingsSchema = v.object({
@@ -85,62 +64,7 @@ export const UpdateSiteSettingsSchema = v.object({
   pageSize: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(50))),
   i18n: v.optional(I18nSettingsSchema),
   corsOrigins: v.optional(v.array(v.pipe(v.string(), v.trim(), v.minLength(1)))),
-  oauth: v.optional(
-    v.object({
-      github: v.optional(
-        v.object({
-          enabled: v.boolean(),
-          clientId: v.pipe(v.string(), v.trim()),
-          clientSecret: v.optional(v.string()),
-        }),
-      ),
-    }),
-  ),
-  storage: v.optional(
-    v.object({
-      s3Endpoint: v.pipe(v.string(), v.trim()),
-      s3Bucket: v.pipe(v.string(), v.trim()),
-      s3Region: v.pipe(v.string(), v.trim()),
-      s3AccessHost: v.pipe(v.string(), v.trim()),
-      s3AccessKeyId: v.pipe(v.string(), v.trim()),
-      s3ForcePathStyle: v.optional(v.boolean(), false),
-      s3Folder: v.optional(v.pipe(v.string(), v.trim()), ""),
-      s3SecretAccessKey: v.optional(v.string()),
-    }),
-  ),
-  ai: v.optional(
-    v.object({
-      apiUrl: v.pipe(v.string(), v.trim()),
-      model: v.pipe(v.string(), v.trim()),
-      workersAiModel: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(160))),
-      prompt: v.string(),
-      apiKey: v.optional(v.string()),
-    }),
-  ),
-  webhook: v.optional(
-    v.object({
-      url: v.pipe(v.string(), v.trim()),
-      secret: v.optional(v.string()),
-    }),
-  ),
-  comments: v.optional(
-    v.object({
-      requireApproval: v.boolean(),
-    }),
-  ),
-  friends: v.optional(
-    v.object({
-      autoAccept: v.optional(v.boolean()),
-      noticeMd: v.optional(v.pipe(v.string(), v.maxLength(10000))),
-    }),
-  ),
-  turnstile: v.optional(
-    v.object({
-      enabled: v.boolean(),
-      siteKey: v.pipe(v.string(), v.trim()),
-      secretKey: v.optional(v.string()),
-    }),
-  ),
+  sections: v.optional(v.record(v.string(), v.record(v.string(), v.unknown()))),
 });
 
 export const UpdateModulesSchema = v.object({

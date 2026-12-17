@@ -1,4 +1,3 @@
-import type { PluginConfigSchema } from "./schema.ts";
 import type { Disposer, PluginDefinition } from "./types.ts";
 
 export type AdminSlotName =
@@ -37,7 +36,6 @@ export interface AdminSlotDefinition {
   readonly id: string;
   readonly component: unknown;
   readonly order?: number;
-  readonly props?: Record<string, unknown>;
 }
 
 export interface AdminRegistryService {
@@ -46,19 +44,24 @@ export interface AdminRegistryService {
   addRoute(route: AdminRouteDefinition): Disposer;
   addSlot(slot: AdminSlotName, def: AdminSlotDefinition): Disposer;
   addMessages(locale: string, messages: Record<string, unknown>): Disposer;
-  registerConfigSchema(pluginId: string, schema: PluginConfigSchema): Disposer;
 }
 
 declare module "./types.ts" {
   interface Services {
     admin: AdminRegistryService;
   }
+
+  interface Events {
+    "admin:refresh-notices": (payload: {
+      readonly isAdmin: boolean;
+      readonly force: boolean;
+    }) => void | Promise<void>;
+  }
 }
 
 export interface AdminPluginDefinition<TConfig = Record<string, unknown>>
   extends PluginDefinition<TConfig> {
   readonly id: string;
-  readonly configSchema?: PluginConfigSchema;
 }
 
 export function defineAdminPlugin<TConfig = Record<string, unknown>>(

@@ -25,6 +25,7 @@ import {
   type CachedReconcileSnapshot,
   getIsolateCache,
   invalidateIsolateCache,
+  type PluginSnapshotSlot,
 } from "./isolate-cache.ts";
 import { createHostServices, type HostServiceState } from "./plugin-services.ts";
 import type { Router } from "./router.ts";
@@ -49,11 +50,7 @@ const SNAPSHOT_TTL_MS = 30_000;
 
 export function invalidateServerPluginSnapshot(d1?: D1Database): void {
   if (d1) {
-    const bucket = getIsolateCache(d1);
-    delete bucket.snapshot;
-    delete bucket.snapshotInFlight;
-    delete bucket.featureStates;
-    bucket.snapshotGen = (bucket.snapshotGen ?? 0) + 1;
+    delete getIsolateCache(d1).pluginSnapshot;
     return;
   }
   invalidateIsolateCache();
@@ -152,13 +149,19 @@ export class ServerPluginHost {
     const cacheKey = env.DB ?? db;
 
     const now = Date.now();
-    const snap = getIsolateCache(cacheKey).snapshot;
-    if (snap && snap.expiresAt > now && this.reconciler.isUpToDate(snap.epoch)) {
+    const slot = getIsolateCache(cacheKey).pluginSnapshot;
+    const snap = slot?.value;
+    if (
+      snap &&
+      snap.expiresAt > now &&
+      slot.forcedEnv === env.RIN_FORCE_PLUGINS &&
+      this.reconciler.isUpToDate(snap.epoch)
+    ) {
       this.state.pluginConfigs = snap.configs;
       return;
     }
 
-    return this.reconcileAsync(db, env.RIN_FORCE_PLUGINS, cacheKey, snap, now);
+    return this.reconcileAsync(env, db, cacheKey);
   }
 
   isPublicReadPath(path: string): boolean {
@@ -194,25 +197,35 @@ export class ServerPluginHost {
   ): Promise<void> | void {
     this.state.db = db;
     this.state.env = env;
+    if (targetIds.length === 0) {
+      return;
+    }
     const cacheKey = env.DB ?? db;
     const now = Date.now();
-    const snap = getIsolateCache(cacheKey).snapshot;
-    if (snap && snap.expiresAt > now && this.reconciler.isSubsetUpToDate(targetIds, snap.epoch)) {
+    const slot = getIsolateCache(cacheKey).pluginSnapshot;
+    const snap = slot?.value;
+    if (
+      snap &&
+      snap.expiresAt > now &&
+      slot.forcedEnv === env.RIN_FORCE_PLUGINS &&
+      this.reconciler.isSubsetUpToDate(targetIds, snap.epoch)
+    ) {
       this.state.pluginConfigs = snap.configs;
       return;
     }
-    return this.reconcileSubsetAsync(targetIds, db, env.RIN_FORCE_PLUGINS, cacheKey, snap, now);
+    return this.reconcileSubsetAsync(targetIds, env, db, cacheKey);
   }
 
   private ensureEventSubscribers(event: string): Promise<void> | void {
     if (!this.aotDispatch) return undefined;
     const cacheKey = this.state.env?.DB ?? this.state.db;
-    const snap = getIsolateCache(cacheKey).snapshot;
-    if (snap && this.activatedEventsEpoch !== snap.epoch) {
+    const snap = getIsolateCache(cacheKey).pluginSnapshot?.value;
+    const snapFresh = Boolean(snap && snap.expiresAt > Date.now());
+    if (!snapFresh || this.activatedEventsEpoch !== snap!.epoch) {
       this.activatedEvents.clear();
-      this.activatedEventsEpoch = snap.epoch;
+      this.activatedEventsEpoch = snapFresh ? snap!.epoch : undefined;
     }
-    if (this.activatedEvents.has(event)) return undefined;
+    if (snapFresh && this.activatedEvents.has(event)) return undefined;
 
     const eventSubs = this.aotDispatch.eventSubscribers[event];
     const alwaysSubs = this.aotDispatch.alwaysActivePluginIds;
@@ -243,59 +256,126 @@ export class ServerPluginHost {
     return undefined;
   }
 
-  private async getOrLoadSnapshot(
-    db: D1Database,
-    forcedRawEnv: string | undefined,
-    cacheKey: D1Database,
-    existingSnap: CachedReconcileSnapshot | undefined,
-    now: number,
+  async getSnapshot(
+    env: RinEnv,
+    db: D1Database = env.DB,
+    cacheKey: D1Database = env.DB ?? db,
   ): Promise<CachedReconcileSnapshot> {
-    if (existingSnap && existingSnap.expiresAt > now) {
-      return existingSnap;
-    }
+    const now = Date.now();
+    const forcedEnv = env.RIN_FORCE_PLUGINS;
     const bucket = getIsolateCache(cacheKey);
-    if (bucket.snapshot && bucket.snapshot.expiresAt > now) {
-      return bucket.snapshot;
+    const current = bucket.pluginSnapshot;
+
+    if (current && current.forcedEnv === forcedEnv) {
+      if (current.value && current.value.expiresAt > now) return current.value;
+      if (current.pending) return current.pending;
     }
-    if (!bucket.snapshotInFlight) {
-      const gen = bucket.snapshotGen ?? 0;
-      bucket.snapshotInFlight = this.readSnapshotFromDb(db, forcedRawEnv)
-        .then((snap) => {
-          if ((bucket.snapshotGen ?? 0) === gen) {
-            bucket.snapshot = snap;
-          }
+
+    const slot: PluginSnapshotSlot = { forcedEnv };
+    const pending = this.readSnapshotFromDb(db, forcedEnv).then(
+      (snap) => {
+        if (bucket.pluginSnapshot === slot) {
+          slot.value = snap;
+          slot.pending = undefined;
           return snap;
-        })
-        .finally(() => {
-          delete bucket.snapshotInFlight;
-        });
-    }
-    return bucket.snapshotInFlight;
+        }
+        const newer = bucket.pluginSnapshot;
+        if (newer && newer.forcedEnv === forcedEnv) {
+          if (newer.value && newer.value.expiresAt > Date.now()) return newer.value;
+          if (newer.pending) return newer.pending;
+        }
+        return snap;
+      },
+      (err) => {
+        if (bucket.pluginSnapshot === slot) {
+          delete bucket.pluginSnapshot;
+        }
+        throw err;
+      },
+    );
+    slot.pending = pending;
+    bucket.pluginSnapshot = slot;
+    return pending;
+  }
+
+  async isPluginEnabled(id: string, env: RinEnv, db: D1Database = env.DB): Promise<boolean> {
+    const snap = await this.getSnapshot(env, db);
+    return snap.states[id] ?? this.entries.get(id)?.defaultEnabled ?? false;
   }
 
   private async reconcileSubsetAsync(
     targetIds: readonly string[],
+    env: RinEnv,
     db: D1Database,
-    forcedRawEnv: string | undefined,
     cacheKey: D1Database,
-    existingSnap: CachedReconcileSnapshot | undefined,
-    now: number,
   ): Promise<void> {
-    const snap = await this.getOrLoadSnapshot(db, forcedRawEnv, cacheKey, existingSnap, now);
+    const snap = await this.getSnapshot(env, db, cacheKey);
     this.state.pluginConfigs = snap.configs;
     await this.reconciler.reconcileSubset(targetIds, snap.states, snap.configs, snap.epoch);
   }
 
-  private async reconcileAsync(
-    db: D1Database,
-    forcedRawEnv: string | undefined,
-    cacheKey: D1Database,
-    existingSnap: CachedReconcileSnapshot | undefined,
-    now: number,
-  ): Promise<void> {
-    const snap = await this.getOrLoadSnapshot(db, forcedRawEnv, cacheKey, existingSnap, now);
+  private async reconcileAsync(env: RinEnv, db: D1Database, cacheKey: D1Database): Promise<void> {
+    const snap = await this.getSnapshot(env, db, cacheKey);
     this.state.pluginConfigs = snap.configs;
     await this.reconciler.reconcile(snap.states, snap.configs, snap.epoch);
+  }
+
+  primeSnapshotFromSettingsMap(
+    env: RinEnv,
+    db: D1Database,
+    byKey: ReadonlyMap<string, string>,
+  ): void {
+    this.state.db = db;
+    this.state.env = env;
+    const cacheKey = env.DB ?? db;
+    const forcedEnv = env.RIN_FORCE_PLUGINS;
+    const bucket = getIsolateCache(cacheKey);
+    const current = bucket.pluginSnapshot;
+    if (
+      current &&
+      current.forcedEnv === forcedEnv &&
+      current.value &&
+      current.value.expiresAt > Date.now()
+    ) {
+      return;
+    }
+    const manifests = this.getAllManifests();
+    const lockedSet = parseLockedModuleIds(forcedEnv, manifests);
+    let overrides: Partial<Record<string, boolean>> = {};
+    let configs: Record<string, Record<string, unknown>> = {};
+    let epoch = 1;
+    try {
+      const rawStates = byKey.get(SETTING_KEYS.MODULES_STATES);
+      if (rawStates) {
+        const parsed = JSON.parse(rawStates);
+        if (parsed && typeof parsed === "object") {
+          overrides = parsed as Partial<Record<string, boolean>>;
+        }
+      }
+      const rawConfigs = byKey.get(SETTING_KEYS.PLUGIN_CONFIGS);
+      if (rawConfigs) {
+        const parsed = JSON.parse(rawConfigs);
+        if (parsed && typeof parsed === "object") {
+          configs = parsed as Record<string, Record<string, unknown>>;
+        }
+      }
+      const rawEpoch = byKey.get(SETTING_KEYS.CACHE_EPOCH);
+      if (rawEpoch !== undefined) {
+        const parsed = JSON.parse(rawEpoch);
+        if (Number.isFinite(Number(parsed))) epoch = Number(parsed);
+      }
+    } catch {
+      // Ignore malformed JSON row
+    }
+    const states = resolveModuleStates(overrides, manifests, lockedSet);
+    const snap: CachedReconcileSnapshot = {
+      states,
+      configs,
+      epoch,
+      expiresAt: Date.now() + SNAPSHOT_TTL_MS,
+    };
+    this.state.pluginConfigs = configs;
+    bucket.pluginSnapshot = { forcedEnv, value: snap };
   }
 
   private async readSnapshotFromDb(

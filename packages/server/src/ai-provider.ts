@@ -1,4 +1,5 @@
-import { DEFAULT_WORKERS_AI_MODEL, type SupportedLocale } from "@openrin/contracts";
+import type { SupportedLocale } from "@openrin/contracts";
+import { DEFAULT_WORKERS_AI_MODEL } from "@openrin/contracts/ai-constants";
 import { readSetting, SETTING_KEYS } from "@openrin/core";
 import type { RinDatabase } from "@openrin/db";
 import { translateServerError } from "@openrin/i18n/errors";

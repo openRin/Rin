@@ -76,32 +76,34 @@ describe("admin refactored utils & helpers", () => {
         tags: true,
       },
       themes: [],
-      oauth: { github: { enabled: true, clientId: "cid", hasClientSecret: true } },
-      storage: {
-        s3Endpoint: "https://s3.example.com",
-        s3Bucket: "rin",
-        s3Region: "auto",
-        s3AccessHost: "https://cdn.example.com",
-        s3AccessKeyId: "ak",
-        s3ForcePathStyle: true,
-        s3Folder: "uploads",
-        hasSecretKey: true,
-        r2Bound: false,
-        r2BindingName: null,
+      sections: {
+        oauth: { github: { enabled: true, clientId: "cid", hasClientSecret: true } },
+        storage: {
+          s3Endpoint: "https://s3.example.com",
+          s3Bucket: "rin",
+          s3Region: "auto",
+          s3AccessHost: "https://cdn.example.com",
+          s3AccessKeyId: "ak",
+          s3ForcePathStyle: true,
+          s3Folder: "uploads",
+          hasSecretKey: true,
+          r2Bound: false,
+          r2BindingName: null,
+        },
+        ai: {
+          apiUrl: "https://api.openai.com/v1",
+          model: "gpt-4o-mini",
+          workersAiModel: "",
+          prompt: "Summarize",
+          hasApiKey: true,
+          workersAiBound: false,
+          workersAiBindingName: null,
+        },
+        webhook: { url: "https://hook.example.com", hasSecret: true },
+        comments: { requireApproval: true },
+        friends: { autoAccept: true, noticeMd: "" },
+        turnstile: { enabled: true, siteKey: "site-k", hasSecretKey: true },
       },
-      ai: {
-        apiUrl: "https://api.openai.com/v1",
-        model: "gpt-4o-mini",
-        workersAiModel: "",
-        prompt: "Summarize",
-        hasApiKey: true,
-        workersAiBound: false,
-        workersAiBindingName: null,
-      },
-      webhook: { url: "https://hook.example.com", hasSecret: true },
-      comments: { requireApproval: true },
-      friends: { autoAccept: true, noticeMd: "" },
-      turnstile: { enabled: true, siteKey: "site-k", hasSecretKey: true },
     };
 
     applySettingsToForm(form, mockSettings);
@@ -109,19 +111,26 @@ describe("admin refactored utils & helpers", () => {
     const payload = buildSettingsUpdatePayload(form);
     expect(payload.siteName).toBe("My Blog");
     expect(payload.corsOrigins).toEqual(["https://example.com"]);
-    expect(payload.oauth?.github?.clientSecret).toBe("");
-    expect(payload.ai?.workersAiModel).toBe("");
+    expect(
+      (payload.sections?.oauth as { github?: { hasClientSecret?: boolean } } | undefined)?.github
+        ?.hasClientSecret,
+    ).toBe(true);
+    expect((payload.sections?.ai as { workersAiModel?: string } | undefined)?.workersAiModel).toBe(
+      "",
+    );
 
     form.siteName = "Updated Blog";
     expect(snapshotSettingsForm(form)).not.toBe(snap1);
 
     form.siteName = "My Blog";
     expect(snapshotSettingsForm(form)).toBe(snap1);
-    form.workersAiModel = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+    (form.sections.ai as { workersAiModel: string }).workersAiModel =
+      "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
     expect(snapshotSettingsForm(form)).not.toBe(snap1);
-    expect(buildSettingsUpdatePayload(form).ai?.workersAiModel).toBe(
-      "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-    );
+    expect(
+      (buildSettingsUpdatePayload(form).sections?.ai as { workersAiModel?: string } | undefined)
+        ?.workersAiModel,
+    ).toBe("@cf/meta/llama-3.3-70b-instruct-fp8-fast");
   });
 
   test("ai-translate-review builds block review items and merges accepted changes", () => {

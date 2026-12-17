@@ -32,6 +32,7 @@
     "shiki": "^4.6.1"
   },
   "devDependencies": {
+    "@types/bun": "latest",
     "@types/katex": "^0.16.8",
     "@vitejs/plugin-vue": "^6.1.1",
     "@vue/content-mapper": "4.0.0-alpha.12",

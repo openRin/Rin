@@ -45,8 +45,27 @@ sql.in = (values: readonly unknown[]): SqlQuery =>
     ? { __sql: true, text: "(SELECT 1 WHERE 0)", params: [] }
     : { __sql: true, text: `(${values.map(() => "?").join(", ")})`, params: [...values] };
 
-function prepSql(db: D1Database, q: SqlQuery): D1PreparedStatement {
+export function prepSql(db: D1Database, q: SqlQuery): D1PreparedStatement {
   return q.params.length > 0 ? db.prepare(q.text).bind(...q.params) : db.prepare(q.text);
+}
+
+export function collectReturningIds(
+  results: ReadonlyArray<{ results?: unknown[] }>,
+  start = 0,
+  count = results.length - start,
+): number[] {
+  const ids: number[] = [];
+  const end = Math.min(results.length, start + Math.max(0, count));
+  for (let i = start; i < end; i += 1) {
+    const rows = results[i]?.results as Array<{ id?: number }> | undefined;
+    if (!rows) continue;
+    for (const row of rows) {
+      if (typeof row.id === "number") {
+        ids.push(row.id);
+      }
+    }
+  }
+  return ids;
 }
 
 export async function queryAll<T = Record<string, unknown>>(

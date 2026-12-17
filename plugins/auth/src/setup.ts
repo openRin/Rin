@@ -7,22 +7,19 @@ import {
   type UserDTO,
   type UserStatus,
 } from "@openrin/contracts";
+import { Router, setCookie } from "@openrin/contracts/router";
 import { SETTING_KEYS } from "@openrin/core";
 import { findOne, prepInsert, type TableRow } from "@openrin/db";
+import { invalidateServerPluginSnapshot, type ServerEnv } from "@openrin/server";
+import { SESSION_COOKIE_NAME } from "@openrin/server/auth";
 import {
-  AppError,
   generateOpaqueToken,
   getOrCreateSigningSecret,
   hashPassword,
-  invalidateFeatureStatesCache,
-  Router,
-  SESSION_COOKIE_NAME,
-  type ServerEnv,
-  setCookie,
   sha256Hex,
   signAccessToken,
-  validateJson,
-} from "@openrin/server/plugin-helpers";
+} from "@openrin/server/crypto";
+import { AppError, validateJson } from "@openrin/server/errors";
 
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 14;
 const ACCESS_TOKEN_TTL_SECONDS = 60 * 15;
@@ -193,7 +190,7 @@ export function createSetupRoutes() {
       responseBody.expiresIn = ACCESS_TOKEN_TTL_SECONDS;
     }
 
-    invalidateFeatureStatesCache(c.env.DB);
+    invalidateServerPluginSnapshot(c.env.DB);
     return c.json(responseBody, 201);
   });
 

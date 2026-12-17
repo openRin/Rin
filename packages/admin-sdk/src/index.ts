@@ -23,7 +23,6 @@ export {
   type AdminMediaService,
   type AdminPluginDefinition,
   adminNavItems,
-  adminResourceNavItems,
   adminRootComponents,
   attachAdminRouter,
   createAdminPluginHost,
@@ -34,7 +33,6 @@ export {
   type RegisteredAdminNavItem,
   type RegisteredAdminSlotItem,
   reconcileAdminPlugins,
-  setAdminResourceManifests,
 } from "./lib/admin-kernel.ts";
 export {
   buildApplyPayload,
@@ -93,6 +91,7 @@ export {
   buildSettingsUpdatePayload,
   commitSettingsSecrets,
   createDefaultSettingsForm,
+  ensureSettingsSection,
   type SettingsFormState,
   snapshotSettingsForm,
 } from "./lib/settings-form.ts";

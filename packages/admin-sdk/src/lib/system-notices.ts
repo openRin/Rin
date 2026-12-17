@@ -1,6 +1,7 @@
 import type { TranslateFn } from "@openrin/i18n";
 import { toast } from "@openrin/ui";
 import { reactive } from "vue";
+import { getAdminPluginHost } from "./admin-kernel.ts";
 import { coreApi } from "./core-api.ts";
 import { toastApiError } from "./ui-utils.ts";
 import { loadMirrorStatus, resetMirrorSyncForTest } from "./use-mirror-sync.ts";
@@ -58,11 +59,13 @@ export async function applyPendingMigrations(
 }
 
 export async function refreshSystemNotices(isAdmin: boolean, force = false): Promise<void> {
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("rin:refresh-notices", { detail: { force } }));
+  const tasks: Promise<unknown>[] = [
+    getAdminPluginHost().kernel.events.parallel("admin:refresh-notices", { isAdmin, force }),
+  ];
+  if (isAdmin) {
+    tasks.push(checkPendingMigrations(force), loadMirrorStatus(force));
   }
-  if (!isAdmin) return;
-  await Promise.all([checkPendingMigrations(force), loadMirrorStatus(force)]);
+  await Promise.all(tasks);
 }
 
 export function resetSystemNoticesForTest(): void {

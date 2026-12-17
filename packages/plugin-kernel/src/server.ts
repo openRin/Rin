@@ -236,6 +236,28 @@ export interface FeedEntryItem {
   readonly authorName: string;
 }
 
+export interface PreserveSecretEntry {
+  key: string;
+  value: unknown;
+  secretField: string;
+}
+
+export interface AdminSettingsSection {
+  id: string;
+  read(ctx: {
+    byKey: ReadonlyMap<string, string>;
+    env: Record<string, unknown>;
+  }): Record<string, unknown>;
+  write(ctx: {
+    input: Record<string, unknown>;
+    env: Record<string, unknown>;
+    reqUrl: string;
+    updates: Array<{ key: string; value: unknown; isPublic: boolean }>;
+    preserveSecrets: PreserveSecretEntry[];
+  }): void;
+  afterWrite?(ctx: { env: Record<string, unknown>; db: unknown }): void | Promise<void>;
+}
+
 declare module "./types.ts" {
   interface Services {
     db: DbService;
@@ -361,6 +383,9 @@ declare module "./types.ts" {
     "markdown:before-parse": (markdown: string) => string | Promise<string>;
     "markdown:after-render": (html: string, meta: { markdown: string }) => string | Promise<string>;
     "settings:after-update": (payload: { keys: readonly string[] }) => void | Promise<void>;
+    "admin:settings-sections": (
+      sections: AdminSettingsSection[],
+    ) => AdminSettingsSection[] | Promise<AdminSettingsSection[]>;
     "cache:invalidated": (payload: { epoch: number }) => void | Promise<void>;
     "plugin:activated": (payload: { pluginId: string }) => void | Promise<void>;
     "plugin:deactivated": (payload: { pluginId: string }) => void | Promise<void>;

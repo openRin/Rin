@@ -22,11 +22,12 @@
   },
   "defaultEnabled": true,
   "server": "./src/server.ts",
+  "ssr": "./src/ssr.tsx",
   "admin": "./src/admin.ts",
   "migrations": "./src/migrations.ts",
   "serverCapabilities": {
     "routes": ["/v1/admin/media"],
-    "events": ["entry:after-batch"],
+    "events": ["entry:after-batch", "public:entries-contributors", "public:entry-contributors"],
     "services": ["queue", "mcp"]
   }
 }

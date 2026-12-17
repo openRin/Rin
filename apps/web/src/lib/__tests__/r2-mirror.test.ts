@@ -292,14 +292,16 @@ describe("R2 Write-Through Mirror", () => {
         method: "PATCH",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({
-          storage: {
-            s3Endpoint: "",
-            s3Bucket: "",
-            s3Region: "auto",
-            s3AccessHost: "https://blog.example.com",
-            s3AccessKeyId: "",
-            s3ForcePathStyle: false,
-            s3Folder: "",
+          sections: {
+            storage: {
+              s3Endpoint: "",
+              s3Bucket: "",
+              s3Region: "auto",
+              s3AccessHost: "https://blog.example.com",
+              s3AccessKeyId: "",
+              s3ForcePathStyle: false,
+              s3Folder: "",
+            },
           },
         }),
       }),
@@ -312,14 +314,16 @@ describe("R2 Write-Through Mirror", () => {
         method: "PATCH",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({
-          storage: {
-            s3Endpoint: "",
-            s3Bucket: "",
-            s3Region: "auto",
-            s3AccessHost: "https://media.example.com",
-            s3AccessKeyId: "",
-            s3ForcePathStyle: false,
-            s3Folder: "",
+          sections: {
+            storage: {
+              s3Endpoint: "",
+              s3Bucket: "",
+              s3Region: "auto",
+              s3AccessHost: "https://media.example.com",
+              s3AccessKeyId: "",
+              s3ForcePathStyle: false,
+              s3Folder: "",
+            },
           },
         }),
       }),

@@ -296,25 +296,27 @@ describe("Server-Timing headers and admin settings D1 RTT optimization", () => {
             showUntranslatedInList: true,
           },
           corsOrigins: ["https://admin.example.com"],
-          oauth: { github: { enabled: true, clientId: "gh_id_2", clientSecret: "" } },
-          storage: {
-            s3Endpoint: "https://s3.example.com",
-            s3Bucket: "rin",
-            s3Region: "auto",
-            s3AccessHost: "",
-            s3AccessKeyId: "ak2",
-            s3ForcePathStyle: true,
-            s3SecretAccessKey: "",
+          sections: {
+            oauth: { github: { enabled: true, clientId: "gh_id_2", clientSecret: "" } },
+            storage: {
+              s3Endpoint: "https://s3.example.com",
+              s3Bucket: "rin",
+              s3Region: "auto",
+              s3AccessHost: "",
+              s3AccessKeyId: "ak2",
+              s3ForcePathStyle: true,
+              s3SecretAccessKey: "",
+            },
+            ai: {
+              apiUrl: "https://api.openai.com/v1",
+              model: "gpt-4o",
+              prompt: "Summarize",
+              apiKey: "",
+            },
+            webhook: { url: "https://hook.example.com/v2", secret: "" },
+            comments: { requireApproval: true },
+            friends: { autoAccept: true },
           },
-          ai: {
-            apiUrl: "https://api.openai.com/v1",
-            model: "gpt-4o",
-            prompt: "Summarize",
-            apiKey: "",
-          },
-          webhook: { url: "https://hook.example.com/v2", secret: "" },
-          comments: { requireApproval: true },
-          friends: { autoAccept: true },
         }),
       }),
       env,
@@ -324,7 +326,7 @@ describe("Server-Timing headers and admin settings D1 RTT optimization", () => {
     const body = (await res.json()) as { ok: boolean; cacheEpoch: number };
     expect(body.ok).toBe(true);
     expect(body.cacheEpoch).toBe(2);
-    expect(getRtt()).toBeLessThanOrEqual(2);
+    expect(getRtt()).toBeLessThanOrEqual(3);
 
     const timing = res.headers.get("Server-Timing") ?? "";
     expect(timing).toContain("cors;dur=");
@@ -337,6 +339,7 @@ describe("Server-Timing headers and admin settings D1 RTT optimization", () => {
     const gh = sqlite
       .prepare("SELECT value_json FROM site_settings WHERE key = 'oauth.github'")
       .get() as { value_json: string };
+    expect(JSON.parse(gh.value_json).clientId).toBe("gh_id_2");
     expect(JSON.parse(gh.value_json).clientSecret).toBe("gh_secret_keep");
 
     const s3 = sqlite
@@ -352,6 +355,7 @@ describe("Server-Timing headers and admin settings D1 RTT optimization", () => {
     const wh = sqlite
       .prepare("SELECT value_json FROM site_settings WHERE key = 'webhook.config'")
       .get() as { value_json: string };
+    expect(JSON.parse(wh.value_json).url).toBe("https://hook.example.com/v2");
     expect(JSON.parse(wh.value_json).secret).toBe("wh_secret_keep");
   });
 

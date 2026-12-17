@@ -2,6 +2,7 @@ import type {
   LocalizeFriendAvatarItemResult,
   LocalizeFriendAvatarsResponse,
 } from "@openrin/contracts";
+import type { RouterContext } from "@openrin/contracts/router";
 import {
   parseCacheEpochFromBatchResult,
   prepareCacheEpochBumpStatement,
@@ -9,19 +10,13 @@ import {
   SETTING_KEYS,
 } from "@openrin/core";
 import { batchStatements } from "@openrin/db";
-import {
-  AppError,
-  DEFAULT_STORAGE_S3,
-  isBlockedRemoteHost,
-  MAX_PUBLIC_AVATAR_BYTES,
-  normalizeHttpUrl,
-  type RouterContext,
-  type ServerEnv,
-  type StoredStorageConfig,
-  safeFetchRemoteBytes,
-  sniffImageMimeFromBytes,
-  storeUploadedImage,
-} from "@openrin/server/plugin-helpers";
+import type { ServerEnv } from "@openrin/server";
+import { AppError } from "@openrin/server/errors";
+import { sniffImageMimeFromBytes } from "@openrin/server/image-mime";
+import { MAX_PUBLIC_AVATAR_BYTES, storeUploadedImage } from "@openrin/server/media-upload";
+import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "@openrin/server/settings-store";
+import { normalizeHttpUrl } from "@openrin/server/storage";
+import { isBlockedRemoteHost, safeFetchRemoteBytes } from "@openrin/server/utils";
 
 const LOCALIZE_CONCURRENCY = 4;
 const FETCH_TIMEOUT_MS = 8000;

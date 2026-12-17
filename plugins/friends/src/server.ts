@@ -3,6 +3,7 @@ import type { ResourceRuntimeService } from "@openrin/edge-core/resources";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import { registerPluginMcpTools } from "@openrin/server/mcp-tools";
 import { FRIENDS_MIGRATIONS } from "./migrations.ts";
+import { friendsSettingsSection } from "./settings.ts";
 
 export { FRIENDS_MIGRATIONS };
 
@@ -42,6 +43,8 @@ export const friendsServerPlugin = defineServerPlugin({
     ]);
 
     registerPluginMcpTools(ctx, "friends");
+
+    ctx.on("admin:settings-sections", (sections) => [...sections, friendsSettingsSection]);
 
     ctx.on("analytics:overview-batch", ({ db, statements, applyResults }) => {
       statements.push(db.prepare("SELECT COUNT(*) AS cnt FROM friends WHERE status = 'pending'"));

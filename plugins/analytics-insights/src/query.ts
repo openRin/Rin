@@ -20,7 +20,7 @@ import {
   RETENTION_5M_SEC,
   readBucketStorageStats,
 } from "@openrin/server/analytics-insights-core";
-import { AppError } from "@openrin/server/plugin-helpers";
+import { AppError } from "@openrin/server/errors";
 
 interface BucketRow {
   slot_ts: number;

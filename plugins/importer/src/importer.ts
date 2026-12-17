@@ -1,24 +1,20 @@
 import { ImportMarkdownSchema, ImportWordPressSchema, type InferOutput } from "@openrin/contracts";
+import { Router } from "@openrin/contracts/router";
+import type { ServerEnv } from "@openrin/server";
+import { requirePermission } from "@openrin/server/auth";
+import { AppError, validateJson } from "@openrin/server/errors";
 import {
-  AppError,
   exportRinArchiveStream,
-  importMarkdownItems,
   importRinArchive,
-  importWordPressXml,
   parseBoolField,
-  Router,
-  requireFeature,
-  requirePermission,
-  type ServerEnv,
-  validateJson,
-} from "@openrin/server/plugin-helpers";
+} from "@openrin/server/importer-archive";
+import { importMarkdownItems, importWordPressXml } from "@openrin/server/importer-entries";
 
 const MAX_ARCHIVE_UPLOAD_BYTES = 50 * 1024 * 1024;
 
 export function createImporterRoutes() {
   const app = new Router<ServerEnv>();
   app.use("*", requirePermission("site:manage"));
-  app.use("*", requireFeature("importer"));
 
   app.post(
     "/markdown",

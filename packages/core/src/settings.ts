@@ -60,7 +60,6 @@ export const DEFAULT_PUBLIC_SITE_CONFIG: PublicSiteConfig = {
   pageSize: 10,
   turnstileSiteKey: "",
   navPages: [],
-  friendsNoticeHtml: "",
 };
 
 function safeJsonParse<T>(raw: string | undefined, fallback: T): T {
@@ -137,12 +136,6 @@ export function parseSiteSettingsRows(
     turnstileRaw.enabled && typeof turnstileRaw.siteKey === "string"
       ? turnstileRaw.siteKey.trim()
       : "";
-  const friendsNoticeRaw = safeJsonParse<{ noticeMd?: string; noticeHtml?: string }>(
-    map.get(SETTING_KEYS.FRIENDS_NOTICE),
-    {},
-  );
-  const friendsNoticeHtml =
-    typeof friendsNoticeRaw.noticeHtml === "string" ? friendsNoticeRaw.noticeHtml : "";
   const siteFooterRaw = safeJsonParse<{ footerMd?: string; footerHtml?: string }>(
     map.get(SETTING_KEYS.SITE_FOOTER),
     {},
@@ -170,6 +163,5 @@ export function parseSiteSettingsRows(
     cacheEpoch: Number.isFinite(cacheEpochRaw) && cacheEpochRaw > 0 ? cacheEpochRaw : 1,
     pageSize: Number.isFinite(pageSizeRaw) && pageSizeRaw > 0 ? pageSizeRaw : 10,
     turnstileSiteKey,
-    friendsNoticeHtml,
   };
 }

@@ -1,11 +1,10 @@
-import type { TagDTO } from "@openrin/contracts";
+import { PUBLIC_ENTRY_LISTED_SQL } from "@openrin/core/fast-reader";
+import { chunkArray } from "@openrin/db";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
+import { tagsEntriesContributor, tagsEntryContributor } from "./contributors.ts";
 import { TAGS_MIGRATIONS } from "./migrations.ts";
 
 export { TAGS_MIGRATIONS };
-
-const PUBLIC_ENTRY_LISTED_SQL =
-  "e.status = 'published' AND (e.published_at IS NULL OR e.published_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) AND e.listed = 1";
 
 function slugify(input: string): string {
   return input
@@ -16,137 +15,6 @@ function slugify(input: string): string {
     .replace(/-+/g, "-")
     .replace(/^-|-$/g, "");
 }
-
-function chunkArray<T>(items: readonly T[], size: number): T[][] {
-  const chunks: T[][] = [];
-  for (let i = 0; i < items.length; i += size) {
-    chunks.push(items.slice(i, i + size));
-  }
-  return chunks;
-}
-
-interface FastBatchState {
-  tagsByEntry?: Map<number, TagDTO[]>;
-  matchedTag?: TagDTO | null;
-  entryTags?: TagDTO[];
-}
-
-interface FastBatchSession {
-  prepare(query: string): D1PreparedStatement;
-}
-
-interface FastBatchContributor {
-  buildStatements: (
-    session: FastBatchSession,
-    ctx: {
-      type: string;
-      tagSlug?: string;
-      entryIds?: readonly number[];
-      subQuery?: string;
-      bindArgs?: readonly (string | number)[];
-    },
-  ) => D1PreparedStatement[];
-  parseResults: (
-    results: ReadonlyArray<D1Result<unknown>>,
-    offset: number,
-    state: FastBatchState,
-    variantsByUrl?: unknown,
-    stmtCount?: number,
-  ) => number;
-}
-
-export const tagsEntryBatchContributor: FastBatchContributor = {
-  buildStatements(session, ctx) {
-    if (!ctx.subQuery || !ctx.bindArgs) return [];
-    return [
-      session
-        .prepare(
-          `SELECT tg.id AS tag_id, tg.slug, tg.name FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id WHERE et.entry_id = ${ctx.subQuery}`,
-        )
-        .bind(...ctx.bindArgs),
-    ];
-  },
-  parseResults(results, offset, state) {
-    const rows = (results[offset]?.results ?? []) as Array<{
-      tag_id: number;
-      slug: string;
-      name: string;
-    }>;
-    state.entryTags = rows.map((tg) => ({ id: tg.tag_id, slug: tg.slug, name: tg.name }));
-    return 1;
-  },
-};
-
-export const tagsFastBatchContributor: FastBatchContributor = {
-  buildStatements(session, ctx) {
-    if (ctx.entryIds !== undefined) {
-      if (ctx.entryIds.length === 0) return [];
-      const stmts: D1PreparedStatement[] = [];
-      const CHUNK = 80;
-      for (let i = 0; i < ctx.entryIds.length; i += CHUNK) {
-        const chunk = ctx.entryIds.slice(i, i + CHUNK);
-        const placeholders = chunk.map(() => "?").join(", ");
-        stmts.push(
-          session
-            .prepare(
-              `SELECT et.entry_id, tg.id AS tag_id, tg.slug, tg.name FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id WHERE et.entry_id IN (${placeholders})`,
-            )
-            .bind(...chunk),
-        );
-      }
-      return stmts;
-    }
-    const stmts = [
-      session
-        .prepare(
-          `SELECT et.entry_id, tg.id AS tag_id, tg.slug, tg.name FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id INNER JOIN entries e ON et.entry_id = e.id WHERE e.type = ? AND ${PUBLIC_ENTRY_LISTED_SQL}`,
-        )
-        .bind(ctx.type),
-    ];
-    if (ctx.tagSlug) {
-      stmts.push(
-        session
-          .prepare(
-            `SELECT t.id, t.slug, t.name FROM tags t WHERE t.slug = ? AND EXISTS (SELECT 1 FROM entry_tags et INNER JOIN entries e ON e.id = et.entry_id WHERE et.tag_id = t.id AND e.type = ? AND ${PUBLIC_ENTRY_LISTED_SQL}) LIMIT 1`,
-          )
-          .bind(ctx.tagSlug, ctx.type),
-      );
-    }
-    return stmts;
-  },
-  parseResults(results, offset, state, _variantsByUrl, stmtCount = 1) {
-    const map = state.tagsByEntry ?? new Map<number, TagDTO[]>();
-    // In paginated mode (when matchedTag is not queried here), all statements are chunked entry_tags queries.
-    const rows: Array<{
-      entry_id: number;
-      tag_id: number;
-      slug: string;
-      name: string;
-    }> = [];
-    for (let i = 0; i < stmtCount; i++) {
-      const res = results[offset + i]?.results as
-        | Array<{ entry_id?: number; tag_id?: number; id?: number; slug: string; name: string }>
-        | undefined;
-      if (!res) continue;
-      if (i === 1 && stmtCount === 2 && res[0] && res[0].entry_id === undefined) {
-        state.matchedTag = (res[0] ?? null) as TagDTO | null;
-      } else {
-        for (const r of res) {
-          if (r.entry_id !== undefined && r.tag_id !== undefined) {
-            rows.push({ entry_id: r.entry_id, tag_id: r.tag_id, slug: r.slug, name: r.name });
-          }
-        }
-      }
-    }
-    for (const row of rows) {
-      const list = map.get(row.entry_id) ?? [];
-      list.push({ id: row.tag_id, slug: row.slug, name: row.name });
-      map.set(row.entry_id, list);
-    }
-    state.tagsByEntry = map;
-    return stmtCount;
-  },
-};
 
 export const tagsServerPlugin = defineServerPlugin({
   id: "tags",
@@ -258,8 +126,8 @@ export const tagsServerPlugin = defineServerPlugin({
       }
     });
 
-    ctx.on("public:entries-contributors", (list) => [...list, tagsFastBatchContributor]);
-    ctx.on("public:entry-contributors", (list) => [...list, tagsEntryBatchContributor]);
+    ctx.on("public:entries-contributors", (list) => [...list, tagsEntriesContributor]);
+    ctx.on("public:entry-contributors", (list) => [...list, tagsEntryContributor]);
 
     ctx.on("entries:filter", ({ query, conditions, params }) => {
       const tag = query.tag?.trim();

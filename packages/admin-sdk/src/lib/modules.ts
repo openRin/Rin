@@ -13,14 +13,14 @@ function buildDefaultModuleStates(): ModuleStateMap {
 export const moduleStates = ref<ModuleStateMap>(buildDefaultModuleStates());
 export const hasLoadedModuleStates = ref(false);
 
-export function setModuleStates(next: Record<string, boolean>): void {
+export function setModuleStates(next: Record<string, boolean>): Promise<void> {
   const merged = {
     ...moduleStates.value,
     ...next,
   } as ModuleStateMap;
   moduleStates.value = merged;
   hasLoadedModuleStates.value = true;
-  void reconcileAdminPlugins(merged);
+  return reconcileAdminPlugins(merged);
 }
 
 export function isModuleEnabled(featureId: string): boolean {

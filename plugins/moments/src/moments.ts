@@ -7,8 +7,8 @@ import {
   type SupportedLocale,
   UpsertMomentSchema,
 } from "@openrin/contracts";
+import { Router } from "@openrin/contracts/router";
 import {
-  fetchMomentsPageFast,
   hasPermission,
   parseCacheEpochFromBatchResult,
   prepareCacheEpochBumpStatement,
@@ -23,18 +23,13 @@ import {
 } from "@openrin/db";
 import { normalizeLocaleTag } from "@openrin/i18n/routing";
 import { renderMarkdownEdgeFallback, sanitizeRenderedHtml } from "@openrin/markdown/edge";
-import {
-  AppError,
-  cacheScopeMiddleware,
-  parseIdParam,
-  parsePagination,
-  Router,
-  requireAuth,
-  requireFeature,
-  type ServerEnv,
-  syncMediaReferencesSafe,
-  validateJson,
-} from "@openrin/server/plugin-helpers";
+import type { ServerEnv } from "@openrin/server";
+import { requireAuth } from "@openrin/server/auth";
+import { cacheScopeMiddleware } from "@openrin/server/cache-scope";
+import { AppError, validateJson } from "@openrin/server/errors";
+import { syncMediaReferencesSafe } from "@openrin/server/media-usage";
+import { parseIdParam, parsePagination } from "@openrin/server/utils";
+import { fetchMomentsPageFast } from "./fast-reader.ts";
 
 function compileMomentHtml(contentMd: string, suppliedHtml?: string): string {
   if (suppliedHtml && suppliedHtml.trim().length > 0) {
@@ -80,7 +75,6 @@ function sanitizeMomentTranslations(
 
 export function createMomentsRoutes() {
   const app = new Router<ServerEnv>();
-  app.use("*", requireFeature("moments"));
   app.use("*", cacheScopeMiddleware("moments"));
 
   app.get("/", async (c) => {

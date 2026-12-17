@@ -1,5 +1,5 @@
 /** @jsxImportSource @openrin/theme-sdk */
-import { fetchFriendsPageFast } from "@openrin/core/fast-reader";
+import type { MediaVariantsLookup } from "@openrin/contracts/lite";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
 import {
   Column,
@@ -9,12 +9,14 @@ import {
   Text,
   type ThemeSiteViewModel,
 } from "@openrin/theme-sdk";
+import { fetchFriendsPageFast } from "./fast-reader.ts";
 
 export const friendsSsrPlugin = defineSsrPlugin({
   id: "friends",
-  inject: ["ssr"],
+  inject: { required: ["ssr"], optional: ["ssrMedia"] },
   apply(ctx) {
     const ssr = ctx.require("ssr");
+    const ssrMedia = ctx.service("ssrMedia");
     ctx.onDispose(
       ssr.addNavItem(
         (site) => {
@@ -33,6 +35,10 @@ export const friendsSsrPlugin = defineSsrPlugin({
           const batch = await fetchFriendsPageFast(
             db as unknown as D1Database,
             preloadedSite as never,
+            ssrMedia
+              ? async (client, urls) =>
+                  (await ssrMedia.fetchVariants(client, urls)) as MediaVariantsLookup
+              : undefined,
           );
           return {
             data: batch,
@@ -56,7 +62,7 @@ export const friendsSsrPlugin = defineSsrPlugin({
               model: {
                 site: s,
                 friends: batch.friends,
-                noticeHtml: batch.site.friendsNoticeHtml || "",
+                noticeHtml: batch.noticeHtml || "",
               },
               slots: { ...slots, friendApply } as never,
               render: render as never,

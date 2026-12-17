@@ -49,7 +49,8 @@ Common server capabilities:
 - `ctx.provide` and `ctx.inject`: Expose shared services, or declare required dependencies (top-level `inject` array) and optional reactive dependencies (`ctx.inject([...], cb)` inside `apply`). Built-in plugins such as `comments`, `moments`, `friends`, `search`, and `analytics` integrate with `mcp` this way.
 - `resources.register(pluginId, spec)` (`@openrin/edge-core/resources`): Exposes a plugin-owned D1 table as a full Admin CRUD page and `/api/v1/admin/resources/*` API without writing Vue boilerplate.
 - `@openrin/edge-core/live`: Register dynamic `<cf-live>` fragments with `live.fragment()`.
-- `cacheScopeMiddleware(scope)` (`@openrin/server/plugin-helpers`): Set `X-Rin-Cache-Scope` headers on mutating plugin routes so PoP Edge Cache and the R2 mirror invalidate cleanly.
+- `cacheScopeMiddleware(scope)` (`@openrin/server/cache-scope`): Set `X-Rin-Cache-Scope` headers on mutating plugin routes so PoP Edge Cache and the R2 mirror invalidate cleanly. (Import server helpers from leaf `@openrin/server/*` subpaths such as `@openrin/server/auth`, `@openrin/server/errors`, `@openrin/server/task-queue`, and `@openrin/server/utils`.)
+- `ctx.on("admin:settings-sections", ...)`: Register a declarative `AdminSettingsSection` (`read`, `write`, `afterWrite`) to expose plugin-owned settings through `GET/PATCH /v1/admin/settings` (`sections.<id>`). Declare `"admin:settings-sections"` in `rin-plugin.json` `serverCapabilities.events` for AOT on-demand activation.
 
 ## SSR Entry (`entries.ssr`)
 
@@ -89,7 +90,7 @@ export default defineSsrPlugin({
 });
 ```
 
-Every theme exports a shared `Layout` component so plugin SSR pages inherit the active theme's header, footer, and styling automatically.
+Every theme exports a shared `Layout` component so plugin SSR pages inherit the active theme's header, footer, and styling automatically. Plugins can also enrich shared post/page SSR queries in a single D1 batch via `ssr.extendPageBatch("entries" | "entry", contributor)` (supporting `filter` SQL clauses and post-batch `afterBatch` hooks, plus the optional `ssrMedia` service for media variant hydration).
 
 ## Config Schema and D1 Migrations
 

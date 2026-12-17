@@ -8,6 +8,7 @@ import {
   commitSettingsSecrets,
   coreApi,
   createDefaultSettingsForm,
+  ensureSettingsSection,
   PluginSlot,
   snapshotSettingsForm,
   toastApiError,
@@ -16,7 +17,7 @@ import {
 } from "@openrin/admin-sdk";
 import type { AdminSettingsResponse } from "@openrin/contracts";
 import { RinBadge, RinButton, RinColumn, RinGrid, RinInput, toast } from "@openrin/ui";
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, nextTick, onMounted, reactive, ref } from "vue";
 import GeneralSettingsSection from "../components/settings/GeneralSettingsSection.vue";
 import SiteMirrorCard from "../components/settings/SiteMirrorCard.vue";
 
@@ -25,6 +26,9 @@ const loading = ref(true);
 const saving = ref(false);
 const { mirrorStatus, syncingMirror, loadMirrorStatus, triggerMirrorSync } = useMirrorSync();
 const form = reactive(createDefaultSettingsForm());
+const webhook = computed(() =>
+  ensureSettingsSection(form, "webhook", { url: "", secret: "", hasSecret: false }),
+);
 const lastSavedSettings = ref<AdminSettingsResponse | null>(null);
 const savedSnapshot = ref("");
 
@@ -35,7 +39,9 @@ const hasChanges = computed(
 function applySettings(s: AdminSettingsResponse) {
   lastSavedSettings.value = s;
   applySettingsToForm(form, s);
-  savedSnapshot.value = snapshotSettingsForm(form);
+  void nextTick(() => {
+    savedSnapshot.value = snapshotSettingsForm(form);
+  });
 }
 
 const cachedSettings = coreApi.peekAdminSettings();
@@ -67,6 +73,7 @@ async function handleSave() {
     await coreApi.updateSiteSettings(buildSettingsUpdatePayload(form));
     commitSettingsSecrets(form);
     lastSavedSettings.value = coreApi.peekAdminSettings() ?? lastSavedSettings.value;
+    await nextTick();
     savedSnapshot.value = snapshotSettingsForm(form);
     toast.success(t("adminSettings.saved"));
   } catch (err) {
@@ -90,15 +97,15 @@ async function handleSave() {
         />
         <AdminSectionCard :title="t('adminSettings.webhookSection')">
           <template #badges>
-            <RinBadge v-if="form.hasWebhookSecret" tone="success">
+            <RinBadge v-if="webhook.hasSecret" tone="success">
               {{ t("adminSettings.secretSet") }}
             </RinBadge>
           </template>
           <RinGrid :cols="2" :gap="3">
-            <RinInput id="wh-url" v-model="form.webhookUrl" :label="t('adminSettings.webhookUrl')" />
+            <RinInput id="wh-url" v-model="webhook.url" :label="t('adminSettings.webhookUrl')" />
             <RinInput
               id="wh-sec"
-              v-model="form.webhookSecret"
+              v-model="webhook.secret"
               type="password"
               :label="t('adminSettings.webhookSecret')"
             />

@@ -1,39 +1,25 @@
+import { deleteCookie, getCookie, Router, setCookie } from "@openrin/contracts/router";
 import { readSetting, SETTING_KEYS } from "@openrin/core";
 import { insertRow, prepInsert } from "@openrin/db";
-import {
-  AppError,
-  deleteCookie,
-  GitHubOAuthProvider,
-  generateOpaqueToken,
-  getCookie,
-  Router,
-  SESSION_COOKIE_NAME,
-  type ServerEnv,
-  setCookie,
-  sha256Hex,
-} from "@openrin/server/plugin-helpers";
+import type { ServerEnv } from "@openrin/server";
+import { SESSION_COOKIE_NAME } from "@openrin/server/auth";
+import { generateOpaqueToken, sha256Hex } from "@openrin/server/crypto";
+import { AppError } from "@openrin/server/errors";
+import { GitHubOAuthProvider } from "@openrin/server/oauth-github";
 
-export interface StoredGitHubOAuthConfig {
-  enabled: boolean;
-  clientId: string;
-  clientSecret: string;
-}
+import {
+  getCachedGitHubOAuthConfig,
+  invalidateOAuthConfigCache,
+  type StoredGitHubOAuthConfig,
+  setCachedGitHubOAuthConfig,
+} from "./oauth-cache.ts";
+
+export { invalidateOAuthConfigCache, type StoredGitHubOAuthConfig };
 
 const OAUTH_STATE_COOKIE = "rin_oauth_state";
 const OAUTH_REDIRECT_COOKIE = "rin_oauth_redirect";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 14;
 const OAUTH_CONFIG_CACHE_TTL_MS = 30_000;
-
-const githubOAuthConfigCache = new WeakMap<
-  D1Database,
-  { value: StoredGitHubOAuthConfig; expiresAt: number }
->();
-
-export function invalidateOAuthConfigCache(d1?: D1Database): void {
-  if (d1) {
-    githubOAuthConfigCache.delete(d1);
-  }
-}
 
 async function readCachedGitHubOAuthConfig(
   db: D1Database,
@@ -41,7 +27,7 @@ async function readCachedGitHubOAuthConfig(
 ): Promise<StoredGitHubOAuthConfig> {
   const now = Date.now();
   if (cacheKey) {
-    const cached = githubOAuthConfigCache.get(cacheKey);
+    const cached = getCachedGitHubOAuthConfig(cacheKey);
     if (cached && cached.expiresAt > now) {
       return cached.value;
     }
@@ -52,7 +38,7 @@ async function readCachedGitHubOAuthConfig(
     clientSecret: "",
   });
   if (cacheKey) {
-    githubOAuthConfigCache.set(cacheKey, { value, expiresAt: now + OAUTH_CONFIG_CACHE_TTL_MS });
+    setCachedGitHubOAuthConfig(cacheKey, { value, expiresAt: now + OAUTH_CONFIG_CACHE_TTL_MS });
   }
   return value;
 }

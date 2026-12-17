@@ -1,11 +1,5 @@
 import { AppError } from "./errors.ts";
 
-export interface StoredGitHubOAuthConfig {
-  enabled: boolean;
-  clientId: string;
-  clientSecret: string;
-}
-
 export interface StoredStorageConfig {
   s3Endpoint: string;
   s3Bucket: string;
@@ -30,29 +24,10 @@ export interface StoredWebhookConfig {
   secret: string;
 }
 
-export interface StoredCommentsConfig {
-  requireApproval: boolean;
-}
-
-export interface StoredFriendsConfig {
-  autoAccept: boolean;
-}
-
-export interface StoredFriendsNotice {
-  noticeMd: string;
-  noticeHtml: string;
-}
-
 export interface StoredSiteFooter {
   footerMd: string;
   footerHtml: string;
 }
-
-export const DEFAULT_OAUTH_GITHUB: StoredGitHubOAuthConfig = {
-  enabled: false,
-  clientId: "",
-  clientSecret: "",
-};
 
 export const DEFAULT_STORAGE_S3: StoredStorageConfig = {
   s3Endpoint: "",
@@ -76,19 +51,6 @@ export const DEFAULT_AI_CONFIG: StoredAiConfig = {
 export const DEFAULT_WEBHOOK_CONFIG: StoredWebhookConfig = {
   url: "",
   secret: "",
-};
-
-export const DEFAULT_COMMENTS_CONFIG: StoredCommentsConfig = {
-  requireApproval: false,
-};
-
-export const DEFAULT_FRIENDS_CONFIG: StoredFriendsConfig = {
-  autoAccept: false,
-};
-
-export const DEFAULT_FRIENDS_NOTICE: StoredFriendsNotice = {
-  noticeMd: "",
-  noticeHtml: "",
 };
 
 export const DEFAULT_SITE_FOOTER: StoredSiteFooter = {

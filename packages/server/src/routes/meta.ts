@@ -82,22 +82,7 @@ async function readCachedFaviconAndOptionalS3(
     const map = new Map((res.results ?? []).map((r) => [r.key, r.value_json]));
     const rawFav = map.get(SETTING_KEYS.SITE_FAVICON);
     const parsedFav = rawFav ? safeJsonParse<unknown>(rawFav, "") : "";
-    let favicon = typeof parsedFav === "string" ? parsedFav.trim() : "";
-    if (favicon) {
-      try {
-        const variantRow = await getReadSession(d1)
-          .prepare(
-            "SELECT v.url FROM media_variants v INNER JOIN media_assets a ON a.id = v.asset_id WHERE a.url = ? ORDER BY v.width ASC LIMIT 1",
-          )
-          .bind(favicon)
-          .first<{ url?: string }>();
-        if (variantRow?.url?.trim()) {
-          favicon = variantRow.url.trim();
-        }
-      } catch {
-        // Degrade cleanly if media_variants table is unavailable
-      }
-    }
+    const favicon = typeof parsedFav === "string" ? parsedFav.trim() : "";
 
     const nextEntry = {
       ...entry,

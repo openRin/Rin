@@ -63,6 +63,11 @@ export default defineAdminPlugin({
 
 - `dashboard:widgets`：仪表盘卡片（例如 `analytics-insights`）
 - `editor:toolbar`、`editor:sidebar`、`editor:actions`（例如 `ai-summary`）、`editor:meta`：文章编辑器扩展点
-- `settings:tabs`：站点设置扩展区块
+- `settings:sections`：站点设置页面扩展区块，配合 `@openrin/admin-sdk` 的 `ensureSettingsSection(form, id, defaults)` 即可响应式读写 `sections.<id>`。
+- `settings:tabs`：站点设置扩展标签页
 - `header:actions`：后台顶栏操作区
 - `root:overlay`：全局浮层组件
+
+## 管理端内核事件
+
+- `ctx.on("admin:refresh-notices", ...)`：订阅全局后台系统通知刷新（可通过 `getAdminPluginHost().kernel.events.parallel("admin:refresh-notices", { isAdmin, force })` 触发）。

@@ -1,7 +1,7 @@
 import { chunkArray } from "@openrin/db";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
+import type { RinEnv } from "@openrin/server";
 import { registerPluginMcpTools } from "@openrin/server/mcp-tools";
-import type { RinEnv } from "@openrin/server/plugin-helpers";
 import { MEDIA_MIGRATIONS } from "./migrations.ts";
 
 export { MEDIA_MIGRATIONS };
@@ -56,7 +56,7 @@ export const mediaServerPlugin = defineServerPlugin({
           const jobId = typeof data.jobId === "string" ? data.jobId : undefined;
           if (Number.isFinite(assetId) && assetId > 0) {
             const { compressAssetWithImagesBinding } = await import(
-              "@openrin/server/plugin-helpers"
+              "@openrin/server/media-compress"
             );
             const res = await compressAssetWithImagesBinding(
               qCtx.env as unknown as RinEnv,
@@ -74,6 +74,15 @@ export const mediaServerPlugin = defineServerPlugin({
           }
         }),
       );
+    });
+
+    ctx.on("public:entries-contributors", async (list) => {
+      const { mediaEntriesBatchContributor } = await import("./fast-reader.ts");
+      return [...list, mediaEntriesBatchContributor];
+    });
+    ctx.on("public:entry-contributors", async (list) => {
+      const { mediaEntryBatchContributor } = await import("./fast-reader.ts");
+      return [...list, mediaEntryBatchContributor];
     });
 
     registerPluginMcpTools(ctx, "media");

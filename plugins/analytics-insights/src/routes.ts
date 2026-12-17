@@ -1,22 +1,18 @@
 import { AnalyticsTimeseriesQuerySchema, v } from "@openrin/contracts";
+import { Router } from "@openrin/contracts/router";
+import type { ServerEnv } from "@openrin/server";
 import {
   compactAnalyticsBuckets,
   maybeRunOpportunisticCompaction,
   readBucketStorageStats,
 } from "@openrin/server/analytics-insights-core";
-import {
-  Router,
-  requireFeature,
-  requirePermission,
-  type ServerEnv,
-  validationErrorResponse,
-} from "@openrin/server/plugin-helpers";
+import { requirePermission } from "@openrin/server/auth";
+import { validationErrorResponse } from "@openrin/server/errors";
 import { queryAnalyticsTimeseries } from "./query.ts";
 
 export function createAnalyticsInsightsRoutes() {
   const app = new Router<ServerEnv>();
   app.use("*", requirePermission("site:manage"));
-  app.use("*", requireFeature("analytics-insights"));
 
   app.get("/timeseries", async (c) => {
     const rawQuery = {

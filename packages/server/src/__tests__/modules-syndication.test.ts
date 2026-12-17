@@ -148,7 +148,7 @@ describe("@openrin/server Feature Modules and Syndication", () => {
     await req("/v1/admin/settings", {
       method: "PATCH",
       headers: adminHeaders,
-      body: JSON.stringify({ comments: { requireApproval: true } }),
+      body: JSON.stringify({ sections: { comments: { requireApproval: true } } }),
     });
 
     const postCommentRes = await req("/v1/comments", {
@@ -413,11 +413,13 @@ describe("@openrin/server Feature Modules and Syndication", () => {
       method: "PATCH",
       headers: adminHeaders,
       body: JSON.stringify({
-        ai: {
-          apiUrl: "https://ai.example/v1",
-          model: "gpt-test",
-          prompt: "Summarize cleanly",
-          apiKey: "sk-test-secret",
+        sections: {
+          ai: {
+            apiUrl: "https://ai.example/v1",
+            model: "gpt-test",
+            prompt: "Summarize cleanly",
+            apiKey: "sk-test-secret",
+          },
         },
       }),
     });
@@ -718,11 +720,13 @@ describe("@openrin/server Feature Modules and Syndication", () => {
       method: "PATCH",
       headers: adminHeaders,
       body: JSON.stringify({
-        ai: {
-          apiUrl: "https://ai.example/v1",
-          model: "gpt-test",
-          prompt: "",
-          apiKey: "sk-test-secret",
+        sections: {
+          ai: {
+            apiUrl: "https://ai.example/v1",
+            model: "gpt-test",
+            prompt: "",
+            apiKey: "sk-test-secret",
+          },
         },
       }),
     });
@@ -891,7 +895,7 @@ describe("@openrin/server Feature Modules and Syndication", () => {
     await req("/v1/admin/settings", {
       method: "PATCH",
       headers: adminHeaders,
-      body: JSON.stringify({ comments: { requireApproval: true } }),
+      body: JSON.stringify({ sections: { comments: { requireApproval: true } } }),
     });
     const pendingRes = await req("/v1/comments", {
       method: "POST",

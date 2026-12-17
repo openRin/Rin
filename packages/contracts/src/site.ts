@@ -23,7 +23,6 @@ export interface PublicSiteConfig {
   pageSize: number;
   turnstileSiteKey?: string;
   navPages?: NavPageItem[];
-  friendsNoticeHtml?: string;
 }
 
 export interface SiteBootstrapResponse {

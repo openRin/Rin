@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { TranslateFn } from "@openrin/i18n";
+import { getAdminPluginHost } from "../lib/admin-kernel.ts";
 import { coreApi } from "../lib/core-api.ts";
 import {
   applyPendingMigrations,
@@ -89,14 +90,26 @@ describe("system-notices", () => {
       }),
     );
 
-    await refreshSystemNotices(false, true);
-    expect(migCalls).toBe(0);
-    expect(mirrorCalls).toBe(0);
+    const received: Array<{ isAdmin: boolean; force: boolean }> = [];
+    const dispose = getAdminPluginHost().kernel.events.on("admin:refresh-notices", (payload) => {
+      received.push(payload);
+    });
+    try {
+      await refreshSystemNotices(false, true);
+      expect(migCalls).toBe(0);
+      expect(mirrorCalls).toBe(0);
 
-    await refreshSystemNotices(true, true);
-    expect(migCalls).toBe(1);
-    expect(mirrorCalls).toBe(1);
-    expect(migrationState.pending).toEqual(["0004_extra.sql"]);
-    expect(useMirrorSync().mirrorStatus.value?.initialized).toBe(false);
+      await refreshSystemNotices(true, true);
+      expect(migCalls).toBe(1);
+      expect(mirrorCalls).toBe(1);
+      expect(received).toEqual([
+        { isAdmin: false, force: true },
+        { isAdmin: true, force: true },
+      ]);
+      expect(migrationState.pending).toEqual(["0004_extra.sql"]);
+      expect(useMirrorSync().mirrorStatus.value?.initialized).toBe(false);
+    } finally {
+      dispose();
+    }
   });
 });

@@ -4,20 +4,15 @@ import {
   UpdateUserSchema,
   type UsersListResponse,
 } from "@openrin/contracts";
+import { Router } from "@openrin/contracts/router";
 import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "@openrin/core";
 import { findMany, prepUpdate, type TableRow } from "@openrin/db";
-import {
-  AppError,
-  cacheScopeMiddleware,
-  hashPassword,
-  invalidateAuthCache,
-  parseIdParam,
-  Router,
-  requirePermission,
-  type ServerEnv,
-  toUserDto,
-  validateJson,
-} from "@openrin/server/plugin-helpers";
+import type { ServerEnv } from "@openrin/server";
+import { invalidateAuthCache, requirePermission } from "@openrin/server/auth";
+import { cacheScopeMiddleware } from "@openrin/server/cache-scope";
+import { hashPassword } from "@openrin/server/crypto";
+import { AppError, validateJson } from "@openrin/server/errors";
+import { parseIdParam, toUserDto } from "@openrin/server/utils";
 
 interface UserWithAdminCountRow extends TableRow<"users"> {
   active_admins: number;

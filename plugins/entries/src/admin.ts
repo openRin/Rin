@@ -84,6 +84,9 @@ export const entriesAdminPlugin = defineAdminPlugin({
         order: 30,
       }),
     );
+    ctx.on("admin:refresh-notices", ({ force }) =>
+      import("./render-version.ts").then((m) => m.checkStaleRenders({ force, autoPrompt: true })),
+    );
     ctx.inject(["media"], (mediaCtx) => {
       const media = mediaCtx.require("media");
       mediaImagePicker.value = media.ImagePickerDialog;

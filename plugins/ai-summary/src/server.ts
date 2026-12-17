@@ -1,5 +1,5 @@
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
-import type { RinEnv } from "@openrin/server/plugin-helpers";
+import type { RinEnv } from "@openrin/server";
 import { AI_SUMMARY_CONFIG_SCHEMA } from "./config.ts";
 
 export { AI_SUMMARY_CONFIG_SCHEMA };
