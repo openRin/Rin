@@ -404,7 +404,7 @@ export function createEntryRoutes() {
       }
     }
 
-    return c.json({ id: created.id, slug: finalSlug, cacheEpoch }, 201);
+    return c.json({ id: created.id, slug: finalSlug, type: created.type, cacheEpoch }, 201);
   });
 
   app.put("/:id", validateJson(UpsertEntrySchema, "entries.invalidUpdatePayload"), async (c) => {
@@ -419,7 +419,7 @@ export function createEntryRoutes() {
     const preStmts: D1PreparedStatement[] = [
       db
         .prepare(
-          "SELECT id, slug, author_id, published_at, status FROM entries WHERE id = ? LIMIT 1",
+          "SELECT id, slug, type, author_id, published_at, status FROM entries WHERE id = ? LIMIT 1",
         )
         .bind(id),
       db.prepare("SELECT locale, ai_summary FROM entry_translations WHERE entry_id = ?").bind(id),
@@ -436,6 +436,7 @@ export function createEntryRoutes() {
     const existing = (preResults[0]?.results?.[0] ?? null) as {
       id: number;
       slug: string;
+      type: string;
       author_id: number;
       published_at: string | null;
       status: string;
@@ -564,7 +565,7 @@ export function createEntryRoutes() {
       }
     }
 
-    return c.json({ id, slug: nextSlug, cacheEpoch });
+    return c.json({ id, slug: nextSlug, type: input.type, previousType: existing.type, cacheEpoch });
   });
 
   app.delete("/:id", async (c) => {
@@ -595,7 +596,7 @@ export function createEntryRoutes() {
       await host.kernel.events.parallel("entry:after-delete", { entryId: id });
     }
 
-    return c.json({ ok: true, cacheEpoch });
+    return c.json({ ok: true, type: existing.type, cacheEpoch });
   });
 
   app.post("/:id/ai-summary", requireFeature("ai-summary"), async (c) => {

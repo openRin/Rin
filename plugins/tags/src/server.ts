@@ -1,11 +1,56 @@
 import type { TagDTO } from "@openrin/contracts";
-import { type FastBatchContributor, PUBLIC_ENTRY_LISTED_SQL } from "@openrin/core";
-import { chunkArray } from "@openrin/db";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
-import { slugify } from "@openrin/server/plugin-helpers";
 import { TAGS_MIGRATIONS } from "./migrations.ts";
 
 export { TAGS_MIGRATIONS };
+
+const PUBLIC_ENTRY_LISTED_SQL =
+  "e.status = 'published' AND (e.published_at IS NULL OR e.published_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) AND e.listed = 1";
+
+function slugify(input: string): string {
+  return input
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s-]/gu, "")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+function chunkArray<T>(items: readonly T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
+}
+
+interface FastBatchState {
+  tagsByEntry?: Map<number, TagDTO[]>;
+  matchedTag?: TagDTO | null;
+  entryTags?: TagDTO[];
+}
+
+interface FastBatchSession {
+  prepare(query: string): D1PreparedStatement;
+}
+
+interface FastBatchContributor {
+  buildStatements: (
+    session: FastBatchSession,
+    ctx: {
+      type: string;
+      tagSlug?: string;
+      subQuery?: string;
+      bindArgs?: readonly (string | number)[];
+    },
+  ) => D1PreparedStatement[];
+  parseResults: (
+    results: ReadonlyArray<D1Result<unknown>>,
+    offset: number,
+    state: FastBatchState,
+  ) => number;
+}
 
 export const tagsEntryBatchContributor: FastBatchContributor = {
   buildStatements(session, ctx) {

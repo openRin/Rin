@@ -110,7 +110,8 @@ export async function handleApiRequest(
     if (resolveMirrorBucket(env)) {
       const { classifyMirrorMutation, syncMirrorMutation } = await import("../lib/r2-mirror.ts");
       const hint = classifyMirrorMutation(pathname, method, parsedBody);
-      tasks.push(syncMirrorMutation(env, origin, hint).catch(() => {}));
+      const d1Bookmark = res.headers.get("X-D1-Bookmark")?.trim() || undefined;
+      tasks.push(syncMirrorMutation(env, origin, hint, { d1Bookmark }).catch(() => {}));
     }
     const combined = Promise.all(tasks);
     if (waitUntil) {

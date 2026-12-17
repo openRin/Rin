@@ -112,6 +112,12 @@ async function handleAnalyticsRequest({ request, env, ctx }: WorkerContext): Pro
   return analyticsApp.fetch(request, env, ctx);
 }
 
+function isSameOriginRead(request: Request, url: URL): boolean {
+  if (request.method !== "GET" && request.method !== "HEAD") return false;
+  const origin = request.headers.get("origin");
+  return !origin || origin === url.origin;
+}
+
 async function handleStaticAsset({ request, pathname, env }: WorkerContext): Promise<Response> {
   if (env.ASSETS) {
     const asset = await env.ASSETS.fetch(request);
@@ -213,6 +219,24 @@ const ROUTES: readonly WorkerRoute[] = [
     name: "embedded-admin",
     match: prefix("/admin"),
     handle: serveEmbeddedAdmin,
+  },
+  {
+    name: "health-fast",
+    match: ({ pathname, request, url }) =>
+      pathname === "/api/v1/health" && isSameOriginRead(request, url),
+    handle: async ({ env }) => {
+      const { handleHealthRequest } = await import("@openrin/server/health");
+      return handleHealthRequest(env);
+    },
+  },
+  {
+    name: "site-fast",
+    match: ({ pathname, request, url }) =>
+      pathname === "/api/v1/site" && isSameOriginRead(request, url),
+    handle: async ({ request, env }) => {
+      const { handleSiteFastRequest } = await import("./handlers/site-fast.ts");
+      return handleSiteFastRequest(request, env);
+    },
   },
   {
     name: "analytics-fast",

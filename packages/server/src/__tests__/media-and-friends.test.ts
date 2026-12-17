@@ -3,7 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { AuthTokenResponse, FriendDTO, MediaAssetDTO } from "@openrin/contracts";
-import { createApiApp, createPublicMetaApp, type RinEnv } from "../index.ts";
+import { createApiApp, type RinEnv } from "../index.ts";
+import { createPublicMetaApp } from "../routes/meta.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 

@@ -142,15 +142,21 @@ function dispatchPage<M extends RouteMode>(
     .filter(([, enabled]) => Boolean(enabled))
     .map(([id]) => id);
 
-  const render: ThemeRenderContext = {
+  const manifest = getAssetManifest();
+  const buildRenderContext = (): ThemeRenderContext => ({
     origin: url.origin,
     pathname: url.pathname,
-    ...buildAssetNodes(getAssetManifest(), theme.id, used, needsEnhancer, activePluginIds),
+    ...buildAssetNodes(manifest, theme.id, used, needsEnhancer, activePluginIds),
     headExtra: headExtraSlot.nodes.length > 0 ? headExtraSlot.nodes : undefined,
     bodyEndExtra: bodyEndNodes.length > 0 ? bodyEndNodes : undefined,
-  };
+  });
 
-  return renderer.render(route, slots, render, url, renderIsland);
+  const islandsBeforeRender = used.size;
+  let rendered = renderer.render(route, slots, buildRenderContext(), url, renderIsland);
+  if (used.size > islandsBeforeRender) {
+    rendered = renderer.render(route, slots, buildRenderContext(), url, renderIsland);
+  }
+  return rendered;
 }
 
 export function renderThemeRoute(url: URL, route: LoadedRoute): SsrNode {

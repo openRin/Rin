@@ -13,8 +13,9 @@ import {
   recordAnalyticsEvent,
   TIER,
 } from "../analytics-insights-core/index.ts";
-import { createApiApp, handleScheduled, type RinEnv } from "../index.ts";
+import { createApiApp, type RinEnv } from "../index.ts";
 import { createPublicAnalyticsApp } from "../routes/analytics-public.ts";
+import { handleScheduled } from "../runtime.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 

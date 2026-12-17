@@ -456,3 +456,117 @@ test("entry page with analytics disabled and analytics-insights enabled still em
   expect(html).toContain('data-cfasync="false"');
   expect(html).not.toContain("data-rin-visit-entry");
 });
+
+test("plugin pages using renderIsland emit islands-boot script in rendered HTML", async () => {
+  const t = await loadTranslator("en");
+  const modules = {
+    tags: false,
+    comments: false,
+    search: true,
+    moments: false,
+    friends: true,
+    analytics: false,
+    "analytics-insights": false,
+    "ai-summary": false,
+    importer: false,
+    mcp: false,
+  };
+  const ssrHost = createTestSsrHost();
+  await ssrHost.reconcile(modules);
+  const siteViewModel = {
+    siteName: "Rin",
+    siteDescription: "Blog",
+    siteAvatar: "",
+    siteFavicon: "",
+    footerHtml: "",
+    initialized: true,
+    embeddedAdminEnabled: true,
+    locale: "en" as const,
+    defaultLocale: "en" as const,
+    enabledLocales: ["en" as const],
+    localeLinks: [],
+    navItems: [],
+    themeSettings: {},
+    modules,
+    t,
+  };
+  const baseSite = {
+    siteName: "Rin",
+    siteDescription: "Blog",
+    siteAvatar: "",
+    siteFavicon: "",
+    footerHtml: "",
+    friendsNoticeHtml: "",
+    initialized: true,
+    activeThemeId: "classic",
+    themeSettings: {},
+    navPages: [],
+    i18n: {
+      defaultLocale: "en" as const,
+      enabledLocales: ["en" as const],
+      showUntranslatedInList: true,
+    },
+    modules,
+    cacheEpoch: 1,
+    pageSize: 10,
+  };
+
+  const mockDb = {
+    prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }),
+    batch: async () => [{ results: [] }],
+  } as unknown as D1Database;
+
+  const searchMatched = await ssrHost.matchAndLoadPage(
+    "/search",
+    new URL("https://rin.example/search?q=rin"),
+    mockDb,
+    siteViewModel as unknown as Record<string, unknown>,
+  );
+  expect(searchMatched).not.toBeNull();
+
+  const searchHtml = await renderHtmlDocument(
+    renderThemeRoute(new URL("https://rin.example/search?q=rin"), {
+      mode: "plugin",
+      site: baseSite,
+      siteViewModel,
+      resolvedLocale: {
+        locale: "en" as const,
+        strippedPath: "/search",
+        hasPrefix: false,
+        isDefault: true,
+      },
+      theme: themeClassic,
+      ssrHost,
+      pluginPage: searchMatched!,
+    }),
+  );
+  expect(searchHtml).toContain('data-rin-island="Search"');
+  expect(searchHtml).toContain("islands-boot.ts");
+
+  const friendsMatched = await ssrHost.matchAndLoadPage(
+    "/friends",
+    new URL("https://rin.example/friends"),
+    mockDb,
+    siteViewModel as unknown as Record<string, unknown>,
+  );
+  expect(friendsMatched).not.toBeNull();
+
+  const friendsHtml = await renderHtmlDocument(
+    renderThemeRoute(new URL("https://rin.example/friends"), {
+      mode: "plugin",
+      site: baseSite,
+      siteViewModel,
+      resolvedLocale: {
+        locale: "en" as const,
+        strippedPath: "/friends",
+        hasPrefix: false,
+        isDefault: true,
+      },
+      theme: themeClassic,
+      ssrHost,
+      pluginPage: friendsMatched!,
+    }),
+  );
+  expect(friendsHtml).toContain('data-rin-island="FriendApply"');
+  expect(friendsHtml).toContain("islands-boot.ts");
+});

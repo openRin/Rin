@@ -10,7 +10,10 @@
     ".": "./src/index.ts",
     "./analytics": "./src/routes/analytics-public.ts",
     "./bindings": "./src/cf-bindings.ts",
+    "./health": "./src/routes/health.ts",
+    "./meta": "./src/routes/meta.ts",
     "./plugin-helpers": "./src/plugin-helpers.ts",
+    "./runtime": "./src/runtime.ts",
     "./mcp-tools": "./src/mcp/tools.ts",
     "./analytics-insights-core": "./src/analytics-insights-core/index.ts"
   },

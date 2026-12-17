@@ -117,6 +117,25 @@ describe("R2 Write-Through Mirror", () => {
       scope: "entry",
       entryId: 12,
     });
+    expect(
+      classifyMirrorMutation("/api/v1/admin/entries", "POST", { id: 10, type: "page" }),
+    ).toEqual({
+      scope: "full",
+    });
+    expect(
+      classifyMirrorMutation("/api/v1/admin/entries/10", "DELETE", { ok: true, type: "page" }),
+    ).toEqual({
+      scope: "full",
+    });
+    expect(
+      classifyMirrorMutation("/api/v1/admin/entries/10", "PUT", {
+        id: 10,
+        type: "post",
+        previousType: "page",
+      }),
+    ).toEqual({
+      scope: "full",
+    });
     expect(classifyMirrorMutation("/api/v1/admin/entries/batch", "POST", null)).toEqual({
       scope: "full",
     });
@@ -452,5 +471,50 @@ describe("R2 Write-Through Mirror", () => {
         cacheEpoch: 1,
       }),
     ).toEqual({ scope: "full" });
+  });
+
+  test("creating or deleting a listed page refreshes nav across existing post pages in R2 mirror", async () => {
+    const { sqlite, db } = setupMirrorDb();
+    const siteBucket = createFakeMirrorR2();
+    const env = {
+      DB: db,
+      SITE_BUCKET: siteBucket,
+      SITE_ORIGIN: "https://blog.example.com",
+    } as unknown as RinEnv;
+
+    await syncMirrorFull(env, "https://blog.example.com");
+    const initialPostHtml = await (await siteBucket.get("post/second-post/index.html"))!.text();
+    expect(initialPostHtml).not.toContain('href="/about"');
+
+    const now = new Date().toISOString();
+    sqlite
+      .prepare(
+        "INSERT INTO entries (id, slug, type, status, listed, author_id, published_at, created_at, updated_at) VALUES (10, 'about', 'page', 'published', 1, 1, ?, ?, ?)",
+      )
+      .run(now, now, now);
+    sqlite
+      .prepare(
+        "INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, rendered_html, plain_text, toc_json, features_json, sort_order, updated_at) VALUES (10, 'en', 'About', 'About', 'Hello', '<p>Hello</p>', 'Hello', '[]', '{}', 0, ?)",
+      )
+      .run(now);
+
+    await syncMirrorMutation(env, "https://blog.example.com", {
+      scope: "entry",
+      entryId: 10,
+    });
+    expect(siteBucket.store.has("about/index.html")).toBe(true);
+    const updatedPostHtml = await (await siteBucket.get("post/second-post/index.html"))!.text();
+    expect(updatedPostHtml).toContain('href="/about"');
+
+    sqlite.prepare("DELETE FROM entry_translations WHERE entry_id = 10").run();
+    sqlite.prepare("DELETE FROM entries WHERE id = 10").run();
+
+    await syncMirrorMutation(env, "https://blog.example.com", {
+      scope: "entry",
+      entryId: 10,
+    });
+    expect(siteBucket.store.has("about/index.html")).toBe(false);
+    const cleanedPostHtml = await (await siteBucket.get("post/second-post/index.html"))!.text();
+    expect(cleanedPostHtml).not.toContain('href="/about"');
   });
 });

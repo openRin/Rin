@@ -133,20 +133,32 @@ export function parseSiteResult(
   return parseSiteSettingsRows(rows.map((r) => ({ key: r.key, valueJson: r.value_json })));
 }
 
+const SITE_MEDIA_VARIANTS_SQL =
+  "SELECT a.url AS asset_url, v.id, v.asset_id, v.preset, v.width, v.height, v.key, v.url, v.mime_type, v.size_bytes, v.created_at FROM media_variants v INNER JOIN media_assets a ON a.id = v.asset_id WHERE a.url IN (SELECT json_extract(value_json, '$') FROM site_settings WHERE key IN ('site.avatar', 'site.favicon') AND json_valid(value_json)) ORDER BY v.width ASC";
+
 export async function fetchSiteContextFast(d1: D1Database): Promise<PublicSiteConfig> {
+  const session = getReadSession(d1);
   try {
-    const session = getReadSession(d1);
     const results = await session.batch([
       session.prepare(SITE_SQL),
       session.prepare(NAV_PAGES_SQL),
+      session.prepare(SITE_MEDIA_VARIANTS_SQL),
     ]);
-    const rawSite = parseSiteBatch(results);
-    const variantsByUrl = await fetchMediaVariantsForUrls(session, [
-      rawSite.siteAvatar,
-      rawSite.siteFavicon,
-    ]);
-    return parseSiteBatch(results, variantsByUrl);
-  } catch {
+    const variantRows = (results[2]?.results ?? []) as RawMediaVariantLookupRow[];
+    return parseSiteBatch(results, parseMediaVariantsLookup(variantRows));
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes("no such table: media_variants") || msg.includes("no such column: width")) {
+      try {
+        const results = await session.batch([
+          session.prepare(SITE_SQL),
+          session.prepare(NAV_PAGES_SQL),
+        ]);
+        return parseSiteBatch(results);
+      } catch {
+        return DEFAULT_PUBLIC_SITE_CONFIG;
+      }
+    }
     return DEFAULT_PUBLIC_SITE_CONFIG;
   }
 }
@@ -204,13 +216,12 @@ export function collectCandidateMediaUrls(urls: Iterable<string | null | undefin
   return [...candidates];
 }
 
-export async function fetchMediaVariantsForUrls(
+export function buildMediaVariantsQueryStatements(
   session: FastD1Client,
   urls: Iterable<string | null | undefined>,
-): Promise<Map<string, readonly MediaVariantDTO[]>> {
+): D1PreparedStatement[] {
   const candidates = collectCandidateMediaUrls(urls);
-  if (candidates.length === 0) return new Map();
-
+  if (candidates.length === 0) return [];
   const CHUNK = 80;
   const stmts: D1PreparedStatement[] = [];
   for (let i = 0; i < candidates.length; i += CHUNK) {
@@ -224,6 +235,15 @@ export async function fetchMediaVariantsForUrls(
         .bind(...chunk),
     );
   }
+  return stmts;
+}
+
+export async function fetchMediaVariantsForUrls(
+  session: FastD1Client,
+  urls: Iterable<string | null | undefined>,
+): Promise<Map<string, readonly MediaVariantDTO[]>> {
+  const stmts = buildMediaVariantsQueryStatements(session, urls);
+  if (stmts.length === 0) return new Map();
 
   try {
     const results = stmts.length === 1 ? [await stmts[0]!.all()] : await session.batch(stmts);

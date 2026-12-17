@@ -17,9 +17,10 @@ import {
 } from "../cf-bindings.ts";
 import { hashPassword } from "../crypto.ts";
 import type { RinEnv } from "../env.ts";
-import { createApiApp, createPublicMetaApp } from "../index.ts";
+import { createApiApp } from "../index.ts";
 import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
 import { checkRateLimit, resetFallbackRateLimiter } from "../middleware/rate-limit.ts";
+import { createPublicMetaApp } from "../routes/meta.ts";
 import { enqueueOrRunTask, handleQueue } from "../runtime.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";

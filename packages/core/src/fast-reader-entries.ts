@@ -6,6 +6,7 @@ import type {
   EntryStatus,
   EntrySummaryDTO,
   EntryType,
+  MediaVariantDTO,
   MediaVariantsLookup,
   PublicSiteConfig,
   RenderMode,
@@ -17,12 +18,14 @@ import type {
 import { rewriteResponsiveImagesInHtml } from "@openrin/contracts/lite";
 import {
   appendSiteBatch,
+  buildMediaVariantsQueryStatements,
   estimateReadingMinutes,
   estimateReadingMinutesFromLengths,
   extractImageUrlsFromHtml,
   type FastD1Client,
   fetchMediaVariantsForUrls,
   getReadSession,
+  parseMediaVariantsLookup,
   parseSiteBatch,
   resolveVariantUrlOrOriginal,
   safeJson,
@@ -136,53 +139,56 @@ export async function fetchPublishedEntriesBatchFast(
 
   if (sqlPagination) {
     try {
-      let rawSiteResults: D1Result<unknown>[] = [];
-      let rawSite = preloadedSite;
-      if (!rawSite) {
-        const siteStmts: D1PreparedStatement[] = [];
-        appendSiteBatch(session, siteStmts);
-        rawSiteResults = await session.batch(siteStmts);
-        rawSite = parseSiteBatch(rawSiteResults);
-      }
-
-      const reqLocale = sqlPagination.locale ?? rawSite.i18n.defaultLocale;
-      const hideUntranslated =
-        !rawSite.i18n.showUntranslatedInList && reqLocale !== rawSite.i18n.defaultLocale;
       const limit = Math.max(1, sqlPagination.limit);
       const offset = Math.max(0, sqlPagination.offset ?? 0);
 
-      const whereParts = ["e.type = ?", PUBLIC_ENTRY_LISTED_SQL];
-      const whereArgs: (string | number)[] = [type];
-      if (tagSlug) {
-        whereParts.push(
-          "EXISTS (SELECT 1 FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id WHERE et.entry_id = e.id AND tg.slug = ?)",
-        );
-        whereArgs.push(tagSlug);
-      }
-      if (hideUntranslated) {
-        whereParts.push(
-          "EXISTS (SELECT 1 FROM entry_translations t_loc WHERE t_loc.entry_id = e.id AND t_loc.locale = ?)",
-        );
-        whereArgs.push(reqLocale);
-      } else {
-        whereParts.push(
-          "EXISTS (SELECT 1 FROM entry_translations t_any WHERE t_any.entry_id = e.id)",
-        );
-      }
-      const whereSql = whereParts.join(" AND ");
+      const buildWhereAndArgs = (localeForFilter: SupportedLocale | null) => {
+        const whereParts = ["e.type = ?", PUBLIC_ENTRY_LISTED_SQL];
+        const whereArgs: (string | number)[] = [type];
+        if (tagSlug) {
+          whereParts.push(
+            "EXISTS (SELECT 1 FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id WHERE et.entry_id = e.id AND tg.slug = ?)",
+          );
+          whereArgs.push(tagSlug);
+        }
+        if (localeForFilter) {
+          whereParts.push(
+            "EXISTS (SELECT 1 FROM entry_translations t_loc WHERE t_loc.entry_id = e.id AND t_loc.locale = ?)",
+          );
+          whereArgs.push(localeForFilter);
+        } else {
+          whereParts.push(
+            "EXISTS (SELECT 1 FROM entry_translations t_any WHERE t_any.entry_id = e.id)",
+          );
+        }
+        return { whereSql: whereParts.join(" AND "), whereArgs };
+      };
 
-      const pageStmts: D1PreparedStatement[] = [
+      const initialHideLocale =
+        preloadedSite &&
+        sqlPagination.locale &&
+        !preloadedSite.i18n.showUntranslatedInList &&
+        sqlPagination.locale !== preloadedSite.i18n.defaultLocale
+          ? sqlPagination.locale
+          : null;
+      const { whereSql: initWhereSql, whereArgs: initWhereArgs } =
+        buildWhereAndArgs(initialHideLocale);
+
+      // RTT 1: combine site + pageEntries + pageCount + optional tag lookup into 1 batch
+      const rtt1Stmts: D1PreparedStatement[] = [];
+      if (!preloadedSite) appendSiteBatch(session, rtt1Stmts);
+      rtt1Stmts.push(
         session
           .prepare(
-            `SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE ${whereSql} ORDER BY e.pinned DESC, e.published_at DESC, e.id DESC LIMIT ? OFFSET ?`,
+            `SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE ${initWhereSql} ORDER BY e.pinned DESC, e.published_at DESC, e.id DESC LIMIT ? OFFSET ?`,
           )
-          .bind(...whereArgs, limit, offset),
+          .bind(...initWhereArgs, limit, offset),
         session
-          .prepare(`SELECT COUNT(*) AS total FROM entries e WHERE ${whereSql}`)
-          .bind(...whereArgs),
-      ];
+          .prepare(`SELECT COUNT(*) AS total FROM entries e WHERE ${initWhereSql}`)
+          .bind(...initWhereArgs),
+      );
       if (tagSlug) {
-        pageStmts.push(
+        rtt1Stmts.push(
           session
             .prepare(
               `SELECT t.id, t.slug, t.name FROM tags t WHERE t.slug = ? AND EXISTS (SELECT 1 FROM entry_tags et INNER JOIN entries e ON e.id = et.entry_id WHERE et.tag_id = t.id AND e.type = ? AND ${PUBLIC_ENTRY_LISTED_SQL}) LIMIT 1`,
@@ -191,23 +197,61 @@ export async function fetchPublishedEntriesBatchFast(
         );
       }
 
-      const pageResults = await session.batch(pageStmts);
-      const entryRows = (pageResults[0]?.results ?? []) as RawEntryListRow[];
-      const sqlTotal = Number(
-        (pageResults[1]?.results?.[0] as { total?: number } | undefined)?.total ?? entryRows.length,
+      const rtt1Results = await session.batch(rtt1Stmts);
+      const rawSiteResults = preloadedSite ? [] : rtt1Results.slice(0, 2);
+      const pageOffset = preloadedSite ? 0 : 2;
+      const rawSite = preloadedSite ?? parseSiteBatch(rawSiteResults);
+      const reqLocale = sqlPagination.locale ?? rawSite.i18n.defaultLocale;
+
+      let entryRows = (rtt1Results[pageOffset]?.results ?? []) as RawEntryListRow[];
+      let sqlTotal = Number(
+        (rtt1Results[pageOffset + 1]?.results?.[0] as { total?: number } | undefined)?.total ??
+          entryRows.length,
       );
       const matchedTagRow = tagSlug
-        ? ((pageResults[2]?.results?.[0] ?? null) as TagDTO | null)
+        ? ((rtt1Results[pageOffset + 2]?.results?.[0] ?? null) as TagDTO | null)
         : null;
+
+      // Rare case: !preloadedSite with showUntranslatedInList=false and non-default locale
+      const needsStrictLocaleFilter =
+        !preloadedSite &&
+        !rawSite.i18n.showUntranslatedInList &&
+        reqLocale !== rawSite.i18n.defaultLocale;
+      if (needsStrictLocaleFilter) {
+        const { whereSql, whereArgs } = buildWhereAndArgs(reqLocale);
+        const strictRes = await session.batch([
+          session
+            .prepare(
+              `SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE ${whereSql} ORDER BY e.pinned DESC, e.published_at DESC, e.id DESC LIMIT ? OFFSET ?`,
+            )
+            .bind(...whereArgs, limit, offset),
+          session
+            .prepare(`SELECT COUNT(*) AS total FROM entries e WHERE ${whereSql}`)
+            .bind(...whereArgs),
+        ]);
+        entryRows = (strictRes[0]?.results ?? []) as RawEntryListRow[];
+        sqlTotal = Number(
+          (strictRes[1]?.results?.[0] as { total?: number } | undefined)?.total ?? entryRows.length,
+        );
+      }
 
       const entryIds = entryRows.map((r) => r.id);
       const trRows: RawEntryLightTrRow[] = [];
       const tagsByEntry = new Map<number, TagDTO[]>();
       const shouldLoadTags = contributors.length > 0 || Boolean(tagSlug);
 
+      const mediaUrls: Array<string | null | undefined> = preloadedSite
+        ? []
+        : [rawSite.siteAvatar, rawSite.siteFavicon];
+      for (const e of entryRows) {
+        mediaUrls.push(e.cover_image, e.avatar_url);
+      }
+      const variantStmts = buildMediaVariantsQueryStatements(session, mediaUrls);
+
+      // RTT 2: combine entry_translations + entry_tags + media_variants into 1 batch
+      const hydrateStmts: D1PreparedStatement[] = [];
+      const CHUNK = 80;
       if (entryIds.length > 0) {
-        const CHUNK = 80;
-        const hydrateStmts: D1PreparedStatement[] = [];
         const trCols = includeHtml
           ? "t.entry_id, t.locale, t.title, t.summary, t.ai_summary, COALESCE(LENGTH(t.plain_text), 0) AS plain_len, COALESCE(LENGTH(CAST(t.plain_text AS BLOB)), 0) AS plain_bytes, CASE WHEN t.locale = ? OR t.sort_order = 0 THEN t.rendered_html ELSE '' END AS rendered_html"
           : "t.entry_id, t.locale, t.title, t.summary, t.ai_summary, COALESCE(LENGTH(t.plain_text), 0) AS plain_len, COALESCE(LENGTH(CAST(t.plain_text AS BLOB)), 0) AS plain_bytes";
@@ -233,19 +277,40 @@ export async function fetchPublishedEntriesBatchFast(
             );
           }
         }
+      }
 
-        const hydrateResults =
-          hydrateStmts.length === 1
-            ? [await hydrateStmts[0]!.all()]
-            : await session.batch(hydrateStmts);
+      let variantsByUrl: Map<string, readonly MediaVariantDTO[]> = new Map();
+      const rtt2Stmts = [...hydrateStmts, ...variantStmts];
+      if (rtt2Stmts.length > 0) {
+        let rtt2Results: D1Result<unknown>[];
+        try {
+          rtt2Results =
+            rtt2Stmts.length === 1 ? [await rtt2Stmts[0]!.all()] : await session.batch(rtt2Stmts);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (
+            variantStmts.length > 0 &&
+            (msg.includes("no such table: media_variants") || msg.includes("no such column: width"))
+          ) {
+            rtt2Results =
+              hydrateStmts.length === 0
+                ? []
+                : hydrateStmts.length === 1
+                  ? [await hydrateStmts[0]!.all()]
+                  : await session.batch(hydrateStmts);
+          } else {
+            throw err;
+          }
+        }
+
         let hIdx = 0;
         for (let i = 0; i < entryIds.length; i += CHUNK) {
-          const trRes = hydrateResults[hIdx++];
+          const trRes = rtt2Results[hIdx++];
           if (trRes?.results) {
             trRows.push(...(trRes.results as RawEntryLightTrRow[]));
           }
           if (shouldLoadTags) {
-            const tagRes = hydrateResults[hIdx++];
+            const tagRes = rtt2Results[hIdx++];
             for (const row of (tagRes?.results ?? []) as Array<{
               entry_id: number;
               tag_id: number;
@@ -258,15 +323,21 @@ export async function fetchPublishedEntriesBatchFast(
             }
           }
         }
+
+        if (rtt2Results.length > hydrateStmts.length) {
+          const variantRows: Parameters<typeof parseMediaVariantsLookup>[0][number][] = [];
+          for (let vIdx = hydrateStmts.length; vIdx < rtt2Results.length; vIdx++) {
+            const res = rtt2Results[vIdx];
+            if (res?.results) {
+              variantRows.push(
+                ...(res.results as Parameters<typeof parseMediaVariantsLookup>[0][number][]),
+              );
+            }
+          }
+          variantsByUrl = parseMediaVariantsLookup(variantRows);
+        }
       }
 
-      const mediaUrls: Array<string | null | undefined> = preloadedSite
-        ? []
-        : [rawSite.siteAvatar, rawSite.siteFavicon];
-      for (const e of entryRows) {
-        mediaUrls.push(e.cover_image, e.avatar_url);
-      }
-      const variantsByUrl = await fetchMediaVariantsForUrls(session, mediaUrls);
       const site = preloadedSite ?? parseSiteBatch(rawSiteResults, variantsByUrl);
 
       const htmlByEntryLocale = includeHtml ? new Map<string, string>() : undefined;

@@ -129,5 +129,3 @@ export {
   ServerPluginHost,
 } from "./plugin-host.ts";
 export { Router } from "./router.ts";
-export { createPublicMetaApp } from "./routes/meta.ts";
-export { handleQueue, handleScheduled } from "./runtime.ts";

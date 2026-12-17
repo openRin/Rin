@@ -147,7 +147,13 @@ export async function loadRoute(
   if (!warmSite) setWarmSite(baseSite, cacheVer);
   const effectiveSite = await resolveEffectiveSite(baseSite, workerEnv, ssrHost);
 
-  const ctx = await buildRenderContextFromSite(url.pathname, effectiveSite, workerEnv, ssrHost);
+  const ctx = await buildRenderContextFromSite(
+    url.pathname,
+    effectiveSite,
+    workerEnv,
+    ssrHost,
+    true,
+  );
   const raw = await fetchRawRouteData(
     db,
     ctx.resolvedLocale.strippedPath,

@@ -5,23 +5,28 @@ import { highlightCodeEdge } from "./highlight.ts";
 import { sanitizeRenderedHtml } from "./sanitize.ts";
 import { type CompiledMarkdownResult, RENDER_VERSION } from "./types.ts";
 
-const edgeMarked = new Marked({
-  gfm: true,
-  breaks: true,
-});
-
-edgeMarked.use({
-  renderer: {
-    code({ text, lang }) {
-      const language = (lang || "").trim().toLowerCase();
-      if (language === "mermaid") {
-        const escaped = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-        return `<pre data-language="mermaid"><code>${escaped}</code></pre>\n`;
-      }
-      return `${highlightCodeEdge(text, language)}\n`;
-    },
-  },
-});
+let edgeMarkedInstance: Marked | null = null;
+function getEdgeMarked(): Marked {
+  if (!edgeMarkedInstance) {
+    edgeMarkedInstance = new Marked({
+      gfm: true,
+      breaks: true,
+    });
+    edgeMarkedInstance.use({
+      renderer: {
+        code({ text, lang }) {
+          const language = (lang || "").trim().toLowerCase();
+          if (language === "mermaid") {
+            const escaped = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+            return `<pre data-language="mermaid"><code>${escaped}</code></pre>\n`;
+          }
+          return `${highlightCodeEdge(text, language)}\n`;
+        },
+      },
+    });
+  }
+  return edgeMarkedInstance;
+}
 
 function decodeBasicEntities(text: string): string {
   if (text.indexOf("&") === -1) {
@@ -152,7 +157,7 @@ export function renderMarkdownEdgeFallback(
       source = fn(source);
     }
   }
-  const rawHtml = edgeMarked.parse(source, { async: false }) as string;
+  const rawHtml = getEdgeMarked().parse(source, { async: false }) as string;
   let sanitized = sanitizeRenderedHtml(transformCallouts(rawHtml));
   if (hooks?.afterRender && hooks.afterRender.length > 0) {
     let transformed = sanitized;

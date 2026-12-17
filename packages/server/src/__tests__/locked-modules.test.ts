@@ -5,12 +5,8 @@ import { resolve } from "node:path";
 import type { AdminSettingsResponse, SiteBootstrapResponse } from "@openrin/contracts";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import { hashPassword } from "../crypto.ts";
-import {
-  createApiApp,
-  handleScheduled,
-  type RegisteredServerPluginEntry,
-  type RinEnv,
-} from "../index.ts";
+import { createApiApp, type RegisteredServerPluginEntry, type RinEnv } from "../index.ts";
+import { handleScheduled } from "../runtime.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 

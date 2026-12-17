@@ -59,6 +59,16 @@ export function r2KeyToPublicUrl(origin: string, key: string): string {
   return `${base}/${key}`;
 }
 
+function isPostMirrorKey(key: string): boolean {
+  return /^(?:[a-z]{2}(?:-[a-z]{2})?\/)?post\//i.test(key);
+}
+
+function resolveMirrorDb(db: D1Database, d1Bookmark?: string): D1Database {
+  return d1Bookmark && typeof db.withSession === "function"
+    ? (db.withSession(d1Bookmark) as unknown as D1Database)
+    : db;
+}
+
 function readPositiveInt(value: unknown): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
 }
@@ -86,6 +96,9 @@ export function classifyMirrorMutation(
   }
   const entryMatch = pathname.match(/^\/api\/v1\/admin\/entries(?:\/(\d+))?/);
   if (entryMatch) {
+    if (body?.type === "page" || body?.previousType === "page") {
+      return { scope: "full" };
+    }
     return {
       scope: "entry",
       entryId: readPositiveInt(body?.id) ?? (entryMatch[1] ? Number(entryMatch[1]) : undefined),
@@ -123,8 +136,12 @@ async function renderPathToR2(
   env: RinEnv,
   origin: string,
   pathname: string,
+  d1Bookmark?: string,
 ): Promise<string | null> {
-  const req = new Request(`${origin.replace(/\/+$/, "")}${pathname}`, { method: "GET" });
+  const req = new Request(`${origin.replace(/\/+$/, "")}${pathname}`, {
+    method: "GET",
+    headers: d1Bookmark ? { Cookie: `rin_d1_bm=${d1Bookmark}` } : undefined,
+  });
   const isMeta = FEED_OR_META_PATH_RE.test(pathname);
   const res = isMeta ? await handleMetaRequest(req, env) : await handleSsrRequest(req, env);
   if (res.status !== 200) {
@@ -253,7 +270,7 @@ function entryToLocalizedPaths(
 export async function syncMirrorFull(
   env: RinEnv,
   origin: string,
-  options?: { trackProgress?: boolean; startedAt?: string },
+  options?: { trackProgress?: boolean; startedAt?: string; d1Bookmark?: string },
 ): Promise<MirrorSyncResult> {
   const t0 = performance.now();
   const mirror = resolveMirrorBucket(env);
@@ -274,11 +291,12 @@ export async function syncMirrorFull(
   let completed = 0;
   let written = 0;
   try {
+    const db = resolveMirrorDb(env.DB, options?.d1Bookmark);
     const prev = await readMirrorManifest(mirror.bucket);
-    const site = await fetchSiteContextFast(env.DB);
-    const [entriesRes, tagsRes] = await env.DB.batch([
-      env.DB.prepare(`SELECT id, slug, type, listed FROM entries WHERE ${PUBLISHED_SQL}`),
-      env.DB.prepare(
+    const site = await fetchSiteContextFast(db);
+    const [entriesRes, tagsRes] = await db.batch([
+      db.prepare(`SELECT id, slug, type, listed FROM entries WHERE ${PUBLISHED_SQL}`),
+      db.prepare(
         `SELECT DISTINCT t.slug FROM tags t INNER JOIN entry_tags et ON et.tag_id = t.id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL}`,
       ),
     ]);
@@ -316,7 +334,7 @@ export async function syncMirrorFull(
     }
     const writtenKeys = new Set<string>();
     await runBounded([...paths], async (p) => {
-      const key = await renderPathToR2(mirror.bucket, env, origin, p);
+      const key = await renderPathToR2(mirror.bucket, env, origin, p, options?.d1Bookmark);
       completed += 1;
       if (key) {
         writtenKeys.add(key);
@@ -397,6 +415,7 @@ export async function syncMirrorMutation(
   env: RinEnv,
   origin: string,
   hint: MirrorMutationHint,
+  options?: { d1Bookmark?: string },
 ): Promise<MirrorSyncResult> {
   const t0 = performance.now();
   const mirror = resolveMirrorBucket(env);
@@ -411,11 +430,16 @@ export async function syncMirrorMutation(
       skipped: true,
     };
   }
-  if (hint.scope === "full") return syncMirrorFull(env, origin);
+  if (hint.scope === "full") {
+    return syncMirrorFull(env, origin, { d1Bookmark: options?.d1Bookmark });
+  }
   const manifest = await readMirrorManifest(mirror.bucket);
-  if (!manifest) return syncMirrorFull(env, origin);
+  if (!manifest) {
+    return syncMirrorFull(env, origin, { d1Bookmark: options?.d1Bookmark });
+  }
 
-  const site = await fetchSiteContextFast(env.DB);
+  const db = resolveMirrorDb(env.DB, options?.d1Bookmark);
+  const site = await fetchSiteContextFast(db);
   const { enabledLocales, defaultLocale } = site.i18n;
   const lp = (p: string, loc: string) =>
     buildLocalizedPath(p, loc as never, defaultLocale as never);
@@ -431,9 +455,8 @@ export async function syncMirrorMutation(
       else keysToDelete.add(publicPathToR2Key(p));
     }
   } else if (hint.scope === "comment" && hint.entryId) {
-    const row = await env.DB.prepare(
-      `SELECT slug, type FROM entries WHERE id = ? AND ${PUBLISHED_SQL} LIMIT 1`,
-    )
+    const row = await db
+      .prepare(`SELECT slug, type FROM entries WHERE id = ? AND ${PUBLISHED_SQL} LIMIT 1`)
       .bind(hint.entryId)
       .first<{ slug: string; type: "post" | "page" }>();
     if (row) {
@@ -443,26 +466,31 @@ export async function syncMirrorMutation(
   } else if (hint.scope === "entry") {
     const entryIdStr = hint.entryId ? String(hint.entryId) : "";
     const prevEntryKeys = entryIdStr ? (manifest.entryKeys[entryIdStr] ?? []) : [];
-    const [entryRow, countRow, entryTagsRes] = await env.DB.batch([
+    const [entryRow, countRow, entryTagsRes] = await db.batch([
       hint.entryId
-        ? env.DB.prepare(
-            `SELECT id, slug, type FROM entries WHERE id = ? AND ${PUBLISHED_SQL} LIMIT 1`,
-          ).bind(hint.entryId)
-        : env.DB.prepare("SELECT NULL AS id WHERE 0"),
-      env.DB.prepare(
+        ? db
+            .prepare(`SELECT id, slug, type FROM entries WHERE id = ? AND ${PUBLISHED_SQL} LIMIT 1`)
+            .bind(hint.entryId)
+        : db.prepare("SELECT NULL AS id WHERE 0"),
+      db.prepare(
         `SELECT COUNT(*) AS cnt FROM entries WHERE type = 'post' AND listed = 1 AND ${PUBLISHED_SQL}`,
       ),
       hint.entryId
-        ? env.DB.prepare(
-            "SELECT t.slug FROM tags t INNER JOIN entry_tags et ON et.tag_id = t.id WHERE et.entry_id = ?",
-          ).bind(hint.entryId)
-        : env.DB.prepare("SELECT NULL AS slug WHERE 0"),
+        ? db
+            .prepare(
+              "SELECT t.slug FROM tags t INNER JOIN entry_tags et ON et.tag_id = t.id WHERE et.entry_id = ?",
+            )
+            .bind(hint.entryId)
+        : db.prepare("SELECT NULL AS slug WHERE 0"),
     ]);
     const entry = (entryRow?.results?.[0] ?? null) as {
       id: number;
       slug: string;
       type: "post" | "page";
     } | null;
+    if (entry?.type === "page" || prevEntryKeys.some((k) => !isPostMirrorKey(k))) {
+      return syncMirrorFull(env, origin, { d1Bookmark: options?.d1Bookmark });
+    }
     const newEntryPaths = entry ? entryToLocalizedPaths(entry, enabledLocales, defaultLocale) : [];
     const newEntryKeys = newEntryPaths.map(publicPathToR2Key);
     for (const oldKey of prevEntryKeys) {
@@ -491,7 +519,7 @@ export async function syncMirrorMutation(
 
   const writtenKeys: string[] = [];
   await runBounded([...pathsToWrite], async (p) => {
-    const key = await renderPathToR2(mirror.bucket, env, origin, p);
+    const key = await renderPathToR2(mirror.bucket, env, origin, p, options?.d1Bookmark);
     if (key) {
       writtenKeys.push(key);
       keySet.add(key);

@@ -143,6 +143,7 @@ describe("SSR Plugin System v2", () => {
     expect(html).toContain("Hello Community!");
     expect(html).toContain('data-plugin-header="guestbook"');
     expect(html).toContain('data-rin-island="guestbook:Form"');
+    expect(html).toContain("islands-boot.ts");
     expect(html).toContain("theme-classic");
 
     // Disabling guestbook removes its page, navItem, and header slot cleanly

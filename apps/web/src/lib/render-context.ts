@@ -56,6 +56,7 @@ export async function buildRenderContextFromSite(
   site: PublicSiteConfig,
   workerEnv: Pick<WorkerRenderEnv, "RIN_DISABLE_EMBEDDED_ADMIN" | "RIN_FORCE_PLUGINS">,
   ssrHost: SsrPluginHost = getSsrPluginHost(),
+  alreadyResolved = false,
 ) {
   const resolvedLocale = resolveLocaleFromPath(
     pathname,
@@ -65,7 +66,7 @@ export async function buildRenderContextFromSite(
   const [theme, t, effectiveSite] = await Promise.all([
     loadActiveTheme(site.activeThemeId),
     loadTranslator(resolvedLocale.locale),
-    resolveEffectiveSite(site, workerEnv, ssrHost),
+    alreadyResolved ? Promise.resolve(site) : resolveEffectiveSite(site, workerEnv, ssrHost),
   ]);
   const themeSettings = resolveThemeSettings(theme.settingsSchema, effectiveSite.themeSettings);
   const embeddedAdminEnabled = workerEnv.RIN_DISABLE_EMBEDDED_ADMIN !== "true";
@@ -115,7 +116,7 @@ export async function buildRenderContextFromSite(
 export function applyPublicPageHeaders(
   headers: Headers,
   initialized: boolean,
-  _cacheEpoch: number,
+  cacheEpoch: number,
   bypassBrowserCache = false,
 ) {
   if (!initialized) {
@@ -129,4 +130,6 @@ export function applyPublicPageHeaders(
       ? "private, no-cache, must-revalidate"
       : "public, max-age=60, stale-while-revalidate=600",
   );
+  headers.set("ETag", `W/"rin-e${cacheEpoch}"`);
+  headers.set("X-Rin-Cache-Epoch", String(cacheEpoch));
 }

@@ -1,8 +1,6 @@
-import {
-  type RinEnv,
-  resolveMirrorBucket,
-  handleScheduled as serverHandleScheduled,
-} from "@openrin/server";
+import type { RinEnv } from "@openrin/server";
+import { resolveMirrorBucket } from "@openrin/server/bindings";
+import { handleScheduled as serverHandleScheduled } from "@openrin/server/runtime";
 import {
   BUNDLED_SERVER_PLUGINS,
   COMMUNITY_SERVER_PLUGINS,
@@ -12,7 +10,7 @@ import { invalidateEdgeEpoch } from "../lib/edge-cache.ts";
 import { invalidateIsolateCaches } from "../lib/isolate-cache.ts";
 import { syncMirrorFull } from "../lib/r2-mirror.ts";
 
-export { handleQueue } from "@openrin/server";
+export { handleQueue } from "@openrin/server/runtime";
 
 export async function handleScheduled(
   controller: ScheduledController,
