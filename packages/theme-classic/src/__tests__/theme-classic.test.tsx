@@ -211,8 +211,16 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(entryHtml).toContain('data-slot="after"');
   });
 
+  function readClassicLessBundle(): string {
+    const stylesDir = resolve(import.meta.dir, "../styles");
+    const entry = readFileSync(resolve(stylesDir, "classic.less"), "utf8");
+    return entry.replace(/@import\s+"\.\/([^"]+)";/g, (_, file: string) =>
+      readFileSync(resolve(stylesDir, file), "utf8"),
+    );
+  }
+
   test("classic.less uses 3-track centered header grid and anvil animation", () => {
-    const less = readFileSync(resolve(import.meta.dir, "../styles/classic.less"), "utf8");
+    const less = readClassicLessBundle();
     expect(less).toContain("grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr)");
     expect(less).toContain("@keyframes rinClassicAnvil");
     expect(less).toContain('font-family: "Cantarell"');
@@ -508,7 +516,7 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(page2Html).toContain("classic-pagination-info");
     expect(page2Html).not.toContain("classic-pagination-next");
 
-    const classicLess = readFileSync(resolve(import.meta.dir, "../styles/classic.less"), "utf8");
+    const classicLess = readClassicLessBundle();
     expect(classicLess).toMatch(
       /\.classic-pagination\s*\{[^}]*grid-template-columns:\s*1fr auto 1fr;/,
     );

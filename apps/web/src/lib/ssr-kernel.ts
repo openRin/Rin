@@ -1,49 +1,28 @@
 import type { RinD1Database, RinD1Result } from "@openrin/contracts/lite";
 import type { FastBatchContributor } from "@openrin/core/fast-reader";
-import {
-  createKernel,
-  type Kernel,
-  PluginReconciler,
-  type ReconcilePluginEntry,
-} from "@openrin/plugin-kernel";
+import { createKernel, type Kernel, PluginReconciler } from "@openrin/plugin-kernel";
 import type {
   SsrEnhancerPredicateContext,
   SsrLiveFragmentDefinition,
   SsrNavItemInput,
-  SsrNavItemProvider,
   SsrPageBatchContributor,
   SsrPageBatchKind,
   SsrPageDefinition,
-  SsrPageLoadResult,
-  SsrPluginDefinition,
   SsrRegistryService,
   SsrSlotContext,
   SsrSlotName,
-  SsrSlotProvider,
 } from "@openrin/plugin-kernel/ssr";
 import type { SsrNode, ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { BUNDLED_SSR_PLUGINS } from "../generated/ssr-plugins.ts";
+import {
+  type MatchedSsrPage,
+  type OrderedNavItem,
+  type OrderedSlotItem,
+  pushSlotContribution,
+  type RegisteredSsrPluginEntry,
+} from "./ssr-kernel-types.ts";
 
-export interface RegisteredSsrPluginEntry extends ReconcilePluginEntry {
-  readonly load: () => SsrPluginDefinition | Promise<SsrPluginDefinition>;
-}
-
-interface OrderedSlotItem {
-  id: number;
-  order: number;
-  provider: SsrSlotProvider;
-}
-
-interface OrderedNavItem {
-  id: number;
-  order: number;
-  provider: SsrNavItemProvider;
-}
-
-export interface MatchedSsrPage {
-  readonly def: SsrPageDefinition<unknown>;
-  readonly loaded: SsrPageLoadResult<unknown>;
-}
+export type { MatchedSsrPage, RegisteredSsrPluginEntry } from "./ssr-kernel-types.ts";
 
 export class SsrPluginHost {
   readonly kernel: Kernel;
@@ -264,17 +243,9 @@ export class SsrPluginHost {
     const nodes: SsrNode[] = [];
     let needsEnhancer = false;
     for (let i = 0; i < list.length; i++) {
-      const res = list[i]!.provider(ctx);
-      if (res === null || res === undefined) continue;
-      if (typeof res === "object" && "node" in res && !("type" in res)) {
-        const contrib = res as { node?: unknown; needsEnhancer?: boolean };
-        if (contrib.node !== null && contrib.node !== undefined) {
-          nodes.push(contrib.node as SsrNode);
-        }
-        if (contrib.needsEnhancer) needsEnhancer = true;
-      } else {
-        nodes.push(res as SsrNode);
-      }
+      pushSlotContribution(list[i]!.provider(ctx), nodes, () => {
+        needsEnhancer = true;
+      });
     }
     return { nodes, needsEnhancer };
   }
