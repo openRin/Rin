@@ -7,7 +7,7 @@ Rin 的插件在构建期按环境拆分并静态打包进产物里，运行时�
 
 ## 内置插件与社区插件
 
-Rin 将全部 20 个默认内置插件（`admin-console`、`auth`、`turnstile`、`oauth-github`、`entries`、`media`、`renderer-jsx`、`themes`、`tags`、`comments`、`search`、`moments`、`friends`、`analytics`、`analytics-insights`、`ai-summary`、`importer`、`notifications`、`modules`、`mcp`；其中 `admin-console`、`auth`、`entries`、`renderer-jsx`、`modules` 为核心锁定插件）以及可选官方插件（如通过 `RIN_PLUGINS="builtin:db-migrator"` 显式启用的 `db-migrator`）放在顶级 `plugins/*` 工作区中，与社区插件共用同一套生命周期和数据隔离机制。社区插件能用到的服务注入、KV 存储、D1 迁移和清理能力，与内置插件完全一致。
+Rin 将全部 21 个默认内置插件（`admin-console`、`auth`、`turnstile`、`oauth-github`、`entries`、`media`、`renderer-jsx`、`themes`、`tags`、`comments`、`search`、`moments`、`friends`、`analytics`、`analytics-insights`、`ai-summary`、`importer`、`notifications`、`modules`、`mcp`、`r2-mirror`；其中 `admin-console`、`auth`、`entries`、`renderer-jsx`、`modules` 为核心锁定插件）以及可选官方插件（如通过 `RIN_PLUGINS="builtin:db-migrator"` 显式启用的 `db-migrator`）放在顶级 `plugins/*` 工作区中，与社区插件共用同一套生命周期和数据隔离机制。社区插件能用到的服务注入、KV 存储、D1 迁移和清理能力，与内置插件完全一致。
 
 ## 构建期同步与多目标拆分
 

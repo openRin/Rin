@@ -30,7 +30,7 @@ RIN_PLUGINS="local:./my-plugin" bun run build
 
 ### Pruning & Opt-in Built-in Plugins
 
-Rin includes 20 default built-in plugins in `plugins/*`, plus optional built-in plugins (such as `db-migrator`) that are **not** bundled by default.
+Rin includes 21 default built-in plugins in `plugins/*`, plus optional built-in plugins (such as `db-migrator`) that are **not** bundled by default.
 
 To include an opt-in built-in plugin, add `builtin:<id>` to `RIN_PLUGINS`:
 

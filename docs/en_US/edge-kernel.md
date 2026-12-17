@@ -19,7 +19,7 @@ Rin's built-in plugins (auth, entries, media, the JSX renderer, and all feature 
 
 At build time, `RIN_PROFILE` switches the same kernel between distinct products:
 
-- `RIN_PROFILE=blog` (default): bundles the 20 blog built-in plugins.
+- `RIN_PROFILE=blog` (default): bundles the 21 blog built-in plugins.
 - Edge Status (`monitors`, `incidents`, `status-page`, `theme-status`) now lives in the standalone [`openRin/stats`](https://github.com/openRin/stats) repository.
 
 ## Live Fragment Example

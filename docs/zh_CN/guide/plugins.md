@@ -30,7 +30,7 @@ RIN_PLUGINS="local:./my-plugin" bun run build
 
 ### 裁剪与按需启用内置插件
 
-`plugins/*` 中包含 20 个默认打包的内置插件，以及默认**不安装**的可选内置插件（例如 `db-migrator`）。
+`plugins/*` 中包含 21 个默认打包的内置插件，以及默认**不安装**的可选内置插件（例如 `db-migrator`）。
 
 若要启用可选内置插件，请在 `RIN_PLUGINS` 中显式添加 `builtin:<id>`：
 
@@ -47,7 +47,7 @@ RIN_BUILTIN_PLUGINS="admin-console,auth,entries,media,renderer-jsx,themes,module
 如果希望按产品形态一键切换内置插件组合，可以使用构建期 `RIN_PROFILE` 变量：
 
 ```bash
-# 默认博客形态（20 个博客内置插件）
+# 默认博客形态（21 个博客内置插件）
 bun run build
 
 # Edge Status & Alert Desk 形态（零博客插件）

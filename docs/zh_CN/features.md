@@ -45,7 +45,7 @@ flowchart LR
 ## 3. 彻底可插拔的空壳架构
 
 - **纯空壳运行时**：`apps/web`、`apps/admin` 与 `@openrin/server` 均为不包含博客业务逻辑的纯空壳容器，仪表盘、登录、初始化、站点设置与模块管理等全部界面与功能均通过插件注入。
-- **20 个默认内置插件 + 可选官方插件**：`admin-console`、`auth`、`turnstile`、`oauth-github`、`entries`、`media`、`renderer-jsx`、`themes`、`tags`、`comments`、`search`、`moments`、`friends`、`analytics`、`analytics-insights`、`ai-summary`、`importer`、`notifications`、`modules`、`mcp` 位于 `plugins/*` 工作区；另提供按需启用的官方插件 `db-migrator`（通过 `RIN_PLUGINS="builtin:db-migrator"` 显式启用），以及 `openrin/theme-shiue`、`openrin/plugin-demo-mode`、`openrin/plugin-mailbox` 等扩展。
+- **21 个默认内置插件 + 可选官方插件**：`admin-console`、`auth`、`turnstile`、`oauth-github`、`entries`、`media`、`renderer-jsx`、`themes`、`tags`、`comments`、`search`、`moments`、`friends`、`analytics`、`analytics-insights`、`ai-summary`、`importer`、`notifications`、`modules`、`mcp`、`r2-mirror` 位于 `plugins/*` 工作区；另提供按需启用的官方插件 `db-migrator`（通过 `RIN_PLUGINS="builtin:db-migrator"` 显式启用），以及 `openrin/theme-shiue`、`openrin/plugin-demo-mode`、`openrin/plugin-mailbox` 等扩展。
 - **统一契约与隔离语义**：内置插件与社区插件/主题共享完全一致的 `rin-plugin.json`（`manifestVersion: 2`）清单规范、表归属登记与 KV 隔离机制，支持运行时随时 **禁用（Disable）** 或 **彻底清理（Purge）** 全部表、KV 与迁移记录。详见 [插件架构概览](./plugins/overview.md)。
 - **构建期裁剪与 GitHub App 一键安装**：通过 `RIN_BUILTIN_PLUGINS`、`RIN_PLUGINS` 与 `RIN_FORCE_PLUGINS` 在构建期静态裁剪或合入社区扩展；后台支持通过 GitHub App 配置（`plugins.github_app`）触发一键安装与部署。
 
@@ -55,7 +55,7 @@ flowchart TB
     L2["Layer 2: 边缘内核 (@openrin/edge-core: drivers, static, live, resources, worker)"]
     L3["Layer 3: 共享核心与 SDK (@openrin/core, theme-sdk, admin-sdk)"]
     L4["Layer 4: 主题与空壳服务端 (@openrin/theme-classic, @openrin/server)"]
-    L5["Layer 5: 插件工作区 (plugins/*: 20 个默认内置插件 + 可选官方插件 + 社区插件)"]
+    L5["Layer 5: 插件工作区 (plugins/*: 21 个默认内置插件 + 可选官方插件 + 社区插件)"]
     L6["Layer 6: 空壳应用入口 (apps/web Worker, apps/admin Vue 3 SPA)"]
     L1 --> L2 --> L3 --> L4 --> L5 --> L6
 ```
