@@ -1,0 +1,93 @@
+.notifications-provider-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+}
+
+.notifications-provider-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4375rem 0.75rem;
+  border-radius: var(--rin-radius-md);
+  border: 1px solid color-mix(in srgb, var(--rin-border) 85%, transparent);
+  background: color-mix(in srgb, var(--rin-surface-muted) 25%, var(--rin-surface));
+  font-size: 0.8125rem;
+}
+
+.notifications-channel-card {
+  padding: 1rem 1.125rem;
+  border-radius: var(--rin-radius-lg);
+  border: 1px solid var(--rin-border);
+  background: var(--rin-surface);
+}
+
+.notifications-channel-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.notifications-recipients-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.notifications-recipient-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: 999px;
+  border: 1px solid var(--rin-border);
+  background: color-mix(in srgb, var(--rin-surface-muted) 35%, var(--rin-surface));
+  font-size: 0.75rem;
+  color: var(--rin-text);
+}
+
+.notifications-recipient-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: var(--rin-text-muted);
+  cursor: pointer;
+  padding: 0;
+
+  &:hover {
+    color: var(--rin-danger);
+  }
+}
+
+.notifications-template-box {
+  padding: 0.875rem 1rem;
+  border-radius: var(--rin-radius-md);
+  border: 1px solid color-mix(in srgb, var(--rin-border) 85%, transparent);
+  background: color-mix(in srgb, var(--rin-surface-muted) 20%, var(--rin-surface));
+}
+
+.notifications-var-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.notifications-var-chip {
+  border: 1px solid var(--rin-border);
+  border-radius: var(--rin-radius-sm);
+  background: var(--rin-surface);
+  color: var(--rin-text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.75rem;
+  padding: 0.1875rem 0.4375rem;
+  cursor: pointer;
+  transition: border-color var(--rin-motion-fast), color var(--rin-motion-fast);
+
+  &:hover {
+    border-color: var(--rin-accent);
+    color: var(--rin-text);
+  }
+}

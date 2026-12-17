@@ -2,6 +2,7 @@ import type { MirrorStatusDTO, MirrorSyncJobDTO } from "@openrin/contracts";
 import { toast } from "@openrin/ui";
 import { computed, ref } from "vue";
 import { coreApi } from "./core-api.ts";
+import { registerMirrorRebuildHandler } from "./http.ts";
 import { useAdminI18n } from "./i18n.ts";
 import { toastApiError } from "./ui-utils.ts";
 
@@ -90,6 +91,28 @@ export function setInitialMirrorStatus(next: MirrorStatusDTO | null): void {
   handleJobTransition(next);
 }
 
+export function markMirrorNeedsRebuild(): void {
+  if (!mirrorStatus.value) {
+    void loadMirrorStatus(true);
+    return;
+  }
+  if (!mirrorStatus.value.bound || !mirrorStatus.value.initialized) {
+    return;
+  }
+  const wasDirty = Boolean(mirrorStatus.value.needsRebuild);
+  mirrorStatus.value = {
+    ...mirrorStatus.value,
+    needsRebuild: true,
+    dirtyUpdatedAt: new Date().toISOString(),
+  };
+  if (!wasDirty && !syncingMirror.value) {
+    const { t } = useAdminI18n();
+    toast.info(t("adminSettings.mirrorRebuildRequiredToast"));
+  }
+}
+
+registerMirrorRebuildHandler(markMirrorNeedsRebuild);
+
 export async function triggerMirrorSync(): Promise<void> {
   if (syncingMirror.value) return;
   const { t } = useAdminI18n();
@@ -152,6 +175,7 @@ export function useMirrorSync() {
     mirrorProgressPercent,
     loadMirrorStatus,
     setInitialMirrorStatus,
+    markMirrorNeedsRebuild,
     triggerMirrorSync,
   };
 }

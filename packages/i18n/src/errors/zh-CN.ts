@@ -102,6 +102,10 @@ export const ZH_CN_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "media.invalidBatchPayload": "批量媒体操作参数无效",
   "media.compressInProgress": "缩略图生成任务正在进行中，请等待完成后再操作",
   "media.rewriteInProgress": "媒体链接同步任务正在进行中，请等待完成后再操作",
+  "notifications.invalidPayload": "通知渠道参数格式无效",
+  "notifications.unknownProvider": "未知的通知服务提供商",
+  "notifications.invalidId": "通知渠道 ID 无效",
+  "notifications.notFound": "未找到对应的通知渠道",
 
   "settings.invalidCorsOrigin": "无效的 CORS 来源：{{origin}}",
   "settings.invalidPayload": "站点设置参数无效",

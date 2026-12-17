@@ -10,6 +10,9 @@ import { handleApiRequest } from "../../handlers/api.ts";
 import { handleQueue as handleBackgroundQueue } from "../../handlers/background.ts";
 import {
   classifyMirrorMutation,
+  clearMirrorDirty,
+  MIRROR_DIRTY_KEY,
+  markMirrorDirty,
   publicPathToR2Key,
   r2KeyToPublicUrl,
   r2KeyToPurgeUrls,
@@ -390,6 +393,8 @@ describe("R2 Write-Through Mirror", () => {
       epoch: null,
       siteOrigin: null,
       job: null,
+      needsRebuild: false,
+      dirtyUpdatedAt: null,
     });
 
     // 2. Bound SITE_BUCKET before initial sync
@@ -418,6 +423,8 @@ describe("R2 Write-Through Mirror", () => {
       epoch: null,
       siteOrigin: "https://blog.example.com",
       job: null,
+      needsRebuild: false,
+      dirtyUpdatedAt: null,
     });
 
     // 3. After POST /api/v1/admin/mirror/sync
@@ -696,6 +703,7 @@ describe("R2 Write-Through Mirror", () => {
     );
     expect(titleEditRes.status).toBe(200);
     expect(titleEditRes.headers.get("X-Rin-Mirror-Deferred")).toBeNull();
+    expect(titleEditRes.headers.get("X-Rin-Mirror-Rebuild-Required")).toBeNull();
     expect(queue.messages.length).toBe(1);
     expect((queue.messages[0]!.body as { type: string }).type).toBe("mirror:sync");
 
@@ -743,5 +751,72 @@ describe("R2 Write-Through Mirror", () => {
     await drainMirrorQueue(queue, env);
     const updatedPost = await (await siteBucket.get("post/second-post/index.html"))!.text();
     expect(updatedPost).toContain("Clean Body Without Image");
+
+    // 3. Full-scope mutation (e.g. site settings) marks mirror dirty without auto-enqueuing mirror:sync
+    const settingsPatchRes = await handleApiRequest(
+      new Request("https://blog.example.com/api/v1/admin/settings", {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ siteName: "Updated Blog Name" }),
+      }),
+      env,
+    );
+    expect(settingsPatchRes.status).toBe(200);
+    expect(settingsPatchRes.headers.get("X-Rin-Mirror-Rebuild-Required")).toBe("1");
+    expect(queue.messages.length).toBe(0);
+    expect(siteBucket.store.has(MIRROR_DIRTY_KEY)).toBe(true);
+
+    const statusDirtyRes = await handleApiRequest(
+      new Request("https://blog.example.com/api/v1/admin/mirror/status", {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      env,
+    );
+    expect(statusDirtyRes.status).toBe(200);
+    const statusDirty = (await statusDirtyRes.json()) as {
+      needsRebuild?: boolean;
+      dirtyUpdatedAt?: string | null;
+    };
+    expect(statusDirty.needsRebuild).toBe(true);
+    expect(typeof statusDirty.dirtyUpdatedAt).toBe("string");
+
+    // 4. Explicit manual full mirror sync clears dirty marker
+    const manualSyncRes = await handleApiRequest(
+      new Request("https://blog.example.com/api/v1/admin/mirror/sync", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      env,
+    );
+    expect(manualSyncRes.status).toBe(202);
+    await drainMirrorQueue(queue, env);
+    expect(siteBucket.store.has(MIRROR_DIRTY_KEY)).toBe(false);
+
+    const statusCleanRes = await handleApiRequest(
+      new Request("https://blog.example.com/api/v1/admin/mirror/status", {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      env,
+    );
+    const statusClean = (await statusCleanRes.json()) as {
+      needsRebuild?: boolean;
+      dirtyUpdatedAt?: string | null;
+    };
+    expect(statusClean.needsRebuild).toBe(false);
+    expect(statusClean.dirtyUpdatedAt).toBeNull();
+
+    // 5. clearMirrorDirty preserves newer dirty markers created while a rebuild was in flight
+    await markMirrorDirty(siteBucket as unknown as R2Bucket, "PATCH /api/v1/admin/theme");
+    await clearMirrorDirty(
+      siteBucket as unknown as R2Bucket,
+      new Date(Date.now() - 60_000).toISOString(),
+    );
+    expect(siteBucket.store.has(MIRROR_DIRTY_KEY)).toBe(true);
+    await clearMirrorDirty(siteBucket as unknown as R2Bucket);
+    expect(siteBucket.store.has(MIRROR_DIRTY_KEY)).toBe(false);
+
+    expect(classifyMirrorMutation("/api/v1/admin/notifications", "POST", null)).toEqual({
+      scope: "none",
+    });
   });
 });

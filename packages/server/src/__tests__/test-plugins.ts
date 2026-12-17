@@ -10,6 +10,7 @@ import importerServerPlugin from "../../../../plugins/importer/src/server.ts";
 import mcpServerPlugin from "../../../../plugins/mcp/src/server.ts";
 import mediaServerPlugin from "../../../../plugins/media/src/server.ts";
 import momentsServerPlugin from "../../../../plugins/moments/src/server.ts";
+import notificationsServerPlugin from "../../../../plugins/notifications/src/server.ts";
 import searchServerPlugin from "../../../../plugins/search/src/server.ts";
 import tagsServerPlugin from "../../../../plugins/tags/src/server.ts";
 import type { RinEnv } from "../env.ts";
@@ -46,6 +47,7 @@ export const TEST_BUILTIN_PLUGINS: readonly RegisteredServerPluginEntry[] = [
   analyticsInsightsServerPlugin,
   aiSummaryServerPlugin,
   importerServerPlugin,
+  notificationsServerPlugin,
   mcpServerPlugin,
 ].map(toEntry);
 

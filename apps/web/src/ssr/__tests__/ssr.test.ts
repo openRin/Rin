@@ -156,6 +156,7 @@ test("entry page omits empty classic-panel when comments are disabled while keep
       "analytics-insights": false,
       "ai-summary": false,
       importer: false,
+      notifications: true,
       mcp: false,
     };
     const ssrHost = createTestSsrHost();
@@ -263,6 +264,7 @@ test("moments page with images emits prose-enhance marker for lightbox", async (
     "analytics-insights": false,
     "ai-summary": false,
     importer: false,
+    notifications: true,
     mcp: false,
   };
   const ssrHost = createTestSsrHost();
@@ -368,6 +370,7 @@ test("entry page with analytics disabled and analytics-insights enabled still em
     "analytics-insights": true,
     "ai-summary": false,
     importer: false,
+    notifications: true,
     mcp: false,
   };
   const ssrHost = createTestSsrHost();
@@ -468,6 +471,7 @@ test("plugin pages using renderIsland emit islands-boot script in rendered HTML"
     "analytics-insights": false,
     "ai-summary": false,
     importer: false,
+    notifications: true,
     mcp: false,
   };
   const ssrHost = createTestSsrHost();
@@ -581,6 +585,7 @@ test("entry page emits lazy enhancer markers for math and mermaid without extern
     "analytics-insights": false,
     "ai-summary": false,
     importer: false,
+    notifications: true,
     mcp: false,
   };
   const ssrHost = createTestSsrHost();

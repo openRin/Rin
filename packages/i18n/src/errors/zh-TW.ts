@@ -102,6 +102,10 @@ export const ZH_TW_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "media.invalidBatchPayload": "批次媒體操作參數無效",
   "media.compressInProgress": "縮圖產生任務正在進行中，請等待完成後再操作",
   "media.rewriteInProgress": "媒體連結同步任務正在進行中，請等待完成後再操作",
+  "notifications.invalidPayload": "通知管道參數格式無效",
+  "notifications.unknownProvider": "未知的通知服務提供商",
+  "notifications.invalidId": "通知管道 ID 無效",
+  "notifications.notFound": "找不到對應的通知管道",
 
   "settings.invalidCorsOrigin": "無效的 CORS 來源：{{origin}}",
   "settings.invalidPayload": "站點設定參數無效",

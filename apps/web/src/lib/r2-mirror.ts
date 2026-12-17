@@ -15,6 +15,7 @@ import { injectFaviconIntoAdminHtml } from "./admin-html.ts";
 
 const MANIFEST_KEY = "_rin_mirror_manifest.json";
 const PROGRESS_KEY = "_rin_mirror_progress.json";
+export const MIRROR_DIRTY_KEY = "_rin_mirror_dirty.json";
 const JOB_PLAN_PREFIX = "_rin_mirror_job_";
 const MIRROR_BATCH_SIZE = 6;
 const EXACT_FILE_RE =
@@ -45,6 +46,49 @@ interface MirrorManifest {
   epoch: number;
   keys: string[];
   entryKeys: Record<string, string[]>;
+}
+
+export interface MirrorDirtyMarker {
+  dirty: true;
+  updatedAt: string;
+  reason?: string;
+}
+
+export async function markMirrorDirty(bucket: R2Bucket, reason?: string): Promise<void> {
+  const payload: MirrorDirtyMarker = {
+    dirty: true,
+    updatedAt: new Date().toISOString(),
+    ...(reason ? { reason } : {}),
+  };
+  await bucket.put(MIRROR_DIRTY_KEY, JSON.stringify(payload), {
+    httpMetadata: { contentType: "application/json", cacheControl: "no-store" },
+  });
+}
+
+export async function clearMirrorDirty(bucket: R2Bucket, startedAt?: string): Promise<void> {
+  try {
+    if (startedAt) {
+      const startedMs = Date.parse(startedAt);
+      if (Number.isFinite(startedMs)) {
+        const existing = await bucket.get(MIRROR_DIRTY_KEY).catch(() => null);
+        if (existing) {
+          try {
+            const parsed = JSON.parse(await existing.text()) as { updatedAt?: unknown };
+            const dirtyMs =
+              typeof parsed.updatedAt === "string" ? Date.parse(parsed.updatedAt) : Number.NaN;
+            if (Number.isFinite(dirtyMs) && dirtyMs > startedMs) {
+              return;
+            }
+          } catch {
+            // Malformed marker can be cleared safely
+          }
+        }
+      }
+    }
+    await bucket.delete(MIRROR_DIRTY_KEY);
+  } catch {
+    // Ignore cleanup errors
+  }
 }
 
 interface PublishedEntryRow {
@@ -138,7 +182,9 @@ export function classifyMirrorMutation(
     pathname.startsWith("/api/v1/admin/analytics") ||
     pathname.startsWith("/api/v1/plugins/analytics-insights") ||
     pathname === "/api/v1/admin/mirror/sync" ||
-    pathname.startsWith("/api/v1/admin/migrations")
+    pathname.startsWith("/api/v1/admin/migrations") ||
+    pathname.startsWith("/api/v1/admin/notifications") ||
+    pathname.startsWith("/api/v1/plugins/db-migrator")
   ) {
     return { scope: "none" };
   }
@@ -595,6 +641,9 @@ export async function dispatchMirrorSyncChunked(
       keys: finalKeys,
       entryKeys: plan.entryKeys,
     });
+    if (plan.scope === "full") {
+      await clearMirrorDirty(mirror.bucket, startedAt);
+    }
     const purgeUrls = collectPurgeUrls(origin, [...writtenKeys, ...plan.keysToDelete]);
     const purged = await purgeCloudflareZoneUrls(env, purgeUrls);
     if (trackProgress) {
@@ -774,6 +823,9 @@ export async function processMirrorFinalize(
     keys: finalKeys,
     entryKeys: plan.entryKeys,
   });
+  if (plan.scope === "full") {
+    await clearMirrorDirty(mirror.bucket, plan.startedAt);
+  }
 
   const purgeUrls = collectPurgeUrls(data.origin, [...plan.writtenKeys, ...plan.keysToDelete]);
   const purged = await purgeCloudflareZoneUrls(env, purgeUrls);
@@ -896,6 +948,7 @@ export async function syncMirrorFull(
       keys: [...writtenKeys],
       entryKeys,
     });
+    await clearMirrorDirty(mirror.bucket, startedAt);
     const adminPurgeUrls = await syncMirrorAdminFavicon(
       mirror.bucket,
       env,

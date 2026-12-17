@@ -12,6 +12,11 @@ import { API_AOT_DISPATCH } from "../generated/api-dispatch.ts";
 import { BUNDLED_SERVER_PLUGINS, FORCED_MODULE_IDS } from "../generated/server-plugins.ts";
 import { invalidateEdgeEpoch } from "../lib/edge-cache.ts";
 import { invalidateIsolateCaches } from "../lib/isolate-cache.ts";
+import {
+  classifyMirrorMutation,
+  markMirrorDirty,
+  parseCacheScopeHeader,
+} from "../lib/r2-mirror.ts";
 
 let apiRouter: Router<ServerEnv> | null = null;
 
@@ -126,23 +131,42 @@ export async function handleApiRequest(
     if (origin !== requestOrigin) {
       await invalidateEdgeEpoch(origin, nextEpoch);
     }
-    if (resolveMirrorBucket(env) && res.headers.get("X-Rin-Mirror-Deferred") !== "1") {
-      const d1Bookmark = res.headers.get("X-D1-Bookmark")?.trim() || undefined;
-      const queue = resolveTaskQueue(env);
-      if (queue) {
-        await queue.binding
-          .send({
-            type: "mirror:sync",
-            data: {
-              origin,
-              pathname,
-              method,
-              cacheScopeHeader,
-              parsedBody,
-              d1Bookmark,
-            },
-          })
-          .catch(() => {});
+    const mirror = resolveMirrorBucket(env);
+    if (mirror && res.headers.get("X-Rin-Mirror-Deferred") !== "1") {
+      const hint =
+        parseCacheScopeHeader(cacheScopeHeader) ??
+        classifyMirrorMutation(pathname, method, parsedBody);
+      if (
+        hint.scope === "full" &&
+        pathname !== "/api/v1/admin/mirror/sync" &&
+        pathname !== "/api/v1/plugins/demo-mode/seed"
+      ) {
+        await markMirrorDirty(mirror.bucket, `${method} ${pathname}`).catch(() => {});
+        const headers = new Headers(res.headers);
+        headers.set("X-Rin-Mirror-Rebuild-Required", "1");
+        res = new Response(res.body, {
+          status: res.status,
+          statusText: res.statusText,
+          headers,
+        });
+      } else if (hint.scope !== "none") {
+        const d1Bookmark = res.headers.get("X-D1-Bookmark")?.trim() || undefined;
+        const queue = resolveTaskQueue(env);
+        if (queue) {
+          await queue.binding
+            .send({
+              type: "mirror:sync",
+              data: {
+                origin,
+                pathname,
+                method,
+                cacheScopeHeader,
+                parsedBody,
+                d1Bookmark,
+              },
+            })
+            .catch(() => {});
+        }
       }
     }
   }

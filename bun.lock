@@ -516,6 +516,34 @@
         "vue": "^3.5.47",
       },
     },
+    "plugins/notifications": {
+      "name": "@openrin/plugin-notifications",
+      "version": "1.0.0",
+      "dependencies": {
+        "@openrin/admin-sdk": "workspace:*",
+        "@openrin/contracts": "workspace:*",
+        "@openrin/core": "workspace:*",
+        "@openrin/db": "workspace:*",
+        "@openrin/edge-core": "workspace:*",
+        "@openrin/i18n": "workspace:*",
+        "@openrin/markdown": "workspace:*",
+        "@openrin/plugin-kernel": "workspace:*",
+        "@openrin/server": "workspace:*",
+        "@openrin/theme-sdk": "workspace:*",
+        "@openrin/ui": "workspace:*",
+        "lucide": "^1.0.0",
+        "lucide-vue-next": "^1.0.0",
+      },
+      "devDependencies": {
+        "@cloudflare/workers-types": "latest",
+        "@types/bun": "latest",
+        "@vitejs/plugin-vue": "^6.1.1",
+        "@vue/content-mapper": "4.0.0-alpha.12",
+        "typescript": "7.1.1-rc",
+        "vue": "^3.5.47",
+        "vue-router": "^5.7.1",
+      },
+    },
     "plugins/renderer-jsx": {
       "name": "@openrin/plugin-renderer-jsx",
       "version": "1.0.0",
@@ -814,6 +842,8 @@
     "@openrin/plugin-media": ["@openrin/plugin-media@workspace:plugins/media"],
 
     "@openrin/plugin-moments": ["@openrin/plugin-moments@workspace:plugins/moments"],
+
+    "@openrin/plugin-notifications": ["@openrin/plugin-notifications@workspace:plugins/notifications"],
 
     "@openrin/plugin-renderer-jsx": ["@openrin/plugin-renderer-jsx@workspace:plugins/renderer-jsx"],
 
@@ -1544,6 +1574,8 @@
     "@jridgewell/remapping/@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
 
     "@openrin/plugin-db-migrator/@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261216.1", "", {}, "sha512-/mL94z0tfDmCqzcRegW8hJ/O8R8qMXXcTISmmmbWWVg7+t3m9O7s4h9o+NeIES5ZQH1i7C/rx6jg4Z4W5AgATw=="],
+
+    "@openrin/plugin-notifications/@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261216.1", "", {}, "sha512-/mL94z0tfDmCqzcRegW8hJ/O8R8qMXXcTISmmmbWWVg7+t3m9O7s4h9o+NeIES5ZQH1i7C/rx6jg4Z4W5AgATw=="],
 
     "@types/node-fetch/@types/node": ["@types/node@26.6.12", "", { "dependencies": { "undici-types": "~8.9.0" } }, "sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg=="],
 

@@ -101,16 +101,30 @@ export async function handleQueue(
       const isFinalAttempt = attempts >= 3;
 
       if (task?.type === "webhook") {
-        const webhookCfg = await readSetting<StoredWebhookConfig>(db, SETTING_KEYS.WEBHOOK_CONFIG, {
-          url: "",
-          secret: "",
-        });
-        if (webhookCfg.url) {
-          await dispatchWebhook(
-            webhookCfg,
-            String(task.data?.event ?? "rin.event"),
-            (task.data?.payload as Record<string, unknown>) ?? {},
+        const event = String(task.data?.event ?? "rin.event");
+        const payload = (task.data?.payload as Record<string, unknown>) ?? {};
+        const handled = await host.dispatchQueueTask(
+          "notifications:dispatch",
+          { event, payload },
+          {
+            db: db as unknown as RinD1Database,
+            env: resolvedEnv as unknown as Record<string, unknown>,
+            attempts,
+            isFinalAttempt,
+          },
+        );
+        if (!handled) {
+          const webhookCfg = await readSetting<StoredWebhookConfig>(
+            db,
+            SETTING_KEYS.WEBHOOK_CONFIG,
+            {
+              url: "",
+              secret: "",
+            },
           );
+          if (webhookCfg.url) {
+            await dispatchWebhook(webhookCfg, event, payload);
+          }
         }
       } else if (task?.type) {
         const handled = await host.dispatchQueueTask(task.type, task.data ?? {}, {

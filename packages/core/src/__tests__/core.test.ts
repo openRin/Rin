@@ -80,7 +80,7 @@ describe("@openrin/core", () => {
   });
 
   test("FeatureRegistry resolves defaults and overrides", () => {
-    expect(BUILTIN_FEATURE_MANIFESTS).toHaveLength(10);
+    expect(BUILTIN_FEATURE_MANIFESTS).toHaveLength(11);
     const defaults = resolveModuleStates();
     expect(defaults.comments).toBe(true);
     expect(defaults.tags).toBe(true);

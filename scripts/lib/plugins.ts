@@ -22,6 +22,7 @@ export const DEFAULT_BUILTIN_PLUGINS = [
   "analytics-insights",
   "ai-summary",
   "importer",
+  "notifications",
   "mcp",
 ] as const;
 

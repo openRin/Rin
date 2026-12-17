@@ -122,6 +122,7 @@ describe("@openrin/theme-sdk", () => {
         "analytics-insights": true,
         "ai-summary": false,
         importer: true,
+        notifications: true,
         mcp: true,
       },
       cacheEpoch: 1,

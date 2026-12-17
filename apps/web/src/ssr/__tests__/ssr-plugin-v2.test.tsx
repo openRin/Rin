@@ -81,6 +81,7 @@ describe("SSR Plugin System v2", () => {
       "analytics-insights": false,
       "ai-summary": false,
       importer: false,
+      notifications: true,
       mcp: false,
       guestbook: true,
     };

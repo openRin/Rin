@@ -12,6 +12,16 @@ export interface PluginConfigFieldBase<TType extends string, TValue> {
   readonly required?: boolean;
   readonly placeholder?: string;
   readonly when?: PluginConfigCondition;
+  readonly i18n?: Readonly<
+    Record<
+      string,
+      {
+        readonly label?: string;
+        readonly description?: string;
+        readonly placeholder?: string;
+      }
+    >
+  >;
 }
 
 export type PluginConfigField =

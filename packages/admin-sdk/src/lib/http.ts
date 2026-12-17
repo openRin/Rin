@@ -6,6 +6,12 @@ import { getAdminLocale } from "./i18n.ts";
 export const CONFIG_TTL_MS = 5 * 60_000;
 export const LIST_TTL_MS = 60_000;
 
+let mirrorRebuildHandler: (() => void) | null = null;
+
+export function registerMirrorRebuildHandler(handler: (() => void) | null): void {
+  mirrorRebuildHandler = handler;
+}
+
 export class ApiClientError extends Error {
   readonly status: number;
   readonly code: string;
@@ -68,6 +74,10 @@ export async function apiRequestWithMeta<T>(
         translateServerError(locale, "common.requestFailed", { status: response.status }),
       payload?.error?.messageKey,
     );
+  }
+
+  if (response.headers.get("X-Rin-Mirror-Rebuild-Required") === "1") {
+    mirrorRebuildHandler?.();
   }
 
   return {

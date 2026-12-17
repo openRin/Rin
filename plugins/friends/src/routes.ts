@@ -13,7 +13,6 @@ import {
 } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import {
-  dispatchWebhook,
   parseCacheEpochFromBatchResult,
   prepareCacheEpochBumpStatement,
   SETTING_KEYS,
@@ -21,6 +20,7 @@ import {
 import { chunkArray, prepDelete, prepInsert, prepUpdate, type TableRow } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
+import { resolveTaskQueue } from "@openrin/server/bindings";
 import { cacheScopeMiddleware } from "@openrin/server/cache-scope";
 import { AppError, validateJson, validationErrorResponse } from "@openrin/server/errors";
 import { MAX_PUBLIC_AVATAR_BYTES, storeUploadedImage } from "@openrin/server/media-upload";
@@ -243,15 +243,11 @@ export function createPublicFriendsRoutes() {
       const row = writeResults[friendInsertIdx]?.results?.[0] as TableRow<"friends">;
 
       const dto = toFriendDto(row);
-      const webhookCfg = safeJsonParse<StoredWebhookConfig>(
-        settingsMap.get(SETTING_KEYS.WEBHOOK_CONFIG),
-        { url: "", secret: "" },
-      );
-      if (webhookCfg.url) {
+      if (resolveTaskQueue(c.env)) {
         await enqueueTask(c.env, {
-          type: "webhook",
+          type: "notifications:dispatch",
           data: { event: "friend.applied", payload: { friend: dto } },
-        });
+        }).catch(() => {});
       }
 
       return c.json({ friend: dto }, 201);

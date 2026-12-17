@@ -1,0 +1,32 @@
+{
+  "manifestVersion": 2,
+  "id": "notifications",
+  "kind": "plugin",
+  "name": "Notifications",
+  "version": "1.0.0",
+  "author": "Rin",
+  "description": "Unified notification hub supporting Webhook, Resend, Cloudflare Email, and plugin channels",
+  "i18n": {
+    "zh-CN": {
+      "name": "通知中心",
+      "description": "统一通知渠道中心，支持 Webhook、Resend、Cloudflare 邮件发送服务及第三方插件扩展"
+    },
+    "zh-TW": {
+      "name": "通知中心",
+      "description": "統一通知管道中心，支援 Webhook、Resend、Cloudflare 郵件發送服務與第三方外掛擴充"
+    },
+    "ja": {
+      "name": "通知センター",
+      "description": "Webhook・Resend・Cloudflare Email・プラグイン拡張を統合管理する通知ハブ"
+    }
+  },
+  "defaultEnabled": true,
+  "server": "./src/server.ts",
+  "admin": "./src/admin.ts",
+  "migrations": "./src/migrations.ts",
+  "serverCapabilities": {
+    "routes": ["/v1/admin/notifications"],
+    "events": ["entry:after-publish"],
+    "services": ["queue", "notifier"]
+  }
+}

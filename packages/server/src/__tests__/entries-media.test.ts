@@ -672,7 +672,13 @@ describe("@openrin/server Entries CRUD, XSS Sanitization, FTS5 Sync, and R2 Medi
     });
     expect(createRes.status).toBe(201);
     const created = (await createRes.json()) as { id: number };
-    expect(queuedMessages.length).toBe(2);
+    const compileMsgs = queuedMessages.filter(
+      (m) => (m.body as { type?: string }).type === "entries:compile-translation",
+    );
+    expect(compileMsgs.length).toBe(2);
+    expect(
+      queuedMessages.some((m) => (m.body as { type?: string }).type === "notifications:dispatch"),
+    ).toBe(true);
 
     const qRes = await handleQueue(
       { messages: queuedMessages } as unknown as MessageBatch<unknown>,

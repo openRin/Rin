@@ -69,20 +69,13 @@ export async function handleQueue(
               hasMediaUrlRewrite = true;
             }
           }
+          const mirror = resolveMirrorBucket(env);
           const queue = resolveTaskQueue(env);
-          if (queue && hasMediaUrlRewrite) {
-            await queue.binding
-              .send({
-                type: "mirror:sync",
-                data: {
-                  origin: env.SITE_ORIGIN,
-                  pathname: "/api/v1/admin/settings",
-                  method: "PATCH",
-                  cacheScopeHeader: "full",
-                },
-              })
-              .catch(() => {});
-          } else if (queue && compiledEntryIds.size > 0) {
+          if (hasMediaUrlRewrite && mirror) {
+            const { markMirrorDirty } = await import("../lib/r2-mirror.ts");
+            await markMirrorDirty(mirror.bucket, "media:rewrite-urls").catch(() => {});
+          }
+          if (queue && compiledEntryIds.size > 0) {
             for (const entryId of compiledEntryIds) {
               await queue.binding
                 .send({

@@ -28,10 +28,47 @@ const { mirrorStatus, syncingMirror, mirrorJob, mirrorProgressPercent, triggerMi
 const isAdmin = computed(() => sessionState.user?.role === "admin");
 
 const showMigrations = computed(() => isAdmin.value && migrationState.pending.length > 0);
+const isMirrorUninitialized = computed(() =>
+  Boolean(mirrorStatus.value?.bound && !mirrorStatus.value.initialized),
+);
+const isMirrorNeedsRebuild = computed(() =>
+  Boolean(
+    mirrorStatus.value?.bound && mirrorStatus.value.initialized && mirrorStatus.value.needsRebuild,
+  ),
+);
 const showMirrorNotice = computed(() => {
   if (!isAdmin.value || !mirrorStatus.value?.bound) return false;
-  if (!mirrorStatus.value.initialized) return true;
+  if (isMirrorUninitialized.value || isMirrorNeedsRebuild.value) return true;
   return syncingMirror.value && route.path !== "/settings";
+});
+const mirrorNoticeTone = computed(() =>
+  isMirrorUninitialized.value || isMirrorNeedsRebuild.value ? "warning" : "info",
+);
+const mirrorBadgeTone = computed(() =>
+  isMirrorUninitialized.value || isMirrorNeedsRebuild.value ? "warning" : "accent",
+);
+const mirrorNoticeTitle = computed(() =>
+  isMirrorUninitialized.value
+    ? t("adminSettings.mirrorBannerTitle")
+    : t("adminSettings.mirrorStaleTitle"),
+);
+const mirrorNoticeDesc = computed(() =>
+  isMirrorUninitialized.value
+    ? t("adminSettings.mirrorBannerDesc", {
+        name: mirrorStatus.value?.bindingName ?? "SITE_BUCKET",
+      })
+    : t("adminSettings.mirrorStaleDesc"),
+);
+const mirrorNoticeBadge = computed(() => {
+  if (isMirrorUninitialized.value) return t("adminSettings.mirrorBannerBadge");
+  if (syncingMirror.value) return t("adminSettings.mirrorSyncing");
+  return t("adminSettings.mirrorStaleBadge");
+});
+const mirrorActionLabel = computed(() => {
+  if (syncingMirror.value) return t("adminSettings.mirrorSyncing");
+  return isMirrorUninitialized.value
+    ? t("adminSettings.mirrorSyncNow")
+    : t("adminSettings.mirrorRebuildNow");
 });
 const mirrorTotal = computed(() => mirrorJob.value?.total ?? 0);
 const mirrorCompleted = computed(() => mirrorJob.value?.completed ?? 0);
@@ -74,20 +111,16 @@ const mirrorCompleted = computed(() => mirrorJob.value?.completed ?? 0);
 
     <RinCallout
       v-if="showMirrorNotice"
-      tone="warning"
-      :title="t('adminSettings.mirrorBannerTitle')"
-      :description="
-        t('adminSettings.mirrorBannerDesc', {
-          name: mirrorStatus?.bindingName ?? 'SITE_BUCKET',
-        })
-      "
+      :tone="mirrorNoticeTone"
+      :title="mirrorNoticeTitle"
+      :description="mirrorNoticeDesc"
     >
       <template #icon>
         <Layers :size="16" />
       </template>
       <template #badges>
-        <RinBadge tone="warning">
-          {{ t("adminSettings.mirrorBannerBadge") }}
+        <RinBadge :tone="mirrorBadgeTone">
+          {{ mirrorNoticeBadge }}
         </RinBadge>
         <RinCode
           v-if="mirrorStatus?.bindingName"
@@ -97,7 +130,7 @@ const mirrorCompleted = computed(() => mirrorJob.value?.completed ?? 0);
       </template>
       <template #actions>
         <RinButton type="button" size="sm" :disabled="syncingMirror" @click="triggerMirrorSync">
-          {{ syncingMirror ? t("adminSettings.mirrorSyncing") : t("adminSettings.mirrorSyncNow") }}
+          {{ mirrorActionLabel }}
         </RinButton>
       </template>
       <RinProgress

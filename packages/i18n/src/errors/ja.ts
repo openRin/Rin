@@ -104,6 +104,10 @@ export const JA_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "media.invalidBatchPayload": "一括メディア操作の入力が無効です",
   "media.compressInProgress": "サムネイル生成タスクが実行中です。完了してから再度お試しください",
   "media.rewriteInProgress": "メディア URL 同期タスクが実行中です。完了してから再度お試しください",
+  "notifications.invalidPayload": "通知チャネルのリクエスト形式が不正です",
+  "notifications.unknownProvider": "不明な通知プロバイダーです",
+  "notifications.invalidId": "通知チャネル ID が不正です",
+  "notifications.notFound": "通知チャネルが見つかりません",
 
   "settings.invalidCorsOrigin": "無効な CORS オリジン：{{origin}}",
   "settings.invalidPayload": "サイト設定の入力が無効です",

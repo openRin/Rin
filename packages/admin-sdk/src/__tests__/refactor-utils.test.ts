@@ -72,6 +72,7 @@ describe("admin refactored utils & helpers", () => {
         importer: true,
         mcp: true,
         moments: true,
+        notifications: true,
         search: true,
         tags: true,
       },

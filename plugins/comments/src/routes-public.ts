@@ -6,17 +6,16 @@ import {
 } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import {
-  dispatchWebhook,
   PUBLIC_ENTRY_VIEWABLE_SQL,
   prepareCacheEpochBumpStatement,
   SETTING_KEYS,
 } from "@openrin/core";
 import { prepInsert, type TableRow } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
+import { resolveTaskQueue } from "@openrin/server/bindings";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { syncMediaReferencesSafe } from "@openrin/server/media-usage";
 import { rateLimit } from "@openrin/server/rate-limit";
-import type { StoredWebhookConfig } from "@openrin/server/settings-store";
 import { enqueueTask } from "@openrin/server/task-queue";
 import { type StoredTurnstilePublic, verifyTurnstileWithConfig } from "@openrin/server/turnstile";
 import { safeJsonParse } from "@openrin/server/utils";
@@ -189,18 +188,15 @@ export function createPublicCommentsRoutes() {
         createdAt: row.created_at,
       };
 
-      const webhookCfg = safeJsonParse<StoredWebhookConfig>(
-        settingsMap.get(SETTING_KEYS.WEBHOOK_CONFIG),
-        { url: "", secret: "" },
-      );
-      if (webhookCfg.url) {
+      if (resolveTaskQueue(c.env)) {
+        const event = row.parent_id !== null ? "comment.replied" : "comment.created";
         await enqueueTask(c.env, {
-          type: "webhook",
+          type: "notifications:dispatch",
           data: {
-            event: "comment.created",
+            event,
             payload: { comment: dto, entrySlug: entry.slug },
           },
-        });
+        }).catch(() => {});
       }
 
       const rawDb = c.get("rawDb");

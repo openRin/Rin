@@ -1,4 +1,5 @@
 import type {
+  LocalizedMetaMap,
   MiddlewareHandler,
   Permission,
   RinD1Database,
@@ -7,10 +8,10 @@ import type {
   SupportedLocale,
   UserDTO,
 } from "@openrin/contracts";
-import type { PluginConfigSchema } from "./schema.ts";
+import type { PluginConfigField, PluginConfigSchema } from "./schema.ts";
 import type { Disposer, InjectSpec, PluginDefinition, PluginRuntimeContext } from "./types.ts";
 
-export type { PluginRuntimeContext };
+export type { PluginConfigField, PluginConfigSchema, PluginRuntimeContext };
 
 export interface PluginMigration {
   readonly name: string;
@@ -157,8 +158,65 @@ export interface StorageService {
   deleteObject(key: string): Promise<void>;
 }
 
+export interface NotificationEventDefinition {
+  readonly id: string;
+  readonly name: string;
+  readonly description?: string;
+  readonly i18n?: LocalizedMetaMap;
+  readonly variables?: readonly string[];
+  readonly samplePayload?: Record<string, unknown>;
+}
+
+export interface NotificationSendContext {
+  readonly event: string;
+  readonly payload: Record<string, unknown>;
+  readonly channelConfig: Record<string, unknown>;
+  readonly rendered: {
+    readonly subject: string;
+    readonly html: string;
+    readonly text: string;
+    readonly jsonBody?: string;
+  };
+  readonly env: Record<string, unknown>;
+  readonly db: RinD1Database;
+  readonly siteName: string;
+  readonly siteOrigin: string;
+}
+
+export interface NotificationSendResult {
+  readonly ok: boolean;
+  readonly status?: number;
+  readonly error?: string;
+}
+
+export interface NotificationProviderDefinition {
+  readonly id: string;
+  readonly name: string;
+  readonly description?: string;
+  readonly category: "email" | "webhook" | "chat" | "custom";
+  readonly i18n?: LocalizedMetaMap;
+  readonly supportsSubject?: boolean;
+  readonly supportsHtml?: boolean;
+  readonly configSchema: PluginConfigSchema;
+  readonly getRuntimeStatus?: (
+    env: Record<string, unknown>,
+  ) => { available: boolean; detail?: string } | Promise<{ available: boolean; detail?: string }>;
+  send(ctx: NotificationSendContext): Promise<NotificationSendResult>;
+}
+
+export type NotificationDispatchFn = (
+  event: string,
+  payload: Record<string, unknown>,
+) => Promise<void>;
+
 export interface NotifierService {
   notify(event: string, payload: Record<string, unknown>): Promise<void>;
+  enqueue?(event: string, payload: Record<string, unknown>): Promise<void>;
+  registerProvider?(provider: NotificationProviderDefinition): Disposer;
+  registerEvent?(event: NotificationEventDefinition): Disposer;
+  listProviders?(): readonly NotificationProviderDefinition[];
+  listEvents?(): readonly NotificationEventDefinition[];
+  setDispatcher?(dispatcher: NotificationDispatchFn): Disposer;
 }
 
 export interface SearchService {

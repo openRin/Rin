@@ -61,4 +61,9 @@ export const BUNDLED_ADMIN_PLUGINS: readonly BundledAdminPluginEntry[] = [{
   defaultEnabled: true,
   locked: false,
   load: () => import("../../../../plugins/importer/src/admin.ts").then((m) => m.default as AdminPluginDefinition),
+}, {
+  id: "notifications",
+  defaultEnabled: true,
+  locked: false,
+  load: () => import("../../../../plugins/notifications/src/admin.ts").then((m) => m.default as AdminPluginDefinition),
 }];

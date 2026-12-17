@@ -34,6 +34,7 @@ function createTestSite(overrides: ThemeSettingValues = {}): ThemeSiteViewModel 
       "analytics-insights": true,
       "ai-summary": true,
       importer: false,
+      notifications: true,
       mcp: true,
     },
     themeSettings: resolveThemeSettings(themeClassicSettingsSchema, overrides),

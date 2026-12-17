@@ -14,6 +14,7 @@ export interface DetectedCloudflareBindings {
   rateLimiter: ResolvedBinding<RateLimit> | null;
   ai: ResolvedBinding<Ai> | null;
   analyticsEngine: ResolvedBinding<AnalyticsEngineDataset> | null;
+  email: ResolvedBinding<SendEmail> | null;
 }
 
 const PREFERRED_R2_BINDINGS = ["MEDIA_BUCKET", "R2_BUCKET", "R2"] as const;
@@ -27,6 +28,7 @@ const PREFERRED_ANALYTICS_ENGINE_BINDINGS = [
   "RIN_ANALYTICS",
   "AE",
 ] as const;
+const PREFERRED_EMAIL_BINDINGS = ["EMAIL", "SEND_EMAIL", "CF_EMAIL", "RIN_EMAIL"] as const;
 
 const PREFERRED_SECONDARY_D1_BINDINGS = [
   "DB_TARGET",
@@ -47,6 +49,7 @@ const EMPTY_DETECTED_BINDINGS: DetectedCloudflareBindings = {
   rateLimiter: null,
   ai: null,
   analyticsEngine: null,
+  email: null,
 };
 
 const detectedBindingsCache = new WeakMap<object, DetectedCloudflareBindings>();
@@ -141,6 +144,25 @@ function isAnalyticsEngineDataset(value: unknown): value is AnalyticsEngineDatas
   return Boolean(obj && hasFunctions(obj, ["writeDataPoint"]));
 }
 
+function isSendEmailBinding(value: unknown): value is SendEmail {
+  const obj = asObjectRecord(value);
+  if (!obj) return false;
+  return (
+    hasFunctions(obj, ["send"]) &&
+    hasNoneFunctions(obj, [
+      "sendBatch",
+      "fetch",
+      "prepare",
+      "get",
+      "put",
+      "run",
+      "limit",
+      "writeDataPoint",
+      "input",
+    ])
+  );
+}
+
 function isD1DatabaseBinding(value: unknown): value is D1Database {
   const obj = asObjectRecord(value);
   if (!obj) return false;
@@ -189,9 +211,10 @@ function detectAllBindingsUncached(env: RinEnv): DetectedCloudflareBindings {
     PREFERRED_ANALYTICS_ENGINE_BINDINGS,
     isAnalyticsEngineDataset,
   );
+  const email = pickPreferred(record, PREFERRED_EMAIL_BINDINGS, isSendEmailBinding);
 
-  if (r2 && queue && images && rateLimiter && ai && analyticsEngine) {
-    return { r2, queue, images, rateLimiter, ai, analyticsEngine };
+  if (r2 && queue && images && rateLimiter && ai && analyticsEngine && email) {
+    return { r2, queue, images, rateLimiter, ai, analyticsEngine, email };
   }
 
   for (const name in record) {
@@ -218,7 +241,7 @@ function detectAllBindingsUncached(env: RinEnv): DetectedCloudflareBindings {
     }
   }
 
-  return { r2, queue, images, rateLimiter, ai, analyticsEngine };
+  return { r2, queue, images, rateLimiter, ai, analyticsEngine, email };
 }
 
 export interface ResolvedD1Binding extends ResolvedBinding<D1Database> {
@@ -383,6 +406,13 @@ export function resolveAnalyticsEngine(
   env: RinEnv,
 ): ResolvedBinding<AnalyticsEngineDataset> | null {
   return detectCloudflareBindings(env).analyticsEngine;
+}
+
+/**
+ * Detect any Cloudflare Email Sending (`send_email`) binding configured in Cloudflare Dashboard.
+ */
+export function resolveEmailBinding(env: RinEnv): ResolvedBinding<SendEmail> | null {
+  return detectCloudflareBindings(env).email;
 }
 
 /**

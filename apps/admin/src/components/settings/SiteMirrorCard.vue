@@ -41,16 +41,25 @@ const percent = computed(() =>
       <RinBadge tone="success">
         {{ t("adminSettings.mirrorSyncedPages", { count: props.status.pageCount }) }}
       </RinBadge>
+      <RinBadge v-if="props.status?.needsRebuild && !props.syncing" tone="warning">
+        {{ t("adminSettings.mirrorStaleBadge") }}
+      </RinBadge>
     </template>
     <template #actions>
       <RinButton
         type="button"
         size="sm"
-        variant="secondary"
+        :variant="props.status?.needsRebuild ? 'primary' : 'secondary'"
         :disabled="props.syncing"
         @click="emit('sync')"
       >
-        {{ props.syncing ? t("adminSettings.mirrorSyncing") : t("adminSettings.mirrorRebuild") }}
+        {{
+          props.syncing
+            ? t("adminSettings.mirrorSyncing")
+            : props.status?.needsRebuild
+              ? t("adminSettings.mirrorRebuildNow")
+              : t("adminSettings.mirrorRebuild")
+        }}
       </RinButton>
     </template>
 

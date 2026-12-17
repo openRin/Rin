@@ -26,6 +26,8 @@ export function createAdminMirrorRoutes(onMirrorSync?: MirrorSyncHandler) {
         epoch: null,
         siteOrigin,
         job: null,
+        needsRebuild: false,
+        dirtyUpdatedAt: null,
       } satisfies MirrorStatusDTO);
     }
 
@@ -33,9 +35,12 @@ export function createAdminMirrorRoutes(onMirrorSync?: MirrorSyncHandler) {
     let epoch: number | null = null;
     let initialized = false;
     let job: MirrorSyncJobDTO | null = null;
-    const [manifestObj, progressObj] = await Promise.all([
+    let dirtyFlag = false;
+    let dirtyUpdatedAt: string | null = null;
+    const [manifestObj, progressObj, dirtyObj] = await Promise.all([
       mirror.bucket.get("_rin_mirror_manifest.json").catch(() => null),
       mirror.bucket.get("_rin_mirror_progress.json").catch(() => null),
+      mirror.bucket.get("_rin_mirror_dirty.json").catch(() => null),
     ]);
     try {
       if (manifestObj) {
@@ -74,6 +79,22 @@ export function createAdminMirrorRoutes(onMirrorSync?: MirrorSyncHandler) {
       // Ignore malformed progress marker
     }
 
+    try {
+      if (dirtyObj) {
+        const parsedDirty = JSON.parse(await dirtyObj.text()) as {
+          dirty?: unknown;
+          updatedAt?: unknown;
+        };
+        if (parsedDirty?.dirty === true) {
+          dirtyFlag = true;
+          dirtyUpdatedAt = typeof parsedDirty.updatedAt === "string" ? parsedDirty.updatedAt : null;
+        }
+      }
+    } catch {
+      // Ignore malformed dirty marker
+    }
+
+    const needsRebuild = Boolean(initialized && dirtyFlag);
     return c.json({
       bound: true,
       bindingName: mirror.bindingName,
@@ -82,6 +103,8 @@ export function createAdminMirrorRoutes(onMirrorSync?: MirrorSyncHandler) {
       epoch,
       siteOrigin,
       job,
+      needsRebuild,
+      dirtyUpdatedAt: needsRebuild ? dirtyUpdatedAt : null,
     } satisfies MirrorStatusDTO);
   });
 

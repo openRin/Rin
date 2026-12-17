@@ -1,14 +1,12 @@
 <script setup lang="ts">
 import {
   AdminFloatingBar,
-  AdminSectionCard,
   AdminSkeleton,
   applySettingsToForm,
   buildSettingsUpdatePayload,
   commitSettingsSecrets,
   coreApi,
   createDefaultSettingsForm,
-  ensureSettingsSection,
   PluginSlot,
   snapshotSettingsForm,
   toastApiError,
@@ -16,7 +14,7 @@ import {
   useMirrorSync,
 } from "@openrin/admin-sdk";
 import type { AdminSettingsResponse } from "@openrin/contracts";
-import { RinBadge, RinButton, RinColumn, RinGrid, RinInput, toast } from "@openrin/ui";
+import { RinButton, RinColumn, toast } from "@openrin/ui";
 import { computed, nextTick, onMounted, reactive, ref } from "vue";
 import GeneralSettingsSection from "../components/settings/GeneralSettingsSection.vue";
 import R2CacheSettingsSection from "../components/settings/R2CacheSettingsSection.vue";
@@ -27,9 +25,6 @@ const loading = ref(true);
 const saving = ref(false);
 const { mirrorStatus, syncingMirror, loadMirrorStatus, triggerMirrorSync } = useMirrorSync();
 const form = reactive(createDefaultSettingsForm());
-const webhook = computed(() =>
-  ensureSettingsSection(form, "webhook", { url: "", secret: "", hasSecret: false }),
-);
 const lastSavedSettings = ref<AdminSettingsResponse | null>(null);
 const savedSnapshot = ref("");
 
@@ -98,22 +93,6 @@ async function handleSave() {
           @sync="triggerMirrorSync"
         />
         <R2CacheSettingsSection :form="form" />
-        <AdminSectionCard :title="t('adminSettings.webhookSection')">
-          <template #badges>
-            <RinBadge v-if="webhook.hasSecret" tone="success">
-              {{ t("adminSettings.secretSet") }}
-            </RinBadge>
-          </template>
-          <RinGrid :cols="2" :gap="3">
-            <RinInput id="wh-url" v-model="webhook.url" :label="t('adminSettings.webhookUrl')" />
-            <RinInput
-              id="wh-sec"
-              v-model="webhook.secret"
-              type="password"
-              :label="t('adminSettings.webhookSecret')"
-            />
-          </RinGrid>
-        </AdminSectionCard>
         <PluginSlot name="settings:sections" :slot-props="{ form }" />
       </RinColumn>
 

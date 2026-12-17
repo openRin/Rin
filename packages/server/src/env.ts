@@ -28,6 +28,10 @@ export interface RinEnv {
   ANALYTICS?: AnalyticsEngineDataset;
   RIN_ANALYTICS?: AnalyticsEngineDataset;
   AE?: AnalyticsEngineDataset;
+  EMAIL?: SendEmail;
+  SEND_EMAIL?: SendEmail;
+  CF_EMAIL?: SendEmail;
+  RIN_EMAIL?: SendEmail;
   JWT_SECRET?: string;
   RIN_DISABLE_EMBEDDED_ADMIN?: string;
   RIN_DISABLE_EDGE_CACHE?: string;

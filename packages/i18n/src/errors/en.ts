@@ -104,6 +104,10 @@ export const EN_SERVER_ERRORS = {
     "Thumbnail generation is currently in progress. Please wait for it to finish.",
   "media.rewriteInProgress":
     "Media URL synchronization is currently in progress. Please wait for it to finish.",
+  "notifications.invalidPayload": "Invalid notification channel payload",
+  "notifications.unknownProvider": "Unknown notification provider",
+  "notifications.invalidId": "Invalid notification channel ID",
+  "notifications.notFound": "Notification channel not found",
 
   "settings.invalidCorsOrigin": "Invalid CORS origin: {{origin}}",
   "settings.invalidPayload": "Invalid settings payload",

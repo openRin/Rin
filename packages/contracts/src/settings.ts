@@ -117,6 +117,8 @@ export interface MirrorStatusDTO {
   epoch: number | null;
   siteOrigin: string | null;
   job?: MirrorSyncJobDTO | null;
+  needsRebuild?: boolean;
+  dirtyUpdatedAt?: string | null;
 }
 
 export interface MirrorSyncResponseDTO {

@@ -9,6 +9,9 @@ import type {
   CronService,
   DbService,
   MarkdownService,
+  NotificationDispatchFn,
+  NotificationEventDefinition,
+  NotificationProviderDefinition,
   NotifierService,
   QueueService,
   QueueTaskContext,
@@ -16,6 +19,7 @@ import type {
   SettingsService,
   StorageService,
 } from "@openrin/plugin-kernel/server";
+import { resolveTaskQueue } from "./cf-bindings.ts";
 import type { RinEnv, ServerEnv } from "./env.ts";
 import type { Router } from "./router.ts";
 import {
@@ -214,8 +218,16 @@ export function createHostServices(
     },
   };
 
+  const notificationProviders = new Map<string, NotificationProviderDefinition>();
+  const notificationEvents = new Map<string, NotificationEventDefinition>();
+  let notificationDispatcher: NotificationDispatchFn | null = null;
+
   const notifierService: NotifierService = {
     async notify(event, payload) {
+      if (notificationDispatcher) {
+        await notificationDispatcher(event, payload);
+        return;
+      }
       const webhookCfg = await readSetting<StoredWebhookConfig>(
         state.db,
         SETTING_KEYS.WEBHOOK_CONFIG,
@@ -224,6 +236,45 @@ export function createHostServices(
       if (webhookCfg.url) {
         await dispatchWebhook(webhookCfg, event, payload);
       }
+    },
+    async enqueue(event, payload) {
+      if (!state.env) return;
+      const queue = resolveTaskQueue(state.env);
+      if (!queue) return;
+      await queue.binding.send({
+        type: "notifications:dispatch",
+        data: { event, payload },
+      });
+    },
+    registerProvider(provider) {
+      notificationProviders.set(provider.id, provider);
+      return () => {
+        if (notificationProviders.get(provider.id) === provider) {
+          notificationProviders.delete(provider.id);
+        }
+      };
+    },
+    registerEvent(eventDef) {
+      notificationEvents.set(eventDef.id, eventDef);
+      return () => {
+        if (notificationEvents.get(eventDef.id) === eventDef) {
+          notificationEvents.delete(eventDef.id);
+        }
+      };
+    },
+    listProviders() {
+      return [...notificationProviders.values()];
+    },
+    listEvents() {
+      return [...notificationEvents.values()];
+    },
+    setDispatcher(dispatcher) {
+      notificationDispatcher = dispatcher;
+      return () => {
+        if (notificationDispatcher === dispatcher) {
+          notificationDispatcher = null;
+        }
+      };
     },
   };
 

@@ -8,6 +8,7 @@ export const FEATURE_IDS = [
   "analytics-insights",
   "ai-summary",
   "importer",
+  "notifications",
   "mcp",
 ] as const;
 
@@ -114,6 +115,15 @@ export const BUILTIN_FEATURE_MANIFESTS: readonly FeatureManifest[] = [
     id: "importer",
     name: "Data Importer",
     description: "Import from Markdown, WordPress XML, or Rin JSON exports",
+    version: "1.0.0",
+    defaultEnabled: true,
+    slots: ["admin:sidebar"],
+  },
+  {
+    id: "notifications",
+    name: "Notifications",
+    description:
+      "Unified notification hub supporting Webhook, Resend, Cloudflare Email, and plugin channels",
     version: "1.0.0",
     defaultEnabled: true,
     slots: ["admin:sidebar"],

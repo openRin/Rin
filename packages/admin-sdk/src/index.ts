@@ -61,6 +61,7 @@ export {
   cachedGet,
   LIST_TTL_MS,
   mutateJson,
+  registerMirrorRebuildHandler,
 } from "./lib/http.ts";
 export {
   getAdminLocale,
@@ -114,4 +115,4 @@ export {
   getApiErrorMessage,
   toastApiError,
 } from "./lib/ui-utils.ts";
-export { useMirrorSync } from "./lib/use-mirror-sync.ts";
+export { markMirrorNeedsRebuild, useMirrorSync } from "./lib/use-mirror-sync.ts";

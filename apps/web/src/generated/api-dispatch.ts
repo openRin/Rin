@@ -9,11 +9,12 @@ const ROUTE_IDS_3: readonly string[] = ["comments"];
 const ROUTE_IDS_4: readonly string[] = ["friends"];
 const ROUTE_IDS_5: readonly string[] = ["importer"];
 const ROUTE_IDS_6: readonly string[] = ["media"];
-const ROUTE_IDS_7: readonly string[] = ["auth"];
-const ROUTE_IDS_8: readonly string[] = ["moments"];
-const ROUTE_IDS_9: readonly string[] = ["analytics-insights"];
-const ROUTE_IDS_10: readonly string[] = ["search"];
-const ROUTE_IDS_11: readonly string[] = ["tags"];
+const ROUTE_IDS_7: readonly string[] = ["notifications"];
+const ROUTE_IDS_8: readonly string[] = ["auth"];
+const ROUTE_IDS_9: readonly string[] = ["moments"];
+const ROUTE_IDS_10: readonly string[] = ["analytics-insights"];
+const ROUTE_IDS_11: readonly string[] = ["search"];
+const ROUTE_IDS_12: readonly string[] = ["tags"];
 
 let _nextPos = 0;
 
@@ -68,6 +69,8 @@ export function resolveRoutePluginIds(path: string): readonly string[] {
                   return ROUTE_IDS_5;
                 case "media":
                   return ROUTE_IDS_6;
+                case "notifications":
+                  return ROUTE_IDS_7;
                 case "resources":
                   return ROUTE_IDS_4;
                 default:
@@ -77,33 +80,33 @@ export function resolveRoutePluginIds(path: string): readonly string[] {
           case "analytics":
             return ROUTE_IDS_2;
           case "auth":
-            return ROUTE_IDS_7;
+            return ROUTE_IDS_8;
           case "comments":
             return ROUTE_IDS_3;
           case "friends":
             return ROUTE_IDS_4;
           case "moments":
-            return ROUTE_IDS_8;
+            return ROUTE_IDS_9;
           case "plugins": {
               const s3 = nextSeg(path, p2);
               const p3 = _nextPos;
               switch (s3) {
                 case "analytics-insights":
-                  return ROUTE_IDS_9;
+                  return ROUTE_IDS_10;
                 default:
                   return EMPTY_PLUGIN_IDS;
               }
           }
           case "search":
-            return ROUTE_IDS_10;
-          case "setup":
-            return ROUTE_IDS_7;
-          case "tags":
             return ROUTE_IDS_11;
+          case "setup":
+            return ROUTE_IDS_8;
+          case "tags":
+            return ROUTE_IDS_12;
           case "tokens":
-            return ROUTE_IDS_7;
+            return ROUTE_IDS_8;
           case "users":
-            return ROUTE_IDS_7;
+            return ROUTE_IDS_8;
           default:
             return EMPTY_PLUGIN_IDS;
         }
@@ -137,9 +140,9 @@ export function isPublicReadPath(path: string): boolean {
   }
 }
 
-export const API_EVENT_SUBSCRIBERS: Readonly<Record<string, readonly string[]>> = {"admin:settings-sections":["auth","comments","friends"],"entry:after-batch":["media","search"],"public:entries-contributors":["media","tags"],"public:entry-contributors":["media","tags"],"entry:write-batch":["tags"],"entry:hydrate-batch":["tags"],"entry:hydrate-batch-plan":["tags"],"entries:filter":["tags"],"sitemap:urls":["tags","moments","friends"],"analytics:overview-batch":["comments","friends"],"entry:after-create":["search"],"entry:after-update":["search"],"entry:after-delete":["search"],"comment:after-create":["analytics-insights"],"entry:after-publish":["ai-summary"]};
+export const API_EVENT_SUBSCRIBERS: Readonly<Record<string, readonly string[]>> = {"admin:settings-sections":["auth","comments","friends"],"entry:after-batch":["media","search"],"public:entries-contributors":["media","tags"],"public:entry-contributors":["media","tags"],"entry:write-batch":["tags"],"entry:hydrate-batch":["tags"],"entry:hydrate-batch-plan":["tags"],"entries:filter":["tags"],"sitemap:urls":["tags","moments","friends"],"analytics:overview-batch":["comments","friends"],"entry:after-create":["search"],"entry:after-update":["search"],"entry:after-delete":["search"],"comment:after-create":["analytics-insights"],"entry:after-publish":["ai-summary","notifications"]};
 export const API_CRON_PLUGIN_IDS: readonly string[] = ["auth","friends","analytics-insights"];
-export const API_QUEUE_PLUGIN_IDS: readonly string[] = ["entries","media","moments","ai-summary"];
+export const API_QUEUE_PLUGIN_IDS: readonly string[] = ["entries","media","moments","ai-summary","notifications"];
 export const API_ALWAYS_ACTIVE_PLUGIN_IDS: readonly string[] = [];
 
 export const API_AOT_DISPATCH: AotPluginDispatch = {
