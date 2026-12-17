@@ -62,6 +62,13 @@ const str = (v: unknown): string | undefined => (typeof v === "string" ? v : und
 const num = (v: unknown): number | undefined =>
   typeof v === "number" && Number.isFinite(v) ? v : undefined;
 const bool = (v: unknown): boolean | undefined => (typeof v === "boolean" ? v : undefined);
+const normalizeOptionalIsoDate = (v: unknown): string | null => {
+  if (v === null || v === undefined) return null;
+  const raw = str(v)?.trim();
+  if (!raw) return null;
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? raw : parsed.toISOString();
+};
 
 async function callApi(
   ctx: McpToolContext,
@@ -218,6 +225,7 @@ const TOOL_EXECUTORS: Record<string, ToolExecutor> = {
       pinned: bool(args.pinned) ?? false,
       listed: bool(args.listed) ?? true,
       coverImage: args.coverImage === null ? null : (str(args.coverImage) ?? null),
+      publishedAt: normalizeOptionalIsoDate(args.publishedAt),
       tagSlugs: Array.isArray(args.tagSlugs) ? args.tagSlugs : [],
       translations: translations ?? [],
     };
@@ -268,7 +276,10 @@ const TOOL_EXECUTORS: Record<string, ToolExecutor> = {
       listed: bool(args.listed) ?? cur.listed,
       coverImage:
         args.coverImage === undefined ? cur.coverImage : (args.coverImage as string | null),
-      publishedAt: cur.publishedAt,
+      publishedAt:
+        args.publishedAt === undefined
+          ? cur.publishedAt
+          : normalizeOptionalIsoDate(args.publishedAt),
       tagSlugs: Array.isArray(args.tagSlugs) ? args.tagSlugs : (cur.tagSlugs ?? []),
       translations,
     };

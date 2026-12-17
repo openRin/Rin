@@ -138,6 +138,10 @@ export const MCP_TOOL_CATALOG: readonly McpToolCatalogItem[] = [
         pinned: { type: "boolean" },
         listed: { type: "boolean" },
         coverImage: { type: ["string", "null"] },
+        publishedAt: {
+          type: ["string", "null"],
+          description: "Optional ISO 8601 publish timestamp.",
+        },
         tagSlugs: { type: "array", items: { type: "string" } },
         locale: { type: "string" },
         title: { type: "string" },
@@ -163,6 +167,10 @@ export const MCP_TOOL_CATALOG: readonly McpToolCatalogItem[] = [
         pinned: { type: "boolean" },
         listed: { type: "boolean" },
         coverImage: { type: ["string", "null"] },
+        publishedAt: {
+          type: ["string", "null"],
+          description: "Optional ISO 8601 publish timestamp.",
+        },
         tagSlugs: { type: "array", items: { type: "string" } },
         locale: { type: "string" },
         title: { type: "string" },

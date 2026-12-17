@@ -229,7 +229,11 @@ describe("Built-in Streamable HTTP MCP Server (/mcp)", () => {
       method: "tools/call",
       params: {
         name: "update_entry",
-        arguments: { id: created.id, title: "Updated via MCP" },
+        arguments: {
+          id: created.id,
+          title: "Updated via MCP",
+          publishedAt: "2022-02-12T03:28:52Z",
+        },
       },
     });
     expect(updateRes.headers.get("X-Rin-Mutated")).toBe("1");
@@ -244,7 +248,8 @@ describe("Built-in Streamable HTTP MCP Server (/mcp)", () => {
     const entryDetail = JSON.parse(
       ((await getEntryRes.json()) as { result: { content: Array<{ text: string }> } }).result
         .content[0]!.text,
-    ) as { translations: Array<{ title: string }> };
+    ) as { publishedAt: string | null; translations: Array<{ title: string }> };
+    expect(entryDetail.publishedAt).toBe("2022-02-12T03:28:52.000Z");
     expect(entryDetail.translations[0]?.title).toBe("Updated via MCP");
 
     const momentRes = await mcp(adminPat, {
