@@ -53,6 +53,9 @@ jobs:
           echo "Seed response: ${SEED}"
 
           echo "Syncing demo media assets to R2..."
+          if ! command -v magick >/dev/null 2>&1 && ! command -v convert >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends imagemagick webp
+          fi
           SITE_URL="${SITE_URL}" bun scripts/sync-demo-media.ts
 
           HEALTH=$(curl --retry 5 --retry-delay 2 --retry-all-errors -sf "${SITE_URL}/api/v1/health")
