@@ -3,7 +3,7 @@ import type { AdminSettingsResponse } from "@openrin/contracts";
 import {
   buildRepoGitHubUrl,
   splitRepoSpec,
-} from "../../../../apps/admin/src/components/plugin-deploy/helpers.ts";
+} from "../../../../plugins/modules/src/plugin-deploy/helpers.ts";
 import { buildApplyPayload, buildReviewItem } from "../lib/ai-translate-review.ts";
 import { ApiClientError } from "../lib/http.ts";
 import {

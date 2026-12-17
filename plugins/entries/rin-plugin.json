@@ -26,6 +26,7 @@
   "admin": "./src/admin.ts",
   "serverCapabilities": {
     "routes": ["/v1/admin/entries", "/v1/admin/ai"],
+    "events": ["admin:settings-sections"],
     "services": ["queue", "mcp"]
   }
 }

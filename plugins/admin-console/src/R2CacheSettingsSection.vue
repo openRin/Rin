@@ -39,8 +39,6 @@ const r2Cache = computed(() =>
   }),
 );
 
-type ResourceKey = keyof R2CacheConfig;
-
 const RESOURCE_META = [
   {
     key: "html" as const,

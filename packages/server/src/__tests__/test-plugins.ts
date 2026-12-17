@@ -1,4 +1,5 @@
 import type { ServerPluginDefinition } from "@openrin/plugin-kernel/server";
+import adminConsoleServerPlugin from "../../../../plugins/admin-console/src/server.ts";
 import aiSummaryServerPlugin from "../../../../plugins/ai-summary/src/server.ts";
 import analyticsServerPlugin from "../../../../plugins/analytics/src/server.ts";
 import analyticsInsightsServerPlugin from "../../../../plugins/analytics-insights/src/server.ts";
@@ -35,6 +36,7 @@ function toEntry(plugin: ServerPluginDefinition): RegisteredServerPluginEntry {
 }
 
 export const TEST_BUILTIN_PLUGINS: readonly RegisteredServerPluginEntry[] = [
+  adminConsoleServerPlugin,
   authServerPlugin,
   entriesServerPlugin,
   mediaServerPlugin,

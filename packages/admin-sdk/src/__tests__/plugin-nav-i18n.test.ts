@@ -12,8 +12,13 @@ describe("Bundled admin plugin nav and route i18n keys", () => {
     const routes: Array<{ meta?: Record<string, unknown> }> = [];
     host.attachRouter({
       hasRoute: () => false,
-      addRoute: (_parent: string, raw: { meta?: Record<string, unknown> }) => {
-        routes.push(raw);
+      addRoute: (
+        parentOrRoute: string | { meta?: Record<string, unknown> },
+        maybeRaw?: { meta?: Record<string, unknown> },
+      ) => {
+        if (typeof parentOrRoute === "string" && maybeRaw) {
+          routes.push(maybeRaw);
+        }
       },
       currentRoute: { value: { meta: {}, params: {} } },
       replace: async () => {},

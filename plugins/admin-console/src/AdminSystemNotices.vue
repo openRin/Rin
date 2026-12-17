@@ -2,7 +2,6 @@
 import {
   applyPendingMigrations,
   migrationState,
-  PluginSlot,
   sessionState,
   useAdminI18n,
   useMirrorSync,
@@ -150,7 +149,5 @@ const mirrorCompleted = computed(() => mirrorJob.value?.completed ?? 0);
         :hint="t('adminSettings.mirrorBackgroundHint')"
       />
     </RinCallout>
-
-    <PluginSlot name="shell:notices" />
   </RinColumn>
 </template>

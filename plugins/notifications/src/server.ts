@@ -1,5 +1,8 @@
+import { SETTING_KEYS } from "@openrin/core";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import type { RinEnv } from "@openrin/server";
+import { createJsonSettingsSection } from "@openrin/server/settings";
+import { DEFAULT_WEBHOOK_CONFIG, type StoredWebhookConfig } from "@openrin/server/settings-store";
 import { dispatchNotificationEvent, dispatchSingleChannelNotification } from "./dispatcher.ts";
 import { BUILTIN_NOTIFICATION_EVENTS } from "./events.ts";
 import { NOTIFICATIONS_MIGRATIONS } from "./migrations.ts";
@@ -8,6 +11,25 @@ import { resendEmailProvider } from "./providers/resend.ts";
 import { webhookProvider } from "./providers/webhook.ts";
 
 export { NOTIFICATIONS_MIGRATIONS };
+
+const webhookSettingsSection = createJsonSettingsSection<StoredWebhookConfig>({
+  id: "webhook",
+  key: SETTING_KEYS.WEBHOOK_CONFIG,
+  defaults: DEFAULT_WEBHOOK_CONFIG,
+  secretField: "secret",
+  toAdmin(stored) {
+    return {
+      url: stored.url,
+      hasSecret: Boolean(stored.secret),
+    };
+  },
+  fromInput(input) {
+    return {
+      url: String(input.url ?? "").trim(),
+      secret: String(input.secret ?? "").trim(),
+    };
+  },
+});
 
 export const notificationsServerPlugin = defineServerPlugin({
   id: "notifications",
@@ -42,6 +64,8 @@ export const notificationsServerPlugin = defineServerPlugin({
         import("./routes.ts").then((m) => m.createNotificationsRoutes(notifier)),
       ),
     );
+
+    ctx.on("admin:settings-sections", (sections) => [...sections, webhookSettingsSection]);
 
     ctx.on("entry:after-publish", async (payload) => {
       await notifier.enqueue?.("entry.published", {

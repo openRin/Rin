@@ -28,10 +28,10 @@ import {
 import { Github, Package, Search, Trash2, X } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import ModulePluginRow from "../components/ModulePluginRow.vue";
-import PluginConfigDialog from "../components/PluginConfigDialog.vue";
-import PluginPurgeDialog from "../components/PluginPurgeDialog.vue";
-import PluginManageDialog from "../components/plugin-deploy/PluginManageDialog.vue";
+import ModulePluginRow from "./ModulePluginRow.vue";
+import PluginConfigDialog from "./PluginConfigDialog.vue";
+import PluginPurgeDialog from "./PluginPurgeDialog.vue";
+import PluginManageDialog from "./plugin-deploy/PluginManageDialog.vue";
 
 const { t, locale } = useAdminI18n();
 const route = useRoute();

@@ -514,3 +514,12 @@ const runStatusMeta = computed(() => {
     />
   </RinColumn>
 </template>
+
+<style scoped lang="less">
+.admin-plugin-repo-item {
+  padding: 0.6875rem 0.875rem;
+  border-radius: var(--rin-radius-md);
+  border: 1px solid var(--rin-border);
+  background: var(--rin-surface-muted);
+}
+</style>

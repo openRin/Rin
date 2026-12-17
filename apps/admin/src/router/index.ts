@@ -8,9 +8,6 @@ import {
 import { reactive } from "vue";
 import { createRouter, createWebHistory } from "vue-router";
 import AdminShell from "../components/AdminShell.vue";
-import DashboardPage from "../pages/DashboardPage.vue";
-import ModulesPage from "../pages/ModulesPage.vue";
-import SettingsPage from "../pages/SettingsPage.vue";
 
 export type RouteSkeletonVariant = "list" | "grid" | "dashboard" | "form" | "editor" | "inline";
 
@@ -25,29 +22,12 @@ export const routeNavigationState = reactive({
 export const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
-    { path: "/setup", component: () => import("../pages/SetupPage.vue") },
-    { path: "/login", component: () => import("../pages/LoginPage.vue") },
     {
       path: "/",
       name: "admin-shell",
       component: AdminShell,
       meta: { requiresAuth: true },
       children: [
-        {
-          path: "",
-          component: DashboardPage,
-          meta: { titleKey: "admin.dashboard", skeleton: "dashboard" },
-        },
-        {
-          path: "modules",
-          component: ModulesPage,
-          meta: { titleKey: "admin.modules", adminOnly: true, skeleton: "grid" },
-        },
-        {
-          path: "settings",
-          component: SettingsPage,
-          meta: { titleKey: "admin.settings", adminOnly: true, skeleton: "form" },
-        },
         {
           path: "resources/:pluginId/:resourceId",
           name: "plugin-resource",

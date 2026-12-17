@@ -140,7 +140,7 @@ export function isPublicReadPath(path: string): boolean {
   }
 }
 
-export const API_EVENT_SUBSCRIBERS: Readonly<Record<string, readonly string[]>> = {"admin:settings-sections":["auth","comments","friends"],"entry:after-batch":["media","search"],"public:entries-contributors":["media","tags"],"public:entry-contributors":["media","tags"],"entry:write-batch":["tags"],"entry:hydrate-batch":["tags"],"entry:hydrate-batch-plan":["tags"],"entries:filter":["tags"],"sitemap:urls":["tags","moments","friends"],"analytics:overview-batch":["comments","friends"],"entry:after-create":["search"],"entry:after-update":["search"],"entry:after-delete":["search"],"comment:after-create":["analytics-insights"],"entry:after-publish":["ai-summary","notifications"]};
+export const API_EVENT_SUBSCRIBERS: Readonly<Record<string, readonly string[]>> = {"admin:settings-sections":["admin-console","auth","entries","media","comments","friends","notifications"],"entry:after-batch":["media","search"],"public:entries-contributors":["media","tags"],"public:entry-contributors":["media","tags"],"entry:write-batch":["tags"],"entry:hydrate-batch":["tags"],"entry:hydrate-batch-plan":["tags"],"entries:filter":["tags"],"sitemap:urls":["tags","moments","friends"],"analytics:overview-batch":["comments","friends"],"entry:after-create":["search"],"entry:after-update":["search"],"entry:after-delete":["search"],"comment:after-create":["analytics-insights"],"entry:after-publish":["ai-summary","notifications"]};
 export const API_CRON_PLUGIN_IDS: readonly string[] = ["auth","friends","analytics-insights"];
 export const API_QUEUE_PLUGIN_IDS: readonly string[] = ["entries","media","moments","ai-summary","notifications"];
 export const API_EMAIL_PLUGIN_IDS: readonly string[] = [];

@@ -219,4 +219,106 @@ describe("AdminPluginHost", () => {
     );
     expect(host.getSlotItems("dashboard:widgets")[0]?.component).toBe(DummyB);
   });
+
+  it("supports addRootRoute (attachRouter + dispose), index child routes, and sidebar:footer slot", async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        {
+          path: "/",
+          name: "admin-shell",
+          component: { template: "<div />" },
+          children: [],
+        },
+      ],
+    });
+
+    const DummyIndex = { template: "<div>index</div>" };
+    const DummyLogin = { template: "<div>login</div>" };
+    const DummyFooter = { template: "<div>footer</div>" };
+
+    const host = createAdminPluginHost([
+      {
+        id: "root-route-test",
+        load: () =>
+          defineAdminPlugin({
+            id: "root-route-test",
+            inject: ["admin"],
+            apply(ctx) {
+              const admin = ctx.require("admin");
+              ctx.onDispose(
+                admin.addRoute({
+                  name: "dashboard",
+                  path: "/",
+                  component: DummyIndex,
+                }),
+              );
+              ctx.onDispose(
+                admin.addRootRoute({
+                  name: "login",
+                  path: "login",
+                  component: DummyLogin,
+                  meta: { public: true },
+                }),
+              );
+              ctx.onDispose(
+                admin.addSlot("sidebar:footer", {
+                  id: "footer-widget",
+                  component: DummyFooter,
+                  order: 10,
+                }),
+              );
+            },
+          }),
+      },
+    ]);
+
+    await host.reconcile({ "root-route-test": true });
+
+    // Attach router after reconcile to verify both child and root route replay
+    host.attachRouter(router);
+
+    expect(router.hasRoute("dashboard")).toBe(true);
+    expect(router.hasRoute("login")).toBe(true);
+    expect(router.resolve("/").name).toBe("dashboard");
+    expect(router.resolve("/login").name).toBe("login");
+    expect(router.resolve("/login").matched.map((m) => m.name)).toEqual(["login"]);
+    expect(host.getSlotItems("sidebar:footer").length).toBe(1);
+    expect(host.getSlotItems("sidebar:footer")[0]?.component).toBe(DummyFooter);
+
+    await host.reconcile({ "root-route-test": false });
+
+    expect(router.hasRoute("dashboard")).toBe(false);
+    expect(router.hasRoute("login")).toBe(false);
+    expect(host.getSlotItems("sidebar:footer").length).toBe(0);
+  });
+
+  it("flattens nested message objects in addMessages", async () => {
+    const host = createAdminPluginHost([
+      {
+        id: "nested-i18n",
+        load: () =>
+          defineAdminPlugin({
+            id: "nested-i18n",
+            inject: ["admin"],
+            apply(ctx) {
+              const admin = ctx.require("admin");
+              ctx.onDispose(
+                admin.addMessages("zh-CN", {
+                  plugin: {
+                    mailbox: {
+                      nav: "邮箱收件箱",
+                    },
+                  },
+                  "plugin.mailbox.flat": "扁平键",
+                }),
+              );
+            },
+          }),
+      },
+    ]);
+    await host.reconcile({ "nested-i18n": true });
+    expect(host.lookupMessage("zh-CN", "plugin.mailbox.nav")).toBe("邮箱收件箱");
+    expect(host.lookupMessage("zh-CN", "plugin.mailbox.flat")).toBe("扁平键");
+  });
 });

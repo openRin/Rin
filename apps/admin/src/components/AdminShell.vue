@@ -2,7 +2,6 @@
 import {
   AdminSkeleton,
   adminNavItems,
-  clearSession,
   coreApi,
   hasLoadedModuleStates,
   isModuleEnabled,
@@ -13,27 +12,16 @@ import {
 } from "@openrin/admin-sdk";
 import type { FeatureId } from "@openrin/contracts";
 import type { TranslationKey } from "@openrin/i18n";
-import {
-  confirmDialog,
-  RinButton,
-  RinColumn,
-  RinDropdownMenu,
-  type RinDropdownMenuItem,
-  RinImage,
-  RinLocaleMenu,
-  RinRow,
-} from "@openrin/ui";
+import { RinButton, RinLocaleMenu, RinRow } from "@openrin/ui";
 import {
   FileText,
   Globe,
   HeartHandshake,
   Image,
-  LayoutDashboard,
-  LogOut,
+  type LayoutDashboard,
   Menu,
   MessageSquare,
   Moon,
-  Pencil,
   Puzzle,
   Settings,
   Sparkles,
@@ -45,14 +33,11 @@ import {
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { routeNavigationState } from "../router/index.ts";
-import AdminSystemNotices from "./AdminSystemNotices.vue";
-import ProfileDialog from "./ProfileDialog.vue";
 
 const route = useRoute();
 const router = useRouter();
 const { t, localeMenuItems, setLocale } = useAdminI18n();
 const isDark = ref(false);
-const profileOpen = ref(false);
 const mobileNavOpen = ref(false);
 
 let desktopMediaQuery: MediaQueryList | null = null;
@@ -110,41 +95,6 @@ function toggleDark() {
   }
 }
 
-async function handleLogout() {
-  const ok = await confirmDialog({
-    title: t("adminConfirm.signOutTitle"),
-    description: t("adminConfirm.signOutDesc"),
-    confirmLabel: t("auth.signOut"),
-    cancelLabel: t("common.cancel"),
-    tone: "danger",
-  });
-  if (!ok) return;
-  await coreApi.logout();
-  clearSession();
-  await router.replace("/login");
-}
-
-const userMenuItems = computed<RinDropdownMenuItem[]>(() => [
-  {
-    id: "profile",
-    label: t("adminProfile.title"),
-    icon: Pencil,
-    onSelect: () => {
-      mobileNavOpen.value = false;
-      profileOpen.value = true;
-    },
-  },
-  {
-    id: "logout",
-    label: t("auth.signOut"),
-    icon: LogOut,
-    tone: "danger",
-    onSelect: () => {
-      void handleLogout();
-    },
-  },
-]);
-
 const user = computed(() => sessionState.user);
 const isAdminUser = computed(() => user.value?.role === "admin");
 
@@ -156,7 +106,6 @@ watch(isAdminUser, (next, prev) => {
 const isWideRoute = computed(() =>
   routeNavigationState.pending ? routeNavigationState.targetWide : Boolean(route.meta.wide),
 );
-const roleLabel = computed(() => (user.value ? t(`adminUsers.role_${user.value.role}`) : ""));
 const pageTitle = computed(() => {
   const key = routeNavigationState.pending
     ? routeNavigationState.targetTitleKey
@@ -189,6 +138,8 @@ function resolveNavIcon(icon: unknown): typeof LayoutDashboard {
   return (icon as typeof LayoutDashboard) || Puzzle;
 }
 
+const SECTION_ORDER = ["overview", "content", "appearance", "system"] as const;
+
 const navSections = computed<
   Array<{
     to: string;
@@ -208,28 +159,12 @@ const navSections = computed<
     ...(item.featureId ? { featureId: item.featureId as FeatureId } : {}),
   });
 
-  const contentItems = adminNavItems.value
-    .filter((item) => (item.section ?? "content") === "content")
-    .map(toEntry)
-    .sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
-
-  const appearanceItems = adminNavItems.value
-    .filter((item) => item.section === "appearance")
-    .map(toEntry)
-    .sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
-
-  const systemItems = [
-    { to: "/modules", label: t("admin.modules"), icon: Puzzle, adminOnly: true, order: 10 },
-    ...adminNavItems.value.filter((item) => item.section === "system").map(toEntry),
-    { to: "/settings", label: t("admin.settings"), icon: Settings, adminOnly: true, order: 40 },
-  ].sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
-
-  return [
-    { to: "/", label: t("admin.dashboard"), icon: LayoutDashboard, adminOnly: false },
-    ...contentItems,
-    ...appearanceItems,
-    ...systemItems,
-  ];
+  return SECTION_ORDER.flatMap((section) =>
+    adminNavItems.value
+      .filter((item) => (item.section ?? "content") === section)
+      .map(toEntry)
+      .sort((a, b) => (a.order ?? 100) - (b.order ?? 100)),
+  );
 });
 </script>
 
@@ -273,26 +208,10 @@ const navSections = computed<
         </template>
       </nav>
 
-      <div class="admin-sidebar-footer">
-        <button
-          type="button"
-          class="admin-profile-trigger"
-          :title="t('adminProfile.title')"
-          @click="mobileNavOpen = false; profileOpen = true"
-        >
-          <span class="rin-avatar" data-size="sm">
-            <RinImage v-if="user.avatarUrl" :src="user.avatarUrl" :alt="user.displayName" size="xs" />
-            <span v-else>{{ (user.displayName || user.username).slice(0, 1).toUpperCase() }}</span>
-          </span>
-          <RinColumn :gap="0" class="admin-user-meta">
-            <span class="rin-text" data-size="xs" data-weight="medium" data-truncate="true">{{ user.displayName }}</span>
-            <span class="rin-text" data-size="xs" data-tone="muted" data-truncate="true">@{{ user.username }} · {{ roleLabel }}</span>
-          </RinColumn>
-          <Pencil :size="13" class="admin-profile-trigger-icon" />
-        </button>
-        <RinDropdownMenu :items="userMenuItems" align="end" :aria-label="t('common.moreActions')" />
-      </div>
-      <ProfileDialog v-model:open="profileOpen" />
+      <PluginSlot
+        name="sidebar:footer"
+        :slot-props="{ closeMobileNav: () => { mobileNavOpen = false; } }"
+      />
     </aside>
 
     <div class="admin-workspace">
@@ -341,7 +260,7 @@ const navSections = computed<
 
       <main class="admin-main">
         <div class="admin-main-inner" :data-wide="isWideRoute ? 'true' : undefined">
-          <AdminSystemNotices />
+          <PluginSlot name="shell:notices" />
           <AdminSkeleton
             v-if="routeNavigationState.pending"
             :variant="routeNavigationState.targetSkeleton"

@@ -13,6 +13,7 @@ export {
 } from "./components/AiTranslateDialog.vue";
 export { default as LocaleCheckboxGroup } from "./components/LocaleCheckboxGroup.vue";
 export { default as PluginSlot } from "./components/PluginSlot.vue";
+export { default as SchemaFieldList, type LeafSchemaField } from "./components/SchemaFieldList.vue";
 export { default as TextDiffBlock } from "./components/TextDiffBlock.vue";
 export {
   type UseBatchSelectionOptions,

@@ -250,6 +250,30 @@
         "vue",
       ],
     },
+    "plugins/admin-console": {
+      "name": "@openrin/plugin-admin-console",
+      "version": "1.0.0",
+      "dependencies": {
+        "@openrin/admin-sdk": "workspace:*",
+        "@openrin/contracts": "workspace:*",
+        "@openrin/core": "workspace:*",
+        "@openrin/i18n": "workspace:*",
+        "@openrin/markdown": "workspace:*",
+        "@openrin/plugin-kernel": "workspace:*",
+        "@openrin/server": "workspace:*",
+        "@openrin/ui": "workspace:*",
+        "lucide-vue-next": "^1.0.0",
+      },
+      "devDependencies": {
+        "@cloudflare/workers-types": "latest",
+        "@types/bun": "latest",
+        "@vitejs/plugin-vue": "^6.1.1",
+        "@vue/content-mapper": "4.0.0-alpha.12",
+        "typescript": "7.1.1-rc",
+        "vue": "^3.5.47",
+        "vue-router": "^5.7.1",
+      },
+    },
     "plugins/ai-summary": {
       "name": "@openrin/plugin-ai-summary",
       "version": "1.0.0",
@@ -484,6 +508,25 @@
       "devDependencies": {
         "@cloudflare/workers-types": "latest",
         "@types/bun": "latest",
+        "@vitejs/plugin-vue": "^6.1.1",
+        "@vue/content-mapper": "4.0.0-alpha.12",
+        "typescript": "7.1.1-rc",
+        "vue": "^3.5.47",
+        "vue-router": "^5.7.1",
+      },
+    },
+    "plugins/modules": {
+      "name": "@openrin/plugin-modules",
+      "version": "1.0.0",
+      "dependencies": {
+        "@openrin/admin-sdk": "workspace:*",
+        "@openrin/contracts": "workspace:*",
+        "@openrin/i18n": "workspace:*",
+        "@openrin/plugin-kernel": "workspace:*",
+        "@openrin/ui": "workspace:*",
+        "lucide-vue-next": "^1.0.0",
+      },
+      "devDependencies": {
         "@vitejs/plugin-vue": "^6.1.1",
         "@vue/content-mapper": "4.0.0-alpha.12",
         "typescript": "7.1.1-rc",
@@ -817,6 +860,8 @@
 
     "@openrin/markdown": ["@openrin/markdown@workspace:packages/markdown"],
 
+    "@openrin/plugin-admin-console": ["@openrin/plugin-admin-console@workspace:plugins/admin-console"],
+
     "@openrin/plugin-ai-summary": ["@openrin/plugin-ai-summary@workspace:plugins/ai-summary"],
 
     "@openrin/plugin-analytics": ["@openrin/plugin-analytics@workspace:plugins/analytics"],
@@ -840,6 +885,8 @@
     "@openrin/plugin-mcp": ["@openrin/plugin-mcp@workspace:plugins/mcp"],
 
     "@openrin/plugin-media": ["@openrin/plugin-media@workspace:plugins/media"],
+
+    "@openrin/plugin-modules": ["@openrin/plugin-modules@workspace:plugins/modules"],
 
     "@openrin/plugin-moments": ["@openrin/plugin-moments@workspace:plugins/moments"],
 
@@ -1572,6 +1619,8 @@
     "@jridgewell/gen-mapping/@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
 
     "@jridgewell/remapping/@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
+
+    "@openrin/plugin-admin-console/@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261216.1", "", {}, "sha512-/mL94z0tfDmCqzcRegW8hJ/O8R8qMXXcTISmmmbWWVg7+t3m9O7s4h9o+NeIES5ZQH1i7C/rx6jg4Z4W5AgATw=="],
 
     "@openrin/plugin-db-migrator/@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261216.1", "", {}, "sha512-/mL94z0tfDmCqzcRegW8hJ/O8R8qMXXcTISmmmbWWVg7+t3m9O7s4h9o+NeIES5ZQH1i7C/rx6jg4Z4W5AgATw=="],
 

@@ -1,0 +1,26 @@
+{
+  "manifestVersion": 2,
+  "id": "modules",
+  "kind": "plugin",
+  "name": "Modules & Plugins",
+  "description": "Manage built-in modules, community plugins, configuration, and GitHub App deployment",
+  "i18n": {
+    "zh-CN": {
+      "name": "功能模块",
+      "description": "管理内置功能模块、社区插件、插件配置与 GitHub App 部署"
+    },
+    "zh-TW": {
+      "name": "功能模組",
+      "description": "管理內建功能模組、社群外掛、外掛設定與 GitHub App 部署"
+    },
+    "ja": {
+      "name": "モジュール",
+      "description": "組み込みモジュール、コミュニティプラグイン、設定、GitHub App デプロイの管理"
+    }
+  },
+  "version": "1.0.0",
+  "author": "Rin",
+  "defaultEnabled": true,
+  "locked": true,
+  "admin": "./src/admin.ts"
+}

@@ -7,6 +7,11 @@ export interface BundledAdminPluginEntry extends ReconcilePluginEntry {
 }
 
 export const BUNDLED_ADMIN_PLUGINS: readonly BundledAdminPluginEntry[] = [{
+  id: "admin-console",
+  defaultEnabled: true,
+  locked: true,
+  load: () => import("../../../../plugins/admin-console/src/admin.ts").then((m) => m.default as AdminPluginDefinition),
+}, {
   id: "auth",
   defaultEnabled: true,
   locked: true,
@@ -66,4 +71,9 @@ export const BUNDLED_ADMIN_PLUGINS: readonly BundledAdminPluginEntry[] = [{
   defaultEnabled: true,
   locked: false,
   load: () => import("../../../../plugins/notifications/src/admin.ts").then((m) => m.default as AdminPluginDefinition),
+}, {
+  id: "modules",
+  defaultEnabled: true,
+  locked: true,
+  load: () => import("../../../../plugins/modules/src/admin.ts").then((m) => m.default as AdminPluginDefinition),
 }];

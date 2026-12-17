@@ -1,9 +1,41 @@
 import type { SupportedLocale } from "@openrin/contracts";
+import { SETTING_KEYS } from "@openrin/core";
 import type { RinDatabase } from "@openrin/db";
 import { defineServerPlugin, type MarkdownService } from "@openrin/plugin-kernel/server";
 import type { RinEnv } from "@openrin/server";
+import { resolveWorkersAi } from "@openrin/server/bindings";
 import { registerPluginMcpTools } from "@openrin/server/mcp-tools";
+import { createJsonSettingsSection } from "@openrin/server/settings";
+import { DEFAULT_AI_CONFIG, type StoredAiConfig } from "@openrin/server/settings-store";
 import { COMPILE_TRANSLATION_TASK, compileEntryTranslationTask } from "./translation-compile.ts";
+
+const aiSettingsSection = createJsonSettingsSection<StoredAiConfig>({
+  id: "ai",
+  key: SETTING_KEYS.AI_CONFIG,
+  defaults: DEFAULT_AI_CONFIG,
+  secretField: "apiKey",
+  toAdmin(stored, env) {
+    const workersAi = resolveWorkersAi(env);
+    return {
+      apiUrl: stored.apiUrl,
+      model: stored.model,
+      workersAiModel: stored.workersAiModel ?? "",
+      prompt: stored.prompt,
+      hasApiKey: Boolean(stored.apiKey),
+      workersAiBound: Boolean(workersAi),
+      workersAiBindingName: workersAi?.bindingName ?? null,
+    };
+  },
+  fromInput(input) {
+    return {
+      apiUrl: String(input.apiUrl ?? "").trim(),
+      model: String(input.model ?? "").trim(),
+      workersAiModel: String(input.workersAiModel ?? "").trim(),
+      prompt: String(input.prompt ?? ""),
+      apiKey: String(input.apiKey ?? "").trim(),
+    };
+  },
+});
 
 export const entriesServerPlugin = defineServerPlugin({
   id: "entries",
@@ -77,6 +109,8 @@ export const entriesServerPlugin = defineServerPlugin({
         }),
       );
     });
+
+    ctx.on("admin:settings-sections", (sections) => [...sections, aiSettingsSection]);
 
     registerPluginMcpTools(ctx, "entries");
   },

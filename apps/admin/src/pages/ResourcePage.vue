@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AdminSkeleton, coreApi, useAdminI18n } from "@openrin/admin-sdk";
+import { AdminSkeleton, coreApi, SchemaFieldList, useAdminI18n } from "@openrin/admin-sdk";
 import type { ResourceUiManifest } from "@openrin/edge-core/resources";
 import type { PluginConfigField } from "@openrin/plugin-kernel/schema";
 import {
@@ -18,7 +18,6 @@ import {
 import { Pencil, Plus, Trash2 } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
-import SchemaFieldList from "../components/SchemaFieldList.vue";
 
 const route = useRoute();
 const { t } = useAdminI18n();

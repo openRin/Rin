@@ -8,6 +8,7 @@ import {
 } from "./plugins-codegen.ts";
 
 export const DEFAULT_BUILTIN_PLUGINS = [
+  "admin-console",
   "auth",
   "entries",
   "media",
@@ -23,6 +24,7 @@ export const DEFAULT_BUILTIN_PLUGINS = [
   "ai-summary",
   "importer",
   "notifications",
+  "modules",
   "mcp",
 ] as const;
 

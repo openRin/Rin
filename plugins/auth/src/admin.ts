@@ -1,12 +1,27 @@
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import { KeyRound, UserCog } from "lucide-vue-next";
 import AuthSettingsSection from "./AuthSettingsSection.vue";
+import SidebarUserFooter from "./SidebarUserFooter.vue";
 
 export const authAdminPlugin = defineAdminPlugin({
   id: "auth",
   inject: ["admin"],
   apply(ctx) {
     const admin = ctx.require("admin");
+    ctx.onDispose(
+      admin.addRootRoute({
+        path: "/login",
+        name: "login",
+        component: () => import("./LoginPage.vue"),
+      }),
+    );
+    ctx.onDispose(
+      admin.addRootRoute({
+        path: "/setup",
+        name: "setup",
+        component: () => import("./SetupPage.vue"),
+      }),
+    );
     ctx.onDispose(
       admin.addRoute({
         path: "/users",
@@ -49,6 +64,13 @@ export const authAdminPlugin = defineAdminPlugin({
         id: "auth-settings",
         component: AuthSettingsSection,
         order: 50,
+      }),
+    );
+    ctx.onDispose(
+      admin.addSlot("sidebar:footer", {
+        id: "auth-user-footer",
+        component: SidebarUserFooter,
+        order: 10,
       }),
     );
   },

@@ -43,6 +43,7 @@ export function createAdminPluginHost(entries: readonly ReconcilePluginEntry[] =
   const slotsMap = new Map<string, Map<string, RegisteredAdminSlotItem>>();
   const messagesMap = new Map<string, Map<string, Record<string, string>>>();
   const registeredRoutes = new Map<string, RouteRecordRaw>();
+  const registeredRootRoutes = new Map<string, RouteRecordRaw>();
 
   const navVersion = ref(0);
   const slotsVersion = ref(0);
@@ -93,8 +94,9 @@ export function createAdminPluginHost(entries: readonly ReconcilePluginEntry[] =
     },
     addRoute(route: AdminRouteDefinition): Disposer {
       const routeName = route.name;
+      const childPath = route.path.replace(/^\/+/, "");
       const rawRoute = {
-        path: route.path.replace(/^\/+/, ""),
+        path: childPath,
         name: routeName,
         component: route.component,
         meta: { ...(route.meta ?? {}) },
@@ -107,6 +109,29 @@ export function createAdminPluginHost(entries: readonly ReconcilePluginEntry[] =
 
       return () => {
         registeredRoutes.delete(routeName);
+        const activeRouter = routerRef ?? boundRouter;
+        if (activeRouter?.hasRoute(routeName)) {
+          activeRouter.removeRoute(routeName);
+        }
+      };
+    },
+    addRootRoute(route: AdminRouteDefinition): Disposer {
+      const routeName = route.name;
+      const rootPath = route.path.startsWith("/") ? route.path : `/${route.path}`;
+      const rawRoute = {
+        path: rootPath,
+        name: routeName,
+        component: route.component,
+        meta: { ...(route.meta ?? {}) },
+      } as RouteRecordRaw;
+      registeredRootRoutes.set(routeName, rawRoute);
+      const targetRouter = routerRef ?? boundRouter;
+      if (targetRouter && !targetRouter.hasRoute(routeName)) {
+        targetRouter.addRoute(rawRoute);
+      }
+
+      return () => {
+        registeredRootRoutes.delete(routeName);
         const activeRouter = routerRef ?? boundRouter;
         if (activeRouter?.hasRoute(routeName)) {
           activeRouter.removeRoute(routeName);
@@ -138,11 +163,17 @@ export function createAdminPluginHost(entries: readonly ReconcilePluginEntry[] =
     addMessages(locale: string, messages: Record<string, unknown>): Disposer {
       const bucketId = `msg_${++msgIdSeq}`;
       const stringMessages: Record<string, string> = {};
-      for (const [k, v] of Object.entries(messages)) {
-        if (typeof v === "string") {
-          stringMessages[k] = v;
+      const flatten = (obj: Record<string, unknown>, prefix: string) => {
+        for (const [k, v] of Object.entries(obj)) {
+          const fullKey = prefix ? `${prefix}.${k}` : k;
+          if (typeof v === "string") {
+            stringMessages[fullKey] = v;
+          } else if (v && typeof v === "object" && !Array.isArray(v)) {
+            flatten(v as Record<string, unknown>, fullKey);
+          }
         }
-      }
+      };
+      flatten(messages, "");
       let byLocale = messagesMap.get(locale);
       if (!byLocale) {
         byLocale = new Map();
@@ -195,6 +226,11 @@ export function createAdminPluginHost(entries: readonly ReconcilePluginEntry[] =
       for (const [routeName, rawRoute] of registeredRoutes) {
         if (!router.hasRoute(routeName)) {
           router.addRoute("admin-shell", rawRoute);
+        }
+      }
+      for (const [routeName, rawRoute] of registeredRootRoutes) {
+        if (!router.hasRoute(routeName)) {
+          router.addRoute(rawRoute);
         }
       }
     },

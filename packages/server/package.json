@@ -35,6 +35,7 @@
     "./oauth-github": "./src/oauth/github.ts",
     "./rate-limit": "./src/middleware/rate-limit.ts",
     "./runtime": "./src/runtime.ts",
+    "./settings": "./src/host-settings-sections.ts",
     "./settings-store": "./src/settings-store.ts",
     "./host-settings-sections": "./src/host-settings-sections.ts",
     "./storage": "./src/storage.ts",

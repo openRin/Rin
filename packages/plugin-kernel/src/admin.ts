@@ -9,6 +9,7 @@ export type AdminSlotName =
   | "settings:tabs"
   | "settings:sections"
   | "header:actions"
+  | "sidebar:footer"
   | "shell:notices"
   | "root:overlay"
   | (string & {});
@@ -19,7 +20,7 @@ export interface AdminNavItemDefinition {
   readonly label?: string;
   readonly labelKey?: string;
   readonly icon: unknown;
-  readonly section?: "content" | "appearance" | "system" | (string & {});
+  readonly section?: "overview" | "content" | "appearance" | "system" | (string & {});
   readonly order?: number;
   readonly adminOnly?: boolean;
   readonly featureId?: string;
@@ -42,6 +43,7 @@ export interface AdminRegistryService {
   readonly locale: { readonly value: string };
   addNavItem(item: AdminNavItemDefinition): Disposer;
   addRoute(route: AdminRouteDefinition): Disposer;
+  addRootRoute(route: AdminRouteDefinition): Disposer;
   addSlot(slot: AdminSlotName, def: AdminSlotDefinition): Disposer;
   addMessages(locale: string, messages: Record<string, unknown>): Disposer;
 }

@@ -189,3 +189,25 @@ function toggleLocale(loc: SupportedLocale) {
       />
   </AdminSectionCard>
 </template>
+
+<style scoped lang="less">
+.admin-locale-tab {
+  padding: 0.375rem 0.75rem;
+  border-radius: var(--rin-radius-md);
+  font-size: 0.75rem;
+  font-weight: 500;
+  border: 1px solid var(--rin-border);
+  background: var(--rin-surface-muted);
+  color: var(--rin-text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  cursor: pointer;
+
+  &[data-active="true"] {
+    border-color: var(--rin-accent);
+    background: var(--rin-surface);
+    color: var(--rin-text);
+  }
+}
+</style>

@@ -27,7 +27,12 @@
   "migrations": "./src/migrations.ts",
   "serverCapabilities": {
     "routes": ["/v1/admin/media"],
-    "events": ["entry:after-batch", "public:entries-contributors", "public:entry-contributors"],
+    "events": [
+      "entry:after-batch",
+      "public:entries-contributors",
+      "public:entry-contributors",
+      "admin:settings-sections"
+    ],
     "services": ["queue", "mcp"]
   }
 }

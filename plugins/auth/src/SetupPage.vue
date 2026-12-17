@@ -7,15 +7,7 @@ import {
   useAdminI18n,
 } from "@openrin/admin-sdk";
 import type { SupportedLocale } from "@openrin/contracts";
-import {
-  RinButton,
-  RinCard,
-  RinColumn,
-  RinInput,
-  RinLocaleMenu,
-  RinSelect,
-  toast,
-} from "@openrin/ui";
+import { RinButton, RinCard, RinColumn, RinInput, RinLocaleMenu, RinSelect } from "@openrin/ui";
 import { ref } from "vue";
 import { useRouter } from "vue-router";
 

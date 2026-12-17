@@ -11,19 +11,14 @@ import {
   snapshotSettingsForm,
   toastApiError,
   useAdminI18n,
-  useMirrorSync,
 } from "@openrin/admin-sdk";
 import type { AdminSettingsResponse } from "@openrin/contracts";
 import { RinButton, RinColumn, toast } from "@openrin/ui";
 import { computed, nextTick, onMounted, reactive, ref } from "vue";
-import GeneralSettingsSection from "../components/settings/GeneralSettingsSection.vue";
-import R2CacheSettingsSection from "../components/settings/R2CacheSettingsSection.vue";
-import SiteMirrorCard from "../components/settings/SiteMirrorCard.vue";
 
 const { t } = useAdminI18n();
 const loading = ref(true);
 const saving = ref(false);
-const { mirrorStatus, syncingMirror, loadMirrorStatus, triggerMirrorSync } = useMirrorSync();
 const form = reactive(createDefaultSettingsForm());
 const lastSavedSettings = ref<AdminSettingsResponse | null>(null);
 const savedSnapshot = ref("");
@@ -48,7 +43,7 @@ if (cachedSettings) {
 
 onMounted(async () => {
   try {
-    const [s] = await Promise.all([coreApi.getAdminSettings(), loadMirrorStatus()]);
+    const s = await coreApi.getAdminSettings();
     if (!hasChanges.value) {
       applySettings(s);
     }
@@ -86,13 +81,6 @@ async function handleSave() {
     <AdminSkeleton v-if="loading" variant="form" />
     <form v-else class="admin-settings-form" @submit.prevent="handleSave">
       <RinColumn :gap="6">
-        <GeneralSettingsSection :form="form" />
-        <SiteMirrorCard
-          :status="mirrorStatus ?? null"
-          :syncing="syncingMirror"
-          @sync="triggerMirrorSync"
-        />
-        <R2CacheSettingsSection :form="form" />
         <PluginSlot name="settings:sections" :slot-props="{ form }" />
       </RinColumn>
 
