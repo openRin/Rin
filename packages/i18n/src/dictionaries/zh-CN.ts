@@ -999,13 +999,13 @@ export const zhCN = {
     title: "D1 数据库跨区迁移",
     subtitle:
       "当站点此前创建在错误地区时，绑定第二个目标 D1 数据库，通过 Cloudflare Queue 分批安全迁移全库表结构与数据。",
-    bindingsTitle: "1. 绑定与环境检查",
+    bindingsTitle: "绑定与环境检查",
     detectedDbs: "已绑定 D1 数据库：{{count}} 个",
     queueReady: "任务队列 (TASK_QUEUE) 已就绪",
     queueMissing: "未检测到 TASK_QUEUE 队列绑定，无法执行分片迁移",
     needTwoTitle: "需要绑定两个 D1 数据库",
     needTwoDesc:
-      "请先在 Cloudflare Dashboard（Workers & Pages → Settings → Bindings）或 wrangler.jsonc 中创建一个目标地区的 D1 数据库（例如亚太 apac：`wrangler d1 create rin-apac --location apac`），并将其作为第二个 D1 绑定（如 `DB_TARGET`）挂载到当前 Worker 后刷新本页。",
+      "请先在 Cloudflare Dashboard（Workers & Pages → Settings → Bindings）或 wrangler.jsonc 中创建一个目标地区的 D1 数据库（例如亚太 apac），并将其作为第二个 D1 绑定（如 DB_TARGET）挂载到当前 Worker 后刷新本页。",
     primaryBadge: "主库",
     secondaryBadge: "备用库",
     bindingMeta: "{{tables}} 张表 · 约 {{rows}} 行数据",
@@ -1017,7 +1017,7 @@ export const zhCN = {
     confirmOverwriteDesc:
       "目标数据库「{{target}}」当前包含 {{rows}} 行数据。继续迁移将先删除目标库中的现有表再重建并导入源库「{{source}}」的数据，此操作不可撤销。",
     confirmOverwriteAction: "确认覆盖并迁移",
-    progressTitle: "2. 迁移进度",
+    progressTitle: "迁移进度",
     phaseIdle: "待命",
     phasePreparing: "重建表结构",
     phaseCopying: "分批复制数据",
@@ -1041,9 +1041,9 @@ export const zhCN = {
     statusVerified: "已校验",
     statusMismatch: "行数不一致",
     statusPending: "待处理",
-    cutoverTitle: "3. 完成切流步骤",
+    cutoverTitle: "完成切流步骤",
     cutoverDesc:
-      "迁移校验通过后，请前往 Cloudflare Dashboard 将 Worker 的主绑定 `DB` 指向新的目标数据库（或互换绑定并移除旧库），随后可在「功能模块」中关闭本迁移插件。",
+      "迁移校验通过后，请前往 Cloudflare Dashboard 将 Worker 的主绑定 DB 指向新的目标数据库（或互换绑定并移除旧库），随后可在「功能模块」中关闭本迁移插件。",
     startedToast: "迁移任务已提交至 Cloudflare Queue",
     cancelledToast: "已请求取消迁移，当前批次完成后将停止",
     clearedToast: "已清除迁移记录",

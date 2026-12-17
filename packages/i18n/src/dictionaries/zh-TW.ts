@@ -1003,13 +1003,13 @@ export const zhTW: TranslationDictionary = {
     title: "D1 資料庫跨區遷移",
     subtitle:
       "當站點先前建立在錯誤地區時，綁定第二個目標 D1 資料庫，透過 Cloudflare Queue 分批安全遷移結構與資料。",
-    bindingsTitle: "1. 綁定與環境檢查",
+    bindingsTitle: "綁定與環境檢查",
     detectedDbs: "已綁定 D1 資料庫：{{count}} 個",
     queueReady: "任務佇列 (TASK_QUEUE) 已就緒",
     queueMissing: "未偵測到 TASK_QUEUE 佇列綁定，無法執行分片遷移",
     needTwoTitle: "需要綁定兩個 D1 資料庫",
     needTwoDesc:
-      "請先在 Cloudflare Dashboard（Workers & Pages → Settings → Bindings）或 wrangler.jsonc 建立目標地區的 D1 資料庫（例如亞太 apac：`wrangler d1 create rin-apac --location apac`），並作為第二個 D1 綁定（如 `DB_TARGET`）掛載到目前 Worker 後重新整理。",
+      "請先在 Cloudflare Dashboard（Workers & Pages → Settings → Bindings）或 wrangler.jsonc 建立目標地區的 D1 資料庫（例如亞太 apac），並作為第二個 D1 綁定（如 DB_TARGET）掛載到目前 Worker 後重新整理。",
     primaryBadge: "主庫",
     secondaryBadge: "備用庫",
     bindingMeta: "{{tables}} 張表 · 約 {{rows}} 列資料",
@@ -1021,7 +1021,7 @@ export const zhTW: TranslationDictionary = {
     confirmOverwriteDesc:
       "目標資料庫「{{target}}」目前包含 {{rows}} 列資料。繼續遷移將先刪除目標庫現有資料表再重建並匯入來源庫「{{source}}」的資料，此操作無法復原。",
     confirmOverwriteAction: "確認覆寫並遷移",
-    progressTitle: "2. 遷移進度",
+    progressTitle: "遷移進度",
     phaseIdle: "待命",
     phasePreparing: "重建資料表結構",
     phaseCopying: "分批複製資料",
@@ -1045,9 +1045,9 @@ export const zhTW: TranslationDictionary = {
     statusVerified: "已校驗",
     statusMismatch: "列數不一致",
     statusPending: "待處理",
-    cutoverTitle: "3. 完成切換步驟",
+    cutoverTitle: "完成切換步驟",
     cutoverDesc:
-      "遷移校驗通過後，請前往 Cloudflare Dashboard 將 Worker 的主綁定 `DB` 指向新的目標資料庫（並移除暫時綁定），隨後可在「功能模組」中停用本遷移外掛。",
+      "遷移校驗通過後，請前往 Cloudflare Dashboard 將 Worker 的主綁定 DB 指向新的目標資料庫（並移除暫時綁定），隨後可在「功能模組」中停用本遷移外掛。",
     startedToast: "遷移任務已提交至 Cloudflare Queue",
     cancelledToast: "已請求取消遷移，目前批次完成後將停止",
     clearedToast: "已清除遷移紀錄",

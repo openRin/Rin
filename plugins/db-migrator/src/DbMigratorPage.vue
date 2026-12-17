@@ -1,23 +1,22 @@
 <script setup lang="ts">
-import { ApiClientError, useAdminI18n } from "@openrin/admin-sdk";
+import { AdminSectionCard, AdminSkeleton, ApiClientError, useAdminI18n } from "@openrin/admin-sdk";
 import {
+  confirmDialog,
   RinBadge,
   RinButton,
   RinCallout,
-  RinCard,
   RinCheckbox,
+  RinCode,
   RinColumn,
-  RinDialog,
-  RinProgress,
+  RinGrid,
   RinRow,
   RinSelect,
-  RinSkeleton,
   toast,
 } from "@openrin/ui";
-import { ArrowRight, Database, Play, RefreshCw, Square, Trash2 } from "lucide-vue-next";
+import { Database, Play, RefreshCw } from "lucide-vue-next";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { dbMigratorApi } from "./api.ts";
-import DbMigratorTableList from "./DbMigratorTableList.vue";
+import DbMigratorProgressCard from "./DbMigratorProgressCard.vue";
 import type { DbMigratorStatusResponse } from "./types.ts";
 
 const { t } = useAdminI18n();
@@ -29,7 +28,6 @@ const status = ref<DbMigratorStatusResponse | null>(null);
 const sourceBinding = ref("");
 const targetBinding = ref("");
 const overwriteTarget = ref(false);
-const confirmOverwriteOpen = ref(false);
 
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let unmounted = false;
@@ -59,41 +57,6 @@ const selectedTargetSummary = computed(
   () => bindings.value.find((b) => b.bindingName === targetBinding.value) ?? null,
 );
 
-const progressPercent = computed(() => {
-  if (!job.value) return 0;
-  if (job.value.status === "completed" || job.value.status === "completed_with_warnings") {
-    return 100;
-  }
-  if (job.value.totalRows <= 0) {
-    return job.value.phase === "verifying" ? 90 : 15;
-  }
-  return Math.min(99, Math.round((job.value.copiedRows / job.value.totalRows) * 100));
-});
-
-const phaseLabel = computed(() => {
-  const phase = job.value?.phase ?? "idle";
-  const map: Record<string, string> = {
-    idle: t("adminDbMigrator.phaseIdle"),
-    preparing: t("adminDbMigrator.phasePreparing"),
-    copying: t("adminDbMigrator.phaseCopying"),
-    verifying: t("adminDbMigrator.phaseVerifying"),
-    completed: t("adminDbMigrator.phaseCompleted"),
-    completed_with_warnings: t("adminDbMigrator.phaseCompletedWarnings"),
-    failed: t("adminDbMigrator.phaseFailed"),
-    cancelled: t("adminDbMigrator.phaseCancelled"),
-  };
-  return map[phase] ?? phase;
-});
-
-const phaseBadgeVariant = computed(() => {
-  const s = job.value?.status;
-  if (s === "completed") return "success";
-  if (s === "completed_with_warnings") return "warning";
-  if (s === "failed") return "danger";
-  if (s === "running") return "accent";
-  return "neutral";
-});
-
 async function loadStatus(options?: { light?: boolean }) {
   if (refreshing.value) return;
   refreshing.value = true;
@@ -101,10 +64,9 @@ async function loadStatus(options?: { light?: boolean }) {
     const res = await dbMigratorApi.getStatus({ light: options?.light });
     if (options?.light && status.value) {
       const prevByName = new Map(status.value.bindings.map((b) => [b.bindingName, b]));
-      const mergedBindings = res.bindings.map((b) => {
-        if (b.tableCount >= 0) return b;
-        return prevByName.get(b.bindingName) ?? b;
-      });
+      const mergedBindings = res.bindings.map((b) =>
+        b.tableCount >= 0 ? b : (prevByName.get(b.bindingName) ?? b),
+      );
       status.value = { ...res, bindings: mergedBindings };
     } else {
       status.value = res;
@@ -165,7 +127,6 @@ watch(sourceBinding, () => {
 });
 
 async function startMigrationConfirmed() {
-  confirmOverwriteOpen.value = false;
   submitting.value = true;
   try {
     const res = await dbMigratorApi.start({
@@ -184,14 +145,24 @@ async function startMigrationConfirmed() {
   }
 }
 
-function handleStartClick() {
+async function handleStartClick() {
   const tgt = selectedTargetSummary.value;
   if (tgt && (tgt.tableCount > 0 || tgt.totalRows > 0)) {
+    const ok = await confirmDialog({
+      title: t("adminDbMigrator.confirmOverwriteTitle"),
+      description: t("adminDbMigrator.confirmOverwriteDesc", {
+        source: sourceBinding.value,
+        target: targetBinding.value,
+        rows: tgt.totalRows,
+      }),
+      confirmLabel: t("adminDbMigrator.confirmOverwriteAction"),
+      cancelLabel: t("common.cancel"),
+      tone: "danger",
+    });
+    if (!ok) return;
     overwriteTarget.value = true;
-    confirmOverwriteOpen.value = true;
-    return;
   }
-  void startMigrationConfirmed();
+  await startMigrationConfirmed();
 }
 
 async function handleCancel() {
@@ -233,254 +204,148 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <RinColumn :gap="5">
-    <RinRow :gap="3" align="center" justify="between" wrap>
-      <RinColumn :gap="1">
-        <RinRow :gap="2" align="center">
-          <Database :size="18" />
-          <h2 class="dbm-title">{{ t("adminDbMigrator.title") }}</h2>
-        </RinRow>
-        <p class="dbm-subtitle">{{ t("adminDbMigrator.subtitle") }}</p>
-      </RinColumn>
-      <RinButton
-        variant="secondary"
-        size="sm"
-        :disabled="loading || refreshing"
-        :loading="refreshing && !loading"
-        @click="loadStatus()"
+  <div>
+    <AdminSkeleton v-if="loading" variant="form" />
+    <RinColumn v-else-if="status" :gap="6">
+      <AdminSectionCard
+        :title="t('adminDbMigrator.bindingsTitle')"
+        :description="t('adminDbMigrator.subtitle')"
+        :gap="4"
       >
-        <RefreshCw v-if="!(refreshing && !loading)" :size="14" />
-        <span>{{ t("common.refresh") }}</span>
-      </RinButton>
-    </RinRow>
-
-    <RinSkeleton v-if="loading" height="180px" />
-
-    <template v-else-if="status">
-      <RinCard variant="elevated" padding="md">
-        <RinColumn :gap="4">
-          <RinRow :gap="2" align="center" justify="between" wrap>
-            <h3 class="dbm-section-title">{{ t("adminDbMigrator.bindingsTitle") }}</h3>
-            <RinRow :gap="2" wrap>
-              <RinBadge :variant="hasTwoBindings ? 'success' : 'warning'" size="sm">
-                {{ t("adminDbMigrator.detectedDbs", { count: bindings.length }) }}
-              </RinBadge>
-              <RinBadge :variant="status.queueBound ? 'success' : 'danger'" size="sm">
-                {{
-                  status.queueBound
-                    ? t("adminDbMigrator.queueReady")
-                    : t("adminDbMigrator.queueMissing")
-                }}
-              </RinBadge>
-            </RinRow>
-          </RinRow>
-
-          <RinRow :gap="2" wrap>
-            <RinBadge
-              v-for="b in bindings"
-              :key="b.bindingName"
-              :variant="b.isPrimary ? 'accent' : 'neutral'"
-              size="sm"
-            >
-              {{ b.bindingName }} ·
-              {{ b.isPrimary ? t("adminDbMigrator.primaryBadge") : t("adminDbMigrator.secondaryBadge") }}
-              ({{ t("adminDbMigrator.bindingMeta", { tables: b.tableCount, rows: b.totalRows }) }})
-            </RinBadge>
-          </RinRow>
-
-          <RinCallout
-            v-if="!hasTwoBindings"
-            tone="warning"
-            :title="t('adminDbMigrator.needTwoTitle')"
+        <template #icon>
+          <Database :size="16" />
+        </template>
+        <template #badges>
+          <RinBadge :tone="hasTwoBindings ? 'success' : 'warning'">
+            {{ t("adminDbMigrator.detectedDbs", { count: bindings.length }) }}
+          </RinBadge>
+          <RinBadge :tone="status.queueBound ? 'success' : 'danger'">
+            {{
+              status.queueBound
+                ? t("adminDbMigrator.queueReady")
+                : t("adminDbMigrator.queueMissing")
+            }}
+          </RinBadge>
+        </template>
+        <template #actions>
+          <RinButton
+            type="button"
+            variant="secondary"
+            size="sm"
+            :disabled="loading || refreshing"
+            :loading="refreshing && !loading"
+            @click="loadStatus()"
           >
-            {{ t("adminDbMigrator.needTwoDesc") }}
-          </RinCallout>
+            <RefreshCw v-if="!(refreshing && !loading)" :size="14" />
+            <span>{{ t("common.refresh") }}</span>
+          </RinButton>
+        </template>
 
-          <template v-else>
-            <RinRow :gap="4" align="end" wrap>
-              <RinColumn :gap="1" class="dbm-select-col">
-                <label class="rin-field-label">{{ t("adminDbMigrator.sourceLabel") }}</label>
-                <RinSelect
-                  :model-value="sourceBinding"
-                  :options="sourceOptions"
-                  :disabled="isRunning || submitting"
-                  @update:model-value="sourceBinding = String($event)"
-                />
-              </RinColumn>
-
-              <ArrowRight :size="18" class="dbm-arrow" />
-
-              <RinColumn :gap="1" class="dbm-select-col">
-                <label class="rin-field-label">{{ t("adminDbMigrator.targetLabel") }}</label>
-                <RinSelect
-                  :model-value="targetBinding"
-                  :options="targetOptions"
-                  :disabled="isRunning || submitting"
-                  @update:model-value="targetBinding = String($event)"
-                />
-              </RinColumn>
-            </RinRow>
-
-            <RinRow :gap="4" align="center" justify="between" wrap>
-              <RinCheckbox
-                id="dbm-overwrite"
-                v-model="overwriteTarget"
-                :label="t('adminDbMigrator.overwriteLabel')"
-                :disabled="isRunning || submitting"
-              />
-              <RinButton
-                variant="primary"
-                :disabled="!status.queueBound || isRunning || submitting || !targetBinding"
-                @click="handleStartClick"
-              >
-                <Play :size="14" />
-                <span>{{ t("adminDbMigrator.startMigration") }}</span>
-              </RinButton>
-            </RinRow>
-          </template>
-        </RinColumn>
-      </RinCard>
-
-      <RinCard v-if="job" variant="elevated" padding="md">
-        <RinColumn :gap="4">
-          <RinRow :gap="3" align="center" justify="between" wrap>
-            <RinRow :gap="2" align="center">
-              <h3 class="dbm-section-title">{{ t("adminDbMigrator.progressTitle") }}</h3>
-              <RinBadge :variant="phaseBadgeVariant" size="sm">{{ phaseLabel }}</RinBadge>
-            </RinRow>
-            <RinRow :gap="2">
-              <RinButton
-                v-if="isRunning"
-                variant="danger"
-                size="sm"
-                :disabled="submitting"
-                @click="handleCancel"
-              >
-                <Square :size="13" />
-                <span>{{ t("adminDbMigrator.cancelMigration") }}</span>
-              </RinButton>
-              <RinButton
-                v-else
-                variant="ghost"
-                size="sm"
-                :disabled="submitting"
-                @click="handleClear"
-              >
-                <Trash2 :size="13" />
-                <span>{{ t("adminDbMigrator.clearHistory") }}</span>
-              </RinButton>
-            </RinRow>
-          </RinRow>
-
-          <RinColumn :gap="2">
-            <RinRow :gap="2" justify="between" align="center">
-              <span class="dbm-meta-text">
-                {{ job.sourceBinding }} → {{ job.targetBinding }}
-              </span>
-              <span class="dbm-meta-text">
+        <div class="admin-divider-list dbm-binding-list">
+          <div v-for="b in bindings" :key="b.bindingName" class="admin-list-row dbm-binding-row">
+            <RinRow align="center" :gap="2" wrap>
+              <RinCode :code="b.bindingName" variant="chip" />
+              <RinBadge :tone="b.isPrimary ? 'accent' : 'muted'">
                 {{
-                  t("adminDbMigrator.rowsProgress", {
-                    copied: job.copiedRows,
-                    total: job.totalRows,
-                    tables: job.totalTables,
-                  })
+                  b.isPrimary ? t("adminDbMigrator.primaryBadge") : t("adminDbMigrator.secondaryBadge")
                 }}
-              </span>
+              </RinBadge>
             </RinRow>
-            <RinProgress
-              :value="progressPercent"
-              :tone="
-                job.status === 'failed'
-                  ? 'danger'
-                  : job.status === 'completed'
-                    ? 'success'
-                    : 'accent'
-              "
+            <span class="rin-text dbm-num" data-size="xs" data-tone="muted">
+              {{ t("adminDbMigrator.bindingMeta", { tables: b.tableCount, rows: b.totalRows }) }}
+            </span>
+          </div>
+        </div>
+
+        <RinCallout
+          v-if="!hasTwoBindings"
+          tone="warning"
+          compact
+          :title="t('adminDbMigrator.needTwoTitle')"
+          :description="t('adminDbMigrator.needTwoDesc')"
+        >
+          <RinCode
+            code="bun x wrangler d1 create rin-apac --location apac"
+            variant="row"
+            copyable
+            :copy-label="t('common.copy')"
+            :copied-label="t('common.copied')"
+          />
+        </RinCallout>
+
+        <template v-else>
+          <RinGrid :cols="2" :gap="3">
+            <RinSelect
+              :label="t('adminDbMigrator.sourceLabel')"
+              :model-value="sourceBinding"
+              :options="sourceOptions"
+              :disabled="isRunning || submitting"
+              @update:model-value="sourceBinding = String($event)"
             />
-          </RinColumn>
+            <RinSelect
+              :label="t('adminDbMigrator.targetLabel')"
+              :model-value="targetBinding"
+              :options="targetOptions"
+              :disabled="isRunning || submitting"
+              @update:model-value="targetBinding = String($event)"
+            />
+          </RinGrid>
 
-          <RinCallout v-if="job.error" tone="danger" :title="t('adminDbMigrator.phaseFailed')">
-            {{ job.error }}
-          </RinCallout>
+          <RinRow :gap="3" align="center" justify="between" wrap>
+            <RinCheckbox
+              id="dbm-overwrite"
+              v-model="overwriteTarget"
+              :label="t('adminDbMigrator.overwriteLabel')"
+              :disabled="isRunning || submitting"
+            />
+            <RinButton
+              type="button"
+              variant="primary"
+              size="sm"
+              :disabled="!status.queueBound || isRunning || submitting || !targetBinding"
+              :loading="submitting"
+              @click="handleStartClick"
+            >
+              <Play v-if="!submitting" :size="14" />
+              <span>{{ t("adminDbMigrator.startMigration") }}</span>
+            </RinButton>
+          </RinRow>
+        </template>
+      </AdminSectionCard>
 
-          <DbMigratorTableList :tables="job.tables" />
-        </RinColumn>
-      </RinCard>
+      <DbMigratorProgressCard
+        v-if="job"
+        :job="job"
+        :submitting="submitting"
+        @cancel="handleCancel"
+        @clear="handleClear"
+      />
 
       <RinCallout
-        :tone="job?.status === 'completed' ? 'success' : 'info'"
+        :tone="job?.status === 'completed' ? 'success' : 'neutral'"
+        compact
         :title="t('adminDbMigrator.cutoverTitle')"
-      >
-        {{ t("adminDbMigrator.cutoverDesc") }}
-      </RinCallout>
-    </template>
-
-    <RinDialog
-      :open="confirmOverwriteOpen"
-      :title="t('adminDbMigrator.confirmOverwriteTitle')"
-      @update:open="confirmOverwriteOpen = $event"
-    >
-      <RinColumn :gap="4">
-        <p class="dbm-dialog-text">
-          {{
-            t("adminDbMigrator.confirmOverwriteDesc", {
-              source: sourceBinding,
-              target: targetBinding,
-              rows: selectedTargetSummary?.totalRows ?? 0,
-            })
-          }}
-        </p>
-        <RinRow :gap="2" justify="end">
-          <RinButton variant="secondary" @click="confirmOverwriteOpen = false">
-            {{ t("common.cancel") }}
-          </RinButton>
-          <RinButton variant="danger" :disabled="submitting" @click="startMigrationConfirmed">
-            {{ t("adminDbMigrator.confirmOverwriteAction") }}
-          </RinButton>
-        </RinRow>
-      </RinColumn>
-    </RinDialog>
-  </RinColumn>
+        :description="t('adminDbMigrator.cutoverDesc')"
+      />
+    </RinColumn>
+  </div>
 </template>
 
 <style scoped lang="less">
 @import "@openrin/ui/styles/tokens.less";
 
-.dbm-title {
-  margin: 0;
-  font-size: var(--rin-text-lg);
-  font-weight: 600;
+.dbm-binding-list {
+  border: 1px solid var(--rin-border);
+  border-radius: var(--rin-radius-md);
+  background: var(--rin-surface-muted);
+  padding-inline: 0.75rem;
 }
 
-.dbm-subtitle {
-  margin: 0;
-  font-size: var(--rin-text-sm);
-  color: var(--rin-text-muted);
+.dbm-binding-row {
+  padding-block: 0.625rem;
 }
 
-.dbm-section-title {
-  margin: 0;
-  font-size: var(--rin-text-base);
-  font-weight: 600;
-}
-
-.dbm-select-col {
-  flex: 1 1 240px;
-}
-
-.dbm-arrow {
-  margin-bottom: 10px;
-  color: var(--rin-text-muted);
-}
-
-.dbm-meta-text {
-  font-size: var(--rin-text-xs);
-  color: var(--rin-text-muted);
-}
-
-.dbm-dialog-text {
-  margin: 0;
-  font-size: var(--rin-text-sm);
-  line-height: 1.5;
+.dbm-num {
+  font-variant-numeric: tabular-nums;
 }
 </style>

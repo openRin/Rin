@@ -1024,13 +1024,13 @@ export const ja: TranslationDictionary = {
     title: "D1 リージョン移行",
     subtitle:
       "2 つ目の D1 データベースをバインドし、Cloudflare Queue 経由でスキーマとデータをチャンク分割して安全に移行します。",
-    bindingsTitle: "1. バインディングと事前確認",
+    bindingsTitle: "バインディングと事前確認",
     detectedDbs: "検出された D1 バインディング: {{count}} 件",
     queueReady: "タスクキュー (TASK_QUEUE) 準備完了",
     queueMissing: "TASK_QUEUE バインディングが見つかりません。チャンク移行にはキューが必須です",
     needTwoTitle: "2 つの D1 データベースが必要です",
     needTwoDesc:
-      "移行先リージョンに新しい D1 データベース（例: `wrangler d1 create rin-apac --location apac`）を作成し、Cloudflare Dashboard → Workers & Pages → Settings → Bindings で 2 つ目のバインディング（例: `DB_TARGET`）として追加してから再読み込みしてください。",
+      "移行先リージョンに新しい D1 データベース（例: apac）を作成し、Cloudflare Dashboard → Workers & Pages → Settings → Bindings で 2 つ目のバインディング（例: DB_TARGET）として追加してから再読み込みしてください。",
     primaryBadge: "プライマリ",
     secondaryBadge: "セカンダリ",
     bindingMeta: "{{tables}} テーブル · 約 {{rows}} 行",
@@ -1042,7 +1042,7 @@ export const ja: TranslationDictionary = {
     confirmOverwriteDesc:
       "移行先バインディング「{{target}}」には現在 {{rows}} 行のデータが存在します。開始すると既存テーブルを削除し、「{{source}}」から全データを再構築してコピーします。この操作は取り消せません。",
     confirmOverwriteAction: "上書きして移行",
-    progressTitle: "2. 移行の進行状況",
+    progressTitle: "移行の進行状況",
     phaseIdle: "待機中",
     phasePreparing: "スキーマ作成中",
     phaseCopying: "データコピー中",
@@ -1066,9 +1066,9 @@ export const ja: TranslationDictionary = {
     statusVerified: "検証済み",
     statusMismatch: "不一致",
     statusPending: "待機中",
-    cutoverTitle: "3. 切り替え手順",
+    cutoverTitle: "切り替え手順",
     cutoverDesc:
-      "検証が完了したら、Cloudflare Dashboard で Worker のメイン `DB` バインディングを新しい D1 データベースに切り替え、一時バインディングを削除してからモジュール設定でこのプラグインを無効化してください。",
+      "検証が完了したら、Cloudflare Dashboard で Worker のメイン DB バインディングを新しい D1 データベースに切り替え、一時バインディングを削除してからモジュール設定でこのプラグインを無効化してください。",
     startedToast: "Cloudflare Queue に移行ジョブを投入しました",
     cancelledToast: "キャンセルを要求しました。現在のチャンク完了後に停止します",
     clearedToast: "移行履歴を消去しました",

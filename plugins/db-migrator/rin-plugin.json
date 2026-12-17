@@ -25,6 +25,6 @@
   "admin": "./src/admin.ts",
   "serverCapabilities": {
     "routes": ["/v1/admin/db-migrator"],
-    "queue": true
+    "services": ["queue"]
   }
 }

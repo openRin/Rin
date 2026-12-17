@@ -1021,13 +1021,13 @@ export const en: TranslationDictionary = {
     title: "D1 Region Migration",
     subtitle:
       "Migrate all tables, indexes, FTS5 search, and rows to a second bound D1 database in chunks via Cloudflare Queue.",
-    bindingsTitle: "1. Bindings & Preflight",
+    bindingsTitle: "Bindings & Preflight",
     detectedDbs: "Detected D1 bindings: {{count}}",
     queueReady: "Task Queue (TASK_QUEUE) ready",
     queueMissing: "TASK_QUEUE binding is missing; Queue is required for chunked migration",
     needTwoTitle: "Two D1 databases must be bound",
     needTwoDesc:
-      "Create a new D1 database in your target region (e.g. `wrangler d1 create rin-apac --location apac`), bind it as a second D1 binding (such as `DB_TARGET`) in Cloudflare Dashboard → Workers & Pages → Settings → Bindings, and reload this page.",
+      "Create a new D1 database in your target region (for example, apac), bind it as a second D1 binding (such as DB_TARGET) in Cloudflare Dashboard → Workers & Pages → Settings → Bindings, and reload this page.",
     primaryBadge: "Primary",
     secondaryBadge: "Secondary",
     bindingMeta: "{{tables}} tables · ~{{rows}} rows",
@@ -1039,7 +1039,7 @@ export const en: TranslationDictionary = {
     confirmOverwriteDesc:
       'Target binding "{{target}}" currently holds {{rows}} rows. Starting will drop existing tables on "{{target}}" and copy all schema and data from "{{source}}". This cannot be undone.',
     confirmOverwriteAction: "Overwrite & Migrate",
-    progressTitle: "2. Migration Progress",
+    progressTitle: "Migration Progress",
     phaseIdle: "Idle",
     phasePreparing: "Preparing schema",
     phaseCopying: "Copying rows",
@@ -1063,9 +1063,9 @@ export const en: TranslationDictionary = {
     statusVerified: "Verified",
     statusMismatch: "Mismatch",
     statusPending: "Pending",
-    cutoverTitle: "3. Switchover Steps",
+    cutoverTitle: "Switchover Steps",
     cutoverDesc:
-      "Once verified, update your Worker's primary `DB` binding in Cloudflare Dashboard to point to the new D1 database, remove the temporary binding, and disable this plugin in Modules.",
+      "Once verified, update your Worker's primary DB binding in Cloudflare Dashboard to point to the new D1 database, remove the temporary binding, and disable this plugin in Modules.",
     startedToast: "Migration enqueued on Cloudflare Queue",
     cancelledToast: "Cancellation requested; stopping after the current chunk",
     clearedToast: "Migration history cleared",

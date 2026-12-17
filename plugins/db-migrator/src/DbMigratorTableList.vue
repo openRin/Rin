@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useAdminI18n } from "@openrin/admin-sdk";
-import { RinBadge, RinButton, RinColumn } from "@openrin/ui";
+import { RinBadge, RinButton, RinColumn, RinRow } from "@openrin/ui";
 import { ChevronDown, ChevronRight } from "lucide-vue-next";
 import { ref } from "vue";
 import type { DbMigrationTableProgress } from "./types.ts";
@@ -15,10 +15,12 @@ const expanded = ref(false);
 
 <template>
   <RinColumn :gap="2">
-    <RinButton variant="ghost" size="sm" @click="expanded = !expanded">
-      <component :is="expanded ? ChevronDown : ChevronRight" :size="14" />
-      <span>{{ t("adminDbMigrator.toggleTables", { count: tables.length }) }}</span>
-    </RinButton>
+    <RinRow align="center">
+      <RinButton type="button" variant="ghost" size="sm" @click="expanded = !expanded">
+        <component :is="expanded ? ChevronDown : ChevronRight" :size="14" />
+        <span>{{ t("adminDbMigrator.toggleTables", { count: tables.length }) }}</span>
+      </RinButton>
+    </RinRow>
 
     <div v-if="expanded" class="dbm-table-wrap">
       <table class="dbm-table">
@@ -36,7 +38,7 @@ const expanded = ref(false);
           <tr v-for="tbl in tables" :key="tbl.name">
             <td class="mono">{{ tbl.name }}</td>
             <td>
-              <RinBadge variant="neutral" size="sm">
+              <RinBadge tone="muted">
                 {{
                   tbl.isVirtualFts ? t("adminDbMigrator.kindFts") : t("adminDbMigrator.kindTable")
                 }}
@@ -47,14 +49,13 @@ const expanded = ref(false);
             <td class="num">{{ tbl.targetRows === null ? "—" : tbl.targetRows }}</td>
             <td>
               <RinBadge
-                :variant="
+                :tone="
                   tbl.targetRows === null
-                    ? 'neutral'
+                    ? 'muted'
                     : tbl.verified
                       ? 'success'
                       : 'warning'
                 "
-                size="sm"
               >
                 {{
                   tbl.targetRows === null
@@ -85,11 +86,11 @@ const expanded = ref(false);
 .dbm-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: var(--rin-text-xs);
+  font-size: 0.75rem;
 
   th,
   td {
-    padding: 8px 10px;
+    padding: 0.5rem 0.625rem;
     text-align: left;
     border-bottom: 1px solid var(--rin-border);
   }
@@ -97,7 +98,11 @@ const expanded = ref(false);
   th {
     font-weight: 600;
     color: var(--rin-text-muted);
-    background: var(--rin-bg-subtle);
+    background: var(--rin-surface-muted);
+  }
+
+  tbody tr:hover td {
+    background: var(--rin-surface-muted);
   }
 
   tr:last-child td {
@@ -110,7 +115,7 @@ const expanded = ref(false);
   }
 
   .mono {
-    font-family: var(--rin-font-mono);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   }
 }
 </style>

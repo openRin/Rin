@@ -4,16 +4,20 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { AuthTokenResponse } from "@openrin/contracts";
 import {
+  type AotPluginDispatch,
   createApiApp,
   type RegisteredServerPluginEntry,
   type RinEnv,
   resolveAllD1Bindings,
 } from "@openrin/server";
+import { RinPluginManifestSchema } from "../../../../packages/contracts/src/plugins.ts";
+import { parse } from "../../../../packages/contracts/src/validate.ts";
 import { createSqliteD1Mock } from "../../../../packages/server/src/__tests__/d1-mock.ts";
 import {
   createMockTaskQueue,
   TEST_BUILTIN_PLUGINS,
 } from "../../../../packages/server/src/__tests__/test-plugins.ts";
+import { generateApiDispatchSource } from "../../../../scripts/lib/aot-dispatch-codegen.ts";
 import dbMigratorServerPlugin from "../server.ts";
 import { DB_MIGRATOR_JOB_KEY, type DbMigratorStatusResponse } from "../types.ts";
 
@@ -302,5 +306,64 @@ describe("db-migrator plugin", () => {
       await req("/v1/admin/db-migrator/status", { headers: authHeaders })
     ).json()) as DbMigratorStatusResponse;
     expect(status.job?.status).toBe("cancelled");
+  });
+
+  test("rin-plugin.json declares queue service capability for AOT dispatch and runs under aotDispatch", async () => {
+    const rawManifest = readFileSync(resolve(import.meta.dir, "../../rin-plugin.json"), "utf8");
+    const manifest = parse(RinPluginManifestSchema, JSON.parse(rawManifest));
+    const aotSource = generateApiDispatchSource([
+      {
+        manifest,
+        serverImport: "./src/server.ts",
+        islandImports: [],
+        forced: false,
+        community: false,
+      },
+    ]);
+    expect(aotSource).toContain('API_QUEUE_PLUGIN_IDS: readonly string[] = ["db-migrator"]');
+
+    const { sourceSqlite, targetSqlite, queue, env, req, authHeaders } = await setupMigratorTest({
+      withTarget: true,
+    });
+    sourceSqlite.prepare("INSERT INTO tags (slug, name) VALUES (?, ?)").run("aot-tag", "AOT Tag");
+
+    const startRes = await req("/v1/admin/db-migrator/start", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ sourceBinding: "DB", targetBinding: "DB_TARGET" }),
+    });
+    expect(startRes.status).toBe(202);
+
+    const aotDispatch: AotPluginDispatch = {
+      resolveRoutePluginIds: () => ["db-migrator"],
+      eventSubscribers: {},
+      cronPluginIds: [],
+      queuePluginIds: ["db-migrator"],
+      alwaysActivePluginIds: [],
+    };
+    const { handleQueue } = await import("../../../../packages/server/src/runtime.ts");
+    while (queue.messages.length > 0) {
+      const batch = queue.messages.splice(0, queue.messages.length);
+      await handleQueue(
+        { messages: batch } as unknown as MessageBatch<unknown>,
+        env,
+        {} as ExecutionContext,
+        TEST_PLUGINS_WITH_MIGRATOR,
+        [],
+        undefined,
+        aotDispatch,
+      );
+    }
+
+    const finalStatus = (await (
+      await req("/v1/admin/db-migrator/status", { headers: authHeaders })
+    ).json()) as DbMigratorStatusResponse;
+    expect(finalStatus.job?.status).toBe("completed");
+    expect(finalStatus.job?.copiedRows).toBeGreaterThan(0);
+
+    const row = targetSqlite!.prepare("SELECT name FROM tags WHERE slug = ?").get("aot-tag") as {
+      name: string;
+    } | null;
+    expect(row?.name).toBe("AOT Tag");
   });
 });

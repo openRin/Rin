@@ -165,7 +165,9 @@ export async function introspectDatabase(db: D1Database): Promise<IntrospectedDa
   const masterRes = await db
     .prepare("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE sql IS NOT NULL")
     .all<SqliteMasterRow>();
-  const objects = (masterRes.results ?? []).filter((o) => !isIgnoredObjectName(o.name));
+  const objects = (masterRes.results ?? []).filter(
+    (o) => !isIgnoredObjectName(o.name) && !isIgnoredObjectName(o.tbl_name),
+  );
 
   const virtualFtsNames = new Set(
     objects.filter((o) => o.type === "table" && isVirtualFtsTableSql(o.sql)).map((o) => o.name),
