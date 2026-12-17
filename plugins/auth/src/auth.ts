@@ -6,20 +6,19 @@ import {
   RefreshTokenSchema,
   UpdateProfileSchema,
 } from "@openrin/contracts";
-import { deleteCookie, Router, setCookie } from "@openrin/contracts/router";
+import { deleteCookie, Router } from "@openrin/contracts/router";
 import {
   parseCacheEpochFromBatchResult,
   prepareCacheEpochBumpStatement,
   SETTING_KEYS,
 } from "@openrin/core";
-import { findOne, prepInsert, prepUpdate, type TableRow, updateRow } from "@openrin/db";
+import { findOne, prepUpdate, type TableRow, updateRow } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
 import { invalidateAuthCache, requireAuth, SESSION_COOKIE_NAME } from "@openrin/server/auth";
 import {
   generateOpaqueToken,
   getOrCreateSigningSecret,
   hashPassword,
-  needsPasswordRehash,
   sha256Hex,
   signAccessToken,
   verifyPassword,
@@ -27,28 +26,16 @@ import {
 import { AppError, validateJson } from "@openrin/server/errors";
 import { rateLimit } from "@openrin/server/rate-limit";
 import { toUserDto } from "@openrin/server/utils";
-
-const SESSION_TTL_SECONDS = 60 * 60 * 24 * 14;
-const ACCESS_TOKEN_TTL_SECONDS = 60 * 15;
+import {
+  ACCESS_TOKEN_TTL_SECONDS,
+  issueLoginSession,
+  parseStoredSecret,
+  SESSION_TTL_SECONDS,
+  type SecretRow,
+} from "./auth-session.ts";
 
 interface SessionIdRow {
   id: string;
-}
-
-interface SecretRow {
-  value_json: string;
-}
-
-function parseStoredSecret(row: SecretRow | undefined): string | undefined {
-  if (!row?.value_json) {
-    return undefined;
-  }
-  try {
-    const parsed = JSON.parse(row.value_json);
-    return typeof parsed === "string" && parsed.length >= 16 ? parsed : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 export function createAuthRoutes() {
@@ -92,63 +79,15 @@ export function createAuthRoutes() {
         throw new AppError("UNAUTHORIZED", 401, "auth.invalidCredentials");
       }
 
-      const sessionToken = generateOpaqueToken(32);
-      const refreshToken = generateOpaqueToken(32);
-      const sessionId = crypto.randomUUID();
-      const nowIso = new Date().toISOString();
-      const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000).toISOString();
-      const shouldUpgradeHash = needsPasswordRehash(userRow.password_hash!);
-      const [tokenHash, refreshTokenHash, upgradedHash] = await Promise.all([
-        sha256Hex(sessionToken),
-        sha256Hex(refreshToken),
-        shouldUpgradeHash ? hashPassword(input.password) : Promise.resolve(null),
-      ]);
-
-      await db.batch([
-        prepInsert(db, "sessions", {
-          id: sessionId,
-          user_id: userRow.id,
-          token_hash: tokenHash,
-          refresh_token_hash: refreshTokenHash,
-          mode: input.mode,
-          user_agent: c.req.header("User-Agent") ?? "",
-          ip_address: c.req.header("CF-Connecting-IP") ?? "",
-          expires_at: expiresAt,
-          created_at: nowIso,
-        }),
-        ...(upgradedHash
-          ? [
-              prepUpdate(
-                db,
-                "users",
-                { password_hash: upgradedHash, updated_at: nowIso },
-                { id: userRow.id },
-              ),
-            ]
-          : []),
-      ]);
-
-      const responseBody: AuthTokenResponse = {
-        user: toUserDto(userRow),
-      };
-
-      if (input.mode === "cookie") {
-        const isHttps = new URL(c.req.url).protocol === "https:";
-        setCookie(c, SESSION_COOKIE_NAME, sessionToken, {
-          path: "/",
-          httpOnly: true,
-          secure: isHttps,
-          sameSite: "Lax",
-          maxAge: SESSION_TTL_SECONDS,
-        });
-      } else {
-        const secret = await getOrCreateSigningSecret(db, envSecret ?? preloadedSecret, c.env.DB);
-        responseBody.accessToken = await timing.time("token_sign", () =>
-          signAccessToken({ sub: userRow.id, sid: sessionId }, secret, ACCESS_TOKEN_TTL_SECONDS),
-        );
-        responseBody.refreshToken = refreshToken;
-        responseBody.expiresIn = ACCESS_TOKEN_TTL_SECONDS;
-      }
+      const responseBody = await issueLoginSession({
+        c,
+        db,
+        userRow,
+        password: input.password,
+        mode: input.mode,
+        envSecret,
+        preloadedSecret,
+      });
 
       return c.json(responseBody);
     },
