@@ -920,10 +920,27 @@ html.theme-classic[data-color-mode="dark"] .classic-header-actions .rin-header-l
 
 .classic-pagination {
   margin-top: 1rem;
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 0.75rem;
   font-size: 0.875rem;
+}
+
+.classic-pagination-prev {
+  grid-column: 1;
+  justify-self: start;
+}
+
+.classic-pagination-info {
+  grid-column: 2;
+  justify-self: center;
+  text-align: center;
+}
+
+.classic-pagination-next {
+  grid-column: 3;
+  justify-self: end;
 }
 
 /* Entry Detail: 1:1 with origin/main feed.tsx */

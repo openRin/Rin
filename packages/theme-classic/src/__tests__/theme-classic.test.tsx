@@ -458,4 +458,60 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(entryHtml).toContain('class="classic-toc-group"');
     expect(entryHtml).toContain('href="#child"');
   });
+
+  test("renders centered 3-column pagination grid on first and last pages", async () => {
+    const site = createTestSite();
+    const render = { origin: "https://rin.example", pathname: "/" };
+    const sampleEntry = {
+      id: 1,
+      slug: "hello-world",
+      type: "post" as const,
+      status: "published" as const,
+      listed: true,
+      author: { id: 1, username: "xeu", displayName: "Xeu", avatarUrl: null },
+      locale: "en" as const,
+      requestedLocale: "en" as const,
+      isFallbackLocale: false,
+      availableLocales: ["en" as const],
+      title: "Hello World",
+      summary: "Summary",
+      aiSummary: null,
+      coverImage: null,
+      publishedAt: "2026-12-15T00:00:00Z",
+      updatedAt: "2026-12-15T00:00:00Z",
+      readingTimeMinutes: 1,
+      pinned: false,
+      tags: [],
+    };
+
+    const page1Html = await renderHtmlDocument(
+      themeClassic.pages.Home({
+        model: { site, entries: [sampleEntry], total: 20, page: 1, pageSize: 10 },
+        slots: {},
+        render,
+      }),
+    );
+    expect(page1Html).toContain('<nav class="classic-pagination" aria-label="Pagination">');
+    expect(page1Html).not.toContain("classic-pagination-prev");
+    expect(page1Html).toContain("classic-pagination-info");
+    expect(page1Html).toContain("classic-pagination-next");
+
+    const page2Html = await renderHtmlDocument(
+      themeClassic.pages.Home({
+        model: { site, entries: [sampleEntry], total: 20, page: 2, pageSize: 10 },
+        slots: {},
+        render: { origin: "https://rin.example", pathname: "/page/2" },
+      }),
+    );
+    expect(page2Html).toContain('<nav class="classic-pagination" aria-label="Pagination">');
+    expect(page2Html).toContain("classic-pagination-prev");
+    expect(page2Html).toContain("classic-pagination-info");
+    expect(page2Html).not.toContain("classic-pagination-next");
+
+    const classicLess = readFileSync(resolve(import.meta.dir, "../styles/classic.less"), "utf8");
+    expect(classicLess).toMatch(
+      /\.classic-pagination\s*\{[^}]*grid-template-columns:\s*1fr auto 1fr;/,
+    );
+    expect(classicLess).toMatch(/\.classic-pagination-info\s*\{[^}]*grid-column:\s*2;/);
+  });
 });

@@ -5,7 +5,6 @@ import {
   Masonry,
   RinEmptyState,
   Row,
-  Spacer,
   Surface,
   Text,
   type ThemePageProps,
@@ -67,31 +66,23 @@ export function Home({ model, slots, render }: ThemePageProps<HomePageViewModel>
             )}
 
             {totalPages > 1 ? (
-              <Row
-                as="nav"
-                gap={3}
-                align="center"
-                class="classic-pagination"
-                aria-label="Pagination"
-              >
+              <nav class="classic-pagination" aria-label="Pagination">
                 {prevHref ? (
-                  <a href={prevHref} rel="prev" class="classic-pill-btn">
+                  <a href={prevHref} rel="prev" class="classic-pill-btn classic-pagination-prev">
                     {site.t("entry.prevPage")}
                   </a>
                 ) : null}
 
-                <Spacer />
-                <Text size="xs" tone="muted">
+                <Text size="xs" tone="muted" class="classic-pagination-info">
                   {site.t("entry.pageInfo", { page, totalPages })}
                 </Text>
-                <Spacer />
 
                 {nextHref ? (
-                  <a href={nextHref} rel="next" class="classic-pill-btn">
+                  <a href={nextHref} rel="next" class="classic-pill-btn classic-pagination-next">
                     {site.t("entry.nextPage")}
                   </a>
                 ) : null}
-              </Row>
+              </nav>
             ) : null}
           </>
         )}
