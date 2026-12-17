@@ -1,4 +1,4 @@
-# Community Plugins & Themes
+# Install & Manage Plugins
 
 Rin bundles plugins and themes at build time during `bun run build`, so there is no runtime downloading. When no community plugins are configured, Rin makes no extra network requests and adds no extra bundle size.
 
@@ -28,9 +28,9 @@ If a plugin lives in a private repository, provide `GITHUB_TOKEN` in the build e
 RIN_PLUGINS="local:./my-plugin" bun run build
 ```
 
-### Pruning & Opt-in Built-in Plugins (`RIN_BUILTIN_PLUGINS` / `RIN_PLUGINS`)
+### Pruning & Opt-in Built-in Plugins
 
-Rin includes 15 default built-in plugins in `plugins/*`, plus optional built-in plugins (such as `db-migrator`) that are **not** bundled by default.
+Rin includes 18 default built-in plugins in `plugins/*`, plus optional built-in plugins (such as `db-migrator`) that are **not** bundled by default.
 
 To include an opt-in built-in plugin, add `builtin:<id>` to `RIN_PLUGINS`:
 
@@ -41,7 +41,7 @@ RIN_PLUGINS="builtin:db-migrator" bun run build
 To customize the exact list of built-in plugins bundled at build time, set `RIN_BUILTIN_PLUGINS`:
 
 ```bash
-RIN_BUILTIN_PLUGINS="auth,entries,media,renderer-jsx,themes" bun run build
+RIN_BUILTIN_PLUGINS="admin-console,auth,entries,media,renderer-jsx,themes,modules" bun run build
 ```
 
 ## Available Plugins
@@ -50,18 +50,20 @@ RIN_BUILTIN_PLUGINS="auth,entries,media,renderer-jsx,themes" bun run build
 
 | ID | Description |
 | :--- | :--- |
+| `admin-console` | Admin dashboard, system notices, general settings, and R2 cache rules |
 | `auth` | Authentication, sessions, PATs, GitHub OAuth, and RBAC |
 | `entries` | Posts, pages, multi-lingual translations, and Queue compilation |
 | `renderer-jsx` | Edge SSR JSX renderer and Live Islands runtime |
-| `themes` | Theme registry, settings, and active theme resolution |
+| `modules` | Module toggling, plugin config, purge, and GitHub App deploy panel |
 
 ### Default Bundled Built-in Plugins
 
 | ID | Default Runtime State | Description |
 | :--- | :--- | :--- |
-| `media` | Enabled | Media library, R2/S3 signed uploads, and image variants |
+| `themes` | Enabled | Theme registry, settings, and active theme switching |
+| `media` | Enabled | Media library, R2/S3 signed uploads, URL rewriting, and image variants |
 | `tags` | Enabled | Entry tagging, tag cloud, and tag filtering |
-| `comments` | Enabled | Nested comments, moderation, Turnstile, and webhooks |
+| `comments` | Enabled | Nested comments, moderation, and Turnstile |
 | `search` | Enabled | Multi-lingual D1 FTS5 full-text search |
 | `moments` | Enabled | Short-form status stream and microblog |
 | `friends` | Enabled | Blogroll links, applications, and Cron health checks |
@@ -69,9 +71,10 @@ RIN_BUILTIN_PLUGINS="auth,entries,media,renderer-jsx,themes" bun run build
 | `analytics-insights` | Enabled | Time-series visit & comment charts with tiered compaction |
 | `ai-summary` | Disabled | OpenAI-compatible summaries and batch translation via Queue |
 | `importer` | Enabled | Markdown, WordPress XML, and Rin `.zip` backup import/export |
-| `mcp` | Enabled | Built-in Streamable HTTP MCP server (`/mcp`) |
+| `notifications` | Enabled | Unified Notification Hub (Webhook, Resend, Cloudflare Email Sending, and plugin channels) |
+| `mcp` | Enabled | Built-in Streamable HTTP MCP server (`/api/mcp`) |
 
-### Opt-in Official Built-in Plugins (Require Explicit ENV)
+### Opt-in Official Built-in Plugins
 
 These plugins live in `plugins/*` and are **not installed by default**. Enable them at build time via `RIN_PLUGINS="builtin:<id>"` (or include `<id>` in `RIN_BUILTIN_PLUGINS`):
 
@@ -79,12 +82,13 @@ These plugins live in `plugins/*` and are **not installed by default**. Enable t
 | :--- | :--- | :--- |
 | `db-migrator` | `builtin:db-migrator` | D1 database region migrator (requires 2 bound D1 databases + `TASK_QUEUE`) |
 
-### Official External Themes & Plugins (GitHub `RIN_PLUGINS`)
+### Official External Themes & Plugins
 
 | Spec | Description |
 | :--- | :--- |
 | `openRin/theme-shiue#main` | Shiue community theme |
 | `openRin/plugin-demo-mode` | Read-only demo sandbox mode and sample data seeder |
+| `openRin/plugin-mailbox` | Cloudflare Email Routing receiver and admin-only two-panel inbox |
 
 ## Building Your Own Plugin or Theme
 
@@ -111,9 +115,7 @@ bun add -D @openrin/plugin-kernel @openrin/contracts @openrin/theme-sdk
   "kind": "plugin",
   "name": "Hello Plugin",
   "version": "1.0.0",
-  "entries": {
-    "server": "./src/server.ts"
-  }
+  "server": "./src/server.ts"
 }
 ```
 

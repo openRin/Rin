@@ -1,8 +1,8 @@
-# Operational Best Practices
+# Best Practices
 
 This playbook summarizes recommended configurations and day-to-day operational practices for running Rin reliably on the Cloudflare Workers + D1 + Queue free tier.
 
-## 1. Cloudflare Free Tier Optimization
+## Cloudflare Free Tier Optimization
 
 Rin runs out of the box with zero paid bindings. Follow these practices to minimize Worker invocations and CPU time:
 
@@ -20,7 +20,7 @@ Rin runs out of the box with zero paid bindings. Follow these practices to minim
 
 ---
 
-## 2. Caching & Freshness Strategy (`r2.cache`)
+## Caching & Freshness Strategy
 
 Under **Admin → Site Settings → R2 Cache Policy**, configure each resource group according to its update pattern:
 
@@ -31,11 +31,11 @@ Under **Admin → Site Settings → R2 Cache Policy**, configure each resource g
 | **Static Media** (`media`) | `public, max-age=31536000, immutable` | Long-term immutable caching for fingerprinted assets and uploaded media |
 
 > [!TIP]
-> After bulk-importing content via `/admin/import` or switching themes, click **Rebuild Mirror** in **Site Settings** to regenerate all static pages in R2.
+> Site-wide changes (such as bulk imports, theme switches, or cache rule updates) mark the mirror as needing refresh—click **Refresh Site Mirror** once in the top banner after finishing all adjustments.
 
 ---
 
-## 3. Security & Anti-Spam Checklist
+## Security & Anti-Spam Checklist
 
 1. **Maintain Strict Two-Bucket Isolation (`SITE_BUCKET` vs `MEDIA_BUCKET`)**
    - `SITE_BUCKET` serves `text/html` on your primary blog domain and must **never** store user-uploaded media or attachments (to prevent XSS).
@@ -43,7 +43,7 @@ Under **Admin → Site Settings → R2 Cache Policy**, configure each resource g
 2. **Enable Cloudflare Turnstile**
    - Configure Turnstile `Site Key` and `Secret Key` in **Site Settings → Moderation** to protect both public comment threads and the friend-link application form.
 3. **Require Comment Approval When Needed**
-   - Enable **Require approval** (`comments.requireApproval`) in **Site Settings → Comments** if you encounter spam, and pair it with a Webhook in **Site Settings → Webhook** for instant moderation alerts.
+   - Enable **Require approval** (`comments.requireApproval`) in **Site Settings → Comments** if you encounter spam, and configure a Webhook or email channel under **Admin → Notifications** for instant moderation alerts.
 4. **Use Least-Privilege API / MCP Tokens**
    - Issue `author`-role `rin_pat_*` tokens instead of `admin` tokens for AI writing assistants or automated draft scripts, and revoke unused tokens at `/admin/tokens`.
 5. **Keep Regular `.zip` Backups**
@@ -51,7 +51,7 @@ Under **Admin → Site Settings → R2 Cache Policy**, configure each resource g
 
 ---
 
-## 4. Content, Multilingual & Media Workflow Tips
+## Content & Media Workflow Tips
 
 - **Draft in Your Default Locale First**: Finalize and publish in `defaultLocale` before running single-entry or **Batch Translate** in **Entries** so you avoid re-translating frequent edits.
 - **Control List Visibility**: If not every post is translated into all enabled languages, enable **Show untranslated entries in list** (`showUntranslatedInList`) under **Site Settings → Localization** so readers on secondary locales never see empty feeds.
@@ -60,7 +60,7 @@ Under **Admin → Site Settings → R2 Cache Policy**, configure each resource g
 
 ---
 
-## 5. Troubleshooting Quick Reference
+## Troubleshooting Quick Reference
 
 | Symptom | Likely Cause | Resolution |
 | :--- | :--- | :--- |

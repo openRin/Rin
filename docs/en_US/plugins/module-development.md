@@ -1,4 +1,4 @@
-# Feature Plugin Development
+# Feature Modules & Server
 
 Rin runs plugins on `@openrin/plugin-kernel` and `@openrin/edge-core`. Plugins split their code into `server`, `ssr`, `admin`, `configSchema`, and `migrations` entrypoints, with built-in support for service injection, live fragments, declarative admin resources, and automatic cleanup on disable.
 
@@ -51,6 +51,8 @@ Common server capabilities:
 - `@openrin/edge-core/live`: Register dynamic `<cf-live>` fragments with `live.fragment()`.
 - `cacheScopeMiddleware(scope)` (`@openrin/server/cache-scope`): Set `X-Rin-Cache-Scope` headers on mutating plugin routes so PoP Edge Cache and the R2 mirror invalidate cleanly. (Import server helpers from leaf `@openrin/server/*` subpaths such as `@openrin/server/auth`, `@openrin/server/errors`, `@openrin/server/task-queue`, and `@openrin/server/utils`.)
 - `ctx.on("admin:settings-sections", ...)`: Register a declarative `AdminSettingsSection` (`read`, `write`, `afterWrite`) to expose plugin-owned settings through `GET/PATCH /v1/admin/settings` (`sections.<id>`). Declare `"admin:settings-sections"` in `rin-plugin.json` `serverCapabilities.events` for AOT on-demand activation.
+- `email.register(id, handler)`: Inject `"email"` to handle inbound Cloudflare Email Routing messages (declare `"email"` in `serverCapabilities.services` for AOT dispatch).
+- `notifier.registerProvider(...)` / `notifier.registerEvent(...)`: Register custom delivery providers or subscribable events with the unified Notification Hub, and dispatch asynchronously via `notifier.enqueue(event, payload)`.
 
 ## SSR Entry (`entries.ssr`)
 

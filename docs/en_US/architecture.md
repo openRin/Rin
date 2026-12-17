@@ -10,8 +10,8 @@ The workspace is organized as a strict downward Acyclic DAG across six layers:
 - **Layer 2 (Edge kernel)**: `@openrin/edge-core` wraps Cloudflare D1, R2, background tasks, page caching, declarative Admin resources, and `<cf-live>` live fragments (see [Edge Kernel](./edge-kernel.md)).
 - **Layer 3 (Core & SDKs)**: `@openrin/core`, `@openrin/theme-sdk`, and `@openrin/admin-sdk` provide shared blog helpers, the storefront SSR SDK, and the Admin SDK.
 - **Layer 4 (Themes & server shell)**: `@openrin/theme-classic` provides the default theme, and `@openrin/server` provides the empty-shell API runtime.
-- **Layer 5 (Plugins workspace)**: `plugins/*` contains all 15 default built-in plugins (`auth`, `entries`, `media`, `renderer-jsx`, `themes`, `tags`, `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`, `mcp`) plus opt-in `db-migrator`, bundled alongside community plugins via `RIN_BUILTIN_PLUGINS` and `RIN_PLUGINS` (see [Plugin Architecture & Manifest](./plugins/overview.md)).
-- **Layer 6 (Empty-shell applications)**: `apps/web` is the empty-shell Cloudflare Worker entrypoint; `apps/admin` is the empty-shell Vue 3 admin console under `/admin/` that mounts bundled admin plugins at boot.
+- **Layer 5 (Plugins workspace)**: `plugins/*` contains all 18 default built-in plugins (`admin-console`, `auth`, `entries`, `media`, `renderer-jsx`, `themes`, `tags`, `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`, `notifications`, `modules`, `mcp`; with `admin-console`, `auth`, `entries`, `renderer-jsx`, and `modules` locked) plus opt-in `db-migrator`, bundled alongside community plugins via `RIN_BUILTIN_PLUGINS` and `RIN_PLUGINS` (see [Architecture & Manifest](./plugins/overview.md)).
+- **Layer 6 (Empty-shell applications)**: `apps/web` is the empty-shell Cloudflare Worker entrypoint (`fetch`, `scheduled`, `queue`, and `email` handlers); `apps/admin` is a 100% pure dynamic Vue 3 shell under `/admin/` where Dashboard, Login, Setup, Settings, and Modules are all mounted from plugins at boot.
 
 Community themes (such as [Shiue](https://github.com/openRin/theme-shiue)) and plugins live in their own repositories and are bundled in at build time via `RIN_PLUGINS`.
 
@@ -21,7 +21,7 @@ flowchart TB
     L2["Layer 2: Edge Kernel (@openrin/edge-core)"]
     L3["Layer 3: Core & SDKs (@openrin/core, theme-sdk, admin-sdk)"]
     L4["Layer 4: Themes & Server Shell (@openrin/theme-classic, @openrin/server)"]
-    L5["Layer 5: Plugins Workspace (plugins/*: 15 Built-in + db-migrator + Community)"]
+    L5["Layer 5: Plugins Workspace (plugins/*: 18 Built-in + db-migrator + Community)"]
     L6["Layer 6: Empty-Shell Apps (apps/web Worker, apps/admin Vue 3 SPA)"]
     L1 --> L2 --> L3 --> L4 --> L5 --> L6
 ```
@@ -51,7 +51,7 @@ flowchart TD
 
 ## Database, Queue, and Optional Bindings
 
-Rin runs on Cloudflare's Free Tier with a D1 database (`DB`) and a Cloudflare Queue (`TASK_QUEUE`, `max_batch_size: 1`). Every heavy task—Markdown/HTML compilation (`HTMLRewriter` sanitization), AI summaries & batch translation, chunked R2 mirror rebuilds, native `CompressionStream` archive processing, and webhook delivery—executes in Queue invocations with a fresh 10ms CPU budget (zero `waitUntil`), ensuring identical behavior across the Admin browser, CLI, and MCP clients. Passwords use native `node:crypto` `scrypt`, and media uploads support signed R2/S3 `PUT` URLs (`presign` → `PUT` → `complete`).
+Rin runs on Cloudflare's Free Tier with a D1 database (`DB`) and a Cloudflare Queue (`TASK_QUEUE`, `max_batch_size: 1`). Every heavy task—Markdown/HTML compilation (`HTMLRewriter` sanitization), AI summaries & batch translation, media URL rewrites (`media:rewrite-urls`), chunked R2 mirror rebuilds, native `CompressionStream` archive processing, and unified notifications (Webhook / Resend / Cloudflare Email Sending)—executes in Queue invocations with a fresh 10ms CPU budget (zero `waitUntil`), ensuring identical behavior across the Admin browser, CLI, and MCP clients. Site-wide mutations (theme switches, site settings, module toggles) mark the mirror dirty (`_rin_mirror_dirty.json`) for a single manual one-click rebuild rather than triggering repeated full rebuilds. The Worker also exposes an `email()` handler (`EmailService` + `API_EMAIL_PLUGIN_IDS` AOT dispatch) for Cloudflare Email Routing plugins such as `openrin/plugin-mailbox`. Passwords use native `node:crypto` `scrypt`, and media uploads support signed R2/S3 `PUT` URLs (`presign` → `PUT` → `complete`).
 
 ```mermaid
 flowchart LR

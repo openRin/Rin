@@ -1,4 +1,4 @@
-# Plugin Best Practices & Pitfalls
+# Best Practices & Pitfalls
 
 This guide summarizes Rin's engineering constraints for Cloudflare Workers Free Tier, the strict Acyclic DAG, plugin lifecycle & data isolation, and security/UI discipline, followed by concrete anti-pattern vs fix comparisons.
 

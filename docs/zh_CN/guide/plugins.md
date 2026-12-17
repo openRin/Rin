@@ -28,9 +28,9 @@ RIN_PLUGINS="
 RIN_PLUGINS="local:./my-plugin" bun run build
 ```
 
-### 裁剪与按需启用内置插件（`RIN_BUILTIN_PLUGINS` / `RIN_PLUGINS`）
+### 裁剪与按需启用内置插件
 
-`plugins/*` 中包含 15 个默认打包的内置插件，以及默认**不安装**的可选内置插件（例如 `db-migrator`）。
+`plugins/*` 中包含 18 个默认打包的内置插件，以及默认**不安装**的可选内置插件（例如 `db-migrator`）。
 
 若要启用可选内置插件，请在 `RIN_PLUGINS` 中显式添加 `builtin:<id>`：
 
@@ -41,7 +41,7 @@ RIN_PLUGINS="builtin:db-migrator" bun run build
 如果你希望完全自定义构建期打包的内置插件子集，可以显式设置 `RIN_BUILTIN_PLUGINS`：
 
 ```bash
-RIN_BUILTIN_PLUGINS="auth,entries,media,renderer-jsx,themes" bun run build
+RIN_BUILTIN_PLUGINS="admin-console,auth,entries,media,renderer-jsx,themes,modules" bun run build
 ```
 
 ## 可用插件列表
@@ -50,18 +50,20 @@ RIN_BUILTIN_PLUGINS="auth,entries,media,renderer-jsx,themes" bun run build
 
 | 插件 ID | 说明 |
 | :--- | :--- |
+| `admin-console` | 管理后台仪表盘、全局系统通知、基础站点设置与 R2 缓存策略 |
 | `auth` | 用户认证、会话、API 令牌、GitHub OAuth 与角色权限 |
 | `entries` | 文章与页面管理、多语言版本及 Queue 异步编译 |
 | `renderer-jsx` | 边缘端 SSR JSX 渲染器与 Live Islands 运行时 |
-| `themes` | 主题注册表、主题配置与外观切换 |
+| `modules` | 功能模块启停、插件配置、数据清理与 GitHub App 部署面板 |
 
 ### 默认打包的内置插件
 
 | 插件 ID | 默认运行时状态 | 说明 |
 | :--- | :--- | :--- |
-| `media` | 启用 | 媒体库、R2/S3 签名直传与多规格图片变体 |
+| `themes` | 启用 | 主题注册表、主题配置与外观切换（支持启用/停用主题） |
+| `media` | 启用 | 媒体库、R2/S3 签名直传、存量 URL 重写与多规格图片变体 |
 | `tags` | 启用 | 文章标签、标签云目录与按标签筛选 |
-| `comments` | 启用 | 嵌套评论、审核流、Turnstile 验证与 Webhook |
+| `comments` | 启用 | 嵌套评论、审核流与 Turnstile 验证 |
 | `search` | 启用 | 基于 D1 FTS5 的多语言全文搜索 |
 | `moments` | 启用 | 轻量动态与短内容信息流 |
 | `friends` | 启用 | 友链展示、自助申请与 Cron 定时健康检查 |
@@ -69,9 +71,10 @@ RIN_BUILTIN_PLUGINS="auth,entries,media,renderer-jsx,themes" bun run build
 | `analytics-insights` | 启用 | 访问与评论时序堆叠图表及分层自动压缩 |
 | `ai-summary` | 关闭 | 兼容 OpenAI 的 AI 摘要与 Queue 批量翻译 |
 | `importer` | 启用 | Markdown、WordPress XML 与 Rin `.zip` 备份导入导出 |
-| `mcp` | 启用 | 内置 Streamable HTTP MCP 服务端（`/mcp`） |
+| `notifications` | 启用 | 统一通知中心（支持 Webhook、Resend 与 Cloudflare 邮件发送及插件扩展） |
+| `mcp` | 启用 | 内置 Streamable HTTP MCP 服务端（`/api/mcp`） |
 
-### 按需启用官方内置插件（默认不安装，需显式配置环境变量）
+### 按需启用官方内置插件
 
 以下插件位于 `plugins/*`，**默认构建不会安装**，需在构建环境变量 `RIN_PLUGINS` 中显式配置 `builtin:<id>`（或在 `RIN_BUILTIN_PLUGINS` 中包含该 ID）：
 
@@ -79,12 +82,13 @@ RIN_BUILTIN_PLUGINS="auth,entries,media,renderer-jsx,themes" bun run build
 | :--- | :--- | :--- |
 | `db-migrator` | `builtin:db-migrator` | D1 数据库跨区迁移插件（需绑定两个 D1 数据库与 `TASK_QUEUE`） |
 
-### 官方扩展主题与外部插件（通过 GitHub `RIN_PLUGINS` 安装）
+### 官方扩展主题与外部插件
 
 | 配置写法 | 说明 |
 | :--- | :--- |
 | `openRin/theme-shiue#main` | Shiue 社区主题 |
 | `openRin/plugin-demo-mode` | 只读演示沙盒模式与示例数据播种 |
+| `openRin/plugin-mailbox` | 接入 Cloudflare Email Routing 的管理员双栏邮箱收件箱 |
 
 ## 开发插件或主题
 
@@ -111,9 +115,7 @@ bun add -D @openrin/plugin-kernel @openrin/contracts @openrin/theme-sdk
   "kind": "plugin",
   "name": "Hello Plugin",
   "version": "1.0.0",
-  "entries": {
-    "server": "./src/server.ts"
-  }
+  "server": "./src/server.ts"
 }
 ```
 

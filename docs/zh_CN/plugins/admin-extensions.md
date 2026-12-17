@@ -1,4 +1,4 @@
-# 管理后台扩展指南
+# 管理后台扩展
 
 扩展 Rin 管理后台有两种方式：
 
@@ -66,8 +66,13 @@ export default defineAdminPlugin({
 - `settings:sections`：站点设置页面扩展区块，配合 `@openrin/admin-sdk` 的 `ensureSettingsSection(form, id, defaults)` 即可响应式读写 `sections.<id>`。
 - `settings:tabs`：站点设置扩展标签页
 - `header:actions`：后台顶栏操作区
+- `shell:notices`：全局顶部系统通知横幅区域（如数据库迁移提醒、镜像待刷新提示）
+- `sidebar:footer`：后台侧边栏底部区域（如当前登录用户信息与个人设置入口）
 - `root:overlay`：全局浮层组件
 
-## 管理端内核事件
+## 管理端内核事件与扩展 API
 
 - `ctx.on("admin:refresh-notices", ...)`：订阅全局后台系统通知刷新（可通过 `getAdminPluginHost().kernel.events.parallel("admin:refresh-notices", { isAdmin, force })` 触发）。
+
+- `admin.addMessages(locale, messages)`：同时支持扁平点号键（如 `{ "plugin.mailbox.nav": "邮箱收件箱" }`）与嵌套对象（如 `{ plugin: { mailbox: { nav: "邮箱收件箱" } } }`）。
+- `admin.addRootRoute(route)`：注册顶层全屏路由（例如登录页、初始化向导页），不嵌套在后台侧边栏壳层内部。

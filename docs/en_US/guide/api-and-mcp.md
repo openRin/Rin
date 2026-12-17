@@ -1,4 +1,4 @@
-# API Tokens & MCP Server
+# API & MCP
 
 Create a Personal Access Token (`rin_pat_*`) in Admin to authenticate both Rin's HTTP REST API (`/api/v1/*`) and the built-in Streamable HTTP MCP server (`/api/mcp`).
 

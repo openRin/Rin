@@ -1,4 +1,4 @@
-# Local Dev, Testing & Publishing
+# Testing & Publishing
 
 Use the `local:` prefix to load a plugin directly from your filesystem while developing, without pushing to GitHub on every edit.
 

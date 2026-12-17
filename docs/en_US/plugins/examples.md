@@ -1,4 +1,4 @@
-# Plugin Development Examples
+# Plugin Examples
 
 These three end-to-end examples align directly with Rin's actual kernel and SDKs, covering full-stack CRUD, Queue-driven async work, and Admin settings sections with `<cf-live>` fragments.
 

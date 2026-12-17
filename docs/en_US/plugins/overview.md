@@ -1,4 +1,4 @@
-# Plugin Architecture & Manifest (`rin-plugin.json`)
+# Architecture & Manifest
 
 Rin splits plugins by target runtime, bundles them statically during `bun run build`, and lets you enable, disable, or purge them at runtime. When no community plugins are configured, Rin makes no extra network requests and adds no extra bundle weight.
 
@@ -7,7 +7,7 @@ Rin splits plugins by target runtime, bundles them statically during `bun run bu
 
 ## Built-in and Community Plugins
 
-Rin keeps all 15 default built-in plugins (`auth`, `entries`, `media`, `renderer-jsx`, `themes`, `tags`, `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`, `mcp`) plus opt-in official plugins (such as `db-migrator` enabled via `RIN_PLUGINS="builtin:db-migrator"`) in the top-level `plugins/*` workspace, running them on the exact same lifecycle and storage contract as community plugins. Community plugins have the same access to service injection, isolated KV, D1 migrations, and cleanup as built-in ones.
+Rin keeps all 18 default built-in plugins (`admin-console`, `auth`, `entries`, `media`, `renderer-jsx`, `themes`, `tags`, `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`, `notifications`, `modules`, `mcp`; with `admin-console`, `auth`, `entries`, `renderer-jsx`, and `modules` locked) plus opt-in official plugins (such as `db-migrator` enabled via `RIN_PLUGINS="builtin:db-migrator"`) in the top-level `plugins/*` workspace, running them on the exact same lifecycle and storage contract as community plugins. Community plugins have the same access to service injection, isolated KV, D1 migrations, and cleanup as built-in ones.
 
 ## Build-Time Sync & Multi-Target Bundle Splitting
 
@@ -55,7 +55,7 @@ stateDiagram-v2
 flowchart LR
   KERNEL["@openrin/plugin-kernel (DI & Event Bus)"]
   KERNEL --> SERVER_SVC["Core Server: router / db / settings / cache / auth"]
-  KERNEL --> ASYNC_SVC["Async & Platform: queue / cron / ai / storage / notifier"]
+  KERNEL --> ASYNC_SVC["Async & Platform: queue / cron / email / ai / storage / notifier"]
   KERNEL --> EDGE_SVC["Edge Core: resources (@openrin/edge-core/resources) / live (@openrin/edge-core/live)"]
   KERNEL --> SSR_SVC["SSR: ssr / ssrMedia (@openrin/plugin-kernel/ssr)"]
   KERNEL --> ADMIN_SVC["Admin: admin (@openrin/plugin-kernel/admin)"]

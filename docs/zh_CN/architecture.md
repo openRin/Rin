@@ -10,8 +10,8 @@ Rin 运行在 Cloudflare Workers 和 D1 上。底层只负责和 Cloudflare 平�
 - **第 2 层（边缘内核）**：`@openrin/edge-core` 封装 Cloudflare 的数据库、存储、后台任务、页面缓存、声明式资源和 `<cf-live>` 实时片段能力（详见 [边缘内核](./edge-kernel.md)）。
 - **第 3 层（核心与 SDK）**：`@openrin/core`、`@openrin/theme-sdk` 和 `@openrin/admin-sdk` 分别提供博客共享核心、前台主题渲染 SDK 与管理后台 SDK。
 - **第 4 层（主题与服务端空壳）**：`@openrin/theme-classic` 提供默认主题，`@openrin/server` 提供纯空壳 API 运行时。
-- **第 5 层（插件工作区）**：`plugins/*` 存放全部 15 个默认内置插件（`auth`、`entries`、`media`、`renderer-jsx`、`themes`、`tags`、`comments`、`search`、`moments`、`friends`、`analytics`、`analytics-insights`、`ai-summary`、`importer`、`mcp`）及可选官方插件 `db-migrator`，构建时与社区插件一起通过 `RIN_BUILTIN_PLUGINS` 和 `RIN_PLUGINS` 同步打包（详见 [插件架构概览](./plugins/overview.md)）。
-- **第 6 层（应用入口）**：`apps/web` 是运行在边缘的纯空壳 Worker 入口；`apps/admin` 是托管在 `/admin/` 下的 Vue 3 空壳管理后台，在启动时挂载打包进来的后台插件。
+- **第 5 层（插件工作区）**：`plugins/*` 存放全部 18 个默认内置插件（`admin-console`、`auth`、`entries`、`media`、`renderer-jsx`、`themes`、`tags`、`comments`、`search`、`moments`、`friends`、`analytics`、`analytics-insights`、`ai-summary`、`importer`、`notifications`、`modules`、`mcp`；其中 `admin-console`、`auth`、`entries`、`renderer-jsx`、`modules` 为核心锁定插件）及可选官方插件 `db-migrator`，构建时与社区插件一起通过 `RIN_BUILTIN_PLUGINS` 和 `RIN_PLUGINS` 同步打包（详见 [插件架构与清单](./plugins/overview.md)）。
+- **第 6 层（应用入口）**：`apps/web` 是运行在边缘的纯空壳 Worker 入口（导出 `fetch`、`scheduled`、`queue` 与 `email` 四个处理器）；`apps/admin` 是托管在 `/admin/` 下的 100% 纯动态 Vue 3 空壳管理后台（仪表盘、登录、初始化、设置与模块页均由插件注册）。
 
 社区主题（例如 [Shiue](https://github.com/openRin/theme-shiue)）和社区插件存放在各自独立的仓库中，构建时通过 `RIN_PLUGINS` 一起打包进项目。
 
@@ -21,7 +21,7 @@ flowchart TB
     L2["Layer 2: 边缘内核 (@openrin/edge-core)"]
     L3["Layer 3: 核心与 SDK (@openrin/core, theme-sdk, admin-sdk)"]
     L4["Layer 4: 主题与服务端空壳 (@openrin/theme-classic, @openrin/server)"]
-    L5["Layer 5: 插件工作区 (plugins/*: 15 默认内置 + db-migrator + 社区插件)"]
+    L5["Layer 5: 插件工作区 (plugins/*: 18 默认内置 + db-migrator + 社区插件)"]
     L6["Layer 6: 空壳应用入口 (apps/web Worker, apps/admin Vue 3 SPA)"]
     L1 --> L2 --> L3 --> L4 --> L5 --> L6
 ```
@@ -51,7 +51,7 @@ flowchart TD
 
 ## 数据库、队列与可选绑定
 
-Rin 基于 Cloudflare 免费版设计，只需绑定一个 D1 数据库（`DB`）与一个 Cloudflare Queue（`TASK_QUEUE`，`max_batch_size: 1`）。所有重计算任务——Markdown 编译与原生 `HTMLRewriter` 安全清洗、AI 摘要与批量翻译、R2 镜像分片重建、以及 Webhook 投递——全部通过 Queue 异步执行（彻底取消 `waitUntil`），确保每次调用都在 10ms CPU 预算内安全完成，并让浏览器后台、CLI 与 MCP 客户端拥有完全一致的体验。密码校验采用 Workers 原生 `node:crypto` `scrypt`，归档压缩使用原生 `CompressionStream("deflate-raw")`，媒体上传支持 R2/S3 签名直传（`presign` → `PUT` → `complete`）。
+Rin 基于 Cloudflare 免费版设计，只需绑定一个 D1 数据库（`DB`）与一个 Cloudflare Queue（`TASK_QUEUE`，`max_batch_size: 1`）。所有重计算任务——Markdown 编译与原生 `HTMLRewriter` 安全清洗、AI 摘要与批量翻译、媒体存量 URL 重写（`media:rewrite-urls`）、R2 镜像增量/分片重建、以及统一通知投递（Webhook / Resend / Cloudflare Email Sending）——全部通过 Queue 异步执行（彻底取消 `waitUntil`），确保每次调用都在 10ms CPU 预算内安全完成，并让浏览器后台、CLI 与 MCP 客户端拥有完全一致的体验。全站级改动（如切换主题、站点设置、模块启停）会写入脏标记并提示用户一键全量刷新，避免频繁重复重建。Worker 同时提供 `email()` 入站邮件路由钩子（`EmailService` + `API_EMAIL_PLUGIN_IDS` AOT 分发），支持如 `openrin/plugin-mailbox` 等社区插件接入 Cloudflare Email Routing。密码校验采用 Workers 原生 `node:crypto` `scrypt`，归档压缩使用原生 `CompressionStream("deflate-raw")`，媒体上传支持 R2/S3 签名直传（`presign` → `PUT` → `complete`）。
 
 ```mermaid
 flowchart LR

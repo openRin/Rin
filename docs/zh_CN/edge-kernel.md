@@ -1,4 +1,4 @@
-# 边缘内核（`@openrin/edge-core`）
+# 边缘内核
 
 `@openrin/edge-core` 是 Rin 的底层运行时底座，只处理 Cloudflare 平台相关的基础能力，不包含任何博客业务。
 

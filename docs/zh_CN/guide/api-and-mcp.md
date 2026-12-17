@@ -1,4 +1,4 @@
-# API 令牌与 MCP 服务
+# API 与 MCP
 
 在管理后台创建一个个人访问令牌（`rin_pat_*`），就可以同时用于调用 Rin 的 REST API（`/api/v1/*`）和连接内置的 MCP 服务（`/api/mcp`）。
 

@@ -1,4 +1,4 @@
-# 功能插件开发指南
+# 功能模块与服务端
 
 Rin 基于 `@openrin/plugin-kernel` 和 `@openrin/edge-core` 运行插件。插件按 `server`、`ssr`、`admin`、`configSchema` 和 `migrations` 拆分入口，支持服务注入、局部实时片段、声明式后台资源和自动卸载清理。
 
@@ -51,6 +51,8 @@ export default defineServerPlugin({
 - `@openrin/edge-core/live`：用 `live.fragment()` 提供 `<cf-live>` 动态片段。
 - `cacheScopeMiddleware(scope)`（来自 `@openrin/server/cache-scope`）：为变更型路由自动附带 `X-Rin-Cache-Scope` 响应头，以便 PoP 边缘缓存与 R2 镜像精确失效。（请统一从 `@openrin/server/auth`、`@openrin/server/errors`、`@openrin/server/task-queue`、`@openrin/server/utils` 等叶子子路径导入服务端工具。）
 - `ctx.on("admin:settings-sections", ...)`：注册声明式 `AdminSettingsSection`（`read`、`write`、`afterWrite`），将插件配置挂载到 `GET/PATCH /v1/admin/settings` 的 `sections.<id>` 中；记得在 `rin-plugin.json` 的 `serverCapabilities.events` 中声明 `"admin:settings-sections"` 以便 AOT 按需激活。
+- `email.register(id, handler)`：注入 `"email"` 服务并监听 Cloudflare Email Routing 入站邮件（需在 `serverCapabilities.services` 中声明 `"email"` 以便 AOT 调度）。
+- `notifier.registerProvider(...)` / `notifier.registerEvent(...)`：向统一通知中心注册自定义渠道提供方或可订阅事件，通过 `notifier.enqueue(event, payload)` 异步投递。
 
 ## SSR 入口（`entries.ssr`）
 

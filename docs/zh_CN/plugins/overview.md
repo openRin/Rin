@@ -1,4 +1,4 @@
-# 插件架构与清单（`rin-plugin.json`）
+# 插件架构与清单
 
 Rin 的插件在构建期按环境拆分并静态打包进产物里，运行时可以随时启用、禁用或彻底清理数据。如果没有配置任何社区插件，Rin 不会发起额外的网络请求，也不会增加产物体积。
 
@@ -7,7 +7,7 @@ Rin 的插件在构建期按环境拆分并静态打包进产物里，运行时�
 
 ## 内置插件与社区插件
 
-Rin 将全部 15 个默认内置插件（`auth`、`entries`、`media`、`renderer-jsx`、`themes`、`tags`、`comments`、`search`、`moments`、`friends`、`analytics`、`analytics-insights`、`ai-summary`、`importer`、`mcp`）以及可选官方插件（如通过 `RIN_PLUGINS="builtin:db-migrator"` 显式启用的 `db-migrator`）放在顶级 `plugins/*` 工作区中，与社区插件共用同一套生命周期和数据隔离机制。社区插件能用到的服务注入、KV 存储、D1 迁移和清理能力，与内置插件完全一致。
+Rin 将全部 18 个默认内置插件（`admin-console`、`auth`、`entries`、`media`、`renderer-jsx`、`themes`、`tags`、`comments`、`search`、`moments`、`friends`、`analytics`、`analytics-insights`、`ai-summary`、`importer`、`notifications`、`modules`、`mcp`；其中 `admin-console`、`auth`、`entries`、`renderer-jsx`、`modules` 为核心锁定插件）以及可选官方插件（如通过 `RIN_PLUGINS="builtin:db-migrator"` 显式启用的 `db-migrator`）放在顶级 `plugins/*` 工作区中，与社区插件共用同一套生命周期和数据隔离机制。社区插件能用到的服务注入、KV 存储、D1 迁移和清理能力，与内置插件完全一致。
 
 ## 构建期同步与多目标拆分
 
@@ -55,7 +55,7 @@ stateDiagram-v2
 flowchart LR
   KERNEL["@openrin/plugin-kernel (DI & 事件总线)"]
   KERNEL --> SERVER_SVC["服务端核心服务: router / db / settings / cache / auth"]
-  KERNEL --> ASYNC_SVC["异步与扩展服务: queue / cron / ai / storage / notifier"]
+  KERNEL --> ASYNC_SVC["异步与扩展服务: queue / cron / email / ai / storage / notifier"]
   KERNEL --> EDGE_SVC["边缘能力服务: resources (@openrin/edge-core/resources) / live (@openrin/edge-core/live)"]
   KERNEL --> SSR_SVC["SSR 服务: ssr / ssrMedia (@openrin/plugin-kernel/ssr)"]
   KERNEL --> ADMIN_SVC["Admin 服务: admin (@openrin/plugin-kernel/admin)"]

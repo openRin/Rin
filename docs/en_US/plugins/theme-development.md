@@ -1,4 +1,4 @@
-# Theme Development Guide
+# Theme Development
 
 Rin themes render HTML at the edge using Sync JSX from `@openrin/theme-sdk` paired with `.less` stylesheets compiled by Vite. The official masonry theme [`openRin/theme-shiue`](https://github.com/openRin/theme-shiue) is built in its own repository using this SDK.
 

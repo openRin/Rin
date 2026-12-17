@@ -1,4 +1,4 @@
-# Admin Console Extensions
+# Admin UI Extensions
 
 There are two ways to extend the Rin Admin Console:
 
@@ -63,8 +63,12 @@ export default defineAdminPlugin({
 - `settings:sections`: Settings page extension cards. Read and mutate your plugin's `sections.<id>` object reactively with `ensureSettingsSection(form, id, defaults)` from `@openrin/admin-sdk`.
 - `settings:tabs`: Settings page tab panels
 - `header:actions`: Topbar action buttons
+- `shell:notices`: Global top banner area (such as pending migrations or mirror refresh notices)
+- `sidebar:footer`: Sidebar footer area (such as current user summary and profile trigger)
 - `root:overlay`: Global overlay components
 
-## Kernel Events
+## Kernel Events & Extension Helpers
 
+- `admin.addMessages(locale, messages)`: Accepts both flat dot-keys (`{ "plugin.mailbox.nav": "Mailbox" }`) and nested objects (`{ plugin: { mailbox: { nav: "Mailbox" } } }`).
+- `admin.addRootRoute(route)`: Register a top-level route outside the admin sidebar shell (used by login and setup wizards).
 - `ctx.on("admin:refresh-notices", ...)`: Subscribe to global admin system notice refreshes (or trigger them via `getAdminPluginHost().kernel.events.parallel("admin:refresh-notices", { isAdmin, force })`).

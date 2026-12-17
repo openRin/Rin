@@ -1,4 +1,4 @@
-# Edge Core (`@openrin/edge-core`)
+# Edge Core
 
 `@openrin/edge-core` is Rin's underlying runtime layer. It handles Cloudflare platform primitives and contains no blog-specific logic.
 
