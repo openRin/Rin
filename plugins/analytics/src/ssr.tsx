@@ -1,8 +1,8 @@
 /** @jsxImportSource @openrin/theme-sdk */
 import type { EntryStatsDTO } from "@openrin/contracts/lite";
-import { estimateHllCount } from "@openrin/core/hll";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
 import type { ThemeSiteViewModel } from "@openrin/theme-sdk";
+import { estimateHllCount } from "./hll.ts";
 
 export default defineSsrPlugin({
   id: "analytics",

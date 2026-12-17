@@ -5,14 +5,13 @@ import type { ServerEnv } from "@openrin/server";
 import { SESSION_COOKIE_NAME } from "@openrin/server/auth";
 import { generateOpaqueToken, sha256Hex } from "@openrin/server/crypto";
 import { AppError } from "@openrin/server/errors";
-import { GitHubOAuthProvider } from "@openrin/server/oauth-github";
-
 import {
   getCachedGitHubOAuthConfig,
   invalidateOAuthConfigCache,
   type StoredGitHubOAuthConfig,
   setCachedGitHubOAuthConfig,
 } from "./oauth-cache.ts";
+import { GitHubOAuthProvider } from "./provider/github.ts";
 
 export { invalidateOAuthConfigCache, type StoredGitHubOAuthConfig };
 

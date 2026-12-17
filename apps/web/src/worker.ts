@@ -153,18 +153,6 @@ function isFeedOrSitemapContentType(contentType: string): boolean {
   return contentType.includes("xml") || contentType.includes("json");
 }
 
-let analyticsApp: {
-  fetch: (req: Request, env: RinEnv, ctx?: ExecutionContext) => Promise<Response> | Response;
-} | null = null;
-
-async function handleAnalyticsRequest({ request, env, ctx }: WorkerContext): Promise<Response> {
-  if (!analyticsApp) {
-    const { createPublicAnalyticsApp } = await import("@openrin/server/analytics");
-    analyticsApp = createPublicAnalyticsApp();
-  }
-  return analyticsApp.fetch(request, env, ctx);
-}
-
 function isSameOriginRead(request: Request, url: URL): boolean {
   if (request.method !== "GET" && request.method !== "HEAD") return false;
   const origin = request.headers.get("origin");
@@ -287,11 +275,6 @@ const ROUTES: readonly WorkerRoute[] = [
       const { handleSiteFastRequest } = await import("./handlers/site-fast.ts");
       return handleSiteFastRequest(request, env);
     },
-  },
-  {
-    name: "analytics-fast",
-    match: prefix("/api/v1/analytics/"),
-    handle: handleAnalyticsRequest,
   },
   {
     name: "mcp-fast",

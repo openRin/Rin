@@ -1,12 +1,9 @@
 import { AnalyticsTimeseriesQuerySchema, v } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import type { ServerEnv } from "@openrin/server";
-import {
-  compactAnalyticsBuckets,
-  readBucketStorageStats,
-} from "@openrin/server/analytics-insights-core";
 import { requirePermission } from "@openrin/server/auth";
 import { validationErrorResponse } from "@openrin/server/errors";
+import { compactAnalyticsBuckets, readBucketStorageStats } from "./core/index.ts";
 import { queryAnalyticsTimeseries } from "./query.ts";
 
 export function createAnalyticsInsightsRoutes() {

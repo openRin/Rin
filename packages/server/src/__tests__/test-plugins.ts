@@ -10,6 +10,7 @@ import friendsServerPlugin from "../../../../plugins/friends/src/server.ts";
 import importerServerPlugin from "../../../../plugins/importer/src/server.ts";
 import mcpServerPlugin from "../../../../plugins/mcp/src/server.ts";
 import mediaServerPlugin from "../../../../plugins/media/src/server.ts";
+import modulesServerPlugin from "../../../../plugins/modules/src/server.ts";
 import momentsServerPlugin from "../../../../plugins/moments/src/server.ts";
 import notificationsServerPlugin from "../../../../plugins/notifications/src/server.ts";
 import oauthGithubServerPlugin from "../../../../plugins/oauth-github/src/server.ts";
@@ -54,6 +55,7 @@ export const TEST_BUILTIN_PLUGINS: readonly RegisteredServerPluginEntry[] = [
   aiSummaryServerPlugin,
   importerServerPlugin,
   notificationsServerPlugin,
+  modulesServerPlugin,
   mcpServerPlugin,
 ].map(toEntry);
 

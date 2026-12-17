@@ -1,4 +1,5 @@
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
+import type { TurnstileService } from "@openrin/plugin-turnstile/src/server.ts";
 import { registerPluginMcpTools } from "@openrin/server/mcp-tools";
 import { COMMENTS_MIGRATIONS } from "./migrations.ts";
 import { commentsSettingsSection } from "./settings.ts";
@@ -12,13 +13,17 @@ export const commentsServerPlugin = defineServerPlugin({
   defaultEnabled: true,
   ownedTables: ["comments"],
   migrations: COMMENTS_MIGRATIONS,
-  inject: { required: ["router"], optional: ["notifier", "mcp"] },
+  inject: { required: ["router"], optional: ["notifier", "mcp", "turnstile"] },
   apply(ctx) {
     const router = ctx.require("router");
 
     ctx.onDispose(
       router.lazy("/v1/comments", () =>
-        import("./routes-public.ts").then((m) => m.createPublicCommentsRoutes()),
+        import("./routes-public.ts").then((m) =>
+          m.createPublicCommentsRoutes(
+            () => ctx.service("turnstile") as TurnstileService | undefined,
+          ),
+        ),
       ),
     );
     ctx.onDispose(

@@ -6,6 +6,7 @@ import type {
   AnalyticsTimeseriesResponseDTO,
 } from "@openrin/contracts";
 import { SETTING_KEYS } from "@openrin/core";
+import { AppError } from "@openrin/server/errors";
 import {
   buildStorageStatsFromRows,
   floorToStep,
@@ -19,8 +20,7 @@ import {
   RETENTION_1H_SEC,
   RETENTION_5M_SEC,
   readBucketStorageStats,
-} from "@openrin/server/analytics-insights-core";
-import { AppError } from "@openrin/server/errors";
+} from "./core/index.ts";
 
 interface BucketRow {
   slot_ts: number;

@@ -11,18 +11,21 @@ import {
   SETTING_KEYS,
 } from "@openrin/core";
 import { prepInsert, type TableRow } from "@openrin/db";
+import type {
+  StoredTurnstilePublic,
+  TurnstileService,
+} from "@openrin/plugin-turnstile/src/server.ts";
 import type { ServerEnv } from "@openrin/server";
 import { resolveTaskQueue } from "@openrin/server/bindings";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { syncMediaReferencesSafe } from "@openrin/server/media-usage";
 import { rateLimit } from "@openrin/server/rate-limit";
 import { enqueueTask } from "@openrin/server/task-queue";
-import { type StoredTurnstilePublic, verifyTurnstileWithConfig } from "@openrin/server/turnstile";
 import { safeJsonParse } from "@openrin/server/utils";
 import { mapPublicCommentRow, type PublicCommentRow, sanitizeUrl } from "./mappers.ts";
 import type { StoredCommentsConfig } from "./settings.ts";
 
-export function createPublicCommentsRoutes() {
+export function createPublicCommentsRoutes(getTurnstile?: () => TurnstileService | undefined) {
   const app = new Router<ServerEnv>();
 
   app.get("/", async (c) => {
@@ -108,20 +111,23 @@ export function createPublicCommentsRoutes() {
       const settingsMap = new Map(settingsRows.map((r) => [r.key, r.value_json]));
 
       if (!isAdmin) {
-        const turnstilePub = safeJsonParse<StoredTurnstilePublic>(
-          settingsMap.get(SETTING_KEYS.TURNSTILE_PUBLIC),
-          { enabled: false, siteKey: "" },
-        );
-        const turnstileSecret = safeJsonParse<string>(
-          settingsMap.get(SETTING_KEYS.TURNSTILE_SECRET),
-          "",
-        );
-        await verifyTurnstileWithConfig(
-          turnstilePub,
-          turnstileSecret,
-          input.turnstileToken,
-          c.req.header("CF-Connecting-IP") ?? undefined,
-        );
+        const turnstile = getTurnstile?.();
+        if (turnstile) {
+          const turnstilePub = safeJsonParse<StoredTurnstilePublic>(
+            settingsMap.get(SETTING_KEYS.TURNSTILE_PUBLIC),
+            { enabled: false, siteKey: "" },
+          );
+          const turnstileSecret = safeJsonParse<string>(
+            settingsMap.get(SETTING_KEYS.TURNSTILE_SECRET),
+            "",
+          );
+          await turnstile.verifyWithConfig(
+            turnstilePub,
+            turnstileSecret,
+            input.turnstileToken,
+            c.req.header("CF-Connecting-IP") ?? undefined,
+          );
+        }
       }
 
       const entry = (preResults[1]?.results?.[0] ?? null) as {

@@ -2,6 +2,8 @@ import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import { registerPluginMcpTools } from "@openrin/server/mcp-tools";
 import { ANALYTICS_MIGRATIONS } from "./migrations.ts";
 
+import type { AnalyticsVisitSink } from "./routes-public.ts";
+
 export { ANALYTICS_MIGRATIONS };
 
 export default defineServerPlugin({
@@ -23,7 +25,13 @@ export default defineServerPlugin({
 
     ctx.onDispose(
       router.lazy("/v1/analytics", () =>
-        import("@openrin/server/analytics").then((m) => m.createPublicAnalyticsRoutes()),
+        import("./routes-public.ts").then((m) =>
+          m.createPublicAnalyticsRoutes(
+            () =>
+              (ctx.service("analytics-insights-sink" as never) as AnalyticsVisitSink | undefined) ??
+              null,
+          ),
+        ),
       ),
     );
     ctx.onDispose(

@@ -1,5 +1,5 @@
 import type { EntryStatus, EntryType } from "@openrin/contracts";
-import { slugify as baseSlugify } from "../utils.ts";
+import { slugify as baseSlugify } from "@openrin/server/utils";
 
 export interface ParsedMarkdownFrontmatter {
   title?: string;

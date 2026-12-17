@@ -2,7 +2,8 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { queryAnalyticsTimeseries } from "../../../../plugins/analytics-insights/src/query.ts";
+import { createPublicAnalyticsApp } from "../../../../plugins/analytics/src/routes-public.ts";
+import { createInsightsVisitSink } from "../../../../plugins/analytics-insights/src/core/collector.ts";
 import {
   compactAnalyticsBuckets,
   DIMENSION,
@@ -12,9 +13,9 @@ import {
   normalizeRegionKey,
   recordAnalyticsEvent,
   TIER,
-} from "../analytics-insights-core/index.ts";
+} from "../../../../plugins/analytics-insights/src/core/index.ts";
+import { queryAnalyticsTimeseries } from "../../../../plugins/analytics-insights/src/query.ts";
 import { createApiApp, type RinEnv } from "../index.ts";
-import { createPublicAnalyticsApp } from "../routes/analytics-public.ts";
 import { handleScheduled } from "../runtime.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
@@ -203,7 +204,7 @@ describe("analytics-insights recording, compaction, and queries", () => {
 
   test("gates public path beacons and admin routes when analytics-insights is disabled", async () => {
     const { sqlite, env } = setupDb();
-    const publicApp = createPublicAnalyticsApp();
+    const publicApp = createPublicAnalyticsApp(() => createInsightsVisitSink());
     const apiApp = createApiApp({ plugins: TEST_BUILTIN_PLUGINS });
 
     // Enabled path-only beacon works

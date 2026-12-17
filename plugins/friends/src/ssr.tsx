@@ -1,6 +1,10 @@
 /** @jsxImportSource @openrin/theme-sdk */
 import type { MediaVariantsLookup } from "@openrin/contracts/lite";
-import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
+import {
+  defineSsrPlugin,
+  type SsrMediaService,
+  type SsrRegistryService,
+} from "@openrin/plugin-kernel/ssr";
 import {
   Column,
   Container,
@@ -15,8 +19,8 @@ export const friendsSsrPlugin = defineSsrPlugin({
   id: "friends",
   inject: { required: ["ssr"], optional: ["ssrMedia"] },
   apply(ctx) {
-    const ssr = ctx.require("ssr");
-    const ssrMedia = ctx.service("ssrMedia");
+    const ssr = ctx.require("ssr") as SsrRegistryService;
+    const ssrMedia = ctx.service("ssrMedia") as SsrMediaService | undefined;
     ctx.onDispose(
       ssr.addNavItem(
         (site) => {

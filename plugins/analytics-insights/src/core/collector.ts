@@ -1,6 +1,6 @@
 import { SUPPORTED_LOCALES } from "@openrin/contracts/lite";
-import { writeAnalyticsEnginePoint } from "../analytics-engine.ts";
-import type { RinEnv } from "../env.ts";
+import type { RinEnv } from "@openrin/server";
+import { writeAnalyticsEnginePoint } from "@openrin/server/bindings";
 import { DIMENSION, METRIC, type MetricCode, TIER, TIER_STEP } from "./constants.ts";
 
 const LOCALE_PREFIXES = new Set(SUPPORTED_LOCALES.map((loc) => loc.toLowerCase()));
@@ -210,4 +210,28 @@ export async function recordAnalyticsEvent(
     }
     throw error;
   }
+}
+
+export interface InsightsVisitSinkInput {
+  pagePath: string;
+  ip: string;
+  region: string;
+  entryId?: number;
+}
+
+export function createInsightsVisitSink() {
+  return {
+    isEnabledFromSettingsJson: isInsightsEnabledFromSettingsJson,
+    normalizeRegionKey,
+    prepareVisitStatement(
+      db: D1Database,
+      input: InsightsVisitSinkInput,
+      env?: RinEnv,
+    ): D1PreparedStatement {
+      return prepareAnalyticsEventStatement(db, { ...input, metric: METRIC.VISIT }, env);
+    },
+    recordVisit(db: D1Database, input: InsightsVisitSinkInput, env?: RinEnv): Promise<void> {
+      return recordAnalyticsEvent(db, { ...input, metric: METRIC.VISIT }, env);
+    },
+  };
 }

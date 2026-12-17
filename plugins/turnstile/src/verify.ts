@@ -1,7 +1,7 @@
 import { SETTING_KEYS } from "@openrin/core";
 import type { RinDatabase } from "@openrin/db";
-import { AppError } from "./errors.ts";
-import { safeJsonParse } from "./utils.ts";
+import { AppError } from "@openrin/server/errors";
+import { safeJsonParse } from "@openrin/server/utils";
 
 export interface StoredTurnstilePublic {
   enabled: boolean;

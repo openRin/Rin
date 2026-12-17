@@ -546,7 +546,9 @@ describe("@openrin/server Feature Modules and Syndication", () => {
     expect(wpEntry.renderedHtml).not.toContain("<script>");
 
     // 3. Rin Backup Archive (.zip) importer + export round-trip
-    const { buildRinArchiveZip, parseRinArchiveZip } = await import("../archive.ts");
+    const { buildRinArchiveZip, parseRinArchiveZip } = await import(
+      "../../../../plugins/importer/src/lib/archive.ts"
+    );
     const samplePng = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
     const zipBytes = await buildRinArchiveZip({
       manifest: {

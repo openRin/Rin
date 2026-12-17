@@ -430,3 +430,8 @@ export function detectCloudflareBindings(env: RinEnv): DetectedCloudflareBinding
   detectedBindingsCache.set(env, detected);
   return detected;
 }
+
+export {
+  type AnalyticsEngineEventInput,
+  writeAnalyticsEnginePoint,
+} from "./analytics-engine.ts";

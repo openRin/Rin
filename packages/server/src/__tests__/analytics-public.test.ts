@@ -2,8 +2,8 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { createPublicAnalyticsApp } from "../../../../plugins/analytics/src/routes-public.ts";
 import type { RinEnv } from "../env.ts";
-import { createPublicAnalyticsApp } from "../routes/analytics-public.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 
 function setupTestDb() {

@@ -2,17 +2,17 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import type { RinEnv } from "@openrin/server";
+import { createSqliteD1Mock } from "../../../../packages/server/src/__tests__/d1-mock.ts";
+import { createMockTaskQueue } from "../../../../packages/server/src/__tests__/test-plugins.ts";
 import {
   buildRinArchiveZip,
   extractInlineDataImagesToRelative,
   parseRinArchiveZip,
-} from "../archive.ts";
-import { parseFrontmatter, serializeFrontmatter } from "../archive-yaml.ts";
-import type { RinEnv } from "../env.ts";
-import { exportRinArchiveStream, importRinArchive } from "../services/importer-archive.ts";
-import { buildNativeZip, unzipNative } from "../zip-native.ts";
-import { createSqliteD1Mock } from "./d1-mock.ts";
-import { createMockTaskQueue } from "./test-plugins.ts";
+} from "../lib/archive.ts";
+import { parseFrontmatter, serializeFrontmatter } from "../lib/archive-yaml.ts";
+import { exportRinArchiveStream, importRinArchive } from "../lib/importer-archive.ts";
+import { buildNativeZip, unzipNative } from "../lib/zip-native.ts";
 
 function getZipEntryCompressionMethod(zipBytes: Uint8Array, filename: string): number | null {
   const nameBytes = new TextEncoder().encode(filename);

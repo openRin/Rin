@@ -3,12 +3,12 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
+import { verifyTurnstileIfEnabled } from "../../../../plugins/turnstile/src/verify.ts";
 import { hashPassword, needsPasswordRehash, verifyPassword } from "../crypto.ts";
 import type { RinEnv, ServerEnv } from "../env.ts";
 import { type CreateApiAppOptions, createApiApp, Router } from "../index.ts";
 import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
 import { buildS3Target, resolveR2Bucket } from "../storage.ts";
-import { verifyTurnstileIfEnabled } from "../turnstile.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 import { createMockTaskQueue, drainMockTaskQueue, TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
@@ -829,7 +829,7 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
     const cookie = await loginAsAdmin(app, env);
 
     // 1. Malformed archive JSON shape (feeds: {}) returns 400 instead of 500
-    const { buildNativeZip } = await import("../zip-native.ts");
+    const { buildNativeZip } = await import("../../../../plugins/importer/src/lib/zip-native.ts");
     const badZip = await buildNativeZip([
       {
         name: "manifest.json",

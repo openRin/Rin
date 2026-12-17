@@ -26,7 +26,7 @@
   "admin": "./src/admin.ts",
   "migrations": "./src/migrations.ts",
   "serverCapabilities": {
-    "routes": ["/v1/plugins/analytics-insights"],
+    "routes": ["/v1/plugins/analytics-insights", "/v1/analytics"],
     "events": ["comment:after-create"],
     "services": ["cron"]
   }

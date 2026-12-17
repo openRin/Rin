@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import {
+  parsePositiveFeedId,
+  resolveArchiveFeedSlug,
+} from "../../../../plugins/importer/src/lib/importer-archive.ts";
 import { stripReasoningTags } from "../ai-provider.ts";
 import { AppError, handleAppError } from "../errors.ts";
 import { Router } from "../router.ts";
-import { parsePositiveFeedId, resolveArchiveFeedSlug } from "../services/importer-archive.ts";
 import { resolveSecretUpdate, validateOriginUrl } from "../settings-store.ts";
 import {
   escapeXml,

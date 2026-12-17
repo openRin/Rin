@@ -10,12 +10,14 @@ const ROUTE_IDS_4: readonly string[] = ["friends"];
 const ROUTE_IDS_5: readonly string[] = ["importer"];
 const ROUTE_IDS_6: readonly string[] = ["media"];
 const ROUTE_IDS_7: readonly string[] = ["comments","entries","friends","notifications"];
-const ROUTE_IDS_8: readonly string[] = ["auth","oauth-github"];
-const ROUTE_IDS_9: readonly string[] = ["auth"];
-const ROUTE_IDS_10: readonly string[] = ["moments"];
-const ROUTE_IDS_11: readonly string[] = ["analytics-insights"];
-const ROUTE_IDS_12: readonly string[] = ["search"];
-const ROUTE_IDS_13: readonly string[] = ["tags"];
+const ROUTE_IDS_8: readonly string[] = ["modules"];
+const ROUTE_IDS_9: readonly string[] = ["analytics","analytics-insights"];
+const ROUTE_IDS_10: readonly string[] = ["auth","oauth-github"];
+const ROUTE_IDS_11: readonly string[] = ["auth"];
+const ROUTE_IDS_12: readonly string[] = ["moments"];
+const ROUTE_IDS_13: readonly string[] = ["analytics-insights"];
+const ROUTE_IDS_14: readonly string[] = ["search"];
+const ROUTE_IDS_15: readonly string[] = ["tags"];
 
 let _nextPos = 0;
 
@@ -72,6 +74,8 @@ export function resolveRoutePluginIds(path: string): readonly string[] {
                   return ROUTE_IDS_6;
                 case "notifications":
                   return ROUTE_IDS_7;
+                case "plugins":
+                  return ROUTE_IDS_8;
                 case "resources":
                   return ROUTE_IDS_4;
                 default:
@@ -79,15 +83,15 @@ export function resolveRoutePluginIds(path: string): readonly string[] {
               }
           }
           case "analytics":
-            return ROUTE_IDS_2;
+            return ROUTE_IDS_9;
           case "auth": {
               const s3 = nextSeg(path, p2);
               const p3 = _nextPos;
               switch (s3) {
                 case "oauth":
-                  return ROUTE_IDS_8;
+                  return ROUTE_IDS_10;
                 default:
-                  return ROUTE_IDS_9;
+                  return ROUTE_IDS_11;
               }
           }
           case "comments":
@@ -97,27 +101,27 @@ export function resolveRoutePluginIds(path: string): readonly string[] {
           case "friends":
             return ROUTE_IDS_4;
           case "moments":
-            return ROUTE_IDS_10;
+            return ROUTE_IDS_12;
           case "plugins": {
               const s3 = nextSeg(path, p2);
               const p3 = _nextPos;
               switch (s3) {
                 case "analytics-insights":
-                  return ROUTE_IDS_11;
+                  return ROUTE_IDS_13;
                 default:
                   return EMPTY_PLUGIN_IDS;
               }
           }
           case "search":
-            return ROUTE_IDS_12;
+            return ROUTE_IDS_14;
           case "setup":
-            return ROUTE_IDS_9;
+            return ROUTE_IDS_11;
           case "tags":
-            return ROUTE_IDS_13;
+            return ROUTE_IDS_15;
           case "tokens":
-            return ROUTE_IDS_9;
+            return ROUTE_IDS_11;
           case "users":
-            return ROUTE_IDS_9;
+            return ROUTE_IDS_11;
           default:
             return EMPTY_PLUGIN_IDS;
         }

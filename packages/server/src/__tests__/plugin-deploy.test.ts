@@ -9,7 +9,10 @@ import type {
   SiteBootstrapResponse,
   ThemeMetadata,
 } from "@openrin/contracts";
-import { signGitHubAppJwt, wrapPkcs1ToPkcs8 } from "../github-app.ts";
+import {
+  signGitHubAppJwt,
+  wrapPkcs1ToPkcs8,
+} from "../../../../plugins/modules/src/deploy/github-app.ts";
 import { createApiApp, type RinEnv } from "../index.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";

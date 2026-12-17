@@ -1,6 +1,6 @@
 /** @jsxImportSource @openrin/theme-sdk */
 import type { CommentDTO, CommentStatus } from "@openrin/contracts/lite";
-import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
+import { defineSsrPlugin, type SsrRegistryService } from "@openrin/plugin-kernel/ssr";
 import type { ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { StaticComments } from "./StaticComments.tsx";
 
@@ -8,7 +8,7 @@ export const commentsSsrPlugin = defineSsrPlugin({
   id: "comments",
   inject: ["ssr"],
   apply(ctx) {
-    const ssr = ctx.require("ssr");
+    const ssr = ctx.require("ssr") as SsrRegistryService;
     ctx.onDispose(
       ssr.extendPageBatch("entry", ({ db, params }) => {
         const subQuery = params.subQuery as string | undefined;

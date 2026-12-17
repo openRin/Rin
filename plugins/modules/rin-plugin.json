@@ -22,5 +22,11 @@
   "author": "Rin",
   "defaultEnabled": true,
   "locked": true,
-  "admin": "./src/admin.ts"
+  "server": "./src/server.ts",
+  "admin": "./src/admin.ts",
+  "serverCapabilities": {
+    "routes": ["/v1/admin/plugins"],
+    "events": [],
+    "services": []
+  }
 }

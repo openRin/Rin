@@ -7,8 +7,8 @@ import {
   exportRinArchiveStream,
   importRinArchive,
   parseBoolField,
-} from "@openrin/server/importer-archive";
-import { importMarkdownItems, importWordPressXml } from "@openrin/server/importer-entries";
+} from "./lib/importer-archive.ts";
+import { importMarkdownItems, importWordPressXml } from "./lib/importer-entries.ts";
 
 const MAX_ARCHIVE_UPLOAD_BYTES = 50 * 1024 * 1024;
 

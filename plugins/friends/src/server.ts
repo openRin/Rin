@@ -1,6 +1,7 @@
 import { chunkArray } from "@openrin/db";
 import type { ResourceRuntimeService } from "@openrin/edge-core/resources";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
+import type { TurnstileService } from "@openrin/plugin-turnstile/src/server.ts";
 import { registerPluginMcpTools } from "@openrin/server/mcp-tools";
 import { FRIENDS_MIGRATIONS } from "./migrations.ts";
 import { friendsSettingsSection } from "./settings.ts";
@@ -14,14 +15,18 @@ export const friendsServerPlugin = defineServerPlugin({
   defaultEnabled: true,
   ownedTables: ["friends"],
   migrations: FRIENDS_MIGRATIONS,
-  inject: { required: ["router", "cron"], optional: ["notifier", "mcp"] },
+  inject: { required: ["router", "cron"], optional: ["notifier", "mcp", "turnstile"] },
   apply(ctx) {
     const router = ctx.require("router");
     const cron = ctx.require("cron");
 
     ctx.onDispose(
       router.lazy("/v1/friends", () =>
-        import("./routes.ts").then((m) => m.createPublicFriendsRoutes()),
+        import("./routes.ts").then((m) =>
+          m.createPublicFriendsRoutes(
+            () => ctx.service("turnstile") as TurnstileService | undefined,
+          ),
+        ),
       ),
     );
     ctx.onDispose(

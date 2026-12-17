@@ -98,9 +98,6 @@ export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEn
     }),
   );
   app.lazy("/v1/admin/plugins", () =>
-    import("./routes/plugin-deploy.ts").then((m) => m.createPluginDeployRoutes()),
-  );
-  app.lazy("/v1/admin/plugins", () =>
     import("./routes/admin-plugins-runtime.ts").then((m) =>
       m.createAdminPluginRuntimeRoutes(host, themes, moduleManifests, staticLockedIds),
     ),

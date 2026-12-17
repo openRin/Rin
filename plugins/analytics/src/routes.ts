@@ -1,8 +1,8 @@
 import type { AnalyticsOverviewDTO, EntryStatus, EntryType } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
-import { estimateHllCount } from "@openrin/core";
 import type { ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
+import { estimateHllCount } from "./hll.ts";
 
 interface OverviewCountsRow {
   total_entries: number;

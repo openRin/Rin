@@ -1,7 +1,24 @@
 import { SETTING_KEYS } from "@openrin/core";
 import { type AdminSettingsSection, defineServerPlugin } from "@openrin/plugin-kernel/server";
-import type { StoredTurnstilePublic } from "@openrin/server/turnstile";
 import { safeJsonParse } from "@openrin/server/utils";
+import {
+  type StoredTurnstilePublic,
+  verifyTurnstileIfEnabled,
+  verifyTurnstileWithConfig,
+} from "./verify.ts";
+
+export type { StoredTurnstilePublic };
+
+export interface TurnstileService {
+  verify: typeof verifyTurnstileIfEnabled;
+  verifyWithConfig: typeof verifyTurnstileWithConfig;
+}
+
+declare module "@openrin/plugin-kernel" {
+  interface Services {
+    turnstile: TurnstileService;
+  }
+}
 
 const turnstileSettingsSection: AdminSettingsSection = {
   id: "turnstile",
@@ -43,6 +60,10 @@ export const turnstileServerPlugin = defineServerPlugin({
   description: "Cloudflare Turnstile human verification settings",
   defaultEnabled: true,
   apply(ctx) {
+    ctx.provide("turnstile", {
+      verify: verifyTurnstileIfEnabled,
+      verifyWithConfig: verifyTurnstileWithConfig,
+    });
     ctx.on("admin:settings-sections", (sections) => [...sections, turnstileSettingsSection]);
   },
 });

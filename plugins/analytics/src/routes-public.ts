@@ -1,20 +1,42 @@
 import { Buffer } from "node:buffer";
 import { type EntryStatsDTO, type InferOutput, RecordVisitSchema } from "@openrin/contracts";
+import { Router } from "@openrin/contracts/router";
 import { PUBLIC_ENTRY_VIEWABLE_SQL, parseLockedEnvIds } from "@openrin/core";
-import { addToHll, estimateHllCount } from "@openrin/core/hll";
+import type { ServerEnv } from "@openrin/server";
 import {
-  isInsightsEnabledFromSettingsJson,
-  normalizeRegionKey,
-  prepareAnalyticsEventStatement,
-  recordAnalyticsEvent,
-} from "../analytics-insights-core/collector.ts";
-import { METRIC } from "../analytics-insights-core/constants.ts";
-import type { ServerEnv } from "../env.ts";
-import { AppError, handleAppError, localizedErrorPayload, validateJson } from "../errors.ts";
-import { rateLimit } from "../middleware/rate-limit.ts";
-import { Router, type RouterContext } from "../router.ts";
-import { serverTimingMiddleware } from "../timing.ts";
-import { parseIdParam } from "../utils.ts";
+  AppError,
+  handleAppError,
+  localizedErrorPayload,
+  validateJson,
+} from "@openrin/server/errors";
+import { rateLimit } from "@openrin/server/rate-limit";
+import { serverTimingMiddleware } from "@openrin/server/timing";
+import { parseIdParam } from "@openrin/server/utils";
+import { addToHll, estimateHllCount } from "./hll.ts";
+
+export interface AnalyticsVisitSinkInput {
+  pagePath: string;
+  ip: string;
+  region: string;
+  entryId?: number;
+}
+
+export interface AnalyticsVisitSink {
+  isEnabledFromSettingsJson(rawJson: string | undefined): boolean;
+  normalizeRegionKey(request: Request): string;
+  prepareVisitStatement(
+    db: D1Database,
+    input: AnalyticsVisitSinkInput,
+    env?: ServerEnv["Bindings"],
+  ): D1PreparedStatement;
+  recordVisit(
+    db: D1Database,
+    input: AnalyticsVisitSinkInput,
+    env?: ServerEnv["Bindings"],
+  ): Promise<void>;
+}
+
+export type AnalyticsVisitSinkProvider = () => AnalyticsVisitSink | null;
 
 interface SettingRow {
   value_json: string;
@@ -59,7 +81,7 @@ async function runEntryVisitWrite(
   nextPv: number,
   nextHll: string,
   nowIso: string,
-  insightsEnabled: boolean,
+  sink: AnalyticsVisitSink | null,
   insightInput: { pagePath: string; ip: string; region: string },
   env: ServerEnv["Bindings"],
 ): Promise<void> {
@@ -69,15 +91,14 @@ async function runEntryVisitWrite(
     )
     .bind(entryId, nextPv, nextHll, nowIso);
 
-  if (!insightsEnabled) {
+  if (!sink) {
     await entryStatsStmt.run();
     return;
   }
 
-  const bucketStmt = prepareAnalyticsEventStatement(
+  const bucketStmt = sink.prepareVisitStatement(
     db,
     {
-      metric: METRIC.VISIT,
       pagePath: insightInput.pagePath,
       ip: insightInput.ip,
       region: insightInput.region,
@@ -96,7 +117,7 @@ async function runEntryVisitWrite(
   }
 }
 
-export function createPublicAnalyticsRoutes() {
+export function createPublicAnalyticsRoutes(getVisitSink?: AnalyticsVisitSinkProvider) {
   const app = new Router<ServerEnv>();
 
   app.get("/stats/:entryId", async (c) => {
@@ -139,6 +160,7 @@ export function createPublicAnalyticsRoutes() {
     rateLimit({ scope: "analytics:visit", limit: 120, windowSec: 60 }),
     validateJson(RecordVisitSchema, "analytics.invalidVisitPayload"),
     async (c) => {
+      c.header("X-Rin-Cache-Scope", "none");
       const db = c.get("rawDb");
       const timing = c.get("timing");
       const { entryId, path } = c.req.valid<InferOutput<typeof RecordVisitSchema>>("json");
@@ -146,25 +168,26 @@ export function createPublicAnalyticsRoutes() {
         c.req.header("cf-connecting-ip") ??
         c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ??
         "anon";
-      const region = normalizeRegionKey(c.req.raw);
+      const sink = getVisitSink?.() ?? null;
+      const region = sink ? sink.normalizeRegionKey(c.req.raw) : "unknown";
 
       if (entryId === undefined) {
         const modRow = await db
           .prepare("SELECT value_json FROM site_settings WHERE key = 'modules.states' LIMIT 1")
           .first<SettingRow>();
         if (
-          !parseLockedEnvIds(c.env.RIN_FORCE_PLUGINS).has("analytics-insights") &&
-          !isInsightsEnabledFromSettingsJson(modRow?.value_json)
+          !sink ||
+          (!parseLockedEnvIds(c.env.RIN_FORCE_PLUGINS).has("analytics-insights") &&
+            !sink.isEnabledFromSettingsJson(modRow?.value_json))
         ) {
           throw new AppError("MODULE_DISABLED", 403, "common.moduleDisabled", {
             params: { featureId: "analytics-insights" },
           });
         }
         await timing.time("d1_write", () =>
-          recordAnalyticsEvent(
+          sink.recordVisit(
             db,
             {
-              metric: METRIC.VISIT,
               pagePath: path || "/",
               ip,
               region,
@@ -191,9 +214,12 @@ export function createPublicAnalyticsRoutes() {
       const rawModulesJson = (modRes?.results[0] as SettingRow | undefined)?.value_json;
       assertAnalyticsEnabled(rawModulesJson, c.env.RIN_FORCE_PLUGINS);
       const row = entryRes?.results[0] as VisitReadRow | undefined;
-      const insightsEnabled =
-        parseLockedEnvIds(c.env.RIN_FORCE_PLUGINS).has("analytics-insights") ||
-        isInsightsEnabledFromSettingsJson(rawModulesJson);
+      const activeSink =
+        sink &&
+        (parseLockedEnvIds(c.env.RIN_FORCE_PLUGINS).has("analytics-insights") ||
+          sink.isEnabledFromSettingsJson(rawModulesJson))
+          ? sink
+          : null;
 
       if (!row) {
         throw new AppError("NOT_FOUND", 404, "entries.publishedNotFound");
@@ -220,7 +246,7 @@ export function createPublicAnalyticsRoutes() {
           nextPv,
           nextHll,
           nowIso,
-          insightsEnabled,
+          activeSink,
           { pagePath, ip, region },
           c.env,
         ),
@@ -239,10 +265,12 @@ export function createPublicAnalyticsRoutes() {
   return app;
 }
 
-export function createPublicAnalyticsApp(): Router<ServerEnv> {
+export function createPublicAnalyticsApp(
+  getVisitSink?: AnalyticsVisitSinkProvider,
+): Router<ServerEnv> {
   const app = new Router<ServerEnv>();
   app.use("*", serverTimingMiddleware);
-  app.route("/api/v1/analytics", createPublicAnalyticsRoutes());
+  app.route("/api/v1/analytics", createPublicAnalyticsRoutes(getVisitSink));
   app.notFound(async (c) =>
     c.json(await localizedErrorPayload(c, "NOT_FOUND", "common.endpointNotFound"), 404),
   );

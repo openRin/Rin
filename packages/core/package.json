@@ -8,8 +8,7 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./fast-reader": "./src/fast-reader.ts",
-    "./hll": "./src/hll.ts"
+    "./fast-reader": "./src/fast-reader.ts"
   },
   "scripts": {
     "check": "tsc --noEmit",

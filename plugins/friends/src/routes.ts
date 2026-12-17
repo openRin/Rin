@@ -18,6 +18,10 @@ import {
   SETTING_KEYS,
 } from "@openrin/core";
 import { chunkArray, prepDelete, prepInsert, prepUpdate, type TableRow } from "@openrin/db";
+import type {
+  StoredTurnstilePublic,
+  TurnstileService,
+} from "@openrin/plugin-turnstile/src/server.ts";
 import type { ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
 import { resolveTaskQueue } from "@openrin/server/bindings";
@@ -32,7 +36,6 @@ import {
   type StoredWebhookConfig,
 } from "@openrin/server/settings-store";
 import { enqueueTask } from "@openrin/server/task-queue";
-import { type StoredTurnstilePublic, verifyTurnstileWithConfig } from "@openrin/server/turnstile";
 import { parseIdParam, parseOptionalPagination, safeJsonParse } from "@openrin/server/utils";
 import { fetchFriendsPageFast } from "./fast-reader.ts";
 import { localizeFriendAvatars } from "./friends-avatars.ts";
@@ -74,7 +77,7 @@ function validateAvatarUrl(raw: string): string {
   throw new AppError("VALIDATION_ERROR", 400, "users.invalidAvatarUrl");
 }
 
-export function createPublicFriendsRoutes() {
+export function createPublicFriendsRoutes(getTurnstile?: () => TurnstileService | undefined) {
   const app = new Router<ServerEnv>();
 
   app.get("/", async (c) => {
@@ -174,20 +177,23 @@ export function createPublicFriendsRoutes() {
       const settingsMap = new Map((settingsRes.results ?? []).map((r) => [r.key, r.value_json]));
 
       if (!isAdmin) {
-        const turnstilePub = safeJsonParse<StoredTurnstilePublic>(
-          settingsMap.get(SETTING_KEYS.TURNSTILE_PUBLIC),
-          { enabled: false, siteKey: "" },
-        );
-        const turnstileSecret = safeJsonParse<string>(
-          settingsMap.get(SETTING_KEYS.TURNSTILE_SECRET),
-          "",
-        );
-        await verifyTurnstileWithConfig(
-          turnstilePub,
-          turnstileSecret,
-          turnstileToken,
-          c.req.header("CF-Connecting-IP") ?? undefined,
-        );
+        const turnstile = getTurnstile?.();
+        if (turnstile) {
+          const turnstilePub = safeJsonParse<StoredTurnstilePublic>(
+            settingsMap.get(SETTING_KEYS.TURNSTILE_PUBLIC),
+            { enabled: false, siteKey: "" },
+          );
+          const turnstileSecret = safeJsonParse<string>(
+            settingsMap.get(SETTING_KEYS.TURNSTILE_SECRET),
+            "",
+          );
+          await turnstile.verifyWithConfig(
+            turnstilePub,
+            turnstileSecret,
+            turnstileToken,
+            c.req.header("CF-Connecting-IP") ?? undefined,
+          );
+        }
       }
 
       const uploaded = avatarFile
