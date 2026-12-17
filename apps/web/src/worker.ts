@@ -140,8 +140,13 @@ async function renderAndStorePublic(
   return res;
 }
 
-function isHtmlContentType(contentType: string): boolean {
-  return contentType.includes("text/html");
+function isPublicSsrContentType(contentType: string): boolean {
+  return (
+    contentType.includes("text/html") ||
+    contentType.includes("image/svg+xml") ||
+    contentType.includes("application/xml") ||
+    contentType.includes("application/json")
+  );
 }
 
 function isFeedOrSitemapContentType(contentType: string): boolean {
@@ -231,7 +236,7 @@ async function handleSsr(ctx: WorkerContext): Promise<Response> {
       const { handleSsrRequest } = await import("./ssr/render-page.tsx");
       return handleSsrRequest(req, env, execCtx);
     },
-    isHtmlContentType,
+    isPublicSsrContentType,
   );
 }
 

@@ -83,6 +83,8 @@ export function resolveRoutePluginIds(path: string): readonly string[] {
             return ROUTE_IDS_8;
           case "comments":
             return ROUTE_IDS_3;
+          case "entries":
+            return ROUTE_IDS_1;
           case "friends":
             return ROUTE_IDS_4;
           case "moments":

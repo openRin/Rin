@@ -2,7 +2,7 @@ import { Buffer } from "node:buffer";
 import type { Role, UserStatus } from "@openrin/contracts";
 import { getReadSession } from "@openrin/core/fast-reader";
 import type { RinEnv } from "@openrin/server";
-import { listMcpToolsForRoleAndModules } from "@openrin/server/mcp-catalog";
+import { listMcpToolsForRoleAndModules, PLUGIN_MCP_TOOL_OWNERS } from "@openrin/server/mcp-catalog";
 import { API_AOT_DISPATCH } from "../generated/api-dispatch.ts";
 
 const SUPPORTED_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
@@ -46,6 +46,25 @@ function shouldTouchPat(d1: D1Database, tokenId: number, nowMs: number): boolean
   if (nowMs - prev < PAT_LAST_USED_THROTTLE_MS) return false;
   map.set(tokenId, nowMs);
   return true;
+}
+
+const KNOWN_CATALOG_OWNERS = new Set(Object.values(PLUGIN_MCP_TOOL_OWNERS));
+
+function hasUncatalogedMcpPlugin(bundledMcpIds: ReadonlySet<string>): boolean {
+  for (const id of bundledMcpIds) {
+    if (id !== "mcp" && !KNOWN_CATALOG_OWNERS.has(id)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isToolsListRequest(payload: unknown): boolean {
+  const items = Array.isArray(payload) ? payload : [payload];
+  return items.some(
+    (item) =>
+      item && typeof item === "object" && (item as { method?: unknown }).method === "tools/list",
+  );
 }
 
 function isFastPathMessage(item: unknown): item is JsonRpcRequest {
@@ -208,6 +227,9 @@ export async function handleMcpFastRequest(
   const bundledMcpIds = new Set(API_AOT_DISPATCH.resolveRoutePluginIds("/mcp"));
   if (!bundledMcpIds.has("mcp") || moduleStates.mcp === false) {
     return jsonRes({ error: { code: "NOT_FOUND", message: "API endpoint not found" } }, 404);
+  }
+  if (hasUncatalogedMcpPlugin(bundledMcpIds) && isToolsListRequest(payload)) {
+    return fallbackToApi(request, bodyText, env, ctx);
   }
 
   if (shouldTouchPat(env.DB, hit.token_id, Date.now())) {

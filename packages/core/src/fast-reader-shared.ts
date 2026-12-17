@@ -139,7 +139,13 @@ export async function fetchSiteContextFast(d1: D1Database): Promise<PublicSiteCo
     return parseSiteBatch(results);
   } catch (err) {
     if (!isMissingTableError(err)) throw err;
-    return DEFAULT_PUBLIC_SITE_CONFIG;
+    try {
+      const siteOnly = await session.prepare(SITE_SQL).all<{ key: string; value_json: string }>();
+      return { ...parseSiteResult(siteOnly.results ?? []), navPages: [] };
+    } catch (innerErr) {
+      if (!isMissingTableError(innerErr)) throw innerErr;
+      return DEFAULT_PUBLIC_SITE_CONFIG;
+    }
   }
 }
 

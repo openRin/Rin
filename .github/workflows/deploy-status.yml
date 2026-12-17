@@ -1,0 +1,107 @@
+name: Deploy Edge Status to Cloudflare Workers
+
+on:
+  push:
+    branches: [next]
+  workflow_dispatch: {}
+
+concurrency:
+  group: deploy-rin-stats
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to Cloudflare Workers (rin-stats)
+    if: github.repository == 'openRin/Rin' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment:
+      name: stats
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+
+      - run: bun install --frozen-lockfile
+
+      - name: Check Cloudflare Secrets
+        id: check_secrets
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "${CF_TOKEN}" ] && [ -n "${CF_ACCOUNT}" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Skipping Cloudflare deploy because CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID secrets are not configured."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy Edge Status Worker & Apply D1 Migrations
+        id: deploy
+        if: steps.check_secrets.outputs.configured == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          RIN_PROFILE: status
+          WORKER_NAME: ${{ vars.STATUS_WORKER_NAME || 'rin-stats' }}
+          DB_NAME: ${{ vars.STATUS_DB_NAME || 'rin-stats' }}
+          QUEUE_NAME: ${{ vars.STATUS_QUEUE_NAME || 'rin-stats-tasks' }}
+          D1_LOCATION: ${{ vars.D1_LOCATION }}
+          WORKER_CRONS: "*/5 * * * *"
+          SITE_DOMAIN: ""
+          SITE_BUCKET_NAME: ""
+          WORKER_CUSTOM_DOMAINS: ${{ vars.STATUS_CUSTOM_DOMAINS || '' }}
+          RIN_PLUGINS: ""
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bun scripts/deploy-cf.ts
+
+      - name: Post-Deploy Smoke Test
+        if: steps.check_secrets.outputs.configured == 'true'
+        env:
+          SITE_URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          set -euo pipefail
+          echo "Smoke testing ${SITE_URL}..."
+          HEALTH=$(curl --retry 5 --retry-delay 3 --retry-all-errors -sf "${SITE_URL}/api/v1/health")
+          echo "Health response: ${HEALTH}"
+          echo "${HEALTH}" | grep -q '"ok":true'
+
+          SETUP=$(curl --retry 5 --retry-delay 2 --retry-all-errors -sf "${SITE_URL}/api/v1/setup/status")
+          echo "Setup status: ${SETUP}"
+
+          ENTRIES_STATUS=$(curl -s -o /dev/null -w "%{http_code}" "${SITE_URL}/api/v1/entries")
+          echo "/api/v1/entries -> HTTP ${ENTRIES_STATUS}"
+          if [ "${ENTRIES_STATUS}" -ne 404 ]; then
+            echo "Expected 404 on /api/v1/entries for status profile, got ${ENTRIES_STATUS}"
+            exit 1
+          fi
+
+          for path in "/api/v1/monitors" "/api/v1/incidents" "/admin/"; do
+            STATUS=$(curl --retry 3 --retry-delay 2 -s -o /dev/null -w "%{http_code}" "${SITE_URL}${path}")
+            echo "${SITE_URL}${path} -> HTTP ${STATUS}"
+            if [ "${STATUS}" -ne 200 ]; then
+              echo "Smoke check failed for ${path}"
+              exit 1
+            fi
+          done
+
+          if echo "${SETUP}" | grep -q '"initialized":true'; then
+            for path in "/" "/incidents"; do
+              STATUS=$(curl --retry 3 --retry-delay 2 -s -o /dev/null -w "%{http_code}" "${SITE_URL}${path}")
+              echo "${SITE_URL}${path} -> HTTP ${STATUS}"
+              if [ "${STATUS}" -ne 200 ]; then
+                echo "Smoke check failed for ${path}"
+                exit 1
+              fi
+            done
+          else
+            HOME_STATUS=$(curl -s -o /dev/null -w "%{http_code}" "${SITE_URL}/")
+            echo "${SITE_URL}/ (pre-setup) -> HTTP ${HOME_STATUS}"
+            if [ "${HOME_STATUS}" -ne 200 ] && [ "${HOME_STATUS}" -ne 302 ]; then
+              echo "Unexpected status ${HOME_STATUS} on / before setup"
+              exit 1
+            fi
+          fi

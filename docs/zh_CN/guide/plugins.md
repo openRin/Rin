@@ -44,6 +44,16 @@ RIN_PLUGINS="builtin:db-migrator" bun run build
 RIN_BUILTIN_PLUGINS="admin-console,auth,entries,media,renderer-jsx,themes,modules" bun run build
 ```
 
+如果希望按产品形态一键切换内置插件组合，可以使用构建期 `RIN_PROFILE` 变量：
+
+```bash
+# 默认博客形态（18 个博客内置插件）
+bun run build
+
+# Edge Status & Alert Desk 形态（零博客插件）
+RIN_PROFILE=status bun run build
+```
+
 ## 可用插件列表
 
 ### 核心内置插件（强制锁定，始终打包）
@@ -81,6 +91,10 @@ RIN_BUILTIN_PLUGINS="admin-console,auth,entries,media,renderer-jsx,themes,module
 | 插件 ID | 配置写法 | 说明 |
 | :--- | :--- | :--- |
 | `db-migrator` | `builtin:db-migrator` | D1 数据库跨区迁移插件（需绑定两个 D1 数据库与 `TASK_QUEUE`） |
+| `monitors` | `builtin:monitors` | 服务可用性拨测、`Cron + Queue` 定时巡检与 MCP 工具（`RIN_PROFILE=status`） |
+| `incidents` | `builtin:incidents` | 故障单流转、自动建单与入站告警邮件解析（`RIN_PROFILE=status`） |
+| `status-page` | `builtin:status-page` | 公开状态页、故障时间线、`status:pulse` 实时片段与 SVG 状态徽章（`RIN_PROFILE=status`） |
+| `alert-webhooks` | `builtin:alert-webhooks` | 基于事件总线的 HMAC 签名告警 Webhook 投递与审计日志（`RIN_PROFILE=status`） |
 
 ### 官方扩展主题与外部插件
 

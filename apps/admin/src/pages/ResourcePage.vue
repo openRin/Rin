@@ -206,8 +206,18 @@ async function runAction(actionId: string, ids: string[], confirmMsg?: string) {
     if (!ok) return;
   }
   try {
-    await coreApi.runAdminResourceAction(pluginId.value, resourceId.value, actionId, ids);
+    const res = await coreApi.runAdminResourceAction(
+      pluginId.value,
+      resourceId.value,
+      actionId,
+      ids,
+    );
     await loadAll();
+    if (res?.message) {
+      toast.success(res.message);
+    } else if (typeof res?.updated === "number") {
+      toast.success(t("common.save"));
+    }
   } catch (err) {
     toast.error(err instanceof Error ? err.message : t("common.error"));
   }
@@ -262,7 +272,7 @@ async function runAction(actionId: string, ids: string[], confirmMsg?: string) {
         </RinRow>
       </RinCard>
 
-      <RinColumn :gap="2">
+      <RinColumn v-if="items.length > 0" :gap="2">
         <RinCard v-for="row in items" :key="rowKey(row)" variant="elevated" padding="sm">
           <RinRow :gap="3" align="center" justify="between" wrap>
             <RinRow :gap="3" align="center" style="min-width: 0; flex: 1;">
@@ -277,6 +287,12 @@ async function runAction(actionId: string, ids: string[], confirmMsg?: string) {
                     :tone="col.badgeTones?.[String(row[col.key] ?? '')] ?? 'muted'"
                   >
                     {{ String(row[col.key] ?? "") }}
+                  </RinBadge>
+                  <RinBadge
+                    v-else-if="col.type === 'boolean'"
+                    :tone="row[col.key] ? 'success' : 'muted'"
+                  >
+                    {{ row[col.key] ? "Yes" : "No" }}
                   </RinBadge>
                   <span v-else class="rin-text" data-size="sm">
                     {{ String(row[col.key] ?? "") }}
@@ -309,6 +325,9 @@ async function runAction(actionId: string, ids: string[], confirmMsg?: string) {
           </RinRow>
         </RinCard>
       </RinColumn>
+      <RinCard v-else variant="elevated" padding="lg">
+        <span class="rin-text" data-size="sm" data-tone="muted">No items yet.</span>
+      </RinCard>
     </template>
 
     <RinDialog v-model:open="formOpen" :title="manifest?.label ?? ''" size="md">

@@ -8,6 +8,7 @@ import {
 } from "@openrin/plugin-kernel";
 import type {
   SsrEnhancerPredicateContext,
+  SsrLiveFragmentDefinition,
   SsrNavItemInput,
   SsrNavItemProvider,
   SsrPageBatchContributor,
@@ -50,6 +51,7 @@ export class SsrPluginHost {
   private nextId = 1;
 
   private readonly pages = new Map<string, SsrPageDefinition<unknown>>();
+  private readonly liveFragments = new Map<string, SsrLiveFragmentDefinition>();
   private readonly slots = new Map<string, OrderedSlotItem[]>();
   private readonly dirtySlots = new Set<string>();
   private readonly navItems: OrderedNavItem[] = [];
@@ -102,6 +104,14 @@ export class SsrPluginHost {
         return () => {
           const idx = this.navItems.indexOf(entry);
           if (idx !== -1) this.navItems.splice(idx, 1);
+        };
+      },
+      addLiveFragment: (name, def) => {
+        this.liveFragments.set(name, def);
+        return () => {
+          if (this.liveFragments.get(name) === def) {
+            this.liveFragments.delete(name);
+          }
         };
       },
       registerEnhancerTrigger: (predicate) => {
@@ -189,13 +199,25 @@ export class SsrPluginHost {
     });
   }
 
+  getLiveFragments(): ReadonlyMap<string, SsrLiveFragmentDefinition> {
+    return this.liveFragments;
+  }
+
+  getPage(id: string): SsrPageDefinition<unknown> | undefined {
+    return this.pages.get(id);
+  }
+
   async matchAndLoadPage(
     path: string,
     url: URL,
     db: D1Database,
     site: Record<string, unknown>,
+    locale?: string,
   ): Promise<MatchedSsrPage | null> {
-    for (const def of this.pages.values()) {
+    const orderedPages = [...this.pages.values()].sort(
+      (a, b) => (b.priority ?? 0) - (a.priority ?? 0),
+    );
+    for (const def of orderedPages) {
       const params = def.match(path);
       if (!params) continue;
       const loaded = await def.load(
@@ -205,6 +227,8 @@ export class SsrPluginHost {
           db: db as unknown as RinD1Database,
           site,
           preloadedSite: site,
+          locale,
+          getBatchContributors: (kind) => this.getBatchContributors(kind),
         },
         params,
       );

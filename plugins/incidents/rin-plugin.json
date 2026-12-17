@@ -1,0 +1,32 @@
+{
+  "manifestVersion": 2,
+  "id": "incidents",
+  "kind": "plugin",
+  "name": "Incident Desk",
+  "version": "1.0.0",
+  "author": "Rin",
+  "description": "Automated incident lifecycle from monitor events and inbound alert emails",
+  "i18n": {
+    "zh-CN": {
+      "name": "故障事件台",
+      "description": "基于拨测事件与入站告警邮件的自动化故障流转"
+    },
+    "zh-TW": {
+      "name": "故障事件台",
+      "description": "基於撥測事件與入站告警郵件的自動化故障流轉"
+    },
+    "ja": {
+      "name": "インシデント管理",
+      "description": "監視イベントと受信アラートメールによる自動インシデント管理"
+    }
+  },
+  "defaultEnabled": true,
+  "server": "./src/server.ts",
+  "migrations": "./src/migrations.ts",
+  "serverCapabilities": {
+    "routes": ["/v1/incidents", "/v1/admin/incidents"],
+    "publicReadRoutes": ["/v1/incidents"],
+    "events": ["monitor:status-changed"],
+    "services": ["resources", "email", "mcp"]
+  }
+}

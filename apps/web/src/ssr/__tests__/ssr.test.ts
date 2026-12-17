@@ -176,8 +176,41 @@ test("entry page omits empty classic-panel when comments are disabled while keep
       navItems: [],
       t,
     };
+    const entryDetailDef = ssrHost.getPage("entries:detail")!;
+    const entryModel = {
+      site: siteViewModel,
+      entry: {
+        id: 1,
+        slug: "hello",
+        type: "post" as const,
+        status: "published" as const,
+        pinned: false,
+        listed: true,
+        coverImage: null,
+        publishedAt: "2026-12-15T00:00:00Z",
+        updatedAt: "2026-12-15T00:00:00Z",
+        author: { id: 1, username: "admin", displayName: "Admin", avatarUrl: null },
+        tags: [],
+        locale: "en" as const,
+        requestedLocale: "en" as const,
+        isFallbackLocale: false,
+        availableLocales: ["en" as const],
+        title: "Hello",
+        summary: "",
+        aiSummary: null,
+        readingTimeMinutes: 1,
+        contentMd: "```ts\nconst a = 1;\n```",
+        renderedHtml: "<pre><code>const a = 1;</code></pre>",
+        toc: [],
+        features: { hasCode: true, hasImages: true, hasMath: false, hasMermaid: false },
+        renderVersion: 1,
+        renderMode: "browser-full" as const,
+      },
+      comments: [],
+      stats: { entryId: 1, pv: 0, uv: 0 },
+    };
     return {
-      mode: "entry" as const,
+      mode: "plugin" as const,
       site: {
         initialized: true,
         siteName: "Rin",
@@ -204,37 +237,12 @@ test("entry page omits empty classic-panel when comments are disabled while keep
       },
       theme: themeClassic,
       ssrHost,
-      model: {
-        site: siteViewModel,
-        entry: {
-          id: 1,
-          slug: "hello",
-          type: "post" as const,
-          status: "published" as const,
-          pinned: false,
-          listed: true,
-          coverImage: null,
-          publishedAt: "2026-12-15T00:00:00Z",
-          updatedAt: "2026-12-15T00:00:00Z",
-          author: { id: 1, username: "admin", displayName: "Admin", avatarUrl: null },
-          tags: [],
-          locale: "en" as const,
-          requestedLocale: "en" as const,
-          isFallbackLocale: false,
-          availableLocales: ["en" as const],
-          title: "Hello",
-          summary: "",
-          aiSummary: null,
-          readingTimeMinutes: 1,
-          contentMd: "```ts\nconst a = 1;\n```",
-          renderedHtml: "<pre><code>const a = 1;</code></pre>",
-          toc: [],
-          features: { hasCode: true, hasImages: true, hasMath: false, hasMermaid: false },
-          renderVersion: 1,
-          renderMode: "browser-full" as const,
+      pluginPage: {
+        def: entryDetailDef,
+        loaded: {
+          data: entryModel,
+          slotModel: entryModel,
         },
-        comments: [],
-        stats: { entryId: 1, pv: 0, uv: 0 },
       },
     };
   };
@@ -391,9 +399,42 @@ test("entry page with analytics disabled and analytics-insights enabled still em
     t,
   };
 
+  const entryDetailDef = ssrHost.getPage("entries:detail")!;
+  const visitEntryModel = {
+    site: siteViewModel,
+    entry: {
+      id: 1,
+      slug: "hello",
+      type: "post" as const,
+      status: "published" as const,
+      pinned: false,
+      listed: true,
+      coverImage: null,
+      publishedAt: "2026-12-15T00:00:00Z",
+      updatedAt: "2026-12-15T00:00:00Z",
+      author: { id: 1, username: "admin", displayName: "Admin", avatarUrl: null },
+      tags: [],
+      locale: "en" as const,
+      requestedLocale: "en" as const,
+      isFallbackLocale: false,
+      availableLocales: ["en" as const],
+      title: "Hello",
+      summary: "",
+      aiSummary: null,
+      readingTimeMinutes: 1,
+      contentMd: "Hello",
+      renderedHtml: "<p>Hello</p>",
+      toc: [],
+      features: { hasCode: false, hasImages: false, hasMath: false, hasMermaid: false },
+      renderVersion: 1,
+      renderMode: "browser-full" as const,
+    },
+    comments: [],
+    stats: { entryId: 1, pv: 0, uv: 0 },
+  };
   const html = await renderHtmlDocument(
     renderThemeRoute(new URL("https://rin.example/post/hello"), {
-      mode: "entry",
+      mode: "plugin",
       site: {
         initialized: true,
         siteName: "Rin",
@@ -419,37 +460,12 @@ test("entry page with analytics disabled and analytics-insights enabled still em
       },
       theme: themeClassic,
       ssrHost,
-      model: {
-        site: siteViewModel,
-        entry: {
-          id: 1,
-          slug: "hello",
-          type: "post",
-          status: "published",
-          pinned: false,
-          listed: true,
-          coverImage: null,
-          publishedAt: "2026-12-15T00:00:00Z",
-          updatedAt: "2026-12-15T00:00:00Z",
-          author: { id: 1, username: "admin", displayName: "Admin", avatarUrl: null },
-          tags: [],
-          locale: "en",
-          requestedLocale: "en",
-          isFallbackLocale: false,
-          availableLocales: ["en"],
-          title: "Hello",
-          summary: "",
-          aiSummary: null,
-          readingTimeMinutes: 1,
-          contentMd: "Hello",
-          renderedHtml: "<p>Hello</p>",
-          toc: [],
-          features: { hasCode: false, hasImages: false, hasMath: false, hasMermaid: false },
-          renderVersion: 1,
-          renderMode: "browser-full",
+      pluginPage: {
+        def: entryDetailDef,
+        loaded: {
+          data: visitEntryModel,
+          slotModel: visitEntryModel,
         },
-        comments: [],
-        stats: { entryId: 1, pv: 0, uv: 0 },
       },
     }),
   );
@@ -605,34 +621,9 @@ test("entry page emits lazy enhancer markers for math and mermaid without extern
     navItems: [],
     t,
   };
-  const makeEntryRoute = (overrides: Record<string, unknown>) => ({
-    mode: "entry" as const,
-    site: {
-      initialized: true,
-      siteName: "Rin",
-      siteDescription: "",
-      siteAvatar: "",
-      activeThemeId: "classic",
-      themeSettings: {},
-      i18n: {
-        defaultLocale: "en" as const,
-        enabledLocales: ["en" as const],
-        showUntranslatedInList: true,
-      },
-      modules,
-      cacheEpoch: 1,
-      pageSize: 10,
-    },
-    siteViewModel,
-    resolvedLocale: {
-      locale: "en" as const,
-      strippedPath: "/post/test",
-      hasPrefix: false,
-      isDefault: true,
-    },
-    theme: themeClassic,
-    ssrHost,
-    model: {
+  const entryDetailDef = ssrHost.getPage("entries:detail")!;
+  const makeEntryRoute = (overrides: Record<string, unknown>) => {
+    const model = {
       site: siteViewModel,
       entry: {
         id: 1,
@@ -664,8 +655,43 @@ test("entry page emits lazy enhancer markers for math and mermaid without extern
       },
       comments: [],
       stats: { entryId: 1, pv: 0, uv: 0 },
-    },
-  });
+    };
+    return {
+      mode: "plugin" as const,
+      site: {
+        initialized: true,
+        siteName: "Rin",
+        siteDescription: "",
+        siteAvatar: "",
+        activeThemeId: "classic",
+        themeSettings: {},
+        i18n: {
+          defaultLocale: "en" as const,
+          enabledLocales: ["en" as const],
+          showUntranslatedInList: true,
+        },
+        modules,
+        cacheEpoch: 1,
+        pageSize: 10,
+      },
+      siteViewModel,
+      resolvedLocale: {
+        locale: "en" as const,
+        strippedPath: "/post/test",
+        hasPrefix: false,
+        isDefault: true,
+      },
+      theme: themeClassic,
+      ssrHost,
+      pluginPage: {
+        def: entryDetailDef,
+        loaded: {
+          data: model,
+          slotModel: model,
+        },
+      },
+    };
+  };
 
   const mathMermaidHtml = await renderHtmlDocument(
     renderThemeRoute(

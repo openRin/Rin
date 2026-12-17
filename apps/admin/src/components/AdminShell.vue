@@ -11,10 +11,16 @@ import {
   useAdminI18n,
 } from "@openrin/admin-sdk";
 import type { FeatureId } from "@openrin/contracts";
+import type { ResourceUiManifest } from "@openrin/edge-core/resources";
 import type { TranslationKey } from "@openrin/i18n";
 import { RinButton, RinLocaleMenu, RinRow } from "@openrin/ui";
 import {
+  Activity,
+  AlertTriangle,
+  Bell,
+  CheckCircle2,
   FileText,
+  Gauge,
   Globe,
   HeartHandshake,
   Image,
@@ -23,11 +29,15 @@ import {
   MessageSquare,
   Moon,
   Puzzle,
+  Radio,
+  Server,
   Settings,
+  Shield,
   Sparkles,
   Sun,
   Upload,
   Users,
+  Webhook,
   X,
 } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
@@ -39,6 +49,18 @@ const router = useRouter();
 const { t, localeMenuItems, setLocale } = useAdminI18n();
 const isDark = ref(false);
 const mobileNavOpen = ref(false);
+const resourceManifests = ref<ResourceUiManifest[]>([]);
+const siteBrandName = ref(coreApi.peekSiteBootstrap()?.site.siteName || "Rin");
+
+async function loadResourceManifests() {
+  if (!sessionState.user) return;
+  try {
+    const res = await coreApi.getAdminResourcesManifest();
+    resourceManifests.value = res.resources ?? [];
+  } catch {
+    // Ignore transient resource manifest errors
+  }
+}
 
 let desktopMediaQuery: MediaQueryList | null = null;
 
@@ -74,6 +96,13 @@ watch(
 onMounted(() => {
   isDark.value = document.documentElement.classList.contains("dark");
   void coreApi.ensureModuleStates();
+  void coreApi
+    .getSiteBootstrap()
+    .then((res) => {
+      if (res.site.siteName) siteBrandName.value = res.site.siteName;
+    })
+    .catch(() => {});
+  void loadResourceManifests();
   void refreshSystemNotices(isAdminUser.value);
   window.addEventListener("keydown", handleEscapeKey);
   desktopMediaQuery = window.matchMedia("(min-width: 768px)");
@@ -103,6 +132,12 @@ watch(isAdminUser, (next, prev) => {
     void refreshSystemNotices(true);
   }
 });
+watch(
+  () => sessionState.user?.id,
+  (id) => {
+    if (id) void loadResourceManifests();
+  },
+);
 const isWideRoute = computed(() =>
   routeNavigationState.pending ? routeNavigationState.targetWide : Boolean(route.meta.wide),
 );
@@ -110,6 +145,13 @@ const isFlushRoute = computed(() =>
   routeNavigationState.pending ? routeNavigationState.targetFlush : Boolean(route.meta.flush),
 );
 const pageTitle = computed(() => {
+  if (!routeNavigationState.pending && route.name === "plugin-resource") {
+    const matched = resourceManifests.value.find(
+      (r) =>
+        r.pluginId === String(route.params.pluginId) && r.id === String(route.params.resourceId),
+    );
+    if (matched) return matched.label;
+  }
   const key = routeNavigationState.pending
     ? routeNavigationState.targetTitleKey
     : route.meta.titleKey;
@@ -122,6 +164,15 @@ function isNavActive(to: string): boolean {
 }
 
 const PLUGIN_ICON_MAP: Record<string, typeof LayoutDashboard> = {
+  activity: Activity,
+  "alert-triangle": AlertTriangle,
+  bell: Bell,
+  "check-circle": CheckCircle2,
+  gauge: Gauge,
+  radio: Radio,
+  server: Server,
+  shield: Shield,
+  webhook: Webhook,
   sparkles: Sparkles,
   "message-square": MessageSquare,
   "heart-handshake": HeartHandshake,
@@ -162,11 +213,30 @@ const navSections = computed<
     ...(item.featureId ? { featureId: item.featureId as FeatureId } : {}),
   });
 
+  const existingFeatureIds = new Set(
+    adminNavItems.value.map((item) => item.featureId).filter((id): id is string => Boolean(id)),
+  );
+  const existingPaths = new Set(adminNavItems.value.map((item) => item.to));
+  const autoResources = resourceManifests.value
+    .filter((r) => {
+      const targetPath = `/resources/${r.pluginId}/${r.id}`;
+      return !existingPaths.has(targetPath) && !existingFeatureIds.has(r.pluginId);
+    })
+    .map((r) => ({
+      to: `/resources/${r.pluginId}/${r.id}`,
+      label: r.label,
+      icon: resolveNavIcon(r.icon),
+      adminOnly: false,
+      order: r.navOrder ?? 100,
+      featureId: r.pluginId as FeatureId,
+      section: "content" as const,
+    }));
+
   return SECTION_ORDER.flatMap((section) =>
-    adminNavItems.value
-      .filter((item) => (item.section ?? "content") === section)
-      .map(toEntry)
-      .sort((a, b) => (a.order ?? 100) - (b.order ?? 100)),
+    [
+      ...adminNavItems.value.filter((item) => (item.section ?? "content") === section).map(toEntry),
+      ...autoResources.filter((item) => item.section === section),
+    ].sort((a, b) => (a.order ?? 100) - (b.order ?? 100)),
   );
 });
 </script>
@@ -184,7 +254,7 @@ const navSections = computed<
 
     <aside class="admin-sidebar" :data-open="mobileNavOpen ? 'true' : undefined">
       <div class="admin-sidebar-header">
-        <span class="admin-brand">Rin</span>
+        <span class="admin-brand">{{ siteBrandName }}</span>
         <RinButton
           variant="ghost"
           size="sm"

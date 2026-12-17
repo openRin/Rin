@@ -1,0 +1,32 @@
+{
+  "manifestVersion": 2,
+  "id": "monitors",
+  "kind": "plugin",
+  "name": "Service Monitors",
+  "version": "1.0.0",
+  "author": "Rin",
+  "description": "Edge uptime monitors, Cron + Queue HTTP probes, and status transition events",
+  "i18n": {
+    "zh-CN": {
+      "name": "服务监控",
+      "description": "边缘可用性拨测、定时巡检队列与状态变更事件"
+    },
+    "zh-TW": {
+      "name": "服務監控",
+      "description": "邊緣可用性撥測、定時巡檢佇列與狀態變更事件"
+    },
+    "ja": {
+      "name": "サービス監視",
+      "description": "エッジ稼働監視、Cron・Queue による HTTP プローブと状態変更イベント"
+    }
+  },
+  "defaultEnabled": true,
+  "server": "./src/server.ts",
+  "admin": "./src/admin.ts",
+  "migrations": "./src/migrations.ts",
+  "serverCapabilities": {
+    "routes": ["/v1/monitors", "/v1/admin/monitors"],
+    "publicReadRoutes": ["/v1/monitors"],
+    "services": ["resources", "cron", "queue", "mcp"]
+  }
+}

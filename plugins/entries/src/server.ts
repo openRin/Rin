@@ -47,6 +47,11 @@ export const entriesServerPlugin = defineServerPlugin({
   apply(ctx) {
     const router = ctx.require("router");
     ctx.onDispose(
+      router.lazy("/v1/entries", () =>
+        import("@openrin/server/public-entries").then((m) => m.createPublicEntriesRoutes()),
+      ),
+    );
+    ctx.onDispose(
       router.lazy("/v1/admin/entries", () =>
         import("./entries.ts").then((m) => m.createEntryRoutes()),
       ),

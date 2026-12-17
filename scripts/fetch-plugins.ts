@@ -6,12 +6,14 @@ const workspaceRoot = resolve(import.meta.dir, "..");
 const rawEnv = process.env.RIN_PLUGINS ?? "";
 const builtinRawEnv =
   "RIN_BUILTIN_PLUGINS" in process.env ? process.env.RIN_BUILTIN_PLUGINS : undefined;
+const profile = process.env.RIN_PROFILE;
 const forcedRawEnv = process.env.RIN_FORCE_PLUGINS ?? "";
 const githubToken = process.env.GITHUB_TOKEN;
 
 const result = await syncPlugins({
   rawEnv,
   builtinRawEnv,
+  profile,
   forcedRawEnv,
   workspaceRoot,
   githubToken,

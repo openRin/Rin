@@ -44,6 +44,16 @@ To customize the exact list of built-in plugins bundled at build time, set `RIN_
 RIN_BUILTIN_PLUGINS="admin-console,auth,entries,media,renderer-jsx,themes,modules" bun run build
 ```
 
+To switch between built-in product profiles at build time, use `RIN_PROFILE`:
+
+```bash
+# Default blog profile (18 blog built-in plugins)
+bun run build
+
+# Edge Status & Alert Desk profile (zero blog plugins)
+RIN_PROFILE=status bun run build
+```
+
 ## Available Plugins
 
 ### Core Built-in Plugins (Locked, Always Bundled)
@@ -81,6 +91,10 @@ These plugins live in `plugins/*` and are **not installed by default**. Enable t
 | ID | Spec | Description |
 | :--- | :--- | :--- |
 | `db-migrator` | `builtin:db-migrator` | D1 database region migrator (requires 2 bound D1 databases + `TASK_QUEUE`) |
+| `monitors` | `builtin:monitors` | HTTP availability probes, `Cron + Queue` scheduling, and MCP tools (`RIN_PROFILE=status`) |
+| `incidents` | `builtin:incidents` | Incident workflow, auto-open/resolve, and inbound alert email parsing (`RIN_PROFILE=status`) |
+| `status-page` | `builtin:status-page` | Public status dashboard, incident timeline, `status:pulse` live fragment, and SVG badges (`RIN_PROFILE=status`) |
+| `alert-webhooks` | `builtin:alert-webhooks` | Event-driven HMAC-signed alert webhook delivery and audit log (`RIN_PROFILE=status`) |
 
 ### Official External Themes & Plugins
 

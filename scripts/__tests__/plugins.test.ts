@@ -451,4 +451,61 @@ describe("RIN_PLUGINS parser and sync", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test("syncPlugins resolves RIN_PROFILE=status without blog plugins and rejects unknown profile", async () => {
+    const { PLUGIN_PROFILES } = await import("../lib/plugins.ts");
+    const ws = mkdtempSync(join(tmpdir(), "rin-profile-ws-"));
+    try {
+      mkdirSync(resolve(ws, "apps/web/src"), { recursive: true });
+      mkdirSync(resolve(ws, "apps/admin/src"), { recursive: true });
+      for (const id of [...PLUGIN_PROFILES.blog, ...PLUGIN_PROFILES.status]) {
+        const dir = resolve(ws, "plugins", id, "src");
+        if (existsSync(dir)) continue;
+        mkdirSync(dir, { recursive: true });
+        await Bun.write(
+          resolve(ws, "plugins", id, "rin-plugin.json"),
+          JSON.stringify({
+            manifestVersion: 2,
+            id,
+            kind: "plugin",
+            name: id,
+            server: "./src/server.ts",
+            defaultEnabled: true,
+          }),
+        );
+        await Bun.write(resolve(dir, "server.ts"), `export default { id: "${id}", apply() {} };\n`);
+      }
+
+      const statusRes = await syncPlugins({
+        rawEnv: "",
+        profile: "status",
+        workspaceRoot: ws,
+      });
+      expect(statusRes.modules).toEqual([...PLUGIN_PROFILES.status]);
+      expect(statusRes.modules).not.toContain("entries");
+      expect(statusRes.modules).not.toContain("comments");
+      expect(statusRes.modules).not.toContain("tags");
+      expect(statusRes.modules).toContain("monitors");
+      expect(statusRes.modules).toContain("incidents");
+      expect(statusRes.modules).toContain("status-page");
+      expect(statusRes.modules).toContain("alert-webhooks");
+
+      const blogRes = await syncPlugins({
+        rawEnv: "",
+        profile: "blog",
+        workspaceRoot: ws,
+      });
+      expect(blogRes.modules).toEqual([...PLUGIN_PROFILES.blog]);
+
+      await expect(
+        syncPlugins({
+          rawEnv: "",
+          profile: "nonexistent",
+          workspaceRoot: ws,
+        }),
+      ).rejects.toThrow('Unknown RIN_PROFILE "nonexistent"');
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
+    }
+  });
 });

@@ -1,0 +1,21 @@
+{
+  "name": "@openrin/plugin-incidents",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@openrin/contracts": "workspace:*",
+    "@openrin/db": "workspace:*",
+    "@openrin/edge-core": "workspace:*",
+    "@openrin/plugin-kernel": "workspace:*",
+    "@openrin/server": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "latest",
+    "@types/bun": "latest",
+    "typescript": "7.1.1-rc"
+  }
+}

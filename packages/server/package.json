@@ -33,6 +33,7 @@
     "./media-usage": "./src/media-usage.ts",
     "./meta": "./src/routes/meta.ts",
     "./oauth-github": "./src/oauth/github.ts",
+    "./public-entries": "./src/routes/public.ts",
     "./rate-limit": "./src/middleware/rate-limit.ts",
     "./runtime": "./src/runtime.ts",
     "./settings": "./src/host-settings-sections.ts",

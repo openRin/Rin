@@ -54,6 +54,16 @@ export interface SsrPageMatchContext {
   readonly db: RinD1Database;
   readonly site: Record<string, unknown>;
   readonly preloadedSite: Record<string, unknown>;
+  readonly locale?: string;
+  readonly getBatchContributors?: (kind: SsrPageBatchKind) => unknown[];
+}
+
+export interface SsrPageRawResponse {
+  readonly body: string;
+  readonly contentType: string;
+  readonly status?: number;
+  readonly cacheControl?: string;
+  readonly headers?: Record<string, string>;
 }
 
 export interface SsrPageLoadResult<TData = unknown> {
@@ -61,6 +71,8 @@ export interface SsrPageLoadResult<TData = unknown> {
   readonly site?: Record<string, unknown>;
   readonly status?: number;
   readonly cacheControl?: string;
+  readonly slotModel?: Record<string, unknown>;
+  readonly rawResponse?: SsrPageRawResponse;
 }
 
 export interface SsrPageRenderContext<TData = unknown> {
@@ -75,6 +87,9 @@ export interface SsrPageRenderContext<TData = unknown> {
 
 export interface SsrPageDefinition<TData = unknown> {
   readonly id: string;
+  readonly priority?: number;
+  readonly mode?: string;
+  readonly slots?: readonly SsrSlotName[];
   readonly themeOverrideKey?: string;
   readonly match: (path: string) => Record<string, string> | null;
   readonly load: (
@@ -82,7 +97,28 @@ export interface SsrPageDefinition<TData = unknown> {
     params: Record<string, string>,
   ) => Promise<SsrPageLoadResult<TData> | null>;
   readonly render: (ctx: SsrPageRenderContext<TData>) => unknown;
+  readonly prepare?: (
+    data: TData,
+    site: Record<string, unknown>,
+    bodyEndNodes: unknown[],
+  ) => boolean;
   readonly needsEnhancer?: (data: TData, site: Record<string, unknown>) => boolean;
+}
+
+export interface SsrLiveFragmentContext {
+  readonly req: Request;
+  readonly url: string;
+  readonly params: Record<string, unknown>;
+  readonly db?: RinD1Database;
+  readonly env?: Record<string, unknown>;
+}
+
+export interface SsrLiveFragmentDefinition {
+  readonly cacheable?: boolean;
+  readonly maxAge?: number;
+  readonly trustedHtml?: boolean;
+  readonly validate?: (params: unknown) => Record<string, unknown> | null;
+  render(ctx: SsrLiveFragmentContext): Promise<string> | string;
 }
 
 export interface SsrPageBatchContext {
@@ -125,6 +161,7 @@ export interface SsrRegistryService {
   addPage<TData = unknown>(def: SsrPageDefinition<TData>): Disposer;
   addSlot(slot: SsrSlotName, provider: SsrSlotProvider, options?: { order?: number }): Disposer;
   addNavItem(provider: SsrNavItemProvider, options?: { order?: number }): Disposer;
+  addLiveFragment(name: string, def: SsrLiveFragmentDefinition): Disposer;
   registerEnhancerTrigger(predicate: (ctx: SsrEnhancerPredicateContext) => boolean): Disposer;
   extendPageBatch(kind: SsrPageBatchKind, contributor: SsrPageBatchContributor): Disposer;
 }

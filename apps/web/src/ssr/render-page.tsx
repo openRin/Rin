@@ -56,6 +56,24 @@ export async function handleSsrRequest(
     }
     throw err;
   }
+  if (route.mode === "plugin" && route.pluginPage.loaded.rawResponse) {
+    const raw = route.pluginPage.loaded.rawResponse;
+    const headers = new Headers({
+      "Content-Type": raw.contentType,
+      ...(raw.headers ?? {}),
+    });
+    if (raw.cacheControl) {
+      headers.set("Cache-Control", raw.cacheControl);
+    } else {
+      applyPublicPageHeaders(
+        headers,
+        route.site.initialized,
+        route.site.cacheEpoch,
+        Boolean(bookmark),
+      );
+    }
+    return new Response(raw.body, { status: raw.status ?? 200, headers });
+  }
   const html = renderHtmlDocument(renderThemeRoute(url, route));
   const headers = new Headers({ "Content-Type": "text/html; charset=utf-8" });
   const missing = route.mode === "not_found";

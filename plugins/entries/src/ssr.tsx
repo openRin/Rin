@@ -1,0 +1,277 @@
+/** @jsxImportSource @openrin/theme-sdk */
+import type { EntrySummaryDTO, PublicSiteConfig, SupportedLocale } from "@openrin/contracts/lite";
+import {
+  type FastBatchContributor,
+  fetchEntryPageFast,
+  fetchPublishedEntriesBatchFast,
+} from "@openrin/core/fast-reader";
+import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
+import type {
+  ArchivePageViewModel,
+  EntryPageViewModel,
+  RinTheme,
+  ThemeSiteViewModel,
+} from "@openrin/theme-sdk";
+
+const PAGE_PATH_RE = /^\/page\/([1-9]\d{0,4})$/;
+const DETAIL_PATH_RE = /^\/(?:(post)\/)?([^/]+)$/;
+
+interface HomePageData {
+  readonly entries: EntrySummaryDTO[];
+  readonly total: number;
+  readonly page: number;
+  readonly pageSize: number;
+}
+
+interface ArchivePageData {
+  readonly groups: ArchivePageViewModel["groups"];
+}
+
+type BuiltEntryDetail = NonNullable<
+  ReturnType<Awaited<ReturnType<typeof fetchEntryPageFast>>["buildEntry"]>
+>;
+
+export const entriesSsrPlugin = defineSsrPlugin({
+  id: "entries",
+  inject: { required: ["ssr"] },
+  apply(ctx) {
+    const ssr = ctx.require("ssr");
+
+    ctx.onDispose(
+      ssr.addNavItem(
+        (site) => {
+          const s = site as unknown as ThemeSiteViewModel;
+          return { label: s.t("nav.home"), path: "/" };
+        },
+        { order: 0 },
+      ),
+    );
+    ctx.onDispose(
+      ssr.addNavItem(
+        (site) => {
+          const s = site as unknown as ThemeSiteViewModel;
+          return { label: s.t("nav.archive"), path: "/archive" };
+        },
+        { order: 10 },
+      ),
+    );
+
+    ctx.onDispose(
+      ssr.addPage<HomePageData>({
+        id: "entries:home",
+        priority: 10,
+        mode: "home",
+        match: (path): Record<string, string> | null => {
+          if (path === "/") return {};
+          const m = path.match(PAGE_PATH_RE);
+          return m ? { page: m[1]! } : null;
+        },
+        async load(matchCtx, params) {
+          const preloadedSite = (matchCtx.preloadedSite ?? {}) as unknown as PublicSiteConfig;
+          const rawPage = params.page
+            ? Number(params.page)
+            : Number(matchCtx.url.searchParams.get("page"));
+          const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1;
+          const pageSize = preloadedSite.pageSize ?? 10;
+          const locale = (matchCtx.locale ??
+            preloadedSite.i18n?.defaultLocale ??
+            "en") as SupportedLocale;
+          const contributors = (matchCtx.getBatchContributors?.("entries") ??
+            []) as FastBatchContributor[];
+
+          const batch = await fetchPublishedEntriesBatchFast(matchCtx.db as unknown as D1Database, {
+            type: "post",
+            preloadedSite,
+            contributors,
+            pagination: {
+              limit: pageSize,
+              offset: (page - 1) * pageSize,
+              locale,
+            },
+          });
+          const { items, total } = batch.mapEntries(locale);
+          return {
+            data: { entries: items, total, page, pageSize },
+            site: batch.site as unknown as Record<string, unknown>,
+          };
+        },
+        render({ data, theme, site, render, slots }) {
+          const t = theme as unknown as RinTheme;
+          const s = site as unknown as ThemeSiteViewModel;
+          return t.pages.Home({
+            model: { site: s, ...data },
+            slots: slots as never,
+            render: render as never,
+          });
+        },
+      }),
+    );
+
+    ctx.onDispose(
+      ssr.addPage<ArchivePageData>({
+        id: "entries:archive",
+        priority: 10,
+        mode: "archive",
+        match: (path) => (path === "/archive" ? {} : null),
+        async load(matchCtx) {
+          const preloadedSite = (matchCtx.preloadedSite ?? {}) as unknown as PublicSiteConfig;
+          const locale = (matchCtx.locale ??
+            preloadedSite.i18n?.defaultLocale ??
+            "en") as SupportedLocale;
+          const contributors = (matchCtx.getBatchContributors?.("entries") ??
+            []) as FastBatchContributor[];
+
+          const batch = await fetchPublishedEntriesBatchFast(matchCtx.db as unknown as D1Database, {
+            type: "post",
+            preloadedSite,
+            contributors,
+            pagination: { limit: 500, offset: 0, locale },
+          });
+          const { items } = batch.mapEntries(locale);
+          const byYear = new Map<string, typeof items>();
+          for (const item of items) {
+            const year = (item.publishedAt ?? item.updatedAt).slice(0, 4) || "Unknown";
+            const list = byYear.get(year) ?? [];
+            list.push(item);
+            byYear.set(year, list);
+          }
+          const groups = [...byYear.entries()]
+            .sort(([a], [b]) => b.localeCompare(a))
+            .map(([year, entries]) => ({ year, entries }));
+          return {
+            data: { groups },
+            site: batch.site as unknown as Record<string, unknown>,
+          };
+        },
+        render({ data, theme, site, render, slots }) {
+          const t = theme as unknown as RinTheme;
+          const s = site as unknown as ThemeSiteViewModel;
+          return t.pages.Archive({
+            model: { site: s, groups: data.groups },
+            slots: slots as never,
+            render: render as never,
+          });
+        },
+      }),
+    );
+
+    ctx.onDispose(
+      ssr.addPage<BuiltEntryDetail>({
+        id: "entries:detail",
+        priority: -100,
+        mode: "entry",
+        slots: ["entry:meta", "entry:after-content"],
+        match: (path) => {
+          const m = path.match(DETAIL_PATH_RE);
+          if (!m?.[2]) return null;
+          return { type: m[1] === "post" ? "post" : "page", rawSlug: m[2] };
+        },
+        async load(matchCtx, params) {
+          let slug: string;
+          try {
+            slug = decodeURIComponent(params.rawSlug ?? "");
+          } catch {
+            return null;
+          }
+          if (!slug) return null;
+
+          const db = matchCtx.db as unknown as D1Database | undefined;
+          if (!db || typeof db.batch !== "function") return null;
+
+          const preloadedSite = (matchCtx.preloadedSite ?? {}) as unknown as PublicSiteConfig;
+          const expectedType = params.type === "post" ? "post" : "page";
+          const locale = (matchCtx.locale ??
+            preloadedSite.i18n?.defaultLocale ??
+            "en") as SupportedLocale;
+          const contributors = (matchCtx.getBatchContributors?.("entry") ??
+            []) as FastBatchContributor[];
+
+          const batch = await fetchEntryPageFast(db, slug, preloadedSite, {
+            type: expectedType,
+            contributors,
+          });
+          const built = batch.buildEntry(locale);
+          if (!built || built.entry.type !== expectedType) {
+            return null;
+          }
+          return {
+            data: built,
+            site: batch.site as unknown as Record<string, unknown>,
+            slotModel: {
+              entry: built.entry,
+              stats: built.stats,
+              comments: built.comments,
+            },
+          };
+        },
+        prepare(data, site, bodyEndNodes) {
+          const { entry } = data;
+          const { t } = site as unknown as ThemeSiteViewModel;
+          const hasCode = entry.features.hasCode || entry.renderedHtml.includes("<pre");
+          const hasMath =
+            entry.features.hasMath ||
+            entry.renderedHtml.includes("data-rin-math=") ||
+            entry.renderedHtml.includes('class="katex');
+          const hasMermaid =
+            entry.features.hasMermaid || entry.renderedHtml.includes('data-language="mermaid"');
+          const hasImages = entry.features.hasImages || entry.renderedHtml.includes("<img");
+
+          if (hasCode || hasMath || hasMermaid || hasImages) {
+            bodyEndNodes.push(
+              <div
+                hidden
+                data-rin-prose-enhance=""
+                data-copy-label={t("entry.copyCode")}
+                data-copied-label={t("entry.copiedCode")}
+                data-has-code={hasCode}
+                data-has-math={hasMath}
+                data-has-mermaid={hasMermaid}
+                data-has-images={hasImages}
+              />,
+            );
+          }
+
+          return hasCode || hasMath || hasMermaid || hasImages;
+        },
+        render({ data, theme, site, render, slots }) {
+          const t = theme as unknown as RinTheme;
+          const s = site as unknown as ThemeSiteViewModel;
+          const model: EntryPageViewModel = {
+            site: s,
+            entry: data.entry,
+            stats: data.stats,
+            comments: data.comments,
+          };
+          return t.pages.Entry({
+            model,
+            slots: slots as never,
+            render: render as never,
+          });
+        },
+      }),
+    );
+
+    ctx.onDispose(
+      ssr.addLiveFragment("site:stats", {
+        cacheable: true,
+        maxAge: 30,
+        async render({ db }) {
+          try {
+            if (!db) return `<span class="rin-live-stats" data-count="0">0</span>`;
+            const row = await db
+              .prepare(
+                "SELECT COUNT(*) AS count FROM entries WHERE status = 'published' AND listed = 1",
+              )
+              .first<{ count?: number }>();
+            const count = Number(row?.count ?? 0);
+            return `<span class="rin-live-stats" data-count="${count}">${count}</span>`;
+          } catch {
+            return `<span class="rin-live-stats" data-count="0">0</span>`;
+          }
+        },
+      }),
+    );
+  },
+});
+
+export default entriesSsrPlugin;

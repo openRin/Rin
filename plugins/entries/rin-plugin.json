@@ -23,9 +23,11 @@
   "defaultEnabled": true,
   "locked": true,
   "server": "./src/server.ts",
+  "ssr": "./src/ssr.tsx",
   "admin": "./src/admin.ts",
   "serverCapabilities": {
-    "routes": ["/v1/admin/entries", "/v1/admin/ai"],
+    "routes": ["/v1/entries", "/v1/admin/entries", "/v1/admin/ai"],
+    "publicReadRoutes": ["/v1/entries"],
     "events": ["admin:settings-sections"],
     "services": ["queue", "mcp"]
   }

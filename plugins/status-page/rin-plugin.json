@@ -1,0 +1,26 @@
+{
+  "manifestVersion": 2,
+  "id": "status-page",
+  "kind": "plugin",
+  "name": "Status Page",
+  "version": "1.0.0",
+  "author": "Rin",
+  "description": "Public service status dashboard, incident timeline, live pulse fragment, and SVG status badges",
+  "i18n": {
+    "zh-CN": {
+      "name": "公开状态页",
+      "description": "公开服务状态看板、故障时间线、实时心跳片段与 SVG 状态徽章"
+    },
+    "zh-TW": {
+      "name": "公開狀態頁",
+      "description": "公開服務狀態看板、故障時間線、即時心跳片段與 SVG 狀態徽章"
+    },
+    "ja": {
+      "name": "ステータスページ",
+      "description": "公開ステータスダッシュボード、インシデント履歴、ライブ更新と SVG バッジ"
+    }
+  },
+  "defaultEnabled": true,
+  "ssr": "./src/ssr.tsx",
+  "styles": "./src/styles.less"
+}

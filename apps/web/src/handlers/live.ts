@@ -1,33 +1,44 @@
+import type { RinD1Database } from "@openrin/contracts/lite";
+import { fetchSiteContextFast } from "@openrin/core/fast-reader";
 import { LiveEngineService } from "@openrin/edge-core/live";
 import { sanitizeRenderedHtml } from "@openrin/markdown/edge";
 import type { RinEnv } from "@openrin/server";
+import { resolveEffectiveSite } from "../lib/render-context.ts";
+import { getSsrPluginHost } from "../lib/ssr-kernel.ts";
 
-export function createWebLiveEngine(env: RinEnv): LiveEngineService {
+export async function createWebLiveEngine(env: RinEnv): Promise<LiveEngineService> {
   const live = new LiveEngineService({
     sanitizeHtml: (html) => sanitizeRenderedHtml(html),
   });
 
-  live.fragment("site:stats", {
-    cacheable: true,
-    maxAge: 30,
-    async render() {
-      try {
-        const row = await env.DB.prepare(
-          "SELECT COUNT(*) AS count FROM entries WHERE status = 'published' AND listed = 1",
-        ).first<{ count?: number }>();
-        const count = Number(row?.count ?? 0);
-        return `<span class="rin-live-stats" data-count="${count}">${count}</span>`;
-      } catch {
-        return `<span class="rin-live-stats" data-count="0">0</span>`;
-      }
-    },
-  });
+  const ssrHost = getSsrPluginHost();
+  if (env?.DB && typeof env.DB.batch === "function") {
+    const baseSite = await fetchSiteContextFast(env.DB);
+    await resolveEffectiveSite(baseSite, env, ssrHost);
+  } else {
+    await ssrHost.reconcile({});
+  }
+
+  for (const [name, def] of ssrHost.getLiveFragments()) {
+    live.fragment(name, {
+      cacheable: def.cacheable,
+      maxAge: def.maxAge,
+      trustedHtml: def.trustedHtml,
+      validate: def.validate,
+      render: (ctx) =>
+        def.render({
+          ...ctx,
+          db: env?.DB as unknown as RinD1Database | undefined,
+          env: env as unknown as Record<string, unknown>,
+        }),
+    });
+  }
 
   return live;
 }
 
 export async function handleLiveRequest(request: Request, env: RinEnv): Promise<Response> {
-  const live = createWebLiveEngine(env);
+  const live = await createWebLiveEngine(env);
   const res = await live.handleRequest(request);
   return res ?? new Response("Not Found", { status: 404 });
 }

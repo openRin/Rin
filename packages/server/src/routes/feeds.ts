@@ -1,5 +1,9 @@
 import type { EntrySummaryDTO, PublicSiteConfig, SupportedLocale } from "@openrin/contracts";
-import { createPublicCacheHeaders, fetchPublishedEntriesBatchFast } from "@openrin/core";
+import {
+  createPublicCacheHeaders,
+  fetchPublishedEntriesBatchFast,
+  isMissingTableError,
+} from "@openrin/core";
 import { buildLocalizedPath, normalizeLocaleTag } from "@openrin/i18n/routing";
 import type { ServerEnv } from "../env.ts";
 import type { Router, RouterContext } from "../router.ts";
@@ -40,17 +44,28 @@ async function loadFeedData(
   const contributors = host
     ? ((await host.kernel.events.waterfall("public:entries-contributors", [])) as never[])
     : [];
-  const batch = await fetchPublishedEntriesBatchFast(d1, {
-    type: "post",
-    includeHtml: true,
-    pagination: {
-      limit: 30,
-      offset: 0,
-      ...(requestedLocale ? { locale: requestedLocale } : {}),
-    },
-    contributors,
-  });
+  let batch: Awaited<ReturnType<typeof fetchPublishedEntriesBatchFast>>;
+  try {
+    batch = await fetchPublishedEntriesBatchFast(d1, {
+      type: "post",
+      includeHtml: true,
+      pagination: {
+        limit: 30,
+        offset: 0,
+        ...(requestedLocale ? { locale: requestedLocale } : {}),
+      },
+      contributors,
+    });
+  } catch (err) {
+    if (isMissingTableError(err)) {
+      return { site: {} as PublicSiteConfig, locale: null, items: [] };
+    }
+    throw err;
+  }
   const site = batch.site;
+  if (site.modules.entries === false) {
+    return { site, locale: null, items: [] };
+  }
   let locale: SupportedLocale | null = site.i18n.defaultLocale;
   if (requestedLocale) {
     locale = site.i18n.enabledLocales.includes(requestedLocale) ? requestedLocale : null;

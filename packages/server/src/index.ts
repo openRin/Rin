@@ -124,9 +124,6 @@ export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEn
       m.createPublicSiteRoutes(themes, moduleManifests, staticLockedIds),
     ),
   );
-  app.lazy("/v1/entries", () =>
-    import("./routes/public.ts").then((m) => m.createPublicEntriesRoutes()),
-  );
 
   app.notFound(async (c) =>
     c.json(await localizedErrorPayload(c, "NOT_FOUND", "common.endpointNotFound"), 404),

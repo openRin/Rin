@@ -15,6 +15,7 @@
     "@openrin/markdown": "workspace:*",
     "@openrin/plugin-kernel": "workspace:*",
     "@openrin/server": "workspace:*",
+    "@openrin/theme-sdk": "workspace:*",
     "@openrin/ui": "workspace:*",
     "lucide-vue-next": "^1.0.0"
   },

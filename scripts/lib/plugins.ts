@@ -28,7 +28,30 @@ export const DEFAULT_BUILTIN_PLUGINS = [
   "mcp",
 ] as const;
 
-export const OPTIONAL_BUILTIN_PLUGINS = ["db-migrator"] as const;
+export const OPTIONAL_BUILTIN_PLUGINS = [
+  "db-migrator",
+  "monitors",
+  "incidents",
+  "status-page",
+  "alert-webhooks",
+] as const;
+
+export const PLUGIN_PROFILES = {
+  blog: DEFAULT_BUILTIN_PLUGINS,
+  status: [
+    "admin-console",
+    "auth",
+    "modules",
+    "renderer-jsx",
+    "mcp",
+    "monitors",
+    "incidents",
+    "status-page",
+    "alert-webhooks",
+  ],
+} as const satisfies Record<string, readonly string[]>;
+
+export type PluginProfileName = keyof typeof PLUGIN_PROFILES;
 
 export type PluginSpec =
   | {
@@ -279,6 +302,7 @@ function resolveOptionalPluginFile(
 export interface SyncPluginsOptions {
   rawEnv: string;
   builtinRawEnv?: string;
+  profile?: string;
   forcedRawEnv?: string;
   workspaceRoot: string;
   githubToken?: string;
@@ -325,7 +349,14 @@ export async function syncPlugins(options: SyncPluginsOptions): Promise<{
       }
     }
   } else if (existsSync(resolve(options.workspaceRoot, "plugins"))) {
-    for (const id of DEFAULT_BUILTIN_PLUGINS) {
+    const profileKey = options.profile?.trim() || "blog";
+    if (!(profileKey in PLUGIN_PROFILES)) {
+      throw new Error(
+        `Unknown RIN_PROFILE "${profileKey}". Expected one of: ${Object.keys(PLUGIN_PROFILES).join(", ")}`,
+      );
+    }
+    const profilePlugins = PLUGIN_PROFILES[profileKey as PluginProfileName];
+    for (const id of profilePlugins) {
       builtinSpecs.push({
         spec: { kind: "workspace", raw: id, path: `plugins/${id}` },
         forced: false,

@@ -20,53 +20,13 @@ interface PageRenderer<M extends RouteMode> {
 }
 
 const PAGE_RENDERERS: { [M in RouteMode]: PageRenderer<M> } = {
-  home: {
-    render: (route, slots, render) => route.theme.pages.Home({ model: route.model, slots, render }),
-  },
-  entry: {
-    prepare(route, _slots, bodyEndNodes) {
-      const { siteViewModel: site, model } = route;
-      const { entry } = model;
-      const { t } = site;
-      const hasCode = entry.features.hasCode || entry.renderedHtml.includes("<pre");
-      const hasMath =
-        entry.features.hasMath ||
-        entry.renderedHtml.includes("data-rin-math=") ||
-        entry.renderedHtml.includes('class="katex');
-      const hasMermaid =
-        entry.features.hasMermaid || entry.renderedHtml.includes('data-language="mermaid"');
-      const hasImages = entry.features.hasImages || entry.renderedHtml.includes("<img");
-
-      if (hasCode || hasMath || hasMermaid || hasImages) {
-        bodyEndNodes.push(
-          <div
-            hidden
-            data-rin-prose-enhance=""
-            data-copy-label={t("entry.copyCode")}
-            data-copied-label={t("entry.copiedCode")}
-            data-has-code={hasCode}
-            data-has-math={hasMath}
-            data-has-mermaid={hasMermaid}
-            data-has-images={hasImages}
-          />,
-        );
-      }
-
-      return hasCode || hasMath || hasMermaid || hasImages;
-    },
-    render: (route, slots, render) =>
-      route.theme.pages.Entry({ model: route.model, slots, render }),
-  },
-  archive: {
-    render: (route, slots, render) =>
-      route.theme.pages.Archive({ model: route.model, slots, render }),
-  },
   plugin: {
-    prepare(route) {
+    prepare(route, _slots, bodyEndNodes) {
       const { def, loaded } = route.pluginPage;
-      return Boolean(
-        def.needsEnhancer?.(loaded.data, route.siteViewModel as unknown as Record<string, unknown>),
-      );
+      const siteRecord = route.siteViewModel as unknown as Record<string, unknown>;
+      const prepared = Boolean(def.prepare?.(loaded.data, siteRecord, bodyEndNodes));
+      const enhanced = Boolean(def.needsEnhancer?.(loaded.data, siteRecord));
+      return prepared || enhanced;
     },
     render: (route, slots, render, url, renderIsland) =>
       route.pluginPage.def.render({
@@ -97,9 +57,21 @@ function dispatchPage<M extends RouteMode>(
   const { siteViewModel: site, theme, ssrHost } = route;
   const { used, renderIsland } = createIslandTracker();
 
-  const slotModel = ("model" in route ? route.model : {}) as unknown as Record<string, unknown>;
+  const pluginPage = "pluginPage" in route ? route.pluginPage : undefined;
+  const pluginDef = pluginPage?.def;
+  const pluginLoaded = pluginPage?.loaded;
+  const effectiveMode = pluginDef?.mode ?? route.mode;
+  const rawSlotModel =
+    pluginLoaded?.slotModel ??
+    (pluginLoaded?.data && typeof pluginLoaded.data === "object"
+      ? (pluginLoaded.data as Record<string, unknown>)
+      : {});
+  const slotModel: Record<string, unknown> = {
+    site: site as unknown as Record<string, unknown>,
+    ...rawSlotModel,
+  };
   const slotCtx = {
-    mode: route.mode,
+    mode: effectiveMode,
     url,
     site: site as unknown as Record<string, unknown>,
     model: slotModel,
@@ -107,15 +79,14 @@ function dispatchPage<M extends RouteMode>(
     config: {},
   };
 
+  const declaredSlots = new Set(pluginDef?.slots ?? []);
   const headerSlot = ssrHost.renderSlot("header:actions", slotCtx);
-  const entryMetaSlot =
-    route.mode === "entry"
-      ? ssrHost.renderSlot("entry:meta", slotCtx)
-      : { nodes: [], needsEnhancer: false };
-  const afterContentSlot =
-    route.mode === "entry"
-      ? ssrHost.renderSlot("entry:after-content", slotCtx)
-      : { nodes: [], needsEnhancer: false };
+  const entryMetaSlot = declaredSlots.has("entry:meta")
+    ? ssrHost.renderSlot("entry:meta", slotCtx)
+    : { nodes: [], needsEnhancer: false };
+  const afterContentSlot = declaredSlots.has("entry:after-content")
+    ? ssrHost.renderSlot("entry:after-content", slotCtx)
+    : { nodes: [], needsEnhancer: false };
   const headExtraSlot = ssrHost.renderSlot("head:extra", slotCtx);
   const bodyEndSlot = ssrHost.renderSlot("body:end", slotCtx);
 
@@ -133,7 +104,7 @@ function dispatchPage<M extends RouteMode>(
   const bodyEndNodes: SsrNode[] = [...bodyEndSlot.nodes];
   const baseEnhancer = renderer.prepare?.(route, slots, bodyEndNodes) ?? false;
   const triggerEnhancer = ssrHost.checkEnhancerTriggers({
-    mode: route.mode,
+    mode: effectiveMode,
     model: slotModel,
     site: site as unknown as Record<string, unknown>,
   });

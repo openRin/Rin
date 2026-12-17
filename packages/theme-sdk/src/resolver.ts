@@ -82,20 +82,24 @@ export function buildThemeNavItems(
   strippedPath: string,
   t: TranslateFn,
   pluginNavItems: readonly { label: string; path: string }[] = [],
+  options?: { includeDefaultBlogNav?: boolean },
 ): ThemeNavItem[] {
   const defaultLocale = site.i18n.defaultLocale;
-  const items: ThemeNavItem[] = [
-    {
-      label: t("nav.home"),
-      href: buildLocalizedPath("/", locale, defaultLocale),
-      active: strippedPath === "/" || strippedPath.startsWith("/page/"),
-    },
-    {
-      label: t("nav.archive"),
-      href: buildLocalizedPath("/archive", locale, defaultLocale),
-      active: strippedPath.startsWith("/archive"),
-    },
-  ];
+  const includeDefaultBlogNav = options?.includeDefaultBlogNav ?? true;
+  const items: ThemeNavItem[] = includeDefaultBlogNav
+    ? [
+        {
+          label: t("nav.home"),
+          href: buildLocalizedPath("/", locale, defaultLocale),
+          active: strippedPath === "/" || strippedPath.startsWith("/page/"),
+        },
+        {
+          label: t("nav.archive"),
+          href: buildLocalizedPath("/archive", locale, defaultLocale),
+          active: strippedPath.startsWith("/archive"),
+        },
+      ]
+    : [];
 
   for (const extra of pluginNavItems) {
     const cleanPath = extra.path.startsWith("/") ? extra.path : `/${extra.path}`;

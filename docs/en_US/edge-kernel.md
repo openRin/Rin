@@ -9,8 +9,18 @@ Rin's built-in plugins (auth, entries, media, the JSX renderer, and all feature 
 `@openrin/edge-core` wraps common Cloudflare capabilities behind a clean plugin-friendly API:
 
 - Database and isolated plugin storage (`@openrin/edge-core/drivers`): D1 queries with read-after-write bookmarks, per-plugin KV storage, and table ownership tracking so purging a plugin cleans up its tables, KV keys, and migration history.
-- Live page fragments (`@openrin/edge-core/live`): Lets static HTML include `<cf-live>` tags that refresh small dynamic regions (on load, visibility, idle, or interaction) or hydrate an interactive script on demand.
-- Declarative admin resources (`@openrin/edge-core/resources`): Calling `resources.register(pluginId, spec)` on the server automatically exposes `/api/v1/admin/resources/*` endpoints and generates the matching list, filter, and form UI in the Admin console.
+- Live page fragments (`@openrin/edge-core/live`): Lets static HTML include `<cf-live>` tags that refresh small dynamic regions (on load, visibility, idle, or interaction) or hydrate an interactive script on demand; SSR plugins register fragments directly via `ssr.addLiveFragment(...)`.
+- Declarative admin resources (`@openrin/edge-core/resources`): Calling `resources.register(pluginId, spec)` on the server automatically exposes `/api/v1/admin/resources/*` endpoints and lets `AdminShell` auto-discover sidebar navigation and generate the matching list, filter, and form UI in the Admin console.
+- Generic SSR shell hooks (`SsrPluginDefinition`): Supports route `priority`, semantic `mode`, declared `slots`, `prepare` enhancer hooks, and `rawResponse` for edge-cached non-HTML responses such as `/badge/:slug.svg`.
+
+## Dual-Profile Verification (`RIN_PROFILE`)
+
+`apps/web`, `apps/admin`, and `@openrin/server` are zero-business-logic empty shells: `/v1/entries`, `/`, `/archive`, entry detail pages, and the `site:stats` live fragment all live inside `plugins/entries`.
+
+At build time, `RIN_PROFILE` switches the same kernel between distinct products:
+
+- `RIN_PROFILE=blog` (default): bundles the 18 blog built-in plugins.
+- `RIN_PROFILE=status`: bundles **Edge Status & Alert Desk** (`admin-console`, `auth`, `modules`, `renderer-jsx`, `mcp`, plus `monitors`, `incidents`, `status-page`, and `alert-webhooks` — with zero blog plugins).
 
 ## Live Fragment Example
 

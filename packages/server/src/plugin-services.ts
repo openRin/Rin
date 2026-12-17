@@ -135,7 +135,7 @@ export function createHostServices(
       };
     },
     enqueue: async (env, _execCtx, task) => {
-      const rinEnv = env as unknown as RinEnv;
+      const rinEnv = (env && Object.keys(env).length > 0 ? env : state.env) as unknown as RinEnv;
       await enqueueTask(rinEnv, task);
       return "queue";
     },

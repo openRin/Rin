@@ -1,0 +1,30 @@
+{
+  "manifestVersion": 2,
+  "id": "alert-webhooks",
+  "kind": "plugin",
+  "name": "Alert Webhooks",
+  "version": "1.0.0",
+  "author": "Rin",
+  "description": "Decoupled HMAC-signed webhook delivery and audit log for incident events",
+  "i18n": {
+    "zh-CN": {
+      "name": "告警 Webhook",
+      "description": "基于事件总线的解耦 HMAC 签名告警投递与投递日志"
+    },
+    "zh-TW": {
+      "name": "告警 Webhook",
+      "description": "基於事件匯流排的解耦 HMAC 簽章告警投遞與投遞紀錄"
+    },
+    "ja": {
+      "name": "アラート Webhook",
+      "description": "インシデントイベント用の HMAC 署名付き Webhook 配信と監査ログ"
+    }
+  },
+  "defaultEnabled": true,
+  "server": "./src/server.ts",
+  "migrations": "./src/migrations.ts",
+  "serverCapabilities": {
+    "events": ["incident:opened", "incident:resolved"],
+    "services": ["resources", "queue"]
+  }
+}

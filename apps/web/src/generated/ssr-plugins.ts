@@ -18,6 +18,11 @@ export async function loadBundledTheme(activeThemeId: string): Promise<RinTheme 
 }
 
 export const BUNDLED_SSR_PLUGINS: readonly BundledSsrPluginEntry[] = [{
+  id: "entries",
+  defaultEnabled: true,
+  locked: true,
+  load: () => import("../../../../plugins/entries/src/ssr.tsx").then((m) => m.default as SsrPluginDefinition),
+}, {
   id: "media",
   defaultEnabled: true,
   locked: false,
