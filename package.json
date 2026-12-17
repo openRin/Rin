@@ -11,12 +11,9 @@
   ],
   "scripts": {
     "dev": "bun --filter @openrin/web dev",
-    "dev:status": "RIN_PROFILE=status bun run plugins:sync && bun --filter @openrin/web dev",
     "dev:admin": "bun --filter @openrin/admin dev",
     "build": "bun run plugins:sync && bun run build:admin && bun run build:web && bun run assemble:embedded-admin",
-    "build:status": "RIN_PROFILE=status bun run build",
     "plugins:sync": "bun scripts/fetch-plugins.ts",
-    "plugins:sync:status": "RIN_PROFILE=status bun scripts/fetch-plugins.ts",
     "build:web": "bun --filter @openrin/web build",
     "build:admin": "bun --filter @openrin/admin build",
     "assemble:embedded-admin": "bun scripts/assemble-admin.ts",

@@ -367,22 +367,6 @@
         "typescript": "7.1.1-rc",
       },
     },
-    "plugins/incidents": {
-      "name": "@openrin/plugin-incidents",
-      "version": "1.0.0",
-      "dependencies": {
-        "@openrin/contracts": "1.0.1-alpha9",
-        "@openrin/db": "1.0.1-alpha9",
-        "@openrin/edge-core": "1.0.1-alpha9",
-        "@openrin/plugin-kernel": "1.0.1-alpha9",
-        "@openrin/server": "workspace:*",
-      },
-      "devDependencies": {
-        "@cloudflare/workers-types": "latest",
-        "@types/bun": "latest",
-        "typescript": "7.1.1-rc",
-      },
-    },
     "plugins/mcp": {
       "name": "@openrin/plugin-mcp",
       "version": "1.0.0",
@@ -451,28 +435,6 @@
         "@openrin/plugin-kernel": "1.0.1-alpha9",
         "@openrin/server": "workspace:*",
         "@openrin/theme-sdk": "1.0.1-alpha9",
-        "@openrin/ui": "1.0.1-alpha9",
-        "lucide-vue-next": "^1.0.0",
-      },
-      "devDependencies": {
-        "@cloudflare/workers-types": "latest",
-        "@types/bun": "latest",
-        "@vitejs/plugin-vue": "^6.1.1",
-        "@vue/content-mapper": "4.0.0-alpha.12",
-        "typescript": "7.1.1-rc",
-        "vue": "^3.5.47",
-      },
-    },
-    "plugins/monitors": {
-      "name": "@openrin/plugin-monitors",
-      "version": "1.0.0",
-      "dependencies": {
-        "@openrin/admin-sdk": "workspace:*",
-        "@openrin/contracts": "1.0.1-alpha9",
-        "@openrin/db": "1.0.1-alpha9",
-        "@openrin/edge-core": "1.0.1-alpha9",
-        "@openrin/plugin-kernel": "1.0.1-alpha9",
-        "@openrin/server": "workspace:*",
         "@openrin/ui": "1.0.1-alpha9",
         "lucide-vue-next": "^1.0.0",
       },
@@ -565,22 +527,6 @@
         "typescript": "7.1.1-rc",
       },
     },
-    "plugins/status-page": {
-      "name": "@openrin/plugin-status-page",
-      "version": "1.0.0",
-      "dependencies": {
-        "@openrin/contracts": "1.0.1-alpha9",
-        "@openrin/core": "workspace:*",
-        "@openrin/plugin-kernel": "1.0.1-alpha9",
-        "@openrin/theme-sdk": "1.0.1-alpha9",
-        "lucide": "^1.0.0",
-      },
-      "devDependencies": {
-        "@cloudflare/workers-types": "latest",
-        "@types/bun": "latest",
-        "typescript": "7.1.1-rc",
-      },
-    },
     "plugins/tags": {
       "name": "@openrin/plugin-tags",
       "version": "1.0.0",
@@ -591,21 +537,6 @@
         "@openrin/plugin-kernel": "1.0.1-alpha9",
         "@openrin/server": "workspace:*",
         "@openrin/theme-sdk": "1.0.1-alpha9",
-      },
-      "devDependencies": {
-        "@cloudflare/workers-types": "latest",
-        "@types/bun": "latest",
-        "typescript": "7.1.1-rc",
-      },
-    },
-    "plugins/theme-status": {
-      "name": "@openrin/plugin-theme-status",
-      "version": "1.0.0",
-      "dependencies": {
-        "@openrin/contracts": "1.0.1-alpha9",
-        "@openrin/i18n": "1.0.1-alpha9",
-        "@openrin/theme-sdk": "1.0.1-alpha9",
-        "lucide": "^1.0.0",
       },
       "devDependencies": {
         "@cloudflare/workers-types": "latest",
@@ -877,8 +808,6 @@
 
     "@openrin/plugin-importer": ["@openrin/plugin-importer@workspace:plugins/importer"],
 
-    "@openrin/plugin-incidents": ["@openrin/plugin-incidents@workspace:plugins/incidents"],
-
     "@openrin/plugin-kernel": ["@openrin/plugin-kernel@1.0.1-alpha9", "", { "dependencies": { "@openrin/contracts": "1.0.1-alpha9" } }, "sha512-kHdGcdpegxoJVTwvMH3fGJENnjoQEW7fXZZuq5N6R0m0Yj5+wwDUcoBH1kwkqo6EwP6B6csKcuSzo/COkAd7ug=="],
 
     "@openrin/plugin-mcp": ["@openrin/plugin-mcp@workspace:plugins/mcp"],
@@ -889,8 +818,6 @@
 
     "@openrin/plugin-moments": ["@openrin/plugin-moments@workspace:plugins/moments"],
 
-    "@openrin/plugin-monitors": ["@openrin/plugin-monitors@workspace:plugins/monitors"],
-
     "@openrin/plugin-notifications": ["@openrin/plugin-notifications@workspace:plugins/notifications"],
 
     "@openrin/plugin-oauth-github": ["@openrin/plugin-oauth-github@workspace:plugins/oauth-github"],
@@ -899,11 +826,7 @@
 
     "@openrin/plugin-search": ["@openrin/plugin-search@workspace:plugins/search"],
 
-    "@openrin/plugin-status-page": ["@openrin/plugin-status-page@workspace:plugins/status-page"],
-
     "@openrin/plugin-tags": ["@openrin/plugin-tags@workspace:plugins/tags"],
-
-    "@openrin/plugin-theme-status": ["@openrin/plugin-theme-status@workspace:plugins/theme-status"],
 
     "@openrin/plugin-themes": ["@openrin/plugin-themes@workspace:plugins/themes"],
 
@@ -1631,17 +1554,9 @@
 
     "@openrin/plugin-db-migrator/@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261216.1", "", {}, "sha512-/mL94z0tfDmCqzcRegW8hJ/O8R8qMXXcTISmmmbWWVg7+t3m9O7s4h9o+NeIES5ZQH1i7C/rx6jg4Z4W5AgATw=="],
 
-    "@openrin/plugin-incidents/@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261216.1", "", {}, "sha512-/mL94z0tfDmCqzcRegW8hJ/O8R8qMXXcTISmmmbWWVg7+t3m9O7s4h9o+NeIES5ZQH1i7C/rx6jg4Z4W5AgATw=="],
-
-    "@openrin/plugin-monitors/@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261216.1", "", {}, "sha512-/mL94z0tfDmCqzcRegW8hJ/O8R8qMXXcTISmmmbWWVg7+t3m9O7s4h9o+NeIES5ZQH1i7C/rx6jg4Z4W5AgATw=="],
-
     "@openrin/plugin-notifications/@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261216.1", "", {}, "sha512-/mL94z0tfDmCqzcRegW8hJ/O8R8qMXXcTISmmmbWWVg7+t3m9O7s4h9o+NeIES5ZQH1i7C/rx6jg4Z4W5AgATw=="],
 
     "@openrin/plugin-oauth-github/@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261216.1", "", {}, "sha512-/mL94z0tfDmCqzcRegW8hJ/O8R8qMXXcTISmmmbWWVg7+t3m9O7s4h9o+NeIES5ZQH1i7C/rx6jg4Z4W5AgATw=="],
-
-    "@openrin/plugin-status-page/@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261216.1", "", {}, "sha512-/mL94z0tfDmCqzcRegW8hJ/O8R8qMXXcTISmmmbWWVg7+t3m9O7s4h9o+NeIES5ZQH1i7C/rx6jg4Z4W5AgATw=="],
-
-    "@openrin/plugin-theme-status/@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261216.1", "", {}, "sha512-/mL94z0tfDmCqzcRegW8hJ/O8R8qMXXcTISmmmbWWVg7+t3m9O7s4h9o+NeIES5ZQH1i7C/rx6jg4Z4W5AgATw=="],
 
     "@openrin/plugin-turnstile/@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261216.1", "", {}, "sha512-/mL94z0tfDmCqzcRegW8hJ/O8R8qMXXcTISmmmbWWVg7+t3m9O7s4h9o+NeIES5ZQH1i7C/rx6jg4Z4W5AgATw=="],
 

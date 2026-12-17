@@ -7,7 +7,7 @@ Rin splits plugins by target runtime, bundles them statically during `bun run bu
 
 ## Built-in and Community Plugins
 
-Rin keeps all 20 default built-in plugins (`admin-console`, `auth`, `turnstile`, `oauth-github`, `entries`, `media`, `renderer-jsx`, `themes`, `tags`, `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`, `notifications`, `modules`, `mcp`; with `admin-console`, `auth`, `entries`, `renderer-jsx`, and `modules` locked) plus opt-in official plugins (such as `db-migrator` enabled via `RIN_PLUGINS="builtin:db-migrator"`, or `monitors`, `incidents`, `status-page`, and `theme-status` used in `RIN_PROFILE=status`) in the top-level `plugins/*` workspace, running them on the exact same lifecycle and storage contract as community plugins. Community plugins have the same access to service injection, isolated KV, D1 migrations, and cleanup as built-in ones.
+Rin keeps all 20 default built-in plugins (`admin-console`, `auth`, `turnstile`, `oauth-github`, `entries`, `media`, `renderer-jsx`, `themes`, `tags`, `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`, `notifications`, `modules`, `mcp`; with `admin-console`, `auth`, `entries`, `renderer-jsx`, and `modules` locked) plus opt-in official plugins (such as `db-migrator` enabled via `RIN_PLUGINS="builtin:db-migrator"`) in the top-level `plugins/*` workspace, running them on the exact same lifecycle and storage contract as community plugins. Community plugins have the same access to service injection, isolated KV, D1 migrations, and cleanup as built-in ones.
 
 ## Build-Time Sync & Multi-Target Bundle Splitting
 

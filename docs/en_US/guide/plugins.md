@@ -30,7 +30,7 @@ RIN_PLUGINS="local:./my-plugin" bun run build
 
 ### Pruning & Opt-in Built-in Plugins
 
-Rin includes 20 default built-in plugins in `plugins/*`, plus optional built-in plugins (such as `db-migrator`, `theme-status`) that are **not** bundled by default.
+Rin includes 20 default built-in plugins in `plugins/*`, plus optional built-in plugins (such as `db-migrator`) that are **not** bundled by default.
 
 To include an opt-in built-in plugin, add `builtin:<id>` to `RIN_PLUGINS`:
 
@@ -91,10 +91,9 @@ These plugins live in `plugins/*` and are **not installed by default**. Enable t
 | ID | Spec | Description |
 | :--- | :--- | :--- |
 | `db-migrator` | `builtin:db-migrator` | D1 database region migrator (requires 2 bound D1 databases + `TASK_QUEUE`) |
-| `monitors` | `builtin:monitors` | HTTP availability probes, `Cron + Queue` scheduling, and MCP tools (`RIN_PROFILE=status`) |
-| `incidents` | `builtin:incidents` | Incident workflow, auto-open/resolve, and inbound alert email parsing (`RIN_PROFILE=status`) |
-| `status-page` | `builtin:status-page` | Public status dashboard, incident timeline, `status:pulse` live fragment, and SVG badges (`RIN_PROFILE=status`) |
-| `theme-status` | `builtin:theme-status` | Clean operational theme built for service monitors and status pages (`RIN_PROFILE=status`) |
+
+> [!NOTE]
+> The Edge Status suite (`monitors`, `incidents`, `status-page`, `theme-status`) has been moved to the standalone [`openRin/stats`](https://github.com/openRin/stats) repository.
 
 ### Official External Themes & Plugins
 

@@ -454,13 +454,13 @@ describe("RIN_PLUGINS parser and sync", () => {
     }
   });
 
-  test("syncPlugins resolves RIN_PROFILE=status without blog plugins and rejects unknown profile", async () => {
+  test("syncPlugins resolves RIN_PROFILE=blog and rejects unknown profile", async () => {
     const { PLUGIN_PROFILES } = await import("../lib/plugins.ts");
     const ws = mkdtempSync(join(tmpdir(), "rin-profile-ws-"));
     try {
       mkdirSync(resolve(ws, "apps/web/src"), { recursive: true });
       mkdirSync(resolve(ws, "apps/admin/src"), { recursive: true });
-      for (const id of [...PLUGIN_PROFILES.blog, ...PLUGIN_PROFILES.status]) {
+      for (const id of PLUGIN_PROFILES.blog) {
         const dir = resolve(ws, "plugins", id, "src");
         if (existsSync(dir)) continue;
         mkdirSync(dir, { recursive: true });
@@ -477,21 +477,6 @@ describe("RIN_PLUGINS parser and sync", () => {
         );
         await Bun.write(resolve(dir, "server.ts"), `export default { id: "${id}", apply() {} };\n`);
       }
-
-      const statusRes = await syncPlugins({
-        rawEnv: "",
-        profile: "status",
-        workspaceRoot: ws,
-      });
-      expect(statusRes.modules).toEqual([...PLUGIN_PROFILES.status]);
-      expect(statusRes.modules).not.toContain("entries");
-      expect(statusRes.modules).not.toContain("comments");
-      expect(statusRes.modules).not.toContain("tags");
-      expect(statusRes.modules).toContain("monitors");
-      expect(statusRes.modules).toContain("incidents");
-      expect(statusRes.modules).toContain("status-page");
-      expect(statusRes.modules).toContain("notifications");
-      expect(statusRes.modules).toContain("themes");
 
       const blogRes = await syncPlugins({
         rawEnv: "",

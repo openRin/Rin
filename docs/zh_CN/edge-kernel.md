@@ -20,7 +20,7 @@ Rin 内置的认证、文章、媒体库、渲染器以及所有功能插件都�
 构建时可通过 `RIN_PROFILE` 在同一套内核上切换完全不同的产品形态：
 
 - `RIN_PROFILE=blog`（默认）：打包 20 个博客内置插件。
-- `RIN_PROFILE=status`：打包 **Edge Status & Alert Desk**（仅保留 `admin-console`、`auth`、`modules`、`renderer-jsx`、`themes`、`theme-status`、`notifications`、`mcp` 与 `monitors`、`incidents`、`status-page`，零博客插件，且自动排除 `theme-classic`）。
+- Edge Status（`monitors`、`incidents`、`status-page`、`theme-status`）已独立拆分至 [`openRin/stats`](https://github.com/openRin/stats) 仓库维护与构建。
 
 ## 实时片段示例
 

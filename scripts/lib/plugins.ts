@@ -30,29 +30,10 @@ export const DEFAULT_BUILTIN_PLUGINS = [
   "mcp",
 ] as const;
 
-export const OPTIONAL_BUILTIN_PLUGINS = [
-  "db-migrator",
-  "monitors",
-  "incidents",
-  "status-page",
-  "theme-status",
-] as const;
+export const OPTIONAL_BUILTIN_PLUGINS = ["db-migrator"] as const;
 
 export const PLUGIN_PROFILES = {
   blog: DEFAULT_BUILTIN_PLUGINS,
-  status: [
-    "admin-console",
-    "auth",
-    "modules",
-    "renderer-jsx",
-    "themes",
-    "theme-status",
-    "notifications",
-    "mcp",
-    "monitors",
-    "incidents",
-    "status-page",
-  ],
 } as const satisfies Record<string, readonly string[]>;
 
 export type PluginProfileName = keyof typeof PLUGIN_PROFILES;
@@ -575,15 +556,12 @@ export async function syncPlugins(options: SyncPluginsOptions): Promise<{
     }
   }
 
-  const includeClassicTheme = !(
-    (options.profile?.trim() || "blog") === "status" && themeEntries.length > 0
-  );
   await writeGeneratedPluginFiles(
     options.workspaceRoot,
     themeEntries,
     pluginEntries,
     [...forcedModuleIds],
-    includeClassicTheme,
+    true,
   );
 
   return {

@@ -30,7 +30,7 @@ RIN_PLUGINS="local:./my-plugin" bun run build
 
 ### 裁剪与按需启用内置插件
 
-`plugins/*` 中包含 20 个默认打包的内置插件，以及默认**不安装**的可选内置插件（例如 `db-migrator`、`theme-status`）。
+`plugins/*` 中包含 20 个默认打包的内置插件，以及默认**不安装**的可选内置插件（例如 `db-migrator`）。
 
 若要启用可选内置插件，请在 `RIN_PLUGINS` 中显式添加 `builtin:<id>`：
 
@@ -91,10 +91,9 @@ RIN_PROFILE=status bun run build
 | 插件 ID | 配置写法 | 说明 |
 | :--- | :--- | :--- |
 | `db-migrator` | `builtin:db-migrator` | D1 数据库跨区迁移插件（需绑定两个 D1 数据库与 `TASK_QUEUE`） |
-| `monitors` | `builtin:monitors` | 服务可用性拨测、`Cron + Queue` 定时巡检与 MCP 工具（`RIN_PROFILE=status`） |
-| `incidents` | `builtin:incidents` | 故障单流转、自动建单与入站告警邮件解析（`RIN_PROFILE=status`） |
-| `status-page` | `builtin:status-page` | 公开状态页、故障时间线、`status:pulse` 实时片段与 SVG 状态徽章（`RIN_PROFILE=status`） |
-| `theme-status` | `builtin:theme-status` | 专为服务监控与状态页设计的极简运维主题（`RIN_PROFILE=status`） |
+
+> [!NOTE]
+> Edge Status 状态监控套件（`monitors`、`incidents`、`status-page`、`theme-status`）已拆分至独立仓库 [`openRin/stats`](https://github.com/openRin/stats) 维护。
 
 ### 官方扩展主题与外部插件
 
