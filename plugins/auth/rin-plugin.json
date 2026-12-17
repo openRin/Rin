@@ -5,7 +5,7 @@
   "name": "Authentication & Users",
   "version": "1.0.0",
   "author": "Rin",
-  "description": "Session authentication, OAuth, API tokens, users, and initial setup",
+  "description": "Session authentication, API tokens, users, and initial setup",
   "i18n": {
     "zh-CN": {
       "name": "身份认证与用户",
@@ -25,8 +25,8 @@
   "server": "./src/server.ts",
   "admin": "./src/admin.ts",
   "serverCapabilities": {
-    "routes": ["/v1/auth", "/v1/auth/oauth", "/v1/tokens", "/v1/users", "/v1/setup"],
-    "events": ["admin:settings-sections"],
+    "routes": ["/v1/auth", "/v1/tokens", "/v1/users", "/v1/setup"],
+    "events": [],
     "services": ["cron"]
   }
 }

@@ -1,8 +1,20 @@
 import { LOCALE_LABELS, SUPPORTED_LOCALES, type SupportedLocale } from "@openrin/contracts";
-import { createTranslator, normalizeLocaleTag, type TranslateFn } from "@openrin/i18n";
+import {
+  createTranslator,
+  normalizeLocaleTag,
+  type TranslateFn,
+  type TranslationKey,
+} from "@openrin/i18n";
 import type { RinLocaleMenuItem, RinSelectOption } from "@openrin/ui";
 import { computed, ref } from "vue";
 import { lookupAdminPluginMessage } from "./admin-kernel.ts";
+import { type AdminExtKey, lookupAdminExtMessage } from "./i18n-ext.ts";
+
+export type AdminTranslationKey = TranslationKey | AdminExtKey;
+export type AdminTranslateFn = (
+  key: AdminTranslationKey | (string & {}),
+  params?: Record<string, string | number>,
+) => string;
 
 const STORAGE_KEY = "rin-admin-locale";
 
@@ -62,17 +74,26 @@ const sharedLocaleSelectOptions: RinSelectOption[] = SUPPORTED_LOCALES.map((loc)
   label: LOCALE_LABELS[loc],
 }));
 
+function formatParams(template: string, params?: Record<string, string | number>): string {
+  if (!params) return template;
+  return template.replace(/\{\{(\w+)\}\}|\{(\w+)\}/g, (match, doubleKey, singleKey) => {
+    const k = (doubleKey ?? singleKey) as string;
+    return k in params ? String(params[k]) : match;
+  });
+}
+
 export function useAdminI18n() {
-  const t: TranslateFn = (key, params) => {
-    const pluginMessage = lookupAdminPluginMessage(activeLocale.value, String(key));
+  const t: AdminTranslateFn = (key, params) => {
+    const keyStr = String(key);
+    const pluginMessage = lookupAdminPluginMessage(activeLocale.value, keyStr);
     if (pluginMessage !== undefined) {
-      if (!params) return pluginMessage;
-      return pluginMessage.replace(/\{\{(\w+)\}\}|\{(\w+)\}/g, (match, doubleKey, singleKey) => {
-        const k = (doubleKey ?? singleKey) as string;
-        return k in params ? String(params[k]) : match;
-      });
+      return formatParams(pluginMessage, params);
     }
-    return sharedTranslator.value(key, params);
+    const extMessage = lookupAdminExtMessage(activeLocale.value, keyStr);
+    if (extMessage !== undefined) {
+      return formatParams(extMessage, params);
+    }
+    return sharedTranslator.value(key as Parameters<TranslateFn>[0], params);
   };
 
   return {

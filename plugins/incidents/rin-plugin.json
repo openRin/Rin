@@ -27,6 +27,6 @@
     "routes": ["/v1/incidents", "/v1/admin/incidents"],
     "publicReadRoutes": ["/v1/incidents"],
     "events": ["monitor:status-changed"],
-    "services": ["resources", "email", "mcp"]
+    "services": ["resources", "email", "mcp", "notifier"]
   }
 }

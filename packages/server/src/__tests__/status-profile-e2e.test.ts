@@ -11,17 +11,17 @@ import type {
   SsrPageDefinition,
   SsrRegistryService,
 } from "@openrin/plugin-kernel/ssr";
-import { themeClassic } from "@openrin/theme-classic";
 import { buildThemeNavItems, renderHtmlDocument } from "@openrin/theme-sdk";
 import adminConsolePlugin from "../../../../plugins/admin-console/src/server.ts";
-import alertWebhooksPlugin, {
-  ALERT_WEBHOOKS_MIGRATIONS,
-} from "../../../../plugins/alert-webhooks/src/server.ts";
 import authPlugin from "../../../../plugins/auth/src/server.ts";
 import incidentsPlugin, { INCIDENTS_MIGRATIONS } from "../../../../plugins/incidents/src/server.ts";
 import mcpPlugin from "../../../../plugins/mcp/src/server.ts";
 import monitorsPlugin, { MONITORS_MIGRATIONS } from "../../../../plugins/monitors/src/server.ts";
+import notificationsPlugin, {
+  NOTIFICATIONS_MIGRATIONS,
+} from "../../../../plugins/notifications/src/server.ts";
 import statusPageSsrPlugin from "../../../../plugins/status-page/src/ssr.tsx";
+import { themeStatus } from "../../../../plugins/theme-status/src/index.tsx";
 import { hashPassword } from "../crypto.ts";
 import {
   createApiApp,
@@ -101,17 +101,17 @@ const STATUS_SERVER_PLUGINS: readonly RegisteredServerPluginEntry[] = [
     load: () => incidentsPlugin,
   },
   {
-    id: "alert-webhooks",
+    id: "notifications",
     defaultEnabled: true,
     manifest: {
-      id: "alert-webhooks",
-      name: "Alert Webhooks",
+      id: "notifications",
+      name: "Notifications",
       description: "",
       defaultEnabled: true,
       slots: [],
     },
-    migrations: ALERT_WEBHOOKS_MIGRATIONS,
-    load: () => alertWebhooksPlugin,
+    migrations: NOTIFICATIONS_MIGRATIONS,
+    load: () => notificationsPlugin,
   },
 ];
 
@@ -155,10 +155,10 @@ describe("Profile 2 (status): Edge Status & Alert Desk E2E", () => {
         pluginId: "incidents",
         ownedTables: m.ownedTables,
       })),
-      ...ALERT_WEBHOOKS_MIGRATIONS.map((m) => ({
-        name: `plugin:alert-webhooks:${m.name}`,
+      ...NOTIFICATIONS_MIGRATIONS.map((m) => ({
+        name: `plugin:notifications:${m.name}`,
         sql: m.sql,
-        pluginId: "alert-webhooks",
+        pluginId: "notifications",
         ownedTables: m.ownedTables,
       })),
     ]);
@@ -201,6 +201,15 @@ describe("Profile 2 (status): Edge Status & Alert Desk E2E", () => {
       "content-type": "application/json",
     };
 
+    const adminSettingsRes = await app.request("/v1/admin/settings", { headers: authHeaders }, env);
+    expect(adminSettingsRes.status).toBe(200);
+    const adminSettingsBody = (await adminSettingsRes.json()) as {
+      modules: Record<string, boolean>;
+    };
+    expect(adminSettingsBody.modules.monitors).toBe(true);
+    expect(adminSettingsBody.modules.tags).toBeUndefined();
+    expect(adminSettingsBody.modules.comments).toBeUndefined();
+
     const manRes = await app.request("/v1/admin/resources/manifest", { headers: authHeaders }, env);
     expect(manRes.status).toBe(200);
     const { resources } = (await manRes.json()) as {
@@ -209,10 +218,8 @@ describe("Profile 2 (status): Edge Status & Alert Desk E2E", () => {
     const resKeys = resources.map((r) => `${r.pluginId}/${r.id}`);
     expect(resKeys).toContain("monitors/targets");
     expect(resKeys).toContain("incidents/events");
-    expect(resKeys).toContain("alert-webhooks/channels");
-    expect(resKeys).toContain("alert-webhooks/deliveries");
 
-    // 3. Create monitor + alert channel via declarative resource API
+    // 3. Create monitor (without slug -> auto-slug, enabled: true) + PATCH advanced field + notification channel
     const createMonRes = await app.request(
       "/v1/admin/resources/monitors/targets",
       {
@@ -220,30 +227,50 @@ describe("Profile 2 (status): Edge Status & Alert Desk E2E", () => {
         headers: authHeaders,
         body: JSON.stringify({
           name: "Core API",
-          slug: "core-api",
           url: "https://api.status.test/health",
           method: "GET",
           expected_status: 200,
           timeout_ms: 3000,
           group_name: "Production",
-          enabled: 1,
+          enabled: true,
         }),
       },
       env,
     );
     expect(createMonRes.status).toBe(201);
+    const createdMonBody = (await createMonRes.json()) as {
+      item: { id: number; slug: string; timeout_ms: number; enabled: boolean };
+    };
+    expect(createdMonBody.item.slug).toBe("core-api");
+    expect(createdMonBody.item.enabled).toBe(true);
+
+    const patchMonRes = await app.request(
+      `/v1/admin/resources/monitors/targets/${createdMonBody.item.id}`,
+      {
+        method: "PATCH",
+        headers: authHeaders,
+        body: JSON.stringify({ timeout_ms: 4500 }),
+      },
+      env,
+    );
+    expect(patchMonRes.status).toBe(200);
+    const patchedMonBody = (await patchMonRes.json()) as { item: { timeout_ms: number } };
+    expect(patchedMonBody.item.timeout_ms).toBe(4500);
 
     const createChanRes = await app.request(
-      "/v1/admin/resources/alert-webhooks/channels",
+      "/v1/admin/notifications/channels",
       {
         method: "POST",
         headers: authHeaders,
         body: JSON.stringify({
           name: "Ops Pager",
-          webhook_url: "https://hooks.status.test/alert",
-          secret: "whsec_test_123",
-          events: "incident:opened,incident:resolved",
-          enabled: 1,
+          providerId: "webhook",
+          events: ["incident.opened", "incident.resolved"],
+          config: {
+            url: "https://hooks.status.test/alert",
+            secret: "whsec_test_123",
+          },
+          enabled: true,
         }),
       },
       env,
@@ -272,7 +299,7 @@ describe("Profile 2 (status): Edge Status & Alert Desk E2E", () => {
         webhookCalls.push({
           url: urlStr,
           event: hdrs.get("x-rin-event"),
-          sig: hdrs.get("x-rin-signature-256"),
+          sig: hdrs.get("x-rin-signature"),
           body: String(init?.body ?? ""),
         });
         return new Response("ok", { status: 200 });
@@ -322,10 +349,10 @@ describe("Profile 2 (status): Edge Status & Alert Desk E2E", () => {
       expect(incListAfterDown.items[0]!.source).toBe("monitor");
       expect(incListAfterDown.items[0]!.status).toBe("investigating");
       expect(webhookCalls).toHaveLength(1);
-      expect(webhookCalls[0]!.event).toBe("incident:opened");
+      expect(webhookCalls[0]!.event).toBe("incident.opened");
       expect(webhookCalls[0]!.sig).toMatch(/^sha256=[a-f0-9]{64}$/);
 
-      // 5. Recovery probe -> auto-resolves incident -> delivers incident:resolved
+      // 5. Recovery probe -> auto-resolves incident -> delivers incident.resolved
       probeShouldFail = false;
       await handleScheduled(
         {} as ScheduledController,
@@ -342,7 +369,7 @@ describe("Profile 2 (status): Edge Status & Alert Desk E2E", () => {
       };
       expect(incAfterRecovery.items[0]!.status).toBe("resolved");
       expect(webhookCalls).toHaveLength(2);
-      expect(webhookCalls[1]!.event).toBe("incident:resolved");
+      expect(webhookCalls[1]!.event).toBe("incident.resolved");
 
       // 6. Inbound alert email -> creates critical email incident
       await handleEmail(
@@ -438,7 +465,7 @@ describe("Profile 2 (status): Edge Status & Alert Desk E2E", () => {
           monitors: true,
           incidents: true,
           "status-page": true,
-          "alert-webhooks": true,
+          notifications: true,
         } as unknown as ModuleStateMap,
         cacheEpoch: 1,
         pageSize: 10,
@@ -473,7 +500,7 @@ describe("Profile 2 (status): Edge Status & Alert Desk E2E", () => {
       const homeHtml = await renderHtmlDocument(
         homeDef.render({
           data: homeLoaded!.data,
-          theme: themeClassic as unknown as Record<string, unknown>,
+          theme: themeStatus as unknown as Record<string, unknown>,
           site: siteVm as unknown as Record<string, unknown>,
           render: {
             origin: "https://status.test",
@@ -489,6 +516,25 @@ describe("Profile 2 (status): Edge Status & Alert Desk E2E", () => {
       expect(homeHtml).toContain("Core API");
       expect(homeHtml).toContain("/badge/core-api.svg");
       expect(homeHtml).toContain('data-cf-live="status:pulse"');
+      expect(homeHtml).toContain("theme-status");
+
+      const zhHomeHtml = await renderHtmlDocument(
+        homeDef.render({
+          data: homeLoaded!.data,
+          theme: themeStatus as unknown as Record<string, unknown>,
+          site: { ...siteVm, locale: "zh-CN" as const } as unknown as Record<string, unknown>,
+          render: {
+            origin: "https://status.test",
+            pathname: "/zh-cn/",
+            headAssets: null,
+            bodyEndAssets: null,
+          },
+          slots: {},
+          renderIsland: (() => null) as never,
+          url: new URL("https://status.test/zh-cn/"),
+        }) as never,
+      );
+      expect(zhHomeHtml).toContain("存在服务中断故障");
 
       const badgeDef = ssrPages.get("status-page:badge")!;
       const badgeLoaded = await badgeDef.load(
@@ -551,13 +597,13 @@ describe("Profile 2 (status): Edge Status & Alert Desk E2E", () => {
       expect(mcpCallRes.status).toBe(200);
       expect(await mcpCallRes.text()).toContain("core-api");
 
-      // 9. Disable alert-webhooks -> create incident via MCP -> zero additional webhook calls
+      // 9. Disable notifications -> create incident via MCP -> zero additional webhook calls
       const modPatchRes = await app.request(
         "/v1/admin/modules",
         {
           method: "PATCH",
           headers: authHeaders,
-          body: JSON.stringify({ modules: { "alert-webhooks": false } }),
+          body: JSON.stringify({ modules: { notifications: false } }),
         },
         env,
       );

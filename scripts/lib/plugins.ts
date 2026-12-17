@@ -10,6 +10,8 @@ import {
 export const DEFAULT_BUILTIN_PLUGINS = [
   "admin-console",
   "auth",
+  "turnstile",
+  "oauth-github",
   "entries",
   "media",
   "renderer-jsx",
@@ -33,7 +35,7 @@ export const OPTIONAL_BUILTIN_PLUGINS = [
   "monitors",
   "incidents",
   "status-page",
-  "alert-webhooks",
+  "theme-status",
 ] as const;
 
 export const PLUGIN_PROFILES = {
@@ -43,11 +45,13 @@ export const PLUGIN_PROFILES = {
     "auth",
     "modules",
     "renderer-jsx",
+    "themes",
+    "theme-status",
+    "notifications",
     "mcp",
     "monitors",
     "incidents",
     "status-page",
-    "alert-webhooks",
   ],
 } as const satisfies Record<string, readonly string[]>;
 
@@ -571,9 +575,16 @@ export async function syncPlugins(options: SyncPluginsOptions): Promise<{
     }
   }
 
-  await writeGeneratedPluginFiles(options.workspaceRoot, themeEntries, pluginEntries, [
-    ...forcedModuleIds,
-  ]);
+  const includeClassicTheme = !(
+    (options.profile?.trim() || "blog") === "status" && themeEntries.length > 0
+  );
+  await writeGeneratedPluginFiles(
+    options.workspaceRoot,
+    themeEntries,
+    pluginEntries,
+    [...forcedModuleIds],
+    includeClassicTheme,
+  );
 
   return {
     themes: themeEntries.map((e) => e.manifest.id),

@@ -43,7 +43,7 @@ export const entriesServerPlugin = defineServerPlugin({
   description: "Multilingual posts, pages, and AI entry translation",
   defaultEnabled: true,
   ownedTables: ["entries", "entry_translations"],
-  inject: { required: ["router"], optional: ["queue", "mcp", "markdown"] },
+  inject: { required: ["router"], optional: ["queue", "mcp", "markdown", "notifier"] },
   apply(ctx) {
     const router = ctx.require("router");
     ctx.onDispose(
@@ -118,6 +118,41 @@ export const entriesServerPlugin = defineServerPlugin({
     ctx.on("admin:settings-sections", (sections) => [...sections, aiSettingsSection]);
 
     registerPluginMcpTools(ctx, "entries");
+
+    ctx.inject(["notifier"], (nCtx) => {
+      const notifier = nCtx.require("notifier");
+      if (notifier.registerEvent) {
+        nCtx.onDispose(
+          notifier.registerEvent({
+            id: "entry.published",
+            name: "Entry Published",
+            description: "Triggered when a post or page is published",
+            i18n: {
+              "zh-CN": { name: "文章发布", description: "发布新文章或页面时触发" },
+              "zh-TW": { name: "文章發佈", description: "發佈新文章或頁面時觸發" },
+              ja: { name: "記事公開", description: "記事またはページが公開されたときに送信" },
+            },
+            variables: ["siteName", "title", "entrySlug", "url"],
+            samplePayload: {
+              entryId: 1,
+              slug: "hello-rin",
+              title: "Hello Rin",
+              type: "post",
+              status: "published",
+            },
+          }),
+        );
+      }
+      nCtx.on("entry:after-publish", async (payload) => {
+        await notifier.enqueue?.("entry.published", {
+          entryId: payload.entryId,
+          slug: payload.slug,
+          title: payload.slug,
+          type: payload.type,
+          status: "published",
+        });
+      });
+    });
   },
 });
 

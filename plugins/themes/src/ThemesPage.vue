@@ -84,10 +84,14 @@ function hydrateFromSettings(res: AdminSettingsResponse, initial: boolean) {
     themes.value.length === res.themes.length &&
     themes.value.every((item) => res.themes.some((next) => next.id === item.id));
 
+  const resolvedActiveId = res.themes.some((item) => item.id === res.activeThemeId)
+    ? res.activeThemeId
+    : (res.themes[0]?.id ?? res.activeThemeId);
+
   if (initial || !sameThemeSet) {
     themes.value = [...res.themes].sort((a, b) => {
-      if (a.id === res.activeThemeId) return -1;
-      if (b.id === res.activeThemeId) return 1;
+      if (a.id === resolvedActiveId) return -1;
+      if (b.id === resolvedActiveId) return 1;
       return 0;
     });
   } else {
@@ -95,16 +99,16 @@ function hydrateFromSettings(res: AdminSettingsResponse, initial: boolean) {
     themes.value = themes.value.map((item) => byId.get(item.id) ?? item);
   }
 
-  appliedThemeId.value = res.activeThemeId;
+  appliedThemeId.value = resolvedActiveId;
 
   const hasSelected = res.themes.some((item) => item.id === selectedThemeId.value);
   if (initial || !hasSelected) {
-    selectedThemeId.value = res.activeThemeId;
+    selectedThemeId.value = resolvedActiveId;
   }
 
   const nextDrafts = { ...draftSettingsByTheme.value };
   for (const theme of res.themes) {
-    if (theme.id === res.activeThemeId && !nextDrafts[theme.id]) {
+    if (theme.id === resolvedActiveId && !nextDrafts[theme.id]) {
       nextDrafts[theme.id] = buildThemeDefaults(theme, res.themeSettings);
     } else if (!nextDrafts[theme.id]) {
       nextDrafts[theme.id] = buildThemeDefaults(theme);

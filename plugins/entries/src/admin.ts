@@ -1,6 +1,7 @@
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import { FileText } from "lucide-vue-next";
 import AiSettingsSection from "./AiSettingsSection.vue";
+import EntriesSettingsSection from "./EntriesSettingsSection.vue";
 import { mediaImagePicker } from "./media-service.ts";
 
 export const entriesAdminPlugin = defineAdminPlugin({
@@ -58,6 +59,13 @@ export const entriesAdminPlugin = defineAdminPlugin({
         icon: FileText,
         section: "content",
         order: 15,
+      }),
+    );
+    ctx.onDispose(
+      admin.addSlot("settings:sections", {
+        id: "entries-reading",
+        component: EntriesSettingsSection,
+        order: 3,
       }),
     );
     ctx.onDispose(

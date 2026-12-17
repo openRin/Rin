@@ -1,5 +1,5 @@
 {
-  "name": "@openrin/plugin-alert-webhooks",
+  "name": "@openrin/plugin-theme-status",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -8,8 +8,9 @@
   },
   "dependencies": {
     "@openrin/contracts": "1.0.1-alpha9",
-    "@openrin/edge-core": "1.0.1-alpha9",
-    "@openrin/plugin-kernel": "1.0.1-alpha9"
+    "@openrin/i18n": "1.0.1-alpha9",
+    "@openrin/theme-sdk": "1.0.1-alpha9",
+    "lucide": "^1.0.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "latest",

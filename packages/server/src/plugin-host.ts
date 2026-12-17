@@ -2,7 +2,7 @@ import type { FeatureManifest } from "@openrin/contracts";
 import {
   bumpCacheEpoch,
   parseLockedModuleIds,
-  resolveModuleStates,
+  resolveBundledModuleStates,
   SETTING_KEYS,
 } from "@openrin/core";
 import type { BundledMigration } from "@openrin/db/migrations";
@@ -378,7 +378,7 @@ export class ServerPluginHost {
     } catch {
       // Ignore malformed JSON row
     }
-    const states = resolveModuleStates(overrides, manifests, lockedSet);
+    const states = resolveBundledModuleStates(overrides, manifests, lockedSet);
     const snap: CachedReconcileSnapshot = {
       states,
       configs,
@@ -427,7 +427,7 @@ export class ServerPluginHost {
       // Uninitialized DB (before migrations) uses default states cleanly
     }
 
-    const states = resolveModuleStates(overrides, manifests, lockedSet);
+    const states = resolveBundledModuleStates(overrides, manifests, lockedSet);
     return { states, configs, epoch, expiresAt: Date.now() + SNAPSHOT_TTL_MS };
   }
 

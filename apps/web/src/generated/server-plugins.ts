@@ -4,15 +4,15 @@ import type { BundledMigration } from "@openrin/db/migrations";
 import type { ReconcilePluginEntry } from "@openrin/plugin-kernel";
 import type { PluginConfigSchema } from "@openrin/plugin-kernel/schema";
 import type { PluginMigration, ServerPluginDefinition } from "@openrin/plugin-kernel/server";
-import migs3 from "../../../../plugins/media/src/migrations.ts";
-import migs6 from "../../../../plugins/tags/src/migrations.ts";
-import migs7 from "../../../../plugins/comments/src/migrations.ts";
-import migs8 from "../../../../plugins/search/src/migrations.ts";
-import migs9 from "../../../../plugins/moments/src/migrations.ts";
-import migs10 from "../../../../plugins/friends/src/migrations.ts";
-import migs11 from "../../../../plugins/analytics/src/migrations.ts";
-import migs12 from "../../../../plugins/analytics-insights/src/migrations.ts";
-import migs15 from "../../../../plugins/notifications/src/migrations.ts";
+import migs5 from "../../../../plugins/media/src/migrations.ts";
+import migs8 from "../../../../plugins/tags/src/migrations.ts";
+import migs9 from "../../../../plugins/comments/src/migrations.ts";
+import migs10 from "../../../../plugins/search/src/migrations.ts";
+import migs11 from "../../../../plugins/moments/src/migrations.ts";
+import migs12 from "../../../../plugins/friends/src/migrations.ts";
+import migs13 from "../../../../plugins/analytics/src/migrations.ts";
+import migs14 from "../../../../plugins/analytics-insights/src/migrations.ts";
+import migs17 from "../../../../plugins/notifications/src/migrations.ts";
 
 export interface BundledServerPluginEntry extends ReconcilePluginEntry {
   readonly manifest: FeatureManifest;
@@ -33,8 +33,24 @@ export const BUNDLED_SERVER_PLUGINS: readonly BundledServerPluginEntry[] = [{
   id: "auth",
   defaultEnabled: true,
   locked: true,
-  manifest: {"id":"auth","name":"Authentication & Users","description":"Session authentication, OAuth, API tokens, users, and initial setup","i18n":{"zh-CN":{"name":"身份认证与用户","description":"会话登录、OAuth、API 令牌、用户管理与初始化引导"},"zh-TW":{"name":"身分驗證與使用者","description":"工作階段登入、OAuth、API 權杖、使用者管理與初始化引導"},"ja":{"name":"認証とユーザー","description":"セッションログイン、OAuth、APIトークン、ユーザー管理と初期設定"}},"version":"1.0.0","defaultEnabled":true,"slots":[],"community":false,"locked":true},
+  manifest: {"id":"auth","name":"Authentication & Users","description":"Session authentication, API tokens, users, and initial setup","i18n":{"zh-CN":{"name":"身份认证与用户","description":"会话登录、OAuth、API 令牌、用户管理与初始化引导"},"zh-TW":{"name":"身分驗證與使用者","description":"工作階段登入、OAuth、API 權杖、使用者管理與初始化引導"},"ja":{"name":"認証とユーザー","description":"セッションログイン、OAuth、APIトークン、ユーザー管理と初期設定"}},"version":"1.0.0","defaultEnabled":true,"slots":[],"community":false,"locked":true},
   load: () => import("../../../../plugins/auth/src/server.ts").then((m) => m.default as ServerPluginDefinition),
+  loadConfigSchema: undefined,
+  migrations: undefined,
+}, {
+  id: "turnstile",
+  defaultEnabled: true,
+  locked: false,
+  manifest: {"id":"turnstile","name":"Turnstile Verification","description":"Cloudflare Turnstile human verification for comments, friend links, and login","i18n":{"zh-CN":{"name":"Turnstile 人机验证","description":"为评论、友链申请与登录提供 Cloudflare Turnstile 人机验证"},"zh-TW":{"name":"Turnstile 人機驗證","description":"為留言、友鏈申請與登入提供 Cloudflare Turnstile 人機驗證"},"ja":{"name":"Turnstile 人間認証","description":"コメント・相互リンク申請・ログイン向けの Cloudflare Turnstile 認証"}},"version":"1.0.0","defaultEnabled":true,"slots":[],"community":false,"locked":false},
+  load: () => import("../../../../plugins/turnstile/src/server.ts").then((m) => m.default as ServerPluginDefinition),
+  loadConfigSchema: undefined,
+  migrations: undefined,
+}, {
+  id: "oauth-github",
+  defaultEnabled: true,
+  locked: false,
+  manifest: {"id":"oauth-github","name":"GitHub OAuth","description":"GitHub OAuth sign-in and account linking","i18n":{"zh-CN":{"name":"GitHub OAuth 登录","description":"使用 GitHub 账号进行第三方登录与绑定"},"zh-TW":{"name":"GitHub OAuth 登入","description":"使用 GitHub 帳號進行第三方登入與綁定"},"ja":{"name":"GitHub OAuth ログイン","description":"GitHub アカウントによる OAuth サインインと連携"}},"version":"1.0.0","defaultEnabled":true,"slots":[],"community":false,"locked":false},
+  load: () => import("../../../../plugins/oauth-github/src/server.ts").then((m) => m.default as ServerPluginDefinition),
   loadConfigSchema: undefined,
   migrations: undefined,
 }, {
@@ -52,7 +68,7 @@ export const BUNDLED_SERVER_PLUGINS: readonly BundledServerPluginEntry[] = [{
   manifest: {"id":"media","name":"Media Library","description":"Media asset uploads, variants, and storage management","i18n":{"zh-CN":{"name":"媒体库","description":"图片上传、多规格压缩变体与对象存储管理"},"zh-TW":{"name":"媒體庫","description":"圖片上傳、多規格壓縮變體與物件儲存管理"},"ja":{"name":"メディアライブラリ","description":"画像アップロード、最適化バリアント生成とストレージ管理"}},"version":"1.0.0","defaultEnabled":true,"slots":[],"community":false,"locked":false},
   load: () => import("../../../../plugins/media/src/server.ts").then((m) => m.default as ServerPluginDefinition),
   loadConfigSchema: undefined,
-  migrations: (migs3 as readonly PluginMigration[]),
+  migrations: (migs5 as readonly PluginMigration[]),
 }, {
   id: "tags",
   defaultEnabled: true,
@@ -60,7 +76,7 @@ export const BUNDLED_SERVER_PLUGINS: readonly BundledServerPluginEntry[] = [{
   manifest: {"id":"tags","name":"Tags","description":"Article tagging, tag archive pages, and tag cloud","i18n":{"zh-CN":{"name":"标签系统","description":"文章标签分类、标签归档页与标签云"},"zh-TW":{"name":"標籤系統","description":"文章標籤分類、標籤彙整頁與標籤雲"},"ja":{"name":"タグ機能","description":"記事タグ管理、タグ別アーカイブページとタグクラウド"}},"version":"1.0.0","defaultEnabled":true,"slots":[],"community":false,"locked":false},
   load: () => import("../../../../plugins/tags/src/server.ts").then((m) => m.default as ServerPluginDefinition),
   loadConfigSchema: undefined,
-  migrations: (migs6 as readonly PluginMigration[]),
+  migrations: (migs8 as readonly PluginMigration[]),
 }, {
   id: "comments",
   defaultEnabled: true,
@@ -68,7 +84,7 @@ export const BUNDLED_SERVER_PLUGINS: readonly BundledServerPluginEntry[] = [{
   manifest: {"id":"comments","name":"Comments","description":"Guest and member discussions with moderation and notifications","i18n":{"zh-CN":{"name":"评论系统","description":"访客与成员评论讨论、审核管理与通知提醒"},"zh-TW":{"name":"評論系統","description":"訪客與成員評論討論、審核管理與通知提醒"},"ja":{"name":"コメント","description":"ゲスト・会員コメント、承認モデレーションと通知"}},"version":"1.0.0","defaultEnabled":true,"slots":[],"community":false,"locked":false},
   load: () => import("../../../../plugins/comments/src/server.ts").then((m) => m.default as ServerPluginDefinition),
   loadConfigSchema: undefined,
-  migrations: (migs7 as readonly PluginMigration[]),
+  migrations: (migs9 as readonly PluginMigration[]),
 }, {
   id: "search",
   defaultEnabled: true,
@@ -76,7 +92,7 @@ export const BUNDLED_SERVER_PLUGINS: readonly BundledServerPluginEntry[] = [{
   manifest: {"id":"search","name":"Full-Text Search","description":"Multi-lingual D1 FTS5 full-text search across entries","i18n":{"zh-CN":{"name":"全文搜索","description":"基于 D1 FTS5 的多语言全文检索与快捷键弹窗"},"zh-TW":{"name":"全文搜尋","description":"基於 D1 FTS5 的多語系全文檢索與快速鍵彈窗"},"ja":{"name":"全文検索","description":"D1 FTS5 による多言語全文検索とショートカットモーダル"}},"version":"1.0.0","defaultEnabled":true,"slots":[],"community":false,"locked":false},
   load: () => import("../../../../plugins/search/src/server.ts").then((m) => m.default as ServerPluginDefinition),
   loadConfigSchema: undefined,
-  migrations: (migs8 as readonly PluginMigration[]),
+  migrations: (migs10 as readonly PluginMigration[]),
 }, {
   id: "moments",
   defaultEnabled: true,
@@ -84,7 +100,7 @@ export const BUNDLED_SERVER_PLUGINS: readonly BundledServerPluginEntry[] = [{
   manifest: {"id":"moments","name":"Moments","description":"Lightweight short-form status stream and microblog","i18n":{"zh-CN":{"name":"动态随想","description":"轻量级短内容动态流与多语言随记"},"zh-TW":{"name":"動態隨想","description":"輕量級短內容動態流與多語系隨記"},"ja":{"name":"モーメント","description":"軽快な短文タイムラインと多言語マイクロブログ"}},"version":"1.0.0","defaultEnabled":true,"slots":[],"community":false,"locked":false},
   load: () => import("../../../../plugins/moments/src/server.ts").then((m) => m.default as ServerPluginDefinition),
   loadConfigSchema: undefined,
-  migrations: (migs9 as readonly PluginMigration[]),
+  migrations: (migs11 as readonly PluginMigration[]),
 }, {
   id: "friends",
   defaultEnabled: true,
@@ -92,7 +108,7 @@ export const BUNDLED_SERVER_PLUGINS: readonly BundledServerPluginEntry[] = [{
   manifest: {"id":"friends","name":"Friends","description":"Blogroll links, public application flow, and optional Cron health checks","i18n":{"zh-CN":{"name":"友情链接","description":"友链展示、公开申请审核、头像本地化与定时健康检查"},"zh-TW":{"name":"友情連結","description":"友鏈展示、公開申請審核、頭像本地化與定時健康檢查"},"ja":{"name":"リンク集","description":"相互リンク管理、公開申請フォーム、アイコン保存と定期ヘルスチェック"}},"version":"1.0.0","defaultEnabled":true,"slots":[],"community":false,"locked":false},
   load: () => import("../../../../plugins/friends/src/server.ts").then((m) => m.default as ServerPluginDefinition),
   loadConfigSchema: undefined,
-  migrations: (migs10 as readonly PluginMigration[]),
+  migrations: (migs12 as readonly PluginMigration[]),
 }, {
   id: "analytics",
   defaultEnabled: true,
@@ -100,7 +116,7 @@ export const BUNDLED_SERVER_PLUGINS: readonly BundledServerPluginEntry[] = [{
   manifest: {"id":"analytics","name":"Analytics","description":"Privacy-first PV counter and HyperLogLog UV estimation","i18n":{"zh-CN":{"name":"访问统计","description":"基于 HyperLogLog 的独立访客与浏览量统计"},"zh-TW":{"name":"訪問統計","description":"基於 HyperLogLog 的獨立訪客與瀏覽量統計"},"ja":{"name":"アクセス統計","description":"プライバシー重視の PV カウントと HyperLogLog UV 推定"}},"version":"1.0.0","defaultEnabled":true,"slots":[],"community":false,"locked":false},
   load: () => import("../../../../plugins/analytics/src/server.ts").then((m) => m.default as ServerPluginDefinition),
   loadConfigSchema: undefined,
-  migrations: (migs11 as readonly PluginMigration[]),
+  migrations: (migs13 as readonly PluginMigration[]),
 }, {
   id: "analytics-insights",
   defaultEnabled: true,
@@ -108,7 +124,7 @@ export const BUNDLED_SERVER_PLUGINS: readonly BundledServerPluginEntry[] = [{
   manifest: {"id":"analytics-insights","name":"Analytics Insights","description":"Time-series stacked charts for visits and comments with tiered auto-compaction","i18n":{"zh-CN":{"name":"统计图表","description":"访问与评论时序堆叠图表及自动分层压缩"},"zh-TW":{"name":"統計圖表","description":"訪問與評論時序堆疊圖表及自動分層壓縮"},"ja":{"name":"統計インサイト","description":"閲覧数・コメントの時系列グラフと自動階層圧縮"}},"version":"1.0.0","defaultEnabled":true,"slots":[],"community":false,"locked":false},
   load: () => import("../../../../plugins/analytics-insights/src/server.ts").then((m) => m.default as ServerPluginDefinition),
   loadConfigSchema: undefined,
-  migrations: (migs12 as readonly PluginMigration[]),
+  migrations: (migs14 as readonly PluginMigration[]),
 }, {
   id: "ai-summary",
   defaultEnabled: false,
@@ -132,7 +148,7 @@ export const BUNDLED_SERVER_PLUGINS: readonly BundledServerPluginEntry[] = [{
   manifest: {"id":"notifications","name":"Notifications","description":"Unified notification hub supporting Webhook, Resend, Cloudflare Email, and plugin channels","i18n":{"zh-CN":{"name":"通知中心","description":"统一通知渠道中心，支持 Webhook、Resend、Cloudflare 邮件发送服务及第三方插件扩展"},"zh-TW":{"name":"通知中心","description":"統一通知管道中心，支援 Webhook、Resend、Cloudflare 郵件發送服務與第三方外掛擴充"},"ja":{"name":"通知センター","description":"Webhook・Resend・Cloudflare Email・プラグイン拡張を統合管理する通知ハブ"}},"version":"1.0.0","defaultEnabled":true,"slots":[],"community":false,"locked":false},
   load: () => import("../../../../plugins/notifications/src/server.ts").then((m) => m.default as ServerPluginDefinition),
   loadConfigSchema: undefined,
-  migrations: (migs15 as readonly PluginMigration[]),
+  migrations: (migs17 as readonly PluginMigration[]),
 }, {
   id: "mcp",
   defaultEnabled: true,
@@ -142,6 +158,6 @@ export const BUNDLED_SERVER_PLUGINS: readonly BundledServerPluginEntry[] = [{
   loadConfigSchema: undefined,
   migrations: undefined,
 }];
-export const BUNDLED_PLUGIN_MIGRATIONS: readonly BundledMigration[] = [...(migs3 as readonly PluginMigration[]).map((m) => ({ name: `plugin:media:${m.name}`, sql: m.sql, pluginId: "media", ownedTables: m.ownedTables })), ...(migs6 as readonly PluginMigration[]).map((m) => ({ name: `plugin:tags:${m.name}`, sql: m.sql, pluginId: "tags", ownedTables: m.ownedTables })), ...(migs7 as readonly PluginMigration[]).map((m) => ({ name: `plugin:comments:${m.name}`, sql: m.sql, pluginId: "comments", ownedTables: m.ownedTables })), ...(migs8 as readonly PluginMigration[]).map((m) => ({ name: `plugin:search:${m.name}`, sql: m.sql, pluginId: "search", ownedTables: m.ownedTables })), ...(migs9 as readonly PluginMigration[]).map((m) => ({ name: `plugin:moments:${m.name}`, sql: m.sql, pluginId: "moments", ownedTables: m.ownedTables })), ...(migs10 as readonly PluginMigration[]).map((m) => ({ name: `plugin:friends:${m.name}`, sql: m.sql, pluginId: "friends", ownedTables: m.ownedTables })), ...(migs11 as readonly PluginMigration[]).map((m) => ({ name: `plugin:analytics:${m.name}`, sql: m.sql, pluginId: "analytics", ownedTables: m.ownedTables })), ...(migs12 as readonly PluginMigration[]).map((m) => ({ name: `plugin:analytics-insights:${m.name}`, sql: m.sql, pluginId: "analytics-insights", ownedTables: m.ownedTables })), ...(migs15 as readonly PluginMigration[]).map((m) => ({ name: `plugin:notifications:${m.name}`, sql: m.sql, pluginId: "notifications", ownedTables: m.ownedTables }))];
-export const BUNDLED_FEATURE_MANIFESTS: readonly FeatureManifest[] = [BUNDLED_SERVER_PLUGINS[0]!.manifest, BUNDLED_SERVER_PLUGINS[1]!.manifest, BUNDLED_SERVER_PLUGINS[2]!.manifest, BUNDLED_SERVER_PLUGINS[3]!.manifest, {"id":"renderer-jsx","name":"JSX Edge Renderer","description":"Synchronous Micro-JSX SSR document renderer service","i18n":{"zh-CN":{"name":"JSX 渲染引擎","description":"基于 JSX 的边缘服务端渲染与局部动态片段"},"zh-TW":{"name":"JSX 渲染引擎","description":"基於 JSX 的邊緣伺服器端渲染與局部動態片段"},"ja":{"name":"JSX レンダラー","description":"JSX ベースのエッジ SSR レンダリングとライブフラグメント"}},"version":"1.0.0","defaultEnabled":true,"slots":[],"community":false,"locked":true}, {"id":"themes","name":"Themes & Appearance","description":"Theme switcher, appearance settings, and dashboard theme summary","i18n":{"zh-CN":{"name":"主题管理","description":"站点主题切换、外观参数配置与首页主题卡片"},"zh-TW":{"name":"主題管理","description":"站點主題切換、外觀參數設定與首頁主題卡片"},"ja":{"name":"テーマ管理","description":"サイトテーマ切り替え、外観設定とダッシュボード表示"}},"version":"1.0.0","defaultEnabled":true,"slots":[],"community":false,"locked":false}, BUNDLED_SERVER_PLUGINS[4]!.manifest, BUNDLED_SERVER_PLUGINS[5]!.manifest, BUNDLED_SERVER_PLUGINS[6]!.manifest, BUNDLED_SERVER_PLUGINS[7]!.manifest, BUNDLED_SERVER_PLUGINS[8]!.manifest, BUNDLED_SERVER_PLUGINS[9]!.manifest, BUNDLED_SERVER_PLUGINS[10]!.manifest, BUNDLED_SERVER_PLUGINS[11]!.manifest, BUNDLED_SERVER_PLUGINS[12]!.manifest, BUNDLED_SERVER_PLUGINS[13]!.manifest, {"id":"modules","name":"Modules & Plugins","description":"Manage built-in modules, community plugins, configuration, and GitHub App deployment","i18n":{"zh-CN":{"name":"功能模块","description":"管理内置功能模块、社区插件、插件配置与 GitHub App 部署"},"zh-TW":{"name":"功能模組","description":"管理內建功能模組、社群外掛、外掛設定與 GitHub App 部署"},"ja":{"name":"モジュール","description":"組み込みモジュール、コミュニティプラグイン、設定、GitHub App デプロイの管理"}},"version":"1.0.0","defaultEnabled":true,"slots":[],"community":false,"locked":true}, BUNDLED_SERVER_PLUGINS[14]!.manifest];
+export const BUNDLED_PLUGIN_MIGRATIONS: readonly BundledMigration[] = [...(migs5 as readonly PluginMigration[]).map((m) => ({ name: `plugin:media:${m.name}`, sql: m.sql, pluginId: "media", ownedTables: m.ownedTables })), ...(migs8 as readonly PluginMigration[]).map((m) => ({ name: `plugin:tags:${m.name}`, sql: m.sql, pluginId: "tags", ownedTables: m.ownedTables })), ...(migs9 as readonly PluginMigration[]).map((m) => ({ name: `plugin:comments:${m.name}`, sql: m.sql, pluginId: "comments", ownedTables: m.ownedTables })), ...(migs10 as readonly PluginMigration[]).map((m) => ({ name: `plugin:search:${m.name}`, sql: m.sql, pluginId: "search", ownedTables: m.ownedTables })), ...(migs11 as readonly PluginMigration[]).map((m) => ({ name: `plugin:moments:${m.name}`, sql: m.sql, pluginId: "moments", ownedTables: m.ownedTables })), ...(migs12 as readonly PluginMigration[]).map((m) => ({ name: `plugin:friends:${m.name}`, sql: m.sql, pluginId: "friends", ownedTables: m.ownedTables })), ...(migs13 as readonly PluginMigration[]).map((m) => ({ name: `plugin:analytics:${m.name}`, sql: m.sql, pluginId: "analytics", ownedTables: m.ownedTables })), ...(migs14 as readonly PluginMigration[]).map((m) => ({ name: `plugin:analytics-insights:${m.name}`, sql: m.sql, pluginId: "analytics-insights", ownedTables: m.ownedTables })), ...(migs17 as readonly PluginMigration[]).map((m) => ({ name: `plugin:notifications:${m.name}`, sql: m.sql, pluginId: "notifications", ownedTables: m.ownedTables }))];
+export const BUNDLED_FEATURE_MANIFESTS: readonly FeatureManifest[] = [BUNDLED_SERVER_PLUGINS[0]!.manifest, BUNDLED_SERVER_PLUGINS[1]!.manifest, BUNDLED_SERVER_PLUGINS[2]!.manifest, BUNDLED_SERVER_PLUGINS[3]!.manifest, BUNDLED_SERVER_PLUGINS[4]!.manifest, BUNDLED_SERVER_PLUGINS[5]!.manifest, {"id":"renderer-jsx","name":"JSX Edge Renderer","description":"Synchronous Micro-JSX SSR document renderer service","i18n":{"zh-CN":{"name":"JSX 渲染引擎","description":"基于 JSX 的边缘服务端渲染与局部动态片段"},"zh-TW":{"name":"JSX 渲染引擎","description":"基於 JSX 的邊緣伺服器端渲染與局部動態片段"},"ja":{"name":"JSX レンダラー","description":"JSX ベースのエッジ SSR レンダリングとライブフラグメント"}},"version":"1.0.0","defaultEnabled":true,"slots":[],"community":false,"locked":true}, {"id":"themes","name":"Themes & Appearance","description":"Theme switcher, appearance settings, and dashboard theme summary","i18n":{"zh-CN":{"name":"主题管理","description":"站点主题切换、外观参数配置与首页主题卡片"},"zh-TW":{"name":"主題管理","description":"站點主題切換、外觀參數設定與首頁主題卡片"},"ja":{"name":"テーマ管理","description":"サイトテーマ切り替え、外観設定とダッシュボード表示"}},"version":"1.0.0","defaultEnabled":true,"slots":[],"community":false,"locked":false}, BUNDLED_SERVER_PLUGINS[6]!.manifest, BUNDLED_SERVER_PLUGINS[7]!.manifest, BUNDLED_SERVER_PLUGINS[8]!.manifest, BUNDLED_SERVER_PLUGINS[9]!.manifest, BUNDLED_SERVER_PLUGINS[10]!.manifest, BUNDLED_SERVER_PLUGINS[11]!.manifest, BUNDLED_SERVER_PLUGINS[12]!.manifest, BUNDLED_SERVER_PLUGINS[13]!.manifest, BUNDLED_SERVER_PLUGINS[14]!.manifest, BUNDLED_SERVER_PLUGINS[15]!.manifest, {"id":"modules","name":"Modules & Plugins","description":"Manage built-in modules, community plugins, configuration, and GitHub App deployment","i18n":{"zh-CN":{"name":"功能模块","description":"管理内置功能模块、社区插件、插件配置与 GitHub App 部署"},"zh-TW":{"name":"功能模組","description":"管理內建功能模組、社群外掛、外掛設定與 GitHub App 部署"},"ja":{"name":"モジュール","description":"組み込みモジュール、コミュニティプラグイン、設定、GitHub App デプロイの管理"}},"version":"1.0.0","defaultEnabled":true,"slots":[],"community":false,"locked":true}, BUNDLED_SERVER_PLUGINS[16]!.manifest];
 export const FORCED_MODULE_IDS: readonly string[] = ["admin-console","auth","entries","renderer-jsx","modules"];

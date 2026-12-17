@@ -91,6 +91,7 @@ export function buildTemplateVariables(input: {
     content:
       readString(comment, "content") ||
       readString(friend, "description") ||
+      readString(payload, "summary") ||
       readString(payload, "message") ||
       readString(payload, "content") ||
       "",
@@ -139,6 +140,26 @@ function getDefaultEventTemplates(event: string): { subject: string; body: strin
         subject: "[{{siteName}}] Published: {{title}}",
         body: "Entry published: {{title}}\n\n{{url}}",
       };
+    case "monitor.down":
+      return {
+        subject: "[{{siteName}}] Service down: {{title}}",
+        body: "{{title}} is unreachable.\n\n{{content}}\n\nURL: {{url}}\nTime: {{timestamp}}",
+      };
+    case "monitor.recovered":
+      return {
+        subject: "[{{siteName}}] Service recovered: {{title}}",
+        body: "{{title}} is back online.\n\n{{content}}\n\nURL: {{url}}\nTime: {{timestamp}}",
+      };
+    case "incident.opened":
+      return {
+        subject: "[{{siteName}}] Incident opened: {{title}}",
+        body: "{{title}}\n\n{{content}}\n\nTime: {{timestamp}}",
+      };
+    case "incident.resolved":
+      return {
+        subject: "[{{siteName}}] Incident resolved: {{title}}",
+        body: "{{title}}\n\n{{content}}\n\nTime: {{timestamp}}",
+      };
     case "test.ping":
       return {
         subject: "[{{siteName}}] Test notification",
@@ -146,8 +167,8 @@ function getDefaultEventTemplates(event: string): { subject: string; body: strin
       };
     default:
       return {
-        subject: "[{{siteName}}] {{event}}",
-        body: "Event: {{event}}\nTime: {{timestamp}}\n\n{{content}}",
+        subject: "[{{siteName}}] {{title}}",
+        body: "Event: {{event}}\nTime: {{timestamp}}\n\n{{content}}\n\n{{url}}",
       };
   }
 }

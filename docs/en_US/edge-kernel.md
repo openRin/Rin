@@ -19,8 +19,8 @@ Rin's built-in plugins (auth, entries, media, the JSX renderer, and all feature 
 
 At build time, `RIN_PROFILE` switches the same kernel between distinct products:
 
-- `RIN_PROFILE=blog` (default): bundles the 18 blog built-in plugins.
-- `RIN_PROFILE=status`: bundles **Edge Status & Alert Desk** (`admin-console`, `auth`, `modules`, `renderer-jsx`, `mcp`, plus `monitors`, `incidents`, `status-page`, and `alert-webhooks` — with zero blog plugins).
+- `RIN_PROFILE=blog` (default): bundles the 20 blog built-in plugins.
+- `RIN_PROFILE=status`: bundles **Edge Status & Alert Desk** (`admin-console`, `auth`, `modules`, `renderer-jsx`, `themes`, `theme-status`, `notifications`, `mcp`, plus `monitors`, `incidents`, and `status-page` — with zero blog plugins and `theme-classic` excluded).
 
 ## Live Fragment Example
 

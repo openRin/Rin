@@ -11,7 +11,7 @@ import {
   parseLockedModuleIds,
   parseSiteSettingsRows,
   prepareCacheEpochBumpStatement,
-  resolveModuleStates,
+  resolveBundledModuleStates,
   SETTING_KEYS,
   type SiteSettingBatchEntry,
 } from "@openrin/core";
@@ -59,7 +59,6 @@ export function createAdminSettingsRoutes(
   host?: ServerPluginHost,
 ) {
   const app = new Router<ServerEnv>();
-  const extraManifests = moduleManifests.filter((m) => m.community);
   const bundleSig = `${themes.map((t) => `${t.id}@${t.version}`).join(",")}|${moduleManifests.map((m) => m.id).join(",")}`;
 
   app.get("/", requirePermission("site:manage"), async (c) => {
@@ -130,10 +129,10 @@ export function createAdminSettingsRoutes(
       siteFooter: siteFooter.footerMd ?? "",
       pageSize: site.pageSize,
       i18n: site.i18n,
-      activeThemeId: site.activeThemeId,
+      activeThemeId: activeTheme?.id ?? site.activeThemeId,
       themeSettings: resolvedThemeSettings,
       themes: [...themes],
-      modules: resolveModuleStates(site.modules, extraManifests, lockedIds),
+      modules: resolveBundledModuleStates(site.modules, moduleManifests, lockedIds),
       moduleManifests: effectiveManifests,
       corsOrigins,
       sections,

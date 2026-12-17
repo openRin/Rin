@@ -32,6 +32,6 @@
     "routes": ["/v1/comments", "/v1/admin/comments"],
     "publicReadRoutes": ["/v1/comments"],
     "events": ["analytics:overview-batch", "admin:settings-sections"],
-    "services": ["mcp"]
+    "services": ["mcp", "notifier"]
   }
 }

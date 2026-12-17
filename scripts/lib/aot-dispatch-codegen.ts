@@ -337,6 +337,8 @@ export function generateApiDispatchSource(pluginEntries: readonly PluginCodegenE
         insertRoute(root, "/mcp", bit);
       } else if (svc === "resources") {
         insertRoute(root, "/v1/admin/resources", bit);
+      } else if (svc === "notifier") {
+        insertRoute(root, "/v1/admin/notifications", bit);
       } else if (svc === "cron") {
         pushUnique(cronPluginIds, id);
       } else if (svc === "email") {

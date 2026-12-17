@@ -69,3 +69,4 @@ export const BUNDLED_SSR_PLUGINS: readonly BundledSsrPluginEntry[] = [{
   load: () => import("../../../../plugins/analytics-insights/src/ssr.tsx").then((m) => m.default as SsrPluginDefinition),
 }];
 export const FORCED_MODULE_IDS: readonly string[] = ["admin-console","auth","entries","renderer-jsx","modules"];
+export const INCLUDE_CLASSIC_THEME: boolean = true;

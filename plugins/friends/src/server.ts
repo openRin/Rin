@@ -44,6 +44,34 @@ export const friendsServerPlugin = defineServerPlugin({
 
     registerPluginMcpTools(ctx, "friends");
 
+    ctx.inject(["notifier"], (nCtx) => {
+      const notifier = nCtx.require("notifier");
+      if (notifier.registerEvent) {
+        nCtx.onDispose(
+          notifier.registerEvent({
+            id: "friend.applied",
+            name: "Friend Link Application",
+            description: "Triggered when someone submits a friend link application",
+            i18n: {
+              "zh-CN": { name: "收到友链申请", description: "有人提交友情链接申请时触发" },
+              "zh-TW": { name: "收到友鏈申請", description: "有人提交友情連結申請時觸發" },
+              ja: { name: "相互リンク申請", description: "リンク申請が送信されたときに送信" },
+            },
+            variables: ["siteName", "title", "author", "content", "url", "status"],
+            samplePayload: {
+              friend: {
+                id: 1,
+                name: "Example Blog",
+                siteUrl: "https://example.org",
+                description: "Notes on edge computing and web engineering.",
+                status: "pending",
+              },
+            },
+          }),
+        );
+      }
+    });
+
     ctx.on("admin:settings-sections", (sections) => [...sections, friendsSettingsSection]);
 
     ctx.on("analytics:overview-batch", ({ db, statements, applyResults }) => {

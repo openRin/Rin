@@ -92,3 +92,39 @@ export function resolveModuleStates(
   }
   return defaults;
 }
+
+export function resolveBundledModuleStates(
+  overrides?: Partial<Record<string, boolean>> | null,
+  bundledManifests: readonly FeatureManifest[] = [],
+  lockedIds?: ReadonlySet<string>,
+): ModuleStateMap {
+  if (bundledManifests.length === 0) {
+    return resolveModuleStates(overrides, [], lockedIds);
+  }
+  const states = {} as ModuleStateMap;
+  const allowed = new Set<string>();
+  for (const feature of bundledManifests) {
+    states[feature.id] = feature.defaultEnabled;
+    allowed.add(feature.id);
+  }
+  if (overrides) {
+    for (const [id, value] of Object.entries(overrides)) {
+      if (typeof value === "boolean" && allowed.has(id)) {
+        states[id] = value;
+      }
+    }
+  }
+  for (const feature of bundledManifests) {
+    if (feature.locked) {
+      states[feature.id] = true;
+    }
+  }
+  if (lockedIds) {
+    for (const id of lockedIds) {
+      if (allowed.has(id)) {
+        states[id] = true;
+      }
+    }
+  }
+  return states;
+}

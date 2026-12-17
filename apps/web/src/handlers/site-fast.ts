@@ -1,11 +1,14 @@
 import type { SiteBootstrapResponse } from "@openrin/contracts";
-import { fetchSiteContextFast, parseLockedModuleIds, resolveModuleStates } from "@openrin/core";
+import {
+  fetchSiteContextFast,
+  parseLockedModuleIds,
+  resolveBundledModuleStates,
+} from "@openrin/core";
 import type { RinEnv } from "@openrin/server";
 import { THEME_METADATA_LIST } from "../../rin.config.ts";
 import { BUNDLED_FEATURE_MANIFESTS, FORCED_MODULE_IDS } from "../generated/server-plugins.ts";
 import { matchesIfNoneMatch } from "../lib/edge-cache.ts";
 
-const EXTRA_MANIFESTS = BUNDLED_FEATURE_MANIFESTS.filter((m) => m.community);
 const THEME_SIG = THEME_METADATA_LIST.map((t) => `${t.id}@${t.version}`).join(",");
 
 /**
@@ -18,9 +21,14 @@ export async function handleSiteFastRequest(request: Request, env: RinEnv): Prom
     BUNDLED_FEATURE_MANIFESTS,
     FORCED_MODULE_IDS,
   );
+  const effectiveThemeId =
+    THEME_METADATA_LIST.find((t) => t.id === rawSite.activeThemeId)?.id ??
+    THEME_METADATA_LIST[0]?.id ??
+    rawSite.activeThemeId;
   const site = {
     ...rawSite,
-    modules: resolveModuleStates(rawSite.modules, EXTRA_MANIFESTS, lockedIds),
+    activeThemeId: effectiveThemeId,
+    modules: resolveBundledModuleStates(rawSite.modules, BUNDLED_FEATURE_MANIFESTS, lockedIds),
   };
   const lockSig = [...lockedIds].sort().join(",");
   const etag = `W/"site-e${site.cacheEpoch}-${site.initialized ? 1 : 0}-${THEME_SIG}-${lockSig}"`;

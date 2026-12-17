@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import {
   AdminSectionCard,
+  coreApi,
   ensureSettingsSection,
+  isModuleEnabled,
   type SettingsFormState,
   useAdminI18n,
 } from "@openrin/admin-sdk";
 import {
   buildR2CacheControl,
   DEFAULT_R2_CACHE_CONFIG,
+  type HealthResponse,
   type R2CacheConfig,
   type R2CachePolicy,
   type R2ResourceCacheRule,
@@ -21,13 +24,29 @@ import {
   RinSelect,
   type RinSelectOption,
 } from "@openrin/ui";
-import { computed } from "vue";
+import { computed, onMounted, ref } from "vue";
 
 const props = defineProps<{
   form: SettingsFormState;
 }>();
 
 const { t } = useAdminI18n();
+const health = ref<HealthResponse | undefined>(coreApi.peekHealth());
+
+onMounted(() => {
+  if (!health.value) {
+    void coreApi
+      .getHealth()
+      .then((res) => {
+        health.value = res;
+      })
+      .catch(() => {});
+  }
+});
+
+const showR2Cache = computed(() =>
+  Boolean(health.value?.bindings?.r2 || health.value?.bindings?.siteMirror),
+);
 
 type R2CacheSectionState = R2CacheConfig & Record<string, unknown>;
 
@@ -59,6 +78,14 @@ const RESOURCE_META = [
     fallback: "public, max-age=31536000, immutable",
   },
 ] as const;
+
+const visibleResources = computed(() =>
+  RESOURCE_META.filter((item) => {
+    if (item.key === "feeds") return isModuleEnabled("entries");
+    if (item.key === "media") return isModuleEnabled("media");
+    return true;
+  }),
+);
 
 const policyOptions = computed<RinSelectOption[]>(() => [
   { value: "no-cache", label: t("adminSettings.r2CachePolicyNoCache") },
@@ -103,12 +130,13 @@ function getSecondsText(
 
 <template>
   <AdminSectionCard
+    v-if="showR2Cache"
     :title="t('adminSettings.r2CacheSection')"
     :description="t('adminSettings.r2CacheSectionDesc')"
     :gap="4"
   >
     <RinColumn :gap="3">
-      <div v-for="item in RESOURCE_META" :key="item.key" class="r2-cache-rule-card">
+      <div v-for="item in visibleResources" :key="item.key" class="r2-cache-rule-card">
         <RinColumn :gap="3">
           <RinRow :gap="3" align="center" justify="between" wrap>
             <RinColumn :gap="1" style="min-width: 0; flex: 1 1 14rem;">

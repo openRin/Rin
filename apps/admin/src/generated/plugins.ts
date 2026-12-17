@@ -17,6 +17,16 @@ export const BUNDLED_ADMIN_PLUGINS: readonly BundledAdminPluginEntry[] = [{
   locked: true,
   load: () => import("../../../../plugins/auth/src/admin.ts").then((m) => m.default as AdminPluginDefinition),
 }, {
+  id: "turnstile",
+  defaultEnabled: true,
+  locked: false,
+  load: () => import("../../../../plugins/turnstile/src/admin.ts").then((m) => m.default as AdminPluginDefinition),
+}, {
+  id: "oauth-github",
+  defaultEnabled: true,
+  locked: false,
+  load: () => import("../../../../plugins/oauth-github/src/admin.ts").then((m) => m.default as AdminPluginDefinition),
+}, {
   id: "entries",
   defaultEnabled: true,
   locked: true,

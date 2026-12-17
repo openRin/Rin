@@ -22,15 +22,16 @@ import {
   type StatusIncidentItem,
   type StatusOverviewData,
 } from "./data.ts";
+import { getStatusLabels, type StatusPageLabels } from "./i18n.ts";
 
 const INCIDENT_DETAIL_RE = /^\/incidents\/(\d+)$/;
 const BADGE_RE = /^\/badge\/([a-z0-9-]+)\.svg$/;
 
-function overallLabel(overall: StatusOverviewData["overall"]): string {
-  if (overall === "operational") return "All Systems Operational";
-  if (overall === "degraded") return "Partial System Degradation";
-  if (overall === "outage") return "Active Service Outage";
-  return "No Monitors Configured Yet";
+function overallLabel(overall: StatusOverviewData["overall"], labels: StatusPageLabels): string {
+  if (overall === "operational") return labels.overallOperational;
+  if (overall === "degraded") return labels.overallDegraded;
+  if (overall === "outage") return labels.overallOutage;
+  return labels.overallEmpty;
 }
 
 function statusTone(status: string): "success" | "warning" | "muted" {
@@ -53,18 +54,18 @@ function isDangerStatus(status: string): boolean {
   return status === "down" || status === "investigating" || status === "critical";
 }
 
-function renderStatusBadge(status: string) {
+function renderStatusBadge(status: string, labels: StatusPageLabels) {
   return (
     <Badge
       tone={statusTone(status)}
       class={isDangerStatus(status) ? "status-badge-danger" : undefined}
     >
-      {status}
+      {labels.statusMap[status] ?? status}
     </Badge>
   );
 }
 
-function renderIncidentSummaryCard(inc: StatusIncidentItem) {
+function renderIncidentSummaryCard(inc: StatusIncidentItem, labels: StatusPageLabels) {
   return (
     <article key={inc.id} class="status-incident-card">
       <Row gap={2} align="center" justify="between" wrap>
@@ -72,8 +73,8 @@ function renderIncidentSummaryCard(inc: StatusIncidentItem) {
           {inc.title}
         </a>
         <Row gap={2} align="center">
-          {renderStatusBadge(inc.severity)}
-          {renderStatusBadge(inc.status)}
+          {renderStatusBadge(inc.severity, labels)}
+          {renderStatusBadge(inc.status, labels)}
         </Row>
       </Row>
       {inc.summary ? (
@@ -82,8 +83,8 @@ function renderIncidentSummaryCard(inc: StatusIncidentItem) {
         </Text>
       ) : null}
       <Text size="xs" tone="muted">
-        Started {inc.startedAt}
-        {inc.resolvedAt ? ` · Resolved ${inc.resolvedAt}` : ""}
+        {labels.startedPrefix} {inc.startedAt}
+        {inc.resolvedAt ? ` · ${labels.resolvedPrefix} ${inc.resolvedAt}` : ""}
       </Text>
     </article>
   );
@@ -95,9 +96,22 @@ export const statusPageSsrPlugin = defineSsrPlugin({
   apply(ctx) {
     const ssr = ctx.require("ssr");
 
-    ctx.onDispose(ssr.addNavItem(() => ({ label: "Status", path: "/" }), { order: 0 }));
     ctx.onDispose(
-      ssr.addNavItem(() => ({ label: "Incidents", path: "/incidents" }), { order: 10 }),
+      ssr.addNavItem(
+        ({ locale }) => ({ label: getStatusLabels(String(locale ?? "en")).navStatus, path: "/" }),
+        {
+          order: 0,
+        },
+      ),
+    );
+    ctx.onDispose(
+      ssr.addNavItem(
+        ({ locale }) => ({
+          label: getStatusLabels(String(locale ?? "en")).navIncidents,
+          path: "/incidents",
+        }),
+        { order: 10 },
+      ),
     );
 
     ctx.onDispose(
@@ -113,6 +127,8 @@ export const statusPageSsrPlugin = defineSsrPlugin({
         render({ data, theme, site, render, slots }) {
           const t = theme as unknown as RinTheme;
           const s = site as unknown as ThemeSiteViewModel;
+          const labels = getStatusLabels(s.locale);
+          const showLatency = s.themeSettings.showLatency !== false;
           const Layout = t.Layout;
           const grouped = new Map<string, typeof data.monitors>();
           for (const m of data.monitors) {
@@ -126,7 +142,7 @@ export const statusPageSsrPlugin = defineSsrPlugin({
               site={s}
               render={render as never}
               headerActions={slots.headerActions as never}
-              title={s.siteName || "Service Status"}
+              title={s.siteName || labels.serviceStatusTitle}
             >
               <Container>
                 <div class="status-shell">
@@ -144,37 +160,37 @@ export const statusPageSsrPlugin = defineSsrPlugin({
                       />
                       <Column gap={1}>
                         <Text as="h1" size="lg" weight="bold">
-                          {overallLabel(data.overall)}
+                          {overallLabel(data.overall, labels)}
                         </Text>
                         <Text size="xs" tone="muted">
-                          {s.siteDescription || "Real-time edge availability & incident status"}
+                          {s.siteDescription || labels.defaultSubtitle}
                         </Text>
                       </Column>
                     </Row>
                     <div class="status-live-bar" data-cf-live="status:pulse">
                       <span class="status-live-dot" data-state={data.overall} />
-                      <span>{data.monitors.length} monitored service(s)</span>
+                      <span>{labels.monitoredServices(data.monitors.length)}</span>
                     </div>
                   </section>
 
                   {data.activeIncidents.length > 0 ? (
                     <Column gap={3}>
                       <Text as="h2" size="md" weight="semibold">
-                        Active Incidents
+                        {labels.activeIncidents}
                       </Text>
-                      {data.activeIncidents.map(renderIncidentSummaryCard)}
+                      {data.activeIncidents.map((inc) => renderIncidentSummaryCard(inc, labels))}
                     </Column>
                   ) : null}
 
                   {data.monitors.length === 0 ? (
                     <section class="status-empty-card">
-                      <Text weight="semibold">No monitors configured yet</Text>
+                      <Text weight="semibold">{labels.noMonitorsTitle}</Text>
                       <Text size="sm" tone="muted">
-                        Add your first HTTP probe target from the Admin Console under Monitors.
+                        {labels.noMonitorsDesc}
                       </Text>
                       {s.embeddedAdminEnabled ? (
                         <a class="status-back-link" href="/admin/resources/monitors/targets">
-                          Open Monitors Console
+                          {labels.openMonitorsConsole}
                         </a>
                       ) : null}
                     </section>
@@ -196,21 +212,21 @@ export const statusPageSsrPlugin = defineSsrPlugin({
                               <Row gap={2} align="center">
                                 <Text weight="semibold">{m.name}</Text>
                                 <a class="status-badge-link" href={`/badge/${m.slug}.svg`}>
-                                  badge
+                                  {labels.badgeLabel}
                                 </a>
                               </Row>
                               <div class="status-monitor-meta">
-                                <span>{m.uptimePct}% uptime</span>
-                                {m.lastLatencyMs !== null ? (
+                                <span>{labels.uptimeLabel(m.uptimePct)}</span>
+                                {showLatency && m.lastLatencyMs !== null ? (
                                   <span>{m.lastLatencyMs} ms</span>
                                 ) : null}
-                                {renderStatusBadge(m.status)}
+                                {renderStatusBadge(m.status, labels)}
                               </div>
                             </div>
                             <div
                               class="status-bars"
                               role="img"
-                              aria-label={`${m.name} recent checks`}
+                              aria-label={labels.recentChecksAria(m.name)}
                             >
                               {padded.map((check, i) => (
                                 <span
@@ -219,8 +235,8 @@ export const statusPageSsrPlugin = defineSsrPlugin({
                                   data-state={check?.status ?? "empty"}
                                   title={
                                     check
-                                      ? `${check.status} · ${check.latencyMs}ms · ${check.checkedAt}`
-                                      : "No sample"
+                                      ? `${labels.statusMap[check.status] ?? check.status} · ${check.latencyMs}ms · ${check.checkedAt}`
+                                      : labels.noSample
                                   }
                                 />
                               ))}
@@ -234,9 +250,9 @@ export const statusPageSsrPlugin = defineSsrPlugin({
                   {data.recentIncidents.length > 0 ? (
                     <Column gap={3}>
                       <Text as="h2" size="md" weight="semibold">
-                        Recent Resolved Incidents
+                        {labels.recentResolvedIncidents}
                       </Text>
-                      {data.recentIncidents.map(renderIncidentSummaryCard)}
+                      {data.recentIncidents.map((inc) => renderIncidentSummaryCard(inc, labels))}
                     </Column>
                   ) : null}
                 </div>
@@ -269,6 +285,7 @@ export const statusPageSsrPlugin = defineSsrPlugin({
         render({ data, theme, site, render, slots }) {
           const t = theme as unknown as RinTheme;
           const s = site as unknown as ThemeSiteViewModel;
+          const labels = getStatusLabels(s.locale);
           const Layout = t.Layout;
           if (data.detail) {
             const { incident, updates } = data.detail;
@@ -283,14 +300,14 @@ export const statusPageSsrPlugin = defineSsrPlugin({
                   <div class="status-shell">
                     <a class="status-back-link" href="/incidents">
                       <Icon icon={ArrowLeft} size={14} />
-                      <span>All Incidents</span>
+                      <span>{labels.allIncidents}</span>
                     </a>
                     <Column gap={2}>
                       <Row gap={2} align="center" wrap>
-                        {renderStatusBadge(incident.severity)}
-                        {renderStatusBadge(incident.status)}
+                        {renderStatusBadge(incident.severity, labels)}
+                        {renderStatusBadge(incident.status, labels)}
                         <Text size="xs" tone="muted">
-                          Source: {incident.source}
+                          {labels.sourcePrefix}: {incident.source}
                         </Text>
                       </Row>
                       <Text as="h1" size="xl" weight="bold">
@@ -303,7 +320,7 @@ export const statusPageSsrPlugin = defineSsrPlugin({
                         <div key={u.id} class="status-timeline-item">
                           <Row gap={2} align="center">
                             <Icon icon={Clock} size={14} />
-                            {renderStatusBadge(u.status)}
+                            {renderStatusBadge(u.status, labels)}
                             <Text size="xs" tone="muted">
                               {u.createdAt}
                             </Text>
@@ -324,17 +341,19 @@ export const statusPageSsrPlugin = defineSsrPlugin({
               site={s}
               render={render as never}
               headerActions={slots.headerActions as never}
-              title="Incidents"
+              title={labels.navIncidents}
             >
               <Container>
                 <div class="status-shell">
                   <Text as="h1" size="xl" weight="bold">
-                    Incident History
+                    {labels.incidentHistory}
                   </Text>
                   {list.length > 0 ? (
-                    <Column gap={3}>{list.map(renderIncidentSummaryCard)}</Column>
+                    <Column gap={3}>
+                      {list.map((inc) => renderIncidentSummaryCard(inc, labels))}
+                    </Column>
                   ) : (
-                    <Text tone="muted">No incidents recorded.</Text>
+                    <Text tone="muted">{labels.noIncidents}</Text>
                   )}
                 </div>
               </Container>
@@ -374,9 +393,20 @@ export const statusPageSsrPlugin = defineSsrPlugin({
         cacheable: true,
         maxAge: 15,
         trustedHtml: true,
-        async render({ db }) {
+        async render({ db, req, url }) {
+          const urlPath = (url || "").toLowerCase();
+          const detectedLocale = urlPath.startsWith("/zh-cn")
+            ? "zh-CN"
+            : urlPath.startsWith("/zh-tw")
+              ? "zh-TW"
+              : urlPath.startsWith("/ja")
+                ? "ja"
+                : req.headers.get("accept-language")?.toLowerCase().includes("zh")
+                  ? "zh-CN"
+                  : "en";
+          const labels = getStatusLabels(detectedLocale);
           if (!db) {
-            return `<span class="status-live-dot" data-state="operational"></span><span>Live status active</span>`;
+            return `<span class="status-live-dot" data-state="operational"></span><span>${labels.liveActive}</span>`;
           }
           let total = 0;
           let down = 0;
@@ -402,7 +432,7 @@ export const statusPageSsrPlugin = defineSsrPlugin({
           }
           const state = down > 0 || activeIncidents > 0 ? "outage" : "operational";
           const nowUtc = new Date().toISOString().slice(11, 19);
-          return `<span class="status-live-dot" data-state="${state}"></span><span>${total - down}/${total} operational · ${activeIncidents} active incident(s) · ${nowUtc} UTC</span>`;
+          return `<span class="status-live-dot" data-state="${state}"></span><span>${labels.liveSummary(total - down, total, activeIncidents, nowUtc)}</span>`;
         },
       }),
     );

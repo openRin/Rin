@@ -238,15 +238,22 @@ export async function fetchIncidentDetail(
 
 export async function fetchMonitorBadgeData(
   db: RinD1Database,
-  slug: string,
+  idOrSlug: string,
 ): Promise<{ name: string; status: string; latencyMs: number | null } | null> {
+  const key = idOrSlug.trim();
+  if (!key) return null;
+  const isNumeric = /^\d+$/.test(key);
   const rows = await safeAll<{
     name: string;
     status: string;
     last_latency_ms: number | null;
-  }>(db, "SELECT name, status, last_latency_ms FROM status_monitors WHERE slug = ? LIMIT 1", [
-    slug,
-  ]);
+  }>(
+    db,
+    isNumeric
+      ? "SELECT name, status, last_latency_ms FROM status_monitors WHERE id = ? LIMIT 1"
+      : "SELECT name, status, last_latency_ms FROM status_monitors WHERE slug = ? LIMIT 1",
+    [isNumeric ? Number(key) : key],
+  );
   const row = rows[0];
   if (!row) return null;
   return { name: row.name, status: row.status, latencyMs: row.last_latency_ms };

@@ -10,7 +10,7 @@ import {
   parseCacheEpochFromBatchResult,
   parseLockedModuleIds,
   prepareCacheEpochBumpStatement,
-  resolveModuleStates,
+  resolveBundledModuleStates,
   SETTING_KEYS,
   upsertSiteSettingsWithEpochBump,
 } from "@openrin/core";
@@ -64,7 +64,7 @@ export function createAdminSystemRoutes(
       for (const id of lockedIds) {
         forcedPatch[id] = true;
       }
-      const defaultMerged = resolveModuleStates(forcedPatch, moduleManifests, lockedIds);
+      const defaultMerged = resolveBundledModuleStates(forcedPatch, moduleManifests, lockedIds);
       const patchJson = JSON.stringify(forcedPatch);
       const batchResults = await timing.time("modules_write", () =>
         rawDb.batch([
@@ -79,7 +79,7 @@ export function createAdminSystemRoutes(
 
       const rawValue = (batchResults[0]?.results?.[0] as { value_json?: string } | undefined)
         ?.value_json;
-      const merged = resolveModuleStates(
+      const merged = resolveBundledModuleStates(
         safeJsonParse<Record<string, boolean>>(rawValue, defaultMerged),
         moduleManifests,
         lockedIds,

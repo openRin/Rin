@@ -5,6 +5,7 @@ import {
   coreApi,
   hasLoadedModuleStates,
   isModuleEnabled,
+  moduleStates,
   PluginSlot,
   refreshSystemNotices,
   sessionState,
@@ -46,7 +47,7 @@ import { routeNavigationState } from "../router/index.ts";
 
 const route = useRoute();
 const router = useRouter();
-const { t, localeMenuItems, setLocale } = useAdminI18n();
+const { t, locale, localeMenuItems, setLocale } = useAdminI18n();
 const isDark = ref(false);
 const mobileNavOpen = ref(false);
 const resourceManifests = ref<ResourceUiManifest[]>([]);
@@ -138,19 +139,34 @@ watch(
     if (id) void loadResourceManifests();
   },
 );
+watch(
+  moduleStates,
+  () => {
+    if (sessionState.user) void loadResourceManifests();
+  },
+  { deep: true },
+);
 const isWideRoute = computed(() =>
   routeNavigationState.pending ? routeNavigationState.targetWide : Boolean(route.meta.wide),
 );
 const isFlushRoute = computed(() =>
   routeNavigationState.pending ? routeNavigationState.targetFlush : Boolean(route.meta.flush),
 );
+function resolveResourceLabel(r: ResourceUiManifest): string {
+  const key = `adminResource.res_${r.pluginId}_${r.id}`;
+  const translated = t(key);
+  if (translated !== key) return translated;
+  const ext = r as ResourceUiManifest & { i18n?: Record<string, string> };
+  return ext.i18n?.[locale.value] ?? r.label;
+}
+
 const pageTitle = computed(() => {
   if (!routeNavigationState.pending && route.name === "plugin-resource") {
     const matched = resourceManifests.value.find(
       (r) =>
         r.pluginId === String(route.params.pluginId) && r.id === String(route.params.resourceId),
     );
-    if (matched) return matched.label;
+    if (matched) return resolveResourceLabel(matched);
   }
   const key = routeNavigationState.pending
     ? routeNavigationState.targetTitleKey
@@ -224,7 +240,7 @@ const navSections = computed<
     })
     .map((r) => ({
       to: `/resources/${r.pluginId}/${r.id}`,
-      label: r.label,
+      label: resolveResourceLabel(r),
       icon: resolveNavIcon(r.icon),
       adminOnly: false,
       order: r.navOrder ?? 100,

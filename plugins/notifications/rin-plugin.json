@@ -26,7 +26,7 @@
   "migrations": "./src/migrations.ts",
   "serverCapabilities": {
     "routes": ["/v1/admin/notifications"],
-    "events": ["entry:after-publish", "admin:settings-sections"],
+    "events": ["admin:settings-sections"],
     "services": ["queue", "notifier"]
   }
 }

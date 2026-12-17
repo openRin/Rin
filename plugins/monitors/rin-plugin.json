@@ -27,6 +27,6 @@
   "serverCapabilities": {
     "routes": ["/v1/monitors", "/v1/admin/monitors"],
     "publicReadRoutes": ["/v1/monitors"],
-    "services": ["resources", "cron", "queue", "mcp"]
+    "services": ["resources", "cron", "queue", "mcp", "notifier"]
   }
 }

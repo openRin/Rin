@@ -12,8 +12,10 @@ import mcpServerPlugin from "../../../../plugins/mcp/src/server.ts";
 import mediaServerPlugin from "../../../../plugins/media/src/server.ts";
 import momentsServerPlugin from "../../../../plugins/moments/src/server.ts";
 import notificationsServerPlugin from "../../../../plugins/notifications/src/server.ts";
+import oauthGithubServerPlugin from "../../../../plugins/oauth-github/src/server.ts";
 import searchServerPlugin from "../../../../plugins/search/src/server.ts";
 import tagsServerPlugin from "../../../../plugins/tags/src/server.ts";
+import turnstileServerPlugin from "../../../../plugins/turnstile/src/server.ts";
 import type { RinEnv } from "../env.ts";
 import type { RegisteredServerPluginEntry } from "../plugin-host.ts";
 import { handleQueue } from "../runtime.ts";
@@ -38,6 +40,8 @@ function toEntry(plugin: ServerPluginDefinition): RegisteredServerPluginEntry {
 export const TEST_BUILTIN_PLUGINS: readonly RegisteredServerPluginEntry[] = [
   adminConsoleServerPlugin,
   authServerPlugin,
+  turnstileServerPlugin,
+  oauthGithubServerPlugin,
   entriesServerPlugin,
   mediaServerPlugin,
   tagsServerPlugin,

@@ -10,7 +10,7 @@ import {
   fetchPublishedEntriesBatchFast,
   fetchSiteContextFast,
   parseLockedModuleIds,
-  resolveModuleStates,
+  resolveBundledModuleStates,
 } from "@openrin/core";
 import { normalizeLocaleTag } from "@openrin/i18n/routing";
 import type { ServerEnv } from "../env.ts";
@@ -24,7 +24,6 @@ export function createPublicSiteRoutes(
 ): Router<ServerEnv> {
   const app = new Router<ServerEnv>();
   const themeSig = themes.map((t) => `${t.id}@${t.version}`).join(",");
-  const extraManifests = moduleManifests.filter((m) => m.community);
 
   app.get("/", async (c) => {
     const rawSite = await fetchSiteContextFast(c.get("rawDb"));
@@ -33,9 +32,14 @@ export function createPublicSiteRoutes(
       moduleManifests,
       staticLockedIds,
     );
+    const effectiveThemeId =
+      themes.find((t) => t.id === rawSite.activeThemeId)?.id ??
+      themes[0]?.id ??
+      rawSite.activeThemeId;
     const site = {
       ...rawSite,
-      modules: resolveModuleStates(rawSite.modules, extraManifests, lockedIds),
+      activeThemeId: effectiveThemeId,
+      modules: resolveBundledModuleStates(rawSite.modules, moduleManifests, lockedIds),
     };
     const lockSig = [...lockedIds].sort().join(",");
     const etag = `W/"site-e${site.cacheEpoch}-${site.initialized ? 1 : 0}-${themeSig}-${lockSig}"`;

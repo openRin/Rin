@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { AdminSkeleton, coreApi, SchemaFieldList, useAdminI18n } from "@openrin/admin-sdk";
-import type { ResourceUiManifest } from "@openrin/edge-core/resources";
+import type {
+  ResourceActionSpec,
+  ResourceColumnSpec,
+  ResourceFilterSpec,
+  ResourceUiManifest,
+} from "@openrin/edge-core/resources";
 import type { PluginConfigField } from "@openrin/plugin-kernel/schema";
 import {
   confirmDialog,
@@ -20,7 +25,7 @@ import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 
 const route = useRoute();
-const { t } = useAdminI18n();
+const { t, locale } = useAdminI18n();
 
 const pluginId = computed(() => String(route.params.pluginId ?? ""));
 const resourceId = computed(() => String(route.params.resourceId ?? ""));
@@ -40,22 +45,151 @@ const editingRowId = ref<string | null>(null);
 const formDraft = ref<Record<string, unknown>>({});
 const saving = ref(false);
 
+type LocalizedStringMap = Readonly<Record<string, string>>;
+type ExtendedColumnSpec = ResourceColumnSpec & {
+  readonly i18n?: LocalizedStringMap;
+  readonly role?: "title" | "subtitle" | "badge" | "meta";
+  readonly suffix?: string;
+  readonly badgeLabels?: Readonly<Record<string, string | LocalizedStringMap>>;
+};
+type ExtendedFilterSpec = Omit<ResourceFilterSpec, "options"> & {
+  readonly i18n?: LocalizedStringMap;
+  readonly options: ReadonlyArray<{
+    readonly label: string;
+    readonly value: string;
+    readonly i18n?: LocalizedStringMap;
+  }>;
+};
+type ExtendedActionSpec = Omit<ResourceActionSpec, "handler"> & {
+  readonly i18n?: LocalizedStringMap;
+  readonly confirmI18n?: LocalizedStringMap;
+};
+type ExtendedManifest = ResourceUiManifest & {
+  readonly i18n?: LocalizedStringMap;
+};
+
 type LeafField = Exclude<PluginConfigField, { type: "group" }>;
-const formFields = computed<LeafField[]>(() => {
-  const raw = (manifest.value?.form?.fields ?? []) as PluginConfigField[];
-  return raw.filter((f): f is LeafField => f.type !== "group");
+
+function flattenLeafFields(
+  fields: readonly PluginConfigField[],
+  out: LeafField[] = [],
+): LeafField[] {
+  for (const f of fields) {
+    if (f.type === "group") flattenLeafFields(f.fields, out);
+    else out.push(f);
+  }
+  return out;
+}
+
+const formFields = computed<PluginConfigField[]>(
+  () => (manifest.value?.form?.fields ?? []) as PluginConfigField[],
+);
+const leafFields = computed<LeafField[]>(() => flattenLeafFields(formFields.value));
+
+function pickText(fallback: string, i18n?: LocalizedStringMap): string {
+  return i18n?.[locale.value] ?? fallback;
+}
+
+function translateOrFallback(key: string, fallback: string): string {
+  const res = t(key);
+  return res !== key ? res : fallback;
+}
+
+const manifestLabel = computed(() => {
+  if (!manifest.value) return "";
+  const ext = manifest.value as ExtendedManifest;
+  const fallback = pickText(ext.label, ext.i18n);
+  return translateOrFallback(`adminResource.res_${ext.pluginId}_${ext.id}`, fallback);
 });
 
+const extendedFilters = computed(() => (manifest.value?.filters ?? []) as ExtendedFilterSpec[]);
+
+function resolveActionLabel(act: ExtendedActionSpec): string {
+  const fallback = pickText(act.label, act.i18n);
+  return translateOrFallback(`adminResource.action_${pluginId.value}_${act.id}`, fallback);
+}
+
+function resolveActionConfirm(act: ExtendedActionSpec): string {
+  const fallback = act.confirm ? pickText(act.confirm, act.confirmI18n) : "";
+  return translateOrFallback(`adminResource.confirm_${pluginId.value}_${act.id}`, fallback);
+}
+
 const batchActions = computed(() =>
-  (manifest.value?.actions ?? []).filter((a) => a.scope === "batch" || a.scope === "both"),
+  ((manifest.value?.actions ?? []) as ExtendedActionSpec[]).filter(
+    (a) => a.scope === "batch" || a.scope === "both",
+  ),
 );
 const rowActions = computed(() =>
-  (manifest.value?.actions ?? []).filter((a) => a.scope === "row" || a.scope === "both"),
+  ((manifest.value?.actions ?? []) as ExtendedActionSpec[]).filter(
+    (a) => a.scope === "row" || a.scope === "both",
+  ),
 );
+
+const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)));
 
 function rowKey(row: Record<string, unknown>): string {
   const pk = manifest.value?.primaryKey ?? "id";
   return String(row[pk] ?? "");
+}
+
+function inferRole(col: ExtendedColumnSpec, idx: number): "title" | "subtitle" | "badge" | "meta" {
+  if (col.role) return col.role;
+  if (col.type === "badge" || col.type === "boolean") return "badge";
+  if (col.type === "url") return "subtitle";
+  if (idx === 0) return "title";
+  return "meta";
+}
+
+const structuredColumns = computed(() => {
+  const cols = (manifest.value?.columns ?? []) as ExtendedColumnSpec[];
+  const title: ExtendedColumnSpec[] = [];
+  const subtitle: ExtendedColumnSpec[] = [];
+  const badge: ExtendedColumnSpec[] = [];
+  const meta: ExtendedColumnSpec[] = [];
+  cols.forEach((col, idx) => {
+    const role = inferRole(col, idx);
+    if (role === "title") title.push(col);
+    else if (role === "subtitle") subtitle.push(col);
+    else if (role === "badge") badge.push(col);
+    else meta.push(col);
+  });
+  return { title, subtitle, badge, meta };
+});
+
+function formatBadgeValue(col: ExtendedColumnSpec, raw: unknown): string {
+  if (col.type === "boolean") {
+    return raw ? t("adminResource.yes") : t("adminResource.no");
+  }
+  const key = String(raw ?? "");
+  const entry = col.badgeLabels?.[key];
+  if (typeof entry === "string") return entry;
+  if (entry && typeof entry === "object") {
+    return entry[locale.value] ?? key;
+  }
+  return key;
+}
+
+function formatMetaValue(col: ExtendedColumnSpec, raw: unknown): string {
+  if (raw === null || raw === undefined || raw === "") return "—";
+  if (col.type === "date") {
+    const d = new Date(String(raw));
+    if (!Number.isNaN(d.getTime())) {
+      return d.toLocaleString(locale.value);
+    }
+  }
+  const str = String(raw);
+  return col.suffix ? `${str}${col.suffix}` : str;
+}
+
+function rowDisplayName(row: Record<string, unknown>): string {
+  const titleCol = structuredColumns.value.title[0] ?? manifest.value?.columns[0];
+  if (titleCol) {
+    const val = row[titleCol.key];
+    if (val !== null && val !== undefined && String(val).trim()) {
+      return String(val);
+    }
+  }
+  return `#${rowKey(row)}`;
 }
 
 let loadSeq = 0;
@@ -129,7 +263,7 @@ function toggleSelection(id: string, checked: boolean) {
 function openCreate() {
   editingRowId.value = null;
   const draft: Record<string, unknown> = {};
-  for (const f of formFields.value) {
+  for (const f of leafFields.value) {
     draft[f.key] = f.defaultValue ?? (f.type === "boolean" ? false : "");
   }
   formDraft.value = draft;
@@ -139,8 +273,13 @@ function openCreate() {
 function openEdit(row: Record<string, unknown>) {
   editingRowId.value = rowKey(row);
   const draft: Record<string, unknown> = {};
-  for (const f of formFields.value) {
-    draft[f.key] = row[f.key] ?? f.defaultValue ?? "";
+  for (const f of leafFields.value) {
+    const raw = row[f.key];
+    if (f.type === "boolean") {
+      draft[f.key] = raw === undefined ? Boolean(f.defaultValue) : Boolean(raw);
+    } else {
+      draft[f.key] = raw ?? f.defaultValue ?? "";
+    }
   }
   formDraft.value = draft;
   formOpen.value = true;
@@ -151,9 +290,11 @@ async function saveForm() {
   saving.value = true;
   try {
     const payload: Record<string, unknown> = {};
-    for (const f of formFields.value) {
+    for (const f of leafFields.value) {
       const val = formDraft.value[f.key];
-      payload[f.key] = f.type === "number" ? Number(val) : val;
+      if (f.type === "number") payload[f.key] = Number(val);
+      else if (f.type === "boolean") payload[f.key] = Boolean(val);
+      else payload[f.key] = val;
     }
     if (editingRowId.value) {
       await coreApi.updateAdminResource(
@@ -177,9 +318,10 @@ async function saveForm() {
 
 async function deleteRow(row: Record<string, unknown>) {
   const id = rowKey(row);
+  const name = rowDisplayName(row);
   const ok = await confirmDialog({
-    title: t("common.delete"),
-    description: `#${id}`,
+    title: t("adminResource.deleteButton"),
+    description: t("adminResource.deleteConfirm", { name }),
     confirmLabel: t("common.delete"),
     cancelLabel: t("common.cancel"),
     tone: "danger",
@@ -193,25 +335,22 @@ async function deleteRow(row: Record<string, unknown>) {
   }
 }
 
-async function runAction(actionId: string, ids: string[], confirmMsg?: string) {
+async function runAction(act: ExtendedActionSpec, ids: string[]) {
   if (ids.length === 0) return;
-  if (confirmMsg) {
+  const actionLabel = resolveActionLabel(act);
+  const confirmMsg = resolveActionConfirm(act);
+  if (confirmMsg || act.tone === "danger") {
     const ok = await confirmDialog({
-      title: confirmMsg,
-      description: `${ids.length}`,
+      title: actionLabel,
+      description: confirmMsg || `${actionLabel} (${ids.length})`,
       confirmLabel: t("common.confirm"),
       cancelLabel: t("common.cancel"),
-      tone: "danger",
+      tone: act.tone === "danger" ? "danger" : "default",
     });
     if (!ok) return;
   }
   try {
-    const res = await coreApi.runAdminResourceAction(
-      pluginId.value,
-      resourceId.value,
-      actionId,
-      ids,
-    );
+    const res = await coreApi.runAdminResourceAction(pluginId.value, resourceId.value, act.id, ids);
     await loadAll();
     if (res?.message) {
       toast.success(res.message);
@@ -232,7 +371,7 @@ async function runAction(actionId: string, ids: string[], confirmMsg?: string) {
       <RinCard variant="elevated" padding="md">
         <RinRow :gap="3" align="center" justify="between" wrap>
           <RinRow :gap="2" align="center" wrap>
-            <h2 class="rin-text" data-size="md" data-weight="semibold">{{ manifest.label }}</h2>
+            <h2 class="rin-text" data-size="md" data-weight="semibold">{{ manifestLabel }}</h2>
             <RinBadge tone="muted">{{ total }}</RinBadge>
           </RinRow>
           <RinRow :gap="2" align="center" wrap>
@@ -243,10 +382,13 @@ async function runAction(actionId: string, ids: string[], confirmMsg?: string) {
               @keyup.enter="resetPageAndLoad()"
             />
             <RinSelect
-              v-for="f in manifest.filters"
+              v-for="f in extendedFilters"
               :key="f.key"
               :model-value="filterValues[f.key] ?? ''"
-              :options="[{ label: f.label, value: '' }, ...f.options]"
+              :options="[
+                { label: t('adminResource.allFilter', { label: pickText(f.label, f.i18n) }), value: '' },
+                ...f.options.map((o) => ({ label: pickText(o.label, o.i18n), value: o.value })),
+              ]"
               @update:model-value="filterValues[f.key] = $event; resetPageAndLoad()"
             />
             <RinButton
@@ -255,9 +397,9 @@ async function runAction(actionId: string, ids: string[], confirmMsg?: string) {
               :key="act.id"
               :variant="act.tone === 'danger' ? 'danger' : 'secondary'"
               size="sm"
-              @click="runAction(act.id, selectedIds, act.confirm)"
+              @click="runAction(act, selectedIds)"
             >
-              {{ act.label }} ({{ selectedIds.length }})
+              {{ resolveActionLabel(act) }} ({{ selectedIds.length }})
             </RinButton>
             <RinButton
               v-if="manifest.form?.create"
@@ -273,50 +415,95 @@ async function runAction(actionId: string, ids: string[], confirmMsg?: string) {
       </RinCard>
 
       <RinColumn v-if="items.length > 0" :gap="2">
-        <RinCard v-for="row in items" :key="rowKey(row)" variant="elevated" padding="sm">
-          <RinRow :gap="3" align="center" justify="between" wrap>
-            <RinRow :gap="3" align="center" style="min-width: 0; flex: 1;">
+        <RinCard v-for="row in items" :key="rowKey(row)" variant="elevated" padding="md">
+          <RinRow :gap="3" align="start" justify="between" wrap>
+            <RinRow :gap="3" align="start" style="min-width: 0; flex: 1;">
               <RinCheckbox
+                style="margin-top: 0.125rem;"
                 :model-value="selectedIds.includes(rowKey(row))"
                 @update:model-value="toggleSelection(rowKey(row), $event)"
               />
-              <RinRow :gap="3" align="center" wrap>
-                <template v-for="col in manifest.columns" :key="col.key">
-                  <RinBadge
-                    v-if="col.type === 'badge'"
-                    :tone="col.badgeTones?.[String(row[col.key] ?? '')] ?? 'muted'"
+              <RinColumn :gap="1" style="min-width: 0; flex: 1;">
+                <RinRow :gap="2" align="center" wrap>
+                  <span
+                    v-for="col in structuredColumns.title"
+                    :key="col.key"
+                    class="rin-text"
+                    data-size="sm"
+                    data-weight="semibold"
                   >
-                    {{ String(row[col.key] ?? "") }}
-                  </RinBadge>
-                  <RinBadge
-                    v-else-if="col.type === 'boolean'"
-                    :tone="row[col.key] ? 'success' : 'muted'"
-                  >
-                    {{ row[col.key] ? "Yes" : "No" }}
-                  </RinBadge>
-                  <span v-else class="rin-text" data-size="sm">
                     {{ String(row[col.key] ?? "") }}
                   </span>
-                </template>
-              </RinRow>
+                  <template v-for="col in structuredColumns.badge" :key="col.key">
+                    <RinBadge
+                      v-if="col.type === 'boolean'"
+                      :tone="row[col.key] ? 'success' : 'muted'"
+                    >
+                      {{ pickText(col.label, col.i18n) }}: {{ formatBadgeValue(col, row[col.key]) }}
+                    </RinBadge>
+                    <RinBadge
+                      v-else-if="row[col.key] !== null && row[col.key] !== undefined && row[col.key] !== ''"
+                      :tone="col.badgeTones?.[String(row[col.key] ?? '')] ?? 'muted'"
+                    >
+                      {{ formatBadgeValue(col, row[col.key]) }}
+                    </RinBadge>
+                  </template>
+                </RinRow>
+
+                <RinRow
+                  v-if="structuredColumns.subtitle.length > 0 || structuredColumns.meta.length > 0"
+                  :gap="3"
+                  align="center"
+                  wrap
+                >
+                  <span
+                    v-for="col in structuredColumns.subtitle"
+                    :key="col.key"
+                    class="rin-text res-subtitle"
+                    data-size="xs"
+                    data-tone="muted"
+                  >
+                    {{ formatMetaValue(col, row[col.key]) }}
+                  </span>
+                  <span
+                    v-for="col in structuredColumns.meta"
+                    :key="col.key"
+                    class="rin-text"
+                    data-size="xs"
+                    data-tone="muted"
+                  >
+                    {{ pickText(col.label, col.i18n) }}: {{ formatMetaValue(col, row[col.key]) }}
+                  </span>
+                </RinRow>
+              </RinColumn>
             </RinRow>
-            <RinRow :gap="1" align="center">
+
+            <RinRow :gap="1" align="center" style="flex-shrink: 0;">
               <RinButton
                 v-for="act in rowActions"
                 :key="act.id"
                 :variant="act.tone === 'danger' ? 'danger' : 'secondary'"
                 size="sm"
-                @click="runAction(act.id, [rowKey(row)], act.confirm)"
+                @click="runAction(act, [rowKey(row)])"
               >
-                {{ act.label }}
+                {{ resolveActionLabel(act) }}
               </RinButton>
-              <RinButton v-if="manifest.form?.edit" variant="ghost" size="sm" @click="openEdit(row)">
+              <RinButton
+                v-if="manifest.form?.edit"
+                variant="ghost"
+                size="sm"
+                :title="t('common.edit')"
+                :aria-label="t('common.edit')"
+                @click="openEdit(row)"
+              >
                 <Pencil :size="14" />
               </RinButton>
               <RinButton
                 v-if="manifest.form?.delete"
                 variant="ghost"
                 size="sm"
+                :title="t('adminResource.deleteButton')"
+                :aria-label="t('adminResource.deleteButton')"
                 @click="deleteRow(row)"
               >
                 <Trash2 :size="14" />
@@ -324,13 +511,48 @@ async function runAction(actionId: string, ids: string[], confirmMsg?: string) {
             </RinRow>
           </RinRow>
         </RinCard>
+
+        <RinRow v-if="totalPages > 1" justify="between" align="center" :gap="2">
+          <span class="rin-text" data-size="xs" data-tone="muted">
+            {{ t("adminResource.pageInfo", { page, total: totalPages }) }}
+          </span>
+          <RinRow :gap="2">
+            <RinButton
+              variant="secondary"
+              size="sm"
+              :disabled="page <= 1"
+              @click="page = Math.max(1, page - 1)"
+            >
+              {{ t("adminResource.prevPage") }}
+            </RinButton>
+            <RinButton
+              variant="secondary"
+              size="sm"
+              :disabled="page >= totalPages"
+              @click="page = Math.min(totalPages, page + 1)"
+            >
+              {{ t("adminResource.nextPage") }}
+            </RinButton>
+          </RinRow>
+        </RinRow>
       </RinColumn>
+
       <RinCard v-else variant="elevated" padding="lg">
-        <span class="rin-text" data-size="sm" data-tone="muted">No items yet.</span>
+        <span class="rin-text" data-size="sm" data-tone="muted">
+          {{ t("adminResource.emptyState") }}
+        </span>
       </RinCard>
     </template>
 
-    <RinDialog v-model:open="formOpen" :title="manifest?.label ?? ''" size="md">
+    <RinDialog
+      v-model:open="formOpen"
+      :title="
+        editingRowId
+          ? t('adminResource.editTitle', { label: manifestLabel })
+          : t('adminResource.createTitle', { label: manifestLabel })
+      "
+      size="md"
+    >
       <RinColumn :gap="3">
         <SchemaFieldList :fields="formFields" :draft="formDraft" id-prefix="res" />
         <RinRow justify="end" :gap="2">
@@ -341,3 +563,9 @@ async function runAction(actionId: string, ids: string[], confirmMsg?: string) {
     </RinDialog>
   </RinColumn>
 </template>
+
+<style scoped lang="less">
+.res-subtitle {
+  word-break: break-all;
+}
+</style>

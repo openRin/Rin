@@ -1,0 +1,32 @@
+{
+  "manifestVersion": 2,
+  "id": "oauth-github",
+  "kind": "plugin",
+  "name": "GitHub OAuth",
+  "version": "1.0.0",
+  "author": "Rin",
+  "description": "GitHub OAuth sign-in and account linking",
+  "i18n": {
+    "zh-CN": {
+      "name": "GitHub OAuth 登录",
+      "description": "使用 GitHub 账号进行第三方登录与绑定"
+    },
+    "zh-TW": {
+      "name": "GitHub OAuth 登入",
+      "description": "使用 GitHub 帳號進行第三方登入與綁定"
+    },
+    "ja": {
+      "name": "GitHub OAuth ログイン",
+      "description": "GitHub アカウントによる OAuth サインインと連携"
+    }
+  },
+  "defaultEnabled": true,
+  "locked": false,
+  "server": "./src/server.ts",
+  "admin": "./src/admin.ts",
+  "serverCapabilities": {
+    "routes": ["/v1/auth/oauth"],
+    "events": ["admin:settings-sections"],
+    "services": []
+  }
+}

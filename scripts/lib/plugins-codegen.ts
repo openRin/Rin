@@ -34,6 +34,7 @@ export async function writeGeneratedPluginFiles(
   themeEntries: readonly ThemeCodegenEntry[],
   pluginEntries: readonly PluginCodegenEntry[],
   forcedModuleIds: readonly string[],
+  includeClassicTheme = true,
 ): Promise<void> {
   const webDir = resolve(workspaceRoot, "apps/web");
   const generatedDir = resolve(webDir, "src/generated");
@@ -195,6 +196,9 @@ export async function writeGeneratedPluginFiles(
   );
   ssrLines.push(
     `export const FORCED_MODULE_IDS: readonly string[] = ${JSON.stringify(forcedModuleIds)};`,
+  );
+  ssrLines.push(
+    `export const INCLUDE_CLASSIC_THEME: boolean = ${includeClassicTheme ? "true" : "false"};`,
   );
 
   // 3. islands.ts

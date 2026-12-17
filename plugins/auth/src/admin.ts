@@ -1,6 +1,5 @@
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import { KeyRound, UserCog } from "lucide-vue-next";
-import AuthSettingsSection from "./AuthSettingsSection.vue";
 import SidebarUserFooter from "./SidebarUserFooter.vue";
 
 export const authAdminPlugin = defineAdminPlugin({
@@ -57,13 +56,6 @@ export const authAdminPlugin = defineAdminPlugin({
         icon: KeyRound,
         section: "system",
         order: 20,
-      }),
-    );
-    ctx.onDispose(
-      admin.addSlot("settings:sections", {
-        id: "auth-settings",
-        component: AuthSettingsSection,
-        order: 50,
       }),
     );
     ctx.onDispose(

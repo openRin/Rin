@@ -1,0 +1,24 @@
+{
+  "name": "@openrin/plugin-turnstile",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --runExternalCode --noEmit"
+  },
+  "dependencies": {
+    "@openrin/admin-sdk": "workspace:*",
+    "@openrin/core": "workspace:*",
+    "@openrin/plugin-kernel": "1.0.1-alpha9",
+    "@openrin/server": "workspace:*",
+    "@openrin/ui": "1.0.1-alpha9"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "latest",
+    "@types/bun": "latest",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "@vue/content-mapper": "4.0.0-alpha.12",
+    "typescript": "7.1.1-rc",
+    "vue": "^3.5.47"
+  }
+}

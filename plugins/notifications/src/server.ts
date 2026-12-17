@@ -67,16 +67,6 @@ export const notificationsServerPlugin = defineServerPlugin({
 
     ctx.on("admin:settings-sections", (sections) => [...sections, webhookSettingsSection]);
 
-    ctx.on("entry:after-publish", async (payload) => {
-      await notifier.enqueue?.("entry.published", {
-        entryId: payload.entryId,
-        slug: payload.slug,
-        title: payload.slug,
-        type: payload.type,
-        status: "published",
-      });
-    });
-
     ctx.inject(["queue"], (qPluginCtx) => {
       const queue = qPluginCtx.require("queue");
       qPluginCtx.onDispose(

@@ -29,6 +29,60 @@ export const commentsServerPlugin = defineServerPlugin({
 
     registerPluginMcpTools(ctx, "comments");
 
+    ctx.inject(["notifier"], (nCtx) => {
+      const notifier = nCtx.require("notifier");
+      if (notifier.registerEvent) {
+        nCtx.onDispose(
+          notifier.registerEvent({
+            id: "comment.created",
+            name: "New Comment",
+            description: "Triggered when a reader submits a new comment",
+            i18n: {
+              "zh-CN": { name: "收到新评论", description: "读者发表新评论时触发" },
+              "zh-TW": { name: "收到新留言", description: "讀者發表新留言時觸發" },
+              ja: { name: "新規コメント", description: "読者が新しいコメントを投稿したときに送信" },
+            },
+            variables: ["siteName", "author", "content", "entrySlug", "status", "url"],
+            samplePayload: {
+              entrySlug: "hello-rin",
+              comment: {
+                id: 1,
+                authorName: "Alice",
+                content: "Great article! Thanks for sharing.",
+                status: "approved",
+              },
+            },
+          }),
+        );
+        nCtx.onDispose(
+          notifier.registerEvent({
+            id: "comment.replied",
+            name: "Comment Replied",
+            description: "Triggered when a reader replies to an existing comment",
+            i18n: {
+              "zh-CN": { name: "评论收到回复", description: "有读者回复已有评论时触发" },
+              "zh-TW": { name: "留言收到回覆", description: "有讀者回覆既有留言時觸發" },
+              ja: {
+                name: "コメントへの返信",
+                description: "既存のコメントに返信があったときに送信",
+              },
+            },
+            variables: ["siteName", "author", "content", "entrySlug", "status", "url"],
+            samplePayload: {
+              entrySlug: "hello-rin",
+              comment: {
+                id: 2,
+                parentId: 1,
+                authorName: "Bob",
+                content: "I agree with this point!",
+                status: "approved",
+              },
+            },
+          }),
+        );
+      }
+    });
+
     ctx.on("admin:settings-sections", (sections) => [...sections, commentsSettingsSection]);
 
     ctx.on("analytics:overview-batch", ({ db, statements, applyResults }) => {
