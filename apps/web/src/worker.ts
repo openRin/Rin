@@ -365,4 +365,10 @@ export default {
     const { handleQueue } = await import("./handlers/background.ts");
     return handleQueue(batch, resolvedEnv, ctx);
   },
+
+  async email(message: ForwardableEmailMessage, env: RinEnv, ctx: ExecutionContext) {
+    const resolvedEnv = await ensurePrimaryD1Env(env);
+    const { handleEmail } = await import("./handlers/background.ts");
+    return handleEmail(message, resolvedEnv, ctx);
+  },
 } satisfies ExportedHandler<RinEnv>;

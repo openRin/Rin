@@ -8,6 +8,8 @@ import type {
   CronContext,
   CronService,
   DbService,
+  EmailHandlerContext,
+  EmailService,
   MarkdownService,
   NotificationDispatchFn,
   NotificationEventDefinition,
@@ -51,6 +53,7 @@ export interface HostServiceState {
   env?: RinEnv;
   pluginConfigs: Record<string, Record<string, unknown>>;
   cronHandlers: Map<string, (ctx: CronContext) => Promise<void>>;
+  emailHandlers: Map<string, (ctx: EmailHandlerContext) => Promise<void> | void>;
   queueHandlers: Map<
     string,
     (data: Record<string, unknown>, ctx: QueueTaskContext) => Promise<void>
@@ -69,6 +72,7 @@ export function createHostServices(
   settings: SettingsService;
   router: RouterService;
   cron: CronService;
+  email: EmailService;
   queue: QueueService;
   markdown: MarkdownService;
   cache: CacheService;
@@ -105,6 +109,17 @@ export function createHostServices(
       return () => {
         if (state.cronHandlers.get(id) === handler) {
           state.cronHandlers.delete(id);
+        }
+      };
+    },
+  };
+
+  const emailService: EmailService = {
+    register: (id, handler) => {
+      state.emailHandlers.set(id, handler);
+      return () => {
+        if (state.emailHandlers.get(id) === handler) {
+          state.emailHandlers.delete(id);
         }
       };
     },
@@ -283,6 +298,7 @@ export function createHostServices(
     settings: settingsService,
     router: routerService,
     cron: cronService,
+    email: emailService,
     queue: queueService,
     markdown: markdownService,
     cache: cacheService,

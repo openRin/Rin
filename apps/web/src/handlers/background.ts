@@ -1,6 +1,8 @@
+import type { InboundEmailMessage } from "@openrin/plugin-kernel/server";
 import type { RinEnv } from "@openrin/server";
 import { resolveMirrorBucket, resolveTaskQueue } from "@openrin/server/bindings";
 import {
+  handleEmail as serverHandleEmail,
   handleQueue as serverHandleQueue,
   handleScheduled as serverHandleScheduled,
 } from "@openrin/server/runtime";
@@ -267,4 +269,20 @@ export async function handleScheduled(
       }
     }
   }
+}
+
+export async function handleEmail(
+  message: InboundEmailMessage,
+  env: RinEnv,
+  ctx: ExecutionContext,
+): Promise<void> {
+  await serverHandleEmail(
+    message,
+    env,
+    ctx,
+    BUNDLED_SERVER_PLUGINS,
+    FORCED_MODULE_IDS,
+    undefined,
+    API_AOT_DISPATCH,
+  );
 }

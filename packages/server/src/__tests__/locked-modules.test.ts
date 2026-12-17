@@ -6,7 +6,7 @@ import type { AdminSettingsResponse, SiteBootstrapResponse } from "@openrin/cont
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import { hashPassword } from "../crypto.ts";
 import { createApiApp, type RegisteredServerPluginEntry, type RinEnv } from "../index.ts";
-import { handleScheduled } from "../runtime.ts";
+import { handleEmail, handleScheduled } from "../runtime.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
@@ -270,5 +270,79 @@ describe("@openrin/server forced & locked modules", () => {
     expect(unknownRes.status).toBe(400);
     const unknownErr = (await unknownRes.json()) as { error?: { messageKey?: string } };
     expect(unknownErr.error?.messageKey).toBe("settings.unknownModule");
+  });
+
+  test("handleEmail dispatches inbound email to registered email plugins and rejects when none active", async () => {
+    const sqlite = new Database(":memory:");
+    sqlite.exec("PRAGMA foreign_keys = ON;");
+    for (const file of [
+      "0000_init.sql",
+      "0001_moment_translations.sql",
+      "0002_entry_translation_order.sql",
+      "0003_analytics_timeseries.sql",
+      "0004_default_show_untranslated.sql",
+      "0005_media_variants.sql",
+      "0006_plugin_storage.sql",
+    ]) {
+      sqlite.exec(readFileSync(resolve(import.meta.dir, `../../../db/migrations/${file}`), "utf8"));
+    }
+    const env: RinEnv = { DB: createSqliteD1Mock(sqlite) };
+
+    const rejected: string[] = [];
+    const received: Array<{ from: string; to: string }> = [];
+
+    const makeMessage = () => ({
+      from: "sender@example.com",
+      to: "inbox@rin.example",
+      headers: new Headers({ subject: "Hello" }),
+      raw: new ReadableStream<Uint8Array>({
+        start(ctrl) {
+          ctrl.enqueue(new TextEncoder().encode("Subject: Hello\r\n\r\nBody"));
+          ctrl.close();
+        },
+      }),
+      rawSize: 22,
+      setReject(reason: string) {
+        rejected.push(reason);
+      },
+      async forward() {},
+    });
+
+    // 1. No email plugin registered -> rejects cleanly
+    const unhandled = await handleEmail(makeMessage(), env, {} as ExecutionContext, []);
+    expect(unhandled.handled).toBe(false);
+    expect(rejected).toEqual(["Recipient address not configured"]);
+
+    // 2. Registered email plugin receives message
+    const emailPlugin: RegisteredServerPluginEntry = {
+      id: "test-email",
+      defaultEnabled: true,
+      locked: true,
+      manifest: {
+        id: "test-email",
+        name: "Test Email",
+        description: "",
+        version: "1.0.0",
+        defaultEnabled: true,
+        slots: [],
+        community: true,
+        locked: true,
+      },
+      load: () =>
+        defineServerPlugin({
+          id: "test-email",
+          inject: ["email"],
+          apply(ctx) {
+            ctx.onDispose(
+              ctx.require("email").register("test-email:rx", ({ message }) => {
+                received.push({ from: message.from, to: message.to });
+              }),
+            );
+          },
+        }),
+    };
+    const handled = await handleEmail(makeMessage(), env, {} as ExecutionContext, [emailPlugin]);
+    expect(handled.handled).toBe(true);
+    expect(received).toEqual([{ from: "sender@example.com", to: "inbox@rin.example" }]);
   });
 });

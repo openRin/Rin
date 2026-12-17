@@ -1,5 +1,6 @@
 import type { RinD1Database } from "@openrin/contracts";
 import { dispatchWebhook, readSetting, SETTING_KEYS } from "@openrin/core";
+import type { InboundEmailMessage } from "@openrin/plugin-kernel/server";
 import { normalizePrimaryD1Env } from "./cf-bindings.ts";
 import type { RinEnv, ServerEnv } from "./env.ts";
 import { invalidateIsolateCache } from "./isolate-cache.ts";
@@ -152,4 +153,35 @@ export async function handleQueue(
     return { invalidated: true, cacheEpoch: nextEpoch };
   }
   return { invalidated: false };
+}
+
+export async function handleEmail(
+  message: InboundEmailMessage,
+  env: RinEnv,
+  ctx: ExecutionContext,
+  communityPlugins: readonly RegisteredServerPluginEntry[] = [],
+  staticLockedIds: readonly string[] = [],
+  existingHost?: ServerPluginHost,
+  aotDispatch?: AotPluginDispatch,
+): Promise<{ handled: boolean }> {
+  const resolvedEnv = normalizePrimaryD1Env(env);
+  const db = resolvedEnv.DB;
+  if (!db) {
+    message.setReject("Database not configured");
+    return { handled: false };
+  }
+  const host =
+    existingHost ?? createBackgroundHost(db, communityPlugins, staticLockedIds, aotDispatch);
+  await host.reconcileForEmail(resolvedEnv, db);
+  const count = await host.runEmailAll({
+    db: db as unknown as RinD1Database,
+    env: resolvedEnv as unknown as Record<string, unknown>,
+    message,
+    execCtx: ctx,
+  });
+  if (count === 0) {
+    message.setReject("Recipient address not configured");
+    return { handled: false };
+  }
+  return { handled: true };
 }

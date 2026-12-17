@@ -300,6 +300,7 @@ export function generateApiDispatchSource(pluginEntries: readonly PluginCodegenE
   const eventSubscribers: Record<string, string[]> = {};
   const cronPluginIds: string[] = [];
   const queuePluginIds: string[] = [];
+  const emailPluginIds: string[] = [];
   const alwaysActivePluginIds: string[] = [];
 
   for (const entry of pluginEntries) {
@@ -312,6 +313,7 @@ export function generateApiDispatchSource(pluginEntries: readonly PluginCodegenE
       pushUnique(alwaysActivePluginIds, id);
       pushUnique(cronPluginIds, id);
       pushUnique(queuePluginIds, id);
+      pushUnique(emailPluginIds, id);
       continue;
     }
 
@@ -337,6 +339,8 @@ export function generateApiDispatchSource(pluginEntries: readonly PluginCodegenE
         insertRoute(root, "/v1/admin/resources", bit);
       } else if (svc === "cron") {
         pushUnique(cronPluginIds, id);
+      } else if (svc === "email") {
+        pushUnique(emailPluginIds, id);
       } else if (svc === "queue") {
         pushUnique(queuePluginIds, id);
       } else if (svc === "middleware" || svc === "markdown") {
@@ -415,6 +419,7 @@ ${pubBody.join("\n")}
 export const API_EVENT_SUBSCRIBERS: Readonly<Record<string, readonly string[]>> = ${JSON.stringify(eventSubscribers)};
 export const API_CRON_PLUGIN_IDS: readonly string[] = ${JSON.stringify(cronPluginIds)};
 export const API_QUEUE_PLUGIN_IDS: readonly string[] = ${JSON.stringify(queuePluginIds)};
+export const API_EMAIL_PLUGIN_IDS: readonly string[] = ${JSON.stringify(emailPluginIds)};
 export const API_ALWAYS_ACTIVE_PLUGIN_IDS: readonly string[] = ${JSON.stringify(alwaysActivePluginIds)};
 
 export const API_AOT_DISPATCH: AotPluginDispatch = {
@@ -422,6 +427,7 @@ export const API_AOT_DISPATCH: AotPluginDispatch = {
   eventSubscribers: API_EVENT_SUBSCRIBERS,
   cronPluginIds: API_CRON_PLUGIN_IDS,
   queuePluginIds: API_QUEUE_PLUGIN_IDS,
+  emailPluginIds: API_EMAIL_PLUGIN_IDS,
   alwaysActivePluginIds: API_ALWAYS_ACTIVE_PLUGIN_IDS,
   isPublicReadPath,
 };

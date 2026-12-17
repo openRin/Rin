@@ -55,6 +55,28 @@ export interface CronService {
   register(id: string, handler: (ctx: CronContext) => Promise<void>): Disposer;
 }
 
+export interface InboundEmailMessage {
+  readonly from: string;
+  readonly to: string;
+  readonly headers: Headers;
+  readonly raw: ReadableStream<Uint8Array>;
+  readonly rawSize: number;
+  setReject(reason: string): void;
+  forward(rcptTo: string, headers?: Headers): Promise<unknown>;
+  reply?(message: unknown): Promise<unknown>;
+}
+
+export interface EmailHandlerContext {
+  readonly db: RinD1Database;
+  readonly env: Record<string, unknown>;
+  readonly message: InboundEmailMessage;
+  readonly execCtx: unknown;
+}
+
+export interface EmailService {
+  register(id: string, handler: (ctx: EmailHandlerContext) => Promise<void> | void): Disposer;
+}
+
 export interface QueueTaskContext {
   readonly db: RinD1Database;
   readonly env: Record<string, unknown>;
@@ -323,6 +345,7 @@ declare module "./types.ts" {
     settings: SettingsService;
     router: RouterService;
     cron: CronService;
+    email: EmailService;
     queue: QueueService;
     markdown: MarkdownService;
     cache: CacheService;

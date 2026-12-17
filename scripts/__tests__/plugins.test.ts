@@ -372,7 +372,7 @@ describe("RIN_PLUGINS parser and sync", () => {
           locked: true,
           serverCapabilities: {
             routes: ["*"],
-            services: ["cron"],
+            services: ["cron", "email"],
             publicReadRoutes: ["/v1/plugins/demo-mode/info"],
           },
         },
@@ -388,6 +388,7 @@ describe("RIN_PLUGINS parser and sync", () => {
         resolveRoutePluginIds: (path: string) => readonly string[];
         isPublicReadPath: (path: string) => boolean;
         API_CRON_PLUGIN_IDS: readonly string[];
+        API_EMAIL_PLUGIN_IDS: readonly string[];
         API_ALWAYS_ACTIVE_PLUGIN_IDS: readonly string[];
       };
       expect(explicitMod.resolveRoutePluginIds("/api/v1/plugins/demo-mode/info")).toEqual([
@@ -395,6 +396,7 @@ describe("RIN_PLUGINS parser and sync", () => {
       ]);
       expect(explicitMod.resolveRoutePluginIds("/api/v1/users")).toEqual(["demo-mode"]);
       expect(explicitMod.API_CRON_PLUGIN_IDS).toEqual(["demo-mode"]);
+      expect(explicitMod.API_EMAIL_PLUGIN_IDS).toEqual(["demo-mode"]);
       expect(explicitMod.API_ALWAYS_ACTIVE_PLUGIN_IDS).toEqual([]);
       expect(explicitMod.isPublicReadPath("/api/v1/plugins/demo-mode/info")).toBe(true);
       expect(explicitMod.isPublicReadPath("/v1/plugins/demo-mode/info/")).toBe(true);

@@ -16,6 +16,7 @@ import {
 import type { PluginConfigSchema } from "@openrin/plugin-kernel/schema";
 import type {
   CronContext,
+  EmailHandlerContext,
   PluginMigration,
   QueueTaskContext,
   ServerPluginDefinition,
@@ -35,6 +36,7 @@ export interface AotPluginDispatch {
   readonly eventSubscribers: Readonly<Record<string, readonly string[]>>;
   readonly cronPluginIds: readonly string[];
   readonly queuePluginIds: readonly string[];
+  readonly emailPluginIds?: readonly string[];
   readonly alwaysActivePluginIds?: readonly string[];
   readonly isPublicReadPath?: (path: string) => boolean;
 }
@@ -93,6 +95,7 @@ export class ServerPluginHost {
       db: initialDb,
       pluginConfigs: {},
       cronHandlers: new Map(),
+      emailHandlers: new Map(),
       queueHandlers: new Map(),
       preParsers: [],
       postRenderers: [],
@@ -114,6 +117,7 @@ export class ServerPluginHost {
     this.kernel.provide("settings", services.settings);
     this.kernel.provide("router", services.router);
     this.kernel.provide("cron", services.cron);
+    this.kernel.provide("email", services.email);
     this.kernel.provide("queue", services.queue);
     this.kernel.provide("markdown", services.markdown);
     this.kernel.provide("cache", services.cache);
@@ -188,6 +192,13 @@ export class ServerPluginHost {
       return this.reconcile(env, db);
     }
     return this.reconcileForPluginIds(this.aotDispatch.queuePluginIds, env, db);
+  }
+
+  reconcileForEmail(env: RinEnv, db: D1Database = env.DB): Promise<void> | void {
+    if (!this.aotDispatch?.emailPluginIds) {
+      return this.reconcile(env, db);
+    }
+    return this.reconcileForPluginIds(this.aotDispatch.emailPluginIds, env, db);
   }
 
   private reconcileForPluginIds(
@@ -428,6 +439,17 @@ export class ServerPluginHost {
         console.error(`[plugin:${id}] cron handler error:`, err);
       }
     }
+  }
+
+  async runEmailAll(ctx: EmailHandlerContext): Promise<number> {
+    for (const [id, handler] of this.state.emailHandlers) {
+      try {
+        await handler(ctx);
+      } catch (err) {
+        console.error(`[plugin:${id}] email handler error:`, err);
+      }
+    }
+    return this.state.emailHandlers.size;
   }
 
   async dispatchQueueTask(
