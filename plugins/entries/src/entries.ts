@@ -565,7 +565,13 @@ export function createEntryRoutes() {
       }
     }
 
-    return c.json({ id, slug: nextSlug, type: input.type, previousType: existing.type, cacheEpoch });
+    return c.json({
+      id,
+      slug: nextSlug,
+      type: input.type,
+      previousType: existing.type,
+      cacheEpoch,
+    });
   });
 
   app.delete("/:id", async (c) => {

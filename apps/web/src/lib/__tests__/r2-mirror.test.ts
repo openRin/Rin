@@ -482,6 +482,8 @@ describe("R2 Write-Through Mirror", () => {
       SITE_ORIGIN: "https://blog.example.com",
     } as unknown as RinEnv;
 
+    const { invalidateIsolateCaches } = await import("../isolate-cache.ts");
+    invalidateIsolateCaches();
     await syncMirrorFull(env, "https://blog.example.com");
     const initialPostHtml = await (await siteBucket.get("post/second-post/index.html"))!.text();
     expect(initialPostHtml).not.toContain('href="/about"');
@@ -498,6 +500,7 @@ describe("R2 Write-Through Mirror", () => {
       )
       .run(now);
 
+    invalidateIsolateCaches();
     await syncMirrorMutation(env, "https://blog.example.com", {
       scope: "entry",
       entryId: 10,
@@ -509,6 +512,7 @@ describe("R2 Write-Through Mirror", () => {
     sqlite.prepare("DELETE FROM entry_translations WHERE entry_id = 10").run();
     sqlite.prepare("DELETE FROM entries WHERE id = 10").run();
 
+    invalidateIsolateCaches();
     await syncMirrorMutation(env, "https://blog.example.com", {
       scope: "entry",
       entryId: 10,

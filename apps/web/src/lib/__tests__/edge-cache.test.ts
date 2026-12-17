@@ -319,7 +319,9 @@ describe("PoP Edge Cache (caches.default) & Epoch Sync", () => {
     const { Database } = await import("bun:sqlite");
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
-    const { createSqliteD1Mock } = await import("../../../../../packages/server/src/__tests__/d1-mock.ts");
+    const { createSqliteD1Mock } = await import(
+      "../../../../../packages/server/src/__tests__/d1-mock.ts"
+    );
     const { invalidateIsolateCaches } = await import("../isolate-cache.ts");
     const { default: worker } = await import("../../worker.ts");
 
@@ -337,7 +339,10 @@ describe("PoP Edge Cache (caches.default) & Epoch Sync", () => {
       "0005_media_variants.sql",
     ]) {
       sqlite.exec(
-        readFileSync(resolve(import.meta.dir, "../../../../../packages/db/migrations", file), "utf8"),
+        readFileSync(
+          resolve(import.meta.dir, "../../../../../packages/db/migrations", file),
+          "utf8",
+        ),
       );
     }
     const now = new Date().toISOString();
@@ -348,14 +353,16 @@ describe("PoP Edge Cache (caches.default) & Epoch Sync", () => {
       .run(now, now);
     sqlite
       .prepare(
-        "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES ('site.initialized', 'true', 1, ?), ('site.name', '\"Rin\"', 1, ?), ('i18n.config', '{\"defaultLocale\":\"en\",\"enabledLocales\":[\"en\"],\"localePrefixMode\":\"prefix-except-default\",\"showUntranslatedInList\":true}', 1, ?), ('site.cache_epoch', '1', 1, ?)",
+        "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES ('site.initialized', 'true', 1, ?), ('site.name', '\"Rin\"', 1, ?), ('i18n.config', '{\"defaultLocale\":\"en\",\"enabledLocales\":[\"en\"],\"localePrefixMode\":\"prefix-except-default\",\"showUntranslatedInList\":true}', 1, ?), ('cache.epoch', '1', 1, ?)",
       )
       .run(now, now, now, now);
 
     const db = createSqliteD1Mock(sqlite);
     const env = { DB: db } as unknown as RinEnv;
     const pending: Promise<unknown>[] = [];
-    const execCtx = { waitUntil: (p: Promise<unknown>) => pending.push(p) } as unknown as ExecutionContext;
+    const execCtx = {
+      waitUntil: (p: Promise<unknown>) => pending.push(p),
+    } as unknown as ExecutionContext;
 
     const firstHome = await worker.fetch(new Request("https://blog.example.com/"), env, execCtx);
     await Promise.all(pending.splice(0));
@@ -377,13 +384,19 @@ describe("PoP Edge Cache (caches.default) & Epoch Sync", () => {
       )
       .run(now);
     sqlite
-      .prepare("UPDATE site_settings SET value_json = '2', updated_at = ? WHERE key = 'site.cache_epoch'")
+      .prepare(
+        "UPDATE site_settings SET value_json = '2', updated_at = ? WHERE key = 'cache.epoch'",
+      )
       .run(now);
 
     invalidateIsolateCaches();
     await invalidateEdgeEpoch("https://blog.example.com", 2);
 
-    const aboutRes = await worker.fetch(new Request("https://blog.example.com/about"), env, execCtx);
+    const aboutRes = await worker.fetch(
+      new Request("https://blog.example.com/about"),
+      env,
+      execCtx,
+    );
     await Promise.all(pending.splice(0));
     expect(aboutRes.status).toBe(200);
     expect(aboutRes.headers.get("X-Rin-Cache-Epoch")).toBe("2");
