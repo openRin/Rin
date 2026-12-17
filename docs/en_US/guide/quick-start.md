@@ -30,7 +30,10 @@ Once running:
 
 ## Next Steps
 
+- Learn everyday writing and Admin workflows: [Blogger User Handbook](./user-handbook.md).
+- Optimize free-tier usage, caching, and security: [Operational Best Practices](./best-practices.md).
+- Explore all built-in capabilities: [Features Overview](../features.md).
 - Serve public pages from R2 behind your own domain: [R2 Write-Through Mirror](../r2-mirror.md).
 - Configure media storage, optional bindings, or Rin v0 migration: [Deploy Guide](./deploy.md).
-- Install themes and plugins: [Community Plugins & Themes](./plugins.md).
+- Install themes and plugins: [Community Plugins & Themes](./plugins.md) and [Plugin Architecture & Manifest](../plugins/overview.md).
 - Connect scripts or AI clients: [API Tokens & MCP Server](./api-and-mcp.md).

@@ -30,7 +30,10 @@ bun run dev
 
 ## 接下来
 
+- 日常写作与后台功能全览：查看 [博主使用手册](./user-handbook.md)。
+- 免费版优化、缓存调优与安全建议：查看 [运维与最佳实践](./best-practices.md)。
+- 了解全部核心特性与模块能力：查看 [功能特性总览](../features.md)。
 - 绑定域名并减少 Worker 请求：查看 [R2 写穿透镜像](../r2-mirror.md)。
 - 了解可选绑定、媒体存储或从 Rin v0 迁移：查看 [部署指南](./deploy.md)。
-- 安装主题或社区插件：查看 [社区插件与主题](./plugins.md)。
+- 安装主题或社区插件：查看 [社区插件与主题](./plugins.md) 与 [插件架构与清单](../plugins/overview.md)。
 - 通过脚本或 AI 客户端管理内容：查看 [API 令牌与 MCP 服务](./api-and-mcp.md)。
