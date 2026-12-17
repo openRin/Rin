@@ -104,9 +104,9 @@ export function resolveRoutePluginIds(path: string): readonly string[] {
 export function isPublicReadPath(path: string): boolean {
   const p0 = skipApiPrefix(path);
   const [s1, p1] = nextSeg(path, p0);
-  if (s1 !== "v1") return false;
-  const [s2, p2] = nextSeg(path, p1);
-  switch (s2) {
+  if (s1 === "v1") {
+    const [s2, p2] = nextSeg(path, p1);
+    switch (s2) {
     case "comments": return nextSeg(path, p2)[0] === "";
     case "entries": return true;
     case "friends": return nextSeg(path, p2)[0] === "";
@@ -115,19 +115,23 @@ export function isPublicReadPath(path: string): boolean {
     case "search": return nextSeg(path, p2)[0] === "";
     case "site": return nextSeg(path, p2)[0] === "";
     case "tags": return nextSeg(path, p2)[0] === "";
-    default:
-      return false;
+      default:
+        break;
+    }
   }
+  return false;
 }
 
 export const API_EVENT_SUBSCRIBERS: Readonly<Record<string, readonly string[]>> = {"entry:write-batch":["tags"],"entry:hydrate-batch":["tags"],"public:entries-contributors":["tags"],"public:entry-contributors":["tags"],"entries:filter":["tags"],"sitemap:urls":["tags","moments","friends"],"entry:after-create":["search"],"entry:after-update":["search"],"entry:after-delete":["search"],"entry:after-publish":["ai-summary"]};
 export const API_CRON_PLUGIN_IDS: readonly string[] = ["friends","analytics-insights"];
 export const API_QUEUE_PLUGIN_IDS: readonly string[] = ["ai-summary"];
+export const API_ALWAYS_ACTIVE_PLUGIN_IDS: readonly string[] = [];
 
 export const API_AOT_DISPATCH: AotPluginDispatch = {
   resolveRoutePluginIds,
   eventSubscribers: API_EVENT_SUBSCRIBERS,
   cronPluginIds: API_CRON_PLUGIN_IDS,
   queuePluginIds: API_QUEUE_PLUGIN_IDS,
+  alwaysActivePluginIds: API_ALWAYS_ACTIVE_PLUGIN_IDS,
   isPublicReadPath,
 };

@@ -25,6 +25,7 @@ export interface AotPluginDispatch {
   readonly eventSubscribers: Readonly<Record<string, readonly string[]>>;
   readonly cronPluginIds: readonly string[];
   readonly queuePluginIds: readonly string[];
+  readonly alwaysActivePluginIds?: readonly string[];
   readonly isPublicReadPath?: (path: string) => boolean;
 }
 
@@ -220,11 +221,20 @@ export class ServerPluginHost {
     }
     if (this.activatedEvents.has(event)) return undefined;
 
-    const subs = this.aotDispatch.eventSubscribers[event];
-    if (!subs || subs.length === 0) {
+    const eventSubs = this.aotDispatch.eventSubscribers[event];
+    const alwaysSubs = this.aotDispatch.alwaysActivePluginIds;
+    const hasEventSubs = Boolean(eventSubs && eventSubs.length > 0);
+    const hasAlwaysSubs = Boolean(alwaysSubs && alwaysSubs.length > 0);
+    if (!hasEventSubs && !hasAlwaysSubs) {
       this.activatedEvents.add(event);
       return undefined;
     }
+    const subs =
+      hasEventSubs && hasAlwaysSubs
+        ? [...eventSubs!, ...alwaysSubs!]
+        : hasEventSubs
+          ? eventSubs!
+          : alwaysSubs!;
     if (snap && snap.expiresAt > Date.now() && this.reconciler.isSubsetUpToDate(subs, snap.epoch)) {
       this.activatedEvents.add(event);
       return undefined;

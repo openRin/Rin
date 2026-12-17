@@ -13,8 +13,6 @@ import {
   ServerPluginHost,
 } from "./plugin-host.ts";
 import { Router } from "./router.ts";
-import { createHealthRoutes } from "./routes/health.ts";
-import { createPublicRoutes } from "./routes/public.ts";
 import { serverTimingMiddleware } from "./timing.ts";
 
 export interface CreateApiAppOptions {
@@ -67,7 +65,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEn
     }
   });
 
-  app.route("/v1/health", createHealthRoutes());
+  app.lazy("/v1/health", () => import("./routes/health.ts").then((m) => m.createHealthRoutes()));
 
   app.lazy("/v1/admin/resources", async () =>
     host.resources.createRouter<ServerEnv>({
@@ -104,7 +102,14 @@ export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEn
     ),
   );
 
-  app.route("/v1", createPublicRoutes(themes, moduleManifests, staticLockedIds));
+  app.lazy("/v1/site", () =>
+    import("./routes/public.ts").then((m) =>
+      m.createPublicSiteRoutes(themes, moduleManifests, staticLockedIds),
+    ),
+  );
+  app.lazy("/v1/entries", () =>
+    import("./routes/public.ts").then((m) => m.createPublicEntriesRoutes()),
+  );
 
   app.notFound(async (c) =>
     c.json(await localizedErrorPayload(c, "NOT_FOUND", "common.endpointNotFound"), 404),

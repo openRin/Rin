@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { API_AOT_DISPATCH } from "../../../../apps/web/src/generated/api-dispatch.ts";
 import { hashPassword } from "../crypto.ts";
-import { createApiApp, getHostForApp, type RinEnv } from "../index.ts";
+import { createApiApp, getHostForApp, type RegisteredServerPluginEntry, type RinEnv, Router } from "../index.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
@@ -149,5 +149,116 @@ describe("AOT Compile-Time Dispatch & On-Demand Plugin Activation", () => {
     expect(runtimeRes.status).toBe(200);
     expect(host.kernel.getFiber("comments")?.state).toBe("active");
     expect(host.kernel.getFiber("entries")?.state).toBe("active");
+  });
+
+  test("community plugin without serverCapabilities works on cold isolate (routes, global middleware, cron, events)", async () => {
+    const { env } = await setupAotApp();
+    let cronRan = 0;
+
+    const demoPluginEntry: RegisteredServerPluginEntry = {
+      id: "demo-mode",
+      defaultEnabled: true,
+      locked: true,
+      manifest: {
+        id: "demo-mode",
+        name: "Demo Mode",
+        description: "Demo sandbox",
+        version: "2.0.0",
+        defaultEnabled: true,
+        slots: [],
+        community: true,
+        locked: true,
+      },
+      load: () => ({
+        id: "demo-mode",
+        name: "Demo Mode",
+        description: "Demo sandbox",
+        version: "2.0.0",
+        defaultEnabled: true,
+        inject: ["router", "cron"],
+        apply(ctx) {
+          const router = ctx.require("router");
+          const cron = ctx.require("cron");
+          const sub = new Router();
+          sub.get("/info", (c) => c.json({ enabled: true }));
+          sub.post("/seed", (c) => c.json({ seeded: true }, 201));
+          ctx.onDispose(router.route("/v1/plugins/demo-mode", sub));
+          ctx.onDispose(
+            router.use("*", async (c, next) => {
+              if (c.req.method === "POST" && new URL(c.req.url).pathname === "/v1/users") {
+                return c.json({ error: { code: "FORBIDDEN" } }, 403);
+              }
+              await next();
+            }),
+          );
+          ctx.onDispose(
+            cron.register("demo-mode:reset", async () => {
+              cronRan += 1;
+            }),
+          );
+        },
+      }),
+    };
+
+    const demoApp = createApiApp({
+      plugins: [...TEST_BUILTIN_PLUGINS, demoPluginEntry],
+      lockedModuleIds: ["demo-mode"],
+      aotDispatch: {
+        ...API_AOT_DISPATCH,
+        resolveRoutePluginIds: (path) => [...API_AOT_DISPATCH.resolveRoutePluginIds(path), "demo-mode"],
+        cronPluginIds: [...API_AOT_DISPATCH.cronPluginIds, "demo-mode"],
+        alwaysActivePluginIds: ["demo-mode"],
+      },
+    });
+    const demoHost = getHostForApp(demoApp)!;
+
+    // 1. Cold POST /seed and GET /info succeed without full reconcile()
+    const seedRes = await demoApp.fetch(
+      new Request("http://localhost/v1/plugins/demo-mode/seed", { method: "POST" }),
+      env,
+    );
+    expect(seedRes.status).toBe(201);
+    expect(await seedRes.json()).toEqual({ seeded: true });
+
+    const infoRes = await demoApp.fetch(
+      new Request("http://localhost/v1/plugins/demo-mode/info"),
+      env,
+    );
+    expect(infoRes.status).toBe(200);
+    expect(await infoRes.json()).toEqual({ enabled: true });
+
+    // 2. Cold global middleware guardrail blocks POST /v1/users
+    const blockedRes = await demoApp.fetch(
+      new Request("http://localhost/v1/users", { method: "POST" }),
+      env,
+    );
+    expect(blockedRes.status).toBe(403);
+
+    // 3. Cron reconciles and runs demo-mode:reset
+    await demoHost.reconcileForCron(env, env.DB);
+    await demoHost.runCronAll({
+      db: env.DB as never,
+      env: env as unknown as Record<string, unknown>,
+      controller: {} as ScheduledController,
+      execCtx: {} as ExecutionContext,
+    });
+    expect(cronRan).toBe(1);
+
+    // 4. Emitting an event on a fresh host reconciles alwaysActivePluginIds
+    const eventApp = createApiApp({
+      plugins: [...TEST_BUILTIN_PLUGINS, demoPluginEntry],
+      lockedModuleIds: ["demo-mode"],
+      aotDispatch: {
+        ...API_AOT_DISPATCH,
+        resolveRoutePluginIds: (path) => [...API_AOT_DISPATCH.resolveRoutePluginIds(path), "demo-mode"],
+        cronPluginIds: [...API_AOT_DISPATCH.cronPluginIds, "demo-mode"],
+        alwaysActivePluginIds: ["demo-mode"],
+      },
+    });
+    const eventHost = getHostForApp(eventApp)!;
+    eventHost.state.db = env.DB;
+    eventHost.state.env = env;
+    await eventHost.kernel.events.emit("custom:test-event", {});
+    expect(eventHost.kernel.getFiber("demo-mode")?.state).toBe("active");
   });
 });

@@ -17,16 +17,16 @@ import type { ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";
 import { Router } from "../router.ts";
 
-export function createPublicRoutes(
+export function createPublicSiteRoutes(
   themes: readonly ThemeMetadata[] = [],
   moduleManifests: readonly FeatureManifest[] = [],
   staticLockedIds: readonly string[] = [],
-) {
+): Router<ServerEnv> {
   const app = new Router<ServerEnv>();
   const themeSig = themes.map((t) => `${t.id}@${t.version}`).join(",");
   const extraManifests = moduleManifests.filter((m) => m.community);
 
-  app.get("/site", async (c) => {
+  app.get("/", async (c) => {
     const rawSite = await fetchSiteContextFast(c.get("rawDb"));
     const lockedIds = parseLockedModuleIds(
       c.env.RIN_FORCE_PLUGINS,
@@ -55,7 +55,13 @@ export function createPublicRoutes(
     return c.json(payload);
   });
 
-  app.get("/entries", async (c) => {
+  return app;
+}
+
+export function createPublicEntriesRoutes(): Router<ServerEnv> {
+  const app = new Router<ServerEnv>();
+
+  app.get("/", async (c) => {
     const rawDb = c.get("rawDb");
     const typeParam = c.req.query("type");
     const type: EntryType = typeParam === "page" ? "page" : "post";
@@ -91,7 +97,7 @@ export function createPublicRoutes(
     return c.json(result);
   });
 
-  app.get("/entries/:slug", async (c) => {
+  app.get("/:slug", async (c) => {
     const slug = c.req.param("slug");
     const host = c.get("pluginHost");
     const contributors = host
@@ -112,5 +118,16 @@ export function createPublicRoutes(
     return c.json(built.entry);
   });
 
+  return app;
+}
+
+export function createPublicRoutes(
+  themes: readonly ThemeMetadata[] = [],
+  moduleManifests: readonly FeatureManifest[] = [],
+  staticLockedIds: readonly string[] = [],
+): Router<ServerEnv> {
+  const app = new Router<ServerEnv>();
+  app.route("/site", createPublicSiteRoutes(themes, moduleManifests, staticLockedIds));
+  app.route("/entries", createPublicEntriesRoutes());
   return app;
 }

@@ -17,6 +17,7 @@
     "./fts": "./src/fts.ts",
     "./health": "./src/routes/health.ts",
     "./internal-context": "./src/middleware/internal-context.ts",
+    "./mcp-catalog": "./src/mcp/tool-catalog.ts",
     "./mcp-tools": "./src/mcp/tools.ts",
     "./media-usage": "./src/media-usage.ts",
     "./meta": "./src/routes/meta.ts",

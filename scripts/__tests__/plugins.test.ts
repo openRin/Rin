@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { generateApiDispatchSource } from "../lib/aot-dispatch-codegen.ts";
 import { extractTarGz, parsePluginSpecs, syncPlugins } from "../lib/plugins.ts";
+import type { PluginCodegenEntry } from "../lib/plugins-codegen.ts";
 
 function buildTarRecord(name: string, content: Uint8Array): Uint8Array {
   const header = new Uint8Array(512);
@@ -222,6 +224,15 @@ describe("RIN_PLUGINS parser and sync", () => {
       expect(adminGeneratedTs).toContain("COMMUNITY_ADMIN_PLUGINS");
       expect(adminGeneratedTs).toContain('"guestbook"');
 
+      const apiDispatchTs = readFileSync(
+        resolve(ws, "apps/web/src/generated/api-dispatch.ts"),
+        "utf8",
+      );
+      expect(apiDispatchTs).toContain('API_ALWAYS_ACTIVE_PLUGIN_IDS: readonly string[] = ["guestbook"]');
+      expect(apiDispatchTs).toContain('API_CRON_PLUGIN_IDS: readonly string[] = ["guestbook"]');
+      expect(apiDispatchTs).toContain('API_QUEUE_PLUGIN_IDS: readonly string[] = ["guestbook"]');
+      expect(apiDispatchTs).toContain('const ROUTE_IDS_0: readonly string[] = ["guestbook"];');
+
       const assetsJson = JSON.parse(
         readFileSync(resolve(ws, "apps/web/src/generated/plugin-assets.json"), "utf8"),
       ) as {
@@ -300,6 +311,88 @@ describe("RIN_PLUGINS parser and sync", () => {
       expect(noneRes.modules).toEqual([]);
     } finally {
       rmSync(ws, { recursive: true, force: true });
+    }
+  });
+
+  test("generateApiDispatchSource handles plugins without serverCapabilities, wildcards, and multi-segment publicReadRoutes", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rin-aot-codegen-test-"));
+    try {
+      const legacyEntry: PluginCodegenEntry = {
+        manifest: {
+          manifestVersion: 2,
+          id: "demo-mode",
+          kind: "plugin",
+          name: "Demo Mode",
+          description: "",
+          version: "2.0.0",
+          author: "openRin",
+          defaultEnabled: true,
+          locked: true,
+        },
+        serverImport: "./demo/index.ts",
+        islandImports: [],
+        forced: true,
+        community: true,
+      };
+      const legacyCode = generateApiDispatchSource([legacyEntry]);
+      const legacyPath = resolve(dir, "legacy-dispatch.ts");
+      await Bun.write(legacyPath, legacyCode);
+      const legacyMod = (await import(legacyPath)) as {
+        resolveRoutePluginIds: (path: string) => readonly string[];
+        API_CRON_PLUGIN_IDS: readonly string[];
+        API_QUEUE_PLUGIN_IDS: readonly string[];
+        API_ALWAYS_ACTIVE_PLUGIN_IDS: readonly string[];
+      };
+      expect(legacyMod.resolveRoutePluginIds("/api/v1/plugins/demo-mode/seed")).toEqual([
+        "demo-mode",
+      ]);
+      expect(legacyMod.resolveRoutePluginIds("/api/v1/users")).toEqual(["demo-mode"]);
+      expect(legacyMod.API_CRON_PLUGIN_IDS).toEqual(["demo-mode"]);
+      expect(legacyMod.API_QUEUE_PLUGIN_IDS).toEqual(["demo-mode"]);
+      expect(legacyMod.API_ALWAYS_ACTIVE_PLUGIN_IDS).toEqual(["demo-mode"]);
+
+      const explicitEntry: PluginCodegenEntry = {
+        manifest: {
+          manifestVersion: 2,
+          id: "demo-mode",
+          kind: "plugin",
+          name: "Demo Mode",
+          description: "",
+          version: "2.0.0",
+          author: "openRin",
+          defaultEnabled: true,
+          locked: true,
+          serverCapabilities: {
+            routes: ["*"],
+            services: ["cron"],
+            publicReadRoutes: ["/v1/plugins/demo-mode/info"],
+          },
+        },
+        serverImport: "./demo/index.ts",
+        islandImports: [],
+        forced: true,
+        community: true,
+      };
+      const explicitCode = generateApiDispatchSource([explicitEntry]);
+      const explicitPath = resolve(dir, "explicit-dispatch.ts");
+      await Bun.write(explicitPath, explicitCode);
+      const explicitMod = (await import(explicitPath)) as {
+        resolveRoutePluginIds: (path: string) => readonly string[];
+        isPublicReadPath: (path: string) => boolean;
+        API_CRON_PLUGIN_IDS: readonly string[];
+        API_ALWAYS_ACTIVE_PLUGIN_IDS: readonly string[];
+      };
+      expect(explicitMod.resolveRoutePluginIds("/api/v1/plugins/demo-mode/info")).toEqual([
+        "demo-mode",
+      ]);
+      expect(explicitMod.resolveRoutePluginIds("/api/v1/users")).toEqual(["demo-mode"]);
+      expect(explicitMod.API_CRON_PLUGIN_IDS).toEqual(["demo-mode"]);
+      expect(explicitMod.API_ALWAYS_ACTIVE_PLUGIN_IDS).toEqual([]);
+      expect(explicitMod.isPublicReadPath("/api/v1/plugins/demo-mode/info")).toBe(true);
+      expect(explicitMod.isPublicReadPath("/v1/plugins/demo-mode/info/")).toBe(true);
+      expect(explicitMod.isPublicReadPath("/api/v1/plugins/demo-mode/seed")).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

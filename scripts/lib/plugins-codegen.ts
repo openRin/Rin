@@ -188,9 +188,14 @@ export async function writeGeneratedPluginFiles(
 }`;
     });
 
-  const featureManifests = pluginEntries.map((item) => {
+  let serverEntryIdx = 0;
+  const featureManifestExprs = pluginEntries.map((item) => {
+    if (item.serverImport) {
+      const idx = serverEntryIdx++;
+      return `BUNDLED_SERVER_PLUGINS[${idx}]!.manifest`;
+    }
     const isLocked = item.forced || Boolean(item.manifest.locked);
-    return {
+    return JSON.stringify({
       id: item.manifest.id,
       name: item.manifest.name,
       description: item.manifest.description,
@@ -200,7 +205,7 @@ export async function writeGeneratedPluginFiles(
       slots: [],
       community: item.community,
       locked: isLocked,
-    };
+    });
   });
 
   serverLines.push(
@@ -215,7 +220,7 @@ export async function writeGeneratedPluginFiles(
       .join(", ")}];`,
   );
   serverLines.push(
-    `export const BUNDLED_FEATURE_MANIFESTS: readonly FeatureManifest[] = ${JSON.stringify(featureManifests)};`,
+    `export const BUNDLED_FEATURE_MANIFESTS: readonly FeatureManifest[] = [${featureManifestExprs.join(", ")}];`,
   );
   serverLines.push("export const COMMUNITY_SERVER_PLUGINS = BUNDLED_SERVER_PLUGINS;");
   serverLines.push("export const COMMUNITY_PLUGIN_MIGRATIONS = BUNDLED_PLUGIN_MIGRATIONS;");

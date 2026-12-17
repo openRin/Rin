@@ -140,6 +140,11 @@ function isSameOriginRead(request: Request, url: URL): boolean {
   return !origin || origin === url.origin;
 }
 
+function isSameOriginOrNoOrigin(request: Request, url: URL): boolean {
+  const origin = request.headers.get("origin");
+  return !origin || origin === url.origin;
+}
+
 async function handleStaticAsset({ request, pathname, env }: WorkerContext): Promise<Response> {
   if (env.ASSETS) {
     const asset = await env.ASSETS.fetch(request);
@@ -264,6 +269,15 @@ const ROUTES: readonly WorkerRoute[] = [
     name: "analytics-fast",
     match: prefix("/api/v1/analytics/"),
     handle: handleAnalyticsRequest,
+  },
+  {
+    name: "mcp-fast",
+    match: ({ pathname, request, url }) =>
+      pathname === "/api/mcp" && request.method === "POST" && isSameOriginOrNoOrigin(request, url),
+    handle: async ({ request, env, ctx }) => {
+      const { handleMcpFastRequest } = await import("./handlers/mcp-fast.ts");
+      return handleMcpFastRequest(request, env, ctx);
+    },
   },
   {
     name: "api",
