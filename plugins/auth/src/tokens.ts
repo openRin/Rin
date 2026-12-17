@@ -11,6 +11,7 @@ import { chunkArray, findMany, type TableRow } from "@openrin/db";
 import {
   AppError,
   generateOpaqueToken,
+  invalidateAuthCache,
   parseIdParam,
   Router,
   requireAuth,
@@ -117,6 +118,7 @@ export function createTokenRoutes() {
     });
 
     const batchResults = await rawDb.batch(deleteStmts);
+    invalidateAuthCache(c.env.DB);
     const affectedIds: number[] = [];
     for (const res of batchResults) {
       for (const row of (res.results ?? []) as Array<{ id?: number }>) {
@@ -145,6 +147,7 @@ export function createTokenRoutes() {
       if (!deleted.results?.[0]?.id) {
         throw new AppError("NOT_FOUND", 404, "tokens.notFound");
       }
+      invalidateAuthCache(c.env.DB);
       return c.json({ ok: true });
     }
 
@@ -162,6 +165,7 @@ export function createTokenRoutes() {
       throw new AppError("FORBIDDEN", 403, "tokens.cannotDeleteOther");
     }
 
+    invalidateAuthCache(c.env.DB);
     return c.json({ ok: true });
   });
 

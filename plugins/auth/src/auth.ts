@@ -18,6 +18,7 @@ import {
   generateOpaqueToken,
   getOrCreateSigningSecret,
   hashPassword,
+  invalidateAuthCache,
   Router,
   rateLimit,
   requireAuth,
@@ -215,6 +216,7 @@ export function createAuthRoutes() {
         { id: sessionId },
       );
     }
+    invalidateAuthCache(c.env.DB);
     deleteCookie(c, SESSION_COOKIE_NAME, { path: "/" });
     return c.json({ ok: true });
   });
@@ -291,6 +293,7 @@ export function createAuthRoutes() {
       if (!row) {
         throw new AppError("NOT_FOUND", 404, "users.notFound");
       }
+      invalidateAuthCache(c.env.DB);
 
       const cacheEpoch = shouldBumpEpoch
         ? parseCacheEpochFromBatchResult(updateResults[1])

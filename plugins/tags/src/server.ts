@@ -166,23 +166,19 @@ export const tagsServerPlugin = defineServerPlugin({
       }
     });
 
-    ctx.on("entry:hydrate-batch", async ({ entryIds, entries }) => {
-      if (entryIds.length === 0) return;
+    const applyTagRows = (
+      results: ReadonlyArray<{ results?: unknown[] }>,
+      offset: number,
+      count: number,
+      entries: Array<Record<string, unknown>>,
+    ): number => {
       const tagMap = new Map<number, string[]>();
-      const chunks = chunkArray(entryIds, 80);
-      const stmts = chunks.map((chunk) =>
-        db
-          .prepare(
-            `SELECT et.entry_id, tg.slug FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id WHERE et.entry_id IN (${chunk.map(() => "?").join(", ")})`,
-          )
-          .bind(...chunk),
-      );
-      const results =
-        stmts.length === 1
-          ? [await stmts[0]!.all<{ entry_id: number; slug: string }>()]
-          : await db.batch<{ entry_id: number; slug: string }>(stmts);
-      for (const res of results) {
-        for (const r of res.results ?? []) {
+      for (let i = 0; i < count; i++) {
+        const rows = (results[offset + i]?.results ?? []) as Array<{
+          entry_id: number;
+          slug: string;
+        }>;
+        for (const r of rows) {
           const list = tagMap.get(r.entry_id) ?? [];
           list.push(r.slug);
           tagMap.set(r.entry_id, list);
@@ -192,6 +188,57 @@ export const tagsServerPlugin = defineServerPlugin({
         const id = Number(entry.id);
         entry.tagSlugs = tagMap.get(id) ?? [];
       }
+      return count;
+    };
+
+    ctx.on("entry:hydrate-batch-plan", (payload) => {
+      if (payload.entryIds) {
+        if (payload.entryIds.length === 0) return;
+        const chunks = chunkArray(payload.entryIds, 80);
+        for (const chunk of chunks) {
+          payload.statements.push(
+            payload.db
+              .prepare(
+                `SELECT et.entry_id, tg.slug FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id WHERE et.entry_id IN (${chunk.map(() => "?").join(", ")})`,
+              )
+              .bind(...chunk),
+          );
+        }
+        const count = chunks.length;
+        payload.applyResults.push((results, offset, entries) =>
+          applyTagRows(results, offset, count, entries),
+        );
+        return;
+      }
+
+      if (payload.whereClause !== undefined) {
+        const stmt = payload.db.prepare(
+          `SELECT et.entry_id, tg.slug FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id INNER JOIN entries e ON et.entry_id = e.id ${payload.whereClause}`,
+        );
+        const whereArgs = payload.whereArgs ?? [];
+        payload.statements.push(whereArgs.length > 0 ? stmt.bind(...whereArgs) : stmt);
+        payload.applyResults.push((results, offset, entries) =>
+          applyTagRows(results, offset, 1, entries),
+        );
+      }
+    });
+
+    ctx.on("entry:hydrate-batch", async ({ db: reqDb, entryIds, entries }) => {
+      if (entryIds.length === 0) return;
+      const queryDb = (reqDb ?? db) as unknown as D1Database;
+      const chunks = chunkArray(entryIds, 80);
+      const stmts = chunks.map((chunk) =>
+        queryDb
+          .prepare(
+            `SELECT et.entry_id, tg.slug FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id WHERE et.entry_id IN (${chunk.map(() => "?").join(", ")})`,
+          )
+          .bind(...chunk),
+      );
+      const results =
+        stmts.length === 1
+          ? [await stmts[0]!.all<{ entry_id: number; slug: string }>()]
+          : await queryDb.batch<{ entry_id: number; slug: string }>(stmts);
+      applyTagRows(results, 0, results.length, entries);
     });
 
     ctx.on("public:entries-contributors", (list) => [...list, tagsFastBatchContributor]);

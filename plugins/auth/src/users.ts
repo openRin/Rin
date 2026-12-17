@@ -9,6 +9,7 @@ import { findMany, prepUpdate, type TableRow } from "@openrin/db";
 import {
   AppError,
   hashPassword,
+  invalidateAuthCache,
   parseIdParam,
   Router,
   requirePermission,
@@ -151,6 +152,7 @@ export function createUserRoutes() {
     if (!updated) {
       throw new AppError("NOT_FOUND", 404, "users.notFound");
     }
+    invalidateAuthCache(c.env.DB);
 
     const cacheEpoch = shouldBumpEpoch
       ? parseCacheEpochFromBatchResult(batchResults[1])
@@ -199,6 +201,7 @@ export function createUserRoutes() {
       throw new AppError("NOT_FOUND", 404, "users.notFound");
     }
 
+    invalidateAuthCache(c.env.DB);
     return c.json({ ok: true });
   });
 

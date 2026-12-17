@@ -3,6 +3,7 @@ import {
   type AdminEntryListItemDTO,
   type EntryFeatures,
   type InferOutput,
+  type RinD1Database,
   type SupportedLocale,
   type TocItem,
   UpsertEntrySchema,
@@ -133,8 +134,14 @@ export function createEntryRoutes() {
         tagSlugs: [],
       }));
 
+    type HydrateApplier = (
+      results: ReadonlyArray<{ results?: unknown[] }>,
+      offset: number,
+      entries: Array<Record<string, unknown>>,
+    ) => number;
+
     if (pagination === null) {
-      const [entryBatchRes, trBatchRes] = await db.batch([
+      const batchStmts: D1PreparedStatement[] = [
         db
           .prepare(
             `SELECT e.*, u.display_name AS author_name FROM entries e LEFT JOIN users u ON e.author_id = u.id ${whereClause}ORDER BY e.pinned DESC, e.updated_at DESC, e.id DESC`,
@@ -145,9 +152,20 @@ export function createEntryRoutes() {
             `SELECT t.entry_id, t.locale, t.title, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id ${whereClause}ORDER BY t.sort_order ASC, t.id ASC`,
           )
           .bind(...args),
-      ]);
+      ];
+      const applyResults: HydrateApplier[] = [];
+      if (host) {
+        await host.kernel.events.serial("entry:hydrate-batch-plan", {
+          db: db as unknown as RinD1Database,
+          whereClause,
+          whereArgs: args,
+          statements: batchStmts,
+          applyResults,
+        });
+      }
 
-      entryRows = (entryBatchRes?.results ?? []) as Array<
+      const batchResults = await db.batch(batchStmts);
+      entryRows = (batchResults[0]?.results ?? []) as Array<
         TableRow<"entries"> & { author_name: string | null }
       >;
       if (entryRows.length === 0) {
@@ -155,10 +173,16 @@ export function createEntryRoutes() {
       }
 
       total = entryRows.length;
-      translationRows = (trBatchRes?.results ?? []) as typeof translationRows;
+      translationRows = (batchResults[1]?.results ?? []) as typeof translationRows;
       const items = buildItems(entryRows, mapTranslations(translationRows));
-      if (host && items.length > 0) {
+      if (applyResults.length > 0) {
+        let offset = 2;
+        for (const fn of applyResults) {
+          offset += fn(batchResults, offset, items as unknown as Array<Record<string, unknown>>);
+        }
+      } else if (host) {
         await host.kernel.events.serial("entry:hydrate-batch", {
+          db: db as unknown as RinD1Database,
           entryIds: items.map((i) => i.id),
           entries: items as unknown as Array<Record<string, unknown>>,
         });
@@ -187,22 +211,39 @@ export function createEntryRoutes() {
     const items = buildItems(entryRows);
     const placeholders = entryIds.map(() => "?").join(", ");
 
-    const [trBatchRes] = await Promise.all([
+    const secondStmts: D1PreparedStatement[] = [
       db
         .prepare(
           `SELECT t.entry_id, t.locale, t.title, t.render_version, t.render_mode FROM entry_translations t WHERE t.entry_id IN (${placeholders}) ORDER BY t.sort_order ASC, t.id ASC`,
         )
-        .bind(...entryIds)
-        .all<(typeof translationRows)[number]>(),
-      host
-        ? host.kernel.events.serial("entry:hydrate-batch", {
-            entryIds,
-            entries: items as unknown as Array<Record<string, unknown>>,
-          })
-        : Promise.resolve(),
-    ]);
+        .bind(...entryIds),
+    ];
+    const secondAppliers: HydrateApplier[] = [];
+    if (host) {
+      await host.kernel.events.serial("entry:hydrate-batch-plan", {
+        db: db as unknown as RinD1Database,
+        entryIds,
+        statements: secondStmts,
+        applyResults: secondAppliers,
+      });
+    }
 
-    const trMap = mapTranslations(trBatchRes.results ?? []);
+    const secondResults = await db.batch(secondStmts);
+    const trBatchRes = secondResults[0]!;
+    if (secondAppliers.length > 0) {
+      let offset = 1;
+      for (const fn of secondAppliers) {
+        offset += fn(secondResults, offset, items as unknown as Array<Record<string, unknown>>);
+      }
+    } else if (host) {
+      await host.kernel.events.serial("entry:hydrate-batch", {
+        db: db as unknown as RinD1Database,
+        entryIds,
+        entries: items as unknown as Array<Record<string, unknown>>,
+      });
+    }
+
+    const trMap = mapTranslations((trBatchRes.results ?? []) as typeof translationRows);
     for (const item of items) {
       item.translations = trMap.get(item.id) ?? [];
     }
@@ -226,14 +267,33 @@ export function createEntryRoutes() {
     const id = parseIdParam(c, "id", "entries.invalidId");
 
     const db = c.get("db");
-    const [entryBatchRes, trBatchRes] = await db.batch([
+    const host = c.get("pluginHost");
+    const batchStmts: D1PreparedStatement[] = [
       db.prepare("SELECT * FROM entries WHERE id = ? LIMIT 1").bind(id),
       db
         .prepare(
           "SELECT * FROM entry_translations WHERE entry_id = ? ORDER BY sort_order ASC, id ASC",
         )
         .bind(id),
-    ]);
+    ];
+    const applyResults: Array<
+      (
+        results: ReadonlyArray<{ results?: unknown[] }>,
+        offset: number,
+        entries: Array<Record<string, unknown>>,
+      ) => number
+    > = [];
+    if (host) {
+      await host.kernel.events.serial("entry:hydrate-batch-plan", {
+        db: db as unknown as RinD1Database,
+        entryIds: [id],
+        statements: batchStmts,
+        applyResults,
+      });
+    }
+    const batchResults = await db.batch(batchStmts);
+    const entryBatchRes = batchResults[0];
+    const trBatchRes = batchResults[1];
 
     const entryRow = (entryBatchRes?.results?.[0] ?? null) as TableRow<"entries"> | null;
     if (!entryRow) {
@@ -279,9 +339,15 @@ export function createEntryRoutes() {
       })),
     };
 
-    const host = c.get("pluginHost");
-    if (host) {
+    if (applyResults.length > 0) {
+      let offset = 2;
+      const target = [detail as unknown as Record<string, unknown>];
+      for (const fn of applyResults) {
+        offset += fn(batchResults, offset, target);
+      }
+    } else if (host) {
       await host.kernel.events.serial("entry:hydrate-batch", {
+        db: db as unknown as RinD1Database,
         entryIds: [detail.id],
         entries: [detail as unknown as Record<string, unknown>],
       });

@@ -43,6 +43,10 @@ export const d1SessionMiddleware: MiddlewareHandler<ServerEnv> = async (c, next)
   if (inherited) {
     c.set("rawDb", inherited.rawDb);
     c.set("db", inherited.db);
+    const host = c.get("pluginHost");
+    if (host) {
+      host.state.db = inherited.rawDb;
+    }
     await next();
     return;
   }
@@ -61,6 +65,10 @@ export const d1SessionMiddleware: MiddlewareHandler<ServerEnv> = async (c, next)
     c.set("rawDb", scopedDb);
   }
   c.set("db", scopedDb);
+  const host = c.get("pluginHost");
+  if (host) {
+    host.state.db = scopedDb;
+  }
 
   await next();
 

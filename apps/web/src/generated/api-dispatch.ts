@@ -122,7 +122,7 @@ export function isPublicReadPath(path: string): boolean {
   return false;
 }
 
-export const API_EVENT_SUBSCRIBERS: Readonly<Record<string, readonly string[]>> = {"entry:write-batch":["tags"],"entry:hydrate-batch":["tags"],"public:entries-contributors":["tags"],"public:entry-contributors":["tags"],"entries:filter":["tags"],"sitemap:urls":["tags","moments","friends"],"entry:after-create":["search"],"entry:after-update":["search"],"entry:after-delete":["search"],"entry:after-publish":["ai-summary"]};
+export const API_EVENT_SUBSCRIBERS: Readonly<Record<string, readonly string[]>> = {"entry:write-batch":["tags"],"entry:hydrate-batch":["tags"],"entry:hydrate-batch-plan":["tags"],"public:entries-contributors":["tags"],"public:entry-contributors":["tags"],"entries:filter":["tags"],"sitemap:urls":["tags","moments","friends"],"entry:after-create":["search"],"entry:after-update":["search"],"entry:after-delete":["search"],"entry:after-publish":["ai-summary"]};
 export const API_CRON_PLUGIN_IDS: readonly string[] = ["friends","analytics-insights"];
 export const API_QUEUE_PLUGIN_IDS: readonly string[] = ["ai-summary"];
 export const API_ALWAYS_ACTIVE_PLUGIN_IDS: readonly string[] = [];

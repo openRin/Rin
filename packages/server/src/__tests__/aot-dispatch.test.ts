@@ -4,7 +4,13 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { API_AOT_DISPATCH } from "../../../../apps/web/src/generated/api-dispatch.ts";
 import { hashPassword } from "../crypto.ts";
-import { createApiApp, getHostForApp, type RegisteredServerPluginEntry, type RinEnv, Router } from "../index.ts";
+import {
+  createApiApp,
+  getHostForApp,
+  type RegisteredServerPluginEntry,
+  type RinEnv,
+  Router,
+} from "../index.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
@@ -205,7 +211,10 @@ describe("AOT Compile-Time Dispatch & On-Demand Plugin Activation", () => {
       lockedModuleIds: ["demo-mode"],
       aotDispatch: {
         ...API_AOT_DISPATCH,
-        resolveRoutePluginIds: (path) => [...API_AOT_DISPATCH.resolveRoutePluginIds(path), "demo-mode"],
+        resolveRoutePluginIds: (path) => [
+          ...API_AOT_DISPATCH.resolveRoutePluginIds(path),
+          "demo-mode",
+        ],
         cronPluginIds: [...API_AOT_DISPATCH.cronPluginIds, "demo-mode"],
         alwaysActivePluginIds: ["demo-mode"],
       },
@@ -250,7 +259,10 @@ describe("AOT Compile-Time Dispatch & On-Demand Plugin Activation", () => {
       lockedModuleIds: ["demo-mode"],
       aotDispatch: {
         ...API_AOT_DISPATCH,
-        resolveRoutePluginIds: (path) => [...API_AOT_DISPATCH.resolveRoutePluginIds(path), "demo-mode"],
+        resolveRoutePluginIds: (path) => [
+          ...API_AOT_DISPATCH.resolveRoutePluginIds(path),
+          "demo-mode",
+        ],
         cronPluginIds: [...API_AOT_DISPATCH.cronPluginIds, "demo-mode"],
         alwaysActivePluginIds: ["demo-mode"],
       },
@@ -258,7 +270,94 @@ describe("AOT Compile-Time Dispatch & On-Demand Plugin Activation", () => {
     const eventHost = getHostForApp(eventApp)!;
     eventHost.state.db = env.DB;
     eventHost.state.env = env;
-    await eventHost.kernel.events.emit("custom:test-event", {});
+    await eventHost.kernel.events.parallel("custom:test-event" as never, {});
     expect(eventHost.kernel.getFiber("demo-mode")?.state).toBe("active");
+  });
+
+  test("admin entries list & detail merge tags hydration into a single D1 batch and cache cookie auth", async () => {
+    const { sqlite, app, env } = await setupAotApp();
+    const now = new Date().toISOString();
+    sqlite
+      .prepare(
+        "INSERT INTO entries (id, slug, type, status, author_id, pinned, listed, published_at, created_at, updated_at) VALUES (1, 'hello-world', 'post', 'published', 1, 0, 1, ?, ?, ?)",
+      )
+      .run(now, now, now);
+    sqlite
+      .prepare(
+        "INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, rendered_html, render_version, render_mode, plain_text, updated_at) VALUES (1, 'en', 'Hello', 'Summary', '# Hi', '<p>Hi</p>', 3, 'edge-fallback', 'Hi', ?)",
+      )
+      .run(now);
+    sqlite
+      .prepare(
+        "INSERT INTO tags (id, slug, name, created_at) VALUES (1, 'cf-workers', 'CF Workers', ?)",
+      )
+      .run(now);
+    sqlite
+      .prepare("INSERT INTO entry_tags (entry_id, tag_id, created_at) VALUES (1, 1, ?)")
+      .run(now);
+
+    // Cookie login
+    const loginRes = await app.fetch(
+      new Request("http://localhost/v1/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "admin", password: "admin123456", mode: "cookie" }),
+      }),
+      env,
+    );
+    expect(loginRes.status).toBe(200);
+    const setCookie = loginRes.headers.get("Set-Cookie") ?? "";
+    const cookiePair = setCookie.split(";")[0]!;
+    expect(cookiePair).toContain("rin_session=");
+
+    // 1st unpaginated list request: warms snapshot + cookie cache; tags hydrated in BATCH 3
+    const r1 = await app.fetch(
+      new Request("http://localhost/v1/admin/entries", { headers: { Cookie: cookiePair } }),
+      env,
+    );
+    expect(r1.status).toBe(200);
+    const j1 = (await r1.json()) as { items: Array<{ id: number; tagSlugs: string[] }> };
+    expect(j1.items[0]?.tagSlugs).toEqual(["cf-workers"]);
+    const st1 = r1.headers.get("Server-Timing") ?? "";
+    expect(st1).toContain("BATCH 3");
+
+    // 2nd unpaginated list request: hits cookie-cache -> 0 auth RTTs, 1 total RTT!
+    const r2 = await app.fetch(
+      new Request("http://localhost/v1/admin/entries", { headers: { Cookie: cookiePair } }),
+      env,
+    );
+    expect(r2.status).toBe(200);
+    const st2 = r2.headers.get("Server-Timing") ?? "";
+    expect(st2).toContain("auth;dur=");
+    expect(st2).toContain('desc="cookie-cache"');
+    expect(st2).toContain('desc="1 RTT"');
+
+    // Detail request: hits cookie-cache + BATCH 3 -> 1 total RTT with tagSlugs!
+    const r3 = await app.fetch(
+      new Request("http://localhost/v1/admin/entries/1", { headers: { Cookie: cookiePair } }),
+      env,
+    );
+    expect(r3.status).toBe(200);
+    const j3 = (await r3.json()) as { id: number; tagSlugs: string[] };
+    expect(j3.tagSlugs).toEqual(["cf-workers"]);
+    const st3 = r3.headers.get("Server-Timing") ?? "";
+    expect(st3).toContain("BATCH 3");
+    expect(st3).toContain('desc="1 RTT"');
+
+    // Logout immediately invalidates cookie cache
+    const logoutRes = await app.fetch(
+      new Request("http://localhost/v1/auth/logout", {
+        method: "POST",
+        headers: { Cookie: cookiePair },
+      }),
+      env,
+    );
+    expect(logoutRes.status).toBe(200);
+
+    const r4 = await app.fetch(
+      new Request("http://localhost/v1/admin/entries", { headers: { Cookie: cookiePair } }),
+      env,
+    );
+    expect(r4.status).toBe(401);
   });
 });

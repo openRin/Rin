@@ -228,7 +228,9 @@ describe("RIN_PLUGINS parser and sync", () => {
         resolve(ws, "apps/web/src/generated/api-dispatch.ts"),
         "utf8",
       );
-      expect(apiDispatchTs).toContain('API_ALWAYS_ACTIVE_PLUGIN_IDS: readonly string[] = ["guestbook"]');
+      expect(apiDispatchTs).toContain(
+        'API_ALWAYS_ACTIVE_PLUGIN_IDS: readonly string[] = ["guestbook"]',
+      );
       expect(apiDispatchTs).toContain('API_CRON_PLUGIN_IDS: readonly string[] = ["guestbook"]');
       expect(apiDispatchTs).toContain('API_QUEUE_PLUGIN_IDS: readonly string[] = ["guestbook"]');
       expect(apiDispatchTs).toContain('const ROUTE_IDS_0: readonly string[] = ["guestbook"];');

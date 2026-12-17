@@ -186,8 +186,24 @@ export interface EntryWriteBatchHookPayload {
 }
 
 export interface EntryHydrateBatchHookPayload {
+  readonly db?: RinD1Database;
   readonly entryIds: readonly number[];
   readonly entries: Array<Record<string, unknown>>;
+}
+
+export interface EntryHydrateBatchPlanHookPayload {
+  readonly db: RinD1Database;
+  readonly entryIds?: readonly number[];
+  readonly whereClause?: string;
+  readonly whereArgs?: readonly unknown[];
+  readonly statements: unknown[];
+  readonly applyResults: Array<
+    (
+      results: ReadonlyArray<{ results?: unknown[] }>,
+      offset: number,
+      entries: Array<Record<string, unknown>>,
+    ) => number
+  >;
 }
 
 export interface EntriesFilterHookPayload {
@@ -237,6 +253,7 @@ declare module "./types.ts" {
     "entry:before-create": (payload: { body: Record<string, unknown> }) => void | Promise<void>;
     "entry:write-batch": (payload: EntryWriteBatchHookPayload) => void | Promise<void>;
     "entry:hydrate-batch": (payload: EntryHydrateBatchHookPayload) => void | Promise<void>;
+    "entry:hydrate-batch-plan": (payload: EntryHydrateBatchPlanHookPayload) => void | Promise<void>;
     "entry:after-create": (payload: {
       entryId: number;
       slug: string;

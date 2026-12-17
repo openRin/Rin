@@ -16,6 +16,7 @@ import type {
   ServerPluginDefinition,
 } from "@openrin/plugin-kernel/server";
 import type { RinEnv, ServerEnv } from "./env.ts";
+import { invalidateAuthCache } from "./middleware/auth.ts";
 import { setCachedFeatureStates } from "./middleware/feature.ts";
 import { createHostServices, type HostServiceState } from "./plugin-services.ts";
 import type { Router } from "./router.ts";
@@ -113,6 +114,7 @@ export class ServerPluginHost {
       },
       invalidateIsolate: () => {
         invalidateServerPluginSnapshot(this.state.db);
+        invalidateAuthCache(this.state.env?.DB ?? this.state.db);
         this.reconciler.invalidateEpoch();
         this.activatedEvents.clear();
         this.activatedEventsEpoch = undefined;

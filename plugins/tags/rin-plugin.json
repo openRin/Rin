@@ -30,6 +30,7 @@
     "events": [
       "entry:write-batch",
       "entry:hydrate-batch",
+      "entry:hydrate-batch-plan",
       "public:entries-contributors",
       "public:entry-contributors",
       "entries:filter",
