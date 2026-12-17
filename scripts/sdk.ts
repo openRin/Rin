@@ -297,7 +297,7 @@ const _uiRefs: [typeof RinButton, RinDropdownMenuItem["id"], typeof copyToClipbo
 ];
 void _uiRefs;
 
-const mdEdge = renderMarkdownEdgeFallback("# Hello\\n\\n\`\`\`ts\\nconst a = 1;\\n\`\`\`");
+const mdEdge = await renderMarkdownEdgeFallback("# Hello\\n\\n\`\`\`ts\\nconst a = 1;\\n\`\`\`");
 if (!mdEdge.renderedHtml.includes("rin-code")) throw new Error("Markdown edge failed");
 const mdBrowser = await renderMarkdownBrowser("# Hello");
 if (!mdBrowser.renderedHtml.includes("Hello")) throw new Error("Markdown browser failed");
