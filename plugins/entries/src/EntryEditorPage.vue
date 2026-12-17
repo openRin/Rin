@@ -7,7 +7,6 @@ import EntryLocaleTabs from "./EntryLocaleTabs.vue";
 import EntrySettingsDialog from "./EntrySettingsDialog.vue";
 import MarkdownEditor from "./MarkdownEditor.vue";
 import { mediaImagePicker } from "./media-service.ts";
-import { isTranslationVersionOutdated, RENDER_VERSION } from "./render-version.ts";
 import { useEntryEditor } from "./use-entry-editor.ts";
 
 const {
@@ -44,7 +43,6 @@ const {
   editorMoreMenuItems,
   addTranslation,
   reorderTranslations,
-  handleCompiled,
   handleSave,
   generateAiSummary,
   openTranslateDialog,
@@ -71,13 +69,6 @@ const {
         <RinRow :gap="2" align="center" wrap>
           <RinBadge :tone="statusBadgeTone">{{ statusBadgeLabel }}</RinBadge>
           <RinBadge :tone="visibilityBadgeTone">{{ visibilityBadgeLabel }}</RinBadge>
-          <RinBadge
-            v-if="entryId && currentTranslation && isTranslationVersionOutdated(currentTranslation.cachedRenderVersion)"
-            tone="warning"
-            :title="t('adminEntries.renderVersionHint', { current: currentTranslation.cachedRenderVersion, latest: RENDER_VERSION })"
-          >
-            v{{ currentTranslation.cachedRenderVersion }} → v{{ RENDER_VERSION }}
-          </RinBadge>
           <RinButton
             v-if="publicEntryHref"
             as="a"
@@ -139,8 +130,7 @@ const {
         <MarkdownEditor
           :key="currentTranslation.locale"
           :model-value="currentTranslation.contentMd"
-          @update:model-value="currentTranslation.contentMd = $event; currentTranslation.compiled = null"
-          @compiled="handleCompiled"
+          @update:model-value="currentTranslation.contentMd = $event"
         />
       </template>
 

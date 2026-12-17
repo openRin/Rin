@@ -7,14 +7,13 @@ import {
 } from "@openrin/admin-sdk";
 import type { AdminEntryListItemDTO, EntryType } from "@openrin/contracts";
 import { RinButton, RinColumn, RinRow } from "@openrin/ui";
-import { Archive, FilePlus2, Languages, RefreshCw, Send, Trash2 } from "lucide-vue-next";
+import { Archive, FilePlus2, Languages, Send, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import { entriesApi } from "./api.ts";
 import BatchTranslateBanner from "./BatchTranslateBanner.vue";
 import BatchTranslateDialog from "./BatchTranslateDialog.vue";
 import EntryListRow from "./EntryListRow.vue";
-import { checkStaleRenders, renderVersionState } from "./render-version.ts";
 import { useEntriesBatchActions } from "./use-entries-batch-actions.ts";
 
 const route = useRoute();
@@ -48,7 +47,6 @@ const {
   translatePercent,
   canBatchPublish,
   canBatchUnpublish,
-  selectedStaleCount,
   handleBatchTranslateStarted,
   cancelTranslation,
   runBatchEntries,
@@ -56,13 +54,11 @@ const {
   getEntryMenuItems,
   loadTranslateMeta,
   openTranslateDialog,
-  handleBatchRerender,
 } = useEntriesBatchActions({ items, loadEntries, optimisticRemove });
 
 onMounted(() => {
   void loadEntries();
   void loadTranslateMeta();
-  void checkStaleRenders();
 });
 
 watch(entryType, () => {
@@ -90,26 +86,6 @@ watch(entryType, () => {
           @exit="batch.exitSelection"
           @toggle-all="batch.toggleAll"
         />
-        <RinButton
-          variant="secondary"
-          size="sm"
-          :disabled="renderVersionState.rerendering"
-          @click="handleBatchRerender()"
-        >
-          <RefreshCw :size="14" />
-          <span>
-            {{
-              renderVersionState.rerendering
-                ? t("adminEntries.rerenderProgress", {
-                    done: renderVersionState.progressDone,
-                    total: renderVersionState.progressTotal,
-                  })
-                : renderVersionState.items.length > 0
-                  ? t("adminEntries.rerenderStaleWithCount", { count: renderVersionState.items.length })
-                  : t("adminEntries.rerenderStale")
-            }}
-          </span>
-        </RinButton>
         <RinButton
           variant="secondary"
           size="sm"
@@ -216,17 +192,6 @@ watch(entryType, () => {
         >
           <Languages :size="14" />
           <span>{{ t("adminEntries.batchTranslateSelected") }}</span>
-        </RinButton>
-        <RinButton
-          v-if="selectedStaleCount > 0"
-          type="button"
-          variant="secondary"
-          size="sm"
-          :disabled="batch.effectiveBusy.value"
-          @click="void handleBatchRerender(batch.selectedItems.value.map((e) => e.id))"
-        >
-          <RefreshCw :size="14" />
-          <span>{{ t("adminEntries.batchRerenderSelected") }}</span>
         </RinButton>
         <RinButton
           type="button"

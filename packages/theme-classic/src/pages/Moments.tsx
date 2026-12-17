@@ -82,9 +82,29 @@ export function Moments({ model, slots, render }: ThemePageProps<MomentsPageView
           ))}
         </Column>
       )}
-      {moments.some((m) => m.media.length > 0 || m.renderedHtml.includes("<img")) ? (
-        <div hidden data-rin-prose-enhance="" data-has-images="" />
-      ) : null}
+      {(() => {
+        const hasCode = moments.some((m) => m.renderedHtml.includes("<pre"));
+        const hasMath = moments.some(
+          (m) =>
+            m.renderedHtml.includes("data-rin-math=") || m.renderedHtml.includes('class="katex'),
+        );
+        const hasMermaid = moments.some((m) => m.renderedHtml.includes('data-language="mermaid"'));
+        const hasImages = moments.some(
+          (m) => m.media.length > 0 || m.renderedHtml.includes("<img"),
+        );
+        return hasCode || hasMath || hasMermaid || hasImages ? (
+          <div
+            hidden
+            data-rin-prose-enhance=""
+            data-copy-label={site.t("entry.copyCode")}
+            data-copied-label={site.t("entry.copiedCode")}
+            data-has-code={hasCode}
+            data-has-math={hasMath}
+            data-has-mermaid={hasMermaid}
+            data-has-images={hasImages}
+          />
+        ) : null;
+      })()}
     </BaseLayout>
   );
 }

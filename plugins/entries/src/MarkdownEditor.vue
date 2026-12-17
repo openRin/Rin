@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { compileMarkdownInBrowser, toastApiError, useAdminI18n } from "@openrin/admin-sdk";
+import { toastApiError, useAdminI18n } from "@openrin/admin-sdk";
 import {
   buildMediaVariantsLookup,
   type MediaAssetDTO,
   type MediaVariantDTO,
   rewriteResponsiveImagesInHtml,
 } from "@openrin/contracts";
-import type { CompiledMarkdownResult } from "@openrin/markdown/browser";
+import { renderMarkdownEdgeSync } from "@openrin/markdown/browser";
 import { RinButton, RinFileUpload, RinRow } from "@openrin/ui";
 import {
   Bold,
@@ -30,7 +30,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   "update:modelValue": [value: string];
-  compiled: [result: CompiledMarkdownResult];
 }>();
 
 const { t } = useAdminI18n();
@@ -38,7 +37,6 @@ const { t } = useAdminI18n();
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
 const viewMode = ref<"split" | "edit" | "preview">(window.innerWidth < 768 ? "edit" : "split");
 const previewHtml = ref("");
-const rendering = ref(false);
 const isFullscreen = ref(false);
 const variantsByUrl = ref<Map<string, readonly MediaVariantDTO[]>>(new Map());
 let mediaFetchPromise: Promise<void> | null = null;
@@ -91,25 +89,19 @@ function handleEscapeKey(ev: KeyboardEvent) {
 
 let renderTimer: ReturnType<typeof setTimeout> | null = null;
 
-async function triggerPreview(source: string) {
-  rendering.value = true;
-  try {
-    const compiled = await compileMarkdownInBrowser(source);
-    previewHtml.value = compiled.renderedHtml;
-    if (compiled.renderedHtml.includes("<img")) {
-      ensureMediaVariantsLoaded();
-    }
-    emit("compiled", compiled);
-  } finally {
-    rendering.value = false;
+function triggerPreview(source: string) {
+  const compiled = renderMarkdownEdgeSync(source);
+  previewHtml.value = compiled.renderedHtml;
+  if (compiled.renderedHtml.includes("<img")) {
+    ensureMediaVariantsLoaded();
   }
 }
 
 function schedulePreview(source: string) {
   if (renderTimer) clearTimeout(renderTimer);
   renderTimer = setTimeout(() => {
-    void triggerPreview(source);
-  }, 250);
+    triggerPreview(source);
+  }, 100);
 }
 
 function updateText(nextText: string, selStart?: number, selEnd?: number) {
@@ -205,7 +197,7 @@ function handleDrop(event: DragEvent) {
 
 onMounted(() => {
   window.addEventListener("keydown", handleEscapeKey);
-  void triggerPreview(props.modelValue);
+  triggerPreview(props.modelValue);
 });
 
 watch(
@@ -248,9 +240,6 @@ onBeforeUnmount(() => {
       </RinRow>
 
       <RinRow :gap="1" align="center" wrap>
-        <span v-if="rendering" class="rin-text" data-size="xs" data-tone="muted" style="margin-right: 0.5rem;">
-          {{ t("adminEditor.rendering") }}
-        </span>
         <RinButton :variant="viewMode === 'edit' ? 'secondary' : 'ghost'" size="sm" :title="t('adminEditor.modeEdit')" @click="viewMode = 'edit'">
           <Pencil :size="14" />
         </RinButton>

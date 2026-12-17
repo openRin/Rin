@@ -350,7 +350,7 @@ export const zhCN = {
     listed: "公开展示",
     titleLabel: "标题（{{locale}}）",
     summaryLabel: "摘要（{{locale}}）",
-    savedRendered: "已保存并完成预渲染",
+    savedRendered: "已保存",
     createdNotice: "内容已创建",
     saveFailed: "保存失败",
     loadFailed: "加载内容失败",

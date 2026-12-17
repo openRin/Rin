@@ -1,6 +1,22 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
+
+function katexWoff2Only(): Plugin {
+  return {
+    name: "rin-katex-woff2-only",
+    enforce: "pre",
+    transform(code, id) {
+      if (id.includes("katex") && id.endsWith(".css")) {
+        return {
+          code: code.replace(/,url\(fonts\/[^)]+\.(?:woff|ttf)\)\s*format\("[^"]+"\)/g, ""),
+          map: null,
+        };
+      }
+      return null;
+    },
+  };
+}
 
 interface PluginAssetsJson {
   themes?: Record<string, string>;
@@ -29,6 +45,7 @@ function readPluginStyleInputs(): Record<string, string> {
 }
 
 export default defineConfig({
+  plugins: [katexWoff2Only()],
   css: {
     preprocessorMaxWorkers: 0,
     preprocessorOptions: {

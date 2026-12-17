@@ -4,7 +4,6 @@ import {
   AdminBatchControls,
   AdminListState,
   AiTranslateDialog,
-  compileMarkdownInBrowser,
   coreApi,
   type ExistingTargetContent,
   type TranslateApplyPayload,
@@ -16,7 +15,6 @@ import {
 import {
   LOCALE_LABELS,
   type MomentDTO,
-  type MomentTranslationsMap,
   SUPPORTED_LOCALES,
   type SupportedLocale,
 } from "@openrin/contracts";
@@ -184,19 +182,11 @@ async function submit() {
 
   saving.value = true;
   try {
-    const primaryCompiled = await compileMarkdownInBrowser(primaryMd);
-    const translations: MomentTranslationsMap = {};
+    const translations: Record<string, { contentMd: string }> = {};
     for (const draft of drafts.value) {
       const trimmed = draft.contentMd.trim();
       if (!trimmed) continue;
-      const compiledHtml =
-        trimmed === primaryMd
-          ? primaryCompiled.renderedHtml
-          : (await compileMarkdownInBrowser(trimmed)).renderedHtml;
-      translations[draft.locale] = {
-        contentMd: trimmed,
-        renderedHtml: compiledHtml,
-      };
+      translations[draft.locale] = { contentMd: trimmed };
     }
 
     const media = mediaUrlsText.value
@@ -205,7 +195,6 @@ async function submit() {
       .filter(Boolean);
     const payload = {
       contentMd: primaryMd,
-      renderedHtml: primaryCompiled.renderedHtml,
       media,
       translations,
     };

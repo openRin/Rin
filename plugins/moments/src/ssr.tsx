@@ -50,16 +50,31 @@ export const momentsSsrPlugin = defineSsrPlugin({
           const batch = data as Awaited<ReturnType<typeof fetchMomentsPageFast>>;
           const s = site as unknown as ThemeSiteViewModel;
           const { items } = batch.localizeMoments(s.locale);
-          return items.some((m) => m.media.length > 0 || m.renderedHtml.includes("<img"));
+          return items.some(
+            (m) =>
+              m.media.length > 0 ||
+              m.renderedHtml.includes("<img") ||
+              m.renderedHtml.includes("<pre") ||
+              m.renderedHtml.includes("data-rin-math=") ||
+              m.renderedHtml.includes('class="katex') ||
+              m.renderedHtml.includes('data-language="mermaid"'),
+          );
         },
         render({ data, theme, site, render, slots }) {
           const t = theme as unknown as RinTheme;
           const s = site as unknown as ThemeSiteViewModel;
           const batch = data as Awaited<ReturnType<typeof fetchMomentsPageFast>>;
           const { items, total } = batch.localizeMoments(s.locale);
+          const hasCode = items.some((m) => m.renderedHtml.includes("<pre"));
+          const hasMath = items.some(
+            (m) =>
+              m.renderedHtml.includes("data-rin-math=") || m.renderedHtml.includes('class="katex'),
+          );
+          const hasMermaid = items.some((m) => m.renderedHtml.includes('data-language="mermaid"'));
           const hasImages = items.some(
             (m) => m.media.length > 0 || m.renderedHtml.includes("<img"),
           );
+          const needsProseEnhance = hasCode || hasMath || hasMermaid || hasImages;
           const pageNode = t.pages.Moments
             ? t.pages.Moments({
                 model: { site: s, moments: items, total },
@@ -83,8 +98,17 @@ export const momentsSsrPlugin = defineSsrPlugin({
                         {items.map((m) => (
                           <div key={m.id}>{raw(m.renderedHtml)}</div>
                         ))}
-                        {hasImages ? (
-                          <div hidden data-rin-prose-enhance="" data-has-images="" />
+                        {needsProseEnhance ? (
+                          <div
+                            hidden
+                            data-rin-prose-enhance=""
+                            data-copy-label={s.t("entry.copyCode")}
+                            data-copied-label={s.t("entry.copiedCode")}
+                            data-has-code={hasCode}
+                            data-has-math={hasMath}
+                            data-has-mermaid={hasMermaid}
+                            data-has-images={hasImages}
+                          />
                         ) : null}
                       </Column>
                     </Container>

@@ -260,6 +260,27 @@
     margin: 1.25rem 0;
   }
 
+  .rin-math-block:not([data-rin-math-rendered="1"]) {
+    margin: 1.25rem 0;
+    padding: 0.75rem 1rem;
+    border-radius: var(--rin-radius-md);
+    background: var(--rin-surface-muted);
+    border: 1px solid var(--rin-border);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.875rem;
+    text-align: center;
+    overflow-x: auto;
+    white-space: pre-wrap;
+  }
+
+  .rin-math-inline:not([data-rin-math-rendered="1"]) {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.875em;
+    background: var(--rin-surface-muted);
+    border-radius: 0.25rem;
+    padding: 0.0625rem 0.25rem;
+  }
+
   .katex-display {
     overflow-x: auto;
     overflow-y: hidden;

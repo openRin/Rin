@@ -21,7 +21,6 @@ import type {
   BatchTranslateStepResponse,
   EntryType,
   MediaAssetDTO,
-  PatchTranslationRenderInput,
   UpsertEntryInput,
 } from "@openrin/contracts";
 
@@ -109,19 +108,6 @@ export const entriesApi = {
       };
     });
     return res;
-  },
-
-  patchTranslationRender(
-    entryId: number,
-    locale: string,
-    input: PatchTranslationRenderInput,
-  ): Promise<{ ok: boolean }> {
-    return mutateJson(
-      "PATCH",
-      `/api/v1/admin/entries/${entryId}/translations/${encodeURIComponent(locale)}/render`,
-      input,
-      ["/api/v1/admin/entries"],
-    );
   },
 
   startBatchTranslateEntries(

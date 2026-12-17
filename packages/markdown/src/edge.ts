@@ -2,6 +2,7 @@ import type { EntryFeatures, TocItem } from "@openrin/contracts";
 import { Marked } from "marked";
 import { transformCallouts } from "./callouts.ts";
 import { highlightCodeEdge } from "./highlight.ts";
+import { preprocessMathPlaceholders, restoreMathPlaceholdersAsRaw } from "./math.ts";
 import { sanitizeRenderedHtmlRewriter } from "./sanitize-rewriter.ts";
 import { type CompiledMarkdownResult, RENDER_VERSION } from "./types.ts";
 
@@ -138,6 +139,7 @@ export function detectFeatures(markdown: string, html: string): EntryFeatures {
   return {
     hasCode: /<pre[\s>]/i.test(html) || /```/.test(markdown),
     hasMath:
+      /data-rin-math=/i.test(html) ||
       /class="[^"]*katex/i.test(html) ||
       /<math[\s>]/i.test(html) ||
       /\$\$[\s\S]+?\$\$/.test(markdown),
@@ -161,7 +163,12 @@ export async function renderMarkdownEdgeFallback(
       source = fn(source);
     }
   }
-  let htmlCandidate = transformCallouts(getEdgeMarked().parse(source, { async: false }) as string);
+  const { source: preparedSource, mathSlots } = preprocessMathPlaceholders(source);
+  const parsedHtml = restoreMathPlaceholdersAsRaw(
+    getEdgeMarked().parse(preparedSource, { async: false }) as string,
+    mathSlots,
+  );
+  let htmlCandidate = transformCallouts(parsedHtml);
   if (hooks?.afterRender && hooks.afterRender.length > 0) {
     for (const fn of hooks.afterRender) {
       htmlCandidate = fn(htmlCandidate, source);

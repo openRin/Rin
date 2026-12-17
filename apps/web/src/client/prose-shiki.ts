@@ -1,8 +1,10 @@
 /// <reference types="vite/client" />
-import { type CompiledMarkdownResult, renderMarkdownBrowser } from "@openrin/markdown/browser";
 import type { HighlighterCore, LanguageRegistration } from "shiki/core";
 
-const COMMON_LANG_LOADERS: Record<string, () => Promise<{ default: LanguageRegistration[] }>> = {
+export const COMMON_LANG_LOADERS: Record<
+  string,
+  () => Promise<{ default: LanguageRegistration[] }>
+> = {
   javascript: () => import("@shikijs/langs/javascript"),
   js: () => import("@shikijs/langs/javascript"),
   typescript: () => import("@shikijs/langs/typescript"),
@@ -74,12 +76,8 @@ const COMMON_LANG_LOADERS: Record<string, () => Promise<{ default: LanguageRegis
 
 let shikiPromise: Promise<HighlighterCore> | null = null;
 const loadedLangs = new Set<string>();
-let katexPromise: Promise<typeof import("katex")> | null = null;
-let mermaidPromise: Promise<typeof import("mermaid")> | null = null;
-let mermaidInitialized = false;
-let mermaidCounter = 0;
 
-async function loadShiki(): Promise<HighlighterCore> {
+function loadShiki(): Promise<HighlighterCore> {
   if (!shikiPromise) {
     shikiPromise = (async () => {
       const [{ createHighlighterCore }, { createJavaScriptRegexEngine }, lightTheme, darkTheme] =
@@ -102,99 +100,43 @@ async function loadShiki(): Promise<HighlighterCore> {
   return shikiPromise;
 }
 
-async function highlightWithShiki(code: string, rawLang: string): Promise<string> {
+export async function enhanceCodeBlocks(pres: readonly HTMLElement[]): Promise<void> {
+  const targets: Array<{ pre: HTMLElement; lang: string }> = [];
+  for (const pre of pres) {
+    if (pre.classList.contains("shiki")) continue;
+    const lang = (pre.dataset.language || "").trim().toLowerCase();
+    if (!lang || lang === "mermaid" || !COMMON_LANG_LOADERS[lang]) continue;
+    targets.push({ pre, lang });
+  }
+  if (targets.length === 0) return;
+
   const highlighter = await loadShiki();
-  const normalized = rawLang.trim().toLowerCase();
-  const loader = COMMON_LANG_LOADERS[normalized];
-  let effectiveLang = "text";
+  const distinctLangs = [...new Set(targets.map((t) => t.lang))];
+  await Promise.allSettled(
+    distinctLangs.map(async (lang) => {
+      if (loadedLangs.has(lang)) return;
+      const loader = COMMON_LANG_LOADERS[lang];
+      if (!loader) return;
+      const mod = await loader();
+      await highlighter.loadLanguage(mod.default);
+      loadedLangs.add(lang);
+    }),
+  );
 
-  if (loader) {
-    if (!loadedLangs.has(normalized)) {
-      try {
-        const mod = await loader();
-        await highlighter.loadLanguage(mod.default);
-        loadedLangs.add(normalized);
-        effectiveLang = normalized;
-      } catch {
-        effectiveLang = "text";
-      }
-    } else {
-      effectiveLang = normalized;
-    }
-  }
-
-  try {
-    return highlighter.codeToHtml(code, {
-      lang: effectiveLang,
+  for (const { pre, lang } of targets) {
+    if (!loadedLangs.has(lang)) continue;
+    const code = pre.querySelector("code")?.textContent ?? pre.textContent ?? "";
+    const html = highlighter.codeToHtml(code, {
+      lang,
       themes: { light: "github-light", dark: "github-dark" },
       defaultColor: false,
     });
-  } catch {
-    return highlighter.codeToHtml(code, {
-      lang: "text",
-      themes: { light: "github-light", dark: "github-dark" },
-      defaultColor: false,
-    });
+    const tpl = document.createElement("template");
+    tpl.innerHTML = html.trim();
+    const nextPre = tpl.content.firstElementChild;
+    if (!(nextPre instanceof HTMLElement)) continue;
+    nextPre.dataset.language = lang;
+    nextPre.dataset.rinEnhanced = "1";
+    pre.replaceWith(nextPre);
   }
-}
-
-function loadKatex() {
-  if (!katexPromise) {
-    katexPromise = Promise.all([import("katex"), import("katex/dist/katex.min.css")])
-      .then(([mod]) => mod)
-      .catch((err) => {
-        katexPromise = null;
-        throw err;
-      });
-  }
-  return katexPromise;
-}
-
-async function loadMermaid() {
-  if (!mermaidPromise) {
-    mermaidPromise = import("mermaid").catch((err) => {
-      mermaidPromise = null;
-      throw err;
-    });
-  }
-  const mod = await mermaidPromise;
-  const mermaid = mod.default;
-  if (!mermaidInitialized) {
-    mermaid.initialize({
-      startOnLoad: false,
-      theme: "neutral",
-      securityLevel: "strict",
-    });
-    mermaidInitialized = true;
-  }
-  return mermaid;
-}
-
-export async function compileMarkdownInBrowser(markdown: string): Promise<CompiledMarkdownResult> {
-  const hasCode = /```/.test(markdown);
-  const hasMath = /\$[^$\n]+\$|\$\$[\s\S]+?\$\$/.test(markdown);
-  const hasMermaid = /```mermaid\b/i.test(markdown);
-
-  return renderMarkdownBrowser(markdown, {
-    highlightCode: hasCode ? highlightWithShiki : undefined,
-    renderMath: hasMath
-      ? async (expr, displayMode) => {
-          const katex = (await loadKatex()).default;
-          return katex.renderToString(expr, {
-            displayMode,
-            throwOnError: false,
-            output: "htmlAndMathml",
-          });
-        }
-      : undefined,
-    renderMermaid: hasMermaid
-      ? async (diagram) => {
-          const mermaid = await loadMermaid();
-          mermaidCounter += 1;
-          const id = `rin-mmd-${Date.now()}-${mermaidCounter}`;
-          const { svg } = await mermaid.render(id, diagram);
-          return svg;
-        }
-      : undefined,
-  });
 }

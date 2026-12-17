@@ -355,7 +355,7 @@ export const ja: TranslationDictionary = {
     listed: "一覧に表示",
     titleLabel: "タイトル ({{locale}})",
     summaryLabel: "概要 ({{locale}})",
-    savedRendered: "保存とプレレンダリングが完了しました",
+    savedRendered: "保存しました",
     createdNotice: "作成しました",
     saveFailed: "保存に失敗しました",
     loadFailed: "読み込みに失敗しました",

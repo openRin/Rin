@@ -1,5 +1,4 @@
 import {
-  compileMarkdownInBrowser,
   coreApi,
   type TranslateApplyPayload,
   toastApiError,
@@ -13,7 +12,6 @@ import {
   type SupportedLocale,
   type UpsertTranslationInput,
 } from "@openrin/contracts";
-import type { CompiledMarkdownResult } from "@openrin/markdown/browser";
 import { confirmDialog, type RinDropdownMenuItem, type RinSelectOption, toast } from "@openrin/ui";
 import { Trash2 } from "lucide-vue-next";
 import { computed, onMounted, reactive, ref, watch } from "vue";
@@ -29,7 +27,6 @@ import {
   getVisibilityBadgeTone,
   getVisibilityLabelKey,
 } from "./entry-meta.ts";
-import { checkStaleRenders, RENDER_VERSION } from "./render-version.ts";
 
 export function useEntryEditor() {
   const route = useRoute();
@@ -125,10 +122,6 @@ export function useEntryEditor() {
             summary: tr.summary,
             aiSummary: tr.aiSummary ?? "",
             contentMd: tr.contentMd,
-            initialContentMd: tr.contentMd,
-            cachedRenderVersion: tr.renderVersion,
-            cachedRenderMode: tr.renderMode,
-            compiled: null,
           });
         }
         if (translations[0]) activeLocale.value = translations[0].locale;
@@ -148,10 +141,6 @@ export function useEntryEditor() {
           summary: "",
           aiSummary: "",
           contentMd: "",
-          initialContentMd: "",
-          cachedRenderVersion: RENDER_VERSION,
-          cachedRenderMode: "browser-full",
-          compiled: null,
         });
       }
     } catch (err) {
@@ -177,10 +166,6 @@ export function useEntryEditor() {
         summary: "",
         aiSummary: "",
         contentMd: "",
-        initialContentMd: "",
-        cachedRenderVersion: RENDER_VERSION,
-        cachedRenderMode: "browser-full",
-        compiled: null,
       });
     }
     if (activate) activeLocale.value = loc;
@@ -194,49 +179,18 @@ export function useEntryEditor() {
     if (moved) translations.splice(toIdx, 0, moved);
   }
 
-  function handleCompiled(result: CompiledMarkdownResult) {
-    if (currentTranslation.value) currentTranslation.value.compiled = result;
-  }
-
   async function handleSave(targetStatus?: EntryStatus) {
     if (saving.value) return;
     if (targetStatus) status.value = targetStatus;
     saving.value = true;
     try {
-      const compiledTranslations: UpsertTranslationInput[] = [];
-      for (const tr of translations) {
-        const canReuseStoredRender = Boolean(
-          entryId.value &&
-            tr.compiled === null &&
-            tr.initialContentMd !== undefined &&
-            tr.contentMd === tr.initialContentMd &&
-            tr.cachedRenderVersion >= RENDER_VERSION &&
-            tr.cachedRenderMode === "browser-full",
-        );
-        if (canReuseStoredRender) {
-          compiledTranslations.push({
-            locale: tr.locale,
-            title: tr.title || slug.value,
-            summary: tr.summary,
-            aiSummary: tr.aiSummary.trim() || null,
-            contentMd: tr.contentMd,
-          });
-          continue;
-        }
-        const compiled = tr.compiled ?? (await compileMarkdownInBrowser(tr.contentMd));
-        compiledTranslations.push({
-          locale: tr.locale,
-          title: tr.title || slug.value,
-          summary: tr.summary,
-          aiSummary: tr.aiSummary.trim() || null,
-          contentMd: tr.contentMd,
-          renderedHtml: compiled.renderedHtml,
-          toc: compiled.toc,
-          features: compiled.features,
-          renderVersion: compiled.renderVersion,
-          renderMode: compiled.renderMode,
-        });
-      }
+      const compiledTranslations: UpsertTranslationInput[] = translations.map((tr) => ({
+        locale: tr.locale,
+        title: tr.title || slug.value,
+        summary: tr.summary,
+        aiSummary: tr.aiSummary.trim() || null,
+        contentMd: tr.contentMd,
+      }));
 
       const payload = {
         slug: slug.value.trim(),
@@ -255,22 +209,10 @@ export function useEntryEditor() {
       if (entryId.value) {
         const updated = await entriesApi.updateEntry(entryId.value, payload);
         slug.value = updated.slug;
-        for (const tr of translations) {
-          tr.initialContentMd = tr.contentMd;
-          tr.cachedRenderVersion = RENDER_VERSION;
-          tr.cachedRenderMode = "browser-full";
-        }
-        void checkStaleRenders({ force: true });
         toast.success(t("adminEditor.savedRendered"));
       } else {
         const created = await entriesApi.createEntry(payload);
         slug.value = created.slug;
-        for (const tr of translations) {
-          tr.initialContentMd = tr.contentMd;
-          tr.cachedRenderVersion = RENDER_VERSION;
-          tr.cachedRenderMode = "browser-full";
-        }
-        void checkStaleRenders({ force: true });
         await router.replace(`/entries/${created.id}`);
         toast.success(t("adminEditor.createdNotice"));
       }
@@ -320,7 +262,6 @@ export function useEntryEditor() {
     if (payload.summary !== undefined) dest.summary = payload.summary;
     if (payload.aiSummary !== undefined) dest.aiSummary = payload.aiSummary;
     dest.contentMd = payload.contentMd;
-    dest.compiled = null;
   }
 
   function openArticleImagePicker(openUrlFn: (url?: string) => Promise<void>) {
@@ -434,7 +375,6 @@ export function useEntryEditor() {
     editorMoreMenuItems,
     addTranslation,
     reorderTranslations,
-    handleCompiled,
     handleSave,
     generateAiSummary,
     openTranslateDialog,

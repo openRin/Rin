@@ -1,7 +1,6 @@
 import type { ExistingTargetContent } from "@openrin/admin-sdk";
 import type { EntryType, SupportedLocale } from "@openrin/contracts";
 import { buildLocalizedPath } from "@openrin/i18n";
-import type { CompiledMarkdownResult } from "@openrin/markdown/browser";
 import { extractImagesFromMarkdown } from "@openrin/markdown/edge";
 
 export interface EditableTranslation {
@@ -10,10 +9,6 @@ export interface EditableTranslation {
   summary: string;
   aiSummary: string;
   contentMd: string;
-  initialContentMd?: string;
-  cachedRenderVersion: number;
-  cachedRenderMode?: "browser-full" | "edge-fallback";
-  compiled: CompiledMarkdownResult | null;
 }
 
 export function getStatusBadgeTone(status: string): "success" | "warning" | "muted" {

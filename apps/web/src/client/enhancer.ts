@@ -49,6 +49,7 @@ function addCopyButtons(marker: HTMLElement) {
 
   for (const pre of document.querySelectorAll<HTMLElement>(".rin-prose pre")) {
     if (pre.dataset.rinEnhanced === "1") continue;
+    if (pre.dataset.language?.trim().toLowerCase() === "mermaid") continue;
     pre.dataset.rinEnhanced = "1";
     const text = pre.querySelector("code")?.textContent ?? pre.textContent ?? "";
     const button = document.createElement("button");
@@ -153,8 +154,45 @@ function enhance() {
     }
   });
   const marker = document.querySelector<HTMLElement>("[data-rin-prose-enhance]");
-  if (marker && "hasCode" in marker.dataset) addCopyButtons(marker);
-  if (marker && "hasImages" in marker.dataset) {
+  if (!marker) return;
+
+  if ("hasCode" in marker.dataset) {
+    addCopyButtons(marker);
+    const codePres = Array.from(
+      document.querySelectorAll<HTMLElement>(".rin-prose pre[data-language]"),
+    ).filter((pre) => {
+      if (pre.classList.contains("shiki")) return false;
+      const lang = (pre.dataset.language || "").trim().toLowerCase();
+      return Boolean(
+        lang && lang !== "mermaid" && lang !== "text" && lang !== "plaintext" && lang !== "txt",
+      );
+    });
+    if (codePres.length > 0) {
+      void import("./prose-shiki.ts").then((m) => m.enhanceCodeBlocks(codePres));
+    }
+  }
+
+  if ("hasMath" in marker.dataset) {
+    const mathEls = Array.from(
+      document.querySelectorAll<HTMLElement>(".rin-prose [data-rin-math]"),
+    );
+    if (mathEls.length > 0) {
+      void import("./prose-katex.ts").then((m) => m.enhanceMathElements(mathEls));
+    } else if (document.querySelector(".rin-prose .katex")) {
+      void import("./prose-katex-css.ts");
+    }
+  }
+
+  if ("hasMermaid" in marker.dataset) {
+    const mermaidPres = Array.from(
+      document.querySelectorAll<HTMLElement>('.rin-prose pre[data-language="mermaid"]'),
+    );
+    if (mermaidPres.length > 0) {
+      void import("./prose-mermaid.ts").then((m) => m.enhanceMermaidBlocks(mermaidPres));
+    }
+  }
+
+  if ("hasImages" in marker.dataset) {
     addLightbox();
   }
 }

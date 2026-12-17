@@ -5,7 +5,6 @@ import { ExternalLink, Languages, Pencil, Trash2 } from "lucide-vue-next";
 import { computed, type Ref, ref } from "vue";
 import { useRouter } from "vue-router";
 import { entriesApi } from "./api.ts";
-import { isTranslationStale, renderVersionState, runBatchRerender } from "./render-version.ts";
 import { useBatchTranslate } from "./use-batch-translate.ts";
 
 export function useEntriesBatchActions(params: {
@@ -39,7 +38,7 @@ export function useEntriesBatchActions(params: {
   } = useBatchTranslate({ onComplete: loadEntries });
 
   const batch = useBatchSelection(items, {
-    isBusy: () => renderVersionState.rerendering || isTranslating.value,
+    isBusy: () => isTranslating.value,
   });
 
   const canBatchPublish = computed(() =>
@@ -47,12 +46,6 @@ export function useEntriesBatchActions(params: {
   );
   const canBatchUnpublish = computed(() =>
     batch.selectedItems.value.some((item) => item.status !== "draft"),
-  );
-  const selectedStaleCount = computed(
-    () =>
-      batch.selectedItems.value.filter((item) =>
-        item.translations.some((tr) => isTranslationStale(tr)),
-      ).length,
   );
 
   async function handleDelete(id: number) {
@@ -182,11 +175,6 @@ export function useEntriesBatchActions(params: {
     translateDialogOpen.value = true;
   }
 
-  async function handleBatchRerender(entryIds?: number[]) {
-    await runBatchRerender(t, { entryIds, onComplete: loadEntries });
-    if (entryIds?.length) batch.clearSelection();
-  }
-
   return {
     t,
     batch,
@@ -202,7 +190,6 @@ export function useEntriesBatchActions(params: {
     translatePercent,
     canBatchPublish,
     canBatchUnpublish,
-    selectedStaleCount,
     handleBatchTranslateStarted,
     cancelTranslation,
     runBatchEntries,
@@ -210,6 +197,5 @@ export function useEntriesBatchActions(params: {
     getEntryMenuItems,
     loadTranslateMeta,
     openTranslateDialog,
-    handleBatchRerender,
   };
 }

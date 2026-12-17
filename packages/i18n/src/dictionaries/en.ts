@@ -355,7 +355,7 @@ export const en: TranslationDictionary = {
     listed: "Listed publicly",
     titleLabel: "Title ({{locale}})",
     summaryLabel: "Summary ({{locale}})",
-    savedRendered: "Saved & pre-rendered",
+    savedRendered: "Saved",
     createdNotice: "Entry created",
     saveFailed: "Failed to save entry",
     loadFailed: "Failed to load entry",

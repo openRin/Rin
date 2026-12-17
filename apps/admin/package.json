@@ -16,15 +16,11 @@
     "@openrin/markdown": "workspace:*",
     "@openrin/plugin-kernel": "workspace:*",
     "@openrin/ui": "workspace:*",
-    "katex": "^0.19.1",
     "lucide-vue-next": "^1.0.0",
-    "mermaid": "^12.4.1",
-    "shiki": "^4.6.1",
     "vue": "^3.5.47",
     "vue-router": "^5.7.1"
   },
   "devDependencies": {
-    "@types/katex": "^0.16.8",
     "@vitejs/plugin-vue": "^6.1.1",
     "less": "^4.2.2",
     "typescript": "7.1.1-rc",

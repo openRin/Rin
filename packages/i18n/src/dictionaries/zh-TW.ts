@@ -352,7 +352,7 @@ export const zhTW: TranslationDictionary = {
     listed: "公開顯示",
     titleLabel: "標題（{{locale}}）",
     summaryLabel: "摘要（{{locale}}）",
-    savedRendered: "已儲存並完成預渲染",
+    savedRendered: "已儲存",
     createdNotice: "內容已建立",
     saveFailed: "儲存失敗",
     loadFailed: "載入內容失敗",

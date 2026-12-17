@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 export { RENDER_VERSION } from "@openrin/markdown/types";
 export { default as AdminBatchBar } from "./components/AdminBatchBar.vue";
 export { default as AdminBatchControls } from "./components/AdminBatchControls.vue";
@@ -71,7 +72,6 @@ export {
   compressBlobToVariants,
   compressUrlToVariants,
 } from "./lib/image-compressor.ts";
-export { compileMarkdownInBrowser } from "./lib/markdown-renderer.ts";
 export {
   hasLoadedModuleStates,
   isModuleEnabled,

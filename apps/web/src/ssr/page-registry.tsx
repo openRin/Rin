@@ -28,10 +28,16 @@ const PAGE_RENDERERS: { [M in RouteMode]: PageRenderer<M> } = {
       const { siteViewModel: site, model } = route;
       const { entry } = model;
       const { t } = site;
-      const { hasCode } = entry.features;
+      const hasCode = entry.features.hasCode || entry.renderedHtml.includes("<pre");
+      const hasMath =
+        entry.features.hasMath ||
+        entry.renderedHtml.includes("data-rin-math=") ||
+        entry.renderedHtml.includes('class="katex');
+      const hasMermaid =
+        entry.features.hasMermaid || entry.renderedHtml.includes('data-language="mermaid"');
       const hasImages = entry.features.hasImages || entry.renderedHtml.includes("<img");
 
-      if (hasCode || hasImages) {
+      if (hasCode || hasMath || hasMermaid || hasImages) {
         bodyEndNodes.push(
           <div
             hidden
@@ -39,12 +45,14 @@ const PAGE_RENDERERS: { [M in RouteMode]: PageRenderer<M> } = {
             data-copy-label={t("entry.copyCode")}
             data-copied-label={t("entry.copiedCode")}
             data-has-code={hasCode}
+            data-has-math={hasMath}
+            data-has-mermaid={hasMermaid}
             data-has-images={hasImages}
           />,
         );
       }
 
-      return hasCode || hasImages;
+      return hasCode || hasMath || hasMermaid || hasImages;
     },
     render: (route, slots, render) =>
       route.theme.pages.Entry({ model: route.model, slots, render }),

@@ -18,11 +18,6 @@ import {
   getVisibilityBadgeTone,
   getVisibilityLabelKey,
 } from "./entry-meta.ts";
-import {
-  isTranslationStale,
-  isTranslationVersionOutdated,
-  RENDER_VERSION,
-} from "./render-version.ts";
 
 defineProps<{
   item: AdminEntryListItemDTO;
@@ -78,16 +73,9 @@ const { t } = useAdminI18n();
           <RinBadge
             v-for="tr in item.translations"
             :key="tr.locale"
-            :tone="isTranslationStale(tr) ? 'warning' : 'default'"
-            :title="isTranslationVersionOutdated(tr.renderVersion) ? t('adminEntries.renderVersionHint', { current: tr.renderVersion, latest: RENDER_VERSION }) : undefined"
+            tone="default"
           >
-            {{
-              !isTranslationStale(tr)
-                ? LOCALE_LABELS[tr.locale]
-                : isTranslationVersionOutdated(tr.renderVersion)
-                  ? `${LOCALE_LABELS[tr.locale]} · v${tr.renderVersion}`
-                  : `${LOCALE_LABELS[tr.locale]} · ${t("adminEntries.renderFallback")}`
-            }}
+            {{ LOCALE_LABELS[tr.locale] }}
           </RinBadge>
         </RinRow>
       </RinColumn>

@@ -568,3 +568,118 @@ test("plugin pages using renderIsland emit islands-boot script in rendered HTML"
   expect(friendsHtml).toContain('data-rin-island="FriendApply"');
   expect(friendsHtml).toContain("islands-boot.ts");
 });
+
+test("entry page emits lazy enhancer markers for math and mermaid without external CDN links, and skips enhancer for plain text", async () => {
+  const t = await loadTranslator("en");
+  const modules = {
+    tags: false,
+    comments: false,
+    search: false,
+    moments: false,
+    friends: false,
+    analytics: false,
+    "analytics-insights": false,
+    "ai-summary": false,
+    importer: false,
+    mcp: false,
+  };
+  const ssrHost = createTestSsrHost();
+  await ssrHost.reconcile(modules);
+  const siteViewModel = {
+    initialized: true,
+    embeddedAdminEnabled: true,
+    siteName: "Rin",
+    siteDescription: "",
+    siteAvatar: "",
+    locale: "en" as const,
+    defaultLocale: "en" as const,
+    enabledLocales: ["en" as const],
+    localeLinks: [],
+    modules,
+    themeSettings: {},
+    navItems: [],
+    t,
+  };
+  const makeEntryRoute = (overrides: Record<string, unknown>) => ({
+    mode: "entry" as const,
+    site: {
+      initialized: true,
+      siteName: "Rin",
+      siteDescription: "",
+      siteAvatar: "",
+      activeThemeId: "classic",
+      themeSettings: {},
+      i18n: {
+        defaultLocale: "en" as const,
+        enabledLocales: ["en" as const],
+        showUntranslatedInList: true,
+      },
+      modules,
+      cacheEpoch: 1,
+      pageSize: 10,
+    },
+    siteViewModel,
+    resolvedLocale: {
+      locale: "en" as const,
+      strippedPath: "/post/test",
+      hasPrefix: false,
+      isDefault: true,
+    },
+    theme: themeClassic,
+    ssrHost,
+    model: {
+      site: siteViewModel,
+      entry: {
+        id: 1,
+        slug: "test",
+        type: "post" as const,
+        status: "published" as const,
+        pinned: false,
+        listed: true,
+        coverImage: null,
+        publishedAt: "2026-12-15T00:00:00Z",
+        updatedAt: "2026-12-15T00:00:00Z",
+        author: { id: 1, username: "admin", displayName: "Admin", avatarUrl: null },
+        tags: [],
+        locale: "en" as const,
+        requestedLocale: "en" as const,
+        isFallbackLocale: false,
+        availableLocales: ["en" as const],
+        title: "Test",
+        summary: "",
+        aiSummary: null,
+        readingTimeMinutes: 1,
+        contentMd: "Hello",
+        renderedHtml: "<p>Hello</p>",
+        toc: [],
+        features: { hasCode: false, hasImages: false, hasMath: false, hasMermaid: false },
+        renderVersion: 3,
+        renderMode: "edge-fallback" as const,
+        ...overrides,
+      },
+      comments: [],
+      stats: { entryId: 1, pv: 0, uv: 0 },
+    },
+  });
+
+  const mathMermaidHtml = await renderHtmlDocument(
+    renderThemeRoute(
+      new URL("https://rin.example/post/test"),
+      makeEntryRoute({
+        renderedHtml:
+          '<p><span class="rin-math-inline" data-rin-math="inline">x^2</span></p><pre data-language="mermaid"><code>graph TD; A--&gt;B;</code></pre>',
+        features: { hasCode: true, hasImages: false, hasMath: true, hasMermaid: true },
+      }),
+    ),
+  );
+  expect(mathMermaidHtml).toContain("data-has-math");
+  expect(mathMermaidHtml).toContain("data-has-mermaid");
+  expect(mathMermaidHtml).toContain("enhancer.ts");
+  expect(mathMermaidHtml).not.toContain("cdn.jsdelivr.net");
+
+  const plainHtml = await renderHtmlDocument(
+    renderThemeRoute(new URL("https://rin.example/post/test"), makeEntryRoute({})),
+  );
+  expect(plainHtml).not.toContain("data-rin-prose-enhance");
+  expect(plainHtml).not.toContain("enhancer.ts");
+});

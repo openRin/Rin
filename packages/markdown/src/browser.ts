@@ -6,6 +6,11 @@ import {
   highlightCodeEdge,
   injectHeadingIdsAndExtractToc,
 } from "./edge.ts";
+import {
+  escapeMathHtml,
+  preprocessMathPlaceholders,
+  restoreMathPlaceholdersAsRaw,
+} from "./math.ts";
 import { sanitizeRenderedHtml } from "./sanitize.ts";
 import {
   type BrowserMarkdownOptions,
@@ -19,62 +24,13 @@ interface CodeBlockSlot {
   code: string;
 }
 
-interface MathSlot {
-  id: string;
-  expr: string;
-  displayMode: boolean;
-}
-
-function escapeHtml(text: string): string {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
-function preprocessMath(
-  markdown: string,
-  hasMathHook: boolean,
-): { source: string; mathSlots: MathSlot[] } {
-  if (!hasMathHook) {
-    return { source: markdown, mathSlots: [] };
-  }
-
-  // Temporarily mask fenced and inline code so $ inside code is never parsed as math
-  const protectedCode: string[] = [];
-  let working = markdown.replace(/```[\s\S]*?```|`[^`\n]+`/g, (match) => {
-    const idx = protectedCode.length;
-    protectedCode.push(match);
-    return `@@RIN_PROTECTED_CODE_${idx}@@`;
-  });
-
-  const mathSlots: MathSlot[] = [];
-
-  working = working.replace(/\$\$([\s\S]+?)\$\$/g, (_, expr: string) => {
-    const id = `RIN_MATH_SLOT_${mathSlots.length}`;
-    mathSlots.push({ id, expr: expr.trim(), displayMode: true });
-    return `\n<div data-rin-math="${id}"></div>\n`;
-  });
-
-  working = working.replace(
-    /(^|[^\\$])\$([^\s$](?:[^$\n]*?[^\s$])?)\$/g,
-    (_, prefix: string, expr: string) => {
-      const id = `RIN_MATH_SLOT_${mathSlots.length}`;
-      mathSlots.push({ id, expr: expr.trim(), displayMode: false });
-      return `${prefix}<span data-rin-math="${id}"></span>`;
-    },
-  );
-
-  working = working.replace(/@@RIN_PROTECTED_CODE_(\d+)@@/g, (_, idxStr: string) => {
-    const idx = Number.parseInt(idxStr, 10);
-    return protectedCode[idx] ?? "";
-  });
-
-  return { source: working, mathSlots };
-}
-
 export async function renderMarkdownBrowser(
   markdown: string,
   options: BrowserMarkdownOptions = {},
 ): Promise<CompiledMarkdownResult> {
-  const { source, mathSlots } = preprocessMath(markdown || "", Boolean(options.renderMath));
+  const { source, mathSlots } = options.renderMath
+    ? preprocessMathPlaceholders(markdown || "")
+    : { source: markdown || "", mathSlots: [] };
   const codeSlots: CodeBlockSlot[] = [];
 
   const marked = new Marked({
@@ -101,7 +57,7 @@ export async function renderMarkdownBrowser(
       try {
         rendered = await options.renderMath(slot.expr, slot.displayMode);
       } catch {
-        rendered = escapeHtml(slot.expr);
+        rendered = escapeMathHtml(slot.expr);
       }
       const marker = slot.displayMode
         ? `<div data-rin-math="${slot.id}"></div>`
@@ -117,7 +73,7 @@ export async function renderMarkdownBrowser(
         const svg = await options.renderMermaid(slot.code);
         replacement = `<div class="rin-mermaid" data-language="mermaid">${svg}</div>`;
       } catch {
-        replacement = `<pre data-language="mermaid"><code>${escapeHtml(slot.code)}</code></pre>`;
+        replacement = `<pre data-language="mermaid"><code>${escapeMathHtml(slot.code)}</code></pre>`;
       }
     } else if (options.highlightCode) {
       try {
@@ -146,28 +102,32 @@ export async function renderMarkdownBrowser(
 }
 
 export function renderMarkdownEdgeSync(markdown: string): CompiledMarkdownResult {
-  const source = markdown || "";
+  const raw = markdown || "";
+  const { source, mathSlots } = preprocessMathPlaceholders(raw);
   const marked = new Marked({ gfm: true, breaks: true });
   marked.use({
     renderer: {
       code({ text, lang }) {
         const language = (lang || "").trim().toLowerCase();
         if (language === "mermaid") {
-          const escaped = escapeHtml(text);
+          const escaped = escapeMathHtml(text);
           return `<pre data-language="mermaid"><code>${escaped}</code></pre>\n`;
         }
         return `${highlightCodeEdge(text, language)}\n`;
       },
     },
   });
-  const rawHtml = marked.parse(source, { async: false }) as string;
+  const rawHtml = restoreMathPlaceholdersAsRaw(
+    marked.parse(source, { async: false }) as string,
+    mathSlots,
+  );
   const sanitized = sanitizeRenderedHtml(transformCallouts(rawHtml));
   const { html, toc } = injectHeadingIdsAndExtractToc(sanitized);
   return {
     renderedHtml: html,
     plainText: extractPlainText(html),
     toc,
-    features: detectFeatures(source, html),
+    features: detectFeatures(raw, html),
     renderVersion: RENDER_VERSION,
     renderMode: "edge-fallback",
   };

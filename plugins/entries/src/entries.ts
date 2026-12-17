@@ -610,6 +610,7 @@ export function createEntryRoutes() {
       const isUnchanged = Boolean(
         prev &&
           tr.contentMd === prev.content_md &&
+          (prev.rendered_html.trim().length > 0 || tr.contentMd.trim().length === 0) &&
           (!incomingHtml || incomingHtml === prev.rendered_html),
       );
 

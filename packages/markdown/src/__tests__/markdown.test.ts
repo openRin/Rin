@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { renderMarkdownBrowser } from "../browser.ts";
+import { renderMarkdownBrowser, renderMarkdownEdgeSync } from "../browser.ts";
 import {
   extractImagesFromMarkdown,
   extractPlainText,
@@ -329,5 +329,42 @@ describe("@openrin/markdown", () => {
     const elapsedMs = performance.now() - t0;
     expect(out).toContain("--shiki-dark: #F97583");
     expect(elapsedMs).toBeLessThan(20);
+  });
+
+  test("edge fallback and sync preview preserve inline and display math while ignoring $ inside code", async () => {
+    const md = [
+      "Inline `$HOME` stays code, while $a_1 + b_2 < c$ is preserved.",
+      "",
+      "$$",
+      "\\int_0^1 x^2 dx",
+      "$$",
+      "",
+      "```ts",
+      "const cost = '$100 + $200';",
+      "```",
+    ].join("\n");
+
+    const edge = await renderMarkdownEdgeFallback(md);
+    expect(edge.features.hasMath).toBe(true);
+    expect(edge.renderedHtml).toContain("<code>$HOME</code>");
+    expect(edge.renderedHtml).toContain(
+      '<span class="rin-math-inline" data-rin-math="inline">a_1 + b_2 &lt; c</span>',
+    );
+    expect(edge.renderedHtml).toContain(
+      '<div class="rin-math-block" data-rin-math="block">\\int_0^1 x^2 dx</div>',
+    );
+    expect(edge.renderedHtml).not.toContain("<em>");
+
+    const sync = renderMarkdownEdgeSync(md);
+    expect(sync.features.hasMath).toBe(true);
+    expect(sync.renderedHtml).toContain(
+      '<span class="rin-math-inline" data-rin-math="inline">a_1 + b_2 &lt; c</span>',
+    );
+    expect(sync.renderedHtml).toContain(
+      '<div class="rin-math-block" data-rin-math="block">\\int_0^1 x^2 dx</div>',
+    );
+
+    const codeOnly = await renderMarkdownEdgeFallback("Price is `$50` and ```sh\necho $HOME\n```");
+    expect(codeOnly.features.hasMath).toBe(false);
   });
 });

@@ -200,7 +200,7 @@ export function BaseLayout({
   description,
   ogImage,
   ogType = "website",
-  hasMath = false,
+  hasMath: _hasMath = false,
   wideLayout = false,
   children,
 }: Props) {
@@ -261,13 +261,6 @@ export function BaseLayout({
         {site.localeLinks.map((link) => (
           <link rel="alternate" hreflang={link.locale} href={`${render.origin}${link.href}`} />
         ))}
-        {hasMath ? (
-          <link
-            rel="stylesheet"
-            href="https://cdn.jsdelivr.net/npm/katex@0.16.25/dist/katex.min.css"
-            crossorigin="anonymous"
-          />
-        ) : null}
         {render.headAssets}
         <InlineScript code={HEAD_THEME_SCRIPT} />
         {paletteCss ? <InlineStyle css={paletteCss} /> : null}
