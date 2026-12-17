@@ -1,4 +1,3 @@
-import { Buffer } from "node:buffer";
 import type { Disposer } from "@openrin/plugin-kernel";
 import { CF_LIVE_BOOT_SCRIPT } from "./live-boot.ts";
 
@@ -41,7 +40,15 @@ function defaultSanitizeHtml(html: string): string {
 }
 
 function decodeBase64UrlUtf8(encoded: string): string {
-  return Buffer.from(encoded, "base64url").toString("utf8");
+  const normalized = encoded.replace(/-/g, "+").replace(/_/g, "/");
+  const pad = normalized.length % 4;
+  const padded = pad === 0 ? normalized : normalized + "=".repeat(4 - pad);
+  const bin = atob(padded);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
 }
 
 export class LiveEngineService {
