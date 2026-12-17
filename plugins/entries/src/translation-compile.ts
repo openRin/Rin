@@ -1,0 +1,88 @@
+import type { EntryFeatures, SupportedLocale, TocItem } from "@openrin/contracts";
+import { prepareCacheEpochBumpStatement } from "@openrin/core";
+import type { RinDatabase } from "@openrin/db";
+import type { MarkdownPluginHooks } from "@openrin/markdown/edge";
+import { compileTranslation } from "@openrin/server/entry-writer";
+
+export const COMPILE_TRANSLATION_TASK = "entries:compile-translation";
+export const MAX_INLINE_QUEUE_HTML_BYTES = 96_000;
+
+export interface CompileTranslationTaskData {
+  entryId: number;
+  locale: string;
+  renderedHtml?: string;
+  toc?: TocItem[];
+  features?: EntryFeatures;
+  renderVersion?: number;
+  renderMode?: "browser-full" | "edge-fallback";
+}
+
+export async function compileEntryTranslationTask(
+  db: RinDatabase,
+  data: Record<string, unknown>,
+  markdownHooks?: MarkdownPluginHooks,
+): Promise<boolean> {
+  const entryId = Number(data.entryId);
+  const locale = typeof data.locale === "string" ? data.locale.trim() : "";
+  if (!Number.isInteger(entryId) || entryId < 1 || !locale) {
+    return false;
+  }
+
+  const row = (await db
+    .prepare(
+      "SELECT id, title, summary, content_md FROM entry_translations WHERE entry_id = ? AND locale = ? LIMIT 1",
+    )
+    .bind(entryId, locale)
+    .first()) as {
+    id: number;
+    title: string;
+    summary: string;
+    content_md: string;
+  } | null;
+
+  if (!row) {
+    return false;
+  }
+
+  const renderedHtml = typeof data.renderedHtml === "string" ? data.renderedHtml : undefined;
+  const compiled = compileTranslation(
+    {
+      locale: locale as SupportedLocale,
+      title: row.title,
+      summary: row.summary,
+      contentMd: row.content_md,
+      ...(renderedHtml ? { renderedHtml } : {}),
+      ...(Array.isArray(data.toc) ? { toc: data.toc as TocItem[] } : {}),
+      ...(data.features && typeof data.features === "object"
+        ? { features: data.features as EntryFeatures }
+        : {}),
+      ...(typeof data.renderVersion === "number" ? { renderVersion: data.renderVersion } : {}),
+      ...(data.renderMode === "browser-full" || data.renderMode === "edge-fallback"
+        ? { renderMode: data.renderMode }
+        : {}),
+    },
+    markdownHooks,
+  );
+
+  const nowIso = new Date().toISOString();
+  await db.batch([
+    db
+      .prepare(
+        "UPDATE entry_translations SET rendered_html = ?, toc_json = ?, features_json = ?, render_version = ?, render_mode = ?, plain_text = ?, updated_at = ? WHERE entry_id = ? AND locale = ?",
+      )
+      .bind(
+        compiled.renderedHtml,
+        JSON.stringify(compiled.toc),
+        JSON.stringify(compiled.features),
+        compiled.renderVersion,
+        compiled.renderMode,
+        compiled.plainText,
+        nowIso,
+        entryId,
+        locale,
+      ),
+    prepareCacheEpochBumpStatement(db, nowIso),
+  ]);
+
+  return true;
+}

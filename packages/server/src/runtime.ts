@@ -78,8 +78,9 @@ export async function handleQueue(
   staticLockedIds: readonly string[] = [],
   existingHost?: ServerPluginHost,
   aotDispatch?: AotPluginDispatch,
-): Promise<void> {
+): Promise<HandleScheduledResult> {
   const db = env.DB;
+  const prevEpoch = await readCacheEpoch(db);
   const host =
     existingHost ?? createBackgroundHost(db, communityPlugins, staticLockedIds, aotDispatch);
   await host.reconcileForQueue(env, db);
@@ -121,4 +122,11 @@ export async function handleQueue(
       message.retry();
     }
   }
+
+  const nextEpoch = await readCacheEpoch(db);
+  if (nextEpoch > prevEpoch) {
+    invalidateIsolateCache();
+    return { invalidated: true, cacheEpoch: nextEpoch };
+  }
+  return { invalidated: false };
 }

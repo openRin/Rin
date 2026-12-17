@@ -1,7 +1,9 @@
 import type { SupportedLocale } from "@openrin/contracts";
-import { defineServerPlugin } from "@openrin/plugin-kernel/server";
+import type { RinDatabase } from "@openrin/db";
+import { defineServerPlugin, type MarkdownService } from "@openrin/plugin-kernel/server";
 import type { RinEnv } from "@openrin/server";
 import { registerPluginMcpTools } from "@openrin/server/mcp-tools";
+import { COMPILE_TRANSLATION_TASK, compileEntryTranslationTask } from "./translation-compile.ts";
 
 export const entriesServerPlugin = defineServerPlugin({
   id: "entries",
@@ -9,7 +11,7 @@ export const entriesServerPlugin = defineServerPlugin({
   description: "Multilingual posts, pages, and AI entry translation",
   defaultEnabled: true,
   ownedTables: ["entries", "entry_translations"],
-  inject: { required: ["router"], optional: ["queue", "mcp"] },
+  inject: { required: ["router"], optional: ["queue", "mcp", "markdown"] },
   apply(ctx) {
     const router = ctx.require("router");
     ctx.onDispose(
@@ -21,8 +23,25 @@ export const entriesServerPlugin = defineServerPlugin({
       router.lazy("/v1/admin/ai", () => import("./ai.ts").then((m) => m.createAdminAiRoutes())),
     );
 
+    let markdownService: MarkdownService | null = null;
+    ctx.inject(["markdown"], (mdCtx) => {
+      markdownService = mdCtx.require("markdown");
+      mdCtx.onDispose(() => {
+        markdownService = null;
+      });
+    });
+
     ctx.inject(["queue"], (qPluginCtx) => {
       const queue = qPluginCtx.require("queue");
+      qPluginCtx.onDispose(
+        queue.register(COMPILE_TRANSLATION_TASK, async (data, qCtx) => {
+          await compileEntryTranslationTask(
+            qCtx.db as unknown as RinDatabase,
+            data,
+            markdownService?.getHooks(),
+          );
+        }),
+      );
       qPluginCtx.onDispose(
         queue.register("ai-translate-entry", async (data, qCtx) => {
           const entryId = Number(data.entryId);

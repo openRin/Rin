@@ -74,6 +74,19 @@ export const mediaServerPlugin = defineServerPlugin({
           }
         }),
       );
+      qPluginCtx.onDispose(
+        queue.register("media:backfill-refs", async (data, qCtx) => {
+          const offset = Number(data.offset);
+          const batchSize = Number(data.batchSize);
+          const { runMediaRefsBackfillChunk } = await import("@openrin/server/media-usage");
+          await runMediaRefsBackfillChunk(
+            qCtx.db as unknown as D1Database,
+            qCtx.env as unknown as RinEnv,
+            Number.isFinite(offset) ? offset : 0,
+            Number.isFinite(batchSize) && batchSize > 0 ? batchSize : 10,
+          );
+        }),
+      );
     });
 
     ctx.on("public:entries-contributors", async (list) => {

@@ -15,7 +15,7 @@ export async function handleQueue(
   env: RinEnv,
   ctx: ExecutionContext,
 ): Promise<void> {
-  return serverHandleQueue(
+  const result = await serverHandleQueue(
     batch,
     env,
     ctx,
@@ -24,6 +24,12 @@ export async function handleQueue(
     undefined,
     API_AOT_DISPATCH,
   );
+  if (result.invalidated) {
+    invalidateIsolateCaches();
+    if (env.SITE_ORIGIN) {
+      await invalidateEdgeEpoch(env.SITE_ORIGIN, result.cacheEpoch);
+    }
+  }
 }
 
 export async function handleScheduled(

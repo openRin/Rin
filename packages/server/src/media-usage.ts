@@ -6,8 +6,13 @@ import type {
   MediaVariantDTO,
   MediaVariantPreset,
 } from "@openrin/contracts";
+import { resolveTaskQueue } from "./cf-bindings.ts";
+import type { RinEnv } from "./env.ts";
 import type { StoredStorageConfig } from "./settings-store.ts";
 import { encodeStorageKey } from "./storage.ts";
+import { enqueueOrRunTask, type WaitUntilContext } from "./task-queue.ts";
+
+export { runMediaRefsBackfillChunk } from "./media-usage-backfill.ts";
 
 interface RawMediaRow {
   id: number;
@@ -163,7 +168,7 @@ function createAssetMatcher(mediaRows: readonly RawMediaRow[]) {
   };
 }
 
-function compactExcerpt(raw: string, maxLen = 28): string {
+export function compactExcerpt(raw: string, maxLen = 28): string {
   const clean = raw
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/[#>*`[\]()_~]/g, " ")
@@ -181,28 +186,68 @@ export async function listMediaWithReferenceCounts(
   return items;
 }
 
-const REF_EXTRACT_RE =
-  /(?:\/blob\/([^\s"'<>()[\]\\`?#]+)|([^\s"'<>()[\]\\`/]+\.[a-z0-9]{1,8}))(?![a-z0-9])/gi;
+const MEDIA_EXT_PATTERN =
+  "png|jpe?g|gif|webp|avif|svg|ico|bmp|tiff?|mp4|webm|mp3|ogg|wav|pdf|octetstream";
+const BLOB_REF_RE = /\/blob\/([^\s"'<>()[\]\\`?#]+)/gi;
+const URL_MEDIA_REF_RE = new RegExp(
+  `https?:\\/\\/[^\\s"'<>()\\[\\]\\\\\`?#]+\\.(?:${MEDIA_EXT_PATTERN})(?:\\?[^\\s"'<>()\\[\\]\\\\\`#]*)?`,
+  "gi",
+);
+const UPLOADS_KEY_REF_RE = /(?:^|[\s"'(=])((?:[a-z0-9_-]+\/)*uploads\/[^\s"'<>()[\]\\`?#]+)/gi;
 
 export function extractReferencedMediaKeys(texts: Iterable<string | null | undefined>): string[] {
   const keys = new Set<string>();
+  const addDecodedPath = (rawPath: string) => {
+    const clean = rawPath.replace(/^\/+/, "");
+    if (!clean) return;
+    keys.add(clean);
+    try {
+      const decoded = decodeURIComponent(clean);
+      if (decoded) keys.add(decoded);
+    } catch {
+      // Keep raw path when percent-encoding is malformed
+    }
+  };
+
   for (const raw of texts) {
     if (!raw) continue;
-    REF_EXTRACT_RE.lastIndex = 0;
-    let m: RegExpExecArray | null = REF_EXTRACT_RE.exec(raw);
+
+    BLOB_REF_RE.lastIndex = 0;
+    let m: RegExpExecArray | null = BLOB_REF_RE.exec(raw);
     while (m !== null) {
       if (m[1]) {
-        const blobPath = m[1];
-        keys.add(`/blob/${blobPath}`);
-        try {
-          keys.add(decodeURIComponent(blobPath));
-        } catch {
-          keys.add(blobPath);
-        }
-      } else if (m[2]) {
-        keys.add(m[2]);
+        keys.add(`/blob/${m[1]}`);
+        addDecodedPath(m[1]);
       }
-      m = REF_EXTRACT_RE.exec(raw);
+      m = BLOB_REF_RE.exec(raw);
+    }
+
+    URL_MEDIA_REF_RE.lastIndex = 0;
+    m = URL_MEDIA_REF_RE.exec(raw);
+    while (m !== null) {
+      const fullUrl = m[0];
+      keys.add(fullUrl);
+      const qIdx = fullUrl.indexOf("?");
+      if (qIdx >= 0) {
+        keys.add(fullUrl.slice(0, qIdx));
+      }
+      try {
+        const parsed = new URL(fullUrl);
+        addDecodedPath(parsed.pathname);
+      } catch {
+        // Ignore unparseable URL
+      }
+      m = URL_MEDIA_REF_RE.exec(raw);
+    }
+
+    UPLOADS_KEY_REF_RE.lastIndex = 0;
+    m = UPLOADS_KEY_REF_RE.exec(raw);
+    while (m !== null) {
+      if (m[1]) {
+        keys.add(m[1]);
+        keys.add(`/blob/${m[1]}`);
+      }
+      m = UPLOADS_KEY_REF_RE.exec(raw);
     }
   }
   return [...keys];
@@ -258,7 +303,13 @@ export async function syncMediaReferencesSafe(
 
 export async function listMediaWithReferenceCountsAndS3(
   rawDb: D1Database,
-  options: { uploaderId?: number; limit?: number; offset?: number } = {},
+  options: {
+    uploaderId?: number;
+    limit?: number;
+    offset?: number;
+    env?: RinEnv;
+    executionCtx?: WaitUntilContext;
+  } = {},
 ): Promise<{ items: MediaAssetDTO[]; total: number; s3Cfg: StoredStorageConfig | null }> {
   const limit = options.limit ?? 200;
   const offset = Math.max(0, options.offset ?? 0);
@@ -283,7 +334,7 @@ export async function listMediaWithReferenceCountsAndS3(
           .bind(options.uploaderId)
       : rawDb.prepare("SELECT COUNT(*) AS total FROM media_assets");
   const settingsStmt = rawDb.prepare(
-    "SELECT key, value_json FROM site_settings WHERE key IN ('storage.s3', 'media.refs_indexed')",
+    "SELECT key, value_json FROM site_settings WHERE key IN ('storage.s3', 'media.refs_indexed', 'media.refs_backfilling')",
   );
 
   let mediaRows: RawMediaRow[] = [];
@@ -501,9 +552,30 @@ export async function listMediaWithReferenceCountsAndS3(
     hasRefTable = false;
   }
 
-  // If DB is huge (>150 translations) and not yet backfilled, avoid pulling 20MB+ in one request:
-  // read media_references + lightweight metadata tables so we never trigger 500/503.
-  if (hasRefTable && trCount > 150) {
+  // If DB is non-trivial (>20 translations) and not yet backfilled, avoid pulling large tables in one request:
+  // read media_references immediately and trigger a chunked queue backfill when TASK_QUEUE is bound.
+  if (hasRefTable && trCount > 20) {
+    if (options.env && resolveTaskQueue(options.env)) {
+      const backfillRow = initialSettings.find((row) => row.key === "media.refs_backfilling");
+      const startedMs = backfillRow?.value_json ? Date.parse(backfillRow.value_json) : Number.NaN;
+      const isFreshBackfill = Number.isFinite(startedMs) && Date.now() - startedMs < 5 * 60 * 1000;
+      if (!isFreshBackfill) {
+        const nowIso = new Date().toISOString();
+        await rawDb
+          .prepare(
+            "INSERT OR REPLACE INTO site_settings (key, value_json, is_public, updated_at) VALUES ('media.refs_backfilling', ?, 0, ?)",
+          )
+          .bind(nowIso, nowIso)
+          .run()
+          .catch(() => {});
+        await enqueueOrRunTask(
+          options.env,
+          options.executionCtx,
+          { type: "media:backfill-refs", data: { offset: 0 } },
+          async () => {},
+        );
+      }
+    }
     await queryMediaReferencesForPage();
     return buildAssetOutput();
   }

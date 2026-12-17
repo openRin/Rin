@@ -148,7 +148,7 @@ export function createAdminCommentsRoutes() {
             chunkArray(affectedIds, 80).map((chunk) =>
               rawDb
                 .prepare(
-                  `DELETE FROM media_references WHERE ref_type = 'comment' AND ref_id IN (${chunk.map(() => "?").join(", ")})`,
+                  `DELETE FROM media_references WHERE ref_kind = 'comment' AND ref_id IN (${chunk.map(() => "?").join(", ")})`,
                 )
                 .bind(...chunk),
             ),

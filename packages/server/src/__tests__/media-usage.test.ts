@@ -2,7 +2,11 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { listMediaWithReferenceCountsAndS3 } from "../media-usage.ts";
+import {
+  extractReferencedMediaKeys,
+  listMediaWithReferenceCountsAndS3,
+  runMediaRefsBackfillChunk,
+} from "../media-usage.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 
 function setupDb() {
@@ -204,5 +208,85 @@ describe("listMediaWithReferenceCountsAndS3", () => {
     expect(res.items.find((x) => x.id === 1)?.referenceCount).toBe(1);
     expect(res.items.find((x) => x.id === 200)?.referenceCount).toBe(0);
     expect(elapsedMs).toBeLessThan(200);
+  });
+
+  test("extractReferencedMediaKeys ignores non-media dotted tokens and extracts real media refs", () => {
+    const keys = extractReferencedMediaKeys([
+      "Version 0.3.0 uses console.log and server.ts on xeu.life with 1.5rem spacing.",
+      "![pic](/blob/uploads/2026/12/test-img.png)",
+      "![](https://cdn.example.com/uploads/photo.webp?w=400)",
+      "uploads/no-ext-key",
+    ]);
+    expect(keys).toContain("/blob/uploads/2026/12/test-img.png");
+    expect(keys).toContain("uploads/2026/12/test-img.png");
+    expect(keys).toContain("https://cdn.example.com/uploads/photo.webp?w=400");
+    expect(keys).toContain("https://cdn.example.com/uploads/photo.webp");
+    expect(keys).toContain("uploads/photo.webp");
+    expect(keys).toContain("uploads/no-ext-key");
+    expect(keys).not.toContain("0.3.0");
+    expect(keys).not.toContain("console.log");
+    expect(keys).not.toContain("server.ts");
+    expect(keys).not.toContain("xeu.life");
+    expect(keys).not.toContain("1.5rem");
+  });
+
+  test("enqueues chunked backfill when >20 unindexed translations exist and completes via runMediaRefsBackfillChunk", async () => {
+    const { sqlite, d1 } = setupDb();
+    sqlite.exec(
+      readFileSync(
+        resolve(import.meta.dir, "../../../db/migrations/0008_perf_indexes.sql"),
+        "utf8",
+      ),
+    );
+    sqlite
+      .prepare(
+        "INSERT INTO users (id, username, email, password_hash, role, display_name) VALUES (1, 'admin', 'a@b.c', 'h', 'admin', 'Admin')",
+      )
+      .run();
+    sqlite
+      .prepare(
+        "INSERT INTO media_assets (id, key, url, mime_type, size_bytes, storage_backend, uploader_id) VALUES (1, 'uploads/cover.png', '/blob/uploads/cover.png', 'image/png', 100, 'r2', 1)",
+      )
+      .run();
+    const insEntry = sqlite.prepare(
+      "INSERT INTO entries (id, type, slug, status, cover_image, author_id) VALUES (?, 'post', ?, 'published', ?, 1)",
+    );
+    const insTr = sqlite.prepare(
+      "INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, rendered_html) VALUES (?, 'en', ?, '', 'body', '<p>body</p>')",
+    );
+    for (let i = 1; i <= 25; i++) {
+      insEntry.run(i, `p-${i}`, i === 1 ? "/blob/uploads/cover.png" : null);
+      insTr.run(i, `Post ${i}`);
+    }
+
+    const queued: unknown[] = [];
+    const env = {
+      TASK_QUEUE: {
+        async send(msg: unknown) {
+          queued.push(msg);
+        },
+      },
+    } as never;
+
+    const first = await listMediaWithReferenceCountsAndS3(d1, { env });
+    expect(first.items.length).toBe(1);
+    expect(queued.length).toBe(1);
+    expect(queued[0]).toEqual({ type: "media:backfill-refs", data: { offset: 0 } });
+
+    // Run chunks manually
+    const c1 = await runMediaRefsBackfillChunk(d1, env, 0, 15);
+    expect(c1.done).toBe(false);
+    expect(c1.processedEntries).toBe(15);
+    const c2 = await runMediaRefsBackfillChunk(d1, env, 15, 15);
+    expect(c2.done).toBe(true);
+    expect(c2.processedEntries).toBe(10);
+
+    const indexed = sqlite
+      .prepare("SELECT value_json FROM site_settings WHERE key = 'media.refs_indexed'")
+      .get() as { value_json?: string } | undefined;
+    expect(indexed?.value_json).toBe("true");
+
+    const after = await listMediaWithReferenceCountsAndS3(d1, { env });
+    expect(after.items[0]?.referenceCount).toBe(1);
   });
 });

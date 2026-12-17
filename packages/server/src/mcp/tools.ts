@@ -219,7 +219,7 @@ const TOOL_EXECUTORS: Record<string, ToolExecutor> = {
   },
   async update_entry(args, ctx) {
     const id = num(args.id) ?? 0;
-    const currentRes = await callApi(ctx, `/v1/admin/entries/${id}`);
+    const currentRes = await callApi(ctx, `/v1/admin/entries/${id}?includeRenderedHtml=0`);
     if (!currentRes.ok) return toResult(currentRes, false);
     const cur = currentRes.data as {
       slug: string;

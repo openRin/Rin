@@ -22,6 +22,8 @@ export function registerMediaAssetRoutes(app: Router<ServerEnv>): void {
       ...(isAdmin(user.role) ? {} : { uploaderId: user.id }),
       limit: pagination?.limit ?? 200,
       offset: pagination?.offset ?? 0,
+      env: c.env,
+      executionCtx: c.executionCtx,
     });
     return c.json({ items, total });
   });

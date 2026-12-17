@@ -11,6 +11,7 @@ import type {
 import { RENDER_VERSION } from "@openrin/markdown/edge";
 import { createApiApp, type RinEnv } from "../index.ts";
 import { createPublicMetaApp } from "../routes/meta.ts";
+import { handleQueue } from "../runtime.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
@@ -523,5 +524,187 @@ describe("@openrin/server Entries CRUD, XSS Sanitization, FTS5 Sync, and R2 Medi
       }),
     });
     expect(invalidRes.status).toBe(400);
+  });
+
+  test("PUT skips recompiling unchanged translations and preserves browser-full renderedHtml", async () => {
+    const { req, adminToken } = await setupEntriesEnv();
+    const adminHeaders = {
+      Authorization: `Bearer ${adminToken}`,
+      "Content-Type": "application/json",
+    };
+
+    const createRes = await req("/v1/admin/entries", {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        slug: "skip-unchanged-test",
+        type: "post",
+        status: "published",
+        translations: [
+          {
+            locale: "zh-CN",
+            title: "中文",
+            summary: "s",
+            contentMd: "unchanged md",
+            renderedHtml: "<p data-custom='shiki'>browser full html</p>",
+            renderMode: "browser-full",
+            renderVersion: RENDER_VERSION,
+          },
+          {
+            locale: "en",
+            title: "English",
+            summary: "s",
+            contentMd: "en md",
+            renderedHtml: "<p>en browser full</p>",
+            renderMode: "browser-full",
+            renderVersion: RENDER_VERSION,
+          },
+        ],
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { id: number };
+
+    // Update only coverImage, omitting renderedHtml (as MCP update_entry does with ?includeRenderedHtml=0)
+    const updateRes = await req(`/v1/admin/entries/${created.id}`, {
+      method: "PUT",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        slug: "skip-unchanged-test",
+        type: "post",
+        status: "published",
+        coverImage: "/blob/uploads/new-cover.png",
+        translations: [
+          { locale: "zh-CN", title: "中文", summary: "s", contentMd: "unchanged md" },
+          { locale: "en", title: "English", summary: "s", contentMd: "en md" },
+        ],
+      }),
+    });
+    expect(updateRes.status).toBe(200);
+
+    const detail = (await (
+      await req(`/v1/admin/entries/${created.id}`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      })
+    ).json()) as AdminEntryDetailDTO;
+    expect(detail.coverImage).toBe("/blob/uploads/new-cover.png");
+    expect(detail.translations[0]?.renderedHtml).toContain("browser full html");
+    expect(detail.translations[0]?.renderMode).toBe("browser-full");
+    expect(detail.translations[1]?.renderedHtml).toContain("en browser full");
+    expect(detail.translations[1]?.renderMode).toBe("browser-full");
+  });
+
+  test("POST/PUT with TASK_QUEUE enqueues per-locale compilation and handleQueue compiles & bumps cacheEpoch", async () => {
+    const sqlite = new Database(":memory:");
+    for (const file of [
+      "../../../db/migrations/0000_init.sql",
+      "../../../db/migrations/0001_moment_translations.sql",
+      "../../../db/migrations/0002_entry_translation_order.sql",
+      "../../../db/migrations/0005_media_variants.sql",
+    ]) {
+      sqlite.exec(readFileSync(resolve(import.meta.dir, file), "utf8"));
+    }
+    const queuedMessages: Array<{ body: unknown; attempts: number; ack(): void; retry(): void }> =
+      [];
+    const env = {
+      DB: createSqliteD1Mock(sqlite),
+      MEDIA_BUCKET: createMockR2Bucket().bucket,
+      JWT_SECRET: "entries-queue-test-secret",
+      TASK_QUEUE: {
+        async send(body: unknown) {
+          queuedMessages.push({ body, attempts: 1, ack() {}, retry() {} });
+        },
+        async sendBatch(items: Array<{ body: unknown }>) {
+          for (const it of items) {
+            queuedMessages.push({ body: it.body, attempts: 1, ack() {}, retry() {} });
+          }
+        },
+      },
+    } as unknown as RinEnv;
+
+    const app = createApiApp({ plugins: TEST_BUILTIN_PLUGINS });
+    const req = async (path: string, init?: RequestInit) =>
+      app.fetch(new Request(`https://rin.example${path}`, init), env);
+
+    const setupRes = await req("/v1/setup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        siteName: "Rin Queue Test",
+        defaultLocale: "zh-CN",
+        username: "admin",
+        password: "password123",
+        mode: "token",
+      }),
+    });
+    expect(setupRes.status).toBe(201);
+    const { accessToken: token } = (await setupRes.json()) as AuthTokenResponse;
+    const adminHeaders = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+
+    const createRes = await req("/v1/admin/entries", {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        slug: "queued-entry",
+        type: "post",
+        status: "published",
+        translations: [
+          { locale: "zh-CN", title: "中文", summary: "s", contentMd: "# Hello Zh" },
+          { locale: "en", title: "English", summary: "s", contentMd: "# Hello En" },
+        ],
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { id: number };
+    expect(queuedMessages.length).toBe(2);
+
+    const qRes = await handleQueue(
+      { messages: queuedMessages } as unknown as MessageBatch<unknown>,
+      env,
+      {} as ExecutionContext,
+      TEST_BUILTIN_PLUGINS,
+    );
+    expect(qRes.invalidated).toBe(true);
+
+    const detail = (await (
+      await req(`/v1/admin/entries/${created.id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    ).json()) as AdminEntryDetailDTO;
+    expect(detail.translations[0]?.renderedHtml).toContain("Hello Zh");
+    expect(detail.translations[1]?.renderedHtml).toContain("Hello En");
+
+    // Now update only 'en' via PUT: only 1 queue message should be enqueued
+    queuedMessages.length = 0;
+    const putRes = await req(`/v1/admin/entries/${created.id}`, {
+      method: "PUT",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        slug: "queued-entry",
+        type: "post",
+        status: "published",
+        translations: [
+          { locale: "zh-CN", title: "中文", summary: "s", contentMd: "# Hello Zh" },
+          { locale: "en", title: "English", summary: "s", contentMd: "# Updated En" },
+        ],
+      }),
+    });
+    expect(putRes.status).toBe(200);
+    expect(queuedMessages.length).toBe(1);
+    expect((queuedMessages[0]!.body as { data: { locale: string } }).data.locale).toBe("en");
+
+    await handleQueue(
+      { messages: queuedMessages } as unknown as MessageBatch<unknown>,
+      env,
+      {} as ExecutionContext,
+      TEST_BUILTIN_PLUGINS,
+    );
+    const detailAfter = (await (
+      await req(`/v1/admin/entries/${created.id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    ).json()) as AdminEntryDetailDTO;
+    expect(detailAfter.translations[0]?.renderedHtml).toContain("Hello Zh");
+    expect(detailAfter.translations[1]?.renderedHtml).toContain("Updated En");
   });
 });

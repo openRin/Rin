@@ -953,7 +953,10 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
     expect(batchBody.mode).toBe("queue");
     expect(batchBody.queuedTasks).toBe(1);
     expect(batchBody.entryCount).toBe(1);
-    expect(queuedMessages.length).toBe(1);
+    const translateMessages = queuedMessages.filter(
+      (m) => (m as { type?: string } | null)?.type === "ai-translate-entry",
+    );
+    expect(translateMessages.length).toBe(1);
 
     let acked = false;
     await handleQueue(
