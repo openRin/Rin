@@ -1,6 +1,6 @@
 {
   "name": "@openrin/contracts",
-  "version": "1.0.1-alpha6",
+  "version": "1.0.1-alpha7",
   "description": "Typed API contracts, micro-validator, and zero-dependency edge router for Rin plugins and themes.",
   "license": "MIT",
   "repository": {

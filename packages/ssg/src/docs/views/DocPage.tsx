@@ -50,8 +50,8 @@ export function DocPage(props: DocPageProps) {
           </Column>
         </aside>
 
-        <main class="rin-docs-main rin-classic-show">
-          <div class="rin-docs-content">
+        <main class="rin-docs-main">
+          <div class="rin-docs-content rin-classic-show">
             <div class="rin-docs-article-card">
               {props.legacyNotice ? (
                 <div class="rin-legacy-banner" role="note">
@@ -123,7 +123,7 @@ export function DocPage(props: DocPageProps) {
                 <ul class="rin-toc-list">
                   {toc.map((item) => (
                     <li class={item.depth === 3 ? "rin-toc-item is-sub" : "rin-toc-item"}>
-                      <a href={`#${item.id}`} class="rin-toc-link">
+                      <a href={`#${item.id}`} class="rin-toc-link" title={item.text}>
                         {item.text}
                       </a>
                     </li>

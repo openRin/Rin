@@ -32,7 +32,7 @@ describe("createDocsSite + buildStaticSite", () => {
     writeFileSync(join(pubDir, "rin-icon.png"), "png");
     writeFileSync(
       join(v1Zh, "quick-start.md"),
-      "# 快速开始\n\n介绍段落。\n\n## 安装\n\n运行安装命令即可启动。\n\n```bash\nbun install\n```\n",
+      "# 快速开始\n\n介绍段落。\n\n## 安装\n\n运行安装命令即可启动。\n\n```bash\nbun install\n```\n\n## 架构\n\n```mermaid\nflowchart LR\n  A[Client] --> B[Worker]\n```\n",
     );
     writeFileSync(
       join(v1En, "quick-start.md"),
@@ -101,6 +101,12 @@ describe("createDocsSite + buildStaticSite", () => {
     expect(existsSync(join(outDir, "v0/guide/deploy/index.html"))).toBe(true);
     expect(existsSync(join(outDir, "404.html"))).toBe(true);
 
+    const zhHtml = readFileSync(join(outDir, "guide/quick-start/index.html"), "utf8");
+    expect(zhHtml).toContain('<pre data-language="mermaid"><code>');
+    expect(zhHtml).not.toContain("<svg viewBox");
+    expect(zhHtml).toContain('<main class="rin-docs-main">');
+    expect(zhHtml).toContain('<div class="rin-docs-content rin-classic-show">');
+
     const v0Html = readFileSync(join(outDir, "v0/guide/deploy/index.html"), "utf8");
     expect(v0Html).toContain("rin-legacy-banner");
     expect(v0Html).toContain('src="/docs/rin-icon.png"');
@@ -111,6 +117,7 @@ describe("createDocsSite + buildStaticSite", () => {
       /\.rin-docs-toc\{[^}]*position:\s*sticky;[^}]*top:\s*var\(--rin-header-height\)/,
     );
     expect(cssFile.css).toContain(".rin-code-block");
+    expect(cssFile.css).toContain(".rin-mermaid");
     expect(existsSync(join(outDir, cssFile.path))).toBe(true);
 
     const clientJsFiles = (await import("node:fs"))
@@ -120,6 +127,10 @@ describe("createDocsSite + buildStaticSite", () => {
     const clientJs = readFileSync(join(outDir, "assets", clientJsFiles[0]!), "utf8");
     expect(clientJs).toContain("rin-code-block");
     expect(clientJs).toContain("rin-copy-btn");
+    expect(clientJs).toContain("data-language");
+    expect(clientJs).toContain('"mermaid"');
+    expect(clientJs).toContain("mermaid.esm.min.mjs");
+    expect(() => new Function(clientJs)).not.toThrow();
 
     const searchFiles = (await import("node:fs"))
       .readdirSync(join(outDir, "assets"))
@@ -130,5 +141,70 @@ describe("createDocsSite + buildStaticSite", () => {
     ) as Array<{ title: string; section?: string; excerpt: string }>;
     const installSection = searchEntries.find((e) => e.section === "安装");
     expect(installSection?.excerpt).toContain("运行安装命令即可启动");
+  });
+
+  test("supports disabling mermaid or providing custom browser mermaid script/css URLs", async () => {
+    const root = mkdtempSync(join(tmpdir(), "rin-ssg-mermaid-"));
+    tempDirs.push(root);
+
+    const zhDir = join(root, "content/v1/zh_CN");
+    mkdirSync(zhDir, { recursive: true });
+    writeFileSync(join(zhDir, "guide.md"), "# Guide\n\n```mermaid\ngraph TD\n  A-->B\n```\n");
+
+    const disabledOut = join(root, "dist-disabled");
+    await buildStaticSite(
+      createDocsSite({
+        title: "Rin",
+        outDir: disabledOut,
+        defaultVersion: "v1",
+        defaultLocale: "zh",
+        mermaid: false,
+        versions: [
+          {
+            id: "v1",
+            label: "v1",
+            rootDir: join(root, "content/v1"),
+            locales: [{ id: "zh", label: "中文", dir: "zh_CN" }],
+          },
+        ],
+      }),
+    );
+
+    const disabledJsFile = (await import("node:fs"))
+      .readdirSync(join(disabledOut, "assets"))
+      .find((name) => name.startsWith("docs.") && name.endsWith(".js"))!;
+    const disabledJs = readFileSync(join(disabledOut, "assets", disabledJsFile), "utf8");
+    expect(disabledJs).not.toContain("mermaid.esm.min.mjs");
+    expect(() => new Function(disabledJs)).not.toThrow();
+
+    const customOut = join(root, "dist-custom");
+    await buildStaticSite(
+      createDocsSite({
+        title: "Rin",
+        outDir: customOut,
+        defaultVersion: "v1",
+        defaultLocale: "zh",
+        mermaid: {
+          scriptUrl: "https://example.com/mermaid.mjs",
+          cssUrl: "https://example.com/mermaid.css",
+        },
+        versions: [
+          {
+            id: "v1",
+            label: "v1",
+            rootDir: join(root, "content/v1"),
+            locales: [{ id: "zh", label: "中文", dir: "zh_CN" }],
+          },
+        ],
+      }),
+    );
+
+    const customJsFile = (await import("node:fs"))
+      .readdirSync(join(customOut, "assets"))
+      .find((name) => name.startsWith("docs.") && name.endsWith(".js"))!;
+    const customJs = readFileSync(join(customOut, "assets", customJsFile), "utf8");
+    expect(customJs).toContain("https://example.com/mermaid.mjs");
+    expect(customJs).toContain("https://example.com/mermaid.css");
+    expect(() => new Function(customJs)).not.toThrow();
   });
 });

@@ -18,6 +18,7 @@ export type {
   DocsLandingConfig,
   DocsLandingFeature,
   DocsLocaleConfig,
+  DocsMermaidConfig,
   DocsNavItem,
   DocsSearchEntry,
   DocsSidebarGroup,
@@ -28,7 +29,7 @@ export type {
 
 export function createDocsSite(config: DocsSiteConfig): StaticSiteConfig {
   const base = normalizeBase(config.base);
-  const clientAsset = buildDocsClientAsset(base);
+  const clientAsset = buildDocsClientAsset(base, config.mermaid);
 
   const getBundles = () => loadAllLocaleBundles(config, base);
 

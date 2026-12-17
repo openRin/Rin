@@ -83,6 +83,17 @@ export interface DocsVersionConfig {
   locales: DocsLocaleConfig[];
 }
 
+export interface DocsMermaidConfig {
+  /** Enable browser-side Mermaid rendering (default: true). */
+  enabled?: boolean;
+  /** ESM (or UMD) script URL loaded in the browser only on pages with Mermaid blocks. */
+  scriptUrl?: string;
+  /** Optional fallback script URL if scriptUrl fails to load. */
+  fallbackScriptUrl?: string;
+  /** Optional stylesheet URL injected in the browser when Mermaid blocks are present. */
+  cssUrl?: string;
+}
+
 export interface DocsSiteConfig {
   title: string;
   description?: string;
@@ -98,6 +109,7 @@ export interface DocsSiteConfig {
   defaultLocale: string;
   versions: DocsVersionConfig[];
   markdown?: BrowserMarkdownOptions;
+  mermaid?: boolean | DocsMermaidConfig;
   footer?: Record<string, string>;
 }
 

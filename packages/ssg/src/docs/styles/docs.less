@@ -145,4 +145,30 @@ html[data-color-mode="dark"] .rin-docs-glow {
   a > img[src*="shields.io"] {
     border-radius: 0;
   }
+
+  pre[data-language="mermaid"][data-rin-mermaid-state="loading"] {
+    opacity: 0.72;
+  }
+
+  .rin-mermaid {
+    margin: 1.5rem 0;
+    padding: 1rem 1.25rem;
+    border-radius: 0.75rem;
+    border: 1px solid rgb(var(--rin-border-rgb) / 0.08);
+    background: rgb(var(--rin-border-rgb) / 0.02);
+    display: flex;
+    justify-content: center;
+    overflow-x: auto;
+
+    svg {
+      max-width: 100%;
+      height: auto;
+      font-family: inherit;
+    }
+  }
+}
+
+:root.dark .rin-docs-prose .rin-mermaid,
+html[data-color-mode="dark"] .rin-docs-prose .rin-mermaid {
+  background: rgb(var(--rin-border-rgb) / 0.04);
 }
