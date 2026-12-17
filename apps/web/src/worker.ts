@@ -15,6 +15,7 @@ import {
   type WorkerContext,
   type WorkerRoute,
 } from "./lib/router.ts";
+import { buildWorkerErrorResponse } from "./lib/worker-error.ts";
 
 const FEED_SITEMAP_EXACT_PATHS = ["/sitemap.xml", "/rss.xml", "/atom.xml", "/feed.json"];
 const META_EXACT_PATHS = ["/robots.txt", "/favicon.ico", "/favicon.png", "/apple-touch-icon.png"];
@@ -121,10 +122,18 @@ async function handleCachedPublic(
     if (hit?.fresh) {
       res = buildServedCacheResponse(hit.response, hit.cacheStatus, effectiveRequest);
     } else {
-      if (hit) {
-        void hit.response.body?.cancel().catch(() => {});
+      try {
+        res = await renderAndStorePublic(effectiveRequest, env, ctx, renderFn, allowContentType);
+        if (hit) {
+          void hit.response.body?.cancel().catch(() => {});
+        }
+      } catch (err) {
+        if (hit) {
+          res = buildServedCacheResponse(hit.response, "STALE", effectiveRequest);
+        } else {
+          throw err;
+        }
       }
-      res = await renderAndStorePublic(effectiveRequest, env, ctx, renderFn, allowContentType);
     }
   } else {
     res = await renderAndStorePublic(effectiveRequest, env, ctx, renderFn, allowContentType);
@@ -254,16 +263,20 @@ const ROUTES: readonly WorkerRoute[] = [
 
 export default {
   async fetch(request: Request, env: RinEnv, ctx?: ExecutionContext): Promise<Response> {
-    const resolvedEnv = await ensurePrimaryD1Env(env);
     const url = new URL(request.url);
-
-    return dispatchWorkerRoutes(ROUTES, {
-      request,
-      url,
-      pathname: url.pathname,
-      env: resolvedEnv,
-      ctx,
-    });
+    try {
+      const resolvedEnv = await ensurePrimaryD1Env(env);
+      return await dispatchWorkerRoutes(ROUTES, {
+        request,
+        url,
+        pathname: url.pathname,
+        env: resolvedEnv,
+        ctx,
+      });
+    } catch (err) {
+      console.error("[worker.fetch] Unhandled error:", err);
+      return buildWorkerErrorResponse(url, err);
+    }
   },
 
   async scheduled(controller: ScheduledController, env: RinEnv, ctx: ExecutionContext) {
