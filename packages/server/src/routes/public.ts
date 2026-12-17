@@ -63,6 +63,10 @@ export function createPublicRoutes(
     const offset = Math.max(0, Number.parseInt(c.req.query("offset") ?? "", 10) || 0);
     const tagSlug = c.req.query("tag")?.trim() || undefined;
 
+    const requestedLimit =
+      Number.isFinite(limitParam) && limitParam > 0 ? Math.min(50, Math.max(1, limitParam)) : 20;
+    const requestedLocale = normalizeLocaleTag(c.req.query("locale")) ?? undefined;
+
     const host = c.get("pluginHost");
     const contributors = host
       ? ((await host.kernel.events.waterfall(
@@ -74,17 +78,14 @@ export function createPublicRoutes(
       type,
       tagSlug,
       contributors,
+      pagination: {
+        limit: requestedLimit,
+        offset,
+        ...(requestedLocale ? { locale: requestedLocale } : {}),
+      },
     });
-    const locale = normalizeLocaleTag(c.req.query("locale")) ?? batch.site.i18n.defaultLocale;
-    const limit = Math.min(
-      50,
-      Math.max(1, Number.isFinite(limitParam) && limitParam > 0 ? limitParam : batch.site.pageSize),
-    );
-    const all = batch.mapEntries(locale);
-    const result = {
-      items: all.items.slice(offset, offset + limit),
-      total: all.total,
-    };
+    const locale = requestedLocale ?? batch.site.i18n.defaultLocale;
+    const result = batch.mapEntries(locale);
 
     c.header("Cache-Control", "public, max-age=15, s-maxage=60, stale-while-revalidate=300");
     return c.json(result);

@@ -31,6 +31,7 @@ import {
   requireAuth,
   requireFeature,
   type ServerEnv,
+  syncMediaReferencesSafe,
   validateJson,
 } from "@openrin/server/plugin-helpers";
 
@@ -132,6 +133,11 @@ export function createMomentsRoutes() {
         throw new AppError("INTERNAL_ERROR", 500, "moments.createFailed");
       }
       const cacheEpoch = parseCacheEpochFromBatchResult(batchResults[1]);
+      await syncMediaReferencesSafe(c.get("rawDb"), "moment", row.id, `#${row.id}`, [
+        row.content_md,
+        row.media_json,
+        row.translations_json,
+      ]);
       const moment: MomentDTO = {
         id: row.id,
         authorId: row.author_id,
@@ -242,6 +248,11 @@ export function createMomentsRoutes() {
       ]);
 
       const cacheEpoch = parseCacheEpochFromBatchResult(batchResults[1]);
+      await syncMediaReferencesSafe(c.get("rawDb"), "moment", id, `#${id}`, [
+        input.contentMd,
+        JSON.stringify(safeMedia),
+        JSON.stringify(safeTranslations),
+      ]);
       return c.json({ ok: true, cacheEpoch });
     },
   );
@@ -269,6 +280,7 @@ export function createMomentsRoutes() {
       prepareCacheEpochBumpStatement(db),
     ]);
     const cacheEpoch = parseCacheEpochFromBatchResult(batchResults[1]);
+    await syncMediaReferencesSafe(c.get("rawDb"), "moment", id, "", []);
     return c.json({ ok: true, cacheEpoch });
   });
 

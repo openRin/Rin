@@ -75,8 +75,8 @@ export function registerEntryBatchRoutes(app: Router<ServerEnv>): void {
     }>(
       db,
       summaryOnly
-        ? sql`SELECT e.id AS entry_id, e.slug, t.locale, t.title, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE (t.render_mode = 'edge-fallback' OR t.render_version < ${targetVersion})${authorFilter}`
-        : sql`SELECT e.id AS entry_id, e.slug, t.locale, t.title, t.content_md, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE (t.render_mode = 'edge-fallback' OR t.render_version < ${targetVersion})${authorFilter}`,
+        ? sql`SELECT e.id AS entry_id, e.slug, t.locale, t.title, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_mode = 'edge-fallback'${authorFilter} UNION SELECT e.id AS entry_id, e.slug, t.locale, t.title, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_version < ${targetVersion}${authorFilter}`
+        : sql`SELECT e.id AS entry_id, e.slug, t.locale, t.title, t.content_md, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_mode = 'edge-fallback'${authorFilter} UNION SELECT e.id AS entry_id, e.slug, t.locale, t.title, t.content_md, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_version < ${targetVersion}${authorFilter}`,
     );
 
     const items: StaleRenderItemDTO[] = rows.map((r) => ({

@@ -27,6 +27,7 @@ import {
 import {
   AppError,
   enqueueOrRunTask,
+  extractReferencedMediaKeys,
   parseIdParam,
   parseOptionalPagination,
   Router,
@@ -38,6 +39,7 @@ import {
   type StoredTurnstilePublic,
   type StoredWebhookConfig,
   safeJsonParse,
+  syncMediaReferencesSafe,
   validateJson,
   verifyTurnstileWithConfig,
 } from "@openrin/server/plugin-helpers";
@@ -77,7 +79,7 @@ export function createPublicCommentsRoutes() {
     const res = await rawDb
       .prepare(
         "SELECT c.entry_id, e.slug AS entry_slug, e.type AS entry_type, " +
-          "COALESCE((SELECT t.title FROM entry_translations t WHERE t.entry_id = c.entry_id ORDER BY t.sort_order ASC, t.id ASC LIMIT 1), e.slug) AS entry_title, " +
+          "COALESCE(t.title, e.slug) AS entry_title, " +
           "COUNT(*) AS total_count, " +
           "SUM(CASE WHEN c.status = 'pending' THEN 1 ELSE 0 END) AS pending_count, " +
           "SUM(CASE WHEN c.status = 'approved' THEN 1 ELSE 0 END) AS approved_count, " +
@@ -85,6 +87,7 @@ export function createPublicCommentsRoutes() {
           "MAX(c.created_at) AS latest_comment_at " +
           "FROM comments c " +
           "INNER JOIN entries e ON c.entry_id = e.id " +
+          "LEFT JOIN entry_translations t ON t.id = (SELECT t2.id FROM entry_translations t2 WHERE t2.entry_id = c.entry_id ORDER BY t2.sort_order ASC, t2.id ASC LIMIT 1) " +
           "GROUP BY c.entry_id " +
           "ORDER BY latest_comment_at DESC",
       )
@@ -272,6 +275,7 @@ export function createPublicCommentsRoutes() {
 
       const writeResults = await db.batch(writeStmts);
       const row = writeResults[0]?.results?.[0] as TableRow<"comments">;
+      await syncMediaReferencesSafe(c.get("rawDb"), "comment", row.id, `#${row.id}`, [row.content]);
 
       const dto: CommentDTO = {
         id: row.id,
@@ -372,7 +376,7 @@ export function createAdminCommentsRoutes() {
     const res = await rawDb
       .prepare(
         "SELECT c.entry_id, e.slug AS entry_slug, e.type AS entry_type, " +
-          "COALESCE((SELECT t.title FROM entry_translations t WHERE t.entry_id = c.entry_id ORDER BY t.sort_order ASC, t.id ASC LIMIT 1), e.slug) AS entry_title, " +
+          "COALESCE(t.title, e.slug) AS entry_title, " +
           "COUNT(*) AS total_count, " +
           "SUM(CASE WHEN c.status = 'pending' THEN 1 ELSE 0 END) AS pending_count, " +
           "SUM(CASE WHEN c.status = 'approved' THEN 1 ELSE 0 END) AS approved_count, " +
@@ -380,6 +384,7 @@ export function createAdminCommentsRoutes() {
           "MAX(c.created_at) AS latest_comment_at " +
           "FROM comments c " +
           "INNER JOIN entries e ON c.entry_id = e.id " +
+          "LEFT JOIN entry_translations t ON t.id = (SELECT t2.id FROM entry_translations t2 WHERE t2.entry_id = c.entry_id ORDER BY t2.sort_order ASC, t2.id ASC LIMIT 1) " +
           "GROUP BY c.entry_id " +
           "ORDER BY latest_comment_at DESC",
       )
@@ -613,6 +618,9 @@ export function createAdminCommentsRoutes() {
     const cacheEpoch = parseCacheEpochFromBatchResult(
       batchResults[1] as D1Result<{ value_json?: string }> | undefined,
     );
+    await syncMediaReferencesSafe(rawDb, "comment", inserted.id, `#${inserted.id}`, [
+      inserted.content,
+    ]);
 
     const dto: CommentDTO = {
       id: inserted.id,
@@ -694,6 +702,11 @@ export function createAdminCommentsRoutes() {
       const cacheEpoch = parseCacheEpochFromBatchResult(
         batchResults[1] as D1Result<{ value_json?: string }> | undefined,
       );
+      if (input.content !== undefined) {
+        await syncMediaReferencesSafe(rawDb, "comment", updatedRow.id, `#${updatedRow.id}`, [
+          updatedRow.content,
+        ]);
+      }
       return c.json({
         ok: true,
         status: updatedRow.status as CommentStatus,
@@ -712,12 +725,12 @@ export function createAdminCommentsRoutes() {
 
     const batchResults = await rawDb.batch([
       rawDb.prepare("UPDATE comments SET parent_id = NULL WHERE parent_id = ?").bind(id),
-      rawDb.prepare("DELETE FROM comments WHERE id = ? RETURNING id, entry_id").bind(id),
+      rawDb.prepare("DELETE FROM comments WHERE id = ? RETURNING id, entry_id, content").bind(id),
       prepareCacheEpochBumpStatement(rawDb, nowIso),
     ]);
 
     const deletedRow = batchResults[1]?.results?.[0] as
-      | { id?: number; entry_id?: number }
+      | { id?: number; entry_id?: number; content?: string }
       | undefined;
     if (!deletedRow?.id) {
       throw new AppError("NOT_FOUND", 404, "Comment not found");
@@ -726,6 +739,9 @@ export function createAdminCommentsRoutes() {
     const cacheEpoch = parseCacheEpochFromBatchResult(
       batchResults[2] as D1Result<{ value_json?: string }> | undefined,
     );
+    if (extractReferencedMediaKeys([deletedRow.content]).length > 0) {
+      await syncMediaReferencesSafe(rawDb, "comment", id, "", []);
+    }
     return c.json({ ok: true, entryId: deletedRow.entry_id, cacheEpoch });
   });
 

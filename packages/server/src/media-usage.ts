@@ -181,6 +181,81 @@ export async function listMediaWithReferenceCounts(
   return items;
 }
 
+const REF_EXTRACT_RE =
+  /(?:\/blob\/([^\s"'<>()[\]\\`?#]+)|([^\s"'<>()[\]\\`/]+\.[a-z0-9]{1,8}))(?![a-z0-9])/gi;
+
+export function extractReferencedMediaKeys(texts: Iterable<string | null | undefined>): string[] {
+  const keys = new Set<string>();
+  for (const raw of texts) {
+    if (!raw) continue;
+    REF_EXTRACT_RE.lastIndex = 0;
+    let m: RegExpExecArray | null = REF_EXTRACT_RE.exec(raw);
+    while (m !== null) {
+      if (m[1]) {
+        const blobPath = m[1];
+        keys.add(`/blob/${blobPath}`);
+        try {
+          keys.add(decodeURIComponent(blobPath));
+        } catch {
+          keys.add(blobPath);
+        }
+      } else if (m[2]) {
+        keys.add(m[2]);
+      }
+      m = REF_EXTRACT_RE.exec(raw);
+    }
+  }
+  return [...keys];
+}
+
+export function prepareMediaRefSyncStatements(
+  rawDb: D1Database,
+  refKind: MediaReferenceKind,
+  refId: number,
+  refLabel: string,
+  texts: Iterable<string | null | undefined>,
+): D1PreparedStatement[] {
+  const stmts: D1PreparedStatement[] = [
+    rawDb
+      .prepare("DELETE FROM media_references WHERE ref_kind = ? AND ref_id = ?")
+      .bind(refKind, refId),
+  ];
+  const keys = extractReferencedMediaKeys(texts);
+  for (const key of keys) {
+    stmts.push(
+      rawDb
+        .prepare(
+          "INSERT OR IGNORE INTO media_references (media_key, ref_kind, ref_id, ref_label) VALUES (?, ?, ?, ?)",
+        )
+        .bind(key, refKind, refId, refLabel),
+    );
+  }
+  return stmts;
+}
+
+export async function syncMediaReferencesSafe(
+  rawDb: D1Database,
+  refKind: MediaReferenceKind,
+  refId: number,
+  refLabel: string,
+  texts: Iterable<string | null | undefined>,
+): Promise<void> {
+  try {
+    const stmts = prepareMediaRefSyncStatements(rawDb, refKind, refId, refLabel, texts);
+    const CHUNK = 50;
+    for (let i = 0; i < stmts.length; i += CHUNK) {
+      const slice = stmts.slice(i, i + CHUNK);
+      if (slice.length === 1) await slice[0]!.run();
+      else await rawDb.batch(slice);
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!msg.includes("no such table: media_references")) {
+      throw err;
+    }
+  }
+}
+
 export async function listMediaWithReferenceCountsAndS3(
   rawDb: D1Database,
   options: { uploaderId?: number; limit?: number; offset?: number } = {},
@@ -207,99 +282,46 @@ export async function listMediaWithReferenceCountsAndS3(
           .prepare("SELECT COUNT(*) AS total FROM media_assets WHERE uploader_id = ?")
           .bind(options.uploaderId)
       : rawDb.prepare("SELECT COUNT(*) AS total FROM media_assets");
-
-  const baseStmts = [
-    rawDb.prepare("SELECT id, slug, cover_image FROM entries"),
-    rawDb.prepare(
-      "SELECT entry_id, title, CASE WHEN content_md != '' THEN content_md ELSE rendered_html END AS body FROM entry_translations ORDER BY sort_order ASC, id ASC",
-    ),
-    rawDb.prepare("SELECT id, content_md, media_json, translations_json FROM moments"),
-    rawDb.prepare("SELECT id, name, avatar_url FROM friends WHERE avatar_url != ''"),
-    rawDb.prepare(
-      "SELECT id, username, display_name, avatar_url FROM users WHERE avatar_url IS NOT NULL AND avatar_url != ''",
-    ),
-    rawDb.prepare(
-      "SELECT key, value_json FROM site_settings WHERE key IN ('storage.s3', 'site.avatar', 'site.favicon', 'site.footer', 'friends.notice') OR instr(value_json, '/') > 0 OR instr(value_json, '.') > 0",
-    ),
-    rawDb.prepare(
-      "SELECT id, entry_id, content FROM comments WHERE instr(content, '/') > 0 OR instr(content, '.') > 0",
-    ),
-  ];
+  const settingsStmt = rawDb.prepare(
+    "SELECT key, value_json FROM site_settings WHERE key IN ('storage.s3', 'media.refs_indexed')",
+  );
 
   let mediaRows: RawMediaRow[] = [];
   let total = 0;
-  let entryCovers: RawEntryCoverRow[] = [];
-  let entryTranslations: RawEntryTranslationRow[] = [];
-  let momentRows: RawMomentRow[] = [];
-  let friendRows: RawFriendRow[] = [];
-  let userRows: RawUserRow[] = [];
-  let settingRows: RawSettingRow[] = [];
-  let commentRows: RawCommentRow[] = [];
-  let variantRows: RawMediaVariantRow[] = [];
+  let initialSettings: RawSettingRow[] = [];
+  let hasDimensionsCol = true;
 
   try {
-    const [
-      mediaRes,
-      countRes,
-      entryCoversRes,
-      entryTranslationsRes,
-      momentsRes,
-      friendsRes,
-      usersRes,
-      settingsRes,
-      commentsRes,
-      variantsRes,
-    ] = await rawDb.batch([
+    const [mediaRes, countRes, settingsRes] = await rawDb.batch([
       buildMediaStmt(true),
       countMediaStmt,
-      ...baseStmts,
-      rawDb.prepare(
-        "SELECT id, asset_id, preset, width, height, key, url, mime_type, size_bytes, created_at FROM media_variants ORDER BY width ASC",
-      ),
+      settingsStmt,
     ]);
     mediaRows = (mediaRes?.results ?? []) as RawMediaRow[];
     total = Number(
       (countRes?.results?.[0] as { total?: number } | undefined)?.total ?? mediaRows.length,
     );
-    entryCovers = (entryCoversRes?.results ?? []) as RawEntryCoverRow[];
-    entryTranslations = (entryTranslationsRes?.results ?? []) as RawEntryTranslationRow[];
-    momentRows = (momentsRes?.results ?? []) as RawMomentRow[];
-    friendRows = (friendsRes?.results ?? []) as RawFriendRow[];
-    userRows = (usersRes?.results ?? []) as RawUserRow[];
-    settingRows = (settingsRes?.results ?? []) as RawSettingRow[];
-    commentRows = (commentsRes?.results ?? []) as RawCommentRow[];
-    variantRows = (variantsRes?.results ?? []) as RawMediaVariantRow[];
+    initialSettings = (settingsRes?.results ?? []) as RawSettingRow[];
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    if (!msg.includes("no such table: media_variants") && !msg.includes("no such column: width")) {
+    if (!msg.includes("no such column: width")) {
       throw err;
     }
-    const [
-      mediaRes,
-      countRes,
-      entryCoversRes,
-      entryTranslationsRes,
-      momentsRes,
-      friendsRes,
-      usersRes,
-      settingsRes,
-      commentsRes,
-    ] = await rawDb.batch([buildMediaStmt(false), countMediaStmt, ...baseStmts]);
+    hasDimensionsCol = false;
+    const [mediaRes, countRes, settingsRes] = await rawDb.batch([
+      buildMediaStmt(false),
+      countMediaStmt,
+      settingsStmt,
+    ]);
     mediaRows = (mediaRes?.results ?? []) as RawMediaRow[];
     total = Number(
       (countRes?.results?.[0] as { total?: number } | undefined)?.total ?? mediaRows.length,
     );
-    entryCovers = (entryCoversRes?.results ?? []) as RawEntryCoverRow[];
-    entryTranslations = (entryTranslationsRes?.results ?? []) as RawEntryTranslationRow[];
-    momentRows = (momentsRes?.results ?? []) as RawMomentRow[];
-    friendRows = (friendsRes?.results ?? []) as RawFriendRow[];
-    userRows = (usersRes?.results ?? []) as RawUserRow[];
-    settingRows = (settingsRes?.results ?? []) as RawSettingRow[];
-    commentRows = (commentsRes?.results ?? []) as RawCommentRow[];
+    initialSettings = (settingsRes?.results ?? []) as RawSettingRow[];
   }
 
   let s3Cfg: StoredStorageConfig | null = null;
-  const s3SettingRow = settingRows.find((row) => row.key === "storage.s3");
+  const s3SettingRow = initialSettings.find((row) => row.key === "storage.s3");
   if (s3SettingRow?.value_json) {
     try {
       s3Cfg = JSON.parse(s3SettingRow.value_json) as StoredStorageConfig | null;
@@ -312,22 +334,215 @@ export async function listMediaWithReferenceCountsAndS3(
     return { items: [], total, s3Cfg };
   }
 
+  // Fetch media_variants ONLY for the returned page of mediaRows
   const variantsByAsset = new Map<number, MediaVariantDTO[]>();
-  for (const v of variantRows) {
-    const list = variantsByAsset.get(v.asset_id) ?? [];
-    list.push({
-      id: v.id,
-      assetId: v.asset_id,
-      preset: v.preset as MediaVariantPreset,
-      width: v.width,
-      height: v.height,
-      key: v.key,
-      url: v.url,
-      mimeType: v.mime_type,
-      sizeBytes: v.size_bytes,
-      createdAt: v.created_at,
+  if (hasDimensionsCol) {
+    const assetIds = mediaRows.map((r) => r.id);
+    const CHUNK = 80;
+    const variantStmts: D1PreparedStatement[] = [];
+    for (let i = 0; i < assetIds.length; i += CHUNK) {
+      const chunk = assetIds.slice(i, i + CHUNK);
+      const placeholders = chunk.map(() => "?").join(", ");
+      variantStmts.push(
+        rawDb
+          .prepare(
+            `SELECT id, asset_id, preset, width, height, key, url, mime_type, size_bytes, created_at FROM media_variants WHERE asset_id IN (${placeholders}) ORDER BY width ASC`,
+          )
+          .bind(...chunk),
+      );
+    }
+    try {
+      const variantResults =
+        variantStmts.length === 1
+          ? [await variantStmts[0]!.all()]
+          : await rawDb.batch(variantStmts);
+      for (const res of variantResults) {
+        for (const v of (res.results ?? []) as RawMediaVariantRow[]) {
+          const list = variantsByAsset.get(v.asset_id) ?? [];
+          list.push({
+            id: v.id,
+            assetId: v.asset_id,
+            preset: v.preset as MediaVariantPreset,
+            width: v.width,
+            height: v.height,
+            key: v.key,
+            url: v.url,
+            mimeType: v.mime_type,
+            sizeBytes: v.size_bytes,
+            createdAt: v.created_at,
+          });
+          variantsByAsset.set(v.asset_id, list);
+        }
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes("no such table: media_variants")) {
+        throw err;
+      }
+    }
+  }
+
+  const refsIndexedRow = initialSettings.find((row) => row.key === "media.refs_indexed");
+  const isRefsIndexed = refsIndexedRow?.value_json === "true" || refsIndexedRow?.value_json === "1";
+
+  const refsByAsset: MediaReferenceDTO[][] = mediaRows.map(() => []);
+  const buildAssetOutput = () => {
+    const items = mediaRows.map((row, assetIdx) => {
+      const references = refsByAsset[assetIdx]!;
+      const categories: MediaCategory[] = [];
+      if (references.some((ref) => ref.kind === "entry" || ref.kind === "moment")) {
+        categories.push("entry");
+      }
+      if (
+        references.some(
+          (ref) =>
+            ref.kind === "site_avatar" ||
+            ref.kind === "site_favicon" ||
+            ref.kind === "site_footer" ||
+            ref.kind === "user_avatar",
+        )
+      ) {
+        categories.push("branding");
+      }
+
+      return {
+        id: row.id,
+        key: row.key,
+        url: row.url,
+        mimeType: row.mime_type,
+        sizeBytes: row.size_bytes,
+        width: row.width ?? null,
+        height: row.height ?? null,
+        storageBackend: row.storage_backend,
+        uploaderId: row.uploader_id,
+        createdAt: row.created_at,
+        referenceCount: references.length,
+        references,
+        categories,
+        variants: variantsByAsset.get(row.id) ?? [],
+      };
     });
-    variantsByAsset.set(v.asset_id, list);
+    return { items, total, s3Cfg };
+  };
+
+  // Fast O(M) lookup using media_references table
+  const queryMediaReferencesForPage = async () => {
+    const keyToAssetIdxs = new Map<string, number[]>();
+    const allLookupKeys: string[] = [];
+    for (let assetIdx = 0; assetIdx < mediaRows.length; assetIdx++) {
+      const row = mediaRows[assetIdx]!;
+      for (const candidate of [row.key, row.url, `/blob/${encodeStorageKey(row.key)}`]) {
+        if (!candidate) continue;
+        const list = keyToAssetIdxs.get(candidate);
+        if (list) {
+          if (!list.includes(assetIdx)) list.push(assetIdx);
+        } else {
+          keyToAssetIdxs.set(candidate, [assetIdx]);
+          allLookupKeys.push(candidate);
+        }
+      }
+    }
+    if (allLookupKeys.length === 0) return;
+
+    const CHUNK = 80;
+    const stmts: D1PreparedStatement[] = [];
+    for (let i = 0; i < allLookupKeys.length; i += CHUNK) {
+      const chunk = allLookupKeys.slice(i, i + CHUNK);
+      const placeholders = chunk.map(() => "?").join(", ");
+      stmts.push(
+        rawDb
+          .prepare(
+            `SELECT media_key, ref_kind, ref_id, ref_label FROM media_references WHERE media_key IN (${placeholders})`,
+          )
+          .bind(...chunk),
+      );
+    }
+    const results = stmts.length === 1 ? [await stmts[0]!.all()] : await rawDb.batch(stmts);
+    const seenPerAsset = mediaRows.map(() => new Set<string>());
+    for (const res of results) {
+      for (const r of (res.results ?? []) as Array<{
+        media_key: string;
+        ref_kind: MediaReferenceKind;
+        ref_id: number;
+        ref_label: string;
+      }>) {
+        const assetIdxs = keyToAssetIdxs.get(r.media_key);
+        if (!assetIdxs) continue;
+        const dedupeKey = `${r.ref_kind}:${r.ref_id}:${r.ref_label}`;
+        for (const assetIdx of assetIdxs) {
+          if (seenPerAsset[assetIdx]!.has(dedupeKey)) continue;
+          seenPerAsset[assetIdx]!.add(dedupeKey);
+          refsByAsset[assetIdx]!.push({
+            kind: r.ref_kind,
+            ...(r.ref_id > 0 ? { id: r.ref_id } : {}),
+            label: r.ref_label,
+          });
+        }
+      }
+    }
+  };
+
+  if (isRefsIndexed) {
+    await queryMediaReferencesForPage();
+    return buildAssetOutput();
+  }
+
+  let hasRefTable = false;
+  let trCount = 0;
+  try {
+    const [refCheck, trCountRes] = await rawDb.batch([
+      rawDb.prepare("SELECT 1 FROM media_references LIMIT 1"),
+      rawDb.prepare("SELECT COUNT(*) AS cnt FROM entry_translations"),
+    ]);
+    void refCheck;
+    hasRefTable = true;
+    trCount = Number((trCountRes?.results?.[0] as { cnt?: number } | undefined)?.cnt ?? 0);
+  } catch {
+    hasRefTable = false;
+  }
+
+  // If DB is huge (>150 translations) and not yet backfilled, avoid pulling 20MB+ in one request:
+  // read media_references + lightweight metadata tables so we never trigger 500/503.
+  if (hasRefTable && trCount > 150) {
+    await queryMediaReferencesForPage();
+    return buildAssetOutput();
+  }
+
+  // Legacy / small-DB scan (chunked entry_translations to stay well within D1 limits)
+  const [entryCoversRes, momentsRes, friendsRes, usersRes, settingsRes, commentsRes] =
+    await rawDb.batch([
+      rawDb.prepare("SELECT id, slug, cover_image FROM entries"),
+      rawDb.prepare("SELECT id, content_md, media_json, translations_json FROM moments"),
+      rawDb.prepare("SELECT id, name, avatar_url FROM friends WHERE avatar_url != ''"),
+      rawDb.prepare(
+        "SELECT id, username, display_name, avatar_url FROM users WHERE avatar_url IS NOT NULL AND avatar_url != ''",
+      ),
+      rawDb.prepare(
+        "SELECT key, value_json FROM site_settings WHERE key IN ('storage.s3', 'site.avatar', 'site.favicon', 'site.footer', 'friends.notice') OR instr(value_json, '/') > 0 OR instr(value_json, '.') > 0",
+      ),
+      rawDb.prepare(
+        "SELECT id, entry_id, content FROM comments WHERE instr(content, '/') > 0 OR instr(content, '.') > 0",
+      ),
+    ]);
+
+  const entryCovers = (entryCoversRes?.results ?? []) as RawEntryCoverRow[];
+  const momentRows = (momentsRes?.results ?? []) as RawMomentRow[];
+  const friendRows = (friendsRes?.results ?? []) as RawFriendRow[];
+  const userRows = (usersRes?.results ?? []) as RawUserRow[];
+  const settingRows = (settingsRes?.results ?? []) as RawSettingRow[];
+  const commentRows = (commentsRes?.results ?? []) as RawCommentRow[];
+
+  const entryTranslations: RawEntryTranslationRow[] = [];
+  for (let trOffset = 0; ; trOffset += 50) {
+    const trRes = await rawDb
+      .prepare(
+        "SELECT entry_id, title, CASE WHEN content_md != '' THEN content_md ELSE rendered_html END AS body FROM entry_translations ORDER BY sort_order ASC, id ASC LIMIT 50 OFFSET ?",
+      )
+      .bind(trOffset)
+      .all<RawEntryTranslationRow>();
+    const chunk = trRes.results ?? [];
+    entryTranslations.push(...chunk);
+    if (chunk.length < 50) break;
   }
 
   const entryLabelById = new Map<number, string>();
@@ -343,7 +558,6 @@ export async function listMediaWithReferenceCountsAndS3(
   }
 
   const scanText = createAssetMatcher(mediaRows);
-  const refsByAsset: MediaReferenceDTO[][] = mediaRows.map(() => []);
   const matchedEntryIdsByAsset: Array<Set<number>> = mediaRows.map(() => new Set<number>());
   const matched = new Set<number>();
 
@@ -427,40 +641,32 @@ export async function listMediaWithReferenceCountsAndS3(
     }
   }
 
-  const items = mediaRows.map((row, assetIdx) => {
-    const references = refsByAsset[assetIdx]!;
-    const categories: MediaCategory[] = [];
-    if (references.some((ref) => ref.kind === "entry" || ref.kind === "moment")) {
-      categories.push("entry");
+  // If media_references exists and DB is small, backfill it and enable fast path
+  if (hasRefTable) {
+    const backfillStmts: D1PreparedStatement[] = [];
+    for (let assetIdx = 0; assetIdx < mediaRows.length; assetIdx++) {
+      const row = mediaRows[assetIdx]!;
+      for (const ref of refsByAsset[assetIdx]!) {
+        backfillStmts.push(
+          rawDb
+            .prepare(
+              "INSERT OR IGNORE INTO media_references (media_key, ref_kind, ref_id, ref_label) VALUES (?, ?, ?, ?)",
+            )
+            .bind(row.key, ref.kind, ref.id ?? 0, ref.label),
+        );
+      }
     }
-    if (
-      references.some(
-        (ref) =>
-          ref.kind === "site_avatar" ||
-          ref.kind === "site_favicon" ||
-          ref.kind === "site_footer" ||
-          ref.kind === "user_avatar",
-      )
-    ) {
-      categories.push("branding");
+    backfillStmts.push(
+      rawDb
+        .prepare(
+          "INSERT OR REPLACE INTO site_settings (key, value_json, is_public, updated_at) VALUES ('media.refs_indexed', 'true', 0, ?)",
+        )
+        .bind(new Date().toISOString()),
+    );
+    for (let i = 0; i < backfillStmts.length; i += 50) {
+      await rawDb.batch(backfillStmts.slice(i, i + 50));
     }
+  }
 
-    return {
-      id: row.id,
-      key: row.key,
-      url: row.url,
-      mimeType: row.mime_type,
-      sizeBytes: row.size_bytes,
-      width: row.width ?? null,
-      height: row.height ?? null,
-      storageBackend: row.storage_backend,
-      uploaderId: row.uploader_id,
-      createdAt: row.created_at,
-      referenceCount: references.length,
-      references,
-      categories,
-      variants: variantsByAsset.get(row.id) ?? [],
-    };
-  });
-  return { items, total, s3Cfg };
+  return buildAssetOutput();
 }

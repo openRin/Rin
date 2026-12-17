@@ -1074,9 +1074,7 @@ export async function exportRinArchiveStream(
 ): Promise<ReadableStream<Uint8Array>> {
   const [
     entryBatchRes,
-    trBatchRes,
     tagBatchRes,
-    momentBatchRes,
     commentBatchRes,
     friendBatchRes,
     userBatchRes,
@@ -1084,11 +1082,9 @@ export async function exportRinArchiveStream(
     s3SettingRes,
   ] = await db.batch([
     db.prepare("SELECT * FROM entries ORDER BY id ASC"),
-    db.prepare("SELECT * FROM entry_translations ORDER BY sort_order ASC, id ASC"),
     db.prepare(
       "SELECT et.entry_id, t.name FROM entry_tags et INNER JOIN tags t ON et.tag_id = t.id",
     ),
-    db.prepare("SELECT * FROM moments ORDER BY id ASC"),
     db.prepare("SELECT * FROM comments ORDER BY id ASC"),
     db.prepare("SELECT * FROM friends ORDER BY sort_order ASC, id ASC"),
     db.prepare("SELECT id, username, display_name FROM users"),
@@ -1099,9 +1095,7 @@ export async function exportRinArchiveStream(
   ]);
 
   const entryRows = (entryBatchRes?.results ?? []) as TableRow<"entries">[];
-  const trRows = (trBatchRes?.results ?? []) as TableRow<"entry_translations">[];
   const tagJoinRows = (tagBatchRes?.results ?? []) as Array<{ entry_id: number; name: string }>;
-  const momentRows = (momentBatchRes?.results ?? []) as TableRow<"moments">[];
   const commentRows = (commentBatchRes?.results ?? []) as TableRow<"comments">[];
   const friendRows = (friendBatchRes?.results ?? []) as TableRow<"friends">[];
   const userRows = (userBatchRes?.results ?? []) as Array<{
@@ -1119,12 +1113,6 @@ export async function exportRinArchiveStream(
 
   const userById = new Map(userRows.map((u) => [u.id, u]));
   const entrySlugById = new Map(entryRows.map((e) => [e.id, e.slug]));
-  const trByEntry = new Map<number, typeof trRows>();
-  for (const tr of trRows) {
-    const list = trByEntry.get(tr.entry_id) ?? [];
-    list.push(tr);
-    trByEntry.set(tr.entry_id, list);
-  }
   const tagsByEntry = new Map<number, string[]>();
   for (const row of tagJoinRows) {
     const list = tagsByEntry.get(row.entry_id) ?? [];
@@ -1167,173 +1155,229 @@ export async function exportRinArchiveStream(
     const usedPostDirs = new Set<string>();
     const usedPageDirs = new Set<string>();
 
-    for (const e of entryRows) {
-      const type: EntryType = e.type === "page" ? "page" : "post";
-      const rootDir = type === "page" ? "pages" : "posts";
-      const used = type === "page" ? usedPageDirs : usedPostDirs;
-      const folder = allocateUniqueFolderName(e.slug, String(e.id), used);
-      const dir = `${rootDir}/${folder}`;
-      const eTrs = trByEntry.get(e.id) ?? [];
-      const tags = tagsByEntry.get(e.id) ?? [];
+    for (const entryChunk of chunkArray(entryRows, 40)) {
+      const ids = entryChunk.map((e) => e.id);
+      const placeholders = ids.map(() => "?").join(", ");
+      const chunkTrRes = await db
+        .prepare(
+          `SELECT id, entry_id, locale, title, summary, ai_summary, content_md, sort_order FROM entry_translations WHERE entry_id IN (${placeholders}) ORDER BY sort_order ASC, id ASC`,
+        )
+        .bind(...ids)
+        .all<
+          Pick<
+            TableRow<"entry_translations">,
+            | "id"
+            | "entry_id"
+            | "locale"
+            | "title"
+            | "summary"
+            | "ai_summary"
+            | "content_md"
+            | "sort_order"
+          >
+        >();
+      const chunkTrByEntry = new Map<number, NonNullable<typeof chunkTrRes.results>>();
+      for (const tr of chunkTrRes.results ?? []) {
+        const list = chunkTrByEntry.get(tr.entry_id) ?? [];
+        list.push(tr);
+        chunkTrByEntry.set(tr.entry_id, list);
+      }
 
-      let fileIdx = 0;
-      const inlineDedupe = new Map<string, string>();
-      const localUrlMap = new Map<string, string>();
-      const pendingUrls = new Set<string>();
-      if (e.cover_image) pendingUrls.add(e.cover_image);
+      for (const e of entryChunk) {
+        const type: EntryType = e.type === "page" ? "page" : "post";
+        const rootDir = type === "page" ? "pages" : "posts";
+        const used = type === "page" ? usedPageDirs : usedPostDirs;
+        const folder = allocateUniqueFolderName(e.slug, String(e.id), used);
+        const dir = `${rootDir}/${folder}`;
+        const eTrs = chunkTrByEntry.get(e.id) ?? [];
+        const tags = tagsByEntry.get(e.id) ?? [];
 
-      const processedTrs = eTrs.map((tr) => {
-        const cleanedMd = extractInlineDataImagesToRelative(
-          tr.content_md,
-          (mimeType, ext, bytes, dedupeKey) => {
-            const existing = inlineDedupe.get(dedupeKey);
-            if (existing) return existing;
-            fileIdx += 1;
-            const filename = `${String(fileIdx).padStart(4, "0")}.${ext}`;
-            const rel = `./${filename}`;
-            inlineDedupe.set(dedupeKey, rel);
-            writer.writeImage(`${dir}/${filename}`, mimeType, bytes);
-            return rel;
-          },
-        );
-        for (const u of extractImageUrlsFromText(cleanedMd)) {
-          pendingUrls.add(u);
-        }
-        return { tr, contentMd: cleanedMd };
-      });
+        let fileIdx = 0;
+        const inlineDedupe = new Map<string, string>();
+        const localUrlMap = new Map<string, string>();
+        const pendingUrls = new Set<string>();
+        if (e.cover_image) pendingUrls.add(e.cover_image);
 
-      await fetchImagesConcurrently(
-        [...pendingUrls],
-        env,
-        exportS3Cfg,
-        mediaByUrl,
-        failedUrls,
-        ({ url, bytes, mimeType }) => {
-          const resolved = resolveImageMimeAndExt(bytes, mimeType, url);
-          const isCoverOnly = url === e.cover_image && !localUrlMap.has(url);
-          let filename: string;
-          if (isCoverOnly) {
-            filename = `cover.${resolved.ext}`;
-          } else {
-            fileIdx += 1;
-            filename = `${String(fileIdx).padStart(4, "0")}.${resolved.ext}`;
+        const processedTrs = eTrs.map((tr) => {
+          const cleanedMd = extractInlineDataImagesToRelative(
+            tr.content_md,
+            (mimeType, ext, bytes, dedupeKey) => {
+              const existing = inlineDedupe.get(dedupeKey);
+              if (existing) return existing;
+              fileIdx += 1;
+              const filename = `${String(fileIdx).padStart(4, "0")}.${ext}`;
+              const rel = `./${filename}`;
+              inlineDedupe.set(dedupeKey, rel);
+              writer.writeImage(`${dir}/${filename}`, mimeType, bytes);
+              return rel;
+            },
+          );
+          for (const u of extractImageUrlsFromText(cleanedMd)) {
+            pendingUrls.add(u);
           }
-          localUrlMap.set(url, `./${filename}`);
-          writer.writeImage(`${dir}/${filename}`, resolved.mimeType, bytes);
-        },
-      );
+          return { tr, contentMd: cleanedMd };
+        });
 
-      const rewrittenCover = e.cover_image ? rewriteExportUrls(e.cover_image, localUrlMap) : null;
-      const entryStatus = e.status as EntryStatus;
-
-      processedTrs.forEach(({ tr, contentMd }, idx) => {
-        const mdBody = rewriteExportUrls(contentMd, localUrlMap);
-        const filename = idx === 0 ? `${dir}/index.md` : `${dir}/index.${tr.locale}.md`;
-        const mdText = buildFeedMarkdownFile(
-          {
-            id: e.id,
-            type,
-            slug: e.slug,
-            locale: tr.locale,
-            title: tr.title,
-            summary: tr.summary,
-            aiSummary: tr.ai_summary,
-            status: entryStatus,
-            listed: Boolean(e.listed),
-            pinned: Boolean(e.pinned),
-            cover: rewrittenCover,
-            tags,
-            sortOrder: idx,
-            createdAt: e.created_at,
-            updatedAt: e.updated_at,
-            publishedAt: e.published_at,
+        await fetchImagesConcurrently(
+          [...pendingUrls],
+          env,
+          exportS3Cfg,
+          mediaByUrl,
+          failedUrls,
+          ({ url, bytes, mimeType }) => {
+            const resolved = resolveImageMimeAndExt(bytes, mimeType, url);
+            const isCoverOnly = url === e.cover_image && !localUrlMap.has(url);
+            let filename: string;
+            if (isCoverOnly) {
+              filename = `cover.${resolved.ext}`;
+            } else {
+              fileIdx += 1;
+              filename = `${String(fileIdx).padStart(4, "0")}.${resolved.ext}`;
+            }
+            localUrlMap.set(url, `./${filename}`);
+            writer.writeImage(`${dir}/${filename}`, resolved.mimeType, bytes);
           },
-          mdBody,
         );
-        writer.writeDeflate(filename, strToU8(mdText));
-      });
+
+        const rewrittenCover = e.cover_image ? rewriteExportUrls(e.cover_image, localUrlMap) : null;
+        const entryStatus = e.status as EntryStatus;
+
+        processedTrs.forEach(({ tr, contentMd }, idx) => {
+          const mdBody = rewriteExportUrls(contentMd, localUrlMap);
+          const filename = idx === 0 ? `${dir}/index.md` : `${dir}/index.${tr.locale}.md`;
+          const mdText = buildFeedMarkdownFile(
+            {
+              id: e.id,
+              type,
+              slug: e.slug,
+              locale: tr.locale,
+              title: tr.title,
+              summary: tr.summary,
+              aiSummary: tr.ai_summary,
+              status: entryStatus,
+              listed: Boolean(e.listed),
+              pinned: Boolean(e.pinned),
+              cover: rewrittenCover,
+              tags,
+              sortOrder: idx,
+              createdAt: e.created_at,
+              updatedAt: e.updated_at,
+              publishedAt: e.published_at,
+            },
+            mdBody,
+          );
+          writer.writeDeflate(filename, strToU8(mdText));
+        });
+      }
     }
 
-    for (let mIdx = 0; mIdx < momentRows.length; mIdx += 1) {
-      const m = momentRows[mIdx]!;
-      const dir = `moments/${String(m.id ?? mIdx + 1).padStart(4, "0")}`;
-      let fileIdx = 0;
-      const inlineDedupe = new Map<string, string>();
-      const localUrlMap = new Map<string, string>();
-      const pendingUrls = new Set<string>();
+    let momentGlobalIdx = 0;
+    for (let momentOffset = 0; ; momentOffset += 100) {
+      const momentChunkRes = await db
+        .prepare(
+          "SELECT id, author_id, content_md, media_json, translations_json, created_at, updated_at FROM moments ORDER BY id ASC LIMIT 100 OFFSET ?",
+        )
+        .bind(momentOffset)
+        .all<
+          Pick<
+            TableRow<"moments">,
+            | "id"
+            | "author_id"
+            | "content_md"
+            | "media_json"
+            | "translations_json"
+            | "created_at"
+            | "updated_at"
+          >
+        >();
+      const momentChunk = momentChunkRes.results ?? [];
+      for (const m of momentChunk) {
+        const mIdx = momentGlobalIdx++;
+        const dir = `moments/${String(m.id ?? mIdx + 1).padStart(4, "0")}`;
+        let fileIdx = 0;
+        const inlineDedupe = new Map<string, string>();
+        const localUrlMap = new Map<string, string>();
+        const pendingUrls = new Set<string>();
 
-      const allocInline = (mimeType: string, ext: string, bytes: Uint8Array, dedupeKey: string) => {
-        const existing = inlineDedupe.get(dedupeKey);
-        if (existing) return existing;
-        fileIdx += 1;
-        const filename = `${String(fileIdx).padStart(4, "0")}.${ext}`;
-        const rel = `./${filename}`;
-        inlineDedupe.set(dedupeKey, rel);
-        writer.writeImage(`${dir}/${filename}`, mimeType, bytes);
-        return rel;
-      };
+        const allocInline = (
+          mimeType: string,
+          ext: string,
+          bytes: Uint8Array,
+          dedupeKey: string,
+        ) => {
+          const existing = inlineDedupe.get(dedupeKey);
+          if (existing) return existing;
+          fileIdx += 1;
+          const filename = `${String(fileIdx).padStart(4, "0")}.${ext}`;
+          const rel = `./${filename}`;
+          inlineDedupe.set(dedupeKey, rel);
+          writer.writeImage(`${dir}/${filename}`, mimeType, bytes);
+          return rel;
+        };
 
-      const cleanedContent = extractInlineDataImagesToRelative(m.content_md, allocInline);
-      for (const u of extractImageUrlsFromText(cleanedContent)) pendingUrls.add(u);
+        const cleanedContent = extractInlineDataImagesToRelative(m.content_md, allocInline);
+        for (const u of extractImageUrlsFromText(cleanedContent)) pendingUrls.add(u);
 
-      let mediaUrls: string[] = [];
-      try {
-        mediaUrls = JSON.parse(m.media_json) as string[];
-      } catch {
-        mediaUrls = [];
-      }
-      for (const u of mediaUrls) pendingUrls.add(u);
+        let mediaUrls: string[] = [];
+        try {
+          mediaUrls = JSON.parse(m.media_json) as string[];
+        } catch {
+          mediaUrls = [];
+        }
+        for (const u of mediaUrls) pendingUrls.add(u);
 
-      const cleanedTranslations: Array<{ locale: string; contentMd: string }> = [];
-      try {
-        const parsed = JSON.parse(m.translations_json) as Record<string, { contentMd?: string }>;
-        if (parsed && typeof parsed === "object") {
-          for (const [loc, val] of Object.entries(parsed)) {
-            if (val?.contentMd) {
-              const md = extractInlineDataImagesToRelative(val.contentMd, allocInline);
-              cleanedTranslations.push({ locale: loc, contentMd: md });
-              for (const u of extractImageUrlsFromText(md)) pendingUrls.add(u);
+        const cleanedTranslations: Array<{ locale: string; contentMd: string }> = [];
+        try {
+          const parsed = JSON.parse(m.translations_json) as Record<string, { contentMd?: string }>;
+          if (parsed && typeof parsed === "object") {
+            for (const [loc, val] of Object.entries(parsed)) {
+              if (val?.contentMd) {
+                const md = extractInlineDataImagesToRelative(val.contentMd, allocInline);
+                cleanedTranslations.push({ locale: loc, contentMd: md });
+                for (const u of extractImageUrlsFromText(md)) pendingUrls.add(u);
+              }
             }
           }
+        } catch {
+          // Ignore malformed translations JSON
         }
-      } catch {
-        // Ignore malformed translations JSON
-      }
 
-      await fetchImagesConcurrently(
-        [...pendingUrls],
-        env,
-        exportS3Cfg,
-        mediaByUrl,
-        failedUrls,
-        ({ url, bytes, mimeType }) => {
-          const resolved = resolveImageMimeAndExt(bytes, mimeType, url);
-          fileIdx += 1;
-          const filename = `${String(fileIdx).padStart(4, "0")}.${resolved.ext}`;
-          localUrlMap.set(url, `./${filename}`);
-          writer.writeImage(`${dir}/${filename}`, resolved.mimeType, bytes);
-        },
-      );
-
-      const rewrittenMedia = mediaUrls.map((u) => rewriteExportUrls(u, localUrlMap));
-      const primaryMd = buildMomentMarkdownFile(
-        {
-          id: m.id,
-          media: rewrittenMedia,
-          createdAt: m.created_at,
-          updatedAt: m.updated_at,
-        },
-        rewriteExportUrls(cleanedContent, localUrlMap),
-      );
-      writer.writeDeflate(`${dir}/index.md`, strToU8(primaryMd));
-
-      for (const tr of cleanedTranslations) {
-        const trMd = buildMomentMarkdownFile(
-          { id: m.id, locale: tr.locale },
-          rewriteExportUrls(tr.contentMd, localUrlMap),
+        await fetchImagesConcurrently(
+          [...pendingUrls],
+          env,
+          exportS3Cfg,
+          mediaByUrl,
+          failedUrls,
+          ({ url, bytes, mimeType }) => {
+            const resolved = resolveImageMimeAndExt(bytes, mimeType, url);
+            fileIdx += 1;
+            const filename = `${String(fileIdx).padStart(4, "0")}.${resolved.ext}`;
+            localUrlMap.set(url, `./${filename}`);
+            writer.writeImage(`${dir}/${filename}`, resolved.mimeType, bytes);
+          },
         );
-        writer.writeDeflate(`${dir}/index.${tr.locale}.md`, strToU8(trMd));
+
+        const rewrittenMedia = mediaUrls.map((u) => rewriteExportUrls(u, localUrlMap));
+        const primaryMd = buildMomentMarkdownFile(
+          {
+            id: m.id,
+            media: rewrittenMedia,
+            createdAt: m.created_at,
+            updatedAt: m.updated_at,
+          },
+          rewriteExportUrls(cleanedContent, localUrlMap),
+        );
+        writer.writeDeflate(`${dir}/index.md`, strToU8(primaryMd));
+
+        for (const tr of cleanedTranslations) {
+          const trMd = buildMomentMarkdownFile(
+            { id: m.id, locale: tr.locale },
+            rewriteExportUrls(tr.contentMd, localUrlMap),
+          );
+          writer.writeDeflate(`${dir}/index.${tr.locale}.md`, strToU8(trMd));
+        }
       }
+      if (momentChunk.length < 100) break;
     }
 
     const friendAvatarUrls = [

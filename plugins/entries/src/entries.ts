@@ -28,6 +28,7 @@ import {
   resolveTaskQueue,
   type ServerEnv,
   safeJsonParse,
+  syncMediaReferencesSafe,
   validateJson,
 } from "@openrin/server/plugin-helpers";
 import { registerEntryBatchRoutes } from "./entries-batch.ts";
@@ -380,6 +381,13 @@ export function createEntryRoutes() {
       batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }>,
     );
 
+    const refTexts: Array<string | null | undefined> = [input.coverImage];
+    for (const tr of input.translations) {
+      refTexts.push(tr.contentMd, tr.renderedHtml);
+    }
+    const refLabel = input.translations.find((t) => t.title.trim())?.title.trim() || finalSlug;
+    await syncMediaReferencesSafe(c.get("rawDb"), "entry", created.id, refLabel, refTexts);
+
     if (host) {
       await host.kernel.events.parallel("entry:after-create", {
         entryId: created.id,
@@ -533,6 +541,13 @@ export function createEntryRoutes() {
       batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }>,
     );
 
+    const refTexts: Array<string | null | undefined> = [input.coverImage];
+    for (const tr of input.translations) {
+      refTexts.push(tr.contentMd, tr.renderedHtml);
+    }
+    const refLabel = input.translations.find((t) => t.title.trim())?.title.trim() || nextSlug;
+    await syncMediaReferencesSafe(c.get("rawDb"), "entry", id, refLabel, refTexts);
+
     if (host) {
       await host.kernel.events.parallel("entry:after-update", {
         entryId: id,
@@ -572,6 +587,8 @@ export function createEntryRoutes() {
     const cacheEpoch = parseCacheEpochFromBatchResult(
       results[1] as D1Result<{ value_json?: string }>,
     );
+
+    await syncMediaReferencesSafe(c.get("rawDb"), "entry", id, "", []);
 
     const host = c.get("pluginHost");
     if (host) {

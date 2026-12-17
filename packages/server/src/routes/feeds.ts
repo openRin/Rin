@@ -21,12 +21,28 @@ async function loadFeedData(
   locale: SupportedLocale | null;
   items: FeedItemWithHtml[];
 }> {
-  const batch = await fetchPublishedEntriesBatchFast(d1, { type: "post", includeHtml: true });
+  const requestedLocale = localeParam ? normalizeLocaleTag(localeParam) : undefined;
+  if (localeParam && !requestedLocale) {
+    const batch = await fetchPublishedEntriesBatchFast(d1, {
+      type: "post",
+      includeHtml: false,
+      pagination: { limit: 1, offset: 0 },
+    });
+    return { site: batch.site, locale: null, items: [] };
+  }
+  const batch = await fetchPublishedEntriesBatchFast(d1, {
+    type: "post",
+    includeHtml: true,
+    pagination: {
+      limit: 30,
+      offset: 0,
+      ...(requestedLocale ? { locale: requestedLocale } : {}),
+    },
+  });
   const site = batch.site;
   let locale: SupportedLocale | null = site.i18n.defaultLocale;
-  if (localeParam) {
-    const normalized = normalizeLocaleTag(localeParam);
-    locale = normalized && site.i18n.enabledLocales.includes(normalized) ? normalized : null;
+  if (requestedLocale) {
+    locale = site.i18n.enabledLocales.includes(requestedLocale) ? requestedLocale : null;
   }
   if (!locale) {
     return { site, locale: null, items: [] };

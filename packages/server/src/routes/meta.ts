@@ -301,15 +301,21 @@ export function createPublicMetaApp() {
   app.get("/sitemap.xml", async (c) => {
     const origin = new URL(c.req.url).origin;
     const session = getReadSession(c.env.DB);
-    const [settingsRes, entriesRes] = await session.batch([
+    const [settingsRes, postsRes, pagesRes] = await session.batch([
       session
         .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?)")
         .bind(SETTING_KEYS.I18N_CONFIG, SETTING_KEYS.CACHE_EPOCH),
       session.prepare(
-        "SELECT e.id, e.slug, e.type, e.updated_at, t.locale " +
-          "FROM entries e INNER JOIN entry_translations t ON t.entry_id = e.id " +
-          `WHERE e.type IN ('post', 'page') AND ${PUBLIC_ENTRY_LISTED_SQL} ` +
-          "ORDER BY e.type ASC, e.pinned DESC, e.published_at DESC, e.id DESC, t.sort_order ASC, t.id ASC",
+        "SELECT e.id, e.slug, e.type, e.updated_at, " +
+          "(SELECT GROUP_CONCAT(t.locale) FROM (SELECT locale FROM entry_translations WHERE entry_id = e.id ORDER BY sort_order ASC, id ASC) t) AS locales_csv " +
+          `FROM entries e WHERE e.type = 'post' AND ${PUBLIC_ENTRY_LISTED_SQL} ` +
+          "ORDER BY e.pinned DESC, e.published_at DESC, e.id DESC LIMIT 500",
+      ),
+      session.prepare(
+        "SELECT e.id, e.slug, e.type, e.updated_at, " +
+          "(SELECT GROUP_CONCAT(t.locale) FROM (SELECT locale FROM entry_translations WHERE entry_id = e.id ORDER BY sort_order ASC, id ASC) t) AS locales_csv " +
+          `FROM entries e WHERE e.type = 'page' AND ${PUBLIC_ENTRY_LISTED_SQL} ` +
+          "ORDER BY e.pinned DESC, e.published_at DESC, e.id DESC LIMIT 200",
       ),
     ]);
 
@@ -344,48 +350,37 @@ export function createPublicMetaApp() {
       urlNodes.push({ loc: alt.href, alternates: homeAlternates });
     }
 
-    const entryMap = new Map<
-      number,
-      { slug: string; type: string; updatedAt: string; locales: SupportedLocale[] }
-    >();
-    const rows = (entriesRes?.results ?? []) as Array<{
-      id: number;
-      slug: string;
-      type: string;
-      updated_at: string;
-      locale: string;
-    }>;
-    for (const row of rows) {
-      let item = entryMap.get(row.id);
-      if (!item) {
-        item = {
-          slug: row.slug,
-          type: row.type,
-          updatedAt: row.updated_at,
-          locales: [],
-        };
-        entryMap.set(row.id, item);
-      }
-      const loc = row.locale as SupportedLocale;
-      if (enabledLocales.includes(loc) && !item.locales.includes(loc)) {
-        item.locales.push(loc);
-      }
-    }
+    const rows = [
+      ...((postsRes?.results ?? []) as Array<{
+        id: number;
+        slug: string;
+        type: string;
+        updated_at: string;
+        locales_csv: string | null;
+      }>),
+      ...((pagesRes?.results ?? []) as Array<{
+        id: number;
+        slug: string;
+        type: string;
+        updated_at: string;
+        locales_csv: string | null;
+      }>),
+    ];
 
     const seenLocs = new Set(urlNodes.map((n) => n.loc));
-    let postCount = 0;
-    let pageCount = 0;
-    for (const entry of entryMap.values()) {
-      if (entry.type === "post") {
-        if (postCount >= 500) continue;
-        postCount += 1;
-      } else {
-        if (pageCount >= 200) continue;
-        pageCount += 1;
+    for (const entry of rows) {
+      const locales: SupportedLocale[] = [];
+      if (entry.locales_csv) {
+        for (const rawLoc of entry.locales_csv.split(",")) {
+          const loc = rawLoc as SupportedLocale;
+          if (enabledLocales.includes(loc) && !locales.includes(loc)) {
+            locales.push(loc);
+          }
+        }
       }
+      if (locales.length === 0) continue;
 
       const basePath = entry.type === "page" ? `/${entry.slug}` : `/post/${entry.slug}`;
-      const locales = entry.locales;
       const alternates = locales.map((loc) => ({
         hreflang: loc,
         href: `${origin}${buildLocalizedPath(basePath, loc, defaultLocale)}`,
@@ -395,7 +390,7 @@ export function createPublicMetaApp() {
           seenLocs.add(alt.href);
           urlNodes.push({
             loc: alt.href,
-            lastmod: entry.updatedAt.slice(0, 10),
+            lastmod: entry.updated_at.slice(0, 10),
             alternates,
           });
         }

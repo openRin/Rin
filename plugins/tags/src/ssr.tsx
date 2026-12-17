@@ -1,7 +1,6 @@
 /** @jsxImportSource @openrin/theme-sdk */
 import type { TagDTO } from "@openrin/contracts/lite";
 import {
-  type FastBatchContributor,
   fetchPublishedEntriesBatchFast,
   NAV_PAGES_SQL,
   PUBLIC_ENTRY_LISTED_SQL,
@@ -188,45 +187,11 @@ export default defineSsrPlugin({
         },
         async load({ db, preloadedSite }, params) {
           const tagSlug = params.slug!;
-          const tagsDetailContributor: FastBatchContributor = {
-            buildStatements(session, ctx) {
-              return [
-                session
-                  .prepare(
-                    `SELECT et.entry_id, tg.id AS tag_id, tg.slug, tg.name FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id INNER JOIN entries e ON et.entry_id = e.id WHERE e.type = ? AND ${PUBLIC_ENTRY_LISTED_SQL}`,
-                  )
-                  .bind(ctx.type),
-                session
-                  .prepare(
-                    `SELECT t.id, t.slug, t.name FROM tags t WHERE t.slug = ? AND EXISTS (SELECT 1 FROM entry_tags et INNER JOIN entries e ON e.id = et.entry_id WHERE et.tag_id = t.id AND e.type = ? AND ${PUBLIC_ENTRY_LISTED_SQL}) LIMIT 1`,
-                  )
-                  .bind(tagSlug, ctx.type),
-              ];
-            },
-            parseResults(results, offset, state) {
-              const rows = (results[offset]?.results ?? []) as Array<{
-                entry_id: number;
-                tag_id: number;
-                slug: string;
-                name: string;
-              }>;
-              const map = new Map<number, TagDTO[]>();
-              for (const row of rows) {
-                const list = map.get(row.entry_id) ?? [];
-                list.push({ id: row.tag_id, slug: row.slug, name: row.name });
-                map.set(row.entry_id, list);
-              }
-              state.tagsByEntry = map;
-              state.matchedTag = (results[offset + 1]?.results?.[0] ?? null) as TagDTO | null;
-              return 2;
-            },
-          };
-
           const batch = await fetchPublishedEntriesBatchFast(db as unknown as D1Database, {
             type: "post",
             tagSlug,
             preloadedSite: preloadedSite as never,
-            contributors: [tagsDetailContributor],
+            pagination: { limit: 100, offset: 0 },
           });
           if (!batch.tag) return null;
           return {

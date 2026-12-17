@@ -136,9 +136,14 @@ export function parseSiteResult(
 export async function fetchSiteContextFast(d1: D1Database): Promise<PublicSiteConfig> {
   try {
     const session = getReadSession(d1);
-    const { results, variantsByUrl } = await runBatchWithMediaVariants(session, [
+    const results = await session.batch([
       session.prepare(SITE_SQL),
       session.prepare(NAV_PAGES_SQL),
+    ]);
+    const rawSite = parseSiteBatch(results);
+    const variantsByUrl = await fetchMediaVariantsForUrls(session, [
+      rawSite.siteAvatar,
+      rawSite.siteFavicon,
     ]);
     return parseSiteBatch(results, variantsByUrl);
   } catch {
@@ -162,6 +167,81 @@ interface RawFriendRow {
 
 export const MEDIA_VARIANTS_LOOKUP_SQL =
   "SELECT a.url AS asset_url, v.id, v.asset_id, v.preset, v.width, v.height, v.key, v.url, v.mime_type, v.size_bytes, v.created_at FROM media_variants v INNER JOIN media_assets a ON a.id = v.asset_id ORDER BY v.width ASC";
+
+const HTML_IMG_SRC_RE = /\bsrc=["']([^"']+)["']/gi;
+
+export function extractImageUrlsFromHtml(html: string | null | undefined): string[] {
+  if (!html?.includes("src=")) return [];
+  const urls: string[] = [];
+  HTML_IMG_SRC_RE.lastIndex = 0;
+  let match: RegExpExecArray | null = HTML_IMG_SRC_RE.exec(html);
+  while (match !== null) {
+    if (match[1]) urls.push(match[1]);
+    match = HTML_IMG_SRC_RE.exec(html);
+  }
+  return urls;
+}
+
+export function collectCandidateMediaUrls(urls: Iterable<string | null | undefined>): string[] {
+  const candidates = new Set<string>();
+  for (const raw of urls) {
+    if (!raw) continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    candidates.add(trimmed);
+    const qIdx = trimmed.indexOf("?");
+    const hIdx = trimmed.indexOf("#");
+    const cut = qIdx === -1 ? hIdx : hIdx === -1 ? qIdx : Math.min(qIdx, hIdx);
+    const withoutQuery = cut === -1 ? trimmed : trimmed.slice(0, cut);
+    if (withoutQuery) {
+      candidates.add(withoutQuery);
+      const blobIdx = withoutQuery.indexOf("/blob/");
+      if (blobIdx >= 0) {
+        candidates.add(withoutQuery.slice(blobIdx));
+      }
+    }
+  }
+  return [...candidates];
+}
+
+export async function fetchMediaVariantsForUrls(
+  session: FastD1Client,
+  urls: Iterable<string | null | undefined>,
+): Promise<Map<string, readonly MediaVariantDTO[]>> {
+  const candidates = collectCandidateMediaUrls(urls);
+  if (candidates.length === 0) return new Map();
+
+  const CHUNK = 80;
+  const stmts: D1PreparedStatement[] = [];
+  for (let i = 0; i < candidates.length; i += CHUNK) {
+    const chunk = candidates.slice(i, i + CHUNK);
+    const placeholders = chunk.map(() => "?").join(", ");
+    stmts.push(
+      session
+        .prepare(
+          `SELECT a.url AS asset_url, v.id, v.asset_id, v.preset, v.width, v.height, v.key, v.url, v.mime_type, v.size_bytes, v.created_at FROM media_variants v INNER JOIN media_assets a ON a.id = v.asset_id WHERE a.url IN (${placeholders}) ORDER BY v.width ASC`,
+        )
+        .bind(...chunk),
+    );
+  }
+
+  try {
+    const results = stmts.length === 1 ? [await stmts[0]!.all()] : await session.batch(stmts);
+    const rows: RawMediaVariantLookupRow[] = [];
+    for (const res of results) {
+      if (res.results) {
+        rows.push(...(res.results as RawMediaVariantLookupRow[]));
+      }
+    }
+    return parseMediaVariantsLookup(rows);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!msg.includes("no such table: media_variants") && !msg.includes("no such column: width")) {
+      throw err;
+    }
+    return new Map();
+  }
+}
 
 interface RawMediaVariantLookupRow {
   asset_url: string;
@@ -254,10 +334,16 @@ export async function fetchFriendsPageFast(
     ),
   );
   try {
-    const { results, variantsByUrl } = await runBatchWithMediaVariants(session, stmts);
+    const results = await session.batch(stmts);
     const offset = preloadedSite ? 0 : 2;
-    const site = preloadedSite ?? parseSiteBatch(results, variantsByUrl);
+    const rawSite = preloadedSite ?? parseSiteBatch(results);
     const friendRows = (results[offset]?.results ?? []) as RawFriendRow[];
+    const urls: Array<string | null | undefined> = preloadedSite
+      ? []
+      : [rawSite.siteAvatar, rawSite.siteFavicon];
+    for (const r of friendRows) urls.push(r.avatar_url);
+    const variantsByUrl = await fetchMediaVariantsForUrls(session, urls);
+    const site = preloadedSite ?? parseSiteBatch(results, variantsByUrl);
     return {
       site,
       friends: friendRows.map((r) => ({
@@ -314,20 +400,37 @@ export async function fetchMomentsPageFast(
     session.prepare("SELECT COUNT(*) AS total FROM moments"),
   );
   try {
-    const { results, variantsByUrl } = await runBatchWithMediaVariants(session, stmts);
+    const results = await session.batch(stmts);
     const idx = preloadedSite ? 0 : 2;
-    const site = preloadedSite ?? parseSiteBatch(results, variantsByUrl);
+    const rawSite = preloadedSite ?? parseSiteBatch(results);
     const momentRows = (results[idx]?.results ?? []) as RawMomentRow[];
     const countRow = (results[idx + 1]?.results?.[0] ?? null) as { total?: number } | null;
     const total = Number(countRow?.total ?? momentRows.length);
+
+    const parsedMoments = momentRows.map((r) => {
+      const translations = safeJson<MomentTranslationsMap>(r.translations_json, {});
+      const rawMedia = safeJson<string[]>(r.media_json, []);
+      return { r, translations, rawMedia };
+    });
+
+    const urls: Array<string | null | undefined> = preloadedSite
+      ? []
+      : [rawSite.siteAvatar, rawSite.siteFavicon];
+    for (const { r, translations, rawMedia } of parsedMoments) {
+      urls.push(r.avatar_url, ...rawMedia, ...extractImageUrlsFromHtml(r.rendered_html));
+      for (const tr of Object.values(translations)) {
+        if (tr?.renderedHtml) urls.push(...extractImageUrlsFromHtml(tr.renderedHtml));
+      }
+    }
+    const variantsByUrl = await fetchMediaVariantsForUrls(session, urls);
+    const site = preloadedSite ?? parseSiteBatch(results, variantsByUrl);
+
     return {
       site,
       localizeMoments(locale?: SupportedLocale) {
-        const items: MomentDTO[] = momentRows.map((r) => {
-          const translations = safeJson<MomentTranslationsMap>(r.translations_json, {});
+        const items: MomentDTO[] = parsedMoments.map(({ r, translations, rawMedia }) => {
           const localized = locale ? translations[locale] : undefined;
           const rawHtml = localized?.contentMd ? localized.renderedHtml : r.rendered_html;
-          const rawMedia = safeJson<string[]>(r.media_json, []);
           return {
             id: r.id,
             authorId: r.author_id,

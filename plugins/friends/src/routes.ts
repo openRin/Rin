@@ -37,6 +37,7 @@ import {
   type StoredWebhookConfig,
   safeJsonParse,
   storeUploadedImage,
+  syncMediaReferencesSafe,
   validateJson,
   validationErrorResponse,
   verifyTurnstileWithConfig,
@@ -338,6 +339,7 @@ export function createAdminFriendsRoutes() {
     ]);
 
     const row = results[0]?.results?.[0] as TableRow<"friends">;
+    await syncMediaReferencesSafe(c.get("rawDb"), "friend", row.id, row.name, [row.avatar_url]);
     const cacheEpoch = parseCacheEpochFromBatchResult(
       results[1] as D1Result<{ value_json?: string }>,
     );
@@ -441,6 +443,9 @@ export function createAdminFriendsRoutes() {
     if (!updated) {
       throw new AppError("NOT_FOUND", 404, "friends.notFound");
     }
+    await syncMediaReferencesSafe(c.get("rawDb"), "friend", updated.id, updated.name, [
+      updated.avatar_url,
+    ]);
     const cacheEpoch = parseCacheEpochFromBatchResult(
       results[1] as D1Result<{ value_json?: string }>,
     );
@@ -460,6 +465,7 @@ export function createAdminFriendsRoutes() {
     if (!deleted) {
       throw new AppError("NOT_FOUND", 404, "friends.notFound");
     }
+    await syncMediaReferencesSafe(c.get("rawDb"), "friend", id, "", []);
 
     const cacheEpoch = parseCacheEpochFromBatchResult(
       results[1] as D1Result<{ value_json?: string }>,

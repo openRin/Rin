@@ -13,7 +13,6 @@ import type {
 import { captureCacheVersion, getFreshWarmSite, setWarmSite } from "./isolate-cache.ts";
 import {
   buildRenderContextFromSite,
-  extractCandidatePath,
   resolveEffectiveSite,
   type WorkerRenderEnv,
 } from "./render-context.ts";
@@ -39,21 +38,30 @@ async function fetchRawRouteData(
   url: URL,
   preloadedSite: PublicSiteConfig,
   ssrHost: SsrPluginHost,
+  locale?: PublicSiteConfig["i18n"]["defaultLocale"],
 ): Promise<RawRoute> {
   const pageMatch = path.match(/^\/page\/([1-9]\d{0,4})$/);
 
   if (path === "/" || pageMatch || path === "/archive") {
+    const rawPage = pageMatch ? Number(pageMatch[1]) : Number(url.searchParams.get("page"));
+    const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1;
+    const pageSize = preloadedSite.pageSize;
+    const isArchive = path === "/archive";
     const batch = await fetchPublishedEntriesBatchFast(db, {
       type: "post",
       preloadedSite,
       contributors: ssrHost.getBatchContributors("entries"),
+      pagination: {
+        limit: isArchive ? 500 : pageSize,
+        offset: isArchive ? 0 : (page - 1) * pageSize,
+        ...(locale ? { locale } : {}),
+      },
     });
     return {
       site: batch.site,
       resolve(site) {
-        const { locale } = site;
-        if (path === "/archive") {
-          const { items } = batch.mapEntries(locale, { limit: 500, offset: 0 });
+        if (isArchive) {
+          const { items } = batch.mapEntries(site.locale);
           const byYear = new Map<string, typeof items>();
           for (const item of items) {
             const year = (item.publishedAt ?? item.updatedAt).slice(0, 4) || "Unknown";
@@ -66,13 +74,7 @@ async function fetchRawRouteData(
             .map(([year, entries]) => ({ year, entries }));
           return { mode: "archive", model: { site, groups } };
         }
-        const rawPage = pageMatch ? Number(pageMatch[1]) : Number(url.searchParams.get("page"));
-        const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1;
-        const { pageSize } = batch.site;
-        const { items, total } = batch.mapEntries(locale, {
-          limit: pageSize,
-          offset: (page - 1) * pageSize,
-        });
+        const { items, total } = batch.mapEntries(site.locale);
         return { mode: "home", model: { site, entries: items, total, page, pageSize } };
       },
     };
@@ -145,13 +147,15 @@ export async function loadRoute(
   if (!warmSite) setWarmSite(baseSite, cacheVer);
   const effectiveSite = await resolveEffectiveSite(baseSite, workerEnv, ssrHost);
 
-  const candidatePath = extractCandidatePath(url.pathname);
-  let raw = await fetchRawRouteData(db, candidatePath, url, effectiveSite, ssrHost);
-
-  const ctx = await buildRenderContextFromSite(url.pathname, raw.site, workerEnv, ssrHost);
-  if (ctx.resolvedLocale.strippedPath !== candidatePath) {
-    raw = await fetchRawRouteData(db, ctx.resolvedLocale.strippedPath, url, ctx.site, ssrHost);
-  }
+  const ctx = await buildRenderContextFromSite(url.pathname, effectiveSite, workerEnv, ssrHost);
+  const raw = await fetchRawRouteData(
+    db,
+    ctx.resolvedLocale.strippedPath,
+    url,
+    ctx.site,
+    ssrHost,
+    ctx.siteViewModel.locale,
+  );
 
   return { ...ctx, ...raw.resolve(ctx.siteViewModel), ssrHost };
 }
