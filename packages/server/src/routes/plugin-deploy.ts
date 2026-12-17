@@ -19,6 +19,7 @@ import {
   createInstallationAccessToken,
   exchangeGitHubAppManifestCode,
   getLatestWorkflowRun,
+  getRinPluginsVariable,
   listAppInstallations,
   listInstallationRepositories,
   listRepositoryBranches,
@@ -41,27 +42,22 @@ interface StoredGitHubApp extends PluginDeployAppDTO {
 export interface StoredPluginDeployConfig {
   app: StoredGitHubApp | null;
   installation: PluginDeployInstallationDTO | null;
-  plugins: string[];
-  lastSyncedPlugins: string[];
+  pendingDeploy: boolean;
   lastDeploy: PluginDeployRunDTO | null;
 }
 
 const DEFAULT_CONFIG: StoredPluginDeployConfig = {
   app: null,
   installation: null,
-  plugins: [],
-  lastSyncedPlugins: [],
+  pendingDeploy: false,
   lastDeploy: null,
 };
 
-function hasPendingPluginChanges(plugins: readonly string[], synced: readonly string[]): boolean {
-  if (plugins.length !== synced.length) return true;
-  return plugins.some((p, i) => p !== synced[i]);
-}
-
 function toPublicStatus(
   cfg: StoredPluginDeployConfig,
+  plugins: string[],
   extras?: {
+    pluginsSyncError?: string | null;
     availableRepos?: PluginDeployRepoOptionDTO[];
     availableBranches?: string[];
     availableWorkflows?: PluginDeployWorkflowOptionDTO[];
@@ -81,8 +77,8 @@ function toPublicStatus(
   return {
     app,
     installation: cfg.installation,
-    plugins: cfg.plugins,
-    hasPendingChanges: hasPendingPluginChanges(cfg.plugins, cfg.lastSyncedPlugins),
+    plugins,
+    hasPendingChanges: Boolean(cfg.app && cfg.installation?.repoFullName && cfg.pendingDeploy),
     lastDeploy: cfg.lastDeploy,
     ...extras,
   };
@@ -94,8 +90,7 @@ function normalizeStoredDeployConfig(
   return {
     app: stored?.app ?? null,
     installation: stored?.installation ?? null,
-    plugins: Array.isArray(stored?.plugins) ? stored.plugins : [],
-    lastSyncedPlugins: Array.isArray(stored?.lastSyncedPlugins) ? stored.lastSyncedPlugins : [],
+    pendingDeploy: Boolean(stored?.pendingDeploy),
     lastDeploy: stored?.lastDeploy ?? null,
   };
 }
@@ -189,27 +184,33 @@ export function createPluginDeployRoutes() {
     const refresh = c.req.query("refresh") === "1";
     const queryRepo = c.req.query("repo")?.trim();
 
-    if (refresh && cfg.app && cfg.installation) {
+    if (cfg.app && cfg.installation) {
       try {
         const token = await createInstallationAccessToken(
           cfg.app.id,
           cfg.app.privateKeyPem,
           cfg.installation.id,
         );
-        const repos = await listInstallationRepositories(token);
+        const targetRepo = cfg.installation.repoFullName;
+        if (!refresh) {
+          const plugins = targetRepo ? await getRinPluginsVariable(token, targetRepo) : [];
+          return c.json(toPublicStatus(cfg, plugins, { pluginsSyncError: null }));
+        }
+        const [repos, plugins] = await Promise.all([
+          listInstallationRepositories(token),
+          targetRepo ? getRinPluginsVariable(token, targetRepo) : Promise.resolve([]),
+        ]);
         const inspectRepo =
-          queryRepo && repos.some((r) => r.fullName === queryRepo)
-            ? queryRepo
-            : cfg.installation.repoFullName;
+          queryRepo && repos.some((r) => r.fullName === queryRepo) ? queryRepo : targetRepo;
         const [workflows, branches, latestRun] = await Promise.all([
           inspectRepo ? listRepositoryWorkflows(token, inspectRepo) : Promise.resolve([]),
           inspectRepo
             ? listRepositoryBranches(token, inspectRepo).catch(() => [])
             : Promise.resolve([]),
-          cfg.installation.repoFullName
+          targetRepo
             ? getLatestWorkflowRun(
                 token,
-                cfg.installation.repoFullName,
+                targetRepo,
                 cfg.installation.workflowFile,
                 cfg.installation.defaultBranch,
               )
@@ -220,18 +221,23 @@ export function createPluginDeployRoutes() {
           await saveDeployConfig(db, cfg);
         }
         return c.json(
-          toPublicStatus(cfg, {
+          toPublicStatus(cfg, plugins, {
+            pluginsSyncError: null,
             availableRepos: repos,
             availableBranches: branches,
             availableWorkflows: workflows,
           }),
         );
-      } catch {
-        // Fall back to stored status if GitHub API is transiently unreachable
+      } catch (err) {
+        return c.json(
+          toPublicStatus(cfg, [], {
+            pluginsSyncError: err instanceof Error ? err.message : "Failed to read RIN_PLUGINS",
+          }),
+        );
       }
     }
 
-    return c.json(toPublicStatus(cfg));
+    return c.json(toPublicStatus(cfg, []));
   });
 
   app.post(
@@ -371,8 +377,18 @@ export function createPluginDeployRoutes() {
     const next: StoredPluginDeployConfig = { ...cfg, installation: bound.installation };
     await saveDeployConfig(db, next);
 
+    let plugins: string[] = [];
+    if (bound.installation.repoFullName) {
+      const token = await createInstallationAccessToken(
+        cfg.app.id,
+        cfg.app.privateKeyPem,
+        target.id,
+      );
+      plugins = await getRinPluginsVariable(token, bound.installation.repoFullName).catch(() => []);
+    }
+
     return c.json(
-      toPublicStatus(next, {
+      toPublicStatus(next, plugins, {
         availableRepos: bound.repos,
         availableBranches: bound.branches,
         availableWorkflows: bound.workflows,
@@ -397,9 +413,10 @@ export function createPluginDeployRoutes() {
         cfg.app.privateKeyPem,
         cfg.installation.id,
       );
-      const [workflows, branches] = await Promise.all([
+      const [workflows, branches, plugins] = await Promise.all([
         listRepositoryWorkflows(token, input.repoFullName),
         listRepositoryBranches(token, input.repoFullName).catch(() => []),
+        getRinPluginsVariable(token, input.repoFullName).catch(() => []),
       ]);
       const workflowFile = input.workflowFile || pickDefaultDeployWorkflow(workflows);
       const defaultBranch =
@@ -418,7 +435,7 @@ export function createPluginDeployRoutes() {
       await saveDeployConfig(db, next);
 
       return c.json(
-        toPublicStatus(next, {
+        toPublicStatus(next, plugins, {
           availableBranches: branches,
           availableWorkflows: workflows,
         }),
@@ -428,6 +445,12 @@ export function createPluginDeployRoutes() {
 
   app.put("/repos", validateJson(SavePluginReposSchema, "plugins.invalidRepoSpec"), async (c) => {
     const db = c.get("db");
+    const cfg = await readDeployConfig(db);
+    if (!cfg.app) throw new AppError("BAD_REQUEST", 400, "plugins.appNotConfigured");
+    if (!cfg.installation?.repoFullName) {
+      throw new AppError("BAD_REQUEST", 400, "plugins.installationNotFound");
+    }
+
     const input = c.req.valid<InferOutput<typeof SavePluginReposSchema>>("json");
     const normalized: string[] = [];
     const seen = new Set<string>();
@@ -445,34 +468,17 @@ export function createPluginDeployRoutes() {
       }
     }
 
-    const nowIso = new Date().toISOString();
-    const initialCfg: StoredPluginDeployConfig = { ...DEFAULT_CONFIG, plugins: normalized };
-    const result = await db
-      .prepare(
-        "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?) ON CONFLICT(key) DO UPDATE SET value_json = json_set(COALESCE(site_settings.value_json, ?), '$.plugins', json(?)), updated_at = excluded.updated_at RETURNING value_json",
-      )
-      .bind(
-        SETTING_KEYS.PLUGIN_DEPLOY_CONFIG,
-        JSON.stringify(initialCfg),
-        nowIso,
-        JSON.stringify(DEFAULT_CONFIG),
-        JSON.stringify(normalized),
-      )
-      .all<{ value_json: string }>();
+    const token = await createInstallationAccessToken(
+      cfg.app.id,
+      cfg.app.privateKeyPem,
+      cfg.installation.id,
+    );
+    await syncRinPluginsVariable(token, cfg.installation.repoFullName, normalized);
 
-    let next = initialCfg;
-    const rawJson = result.results?.[0]?.value_json;
-    if (rawJson) {
-      try {
-        next = normalizeStoredDeployConfig(
-          JSON.parse(rawJson) as Partial<StoredPluginDeployConfig>,
-        );
-      } catch {
-        next = initialCfg;
-      }
-    }
+    const next: StoredPluginDeployConfig = { ...cfg, pendingDeploy: true };
+    await saveDeployConfig(db, next);
 
-    return c.json(toPublicStatus(next));
+    return c.json(toPublicStatus(next, normalized, { pluginsSyncError: null }));
   });
 
   app.post("/deploy", async (c) => {
@@ -488,7 +494,6 @@ export function createPluginDeployRoutes() {
       cfg.app.privateKeyPem,
       cfg.installation.id,
     );
-    await syncRinPluginsVariable(token, cfg.installation.repoFullName, cfg.plugins);
     await triggerWorkflowDispatch(
       token,
       cfg.installation.repoFullName,
@@ -496,16 +501,19 @@ export function createPluginDeployRoutes() {
       cfg.installation.defaultBranch,
     );
 
-    const latestRun = await getLatestWorkflowRun(
-      token,
-      cfg.installation.repoFullName,
-      cfg.installation.workflowFile,
-      cfg.installation.defaultBranch,
-    ).catch(() => null);
+    const [latestRun, plugins] = await Promise.all([
+      getLatestWorkflowRun(
+        token,
+        cfg.installation.repoFullName,
+        cfg.installation.workflowFile,
+        cfg.installation.defaultBranch,
+      ).catch(() => null),
+      getRinPluginsVariable(token, cfg.installation.repoFullName).catch(() => []),
+    ]);
 
     const next: StoredPluginDeployConfig = {
       ...cfg,
-      lastSyncedPlugins: [...cfg.plugins],
+      pendingDeploy: false,
       lastDeploy: latestRun ?? {
         status: "queued",
         conclusion: null,
@@ -516,7 +524,7 @@ export function createPluginDeployRoutes() {
     };
     await saveDeployConfig(db, next);
 
-    return c.json(toPublicStatus(next));
+    return c.json(toPublicStatus(next, plugins, { pluginsSyncError: null }));
   });
 
   app.get("/deploy-status", async (c) => {
@@ -546,27 +554,8 @@ export function createPluginDeployRoutes() {
 
   app.delete("/github-app", async (c) => {
     const db = c.get("db");
-    const nowIso = new Date().toISOString();
-    const defaultJson = JSON.stringify(DEFAULT_CONFIG);
-    const result = await db
-      .prepare(
-        "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?) ON CONFLICT(key) DO UPDATE SET value_json = json_set(?, '$.plugins', COALESCE(json_extract(site_settings.value_json, '$.plugins'), json('[]'))), updated_at = excluded.updated_at RETURNING value_json",
-      )
-      .bind(SETTING_KEYS.PLUGIN_DEPLOY_CONFIG, defaultJson, nowIso, defaultJson)
-      .all<{ value_json: string }>();
-
-    let next = DEFAULT_CONFIG;
-    const rawJson = result.results?.[0]?.value_json;
-    if (rawJson) {
-      try {
-        next = normalizeStoredDeployConfig(
-          JSON.parse(rawJson) as Partial<StoredPluginDeployConfig>,
-        );
-      } catch {
-        next = DEFAULT_CONFIG;
-      }
-    }
-    return c.json(toPublicStatus(next));
+    await saveDeployConfig(db, DEFAULT_CONFIG);
+    return c.json(toPublicStatus(DEFAULT_CONFIG, []));
   });
 
   return app;

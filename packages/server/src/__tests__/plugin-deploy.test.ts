@@ -126,6 +126,7 @@ describe("GitHub App & Actions plugin deploy", () => {
     const { req, authHeader } = await bootstrapTestApp();
 
     const ghCalls: Array<{ method: string; url: string; body?: unknown }> = [];
+    let remoteRinPlugins: string | null = null;
     const originalFetch = globalThis.fetch;
 
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -206,20 +207,35 @@ describe("GitHub App & Actions plugin deploy", () => {
       }
       if (
         url === "https://api.github.com/repos/openRin/rin/actions/variables/RIN_PLUGINS" &&
+        method === "GET"
+      ) {
+        if (remoteRinPlugins === null) {
+          return new Response(null, { status: 404 });
+        }
+        return Response.json({ name: "RIN_PLUGINS", value: remoteRinPlugins });
+      }
+      if (
+        url === "https://api.github.com/repos/openRin/rin/actions/variables/RIN_PLUGINS" &&
         method === "PATCH"
       ) {
-        return new Response(null, { status: 404 });
+        if (remoteRinPlugins === null) {
+          return new Response(null, { status: 404 });
+        }
+        remoteRinPlugins = String((parsedBody as { value?: string } | undefined)?.value ?? "");
+        return new Response(null, { status: 204 });
       }
       if (
         url === "https://api.github.com/repos/openRin/rin/actions/variables" &&
         method === "POST"
       ) {
+        remoteRinPlugins = String((parsedBody as { value?: string } | undefined)?.value ?? "");
         return new Response(null, { status: 201 });
       }
       if (
         url === "https://api.github.com/repos/openRin/rin/actions/variables/RIN_PLUGINS" &&
         method === "DELETE"
       ) {
+        remoteRinPlugins = null;
         return new Response(null, { status: 204 });
       }
       if (
@@ -311,6 +327,14 @@ describe("GitHub App & Actions plugin deploy", () => {
       expect(JSON.stringify(siteJson)).not.toContain("privateKeyPem");
       expect(JSON.stringify(siteJson)).not.toContain("plugins.github_app");
 
+      // 3b. Saving repos before installation is rejected (must install GitHub App first)
+      const prematureReposRes = await req("/v1/admin/plugins/repos", {
+        method: "PUT",
+        headers: { ...authHeader, "content-type": "application/json" },
+        body: JSON.stringify({ plugins: ["openRin/theme-shiue#main"] }),
+      });
+      expect(prematureReposRes.status).toBe(400);
+
       // 4. Install callback auto-detects repo & deploy-next.yml
       const installCbRes = await req(
         "/v1/admin/plugins/github-app/install-callback?installation_id=42",
@@ -329,22 +353,47 @@ describe("GitHub App & Actions plugin deploy", () => {
       expect(statusAfterInstall.installation?.defaultBranch).toBe("next");
       expect(statusAfterInstall.installation?.workflowFile).toBe("deploy-next.yml");
 
-      // 5. Save plugin repos -> normalizes, persists, does NOT trigger deploy
-      const callsBeforeSave = ghCalls.length;
+      // 5. Save plugin repos -> syncs directly to GitHub RIN_PLUGINS variable without dispatching workflow
       const saveReposRes = await req("/v1/admin/plugins/repos", {
         method: "PUT",
         headers: { ...authHeader, "content-type": "application/json" },
         body: JSON.stringify({
-          plugins: ["https://github.com/openRin/theme-shiue.git#main", "openRin/plugin-foo"],
+          plugins: [
+            "https://github.com/openRin/theme-shiue.git#main",
+            "openRin/plugin-foo",
+            "builtin:db-migrator",
+          ],
         }),
       });
       expect(saveReposRes.status).toBe(200);
       const statusAfterSave = (await saveReposRes.json()) as PluginDeployStatusDTO;
-      expect(statusAfterSave.plugins).toEqual(["openRin/theme-shiue#main", "openRin/plugin-foo"]);
+      expect(statusAfterSave.plugins).toEqual([
+        "openRin/theme-shiue#main",
+        "openRin/plugin-foo",
+        "builtin:db-migrator",
+      ]);
       expect(statusAfterSave.hasPendingChanges).toBe(true);
-      expect(ghCalls.length).toBe(callsBeforeSave);
+      expect(ghCalls.some((c) => c.url.includes("/dispatches"))).toBe(false);
 
-      // 6. Explicit manual deploy -> sets RIN_PLUGINS variable and dispatches workflow
+      const varCreateCall = ghCalls.find(
+        (c) => c.method === "POST" && c.url.endsWith("/actions/variables"),
+      );
+      expect(varCreateCall?.body).toEqual({
+        name: "RIN_PLUGINS",
+        value: "openRin/theme-shiue#main\nopenRin/plugin-foo\nbuiltin:db-migrator",
+      });
+
+      // 5b. GET /status reads live RIN_PLUGINS from GitHub (including out-of-band edits on GitHub)
+      remoteRinPlugins = "openRin/theme-shiue#main\nopenRin/plugin-mailbox#main";
+      const liveStatusRes = await req("/v1/admin/plugins/status", { headers: authHeader });
+      expect(liveStatusRes.status).toBe(200);
+      const liveStatus = (await liveStatusRes.json()) as PluginDeployStatusDTO;
+      expect(liveStatus.plugins).toEqual([
+        "openRin/theme-shiue#main",
+        "openRin/plugin-mailbox#main",
+      ]);
+
+      // 6. Explicit manual deploy -> dispatches workflow and clears hasPendingChanges
       const deployRes = await req("/v1/admin/plugins/deploy", {
         method: "POST",
         headers: authHeader,
@@ -355,32 +404,21 @@ describe("GitHub App & Actions plugin deploy", () => {
       expect(statusAfterDeploy.lastDeploy?.id).toBe(55501);
       expect(statusAfterDeploy.lastDeploy?.status).toBe("queued");
 
-      const varCreateCall = ghCalls.find(
-        (c) => c.method === "POST" && c.url.endsWith("/actions/variables"),
-      );
-      expect(varCreateCall?.body).toEqual({
-        name: "RIN_PLUGINS",
-        value: "openRin/theme-shiue#main\nopenRin/plugin-foo",
-      });
       const dispatchCall = ghCalls.find((c) => c.url.includes("/dispatches"));
       expect(dispatchCall?.body).toEqual({ ref: "next" });
 
-      // 7. Clearing plugins + deploy -> deletes RIN_PLUGINS variable
+      // 7. Clearing plugins -> deletes RIN_PLUGINS variable immediately
       const clearRes = await req("/v1/admin/plugins/repos", {
         method: "PUT",
         headers: { ...authHeader, "content-type": "application/json" },
         body: JSON.stringify({ plugins: [] }),
       });
       expect(clearRes.status).toBe(200);
-      const clearDeployRes = await req("/v1/admin/plugins/deploy", {
-        method: "POST",
-        headers: authHeader,
-      });
-      expect(clearDeployRes.status).toBe(200);
       const varDeleteCall = ghCalls.find(
         (c) => c.method === "DELETE" && c.url.endsWith("/actions/variables/RIN_PLUGINS"),
       );
       expect(varDeleteCall).toBeDefined();
+      expect(remoteRinPlugins).toBeNull();
 
       // 7b. PATCH /target to main -> returns availableBranches and surfaces 422 dispatchBranchError
       const targetRes = await req("/v1/admin/plugins/target", {

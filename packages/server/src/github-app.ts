@@ -8,6 +8,7 @@ import { AppError } from "./errors.ts";
 
 const GITHUB_API_BASE = "https://api.github.com";
 const GITHUB_SEGMENT_RE = /^[a-zA-Z0-9._-]+$/;
+const BUILTIN_SPEC_RE = /^builtin:([a-z0-9][a-z0-9-]{1,48})$/i;
 const RSA_ALG_ID = new Uint8Array([
   0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00,
 ]);
@@ -111,6 +112,11 @@ export function buildGitHubAppManifest(opts: {
 export function normalizePluginRepoSpec(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed || /\s/.test(trimmed)) return null;
+
+  const builtinMatch = trimmed.match(BUILTIN_SPEC_RE);
+  if (builtinMatch?.[1]) {
+    return `builtin:${builtinMatch[1].toLowerCase()}`;
+  }
 
   let normalized = trimmed;
   let ref = "";
@@ -331,6 +337,39 @@ export function pickDefaultDeployBranch(
   }
   if (repoDefaultBranch) return repoDefaultBranch;
   return branches[0] ?? "main";
+}
+
+export function parseRinPluginsVariableValue(raw: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const lines = raw.split(/\r?\n/);
+  for (const line of lines) {
+    const trimmedLine = line.trim();
+    if (!trimmedLine || trimmedLine.startsWith("#")) continue;
+    for (const token of trimmedLine.split(/[,;\s]+/)) {
+      const cleaned = token.trim();
+      if (!cleaned) continue;
+      const spec = normalizePluginRepoSpec(cleaned) ?? cleaned;
+      if (!seen.has(spec)) {
+        seen.add(spec);
+        out.push(spec);
+      }
+    }
+  }
+  return out;
+}
+
+export async function getRinPluginsVariable(
+  token: string,
+  repoFullName: string,
+  fetchImpl?: typeof fetch,
+): Promise<string[]> {
+  const res = await ghRequest<{ value?: string }>(
+    `/repos/${repoFullName}/actions/variables/RIN_PLUGINS`,
+    { token, fetchImpl, allowStatuses: [404] },
+  );
+  if (res.status === 404 || !res.data?.value) return [];
+  return parseRinPluginsVariableValue(res.data.value);
 }
 
 export async function syncRinPluginsVariable(

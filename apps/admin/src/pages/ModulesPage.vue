@@ -8,6 +8,7 @@ import {
 } from "@openrin/admin-sdk";
 import {
   type ModuleStateMap,
+  type PluginDeployStatusDTO,
   type PluginOrphanDataDTO,
   type PluginRuntimeInfoDTO,
   resolveLocalizedMetadata,
@@ -19,25 +20,31 @@ import {
   RinButton,
   RinCard,
   RinColumn,
-  RinDropdownMenu,
-  type RinDropdownMenuItem,
+  RinEmptyState,
+  RinInput,
   RinRow,
   toast,
 } from "@openrin/ui";
-import { Palette, PowerOff, Settings2, Trash2 } from "lucide-vue-next";
-import { onMounted, ref } from "vue";
-import { useRouter } from "vue-router";
+import { Github, Package, Search, Trash2, X } from "lucide-vue-next";
+import { computed, onMounted, ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import ModulePluginRow from "../components/ModulePluginRow.vue";
 import PluginConfigDialog from "../components/PluginConfigDialog.vue";
-import PluginDeploySection from "../components/PluginDeploySection.vue";
 import PluginPurgeDialog from "../components/PluginPurgeDialog.vue";
+import PluginManageDialog from "../components/plugin-deploy/PluginManageDialog.vue";
 
 const { t, locale } = useAdminI18n();
+const route = useRoute();
 const router = useRouter();
+
 const plugins = ref<PluginRuntimeInfoDTO[]>([]);
 const orphans = ref<PluginOrphanDataDTO[]>([]);
 const modules = ref<ModuleStateMap | null>(null);
 const loading = ref(true);
 const saving = ref(false);
+
+const activeTab = ref<"builtin" | "community">("builtin");
+const searchQuery = ref("");
 
 const configDialogOpen = ref(false);
 const activeConfigPlugin = ref<PluginRuntimeInfoDTO | null>(null);
@@ -45,6 +52,9 @@ const activeConfigPlugin = ref<PluginRuntimeInfoDTO | null>(null);
 const purgeDialogOpen = ref(false);
 const activePurgeId = ref<string | null>(null);
 const activePurgeName = ref("");
+
+const manageDialogOpen = ref(false);
+const deployStatus = ref<PluginDeployStatusDTO | null>(coreApi.peekPluginDeployStatus() ?? null);
 
 function getPluginLabel(plugin: PluginRuntimeInfoDTO): string {
   const resolved = resolveLocalizedMetadata(plugin, locale.value);
@@ -59,19 +69,47 @@ function getPluginDescription(plugin: PluginRuntimeInfoDTO): string {
   return resolveLocalizedMetadata(plugin, locale.value).description;
 }
 
-function getStateTone(state: PluginRuntimeInfoDTO["state"]) {
-  if (state === "active") return "success";
-  if (state === "pending") return "warning";
-  if (state === "failed") return "danger";
-  return "muted";
+function matchesQuery(plugin: PluginRuntimeInfoDTO, q: string): boolean {
+  if (!q) return true;
+  const needle = q.toLowerCase();
+  const haystacks = [
+    plugin.id,
+    plugin.name,
+    getPluginLabel(plugin),
+    getPluginDescription(plugin),
+    ...plugin.providedServices,
+    ...plugin.requiredServices,
+  ];
+  return haystacks.some((item) => item.toLowerCase().includes(needle));
 }
 
-function getStateLabel(state: PluginRuntimeInfoDTO["state"]): string {
-  if (state === "active") return t("adminModules.stateActive");
-  if (state === "pending") return t("adminModules.statePending");
-  if (state === "failed") return t("adminModules.stateFailed");
-  return t("adminModules.stateDisabled");
-}
+const builtinPlugins = computed(() => plugins.value.filter((p) => !p.community));
+const communityPlugins = computed(() => plugins.value.filter((p) => p.community));
+
+const trimmedSearch = computed(() => searchQuery.value.trim());
+const currentTabPlugins = computed(() =>
+  activeTab.value === "builtin" ? builtinPlugins.value : communityPlugins.value,
+);
+const otherTabPlugins = computed(() =>
+  activeTab.value === "builtin" ? communityPlugins.value : builtinPlugins.value,
+);
+const filteredPlugins = computed(() =>
+  currentTabPlugins.value.filter((p) => matchesQuery(p, trimmedSearch.value)),
+);
+const otherTabMatchCount = computed(() => {
+  if (!trimmedSearch.value) return 0;
+  return otherTabPlugins.value.filter((p) => matchesQuery(p, trimmedSearch.value)).length;
+});
+
+const manageBadgeMeta = computed(() => {
+  if (deployStatus.value?.installation) {
+    return { label: t("adminModules.appConnectedBadge"), tone: "success" as const };
+  }
+  if (deployStatus.value?.app) {
+    return { label: t("adminModules.appNeedsInstallBadge"), tone: "accent" as const };
+  }
+  return { label: t("adminModules.appUnconfiguredBadge"), tone: "muted" as const };
+});
 
 async function refreshAll(force = false) {
   try {
@@ -91,6 +129,22 @@ async function refreshAll(force = false) {
 }
 
 onMounted(async () => {
+  const ghApp = route.query.gh_app;
+  if (route.query.tab === "community" || ghApp === "created" || ghApp === "installed") {
+    activeTab.value = "community";
+  }
+  if (route.query.manage === "1" || ghApp === "created" || ghApp === "installed") {
+    manageDialogOpen.value = true;
+    if (route.query.manage === "1") {
+      void router.replace({ query: { ...route.query, manage: undefined } });
+    }
+  }
+  void coreApi
+    .getPluginDeployStatus(false)
+    .then((s) => {
+      deployStatus.value = s;
+    })
+    .catch(() => {});
   await refreshAll(false);
 });
 
@@ -149,214 +203,189 @@ async function activateTheme(plugin: PluginRuntimeInfoDTO) {
   }
 }
 
-function getModuleMenuItems(plugin: PluginRuntimeInfoDTO): RinDropdownMenuItem[] {
-  const items: RinDropdownMenuItem[] = [];
-  if (plugin.configSchema.length > 0) {
-    items.push({
-      id: "configure",
-      label: t("adminModules.configure"),
-      icon: Settings2,
-      disabled: saving.value,
-      onSelect: () => openConfig(plugin),
-    });
-  }
-  items.push({
-    id: "disable",
-    label: t("common.disable"),
-    icon: PowerOff,
-    tone: "danger",
-    disabled: saving.value,
-    onSelect: () => {
-      void confirmDisableModule(plugin);
-    },
-  });
-  return items;
+function switchToOtherTab() {
+  activeTab.value = activeTab.value === "builtin" ? "community" : "builtin";
 }
 </script>
 
 <template>
-  <RinColumn :gap="5">
+  <RinColumn :gap="4">
     <AdminSkeleton v-if="loading" variant="list" />
 
-    <RinCard v-else variant="elevated" padding="none">
-      <div class="plugin-list">
-        <div v-for="plugin in plugins" :key="plugin.id" class="plugin-row">
-          <div class="plugin-main">
-            <RinRow :gap="2" align="center" wrap>
-              <h3 class="rin-text" data-size="sm" data-weight="semibold">
-                {{ getPluginLabel(plugin) }}
-              </h3>
-              <span v-if="plugin.version" class="plugin-version">v{{ plugin.version }}</span>
-              <RinBadge :tone="getStateTone(plugin.state)">
-                {{ getStateLabel(plugin.state) }}
-              </RinBadge>
-              <RinBadge v-if="plugin.kind === 'theme'" tone="accent">
-                {{ t("adminModules.themeBadge") }}
-              </RinBadge>
-              <RinBadge v-if="plugin.locked && !plugin.community" tone="default">
-                {{ t("adminModules.builtinBadge") }}
-              </RinBadge>
-              <RinBadge v-else-if="plugin.community" tone="accent">
-                {{ t("adminModules.communityBadge") }}
-              </RinBadge>
-            </RinRow>
+    <template v-else>
+      <RinRow :gap="3" align="center" justify="between" wrap>
+        <div class="modules-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            class="modules-tab"
+            :aria-selected="activeTab === 'builtin'"
+            :data-active="activeTab === 'builtin'"
+            @click="activeTab = 'builtin'"
+          >
+            <span>{{ t("adminModules.tabBuiltin") }}</span>
+            <RinBadge :tone="activeTab === 'builtin' ? 'accent' : 'muted'">
+              {{ builtinPlugins.length }}
+            </RinBadge>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="modules-tab"
+            :aria-selected="activeTab === 'community'"
+            :data-active="activeTab === 'community'"
+            @click="activeTab = 'community'"
+          >
+            <span>{{ t("adminModules.tabCommunity") }}</span>
+            <RinBadge :tone="activeTab === 'community' ? 'accent' : 'muted'">
+              {{ communityPlugins.length }}
+            </RinBadge>
+          </button>
+        </div>
 
-            <p
-              v-if="getPluginDescription(plugin)"
-              class="plugin-desc"
-              :title="getPluginDescription(plugin)"
+        <RinRow :gap="2" align="center" wrap class="modules-toolbar-right">
+          <div class="modules-search-wrap">
+            <Search :size="14" class="modules-search-icon" />
+            <RinInput
+              v-model="searchQuery"
+              class="modules-search-input"
+              :placeholder="t('adminModules.searchPlaceholder')"
+            />
+            <button
+              v-if="searchQuery"
+              type="button"
+              class="modules-search-clear"
+              :aria-label="t('adminModules.clearSearch')"
+              @click="searchQuery = ''"
             >
-              {{ getPluginDescription(plugin) }}
-            </p>
-
-            <RinRow
-              v-if="
-                plugin.providedServices.length > 0 ||
-                plugin.requiredServices.length > 0 ||
-                plugin.optionalServices.length > 0 ||
-                plugin.ownedTables.length > 0
-              "
-              :gap="2"
-              wrap
-              class="plugin-meta-row"
-            >
-              <RinBadge v-for="svc in plugin.providedServices" :key="`p:${svc}`" tone="accent">
-                {{ t("adminModules.providesLabel") }}: {{ svc }}
-              </RinBadge>
-              <RinBadge v-for="svc in plugin.requiredServices" :key="`r:${svc}`" tone="default">
-                {{ t("adminModules.requiresLabel") }}: {{ svc }}
-              </RinBadge>
-              <RinBadge v-for="svc in plugin.optionalServices" :key="`o:${svc}`" tone="muted">
-                {{ t("adminModules.optionalLabel") }}: {{ svc }}
-              </RinBadge>
-              <RinBadge v-if="plugin.ownedTables.length > 0" tone="muted">
-                {{ t("adminModules.tablesLabel") }}: {{ plugin.ownedTables.length }}
-              </RinBadge>
-            </RinRow>
-
-            <p v-if="plugin.error" class="plugin-error-text">
-              {{ plugin.error }}
-            </p>
+              <X :size="13" />
+            </button>
           </div>
 
-          <RinRow :gap="2" align="center" class="plugin-actions">
-            <template v-if="plugin.kind === 'theme'">
-              <RinButton
-                v-if="!plugin.enabled"
-                variant="primary"
-                size="sm"
-                :disabled="saving"
-                @click="activateTheme(plugin)"
-              >
-                {{ t("common.enable") }}
-              </RinButton>
-              <RinButton
-                variant="secondary"
-                size="sm"
-                :disabled="saving"
-                @click="router.push('/themes')"
-              >
-                <Palette :size="14" />
-                <span>{{ t("adminModules.manageTheme") }}</span>
-              </RinButton>
-            </template>
-            <template v-else>
-              <RinButton
-                v-if="!plugin.enabled && plugin.configSchema.length > 0"
-                variant="secondary"
-                size="sm"
-                :disabled="saving"
-                @click="openConfig(plugin)"
-              >
-                <Settings2 :size="14" />
-                <span>{{ t("adminModules.configure") }}</span>
-              </RinButton>
-              <RinButton
-                v-if="!plugin.enabled"
-                variant="primary"
-                size="sm"
-                :disabled="saving"
-                @click="toggleModule(plugin.id)"
-              >
-                {{ t("common.enable") }}
-              </RinButton>
-              <RinButton
-                v-if="!plugin.enabled && !plugin.locked"
-                variant="ghost"
-                size="sm"
-                :disabled="saving"
-                :title="t('adminModules.purgeAction')"
-                :aria-label="t('adminModules.purgeAction')"
-                @click="openPurge(plugin.id, getPluginLabel(plugin))"
-              >
-                <Trash2 :size="14" />
-              </RinButton>
-              <RinDropdownMenu
-                v-if="plugin.enabled && !plugin.locked"
-                :items="getModuleMenuItems(plugin)"
-                :aria-label="t('common.moreActions')"
-              />
-              <RinButton
-                v-else-if="plugin.enabled && plugin.locked && plugin.configSchema.length > 0"
-                variant="secondary"
-                size="sm"
-                :disabled="saving"
-                @click="openConfig(plugin)"
-              >
-                <Settings2 :size="14" />
-                <span>{{ t("adminModules.configure") }}</span>
-              </RinButton>
-            </template>
-          </RinRow>
-        </div>
-      </div>
-    </RinCard>
+          <RinButton variant="secondary" size="sm" @click="manageDialogOpen = true">
+            <Github :size="14" />
+            <span>{{ t("adminModules.managePluginsBtn") }}</span>
+            <RinBadge :tone="manageBadgeMeta.tone">{{ manageBadgeMeta.label }}</RinBadge>
+          </RinButton>
+        </RinRow>
+      </RinRow>
 
-    <RinCard v-if="orphans.length > 0" variant="elevated" padding="md">
-      <RinColumn :gap="3">
-        <RinColumn :gap="1">
-          <h3 class="rin-text" data-size="sm" data-weight="semibold">
-            {{ t("adminModules.orphanedTitle") }}
-          </h3>
-          <p class="rin-text" data-size="xs" data-tone="muted" style="margin: 0;">
-            {{ t("adminModules.orphanedDesc") }}
-          </p>
-        </RinColumn>
-        <div class="orphan-list">
-          <RinRow
-            v-for="orphan in orphans"
-            :key="orphan.pluginId"
-            align="center"
-            justify="between"
-            :gap="3"
-            class="orphan-row"
-          >
-            <RinColumn :gap="1">
-              <code class="rin-text" data-size="sm" data-weight="medium">{{ orphan.pluginId }}</code>
-              <span class="rin-text" data-size="xs" data-tone="muted">
+      <RinCard v-if="filteredPlugins.length > 0" variant="elevated" padding="none">
+        <div class="plugin-list">
+          <ModulePluginRow
+            v-for="plugin in filteredPlugins"
+            :key="plugin.id"
+            :plugin="plugin"
+            :label="getPluginLabel(plugin)"
+            :description="getPluginDescription(plugin)"
+            :saving="saving"
+            @toggle="toggleModule"
+            @disable="confirmDisableModule"
+            @configure="openConfig"
+            @purge="openPurge"
+            @activate-theme="activateTheme"
+            @manage-theme="router.push('/themes')"
+          />
+        </div>
+      </RinCard>
+
+      <RinCard v-else variant="elevated" padding="md">
+        <RinEmptyState
+          v-if="trimmedSearch"
+          :icon="Search"
+          :title="t('adminModules.searchEmptyTitle')"
+          :description="t('adminModules.searchEmptyDesc', { query: trimmedSearch })"
+        >
+          <template #action>
+            <RinRow :gap="2" align="center" wrap justify="center">
+              <RinButton size="sm" variant="secondary" @click="searchQuery = ''">
+                {{ t("adminModules.clearSearch") }}
+              </RinButton>
+              <RinButton
+                v-if="otherTabMatchCount > 0"
+                size="sm"
+                variant="primary"
+                @click="switchToOtherTab"
+              >
                 {{
-                  t("adminModules.orphanedMeta", {
-                    tables: orphan.tables.length,
-                    kv: orphan.kvCount,
-                    migrations: orphan.migrationCount,
+                  t("adminModules.searchFoundInOtherTab", {
+                    count: otherTabMatchCount,
+                    tab:
+                      activeTab === "builtin"
+                        ? t("adminModules.tabCommunity")
+                        : t("adminModules.tabBuiltin"),
                   })
                 }}
-              </span>
-            </RinColumn>
-            <RinButton
-              variant="danger"
-              size="sm"
-              @click="openPurge(orphan.pluginId, orphan.pluginId)"
-            >
-              <Trash2 :size="14" />
-              <span>{{ t("adminModules.purgeAction") }}</span>
-            </RinButton>
-          </RinRow>
-        </div>
-      </RinColumn>
-    </RinCard>
+              </RinButton>
+            </RinRow>
+          </template>
+        </RinEmptyState>
 
-    <PluginDeploySection @deployed="refreshAll(true)" />
+        <RinEmptyState
+          v-else
+          :icon="Package"
+          :title="t('adminModules.emptyCommunityTitle')"
+          :description="t('adminModules.emptyCommunityDesc')"
+        >
+          <template #action>
+            <RinButton size="sm" variant="primary" @click="manageDialogOpen = true">
+              <Github :size="14" />
+              <span>{{ t("adminModules.managePluginsBtn") }}</span>
+            </RinButton>
+          </template>
+        </RinEmptyState>
+      </RinCard>
+
+      <RinCard v-if="orphans.length > 0" variant="elevated" padding="md">
+        <RinColumn :gap="3">
+          <RinColumn :gap="1">
+            <h3 class="rin-text" data-size="sm" data-weight="semibold">
+              {{ t("adminModules.orphanedTitle") }}
+            </h3>
+            <p class="rin-text" data-size="xs" data-tone="muted" style="margin: 0;">
+              {{ t("adminModules.orphanedDesc") }}
+            </p>
+          </RinColumn>
+          <div class="orphan-list">
+            <RinRow
+              v-for="orphan in orphans"
+              :key="orphan.pluginId"
+              align="center"
+              justify="between"
+              :gap="3"
+              class="orphan-row"
+            >
+              <RinColumn :gap="1">
+                <code class="rin-text" data-size="sm" data-weight="medium">{{ orphan.pluginId }}</code>
+                <span class="rin-text" data-size="xs" data-tone="muted">
+                  {{
+                    t("adminModules.orphanedMeta", {
+                      tables: orphan.tables.length,
+                      kv: orphan.kvCount,
+                      migrations: orphan.migrationCount,
+                    })
+                  }}
+                </span>
+              </RinColumn>
+              <RinButton
+                variant="danger"
+                size="sm"
+                @click="openPurge(orphan.pluginId, orphan.pluginId)"
+              >
+                <Trash2 :size="14" />
+                <span>{{ t("adminModules.purgeAction") }}</span>
+              </RinButton>
+            </RinRow>
+          </div>
+        </RinColumn>
+      </RinCard>
+    </template>
+
+    <PluginManageDialog
+      v-model:open="manageDialogOpen"
+      @deployed="refreshAll(true)"
+      @status-change="deployStatus = $event"
+    />
 
     <PluginConfigDialog
       v-model:open="configDialogOpen"
@@ -374,65 +403,86 @@ function getModuleMenuItems(plugin: PluginRuntimeInfoDTO): RinDropdownMenuItem[]
 </template>
 
 <style scoped lang="less">
+.modules-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border-radius: var(--rin-radius-md);
+  border: 1px solid var(--rin-border);
+  background: color-mix(in srgb, var(--rin-surface-muted) 35%, var(--rin-surface));
+}
+
+.modules-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.375rem 0.75rem;
+  border: 0;
+  border-radius: var(--rin-radius-sm);
+  background: transparent;
+  color: var(--rin-text-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--rin-motion-fast), color var(--rin-motion-fast);
+
+  &[data-active="true"] {
+    background: var(--rin-surface);
+    color: var(--rin-text);
+    box-shadow: var(--rin-shadow-sm);
+  }
+}
+
+.modules-toolbar-right {
+  flex: 1 1 280px;
+  justify-content: flex-end;
+}
+
+.modules-search-wrap {
+  position: relative;
+  width: min(260px, 100%);
+  display: flex;
+  align-items: center;
+}
+
+.modules-search-icon {
+  position: absolute;
+  left: 0.625rem;
+  color: var(--rin-text-muted);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.modules-search-input {
+  width: 100%;
+
+  :deep(input) {
+    padding-left: 2rem;
+    padding-right: 1.75rem;
+  }
+}
+
+.modules-search-clear {
+  position: absolute;
+  right: 0.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: var(--rin-text-muted);
+  cursor: pointer;
+  padding: 0;
+
+  &:hover {
+    color: var(--rin-text);
+  }
+}
+
 .plugin-list {
   display: flex;
   flex-direction: column;
-}
-
-.plugin-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--rin-space-4);
-  padding: var(--rin-space-4) var(--rin-space-5);
-  border-bottom: 1px solid var(--rin-border);
-
-  &:last-child {
-    border-bottom: none;
-  }
-
-  @media (max-width: 640px) {
-    flex-direction: column;
-    align-items: stretch;
-  }
-}
-
-.plugin-main {
-  display: flex;
-  flex-direction: column;
-  gap: var(--rin-space-1);
-  min-width: 0;
-  flex: 1;
-}
-
-.plugin-version {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.75rem;
-  color: var(--rin-text-muted);
-}
-
-.plugin-desc {
-  margin: 0;
-  font-size: 0.8125rem;
-  line-height: 1.45;
-  color: var(--rin-text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.plugin-meta-row {
-  margin-top: var(--rin-space-1);
-}
-
-.plugin-actions {
-  flex-shrink: 0;
-}
-
-.plugin-error-text {
-  margin: 0;
-  font-size: 0.75rem;
-  color: var(--rin-danger);
 }
 
 .orphan-list {

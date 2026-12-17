@@ -1,10 +1,18 @@
+export function isBuiltinPluginSpec(spec: string): boolean {
+  return spec.trim().toLowerCase().startsWith("builtin:");
+}
+
 export function splitRepoSpec(spec: string): { repo: string; ref: string | null } {
+  if (isBuiltinPluginSpec(spec)) {
+    return { repo: spec.trim(), ref: null };
+  }
   const idx = spec.indexOf("#");
   if (idx === -1) return { repo: spec, ref: null };
   return { repo: spec.slice(0, idx), ref: spec.slice(idx + 1) || null };
 }
 
 export function buildRepoGitHubUrl(spec: string): string {
+  if (isBuiltinPluginSpec(spec)) return "https://github.com/openRin/Rin";
   const { repo, ref } = splitRepoSpec(spec);
   const parts = repo.split("/").filter(Boolean);
   const owner = parts[0] ?? "";

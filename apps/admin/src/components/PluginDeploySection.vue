@@ -32,15 +32,24 @@ import {
   Trash2,
   Unplug,
 } from "lucide-vue-next";
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import AddPluginRepoDialog from "./plugin-deploy/AddPluginRepoDialog.vue";
 import DeployTargetDialog from "./plugin-deploy/DeployTargetDialog.vue";
 import GitHubAppCreateDialog from "./plugin-deploy/GitHubAppCreateDialog.vue";
-import { buildRepoGitHubUrl, splitRepoSpec, submitManifestForm } from "./plugin-deploy/helpers.ts";
+import {
+  buildRepoGitHubUrl,
+  isBuiltinPluginSpec,
+  splitRepoSpec,
+  submitManifestForm,
+} from "./plugin-deploy/helpers.ts";
+import PluginSetupStepper from "./plugin-deploy/PluginSetupStepper.vue";
 
 const { t } = useAdminI18n();
-const emit = defineEmits<{ deployed: [] }>();
+const emit = defineEmits<{
+  deployed: [];
+  "status-change": [status: PluginDeployStatusDTO];
+}>();
 const route = useRoute();
 const router = useRouter();
 
@@ -56,11 +65,20 @@ const status = ref<PluginDeployStatusDTO>(
   },
 );
 
+watch(
+  status,
+  (next) => {
+    emit("status-change", next);
+  },
+  { immediate: true },
+);
+
 const creatingApp = ref(false);
 const syncingInstall = ref(false);
 const savingRepos = ref(false);
 const deploying = ref(false);
 const refreshingRun = ref(false);
+const refreshingRepos = ref(false);
 
 const customDialogOpen = ref(false);
 const targetDialogOpen = ref(false);
@@ -79,16 +97,18 @@ function startPollingIfActive() {
   }
 }
 
-async function loadStatus(refresh = false) {
+async function loadStatus(refresh = false, showToast = false) {
+  if (showToast) refreshingRepos.value = true;
   try {
     status.value = await coreApi.getPluginDeployStatus(refresh);
     startPollingIfActive();
   } catch (err) {
-    if (refresh) {
+    if (refresh || showToast) {
       toastApiError(err, t("common.error"));
     }
   } finally {
     hasLoaded.value = true;
+    refreshingRepos.value = false;
   }
 }
 
@@ -203,7 +223,7 @@ async function confirmRemoveRepo(spec: string) {
     status.value = await coreApi.savePluginRepos(
       status.value.plugins.filter((item) => item !== spec),
     );
-    toast.success(t("adminPlugins.repoRemovedToast"));
+    toast.success(t("adminPlugins.repoRemovedFromEnvToast"));
   } catch (err) {
     toastApiError(err, t("common.error"));
   } finally {
@@ -213,14 +233,18 @@ async function confirmRemoveRepo(spec: string) {
 
 function getRepoMenuItems(spec: string): RinDropdownMenuItem[] {
   return [
-    {
-      id: "open",
-      label: t("adminPlugins.openRepo"),
-      icon: ExternalLink,
-      onSelect: () => {
-        window.open(buildRepoGitHubUrl(spec), "_blank", "noopener,noreferrer");
-      },
-    },
+    ...(!isBuiltinPluginSpec(spec)
+      ? [
+          {
+            id: "open",
+            label: t("adminPlugins.openRepo"),
+            icon: ExternalLink,
+            onSelect: () => {
+              window.open(buildRepoGitHubUrl(spec), "_blank", "noopener,noreferrer");
+            },
+          },
+        ]
+      : []),
     {
       id: "remove",
       label: t("common.delete"),
@@ -305,33 +329,34 @@ const runStatusMeta = computed(() => {
 <template>
   <RinColumn :gap="4">
     <AdminSkeleton v-if="!hasLoaded" variant="inline" :label="t('common.loading')" />
-    <template v-else>
-      <!-- GitHub App Setup & Target Card -->
-    <RinCard variant="elevated" padding="md">
-      <RinRow :gap="4" align="center" justify="between" wrap>
-        <RinColumn :gap="1" style="min-width: 0;">
-          <RinRow :gap="2" align="center" wrap>
-            <Github :size="16" />
-            <h2 class="rin-text" data-size="sm" data-weight="semibold">
-              {{ t("adminPlugins.appTitle") }}
-            </h2>
-            <RinBadge :tone="status.installation ? 'success' : status.app ? 'accent' : 'muted'">
-              {{
-                status.installation
-                  ? t("adminPlugins.stepInstalled")
-                  : status.app
-                    ? t("adminPlugins.stepCreated")
-                    : t("adminPlugins.stepPending")
-              }}
-            </RinBadge>
-          </RinRow>
 
-          <RinRow v-if="status.app" :gap="2" align="center" wrap>
-            <span class="rin-text" data-size="xs" data-tone="muted">
-              {{ status.app.name }}
-            </span>
-            <template v-if="status.installation">
-              <span class="rin-text" data-size="xs" data-tone="muted">·</span>
+    <!-- Onboarding Stepper: shown until GitHub App is both created AND installed -->
+    <PluginSetupStepper
+      v-else-if="!status.app || !status.installation"
+      :status="status"
+      :creating-app="creatingApp"
+      :syncing-install="syncingInstall"
+      @create-one-click="handleCreateApp()"
+      @open-custom-create="customDialogOpen = true"
+      @install="openInstallUrl"
+      @sync-install="handleSyncInstallation"
+      @disconnect="confirmDisconnect"
+    />
+
+    <!-- Connected View: App & Target + Live RIN_PLUGINS Variable + Deploy -->
+    <template v-else>
+      <RinCard variant="elevated" padding="md">
+        <RinRow :gap="4" align="center" justify="between" wrap>
+          <RinColumn :gap="1" style="min-width: 0;">
+            <RinRow :gap="2" align="center" wrap>
+              <Github :size="16" />
+              <h2 class="rin-text" data-size="sm" data-weight="semibold">
+                {{ status.app.name }}
+              </h2>
+              <RinBadge tone="success">{{ t("adminPlugins.stepInstalled") }}</RinBadge>
+            </RinRow>
+
+            <RinRow :gap="2" align="center" wrap>
               <span class="rin-text" data-size="xs" data-tone="default">
                 {{ status.installation.repoFullName }}
               </span>
@@ -339,158 +364,135 @@ const runStatusMeta = computed(() => {
               <span class="rin-text" data-size="xs" data-tone="muted">
                 {{ status.installation.workflowFile }}
               </span>
-            </template>
-          </RinRow>
-        </RinColumn>
+            </RinRow>
+          </RinColumn>
 
-        <RinRow :gap="2" align="center" wrap>
-          <template v-if="!status.app">
-            <RinButton
-              size="sm"
-              variant="secondary"
-              :disabled="creatingApp"
-              @click="customDialogOpen = true"
-            >
-              {{ t("adminPlugins.customOptions") }}
-            </RinButton>
-            <RinButton
-              size="sm"
-              variant="primary"
-              :disabled="creatingApp"
-              @click="handleCreateApp()"
-            >
-              <Github :size="14" />
-              {{ creatingApp ? t("adminPlugins.creating") : t("adminPlugins.createOneClick") }}
-            </RinButton>
-          </template>
-
-          <template v-else-if="!status.installation">
-            <RinButton
-              size="sm"
-              variant="secondary"
-              :disabled="syncingInstall"
-              @click="handleSyncInstallation"
-            >
-              <RefreshCw :size="14" />
-              {{ syncingInstall ? t("adminPlugins.syncing") : t("adminPlugins.syncInstall") }}
-            </RinButton>
-            <RinButton size="sm" variant="primary" @click="openInstallUrl">
-              <ExternalLink :size="14" />
-              {{ t("adminPlugins.installOneClick") }}
-            </RinButton>
-            <RinDropdownMenu :items="appMenuItems" :aria-label="t('common.moreActions')" />
-          </template>
-
-          <template v-else>
+          <RinRow :gap="2" align="center" wrap>
             <RinButton size="sm" variant="secondary" @click="openTargetDialog">
               <Settings2 :size="14" />
-              {{ t("adminPlugins.changeTarget") }}
+              <span>{{ t("adminPlugins.changeTarget") }}</span>
             </RinButton>
             <RinDropdownMenu :items="appMenuItems" :aria-label="t('common.moreActions')" />
-          </template>
-        </RinRow>
-      </RinRow>
-    </RinCard>
-
-    <!-- Plugin Repositories & Manual Deploy Card -->
-    <RinCard variant="elevated" padding="md">
-      <RinColumn :gap="4">
-        <RinRow :gap="3" align="center" justify="between" wrap>
-          <RinRow :gap="2" align="center" wrap>
-            <Package :size="16" />
-            <h2 class="rin-text" data-size="sm" data-weight="semibold">
-              {{ t("adminPlugins.reposTitle") }}
-            </h2>
-            <RinBadge v-if="status.hasPendingChanges" tone="accent">
-              {{ t("adminPlugins.pendingBadge") }}
-            </RinBadge>
-          </RinRow>
-
-          <RinRow :gap="2" align="center" wrap>
-            <RinButton size="sm" variant="secondary" @click="addRepoDialogOpen = true">
-              <Plus :size="14" />
-              {{ t("adminPlugins.addRepo") }}
-            </RinButton>
-            <RinButton
-              size="sm"
-              variant="primary"
-              :disabled="!status.installation || deploying"
-              @click="handleDeployNow"
-            >
-              <Rocket :size="14" />
-              {{ deploying ? t("adminPlugins.deploying") : t("adminPlugins.deployNow") }}
-            </RinButton>
           </RinRow>
         </RinRow>
+      </RinCard>
 
-        <RinColumn v-if="status.plugins.length > 0" :gap="2">
-          <div
-            v-for="spec in status.plugins"
-            :key="spec"
-            class="admin-plugin-repo-item"
-          >
-            <RinRow :gap="3" align="center" justify="between">
-              <RinRow :gap="2" align="center" style="min-width: 0;">
-                <GitBranch :size="14" />
-                <span class="rin-text" data-size="sm" data-weight="medium" data-truncate="true">
-                  {{ splitRepoSpec(spec).repo }}
-                </span>
-                <RinBadge v-if="splitRepoSpec(spec).ref" tone="muted">
-                  {{ splitRepoSpec(spec).ref }}
-                </RinBadge>
-              </RinRow>
-              <RinDropdownMenu :items="getRepoMenuItems(spec)" :aria-label="t('common.moreActions')" />
-            </RinRow>
-          </div>
-        </RinColumn>
-
-        <RinEmptyState v-else :title="t('adminPlugins.emptyRepos')">
-          <template #action>
-            <RinButton size="sm" variant="secondary" @click="addRepoDialogOpen = true">
-              <Plus :size="14" />
-              {{ t("adminPlugins.addRepo") }}
-            </RinButton>
-          </template>
-        </RinEmptyState>
-
-        <RinCallout v-if="status.lastDeploy && runStatusMeta" tone="neutral" compact>
+      <RinCard variant="elevated" padding="md">
+        <RinColumn :gap="4">
           <RinRow :gap="3" align="center" justify="between" wrap>
             <RinRow :gap="2" align="center" wrap>
-              <RinBadge :tone="runStatusMeta.tone">{{ runStatusMeta.label }}</RinBadge>
-              <span class="rin-text" data-size="xs" data-tone="muted">
-                {{ status.lastDeploy.workflowFile }} · {{ status.lastDeploy.ref }}
-              </span>
+              <Package :size="16" />
+              <h2 class="rin-text" data-size="sm" data-weight="semibold">
+                {{ t("adminPlugins.reposTitle") }}
+              </h2>
+              <RinBadge tone="muted">{{ t("adminPlugins.envSourceBadge") }}</RinBadge>
+              <RinBadge v-if="status.hasPendingChanges" tone="accent">
+                {{ t("adminPlugins.pendingBadge") }}
+              </RinBadge>
             </RinRow>
-            <RinRow :gap="2" align="center">
+
+            <RinRow :gap="2" align="center" wrap>
               <RinButton
                 size="sm"
                 variant="ghost"
-                :disabled="refreshingRun"
-                @click="refreshRunStatus(false)"
+                :disabled="refreshingRepos"
+                @click="loadStatus(false, true)"
               >
                 <RefreshCw :size="14" />
-                {{ t("adminPlugins.refreshRun") }}
+                <span>{{ t("adminPlugins.refreshRepos") }}</span>
+              </RinButton>
+              <RinButton size="sm" variant="secondary" @click="addRepoDialogOpen = true">
+                <Plus :size="14" />
+                <span>{{ t("adminPlugins.addRepo") }}</span>
               </RinButton>
               <RinButton
-                v-if="status.lastDeploy.htmlUrl"
-                as="a"
                 size="sm"
-                variant="ghost"
-                :href="status.lastDeploy.htmlUrl"
-                target="_blank"
-                rel="noopener noreferrer"
+                variant="primary"
+                :disabled="deploying"
+                @click="handleDeployNow"
               >
-                <ExternalLink :size="14" />
-                {{ t("adminPlugins.viewRun") }}
+                <Rocket :size="14" />
+                <span>{{ deploying ? t("adminPlugins.deploying") : t("adminPlugins.deployNow") }}</span>
               </RinButton>
             </RinRow>
           </RinRow>
-        </RinCallout>
-        <span v-else-if="!status.installation" class="rin-text" data-size="xs" data-tone="muted">
-          {{ t("adminPlugins.needInstallHint") }}
-        </span>
-      </RinColumn>
-    </RinCard>
+
+          <RinCallout
+            v-if="status.pluginsSyncError"
+            tone="warning"
+            :description="t('adminPlugins.syncErrorHint', { error: status.pluginsSyncError })"
+          />
+
+          <RinCallout
+            v-else-if="status.hasPendingChanges"
+            tone="info"
+            :description="t('adminPlugins.pendingDeployNotice')"
+          />
+
+          <RinColumn v-if="status.plugins.length > 0" :gap="2">
+            <div v-for="spec in status.plugins" :key="spec" class="admin-plugin-repo-item">
+              <RinRow :gap="3" align="center" justify="between">
+                <RinRow :gap="2" align="center" style="min-width: 0;">
+                  <GitBranch :size="14" />
+                  <span class="rin-text" data-size="sm" data-weight="medium" data-truncate="true">
+                    {{ splitRepoSpec(spec).repo }}
+                  </span>
+                  <RinBadge v-if="isBuiltinPluginSpec(spec)" tone="default">
+                    {{ t("adminPlugins.builtinOptInBadge") }}
+                  </RinBadge>
+                  <RinBadge v-else-if="splitRepoSpec(spec).ref" tone="muted">
+                    {{ splitRepoSpec(spec).ref }}
+                  </RinBadge>
+                </RinRow>
+                <RinDropdownMenu :items="getRepoMenuItems(spec)" :aria-label="t('common.moreActions')" />
+              </RinRow>
+            </div>
+          </RinColumn>
+
+          <RinEmptyState v-else :title="t('adminPlugins.emptyRepos')">
+            <template #action>
+              <RinButton size="sm" variant="secondary" @click="addRepoDialogOpen = true">
+                <Plus :size="14" />
+                <span>{{ t("adminPlugins.addRepo") }}</span>
+              </RinButton>
+            </template>
+          </RinEmptyState>
+
+          <RinCallout v-if="status.lastDeploy && runStatusMeta" tone="neutral" compact>
+            <RinRow :gap="3" align="center" justify="between" wrap>
+              <RinRow :gap="2" align="center" wrap>
+                <RinBadge :tone="runStatusMeta.tone">{{ runStatusMeta.label }}</RinBadge>
+                <span class="rin-text" data-size="xs" data-tone="muted">
+                  {{ status.lastDeploy.workflowFile }} · {{ status.lastDeploy.ref }}
+                </span>
+              </RinRow>
+              <RinRow :gap="2" align="center">
+                <RinButton
+                  size="sm"
+                  variant="ghost"
+                  :disabled="refreshingRun"
+                  @click="refreshRunStatus(false)"
+                >
+                  <RefreshCw :size="14" />
+                  <span>{{ t("adminPlugins.refreshRun") }}</span>
+                </RinButton>
+                <RinButton
+                  v-if="status.lastDeploy.htmlUrl"
+                  as="a"
+                  size="sm"
+                  variant="ghost"
+                  :href="status.lastDeploy.htmlUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <ExternalLink :size="14" />
+                  <span>{{ t("adminPlugins.viewRun") }}</span>
+                </RinButton>
+              </RinRow>
+            </RinRow>
+          </RinCallout>
+        </RinColumn>
+      </RinCard>
     </template>
 
     <GitHubAppCreateDialog

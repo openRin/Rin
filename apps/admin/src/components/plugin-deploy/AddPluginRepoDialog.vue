@@ -41,7 +41,7 @@ async function saveAddedRepos() {
     newReposText.value = "";
     open.value = false;
     emit("saved", next);
-    toast.success(t("adminPlugins.repoAddedToast"));
+    toast.success(t("adminPlugins.repoSyncedToEnvToast"));
   } catch (err) {
     toastApiError(err, t("common.error"));
   } finally {

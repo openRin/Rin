@@ -258,7 +258,7 @@ async function handleSave() {
           size="sm"
           variant="secondary"
           class="admin-theme-manage-btn"
-          @click="router.push('/modules')"
+          @click="router.push('/modules?tab=community&manage=1')"
         >
           <Puzzle :size="14" />
           {{ t("adminThemes.manageCommunity") }}

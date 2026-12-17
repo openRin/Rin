@@ -179,6 +179,7 @@ export interface PluginDeployStatusDTO {
   app: PluginDeployAppDTO | null;
   installation: PluginDeployInstallationDTO | null;
   plugins: string[];
+  pluginsSyncError?: string | null;
   hasPendingChanges: boolean;
   lastDeploy: PluginDeployRunDTO | null;
   availableRepos?: PluginDeployRepoOptionDTO[];
