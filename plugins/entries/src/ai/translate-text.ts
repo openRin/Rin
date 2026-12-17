@@ -6,9 +6,9 @@ import {
 } from "@openrin/contracts";
 import type { RinDatabase } from "@openrin/db";
 import { translateServerError } from "@openrin/i18n/errors";
-import { type ChatMessage, runAiChatCompletion } from "./ai-provider.ts";
-import type { RinEnv } from "./env.ts";
-import type { StoredAiConfig } from "./settings-store.ts";
+import type { RinEnv } from "@openrin/server";
+import { type ChatMessage, runAiChatCompletion } from "@openrin/server/ai-provider";
+import type { StoredAiConfig } from "@openrin/server/settings-store";
 
 function stripJsonCodeFence(raw: string): string {
   const trimmed = raw.trim();

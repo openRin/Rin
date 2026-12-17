@@ -22,13 +22,14 @@ export const commentsServerPlugin = defineServerPlugin({
         import("./routes-public.ts").then((m) =>
           m.createPublicCommentsRoutes(
             () => ctx.service("turnstile") as TurnstileService | undefined,
+            ctx.emit,
           ),
         ),
       ),
     );
     ctx.onDispose(
       router.lazy("/v1/admin/comments", () =>
-        import("./routes-admin.ts").then((m) => m.createAdminCommentsRoutes()),
+        import("./routes-admin.ts").then((m) => m.createAdminCommentsRoutes(ctx.emit)),
       ),
     );
 

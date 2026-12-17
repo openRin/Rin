@@ -22,7 +22,6 @@ import { resolveR2Bucket, resolveWorkersAi } from "../cf-bindings.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
 import { HOST_SETTINGS_SECTIONS } from "../host-settings-sections.ts";
-import { startMediaUrlRewriteJob } from "../media-url-rewrite.ts";
 import { requirePermission } from "../middleware/auth.ts";
 import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
 import type { ServerPluginHost } from "../plugin-host.ts";
@@ -284,12 +283,19 @@ export function createAdminSettingsRoutes(
         );
         if (prevAccessHost !== undefined && prevAccessHost !== nextAccessHost) {
           try {
-            const rewriteRes = await startMediaUrlRewriteJob(rawDb, c.env, {
-              targetHost: nextAccessHost,
-              oldHosts: prevAccessHost ? [prevAccessHost] : [],
-              siteOrigin: c.env.SITE_ORIGIN?.trim() || new URL(c.req.url).origin,
-            });
-            mediaUrlRewriteQueued = rewriteRes.queued;
+            const rewriteRes = (await c.get("pluginHost")?.kernel.emit.bail(
+              "media:start-url-rewrite" as never,
+              {
+                db: rawDb,
+                env: c.env,
+                opts: {
+                  targetHost: nextAccessHost,
+                  oldHosts: prevAccessHost ? [prevAccessHost] : [],
+                  siteOrigin: c.env.SITE_ORIGIN?.trim() || new URL(c.req.url).origin,
+                },
+              } as never,
+            )) as { queued?: boolean } | undefined;
+            mediaUrlRewriteQueued = Boolean(rewriteRes?.queued);
           } catch (err) {
             console.error("[settings:storage] failed to start media URL rewrite job:", err);
           }

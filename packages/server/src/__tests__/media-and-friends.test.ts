@@ -921,7 +921,9 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
 
   test("storeMediaVariants skips missing assets and cleans up R2 blobs if parent asset is deleted mid-upload", async () => {
     const { req, token, sqlite, r2, env } = await setupEnv();
-    const { storeMediaVariants } = await import("../media-compress.ts");
+    const { storeMediaVariants } = await import(
+      "../../../../plugins/media/src/lib/media-compress.ts"
+    );
     const db = createSqliteD1Mock(sqlite);
 
     // 1. Missing asset skips R2 upload completely
@@ -996,7 +998,9 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
 
   test("compressAssetWithImagesBinding skips cleanly without orphan R2 variants when asset is deleted during transform", async () => {
     const { req, token, sqlite, r2, env } = await setupEnv();
-    const { compressAssetWithImagesBinding } = await import("../media-compress.ts");
+    const { compressAssetWithImagesBinding } = await import(
+      "../../../../plugins/media/src/lib/media-compress.ts"
+    );
     const db = createSqliteD1Mock(sqlite);
 
     const form = new FormData();

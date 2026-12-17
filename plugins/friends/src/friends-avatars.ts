@@ -1,6 +1,7 @@
 import type {
   LocalizeFriendAvatarItemResult,
   LocalizeFriendAvatarsResponse,
+  MediaAssetDTO,
 } from "@openrin/contracts";
 import type { RouterContext } from "@openrin/contracts/router";
 import {
@@ -10,15 +11,16 @@ import {
   SETTING_KEYS,
 } from "@openrin/core";
 import { batchStatements } from "@openrin/db";
+import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { AppError } from "@openrin/server/errors";
 import { sniffImageMimeFromBytes } from "@openrin/server/image-mime";
-import { MAX_PUBLIC_AVATAR_BYTES, storeUploadedImage } from "@openrin/server/media-upload";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "@openrin/server/settings-store";
 import { normalizeHttpUrl } from "@openrin/server/storage";
 import { isBlockedRemoteHost, safeFetchRemoteBytes } from "@openrin/server/utils";
 
 const LOCALIZE_CONCURRENCY = 4;
+const MAX_PUBLIC_AVATAR_BYTES = 2 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 8000;
 const AVATAR_USER_AGENT = "Rin-FriendAvatarSync/1.0 (+https://github.com/openrin/rin)";
 
@@ -95,7 +97,7 @@ function detectDownloadedAvatarFormat(
 export async function localizeFriendAvatars(
   c: RouterContext<ServerEnv>,
   ids: readonly number[],
-  options?: { fetchImpl?: typeof fetch },
+  options?: { fetchImpl?: typeof fetch; emit?: PluginRuntimeContext["emit"] },
 ): Promise<LocalizeFriendAvatarsResponse> {
   const db = c.get("db");
   const rawDb = c.get("rawDb");
@@ -170,11 +172,24 @@ export async function localizeFriendAvatars(
           const file = new File([bytes.slice()], `friend-${id}.${format.ext}`, {
             type: format.mimeType,
           });
-          const asset = await storeUploadedImage(c, file, user?.id ?? null, {
-            preloadedS3Cfg: s3Cfg,
-            maxBytes: MAX_PUBLIC_AVATAR_BYTES,
-            verifyMagicBytes: format.mimeType !== "image/svg+xml",
-          });
+          const asset = (await options?.emit?.bail(
+            "media:store-image" as never,
+            {
+              context: c,
+              file,
+              uploaderId: user?.id ?? null,
+              options: {
+                preloadedS3Cfg: s3Cfg,
+                maxBytes: MAX_PUBLIC_AVATAR_BYTES,
+                verifyMagicBytes: format.mimeType !== "image/svg+xml",
+              },
+            } as never,
+          )) as MediaAssetDTO | undefined;
+          if (!asset) {
+            throw new AppError("MODULE_DISABLED", 403, "common.moduleDisabled", {
+              params: { featureId: "media" },
+            });
+          }
 
           orderedResults[idx] = {
             id,

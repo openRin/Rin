@@ -31,7 +31,11 @@
       "entry:after-batch",
       "public:entries-contributors",
       "public:entry-contributors",
-      "admin:settings-sections"
+      "admin:settings-sections",
+      "media:sync-references",
+      "media:store-image",
+      "media:extract-keys",
+      "media:start-url-rewrite"
     ],
     "services": ["queue", "mcp"]
   }

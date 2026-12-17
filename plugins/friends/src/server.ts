@@ -25,13 +25,14 @@ export const friendsServerPlugin = defineServerPlugin({
         import("./routes.ts").then((m) =>
           m.createPublicFriendsRoutes(
             () => ctx.service("turnstile") as TurnstileService | undefined,
+            ctx.emit,
           ),
         ),
       ),
     );
     ctx.onDispose(
       router.lazy("/v1/admin/friends", () =>
-        import("./routes.ts").then((m) => m.createAdminFriendsRoutes()),
+        import("./routes.ts").then((m) => m.createAdminFriendsRoutes(ctx.emit)),
       ),
     );
 

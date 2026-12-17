@@ -11,6 +11,7 @@ import {
   SETTING_KEYS,
 } from "@openrin/core";
 import { prepInsert, type TableRow } from "@openrin/db";
+import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type {
   StoredTurnstilePublic,
   TurnstileService,
@@ -18,14 +19,16 @@ import type {
 import type { ServerEnv } from "@openrin/server";
 import { resolveTaskQueue } from "@openrin/server/bindings";
 import { AppError, validateJson } from "@openrin/server/errors";
-import { syncMediaReferencesSafe } from "@openrin/server/media-usage";
 import { rateLimit } from "@openrin/server/rate-limit";
 import { enqueueTask } from "@openrin/server/task-queue";
 import { safeJsonParse } from "@openrin/server/utils";
 import { mapPublicCommentRow, type PublicCommentRow, sanitizeUrl } from "./mappers.ts";
 import type { StoredCommentsConfig } from "./settings.ts";
 
-export function createPublicCommentsRoutes(getTurnstile?: () => TurnstileService | undefined) {
+export function createPublicCommentsRoutes(
+  getTurnstile?: () => TurnstileService | undefined,
+  emit?: PluginRuntimeContext["emit"],
+) {
   const app = new Router<ServerEnv>();
 
   app.get("/", async (c) => {
@@ -179,7 +182,16 @@ export function createPublicCommentsRoutes(getTurnstile?: () => TurnstileService
 
       const writeResults = await db.batch(writeStmts);
       const row = writeResults[0]?.results?.[0] as TableRow<"comments">;
-      await syncMediaReferencesSafe(c.get("rawDb"), "comment", row.id, `#${row.id}`, [row.content]);
+      await emit?.parallel(
+        "media:sync-references" as never,
+        {
+          db: c.get("rawDb"),
+          refKind: "comment",
+          refId: row.id,
+          refLabel: `#${row.id}`,
+          texts: [row.content],
+        } as never,
+      );
 
       const dto: CommentDTO = {
         id: row.id,

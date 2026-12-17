@@ -23,7 +23,7 @@ export default defineServerPlugin<AiSummaryConfig>({
         const entryId = Number(data.entryId);
         const locale = typeof data.locale === "string" ? data.locale : undefined;
         if (Number.isFinite(entryId) && entryId > 0) {
-          const { generateAiSummaryForEntry } = await import("@openrin/server/ai-summary");
+          const { generateAiSummaryForEntry } = await import("./generate.ts");
           await generateAiSummaryForEntry(
             qCtx.db as unknown as D1Database,
             entryId,
@@ -47,7 +47,7 @@ export default defineServerPlugin<AiSummaryConfig>({
       ctx.on("entry:after-publish", async (payload) => {
         const db = (payload.db ?? dbService?.raw) as unknown as D1Database | undefined;
         if (!db) return;
-        const { generateAiSummaryForEntry } = await import("@openrin/server/ai-summary");
+        const { generateAiSummaryForEntry } = await import("./generate.ts");
         await generateAiSummaryForEntry(
           db,
           payload.entryId,
@@ -58,5 +58,27 @@ export default defineServerPlugin<AiSummaryConfig>({
         ).catch(() => {});
       });
     }
+
+    ctx.on(
+      "ai-summary:generate" as never,
+      (async (payload: {
+        db: D1Database;
+        entryId: number;
+        locale?: string;
+        override?: { title?: string; contentMd?: string };
+        requestLocale?: string;
+        env?: RinEnv;
+      }) => {
+        const { generateAiSummaryForEntry } = await import("./generate.ts");
+        return generateAiSummaryForEntry(
+          payload.db,
+          payload.entryId,
+          payload.locale,
+          payload.override,
+          payload.requestLocale as never,
+          payload.env,
+        );
+      }) as never,
+    );
   },
 });

@@ -27,12 +27,6 @@ import {
   sanitizeRenderedHtml,
 } from "@openrin/markdown/edge";
 import type { ServerEnv } from "@openrin/server";
-import {
-  cancelBatchTranslateJob,
-  readBatchTranslateJob,
-  startBatchTranslateJob,
-  translateEntryToLocale,
-} from "@openrin/server/ai-translate";
 import { resolveTaskQueue, resolveWorkersAi } from "@openrin/server/bindings";
 import {
   AppError,
@@ -47,6 +41,12 @@ import {
   requireTaskQueue,
 } from "@openrin/server/task-queue";
 import { parseIdParam, safeJsonParse } from "@openrin/server/utils";
+import {
+  cancelBatchTranslateJob,
+  readBatchTranslateJob,
+  startBatchTranslateJob,
+  translateEntryToLocale,
+} from "./ai/translate-entry.ts";
 
 export function createStaleRendersRouter(): Router<ServerEnv> {
   const app = new Router<ServerEnv>();

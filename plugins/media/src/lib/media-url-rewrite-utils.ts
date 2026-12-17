@@ -1,4 +1,4 @@
-import { encodeStorageKey, normalizeHttpUrl } from "./storage.ts";
+import { encodeStorageKey, normalizeHttpUrl } from "@openrin/server/storage";
 
 export interface MediaUrlRewriteOptions {
   targetHost: string;

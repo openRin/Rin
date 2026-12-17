@@ -64,12 +64,12 @@ async function setupAotApp() {
 }
 
 describe("AOT Compile-Time Dispatch & On-Demand Plugin Activation", () => {
-  test("GET /v1/comments activates only comments plugin", async () => {
+  test("GET /v1/comments activates comments and turnstile plugins", async () => {
     const { app, env, host } = await setupAotApp();
     const res = await app.fetch(new Request("http://localhost/v1/comments?entryId=1"), env);
     expect(res.status).toBe(200);
     const active = host.kernel.listFibers().map((f) => f.id);
-    expect(active).toEqual(["comments"]);
+    expect(active).toEqual(["comments", "turnstile"]);
   });
 
   test("GET /v1/entries activates only tags via event hook", async () => {

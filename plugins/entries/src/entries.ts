@@ -16,6 +16,7 @@ import {
   prepareCacheEpochBumpStatement,
 } from "@openrin/core";
 import { findOne, insertRow, prepDelete, prepInsert, prepUpdate, type TableRow } from "@openrin/db";
+import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { requireAuth } from "@openrin/server/auth";
 import { AppError, resolveRequestLocaleFromContext, validateJson } from "@openrin/server/errors";
@@ -27,7 +28,9 @@ function isUniqueSlugError(err: unknown): boolean {
   return err instanceof Error && /UNIQUE constraint failed/i.test(err.message);
 }
 
-export function createEntryRoutes() {
+type KernelEmit = PluginRuntimeContext["emit"];
+
+export function createEntryRoutes(emit?: KernelEmit) {
   const app = new Router<ServerEnv>();
   app.use("*", requireAuth);
 
@@ -472,8 +475,16 @@ export function createEntryRoutes() {
       refTexts.push(tr.contentMd || tr.renderedHtml);
     }
     const refLabel = input.translations.find((t) => t.title.trim())?.title.trim() || finalSlug;
-    const { syncMediaReferencesSafe } = await import("@openrin/server/media-usage");
-    await syncMediaReferencesSafe(c.get("rawDb"), "entry", created.id, refLabel, refTexts);
+    await emit?.parallel(
+      "media:sync-references" as never,
+      {
+        db: c.get("rawDb"),
+        refKind: "entry",
+        refId: created.id,
+        refLabel,
+        texts: refTexts,
+      } as never,
+    );
 
     if (host) {
       await host.kernel.events.parallel("entry:after-create", {
@@ -718,8 +729,16 @@ export function createEntryRoutes() {
       refTexts.push(tr.contentMd || tr.renderedHtml);
     }
     const refLabel = input.translations.find((t) => t.title.trim())?.title.trim() || nextSlug;
-    const { syncMediaReferencesSafe } = await import("@openrin/server/media-usage");
-    await syncMediaReferencesSafe(c.get("rawDb"), "entry", id, refLabel, refTexts);
+    await emit?.parallel(
+      "media:sync-references" as never,
+      {
+        db: c.get("rawDb"),
+        refKind: "entry",
+        refId: id,
+        refLabel,
+        texts: refTexts,
+      } as never,
+    );
 
     if (host) {
       await host.kernel.events.parallel("entry:after-update", {
@@ -777,8 +796,16 @@ export function createEntryRoutes() {
       results[1] as D1Result<{ value_json?: string }>,
     );
 
-    const { syncMediaReferencesSafe } = await import("@openrin/server/media-usage");
-    await syncMediaReferencesSafe(c.get("rawDb"), "entry", id, "", []);
+    await emit?.parallel(
+      "media:sync-references" as never,
+      {
+        db: c.get("rawDb"),
+        refKind: "entry",
+        refId: id,
+        refLabel: "",
+        texts: [],
+      } as never,
+    );
 
     const host = c.get("pluginHost");
     if (host) {
@@ -837,15 +864,22 @@ export function createEntryRoutes() {
       return c.json({ ok: true, queued: true });
     }
 
-    const { generateAiSummaryForEntry } = await import("@openrin/server/ai-summary");
-    const res = await generateAiSummaryForEntry(
-      db,
-      id,
-      locale,
-      override,
-      resolveRequestLocaleFromContext(c),
-      c.env,
-    );
+    const res = (await emit?.bail(
+      "ai-summary:generate" as never,
+      {
+        db,
+        entryId: id,
+        locale,
+        override,
+        requestLocale: resolveRequestLocaleFromContext(c),
+        env: c.env,
+      } as never,
+    )) as { ok: boolean; aiSummary?: string; reason?: string } | undefined;
+    if (!res) {
+      throw new AppError("MODULE_DISABLED", 403, "common.moduleDisabled", {
+        params: { featureId: "ai-summary" },
+      });
+    }
 
     return c.json({
       ok: res.ok,

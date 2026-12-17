@@ -1,3 +1,4 @@
+import type { MediaAssetDTO } from "@openrin/contracts";
 import {
   AdminFriendSchema,
   ApplyFriendSchema,
@@ -18,6 +19,7 @@ import {
   SETTING_KEYS,
 } from "@openrin/core";
 import { chunkArray, prepDelete, prepInsert, prepUpdate, type TableRow } from "@openrin/db";
+import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type {
   StoredTurnstilePublic,
   TurnstileService,
@@ -27,8 +29,6 @@ import { requirePermission } from "@openrin/server/auth";
 import { resolveTaskQueue } from "@openrin/server/bindings";
 import { cacheScopeMiddleware } from "@openrin/server/cache-scope";
 import { AppError, validateJson, validationErrorResponse } from "@openrin/server/errors";
-import { MAX_PUBLIC_AVATAR_BYTES, storeUploadedImage } from "@openrin/server/media-upload";
-import { syncMediaReferencesSafe } from "@openrin/server/media-usage";
 import { rateLimit } from "@openrin/server/rate-limit";
 import {
   DEFAULT_STORAGE_S3,
@@ -77,7 +77,12 @@ function validateAvatarUrl(raw: string): string {
   throw new AppError("VALIDATION_ERROR", 400, "users.invalidAvatarUrl");
 }
 
-export function createPublicFriendsRoutes(getTurnstile?: () => TurnstileService | undefined) {
+const MAX_PUBLIC_AVATAR_BYTES = 2 * 1024 * 1024;
+
+export function createPublicFriendsRoutes(
+  getTurnstile?: () => TurnstileService | undefined,
+  emit?: PluginRuntimeContext["emit"],
+) {
   const app = new Router<ServerEnv>();
 
   app.get("/", async (c) => {
@@ -197,16 +202,29 @@ export function createPublicFriendsRoutes(getTurnstile?: () => TurnstileService 
       }
 
       const uploaded = avatarFile
-        ? await storeUploadedImage(c, avatarFile, user?.id ?? null, {
-            preloadedS3Cfg: safeJsonParse<StoredStorageConfig>(
-              settingsMap.get(SETTING_KEYS.STORAGE_S3),
-              DEFAULT_STORAGE_S3,
-            ),
-            deferDbInsert: true,
-            maxBytes: MAX_PUBLIC_AVATAR_BYTES,
-            verifyMagicBytes: true,
-          })
+        ? ((await emit?.bail(
+            "media:store-image" as never,
+            {
+              context: c,
+              file: avatarFile,
+              uploaderId: user?.id ?? null,
+              options: {
+                preloadedS3Cfg: safeJsonParse<StoredStorageConfig>(
+                  settingsMap.get(SETTING_KEYS.STORAGE_S3),
+                  DEFAULT_STORAGE_S3,
+                ),
+                deferDbInsert: true,
+                maxBytes: MAX_PUBLIC_AVATAR_BYTES,
+                verifyMagicBytes: true,
+              },
+            } as never,
+          )) as { asset: MediaAssetDTO; insertStmt: D1PreparedStatement } | undefined)
         : null;
+      if (avatarFile && !uploaded) {
+        throw new AppError("MODULE_DISABLED", 403, "common.moduleDisabled", {
+          params: { featureId: "media" },
+        });
+      }
       const avatarUrl = uploaded ? uploaded.asset.url : validateAvatarUrl(avatarUrlRaw);
 
       const friendsCfg = safeJsonParse<StoredFriendsConfig>(
@@ -263,7 +281,7 @@ export function createPublicFriendsRoutes(getTurnstile?: () => TurnstileService 
   return app;
 }
 
-export function createAdminFriendsRoutes() {
+export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
   const app = new Router<ServerEnv>();
   app.use("*", requirePermission("friends:manage"));
   app.use("*", cacheScopeMiddleware("friends"));
@@ -323,7 +341,16 @@ export function createAdminFriendsRoutes() {
     ]);
 
     const row = results[0]?.results?.[0] as TableRow<"friends">;
-    await syncMediaReferencesSafe(c.get("rawDb"), "friend", row.id, row.name, [row.avatar_url]);
+    await emit?.parallel(
+      "media:sync-references" as never,
+      {
+        db: c.get("rawDb"),
+        refKind: "friend",
+        refId: row.id,
+        refLabel: row.name,
+        texts: [row.avatar_url],
+      } as never,
+    );
     const cacheEpoch = parseCacheEpochFromBatchResult(
       results[1] as D1Result<{ value_json?: string }>,
     );
@@ -386,7 +413,7 @@ export function createAdminFriendsRoutes() {
     validateJson(LocalizeFriendAvatarsSchema, "friends.invalidBatchPayload"),
     async (c) => {
       const input = c.req.valid<InferOutput<typeof LocalizeFriendAvatarsSchema>>("json");
-      const result = await localizeFriendAvatars(c, input.ids);
+      const result = await localizeFriendAvatars(c, input.ids, { emit });
       return c.json(result);
     },
   );
@@ -427,9 +454,16 @@ export function createAdminFriendsRoutes() {
     if (!updated) {
       throw new AppError("NOT_FOUND", 404, "friends.notFound");
     }
-    await syncMediaReferencesSafe(c.get("rawDb"), "friend", updated.id, updated.name, [
-      updated.avatar_url,
-    ]);
+    await emit?.parallel(
+      "media:sync-references" as never,
+      {
+        db: c.get("rawDb"),
+        refKind: "friend",
+        refId: updated.id,
+        refLabel: updated.name,
+        texts: [updated.avatar_url],
+      } as never,
+    );
     const cacheEpoch = parseCacheEpochFromBatchResult(
       results[1] as D1Result<{ value_json?: string }>,
     );
@@ -449,7 +483,16 @@ export function createAdminFriendsRoutes() {
     if (!deleted) {
       throw new AppError("NOT_FOUND", 404, "friends.notFound");
     }
-    await syncMediaReferencesSafe(c.get("rawDb"), "friend", id, "", []);
+    await emit?.parallel(
+      "media:sync-references" as never,
+      {
+        db: c.get("rawDb"),
+        refKind: "friend",
+        refId: id,
+        refLabel: "",
+        texts: [],
+      } as never,
+    );
 
     const cacheEpoch = parseCacheEpochFromBatchResult(
       results[1] as D1Result<{ value_json?: string }>,

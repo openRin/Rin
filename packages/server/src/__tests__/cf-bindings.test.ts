@@ -3,9 +3,9 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { AdminSettingsResponse, HealthResponse } from "@openrin/contracts";
+import { generateAiSummaryForEntry } from "../../../../plugins/ai-summary/src/generate.ts";
+import { translateWithAi } from "../../../../plugins/entries/src/ai/translate-text.ts";
 import { DEFAULT_WORKERS_AI_MODEL, resolveWorkersAiModel } from "../ai-provider.ts";
-import { generateAiSummaryForEntry } from "../ai-summary.ts";
-import { translateWithAi } from "../ai-translate.ts";
 import {
   detectCloudflareBindings,
   resolveAnalyticsEngine,
@@ -527,7 +527,9 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
       )
       .run(origGifKey, `/blob/${origGifKey}`, origGifBytes.byteLength, nowIso);
     const passthroughAssetId = Number(passthroughInsert.lastInsertRowid);
-    const { compressAssetWithImagesBinding } = await import("../media-compress.ts");
+    const { compressAssetWithImagesBinding } = await import(
+      "../../../../plugins/media/src/lib/media-compress.ts"
+    );
     const passthroughResult = await compressAssetWithImagesBinding(
       passthroughApp.env,
       passthroughApp.d1,

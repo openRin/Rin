@@ -53,7 +53,7 @@ export const entriesServerPlugin = defineServerPlugin({
     );
     ctx.onDispose(
       router.lazy("/v1/admin/entries", () =>
-        import("./entries.ts").then((m) => m.createEntryRoutes()),
+        import("./entries.ts").then((m) => m.createEntryRoutes(ctx.emit)),
       ),
     );
     ctx.onDispose(
@@ -94,7 +94,7 @@ export const entriesServerPlugin = defineServerPlugin({
           const jobId = typeof data.jobId === "string" ? data.jobId : undefined;
 
           if (Number.isFinite(entryId) && entryId > 0 && targetLocale) {
-            const { translateEntryToLocale } = await import("@openrin/server/ai-translate");
+            const { translateEntryToLocale } = await import("./ai/translate-entry.ts");
             const res = await translateEntryToLocale(
               qCtx.db as unknown as D1Database,
               entryId,

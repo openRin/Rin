@@ -17,7 +17,9 @@ export const momentsServerPlugin = defineServerPlugin({
   apply(ctx) {
     const router = ctx.require("router");
     ctx.onDispose(
-      router.lazy("/v1/moments", () => import("./moments.ts").then((m) => m.createMomentsRoutes())),
+      router.lazy("/v1/moments", () =>
+        import("./moments.ts").then((m) => m.createMomentsRoutes(ctx.emit)),
+      ),
     );
 
     ctx.on("sitemap:urls", (urls) => [

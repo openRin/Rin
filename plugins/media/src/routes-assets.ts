@@ -9,9 +9,9 @@ import { isAdmin, SETTING_KEYS } from "@openrin/core";
 import { batchStatements, chunkArray, deleteRow, type TableRow } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
 import { AppError, validateJson } from "@openrin/server/errors";
-import { listMediaWithReferenceCountsAndS3 } from "@openrin/server/media-usage";
 import { deleteStorageObjectsBatch } from "@openrin/server/storage";
 import { parseIdParam, parseOptionalPagination } from "@openrin/server/utils";
+import { listMediaWithReferenceCountsAndS3 } from "./lib/media-usage.ts";
 import { assertNoActiveCompressJob, parseS3Config } from "./storage-helpers.ts";
 
 export function registerMediaAssetRoutes(app: Router<ServerEnv>): void {

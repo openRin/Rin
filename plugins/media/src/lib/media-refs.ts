@@ -1,0 +1,126 @@
+import type { MediaReferenceKind } from "@openrin/contracts";
+
+const MEDIA_EXT_PATTERN =
+  "png|jpe?g|gif|webp|avif|svg|ico|bmp|tiff?|mp4|webm|mp3|ogg|wav|pdf|octetstream";
+const BLOB_REF_RE = /\/blob\/([^\s"'<>()[\]\\`?#]+)/gi;
+const URL_MEDIA_REF_RE = new RegExp(
+  `https?:\\/\\/[^\\s"'<>()\\[\\]\\\\\`?#]+\\.(?:${MEDIA_EXT_PATTERN})(?:\\?[^\\s"'<>()\\[\\]\\\\\`#]*)?`,
+  "gi",
+);
+const UPLOADS_KEY_REF_RE = /(?:^|[\s"'(=])((?:[a-z0-9_-]+\/)*uploads\/[^\s"'<>()[\]\\`?#]+)/gi;
+
+export function compactExcerpt(raw: string, maxLen = 28): string {
+  const clean = raw
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/[#>*`[\]()_~]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!clean) return "";
+  return clean.length > maxLen ? `${clean.slice(0, maxLen)}…` : clean;
+}
+
+export function extractReferencedMediaKeys(texts: Iterable<string | null | undefined>): string[] {
+  const keys = new Set<string>();
+  const addDecodedPath = (rawPath: string) => {
+    const clean = rawPath.replace(/^\/+/, "");
+    if (!clean) return;
+    keys.add(clean);
+    try {
+      const decoded = decodeURIComponent(clean);
+      if (decoded) keys.add(decoded);
+    } catch {
+      // Keep raw path when percent-encoding is malformed
+    }
+  };
+
+  for (const raw of texts) {
+    if (!raw) continue;
+
+    BLOB_REF_RE.lastIndex = 0;
+    let m: RegExpExecArray | null = BLOB_REF_RE.exec(raw);
+    while (m !== null) {
+      if (m[1]) {
+        keys.add(`/blob/${m[1]}`);
+        addDecodedPath(m[1]);
+      }
+      m = BLOB_REF_RE.exec(raw);
+    }
+
+    URL_MEDIA_REF_RE.lastIndex = 0;
+    m = URL_MEDIA_REF_RE.exec(raw);
+    while (m !== null) {
+      const fullUrl = m[0];
+      keys.add(fullUrl);
+      const qIdx = fullUrl.indexOf("?");
+      if (qIdx >= 0) {
+        keys.add(fullUrl.slice(0, qIdx));
+      }
+      try {
+        const parsed = new URL(fullUrl);
+        addDecodedPath(parsed.pathname);
+      } catch {
+        // Ignore unparseable URL
+      }
+      m = URL_MEDIA_REF_RE.exec(raw);
+    }
+
+    UPLOADS_KEY_REF_RE.lastIndex = 0;
+    m = UPLOADS_KEY_REF_RE.exec(raw);
+    while (m !== null) {
+      if (m[1]) {
+        keys.add(m[1]);
+        keys.add(`/blob/${m[1]}`);
+      }
+      m = UPLOADS_KEY_REF_RE.exec(raw);
+    }
+  }
+  return [...keys];
+}
+
+export function prepareMediaRefSyncStatements(
+  rawDb: D1Database,
+  refKind: MediaReferenceKind,
+  refId: number,
+  refLabel: string,
+  texts: Iterable<string | null | undefined>,
+): D1PreparedStatement[] {
+  const stmts: D1PreparedStatement[] = [
+    rawDb
+      .prepare("DELETE FROM media_references WHERE ref_kind = ? AND ref_id = ?")
+      .bind(refKind, refId),
+  ];
+  const keys = extractReferencedMediaKeys(texts);
+  for (const key of keys) {
+    stmts.push(
+      rawDb
+        .prepare(
+          "INSERT OR IGNORE INTO media_references (media_key, ref_kind, ref_id, ref_label) VALUES (?, ?, ?, ?)",
+        )
+        .bind(key, refKind, refId, refLabel),
+    );
+  }
+  return stmts;
+}
+
+export async function syncMediaReferencesSafe(
+  rawDb: D1Database,
+  refKind: MediaReferenceKind,
+  refId: number,
+  refLabel: string,
+  texts: Iterable<string | null | undefined>,
+): Promise<void> {
+  try {
+    const stmts = prepareMediaRefSyncStatements(rawDb, refKind, refId, refLabel, texts);
+    const CHUNK = 50;
+    for (let i = 0; i < stmts.length; i += CHUNK) {
+      const slice = stmts.slice(i, i + CHUNK);
+      if (slice.length === 1) await slice[0]!.run();
+      else await rawDb.batch(slice);
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!msg.includes("no such table: media_references")) {
+      throw err;
+    }
+  }
+}

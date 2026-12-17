@@ -1,181 +1,29 @@
-import type {
-  BatchTranslateJobStatus,
-  BatchTranslateMode,
-  I18nSettings,
-  SupportedLocale,
-} from "@openrin/contracts";
-import {
-  DEFAULT_I18N_SETTINGS,
-  prepareCacheEpochBumpStatement,
-  readSetting,
-  SETTING_KEYS,
-} from "@openrin/core";
+import type { I18nSettings, SupportedLocale } from "@openrin/contracts";
+import { DEFAULT_I18N_SETTINGS, prepareCacheEpochBumpStatement, SETTING_KEYS } from "@openrin/core";
 import type { TableRow } from "@openrin/db";
 import { prepInsert, prepUpdate } from "@openrin/db";
 import { renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
-import { translateWithAi } from "./ai-translate.ts";
-import { resolveWorkersAi } from "./cf-bindings.ts";
-import type { RinEnv } from "./env.ts";
-import { prepareSyncEntryFtsStatements } from "./fts.ts";
-import { DEFAULT_AI_CONFIG, type StoredAiConfig } from "./settings-store.ts";
-import { safeJsonParse } from "./utils.ts";
+import type { RinEnv } from "@openrin/server";
+import { prepareSyncEntryFtsStatements } from "@openrin/server/fts";
+import { DEFAULT_AI_CONFIG, type StoredAiConfig } from "@openrin/server/settings-store";
+import { safeJsonParse } from "@openrin/server/utils";
+import {
+  prepareRecordBatchOutcomeStatement,
+  recordBatchTranslateOutcome,
+} from "./translate-job.ts";
+import { translateWithAi } from "./translate-text.ts";
 
-export async function isAiConfigured(db: D1Database, env?: RinEnv): Promise<boolean> {
-  if (env && resolveWorkersAi(env)) {
-    return true;
-  }
-  const aiConfig = await readSetting<StoredAiConfig>(db, SETTING_KEYS.AI_CONFIG, {
-    apiUrl: "",
-    model: "",
-    prompt: "",
-    apiKey: "",
-  });
-  return Boolean(aiConfig.apiKey?.trim() && aiConfig.apiUrl?.trim());
-}
-
-export const ACTIVE_TRANSLATE_JOB_STALE_MS_QUEUE = 10 * 60 * 1000;
-export const ACTIVE_TRANSLATE_JOB_STALE_MS_ASYNC = 90 * 1000;
-
-export function isBatchTranslateJobActive(
-  job: BatchTranslateJobStatus | null,
-  nowMs = Date.now(),
-): boolean {
-  if (job?.status !== "running") return false;
-  const threshold =
-    job.mode === "queue"
-      ? ACTIVE_TRANSLATE_JOB_STALE_MS_QUEUE
-      : ACTIVE_TRANSLATE_JOB_STALE_MS_ASYNC;
-  const updatedMs = Date.parse(job.updatedAt || job.startedAt || "");
-  return Number.isFinite(updatedMs) && nowMs - updatedMs < threshold;
-}
-
-export async function readBatchTranslateJob(
-  db: D1Database,
-): Promise<BatchTranslateJobStatus | null> {
-  const job = await readSetting<BatchTranslateJobStatus | null>(
-    db,
-    SETTING_KEYS.AI_TRANSLATE_JOB,
-    null,
-  );
-  if (!job || typeof job.id !== "string") return null;
-  if (job.status === "running" && !isBatchTranslateJobActive(job)) {
-    const stalled: BatchTranslateJobStatus = {
-      ...job,
-      status: "failed",
-      finishedAt: job.finishedAt ?? job.updatedAt,
-      lastError: job.lastError || "Task interrupted before completion",
-    };
-    await writeBatchTranslateJob(db, stalled).catch(() => {});
-    return stalled;
-  }
-  return job;
-}
-
-export async function cancelBatchTranslateJob(
-  db: D1Database,
-  jobId?: string,
-): Promise<BatchTranslateJobStatus | null> {
-  const job = await readSetting<BatchTranslateJobStatus | null>(
-    db,
-    SETTING_KEYS.AI_TRANSLATE_JOB,
-    null,
-  );
-  if (!job || typeof job.id !== "string") return null;
-  if (job.status === "running" && (!jobId || job.id === jobId)) {
-    const nowIso = new Date().toISOString();
-    const cancelled: BatchTranslateJobStatus = {
-      ...job,
-      status: "failed",
-      updatedAt: nowIso,
-      finishedAt: nowIso,
-      lastError: "Cancelled by user",
-    };
-    await writeBatchTranslateJob(db, cancelled);
-    return cancelled;
-  }
-  return job;
-}
-
-async function writeBatchTranslateJob(db: D1Database, job: BatchTranslateJobStatus): Promise<void> {
-  await db
-    .prepare(
-      "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?) " +
-        "ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
-    )
-    .bind(SETTING_KEYS.AI_TRANSLATE_JOB, JSON.stringify(job), job.updatedAt)
-    .run();
-}
-
-export async function startBatchTranslateJob(
-  db: D1Database,
-  id: string,
-  mode: BatchTranslateMode,
-  total: number,
-): Promise<BatchTranslateJobStatus> {
-  const nowIso = new Date().toISOString();
-  const job: BatchTranslateJobStatus = {
-    id,
-    mode,
-    status: "running",
-    total,
-    completed: 0,
-    failed: 0,
-    skipped: 0,
-    startedAt: nowIso,
-    updatedAt: nowIso,
-    finishedAt: null,
-  };
-  await writeBatchTranslateJob(db, job);
-  return job;
-}
-
-export function prepareRecordBatchOutcomeStatement(
-  db: D1Database,
-  jobId: string,
-  outcome: "completed" | "skipped" | "failed",
-  errorMessage?: string,
-  nowIso = new Date().toISOString(),
-): D1PreparedStatement {
-  const addCompleted = outcome === "completed" ? 1 : 0;
-  const addSkipped = outcome === "skipped" ? 1 : 0;
-  const addFailed = outcome === "failed" ? 1 : 0;
-  const nextCompletedExpr = `(COALESCE(CAST(json_extract(value_json, '$.completed') AS INTEGER), 0) + ${addCompleted})`;
-  const nextSkippedExpr = `(COALESCE(CAST(json_extract(value_json, '$.skipped') AS INTEGER), 0) + ${addSkipped})`;
-  const nextFailedExpr = `(COALESCE(CAST(json_extract(value_json, '$.failed') AS INTEGER), 0) + ${addFailed})`;
-  const doneExpr = `(${nextCompletedExpr} + ${nextSkippedExpr} + ${nextFailedExpr} >= COALESCE(CAST(json_extract(value_json, '$.total') AS INTEGER), 0))`;
-  const statusExpr = `CASE WHEN ${doneExpr} THEN CASE WHEN ${nextFailedExpr} > 0 AND ${nextCompletedExpr} = 0 THEN 'failed' ELSE 'completed' END ELSE json_extract(value_json, '$.status') END`;
-  const finishedAtExpr = `CASE WHEN ${doneExpr} THEN ? ELSE json_extract(value_json, '$.finishedAt') END`;
-  const lastErrorExpr =
-    errorMessage !== undefined ? "?" : "json_extract(value_json, '$.lastError')";
-
-  const sql =
-    "UPDATE site_settings SET value_json = json_set(value_json, " +
-    `'$.completed', ${nextCompletedExpr}, ` +
-    `'$.skipped', ${nextSkippedExpr}, ` +
-    `'$.failed', ${nextFailedExpr}, ` +
-    "'$.updatedAt', ?, " +
-    `'$.lastError', ${lastErrorExpr}, ` +
-    `'$.status', ${statusExpr}, ` +
-    `'$.finishedAt', ${finishedAtExpr}` +
-    "), updated_at = ? " +
-    "WHERE key = ? AND json_valid(value_json) = 1 AND json_extract(value_json, '$.id') = ?";
-
-  const bindings: unknown[] = [nowIso];
-  if (errorMessage !== undefined) {
-    bindings.push(errorMessage);
-  }
-  bindings.push(nowIso, nowIso, SETTING_KEYS.AI_TRANSLATE_JOB, jobId);
-  return db.prepare(sql).bind(...bindings);
-}
-
-export async function recordBatchTranslateOutcome(
-  db: D1Database,
-  jobId: string,
-  outcome: "completed" | "skipped" | "failed",
-  errorMessage?: string,
-): Promise<void> {
-  await prepareRecordBatchOutcomeStatement(db, jobId, outcome, errorMessage).run();
-}
+export {
+  ACTIVE_TRANSLATE_JOB_STALE_MS_ASYNC,
+  ACTIVE_TRANSLATE_JOB_STALE_MS_QUEUE,
+  cancelBatchTranslateJob,
+  isAiConfigured,
+  isBatchTranslateJobActive,
+  prepareRecordBatchOutcomeStatement,
+  readBatchTranslateJob,
+  recordBatchTranslateOutcome,
+  startBatchTranslateJob,
+} from "./translate-job.ts";
 
 export interface TranslateEntryOptions {
   sourceLocale?: SupportedLocale;

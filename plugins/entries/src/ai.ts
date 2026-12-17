@@ -1,9 +1,9 @@
 import { AiTranslateSchema, type InferOutput } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import type { ServerEnv } from "@openrin/server";
-import { translateWithAi } from "@openrin/server/ai-translate-text";
 import { requireAuth } from "@openrin/server/auth";
 import { AppError, resolveRequestLocaleFromContext, validateJson } from "@openrin/server/errors";
+import { translateWithAi } from "./ai/translate-text.ts";
 
 export function createAdminAiRoutes() {
   const app = new Router<ServerEnv>();

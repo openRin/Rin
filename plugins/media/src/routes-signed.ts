@@ -21,13 +21,6 @@ import type { ServerEnv } from "@openrin/server";
 import { resolveImagesBinding, resolveR2Bucket } from "@openrin/server/bindings";
 import { getOrCreateSigningSecret } from "@openrin/server/crypto";
 import { AppError, validateJson } from "@openrin/server/errors";
-import { toMediaVariantDto } from "@openrin/server/media-compress";
-import {
-  ALLOWED_IMAGE_MIME_TO_EXT,
-  MAX_SVG_UPLOAD_BYTES,
-  MAX_UPLOAD_BYTES,
-  toMediaDto,
-} from "@openrin/server/media-upload";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "@openrin/server/settings-store";
 import {
   buildPublicBlobUrl,
@@ -37,6 +30,13 @@ import {
   putStorageObjectStream,
 } from "@openrin/server/storage";
 import { enqueueTask } from "@openrin/server/task-queue";
+import { toMediaVariantDto } from "./lib/media-compress.ts";
+import {
+  ALLOWED_IMAGE_MIME_TO_EXT,
+  MAX_SVG_UPLOAD_BYTES,
+  MAX_UPLOAD_BYTES,
+  toMediaDto,
+} from "./lib/media-upload.ts";
 
 const SIGNED_UPLOAD_TTL_SEC = 600;
 const ALLOWED_VARIANT_MIMES = new Set(["image/webp", "image/avif", "image/jpeg", "image/png"]);

@@ -117,9 +117,7 @@ export const mediaServerPlugin = defineServerPlugin({
           const overwrite = data.overwrite === true;
           const jobId = typeof data.jobId === "string" ? data.jobId : undefined;
           if (Number.isFinite(assetId) && assetId > 0) {
-            const { compressAssetWithImagesBinding } = await import(
-              "@openrin/server/media-compress"
-            );
+            const { compressAssetWithImagesBinding } = await import("./lib/media-compress.ts");
             const res = await compressAssetWithImagesBinding(
               qCtx.env as unknown as RinEnv,
               qCtx.db as unknown as D1Database,
@@ -145,7 +143,7 @@ export const mediaServerPlugin = defineServerPlugin({
             rawStage === "moments" || rawStage === "comments" || rawStage === "entries"
               ? rawStage
               : "light";
-          const { runMediaRefsBackfillChunk } = await import("@openrin/server/media-usage");
+          const { runMediaRefsBackfillChunk } = await import("./lib/media-usage.ts");
           await runMediaRefsBackfillChunk(
             qCtx.db as unknown as D1Database,
             qCtx.env as unknown as RinEnv,
@@ -157,7 +155,7 @@ export const mediaServerPlugin = defineServerPlugin({
       );
       qPluginCtx.onDispose(
         queue.register("media:rewrite-urls", async (data, qCtx) => {
-          const { runMediaUrlRewriteChunk } = await import("@openrin/server/media-url-rewrite");
+          const { runMediaUrlRewriteChunk } = await import("./lib/media-url-rewrite.ts");
           await runMediaUrlRewriteChunk(
             qCtx.db as unknown as D1Database,
             qCtx.env as unknown as RinEnv,
@@ -178,6 +176,61 @@ export const mediaServerPlugin = defineServerPlugin({
     });
 
     ctx.on("admin:settings-sections", (sections) => [...sections, storageSettingsSection]);
+
+    ctx.on(
+      "media:sync-references" as never,
+      (async (payload: {
+        db: D1Database;
+        refKind: string;
+        refId: number;
+        refLabel: string;
+        texts: Iterable<string | null | undefined>;
+      }) => {
+        const { syncMediaReferencesSafe } = await import("./lib/media-usage.ts");
+        await syncMediaReferencesSafe(
+          payload.db,
+          payload.refKind as never,
+          payload.refId,
+          payload.refLabel,
+          payload.texts,
+        );
+      }) as never,
+    );
+    ctx.on(
+      "media:store-image" as never,
+      (async (payload: {
+        context: unknown;
+        file: File;
+        uploaderId: number | null;
+        options?: unknown;
+      }) => {
+        const { storeUploadedImage } = await import("./lib/media-upload.ts");
+        return storeUploadedImage(
+          payload.context as never,
+          payload.file,
+          payload.uploaderId,
+          payload.options as never,
+        );
+      }) as never,
+    );
+    ctx.on(
+      "media:extract-keys" as never,
+      (async (payload: { texts: Iterable<string | null | undefined> }) => {
+        const { extractReferencedMediaKeys } = await import("./lib/media-usage.ts");
+        return extractReferencedMediaKeys(payload.texts);
+      }) as never,
+    );
+    ctx.on(
+      "media:start-url-rewrite" as never,
+      (async (payload: {
+        db: D1Database;
+        env: RinEnv;
+        opts: { targetHost: string; oldHosts?: readonly string[]; siteOrigin?: string };
+      }) => {
+        const { startMediaUrlRewriteJob } = await import("./lib/media-url-rewrite.ts");
+        return startMediaUrlRewriteJob(payload.db, payload.env, payload.opts);
+      }) as never,
+    );
 
     registerPluginMcpTools(ctx, "media");
   },

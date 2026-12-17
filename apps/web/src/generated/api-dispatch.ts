@@ -14,10 +14,12 @@ const ROUTE_IDS_8: readonly string[] = ["modules"];
 const ROUTE_IDS_9: readonly string[] = ["analytics","analytics-insights"];
 const ROUTE_IDS_10: readonly string[] = ["auth","oauth-github"];
 const ROUTE_IDS_11: readonly string[] = ["auth"];
-const ROUTE_IDS_12: readonly string[] = ["moments"];
-const ROUTE_IDS_13: readonly string[] = ["analytics-insights"];
-const ROUTE_IDS_14: readonly string[] = ["search"];
-const ROUTE_IDS_15: readonly string[] = ["tags"];
+const ROUTE_IDS_12: readonly string[] = ["comments","turnstile"];
+const ROUTE_IDS_13: readonly string[] = ["friends","turnstile"];
+const ROUTE_IDS_14: readonly string[] = ["moments"];
+const ROUTE_IDS_15: readonly string[] = ["analytics-insights"];
+const ROUTE_IDS_16: readonly string[] = ["search"];
+const ROUTE_IDS_17: readonly string[] = ["tags"];
 
 let _nextPos = 0;
 
@@ -95,29 +97,29 @@ export function resolveRoutePluginIds(path: string): readonly string[] {
               }
           }
           case "comments":
-            return ROUTE_IDS_3;
+            return ROUTE_IDS_12;
           case "entries":
             return ROUTE_IDS_1;
           case "friends":
-            return ROUTE_IDS_4;
+            return ROUTE_IDS_13;
           case "moments":
-            return ROUTE_IDS_12;
+            return ROUTE_IDS_14;
           case "plugins": {
               const s3 = nextSeg(path, p2);
               const p3 = _nextPos;
               switch (s3) {
                 case "analytics-insights":
-                  return ROUTE_IDS_13;
+                  return ROUTE_IDS_15;
                 default:
                   return EMPTY_PLUGIN_IDS;
               }
           }
           case "search":
-            return ROUTE_IDS_14;
+            return ROUTE_IDS_16;
           case "setup":
             return ROUTE_IDS_11;
           case "tags":
-            return ROUTE_IDS_15;
+            return ROUTE_IDS_17;
           case "tokens":
             return ROUTE_IDS_11;
           case "users":
@@ -155,7 +157,7 @@ export function isPublicReadPath(path: string): boolean {
   }
 }
 
-export const API_EVENT_SUBSCRIBERS: Readonly<Record<string, readonly string[]>> = {"admin:settings-sections":["admin-console","turnstile","oauth-github","entries","media","comments","friends","notifications"],"entry:after-publish":["entries","ai-summary"],"entry:after-batch":["media","search"],"public:entries-contributors":["media","tags"],"public:entry-contributors":["media","tags"],"entry:write-batch":["tags"],"entry:hydrate-batch":["tags"],"entry:hydrate-batch-plan":["tags"],"entries:filter":["tags"],"sitemap:urls":["tags","moments","friends"],"analytics:overview-batch":["comments","friends"],"entry:after-create":["search"],"entry:after-update":["search"],"entry:after-delete":["search"],"comment:after-create":["analytics-insights"]};
+export const API_EVENT_SUBSCRIBERS: Readonly<Record<string, readonly string[]>> = {"admin:settings-sections":["admin-console","turnstile","oauth-github","entries","media","comments","friends","notifications"],"entry:after-publish":["entries","ai-summary"],"entry:after-batch":["media","search"],"public:entries-contributors":["media","tags"],"public:entry-contributors":["media","tags"],"media:sync-references":["media"],"media:store-image":["media"],"media:extract-keys":["media"],"media:start-url-rewrite":["media"],"entry:write-batch":["tags"],"entry:hydrate-batch":["tags"],"entry:hydrate-batch-plan":["tags"],"entries:filter":["tags"],"sitemap:urls":["tags","moments","friends"],"analytics:overview-batch":["comments","friends"],"entry:after-create":["search"],"entry:after-update":["search"],"entry:after-delete":["search"],"comment:after-create":["analytics-insights"],"ai-summary:generate":["ai-summary"]};
 export const API_CRON_PLUGIN_IDS: readonly string[] = ["auth","friends","analytics-insights"];
 export const API_QUEUE_PLUGIN_IDS: readonly string[] = ["entries","media","moments","ai-summary","notifications"];
 export const API_EMAIL_PLUGIN_IDS: readonly string[] = [];

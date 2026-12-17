@@ -25,7 +25,7 @@
   "server": "./src/server.ts",
   "admin": "./src/admin.ts",
   "serverCapabilities": {
-    "routes": [],
+    "routes": ["/v1/comments", "/v1/friends"],
     "events": ["admin:settings-sections"],
     "services": []
   }

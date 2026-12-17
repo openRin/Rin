@@ -1,13 +1,13 @@
 import { MEDIA_VARIANT_PRESETS } from "@openrin/contracts";
 import { AppError } from "@openrin/server/errors";
+import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "@openrin/server/settings-store";
+import { safeJsonParse } from "@openrin/server/utils";
 import {
   type IncomingMediaVariant,
   isBatchMediaCompressJobActive,
   readBatchMediaCompressJob,
-} from "@openrin/server/media-compress";
-import { MAX_UPLOAD_BYTES } from "@openrin/server/media-upload";
-import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "@openrin/server/settings-store";
-import { safeJsonParse } from "@openrin/server/utils";
+} from "./lib/media-compress.ts";
+import { MAX_UPLOAD_BYTES } from "./lib/media-upload.ts";
 
 const ALLOWED_VARIANT_MIMES = new Set(["image/webp", "image/avif", "image/jpeg", "image/png"]);
 

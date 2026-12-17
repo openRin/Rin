@@ -6,7 +6,7 @@ import {
   extractReferencedMediaKeys,
   listMediaWithReferenceCountsAndS3,
   runMediaRefsBackfillChunk,
-} from "../media-usage.ts";
+} from "../../../../plugins/media/src/lib/media-usage.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 
 function setupDb() {

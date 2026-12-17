@@ -2,8 +2,6 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { hashPassword } from "../crypto.ts";
-import { createApiApp } from "../index.ts";
 import {
   extractLegacyHostFromAssetUrl,
   MEDIA_URL_REWRITE_TASK,
@@ -13,7 +11,9 @@ import {
   rewriteSingleMediaUrl,
   runMediaUrlRewriteChunk,
   startMediaUrlRewriteJob,
-} from "../media-url-rewrite.ts";
+} from "../../../../plugins/media/src/lib/media-url-rewrite.ts";
+import { hashPassword } from "../crypto.ts";
+import { createApiApp } from "../index.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 

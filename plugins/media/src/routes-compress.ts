@@ -13,14 +13,11 @@ import { resolveImagesBinding, resolveTaskQueue } from "@openrin/server/bindings
 import { validateJson } from "@openrin/server/errors";
 import { isGenericBinaryMime } from "@openrin/server/image-mime";
 import {
-  readBatchMediaCompressJob,
-  startBatchMediaCompressJob,
-} from "@openrin/server/media-compress";
-import {
   type BackgroundTaskPayload,
   enqueueTaskBatch,
   requireTaskQueue,
 } from "@openrin/server/task-queue";
+import { readBatchMediaCompressJob, startBatchMediaCompressJob } from "./lib/media-compress.ts";
 import { assertNoActiveCompressJob } from "./storage-helpers.ts";
 
 export function registerMediaCompressRoutes(app: Router<ServerEnv>): void {

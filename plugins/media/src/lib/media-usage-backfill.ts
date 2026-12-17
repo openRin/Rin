@@ -1,6 +1,6 @@
-import type { RinEnv } from "./env.ts";
-import { compactExcerpt, extractReferencedMediaKeys } from "./media-usage.ts";
-import { enqueueTask } from "./task-queue.ts";
+import type { RinEnv } from "@openrin/server";
+import { enqueueTask } from "@openrin/server/task-queue";
+import { compactExcerpt, extractReferencedMediaKeys } from "./media-refs.ts";
 
 const BACKFILL_SETTINGS_KEY = "media.refs_backfilling";
 const INDEXED_SETTINGS_KEY = "media.refs_indexed";

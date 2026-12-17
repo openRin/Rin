@@ -485,8 +485,12 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
     }) as typeof fetch;
 
     try {
-      const { generateAiSummaryForEntry } = await import("../ai-summary.ts");
-      const { translateWithAi } = await import("../ai-translate.ts");
+      const { generateAiSummaryForEntry } = await import(
+        "../../../../plugins/ai-summary/src/generate.ts"
+      );
+      const { translateWithAi } = await import(
+        "../../../../plugins/entries/src/ai/translate-text.ts"
+      );
 
       // 1. AI summary enforces zh-CN locale + accepts live override
       const sumRes = await generateAiSummaryForEntry(db, created.id, "zh-CN", {

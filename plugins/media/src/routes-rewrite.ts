@@ -3,14 +3,14 @@ import { SETTING_KEYS } from "@openrin/core";
 import type { RinEnv, ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
 import { AppError } from "@openrin/server/errors";
+import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "@openrin/server/settings-store";
+import { normalizeHttpUrl } from "@openrin/server/storage";
+import { safeJsonParse } from "@openrin/server/utils";
 import {
   isMediaUrlRewriteJobActive,
   readMediaUrlRewriteJob,
   startMediaUrlRewriteJob,
-} from "@openrin/server/media-url-rewrite";
-import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "@openrin/server/settings-store";
-import { normalizeHttpUrl } from "@openrin/server/storage";
-import { safeJsonParse } from "@openrin/server/utils";
+} from "./lib/media-url-rewrite.ts";
 
 export function registerMediaRewriteRoutes(app: Router<ServerEnv>): void {
   app.get("/rewrite-urls", requirePermission("site:manage"), async (c) => {

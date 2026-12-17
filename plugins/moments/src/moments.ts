@@ -24,11 +24,11 @@ import {
 } from "@openrin/db";
 import { normalizeLocaleTag } from "@openrin/i18n/routing";
 import { renderMarkdownEdgeFallback, sanitizeRenderedHtml } from "@openrin/markdown/edge";
+import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { requireAuth } from "@openrin/server/auth";
 import { cacheScopeMiddleware } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
-import { syncMediaReferencesSafe } from "@openrin/server/media-usage";
 import { parseIdParam, parsePagination } from "@openrin/server/utils";
 import { fetchMomentsPageFast } from "./fast-reader.ts";
 
@@ -74,7 +74,7 @@ async function sanitizeMomentTranslations(
   return clean;
 }
 
-export function createMomentsRoutes() {
+export function createMomentsRoutes(emit?: PluginRuntimeContext["emit"]) {
   const app = new Router<ServerEnv>();
   app.use("*", cacheScopeMiddleware("moments"));
 
@@ -168,11 +168,16 @@ export function createMomentsRoutes() {
         throw new AppError("INTERNAL_ERROR", 500, "moments.createFailed");
       }
       const cacheEpoch = parseCacheEpochFromBatchResult(batchResults[1]);
-      await syncMediaReferencesSafe(c.get("rawDb"), "moment", row.id, `#${row.id}`, [
-        row.content_md,
-        row.media_json,
-        row.translations_json,
-      ]);
+      await emit?.parallel(
+        "media:sync-references" as never,
+        {
+          db: c.get("rawDb"),
+          refKind: "moment",
+          refId: row.id,
+          refLabel: `#${row.id}`,
+          texts: [row.content_md, row.media_json, row.translations_json],
+        } as never,
+      );
       const moment: MomentDTO = {
         id: row.id,
         authorId: row.author_id,
@@ -283,11 +288,16 @@ export function createMomentsRoutes() {
       ]);
 
       const cacheEpoch = parseCacheEpochFromBatchResult(batchResults[1]);
-      await syncMediaReferencesSafe(c.get("rawDb"), "moment", id, `#${id}`, [
-        input.contentMd,
-        JSON.stringify(safeMedia),
-        JSON.stringify(safeTranslations),
-      ]);
+      await emit?.parallel(
+        "media:sync-references" as never,
+        {
+          db: c.get("rawDb"),
+          refKind: "moment",
+          refId: id,
+          refLabel: `#${id}`,
+          texts: [input.contentMd, JSON.stringify(safeMedia), JSON.stringify(safeTranslations)],
+        } as never,
+      );
       return c.json({ ok: true, cacheEpoch });
     },
   );
@@ -315,7 +325,16 @@ export function createMomentsRoutes() {
       prepareCacheEpochBumpStatement(db),
     ]);
     const cacheEpoch = parseCacheEpochFromBatchResult(batchResults[1]);
-    await syncMediaReferencesSafe(c.get("rawDb"), "moment", id, "", []);
+    await emit?.parallel(
+      "media:sync-references" as never,
+      {
+        db: c.get("rawDb"),
+        refKind: "moment",
+        refId: id,
+        refLabel: "",
+        texts: [],
+      } as never,
+    );
     return c.json({ ok: true, cacheEpoch });
   });
 

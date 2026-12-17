@@ -5,10 +5,10 @@ import {
   SETTING_KEYS,
 } from "@openrin/core";
 import { translateServerError } from "@openrin/i18n/errors";
-import { runAiChatCompletion } from "./ai-provider.ts";
-import type { RinEnv } from "./env.ts";
-import type { StoredAiConfig } from "./settings-store.ts";
-import { safeJsonParse } from "./utils.ts";
+import type { RinEnv } from "@openrin/server";
+import { runAiChatCompletion } from "@openrin/server/ai-provider";
+import type { StoredAiConfig } from "@openrin/server/settings-store";
+import { safeJsonParse } from "@openrin/server/utils";
 
 export interface AiSummaryResult {
   ok: boolean;

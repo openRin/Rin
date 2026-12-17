@@ -18,11 +18,11 @@ import {
   prepUpdate,
   type TableRow,
 } from "@openrin/db";
+import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
 import { cacheScopeMiddleware } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
-import { extractReferencedMediaKeys, syncMediaReferencesSafe } from "@openrin/server/media-usage";
 import { parseIdParam, parseOptionalPagination } from "@openrin/server/utils";
 import {
   type AdminCommentRow,
@@ -32,7 +32,7 @@ import {
   sanitizeUrl,
 } from "./mappers.ts";
 
-export function createAdminCommentsRoutes() {
+export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
   const app = new Router<ServerEnv>();
   app.use("*", requirePermission("comments:moderate"));
   app.use("*", cacheScopeMiddleware("full"));
@@ -239,9 +239,16 @@ export function createAdminCommentsRoutes() {
     const cacheEpoch = parseCacheEpochFromBatchResult(
       batchResults[1] as D1Result<{ value_json?: string }> | undefined,
     );
-    await syncMediaReferencesSafe(rawDb, "comment", inserted.id, `#${inserted.id}`, [
-      inserted.content,
-    ]);
+    await emit?.parallel(
+      "media:sync-references" as never,
+      {
+        db: rawDb,
+        refKind: "comment",
+        refId: inserted.id,
+        refLabel: `#${inserted.id}`,
+        texts: [inserted.content],
+      } as never,
+    );
 
     const dto: CommentDTO = {
       id: inserted.id,
@@ -302,9 +309,16 @@ export function createAdminCommentsRoutes() {
         batchResults[1] as D1Result<{ value_json?: string }> | undefined,
       );
       if (input.content !== undefined) {
-        await syncMediaReferencesSafe(rawDb, "comment", updatedRow.id, `#${updatedRow.id}`, [
-          updatedRow.content,
-        ]);
+        await emit?.parallel(
+          "media:sync-references" as never,
+          {
+            db: rawDb,
+            refKind: "comment",
+            refId: updatedRow.id,
+            refLabel: `#${updatedRow.id}`,
+            texts: [updatedRow.content],
+          } as never,
+        );
       }
       return c.json({
         ok: true,
@@ -337,8 +351,24 @@ export function createAdminCommentsRoutes() {
     const cacheEpoch = parseCacheEpochFromBatchResult(
       batchResults[2] as D1Result<{ value_json?: string }> | undefined,
     );
-    if (extractReferencedMediaKeys([deletedRow.content]).length > 0) {
-      await syncMediaReferencesSafe(rawDb, "comment", id, "", []);
+    const extractedKeys =
+      ((await emit?.bail(
+        "media:extract-keys" as never,
+        {
+          texts: [deletedRow.content],
+        } as never,
+      )) as string[] | undefined) ?? [];
+    if (extractedKeys.length > 0) {
+      await emit?.parallel(
+        "media:sync-references" as never,
+        {
+          db: rawDb,
+          refKind: "comment",
+          refId: id,
+          refLabel: "",
+          texts: [],
+        } as never,
+      );
     }
     return c.json({ ok: true, entryId: deletedRow.entry_id, cacheEpoch });
   });

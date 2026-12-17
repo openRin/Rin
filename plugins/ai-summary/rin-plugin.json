@@ -25,7 +25,7 @@
   "admin": "./src/admin.ts",
   "configSchema": "./src/config.ts",
   "serverCapabilities": {
-    "events": ["entry:after-publish"],
+    "events": ["entry:after-publish", "ai-summary:generate"],
     "services": ["queue"]
   }
 }
