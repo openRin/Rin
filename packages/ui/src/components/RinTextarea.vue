@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed, useId } from "vue";
+
 export interface RinTextareaProps {
   modelValue: string;
   label?: string;
@@ -20,6 +22,9 @@ const emit = defineEmits<{
   "update:modelValue": [value: string];
 }>();
 
+const autoId = useId();
+const textareaId = computed(() => props.id ?? autoId);
+
 function handleInput(event: Event) {
   emit("update:modelValue", (event.target as HTMLTextAreaElement).value);
 }
@@ -27,11 +32,11 @@ function handleInput(event: Event) {
 
 <template>
   <div class="rin-field">
-    <label v-if="props.label" :for="props.id" class="rin-field-label">
+    <label v-if="props.label" :for="textareaId" class="rin-field-label">
       {{ props.label }}
     </label>
     <textarea
-      :id="props.id"
+      :id="textareaId"
       :value="props.modelValue"
       :placeholder="props.placeholder"
       :rows="props.rows"

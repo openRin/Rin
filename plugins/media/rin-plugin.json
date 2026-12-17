@@ -23,7 +23,10 @@
   "defaultEnabled": true,
   "server": "./src/server.ts",
   "admin": "./src/admin.ts",
+  "migrations": "./src/migrations.ts",
   "serverCapabilities": {
-    "routes": ["/v1/admin/media"]
+    "routes": ["/v1/admin/media"],
+    "events": ["entry:after-batch"],
+    "services": ["queue", "mcp"]
   }
 }

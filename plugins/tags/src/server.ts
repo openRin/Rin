@@ -41,6 +41,7 @@ interface FastBatchContributor {
     ctx: {
       type: string;
       tagSlug?: string;
+      entryIds?: readonly number[];
       subQuery?: string;
       bindArgs?: readonly (string | number)[];
     },
@@ -49,6 +50,8 @@ interface FastBatchContributor {
     results: ReadonlyArray<D1Result<unknown>>,
     offset: number,
     state: FastBatchState,
+    variantsByUrl?: unknown,
+    stmtCount?: number,
   ) => number;
 }
 
@@ -76,6 +79,23 @@ export const tagsEntryBatchContributor: FastBatchContributor = {
 
 export const tagsFastBatchContributor: FastBatchContributor = {
   buildStatements(session, ctx) {
+    if (ctx.entryIds !== undefined) {
+      if (ctx.entryIds.length === 0) return [];
+      const stmts: D1PreparedStatement[] = [];
+      const CHUNK = 80;
+      for (let i = 0; i < ctx.entryIds.length; i += CHUNK) {
+        const chunk = ctx.entryIds.slice(i, i + CHUNK);
+        const placeholders = chunk.map(() => "?").join(", ");
+        stmts.push(
+          session
+            .prepare(
+              `SELECT et.entry_id, tg.id AS tag_id, tg.slug, tg.name FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id WHERE et.entry_id IN (${placeholders})`,
+            )
+            .bind(...chunk),
+        );
+      }
+      return stmts;
+    }
     const stmts = [
       session
         .prepare(
@@ -94,25 +114,37 @@ export const tagsFastBatchContributor: FastBatchContributor = {
     }
     return stmts;
   },
-  parseResults(results, offset, state) {
-    const rows = (results[offset]?.results ?? []) as Array<{
+  parseResults(results, offset, state, _variantsByUrl, stmtCount = 1) {
+    const map = state.tagsByEntry ?? new Map<number, TagDTO[]>();
+    // In paginated mode (when matchedTag is not queried here), all statements are chunked entry_tags queries.
+    const rows: Array<{
       entry_id: number;
       tag_id: number;
       slug: string;
       name: string;
-    }>;
-    const map = new Map<number, TagDTO[]>();
+    }> = [];
+    for (let i = 0; i < stmtCount; i++) {
+      const res = results[offset + i]?.results as
+        | Array<{ entry_id?: number; tag_id?: number; id?: number; slug: string; name: string }>
+        | undefined;
+      if (!res) continue;
+      if (i === 1 && stmtCount === 2 && res[0] && res[0].entry_id === undefined) {
+        state.matchedTag = (res[0] ?? null) as TagDTO | null;
+      } else {
+        for (const r of res) {
+          if (r.entry_id !== undefined && r.tag_id !== undefined) {
+            rows.push({ entry_id: r.entry_id, tag_id: r.tag_id, slug: r.slug, name: r.name });
+          }
+        }
+      }
+    }
     for (const row of rows) {
       const list = map.get(row.entry_id) ?? [];
       list.push({ id: row.tag_id, slug: row.slug, name: row.name });
       map.set(row.entry_id, list);
     }
     state.tagsByEntry = map;
-    if (results[offset + 1]) {
-      state.matchedTag = (results[offset + 1]?.results?.[0] ?? null) as TagDTO | null;
-      return 2;
-    }
-    return 1;
+    return stmtCount;
   },
 };
 
@@ -125,24 +157,25 @@ export const tagsServerPlugin = defineServerPlugin({
   migrations: TAGS_MIGRATIONS,
   inject: ["db", "router"],
   apply(ctx) {
-    const db = ctx.require("db").raw;
+    const dbSvc = ctx.require("db");
     const router = ctx.require("router");
 
     ctx.onDispose(
       router.lazy("/v1/tags", () => import("./routes.ts").then((m) => m.createTagsRoutes())),
     );
 
-    ctx.on("entry:write-batch", ({ entryId, isNew, body, nowIso, statements }) => {
+    ctx.on("entry:write-batch", ({ entryId, isNew, body, nowIso, statements, db: reqDb }) => {
+      const targetDb = reqDb ?? dbSvc.raw;
       const rawTags = body.tagSlugs;
       if (!Array.isArray(rawTags)) return;
       const cleanSlugs = [...new Set(rawTags.map((t) => slugify(String(t))).filter(Boolean))];
       if (isNew) {
         for (const tagSlug of cleanSlugs) {
           statements.push(
-            db
+            targetDb
               .prepare("INSERT OR IGNORE INTO tags (slug, name, created_at) VALUES (?, ?, ?)")
               .bind(tagSlug, tagSlug, nowIso),
-            db
+            targetDb
               .prepare(
                 "INSERT OR IGNORE INTO entry_tags (entry_id, tag_id, created_at) SELECT ?, id, ? FROM tags WHERE slug = ? LIMIT 1",
               )
@@ -150,13 +183,15 @@ export const tagsServerPlugin = defineServerPlugin({
           );
         }
       } else {
-        statements.push(db.prepare("DELETE FROM entry_tags WHERE entry_id = ?").bind(entryId));
+        statements.push(
+          targetDb.prepare("DELETE FROM entry_tags WHERE entry_id = ?").bind(entryId),
+        );
         for (const tagSlug of cleanSlugs) {
           statements.push(
-            db
+            targetDb
               .prepare("INSERT OR IGNORE INTO tags (slug, name, created_at) VALUES (?, ?, ?)")
               .bind(tagSlug, tagSlug, nowIso),
-            db
+            targetDb
               .prepare(
                 "INSERT OR IGNORE INTO entry_tags (entry_id, tag_id, created_at) SELECT ?, id, ? FROM tags WHERE slug = ? LIMIT 1",
               )
@@ -223,24 +258,6 @@ export const tagsServerPlugin = defineServerPlugin({
       }
     });
 
-    ctx.on("entry:hydrate-batch", async ({ db: reqDb, entryIds, entries }) => {
-      if (entryIds.length === 0) return;
-      const queryDb = (reqDb ?? db) as unknown as D1Database;
-      const chunks = chunkArray(entryIds, 80);
-      const stmts = chunks.map((chunk) =>
-        queryDb
-          .prepare(
-            `SELECT et.entry_id, tg.slug FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id WHERE et.entry_id IN (${chunk.map(() => "?").join(", ")})`,
-          )
-          .bind(...chunk),
-      );
-      const results =
-        stmts.length === 1
-          ? [await stmts[0]!.all<{ entry_id: number; slug: string }>()]
-          : await queryDb.batch<{ entry_id: number; slug: string }>(stmts);
-      applyTagRows(results, 0, results.length, entries);
-    });
-
     ctx.on("public:entries-contributors", (list) => [...list, tagsFastBatchContributor]);
     ctx.on("public:entry-contributors", (list) => [...list, tagsEntryBatchContributor]);
 
@@ -254,7 +271,7 @@ export const tagsServerPlugin = defineServerPlugin({
     });
 
     ctx.on("sitemap:urls", async (urls) => {
-      const res = await db
+      const res = await dbSvc.raw
         .prepare(
           `SELECT DISTINCT tg.slug FROM tags tg INNER JOIN entry_tags et ON et.tag_id = tg.id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND ${PUBLIC_ENTRY_LISTED_SQL}`,
         )

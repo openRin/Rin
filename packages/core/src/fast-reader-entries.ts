@@ -25,6 +25,7 @@ import {
   type FastD1Client,
   fetchMediaVariantsForUrls,
   getReadSession,
+  isMissingTableError,
   parseMediaVariantsLookup,
   parseSiteBatch,
   resolveVariantUrlOrOriginal,
@@ -47,6 +48,7 @@ export interface FastBatchContributor {
     ctx: {
       type: EntryType;
       tagSlug?: string;
+      entryIds?: readonly number[];
       subQuery?: string;
       bindArgs?: readonly (string | number)[];
     },
@@ -56,6 +58,7 @@ export interface FastBatchContributor {
     offset: number,
     state: FastBatchState,
     variantsByUrl?: MediaVariantsLookup,
+    stmtCount?: number,
   ) => number;
 }
 
@@ -237,8 +240,6 @@ export async function fetchPublishedEntriesBatchFast(
 
       const entryIds = entryRows.map((r) => r.id);
       const trRows: RawEntryLightTrRow[] = [];
-      const tagsByEntry = new Map<number, TagDTO[]>();
-      const shouldLoadTags = contributors.length > 0 || Boolean(tagSlug);
 
       const mediaUrls: Array<string | null | undefined> = preloadedSite
         ? []
@@ -248,9 +249,10 @@ export async function fetchPublishedEntriesBatchFast(
       }
       const variantStmts = buildMediaVariantsQueryStatements(session, mediaUrls);
 
-      // RTT 2: combine entry_translations + entry_tags + media_variants into 1 batch
+      // RTT 2: combine entry_translations + contributor statements + media_variants into 1 batch
       const hydrateStmts: D1PreparedStatement[] = [];
       const CHUNK = 80;
+      let trChunkCount = 0;
       if (entryIds.length > 0) {
         const trCols = includeHtml
           ? "t.entry_id, t.locale, t.title, t.summary, t.ai_summary, COALESCE(LENGTH(t.plain_text), 0) AS plain_len, COALESCE(LENGTH(CAST(t.plain_text AS BLOB)), 0) AS plain_bytes, CASE WHEN t.locale = ? OR t.sort_order = 0 THEN t.rendered_html ELSE '' END AS rendered_html"
@@ -267,60 +269,42 @@ export async function fetchPublishedEntriesBatchFast(
               )
               .bind(...trBind),
           );
-          if (shouldLoadTags) {
-            hydrateStmts.push(
-              session
-                .prepare(
-                  `SELECT et.entry_id, tg.id AS tag_id, tg.slug, tg.name FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id WHERE et.entry_id IN (${placeholders})`,
-                )
-                .bind(...chunk),
-            );
-          }
+          trChunkCount++;
         }
+      }
+
+      const contribCounts: number[] = [];
+      for (const contrib of contributors) {
+        const cStmts = contrib.buildStatements(session, { type, tagSlug, entryIds });
+        contribCounts.push(cStmts.length);
+        hydrateStmts.push(...cStmts);
       }
 
       let variantsByUrl: Map<string, readonly MediaVariantDTO[]> = new Map();
       const rtt2Stmts = [...hydrateStmts, ...variantStmts];
+      const batchState: FastBatchState = { extras: {} };
       if (rtt2Stmts.length > 0) {
-        let rtt2Results: D1Result<unknown>[];
+        let rtt2Results: D1Result[];
         try {
           rtt2Results =
             rtt2Stmts.length === 1 ? [await rtt2Stmts[0]!.all()] : await session.batch(rtt2Stmts);
         } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          if (
-            variantStmts.length > 0 &&
-            (msg.includes("no such table: media_variants") || msg.includes("no such column: width"))
-          ) {
-            rtt2Results =
-              hydrateStmts.length === 0
-                ? []
-                : hydrateStmts.length === 1
-                  ? [await hydrateStmts[0]!.all()]
-                  : await session.batch(hydrateStmts);
-          } else {
+          if (!isMissingTableError(err) || variantStmts.length === 0) {
             throw err;
           }
+          rtt2Results =
+            hydrateStmts.length === 0
+              ? []
+              : hydrateStmts.length === 1
+                ? [await hydrateStmts[0]!.all()]
+                : await session.batch(hydrateStmts);
         }
 
         let hIdx = 0;
-        for (let i = 0; i < entryIds.length; i += CHUNK) {
+        for (let i = 0; i < trChunkCount; i++) {
           const trRes = rtt2Results[hIdx++];
           if (trRes?.results) {
             trRows.push(...(trRes.results as RawEntryLightTrRow[]));
-          }
-          if (shouldLoadTags) {
-            const tagRes = rtt2Results[hIdx++];
-            for (const row of (tagRes?.results ?? []) as Array<{
-              entry_id: number;
-              tag_id: number;
-              slug: string;
-              name: string;
-            }>) {
-              const list = tagsByEntry.get(row.entry_id) ?? [];
-              list.push({ id: row.tag_id, slug: row.slug, name: row.name });
-              tagsByEntry.set(row.entry_id, list);
-            }
           }
         }
 
@@ -336,7 +320,15 @@ export async function fetchPublishedEntriesBatchFast(
           }
           variantsByUrl = parseMediaVariantsLookup(variantRows);
         }
+
+        for (let c = 0; c < contributors.length; c++) {
+          const count = contribCounts[c] ?? 0;
+          if (count === 0) continue;
+          contributors[c]!.parseResults(rtt2Results, hIdx, batchState, variantsByUrl, count);
+          hIdx += count;
+        }
       }
+      const tagsByEntry = batchState.tagsByEntry ?? new Map<number, TagDTO[]>();
 
       const site = preloadedSite ?? parseSiteBatch(rawSiteResults, variantsByUrl);
 
@@ -353,8 +345,8 @@ export async function fetchPublishedEntriesBatchFast(
 
       return {
         site,
-        tag: matchedTagRow,
-        extras: {},
+        tag: matchedTagRow ?? batchState.matchedTag ?? null,
+        extras: batchState.extras,
         ...(htmlByEntryLocale ? { htmlByEntryLocale } : {}),
         mapEntries(locale) {
           const defaultLocale = site.i18n.defaultLocale;
@@ -414,7 +406,10 @@ export async function fetchPublishedEntriesBatchFast(
           return [...counts.values()].sort((a, b) => (b.count ?? 0) - (a.count ?? 0));
         },
       };
-    } catch {
+    } catch (err) {
+      if (!isMissingTableError(err)) {
+        throw err;
+      }
       return {
         site: preloadedSite ?? DEFAULT_PUBLIC_SITE_CONFIG,
         tag: null,
@@ -442,8 +437,11 @@ export async function fetchPublishedEntriesBatchFast(
       )
       .bind(type),
   );
+  const contribCounts: number[] = [];
   for (const contrib of contributors) {
-    stmts.push(...contrib.buildStatements(session, { type, tagSlug }));
+    const cStmts = contrib.buildStatements(session, { type, tagSlug });
+    contribCounts.push(cStmts.length);
+    stmts.push(...cStmts);
   }
 
   try {
@@ -454,8 +452,11 @@ export async function fetchPublishedEntriesBatchFast(
     const trRows = (results[idx++]?.results ?? []) as RawEntryLightTrRow[];
 
     const batchState: FastBatchState = { extras: {} };
-    for (const contrib of contributors) {
-      idx += contrib.parseResults(results, idx, batchState, new Map());
+    for (let c = 0; c < contributors.length; c++) {
+      const count = contribCounts[c] ?? 0;
+      if (count === 0) continue;
+      contributors[c]!.parseResults(results, idx, batchState, new Map(), count);
+      idx += count;
     }
     const matchedTagRow = batchState.matchedTag ?? null;
     const tagsByEntry = batchState.tagsByEntry ?? new Map<number, TagDTO[]>();
@@ -568,7 +569,10 @@ export async function fetchPublishedEntriesBatchFast(
         return [...counts.values()].sort((a, b) => (b.count ?? 0) - (a.count ?? 0));
       },
     };
-  } catch {
+  } catch (err) {
+    if (!isMissingTableError(err)) {
+      throw err;
+    }
     return {
       site: preloadedSite ?? DEFAULT_PUBLIC_SITE_CONFIG,
       tag: null,
@@ -594,23 +598,6 @@ const DEFAULT_FEATURES: EntryFeatures = {
   hasMermaid: false,
   hasImages: false,
 };
-
-function repairLegacyCalloutSvg(html: string): string {
-  if (!html.includes("rin-callout-title") || !html.includes("<svg")) {
-    return html;
-  }
-  return html.replace(
-    /(<div class="rin-callout-title"><svg\b[^>]*>)([\s\S]*?)(<\/svg>)/g,
-    (fullMatch, openSvg: string, inner: string, closeSvg: string) => {
-      if (inner.includes("</path>") || inner.includes("</circle>")) {
-        return fullMatch;
-      }
-      const fixedOpen = openSvg.replace(/\bviewbox=/g, "viewBox=");
-      const fixedInner = inner.replace(/<(path|circle)\b([^>]*?)(?<!\/)>/g, "<$1$2 />");
-      return `${fixedOpen}${fixedInner}${closeSvg}`;
-    },
-  );
-}
 
 export async function fetchEntryPageFast(
   d1: D1Database,
@@ -659,14 +646,15 @@ export async function fetchEntryPageFast(
       )
       .bind(...bindArgs),
   );
+  const contribCounts: number[] = [];
   for (const contrib of contributors) {
-    stmts.push(
-      ...contrib.buildStatements(session, {
-        type: options?.type ?? "post",
-        subQuery,
-        bindArgs,
-      }),
-    );
+    const cStmts = contrib.buildStatements(session, {
+      type: options?.type ?? "post",
+      subQuery,
+      bindArgs,
+    });
+    contribCounts.push(cStmts.length);
+    stmts.push(...cStmts);
   }
 
   try {
@@ -691,8 +679,11 @@ export async function fetchEntryPageFast(
     const site = preloadedSite ?? parseSiteBatch(results, variantsByUrl);
 
     const batchState: FastBatchState = { extras: {} };
-    for (const contrib of contributors) {
-      idx += contrib.parseResults(results, idx, batchState, variantsByUrl);
+    for (let c = 0; c < contributors.length; c++) {
+      const count = contribCounts[c] ?? 0;
+      if (count === 0) continue;
+      contributors[c]!.parseResults(results, idx, batchState, variantsByUrl, count);
+      idx += count;
     }
 
     return {
@@ -729,11 +720,7 @@ export async function fetchEntryPageFast(
           aiSummary: chosen.ai_summary ?? null,
           readingTimeMinutes: estimateReadingMinutes(chosen.plain_text ?? ""),
           contentMd: chosen.content_md,
-          renderedHtml: rewriteResponsiveImagesInHtml(
-            repairLegacyCalloutSvg(chosen.rendered_html),
-            "lg",
-            variantsByUrl,
-          ),
+          renderedHtml: rewriteResponsiveImagesInHtml(chosen.rendered_html, "lg", variantsByUrl),
           toc: safeJson<TocItem[]>(chosen.toc_json, []),
           features: safeJson<EntryFeatures>(chosen.features_json, DEFAULT_FEATURES),
           renderVersion: Number(chosen.render_version ?? 1),
@@ -751,7 +738,10 @@ export async function fetchEntryPageFast(
         return { entry, stats, comments, extras: batchState.extras };
       },
     };
-  } catch {
+  } catch (err) {
+    if (!isMissingTableError(err)) {
+      throw err;
+    }
     return {
       site: preloadedSite ?? DEFAULT_PUBLIC_SITE_CONFIG,
       buildEntry: () => null,
@@ -842,7 +832,10 @@ export async function searchEntriesFast(
       snippet: r.snippet || r.summary,
       publishedAt: r.published_at ?? null,
     }));
-  } catch {
+  } catch (err) {
+    if (!isMissingTableError(err)) {
+      throw err;
+    }
     return [];
   }
 }

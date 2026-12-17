@@ -25,6 +25,7 @@
   "server": "./src/server.ts",
   "admin": "./src/admin.ts",
   "serverCapabilities": {
-    "routes": ["/v1/admin/entries", "/v1/admin/ai"]
+    "routes": ["/v1/admin/entries", "/v1/admin/ai"],
+    "services": ["queue", "mcp"]
   }
 }

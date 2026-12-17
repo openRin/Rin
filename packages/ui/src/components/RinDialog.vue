@@ -1,3 +1,8 @@
+<script lang="ts">
+const openDialogStack: symbol[] = [];
+let savedBodyOverflow: string | null = null;
+</script>
+
 <script setup lang="ts">
 import { X } from "lucide-vue-next";
 import { onBeforeUnmount, useId, watch } from "vue";
@@ -22,16 +27,53 @@ const emit = defineEmits<{
 
 const titleId = useId();
 const descId = useId();
+const dialogToken = Symbol("rin-dialog");
+let previousActiveElement: HTMLElement | null = null;
 
 function close() {
   emit("update:open", false);
 }
 
 function handleKeydown(event: KeyboardEvent) {
-  if (event.key === "Escape" && props.open) {
+  if (
+    event.key === "Escape" &&
+    props.open &&
+    openDialogStack[openDialogStack.length - 1] === dialogToken
+  ) {
     event.stopPropagation();
     close();
   }
+}
+
+function pushToStack() {
+  if (!openDialogStack.includes(dialogToken)) {
+    if (openDialogStack.length === 0 && typeof document !== "undefined") {
+      savedBodyOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+    }
+    previousActiveElement =
+      typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    openDialogStack.push(dialogToken);
+  }
+  window.addEventListener("keydown", handleKeydown);
+}
+
+function popFromStack() {
+  window.removeEventListener("keydown", handleKeydown);
+  const idx = openDialogStack.indexOf(dialogToken);
+  if (idx !== -1) {
+    openDialogStack.splice(idx, 1);
+    if (openDialogStack.length === 0 && typeof document !== "undefined" && savedBodyOverflow !== null) {
+      document.body.style.overflow = savedBodyOverflow;
+      savedBodyOverflow = null;
+    }
+  }
+  if (previousActiveElement?.isConnected) {
+    previousActiveElement.focus();
+  }
+  previousActiveElement = null;
 }
 
 watch(
@@ -39,9 +81,9 @@ watch(
   (isOpen) => {
     if (typeof window === "undefined") return;
     if (isOpen) {
-      window.addEventListener("keydown", handleKeydown);
+      pushToStack();
     } else {
-      window.removeEventListener("keydown", handleKeydown);
+      popFromStack();
     }
   },
   { immediate: true },
@@ -49,7 +91,7 @@ watch(
 
 onBeforeUnmount(() => {
   if (typeof window !== "undefined") {
-    window.removeEventListener("keydown", handleKeydown);
+    popFromStack();
   }
 });
 </script>

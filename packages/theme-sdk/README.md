@@ -21,5 +21,5 @@ Configure `tsconfig.json`:
 
 ## Entrypoints
 
-- `@openrin/theme-sdk` — `defineTheme`, `defineThemeMeta`, `Column`, `Row`, `Grid`, `Masonry`, `Container`, `Surface`, `Text`, `Avatar`, `Badge`, `Spacer`, `Icon`, `RawHtml`, `renderHtmlDocument`, and ViewModel types.
+- `@openrin/theme-sdk` — `defineTheme`, `Column`, `Row`, `Grid`, `Masonry`, `Container`, `Surface`, `Text`, `Avatar`, `Badge`, `Spacer`, `Icon`, `RawHtml`, `renderHtmlDocument`, and ViewModel types.
 - `@openrin/theme-sdk/jsx-runtime` & `@openrin/theme-sdk/jsx-dev-runtime` — Zero-dependency synchronous JSX runtime.

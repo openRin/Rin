@@ -48,7 +48,8 @@ export default defineServerPlugin({
 - `server.on(event, handler)`：订阅核心事件，例如 `entry:published`、`entry:deleted`、`comment:created`。
 - `ctx.provide(name, service)` 与 `ctx.inject([deps], cb)`：提供共享服务，或声明强依赖（写在顶层 `inject` 数组）与可选依赖（写在 `apply` 内部）。内置的 `comments`、`moments`、`friends`、`search` 和 `analytics` 都是用这种方式可选接入 `mcp` 的。
 - `resources.register(pluginId, spec)`（来自 `@openrin/edge-core/resources`）：通过 Schema 把插件自有 D1 表直接暴露为管理后台 CRUD 页面和 `/api/v1/admin/resources/*` 接口，省去手写后台页面的工作。
-- `@openrin/edge-core/static` 与 `live`：用 `staticEngine.page()` 和 `staticEngine.invalidate(tags)` 管理静态缓存，用 `live.fragment()` 提供 `<cf-live>` 动态片段。
+- `@openrin/edge-core/live`：用 `live.fragment()` 提供 `<cf-live>` 动态片段。
+- `cacheScopeMiddleware(scope)`（来自 `@openrin/server/plugin-helpers`）：为变更型路由自动附带 `X-Rin-Cache-Scope` 响应头，以便 PoP 边缘缓存与 R2 镜像精确失效。
 
 ## SSR 入口（`entries.ssr`）
 

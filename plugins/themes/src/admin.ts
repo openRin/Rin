@@ -1,3 +1,4 @@
+import "./themes.less";
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import { Palette } from "lucide-vue-next";
 import ActiveThemeWidget from "./ActiveThemeWidget.vue";
@@ -21,7 +22,7 @@ export default defineAdminPlugin({
     ctx.onDispose(
       admin.addRoute({
         name: "themes",
-        path: "themes",
+        path: "/themes",
         component: () => import("./ThemesPage.vue"),
         meta: {
           titleKey: "admin.themes",

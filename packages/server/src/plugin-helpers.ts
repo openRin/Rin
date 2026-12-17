@@ -1,5 +1,4 @@
 export * from "./ai-provider.ts";
-export { generateAiSummaryForEntry } from "./ai-summary.ts";
 export { translateWithAi } from "./ai-translate.ts";
 export {
   cancelBatchTranslateJob,
@@ -7,14 +6,10 @@ export {
   startBatchTranslateJob,
   translateEntryToLocale,
 } from "./ai-translate-entry.ts";
-export * from "./analytics-insights-core/collector.ts";
-export * from "./analytics-insights-core/compactor.ts";
-export * from "./analytics-insights-core/constants.ts";
 export * from "./cf-bindings.ts";
 export * from "./crypto.ts";
 export type { RinEnv, ServerEnv } from "./env.ts";
 export * from "./errors.ts";
-export * from "./fts.ts";
 export * from "./image-mime.ts";
 export * from "./mcp/tools.ts";
 export * from "./media-compress.ts";
@@ -47,10 +42,25 @@ export {
   type WaitUntilContext,
 } from "./runtime.ts";
 export * from "./runtime-caches.ts";
-export { compileTranslation } from "./services/entry-writer.ts";
 export * from "./services/importer-archive.ts";
 export * from "./services/importer-entries.ts";
 export * from "./settings-store.ts";
 export * from "./storage.ts";
 export * from "./turnstile.ts";
 export * from "./utils.ts";
+
+import type { ServerEnv } from "./env.ts";
+import type { MiddlewareHandler } from "./router.ts";
+
+export function cacheScopeMiddleware(scope: string): MiddlewareHandler<ServerEnv> {
+  return async (c, next) => {
+    await next();
+    if (
+      c.req.method !== "GET" &&
+      c.req.method !== "HEAD" &&
+      !c.res.headers.has("X-Rin-Cache-Scope")
+    ) {
+      c.header("X-Rin-Cache-Scope", scope);
+    }
+  };
+}

@@ -21,6 +21,7 @@ import {
 import { chunkArray, prepDelete, prepInsert, prepUpdate, type TableRow } from "@openrin/db";
 import {
   AppError,
+  cacheScopeMiddleware,
   DEFAULT_STORAGE_S3,
   enqueueOrRunTask,
   MAX_PUBLIC_AVATAR_BYTES,
@@ -283,6 +284,7 @@ export function createAdminFriendsRoutes() {
   const app = new Router<ServerEnv>();
   app.use("*", requirePermission("friends:manage"));
   app.use("*", requireFeature("friends"));
+  app.use("*", cacheScopeMiddleware("friends"));
 
   app.get("/", async (c) => {
     const db = c.get("db");

@@ -109,6 +109,16 @@ export function hasD1BookmarkCookie(request?: Request): boolean {
   return /(?:^|;\s*)rin_d1_bm=/.test(cookie);
 }
 
+export function matchesIfNoneMatch(headerVal: string | null | undefined, etag: string): boolean {
+  if (!headerVal) return false;
+  if (headerVal.trim() === "*") return true;
+  const bare = etag.replace(/^W\//, "");
+  return headerVal.split(",").some((part) => {
+    const token = part.trim();
+    return token === etag || token.replace(/^W\//, "") === bare;
+  });
+}
+
 export function buildServedCacheResponse(
   source: Response,
   cacheStatus: "HIT" | "MISS" | "STALE",
@@ -133,7 +143,7 @@ export function buildServedCacheResponse(
     headers.set("ETag", etag);
     if (!bypassBrowserCache) {
       const ifNoneMatch = request?.headers.get("if-none-match");
-      if (ifNoneMatch?.split(",").some((token) => token.trim() === etag)) {
+      if (matchesIfNoneMatch(ifNoneMatch, etag)) {
         void source.body?.cancel().catch(() => {});
         return new Response(null, { status: 304, headers });
       }

@@ -20,12 +20,8 @@ import {
 } from "@openrin/core";
 import { chunkArray, prepInsert, type TableRow } from "@openrin/db";
 import {
-  METRIC,
-  normalizeRegionKey,
-  recordAnalyticsEvent,
-} from "@openrin/server/analytics-insights-core";
-import {
   AppError,
+  cacheScopeMiddleware,
   enqueueOrRunTask,
   extractReferencedMediaKeys,
   parseIdParam,
@@ -61,52 +57,6 @@ function sanitizeUrl(raw: string): string | null {
 export function createPublicCommentsRoutes() {
   const app = new Router<ServerEnv>();
   app.use("*", requireFeature("comments"));
-
-  app.get("/entries", async (c) => {
-    const rawDb = c.get("rawDb");
-    interface EntrySummaryRow {
-      entry_id: number;
-      entry_slug: string;
-      entry_type: "post" | "page";
-      entry_title: string;
-      total_count: number;
-      pending_count: number;
-      approved_count: number;
-      rejected_count: number;
-      latest_comment_at: string;
-    }
-
-    const res = await rawDb
-      .prepare(
-        "SELECT c.entry_id, e.slug AS entry_slug, e.type AS entry_type, " +
-          "COALESCE(t.title, e.slug) AS entry_title, " +
-          "COUNT(*) AS total_count, " +
-          "SUM(CASE WHEN c.status = 'pending' THEN 1 ELSE 0 END) AS pending_count, " +
-          "SUM(CASE WHEN c.status = 'approved' THEN 1 ELSE 0 END) AS approved_count, " +
-          "SUM(CASE WHEN c.status = 'rejected' THEN 1 ELSE 0 END) AS rejected_count, " +
-          "MAX(c.created_at) AS latest_comment_at " +
-          "FROM comments c " +
-          "INNER JOIN entries e ON c.entry_id = e.id " +
-          "LEFT JOIN entry_translations t ON t.id = (SELECT t2.id FROM entry_translations t2 WHERE t2.entry_id = c.entry_id ORDER BY t2.sort_order ASC, t2.id ASC LIMIT 1) " +
-          "GROUP BY c.entry_id " +
-          "ORDER BY latest_comment_at DESC",
-      )
-      .all<EntrySummaryRow>();
-
-    const items: AdminCommentEntrySummaryDTO[] = (res.results ?? []).map((r) => ({
-      entryId: r.entry_id,
-      entrySlug: r.entry_slug,
-      entryTitle: r.entry_title,
-      entryType: r.entry_type,
-      totalCount: Number(r.total_count ?? 0),
-      pendingCount: Number(r.pending_count ?? 0),
-      approvedCount: Number(r.approved_count ?? 0),
-      rejectedCount: Number(r.rejected_count ?? 0),
-      latestCommentAt: r.latest_comment_at,
-    }));
-
-    return c.json({ items });
-  });
 
   app.get("/", async (c) => {
     const entryId = Number.parseInt(c.req.query("entryId") ?? "", 10);
@@ -315,35 +265,36 @@ export function createPublicCommentsRoutes() {
         );
       }
 
-      const modStates = safeJsonParse<Record<string, boolean>>(
-        settingsMap.get(SETTING_KEYS.MODULES_STATES),
-        {},
-      );
-      if (modStates["analytics-insights"] !== false) {
-        const rawDb = c.get("rawDb");
-        const ip =
-          c.req.header("cf-connecting-ip") ??
-          c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ??
-          "anon";
-        const region = normalizeRegionKey(c.req.raw);
-        const pagePath = entry.type === "page" ? `/${entry.slug}` : `/post/${entry.slug}`;
-        const insightPromise = recordAnalyticsEvent(
-          rawDb,
-          {
-            metric: METRIC.COMMENT,
-            pagePath,
-            ip,
-            region,
-            entryId: input.entryId,
-          },
-          c.env,
-        ).catch(() => {});
+      const rawDb = c.get("rawDb");
+      const ip =
+        c.req.header("cf-connecting-ip") ??
+        c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ??
+        "anon";
+      const pagePath = entry.type === "page" ? `/${entry.slug}` : `/post/${entry.slug}`;
+      const rawCountry = ((c.req.raw as unknown as { cf?: { country?: string } }).cf?.country ?? "")
+        .trim()
+        .toUpperCase();
+      const emitPromise = c
+        .get("pluginHost")
+        ?.kernel.events.parallel("comment:after-create", {
+          db: rawDb as never,
+          env: c.env as unknown as Record<string, unknown>,
+          entryId: input.entryId,
+          commentId: dto.id,
+          status: dto.status,
+          authorName: dto.authorName || "Guest",
+          pagePath,
+          ip,
+          region: /^[A-Z]{2}$/.test(rawCountry) ? rawCountry : "unknown",
+        })
+        .catch(() => {});
 
+      if (emitPromise) {
         const insightCtx = c.executionCtx;
         if (insightCtx && typeof insightCtx.waitUntil === "function") {
-          insightCtx.waitUntil(insightPromise);
+          insightCtx.waitUntil(emitPromise);
         } else {
-          await insightPromise;
+          await emitPromise;
         }
       }
 
@@ -358,6 +309,7 @@ export function createAdminCommentsRoutes() {
   const app = new Router<ServerEnv>();
   app.use("*", requirePermission("comments:moderate"));
   app.use("*", requireFeature("comments"));
+  app.use("*", cacheScopeMiddleware("full"));
 
   app.get("/entries", async (c) => {
     const rawDb = c.get("rawDb");

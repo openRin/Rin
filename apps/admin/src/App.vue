@@ -12,5 +12,5 @@ onMounted(() => {
   <RouterView />
   <RinToaster />
   <RinConfirmHost />
-  <component v-for="(comp, idx) in adminRootComponents" :key="idx" :is="comp" />
+  <component v-for="item in adminRootComponents" :key="item.id" :is="item.component" />
 </template>

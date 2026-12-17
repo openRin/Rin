@@ -21,6 +21,7 @@ const loading = ref(false);
 const purging = ref(false);
 const confirmInput = ref("");
 const preview = ref<PluginPurgePreviewDTO | null>(null);
+let reqSeq = 0;
 
 const canConfirm = computed(
   () => Boolean(props.pluginId) && confirmInput.value.trim() === props.pluginId,
@@ -29,16 +30,27 @@ const canConfirm = computed(
 watch(
   () => [open.value, props.pluginId] as const,
   async ([isOpen, id]) => {
+    const seq = ++reqSeq;
     confirmInput.value = "";
     preview.value = null;
-    if (!isOpen || !id) return;
+    if (!isOpen || !id) {
+      loading.value = false;
+      return;
+    }
     loading.value = true;
     try {
-      preview.value = await coreApi.getPluginPurgePreview(id);
+      const res = await coreApi.getPluginPurgePreview(id);
+      if (seq === reqSeq) {
+        preview.value = res;
+      }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("adminModules.purgePreviewError"));
+      if (seq === reqSeq) {
+        toast.error(err instanceof Error ? err.message : t("adminModules.purgePreviewError"));
+      }
     } finally {
-      loading.value = false;
+      if (seq === reqSeq) {
+        loading.value = false;
+      }
     }
   },
   { immediate: true },

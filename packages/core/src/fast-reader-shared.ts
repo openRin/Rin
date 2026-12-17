@@ -29,6 +29,11 @@ export function getReadSession(d1: D1Database): FastD1Client {
   return typeof d1.withSession === "function" ? d1.withSession("first-unconstrained") : d1;
 }
 
+export function isMissingTableError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /no such (table|column)/i.test(msg);
+}
+
 export function safeJson<T>(raw: string | null | undefined, fallback: T): T {
   if (!raw) return fallback;
   try {
@@ -147,19 +152,29 @@ export async function fetchSiteContextFast(d1: D1Database): Promise<PublicSiteCo
     const variantRows = (results[2]?.results ?? []) as RawMediaVariantLookupRow[];
     return parseSiteBatch(results, parseMediaVariantsLookup(variantRows));
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes("no such table: media_variants") || msg.includes("no such column: width")) {
+    if (!isMissingTableError(err)) {
+      throw err;
+    }
+    try {
+      const results = await session.batch([
+        session.prepare(SITE_SQL),
+        session.prepare(NAV_PAGES_SQL),
+      ]);
+      return parseSiteBatch(results);
+    } catch (innerErr) {
+      if (!isMissingTableError(innerErr)) {
+        throw innerErr;
+      }
       try {
-        const results = await session.batch([
-          session.prepare(SITE_SQL),
-          session.prepare(NAV_PAGES_SQL),
-        ]);
-        return parseSiteBatch(results);
-      } catch {
+        const siteRes = await session.prepare(SITE_SQL).all<{ key: string; value_json: string }>();
+        return parseSiteResult(siteRes.results ?? []);
+      } catch (siteErr) {
+        if (!isMissingTableError(siteErr)) {
+          throw siteErr;
+        }
         return DEFAULT_PUBLIC_SITE_CONFIG;
       }
     }
-    return DEFAULT_PUBLIC_SITE_CONFIG;
   }
 }
 
@@ -176,9 +191,6 @@ interface RawFriendRow {
   sort_order: number;
   created_at: string;
 }
-
-export const MEDIA_VARIANTS_LOOKUP_SQL =
-  "SELECT a.url AS asset_url, v.id, v.asset_id, v.preset, v.width, v.height, v.key, v.url, v.mime_type, v.size_bytes, v.created_at FROM media_variants v INNER JOIN media_assets a ON a.id = v.asset_id ORDER BY v.width ASC";
 
 const HTML_IMG_SRC_RE = /\bsrc=["']([^"']+)["']/gi;
 
@@ -255,8 +267,7 @@ export async function fetchMediaVariantsForUrls(
     }
     return parseMediaVariantsLookup(rows);
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (!msg.includes("no such table: media_variants") && !msg.includes("no such column: width")) {
+    if (!isMissingTableError(err)) {
       throw err;
     }
     return new Map();
@@ -301,33 +312,6 @@ export function parseMediaVariantsLookup(
   return buildMediaVariantsLookup(
     Array.from(grouped.entries(), ([url, variants]) => ({ url, variants })),
   );
-}
-
-export async function runBatchWithMediaVariants(
-  session: FastD1Client,
-  baseStmts: D1PreparedStatement[],
-): Promise<{
-  results: D1Result<unknown>[];
-  variantsByUrl: Map<string, readonly MediaVariantDTO[]>;
-}> {
-  try {
-    const allResults = await session.batch([
-      ...baseStmts,
-      session.prepare(MEDIA_VARIANTS_LOOKUP_SQL),
-    ]);
-    const variantRows = (allResults[baseStmts.length]?.results ?? []) as RawMediaVariantLookupRow[];
-    return {
-      results: allResults.slice(0, baseStmts.length),
-      variantsByUrl: parseMediaVariantsLookup(variantRows),
-    };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (!msg.includes("no such table: media_variants") && !msg.includes("no such column: width")) {
-      throw err;
-    }
-    const results = await session.batch(baseStmts);
-    return { results, variantsByUrl: new Map() };
-  }
 }
 
 export function resolveVariantUrlOrOriginal(
@@ -380,7 +364,10 @@ export async function fetchFriendsPageFast(
         createdAt: r.created_at,
       })),
     };
-  } catch {
+  } catch (err) {
+    if (!isMissingTableError(err)) {
+      throw err;
+    }
     return { site: preloadedSite ?? DEFAULT_PUBLIC_SITE_CONFIG, friends: [] };
   }
 }
@@ -467,7 +454,10 @@ export async function fetchMomentsPageFast(
         return { items, total };
       },
     };
-  } catch {
+  } catch (err) {
+    if (!isMissingTableError(err)) {
+      throw err;
+    }
     return {
       site: preloadedSite ?? DEFAULT_PUBLIC_SITE_CONFIG,
       localizeMoments: () => ({ items: [], total: 0 }),

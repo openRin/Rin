@@ -172,6 +172,16 @@ async function resolveInstallationBinding(
 export function createPluginDeployRoutes() {
   const app = new Router<ServerEnv>();
   app.use("*", requirePermission("site:manage"));
+  app.use("*", async (c, next) => {
+    await next();
+    if (
+      c.req.method !== "GET" &&
+      c.req.method !== "HEAD" &&
+      !c.res.headers.has("X-Rin-Cache-Scope")
+    ) {
+      c.header("X-Rin-Cache-Scope", "none");
+    }
+  });
 
   app.get("/status", async (c) => {
     const db = c.get("db");
@@ -300,6 +310,15 @@ export function createPluginDeployRoutes() {
       throw new AppError("BAD_REQUEST", 400, "plugins.installationNotFound");
     }
 
+    const state = c.req.query("state")?.trim();
+    const expectedState = getCookie(c, GITHUB_APP_STATE_COOKIE);
+    if (expectedState) {
+      deleteCookie(c, GITHUB_APP_STATE_COOKIE, { path: "/" });
+      if (!state || state !== expectedState) {
+        throw new AppError("BAD_REQUEST", 400, "plugins.invalidCallbackState");
+      }
+    }
+
     const db = c.get("db");
     const cfg = await readDeployConfig(db);
     if (!cfg.app) {
@@ -308,10 +327,13 @@ export function createPluginDeployRoutes() {
 
     const installations = await listAppInstallations(cfg.app.id, cfg.app.privateKeyPem);
     const matched = installations.find((inst) => inst.id === installationId);
+    if (!matched) {
+      throw new AppError("BAD_REQUEST", 400, "plugins.installationNotFound");
+    }
     const bound = await resolveInstallationBinding(
       cfg.app,
       installationId,
-      matched ? { login: matched.accountLogin, avatarUrl: matched.accountAvatarUrl } : undefined,
+      { login: matched.accountLogin, avatarUrl: matched.accountAvatarUrl },
       cfg.installation,
     );
 

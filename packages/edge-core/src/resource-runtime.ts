@@ -221,6 +221,7 @@ export class ResourceRuntimeService {
       tags: readonly string[],
       c: Parameters<MiddlewareHandler<TEnv>>[0],
     ) => Promise<void> | void;
+    protectedTables?: ReadonlySet<string>;
   }): Router<TEnv> {
     const app = new Router<TEnv>();
     if (options.requireAuth) {
@@ -229,14 +230,12 @@ export class ResourceRuntimeService {
 
     const resolveEntry = async (
       c: Parameters<MiddlewareHandler<TEnv>>[0],
-    ): Promise<RegisteredResource> => {
+    ): Promise<RegisteredResource | null> => {
       const pluginId = c.req.param("pluginId");
       const resourceId = c.req.param("resourceId");
       const entry = this.resources.get(this.key(pluginId, resourceId));
       if (!entry) {
-        throw Object.assign(new Error(`Resource "${pluginId}:${resourceId}" not found`), {
-          status: 404,
-        });
+        return null;
       }
       if (options.checkPermission) {
         await options.checkPermission(c, entry.spec.permission);
@@ -260,6 +259,7 @@ export class ResourceRuntimeService {
 
     app.get("/:pluginId/:resourceId", async (c) => {
       const entry = await resolveEntry(c);
+      if (!entry) return c.json({ error: "Resource not found" }, 404);
       const page = Math.max(1, Number(c.req.query("page") ?? "1") || 1);
       const pageSize = Math.min(100, Math.max(1, Number(c.req.query("pageSize") ?? "20") || 20));
       const q = c.req.query("q")?.trim() || undefined;
@@ -286,12 +286,14 @@ export class ResourceRuntimeService {
         entry.searchableCols,
         entry.allowedFilterCols,
         { page, pageSize, q, sort, dir, filters },
+        options.protectedTables,
       );
       return c.json({ ...data, page, pageSize });
     });
 
     app.post("/:pluginId/:resourceId", async (c) => {
       const entry = await resolveEntry(c);
+      if (!entry) return c.json({ error: "Resource not found" }, 404);
       if (entry.spec.form?.create === false) {
         return c.json({ error: "Create not supported" }, 405);
       }
@@ -315,6 +317,7 @@ export class ResourceRuntimeService {
           entry.spec.source,
           validated,
           entry.allowedWriteCols,
+          options.protectedTables,
         );
       }
       await emitInvalidate(entry.spec.invalidateTags, created, c);
@@ -323,15 +326,25 @@ export class ResourceRuntimeService {
 
     app.patch("/:pluginId/:resourceId/:rowId", async (c) => {
       const entry = await resolveEntry(c);
+      if (!entry) return c.json({ error: "Resource not found" }, 404);
       if (entry.spec.form?.edit === false) {
         return c.json({ error: "Edit not supported" }, 405);
       }
       const rowId = c.req.param("rowId");
       const rawBody = (await c.req.json()) as Record<string, unknown>;
       const allowedKeys = entry.allowedWriteCols;
-      const filtered: Record<string, unknown> = {};
+      if (allowedKeys.size === 0) {
+        return c.json({ error: "No writable fields configured" }, 400);
+      }
+      let filtered: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(rawBody)) {
-        if (allowedKeys.size === 0 || allowedKeys.has(k)) filtered[k] = v;
+        if (allowedKeys.has(k)) filtered[k] = v;
+      }
+      const fields = (entry.spec.form?.fields ?? []).filter((f) => Object.hasOwn(filtered, f.key));
+      if (fields.length > 0) {
+        const res = validatePluginConfig(fields, filtered);
+        if (!res.ok) return c.json({ error: res.issues.join("; ") }, 400);
+        filtered = res.value;
       }
 
       let updated: Record<string, unknown> | null;
@@ -346,6 +359,7 @@ export class ResourceRuntimeService {
           rowId,
           filtered,
           allowedKeys,
+          options.protectedTables,
         );
       }
       if (!updated) return c.json({ error: "Not found" }, 404);
@@ -355,6 +369,7 @@ export class ResourceRuntimeService {
 
     app.delete("/:pluginId/:resourceId/:rowId", async (c) => {
       const entry = await resolveEntry(c);
+      if (!entry) return c.json({ error: "Resource not found" }, 404);
       if (entry.spec.form?.delete === false) {
         return c.json({ error: "Delete not supported" }, 405);
       }
@@ -368,6 +383,7 @@ export class ResourceRuntimeService {
           entry.pluginId,
           entry.spec.source,
           rowId,
+          options.protectedTables,
         );
         if (!deleted) return c.json({ error: "Not found" }, 404);
       }
@@ -377,6 +393,7 @@ export class ResourceRuntimeService {
 
     app.post("/:pluginId/:resourceId/actions/:actionId", async (c) => {
       const entry = await resolveEntry(c);
+      if (!entry) return c.json({ error: "Resource not found" }, 404);
       const actionId = c.req.param("actionId");
       const action = entry.actionsById.get(actionId);
       if (!action) return c.json({ error: `Action "${actionId}" not found` }, 404);

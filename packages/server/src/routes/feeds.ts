@@ -1,6 +1,6 @@
 import type { EntrySummaryDTO, PublicSiteConfig, SupportedLocale } from "@openrin/contracts";
 import { createPublicCacheHeaders, fetchPublishedEntriesBatchFast } from "@openrin/core";
-import { buildLocalizedPath, normalizeLocaleTag } from "@openrin/i18n";
+import { buildLocalizedPath, normalizeLocaleTag } from "@openrin/i18n/routing";
 import type { ServerEnv } from "../env.ts";
 import type { Router, RouterContext } from "../router.ts";
 import { escapeXml, stripInvalidXmlChars } from "../utils.ts";
@@ -113,7 +113,10 @@ export function registerFeedRoutes(app: Router<ServerEnv>): void {
 
     const feedUrl = `${origin}${buildLocalizedPath("/atom.xml", locale, site.i18n.defaultLocale)}`;
     const homeUrl = `${origin}${buildLocalizedPath("/", locale, site.i18n.defaultLocale)}`;
-    const latestUpdated = items[0]?.updatedAt ?? new Date().toISOString();
+    const latestUpdated = items.reduce(
+      (max, item) => (item.updatedAt > max ? item.updatedAt : max),
+      items[0]?.updatedAt ?? new Date().toISOString(),
+    );
 
     const xml = [
       '<?xml version="1.0" encoding="UTF-8"?>',

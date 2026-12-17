@@ -19,4 +19,3 @@ export const BUNDLED_ISLANDS: Record<string, (el: HTMLElement, props: never) => 
     if (typeof mount === "function") await mount(el, props);
   },
 };
-export const COMMUNITY_ISLANDS = BUNDLED_ISLANDS;

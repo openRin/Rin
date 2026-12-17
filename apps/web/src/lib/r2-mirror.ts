@@ -1,6 +1,6 @@
 import type { MirrorSyncJobDTO } from "@openrin/contracts";
 import { fetchSiteContextFast } from "@openrin/core/fast-reader";
-import { buildLocalizedPath } from "@openrin/i18n";
+import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { type RinEnv, resolveMirrorBucket } from "@openrin/server";
 import { handleMetaRequest } from "../handlers/meta.ts";
 import { handleSsrRequest } from "../ssr/render-page.tsx";
@@ -71,6 +71,27 @@ function resolveMirrorDb(db: D1Database, d1Bookmark?: string): D1Database {
 
 function readPositiveInt(value: unknown): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
+export function parseCacheScopeHeader(raw: string | null): MirrorMutationHint | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (trimmed === "none" || trimmed === "full" || trimmed === "moments" || trimmed === "friends") {
+    return { scope: trimmed };
+  }
+  if (trimmed.startsWith("entry:")) {
+    const id = Number(trimmed.slice(6));
+    return Number.isSafeInteger(id) && id > 0
+      ? { scope: "entry", entryId: id }
+      : { scope: "entry" };
+  }
+  if (trimmed.startsWith("comment:")) {
+    const id = Number(trimmed.slice(8));
+    return Number.isSafeInteger(id) && id > 0
+      ? { scope: "comment", entryId: id }
+      : { scope: "comment" };
+  }
+  return null;
 }
 
 export function classifyMirrorMutation(
@@ -454,7 +475,10 @@ export async function syncMirrorMutation(
       if (enabled) pathsToWrite.add(p);
       else keysToDelete.add(publicPathToR2Key(p));
     }
-  } else if (hint.scope === "comment" && hint.entryId) {
+  } else if (hint.scope === "comment") {
+    if (!hint.entryId) {
+      return syncMirrorFull(env, origin, { d1Bookmark: options?.d1Bookmark });
+    }
     const row = await db
       .prepare(`SELECT slug, type FROM entries WHERE id = ? AND ${PUBLISHED_SQL} LIMIT 1`)
       .bind(hint.entryId)
@@ -514,6 +538,9 @@ export async function syncMirrorMutation(
     }
     for (const row of (entryTagsRes?.results ?? []) as Array<{ slug: string }>) {
       for (const loc of enabledLocales) pathsToWrite.add(lp(`/tags/${row.slug}`, loc));
+    }
+    if (!entry) {
+      for (const loc of enabledLocales) pathsToWrite.add(lp("/tags", loc));
     }
   }
 

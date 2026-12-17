@@ -77,6 +77,8 @@ async function refreshAll(force = false) {
     setModuleStates(settingsRes.modules);
     plugins.value = runtimeRes.plugins;
     orphans.value = runtimeRes.orphans;
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : t("common.error"));
   } finally {
     loading.value = false;
   }

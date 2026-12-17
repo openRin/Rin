@@ -1,4 +1,5 @@
 import { type EntryStatsDTO, type InferOutput, RecordVisitSchema } from "@openrin/contracts";
+import { PUBLIC_ENTRY_VIEWABLE_SQL, parseLockedEnvIds } from "@openrin/core";
 import { addToHll, estimateHllCount } from "@openrin/core/hll";
 import {
   isInsightsEnabledFromSettingsJson,
@@ -37,7 +38,8 @@ async function sha256HexPrefix(input: string): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function assertAnalyticsEnabled(rawJson: string | undefined): void {
+function assertAnalyticsEnabled(rawJson: string | undefined, forceEnv?: string): void {
+  if (parseLockedEnvIds(forceEnv).has("analytics")) return;
   if (!rawJson) return;
   try {
     const parsed = JSON.parse(rawJson) as Record<string, unknown>;
@@ -160,7 +162,10 @@ export function createPublicAnalyticsRoutes() {
         const modRow = await db
           .prepare("SELECT value_json FROM site_settings WHERE key = 'modules.states' LIMIT 1")
           .first<SettingRow>();
-        if (!isInsightsEnabledFromSettingsJson(modRow?.value_json)) {
+        if (
+          !parseLockedEnvIds(c.env.RIN_FORCE_PLUGINS).has("analytics-insights") &&
+          !isInsightsEnabledFromSettingsJson(modRow?.value_json)
+        ) {
           throw new AppError("MODULE_DISABLED", 403, "common.moduleDisabled", {
             params: { featureId: "analytics-insights" },
           });
@@ -192,7 +197,7 @@ export function createPublicAnalyticsRoutes() {
       );
       const entryStmt = db
         .prepare(
-          "SELECT e.status, e.slug, e.type, s.pv, s.hll_data FROM entries e LEFT JOIN entry_stats s ON s.entry_id = e.id WHERE e.id = ? LIMIT 1",
+          `SELECT e.status, e.slug, e.type, s.pv, s.hll_data FROM entries e LEFT JOIN entry_stats s ON s.entry_id = e.id WHERE e.id = ? AND ${PUBLIC_ENTRY_VIEWABLE_SQL} LIMIT 1`,
         )
         .bind(entryId);
       const [modRes, entryRes] = await timing.time("d1_read", () =>
@@ -200,11 +205,13 @@ export function createPublicAnalyticsRoutes() {
       );
 
       const rawModulesJson = (modRes?.results[0] as SettingRow | undefined)?.value_json;
-      assertAnalyticsEnabled(rawModulesJson);
+      assertAnalyticsEnabled(rawModulesJson, c.env.RIN_FORCE_PLUGINS);
       const row = entryRes?.results[0] as VisitReadRow | undefined;
-      const insightsEnabled = isInsightsEnabledFromSettingsJson(rawModulesJson);
+      const insightsEnabled =
+        parseLockedEnvIds(c.env.RIN_FORCE_PLUGINS).has("analytics-insights") ||
+        isInsightsEnabledFromSettingsJson(rawModulesJson);
 
-      if (row?.status !== "published") {
+      if (!row) {
         throw new AppError("NOT_FOUND", 404, "entries.publishedNotFound");
       }
 

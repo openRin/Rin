@@ -222,7 +222,7 @@ async function upsertPhaseRules(params: {
   rinRules: MirrorZoneRulePayload[];
   fetchImpl: typeof fetch;
 }): Promise<void> {
-  const baseUrl = `https://api.cloudflare.com/client/v4/zones/${params.zoneId}/rulesets/phases/${params.phase}/entrypoint`;
+  const baseUrl = `https://api.cloudflare.com/client/v4/zones/${encodeURIComponent(params.zoneId)}/rulesets/phases/${encodeURIComponent(params.phase)}/entrypoint`;
   const headers = {
     Authorization: `Bearer ${params.apiToken}`,
     "Content-Type": "application/json",
@@ -234,6 +234,13 @@ async function upsertPhaseRules(params: {
     existingRules = (data.result?.rules ?? []).filter(
       (r) => typeof r.description !== "string" || !r.description.includes(RIN_RULE_TAG),
     );
+  } else if (getRes.status !== 404) {
+    const text = await getRes.text().catch(() => "");
+    throw new Error(
+      `Failed reading ${params.phase} rules (${getRes.status}): ${text.slice(0, 200)}`,
+    );
+  } else {
+    await getRes.body?.cancel().catch(() => {});
   }
   const putRes = await params.fetchImpl(baseUrl, {
     method: "PUT",
@@ -246,6 +253,7 @@ async function upsertPhaseRules(params: {
       `Failed updating ${params.phase} rules (${putRes.status}): ${text.slice(0, 200)}`,
     );
   }
+  await putRes.body?.cancel().catch(() => {});
 }
 
 export async function ensureMirrorZoneRules(params: {
@@ -323,7 +331,10 @@ async function putMirrorObjectRest(params: {
       continue;
     }
 
-    if (res.ok) return;
+    if (res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return;
+    }
 
     const errText = (await res.text().catch(() => "")).trim().slice(0, 200);
     if (!RETRYABLE_R2_STATUSES.has(res.status) || attempt >= params.maxRetries) {

@@ -1,20 +1,7 @@
-import { defineServerPlugin, type PluginMigration } from "@openrin/plugin-kernel/server";
+import { defineServerPlugin } from "@openrin/plugin-kernel/server";
+import { ANALYTICS_INSIGHTS_MIGRATIONS } from "./migrations.ts";
 
-export const ANALYTICS_INSIGHTS_MIGRATIONS: readonly PluginMigration[] = [
-  {
-    name: "0001_init_analytics_insights.sql",
-    ownedTables: ["analytics_buckets"],
-    sql: `CREATE TABLE IF NOT EXISTS analytics_buckets (
-  tier INTEGER NOT NULL,
-  dimension INTEGER NOT NULL,
-  bucket_ts INTEGER NOT NULL,
-  metric INTEGER NOT NULL,
-  dim_key TEXT NOT NULL,
-  count INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (tier, dimension, bucket_ts, metric, dim_key)
-);`,
-  },
-];
+export { ANALYTICS_INSIGHTS_MIGRATIONS };
 
 export const analyticsInsightsServerPlugin = defineServerPlugin({
   id: "analytics-insights",
@@ -40,6 +27,24 @@ export const analyticsInsightsServerPlugin = defineServerPlugin({
         await compactAnalyticsBuckets(db as unknown as D1Database).catch(() => {});
       }),
     );
+
+    ctx.on("comment:after-create", async (payload) => {
+      if (!payload.db || !payload.pagePath) return;
+      const { METRIC, recordAnalyticsEvent } = await import(
+        "@openrin/server/analytics-insights-core"
+      );
+      await recordAnalyticsEvent(
+        payload.db as unknown as D1Database,
+        {
+          metric: METRIC.COMMENT,
+          pagePath: payload.pagePath,
+          ip: payload.ip ?? "anon",
+          region: payload.region || "unknown",
+          entryId: payload.entryId,
+        },
+        payload.env as never,
+      ).catch(() => {});
+    });
   },
 });
 

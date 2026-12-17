@@ -210,8 +210,8 @@ export function wrapD1WithTiming(rawDb: D1Database, timing: ServerTiming): D1Dat
 
 export function attachServerTimingHeaders(c: RouterContext<EnvSpec>, timing: ServerTiming): void {
   const value = timing.formatHeader(true);
-  c.res.headers.append("Server-Timing", value);
-  c.res.headers.set("Timing-Allow-Origin", "*");
+  c.header("Server-Timing", value, { append: true });
+  c.header("Timing-Allow-Origin", "*");
 }
 
 export const serverTimingMiddleware: MiddlewareHandler<ServerEnv> = async (c, next) => {

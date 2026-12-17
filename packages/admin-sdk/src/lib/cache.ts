@@ -12,6 +12,16 @@ export interface CacheFetchResult<T> {
 
 const store = new Map<string, CacheEntry<unknown>>();
 const inFlight = new Map<string, Promise<unknown>>();
+const keyEpochs = new Map<string, number>();
+let clearEpoch = 0;
+
+function getKeyEpoch(key: string): number {
+  return keyEpochs.get(key) ?? 0;
+}
+
+function bumpKeyEpoch(key: string): void {
+  keyEpochs.set(key, getKeyEpoch(key) + 1);
+}
 
 export function peekCache<T>(key: string): T | undefined {
   return store.get(key)?.data as T | undefined;
@@ -51,13 +61,22 @@ export function invalidateCache(keyOrPrefix: string): void {
   for (const key of store.keys()) {
     if (key === keyOrPrefix || key.startsWith(keyOrPrefix)) {
       store.delete(key);
+      bumpKeyEpoch(key);
+    }
+  }
+  for (const key of inFlight.keys()) {
+    if (key === keyOrPrefix || key.startsWith(keyOrPrefix)) {
+      inFlight.delete(key);
+      bumpKeyEpoch(key);
     }
   }
 }
 
 export function clearCache(): void {
+  clearEpoch += 1;
   store.clear();
   inFlight.clear();
+  keyEpochs.clear();
 }
 
 export async function cachedFetch<T>(
@@ -80,8 +99,14 @@ export async function cachedFetch<T>(
     }
   }
 
+  const startClearEpoch = clearEpoch;
+  const startKeyEpoch = getKeyEpoch(key);
   const promise = (async () => {
     const res = await fetcher(existing?.etag ?? null);
+    if (clearEpoch !== startClearEpoch || getKeyEpoch(key) !== startKeyEpoch) {
+      if (res.data !== undefined) return res.data;
+      return cachedFetch(key, fetcher, { ...options, force: true });
+    }
     if (res.notModified && existing) {
       const refreshed: CacheEntry<T> = {
         data: existing.data,

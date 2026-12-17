@@ -30,13 +30,7 @@ export function createDocsSite(config: DocsSiteConfig): StaticSiteConfig {
   const base = normalizeBase(config.base);
   const clientAsset = buildDocsClientAsset(base);
 
-  let cachedBundlesPromise: ReturnType<typeof loadAllLocaleBundles> | null = null;
-  const getBundles = () => {
-    if (!cachedBundlesPromise) {
-      cachedBundlesPromise = loadAllLocaleBundles(config, base);
-    }
-    return cachedBundlesPromise;
-  };
+  const getBundles = () => loadAllLocaleBundles(config, base);
 
   const iconHref = config.icon ? withBase(base, config.icon) : undefined;
   const logoHref = config.logo ? withBase(base, config.logo) : iconHref;

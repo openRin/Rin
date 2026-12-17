@@ -118,10 +118,16 @@ export default defineServerPlugin({
         name: string,
         args: Record<string, unknown>,
         execCtx: McpToolExecutionContext,
-      ): Promise<McpToolResult> {
+      ): Promise<McpToolResult | null> {
         const tool = registry.get(name);
         if (!tool) {
-          return { data: { error: `Unknown tool: ${name}` }, isError: true };
+          return null;
+        }
+        if (
+          tool.anyPermissions?.length &&
+          (!execCtx.user || !canUseMcpTool(execCtx.user.role, tool))
+        ) {
+          return { data: { error: "Forbidden" }, isError: true };
         }
         return tool.execute(args, execCtx);
       },

@@ -966,6 +966,7 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
       } as unknown as MessageBatch<unknown>,
       queueEnv,
       {} as ExecutionContext,
+      TEST_BUILTIN_PLUGINS,
     );
     expect(acked).toBe(true);
 

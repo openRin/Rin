@@ -42,7 +42,7 @@ export function sql(strings: TemplateStringsArray, ...values: unknown[]): SqlQue
 
 sql.in = (values: readonly unknown[]): SqlQuery =>
   values.length === 0
-    ? { __sql: true, text: "(NULL)", params: [] }
+    ? { __sql: true, text: "(SELECT 1 WHERE 0)", params: [] }
     : { __sql: true, text: `(${values.map(() => "?").join(", ")})`, params: [...values] };
 
 function prepSql(db: D1Database, q: SqlQuery): D1PreparedStatement {

@@ -1,3 +1,4 @@
+export { RENDER_VERSION } from "@openrin/markdown/types";
 export { default as AdminBatchBar } from "./components/AdminBatchBar.vue";
 export { default as AdminBatchControls } from "./components/AdminBatchControls.vue";
 export { default as AdminFloatingBar } from "./components/AdminFloatingBar.vue";
@@ -79,16 +80,6 @@ export {
   moduleStates,
   setModuleStates,
 } from "./lib/modules.ts";
-export {
-  checkStaleRenders,
-  dismissRenderUpgradePrompt,
-  isTranslationStale,
-  isTranslationVersionOutdated,
-  openRenderUpgradePrompt,
-  RENDER_VERSION,
-  renderVersionState,
-  runBatchRerender,
-} from "./lib/render-version.ts";
 export {
   clearSession,
   ensureCurrentUser,

@@ -180,12 +180,6 @@ export function createEntryRoutes() {
         for (const fn of applyResults) {
           offset += fn(batchResults, offset, items as unknown as Array<Record<string, unknown>>);
         }
-      } else if (host) {
-        await host.kernel.events.serial("entry:hydrate-batch", {
-          db: db as unknown as RinD1Database,
-          entryIds: items.map((i) => i.id),
-          entries: items as unknown as Array<Record<string, unknown>>,
-        });
       }
       return c.json({ items, total });
     }
@@ -235,12 +229,6 @@ export function createEntryRoutes() {
       for (const fn of secondAppliers) {
         offset += fn(secondResults, offset, items as unknown as Array<Record<string, unknown>>);
       }
-    } else if (host) {
-      await host.kernel.events.serial("entry:hydrate-batch", {
-        db: db as unknown as RinD1Database,
-        entryIds,
-        entries: items as unknown as Array<Record<string, unknown>>,
-      });
     }
 
     const trMap = mapTranslations((trBatchRes.results ?? []) as typeof translationRows);
@@ -345,12 +333,6 @@ export function createEntryRoutes() {
       for (const fn of applyResults) {
         offset += fn(batchResults, offset, target);
       }
-    } else if (host) {
-      await host.kernel.events.serial("entry:hydrate-batch", {
-        db: db as unknown as RinD1Database,
-        entryIds: [detail.id],
-        entries: [detail as unknown as Record<string, unknown>],
-      });
     }
 
     return c.json(detail);
@@ -432,6 +414,7 @@ export function createEntryRoutes() {
 
     if (host) {
       await host.kernel.events.serial("entry:write-batch", {
+        db: db as unknown as RinD1Database,
         entryId: created.id,
         isNew: true,
         body: input as unknown as Record<string, unknown>,
@@ -460,6 +443,7 @@ export function createEntryRoutes() {
 
     if (host) {
       await host.kernel.events.parallel("entry:after-create", {
+        db: db as unknown as RinD1Database,
         entryId: created.id,
         slug: finalSlug,
         type: created.type,
@@ -467,6 +451,8 @@ export function createEntryRoutes() {
       });
       if (created.status === "published") {
         await host.kernel.events.parallel("entry:after-publish", {
+          db: db as unknown as RinD1Database,
+          env: c.env as unknown as Record<string, unknown>,
           entryId: created.id,
           slug: finalSlug,
           type: created.type,
@@ -474,6 +460,7 @@ export function createEntryRoutes() {
       }
     }
 
+    c.header("X-Rin-Cache-Scope", created.status === "published" ? `entry:${created.id}` : "none");
     return c.json({ id: created.id, slug: finalSlug, type: created.type, cacheEpoch }, 201);
   });
 
@@ -588,6 +575,7 @@ export function createEntryRoutes() {
 
     if (host) {
       await host.kernel.events.serial("entry:write-batch", {
+        db: db as unknown as RinD1Database,
         entryId: id,
         isNew: false,
         body: input as unknown as Record<string, unknown>,
@@ -623,6 +611,7 @@ export function createEntryRoutes() {
 
     if (host) {
       await host.kernel.events.parallel("entry:after-update", {
+        db: db as unknown as RinD1Database,
         entryId: id,
         slug: nextSlug,
         type: input.type,
@@ -630,6 +619,8 @@ export function createEntryRoutes() {
       });
       if (input.status === "published" && existing.status !== "published") {
         await host.kernel.events.parallel("entry:after-publish", {
+          db: db as unknown as RinD1Database,
+          env: c.env as unknown as Record<string, unknown>,
           entryId: id,
           slug: nextSlug,
           type: input.type,
@@ -637,6 +628,10 @@ export function createEntryRoutes() {
       }
     }
 
+    c.header(
+      "X-Rin-Cache-Scope",
+      input.status === "published" || existing.status === "published" ? `entry:${id}` : "none",
+    );
     return c.json({
       id,
       slug: nextSlug,
@@ -672,9 +667,13 @@ export function createEntryRoutes() {
 
     const host = c.get("pluginHost");
     if (host) {
-      await host.kernel.events.parallel("entry:after-delete", { entryId: id });
+      await host.kernel.events.parallel("entry:after-delete", {
+        db: db as unknown as RinD1Database,
+        entryId: id,
+      });
     }
 
+    c.header("X-Rin-Cache-Scope", existing.status === "published" ? `entry:${id}` : "none");
     return c.json({ ok: true, type: existing.type, cacheEpoch });
   });
 

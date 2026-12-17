@@ -56,7 +56,12 @@ export const router = createRouter({
         },
       ],
     },
-    { path: "/:pathMatch(.*)*", name: "admin-fallback", redirect: "/" },
+    {
+      path: "/:pathMatch(.*)*",
+      name: "admin-fallback",
+      component: AdminShell,
+      meta: { requiresAuth: true },
+    },
   ],
 });
 
@@ -88,19 +93,20 @@ router.beforeEach(async (to) => {
     }
     if (!hasLoadedModuleStates.value) {
       await coreApi.ensureModuleStates().catch(() => {});
-      if (to.name === "admin-fallback") {
-        const resolved = router.resolve(to.fullPath);
-        if (resolved.name && resolved.name !== "admin-fallback") {
-          return to.fullPath;
-        }
+    }
+    if (to.name === "admin-fallback") {
+      const resolved = router.resolve(to.fullPath);
+      if (resolved.name && resolved.name !== "admin-fallback") {
+        return to.fullPath;
       }
+      return "/";
     }
     if (to.matched.some((record) => record.meta.adminOnly) && user.role !== "admin") {
       return "/";
     }
   }
 
-  const featureId = to.meta.featureId;
+  const featureId = to.meta.featureId ?? to.params.pluginId;
   if (typeof featureId === "string" && featureId) {
     if (hasLoadedModuleStates.value) {
       if (!isModuleEnabled(featureId)) {

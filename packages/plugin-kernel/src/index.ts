@@ -4,7 +4,6 @@ export { Fiber } from "./fiber.ts";
 export { type CreateKernelOptions, createKernel, Kernel } from "./kernel.ts";
 export { PluginReconciler } from "./reconciler.ts";
 export {
-  Service,
   type ServiceChangeListener,
   type ServiceRecord,
   ServiceRegistry,

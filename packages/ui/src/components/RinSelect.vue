@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Check, ChevronDown } from "lucide-vue-next";
-import { computed, ref } from "vue";
+import { computed, ref, useId } from "vue";
 import { useDismissableLayer } from "../composables/useDismissableLayer.ts";
 import { useFloatingPosition } from "../composables/useFloatingPosition.ts";
 
@@ -34,6 +34,8 @@ const open = ref(false);
 const activeIndex = ref(-1);
 const triggerRef = ref<HTMLButtonElement | null>(null);
 const menuRef = ref<HTMLDivElement | null>(null);
+const autoId = useId();
+const controlId = computed(() => props.id ?? autoId);
 
 const selectedOption = computed(() => props.options.find((opt) => opt.value === props.modelValue));
 
@@ -150,11 +152,11 @@ useDismissableLayer({
 
 <template>
   <div class="rin-field">
-    <label v-if="props.label" :for="props.id" class="rin-field-label">
+    <label v-if="props.label" :for="controlId" class="rin-field-label">
       {{ props.label }}
     </label>
     <button
-      :id="props.id"
+      :id="controlId"
       ref="triggerRef"
       type="button"
       role="combobox"

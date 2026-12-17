@@ -227,7 +227,6 @@ import { createKernel } from "@openrin/plugin-kernel";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import { LiveEngineService } from "@openrin/edge-core/live";
 import { ResourceRuntimeService } from "@openrin/edge-core/resources";
-import { StaticEngineService } from "@openrin/edge-core/static";
 import { createTranslator } from "@openrin/i18n";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { renderMarkdownEdgeFallback } from "@openrin/markdown";
@@ -270,8 +269,8 @@ const serverPlugin = defineServerPlugin({
 });
 const kernel = createKernel();
 if (!serverPlugin.id || !kernel) throw new Error("plugin-kernel failed");
-const _edgeRefs = [new LiveEngineService(), new StaticEngineService(), new ResourceRuntimeService()];
-if (_edgeRefs.length !== 3) throw new Error("edge-core failed");
+const _edgeRefs = [new LiveEngineService(), new ResourceRuntimeService()];
+if (_edgeRefs.length !== 2) throw new Error("edge-core failed");
 
 const app = new Router();
 app.get("/ping", (c) => c.json({ ok: true }));

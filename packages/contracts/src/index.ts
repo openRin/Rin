@@ -21,4 +21,4 @@ export type {
   Schema,
   ValidationIssue,
 } from "./validate.ts";
-export * as v from "./validate.ts";
+export { v } from "./validate.ts";

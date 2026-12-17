@@ -84,12 +84,14 @@ export async function handleApiRequest(
   const isNonMutatingAuthWrite =
     pathname.startsWith("/api/v1/auth/") && pathname !== "/api/v1/auth/profile";
   const isNonMutatingPublicWrite = isNonMutatingAuthWrite || isMcpReadOnly;
+  const cacheScopeHeader = res.headers.get("X-Rin-Cache-Scope");
   if (
     res.ok &&
     method !== "GET" &&
     method !== "HEAD" &&
     method !== "OPTIONS" &&
-    !isNonMutatingPublicWrite
+    !isNonMutatingPublicWrite &&
+    cacheScopeHeader !== "none"
   ) {
     invalidateIsolateCaches();
     let nextEpoch: number | undefined;
@@ -107,11 +109,15 @@ export async function handleApiRequest(
     const waitUntil = ctx?.waitUntil ? (p: Promise<unknown>) => ctx.waitUntil(p) : undefined;
     const origin = env.SITE_ORIGIN?.trim() || new URL(request.url).origin;
     const tasks: Array<Promise<unknown>> = [
-      invalidateEdgeEpoch(new URL(request.url).origin, nextEpoch, waitUntil),
+      invalidateEdgeEpoch(new URL(request.url).origin, nextEpoch),
     ];
     if (resolveMirrorBucket(env)) {
-      const { classifyMirrorMutation, syncMirrorMutation } = await import("../lib/r2-mirror.ts");
-      const hint = classifyMirrorMutation(pathname, method, parsedBody);
+      const { classifyMirrorMutation, parseCacheScopeHeader, syncMirrorMutation } = await import(
+        "../lib/r2-mirror.ts"
+      );
+      const hint =
+        parseCacheScopeHeader(cacheScopeHeader) ??
+        classifyMirrorMutation(pathname, method, parsedBody);
       const d1Bookmark = res.headers.get("X-D1-Bookmark")?.trim() || undefined;
       tasks.push(syncMirrorMutation(env, origin, hint, { d1Bookmark }).catch(() => {}));
     }

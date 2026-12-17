@@ -1,11 +1,14 @@
+import {
+  apiRequest,
+  compileMarkdownInBrowser,
+  mutateJson,
+  toastApiError,
+} from "@openrin/admin-sdk";
 import type { StaleRenderItemDTO, StaleRendersResponse } from "@openrin/contracts";
 import type { TranslateFn } from "@openrin/i18n";
 import { RENDER_VERSION } from "@openrin/markdown/types";
 import { toast } from "@openrin/ui";
 import { reactive } from "vue";
-import { coreApi } from "./core-api.ts";
-import { apiRequest, mutateJson } from "./http.ts";
-import { toastApiError } from "./ui-utils.ts";
 
 export { RENDER_VERSION };
 
@@ -73,7 +76,9 @@ export async function checkStaleRenders(options?: {
   renderVersionState.loading = true;
   inflightCheck = (async () => {
     try {
-      const res = await coreApi.listStaleRenders(RENDER_VERSION, { summaryOnly: true });
+      const res = await apiRequest<StaleRendersResponse>(
+        `/api/v1/admin/entries/stale-renders?targetVersion=${RENDER_VERSION}&summaryOnly=1`,
+      );
       renderVersionState.items = res.items;
       renderVersionState.outdatedCount = res.outdatedCount;
       renderVersionState.fallbackCount = res.fallbackCount;
@@ -137,7 +142,6 @@ export async function runBatchRerender(
     }
 
     renderVersionState.progressTotal = stale.length;
-    const { compileMarkdownInBrowser } = await import("./markdown-renderer.ts");
     let count = 0;
 
     for (const item of stale) {

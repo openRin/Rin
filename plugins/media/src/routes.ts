@@ -20,6 +20,7 @@ import { batchStatements, chunkArray, deleteRow, type TableRow } from "@openrin/
 import {
   AppError,
   type BackgroundTaskPayload,
+  cacheScopeMiddleware,
   compressAssetWithImagesBinding,
   DEFAULT_STORAGE_S3,
   deleteStorageObject,
@@ -35,12 +36,12 @@ import {
   parseOptionalPagination,
   Router,
   readBatchMediaCompressJob,
-  readResponseBytesLimited,
   requirePermission,
   resolveImagesBinding,
   resolveTaskQueue,
   type ServerEnv,
   type StoredStorageConfig,
+  safeFetchRemoteBytes,
   safeJsonParse,
   sniffImageMimeFromBytes,
   startBatchMediaCompressJob,
@@ -97,38 +98,6 @@ async function parseVariantsFromBody(
   return result;
 }
 
-function isBlockedRemoteHost(hostname: string): boolean {
-  const host = hostname
-    .trim()
-    .toLowerCase()
-    .replace(/^\[|\]$/g, "");
-  if (
-    host === "localhost" ||
-    host === "0.0.0.0" ||
-    host === "::1" ||
-    host.endsWith(".localhost") ||
-    host.endsWith(".local")
-  ) {
-    return true;
-  }
-  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-  if (ipv4) {
-    const a = Number(ipv4[1]);
-    const b = Number(ipv4[2]);
-    if (
-      a === 10 ||
-      a === 127 ||
-      a === 0 ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168)
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
 const EXT_TO_MIME: Record<string, string> = {
   png: "image/png",
   jpg: "image/jpeg",
@@ -154,6 +123,7 @@ function guessMimeFromKey(key: string): { mimeType: string; isImage: boolean } {
 export function createMediaRoutes() {
   const app = new Router<ServerEnv>();
   app.use("*", requirePermission("media:upload"));
+  app.use("*", cacheScopeMiddleware("none"));
 
   app.get("/", async (c) => {
     const user = c.get("user")!;
@@ -266,25 +236,16 @@ export function createMediaRoutes() {
         } catch {
           throw new AppError("VALIDATION_ERROR", 400, "media.unsupportedFileType");
         }
-        if (
-          (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") ||
-          isBlockedRemoteHost(parsedUrl.hostname)
-        ) {
-          throw new AppError("VALIDATION_ERROR", 400, "media.unsupportedFileType");
-        }
-        const remoteRes = await fetch(parsedUrl.toString(), { redirect: "follow" }).catch(
-          () => null,
-        );
-        if (!remoteRes?.ok) {
+        const { bytes: fetchedBytes, contentType } = await safeFetchRemoteBytes(input.sourceUrl!, {
+          maxBytes: MAX_UPLOAD_BYTES,
+        }).catch(() => {
           throw new AppError("BAD_REQUEST", 400, "media.uploadFailed");
+        });
+        if (fetchedBytes.byteLength === 0) {
+          throw new AppError("VALIDATION_ERROR", 400, "media.fileSizeRange");
         }
         if (!fallbackMime) {
-          fallbackMime =
-            remoteRes.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
-        }
-        const fetchedBytes = await readResponseBytesLimited(remoteRes, MAX_UPLOAD_BYTES);
-        if (!fetchedBytes || fetchedBytes.byteLength === 0) {
-          throw new AppError("VALIDATION_ERROR", 400, "media.fileSizeRange");
+          fallbackMime = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
         }
         bytes = fetchedBytes;
         if (!input.filename) {
@@ -544,24 +505,44 @@ export function createMediaRoutes() {
       const input = c.req.valid<InferOutput<typeof BatchMediaCompressSchema>>("json");
       const admin = isAdmin(user.role);
 
-      const conds: string[] = [];
-      const args: unknown[] = [];
-      if (!admin) {
-        conds.push("a.uploader_id = ?");
-        args.push(user.id);
+      const candidateRows: Array<{
+        id: number;
+        mime_type: string;
+        width: number | null;
+        variant_count: number;
+      }> = [];
+      const idChunks = input.assetIds?.length ? chunkArray(input.assetIds, 80) : [null];
+      const stmts = idChunks.map((chunk) => {
+        const conds: string[] = [];
+        const args: unknown[] = [];
+        if (!admin) {
+          conds.push("a.uploader_id = ?");
+          args.push(user.id);
+        }
+        if (chunk) {
+          conds.push(`a.id IN (${chunk.map(() => "?").join(", ")})`);
+          args.push(...chunk);
+        }
+        const whereSql = conds.length > 0 ? `WHERE ${conds.join(" AND ")} ` : "";
+        return rawDb
+          .prepare(
+            `SELECT a.id, a.mime_type, a.width, (SELECT COUNT(*) FROM media_variants mv WHERE mv.asset_id = a.id) AS variant_count FROM media_assets a ${whereSql}ORDER BY a.id DESC`,
+          )
+          .bind(...args);
+      });
+      const candidateResults =
+        stmts.length === 1 ? [await stmts[0]!.all()] : await rawDb.batch(stmts);
+      for (const res of candidateResults) {
+        candidateRows.push(
+          ...((res.results ?? []) as Array<{
+            id: number;
+            mime_type: string;
+            width: number | null;
+            variant_count: number;
+          }>),
+        );
       }
-      if (input.assetIds?.length) {
-        conds.push(`a.id IN (${input.assetIds.map(() => "?").join(", ")})`);
-        args.push(...input.assetIds);
-      }
-      const whereSql = conds.length > 0 ? `WHERE ${conds.join(" AND ")} ` : "";
-
-      const candidatesRes = await rawDb
-        .prepare(
-          `SELECT a.id, a.mime_type, a.width, (SELECT COUNT(*) FROM media_variants mv WHERE mv.asset_id = a.id) AS variant_count FROM media_assets a ${whereSql}ORDER BY a.id DESC`,
-        )
-        .bind(...args)
-        .all<{ id: number; mime_type: string; width: number | null; variant_count: number }>();
+      const candidatesRes = { results: candidateRows };
 
       const imagesBound = Boolean(resolveImagesBinding(c.env));
       const pendingIds = (candidatesRes.results ?? [])
@@ -715,11 +696,14 @@ export function createMediaRoutes() {
       }
     }
 
+    const keysByBackend = new Map<"r2" | "s3", string[]>();
     for (const asset of matchedAssets) {
-      const keysToDelete = [asset.key, ...(variantsByAsset.get(asset.id) ?? [])];
-      for (const storageKey of keysToDelete) {
-        await deleteStorageObject(c.env, s3Cfg, storageKey, asset.storage_backend);
-      }
+      const list = keysByBackend.get(asset.storage_backend) ?? [];
+      list.push(asset.key, ...(variantsByAsset.get(asset.id) ?? []));
+      keysByBackend.set(asset.storage_backend, list);
+    }
+    for (const [backend, keys] of keysByBackend) {
+      await deleteStorageObjectsBatch(c.env, s3Cfg, keys, backend);
     }
 
     const matchedIds = matchedAssets.map((asset) => asset.id);

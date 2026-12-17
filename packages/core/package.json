@@ -16,9 +16,7 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@openrin/contracts": "workspace:*",
-    "@openrin/db": "workspace:*",
-    "@openrin/i18n": "workspace:*"
+    "@openrin/contracts": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "latest",

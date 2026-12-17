@@ -1,19 +1,14 @@
-import type { RinD1Database, SupportedLocale } from "@openrin/contracts";
+import type { RinD1Database } from "@openrin/contracts";
 import { dispatchWebhook, readSetting, SETTING_KEYS } from "@openrin/core";
-import { translateEntryToLocale } from "./ai-translate-entry.ts";
 import { resolveTaskQueue } from "./cf-bindings.ts";
 import type { RinEnv, ServerEnv } from "./env.ts";
-import { compressAssetWithImagesBinding } from "./media-compress.ts";
-import { invalidateCorsOriginsCache } from "./middleware/cors.ts";
-import { invalidateFeatureStatesCache } from "./middleware/feature.ts";
+import { invalidateIsolateCache } from "./isolate-cache.ts";
 import {
   type AotPluginDispatch,
   type RegisteredServerPluginEntry,
   ServerPluginHost,
 } from "./plugin-host.ts";
 import { Router } from "./router.ts";
-import { invalidateMetaSettingCaches } from "./routes/meta.ts";
-import { invalidateOAuthConfigCache, invalidateSetupInitializedCache } from "./runtime-caches.ts";
 import type { StoredWebhookConfig } from "./settings-store.ts";
 
 export interface BackgroundTaskPayload {
@@ -134,25 +129,7 @@ export async function handleScheduled(
   aotDispatch?: AotPluginDispatch,
 ): Promise<HandleScheduledResult> {
   const db = env.DB;
-  const nowIso = new Date().toISOString();
-  let epochBefore = 0;
-  try {
-    const [, epochRes] = await db.batch([
-      db.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(nowIso),
-      db
-        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
-        .bind(SETTING_KEYS.CACHE_EPOCH),
-    ]);
-    const rawEpoch = (epochRes?.results?.[0] as { value_json?: string } | undefined)?.value_json;
-    if (rawEpoch) {
-      const parsedEpoch = Number(JSON.parse(rawEpoch));
-      if (Number.isFinite(parsedEpoch) && parsedEpoch > 0) {
-        epochBefore = parsedEpoch;
-      }
-    }
-  } catch {
-    // Best-effort cleanup and epoch read
-  }
+  const epochBefore = await readCacheEpoch(db);
 
   const host =
     existingHost ?? createBackgroundHost(db, communityPlugins, staticLockedIds, aotDispatch);
@@ -166,11 +143,7 @@ export async function handleScheduled(
 
   const epochAfter = await readCacheEpoch(db);
   if (epochAfter > epochBefore) {
-    invalidateFeatureStatesCache(db);
-    invalidateCorsOriginsCache();
-    invalidateMetaSettingCaches(db);
-    invalidateOAuthConfigCache(db);
-    invalidateSetupInitializedCache(db);
+    invalidateIsolateCache(db);
     return { invalidated: true, cacheEpoch: epochAfter };
   }
 
@@ -197,46 +170,7 @@ export async function handleQueue(
       const attempts = typeof message.attempts === "number" ? message.attempts : 1;
       const isFinalAttempt = attempts >= 3;
 
-      if (task?.type === "media-compress") {
-        const assetId = Number(task.data?.assetId);
-        const overwrite = task.data?.overwrite === true;
-        const jobId = typeof task.data?.jobId === "string" ? task.data.jobId : undefined;
-        if (Number.isFinite(assetId) && assetId > 0) {
-          const res = await compressAssetWithImagesBinding(env, db, assetId, {
-            overwrite,
-            jobId,
-            skipFailureRecord: !isFinalAttempt,
-          });
-          if (!res.ok && !res.skipped && !isFinalAttempt) {
-            throw new Error("Media compression failed");
-          }
-        }
-      } else if (task?.type === "ai-translate-entry") {
-        const entryId = Number(task.data?.entryId);
-        const targetLocale =
-          typeof task.data?.targetLocale === "string"
-            ? (task.data.targetLocale as SupportedLocale)
-            : undefined;
-        const sourceLocale =
-          typeof task.data?.sourceLocale === "string"
-            ? (task.data.sourceLocale as SupportedLocale)
-            : undefined;
-        const overwrite = task.data?.overwrite === true;
-        const jobId = typeof task.data?.jobId === "string" ? task.data.jobId : undefined;
-
-        if (Number.isFinite(entryId) && entryId > 0 && targetLocale) {
-          const res = await translateEntryToLocale(db, entryId, targetLocale, {
-            sourceLocale,
-            overwrite,
-            env,
-            jobId,
-            skipFailureRecord: !isFinalAttempt,
-          });
-          if (!res.ok && !res.skipped && !isFinalAttempt) {
-            throw new Error(res.reason || "AI entry translation failed");
-          }
-        }
-      } else if (task?.type === "webhook") {
+      if (task?.type === "webhook") {
         const webhookCfg = await readSetting<StoredWebhookConfig>(db, SETTING_KEYS.WEBHOOK_CONFIG, {
           url: "",
           secret: "",
@@ -262,7 +196,8 @@ export async function handleQueue(
         }
       }
       message.ack();
-    } catch {
+    } catch (err) {
+      console.error("[queue] Task processing failed, scheduling retry:", err);
       message.retry();
     }
   }

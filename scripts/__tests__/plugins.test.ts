@@ -221,7 +221,7 @@ describe("RIN_PLUGINS parser and sync", () => {
         resolve(ws, "apps/admin/src/generated/plugins.ts"),
         "utf8",
       );
-      expect(adminGeneratedTs).toContain("COMMUNITY_ADMIN_PLUGINS");
+      expect(adminGeneratedTs).toContain("BUNDLED_ADMIN_PLUGINS");
       expect(adminGeneratedTs).toContain('"guestbook"');
 
       const apiDispatchTs = readFileSync(
@@ -393,6 +393,50 @@ describe("RIN_PLUGINS parser and sync", () => {
       expect(explicitMod.isPublicReadPath("/api/v1/plugins/demo-mode/info")).toBe(true);
       expect(explicitMod.isPublicReadPath("/v1/plugins/demo-mode/info/")).toBe(true);
       expect(explicitMod.isPublicReadPath("/api/v1/plugins/demo-mode/seed")).toBe(false);
+
+      const makePlugin = (id: string, routes: string[]): PluginCodegenEntry => ({
+        manifest: {
+          manifestVersion: 2,
+          id,
+          kind: "plugin",
+          name: id,
+          description: "",
+          version: "1.0.0",
+          author: "openRin",
+          defaultEnabled: true,
+          locked: false,
+          serverCapabilities: { routes },
+        },
+        serverImport: `./${id}.ts`,
+        islandImports: [],
+        forced: false,
+        community: false,
+      });
+      const mergeCode = generateApiDispatchSource([
+        makePlugin("entries", ["/v1/entries/featured", "/v1/entries/:slug/meta"]),
+        makePlugin("comments", ["/v1/entries/:id/comments"]),
+      ]);
+      const mergePath = resolve(dir, "merge-dispatch.ts");
+      await Bun.write(mergePath, mergeCode);
+      const mergeMod = (await import(mergePath)) as {
+        resolveRoutePluginIds: (path: string) => readonly string[];
+      };
+      expect(mergeMod.resolveRoutePluginIds("/api/v1/entries/hello/meta")).toEqual(["entries"]);
+      expect(mergeMod.resolveRoutePluginIds("/api/v1/entries/123/comments")).toEqual(["comments"]);
+      expect(mergeMod.resolveRoutePluginIds("/api/v1/entries/featured/comments")).toEqual([
+        "comments",
+        "entries",
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("extractTarGz blocks leading ../ traversal before top-level strip", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rin-tar-dotdot-"));
+    try {
+      const evil = buildTarGz({ "../escape.txt": "pwned" });
+      await expect(extractTarGz(evil, dir)).rejects.toThrow("Unsafe tar entry path");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

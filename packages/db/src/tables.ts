@@ -151,6 +151,12 @@ export interface DbTables {
     size_bytes: number;
     created_at: string;
   };
+  media_references: {
+    media_key: string;
+    ref_kind: string;
+    ref_id: number;
+    ref_label: string;
+  };
   site_settings: {
     key: string;
     value_json: string;

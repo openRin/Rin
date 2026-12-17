@@ -22,7 +22,6 @@
   "author": "Rin",
   "defaultEnabled": false,
   "server": "./src/server.ts",
-  "ssr": "./src/ssr.tsx",
   "admin": "./src/admin.ts",
   "configSchema": "./src/config.ts",
   "serverCapabilities": {

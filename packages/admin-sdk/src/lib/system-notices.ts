@@ -2,7 +2,6 @@ import type { TranslateFn } from "@openrin/i18n";
 import { toast } from "@openrin/ui";
 import { reactive } from "vue";
 import { coreApi } from "./core-api.ts";
-import { checkStaleRenders } from "./render-version.ts";
 import { toastApiError } from "./ui-utils.ts";
 import { loadMirrorStatus, resetMirrorSyncForTest } from "./use-mirror-sync.ts";
 
@@ -59,11 +58,11 @@ export async function applyPendingMigrations(
 }
 
 export async function refreshSystemNotices(isAdmin: boolean, force = false): Promise<void> {
-  const tasks: Array<Promise<unknown>> = [checkStaleRenders({ force, autoPrompt: true })];
-  if (isAdmin) {
-    tasks.push(checkPendingMigrations(force), loadMirrorStatus(force));
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("rin:refresh-notices", { detail: { force } }));
   }
-  await Promise.all(tasks);
+  if (!isAdmin) return;
+  await Promise.all([checkPendingMigrations(force), loadMirrorStatus(force)]);
 }
 
 export function resetSystemNoticesForTest(): void {

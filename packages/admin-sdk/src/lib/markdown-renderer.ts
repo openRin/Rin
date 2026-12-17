@@ -94,7 +94,10 @@ async function loadShiki(): Promise<HighlighterCore> {
         langs: [],
         engine: createJavaScriptRegexEngine(),
       });
-    })();
+    })().catch((err) => {
+      shikiPromise = null;
+      throw err;
+    });
   }
   return shikiPromise;
 }
@@ -137,16 +140,22 @@ async function highlightWithShiki(code: string, rawLang: string): Promise<string
 
 function loadKatex() {
   if (!katexPromise) {
-    katexPromise = Promise.all([import("katex"), import("katex/dist/katex.min.css")]).then(
-      ([mod]) => mod,
-    );
+    katexPromise = Promise.all([import("katex"), import("katex/dist/katex.min.css")])
+      .then(([mod]) => mod)
+      .catch((err) => {
+        katexPromise = null;
+        throw err;
+      });
   }
   return katexPromise;
 }
 
 async function loadMermaid() {
   if (!mermaidPromise) {
-    mermaidPromise = import("mermaid");
+    mermaidPromise = import("mermaid").catch((err) => {
+      mermaidPromise = null;
+      throw err;
+    });
   }
   const mod = await mermaidPromise;
   const mermaid = mod.default;

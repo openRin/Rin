@@ -3,13 +3,7 @@ import {
   AdminBatchBar,
   AdminBatchControls,
   AdminListState,
-  checkStaleRenders,
   coreApi,
-  isTranslationStale,
-  isTranslationVersionOutdated,
-  RENDER_VERSION,
-  renderVersionState,
-  runBatchRerender,
   toastApiError,
   useAdminI18n,
   useBatchSelection,
@@ -49,6 +43,14 @@ import { computed, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { entriesApi } from "./api.ts";
 import BatchTranslateDialog from "./BatchTranslateDialog.vue";
+import {
+  checkStaleRenders,
+  isTranslationStale,
+  isTranslationVersionOutdated,
+  RENDER_VERSION,
+  renderVersionState,
+  runBatchRerender,
+} from "./render-version.ts";
 import { useBatchTranslate } from "./use-batch-translate.ts";
 
 const route = useRoute();

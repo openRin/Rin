@@ -7,7 +7,6 @@ import type {
   EdgeR2Object,
   EdgeR2ObjectBody,
 } from "../drivers/types.ts";
-import { EDGE_STATIC_SCHEMA_SQL, type StaticCacheAdapter } from "../static-engine.ts";
 
 export function createTestEdgeD1(): { sqlite: Database; db: EdgeD1Database } {
   const sqlite = new Database(":memory:");
@@ -15,7 +14,6 @@ export function createTestEdgeD1(): { sqlite: Database; db: EdgeD1Database } {
     CREATE TABLE IF NOT EXISTS d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE);
     CREATE TABLE IF NOT EXISTS plugin_kv (plugin_id TEXT NOT NULL, key TEXT NOT NULL, value_json TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (plugin_id, key));
     CREATE TABLE IF NOT EXISTS plugin_tables (table_name TEXT PRIMARY KEY, plugin_id TEXT NOT NULL, created_at TEXT NOT NULL);
-    ${EDGE_STATIC_SCHEMA_SQL}
   `);
 
   function makeStmt(sql: string, args: unknown[] = []): EdgeD1PreparedStatement {
@@ -120,23 +118,6 @@ export function createMemoryR2(): EdgeR2Bucket & {
         .filter(([k]) => k.startsWith(prefix))
         .map(([key, v]) => ({ key, size: v.body.length, etag: v.etag }));
       return { objects, truncated: false };
-    },
-  };
-}
-
-export function createMemoryCache(): StaticCacheAdapter & { entries: Map<string, Response> } {
-  const entries = new Map<string, Response>();
-  return {
-    entries,
-    async match(req) {
-      const res = entries.get(req.url);
-      return res ? res.clone() : undefined;
-    },
-    async put(req, res) {
-      entries.set(req.url, res.clone());
-    },
-    async delete(req) {
-      return entries.delete(req.url);
     },
   };
 }

@@ -2,9 +2,9 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { BUILTIN_FEATURE_MANIFESTS } from "@openrin/contracts/lite";
 import type { FastBatchContributor } from "../fast-reader-entries.ts";
 import {
-  BUILTIN_FEATURES,
   buildEdgeCacheKey,
   canManageEntry,
   fetchEntryPageFast,
@@ -74,7 +74,7 @@ describe("@openrin/core", () => {
   });
 
   test("FeatureRegistry resolves defaults and overrides", () => {
-    expect(BUILTIN_FEATURES).toHaveLength(10);
+    expect(BUILTIN_FEATURE_MANIFESTS).toHaveLength(10);
     const defaults = resolveModuleStates();
     expect(defaults.comments).toBe(true);
     expect(defaults.tags).toBe(true);

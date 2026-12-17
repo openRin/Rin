@@ -1,30 +1,10 @@
 import { chunkArray } from "@openrin/db";
 import type { ResourceRuntimeService } from "@openrin/edge-core/resources";
-import { defineServerPlugin, type PluginMigration } from "@openrin/plugin-kernel/server";
-import { getPluginMcpTools, type McpToolContext } from "@openrin/server/mcp-tools";
+import { defineServerPlugin } from "@openrin/plugin-kernel/server";
+import { registerPluginMcpTools } from "@openrin/server/mcp-tools";
+import { FRIENDS_MIGRATIONS } from "./migrations.ts";
 
-export const FRIENDS_MIGRATIONS: readonly PluginMigration[] = [
-  {
-    name: "0001_init_friends.sql",
-    ownedTables: ["friends"],
-    sql: `CREATE TABLE IF NOT EXISTS friends (
-  id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-  name TEXT NOT NULL,
-  description TEXT DEFAULT '' NOT NULL,
-  avatar_url TEXT NOT NULL,
-  site_url TEXT NOT NULL,
-  rss_url TEXT,
-  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-  status TEXT DEFAULT 'pending' NOT NULL,
-  health_status TEXT DEFAULT 'unknown' NOT NULL,
-  last_checked_at TEXT,
-  sort_order INTEGER DEFAULT 0 NOT NULL,
-  created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
-  updated_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL
-);
-CREATE INDEX IF NOT EXISTS friends_status_sort_idx ON friends (status, sort_order);`,
-  },
-];
+export { FRIENDS_MIGRATIONS };
 
 export const friendsServerPlugin = defineServerPlugin({
   id: "friends",
@@ -61,25 +41,14 @@ export const friendsServerPlugin = defineServerPlugin({
       { path: "/friends", changefreq: "weekly", priority: 0.5 },
     ]);
 
-    ctx.inject(["mcp"], (mcpCtx) => {
-      const mcp = mcpCtx.require("mcp");
-      for (const tool of getPluginMcpTools("friends")) {
-        mcpCtx.onDispose(
-          mcp.registerTool({
-            name: tool.name,
-            description: tool.description,
-            inputSchema: tool.inputSchema,
-            mutating: tool.mutating,
-            anyPermissions: tool.anyPermissions,
-            execute: (args, execCtx) =>
-              tool.execute(args, {
-                ...execCtx,
-                db: execCtx.rawDb as unknown as McpToolContext["db"],
-                rawDb: execCtx.rawDb as unknown as D1Database,
-              }),
-          }),
-        );
-      }
+    registerPluginMcpTools(ctx, "friends");
+
+    ctx.on("analytics:overview-batch", ({ db, statements, applyResults }) => {
+      statements.push(db.prepare("SELECT COUNT(*) AS cnt FROM friends WHERE status = 'pending'"));
+      applyResults.push((results, offset) => {
+        const row = results[offset]?.results?.[0] as { cnt?: number } | undefined;
+        return { pendingFriends: Number(row?.cnt ?? 0) };
+      });
     });
 
     ctx.inject(["resources"], (resCtx) => {

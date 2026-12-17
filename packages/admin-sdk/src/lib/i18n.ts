@@ -49,37 +49,37 @@ export function setAdminLocale(next: SupportedLocale | string): void {
   }
 }
 
+const sharedTranslator = computed(() => createTranslator(activeLocale.value));
+const sharedLocaleMenuItems = computed<RinLocaleMenuItem[]>(() =>
+  SUPPORTED_LOCALES.map((loc) => ({
+    locale: loc,
+    label: LOCALE_LABELS[loc],
+    active: loc === activeLocale.value,
+  })),
+);
+const sharedLocaleSelectOptions: RinSelectOption[] = SUPPORTED_LOCALES.map((loc) => ({
+  value: loc,
+  label: LOCALE_LABELS[loc],
+}));
+
 export function useAdminI18n() {
-  const translator = computed(() => createTranslator(activeLocale.value));
   const t: TranslateFn = (key, params) => {
     const pluginMessage = lookupAdminPluginMessage(activeLocale.value, String(key));
     if (pluginMessage !== undefined) {
       if (!params) return pluginMessage;
-      return pluginMessage
-        .replace(/\{\{(\w+)\}\}/g, (_m, k) => (k in params ? String(params[k]) : `{{${k}}}`))
-        .replace(/\{(\w+)\}/g, (_m, k) => (k in params ? String(params[k]) : `{${k}}`));
+      return pluginMessage.replace(/\{\{(\w+)\}\}|\{(\w+)\}/g, (match, doubleKey, singleKey) => {
+        const k = (doubleKey ?? singleKey) as string;
+        return k in params ? String(params[k]) : match;
+      });
     }
-    return translator.value(key, params);
+    return sharedTranslator.value(key, params);
   };
-
-  const localeMenuItems = computed<RinLocaleMenuItem[]>(() =>
-    SUPPORTED_LOCALES.map((loc) => ({
-      locale: loc,
-      label: LOCALE_LABELS[loc],
-      active: loc === activeLocale.value,
-    })),
-  );
-
-  const localeSelectOptions: RinSelectOption[] = SUPPORTED_LOCALES.map((loc) => ({
-    value: loc,
-    label: LOCALE_LABELS[loc],
-  }));
 
   return {
     locale: activeLocale,
     setLocale: setAdminLocale,
     t,
-    localeMenuItems,
-    localeSelectOptions,
+    localeMenuItems: sharedLocaleMenuItems,
+    localeSelectOptions: sharedLocaleSelectOptions,
   };
 }

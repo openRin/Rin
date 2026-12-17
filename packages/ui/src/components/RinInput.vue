@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { computed, useId } from "vue";
+
 export interface RinInputProps {
   modelValue: string;
   label?: string;
-  type?: "text" | "password" | "email" | "url" | "search" | "datetime-local";
+  type?: "text" | "password" | "email" | "url" | "search" | "number" | "datetime-local";
   placeholder?: string;
   required?: boolean;
   disabled?: boolean;
@@ -21,6 +23,9 @@ const emit = defineEmits<{
   "update:modelValue": [value: string];
 }>();
 
+const autoId = useId();
+const inputId = computed(() => props.id ?? autoId);
+
 function handleInput(event: Event) {
   const target = event.target as HTMLInputElement;
   emit("update:modelValue", target.value);
@@ -29,11 +34,11 @@ function handleInput(event: Event) {
 
 <template>
   <div class="rin-field">
-    <label v-if="props.label" :for="props.id" class="rin-field-label">
+    <label v-if="props.label" :for="inputId" class="rin-field-label">
       {{ props.label }}
     </label>
     <input
-      :id="props.id"
+      :id="inputId"
       :type="props.type"
       :value="props.modelValue"
       :placeholder="props.placeholder"

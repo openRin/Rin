@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import "../styles/translate.less";
 import { type AiTranslateResponse, LOCALE_LABELS, type SupportedLocale } from "@openrin/contracts";
 import { splitMarkdownBlocks } from "@openrin/markdown/edge";
 import {
@@ -12,7 +13,7 @@ import {
   toast,
 } from "@openrin/ui";
 import { Languages } from "lucide-vue-next";
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import {
   buildApplyPayload,
   buildReviewItem,
@@ -74,8 +75,19 @@ const hasExistingSelected = computed(() =>
   selectedLocales.value.some((loc) => hasTargetContent(loc)),
 );
 
+let runToken = 0;
+
+onBeforeUnmount(() => {
+  runToken += 1;
+});
+
 watch(open, (isOpen) => {
-  if (!isOpen) return;
+  if (!isOpen) {
+    runToken += 1;
+    running.value = false;
+    currentProgress.value = "";
+    return;
+  }
   step.value = "select";
   running.value = false;
   currentProgress.value = "";
@@ -121,6 +133,7 @@ async function startTranslation() {
   const sourceContentMd = props.sourceContentMd;
   const blocksSnapshot = [...sourceBlocks.value];
   const targets = [...selectedLocales.value];
+  const token = ++runToken;
 
   running.value = true;
   const pendingReview: ReviewItem[] = [];
@@ -128,6 +141,7 @@ async function startTranslation() {
 
   try {
     for (const targetLoc of targets) {
+      if (token !== runToken) break;
       currentProgress.value = LOCALE_LABELS[targetLoc];
       const existing = props.existingTargets[targetLoc];
       const isExisting = hasTargetContent(targetLoc) && existing;
@@ -147,6 +161,7 @@ async function startTranslation() {
           instructions: instructions.value.trim(),
         }),
       });
+      if (token !== runToken) break;
 
       if (!res.ok) {
         toast.error(
@@ -169,6 +184,8 @@ async function startTranslation() {
       }
     }
 
+    if (token !== runToken) return;
+
     if (pendingReview.length > 0) {
       reviewItems.value = pendingReview;
       activeReviewLocale.value = pendingReview[0]!.locale;
@@ -178,10 +195,14 @@ async function startTranslation() {
       toast.success(t("adminEditor.translatedNotice"));
     }
   } catch (err) {
-    toastApiError(err, t("adminEditor.translateFailed"));
+    if (token === runToken) {
+      toastApiError(err, t("adminEditor.translateFailed"));
+    }
   } finally {
-    running.value = false;
-    currentProgress.value = "";
+    if (token === runToken) {
+      running.value = false;
+      currentProgress.value = "";
+    }
   }
 }
 

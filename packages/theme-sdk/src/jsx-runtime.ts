@@ -40,8 +40,11 @@ export function escapeHtml(str: string): string {
 function formatStyle(style: unknown): string {
   if (typeof style === "string") return style;
   if (typeof style !== "object" || style === null) return "";
+  const obj = style as Record<string, unknown>;
   const parts: string[] = [];
-  for (const [k, v] of Object.entries(style)) {
+  for (const k in obj) {
+    if (!Object.hasOwn(obj, k)) continue;
+    const v = obj[k];
     if (v === undefined || v === null || v === false) continue;
     const prop = k.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
     parts.push(`${prop}:${v}`);
@@ -51,11 +54,12 @@ function formatStyle(style: unknown): string {
 
 function renderAttrs(props: Record<string, unknown>): string {
   let out = "";
-  for (const [rawKey, val] of Object.entries(props)) {
+  for (const rawKey in props) {
+    if (!Object.hasOwn(props, rawKey)) continue;
+    const val = props[rawKey];
     if (
       rawKey === "children" ||
       rawKey === "key" ||
-      rawKey === "dangerouslySetInnerHTML" ||
       val === undefined ||
       val === null ||
       val === false
@@ -105,9 +109,7 @@ export function jsx<P extends Record<string, unknown>>(
   if (VOID_TAGS.has(tag)) {
     return new SafeHtml(`<${tag}${attrs}/>`);
   }
-  const dangerous = p.dangerouslySetInnerHTML as { __html?: string } | undefined;
-  const inner =
-    dangerous?.__html !== undefined ? dangerous.__html : renderNode(p.children as SsrNode);
+  const inner = renderNode(p.children as SsrNode);
   return new SafeHtml(`<${tag}${attrs}>${inner}</${tag}>`);
 }
 

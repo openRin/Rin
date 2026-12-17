@@ -150,7 +150,10 @@ onBeforeUnmount(() => {
   cleanupSource();
 });
 
+let decodeSeq = 0;
+
 function cleanupSource() {
+  decodeSeq += 1;
   if (sourceUrl) {
     URL.revokeObjectURL(sourceUrl);
     sourceUrl = "";
@@ -269,6 +272,7 @@ async function openCropperWithFile(file: File) {
   }
 
   cleanupSource();
+  const seq = ++decodeSeq;
   const nextUrl = URL.createObjectURL(file);
   const img = new Image();
   try {
@@ -279,7 +283,14 @@ async function openCropperWithFile(file: File) {
     });
   } catch {
     URL.revokeObjectURL(nextUrl);
-    toast.error(mergedLabels.value.invalidType);
+    if (seq === decodeSeq) {
+      toast.error(mergedLabels.value.invalidType);
+    }
+    return;
+  }
+
+  if (seq !== decodeSeq) {
+    URL.revokeObjectURL(nextUrl);
     return;
   }
 

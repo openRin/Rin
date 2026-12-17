@@ -24,8 +24,10 @@
   "server": "./src/server.ts",
   "ssr": "./src/ssr.tsx",
   "admin": "./src/admin.ts",
+  "migrations": "./src/migrations.ts",
   "serverCapabilities": {
     "routes": ["/v1/plugins/analytics-insights"],
+    "events": ["comment:after-create"],
     "services": ["cron"]
   }
 }

@@ -40,7 +40,8 @@ describe("LiveEngineService (<cf-live>)", () => {
     expect(payload.items[0]?.status).toBe("ok");
     expect(payload.items[0]?.html).toContain("Count:news");
     expect(payload.items[0]?.html).not.toContain("<script>");
-    expect(payload.items[0]?.html).not.toContain("onclick");
+    expect(payload.items[0]?.html).not.toContain("<span");
+    expect(payload.items[0]?.html).toContain("&lt;span");
     expect(payload.items[1]?.status).toBe("disabled");
 
     // Public cacheable GET /_live/f
@@ -58,5 +59,26 @@ describe("LiveEngineService (<cf-live>)", () => {
     disposeIsland();
     expect(live.listFragments().length).toBe(0);
     expect(live.getIslandUrl("gb/form")).toBeUndefined();
+  });
+
+  it("supports custom sanitizeHtml hook for Mode A fragments", async () => {
+    const live = new LiveEngineService({
+      sanitizeHtml: (raw) =>
+        raw.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/\son\w+="[^"]*"/gi, ""),
+    });
+    live.fragment("gb:custom", {
+      render: () => `<span onclick="alert(1)">Safe</span><script>evil()</script>`,
+    });
+    const res = await live.handleRequest(
+      new Request("https://example.com/_live/batch", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ url: "/gb", items: [{ id: "l0", name: "gb:custom" }] }),
+      }),
+    );
+    const payload = (await res?.json()) as {
+      items: Array<{ id: string; status: string; html?: string }>;
+    };
+    expect(payload.items[0]?.html).toBe("<span>Safe</span>");
   });
 });

@@ -124,7 +124,7 @@ export function resolveRequestLocale(
         const [rawTag, ...params] = part.trim().split(";");
         let q = 1;
         for (const param of params) {
-          const trimmed = param.trim();
+          const trimmed = param.trim().toLowerCase();
           if (trimmed.startsWith("q=")) {
             const parsed = Number.parseFloat(trimmed.slice(2));
             if (Number.isFinite(parsed)) {

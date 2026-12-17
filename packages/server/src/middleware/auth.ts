@@ -3,6 +3,12 @@ import { hasPermission } from "@openrin/core";
 import { getOrCreateSigningSecret, sha256Hex, verifyAccessToken } from "../crypto.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";
+import {
+  type CachedAuthHit,
+  getIsolateCache,
+  invalidateIsolateCache,
+  setBoundedMapEntry,
+} from "../isolate-cache.ts";
 import { getCookie, type MiddlewareHandler } from "../router.ts";
 import { toUserDto } from "../utils.ts";
 import { peekInternalContext } from "./internal-context.ts";
@@ -11,24 +17,16 @@ export const SESSION_COOKIE_NAME = "rin_session";
 const PAT_LAST_USED_THROTTLE_MS = 60_000;
 const AUTH_CACHE_TTL_MS = 15_000;
 const MAX_AUTH_CACHE_ENTRIES = 128;
-
-interface CachedAuthHit {
-  user: UserDTO;
-  sessionId: string | null;
-  tokenId?: number;
-  validUntilIso?: string | null;
-  expiresAtMs: number;
-}
-
-const patLastUsedByDb = new WeakMap<D1Database, Map<number, number>>();
-let authCacheByDb = new WeakMap<D1Database, Map<string, CachedAuthHit>>();
+const MAX_PAT_LAST_USED_ENTRIES = 256;
 
 export function invalidateAuthCache(d1?: D1Database): void {
   if (d1) {
-    authCacheByDb.delete(d1);
+    const bucket = getIsolateCache(d1);
+    bucket.authHits.clear();
+    bucket.patLastUsed.clear();
     return;
   }
-  authCacheByDb = new WeakMap();
+  invalidateIsolateCache();
 }
 
 function getCachedAuth(
@@ -37,11 +35,10 @@ function getCachedAuth(
   nowMs: number,
   nowIso: string,
 ): CachedAuthHit | null {
-  const map = authCacheByDb.get(d1);
-  if (!map) return null;
+  const map = getIsolateCache(d1).authHits;
   const hit = map.get(key);
   if (!hit) return null;
-  if (hit.expiresAtMs <= nowMs || (hit.validUntilIso && hit.validUntilIso <= nowIso)) {
+  if (hit.expiresAt <= nowMs || (hit.validUntilIso && hit.validUntilIso <= nowIso)) {
     map.delete(key);
     return null;
   }
@@ -49,54 +46,22 @@ function getCachedAuth(
 }
 
 function setCachedAuth(d1: D1Database, key: string, entry: CachedAuthHit): void {
-  let map = authCacheByDb.get(d1);
-  if (!map) {
-    map = new Map();
-    authCacheByDb.set(d1, map);
-  }
-  if (map.size >= MAX_AUTH_CACHE_ENTRIES) {
-    const oldest = map.keys().next().value;
-    if (oldest !== undefined) map.delete(oldest);
-  }
-  map.set(key, entry);
+  setBoundedMapEntry(getIsolateCache(d1).authHits, key, entry, MAX_AUTH_CACHE_ENTRIES);
 }
 
 function shouldUpdatePatLastUsed(d1: D1Database, tokenId: number, nowMs: number): boolean {
-  let map = patLastUsedByDb.get(d1);
-  if (!map) {
-    map = new Map();
-    patLastUsedByDb.set(d1, map);
-  }
+  const map = getIsolateCache(d1).patLastUsed;
   const prev = map.get(tokenId) ?? 0;
   if (nowMs - prev < PAT_LAST_USED_THROTTLE_MS) {
     return false;
   }
-  map.set(tokenId, nowMs);
+  setBoundedMapEntry(map, tokenId, nowMs, MAX_PAT_LAST_USED_ENTRIES);
   return true;
 }
 
-function isPublicReadOnlyPath(method: string, pathname: string): boolean {
-  if (method !== "GET" && method !== "HEAD") return false;
-  return (
-    pathname === "/api/v1/health" ||
-    pathname === "/v1/health" ||
-    pathname === "/api/v1/site" ||
-    pathname === "/v1/site" ||
-    pathname === "/api/v1/entries" ||
-    pathname === "/v1/entries" ||
-    pathname.startsWith("/api/v1/entries/") ||
-    pathname.startsWith("/v1/entries/") ||
-    pathname === "/api/v1/tags" ||
-    pathname === "/v1/tags" ||
-    pathname === "/api/v1/search" ||
-    pathname === "/v1/search" ||
-    pathname === "/api/v1/friends" ||
-    pathname === "/v1/friends" ||
-    pathname === "/api/v1/moments" ||
-    pathname === "/v1/moments" ||
-    pathname === "/api/v1/comments" ||
-    pathname === "/v1/comments"
-  );
+function isMissingAuthTable(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /no such table/i.test(msg);
 }
 
 interface AuthUserRow {
@@ -117,6 +82,7 @@ interface PatHitRow extends AuthUserRow {
 
 interface SessionHitRow extends AuthUserRow {
   session_id: string;
+  expires_at: string;
 }
 
 export const resolveAuthMiddleware: MiddlewareHandler<ServerEnv> = async (c, next) => {
@@ -152,13 +118,18 @@ export const resolveAuthMiddleware: MiddlewareHandler<ServerEnv> = async (c, nex
       if (cached) {
         authDesc = "pat-cache";
       } else {
-        const hit = await db
-          .prepare(
-            "SELECT t.id AS token_id, t.expires_at, u.id, u.username, u.display_name, u.email, u.avatar_url, u.role, u.status, u.created_at " +
-              "FROM api_tokens t INNER JOIN users u ON t.user_id = u.id WHERE t.token_hash = ? LIMIT 1",
-          )
-          .bind(tokenHash)
-          .first<PatHitRow>();
+        let hit: PatHitRow | null = null;
+        try {
+          hit = await db
+            .prepare(
+              "SELECT t.id AS token_id, t.expires_at, u.id, u.username, u.display_name, u.email, u.avatar_url, u.role, u.status, u.created_at " +
+                "FROM api_tokens t INNER JOIN users u ON t.user_id = u.id WHERE t.token_hash = ? LIMIT 1",
+            )
+            .bind(tokenHash)
+            .first<PatHitRow>();
+        } catch (err) {
+          if (!isMissingAuthTable(err)) throw err;
+        }
 
         if (hit && hit.status === "active" && (!hit.expires_at || hit.expires_at > nowIso)) {
           matchedUser = toUserDto(hit);
@@ -168,7 +139,7 @@ export const resolveAuthMiddleware: MiddlewareHandler<ServerEnv> = async (c, nex
             sessionId: null,
             tokenId: hit.token_id,
             validUntilIso: hit.expires_at,
-            expiresAtMs: nowMs + AUTH_CACHE_TTL_MS,
+            expiresAt: nowMs + AUTH_CACHE_TTL_MS,
           });
           authDesc = "pat";
         }
@@ -195,38 +166,48 @@ export const resolveAuthMiddleware: MiddlewareHandler<ServerEnv> = async (c, nex
       return next();
     }
 
-    const secret = await getOrCreateSigningSecret(db, c.env.JWT_SECRET, c.env.DB);
-    const payload = await verifyAccessToken(token, secret);
-    if (payload) {
-      const nowMs = Date.now();
-      const cacheKey = `jwt:${payload.sid}:${payload.sub}`;
-      const cached = getCachedAuth(c.env.DB, cacheKey, nowMs, nowIso);
-      if (cached) {
-        c.set("user", cached.user);
-        c.set("authMode", "bearer");
-        c.set("sessionId", cached.sessionId);
-        authDesc = "bearer-cache";
-      } else {
-        const hit = await db
-          .prepare(
-            "SELECT s.id AS session_id, u.id, u.username, u.display_name, u.email, u.avatar_url, u.role, u.status, u.created_at " +
-              "FROM sessions s INNER JOIN users u ON s.user_id = u.id " +
-              "WHERE s.id = ? AND s.user_id = ? AND s.revoked_at IS NULL AND s.expires_at > ? LIMIT 1",
-          )
-          .bind(payload.sid, payload.sub, nowIso)
-          .first<SessionHitRow>();
-
-        if (hit && hit.status === "active") {
-          const userDto = toUserDto(hit);
-          c.set("user", userDto);
+    if (token.split(".").length === 3) {
+      const secret = await getOrCreateSigningSecret(db, c.env.JWT_SECRET, c.env.DB);
+      const payload = await verifyAccessToken(token, secret);
+      if (payload) {
+        const nowMs = Date.now();
+        const cacheKey = `jwt:${payload.sid}:${payload.sub}`;
+        const cached = getCachedAuth(c.env.DB, cacheKey, nowMs, nowIso);
+        if (cached) {
+          c.set("user", cached.user);
           c.set("authMode", "bearer");
-          c.set("sessionId", hit.session_id);
-          setCachedAuth(c.env.DB, cacheKey, {
-            user: userDto,
-            sessionId: hit.session_id,
-            expiresAtMs: nowMs + AUTH_CACHE_TTL_MS,
-          });
-          authDesc = "bearer";
+          c.set("sessionId", cached.sessionId);
+          authDesc = "bearer-cache";
+        } else {
+          let hit: SessionHitRow | null = null;
+          try {
+            hit = await db
+              .prepare(
+                "SELECT s.id AS session_id, s.expires_at, u.id, u.username, u.display_name, u.email, u.avatar_url, u.role, u.status, u.created_at " +
+                  "FROM sessions s INNER JOIN users u ON s.user_id = u.id " +
+                  "WHERE s.id = ? AND s.user_id = ? AND s.revoked_at IS NULL AND s.expires_at > ? LIMIT 1",
+              )
+              .bind(payload.sid, payload.sub, nowIso)
+              .first<SessionHitRow>();
+          } catch (err) {
+            if (!isMissingAuthTable(err)) throw err;
+          }
+
+          if (hit && hit.status === "active") {
+            const userDto = toUserDto(hit);
+            const jwtExpIso = new Date(payload.exp * 1000).toISOString();
+            const validUntilIso = hit.expires_at < jwtExpIso ? hit.expires_at : jwtExpIso;
+            c.set("user", userDto);
+            c.set("authMode", "bearer");
+            c.set("sessionId", hit.session_id);
+            setCachedAuth(c.env.DB, cacheKey, {
+              user: userDto,
+              sessionId: hit.session_id,
+              validUntilIso,
+              expiresAt: nowMs + AUTH_CACHE_TTL_MS,
+            });
+            authDesc = "bearer";
+          }
         }
       }
     }
@@ -236,10 +217,7 @@ export const resolveAuthMiddleware: MiddlewareHandler<ServerEnv> = async (c, nex
 
   if (c.req.method === "GET" || c.req.method === "HEAD") {
     const host = c.get("pluginHost");
-    const isPublic = host?.aotDispatch?.isPublicReadPath
-      ? host.isPublicReadPath(c.req.path)
-      : isPublicReadOnlyPath(c.req.method, c.req.path);
-    if (isPublic) {
+    if (host?.isPublicReadPath(c.req.path)) {
       endTiming?.("public-skip");
       return next();
     }
@@ -257,14 +235,19 @@ export const resolveAuthMiddleware: MiddlewareHandler<ServerEnv> = async (c, nex
       c.set("sessionId", cached.sessionId);
       authDesc = "cookie-cache";
     } else {
-      const hit = await db
-        .prepare(
-          "SELECT s.id AS session_id, u.id, u.username, u.display_name, u.email, u.avatar_url, u.role, u.status, u.created_at " +
-            "FROM sessions s INNER JOIN users u ON s.user_id = u.id " +
-            "WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ? LIMIT 1",
-        )
-        .bind(tokenHash, nowIso)
-        .first<SessionHitRow>();
+      let hit: SessionHitRow | null = null;
+      try {
+        hit = await db
+          .prepare(
+            "SELECT s.id AS session_id, s.expires_at, u.id, u.username, u.display_name, u.email, u.avatar_url, u.role, u.status, u.created_at " +
+              "FROM sessions s INNER JOIN users u ON s.user_id = u.id " +
+              "WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ? LIMIT 1",
+          )
+          .bind(tokenHash, nowIso)
+          .first<SessionHitRow>();
+      } catch (err) {
+        if (!isMissingAuthTable(err)) throw err;
+      }
 
       if (hit && hit.status === "active") {
         const userDto = toUserDto(hit);
@@ -274,7 +257,8 @@ export const resolveAuthMiddleware: MiddlewareHandler<ServerEnv> = async (c, nex
         setCachedAuth(c.env.DB, cacheKey, {
           user: userDto,
           sessionId: hit.session_id,
-          expiresAtMs: nowMs + AUTH_CACHE_TTL_MS,
+          validUntilIso: hit.expires_at,
+          expiresAt: nowMs + AUTH_CACHE_TTL_MS,
         });
         authDesc = "cookie";
       }

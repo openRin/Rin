@@ -2,18 +2,9 @@
 import { coreApi, useAdminI18n } from "@openrin/admin-sdk";
 import { type PluginRuntimeInfoDTO, resolveLocalizedMetadata } from "@openrin/contracts";
 import { type PluginConfigField, SECRET_MASK_SENTINEL } from "@openrin/plugin-kernel/schema";
-import {
-  RinButton,
-  RinCheckbox,
-  RinColumn,
-  RinDialog,
-  RinInput,
-  RinRow,
-  RinSelect,
-  RinTextarea,
-  toast,
-} from "@openrin/ui";
+import { RinButton, RinColumn, RinDialog, RinRow, toast } from "@openrin/ui";
 import { computed, ref, watch } from "vue";
+import SchemaFieldList from "./SchemaFieldList.vue";
 
 const open = defineModel<boolean>("open", { default: false });
 
@@ -134,51 +125,12 @@ async function handleSave() {
         {{ t("adminModules.noConfigSchema") }}
       </p>
 
-      <template v-for="field in schemaFields" :key="field.key">
-        <RinCheckbox
-          v-if="field.type === 'boolean'"
-          :model-value="Boolean(draft[field.key])"
-          :label="field.label"
-          @update:model-value="draft[field.key] = $event"
-        />
-
-        <RinSelect
-          v-else-if="field.type === 'select'"
-          :id="`cfg-${field.key}`"
-          :model-value="String(draft[field.key] ?? '')"
-          :label="field.label"
-          :options="field.options.map((o) => ({ value: o.value, label: o.label }))"
-          @update:model-value="draft[field.key] = $event"
-        />
-
-        <RinTextarea
-          v-else-if="field.type === 'textarea'"
-          :id="`cfg-${field.key}`"
-          :model-value="String(draft[field.key] ?? '')"
-          :label="field.label"
-          :rows="field.rows ?? 4"
-          :placeholder="field.placeholder"
-          @update:model-value="draft[field.key] = $event"
-        />
-
-        <RinColumn v-else :gap="1">
-          <RinInput
-            :id="`cfg-${field.key}`"
-            :model-value="String(draft[field.key] ?? '')"
-            :label="field.label"
-            :type="field.type === 'secret' ? 'password' : 'text'"
-            :placeholder="
-              field.type === 'secret' && draft[field.key] === SECRET_MASK_SENTINEL
-                ? t('adminModules.secretMaskHint')
-                : field.placeholder
-            "
-            @update:model-value="draft[field.key] = $event"
-          />
-          <span v-if="field.description" class="rin-text" data-size="xs" data-tone="muted">
-            {{ field.description }}
-          </span>
-        </RinColumn>
-      </template>
+      <SchemaFieldList
+        :fields="schemaFields"
+        :draft="draft"
+        id-prefix="cfg"
+        :secret-placeholder="t('adminModules.secretMaskHint')"
+      />
 
       <RinRow justify="end" :gap="2" class="plugin-dialog-actions">
         <RinButton variant="secondary" @click="open = false">

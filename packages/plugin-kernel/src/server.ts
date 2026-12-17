@@ -10,6 +10,8 @@ import type {
 import type { PluginConfigSchema } from "./schema.ts";
 import type { Disposer, InjectSpec, PluginDefinition, PluginRuntimeContext } from "./types.ts";
 
+export type { PluginRuntimeContext };
+
 export interface PluginMigration {
   readonly name: string;
   readonly sql: string;
@@ -77,6 +79,7 @@ export interface McpToolExecutionContext {
   readonly user: UserDTO | null;
   readonly authMode: "cookie" | "bearer" | "pat" | null;
   readonly sessionId: string | null;
+  readonly db?: RinD1Database;
   readonly rawDb: RinD1Database;
   internalFetch(request: Request): Promise<Response>;
 }
@@ -115,7 +118,7 @@ export interface McpService {
     name: string,
     args: Record<string, unknown>,
     ctx: McpToolExecutionContext,
-  ): Promise<McpToolResult>;
+  ): Promise<McpToolResult | null>;
 }
 
 export interface MarkdownService {
@@ -178,6 +181,7 @@ export interface AnalyticsService {
 }
 
 export interface EntryWriteBatchHookPayload {
+  readonly db?: RinD1Database;
   readonly entryId: number;
   readonly isNew: boolean;
   readonly body: Record<string, unknown>;
@@ -185,10 +189,12 @@ export interface EntryWriteBatchHookPayload {
   readonly statements: unknown[];
 }
 
-export interface EntryHydrateBatchHookPayload {
-  readonly db?: RinD1Database;
-  readonly entryIds: readonly number[];
-  readonly entries: Array<Record<string, unknown>>;
+export interface AnalyticsOverviewBatchHookPayload {
+  readonly db: RinD1Database;
+  readonly statements: unknown[];
+  readonly applyResults: Array<
+    (results: ReadonlyArray<{ results?: unknown[] }>, offset: number) => Record<string, number>
+  >;
 }
 
 export interface EntryHydrateBatchPlanHookPayload {
@@ -252,9 +258,9 @@ declare module "./types.ts" {
   interface Events {
     "entry:before-create": (payload: { body: Record<string, unknown> }) => void | Promise<void>;
     "entry:write-batch": (payload: EntryWriteBatchHookPayload) => void | Promise<void>;
-    "entry:hydrate-batch": (payload: EntryHydrateBatchHookPayload) => void | Promise<void>;
     "entry:hydrate-batch-plan": (payload: EntryHydrateBatchPlanHookPayload) => void | Promise<void>;
     "entry:after-create": (payload: {
+      readonly db?: RinD1Database;
       entryId: number;
       slug: string;
       type: string;
@@ -265,17 +271,32 @@ declare module "./types.ts" {
       body: Record<string, unknown>;
     }) => void | Promise<void>;
     "entry:after-update": (payload: {
+      readonly db?: RinD1Database;
       entryId: number;
       slug: string;
       type: string;
       status: string;
     }) => void | Promise<void>;
     "entry:after-publish": (payload: {
+      readonly db?: RinD1Database;
+      readonly env?: Record<string, unknown>;
+      readonly defaultLocale?: string;
       entryId: number;
       slug: string;
       type: string;
     }) => void | Promise<void>;
-    "entry:after-delete": (payload: { entryId: number }) => void | Promise<void>;
+    "entry:after-delete": (payload: {
+      readonly db?: RinD1Database;
+      entryId: number;
+    }) => void | Promise<void>;
+    "entry:after-batch": (payload: {
+      readonly db: RinD1Database;
+      readonly entryIds: readonly number[];
+      readonly action: string;
+    }) => void | Promise<void>;
+    "analytics:overview-batch": (
+      payload: AnalyticsOverviewBatchHookPayload,
+    ) => void | Promise<void>;
     "entries:filter": (payload: EntriesFilterHookPayload) => void | Promise<void>;
     "comment:before-create": (payload: {
       entryId: number;
@@ -287,10 +308,16 @@ declare module "./types.ts" {
       | undefined
       | Promise<{ reject?: boolean; reason?: string } | undefined>;
     "comment:after-create": (payload: {
+      readonly db?: RinD1Database;
+      readonly env?: Record<string, unknown>;
       commentId: number;
       entryId: number;
       status: string;
       authorName: string;
+      pagePath?: string;
+      ip?: string;
+      region?: string;
+      waitUntil?: (promise: Promise<unknown>) => void;
     }) => void | Promise<void>;
     "comment:after-moderate": (payload: {
       commentId: number;

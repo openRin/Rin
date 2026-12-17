@@ -69,6 +69,15 @@ function highlightCss(code: string): string {
   });
 }
 
+function hasNextNonSpaceChar(code: string, from: number, charCode: number): boolean {
+  const len = code.length;
+  for (let i = from; i < len; i++) {
+    const ch = code.charCodeAt(i);
+    if (ch > 32) return ch === charCode;
+  }
+  return false;
+}
+
 function highlightData(code: string): string {
   const re =
     /#[^\n]*|"(?:\\.|[^"\\])*"(?=\s*:)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b(?:true|false|null)\b|-?\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b|^[a-zA-Z0-9_.-]+(?=\s*[:=])/gm;
@@ -76,8 +85,7 @@ function highlightData(code: string): string {
     const tok = m[0];
     if (tok.startsWith("#")) return "comment";
     if (tok.startsWith('"') || tok.startsWith("'")) {
-      const rest = code.slice((m.index ?? 0) + tok.length);
-      return /^\s*:/.test(rest) ? "attr" : "string";
+      return hasNextNonSpaceChar(code, (m.index ?? 0) + tok.length, 58) ? "attr" : "string";
     }
     if (tok === "true" || tok === "false" || tok === "null") return "keyword";
     if (/^-?\d/.test(tok)) return "number";
@@ -172,6 +180,9 @@ const GENERAL_KEYWORDS = new Set([
   "while",
   "with",
   "yield",
+]);
+
+const SQL_KEYWORDS = new Set([
   "SELECT",
   "FROM",
   "WHERE",
@@ -195,6 +206,13 @@ const GENERAL_KEYWORDS = new Set([
   "LIMIT",
 ]);
 
+const GENERAL_HASH_RE =
+  /#[^\n]*|\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b0[xX][0-9a-fA-F_]+\b|\b\d+(?:\.\d+)?\b|\b[A-Z][A-Za-z0-9_]*\b|\b[a-zA-Z_$][\w$]*(?=\s*\()|\b[a-zA-Z_$][\w$]*\b/g;
+const GENERAL_DASH_RE =
+  /--[^\n]*|\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b0[xX][0-9a-fA-F_]+\b|\b\d+(?:\.\d+)?\b|\b[A-Z][A-Za-z0-9_]*\b|\b[a-zA-Z_$][\w$]*(?=\s*\()|\b[a-zA-Z_$][\w$]*\b/g;
+const GENERAL_SLASH_RE =
+  /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b0[xX][0-9a-fA-F_]+\b|\b\d+(?:\.\d+)?\b|\b[A-Z][A-Za-z0-9_]*\b|\b[a-zA-Z_$][\w$]*(?=\s*\()|\b[a-zA-Z_$][\w$]*\b/g;
+
 function highlightGeneral(code: string, lang: string): string {
   const hashComment =
     lang === "python" ||
@@ -204,16 +222,9 @@ function highlightGeneral(code: string, lang: string): string {
     lang === "nix" ||
     lang === "r";
   const dashComment = lang === "sql" || lang === "lua";
-  const commentPart = hashComment
-    ? "#[^\\n]*|\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?\\*\\/"
-    : dashComment
-      ? "--[^\\n]*|\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?\\*\\/"
-      : "\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?\\*\\/";
-
-  const re = new RegExp(
-    `${commentPart}|"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|\`(?:\\\\.|[^\`\\\\])*\`|\\b0[xX][0-9a-fA-F_]+\\b|\\b\\d+(?:\\.\\d+)?\\b|\\b[A-Z][A-Za-z0-9_]*\\b|\\b[a-zA-Z_$][\\w$]*(?=\\s*\\()|\\b[a-zA-Z_$][\\w$]*\\b`,
-    "g",
-  );
+  const isSql = lang === "sql";
+  const re = hashComment ? GENERAL_HASH_RE : dashComment ? GENERAL_DASH_RE : GENERAL_SLASH_RE;
+  re.lastIndex = 0;
 
   return tokenizeByPattern(code, re, (m) => {
     const tok = m[0];
@@ -227,10 +238,11 @@ function highlightGeneral(code: string, lang: string): string {
     }
     if (tok.startsWith('"') || tok.startsWith("'") || tok.startsWith("`")) return "string";
     if (/^\d/.test(tok)) return "number";
-    if (GENERAL_KEYWORDS.has(tok) || GENERAL_KEYWORDS.has(tok.toUpperCase())) return "keyword";
+    if (GENERAL_KEYWORDS.has(tok) || (isSql && SQL_KEYWORDS.has(tok.toUpperCase()))) {
+      return "keyword";
+    }
     if (/^[A-Z]/.test(tok)) return "type";
-    const after = code.slice((m.index ?? 0) + tok.length);
-    if (/^\s*\(/.test(after)) return "fn";
+    if (hasNextNonSpaceChar(code, (m.index ?? 0) + tok.length, 40)) return "fn";
     return "";
   });
 }

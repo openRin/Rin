@@ -77,19 +77,15 @@ export const momentsSsrPlugin = defineSsrPlugin({
                         {items.map((m) => (
                           <div key={m.id}>{raw(m.renderedHtml)}</div>
                         ))}
+                        {hasImages ? (
+                          <div hidden data-rin-prose-enhance="" data-has-images="" />
+                        ) : null}
                       </Column>
                     </Container>
                   </Layout>
                 );
               })();
-          return hasImages ? (
-            <>
-              {pageNode}
-              <div hidden data-rin-prose-enhance="" data-has-images="" />
-            </>
-          ) : (
-            pageNode
-          );
+          return pageNode;
         },
       }),
     );

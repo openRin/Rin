@@ -1,5 +1,6 @@
 import type { SupportedLocale } from "@openrin/contracts/lite";
 import type { TranslationDictionary } from "./dictionaries/zh-CN.ts";
+import { interpolate } from "./interpolate.ts";
 import type { TranslateFn, TranslationKey } from "./translator.ts";
 
 export type { TranslateFn, TranslationKey };
@@ -33,21 +34,16 @@ async function loadDictionary(locale: SupportedLocale): Promise<TranslationDicti
 }
 
 export async function loadTranslator(locale: SupportedLocale): Promise<TranslateFn> {
-  const dict = await loadDictionary(locale);
+  const [dict, fallbackDict] =
+    locale === "zh-CN"
+      ? [await loadDictionary(locale), undefined]
+      : await Promise.all([loadDictionary(locale), loadDictionary("zh-CN")]);
 
   return (key, params) => {
     const [section, item] = key.split(".") as [keyof TranslationDictionary, string];
     const sectionObj = dict[section] as Record<string, string> | undefined;
-    const fallbackDict = locale === "zh-CN" ? dict : loadedDicts.get("zh-CN");
     const fallbackSection = fallbackDict?.[section] as Record<string, string> | undefined;
     const template = sectionObj?.[item] ?? fallbackSection?.[item] ?? key;
-
-    if (!params) {
-      return template;
-    }
-
-    return template.replace(/\{\{(\w+)\}\}/g, (_, token: string) =>
-      params[token] !== undefined ? String(params[token]) : `{{${token}}}`,
-    );
+    return interpolate(template, params);
   };
 }

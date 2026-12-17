@@ -56,6 +56,13 @@ export type Action<TIn, TOut = TIn> = (
   path: IssuePathItem[],
 ) => { ok: true; value: TOut } | { ok: false; issue: ValidationIssue };
 
+function cloneDefault(val: unknown): unknown {
+  if (typeof val === "function") return (val as () => unknown)();
+  if (Array.isArray(val)) return [...val];
+  if (val && typeof val === "object") return { ...val };
+  return val;
+}
+
 function fail(
   message: string,
   path: IssuePathItem[],
@@ -64,7 +71,7 @@ function fail(
 ): { success: false; issues: ValidationIssue[] } {
   return {
     success: false,
-    issues: [{ path: path.length > 0 ? path : undefined, message, expected, received }],
+    issues: [{ path: path.length > 0 ? path.slice() : undefined, message, expected, received }],
   };
 }
 
@@ -144,7 +151,9 @@ export function array<S extends Schema<any, any>>(
     if (!Array.isArray(input)) return fail(message, path, "array", typeof input);
     const out: InferOutput<S>[] = [];
     for (let i = 0; i < input.length; i++) {
-      const res = item._parse(input[i], [...path, { key: i }]);
+      path.push({ key: i });
+      const res = item._parse(input[i], path);
+      path.pop();
       if (!res.success) return res;
       out.push(res.output);
     }
@@ -162,12 +171,26 @@ export function record<K extends Schema<string, string>, V extends Schema<any, a
       return fail(message, path, "object", typeof input);
     }
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(input)) {
-      const kr = keySchema._parse(k, [...path, { key: k }]);
-      if (!kr.success) return kr;
-      const vr = valueSchema._parse(v, [...path, { key: k }]);
+    for (const [k, val] of Object.entries(input)) {
+      path.push({ key: k });
+      const kr = keySchema._parse(k, path);
+      if (!kr.success) {
+        path.pop();
+        return kr;
+      }
+      const vr = valueSchema._parse(val, path);
+      path.pop();
       if (!vr.success) return vr;
-      out[kr.output] = vr.output;
+      if (kr.output === "__proto__") {
+        Object.defineProperty(out, kr.output, {
+          value: vr.output,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      } else {
+        out[kr.output] = vr.output;
+      }
     }
     return { success: true, output: out as Record<InferOutput<K>, InferOutput<V>> };
   });
@@ -189,12 +212,13 @@ export function object<S extends Record<string, Schema<any, any>>>(
       const opt = schema as OptionalSchema<any, any, boolean>;
       if (rawVal === undefined && opt._optional) {
         if (opt._hasDefault) {
-          out[k] =
-            typeof opt._default === "function" ? (opt._default as () => unknown)() : opt._default;
+          out[k] = cloneDefault(opt._default);
         }
         continue;
       }
-      const res = schema._parse(rawVal, [...path, { key: k }]);
+      path.push({ key: k });
+      const res = schema._parse(rawVal, path);
+      path.pop();
       if (!res.success) return res;
       if (res.output !== undefined || hasOwn) {
         out[k] = res.output;
@@ -224,9 +248,7 @@ export function optional<S extends Schema<any, any>>(
     _parse(input, path) {
       if (input === undefined) {
         if (hasDefault) {
-          const val =
-            typeof defaultValue === "function" ? (defaultValue as () => unknown)() : defaultValue;
-          return { success: true, output: val as InferOutput<S> };
+          return { success: true, output: cloneDefault(defaultValue) as InferOutput<S> };
         }
         return { success: true, output: undefined as InferOutput<S> };
       }
@@ -294,7 +316,7 @@ export function pipe(s: Schema<any, any>, ...actions: PipeStep<any, any>[]): Sch
 }
 
 function actionFail(message: string, path: IssuePathItem[]): { ok: false; issue: ValidationIssue } {
-  return { ok: false, issue: { path: path.length > 0 ? path : undefined, message } };
+  return { ok: false, issue: { path: path.length > 0 ? path.slice() : undefined, message } };
 }
 
 export const trim = (): Action<string> => (val) => ({ ok: true, value: val.trim() });
@@ -327,7 +349,10 @@ export const url =
   (message = "Invalid URL"): Action<string> =>
   (val, path) => {
     try {
-      new URL(val);
+      const parsed = new URL(val);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        return actionFail(message, path);
+      }
       return { ok: true, value: val };
     } catch {
       return actionFail(message, path);
@@ -372,3 +397,32 @@ export function parse<S extends Schema<any, any>>(schema: S, input: unknown): In
   }
   return res.output;
 }
+
+export const v = {
+  string,
+  number,
+  boolean,
+  unknown,
+  literal,
+  picklist,
+  union,
+  array,
+  record,
+  object,
+  optional,
+  nullable,
+  pipe,
+  trim,
+  minLength,
+  maxLength,
+  regex,
+  email,
+  url,
+  integer,
+  minValue,
+  maxValue,
+  check,
+  transform,
+  safeParse,
+  parse,
+};

@@ -54,9 +54,16 @@ async function buildHealthPayload(
   return { payload, ok: dbOk };
 }
 
-export async function handleHealthRequest(env: RinEnv): Promise<Response> {
+export async function handleHealthRequest(env: RinEnv, isHead = false): Promise<Response> {
   const { payload, ok } = await buildHealthPayload(env.DB, env);
-  return Response.json(payload, { status: ok ? 200 : 503 });
+  const status = ok ? 200 : 503;
+  if (isHead) {
+    return new Response(null, {
+      status,
+      headers: { "Content-Type": "application/json; charset=utf-8" },
+    });
+  }
+  return Response.json(payload, { status });
 }
 
 export function createHealthRoutes() {

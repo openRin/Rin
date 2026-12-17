@@ -24,13 +24,18 @@ export function assertSafeIdent(name: string, label = "identifier"): string {
   return name;
 }
 
+function escapeLike(raw: string): string {
+  return raw.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
+}
+
 export async function assertOwnedD1Table(
   db: EdgeD1Driver,
   pluginId: string,
   table: string,
+  protectedTables?: ReadonlySet<string>,
 ): Promise<string> {
   assertSafeIdent(table, "table");
-  if (SENSITIVE_TABLES.has(table)) {
+  if (SENSITIVE_TABLES.has(table) || protectedTables?.has(table)) {
     throw new Error(`Access denied: table "${table}" is protected`);
   }
   const owned = await db.isTableOwnedBy(pluginId, table);
@@ -62,8 +67,9 @@ export async function queryD1ResourceList(
     dir?: "asc" | "desc";
     filters: Record<string, string>;
   },
+  protectedTables?: ReadonlySet<string>,
 ): Promise<{ items: Record<string, unknown>[]; total: number }> {
-  const table = await assertOwnedD1Table(db, pluginId, source.table);
+  const table = await assertOwnedD1Table(db, pluginId, source.table, protectedTables);
   const pk = assertSafeIdent(source.primaryKey ?? "id", "primaryKey");
   const selectCols = [...new Set([pk, ...allowedSelectCols])].map(
     (c) => `"${assertSafeIdent(c, "column")}"`,
@@ -80,11 +86,11 @@ export async function queryD1ResourceList(
   }
 
   if (query.q && searchableCols.length > 0) {
-    const like = `%${query.q}%`;
+    const like = `%${escapeLike(query.q)}%`;
     const orParts = searchableCols.map((c) => {
       assertSafeIdent(c, "searchColumn");
       params.push(like);
-      return `CAST("${c}" AS TEXT) LIKE ?`;
+      return `CAST("${c}" AS TEXT) LIKE ? ESCAPE '\\'`;
     });
     whereParts.push(`(${orParts.join(" OR ")})`);
   }
@@ -117,9 +123,9 @@ export async function insertD1ResourceRow(
   source: D1ResourceSourceConfig,
   data: Record<string, unknown>,
   allowedWriteCols: ReadonlySet<string>,
+  protectedTables?: ReadonlySet<string>,
 ): Promise<Record<string, unknown>> {
-  const table = await assertOwnedD1Table(db, pluginId, source.table);
-  const pk = assertSafeIdent(source.primaryKey ?? "id", "primaryKey");
+  const table = await assertOwnedD1Table(db, pluginId, source.table, protectedTables);
   const cols: string[] = [];
   const vals: unknown[] = [];
 
@@ -133,19 +139,11 @@ export async function insertD1ResourceRow(
   }
 
   const placeholders = cols.map(() => "?").join(", ");
-  const res = await db.exec(
-    `INSERT INTO "${table}" (${cols.join(", ")}) VALUES (${placeholders})`,
+  const inserted = await db.first<Record<string, unknown>>(
+    `INSERT INTO "${table}" (${cols.join(", ")}) VALUES (${placeholders}) RETURNING *`,
     vals,
   );
-  const rowId = res.meta?.last_row_id;
-  if (rowId !== undefined) {
-    const inserted = await db.first<Record<string, unknown>>(
-      `SELECT * FROM "${table}" WHERE "${pk}" = ? LIMIT 1`,
-      [rowId],
-    );
-    if (inserted) return inserted;
-  }
-  return data;
+  return inserted ?? data;
 }
 
 export async function updateD1ResourceRow(
@@ -155,8 +153,9 @@ export async function updateD1ResourceRow(
   rowId: string,
   data: Record<string, unknown>,
   allowedWriteCols: ReadonlySet<string>,
+  protectedTables?: ReadonlySet<string>,
 ): Promise<Record<string, unknown> | null> {
-  const table = await assertOwnedD1Table(db, pluginId, source.table);
+  const table = await assertOwnedD1Table(db, pluginId, source.table, protectedTables);
   const pk = assertSafeIdent(source.primaryKey ?? "id", "primaryKey");
   const sets: string[] = [];
   const vals: unknown[] = [];
@@ -170,10 +169,10 @@ export async function updateD1ResourceRow(
     throw new Error("No writable fields provided");
   }
 
-  await db.exec(`UPDATE "${table}" SET ${sets.join(", ")} WHERE "${pk}" = ?`, [...vals, rowId]);
-  return db.first<Record<string, unknown>>(`SELECT * FROM "${table}" WHERE "${pk}" = ? LIMIT 1`, [
-    rowId,
-  ]);
+  return db.first<Record<string, unknown>>(
+    `UPDATE "${table}" SET ${sets.join(", ")} WHERE "${pk}" = ? RETURNING *`,
+    [...vals, rowId],
+  );
 }
 
 export async function deleteD1ResourceRow(
@@ -181,8 +180,9 @@ export async function deleteD1ResourceRow(
   pluginId: string,
   source: D1ResourceSourceConfig,
   rowId: string,
+  protectedTables?: ReadonlySet<string>,
 ): Promise<boolean> {
-  const table = await assertOwnedD1Table(db, pluginId, source.table);
+  const table = await assertOwnedD1Table(db, pluginId, source.table, protectedTables);
   const pk = assertSafeIdent(source.primaryKey ?? "id", "primaryKey");
   const res = await db.exec(`DELETE FROM "${table}" WHERE "${pk}" = ?`, [rowId]);
   return Number(res.meta?.changes ?? 0) > 0;

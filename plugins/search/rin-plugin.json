@@ -30,7 +30,12 @@
   "serverCapabilities": {
     "routes": ["/v1/search"],
     "publicReadRoutes": ["/v1/search"],
-    "events": ["entry:after-create", "entry:after-update", "entry:after-delete"],
+    "events": [
+      "entry:after-create",
+      "entry:after-update",
+      "entry:after-delete",
+      "entry:after-batch"
+    ],
     "services": ["mcp"]
   }
 }

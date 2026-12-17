@@ -1,4 +1,5 @@
 import { SETTING_KEYS } from "@openrin/core";
+import { getIsolateCache } from "./isolate-cache.ts";
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
@@ -49,6 +50,7 @@ export async function sha256Hex(value: string): Promise<string> {
 }
 
 const PBKDF2_ITERATIONS = 100_000;
+const MAX_PBKDF2_ITERATIONS = 600_000;
 
 export async function hashPassword(password: string): Promise<string> {
   const salt = new Uint8Array(16);
@@ -83,33 +85,37 @@ export async function verifyPassword(password: string, storedHash: string): Prom
     return false;
   }
   const iterations = Number.parseInt(parts[1]!, 10);
-  if (!Number.isFinite(iterations) || iterations < 10_000) {
+  if (!Number.isFinite(iterations) || iterations < 10_000 || iterations > MAX_PBKDF2_ITERATIONS) {
     return false;
   }
 
-  const salt = fromBase64Url(parts[2]!);
-  const expected = fromBase64Url(parts[3]!);
+  try {
+    const salt = fromBase64Url(parts[2]!);
+    const expected = fromBase64Url(parts[3]!);
 
-  const keyMaterial = await crypto.subtle.importKey(
-    "raw",
-    textEncoder.encode(password),
-    "PBKDF2",
-    false,
-    ["deriveBits"],
-  );
+    const keyMaterial = await crypto.subtle.importKey(
+      "raw",
+      textEncoder.encode(password),
+      "PBKDF2",
+      false,
+      ["deriveBits"],
+    );
 
-  const bits = await crypto.subtle.deriveBits(
-    {
-      name: "PBKDF2",
-      salt: salt.buffer as ArrayBuffer,
-      iterations,
-      hash: "SHA-256",
-    },
-    keyMaterial,
-    expected.length * 8,
-  );
+    const bits = await crypto.subtle.deriveBits(
+      {
+        name: "PBKDF2",
+        salt: salt.buffer.slice(salt.byteOffset, salt.byteOffset + salt.byteLength) as ArrayBuffer,
+        iterations,
+        hash: "SHA-256",
+      },
+      keyMaterial,
+      expected.length * 8,
+    );
 
-  return constantTimeEqual(new Uint8Array(bits), expected);
+    return constantTimeEqual(new Uint8Array(bits), expected);
+  } catch {
+    return false;
+  }
 }
 
 export interface AccessTokenPayload {
@@ -118,14 +124,23 @@ export interface AccessTokenPayload {
   exp: number;
 }
 
+let lastHmacSecret: string | null = null;
+let lastHmacKey: CryptoKey | null = null;
+
 async function importHmacKey(secret: string): Promise<CryptoKey> {
-  return crypto.subtle.importKey(
+  if (lastHmacSecret === secret && lastHmacKey) {
+    return lastHmacKey;
+  }
+  const key = await crypto.subtle.importKey(
     "raw",
     textEncoder.encode(secret),
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign", "verify"],
   );
+  lastHmacSecret = secret;
+  lastHmacKey = key;
+  return key;
 }
 
 export async function signAccessToken(
@@ -183,22 +198,18 @@ export async function verifyAccessToken(
   }
 }
 
-const signingSecretByBinding = new WeakMap<object, string>();
-
 export async function getOrCreateSigningSecret(
   db: D1Database,
   envSecret?: string,
-  cacheKey?: object,
+  cacheKey?: D1Database,
 ): Promise<string> {
   if (envSecret && envSecret.length >= 16) {
     return envSecret;
   }
 
-  if (cacheKey) {
-    const cached = signingSecretByBinding.get(cacheKey);
-    if (cached) {
-      return cached;
-    }
+  const bucket = cacheKey ? getIsolateCache(cacheKey) : null;
+  if (bucket?.signingSecret) {
+    return bucket.signingSecret;
   }
 
   try {
@@ -210,24 +221,29 @@ export async function getOrCreateSigningSecret(
     if (row?.value_json) {
       const parsed = JSON.parse(row.value_json) as string;
       if (typeof parsed === "string" && parsed.length >= 16) {
-        if (cacheKey) {
-          signingSecretByBinding.set(cacheKey, parsed);
+        if (bucket) {
+          bucket.signingSecret = parsed;
         }
         return parsed;
       }
     }
 
     const generated = generateOpaqueToken(32);
-    await db
+    const upserted = await db
       .prepare(
-        "INSERT INTO site_settings (key, value_json, is_public) VALUES (?, ?, 0) ON CONFLICT(key) DO NOTHING",
+        "INSERT INTO site_settings (key, value_json, is_public) VALUES (?, ?, 0) " +
+          "ON CONFLICT(key) DO UPDATE SET value_json = site_settings.value_json RETURNING value_json",
       )
       .bind(SETTING_KEYS.AUTH_SIGNING_SECRET, JSON.stringify(generated))
-      .run();
-    if (cacheKey) {
-      signingSecretByBinding.set(cacheKey, generated);
+      .first<{ value_json?: string }>();
+    const persisted = upserted?.value_json
+      ? (JSON.parse(upserted.value_json) as string)
+      : generated;
+    const secret = typeof persisted === "string" && persisted.length >= 16 ? persisted : generated;
+    if (bucket) {
+      bucket.signingSecret = secret;
     }
-    return generated;
+    return secret;
   } catch {
     return generateOpaqueToken(32);
   }

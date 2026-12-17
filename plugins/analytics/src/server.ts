@@ -1,5 +1,5 @@
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
-import { getPluginMcpTools, type McpToolContext } from "@openrin/server/mcp-tools";
+import { registerPluginMcpTools } from "@openrin/server/mcp-tools";
 import { ANALYTICS_MIGRATIONS } from "./migrations.ts";
 
 export { ANALYTICS_MIGRATIONS };
@@ -32,25 +32,6 @@ export default defineServerPlugin({
       ),
     );
 
-    ctx.inject(["mcp"], (mcpCtx) => {
-      const mcp = mcpCtx.require("mcp");
-      for (const tool of getPluginMcpTools("analytics")) {
-        mcpCtx.onDispose(
-          mcp.registerTool({
-            name: tool.name,
-            description: tool.description,
-            inputSchema: tool.inputSchema,
-            mutating: tool.mutating,
-            anyPermissions: tool.anyPermissions,
-            execute: (args, execCtx) =>
-              tool.execute(args, {
-                ...execCtx,
-                db: execCtx.rawDb as unknown as McpToolContext["db"],
-                rawDb: execCtx.rawDb as unknown as D1Database,
-              }),
-          }),
-        );
-      }
-    });
+    registerPluginMcpTools(ctx, "analytics");
   },
 });

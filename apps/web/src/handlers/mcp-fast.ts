@@ -1,4 +1,5 @@
 import type { Role, UserStatus } from "@openrin/contracts";
+import { getReadSession } from "@openrin/core/fast-reader";
 import type { RinEnv } from "@openrin/server";
 import { listMcpToolsForRoleAndModules } from "@openrin/server/mcp-catalog";
 import { API_AOT_DISPATCH } from "../generated/api-dispatch.ts";
@@ -131,6 +132,21 @@ export async function handleMcpFastRequest(
   env: RinEnv,
   ctx?: ExecutionContext,
 ): Promise<Response> {
+  const authHeader = request.headers.get("Authorization");
+  if (!authHeader) {
+    if (request.headers.get("cookie")?.includes("rin_session=")) {
+      const bodyText = await request.text();
+      return fallbackToApi(request, bodyText, env, ctx);
+    }
+    return jsonRes({ error: { code: "UNAUTHORIZED", message: "Authentication required" } }, 401, {
+      "WWW-Authenticate": "Bearer",
+    });
+  }
+  if (!authHeader.startsWith("Bearer rin_pat_")) {
+    const bodyText = await request.text();
+    return fallbackToApi(request, bodyText, env, ctx);
+  }
+
   const bodyText = await request.text();
   let payload: unknown;
   try {
@@ -150,31 +166,21 @@ export async function handleMcpFastRequest(
     return fallbackToApi(request, bodyText, env, ctx);
   }
 
-  const authHeader = request.headers.get("Authorization");
-  if (!authHeader) {
-    if (request.headers.get("cookie")?.includes("rin_session=")) {
-      return fallbackToApi(request, bodyText, env, ctx);
-    }
-    return jsonRes({ error: { code: "UNAUTHORIZED", message: "Authentication required" } }, 401, {
-      "WWW-Authenticate": "Bearer",
-    });
-  }
-  if (!authHeader.startsWith("Bearer rin_pat_")) {
-    return fallbackToApi(request, bodyText, env, ctx);
-  }
-
   const token = authHeader.slice(7).trim();
   const tokenHash = await sha256HexFast(token);
   const nowIso = new Date().toISOString();
 
-  const [patRes, modRes] = await env.DB.batch([
-    env.DB.prepare(
-      "SELECT t.id AS token_id, t.expires_at, u.role, u.status " +
-        "FROM api_tokens t INNER JOIN users u ON t.user_id = u.id WHERE t.token_hash = ? LIMIT 1",
-    ).bind(tokenHash),
-    env.DB.prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1").bind(
-      "modules.states",
-    ),
+  const session = getReadSession(env.DB);
+  const [patRes, modRes] = await session.batch([
+    session
+      .prepare(
+        "SELECT t.id AS token_id, t.expires_at, u.role, u.status " +
+          "FROM api_tokens t INNER JOIN users u ON t.user_id = u.id WHERE t.token_hash = ? LIMIT 1",
+      )
+      .bind(tokenHash),
+    session
+      .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+      .bind("modules.states"),
   ]);
 
   const hit = (patRes?.results?.[0] as PatFastRow | undefined) ?? null;

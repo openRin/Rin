@@ -2,14 +2,11 @@
 import {
   AdminSkeleton,
   AiTranslateDialog,
-  checkStaleRenders,
   compileMarkdownInBrowser,
   coreApi,
   type ExistingTargetContent,
   isModuleEnabled,
-  isTranslationVersionOutdated,
   PluginSlot,
-  RENDER_VERSION,
   type TranslateApplyPayload,
   toastApiError,
   useAdminI18n,
@@ -52,6 +49,11 @@ import { entriesApi } from "./api.ts";
 import EntrySettingsDialog from "./EntrySettingsDialog.vue";
 import MarkdownEditor from "./MarkdownEditor.vue";
 import { mediaImagePicker } from "./media-service.ts";
+import {
+  checkStaleRenders,
+  isTranslationVersionOutdated,
+  RENDER_VERSION,
+} from "./render-version.ts";
 
 interface EditableTranslation {
   locale: SupportedLocale;

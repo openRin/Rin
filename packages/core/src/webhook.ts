@@ -67,7 +67,10 @@ export async function dispatchWebhook(
       body,
       signal: AbortSignal.timeout(5000),
     });
-    return { ok: response.ok, status: response.status };
+    const ok = response.ok;
+    const status = response.status;
+    await response.body?.cancel();
+    return { ok, status };
   } catch {
     return { ok: false };
   }

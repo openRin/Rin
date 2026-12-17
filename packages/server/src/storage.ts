@@ -103,14 +103,20 @@ function toHex(buffer: ArrayBuffer | Uint8Array): string {
   return hex;
 }
 
+function toOwnedArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  return bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+    ? (bytes.buffer as ArrayBuffer)
+    : (bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+}
+
 async function sha256Bytes(data: Uint8Array | string): Promise<string> {
   const bytes = typeof data === "string" ? encoder.encode(data) : data;
-  const hash = await crypto.subtle.digest("SHA-256", bytes.buffer as ArrayBuffer);
+  const hash = await crypto.subtle.digest("SHA-256", toOwnedArrayBuffer(bytes));
   return toHex(hash);
 }
 
 async function hmacSha256(key: ArrayBuffer | Uint8Array, message: string): Promise<ArrayBuffer> {
-  const keyBytes = key instanceof Uint8Array ? (key.buffer as ArrayBuffer) : key;
+  const keyBytes = key instanceof Uint8Array ? toOwnedArrayBuffer(key) : key;
   const cryptoKey = await crypto.subtle.importKey(
     "raw",
     keyBytes,
@@ -238,7 +244,7 @@ async function executeSignedS3(
   const response = await fetch(url.toString(), {
     method,
     headers: fetchHeaders,
-    body: body ? (body.buffer as ArrayBuffer) : undefined,
+    body: body ? toOwnedArrayBuffer(body) : undefined,
   });
 
   return { response, publicUrl };

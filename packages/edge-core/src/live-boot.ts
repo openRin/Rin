@@ -26,7 +26,7 @@ function enqueue(el){
   Q.push({el,name,params});if(!T)T=setTimeout(flush,16);
 }
 async function mountIsland(el){
-  const island=el.getAttribute("island");if(!island||el.__cfMounted)return;
+  const island=el.getAttribute("island");if(!island||!/^[a-z0-9-]+$/i.test(island)||el.__cfMounted)return;
   el.__cfMounted=1;
   try{
     const mod=await import("/_live/islands/"+island+".js");
@@ -45,6 +45,6 @@ function observe(el){
   else{activate(el)}
 }
 function scan(){D.querySelectorAll("cf-live").forEach(observe)}
-W.__cfLive={refresh(name){D.querySelectorAll('cf-live[name="'+name+'"]').forEach(enqueue)}};
+W.__cfLive={refresh(name){D.querySelectorAll("cf-live").forEach((el)=>{if(el.getAttribute("name")===name)enqueue(el)})}};
 if(D.readyState==="loading")D.addEventListener("DOMContentLoaded",scan);else scan();
 })();`;

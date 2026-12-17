@@ -364,4 +364,17 @@ CREATE TABLE IF NOT EXISTS media_references (
 CREATE INDEX IF NOT EXISTS media_references_ref_idx ON media_references (ref_kind, ref_id);
 `,
   },
+  {
+    name: "0009_cleanup_static_and_media_refs.sql",
+    sql: `-- Drop unused static engine tables and register media_references under media
+
+DROP TABLE IF EXISTS static_revalidation_queue;
+DROP TABLE IF EXISTS static_tag_index;
+DROP TABLE IF EXISTS static_pages;
+
+INSERT OR IGNORE INTO plugin_tables (plugin_id, table_name)
+SELECT 'media', 'media_references'
+WHERE EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'media_references');
+`,
+  },
 ];

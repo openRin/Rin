@@ -251,9 +251,9 @@ const ROUTES: readonly WorkerRoute[] = [
     name: "health-fast",
     match: ({ pathname, request, url }) =>
       pathname === "/api/v1/health" && isSameOriginRead(request, url),
-    handle: async ({ env }) => {
+    handle: async ({ env, request }) => {
       const { handleHealthRequest } = await import("@openrin/server/health");
-      return handleHealthRequest(env);
+      return handleHealthRequest(env, request.method === "HEAD");
     },
   },
   {

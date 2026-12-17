@@ -1,4 +1,3 @@
-import { rewriteResponsiveImagesInHtml } from "@openrin/contracts/lite";
 import {
   Avatar,
   Column,
@@ -49,14 +48,19 @@ export function Moments({ model, slots, render }: ThemePageProps<MomentsPageView
                     <Text size="sm" weight="medium" truncate>
                       {moment.authorName}
                     </Text>
-                    <Text as="time" size="xs" tone="muted">
+                    <time
+                      datetime={moment.createdAt}
+                      class="rin-text"
+                      data-size="xs"
+                      data-tone="muted"
+                    >
                       {moment.createdAt.slice(0, 16).replace("T", " ")}
-                    </Text>
+                    </time>
                   </Column>
                 </Row>
 
                 <div class="rin-prose classic-prose" style="font-size: 0.9375rem;">
-                  <RawHtml html={rewriteResponsiveImagesInHtml(moment.renderedHtml, "md")} />
+                  <RawHtml html={moment.renderedHtml} />
                 </div>
 
                 {moment.media.length > 0 ? (
@@ -78,6 +82,9 @@ export function Moments({ model, slots, render }: ThemePageProps<MomentsPageView
           ))}
         </Column>
       )}
+      {moments.some((m) => m.media.length > 0 || m.renderedHtml.includes("<img")) ? (
+        <div hidden data-rin-prose-enhance="" data-has-images="" />
+      ) : null}
     </BaseLayout>
   );
 }

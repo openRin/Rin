@@ -1,3 +1,4 @@
+import "./media.less";
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import { Image } from "lucide-vue-next";
 import ArticleImagePickerDialog from "./ArticleImagePickerDialog.vue";

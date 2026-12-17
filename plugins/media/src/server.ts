@@ -1,12 +1,19 @@
+import { chunkArray } from "@openrin/db";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
+import { registerPluginMcpTools } from "@openrin/server/mcp-tools";
+import type { RinEnv } from "@openrin/server/plugin-helpers";
+import { MEDIA_MIGRATIONS } from "./migrations.ts";
+
+export { MEDIA_MIGRATIONS };
 
 export const mediaServerPlugin = defineServerPlugin({
   id: "media",
   name: "Media Library",
   description: "Media asset uploads, variants, and storage management",
   defaultEnabled: true,
-  ownedTables: ["media_assets", "media_variants"],
-  inject: ["router"],
+  ownedTables: ["media_assets", "media_variants", "media_references"],
+  migrations: MEDIA_MIGRATIONS,
+  inject: { required: ["router"], optional: ["queue", "mcp", "db"] },
   apply(ctx) {
     const router = ctx.require("router");
     ctx.onDispose(
@@ -14,6 +21,62 @@ export const mediaServerPlugin = defineServerPlugin({
         import("./routes.ts").then((m) => m.createMediaRoutes()),
       ),
     );
+
+    let dbService: { raw: unknown } | null = null;
+    ctx.inject(["db"], (dbCtx) => {
+      dbService = dbCtx.require("db");
+      dbCtx.onDispose(() => {
+        dbService = null;
+      });
+    });
+    ctx.on("entry:after-batch", async ({ action, entryIds, db }) => {
+      if (action !== "delete" || entryIds.length === 0) return;
+      const targetDb = (db ?? dbService?.raw) as unknown as D1Database | undefined;
+      if (!targetDb) return;
+      const chunks = chunkArray(entryIds, 80);
+      await targetDb
+        .batch(
+          chunks.map((chunk) =>
+            targetDb
+              .prepare(
+                `DELETE FROM media_references WHERE ref_kind = 'entry' AND ref_id IN (${chunk.map(() => "?").join(", ")})`,
+              )
+              .bind(...chunk),
+          ),
+        )
+        .catch(() => {});
+    });
+
+    ctx.inject(["queue"], (qPluginCtx) => {
+      const queue = qPluginCtx.require("queue");
+      qPluginCtx.onDispose(
+        queue.register("media-compress", async (data, qCtx) => {
+          const assetId = Number(data.assetId);
+          const overwrite = data.overwrite === true;
+          const jobId = typeof data.jobId === "string" ? data.jobId : undefined;
+          if (Number.isFinite(assetId) && assetId > 0) {
+            const { compressAssetWithImagesBinding } = await import(
+              "@openrin/server/plugin-helpers"
+            );
+            const res = await compressAssetWithImagesBinding(
+              qCtx.env as unknown as RinEnv,
+              qCtx.db as unknown as D1Database,
+              assetId,
+              {
+                overwrite,
+                jobId,
+                skipFailureRecord: !qCtx.isFinalAttempt,
+              },
+            );
+            if (!res.ok && !res.skipped && !qCtx.isFinalAttempt) {
+              throw new Error("Media compression failed");
+            }
+          }
+        }),
+      );
+    });
+
+    registerPluginMcpTools(ctx, "media");
   },
 });
 

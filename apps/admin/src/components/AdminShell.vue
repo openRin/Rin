@@ -6,10 +6,8 @@ import {
   coreApi,
   hasLoadedModuleStates,
   isModuleEnabled,
-  openRenderUpgradePrompt,
   PluginSlot,
   refreshSystemNotices,
-  renderVersionState,
   sessionState,
   useAdminI18n,
 } from "@openrin/admin-sdk";
@@ -37,7 +35,6 @@ import {
   Moon,
   Pencil,
   Puzzle,
-  RefreshCw,
   Settings,
   Sparkles,
   Sun,
@@ -317,16 +314,6 @@ const navSections = computed<
         </RinRow>
         <RinRow :gap="2" align="center" style="flex-shrink: 0;">
           <PluginSlot name="header:actions" />
-          <RinButton
-            v-if="renderVersionState.outdatedCount > 0 && !renderVersionState.promptOpen"
-            variant="secondary"
-            size="sm"
-            :title="t('adminEntries.rerenderStale')"
-            @click="openRenderUpgradePrompt"
-          >
-            <RefreshCw :size="14" />
-            <span>{{ t("adminEntries.renderUpgradeChip", { count: renderVersionState.outdatedCount }) }}</span>
-          </RinButton>
           <RinButton
             as="a"
             href="/"

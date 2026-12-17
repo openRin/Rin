@@ -9,12 +9,7 @@ import {
 } from "./types.ts";
 
 export interface FiberHost {
-  readonly services: ServiceRegistry & {
-    onServiceChange?: (
-      name: string,
-      listener: (name: string, available: boolean) => void,
-    ) => () => void;
-  };
+  readonly services: ServiceRegistry;
   createContext(fiber: Fiber): PluginRuntimeContext;
   onFiberDisposed(fiber: Fiber): void;
   reportError(pluginId: string, phase: string, err: unknown): void;
@@ -43,6 +38,7 @@ export class Fiber implements PluginFiberHandle {
   private readonly ctx: PluginRuntimeContext;
   private unsubServices?: () => void;
   private activePromise: Promise<void> | null = null;
+  private unwindPromise: Promise<void> | null = null;
   private disposed = false;
 
   constructor(
@@ -77,9 +73,8 @@ export class Fiber implements PluginFiberHandle {
     this.disposers.push(disposer);
     return () => {
       const idx = this.disposers.indexOf(disposer);
-      if (idx !== -1) {
-        this.disposers.splice(idx, 1);
-      }
+      if (idx === -1) return;
+      this.disposers.splice(idx, 1);
       return disposer();
     };
   }
@@ -120,24 +115,15 @@ export class Fiber implements PluginFiberHandle {
           this.host.trackTransition(this.activate());
         }
       };
-      if (this.host.services.onServiceChange) {
-        if (this.requiredServices.length === 1) {
-          this.unsubServices = this.host.services.onServiceChange(
-            this.requiredServices[0]!,
-            handler,
-          );
-        } else {
-          const unsubs = this.requiredServices.map((svc) =>
-            this.host.services.onServiceChange!(svc, handler),
-          );
-          this.unsubServices = () => {
-            for (let i = 0; i < unsubs.length; i++) unsubs[i]!();
-          };
-        }
+      if (this.requiredServices.length === 1) {
+        this.unsubServices = this.host.services.onServiceChange(this.requiredServices[0]!, handler);
       } else {
-        this.unsubServices = this.host.services.onChange((name, available) => {
-          if (this.requiredServices.includes(name)) handler(name, available);
-        });
+        const unsubs = this.requiredServices.map((svc) =>
+          this.host.services.onServiceChange(svc, handler),
+        );
+        this.unsubServices = () => {
+          for (let i = 0; i < unsubs.length; i++) unsubs[i]!();
+        };
       }
     }
 
@@ -166,7 +152,15 @@ export class Fiber implements PluginFiberHandle {
           try {
             await result;
             if (!this.disposed) {
-              this.state = "active";
+              if (!this.allRequiredAvailable()) {
+                await this.unwindChildren();
+                await this.unwindDisposers();
+                if (!this.disposed) {
+                  this.state = "pending";
+                }
+              } else {
+                this.state = "active";
+              }
             }
           } catch (err) {
             this.error = err instanceof Error ? err : new Error(String(err));
@@ -193,14 +187,24 @@ export class Fiber implements PluginFiberHandle {
   }
 
   private async unwindToPending(): Promise<void> {
-    if (this.disposed || this.state === "disposing") return;
-    this.state = "disposing";
-    await this.unwindChildren();
-    await this.unwindDisposers();
-    if (!this.disposed) {
-      this.state = "pending";
-      if (this.allRequiredAvailable()) {
-        await this.activate();
+    if (this.disposed || this.state === "disposing" || this.unwindPromise) return;
+    const run = (async () => {
+      this.state = "disposing";
+      await this.unwindChildren();
+      await this.unwindDisposers();
+      if (!this.disposed) {
+        this.state = "pending";
+        if (this.allRequiredAvailable()) {
+          await this.activate();
+        }
+      }
+    })();
+    this.unwindPromise = run;
+    try {
+      await run;
+    } finally {
+      if (this.unwindPromise === run) {
+        this.unwindPromise = null;
       }
     }
   }
@@ -234,6 +238,9 @@ export class Fiber implements PluginFiberHandle {
 
     if (this.activePromise) {
       await this.activePromise.catch(() => {});
+    }
+    if (this.unwindPromise) {
+      await this.unwindPromise.catch(() => {});
     }
 
     await this.unwindChildren();

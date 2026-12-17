@@ -60,7 +60,8 @@ export function useCachedList<T>(options: UseCachedListOptions<T>) {
     const removed = items.value[idx];
     if (!removed) return false;
 
-    items.value.splice(idx, 1);
+    const prev = items.value;
+    items.value = prev.filter((_, i) => i !== idx);
     removeOptions?.onOptimistic?.(removed);
 
     try {
@@ -68,7 +69,9 @@ export function useCachedList<T>(options: UseCachedListOptions<T>) {
       return true;
     } catch (err) {
       if (!items.value.some((item) => getId(item) === id)) {
-        items.value.splice(Math.min(idx, items.value.length), 0, removed);
+        const next = [...items.value];
+        next.splice(Math.min(idx, next.length), 0, removed);
+        items.value = next;
       }
       removeOptions?.onRollback?.(removed);
       toastApiError(err, removeOptions?.fallbackError ?? options.errorMessage());

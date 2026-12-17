@@ -13,9 +13,6 @@
     "check": "tsc --noEmit",
     "test": "bun test"
   },
-  "dependencies": {
-    "@openrin/contracts": "workspace:*"
-  },
   "devDependencies": {
     "@cloudflare/workers-types": "latest",
     "@types/bun": "latest",

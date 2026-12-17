@@ -2,10 +2,10 @@ import type { SiteBootstrapResponse } from "@openrin/contracts";
 import { fetchSiteContextFast, parseLockedModuleIds, resolveModuleStates } from "@openrin/core";
 import type { RinEnv } from "@openrin/server";
 import { THEME_METADATA_LIST } from "../../rin.config.ts";
-import { BUNDLED_SERVER_PLUGINS, FORCED_MODULE_IDS } from "../generated/server-plugins.ts";
+import { BUNDLED_FEATURE_MANIFESTS, FORCED_MODULE_IDS } from "../generated/server-plugins.ts";
+import { matchesIfNoneMatch } from "../lib/edge-cache.ts";
 
-const MODULE_MANIFESTS = BUNDLED_SERVER_PLUGINS.map((p) => p.manifest);
-const EXTRA_MANIFESTS = MODULE_MANIFESTS.filter((m) => m.community);
+const EXTRA_MANIFESTS = BUNDLED_FEATURE_MANIFESTS.filter((m) => m.community);
 const THEME_SIG = THEME_METADATA_LIST.map((t) => `${t.id}@${t.version}`).join(",");
 
 /**
@@ -15,7 +15,7 @@ export async function handleSiteFastRequest(request: Request, env: RinEnv): Prom
   const rawSite = await fetchSiteContextFast(env.DB);
   const lockedIds = parseLockedModuleIds(
     env.RIN_FORCE_PLUGINS,
-    MODULE_MANIFESTS,
+    BUNDLED_FEATURE_MANIFESTS,
     FORCED_MODULE_IDS,
   );
   const site = {
@@ -31,8 +31,12 @@ export async function handleSiteFastRequest(request: Request, env: RinEnv): Prom
       ? "public, max-age=15, s-maxage=60, stale-while-revalidate=300"
       : "no-store",
   });
-  if (request.headers.get("If-None-Match") === etag) {
+  if (matchesIfNoneMatch(request.headers.get("If-None-Match"), etag)) {
     return new Response(null, { status: 304, headers });
+  }
+  if (request.method === "HEAD") {
+    headers.set("Content-Type", "application/json; charset=utf-8");
+    return new Response(null, { status: 200, headers });
   }
 
   const payload: SiteBootstrapResponse = {

@@ -10,6 +10,7 @@ import { isAdmin } from "@openrin/core";
 import { chunkArray, findMany, type TableRow } from "@openrin/db";
 import {
   AppError,
+  cacheScopeMiddleware,
   generateOpaqueToken,
   invalidateAuthCache,
   parseIdParam,
@@ -44,6 +45,7 @@ function toPatDto(row: TableRow<"api_tokens">): PatDTO {
 export function createTokenRoutes() {
   const app = new Router<ServerEnv>();
   app.use("*", requireAuth);
+  app.use("*", cacheScopeMiddleware("none"));
 
   app.get("/", async (c) => {
     const user = c.get("user")!;

@@ -105,7 +105,6 @@ async function handleSave() {
           </RinGrid>
         </AdminSectionCard>
         <PluginSlot name="settings:sections" :slot-props="{ form }" />
-        <PluginSlot name="settings:tabs" :slot-props="{ form }" />
       </RinColumn>
 
       <AdminFloatingBar :open="hasChanges || saving" :label="t('adminSettings.unsavedNotice')">

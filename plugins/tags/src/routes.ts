@@ -1,6 +1,6 @@
 import type { TagDTO } from "@openrin/contracts";
 import { PUBLIC_ENTRY_LISTED_SQL, SETTING_KEYS } from "@openrin/core";
-import { normalizeLocaleTag } from "@openrin/i18n";
+import { normalizeLocaleTag } from "@openrin/i18n/routing";
 import { Router, type ServerEnv, safeJsonParse } from "@openrin/server/plugin-helpers";
 
 interface I18nSettingShape {

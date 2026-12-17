@@ -1,4 +1,4 @@
-import { normalizeLocaleTag } from "@openrin/i18n";
+import { normalizeLocaleTag } from "@openrin/i18n/routing";
 
 export function resolveMcpPagination(
   args: Record<string, unknown>,

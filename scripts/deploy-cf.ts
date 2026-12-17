@@ -336,6 +336,7 @@ async function main() {
     workerName,
     remoteBindings,
   );
+  const mediaBucketName = process.env.MEDIA_BUCKET_NAME?.trim() || "";
   let zoneId = process.env.CLOUDFLARE_ZONE_ID?.trim() || "";
   let zoneName = process.env.CLOUDFLARE_ZONE_NAME?.trim() || "";
 
@@ -385,6 +386,33 @@ async function main() {
       distConfig.r2_buckets = [
         ...existingBuckets,
         { binding: "SITE_BUCKET", bucket_name: siteBucketName },
+      ];
+    }
+  }
+
+  if (mediaBucketName) {
+    const bucketRes = await ensureR2Bucket({
+      accountId,
+      apiToken,
+      bucketName: mediaBucketName,
+      root,
+    });
+    if (bucketRes.ok) {
+      console.log(
+        bucketRes.created
+          ? `Created R2 media bucket "${mediaBucketName}".`
+          : `Using existing R2 media bucket "${mediaBucketName}".`,
+      );
+    } else {
+      console.warn(
+        `Skipped auto-creating R2 media bucket "${mediaBucketName}": ${bucketRes.skippedReason}`,
+      );
+    }
+    const existingBuckets = Array.isArray(distConfig.r2_buckets) ? distConfig.r2_buckets : [];
+    if (!existingBuckets.some((b) => b.binding === "MEDIA_BUCKET")) {
+      distConfig.r2_buckets = [
+        ...existingBuckets,
+        { binding: "MEDIA_BUCKET", bucket_name: mediaBucketName },
       ];
     }
   }

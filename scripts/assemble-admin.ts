@@ -17,26 +17,27 @@ async function writeClientHeaders(webClientDist: string, includeAdmin: boolean):
     existing = await readFile(headersPath, "utf8");
   }
 
+  const lines = existing.split(/\r?\n/);
   const extraRules: string[] = [];
-  if (!existing.split("\n").includes("/assets/*")) {
+  if (!lines.includes("/assets/*")) {
     extraRules.push("/assets/*\n  Cache-Control: public, max-age=31536000, immutable");
   }
-  if (!existing.split("\n").includes("/fonts/*")) {
+  if (!lines.includes("/fonts/*")) {
     extraRules.push("/fonts/*\n  Cache-Control: public, max-age=31536000, immutable");
   }
   if (includeAdmin) {
-    if (!existing.includes("/admin/\n")) {
+    if (!lines.includes("/admin/")) {
       extraRules.push("/admin/\n  Cache-Control: no-cache, must-revalidate");
     }
-    if (!existing.includes("/admin/index.html")) {
+    if (!lines.includes("/admin/index.html")) {
       extraRules.push("/admin/index.html\n  Cache-Control: no-cache, must-revalidate");
     }
-    if (!existing.includes("/admin/assets/*")) {
+    if (!lines.includes("/admin/assets/*")) {
       extraRules.push("/admin/assets/*\n  Cache-Control: public, max-age=31536000, immutable");
     }
   }
 
-  const trimmedExisting = existing.trimEnd();
+  const trimmedExisting = existing.replace(/\r\n/g, "\n").trimEnd();
   const nextContent =
     extraRules.length > 0
       ? `${trimmedExisting ? `${trimmedExisting}\n\n` : ""}${extraRules.join("\n\n")}\n`
@@ -46,7 +47,7 @@ async function writeClientHeaders(webClientDist: string, includeAdmin: boolean):
 }
 
 async function main() {
-  const root = process.cwd();
+  const root = resolve(import.meta.dir, "..");
   const webClientDist = resolve(root, "apps/web/dist/client");
   if (!(await exists(webClientDist))) {
     throw new Error(

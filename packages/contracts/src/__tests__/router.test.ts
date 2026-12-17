@@ -57,4 +57,15 @@ describe("Micro-Fetch Router", () => {
     expect(await r2.json()).toEqual({ path: "/files/a/b/c", q: "42" });
     expect(bdCount).toBe(2);
   });
+
+  test("preserves declaration order when all() precedes method-specific static route across cold and warm hits", async () => {
+    const app = new Router();
+    app.all("/foo", (c) => c.text("all"));
+    app.get("/foo", (c) => c.text("get"));
+
+    for (let i = 0; i < 4; i++) {
+      const res = await app.fetch(new Request("http://localhost/foo"));
+      expect(await res.text()).toBe("all");
+    }
+  });
 });

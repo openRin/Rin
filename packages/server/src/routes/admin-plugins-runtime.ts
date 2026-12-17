@@ -31,7 +31,6 @@ import {
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
 import { requirePermission } from "../middleware/auth.ts";
-import { invalidateFeatureStatesCache } from "../middleware/feature.ts";
 import { invalidateServerPluginSnapshot, type ServerPluginHost } from "../plugin-host.ts";
 import { Router } from "../router.ts";
 import { safeJsonParse } from "../utils.ts";
@@ -192,7 +191,7 @@ export function createAdminPluginRuntimeRoutes(
           name: entry.manifest.name,
           description: entry.manifest.description,
           ...(entry.manifest.i18n ? { i18n: entry.manifest.i18n } : {}),
-          version: entry.manifest.version || (entry.manifest.community ? undefined : "1.0.0"),
+          version: entry.manifest.version,
           community: Boolean(entry.manifest.community),
           locked: lockedIds.has(item.id),
           enabled: item.enabled,
@@ -220,7 +219,7 @@ export function createAdminPluginRuntimeRoutes(
           name: theme.name,
           description: theme.description,
           ...(theme.i18n ? { i18n: theme.i18n } : {}),
-          version: theme.version || (theme.id === "classic" ? "1.0.0" : undefined),
+          version: theme.version,
           community: theme.id !== "classic",
           locked: theme.id === "classic",
           enabled: isActive,
@@ -310,9 +309,8 @@ export function createAdminPluginRuntimeRoutes(
         { key: SETTING_KEYS.PLUGIN_CONFIGS, value: configsMap, isPublic: false },
       ]);
 
-      invalidateFeatureStatesCache(c.env.DB);
       invalidateServerPluginSnapshot(c.env.DB);
-      await host.reconcile(c.env, c.env.DB);
+      await host.reconcile(c.env, c.get("db"));
 
       return c.json({
         ok: true,
@@ -385,9 +383,8 @@ export function createAdminPluginRuntimeRoutes(
       { key: SETTING_KEYS.MODULES_STATES, value: nextOverrides, isPublic: true },
     ]);
 
-    invalidateFeatureStatesCache(c.env.DB);
     invalidateServerPluginSnapshot(c.env.DB);
-    await host.reconcile(c.env, c.env.DB);
+    await host.reconcile(c.env, c.get("db"));
 
     const result: PluginPurgeResultDTO = {
       ok: true,

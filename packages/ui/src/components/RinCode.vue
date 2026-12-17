@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Check, Copy } from "lucide-vue-next";
-import { ref } from "vue";
+import { onBeforeUnmount, ref } from "vue";
 import { copyToClipboard } from "../clipboard.ts";
 import RinButton from "./RinButton.vue";
 
@@ -28,6 +28,13 @@ const emit = defineEmits<{
 
 const copied = ref(false);
 let resetTimer: ReturnType<typeof setTimeout> | null = null;
+
+onBeforeUnmount(() => {
+  if (resetTimer !== null) {
+    clearTimeout(resetTimer);
+    resetTimer = null;
+  }
+});
 
 async function handleCopy() {
   await copyToClipboard(props.code, {

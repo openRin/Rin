@@ -69,19 +69,8 @@ describe("system-notices", () => {
   test("refreshSystemNotices skips admin-only checks for non-admins and runs them for admins", async () => {
     let migCalls = 0;
     let mirrorCalls = 0;
-    let staleCalls = 0;
 
     spies.push(
-      spyOn(coreApi, "listStaleRenders").mockImplementation(async () => {
-        staleCalls += 1;
-        return {
-          currentRenderVersion: 2,
-          items: [],
-          outdatedCount: 0,
-          fallbackCount: 0,
-          minCachedVersion: null,
-        };
-      }),
       spyOn(coreApi, "getMigrationStatus").mockImplementation(async () => {
         migCalls += 1;
         return { applied: [], pending: ["0004_extra.sql"], total: 1 };
@@ -101,12 +90,10 @@ describe("system-notices", () => {
     );
 
     await refreshSystemNotices(false, true);
-    expect(staleCalls).toBe(1);
     expect(migCalls).toBe(0);
     expect(mirrorCalls).toBe(0);
 
     await refreshSystemNotices(true, true);
-    expect(staleCalls).toBe(2);
     expect(migCalls).toBe(1);
     expect(mirrorCalls).toBe(1);
     expect(migrationState.pending).toEqual(["0004_extra.sql"]);

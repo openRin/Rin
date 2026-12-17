@@ -15,7 +15,6 @@ import type {
   AdminSlotDefinition,
   AdminSlotName,
 } from "@openrin/plugin-kernel/admin";
-import type { PluginConfigSchema } from "@openrin/plugin-kernel/schema";
 import { type Component, computed, shallowRef } from "vue";
 import type { RouteRecordRaw, Router } from "vue-router";
 import { getAdminLocale } from "./i18n.ts";
@@ -58,7 +57,6 @@ function shallowBoolMapEqual(
 export function createAdminPluginHost(entries: readonly ReconcilePluginEntry[] = []) {
   const navItemsRef = shallowRef<RegisteredAdminNavItem[]>([]);
   const slotsRef = shallowRef<Map<string, RegisteredAdminSlotItem[]>>(new Map());
-  const configSchemasRef = shallowRef<Map<string, PluginConfigSchema>>(new Map());
   const resourceManifestsRef = shallowRef<ResourceUiManifest[]>([]);
   const pluginStatesRef = shallowRef<Record<string, boolean>>({});
   const pluginMessagesRef = shallowRef<Map<string, Record<string, Record<string, string>>>>(
@@ -69,14 +67,13 @@ export function createAdminPluginHost(entries: readonly ReconcilePluginEntry[] =
 
   const navItemsBacking: RegisteredAdminNavItem[] = [];
   const slotsBacking = new Map<string, RegisteredAdminSlotItem[]>();
-  const configSchemasBacking = new Map<string, PluginConfigSchema>();
   const pluginMessagesBacking = new Map<string, Record<string, Record<string, string>>>();
   let batchDepth = 0;
   let navDirty = false;
   let slotsDirty = false;
-  let schemasDirty = false;
   let messagesDirty = false;
   let lastStatesSnapshot: Record<string, boolean> | null = null;
+  let reconcileQueue: Promise<void> = Promise.resolve();
 
   const flushReactiveRefs = () => {
     if (navDirty) {
@@ -93,10 +90,6 @@ export function createAdminPluginHost(entries: readonly ReconcilePluginEntry[] =
       }
       slotsRef.value = next;
       slotsDirty = false;
-    }
-    if (schemasDirty) {
-      configSchemasRef.value = new Map(configSchemasBacking);
-      schemasDirty = false;
     }
     if (messagesDirty) {
       const next = new Map<string, Record<string, Record<string, string>>>();
@@ -216,49 +209,45 @@ export function createAdminPluginHost(entries: readonly ReconcilePluginEntry[] =
         if (batchDepth === 0) flushReactiveRefs();
       };
     },
-    registerConfigSchema(id: string, schema: PluginConfigSchema): Disposer {
-      configSchemasBacking.set(id, schema);
-      schemasDirty = true;
-      if (batchDepth === 0) flushReactiveRefs();
-      return () => {
-        if (configSchemasBacking.delete(id)) {
-          schemasDirty = true;
-          if (batchDepth === 0) flushReactiveRefs();
-        }
-      };
+    registerConfigSchema(): Disposer {
+      return () => {};
     },
   };
 
   kernel.provide("admin", registry);
 
-  async function reconcile(states: Record<string, boolean>): Promise<void> {
-    if (shallowBoolMapEqual(lastStatesSnapshot, states)) {
-      return;
-    }
+  function reconcile(states: Record<string, boolean>): Promise<void> {
     const nextStates = { ...states };
-    lastStatesSnapshot = nextStates;
-    pluginStatesRef.value = nextStates;
-
-    batchDepth++;
-    try {
-      await reconciler.reconcile(nextStates);
-    } finally {
-      batchDepth--;
-      if (batchDepth === 0) {
-        flushReactiveRefs();
+    const run = reconcileQueue.then(async () => {
+      if (shallowBoolMapEqual(lastStatesSnapshot, nextStates)) {
+        return;
       }
-    }
 
-    const targetRouter = routerRef ?? boundRouter;
-    if (targetRouter) {
-      const current = targetRouter.currentRoute.value;
-      const featureId = (current.meta?.featureId ?? current.params?.pluginId) as
-        | FeatureId
-        | undefined;
-      if (featureId && states[featureId] === false) {
-        await targetRouter.replace("/");
+      batchDepth++;
+      try {
+        await reconciler.reconcile(nextStates);
+        lastStatesSnapshot = nextStates;
+        pluginStatesRef.value = nextStates;
+      } finally {
+        batchDepth--;
+        if (batchDepth === 0) {
+          flushReactiveRefs();
+        }
       }
-    }
+
+      const targetRouter = routerRef ?? boundRouter;
+      if (targetRouter) {
+        const current = targetRouter.currentRoute.value;
+        const featureId = (current.meta?.featureId ?? current.params?.pluginId) as
+          | FeatureId
+          | undefined;
+        if (featureId && nextStates[featureId] === false) {
+          await targetRouter.replace("/");
+        }
+      }
+    });
+    reconcileQueue = run.catch(() => {});
+    return run;
   }
 
   return {
@@ -345,7 +334,7 @@ export function getAdminSlotItems(slot: AdminSlotName): RegisteredAdminSlotItem[
 }
 
 export const adminRootComponents = computed(() =>
-  getAdminSlotItems("root:overlay").map((item) => item.component),
+  getAdminSlotItems("root:overlay").map((item) => ({ id: item.id, component: item.component })),
 );
 
 export function lookupAdminPluginMessage(locale: SupportedLocale, key: string): string | undefined {

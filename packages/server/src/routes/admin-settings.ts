@@ -27,7 +27,6 @@ import type { RinEnv, ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
 import { requirePermission } from "../middleware/auth.ts";
 import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
-import { invalidateFeatureStatesCache } from "../middleware/feature.ts";
 import { invalidateServerPluginSnapshot, type ServerPluginHost } from "../plugin-host.ts";
 import { Router } from "../router.ts";
 import { invalidateOAuthConfigCache } from "../runtime-caches.ts";
@@ -448,7 +447,7 @@ export function createAdminSettingsRoutes(
       );
 
       if (input.corsOrigins !== undefined) {
-        invalidateCorsOriginsCache();
+        invalidateCorsOriginsCache(c.env.DB);
       }
       if (input.siteFavicon !== undefined || input.storage !== undefined) {
         invalidateMetaSettingCaches(c.env.DB);
@@ -514,7 +513,6 @@ export function createAdminSettingsRoutes(
         lockedIds,
       );
       const cacheEpoch = parseCacheEpochFromBatchResult(batchResults[1]);
-      invalidateFeatureStatesCache(c.env.DB);
       invalidateServerPluginSnapshot(c.env.DB);
       if (host) {
         // Auto-apply pending migrations for any newly enabled plugin
@@ -523,9 +521,9 @@ export function createAdminSettingsRoutes(
           .filter((m) => m.pluginId && merged[m.pluginId]);
         if (newlyEnabledMigs.length > 0) {
           const { applyPendingMigrations } = await import("@openrin/db/migrations");
-          await applyPendingMigrations(rawDb, newlyEnabledMigs).catch(() => {});
+          await applyPendingMigrations(rawDb, newlyEnabledMigs);
         }
-        await host.reconcile(c.env, c.env.DB);
+        await host.reconcile(c.env, c.get("db"));
       }
       return c.json({ ok: true, modules: merged, cacheEpoch });
     },
@@ -576,9 +574,8 @@ export function createAdminSettingsRoutes(
   app.post("/migrations/apply", requirePermission("site:manage"), async (c) => {
     const { applyPendingMigrations } = await import("@openrin/db/migrations");
     const result = await applyPendingMigrations(c.get("rawDb"), host?.getAllMigrations());
-    invalidateFeatureStatesCache(c.env.DB);
-    invalidateServerPluginSnapshot(c.get("rawDb"));
-    invalidateMetaSettingCaches();
+    invalidateServerPluginSnapshot(c.env.DB);
+    invalidateMetaSettingCaches(c.env.DB);
     return c.json(result);
   });
 

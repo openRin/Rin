@@ -1,6 +1,6 @@
 import type { SearchHitDTO, SearchResponseDTO, SupportedLocale } from "@openrin/contracts";
 import { escapeLikePattern, PUBLIC_ENTRY_LISTED_SQL, sanitizeFtsQuery } from "@openrin/core";
-import { normalizeLocaleTag } from "@openrin/i18n";
+import { normalizeLocaleTag } from "@openrin/i18n/routing";
 import {
   parseOptionalPagination,
   Router,

@@ -85,22 +85,3 @@ export class ServiceRegistry {
     }
   }
 }
-
-/**
- * Optional Cordis-style base class for stateful services.
- */
-export abstract class Service<TConfig = Record<string, unknown>> {
-  static readonly inject?:
-    | readonly string[]
-    | { required?: readonly string[]; optional?: readonly string[] };
-  protected readonly ctx: PluginRuntimeContext;
-  protected readonly config: TConfig;
-
-  constructor(ctx: PluginRuntimeContext, config: TConfig) {
-    this.ctx = ctx;
-    this.config = config;
-  }
-
-  start?(): void | Promise<void>;
-  stop?(): void | Promise<void>;
-}

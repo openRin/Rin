@@ -1,5 +1,6 @@
 import type { Permission, UserDTO } from "@openrin/contracts";
 import type { RinDatabase } from "@openrin/db";
+import type { McpService, PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import { attachInternalContext } from "../middleware/internal-context.ts";
 import {
   projectEntryDetail,
@@ -469,6 +470,29 @@ export const CORE_MCP_TOOLS: readonly McpToolDefinition[] = MCP_TOOLS.filter((t)
 
 export function getPluginMcpTools(pluginId: string): McpToolDefinition[] {
   return MCP_TOOLS.filter((t) => PLUGIN_MCP_TOOL_OWNERS[t.name] === pluginId);
+}
+
+export function registerPluginMcpTools(ctx: PluginRuntimeContext, pluginId: string): void {
+  ctx.inject(["mcp"], (mcpCtx) => {
+    const mcp = mcpCtx.require("mcp") as McpService;
+    for (const tool of getPluginMcpTools(pluginId)) {
+      mcpCtx.onDispose(
+        mcp.registerTool({
+          name: tool.name,
+          description: tool.description,
+          inputSchema: tool.inputSchema,
+          mutating: tool.mutating,
+          anyPermissions: tool.anyPermissions,
+          execute: (args, execCtx) =>
+            tool.execute(args, {
+              ...execCtx,
+              db: (execCtx.db ?? execCtx.rawDb) as unknown as McpToolContext["db"],
+              rawDb: execCtx.rawDb as unknown as D1Database,
+            }),
+        }),
+      );
+    }
+  });
 }
 
 export async function executeMcpTool(

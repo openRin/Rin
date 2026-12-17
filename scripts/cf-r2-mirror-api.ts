@@ -78,11 +78,14 @@ export async function ensureR2Bucket(params: {
         },
       );
       if (res.status === 200 || res.status === 201) {
+        await res.body?.cancel().catch(() => {});
         return { ok: true, created: true };
       }
       if (res.status === 409) {
+        await res.body?.cancel().catch(() => {});
         return { ok: true, created: false };
       }
+      await res.body?.cancel().catch(() => {});
       if (res.status === 401 || res.status === 403) {
         return { ok: false, skippedReason: `HTTP ${res.status} (insufficient R2 permission)` };
       }
@@ -155,15 +158,19 @@ export async function ensureR2CustomDomain(params: {
         { method: "GET", headers },
       );
       if (existingRes.status === 200) {
+        await existingRes.body?.cancel().catch(() => {});
         return { ok: true, created: false };
       }
+      await existingRes.body?.cancel().catch(() => {});
 
       let res = await tryAttach();
       if (res.status === 200 || res.status === 201) {
+        await res.body?.cancel().catch(() => {});
         return { ok: true, created: true };
       }
 
       if (res.status === 409) {
+        await res.body?.cancel().catch(() => {});
         const recordsRes = await fetchImpl(
           `${CF_API_BASE}/accounts/${accountEncoded}/workers/domains/records?hostname=${domainEncoded}`,
           { method: "GET", headers },
@@ -183,20 +190,27 @@ export async function ensureR2CustomDomain(params: {
               `${CF_API_BASE}/accounts/${accountEncoded}/workers/domains/records/${encodeURIComponent(match.id)}`,
               { method: "DELETE", headers },
             );
+            await delRes.body?.cancel().catch(() => {});
             if (delRes.ok) {
               res = await tryAttach();
               if (res.status === 200 || res.status === 201) {
+                await res.body?.cancel().catch(() => {});
                 return { ok: true, created: true };
               }
             }
           }
+        } else {
+          await recordsRes.body?.cancel().catch(() => {});
         }
+        await res.body?.cancel().catch(() => {});
         return {
           ok: false,
           skippedReason:
             "HTTP 409 (domain is already bound to another Worker or DNS record; remove the conflicting domain/DNS record in Cloudflare Dashboard first)",
         };
       }
+
+      await res.body?.cancel().catch(() => {});
 
       if (res.status === 401 || res.status === 403) {
         return { ok: false, skippedReason: `HTTP ${res.status} (insufficient R2 permission)` };
@@ -326,18 +340,26 @@ export async function purgeZoneUrls(params: {
   if (params.urls.length === 0) return true;
   const fetchImpl = params.fetchImpl ?? fetch;
   try {
-    const res = await fetchImpl(
-      `${CF_API_BASE}/zones/${encodeURIComponent(params.zoneId)}/purge_cache`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${params.apiToken}`,
-          "Content-Type": "application/json",
+    let allOk = true;
+    for (let i = 0; i < params.urls.length; i += 30) {
+      const chunk = params.urls.slice(i, i + 30);
+      const res = await fetchImpl(
+        `${CF_API_BASE}/zones/${encodeURIComponent(params.zoneId)}/purge_cache`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${params.apiToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ files: chunk }),
         },
-        body: JSON.stringify({ files: params.urls }),
-      },
-    );
-    return res.ok;
+      );
+      await res.body?.cancel().catch(() => {});
+      if (!res.ok) {
+        allOk = false;
+      }
+    }
+    return allOk;
   } catch {
     return false;
   }

@@ -13,12 +13,12 @@ import {
   RinInput,
   RinRow,
   RinSelect,
-  RinTextarea,
   toast,
 } from "@openrin/ui";
 import { Pencil, Plus, Trash2 } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
+import SchemaFieldList from "../components/SchemaFieldList.vue";
 
 const route = useRoute();
 const { t } = useAdminI18n();
@@ -59,10 +59,14 @@ function rowKey(row: Record<string, unknown>): string {
   return String(row[pk] ?? "");
 }
 
+let loadSeq = 0;
+
 async function loadAll() {
+  const seq = ++loadSeq;
   loading.value = true;
   try {
     const { resources } = await coreApi.getAdminResourcesManifest();
+    if (seq !== loadSeq) return;
     const found =
       resources.find((r) => r.pluginId === pluginId.value && r.id === resourceId.value) ?? null;
     manifest.value = found;
@@ -77,23 +81,45 @@ async function loadAll() {
       q: search.value || undefined,
       filters: filterValues.value,
     });
+    if (seq !== loadSeq) return;
     items.value = listRes.items;
     total.value = listRes.total;
     selectedIds.value = [];
   } catch (err) {
-    toast.error(err instanceof Error ? err.message : t("common.error"));
+    if (seq === loadSeq) {
+      toast.error(err instanceof Error ? err.message : t("common.error"));
+    }
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) {
+      loading.value = false;
+    }
+  }
+}
+
+function resetPageAndLoad() {
+  if (page.value !== 1) {
+    page.value = 1;
+  } else {
+    void loadAll();
   }
 }
 
 watch(
-  () => [pluginId.value, resourceId.value, page.value] as const,
+  () => [pluginId.value, resourceId.value] as const,
   () => {
-    void loadAll();
+    search.value = "";
+    filterValues.value = {};
+    selectedIds.value = [];
+    formOpen.value = false;
+    editingRowId.value = null;
+    resetPageAndLoad();
   },
   { immediate: true },
 );
+
+watch(page, () => {
+  void loadAll();
+});
 
 function toggleSelection(id: string, checked: boolean) {
   selectedIds.value = checked
@@ -160,8 +186,12 @@ async function deleteRow(row: Record<string, unknown>) {
     tone: "danger",
   });
   if (!ok) return;
-  await coreApi.deleteAdminResource(pluginId.value, resourceId.value, id);
-  await loadAll();
+  try {
+    await coreApi.deleteAdminResource(pluginId.value, resourceId.value, id);
+    await loadAll();
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : t("common.error"));
+  }
 }
 
 async function runAction(actionId: string, ids: string[], confirmMsg?: string) {
@@ -176,8 +206,12 @@ async function runAction(actionId: string, ids: string[], confirmMsg?: string) {
     });
     if (!ok) return;
   }
-  await coreApi.runAdminResourceAction(pluginId.value, resourceId.value, actionId, ids);
-  await loadAll();
+  try {
+    await coreApi.runAdminResourceAction(pluginId.value, resourceId.value, actionId, ids);
+    await loadAll();
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : t("common.error"));
+  }
 }
 </script>
 
@@ -197,14 +231,14 @@ async function runAction(actionId: string, ids: string[], confirmMsg?: string) {
               v-model="search"
               type="search"
               :placeholder="t('nav.search')"
-              @keyup.enter="page = 1; loadAll()"
+              @keyup.enter="resetPageAndLoad()"
             />
             <RinSelect
               v-for="f in manifest.filters"
               :key="f.key"
               :model-value="filterValues[f.key] ?? ''"
               :options="[{ label: f.label, value: '' }, ...f.options]"
-              @update:model-value="filterValues[f.key] = $event; page = 1; loadAll()"
+              @update:model-value="filterValues[f.key] = $event; resetPageAndLoad()"
             />
             <RinButton
               v-for="act in batchActions"
@@ -280,27 +314,7 @@ async function runAction(actionId: string, ids: string[], confirmMsg?: string) {
 
     <RinDialog v-model:open="formOpen" :title="manifest?.label ?? ''" size="md">
       <RinColumn :gap="3">
-        <template v-for="f in formFields" :key="f.key">
-          <RinSelect
-            v-if="f.type === 'select'"
-            :model-value="String(formDraft[f.key] ?? '')"
-            :label="f.label"
-            :options="f.options"
-            @update:model-value="formDraft[f.key] = $event"
-          />
-          <RinTextarea
-            v-else-if="f.type === 'textarea'"
-            :model-value="String(formDraft[f.key] ?? '')"
-            :label="f.label"
-            @update:model-value="formDraft[f.key] = $event"
-          />
-          <RinInput
-            v-else
-            :model-value="String(formDraft[f.key] ?? '')"
-            :label="f.label"
-            @update:model-value="formDraft[f.key] = $event"
-          />
-        </template>
+        <SchemaFieldList :fields="formFields" :draft="formDraft" id-prefix="res" />
         <RinRow justify="end" :gap="2">
           <RinButton variant="secondary" @click="formOpen = false">{{ t("common.cancel") }}</RinButton>
           <RinButton variant="primary" :loading="saving" @click="saveForm">{{ t("common.save") }}</RinButton>

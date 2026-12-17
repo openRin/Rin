@@ -33,16 +33,8 @@ export async function readSetting<T>(db: D1Database, key: string, fallback: T): 
 }
 
 export async function bumpCacheEpoch(db: D1Database): Promise<number> {
-  const result = await db
-    .prepare(
-      "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, '2', 1, ?) " +
-        "ON CONFLICT(key) DO UPDATE SET value_json = CAST(COALESCE(CAST(site_settings.value_json AS INTEGER), 1) + 1 AS TEXT), is_public = 1, updated_at = excluded.updated_at " +
-        "RETURNING value_json",
-    )
-    .bind(SETTING_KEYS.CACHE_EPOCH, new Date().toISOString())
-    .first<{ value_json?: string }>();
-  const parsed = result?.value_json ? Number.parseInt(result.value_json, 10) : Number.NaN;
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 2;
+  const result = await prepareCacheEpochBumpStatement(db).all<{ value_json?: string }>();
+  return parseCacheEpochFromBatchResult(result);
 }
 
 export interface SiteSettingBatchEntry {

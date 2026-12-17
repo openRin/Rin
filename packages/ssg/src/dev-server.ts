@@ -24,7 +24,12 @@ const MIME_TYPES: Record<string, string> = {
 const LIVE_RELOAD_SNIPPET = `<script>new EventSource('/__rin_ssg_events').addEventListener('reload',()=>location.reload());</script>`;
 
 function resolveFileInOutDir(outDir: string, reqPath: string, base: string): string | null {
-  let pathPart = decodeURIComponent(reqPath.split("?")[0] || "/");
+  let pathPart: string;
+  try {
+    pathPart = decodeURIComponent(reqPath.split("?")[0] || "/");
+  } catch {
+    return null;
+  }
   if (base !== "/" && pathPart.startsWith(base)) {
     pathPart = `/${pathPart.slice(base.length)}`;
   } else if (base !== "/" && `${pathPart}/` === base) {
@@ -32,6 +37,7 @@ function resolveFileInOutDir(outDir: string, reqPath: string, base: string): str
   }
 
   const safeRel = pathPart.replace(/^\/+/, "").replace(/\.\./g, "");
+  const rootPrefix = outDir.endsWith("/") ? outDir : `${outDir}/`;
   const candidates = [
     join(outDir, safeRel),
     join(outDir, safeRel, "index.html"),
@@ -39,8 +45,12 @@ function resolveFileInOutDir(outDir: string, reqPath: string, base: string): str
   ];
 
   for (const candidate of candidates) {
-    if (existsSync(candidate) && statSync(candidate).isFile()) {
-      return candidate;
+    const resolved = resolve(candidate);
+    if (resolved !== outDir && !resolved.startsWith(rootPrefix)) {
+      continue;
+    }
+    if (existsSync(resolved) && statSync(resolved).isFile()) {
+      return resolved;
     }
   }
   return null;
@@ -124,22 +134,38 @@ export async function devStaticSite(
     injectReload: true,
   });
 
+  let rebuildRunning = false;
+  let rebuildPending = false;
+  const runRebuild = async () => {
+    if (rebuildRunning) {
+      rebuildPending = true;
+      return;
+    }
+    rebuildRunning = true;
+    try {
+      do {
+        rebuildPending = false;
+        const cfg = await resolveConfig();
+        await buildStaticSite(cfg, { isDev: true });
+        for (const client of sseClients) {
+          client.write("event: reload\ndata: 1\n\n");
+        }
+      } while (rebuildPending);
+    } catch (err) {
+      console.error("[rin-ssg] rebuild failed:", err);
+    } finally {
+      rebuildRunning = false;
+    }
+  };
+
   const watchers = (opts.watchDirs ?? [])
     .filter((d) => existsSync(d))
     .map((dir) => {
       let timer: ReturnType<typeof setTimeout> | null = null;
       return watch(dir, { recursive: true }, () => {
         if (timer) clearTimeout(timer);
-        timer = setTimeout(async () => {
-          try {
-            const cfg = await resolveConfig();
-            await buildStaticSite(cfg, { isDev: true });
-            for (const client of sseClients) {
-              client.write("event: reload\ndata: 1\n\n");
-            }
-          } catch (err) {
-            console.error("[rin-ssg] rebuild failed:", err);
-          }
+        timer = setTimeout(() => {
+          void runRebuild();
         }, 120);
       });
     });

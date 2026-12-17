@@ -48,7 +48,8 @@ Common server capabilities:
 - `server.on(event, handler)`: Subscribes to core events such as `entry:published`, `entry:deleted`, and `comment:created`.
 - `ctx.provide` and `ctx.inject`: Expose shared services, or declare required dependencies (top-level `inject` array) and optional reactive dependencies (`ctx.inject([...], cb)` inside `apply`). Built-in plugins such as `comments`, `moments`, `friends`, `search`, and `analytics` integrate with `mcp` this way.
 - `resources.register(pluginId, spec)` (`@openrin/edge-core/resources`): Exposes a plugin-owned D1 table as a full Admin CRUD page and `/api/v1/admin/resources/*` API without writing Vue boilerplate.
-- `@openrin/edge-core/static` and `live`: Register cacheable pages with `staticEngine.page()` / `invalidate(tags)` and dynamic `<cf-live>` fragments with `live.fragment()`.
+- `@openrin/edge-core/live`: Register dynamic `<cf-live>` fragments with `live.fragment()`.
+- `cacheScopeMiddleware(scope)` (`@openrin/server/plugin-helpers`): Set `X-Rin-Cache-Scope` headers on mutating plugin routes so PoP Edge Cache and the R2 mirror invalidate cleanly.
 
 ## SSR Entry (`entries.ssr`)
 

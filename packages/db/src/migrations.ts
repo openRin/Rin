@@ -155,7 +155,6 @@ export async function applyPendingMigrations(
       if (!isDuplicateColumnError(err)) {
         throw err;
       }
-      // Legacy DBs may have columns added outside d1_migrations; apply remaining statements idempotently.
       for (const s of stmts) {
         try {
           await db.prepare(s).run();

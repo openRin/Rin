@@ -1,11 +1,8 @@
 <script setup lang="ts">
 import {
   applyPendingMigrations,
-  dismissRenderUpgradePrompt,
   migrationState,
-  RENDER_VERSION,
-  renderVersionState,
-  runBatchRerender,
+  PluginSlot,
   sessionState,
   useAdminI18n,
   useMirrorSync,
@@ -19,7 +16,7 @@ import {
   RinProgress,
   RinRow,
 } from "@openrin/ui";
-import { Database, Layers, RefreshCw } from "lucide-vue-next";
+import { Database, Layers } from "lucide-vue-next";
 import { computed } from "vue";
 import { useRoute } from "vue-router";
 
@@ -36,36 +33,12 @@ const showMirrorNotice = computed(() => {
   if (!mirrorStatus.value.initialized) return true;
   return syncingMirror.value && route.path !== "/settings";
 });
-const showRenderNotice = computed(
-  () =>
-    (renderVersionState.promptOpen && renderVersionState.outdatedCount > 0) ||
-    renderVersionState.rerendering,
-);
-const hasVersionUpgrade = computed(
-  () =>
-    renderVersionState.outdatedCount > 0 &&
-    renderVersionState.minCachedVersion !== null &&
-    renderVersionState.minCachedVersion < RENDER_VERSION,
-);
-
-const hasAnyNotice = computed(
-  () => showMigrations.value || showMirrorNotice.value || showRenderNotice.value,
-);
-
 const mirrorTotal = computed(() => mirrorJob.value?.total ?? 0);
 const mirrorCompleted = computed(() => mirrorJob.value?.completed ?? 0);
-
-const renderProgressPercent = computed(() => {
-  if (!renderVersionState.progressTotal) return 0;
-  return Math.min(
-    100,
-    Math.round((renderVersionState.progressDone / renderVersionState.progressTotal) * 100),
-  );
-});
 </script>
 
 <template>
-  <RinColumn v-if="hasAnyNotice" :gap="3" class="admin-system-notices">
+  <RinColumn :gap="3" class="admin-system-notices">
     <RinCallout
       v-if="showMigrations"
       tone="warning"
@@ -145,69 +118,6 @@ const renderProgressPercent = computed(() => {
       />
     </RinCallout>
 
-    <RinCallout
-      v-if="showRenderNotice"
-      tone="info"
-      :title="
-        hasVersionUpgrade
-          ? t('adminEntries.renderUpgradeTitle', { version: RENDER_VERSION })
-          : t('adminEntries.rerenderRunningTitle')
-      "
-      :description="
-        hasVersionUpgrade
-          ? t('adminEntries.renderUpgradeDesc', {
-              count: renderVersionState.outdatedCount,
-              minVersion: renderVersionState.minCachedVersion ?? RENDER_VERSION,
-            })
-          : t('adminEntries.rerenderRunningDesc')
-      "
-    >
-      <template #icon>
-        <RefreshCw :size="16" />
-      </template>
-      <template #badges>
-        <template v-if="hasVersionUpgrade">
-          <RinBadge tone="warning">v{{ renderVersionState.minCachedVersion }}</RinBadge>
-          <span class="rin-text" data-size="xs" data-tone="muted">→</span>
-        </template>
-        <RinBadge tone="accent">v{{ RENDER_VERSION }}</RinBadge>
-      </template>
-      <template #actions>
-        <RinButton
-          v-if="hasVersionUpgrade"
-          variant="secondary"
-          size="sm"
-          :disabled="renderVersionState.rerendering"
-          @click="dismissRenderUpgradePrompt"
-        >
-          {{ t("adminEntries.renderUpgradeLater") }}
-        </RinButton>
-        <RinButton
-          variant="primary"
-          size="sm"
-          :disabled="renderVersionState.rerendering"
-          @click="runBatchRerender(t)"
-        >
-          <RefreshCw :size="14" />
-          <span>
-            {{
-              renderVersionState.rerendering
-                ? t("adminEntries.rerendering")
-                : t("adminEntries.renderUpgradeNow")
-            }}
-          </span>
-        </RinButton>
-      </template>
-      <RinProgress
-        v-if="renderVersionState.rerendering"
-        :value="renderProgressPercent"
-        :label="
-          t('adminEntries.rerenderProgress', {
-            done: renderVersionState.progressDone,
-            total: renderVersionState.progressTotal,
-          })
-        "
-      />
-    </RinCallout>
+    <PluginSlot name="shell:notices" />
   </RinColumn>
 </template>

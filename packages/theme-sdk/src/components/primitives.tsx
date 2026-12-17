@@ -51,14 +51,19 @@ function buildPassthrough(
   if (props["aria-hidden"] !== undefined) out["aria-hidden"] = props["aria-hidden"];
   if (props["aria-current"] !== undefined) out["aria-current"] = props["aria-current"];
 
-  for (const [key, val] of Object.entries(props)) {
+  const rawProps = props as Record<string, unknown>;
+  for (const key in rawProps) {
+    if (!Object.hasOwn(rawProps, key)) continue;
+    const val = rawProps[key];
     if (key.startsWith("data-") && val !== undefined && val !== false) {
       out[key] = val === true ? "" : val;
     }
   }
 
   if (extra) {
-    for (const [key, val] of Object.entries(extra)) {
+    for (const key in extra) {
+      if (!Object.hasOwn(extra, key)) continue;
+      const val = extra[key];
       if (val !== undefined && val !== false) {
         out[key] = val;
       }

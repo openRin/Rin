@@ -8,6 +8,7 @@ import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "
 import { findMany, prepUpdate, type TableRow } from "@openrin/db";
 import {
   AppError,
+  cacheScopeMiddleware,
   hashPassword,
   invalidateAuthCache,
   parseIdParam,
@@ -32,6 +33,7 @@ interface DeleteUserDiagnosticRow {
 export function createUserRoutes() {
   const app = new Router<ServerEnv>();
   app.use("*", requirePermission("users:manage"));
+  app.use("*", cacheScopeMiddleware("none"));
 
   app.get("/", async (c) => {
     const rows = await findMany(c.get("db"), "users", { orderBy: "id ASC" });

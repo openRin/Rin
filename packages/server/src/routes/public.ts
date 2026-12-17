@@ -12,7 +12,7 @@ import {
   parseLockedModuleIds,
   resolveModuleStates,
 } from "@openrin/core";
-import { normalizeLocaleTag } from "@openrin/i18n";
+import { normalizeLocaleTag } from "@openrin/i18n/routing";
 import type { ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";
 import { Router } from "../router.ts";

@@ -242,18 +242,24 @@ function decodeHtmlEntities(value: string): string {
     return value;
   }
   return value
-    .replace(/&#x([0-9a-f]+);?/gi, (_, hex: string) => {
+    .replace(/&#x([0-9a-f]+);?/gi, (full, hex: string) => {
       const code = Number.parseInt(hex, 16);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : "";
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : full;
     })
-    .replace(/&#([0-9]+);?/g, (_, dec: string) => {
+    .replace(/&#([0-9]+);?/g, (full, dec: string) => {
       const code = Number.parseInt(dec, 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : "";
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : full;
     })
     .replace(/&colon;/gi, ":")
     .replace(/&tab;/gi, "\t")
     .replace(/&newline;/gi, "\n")
     .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
     .replace(/&quot;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'");
 }
@@ -365,11 +371,20 @@ const SVG_CAMELCASE_ATTRS: Record<string, string> = {
   refy: "refY",
 };
 
-function escapeAttrValue(value: string): string {
-  if (value.indexOf("&") === -1 && value.indexOf('"') === -1 && value.indexOf("<") === -1) {
+function escapeAttrValue(value: string, escapeGt = false): string {
+  if (
+    value.indexOf("&") === -1 &&
+    value.indexOf('"') === -1 &&
+    value.indexOf("<") === -1 &&
+    (!escapeGt || value.indexOf(">") === -1)
+  ) {
     return value;
   }
-  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  let out = value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  if (escapeGt) {
+    out = out.replace(/>/g, "&gt;");
+  }
+  return out;
 }
 
 function isAttrNameStart(code: number): boolean {
@@ -480,7 +495,11 @@ function sanitizeTagAttributes(
     }
 
     if (tagName === "input") {
-      if (attrName === "type" && rawVal.toLowerCase() !== "checkbox") {
+      if (attrName === "type") {
+        if (rawVal.toLowerCase() !== "checkbox") {
+          return ' type="checkbox" disabled';
+        }
+        result.push('type="checkbox"');
         continue;
       }
       if (attrName === "checked" || attrName === "disabled") {
@@ -514,6 +533,11 @@ function sanitizeTagAttributes(
     }
     if (tagName === "a" && attrName === "rel") {
       hasRel = true;
+      const tokens = rawVal.split(/\s+/).filter(Boolean);
+      if (!tokens.includes("noopener")) tokens.push("noopener");
+      if (!tokens.includes("noreferrer")) tokens.push("noreferrer");
+      result.push(`rel="${escapeAttrValue(tokens.join(" "))}"`);
+      continue;
     }
 
     const emitName = SVG_CAMELCASE_ATTRS[attrName] ?? attrName;
@@ -522,6 +546,11 @@ function sanitizeTagAttributes(
     } else {
       result.push(`${emitName}="${escapeAttrValue(rawVal)}"`);
     }
+  }
+
+  if (tagName === "input") {
+    if (!result.includes('type="checkbox"')) result.unshift('type="checkbox"');
+    if (!result.includes("disabled")) result.push("disabled");
   }
 
   if (tagName === "a" && hasExternalTargetBlank && !hasRel) {
@@ -573,43 +602,8 @@ const SAFE_SRCDOC_SANDBOX_TOKENS = new Set([
   "allow-presentation",
 ]);
 
-function decodeAttrEntities(value: string): string {
-  return value.replace(
-    /&(#x[0-9a-f]+;?|#[0-9]+;?|lt;|gt;|quot;|apos;|amp;)/gi,
-    (full, entity: string) => {
-      const lower = entity.toLowerCase();
-      if (lower === "lt;") return "<";
-      if (lower === "gt;") return ">";
-      if (lower === "quot;") return '"';
-      if (lower === "apos;") return "'";
-      if (lower === "amp;") return "&";
-      if (lower.startsWith("#x")) {
-        const code = Number.parseInt(lower.slice(2).replace(/;$/, ""), 16);
-        return Number.isFinite(code) && code > 0 && code <= 0x10ffff
-          ? String.fromCodePoint(code)
-          : full;
-      }
-      if (lower.startsWith("#")) {
-        const code = Number.parseInt(lower.slice(1).replace(/;$/, ""), 10);
-        return Number.isFinite(code) && code > 0 && code <= 0x10ffff
-          ? String.fromCodePoint(code)
-          : full;
-      }
-      return full;
-    },
-  );
-}
-
-function escapeIframeAttrValue(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-}
-
 function sanitizeIframeSrc(rawValue: string): string | null {
-  const decoded = decodeAttrEntities(rawValue).trim();
+  const decoded = decodeHtmlEntities(rawValue).trim();
   if (!decoded) {
     return null;
   }
@@ -684,11 +678,11 @@ function sanitizeIframeTag(rawAttrs: string): string {
 
   const attrs: string[] = [];
   if (safeSrc) {
-    attrs.push(`src="${escapeIframeAttrValue(safeSrc)}"`);
+    attrs.push(`src="${escapeAttrValue(safeSrc)}"`);
   }
   if (hasSrcdoc) {
-    const decodedSrcdoc = decodeAttrEntities(parsed.get("srcdoc") ?? "");
-    attrs.push(`srcdoc="${escapeIframeAttrValue(decodedSrcdoc)}"`);
+    const decodedSrcdoc = decodeHtmlEntities(parsed.get("srcdoc") ?? "");
+    attrs.push(`srcdoc="${escapeAttrValue(decodedSrcdoc, true)}"`);
   }
 
   for (const [name, val] of parsed) {

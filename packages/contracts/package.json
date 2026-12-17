@@ -28,7 +28,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./lite": "./src/lite.ts",
-    "./router": "./src/router.ts"
+    "./router": "./src/router.ts",
+    "./validate": "./src/validate.ts"
   },
   "scripts": {
     "check": "tsc --noEmit"

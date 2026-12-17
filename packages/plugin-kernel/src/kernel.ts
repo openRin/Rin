@@ -157,7 +157,16 @@ export class Kernel implements FiberHost, KernelContextBackend {
     if (!parent) {
       const existing = this.fibers.get(id);
       if (existing) {
-        void existing.dispose();
+        this.fibers.set(id, fiber);
+        this.trackTransition(
+          existing.dispose().then(() => {
+            if (this.fibers.get(id) === fiber) {
+              return fiber.start();
+            }
+            return undefined;
+          }),
+        );
+        return fiber;
       }
       this.fibers.set(id, fiber);
     }
@@ -166,6 +175,10 @@ export class Kernel implements FiberHost, KernelContextBackend {
   }
 
   getFiber(id: string): PluginFiberHandle | undefined {
+    return this.fibers.get(id);
+  }
+
+  getFiberInstance(id: string): Fiber | undefined {
     return this.fibers.get(id);
   }
 

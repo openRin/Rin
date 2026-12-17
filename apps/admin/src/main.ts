@@ -12,8 +12,12 @@ import { router } from "./router/index.ts";
 
 initAdminPluginHost(BUNDLED_ADMIN_PLUGINS);
 attachAdminRouter(router);
-void reconcileAdminPlugins(moduleStates.value).then(() => {
-  const app = createApp(App);
-  app.use(router);
-  app.mount("#app");
-});
+void reconcileAdminPlugins(moduleStates.value)
+  .catch((err) => {
+    console.error("[admin] initial plugin reconcile failed:", err);
+  })
+  .finally(() => {
+    const app = createApp(App);
+    app.use(router);
+    app.mount("#app");
+  });

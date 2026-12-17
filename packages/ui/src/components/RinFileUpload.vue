@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { FileText, UploadCloud, X } from "lucide-vue-next";
 import { ref } from "vue";
+import RinButton from "./RinButton.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -72,16 +73,16 @@ function formatSize(bytes: number): string {
 
     <div v-if="props.variant === 'button'" class="rin-upload-trigger" @click="openPicker">
       <slot :open="openPicker" :loading="props.loading">
-        <button
+        <RinButton
           type="button"
-          class="rin-button"
-          data-variant="secondary"
-          data-size="sm"
-          :disabled="props.disabled || props.loading"
+          variant="secondary"
+          size="sm"
+          :disabled="props.disabled"
+          :loading="props.loading"
         >
-          <UploadCloud :size="14" />
+          <UploadCloud v-if="!props.loading" :size="14" />
           <span>{{ props.label ?? "Select file" }}</span>
-        </button>
+        </RinButton>
       </slot>
     </div>
 

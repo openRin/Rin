@@ -73,11 +73,116 @@ export function parseIdParam(
   errorKey: ServerErrorKey,
   opts?: { min?: number },
 ): number {
-  const id = Number.parseInt(c.req.param(paramName), 10);
-  if (!Number.isFinite(id) || (opts?.min !== undefined && id < opts.min)) {
+  const raw = c.req.param(paramName).trim();
+  if (!/^-?\d+$/.test(raw)) {
+    throw new AppError("BAD_REQUEST", 400, errorKey);
+  }
+  const id = Number(raw);
+  if (!Number.isSafeInteger(id) || (opts?.min !== undefined && id < opts.min)) {
     throw new AppError("BAD_REQUEST", 400, errorKey);
   }
   return id;
+}
+
+export function isBlockedRemoteHost(hostname: string): boolean {
+  const host = hostname
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "");
+  if (
+    !host ||
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host === "::1" ||
+    host === "::" ||
+    host.startsWith("fe80:") ||
+    (host.includes(":") && (host.startsWith("fc") || host.startsWith("fd"))) ||
+    host.startsWith("::ffff:")
+  ) {
+    return true;
+  }
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (ipv4) {
+    const a = Number(ipv4[1]);
+    const b = Number(ipv4[2]);
+    if (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export async function safeFetchRemoteBytes(
+  rawUrl: string,
+  opts: {
+    maxBytes?: number;
+    timeoutMs?: number;
+    accept?: string;
+    headers?: Record<string, string>;
+    fetchImpl?: typeof fetch;
+  } = {},
+): Promise<{ bytes: Uint8Array; contentType: string }> {
+  const maxBytes = opts.maxBytes ?? 5 * 1024 * 1024;
+  const timeoutMs = opts.timeoutMs ?? 10_000;
+  const fetchFn = opts.fetchImpl ?? fetch;
+  let currentUrl = rawUrl;
+
+  for (let redirects = 0; redirects < 4; redirects++) {
+    const parsed = new URL(currentUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      throw new Error(`Disallowed protocol: ${parsed.protocol}`);
+    }
+    if (isBlockedRemoteHost(parsed.hostname)) {
+      throw new Error(`Blocked remote host: ${parsed.hostname}`);
+    }
+    const headers: Record<string, string> = {
+      ...(opts.headers ?? {}),
+      ...(opts.accept ? { Accept: opts.accept } : {}),
+    };
+    const res = await fetchFn(parsed.toString(), {
+      method: "GET",
+      redirect: "manual",
+      ...(Object.keys(headers).length > 0 ? { headers } : {}),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get("location");
+      await res.body?.cancel().catch(() => {});
+      if (!location) {
+        throw new Error(`Redirect (${res.status}) missing location header`);
+      }
+      currentUrl = new URL(location, parsed).toString();
+      continue;
+    }
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      throw new Error(`Remote fetch failed (${res.status})`);
+    }
+    const lenHeader = res.headers.get("content-length");
+    if (lenHeader && Number(lenHeader) > maxBytes) {
+      await res.body?.cancel().catch(() => {});
+      throw new Error(`Remote payload exceeds ${maxBytes} bytes`);
+    }
+    const buf = await res.arrayBuffer();
+    if (buf.byteLength > maxBytes) {
+      throw new Error(`Remote payload exceeds ${maxBytes} bytes`);
+    }
+    return {
+      bytes: new Uint8Array(buf),
+      contentType: res.headers.get("content-type") ?? "application/octet-stream",
+    };
+  }
+  throw new Error("Too many redirects");
 }
 
 export function parsePagination(

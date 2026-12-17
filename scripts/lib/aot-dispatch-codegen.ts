@@ -9,11 +9,33 @@ function createNode(): TrieNode {
   return { pluginIds: new Set(), children: new Map() };
 }
 
+function cloneTrieNode(node: TrieNode): TrieNode {
+  const copy = createNode();
+  for (const id of node.pluginIds) copy.pluginIds.add(id);
+  for (const [k, child] of node.children) copy.children.set(k, cloneTrieNode(child));
+  return copy;
+}
+
+function mergeTrieNode(target: TrieNode, source: TrieNode): void {
+  for (const id of source.pluginIds) target.pluginIds.add(id);
+  for (const [k, srcChild] of source.children) {
+    const existing = target.children.get(k);
+    if (existing) {
+      mergeTrieNode(existing, srcChild);
+    } else {
+      target.children.set(k, cloneTrieNode(srcChild));
+    }
+  }
+}
+
 function splitRouteSegments(route: string): string[] {
   const segs = route
     .split("/")
     .map((s) => s.trim())
     .filter(Boolean);
+  if (segs[0] === "api") {
+    segs.shift();
+  }
   while (segs.length > 0 && segs[segs.length - 1] === "*") {
     segs.pop();
   }
@@ -102,11 +124,25 @@ function emitSwitchForNode(
   const segVar = `s${depth}`;
   const posVar = `p${depth}`;
   const lines: string[] = [];
-  lines.push(`${indent}const [${segVar}, ${posVar}] = nextSeg(path, p${depth - 1});`);
+  lines.push(`${indent}const ${segVar} = nextSeg(path, p${depth - 1});`);
+  lines.push(`${indent}const ${posVar} = _nextPos;`);
+  const paramChildren = activeChildren.filter(([seg]) => seg.startsWith(":"));
+  const staticChildren = activeChildren.filter(([seg]) => !seg.startsWith(":"));
+  let mergedParam: TrieNode | null = null;
+  if (paramChildren.length > 0) {
+    mergedParam = createNode();
+    for (const [, child] of paramChildren) {
+      mergeTrieNode(mergedParam, child);
+    }
+  }
   lines.push(`${indent}switch (${segVar}) {`);
-  for (const [seg, child] of activeChildren.sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [seg, child] of staticChildren.sort(([a], [b]) => a.localeCompare(b))) {
+    const effectiveChild = mergedParam ? cloneTrieNode(child) : child;
+    if (mergedParam) {
+      mergeTrieNode(effectiveChild, mergedParam);
+    }
     const childLines = emitSwitchForNode(
-      child,
+      effectiveChild,
       current,
       depth + 1,
       `${indent}      `,
@@ -123,7 +159,21 @@ function emitSwitchForNode(
     }
   }
   lines.push(`${indent}  default:`);
-  lines.push(`${indent}    return ${returnConst(current)};`);
+  if (mergedParam) {
+    lines.push(`${indent}    if (${segVar} === "") return ${returnConst(current)};`);
+    lines.push(
+      ...emitSwitchForNode(
+        mergedParam,
+        current,
+        depth + 1,
+        `${indent}    `,
+        constByKey,
+        constDecls,
+      ),
+    );
+  } else {
+    lines.push(`${indent}    return ${returnConst(current)};`);
+  }
   lines.push(`${indent}}`);
   return lines;
 }
@@ -209,7 +259,7 @@ export function generateApiDispatchSource(pluginEntries: readonly PluginCodegenE
     if (v1PrefixCases.includes(seg)) {
       pubCases.push(`    case ${JSON.stringify(seg)}: return true;`);
     } else {
-      pubCases.push(`    case ${JSON.stringify(seg)}: return nextSeg(path, p2)[0] === "";`);
+      pubCases.push(`    case ${JSON.stringify(seg)}: return nextSeg(path, p2) === "";`);
     }
   }
 
@@ -232,19 +282,27 @@ import type { AotPluginDispatch } from "@openrin/server";
 const EMPTY_PLUGIN_IDS: readonly string[] = [];
 ${constDecls.join("\n")}
 
-function nextSeg(path: string, from: number): [string, number] {
+let _nextPos = 0;
+
+function nextSeg(path: string, from: number): string {
   const len = path.length;
   let i = from;
   while (i < len && path.charCodeAt(i) === 47) i++;
-  if (i >= len) return ["", len];
+  if (i >= len) {
+    _nextPos = len;
+    return "";
+  }
   const slash = path.indexOf("/", i);
-  if (slash === -1) return [path.slice(i), len];
-  return [path.slice(i, slash), slash];
+  if (slash === -1) {
+    _nextPos = len;
+    return path.slice(i);
+  }
+  _nextPos = slash;
+  return path.slice(i, slash);
 }
 
 function skipApiPrefix(path: string): number {
-  const [seg, pos] = nextSeg(path, 0);
-  if (seg === "api") return pos;
+  if (nextSeg(path, 0) === "api") return _nextPos;
   return 0;
 }
 
@@ -255,9 +313,11 @@ ${switchBody.join("\n")}
 
 export function isPublicReadPath(path: string): boolean {
   const p0 = skipApiPrefix(path);
-  const [s1, p1] = nextSeg(path, p0);
+  const s1 = nextSeg(path, p0);
+  const p1 = _nextPos;
   if (s1 === "v1") {
-    const [s2, p2] = nextSeg(path, p1);
+    const s2 = nextSeg(path, p1);
+    const p2 = _nextPos;
     switch (s2) {
 ${pubCases.join("\n")}
       default:

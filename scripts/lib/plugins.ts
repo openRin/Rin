@@ -1,10 +1,9 @@
-import { cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, rmSync, statSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import { PLUGIN_ID_REGEX, RinPluginManifestSchema, v } from "@openrin/contracts";
 import {
   type PluginCodegenEntry,
   type ThemeCodegenEntry,
-  writeEmptyGeneratedPluginFiles,
   writeGeneratedPluginFiles,
 } from "./plugins-codegen.ts";
 
@@ -157,6 +156,10 @@ function readTarOctal(buf: Uint8Array, start: number, len: number): number {
 
 function sanitizeExtractedPath(rawName: string): string | null {
   const normalized = rawName.replaceAll("\\", "/").replace(/^\.\//, "");
+  const rawSegments = normalized.split("/");
+  if (rawSegments.some((seg) => seg === "..")) {
+    throw new Error(`Unsafe tar entry path: "${rawName}"`);
+  }
   const slashIdx = normalized.indexOf("/");
   if (slashIdx === -1) return null;
   const inner = normalized.slice(slashIdx + 1).replace(/^\/+|\/+$/g, "");
@@ -174,6 +177,7 @@ export async function extractTarGz(tarGzBytes: Uint8Array, destDir: string): Pro
 
   let offset = 0;
   let paxPath: string | null = null;
+  let gnuLongName: string | null = null;
 
   while (offset + 512 <= tar.length) {
     const header = tar.subarray(offset, offset + 512);
@@ -185,14 +189,23 @@ export async function extractTarGz(tarGzBytes: Uint8Array, destDir: string): Pro
 
     const name = readTarString(header, 0, 100);
     const size = readTarOctal(header, 124, 12);
+    if (offset + size > tar.length) {
+      throw new Error("Truncated tar archive entry");
+    }
     const typeFlag = String.fromCharCode(header[156] || 48);
     const prefix = readTarString(header, 345, 155);
-    const fullRawName = paxPath ?? (prefix ? `${prefix}/${name}` : name);
+    const fullRawName = paxPath ?? gnuLongName ?? (prefix ? `${prefix}/${name}` : name);
     paxPath = null;
+    gnuLongName = null;
 
     const paddedSize = Math.ceil(size / 512) * 512;
     const content = tar.subarray(offset, offset + size);
     offset += paddedSize;
+
+    if (typeFlag === "L") {
+      gnuLongName = new TextDecoder().decode(content).replace(/\0+$/, "");
+      continue;
+    }
 
     if (typeFlag === "x" || typeFlag === "g") {
       const paxText = new TextDecoder().decode(content);
@@ -244,7 +257,7 @@ function resolveOptionalPluginFile(
 ): string | undefined {
   if (!relPath) return undefined;
   const resolved = resolve(pluginRoot, relPath);
-  if (!existsSync(resolved)) {
+  if (!existsSync(resolved) || !statSync(resolved).isFile()) {
     throw new Error(`Missing ${fieldLabel} file "${relPath}" in plugin "${pluginId}"`);
   }
   return resolved;
@@ -276,7 +289,6 @@ export async function syncPlugins(options: SyncPluginsOptions): Promise<{
 }> {
   const webDir = resolve(options.workspaceRoot, "apps/web");
   const generatedDir = resolve(webDir, "src/generated");
-  const clientDir = resolve(webDir, "src/client");
   const adminGeneratedDir = resolve(options.workspaceRoot, "apps/admin/src/generated");
   const generatedStylesDir = resolve(generatedDir, "styles");
   const pluginsWorkDir = resolve(options.workspaceRoot, ".rin-plugins");
@@ -335,7 +347,7 @@ export async function syncPlugins(options: SyncPluginsOptions): Promise<{
   }
 
   if (combinedSpecs.length === 0) {
-    await writeEmptyGeneratedPluginFiles(options.workspaceRoot, [...forcedModuleIds]);
+    await writeGeneratedPluginFiles(options.workspaceRoot, [], [], [...forcedModuleIds]);
     return { themes: [], modules: [], forcedModules: [...forcedModuleIds] };
   }
 
@@ -345,25 +357,30 @@ export async function syncPlugins(options: SyncPluginsOptions): Promise<{
   const themeEntries: ThemeCodegenEntry[] = [];
   const pluginEntries: PluginCodegenEntry[] = [];
 
-  for (let i = 0; i < combinedSpecs.length; i += 1) {
-    const { spec, forced, community } = combinedSpecs[i]!;
-    const destRoot = resolve(pluginsWorkDir, `plugin-${i}`);
-    let pluginRoot: string;
-
-    if (spec.kind === "workspace") {
-      const srcDir = resolve(options.workspaceRoot, spec.path);
-      if (!existsSync(srcDir)) {
-        throw new Error(`Built-in workspace plugin directory not found: "${spec.path}"`);
+  const resolvedRoots = await Promise.all(
+    combinedSpecs.map(async ({ spec }, i) => {
+      const destRoot = resolve(pluginsWorkDir, `plugin-${i}`);
+      if (spec.kind === "workspace") {
+        const srcDir = resolve(options.workspaceRoot, spec.path);
+        if (!existsSync(srcDir)) {
+          throw new Error(`Built-in workspace plugin directory not found: "${spec.path}"`);
+        }
+        return srcDir;
       }
-      pluginRoot = srcDir;
-    } else if (spec.kind === "local") {
-      const srcDir = resolve(options.workspaceRoot, spec.path);
-      if (!existsSync(srcDir)) {
-        throw new Error(`Local plugin directory not found: "${spec.path}"`);
+      if (spec.kind === "local") {
+        const srcDir = resolve(options.workspaceRoot, spec.path);
+        if (!existsSync(srcDir)) {
+          throw new Error(`Local plugin directory not found: "${spec.path}"`);
+        }
+        cpSync(srcDir, destRoot, {
+          recursive: true,
+          filter: (src) => {
+            const rel = relative(srcDir, src);
+            return !rel || !/(?:^|[\\/])(?:node_modules|\.git|dist)(?:[\\/]|$)/.test(rel);
+          },
+        });
+        return destRoot;
       }
-      cpSync(srcDir, destRoot, { recursive: true });
-      pluginRoot = destRoot;
-    } else {
       const archiveUrl = `https://codeload.github.com/${spec.owner}/${spec.repo}/tar.gz/${encodeURIComponent(spec.ref)}`;
       const headers: Record<string, string> = { "User-Agent": "rin-plugin-fetcher" };
       if (options.githubToken?.trim()) {
@@ -371,14 +388,20 @@ export async function syncPlugins(options: SyncPluginsOptions): Promise<{
       }
       const res = await fetchImpl(archiveUrl, { headers });
       if (!res.ok) {
+        await res.body?.cancel().catch(() => {});
         throw new Error(
           `Failed to download plugin "${spec.raw}" from ${archiveUrl} (HTTP ${res.status})`,
         );
       }
       const tarGzBytes = new Uint8Array(await res.arrayBuffer());
       await extractTarGz(tarGzBytes, destRoot);
-      pluginRoot = spec.subpath ? resolve(destRoot, spec.subpath) : destRoot;
-    }
+      return spec.subpath ? resolve(destRoot, spec.subpath) : destRoot;
+    }),
+  );
+
+  for (let i = 0; i < combinedSpecs.length; i += 1) {
+    const { spec, forced, community } = combinedSpecs[i]!;
+    const pluginRoot = resolvedRoots[i]!;
     const manifestPath = resolve(pluginRoot, "rin-plugin.json");
     if (!existsSync(manifestPath)) {
       throw new Error(`Missing rin-plugin.json in plugin "${spec.raw}"`);
@@ -501,7 +524,6 @@ export async function syncPlugins(options: SyncPluginsOptions): Promise<{
     }
   }
 
-  void clientDir;
   await writeGeneratedPluginFiles(options.workspaceRoot, themeEntries, pluginEntries, [
     ...forcedModuleIds,
   ]);

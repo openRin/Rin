@@ -1,26 +1,8 @@
-import { defineServerPlugin, type PluginMigration } from "@openrin/plugin-kernel/server";
-import { getPluginMcpTools, type McpToolContext } from "@openrin/server/mcp-tools";
+import { defineServerPlugin } from "@openrin/plugin-kernel/server";
+import { registerPluginMcpTools } from "@openrin/server/mcp-tools";
+import { COMMENTS_MIGRATIONS } from "./migrations.ts";
 
-export const COMMENTS_MIGRATIONS: readonly PluginMigration[] = [
-  {
-    name: "0001_init_comments.sql",
-    ownedTables: ["comments"],
-    sql: `CREATE TABLE IF NOT EXISTS comments (
-  id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-  entry_id INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
-  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-  parent_id INTEGER,
-  guest_name TEXT DEFAULT '' NOT NULL,
-  guest_email TEXT DEFAULT '' NOT NULL,
-  guest_website TEXT DEFAULT '' NOT NULL,
-  content TEXT NOT NULL,
-  status TEXT DEFAULT 'pending' NOT NULL,
-  created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
-  updated_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL
-);
-CREATE INDEX IF NOT EXISTS comments_entry_status_idx ON comments (entry_id, status, created_at);`,
-  },
-];
+export { COMMENTS_MIGRATIONS };
 
 export const commentsServerPlugin = defineServerPlugin({
   id: "comments",
@@ -44,25 +26,14 @@ export const commentsServerPlugin = defineServerPlugin({
       ),
     );
 
-    ctx.inject(["mcp"], (mcpCtx) => {
-      const mcp = mcpCtx.require("mcp");
-      for (const tool of getPluginMcpTools("comments")) {
-        mcpCtx.onDispose(
-          mcp.registerTool({
-            name: tool.name,
-            description: tool.description,
-            inputSchema: tool.inputSchema,
-            mutating: tool.mutating,
-            anyPermissions: tool.anyPermissions,
-            execute: (args, execCtx) =>
-              tool.execute(args, {
-                ...execCtx,
-                db: execCtx.rawDb as unknown as McpToolContext["db"],
-                rawDb: execCtx.rawDb as unknown as D1Database,
-              }),
-          }),
-        );
-      }
+    registerPluginMcpTools(ctx, "comments");
+
+    ctx.on("analytics:overview-batch", ({ db, statements, applyResults }) => {
+      statements.push(db.prepare("SELECT COUNT(*) AS cnt FROM comments WHERE status = 'pending'"));
+      applyResults.push((results, offset) => {
+        const row = results[offset]?.results?.[0] as { cnt?: number } | undefined;
+        return { pendingComments: Number(row?.cnt ?? 0) };
+      });
     });
   },
 });

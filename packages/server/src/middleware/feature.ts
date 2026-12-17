@@ -1,32 +1,14 @@
 import { parseLockedEnvIds, readSetting, resolveModuleStates, SETTING_KEYS } from "@openrin/core";
 import type { ServerEnv } from "../env.ts";
 import { AppError } from "../errors.ts";
+import { getIsolateCache } from "../isolate-cache.ts";
+import { invalidateServerPluginSnapshot } from "../plugin-host.ts";
 import type { MiddlewareHandler, RouterContext } from "../router.ts";
 
 const FEATURE_CACHE_TTL_MS = 30_000;
-let featureStatesCache = new WeakMap<
-  D1Database,
-  { states: Record<string, boolean>; expiresAt: number }
->();
-
-export function getCachedFeatureStates(d1: D1Database): Record<string, boolean> | null {
-  const cached = featureStatesCache.get(d1);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.states;
-  }
-  return null;
-}
-
-export function setCachedFeatureStates(d1: D1Database, states: Record<string, boolean>): void {
-  featureStatesCache.set(d1, { states, expiresAt: Date.now() + FEATURE_CACHE_TTL_MS });
-}
 
 export function invalidateFeatureStatesCache(d1?: D1Database): void {
-  if (d1) {
-    featureStatesCache.delete(d1);
-    return;
-  }
-  featureStatesCache = new WeakMap();
+  invalidateServerPluginSnapshot(d1);
 }
 
 export async function getFeatureStates(
@@ -34,12 +16,17 @@ export async function getFeatureStates(
 ): Promise<{ states: Record<string, boolean>; cacheHit: boolean }> {
   const now = Date.now();
   const key = c.env.DB;
-  const cached = featureStatesCache.get(key);
+  const bucket = getIsolateCache(key);
+  const cachedSnap = bucket.snapshot;
+  const cachedFeature = bucket.featureStates;
   let states: Record<string, boolean>;
   let cacheHit = false;
 
-  if (cached && cached.expiresAt > now) {
-    states = cached.states;
+  if (cachedSnap && cachedSnap.expiresAt > now) {
+    states = cachedSnap.states;
+    cacheHit = true;
+  } else if (cachedFeature && cachedFeature.expiresAt > now) {
+    states = cachedFeature.states;
     cacheHit = true;
   } else {
     const db = c.get("db");
@@ -49,7 +36,10 @@ export async function getFeatureStates(
         ? (parsed as Partial<Record<string, boolean>>)
         : {};
     states = resolveModuleStates(overrides);
-    featureStatesCache.set(key, { states, expiresAt: now + FEATURE_CACHE_TTL_MS });
+    bucket.featureStates = {
+      states,
+      expiresAt: now + FEATURE_CACHE_TTL_MS,
+    };
   }
 
   const lockedIds = parseLockedEnvIds(c.env.RIN_FORCE_PLUGINS);

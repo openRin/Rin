@@ -1,5 +1,5 @@
 import type { ServerEnv } from "../env.ts";
-import { getCookie, type MiddlewareHandler, setCookie } from "../router.ts";
+import { getCookie, type MiddlewareHandler, type RouterContext, setCookie } from "../router.ts";
 import { peekInternalContext } from "./internal-context.ts";
 
 export const D1_BOOKMARK_COOKIE = "rin_d1_bm";
@@ -13,6 +13,13 @@ function normalizeBookmark(raw: string | undefined): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
   return BOOKMARK_PATTERN.test(trimmed) ? trimmed : null;
+}
+
+export function readD1BookmarkCookie(c: RouterContext<ServerEnv>): string | null {
+  return (
+    normalizeBookmark(c.req.header(D1_BOOKMARK_HEADER)) ??
+    normalizeBookmark(getCookie(c, D1_BOOKMARK_COOKIE))
+  );
 }
 
 function createSessionScopedD1(baseDb: D1Database, session: D1DatabaseSession): D1Database {
@@ -52,9 +59,8 @@ export const d1SessionMiddleware: MiddlewareHandler<ServerEnv> = async (c, next)
   }
 
   const baseDb = c.get("rawDb");
-  const incomingBookmark =
-    normalizeBookmark(c.req.header(D1_BOOKMARK_HEADER)) ??
-    normalizeBookmark(getCookie(c, D1_BOOKMARK_COOKIE));
+  const incomingBookmark = readD1BookmarkCookie(c);
+  const isMutating = MUTATING_METHODS.has(c.req.method);
 
   let session: D1DatabaseSession | null = null;
   let scopedDb = baseDb;
@@ -82,9 +88,9 @@ export const d1SessionMiddleware: MiddlewareHandler<ServerEnv> = async (c, next)
   }
   if (!nextBookmark) return;
 
-  c.res.headers.set(D1_BOOKMARK_HEADER, nextBookmark);
+  c.header(D1_BOOKMARK_HEADER, nextBookmark);
 
-  if (MUTATING_METHODS.has(c.req.method) && c.res.status < 500) {
+  if (isMutating && c.res.status < 500) {
     const isHttps = new URL(c.req.url).protocol === "https:";
     setCookie(c, D1_BOOKMARK_COOKIE, nextBookmark, {
       path: "/",

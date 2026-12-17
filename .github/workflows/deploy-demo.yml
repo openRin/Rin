@@ -37,6 +37,7 @@ jobs:
           WORKER_CRONS: "0 * * * *"
           SITE_DOMAIN: ${{ vars.DEMO_SITE_DOMAIN || 'demo.openrin.org' }}
           SITE_BUCKET_NAME: ${{ vars.DEMO_SITE_BUCKET_NAME || 'rin-demo-site' }}
+          MEDIA_BUCKET_NAME: ${{ vars.DEMO_MEDIA_BUCKET_NAME || 'rin-demo-media' }}
           WORKER_CUSTOM_DOMAINS: ""
           RIN_PLUGINS: ${{ vars.DEMO_RIN_PLUGINS || 'openRin/theme-shiue#main' }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -51,10 +52,14 @@ jobs:
           SEED=$(curl --retry 8 --retry-delay 3 --retry-all-errors -sf -X POST "${SITE_URL}/api/v1/plugins/demo-mode/seed")
           echo "Seed response: ${SEED}"
 
+          echo "Syncing demo media assets to R2..."
+          SITE_URL="${SITE_URL}" bun scripts/sync-demo-media.ts
+
           HEALTH=$(curl --retry 5 --retry-delay 2 --retry-all-errors -sf "${SITE_URL}/api/v1/health")
           echo "Health response: ${HEALTH}"
           echo "${HEALTH}" | grep -q '"ok":true'
           echo "${HEALTH}" | grep -q '"siteMirror":true'
+          echo "${HEALTH}" | grep -q '"r2":true'
 
           SITE=$(curl --retry 5 --retry-delay 2 --retry-all-errors -sf "${SITE_URL}/api/v1/site")
           echo "${SITE}" | grep -q '"id":"shiue"'
@@ -93,3 +98,10 @@ jobs:
               exit 1
             fi
           done
+
+          FIRST_COVER=$(curl -sf "${SITE_URL}/api/v1/posts?limit=1" | bun -e 'const d = JSON.parse(await Bun.stdin.text()); console.log(d.items?.[0]?.coverImage ?? "");')
+          if [ -z "${FIRST_COVER}" ] || [[ "${FIRST_COVER}" != /blob/* ]]; then
+            echo "Expected /blob/... coverImage on first demo post, got: ${FIRST_COVER}"
+            exit 1
+          fi
+          check_url "${SITE_URL}${FIRST_COVER}?w=768"

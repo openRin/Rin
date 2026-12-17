@@ -28,11 +28,9 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./static": "./src/static-engine.ts",
     "./live": "./src/live-engine.ts",
     "./resources": "./src/resource-runtime.ts",
-    "./drivers": "./src/drivers/index.ts",
-    "./worker": "./src/worker-shell.ts"
+    "./drivers": "./src/drivers/index.ts"
   },
   "scripts": {
     "check": "tsc --noEmit"

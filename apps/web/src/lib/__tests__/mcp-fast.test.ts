@@ -60,8 +60,8 @@ describe("MCP Fast Path & Tool Catalog", () => {
   test("MCP_TOOL_CATALOG matches CORE_MCP_TOOLS + plugin tools", () => {
     const combined = new Set([
       ...CORE_MCP_TOOLS.map((t) => t.name),
-      ...["search", "moments", "comments", "friends", "analytics"].flatMap((id) =>
-        getPluginMcpTools(id).map((t) => t.name),
+      ...["entries", "media", "search", "moments", "comments", "friends", "analytics"].flatMap(
+        (id) => getPluginMcpTools(id).map((t) => t.name),
       ),
     ]);
     expect(combined.size).toBe(MCP_TOOL_CATALOG.length);

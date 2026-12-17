@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { MoreHorizontal } from "lucide-vue-next";
-import { type Component, ref } from "vue";
+import { type Component, onBeforeUnmount, ref } from "vue";
 import RinButton from "./RinButton.vue";
 import RinPopover from "./RinPopover.vue";
 
@@ -29,6 +29,14 @@ const props = withDefaults(
 );
 
 const open = ref(false);
+let selectTimer: number | null = null;
+
+onBeforeUnmount(() => {
+  if (selectTimer !== null) {
+    window.clearTimeout(selectTimer);
+    selectTimer = null;
+  }
+});
 
 function shouldRenderSeparator(idx: number, item: RinDropdownMenuItem): boolean {
   if (idx <= 0) return false;
@@ -39,7 +47,13 @@ function shouldRenderSeparator(idx: number, item: RinDropdownMenuItem): boolean 
 function handleSelect(item: RinDropdownMenuItem) {
   if (item.disabled) return;
   open.value = false;
-  window.setTimeout(() => item.onSelect(), 0);
+  if (selectTimer !== null) {
+    window.clearTimeout(selectTimer);
+  }
+  selectTimer = window.setTimeout(() => {
+    selectTimer = null;
+    item.onSelect();
+  }, 0);
 }
 </script>
 

@@ -11,11 +11,12 @@ import {
   PUBLIC_ENTRY_LISTED_SQL,
   SETTING_KEYS,
 } from "@openrin/core";
-import { buildLocalizedPath } from "@openrin/i18n";
+import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { resolveImagesBinding } from "../cf-bindings.ts";
 import type { ServerEnv } from "../env.ts";
 import { isGenericBinaryMime, sniffBlobBodyMime, sniffImageMimeFromBytes } from "../image-mime.ts";
 import { maybeTransformImageResponse } from "../image-transform.ts";
+import { getIsolateCache, invalidateIsolateCache } from "../isolate-cache.ts";
 import { Router } from "../router.ts";
 import type { StoredStorageConfig } from "../settings-store.ts";
 import { buildSafeBlobHeaders, fetchS3Object, resolveR2Bucket } from "../storage.ts";
@@ -24,25 +25,19 @@ import { escapeXml, safeJsonParse } from "../utils.ts";
 import { registerFeedRoutes } from "./feeds.ts";
 
 const META_SETTING_TTL_MS = 30_000;
-let metaSettingsCache = new WeakMap<
-  D1Database,
-  {
-    favicon?: { value: string; expiresAt: number };
-    s3?: { value: StoredStorageConfig | null; expiresAt: number };
-  }
->();
 
 export function invalidateMetaSettingCaches(d1?: D1Database): void {
   if (d1) {
-    metaSettingsCache.delete(d1);
+    delete getIsolateCache(d1).metaSettings;
     return;
   }
-  metaSettingsCache = new WeakMap();
+  invalidateIsolateCache();
 }
 
 async function readCachedS3Config(d1: D1Database): Promise<StoredStorageConfig | null> {
   const now = Date.now();
-  const entry = metaSettingsCache.get(d1);
+  const bucket = getIsolateCache(d1);
+  const entry = bucket.metaSettings;
   if (entry?.s3 && entry.s3.expiresAt > now) {
     return entry.s3.value;
   }
@@ -54,7 +49,7 @@ async function readCachedS3Config(d1: D1Database): Promise<StoredStorageConfig |
     const value = row?.value_json
       ? safeJsonParse<StoredStorageConfig | null>(row.value_json, null)
       : null;
-    metaSettingsCache.set(d1, { ...entry, s3: { value, expiresAt: now + META_SETTING_TTL_MS } });
+    bucket.metaSettings = { ...entry, s3: { value, expiresAt: now + META_SETTING_TTL_MS } };
     return value;
   } catch {
     return null;
@@ -66,7 +61,8 @@ async function readCachedFaviconAndOptionalS3(
   needS3: boolean,
 ): Promise<{ favicon: string; s3?: StoredStorageConfig | null }> {
   const now = Date.now();
-  const entry = metaSettingsCache.get(d1);
+  const bucket = getIsolateCache(d1);
+  const entry = bucket.metaSettings;
   const favFresh = entry?.favicon && entry.favicon.expiresAt > now;
   const s3Fresh = !needS3 || (entry?.s3 && entry.s3.expiresAt > now);
   if (favFresh && s3Fresh) {
@@ -117,7 +113,7 @@ async function readCachedFaviconAndOptionalS3(
           }
         : {}),
     };
-    metaSettingsCache.set(d1, nextEntry);
+    bucket.metaSettings = nextEntry;
     return { favicon, s3: nextEntry.s3?.value };
   } catch {
     return { favicon: "", s3: null };

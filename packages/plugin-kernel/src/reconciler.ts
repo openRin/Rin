@@ -7,16 +7,7 @@ interface MountedState {
   readonly configRef: unknown;
 }
 
-function hashJson(json: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < json.length; i++) {
-    hash ^= json.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(36);
-}
-
-const EMPTY_CONFIG_HASH = hashJson("{}");
+const EMPTY_CONFIG_HASH = "{}";
 const EMPTY_CONFIG_OBJ: Record<string, unknown> = Object.freeze({});
 
 function isEmptyPlainObject(value: unknown): boolean {
@@ -27,12 +18,9 @@ function isEmptyPlainObject(value: unknown): boolean {
   return true;
 }
 
-/**
- * Fast, deterministic FNV-1a 32-bit hash of JSON-serialized plugin config.
- */
 function hashConfig(config: unknown): string {
   if (config === undefined || isEmptyPlainObject(config)) return EMPTY_CONFIG_HASH;
-  return hashJson(JSON.stringify(config) ?? "{}");
+  return JSON.stringify(config) ?? "{}";
 }
 
 /**
@@ -142,9 +130,12 @@ export class PluginReconciler {
       return false;
     }
 
-    if (this.pendingReconcile) {
+    while (this.pendingReconcile) {
       await this.pendingReconcile;
-      if (epoch !== undefined && this.lastEpoch === epoch) {
+      if (
+        (epoch !== undefined && this.lastEpoch === epoch) ||
+        this.matchesLastStates(moduleStates, pluginConfigs)
+      ) {
         return false;
       }
     }
@@ -197,6 +188,28 @@ export class PluginReconciler {
       }
     }
 
+    await this.loadAndMount(toMount);
+
+    if (this.kernel.hasPendingTransitions()) {
+      await this.kernel.flush();
+    }
+
+    this.lastStatesSnapshot = nextSnapshot;
+    this.lastConfigsRef = pluginConfigs;
+    if (epoch !== undefined) {
+      this.lastEpoch = epoch;
+      this.syncedEpoch = epoch;
+    }
+  }
+
+  private async loadAndMount(
+    toMount: readonly {
+      entry: ReconcilePluginEntry<unknown>;
+      config: Record<string, unknown>;
+      configHash: string;
+    }[],
+  ): Promise<void> {
+    if (toMount.length === 0) return;
     const needLoad = toMount.filter((item) => !this.cachedDefs.has(item.entry.id));
     if (needLoad.length === 1) {
       const item = needLoad[0]!;
@@ -223,17 +236,6 @@ export class PluginReconciler {
         await pending;
       }
     }
-
-    if (this.kernel.hasPendingTransitions()) {
-      await this.kernel.flush();
-    }
-
-    this.lastStatesSnapshot = nextSnapshot;
-    this.lastConfigsRef = pluginConfigs;
-    if (epoch !== undefined) {
-      this.lastEpoch = epoch;
-      this.syncedEpoch = epoch;
-    }
   }
 
   async reconcileSubset(
@@ -245,7 +247,7 @@ export class PluginReconciler {
     >,
     epoch?: number,
   ): Promise<boolean> {
-    if (this.pendingReconcile) {
+    while (this.pendingReconcile) {
       await this.pendingReconcile;
     }
     if (this.isSubsetUpToDate(targetIds, epoch)) {
@@ -322,48 +324,7 @@ export class PluginReconciler {
       toMount.push({ entry, config, configHash: hashConfig(config) });
     }
 
-    if (toMount.length === 1) {
-      const item = toMount[0]!;
-      if (!this.cachedDefs.has(item.entry.id)) {
-        this.cachedDefs.set(item.entry.id, await item.entry.load());
-      }
-      const def = this.cachedDefs.get(item.entry.id)!;
-      this.mounted.set(item.entry.id, {
-        entry: item.entry,
-        configHash: item.configHash,
-        configRef: item.config,
-      });
-      const pending = this.kernel.mountFast(item.entry.id, def, item.config);
-      if (pending && typeof (pending as PromiseLike<unknown>).then === "function") {
-        await pending;
-      }
-    } else if (toMount.length > 1) {
-      const needLoad = toMount.filter((item) => !this.cachedDefs.has(item.entry.id));
-      if (needLoad.length === 1) {
-        const item = needLoad[0]!;
-        this.cachedDefs.set(item.entry.id, await item.entry.load());
-      } else if (needLoad.length > 1) {
-        await Promise.all(
-          needLoad.map(async (item) => {
-            const def = await item.entry.load();
-            this.cachedDefs.set(item.entry.id, def);
-          }),
-        );
-      }
-      for (let i = 0; i < toMount.length; i++) {
-        const item = toMount[i]!;
-        const def = this.cachedDefs.get(item.entry.id)!;
-        this.mounted.set(item.entry.id, {
-          entry: item.entry,
-          configHash: item.configHash,
-          configRef: item.config,
-        });
-        const pending = this.kernel.mountFast(item.entry.id, def, item.config);
-        if (pending && typeof (pending as PromiseLike<unknown>).then === "function") {
-          await pending;
-        }
-      }
-    }
+    await this.loadAndMount(toMount);
 
     if (this.kernel.hasPendingTransitions()) {
       await this.kernel.flush();
@@ -371,13 +332,11 @@ export class PluginReconciler {
   }
 
   private async disposeEntry(id: string, entry: ReconcilePluginEntry<unknown>): Promise<void> {
-    const fiber = this.kernel.getFiber(id);
+    const fiber = this.kernel.getFiberInstance(id);
     if (fiber) {
       if (entry.onDeactivate) {
         try {
-          const ctx = (
-            fiber as unknown as { getContext?: () => import("./types.ts").PluginRuntimeContext }
-          ).getContext?.();
+          const ctx = fiber.getContext();
           if (ctx) {
             await entry.onDeactivate(ctx);
           }

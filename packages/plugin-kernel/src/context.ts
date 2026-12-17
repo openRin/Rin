@@ -89,14 +89,18 @@ export function createFiberContext(
       handler: EventCallback<K>,
       options?: { priority?: number },
     ): Disposer {
-      const wrapped = filter?.predicate
-        ? (((...args: unknown[]) => {
-            if (!filter.predicate!(args[0])) return undefined;
-            return (handler as (...a: unknown[]) => unknown)(...args);
-          }) as EventCallback<K>)
-        : handler;
-      const rawDispose = backend.events.once(event, wrapped, options);
-      return fiber.addDisposer(rawDispose);
+      if (!filter?.predicate) {
+        const rawDispose = backend.events.once(event, handler, options);
+        return fiber.addDisposer(rawDispose);
+      }
+      let unsub: Disposer = () => {};
+      const wrapped = ((...args: unknown[]) => {
+        if (!filter.predicate!(args[0])) return undefined;
+        unsub();
+        return (handler as (...a: unknown[]) => unknown)(...args);
+      }) as EventCallback<K>;
+      unsub = fiber.addDisposer(backend.events.on(event, wrapped, options));
+      return unsub;
     },
 
     effect(fn: () => Disposer | undefined | Promise<Disposer | undefined>): Disposer {
@@ -104,13 +108,17 @@ export function createFiberContext(
       let innerDispose: Disposer | undefined;
       const result = fn();
       if (result && typeof (result as PromiseLike<Disposer | undefined>).then === "function") {
-        (result as Promise<Disposer | undefined>).then((disposer) => {
-          if (!active) {
-            if (disposer) void disposer();
-          } else {
-            innerDispose = disposer;
-          }
-        });
+        (result as Promise<Disposer | undefined>)
+          .then((disposer) => {
+            if (!active) {
+              if (disposer) void disposer();
+            } else {
+              innerDispose = disposer;
+            }
+          })
+          .catch((err) => {
+            backend.createLogger(fiber.id).error("async effect failed", err);
+          });
       } else {
         innerDispose = result as Disposer | undefined;
       }

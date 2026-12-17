@@ -10,6 +10,7 @@ export type AdminSlotName =
   | "settings:tabs"
   | "settings:sections"
   | "header:actions"
+  | "shell:notices"
   | "root:overlay"
   | (string & {});
 

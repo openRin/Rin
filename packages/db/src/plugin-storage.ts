@@ -14,12 +14,13 @@ export const CORE_HOST_TABLES: ReadonlySet<string> = new Set([
   "d1_migrations",
   "plugin_kv",
   "plugin_tables",
-  "static_pages",
-  "static_tag_index",
-  "static_revalidation_queue",
 ]);
 
 const SAFE_TABLE_IDENT_RE = /^[a-z_][a-z0-9_]*$/i;
+
+function escapeLikePrefix(prefix: string): string {
+  return prefix.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
 
 export function normalizePluginTablePrefix(pluginId: string): string {
   return `plugin_${pluginId.replaceAll("-", "_")}_`;
@@ -72,9 +73,9 @@ export function createPluginKvStore(db: D1Database, pluginId: string): PluginKvS
       const res = prefix
         ? await db
             .prepare(
-              "SELECT key, value_json, updated_at FROM plugin_kv WHERE plugin_id = ? AND key LIKE ? ORDER BY key ASC",
+              "SELECT key, value_json, updated_at FROM plugin_kv WHERE plugin_id = ? AND key LIKE ? ESCAPE '\\' ORDER BY key ASC",
             )
-            .bind(pluginId, `${prefix}%`)
+            .bind(pluginId, `${escapeLikePrefix(prefix)}%`)
             .all<{ key: string; value_json: string; updated_at: string }>()
         : await db
             .prepare(
@@ -206,9 +207,9 @@ export async function listOwnedPluginTables(db: D1Database, pluginId: string): P
     const prefix = normalizePluginTablePrefix(pluginId);
     const dynamic = await db
       .prepare(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ? ORDER BY name ASC",
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ? ESCAPE '\\' ORDER BY name ASC",
       )
-      .bind(`${prefix}%`)
+      .bind(`${escapeLikePrefix(prefix)}%`)
       .all<{ name: string }>();
     for (const row of dynamic.results ?? []) {
       if (!CORE_HOST_TABLES.has(row.name) && SAFE_TABLE_IDENT_RE.test(row.name)) {
@@ -234,7 +235,10 @@ export async function inspectPluginData(
   hasConfig: boolean;
   migrationNames: string[];
 }> {
-  const tableNames = preloadedTableNames ?? (await listOwnedPluginTables(db, pluginId));
+  const rawTableNames = preloadedTableNames ?? (await listOwnedPluginTables(db, pluginId));
+  const tableNames = rawTableNames.filter(
+    (name) => SAFE_TABLE_IDENT_RE.test(name) && !CORE_HOST_TABLES.has(name),
+  );
   const tables: Array<{ name: string; rowCount: number }> = [];
   let kvCount = 0;
   let migrationNames: string[] = [];
@@ -243,8 +247,8 @@ export async function inspectPluginData(
     const stmts: D1PreparedStatement[] = [
       db.prepare("SELECT COUNT(*) AS cnt FROM plugin_kv WHERE plugin_id = ?").bind(pluginId),
       db
-        .prepare("SELECT name FROM d1_migrations WHERE name LIKE ? ORDER BY id ASC")
-        .bind(`plugin:${pluginId}:%`),
+        .prepare("SELECT name FROM d1_migrations WHERE name LIKE ? ESCAPE '\\' ORDER BY id ASC")
+        .bind(`plugin:${escapeLikePrefix(pluginId)}:%`),
       ...tableNames.map((name) => db.prepare(`SELECT COUNT(*) AS cnt FROM "${name}"`)),
     ];
     const results = await db.batch(stmts);
@@ -283,8 +287,8 @@ export async function inspectPluginData(
 
   try {
     const migRes = await db
-      .prepare("SELECT name FROM d1_migrations WHERE name LIKE ? ORDER BY id ASC")
-      .bind(`plugin:${pluginId}:%`)
+      .prepare("SELECT name FROM d1_migrations WHERE name LIKE ? ESCAPE '\\' ORDER BY id ASC")
+      .bind(`plugin:${escapeLikePrefix(pluginId)}:%`)
       .all<{ name: string }>();
     migrationNames = (migRes.results ?? []).map((r) => r.name);
   } catch {
@@ -384,24 +388,31 @@ export async function purgePluginStorage(
   const tableNames = await listOwnedPluginTables(db, pluginId);
   const droppedTables: string[] = [];
 
-  for (const name of tableNames) {
-    if (CORE_HOST_TABLES.has(name) || !SAFE_TABLE_IDENT_RE.test(name)) continue;
-    try {
-      await db.prepare(`DROP TABLE IF EXISTS "${name}"`).run();
-      droppedTables.push(name);
-    } catch {
-      // Best-effort drop
+  let remaining = tableNames.filter(
+    (name) => !CORE_HOST_TABLES.has(name) && SAFE_TABLE_IDENT_RE.test(name),
+  );
+  // Multi-pass drop to handle child->parent FK ordering without relying on caller order
+  while (remaining.length > 0) {
+    const failed: string[] = [];
+    for (const name of remaining) {
+      try {
+        await db.prepare(`DROP TABLE IF EXISTS "${name}"`).run();
+        droppedTables.push(name);
+      } catch {
+        failed.push(name);
+      }
     }
+    if (failed.length === remaining.length) break;
+    remaining = failed;
   }
 
   let deletedKvRows = 0;
   try {
-    const cntRow = await db
-      .prepare("SELECT COUNT(*) AS cnt FROM plugin_kv WHERE plugin_id = ?")
+    const delKv = await db
+      .prepare("DELETE FROM plugin_kv WHERE plugin_id = ? RETURNING 1")
       .bind(pluginId)
-      .first<{ cnt?: number }>();
-    deletedKvRows = Number(cntRow?.cnt ?? 0);
-    await db.prepare("DELETE FROM plugin_kv WHERE plugin_id = ?").bind(pluginId).run();
+      .all();
+    deletedKvRows = delKv.results?.length ?? 0;
   } catch {
     // ignore
   }
@@ -414,15 +425,11 @@ export async function purgePluginStorage(
 
   let clearedMigrations = 0;
   try {
-    const migRow = await db
-      .prepare("SELECT COUNT(*) AS cnt FROM d1_migrations WHERE name LIKE ?")
-      .bind(`plugin:${pluginId}:%`)
-      .first<{ cnt?: number }>();
-    clearedMigrations = Number(migRow?.cnt ?? 0);
-    await db
-      .prepare("DELETE FROM d1_migrations WHERE name LIKE ?")
-      .bind(`plugin:${pluginId}:%`)
-      .run();
+    const delMig = await db
+      .prepare("DELETE FROM d1_migrations WHERE name LIKE ? ESCAPE '\\' RETURNING 1")
+      .bind(`plugin:${escapeLikePrefix(pluginId)}:%`)
+      .all();
+    clearedMigrations = delMig.results?.length ?? 0;
   } catch {
     // ignore
   }

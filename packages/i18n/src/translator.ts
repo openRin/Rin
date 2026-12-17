@@ -1,8 +1,9 @@
-import type { SupportedLocale } from "@openrin/contracts";
+import type { SupportedLocale } from "@openrin/contracts/lite";
 import { en } from "./dictionaries/en.ts";
 import { ja } from "./dictionaries/ja.ts";
 import { type TranslationDictionary, zhCN } from "./dictionaries/zh-CN.ts";
 import { zhTW } from "./dictionaries/zh-TW.ts";
+import { interpolate } from "./interpolate.ts";
 
 export const DICTIONARIES: Record<SupportedLocale, TranslationDictionary> = {
   "zh-CN": zhCN,
@@ -27,13 +28,6 @@ export function createTranslator(locale: SupportedLocale): TranslateFn {
     const sectionObj = dict[section] as Record<string, string> | undefined;
     const fallbackSection = zhCN[section] as Record<string, string> | undefined;
     const template = sectionObj?.[item] ?? fallbackSection?.[item] ?? key;
-
-    if (!params) {
-      return template;
-    }
-
-    return template.replace(/\{\{(\w+)\}\}/g, (_, token: string) =>
-      params[token] !== undefined ? String(params[token]) : `{{${token}}}`,
-    );
+    return interpolate(template, params);
   };
 }

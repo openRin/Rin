@@ -1,10 +1,7 @@
 <script setup lang="ts">
-import {
-  type ImageDisplaySize,
-  type MediaVariantDTO,
-  resolveImageSource,
-} from "@openrin/contracts/lite";
+import type { ImageDisplaySize, MediaVariantDTO } from "@openrin/contracts/lite";
 import { computed, onMounted, ref, watch } from "vue";
+import { resolveUiImageSource } from "../image-resolver.ts";
 
 const props = withDefaults(
   defineProps<{
@@ -39,7 +36,7 @@ watch(
 );
 
 const resolved = computed(() =>
-  resolveImageSource(props.src, {
+  resolveUiImageSource(props.src, {
     size: props.size,
     variants: props.variants,
   }),

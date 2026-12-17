@@ -6,7 +6,6 @@ import {
   buildThemeNavItems,
   cx,
   defineTheme,
-  defineThemeMeta,
   escapeJsonForHtml,
   InlineScript,
   InlineStyle,
@@ -20,19 +19,17 @@ import {
 import { jsx, raw } from "../jsx-runtime.ts";
 
 describe("@openrin/theme-sdk", () => {
-  test("defineThemeMeta and defineTheme preserve metadata, assets and typed pages", () => {
-    const metadata = {
+  test("defineTheme preserves metadata, assets and typed pages", () => {
+    const metadata: ThemeMetadata = {
       id: "sample",
       name: "Sample",
       version: "1.0.0",
       description: "Sample theme",
       settingsSchema: [],
     };
-    const meta = defineThemeMeta(metadata);
-    expect(meta).toBe(metadata);
 
     const theme = defineTheme({
-      ...meta,
+      ...metadata,
       assets: { stylesheets: ["/sample.css"] },
       Layout: ({ children }) => children ?? null,
       pages: {
@@ -49,7 +46,7 @@ describe("@openrin/theme-sdk", () => {
     });
     expect(defineTheme(theme)).toBe(theme);
     expect(theme.assets?.stylesheets).toEqual(["/sample.css"]);
-    expect(toThemeMetadata(theme)).toEqual(meta);
+    expect(toThemeMetadata(theme)).toEqual(metadata);
   });
 
   test("resolveActiveTheme matches ID or falls back safely to first registered theme", () => {

@@ -35,6 +35,7 @@ export interface ThemeSiteViewModel {
   siteAvatar: string;
   siteFavicon?: string;
   footerHtml?: string;
+  turnstileSiteKey?: string;
   initialized: boolean;
   embeddedAdminEnabled: boolean;
   locale: SupportedLocale;

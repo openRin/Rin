@@ -4,20 +4,20 @@ import type { ReconcilePluginEntry } from "@openrin/plugin-kernel";
 import type { SsrPluginDefinition } from "@openrin/plugin-kernel/ssr";
 import type { RinTheme } from "@openrin/theme-sdk";
 
-export interface CommunitySsrPluginEntry extends ReconcilePluginEntry {
+export interface BundledSsrPluginEntry extends ReconcilePluginEntry {
   readonly load: () => Promise<SsrPluginDefinition>;
 }
 
-export const COMMUNITY_THEME_METADATA_LIST: readonly ThemeMetadata[] = [];
+export const BUNDLED_THEME_METADATA_LIST: readonly ThemeMetadata[] = [];
 
-export async function loadCommunityTheme(activeThemeId: string): Promise<RinTheme | null> {
+export async function loadBundledTheme(activeThemeId: string): Promise<RinTheme | null> {
   switch (activeThemeId) {
     default:
       return null;
   }
 }
 
-export const BUNDLED_SSR_PLUGINS: readonly CommunitySsrPluginEntry[] = [{
+export const BUNDLED_SSR_PLUGINS: readonly BundledSsrPluginEntry[] = [{
   id: "renderer-jsx",
   defaultEnabled: true,
   locked: true,
@@ -57,11 +57,5 @@ export const BUNDLED_SSR_PLUGINS: readonly CommunitySsrPluginEntry[] = [{
   defaultEnabled: true,
   locked: false,
   load: () => import("../../../../plugins/analytics-insights/src/ssr.tsx").then((m) => m.default as SsrPluginDefinition),
-}, {
-  id: "ai-summary",
-  defaultEnabled: false,
-  locked: false,
-  load: () => import("../../../../plugins/ai-summary/src/ssr.tsx").then((m) => m.default as SsrPluginDefinition),
 }];
-export const COMMUNITY_SSR_PLUGINS = BUNDLED_SSR_PLUGINS;
 export const FORCED_MODULE_IDS: readonly string[] = ["auth","entries","renderer-jsx","themes"];

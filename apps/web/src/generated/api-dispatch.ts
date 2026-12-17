@@ -2,7 +2,7 @@
 import type { AotPluginDispatch } from "@openrin/server";
 
 const EMPTY_PLUGIN_IDS: readonly string[] = [];
-const ROUTE_IDS_0: readonly string[] = ["analytics","comments","friends","mcp","moments","search"];
+const ROUTE_IDS_0: readonly string[] = ["analytics","comments","entries","friends","mcp","media","moments","search"];
 const ROUTE_IDS_1: readonly string[] = ["entries"];
 const ROUTE_IDS_2: readonly string[] = ["analytics"];
 const ROUTE_IDS_3: readonly string[] = ["comments"];
@@ -15,33 +15,44 @@ const ROUTE_IDS_9: readonly string[] = ["analytics-insights"];
 const ROUTE_IDS_10: readonly string[] = ["search"];
 const ROUTE_IDS_11: readonly string[] = ["tags"];
 
-function nextSeg(path: string, from: number): [string, number] {
+let _nextPos = 0;
+
+function nextSeg(path: string, from: number): string {
   const len = path.length;
   let i = from;
   while (i < len && path.charCodeAt(i) === 47) i++;
-  if (i >= len) return ["", len];
+  if (i >= len) {
+    _nextPos = len;
+    return "";
+  }
   const slash = path.indexOf("/", i);
-  if (slash === -1) return [path.slice(i), len];
-  return [path.slice(i, slash), slash];
+  if (slash === -1) {
+    _nextPos = len;
+    return path.slice(i);
+  }
+  _nextPos = slash;
+  return path.slice(i, slash);
 }
 
 function skipApiPrefix(path: string): number {
-  const [seg, pos] = nextSeg(path, 0);
-  if (seg === "api") return pos;
+  if (nextSeg(path, 0) === "api") return _nextPos;
   return 0;
 }
 
 export function resolveRoutePluginIds(path: string): readonly string[] {
   const p0 = skipApiPrefix(path);
-  const [s1, p1] = nextSeg(path, p0);
+  const s1 = nextSeg(path, p0);
+  const p1 = _nextPos;
   switch (s1) {
     case "mcp":
       return ROUTE_IDS_0;
     case "v1": {
-        const [s2, p2] = nextSeg(path, p1);
+        const s2 = nextSeg(path, p1);
+        const p2 = _nextPos;
         switch (s2) {
           case "admin": {
-              const [s3, p3] = nextSeg(path, p2);
+              const s3 = nextSeg(path, p2);
+              const p3 = _nextPos;
               switch (s3) {
                 case "ai":
                   return ROUTE_IDS_1;
@@ -74,7 +85,8 @@ export function resolveRoutePluginIds(path: string): readonly string[] {
           case "moments":
             return ROUTE_IDS_8;
           case "plugins": {
-              const [s3, p3] = nextSeg(path, p2);
+              const s3 = nextSeg(path, p2);
+              const p3 = _nextPos;
               switch (s3) {
                 case "analytics-insights":
                   return ROUTE_IDS_9;
@@ -103,18 +115,20 @@ export function resolveRoutePluginIds(path: string): readonly string[] {
 
 export function isPublicReadPath(path: string): boolean {
   const p0 = skipApiPrefix(path);
-  const [s1, p1] = nextSeg(path, p0);
+  const s1 = nextSeg(path, p0);
+  const p1 = _nextPos;
   if (s1 === "v1") {
-    const [s2, p2] = nextSeg(path, p1);
+    const s2 = nextSeg(path, p1);
+    const p2 = _nextPos;
     switch (s2) {
-    case "comments": return nextSeg(path, p2)[0] === "";
+    case "comments": return nextSeg(path, p2) === "";
     case "entries": return true;
-    case "friends": return nextSeg(path, p2)[0] === "";
-    case "health": return nextSeg(path, p2)[0] === "";
-    case "moments": return nextSeg(path, p2)[0] === "";
-    case "search": return nextSeg(path, p2)[0] === "";
-    case "site": return nextSeg(path, p2)[0] === "";
-    case "tags": return nextSeg(path, p2)[0] === "";
+    case "friends": return nextSeg(path, p2) === "";
+    case "health": return nextSeg(path, p2) === "";
+    case "moments": return nextSeg(path, p2) === "";
+    case "search": return nextSeg(path, p2) === "";
+    case "site": return nextSeg(path, p2) === "";
+    case "tags": return nextSeg(path, p2) === "";
       default:
         break;
     }
@@ -122,9 +136,9 @@ export function isPublicReadPath(path: string): boolean {
   return false;
 }
 
-export const API_EVENT_SUBSCRIBERS: Readonly<Record<string, readonly string[]>> = {"entry:write-batch":["tags"],"entry:hydrate-batch":["tags"],"entry:hydrate-batch-plan":["tags"],"public:entries-contributors":["tags"],"public:entry-contributors":["tags"],"entries:filter":["tags"],"sitemap:urls":["tags","moments","friends"],"entry:after-create":["search"],"entry:after-update":["search"],"entry:after-delete":["search"],"entry:after-publish":["ai-summary"]};
-export const API_CRON_PLUGIN_IDS: readonly string[] = ["friends","analytics-insights"];
-export const API_QUEUE_PLUGIN_IDS: readonly string[] = ["ai-summary"];
+export const API_EVENT_SUBSCRIBERS: Readonly<Record<string, readonly string[]>> = {"entry:after-batch":["media","search"],"entry:write-batch":["tags"],"entry:hydrate-batch":["tags"],"entry:hydrate-batch-plan":["tags"],"public:entries-contributors":["tags"],"public:entry-contributors":["tags"],"entries:filter":["tags"],"sitemap:urls":["tags","moments","friends"],"analytics:overview-batch":["comments","friends"],"entry:after-create":["search"],"entry:after-update":["search"],"entry:after-delete":["search"],"comment:after-create":["analytics-insights"],"entry:after-publish":["ai-summary"]};
+export const API_CRON_PLUGIN_IDS: readonly string[] = ["auth","friends","analytics-insights"];
+export const API_QUEUE_PLUGIN_IDS: readonly string[] = ["entries","media","ai-summary"];
 export const API_ALWAYS_ACTIVE_PLUGIN_IDS: readonly string[] = [];
 
 export const API_AOT_DISPATCH: AotPluginDispatch = {

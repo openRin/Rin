@@ -9,35 +9,22 @@ Rin's built-in plugins (auth, entries, media, the JSX renderer, and all feature 
 `@openrin/edge-core` wraps common Cloudflare capabilities behind a clean plugin-friendly API:
 
 - Database and isolated plugin storage (`@openrin/edge-core/drivers`): D1 queries with read-after-write bookmarks, per-plugin KV storage, and table ownership tracking so purging a plugin cleans up its tables, KV keys, and migration history.
-- Object storage and background tasks: Unified wrappers for R2 and async tasks. If R2 is not bound, storage calls safely report unavailable; if Queues are not bound, tasks fall back to `waitUntil`.
-- Static page caching (`@openrin/edge-core/static`): Caches rendered pages at the edge and invalidates them by tag when data changes, optionally syncing rendered pages to an R2 bucket.
 - Live page fragments (`@openrin/edge-core/live`): Lets static HTML include `<cf-live>` tags that refresh small dynamic regions (on load, visibility, idle, or interaction) or hydrate an interactive script on demand.
 - Declarative admin resources (`@openrin/edge-core/resources`): Calling `resources.register(pluginId, spec)` on the server automatically exposes `/api/v1/admin/resources/*` endpoints and generates the matching list, filter, and form UI in the Admin console.
 
-## Standalone Example
+## Live Fragment Example
 
-Here is a minimal guestbook app built directly with `@openrin/edge-core` and `@openrin/plugin-kernel`:
+Here is a minimal `<cf-live>` fragment wired with `@openrin/edge-core/live` and `@openrin/plugin-kernel`:
 
 ```ts
 import { definePlugin } from "@openrin/plugin-kernel";
-import { createEdgeApp, createEdgeWorker } from "@openrin/edge-core/worker";
 
 const guestbook = definePlugin({
   id: "guestbook",
-  inject: ["db", "static", "live"],
+  inject: ["db", "live"],
   apply(ctx) {
     const db = ctx.require("db");
-    const staticEngine = ctx.require("static");
     const live = ctx.require("live");
-
-    ctx.onDispose(
-      staticEngine.page({
-        pluginId: "guestbook",
-        path: "/guestbook",
-        tags: () => ["gb:list"],
-        render: async () => `<h1>Guestbook</h1><cf-live name="gb:count"></cf-live>`,
-      }),
-    );
 
     ctx.onDispose(
       live.fragment("gb:count", {
@@ -48,8 +35,4 @@ const guestbook = definePlugin({
     );
   },
 });
-
-export default createEdgeWorker(
-  createEdgeApp({ plugins: [{ id: "guestbook", load: () => guestbook }] }),
-);
 ```

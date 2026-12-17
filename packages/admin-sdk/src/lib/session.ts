@@ -67,4 +67,6 @@ export function markInitialized(): void {
 export function clearSession(): void {
   sessionState.user = null;
   sessionState.userChecked = false;
+  setupInFlight = null;
+  userInFlight = null;
 }

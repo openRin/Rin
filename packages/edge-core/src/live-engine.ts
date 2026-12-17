@@ -32,8 +32,24 @@ export type LiveHtmlSanitizer = (html: string) => string;
 
 function defaultSanitizeHtml(html: string): string {
   return html
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
-    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+const utf8Decoder = new TextDecoder();
+
+function decodeBase64UrlUtf8(encoded: string): string {
+  let base64 = encoded.replace(/-/g, "+").replace(/_/g, "/");
+  while (base64.length % 4 !== 0) base64 += "=";
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return utf8Decoder.decode(bytes);
 }
 
 export class LiveEngineService {
@@ -114,6 +130,7 @@ export class LiveEngineService {
         if (def.validate) {
           const checked = def.validate(item.params ?? {});
           if (!checked) {
+            allCacheable = false;
             return { id: item.id, status: "error" };
           }
           validatedParams = checked;
@@ -129,6 +146,7 @@ export class LiveEngineService {
             ...(def.maxAge !== undefined ? { maxAge: def.maxAge } : {}),
           };
         } catch {
+          allCacheable = false;
           return { id: item.id, status: "error" };
         }
       }),
@@ -176,8 +194,7 @@ export class LiveEngineService {
       let items: LiveBatchItemInput[] = [];
       let pageUrl = "/";
       try {
-        const padded = encoded.replace(/-/g, "+").replace(/_/g, "/");
-        const parsed = JSON.parse(atob(padded)) as {
+        const parsed = JSON.parse(decodeBase64UrlUtf8(encoded)) as {
           url?: string;
           items?: LiveBatchItemInput[];
         };

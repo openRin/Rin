@@ -1,4 +1,4 @@
-import { LOCALE_LABELS, rewriteResponsiveImagesInHtml } from "@openrin/contracts/lite";
+import { LOCALE_LABELS } from "@openrin/contracts/lite";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import {
   Avatar,
@@ -148,7 +148,7 @@ export function Entry({
               ) : null}
 
               <div class="rin-prose classic-prose" style="margin-top: 1rem;">
-                <RawHtml html={rewriteResponsiveImagesInHtml(entry.renderedHtml, "lg")} />
+                <RawHtml html={entry.renderedHtml} />
               </div>
 
               <Column as="footer" gap={2} style="margin-top: 1.5rem;">

@@ -1,20 +1,25 @@
 import { readSetting, SETTING_KEYS } from "@openrin/core";
 import type { ServerEnv } from "../env.ts";
+import { getIsolateCache, invalidateIsolateCache } from "../isolate-cache.ts";
 import type { MiddlewareHandler } from "../router.ts";
 
 const CORS_CACHE_TTL_MS = 30_000;
-let corsCache: { origins: string[]; expiresAt: number } | null = null;
 
-export function invalidateCorsOriginsCache(): void {
-  corsCache = null;
+export function invalidateCorsOriginsCache(d1?: D1Database): void {
+  if (d1) {
+    delete getIsolateCache(d1).corsOrigins;
+    return;
+  }
+  invalidateIsolateCache();
 }
 
 async function getAllowedOrigins(
   c: Parameters<MiddlewareHandler<ServerEnv>>[0],
 ): Promise<{ origins: string[]; cacheHit: boolean }> {
   const now = Date.now();
-  if (corsCache && corsCache.expiresAt > now) {
-    return { origins: corsCache.origins, cacheHit: true };
+  const bucket = getIsolateCache(c.env.DB);
+  if (bucket.corsOrigins && bucket.corsOrigins.expiresAt > now) {
+    return { origins: bucket.corsOrigins.origins, cacheHit: true };
   }
 
   const db = c.get("db");
@@ -22,7 +27,7 @@ async function getAllowedOrigins(
   const origins = Array.isArray(parsed)
     ? parsed.filter((item): item is string => typeof item === "string")
     : [];
-  corsCache = { origins, expiresAt: now + CORS_CACHE_TTL_MS };
+  bucket.corsOrigins = { origins, expiresAt: now + CORS_CACHE_TTL_MS };
   return { origins, cacheHit: false };
 }
 

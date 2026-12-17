@@ -3,6 +3,7 @@ import { EN_SERVER_ERRORS, type ServerErrorKey } from "./errors/en.ts";
 import { JA_SERVER_ERRORS } from "./errors/ja.ts";
 import { ZH_CN_SERVER_ERRORS } from "./errors/zh-CN.ts";
 import { ZH_TW_SERVER_ERRORS } from "./errors/zh-TW.ts";
+import { interpolate } from "./interpolate.ts";
 import { matchLocaleTag, resolveRequestLocale } from "./routing.ts";
 
 export type { ServerErrorKey } from "./errors/en.ts";
@@ -26,12 +27,5 @@ export function translateServerError(
 ): string {
   const dict = SERVER_ERROR_MESSAGES[locale] ?? EN_SERVER_ERRORS;
   const template = dict[key] ?? EN_SERVER_ERRORS[key] ?? key;
-
-  if (!params) {
-    return template;
-  }
-
-  return template.replace(/\{\{(\w+)\}\}/g, (_, token: string) =>
-    params[token] !== undefined ? String(params[token]) : `{{${token}}}`,
-  );
+  return interpolate(template, params);
 }

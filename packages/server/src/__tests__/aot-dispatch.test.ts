@@ -108,8 +108,9 @@ describe("AOT Compile-Time Dispatch & On-Demand Plugin Activation", () => {
     expect(list1.status).toBe(200);
     const json1 = (await list1.json()) as { result: { tools: Array<{ name: string }> } };
     expect(json1.result.tools.map((t) => t.name)).toContain("list_comments");
-    expect(host.kernel.getFiber("entries")).toBeUndefined();
-    expect(host.kernel.getFiber("media")).toBeUndefined();
+    expect(json1.result.tools.map((t) => t.name)).toContain("list_entries");
+    expect(host.kernel.getFiber("tags")).toBeUndefined();
+    expect(host.kernel.getFiber("importer")).toBeUndefined();
 
     // Disable comments -> reconciles and disposes comments
     const disableRes = await app.fetch(

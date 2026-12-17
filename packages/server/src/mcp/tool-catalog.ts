@@ -27,6 +27,16 @@ const paginationProps = (maxLimit: number, defaultLimit = 20) => ({
 });
 
 export const PLUGIN_MCP_TOOL_OWNERS: Record<string, string> = {
+  list_entries: "entries",
+  get_entry: "entries",
+  create_entry: "entries",
+  update_entry: "entries",
+  delete_entry: "entries",
+  list_media: "media",
+  upload_media: "media",
+  delete_media: "media",
+  list_unexpected_media: "media",
+  delete_unexpected_media: "media",
   search_entries: "search",
   list_moments: "moments",
   create_moment: "moments",
@@ -44,19 +54,7 @@ export const PLUGIN_MCP_TOOL_OWNERS: Record<string, string> = {
   get_analytics_overview: "analytics",
 };
 
-export const CORE_MCP_TOOL_NAMES = new Set([
-  "get_site_info",
-  "list_entries",
-  "get_entry",
-  "create_entry",
-  "update_entry",
-  "delete_entry",
-  "list_media",
-  "upload_media",
-  "delete_media",
-  "list_unexpected_media",
-  "delete_unexpected_media",
-]);
+export const CORE_MCP_TOOL_NAMES = new Set(["get_site_info"]);
 
 export const MCP_TOOL_CATALOG: readonly McpToolCatalogItem[] = [
   {

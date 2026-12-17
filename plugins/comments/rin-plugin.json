@@ -24,12 +24,14 @@
   "server": "./src/server.ts",
   "ssr": "./src/ssr.tsx",
   "admin": "./src/admin.ts",
+  "migrations": "./src/migrations.ts",
   "islands": {
     "Comments": "./src/island.ts"
   },
   "serverCapabilities": {
     "routes": ["/v1/comments", "/v1/admin/comments"],
     "publicReadRoutes": ["/v1/comments"],
+    "events": ["analytics:overview-batch"],
     "services": ["mcp"]
   }
 }

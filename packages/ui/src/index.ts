@@ -12,7 +12,6 @@ export { default as RinCheckbox } from "./components/RinCheckbox.vue";
 export { default as RinCode, type RinCodeVariant } from "./components/RinCode.vue";
 export { default as RinColumn } from "./components/RinColumn.vue";
 export { default as RinConfirmHost } from "./components/RinConfirmHost.vue";
-export { default as RinContainer } from "./components/RinContainer.vue";
 export { default as RinDialog } from "./components/RinDialog.vue";
 export {
   default as RinDropdownMenu,
@@ -24,7 +23,6 @@ export { default as RinGrid } from "./components/RinGrid.vue";
 export { default as RinImage } from "./components/RinImage.vue";
 export { default as RinInput } from "./components/RinInput.vue";
 export { default as RinLocaleMenu, type RinLocaleMenuItem } from "./components/RinLocaleMenu.vue";
-export { default as RinMasonry } from "./components/RinMasonry.vue";
 export { default as RinPopover } from "./components/RinPopover.vue";
 export { default as RinProgress, type RinProgressTone } from "./components/RinProgress.vue";
 export { default as RinRow } from "./components/RinRow.vue";
@@ -47,4 +45,5 @@ export {
   useFloatingPosition,
 } from "./composables/useFloatingPosition.ts";
 export { confirmDialog, type RinConfirmOptions } from "./confirm.ts";
+export { configureImageResolver, type UiImageResolver } from "./image-resolver.ts";
 export { type RinToastItem, type RinToastTone, toast, useToasts } from "./toast.ts";

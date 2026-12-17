@@ -1,9 +1,8 @@
-import { BUNDLED_ISLANDS, COMMUNITY_ISLANDS } from "../generated/islands.ts";
+import { BUNDLED_ISLANDS } from "../generated/islands.ts";
 import type { IslandName } from "../ssr/island.tsx";
 
 const islands: Record<IslandName, (el: HTMLElement, props: never) => Promise<void>> = {
   ...BUNDLED_ISLANDS,
-  ...COMMUNITY_ISLANDS,
 };
 
 async function mount(el: HTMLElement) {

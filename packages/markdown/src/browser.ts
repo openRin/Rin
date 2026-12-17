@@ -106,14 +106,7 @@ export async function renderMarkdownBrowser(
       const marker = slot.displayMode
         ? `<div data-rin-math="${slot.id}"></div>`
         : `<span data-rin-math="${slot.id}"></span>`;
-      rawHtml = rawHtml.replace(marker, rendered);
-    }
-  } else {
-    for (const slot of mathSlots) {
-      const marker = slot.displayMode
-        ? `<div data-rin-math="${slot.id}"></div>`
-        : `<span data-rin-math="${slot.id}"></span>`;
-      rawHtml = rawHtml.replace(marker, escapeHtml(slot.expr));
+      rawHtml = rawHtml.replace(marker, () => rendered);
     }
   }
 
@@ -136,7 +129,7 @@ export async function renderMarkdownBrowser(
       replacement = highlightCodeEdge(slot.code, slot.lang || "text");
     }
 
-    rawHtml = rawHtml.replace(`<div data-rin-code="${slot.id}"></div>`, replacement);
+    rawHtml = rawHtml.replace(`<div data-rin-code="${slot.id}"></div>`, () => replacement);
   }
 
   const sanitized = sanitizeRenderedHtml(transformCallouts(rawHtml));

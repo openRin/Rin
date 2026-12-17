@@ -30,6 +30,19 @@ export interface CookieOptions {
   sameSite?: "Strict" | "Lax" | "None";
 }
 
+function setSafeRecord(target: Record<string, unknown>, key: string, value: unknown): void {
+  if (key === "__proto__") {
+    Object.defineProperty(target, key, {
+      value,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  } else {
+    target[key] = value;
+  }
+}
+
 function parseCookies(header: string | null): Record<string, string> {
   const out: Record<string, string> = {};
   if (!header) return out;
@@ -39,9 +52,9 @@ function parseCookies(header: string | null): Record<string, string> {
     const k = part.slice(0, idx).trim();
     const v = part.slice(idx + 1).trim();
     try {
-      out[k] = decodeURIComponent(v);
+      setSafeRecord(out, k, decodeURIComponent(v));
     } catch {
-      out[k] = v;
+      setSafeRecord(out, k, v);
     }
   }
   return out;
@@ -139,7 +152,7 @@ export class RouterContext<E extends EnvSpec = any> {
         if (name !== undefined) return sp.get(name) ?? undefined;
         const out: Record<string, string> = {};
         sp.forEach((v, k) => {
-          out[k] = v;
+          setSafeRecord(out, k, v);
         });
         return out;
       },
@@ -147,7 +160,7 @@ export class RouterContext<E extends EnvSpec = any> {
         if (name !== undefined) return request.headers.get(name) ?? undefined;
         const out: Record<string, string> = {};
         request.headers.forEach((v, k) => {
-          out[k] = v;
+          setSafeRecord(out, k, v);
         });
         return out;
       },
@@ -157,7 +170,7 @@ export class RouterContext<E extends EnvSpec = any> {
         const fd = await request.formData();
         const out: Record<string, string | File> = {};
         fd.forEach((v, k) => {
-          out[k] = v;
+          setSafeRecord(out, k, v);
         });
         return out;
       },
@@ -297,9 +310,34 @@ type Layer<E extends EnvSpec> = MwLayer<E> | RouteLayer<E> | MountLayer<E>;
 
 interface WarmIndex<E extends EnvSpec> {
   staticRoutes: Map<string, Handler<E>[]>;
+  anyStaticRoutes: Map<string, Handler<E>[]>;
   fallbackLayers: Layer<E>[];
-  allMws: Handler<E>[];
-  conditionalMws: MwLayer<E>[];
+  mws: MwLayer<E>[];
+}
+
+function mergeStagedHeaders<E extends EnvSpec>(c: RouterContext<E>, res: Response): Response {
+  if (!c._headers) return res;
+  let out = res;
+  const apply = (headers: Headers) => {
+    c._headers!.forEach((val, key) => {
+      if (key === "set-cookie") {
+        headers.append(key, val);
+      } else if (!headers.has(key)) {
+        headers.set(key, val);
+      }
+    });
+  };
+  try {
+    apply(out.headers);
+  } catch {
+    out = new Response(out.body, {
+      status: out.status,
+      statusText: out.statusText,
+      headers: new Headers(out.headers),
+    });
+    apply(out.headers);
+  }
+  return out;
 }
 
 type ResolvedMatch<E extends EnvSpec> =
@@ -316,8 +354,6 @@ type ResolvedMatch<E extends EnvSpec> =
       childMatch: ResolvedMatch<E>;
       mws?: Handler<E>[];
     };
-
-const ALL_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"] as const;
 
 function matchesMethod<E extends EnvSpec>(layer: RouteLayer<E>, method: string): boolean {
   if (layer.method !== null) {
@@ -459,13 +495,25 @@ export class Router<E extends EnvSpec = any> {
     return this;
   }
 
-  get = (path: string, ...h: Handler<E>[]) => this.on("GET", path, ...h);
-  post = (path: string, ...h: Handler<E>[]) => this.on("POST", path, ...h);
-  put = (path: string, ...h: Handler<E>[]) => this.on("PUT", path, ...h);
-  patch = (path: string, ...h: Handler<E>[]) => this.on("PATCH", path, ...h);
-  delete = (path: string, ...h: Handler<E>[]) => this.on("DELETE", path, ...h);
-  options = (path: string, ...h: Handler<E>[]) => this.on("OPTIONS", path, ...h);
-  all = (path: string, ...h: Handler<E>[]): this => {
+  get(path: string, ...h: Handler<E>[]): this {
+    return this.on("GET", path, ...h);
+  }
+  post(path: string, ...h: Handler<E>[]): this {
+    return this.on("POST", path, ...h);
+  }
+  put(path: string, ...h: Handler<E>[]): this {
+    return this.on("PUT", path, ...h);
+  }
+  patch(path: string, ...h: Handler<E>[]): this {
+    return this.on("PATCH", path, ...h);
+  }
+  delete(path: string, ...h: Handler<E>[]): this {
+    return this.on("DELETE", path, ...h);
+  }
+  options(path: string, ...h: Handler<E>[]): this {
+    return this.on("OPTIONS", path, ...h);
+  }
+  all(path: string, ...h: Handler<E>[]): this {
     const { norm, kind } = classifyPattern(path);
     this.layers.push({
       kind: "route",
@@ -477,7 +525,7 @@ export class Router<E extends EnvSpec = any> {
     });
     this.warmIndex = null;
     return this;
-  };
+  }
 
   route(prefix: string, sub: Router<E>): this {
     this.layers.push({ kind: "mount", prefix: normalizePrefix(prefix), sub });
@@ -528,22 +576,16 @@ export class Router<E extends EnvSpec = any> {
 
   private buildWarmIndex(): WarmIndex<E> {
     const staticRoutes = new Map<string, Handler<E>[]>();
+    const anyStaticRoutes = new Map<string, Handler<E>[]>();
     const fallbackLayers: Layer<E>[] = [];
-    const allMws: Handler<E>[] = [];
-    const conditionalMws: MwLayer<E>[] = [];
+    const mws: MwLayer<E>[] = [];
     const earlierDynamicRoutes: RouteLayer<E>[] = [];
     const earlierMountPrefixes: string[] = [];
 
     for (let i = 0; i < this.layers.length; i++) {
       const layer = this.layers[i]!;
       if (layer.kind === "mw") {
-        if (layer.patternKind === "all") {
-          for (let j = 0; j < layer.handlers.length; j++) {
-            allMws.push(layer.handlers[j]!);
-          }
-        } else {
-          conditionalMws.push(layer);
-        }
+        mws.push(layer);
         continue;
       }
 
@@ -577,15 +619,17 @@ export class Router<E extends EnvSpec = any> {
 
       if (!shadowed) {
         if (layer.method === "*") {
-          for (let k = 0; k < ALL_METHODS.length; k++) {
-            setStaticRoute(staticRoutes, ALL_METHODS[k]!, layer.pattern, layer.handlers);
+          if (!anyStaticRoutes.has(layer.pattern)) {
+            anyStaticRoutes.set(layer.pattern, layer.handlers);
           }
-        } else if (layer.method !== null) {
-          setStaticRoute(staticRoutes, layer.method, layer.pattern, layer.handlers);
-        } else {
-          const list = layer.methods!;
-          for (let k = 0; k < list.length; k++) {
-            setStaticRoute(staticRoutes, list[k]!, layer.pattern, layer.handlers);
+        } else if (!anyStaticRoutes.has(layer.pattern)) {
+          if (layer.method !== null) {
+            setStaticRoute(staticRoutes, layer.method, layer.pattern, layer.handlers);
+          } else {
+            const list = layer.methods!;
+            for (let k = 0; k < list.length; k++) {
+              setStaticRoute(staticRoutes, list[k]!, layer.pattern, layer.handlers);
+            }
           }
         }
       } else {
@@ -596,7 +640,7 @@ export class Router<E extends EnvSpec = any> {
       }
     }
 
-    const index: WarmIndex<E> = { staticRoutes, fallbackLayers, allMws, conditionalMws };
+    const index: WarmIndex<E> = { staticRoutes, anyStaticRoutes, fallbackLayers, mws };
     this.warmIndex = index;
     return index;
   }
@@ -608,19 +652,16 @@ export class Router<E extends EnvSpec = any> {
   }
 
   private collectWarmMws(warm: WarmIndex<E>, path: string): Handler<E>[] {
-    if (warm.conditionalMws.length === 0) {
-      return warm.allMws;
-    }
-    const mws = warm.allMws.slice();
-    for (let i = 0; i < warm.conditionalMws.length; i++) {
-      const mw = warm.conditionalMws[i]!;
-      if (matchPattern(mw.pattern, mw.patternKind, path) !== null) {
+    const out: Handler<E>[] = [];
+    for (let i = 0; i < warm.mws.length; i++) {
+      const mw = warm.mws[i]!;
+      if (mw.patternKind === "all" || matchPattern(mw.pattern, mw.patternKind, path) !== null) {
         for (let j = 0; j < mw.handlers.length; j++) {
-          mws.push(mw.handlers[j]!);
+          out.push(mw.handlers[j]!);
         }
       }
     }
-    return mws;
+    return out;
   }
 
   private async resolveLayerList(
@@ -642,7 +683,10 @@ export class Router<E extends EnvSpec = any> {
         const subPath = matchPrefix(path, layer.prefix);
         if (subPath !== null) {
           if (!layer.sub && layer.loader) {
-            layer.loaded ??= layer.loader();
+            layer.loaded ??= layer.loader().catch((err) => {
+              layer.loaded = undefined;
+              throw err;
+            });
             layer.sub = await layer.loaded;
           }
           if (layer.sub) {
@@ -671,7 +715,8 @@ export class Router<E extends EnvSpec = any> {
         path.length > 1 && path.charCodeAt(path.length - 1) === 47
           ? stripTrailingSlashes(path)
           : path;
-      const staticHandlers = warm.staticRoutes.get(`${method}\0${normPath}`);
+      const staticHandlers =
+        warm.staticRoutes.get(`${method}\0${normPath}`) ?? warm.anyStaticRoutes.get(normPath);
       if (staticHandlers) {
         const mws = this.mwCount > 0 ? this.collectWarmMws(warm, path) : undefined;
         return { kind: "route", handlers: staticHandlers, params: EMPTY_PARAMS, mws };
@@ -685,6 +730,7 @@ export class Router<E extends EnvSpec = any> {
     }
 
     const mws: Handler<E>[] = [];
+    let resolved: ResolvedMatch<E> | null = null;
     for (let i = 0; i < this.layers.length; i++) {
       const layer = this.layers[i]!;
       if (layer.kind === "mw") {
@@ -695,41 +741,36 @@ export class Router<E extends EnvSpec = any> {
         }
         continue;
       }
+      if (resolved !== null) continue;
       if (layer.kind === "route") {
         if (layer.handlers.length > 0 && matchesMethod(layer, method)) {
           const params = matchPattern(layer.pattern, layer.patternKind, path);
           if (params !== null) {
-            return {
-              kind: "route",
-              handlers: layer.handlers,
-              params,
-              mws: mws.length > 0 ? mws : undefined,
-            };
+            resolved = { kind: "route", handlers: layer.handlers, params };
           }
         }
       } else if (layer.kind === "mount") {
         const subPath = matchPrefix(path, layer.prefix);
         if (subPath !== null) {
           if (!layer.sub && layer.loader) {
-            layer.loaded ??= layer.loader();
+            layer.loaded ??= layer.loader().catch((err) => {
+              layer.loaded = undefined;
+              throw err;
+            });
             layer.sub = await layer.loaded;
           }
           if (layer.sub) {
             const childMatch = await layer.sub._resolve(subPath, method, c);
             if (childMatch) {
-              return {
-                kind: "mount",
-                sub: layer.sub,
-                subPath,
-                childMatch,
-                mws: mws.length > 0 ? mws : undefined,
-              };
+              resolved = { kind: "mount", sub: layer.sub, subPath, childMatch };
             }
           }
         }
       }
     }
-    return null;
+    if (!resolved) return null;
+    if (mws.length > 0) resolved.mws = mws;
+    return resolved;
   }
 
   async _dispatch(
@@ -755,7 +796,8 @@ export class Router<E extends EnvSpec = any> {
           path.length > 1 && path.charCodeAt(path.length - 1) === 47
             ? stripTrailingSlashes(path)
             : path;
-        const staticHandlers = warm.staticRoutes.get(`${method}\0${normPath}`);
+        const staticHandlers =
+          warm.staticRoutes.get(`${method}\0${normPath}`) ?? warm.anyStaticRoutes.get(normPath);
         if (staticHandlers) {
           resolved = { kind: "route", handlers: staticHandlers, params: EMPTY_PARAMS };
         } else {
@@ -786,7 +828,10 @@ export class Router<E extends EnvSpec = any> {
             const subPath = matchPrefix(path, layer.prefix);
             if (subPath !== null) {
               if (!layer.sub && layer.loader) {
-                layer.loaded ??= layer.loader();
+                layer.loaded ??= layer.loader().catch((err) => {
+                  layer.loaded = undefined;
+                  throw err;
+                });
                 layer.sub = await layer.loaded;
               }
               if (layer.sub) {
@@ -813,7 +858,7 @@ export class Router<E extends EnvSpec = any> {
     const executeResolved = async (): Promise<void> => {
       if (!resolved) {
         const nf = await this._notFound(c, async () => {});
-        if (nf instanceof Response) c.res = nf;
+        if (nf instanceof Response) c.res = mergeStagedHeaders(c, nf);
         return;
       }
       if (resolved.kind === "route") {
@@ -823,7 +868,7 @@ export class Router<E extends EnvSpec = any> {
           if (idx >= chain.length) return;
           const fn = chain[idx++]!;
           const res = await fn(c, step);
-          if (res instanceof Response) c.res = res;
+          if (res instanceof Response) c.res = mergeStagedHeaders(c, res);
         };
         await step();
         return;
@@ -849,12 +894,7 @@ export class Router<E extends EnvSpec = any> {
           const mw = mws[mwIdx++]!;
           const res = await mw(c, next);
           if (res instanceof Response) {
-            c.res = res;
-            if (c._headers) {
-              c._headers.forEach((v, k) => {
-                if (!c._res!.headers.has(k)) c.header(k, v);
-              });
-            }
+            c.res = mergeStagedHeaders(c, res);
           }
         } else {
           await executeResolved();

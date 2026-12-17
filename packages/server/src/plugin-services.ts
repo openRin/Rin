@@ -18,7 +18,6 @@ import type {
 } from "@openrin/plugin-kernel/server";
 import { resolveTaskQueue } from "./cf-bindings.ts";
 import type { RinEnv, ServerEnv } from "./env.ts";
-import { invalidateFeatureStatesCache } from "./middleware/feature.ts";
 import type { Router } from "./router.ts";
 import {
   DEFAULT_AI_CONFIG,
@@ -156,7 +155,6 @@ export function createHostServices(
 
   const cacheService: CacheService = {
     invalidateIsolate: () => {
-      invalidateFeatureStatesCache(state.db);
       state.invalidateIsolate();
     },
   };

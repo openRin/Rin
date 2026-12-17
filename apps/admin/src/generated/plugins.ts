@@ -2,11 +2,11 @@
 import type { ReconcilePluginEntry } from "@openrin/plugin-kernel";
 import type { AdminPluginDefinition } from "@openrin/plugin-kernel/admin";
 
-export interface CommunityAdminPluginEntry extends ReconcilePluginEntry {
+export interface BundledAdminPluginEntry extends ReconcilePluginEntry {
   readonly load: () => Promise<AdminPluginDefinition>;
 }
 
-export const BUNDLED_ADMIN_PLUGINS: readonly CommunityAdminPluginEntry[] = [{
+export const BUNDLED_ADMIN_PLUGINS: readonly BundledAdminPluginEntry[] = [{
   id: "auth",
   defaultEnabled: true,
   locked: true,
@@ -62,5 +62,3 @@ export const BUNDLED_ADMIN_PLUGINS: readonly CommunityAdminPluginEntry[] = [{
   locked: false,
   load: () => import("../../../../plugins/importer/src/admin.ts").then((m) => m.default as AdminPluginDefinition),
 }];
-export const COMMUNITY_ADMIN_PLUGINS = BUNDLED_ADMIN_PLUGINS;
-

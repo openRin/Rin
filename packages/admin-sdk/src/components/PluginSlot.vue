@@ -12,7 +12,7 @@ const items = computed(() => getAdminSlotItems(props.name));
 </script>
 
 <template>
-  <template v-for="(item, idx) in items" :key="`${item.id}:${idx}`">
+  <template v-for="item in items" :key="item.id">
     <component :is="item.component" v-bind="slotProps ?? {}" />
   </template>
 </template>

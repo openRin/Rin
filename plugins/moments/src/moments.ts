@@ -21,10 +21,11 @@ import {
   prepUpdate,
   type TableRow,
 } from "@openrin/db";
-import { normalizeLocaleTag } from "@openrin/i18n";
+import { normalizeLocaleTag } from "@openrin/i18n/routing";
 import { renderMarkdownEdgeFallback, sanitizeRenderedHtml } from "@openrin/markdown/edge";
 import {
   AppError,
+  cacheScopeMiddleware,
   parseIdParam,
   parsePagination,
   Router,
@@ -80,6 +81,7 @@ function sanitizeMomentTranslations(
 export function createMomentsRoutes() {
   const app = new Router<ServerEnv>();
   app.use("*", requireFeature("moments"));
+  app.use("*", cacheScopeMiddleware("moments"));
 
   app.get("/", async (c) => {
     const { limit, offset } = parsePagination(c, { defaultLimit: 20, maxLimit: 50 });

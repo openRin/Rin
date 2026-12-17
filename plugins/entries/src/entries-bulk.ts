@@ -11,14 +11,6 @@ import {
 import { chunkArray } from "@openrin/db";
 import { AppError, Router, type ServerEnv, validateJson } from "@openrin/server/plugin-helpers";
 
-interface TranslationFtsRow {
-  entry_id: number;
-  locale: string;
-  title: string;
-  summary: string;
-  plain_text: string;
-}
-
 async function resolveTargetEntryIds(
   rawDb: D1Database,
   uniqueIds: number[],
@@ -90,30 +82,16 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
     const chunks = chunkArray(targetIds, 80);
     const epochStmt = prepareCacheEpochBumpStatement(rawDb, nowIso);
     let batchResults: D1Result[];
-    let resultOffset = 0;
 
     if (input.action === "delete") {
-      const ftsDeleteStmts = chunks.map((chunk) => {
-        const placeholders = chunk.map(() => "?").join(", ");
-        return rawDb
-          .prepare(`DELETE FROM entries_fts WHERE entry_id IN (${placeholders})`)
-          .bind(...chunk);
-      });
       const deleteStmts = chunks.map((chunk) => {
         const placeholders = chunk.map(() => "?").join(", ");
         return rawDb
           .prepare(`DELETE FROM entries WHERE id IN (${placeholders}) RETURNING id`)
           .bind(...chunk);
       });
-      batchResults = await rawDb.batch([...ftsDeleteStmts, ...deleteStmts, epochStmt]);
-      resultOffset = ftsDeleteStmts.length;
+      batchResults = await rawDb.batch([...deleteStmts, epochStmt]);
     } else if (input.action === "unpublish") {
-      const ftsDeleteStmts = chunks.map((chunk) => {
-        const placeholders = chunk.map(() => "?").join(", ");
-        return rawDb
-          .prepare(`DELETE FROM entries_fts WHERE entry_id IN (${placeholders})`)
-          .bind(...chunk);
-      });
       const updateStmts = chunks.map((chunk) => {
         const placeholders = chunk.map(() => "?").join(", ");
         return rawDb
@@ -122,25 +100,8 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
           )
           .bind(nowIso, ...chunk);
       });
-      batchResults = await rawDb.batch([...ftsDeleteStmts, ...updateStmts, epochStmt]);
-      resultOffset = ftsDeleteStmts.length;
+      batchResults = await rawDb.batch([...updateStmts, epochStmt]);
     } else if (input.action === "publish") {
-      const trSelectStmts = chunks.map((chunk) => {
-        const placeholders = chunk.map(() => "?").join(", ");
-        return rawDb
-          .prepare(
-            `SELECT entry_id, locale, title, summary, plain_text FROM entry_translations WHERE entry_id IN (${placeholders})`,
-          )
-          .bind(...chunk);
-      });
-      const trSelectResults = await rawDb.batch(trSelectStmts);
-      const translations: TranslationFtsRow[] = [];
-      for (const res of trSelectResults) {
-        for (const row of (res.results ?? []) as TranslationFtsRow[]) {
-          translations.push(row);
-        }
-      }
-
       const updateStmts = chunks.map((chunk) => {
         const placeholders = chunk.map(() => "?").join(", ");
         return rawDb
@@ -149,26 +110,7 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
           )
           .bind(nowIso, nowIso, ...chunk);
       });
-      const ftsDeleteStmts = chunks.map((chunk) => {
-        const placeholders = chunk.map(() => "?").join(", ");
-        return rawDb
-          .prepare(`DELETE FROM entries_fts WHERE entry_id IN (${placeholders})`)
-          .bind(...chunk);
-      });
-      const ftsInsertStmts = translations.map((tr) =>
-        rawDb
-          .prepare(
-            "INSERT INTO entries_fts (entry_id, locale, title, summary, plain_text) VALUES (?, ?, ?, ?, ?)",
-          )
-          .bind(tr.entry_id, tr.locale, tr.title, tr.summary, tr.plain_text),
-      );
-      batchResults = await rawDb.batch([
-        ...updateStmts,
-        ...ftsDeleteStmts,
-        ...ftsInsertStmts,
-        epochStmt,
-      ]);
-      resultOffset = 0;
+      batchResults = await rawDb.batch([...updateStmts, epochStmt]);
     } else {
       const pinned = input.action === "pin" ? 1 : 0;
       const ownerClause = isAny ? "" : " AND author_id = ?";
@@ -184,11 +126,20 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
       batchResults = await rawDb.batch([...updateStmts, epochStmt]);
     }
 
-    const affectedIds = collectAffectedIds(batchResults, resultOffset, chunks.length);
+    const affectedIds = collectAffectedIds(batchResults, 0, chunks.length);
     const cacheEpoch = parseCacheEpochFromBatchResult(
       batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }> | undefined,
     );
 
+    if (affectedIds.length > 0) {
+      await c.get("pluginHost")?.kernel.events.parallel("entry:after-batch", {
+        db: rawDb as never,
+        action: input.action,
+        entryIds: affectedIds,
+      });
+    }
+
+    c.header("X-Rin-Cache-Scope", affectedIds.length > 0 ? "full" : "none");
     return c.json({
       ok: true,
       action: input.action,

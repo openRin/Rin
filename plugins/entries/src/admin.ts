@@ -1,7 +1,10 @@
+import "./entries.less";
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import { FileText } from "lucide-vue-next";
 import AiSettingsSection from "./AiSettingsSection.vue";
 import { mediaImagePicker } from "./media-service.ts";
+import RenderUpgradeChip from "./RenderUpgradeChip.vue";
+import RenderUpgradeNotice from "./RenderUpgradeNotice.vue";
 
 export const entriesAdminPlugin = defineAdminPlugin({
   id: "entries",
@@ -65,6 +68,20 @@ export const entriesAdminPlugin = defineAdminPlugin({
         id: "entries-ai",
         component: AiSettingsSection,
         order: 20,
+      }),
+    );
+    ctx.onDispose(
+      admin.addSlot("header:actions", {
+        id: "entries-render-upgrade-chip",
+        component: RenderUpgradeChip,
+        order: 20,
+      }),
+    );
+    ctx.onDispose(
+      admin.addSlot("shell:notices", {
+        id: "entries-render-upgrade-notice",
+        component: RenderUpgradeNotice,
+        order: 30,
       }),
     );
     ctx.inject(["media"], (mediaCtx) => {

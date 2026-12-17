@@ -1,4 +1,3 @@
-import type { SupportedLocale } from "@openrin/contracts";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import type { RinEnv } from "@openrin/server/plugin-helpers";
 import { AI_SUMMARY_CONFIG_SCHEMA } from "./config.ts";
@@ -15,7 +14,7 @@ export default defineServerPlugin<AiSummaryConfig>({
   description: "OpenAI-compatible entry summaries and translation via Queue or waitUntil",
   defaultEnabled: false,
   configSchema: AI_SUMMARY_CONFIG_SCHEMA,
-  inject: ["queue", "ai"],
+  inject: { required: ["queue", "ai"], optional: ["db"] },
   apply(ctx, config) {
     const queue = ctx.require("queue");
 
@@ -37,46 +36,26 @@ export default defineServerPlugin<AiSummaryConfig>({
       }),
     );
 
-    ctx.onDispose(
-      queue.register("ai-translate-entry", async (data, qCtx) => {
-        const entryId = Number(data.entryId);
-        const targetLocale =
-          typeof data.targetLocale === "string"
-            ? (data.targetLocale as SupportedLocale)
-            : undefined;
-        const sourceLocale =
-          typeof data.sourceLocale === "string"
-            ? (data.sourceLocale as SupportedLocale)
-            : undefined;
-        const overwrite = data.overwrite === true;
-        const jobId = typeof data.jobId === "string" ? data.jobId : undefined;
-
-        if (Number.isFinite(entryId) && entryId > 0 && targetLocale) {
-          const { translateEntryToLocale } = await import("@openrin/server/ai-translate");
-          const res = await translateEntryToLocale(
-            qCtx.db as unknown as D1Database,
-            entryId,
-            targetLocale,
-            {
-              sourceLocale,
-              overwrite,
-              env: qCtx.env as unknown as RinEnv,
-              jobId,
-              skipFailureRecord: !qCtx.isFinalAttempt,
-            },
-          );
-          if (!res.ok && !res.skipped && !qCtx.isFinalAttempt) {
-            throw new Error(res.reason || "AI entry translation failed");
-          }
-        }
-      }),
-    );
-
     if (config.autoSummarizeOnPublish) {
-      ctx.on("entry:after-publish", async ({ entryId }) => {
-        const db = ctx.require("db").raw as unknown as D1Database;
+      let dbService: { raw: unknown } | null = null;
+      ctx.inject(["db"], (dbCtx) => {
+        dbService = dbCtx.require("db");
+        dbCtx.onDispose(() => {
+          dbService = null;
+        });
+      });
+      ctx.on("entry:after-publish", async (payload) => {
+        const db = (payload.db ?? dbService?.raw) as unknown as D1Database | undefined;
+        if (!db) return;
         const { generateAiSummaryForEntry } = await import("@openrin/server/ai-summary");
-        await generateAiSummaryForEntry(db, entryId, undefined, undefined, "en").catch(() => {});
+        await generateAiSummaryForEntry(
+          db,
+          payload.entryId,
+          undefined,
+          undefined,
+          "en",
+          payload.env as RinEnv | undefined,
+        ).catch(() => {});
       });
     }
   },

@@ -113,12 +113,16 @@ export function injectHeadingIdsAndExtractToc(html: string): {
       const plain = extractPlainText(innerHtml);
       const existingIdMatch = rawAttrs.match(/\bid\s*=\s*"([^"]+)"/i);
 
-      let id = existingIdMatch?.[1]?.trim() || slugifyHeading(plain);
-      const count = usedIds.get(id) ?? 0;
-      usedIds.set(id, count + 1);
-      if (count > 0) {
-        id = `${id}-${count + 1}`;
+      const baseId = existingIdMatch?.[1]?.trim() || slugifyHeading(plain);
+      let id = baseId;
+      let nextSuffix = (usedIds.get(baseId) ?? 0) + 1;
+      while (usedIds.has(id)) {
+        nextSuffix = Math.max(2, nextSuffix);
+        id = `${baseId}-${nextSuffix}`;
+        nextSuffix += 1;
       }
+      usedIds.set(baseId, nextSuffix - 1);
+      usedIds.set(id, 1);
 
       toc.push({ id, text: plain, depth });
 

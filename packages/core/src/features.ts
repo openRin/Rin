@@ -10,8 +10,6 @@ const EMPTY_LOCKED_SET: ReadonlySet<string> = new Set();
 let lastRawEnv: string | undefined;
 let lastParsedEnvSet: ReadonlySet<string> = EMPTY_LOCKED_SET;
 
-export const BUILTIN_FEATURES: readonly FeatureManifest[] = BUILTIN_FEATURE_MANIFESTS;
-
 export function parseLockedEnvIds(rawEnv?: string): ReadonlySet<string> {
   if (!rawEnv) {
     return EMPTY_LOCKED_SET;
@@ -60,7 +58,7 @@ export function getDefaultModuleStates(
   extraManifests: readonly FeatureManifest[] = [],
 ): ModuleStateMap {
   const states = {} as ModuleStateMap;
-  for (const feature of BUILTIN_FEATURES) {
+  for (const feature of BUILTIN_FEATURE_MANIFESTS) {
     states[feature.id] = feature.defaultEnabled;
   }
   for (const feature of extraManifests) {
