@@ -21,6 +21,5 @@
   "version": "1.0.0",
   "author": "Rin",
   "defaultEnabled": true,
-  "locked": true,
   "admin": "./src/admin.ts"
 }

@@ -384,13 +384,16 @@ describe("GitHub App & Actions plugin deploy", () => {
       });
 
       // 5b. GET /status reads live RIN_PLUGINS from GitHub (including out-of-band edits on GitHub)
-      remoteRinPlugins = "openRin/theme-shiue#main\nopenRin/plugin-mailbox#main";
+      remoteRinPlugins =
+        "openRin/theme-shiue#main\nopenRin/plugin-mailbox#main\nbuiltin:db-migrator";
       const liveStatusRes = await req("/v1/admin/plugins/status", { headers: authHeader });
       expect(liveStatusRes.status).toBe(200);
+      expect(liveStatusRes.headers.get("cache-control")).toBe("no-store");
       const liveStatus = (await liveStatusRes.json()) as PluginDeployStatusDTO;
       expect(liveStatus.plugins).toEqual([
         "openRin/theme-shiue#main",
         "openRin/plugin-mailbox#main",
+        "builtin:db-migrator",
       ]);
 
       // 6. Explicit manual deploy -> dispatches workflow and clears hasPendingChanges

@@ -179,6 +179,7 @@ export function createPluginDeployRoutes() {
   });
 
   app.get("/status", async (c) => {
+    c.header("Cache-Control", "no-store");
     const db = c.get("db");
     const cfg = await readDeployConfig(db);
     const refresh = c.req.query("refresh") === "1";
@@ -528,6 +529,7 @@ export function createPluginDeployRoutes() {
   });
 
   app.get("/deploy-status", async (c) => {
+    c.header("Cache-Control", "no-store");
     const db = c.get("db");
     const cfg = await readDeployConfig(db);
     if (!cfg.app || !cfg.installation?.repoFullName) {

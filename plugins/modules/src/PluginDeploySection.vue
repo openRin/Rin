@@ -12,7 +12,6 @@ import {
   RinBadge,
   RinButton,
   RinCallout,
-  RinCard,
   RinColumn,
   RinDropdownMenu,
   type RinDropdownMenuItem,
@@ -26,6 +25,7 @@ import {
   Github,
   Package,
   Plus,
+  Puzzle,
   RefreshCw,
   Rocket,
   Settings2,
@@ -97,11 +97,20 @@ function startPollingIfActive() {
   }
 }
 
-async function loadStatus(refresh = false, showToast = false) {
+async function loadStatus(refresh = false, showToast = false, force = false) {
   if (showToast) refreshingRepos.value = true;
   try {
-    status.value = await coreApi.getPluginDeployStatus(refresh);
+    status.value = await coreApi.getPluginDeployStatus(refresh, undefined, force || showToast);
     startPollingIfActive();
+    if (showToast) {
+      if (status.value.pluginsSyncError) {
+        toast.error(t("adminPlugins.syncErrorHint", { error: status.value.pluginsSyncError }));
+      } else {
+        toast.success(
+          t("adminPlugins.reposRefreshedToast", { count: status.value.plugins.length }),
+        );
+      }
+    }
   } catch (err) {
     if (refresh || showToast) {
       toastApiError(err, t("common.error"));
@@ -121,7 +130,7 @@ onMounted(async () => {
     toast.success(t("adminPlugins.appInstalledToast"));
     void router.replace({ query: { ...route.query, gh_app: undefined } });
   }
-  await loadStatus(ghAppQuery === "installed");
+  await loadStatus(ghAppQuery === "installed", false, true);
 });
 
 async function handleCreateApp(appName?: string, org?: string) {
@@ -303,6 +312,8 @@ async function refreshRunStatus(silent = false) {
     ) {
       coreApi.invalidatePluginCaches();
       emit("deployed");
+    } else if (!silent) {
+      toast.success(t("adminPlugins.runRefreshedToast"));
     }
   } catch {
     if (!silent) toast.error(t("common.error"));
@@ -322,7 +333,7 @@ const runStatusMeta = computed(() => {
   if (run.status === "in_progress") {
     return { label: t("adminPlugins.runInProgress"), tone: "accent" as const };
   }
-  return { label: t("adminPlugins.runQueued"), tone: "muted" as const };
+  return { label: t("adminPlugins.runQueued"), tone: "warning" as const };
 });
 </script>
 
@@ -344,12 +355,12 @@ const runStatusMeta = computed(() => {
     />
 
     <!-- Connected View: App & Target + Live RIN_PLUGINS Variable + Deploy -->
-    <template v-else>
-      <RinCard variant="elevated" padding="md">
+    <RinColumn v-else :gap="5">
+      <div class="deploy-target-strip">
         <RinRow :gap="4" align="center" justify="between" wrap>
           <RinColumn :gap="1" style="min-width: 0;">
             <RinRow :gap="2" align="center" wrap>
-              <Github :size="16" />
+              <Github :size="16" class="deploy-muted-icon" />
               <h2 class="rin-text" data-size="sm" data-weight="semibold">
                 {{ status.app.name }}
               </h2>
@@ -360,7 +371,7 @@ const runStatusMeta = computed(() => {
               <span class="rin-text" data-size="xs" data-tone="default">
                 {{ status.installation.repoFullName }}
               </span>
-              <RinBadge tone="muted">{{ status.installation.defaultBranch }}</RinBadge>
+              <span class="deploy-meta-pill">{{ status.installation.defaultBranch }}</span>
               <span class="rin-text" data-size="xs" data-tone="muted">
                 {{ status.installation.workflowFile }}
               </span>
@@ -375,125 +386,134 @@ const runStatusMeta = computed(() => {
             <RinDropdownMenu :items="appMenuItems" :aria-label="t('common.moreActions')" />
           </RinRow>
         </RinRow>
-      </RinCard>
+      </div>
 
-      <RinCard variant="elevated" padding="md">
-        <RinColumn :gap="4">
-          <RinRow :gap="3" align="center" justify="between" wrap>
-            <RinRow :gap="2" align="center" wrap>
-              <Package :size="16" />
-              <h2 class="rin-text" data-size="sm" data-weight="semibold">
-                {{ t("adminPlugins.reposTitle") }}
-              </h2>
-              <RinBadge tone="muted">{{ t("adminPlugins.envSourceBadge") }}</RinBadge>
-              <RinBadge v-if="status.hasPendingChanges" tone="accent">
-                {{ t("adminPlugins.pendingBadge") }}
-              </RinBadge>
-            </RinRow>
-
-            <RinRow :gap="2" align="center" wrap>
-              <RinButton
-                size="sm"
-                variant="ghost"
-                :disabled="refreshingRepos"
-                @click="loadStatus(false, true)"
-              >
-                <RefreshCw :size="14" />
-                <span>{{ t("adminPlugins.refreshRepos") }}</span>
-              </RinButton>
-              <RinButton size="sm" variant="secondary" @click="addRepoDialogOpen = true">
-                <Plus :size="14" />
-                <span>{{ t("adminPlugins.addRepo") }}</span>
-              </RinButton>
-              <RinButton
-                size="sm"
-                variant="primary"
-                :disabled="deploying"
-                @click="handleDeployNow"
-              >
-                <Rocket :size="14" />
-                <span>{{ deploying ? t("adminPlugins.deploying") : t("adminPlugins.deployNow") }}</span>
-              </RinButton>
-            </RinRow>
+      <RinColumn :gap="3" class="deploy-section">
+        <RinRow :gap="3" align="center" justify="between" wrap>
+          <RinRow :gap="2" align="center" wrap>
+            <Package :size="16" class="deploy-muted-icon" />
+            <h2 class="rin-text" data-size="sm" data-weight="semibold">
+              {{ t("adminPlugins.reposTitle") }}
+            </h2>
+            <RinBadge tone="muted">{{ t("adminPlugins.envSourceBadge") }}</RinBadge>
+            <RinBadge v-if="status.hasPendingChanges" tone="accent">
+              {{ t("adminPlugins.pendingBadge") }}
+            </RinBadge>
           </RinRow>
 
-          <RinCallout
-            v-if="status.pluginsSyncError"
-            tone="warning"
-            :description="t('adminPlugins.syncErrorHint', { error: status.pluginsSyncError })"
-          />
+          <RinRow :gap="2" align="center" wrap>
+            <RinButton
+              size="sm"
+              variant="ghost"
+              :disabled="refreshingRepos"
+              @click="loadStatus(false, true, true)"
+            >
+              <RefreshCw :size="14" :class="{ 'plugin-spin': refreshingRepos }" />
+              <span>
+                {{
+                  refreshingRepos
+                    ? t("adminPlugins.refreshingRepos")
+                    : t("adminPlugins.refreshRepos")
+                }}
+              </span>
+            </RinButton>
+            <RinButton size="sm" variant="secondary" @click="addRepoDialogOpen = true">
+              <Plus :size="14" />
+              <span>{{ t("adminPlugins.addRepo") }}</span>
+            </RinButton>
+            <RinButton
+              size="sm"
+              variant="primary"
+              :disabled="deploying"
+              @click="handleDeployNow"
+            >
+              <Rocket :size="14" />
+              <span>{{ deploying ? t("adminPlugins.deploying") : t("adminPlugins.deployNow") }}</span>
+            </RinButton>
+          </RinRow>
+        </RinRow>
 
-          <RinCallout
-            v-else-if="status.hasPendingChanges"
-            tone="info"
-            :description="t('adminPlugins.pendingDeployNotice')"
-          />
+        <RinCallout
+          v-if="status.pluginsSyncError"
+          tone="warning"
+          :description="t('adminPlugins.syncErrorHint', { error: status.pluginsSyncError })"
+        />
 
-          <RinColumn v-if="status.plugins.length > 0" :gap="2">
-            <div v-for="spec in status.plugins" :key="spec" class="admin-plugin-repo-item">
-              <RinRow :gap="3" align="center" justify="between">
-                <RinRow :gap="2" align="center" style="min-width: 0;">
-                  <GitBranch :size="14" />
-                  <span class="rin-text" data-size="sm" data-weight="medium" data-truncate="true">
-                    {{ splitRepoSpec(spec).repo }}
-                  </span>
-                  <RinBadge v-if="isBuiltinPluginSpec(spec)" tone="default">
-                    {{ t("adminPlugins.builtinOptInBadge") }}
-                  </RinBadge>
-                  <RinBadge v-else-if="splitRepoSpec(spec).ref" tone="muted">
-                    {{ splitRepoSpec(spec).ref }}
-                  </RinBadge>
-                </RinRow>
-                <RinDropdownMenu :items="getRepoMenuItems(spec)" :aria-label="t('common.moreActions')" />
-              </RinRow>
-            </div>
-          </RinColumn>
+        <RinCallout
+          v-else-if="status.hasPendingChanges"
+          tone="info"
+          :description="t('adminPlugins.pendingDeployNotice')"
+        />
 
-          <RinEmptyState v-else :title="t('adminPlugins.emptyRepos')">
-            <template #action>
-              <RinButton size="sm" variant="secondary" @click="addRepoDialogOpen = true">
-                <Plus :size="14" />
-                <span>{{ t("adminPlugins.addRepo") }}</span>
-              </RinButton>
-            </template>
-          </RinEmptyState>
-
-          <RinCallout v-if="status.lastDeploy && runStatusMeta" tone="neutral" compact>
-            <RinRow :gap="3" align="center" justify="between" wrap>
-              <RinRow :gap="2" align="center" wrap>
-                <RinBadge :tone="runStatusMeta.tone">{{ runStatusMeta.label }}</RinBadge>
-                <span class="rin-text" data-size="xs" data-tone="muted">
-                  {{ status.lastDeploy.workflowFile }} · {{ status.lastDeploy.ref }}
+        <div v-if="status.plugins.length > 0" class="deploy-repo-list">
+          <div v-for="spec in status.plugins" :key="spec" class="deploy-repo-row">
+            <RinRow :gap="3" align="center" justify="between">
+              <RinRow :gap="2" align="center" style="min-width: 0;">
+                <Puzzle
+                  v-if="isBuiltinPluginSpec(spec)"
+                  :size="15"
+                  class="deploy-row-icon deploy-row-icon--builtin"
+                />
+                <GitBranch v-else :size="15" class="deploy-row-icon" />
+                <span class="rin-text" data-size="sm" data-weight="medium" data-truncate="true">
+                  {{ splitRepoSpec(spec).repo }}
                 </span>
+                <RinBadge v-if="isBuiltinPluginSpec(spec)" tone="accent">
+                  {{ t("adminPlugins.builtinOptInBadge") }}
+                </RinBadge>
+                <RinBadge v-else-if="splitRepoSpec(spec).ref" tone="muted">
+                  {{ splitRepoSpec(spec).ref }}
+                </RinBadge>
               </RinRow>
-              <RinRow :gap="2" align="center">
-                <RinButton
-                  size="sm"
-                  variant="ghost"
-                  :disabled="refreshingRun"
-                  @click="refreshRunStatus(false)"
-                >
-                  <RefreshCw :size="14" />
-                  <span>{{ t("adminPlugins.refreshRun") }}</span>
-                </RinButton>
-                <RinButton
-                  v-if="status.lastDeploy.htmlUrl"
-                  as="a"
-                  size="sm"
-                  variant="ghost"
-                  :href="status.lastDeploy.htmlUrl"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <ExternalLink :size="14" />
-                  <span>{{ t("adminPlugins.viewRun") }}</span>
-                </RinButton>
-              </RinRow>
+              <RinDropdownMenu :items="getRepoMenuItems(spec)" :aria-label="t('common.moreActions')" />
             </RinRow>
-          </RinCallout>
-        </RinColumn>
-      </RinCard>
-    </template>
+          </div>
+        </div>
+
+        <RinEmptyState v-else :title="t('adminPlugins.emptyRepos')">
+          <template #action>
+            <RinButton size="sm" variant="secondary" @click="addRepoDialogOpen = true">
+              <Plus :size="14" />
+              <span>{{ t("adminPlugins.addRepo") }}</span>
+            </RinButton>
+          </template>
+        </RinEmptyState>
+      </RinColumn>
+
+      <div v-if="status.lastDeploy && runStatusMeta" class="deploy-run-bar">
+        <RinRow :gap="3" align="center" justify="between" wrap>
+          <RinRow :gap="2" align="center" wrap>
+            <RinBadge :tone="runStatusMeta.tone">{{ runStatusMeta.label }}</RinBadge>
+            <span class="rin-text" data-size="xs" data-tone="muted">
+              {{ status.lastDeploy.workflowFile }} · {{ status.lastDeploy.ref }}
+            </span>
+          </RinRow>
+          <RinRow :gap="2" align="center">
+            <RinButton
+              size="sm"
+              variant="ghost"
+              :disabled="refreshingRun"
+              @click="refreshRunStatus(false)"
+            >
+              <RefreshCw :size="14" :class="{ 'plugin-spin': refreshingRun }" />
+              <span>{{ t("adminPlugins.refreshRun") }}</span>
+            </RinButton>
+            <RinButton
+              v-if="status.lastDeploy.htmlUrl"
+              as="a"
+              size="sm"
+              variant="ghost"
+              :href="status.lastDeploy.htmlUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <ExternalLink :size="14" />
+              <span>{{ t("adminPlugins.viewRun") }}</span>
+            </RinButton>
+          </RinRow>
+        </RinRow>
+      </div>
+    </RinColumn>
 
     <GitHubAppCreateDialog
       v-model:open="customDialogOpen"
@@ -516,10 +536,74 @@ const runStatusMeta = computed(() => {
 </template>
 
 <style scoped lang="less">
-.admin-plugin-repo-item {
-  padding: 0.6875rem 0.875rem;
+.deploy-target-strip {
+  padding: 0.75rem 1rem;
   border-radius: var(--rin-radius-md);
   border: 1px solid var(--rin-border);
-  background: var(--rin-surface-muted);
+  background: color-mix(in srgb, var(--rin-surface-muted) 22%, var(--rin-surface));
+}
+
+.deploy-muted-icon {
+  color: var(--rin-text-muted);
+  flex-shrink: 0;
+}
+
+.deploy-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.0625rem 0.4375rem;
+  border-radius: 999px;
+  border: 1px solid var(--rin-border);
+  background: var(--rin-surface);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--rin-text-muted);
+}
+
+.deploy-repo-list {
+  border-radius: var(--rin-radius-md);
+  border: 1px solid var(--rin-border);
+  background: var(--rin-surface);
+  overflow: hidden;
+}
+
+.deploy-repo-row {
+  padding: 0.6875rem 0.875rem;
+  background: var(--rin-surface);
+  transition: background var(--rin-motion-fast);
+
+  & + & {
+    border-top: 1px solid var(--rin-border);
+  }
+
+  &:hover {
+    background: color-mix(in srgb, var(--rin-surface-muted) 28%, transparent);
+  }
+}
+
+.deploy-row-icon {
+  color: var(--rin-text-muted);
+  flex-shrink: 0;
+
+  &--builtin {
+    color: var(--rin-accent);
+  }
+}
+
+.deploy-run-bar {
+  padding: 0.625rem 0.875rem;
+  border-radius: var(--rin-radius-md);
+  border: 1px solid var(--rin-border);
+  background: color-mix(in srgb, var(--rin-surface-muted) 14%, var(--rin-surface));
+}
+
+@keyframes plugin-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.plugin-spin {
+  animation: plugin-spin 0.8s linear infinite;
 }
 </style>

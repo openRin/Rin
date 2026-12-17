@@ -11,16 +11,25 @@ import {
 import { Palette, PowerOff, Settings2, Trash2 } from "lucide-vue-next";
 import { computed } from "vue";
 
-const props = defineProps<{
-  plugin: PluginRuntimeInfoDTO;
-  label: string;
-  description: string;
-  saving: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    plugin: PluginRuntimeInfoDTO;
+    label: string;
+    description: string;
+    saving: boolean;
+    canDisableTheme?: boolean;
+    showManageTheme?: boolean;
+  }>(),
+  {
+    canDisableTheme: false,
+    showManageTheme: true,
+  },
+);
 
 const emit = defineEmits<{
   toggle: [id: string];
   disable: [plugin: PluginRuntimeInfoDTO];
+  disableTheme: [plugin: PluginRuntimeInfoDTO];
   configure: [plugin: PluginRuntimeInfoDTO];
   purge: [id: string, name: string];
   activateTheme: [plugin: PluginRuntimeInfoDTO];
@@ -44,6 +53,19 @@ const stateLabel = computed(() => {
 });
 
 const menuItems = computed<RinDropdownMenuItem[]>(() => {
+  if (props.plugin.kind === "theme") {
+    if (!props.canDisableTheme) return [];
+    return [
+      {
+        id: "disable",
+        label: t("common.disable"),
+        icon: PowerOff,
+        tone: "danger",
+        disabled: props.saving,
+        onSelect: () => emit("disableTheme", props.plugin),
+      },
+    ];
+  }
   const items: RinDropdownMenuItem[] = [];
   if (props.plugin.configSchema.length > 0) {
     items.push({
@@ -132,6 +154,7 @@ const menuItems = computed<RinDropdownMenuItem[]>(() => {
           {{ t("common.enable") }}
         </RinButton>
         <RinButton
+          v-if="props.showManageTheme"
           variant="secondary"
           size="sm"
           :disabled="props.saving"
@@ -140,6 +163,11 @@ const menuItems = computed<RinDropdownMenuItem[]>(() => {
           <Palette :size="14" />
           <span>{{ t("adminModules.manageTheme") }}</span>
         </RinButton>
+        <RinDropdownMenu
+          v-if="props.plugin.enabled && menuItems.length > 0"
+          :items="menuItems"
+          :aria-label="t('common.moreActions')"
+        />
       </template>
       <template v-else>
         <RinButton

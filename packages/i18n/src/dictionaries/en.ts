@@ -636,6 +636,7 @@ export const en: TranslationDictionary = {
     themeBadge: "Theme",
     manageTheme: "Customize",
     themeActivated: "Activated theme: {{name}}",
+    themeDisabled: 'Disabled theme "{{name}}" and switched to "{{fallback}}"',
     configure: "Configure",
     noConfigSchema: "This plugin has no configurable options.",
     secretMaskHint: "Leave masked to keep existing secret",
@@ -706,6 +707,9 @@ export const en: TranslationDictionary = {
     stepBadgePending: "Waiting",
     envSourceBadge: "Live RIN_PLUGINS",
     refreshRepos: "Refresh",
+    refreshingRepos: "Refreshing...",
+    reposRefreshedToast: "Synced latest RIN_PLUGINS ({{count}} items)",
+    runRefreshedToast: "Deployment status refreshed",
     builtinOptInBadge: "Built-in Opt-in",
     pendingDeployNotice:
       "Updated RIN_PLUGINS on GitHub. Click Deploy Now to rebuild and apply changes.",
@@ -1136,6 +1140,9 @@ export const en: TranslationDictionary = {
     disableModuleTitle: "Disable module",
     disableModuleDesc:
       'Disable the "{{name}}" module? Its public pages and endpoints will be unavailable.',
+    disableThemeTitle: "Disable theme",
+    disableThemeDesc:
+      'Disable theme "{{name}}"? The site will automatically switch back to "{{fallback}}".',
     removeLocaleTitle: "Remove locale version",
     removeLocaleDesc: 'Remove the "{{locale}}" translation from this draft?',
     signOutTitle: "Sign out",

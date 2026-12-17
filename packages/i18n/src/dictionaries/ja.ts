@@ -637,6 +637,7 @@ export const ja: TranslationDictionary = {
     themeBadge: "テーマ",
     manageTheme: "テーマ設定",
     themeActivated: "テーマを切り替えました：{{name}}",
+    themeDisabled: "テーマ「{{name}}」を無効化し、「{{fallback}}」に切り替えました",
     configure: "設定",
     noConfigSchema: "このプラグインに設定項目はありません。",
     secretMaskHint: "マスクのままにすると既存のシークレットを保持します",
@@ -706,6 +707,9 @@ export const ja: TranslationDictionary = {
     stepBadgePending: "待機中",
     envSourceBadge: "RIN_PLUGINS 同期",
     refreshRepos: "変数を再読込",
+    refreshingRepos: "更新中...",
+    reposRefreshedToast: "最新の RIN_PLUGINS を同期しました（計 {{count}} 件）",
+    runRefreshedToast: "最新のデプロイ状態を更新しました",
     builtinOptInBadge: "組み込み選択",
     pendingDeployNotice:
       "GitHub の RIN_PLUGINS を更新しました。「今すぐデプロイ」で再ビルドが反映されます。",
@@ -1136,6 +1140,9 @@ export const ja: TranslationDictionary = {
     disableModuleTitle: "モジュールを無効化",
     disableModuleDesc:
       "「{{name}}」モジュールを無効化しますか？対応する公開ページと API が停止します。",
+    disableThemeTitle: "テーマを無効化",
+    disableThemeDesc:
+      "テーマ「{{name}}」を無効化しますか？無効化すると「{{fallback}}」へ自動的に切り替わります。",
     removeLocaleTitle: "言語バージョンを削除",
     removeLocaleDesc: "現在編集中の「{{locale}}」バージョンを削除しますか？",
     signOutTitle: "ログアウト",

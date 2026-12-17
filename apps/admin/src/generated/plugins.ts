@@ -29,7 +29,7 @@ export const BUNDLED_ADMIN_PLUGINS: readonly BundledAdminPluginEntry[] = [{
 }, {
   id: "themes",
   defaultEnabled: true,
-  locked: true,
+  locked: false,
   load: () => import("../../../../plugins/themes/src/admin.ts").then((m) => m.default as AdminPluginDefinition),
 }, {
   id: "comments",

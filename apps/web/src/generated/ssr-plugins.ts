@@ -63,4 +63,4 @@ export const BUNDLED_SSR_PLUGINS: readonly BundledSsrPluginEntry[] = [{
   locked: false,
   load: () => import("../../../../plugins/analytics-insights/src/ssr.tsx").then((m) => m.default as SsrPluginDefinition),
 }];
-export const FORCED_MODULE_IDS: readonly string[] = ["admin-console","auth","entries","renderer-jsx","themes","modules"];
+export const FORCED_MODULE_IDS: readonly string[] = ["admin-console","auth","entries","renderer-jsx","modules"];

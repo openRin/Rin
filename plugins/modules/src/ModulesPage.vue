@@ -85,6 +85,8 @@ function matchesQuery(plugin: PluginRuntimeInfoDTO, q: string): boolean {
 
 const builtinPlugins = computed(() => plugins.value.filter((p) => !p.community));
 const communityPlugins = computed(() => plugins.value.filter((p) => p.community));
+const installedThemes = computed(() => plugins.value.filter((p) => p.kind === "theme"));
+const themesModuleEnabled = computed(() => modules.value?.themes !== false);
 
 const trimmedSearch = computed(() => searchQuery.value.trim());
 const currentTabPlugins = computed(() =>
@@ -190,12 +192,51 @@ function openPurge(id: string, name: string) {
   purgeDialogOpen.value = true;
 }
 
+function findFallbackTheme(plugin: PluginRuntimeInfoDTO): PluginRuntimeInfoDTO | null {
+  return (
+    installedThemes.value.find((t) => t.id === "classic" && t.id !== plugin.id) ??
+    installedThemes.value.find((t) => t.id !== plugin.id) ??
+    null
+  );
+}
+
 async function activateTheme(plugin: PluginRuntimeInfoDTO) {
   saving.value = true;
   try {
     await coreApi.updateTheme({ activeThemeId: plugin.id });
     await refreshAll(true);
     toast.success(t("adminModules.themeActivated", { name: getPluginLabel(plugin) }));
+  } catch (err) {
+    toastApiError(err, t("common.error"));
+  } finally {
+    saving.value = false;
+  }
+}
+
+async function confirmDisableTheme(plugin: PluginRuntimeInfoDTO) {
+  const fallback = findFallbackTheme(plugin);
+  if (!fallback) return;
+  const ok = await confirmDialog({
+    title: t("adminConfirm.disableThemeTitle"),
+    description: t("adminConfirm.disableThemeDesc", {
+      name: getPluginLabel(plugin),
+      fallback: getPluginLabel(fallback),
+    }),
+    confirmLabel: t("common.disable"),
+    cancelLabel: t("common.cancel"),
+    tone: "danger",
+  });
+  if (!ok) return;
+  saving.value = true;
+  try {
+    await coreApi.updateTheme({ activeThemeId: fallback.id });
+    await refreshAll(true);
+    toast.success(
+      t("adminModules.themeDisabled", {
+        name: getPluginLabel(plugin),
+        fallback: getPluginLabel(fallback),
+      }),
+    );
   } catch (err) {
     toastApiError(err, t("common.error"));
   } finally {
@@ -262,7 +303,12 @@ function switchToOtherTab() {
             </button>
           </div>
 
-          <RinButton variant="secondary" size="sm" @click="manageDialogOpen = true">
+          <RinButton
+            variant="secondary"
+            size="md"
+            class="modules-manage-btn"
+            @click="manageDialogOpen = true"
+          >
             <Github :size="14" />
             <span>{{ t("adminModules.managePluginsBtn") }}</span>
             <RinBadge :tone="manageBadgeMeta.tone">{{ manageBadgeMeta.label }}</RinBadge>
@@ -279,8 +325,13 @@ function switchToOtherTab() {
             :label="getPluginLabel(plugin)"
             :description="getPluginDescription(plugin)"
             :saving="saving"
+            :can-disable-theme="
+              plugin.kind === 'theme' && plugin.enabled && Boolean(findFallbackTheme(plugin))
+            "
+            :show-manage-theme="themesModuleEnabled"
             @toggle="toggleModule"
             @disable="confirmDisableModule"
+            @disable-theme="confirmDisableTheme"
             @configure="openConfig"
             @purge="openPurge"
             @activate-theme="activateTheme"
@@ -407,7 +458,9 @@ function switchToOtherTab() {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
-  padding: 0.25rem;
+  height: 2.25rem;
+  box-sizing: border-box;
+  padding: 0.1875rem;
   border-radius: var(--rin-radius-md);
   border: 1px solid var(--rin-border);
   background: color-mix(in srgb, var(--rin-surface-muted) 35%, var(--rin-surface));
@@ -417,7 +470,8 @@ function switchToOtherTab() {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.375rem 0.75rem;
+  height: 100%;
+  padding: 0 0.625rem;
   border: 0;
   border-radius: var(--rin-radius-sm);
   background: transparent;
@@ -437,6 +491,11 @@ function switchToOtherTab() {
 .modules-toolbar-right {
   flex: 1 1 280px;
   justify-content: flex-end;
+}
+
+.modules-manage-btn {
+  padding-inline: 0.75rem;
+  font-size: 0.8125rem;
 }
 
 .modules-search-wrap {

@@ -248,9 +248,13 @@ export const coreApi = {
     return peekCache<PluginDeployStatusDTO>("/api/v1/admin/plugins/status");
   },
 
-  async getPluginDeployStatus(refresh = false, repo?: string): Promise<PluginDeployStatusDTO> {
+  async getPluginDeployStatus(
+    refresh = false,
+    repo?: string,
+    force = false,
+  ): Promise<PluginDeployStatusDTO> {
     if (!refresh && !repo) {
-      return cachedGet<PluginDeployStatusDTO>("/api/v1/admin/plugins/status", false);
+      return cachedGet<PluginDeployStatusDTO>("/api/v1/admin/plugins/status", force);
     }
     const params = new URLSearchParams();
     if (refresh) params.set("refresh", "1");
