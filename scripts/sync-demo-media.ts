@@ -19,9 +19,9 @@ interface UploadedMediaEntry {
 }
 
 const VARIANT_PRESETS = [
-  { preset: "sm", maxWidth: 320, quality: 80 },
-  { preset: "md", maxWidth: 768, quality: 82 },
-  { preset: "lg", maxWidth: 1440, quality: 82 },
+  { preset: "sm", maxWidth: 320, quality: 78 },
+  { preset: "md", maxWidth: 768, quality: 78 },
+  { preset: "lg", maxWidth: 1440, quality: 75 },
 ] as const;
 
 export function findDemoContentDir(workspaceRoot: string): string {
@@ -259,6 +259,8 @@ async function main() {
 
       const form = new FormData();
       form.append("archivePath", archivePath);
+      form.append("width", String(spec.width));
+      form.append("height", String(spec.height));
       form.append(
         "file",
         new File([rawBytes.buffer as ArrayBuffer], filename, { type: spec.mimeType }),
@@ -266,6 +268,7 @@ async function main() {
 
       if (tool) {
         for (const presetSpec of VARIANT_PRESETS) {
+          if (presetSpec.preset === "lg" && spec.width <= 1000) continue;
           const outFile = join(
             tmpDir,
             `${archivePath.replace(/[^a-zA-Z0-9._-]/g, "_")}.${presetSpec.preset}.webp`,
