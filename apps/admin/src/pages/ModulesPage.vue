@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { AdminSkeleton, coreApi, setModuleStates, useAdminI18n } from "@openrin/admin-sdk";
+import {
+  AdminSkeleton,
+  coreApi,
+  setModuleStates,
+  toastApiError,
+  useAdminI18n,
+} from "@openrin/admin-sdk";
 import {
   type ModuleStateMap,
   type PluginOrphanDataDTO,
@@ -91,15 +97,16 @@ onMounted(async () => {
 async function toggleModule(id: string) {
   if (!modules.value) return;
   saving.value = true;
-  const next = { ...modules.value, [id]: !modules.value[id] };
+  const nextEnabled = !modules.value[id];
+  const next = { ...modules.value, [id]: nextEnabled };
   try {
-    await coreApi.updateModules({ modules: next });
+    await coreApi.updateModules({ modules: { [id]: nextEnabled } });
     modules.value = next;
     setModuleStates(next);
     await refreshAll(true);
     toast.success(t("adminModules.saved"));
-  } catch {
-    toast.error(t("common.error"));
+  } catch (err) {
+    toastApiError(err, t("common.error"));
   } finally {
     saving.value = false;
   }
@@ -135,8 +142,8 @@ async function activateTheme(plugin: PluginRuntimeInfoDTO) {
     await coreApi.updateTheme({ activeThemeId: plugin.id });
     await refreshAll(true);
     toast.success(t("adminModules.themeActivated", { name: getPluginLabel(plugin) }));
-  } catch {
-    toast.error(t("common.error"));
+  } catch (err) {
+    toastApiError(err, t("common.error"));
   } finally {
     saving.value = false;
   }

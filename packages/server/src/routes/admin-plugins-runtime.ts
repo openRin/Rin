@@ -1,4 +1,5 @@
 import type {
+  FeatureManifest,
   InferOutput,
   PluginOrphanDataDTO,
   PluginPurgeResultDTO,
@@ -72,14 +73,16 @@ async function readModuleOverrides(db: D1Database): Promise<Partial<Record<strin
 export function createAdminPluginRuntimeRoutes(
   host: ServerPluginHost,
   themes: readonly ThemeMetadata[] = [],
+  moduleManifests?: readonly FeatureManifest[],
+  staticLockedIds: readonly string[] = [],
 ) {
   const app = new Router<ServerEnv>();
 
   app.get("/runtime", requirePermission("site:manage"), async (c) => {
     await host.reconcile(c.env, c.env.DB);
     const rawDb = c.get("rawDb");
-    const manifests = host.getAllManifests();
-    const lockedIds = parseLockedModuleIds(c.env.RIN_FORCE_PLUGINS, manifests);
+    const manifests = moduleManifests ?? host.getAllManifests();
+    const lockedIds = parseLockedModuleIds(c.env.RIN_FORCE_PLUGINS, manifests, staticLockedIds);
 
     let overrides: Partial<Record<string, boolean>> = {};
     let configsMap: Record<string, Record<string, unknown>> = {};
@@ -236,7 +239,11 @@ export function createAdminPluginRuntimeRoutes(
 
     const plugins: PluginRuntimeInfoDTO[] = [...serverPlugins, ...themePlugins];
 
-    const knownIds = new Set([...host.entries.keys(), ...themes.map((t) => t.id)]);
+    const knownIds = new Set([
+      ...host.entries.keys(),
+      ...manifests.map((m) => m.id),
+      ...themes.map((t) => t.id),
+    ]);
     const orphanIds = await listOrphanedPluginIds(
       rawDb,
       knownIds,

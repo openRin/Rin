@@ -1,4 +1,4 @@
-import type { Permission, ThemeMetadata } from "@openrin/contracts";
+import type { FeatureManifest, Permission, ThemeMetadata } from "@openrin/contracts";
 import { hasPermission } from "@openrin/core";
 import { EdgeD1Driver } from "@openrin/edge-core/drivers";
 import { normalizePrimaryD1Env, resolvePrimaryD1 } from "./cf-bindings.ts";
@@ -20,6 +20,7 @@ export interface CreateApiAppOptions {
   themes?: readonly ThemeMetadata[];
   plugins?: readonly RegisteredServerPluginEntry[];
   communityPlugins?: readonly RegisteredServerPluginEntry[];
+  featureManifests?: readonly FeatureManifest[];
   lockedModuleIds?: readonly string[];
   aotDispatch?: AotPluginDispatch;
   onMirrorSync?: (
@@ -46,7 +47,15 @@ export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEn
     app.fetch(req, env as RinEnv, execCtx as ExecutionContext),
   );
   attachHostToApp(app, host);
-  const moduleManifests = host.getAllManifests();
+  const serverManifests = host.getAllManifests();
+  const seenManifestIds = new Set(serverManifests.map((m) => m.id));
+  const moduleManifests: FeatureManifest[] = [...serverManifests];
+  for (const manifest of options.featureManifests ?? []) {
+    if (!seenManifestIds.has(manifest.id)) {
+      seenManifestIds.add(manifest.id);
+      moduleManifests.push(manifest);
+    }
+  }
 
   app.beforeDispatch((c, path) => {
     const resolvedEnv = normalizePrimaryD1Env(c.env);
@@ -93,7 +102,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEn
   );
   app.lazy("/v1/admin/plugins", () =>
     import("./routes/admin-plugins-runtime.ts").then((m) =>
-      m.createAdminPluginRuntimeRoutes(host, themes),
+      m.createAdminPluginRuntimeRoutes(host, themes, moduleManifests, staticLockedIds),
     ),
   );
   app.lazy("/v1/admin/settings", () =>

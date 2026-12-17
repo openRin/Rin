@@ -9,7 +9,11 @@ import {
 import { requireTaskQueue } from "@openrin/server/task-queue";
 import { THEME_METADATA_LIST } from "../../rin.config.ts";
 import { API_AOT_DISPATCH } from "../generated/api-dispatch.ts";
-import { BUNDLED_SERVER_PLUGINS, FORCED_MODULE_IDS } from "../generated/server-plugins.ts";
+import {
+  BUNDLED_FEATURE_MANIFESTS,
+  BUNDLED_SERVER_PLUGINS,
+  FORCED_MODULE_IDS,
+} from "../generated/server-plugins.ts";
 import { invalidateEdgeEpoch } from "../lib/edge-cache.ts";
 import { invalidateIsolateCaches } from "../lib/isolate-cache.ts";
 import {
@@ -29,6 +33,7 @@ function getApiRouter(): { router: Router<ServerEnv>; bootMs: number } {
       createApiApp({
         themes: THEME_METADATA_LIST,
         plugins: BUNDLED_SERVER_PLUGINS,
+        featureManifests: BUNDLED_FEATURE_MANIFESTS,
         lockedModuleIds: FORCED_MODULE_IDS,
         aotDispatch: API_AOT_DISPATCH,
         onMirrorSync: async (origin, env, options) => {

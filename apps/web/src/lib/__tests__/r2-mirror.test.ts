@@ -818,5 +818,29 @@ describe("R2 Write-Through Mirror", () => {
     expect(classifyMirrorMutation("/api/v1/admin/notifications", "POST", null)).toEqual({
       scope: "none",
     });
+
+    // 6. Real Worker API handler accepts full modules map including renderer-jsx and themes
+    const fullSettingsRes = await handleApiRequest(
+      new Request("https://blog.example.com/api/v1/admin/settings", {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      env,
+    );
+    expect(fullSettingsRes.status).toBe(200);
+    const fullSettings = (await fullSettingsRes.json()) as {
+      modules: Record<string, boolean>;
+    };
+    expect(fullSettings.modules["renderer-jsx"]).toBe(true);
+    const patchModulesRes = await handleApiRequest(
+      new Request("https://blog.example.com/api/v1/admin/modules", {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          modules: { ...fullSettings.modules, moments: false },
+        }),
+      }),
+      env,
+    );
+    expect(patchModulesRes.status).toBe(200);
   });
 });

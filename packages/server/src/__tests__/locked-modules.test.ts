@@ -182,4 +182,93 @@ describe("@openrin/server forced & locked modules", () => {
     expect(schedRes).toEqual({ invalidated: true, cacheEpoch: 5 });
     expect(events).toEqual(["mw:/v1/health", "mw:/v1/blocked-by-plugin", "scheduled"]);
   });
+
+  test("createApiApp recognizes SSR-only featureManifests & staticLockedIds in PATCH /modules", async () => {
+    const sqlite = new Database(":memory:");
+    sqlite.exec("PRAGMA foreign_keys = ON;");
+    for (const file of [
+      "0000_init.sql",
+      "0001_moment_translations.sql",
+      "0002_entry_translation_order.sql",
+      "0003_analytics_timeseries.sql",
+      "0004_default_show_untranslated.sql",
+      "0005_media_variants.sql",
+      "0006_plugin_storage.sql",
+    ]) {
+      sqlite.exec(readFileSync(resolve(import.meta.dir, `../../../db/migrations/${file}`), "utf8"));
+    }
+    const env: RinEnv = { DB: createSqliteD1Mock(sqlite) };
+    const pwHash = await hashPassword("admin123456");
+    sqlite
+      .prepare(
+        "INSERT INTO users (username, display_name, password_hash, role, status) VALUES ('admin', 'Admin', ?, 'admin', 'active')",
+      )
+      .run(pwHash);
+
+    const api = createApiApp({
+      plugins: TEST_BUILTIN_PLUGINS,
+      featureManifests: [
+        {
+          id: "renderer-jsx",
+          name: "JSX Edge Renderer",
+          description: "SSR-only plugin",
+          version: "1.0.0",
+          defaultEnabled: true,
+          slots: [],
+          community: false,
+          locked: true,
+        },
+      ],
+      lockedModuleIds: ["renderer-jsx"],
+    });
+    const request = (path: string, init?: RequestInit) =>
+      api.fetch(new Request(`https://rin.example${path}`, init), env);
+
+    const loginRes = await request("/v1/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "admin", password: "admin123456", mode: "token" }),
+    });
+    const { accessToken } = (await loginRes.json()) as { accessToken: string };
+
+    // 1. Accepting full modules map containing SSR-only locked module succeeds
+    const okRes = await request("/v1/admin/modules", {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ modules: { "renderer-jsx": true, moments: false } }),
+    });
+    expect(okRes.status).toBe(200);
+    const okJson = (await okRes.json()) as { modules: Record<string, boolean> };
+    expect(okJson.modules["renderer-jsx"]).toBe(true);
+    expect(okJson.modules.moments).toBe(false);
+
+    // 2. Attempting to disable SSR-only locked module returns 403 moduleLocked (not 400 unknownModule)
+    const lockRes = await request("/v1/admin/modules", {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ modules: { "renderer-jsx": false } }),
+    });
+    expect(lockRes.status).toBe(403);
+    const lockErr = (await lockRes.json()) as { error?: { messageKey?: string } };
+    expect(lockErr.error?.messageKey).toBe("settings.moduleLocked");
+
+    // 3. Truly unknown module ID still returns 400 unknownModule
+    const unknownRes = await request("/v1/admin/modules", {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ modules: { "nonexistent-plugin": true } }),
+    });
+    expect(unknownRes.status).toBe(400);
+    const unknownErr = (await unknownRes.json()) as { error?: { messageKey?: string } };
+    expect(unknownErr.error?.messageKey).toBe("settings.unknownModule");
+  });
 });

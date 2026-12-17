@@ -30,8 +30,7 @@ export function createAdminSystemRoutes(
   host?: ServerPluginHost,
 ) {
   const app = new Router<ServerEnv>();
-  const extraManifests = moduleManifests.filter((m) => m.community);
-  const knownModuleIds = new Set(moduleManifests.map((m) => m.id));
+  const knownModuleIds = new Set([...moduleManifests.map((m) => m.id), ...staticLockedIds]);
 
   app.patch(
     "/modules",
@@ -65,7 +64,7 @@ export function createAdminSystemRoutes(
       for (const id of lockedIds) {
         forcedPatch[id] = true;
       }
-      const defaultMerged = resolveModuleStates(forcedPatch, extraManifests, lockedIds);
+      const defaultMerged = resolveModuleStates(forcedPatch, moduleManifests, lockedIds);
       const patchJson = JSON.stringify(forcedPatch);
       const batchResults = await timing.time("modules_write", () =>
         rawDb.batch([
@@ -82,7 +81,7 @@ export function createAdminSystemRoutes(
         ?.value_json;
       const merged = resolveModuleStates(
         safeJsonParse<Record<string, boolean>>(rawValue, defaultMerged),
-        extraManifests,
+        moduleManifests,
         lockedIds,
       );
       const cacheEpoch = parseCacheEpochFromBatchResult(batchResults[1]);
