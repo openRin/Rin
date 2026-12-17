@@ -1,4 +1,3 @@
-import "./entries.less";
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import { FileText } from "lucide-vue-next";
 import AiSettingsSection from "./AiSettingsSection.vue";

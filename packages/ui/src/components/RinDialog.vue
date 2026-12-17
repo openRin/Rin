@@ -1,11 +1,14 @@
 <script lang="ts">
-const openDialogStack: symbol[] = [];
+import { reactive } from "vue";
+import { computeDialogZIndex } from "../composables/useDialogStack.ts";
+
+const openDialogStack = reactive<symbol[]>([]);
 let savedBodyOverflow: string | null = null;
 </script>
 
 <script setup lang="ts">
 import { X } from "lucide-vue-next";
-import { onBeforeUnmount, useId, watch } from "vue";
+import { computed, onBeforeUnmount, useId, watch } from "vue";
 
 const props = withDefaults(
   defineProps<{
@@ -29,6 +32,10 @@ const titleId = useId();
 const descId = useId();
 const dialogToken = Symbol("rin-dialog");
 let previousActiveElement: HTMLElement | null = null;
+
+const zIndex = computed(() =>
+  computeDialogZIndex(openDialogStack.indexOf(dialogToken), props.topLayer),
+);
 
 function close() {
   emit("update:open", false);
@@ -102,6 +109,7 @@ onBeforeUnmount(() => {
       <div
         class="rin-dialog-overlay"
         :data-top-layer="props.topLayer ? 'true' : undefined"
+        :style="{ zIndex: zIndex.overlay }"
         @click="close"
       />
       <div
@@ -112,6 +120,7 @@ onBeforeUnmount(() => {
         class="rin-dialog-content"
         :data-size="props.size"
         :data-top-layer="props.topLayer ? 'true' : undefined"
+        :style="{ zIndex: zIndex.content }"
       >
         <div class="rin-dialog-header">
           <div class="rin-dialog-heading">

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { toastApiError, useAdminI18n } from "@openrin/admin-sdk";
+import "../styles/editor.less";
 import {
   buildMediaVariantsLookup,
   type MediaAssetDTO,
@@ -22,10 +22,13 @@ import {
   Pencil,
 } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { entriesApi } from "./api.ts";
+import { useAdminI18n } from "../lib/i18n.ts";
+import { adminMediaApi } from "../lib/media-api.ts";
+import { toastApiError } from "../lib/ui-utils.ts";
 
 const props = defineProps<{
   modelValue: string;
+  placeholder?: string;
 }>();
 
 const emit = defineEmits<{
@@ -45,14 +48,14 @@ function syncVariantsFromAssets(items: readonly MediaAssetDTO[]) {
   variantsByUrl.value = buildMediaVariantsLookup(items);
 }
 
-const initialMedia = entriesApi.peekMedia();
+const initialMedia = adminMediaApi.peekMedia();
 if (initialMedia?.items?.length) {
   syncVariantsFromAssets(initialMedia.items);
 }
 
 function ensureMediaVariantsLoaded() {
   if (mediaFetchPromise) return;
-  mediaFetchPromise = entriesApi
+  mediaFetchPromise = adminMediaApi
     .listMedia()
     .then((res) => {
       syncVariantsFromAssets(res.items);
@@ -157,8 +160,8 @@ function handleEditorKeydown(event: KeyboardEvent) {
 
 async function handleImageFile(file: File) {
   try {
-    const { item } = await entriesApi.uploadMedia(file);
-    const cached = entriesApi.peekMedia();
+    const { item } = await adminMediaApi.uploadMedia(file);
+    const cached = adminMediaApi.peekMedia();
     if (cached?.items) {
       syncVariantsFromAssets(cached.items);
     } else if (item.variants?.length) {
@@ -266,6 +269,7 @@ onBeforeUnmount(() => {
         v-show="viewMode !== 'preview'"
         ref="textareaRef"
         :value="props.modelValue"
+        :placeholder="props.placeholder"
         class="admin-editor-textarea"
         spellcheck="false"
         @input="handleInput"

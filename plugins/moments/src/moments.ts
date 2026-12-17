@@ -12,6 +12,7 @@ import {
   hasPermission,
   parseCacheEpochFromBatchResult,
   prepareCacheEpochBumpStatement,
+  safeJson,
 } from "@openrin/core";
 import {
   chunkArray,
@@ -84,6 +85,44 @@ export function createMomentsRoutes() {
       | undefined;
     const { localizeMoments } = await fetchMomentsPageFast(c.get("db"), { limit, offset });
     return c.json(localizeMoments(locale));
+  });
+
+  app.get("/:id", async (c) => {
+    const id = parseIdParam(c, "id", "moments.invalidId");
+    const row = await c
+      .get("rawDb")
+      .prepare(
+        "SELECT m.id, m.author_id, m.content_md, m.rendered_html, m.media_json, m.translations_json, m.created_at, m.updated_at, u.display_name, u.avatar_url FROM moments m INNER JOIN users u ON m.author_id = u.id WHERE m.id = ?",
+      )
+      .bind(id)
+      .first<{
+        id: number;
+        author_id: number;
+        content_md: string;
+        rendered_html: string;
+        media_json: string;
+        translations_json: string | null;
+        created_at: string;
+        updated_at: string;
+        display_name: string;
+        avatar_url: string | null;
+      }>();
+    if (!row) {
+      throw new AppError("NOT_FOUND", 404, "moments.notFound");
+    }
+    const moment: MomentDTO = {
+      id: row.id,
+      authorId: row.author_id,
+      authorName: row.display_name,
+      authorAvatar: row.avatar_url,
+      contentMd: row.content_md,
+      renderedHtml: row.rendered_html,
+      media: safeJson<string[]>(row.media_json, []),
+      translations: safeJson<MomentTranslationsMap>(row.translations_json, {}),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+    return c.json({ moment });
   });
 
   app.post(

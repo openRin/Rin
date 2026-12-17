@@ -1,4 +1,10 @@
-import { cachedGet, mutateJson, patchCacheByPrefix, peekCache } from "@openrin/admin-sdk";
+import {
+  apiRequest,
+  cachedGet,
+  mutateJson,
+  patchCacheByPrefix,
+  peekCache,
+} from "@openrin/admin-sdk";
 import type {
   BatchMomentsInput,
   BatchMomentsResponse,
@@ -19,6 +25,15 @@ export const momentsApi = {
     force = false,
   ): Promise<{ items: MomentDTO[]; total: number }> {
     return cachedGet(`/api/v1/moments?limit=${limit}&offset=${offset}`, force);
+  },
+
+  peekMoment(id: number): MomentDTO | undefined {
+    return this.peekMoments(50, 0)?.items.find((item) => item.id === id);
+  },
+
+  async getMoment(id: number): Promise<MomentDTO> {
+    const res = await apiRequest<{ moment: MomentDTO }>(`/api/v1/moments/${id}`);
+    return res.moment;
   },
 
   async createMoment(input: UpsertMomentInput): Promise<{ moment: MomentDTO }> {

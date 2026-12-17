@@ -44,7 +44,7 @@ flowchart LR
 
 ### Moments
 
-- Publish lightweight short-form updates under **Admin → Moments** for quick thoughts and status posts, complete with multilingual and Markdown support.
+- In **Admin → Moments**, creating or editing a moment opens the full Markdown editor with direct image upload and paste, live split preview, multilingual tabs, and AI auto-translation—ideal for quick thoughts, status updates, and photo notes.
 
 ### Comments & Moderation
 

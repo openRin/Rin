@@ -15,6 +15,22 @@ export const momentsAdminPlugin = defineAdminPlugin({
       }),
     );
     ctx.onDispose(
+      admin.addRoute({
+        path: "/moments/new",
+        name: "moment-new",
+        component: () => import("./MomentEditorPage.vue"),
+        meta: { titleKey: "adminMoments.newTitle", wide: true, skeleton: "editor" },
+      }),
+    );
+    ctx.onDispose(
+      admin.addRoute({
+        path: "/moments/:id",
+        name: "moment-edit",
+        component: () => import("./MomentEditorPage.vue"),
+        meta: { titleKey: "adminMoments.title", wide: true, skeleton: "editor" },
+      }),
+    );
+    ctx.onDispose(
       admin.addNavItem({
         id: "moments",
         labelKey: "admin.moments",

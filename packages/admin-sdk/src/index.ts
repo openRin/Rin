@@ -12,6 +12,7 @@ export {
   type TranslateApplyPayload,
 } from "./components/AiTranslateDialog.vue";
 export { default as LocaleCheckboxGroup } from "./components/LocaleCheckboxGroup.vue";
+export { default as MarkdownEditor } from "./components/MarkdownEditor.vue";
 export { default as PluginSlot } from "./components/PluginSlot.vue";
 export { default as SchemaFieldList, type LeafSchemaField } from "./components/SchemaFieldList.vue";
 export { default as TextDiffBlock } from "./components/TextDiffBlock.vue";
@@ -74,6 +75,7 @@ export {
   compressBlobToVariants,
   compressUrlToVariants,
 } from "./lib/image-compressor.ts";
+export { adminMediaApi } from "./lib/media-api.ts";
 export {
   hasLoadedModuleStates,
   isModuleEnabled,

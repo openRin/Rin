@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { AdminSkeleton, AiTranslateDialog, PluginSlot } from "@openrin/admin-sdk";
+import { AdminSkeleton, AiTranslateDialog, MarkdownEditor, PluginSlot } from "@openrin/admin-sdk";
 import { LOCALE_LABELS } from "@openrin/contracts";
 import { RinBadge, RinButton, RinColumn, RinDropdownMenu, RinInput, RinRow } from "@openrin/ui";
 import { ExternalLink, Languages, Save, SlidersHorizontal } from "lucide-vue-next";
 import EntryLocaleTabs from "./EntryLocaleTabs.vue";
 import EntrySettingsDialog from "./EntrySettingsDialog.vue";
-import MarkdownEditor from "./MarkdownEditor.vue";
 import { mediaImagePicker } from "./media-service.ts";
 import { useEntryEditor } from "./use-entry-editor.ts";
 
