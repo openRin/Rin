@@ -20,10 +20,10 @@ export function Home({ model, slots, render }: ThemePageProps<HomePageViewModel>
   const isMasonry = site.themeSettings.feedLayout === "masonry";
   const cardVariant = site.themeSettings.feedCardVariant === "editorial" ? "editorial" : "default";
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const baseHomeHref = buildLocalizedPath("/", site.locale, site.defaultLocale);
-  const prevHref =
-    page > 1 ? (page === 2 ? baseHomeHref : `${baseHomeHref}?page=${page - 1}`) : null;
-  const nextHref = page < totalPages ? `${baseHomeHref}?page=${page + 1}` : null;
+  const pageUrl = (p: number) =>
+    buildLocalizedPath(p === 1 ? "/" : `/page/${p}`, site.locale, site.defaultLocale);
+  const prevHref = page > 1 ? pageUrl(page - 1) : null;
+  const nextHref = page < totalPages ? pageUrl(page + 1) : null;
 
   return (
     <BaseLayout site={site} render={render} headerActions={slots.headerActions}>

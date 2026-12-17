@@ -147,6 +147,9 @@ describe("@openrin/theme-sdk", () => {
     const links = buildThemeLocaleLinks(site, "en", "/friends");
     expect(links.find((l) => l.locale === "zh-CN")?.href).toBe("/friends");
     expect(links.find((l) => l.locale === "en")?.href).toBe("/en/friends");
+
+    const page2Nav = buildThemeNavItems(site, "en", "/page/2", createTranslator("en"), pluginNav);
+    expect(page2Nav.find((n) => n.href === "/en/")?.active).toBe(true);
   });
 });
 

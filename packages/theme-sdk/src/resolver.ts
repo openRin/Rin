@@ -88,7 +88,7 @@ export function buildThemeNavItems(
     {
       label: t("nav.home"),
       href: buildLocalizedPath("/", locale, defaultLocale),
-      active: strippedPath === "/",
+      active: strippedPath === "/" || strippedPath.startsWith("/page/"),
     },
     {
       label: t("nav.archive"),
