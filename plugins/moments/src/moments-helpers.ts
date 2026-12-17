@@ -1,0 +1,60 @@
+import type { MomentTranslationsMap, UserDTO } from "@openrin/contracts";
+import { hasPermission } from "@openrin/core";
+import { normalizeLocaleTag } from "@openrin/i18n/routing";
+import { renderMarkdownEdgeFallback, sanitizeRenderedHtml } from "@openrin/markdown/edge";
+import { AppError } from "@openrin/server/errors";
+
+export async function compileMomentHtml(contentMd: string, suppliedHtml?: string): Promise<string> {
+  if (suppliedHtml && suppliedHtml.trim().length > 0) {
+    return sanitizeRenderedHtml(suppliedHtml);
+  }
+  return (await renderMarkdownEdgeFallback(contentMd)).renderedHtml;
+}
+
+export function sanitizeMediaUrls(media: readonly string[]): string[] {
+  const safe: string[] = [];
+  for (const raw of media) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    if (trimmed.startsWith("/blob/") || /^https?:\/\//i.test(trimmed)) {
+      safe.push(trimmed);
+    }
+  }
+  return safe;
+}
+
+export async function sanitizeMomentTranslations(
+  raw: Record<string, { contentMd: string; renderedHtml?: string }> | undefined,
+): Promise<MomentTranslationsMap> {
+  const clean: MomentTranslationsMap = {};
+  if (!raw) return clean;
+
+  for (const [key, value] of Object.entries(raw)) {
+    const locale = normalizeLocaleTag(key);
+    if (!locale) {
+      continue;
+    }
+    const contentMd = value.contentMd.trim();
+    if (!contentMd) {
+      continue;
+    }
+    clean[locale] = {
+      contentMd,
+      renderedHtml: await compileMomentHtml(contentMd, value.renderedHtml),
+    };
+  }
+  return clean;
+}
+
+export function assertMomentManagePermission(
+  role: UserDTO["role"],
+  isOwner: boolean,
+  errorKey = "moments.notOwner",
+): void {
+  if (
+    !hasPermission(role, "moments:manage:any") &&
+    !hasPermission(role, "moments:manage:own", { isOwner })
+  ) {
+    throw new AppError("FORBIDDEN", 403, errorKey);
+  }
+}

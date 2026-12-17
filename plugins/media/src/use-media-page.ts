@@ -1,0 +1,181 @@
+import {
+  copyWithToast,
+  sessionState,
+  toastApiError,
+  useAdminI18n,
+  useBatchSelection,
+  useCachedList,
+} from "@openrin/admin-sdk";
+import type { MediaAssetDTO } from "@openrin/contracts";
+import { computed, onMounted, ref } from "vue";
+import { mediaApi } from "./api.ts";
+import { useMediaActions } from "./use-media-actions.ts";
+import { useMediaCompress } from "./use-media-compress.ts";
+
+export type MediaFilterType = "all" | "entry" | "branding" | "unused" | "unexpected";
+
+export function useMediaPage() {
+  const { t } = useAdminI18n();
+  const uploading = ref(false);
+  const cleaning = ref(false);
+  const activeVariantsAssetId = ref<number | null>(null);
+  const variantsDialogOpen = ref(false);
+  const filter = ref<MediaFilterType>("all");
+  const isAdminUser = computed(() => sessionState.user?.role === "admin");
+
+  const {
+    items: assets,
+    loading,
+    hasLoaded,
+    load: loadMedia,
+    optimisticRemove,
+  } = useCachedList<MediaAssetDTO>({
+    peek: () => mediaApi.peekMedia()?.items,
+    fetch: async (force = false) => (await mediaApi.listMedia(force)).items,
+    errorMessage: () => t("common.error"),
+  });
+
+  const {
+    compressing,
+    compressDone,
+    compressTotal,
+    canCompressAsset,
+    pendingCompressCount,
+    checkRunningCompressJob,
+    runBatchCompress,
+  } = useMediaCompress({
+    t,
+    assets,
+    cleaning,
+    loadMedia: async (force) => {
+      await loadMedia(force);
+    },
+  });
+
+  const entryAssets = computed(() => assets.value.filter((i) => i.categories?.includes("entry")));
+  const brandingAssets = computed(() =>
+    assets.value.filter((i) => i.categories?.includes("branding")),
+  );
+  const unusedAssets = computed(() => assets.value.filter((i) => (i.referenceCount ?? 0) === 0));
+  const unusedBytes = computed(() => unusedAssets.value.reduce((acc, i) => acc + i.sizeBytes, 0));
+
+  const filterOptions = computed(() => {
+    const base = [
+      { value: "all", label: t("adminMedia.filterAll", { count: assets.value.length }) },
+      { value: "entry", label: t("adminMedia.filterEntry", { count: entryAssets.value.length }) },
+      {
+        value: "branding",
+        label: t("adminMedia.filterBranding", { count: brandingAssets.value.length }),
+      },
+      {
+        value: "unused",
+        label: t("adminMedia.filterUnused", { count: unusedAssets.value.length }),
+      },
+    ];
+    if (isAdminUser.value)
+      base.push({ value: "unexpected", label: t("adminMedia.filterUnexpected") });
+    return base;
+  });
+
+  const filteredAssets = computed(() => {
+    switch (filter.value) {
+      case "entry":
+        return entryAssets.value;
+      case "branding":
+        return brandingAssets.value;
+      case "unused":
+        return unusedAssets.value;
+      default:
+        return assets.value;
+    }
+  });
+
+  const batch = useBatchSelection(filteredAssets, {
+    isBusy: () => compressing.value || cleaning.value,
+  });
+
+  const selectedCompressibleIds = computed(() =>
+    batch.selectedItems.value.filter(canCompressAsset).map((item) => item.id),
+  );
+  const activeVariantsAsset = computed(
+    () => assets.value.find((item) => item.id === activeVariantsAssetId.value) ?? null,
+  );
+
+  onMounted(() => {
+    void loadMedia();
+    void checkRunningCompressJob();
+  });
+
+  function openVariantsDialog(asset: MediaAssetDTO) {
+    activeVariantsAssetId.value = asset.id;
+    variantsDialogOpen.value = true;
+  }
+
+  async function handleFiles(files: File[]) {
+    if (files.length === 0) return;
+    uploading.value = true;
+    try {
+      for (const file of files) await mediaApi.uploadMedia(file);
+      await loadMedia(true);
+    } catch (err) {
+      toastApiError(err, t("adminMedia.uploadFailed"));
+    } finally {
+      uploading.value = false;
+    }
+  }
+
+  async function copyMarkdown(asset: MediaAssetDTO) {
+    await copyWithToast(`![](${asset.url})`, {
+      success: t("common.copied"),
+      error: t("common.copyFailed"),
+    });
+  }
+
+  async function handleBatchCompressSelected() {
+    const ids = selectedCompressibleIds.value;
+    if (ids.length === 0 || batch.effectiveBusy.value) return;
+    await runBatchCompress(true, ids);
+    batch.clearSelection();
+  }
+
+  const actions = useMediaActions({
+    t,
+    assets,
+    unusedAssets,
+    unusedBytes,
+    cleaning,
+    compressing,
+    batch,
+    canCompressAsset,
+    runBatchCompress,
+    checkRunningCompressJob,
+    optimisticRemove,
+  });
+
+  return {
+    t,
+    uploading,
+    cleaning,
+    compressing,
+    compressDone,
+    compressTotal,
+    variantsDialogOpen,
+    filter,
+    isAdminUser,
+    filterOptions,
+    assets,
+    loading,
+    hasLoaded,
+    filteredAssets,
+    batch,
+    selectedCompressibleIds,
+    activeVariantsAsset,
+    pendingCompressCount,
+    openVariantsDialog,
+    runBatchCompress,
+    handleFiles,
+    copyMarkdown,
+    handleBatchCompressSelected,
+    ...actions,
+  };
+}

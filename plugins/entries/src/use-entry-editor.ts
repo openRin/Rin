@@ -1,18 +1,15 @@
 import { coreApi, toastApiError, useAdminI18n } from "@openrin/admin-sdk";
-import type { TranslateApplyPayload } from "@openrin/blog-admin";
 import {
   type EntryStatus,
   type EntryType,
-  LOCALE_LABELS,
   SUPPORTED_LOCALES,
   type SupportedLocale,
-  type UpsertTranslationInput,
 } from "@openrin/contracts";
-import { confirmDialog, type RinDropdownMenuItem, type RinSelectOption, toast } from "@openrin/ui";
-import { Trash2 } from "lucide-vue-next";
+import { type RinSelectOption, toast } from "@openrin/ui";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { entriesApi } from "./api.ts";
+import { buildUpsertEntryPayload } from "./entry-editor-helpers.ts";
 import {
   buildExistingTranslateTargets,
   buildPublicEntryHref,
@@ -23,6 +20,7 @@ import {
   getVisibilityBadgeTone,
   getVisibilityLabelKey,
 } from "./entry-meta.ts";
+import { useEntryEditorActions } from "./use-entry-editor-actions.ts";
 
 export function useEntryEditor() {
   const route = useRoute();
@@ -180,27 +178,16 @@ export function useEntryEditor() {
     if (targetStatus) status.value = targetStatus;
     saving.value = true;
     try {
-      const compiledTranslations: UpsertTranslationInput[] = translations.map((tr) => ({
-        locale: tr.locale,
-        title: tr.title || slug.value,
-        summary: tr.summary,
-        aiSummary: tr.aiSummary.trim() || null,
-        contentMd: tr.contentMd,
-      }));
-
-      const payload = {
-        slug: slug.value.trim(),
+      const payload = buildUpsertEntryPayload({
+        slug: slug.value,
         type: type.value,
         status: status.value,
         pinned: pinned.value,
         listed: listed.value,
-        coverImage: coverImage.value.trim() || null,
-        tagSlugs: tagsText.value
-          .split(",")
-          .map((tag) => tag.trim())
-          .filter(Boolean),
-        translations: compiledTranslations,
-      };
+        coverImage: coverImage.value,
+        tagsText: tagsText.value,
+        translations,
+      });
 
       if (entryId.value) {
         const updated = await entriesApi.updateEntry(entryId.value, payload);
@@ -219,47 +206,6 @@ export function useEntryEditor() {
     }
   }
 
-  async function generateAiSummary() {
-    if (!entryId.value || !currentTranslation.value) return;
-    aiGenerating.value = true;
-    try {
-      const res = await entriesApi.generateAiSummary(
-        entryId.value,
-        currentTranslation.value.locale,
-        { title: currentTranslation.value.title, contentMd: currentTranslation.value.contentMd },
-      );
-      if (res.queued) toast.info(t("adminEditor.aiQueued"));
-      else if (res.ok && res.aiSummary) {
-        currentTranslation.value.aiSummary = res.aiSummary;
-        toast.success(t("adminEditor.aiGenerated"));
-      } else toast.error(res.reason ?? t("adminEditor.aiFailed"));
-    } catch (err) {
-      toastApiError(err, t("adminEditor.aiFailed"));
-    } finally {
-      aiGenerating.value = false;
-    }
-  }
-
-  function openTranslateDialog() {
-    const src = currentTranslation.value;
-    if (!src) return;
-    if (!src.title.trim() && !src.contentMd.trim()) {
-      toast.error(t("adminEditor.translateEmpty"));
-      return;
-    }
-    translateDialogOpen.value = true;
-  }
-
-  function applyTranslatedTarget(payload: TranslateApplyPayload) {
-    addTranslation(payload.locale, false);
-    const dest = translations.find((tr) => tr.locale === payload.locale);
-    if (!dest) return;
-    if (payload.title !== undefined) dest.title = payload.title;
-    if (payload.summary !== undefined) dest.summary = payload.summary;
-    if (payload.aiSummary !== undefined) dest.aiSummary = payload.aiSummary;
-    dest.contentMd = payload.contentMd;
-  }
-
   function openArticleImagePicker(openUrlFn: (url?: string) => Promise<void>) {
     pendingCoverUrlHandler = openUrlFn;
     imagePickerOpen.value = true;
@@ -269,72 +215,18 @@ export function useEntryEditor() {
     if (pendingCoverUrlHandler) void pendingCoverUrlHandler(url);
   }
 
-  async function confirmRemoveActiveTranslation() {
-    const loc = activeLocale.value;
-    const ok = await confirmDialog({
-      title: t("adminConfirm.removeLocaleTitle"),
-      description: t("adminConfirm.removeLocaleDesc", { locale: LOCALE_LABELS[loc] }),
-      confirmLabel: t("common.delete"),
-      cancelLabel: t("common.cancel"),
-      tone: "danger",
-    });
-    if (!ok || translations.length <= 1) return;
-    const idx = translations.findIndex((tr) => tr.locale === loc);
-    if (idx !== -1) {
-      translations.splice(idx, 1);
-      activeLocale.value = translations[0]!.locale;
-    }
-  }
-
-  async function confirmDeleteCurrentEntry() {
-    if (!entryId.value) return;
-    const title =
-      currentTranslation.value?.title ||
-      translations[0]?.title ||
-      slug.value ||
-      `#${entryId.value}`;
-    const ok = await confirmDialog({
-      title: t("adminConfirm.deleteEntryTitle"),
-      description: t("adminConfirm.deleteEntryDesc", { title }),
-      confirmLabel: t("common.delete"),
-      cancelLabel: t("common.cancel"),
-      tone: "danger",
-    });
-    if (!ok) return;
-    try {
-      await entriesApi.deleteEntry(entryId.value);
-      await router.replace(type.value === "page" ? "/pages" : "/entries");
-    } catch (err) {
-      toastApiError(err, t("common.error"));
-    }
-  }
-
-  const editorMoreMenuItems = computed<RinDropdownMenuItem[]>(() => {
-    const menu: RinDropdownMenuItem[] = [];
-    if (translations.length > 1) {
-      menu.push({
-        id: "remove-locale",
-        label: t("adminConfirm.removeCurrentLocale", { locale: LOCALE_LABELS[activeLocale.value] }),
-        icon: Trash2,
-        tone: "danger",
-        onSelect: () => {
-          void confirmRemoveActiveTranslation();
-        },
-      });
-    }
-    if (entryId.value) {
-      menu.push({
-        id: "delete-entry",
-        label: t("common.delete"),
-        icon: Trash2,
-        tone: "danger",
-        separatorBefore: menu.length > 0,
-        onSelect: () => {
-          void confirmDeleteCurrentEntry();
-        },
-      });
-    }
-    return menu;
+  const actions = useEntryEditorActions({
+    t,
+    router,
+    entryId,
+    type,
+    slug,
+    activeLocale,
+    translations,
+    currentTranslation,
+    aiGenerating,
+    translateDialogOpen,
+    addTranslation,
   });
 
   return {
@@ -368,14 +260,11 @@ export function useEntryEditor() {
     visibilityBadgeLabel,
     visibilityBadgeTone,
     publicEntryHref,
-    editorMoreMenuItems,
     addTranslation,
     reorderTranslations,
     handleSave,
-    generateAiSummary,
-    openTranslateDialog,
-    applyTranslatedTarget,
     openArticleImagePicker,
     handlePickedArticleImage,
+    ...actions,
   };
 }

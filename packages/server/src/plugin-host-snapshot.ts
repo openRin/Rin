@@ -4,13 +4,15 @@ import type { BundledMigration } from "@openrin/db/migrations";
 import type { ReconcilePluginEntry } from "@openrin/plugin-kernel";
 import type { PluginConfigSchema } from "@openrin/plugin-kernel/schema";
 import type { PluginMigration, ServerPluginDefinition } from "@openrin/plugin-kernel/server";
-import type { RinEnv } from "./env.ts";
+import type { RinEnv, ServerEnv } from "./env.ts";
 import {
   type CachedReconcileSnapshot,
   getIsolateCache,
   invalidateIsolateCache,
   type PluginSnapshotSlot,
 } from "./isolate-cache.ts";
+import type { ServerPluginHost } from "./plugin-host.ts";
+import type { Router } from "./router.ts";
 
 export interface AotPluginDispatch {
   readonly resolveRoutePluginIds: (path: string) => readonly string[];
@@ -223,4 +225,14 @@ export async function runHostHandlers<T>(
     }
   }
   return handlers.size;
+}
+
+const appHosts = new WeakMap<Router<ServerEnv>, ServerPluginHost>();
+
+export function getHostForApp(app: Router<ServerEnv>): ServerPluginHost | undefined {
+  return appHosts.get(app);
+}
+
+export function attachHostToApp(app: Router<ServerEnv>, host: ServerPluginHost): void {
+  appHosts.set(app, host);
 }

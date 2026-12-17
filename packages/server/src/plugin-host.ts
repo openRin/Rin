@@ -29,6 +29,8 @@ import type { Router } from "./router.ts";
 
 export {
   type AotPluginDispatch,
+  attachHostToApp,
+  getHostForApp,
   invalidateServerPluginSnapshot,
   type RegisteredServerPluginEntry,
 } from "./plugin-host-snapshot.ts";
@@ -137,27 +139,27 @@ export class ServerPluginHost {
   }
 
   reconcileForPath(path: string, env: RinEnv, db: D1Database = env.DB): Promise<void> | void {
-    return this.aotDispatch
-      ? this.reconcileForPluginIds(this.aotDispatch.resolveRoutePluginIds(path), env, db)
-      : this.reconcile(env, db);
+    return this.reconcileTargetIds(this.aotDispatch?.resolveRoutePluginIds(path), env, db);
   }
 
   reconcileForCron(env: RinEnv, db: D1Database = env.DB): Promise<void> | void {
-    return this.aotDispatch
-      ? this.reconcileForPluginIds(this.aotDispatch.cronPluginIds, env, db)
-      : this.reconcile(env, db);
+    return this.reconcileTargetIds(this.aotDispatch?.cronPluginIds, env, db);
   }
 
   reconcileForQueue(env: RinEnv, db: D1Database = env.DB): Promise<void> | void {
-    return this.aotDispatch
-      ? this.reconcileForPluginIds(this.aotDispatch.queuePluginIds, env, db)
-      : this.reconcile(env, db);
+    return this.reconcileTargetIds(this.aotDispatch?.queuePluginIds, env, db);
   }
 
   reconcileForEmail(env: RinEnv, db: D1Database = env.DB): Promise<void> | void {
-    return this.aotDispatch?.emailPluginIds
-      ? this.reconcileForPluginIds(this.aotDispatch.emailPluginIds, env, db)
-      : this.reconcile(env, db);
+    return this.reconcileTargetIds(this.aotDispatch?.emailPluginIds, env, db);
+  }
+
+  private reconcileTargetIds(
+    targetIds: readonly string[] | undefined,
+    env: RinEnv,
+    db: D1Database,
+  ): Promise<void> | void {
+    return targetIds ? this.reconcileForPluginIds(targetIds, env, db) : this.reconcile(env, db);
   }
 
   private reconcileForPluginIds(
@@ -273,18 +275,12 @@ export class ServerPluginHost {
       this.getAllManifests(),
       byKey,
     );
-    if (configs) {
-      this.state.pluginConfigs = configs;
-    }
+    if (configs) this.state.pluginConfigs = configs;
   }
 
-  async runCronAll(ctx: CronContext): Promise<void> {
-    await runHostHandlers(this.state.cronHandlers, ctx, "cron");
-  }
-
-  async runEmailAll(ctx: EmailHandlerContext): Promise<number> {
-    return runHostHandlers(this.state.emailHandlers, ctx, "email");
-  }
+  runCronAll = (ctx: CronContext) => runHostHandlers(this.state.cronHandlers, ctx, "cron");
+  runEmailAll = (ctx: EmailHandlerContext) =>
+    runHostHandlers(this.state.emailHandlers, ctx, "email");
 
   async dispatchQueueTask(
     taskType: string,
@@ -296,14 +292,4 @@ export class ServerPluginHost {
     await handler(data, ctx);
     return true;
   }
-}
-
-const appHosts = new WeakMap<Router<ServerEnv>, ServerPluginHost>();
-
-export function getHostForApp(app: Router<ServerEnv>): ServerPluginHost | undefined {
-  return appHosts.get(app);
-}
-
-export function attachHostToApp(app: Router<ServerEnv>, host: ServerPluginHost): void {
-  appHosts.set(app, host);
 }
