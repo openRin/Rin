@@ -3,8 +3,6 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { RinEnv } from "@openrin/server";
-import { MCP_TOOL_CATALOG } from "@openrin/server/mcp-catalog";
-import { CORE_MCP_TOOLS, getPluginMcpTools } from "@openrin/server/mcp-tools";
 import { createSqliteD1Mock } from "../../../../../packages/server/src/__tests__/d1-mock.ts";
 import { sha256Hex } from "../../../../../packages/server/src/crypto.ts";
 import { handleMcpFastRequest } from "../../handlers/mcp-fast.ts";
@@ -57,19 +55,6 @@ async function setupMcpFastEnv(moduleStates: Record<string, boolean> = {}) {
 }
 
 describe("MCP Fast Path & Tool Catalog", () => {
-  test("MCP_TOOL_CATALOG matches CORE_MCP_TOOLS + plugin tools", () => {
-    const combined = new Set([
-      ...CORE_MCP_TOOLS.map((t) => t.name),
-      ...["entries", "media", "search", "moments", "comments", "friends", "analytics"].flatMap(
-        (id) => getPluginMcpTools(id).map((t) => t.name),
-      ),
-    ]);
-    expect(combined.size).toBe(MCP_TOOL_CATALOG.length);
-    for (const item of MCP_TOOL_CATALOG) {
-      expect(combined.has(item.name)).toBe(true);
-    }
-  });
-
   test("handles initialize, ping, tools/list, auth errors, disabled mcp, and tools/call fallback", async () => {
     const { env, adminPat, viewerPat } = await setupMcpFastEnv({ comments: false });
 

@@ -67,6 +67,18 @@ export class ServerPluginHost {
   readonly aotDispatch?: AotPluginDispatch;
   private readonly activatedEvents = new Set<string>();
   private activatedEventsEpoch: number | undefined;
+  private lastReconciledDb: D1Database | null = null;
+  private dbEpochGeneration = 0;
+
+  private resolveEffectiveEpoch(cacheKey: D1Database, snapEpoch: number): number {
+    if (this.lastReconciledDb !== cacheKey) {
+      this.lastReconciledDb = cacheKey;
+      this.dbEpochGeneration += 1;
+      this.activatedEvents.clear();
+      this.activatedEventsEpoch = undefined;
+    }
+    return this.dbEpochGeneration * 1_000_000 + snapEpoch;
+  }
 
   constructor(
     app: Router<ServerEnv>,
@@ -159,7 +171,7 @@ export class ServerPluginHost {
       snap &&
       snap.expiresAt > now &&
       slot.forcedEnv === env.RIN_FORCE_PLUGINS &&
-      this.reconciler.isUpToDate(snap.epoch)
+      this.reconciler.isUpToDate(this.resolveEffectiveEpoch(cacheKey, snap.epoch))
     ) {
       this.state.pluginConfigs = snap.configs;
       return;
@@ -219,7 +231,7 @@ export class ServerPluginHost {
       snap &&
       snap.expiresAt > now &&
       slot.forcedEnv === env.RIN_FORCE_PLUGINS &&
-      this.reconciler.isSubsetUpToDate(targetIds, snap.epoch)
+      this.reconciler.isSubsetUpToDate(targetIds, this.resolveEffectiveEpoch(cacheKey, snap.epoch))
     ) {
       this.state.pluginConfigs = snap.configs;
       return;
@@ -232,9 +244,12 @@ export class ServerPluginHost {
     const cacheKey = this.state.env?.DB ?? this.state.db;
     const snap = getIsolateCache(cacheKey).pluginSnapshot?.value;
     const snapFresh = Boolean(snap && snap.expiresAt > Date.now());
-    if (!snapFresh || this.activatedEventsEpoch !== snap!.epoch) {
+    const effectiveEpoch = snapFresh
+      ? this.resolveEffectiveEpoch(cacheKey, snap!.epoch)
+      : undefined;
+    if (!snapFresh || this.activatedEventsEpoch !== effectiveEpoch) {
       this.activatedEvents.clear();
-      this.activatedEventsEpoch = snapFresh ? snap!.epoch : undefined;
+      this.activatedEventsEpoch = effectiveEpoch;
     }
     if (snapFresh && this.activatedEvents.has(event)) return undefined;
 
@@ -252,7 +267,11 @@ export class ServerPluginHost {
         : hasEventSubs
           ? eventSubs!
           : alwaysSubs!;
-    if (snap && snap.expiresAt > Date.now() && this.reconciler.isSubsetUpToDate(subs, snap.epoch)) {
+    if (
+      snap &&
+      snap.expiresAt > Date.now() &&
+      this.reconciler.isSubsetUpToDate(subs, this.resolveEffectiveEpoch(cacheKey, snap.epoch))
+    ) {
       this.activatedEvents.add(event);
       return undefined;
     }
@@ -322,13 +341,22 @@ export class ServerPluginHost {
   ): Promise<void> {
     const snap = await this.getSnapshot(env, db, cacheKey);
     this.state.pluginConfigs = snap.configs;
-    await this.reconciler.reconcileSubset(targetIds, snap.states, snap.configs, snap.epoch);
+    await this.reconciler.reconcileSubset(
+      targetIds,
+      snap.states,
+      snap.configs,
+      this.resolveEffectiveEpoch(cacheKey, snap.epoch),
+    );
   }
 
   private async reconcileAsync(env: RinEnv, db: D1Database, cacheKey: D1Database): Promise<void> {
     const snap = await this.getSnapshot(env, db, cacheKey);
     this.state.pluginConfigs = snap.configs;
-    await this.reconciler.reconcile(snap.states, snap.configs, snap.epoch);
+    await this.reconciler.reconcile(
+      snap.states,
+      snap.configs,
+      this.resolveEffectiveEpoch(cacheKey, snap.epoch),
+    );
   }
 
   primeSnapshotFromSettingsMap(

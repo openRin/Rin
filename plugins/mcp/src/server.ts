@@ -7,7 +7,8 @@ import {
   type McpToolResult,
 } from "@openrin/plugin-kernel/server";
 import type { RinEnv } from "@openrin/server";
-import { CORE_MCP_TOOLS, canUseMcpTool, type McpToolContext } from "@openrin/server/mcp-tools";
+import { canUseMcpTool, type McpToolContext } from "@openrin/server/mcp-helpers";
+import { CORE_MCP_TOOLS } from "./core-tools.ts";
 import type { McpAppDispatch } from "./routes.ts";
 
 export default defineServerPlugin({

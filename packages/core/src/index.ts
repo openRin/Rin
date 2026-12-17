@@ -1,4 +1,6 @@
 export * from "./cache.ts";
+export * from "./entry-fts.ts";
+export * from "./entry-tags.ts";
 export * from "./fast-reader.ts";
 export {
   PUBLIC_ENTRY_LISTED_SQL,

@@ -1,10 +1,14 @@
 import type { I18nSettings, SupportedLocale } from "@openrin/contracts";
-import { DEFAULT_I18N_SETTINGS, prepareCacheEpochBumpStatement, SETTING_KEYS } from "@openrin/core";
+import {
+  DEFAULT_I18N_SETTINGS,
+  prepareCacheEpochBumpStatement,
+  prepareSyncEntryFtsStatements,
+  SETTING_KEYS,
+} from "@openrin/core";
 import type { TableRow } from "@openrin/db";
 import { prepInsert, prepUpdate } from "@openrin/db";
 import { renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
 import type { RinEnv } from "@openrin/server";
-import { prepareSyncEntryFtsStatements } from "@openrin/server/fts";
 import { DEFAULT_AI_CONFIG, type StoredAiConfig } from "@openrin/server/settings-store";
 import { safeJsonParse } from "@openrin/server/utils";
 import {

@@ -2,7 +2,8 @@ import { chunkArray } from "@openrin/db";
 import type { ResourceRuntimeService } from "@openrin/edge-core/resources";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import type { TurnstileService } from "@openrin/plugin-turnstile/src/server.ts";
-import { registerPluginMcpTools } from "@openrin/server/mcp-tools";
+import { registerMcpToolList } from "@openrin/server/mcp-helpers";
+import { FRIENDS_MCP_TOOLS } from "./mcp-tools.ts";
 import { FRIENDS_MIGRATIONS } from "./migrations.ts";
 import { friendsSettingsSection } from "./settings.ts";
 
@@ -48,7 +49,7 @@ export const friendsServerPlugin = defineServerPlugin({
       { path: "/friends", changefreq: "weekly", priority: 0.5 },
     ]);
 
-    registerPluginMcpTools(ctx, "friends");
+    registerMcpToolList(ctx, FRIENDS_MCP_TOOLS);
 
     ctx.inject(["notifier"], (nCtx) => {
       const notifier = nCtx.require("notifier");

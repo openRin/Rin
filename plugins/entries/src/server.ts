@@ -4,9 +4,10 @@ import type { RinDatabase } from "@openrin/db";
 import { defineServerPlugin, type MarkdownService } from "@openrin/plugin-kernel/server";
 import type { RinEnv } from "@openrin/server";
 import { resolveWorkersAi } from "@openrin/server/bindings";
-import { registerPluginMcpTools } from "@openrin/server/mcp-tools";
+import { registerMcpToolList } from "@openrin/server/mcp-helpers";
 import { createJsonSettingsSection } from "@openrin/server/settings";
 import { DEFAULT_AI_CONFIG, type StoredAiConfig } from "@openrin/server/settings-store";
+import { ENTRIES_MCP_TOOLS } from "./mcp-tools.ts";
 import { COMPILE_TRANSLATION_TASK, compileEntryTranslationTask } from "./translation-compile.ts";
 
 const aiSettingsSection = createJsonSettingsSection<StoredAiConfig>({
@@ -48,7 +49,7 @@ export const entriesServerPlugin = defineServerPlugin({
     const router = ctx.require("router");
     ctx.onDispose(
       router.lazy("/v1/entries", () =>
-        import("@openrin/server/public-entries").then((m) => m.createPublicEntriesRoutes()),
+        import("./routes-public.ts").then((m) => m.createPublicEntriesRoutes()),
       ),
     );
     ctx.onDispose(
@@ -117,7 +118,7 @@ export const entriesServerPlugin = defineServerPlugin({
 
     ctx.on("admin:settings-sections", (sections) => [...sections, aiSettingsSection]);
 
-    registerPluginMcpTools(ctx, "entries");
+    registerMcpToolList(ctx, ENTRIES_MCP_TOOLS);
 
     ctx.inject(["notifier"], (nCtx) => {
       const notifier = nCtx.require("notifier");

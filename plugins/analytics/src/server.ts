@@ -1,5 +1,6 @@
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
-import { registerPluginMcpTools } from "@openrin/server/mcp-tools";
+import { registerMcpToolList } from "@openrin/server/mcp-helpers";
+import { ANALYTICS_MCP_TOOLS } from "./mcp-tools.ts";
 import { ANALYTICS_MIGRATIONS } from "./migrations.ts";
 
 import type { AnalyticsVisitSink } from "./routes-public.ts";
@@ -40,6 +41,6 @@ export default defineServerPlugin({
       ),
     );
 
-    registerPluginMcpTools(ctx, "analytics");
+    registerMcpToolList(ctx, ANALYTICS_MCP_TOOLS);
   },
 });

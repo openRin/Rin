@@ -1,6 +1,7 @@
 import { chunkArray } from "@openrin/db";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
-import { registerPluginMcpTools } from "@openrin/server/mcp-tools";
+import { registerMcpToolList } from "@openrin/server/mcp-helpers";
+import { SEARCH_MCP_TOOLS } from "./mcp-tools.ts";
 import { SEARCH_MIGRATIONS } from "./migrations.ts";
 
 export { SEARCH_MIGRATIONS };
@@ -35,7 +36,7 @@ export default defineServerPlugin({
 
     const syncFromDb = async (targetDb: D1Database, entryId: number, status: string) => {
       const [{ syncEntryFts }, trs] = await Promise.all([
-        import("@openrin/server/fts"),
+        import("@openrin/core/entry-fts"),
         targetDb
           .prepare(
             "SELECT locale, title, summary, plain_text FROM entry_translations WHERE entry_id = ?",
@@ -63,13 +64,13 @@ export default defineServerPlugin({
       if (status === "published") {
         await syncFromDb(targetDb, entryId, status);
       } else {
-        const { deleteEntryFts } = await import("@openrin/server/fts");
+        const { deleteEntryFts } = await import("@openrin/core/entry-fts");
         await deleteEntryFts(targetDb, entryId).catch(() => {});
       }
     });
 
     ctx.on("entry:after-delete", async ({ entryId, db: reqDb }) => {
-      const { deleteEntryFts } = await import("@openrin/server/fts");
+      const { deleteEntryFts } = await import("@openrin/core/entry-fts");
       await deleteEntryFts((reqDb ?? dbSvc.raw) as unknown as D1Database, entryId).catch(() => {});
     });
 
@@ -142,6 +143,6 @@ export default defineServerPlugin({
       }
     });
 
-    registerPluginMcpTools(ctx, "search");
+    registerMcpToolList(ctx, SEARCH_MCP_TOOLS);
   },
 });

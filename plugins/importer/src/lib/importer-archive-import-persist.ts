@@ -1,5 +1,9 @@
 import type { ImportResultDTO } from "@openrin/contracts";
-import { prepareCacheEpochBumpStatement } from "@openrin/core";
+import {
+  prepareCacheEpochBumpStatement,
+  prepareSyncEntryFtsStatements,
+  prepareSyncTagsStatements,
+} from "@openrin/core";
 import {
   batchStatements,
   chunkArray,
@@ -9,8 +13,6 @@ import {
   type TableRow,
 } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
-import { prepareSyncTagsStatements } from "@openrin/server/entry-writer";
-import { prepareSyncEntryFtsStatements } from "@openrin/server/fts";
 import { enqueueTaskBatch, requireTaskQueue } from "@openrin/server/task-queue";
 import type { RinArchiveData } from "./archive.ts";
 import type { PreparedArchiveFeed } from "./importer-archive-import-content.ts";

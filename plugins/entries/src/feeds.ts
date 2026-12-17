@@ -1,13 +1,13 @@
 import type { EntrySummaryDTO, PublicSiteConfig, SupportedLocale } from "@openrin/contracts";
+import type { Router, RouterContext } from "@openrin/contracts/router";
 import {
   createPublicCacheHeaders,
   fetchPublishedEntriesBatchFast,
   isMissingTableError,
 } from "@openrin/core";
 import { buildLocalizedPath, normalizeLocaleTag } from "@openrin/i18n/routing";
-import type { ServerEnv } from "../env.ts";
-import type { Router, RouterContext } from "../router.ts";
-import { escapeXml, stripInvalidXmlChars } from "../utils.ts";
+import type { ServerEnv } from "@openrin/server";
+import { escapeXml, stripInvalidXmlChars } from "@openrin/server/utils";
 
 interface FeedItemWithHtml extends EntrySummaryDTO {
   renderedHtml: string;

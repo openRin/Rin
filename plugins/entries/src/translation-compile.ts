@@ -1,8 +1,40 @@
-import type { EntryFeatures, SupportedLocale, TocItem } from "@openrin/contracts";
+import type {
+  EntryFeatures,
+  SupportedLocale,
+  TocItem,
+  UpsertTranslationInput,
+} from "@openrin/contracts";
 import { prepareCacheEpochBumpStatement } from "@openrin/core";
 import type { RinDatabase } from "@openrin/db";
-import type { MarkdownPluginHooks } from "@openrin/markdown/edge";
-import { compileTranslation } from "@openrin/server/entry-writer";
+import {
+  detectFeatures,
+  extractPlainText,
+  injectHeadingIdsAndExtractToc,
+  type MarkdownPluginHooks,
+  RENDER_VERSION,
+  renderMarkdownEdgeFallback,
+  sanitizeRenderedHtml,
+} from "@openrin/markdown/edge";
+
+async function compileTranslation(tr: UpsertTranslationInput, markdownHooks?: MarkdownPluginHooks) {
+  if (tr.renderedHtml && tr.renderedHtml.trim().length > 0) {
+    const clean = await sanitizeRenderedHtml(tr.renderedHtml);
+    const { html, toc: extractedToc } = injectHeadingIdsAndExtractToc(clean);
+    const plainText = extractPlainText(html);
+    const toc = tr.toc && tr.toc.length > 0 ? tr.toc : extractedToc;
+    const features = tr.features ?? detectFeatures(tr.contentMd, html);
+    return {
+      renderedHtml: html,
+      toc,
+      features,
+      plainText,
+      renderVersion: tr.renderVersion ?? RENDER_VERSION,
+      renderMode: tr.renderMode ?? ("browser-full" as const),
+    };
+  }
+
+  return renderMarkdownEdgeFallback(tr.contentMd, markdownHooks);
+}
 
 export const COMPILE_TRANSLATION_TASK = "entries:compile-translation";
 export const MAX_INLINE_QUEUE_HTML_BYTES = 96_000;

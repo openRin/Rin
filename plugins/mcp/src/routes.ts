@@ -2,11 +2,8 @@ import { Router, type RouterContext, type RouterExecutionContext } from "@openri
 import type { McpService } from "@openrin/plugin-kernel/server";
 import type { RinEnv, ServerEnv } from "@openrin/server";
 import { AppError } from "@openrin/server/errors";
-import {
-  executeMcpTool,
-  listMcpToolsForRole,
-  type McpToolContext,
-} from "@openrin/server/mcp-tools";
+import { canUseMcpTool, type McpToolContext } from "@openrin/server/mcp-helpers";
+import { CORE_MCP_TOOLS } from "./core-tools.ts";
 
 const SUPPORTED_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
 const DEFAULT_PROTOCOL_VERSION = "2025-03-26";
@@ -113,7 +110,11 @@ async function handleJsonRpcMessage(
             description: t.description,
             inputSchema: t.inputSchema,
           }))
-        : listMcpToolsForRole(user.role);
+        : CORE_MCP_TOOLS.filter((t) => canUseMcpTool(user.role, t)).map((t) => ({
+            name: t.name,
+            description: t.description,
+            inputSchema: t.inputSchema,
+          }));
       return {
         response: {
           jsonrpc: "2.0",
@@ -146,7 +147,7 @@ async function handleJsonRpcMessage(
             rawDb: toolCtx.rawDb as never,
             internalFetch: toolCtx.internalFetch,
           })
-        : await executeMcpTool(toolName, args, toolCtx);
+        : await (CORE_MCP_TOOLS.find((t) => t.name === toolName)?.execute(args, toolCtx) ?? null);
       if (!outcome) {
         return {
           response: jsonRpcError(rpcId, -32601, `Unknown tool: ${toolName}`),

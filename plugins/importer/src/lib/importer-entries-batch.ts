@@ -1,10 +1,12 @@
 import type { EntryStatus, EntryType, ImportResultDTO, SupportedLocale } from "@openrin/contracts";
-import { prepareCacheEpochBumpStatement } from "@openrin/core";
+import {
+  prepareCacheEpochBumpStatement,
+  prepareSyncEntryFtsStatements,
+  prepareSyncTagsStatements,
+} from "@openrin/core";
 import { findOne, insertRow, prepInsert, type RinDatabase, type TableRow } from "@openrin/db";
 import { extractPlainText } from "@openrin/markdown/edge";
 import type { ServerEnv } from "@openrin/server";
-import { prepareSyncTagsStatements } from "@openrin/server/entry-writer";
-import { prepareSyncEntryFtsStatements } from "@openrin/server/fts";
 import { enqueueTask, enqueueTaskBatch, requireTaskQueue } from "@openrin/server/task-queue";
 
 const CHUNK_SIZE = 50;

@@ -2,7 +2,6 @@ import { Buffer } from "node:buffer";
 import type { Role, UserStatus } from "@openrin/contracts";
 import { getReadSession } from "@openrin/core/fast-reader";
 import type { RinEnv } from "@openrin/server";
-import { listMcpToolsForRoleAndModules, PLUGIN_MCP_TOOL_OWNERS } from "@openrin/server/mcp-catalog";
 import { API_AOT_DISPATCH } from "../generated/api-dispatch.ts";
 
 const SUPPORTED_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
@@ -48,39 +47,15 @@ function shouldTouchPat(d1: D1Database, tokenId: number, nowMs: number): boolean
   return true;
 }
 
-const KNOWN_CATALOG_OWNERS = new Set(Object.values(PLUGIN_MCP_TOOL_OWNERS));
-
-function hasUncatalogedMcpPlugin(bundledMcpIds: ReadonlySet<string>): boolean {
-  for (const id of bundledMcpIds) {
-    if (id !== "mcp" && !KNOWN_CATALOG_OWNERS.has(id)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function isToolsListRequest(payload: unknown): boolean {
-  const items = Array.isArray(payload) ? payload : [payload];
-  return items.some(
-    (item) =>
-      item && typeof item === "object" && (item as { method?: unknown }).method === "tools/list",
-  );
-}
-
 function isFastPathMessage(item: unknown): item is JsonRpcRequest {
   if (!item || typeof item !== "object" || Array.isArray(item)) return false;
   const msg = item as JsonRpcRequest;
   if (msg.jsonrpc !== "2.0" || typeof msg.method !== "string") return false;
   if (msg.id === undefined) return true;
-  return msg.method === "initialize" || msg.method === "ping" || msg.method === "tools/list";
+  return msg.method === "initialize" || msg.method === "ping";
 }
 
-function processFastMessage(
-  msg: JsonRpcRequest,
-  role: Role,
-  moduleStates: Readonly<Record<string, boolean>>,
-  bundledMcpIds: ReadonlySet<string>,
-): JsonRpcResponse | null {
+function processFastMessage(msg: JsonRpcRequest): JsonRpcResponse | null {
   if (msg.id === undefined) return null;
   const rpcId = msg.id as string | number | null;
   const params = msg.params && typeof msg.params === "object" ? msg.params : {};
@@ -104,17 +79,7 @@ function processFastMessage(
     };
   }
 
-  if (msg.method === "ping") {
-    return { jsonrpc: "2.0", id: rpcId, result: {} };
-  }
-
-  return {
-    jsonrpc: "2.0",
-    id: rpcId,
-    result: {
-      tools: listMcpToolsForRoleAndModules(role, moduleStates, bundledMcpIds),
-    },
-  };
+  return { jsonrpc: "2.0", id: rpcId, result: {} };
 }
 
 function jsonRes(data: unknown, status: number, headers?: Record<string, string>): Response {
@@ -228,9 +193,6 @@ export async function handleMcpFastRequest(
   if (!bundledMcpIds.has("mcp") || moduleStates.mcp === false) {
     return jsonRes({ error: { code: "NOT_FOUND", message: "API endpoint not found" } }, 404);
   }
-  if (hasUncatalogedMcpPlugin(bundledMcpIds) && isToolsListRequest(payload)) {
-    return fallbackToApi(request, bodyText, env, ctx);
-  }
 
   if (shouldTouchPat(env.DB, hit.token_id, Date.now())) {
     await env.DB.prepare("UPDATE api_tokens SET last_used_at = ? WHERE id = ?")
@@ -242,14 +204,14 @@ export async function handleMcpFastRequest(
   if (batchItems) {
     const responses: JsonRpcResponse[] = [];
     for (const item of batchItems as JsonRpcRequest[]) {
-      const res = processFastMessage(item, hit.role, moduleStates, bundledMcpIds);
+      const res = processFastMessage(item);
       if (res) responses.push(res);
     }
     if (responses.length === 0) return new Response(null, { status: 202 });
     return jsonRes(responses, 200);
   }
 
-  const res = processFastMessage(payload as JsonRpcRequest, hit.role, moduleStates, bundledMcpIds);
+  const res = processFastMessage(payload as JsonRpcRequest);
   if (!res) return new Response(null, { status: 202 });
   return jsonRes(res, 200);
 }

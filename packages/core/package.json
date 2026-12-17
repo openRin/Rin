@@ -8,6 +8,8 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./entry-fts": "./src/entry-fts.ts",
+    "./entry-tags": "./src/entry-tags.ts",
     "./fast-reader": "./src/fast-reader.ts"
   },
   "scripts": {

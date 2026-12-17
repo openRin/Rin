@@ -1,7 +1,8 @@
 import { prepareCacheEpochBumpStatement } from "@openrin/core";
 import { renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
-import { registerPluginMcpTools } from "@openrin/server/mcp-tools";
+import { registerMcpToolList } from "@openrin/server/mcp-helpers";
+import { MOMENTS_MCP_TOOLS } from "./mcp-tools.ts";
 import { MOMENTS_MIGRATIONS } from "./migrations.ts";
 
 export { MOMENTS_MIGRATIONS };
@@ -76,7 +77,7 @@ export const momentsServerPlugin = defineServerPlugin({
       );
     });
 
-    registerPluginMcpTools(ctx, "moments");
+    registerMcpToolList(ctx, MOMENTS_MCP_TOOLS);
   },
 });
 

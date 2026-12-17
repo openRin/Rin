@@ -12,6 +12,8 @@ import type {
   MomentDTO,
   SearchResponseDTO,
 } from "@openrin/contracts";
+import { registerFeedRoutes } from "../../../../plugins/entries/src/feeds.ts";
+import { registerSitemapRoute } from "../../../../plugins/entries/src/sitemap.ts";
 import { createApiApp, type RinEnv } from "../index.ts";
 import { createPublicMetaApp } from "../routes/meta.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
@@ -80,7 +82,9 @@ async function setupModulesEnv() {
   };
 
   const api = createApiApp({ plugins: TEST_BUILTIN_PLUGINS });
-  const meta = createPublicMetaApp();
+  const meta = createPublicMetaApp({
+    extraRoutes: [registerFeedRoutes, registerSitemapRoute],
+  });
 
   const req = async (path: string, init?: RequestInit) => {
     const res = await api.fetch(new Request(`https://rin.example${path}`, init), env);

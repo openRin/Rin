@@ -4,11 +4,12 @@ import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import type { RinEnv } from "@openrin/server";
 import { resolveMirrorBucket, resolveR2Bucket } from "@openrin/server/bindings";
 import { AppError } from "@openrin/server/errors";
-import { registerPluginMcpTools } from "@openrin/server/mcp-tools";
+import { registerMcpToolList } from "@openrin/server/mcp-helpers";
 import { invalidateMetaSettingCaches } from "@openrin/server/meta";
 import { createJsonSettingsSection } from "@openrin/server/settings";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "@openrin/server/settings-store";
 import { normalizeHttpUrl } from "@openrin/server/storage";
+import { MEDIA_MCP_TOOLS } from "./mcp-tools.ts";
 import { MEDIA_MIGRATIONS } from "./migrations.ts";
 
 export { MEDIA_MIGRATIONS };
@@ -232,7 +233,7 @@ export const mediaServerPlugin = defineServerPlugin({
       }) as never,
     );
 
-    registerPluginMcpTools(ctx, "media");
+    registerMcpToolList(ctx, MEDIA_MCP_TOOLS);
   },
 });
 
