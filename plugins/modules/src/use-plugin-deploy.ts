@@ -1,15 +1,12 @@
 import { coreApi, toastApiError, useAdminI18n, usePolling } from "@openrin/admin-runtime";
 import type { PluginDeployStatusDTO } from "@openrin/contracts";
 import { confirmDialog, type RinDropdownMenuItem, toast } from "@openrin/ui";
-import { ExternalLink, Settings2, Trash2, Unplug } from "lucide-vue-next";
+import { ExternalLink, Settings2, Unplug } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { pluginDeployApi } from "./deploy-api.ts";
-import {
-  buildRepoGitHubUrl,
-  isBuiltinPluginSpec,
-  submitManifestForm,
-} from "./plugin-deploy/helpers.ts";
+import { submitManifestForm } from "./plugin-deploy/helpers.ts";
+import { createDeployRunHelpers } from "./use-plugin-deploy-actions.ts";
 
 export function usePluginDeploy(onEmit: {
   deployed: () => void;
@@ -206,97 +203,18 @@ export function usePluginDeploy(onEmit: {
     }
   }
 
-  function getRepoMenuItems(spec: string): RinDropdownMenuItem[] {
-    return [
-      ...(!isBuiltinPluginSpec(spec)
-        ? [
-            {
-              id: "open",
-              label: t("adminPlugins.openRepo"),
-              icon: ExternalLink,
-              onSelect: () => {
-                window.open(buildRepoGitHubUrl(spec), "_blank", "noopener,noreferrer");
-              },
-            },
-          ]
-        : []),
-      {
-        id: "remove",
-        label: t("common.delete"),
-        icon: Trash2,
-        tone: "danger",
-        disabled: savingRepos.value,
-        onSelect: () => {
-          void confirmRemoveRepo(spec);
-        },
-      },
-    ];
-  }
-
-  async function handleDeployNow() {
-    if (!status.value.app || !status.value.installation) return;
-    const ok = await confirmDialog({
-      title: t("adminPlugins.deployConfirmTitle"),
-      description: t("adminPlugins.deployConfirmDesc", {
-        count: status.value.plugins.length,
-        branch: status.value.installation.defaultBranch,
-        workflow: status.value.installation.workflowFile,
-      }),
-      confirmLabel: t("adminPlugins.deployNow"),
-      cancelLabel: t("common.cancel"),
+  const { getRepoMenuItems, handleDeployNow, refreshRunStatus, runStatusMeta } =
+    createDeployRunHelpers({
+      t,
+      status,
+      savingRepos,
+      deploying,
+      refreshingRun,
+      confirmRemoveRepo,
+      startPollingIfActive,
+      stopPolling,
+      onDeployed: onEmit.deployed,
     });
-    if (!ok) return;
-
-    deploying.value = true;
-    try {
-      status.value = await pluginDeployApi.triggerPluginDeploy();
-      toast.success(t("adminPlugins.deployTriggeredToast"));
-      startPollingIfActive();
-    } catch (err) {
-      toastApiError(err, t("common.error"));
-    } finally {
-      deploying.value = false;
-    }
-  }
-
-  async function refreshRunStatus(silent = false) {
-    if (!silent) refreshingRun.value = true;
-    const prevRun = status.value.lastDeploy;
-    const prevKey = `${prevRun?.id ?? ""}:${prevRun?.status ?? ""}:${prevRun?.conclusion ?? ""}`;
-    try {
-      const res = await pluginDeployApi.getPluginDeployRunStatus();
-      status.value = { ...status.value, lastDeploy: res.lastDeploy };
-      const nextRun = res.lastDeploy;
-      const nextKey = `${nextRun?.id ?? ""}:${nextRun?.status ?? ""}:${nextRun?.conclusion ?? ""}`;
-      if (nextRun?.status !== "queued" && nextRun?.status !== "in_progress") stopPolling();
-      if (
-        nextRun?.status === "completed" &&
-        nextRun.conclusion === "success" &&
-        nextKey !== prevKey
-      ) {
-        coreApi.invalidatePluginCaches();
-        onEmit.deployed();
-      } else if (!silent) toast.success(t("adminPlugins.runRefreshedToast"));
-    } catch {
-      if (!silent) toast.error(t("common.error"));
-    } finally {
-      refreshingRun.value = false;
-    }
-  }
-
-  const runStatusMeta = computed(() => {
-    const run = status.value.lastDeploy;
-    if (!run) return null;
-    if (run.status === "completed") {
-      return run.conclusion === "success"
-        ? { label: t("adminPlugins.runSuccess"), tone: "success" as const }
-        : { label: t("adminPlugins.runFailure"), tone: "danger" as const };
-    }
-    if (run.status === "in_progress") {
-      return { label: t("adminPlugins.runInProgress"), tone: "accent" as const };
-    }
-    return { label: t("adminPlugins.runQueued"), tone: "warning" as const };
-  });
 
   return {
     t,

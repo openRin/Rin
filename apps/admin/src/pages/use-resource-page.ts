@@ -1,7 +1,7 @@
 import { coreApi, useAdminI18n } from "@openrin/admin-runtime";
 import type { ResourceUiManifest } from "@openrin/edge-core/resources";
 import type { PluginConfigField } from "@openrin/plugin-kernel/schema";
-import { confirmDialog, toast } from "@openrin/ui";
+import { toast } from "@openrin/ui";
 import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import {
@@ -15,6 +15,8 @@ import {
   inferColumnRole,
   type LocalizedStringMap,
 } from "./resource-helpers.ts";
+
+import { createResourceMutations } from "./use-resource-page-actions.ts";
 
 export function useResourcePage() {
   const route = useRoute();
@@ -229,52 +231,16 @@ export function useResourcePage() {
     }
   }
 
-  async function deleteRow(row: Record<string, unknown>) {
-    const id = rowKey(row);
-    const ok = await confirmDialog({
-      title: t("adminResource.deleteButton"),
-      description: t("adminResource.deleteConfirm", { name: rowDisplayName(row) }),
-      confirmLabel: t("common.delete"),
-      cancelLabel: t("common.cancel"),
-      tone: "danger",
-    });
-    if (!ok) return;
-    try {
-      await coreApi.deleteAdminResource(pluginId.value, resourceId.value, id);
-      await loadAll();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("common.error"));
-    }
-  }
-
-  async function runAction(act: ExtendedActionSpec, ids: string[]) {
-    if (ids.length === 0) return;
-    const actionLabel = resolveActionLabel(act);
-    const confirmMsg = resolveActionConfirm(act);
-    if (confirmMsg || act.tone === "danger") {
-      const ok = await confirmDialog({
-        title: actionLabel,
-        description: confirmMsg || `${actionLabel} (${ids.length})`,
-        confirmLabel: t("common.confirm"),
-        cancelLabel: t("common.cancel"),
-        tone: act.tone === "danger" ? "danger" : "default",
-      });
-      if (!ok) return;
-    }
-    try {
-      const res = await coreApi.runAdminResourceAction(
-        pluginId.value,
-        resourceId.value,
-        act.id,
-        ids,
-      );
-      await loadAll();
-      if (res?.message) toast.success(res.message);
-      else if (typeof res?.updated === "number") toast.success(t("common.save"));
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("common.error"));
-    }
-  }
+  const { deleteRow, runAction } = createResourceMutations({
+    pluginId,
+    resourceId,
+    t,
+    rowKey,
+    rowDisplayName,
+    resolveActionLabel,
+    resolveActionConfirm,
+    loadAll,
+  });
 
   return {
     t,
