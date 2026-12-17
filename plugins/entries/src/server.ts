@@ -118,6 +118,18 @@ export const entriesServerPlugin = defineServerPlugin({
 
     ctx.on("admin:settings-sections", (sections) => [...sections, aiSettingsSection]);
 
+    ctx.on("user:before-delete", async (rawPayload) => {
+      const payload = rawPayload as { userId: number; db: D1Database };
+      const row = await payload.db
+        .prepare("SELECT 1 AS hit FROM entries WHERE author_id = ? LIMIT 1")
+        .bind(payload.userId)
+        .first<{ hit?: number }>();
+      if (row?.hit) {
+        return { blocked: true, messageKey: "users.cannotDeleteOwner" };
+      }
+      return undefined;
+    });
+
     registerMcpToolList(ctx, ENTRIES_MCP_TOOLS);
 
     ctx.inject(["notifier"], (nCtx) => {

@@ -1,8 +1,6 @@
 import type {
   FeatureManifest,
   InferOutput,
-  PluginOrphanDataDTO,
-  PluginPurgeResultDTO,
   PluginRuntimeInfoDTO,
   ThemeMetadata,
 } from "@openrin/contracts";
@@ -14,13 +12,7 @@ import {
   SETTING_KEYS,
   upsertSiteSettingsWithEpochBump,
 } from "@openrin/core";
-import {
-  createPluginKvStore,
-  inspectPluginData,
-  listAllOwnedPluginTables,
-  listOrphanedPluginIds,
-  purgePluginStorage,
-} from "@openrin/db";
+import { listAllOwnedPluginTables } from "@openrin/db";
 import { BUNDLED_MIGRATIONS, getMigrationStatus } from "@openrin/db/migrations";
 import {
   maskSecretFields,
@@ -35,40 +27,13 @@ import { requirePermission } from "../middleware/auth.ts";
 import { invalidateServerPluginSnapshot, type ServerPluginHost } from "../plugin-host.ts";
 import { Router } from "../router.ts";
 import { safeJsonParse } from "../utils.ts";
-
-async function readPluginConfigsMap(
-  db: D1Database,
-): Promise<Record<string, Record<string, unknown>>> {
-  try {
-    const row = await db
-      .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
-      .bind(SETTING_KEYS.PLUGIN_CONFIGS)
-      .first<{ value_json?: string }>();
-    if (!row?.value_json) return {};
-    const parsed = safeJsonParse<unknown>(row.value_json, {});
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, Record<string, unknown>>)
-      : {};
-  } catch {
-    return {};
-  }
-}
-
-async function readModuleOverrides(db: D1Database): Promise<Partial<Record<string, boolean>>> {
-  try {
-    const row = await db
-      .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
-      .bind(SETTING_KEYS.MODULES_STATES)
-      .first<{ value_json?: string }>();
-    if (!row?.value_json) return {};
-    const parsed = safeJsonParse<unknown>(row.value_json, {});
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Partial<Record<string, boolean>>)
-      : {};
-  } catch {
-    return {};
-  }
-}
+import {
+  collectOrphanPluginData,
+  getPluginPurgePreview,
+  purgePluginDataById,
+  readModuleOverrides,
+  readPluginConfigsMap,
+} from "./admin-plugins-purge.ts";
 
 export function createAdminPluginRuntimeRoutes(
   host: ServerPluginHost,
@@ -244,42 +209,15 @@ export function createAdminPluginRuntimeRoutes(
       ...manifests.map((m) => m.id),
       ...themes.map((t) => t.id),
     ]);
-    const orphanIds = await listOrphanedPluginIds(
+    const orphans = await collectOrphanPluginData({
       rawDb,
       knownIds,
-      Object.keys(configsMap),
-      registeredTableRows && pluginKvPluginIds
-        ? {
-            pluginTablePluginIds: [...new Set(registeredTableRows.map((r) => r.plugin_id))],
-            pluginKvPluginIds,
-            appliedMigrationNames,
-          }
-        : undefined,
-    );
-    const orphanTablesById =
-      orphanIds.length > 0 && registeredTableRows && sqliteTables
-        ? await listAllOwnedPluginTables(rawDb, orphanIds, {
-            registeredRows: registeredTableRows,
-            sqliteTables,
-          })
-        : null;
-    const orphans: PluginOrphanDataDTO[] = await Promise.all(
-      orphanIds.map(async (id) => {
-        const inspected = await inspectPluginData(
-          rawDb,
-          id,
-          Boolean(configsMap[id]),
-          orphanTablesById?.get(id),
-        );
-        return {
-          pluginId: id,
-          tables: inspected.tables.map((t) => t.name),
-          kvCount: inspected.kvCount,
-          hasConfig: inspected.hasConfig,
-          migrationCount: inspected.migrationNames.length,
-        };
-      }),
-    );
+      configsMap,
+      registeredTableRows,
+      sqliteTables,
+      pluginKvPluginIds,
+      appliedMigrationNames,
+    });
 
     return c.json({ plugins, orphans });
   });
@@ -333,10 +271,7 @@ export function createAdminPluginRuntimeRoutes(
     if (!PLUGIN_ID_REGEX.test(id)) {
       throw new AppError("VALIDATION_ERROR", 400, "Invalid plugin id");
     }
-    const rawDb = c.get("rawDb");
-    const configsMap = await readPluginConfigsMap(rawDb);
-    const preview = await inspectPluginData(rawDb, id, Boolean(configsMap[id]));
-    return c.json(preview);
+    return c.json(await getPluginPurgePreview(c.get("rawDb"), id));
   });
 
   app.delete("/:id/data", requirePermission("site:manage"), async (c) => {
@@ -344,65 +279,7 @@ export function createAdminPluginRuntimeRoutes(
     if (!PLUGIN_ID_REGEX.test(id)) {
       throw new AppError("VALIDATION_ERROR", 400, "Invalid plugin id");
     }
-    const rawDb = c.get("rawDb");
-    const manifests = host.getAllManifests();
-    const lockedIds = parseLockedModuleIds(c.env.RIN_FORCE_PLUGINS, manifests);
-    if (lockedIds.has(id)) {
-      throw new AppError("BAD_REQUEST", 400, "Locked plugins cannot be purged");
-    }
-
-    const overrides = await readModuleOverrides(rawDb);
-    const states = resolveModuleStates(overrides, manifests, lockedIds);
-    if (host.entries.has(id) && states[id]) {
-      throw new AppError("BAD_REQUEST", 400, "Disable the plugin before purging its data");
-    }
-
-    const entry = host.entries.get(id);
-    if (entry) {
-      try {
-        const def = await entry.load();
-        if (def.onUninstall) {
-          await def.onUninstall({
-            db: rawDb as never,
-            kv: createPluginKvStore(rawDb, id),
-          });
-        }
-      } catch (err) {
-        console.warn(`[plugin:${id}] onUninstall hook failed:`, err);
-      }
-    }
-
-    const purged = await purgePluginStorage(rawDb, id);
-    const configsMap = await readPluginConfigsMap(rawDb);
-    const hadConfig = Boolean(configsMap[id]);
-    if (hadConfig) {
-      delete configsMap[id];
-    }
-    const nextOverrides = { ...overrides };
-    if (host.entries.has(id)) {
-      nextOverrides[id] = false;
-    } else {
-      delete nextOverrides[id];
-    }
-
-    const cacheEpoch = await upsertSiteSettingsWithEpochBump(rawDb, [
-      { key: SETTING_KEYS.PLUGIN_CONFIGS, value: configsMap, isPublic: false },
-      { key: SETTING_KEYS.MODULES_STATES, value: nextOverrides, isPublic: true },
-    ]);
-
-    invalidateServerPluginSnapshot(c.env.DB);
-    await host.reconcile(c.env, c.get("db"));
-
-    const result: PluginPurgeResultDTO = {
-      ok: true,
-      pluginId: id,
-      droppedTables: purged.droppedTables,
-      deletedKvRows: purged.deletedKvRows,
-      clearedConfig: hadConfig,
-      clearedMigrations: purged.clearedMigrations,
-      cacheEpoch,
-    };
-    return c.json(result);
+    return c.json(await purgePluginDataById(host, c.env, c.get("rawDb"), c.get("db"), id));
   });
 
   return app;

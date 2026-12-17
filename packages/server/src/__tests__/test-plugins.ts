@@ -16,6 +16,7 @@ import oauthGithubServerPlugin from "../../../../plugins/oauth-github/src/server
 import r2MirrorServerPlugin from "../../../../plugins/r2-mirror/src/server.ts";
 import searchServerPlugin from "../../../../plugins/search/src/server.ts";
 import tagsServerPlugin from "../../../../plugins/tags/src/server.ts";
+import themesServerPlugin from "../../../../plugins/themes/src/server.ts";
 import turnstileServerPlugin from "../../../../plugins/turnstile/src/server.ts";
 import type { RinEnv } from "../env.ts";
 import type { RegisteredServerPluginEntry } from "../plugin-host.ts";
@@ -45,6 +46,7 @@ export const TEST_BUILTIN_PLUGINS: readonly RegisteredServerPluginEntry[] = [
   entriesServerPlugin,
   mediaServerPlugin,
   tagsServerPlugin,
+  themesServerPlugin,
   commentsServerPlugin,
   searchServerPlugin,
   momentsServerPlugin,

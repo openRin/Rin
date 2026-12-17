@@ -22,7 +22,6 @@ interface DeleteUserDiagnosticRow {
   role: string;
   status: string;
   active_admins: number;
-  has_entries: number;
 }
 
 export function createUserRoutes() {
@@ -167,19 +166,50 @@ export function createUserRoutes() {
     }
 
     const db = c.get("db");
+    const targetRes = await db
+      .prepare(
+        "SELECT u.role, u.status, (SELECT COUNT(*) FROM users WHERE role = 'admin' AND status = 'active') AS active_admins FROM users u WHERE u.id = ? LIMIT 1",
+      )
+      .bind(id)
+      .all<DeleteUserDiagnosticRow>();
+    const target = targetRes.results?.[0];
+    if (!target) {
+      throw new AppError("NOT_FOUND", 404, "users.notFound");
+    }
+    if (
+      target.role === "admin" &&
+      target.status === "active" &&
+      Number(target.active_admins ?? 0) <= 1
+    ) {
+      throw new AppError("BAD_REQUEST", 400, "users.cannotDeleteLastAdmin");
+    }
+
+    const host = c.get("pluginHost");
+    if (host) {
+      const block = await host.kernel.events.bail("user:before-delete", {
+        userId: id,
+        db: c.get("rawDb"),
+      });
+      if (block && typeof block === "object" && "blocked" in block && block.blocked) {
+        const rawMsgKey = (block as Record<string, unknown>).messageKey;
+        const messageKey = typeof rawMsgKey === "string" ? rawMsgKey : "users.cannotDeleteOwner";
+        throw new AppError("CONFLICT", 409, messageKey);
+      }
+    }
+
     const deletedResult = await db
       .prepare(
-        "DELETE FROM users WHERE id = ? AND NOT (role = 'admin' AND status = 'active' AND (SELECT COUNT(*) FROM users WHERE role = 'admin' AND status = 'active') <= 1) AND NOT EXISTS (SELECT 1 FROM entries WHERE author_id = ?) RETURNING id",
+        "DELETE FROM users WHERE id = ? AND NOT (role = 'admin' AND status = 'active' AND (SELECT COUNT(*) FROM users WHERE role = 'admin' AND status = 'active') <= 1) RETURNING id",
       )
-      .bind(id, id)
+      .bind(id)
       .all<{ id: number }>();
 
     if (!deletedResult.results?.[0]?.id) {
       const diagResult = await db
         .prepare(
-          "SELECT u.role, u.status, (SELECT COUNT(*) FROM users WHERE role = 'admin' AND status = 'active') AS active_admins, EXISTS(SELECT 1 FROM entries WHERE author_id = ?) AS has_entries FROM users u WHERE u.id = ? LIMIT 1",
+          "SELECT u.role, u.status, (SELECT COUNT(*) FROM users WHERE role = 'admin' AND status = 'active') AS active_admins FROM users u WHERE u.id = ? LIMIT 1",
         )
-        .bind(id, id)
+        .bind(id)
         .all<DeleteUserDiagnosticRow>();
       const diag = diagResult.results?.[0];
       if (!diag) {
@@ -191,9 +221,6 @@ export function createUserRoutes() {
         Number(diag.active_admins ?? 0) <= 1
       ) {
         throw new AppError("BAD_REQUEST", 400, "users.cannotDeleteLastAdmin");
-      }
-      if (Number(diag.has_entries ?? 0) > 0) {
-        throw new AppError("CONFLICT", 409, "users.cannotDeleteOwner");
       }
       throw new AppError("NOT_FOUND", 404, "users.notFound");
     }

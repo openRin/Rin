@@ -43,6 +43,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEn
   host.kernel.provide("internalFetch", (req, env, execCtx) =>
     app.fetch(req, env as RinEnv, execCtx as ExecutionContext),
   );
+  host.kernel.provide("themes" as never, themes as never);
   options.onKernelInit?.(host.kernel);
   attachHostToApp(app, host);
   const serverManifests = host.getAllManifests();

@@ -1,5 +1,4 @@
 import {
-  type AdminSettingsResponse,
   BUILTIN_FEATURE_MANIFESTS,
   type FeatureManifest,
   type InferOutput,
@@ -8,48 +7,25 @@ import {
 } from "@openrin/contracts";
 import {
   parseCacheEpochFromBatchResult,
-  parseLockedModuleIds,
-  parseSiteSettingsRows,
   prepareCacheEpochBumpStatement,
-  resolveBundledModuleStates,
   SETTING_KEYS,
-  type SiteSettingBatchEntry,
 } from "@openrin/core";
-import { renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
-import type { AdminSettingsSection, PreserveSecretEntry } from "@openrin/plugin-kernel/server";
-import { resolveThemeSettings } from "@openrin/theme-sdk";
-import { resolveR2Bucket, resolveWorkersAi } from "../cf-bindings.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
-import { HOST_SETTINGS_SECTIONS } from "../host-settings-sections.ts";
 import { requirePermission } from "../middleware/auth.ts";
 import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
 import type { ServerPluginHost } from "../plugin-host.ts";
 import { Router } from "../router.ts";
-import {
-  DEFAULT_SITE_FOOTER,
-  DEFAULT_STORAGE_S3,
-  type StoredSiteFooter,
-  type StoredStorageConfig,
-  validateOriginUrl,
-} from "../settings-store.ts";
+import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "../settings-store.ts";
 import { normalizeHttpUrl } from "../storage.ts";
 import { safeJsonParse } from "../utils.ts";
+import {
+  buildAdminSettingsResponse,
+  collectSettingsSections,
+  collectSiteSettingsPatch,
+  type RawSettingRow,
+} from "./admin-settings-helpers.ts";
 import { invalidateMetaSettingCaches } from "./meta.ts";
-
-interface RawSettingRow {
-  key: string;
-  value_json: string;
-  is_public?: number;
-}
-
-async function collectSettingsSections(
-  host?: ServerPluginHost,
-): Promise<readonly AdminSettingsSection[]> {
-  if (!host) return HOST_SETTINGS_SECTIONS;
-  const pluginSections = await host.kernel.events.waterfall("admin:settings-sections", []);
-  return [...HOST_SETTINGS_SECTIONS, ...pluginSections];
-}
 
 export function createAdminSettingsRoutes(
   themes: readonly ThemeMetadata[] = [],
@@ -82,61 +58,22 @@ export function createAdminSettingsRoutes(
 
     host?.primeSnapshotFromSettingsMap(c.env, rawDb, byKey);
     const sectionsList = await collectSettingsSections(host);
-
-    const site = parseSiteSettingsRows(publicRows);
-    const r2 = resolveR2Bucket(c.env);
-    const workersAi = resolveWorkersAi(c.env);
-    const lockedIds = parseLockedModuleIds(
-      c.env.RIN_FORCE_PLUGINS,
+    const { etag, payload } = buildAdminSettingsResponse({
+      env: c.env,
+      byKey,
+      publicRows,
+      sectionsList,
+      themes,
       moduleManifests,
       staticLockedIds,
-    );
-    const lockSig = [...lockedIds].sort().join(",");
-    const secSig = sectionsList.map((s) => s.id).join(",");
-    const etag = `W/"admin-settings-e${site.cacheEpoch}-${r2?.bindingName ?? "none"}-${workersAi?.bindingName ?? "none"}-${bundleSig}-${lockSig}-${secSig}"`;
+      bundleSig,
+    });
+
     c.header("ETag", etag);
     c.header("Cache-Control", "private, no-cache");
     if (c.req.header("If-None-Match") === etag) {
       return c.body(null, 304);
     }
-
-    const corsOrigins = safeJsonParse<string[]>(byKey.get(SETTING_KEYS.ADMIN_CORS_ORIGINS), []);
-    const siteFooter = safeJsonParse<StoredSiteFooter>(
-      byKey.get(SETTING_KEYS.SITE_FOOTER),
-      DEFAULT_SITE_FOOTER,
-    );
-
-    const activeTheme = themes.find((t) => t.id === site.activeThemeId) ?? themes[0];
-    const resolvedThemeSettings = activeTheme
-      ? resolveThemeSettings(activeTheme.settingsSchema, site.themeSettings)
-      : site.themeSettings;
-    const effectiveManifests = moduleManifests.map((m) =>
-      lockedIds.has(m.id) ? { ...m, locked: true } : m,
-    );
-
-    const envRecord = c.env as unknown as Record<string, unknown>;
-    const sections: Record<string, Record<string, unknown>> = {};
-    for (const sec of sectionsList) {
-      sections[sec.id] = sec.read({ byKey, env: envRecord });
-    }
-
-    const payload: AdminSettingsResponse = {
-      siteName: site.siteName,
-      siteDescription: site.siteDescription,
-      siteAvatar: site.siteAvatar,
-      siteFavicon: site.siteFavicon ?? "",
-      siteFooter: siteFooter.footerMd ?? "",
-      pageSize: site.pageSize,
-      i18n: site.i18n,
-      activeThemeId: activeTheme?.id ?? site.activeThemeId,
-      themeSettings: resolvedThemeSettings,
-      themes: [...themes],
-      modules: resolveBundledModuleStates(site.modules, moduleManifests, lockedIds),
-      moduleManifests: effectiveManifests,
-      corsOrigins,
-      sections,
-    };
-
     return c.json(payload);
   });
 
@@ -148,76 +85,14 @@ export function createAdminSettingsRoutes(
       const rawDb = c.get("rawDb");
       const timing = c.get("timing");
       const input = c.req.valid<InferOutput<typeof UpdateSiteSettingsSchema>>("json");
-
-      const updates: SiteSettingBatchEntry[] = [];
-      const preserveSecrets: PreserveSecretEntry[] = [];
-
-      if (input.siteName !== undefined) {
-        updates.push({ key: SETTING_KEYS.SITE_NAME, value: input.siteName, isPublic: true });
-      }
-      if (input.siteDescription !== undefined) {
-        updates.push({
-          key: SETTING_KEYS.SITE_DESCRIPTION,
-          value: input.siteDescription,
-          isPublic: true,
-        });
-      }
-      if (input.siteAvatar !== undefined) {
-        updates.push({ key: SETTING_KEYS.SITE_AVATAR, value: input.siteAvatar, isPublic: true });
-      }
-      if (input.siteFavicon !== undefined) {
-        updates.push({ key: SETTING_KEYS.SITE_FAVICON, value: input.siteFavicon, isPublic: true });
-      }
-      if (input.siteFooter !== undefined) {
-        const footerMd = input.siteFooter;
-        const footerHtml = footerMd.trim()
-          ? (await renderMarkdownEdgeFallback(footerMd)).renderedHtml
-          : "";
-        updates.push({
-          key: SETTING_KEYS.SITE_FOOTER,
-          value: { footerMd, footerHtml },
-          isPublic: true,
-        });
-      }
-      if (input.pageSize !== undefined) {
-        updates.push({ key: SETTING_KEYS.SITE_PAGE_SIZE, value: input.pageSize, isPublic: true });
-      }
-      if (input.i18n !== undefined) {
-        const enabled = input.i18n.enabledLocales.includes(input.i18n.defaultLocale)
-          ? input.i18n.enabledLocales
-          : [input.i18n.defaultLocale, ...input.i18n.enabledLocales];
-        updates.push({
-          key: SETTING_KEYS.I18N_CONFIG,
-          value: { ...input.i18n, enabledLocales: enabled },
-          isPublic: true,
-        });
-      }
-      if (input.corsOrigins !== undefined) {
-        const normalized = [...new Set(input.corsOrigins.map(validateOriginUrl))];
-        updates.push({ key: SETTING_KEYS.ADMIN_CORS_ORIGINS, value: normalized, isPublic: false });
-      }
-
       const envRecord = c.env as unknown as Record<string, unknown>;
-      const touchedSections: AdminSettingsSection[] = [];
-      const sectionEntries = Object.entries(input.sections ?? {});
-      if (sectionEntries.length > 0) {
-        const sectionsList = await collectSettingsSections(host);
-        const byId = new Map(sectionsList.map((s) => [s.id, s]));
-        for (const [secId, secInput] of sectionEntries) {
-          const sec = byId.get(secId);
-          if (!sec || !secInput || typeof secInput !== "object" || Array.isArray(secInput)) {
-            throw new AppError("VALIDATION_ERROR", 400, "settings.invalidPayload");
-          }
-          await sec.write({
-            input: secInput,
-            env: envRecord,
-            reqUrl: c.req.url,
-            updates,
-            preserveSecrets,
-          });
-          touchedSections.push(sec);
-        }
-      }
+
+      const { updates, preserveSecrets, touchedSections } = await collectSiteSettingsPatch({
+        input,
+        env: c.env,
+        reqUrl: c.req.url,
+        host,
+      });
 
       let prevAccessHost: string | undefined;
       if (input.sections?.storage !== undefined) {

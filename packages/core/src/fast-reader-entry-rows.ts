@@ -1,0 +1,193 @@
+import type {
+  CommentDTO,
+  EntryStatsDTO,
+  EntryStatus,
+  EntrySummaryDTO,
+  EntryType,
+  MediaVariantsLookup,
+  PublicSiteConfig,
+  SupportedLocale,
+  TagDTO,
+} from "@openrin/contracts/lite";
+import {
+  estimateReadingMinutesFromLengths,
+  type FastD1Client,
+  resolveVariantUrlOrOriginal,
+} from "./fast-reader-shared.ts";
+
+export interface FastBatchState {
+  tagsByEntry?: Map<number, TagDTO[]>;
+  matchedTag?: TagDTO | null;
+  entryTags?: TagDTO[];
+  stats?: EntryStatsDTO;
+  comments?: CommentDTO[];
+  variantsByUrl?: MediaVariantsLookup;
+  extras?: Record<string, unknown>;
+}
+
+export interface FastBatchFilterPlan {
+  whereSql: string;
+  whereArgs: readonly (string | number)[];
+  rtt1Statements?: D1PreparedStatement[];
+  parseRtt1?: (
+    results: ReadonlyArray<D1Result<unknown>>,
+    offset: number,
+    state: FastBatchState,
+  ) => number;
+}
+
+export interface FastBatchContributor {
+  buildFilter?: (
+    session: FastD1Client,
+    ctx: { type: EntryType; tagSlug?: string },
+  ) => FastBatchFilterPlan | null;
+  buildStatements?: (
+    session: FastD1Client,
+    ctx: {
+      type: EntryType;
+      tagSlug?: string;
+      entryIds?: readonly number[];
+      mediaUrls?: readonly string[];
+      subQuery?: string;
+      bindArgs?: readonly (string | number)[];
+    },
+  ) => D1PreparedStatement[];
+  parseResults?: (
+    results: ReadonlyArray<D1Result<unknown>>,
+    offset: number,
+    state: FastBatchState,
+    variantsByUrl?: MediaVariantsLookup,
+    stmtCount?: number,
+  ) => number;
+  afterBatch?: (
+    session: FastD1Client,
+    ctx: { mediaUrls: readonly string[] },
+    state: FastBatchState,
+  ) => Promise<void>;
+}
+
+export interface RawEntryListRow {
+  id: number;
+  slug: string;
+  type: string;
+  status: string;
+  pinned: number | boolean;
+  listed: number | boolean;
+  cover_image: string | null;
+  published_at: string | null;
+  updated_at: string;
+  author_id: number;
+  username: string | null;
+  display_name: string | null;
+  avatar_url: string | null;
+}
+
+export interface RawEntryLightTrRow {
+  entry_id: number;
+  locale: string;
+  title: string;
+  summary: string;
+  ai_summary: string | null;
+  plain_len?: number;
+  plain_bytes?: number;
+  rendered_html?: string;
+}
+
+export const SQL_NOW_UTC = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+export const PUBLIC_ENTRY_VIEWABLE_SQL = `e.status = 'published' AND (e.published_at IS NULL OR e.published_at <= ${SQL_NOW_UTC})`;
+export const PUBLIC_ENTRY_LISTED_SQL = `${PUBLIC_ENTRY_VIEWABLE_SQL} AND e.listed = 1`;
+
+export function buildPublishedWhereAndArgs(
+  type: EntryType,
+  filterPlans: readonly FastBatchFilterPlan[],
+  localeForFilter: SupportedLocale | null,
+): { whereSql: string; whereArgs: (string | number)[] } {
+  const whereParts = ["e.type = ?", PUBLIC_ENTRY_LISTED_SQL];
+  const whereArgs: (string | number)[] = [type];
+  for (const plan of filterPlans) {
+    if (plan.whereSql) {
+      whereParts.push(plan.whereSql);
+      whereArgs.push(...plan.whereArgs);
+    }
+  }
+  if (localeForFilter) {
+    whereParts.push(
+      "EXISTS (SELECT 1 FROM entry_translations t_loc WHERE t_loc.entry_id = e.id AND t_loc.locale = ?)",
+    );
+    whereArgs.push(localeForFilter);
+  } else {
+    whereParts.push("EXISTS (SELECT 1 FROM entry_translations t_any WHERE t_any.entry_id = e.id)");
+  }
+  return { whereSql: whereParts.join(" AND "), whereArgs };
+}
+
+export function mapEntrySummaryRows(params: {
+  entryRows: readonly RawEntryListRow[];
+  trByEntry: ReadonlyMap<number, readonly RawEntryLightTrRow[]>;
+  tagsByEntry: ReadonlyMap<number, TagDTO[]>;
+  variantsByUrl: MediaVariantsLookup;
+  site: PublicSiteConfig;
+  locale: SupportedLocale;
+  sqlTotal: number;
+  sqlPaginationLocale?: SupportedLocale;
+  pageOverride?: { limit?: number; offset?: number };
+}): { items: EntrySummaryDTO[]; total: number } {
+  const {
+    entryRows,
+    trByEntry,
+    tagsByEntry,
+    variantsByUrl,
+    site,
+    locale,
+    sqlTotal,
+    sqlPaginationLocale,
+    pageOverride,
+  } = params;
+  const defaultLocale = site.i18n.defaultLocale;
+  const hideForLocale = !site.i18n.showUntranslatedInList && locale !== defaultLocale;
+  const items: EntrySummaryDTO[] = [];
+  for (const entry of entryRows) {
+    const list = trByEntry.get(entry.id) ?? [];
+    if (list.length === 0) continue;
+    const exact = list.find((t) => t.locale === locale);
+    if (hideForLocale && !exact) continue;
+    const chosen = exact ?? list[0];
+    if (!chosen) continue;
+    items.push({
+      id: entry.id,
+      slug: entry.slug,
+      type: entry.type as EntryType,
+      status: entry.status as EntryStatus,
+      pinned: Boolean(entry.pinned),
+      listed: Boolean(entry.listed),
+      coverImage: resolveVariantUrlOrOriginal(entry.cover_image, "md", variantsByUrl),
+      publishedAt: entry.published_at ?? null,
+      updatedAt: entry.updated_at,
+      author: {
+        id: entry.author_id,
+        username: entry.username ?? "unknown",
+        displayName: entry.display_name ?? "Unknown",
+        avatarUrl: resolveVariantUrlOrOriginal(entry.avatar_url, "xs", variantsByUrl),
+      },
+      tags: tagsByEntry.get(entry.id) ?? [],
+      locale: chosen.locale as SupportedLocale,
+      requestedLocale: locale,
+      isFallbackLocale: chosen.locale !== locale,
+      availableLocales: list.map((t) => t.locale as SupportedLocale),
+      title: chosen.title,
+      summary: chosen.summary,
+      aiSummary: chosen.ai_summary ?? null,
+      readingTimeMinutes: estimateReadingMinutesFromLengths(
+        Number(chosen.plain_len ?? 0),
+        Number(chosen.plain_bytes ?? 0),
+      ),
+    });
+  }
+  if (pageOverride && (pageOverride.limit !== undefined || pageOverride.offset !== undefined)) {
+    const off = Math.max(0, pageOverride.offset ?? 0);
+    const lim = Math.max(1, pageOverride.limit ?? items.length);
+    return { items: items.slice(off, off + lim), total: items.length };
+  }
+  const jsFiltered = hideForLocale && sqlPaginationLocale !== locale;
+  return { items, total: jsFiltered ? items.length : sqlTotal };
+}

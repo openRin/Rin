@@ -4,7 +4,6 @@ import {
   type InferOutput,
   type ThemeMetadata,
   UpdateModulesSchema,
-  UpdateThemeSchema,
 } from "@openrin/contracts";
 import {
   parseCacheEpochFromBatchResult,
@@ -12,9 +11,7 @@ import {
   prepareCacheEpochBumpStatement,
   resolveBundledModuleStates,
   SETTING_KEYS,
-  upsertSiteSettingsWithEpochBump,
 } from "@openrin/core";
-import { resolveThemeSettings } from "@openrin/theme-sdk";
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
 import { requirePermission } from "../middleware/auth.ts";
@@ -24,7 +21,7 @@ import { safeJsonParse } from "../utils.ts";
 import { invalidateMetaSettingCaches } from "./meta.ts";
 
 export function createAdminSystemRoutes(
-  themes: readonly ThemeMetadata[] = [],
+  _themes: readonly ThemeMetadata[] = [],
   moduleManifests: readonly FeatureManifest[] = BUILTIN_FEATURE_MANIFESTS,
   staticLockedIds: readonly string[] = [],
   host?: ServerPluginHost,
@@ -97,42 +94,6 @@ export function createAdminSystemRoutes(
         await host.reconcile(c.env, c.get("db"));
       }
       return c.json({ ok: true, modules: merged, cacheEpoch });
-    },
-  );
-
-  app.patch(
-    "/theme",
-    requirePermission("site:manage"),
-    validateJson(UpdateThemeSchema, "settings.invalidThemePayload"),
-    async (c) => {
-      const rawDb = c.get("rawDb");
-      const timing = c.get("timing");
-      const input = c.req.valid<InferOutput<typeof UpdateThemeSchema>>("json");
-      const matched = themes.find((t) => t.id === input.activeThemeId);
-      if (!matched) {
-        throw new AppError("NOT_FOUND", 404, "settings.themeNotRegistered", {
-          params: { themeId: input.activeThemeId },
-        });
-      }
-
-      const sanitized = resolveThemeSettings(matched.settingsSchema, input.themeSettings);
-      const cacheEpoch = await timing.time("theme_write", () =>
-        upsertSiteSettingsWithEpochBump(rawDb, [
-          { key: SETTING_KEYS.THEME_ACTIVE, value: matched.id, isPublic: true },
-          {
-            key: `${SETTING_KEYS.THEME_SETTINGS_PREFIX}${matched.id}`,
-            value: sanitized,
-            isPublic: true,
-          },
-        ]),
-      );
-
-      return c.json({
-        ok: true,
-        activeThemeId: matched.id,
-        themeSettings: sanitized,
-        cacheEpoch,
-      });
     },
   );
 

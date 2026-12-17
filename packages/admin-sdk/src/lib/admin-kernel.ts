@@ -36,9 +36,21 @@ export interface RegisteredAdminSlotItem extends AdminSlotDefinition {
   readonly order: number;
 }
 
-let boundRouter: Router | null = null;
+export {
+  adminNavItems,
+  adminRootComponents,
+  attachAdminRouter,
+  getAdminPluginHost,
+  getAdminSlotItems,
+  initAdminPluginHost,
+  lookupAdminPluginMessage,
+  reconcileAdminPlugins,
+} from "./admin-kernel-singleton.ts";
 
-export function createAdminPluginHost(entries: readonly ReconcilePluginEntry[] = []) {
+export function createAdminPluginHost(
+  entries: readonly ReconcilePluginEntry[] = [],
+  initialRouter: Router | null = null,
+) {
   const navMap = new Map<string, RegisteredAdminNavItem>();
   const slotsMap = new Map<string, Map<string, RegisteredAdminSlotItem>>();
   const messagesMap = new Map<string, Map<string, Record<string, string>>>();
@@ -51,7 +63,7 @@ export function createAdminPluginHost(entries: readonly ReconcilePluginEntry[] =
   const pendingFlushes = new Set<Ref<number>>();
   let batchDepth = 0;
   let msgIdSeq = 0;
-  let routerRef: Router | null = boundRouter;
+  let routerRef: Router | null = initialRouter;
 
   const touch = (version: Ref<number>): void => {
     if (batchDepth > 0) {
@@ -102,14 +114,14 @@ export function createAdminPluginHost(entries: readonly ReconcilePluginEntry[] =
         meta: { ...(route.meta ?? {}) },
       } as RouteRecordRaw;
       registeredRoutes.set(routeName, rawRoute);
-      const targetRouter = routerRef ?? boundRouter;
+      const targetRouter = routerRef;
       if (targetRouter && !targetRouter.hasRoute(routeName)) {
         targetRouter.addRoute("admin-shell", rawRoute);
       }
 
       return () => {
         registeredRoutes.delete(routeName);
-        const activeRouter = routerRef ?? boundRouter;
+        const activeRouter = routerRef;
         if (activeRouter?.hasRoute(routeName)) {
           activeRouter.removeRoute(routeName);
         }
@@ -125,14 +137,14 @@ export function createAdminPluginHost(entries: readonly ReconcilePluginEntry[] =
         meta: { ...(route.meta ?? {}) },
       } as RouteRecordRaw;
       registeredRootRoutes.set(routeName, rawRoute);
-      const targetRouter = routerRef ?? boundRouter;
+      const targetRouter = routerRef;
       if (targetRouter && !targetRouter.hasRoute(routeName)) {
         targetRouter.addRoute(rawRoute);
       }
 
       return () => {
         registeredRootRoutes.delete(routeName);
-        const activeRouter = routerRef ?? boundRouter;
+        const activeRouter = routerRef;
         if (activeRouter?.hasRoute(routeName)) {
           activeRouter.removeRoute(routeName);
         }
@@ -206,7 +218,7 @@ export function createAdminPluginHost(entries: readonly ReconcilePluginEntry[] =
     }
 
     if (batchDepth === 0) {
-      const targetRouter = routerRef ?? boundRouter;
+      const targetRouter = routerRef;
       const current = targetRouter?.currentRoute.value;
       const featureId = (current?.meta?.featureId ?? current?.params?.pluginId) as
         | FeatureId
@@ -264,43 +276,4 @@ export function createAdminPluginHost(entries: readonly ReconcilePluginEntry[] =
   };
 }
 
-let hostInstance: ReturnType<typeof createAdminPluginHost> | null = null;
-
-export function initAdminPluginHost(entries: readonly ReconcilePluginEntry[]) {
-  hostInstance = createAdminPluginHost(entries);
-  if (boundRouter) {
-    hostInstance.attachRouter(boundRouter);
-  }
-  return hostInstance;
-}
-
-export function getAdminPluginHost() {
-  if (!hostInstance) {
-    hostInstance = createAdminPluginHost();
-  }
-  return hostInstance;
-}
-
-export function attachAdminRouter(router: Router): void {
-  boundRouter = router;
-  getAdminPluginHost().attachRouter(router);
-}
-
-export async function reconcileAdminPlugins(states: Record<string, boolean>): Promise<void> {
-  await getAdminPluginHost().reconcile(states);
-}
-
-export const adminNavItems = computed(() => getAdminPluginHost().navItems.value);
-
-export function getAdminSlotItems(slot: AdminSlotName): RegisteredAdminSlotItem[] {
-  return getAdminPluginHost().getSlotItems(slot);
-}
-
-export const adminRootComponents = computed(() =>
-  getAdminSlotItems("root:overlay").map((item) => ({ id: item.id, component: item.component })),
-);
-
-export function lookupAdminPluginMessage(locale: SupportedLocale, key: string): string | undefined {
-  return getAdminPluginHost().lookupMessage(locale, key);
-}
 export type { AdminPluginDefinition };

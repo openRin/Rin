@@ -1,11 +1,19 @@
+import {
+  asObjectRecord,
+  hasFunctions,
+  hasNoneFunctions,
+  type ResolvedBinding,
+} from "./cf-bindings-d1.ts";
 import type { RinEnv } from "./env.ts";
 
+export {
+  normalizePrimaryD1Env,
+  type ResolvedBinding,
+  type ResolvedD1Binding,
+  resolveAllD1Bindings,
+  resolvePrimaryD1,
+} from "./cf-bindings-d1.ts";
 export type { RinEnv } from "./env.ts";
-
-export interface ResolvedBinding<T> {
-  binding: T;
-  bindingName: string;
-}
 
 export interface DetectedCloudflareBindings {
   r2: { bucket: R2Bucket; bindingName: string } | null;
@@ -30,17 +38,8 @@ const PREFERRED_ANALYTICS_ENGINE_BINDINGS = [
 ] as const;
 const PREFERRED_EMAIL_BINDINGS = ["EMAIL", "SEND_EMAIL", "CF_EMAIL", "RIN_EMAIL"] as const;
 
-const PREFERRED_SECONDARY_D1_BINDINGS = [
-  "DB_TARGET",
-  "TARGET_DB",
-  "MIGRATION_DB",
-  "NEW_DB",
-  "DB_NEW",
-  "DB_SECONDARY",
-] as const;
 const PREFERRED_MIRROR_R2_BINDINGS = ["SITE_BUCKET", "MIRROR_BUCKET"] as const;
 const IGNORED_SCAN_BINDINGS = new Set(["DB", "ASSETS", "SITE_BUCKET", "MIRROR_BUCKET"]);
-const FALLBACK_PRIMARY_D1_ALIAS = Symbol("rin.fallbackPrimaryD1Alias");
 
 const EMPTY_DETECTED_BINDINGS: DetectedCloudflareBindings = {
   r2: null,
@@ -53,25 +52,6 @@ const EMPTY_DETECTED_BINDINGS: DetectedCloudflareBindings = {
 };
 
 const detectedBindingsCache = new WeakMap<object, DetectedCloudflareBindings>();
-
-function asObjectRecord(value: unknown): Record<string, unknown> | null {
-  if (!value || typeof value !== "object") return null;
-  return value as Record<string, unknown>;
-}
-
-function hasFunctions(obj: Record<string, unknown>, names: readonly string[]): boolean {
-  for (const name of names) {
-    if (typeof obj[name] !== "function") return false;
-  }
-  return true;
-}
-
-function hasNoneFunctions(obj: Record<string, unknown>, names: readonly string[]): boolean {
-  for (const name of names) {
-    if (typeof obj[name] === "function") return false;
-  }
-  return true;
-}
 
 function isPreferredR2Bucket(value: unknown): value is R2Bucket {
   const obj = asObjectRecord(value);
@@ -163,24 +143,6 @@ function isSendEmailBinding(value: unknown): value is SendEmail {
   );
 }
 
-function isD1DatabaseBinding(value: unknown): value is D1Database {
-  const obj = asObjectRecord(value);
-  if (!obj) return false;
-  return (
-    hasFunctions(obj, ["prepare", "batch"]) &&
-    hasNoneFunctions(obj, [
-      "get",
-      "put",
-      "send",
-      "limit",
-      "run",
-      "writeDataPoint",
-      "input",
-      "fetch",
-    ])
-  );
-}
-
 function pickPreferred<T>(
   record: Record<string, unknown>,
   preferredNames: readonly string[],
@@ -244,103 +206,6 @@ function detectAllBindingsUncached(env: RinEnv): DetectedCloudflareBindings {
   return { r2, queue, images, rateLimiter, ai, analyticsEngine, email };
 }
 
-export interface ResolvedD1Binding extends ResolvedBinding<D1Database> {
-  isPrimary: boolean;
-}
-
-/**
- * Detect all D1 database bindings on `env`, placing primary `DB` first, then preferred
- * secondary names, then any remaining D1-compatible bindings sorted alphabetically.
- */
-export function resolveAllD1Bindings(env: RinEnv): ResolvedD1Binding[] {
-  if (!env || typeof env !== "object") {
-    return [];
-  }
-  const record = env as unknown as Record<string, unknown>;
-  const isFallbackAlias =
-    (env as unknown as Record<symbol, unknown>)[FALLBACK_PRIMARY_D1_ALIAS] === true;
-  const seen = new Set<string>();
-  const results: ResolvedD1Binding[] = [];
-
-  if (!isFallbackAlias && isD1DatabaseBinding(record.DB)) {
-    seen.add("DB");
-    results.push({ binding: record.DB, bindingName: "DB", isPrimary: true });
-  }
-
-  for (const name of PREFERRED_SECONDARY_D1_BINDINGS) {
-    if (seen.has(name)) continue;
-    const candidate = record[name];
-    if (isD1DatabaseBinding(candidate)) {
-      seen.add(name);
-      results.push({ binding: candidate, bindingName: name, isPrimary: false });
-    }
-  }
-
-  const extraNames: string[] = [];
-  for (const name in record) {
-    if (!Object.hasOwn(record, name) || seen.has(name)) continue;
-    if (isD1DatabaseBinding(record[name])) {
-      extraNames.push(name);
-    }
-  }
-  extraNames.sort();
-  for (const name of extraNames) {
-    results.push({
-      binding: record[name] as D1Database,
-      bindingName: name,
-      isPrimary: false,
-    });
-  }
-
-  return results;
-}
-
-/**
- * Resolve the primary D1 binding (`DB` if bound, otherwise the first detected D1 binding).
- */
-export function resolvePrimaryD1(env: RinEnv): ResolvedD1Binding | null {
-  if (!env || typeof env !== "object") {
-    return null;
-  }
-  const isFallbackAlias =
-    (env as unknown as Record<symbol, unknown>)[FALLBACK_PRIMARY_D1_ALIAS] === true;
-  const record = env as unknown as Record<string, unknown>;
-  if (!isFallbackAlias && isD1DatabaseBinding(record.DB)) {
-    return { binding: record.DB, bindingName: "DB", isPrimary: true };
-  }
-  return resolveAllD1Bindings(env)[0] ?? null;
-}
-
-/**
- * When `env.DB` is unbound (e.g. during post-migration cutover before renaming `DB_TARGET` to `DB`),
- * return a lightweight Proxy that aliases `env.DB` to the first detected D1 binding while preserving
- * `resolveAllD1Bindings` accuracy.
- */
-export function normalizePrimaryD1Env(env: RinEnv): RinEnv {
-  if (!env || typeof env !== "object") {
-    return env;
-  }
-  const record = env as unknown as Record<string, unknown>;
-  if (isD1DatabaseBinding(record.DB)) {
-    return env;
-  }
-  const primary = resolveAllD1Bindings(env)[0];
-  if (!primary) {
-    return env;
-  }
-  return new Proxy(env, {
-    get(target, prop) {
-      if (prop === FALLBACK_PRIMARY_D1_ALIAS) return true;
-      if (prop === "DB") return primary.binding;
-      const value = Reflect.get(target, prop, target);
-      return typeof value === "function" ? value.bind(target) : value;
-    },
-    has(target, prop) {
-      return prop === "DB" || Reflect.has(target, prop);
-    },
-  });
-}
-
 /**
  * Detect a dedicated R2 bucket for static write-through site mirroring (`SITE_BUCKET` or `MIRROR_BUCKET`).
  * Intentionally opt-in and isolated from `resolveR2Bucket` so media storage is never mixed with site HTML.
@@ -364,53 +229,32 @@ export function resolveMirrorBucket(env: RinEnv): { bucket: R2Bucket; bindingNam
   return { bucket: resolved.binding, bindingName: resolved.bindingName };
 }
 
-/**
- * Detect any R2 bucket bound dynamically in Cloudflare Dashboard without requiring a rebuild.
- */
 export function resolveR2Bucket(env: RinEnv): { bucket: R2Bucket; bindingName: string } | null {
   return detectCloudflareBindings(env).r2;
 }
 
-/**
- * Detect any Queue producer bound dynamically in Cloudflare Dashboard without requiring a rebuild.
- */
 export function resolveTaskQueue(env: RinEnv): ResolvedBinding<Queue<unknown>> | null {
   return detectCloudflareBindings(env).queue;
 }
 
-/**
- * Detect any Cloudflare Images binding configured dynamically in Cloudflare Dashboard.
- */
 export function resolveImagesBinding(env: RinEnv): ResolvedBinding<ImagesBinding> | null {
   return detectCloudflareBindings(env).images;
 }
 
-/**
- * Detect any Cloudflare Rate Limiter binding configured dynamically in Cloudflare Dashboard.
- */
 export function resolveRateLimiter(env: RinEnv): ResolvedBinding<RateLimit> | null {
   return detectCloudflareBindings(env).rateLimiter;
 }
 
-/**
- * Detect any Cloudflare Workers AI binding configured dynamically in Cloudflare Dashboard.
- */
 export function resolveWorkersAi(env: RinEnv): ResolvedBinding<Ai> | null {
   return detectCloudflareBindings(env).ai;
 }
 
-/**
- * Detect any Cloudflare Analytics Engine dataset binding configured dynamically in Cloudflare Dashboard.
- */
 export function resolveAnalyticsEngine(
   env: RinEnv,
 ): ResolvedBinding<AnalyticsEngineDataset> | null {
   return detectCloudflareBindings(env).analyticsEngine;
 }
 
-/**
- * Detect any Cloudflare Email Sending (`send_email`) binding configured in Cloudflare Dashboard.
- */
 export function resolveEmailBinding(env: RinEnv): ResolvedBinding<SendEmail> | null {
   return detectCloudflareBindings(env).email;
 }
