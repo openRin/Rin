@@ -59,29 +59,42 @@ export async function handleQueue(
         await invalidateEdgeEpoch(env.SITE_ORIGIN, result.cacheEpoch);
         if (resolveMirrorBucket(env)) {
           const compiledEntryIds = new Set<number>();
+          let hasMediaUrlRewrite = false;
           for (const msg of otherMessages) {
             const body = msg.body as { type?: string; data?: { entryId?: unknown } } | null;
             if (body?.type === "entries:compile-translation") {
               const id = Number(body.data?.entryId);
               if (Number.isInteger(id) && id > 0) compiledEntryIds.add(id);
+            } else if (body?.type === "media:rewrite-urls") {
+              hasMediaUrlRewrite = true;
             }
           }
-          if (compiledEntryIds.size > 0) {
-            const queue = resolveTaskQueue(env);
-            if (queue) {
-              for (const entryId of compiledEntryIds) {
-                await queue.binding
-                  .send({
-                    type: "mirror:sync",
-                    data: {
-                      origin: env.SITE_ORIGIN,
-                      pathname: "/api/v1/admin/entries",
-                      method: "PUT",
-                      cacheScopeHeader: `entry:${entryId}`,
-                    },
-                  })
-                  .catch(() => {});
-              }
+          const queue = resolveTaskQueue(env);
+          if (queue && hasMediaUrlRewrite) {
+            await queue.binding
+              .send({
+                type: "mirror:sync",
+                data: {
+                  origin: env.SITE_ORIGIN,
+                  pathname: "/api/v1/admin/settings",
+                  method: "PATCH",
+                  cacheScopeHeader: "full",
+                },
+              })
+              .catch(() => {});
+          } else if (queue && compiledEntryIds.size > 0) {
+            for (const entryId of compiledEntryIds) {
+              await queue.binding
+                .send({
+                  type: "mirror:sync",
+                  data: {
+                    origin: env.SITE_ORIGIN,
+                    pathname: "/api/v1/admin/entries",
+                    method: "PUT",
+                    cacheScopeHeader: `entry:${entryId}`,
+                  },
+                })
+                .catch(() => {});
             }
           }
         }

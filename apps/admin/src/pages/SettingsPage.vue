@@ -76,6 +76,7 @@ async function handleSave() {
     lastSavedSettings.value = coreApi.peekAdminSettings() ?? lastSavedSettings.value;
     await nextTick();
     savedSnapshot.value = snapshotSettingsForm(form);
+    window.dispatchEvent(new CustomEvent("rin:settings-saved"));
     toast.success(t("adminSettings.saved"));
   } catch (err) {
     toastApiError(err, t("adminSettings.saveFailed"));

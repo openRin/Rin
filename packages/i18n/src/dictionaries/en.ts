@@ -914,6 +914,16 @@ export const en: TranslationDictionary = {
     s3SecretKey: "Secret Access Key",
     s3Folder: "Storage Folder Prefix",
     s3ForcePathStyle: "Force Path-Style URLs (for MinIO / COS / custom S3)",
+    rewriteMediaUrls: "Sync Existing Media URLs",
+    rewritingMediaUrls: "Syncing...",
+    rewriteMediaUrlsQueued: "Queued background job to update existing media and article URLs",
+    rewriteMediaUrlsRunning:
+      "Syncing existing media URLs in background ({{count}} records updated)...",
+    rewriteMediaUrlsRunningHint:
+      "Running in Queue chunks; page caches will refresh automatically when done",
+    rewriteMediaUrlsCompleted: "Finished syncing existing media URLs ({{count}} records updated)",
+    rewriteMediaUrlsNoChanges: "All existing media URLs are already up to date",
+    rewriteMediaUrlsFailed: "Failed to sync existing media URLs: {{error}}",
     aiSection: "AI Service",
     workersAiBound: "Workers AI Bound ({{name}})",
     workersAiNotBound: "Workers AI Not Bound",

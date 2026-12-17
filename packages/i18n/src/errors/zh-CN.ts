@@ -101,6 +101,7 @@ export const ZH_CN_SERVER_ERRORS: Record<ServerErrorKey, string> = {
   "media.invalidCompressPayload": "批量生成缩略图请求参数无效",
   "media.invalidBatchPayload": "批量媒体操作参数无效",
   "media.compressInProgress": "缩略图生成任务正在进行中，请等待完成后再操作",
+  "media.rewriteInProgress": "媒体链接同步任务正在进行中，请等待完成后再操作",
 
   "settings.invalidCorsOrigin": "无效的 CORS 来源：{{origin}}",
   "settings.invalidPayload": "站点设置参数无效",

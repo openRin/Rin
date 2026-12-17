@@ -22,15 +22,19 @@ import { resolveR2Bucket, resolveWorkersAi } from "../cf-bindings.ts";
 import type { ServerEnv } from "../env.ts";
 import { AppError, validateJson } from "../errors.ts";
 import { HOST_SETTINGS_SECTIONS } from "../host-settings-sections.ts";
+import { startMediaUrlRewriteJob } from "../media-url-rewrite.ts";
 import { requirePermission } from "../middleware/auth.ts";
 import { invalidateCorsOriginsCache } from "../middleware/cors.ts";
 import type { ServerPluginHost } from "../plugin-host.ts";
 import { Router } from "../router.ts";
 import {
   DEFAULT_SITE_FOOTER,
+  DEFAULT_STORAGE_S3,
   type StoredSiteFooter,
+  type StoredStorageConfig,
   validateOriginUrl,
 } from "../settings-store.ts";
+import { normalizeHttpUrl } from "../storage.ts";
 import { safeJsonParse } from "../utils.ts";
 import { invalidateMetaSettingCaches } from "./meta.ts";
 
@@ -217,6 +221,16 @@ export function createAdminSettingsRoutes(
         }
       }
 
+      let prevAccessHost: string | undefined;
+      if (input.sections?.storage !== undefined) {
+        const prevRow = await rawDb
+          .prepare("SELECT value_json FROM site_settings WHERE key = ?")
+          .bind(SETTING_KEYS.STORAGE_S3)
+          .first<{ value_json: string }>();
+        const prevCfg = safeJsonParse<StoredStorageConfig>(prevRow?.value_json, DEFAULT_STORAGE_S3);
+        prevAccessHost = normalizeHttpUrl(prevCfg.s3AccessHost ?? "");
+      }
+
       const cacheEpoch = await timing.time(
         "settings_write",
         async () => {
@@ -261,7 +275,33 @@ export function createAdminSettingsRoutes(
         }
       }
 
-      return c.json({ ok: true, cacheEpoch });
+      let mediaUrlRewriteQueued = false;
+      if (input.sections?.storage !== undefined) {
+        const storageUpdate =
+          updates.find((u) => u.key === SETTING_KEYS.STORAGE_S3)?.value ??
+          preserveSecrets.find((p) => p.key === SETTING_KEYS.STORAGE_S3)?.value;
+        const nextAccessHost = normalizeHttpUrl(
+          String((storageUpdate as { s3AccessHost?: unknown } | undefined)?.s3AccessHost ?? ""),
+        );
+        if (prevAccessHost !== undefined && prevAccessHost !== nextAccessHost) {
+          try {
+            const rewriteRes = await startMediaUrlRewriteJob(rawDb, c.env, {
+              targetHost: nextAccessHost,
+              oldHosts: prevAccessHost ? [prevAccessHost] : [],
+              siteOrigin: c.env.SITE_ORIGIN?.trim() || new URL(c.req.url).origin,
+            });
+            mediaUrlRewriteQueued = rewriteRes.queued;
+          } catch (err) {
+            console.error("[settings:storage] failed to start media URL rewrite job:", err);
+          }
+        }
+      }
+
+      return c.json({
+        ok: true,
+        cacheEpoch,
+        ...(mediaUrlRewriteQueued ? { mediaUrlRewriteQueued } : {}),
+      });
     },
   );
 

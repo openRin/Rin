@@ -29,6 +29,7 @@
     "./mcp-tools": "./src/mcp/tools.ts",
     "./media-compress": "./src/media-compress.ts",
     "./media-upload": "./src/media-upload.ts",
+    "./media-url-rewrite": "./src/media-url-rewrite.ts",
     "./media-usage": "./src/media-usage.ts",
     "./meta": "./src/routes/meta.ts",
     "./oauth-github": "./src/oauth/github.ts",

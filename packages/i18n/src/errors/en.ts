@@ -102,6 +102,8 @@ export const EN_SERVER_ERRORS = {
   "media.invalidBatchPayload": "Invalid batch media payload",
   "media.compressInProgress":
     "Thumbnail generation is currently in progress. Please wait for it to finish.",
+  "media.rewriteInProgress":
+    "Media URL synchronization is currently in progress. Please wait for it to finish.",
 
   "settings.invalidCorsOrigin": "Invalid CORS origin: {{origin}}",
   "settings.invalidPayload": "Invalid settings payload",

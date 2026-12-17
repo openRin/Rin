@@ -93,6 +93,17 @@ export const mediaServerPlugin = defineServerPlugin({
           );
         }),
       );
+      qPluginCtx.onDispose(
+        queue.register("media:rewrite-urls", async (data, qCtx) => {
+          const { runMediaUrlRewriteChunk } = await import("@openrin/server/media-url-rewrite");
+          await runMediaUrlRewriteChunk(
+            qCtx.db as unknown as D1Database,
+            qCtx.env as unknown as RinEnv,
+            data as Record<string, unknown>,
+            { isFinalAttempt: qCtx.isFinalAttempt },
+          );
+        }),
+      );
     });
 
     ctx.on("public:entries-contributors", async (list) => {
