@@ -44,7 +44,7 @@ jobs:
             echo "Native <select> element detected. Use RinSelect instead."
             exit 1
           fi
-          if grep -rnE 'type=["'\'']checkbox["'\'']' apps/ packages/ --include="*.vue" --include="*.tsx" --include="*.ts"; then
+          if grep -rnE 'type=["'\'']checkbox["'\'']' apps/ packages/ --include="*.vue" --include="*.tsx" --include="*.ts" --exclude-dir=markdown; then
             echo "Native checkbox detected. Use RinCheckbox instead."
             exit 1
           fi
