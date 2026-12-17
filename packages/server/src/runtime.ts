@@ -1,5 +1,6 @@
 import type { RinD1Database } from "@openrin/contracts";
 import { dispatchWebhook, readSetting, SETTING_KEYS } from "@openrin/core";
+import { normalizePrimaryD1Env } from "./cf-bindings.ts";
 import type { RinEnv, ServerEnv } from "./env.ts";
 import { invalidateIsolateCache } from "./isolate-cache.ts";
 import {
@@ -48,15 +49,19 @@ export async function handleScheduled(
   existingHost?: ServerPluginHost,
   aotDispatch?: AotPluginDispatch,
 ): Promise<HandleScheduledResult> {
-  const db = env.DB;
+  const resolvedEnv = normalizePrimaryD1Env(env);
+  const db = resolvedEnv.DB;
+  if (!db) {
+    return { invalidated: false };
+  }
   const epochBefore = await readCacheEpoch(db);
 
   const host =
     existingHost ?? createBackgroundHost(db, communityPlugins, staticLockedIds, aotDispatch);
-  await host.reconcileForCron(env, db);
+  await host.reconcileForCron(resolvedEnv, db);
   await host.runCronAll({
     db: db as unknown as RinD1Database,
-    env: env as unknown as Record<string, unknown>,
+    env: resolvedEnv as unknown as Record<string, unknown>,
     controller,
     execCtx: ctx,
   });
@@ -79,11 +84,15 @@ export async function handleQueue(
   existingHost?: ServerPluginHost,
   aotDispatch?: AotPluginDispatch,
 ): Promise<HandleScheduledResult> {
-  const db = env.DB;
+  const resolvedEnv = normalizePrimaryD1Env(env);
+  const db = resolvedEnv.DB;
+  if (!db) {
+    return { invalidated: false };
+  }
   const prevEpoch = await readCacheEpoch(db);
   const host =
     existingHost ?? createBackgroundHost(db, communityPlugins, staticLockedIds, aotDispatch);
-  await host.reconcileForQueue(env, db);
+  await host.reconcileForQueue(resolvedEnv, db);
 
   for (const message of batch.messages) {
     try {
@@ -106,7 +115,7 @@ export async function handleQueue(
       } else if (task?.type) {
         const handled = await host.dispatchQueueTask(task.type, task.data ?? {}, {
           db: db as unknown as RinD1Database,
-          env: env as unknown as Record<string, unknown>,
+          env: resolvedEnv as unknown as Record<string, unknown>,
           attempts,
           isFinalAttempt,
         });

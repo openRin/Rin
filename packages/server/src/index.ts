@@ -1,6 +1,7 @@
 import type { Permission, ThemeMetadata } from "@openrin/contracts";
 import { hasPermission } from "@openrin/core";
 import { EdgeD1Driver } from "@openrin/edge-core/drivers";
+import { normalizePrimaryD1Env, resolvePrimaryD1 } from "./cf-bindings.ts";
 import type { RinEnv, ServerEnv } from "./env.ts";
 import { AppError, handleAppError, localizedErrorPayload } from "./errors.ts";
 import { requireAuth, resolveAuthMiddleware } from "./middleware/auth.ts";
@@ -48,8 +49,13 @@ export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEn
   const moduleManifests = host.getAllManifests();
 
   app.beforeDispatch((c, path) => {
+    const resolvedEnv = normalizePrimaryD1Env(c.env);
     c.set("pluginHost", host);
-    return host.reconcileForPath(path, c.env, c.env.DB);
+    const db = resolvedEnv?.DB ?? resolvePrimaryD1(resolvedEnv)?.binding;
+    if (!db) {
+      return;
+    }
+    return host.reconcileForPath(path, resolvedEnv, db);
   });
 
   app.use("*", serverTimingMiddleware);
@@ -123,11 +129,13 @@ export function createApiApp(options: CreateApiAppOptions = {}): Router<ServerEn
 
 export {
   detectCloudflareBindings,
+  normalizePrimaryD1Env,
   type ResolvedD1Binding,
   resolveAllD1Bindings,
   resolveAnalyticsEngine,
   resolveImagesBinding,
   resolveMirrorBucket,
+  resolvePrimaryD1,
   resolveR2Bucket,
   resolveRateLimiter,
   resolveTaskQueue,

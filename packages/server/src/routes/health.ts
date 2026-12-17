@@ -1,25 +1,31 @@
 import type { HealthResponse } from "@openrin/contracts";
 import { SETTING_KEYS } from "@openrin/core";
-import { detectCloudflareBindings, resolveMirrorBucket } from "../cf-bindings.ts";
+import {
+  detectCloudflareBindings,
+  normalizePrimaryD1Env,
+  resolveMirrorBucket,
+} from "../cf-bindings.ts";
 import type { RinEnv, ServerEnv } from "../env.ts";
 import { Router } from "../router.ts";
 
 async function buildHealthPayload(
-  db: D1Database,
+  db: D1Database | null | undefined,
   env: RinEnv,
 ): Promise<{ payload: HealthResponse; ok: boolean }> {
   let dbOk = false;
   let initialized = false;
 
-  try {
-    const row = await db
-      .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
-      .bind(SETTING_KEYS.SITE_INITIALIZED)
-      .first<{ value_json?: string }>();
-    dbOk = true;
-    initialized = row?.value_json === "true";
-  } catch {
-    dbOk = false;
+  if (db) {
+    try {
+      const row = await db
+        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+        .bind(SETTING_KEYS.SITE_INITIALIZED)
+        .first<{ value_json?: string }>();
+      dbOk = true;
+      initialized = row?.value_json === "true";
+    } catch {
+      dbOk = false;
+    }
   }
 
   const detected = detectCloudflareBindings(env);
@@ -55,7 +61,8 @@ async function buildHealthPayload(
 }
 
 export async function handleHealthRequest(env: RinEnv, isHead = false): Promise<Response> {
-  const { payload, ok } = await buildHealthPayload(env.DB, env);
+  const resolvedEnv = normalizePrimaryD1Env(env);
+  const { payload, ok } = await buildHealthPayload(resolvedEnv.DB, resolvedEnv);
   const status = ok ? 200 : 503;
   if (isHead) {
     return new Response(null, {

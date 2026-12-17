@@ -25,22 +25,28 @@ const SESSION_TTL_SECONDS = 60 * 60 * 24 * 14;
 const ACCESS_TOKEN_TTL_SECONDS = 60 * 15;
 let initializedCache = new WeakMap<D1Database, boolean>();
 
-export function invalidateSetupInitializedCache(d1?: D1Database): void {
-  if (d1) {
-    initializedCache.delete(d1);
+function isValidCacheKey(d1: unknown): d1 is D1Database {
+  return Boolean(d1) && typeof d1 === "object";
+}
+
+export function invalidateSetupInitializedCache(d1?: D1Database | null): void {
+  if (d1 !== undefined) {
+    if (isValidCacheKey(d1)) {
+      initializedCache.delete(d1);
+    }
     return;
   }
   initializedCache = new WeakMap();
 }
 
-async function isSiteInitialized(db: D1Database, cacheKey?: D1Database): Promise<boolean> {
-  if (cacheKey && initializedCache.get(cacheKey)) {
+async function isSiteInitialized(db: D1Database, cacheKey?: D1Database | null): Promise<boolean> {
+  if (isValidCacheKey(cacheKey) && initializedCache.get(cacheKey)) {
     return true;
   }
   try {
     const row = await findOne(db, "site_settings", { key: SETTING_KEYS.SITE_INITIALIZED });
     const initialized = row?.value_json === "true";
-    if (initialized && cacheKey) {
+    if (initialized && isValidCacheKey(cacheKey)) {
       initializedCache.set(cacheKey, true);
     }
     return initialized;
@@ -155,7 +161,9 @@ export function createSetupRoutes() {
     if (!adminUser) {
       throw new AppError("INTERNAL_ERROR", 500, "setup.failed");
     }
-    initializedCache.set(c.env.DB, true);
+    if (isValidCacheKey(c.env.DB)) {
+      initializedCache.set(c.env.DB, true);
+    }
 
     const userDto: UserDTO = {
       id: adminUser.id,

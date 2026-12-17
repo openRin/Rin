@@ -29,6 +29,15 @@ export async function handleSsrRequest(
   env: RinEnv,
   _ctx?: ExecutionContext,
 ): Promise<Response> {
+  if (!env?.DB) {
+    return new Response("Service Unavailable: No D1 database binding configured.", {
+      status: 503,
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "no-store",
+      },
+    });
+  }
   const url = new URL(request.url);
   const bookmark = readD1BookmarkCookie(request);
   let route: Awaited<ReturnType<typeof loadRoute>>;

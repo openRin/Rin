@@ -38,6 +38,7 @@ const PREFERRED_SECONDARY_D1_BINDINGS = [
 ] as const;
 const PREFERRED_MIRROR_R2_BINDINGS = ["SITE_BUCKET", "MIRROR_BUCKET"] as const;
 const IGNORED_SCAN_BINDINGS = new Set(["DB", "ASSETS", "SITE_BUCKET", "MIRROR_BUCKET"]);
+const FALLBACK_PRIMARY_D1_ALIAS = Symbol("rin.fallbackPrimaryD1Alias");
 
 const EMPTY_DETECTED_BINDINGS: DetectedCloudflareBindings = {
   r2: null,
@@ -233,10 +234,12 @@ export function resolveAllD1Bindings(env: RinEnv): ResolvedD1Binding[] {
     return [];
   }
   const record = env as unknown as Record<string, unknown>;
+  const isFallbackAlias =
+    (env as unknown as Record<symbol, unknown>)[FALLBACK_PRIMARY_D1_ALIAS] === true;
   const seen = new Set<string>();
   const results: ResolvedD1Binding[] = [];
 
-  if (isD1DatabaseBinding(record.DB)) {
+  if (!isFallbackAlias && isD1DatabaseBinding(record.DB)) {
     seen.add("DB");
     results.push({ binding: record.DB, bindingName: "DB", isPrimary: true });
   }
@@ -267,6 +270,52 @@ export function resolveAllD1Bindings(env: RinEnv): ResolvedD1Binding[] {
   }
 
   return results;
+}
+
+/**
+ * Resolve the primary D1 binding (`DB` if bound, otherwise the first detected D1 binding).
+ */
+export function resolvePrimaryD1(env: RinEnv): ResolvedD1Binding | null {
+  if (!env || typeof env !== "object") {
+    return null;
+  }
+  const isFallbackAlias =
+    (env as unknown as Record<symbol, unknown>)[FALLBACK_PRIMARY_D1_ALIAS] === true;
+  const record = env as unknown as Record<string, unknown>;
+  if (!isFallbackAlias && isD1DatabaseBinding(record.DB)) {
+    return { binding: record.DB, bindingName: "DB", isPrimary: true };
+  }
+  return resolveAllD1Bindings(env)[0] ?? null;
+}
+
+/**
+ * When `env.DB` is unbound (e.g. during post-migration cutover before renaming `DB_TARGET` to `DB`),
+ * return a lightweight Proxy that aliases `env.DB` to the first detected D1 binding while preserving
+ * `resolveAllD1Bindings` accuracy.
+ */
+export function normalizePrimaryD1Env(env: RinEnv): RinEnv {
+  if (!env || typeof env !== "object") {
+    return env;
+  }
+  const record = env as unknown as Record<string, unknown>;
+  if (isD1DatabaseBinding(record.DB)) {
+    return env;
+  }
+  const primary = resolveAllD1Bindings(env)[0];
+  if (!primary) {
+    return env;
+  }
+  return new Proxy(env, {
+    get(target, prop) {
+      if (prop === FALLBACK_PRIMARY_D1_ALIAS) return true;
+      if (prop === "DB") return primary.binding;
+      const value = Reflect.get(target, prop, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+    has(target, prop) {
+      return prop === "DB" || Reflect.has(target, prop);
+    },
+  });
 }
 
 /**

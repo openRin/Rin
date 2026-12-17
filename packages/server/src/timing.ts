@@ -1,3 +1,4 @@
+import { resolvePrimaryD1 } from "./cf-bindings.ts";
 import type { ServerEnv } from "./env.ts";
 import type { EnvSpec, MiddlewareHandler, RouterContext } from "./router.ts";
 
@@ -217,7 +218,20 @@ export function attachServerTimingHeaders(c: RouterContext<EnvSpec>, timing: Ser
 export const serverTimingMiddleware: MiddlewareHandler<ServerEnv> = async (c, next) => {
   const timing = new ServerTiming();
   c.set("timing", timing);
-  c.set("rawDb", wrapD1WithTiming(c.env.DB, timing));
+  const primaryDb = c.env?.DB ?? resolvePrimaryD1(c.env)?.binding;
+  if (!primaryDb) {
+    attachServerTimingHeaders(c, timing);
+    return c.json(
+      {
+        error: {
+          code: "DB_NOT_BOUND",
+          message: "No D1 database binding found. Bind a D1 database in Cloudflare Dashboard.",
+        },
+      },
+      503,
+    );
+  }
+  c.set("rawDb", wrapD1WithTiming(primaryDb, timing));
   try {
     await next();
   } finally {

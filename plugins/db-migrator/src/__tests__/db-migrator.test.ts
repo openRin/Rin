@@ -6,6 +6,7 @@ import type { AuthTokenResponse } from "@openrin/contracts";
 import {
   type AotPluginDispatch,
   createApiApp,
+  normalizePrimaryD1Env,
   type RegisteredServerPluginEntry,
   type RinEnv,
   resolveAllD1Bindings,
@@ -17,6 +18,8 @@ import {
   createMockTaskQueue,
   TEST_BUILTIN_PLUGINS,
 } from "../../../../packages/server/src/__tests__/test-plugins.ts";
+import { getIsolateCache } from "../../../../packages/server/src/isolate-cache.ts";
+import { handleHealthRequest } from "../../../../packages/server/src/routes/health.ts";
 import { generateApiDispatchSource } from "../../../../scripts/lib/aot-dispatch-codegen.ts";
 import dbMigratorServerPlugin from "../server.ts";
 import { DB_MIGRATOR_JOB_KEY, type DbMigratorStatusResponse } from "../types.ts";
@@ -365,5 +368,65 @@ describe("db-migrator plugin", () => {
       name: string;
     } | null;
     expect(row?.name).toBe("AOT Tag");
+  });
+
+  test("falls back to DB_TARGET when DB is unbound and does not throw WeakMap errors when no D1 is bound", async () => {
+    const targetSqlite = createMigratedSqlite();
+    const fallbackEnv = {
+      DB_TARGET: createSqliteD1Mock(targetSqlite),
+      TASK_QUEUE: createMockTaskQueue().binding,
+    } as unknown as RinEnv;
+
+    const normalized = normalizePrimaryD1Env(fallbackEnv);
+    expect(normalized.DB).toBe((fallbackEnv as unknown as Record<string, D1Database>).DB_TARGET!);
+    expect(resolveAllD1Bindings(normalized).map((b) => b.bindingName)).toEqual(["DB_TARGET"]);
+
+    const api = createApiApp({ plugins: TEST_PLUGINS_WITH_MIGRATOR });
+    const setupRes = await api.fetch(
+      new Request("https://rin.example/v1/setup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          siteName: "Fallback DB Site",
+          defaultLocale: "zh-CN",
+          username: "admin",
+          password: "password123",
+          mode: "token",
+        }),
+      }),
+      fallbackEnv,
+    );
+    expect(setupRes.status).toBe(201);
+    const { accessToken } = (await setupRes.json()) as AuthTokenResponse;
+
+    const healthRes = await api.fetch(new Request("https://rin.example/v1/health"), fallbackEnv);
+    expect(healthRes.status).toBe(200);
+
+    const statusRes = await api.fetch(
+      new Request("https://rin.example/v1/admin/db-migrator/status", {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      }),
+      fallbackEnv,
+    );
+    expect(statusRes.status).toBe(200);
+    const statusJson = (await statusRes.json()) as DbMigratorStatusResponse;
+    expect(statusJson.bindings.map((b) => b.bindingName)).toEqual(["DB_TARGET"]);
+
+    // Zero D1 bindings must return clean 503 instead of WeakMap TypeError
+    expect(() => getIsolateCache(undefined)).not.toThrow();
+    const emptyEnv = {} as RinEnv;
+    const emptyHealth = await handleHealthRequest(emptyEnv);
+    expect(emptyHealth.status).toBe(503);
+    const emptyHealthJson = (await emptyHealth.json()) as {
+      ok: boolean;
+      bindings: { db: boolean };
+    };
+    expect(emptyHealthJson.ok).toBe(false);
+    expect(emptyHealthJson.bindings.db).toBe(false);
+
+    const emptyApiRes = await api.fetch(new Request("https://rin.example/v1/site"), emptyEnv);
+    expect(emptyApiRes.status).toBe(503);
+    const emptyApiJson = (await emptyApiRes.json()) as { error?: { code?: string } };
+    expect(emptyApiJson.error?.code).toBe("DB_NOT_BOUND");
   });
 });

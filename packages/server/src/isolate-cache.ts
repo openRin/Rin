@@ -37,7 +37,17 @@ export interface IsolateCacheBucket {
 
 let isolateBuckets = new WeakMap<D1Database, IsolateCacheBucket>();
 
-export function getIsolateCache(rawDb: D1Database): IsolateCacheBucket {
+function isWeakMapKey(value: unknown): value is D1Database {
+  return Boolean(value) && (typeof value === "object" || typeof value === "function");
+}
+
+export function getIsolateCache(rawDb: D1Database | null | undefined): IsolateCacheBucket {
+  if (!isWeakMapKey(rawDb)) {
+    return {
+      authHits: new Map(),
+      patLastUsed: new Map(),
+    };
+  }
   let bucket = isolateBuckets.get(rawDb);
   if (!bucket) {
     bucket = {
@@ -49,9 +59,11 @@ export function getIsolateCache(rawDb: D1Database): IsolateCacheBucket {
   return bucket;
 }
 
-export function invalidateIsolateCache(rawDb?: D1Database): void {
-  if (rawDb) {
-    isolateBuckets.delete(rawDb);
+export function invalidateIsolateCache(rawDb?: D1Database | null): void {
+  if (rawDb !== undefined) {
+    if (isWeakMapKey(rawDb)) {
+      isolateBuckets.delete(rawDb);
+    }
     return;
   }
   isolateBuckets = new WeakMap();
