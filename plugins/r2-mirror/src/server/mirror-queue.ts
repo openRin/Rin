@@ -1,3 +1,4 @@
+import type { R2CacheConfig } from "@openrin/contracts";
 import type { RinEnv } from "@openrin/server";
 import {
   classifyMirrorMutation,
@@ -18,6 +19,12 @@ export interface MirrorSyncTaskData {
   startedAt?: string;
   jobId?: string;
   offset?: number;
+  chunkIndex?: number;
+  totalChunks?: number;
+  paths?: string[];
+  totalPaths?: number;
+  initialOffset?: number;
+  r2Cache?: R2CacheConfig;
 }
 
 export async function processMirrorSyncMessages(

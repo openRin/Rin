@@ -33,7 +33,7 @@ function schedulePoll() {
   stopPolling();
   pollTimer = setTimeout(() => {
     void refreshMirrorStatus();
-  }, 1200);
+  }, 1000);
 }
 
 function handleJobTransition(next: MirrorStatusDTO | null) {

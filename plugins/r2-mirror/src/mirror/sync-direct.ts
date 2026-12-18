@@ -11,6 +11,7 @@ import { prepareMirrorPlan } from "./plan.ts";
 import { renderPathToR2, runBounded } from "./render.ts";
 import {
   clearMirrorDirty,
+  deleteR2KeysBulk,
   purgeCloudflareZoneUrls,
   readMirrorManifest,
   readMirrorR2CacheConfig,
@@ -117,9 +118,7 @@ export async function syncMirrorFull(
       }
     });
     const staleKeys = (prev?.keys ?? []).filter((k) => !writtenKeys.has(k));
-    await runBounded(staleKeys, async (k) => {
-      await mirror.bucket.delete(k).catch(() => {});
-    });
+    await deleteR2KeysBulk(mirror.bucket, staleKeys);
     await writeMirrorManifest(mirror.bucket, {
       epoch: site.cacheEpoch,
       keys: [...writtenKeys],
@@ -211,16 +210,15 @@ export async function syncMirrorMutation(
     return syncMirrorFull(env, origin, { d1Bookmark: options?.d1Bookmark });
   }
 
+  const r2Cache = await readMirrorR2CacheConfig(resolveMirrorDb(env.DB, options?.d1Bookmark));
   const writtenKeys: string[] = [];
   await runBounded(plan.pathsToWrite, async (p) => {
-    const key = await renderPathToR2(mirror.bucket, env, origin, p, options?.d1Bookmark);
+    const key = await renderPathToR2(mirror.bucket, env, origin, p, options?.d1Bookmark, r2Cache);
     if (key) {
       writtenKeys.push(key);
     }
   });
-  await runBounded(plan.keysToDelete, async (k) => {
-    await mirror.bucket.delete(k).catch(() => {});
-  });
+  await deleteR2KeysBulk(mirror.bucket, plan.keysToDelete);
   await writeMirrorManifest(mirror.bucket, {
     epoch: plan.epoch,
     keys: [...new Set([...plan.baseKeys, ...writtenKeys])],

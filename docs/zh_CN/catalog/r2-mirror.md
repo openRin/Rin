@@ -24,7 +24,8 @@ plugins/r2-mirror/
     │   ├── plan.ts                          # 增量/全量同步计划生成（含多语言路径展开）
     │   ├── render.ts                        # 批量内部 SSR 渲染并写入 R2
     │   ├── storage.ts                       # 清单/进度/脏标记读写、D1 Bookmark 会话与 Zone Purge
-    │   ├── sync-chunked.ts                  # Queue 分片渲染状态机（mirror:render-batch / mirror:finalize）
+    │   ├── sync-chunked.ts                  # Queue 并行扇出分片渲染状态机（sendBatch 扇出 + 独立 chunk 回执 + 原子锁）
+    │   ├── sync-chunked-finalize.ts         # 分片汇总、批量清理旧 Key、写入清单与 Zone Purge 终结器
     │   ├── sync-direct.ts                   # 直连同步逻辑
     │   └── types.ts                         # 清单、进度、脏标记、部署 Nonce 键名与批大小常量
     ├── deploy/
@@ -89,8 +90,8 @@ plugins/r2-mirror/
 | 任务 `type` | 作用 |
 | --- | --- |
 | `mirror:sync` | 同步入口消息；在同批次内自动按 `origin + scope + entryId` 去重合并，若包含 `full` 则折叠为一次全量计划。当待写路径数 `<= MIRROR_BATCH_SIZE` 时直接完成，否则拆分为分片任务。 |
-| `mirror:render-batch` | 按 `offset` 分批渲染 `MirrorJobPlan` 中的路径至 R2，并更新 `_rin_mirror_progress.json`。 |
-| `mirror:finalize` | 清理失效旧 Key、写入新 `_rin_mirror_manifest.json`、清除脏标记并执行 Cloudflare Zone Cache Purge。 |
+| `mirror:render-batch` | 并行渲染分片 `paths` 至 R2 并写入独立分片回执（兼容历史 `offset` 串行载荷），全部完成后通过 R2 条件写原子锁触发一次 `mirror:finalize`。 |
+| `mirror:finalize` | 汇总所有分片回执、原生批量删除失效旧 Key、写入新 `_rin_mirror_manifest.json`、清除脏标记、清理临时任务对象并执行 Cloudflare Zone Cache Purge。 |
 
 ### R2 对象键映射与元数据文件
 

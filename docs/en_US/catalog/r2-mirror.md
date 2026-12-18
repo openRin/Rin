@@ -24,7 +24,8 @@ plugins/r2-mirror/
     │   ├── plan.ts                          # Incremental/full sync plan generator (with localized path expansion)
     │   ├── render.ts                        # Internal SSR batch renderer writing to R2
     │   ├── storage.ts                       # Manifest/progress/dirty markers, D1 bookmark sessions & Zone purge
-    │   ├── sync-chunked.ts                  # Chunked Queue state machine (mirror:render-batch / mirror:finalize)
+    │   ├── sync-chunked.ts                  # Parallel Queue fan-out chunk renderer (sendBatch + isolated chunk receipts + atomic lock)
+    │   ├── sync-chunked-finalize.ts         # Receipt aggregator, native bulk R2 delete, manifest write & Zone purge finalizer
     │   ├── sync-direct.ts                   # Direct sync runner
     │   └── types.ts                         # Manifest, progress, dirty & deploy nonce key + batch size constants
     ├── deploy/
@@ -89,8 +90,8 @@ All routes require `site:manage`:
 | Task `type` | Behavior |
 | --- | --- |
 | `mirror:sync` | Entry point message; deduplicates by `origin + scope + entryId` within a batch and collapses into a single full rebuild if any message has `scope === "full"`. Small plans (`<= MIRROR_BATCH_SIZE`) finish inline; larger plans fan out into chunked messages. |
-| `mirror:render-batch` | Renders a slice of `MirrorJobPlan` paths starting at `offset` into R2 and updates `_rin_mirror_progress.json`. |
-| `mirror:finalize` | Deletes stale R2 keys, writes `_rin_mirror_manifest.json`, clears `_rin_mirror_dirty.json` (if no newer write intervened), and purges Cloudflare Zone URLs. |
+| `mirror:render-batch` | Renders an assigned `paths` chunk in parallel into R2, writes an isolated chunk receipt (with legacy sequential `offset` compatibility), updates progress monotonically, and claims an atomic R2 conditional-put lock to enqueue `mirror:finalize` once all chunks finish. |
+| `mirror:finalize` | Aggregates all chunk receipts, bulk-deletes stale R2 keys, writes `_rin_mirror_manifest.json`, clears `_rin_mirror_dirty.json` (if no newer write intervened), purges Cloudflare Zone URLs, and bulk-cleans temporary job keys. |
 
 ### R2 Key Mapping & Metadata Objects
 

@@ -141,3 +141,72 @@ export async function writeMirrorSyncProgress(
     httpMetadata: { contentType: "application/json", cacheControl: "no-store" },
   });
 }
+
+export async function writeMirrorSyncProgressIfAdvancing(
+  bucket: R2Bucket,
+  next: MirrorSyncJobDTO,
+): Promise<void> {
+  const existingObj = await bucket.get(PROGRESS_KEY).catch(() => null);
+  let etag: string | undefined;
+  if (existingObj) {
+    etag = typeof existingObj.etag === "string" && existingObj.etag ? existingObj.etag : undefined;
+    try {
+      const existing = JSON.parse(await existingObj.text()) as Partial<MirrorSyncJobDTO>;
+      const existingStart =
+        typeof existing.startedAt === "string" ? Date.parse(existing.startedAt) : Number.NaN;
+      const nextStart = Date.parse(next.startedAt);
+      if (
+        Number.isFinite(existingStart) &&
+        Number.isFinite(nextStart) &&
+        existingStart > nextStart
+      ) {
+        return;
+      }
+      if (existing.startedAt === next.startedAt) {
+        if (existing.status && existing.status !== "running") return;
+        if (typeof existing.completed === "number" && existing.completed >= next.completed) return;
+      }
+    } catch {
+      // Malformed progress payload can be overwritten safely
+    }
+  }
+  await bucket.put(PROGRESS_KEY, JSON.stringify(next), {
+    httpMetadata: { contentType: "application/json", cacheControl: "no-store" },
+    ...(etag ? { onlyIf: { etagMatches: etag } } : {}),
+  });
+}
+
+const R2_BULK_DELETE_BATCH = 500;
+
+export async function deleteR2KeysBulk(bucket: R2Bucket, keys: readonly string[]): Promise<void> {
+  const unique = [...new Set(keys)].filter(Boolean);
+  if (unique.length === 0) return;
+  for (let i = 0; i < unique.length; i += R2_BULK_DELETE_BATCH) {
+    const chunk = unique.slice(i, i + R2_BULK_DELETE_BATCH);
+    try {
+      if (chunk.length === 1) {
+        await bucket.delete(chunk[0]!);
+      } else {
+        await bucket.delete(chunk);
+      }
+    } catch {
+      for (let j = 0; j < chunk.length; j += 20) {
+        await Promise.all(chunk.slice(j, j + 20).map((k) => bucket.delete(k).catch(() => {})));
+      }
+    }
+  }
+}
+
+export async function listR2KeysByPrefix(bucket: R2Bucket, prefix: string): Promise<string[]> {
+  const keys: string[] = [];
+  let cursor: string | undefined;
+  while (true) {
+    const res = await bucket.list({ prefix, cursor });
+    for (const obj of res.objects) {
+      keys.push(obj.key);
+    }
+    if (!res.truncated || !res.cursor) break;
+    cursor = res.cursor;
+  }
+  return keys;
+}

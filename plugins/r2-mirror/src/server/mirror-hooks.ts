@@ -175,7 +175,17 @@ export async function handleMirrorQueueBatch(
         await processMirrorRenderBatch(env, {
           jobId: data.jobId,
           origin,
-          offset: Number(data.offset ?? 0),
+          ...(Array.isArray(data.paths) && typeof data.chunkIndex === "number"
+            ? {
+                chunkIndex: data.chunkIndex,
+                totalChunks: data.totalChunks,
+                paths: data.paths,
+                totalPaths: data.totalPaths,
+                initialOffset: data.initialOffset,
+                startedAt: data.startedAt,
+                r2Cache: data.r2Cache,
+              }
+            : { offset: Number(data.offset ?? 0) }),
           d1Bookmark: data.d1Bookmark,
           trackProgress: data.trackProgress,
         });
