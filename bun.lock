@@ -11,7 +11,7 @@
     },
     "cli": {
       "name": "rin-cli",
-      "version": "0.3.1",
+      "version": "0.3.2",
       "bin": {
         "rin": "./bin/rin.ts",
       },
@@ -27,7 +27,7 @@
     },
     "client": {
       "name": "client",
-      "version": "0.3.1",
+      "version": "0.3.2",
       "dependencies": {
         "@astroimg/timeago": "^1.1.6",
         "@monaco-editor/react": "^4.6.0",
@@ -98,7 +98,7 @@
     },
     "packages/api": {
       "name": "@rin/api",
-      "version": "0.3.1",
+      "version": "0.3.2",
       "devDependencies": {
         "@types/bun": "^1.1.2",
         "typescript": "^5.7.3",
@@ -106,7 +106,7 @@
     },
     "packages/config": {
       "name": "@rin/config",
-      "version": "0.3.1",
+      "version": "0.3.2",
       "dependencies": {
         "@rin/api": "workspace:*",
       },
@@ -116,7 +116,7 @@
     },
     "packages/ui": {
       "name": "@rin/ui",
-      "version": "0.3.1",
+      "version": "0.3.2",
       "dependencies": {
         "react-loading": "^2.0.3",
       },
@@ -132,7 +132,7 @@
     },
     "server": {
       "name": "rin-server",
-      "version": "0.3.1",
+      "version": "0.3.2",
       "dependencies": {
         "@rin/api": "workspace:*",
         "@rin/config": "workspace:*",

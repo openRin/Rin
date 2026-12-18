@@ -23,6 +23,46 @@ which automatically generates release notes from commit messages.
 
 ### Security
 
+## [v0.3.2] - 2026-12-18
+
+### Overview
+
+This is the final maintenance release of the Rin `v0.3.x` legacy line. It adds a full `rin-export-v2` streaming `.zip` backup archive exporter in Admin Settings so existing `v0.3.x` sites can cleanly back up and migrate their content and media to **Rin v1**.
+
+> **Notice:** `v0.3.2` is the final release of the `v0.3.x` legacy architecture. Future development and new features continue on **Rin v1** — use the new Admin Settings backup export to migrate your blog smoothly.
+
+### Added
+
+- Added full **`rin-export-v2` backup archive (`.zip`) export** in Admin Settings with selective export options, organizing posts into Markdown folders with relative image paths for clean migration to Rin v1 (`#598`, `7a95534`).
+
+### Changed
+
+- Optimized backup archive generation to **stream `.zip` archives using `STORE` for images**, fetch media concurrently, resolve assets via `S3_ACCESS_HOST`, and extract embedded base64 images automatically (`a56642e`).
+
+### Fixed
+
+- Fixed SQL file path resolution in the Windows **`feeds.top` migration test** (`#593`).
+
+### 中文版
+
+#### 概览
+
+此版本是 Rin `v0.3.x` 旧架构系列的最终维护版本，在后台设置中新增了完整的 `rin-export-v2` 流式 `.zip` 备份归档导出功能，方便现有 `v0.3.x` 用户平滑迁移内容与媒体文件至 **Rin v1**。
+
+> **说明：** `v0.3.2` 是 `v0.3.x` 旧架构的最后一个版本。后续开发与新特性将在 **Rin v1** 上持续演进，请使用后台设置中的备份导出功能完成升级迁移。
+
+#### 新增
+
+- 在后台设置中新增完整的 **`rin-export-v2` `.zip` 备份归档导出**（支持按项选择导出），以 Markdown 文件夹结构与相对图片路径打包站点数据，便于无损迁移至 Rin v1（`#598`、`7a95534`）。
+
+#### 变更
+
+- 优化备份归档打包性能：图片采用 **流式 `STORE` 无压缩写入 `.zip`**，支持并发抓取媒体、通过 `S3_ACCESS_HOST` 查找对象存储资源以及自动提取正文中的 Base64 内联图片（`a56642e`）。
+
+#### 修复
+
+- 修复 Windows 环境下 **`feeds.top` 迁移测试**的 SQL 文件路径解析问题（`#593`）。
+
 ## [v0.3.1] - 2026-12-01
 
 ### Overview
@@ -396,3 +436,4 @@ If you're upgrading from v0.1.0, follow these steps:
 [v0.1.0]: https://github.com/openRin/Rin/releases/tag/v0.1.0
 [v0.3.0]: https://github.com/openRin/Rin/releases/tag/v0.3.0
 [v0.3.1]: https://github.com/openRin/Rin/releases/tag/v0.3.1
+[v0.3.2]: https://github.com/openRin/Rin/releases/tag/v0.3.2
