@@ -17,6 +17,7 @@ import {
   RinTextarea,
 } from "@openrin/ui";
 import { Images } from "lucide-vue-next";
+import EntryTagPicker from "./EntryTagPicker.vue";
 
 const open = defineModel<boolean>("open", { default: false });
 const slug = defineModel<string>("slug", { default: "" });
@@ -60,14 +61,15 @@ const { uploadAvatar, avatarLabels } = useAvatarUpload();
           :options="props.statusOptions"
           @update:model-value="status = $event as EntryStatus"
         />
-        <RinInput
-          v-if="isModuleEnabled('tags')"
-          id="e-tags"
-          v-model="tagsText"
-          :label="t('adminEditor.tags')"
-          :placeholder="t('adminEditor.tagsPlaceholder')"
-        />
       </RinGrid>
+
+      <EntryTagPicker
+        v-if="isModuleEnabled('tags')"
+        id="e-tags"
+        v-model="tagsText"
+        :label="t('adminEditor.tags')"
+        :placeholder="t('adminEditor.tagsPlaceholder')"
+      />
 
       <RinImageUpload
         v-model="coverImage"

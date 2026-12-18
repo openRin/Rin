@@ -20,6 +20,7 @@ import type {
   EntryType,
   PatchTranslationRenderInput,
   StaleRendersResponse,
+  TagDTO,
   UpsertEntryInput,
 } from "@openrin/blog-core/contracts";
 import type { MediaAssetDTO } from "@openrin/contracts";
@@ -44,6 +45,7 @@ export const entriesApi = {
       "/api/v1/admin/entries",
       "/api/v1/admin/analytics/overview",
       "/api/v1/admin/media",
+      "/api/v1/tags",
     ]);
   },
 
@@ -55,6 +57,7 @@ export const entriesApi = {
       "/api/v1/admin/entries",
       "/api/v1/admin/analytics/overview",
       "/api/v1/admin/media",
+      "/api/v1/tags",
     ]);
   },
 
@@ -174,6 +177,10 @@ export const entriesApi = {
         ...(override?.contentMd !== undefined ? { contentMd: override.contentMd } : {}),
       }),
     });
+  },
+
+  listPublicTags(force = false): Promise<{ items: TagDTO[] }> {
+    return cachedGet<{ items: TagDTO[] }>("/api/v1/tags", force);
   },
 
   peekMedia(): { items: MediaAssetDTO[] } | undefined {

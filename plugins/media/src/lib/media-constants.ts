@@ -1,7 +1,7 @@
 import type { MediaAssetDTO } from "@openrin/contracts";
 import type { TableRow } from "@openrin/db";
 
-export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 export const MAX_SVG_UPLOAD_BYTES = 512 * 1024;
 export const MAX_PUBLIC_AVATAR_BYTES = 2 * 1024 * 1024;
 export const ALLOWED_IMAGE_MIME_TO_EXT: Record<string, string> = {

@@ -1,0 +1,168 @@
+import { Database } from "bun:sqlite";
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { AuthTokenResponse } from "@openrin/contracts";
+import { translateServerError } from "@openrin/i18n";
+import { createApiApp, type RinEnv } from "@openrin/server";
+import { registerBlogI18n } from "../../../../packages/blog-core/src/i18n/index.ts";
+import { createSqliteD1Mock } from "../../../../tests/server/d1-mock.ts";
+import { TEST_BUILTIN_PLUGINS } from "../../../../tests/server/test-plugins.ts";
+import { MAX_SVG_UPLOAD_BYTES, MAX_UPLOAD_BYTES } from "../lib/media-constants.ts";
+
+function createMockR2() {
+  const store = new Map<string, Uint8Array>();
+  return {
+    async put(key: string, value: ArrayBuffer | Uint8Array) {
+      store.set(key, value instanceof Uint8Array ? value : new Uint8Array(value));
+    },
+    async get(key: string) {
+      const body = store.get(key);
+      return body ? { body } : null;
+    },
+    async head(key: string) {
+      const body = store.get(key);
+      return body ? { size: body.byteLength } : null;
+    },
+    async delete(keys: string | string[]) {
+      for (const k of Array.isArray(keys) ? keys : [keys]) store.delete(k);
+    },
+  } as unknown as R2Bucket;
+}
+
+async function setupMediaEnv() {
+  const sqlite = new Database(":memory:");
+  for (const file of [
+    "../../../../migrations/0000_init.sql",
+    "../../../../migrations/0001_moment_translations.sql",
+    "../../../../migrations/0002_entry_translation_order.sql",
+    "../../../../migrations/0005_media_variants.sql",
+  ]) {
+    sqlite.exec(readFileSync(resolve(import.meta.dir, file), "utf8"));
+  }
+
+  const env: RinEnv = {
+    DB: createSqliteD1Mock(sqlite),
+    MEDIA_BUCKET: createMockR2(),
+    JWT_SECRET: "media-limit-test-secret",
+  };
+  const api = createApiApp({ plugins: TEST_BUILTIN_PLUGINS });
+  const req = (path: string, init?: RequestInit) =>
+    api.fetch(new Request(`https://rin.example${path}`, init), env);
+
+  const setup = (await (
+    await req("/v1/setup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        siteName: "Media Test",
+        defaultLocale: "en",
+        username: "admin",
+        password: "password123",
+        mode: "token",
+      }),
+    })
+  ).json()) as AuthTokenResponse;
+
+  return { req, adminToken: setup.accessToken! };
+}
+
+describe("media upload size limit (#359)", () => {
+  test("MAX_UPLOAD_BYTES is 20 MB and error messages reflect 20 MB across locales", () => {
+    expect(MAX_UPLOAD_BYTES).toBe(20 * 1024 * 1024);
+    expect(MAX_SVG_UPLOAD_BYTES).toBe(512 * 1024);
+
+    registerBlogI18n();
+    for (const locale of ["en", "zh-CN", "zh-TW", "ja"] as const) {
+      expect(translateServerError(locale, "media.fileSizeRange")).toContain("20 MB");
+    }
+  });
+
+  test("presign allows 15 MB raster images and rejects >20 MB uploads with media.fileSizeRange", async () => {
+    const { req, adminToken } = await setupMediaEnv();
+    const headers = {
+      Authorization: `Bearer ${adminToken}`,
+      "Content-Type": "application/json",
+    };
+
+    const allow15Mb = await req("/v1/admin/media/presign", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        filename: "large-photo.jpg",
+        contentType: "image/jpeg",
+        sizeBytes: 15 * 1024 * 1024,
+      }),
+    });
+    expect(allow15Mb.status).toBe(200);
+
+    const allow20Mb = await req("/v1/admin/media/presign", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        filename: "exact-limit.png",
+        contentType: "image/png",
+        sizeBytes: 20 * 1024 * 1024,
+      }),
+    });
+    expect(allow20Mb.status).toBe(200);
+
+    const rejectOver20Mb = await req("/v1/admin/media/presign", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        filename: "too-large.png",
+        contentType: "image/png",
+        sizeBytes: 20 * 1024 * 1024 + 1,
+      }),
+    });
+    expect(rejectOver20Mb.status).toBe(400);
+    const errBody = (await rejectOver20Mb.json()) as { error?: { message?: string } };
+    expect(errBody.error?.message).toContain("20 MB");
+
+    const rejectOversizedSvg = await req("/v1/admin/media/presign", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        filename: "large.svg",
+        contentType: "image/svg+xml",
+        sizeBytes: 600 * 1024,
+      }),
+    });
+    expect(rejectOversizedSvg.status).toBe(400);
+  });
+
+  test("direct multipart upload allows 15 MB image and rejects >20 MB image", async () => {
+    const { req, adminToken } = await setupMediaEnv();
+
+    const makePngBytes = (size: number) => {
+      const bytes = new Uint8Array(size);
+      bytes.set([137, 80, 78, 71, 13, 10, 26, 10], 0);
+      return bytes;
+    };
+
+    const form15Mb = new FormData();
+    form15Mb.append(
+      "file",
+      new File([makePngBytes(15 * 1024 * 1024)], "15mb.png", { type: "image/png" }),
+    );
+    const res15Mb = await req("/v1/admin/media/upload", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: form15Mb,
+    });
+    expect(res15Mb.status).toBe(201);
+
+    const formOver20Mb = new FormData();
+    formOver20Mb.append(
+      "file",
+      new File([makePngBytes(20 * 1024 * 1024 + 1)], "21mb.png", { type: "image/png" }),
+    );
+    const resOver20Mb = await req("/v1/admin/media/upload", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: formOver20Mb,
+    });
+    expect(resOver20Mb.status).toBe(400);
+  });
+});

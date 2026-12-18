@@ -1,0 +1,133 @@
+.entry-tag-picker-control {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--rin-control-h-md);
+  padding: 0.25rem 0.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  border-radius: var(--rin-radius-md);
+  border: 1px solid var(--rin-border);
+  background: var(--rin-surface);
+  color: var(--rin-text);
+  cursor: text;
+  transition: border-color var(--rin-motion-fast);
+
+  &:hover {
+    border-color: var(--rin-text-muted);
+  }
+
+  &:focus-within,
+  &[data-open="true"] {
+    border-color: var(--rin-accent);
+  }
+
+  &[data-disabled="true"] {
+    opacity: 0.5;
+    pointer-events: none;
+  }
+}
+
+.entry-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: 100%;
+  padding: 0.125rem 0.25rem 0.125rem 0.5rem;
+  border-radius: var(--rin-radius-sm);
+  border: 1px solid var(--rin-border);
+  background: var(--rin-surface-muted);
+  color: var(--rin-text);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.entry-tag-chip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 14rem;
+}
+
+.entry-tag-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: var(--rin-radius-sm);
+  color: var(--rin-text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color var(--rin-motion-fast),
+    color var(--rin-motion-fast);
+
+  &:hover,
+  &:focus-visible {
+    background: color-mix(in srgb, var(--rin-text) 10%, transparent);
+    color: var(--rin-text);
+    outline: none;
+  }
+}
+
+.entry-tag-picker-input {
+  flex: 1 1 7rem;
+  min-width: 5rem;
+  height: 1.625rem;
+  padding: 0 0.25rem;
+  border: 0;
+  background: transparent;
+  color: var(--rin-text);
+  font-family: inherit;
+  font-size: 0.875rem;
+  line-height: 1.25;
+  outline: none;
+
+  &::placeholder {
+    color: var(--rin-text-muted);
+  }
+}
+
+.entry-tag-picker-option {
+  font-size: 0.8125rem;
+}
+
+.entry-tag-option-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4375rem;
+  min-width: 0;
+}
+
+.entry-tag-option-icon {
+  flex-shrink: 0;
+  color: var(--rin-text-muted);
+}
+
+.entry-tag-option-count {
+  flex-shrink: 0;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--rin-text-muted);
+  padding: 0.0625rem 0.375rem;
+  border-radius: var(--rin-radius-sm);
+  background: color-mix(in srgb, var(--rin-text) 7%, transparent);
+}
+
+.entry-tag-picker-create {
+  color: var(--rin-accent);
+  font-weight: 500;
+
+  .entry-tag-option-icon {
+    color: var(--rin-accent);
+  }
+}
+
+.entry-tag-picker-empty {
+  padding: 0.5rem 0.625rem;
+  font-size: 0.75rem;
+  color: var(--rin-text-muted);
+}

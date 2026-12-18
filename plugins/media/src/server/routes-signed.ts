@@ -8,7 +8,7 @@ import {
   type MediaVariantDTO,
   type PresignedMediaVariantTargetDTO,
   type PresignMediaUploadResponse,
-  PresignMediaUploadSchema,
+  v,
 } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
 import { readSetting, SETTING_KEYS } from "@openrin/core";
@@ -44,14 +44,31 @@ export { registerMediaSignedPutRoute } from "./routes-signed-token.ts";
 const SIGNED_UPLOAD_TTL_SEC = 600;
 const ALLOWED_VARIANT_MIMES = new Set(["image/webp", "image/avif", "image/jpeg", "image/png"]);
 
+const PresignVariantBodySchema = v.object({
+  preset: v.picklist(["sm", "md", "lg"]),
+  width: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(16384)),
+  height: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(16384)),
+  contentType: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120)),
+  sizeBytes: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(MAX_UPLOAD_BYTES)),
+});
+
+const PresignUploadBodySchema = v.object({
+  filename: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(255))),
+  contentType: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120)),
+  sizeBytes: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  width: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(16384))),
+  height: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(16384))),
+  variants: v.optional(v.array(PresignVariantBodySchema)),
+});
+
 export function registerMediaPresignRoutes(app: Router<ServerEnv>): void {
   app.post(
     "/presign",
-    validateJson(PresignMediaUploadSchema, "media.fileFieldRequired"),
+    validateJson(PresignUploadBodySchema, "media.fileFieldRequired"),
     async (c) => {
       const user = c.get("user")!;
       const db = c.get("db");
-      const input = c.req.valid<InferOutput<typeof PresignMediaUploadSchema>>("json");
+      const input = c.req.valid<InferOutput<typeof PresignUploadBodySchema>>("json");
       const contentType = input.contentType.split(";")[0]?.trim().toLowerCase() ?? "";
       const ext = ALLOWED_IMAGE_MIME_TO_EXT[contentType];
       if (!ext) {

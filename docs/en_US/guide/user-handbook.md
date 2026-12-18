@@ -30,12 +30,12 @@ flowchart LR
 
 ### Tags
 
-- Type or select tags while editing a post. Published tags automatically generate public tag directories and archive pages, and are included in the sitemap.
+- Use the interactive tag picker in post settings to select existing site tags from a searchable dropdown (with post counts) or type a new tag name and press Enter or comma to create it as a removable chip. Published tags automatically generate public tag directories and archive pages, and are included in the sitemap.
 
 ### Media Library & Storage
 
 - **Media Library**: Manage post images, site avatars, favicons, and localized friend avatars under **Admin → Media**.
-- **Signed Direct Uploads**: With R2 or S3-compatible object storage configured, images upload directly via signed URLs without proxying large payloads through the Worker, and optimized variants are generated automatically.
+- **Signed Direct Uploads**: Supports raster images up to 20 MB each (512 KB for SVG). With R2 or S3-compatible object storage configured, images upload directly via signed URLs without proxying large payloads through the Worker, and optimized variants are generated automatically.
 - **Rewrite Existing Media URLs**: After changing your public media domain, trigger a background rewrite job in storage settings to update existing post bodies, covers, and avatars in bulk.
 - **Unused Media Cleanup**: Filter by **Unused** to inspect unreferenced files and remove them with one click to reclaim storage.
 
@@ -76,6 +76,7 @@ flowchart LR
 
 - **Quick Admin Entry URLs**: Complete first-time initialization at `https://blog.example.com/admin/setup`, and jump straight to `/admin/settings` (Site Settings), `/admin/tokens` (Access Tokens), or `/admin/modules` (Modules & Updates) for day-to-day administration.
 - **General Info**: Configure site name, description, and custom footer content (supports Markdown or raw HTML/CSS with a sandboxed live preview that auto-resizes and follows the active color mode).
+- **Custom `<head>` HTML**: Admin-only setting under **Site Settings → Site Information** (up to 64 KB) that injects raw HTML verbatim into every public page's `<head>`, useful for search engine verification `<meta>` tags, analytics scripts, and custom fonts or CSS.
 - **Navigation Menu**: Reorder, hide, or rename header links under **Site Settings → Navigation Menu**, or add custom internal paths and external links with optional icons (via the built-in Iconify icon picker, custom SVG, or image URL) and an optional active-state icon, plus icon-only desktop mode, hover tooltips, localized labels, and open-in-new-tab.
 - **Site Avatar & Favicon**: Crop a circular site avatar and rounded WebP favicon, or reuse the admin avatar as a starting point.
 - **Localization & Reading**: Set default locale, enabled locales, posts per page, and whether untranslated posts appear in secondary-locale lists.
