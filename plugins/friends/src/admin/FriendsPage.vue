@@ -95,6 +95,7 @@ const {
     />
 
     <AdminListState
+      class="rin-friends-grid"
       layout="grid"
       :cols="2"
       :loading="loading"
@@ -186,3 +187,16 @@ const {
     </AdminBatchBar>
   </RinColumn>
 </template>
+
+<style scoped lang="less">
+.rin-friends-grid {
+  &[data-cols="2"],
+  :deep(.rin-grid[data-cols="2"]) {
+    grid-template-columns: minmax(0, 1fr);
+
+    @media (min-width: 1024px) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+}
+</style>

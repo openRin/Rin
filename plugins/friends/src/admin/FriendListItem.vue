@@ -85,28 +85,31 @@ function healthLabel(health: FriendDTO["healthStatus"]): string {
     @drop="emit('drop', $event)"
     @dragend="emit('dragEnd')"
   >
-    <RinRow :gap="3" align="center">
-      <RinCheckbox
-        v-if="props.selecting"
-        class="admin-select-checkbox"
-        :model-value="props.selected"
-        :disabled="props.busy"
-        :aria-label="t('adminBatch.selectItem', { label: props.friend.name })"
-        @select="(checked, ev) => emit('select', checked, ev)"
-      />
-      <span
-        v-else-if="props.total > 1"
-        class="rin-friend-drag-handle"
-        :title="t('adminFriends.dragToReorder')"
-        :aria-label="t('adminFriends.dragToReorder')"
-      >
-        <GripVertical :size="15" />
-      </span>
-      <span class="rin-avatar" data-size="lg">
-        <RinImage :src="props.friend.avatarUrl" :alt="props.friend.name" size="xs" />
-      </span>
-      <RinColumn :gap="1" style="min-width: 0; flex: 1 1 0%;">
-        <RinRow :gap="2" align="center" class="rin-friend-header">
+    <RinRow :gap="3" align="start">
+      <RinRow :gap="2" align="center" class="rin-friend-leading">
+        <RinCheckbox
+          v-if="props.selecting"
+          class="admin-select-checkbox"
+          :model-value="props.selected"
+          :disabled="props.busy"
+          :aria-label="t('adminBatch.selectItem', { label: props.friend.name })"
+          @select="(checked, ev) => emit('select', checked, ev)"
+        />
+        <span
+          v-else-if="props.total > 1"
+          class="rin-friend-drag-handle"
+          :title="t('adminFriends.dragToReorder')"
+          :aria-label="t('adminFriends.dragToReorder')"
+        >
+          <GripVertical :size="15" />
+        </span>
+        <span class="rin-avatar" data-size="lg">
+          <RinImage :src="props.friend.avatarUrl" :alt="props.friend.name" size="xs" />
+        </span>
+      </RinRow>
+
+      <RinColumn :gap="1" class="rin-friend-body">
+        <RinRow :gap="2" align="center" justify="between" class="rin-friend-header">
           <a
             :href="props.friend.siteUrl"
             target="_blank"
@@ -119,6 +122,39 @@ function healthLabel(health: FriendDTO["healthStatus"]): string {
           >
             {{ props.friend.name }}
           </a>
+          <RinRow :gap="1" align="center" class="rin-friend-actions">
+            <RinButton
+              v-if="props.friend.status !== 'approved'"
+              size="sm"
+              variant="ghost"
+              :title="t('adminFriends.approve')"
+              :aria-label="t('adminFriends.approve')"
+              @click.stop="emit('approve')"
+            >
+              <Check :size="14" class="rin-text" data-tone="success" />
+            </RinButton>
+            <RinButton
+              size="sm"
+              variant="ghost"
+              :title="t('adminFriends.editButton')"
+              :aria-label="t('adminFriends.editButton')"
+              @click.stop="emit('edit')"
+            >
+              <Pencil :size="14" />
+            </RinButton>
+            <RinDropdownMenu :items="props.menuItems" :aria-label="t('common.moreActions')" />
+          </RinRow>
+        </RinRow>
+
+        <span
+          class="rin-text"
+          data-size="xs"
+          data-tone="muted"
+          data-truncate="true"
+          :title="props.friend.description || props.friend.siteUrl"
+        >{{ props.friend.description || props.friend.siteUrl }}</span>
+
+        <RinRow :gap="1" align="center" wrap class="rin-friend-badges">
           <RinBadge
             :tone="
               props.friend.status === 'approved'
@@ -134,32 +170,7 @@ function healthLabel(health: FriendDTO["healthStatus"]): string {
             {{ healthLabel(props.friend.healthStatus) }}
           </RinBadge>
         </RinRow>
-        <span class="rin-text" data-size="xs" data-tone="muted" data-truncate="true">{{
-          props.friend.description || props.friend.siteUrl
-        }}</span>
       </RinColumn>
-      <RinRow :gap="1" align="center" style="flex-shrink: 0;">
-        <RinButton
-          v-if="props.friend.status !== 'approved'"
-          size="sm"
-          variant="ghost"
-          :title="t('adminFriends.approve')"
-          :aria-label="t('adminFriends.approve')"
-          @click.stop="emit('approve')"
-        >
-          <Check :size="14" class="rin-text" data-tone="success" />
-        </RinButton>
-        <RinButton
-          size="sm"
-          variant="ghost"
-          :title="t('adminFriends.editButton')"
-          :aria-label="t('adminFriends.editButton')"
-          @click.stop="emit('edit')"
-        >
-          <Pencil :size="14" />
-        </RinButton>
-        <RinDropdownMenu :items="props.menuItems" :aria-label="t('common.moreActions')" />
-      </RinRow>
     </RinRow>
   </RinCard>
 </template>
@@ -176,18 +187,36 @@ function healthLabel(health: FriendDTO["healthStatus"]): string {
   }
 }
 
+.rin-friend-leading {
+  flex-shrink: 0;
+}
+
+.rin-friend-body {
+  flex: 1 1 0%;
+  min-width: 0;
+  overflow: hidden;
+}
+
 .rin-friend-header {
   min-width: 0;
   flex-wrap: nowrap;
-
-  :deep(.rin-badge) {
-    flex-shrink: 0;
-  }
 }
 
 .rin-friend-name {
+  flex: 1 1 auto;
   min-width: 0;
-  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rin-friend-actions {
+  flex-shrink: 0;
+}
+
+.rin-friend-badges {
+  gap: 0.375rem;
+  margin-top: 0.25rem;
 }
 
 .rin-friend-drag-handle {
