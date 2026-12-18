@@ -12,6 +12,7 @@ export interface MirrorSyncTaskData {
   method?: string;
   cacheScopeHeader?: string | null;
   parsedBody?: Record<string, unknown> | null;
+  entryIds?: number[];
   d1Bookmark?: string;
   trackProgress?: boolean;
   startedAt?: string;
@@ -49,13 +50,25 @@ export async function processMirrorSyncMessages(
       msg.ack();
       continue;
     }
-    const hint =
-      parseCacheScopeHeader(data.cacheScopeHeader ?? null) ??
+    const parsedHeader = parseCacheScopeHeader(data.cacheScopeHeader ?? null);
+    let hint =
+      parsedHeader ??
       classifyMirrorMutation(
         data.pathname ?? "/api",
         data.method ?? "POST",
         data.parsedBody ?? null,
       );
+    if (
+      !parsedHeader &&
+      Array.isArray(data.entryIds) &&
+      data.entryIds.length > 0 &&
+      (hint.scope === "entry" || hint.scope === "comment")
+    ) {
+      const validIds = data.entryIds.filter((id) => Number.isSafeInteger(id) && id > 0);
+      if (validIds.length > 0) {
+        hint = { ...hint, entryIds: [...new Set(validIds)] };
+      }
+    }
     if (hint.scope === "none") {
       msg.ack();
       continue;
@@ -67,7 +80,12 @@ export async function processMirrorSyncMessages(
       if (data.trackProgress) fullTrackProgress = true;
       if (data.startedAt) fullStartedAt = data.startedAt;
     }
-    const key = `${origin}|${hint.scope}|${hint.entryId ?? ""}`;
+    const normalizedIds = hint.entryIds?.length
+      ? [...new Set(hint.entryIds)].sort((a, b) => a - b)
+      : hint.entryId
+        ? [hint.entryId]
+        : [];
+    const key = `${origin}|${hint.scope}|${normalizedIds.join(",")}`;
     const existing = deduped.get(key);
     if (existing) {
       if (data.d1Bookmark) existing.d1Bookmark = data.d1Bookmark;

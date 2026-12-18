@@ -24,6 +24,7 @@
   "server": "./src/server.ts",
   "admin": "./src/admin.ts",
   "serverCapabilities": {
-    "routes": ["/v1/admin/import"]
+    "routes": ["/v1/admin/import"],
+    "bindings": ["r2"]
   }
 }

@@ -27,6 +27,7 @@
   "migrations": "./src/migrations.ts",
   "serverCapabilities": {
     "routes": ["/v1/analytics", "/v1/admin/analytics"],
-    "services": ["mcp"]
+    "services": ["mcp"],
+    "bindings": ["rateLimiter"]
   }
 }

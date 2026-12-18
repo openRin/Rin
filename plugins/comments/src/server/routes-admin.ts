@@ -10,7 +10,6 @@ import { prepUpdate, type TableRow } from "@openrin/db";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
-import { cacheScopeMiddleware } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { parseIdParam, parseOptionalPagination } from "@openrin/server/utils";
 import {
@@ -25,7 +24,6 @@ import { registerAdminCommentWriteRoutes } from "./routes-admin-create.ts";
 export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
   const app = new Router<ServerEnv>();
   app.use("*", requirePermission("comments:moderate"));
-  app.use("*", cacheScopeMiddleware("full"));
 
   app.get("/entries", async (c) => {
     const res = await c
@@ -145,6 +143,7 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
           } as never,
         );
       }
+      c.header("X-Rin-Cache-Scope", `comment:${updatedRow.entry_id}`);
       return c.json({
         ok: true,
         status: updatedRow.status as CommentStatus,
@@ -195,6 +194,7 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
         } as never,
       );
     }
+    c.header("X-Rin-Cache-Scope", `comment:${deletedRow.entry_id}`);
     return c.json({ ok: true, entryId: deletedRow.entry_id, cacheEpoch });
   });
 

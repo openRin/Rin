@@ -29,7 +29,7 @@ export const r2MirrorAdminPlugin = defineAdminPlugin({
       }),
     );
     ctx.onDispose(
-      admin.addSlot("shell:notices", {
+      admin.addSlot("root:overlay", {
         id: "mirror-notice",
         component: MirrorSystemNotice,
         order: 20,

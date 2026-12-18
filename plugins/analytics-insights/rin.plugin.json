@@ -28,6 +28,7 @@
   "serverCapabilities": {
     "routes": ["/v1/plugins/analytics-insights", "/v1/analytics"],
     "events": ["comment:after-create"],
-    "services": ["cron"]
+    "services": ["cron"],
+    "bindings": ["analyticsEngine"]
   }
 }

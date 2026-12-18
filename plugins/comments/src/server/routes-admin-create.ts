@@ -8,13 +8,7 @@ import {
 import type { InferOutput } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
 import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "@openrin/core";
-import {
-  batchStatements,
-  chunkArray,
-  collectReturningIds,
-  prepInsert,
-  type TableRow,
-} from "@openrin/db";
+import { batchStatements, chunkArray, prepInsert, type TableRow } from "@openrin/db";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { AppError, validateJson } from "@openrin/server/errors";
@@ -48,7 +42,7 @@ export function registerAdminCommentWriteRoutes(
         const deleteStmts = chunks.map((chunk) =>
           rawDb
             .prepare(
-              `DELETE FROM comments WHERE id IN (${chunk.map(() => "?").join(", ")}) RETURNING id`,
+              `DELETE FROM comments WHERE id IN (${chunk.map(() => "?").join(", ")}) RETURNING id, entry_id`,
             )
             .bind(...chunk),
         );
@@ -59,14 +53,27 @@ export function registerAdminCommentWriteRoutes(
         const updateStmts = chunks.map((chunk) =>
           rawDb
             .prepare(
-              `UPDATE comments SET status = ?, updated_at = ? WHERE id IN (${chunk.map(() => "?").join(", ")}) RETURNING id`,
+              `UPDATE comments SET status = ?, updated_at = ? WHERE id IN (${chunk.map(() => "?").join(", ")}) RETURNING id, entry_id`,
             )
             .bind(targetStatus, nowIso, ...chunk),
         );
         batchResults = await rawDb.batch([...updateStmts, epochStmt]);
       }
 
-      const affectedIds = collectReturningIds(batchResults, resultOffset, chunks.length);
+      const affectedIds: number[] = [];
+      const affectedEntryIdSet = new Set<number>();
+      for (let i = resultOffset; i < resultOffset + chunks.length; i += 1) {
+        for (const row of (batchResults[i]?.results ?? []) as Array<{
+          id?: number;
+          entry_id?: number;
+        }>) {
+          if (typeof row.id === "number") affectedIds.push(row.id);
+          if (typeof row.entry_id === "number" && row.entry_id > 0) {
+            affectedEntryIdSet.add(row.entry_id);
+          }
+        }
+      }
+      const affectedEntryIds = [...affectedEntryIdSet];
       if (input.action === "delete" && affectedIds.length > 0) {
         try {
           await batchStatements(
@@ -87,6 +94,10 @@ export function registerAdminCommentWriteRoutes(
         batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }> | undefined,
       );
 
+      c.header(
+        "X-Rin-Cache-Scope",
+        affectedEntryIds.length > 0 ? `comment:${affectedEntryIds.join(",")}` : "none",
+      );
       return c.json({
         ok: true,
         action: input.action,
@@ -188,6 +199,10 @@ export function registerAdminCommentWriteRoutes(
       status: inserted.status as CommentStatus,
       createdAt: inserted.created_at,
     };
+    c.header(
+      "X-Rin-Cache-Scope",
+      inserted.status === "approved" ? `comment:${inserted.entry_id}` : "none",
+    );
     return c.json({ comment: dto, cacheEpoch }, 201);
   });
 }

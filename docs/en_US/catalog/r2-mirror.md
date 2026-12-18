@@ -12,7 +12,7 @@ plugins/r2-mirror/
 ├── package.json
 └── src/
     ├── server.ts                            # Server entry: /v1/admin/mirror routes & r2Cache settings section
-    ├── admin.ts                             # Admin entry: settings cards, rebuild banner & response header hook
+    ├── admin.ts                             # Admin entry: settings cards, bottom-right floating prompt & response header hook
     ├── server/
     │   ├── routes.ts                        # GET /status and POST /sync admin routes
     │   ├── mirror.ts                        # Mirror sync helpers re-export
@@ -31,7 +31,7 @@ plugins/r2-mirror/
         ├── SiteMirrorSettingsSection.vue    # "Site Mirror" settings section
         ├── SiteMirrorCard.vue               # Status summary, progress bar & manual full sync trigger
         ├── R2CacheSettingsSection.vue       # R2 Cache-Control policy editor
-        ├── MirrorSystemNotice.vue           # Top-bar rebuild notice (shell:notices slot)
+        ├── MirrorSystemNotice.vue           # Fixed bottom-right floating rebuild prompt (root:overlay slot)
         └── use-mirror-sync.ts               # Polling & rebuild-state reactive store
 ```
 
@@ -41,9 +41,9 @@ The site's root `worker-hooks.ts` binds three hooks into `@openrin/web-host`:
 
 1. `onApiKernelInit: registerMirrorKernelService` — Registers the `mirrorSync` kernel service so admin routes can enqueue full background rebuilds.
 2. `onAfterApiMutation: handleMirrorAfterApiMutation` — Inspects successful API mutations using `X-Rin-Cache-Scope` or `classifyMirrorMutation`:
-   - `scope === "none"` (analytics, media, tokens, notifications, migrations): ignored.
-   - `scope === "entry" | "comment" | "moments" | "friends"`: forwards `X-D1-Bookmark` (preserving D1 read-after-write consistency) and enqueues a `mirror:sync` incremental job.
-   - `scope === "full"` (site settings, theme switches, static pages, bulk entry edits): writes `_rin_mirror_dirty.json` to R2 and sets `X-Rin-Mirror-Rebuild-Required: 1` on the response so admins can trigger one consolidated full rebuild.
+   - `scope === "none"` (analytics, media, tokens, notifications, migrations, and any unknown route outside the site-wide allowlist): ignored.
+   - `scope === "entry" | "comment" | "moments" | "friends"` (including multi-entry batches like `entry:1,2` / `comment:1,2` and declarative `/api/v1/admin/resources/{friends,moments}/*` routes): forwards `X-D1-Bookmark` (preserving D1 read-after-write consistency) and enqueues a `mirror:sync` incremental job.
+   - `scope === "full"` (strictly allowlisted site-wide routes—theme, site settings, modules, import, auth profile, demo rollback—plus static page edits): writes `_rin_mirror_dirty.json` to R2 and sets `X-Rin-Mirror-Rebuild-Required: 1` on the response so admins can trigger one consolidated full rebuild from the bottom-right floating prompt.
 3. `onQueueBatch: handleMirrorQueueBatch` — Consumes `mirror:sync`, `mirror:render-batch`, and `mirror:finalize`, and reacts to default queue tasks `entries:compile-translation` (triggers per-entry incremental sync) and `media:rewrite-urls` (marks mirror dirty).
 
 ## Manifest & Capabilities
@@ -100,7 +100,7 @@ All routes require `site:manage`:
 
 `src/admin.ts` registers:
 - `settings:sections`: `site-mirror` (`order: 5`) and `r2-cache` (`order: 8`).
-- `shell:notices`: `mirror-notice` (`order: 20`), triggered when `onApiResponse` detects `X-Rin-Mirror-Rebuild-Required: 1` or when `admin:refresh-notices` fires.
+- `root:overlay`: `mirror-notice` (`order: 20`), rendered as a fixed bottom-right floating card (offset above the demo-mode pill when active, hidden on `/login` and `/setup`), triggered when `onApiResponse` detects `X-Rin-Mirror-Rebuild-Required: 1` or when `admin:refresh-notices` fires.
 
 ## Database Tables & Migrations
 
@@ -116,8 +116,9 @@ No dedicated database tables or migrations. Cache policy lives in `site_settings
 // Skip mirror sync for internal/non-public mutations
 c.header("X-Rin-Cache-Scope", "none");
 
-// Incrementally re-render a single entry and its dependent lists/feeds
+// Incrementally re-render one or more entries (comma-separated) and their dependent lists/feeds
 c.header("X-Rin-Cache-Scope", `entry:${entryId}`);
+c.header("X-Rin-Cache-Scope", `comment:${entryIds.join(",")}`);
 
 // Defer mirror handling when the plugin manages sync itself
 c.header("X-Rin-Mirror-Deferred", "1");

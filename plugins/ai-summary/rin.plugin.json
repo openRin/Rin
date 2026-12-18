@@ -26,6 +26,7 @@
   "configSchema": "./src/config.ts",
   "serverCapabilities": {
     "events": ["entry:after-publish", "ai-summary:generate"],
-    "services": ["queue"]
+    "services": ["queue"],
+    "bindings": ["ai"]
   }
 }

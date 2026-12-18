@@ -66,9 +66,9 @@ export default defineAdminPlugin({
 - `settings:sections`：站点设置页面扩展区块，配合 `@openrin/admin-runtime / @openrin/admin-ui` 的 `ensureSettingsSection(form, id, defaults)` 即可响应式读写 `sections.<id>`。
 - `settings:tabs`：站点设置扩展标签页
 - `header:actions`：后台顶栏操作区
-- `shell:notices`：全局顶部系统通知横幅区域（如数据库迁移提醒、镜像待刷新提示）
+- `shell:notices`：全局顶部系统通知横幅区域（如数据库迁移提醒）
 - `sidebar:footer`：后台侧边栏底部区域（如当前登录用户信息与个人设置入口）
-- `root:overlay`：全局浮层组件
+- `root:overlay`：全局浮层组件（如右下角镜像刷新浮动提示）
 
 ## 管理端内核事件与扩展 API
 

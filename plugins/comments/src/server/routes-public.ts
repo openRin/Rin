@@ -239,6 +239,7 @@ export function createPublicCommentsRoutes(
         await emitPromise;
       }
 
+      c.header("X-Rin-Cache-Scope", status === "approved" ? `comment:${row.entry_id}` : "none");
       return c.json({ comment: dto }, 201);
     },
   );

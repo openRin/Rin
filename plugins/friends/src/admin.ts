@@ -12,7 +12,7 @@ export const friendsAdminPlugin = defineAdminPlugin({
         path: "/friends",
         name: "friends",
         component: () => import("./admin/FriendsPage.vue"),
-        meta: { titleKey: "admin.friends", skeleton: "list" },
+        meta: { titleKey: "admin.friends", skeleton: "list", featureId: "friends" },
       }),
     );
     ctx.onDispose(
@@ -23,6 +23,7 @@ export const friendsAdminPlugin = defineAdminPlugin({
         icon: Users,
         section: "content",
         order: 40,
+        featureId: "friends",
       }),
     );
     ctx.onDispose(

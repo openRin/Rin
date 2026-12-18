@@ -37,6 +37,7 @@
       "media:extract-keys",
       "media:start-url-rewrite"
     ],
-    "services": ["queue", "mcp"]
+    "services": ["queue", "mcp"],
+    "bindings": ["r2", "images"]
   }
 }

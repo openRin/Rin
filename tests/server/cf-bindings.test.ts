@@ -311,7 +311,7 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
     expect(resolveTaskQueue(otherEnv)?.bindingName).toBe("ANOTHER_QUEUE");
   });
 
-  test("/v1/health reports all 8 binding booleans and detected bindingNames", async () => {
+  test("/v1/health reports all 8 binding booleans, detected bindingNames, and declaredBindings", async () => {
     const { app, env } = await createTestApp({
       SITE_BUCKET: createFakeR2() as unknown as R2Bucket,
       CUSTOM_AE: createFakeAnalyticsEngine() as unknown as AnalyticsEngineDataset,
@@ -333,6 +333,25 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
     expect(body.bindingNames?.siteMirror).toBe("SITE_BUCKET");
     expect(body.bindingNames?.analyticsEngine).toBe("CUSTOM_AE");
     expect(body.bindingNames?.r2).toBeNull();
+    expect(body.declaredBindings).toBeUndefined();
+
+    const declared = [
+      "db",
+      "r2",
+      "queue",
+      "images",
+      "rateLimiter",
+      "ai",
+      "analyticsEngine",
+    ] as const;
+    const declaredApp = createApiApp({
+      plugins: TEST_BUILTIN_PLUGINS,
+      declaredBindings: declared,
+    });
+    const declaredRes = await declaredApp.fetch(new Request("http://localhost/v1/health"), env);
+    expect(declaredRes.status).toBe(200);
+    const declaredBody = (await declaredRes.json()) as HealthResponse;
+    expect(declaredBody.declaredBindings).toEqual([...declared]);
   });
 
   test("Images binding transforms /blob/* when bound, falls back on error, and passes through when unbound", async () => {

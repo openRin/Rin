@@ -85,7 +85,7 @@ flowchart LR
 ### Site Mirror Refresh & Cache Policy
 
 - **Incremental Auto-Sync vs Manual Full Rebuild**: Single-post publishes, edits, comments, moments, and friend-link updates sync incrementally in the background. Site-wide changes—such as switching themes, updating site settings, toggling modules, or changing cache rules—mark the mirror as needing refresh instead of rebuilding on every click.
-- **Batch Changes, Rebuild Once**: Make all your theme and configuration adjustments first, then click **Refresh Site Mirror** once in the top notice banner.
+- **Batch Changes, Rebuild Once**: Make all your theme and configuration adjustments first, then click **Refresh Site Mirror** once in the bottom-right prompt.
 - **Cache Policy Tuning**: Configure response caching rules per resource group under **Site Settings → R2 Cache Policy**:
 
 | Resource Group | Default Policy | Notes |

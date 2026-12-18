@@ -252,6 +252,7 @@ export function createPublicFriendsRoutes(
         }).catch(() => {});
       }
 
+      c.header("X-Rin-Cache-Scope", status === "approved" ? "friends" : "none");
       return c.json({ friend: dto }, 201);
     },
   );

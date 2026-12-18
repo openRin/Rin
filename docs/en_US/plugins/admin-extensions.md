@@ -63,9 +63,9 @@ export default defineAdminPlugin({
 - `settings:sections`: Settings page extension cards. Read and mutate your plugin's `sections.<id>` object reactively with `ensureSettingsSection(form, id, defaults)` from `@openrin/admin-runtime / @openrin/admin-ui`.
 - `settings:tabs`: Settings page tab panels
 - `header:actions`: Topbar action buttons
-- `shell:notices`: Global top banner area (such as pending migrations or mirror refresh notices)
+- `shell:notices`: Global top banner area (such as pending migrations)
 - `sidebar:footer`: Sidebar footer area (such as current user summary and profile trigger)
-- `root:overlay`: Global overlay components
+- `root:overlay`: Global overlay components (such as the bottom-right mirror refresh prompt)
 
 ## Kernel Events & Extension Helpers
 

@@ -30,6 +30,7 @@
     "routes": ["/v1/entries", "/v1/admin/entries", "/v1/admin/ai"],
     "publicReadRoutes": ["/v1/entries"],
     "events": ["admin:settings-sections", "entry:after-publish", "user:before-delete"],
-    "services": ["queue", "mcp", "notifier"]
+    "services": ["queue", "mcp", "notifier"],
+    "bindings": ["ai"]
   }
 }

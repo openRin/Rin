@@ -33,6 +33,7 @@
     "publicReadRoutes": ["/v1/friends"],
     "events": ["sitemap:urls", "analytics:overview-batch", "admin:settings-sections"],
     "services": ["mcp", "resources", "cron", "notifier"],
-    "requiresServices": ["turnstile"]
+    "requiresServices": ["turnstile"],
+    "bindings": ["rateLimiter"]
   }
 }

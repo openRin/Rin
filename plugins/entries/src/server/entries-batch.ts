@@ -52,6 +52,7 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
       ) {
         throw new AppError("FORBIDDEN", 403, "entries.insufficientPermission");
       }
+      c.header("X-Rin-Cache-Scope", "none");
 
       const db = c.get("db");
       const rawDb = c.get("rawDb");
@@ -257,6 +258,7 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
         jobId: input.jobId,
       });
       const job = await readBatchTranslateJob(rawDb);
+      c.header("X-Rin-Cache-Scope", `entry:${input.entryId}`);
       return c.json({ ok: res.ok, skipped: res.skipped, reason: res.reason, job });
     },
   );
@@ -279,6 +281,7 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
       // Optional JSON body
     }
     const job = await cancelBatchTranslateJob(c.get("rawDb"), jobId);
+    c.header("X-Rin-Cache-Scope", "none");
     return c.json({ ok: true, job });
   });
   return app;

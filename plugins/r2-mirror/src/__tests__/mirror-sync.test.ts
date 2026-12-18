@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { getAdminPluginHost, onApiResponse, refreshSystemNotices } from "@openrin/admin-runtime";
+import type { RinEnv } from "@openrin/server";
 import { toast } from "@openrin/ui";
 import {
   loadMirrorStatus,
@@ -8,6 +9,9 @@ import {
   setInitialMirrorStatus,
   useMirrorSync,
 } from "../admin/use-mirror-sync.ts";
+import { classifyMirrorMutation, parseCacheScopeHeader } from "../mirror/paths.ts";
+import { MIRROR_DIRTY_KEY } from "../mirror/types.ts";
+import { handleMirrorAfterApiMutation } from "../server/mirror-hooks.ts";
 
 const spies: Array<{ mockRestore: () => void }> = [];
 
@@ -100,6 +104,139 @@ describe("r2-mirror sync", () => {
     } finally {
       disposeNotice();
       disposeResp();
+    }
+  });
+
+  test("parseCacheScopeHeader parses single and multi-entry entry/comment scopes", () => {
+    expect(parseCacheScopeHeader("entry:42")).toEqual({ scope: "entry", entryId: 42 });
+    expect(parseCacheScopeHeader("entry:1,2,1")).toEqual({ scope: "entry", entryIds: [1, 2] });
+    expect(parseCacheScopeHeader("comment:7")).toEqual({ scope: "comment", entryId: 7 });
+    expect(parseCacheScopeHeader("comment:3,8,3")).toEqual({ scope: "comment", entryIds: [3, 8] });
+    expect(parseCacheScopeHeader("friends")).toEqual({ scope: "friends" });
+    expect(parseCacheScopeHeader("none")).toEqual({ scope: "none" });
+  });
+
+  test("scoped friend/comment/batch/unknown mutations never mark dirty while site-wide routes do", async () => {
+    const createMockEnv = () => {
+      const stored = new Map<string, string>();
+      const queued: unknown[] = [];
+      const bucket = {
+        get: async (key: string) => {
+          const val = stored.get(key);
+          return val !== undefined ? { text: async () => val } : null;
+        },
+        put: async (key: string, val: string) => {
+          stored.set(key, String(val));
+        },
+        delete: async (key: string) => {
+          stored.delete(key);
+        },
+        head: async () => null,
+        list: async () => ({ objects: [], truncated: false, delimitedPrefixes: [] }),
+        createMultipartUpload: async () => ({}),
+      } as unknown as R2Bucket;
+      const queue = {
+        send: async (msg: unknown) => {
+          queued.push(msg);
+        },
+        sendBatch: async () => {},
+      } as unknown as Queue<unknown>;
+      const env = {
+        DB: { prepare: () => ({}), batch: async () => [] } as unknown as D1Database,
+        SITE_BUCKET: bucket,
+        TASK_QUEUE: queue,
+      } as unknown as RinEnv;
+      return { env, stored, queued };
+    };
+
+    // 1. Friends rejection via declarative resource and legacy admin route -> incremental "friends", never dirty
+    expect(
+      classifyMirrorMutation("/api/v1/admin/resources/friends/links/actions/reject", "POST", null),
+    ).toEqual({ scope: "friends" });
+    expect(classifyMirrorMutation("/api/v1/admin/friends/12", "PATCH", null)).toEqual({
+      scope: "friends",
+    });
+    expect(
+      classifyMirrorMutation("/api/v1/admin/resources/moments/items/3", "PATCH", null),
+    ).toEqual({ scope: "moments" });
+
+    for (const pathname of [
+      "/api/v1/admin/resources/friends/links/actions/reject",
+      "/api/v1/admin/friends/12",
+    ]) {
+      const { env, stored, queued } = createMockEnv();
+      const res = await handleMirrorAfterApiMutation({
+        request: new Request(`https://blog.example${pathname}`, { method: "POST" }),
+        env,
+        pathname,
+        method: "POST",
+        origin: "https://blog.example",
+        cacheScopeHeader: null,
+        parsedBody: null,
+        response: new Response(JSON.stringify({ ok: true }), { status: 200 }),
+      });
+      expect(res.headers.get("X-Rin-Mirror-Rebuild-Required")).toBeNull();
+      expect(stored.has(MIRROR_DIRTY_KEY)).toBe(false);
+      expect(queued).toHaveLength(1);
+    }
+
+    // 2. Comment moderation, batch comment moderation, batch post updates, and unknown routes never trigger full rebuild
+    const nonFullCases: Array<{
+      pathname: string;
+      cacheScopeHeader: string | null;
+      expectQueued: boolean;
+    }> = [
+      { pathname: "/api/v1/admin/comments/5", cacheScopeHeader: "comment:10", expectQueued: true },
+      {
+        pathname: "/api/v1/admin/comments/batch",
+        cacheScopeHeader: "comment:1,2",
+        expectQueued: true,
+      },
+      {
+        pathname: "/api/v1/admin/entries/batch",
+        cacheScopeHeader: "entry:1,2",
+        expectQueued: true,
+      },
+      {
+        pathname: "/api/v1/admin/resources/other/items",
+        cacheScopeHeader: null,
+        expectQueued: false,
+      },
+      { pathname: "/api/v1/plugins/demo-mode/media", cacheScopeHeader: null, expectQueued: false },
+    ];
+    for (const tc of nonFullCases) {
+      const { env, stored, queued } = createMockEnv();
+      const res = await handleMirrorAfterApiMutation({
+        request: new Request(`https://blog.example${tc.pathname}`, { method: "POST" }),
+        env,
+        pathname: tc.pathname,
+        method: "POST",
+        origin: "https://blog.example",
+        cacheScopeHeader: tc.cacheScopeHeader,
+        parsedBody: null,
+        response: new Response(JSON.stringify({ ok: true }), { status: 200 }),
+      });
+      expect(res.headers.get("X-Rin-Mirror-Rebuild-Required")).toBeNull();
+      expect(stored.has(MIRROR_DIRTY_KEY)).toBe(false);
+      expect(queued.length).toBe(tc.expectQueued ? 1 : 0);
+    }
+
+    // 3. Genuine site-wide routes mark dirty and set X-Rin-Mirror-Rebuild-Required: 1
+    for (const pathname of ["/api/v1/admin/theme", "/api/v1/admin/modules"]) {
+      const { env, stored, queued } = createMockEnv();
+      const res = await handleMirrorAfterApiMutation({
+        request: new Request(`https://blog.example${pathname}`, { method: "PATCH" }),
+        env,
+        pathname,
+        method: "PATCH",
+        origin: "https://blog.example",
+        cacheScopeHeader: null,
+        parsedBody: null,
+        response: new Response(JSON.stringify({ ok: true }), { status: 200 }),
+      });
+      expect(res.headers.get("X-Rin-Mirror-Rebuild-Required")).toBe("1");
+      expect(stored.has(MIRROR_DIRTY_KEY)).toBe(true);
+      expect(queued).toHaveLength(0);
     }
   });
 });

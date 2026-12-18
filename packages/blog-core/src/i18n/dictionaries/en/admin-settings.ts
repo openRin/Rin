@@ -10,7 +10,7 @@ export const blogAdminSettings = {
       "Site-wide changes (such as theme, settings, or modules) have been saved but are not yet synced to the R2 static mirror. Finish all adjustments first, then click once to rebuild.",
     mirrorRebuildNow: "Refresh Site Mirror",
     mirrorRebuildRequiredToast:
-      'Changes saved. Site-wide updates wait for a manual rebuild—click "Refresh Site Mirror" in the top banner once you finish adjusting.',
+      'Changes saved. Site-wide updates wait for a manual rebuild—click "Refresh Site Mirror" in the bottom-right prompt once you finish adjusting.',
     mirrorSection: "R2 Static Mirror",
     r2CacheSection: "R2 Cache Policy",
     r2CacheSectionDesc:

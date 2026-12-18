@@ -50,6 +50,21 @@ function readPositiveInt(value: unknown): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
 }
 
+function parsePositiveIdList(raw: string): number[] {
+  const ids: number[] = [];
+  const seen = new Set<number>();
+  for (const part of raw.split(",")) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const id = Number(trimmed);
+    if (Number.isSafeInteger(id) && id > 0 && !seen.has(id)) {
+      seen.add(id);
+      ids.push(id);
+    }
+  }
+  return ids;
+}
+
 export function parseCacheScopeHeader(raw: string | null): MirrorMutationHint | null {
   if (!raw) return null;
   const trimmed = raw.trim();
@@ -57,18 +72,31 @@ export function parseCacheScopeHeader(raw: string | null): MirrorMutationHint | 
     return { scope: trimmed };
   }
   if (trimmed.startsWith("entry:")) {
-    const id = Number(trimmed.slice(6));
-    return Number.isSafeInteger(id) && id > 0
-      ? { scope: "entry", entryId: id }
-      : { scope: "entry" };
+    const ids = parsePositiveIdList(trimmed.slice(6));
+    if (ids.length === 1) return { scope: "entry", entryId: ids[0] };
+    if (ids.length > 1) return { scope: "entry", entryIds: ids };
+    return { scope: "entry" };
   }
   if (trimmed.startsWith("comment:")) {
-    const id = Number(trimmed.slice(8));
-    return Number.isSafeInteger(id) && id > 0
-      ? { scope: "comment", entryId: id }
-      : { scope: "comment" };
+    const ids = parsePositiveIdList(trimmed.slice(8));
+    if (ids.length === 1) return { scope: "comment", entryId: ids[0] };
+    if (ids.length > 1) return { scope: "comment", entryIds: ids };
+    return { scope: "comment" };
   }
   return null;
+}
+
+const FULL_REBUILD_PREFIXES = [
+  "/api/v1/admin/theme",
+  "/api/v1/admin/settings",
+  "/api/v1/admin/modules",
+  "/api/v1/admin/import",
+  "/api/v1/auth/profile",
+  "/api/v1/plugins/demo-mode/rollback",
+] as const;
+
+function matchesPathPrefix(pathname: string, prefix: string): boolean {
+  return pathname === prefix || pathname.startsWith(`${prefix}/`);
 }
 
 export function classifyMirrorMutation(
@@ -87,7 +115,10 @@ export function classifyMirrorMutation(
     pathname === "/api/v1/admin/mirror/sync" ||
     pathname.startsWith("/api/v1/admin/migrations") ||
     pathname.startsWith("/api/v1/admin/notifications") ||
-    pathname.startsWith("/api/v1/plugins/db-migrator")
+    pathname.startsWith("/api/v1/plugins/db-migrator") ||
+    pathname === "/api/v1/admin/entries/translate-batch" ||
+    pathname === "/api/v1/admin/entries/translate-batch/cancel" ||
+    /^\/api\/v1\/admin\/entries\/\d+\/ai-summary$/.test(pathname)
   ) {
     return { scope: "none" };
   }
@@ -111,13 +142,24 @@ export function classifyMirrorMutation(
       entryId: readPositiveInt(body?.entryId) ?? readPositiveInt(nested?.entryId),
     };
   }
-  if (pathname.startsWith("/api/v1/moments") || pathname.startsWith("/api/v1/admin/moments")) {
+  if (
+    pathname.startsWith("/api/v1/moments") ||
+    pathname.startsWith("/api/v1/admin/moments") ||
+    matchesPathPrefix(pathname, "/api/v1/admin/resources/moments")
+  ) {
     return { scope: "moments" };
   }
-  if (pathname.startsWith("/api/v1/friends") || pathname.startsWith("/api/v1/admin/friends")) {
+  if (
+    pathname.startsWith("/api/v1/friends") ||
+    pathname.startsWith("/api/v1/admin/friends") ||
+    matchesPathPrefix(pathname, "/api/v1/admin/resources/friends")
+  ) {
     return { scope: "friends" };
   }
-  return { scope: "full" };
+  if (FULL_REBUILD_PREFIXES.some((prefix) => matchesPathPrefix(pathname, prefix))) {
+    return { scope: "full" };
+  }
+  return { scope: "none" };
 }
 
 export function buildCorePaths(

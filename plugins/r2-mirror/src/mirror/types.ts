@@ -21,6 +21,7 @@ export interface MirrorSyncResult {
 export interface MirrorMutationHint {
   scope: "none" | "entry" | "comment" | "moments" | "friends" | "full";
   entryId?: number;
+  entryIds?: number[];
 }
 
 export interface MirrorManifest {

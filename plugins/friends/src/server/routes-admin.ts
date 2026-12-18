@@ -154,6 +154,9 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
     async (c) => {
       const input = c.req.valid<InferOutput<typeof LocalizeFriendAvatarsSchema>>("json");
       const result = await localizeFriendAvatars(c, input.ids, { emit });
+      if (result.localizedCount === 0) {
+        c.header("X-Rin-Cache-Scope", "none");
+      }
       return c.json(result);
     },
   );

@@ -3,14 +3,14 @@ export const blogAdminSettings = {
     mirrorBannerTitle: "建議完成首次全量靜態鏡像",
     mirrorBannerBadge: "待首次同步",
     mirrorBannerDesc:
-      "偵測到已綁定靜態鏡像桶（{{name}}），但尚未產生靜態頁面鏡像。點擊右側按鈕即可完成首次全量鏡像，後續發布與修改會自動增量同步。",
+      "偵測到已綁定靜態鏡像桶（{{name}}），但尚未產生靜態頁面鏡像。點擊下方按鈕即可完成首次全量鏡像，後續發布與修改會自動增量同步。",
     mirrorStaleTitle: "全站靜態鏡像待重新整理",
     mirrorStaleBadge: "待重新整理",
     mirrorStaleDesc:
-      "主題、站點設定或模組等全站級變動已儲存，但尚未同步至 R2 靜態鏡像。你可以先完成所有調整，再點擊右側按鈕一次性全量重新整理。",
+      "主題、站點設定或模組等全站級變動已儲存，但尚未同步至 R2 靜態鏡像。你可以先完成所有調整，再一次性全量重新整理。",
     mirrorRebuildNow: "立即重新整理全站鏡像",
     mirrorRebuildRequiredToast:
-      "變動已儲存。全站級變更不會自動觸發全量重建，完成全部調整後請點擊頂部提示中的「立即重新整理全站鏡像」。",
+      "變動已儲存。全站級變更不會自動觸發全量重建，完成全部調整後請點擊右下角提示中的「立即重新整理全站鏡像」。",
     mirrorSection: "R2 靜態鏡像",
     r2CacheSection: "R2 快取策略",
     r2CacheSectionDesc:

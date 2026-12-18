@@ -31,7 +31,7 @@ Under **Admin → Site Settings → R2 Cache Policy**, configure each resource g
 | **Static Media** (`media`) | `public, max-age=31536000, immutable` | Long-term immutable caching for fingerprinted assets and uploaded media |
 
 > [!TIP]
-> Site-wide changes (such as bulk imports, theme switches, or cache rule updates) mark the mirror as needing refresh—click **Refresh Site Mirror** once in the top banner after finishing all adjustments.
+> Site-wide changes (such as bulk imports, theme switches, or cache rule updates) mark the mirror as needing refresh—click **Refresh Site Mirror** once in the bottom-right prompt after finishing all adjustments.
 
 ---
 

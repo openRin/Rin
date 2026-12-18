@@ -18,7 +18,7 @@ Rin runs on the Cloudflare Workers and D1 free tier. You can start on `workers.d
 
 1. Add five permissions to your Cloudflare API token: Account `Workers R2 Storage: Edit`, plus Zone `Zone: Read`, `Workers Routes: Edit`, `Transform Rules: Edit`, and `Cache Rules: Edit`.
 2. Under **Actions → Variables** (not Secrets), add `SITE_DOMAIN=blog.example.com`.
-3. Re-run the deploy workflow, then sign in to Admin and click **Sync Mirror Now** in the top banner.
+3. Re-run the deploy workflow, then sign in to Admin and click **Sync Mirror Now** in the bottom-right prompt.
 
 > [!TIP]
 > A newly attached R2 custom domain can return `Error 1014` or `InternalError` for 1 to 5 minutes while Cloudflare finishes provisioning the edge certificate.

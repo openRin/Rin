@@ -3,14 +3,14 @@ export const blogAdminSettings = {
     mirrorBannerTitle: "建议完成首次全量静态镜像",
     mirrorBannerBadge: "待首次同步",
     mirrorBannerDesc:
-      "检测到已绑定静态镜像桶（{{name}}），但尚未生成静态页面镜像。点击右侧按钮即可完成首次全量镜像，后续发布与修改会自动增量同步。",
+      "检测到已绑定静态镜像桶（{{name}}），但尚未生成静态页面镜像。点击下方按钮即可完成首次全量镜像，后续发布与修改会自动增量同步。",
     mirrorStaleTitle: "全站静态镜像待刷新",
     mirrorStaleBadge: "待刷新",
     mirrorStaleDesc:
-      "主题、站点配置或模块等全站级改动已保存，但尚未同步至 R2 静态镜像。你可以先完成所有调整，再点击右侧按钮一次性全量刷新。",
+      "主题、站点配置或模块等全站级改动已保存，但尚未同步至 R2 静态镜像。你可以先完成所有调整，再一次性全量刷新。",
     mirrorRebuildNow: "立即刷新全站镜像",
     mirrorRebuildRequiredToast:
-      "改动已保存。全站级变更不会自动触发全量重建，完成全部调整后请点击顶部提示中的「立即刷新全站镜像」。",
+      "改动已保存。全站级变更不会自动触发全量重建，完成全部调整后请点击右下角提示中的「立即刷新全站镜像」。",
     mirrorSection: "R2 静态镜像",
     r2CacheSection: "R2 缓存策略",
     r2CacheSectionDesc:

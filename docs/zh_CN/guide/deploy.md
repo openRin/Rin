@@ -18,7 +18,7 @@ Rin 只需要 Cloudflare Workers 和 D1 免费版就能运行。你可以先用�
 
 1. 为上面的 API Token 追加五项权限：Account 级的 `Workers R2 Storage: Edit`，以及 Zone 级的 `Zone: Read`、`Workers Routes: Edit`、`Transform Rules: Edit`、`Cache Rules: Edit`。
 2. 在仓库的 **Actions → Variables**（注意不是 Secrets）中添加 `SITE_DOMAIN=blog.example.com`。
-3. 重新运行一次部署工作流，随后登录管理后台，点击顶部提示中的 **立即同步镜像**。
+3. 重新运行一次部署工作流，随后登录管理后台，点击右下角提示中的 **立即同步镜像**。
 
 > [!TIP]
 > 新绑定的 R2 自定义域名在最初 1 到 5 分钟内可能短暂提示 `Error 1014` 或 `InternalError`，等边缘证书初始化完成后刷新即可。

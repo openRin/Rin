@@ -151,5 +151,6 @@ export async function handlePatchTranslationRender(c: RouterContext<ServerEnv>):
   const cacheEpoch = parseCacheEpochFromBatchResult(
     results[1] as D1Result<{ value_json?: string }>,
   );
+  c.header("X-Rin-Cache-Scope", entryRow.status === "published" ? `entry:${id}` : "none");
   return c.json({ ok: true, cacheEpoch });
 }

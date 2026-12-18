@@ -121,6 +121,7 @@ export function createEntryRoutes(emit?: KernelEmit) {
 
     if (!override) {
       await enqueueTask(c.env, { type: "ai-summary", data: { entryId: id, locale } });
+      c.header("X-Rin-Cache-Scope", "none");
       return c.json({ ok: true, queued: true });
     }
 
@@ -141,6 +142,7 @@ export function createEntryRoutes(emit?: KernelEmit) {
       });
     }
 
+    c.header("X-Rin-Cache-Scope", "none");
     return c.json({
       ok: res.ok,
       queued: false,

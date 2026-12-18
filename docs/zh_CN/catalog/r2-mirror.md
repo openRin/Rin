@@ -12,7 +12,7 @@ plugins/r2-mirror/
 ├── package.json
 └── src/
     ├── server.ts                            # 服务端入口：/v1/admin/mirror 路由与 r2Cache 设置区注册
-    ├── admin.ts                             # 管理端入口：设置卡片、系统顶部重建提示与响应头拦截
+    ├── admin.ts                             # 管理端入口：设置卡片、右下角浮动重建提示与响应头拦截
     ├── server/
     │   ├── routes.ts                        # GET /status、POST /sync 管理接口
     │   ├── mirror.ts                        # 镜像同步逻辑重导出
@@ -31,7 +31,7 @@ plugins/r2-mirror/
         ├── SiteMirrorSettingsSection.vue    # 管理后台「站点镜像」设置面板
         ├── SiteMirrorCard.vue               # 同步状态、页数、进度条与手动全量重建按钮
         ├── R2CacheSettingsSection.vue       # R2 对象 Cache-Control 策略配置表单
-        ├── MirrorSystemNotice.vue           # 全站重建提示条（shell:notices 插槽）
+        ├── MirrorSystemNotice.vue           # 右下角浮动全站重建提示卡片（root:overlay 插槽）
         └── use-mirror-sync.ts               # 状态轮询与重建提示响应式状态
 ```
 
@@ -41,9 +41,9 @@ plugins/r2-mirror/
 
 1. `onApiKernelInit: registerMirrorKernelService` — 向内核注册 `mirrorSync` 服务，供管理接口触发异步全量同步。
 2. `onAfterApiMutation: handleMirrorAfterApiMutation` — 拦截所有成功的写操作 API，依据 `X-Rin-Cache-Scope` 响应头或路径分类器 `classifyMirrorMutation` 决定：
-   - `scope === "none"`（如统计、媒体、令牌、通知、迁移）：忽略。
-   - `scope === "entry" | "comment" | "moments" | "friends"`：携带 `X-D1-Bookmark`（保障 D1 Read Replication 一致性）发送 `mirror:sync` 队列消息做增量同步。
-   - `scope === "full"`（如站点设置、主题、独立页面改动、批量编辑）：在 R2 写入 `_rin_mirror_dirty.json` 脏标记并在响应头附加 `X-Rin-Mirror-Rebuild-Required: 1`，由管理端顶部提示管理员一键全量重建，避免频繁改动设置引发重复全站渲染。
+   - `scope === "none"`（如统计、媒体、令牌、通知、迁移以及不在全站白名单内的未知接口）：忽略。
+   - `scope === "entry" | "comment" | "moments" | "friends"`（支持 `entry:1,2`、`comment:1,2` 多篇批量范围以及 `/api/v1/admin/resources/{friends,moments}/*` 声明式资源路由）：携带 `X-D1-Bookmark`（保障 D1 Read Replication 一致性）发送 `mirror:sync` 队列消息做增量同步。
+   - `scope === "full"`（仅限显式全站级白名单路由：主题、站点设置、模块、导入、个人资料、演示回滚，以及独立页面改动）：在 R2 写入 `_rin_mirror_dirty.json` 脏标记并在响应头附加 `X-Rin-Mirror-Rebuild-Required: 1`，由管理端右下角浮动卡片提示管理员一键全量重建，避免频繁改动设置引发重复全站渲染。
 3. `onQueueBatch: handleMirrorQueueBatch` — 统一消费 `mirror:sync`、`mirror:render-batch`、`mirror:finalize`，并监听默认队列中的 `entries:compile-translation`（自动触发单篇增量同步）与 `media:rewrite-urls`（自动标记需全量重建）。
 
 ## 清单与能力声明
@@ -100,7 +100,7 @@ plugins/r2-mirror/
 
 `src/admin.ts` 注册了以下扩展：
 - `settings:sections`：`site-mirror`（`order: 5`）与 `r2-cache`（`order: 8`）。
-- `shell:notices`：`mirror-notice`（`order: 20`），当 `onApiResponse` 捕获到 `X-Rin-Mirror-Rebuild-Required: 1` 或触发 `admin:refresh-notices` 时显示重建提示。
+- `root:overlay`：`mirror-notice`（`order: 20`），以固定右下角浮动卡片呈现（演示模式启用时自动上移避开右下角状态胶囊，登录与初始化页不渲染），当 `onApiResponse` 捕获到 `X-Rin-Mirror-Rebuild-Required: 1` 或触发 `admin:refresh-notices` 时显示重建提示。
 
 ## 数据库表与迁移
 
@@ -116,8 +116,9 @@ plugins/r2-mirror/
 // 跳过镜像同步（如内部状态更新）
 c.header("X-Rin-Cache-Scope", "none");
 
-// 仅增量同步指定文章及相关列表/Feed
+// 仅增量同步指定文章（支持逗号分隔多篇）及相关列表/Feed
 c.header("X-Rin-Cache-Scope", `entry:${entryId}`);
+c.header("X-Rin-Cache-Scope", `comment:${entryIds.join(",")}`);
 
 // 延迟镜像处理（由调用方自行入队）
 c.header("X-Rin-Mirror-Deferred", "1");

@@ -19,6 +19,27 @@ export interface PreparedMirrorPlan {
   entryKeys: Record<string, string[]>;
 }
 
+function collectHintEntryIds(hint: MirrorMutationHint): number[] {
+  const raw = hint.entryIds?.length ? hint.entryIds : hint.entryId ? [hint.entryId] : [];
+  const seen = new Set<number>();
+  const ids: number[] = [];
+  for (const id of raw) {
+    if (Number.isSafeInteger(id) && id > 0 && !seen.has(id)) {
+      seen.add(id);
+      ids.push(id);
+    }
+  }
+  return ids;
+}
+
+function chunkIds(ids: readonly number[], size = 80): number[][] {
+  const chunks: number[][] = [];
+  for (let i = 0; i < ids.length; i += size) {
+    chunks.push(ids.slice(i, i + size));
+  }
+  return chunks;
+}
+
 export async function prepareMirrorPlan(
   env: RinEnv,
   hint: MirrorMutationHint,
@@ -85,64 +106,103 @@ export async function prepareMirrorPlan(
       else keysToDelete.add(publicPathToR2Key(p));
     }
   } else if (hint.scope === "comment") {
-    if (!hint.entryId) {
+    const targetEntryIds = collectHintEntryIds(hint);
+    if (targetEntryIds.length === 0) {
       return prepareMirrorPlan(env, { scope: "full" }, d1Bookmark);
     }
-    const row = await db
-      .prepare(`SELECT slug, type FROM entries WHERE id = ? AND ${PUBLISHED_SQL} LIMIT 1`)
-      .bind(hint.entryId)
-      .first<{ slug: string; type: "post" | "page" }>();
-    if (row) {
-      for (const p of entryToLocalizedPaths(row, enabledLocales, defaultLocale))
-        pathsToWrite.add(p);
+    const idChunks = chunkIds(targetEntryIds);
+    const batchRes = await db.batch(
+      idChunks.map((chunk) =>
+        db
+          .prepare(
+            `SELECT slug, type FROM entries WHERE id IN (${chunk.map(() => "?").join(", ")}) AND ${PUBLISHED_SQL}`,
+          )
+          .bind(...chunk),
+      ),
+    );
+    for (const res of batchRes) {
+      for (const row of (res?.results ?? []) as Array<{ slug: string; type: "post" | "page" }>) {
+        for (const p of entryToLocalizedPaths(row, enabledLocales, defaultLocale)) {
+          pathsToWrite.add(p);
+        }
+      }
     }
   } else if (hint.scope === "entry") {
-    const entryIdStr = hint.entryId ? String(hint.entryId) : "";
-    const prevEntryKeys = entryIdStr ? (entryKeys[entryIdStr] ?? []) : [];
-    const [entryRow, countRow, entryTagsRes] = await db.batch([
-      hint.entryId
-        ? db
-            .prepare(`SELECT id, slug, type FROM entries WHERE id = ? AND ${PUBLISHED_SQL} LIMIT 1`)
-            .bind(hint.entryId)
-        : db.prepare("SELECT NULL AS id WHERE 0"),
+    const targetEntryIds = collectHintEntryIds(hint);
+    for (const id of targetEntryIds) {
+      const prevKeys = entryKeys[String(id)] ?? [];
+      if (prevKeys.some((k) => !isPostMirrorKey(k))) {
+        return prepareMirrorPlan(env, { scope: "full" }, d1Bookmark);
+      }
+    }
+    const idChunks = chunkIds(targetEntryIds);
+    const entryStmts = idChunks.map((chunk) =>
+      db
+        .prepare(
+          `SELECT id, slug, type FROM entries WHERE id IN (${chunk.map(() => "?").join(", ")}) AND ${PUBLISHED_SQL}`,
+        )
+        .bind(...chunk),
+    );
+    const tagStmts = idChunks.map((chunk) =>
+      db
+        .prepare(
+          `SELECT DISTINCT t.slug FROM tags t INNER JOIN entry_tags et ON et.tag_id = t.id WHERE et.entry_id IN (${chunk.map(() => "?").join(", ")})`,
+        )
+        .bind(...chunk),
+    );
+    const batchRes = await db.batch([
       db.prepare(
         `SELECT COUNT(*) AS cnt FROM entries WHERE type = 'post' AND listed = 1 AND ${PUBLISHED_SQL}`,
       ),
-      hint.entryId
-        ? db
-            .prepare(
-              "SELECT t.slug FROM tags t INNER JOIN entry_tags et ON et.tag_id = t.id WHERE et.entry_id = ?",
-            )
-            .bind(hint.entryId)
-        : db.prepare("SELECT NULL AS slug WHERE 0"),
+      ...entryStmts,
+      ...tagStmts,
     ]);
-    const entry = (entryRow?.results?.[0] ?? null) as {
-      id: number;
-      slug: string;
-      type: "post" | "page";
-    } | null;
-    if (entry?.type === "page" || prevEntryKeys.some((k) => !isPostMirrorKey(k))) {
+    const countRow = batchRes[0];
+    const entries: Array<{ id: number; slug: string; type: "post" | "page" }> = [];
+    for (let i = 0; i < entryStmts.length; i += 1) {
+      for (const row of (batchRes[1 + i]?.results ?? []) as Array<{
+        id: number;
+        slug: string;
+        type: "post" | "page";
+      }>) {
+        entries.push(row);
+      }
+    }
+    if (entries.some((e) => e.type === "page")) {
       return prepareMirrorPlan(env, { scope: "full" }, d1Bookmark);
     }
-    const newEntryPaths = entry ? entryToLocalizedPaths(entry, enabledLocales, defaultLocale) : [];
-    const newEntryKeys = newEntryPaths.map(publicPathToR2Key);
-    for (const oldKey of prevEntryKeys) {
-      if (!newEntryKeys.includes(oldKey)) keysToDelete.add(oldKey);
-    }
-    if (entryIdStr) {
-      if (newEntryKeys.length > 0) entryKeys[entryIdStr] = newEntryKeys;
-      else delete entryKeys[entryIdStr];
+    const entriesById = new Map(entries.map((e) => [e.id, e]));
+    let hasMissingEntry = targetEntryIds.length === 0;
+    const allNewEntryPaths: string[] = [];
+    for (const id of targetEntryIds) {
+      const entryIdStr = String(id);
+      const prevEntryKeys = entryKeys[entryIdStr] ?? [];
+      const entry = entriesById.get(id) ?? null;
+      const newEntryPaths = entry
+        ? entryToLocalizedPaths(entry, enabledLocales, defaultLocale)
+        : [];
+      const newEntryKeys = newEntryPaths.map(publicPathToR2Key);
+      for (const oldKey of prevEntryKeys) {
+        if (!newEntryKeys.includes(oldKey)) keysToDelete.add(oldKey);
+      }
+      if (newEntryKeys.length > 0) {
+        entryKeys[entryIdStr] = newEntryKeys;
+        allNewEntryPaths.push(...newEntryPaths);
+      } else {
+        delete entryKeys[entryIdStr];
+        hasMissingEntry = true;
+      }
     }
     const listedPosts = Number((countRow?.results?.[0] as { cnt?: number } | undefined)?.cnt ?? 0);
     pathsToWrite.add(lp("/", defaultLocale));
-    if (entry) {
+    for (const entry of entries) {
       pathsToWrite.add(lp(`/post/${entry.slug}`, defaultLocale));
     }
     pathsToWrite.add(lp("/archive", defaultLocale));
     for (const loc of enabledLocales) {
       if (loc !== defaultLocale) pathsToWrite.add(lp("/", loc));
     }
-    for (const p of newEntryPaths) pathsToWrite.add(p);
+    for (const p of allNewEntryPaths) pathsToWrite.add(p);
     for (const p of buildCorePaths(
       enabledLocales,
       defaultLocale,
@@ -155,15 +215,19 @@ export async function prepareMirrorPlan(
         !p.endsWith("/moments") &&
         !p.endsWith("/friends") &&
         !p.endsWith("/search") &&
-        !(entry && p.endsWith("/tags"))
+        !(!hasMissingEntry && p.endsWith("/tags"))
       ) {
         pathsToWrite.add(p);
       }
     }
-    for (const row of (entryTagsRes?.results ?? []) as Array<{ slug: string }>) {
-      for (const loc of enabledLocales) pathsToWrite.add(lp(`/tags/${row.slug}`, loc));
+    for (let i = 0; i < tagStmts.length; i += 1) {
+      for (const row of (batchRes[1 + entryStmts.length + i]?.results ?? []) as Array<{
+        slug: string;
+      }>) {
+        for (const loc of enabledLocales) pathsToWrite.add(lp(`/tags/${row.slug}`, loc));
+      }
     }
-    if (!entry) {
+    if (hasMissingEntry) {
       for (const loc of enabledLocales) pathsToWrite.add(lp("/tags", loc));
     }
   }

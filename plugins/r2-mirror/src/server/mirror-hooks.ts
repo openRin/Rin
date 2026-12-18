@@ -95,6 +95,7 @@ export async function handleMirrorAfterApiMutation(
             method,
             cacheScopeHeader,
             parsedBody,
+            ...(hint.entryIds?.length ? { entryIds: hint.entryIds } : {}),
             d1Bookmark,
           },
         })
