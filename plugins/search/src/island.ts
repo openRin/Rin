@@ -1,6 +1,6 @@
 import type { SearchHitDTO, SearchResponseDTO } from "@openrin/blog-core/contracts";
+import { loadBlogPublicTranslator } from "@openrin/blog-core/i18n/async";
 import { LOCALE_LABELS, type SupportedLocale } from "@openrin/contracts/lite";
-import { loadTranslator } from "@openrin/i18n/async";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { el, lucideSvg, showToast } from "@openrin/ui/dom";
 import { Search } from "lucide";
@@ -15,7 +15,7 @@ export async function mountSearchIsland(
   root: HTMLElement,
   props: SearchIslandProps,
 ): Promise<void> {
-  const t = await loadTranslator(props.locale);
+  const t = await loadBlogPublicTranslator(props.locale);
   let query = props.initialQuery ?? "";
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let requestSeq = 0;
@@ -127,7 +127,7 @@ export async function mountSearchIsland(
                   el(
                     "span",
                     { class: "rin-badge", dataset: { tone: "muted" } },
-                    hit.type === "page" ? t("adminEditor.typePage") : t("adminEditor.typePost"),
+                    hit.type === "page" ? t("search.typePage") : t("search.typePost"),
                   ),
                   el(
                     "span",

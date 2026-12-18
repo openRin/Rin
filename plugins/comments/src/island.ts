@@ -1,6 +1,6 @@
 import type { CommentDTO } from "@openrin/blog-core/contracts";
+import { loadBlogPublicTranslator } from "@openrin/blog-core/i18n/async";
 import type { AuthMeResponse, SupportedLocale, UserDTO } from "@openrin/contracts/lite";
-import { loadTranslator } from "@openrin/i18n/async";
 import { createDialog, createTurnstileWidget, el, lucideSvg, showToast } from "@openrin/ui/dom";
 import { Send } from "lucide";
 import { appendCommentToThread, renderCommentIdentity } from "./island/island-dom.ts";
@@ -15,7 +15,7 @@ export async function mountCommentsIsland(
   _root: HTMLElement,
   props: CommentsIslandProps,
 ): Promise<void> {
-  const t = await loadTranslator(props.locale);
+  const t = await loadBlogPublicTranslator(props.locale);
   const draftKey = `rin-comment-draft-${props.entryId}`;
 
   let currentUser: UserDTO | null = null;

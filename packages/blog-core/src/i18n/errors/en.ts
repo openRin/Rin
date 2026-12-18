@@ -1,4 +1,6 @@
 export const blogServerErrors = {
+  "common.error": "Something went wrong. Please try again.",
+  "common.insufficientPermissions": "Insufficient permissions",
   "entries.insufficientListPermission": "Insufficient permissions to view admin entries",
   "entries.insufficientPermission": "Insufficient permissions",
   "entries.invalidId": "Invalid entry ID",
@@ -44,6 +46,7 @@ export const blogServerErrors = {
   "media.unsupportedFileType": "Unsupported file type. Allowed: PNG, JPEG, WebP, GIF, AVIF",
   "media.storageNotConfigured":
     "No media storage configured: bind R2 in Cloudflare Dashboard or configure S3 in Settings",
+  "media.uploadFailed": "Failed to upload media",
   "media.invalidId": "Invalid media ID",
   "media.notFound": "Media asset not found",
   "media.cannotDeleteOther": "Cannot delete another user's media asset",
@@ -62,6 +65,7 @@ export const blogServerErrors = {
   "importer.selectContentType": "Select at least one content type to import",
   "importer.invalidManifest": "Invalid Rin backup archive: missing or unsupported manifest.json",
   "importer.invalidZip": "Invalid ZIP archive",
+  "importer.invalidArchive": "Invalid archive file",
   "ai.invalidTranslatePayload": "Invalid translation payload",
   "ai.insufficientTranslatePermission": "Insufficient permissions to use AI translation",
   "ai.localesMustDiffer": "Source and target locales must differ",

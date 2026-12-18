@@ -14,6 +14,7 @@
     "./events": "./src/events.ts",
     "./fast-reader": "./src/fast-reader/index.ts",
     "./i18n": "./src/i18n/index.ts",
+    "./i18n/async": "./src/i18n/async.ts",
     "./theme": "./src/theme.ts"
   },
   "scripts": {

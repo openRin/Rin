@@ -63,6 +63,8 @@ export const blogPublic = {
     emptyHint: "請輸入關鍵字開始搜尋",
     noResults: "找不到與「{{query}}」相關的已發佈內容",
     resultsCount: "找到 {{count}} 筆結果",
+    typePost: "文章",
+    typePage: "頁面",
   },
   comments: {
     title: "評論",

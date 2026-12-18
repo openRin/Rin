@@ -1,4 +1,6 @@
 export const blogServerErrors = {
+  "common.error": "操作失敗，請稍後再試",
+  "common.insufficientPermissions": "權限不足",
   "entries.insufficientListPermission": "無權檢視管理端文章列表",
   "entries.insufficientPermission": "權限不足",
   "entries.invalidId": "文章 ID 無效",
@@ -43,6 +45,7 @@ export const blogServerErrors = {
   "media.fileSizeRange": "檔案大小必須介於 1 位元組至 10 MB 之間",
   "media.unsupportedFileType": "不支援的檔案類型，僅支援 PNG、JPEG、WebP、GIF、AVIF",
   "media.storageNotConfigured": "未設定媒體儲存：請在 Cloudflare 主控台綁定 R2 或在設定中設定 S3",
+  "media.uploadFailed": "媒體上傳失敗",
   "media.invalidId": "媒體資源 ID 無效",
   "media.notFound": "媒體資源不存在",
   "media.cannotDeleteOther": "不能刪除其他使用者的媒體資源",
@@ -59,6 +62,7 @@ export const blogServerErrors = {
   "importer.selectContentType": "請至少選擇一種要匯入的內容類型",
   "importer.invalidManifest": "無效的 Rin 備份壓縮檔：缺少或不支援 manifest.json",
   "importer.invalidZip": "無效的 ZIP 壓縮檔",
+  "importer.invalidArchive": "無效的歸檔檔案",
   "ai.invalidTranslatePayload": "AI 翻譯參數無效",
   "ai.insufficientTranslatePermission": "無權使用 AI 翻譯功能",
   "ai.localesMustDiffer": "來源語言與目標語言不能相同",

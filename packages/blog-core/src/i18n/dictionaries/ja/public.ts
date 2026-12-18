@@ -64,6 +64,8 @@ export const blogPublic = {
     emptyHint: "キーワードを入力してください",
     noResults: "「{{query}}」に一致する記事はありませんでした",
     resultsCount: "{{count}} 件の結果",
+    typePost: "記事",
+    typePage: "固定ページ",
   },
   comments: {
     title: "コメント",

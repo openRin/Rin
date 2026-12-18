@@ -47,6 +47,7 @@ export const blogAdminSettings = {
     mirrorProgressRunning: "正在後台同步靜態鏡像：{{completed}} / {{total}} 頁（{{percent}}%）",
     mirrorBackgroundHint:
       "此任務在 Cloudflare Worker 伺服器端後台執行，可隨時離開本頁或關閉瀏覽器。",
+    entriesReadingSection: "顯示與閱讀",
     pageSize: "每頁文章數",
     showUntranslated: "在次要語言列表中顯示未翻譯文章",
     rewriteMediaUrls: "同步歷史媒體連結",

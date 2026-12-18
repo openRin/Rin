@@ -64,6 +64,8 @@ export const blogPublic = {
     emptyHint: "Enter keywords to search",
     noResults: 'No results for "{{query}}"',
     resultsCount: "{{count}} result(s)",
+    typePost: "Post",
+    typePage: "Page",
   },
   comments: {
     title: "Comments",

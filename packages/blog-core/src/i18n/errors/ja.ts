@@ -1,4 +1,6 @@
 export const blogServerErrors = {
+  "common.error": "エラーが発生しました。しばらくしてからもう一度お試しください",
+  "common.insufficientPermissions": "権限が不足しています",
   "entries.insufficientListPermission": "管理画面の記事一覧を表示する権限がありません",
   "entries.insufficientPermission": "権限が不足しています",
   "entries.invalidId": "記事 ID が無効です",
@@ -44,6 +46,7 @@ export const blogServerErrors = {
   "media.unsupportedFileType": "未対応のファイル形式です（PNG、JPEG、WebP、GIF、AVIF のみ対応）",
   "media.storageNotConfigured":
     "メディアストレージが未設定です。Cloudflare ダッシュボードで R2 をバインドするか、設定で S3 を構成してください",
+  "media.uploadFailed": "メディアのアップロードに失敗しました",
   "media.invalidId": "メディア ID が無効です",
   "media.notFound": "メディアアセットが見つかりません",
   "media.cannotDeleteOther": "他のユーザーのメディアアセットは削除できません",
@@ -61,6 +64,7 @@ export const blogServerErrors = {
   "importer.invalidManifest":
     "無効な Rin バックアップアーカイブです：manifest.json が見つからないか非対応です",
   "importer.invalidZip": "無効な ZIP アーカイブです",
+  "importer.invalidArchive": "無効なアーカイブファイルです",
   "ai.invalidTranslatePayload": "AI 翻訳の入力が無効です",
   "ai.insufficientTranslatePermission": "AI 翻訳を使用する権限がありません",
   "ai.localesMustDiffer": "翻訳元と翻訳先の言語は異なる必要があります",

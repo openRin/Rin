@@ -48,6 +48,7 @@ export const blogAdminSettings = {
       "Syncing static mirror in background: {{completed}} / {{total}} pages ({{percent}}%)",
     mirrorBackgroundHint:
       "Runs in the background on Cloudflare Workers — you can safely leave this page or close your browser.",
+    entriesReadingSection: "Display & Reading",
     pageSize: "Entries per Page",
     showUntranslated: "Show untranslated entries in secondary feeds",
     rewriteMediaUrls: "Sync Existing Media URLs",

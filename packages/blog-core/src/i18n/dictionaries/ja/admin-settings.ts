@@ -48,6 +48,7 @@ export const blogAdminSettings = {
       "バックグラウンドで同期中：{{completed}} / {{total}} ページ（{{percent}}%）",
     mirrorBackgroundHint:
       "Cloudflare Workers のバックグラウンドで実行されるため、このページを閉じても処理は継続されます。",
+    entriesReadingSection: "表示と閲覧",
     pageSize: "1ページの記事数",
     showUntranslated: "他言語フィードに未翻訳の記事を含める",
     rewriteMediaUrls: "既存メディア URL を同期",

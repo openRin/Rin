@@ -63,6 +63,8 @@ export const blogPublic = {
     emptyHint: "请输入关键词开始检索",
     noResults: "未找到与 “{{query}}” 相关的已发布内容",
     resultsCount: "找到 {{count}} 条结果",
+    typePost: "文章",
+    typePage: "页面",
   },
   comments: {
     title: "评论",
