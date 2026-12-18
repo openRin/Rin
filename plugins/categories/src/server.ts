@@ -3,6 +3,7 @@ import type { CategorySummaryDTO } from "@openrin/blog-core/contracts";
 import { chunkArray } from "@openrin/db";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import { registerCategoriesServerErrors } from "./i18n/server-errors.ts";
+import { buildCategoryIdsFilter } from "./lib/sql.ts";
 import { getCategoryDescendantIds } from "./lib/tree.ts";
 import { CATEGORIES_MIGRATIONS } from "./migrations.ts";
 import { categoriesEntriesContributor, categoriesEntryContributor } from "./server/contributors.ts";
@@ -131,8 +132,13 @@ export const categoriesServerPlugin = defineServerPlugin({
         rows.map((r) => ({ id: r.id, parentId: r.parent_id })),
         target.id,
       );
-      conditions.push(`e.category_id IN (${descendantIds.map(() => "?").join(", ")})`);
-      params.push(...descendantIds);
+      const filterClause = buildCategoryIdsFilter(descendantIds);
+      if (!filterClause) {
+        conditions.push("1 = 0");
+        return;
+      }
+      conditions.push(filterClause.whereSql);
+      params.push(...filterClause.whereArgs);
     });
 
     ctx.on("sitemap:urls", async (urls) => {

@@ -242,7 +242,6 @@
         "@openrin/server": "1.0.1",
         "@openrin/theme-sdk": "1.0.1",
         "@openrin/ui": "1.0.1",
-        "lucide": "^1.0.0",
         "lucide-vue-next": "^1.0.0",
       },
       "devDependencies": {

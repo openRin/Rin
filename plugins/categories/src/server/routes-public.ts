@@ -1,5 +1,7 @@
-import type { FastBatchContributor } from "@openrin/blog-core";
-import { fetchPublishedEntriesBatchFast } from "@openrin/blog-core";
+import {
+  type FastBatchContributor,
+  fetchPublishedEntriesBatchFast,
+} from "@openrin/blog-core/fast-reader";
 import { Router } from "@openrin/contracts/router";
 import { normalizeLocaleTag } from "@openrin/i18n/routing";
 import type { ServerEnv } from "@openrin/server";

@@ -6,35 +6,58 @@ import { getClassicLabels } from "../labels.ts";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
 import type { CategoriesPageViewModel, CategoryDTO } from "../types.ts";
 
-function countAllNodes(nodes: readonly CategoryDTO[]): number {
+const MAX_RENDER_DEPTH = 32;
+
+function countAllNodes(
+  nodes: readonly CategoryDTO[],
+  visited = new Set<number>(),
+  depth = 0,
+): number {
   let total = 0;
   for (const node of nodes) {
+    if (visited.has(node.id)) continue;
+    visited.add(node.id);
     total += 1;
-    if (node.children?.length) total += countAllNodes(node.children);
+    if (depth < MAX_RENDER_DEPTH && node.children?.length) {
+      total += countAllNodes(node.children, visited, depth + 1);
+    }
   }
   return total;
 }
 
-function renderChildNodes(nodes: readonly CategoryDTO[], site: ThemeSiteViewModel, depth: number) {
-  return nodes.map((child) => (
-    <Column gap={1} class="classic-category-branch">
-      <a
-        href={buildLocalizedPath(`/categories/${child.slug}`, site.locale, site.defaultLocale)}
-        class="classic-category-subrow"
-        style={depth > 1 ? `padding-left: ${(depth - 1) * 1.125}rem;` : undefined}
-      >
-        <Icon icon={CornerDownRight} size={13} class="classic-category-subicon" />
-        <Text size="sm" weight="medium">
-          {child.name}
-        </Text>
-        <Spacer />
-        <Text size="xs" tone="muted">
-          {site.t("archive.postCount", { count: child.postCount })}
-        </Text>
-      </a>
-      {child.children?.length ? renderChildNodes(child.children, site, depth + 1) : null}
-    </Column>
-  ));
+function renderChildNodes(
+  nodes: readonly CategoryDTO[],
+  site: ThemeSiteViewModel,
+  depth: number,
+  visited = new Set<number>(),
+) {
+  if (depth > MAX_RENDER_DEPTH) return null;
+  return nodes.map((child) => {
+    if (visited.has(child.id)) return null;
+    visited.add(child.id);
+    const indentLevel = Math.min(depth - 1, 6);
+    return (
+      <Column gap={1} class="classic-category-branch">
+        <a
+          href={buildLocalizedPath(`/categories/${child.slug}`, site.locale, site.defaultLocale)}
+          class="classic-category-subrow"
+          style={indentLevel > 0 ? `padding-left: ${indentLevel * 1.125}rem;` : undefined}
+        >
+          <Icon icon={CornerDownRight} size={13} class="classic-category-subicon" />
+          <Text size="sm" weight="medium">
+            {child.name}
+          </Text>
+          <Spacer />
+          <Text size="xs" tone="muted">
+            {site.t("archive.postCount", { count: child.postCount })}
+          </Text>
+        </a>
+        {child.children?.length && depth < MAX_RENDER_DEPTH
+          ? renderChildNodes(child.children, site, depth + 1, visited)
+          : null}
+      </Column>
+    );
+  });
 }
 
 export function Categories({ model, slots, render }: ThemePageProps<CategoriesPageViewModel>) {

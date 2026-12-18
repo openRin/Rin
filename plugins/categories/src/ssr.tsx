@@ -1,49 +1,56 @@
 /** @jsxImportSource @openrin/jsx */
 
-import type {
-  CategoryDTO,
-  CategorySummaryDTO,
-  EntrySummaryDTO,
-  EntryType,
-} from "@openrin/blog-core/contracts";
+import type { EntryType } from "@openrin/blog-core/contracts";
 import {
   type FastBatchContributor,
   type FastD1Client,
   fetchPublishedEntriesBatchFast,
-  parseSiteBatch,
-  SITE_SQL,
 } from "@openrin/blog-core/fast-reader";
 import type { PublicSiteConfig, SupportedLocale } from "@openrin/contracts/lite";
-import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { defineSsrPlugin, type SsrRegistryService } from "@openrin/plugin-kernel/ssr";
 import type { RinTheme, ThemeSiteViewModel } from "@openrin/theme-sdk";
-import { Column, Container, RinEmptyState, Row, Text } from "@openrin/ui/ssr";
 import { registerCategoriesPublicI18n } from "./i18n/public.ts";
-import {
-  flattenCategoryTreeWithDepth,
-  getCategoryAncestors,
-  getCategoryDescendantIds,
-} from "./lib/tree.ts";
+import { getCategoryAncestors, getCategoryDescendantIds } from "./lib/tree.ts";
 import { categoriesEntriesContributor, categoriesEntryContributor } from "./server/contributors.ts";
-import { findCategoryNodeBySlug, loadPublicCategoriesTree } from "./server/queries.ts";
+import {
+  findCategoryNodeBySlug,
+  loadPublicCategoriesTree,
+  loadPublicCategoriesTreeWithSite,
+} from "./server/queries.ts";
+import {
+  type CategoriesIndexData,
+  type CategoryDetailData,
+  renderCategoriesIndexFallback,
+  renderCategoryDetailFallback,
+} from "./ssr/fallbacks.tsx";
 
 registerCategoriesPublicI18n();
 
 const CATEGORY_DETAIL_RE = /^\/categories\/([^/]+?)(?:\/page\/([1-9]\d{0,4}))?$/;
 
-interface CategoriesIndexData {
-  categories: CategoryDTO[];
-  flatCategories: CategoryDTO[];
+interface SsrMediaService {
+  fetchVariants: (session: unknown, urls: readonly string[]) => Promise<unknown>;
 }
 
-interface CategoryDetailData {
-  category: CategoryDTO;
-  ancestors: CategorySummaryDTO[];
-  children: CategoryDTO[];
-  entries: EntrySummaryDTO[];
-  total: number;
-  page: number;
-  pageSize: number;
+function buildFallbackEntriesContributors(
+  ssrMedia: SsrMediaService | undefined,
+): FastBatchContributor[] {
+  return [
+    categoriesEntriesContributor,
+    ...(ssrMedia
+      ? [
+          {
+            async afterBatch(
+              session: unknown,
+              batchCtx: { mediaUrls: readonly string[] },
+              state: Record<string, unknown>,
+            ) {
+              state.variantsByUrl = await ssrMedia.fetchVariants(session, batchCtx.mediaUrls);
+            },
+          } as FastBatchContributor,
+        ]
+      : []),
+  ];
 }
 
 export default defineSsrPlugin({
@@ -51,9 +58,7 @@ export default defineSsrPlugin({
   inject: { required: ["ssr"], optional: ["ssrMedia"] },
   apply(ctx) {
     const ssr = ctx.require("ssr") as SsrRegistryService;
-    const ssrMedia = ctx.service("ssrMedia") as
-      | { fetchVariants: (session: unknown, urls: readonly string[]) => Promise<unknown> }
-      | undefined;
+    const ssrMedia = ctx.service("ssrMedia") as SsrMediaService | undefined;
 
     ctx.onDispose(
       ssr.addNavItem(
@@ -134,20 +139,25 @@ export default defineSsrPlugin({
         id: "categories-index",
         match: (path) => (path === "/categories" ? {} : null),
         async load({ db, preloadedSite, locale }) {
-          let siteRecord = preloadedSite;
-          if (!siteRecord) {
-            const siteRes = await db.prepare(SITE_SQL).all();
-            siteRecord = parseSiteBatch([
-              siteRes,
-            ] as unknown as D1Result<unknown>[]) as unknown as Record<string, unknown>;
+          if (!preloadedSite) {
+            const loaded = await loadPublicCategoriesTreeWithSite(
+              db as unknown as D1Database,
+              locale ?? null,
+            );
+            return {
+              data: { categories: loaded.tree, flatCategories: loaded.flat },
+              site: loaded.site as unknown as Record<string, unknown>,
+            };
           }
+          const siteCfg = preloadedSite as unknown as PublicSiteConfig;
           const { flat, tree } = await loadPublicCategoriesTree(
             db as unknown as D1Database,
             locale ?? null,
+            siteCfg.i18n,
           );
           return {
             data: { categories: tree, flatCategories: flat },
-            site: siteRecord,
+            site: preloadedSite,
           };
         },
         render({ data, theme, site, render, slots }) {
@@ -164,52 +174,7 @@ export default defineSsrPlugin({
               render: render as never,
             });
           }
-          const Layout = t.Layout;
-          const flatNodes = flattenCategoryTreeWithDepth(data.categories);
-          return (
-            <Layout
-              site={s}
-              render={render as never}
-              headerActions={slots.headerActions as never}
-              title={s.t("categories.title")}
-              description={s.t("categories.subtitle")}
-            >
-              <Container>
-                <Column gap={4}>
-                  <Text as="h1" size="xl" weight="bold">
-                    {s.t("categories.title")}
-                  </Text>
-                  {flatNodes.length === 0 ? (
-                    <RinEmptyState title={s.t("categories.empty")} />
-                  ) : (
-                    <Column gap={2}>
-                      {flatNodes.map(({ category, depth }) => (
-                        <Row
-                          key={category.slug}
-                          gap={2}
-                          align="center"
-                          style={depth > 0 ? `padding-left: ${depth * 1.25}rem;` : undefined}
-                        >
-                          <a
-                            href={buildLocalizedPath(
-                              `/categories/${category.slug}`,
-                              s.locale,
-                              s.defaultLocale,
-                            )}
-                          >
-                            {category.name}
-                          </a>
-                          <Text size="sm" tone="muted">
-                            ({category.postCount})
-                          </Text>
-                        </Row>
-                      ))}
-                    </Column>
-                  )}
-                </Column>
-              </Container>
-            </Layout>
-          );
+          return renderCategoriesIndexFallback({ data, theme: t, site: s, render, slots });
         },
       }),
     );
@@ -241,6 +206,7 @@ export default defineSsrPlugin({
           const { flat, tree } = await loadPublicCategoriesTree(
             matchCtx.db as unknown as D1Database,
             locale,
+            preloadedSite?.i18n,
           );
           const matchedNode = findCategoryNodeBySlug(tree, slug);
           if (!matchedNode) return null;
@@ -255,29 +221,11 @@ export default defineSsrPlugin({
           const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1;
           const pageSize = preloadedSite?.pageSize ?? 10;
 
-          const pageContributors = (matchCtx.getBatchContributors?.("entries") ??
-            []) as FastBatchContributor[];
-          const contributors: FastBatchContributor[] = [
-            ...(pageContributors.includes(categoriesEntriesContributor)
-              ? pageContributors
-              : [...pageContributors, categoriesEntriesContributor]),
-            ...(ssrMedia
-              ? [
-                  {
-                    async afterBatch(
-                      session: unknown,
-                      batchCtx: { mediaUrls: readonly string[] },
-                      state: Record<string, unknown>,
-                    ) {
-                      state.variantsByUrl = await ssrMedia.fetchVariants(
-                        session,
-                        batchCtx.mediaUrls,
-                      );
-                    },
-                  } as FastBatchContributor,
-                ]
-              : []),
-          ];
+          // When invoked through SsrKernel, getBatchContributors("entries") already includes
+          // categories, tags, and media contributors — do not duplicate them.
+          const contributors: FastBatchContributor[] = matchCtx.getBatchContributors
+            ? (matchCtx.getBatchContributors("entries") as FastBatchContributor[])
+            : buildFallbackEntriesContributors(ssrMedia);
 
           const batch = await fetchPublishedEntriesBatchFast(matchCtx.db as unknown as D1Database, {
             type: "post",
@@ -325,47 +273,7 @@ export default defineSsrPlugin({
               render: render as never,
             });
           }
-          const Layout = t.Layout;
-          return (
-            <Layout
-              site={s}
-              render={render as never}
-              headerActions={slots.headerActions as never}
-              title={s.t("categories.detailTitle", { category: data.category.name })}
-              description={data.category.description || undefined}
-            >
-              <Container>
-                <Column gap={4}>
-                  <Text as="h1" size="xl" weight="bold">
-                    {data.category.name}
-                  </Text>
-                  {data.category.description ? (
-                    <Text size="sm" tone="muted">
-                      {data.category.description}
-                    </Text>
-                  ) : null}
-                  {data.entries.length === 0 ? (
-                    <RinEmptyState title={s.t("categories.emptyDetail")} />
-                  ) : (
-                    <Column gap={2}>
-                      {data.entries.map((entry) => (
-                        <a
-                          key={entry.id}
-                          href={buildLocalizedPath(
-                            `/post/${entry.slug}`,
-                            s.locale,
-                            s.defaultLocale,
-                          )}
-                        >
-                          {entry.title}
-                        </a>
-                      ))}
-                    </Column>
-                  )}
-                </Column>
-              </Container>
-            </Layout>
-          );
+          return renderCategoryDetailFallback({ data, theme: t, site: s, render, slots });
         },
       }),
     );

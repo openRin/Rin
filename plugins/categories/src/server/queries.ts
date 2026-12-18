@@ -3,12 +3,15 @@ import {
   type FastD1Client,
   isMissingTableError,
   PUBLIC_ENTRY_LISTED_SQL,
+  parseSiteBatch,
+  SITE_SQL,
 } from "@openrin/blog-core/fast-reader";
+import type { PublicSiteConfig } from "@openrin/contracts/lite";
 import { SETTING_KEYS } from "@openrin/core";
 import { safeJsonParse } from "@openrin/server/utils";
-import { buildCategoryTree, type RawCategoryRow } from "../lib/tree.ts";
+import { buildCategoryTree, MAX_CATEGORY_TREE_DEPTH, type RawCategoryRow } from "../lib/tree.ts";
 
-interface I18nSettingShape {
+export interface CategoryI18nHint {
   defaultLocale?: string;
   showUntranslatedInList?: boolean;
 }
@@ -36,14 +39,27 @@ function toCountMap(rows: readonly CountRow[] | undefined): Map<number, number> 
   return map;
 }
 
+function shouldUseLocaleOnlyCounts(
+  explicitLocale: string | null | undefined,
+  cfg: CategoryI18nHint,
+): boolean {
+  if (!explicitLocale) return false;
+  const defaultLocale = cfg.defaultLocale ?? "zh-CN";
+  return !cfg.showUntranslatedInList && explicitLocale !== defaultLocale;
+}
+
 export function findCategoryNodeBySlug(
   tree: readonly CategoryDTO[],
   slug: string,
+  visited = new Set<number>(),
+  depth = 0,
 ): CategoryDTO | null {
   for (const node of tree) {
+    if (visited.has(node.id)) continue;
+    visited.add(node.id);
     if (node.slug === slug) return node;
-    if (node.children?.length) {
-      const found = findCategoryNodeBySlug(node.children, slug);
+    if (depth < MAX_CATEGORY_TREE_DEPTH && node.children?.length) {
+      const found = findCategoryNodeBySlug(node.children, slug, visited, depth + 1);
       if (found) return found;
     }
   }
@@ -53,13 +69,17 @@ export function findCategoryNodeBySlug(
 export async function loadPublicCategoriesTree(
   db: D1Database | FastD1Client,
   explicitLocale?: string | null,
+  preloadedI18n?: CategoryI18nHint,
 ): Promise<{ flat: CategoryDTO[]; tree: CategoryDTO[] }> {
   try {
-    if (!explicitLocale) {
-      const [catRes, countRes] = await db.batch([
-        db.prepare(ALL_CATEGORIES_SQL),
-        db.prepare(PUBLIC_ALL_COUNTS_SQL),
-      ]);
+    if (!explicitLocale || preloadedI18n) {
+      const useLocaleOnly = preloadedI18n
+        ? shouldUseLocaleOnlyCounts(explicitLocale, preloadedI18n)
+        : false;
+      const countStmt = useLocaleOnly
+        ? db.prepare(PUBLIC_LOCALE_COUNTS_SQL).bind(explicitLocale)
+        : db.prepare(PUBLIC_ALL_COUNTS_SQL);
+      const [catRes, countRes] = await db.batch([db.prepare(ALL_CATEGORIES_SQL), countStmt]);
       const rows = (catRes?.results ?? []) as RawCategoryRow[];
       const counts = toCountMap(countRes?.results as CountRow[] | undefined);
       return buildCategoryTree(rows, counts);
@@ -74,10 +94,8 @@ export async function loadPublicCategoriesTree(
       db.prepare(PUBLIC_LOCALE_COUNTS_SQL).bind(explicitLocale),
     ]);
     const cfgRow = (cfgRes?.results?.[0] ?? null) as { value_json?: string } | null;
-    const cfg = safeJsonParse<I18nSettingShape>(cfgRow?.value_json, {});
-    const defaultLocale = cfg.defaultLocale ?? "zh-CN";
-    const showUntranslated = Boolean(cfg.showUntranslatedInList);
-    const useLocaleOnly = !showUntranslated && explicitLocale !== defaultLocale;
+    const cfg = safeJsonParse<CategoryI18nHint>(cfgRow?.value_json, {});
+    const useLocaleOnly = shouldUseLocaleOnlyCounts(explicitLocale, cfg);
     const rows = (catRes?.results ?? []) as RawCategoryRow[];
     const counts = toCountMap(
       (useLocaleOnly ? localeCountRes?.results : allCountRes?.results) as CountRow[] | undefined,
@@ -86,6 +104,47 @@ export async function loadPublicCategoriesTree(
   } catch (err) {
     if (isMissingTableError(err)) return { flat: [], tree: [] };
     throw err;
+  }
+}
+
+/**
+ * Cold-load helper for `/categories` SSR when `preloadedSite` is not supplied:
+ * loads site settings + categories + counts in a single D1 batch (1 RTT).
+ */
+export async function loadPublicCategoriesTreeWithSite(
+  db: D1Database | FastD1Client,
+  explicitLocale?: string | null,
+): Promise<{ site: PublicSiteConfig; flat: CategoryDTO[]; tree: CategoryDTO[] }> {
+  try {
+    if (!explicitLocale) {
+      const [siteRes, catRes, countRes] = await db.batch([
+        db.prepare(SITE_SQL),
+        db.prepare(ALL_CATEGORIES_SQL),
+        db.prepare(PUBLIC_ALL_COUNTS_SQL),
+      ]);
+      const site = parseSiteBatch([siteRes] as unknown as D1Result<unknown>[]);
+      const rows = (catRes?.results ?? []) as RawCategoryRow[];
+      const counts = toCountMap(countRes?.results as CountRow[] | undefined);
+      return { site, ...buildCategoryTree(rows, counts) };
+    }
+    const [siteRes, catRes, allCountRes, localeCountRes] = await db.batch([
+      db.prepare(SITE_SQL),
+      db.prepare(ALL_CATEGORIES_SQL),
+      db.prepare(PUBLIC_ALL_COUNTS_SQL),
+      db.prepare(PUBLIC_LOCALE_COUNTS_SQL).bind(explicitLocale),
+    ]);
+    const site = parseSiteBatch([siteRes] as unknown as D1Result<unknown>[]);
+    const useLocaleOnly = shouldUseLocaleOnlyCounts(explicitLocale, site.i18n);
+    const rows = (catRes?.results ?? []) as RawCategoryRow[];
+    const counts = toCountMap(
+      (useLocaleOnly ? localeCountRes?.results : allCountRes?.results) as CountRow[] | undefined,
+    );
+    return { site, ...buildCategoryTree(rows, counts) };
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+    const siteRes = await db.prepare(SITE_SQL).all();
+    const site = parseSiteBatch([siteRes] as unknown as D1Result<unknown>[]);
+    return { site, flat: [], tree: [] };
   }
 }
 

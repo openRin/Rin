@@ -1,6 +1,7 @@
 import type { CategorySummaryDTO } from "@openrin/blog-core/contracts";
 import type { FastBatchContributor } from "@openrin/blog-core/fast-reader";
 import { chunkArray } from "@openrin/db";
+import { buildCategoryIdsFilter } from "../lib/sql.ts";
 
 interface EntryCategoryRow {
   entry_id: number;
@@ -11,12 +12,7 @@ interface EntryCategoryRow {
 
 export const categoriesEntriesContributor: FastBatchContributor = {
   buildFilter(_session, { categoryIds }) {
-    if (!categoryIds || categoryIds.length === 0) return null;
-    const placeholders = categoryIds.map(() => "?").join(", ");
-    return {
-      whereSql: `e.category_id IN (${placeholders})`,
-      whereArgs: [...categoryIds],
-    };
+    return buildCategoryIdsFilter(categoryIds);
   },
   buildStatements(session, ctx) {
     const entryIds = ctx.entryIds ?? [];

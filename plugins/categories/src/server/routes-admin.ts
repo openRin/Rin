@@ -1,3 +1,4 @@
+import type {} from "@openrin/blog-core";
 import {
   type CategoryDTO,
   CreateCategorySchema,
@@ -125,7 +126,7 @@ export function createAdminCategoriesRoutes(): Router<ServerEnv> {
       }
 
       const nextParentId = input.parentId !== undefined ? input.parentId : existing.parent_id;
-      if (nextParentId !== null) {
+      if (input.parentId !== undefined && nextParentId !== null) {
         const simplified = allRows.map((r) => ({ id: r.id, parentId: r.parent_id }));
         if (wouldCreateCycle(simplified, id, nextParentId)) {
           throw new AppError("BAD_REQUEST", 400, "categories.cycleDetected");
@@ -196,8 +197,10 @@ export function createAdminCategoriesRoutes(): Router<ServerEnv> {
     const results = await db.batch([
       db.prepare("UPDATE entries SET category_id = NULL WHERE category_id = ?").bind(id),
       db
-        .prepare("UPDATE categories SET parent_id = ?, updated_at = ? WHERE parent_id = ?")
-        .bind(existing.parent_id ?? null, nowIso, id),
+        .prepare(
+          "UPDATE categories SET parent_id = (SELECT CASE WHEN p.parent_id IS NOT NULL AND p.parent_id != p.id AND EXISTS(SELECT 1 FROM categories gp WHERE gp.id = p.parent_id) THEN p.parent_id ELSE NULL END FROM categories p WHERE p.id = ?), updated_at = ? WHERE parent_id = ?",
+        )
+        .bind(id, nowIso, id),
       db.prepare("DELETE FROM categories WHERE id = ?").bind(id),
       prepareCacheEpochBumpStatement(db, nowIso),
     ]);

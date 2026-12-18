@@ -75,9 +75,9 @@ const categoryOptions = computed<RinSelectOption[]>(() => {
     for (const node of nodes) {
       if (visited.has(node.id)) continue;
       visited.add(node.id);
-      const prefix = depth > 0 ? `${"\u2003".repeat(depth)}↳ ` : "";
+      const prefix = depth > 0 ? `${"\u2003".repeat(Math.min(depth, 6))}↳ ` : "";
       opts.push({ value: String(node.id), label: `${prefix}${node.name}` });
-      if (node.children?.length) walk(node.children, depth + 1);
+      if (depth < 32 && node.children?.length) walk(node.children, depth + 1);
     }
   };
   walk(categoryTree.value, 0);
