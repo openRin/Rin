@@ -30,7 +30,7 @@ See the [Deploy Guide](./deploy.md) for detailed token permissions, media storag
 
 ## Initialize and Import
 
-1. Open `https://my-rin-blog.workers.dev/admin/setup` on your new Rin v1 site and complete the Setup Wizard to create your admin account and basic site profile.
+1. Copy your new Rin v1 Worker URL (`https://<worker>.<subdomain>.workers.dev`) printed at the end of the GitHub Actions deploy log (or shown in Cloudflare Dashboard → **Workers & Pages**), open `https://<worker>.<subdomain>.workers.dev/admin/setup`, and complete the Setup Wizard to create your admin account and basic site profile.
 2. If your backup contains embedded images and you want them uploaded automatically during import, configure your media storage first (either bind `MEDIA_BUCKET` to the Worker or configure R2/S3 credentials under **Site Settings → Media Storage**).
 3. Open **Admin → Importer** (`/admin/import`) and switch to the **Rin Backup (.zip)** tab.
 4. Choose the target content locale (defaults to your site's primary locale), check the content scopes you want to restore, upload your `.zip` archive from `v0.3.2`, and click **Run Import**.

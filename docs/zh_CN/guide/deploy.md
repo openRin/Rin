@@ -18,7 +18,7 @@ Rin 只需要 Cloudflare Workers、D1 和 Queues 免费版就能运行。你可�
    - Account → Queues → Edit
    - Account → Account Settings → Read
 3. 打开你的 GitHub 仓库，进入 **Settings → Secrets and variables → Actions → Secrets**，添加 `CLOUDFLARE_API_TOKEN` 和 `CLOUDFLARE_ACCOUNT_ID`。
-4. 在 **Actions** 页面运行部署工作流。首次部署会自动创建 D1 数据库（`DB`）和 Queue（`TASK_QUEUE`），完成后可访问 `https://my-rin-blog.workers.dev/api/v1/health` 确认服务正常，再打开 `https://my-rin-blog.workers.dev/admin/setup` 完成初始化。
+4. 在 **Actions** 页面运行部署工作流。首次部署会自动创建 D1 数据库（`DB`）和 Queue（`TASK_QUEUE`），完成后从部署日志末尾或 Cloudflare Dashboard → **Workers & Pages** 复制实际 Worker 地址（`https://<worker>.<subdomain>.workers.dev`），访问 `https://<worker>.<subdomain>.workers.dev/api/v1/health` 确认服务正常，再打开 `https://<worker>.<subdomain>.workers.dev/admin/setup` 完成初始化。
 
 ### 绑定域名并开启静态页面加速
 

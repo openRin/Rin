@@ -18,7 +18,7 @@ Rin runs on the Cloudflare Workers, D1, and Queues free tier. You can start on `
    - Account → Queues → Edit
    - Account → Account Settings → Read
 3. In your GitHub repository, open **Settings → Secrets and variables → Actions → Secrets** and add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
-4. Open the **Actions** tab and run the deploy workflow. It provisions your D1 database (`DB`) and Queue (`TASK_QUEUE`) automatically. When it finishes, verify `https://my-rin-blog.workers.dev/api/v1/health` and visit `https://my-rin-blog.workers.dev/admin/setup` to complete setup.
+4. Open the **Actions** tab and run the deploy workflow. It provisions your D1 database (`DB`) and Queue (`TASK_QUEUE`) automatically. When it finishes, copy your actual `https://<worker>.<subdomain>.workers.dev` URL printed at the end of the deploy log (or shown in Cloudflare Dashboard → **Workers & Pages**), verify `https://<worker>.<subdomain>.workers.dev/api/v1/health`, and visit `https://<worker>.<subdomain>.workers.dev/admin/setup` to complete setup.
 
 ### Custom domain with Static Page Cache
 

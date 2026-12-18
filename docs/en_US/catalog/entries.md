@@ -47,7 +47,7 @@ plugins/entries/
 | `id` | `entries` |
 | `defaultEnabled` / `locked` | `true` / `true` (locked core plugin; cannot be disabled in Admin) |
 | `ownedTables` | `["entries", "entry_translations"]` |
-| Entrypoints | `server: ./src/server.ts`, `migrations: ./src/migrations.ts`, `ssr: ./src/ssr.tsx`, `admin: ./src/admin.ts` |
+| Entrypoints | `server: ./src/server.ts`, `migrations: ./src/migrations.ts`, `ssr: ./src/ssr.tsx`, `admin: ./src/admin.ts`, `styles: ./src/styles.less`, `islands.EntryAdminActions: ./src/island-admin-actions.ts` |
 | `serverCapabilities.routes` | `["/v1/entries", "/v1/admin/entries", "/v1/admin/ai"]` |
 | `serverCapabilities.publicReadRoutes` | `["/v1/entries"]` |
 | `serverCapabilities.events` | `["admin:settings-sections", "entry:after-publish", "user:before-delete"]` |
@@ -78,6 +78,7 @@ plugins/entries/
 | `GET` | `/api/v1/admin/entries/:id` | Owner or `entries:manage:any` | Fetch entry detail and all translations; pass `includeRenderedHtml=0` to omit compiled HTML |
 | `POST` | `/api/v1/admin/entries` | `entries:manage:own` | Create entry; empty `slug` defaults to numeric ID (`post-<id>` on conflict), enqueues compilation |
 | `PUT` | `/api/v1/admin/entries/:id` | Owner or `entries:manage:any` | Replace entry metadata and translations; unchanged translations skip recompilation |
+| `PATCH` | `/api/v1/admin/entries/:id` | Owner or `entries:manage:any` | Quick-toggle `pinned` or `listed` state and bump the cache epoch |
 | `DELETE` | `/api/v1/admin/entries/:id` | Owner or `entries:manage:any` | Delete entry, emit `media:sync-references` and `entry:after-delete` |
 | `POST` | `/api/v1/admin/entries/batch` | `entries:manage:own` / `any` | Bulk `publish`, `unpublish`, `pin`, `unpin`, or `delete`; emits `entry:after-batch` |
 | `GET` | `/api/v1/admin/entries/stale-renders` | `entries:manage:own` / `any` | List translations in `edge-fallback` or with `render_version < targetVersion` |

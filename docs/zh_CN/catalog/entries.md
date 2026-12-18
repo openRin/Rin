@@ -47,7 +47,7 @@ plugins/entries/
 | `id` | `entries` |
 | `defaultEnabled` / `locked` | `true` / `true`（核心锁定插件，不可在后台禁用） |
 | `ownedTables` | `["entries", "entry_translations"]` |
-| 入口文件 | `server: ./src/server.ts`、`migrations: ./src/migrations.ts`、`ssr: ./src/ssr.tsx`、`admin: ./src/admin.ts` |
+| 入口文件 | `server: ./src/server.ts`、`migrations: ./src/migrations.ts`、`ssr: ./src/ssr.tsx`、`admin: ./src/admin.ts`、`styles: ./src/styles.less`、`islands.EntryAdminActions: ./src/island-admin-actions.ts` |
 | `serverCapabilities.routes` | `["/v1/entries", "/v1/admin/entries", "/v1/admin/ai"]` |
 | `serverCapabilities.publicReadRoutes` | `["/v1/entries"]` |
 | `serverCapabilities.events` | `["admin:settings-sections", "entry:after-publish", "user:before-delete"]` |
@@ -78,6 +78,7 @@ plugins/entries/
 | `GET` | `/api/v1/admin/entries/:id` | 作者本人或 `entries:manage:any` | 获取单篇详情及全部译文；传 `includeRenderedHtml=0` 可省略编译 HTML |
 | `POST` | `/api/v1/admin/entries` | `entries:manage:own` | 创建文章/页面，空 `slug` 自动回落为数字 ID（冲突时为 `post-<id>`），异步入队编译 |
 | `PUT` | `/api/v1/admin/entries/:id` | 作者本人或 `entries:manage:any` | 全量更新文章与译文；正文未变化的译文跳过重复编译 |
+| `PATCH` | `/api/v1/admin/entries/:id` | 作者本人或 `entries:manage:any` | 快捷切换 `pinned` 或 `listed` 状态并推进缓存纪元 |
 | `DELETE` | `/api/v1/admin/entries/:id` | 作者本人或 `entries:manage:any` | 删除文章，触发 `media:sync-references` 与 `entry:after-delete` |
 | `POST` | `/api/v1/admin/entries/batch` | `entries:manage:own` / `any` | 批量执行 `publish`、`unpublish`、`pin`、`unpin`、`delete`，触发 `entry:after-batch` |
 | `GET` | `/api/v1/admin/entries/stale-renders` | `entries:manage:own` / `any` | 查询处于 `edge-fallback` 或 `render_version < targetVersion` 的待升级译文 |

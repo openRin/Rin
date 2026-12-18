@@ -23,7 +23,8 @@ flowchart LR
 
 - **Unified Post List**: View, batch-manage, or create posts under **Admin → Posts** (any legacy standalone pages remain visible and editable here while keeping their original URLs).
 - **About & Featured Links**: To add an About link or similar destination, write a regular post (optionally unchecking public feed listing) and pin its link in **Site Settings → Navigation Menu**.
-- **Markdown Writing**: Built-in support for GitHub-flavored Markdown, code highlighting, five callout styles, math formulas, and Mermaid diagrams (loaded lazily on read).
+- **Markdown Writing**: Built-in support for GitHub-flavored Markdown, code highlighting, five callout styles, math formulas, Mermaid diagrams (loaded lazily on read), and safe inline HTML/CSS blocks; uploading or pasting raster images automatically embeds BlurHash placeholders for smooth loading.
+- **Quick Post Actions**: Signed-in admins automatically see inline **Edit** and **Pin / Unpin** controls in the article meta bar on public post pages, with zero extra requests or overhead for anonymous visitors.
 - **Multilingual Content**: Switch active locales in the editor tab bar to maintain localized titles, summaries, and bodies for the same post.
 - **Unified Image Cropper & Cover**: Use the built-in image uploader to upload files, import by URL, and crop cover images to ratio before saving directly to the media library.
 

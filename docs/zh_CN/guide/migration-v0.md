@@ -30,7 +30,7 @@
 
 ## 初始化并导入备份
 
-1. 访问新站点的 `https://my-rin-blog.workers.dev/admin/setup`，按引导完成管理员账号与站点基础信息初始化。
+1. 从 GitHub Actions 部署日志末尾或 Cloudflare Dashboard → **Workers & Pages** 复制新站点的实际地址（`https://<worker>.<subdomain>.workers.dev`），访问 `https://<worker>.<subdomain>.workers.dev/admin/setup` 按引导完成管理员账号与站点基础信息初始化。
 2. 如果旧站包含图片且希望在导入时自动转存到新站媒体库，建议先在 **站点设置 → 媒体存储**（或 Worker 的 `MEDIA_BUCKET` R2 绑定）配置好新站的对象存储。
 3. 进入管理后台左侧的 **内容导入**（`/admin/import`），切换到 **Rin 备份包 (.zip)** 选项卡。
 4. 选择导入后的目标语言（默认跟随站点主语言），并按需勾选要导入的内容范围，上传从 `v0.3.2` 导出的 `.zip` 备份包，点击 **开始导入**。
