@@ -235,4 +235,197 @@ describe("SSR Plugin System v2", () => {
     expect(json.items[0]?.status).toBe("ok");
     expect(json.items[0]?.html).toContain('data-count="42"');
   });
+
+  test("forwards extendPageBatch('entry') state.extras into entries:detail slotModel.extras for entry:after-prose", async () => {
+    const { default: entriesSsrPlugin } = await import("@openrin/plugin-entries/ssr");
+    const t = await loadTranslator("en");
+    const host = createTestSsrHost([
+      { id: "entries", defaultEnabled: true, load: () => entriesSsrPlugin },
+      {
+        id: "entry-notice",
+        defaultEnabled: true,
+        load: () =>
+          defineSsrPlugin({
+            id: "entry-notice",
+            inject: ["ssr"],
+            apply(ctx) {
+              const ssr = ctx.require("ssr");
+              ctx.onDispose(
+                ssr.extendPageBatch("entry", ({ db, params }) => {
+                  const subQuery = params.subQuery as string | undefined;
+                  const bindArgs = params.bindArgs as unknown[] | undefined;
+                  if (!subQuery || !bindArgs) return null;
+                  return {
+                    statements: [
+                      db
+                        .prepare(
+                          `SELECT notice_text FROM entry_notices WHERE entry_id = ${subQuery}`,
+                        )
+                        .bind(...bindArgs),
+                    ],
+                    parse(results, state) {
+                      const row = results[0]?.results?.[0] as { notice_text?: string } | undefined;
+                      const extras = (state.extras as Record<string, unknown> | undefined) ?? {};
+                      extras.entryNotice = row?.notice_text ?? null;
+                      state.extras = extras;
+                    },
+                  };
+                }),
+              );
+              ctx.onDispose(
+                ssr.addSlot("entry:after-prose", ({ mode, model }) => {
+                  if (mode !== "entry") return null;
+                  const extras = model.extras as { entryNotice?: string | null } | undefined;
+                  if (!extras?.entryNotice) return null;
+                  return <aside data-entry-notice="true">{extras.entryNotice}</aside>;
+                }),
+              );
+            },
+          }),
+      },
+    ]);
+
+    const modules = {
+      entries: true,
+      "entry-notice": true,
+      tags: false,
+      comments: false,
+      search: false,
+      moments: false,
+      friends: false,
+      analytics: false,
+      "analytics-insights": false,
+      "ai-summary": false,
+      importer: false,
+      notifications: false,
+      mcp: false,
+    };
+    await host.reconcile(modules, 1);
+
+    const fakeDb = {
+      prepare(sqlText: string) {
+        return {
+          bind(..._args: unknown[]) {
+            return { sqlText };
+          },
+        };
+      },
+      async batch(stmts: Array<{ sqlText: string }>) {
+        return stmts.map((stmt) => {
+          if (stmt.sqlText.includes("FROM entry_notices")) {
+            return { results: [{ notice_text: "CC BY-SA 4.0 License" }] };
+          }
+          if (stmt.sqlText.includes("FROM entry_translations")) {
+            return {
+              results: [
+                {
+                  locale: "en",
+                  title: "Hello Notice",
+                  summary: "Summary",
+                  content_md: "Body",
+                  rendered_html: "<p>EntryProseBody</p>",
+                  plain_text: "EntryProseBody",
+                  toc_json: "[]",
+                  features_json: "{}",
+                  render_version: 2,
+                  render_mode: "browser-full",
+                  ai_summary: null,
+                },
+              ],
+            };
+          }
+          if (stmt.sqlText.includes("FROM entries e")) {
+            return {
+              results: [
+                {
+                  id: 9,
+                  slug: "hello-notice",
+                  type: "post",
+                  status: "published",
+                  pinned: 0,
+                  listed: 1,
+                  cover_image: null,
+                  published_at: "2026-12-18T00:00:00.000Z",
+                  updated_at: "2026-12-18T00:00:00.000Z",
+                  author_id: 1,
+                  username: "xeu",
+                  display_name: "Xeu",
+                  avatar_url: null,
+                },
+              ],
+            };
+          }
+          return { results: [] };
+        });
+      },
+    } as unknown as D1Database;
+
+    const publicSite = {
+      initialized: true,
+      siteName: "Rin",
+      siteDescription: "Blog",
+      siteAvatar: "",
+      activeThemeId: "classic",
+      themeSettings: {},
+      i18n: {
+        defaultLocale: "en" as const,
+        enabledLocales: ["en" as const],
+        showUntranslatedInList: true,
+      },
+      modules,
+      cacheEpoch: 1,
+      pageSize: 10,
+    };
+
+    const matched = await host.matchAndLoadPage(
+      "/post/hello-notice",
+      new URL("https://rin.example/post/hello-notice"),
+      fakeDb,
+      publicSite as unknown as Record<string, unknown>,
+      "en",
+    );
+    expect(matched).not.toBeNull();
+    expect((matched!.loaded.slotModel?.extras as { entryNotice?: string })?.entryNotice).toBe(
+      "CC BY-SA 4.0 License",
+    );
+
+    const siteViewModel: ThemeSiteViewModel = {
+      siteName: "Rin",
+      siteDescription: "Blog",
+      siteAvatar: "",
+      siteFavicon: "",
+      footerHtml: "",
+      initialized: true,
+      embeddedAdminEnabled: true,
+      locale: "en",
+      defaultLocale: "en",
+      enabledLocales: ["en"],
+      localeLinks: [],
+      navItems: [],
+      modules,
+      themeSettings: {},
+      t,
+    };
+
+    const html = await renderHtmlDocument(
+      renderThemeRoute(new URL("https://rin.example/post/hello-notice"), {
+        mode: "plugin",
+        site: publicSite,
+        siteViewModel,
+        resolvedLocale: {
+          locale: "en",
+          strippedPath: "/post/hello-notice",
+          hasPrefix: false,
+          isDefault: true,
+        },
+        theme: themeClassic,
+        ssrHost: host,
+        pluginPage: matched!,
+      }),
+    );
+
+    expect(html).toContain('data-entry-notice="true"');
+    expect(html).toContain("CC BY-SA 4.0 License");
+    expect(html.indexOf("CC BY-SA 4.0 License")).toBeGreaterThan(html.indexOf("EntryProseBody"));
+  });
 });

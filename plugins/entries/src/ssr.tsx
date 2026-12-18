@@ -209,6 +209,7 @@ export const entriesSsrPlugin = defineSsrPlugin({
               entry: built.entry,
               stats: built.stats,
               comments: built.comments,
+              extras: built.extras ?? batch.extras ?? {},
               locale,
               defaultLocale,
               siteOrigin: matchCtx.url.origin,
