@@ -11,6 +11,8 @@ import {
 const CF_API_BASE = "https://api.cloudflare.com/client/v4";
 const CLIENT_ASSET_DIRS = ["assets", "fonts"] as const;
 const DEPLOY_NONCE_TTL_MS = 5 * 60_000;
+const RETRYABLE_REFRESH_STATUSES = new Set([404, 502, 503, 504]);
+const DEFAULT_RETRY_DELAYS_MS = [2000, 4000, 6000] as const;
 
 export interface TriggerDeployRefreshParams {
   clientDistDir: string;
@@ -19,6 +21,7 @@ export interface TriggerDeployRefreshParams {
   accountId?: string;
   apiToken?: string;
   fetchImpl?: typeof fetch;
+  retryDelaysMs?: readonly number[];
 }
 
 export interface TriggerDeployRefreshResult {
@@ -202,27 +205,40 @@ export async function triggerDeployMirrorRefreshIfNeeded(
     data: { nonce, expiresAt: Date.now() + DEPLOY_NONCE_TTL_MS },
   });
 
+  const retryDelaysMs = params.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
   let errorMessage = "";
-  try {
-    const res = await fetchImpl(`https://${params.primaryDomain}/api/v1/mirror/deploy-refresh`, {
-      method: "POST",
-      headers: {
-        "X-Rin-Deploy-Nonce": nonce,
-      },
-    });
-    if (res.ok) {
-      await res.body?.cancel().catch(() => {});
-      await putR2ObjectJson({
-        ...r2Base,
-        key: ASSETS_HASH_KEY,
-        data: { hash: nextHash, updatedAt: new Date().toISOString() },
+  for (let attempt = 0; attempt <= retryDelaysMs.length; attempt += 1) {
+    try {
+      const res = await fetchImpl(`https://${params.primaryDomain}/api/v1/mirror/deploy-refresh`, {
+        method: "POST",
+        headers: {
+          "X-Rin-Deploy-Nonce": nonce,
+        },
       });
-      return { action: "refreshed", nextHash, prevHash };
+      if (res.ok) {
+        await res.body?.cancel().catch(() => {});
+        await putR2ObjectJson({
+          ...r2Base,
+          key: ASSETS_HASH_KEY,
+          data: { hash: nextHash, updatedAt: new Date().toISOString() },
+        });
+        return { action: "refreshed", nextHash, prevHash };
+      }
+      const detail = (await res.text().catch(() => "")).trim().slice(0, 200);
+      errorMessage = `HTTP ${res.status}${detail ? `: ${detail}` : ""}`;
+      if (!RETRYABLE_REFRESH_STATUSES.has(res.status) || attempt >= retryDelaysMs.length) {
+        break;
+      }
+    } catch (err) {
+      errorMessage = err instanceof Error ? err.message : String(err);
+      if (attempt >= retryDelaysMs.length) {
+        break;
+      }
     }
-    const detail = (await res.text().catch(() => "")).trim().slice(0, 200);
-    errorMessage = `HTTP ${res.status}${detail ? `: ${detail}` : ""}`;
-  } catch (err) {
-    errorMessage = err instanceof Error ? err.message : String(err);
+    const delayMs = retryDelaysMs[attempt] ?? 0;
+    if (delayMs > 0) {
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
   }
 
   await deleteR2ObjectBestEffort({ ...r2Base, key: DEPLOY_NONCE_KEY });

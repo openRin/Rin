@@ -198,6 +198,7 @@ describe("client assets fingerprint & deploy refresh trigger", () => {
         accountId: "acc-123",
         apiToken: "tok-123",
         fetchImpl: mockFetch,
+        retryDelaysMs: [0, 0],
       };
 
       // 1. Uninitialized site: stores initial hash without triggering refresh
@@ -231,6 +232,30 @@ describe("client assets fingerprint & deploy refresh trigger", () => {
       expect(JSON.parse(r2Objects.get(MIRROR_DIRTY_KEY)!).dirty).toBe(true);
       // Hash remains previous hash so next deploy retries cleanly if not rebuilt
       expect(JSON.parse(r2Objects.get(ASSETS_HASH_KEY)!).hash).toBe(r3.nextHash);
+
+      // 5. Transient 404 during Worker edge propagation retries and succeeds on 202
+      let propagationAttempts = 0;
+      const retryFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        if (url === "https://demo.openrin.org/api/v1/mirror/deploy-refresh") {
+          propagationAttempts += 1;
+          if (propagationAttempts < 2) {
+            return new Response("Not Found", { status: 404 });
+          }
+          r2Objects.delete(DEPLOY_NONCE_KEY);
+          return Response.json({ ok: true, queued: true }, { status: 202 });
+        }
+        return mockFetch(input, init);
+      }) as typeof fetch;
+      const r5 = await triggerDeployMirrorRefreshIfNeeded({
+        ...base,
+        fetchImpl: retryFetch,
+        retryDelaysMs: [0, 0],
+      });
+      expect(r5.action).toBe("refreshed");
+      expect(propagationAttempts).toBe(2);
+      expect(JSON.parse(r2Objects.get(ASSETS_HASH_KEY)!).hash).toBe(r5.nextHash);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
