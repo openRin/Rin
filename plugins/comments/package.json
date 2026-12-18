@@ -7,20 +7,20 @@
     "check": "tsc --runExternalCode --noEmit"
   },
   "dependencies": {
-    "@openrin/contracts": "1.0.1-alpha17",
-    "@openrin/core": "1.0.1-alpha17",
-    "@openrin/db": "1.0.1-alpha17",
-    "@openrin/i18n": "1.0.1-alpha17",
-    "@openrin/plugin-kernel": "1.0.1-alpha17",
-    "@openrin/server": "1.0.1-alpha17",
-    "@openrin/theme-sdk": "1.0.1-alpha17",
-    "@openrin/ui": "1.0.1-alpha17",
+    "@openrin/contracts": "1.0.1-alpha18",
+    "@openrin/core": "1.0.1-alpha18",
+    "@openrin/db": "1.0.1-alpha18",
+    "@openrin/i18n": "1.0.1-alpha18",
+    "@openrin/plugin-kernel": "1.0.1-alpha18",
+    "@openrin/server": "1.0.1-alpha18",
+    "@openrin/theme-sdk": "1.0.1-alpha18",
+    "@openrin/ui": "1.0.1-alpha18",
     "lucide": "^1.0.0",
     "lucide-vue-next": "^1.0.0",
-    "@openrin/admin-runtime": "1.0.1-alpha17",
-    "@openrin/admin-ui": "1.0.1-alpha17",
+    "@openrin/admin-runtime": "1.0.1-alpha18",
+    "@openrin/admin-ui": "1.0.1-alpha18",
     "@openrin/blog-core": "workspace:*",
-    "@openrin/jsx": "1.0.1-alpha17"
+    "@openrin/jsx": "1.0.1-alpha18"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "latest",

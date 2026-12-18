@@ -10,7 +10,7 @@
 
 ```text
 plugins/comments/
-├── rin-plugin.json
+├── rin.plugin.json
 └── src/
     ├── server.ts                  # Server entry, notifier events, settings & analytics overview batch hook
     ├── server/

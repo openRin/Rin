@@ -8,7 +8,7 @@
 
 ```text
 plugins/db-migrator/
-├── rin-plugin.json
+├── rin.plugin.json
 ├── package.json
 └── src/
     ├── server.ts                        # 服务端入口：/v1/admin/db-migrator 路由与 3 个 Queue 消费者

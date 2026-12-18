@@ -8,7 +8,7 @@ Source lives in `plugins/analytics-insights/`:
 
 ```text
 plugins/analytics-insights/
-├── rin-plugin.json
+├── rin.plugin.json
 ├── package.json
 └── src/
     ├── server.ts                         # Server entry: visit sink service, admin routes, cron compaction, comment listener

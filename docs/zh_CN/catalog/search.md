@@ -12,7 +12,7 @@
 
 ```text
 plugins/search/
-├── rin-plugin.json
+├── rin.plugin.json
 └── src/
     ├── server.ts            # 服务端入口、提供 search DI 服务、监听 entry:after-* 同步索引
     ├── server/

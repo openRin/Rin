@@ -13,16 +13,16 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@openrin/admin-runtime": "1.0.1-alpha17",
-    "@openrin/admin-ui": "1.0.1-alpha17",
+    "@openrin/admin-runtime": "1.0.1-alpha18",
+    "@openrin/admin-ui": "1.0.1-alpha18",
     "@openrin/blog-core": "workspace:*",
-    "@openrin/contracts": "1.0.1-alpha17",
-    "@openrin/core": "1.0.1-alpha17",
-    "@openrin/i18n": "1.0.1-alpha17",
-    "@openrin/plugin-kernel": "1.0.1-alpha17",
-    "@openrin/server": "1.0.1-alpha17",
-    "@openrin/ui": "1.0.1-alpha17",
-    "@openrin/web-host": "1.0.1-alpha17",
+    "@openrin/contracts": "1.0.1-alpha18",
+    "@openrin/core": "1.0.1-alpha18",
+    "@openrin/i18n": "1.0.1-alpha18",
+    "@openrin/plugin-kernel": "1.0.1-alpha18",
+    "@openrin/server": "1.0.1-alpha18",
+    "@openrin/ui": "1.0.1-alpha18",
+    "@openrin/web-host": "1.0.1-alpha18",
     "lucide-vue-next": "^1.0.0"
   },
   "devDependencies": {

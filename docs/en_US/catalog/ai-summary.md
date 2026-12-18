@@ -8,7 +8,7 @@ Source lives in `plugins/ai-summary/`. It requires no standalone D1 migrations�
 
 ```text
 plugins/ai-summary/
-├── rin-plugin.json
+├── rin.plugin.json
 ├── package.json
 └── src/
     ├── config.ts                    # Plugin config schema (autoSummarizeOnPublish)
@@ -28,7 +28,7 @@ plugins/ai-summary/
 
 ## Manifest, Capabilities & Config Schema
 
-### `rin-plugin.json`
+### `rin.plugin.json`
 
 | Field | Value |
 | --- | --- |

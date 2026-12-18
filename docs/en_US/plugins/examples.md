@@ -4,9 +4,9 @@ These three end-to-end examples align directly with Rin's actual kernel and SDKs
 
 ## Example 1: Full-Stack Guestbook Plugin
 
-A complete full-stack plugin typically includes `rin-plugin.json`, D1 migrations, server routes + declarative Admin resources, optional MCP tools, SSR pages/slots, a zero-Vue client island, and a config schema.
+A complete full-stack plugin typically includes `rin.plugin.json`, D1 migrations, server routes + declarative Admin resources, optional MCP tools, SSR pages/slots, a zero-Vue client island, and a config schema.
 
-### 1.1 Manifest `rin-plugin.json`
+### 1.1 Manifest `rin.plugin.json`
 
 ```json
 {
@@ -378,7 +378,7 @@ sequenceDiagram
   Consumer->>Store: "Idempotency check -> Update D1 / bump cache_epoch"
 ```
 
-### `rin-plugin.json`
+### `rin.plugin.json`
 
 ```json
 {
@@ -444,7 +444,7 @@ Use `admin:settings-sections` to integrate plugin settings into Rin's native Set
 
 ### 3.1 Registering an `AdminSettingsSection`
 
-Declare the event in `rin-plugin.json` for AOT activation:
+Declare the event in `rin.plugin.json` for AOT activation:
 
 ```json
 {

@@ -8,7 +8,7 @@
 
 ```text
 plugins/importer/
-├── rin-plugin.json
+├── rin.plugin.json
 ├── package.json
 └── src/
     ├── server.ts                            # 服务端入口：延迟挂载 /v1/admin/import

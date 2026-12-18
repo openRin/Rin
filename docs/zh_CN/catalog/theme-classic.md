@@ -8,7 +8,7 @@
 
 ```text
 packages/theme-classic/
-├── rin-plugin.json
+├── rin.plugin.json
 ├── package.json
 └── src/
     ├── index.ts                     # defineTheme 入口：导出 Layout、9 个页面与样式资产
@@ -52,7 +52,7 @@ packages/theme-classic/
 
 ## 清单、元数据与主题设置 Schema
 
-### `rin-plugin.json`
+### `rin.plugin.json`
 
 | 字段 | 值 |
 | --- | --- |

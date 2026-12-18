@@ -8,7 +8,7 @@ Source lives in `packages/theme-classic/` and strictly respects Rin's theme boun
 
 ```text
 packages/theme-classic/
-├── rin-plugin.json
+├── rin.plugin.json
 ├── package.json
 └── src/
     ├── index.ts                     # defineTheme entry: Layout, 9 page components & stylesheet asset
@@ -52,7 +52,7 @@ packages/theme-classic/
 
 ## Manifest, Metadata & Settings Schema
 
-### `rin-plugin.json`
+### `rin.plugin.json`
 
 | Field | Value |
 | --- | --- |

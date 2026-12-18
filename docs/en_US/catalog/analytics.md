@@ -8,7 +8,7 @@ Source lives in `plugins/analytics/` with four entry points (`server`, `ssr`, `a
 
 ```text
 plugins/analytics/
-├── rin-plugin.json
+├── rin.plugin.json
 ├── package.json
 └── src/
     ├── server.ts                         # Server entry: mounts routes, provides service, registers MCP tool
@@ -32,7 +32,7 @@ plugins/analytics/
 
 ## Manifest & Capabilities
 
-Key fields in `rin-plugin.json`:
+Key fields in `rin.plugin.json`:
 
 | Field | Value |
 | --- | --- |

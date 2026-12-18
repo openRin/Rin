@@ -8,7 +8,7 @@ Source lives in `plugins/r2-mirror/`. Its `package.json` exports `./types`, `./m
 
 ```text
 plugins/r2-mirror/
-├── rin-plugin.json
+├── rin.plugin.json
 ├── package.json
 └── src/
     ├── server.ts                            # Server entry: /v1/admin/mirror routes & r2Cache settings section

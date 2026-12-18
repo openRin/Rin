@@ -12,7 +12,7 @@
 
 ```text
 plugins/tags/
-├── rin-plugin.json
+├── rin.plugin.json
 └── src/
     ├── server.ts                  # 服务端插件入口、7 个事件监听与 /v1/tags 懒加载路由
     ├── server/

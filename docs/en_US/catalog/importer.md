@@ -8,7 +8,7 @@ Source lives in `plugins/importer/`. It owns no separate D1 tables and writes di
 
 ```text
 plugins/importer/
-├── rin-plugin.json
+├── rin.plugin.json
 ├── package.json
 └── src/
     ├── server.ts                            # Server entry: lazily mounts /v1/admin/import

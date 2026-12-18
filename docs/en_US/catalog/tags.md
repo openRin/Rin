@@ -12,7 +12,7 @@
 
 ```text
 plugins/tags/
-├── rin-plugin.json
+├── rin.plugin.json
 └── src/
     ├── server.ts                  # Server plugin entry, 7 event listeners & lazy /v1/tags route
     ├── server/

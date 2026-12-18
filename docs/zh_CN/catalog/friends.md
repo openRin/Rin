@@ -12,7 +12,7 @@
 
 ```text
 plugins/friends/
-├── rin-plugin.json
+├── rin.plugin.json
 └── src/
     ├── server.ts                  # 服务端入口、Cron、通知事件、设置段、声明式资源注册
     ├── server/

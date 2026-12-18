@@ -15,7 +15,7 @@ export function findDemoContentDir(workspaceRoot: string): string {
     const contentDir = join(dir, "content");
     if (existsSync(join(contentDir, "manifest.json"))) {
       let isDemoPlugin = false;
-      const pluginManifest = join(dir, "rin-plugin.json");
+      const pluginManifest = join(dir, "rin.plugin.json");
       if (existsSync(pluginManifest)) {
         try {
           const parsed = JSON.parse(readFileSync(pluginManifest, "utf8")) as { id?: string };

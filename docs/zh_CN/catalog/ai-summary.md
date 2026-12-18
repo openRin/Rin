@@ -8,7 +8,7 @@
 
 ```text
 plugins/ai-summary/
-├── rin-plugin.json
+├── rin.plugin.json
 ├── package.json
 └── src/
     ├── config.ts                    # 插件配置 Schema（autoSummarizeOnPublish）
@@ -28,7 +28,7 @@ plugins/ai-summary/
 
 ## 清单、能力与配置 Schema
 
-### `rin-plugin.json`
+### `rin.plugin.json`
 
 | 字段 | 值 |
 | --- | --- |

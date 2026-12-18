@@ -107,7 +107,7 @@ These plugins live in `plugins/*` and are **not installed by default**. Enable t
 
 If you want to build a plugin or theme yourself, check out the developer guides:
 
-- [Plugin Architecture & Manifest (`rin-plugin.json`)](../plugins/overview.md): Manifest fields, entrypoints, disabling, and purging.
+- [Plugin Architecture & Manifest (`rin.plugin.json`)](../plugins/overview.md): Manifest fields, entrypoints, disabling, and purging.
 - [Theme Development Guide](../plugins/theme-development.md): Directory layout, required pages, slots, and styling.
 - [Feature Plugin Development](../plugins/module-development.md): Server routes, KV storage, MCP tools, and D1 migrations.
 - [Admin Console Extensions](../plugins/admin-extensions.md): Declarative CRUD resources and custom Vue extensions.
@@ -119,7 +119,7 @@ If you want to build a plugin or theme yourself, check out the developer guides:
 bun add -D @openrin/plugin-kernel @openrin/contracts @openrin/theme-sdk
 ```
 
-`rin-plugin.json`:
+`rin.plugin.json`:
 
 ```json
 {

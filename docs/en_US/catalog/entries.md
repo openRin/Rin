@@ -12,7 +12,7 @@
 
 ```text
 plugins/entries/
-├── rin-plugin.json
+├── rin.plugin.json
 └── src/
     ├── server.ts                  # Server plugin entry, Queue handlers, AI settings, entry.published notifier
     ├── server/

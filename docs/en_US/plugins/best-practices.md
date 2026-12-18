@@ -29,7 +29,7 @@ Rin enforces a strictly downward Acyclic DAG across all workspace packages (`AGE
 
 - **Wrap Every Registration in `ctx.onDispose(...)`**: Pass every `Disposer` returned by `router.route`, `router.lazy`, `queue.register`, `cron.register`, `resources.register`, `mcp.registerApiTool`, `ssr.addPage`, and `admin.addRoute` to `ctx.onDispose(...)` so disabling the plugin cleanly tears down everything in reverse order (LIFO).
 - **Required vs Optional `inject`**: Put hard dependencies in top-level `inject: { required: ["router"] }`. Put collaborative services (`mcp`, `resources`, `queue`, `notifier`, `ssrMedia`) in `optional` or `ctx.inject(["mcp"], ...)` inside `apply` so disabling one plugin never breaks another.
-- **Declare `serverCapabilities` for AOT Activation**: If your plugin subscribes to events like `admin:settings-sections` or `entry:after-publish`, list them in `rin-plugin.json` under `serverCapabilities.events`; otherwise AOT dispatch will not activate your plugin on cold start.
+- **Declare `serverCapabilities` for AOT Activation**: If your plugin subscribes to events like `admin:settings-sections` or `entry:after-publish`, list them in `rin.plugin.json` under `serverCapabilities.events`; otherwise AOT dispatch will not activate your plugin on cold start.
 - **Implement `onUninstall`**: Declare `ownedTables` on your plugin and use `onUninstall({ db, kv })` for any extra cleanup (the host automatically drops `ownedTables`, KV keys, settings, and migration records during Purge).
 
 ## 4. Security & UI Discipline

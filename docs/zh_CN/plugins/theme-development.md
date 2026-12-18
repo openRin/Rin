@@ -8,7 +8,7 @@ Rin 主题通过 `@openrin/theme-sdk` 的同步 JSX 模板引擎在边缘直接�
 
 ```text
 my-rin-theme/
-├── rin-plugin.json
+├── rin.plugin.json
 ├── package.json
 ├── tsconfig.json
 └── src/
@@ -51,7 +51,7 @@ bun add -D @openrin/theme-sdk @openrin/contracts @openrin/i18n @openrin/ui lucid
 }
 ```
 
-### 清单文件 `rin-plugin.json`
+### 清单文件 `rin.plugin.json`
 
 ```json
 {

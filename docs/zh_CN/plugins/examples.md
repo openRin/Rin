@@ -4,9 +4,9 @@
 
 ## 示例 1：全栈留言板插件（Guestbook）
 
-一个完整的全栈插件通常包含：`rin-plugin.json`、D1 迁移、服务端路由与声明式后台资源、可选 MCP 工具、SSR 页面与插槽、零框架客户端岛屿以及配置 Schema。
+一个完整的全栈插件通常包含：`rin.plugin.json`、D1 迁移、服务端路由与声明式后台资源、可选 MCP 工具、SSR 页面与插槽、零框架客户端岛屿以及配置 Schema。
 
-### 1.1 清单文件 `rin-plugin.json`
+### 1.1 清单文件 `rin.plugin.json`
 
 ```json
 {
@@ -378,7 +378,7 @@ sequenceDiagram
   Consumer->>Store: "幂等检查 -> 写入 D1 / 递增 cache_epoch"
 ```
 
-### `rin-plugin.json`
+### `rin.plugin.json`
 
 ```json
 {
@@ -444,7 +444,7 @@ export default defineServerPlugin({
 
 ### 3.1 注册 `AdminSettingsSection`
 
-首先在 `rin-plugin.json` 中声明事件以触发 AOT 激活：
+首先在 `rin.plugin.json` 中声明事件以触发 AOT 激活：
 
 ```json
 {

@@ -57,7 +57,7 @@ Test route handlers directly with `Router.request()`, or mount the plugin on `cr
 
 ## Release Checklist
 
-- `manifestVersion: 2` is set in `rin-plugin.json`.
+- `manifestVersion: 2` is set in `rin.plugin.json`.
 - Themes export `Layout: (props: ThemeLayoutProps) => SsrNode`.
 - Any user-supplied HTML or SVG passes through `sanitizeRenderedHtml` (`@openrin/markdown/edge`).
 - Public pages remain user-agnostic for caching; per-request or per-user dynamic regions use `<cf-live>`.

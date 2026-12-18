@@ -10,7 +10,7 @@
 
 ```text
 plugins/media/
-├── rin-plugin.json
+├── rin.plugin.json
 └── src/
     ├── server.ts                  # 服务端入口、storage 设置段、Queue 任务与 media:* 事件监听
     ├── server/

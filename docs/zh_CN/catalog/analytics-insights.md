@@ -8,7 +8,7 @@
 
 ```text
 plugins/analytics-insights/
-├── rin-plugin.json
+├── rin.plugin.json
 ├── package.json
 └── src/
     ├── server.ts                         # 服务端入口：提供 visit sink、管理接口、Cron 压缩与评论事件监听

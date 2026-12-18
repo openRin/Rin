@@ -12,7 +12,7 @@
 
 ```text
 plugins/entries/
-├── rin-plugin.json
+├── rin.plugin.json
 └── src/
     ├── server.ts                  # 服务端插件入口、Queue 消费者、ai 设置段、entry.published 通知
     ├── server/

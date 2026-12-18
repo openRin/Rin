@@ -161,7 +161,7 @@ export function prepareAnalyticsEventStatement(
     pagePath: normalizedPath,
     region: normalizedRegion,
     ip: normalizedIp,
-    entryId: input.entryId,
+    resourceId: input.entryId,
   });
 
   const sql =

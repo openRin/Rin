@@ -8,7 +8,7 @@
 
 ```text
 plugins/r2-mirror/
-├── rin-plugin.json
+├── rin.plugin.json
 ├── package.json
 └── src/
     ├── server.ts                            # 服务端入口：/v1/admin/mirror 路由与 r2Cache 设置区注册

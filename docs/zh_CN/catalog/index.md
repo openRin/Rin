@@ -86,7 +86,7 @@ Rin 博客插件遵循按目标运行时拆分的目录结构，由 `@openrin/cl
 
 ```text
 plugins/<id>/
-├── rin-plugin.json        # manifestVersion: 2 清单与 serverCapabilities 声明
+├── rin.plugin.json        # manifestVersion: 2 清单与 serverCapabilities 声明
 ├── package.json
 └── src/
     ├── server.ts          # 服务端插件入口（defineServerPlugin）
@@ -102,4 +102,4 @@ plugins/<id>/
 
 ## API 路由挂载约定
 
-在 `rin-plugin.json` 的 `serverCapabilities.routes` 和 `router.lazy(...)` 中声明的路径均以 `/v1/...` 开头（例如 `/v1/entries`）；`@openrin/web-host` 对外统一将其挂载到 `/api` 前缀下，因此客户端实际请求的 HTTP 路径为 `/api/v1/...`。
+在 `rin.plugin.json` 的 `serverCapabilities.routes` 和 `router.lazy(...)` 中声明的路径均以 `/v1/...` 开头（例如 `/v1/entries`）；`@openrin/web-host` 对外统一将其挂载到 `/api` 前缀下，因此客户端实际请求的 HTTP 路径为 `/api/v1/...`。

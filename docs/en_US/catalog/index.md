@@ -86,7 +86,7 @@ Blog plugins organize code by target runtime so `@openrin/cli` can split and bun
 
 ```text
 plugins/<id>/
-├── rin-plugin.json        # manifestVersion: 2 metadata & serverCapabilities
+├── rin.plugin.json        # manifestVersion: 2 metadata & serverCapabilities
 ├── package.json
 └── src/
     ├── server.ts          # Worker server entrypoint (defineServerPlugin)
@@ -102,4 +102,4 @@ plugins/<id>/
 
 ## API Mount Prefix Convention
 
-Routes declared in `rin-plugin.json` (`serverCapabilities.routes`) and registered via `router.lazy("/v1/...", ...)` omit the `/api` prefix. `@openrin/web-host` mounts the API router at `/api`, so external HTTP callers always hit `/api/v1/...`.
+Routes declared in `rin.plugin.json` (`serverCapabilities.routes`) and registered via `router.lazy("/v1/...", ...)` omit the `/api` prefix. `@openrin/web-host` mounts the API router at `/api`, so external HTTP callers always hit `/api/v1/...`.

@@ -57,7 +57,7 @@ describe("my-theme", () => {
 
 ## 发布前检查
 
-- `rin-plugin.json` 中声明了 `"manifestVersion": 2`。
+- `rin.plugin.json` 中声明了 `"manifestVersion": 2`。
 - 主题在 `RinTheme` 上导出了 `Layout: (props: ThemeLayoutProps) => SsrNode`。
 - 所有用户提交的富文本或 SVG 都经过 `sanitizeRenderedHtml`（`@openrin/markdown/edge`）过滤。
 - 公开页面保持静态可缓存，需要按请求或按用户动态刷新的局部使用 `<cf-live>`。

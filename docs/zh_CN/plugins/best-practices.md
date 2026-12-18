@@ -29,7 +29,7 @@ Rin 的工作区严格遵循自顶向下的无环依赖图（`AGENTS.md`）：
 
 - **全部注册包裹在 `ctx.onDispose(...)` 中**：`router.route`、`router.lazy`、`queue.register`、`cron.register`、`resources.register`、`mcp.registerApiTool`、`ssr.addPage`、`admin.addRoute` 等返回的 `Disposer` 都必须交给 `ctx.onDispose(...)`，插件禁用时宿主会按逆序（LIFO）精确注销。
 - **区分强依赖与可选依赖**：核心必需服务写在顶层 `inject: { required: ["router"] }`；协作型服务（如 `mcp`、`resources`、`queue`、`notifier`、`ssrMedia`）写在 `optional` 或在 `apply` 内使用 `ctx.inject(["mcp"], ...)`，避免目标插件禁用时连带阻塞自身启动。
-- **声明 `serverCapabilities` 以支持 AOT 激活**：若插件订阅了 `admin:settings-sections` 或 `entry:after-publish` 等事件，必须在 `rin-plugin.json` 的 `serverCapabilities.events` 中列出；否则 AOT 分发器在冷启动时不会激活该插件。
+- **声明 `serverCapabilities` 以支持 AOT 激活**：若插件订阅了 `admin:settings-sections` 或 `entry:after-publish` 等事件，必须在 `rin.plugin.json` 的 `serverCapabilities.events` 中列出；否则 AOT 分发器在冷启动时不会激活该插件。
 - **妥善实现 `onUninstall`**：在插件清单和定义中声明 `ownedTables`，并在 `onUninstall({ db, kv })` 中补充清理外部状态（宿主会自动删除 `ownedTables`、KV 数据、配置与迁移记录）。
 
 ## 4. 安全、存储与 UI 规范

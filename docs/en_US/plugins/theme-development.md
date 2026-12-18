@@ -8,7 +8,7 @@ Rin themes render HTML at the edge using Sync JSX from `@openrin/theme-sdk` pair
 
 ```text
 my-rin-theme/
-├── rin-plugin.json
+├── rin.plugin.json
 ├── package.json
 ├── tsconfig.json
 └── src/
@@ -51,7 +51,7 @@ Configure `jsxImportSource` in `tsconfig.json`:
 }
 ```
 
-### Manifest `rin-plugin.json`
+### Manifest `rin.plugin.json`
 
 ```json
 {

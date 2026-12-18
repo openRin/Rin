@@ -12,7 +12,7 @@
 
 ```text
 plugins/friends/
-├── rin-plugin.json
+├── rin.plugin.json
 └── src/
     ├── server.ts                  # Server entry, Cron, notifier event, settings & Declarative Resource
     ├── server/

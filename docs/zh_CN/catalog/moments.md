@@ -10,7 +10,7 @@
 
 ```text
 plugins/moments/
-├── rin-plugin.json
+├── rin.plugin.json
 └── src/
     ├── server.ts                  # 服务端入口、sitemap:urls、moments:compile Queue 任务与 MCP 注册
     ├── server/

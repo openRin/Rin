@@ -8,7 +8,7 @@
 
 ```text
 plugins/analytics/
-├── rin-plugin.json
+├── rin.plugin.json
 ├── package.json
 └── src/
     ├── server.ts                         # 服务端入口：注册路由、服务与 MCP 工具
@@ -32,7 +32,7 @@ plugins/analytics/
 
 ## 清单与能力声明
 
-`rin-plugin.json` 核心字段如下：
+`rin.plugin.json` 核心字段如下：
 
 | 字段 | 值 |
 | --- | --- |

@@ -107,7 +107,7 @@ RIN_PROFILE=status bun run build
 
 如果你想编写自己的插件或主题，可以继续阅读以下文档：
 
-- [插件架构与清单（`rin-plugin.json`）](../plugins/overview.md)：清单格式、入口划分以及禁用和彻底清理机制。
+- [插件架构与清单（`rin.plugin.json`）](../plugins/overview.md)：清单格式、入口划分以及禁用和彻底清理机制。
 - [主题开发指南](../plugins/theme-development.md)：主题目录结构、页面组件、插槽和样式规范。
 - [功能插件开发指南](../plugins/module-development.md)：服务端路由、KV 存储、MCP 工具和数据库迁移。
 - [管理后台扩展](../plugins/admin-extensions.md)：声明式 CRUD 资源和自定义 Vue 扩展。
@@ -119,7 +119,7 @@ RIN_PROFILE=status bun run build
 bun add -D @openrin/plugin-kernel @openrin/contracts @openrin/theme-sdk
 ```
 
-清单文件 `rin-plugin.json`：
+清单文件 `rin.plugin.json`：
 
 ```json
 {

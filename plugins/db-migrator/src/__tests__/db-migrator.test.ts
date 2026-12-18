@@ -306,8 +306,8 @@ describe("db-migrator plugin", () => {
     expect(status.job?.status).toBe("cancelled");
   });
 
-  test("rin-plugin.json declares queue service capability for AOT dispatch and runs under aotDispatch", async () => {
-    const rawManifest = readFileSync(resolve(import.meta.dir, "../../rin-plugin.json"), "utf8");
+  test("rin.plugin.json declares queue service capability for AOT dispatch and runs under aotDispatch", async () => {
+    const rawManifest = readFileSync(resolve(import.meta.dir, "../../rin.plugin.json"), "utf8");
     const manifest = v.parse(RinPluginManifestSchema, JSON.parse(rawManifest));
     const aotSource = generateApiDispatchSource([
       {

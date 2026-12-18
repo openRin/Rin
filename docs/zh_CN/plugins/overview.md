@@ -14,13 +14,13 @@ Rin 将全部 21 个默认内置插件（`admin-console`、`auth`、`turnstile`�
 每次运行 `bun run build`（或 `bun run plugins:sync`）时，`@openrin/cli` 会读取 `rin.config.ts` 以及 `RIN_BUILTIN_PLUGINS`、`RIN_PLUGINS` 和 `RIN_FORCE_PLUGINS`：
 
 1. 从 GitHub 下载对应仓库的压缩包（私有仓库可配置 `GITHUB_TOKEN`），或直接读取 `local:` / `builtin:` 指定的本地目录。
-2. 使用 `RinPluginManifestSchema` 校验每个插件的 `rin-plugin.json`（`manifestVersion: 2`），检查入口文件和插件 ID 是否有冲突。
+2. 使用 `RinPluginManifestSchema` 校验每个插件的 `rin.plugin.json`（`manifestVersion: 2`），检查入口文件和插件 ID 是否有冲突。
 3. 生成 `.rin/generated/*`，将各插件的 `server`、`ssr`、`admin`、`islands`、`styles` 和 `migrations` 分别打包到 `@openrin/web-host` 与 `@openrin/admin-app` 中，并根据 `serverCapabilities` 生成 AOT（Ahead-of-Time）路由位掩码与事件订阅分发器。
 
 ```mermaid
 flowchart LR
   ENV["环境变量: RIN_BUILTIN_PLUGINS / RIN_PLUGINS / RIN_FORCE_PLUGINS"] --> SYNC["@openrin/cli (openrin sync)"]
-  SYNC --> MANIFEST["校验 rin-plugin.json (manifestVersion: 2)"]
+  SYNC --> MANIFEST["校验 rin.plugin.json (manifestVersion: 2)"]
   MANIFEST --> SERVER["server 入口 + migrations + AOT 分发表"]
   MANIFEST --> SSR["ssr 入口 (@openrin/web-host)"]
   MANIFEST --> ADMIN["admin 入口 + configSchema (@openrin/admin-app)"]
@@ -62,7 +62,7 @@ flowchart LR
   KERNEL -. "可选注入 ctx.inject(['mcp'])" .-> MCP["mcp (McpService)"]
 ```
 
-## 清单文件：`rin-plugin.json`
+## 清单文件：`rin.plugin.json`
 
 功能插件示例（`kind: "plugin"`）：
 

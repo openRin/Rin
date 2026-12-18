@@ -8,7 +8,7 @@ Source lives in `plugins/db-migrator/` (opt-in, not enabled in default deploymen
 
 ```text
 plugins/db-migrator/
-├── rin-plugin.json
+├── rin.plugin.json
 ├── package.json
 └── src/
     ├── server.ts                        # Server entry: /v1/admin/db-migrator routes & 3 Queue consumers

@@ -10,7 +10,7 @@
 
 ```text
 plugins/media/
-├── rin-plugin.json
+├── rin.plugin.json
 └── src/
     ├── server.ts                  # Server plugin entry, storage settings, Queue handlers & media:* listeners
     ├── server/

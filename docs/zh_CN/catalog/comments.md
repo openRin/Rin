@@ -10,7 +10,7 @@
 
 ```text
 plugins/comments/
-├── rin-plugin.json
+├── rin.plugin.json
 └── src/
     ├── server.ts                  # 服务端入口、通知事件注册、设置段与统计概览贡献
     ├── server/

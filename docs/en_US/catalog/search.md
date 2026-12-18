@@ -12,7 +12,7 @@
 
 ```text
 plugins/search/
-├── rin-plugin.json
+├── rin.plugin.json
 └── src/
     ├── server.ts            # Server entry, provides `search` DI service, syncs FTS5 on entry:after-*
     ├── server/
