@@ -491,6 +491,46 @@ describe("@openrin/core", () => {
     expect(site.siteFavicon).toBe("/blob/uploads/favicon.png");
   });
 
+  test("fetchSiteContextFast preserves site.navigation activeIcon verbatim from site_settings", async () => {
+    const sqlite = new Database(":memory:");
+    for (const file of [
+      "../../../../migrations/0000_init.sql",
+      "../../../../migrations/0001_moment_translations.sql",
+      "../../../../migrations/0002_entry_translation_order.sql",
+    ]) {
+      sqlite.exec(readFileSync(resolve(import.meta.dir, file), "utf8"));
+    }
+
+    const navConfig = [
+      {
+        id: "home",
+        kind: "builtin" as const,
+        target: "/",
+        visible: true,
+        icon: '<svg viewBox="0 0 24 24"><path d="M3 10L12 3L21 10"/></svg>',
+        activeIcon:
+          '<svg viewBox="0 0 24 24"><path d="M3 10L12 3L21 10" fill="currentColor"/></svg>',
+      },
+      {
+        id: "about",
+        kind: "custom" as const,
+        href: "/about",
+        label: "About",
+        visible: true,
+        icon: "https://cdn.example/about-outline.svg",
+        activeIcon: "https://cdn.example/about-solid.svg",
+      },
+    ];
+
+    sqlite
+      .prepare("INSERT INTO site_settings (key, value_json, is_public) VALUES (?, ?, 1)")
+      .run(SETTING_KEYS.SITE_NAVIGATION, JSON.stringify(navConfig));
+
+    const d1 = createCoreD1TestMock(sqlite);
+    const site = await fetchSiteContextFast(d1);
+    expect(site.navigation).toEqual(navConfig);
+  });
+
   test("fetchPublishedEntriesBatchFast strictly preserves manual summary and auto-excerpts empty summary from plain_text", async () => {
     const sqlite = new Database(":memory:");
     for (const file of [

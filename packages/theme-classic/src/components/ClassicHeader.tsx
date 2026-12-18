@@ -5,18 +5,26 @@ import { Icon, Row } from "@openrin/ui/ssr";
 import { Menu, Search, Settings } from "lucide";
 import type { ClassicLabels } from "../labels.ts";
 
+function resolveNavIcon(item: ThemeNavItem): { svg?: string; url?: string } {
+  if (item.active && (item.activeIconSvg || item.activeIconUrl)) {
+    return { svg: item.activeIconSvg, url: item.activeIconUrl };
+  }
+  return { svg: item.iconSvg, url: item.iconUrl };
+}
+
 function NavIcon({ item }: { item: ThemeNavItem }) {
-  if (item.iconSvg) {
+  const icon = resolveNavIcon(item);
+  if (icon.svg) {
     return (
       <span class="rin-nav-icon" aria-hidden="true">
-        <RawHtml html={item.iconSvg} />
+        <RawHtml html={icon.svg} />
       </span>
     );
   }
-  if (item.iconUrl) {
+  if (icon.url) {
     return (
       <span class="rin-nav-icon" aria-hidden="true">
-        <img src={item.iconUrl} alt="" />
+        <img src={icon.url} alt="" />
       </span>
     );
   }
@@ -24,7 +32,8 @@ function NavIcon({ item }: { item: ThemeNavItem }) {
 }
 
 function DesktopNavLink({ item }: { item: ThemeNavItem }) {
-  const hasIcon = Boolean(item.iconSvg || item.iconUrl);
+  const icon = resolveNavIcon(item);
+  const hasIcon = Boolean(icon.svg || icon.url);
   const isIconOnly = Boolean(item.iconOnly && hasIcon);
   return (
     <a

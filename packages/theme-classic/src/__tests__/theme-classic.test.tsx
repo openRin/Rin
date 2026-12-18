@@ -4,7 +4,11 @@ import { resolve } from "node:path";
 import type { ThemeSettingValues } from "@openrin/contracts/lite";
 import { createTranslator, registerTranslations } from "@openrin/i18n";
 import { renderHtmlDocument } from "@openrin/jsx";
-import { resolveThemeSettings, type ThemeSiteViewModel } from "@openrin/theme-sdk";
+import {
+  buildThemeNavItems,
+  resolveThemeSettings,
+  type ThemeSiteViewModel,
+} from "@openrin/theme-sdk";
 import { buildTocTree } from "../components/ClassicToc.tsx";
 import { isLongCoverlessSummary } from "../components/FeedCard.tsx";
 import { themeClassic } from "../index.ts";
@@ -1200,5 +1204,159 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(classicLess).toContain("line-height: 1.72;");
     expect(classicLess).toContain('&[data-long-summary="true"]');
     expect(classicLess).toContain("mask-image:");
+  });
+
+  test("renders activeIcon on active routes and default icon on inactive routes or when activeIcon is omitted", async () => {
+    const defaultHomeSvg = '<svg viewBox="0 0 24 24"><path d="M3 10L12 3L21 10"/></svg>';
+    const activeHomeSvg =
+      '<svg viewBox="0 0 24 24"><path d="M3 10L12 3L21 10" fill="currentColor"/></svg>';
+    const defaultArchiveSvg =
+      '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16"/></svg>';
+
+    const publicSite = {
+      initialized: true,
+      siteName: "Rin Classic",
+      siteDescription: "A fast blog",
+      siteAvatar: "/avatar.png",
+      siteFavicon: "",
+      footerHtml: "",
+      activeThemeId: "classic",
+      themeSettings: {},
+      i18n: {
+        defaultLocale: "en" as const,
+        enabledLocales: ["en" as const],
+        showUntranslatedInList: true,
+      },
+      modules: createTestSite().modules,
+      cacheEpoch: 1,
+      pageSize: 10,
+      turnstileSiteKey: "",
+      navigation: [
+        {
+          id: "home",
+          kind: "builtin" as const,
+          target: "/",
+          visible: true,
+          icon: defaultHomeSvg,
+          activeIcon: activeHomeSvg,
+        },
+        {
+          id: "archive",
+          kind: "builtin" as const,
+          target: "/archive",
+          visible: true,
+          icon: defaultArchiveSvg,
+        },
+        {
+          id: "about",
+          kind: "custom" as const,
+          href: "/about",
+          label: "About",
+          visible: true,
+          icon: "https://cdn.example/about-outline.svg",
+          activeIcon: "https://cdn.example/about-solid.svg",
+        },
+      ],
+    };
+
+    const pluginNavItems = [
+      { id: "/", label: "Home", path: "/" },
+      { id: "/archive", label: "Archive", path: "/archive" },
+    ];
+    const t = createTranslator("en");
+
+    const homeNavItems = buildThemeNavItems(publicSite, "en", "/", t, pluginNavItems);
+    const aboutNavItems = buildThemeNavItems(publicSite, "en", "/about", t, pluginNavItems);
+    const archiveNavItems = buildThemeNavItems(publicSite, "en", "/archive", t, pluginNavItems);
+
+    for (const headerLayout of ["classic", "compact"] as const) {
+      const desktopNavRe =
+        headerLayout === "classic"
+          ? /<nav class="classic-nav-pill[^"]*"[\s\S]*?<\/nav>/
+          : /<nav class="classic-nav-compact[^"]*"[\s\S]*?<\/nav>/;
+      const mobileMenuRe =
+        /<section id="classic-[^"]+-mobile-menu" class="classic-mobile-menu[^"]*"[\s\S]*?<\/section>/;
+
+      // Active route "/": Home renders activeIconSvg; About renders default outline URL; Archive renders default SVG
+      const homeHtml = await renderHtmlDocument(
+        themeClassic.Layout({
+          site: { ...createTestSite({ headerLayout }), navItems: homeNavItems },
+          render: { origin: "https://rin.example", pathname: "/" },
+        }),
+      );
+      for (const section of [
+        homeHtml.match(desktopNavRe)?.[0] ?? "",
+        homeHtml.match(mobileMenuRe)?.[0] ?? "",
+      ]) {
+        expect(section).toContain(activeHomeSvg);
+        expect(section).not.toContain(defaultHomeSvg);
+        expect(section).toContain('src="https://cdn.example/about-outline.svg"');
+        expect(section).not.toContain('src="https://cdn.example/about-solid.svg"');
+        expect(section).toContain(defaultArchiveSvg);
+      }
+
+      // Active route "/about": Home falls back to defaultHomeSvg; About swaps to active solid URL
+      const aboutHtml = await renderHtmlDocument(
+        themeClassic.Layout({
+          site: { ...createTestSite({ headerLayout }), navItems: aboutNavItems },
+          render: { origin: "https://rin.example", pathname: "/about" },
+        }),
+      );
+      for (const section of [
+        aboutHtml.match(desktopNavRe)?.[0] ?? "",
+        aboutHtml.match(mobileMenuRe)?.[0] ?? "",
+      ]) {
+        expect(section).toContain(defaultHomeSvg);
+        expect(section).not.toContain(activeHomeSvg);
+        expect(section).toContain('src="https://cdn.example/about-solid.svg"');
+        expect(section).not.toContain('src="https://cdn.example/about-outline.svg"');
+      }
+
+      // Active route "/archive" (activeIcon omitted): Archive still renders defaultArchiveSvg cleanly
+      const archiveHtml = await renderHtmlDocument(
+        themeClassic.Layout({
+          site: { ...createTestSite({ headerLayout }), navItems: archiveNavItems },
+          render: { origin: "https://rin.example", pathname: "/archive" },
+        }),
+      );
+      for (const section of [
+        archiveHtml.match(desktopNavRe)?.[0] ?? "",
+        archiveHtml.match(mobileMenuRe)?.[0] ?? "",
+      ]) {
+        expect(section).toContain(defaultArchiveSvg);
+        expect(section).toContain(defaultHomeSvg);
+        expect(section).not.toContain(activeHomeSvg);
+      }
+    }
+
+    // Direct ThemeNavItem with distinct iconSvg + activeIconSvg respects active flag in ClassicHeader
+    const directHtml = await renderHtmlDocument(
+      themeClassic.Layout({
+        site: {
+          ...createTestSite(),
+          navItems: [
+            {
+              label: "Home",
+              href: "/",
+              active: true,
+              iconSvg: defaultHomeSvg,
+              activeIconSvg: activeHomeSvg,
+            },
+            {
+              label: "About",
+              href: "/about",
+              active: false,
+              iconUrl: "https://cdn.example/about-outline.svg",
+              activeIconUrl: "https://cdn.example/about-solid.svg",
+            },
+          ],
+        },
+        render: { origin: "https://rin.example", pathname: "/" },
+      }),
+    );
+    expect(directHtml).toContain(activeHomeSvg);
+    expect(directHtml).not.toContain(defaultHomeSvg);
+    expect(directHtml).toContain('src="https://cdn.example/about-outline.svg"');
+    expect(directHtml).not.toContain('src="https://cdn.example/about-solid.svg"');
   });
 });

@@ -181,7 +181,7 @@ export default themeMeta;
 
 ### 路由、导航与正文工具
 
-- `site.navItems`（`ThemeNavItem[]`，包含 `{ label, href, active?, external?, iconSvg?, iconUrl?, iconOnly?, tooltip? }`）：由后台「站点设置 → 导航菜单」与插件导航项合并生成。渲染外部链接时应按 `item.external` 附加 `target="_blank"` 与 `rel="noopener noreferrer"`；支持使用 `.rin-nav-icon`、`.rin-nav-label-sr` 与 `data-rin-tooltip` 呈现导航图标、仅图标模式及悬停提示（移动端抽屉仍保持显示完整文字标签）。
+- `site.navItems`（`ThemeNavItem[]`，包含 `{ label, href, active?, external?, iconSvg?, iconUrl?, activeIconSvg?, activeIconUrl?, iconOnly?, tooltip? }`）：由后台「站点设置 → 导航菜单」与插件导航项合并生成；当导航项处于激活态且配置了激活态图标时，`iconSvg` / `iconUrl` 会自动切换为对应激活态图标。渲染外部链接时应按 `item.external` 附加 `target="_blank"` 与 `rel="noopener noreferrer"`；支持使用 `.rin-nav-icon`、`.rin-nav-label-sr` 与 `data-rin-tooltip` 呈现导航图标、仅图标模式及悬停提示（移动端抽屉仍保持显示完整文字标签）。
 - `buildLocalizedPath(path, locale, defaultLocale)`（来自 `@openrin/i18n/routing`）：生成带语言前缀的站内链接。
 - `buildPaginationHref(basePath, page, query?)`（来自 `@openrin/theme-sdk`）：生成标准分页链接（首页自动省略 `?page=1`，兼容边缘缓存规范化）。
 - `rewriteResponsiveImagesInHtml(entry.renderedHtml, "lg")`（来自 `@openrin/contracts/lite`）：把正文里的图片替换为响应式变体并保留原图回退属性。

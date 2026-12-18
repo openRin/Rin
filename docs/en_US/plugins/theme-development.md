@@ -181,7 +181,7 @@ Rin injects interactive widgets and analytics hooks through `slots`, so make sur
 
 ### Routing, Navigation & Content Helpers
 
-- `site.navItems` (`ThemeNavItem[]` with `{ label, href, active?, external?, iconSvg?, iconUrl?, iconOnly?, tooltip? }`): resolved from **Settings → Navigation Menu** and plugin-registered items. When `item.external` is `true`, render links with `target="_blank"` and `rel="noopener noreferrer"`; use `.rin-nav-icon`, `.rin-nav-label-sr`, and `data-rin-tooltip` to render optional icons, icon-only desktop links, and CSS hover tooltips (keeping labels visible in mobile drawers).
+- `site.navItems` (`ThemeNavItem[]` with `{ label, href, active?, external?, iconSvg?, iconUrl?, activeIconSvg?, activeIconUrl?, iconOnly?, tooltip? }`): resolved from **Settings → Navigation Menu** and plugin-registered items; when an item is active and has an `activeIcon`, `iconSvg`/`iconUrl` automatically resolve to the active-state icon. When `item.external` is `true`, render links with `target="_blank"` and `rel="noopener noreferrer"`; use `.rin-nav-icon`, `.rin-nav-label-sr`, and `data-rin-tooltip` to render optional icons, icon-only desktop links, and CSS hover tooltips (keeping labels visible in mobile drawers).
 - `buildLocalizedPath(path, locale, defaultLocale)` (`@openrin/i18n/routing`): builds locale-aware internal links.
 - `buildPaginationHref(basePath, page, query?)` (`@openrin/theme-sdk`): builds canonical pagination URLs (omitting `?page=1` for edge cache canonicalization).
 - `rewriteResponsiveImagesInHtml(entry.renderedHtml, "lg")` (`@openrin/contracts/lite`): rewrites article `<img>` tags to responsive variants with original-source fallback.
