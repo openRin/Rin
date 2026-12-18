@@ -37,6 +37,11 @@ export const commentsAdmin = {
   },
   adminSettings: {
     commentsRequireApproval: "新評論需要審核",
+    commentsNotifyOnReply: "評論收到回覆時郵件通知讀者",
+    commentsNotifyOnReplyDesc:
+      "當評論收到已通過的回覆時，向原評論者留下的信箱發送提醒（需先設定已啟用的郵件通知管道）。",
+    commentsNotifyOnApproval: "待審核評論通過後郵件通知讀者",
+    commentsNotifyOnApprovalDesc: "當管理員通過待審核評論時，向評論者留下的信箱發送審核通過提醒。",
   },
   adminConfirm: {
     deleteCommentTitle: "刪除評論",

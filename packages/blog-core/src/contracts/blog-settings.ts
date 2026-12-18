@@ -7,6 +7,12 @@ export const BLOG_SETTING_KEYS = {
   ANALYTICS_INSIGHTS_STATE: "analytics.insights.state",
 } as const;
 
+export interface StoredCommentsConfig {
+  requireApproval: boolean;
+  notifyOnReply: boolean;
+  notifyOnApproval: boolean;
+}
+
 export interface MirrorSyncJobDTO {
   status: "running" | "completed" | "failed";
   total: number;

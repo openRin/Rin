@@ -16,11 +16,17 @@ import { resolveTaskQueue } from "@openrin/server/bindings";
 import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { rateLimit } from "@openrin/server/rate-limit";
-import { enqueueTask } from "@openrin/server/task-queue";
 import { safeJsonParse } from "@openrin/server/utils";
+import {
+  enqueuePublicCommentNotifications,
+  type PublicCommentParentRow,
+} from "./comment-notifications.ts";
 import { mapPublicCommentRow, type PublicCommentRow, sanitizeUrl } from "./mappers.ts";
-import { truncateCommentExcerpt } from "./notification-events.ts";
-import type { StoredCommentsConfig } from "./settings.ts";
+import {
+  DEFAULT_COMMENTS_CONFIG,
+  normalizeCommentsConfig,
+  type StoredCommentsConfig,
+} from "./settings.ts";
 
 export function createPublicCommentsRoutes(
   getTurnstile?: () => TurnstileService | undefined,
@@ -103,7 +109,7 @@ export function createPublicCommentsRoutes(
         preStmts.push(
           db
             .prepare(
-              "SELECT c.id, c.guest_name, c.content, u.display_name AS user_display_name FROM comments c LEFT JOIN users u ON c.user_id = u.id WHERE c.id = ? AND c.entry_id = ? AND c.status = 'approved' LIMIT 1",
+              "SELECT c.id, c.guest_name, c.guest_email, c.user_id, c.content, u.display_name AS user_display_name, u.email AS parent_user_email, u.role AS parent_user_role FROM comments c LEFT JOIN users u ON c.user_id = u.id WHERE c.id = ? AND c.entry_id = ? AND c.status = 'approved' LIMIT 1",
             )
             .bind(input.parentId, input.entryId),
         );
@@ -147,12 +153,7 @@ export function createPublicCommentsRoutes(
       }
 
       const parentRow = hasParent
-        ? ((preResults[3]?.results?.[0] ?? null) as {
-            id: number;
-            guest_name: string;
-            content: string;
-            user_display_name: string | null;
-          } | null)
+        ? ((preResults[3]?.results?.[0] ?? null) as PublicCommentParentRow | null)
         : null;
       if (hasParent && !parentRow) {
         throw new AppError("BAD_REQUEST", 400, "comments.invalidParent");
@@ -174,9 +175,11 @@ export function createPublicCommentsRoutes(
         entryTranslations.find((tr) => tr.title.trim())?.title.trim() ||
         entry.slug;
 
-      const commentsCfg = safeJsonParse<StoredCommentsConfig>(
-        settingsMap.get(BLOG_SETTING_KEYS.COMMENTS_CONFIG),
-        { requireApproval: false },
+      const commentsCfg = normalizeCommentsConfig(
+        safeJsonParse<Partial<StoredCommentsConfig>>(
+          settingsMap.get(BLOG_SETTING_KEYS.COMMENTS_CONFIG),
+          DEFAULT_COMMENTS_CONFIG,
+        ),
       );
 
       const status: CommentStatus =
@@ -234,33 +237,20 @@ export function createPublicCommentsRoutes(
       };
 
       if (resolveTaskQueue(c.env)) {
-        const isReply = row.parent_id !== null;
-        const event =
-          status === "pending"
-            ? "comment.pending"
-            : isReply
-              ? "comment.replied"
-              : "comment.created";
-        const parentAuthor = parentRow
-          ? (parentRow.user_display_name || parentRow.guest_name || "").trim()
-          : "";
-        const parentContent = parentRow ? truncateCommentExcerpt(parentRow.content) : "";
         const siteOrigin = c.env.SITE_ORIGIN?.trim() || new URL(c.req.url).origin;
-        await enqueueTask(c.env, {
-          type: "notifications:dispatch",
-          data: {
-            event,
-            siteOrigin,
-            payload: {
-              comment: dto,
-              entrySlug: entry.slug,
-              entryTitle,
-              entryType: entry.type,
-              isReply,
-              ...(isReply ? { parentAuthor, parentContent } : {}),
-            },
-          },
-        }).catch(() => {});
+        await enqueuePublicCommentNotifications(c.env, {
+          dto,
+          status,
+          isAdmin,
+          authorEmail: user ? (user.email ?? "") : input.guestEmail.trim(),
+          authorUserId: user?.id ?? null,
+          entrySlug: entry.slug,
+          entryTitle,
+          entryType: entry.type,
+          parentRow,
+          commentsCfg,
+          siteOrigin,
+        });
       }
 
       const rawDb = c.get("rawDb");

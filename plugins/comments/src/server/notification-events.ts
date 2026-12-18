@@ -3,44 +3,10 @@ import type {
   NotificationEventDefinition,
   NotificationEventTemplate,
 } from "@openrin/plugin-kernel/server";
+import { READER_COMMENT_NOTIFICATION_EVENTS } from "./notification-reader-events.ts";
+import { extractCommentVars, truncateCommentExcerpt } from "./notification-vars.ts";
 
-const EXCERPT_MAX_CHARS = 120;
-
-export function truncateCommentExcerpt(text: string, maxChars = EXCERPT_MAX_CHARS): string {
-  const normalized = text.replace(/\s+/g, " ").trim();
-  if (normalized.length <= maxChars) return normalized;
-  return `${normalized.slice(0, maxChars).trimEnd()}…`;
-}
-
-function normalizeOrigin(siteOrigin: string): string {
-  return siteOrigin.trim().replace(/\/+$/, "");
-}
-
-function buildEntryCommentUrl(siteOrigin: string, slug: string, entryType: string): string {
-  const origin = normalizeOrigin(siteOrigin);
-  if (!slug) return origin;
-  const path = entryType === "page" ? `/${slug}#comments` : `/post/${slug}#comments`;
-  return origin ? `${origin}${path}` : path;
-}
-
-function buildAdminCommentsUrl(siteOrigin: string, pending: boolean): string {
-  const origin = normalizeOrigin(siteOrigin);
-  const path = pending ? "/admin/comments?status=pending" : "/admin/comments";
-  return origin ? `${origin}${path}` : path;
-}
-
-const COMMENT_STATUS_LABELS: Record<string, Record<SupportedLocale, string>> = {
-  pending: { en: "Pending review", "zh-CN": "待审核", "zh-TW": "待審核", ja: "承認待ち" },
-  approved: { en: "Approved", "zh-CN": "已通过", "zh-TW": "已通過", ja: "承認済み" },
-  rejected: { en: "Rejected", "zh-CN": "已拒绝", "zh-TW": "已拒絕", ja: "却下済み" },
-};
-
-const FALLBACK_PARENT_AUTHOR: Record<SupportedLocale, string> = {
-  en: "a reader",
-  "zh-CN": "某位读者",
-  "zh-TW": "某位讀者",
-  ja: "読者",
-};
+export { truncateCommentExcerpt };
 
 const BASE_COMMENT_VARIABLES = [
   "siteName",
@@ -60,51 +26,6 @@ const REPLY_COMMENT_VARIABLES = [
   "parentAuthor",
   "parentContent",
 ] as const;
-
-function localizeCommentStatus(status: string, locale?: SupportedLocale): string {
-  const entry = COMMENT_STATUS_LABELS[status];
-  if (!entry) return status;
-  return entry[locale ?? "en"] ?? entry.en;
-}
-
-function extractCommentVars(
-  payload: Record<string, unknown>,
-  ctx: {
-    readonly siteName: string;
-    readonly siteOrigin: string;
-    readonly locale?: SupportedLocale;
-    readonly timezone?: string;
-  },
-  options: { pending: boolean; isReply?: boolean },
-): Record<string, string> {
-  const comment = (payload.comment as Record<string, unknown> | undefined) ?? {};
-  const slug = String(payload.entrySlug ?? "").trim();
-  const entryTitle = String(payload.entryTitle ?? "").trim() || slug;
-  const entryType = String(payload.entryType ?? "post").trim() || "post";
-  const author = String(comment.authorName ?? "").trim();
-  const content = String(comment.content ?? "");
-  const status = String(comment.status ?? (options.pending ? "pending" : "approved"));
-  const rawParentAuthor = String(payload.parentAuthor ?? "").trim();
-  const parentAuthor =
-    rawParentAuthor ||
-    (options.isReply ? (FALLBACK_PARENT_AUTHOR[ctx.locale ?? "en"] ?? "a reader") : "");
-  const parentContent = String(payload.parentContent ?? "").trim();
-
-  return {
-    title: entryTitle,
-    entryTitle,
-    entrySlug: slug,
-    entryType,
-    author,
-    content,
-    parentAuthor,
-    parentContent,
-    status,
-    statusLabel: localizeCommentStatus(status, ctx.locale),
-    url: buildEntryCommentUrl(ctx.siteOrigin, slug, entryType),
-    adminUrl: buildAdminCommentsUrl(ctx.siteOrigin, options.pending),
-  };
-}
 
 const PENDING_TEMPLATES: Record<SupportedLocale, NotificationEventTemplate> = {
   "zh-CN": {
@@ -163,12 +84,13 @@ const CREATED_TEMPLATES: Record<SupportedLocale, NotificationEventTemplate> = {
   },
 };
 
-export const COMMENT_NOTIFICATION_EVENTS: readonly NotificationEventDefinition[] = [
+const ADMIN_COMMENT_NOTIFICATION_EVENTS: readonly NotificationEventDefinition[] = [
   {
     id: "comment.pending",
     name: "Comment Pending Review",
     description:
       "Triggered when a submitted comment or reply requires moderation before publishing",
+    audience: "admin",
     i18n: {
       en: {
         name: "Comment Pending Review",
@@ -203,6 +125,7 @@ export const COMMENT_NOTIFICATION_EVENTS: readonly NotificationEventDefinition[]
     id: "comment.created",
     name: "New Comment",
     description: "Triggered when a new top-level comment is published",
+    audience: "admin",
     i18n: {
       en: {
         name: "New Comment",
@@ -236,6 +159,7 @@ export const COMMENT_NOTIFICATION_EVENTS: readonly NotificationEventDefinition[]
     id: "comment.replied",
     name: "Comment Replied",
     description: "Triggered when an approved reply is posted to an existing comment",
+    audience: "admin",
     i18n: {
       en: {
         name: "Comment Replied",
@@ -269,4 +193,9 @@ export const COMMENT_NOTIFICATION_EVENTS: readonly NotificationEventDefinition[]
       },
     },
   },
+];
+
+export const COMMENT_NOTIFICATION_EVENTS: readonly NotificationEventDefinition[] = [
+  ...ADMIN_COMMENT_NOTIFICATION_EVENTS,
+  ...READER_COMMENT_NOTIFICATION_EVENTS,
 ];

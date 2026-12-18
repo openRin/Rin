@@ -37,6 +37,12 @@ export const commentsAdmin = {
   },
   adminSettings: {
     commentsRequireApproval: "新しいコメントに承認を必須とする",
+    commentsNotifyOnReply: "コメントに返信があったときに読者へメール通知する",
+    commentsNotifyOnReplyDesc:
+      "コメントに承認済みの返信が投稿された際、元の投稿者のメールアドレスへ通知を送信します（有効なメール通知チャネルが必要）。",
+    commentsNotifyOnApproval: "承認待ちコメントが承認されたときに読者へメール通知する",
+    commentsNotifyOnApprovalDesc:
+      "管理者が承認待ちコメントを承認した際、投稿者のメールアドレスへ通知を送信します。",
   },
   adminConfirm: {
     deleteCommentTitle: "コメントを削除",

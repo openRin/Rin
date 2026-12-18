@@ -24,6 +24,7 @@ async function setupNotificationTestApp(options?: {
   siteName?: string;
   siteOrigin?: string;
   requireApproval?: boolean;
+  channelEvents?: string[];
 }) {
   const sqlite = new Database(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON;");
@@ -96,12 +97,13 @@ async function setupNotificationTestApp(options?: {
       .run("comments.config", JSON.stringify({ requireApproval: true }), 0, now);
   }
 
+  const channelEventsJson = JSON.stringify(options?.channelEvents ?? ["*"]);
   sqlite
     .prepare(
       `INSERT INTO notification_channels (name, provider_id, enabled, events_json, config_json, templates_json, created_at, updated_at)
-       VALUES ('Capture', 'capture', 1, '["*"]', '{}', '{}', ?, ?)`,
+       VALUES ('Capture', 'capture', 1, ?, '{}', '{}', ?, ?)`,
     )
-    .run(now, now);
+    .run(channelEventsJson, now, now);
 
   const captured: CapturedNotification[] = [];
   const capturePlugin = defineServerPlugin({
@@ -408,6 +410,7 @@ describe("Notification Templates & Queue AOT Dispatch (#603)", () => {
       timezone: "Asia/Shanghai",
       siteName: "Rin 博客",
       siteOrigin: "https://rin.example.com",
+      channelEvents: ["*", "entry.published"],
     });
 
     // 1. Apply for a friend link
@@ -528,6 +531,7 @@ describe("Notification Templates & Queue AOT Dispatch (#603)", () => {
         siteName: "Workers Blog",
         siteOrigin: "",
         requireApproval: false,
+        channelEvents: ["*", "entry.published"],
       },
     );
     const now = new Date().toISOString();

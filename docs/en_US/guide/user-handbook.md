@@ -50,7 +50,8 @@ flowchart LR
 ### Comments & Moderation
 
 - **Moderation**: Review, approve, reject, or delete comments globally or per post under **Admin → Comments**.
-- **Pre-Moderation**: Enable **Require approval** under **Site Settings → Comments** so new comments wait for review before appearing publicly; visitors immediately see a local preview marked **Pending review** in their own browser until approved.
+- **Pre-Moderation**: Enable **Require approval for comments** under **Site Settings → Comments** so new comments wait for review before appearing publicly; visitors immediately see a local preview marked **Pending review** in their own browser until approved.
+- **Reader Email Notices**: Independently toggle **Email commenters when they receive a reply** and **Email commenters when their pending comment is approved** under **Site Settings → Comments** (both enabled by default). With any email notification channel active, commenters receive direct email updates with `#comment-<id>` links while self-replies and duplicate admin notices are automatically skipped.
 - **Bot Protection**: Configure Cloudflare Turnstile keys under **Site Settings → Moderation** to protect both public comment forms and friend-link applications.
 
 ### Friend Links
@@ -91,7 +92,7 @@ Public feeds and SEO endpoints are generated automatically for feed readers and 
 ### Notification Center
 
 - Open **Admin → Notifications** to manage multiple notification channels and recipients across **Webhook**, **Resend Email**, and **Cloudflare Email Sending**.
-- Each channel supports event filtering, custom message templates, multiple target addresses, and one-click test delivery.
+- Each channel supports event filtering, custom message templates, multiple target addresses, and one-click test delivery. Channels subscribed to all events notify site owners on visitor comments, replies, and friend-link applications without spamming on admin self-comments or new posts (explicitly subscribe a channel to **Entry Published** when pushing new posts to external webhooks or chat groups).
 
 ### Static Page Cache & Cache Policy
 

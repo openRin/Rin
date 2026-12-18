@@ -6,7 +6,7 @@
 
 1. **静态直出 + 轻量 Island 渐进增强**：文章详情页在 SSR 阶段通过 `ssr.extendPageBatch("entry")` 与 `entry:after-content` 插槽直接将已审核评论树渲染为静态 HTML（`StaticComments` / `CommentThread`），读者仅在点击"发表评论"或"回复"时才由零框架 `Comments` Island 弹出表单对话框、按需检查登录态并加载 Turnstile 组件。
 2. **反垃圾与前置拦截**：公开提交接口内置每分钟 20 次的限流（管理员跳过）、`comment:before-create` 熔断钩子（第三方反垃圾插件可同步拦截）以及通过 `requiresServices: ["turnstile"]` 自动接入的 Turnstile 校验。
-3. **异步通知与统计联动**：新评论提交后通过 Queue 触发 `notifications:dispatch`（按审核与回复状态区分为 `comment.pending` / `comment.replied` / `comment.created`，附带文章标题、父评论信息与四语言默认模板），并发射 `comment:after-create` 供 `analytics-insights` 记录评论时序趋势；同时向 `analytics:overview-batch` 贡献待审核评论数 `pendingComments`。
+3. **异步通知与统计联动**：新评论提交、后台回复与待审核评论通过后，通过 Queue 触发 `notifications:dispatch`——管理端通知（`comment.pending` / `comment.replied` / `comment.created`，管理员本人发评不触发）与读者直发邮件通知（`comment.replyNotice` / `comment.approvedNotice`，带幂等键与自回复/管理员去重），附带文章标题、父评论摘录、定位锚点 `#comment-<id>` 与四语言默认模板；并发射 `comment:after-create` 供 `analytics-insights` 记录评论时序趋势；同时向 `analytics:overview-batch` 贡献待审核评论数 `pendingComments`。
 
 ```text
 plugins/comments/
@@ -18,8 +18,10 @@ plugins/comments/
     │   ├── routes-admin.ts        # /v1/admin/comments 列表、按文章汇总、审核编辑与删除
     │   ├── routes-admin-create.ts # 后台批量操作 /batch 与导入创建接口
     │   ├── mappers.ts             # DTO 映射与 URL 协议清洗
-    │   ├── notification-events.ts # comment.pending / comment.created / comment.replied 四语言事件定义
-    │   ├── settings.ts            # comments.config（requireApproval）设置段
+    │   ├── comment-notifications.ts # 统一评论通知触发与去重分发模块
+    │   ├── notification-events.ts # 5 个评论通知事件定义（含管理端与读者直发）
+    │   ├── notification-reader-events.ts # 读者直发事件（replyNotice / approvedNotice）与四语言模板
+    │   ├── settings.ts            # comments.config（requireApproval / notifyOnReply / notifyOnApproval）设置段
     │   └── mcp-tools.ts           # 5 个 MCP 评论管理工具
     ├── migrations.ts              # 0001_init_comments.sql
     ├── ssr.tsx                    # extendPageBatch("entry") 与 entry:after-content 插槽
@@ -52,8 +54,18 @@ plugins/comments/
 | SSR / Admin DI `inject` | `["ssr"]` / `["admin"]` |
 
 **通知事件与配置**：
-- **通知事件**：`comment.pending`（评论待审核）、`comment.created`（收到新留言）与 `comment.replied`（评论收到新回复），内置 `zh-CN` / `zh-TW` / `en` / `ja` 四语言差异化默认模板，支持 `siteName`、`entryTitle`、`entrySlug`、`author`、`parentAuthor`、`parentContent`、`content`、`status`、`statusLabel`、`url`、`adminUrl`、`timestamp`。
-- **配置段**：`id: "comments"`，对应存储键 `comments.config`（`{ requireApproval: boolean }`，默认 `false`）。
+- **管理端通知事件（`audience: "admin"`）**：`comment.pending`（评论待审核）、`comment.created`（收到新留言）与 `comment.replied`（评论收到新回复），管理员本人发表或回复评论时不会向自己发送管理端提醒。
+- **读者直发邮件事件（`audience: "recipient"`）**：`comment.replyNotice`（评论收到已通过回复时发给原评论者）与 `comment.approvedNotice`（待审核评论通过后发给评论者），自动复用已启用的邮件渠道直发至读者留下的邮箱，内置 `zh-CN` / `zh-TW` / `en` / `ja` 四语言模板、直达锚点 `#comment-<id>` 与幂等键去重（自动跳过自回复与已收到管理端通知的管理员）。
+- **配置段**：`id: "comments"`，对应存储键 `comments.config`（`{ requireApproval: boolean, notifyOnReply: boolean, notifyOnApproval: boolean }`，默认 `{ requireApproval: false, notifyOnReply: true, notifyOnApproval: true }`）。
+
+| 场景 | 管理端通知 | 读者邮件提醒 |
+| :--- | :--- | :--- |
+| 管理员发表顶层评论 | 不触发 | 不触发 |
+| 管理员回复访客（公开或后台接口） | 不触发 | 触发 `comment.replyNotice`（需开启 `notifyOnReply` 且原评论留有邮箱） |
+| 访客发表顶层评论（免审） | 触发 `comment.created` | 不触发 |
+| 访客回复其他访客（免审） | 触发 `comment.replied` | 触发 `comment.replyNotice`（自回复或回复管理员时不重复发信） |
+| 访客提交待审核评论/回复 | 触发 `comment.pending` | 审核通过前不触发 |
+| 管理员单个或批量通过待审核评论 | 不触发 | 触发 `comment.approvedNotice`（若开启 `notifyOnApproval`）；若为回复同时触发 `comment.replyNotice`（已通过评论二次编辑不重发） |
 
 ## HTTP API 与 MCP 工具
 

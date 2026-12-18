@@ -28,6 +28,8 @@ export const ENTRY_NOTIFICATION_EVENTS: readonly NotificationEventDefinition[] =
     id: "entry.published",
     name: "Entry Published",
     description: "Triggered when a post or page is published",
+    optInOnly: true,
+    audience: "admin",
     i18n: {
       en: { name: "Entry Published", description: "Triggered when a post or page is published" },
       "zh-CN": { name: "文章发布", description: "发布新文章或页面时触发" },

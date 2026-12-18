@@ -11,8 +11,10 @@ import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "
 import { batchStatements, chunkArray, prepInsert, type TableRow } from "@openrin/db";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
+import { resolveTaskQueue } from "@openrin/server/bindings";
 import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
+import { enqueueApprovedCommentNotifications } from "./comment-notifications.ts";
 import { sanitizeUrl } from "./mappers.ts";
 
 export function registerAdminCommentWriteRoutes(
@@ -31,6 +33,7 @@ export function registerAdminCommentWriteRoutes(
 
       let batchResults: D1Result[];
       let resultOffset = 0;
+      const previouslyPendingIds: number[] = [];
 
       if (input.action === "delete") {
         const detachStmts = chunks.map((chunk) =>
@@ -51,6 +54,16 @@ export function registerAdminCommentWriteRoutes(
         resultOffset = detachStmts.length;
       } else {
         const targetStatus: CommentStatus = input.action === "approve" ? "approved" : "rejected";
+        const checkPending = input.action === "approve" && Boolean(resolveTaskQueue(c.env));
+        const pendingSelectStmts = checkPending
+          ? chunks.map((chunk) =>
+              rawDb
+                .prepare(
+                  `SELECT id FROM comments WHERE status = 'pending' AND id IN (${chunk.map(() => "?").join(", ")})`,
+                )
+                .bind(...chunk),
+            )
+          : [];
         const updateStmts = chunks.map((chunk) =>
           rawDb
             .prepare(
@@ -58,7 +71,13 @@ export function registerAdminCommentWriteRoutes(
             )
             .bind(targetStatus, nowIso, ...chunk),
         );
-        batchResults = await rawDb.batch([...updateStmts, epochStmt]);
+        batchResults = await rawDb.batch([...pendingSelectStmts, ...updateStmts, epochStmt]);
+        resultOffset = pendingSelectStmts.length;
+        for (let i = 0; i < pendingSelectStmts.length; i += 1) {
+          for (const row of (batchResults[i]?.results ?? []) as Array<{ id?: number }>) {
+            if (typeof row.id === "number") previouslyPendingIds.push(row.id);
+          }
+        }
       }
 
       const affectedIds: number[] = [];
@@ -94,6 +113,10 @@ export function registerAdminCommentWriteRoutes(
       const cacheEpoch = parseCacheEpochFromBatchResult(
         batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }> | undefined,
       );
+      if (previouslyPendingIds.length > 0) {
+        const siteOrigin = c.env.SITE_ORIGIN?.trim() || new URL(c.req.url).origin;
+        await enqueueApprovedCommentNotifications(rawDb, c.env, previouslyPendingIds, siteOrigin);
+      }
 
       setCacheScope(c, resourceCacheScope("comment", affectedEntryIds));
       return c.json({
@@ -184,6 +207,18 @@ export function registerAdminCommentWriteRoutes(
         texts: [inserted.content],
       } as never,
     );
+
+    if (inserted.status === "approved" && inserted.parent_id !== null && resolveTaskQueue(c.env)) {
+      const siteOrigin = c.env.SITE_ORIGIN?.trim() || new URL(c.req.url).origin;
+      await enqueueApprovedCommentNotifications(rawDb, c.env, [inserted.id], siteOrigin, {
+        sendApprovalNotice: false,
+        sendReplyNotice: true,
+        actorUserId: inserted.user_id ?? user.id,
+        actorEmail: inserted.guest_email || user.email || "",
+        skipParentAdmin: false,
+        dedupeAgainstAdminChannel: false,
+      });
+    }
 
     const dto: CommentDTO = {
       id: inserted.id,

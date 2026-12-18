@@ -1,0 +1,94 @@
+import type { SupportedLocale } from "@openrin/contracts";
+
+const EXCERPT_MAX_CHARS = 120;
+
+export function truncateCommentExcerpt(text: string, maxChars = EXCERPT_MAX_CHARS): string {
+  const normalized = text.replace(/\s+/g, " ").trim();
+  if (normalized.length <= maxChars) return normalized;
+  return `${normalized.slice(0, maxChars).trimEnd()}…`;
+}
+
+function normalizeOrigin(siteOrigin: string): string {
+  return siteOrigin.trim().replace(/\/+$/, "");
+}
+
+function buildEntryCommentUrl(
+  siteOrigin: string,
+  slug: string,
+  entryType: string,
+  commentId?: number,
+): string {
+  const origin = normalizeOrigin(siteOrigin);
+  if (!slug) return origin;
+  const hash =
+    typeof commentId === "number" && Number.isFinite(commentId) && commentId > 0
+      ? `#comment-${commentId}`
+      : "#comments";
+  const path = entryType === "page" ? `/${slug}${hash}` : `/post/${slug}${hash}`;
+  return origin ? `${origin}${path}` : path;
+}
+
+function buildAdminCommentsUrl(siteOrigin: string, pending: boolean): string {
+  const origin = normalizeOrigin(siteOrigin);
+  const path = pending ? "/admin/comments?status=pending" : "/admin/comments";
+  return origin ? `${origin}${path}` : path;
+}
+
+const COMMENT_STATUS_LABELS: Record<string, Record<SupportedLocale, string>> = {
+  pending: { en: "Pending review", "zh-CN": "待审核", "zh-TW": "待審核", ja: "承認待ち" },
+  approved: { en: "Approved", "zh-CN": "已通过", "zh-TW": "已通過", ja: "承認済み" },
+  rejected: { en: "Rejected", "zh-CN": "已拒绝", "zh-TW": "已拒絕", ja: "却下済み" },
+};
+
+const FALLBACK_PARENT_AUTHOR: Record<SupportedLocale, string> = {
+  en: "a reader",
+  "zh-CN": "某位读者",
+  "zh-TW": "某位讀者",
+  ja: "読者",
+};
+
+export function extractCommentVars(
+  payload: Record<string, unknown>,
+  ctx: {
+    readonly siteName: string;
+    readonly siteOrigin: string;
+    readonly locale?: SupportedLocale;
+    readonly timezone?: string;
+  },
+  options: { pending: boolean; isReply?: boolean; anchorCommentId?: boolean },
+): Record<string, string> {
+  const comment = (payload.comment as Record<string, unknown> | undefined) ?? {};
+  const commentId = Number(comment.id);
+  const slug = String(payload.entrySlug ?? "").trim();
+  const entryTitle = String(payload.entryTitle ?? "").trim() || slug;
+  const entryType = String(payload.entryType ?? "post").trim() || "post";
+  const author = String(comment.authorName ?? "").trim();
+  const content = String(comment.content ?? "");
+  const status = String(comment.status ?? (options.pending ? "pending" : "approved"));
+  const rawParentAuthor = String(payload.parentAuthor ?? "").trim();
+  const parentAuthor =
+    rawParentAuthor ||
+    (options.isReply ? (FALLBACK_PARENT_AUTHOR[ctx.locale ?? "en"] ?? "a reader") : "");
+  const parentContent = String(payload.parentContent ?? "").trim();
+  const statusEntry = COMMENT_STATUS_LABELS[status];
+
+  return {
+    title: entryTitle,
+    entryTitle,
+    entrySlug: slug,
+    entryType,
+    author,
+    content,
+    parentAuthor,
+    parentContent,
+    status,
+    statusLabel: statusEntry ? (statusEntry[ctx.locale ?? "en"] ?? statusEntry.en) : status,
+    url: buildEntryCommentUrl(
+      ctx.siteOrigin,
+      slug,
+      entryType,
+      options.anchorCommentId ? commentId : undefined,
+    ),
+    adminUrl: buildAdminCommentsUrl(ctx.siteOrigin, options.pending),
+  };
+}

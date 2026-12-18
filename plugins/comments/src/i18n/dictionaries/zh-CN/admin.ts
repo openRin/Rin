@@ -37,6 +37,11 @@ export const commentsAdmin = {
   },
   adminSettings: {
     commentsRequireApproval: "新评论需要审核",
+    commentsNotifyOnReply: "评论收到回复时邮件通知读者",
+    commentsNotifyOnReplyDesc:
+      "当评论收到已通过的回复时，向原评论者留下的邮箱发送提醒（需先配置已启用的邮件通知渠道）。",
+    commentsNotifyOnApproval: "待审核评论通过后邮件通知读者",
+    commentsNotifyOnApprovalDesc: "当管理员通过待审核评论时，向评论者留下的邮箱发送审核通过提醒。",
   },
   adminConfirm: {
     deleteCommentTitle: "删除评论",

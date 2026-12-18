@@ -37,6 +37,12 @@ export const commentsAdmin = {
   },
   adminSettings: {
     commentsRequireApproval: "Require approval for comments",
+    commentsNotifyOnReply: "Email commenters when they receive a reply",
+    commentsNotifyOnReplyDesc:
+      "Send an email notice to the parent commenter when an approved reply is posted (requires an enabled email notification channel).",
+    commentsNotifyOnApproval: "Email commenters when their pending comment is approved",
+    commentsNotifyOnApprovalDesc:
+      "Send an email notice to the commenter when an administrator approves their pending comment.",
   },
   adminConfirm: {
     deleteCommentTitle: "Delete comment",

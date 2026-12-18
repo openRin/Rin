@@ -10,9 +10,11 @@ import { prepUpdate, type TableRow } from "@openrin/db";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
+import { resolveTaskQueue } from "@openrin/server/bindings";
 import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { parseIdParam, parseOptionalPagination } from "@openrin/server/utils";
+import { enqueueApprovedCommentNotifications } from "./comment-notifications.ts";
 import {
   type AdminCommentRow,
   type EntrySummaryRow,
@@ -119,19 +121,35 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
       const nowIso = new Date().toISOString();
       patch.updated_at = nowIso;
 
-      const batchResults = await rawDb.batch([
+      const checkPrevStatus = input.status === "approved" && Boolean(resolveTaskQueue(c.env));
+      const stmts: D1PreparedStatement[] = [];
+      if (checkPrevStatus) {
+        stmts.push(rawDb.prepare("SELECT status FROM comments WHERE id = ? LIMIT 1").bind(id));
+      }
+      stmts.push(
         prepUpdate(rawDb, "comments", patch, { id }, { returning: true }),
         prepareCacheEpochBumpStatement(rawDb, nowIso),
-      ]);
+      );
+      const batchResults = await rawDb.batch(stmts);
+      const prevStatus = checkPrevStatus
+        ? ((batchResults[0]?.results?.[0] as { status?: string } | undefined)?.status ?? null)
+        : null;
+      const updateOffset = checkPrevStatus ? 1 : 0;
 
-      const updatedRow = batchResults[0]?.results?.[0] as TableRow<"comments"> | undefined;
+      const updatedRow = batchResults[updateOffset]?.results?.[0] as
+        | TableRow<"comments">
+        | undefined;
       if (!updatedRow?.id) {
         throw new AppError("NOT_FOUND", 404, "comments.notFound");
       }
 
       const cacheEpoch = parseCacheEpochFromBatchResult(
-        batchResults[1] as D1Result<{ value_json?: string }> | undefined,
+        batchResults[updateOffset + 1] as D1Result<{ value_json?: string }> | undefined,
       );
+      if (prevStatus === "pending" && updatedRow.status === "approved") {
+        const siteOrigin = c.env.SITE_ORIGIN?.trim() || new URL(c.req.url).origin;
+        await enqueueApprovedCommentNotifications(rawDb, c.env, [updatedRow.id], siteOrigin);
+      }
       if (input.content !== undefined) {
         await emit?.parallel(
           "media:sync-references" as never,
