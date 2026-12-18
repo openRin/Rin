@@ -3,6 +3,7 @@ import type { AuthMeResponse, SupportedLocale, UserDTO } from "@openrin/contract
 import { createDialog, createTurnstileWidget, el, lucideSvg, showToast } from "@openrin/ui/dom";
 import { Send } from "lucide";
 import { loadCommentsPublicTranslator } from "./i18n/island-async.ts";
+import { loadGuestProfile, saveGuestProfile } from "./island/guest-profile-storage.ts";
 import { appendCommentToThread, renderCommentIdentity } from "./island/island-dom.ts";
 import { pruneApprovedPendingComments, savePendingComment } from "./island/pending-storage.ts";
 
@@ -39,9 +40,25 @@ export async function mountCommentsIsland(
   let replyTo: { id: number; authorName: string } | null = null;
   let turnstileToken = "";
 
-  const nameInput = el("input", { class: "rin-input", required: true });
-  const emailInput = el("input", { type: "email", class: "rin-input" });
-  const websiteInput = el("input", { type: "url", class: "rin-input", placeholder: "https://" });
+  const nameInput = el("input", {
+    name: "author",
+    autocomplete: "name",
+    class: "rin-input",
+    required: true,
+  });
+  const emailInput = el("input", {
+    type: "email",
+    name: "email",
+    autocomplete: "email",
+    class: "rin-input",
+  });
+  const websiteInput = el("input", {
+    type: "url",
+    name: "url",
+    autocomplete: "url",
+    class: "rin-input",
+    placeholder: "https://",
+  });
   const contentInput = el("textarea", {
     class: "rin-textarea",
     rows: 4,
@@ -49,14 +66,32 @@ export async function mountCommentsIsland(
     placeholder: t("comments.contentPlaceholder"),
   });
 
+  const saveProfile = () => {
+    saveGuestProfile({
+      guestName: nameInput.value,
+      guestEmail: emailInput.value,
+      guestWebsite: websiteInput.value,
+    });
+  };
+  const guestProfile = loadGuestProfile();
+  nameInput.value = guestProfile.guestName;
+  emailInput.value = guestProfile.guestEmail;
+  websiteInput.value = guestProfile.guestWebsite;
+  const hasGlobalProfile = Boolean(
+    guestProfile.guestName || guestProfile.guestEmail || guestProfile.guestWebsite,
+  );
+
   try {
     const raw = localStorage.getItem(draftKey);
     if (raw) {
-      const parsed = JSON.parse(raw) as Partial<Record<string, string>>;
-      nameInput.value = parsed.guestName ?? "";
-      emailInput.value = parsed.guestEmail ?? "";
-      websiteInput.value = parsed.guestWebsite ?? "";
-      contentInput.value = parsed.content ?? "";
+      const parsed = JSON.parse(raw) as Partial<Record<string, unknown>>;
+      if (typeof parsed.content === "string") contentInput.value = parsed.content;
+      if (!hasGlobalProfile) {
+        nameInput.value = typeof parsed.guestName === "string" ? parsed.guestName : "";
+        emailInput.value = typeof parsed.guestEmail === "string" ? parsed.guestEmail : "";
+        websiteInput.value = typeof parsed.guestWebsite === "string" ? parsed.guestWebsite : "";
+        if (nameInput.value || emailInput.value || websiteInput.value) saveProfile();
+      }
     }
   } catch {
     // Ignore corrupted draft
@@ -64,24 +99,16 @@ export async function mountCommentsIsland(
 
   const saveDraft = () => {
     try {
-      const payload = {
-        guestName: nameInput.value,
-        guestEmail: emailInput.value,
-        guestWebsite: websiteInput.value,
-        content: contentInput.value,
-      };
-      if (!payload.guestName && !payload.guestEmail && !payload.guestWebsite && !payload.content) {
-        localStorage.removeItem(draftKey);
-      } else {
-        localStorage.setItem(draftKey, JSON.stringify(payload));
-      }
+      if (!contentInput.value) localStorage.removeItem(draftKey);
+      else localStorage.setItem(draftKey, JSON.stringify({ content: contentInput.value }));
     } catch {
       // Ignore storage errors
     }
   };
-  for (const input of [nameInput, emailInput, websiteInput, contentInput]) {
-    input.addEventListener("input", saveDraft);
+  for (const input of [nameInput, emailInput, websiteInput]) {
+    input.addEventListener("input", saveProfile);
   }
+  contentInput.addEventListener("input", saveDraft);
 
   const identitySlot = el("div", { class: "rin-column", dataset: { gap: "3" } });
   const turnstileSlot = el("div");
@@ -163,6 +190,7 @@ export async function mountCommentsIsland(
             turnstileHandle?.reset();
             return;
           }
+          if (!currentUser) saveProfile();
           contentInput.value = "";
           replyTo = null;
           turnstileHandle?.reset();
