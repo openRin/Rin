@@ -7,10 +7,15 @@ import { createSqliteD1Mock } from "../../../../tests/server/d1-mock.ts";
 import { createMockTaskQueue } from "../../../../tests/server/test-plugins.ts";
 import {
   buildRinArchiveZip,
+  extractImageUrlsFromText,
   extractInlineDataImagesToRelative,
   parseRinArchiveZip,
 } from "../lib/archive.ts";
-import { parseFrontmatter, serializeFrontmatter } from "../lib/archive-yaml.ts";
+import {
+  parseFrontmatter,
+  rewriteRelativeRefsInText,
+  serializeFrontmatter,
+} from "../lib/archive-yaml.ts";
 import { exportRinArchiveStream, importRinArchive } from "../lib/importer-archive.ts";
 import { buildNativeZip, unzipNative } from "../lib/zip-native.ts";
 
@@ -368,5 +373,89 @@ describe("rin-export-v2 markdown folder archive", () => {
       .get() as { content_md: string };
     expect(tr1.content_md).toBe(tr2.content_md);
     expect(tr1.content_md).toMatch(/\/blob\/uploads\//);
+  });
+
+  test("preserves #blurhash fragments, recognizes angle-bracket & reference-style images, and never auto-promotes body images to coverImage (#615)", async () => {
+    const md = [
+      "![inline](./0001.png#blurhash=LEHV6nWB2yk8&width=800&height=600)",
+      "![angle](<./0002.png#blurhash=LGF5]+Yk^6#M>)",
+      "![ref-img][hero]",
+      "",
+      '[hero]: ./0003.png#blurhash=L6PZfSi_.AyE "Hero"',
+      "[site]: https://example.com",
+    ].join("\n");
+
+    const extracted = extractImageUrlsFromText(md);
+    expect(extracted).toEqual([
+      "./0001.png#blurhash=LEHV6nWB2yk8&width=800&height=600",
+      "./0002.png#blurhash=LGF5]+Yk^6#M",
+      "./0003.png#blurhash=L6PZfSi_.AyE",
+    ]);
+
+    const rewritten = rewriteRelativeRefsInText(
+      md,
+      "posts/demo",
+      new Map([
+        ["posts/demo/0001.png", "/blob/uploads/1.png"],
+        ["posts/demo/0002.png", "/blob/uploads/2.png"],
+        ["posts/demo/0003.png", "https://media.example/3.png"],
+      ]),
+      new Map(),
+    );
+    expect(rewritten).toContain(
+      "![inline](/blob/uploads/1.png#blurhash=LEHV6nWB2yk8&width=800&height=600)",
+    );
+    expect(rewritten).toContain("![angle](</blob/uploads/2.png#blurhash=LGF5]+Yk^6#M>)");
+    expect(rewritten).toContain('[hero]: https://media.example/3.png#blurhash=L6PZfSi_.AyE "Hero"');
+    expect(rewritten).toContain("[site]: https://example.com");
+
+    // End-to-end import into fresh DB: no cover in frontmatter => cover_image MUST stay null
+    const img1 = new Uint8Array([137, 80, 78, 71, 1, 1, 1, 1]);
+    const img2 = new Uint8Array([137, 80, 78, 71, 2, 2, 2, 2]);
+    const img3 = new Uint8Array([137, 80, 78, 71, 3, 3, 3, 3]);
+    const zipBytes = await buildNativeZip([
+      {
+        name: "posts/no-cover/index.md",
+        bytes: Buffer.from(`---\ntitle: No Cover Post\n---\n\n${md}\n`, "utf8"),
+        compress: true,
+      },
+      { name: "posts/no-cover/0001.png", bytes: img1, compress: false },
+      { name: "posts/no-cover/0002.png", bytes: img2, compress: false },
+      { name: "posts/no-cover/0003.png", bytes: img3, compress: false },
+    ]);
+
+    const target = setupExportDb();
+    const targetEnv = createMockR2Env(target.d1);
+    const stats = await importRinArchive({
+      db: target.db,
+      d1: target.d1,
+      env: targetEnv,
+      userId: 1,
+      file: new File([zipBytes as unknown as BlobPart], "v03-export.zip", {
+        type: "application/zip",
+      }),
+      includeEntries: true,
+      includeMoments: false,
+      includeFriends: false,
+      includeComments: false,
+    });
+    expect(stats.importedEntries).toBe(1);
+    expect(stats.importedMedia).toBe(3);
+
+    const entryRow = target.sqlite
+      .prepare("SELECT cover_image FROM entries WHERE slug = 'no-cover'")
+      .get() as { cover_image: string | null };
+    expect(entryRow.cover_image).toBeNull();
+
+    const trRow = target.sqlite
+      .prepare("SELECT content_md FROM entry_translations WHERE entry_id = 1")
+      .get() as { content_md: string };
+    expect(trRow.content_md).toMatch(
+      /\/blob\/uploads\/[^)]+\.png#blurhash=LEHV6nWB2yk8&width=800&height=600/,
+    );
+    expect(trRow.content_md).toMatch(/<\/blob\/uploads\/[^>]+#blurhash=LGF5\]\+Yk\^6#M>/);
+    expect(trRow.content_md).toMatch(
+      /\[hero\]: \/blob\/uploads\/[^\s]+#blurhash=L6PZfSi_\.AyE "Hero"/,
+    );
   });
 });

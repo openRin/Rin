@@ -69,6 +69,8 @@ export function collectArchiveNeededTargets(
     const trimmed = ref.trim();
     if (!trimmed) return;
     neededUrls.add(trimmed);
+    const hashIdx = trimmed.indexOf("#");
+    if (hashIdx > 0) neededUrls.add(trimmed.slice(0, hashIdx));
     const zipPath = resolveArchiveRelativePath(baseDir, trimmed);
     if (zipPath) neededPaths.add(zipPath);
   };

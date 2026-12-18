@@ -7,6 +7,7 @@ import { renderHtmlDocument } from "@openrin/jsx";
 import { resolveThemeSettings, type ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { buildTocTree } from "../components/ClassicToc.tsx";
 import { themeClassic } from "../index.ts";
+import { isCoverDuplicatedInProse } from "../pages/Entry.tsx";
 import { BODY_ENHANCE_SCRIPT, HEAD_THEME_SCRIPT } from "../scripts/enhance.ts";
 import { themeClassicSettingsSchema } from "../settings.ts";
 import { resolveClassicPalette } from "../theme-color.ts";
@@ -992,5 +993,90 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(tagIdx).toBeGreaterThan(afterProseIdx);
     expect(articleCloseIdx).toBeGreaterThan(tagIdx);
     expect(afterContentIdx).toBeGreaterThan(articleCloseIdx);
+  });
+
+  test("suppresses duplicate Entry cover when coverImage matches the first body image (#611)", async () => {
+    expect(
+      isCoverDuplicatedInProse(
+        "https://rin.example/blob/uploads/hero.png#blurhash=abc",
+        '<p>Intro</p><p><img src="/blob/uploads/hero.png?w=768#blurhash=abc" alt="Hero"></p>',
+      ),
+    ).toBe(true);
+    expect(
+      isCoverDuplicatedInProse(
+        "https://a.example/blob/hero.png",
+        '<p><img src="https://b.example/blob/hero.png" alt="Other host"></p>',
+      ),
+    ).toBe(false);
+    expect(
+      isCoverDuplicatedInProse(
+        "/blob/uploads/cover.png",
+        '<p><img src="/blob/uploads/diagram.png" alt="Diagram"></p>',
+      ),
+    ).toBe(false);
+
+    const shownSite = createTestSite({ showCoverInEntry: true });
+    const render = { origin: "https://rin.example", pathname: "/post/dedup" };
+    const baseEntry = {
+      id: 9,
+      slug: "dedup",
+      type: "post" as const,
+      status: "published" as const,
+      pinned: false,
+      listed: true,
+      coverImage: "/blob/uploads/hero.png",
+      publishedAt: "2026-12-15T00:00:00Z",
+      updatedAt: "2026-12-15T00:00:00Z",
+      author: { id: 1, username: "xeu", displayName: "Xeu", avatarUrl: null },
+      tags: [],
+      locale: "en" as const,
+      requestedLocale: "en" as const,
+      isFallbackLocale: false,
+      availableLocales: ["en" as const],
+      title: "Dedup Post",
+      summary: "Summary",
+      aiSummary: null,
+      readingTimeMinutes: 1,
+      contentMd: "![hero](/blob/uploads/hero.png)",
+      toc: [],
+      features: { hasCode: false, hasMath: false, hasMermaid: false, hasImages: true },
+      renderVersion: 2,
+      renderMode: "browser-full" as const,
+    };
+
+    const duplicatedHtml = await renderHtmlDocument(
+      themeClassic.pages.Entry!({
+        model: {
+          site: shownSite,
+          entry: {
+            ...baseEntry,
+            renderedHtml:
+              '<p><img src="https://rin.example/blob/uploads/hero.png?w=1024" alt="hero"></p>',
+          },
+          stats: { entryId: 9, pv: 0, uv: 0 },
+          comments: [],
+        },
+        slots: {},
+        render,
+      }),
+    );
+    expect(duplicatedHtml).not.toContain("classic-entry-cover");
+
+    const distinctHtml = await renderHtmlDocument(
+      themeClassic.pages.Entry!({
+        model: {
+          site: shownSite,
+          entry: {
+            ...baseEntry,
+            renderedHtml: '<p><img src="/blob/uploads/body-chart.png" alt="chart"></p>',
+          },
+          stats: { entryId: 9, pv: 0, uv: 0 },
+          comments: [],
+        },
+        slots: {},
+        render,
+      }),
+    );
+    expect(distinctHtml).toContain("classic-entry-cover");
   });
 });

@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
+import { extractImageUrlsFromMarkdown } from "./archive-yaml.ts";
 
-const IMAGE_URL_RE = /!\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)|<img\b[^>]*\bsrc=["']([^"']+)["']/gi;
 const DATA_IMAGE_RE = /data:image\/([a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)/gi;
 const MAX_INLINE_IMAGE_BYTES = 10 * 1024 * 1024;
 
@@ -59,15 +59,7 @@ export function extractInlineDataImagesToRelative(
 }
 
 export function extractImageUrlsFromText(text: string): string[] {
-  if (!text) return [];
-  const urls: string[] = [];
-  for (const match of text.matchAll(IMAGE_URL_RE)) {
-    const raw = (match[1] ?? match[2] ?? "").trim();
-    if (raw && !raw.startsWith("data:")) {
-      urls.push(raw);
-    }
-  }
-  return urls;
+  return extractImageUrlsFromMarkdown(text);
 }
 
 export function rewriteImageUrls(text: string, urlMap: ReadonlyMap<string, string>): string {

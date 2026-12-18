@@ -1,6 +1,11 @@
 const SAFE_YAML_PLAIN_RE = /^[A-Za-z0-9_./+@-][A-Za-z0-9_./+@-]*$/;
-const MD_IMAGE_REF_RE = /(!\[[^\]]*\]\()([^)\s]+)((?:\s+"[^"]*")?\))/g;
+const MD_IMAGE_REF_RE =
+  /(!\[[^\]]*\]\()(?:<([^>\r\n]+)>|([^)\s]+))((?:\s+(?:"[^"]*"|'[^']*'))?\))/g;
+const MD_REF_DEF_RE =
+  /^([ \t]{0,3}\[([^\]\r\n]+)\]:[ \t]*)(?:<([^>\r\n]+)>|([^\s]+))([ \t]*(?:"[^"]*"|'[^']*'|\([^)]*\))?[ \t]*)$/gm;
+const MD_IMAGE_REF_LABEL_RE = /!\[[^\]]*\]\[([^\]\r\n]+)\]|!\[([^\]\r\n]+)\](?:\[\])?(?!\()/g;
 const HTML_IMG_SRC_RE = /(<img\b[^>]*\bsrc=)(["'])([^"']+)\2/gi;
+const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp|gif|avif|svg|ico|bmp)$/i;
 
 function formatYamlScalar(value: unknown): string {
   if (value === null) return "null";
@@ -178,6 +183,70 @@ export function resolveArchiveRelativePath(baseDir: string, ref: string): string
   return stack.length > 0 ? stack.join("/") : null;
 }
 
+export function splitUrlFragment(ref: string): { base: string; fragment: string } {
+  const hashIdx = ref.indexOf("#");
+  if (hashIdx < 0) return { base: ref, fragment: "" };
+  return { base: ref.slice(0, hashIdx), fragment: ref.slice(hashIdx) };
+}
+
+export function extractImageUrlsFromMarkdown(text: string): string[] {
+  if (!text) return [];
+  const urls: string[] = [];
+  const pushUrl = (raw: string | undefined) => {
+    const trimmed = (raw ?? "").trim();
+    if (trimmed && !trimmed.startsWith("data:")) {
+      urls.push(trimmed);
+    }
+  };
+
+  for (const match of text.matchAll(MD_IMAGE_REF_RE)) {
+    pushUrl(match[2] ?? match[3]);
+  }
+  for (const match of text.matchAll(HTML_IMG_SRC_RE)) {
+    pushUrl(match[3]);
+  }
+
+  const imageLabels = new Set<string>();
+  for (const match of text.matchAll(MD_IMAGE_REF_LABEL_RE)) {
+    const label = (match[1] ?? match[2] ?? "").trim().toLowerCase();
+    if (label) imageLabels.add(label);
+  }
+  for (const match of text.matchAll(MD_REF_DEF_RE)) {
+    const label = (match[2] ?? "").trim().toLowerCase();
+    const rawTarget = (match[3] ?? match[4] ?? "").trim();
+    if (!rawTarget || rawTarget.startsWith("data:")) continue;
+    const baseTarget = (splitUrlFragment(rawTarget).base.split("?")[0] ?? "").trim();
+    if (imageLabels.has(label) || IMAGE_EXT_RE.test(baseTarget)) {
+      urls.push(rawTarget);
+    }
+  }
+  return urls;
+}
+
+export function resolveArchiveRefUrl(
+  ref: string,
+  baseDir: string,
+  urlByZipPath: ReadonlyMap<string, string>,
+  urlRewriteMap: ReadonlyMap<string, string>,
+): string {
+  const direct = urlRewriteMap.get(ref);
+  if (direct) return direct;
+  const { base, fragment } = splitUrlFragment(ref);
+  const appendFragment = (mapped: string): string =>
+    fragment && !mapped.includes("#") ? `${mapped}${fragment}` : mapped;
+
+  if (fragment) {
+    const baseDirect = urlRewriteMap.get(base);
+    if (baseDirect) return appendFragment(baseDirect);
+  }
+  const zipPath = resolveArchiveRelativePath(baseDir, base);
+  if (zipPath) {
+    const mapped = urlByZipPath.get(zipPath);
+    if (mapped) return appendFragment(mapped);
+  }
+  return ref;
+}
+
 export function rewriteRelativeRefsInText(
   text: string,
   baseDir: string,
@@ -185,20 +254,40 @@ export function rewriteRelativeRefsInText(
   urlRewriteMap: ReadonlyMap<string, string>,
 ): string {
   if (!text) return text;
-  const resolveRef = (ref: string): string => {
-    const direct = urlRewriteMap.get(ref);
-    if (direct) return direct;
-    const zipPath = resolveArchiveRelativePath(baseDir, ref);
-    if (zipPath) {
-      const mapped = urlByZipPath.get(zipPath);
-      if (mapped) return mapped;
-    }
-    return ref;
-  };
+  const resolveRef = (ref: string) =>
+    resolveArchiveRefUrl(ref, baseDir, urlByZipPath, urlRewriteMap);
 
-  let next = text.replace(MD_IMAGE_REF_RE, (_full, prefix: string, ref: string, suffix: string) => {
-    return `${prefix}${resolveRef(ref)}${suffix}`;
-  });
+  let next = text.replace(
+    MD_IMAGE_REF_RE,
+    (
+      _full,
+      prefix: string,
+      angleRef: string | undefined,
+      bareRef: string | undefined,
+      suffix: string,
+    ) => {
+      if (angleRef !== undefined) {
+        return `${prefix}<${resolveRef(angleRef)}>${suffix}`;
+      }
+      return `${prefix}${resolveRef(bareRef ?? "")}${suffix}`;
+    },
+  );
+  next = next.replace(
+    MD_REF_DEF_RE,
+    (
+      _full,
+      prefix: string,
+      _label: string,
+      angleRef: string | undefined,
+      bareRef: string | undefined,
+      suffix: string,
+    ) => {
+      if (angleRef !== undefined) {
+        return `${prefix}<${resolveRef(angleRef)}>${suffix}`;
+      }
+      return `${prefix}${resolveRef(bareRef ?? "")}${suffix}`;
+    },
+  );
   next = next.replace(HTML_IMG_SRC_RE, (_full, prefix: string, quote: string, ref: string) => {
     return `${prefix}${quote}${resolveRef(ref)}${quote}`;
   });

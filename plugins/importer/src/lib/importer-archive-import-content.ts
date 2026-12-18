@@ -1,8 +1,8 @@
 import type { EntryStatus, EntryType, ImportResultDTO } from "@openrin/blog-core/contracts";
 import { SUPPORTED_LOCALES, type SupportedLocale } from "@openrin/contracts";
 import { prepInsert, type RinDatabase } from "@openrin/db";
-import { extractImageUrlsFromText, type RinArchiveData } from "./archive.ts";
-import { rewriteRelativeRefsInText } from "./archive-yaml.ts";
+import type { RinArchiveData } from "./archive.ts";
+import { resolveArchiveRefUrl, rewriteRelativeRefsInText } from "./archive-yaml.ts";
 import { normalizeTs, resolveArchiveFeedSlug } from "./importer-archive-utils.ts";
 import { toIsoDate } from "./importer-parsers.ts";
 
@@ -109,16 +109,9 @@ export function prepareArchiveEntries(params: {
     const publishedAt =
       status === "published" ? (f.publishedAt ? toIsoDate(f.publishedAt) : createdAt) : null;
     const entryBaseDir = f.baseDir ?? "";
-    const fallbackCoverUrl =
-      extractImageUrlsFromText(f.translations?.[0]?.contentMd ?? f.content ?? "")[0] ?? null;
-    const rawCoverImage = f.coverImage?.trim() || fallbackCoverUrl;
+    const rawCoverImage = f.coverImage?.trim() || null;
     const coverImage = rawCoverImage
-      ? rewriteRelativeRefsInText(
-          `![](${rawCoverImage})`,
-          entryBaseDir,
-          zipPathToUploadedUrl,
-          urlRewriteMap,
-        ).slice(4, -1)
+      ? resolveArchiveRefUrl(rawCoverImage, entryBaseDir, zipPathToUploadedUrl, urlRewriteMap)
       : null;
     const entryType: EntryType =
       f.type === "page" || f.type === "post" ? f.type : listed ? "post" : "page";
@@ -236,12 +229,7 @@ export function prepareArchiveMoments(params: {
 
     const mediaUrls = Array.isArray(m.mediaUrls)
       ? m.mediaUrls.map((u) =>
-          rewriteRelativeRefsInText(
-            `![](${u})`,
-            momentBaseDir,
-            zipPathToUploadedUrl,
-            urlRewriteMap,
-          ).slice(4, -1),
+          resolveArchiveRefUrl(u, momentBaseDir, zipPathToUploadedUrl, urlRewriteMap),
         )
       : [];
     const translationsMap: Record<string, { contentMd: string; renderedHtml: string }> = {};
