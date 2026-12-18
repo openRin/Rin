@@ -50,12 +50,26 @@
   }
 }
 
-/* Feed Cards: 1:1 with origin/main default & editorial variants */
+/* Feed Grid & Uniform Cards */
+.classic-feed-grid,
+.rin-grid.classic-feed-grid[data-cols="2"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: stretch;
+
+  @media (min-width: 768px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .classic-card {
   position: relative;
-  display: block;
+  display: flex;
+  flex-direction: column;
   width: 100%;
-  break-inside: avoid;
+  height: 100%;
+  min-width: 0;
   border-radius: 1rem;
   background: var(--classic-surface);
   padding: 1.5rem;
@@ -96,7 +110,7 @@
   display: block;
   overflow: hidden;
   border-radius: 0.75rem;
-  margin-bottom: 0.5rem;
+  margin-bottom: 0.875rem;
 
   .is-editorial & {
     margin-bottom: 0.75rem;
@@ -106,40 +120,64 @@
 }
 
 .classic-card-cover {
+  position: relative;
   display: block;
   overflow: hidden;
   aspect-ratio: 16 / 9;
-  max-height: 20rem;
   width: 100%;
   border-radius: 0.75rem;
+  background: var(--classic-surface-muted);
 
   .is-editorial & {
     border-radius: 20px;
   }
 
   img {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
     object-position: center;
+    display: block;
     transition: transform 0.3s ease;
   }
 
   .classic-card:hover & img {
     transform: scale(1.05);
   }
+
+  &.is-placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(135deg, rgb(var(--classic-border-rgb) / 0.04), rgb(var(--classic-border-rgb) / 0.08));
+    color: rgb(var(--classic-border-rgb) / 0.22);
+  }
 }
 
-.classic-card-body.is-editorial {
-  padding: 0 0.5rem 0.5rem;
+.classic-card-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+
+  &.is-editorial {
+    padding: 0 0.5rem 0.5rem;
+  }
 }
 
 .classic-card-title {
   font-size: 1.25rem;
   font-weight: 700;
   line-height: 1.35;
+  min-height: calc(1.35em * 2);
   color: var(--classic-text);
   overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 
   .is-editorial & {
     font-size: 1.5rem;
@@ -159,8 +197,25 @@
 }
 
 .classic-card-meta {
+  flex-wrap: nowrap;
+  overflow: hidden;
+  min-width: 0;
+  line-height: 1.4;
   font-size: 0.875rem;
   color: var(--classic-text-muted);
+
+  time {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .classic-card-pinned {
+    flex-shrink: 0;
+    white-space: nowrap;
+    font-size: inherit;
+  }
 
   .is-editorial & {
     font-size: 12px;
@@ -173,26 +228,35 @@
 .classic-card-summary {
   font-size: 0.9375rem;
   line-height: 1.65;
+  height: calc(1.65em * 3);
   color: var(--classic-text-muted);
-  white-space: pre-line;
+  white-space: normal;
   overflow-wrap: anywhere;
   display: -webkit-box;
-  -webkit-line-clamp: 4;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
 
   .is-editorial & {
-    margin-top: 0.75rem;
+    margin-top: 0.5rem;
     max-width: 48rem;
-    font-size: 15px;
-    line-height: 1.75rem;
-    -webkit-line-clamp: 5;
   }
+}
+
+.classic-card-tags {
+  margin-top: auto;
+  padding-top: 0.625rem;
+  min-height: 1.85rem;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  min-width: 0;
 }
 
 .classic-tag-link {
   position: relative;
   z-index: 1;
+  flex-shrink: 0;
+  white-space: nowrap;
   color: var(--classic-text-muted);
   transition: color 0.15s ease;
 

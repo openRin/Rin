@@ -1,6 +1,6 @@
 import { buildLocalizedPath } from "@openrin/i18n/routing";
-import { Masonry, Surface, type ThemePageProps } from "@openrin/theme-sdk";
-import { Column, RinEmptyState, Row, Text } from "@openrin/ui/ssr";
+import { Surface, type ThemePageProps } from "@openrin/theme-sdk";
+import { Column, Grid, RinEmptyState, Row, Text } from "@openrin/ui/ssr";
 import { FeedCard } from "../components/FeedCard.tsx";
 import { getClassicLabels } from "../labels.ts";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
@@ -9,8 +9,11 @@ import type { HomePageViewModel } from "../types.ts";
 export function Home({ model, slots, render }: ThemePageProps<HomePageViewModel>) {
   const { site, entries, total, page, pageSize } = model;
   const labels = getClassicLabels(site.locale);
-  const isMasonry = site.themeSettings.feedLayout === "masonry";
+  const isGrid = site.themeSettings.feedLayout === "masonry";
   const cardVariant = site.themeSettings.feedCardVariant === "editorial" ? "editorial" : "default";
+  const showCover = site.themeSettings.showCoverInList !== false;
+  const hasAnyCover = showCover && entries.some((entry) => Boolean(entry.coverImage));
+  const hasAnyTags = entries.some((entry) => entry.tags.length > 0);
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const pageUrl = (p: number) =>
     buildLocalizedPath(p === 1 ? "/" : `/page/${p}`, site.locale, site.defaultLocale);
@@ -44,16 +47,28 @@ export function Home({ model, slots, render }: ThemePageProps<HomePageViewModel>
           <RinEmptyState title={site.t("entry.emptyPosts")} />
         ) : (
           <>
-            {isMasonry ? (
-              <Masonry cols={2}>
+            {isGrid ? (
+              <Grid cols={2} gap={5} class="classic-feed-grid">
                 {entries.map((entry) => (
-                  <FeedCard entry={entry} site={site} variant={cardVariant} />
+                  <FeedCard
+                    entry={entry}
+                    site={site}
+                    variant={cardVariant}
+                    reserveCoverSlot={hasAnyCover}
+                    reserveTagsSlot={hasAnyTags}
+                  />
                 ))}
-              </Masonry>
+              </Grid>
             ) : (
               <Column gap={4}>
                 {entries.map((entry) => (
-                  <FeedCard entry={entry} site={site} variant={cardVariant} />
+                  <FeedCard
+                    entry={entry}
+                    site={site}
+                    variant={cardVariant}
+                    reserveCoverSlot={hasAnyCover}
+                    reserveTagsSlot={hasAnyTags}
+                  />
                 ))}
               </Column>
             )}

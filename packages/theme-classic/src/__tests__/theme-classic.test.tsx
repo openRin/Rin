@@ -170,7 +170,8 @@ describe("@openrin/theme-classic settings and palette", () => {
         render,
       }),
     );
-    expect(editorialHtml).toContain('class="rin-masonry"');
+    expect(editorialHtml).toContain('class="rin-grid classic-feed-grid"');
+    expect(editorialHtml).not.toContain('class="rin-masonry"');
     expect(editorialHtml).toContain('class="classic-card is-editorial"');
 
     const entryHtml = await renderHtmlDocument(
@@ -640,5 +641,115 @@ describe("@openrin/theme-classic settings and palette", () => {
       'href="https://github.com/openRin/Rin" target="_blank" rel="noopener noreferrer"',
     );
     expect(html).not.toContain('href="/" target="_blank"');
+  });
+
+  test("enforces uniform 2-column CSS grid, 16:9 cover slots, fixed 3-line summary, and tag alignment (#604)", async () => {
+    const render = { origin: "https://rin.example", pathname: "/" };
+    const baseEntry = {
+      type: "post" as const,
+      status: "published" as const,
+      pinned: false,
+      listed: true,
+      publishedAt: "2026-12-15T00:00:00Z",
+      updatedAt: "2026-12-16T00:00:00Z",
+      author: { id: 1, username: "xeu", displayName: "Xeu", avatarUrl: null },
+      locale: "en" as const,
+      requestedLocale: "en" as const,
+      isFallbackLocale: false,
+      availableLocales: ["en" as const],
+      aiSummary: null,
+      readingTimeMinutes: 2,
+    };
+
+    const coveredEntry = {
+      ...baseEntry,
+      id: 1,
+      slug: "with-cover",
+      title: "Post With Cover",
+      summary: "Short summary.",
+      coverImage: "https://rin.example/cover.webp",
+      tags: [
+        { id: 1, slug: "t1", name: "Tag1" },
+        { id: 2, slug: "t2", name: "Tag2" },
+        { id: 3, slug: "t3", name: "Tag3" },
+        { id: 4, slug: "t4", name: "Tag4" },
+        { id: 5, slug: "t5", name: "Tag5" },
+      ],
+    };
+    const coverlessEntry = {
+      ...baseEntry,
+      id: 2,
+      slug: "without-cover",
+      title: "Post Without Cover Or Summary",
+      summary: "",
+      coverImage: null,
+      tags: [],
+    };
+
+    const gridSite = createTestSite({ feedLayout: "masonry", showCoverInList: true });
+    const mixedHomeHtml = await renderHtmlDocument(
+      themeClassic.pages.Home!({
+        model: {
+          site: gridSite,
+          entries: [coveredEntry, coverlessEntry],
+          total: 2,
+          page: 1,
+          pageSize: 10,
+        },
+        slots: {},
+        render,
+      }),
+    );
+
+    expect(mixedHomeHtml).toContain('class="rin-grid classic-feed-grid"');
+    expect(mixedHomeHtml).not.toContain("rin-masonry");
+    expect(mixedHomeHtml).toContain('class="classic-card-cover is-placeholder"');
+    expect(mixedHomeHtml).toContain(
+      '<p class="classic-card-summary is-empty" aria-hidden="true"></p>',
+    );
+    expect(mixedHomeHtml).toContain('class="rin-row classic-card-tags is-empty"');
+    expect(mixedHomeHtml).toContain("Tag4");
+    expect(mixedHomeHtml).not.toContain("Tag5");
+
+    const textOnlyHomeHtml = await renderHtmlDocument(
+      themeClassic.pages.Home!({
+        model: {
+          site: gridSite,
+          entries: [coverlessEntry],
+          total: 1,
+          page: 1,
+          pageSize: 10,
+        },
+        slots: {},
+        render,
+      }),
+    );
+    expect(textOnlyHomeHtml).not.toContain("classic-card-cover");
+    expect(textOnlyHomeHtml).not.toContain("is-placeholder");
+    expect(textOnlyHomeHtml).not.toContain("classic-card-tags");
+    expect(textOnlyHomeHtml).toContain(
+      '<p class="classic-card-summary is-empty" aria-hidden="true"></p>',
+    );
+
+    const tagDetailHtml = await renderHtmlDocument(
+      themeClassic.pages.TagDetail!({
+        model: {
+          site: gridSite,
+          tagName: "Tech",
+          entries: [coveredEntry, coverlessEntry],
+        },
+        slots: {},
+        render: { origin: "https://rin.example", pathname: "/tags/tech" },
+      }),
+    );
+    expect(tagDetailHtml).toContain('class="rin-grid classic-feed-grid"');
+    expect(tagDetailHtml).toContain('class="classic-card-cover is-placeholder"');
+
+    const classicLess = readClassicLessBundle();
+    expect(classicLess).toContain("grid-template-columns: repeat(2, minmax(0, 1fr));");
+    expect(classicLess).toContain("aspect-ratio: 16 / 9;");
+    expect(classicLess).not.toContain("max-height: 20rem;");
+    expect(classicLess).toContain("height: calc(1.65em * 3);");
+    expect(classicLess).toContain("min-height: calc(1.35em * 2);");
   });
 });
