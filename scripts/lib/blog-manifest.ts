@@ -163,7 +163,13 @@ export function buildPublishManifest(
 export function syncPluginManifestVersion(pkgDir: string, version: string): boolean {
   const manifestPath = resolve(pkgDir, "rin.plugin.json");
   if (!existsSync(manifestPath)) return false;
-  const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as Record<string, unknown>;
+  const raw = readFileSync(manifestPath, "utf8");
+  const versionPattern = /("version"\s*:\s*)"[^"]*"/;
+  if (versionPattern.test(raw)) {
+    writeFileSync(manifestPath, raw.replace(versionPattern, `$1${JSON.stringify(version)}`));
+    return true;
+  }
+  const manifest = JSON.parse(raw) as Record<string, unknown>;
   manifest.version = version;
   writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
   return true;

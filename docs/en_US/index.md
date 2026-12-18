@@ -6,7 +6,8 @@ Welcome to the Rin documentation. All guides are written in standard Markdown so
 
 - [Core Features](./features.md): Edge speed, R2 write-through mirror, ultra-lightweight Free Tier micro-kernel, and empty-shell pluggable architecture.
 - [Quick Start](./guide/quick-start.md): Deploy to Cloudflare Workers + D1 or start a local development environment.
-- [Deploy Guide](./guide/deploy.md): GitHub Actions, Cloudflare Git integration, local CLI, media storage, and migrating from Rin v0.
+- [Deploy Guide](./guide/deploy.md): Deploy to Cloudflare Workers with `openRin/rin-template`, choose a release channel, and configure media storage.
+- [Migrating from Rin v0.3.x](./guide/migration-v0.md): Export from the archived `legacy` branch (`v0.3.2`) and migrate cleanly to Rin v1.
 - [User Handbook](./guide/user-handbook.md): Complete guide to every built-in and opt-in plugin across writing, media cropping, community, notifications, analytics, AI, backup, and MCP.
 - [Best Practices](./guide/best-practices.md): Free Tier optimization, caching and freshness strategy, security checklist, and troubleshooting.
 - [Install & Manage Plugins](./guide/plugins.md): Install plugins and themes from the admin panel or with `RIN_PLUGINS`.

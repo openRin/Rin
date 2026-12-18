@@ -110,16 +110,26 @@ plugins/r2-mirror/
 
 1. 在 `wrangler.jsonc` 绑定 R2 镜像存储桶（`SITE_BUCKET`）与 `TASK_QUEUE`，并建议配置 `SITE_ORIGIN`（如 `https://blog.example.com`）以支持队列内无请求上下文触发同步。
 2. 如需同步后自动清除 Cloudflare CDN 边缘缓存，配置对应的 Zone Purge 凭证环境变量。
-3. 自定义插件的写接口若希望精确控制镜像失效粒度，只需在响应头中设置 `X-Rin-Cache-Scope`：
+3. 自定义插件的写接口若希望精确控制镜像失效粒度，请使用 `@openrin/server/cache-scope` 提供的强类型辅助函数（避免手写裸响应头）：
 
 ```ts
-// 跳过镜像同步（如内部状态更新）
-c.header("X-Rin-Cache-Scope", "none");
+import {
+  cacheScopeMiddleware,
+  resourceCacheScope,
+  setCacheScope,
+  skipD1Bookmark,
+} from "@openrin/server/cache-scope";
 
-// 仅增量同步指定文章（支持逗号分隔多篇）及相关列表/Feed
-c.header("X-Rin-Cache-Scope", `entry:${entryId}`);
-c.header("X-Rin-Cache-Scope", `comment:${entryIds.join(",")}`);
+// 整组路由跳过镜像同步（如内部状态更新或统计接口）
+app.use("*", cacheScopeMiddleware("none"));
 
-// 延迟镜像处理（由调用方自行入队）
-c.header("X-Rin-Mirror-Deferred", "1");
+// 在具体处理器内设置单篇或多篇文章的增量同步范围
+setCacheScope(c, resourceCacheScope("entry", entryId));
+setCacheScope(c, resourceCacheScope("comment", entryIds));
+
+// 延迟镜像处理（由调用方自行入队，对应 X-Rin-Cache-Defer-Sync）
+setCacheScope(c, resourceCacheScope("entry", entryId), { deferStaticSync: true });
+
+// 按需跳过 D1 只读副本会话书签传播
+skipD1Bookmark(c);
 ```

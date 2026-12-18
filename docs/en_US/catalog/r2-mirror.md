@@ -110,16 +110,26 @@ No dedicated database tables or migrations. Cache policy lives in `site_settings
 
 1. Bind `SITE_BUCKET` (R2) and `TASK_QUEUE` (Cloudflare Queue) in `wrangler.jsonc`, and set `SITE_ORIGIN` (e.g., `https://blog.example.com`) so background queue consumers know the canonical origin.
 2. Optionally configure Cloudflare Zone Purge credentials to evict stale edge cache entries after mirror updates.
-3. Custom plugins can control mirror invalidation precisely by setting response headers on mutation routes:
+3. Custom plugins should use the typed helpers from `@openrin/server/cache-scope` to control mirror invalidation precisely (avoid hardcoding raw header strings):
 
 ```ts
-// Skip mirror sync for internal/non-public mutations
-c.header("X-Rin-Cache-Scope", "none");
+import {
+  cacheScopeMiddleware,
+  resourceCacheScope,
+  setCacheScope,
+  skipD1Bookmark,
+} from "@openrin/server/cache-scope";
 
-// Incrementally re-render one or more entries (comma-separated) and their dependent lists/feeds
-c.header("X-Rin-Cache-Scope", `entry:${entryId}`);
-c.header("X-Rin-Cache-Scope", `comment:${entryIds.join(",")}`);
+// Skip mirror sync across an internal or analytics route group
+app.use("*", cacheScopeMiddleware("none"));
 
-// Defer mirror handling when the plugin manages sync itself
-c.header("X-Rin-Mirror-Deferred", "1");
+// Incrementally re-render one or more entries and their dependent lists/feeds
+setCacheScope(c, resourceCacheScope("entry", entryId));
+setCacheScope(c, resourceCacheScope("comment", entryIds));
+
+// Defer static mirror sync when the plugin enqueues updates itself (X-Rin-Cache-Defer-Sync)
+setCacheScope(c, resourceCacheScope("entry", entryId), { deferStaticSync: true });
+
+// Optionally skip D1 read-replication session bookmark propagation
+skipD1Bookmark(c);
 ```

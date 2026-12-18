@@ -1,0 +1,91 @@
+name: Cut Release Branch
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Target release version (e.g. 1.0.1)"
+        type: string
+        required: true
+      dry_run:
+        description: "Validate and build without pushing branch or tag"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  cut:
+    name: Cut release branch & v<version>-alpha.1
+    if: github.repository == 'openRin/Rin'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.RELEASE_BOT_TOKEN || github.token }}
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+
+      - name: Validate & Compute Release Branch
+        id: plan
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          VERSION="${INPUT_VERSION#v}"
+          if ! [[ "${VERSION}" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "::error::Invalid version '${INPUT_VERSION}'. Expected stable semver X.Y.Z (e.g. 1.0.1)."
+            exit 1
+          fi
+          MAJOR="${BASH_REMATCH[1]}"
+          MINOR="${BASH_REMATCH[2]}"
+          BRANCH="release/${MAJOR}.${MINOR}"
+          NEXT_VERSION="${VERSION}-alpha.1"
+          TAG="v${NEXT_VERSION}"
+
+          if git ls-remote --exit-code --heads origin "${BRANCH}" >/dev/null 2>&1; then
+            echo "::error::Branch ${BRANCH} already exists on origin. Use promote-release.yml instead."
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            echo "::error::Tag ${TAG} already exists."
+            exit 1
+          fi
+
+          echo "branch=${BRANCH}" >> "$GITHUB_OUTPUT"
+          echo "next_version=${NEXT_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Planned release cut: branch=${BRANCH} version=${NEXT_VERSION} tag=${TAG}"
+
+      - run: bun install --frozen-lockfile
+
+      - name: Cut Branch, Bump Version & Verify
+        env:
+          BRANCH: ${{ steps.plan.outputs.branch }}
+          NEXT_VERSION: ${{ steps.plan.outputs.next_version }}
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          git checkout -b "${BRANCH}"
+          bun run blog:version "${NEXT_VERSION}"
+          bun run plugins:sync
+          bun run lint
+          bun run check
+          bun run test
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json packages/*/package.json plugins/*/package.json packages/*/rin.plugin.json plugins/*/rin.plugin.json
+          git commit -m "chore(release): cut ${BRANCH} (${NEXT_VERSION})"
+          git tag -a "${TAG}" -m "Release ${TAG}"
+
+      - name: Push Branch & Tag
+        if: ${{ !inputs.dry_run }}
+        env:
+          BRANCH: ${{ steps.plan.outputs.branch }}
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          git push origin "${BRANCH}" "${TAG}"

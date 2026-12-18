@@ -49,7 +49,7 @@ Common server capabilities:
 - `ctx.provide` and `ctx.inject`: Expose shared services, or declare required dependencies (top-level `inject` array) and optional reactive dependencies (`ctx.inject([...], cb)` inside `apply`). Built-in plugins such as `comments`, `moments`, `friends`, `search`, and `analytics` integrate with `mcp` this way.
 - `resources.register(pluginId, spec)` (`@openrin/edge-core/resources`): Exposes a plugin-owned D1 table as a full Admin CRUD page and `/api/v1/admin/resources/*` API without writing Vue boilerplate.
 - `@openrin/edge-core/live`: Register dynamic `<cf-live>` fragments with `live.fragment()`.
-- `cacheScopeMiddleware(scope)` (`@openrin/server/cache-scope`): Set `X-Rin-Cache-Scope` headers on mutating plugin routes so PoP Edge Cache and the R2 mirror invalidate cleanly. (Import server helpers from leaf `@openrin/server/*` subpaths such as `@openrin/server/auth`, `@openrin/server/errors`, `@openrin/server/task-queue`, and `@openrin/server/utils`.)
+- `@openrin/server/cache-scope` (`cacheScopeMiddleware`, `setCacheScope`, `resourceCacheScope`, `getCacheScope`, `isStaticSyncDeferred`, `skipD1Bookmark`): Declare typed cache and R2 mirror invalidation scopes on mutating routes without hardcoding raw header strings. (Import server helpers from leaf `@openrin/server/*` subpaths such as `@openrin/server/auth`, `@openrin/server/errors`, `@openrin/server/task-queue`, and `@openrin/server/utils`.)
 - `ctx.on("admin:settings-sections", ...)`: Register a declarative `AdminSettingsSection` (`read`, `write`, `afterWrite`) to expose plugin-owned settings through `GET/PATCH /v1/admin/settings` (`sections.<id>`). Declare `"admin:settings-sections"` in `rin.plugin.json` `serverCapabilities.events` for AOT on-demand activation.
 - `email.register(id, handler)`: Inject `"email"` to handle inbound Cloudflare Email Routing messages (declare `"email"` in `serverCapabilities.services` for AOT dispatch).
 - `notifier.registerProvider(...)` / `notifier.registerEvent(...)`: Register custom delivery providers or subscribable events with the unified Notification Hub, and dispatch asynchronously via `notifier.enqueue(event, payload)`.
@@ -93,6 +93,11 @@ export default defineSsrPlugin({
 ```
 
 Every theme exports a shared `Layout` component so plugin SSR pages inherit the active theme's header, footer, and styling automatically. Plugins can also enrich shared post/page SSR queries in a single D1 batch via `ssr.extendPageBatch("entries" | "entry", contributor)` (supporting `filter` SQL clauses and post-batch `afterBatch` hooks, plus the optional `ssrMedia` service for media variant hydration).
+
+## Plugin-Local i18n and Styling
+
+- **Plugin-local `src/i18n/`**: Keep each plugin's translations (`zh-CN`, `zh-TW`, `en`, `ja`) inside `src/i18n/`. In `src/admin.ts`, register lazy Admin dictionaries with `ctx.onDispose(admin.addLocaleLoader(loadPluginAdminLocale))`; register server error messages in `src/server.ts` and load SSR/island strings locally without modifying `@openrin/i18n`.
+- **Use `var(--rin-*)` directly**: Design tokens are loaded globally by the host. Reference `var(--rin-*)` CSS custom properties directly in plugin `.less` and Vue `<style lang="less">` blocks—do **not** write bare `@import "@openrin/ui/styles/*.less"`.
 
 ## Config Schema and D1 Migrations
 

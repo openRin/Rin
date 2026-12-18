@@ -18,7 +18,7 @@
       "description": "R2 静的サイトミラー同期とキャッシュヘッダー設定"
     }
   },
-  "version": "1.0.1-alpha28",
+  "version": "1.0.1-alpha29",
   "author": "Rin",
   "defaultEnabled": true,
   "server": "./src/server.ts",

@@ -4,18 +4,21 @@ Rin runs on the Cloudflare Workers, D1, and Queues free tier. You do not need yo
 
 ## Deploy to Cloudflare
 
-There are three ways to deploy (see the [Deploy Guide](./deploy.md) for full details):
+[`openRin/rin-template`](https://github.com/openRin/rin-template) is the **only official installation and deployment method for users** (see the [Deploy Guide](./deploy.md) for full details):
 
-- Fork + GitHub Actions (recommended): Fork [openRin/Rin](https://github.com/openRin/Rin) (including the `next` branch), add `CLOUDFLARE_API_TOKEN` (with **Workers Scripts**, **D1**, and **Queues** Edit permissions) and `CLOUDFLARE_ACCOUNT_ID`, and run the workflow. If you have a custom domain, you can later add `SITE_DOMAIN` to enable the R2 mirror.
-- Cloudflare Workers Git integration: Import your fork in the Cloudflare Dashboard (set the branch to `next`, build command to `bun run build`, and deploy command to `bun run deploy`), then bind a D1 database named `DB` and a Queue named `TASK_QUEUE`.
-- Local CLI: Run `bun x wrangler login` followed by `bun run deploy`.
+1. Open [`openRin/rin-template`](https://github.com/openRin/rin-template) and click **Use this template** to create your own blog repository.
+2. Add `CLOUDFLARE_API_TOKEN` (with **Workers Scripts**, **D1**, and **Queues** Edit permissions plus **Account Settings** Read) and `CLOUDFLARE_ACCOUNT_ID` under **Actions → Secrets**.
+3. Run the deploy workflow and open `https://<your-worker>.workers.dev/admin/setup`. If you have a custom domain, add `SITE_DOMAIN` later to enable the [R2 Write-Through Mirror](../r2-mirror.md).
 
-## Local Development
+> [!TIP]
+> Upgrading from Rin v0 (`legacy` branch)? Follow the dedicated [Migrating from Rin v0.3.x](./migration-v0.md) guide.
 
-You will need [Bun](https://bun.sh/) (1.3 or newer).
+## Contributor Local Development
+
+Cloning and building `openRin/Rin` from source (`main` branch, source-only `dev`) is strictly for contributors working on Rin core or built-in plugins. You will need [Bun](https://bun.sh/) (1.3 or newer):
 
 ```bash
-git clone -b next https://github.com/openRin/Rin.git
+git clone https://github.com/openRin/Rin.git
 cd Rin
 bun install
 bun run db:migrate:local
@@ -30,10 +33,11 @@ Once running:
 
 ## Next Steps
 
+- Full deployment walkthrough, release channels, and media storage: [Deploy Guide](./deploy.md).
+- Upgrading from Rin v0.3.x (`legacy` branch): [Migrating from Rin v0.3.x](./migration-v0.md).
 - Learn everyday writing and Admin workflows: [Blogger User Handbook](./user-handbook.md).
 - Optimize free-tier usage, caching, and security: [Operational Best Practices](./best-practices.md).
 - Explore all built-in capabilities: [Features Overview](../features.md).
 - Serve public pages from R2 behind your own domain: [R2 Write-Through Mirror](../r2-mirror.md).
-- Configure media storage, optional bindings, or Rin v0 migration: [Deploy Guide](./deploy.md).
 - Install themes and plugins: [Community Plugins & Themes](./plugins.md) and [Plugin Architecture & Manifest](../plugins/overview.md).
 - Connect scripts or AI clients: [API Tokens & MCP Server](./api-and-mcp.md).

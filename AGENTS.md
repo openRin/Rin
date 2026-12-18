@@ -4,7 +4,23 @@ Edge blogging platform: Cloudflare Workers + D1, Workers-native micro-frameworks
 
 ## Commands
 
-`bun run`: `dev` (Worker), `dev:admin`, `build` (syncs plugins + admin + web), `check`, `lint`, `lint:fix`, `test`, `db:migrate:local`, `deploy`.
+`bun run`: `dev` (Worker), `dev:admin`, `build` (syncs plugins + admin + web), `check`, `lint`, `lint:fix`, `test`, `db:migrate:local`, `deploy`, `blog:version`, `blog:verify`.
+
+## Branch & Release Train
+
+- **Branches**:
+  - `main`: default integration branch; **source-only `dev`** (never publishes a `dev` tag to npm).
+  - `release/<major>.<minor>`: stabilization branch cut via `cut-release.yml` (`alpha` → `rc` → `release` via `promote-release.yml`, gated by `release-readiness.yml`).
+  - `legacy`: archived Rin v0 branch, frozen at `v0.3.2` (includes `rin-export-v2` `.zip` export for migration to v1).
+- **npm Release Channels (4 only)**: `nightly` (daily `01:30 UTC`, skips when no non-doc commits landed since the last `v*-nightly.*` tag), `alpha`, `rc`, `release` (`latest` + `release`). Reject any `*-dev*` tags.
+- **Official User Installation**: `openRin/rin-template` is the **sole official user installation/deployment method**; cloning and building `openRin/Rin` `main` is strictly for contributors.
+
+## Issue & PR Fix Protocol
+
+- Keep fixes tightly scoped to the issue without unrelated refactors; add/update regression tests when behavior changes.
+- Verify locally (`bun run build && bun run check && bun run lint && bun run test`) and record concise verification evidence in the PR.
+- Link issues with `Fixes #N` (or `Closes #N`) in PRs/commits so `notify-released-issues.yml` automatically labels and notifies issues on release tags.
+- Cherry-pick qualifying fixes to active `release/*` branches when applicable; leave concise `en_US` status comments on issues and let `notify-released-issues.yml` post release-channel notifications and close issues on stable `release`.
 
 ## Acyclic DAG (strictly downward `@openrin/*`)
 
@@ -19,7 +35,9 @@ Edge blogging platform: Cloudflare Workers + D1, Workers-native micro-frameworks
 
 - **Files**: Target <300 lines/file. No `.mjs` (`.ts`/`.js` only).
 - **Frameworks**: Vue 3 (`<script setup lang="ts">`, typed `defineProps`/`defineEmits`) in `@openrin/ui`, `@openrin/admin-app` (`openRin/sdk`), and admin plugins (native `<textarea>` Markdown editor). Island scripts (`plugins/*/src/island*.ts`) are zero-Vue vanilla TS. Never add React.
-- **Styling**: Pure `.less` + `@openrin/ui/styles/tokens.less` vars. No Tailwind.
+- **Styling & Theme Boundaries**: Pure `.less` consuming global `var(--rin-*)` CSS custom properties directly — **never** write bare `@import "@openrin/ui/styles/*.less"` in plugins/themes; no Tailwind. Themes customize comment UI via `--rin-comment-*` CSS custom properties and construct pagination links with `buildPaginationHref` from `@openrin/theme-sdk`.
+- **Plugin-Local i18n**: Keep plugin translations inside each plugin's `src/i18n/` and register Admin dictionaries via `admin.addLocaleLoader(...)` (and server error strings in `src/server.ts`) rather than coupling plugin keys into `@openrin/i18n` or `@openrin/blog-core`.
+- **Cache Scope Helpers**: Use typed helpers from `@openrin/server/cache-scope` (`cacheScopeMiddleware`, `setCacheScope`, `resourceCacheScope`, `getCacheScope`, `isStaticSyncDeferred`, `skipD1Bookmark`) instead of hardcoding raw `X-Rin-Cache-Scope` / `X-Rin-Mirror-Deferred` header strings.
 - **UI & Forms**: Use `@openrin/jsx` + `@openrin/ui/ssr` (SSR) and `@openrin/ui` `Rin*` (Vue) layout/UI primitives instead of raw flex/grid `<div>`s, and `RinSelect`/`RinCheckbox`/`RinFileUpload` over native inputs.
 - **Feedback & Modals**: Zero-CLS `toast` (`RinToaster`) over inline alerts; `RinDialog`/`RinPopover` over toggled inline form blocks.
 - **Icons**: No hand-written `<svg>`. Use `lucide-vue-next` (`:size="N"`, not `width`/`height`) in Vue; `<Icon icon={...} />` (`@openrin/ui/ssr` + `lucide`) in SSR.

@@ -1,0 +1,126 @@
+name: Promote Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: "Target release stage (alpha | rc | release)"
+        type: choice
+        required: true
+        options:
+          - alpha
+          - rc
+          - release
+        default: rc
+      dry_run:
+        description: "Validate and build without pushing commit or tag"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  promote:
+    name: Promote release/* branch
+    if: github.repository == 'openRin/Rin'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.RELEASE_BOT_TOKEN || github.token }}
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+
+      - name: Validate Branch & Compute Next Version
+        id: plan
+        env:
+          BRANCH: ${{ github.ref_name }}
+          STAGE: ${{ inputs.stage }}
+        run: |
+          if ! [[ "${BRANCH}" =~ ^release/[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::promote-release.yml must be run on a release/<major>.<minor> branch (current: ${BRANCH})."
+            exit 1
+          fi
+
+          PKG_VER=$(bun -e 'console.log(JSON.parse(await Bun.file("package.json").text()).version)')
+          BASE_VER="${PKG_VER%%-*}"
+          NEXT_VERSION=""
+
+          case "${STAGE}" in
+            alpha)
+              MAX_N=$(git tag --list "v${BASE_VER}-alpha*" | bun -e '
+                const lines = (await Bun.stdin.text()).trim().split("\n").filter(Boolean);
+                let max = 0;
+                for (const t of lines) {
+                  const m = t.match(/-alpha\.?(\d+)$/);
+                  if (m) max = Math.max(max, Number(m[1]));
+                }
+                const cur = process.argv[1].match(/-alpha\.?(\d+)$/);
+                if (cur) max = Math.max(max, Number(cur[1]));
+                console.log(max);
+              ' "${PKG_VER}")
+              NEXT_VERSION="${BASE_VER}-alpha.$((MAX_N + 1))"
+              ;;
+            rc)
+              MAX_N=$(git tag --list "v${BASE_VER}-rc*" | bun -e '
+                const lines = (await Bun.stdin.text()).trim().split("\n").filter(Boolean);
+                let max = 0;
+                for (const t of lines) {
+                  const m = t.match(/-rc\.?(\d+)$/);
+                  if (m) max = Math.max(max, Number(m[1]));
+                }
+                const cur = process.argv[1].match(/-rc\.?(\d+)$/);
+                if (cur) max = Math.max(max, Number(cur[1]));
+                console.log(max);
+              ' "${PKG_VER}")
+              NEXT_VERSION="${BASE_VER}-rc.$((MAX_N + 1))"
+              ;;
+            release)
+              NEXT_VERSION="${BASE_VER}"
+              ;;
+            *)
+              echo "::error::Unsupported stage: ${STAGE}. Expected alpha | rc | release."
+              exit 1
+              ;;
+          esac
+
+          TAG="v${NEXT_VERSION}"
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            echo "::error::Tag ${TAG} already exists."
+            exit 1
+          fi
+
+          echo "next_version=${NEXT_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Promoting ${BRANCH}: ${PKG_VER} -> ${NEXT_VERSION} (tag ${TAG})"
+
+      - run: bun install --frozen-lockfile
+
+      - name: Bump Version, Verify & Tag
+        env:
+          NEXT_VERSION: ${{ steps.plan.outputs.next_version }}
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          bun run blog:version "${NEXT_VERSION}"
+          bun run plugins:sync
+          bun run lint
+          bun run check
+          bun run test
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json packages/*/package.json plugins/*/package.json packages/*/rin.plugin.json plugins/*/rin.plugin.json
+          git commit -m "chore(release): ${TAG}"
+          git tag -a "${TAG}" -m "Release ${TAG}"
+
+      - name: Push Commit & Tag
+        if: ${{ !inputs.dry_run }}
+        env:
+          BRANCH: ${{ github.ref_name }}
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          git push origin "HEAD:${BRANCH}" "${TAG}"

@@ -1,46 +1,65 @@
-name: Bug report
-description: Report a bug
-title: "[Bug]:"
+name: Bug report / 问题反馈
+description: Report a bug in Rin / 反馈 Rin 使用过程中遇到的问题
+title: "[Bug]: "
 labels: ["bug"]
 
 body:
-  - type: textarea
+  - type: dropdown
+    id: release_channel
     attributes:
-      label: 复现步骤
-      description: 请尽可能清晰地描述如何复现该问题
-      placeholder: |
-        1. 进入 xxxx 页面
-        2. 设置 xxx 为 xxx
-        3. 出现 xxx 问题
+      label: Release Channel / 发布通道
+      description: Select the Rin release channel you are running / 请选择当前使用的发布通道
+      options:
+        - release
+        - rc
+        - alpha
+        - nightly
+        - dev (source)
+        - legacy v0.3.x
     validations:
       required: true
 
-  - type: textarea
+  - type: input
+    id: version
     attributes:
-      label: 预期行为
-      description: 正常情况下你期望发生的行为
-      placeholder: 描述你认为应该发生的正确结果
-    validations:
-      required: true
-
-  - type: upload
-    id: screenshots
-    attributes:
-      label: 截图
-      description: 如有必要，请上传截图以帮助我们更好地理解问题
+      label: Version or Commit SHA / 版本号或 Commit SHA
+      description: Check `/api/v1/health` or your `package.json` / 可在 `/api/v1/health` 或 `package.json` 查看
+      placeholder: "e.g. 1.0.1 / 1.0.1-rc.1 / main@abc1234"
     validations:
       required: false
 
   - type: textarea
+    id: reproduction
     attributes:
-      label: 环境信息
-      description: 请填写运行环境信息。敏感信息请用 xxxx 或其他方式脱敏处理
+      label: Steps to Reproduce / 复现步骤
+      description: Describe clearly how to reproduce the issue / 请尽可能清晰地描述如何复现该问题
       placeholder: |
-        Cloudflare Worker:
-        -
-        -
-        GitHub Action:
-        -
-        -
+        1. Navigate to ... / 进入 xxxx 页面
+        2. Configure ... / 设置 xxx 为 xxx
+        3. Observe ... / 出现 xxx 问题
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs Actual Behavior / 预期行为与实际结果
+      description: Describe what you expected to happen and what happened instead / 描述预期结果与实际现象
+      placeholder: |
+        Expected / 预期：
+        Actual / 实际：
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment & Logs / 环境信息与日志
+      description: Deployment method (openRin/rin-template or source), enabled plugins, browser, and redacted logs / 部署方式、启用的插件、浏览器及脱敏后的错误日志
+      placeholder: |
+        Deployment: openRin/rin-template / source
+        Plugins:
+        Browser / OS:
+        Logs (redacted):
     validations:
       required: false

@@ -6,7 +6,8 @@
 
 - [核心特性](./features.md)：极速边缘缓存与 R2 镜像、Cloudflare 免费额度原生微内核、全可插拔空壳架构与多语言生态。
 - [快速开始](./guide/quick-start.md)：部署到 Cloudflare Workers + D1，或者在本地启动开发环境。
-- [部署指南](./guide/deploy.md)：GitHub Actions 部署、Cloudflare Git 集成、本地 CLI、媒体存储和 Rin v0 迁移。
+- [部署指南](./guide/deploy.md)：使用 `openRin/rin-template` 部署到 Cloudflare Workers、配置版本频道与媒体存储。
+- [从 Rin v0.3.x 迁移](./guide/migration-v0.md)：从旧版 `legacy` 分支（`v0.3.2`）导出备份并平滑升级到 Rin v1。
 - [用户手册](./guide/user-handbook.md)：覆盖全部内置与可选插件的日常写作、媒体裁剪、评论友链、通知、统计 AI、备份与智能助手使用说明。
 - [运维最佳实践](./guide/best-practices.md)：免费额度优化、缓存与新鲜度策略、安全防刷清单与故障排查。
 - [安装与管理插件](./guide/plugins.md)：在管理后台或通过 `RIN_PLUGINS` 安装插件和主题。

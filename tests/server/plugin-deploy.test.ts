@@ -279,7 +279,7 @@ describe("GitHub App & Actions plugin deploy", () => {
       );
       expect(cbRes.status).toBe(302);
       expect(cbRes.headers.get("location")).toBe(
-        "https://rin.example/admin/modules?gh_app=created",
+        "https://rin.example/admin/modules/deploy?gh_app=created",
       );
 
       // 3. Verify privateKeyPem is not leaked in status or public site settings
@@ -310,7 +310,7 @@ describe("GitHub App & Actions plugin deploy", () => {
       );
       expect(installCbRes.status).toBe(302);
       expect(installCbRes.headers.get("location")).toBe(
-        "https://rin.example/admin/modules?gh_app=installed",
+        "https://rin.example/admin/modules/deploy?gh_app=installed",
       );
 
       const statusAfterInstall = (await (

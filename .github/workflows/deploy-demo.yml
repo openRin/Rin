@@ -2,7 +2,7 @@ name: Deploy Demo to Cloudflare Workers
 
 on:
   push:
-    branches: [next]
+    branches: [main]
   workflow_dispatch: {}
 
 concurrency:

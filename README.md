@@ -22,13 +22,17 @@ Open `http://localhost:4321` to preview the public site. For the Admin panel in 
 
 ## Deploy to Cloudflare (Free Tier)
 
-Only **Cloudflare Workers** + **D1** are required—no mandatory environment variables:
+Only **Cloudflare Workers**, **D1**, and **Queues** are required—no mandatory environment variables.
 
-- **Fork + GitHub Actions (Recommended)**: Start with a least-privilege `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` (zero variables), then add **`SITE_DOMAIN`** (e.g. `blog.example.com`) to upgrade to the 0-Worker `SITE_BUCKET` **R2 Write-Through Mirror**.
-- **Workers Git Integration**: Fork (`next` branch), import in the Cloudflare Dashboard (`bun run build` + `bun run deploy`), bind `DB` to go live, and optionally add `SITE_BUCKET` + `SITE_DOMAIN` for R2 Mirror mode.
-- **Developer CLI**: `bun install && bun run deploy` (or `SITE_DOMAIN=blog.example.com bun run deploy`).
+The **only official installation and deployment method for users** is **[`openRin/rin-template`](https://github.com/openRin/rin-template)**:
 
-See [Quick Start](./docs/en_US/guide/quick-start.md) and [Deploy Guide](./docs/en_US/guide/deploy.md) for step-by-step instructions, zero-rebuild dynamic Cloudflare bindings, S3 storage, Turnstile, and migrating from Rin v0 (`main`).
+1. Create a repository from [`openRin/rin-template`](https://github.com/openRin/rin-template).
+2. Add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` under **GitHub Actions → Secrets** (and optionally set `RIN_VERSION` to `release`, `rc`, `alpha`, or `nightly`, plus `SITE_DOMAIN` for the 0-Worker `SITE_BUCKET` **R2 Write-Through Mirror**).
+3. Run the deploy workflow and visit `/admin/setup`.
+
+> Cloning and building `openRin/Rin` (`main` branch, source-only `dev`) is strictly for contributors developing Rin core or built-in plugins.
+
+See [Quick Start](./docs/en_US/guide/quick-start.md), [Deploy Guide](./docs/en_US/guide/deploy.md), and the [Migrating from Rin v0.3.x](./docs/en_US/guide/migration-v0.md) guide for upgrading from the archived `legacy` (`v0.3.2`) branch.
 
 ---
 
@@ -37,7 +41,7 @@ See [Quick Start](./docs/en_US/guide/quick-start.md) and [Deploy Guide](./docs/e
 - **Blazing Fast at the Edge** — Asset-first Workers Static Assets (0 Worker requests for CSS/JS/fonts/Admin SPA), Sync Micro-JSX SSR paired with Cloudflare PoP cache (`caches.default`) and optional KV L2 cache (`CACHE_KV`) for HTML, feeds, and `/sitemap.xml` (canonical query normalization + O(1) `cache_epoch` invalidation), visibility-gated deduplicated analytics beacons, **D1 Sessions API & Read Replication** (`rin_d1_bm` bookmark propagation), detailed `Server-Timing` diagnostics, 1-RTT D1 batch queries, and zero-Vue vanilla TS Islands (0 JS on static prose pages).
 - **Built-in & Community Themes** — Built-in **Rin Classic** (`@openrin/theme-classic`) with cover image toggles, plus community themes such as **[Shiue](https://github.com/openRin/theme-shiue)** installed via the **Admin GitHub App Plugin Manager** or `RIN_PLUGINS`, configured in a scalable Master-Detail Themes panel.
 - **Rich Markdown** — GitHub-style Callouts (`NOTE`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`), Shiki & edge syntax highlighting, KaTeX math, and Mermaid diagrams render cleanly and pass through `sanitizeRenderedHtml` on the Worker.
-- **Modular & Extensible** — Toggleable built-in modules (**Comments** with Shiue-style modal composer & nested replies, **FTS5 Search**, **Moments**, **Friends**, **PV/UV Analytics**, **Analytics Insights** stacked time-series charts with tiered auto-compaction, **AI Summary & One-Click Batch Translation** via Cloudflare Queue, and **Backup & Importer** supporting Markdown, WordPress XML, and native `CompressionStream` Rin `.zip` `rin-export-v1` archives) plus build-time community modules and published `@openrin/*` npm SDKs.
+- **Modular & Extensible** — Toggleable built-in modules (**Comments** with modal composer & nested replies, **FTS5 Search**, **Moments**, **Friends**, **PV/UV Analytics**, **Analytics Insights** stacked time-series charts with tiered auto-compaction, **AI Summary & One-Click Batch Translation** via Cloudflare Queue, and **Backup & Importer** supporting Markdown, WordPress XML, and native `CompressionStream` Rin `.zip` `rin-export-v2` / `rin-export-v1` archives) plus build-time community modules and published `@openrin/*` npm packages across four channels (`release`, `rc`, `alpha`, `nightly`).
 - **Cloudflare Free-Tier Native & Dual-R2 Mirror** — Runs on Worker + D1 + **Cloudflare Queues** (`TASK_QUEUE`, `max_batch_size: 1` within the 10ms CPU / 10k Queue ops/day Free Tier budget, with zero `waitUntil`), native `HTMLRewriter` sanitization, `node:crypto` `scrypt` hashing, and signed R2/S3 uploads. Auto-detects Dashboard-bound **R2** (`MEDIA_BUCKET`), **Workers AI**, **KV**, **Images**, **Rate Limiter**, and **Analytics Engine**, preserving Dashboard bindings across deploys (`scripts/cf-bindings.ts`). Optional **Dual-R2 Write-Through Mirror** (`SITE_BUCKET` strictly isolated from `MEDIA_BUCKET`, Worker mounted on `/api/*` only) serves reads with **0 Worker requests**.
 - **Multi-Lingual & Author Experience** — Built-in UI & content localization for `zh-CN`, `zh-TW`, `en`, and `ja` with automatic base-locale fallback when translations are missing, Unicode & auto-numeric-ID slugs, drag-and-drop entry translation ordering, user profile & avatar cropping, zero-CLS global Toast notifications, and modal/popover forms.
 
@@ -64,6 +68,7 @@ See [Quick Start](./docs/en_US/guide/quick-start.md) and [Deploy Guide](./docs/e
 - [Documentation Index](./docs/en_US/index.md)
 - [Quick Start](./docs/en_US/guide/quick-start.md)
 - [Deploy Guide](./docs/en_US/guide/deploy.md)
+- [Migrating from Rin v0.3.x](./docs/en_US/guide/migration-v0.md)
 - [API Tokens & MCP Server](./docs/en_US/guide/api-and-mcp.md)
 - [Community Plugins & Themes (`RIN_PLUGINS`)](./docs/en_US/guide/plugins.md)
 - [R2 Write-Through Mirror](./docs/en_US/r2-mirror.md)

@@ -181,6 +181,7 @@ export default themeMeta;
 
 - `site.navItems`（`ThemeNavItem[]`，包含 `{ label, href, active?, external? }`）：由后台「站点设置 → 导航菜单」与插件导航项合并生成。渲染外部链接时应按 `item.external` 附加 `target="_blank"` 与 `rel="noopener noreferrer"`。
 - `buildLocalizedPath(path, locale, defaultLocale)`（来自 `@openrin/i18n/routing`）：生成带语言前缀的站内链接。
+- `buildPaginationHref(basePath, page, query?)`（来自 `@openrin/theme-sdk`）：生成标准分页链接（首页自动省略 `?page=1`，兼容边缘缓存规范化）。
 - `rewriteResponsiveImagesInHtml(entry.renderedHtml, "lg")`（来自 `@openrin/contracts/lite`）：把正文里的图片替换为响应式变体并保留原图回退属性。
 - `site.t(key, params)`：调用内置多语言翻译函数（如 `nav.home`、`entry.publishedOn`、`entry.readingTime`）。
 
@@ -189,4 +190,5 @@ export default themeMeta;
 1. Favicon 处理：当 `site.siteFavicon` 为空时，输出 `<link rel="icon" href="data:," />` 避免浏览器请求不存在的 `/favicon.ico`；非空时根据扩展名输出 `<link rel="icon">` 和 `<link rel="apple-touch-icon">`。
 2. 暗色模式：在 `<head>` 尽早放一段内联 `<InlineScript>` 读取 `localStorage.getItem("rin-theme-mode")`（`"light" | "dark" | "auto"`），同步切换 `html.dark` 和 `data-color-mode` 避免页面闪烁。
 3. 正文与代码块：为正文容器加上 `class="rin-prose"` 以继承排版、表格、KaTeX 公式、Mermaid 和代码块样式；前台增强脚本会自动为代码块加上复制按钮，主题不用重复实现。
-4. 按需加载 KaTeX：根据 `entry.features.hasMath` 决定是否在 `<head>` 引入 KaTeX CSS，避免没有公式的文章加载额外样式。
+4. 样式变量与评论区定制：在主题 `.less` 中直接使用宿主注入的 `var(--rin-*)` CSS 变量，**不要**裸写 `@import "@openrin/ui/styles/*.less"`；如需定制评论区外观，通过覆写 `--rin-comment-*` 变量（如 `--rin-comment-card-bg`、`--rin-comment-card-border`、`--rin-comment-replies-bg` 等）即可，无需强依赖评论插件内部 DOM 结构。
+5. 按需加载 KaTeX：根据 `entry.features.hasMath` 决定是否在 `<head>` 引入 KaTeX CSS，避免没有公式的文章加载额外样式。

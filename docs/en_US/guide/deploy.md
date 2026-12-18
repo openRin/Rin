@@ -1,18 +1,24 @@
 # Deploy Guide
 
-Rin runs on the Cloudflare Workers and D1 free tier. You can start on `workers.dev` with no extra configuration, then add one variable later when you are ready to connect a custom domain and enable the [R2 Write-Through Mirror](../r2-mirror.md).
+Rin runs on the Cloudflare Workers, D1, and Queues free tier. You can start on `workers.dev` with no extra configuration, then add one variable later when you are ready to connect a custom domain and enable the [R2 Write-Through Mirror](../r2-mirror.md).
 
-## Option 1: Fork + GitHub Actions (Recommended)
+[`openRin/rin-template`](https://github.com/openRin/rin-template) is the **only official installation and deployment method for users**. Your repository stays minimal—just configuration plus `@openrin/preset-blog`—and follows any npm release channel via `RIN_VERSION` without forking or syncing the monorepo source.
+
+> [!NOTE]
+> Upgrading from legacy Rin v0 (archived on the `legacy` branch and frozen at `v0.3.2`)? Follow the step-by-step [Migrating from Rin v0.3.x](./migration-v0.md) guide.
+
+## Deploy with the Official Template
 
 ### Basic deploy
 
-1. Fork [openRin/Rin](https://github.com/openRin/Rin) and uncheck **Copy the `main` branch only** so the `next` branch is included.
-2. Create a Cloudflare API token with these three permissions:
+1. Open [`openRin/rin-template`](https://github.com/openRin/rin-template) and click **Use this template → Create a new repository** to create your blog repository.
+2. Create a Cloudflare API token with these four permissions:
    - Account → Workers Scripts → Edit
    - Account → D1 → Edit
+   - Account → Queues → Edit
    - Account → Account Settings → Read
 3. In your GitHub repository, open **Settings → Secrets and variables → Actions → Secrets** and add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
-4. Open the **Actions** tab and run **Deploy to Cloudflare Workers** on the `next` branch. When it finishes, visit `https://<your-worker>.workers.dev/admin/setup`.
+4. Open the **Actions** tab and run the deploy workflow. It provisions your D1 database (`DB`) and Queue (`TASK_QUEUE`) automatically. When it finishes, visit `https://<your-worker>.workers.dev/admin/setup`.
 
 ### Custom domain with R2 mirror
 
@@ -23,16 +29,9 @@ Rin runs on the Cloudflare Workers and D1 free tier. You can start on `workers.d
 > [!TIP]
 > A newly attached R2 custom domain can return `Error 1014` or `InternalError` for 1 to 5 minutes while Cloudflare finishes provisioning the edge certificate.
 
-## Option 2: Cloudflare Workers Git Integration
+### Local CLI deploy from your template repository
 
-1. In the Cloudflare Dashboard, go to **Workers & Pages → Create → Import a repository**, select your fork, and set the production branch to `next`.
-2. Set the build command to `bun run build` and the deploy command to `bun run deploy`.
-3. Under **Settings → Bindings**, bind a D1 database with the variable name `DB` and a Cloudflare Queue with the variable name `TASK_QUEUE` (`max_batch_size: 1`, `max_batch_timeout: 5`).
-4. After the first deploy, visit `/admin/setup`. To enable the R2 mirror later, add `SITE_DOMAIN=blog.example.com` and `CLOUDFLARE_API_TOKEN` to the environment variables.
-
-When a future update includes database migrations, **Site Settings** displays an **Apply Database Migrations** button at the top so you can upgrade with one click.
-
-## Option 3: Local CLI Deploy
+If you prefer deploying from your machine, clone the repository you created from `openRin/rin-template` and run:
 
 ```bash
 bun install
@@ -47,23 +46,22 @@ export CLOUDFLARE_ACCOUNT_ID=...
 SITE_DOMAIN=blog.example.com bun run deploy
 ```
 
-## Thin Template & Release Channels
+When a future update includes database migrations, **Site Settings** displays an **Apply Database Migrations** button at the top so you can upgrade with one click.
 
-Instead of forking the full monorepo, you can deploy from a minimal thin template repository that depends solely on `@openrin/preset-blog`:
+## Release Channels and Upgrades
 
-1. Declare `@openrin/preset-blog` in `package.json` and export `defineBlogAppConfig()` from `rin.config.ts`.
-2. Set the `RIN_VERSION` variable under **Actions → Variables** to pick a release channel or pin an exact version without merging upstream commits:
+Set `RIN_VERSION` under **Actions → Variables** in your template repository to track a published npm channel or pin an exact semver release:
 
 | `RIN_VERSION` Value | Channel | Best For |
 | :--- | :--- | :--- |
-| `release` (or `latest`) | Stable release | Production blogs (recommended) |
-| `beta` | Beta / RC | Testing upcoming stable releases |
-| `alpha` | Alpha preview | Early feature previews |
-| `nightly` | Daily snapshot | Automated daily builds (01:30 UTC) |
-| `dev` | Commit snapshot | Every commit pushed to `next` |
-| `1.0.1-alpha25` | Exact semver pin | Fully frozen deployments |
+| `release` (or `latest`) | Stable release | Production blogs (default, recommended) |
+| `rc` | Release candidate | Final verification ahead of a stable release |
+| `alpha` | Alpha preview | Early testing of upcoming `release/*` builds |
+| `nightly` | Daily snapshot | Automated daily builds (01:30 UTC; skipped when no non-doc commits landed) |
+| `1.0.0` (example) | Exact semver pin | Fully frozen deployments |
 
-3. Run `openrin build` and `openrin deploy` locally or in CI to build, provision D1/Queue, and sync the R2 mirror.
+> [!NOTE]
+> `dev` is **source-only** (built directly from `openRin/Rin` `main`) and is never published to npm. Cloning and building `openRin/Rin` is strictly for contributors.
 
 ## Media Storage and Optional Bindings
 
@@ -82,7 +80,6 @@ If you previously created your D1 database in an unintended region, use the stan
 4. Open **Admin → System → DB Migrator**, select `DB` → `DB_TARGET`, and start the Queue-driven migration (`TASK_QUEUE`).
 5. Once verification passes, point the primary `DB` binding in the Cloudflare Dashboard to the new D1 database, remove `DB_TARGET`, and remove `openRin/plugin-db-migrator#main` from `RIN_PLUGINS`.
 
-## Migrating from Rin v0
+## Migrating from Legacy Versions
 
-1. Export a `.zip` backup from your Rin v0 (`main` branch) admin panel.
-2. In your new site, go to **Admin → Import → Rin Backup (.zip)** and upload the archive.
+If you are upgrading from Rin v0.3.x (`legacy` branch), update your legacy site to `v0.3.2`, export a `.zip` backup archive, and import it into your fresh template site. See [Migrating from Rin v0.3.x](./migration-v0.md) for the complete guide.

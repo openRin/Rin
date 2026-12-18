@@ -49,7 +49,7 @@ export default defineServerPlugin({
 - `ctx.provide(name, service)` 与 `ctx.inject([deps], cb)`：提供共享服务，或声明强依赖（写在顶层 `inject` 数组）与可选依赖（写在 `apply` 内部）。内置的 `comments`、`moments`、`friends`、`search` 和 `analytics` 都是用这种方式可选接入 `mcp` 的。
 - `resources.register(pluginId, spec)`（来自 `@openrin/edge-core/resources`）：通过 Schema 把插件自有 D1 表直接暴露为管理后台 CRUD 页面和 `/api/v1/admin/resources/*` 接口，省去手写后台页面的工作。
 - `@openrin/edge-core/live`：用 `live.fragment()` 提供 `<cf-live>` 动态片段。
-- `cacheScopeMiddleware(scope)`（来自 `@openrin/server/cache-scope`）：为变更型路由自动附带 `X-Rin-Cache-Scope` 响应头，以便 PoP 边缘缓存与 R2 镜像精确失效。（请统一从 `@openrin/server/auth`、`@openrin/server/errors`、`@openrin/server/task-queue`、`@openrin/server/utils` 等叶子子路径导入服务端工具。）
+- `@openrin/server/cache-scope`（`cacheScopeMiddleware`、`setCacheScope`、`resourceCacheScope`、`getCacheScope`、`isStaticSyncDeferred`、`skipD1Bookmark`）：以强类型方式声明变更路由的缓存与 R2 镜像失效作用域，避免手写裸响应头。（请统一从 `@openrin/server/auth`、`@openrin/server/errors`、`@openrin/server/task-queue`、`@openrin/server/utils` 等叶子子路径导入服务端工具。）
 - `ctx.on("admin:settings-sections", ...)`：注册声明式 `AdminSettingsSection`（`read`、`write`、`afterWrite`），将插件配置挂载到 `GET/PATCH /v1/admin/settings` 的 `sections.<id>` 中；记得在 `rin.plugin.json` 的 `serverCapabilities.events` 中声明 `"admin:settings-sections"` 以便 AOT 按需激活。
 - `email.register(id, handler)`：注入 `"email"` 服务并监听 Cloudflare Email Routing 入站邮件（需在 `serverCapabilities.services` 中声明 `"email"` 以便 AOT 调度）。
 - `notifier.registerProvider(...)` / `notifier.registerEvent(...)`：向统一通知中心注册自定义渠道提供方或可订阅事件，通过 `notifier.enqueue(event, payload)` 异步投递。
@@ -93,6 +93,11 @@ export default defineSsrPlugin({
 ```
 
 所有主题都会导出通用的 `Layout` 组件，因此插件注册的 SSR 页面可以直接复用当前主题的页头、页脚和整体样式。插件还可以通过 `ssr.extendPageBatch("entries" | "entry", contributor)`（支持 `filter` 过滤条件、`afterBatch` 后置钩子以及可选的 `ssrMedia` 媒体变体服务）在单次 D1 批处理中扩展公开文章与详情页数据。
+
+## 插件内聚多语言与样式
+
+- **插件本地 `src/i18n/`**：每个插件自行维护 `src/i18n/` 词典（`zh-CN`、`zh-TW`、`en`、`ja`）。在管理端入口（`src/admin.ts`）通过 `ctx.onDispose(admin.addLocaleLoader(loadPluginAdminLocale))` 按需注入后台文案；服务端错误文案在 `src/server.ts` 注册，前台 SSR/Island 文案由插件自身按语言加载，无需修改核心 `@openrin/i18n` 包。
+- **直接使用 `var(--rin-*)` 变量**：宿主已全局加载设计令牌，插件的 `.less` 或 Vue `<style lang="less">` 应直接消费 `var(--rin-*)` CSS 变量，**不要**裸写 `@import "@openrin/ui/styles/*.less"`。
 
 ## 配置表单与 D1 迁移
 

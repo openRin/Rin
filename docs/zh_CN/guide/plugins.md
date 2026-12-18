@@ -30,9 +30,9 @@ RIN_PLUGINS="local:./my-plugin" bun run build
 
 ### 裁剪内置插件
 
-Rin 默认打包 21 个内置插件（9 个来自 `openRin/sdk` 的平台通用插件 + 12 个博客内置插件）以及 `classic` 主题；它们与 `@openrin/preset-blog` 均已作为 `@openrin/*` npm 包同步发布至 `release`、`beta`、`alpha`、`nightly` 与 `dev` 五个频道。
+Rin 默认打包 21 个内置插件（9 个来自 `openRin/sdk` 的平台通用插件 + 12 个博客内置插件）以及 `classic` 主题；它们与 `@openrin/preset-blog` 均已作为 `@openrin/*` npm 包同步发布至 `release`、`rc`、`alpha` 与 `nightly` 四个频道（`dev` 为纯源码 `main` 分支，不发布至 npm）。
 
-如果你使用轻量模板仓库（仅安装 `@openrin/preset-blog`），可以在 `rin.config.ts` 中调用 `defineBlogAppConfig({ plugins: [...] })` 覆写插件列表；在单体仓库或 CI 中也可以显式设置 `RIN_BUILTIN_PLUGINS` 裁剪内置插件：
+在官方模板仓库（`openRin/rin-template`，仅安装 `@openrin/preset-blog`）中，可以在 `rin.config.ts` 里调用 `defineBlogAppConfig({ plugins: [...] })` 覆写插件列表；在源码贡献环境或 CI 中也可以显式设置 `RIN_BUILTIN_PLUGINS` 裁剪内置插件：
 
 ```bash
 RIN_BUILTIN_PLUGINS="admin-console,auth,entries,media,renderer-jsx,themes,modules" bun run build

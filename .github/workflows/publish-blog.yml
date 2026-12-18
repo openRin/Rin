@@ -2,32 +2,40 @@ name: Publish @openrin/* Blog Packages
 
 on:
   push:
-    branches:
-      - next
     tags:
       - "v*"
   schedule:
     - cron: "30 1 * * *"
   workflow_dispatch:
     inputs:
+      channel:
+        description: "Release channel (nightly | alpha | rc | release)"
+        type: choice
+        options:
+          - nightly
+          - alpha
+          - rc
+          - release
+        default: nightly
+      version:
+        description: "Optional explicit semver override (e.g. 1.0.1 or 1.0.1-alpha.1)"
+        type: string
+        required: false
+        default: ""
       dry_run:
         description: "Run npm publish --dry-run without publishing"
         type: boolean
         default: true
-      dist_tag:
-        description: "npm dist-tag (e.g. latest, release, beta, alpha, nightly, dev)"
-        type: string
-        default: "latest"
   repository_dispatch:
     types:
       - sdk-published
 
 concurrency:
-  group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/next' && 'publish-blog-dev' || format('publish-blog-{0}-{1}', github.event_name, github.ref) }}
-  cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/next' }}
+  group: ${{ format('publish-blog-{0}-{1}', github.event_name, github.ref) }}
+  cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write
   id-token: write
 
 jobs:
@@ -55,120 +63,194 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           GITHUB_REF: ${{ github.ref }}
           GITHUB_REF_NAME: ${{ github.ref_name }}
-          BEFORE_SHA: ${{ github.event.before }}
-          INPUT_DIST_TAG: ${{ inputs.dist_tag }}
+          INPUT_CHANNEL: ${{ inputs.channel }}
+          INPUT_VERSION: ${{ inputs.version }}
           DISPATCH_SDK_VERSION: ${{ github.event.client_payload.sdk_version }}
+          DISPATCH_CHANNEL: ${{ github.event.client_payload.channel }}
           DISPATCH_DIST_TAG: ${{ github.event.client_payload.dist_tag }}
         run: |
           PKG_VER=$(bun -e 'console.log(JSON.parse(await Bun.file("package.json").text()).version)')
           BASE_VER="${PKG_VER%%-*}"
-          SHORT_SHA=$(git rev-parse --short=7 HEAD)
           SHOULD_PUBLISH="true"
           BUMP_VERSION=""
+          PUBLISHED_VERSION="${PKG_VER}"
           SDK_VERSION=""
+          CHANNEL=""
           DIST_TAG="latest"
           EXTRA_TAGS=""
 
-          infer_tag() {
-            local ver="$1"
-            if [[ "${ver}" == *-alpha* ]]; then
-              echo "alpha"
-            elif [[ "${ver}" == *-beta* ]] || [[ "${ver}" == *-rc* ]]; then
-              echo "beta"
-            elif [[ "${ver}" == *-nightly* ]]; then
-              echo "nightly"
-            elif [[ "${ver}" == *-dev* ]]; then
-              echo "dev"
-            elif [[ "${ver}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "latest"
-            else
-              echo "next"
-            fi
-          }
-
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             TAG_VER="${GITHUB_REF_NAME#v}"
-            if [ "${TAG_VER}" != "${PKG_VER}" ]; then
-              echo "Tag version (${TAG_VER}) does not match package.json version (${PKG_VER}). Run: bun run blog:version ${TAG_VER}"
+            if [[ "${TAG_VER}" == *-dev* ]]; then
+              echo "::error::Tag ${GITHUB_REF_NAME} rejected: dev channel is source-only (main branch) and is never published to npm."
               exit 1
             fi
-            DIST_TAG="$(infer_tag "${TAG_VER}")"
-            if [ "${DIST_TAG}" = "latest" ]; then
+            if [ "${TAG_VER}" != "${PKG_VER}" ]; then
+              echo "::error::Tag version (${TAG_VER}) does not match package.json version (${PKG_VER}). Run: bun run blog:version ${TAG_VER}"
+              exit 1
+            fi
+            PUBLISHED_VERSION="${TAG_VER}"
+            if [[ "${TAG_VER}" == *-alpha* ]]; then
+              CHANNEL="alpha"
+              DIST_TAG="alpha"
+            elif [[ "${TAG_VER}" == *-rc* ]]; then
+              CHANNEL="rc"
+              DIST_TAG="rc"
+            elif [[ "${TAG_VER}" == *-nightly* ]]; then
+              CHANNEL="nightly"
+              DIST_TAG="nightly"
+            elif [[ "${TAG_VER}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              CHANNEL="release"
+              DIST_TAG="latest"
               EXTRA_TAGS="release"
-            fi
-          elif [ "${EVENT_NAME}" = "push" ] && [ "${GITHUB_REF}" = "refs/heads/next" ]; then
-            if git tag --points-at HEAD 'v*' | grep -q .; then
-              echo "Skipping dev publish: HEAD already has a v* release tag."
-              SHOULD_PUBLISH="false"
-            elif [ -n "${BEFORE_SHA}" ] && [ "${BEFORE_SHA}" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
-              if ! git diff --name-only "${BEFORE_SHA}" HEAD | grep -vE '(^docs/|\.md$|^LICENSE$)' | grep -q .; then
-                echo "Skipping dev publish: only documentation files changed."
-                SHOULD_PUBLISH="false"
-              fi
-            fi
-            if [ "${SHOULD_PUBLISH}" = "true" ]; then
-              TS=$(date -u +%Y%m%d%H%M)
-              BUMP_VERSION="${BASE_VER}-dev.${TS}.${SHORT_SHA}"
-              DIST_TAG="dev"
+            else
+              echo "::error::Unsupported release tag format: ${GITHUB_REF_NAME}. Expected stable X.Y.Z, *-rc*, *-alpha*, or *-nightly*."
+              exit 1
             fi
           elif [ "${EVENT_NAME}" = "schedule" ]; then
             TODAY=$(date -u +%Y%m%d)
             BUMP_VERSION="${BASE_VER}-nightly.${TODAY}"
+            PUBLISHED_VERSION="${BUMP_VERSION}"
+            CHANNEL="nightly"
             DIST_TAG="nightly"
-            HEAD_TS=$(git show -s --format=%ct HEAD)
-            SKIP_NIGHTLY=$(bun -e '
-              const target = process.argv[1];
-              const headSec = Number(process.argv[2]);
-              const tagsProc = Bun.spawnSync(["npm", "view", "@openrin/preset-blog", "dist-tags", "--json"], { stdout: "pipe", stderr: "pipe" });
-              if (tagsProc.exitCode !== 0) process.exit(0);
-              const tags = JSON.parse(tagsProc.stdout.toString()) as Record<string, string>;
-              const current = tags.nightly;
-              if (!current) process.exit(0);
-              if (current === target) { console.log("same-date"); process.exit(0); }
-              const timeProc = Bun.spawnSync(["npm", "view", "@openrin/preset-blog", "time", "--json"], { stdout: "pipe", stderr: "pipe" });
-              if (timeProc.exitCode !== 0) process.exit(0);
-              const times = JSON.parse(timeProc.stdout.toString()) as Record<string, string>;
-              const publishedMs = times[current] ? Date.parse(times[current]) : 0;
-              if (publishedMs && Math.floor(publishedMs / 1000) >= headSec) {
-                console.log("no-new-commits");
-              }
-            ' "${BUMP_VERSION}" "${HEAD_TS}" || true)
-            if [ -n "${SKIP_NIGHTLY}" ]; then
-              echo "Skipping nightly publish (${SKIP_NIGHTLY})."
-              SHOULD_PUBLISH="false"
+
+            LAST_NIGHTLY_TAG=$(git tag --list 'v*-nightly.*' --sort=-creatordate | head -n1 || true)
+            if [ -n "${LAST_NIGHTLY_TAG}" ]; then
+              CHANGED_FILES=$(git diff --name-only "${LAST_NIGHTLY_TAG}..HEAD" -- ':!docs/**' ':!*.md' || true)
+              if [ -z "${CHANGED_FILES}" ]; then
+                echo "Skipping nightly publish: no non-doc changes since ${LAST_NIGHTLY_TAG}."
+                SHOULD_PUBLISH="false"
+              fi
+            fi
+
+            if [ "${SHOULD_PUBLISH}" = "true" ]; then
+              HEAD_TS=$(git show -s --format=%ct HEAD)
+              SKIP_NIGHTLY=$(bun -e '
+                const target = process.argv[1];
+                const headSec = Number(process.argv[2]);
+                const tagsProc = Bun.spawnSync(["npm", "view", "@openrin/preset-blog", "dist-tags", "--json"], { stdout: "pipe", stderr: "pipe" });
+                if (tagsProc.exitCode !== 0) process.exit(0);
+                const tags = JSON.parse(tagsProc.stdout.toString()) as Record<string, string>;
+                const current = tags.nightly;
+                if (!current) process.exit(0);
+                if (current === target) { console.log("same-date"); process.exit(0); }
+                const timeProc = Bun.spawnSync(["npm", "view", "@openrin/preset-blog", "time", "--json"], { stdout: "pipe", stderr: "pipe" });
+                if (timeProc.exitCode !== 0) process.exit(0);
+                const times = JSON.parse(timeProc.stdout.toString()) as Record<string, string>;
+                const publishedMs = times[current] ? Date.parse(times[current]) : 0;
+                if (publishedMs && Math.floor(publishedMs / 1000) >= headSec) {
+                  console.log("no-new-commits");
+                }
+              ' "${BUMP_VERSION}" "${HEAD_TS}" || true)
+              if [ -n "${SKIP_NIGHTLY}" ]; then
+                echo "Skipping nightly publish (${SKIP_NIGHTLY})."
+                SHOULD_PUBLISH="false"
+              fi
             fi
           elif [ "${EVENT_NAME}" = "repository_dispatch" ]; then
             SDK_VERSION="${DISPATCH_SDK_VERSION}"
             if [ -z "${SDK_VERSION}" ]; then
-              echo "Missing client_payload.sdk_version for sdk-published dispatch."
+              echo "::error::Missing client_payload.sdk_version for sdk-published dispatch."
               exit 1
             fi
-            DIST_TAG="${DISPATCH_DIST_TAG:-$(infer_tag "${SDK_VERSION}")}"
-            if [ "${DIST_TAG}" = "latest" ]; then
-              EXTRA_TAGS="release"
+            if [[ "${SDK_VERSION}" == *-dev* ]] || [ "${DISPATCH_CHANNEL}" = "dev" ] || [ "${DISPATCH_DIST_TAG}" = "dev" ]; then
+              echo "::error::Rejected dev sdk-published dispatch: dev channel is source-only and never published to npm."
+              exit 1
             fi
-            if [ "${DIST_TAG}" = "dev" ]; then
-              TS=$(date -u +%Y%m%d%H%M)
-              BUMP_VERSION="${BASE_VER}-dev.${TS}.${SHORT_SHA}"
-            elif [ "${DIST_TAG}" = "nightly" ]; then
+            CHANNEL="${DISPATCH_CHANNEL}"
+            if [ -z "${CHANNEL}" ]; then
+              if [[ "${SDK_VERSION}" == *-alpha* ]]; then
+                CHANNEL="alpha"
+              elif [[ "${SDK_VERSION}" == *-rc* ]]; then
+                CHANNEL="rc"
+              elif [[ "${SDK_VERSION}" == *-nightly* ]]; then
+                CHANNEL="nightly"
+              elif [[ "${SDK_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                CHANNEL="release"
+              else
+                echo "::error::Unsupported dispatched SDK version: ${SDK_VERSION}"
+                exit 1
+              fi
+            fi
+            case "${CHANNEL}" in
+              release)
+                DIST_TAG="latest"
+                EXTRA_TAGS="release"
+                BUMP_VERSION="${SDK_VERSION}"
+                ;;
+              rc)
+                DIST_TAG="rc"
+                BUMP_VERSION="${SDK_VERSION}"
+                ;;
+              alpha)
+                DIST_TAG="alpha"
+                BUMP_VERSION="${SDK_VERSION}"
+                ;;
+              nightly)
+                DIST_TAG="nightly"
+                TODAY=$(date -u +%Y%m%d)
+                BUMP_VERSION="${BASE_VER}-nightly.${TODAY}"
+                ;;
+              *)
+                echo "::error::Unsupported dispatched channel: ${CHANNEL}"
+                exit 1
+                ;;
+            esac
+            PUBLISHED_VERSION="${BUMP_VERSION}"
+          elif [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            CHANNEL="${INPUT_CHANNEL:-nightly}"
+            case "${CHANNEL}" in
+              release)
+                DIST_TAG="latest"
+                EXTRA_TAGS="release"
+                ;;
+              rc)
+                DIST_TAG="rc"
+                ;;
+              alpha)
+                DIST_TAG="alpha"
+                ;;
+              nightly)
+                DIST_TAG="nightly"
+                ;;
+              *)
+                echo "::error::Unsupported channel: ${CHANNEL}. Expected nightly | alpha | rc | release."
+                exit 1
+                ;;
+            esac
+
+            CLEAN_INPUT_VER="${INPUT_VERSION#v}"
+            if [ -n "${CLEAN_INPUT_VER}" ]; then
+              if [[ "${CLEAN_INPUT_VER}" == *-dev* ]]; then
+                echo "::error::dev versions cannot be published to npm."
+                exit 1
+              fi
+              if ! [[ "${CLEAN_INPUT_VER}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+                echo "::error::Invalid semver version: ${CLEAN_INPUT_VER}"
+                exit 1
+              fi
+              if [ "${CLEAN_INPUT_VER}" != "${PKG_VER}" ]; then
+                BUMP_VERSION="${CLEAN_INPUT_VER}"
+              fi
+              PUBLISHED_VERSION="${CLEAN_INPUT_VER}"
+            elif [ "${CHANNEL}" = "nightly" ] && [[ "${PKG_VER}" != *-nightly* ]]; then
               TODAY=$(date -u +%Y%m%d)
               BUMP_VERSION="${BASE_VER}-nightly.${TODAY}"
-            else
-              BUMP_VERSION="${SDK_VERSION}"
+              PUBLISHED_VERSION="${BUMP_VERSION}"
             fi
-          elif [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
-            DIST_TAG="${INPUT_DIST_TAG:-latest}"
-            if [ "${DIST_TAG}" = "latest" ]; then
-              EXTRA_TAGS="release"
-            fi
+          else
+            echo "Event ${EVENT_NAME} on ${GITHUB_REF} is not a publish trigger."
+            SHOULD_PUBLISH="false"
           fi
 
           echo "should_publish=${SHOULD_PUBLISH}" >> "$GITHUB_OUTPUT"
           echo "bump_version=${BUMP_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "published_version=${PUBLISHED_VERSION}" >> "$GITHUB_OUTPUT"
           echo "sdk_version=${SDK_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "channel=${CHANNEL}" >> "$GITHUB_OUTPUT"
           echo "dist_tag=${DIST_TAG}" >> "$GITHUB_OUTPUT"
           echo "extra_tags=${EXTRA_TAGS}" >> "$GITHUB_OUTPUT"
-          echo "Resolved: should_publish=${SHOULD_PUBLISH} bump_version=${BUMP_VERSION:-<none>} sdk_version=${SDK_VERSION:-<none>} dist_tag=${DIST_TAG} extra_tags=${EXTRA_TAGS:-<none>}"
+          echo "Resolved: should_publish=${SHOULD_PUBLISH} channel=${CHANNEL:-<none>} published_version=${PUBLISHED_VERSION} bump_version=${BUMP_VERSION:-<none>} sdk_version=${SDK_VERSION:-<none>} dist_tag=${DIST_TAG} extra_tags=${EXTRA_TAGS:-<none>}"
 
       - name: Apply Channel Version (SDK Dispatch)
         if: steps.resolve.outputs.should_publish == 'true' && steps.resolve.outputs.sdk_version != ''
@@ -214,3 +296,13 @@ jobs:
             FLAGS="$FLAGS --dry-run"
           fi
           bun scripts/publish-blog.ts publish $FLAGS
+
+      - name: Record Nightly Git Tag
+        if: steps.resolve.outputs.should_publish == 'true' && github.event_name == 'schedule' && steps.resolve.outputs.published_version != ''
+        env:
+          TAG_NAME: v${{ steps.resolve.outputs.published_version }}
+        run: |
+          if ! git rev-parse -q --verify "refs/tags/${TAG_NAME}" >/dev/null; then
+            git tag "${TAG_NAME}" HEAD
+            git push origin "${TAG_NAME}"
+          fi

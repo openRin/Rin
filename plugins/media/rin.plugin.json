@@ -3,7 +3,7 @@
   "id": "media",
   "kind": "plugin",
   "name": "Media Library",
-  "version": "1.0.1-alpha28",
+  "version": "1.0.1-alpha29",
   "author": "Rin",
   "description": "Media asset uploads, variants, and storage management",
   "i18n": {

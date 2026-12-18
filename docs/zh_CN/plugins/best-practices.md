@@ -39,7 +39,8 @@ Rin 的工作区严格遵循自顶向下的无环依赖图（`AGENTS.md`）：
 - **HTML 安全**：任何用户或编辑器产出的 HTML / SVG 在存储或渲染前必须经过 `@openrin/markdown/edge` 的 `sanitizeRenderedHtml`（基于 `HTMLRewriter`）。
 - **密钥脱敏**：配置 Schema 中的敏感字段使用 `type: "secret"`（后台读回时自动脱敏为 `SECRET_MASK_SENTINEL` `"••••••••"`）；自定义设置区块使用 `createJsonSettingsSection` 的 `secretField` 保留未修改的旧密钥。
 - **存储桶隔离**：静态站镜像使用 `SITE_BUCKET`（`resolveMirrorBucket`），媒体文件使用 `MEDIA_BUCKET`（`resolveR2Bucket`），两者不得混用同一域名或桶职责。
-- **UI  discipline**：管理后台（Vue 3）统一使用 `@openrin/ui` 的 `Rin*` 原语、Pure `.less` 与 `@openrin/ui/styles/tokens.less`（禁用 Tailwind）、`lucide-vue-next`（`:size="N"`，禁止手写 `<svg>`）；客户端交互岛屿（`islands`）必须使用零 Vue 的原生 TypeScript（`@openrin/ui/dom`）。
+- **插件内聚 i18n**：插件自有文案应放在插件目录内的 `src/i18n/` 中，通过 `admin.addLocaleLoader(...)` 按需注册管理端词典，服务端错误码在 `src/server.ts` 注册，避免把插件文案耦合进 `@openrin/i18n` 或 `@openrin/blog-core`。
+- **UI 规范与样式令牌**：管理后台（Vue 3）统一使用 `@openrin/ui` 的 `Rin*` 原语、Pure `.less` 与全局注入的 `var(--rin-*)` CSS 变量（**禁止**在插件 `.less` 或 Vue `<style lang="less">` 中直接写裸 `@import "@openrin/ui/styles/*.less"`，禁用 Tailwind），图标使用 `lucide-vue-next`（`:size="N"`，禁止手写 `<svg>`）；客户端交互岛屿（`islands`）必须使用零 Vue 的原生 TypeScript（`@openrin/ui/dom`）。主题如需微调评论区样式，优先覆写 `--rin-comment-*` CSS 变量，并使用 `@openrin/theme-sdk` 的 `buildPaginationHref` 构造分页链接。
 
 ---
 
@@ -170,19 +171,29 @@ const live = new LiveEngineService({
 });
 ```
 
-### 8. 变更路由缺少缓存作用域 vs `cacheScopeMiddleware`
+### 8. 手写裸缓存头 vs `@openrin/server/cache-scope` 强类型辅助
 
 ```ts
-// ❌ Bad: 变更接口未声明 X-Rin-Cache-Scope，导致边缘缓存与镜像清理不精确
+// ❌ Bad: 变更接口未声明缓存作用域，或手写裸 X-Rin-Cache-Scope / X-Rin-Mirror-Deferred 响应头
 const app = new Router<ServerEnv>();
-app.post("/", handler);
+app.post("/", (c) => {
+  c.header("X-Rin-Cache-Scope", `entry:${entryId}`);
+  return c.json({ ok: true });
+});
 
-// ✅ Good: 挂载 cacheScopeMiddleware
-import { cacheScopeMiddleware } from "@openrin/server/cache-scope";
+// ✅ Good: 使用 @openrin/server/cache-scope 强类型中间件与辅助函数
+import {
+  cacheScopeMiddleware,
+  resourceCacheScope,
+  setCacheScope,
+} from "@openrin/server/cache-scope";
 
 const app = new Router<ServerEnv>();
 app.use("*", cacheScopeMiddleware("guestbook"));
-app.post("/", handler);
+app.post("/:id", (c) => {
+  setCacheScope(c, resourceCacheScope("entry", entryId), { deferStaticSync: true });
+  return c.json({ ok: true });
+});
 ```
 
 ### 9. SSR 中串行多次查询 D1 vs `ssr.extendPageBatch`

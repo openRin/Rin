@@ -39,7 +39,8 @@ Rin enforces a strictly downward Acyclic DAG across all workspace packages (`AGE
 - **HTML Safety**: All user- or editor-supplied HTML/SVG must pass through `sanitizeRenderedHtml` from `@openrin/markdown/edge` (powered by `HTMLRewriter`).
 - **Secret Masking**: Use `type: "secret"` in `PluginConfigSchema` (masked as `SECRET_MASK_SENTINEL` `"••••••••"` on read), and use `secretField` in `createJsonSettingsSection` to preserve unchanged secrets on save.
 - **Bucket Separation**: Static site mirroring uses `SITE_BUCKET` (`resolveMirrorBucket`), while media uploads use `MEDIA_BUCKET` (`resolveR2Bucket`). Keep their origins and responsibilities separate.
-- **UI Discipline**: Admin (Vue 3) must use `@openrin/ui` `Rin*` primitives, Pure `.less` with `@openrin/ui/styles/tokens.less` (no Tailwind), and `lucide-vue-next` (`:size="N"`, no hand-written `<svg>`). Client islands (`islands`) must be zero-Vue vanilla TS using `@openrin/ui/dom`.
+- **Plugin-Local i18n**: Keep plugin-specific translations inside the plugin's own `src/i18n/` directory and register Admin dictionaries on demand via `admin.addLocaleLoader(...)` (and server error messages in `src/server.ts`) instead of coupling plugin strings into `@openrin/i18n` or `@openrin/blog-core`.
+- **UI & Styling Discipline**: Admin (Vue 3) must use `@openrin/ui` `Rin*` primitives, Pure `.less` consuming global `var(--rin-*)` CSS custom properties directly (**never** write bare `@import "@openrin/ui/styles/*.less"` in plugin `.less` or Vue styles; no Tailwind), and `lucide-vue-next` (`:size="N"`, no hand-written `<svg>`). Client islands (`islands`) must be zero-Vue vanilla TS using `@openrin/ui/dom`. Themes customizing comments should override `--rin-comment-*` CSS variables and build pagination URLs via `buildPaginationHref` from `@openrin/theme-sdk`.
 
 ---
 
@@ -170,19 +171,29 @@ const live = new LiveEngineService({
 });
 ```
 
-### 8. Missing Cache Scope on Mutations vs `cacheScopeMiddleware`
+### 8. Hardcoded Cache Headers vs `@openrin/server/cache-scope` Helpers
 
 ```ts
-// ❌ Bad: Mutating routes lack X-Rin-Cache-Scope for edge/mirror invalidation
+// ❌ Bad: Missing cache scope or hardcoding raw X-Rin-Cache-Scope / X-Rin-Mirror-Deferred strings
 const app = new Router<ServerEnv>();
-app.post("/", handler);
+app.post("/", (c) => {
+  c.header("X-Rin-Cache-Scope", `entry:${entryId}`);
+  return c.json({ ok: true });
+});
 
-// ✅ Good: Attach cacheScopeMiddleware
-import { cacheScopeMiddleware } from "@openrin/server/cache-scope";
+// ✅ Good: Use typed helpers from @openrin/server/cache-scope
+import {
+  cacheScopeMiddleware,
+  resourceCacheScope,
+  setCacheScope,
+} from "@openrin/server/cache-scope";
 
 const app = new Router<ServerEnv>();
 app.use("*", cacheScopeMiddleware("guestbook"));
-app.post("/", handler);
+app.post("/:id", (c) => {
+  setCacheScope(c, resourceCacheScope("entry", entryId), { deferStaticSync: true });
+  return c.json({ ok: true });
+});
 ```
 
 ### 9. Sequential D1 Queries in SSR vs `ssr.extendPageBatch`

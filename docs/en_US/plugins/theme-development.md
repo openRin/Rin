@@ -181,6 +181,7 @@ Rin injects interactive widgets and analytics hooks through `slots`, so make sur
 
 - `site.navItems` (`ThemeNavItem[]` with `{ label, href, active?, external? }`): resolved from **Settings → Navigation Menu** and plugin-registered items. When `item.external` is `true`, render links with `target="_blank"` and `rel="noopener noreferrer"`.
 - `buildLocalizedPath(path, locale, defaultLocale)` (`@openrin/i18n/routing`): builds locale-aware internal links.
+- `buildPaginationHref(basePath, page, query?)` (`@openrin/theme-sdk`): builds canonical pagination URLs (omitting `?page=1` for edge cache canonicalization).
 - `rewriteResponsiveImagesInHtml(entry.renderedHtml, "lg")` (`@openrin/contracts/lite`): rewrites article `<img>` tags to responsive variants with original-source fallback.
 - `site.t(key, params)`: built-in i18n translator (`nav.home`, `entry.publishedOn`, `entry.readingTime`, etc.).
 
@@ -189,4 +190,5 @@ Rin injects interactive widgets and analytics hooks through `slots`, so make sur
 1. Favicon handling: When `site.siteFavicon` is empty, emit `<link rel="icon" href="data:," />` so browsers do not fall back to `/favicon.ico`. When set, infer the MIME type and emit both `<link rel="icon">` and `<link rel="apple-touch-icon">`.
 2. Dark mode without flash: Place an early `<InlineScript>` in `<head>` that reads `localStorage.getItem("rin-theme-mode")` (`"light" | "dark" | "auto"`) and toggles `html.dark` and `data-color-mode`.
 3. Prose and code blocks: Add `class="rin-prose"` on article content to inherit typography, tables, KaTeX, Mermaid, and code block styling. The frontend enhancer wraps `.rin-prose pre` blocks and adds copy buttons automatically.
-4. Conditional KaTeX CSS: Load the KaTeX stylesheet only when `entry.features.hasMath` is `true`.
+4. Design tokens and comment theming: Reference global `var(--rin-*)` custom properties directly in theme `.less` files without bare `@import "@openrin/ui/styles/*.less"`. Customize comment appearance via `--rin-comment-*` CSS variables (e.g., `--rin-comment-card-bg`, `--rin-comment-card-border`, `--rin-comment-replies-bg`) rather than coupling to internal comment DOM structure.
+5. Conditional KaTeX CSS: Load the KaTeX stylesheet only when `entry.features.hasMath` is `true`.

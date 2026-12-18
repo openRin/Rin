@@ -30,9 +30,9 @@ RIN_PLUGINS="local:./my-plugin" bun run build
 
 ### Pruning Built-in Plugins
 
-Rin bundles 21 default built-in plugins (9 platform core plugins from `openRin/sdk` + 12 built-in blog plugins) plus the `classic` theme; all blog packages and `@openrin/preset-blog` are published to npm across five channels (`release`, `beta`, `alpha`, `nightly`, and `dev`).
+Rin bundles 21 default built-in plugins (9 platform core plugins from `openRin/sdk` + 12 built-in blog plugins) plus the `classic` theme; all blog packages and `@openrin/preset-blog` are published to npm across four channels (`release`, `rc`, `alpha`, and `nightly`; `dev` is source-only on `main`).
 
-In a thin template repository using `@openrin/preset-blog`, pass a custom `plugins` list to `defineBlogAppConfig({ plugins: [...] })` in `rin.config.ts`. In the monorepo or CI, you can also override the bundled set with `RIN_BUILTIN_PLUGINS`:
+In your official template repository (`openRin/rin-template` using `@openrin/preset-blog`), pass a custom `plugins` list to `defineBlogAppConfig({ plugins: [...] })` in `rin.config.ts`. In contributor source checkouts or CI, you can also override the bundled set with `RIN_BUILTIN_PLUGINS`:
 
 ```bash
 RIN_BUILTIN_PLUGINS="admin-console,auth,entries,media,renderer-jsx,themes,modules" bun run build

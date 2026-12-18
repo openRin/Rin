@@ -1,6 +1,6 @@
 {
   "name": "@openrin/plugin-moments",
-  "version": "1.0.1-alpha28",
+  "version": "1.0.1-alpha29",
   "description": "Lightweight short-form status stream and microblog",
   "license": "MIT",
   "repository": {
@@ -36,20 +36,20 @@
   },
   "dependencies": {
     "@openrin/blog-admin": "workspace:*",
-    "@openrin/contracts": "1.0.1-alpha28",
-    "@openrin/core": "1.0.1-alpha28",
-    "@openrin/db": "1.0.1-alpha28",
-    "@openrin/i18n": "1.0.1-alpha28",
-    "@openrin/markdown": "1.0.1-alpha28",
-    "@openrin/plugin-kernel": "1.0.1-alpha28",
-    "@openrin/server": "1.0.1-alpha28",
-    "@openrin/theme-sdk": "1.0.1-alpha28",
-    "@openrin/ui": "1.0.1-alpha28",
+    "@openrin/contracts": "1.0.1-alpha29",
+    "@openrin/core": "1.0.1-alpha29",
+    "@openrin/db": "1.0.1-alpha29",
+    "@openrin/i18n": "1.0.1-alpha29",
+    "@openrin/markdown": "1.0.1-alpha29",
+    "@openrin/plugin-kernel": "1.0.1-alpha29",
+    "@openrin/server": "1.0.1-alpha29",
+    "@openrin/theme-sdk": "1.0.1-alpha29",
+    "@openrin/ui": "1.0.1-alpha29",
     "lucide-vue-next": "^1.0.0",
-    "@openrin/admin-runtime": "1.0.1-alpha28",
-    "@openrin/admin-ui": "1.0.1-alpha28",
+    "@openrin/admin-runtime": "1.0.1-alpha29",
+    "@openrin/admin-ui": "1.0.1-alpha29",
     "@openrin/blog-core": "workspace:*",
-    "@openrin/jsx": "1.0.1-alpha28"
+    "@openrin/jsx": "1.0.1-alpha29"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "latest",

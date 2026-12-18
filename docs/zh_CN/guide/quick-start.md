@@ -4,18 +4,21 @@ Rin 可以直接运行在 Cloudflare Workers、D1 和 Queues 免费版上，不�
 
 ## 部署到 Cloudflare
 
-有三种常见方式，完整步骤见 [部署指南](./deploy.md)：
+[`openRin/rin-template`](https://github.com/openRin/rin-template) 是 Rin 面向用户的**唯一官方安装与部署方式**，完整步骤见 [部署指南](./deploy.md)：
 
-- Fork + GitHub Actions（推荐）：Fork [openRin/Rin](https://github.com/openRin/Rin)（记得包含 `next` 分支），填入 `CLOUDFLARE_API_TOKEN`（需包含 **Workers Scripts**、**D1** 与 **Queues** 编辑权限）和 `CLOUDFLARE_ACCOUNT_ID` 就能直接上线。如果你有自己的域名，后续再加一个 `SITE_DOMAIN` 变量就能开启 R2 镜像。
-- Cloudflare Workers 连接 GitHub：在 Cloudflare Dashboard 导入仓库（分支选 `next`，构建命令填 `bun run build`，部署命令填 `bun run deploy`），绑定名为 `DB` 的 D1 数据库和名为 `TASK_QUEUE` 的 Queue 即可。
-- 本地 CLI：运行 `bun x wrangler login` 后执行 `bun run deploy`。
+1. 打开 [`openRin/rin-template`](https://github.com/openRin/rin-template)，点击 **Use this template** 创建你自己的博客仓库。
+2. 在新仓库的 **Actions → Secrets** 中填入 `CLOUDFLARE_API_TOKEN`（需包含 **Workers Scripts**、**D1**、**Queues** 编辑权限与 **Account Settings** 只读权限）和 `CLOUDFLARE_ACCOUNT_ID`。
+3. 运行内置 GitHub Actions 部署工作流，部署完成后访问 `https://<your-worker>.workers.dev/admin/setup` 完成初始化。如果你有自己的域名，后续再加一个 `SITE_DOMAIN` 变量就能开启 [R2 写穿透镜像](../r2-mirror.md)。
 
-## 本地开发
+> [!TIP]
+> 如果你正在从旧版 Rin v0（`legacy` 分支）升级，请直接阅读 [从 Rin v0.3.x 迁移](./migration-v0.md)。
 
-本地需要安装 [Bun](https://bun.sh/)（1.3 或更高版本）。
+## 贡献者本地开发
+
+克隆并从源码构建 `openRin/Rin`（`main` 分支，纯源码 `dev`）仅面向参与核心框架与内置插件开发的贡献者。本地需要安装 [Bun](https://bun.sh/)（1.3 或更高版本）：
 
 ```bash
-git clone -b next https://github.com/openRin/Rin.git
+git clone https://github.com/openRin/Rin.git
 cd Rin
 bun install
 bun run db:migrate:local
@@ -30,10 +33,11 @@ bun run dev
 
 ## 接下来
 
+- 完整部署步骤、发布频道与媒体存储：查看 [部署指南](./deploy.md)。
+- 从旧版 Rin v0.3.x 升级迁移：查看 [从 Rin v0.3.x 迁移](./migration-v0.md)。
 - 日常写作与后台功能全览：查看 [博主使用手册](./user-handbook.md)。
 - 免费版优化、缓存调优与安全建议：查看 [运维与最佳实践](./best-practices.md)。
 - 了解全部核心特性与模块能力：查看 [功能特性总览](../features.md)。
 - 绑定域名并减少 Worker 请求：查看 [R2 写穿透镜像](../r2-mirror.md)。
-- 了解可选绑定、媒体存储或从 Rin v0 迁移：查看 [部署指南](./deploy.md)。
 - 安装主题或社区插件：查看 [社区插件与主题](./plugins.md) 与 [插件架构与清单](../plugins/overview.md)。
 - 通过脚本或 AI 客户端管理内容：查看 [API 令牌与 MCP 服务](./api-and-mcp.md)。
