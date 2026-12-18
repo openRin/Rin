@@ -752,4 +752,26 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(classicLess).toContain("height: calc(1.65em * 3);");
     expect(classicLess).toContain("min-height: calc(1.35em * 2);");
   });
+
+  test("mobile menu keeps settings gear icon for /admin/ without duplicate text nav link (#605)", async () => {
+    const render = { origin: "https://rin.example", pathname: "/" };
+
+    for (const headerLayout of ["classic", "compact"] as const) {
+      const site = createTestSite({ headerLayout, showAdminEntry: true });
+      const html = await renderHtmlDocument(
+        themeClassic.Layout({
+          site,
+          render,
+        }),
+      );
+      const mobileMenuMatch = html.match(
+        /<section id="classic-[^"]+-mobile-menu" class="classic-mobile-menu[^"]*"[\s\S]*?<\/section>/,
+      );
+      expect(mobileMenuMatch).not.toBeNull();
+      const mobileMenuHtml = mobileMenuMatch?.[0] ?? "";
+      expect(mobileMenuHtml).toContain('href="/admin/"');
+      expect(mobileMenuHtml).toMatch(/<a href="\/admin\/"[^>]*class="classic-circle-btn/);
+      expect(mobileMenuHtml).not.toContain('<a href="/admin/" class="classic-mobile-link">');
+    }
+  });
 });

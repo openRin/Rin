@@ -116,7 +116,6 @@ function MobileDropdown({
   plain?: boolean;
   children?: SsrNode;
 }) {
-  const showAdminLink = site.embeddedAdminEnabled && site.themeSettings.showAdminEntry !== false;
   return (
     <div class="classic-mobile-menu-wrap">
       <button
@@ -155,11 +154,6 @@ function MobileDropdown({
             {item.label}
           </a>
         ))}
-        {showAdminLink ? (
-          <a href="/admin/" class="classic-mobile-link">
-            {site.t("nav.admin")}
-          </a>
-        ) : null}
       </section>
     </div>
   );
