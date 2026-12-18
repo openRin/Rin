@@ -17,7 +17,10 @@ import {
   enqueueTaskBatch,
   requireTaskQueue,
 } from "@openrin/server/task-queue";
-import { readBatchMediaCompressJob, startBatchMediaCompressJob } from "../lib/media-compress.ts";
+import {
+  readBatchMediaCompressJob,
+  startBatchMediaCompressJob,
+} from "../lib/media-compress-job.ts";
 import { assertNoActiveCompressJob } from "./storage-helpers.ts";
 
 export function registerMediaCompressRoutes(app: Router<ServerEnv>): void {

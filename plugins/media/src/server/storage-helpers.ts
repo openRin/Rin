@@ -6,8 +6,8 @@ import {
   type IncomingMediaVariant,
   isBatchMediaCompressJobActive,
   readBatchMediaCompressJob,
-} from "../lib/media-compress.ts";
-import { MAX_UPLOAD_BYTES } from "../lib/media-upload.ts";
+} from "../lib/media-compress-job.ts";
+import { MAX_UPLOAD_BYTES } from "../lib/media-constants.ts";
 
 const ALLOWED_VARIANT_MIMES = new Set(["image/webp", "image/avif", "image/jpeg", "image/png"]);
 

@@ -25,13 +25,13 @@ import {
   joinStorageKey,
 } from "@openrin/server/storage";
 import { enqueueTask } from "@openrin/server/task-queue";
-import { toMediaVariantDto } from "../lib/media-compress.ts";
+import { toMediaVariantDto } from "../lib/media-compress-job.ts";
 import {
   ALLOWED_IMAGE_MIME_TO_EXT,
   MAX_SVG_UPLOAD_BYTES,
   MAX_UPLOAD_BYTES,
   toMediaDto,
-} from "../lib/media-upload.ts";
+} from "../lib/media-constants.ts";
 import {
   type CompleteUploadPayload,
   type SignedPutPayload,

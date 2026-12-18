@@ -122,7 +122,9 @@ export const mediaServerPlugin = defineServerPlugin({
           const overwrite = data.overwrite === true;
           const jobId = typeof data.jobId === "string" ? data.jobId : undefined;
           if (Number.isFinite(assetId) && assetId > 0) {
-            const { compressAssetWithImagesBinding } = await import("./lib/media-compress.ts");
+            const { compressAssetWithImagesBinding } = await import(
+              "./lib/media-compress-images.ts"
+            );
             const res = await compressAssetWithImagesBinding(
               qCtx.env as unknown as RinEnv,
               qCtx.db as unknown as D1Database,
@@ -148,7 +150,7 @@ export const mediaServerPlugin = defineServerPlugin({
             rawStage === "moments" || rawStage === "comments" || rawStage === "entries"
               ? rawStage
               : "light";
-          const { runMediaRefsBackfillChunk } = await import("./lib/media-usage.ts");
+          const { runMediaRefsBackfillChunk } = await import("./lib/media-usage-backfill.ts");
           await runMediaRefsBackfillChunk(
             qCtx.db as unknown as D1Database,
             qCtx.env as unknown as RinEnv,
@@ -191,7 +193,7 @@ export const mediaServerPlugin = defineServerPlugin({
         refLabel: string;
         texts: Iterable<string | null | undefined>;
       }) => {
-        const { syncMediaReferencesSafe } = await import("./lib/media-usage.ts");
+        const { syncMediaReferencesSafe } = await import("./lib/media-refs.ts");
         await syncMediaReferencesSafe(
           payload.db,
           payload.refKind as never,
@@ -221,7 +223,7 @@ export const mediaServerPlugin = defineServerPlugin({
     ctx.on(
       "media:extract-keys" as never,
       (async (payload: { texts: Iterable<string | null | undefined> }) => {
-        const { extractReferencedMediaKeys } = await import("./lib/media-usage.ts");
+        const { extractReferencedMediaKeys } = await import("./lib/media-refs.ts");
         return extractReferencedMediaKeys(payload.texts);
       }) as never,
     );
@@ -232,7 +234,7 @@ export const mediaServerPlugin = defineServerPlugin({
         env: RinEnv;
         opts: { targetHost: string; oldHosts?: readonly string[]; siteOrigin?: string };
       }) => {
-        const { startMediaUrlRewriteJob } = await import("./lib/media-url-rewrite.ts");
+        const { startMediaUrlRewriteJob } = await import("./lib/media-url-rewrite-job.ts");
         return startMediaUrlRewriteJob(payload.db, payload.env, payload.opts);
       }) as never,
     );

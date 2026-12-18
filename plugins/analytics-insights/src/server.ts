@@ -1,6 +1,7 @@
 import "@openrin/blog-core/events";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
-import { createInsightsVisitSink } from "./core/collector.ts";
+import { createInsightsVisitSink, recordAnalyticsEvent } from "./core/collector.ts";
+import { METRIC } from "./core/constants.ts";
 import { ANALYTICS_INSIGHTS_MIGRATIONS } from "./migrations.ts";
 
 export { ANALYTICS_INSIGHTS_MIGRATIONS };
@@ -28,14 +29,13 @@ export const analyticsInsightsServerPlugin = defineServerPlugin({
 
     ctx.onDispose(
       cron.register("analytics-insights:compact", async ({ db }) => {
-        const { compactAnalyticsBuckets } = await import("./core/index.ts");
+        const { compactAnalyticsBuckets } = await import("./core/compactor.ts");
         await compactAnalyticsBuckets(db as unknown as D1Database).catch(() => {});
       }),
     );
 
     ctx.on("comment:after-create", async (payload) => {
       if (!payload.db || !payload.pagePath) return;
-      const { METRIC, recordAnalyticsEvent } = await import("./core/index.ts");
       await recordAnalyticsEvent(
         payload.db as unknown as D1Database,
         {

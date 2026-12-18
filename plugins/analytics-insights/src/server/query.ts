@@ -9,6 +9,10 @@ import { BLOG_SETTING_KEYS } from "@openrin/blog-core/contracts";
 import { AppError } from "@openrin/server/errors";
 import {
   buildStorageStatsFromRows,
+  parseCompactionStateJson,
+  readBucketStorageStats,
+} from "../core/compactor-stats.ts";
+import {
   floorToStep,
   GRANULARITY_SECONDS,
   GROUP_BY_DIMENSION,
@@ -16,11 +20,9 @@ import {
   MAX_SERIES_PER_CHART,
   METRIC,
   OTHER_KEY,
-  parseCompactionStateJson,
   RETENTION_1H_SEC,
   RETENTION_5M_SEC,
-  readBucketStorageStats,
-} from "../core/index.ts";
+} from "../core/constants.ts";
 
 interface BucketRow {
   slot_ts: number;

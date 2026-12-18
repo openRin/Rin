@@ -1,5 +1,4 @@
 import type { AnalyticsCompactResponseDTO } from "@openrin/blog-core/contracts";
-import { floorToStep } from "./collector.ts";
 import {
   buildStorageStatsFromRows,
   isMissingTableError,
@@ -13,6 +12,7 @@ import {
   CARDINALITY_CAP,
   COMPACT_MIN_INTERVAL_SEC,
   DIMENSION,
+  floorToStep,
   MAX_TOTAL_ROWS,
   OPPORTUNISTIC_CHECK_INTERVAL_MS,
   OTHER_KEY,

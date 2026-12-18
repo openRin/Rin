@@ -1,7 +1,7 @@
 import { SUPPORTED_LOCALES } from "@openrin/contracts/lite";
 import type { RinEnv } from "@openrin/server";
-import { writeAnalyticsEnginePoint } from "@openrin/server/bindings";
-import { DIMENSION, METRIC, type MetricCode, TIER, TIER_STEP } from "./constants.ts";
+import { resolveAnalyticsEngine } from "@openrin/server/bindings";
+import { DIMENSION, floorToStep, METRIC, type MetricCode, TIER, TIER_STEP } from "./constants.ts";
 
 const LOCALE_PREFIXES = new Set(SUPPORTED_LOCALES.map((loc) => loc.toLowerCase()));
 
@@ -132,10 +132,6 @@ export function normalizePagePath(rawPath: string | null | undefined): string {
   return normalized.slice(0, 96);
 }
 
-export function floorToStep(timestampSec: number, stepSeconds: number): number {
-  return Math.floor(timestampSec / stepSeconds) * stepSeconds;
-}
-
 export interface AnalyticsEventInput {
   metric: MetricCode;
   pagePath: string;
@@ -143,6 +139,46 @@ export interface AnalyticsEventInput {
   region: string;
   nowSec?: number;
   entryId?: number;
+}
+
+function fnv1aHex(value: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < value.length; i++) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+function writeAnalyticsEnginePoint(
+  env: RinEnv | undefined,
+  input: {
+    metric: "visit" | "comment";
+    pagePath: string;
+    region: string;
+    ip: string;
+    resourceId?: number;
+  },
+): boolean {
+  if (!env) return false;
+  const dataset = resolveAnalyticsEngine(env);
+  if (!dataset) return false;
+  try {
+    dataset.binding.writeDataPoint({
+      indexes: [input.pagePath.slice(0, 96)],
+      blobs: [
+        input.metric,
+        input.pagePath.slice(0, 96),
+        (input.region || "unknown").slice(0, 48),
+        fnv1aHex(input.ip),
+        input.resourceId !== undefined ? String(input.resourceId) : "",
+      ],
+      doubles: [1, input.resourceId ?? 0],
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function prepareAnalyticsEventStatement(

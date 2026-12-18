@@ -11,7 +11,7 @@ import type { ServerEnv } from "@openrin/server";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { deleteStorageObjectsBatch } from "@openrin/server/storage";
 import { parseIdParam, parseOptionalPagination } from "@openrin/server/utils";
-import { listMediaWithReferenceCountsAndS3 } from "../lib/media-usage.ts";
+import { listMediaWithReferenceCountsAndS3 } from "../lib/media-listing.ts";
 import { assertNoActiveCompressJob, parseS3Config } from "./storage-helpers.ts";
 
 export function registerMediaAssetRoutes(app: Router<ServerEnv>): void {

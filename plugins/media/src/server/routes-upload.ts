@@ -12,8 +12,9 @@ import type { ServerEnv } from "@openrin/server";
 import { AppError } from "@openrin/server/errors";
 import { isGenericBinaryMime, sniffImageMimeFromBytes } from "@openrin/server/image-mime";
 import { parseIdParam, safeFetchRemoteBytes } from "@openrin/server/utils";
-import { storeMediaVariants } from "../lib/media-compress.ts";
-import { MAX_UPLOAD_BYTES, storeUploadedImage } from "../lib/media-upload.ts";
+import { storeMediaVariants } from "../lib/media-compress-variants.ts";
+import { MAX_UPLOAD_BYTES } from "../lib/media-constants.ts";
+import { storeUploadedImage } from "../lib/media-upload.ts";
 import {
   assertContentLengthWithin,
   assertValidVariantFile,

@@ -10,7 +10,7 @@ import {
   isMediaUrlRewriteJobActive,
   readMediaUrlRewriteJob,
   startMediaUrlRewriteJob,
-} from "../lib/media-url-rewrite.ts";
+} from "../lib/media-url-rewrite-job.ts";
 
 export function registerMediaRewriteRoutes(app: Router<ServerEnv>): void {
   app.get("/rewrite-urls", requirePermission("site:manage"), async (c) => {

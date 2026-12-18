@@ -7,7 +7,7 @@ import {
 } from "@openrin/contracts";
 import type { RouterContext } from "@openrin/contracts/router";
 import { readSetting, SETTING_KEYS } from "@openrin/core";
-import { insertRow, prepInsert, type TableRow } from "@openrin/db";
+import { insertRow, prepInsert } from "@openrin/db";
 import { sanitizeRenderedHtml } from "@openrin/markdown/edge";
 import type { ServerEnv } from "@openrin/server";
 import { resolveImagesBinding } from "@openrin/server/bindings";
@@ -20,39 +20,23 @@ import {
   putStorageObject,
 } from "@openrin/server/storage";
 import { enqueueTask } from "@openrin/server/task-queue";
-import { type IncomingMediaVariant, storeMediaVariants } from "./media-compress.ts";
+import type { IncomingMediaVariant } from "./media-compress-job.ts";
+import { storeMediaVariants } from "./media-compress-variants.ts";
+import {
+  ALLOWED_IMAGE_MIME_TO_EXT,
+  MAX_PUBLIC_AVATAR_BYTES,
+  MAX_SVG_UPLOAD_BYTES,
+  MAX_UPLOAD_BYTES,
+  toMediaDto,
+} from "./media-constants.ts";
 
-export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
-export const MAX_SVG_UPLOAD_BYTES = 512 * 1024;
-export const MAX_PUBLIC_AVATAR_BYTES = 2 * 1024 * 1024;
-export const ALLOWED_IMAGE_MIME_TO_EXT: Record<string, string> = {
-  "image/png": "png",
-  "image/jpeg": "jpg",
-  "image/webp": "webp",
-  "image/gif": "gif",
-  "image/avif": "avif",
-  "image/x-icon": "ico",
-  "image/svg+xml": "svg",
+export {
+  ALLOWED_IMAGE_MIME_TO_EXT,
+  MAX_PUBLIC_AVATAR_BYTES,
+  MAX_SVG_UPLOAD_BYTES,
+  MAX_UPLOAD_BYTES,
+  toMediaDto,
 };
-
-export function toMediaDto(row: TableRow<"media_assets">): MediaAssetDTO {
-  return {
-    id: row.id,
-    key: row.key,
-    url: row.url,
-    mimeType: row.mime_type,
-    sizeBytes: row.size_bytes,
-    width: row.width ?? null,
-    height: row.height ?? null,
-    storageBackend: row.storage_backend as "r2" | "s3",
-    uploaderId: row.uploader_id,
-    createdAt: row.created_at,
-    referenceCount: 0,
-    references: [],
-    categories: [],
-    variants: [],
-  };
-}
 
 export interface StoreUploadedImageOptions {
   preloadedS3Cfg?: StoredStorageConfig;

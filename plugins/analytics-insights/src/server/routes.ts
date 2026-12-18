@@ -4,7 +4,8 @@ import { Router } from "@openrin/contracts/router";
 import type { ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
 import { validationErrorResponse } from "@openrin/server/errors";
-import { compactAnalyticsBuckets, readBucketStorageStats } from "../core/index.ts";
+import { compactAnalyticsBuckets } from "../core/compactor.ts";
+import { readBucketStorageStats } from "../core/compactor-stats.ts";
 import { queryAnalyticsTimeseries } from "./query.ts";
 
 export function createAnalyticsInsightsRoutes() {

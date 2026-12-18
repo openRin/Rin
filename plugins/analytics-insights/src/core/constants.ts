@@ -65,3 +65,7 @@ export interface AnalyticsCompactionState {
   lastCompactedAt: string | null;
   lastPrunedRows: number;
 }
+
+export function floorToStep(timestampSec: number, stepSeconds: number): number {
+  return Math.floor(timestampSec / stepSeconds) * stepSeconds;
+}
