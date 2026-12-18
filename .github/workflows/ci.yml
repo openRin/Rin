@@ -13,11 +13,25 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Checkout openRin/sdk (main)
+        if: github.ref == 'refs/heads/main' || github.base_ref == 'main'
+        uses: actions/checkout@v7
+        with:
+          repository: openRin/sdk
+          ref: main
+          path: .rin/sdk-src
+
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4.5"
 
-      - run: bun install --frozen-lockfile
+      - name: Link source-built openRin/sdk@main
+        if: github.ref == 'refs/heads/main' || github.base_ref == 'main'
+        run: bun run scripts/link-local-sdk.ts .rin/sdk-src
+
+      - name: Install dependencies (frozen lockfile)
+        if: github.ref != 'refs/heads/main' && github.base_ref != 'main'
+        run: bun install --frozen-lockfile
 
       - run: bun run plugins:sync
 
