@@ -1,13 +1,11 @@
 export const blogAdminOps = {
   admin: {
     entries: "文章",
-    pages: "页面",
     moments: "动态",
     comments: "评论",
     friends: "友链",
     media: "媒体库",
     importer: "内容导入",
-    dbMigrator: "数据库迁移",
     insights: "数据洞察",
   },
   adminDashboard: {
@@ -83,7 +81,6 @@ export const blogAdminOps = {
     compactFailed: "压缩统计数据失败",
   },
   adminMedia: {
-    title: "媒体库",
     uploadPrompt: "点击或拖拽图片上传",
     uploading: "上传中...",
     uploadFailed: "上传失败",
@@ -130,7 +127,6 @@ export const blogAdminOps = {
     unexpectedRescan: "重新扫描",
     unexpectedEmpty: "未发现索引范围之外的非预期文件",
     unexpectedStorageUnbound: "当前未配置 R2 或 S3 对象存储，无法扫描非预期文件",
-    unexpectedSelectAll: "全选 ({{count}})",
     unexpectedSelectedCount: "已选 {{count}} 个文件",
     unexpectedCopyKey: "复制 Key",
     unexpectedDeleteTitle: "删除非预期文件",
@@ -143,7 +139,6 @@ export const blogAdminOps = {
     unexpectedSkippedIndexed: "已自动跳过 {{count}} 个已索引受保护的文件",
   },
   adminImporter: {
-    title: "内容导入",
     tabMarkdown: "Markdown",
     tabWordPress: "WordPress XML",
     tabRinArchive: "Rin 备份包 (.zip)",
@@ -210,4 +205,4 @@ export const blogAdminOps = {
     opt_3: "3 列",
     opt_4: "4 列",
   },
-};
+} as const;

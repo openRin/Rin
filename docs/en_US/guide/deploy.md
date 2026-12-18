@@ -56,13 +56,13 @@ SITE_DOMAIN=blog.example.com bun run deploy
 
 ## Migrating D1 to Another Region
 
-If you previously created your D1 database in an unintended region, use the opt-in **Database Migrator** plugin (`db-migrator`, **not installed by default**):
+If you previously created your D1 database in an unintended region, use the standalone official **Database Migrator** plugin ([`openRin/plugin-db-migrator`](https://github.com/openRin/plugin-db-migrator), **not installed by default**):
 
-1. Add `builtin:db-migrator` to your `RIN_PLUGINS` build variable (for example under **GitHub Actions → Variables**, separated by newline or comma) and redeploy so the plugin is bundled.
+1. Add `openRin/plugin-db-migrator#main` to your `RIN_PLUGINS` build variable (for example under **GitHub Actions → Variables**, separated by newline or comma) and redeploy so the plugin is bundled.
 2. Create a new D1 database in your target region (for example `bun x wrangler d1 create rin-apac --location apac`).
 3. Bind it to your Worker as a second D1 binding (such as `DB_TARGET`) in **Workers & Pages → Settings → Bindings**.
 4. Open **Admin → System → DB Migrator**, select `DB` → `DB_TARGET`, and start the Queue-driven migration (`TASK_QUEUE`).
-5. Once verification passes, point the primary `DB` binding in the Cloudflare Dashboard to the new D1 database, remove `DB_TARGET`, and remove `builtin:db-migrator` from `RIN_PLUGINS`.
+5. Once verification passes, point the primary `DB` binding in the Cloudflare Dashboard to the new D1 database, remove `DB_TARGET`, and remove `openRin/plugin-db-migrator#main` from `RIN_PLUGINS`.
 
 ## Migrating from Rin v0
 

@@ -221,17 +221,49 @@ describe("r2-mirror sync", () => {
       expect(queued.length).toBe(tc.expectQueued ? 1 : 0);
     }
 
-    // 3. Genuine site-wide routes mark dirty and set X-Rin-Mirror-Rebuild-Required: 1
-    for (const pathname of ["/api/v1/admin/theme", "/api/v1/admin/modules"]) {
+    // 2b. Editing/batch-updating legacy type="page" entries emits incremental "entry" (not "full")
+    expect(
+      classifyMirrorMutation("/api/v1/admin/entries/12", "PUT", {
+        id: 12,
+        type: "page",
+        previousType: "page",
+      }),
+    ).toEqual({ scope: "entry", entryId: 12 });
+    {
       const { env, stored, queued } = createMockEnv();
       const res = await handleMirrorAfterApiMutation({
-        request: new Request(`https://blog.example${pathname}`, { method: "PATCH" }),
+        request: new Request("https://blog.example/api/v1/admin/entries/12", { method: "PUT" }),
         env,
-        pathname,
+        pathname: "/api/v1/admin/entries/12",
+        method: "PUT",
+        origin: "https://blog.example",
+        cacheScopeHeader: "entry:12",
+        parsedBody: { id: 12, type: "page", previousType: "page" },
+        response: new Response(JSON.stringify({ id: 12, type: "page" }), { status: 200 }),
+      });
+      expect(res.headers.get("X-Rin-Mirror-Rebuild-Required")).toBeNull();
+      expect(stored.has(MIRROR_DIRTY_KEY)).toBe(false);
+      expect(queued).toHaveLength(1);
+    }
+
+    // 3. Genuine site-wide routes (including settings with navigation) mark dirty and set X-Rin-Mirror-Rebuild-Required: 1
+    for (const tc of [
+      { pathname: "/api/v1/admin/theme", body: null },
+      { pathname: "/api/v1/admin/modules", body: null },
+      {
+        pathname: "/api/v1/admin/settings",
+        body: { navigation: [{ id: "about", kind: "custom", href: "/about", visible: true }] },
+      },
+    ]) {
+      const { env, stored, queued } = createMockEnv();
+      const res = await handleMirrorAfterApiMutation({
+        request: new Request(`https://blog.example${tc.pathname}`, { method: "PATCH" }),
+        env,
+        pathname: tc.pathname,
         method: "PATCH",
         origin: "https://blog.example",
         cacheScopeHeader: null,
-        parsedBody: null,
+        parsedBody: tc.body,
         response: new Response(JSON.stringify({ ok: true }), { status: 200 }),
       });
       expect(res.headers.get("X-Rin-Mirror-Rebuild-Required")).toBe("1");

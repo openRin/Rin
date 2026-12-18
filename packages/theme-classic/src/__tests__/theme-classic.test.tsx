@@ -528,4 +528,24 @@ describe("@openrin/theme-classic settings and palette", () => {
     );
     expect(classicLess).toMatch(/\.classic-pagination-info\s*\{[^}]*grid-column:\s*2;/);
   });
+
+  test("renders target=_blank and rel=noopener noreferrer for external nav items", async () => {
+    const site = {
+      ...createTestSite(),
+      navItems: [
+        { label: "Home", href: "/", active: true },
+        { label: "GitHub", href: "https://github.com/openRin/Rin", external: true },
+      ],
+    };
+    const html = await renderHtmlDocument(
+      themeClassic.Layout({
+        site,
+        render: { origin: "https://rin.example", pathname: "/" },
+      }),
+    );
+    expect(html).toContain(
+      'href="https://github.com/openRin/Rin" target="_blank" rel="noopener noreferrer"',
+    );
+    expect(html).not.toContain('href="/" target="_blank"');
+  });
 });

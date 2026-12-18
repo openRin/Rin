@@ -28,17 +28,11 @@ RIN_PLUGINS="
 RIN_PLUGINS="local:./my-plugin" bun run build
 ```
 
-### 裁剪与按需启用内置插件
+### 裁剪内置插件
 
-`plugins/*` 中包含 21 个默认打包的内置插件，以及默认**不安装**的可选内置插件（例如 `db-migrator`）。
+Rin 默认打包 21 个内置插件（9 个来自 `openRin/sdk` 的平台通用插件 + 12 个位于 `plugins/*` 的博客内置插件）。
 
-若要启用可选内置插件，请在 `RIN_PLUGINS` 中显式添加 `builtin:<id>`：
-
-```bash
-RIN_PLUGINS="builtin:db-migrator" bun run build
-```
-
-如果你希望完全自定义构建期打包的内置插件子集，可以显式设置 `RIN_BUILTIN_PLUGINS`：
+如果你希望自定义构建期打包的内置插件子集，可以显式设置 `RIN_BUILTIN_PLUGINS`：
 
 ```bash
 RIN_BUILTIN_PLUGINS="admin-console,auth,entries,media,renderer-jsx,themes,modules" bun run build
@@ -62,7 +56,7 @@ RIN_PROFILE=status bun run build
 | :--- | :--- |
 | `admin-console` | 管理后台仪表盘、全局系统通知、基础站点设置与 R2 缓存策略 |
 | `auth` | 用户认证、会话、API 令牌、GitHub OAuth 与角色权限 |
-| `entries` | 文章与页面管理、多语言版本及 Queue 异步编译 |
+| `entries` | 统一多语言文章管理（兼容历史页面路径）及 Queue 异步编译 |
 | `renderer-jsx` | 边缘端 SSR JSX 渲染器与 Live Islands 运行时 |
 | `modules` | 功能模块启停、插件配置、数据清理与 GitHub App 部署面板 |
 
@@ -83,23 +77,17 @@ RIN_PROFILE=status bun run build
 | `importer` | 启用 | Markdown、WordPress XML 与 Rin `.zip` 备份导入导出 |
 | `notifications` | 启用 | 统一通知中心（支持 Webhook、Resend 与 Cloudflare 邮件发送及插件扩展） |
 | `mcp` | 启用 | 内置 Streamable HTTP MCP 服务端（`/api/mcp`） |
-
-### 按需启用官方内置插件
-
-以下插件位于 `plugins/*`，**默认构建不会安装**，需在构建环境变量 `RIN_PLUGINS` 中显式配置 `builtin:<id>`（或在 `RIN_BUILTIN_PLUGINS` 中包含该 ID）：
-
-| 插件 ID | 配置写法 | 说明 |
-| :--- | :--- | :--- |
-| `db-migrator` | `builtin:db-migrator` | D1 数据库跨区迁移插件（需绑定两个 D1 数据库与 `TASK_QUEUE`） |
+| `r2-mirror` | 启用 | R2 写穿透静态站点镜像同步、全站重建与缓存策略管理 |
 
 > [!NOTE]
 > Edge Status 状态监控套件（`monitors`、`incidents`、`status-page`、`theme-status`）已拆分至独立仓库 [`openRin/stats`](https://github.com/openRin/stats) 维护。
 
-### 官方扩展主题与外部插件
+### 官方扩展主题与独立插件
 
 | 配置写法 | 说明 |
 | :--- | :--- |
 | `openRin/theme-shiue#main` | Shiue 社区主题 |
+| `openRin/plugin-db-migrator#main` | D1 数据库跨区迁移官方独立插件（需绑定两个 D1 数据库与 `TASK_QUEUE`） |
 | `openRin/plugin-demo-mode` | 只读演示沙盒模式与示例数据播种 |
 | `openRin/plugin-mailbox` | 接入 Cloudflare Email Routing 的管理员三栏邮箱收件箱 |
 

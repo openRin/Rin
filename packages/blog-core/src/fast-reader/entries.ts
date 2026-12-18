@@ -17,7 +17,13 @@ import {
   type RawEntryListRow,
   SQL_NOW_UTC,
 } from "./entry-rows.ts";
-import { appendSiteBatch, getReadSession, isMissingTableError, parseSiteBatch } from "./shared.ts";
+import {
+  appendSiteBatch,
+  getReadSession,
+  isMissingTableError,
+  parseSiteBatch,
+  SITE_BATCH_STMT_COUNT,
+} from "./shared.ts";
 
 export {
   type FastBatchContributor,
@@ -98,8 +104,8 @@ export async function fetchPublishedEntriesBatchFast(
     }
 
     const rtt1Results = await session.batch(rtt1Stmts);
-    const rawSiteResults = preloadedSite ? [] : rtt1Results.slice(0, 2);
-    let rtt1Offset = preloadedSite ? 0 : 2;
+    const rawSiteResults = preloadedSite ? [] : rtt1Results.slice(0, SITE_BATCH_STMT_COUNT);
+    let rtt1Offset = preloadedSite ? 0 : SITE_BATCH_STMT_COUNT;
     const rawSite = preloadedSite ?? parseSiteBatch(rawSiteResults);
     const reqLocale = sqlPagination?.locale ?? rawSite.i18n.defaultLocale;
 

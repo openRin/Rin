@@ -1,6 +1,6 @@
 # 文章与页面
 
-`entries` 是 Rin 的核心锁定内容插件，负责多语言博客文章（`post`）与独立页面（`page`）的全生命周期管理：包括文章 CRUD、批量状态操作、Cloudflare Queue 异步 Markdown 编译与 HTML 清洗、RSS/Atom/JSON Feed、多语言 Sitemap，以及基于 Workers AI 或 OpenAI 兼容接口的单篇/批量 AI 翻译。
+`entries` 是 Rin 的核心锁定内容插件，提供统一的多语言文章（`post`）全生命周期管理（同时向下兼容并展示历史 `type='page'` 条目及其 `/:slug` 访问路径）：包括文章 CRUD、批量状态操作、Cloudflare Queue 异步 Markdown 编译与 HTML 清洗、RSS/Atom/JSON Feed、多语言 Sitemap，以及基于 Workers AI 或 OpenAI 兼容接口的单篇/批量 AI 翻译。顶部导航栏已与文章解耦，统一在后台「站点设置 → 导航菜单」中显式配置。
 
 ## 架构概览
 
@@ -145,8 +145,8 @@ plugins/entries/
 
 ### 管理后台扩展（`src/admin.ts`）
 
-- **路由**：`/entries`（文章列表）、`/pages`（独立页面列表）、`/entries/new`（新建编辑器）、`/entries/:id`（编辑页）。
-- **侧边栏菜单**：`entries`（`section: "content", order: 10`）与 `pages`（`section: "content", order: 15`）。
+- **路由**：`/entries`（统一文章列表，同时展示历史页面条目）、`/entries/new`（新建编辑器）、`/entries/:id`（编辑页，编辑历史 `type='page'` 条目时自动保留其原始类型与 `/:slug` 访问地址）。
+- **侧边栏菜单**：`entries`（`section: "content", order: 10`）。顶部导航栏链接不再由独立页面自动生成，而是在「站点设置 → 导航菜单」中统一配置。
 - **系统设置插槽**：向 `settings:sections` 注入 `entries-reading`（`order: 3`，阅读与展示）和 `entries-ai`（`order: 20`，AI 服务配置）。
 - **对外暴露的编辑器插槽**：
   - `editor:actions`（位于 `EntryEditorPage.vue` 顶部工具栏，传入 `{ entryId, aiGenerating, onGenerateAiSummary }`）。

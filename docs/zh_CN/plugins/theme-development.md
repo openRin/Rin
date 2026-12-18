@@ -177,8 +177,9 @@ export default themeMeta;
 | `InlineScript` / `InlineStyle` | `code` / `css` | `InlineScript` 会自动带上 `data-cfasync="false"` 绕过 Rocket Loader |
 | `RawHtml` | `html` | 插入已经过 `sanitizeRenderedHtml` 处理的 HTML |
 
-### 路由与正文工具
+### 路由、导航与正文工具
 
+- `site.navItems`（`ThemeNavItem[]`，包含 `{ label, href, active?, external? }`）：由后台「站点设置 → 导航菜单」与插件导航项合并生成。渲染外部链接时应按 `item.external` 附加 `target="_blank"` 与 `rel="noopener noreferrer"`。
 - `buildLocalizedPath(path, locale, defaultLocale)`（来自 `@openrin/i18n/routing`）：生成带语言前缀的站内链接。
 - `rewriteResponsiveImagesInHtml(entry.renderedHtml, "lg")`（来自 `@openrin/contracts/lite`）：把正文里的图片替换为响应式变体并保留原图回退属性。
 - `site.t(key, params)`：调用内置多语言翻译函数（如 `nav.home`、`entry.publishedOn`、`entry.readingTime`）。

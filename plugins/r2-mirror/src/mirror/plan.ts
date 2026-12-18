@@ -1,12 +1,7 @@
 import { fetchSiteContextFast } from "@openrin/blog-core/fast-reader";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { type RinEnv, resolveMirrorBucket } from "@openrin/server";
-import {
-  buildCorePaths,
-  entryToLocalizedPaths,
-  isPostMirrorKey,
-  publicPathToR2Key,
-} from "./paths.ts";
+import { buildCorePaths, entryToLocalizedPaths, publicPathToR2Key } from "./paths.ts";
 import { readMirrorManifest, resolveMirrorDb } from "./storage.ts";
 import { type MirrorMutationHint, PUBLISHED_SQL, type PublishedEntryRow } from "./types.ts";
 
@@ -129,12 +124,6 @@ export async function prepareMirrorPlan(
     }
   } else if (hint.scope === "entry") {
     const targetEntryIds = collectHintEntryIds(hint);
-    for (const id of targetEntryIds) {
-      const prevKeys = entryKeys[String(id)] ?? [];
-      if (prevKeys.some((k) => !isPostMirrorKey(k))) {
-        return prepareMirrorPlan(env, { scope: "full" }, d1Bookmark);
-      }
-    }
     const idChunks = chunkIds(targetEntryIds);
     const entryStmts = idChunks.map((chunk) =>
       db
@@ -168,9 +157,6 @@ export async function prepareMirrorPlan(
         entries.push(row);
       }
     }
-    if (entries.some((e) => e.type === "page")) {
-      return prepareMirrorPlan(env, { scope: "full" }, d1Bookmark);
-    }
     const entriesById = new Map(entries.map((e) => [e.id, e]));
     let hasMissingEntry = targetEntryIds.length === 0;
     const allNewEntryPaths: string[] = [];
@@ -196,7 +182,11 @@ export async function prepareMirrorPlan(
     const listedPosts = Number((countRow?.results?.[0] as { cnt?: number } | undefined)?.cnt ?? 0);
     pathsToWrite.add(lp("/", defaultLocale));
     for (const entry of entries) {
-      pathsToWrite.add(lp(`/post/${entry.slug}`, defaultLocale));
+      pathsToWrite.add(
+        entry.type === "page"
+          ? lp(`/${entry.slug}`, defaultLocale)
+          : lp(`/post/${entry.slug}`, defaultLocale),
+      );
     }
     pathsToWrite.add(lp("/archive", defaultLocale));
     for (const loc of enabledLocales) {

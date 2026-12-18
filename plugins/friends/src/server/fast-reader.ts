@@ -1,4 +1,9 @@
-import { appendSiteBatch, parseSiteBatch, resolveVariantUrlOrOriginal } from "@openrin/blog-core";
+import {
+  appendSiteBatch,
+  parseSiteBatch,
+  resolveVariantUrlOrOriginal,
+  SITE_BATCH_STMT_COUNT,
+} from "@openrin/blog-core";
 import type { FriendDTO, FriendStatus } from "@openrin/blog-core/contracts";
 import { BLOG_SETTING_KEYS } from "@openrin/blog-core/contracts";
 import type { MediaVariantsLookup, PublicSiteConfig } from "@openrin/contracts/lite";
@@ -46,7 +51,7 @@ export async function fetchFriendsPageFast(
   );
   try {
     const results = await session.batch(stmts);
-    const offset = preloadedSite ? 0 : 2;
+    const offset = preloadedSite ? 0 : SITE_BATCH_STMT_COUNT;
     const rawSite = preloadedSite ?? parseSiteBatch(results);
     const friendRows = (results[offset]?.results ?? []) as RawFriendRow[];
     const rawNotice = (results[offset + 1]?.results?.[0] as { value_json?: string } | undefined)

@@ -19,10 +19,10 @@ flowchart LR
 
 ## Content & Media
 
-### Posts & Pages
+### Posts
 
-- **Post Management**: View, filter, batch-manage, or create posts under **Admin → Posts**.
-- **Standalone Pages**: Create standalone pages such as About or Resume under **Admin → Pages**.
+- **Unified Post List**: View, batch-manage, or create posts under **Admin → Posts** (any legacy standalone pages remain visible and editable here while keeping their original URLs).
+- **About & Featured Links**: To add an About link or similar destination, write a regular post (optionally unchecking public feed listing) and pin its link in **Site Settings → Navigation Menu**.
 - **Markdown Writing**: Built-in support for GitHub-flavored Markdown, code highlighting, five callout styles, math formulas, and Mermaid diagrams (loaded lazily on read).
 - **Multilingual Content**: Switch active locales in the editor tab bar to maintain localized titles, summaries, and bodies for the same post.
 - **Unified Image Cropper & Cover**: Use the built-in image uploader to upload files, import by URL, and crop cover images to ratio before saving directly to the media library.
@@ -73,6 +73,7 @@ flowchart LR
 ### Site Settings
 
 - **General Info**: Configure site name, description, and Markdown footer.
+- **Navigation Menu**: Reorder, hide, or rename header links under **Site Settings → Navigation Menu**, or add custom internal paths and external links (with optional localized labels and open-in-new-tab).
 - **Site Avatar & Favicon**: Crop a circular site avatar and rounded WebP favicon, or reuse the admin avatar as a starting point.
 - **Localization & Reading**: Set default locale, enabled locales, posts per page, and whether untranslated posts appear in secondary-locale lists.
 - **CORS Allowlist**: Configure allowed external origins for public API requests.
@@ -143,4 +144,4 @@ Under **Admin → Import**, Rin supports three migration paths:
 
 ### Cross-Region Database Migration
 
-- If your database was originally created in a distant region, enable the official migrator plugin, bind a second target database, and run a batched queue migration under **Admin → Database Migration**. See the [Deploy Guide](./deploy.md).
+- If your database was originally created in a distant region, install the standalone official database migrator plugin, bind a second target database, and run a batched queue migration under **Admin → Database Migration**. See the [Deploy Guide](./deploy.md).

@@ -13,7 +13,6 @@ export function useEntryEditorActions(opts: {
   t: ReturnType<typeof useAdminI18n>["t"];
   router: Router;
   entryId: ComputedRef<number | null>;
-  type: Ref<"post" | "page">;
   slug: Ref<string>;
   activeLocale: Ref<SupportedLocale>;
   translations: EditableTranslation[];
@@ -26,7 +25,6 @@ export function useEntryEditorActions(opts: {
     t,
     router,
     entryId,
-    type,
     slug,
     activeLocale,
     translations,
@@ -105,7 +103,7 @@ export function useEntryEditorActions(opts: {
     if (!ok) return;
     try {
       await entriesApi.deleteEntry(entryId.value);
-      await router.replace(type.value === "page" ? "/pages" : "/entries");
+      await router.replace("/entries");
     } catch (err) {
       toastApiError(err, t("common.error"));
     }

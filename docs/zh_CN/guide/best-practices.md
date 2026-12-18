@@ -11,7 +11,7 @@ Rin 默认无需任何付费绑定即可运行，按以下方式配置可进一�
    - 只有后台操作、搜索、评论提交与 `/api/*` 请求会触发 Worker。
 2. **将 D1 建在离主要读者最近的地区**
    - 自动部署脚本默认将新建 D1 放在亚太地区（`D1_LOCATION=apac`），也可通过 `D1_LOCATION=wnam|enam|weur|eeur|apac|oc` 指定其他地区。
-   - 如果此前误建在较远地区，可通过 `builtin:db-migrator` 在线迁移（详见 [部署指南](./deploy.md)）。
+   - 如果此前误建在较远地区，可通过官方独立插件 `openRin/plugin-db-migrator#main` 在线迁移（详见 [部署指南](./deploy.md)）。
 3. **保持队列批处理为单条模式（`max_batch_size: 1`）**
    - `TASK_QUEUE` 推荐设置 `max_batch_size: 1`，确保镜像渲染、AI 摘要与批量翻译在 Cloudflare 免费版 10ms CPU 时间上限内稳定执行。
 4. **按需裁剪内置插件（`RIN_BUILTIN_PLUGINS`）**
@@ -66,6 +66,6 @@ Rin 默认无需任何付费绑定即可运行，按以下方式配置可进一�
 | :--- | :--- | :--- |
 | 绑定 R2 自定义域名后访问报错 `Error 1014` 或 `InternalError` | Cloudflare 边缘 SSL 证书仍在签发初始化 | 正常现象，等待 1–5 分钟后刷新即可恢复 |
 | 发布文章后公开站点仍显示旧内容 | R2 镜像尚未同步完成，或自定义了过长的 `html` 缓存 | 检查 `TASK_QUEUE` 是否正常消费；在 **站点设置** 将 `html` 缓存策略保持为 `no-cache`，必要时点击 **立即同步镜像** |
-| 数据库读写延迟偏高 | D1 创建在了距离主要用户较远的地区 | 启用 `builtin:db-migrator` 将数据迁移至目标地区（如 `apac`），详见 [部署指南](./deploy.md) |
+| 数据库读写延迟偏高 | D1 创建在了距离主要用户较远的地区 | 安装 `openRin/plugin-db-migrator#main` 将数据迁移至目标地区（如 `apac`），详见 [部署指南](./deploy.md) |
 | 发布文章后没有自动生成 AI 摘要 | `ai-summary` 插件默认关闭，或未配置 AI 提供方 | 在 **管理后台 → 功能模块** 启用 `ai-summary` 并开启 `autoSummarizeOnPublish`，同时在 **站点设置 → AI** 确认 `AI` 绑定或外部 API 可用 |
 | 无法上传大图片或直传失败 | 未绑定 `MEDIA_BUCKET` 或未配置 S3 兼容存储的 CORS / 访问域名 | 检查 `MEDIA_BUCKET` 绑定及 `s3AccessHost`（如 `https://media.example.com`），确保使用单独域名而非主站域名 |

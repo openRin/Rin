@@ -45,7 +45,7 @@ flowchart LR
 ## 3. Radically Pluggable Empty-Shell Architecture
 
 - **Pure Empty Shells**: `@openrin/web-host`, `@openrin/admin-app`, and `@openrin/server` contain no hardcoded blog business logic—Dashboard, Login, Setup, Settings, Modules, and all domain features are mounted as plugins.
-- **18 Default Built-in Plugins + Opt-in Official & External Plugins**: `admin-console`, `auth`, `entries`, `media`, `renderer-jsx`, `themes`, `tags`, `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`, `notifications`, `modules`, and `mcp` live in `plugins/*`, alongside opt-in `db-migrator` (`RIN_PLUGINS="builtin:db-migrator"`) and external extensions like `openrin/theme-shiue`, `openrin/plugin-demo-mode`, and `openrin/plugin-mailbox`.
+- **21 Default Built-in Plugins + Standalone Official & Community Plugins**: 9 platform core plugins (`admin-console`, `auth`, `turnstile`, `oauth-github`, `renderer-jsx`, `themes`, `notifications`, `modules`, `mcp`) live in `openRin/sdk`, and 12 built-in blog plugins (`entries`, `media`, `tags`, `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`, `r2-mirror`) live in `plugins/*`, alongside standalone official extensions like `openRin/plugin-db-migrator`, `openRin/theme-shiue`, `openRin/plugin-demo-mode`, and `openRin/plugin-mailbox`.
 - **Identical Manifest, Isolation, Disable & Purge Semantics**: Built-in and community plugins/themes share the same `rin.plugin.json` (`manifestVersion: 2`) contract, table ownership registry, and isolated KV storage, supporting clean runtime **Disable** and full **Purge** (dropping tables, KV keys, and migration records). See [Plugin Architecture & Manifest](./plugins/overview.md).
 - **Build-Time Pruning & One-Click GitHub App Install**: Select or prune plugins at build time via `RIN_BUILTIN_PLUGINS`, `RIN_PLUGINS`, and `RIN_FORCE_PLUGINS`, or install and deploy extensions from Admin via GitHub App configuration (`plugins.github_app`).
 
@@ -55,7 +55,7 @@ flowchart TB
     L2["Layer 2: Edge Kernel (@openrin/edge-core: drivers, static, live, resources, worker)"]
     L3["Layer 3: Core & SDKs (@openrin/core, theme-sdk, admin-sdk)"]
     L4["Layer 4: Themes & Server Shell (@openrin/theme-classic, @openrin/server)"]
-    L5["Layer 5: Plugins Workspace (plugins/*: 18 Built-in + db-migrator + Community)"]
+    L5["Layer 5: Plugins (9 SDK Platform + 12 Built-in Blog + Community/Official Plugins)"]
     L6["Layer 6: Runtime Hosts (@openrin/web-host, @openrin/admin-app)"]
     L1 --> L2 --> L3 --> L4 --> L5 --> L6
 ```

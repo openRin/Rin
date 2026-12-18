@@ -15,7 +15,6 @@ const {
   enabledLocales,
   activeLocale,
   slug,
-  type,
   status,
   pinned,
   listed,
@@ -33,7 +32,6 @@ const {
   canTranslate,
   existingTranslateTargets,
   articleImages,
-  typeOptions,
   statusOptions,
   statusBadgeLabel,
   statusBadgeTone,
@@ -138,12 +136,10 @@ const {
         v-model:open="settingsDialogOpen"
         v-model:slug="slug"
         v-model:tags-text="tagsText"
-        v-model:type="type"
         v-model:status="status"
         v-model:cover-image="coverImage"
         v-model:pinned="pinned"
         v-model:listed="listed"
-        :type-options="typeOptions"
         :status-options="statusOptions"
         :current-translation="currentTranslation ?? null"
         @extract-cover="openArticleImagePicker"

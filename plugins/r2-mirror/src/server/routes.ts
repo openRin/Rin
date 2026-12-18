@@ -104,7 +104,7 @@ export function createAdminMirrorRoutes(getMirrorSync: () => MirrorSyncHandler |
   app.post("/sync", requirePermission("site:manage"), async (c) => {
     const onMirrorSync = getMirrorSync();
     if (!resolveMirrorBucket(c.env) || !onMirrorSync) {
-      throw new AppError("BAD_REQUEST", 400, "R2 mirror bucket (SITE_BUCKET) is not configured");
+      throw AppError.raw("BAD_REQUEST", 400, "R2 mirror bucket (SITE_BUCKET) is not configured");
     }
     const origin = c.env.SITE_ORIGIN?.trim() || new URL(c.req.url).origin;
     const background = new URL(c.req.url).searchParams.get("background") === "1";

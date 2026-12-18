@@ -42,10 +42,6 @@ export function collectPurgeUrls(origin: string, keys: readonly string[]): strin
   return [...urls];
 }
 
-export function isPostMirrorKey(key: string): boolean {
-  return /^(?:[a-z]{2}(?:-[a-z]{2})?\/)?post\//i.test(key);
-}
-
 function readPositiveInt(value: unknown): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
 }
@@ -115,7 +111,7 @@ export function classifyMirrorMutation(
     pathname === "/api/v1/admin/mirror/sync" ||
     pathname.startsWith("/api/v1/admin/migrations") ||
     pathname.startsWith("/api/v1/admin/notifications") ||
-    pathname.startsWith("/api/v1/plugins/db-migrator") ||
+    pathname.startsWith("/api/v1/admin/db-migrator") ||
     pathname === "/api/v1/admin/entries/translate-batch" ||
     pathname === "/api/v1/admin/entries/translate-batch/cancel" ||
     /^\/api\/v1\/admin\/entries\/\d+\/ai-summary$/.test(pathname)
@@ -127,9 +123,6 @@ export function classifyMirrorMutation(
   }
   const entryMatch = pathname.match(/^\/api\/v1\/admin\/entries(?:\/(\d+))?/);
   if (entryMatch) {
-    if (body?.type === "page" || body?.previousType === "page") {
-      return { scope: "full" };
-    }
     return {
       scope: "entry",
       entryId: readPositiveInt(body?.id) ?? (entryMatch[1] ? Number(entryMatch[1]) : undefined),

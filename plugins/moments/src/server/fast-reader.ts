@@ -3,6 +3,7 @@ import {
   extractImageUrlsFromHtml,
   parseSiteBatch,
   resolveVariantUrlOrOriginal,
+  SITE_BATCH_STMT_COUNT,
 } from "@openrin/blog-core";
 import type { MomentDTO, MomentTranslationsMap } from "@openrin/blog-core/contracts";
 import {
@@ -65,7 +66,7 @@ export async function fetchMomentsPageFast(
   );
   try {
     const results = await session.batch(stmts);
-    const idx = preloadedSite ? 0 : 2;
+    const idx = preloadedSite ? 0 : SITE_BATCH_STMT_COUNT;
     const rawSite = preloadedSite ?? parseSiteBatch(results);
     const momentRows = (results[idx]?.results ?? []) as RawMomentRow[];
     const countRow = (results[idx + 1]?.results?.[0] ?? null) as { total?: number } | null;

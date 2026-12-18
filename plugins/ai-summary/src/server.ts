@@ -1,4 +1,5 @@
 import "@openrin/blog-core/events";
+import type {} from "@openrin/blog-core/i18n";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import type { RinEnv } from "@openrin/server";
 import { AI_SUMMARY_CONFIG_SCHEMA } from "./config.ts";

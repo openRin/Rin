@@ -1,30 +1,26 @@
 <script setup lang="ts">
 import { useCachedList } from "@openrin/admin-runtime";
 import { AdminBatchBar, AdminBatchControls, AdminListState } from "@openrin/admin-ui";
-import type { AdminEntryListItemDTO, EntryType } from "@openrin/blog-core/contracts";
+import type { AdminEntryListItemDTO } from "@openrin/blog-core/contracts";
 import { RinButton, RinColumn, RinRow } from "@openrin/ui";
 import { Archive, FilePlus2, Languages, Send, Trash2 } from "lucide-vue-next";
-import { computed, onMounted, watch } from "vue";
-import { RouterLink, useRoute } from "vue-router";
+import { onMounted } from "vue";
+import { RouterLink } from "vue-router";
 import { entriesApi } from "./api.ts";
 import BatchTranslateBanner from "./BatchTranslateBanner.vue";
 import BatchTranslateDialog from "./BatchTranslateDialog.vue";
 import EntryListRow from "./EntryListRow.vue";
 import { useEntriesBatchActions } from "./use-entries-batch-actions.ts";
 
-const route = useRoute();
-const entryType = computed<EntryType>(() => (route.meta.entryType === "page" ? "page" : "post"));
-
 const {
   items,
   loading,
   hasLoaded,
-  hydrateFromPeek,
   load: loadEntries,
   optimisticRemove,
 } = useCachedList<AdminEntryListItemDTO>({
-  peek: () => entriesApi.peekAdminEntries(entryType.value)?.items,
-  fetch: async (force) => (await entriesApi.listAdminEntries(entryType.value, force)).items,
+  peek: () => entriesApi.peekAdminEntries(undefined)?.items,
+  fetch: async (force) => (await entriesApi.listAdminEntries(undefined, force)).items,
   errorMessage: () => t("adminEntries.loadFailed"),
 });
 
@@ -55,15 +51,6 @@ const {
 onMounted(() => {
   void loadEntries();
   void loadTranslateMeta();
-});
-
-watch(entryType, () => {
-  batch.exitSelection();
-  if (!hydrateFromPeek()) {
-    hasLoaded.value = false;
-    items.value = [];
-  }
-  void loadEntries();
 });
 </script>
 
@@ -102,10 +89,10 @@ watch(entryType, () => {
         </RinButton>
       </RinRow>
 
-      <RouterLink :to="`/entries/new?type=${entryType}`">
+      <RouterLink to="/entries/new">
         <RinButton size="sm">
           <FilePlus2 :size="14" />
-          <span>{{ entryType === "page" ? t("adminEntries.newPage") : t("adminEntries.newPost") }}</span>
+          <span>{{ t("adminEntries.newPost") }}</span>
         </RinButton>
       </RouterLink>
     </RinRow>
@@ -123,7 +110,7 @@ watch(entryType, () => {
       :loading="loading"
       :has-loaded="hasLoaded"
       :empty="items.length === 0"
-      :empty-title="entryType === 'page' ? t('adminEntries.emptyPages') : t('adminEntries.emptyPosts')"
+      :empty-title="t('adminEntries.emptyPosts')"
       layout="list-card"
     >
       <EntryListRow
@@ -142,7 +129,6 @@ watch(entryType, () => {
     <BatchTranslateDialog
       v-model:open="translateDialogOpen"
       :entries="items"
-      :entry-type="entryType"
       :scoped-entries="scopedTranslateEntries"
       :enabled-locales="enabledLocales"
       :default-locale="defaultLocale"

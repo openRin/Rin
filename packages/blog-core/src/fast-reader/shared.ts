@@ -2,7 +2,6 @@ import {
   type ImageDisplaySize,
   lookupVariantsForUrl,
   type MediaVariantsLookup,
-  type NavPageItem,
   type PublicSiteConfig,
   resolveImageSource,
 } from "@openrin/contracts/lite";
@@ -27,8 +26,7 @@ export {
   safeJson,
 };
 
-export const NAV_PAGES_SQL =
-  "SELECT e.id, e.slug, t.locale, t.title FROM entries e INNER JOIN entry_translations t ON t.entry_id = e.id WHERE e.type = 'page' AND e.status = 'published' AND e.listed = 1 ORDER BY e.pinned DESC, e.id ASC, t.sort_order ASC, t.id ASC";
+export const SITE_BATCH_STMT_COUNT = 1;
 
 function isCjkCode(code: number): boolean {
   return (
@@ -72,28 +70,8 @@ export function estimateReadingMinutesFromLengths(charLen: number, byteLen: numb
   return Math.max(1, Math.ceil(cjkApprox / 300 + wordsApprox / 220));
 }
 
-export interface RawNavPageRow {
-  id: number;
-  slug: string;
-  locale: string;
-  title: string;
-}
-
-export function buildNavPages(rows: ReadonlyArray<RawNavPageRow>): NavPageItem[] {
-  const byId = new Map<number, NavPageItem>();
-  for (const row of rows) {
-    let item = byId.get(row.id);
-    if (!item) {
-      item = { slug: row.slug, titles: {}, defaultTitle: row.title };
-      byId.set(row.id, item);
-    }
-    item.titles[row.locale] = row.title;
-  }
-  return [...byId.values()];
-}
-
 export function appendSiteBatch(session: FastD1Client, stmts: D1PreparedStatement[]): void {
-  stmts.push(session.prepare(SITE_SQL), session.prepare(NAV_PAGES_SQL));
+  stmts.push(session.prepare(SITE_SQL));
 }
 
 export function parseSiteBatch(
@@ -103,9 +81,8 @@ export function parseSiteBatch(
   const site = parseSiteResult(
     (results[0]?.results ?? []) as Array<{ key: string; value_json: string }>,
   );
-  const navPages = buildNavPages((results[1]?.results ?? []) as RawNavPageRow[]);
   if (!variantsByUrl || variantsByUrl.size === 0) {
-    return { ...site, navPages };
+    return site;
   }
   return {
     ...site,
@@ -114,27 +91,17 @@ export function parseSiteBatch(
     siteFavicon: site.siteFavicon
       ? (resolveVariantUrlOrOriginal(site.siteFavicon, "xs", variantsByUrl) ?? site.siteFavicon)
       : "",
-    navPages,
   };
 }
 
 export async function fetchSiteContextFast(d1: D1Database): Promise<PublicSiteConfig> {
   const session = getReadSession(d1);
   try {
-    const results = await session.batch([
-      session.prepare(SITE_SQL),
-      session.prepare(NAV_PAGES_SQL),
-    ]);
-    return parseSiteBatch(results);
+    const res = await session.prepare(SITE_SQL).all<{ key: string; value_json: string }>();
+    return parseSiteResult(res.results ?? []);
   } catch (err) {
     if (!isMissingTableError(err)) throw err;
-    try {
-      const siteOnly = await session.prepare(SITE_SQL).all<{ key: string; value_json: string }>();
-      return { ...parseSiteResult(siteOnly.results ?? []), navPages: [] };
-    } catch (innerErr) {
-      if (!isMissingTableError(innerErr)) throw innerErr;
-      return DEFAULT_PUBLIC_SITE_CONFIG;
-    }
+    return DEFAULT_PUBLIC_SITE_CONFIG;
   }
 }
 

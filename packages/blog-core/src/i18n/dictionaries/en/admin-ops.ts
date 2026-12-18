@@ -1,13 +1,11 @@
 export const blogAdminOps = {
   admin: {
     entries: "Posts",
-    pages: "Pages",
     moments: "Moments",
     comments: "Comments",
     friends: "Friends",
     media: "Media",
     importer: "Importer",
-    dbMigrator: "DB Migrator",
     insights: "Insights",
   },
   adminDashboard: {
@@ -83,7 +81,6 @@ export const blogAdminOps = {
     compactFailed: "Failed to compact analytics storage",
   },
   adminMedia: {
-    title: "Media",
     uploadPrompt: "Click or drop images to upload",
     uploading: "Uploading...",
     uploadFailed: "Upload failed",
@@ -130,7 +127,6 @@ export const blogAdminOps = {
     unexpectedRescan: "Rescan",
     unexpectedEmpty: "No unexpected unindexed files found",
     unexpectedStorageUnbound: "No R2 or S3 storage is configured to scan",
-    unexpectedSelectAll: "Select all ({{count}})",
     unexpectedSelectedCount: "{{count}} file(s) selected",
     unexpectedCopyKey: "Copy Key",
     unexpectedDeleteTitle: "Delete Unexpected File",
@@ -143,7 +139,6 @@ export const blogAdminOps = {
     unexpectedSkippedIndexed: "Skipped {{count}} protected indexed file(s)",
   },
   adminImporter: {
-    title: "Importer",
     tabMarkdown: "Markdown",
     tabWordPress: "WordPress XML",
     tabRinArchive: "Rin Backup (.zip)",
@@ -211,4 +206,4 @@ export const blogAdminOps = {
     opt_3: "3 Columns",
     opt_4: "4 Columns",
   },
-};
+} as const;

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { SupportedLocale } from "@openrin/contracts/lite";
-import { translateServerError } from "@openrin/i18n";
+import { type I18nKey, type ServerErrorKey, translateServerError } from "@openrin/i18n";
 import { loadTranslator } from "@openrin/i18n/async";
 import { loadBlogPublicTranslator } from "../i18n/async.ts";
 import { blogTranslations as enTranslations } from "../i18n/dictionaries/en/index.ts";
@@ -18,7 +18,9 @@ import { registerBlogI18n } from "../i18n/index.ts";
 const LOCALES: readonly SupportedLocale[] = ["zh-CN", "zh-TW", "en", "ja"];
 const REPO_ROOT = resolve(import.meta.dir, "../../../..");
 
-function flattenDictionary(sections: Record<string, Record<string, string>>): string[] {
+function flattenDictionary(
+  sections: Readonly<Record<string, Readonly<Record<string, string>>>>,
+): string[] {
   const keys: string[] = [];
   for (const [section, entries] of Object.entries(sections)) {
     for (const item of Object.keys(entries)) {
@@ -100,7 +102,7 @@ describe("blog-core i18n", () => {
 
     for (const locale of LOCALES) {
       const t = await loadBlogPublicTranslator(locale);
-      const unresolved = islandKeys.filter((key) => t(key) === key);
+      const unresolved = islandKeys.filter((key) => t(key as I18nKey) === key);
       expect(unresolved).toEqual([]);
       expect(t("friends.applyToggle")).not.toBe("friends.applyToggle");
       expect(t("friends.applyToggle").length).toBeGreaterThan(0);
@@ -136,7 +138,7 @@ describe("blog-core i18n", () => {
 
     for (const locale of LOCALES) {
       const t = await loadTranslator(locale);
-      const missing = allKeys.filter((key) => t(key) === key);
+      const missing = allKeys.filter((key) => t(key as I18nKey) === key);
       expect(missing).toEqual([]);
     }
   });
@@ -150,7 +152,9 @@ describe("blog-core i18n", () => {
     expect(errorKeys).toContain("common.insufficientPermissions");
 
     for (const locale of LOCALES) {
-      const missing = errorKeys.filter((key) => translateServerError(locale, key) === key);
+      const missing = errorKeys.filter(
+        (key) => translateServerError(locale, key as ServerErrorKey) === key,
+      );
       expect(missing).toEqual([]);
     }
   });

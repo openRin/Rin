@@ -67,7 +67,7 @@ export function createPublicCommentsRoutes(
           guestEmail: input.guestEmail,
         });
         if (decision && typeof decision === "object" && "reject" in decision && decision.reject) {
-          throw new AppError(
+          throw AppError.raw(
             "FORBIDDEN",
             403,
             (decision as { reason?: string }).reason || "Comment rejected by plugin",

@@ -4,7 +4,6 @@ import type { EntryType, TagDTO } from "@openrin/blog-core/contracts";
 import {
   type FastD1Client,
   fetchPublishedEntriesBatchFast,
-  NAV_PAGES_SQL,
   PUBLIC_ENTRY_LISTED_SQL,
   parseSiteBatch,
   SITE_SQL,
@@ -103,12 +102,8 @@ export default defineSsrPlugin({
               site: preloadedSite,
             };
           }
-          const [siteRes, navRes, tagsRes] = await db.batch([
-            db.prepare(SITE_SQL),
-            db.prepare(NAV_PAGES_SQL),
-            db.prepare(tagsSql),
-          ]);
-          const site = parseSiteBatch([siteRes, navRes] as unknown as D1Result<unknown>[]);
+          const [siteRes, tagsRes] = await db.batch([db.prepare(SITE_SQL), db.prepare(tagsSql)]);
+          const site = parseSiteBatch([siteRes] as unknown as D1Result<unknown>[]);
           return {
             data: { tags: (tagsRes?.results ?? []) as unknown as TagDTO[] },
             site: site as unknown as Record<string, unknown>,

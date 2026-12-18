@@ -13,31 +13,11 @@ export const entriesAdminPlugin = defineAdminPlugin({
   apply(ctx) {
     const admin = ctx.require("admin");
     ctx.onDispose(
-      admin.addMessages("en", { adminSettings: { entriesReadingSection: "Reading & Display" } }),
-    );
-    ctx.onDispose(
-      admin.addMessages("zh-CN", { adminSettings: { entriesReadingSection: "阅读与展示" } }),
-    );
-    ctx.onDispose(
-      admin.addMessages("zh-TW", { adminSettings: { entriesReadingSection: "閱讀與顯示" } }),
-    );
-    ctx.onDispose(
-      admin.addMessages("ja", { adminSettings: { entriesReadingSection: "閲覧と表示" } }),
-    );
-    ctx.onDispose(
       admin.addRoute({
         path: "/entries",
         name: "entries",
         component: () => import("./admin/EntriesPage.vue"),
-        meta: { entryType: "post", titleKey: "admin.entries", skeleton: "list" },
-      }),
-    );
-    ctx.onDispose(
-      admin.addRoute({
-        path: "/pages",
-        name: "pages",
-        component: () => import("./admin/EntriesPage.vue"),
-        meta: { entryType: "page", titleKey: "admin.pages", skeleton: "list" },
+        meta: { titleKey: "admin.entries", skeleton: "list" },
       }),
     );
     ctx.onDispose(
@@ -64,16 +44,6 @@ export const entriesAdminPlugin = defineAdminPlugin({
         icon: FileText,
         section: "content",
         order: 10,
-      }),
-    );
-    ctx.onDispose(
-      admin.addNavItem({
-        id: "pages",
-        labelKey: "admin.pages",
-        to: "/pages",
-        icon: FileText,
-        section: "content",
-        order: 15,
       }),
     );
     ctx.onDispose(

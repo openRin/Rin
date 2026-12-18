@@ -94,8 +94,8 @@ describe("AOT Compile-Time Dispatch & On-Demand Plugin Activation", () => {
       "Content-Type": "application/json",
     };
 
-    // Only auth should be mounted so far
-    expect(host.kernel.listFibers().map((f) => f.id)).toEqual(["auth"]);
+    // Only auth (+ its OAuth provider plugin) should be mounted so far
+    expect(host.kernel.listFibers().map((f) => f.id)).toEqual(["auth", "oauth-github"]);
 
     const list1 = await app.fetch(
       new Request("http://localhost/mcp", {

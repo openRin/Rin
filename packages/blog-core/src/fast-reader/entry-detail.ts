@@ -29,6 +29,7 @@ import {
   isMissingTableError,
   parseSiteBatch,
   resolveVariantUrlOrOriginal,
+  SITE_BATCH_STMT_COUNT,
   safeJson,
 } from "./shared.ts";
 
@@ -115,7 +116,7 @@ export async function fetchEntryPageFast(
 
   try {
     const results = await session.batch(stmts);
-    let idx = preloadedSite ? 0 : 2;
+    let idx = preloadedSite ? 0 : SITE_BATCH_STMT_COUNT;
     const rawSite = preloadedSite ?? parseSiteBatch(results);
     const entryRow = (results[idx++]?.results?.[0] ?? null) as RawEntryListRow | null;
     const trRows = (results[idx++]?.results ?? []) as RawEntryDetailTrRow[];

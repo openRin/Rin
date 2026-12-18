@@ -56,7 +56,7 @@ const storageSettingsSection = createJsonSettingsSection<StoredStorageConfig>({
         // Invalid URLs will be handled or normalized elsewhere
       }
       if (mediaOrigin && siteOrigin && mediaOrigin === siteOrigin) {
-        throw new AppError(
+        throw AppError.raw(
           "VALIDATION_ERROR",
           400,
           "Media public host (s3AccessHost) must use a separate origin from the static mirror site origin",

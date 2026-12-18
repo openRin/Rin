@@ -1,4 +1,6 @@
 /// <reference types="vite/client" />
+import type {} from "@openrin/blog-core/i18n";
+
 export {
   default as AiTranslateDialog,
   type ExistingTargetContent,

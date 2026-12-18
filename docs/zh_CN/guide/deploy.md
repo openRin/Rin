@@ -56,13 +56,13 @@ SITE_DOMAIN=blog.example.com bun run deploy
 
 ## 将 D1 数据库迁移到其他地区
 
-如果你此前不小心将 D1 创建在了错误地区，可使用按需启用的 **D1 数据库迁移** 插件（`db-migrator`，**默认不安装**）：
+如果你此前不小心将 D1 创建在了错误地区，可使用官方独立插件 **D1 数据库迁移**（[`openRin/plugin-db-migrator`](https://github.com/openRin/plugin-db-migrator)，**默认不安装**）：
 
-1. 在构建环境变量 `RIN_PLUGINS` 中追加 `builtin:db-migrator`（例如在仓库 **Actions → Variables** 中以换行或逗号分隔配置）并重新部署以打包该插件。
+1. 在构建环境变量 `RIN_PLUGINS` 中追加 `openRin/plugin-db-migrator#main`（例如在仓库 **Actions → Variables** 中以换行或逗号分隔配置）并重新部署以打包该插件。
 2. 在目标地区创建新的 D1 数据库（例如亚太：`bun x wrangler d1 create rin-apac --location apac`）。
 3. 在 Cloudflare Dashboard 的 **Workers & Pages → Settings → Bindings** 中将其作为第二个 D1 绑定（如 `DB_TARGET`）挂载到当前 Worker。
 4. 打开 **管理后台 → 系统 → 数据库迁移**，选择源库 `DB` 与目标库 `DB_TARGET`，通过 `TASK_QUEUE` 分批完成表结构与数据迁移。
-5. 行数核验通过后，在 Cloudflare Dashboard 中将主绑定 `DB` 切换为新数据库、移除临时绑定，并从 `RIN_PLUGINS` 中移除 `builtin:db-migrator` 即可。
+5. 行数核验通过后，在 Cloudflare Dashboard 中将主绑定 `DB` 切换为新数据库、移除临时绑定，并从 `RIN_PLUGINS` 中移除 `openRin/plugin-db-migrator#main` 即可。
 
 ## 从 Rin v0 迁移
 

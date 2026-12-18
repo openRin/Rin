@@ -33,21 +33,19 @@ async function resolveTargetEntryIds(
   return ownedIds;
 }
 
-function collectAffectedEntries(
+function collectAffectedEntryIds(
   batchResults: D1Result[],
   startIndex: number,
   chunkCount: number,
-): { affectedIds: number[]; hasPage: boolean } {
+): number[] {
   const affectedIds: number[] = [];
-  let hasPage = false;
   for (let i = startIndex; i < startIndex + chunkCount; i++) {
-    const rows = (batchResults[i]?.results ?? []) as Array<{ id?: number; type?: string }>;
+    const rows = (batchResults[i]?.results ?? []) as Array<{ id?: number }>;
     for (const row of rows) {
       if (typeof row.id === "number") affectedIds.push(row.id);
-      if (row.type === "page") hasPage = true;
     }
   }
-  return { affectedIds, hasPage };
+  return affectedIds;
 }
 
 export function createEntryBulkRouter(): Router<ServerEnv> {
@@ -89,7 +87,7 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
       const deleteStmts = chunks.map((chunk) => {
         const placeholders = chunk.map(() => "?").join(", ");
         return rawDb
-          .prepare(`DELETE FROM entries WHERE id IN (${placeholders}) RETURNING id, type`)
+          .prepare(`DELETE FROM entries WHERE id IN (${placeholders}) RETURNING id`)
           .bind(...chunk);
       });
       batchResults = await rawDb.batch([...deleteStmts, epochStmt]);
@@ -98,7 +96,7 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
         const placeholders = chunk.map(() => "?").join(", ");
         return rawDb
           .prepare(
-            `UPDATE entries SET status = 'draft', updated_at = ? WHERE id IN (${placeholders}) RETURNING id, type`,
+            `UPDATE entries SET status = 'draft', updated_at = ? WHERE id IN (${placeholders}) RETURNING id`,
           )
           .bind(nowIso, ...chunk);
       });
@@ -108,7 +106,7 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
         const placeholders = chunk.map(() => "?").join(", ");
         return rawDb
           .prepare(
-            `UPDATE entries SET status = 'published', published_at = COALESCE(published_at, ?), updated_at = ? WHERE id IN (${placeholders}) RETURNING id, type`,
+            `UPDATE entries SET status = 'published', published_at = COALESCE(published_at, ?), updated_at = ? WHERE id IN (${placeholders}) RETURNING id`,
           )
           .bind(nowIso, nowIso, ...chunk);
       });
@@ -121,14 +119,14 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
         const args = isAny ? [pinned, nowIso, ...chunk] : [pinned, nowIso, ...chunk, user.id];
         return rawDb
           .prepare(
-            `UPDATE entries SET pinned = ?, updated_at = ? WHERE id IN (${placeholders})${ownerClause} RETURNING id, type`,
+            `UPDATE entries SET pinned = ?, updated_at = ? WHERE id IN (${placeholders})${ownerClause} RETURNING id`,
           )
           .bind(...args);
       });
       batchResults = await rawDb.batch([...updateStmts, epochStmt]);
     }
 
-    const { affectedIds, hasPage } = collectAffectedEntries(batchResults, 0, chunks.length);
+    const affectedIds = collectAffectedEntryIds(batchResults, 0, chunks.length);
     const cacheEpoch = parseCacheEpochFromBatchResult(
       batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }> | undefined,
     );
@@ -141,8 +139,7 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
       });
     }
 
-    const cacheScope =
-      affectedIds.length === 0 ? "none" : hasPage ? "full" : `entry:${affectedIds.join(",")}`;
+    const cacheScope = affectedIds.length === 0 ? "none" : `entry:${affectedIds.join(",")}`;
     c.header("X-Rin-Cache-Scope", cacheScope);
     return c.json({
       ok: true,

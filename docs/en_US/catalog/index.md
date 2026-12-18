@@ -3,7 +3,7 @@
 All blogging capabilities in Rin are implemented as standard `manifestVersion: 2` plugins and themes. They share the exact same `@openrin/plugin-kernel` dependency injection container, AOT capability dispatch, and isolated D1 migration lifecycle as community plugins.
 
 - Generic platform plugins (`admin-console`, `auth`, `turnstile`, `oauth-github`, `renderer-jsx`, `themes`, `notifications`, `modules`, `mcp`) live in `openRin/sdk` as `@openrin/plugin-*`.
-- This catalog documents the **13 blog plugins** in `openRin/Rin` under `plugins/*` (12 default built-ins plus the opt-in `db-migrator` utility) and the default **Rin Classic** theme under `packages/theme-classic`.
+- This catalog documents the **12 built-in blog plugins** in `openRin/Rin` under `plugins/*` and the default **Rin Classic** theme under `packages/theme-classic`. The D1 region migration utility [`openRin/plugin-db-migrator`](https://github.com/openRin/plugin-db-migrator) is maintained as a standalone official plugin and can be installed on demand via `RIN_PLUGINS="openRin/plugin-db-migrator#main"`.
 
 > For manifest schemas, AOT route compilation, and runtime lifecycle details, see [Architecture & Manifest](../plugins/overview.md).
 
@@ -13,7 +13,7 @@ All blogging capabilities in Rin are implemented as standard `manifestVersion: 2
 
 | Plugin ID | Name | Default Enabled | Locked | Source Directory | Summary |
 | :--- | :--- | :---: | :---: | :--- | :--- |
-| `entries` | [Entries & Pages](./entries.md) | Yes | Yes | `plugins/entries` | Multilingual posts/pages, Queue-backed Markdown compilation, RSS/Atom/JSON feeds, Sitemap, and AI translation |
+| `entries` | [Entries & Pages](./entries.md) | Yes | Yes | `plugins/entries` | Unified multilingual post management (preserving legacy page URLs), Queue-backed Markdown compilation, RSS/Atom/JSON feeds, Sitemap, and AI translation |
 | `media` | [Media Library](./media.md) | Yes | No | `plugins/media` | R2/S3 uploads & presigned direct PUT, responsive image variants, reference tracking, URL rewriting, and orphan cleanup |
 | `tags` | [Tags](./tags.md) | Yes | No | `plugins/tags` | Atomic tag writes, SSR batch query contributors, tag cloud directory, and `/tags/:slug` archive pages |
 | `moments` | [Moments](./moments.md) | Yes | No | `plugins/moments` | Short-form microblog stream, multilingual moment notes, image attachments, and dedicated admin editor |
@@ -35,7 +35,6 @@ All blogging capabilities in Rin are implemented as standard `manifestVersion: 2
 | `ai-summary` | [AI Summary](./ai-summary.md) | No | No | `plugins/ai-summary` | Async AI summary generation via Workers AI or OpenAI-compatible APIs |
 | `importer` | [Data Importer](./importer.md) | Yes | No | `plugins/importer` | Import and export for Markdown, WordPress XML, and Rin JSON archives |
 | `r2-mirror` | [R2 Site Mirror](./r2-mirror.md) | Yes | No | `plugins/r2-mirror` | Write-through R2 static site mirror sync, rebuilds, and cache header settings |
-| `db-migrator` | [Database Migrator](./db-migrator.md) | Opt-in | No | `plugins/db-migrator` | Opt-in official plugin (`RIN_PLUGINS="builtin:db-migrator"`) for Queue-batched D1-to-D1 schema and data migration |
 
 ### Themes
 

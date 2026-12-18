@@ -177,8 +177,9 @@ Rin injects interactive widgets and analytics hooks through `slots`, so make sur
 | `InlineScript` / `InlineStyle` | `code` / `css` | `InlineScript` adds `data-cfasync="false"` to bypass Cloudflare Rocket Loader |
 | `RawHtml` | `html` | Inserts trusted HTML already passed through `sanitizeRenderedHtml` |
 
-### Routing & Content Helpers
+### Routing, Navigation & Content Helpers
 
+- `site.navItems` (`ThemeNavItem[]` with `{ label, href, active?, external? }`): resolved from **Settings → Navigation Menu** and plugin-registered items. When `item.external` is `true`, render links with `target="_blank"` and `rel="noopener noreferrer"`.
 - `buildLocalizedPath(path, locale, defaultLocale)` (`@openrin/i18n/routing`): builds locale-aware internal links.
 - `rewriteResponsiveImagesInHtml(entry.renderedHtml, "lg")` (`@openrin/contracts/lite`): rewrites article `<img>` tags to responsive variants with original-source fallback.
 - `site.t(key, params)`: built-in i18n translator (`nav.home`, `entry.publishedOn`, `entry.readingTime`, etc.).

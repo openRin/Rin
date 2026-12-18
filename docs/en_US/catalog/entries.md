@@ -1,6 +1,6 @@
 # Entries & Pages
 
-`entries` is Rin's locked core content plugin. It powers multilingual blog posts (`post`) and standalone pages (`page`), including CRUD APIs, bulk status actions, Cloudflare Queue-backed Markdown compilation and HTML sanitization, RSS/Atom/JSON feeds, multilingual Sitemaps, and single or batch AI translation via Workers AI or OpenAI-compatible APIs.
+`entries` is Rin's locked core content plugin. It provides unified multilingual post (`post`) management while remaining backward-compatible with legacy `type='page'` rows and their `/:slug` URLs—covering CRUD APIs, bulk status actions, Cloudflare Queue-backed Markdown compilation and HTML sanitization, RSS/Atom/JSON feeds, multilingual Sitemaps, and single or batch AI translation via Workers AI or OpenAI-compatible APIs. Header navigation is decoupled from entries and configured explicitly under **Settings → Navigation Menu**.
 
 ## Architecture Overview
 
@@ -145,8 +145,8 @@ Indexes: `entry_translations_entry_locale_unique (entry_id, locale)`, `entry_tra
 
 ### Admin Extensions (`src/admin.ts`)
 
-- **Routes**: `/entries` (posts), `/pages` (pages), `/entries/new`, `/entries/:id`.
-- **Nav items**: `entries` (`section: "content", order: 10`) and `pages` (`section: "content", order: 15`).
+- **Routes**: `/entries` (unified entry list including any legacy `type='page'` rows), `/entries/new`, `/entries/:id` (editing a legacy `page` row preserves its original type and `/:slug` URL).
+- **Nav items**: `entries` (`section: "content", order: 10`). Header navigation links are configured explicitly under **Settings → Navigation Menu** rather than derived from entry types.
 - **Settings slots**: injects `entries-reading` (`order: 3`) and `entries-ai` (`order: 20`) into `settings:sections`.
 - **Exposed editor slots**:
   - `editor:actions` in `EntryEditorPage.vue` toolbar (`{ entryId, aiGenerating, onGenerateAiSummary }`).

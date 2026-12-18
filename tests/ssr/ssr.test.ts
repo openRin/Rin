@@ -358,7 +358,6 @@ test("moments page with images emits prose-enhance marker for lightbox", async (
         initialized: true,
         activeThemeId: "classic",
         themeSettings: {},
-        navPages: [],
         i18n: {
           defaultLocale: "en" as const,
           enabledLocales: ["en" as const],
@@ -541,7 +540,6 @@ test("plugin pages using renderIsland emit islands-boot script in rendered HTML"
     initialized: true,
     activeThemeId: "classic",
     themeSettings: {},
-    navPages: [],
     i18n: {
       defaultLocale: "en" as const,
       enabledLocales: ["en" as const],

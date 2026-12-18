@@ -1,3 +1,4 @@
+import type {} from "@openrin/blog-core/i18n";
 import type { EntryFeatures, RenderMode, SupportedLocale, TocItem } from "@openrin/contracts/lite";
 import type { SsrNode, ThemeBaseSlots, ThemeSiteViewModel } from "@openrin/theme-sdk";
 

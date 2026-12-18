@@ -4,7 +4,6 @@ import { LocaleCheckboxGroup } from "@openrin/admin-ui";
 import type {
   AdminEntryListItemDTO,
   BatchTranslateEntriesResponse,
-  EntryType,
 } from "@openrin/blog-core/contracts";
 import { SUPPORTED_LOCALES, type SupportedLocale } from "@openrin/contracts";
 import { RinBadge, RinButton, RinCheckbox, RinColumn, RinDialog, RinRow, toast } from "@openrin/ui";
@@ -15,7 +14,6 @@ import { entriesApi } from "./api.ts";
 const props = defineProps<{
   open: boolean;
   entries: readonly AdminEntryListItemDTO[];
-  entryType: EntryType;
   scopedEntries?: readonly AdminEntryListItemDTO[];
   enabledLocales: readonly SupportedLocale[];
   defaultLocale: SupportedLocale;
@@ -80,7 +78,7 @@ async function handleSubmit() {
   try {
     const res = await entriesApi.startBatchTranslateEntries({
       entryIds: scopedList.value.length > 0 ? scopedList.value.map((e) => e.id) : undefined,
-      type: scopedList.value.length > 0 ? undefined : props.entryType,
+      type: undefined,
       targetLocales: selectedLocales.value,
       overwrite: overwrite.value,
       clientDriven: !props.queueBound,
@@ -121,12 +119,7 @@ async function handleSubmit() {
                 ? t("adminEntries.batchTranslateScopeSelected", {
                     count: scopedList.length,
                   })
-                : t("adminEntries.batchTranslateScopeAll", {
-                    type:
-                      entryType === "page"
-                        ? t("adminEditor.typePage")
-                        : t("adminEditor.typePost"),
-                  })
+                : t("adminEntries.batchTranslateScopeAll")
           }}
         </span>
         <RinBadge :tone="queueBound ? 'success' : 'muted'">

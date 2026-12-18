@@ -1,3 +1,5 @@
+import type {} from "../i18n/index.ts";
+
 export * from "./admin-entries.ts";
 export * from "./blog-settings.ts";
 export * from "./entries.ts";

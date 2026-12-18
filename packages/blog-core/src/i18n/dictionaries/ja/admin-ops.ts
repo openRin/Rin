@@ -1,13 +1,11 @@
 export const blogAdminOps = {
   admin: {
     entries: "記事",
-    pages: "固定ページ",
     moments: "つぶやき",
     comments: "コメント",
     friends: "リンク",
     media: "メディア",
     importer: "インポート",
-    dbMigrator: "DB 移行",
     insights: "インサイト",
   },
   adminDashboard: {
@@ -83,7 +81,6 @@ export const blogAdminOps = {
     compactFailed: "統計データの圧縮に失敗しました",
   },
   adminMedia: {
-    title: "メディア",
     uploadPrompt: "クリックまたは画像をドロップしてアップロード",
     uploading: "アップロード中...",
     uploadFailed: "アップロードに失敗しました",
@@ -130,7 +127,6 @@ export const blogAdminOps = {
     unexpectedRescan: "再スキャン",
     unexpectedEmpty: "未登録ファイルは見つかりませんでした",
     unexpectedStorageUnbound: "R2 または S3 ストレージが設定されていないためスキャンできません",
-    unexpectedSelectAll: "すべて選択 ({{count}})",
     unexpectedSelectedCount: "{{count}} 件選択中",
     unexpectedCopyKey: "Key をコピー",
     unexpectedDeleteTitle: "未登録ファイルを削除",
@@ -144,7 +140,6 @@ export const blogAdminOps = {
     unexpectedSkippedIndexed: "{{count}} 件の登録済み保護ファイルをスキップしました",
   },
   adminImporter: {
-    title: "インポート",
     tabMarkdown: "Markdown",
     tabWordPress: "WordPress XML",
     tabRinArchive: "Rin バックアップ (.zip)",
@@ -212,4 +207,4 @@ export const blogAdminOps = {
     opt_3: "3列",
     opt_4: "4列",
   },
-};
+} as const;

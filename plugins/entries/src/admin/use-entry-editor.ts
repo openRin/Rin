@@ -35,7 +35,7 @@ export function useEntryEditor() {
   const activeLocale = ref<SupportedLocale>("zh-CN");
 
   const slug = ref("");
-  const type = ref<EntryType>(route.query.type === "page" ? "page" : "post");
+  const type = ref<EntryType>("post");
   const status = ref<EntryStatus>("draft");
   const pinned = ref(false);
   const listed = ref(true);
@@ -63,10 +63,6 @@ export function useEntryEditor() {
   const existingTranslateTargets = computed(() => buildExistingTranslateTargets(translations));
   const articleImages = computed(() => extractAllArticleImages(translations, activeLocale.value));
 
-  const typeOptions = computed<RinSelectOption[]>(() => [
-    { value: "post", label: t("adminEditor.typePost") },
-    { value: "page", label: t("adminEditor.typePage") },
-  ]);
   const statusOptions = computed<RinSelectOption[]>(() => [
     { value: "draft", label: t("adminEntries.statusDraft") },
     { value: "published", label: t("adminEntries.statusPublished") },
@@ -117,7 +113,7 @@ export function useEntryEditor() {
         if (translations[0]) activeLocale.value = translations[0].locale;
       } else {
         slug.value = "";
-        type.value = route.query.type === "page" ? "page" : "post";
+        type.value = "post";
         status.value = "draft";
         pinned.value = false;
         listed.value = true;
@@ -215,7 +211,6 @@ export function useEntryEditor() {
     t,
     router,
     entryId,
-    type,
     slug,
     activeLocale,
     translations,
@@ -231,7 +226,6 @@ export function useEntryEditor() {
     enabledLocales,
     activeLocale,
     slug,
-    type,
     status,
     pinned,
     listed,
@@ -249,7 +243,6 @@ export function useEntryEditor() {
     canTranslate,
     existingTranslateTargets,
     articleImages,
-    typeOptions,
     statusOptions,
     statusBadgeLabel,
     statusBadgeTone,

@@ -28,15 +28,9 @@ If a plugin lives in a private repository, provide `GITHUB_TOKEN` in the build e
 RIN_PLUGINS="local:./my-plugin" bun run build
 ```
 
-### Pruning & Opt-in Built-in Plugins
+### Pruning Built-in Plugins
 
-Rin includes 21 default built-in plugins in `plugins/*`, plus optional built-in plugins (such as `db-migrator`) that are **not** bundled by default.
-
-To include an opt-in built-in plugin, add `builtin:<id>` to `RIN_PLUGINS`:
-
-```bash
-RIN_PLUGINS="builtin:db-migrator" bun run build
-```
+Rin bundles 21 default built-in plugins (9 platform core plugins from `openRin/sdk` + 12 blog built-in plugins in `plugins/*`).
 
 To customize the exact list of built-in plugins bundled at build time, set `RIN_BUILTIN_PLUGINS`:
 
@@ -47,7 +41,7 @@ RIN_BUILTIN_PLUGINS="admin-console,auth,entries,media,renderer-jsx,themes,module
 To switch between built-in product profiles at build time, use `RIN_PROFILE`:
 
 ```bash
-# Default blog profile (18 blog built-in plugins)
+# Default blog profile (21 built-in plugins)
 bun run build
 
 # Edge Status & Alert Desk profile (zero blog plugins)
@@ -62,7 +56,7 @@ RIN_PROFILE=status bun run build
 | :--- | :--- |
 | `admin-console` | Admin dashboard, system notices, general settings, and R2 cache rules |
 | `auth` | Authentication, sessions, PATs, GitHub OAuth, and RBAC |
-| `entries` | Posts, pages, multi-lingual translations, and Queue compilation |
+| `entries` | Unified multi-lingual post management (preserving legacy page URLs) and Queue compilation |
 | `renderer-jsx` | Edge SSR JSX renderer and Live Islands runtime |
 | `modules` | Module toggling, plugin config, purge, and GitHub App deploy panel |
 
@@ -83,14 +77,7 @@ RIN_PROFILE=status bun run build
 | `importer` | Enabled | Markdown, WordPress XML, and Rin `.zip` backup import/export |
 | `notifications` | Enabled | Unified Notification Hub (Webhook, Resend, Cloudflare Email Sending, and plugin channels) |
 | `mcp` | Enabled | Built-in Streamable HTTP MCP server (`/api/mcp`) |
-
-### Opt-in Official Built-in Plugins
-
-These plugins live in `plugins/*` and are **not installed by default**. Enable them at build time via `RIN_PLUGINS="builtin:<id>"` (or include `<id>` in `RIN_BUILTIN_PLUGINS`):
-
-| ID | Spec | Description |
-| :--- | :--- | :--- |
-| `db-migrator` | `builtin:db-migrator` | D1 database region migrator (requires 2 bound D1 databases + `TASK_QUEUE`) |
+| `r2-mirror` | Enabled | Write-through R2 static site mirror sync, rebuilds, and cache header settings |
 
 > [!NOTE]
 > The Edge Status suite (`monitors`, `incidents`, `status-page`, `theme-status`) has been moved to the standalone [`openRin/stats`](https://github.com/openRin/stats) repository.
@@ -100,6 +87,7 @@ These plugins live in `plugins/*` and are **not installed by default**. Enable t
 | Spec | Description |
 | :--- | :--- |
 | `openRin/theme-shiue#main` | Shiue community theme |
+| `openRin/plugin-db-migrator#main` | Standalone official D1 database region migrator (requires 2 bound D1 databases + `TASK_QUEUE`) |
 | `openRin/plugin-demo-mode` | Read-only demo sandbox mode and sample data seeder |
 | `openRin/plugin-mailbox` | Cloudflare Email Routing receiver and admin-only three-panel inbox |
 

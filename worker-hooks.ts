@@ -1,8 +1,4 @@
-import {
-  fetchSiteContextFast,
-  registerBlogI18n,
-  registerBlogPermissions,
-} from "@openrin/blog-core";
+import { registerBlogI18n, registerBlogPermissions } from "@openrin/blog-core";
 import {
   handleMirrorAfterApiMutation,
   handleMirrorQueueBatch,
@@ -14,8 +10,6 @@ import { registerSitemapRoute } from "./plugins/entries/src/server/sitemap.ts";
 
 registerBlogI18n();
 registerBlogPermissions();
-
-export const siteContextFetcher = fetchSiteContextFast;
 
 export const queryParamCacheRoutes: Readonly<Record<string, readonly string[]>> = {
   "/search": ["q"],

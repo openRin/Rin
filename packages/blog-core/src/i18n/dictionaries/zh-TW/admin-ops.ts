@@ -1,13 +1,11 @@
 export const blogAdminOps = {
   admin: {
     entries: "文章",
-    pages: "頁面",
     moments: "動態",
     comments: "評論",
     friends: "友鏈",
     media: "媒體庫",
     importer: "內容匯入",
-    dbMigrator: "資料庫遷移",
     insights: "數據洞察",
   },
   adminDashboard: {
@@ -83,7 +81,6 @@ export const blogAdminOps = {
     compactFailed: "壓縮統計資料失敗",
   },
   adminMedia: {
-    title: "媒體庫",
     uploadPrompt: "點擊或拖曳圖片上傳",
     uploading: "上傳中...",
     uploadFailed: "上傳失敗",
@@ -130,7 +127,6 @@ export const blogAdminOps = {
     unexpectedRescan: "重新掃描",
     unexpectedEmpty: "未發現索引範圍之外的非預期檔案",
     unexpectedStorageUnbound: "目前未設定 R2 或 S3 物件儲存，無法掃描非預期檔案",
-    unexpectedSelectAll: "全選 ({{count}})",
     unexpectedSelectedCount: "已選 {{count}} 個檔案",
     unexpectedCopyKey: "複製 Key",
     unexpectedDeleteTitle: "刪除非預期檔案",
@@ -143,7 +139,6 @@ export const blogAdminOps = {
     unexpectedSkippedIndexed: "已自動跳過 {{count}} 個已索引受保護的檔案",
   },
   adminImporter: {
-    title: "內容匯入",
     tabMarkdown: "Markdown",
     tabWordPress: "WordPress XML",
     tabRinArchive: "Rin 備份包 (.zip)",
@@ -210,4 +205,4 @@ export const blogAdminOps = {
     opt_3: "3 欄",
     opt_4: "4 欄",
   },
-};
+} as const;

@@ -1,11 +1,17 @@
 import type { SupportedLocale } from "@openrin/contracts/lite";
-import { loadTranslator, registerTranslations, type TranslateFn } from "@openrin/i18n/async";
+import {
+  loadTranslator,
+  registerTranslations,
+  type TranslateFn,
+  type TranslationSections,
+} from "@openrin/i18n/async";
+import type {} from "./index.ts";
 
 const loadedPublicLocales = new Set<SupportedLocale>();
 
 async function ensureBlogPublicLocale(locale: SupportedLocale): Promise<void> {
   if (loadedPublicLocales.has(locale)) return;
-  let sections: Record<string, Record<string, string>>;
+  let sections: TranslationSections;
   switch (locale) {
     case "zh-TW":
       sections = (await import("./dictionaries/zh-TW/public.ts")).blogPublic;

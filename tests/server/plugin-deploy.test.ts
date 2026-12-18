@@ -329,7 +329,7 @@ describe("GitHub App & Actions plugin deploy", () => {
           plugins: [
             "https://github.com/openRin/theme-shiue.git#main",
             "openRin/plugin-foo",
-            "builtin:db-migrator",
+            "openRin/plugin-db-migrator#main",
           ],
         }),
       });
@@ -338,7 +338,7 @@ describe("GitHub App & Actions plugin deploy", () => {
       expect(statusAfterSave.plugins).toEqual([
         "openRin/theme-shiue#main",
         "openRin/plugin-foo",
-        "builtin:db-migrator",
+        "openRin/plugin-db-migrator#main",
       ]);
       expect(statusAfterSave.hasPendingChanges).toBe(true);
       expect(ghCalls.some((c) => c.url.includes("/dispatches"))).toBe(false);
@@ -348,12 +348,12 @@ describe("GitHub App & Actions plugin deploy", () => {
       );
       expect(varCreateCall?.body).toEqual({
         name: "RIN_PLUGINS",
-        value: "openRin/theme-shiue#main\nopenRin/plugin-foo\nbuiltin:db-migrator",
+        value: "openRin/theme-shiue#main\nopenRin/plugin-foo\nopenRin/plugin-db-migrator#main",
       });
 
       // 5b. GET /status reads live RIN_PLUGINS from GitHub (including out-of-band edits on GitHub)
       remoteRinPlugins =
-        "openRin/theme-shiue#main\nopenRin/plugin-mailbox#main\nbuiltin:db-migrator";
+        "openRin/theme-shiue#main\nopenRin/plugin-mailbox#main\nopenRin/plugin-db-migrator#main";
       const liveStatusRes = await req("/v1/admin/plugins/status", { headers: authHeader });
       expect(liveStatusRes.status).toBe(200);
       expect(liveStatusRes.headers.get("cache-control")).toBe("no-store");
@@ -361,7 +361,7 @@ describe("GitHub App & Actions plugin deploy", () => {
       expect(liveStatus.plugins).toEqual([
         "openRin/theme-shiue#main",
         "openRin/plugin-mailbox#main",
-        "builtin:db-migrator",
+        "openRin/plugin-db-migrator#main",
       ]);
 
       // 6. Explicit manual deploy -> dispatches workflow and clears hasPendingChanges

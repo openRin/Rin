@@ -3,7 +3,7 @@
 Rin 的博客业务能力全部以标准插件与主题包的形式实现，与社区插件共用同一套 `manifestVersion: 2` 清单规范、`@openrin/plugin-kernel` 依赖注入容器、AOT 能力分发和 D1 独立迁移机制。
 
 - 平台级通用插件（`admin-console`、`auth`、`turnstile`、`oauth-github`、`renderer-jsx`、`themes`、`notifications`、`modules`、`mcp`）由 `openRin/sdk` 提供（`@openrin/plugin-*`）。
-- 本目录涵盖位于 `openRin/Rin` 仓库 `plugins/*` 下的 **13 个博客功能插件**（12 个默认内置 + 1 个按需启用的官方运维插件 `db-migrator`）以及 `packages/theme-classic` 下的默认主题 **Rin Classic**。
+- 本目录涵盖位于 `openRin/Rin` 仓库 `plugins/*` 下的 **12 个内置博客插件**以及 `packages/theme-classic` 下的默认主题 **Rin Classic**；D1 跨区迁移工具 [`openRin/plugin-db-migrator`](https://github.com/openRin/plugin-db-migrator) 已作为独立官方插件仓库维护，可通过 `RIN_PLUGINS="openRin/plugin-db-migrator#main"` 按需安装。
 
 > 如需了解清单格式、AOT 路由编译与插件生命周期，请先阅读 [插件架构与清单](../plugins/overview.md)。
 
@@ -13,7 +13,7 @@ Rin 的博客业务能力全部以标准插件与主题包的形式实现，与�
 
 | 插件 ID | 名称 | 默认启用 | 锁定 | 源码目录 | 说明 |
 | :--- | :--- | :---: | :---: | :--- | :--- |
-| `entries` | [文章与页面](./entries.md) | 是 | 是 | `plugins/entries` | 多语言文章/独立页面管理、Queue 异步 Markdown 编译、RSS/Atom/JSON Feed、Sitemap 与 AI 翻译 |
+| `entries` | [文章与页面](./entries.md) | 是 | 是 | `plugins/entries` | 统一多语言文章管理（兼容历史独立页面路由）、Queue 异步 Markdown 编译、RSS/Atom/JSON Feed、Sitemap 与 AI 翻译 |
 | `media` | [媒体库与对象存储](./media.md) | 是 | 否 | `plugins/media` | R2/S3 媒体上传与签名直传、多规格图片压缩变体、引用追踪、URL 批量重写与孤立文件清理 |
 | `tags` | [标签系统](./tags.md) | 是 | 否 | `plugins/tags` | 文章标签关联写入、SSR 批量查询注入、标签云与 `/tags/:slug` 归档页 |
 | `moments` | [随笔动态](./moments.md) | 是 | 否 | `plugins/moments` | 轻量级短内容动态流、多语言随记、图片附件与独立后台编辑器 |
@@ -35,7 +35,6 @@ Rin 的博客业务能力全部以标准插件与主题包的形式实现，与�
 | `ai-summary` | [AI 摘要](./ai-summary.md) | 否 | 否 | `plugins/ai-summary` | 基于 Workers AI 或 OpenAI 兼容接口的异步文章摘要生成 |
 | `importer` | [内容导入](./importer.md) | 是 | 否 | `plugins/importer` | Markdown、WordPress XML 与 Rin JSON 归档数据的导入与导出 |
 | `r2-mirror` | [R2 站点镜像](./r2-mirror.md) | 是 | 否 | `plugins/r2-mirror` | R2 写穿透静态站点镜像同步、全站重建与缓存策略管理 |
-| `db-migrator` | [D1 数据库迁移](./db-migrator.md) | 按需打包 | 否 | `plugins/db-migrator` | 可选官方插件（`RIN_PLUGINS="builtin:db-migrator"`），通过 Queue 在两个 D1 绑定间安全迁移表结构与数据 |
 
 ### 主题（Themes）
 

@@ -238,7 +238,7 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
     expect(pingBlocked.status).toBe(404);
   });
 
-  test("friends notice Markdown compiles & sanitizes XSS, preserves autoAccept, and site exposes navPages", async () => {
+  test("friends notice Markdown compiles & sanitizes XSS, preserves autoAccept, and site exposes explicit navigation", async () => {
     const { app, env } = await createTestApp();
     const cookie = await loginAsAdmin(app, env);
 
@@ -319,13 +319,51 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
     );
     expect(createHiddenRes.status).toBe(201);
 
+    // Configure explicit navigation items via PATCH /v1/admin/settings
+    const navSaveRes = await app.fetch(
+      new Request("http://localhost/v1/admin/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({
+          navigation: [
+            {
+              id: "custom-about",
+              kind: "custom",
+              href: "/about",
+              label: "关于",
+              labels: { "zh-CN": "关于", en: "About" },
+              visible: true,
+            },
+            {
+              id: "custom-github",
+              kind: "custom",
+              href: "https://github.com/openRin/Rin",
+              label: "GitHub",
+              visible: true,
+              external: true,
+            },
+          ],
+        }),
+      }),
+      env,
+    );
+    expect(navSaveRes.status).toBe(200);
+
+    // Batch-updating legacy type="page" entries emits entry scope (not full)
+    const aboutCreated = (await createAboutRes.json()) as { id: number };
+    const batchPageRes = await app.fetch(
+      new Request("http://localhost/v1/admin/entries/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ ids: [aboutCreated.id], action: "pin" }),
+      }),
+      env,
+    );
+    expect(batchPageRes.status).toBe(200);
+    expect(batchPageRes.headers.get("X-Rin-Cache-Scope")).toBe(`entry:${aboutCreated.id}`);
+
     const siteRes = await app.fetch(new Request("http://localhost/v1/site"), env);
     expect(siteRes.status).toBe(200);
-    const _siteJson = (await siteRes.json()) as {
-      site: {
-        navPages?: Array<{ slug: string; titles: Record<string, string> }>;
-      };
-    };
     const { fetchFriendsPageFast } = await import(
       "../../plugins/friends/src/server/fast-reader.ts"
     );
@@ -334,10 +372,14 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
     expect(friendsPage.noticeHtml).toContain("申请须知");
     expect(friendsPage.noticeHtml).not.toContain("<script>");
     const fastSite = await fetchSiteContextFast(env.DB);
-    expect(fastSite.navPages?.some((p) => p.slug === "about" && p.titles.en === "About")).toBe(
-      true,
-    );
-    expect(fastSite.navPages?.some((p) => p.slug === "hidden-page")).toBe(false);
+    expect(
+      fastSite.navigation?.some((item) => item.href === "/about" && item.labels?.en === "About"),
+    ).toBe(true);
+    expect(
+      fastSite.navigation?.some(
+        (item) => item.href === "https://github.com/openRin/Rin" && item.external === true,
+      ),
+    ).toBe(true);
   });
 
   test("AI summary locks to target locale, AI translate supports blocks + aiSummary synergy, and entry save preserves/updates aiSummary", async () => {

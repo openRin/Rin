@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { isModuleEnabled, useAdminI18n, useAvatarUpload } from "@openrin/admin-runtime";
 import { PluginSlot } from "@openrin/admin-ui";
-import type { EntryStatus, EntryType } from "@openrin/blog-core/contracts";
+import type { EntryStatus } from "@openrin/blog-core/contracts";
 import { LOCALE_LABELS, type SupportedLocale } from "@openrin/contracts";
 import {
   RinButton,
@@ -21,14 +21,12 @@ import { Images } from "lucide-vue-next";
 const open = defineModel<boolean>("open", { default: false });
 const slug = defineModel<string>("slug", { default: "" });
 const tagsText = defineModel<string>("tagsText", { default: "" });
-const type = defineModel<EntryType>("type", { default: "post" });
 const status = defineModel<EntryStatus>("status", { default: "draft" });
 const coverImage = defineModel<string>("coverImage", { default: "" });
 const pinned = defineModel<boolean>("pinned", { default: false });
 const listed = defineModel<boolean>("listed", { default: true });
 
 const props = defineProps<{
-  typeOptions: readonly RinSelectOption[];
   statusOptions: readonly RinSelectOption[];
   currentTranslation: {
     locale: SupportedLocale;
@@ -55,26 +53,19 @@ const { uploadAvatar, avatarLabels } = useAvatarUpload();
           :label="t('adminEditor.slug')"
           :placeholder="t('adminEditor.slugPlaceholder')"
         />
-        <RinInput
-          v-if="isModuleEnabled('tags')"
-          id="e-tags"
-          v-model="tagsText"
-          :label="t('adminEditor.tags')"
-          :placeholder="t('adminEditor.tagsPlaceholder')"
-        />
-        <RinSelect
-          id="e-type"
-          :model-value="type"
-          :label="t('common.type')"
-          :options="props.typeOptions"
-          @update:model-value="type = $event as EntryType"
-        />
         <RinSelect
           id="e-status"
           :model-value="status"
           :label="t('common.status')"
           :options="props.statusOptions"
           @update:model-value="status = $event as EntryStatus"
+        />
+        <RinInput
+          v-if="isModuleEnabled('tags')"
+          id="e-tags"
+          v-model="tagsText"
+          :label="t('adminEditor.tags')"
+          :placeholder="t('adminEditor.tagsPlaceholder')"
         />
       </RinGrid>
 

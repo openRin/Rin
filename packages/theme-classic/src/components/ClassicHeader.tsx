@@ -146,6 +146,8 @@ function MobileDropdown({
         {primaryNavItems.map((item) => (
           <a
             href={item.href}
+            target={item.external ? "_blank" : undefined}
+            rel={item.external ? "noopener noreferrer" : undefined}
             aria-current={item.active ? "page" : undefined}
             class="classic-mobile-link"
           >
@@ -195,6 +197,8 @@ export function ClassicHeader({ site, labels, isCompact, behavior, children }: P
                   {primaryNavItems.map((item) => (
                     <a
                       href={item.href}
+                      target={item.external ? "_blank" : undefined}
+                      rel={item.external ? "noopener noreferrer" : undefined}
                       aria-current={item.active ? "page" : undefined}
                       class="classic-nav-link"
                     >
@@ -231,6 +235,8 @@ export function ClassicHeader({ site, labels, isCompact, behavior, children }: P
                 {primaryNavItems.map((item) => (
                   <a
                     href={item.href}
+                    target={item.external ? "_blank" : undefined}
+                    rel={item.external ? "noopener noreferrer" : undefined}
                     aria-current={item.active ? "page" : undefined}
                     class="classic-nav-link"
                   >

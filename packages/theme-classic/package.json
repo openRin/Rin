@@ -1,6 +1,6 @@
 {
   "name": "@openrin/theme-classic",
-  "version": "1.0.1-alpha19",
+  "version": "1.0.1-alpha21",
   "private": true,
   "sideEffects": false,
   "type": "module",
@@ -16,14 +16,15 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@openrin/contracts": "1.0.1-alpha19",
-    "@openrin/i18n": "1.0.1-alpha19",
-    "@openrin/theme-sdk": "1.0.1-alpha19",
-    "@openrin/ui": "1.0.1-alpha19",
+    "@openrin/contracts": "1.0.1-alpha21",
+    "@openrin/i18n": "1.0.1-alpha21",
+    "@openrin/theme-sdk": "1.0.1-alpha21",
+    "@openrin/ui": "1.0.1-alpha21",
     "lucide": "^1.0.0",
-    "@openrin/jsx": "1.0.1-alpha19"
+    "@openrin/jsx": "1.0.1-alpha21"
   },
   "devDependencies": {
+    "@openrin/blog-core": "workspace:*",
     "@types/bun": "latest",
     "typescript": "7.1.1-rc"
   }
