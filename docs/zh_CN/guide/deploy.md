@@ -1,6 +1,6 @@
 # 部署指南
 
-Rin 只需要 Cloudflare Workers、D1 和 Queues 免费版就能运行。你可以先用默认域名快速上线，有自己域名后再加一个变量开启 [R2 写穿透镜像](../r2-mirror.md)。
+Rin 只需要 Cloudflare Workers、D1 和 Queues 免费版就能运行。你可以先用默认域名快速上线，有自己域名后再加一个变量开启 [静态页面加速](../r2-mirror.md)（将公开页面预渲染为静态 HTML 存入 Cloudflare R2，实现静态站级访问速度与近零数据库读取）。
 
 [`openRin/rin-template`](https://github.com/openRin/rin-template) 是面向用户的**唯一官方安装与部署方式**。你的仓库仅保留少量配置与依赖声明（`@openrin/preset-blog`），通过 `RIN_VERSION` 自动拉取对应发布频道的预构建包，无需 Fork 或维护庞大的上游源码。
 
@@ -20,11 +20,11 @@ Rin 只需要 Cloudflare Workers、D1 和 Queues 免费版就能运行。你可�
 3. 打开你的 GitHub 仓库，进入 **Settings → Secrets and variables → Actions → Secrets**，添加 `CLOUDFLARE_API_TOKEN` 和 `CLOUDFLARE_ACCOUNT_ID`。
 4. 在 **Actions** 页面运行部署工作流。首次部署会自动创建 D1 数据库（`DB`）和 Queue（`TASK_QUEUE`），完成后访问 `https://<your-worker>.workers.dev/admin/setup` 完成初始化。
 
-### 绑定域名并开启 R2 镜像
+### 绑定域名并开启静态页面加速
 
 1. 为上面的 API Token 追加五项权限：Account 级的 `Workers R2 Storage: Edit`，以及 Zone 级的 `Zone: Read`、`Workers Routes: Edit`、`Transform Rules: Edit`、`Cache Rules: Edit`。
 2. 在仓库的 **Actions → Variables**（注意不是 Secrets）中添加 `SITE_DOMAIN=blog.example.com`。
-3. 重新运行一次部署工作流，随后登录管理后台，点击右下角提示中的 **立即同步镜像**。
+3. 重新运行一次部署工作流，随后登录管理后台，点击右下角提示中的 **立即生成静态缓存**。
 
 > [!TIP]
 > 新绑定的 R2 自定义域名在最初 1 到 5 分钟内可能短暂提示 `Error 1014` 或 `InternalError`，等边缘证书初始化完成后刷新即可。
@@ -40,7 +40,7 @@ bun install
 bun x wrangler login
 bun run deploy
 
-# 绑定自定义域名并开启 R2 镜像
+# 绑定自定义域名并开启静态页面加速
 export CLOUDFLARE_API_TOKEN=...
 export CLOUDFLARE_ACCOUNT_ID=...
 SITE_DOMAIN=blog.example.com bun run deploy
@@ -50,18 +50,19 @@ SITE_DOMAIN=blog.example.com bun run deploy
 
 ## 版本频道与升级
 
-在你的模板仓库 **Actions → Variables** 中设置 `RIN_VERSION`，即可自由选择要跟随的 npm 发布频道或锁定精确版本：
+在你的模板仓库 **Actions → Variables** 中设置 `RIN_VERSION`（或关联 GitHub App 后，直接在 **管理后台 → 功能模块 → 部署与更新** 标签页中切换频道并触发更新），即可自由选择要跟随的 5 个发布频道或锁定精确版本：
 
 | `RIN_VERSION` 取值 | 发布频道 | 适用场景 |
 | :--- | :--- | :--- |
-| `release`（或 `latest`） | 正式稳定版 | 生产博客站点（默认推荐） |
-| `rc` | 候选发布版 | 正式发布前的最终验证 |
-| `alpha` | 预览版 | 抢先体验 `release/*` 分支上的新特性 |
-| `nightly` | 每日构建版 | 每天 UTC 01:30 自动构建的最新快照（无非文档变更时自动跳过） |
+| `release`（或 `latest`） | 正式稳定版（npm） | 生产博客站点（默认推荐） |
+| `rc` | 候选发布版（npm） | 正式发布前的最终验证 |
+| `alpha` | 预览版（npm） | 抢先体验 `release/*` 分支上的新特性 |
+| `nightly` | 每日构建版（npm） | 每天 UTC 01:30 自动构建的最新快照（无非文档变更时自动跳过） |
+| `dev` | 源码开发版（`main`） | 由 CI 直接从 `openRin/Rin` 与 `openRin/sdk` 的 `main` 分支源码构建，不发布到 npm，供贡献者与尝鲜测试使用 |
 | `1.0.0`（示例） | 锁定精确 semver 版本 | 需要完全冻结依赖版本时使用 |
 
-> [!NOTE]
-> `dev` 为**纯源码开发态**（直接从 `openRin/Rin` 的 `main` 分支克隆构建），不会发布到 npm，仅面向参与 Rin 核心与内置插件开发的贡献者。
+> [!WARNING]
+> `dev` 频道直接跟踪 `main` 分支最新源码，**极不稳定**，可能包含破坏性变更或尚未定稿的数据库结构迁移，**不建议用于生产站点**。切换至 `dev` 频道前，请务必先导出完整 `.zip` 归档或手动备份 D1 数据库。
 
 ## 媒体存储与可选绑定
 

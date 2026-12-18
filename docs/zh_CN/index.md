@@ -4,7 +4,7 @@
 
 ## 文档目录
 
-- [核心特性](./features.md)：极速边缘缓存与 R2 镜像、Cloudflare 免费额度原生微内核、全可插拔空壳架构与多语言生态。
+- [核心特性](./features.md)：极速边缘缓存与静态页面加速、Cloudflare 免费额度原生微内核、全可插拔空壳架构与多语言生态。
 - [快速开始](./guide/quick-start.md)：部署到 Cloudflare Workers + D1，或者在本地启动开发环境。
 - [部署指南](./guide/deploy.md)：使用 `openRin/rin-template` 部署到 Cloudflare Workers、配置版本频道与媒体存储。
 - [从 Rin v0.3.x 迁移](./guide/migration-v0.md)：从旧版 `legacy` 分支（`v0.3.2`）导出备份并平滑升级到 Rin v1。
@@ -20,7 +20,7 @@
   - [插件最佳实践与陷阱](./plugins/best-practices.md)
   - [调试、测试与发布](./plugins/testing-and-publishing.md)
 - [API 与 MCP](./guide/api-and-mcp.md)：创建访问令牌、调用 REST API，以及连接 AI 客户端。
-- [R2 写穿透镜像](./r2-mirror.md)：通过 Cloudflare CDN 和 R2 分发静态页面，减少 Worker 请求。
+- [静态页面加速](./r2-mirror.md)：将公开页面预渲染为静态 HTML 存入 Cloudflare R2，通过 CDN 分发并减少 Worker 请求。
 - [架构说明](./architecture.md)：仓库结构、请求处理方式和可选的 Cloudflare 绑定。
 - [边缘内核](./edge-kernel.md)：Rin 底层运行时底座 `@openrin/edge-core` 的说明和独立使用示例。
 

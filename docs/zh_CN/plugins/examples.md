@@ -368,7 +368,7 @@ sequenceDiagram
   participant Worker as "HTTP Worker (10ms CPU 上限)"
   participant Queue as "TASK_QUEUE (max_batch_size: 1)"
   participant Consumer as "Queue Consumer"
-  participant Store as "D1 + R2 Mirror / Cache Epoch"
+  participant Store as "D1 + Static Page Cache / Cache Epoch"
 
   Client->>Worker: "POST /v1/entries/:id/publish"
   Worker->>Worker: "触发 entry:after-publish 事件"

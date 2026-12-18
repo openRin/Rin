@@ -4,15 +4,15 @@ Rin 是一个专为 Cloudflare Workers、D1 与 Queue 打造的边缘优先（Ed
 
 ## 1. 边缘极速体验
 
-- **R2 写穿透镜像（Write-Through Mirror）**：启用 `SITE_BUCKET` 后，公开页面（文章、归档、RSS/Atom/JSON Feed 与 `/sitemap.xml`）会预先渲染为静态文件写入 R2 并由 Cloudflare CDN 直接分发，静态读取实现 **0 Worker 请求消耗**。详情参见 [R2 写穿透镜像](./r2-mirror.md)。
-- **细粒度 R2 缓存策略（`r2.cache`）**：通过 `r2.cache` 设置（`R2CacheConfig`）分别控制 HTML（默认 `no-cache` 配合 `ETag` / `304` 协商缓存）、订阅源（默认 `public, max-age=300, s-maxage=600`）以及媒体与哈希静态资源（`public, max-age=31536000, immutable`）的缓存头。
+- **静态页面加速（`SITE_BUCKET`）**：将公开页面（文章、归档、RSS/Atom/JSON Feed 与 `/sitemap.xml`）预渲染为静态 HTML 存入 Cloudflare R2，由 Cloudflare CDN 直接分发，实现静态站级访问速度、**0 Worker 请求消耗**与近零数据库读取。详情参见 [静态页面加速](./r2-mirror.md)。
+- **细粒度静态缓存策略（`r2.cache`）**：通过 `r2.cache` 设置（`R2CacheConfig`）分别控制 HTML（默认 `no-cache` 配合 `ETag` / `304` 协商缓存）、订阅源（默认 `public, max-age=300, s-maxage=600`）以及媒体与哈希静态资源（`public, max-age=31536000, immutable`）的缓存头。
 - **零 JS 纯净阅读页与按需水合**：不含交互组件的阅读页不输出模块化脚本；仅当文章存在对应内容时，才由轻量增强器按需懒加载 Shiki 代码高亮（`prose-shiki.ts`）、KaTeX 数学公式（`prose-katex.ts`，仅保留 woff2 字体）或 Mermaid 图表（`prose-mermaid.ts`）。
 - **`<cf-live>` 局部动态片段与零 Vue 岛屿**：阅读页中的阅读计数等局部动态区块通过 `/_live/boot.js`、`/_live/batch` 与 `/_live/f` 按需加载，客户端交互岛屿（`plugins/*/src/island*.ts`）采用纯原生 TypeScript 编写，避免整页水合。
 - **单批次 D1 查询与只读副本**：SSR 阶段通过 `extendPageBatch` 将页面与插件所需数据合并为单批次 D1 查询，降低往返延迟；开启 D1 只读副本时，写操作自动附带短暂的会话书签 Cookie（`rin_d1_bm`），确保作者保存后立即刷新即可读取最新内容。
 
 ```mermaid
 flowchart TD
-    Req["访客请求 (GET)"] --> MirrorCheck{"是否启用 R2 镜像?"}
+    Req["访客请求 (GET)"] --> MirrorCheck{"是否启用静态页面加速?"}
     MirrorCheck -->|是| CDN["Cloudflare CDN + SITE_BUCKET"]
     CDN -->|静态命中| StaticResp["直接返回静态 HTML / Feed (0 Worker 请求)"]
     MirrorCheck -->|否| Worker["@openrin/web-host Worker 入口"]
@@ -28,7 +28,7 @@ flowchart TD
 - **自研零膨胀微框架体系**：不引入臃肿第三方运行时，内置同步 Micro-JSX、Micro-Fetch Router（`@openrin/contracts/router`）、Micro-DB（`@openrin/db`）、Micro-Validator（`@openrin/contracts` `v` / `validateJson`）以及零外部运行时依赖的 `@openrin/ui` + 纯 `.less` 样式。
 - **极小 Worker 产物体积**：构建后的 Worker gzip 体积约 **320 KiB**（远低于 CI 设定的 `< 2.5 MiB` 上限），冷启动开销极低。
 - **Workers 原生标准 API**：HTML/SVG 安全清洗直接使用原生 `HTMLRewriter`（`@openrin/markdown/edge` 的 `sanitizeRenderedHtml`），`.zip` 备份归档使用原生 `CompressionStream("deflate-raw")`，密码哈希采用 `node:crypto` `scrypt` 与 `timingSafeEqual`，媒体上传支持 R2/S3 预签名直传（`presign` -> `PUT` -> `complete`）。
-- **强制 `TASK_QUEUE` 异步架构（零 `waitUntil`）**：仅需绑定 D1（`DB`）与 Queue（`TASK_QUEUE`，`max_batch_size: 1`）。所有重计算任务（Markdown 编译、AI 摘要与翻译、分片镜像重建、Webhook 投递）均在独立 Queue 消费调用中执行，拥有独立的 10ms CPU 预算，且保证浏览器后台、CLI 与 MCP 客户端行为完全一致。
+- **强制 `TASK_QUEUE` 异步架构（零 `waitUntil`）**：仅需绑定 D1（`DB`）与 Queue（`TASK_QUEUE`，`max_batch_size: 1`）。所有重计算任务（Markdown 编译、AI 摘要与翻译、分片静态缓存重建、Webhook 投递）均在独立 Queue 消费调用中执行，拥有独立的 10ms CPU 预算，且保证浏览器后台、CLI 与 MCP 客户端行为完全一致。
 - **可选绑定自动探测**：在 Cloudflare Dashboard 额外绑定 `MEDIA_BUCKET`（R2）、`AI`（Workers AI）、`IMAGES`、`RATE_LIMITER` 或 `ANALYTICS_ENGINE` 后，运行时自动启用对应能力；未绑定时平滑降级，不影响核心功能。
 
 ```mermaid
@@ -37,7 +37,7 @@ flowchart LR
     D1Write --> Enqueue["投递任务至 TASK_QUEUE (max_batch_size: 1)"]
     Enqueue --> Consumer["Worker Queue 消费端 (独立 10ms CPU 预算)"]
     Consumer --> Compile["Markdown 编译 + HTMLRewriter 清洗"]
-    Consumer --> MirrorTask["分片重建 R2 镜像 (mirror:render-batch -> mirror:finalize)"]
+    Consumer --> MirrorTask["分片重建静态缓存 (mirror:render-batch -> mirror:finalize)"]
     Consumer --> AITask["AI 摘要 / 批量翻译 / Webhook 投递"]
     Consumer --> Invalidate["刷新边缘缓存 Epoch 与隔离态缓存"]
 ```
@@ -71,5 +71,5 @@ flowchart TB
 
 - [架构说明](./architecture.md)：了解仓库分层与请求生命周期。
 - [边缘内核（`@openrin/edge-core`）](./edge-kernel.md)：深入了解 D1 隔离、`<cf-live>` 与声明式后台资源。
-- [R2 写穿透镜像](./r2-mirror.md)：配置静态镜像与双桶安全隔离。
+- [静态页面加速](./r2-mirror.md)：配置静态页面加速与双桶安全隔离。
 - [插件架构概览](./plugins/overview.md)：编写自定义插件与主题。

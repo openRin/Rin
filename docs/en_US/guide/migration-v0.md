@@ -26,7 +26,7 @@ If you are running a legacy Rin v0 blog (formerly on `main`, now archived on the
 3. Optionally set `RIN_VERSION` under **Actions → Variables** (defaults to the stable `release` channel).
 4. Run the GitHub Actions deploy workflow. It provisions a fresh D1 database (`DB`) and Queue (`TASK_QUEUE`) and deploys your new Rin v1 site.
 
-See the [Deploy Guide](./deploy.md) for detailed token permissions, media storage bindings, and optional R2 mirror setup.
+See the [Deploy Guide](./deploy.md) for detailed token permissions, media storage bindings, and optional Static Page Cache setup.
 
 ## Initialize and Import
 
@@ -51,7 +51,7 @@ When the import finishes, the summary card reports imported entries, moments, fr
 1. **Verify content and URLs**: Browse your home page, post detail pages, tags, archive, moments, friends, and search results to confirm rendering, media loading, and permalink compatibility.
 2. **Review timezone and navigation**: In **Site Settings**, set your preferred **Site Timezone** and customize the **Navigation Menu** items and external links.
 3. **Confirm your release channel**: Check `RIN_VERSION` in your template repository's **Actions → Variables** (`release` is recommended for production; `rc`, `alpha`, and `nightly` are also available).
-4. **Cut over your custom domain**: Detach your custom domain from the legacy v0 Worker and attach it to your new Rin v1 site. If you want the [R2 Write-Through Mirror](../r2-mirror.md), set `SITE_DOMAIN` in repository Variables, redeploy, and click **Sync Mirror Now** in Admin.
+4. **Cut over your custom domain**: Detach your custom domain from the legacy v0 Worker and attach it to your new Rin v1 site. If you want [Static Page Cache](../r2-mirror.md), set `SITE_DOMAIN` in repository Variables, redeploy, and click **Sync Static Cache** in Admin.
 5. **Retire legacy resources**: Once your custom domain has run smoothly on v1, archive or remove the old v0 Worker and database at your convenience.
 
 ## Key Differences
@@ -60,7 +60,7 @@ When the import finishes, the summary card reports imported entries, moments, fr
 | :--- | :--- | :--- |
 | Official Deployment | Fork monorepo and merge upstream commits | Deploy from the thin `openRin/rin-template` repository |
 | Upgrades | Manual git merges from upstream | Set `RIN_VERSION` to `release`, `rc`, `alpha`, or `nightly` |
-| Rendering Architecture | Primarily client-side SPA | Edge Sync Micro-JSX SSR, zero-Vue Islands, and optional R2 static mirror |
+| Rendering Architecture | Primarily client-side SPA | Edge Sync Micro-JSX SSR, zero-Vue Islands, and optional Static Page Cache |
 | Background Jobs | In-request async execution | Cloudflare Queues (`TASK_QUEUE`, Free Tier 10ms CPU friendly) |
 | Extensibility | Monolithic built-in features | Plugin micro-kernel with independent themes and `RIN_PLUGINS` |
 | Backup Format | Legacy export (`rin-export-v2` added in `v0.3.2`) | Workers-native streaming ZIP import/export (`rin-export-v2`) |

@@ -1,6 +1,6 @@
-# R2 静态镜像
+# 静态页面加速
 
-`r2-mirror`（包名 `@openrin/plugin-r2-mirror`）是 Rin 的 R2 写穿透静态镜像（Write-Through Static Mirror）与 R2 缓存头配置插件。当 Worker 绑定了镜像存储桶（`SITE_BUCKET`）时，它会将公开 SSR 页面、RSS/Atom/JSON Feed、`sitemap.xml` 与 `robots.txt` 预渲染为静态对象写入 R2，实现毫秒级边缘直出；当内容发生变更时，结合 `TASK_QUEUE` 分片异步重渲染受影响页面，并可选自动清除 Cloudflare Zone 边缘缓存。
+`r2-mirror`（包名 `@openrin/plugin-r2-mirror`）是 Rin 的静态页面加速与缓存头配置插件。当 Worker 绑定了静态缓存存储桶（`SITE_BUCKET`）时，它会将公开 SSR 页面、RSS/Atom/JSON Feed、`sitemap.xml` 与 `robots.txt` 预渲染为静态 HTML 对象写入 Cloudflare R2，实现静态站级访问速度与近零数据库读取；当内容发生变更时，结合 `TASK_QUEUE` 分片异步重渲染受影响页面，并可选自动清除 Cloudflare Zone 边缘缓存。
 
 ## 架构与目录结构
 
@@ -15,7 +15,7 @@ plugins/r2-mirror/
     ├── admin.ts                             # 管理端入口：设置卡片、右下角浮动重建提示与响应头拦截
     ├── server/
     │   ├── routes.ts                        # GET /status、POST /sync 管理接口
-    │   ├── mirror.ts                        # 镜像同步逻辑重导出
+    │   ├── mirror.ts                        # 静态页面缓存同步逻辑重导出
     │   ├── mirror-hooks.ts                  # Worker 生命周期钩子：onApiKernelInit / onAfterApiMutation / onQueueBatch
     │   ├── mirror-queue.ts                  # mirror:sync 队列去重与合并分发
     │   └── types.ts                         # MirrorSyncHandler 类型定义
@@ -28,10 +28,10 @@ plugins/r2-mirror/
     │   ├── sync-direct.ts                   # 直连同步逻辑
     │   └── types.ts                         # 清单、进度、脏标记键名与批大小常量
     └── admin/
-        ├── SiteMirrorSettingsSection.vue    # 管理后台「站点镜像」设置面板
+        ├── SiteMirrorSettingsSection.vue    # 管理后台「静态页面加速」设置面板
         ├── SiteMirrorCard.vue               # 同步状态、页数、进度条与手动全量重建按钮
-        ├── R2CacheSettingsSection.vue       # R2 对象 Cache-Control 策略配置表单
-        ├── MirrorSystemNotice.vue           # 右下角浮动全站重建提示卡片（root:overlay 插槽）
+        ├── R2CacheSettingsSection.vue       # 静态缓存策略（Cache-Control）配置表单
+        ├── MirrorSystemNotice.vue           # 右下角浮动缓存刷新提示卡片（root:overlay 插槽）
         └── use-mirror-sync.ts               # 状态轮询与重建提示响应式状态
 ```
 
@@ -74,7 +74,7 @@ plugins/r2-mirror/
 | 方法与路径 | 说明 |
 | --- | --- |
 | `GET /api/v1/admin/mirror/status` | 返回 `MirrorStatusDTO`：`bound`、`bindingName`、`initialized`、`pageCount`、`epoch`、`siteOrigin`、`job`（超过 120 秒未更新的 `running` 任务自动标记超时失败）、`needsRebuild`、`dirtyUpdatedAt`。 |
-| `POST /api/v1/admin/mirror/sync` | 触发全量静态镜像重建。需已绑定 `SITE_BUCKET` 与 `TASK_QUEUE`；支持查询参数 `?background=1`，入队后返回 `202 Accepted` 及初始 `job`。 |
+| `POST /api/v1/admin/mirror/sync` | 触发全量静态页面缓存重建。需已绑定 `SITE_BUCKET` 与 `TASK_QUEUE`；支持查询参数 `?background=1`，入队后返回 `202 Accepted` 及初始 `job`。 |
 
 ### 队列消息类型
 
@@ -92,7 +92,7 @@ plugins/r2-mirror/
   - `/en/archive` → `en/archive/index.html`
   - 精确文件（`robots.txt`、`sitemap.xml`、`rss.xml`、`atom.xml`、`feed.json` 及各语言前缀版本）保持原路径作为 R2 Key。
 - **元数据对象**：
-  - `_rin_mirror_manifest.json`：当前镜像纪元（`epoch`）、全量 Key 集合与 `entryKeys` 索引。
+  - `_rin_mirror_manifest.json`：当前静态缓存纪元（`epoch`）、全量 Key 集合与 `entryKeys` 索引。
   - `_rin_mirror_progress.json`：后台分片同步任务实时进度。
   - `_rin_mirror_dirty.json`：全局变更脏标记（仅在无更新的写入发生后才会在全量完成时清除）。
 
@@ -104,13 +104,13 @@ plugins/r2-mirror/
 
 ## 数据库表与迁移
 
-无独立数据库表或迁移。缓存配置复用 `site_settings`（`r2.cache`），镜像清单与同步状态存储在绑定的 R2 存储桶中。
+无独立数据库表或迁移。缓存配置复用 `site_settings`（`r2.cache`），静态页面清单与同步状态存储在绑定的 R2 存储桶中。
 
 ## 安装、配置与扩展
 
-1. 在 `wrangler.jsonc` 绑定 R2 镜像存储桶（`SITE_BUCKET`）与 `TASK_QUEUE`，并建议配置 `SITE_ORIGIN`（如 `https://blog.example.com`）以支持队列内无请求上下文触发同步。
+1. 在 `wrangler.jsonc` 绑定静态页面缓存 R2 存储桶（`SITE_BUCKET`）与 `TASK_QUEUE`，并建议配置 `SITE_ORIGIN`（如 `https://blog.example.com`）以支持队列内无请求上下文触发同步。
 2. 如需同步后自动清除 Cloudflare CDN 边缘缓存，配置对应的 Zone Purge 凭证环境变量。
-3. 自定义插件的写接口若希望精确控制镜像失效粒度，请使用 `@openrin/server/cache-scope` 提供的强类型辅助函数（避免手写裸响应头）：
+3. 自定义插件的写接口若希望精确控制静态缓存失效粒度，请使用 `@openrin/server/cache-scope` 提供的强类型辅助函数（避免手写裸响应头）：
 
 ```ts
 import {
@@ -120,14 +120,14 @@ import {
   skipD1Bookmark,
 } from "@openrin/server/cache-scope";
 
-// 整组路由跳过镜像同步（如内部状态更新或统计接口）
+// 整组路由跳过静态缓存同步（如内部状态更新或统计接口）
 app.use("*", cacheScopeMiddleware("none"));
 
 // 在具体处理器内设置单篇或多篇文章的增量同步范围
 setCacheScope(c, resourceCacheScope("entry", entryId));
 setCacheScope(c, resourceCacheScope("comment", entryIds));
 
-// 延迟镜像处理（由调用方自行入队，对应 X-Rin-Cache-Defer-Sync）
+// 延迟静态缓存处理（由调用方自行入队，对应 X-Rin-Cache-Defer-Sync）
 setCacheScope(c, resourceCacheScope("entry", entryId), { deferStaticSync: true });
 
 // 按需跳过 D1 只读副本会话书签传播

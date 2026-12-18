@@ -34,7 +34,7 @@ All blogging capabilities in Rin are implemented as standard `manifestVersion: 2
 | `analytics-insights` | [Analytics Insights](./analytics-insights.md) | Yes | No | `plugins/analytics-insights` | Time-series stacked charts for visits and comments with tiered Cron compaction |
 | `ai-summary` | [AI Summary](./ai-summary.md) | No | No | `plugins/ai-summary` | Async AI summary generation via Workers AI or OpenAI-compatible APIs |
 | `importer` | [Data Importer](./importer.md) | Yes | No | `plugins/importer` | Import and export for Markdown, WordPress XML, and Rin JSON archives |
-| `r2-mirror` | [R2 Site Mirror](./r2-mirror.md) | Yes | No | `plugins/r2-mirror` | Write-through R2 static site mirror sync, rebuilds, and cache header settings |
+| `r2-mirror` | [Static Page Cache](./r2-mirror.md) | Yes | No | `plugins/r2-mirror` | Pre-render public pages to Cloudflare R2 for static-site speed and cache header settings |
 
 ### Themes
 

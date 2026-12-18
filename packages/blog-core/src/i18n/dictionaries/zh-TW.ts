@@ -11,7 +11,7 @@ export const blogTranslations = {
     mod_analytics_insights: "統計圖表",
     mod_ai_summary: "AI 摘要",
     mod_importer: "內容匯入",
-    mod_r2_mirror: "R2 站點鏡像",
+    mod_r2_mirror: "靜態頁面加速",
   },
   adminThemes: {
     name_classic: "Rin Classic 經典卡片",

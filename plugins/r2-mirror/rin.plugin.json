@@ -2,23 +2,23 @@
   "manifestVersion": 2,
   "id": "r2-mirror",
   "kind": "plugin",
-  "name": "R2 Site Mirror",
-  "description": "R2 static site mirror sync and cache header settings",
+  "name": "Static Page Cache",
+  "description": "Pre-render public pages to Cloudflare R2 for static-site speed and cache header settings",
   "i18n": {
     "zh-CN": {
-      "name": "R2 站点镜像",
-      "description": "R2 静态站点镜像同步与缓存策略设置"
+      "name": "静态页面加速",
+      "description": "将公开页面预渲染到 Cloudflare R2 实现静态页面加速与缓存策略设置"
     },
     "zh-TW": {
-      "name": "R2 站點鏡像",
-      "description": "R2 靜態站點鏡像同步與快取策略設定"
+      "name": "靜態頁面加速",
+      "description": "將公開頁面預渲染到 Cloudflare R2 實現靜態頁面加速與快取策略設定"
     },
     "ja": {
-      "name": "R2 サイトミラー",
-      "description": "R2 静的サイトミラー同期とキャッシュヘッダー設定"
+      "name": "静的ページキャッシュ",
+      "description": "公開ページを Cloudflare R2 に事前生成して高速配信とキャッシュヘッダー設定を行う"
     }
   },
-  "version": "1.0.1-alpha29",
+  "version": "1.0.1-alpha30",
   "author": "Rin",
   "defaultEnabled": true,
   "server": "./src/server.ts",

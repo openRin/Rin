@@ -49,7 +49,7 @@ export default defineServerPlugin({
 - `ctx.provide(name, service)` 与 `ctx.inject([deps], cb)`：提供共享服务，或声明强依赖（写在顶层 `inject` 数组）与可选依赖（写在 `apply` 内部）。内置的 `comments`、`moments`、`friends`、`search` 和 `analytics` 都是用这种方式可选接入 `mcp` 的。
 - `resources.register(pluginId, spec)`（来自 `@openrin/edge-core/resources`）：通过 Schema 把插件自有 D1 表直接暴露为管理后台 CRUD 页面和 `/api/v1/admin/resources/*` 接口，省去手写后台页面的工作。
 - `@openrin/edge-core/live`：用 `live.fragment()` 提供 `<cf-live>` 动态片段。
-- `@openrin/server/cache-scope`（`cacheScopeMiddleware`、`setCacheScope`、`resourceCacheScope`、`getCacheScope`、`isStaticSyncDeferred`、`skipD1Bookmark`）：以强类型方式声明变更路由的缓存与 R2 镜像失效作用域，避免手写裸响应头。（请统一从 `@openrin/server/auth`、`@openrin/server/errors`、`@openrin/server/task-queue`、`@openrin/server/utils` 等叶子子路径导入服务端工具。）
+- `@openrin/server/cache-scope`（`cacheScopeMiddleware`、`setCacheScope`、`resourceCacheScope`、`getCacheScope`、`isStaticSyncDeferred`、`skipD1Bookmark`）：以强类型方式声明变更路由的边缘缓存与静态页面缓存失效作用域，避免手写裸响应头。（请统一从 `@openrin/server/auth`、`@openrin/server/errors`、`@openrin/server/task-queue`、`@openrin/server/utils` 等叶子子路径导入服务端工具。）
 - `ctx.on("admin:settings-sections", ...)`：注册声明式 `AdminSettingsSection`（`read`、`write`、`afterWrite`），将插件配置挂载到 `GET/PATCH /v1/admin/settings` 的 `sections.<id>` 中；记得在 `rin.plugin.json` 的 `serverCapabilities.events` 中声明 `"admin:settings-sections"` 以便 AOT 按需激活。
 - `email.register(id, handler)`：注入 `"email"` 服务并监听 Cloudflare Email Routing 入站邮件（需在 `serverCapabilities.services` 中声明 `"email"` 以便 AOT 调度）。
 - `notifier.registerProvider(...)` / `notifier.registerEvent(...)`：向统一通知中心注册自定义渠道提供方或可订阅事件，通过 `notifier.enqueue(event, payload)` 异步投递。

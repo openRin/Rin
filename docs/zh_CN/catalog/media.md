@@ -49,7 +49,7 @@ plugins/media/
 
 **Queue 任务与配置段**：
 - **Queue 任务**：`media-compress`（通过 Cloudflare Images 绑定生成压缩变体）、`media:backfill-refs`（分阶段 `light`/`moments`/`comments`/`entries` 回填引用表）、`media:rewrite-urls`（批量重写数据库中的媒体访问域名）。
-- **后台设置段**：注册 `id: "storage"`（存储键 `storage.s3`，`s3SecretAccessKey` 自动脱敏；当绑定 R2 静态镜像桶时，校验 `s3AccessHost` 必须使用与站点静态镜像不同的 Origin，并在写入后刷新元设置缓存）。
+- **后台设置段**：注册 `id: "storage"`（存储键 `storage.s3`，`s3SecretAccessKey` 自动脱敏；当绑定静态页面加速存储桶时，校验 `s3AccessHost` 必须使用与静态页面站点不同的 Origin，并在写入后刷新元设置缓存）。
 
 ## HTTP API 与 MCP 工具
 

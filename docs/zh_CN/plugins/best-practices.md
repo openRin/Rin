@@ -38,7 +38,7 @@ Rin 的工作区严格遵循自顶向下的无环依赖图（`AGENTS.md`）：
 - **参数化 SQL**：所有 D1 查询必须使用 `@openrin/db` 的 `sql` / `prepSql` 或 `.bind(...)`，严禁字符串拼接用户输入。
 - **HTML 安全**：任何用户或编辑器产出的 HTML / SVG 在存储或渲染前必须经过 `@openrin/markdown/edge` 的 `sanitizeRenderedHtml`（基于 `HTMLRewriter`）。
 - **密钥脱敏**：配置 Schema 中的敏感字段使用 `type: "secret"`（后台读回时自动脱敏为 `SECRET_MASK_SENTINEL` `"••••••••"`）；自定义设置区块使用 `createJsonSettingsSection` 的 `secretField` 保留未修改的旧密钥。
-- **存储桶隔离**：静态站镜像使用 `SITE_BUCKET`（`resolveMirrorBucket`），媒体文件使用 `MEDIA_BUCKET`（`resolveR2Bucket`），两者不得混用同一域名或桶职责。
+- **存储桶隔离**：静态页面加速使用 `SITE_BUCKET`（`resolveMirrorBucket`），媒体文件使用 `MEDIA_BUCKET`（`resolveR2Bucket`），两者不得混用同一域名或桶职责。
 - **插件内聚 i18n**：插件自有文案应放在插件目录内的 `src/i18n/` 中，通过 `admin.addLocaleLoader(...)` 按需注册管理端词典，服务端错误码在 `src/server.ts` 注册，避免把插件文案耦合进 `@openrin/i18n` 或 `@openrin/blog-core`。
 - **UI 规范与样式令牌**：管理后台（Vue 3）统一使用 `@openrin/ui` 的 `Rin*` 原语、Pure `.less` 与全局注入的 `var(--rin-*)` CSS 变量（**禁止**在插件 `.less` 或 Vue `<style lang="less">` 中直接写裸 `@import "@openrin/ui/styles/*.less"`，禁用 Tailwind），图标使用 `lucide-vue-next`（`:size="N"`，禁止手写 `<svg>`）；客户端交互岛屿（`islands`）必须使用零 Vue 的原生 TypeScript（`@openrin/ui/dom`）。主题如需微调评论区样式，优先覆写 `--rin-comment-*` CSS 变量，并使用 `@openrin/theme-sdk` 的 `buildPaginationHref` 构造分页链接。
 

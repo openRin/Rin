@@ -11,7 +11,7 @@ export const blogTranslations = {
     mod_analytics_insights: "統計チャート",
     mod_ai_summary: "AI 要約",
     mod_importer: "インポーター",
-    mod_r2_mirror: "R2 サイトミラー",
+    mod_r2_mirror: "静的ページキャッシュ",
   },
   adminThemes: {
     name_classic: "Rin Classic カード",

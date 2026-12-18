@@ -26,7 +26,7 @@
 3. 在 **Actions → Variables** 中可按需配置 `RIN_VERSION`（默认跟踪 `release` 稳定频道）。
 4. 运行 GitHub Actions 部署工作流，等待自动创建全新的 D1 数据库（`DB`）和队列（`TASK_QUEUE`）并上线。
 
-完整的权限说明、媒体存储绑定与可选 R2 镜像配置可参考 [部署指南](./deploy.md)。
+完整的权限说明、媒体存储绑定与可选静态页面加速配置可参考 [部署指南](./deploy.md)。
 
 ## 初始化并导入备份
 
@@ -51,7 +51,7 @@
 1. **核对内容与链接**：依次预览首页、文章详情页、标签页、归档页、动态页、友链页与搜索结果，确认正文排版、图片加载与历史文章 URL 均正常。
 2. **配置站点时区与导航菜单**：进入 **站点设置** 检查站点时区（用于归档日期与统计展示），并在 **导航菜单** 中按需调整顶部导航项与外部链接。
 3. **选择发布频道**：在模板仓库的 **Actions → Variables** 中确认 `RIN_VERSION`（推荐生产站点使用 `release`，也可按需选择 `rc`、`alpha` 或 `nightly`）。
-4. **切换自定义域名**：验证无误后，将旧站域名从旧 Worker 解绑，再绑定到新的 Rin v1 站点（若需开启 [R2 写穿透镜像](../r2-mirror.md)，在仓库 Variables 中设置 `SITE_DOMAIN` 并重新部署后点击 **立即同步镜像**）。
+4. **切换自定义域名**：验证无误后，将旧站域名从旧 Worker 解绑，再绑定到新的 Rin v1 站点（若需开启 [静态页面加速](../r2-mirror.md)，在仓库 Variables 中设置 `SITE_DOMAIN` 并重新部署后点击 **立即生成静态缓存**）。
 5. **下线旧站资源**：域名稳定运行一段时间后，再按需归档或清理旧版 v0 的 Worker 与数据库。
 
 ## 版本主要变化
@@ -60,7 +60,7 @@
 | :--- | :--- | :--- |
 | 官方部署方式 | Fork 主仓库并同步源码 | 使用 `openRin/rin-template` 轻量模板仓库 |
 | 升级方式 | 手动合并上游分支提交 | 通过 `RIN_VERSION` 跟随 `release` / `rc` / `alpha` / `nightly` 频道 |
-| 渲染架构 | 客户端 SPA 为主 | 边缘 Sync Micro-JSX SSR + 零 Vue Islands + 可选 R2 静态镜像 |
+| 渲染架构 | 客户端 SPA 为主 | 边缘 Sync Micro-JSX SSR + 零 Vue Islands + 可选静态页面加速 |
 | 后台任务 | 请求内异步执行 | Cloudflare Queues（`TASK_QUEUE`，Free Tier 10ms CPU 预算友好） |
 | 模块与主题 | 单体耦合功能 | 插件微内核 + 独立主题与社区插件生态（`RIN_PLUGINS`） |
 | 备份格式 | 旧版导出（`v0.3.2` 起支持 `rin-export-v2`） | Workers 原生 ZIP 流式导入导出（`rin-export-v2`） |

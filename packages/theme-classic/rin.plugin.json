@@ -3,7 +3,7 @@
   "id": "classic",
   "kind": "theme",
   "name": "Rin Classic",
-  "version": "1.0.1-alpha29",
+  "version": "1.0.1-alpha30",
   "author": "Rin",
   "description": "Classic floating navbar, soft canvas, and borderless rounded cards.",
   "i18n": {

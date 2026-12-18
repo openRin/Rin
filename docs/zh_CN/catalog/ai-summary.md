@@ -92,7 +92,7 @@ plugins/ai-summary/
 无独立数据库迁移。写入操作通过一次 D1 `batch` 完成：
 
 1. `UPDATE entry_translations SET ai_summary = ?, updated_at = ? WHERE id = ?`
-2. `prepareCacheEpochBumpStatement(db, nowIso)`（递增站点缓存纪元，刷新边缘与 R2 镜像缓存）
+2. `prepareCacheEpochBumpStatement(db, nowIso)`（递增站点缓存纪元，刷新边缘与静态页面缓存）
 
 ## 安装、配置与扩展
 

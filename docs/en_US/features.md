@@ -4,15 +4,15 @@ Rin is an edge-first, modular blogging platform built for Cloudflare Workers, D1
 
 ## 1. Blazing Fast on the Edge
 
-- **R2 Write-Through Mirror**: When `SITE_BUCKET` is enabled, public pages (posts, archives, RSS/Atom/JSON feeds, and `/sitemap.xml`) are pre-rendered as static files in R2 and served directly through Cloudflare CDN with **0 Worker requests** on static reads. See [R2 Write-Through Mirror](./r2-mirror.md).
-- **Configurable R2 Cache-Control Policy (`r2.cache`)**: Customize `R2CacheConfig` (`r2.cache`) independently for HTML (default `no-cache` with `ETag` / `304` revalidation), feeds (default `public, max-age=300, s-maxage=600`), and media or hashed static assets (`public, max-age=31536000, immutable`).
+- **Static Page Cache (`SITE_BUCKET`)**: Pre-renders public pages (posts, archives, RSS/Atom/JSON feeds, and `/sitemap.xml`) as static HTML in Cloudflare R2 for static-site speed with **0 Worker requests** and near-zero D1 reads. See [Static Page Cache](./r2-mirror.md).
+- **Configurable Cache-Control Policy (`r2.cache`)**: Customize `R2CacheConfig` (`r2.cache`) independently for HTML (default `no-cache` with `ETag` / `304` revalidation), feeds (default `public, max-age=300, s-maxage=600`), and media or hashed static assets (`public, max-age=31536000, immutable`).
 - **Zero-JS Reading Pages & Lazy Hydration**: Reading pages without interactive widgets ship zero module scripts. When a post contains code, math, or diagrams, the lightweight enhancer lazily loads Shiki (`prose-shiki.ts`), KaTeX (`prose-katex.ts`, woff2-only), or Mermaid (`prose-mermaid.ts`) on demand.
 - **`<cf-live>` Partial Fragments & Zero-Vue Islands**: Dynamic page fragments such as view counters load on demand via `/_live/boot.js`, `/_live/batch`, and `/_live/f`, while interactive islands (`plugins/*/src/island*.ts`) run as zero-Vue vanilla TypeScript without turning the page into an SPA.
 - **Single-Batch D1 Queries & Read Replicas**: During SSR, `extendPageBatch` combines core and plugin queries into a single D1 batch round-trip. When D1 read replication is enabled, writes attach a short-lived session bookmark cookie (`rin_d1_bm`) so newly saved edits appear immediately on refresh.
 
 ```mermaid
 flowchart TD
-    Req["Visitor Request (GET)"] --> MirrorCheck{"R2 Mirror Enabled?"}
+    Req["Visitor Request (GET)"] --> MirrorCheck{"Static Page Cache Enabled?"}
     MirrorCheck -->|Yes| CDN["Cloudflare CDN + SITE_BUCKET"]
     CDN -->|Static Hit| StaticResp["Serve Static HTML / Feed (0 Worker Requests)"]
     MirrorCheck -->|No| Worker["@openrin/web-host Worker Entrypoint"]
@@ -28,7 +28,7 @@ flowchart TD
 - **Purpose-Built Micro-Frameworks**: No heavy third-party runtimes—Rin ships with Sync Micro-JSX, Micro-Fetch Router (`@openrin/contracts/router`), Micro-DB (`@openrin/db`), Micro-Validator (`@openrin/contracts` `v` / `validateJson`), and zero-dependency `@openrin/ui` + pure `.less` stylesheets.
 - **Tiny Worker Bundle**: The compiled Worker bundle is roughly **320 KiB gzip** (well below the `< 2.5 MiB` CI enforcement cap), keeping cold starts minimal.
 - **Workers-Native Platform APIs**: HTML and SVG sanitization uses native `HTMLRewriter` (`sanitizeRenderedHtml` in `@openrin/markdown/edge`), `.zip` backups use native `CompressionStream("deflate-raw")`, password hashing uses `node:crypto` `scrypt` and `timingSafeEqual`, and media uploads support signed R2/S3 `PUT` URLs (`presign` -> `PUT` -> `complete`).
-- **Mandatory `TASK_QUEUE` (Zero `waitUntil`)**: Only a D1 database (`DB`) and a Cloudflare Queue (`TASK_QUEUE`, `max_batch_size: 1`) are required. Every heavy task—Markdown compilation, AI summaries & batch translation, chunked mirror rebuilds, and webhook delivery—runs in Queue invocations with a fresh 10ms CPU budget, guaranteeing identical behavior across the Admin browser, CLI, and MCP clients.
+- **Mandatory `TASK_QUEUE` (Zero `waitUntil`)**: Only a D1 database (`DB`) and a Cloudflare Queue (`TASK_QUEUE`, `max_batch_size: 1`) are required. Every heavy task—Markdown compilation, AI summaries & batch translation, chunked static page cache rebuilds, and webhook delivery—runs in Queue invocations with a fresh 10ms CPU budget, guaranteeing identical behavior across the Admin browser, CLI, and MCP clients.
 - **Auto-Detected Optional Bindings**: Binding `MEDIA_BUCKET` (R2), `AI` (Workers AI), `IMAGES`, `RATE_LIMITER`, or `ANALYTICS_ENGINE` in the Cloudflare Dashboard automatically unlocks the corresponding capabilities at runtime, with clean fallbacks when absent.
 
 ```mermaid
@@ -37,7 +37,7 @@ flowchart LR
     D1Write --> Enqueue["Enqueue to TASK_QUEUE (max_batch_size: 1)"]
     Enqueue --> Consumer["Worker Queue Consumer (Fresh 10ms CPU Budget)"]
     Consumer --> Compile["Markdown Compile + HTMLRewriter Sanitize"]
-    Consumer --> MirrorTask["Chunked R2 Mirror (mirror:render-batch -> mirror:finalize)"]
+    Consumer --> MirrorTask["Chunked Static Cache (mirror:render-batch -> mirror:finalize)"]
     Consumer --> AITask["AI Summary / Batch Translation / Webhooks"]
     Consumer --> Invalidate["Invalidate Edge Epoch & Isolate Caches"]
 ```
@@ -71,5 +71,5 @@ flowchart TB
 
 - [Architecture](./architecture.md): Explore the layered workspace and request lifecycle.
 - [Edge Kernel (`@openrin/edge-core`)](./edge-kernel.md): Learn about D1 isolation, `<cf-live>`, and declarative Admin resources.
-- [R2 Write-Through Mirror](./r2-mirror.md): Configure static mirroring and dual-bucket isolation.
+- [Static Page Cache](./r2-mirror.md): Configure static page caching and dual-bucket isolation.
 - [Plugin Architecture & Manifest](./plugins/overview.md): Build custom plugins and themes.

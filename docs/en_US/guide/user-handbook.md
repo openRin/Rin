@@ -4,7 +4,7 @@ This handbook is written for site owners and authors using Rin day to day, organ
 
 ## Publishing & Delivery Flow
 
-In Rin, publishing posts, running background summaries or translations, and updating the static mirror all run asynchronously in the background queue so saving in the admin panel stays instant:
+In Rin, publishing posts, running background summaries or translations, and updating the static page cache all run asynchronously in the background queue so saving in the admin panel stays instant:
 
 ```mermaid
 flowchart LR
@@ -83,11 +83,11 @@ flowchart LR
 - Open **Admin → Notifications** to manage multiple notification channels and recipients across **Webhook**, **Resend Email**, and **Cloudflare Email Sending**.
 - Each channel supports event filtering, custom message templates, multiple target addresses, and one-click test delivery.
 
-### Site Mirror Refresh & Cache Policy
+### Static Page Cache & Cache Policy
 
-- **Incremental Auto-Sync vs Manual Full Rebuild**: Single-post publishes, edits, comments, moments, and friend-link updates sync incrementally in the background. Site-wide changes—such as switching themes, updating site settings, toggling modules, or changing cache rules—mark the mirror as needing refresh instead of rebuilding on every click.
-- **Batch Changes, Rebuild Once**: Make all your theme and configuration adjustments first, then click **Refresh Site Mirror** once in the bottom-right prompt.
-- **Cache Policy Tuning**: Configure response caching rules per resource group under **Site Settings → R2 Cache Policy**:
+- **Incremental Auto-Update vs Manual Full Refresh**: With Static Page Cache enabled, public pages are pre-rendered as static HTML in Cloudflare R2 for static-site speed with near-zero Worker CPU and D1 reads. Single-post publishes, edits, comments, moments, and friend-link updates refresh incrementally in the background. Site-wide changes—such as switching themes, updating site settings, toggling modules, or changing cache rules—mark the cache as needing refresh instead of rebuilding on every click.
+- **Batch Changes, Refresh Once**: Make all your theme and configuration adjustments first, then click **Refresh Static Cache** once in the bottom-right prompt.
+- **Cache Policy Tuning**: Configure response caching rules per resource group under **Site Settings → Cache Policy**:
 
 | Resource Group | Default Policy | Notes |
 | :--- | :--- | :--- |
@@ -127,8 +127,8 @@ flowchart LR
 
 ### Modules & Plugins
 
-- Open **Admin → Modules** to browse **Built-in Modules** and **Community Extensions** separately, search by keyword, and toggle features on or off.
-- Connect your repository via the guided two-step GitHub App setup to add, configure, and deploy external plugins or themes directly from the admin panel.
+- Open **Admin → Modules** to browse **Built-in**, **Community**, and **Deploy & Updates** across three tabs, search by keyword, and toggle features on or off.
+- In the **Deploy & Updates** tab, connect your repository via the guided two-step GitHub App setup to switch release channels, add or remove external plugins and themes, and trigger automated deployments directly from the admin panel.
 
 ### Import & Backup
 

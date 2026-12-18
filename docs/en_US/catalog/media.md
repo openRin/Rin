@@ -49,7 +49,7 @@ plugins/media/
 
 **Queue tasks & settings**:
 - **Queue tasks**: `media-compress` (Cloudflare Images variant generation), `media:backfill-refs` (staged `light`/`moments`/`comments`/`entries` reference backfill), `media:rewrite-urls` (chunked URL host rewrite across DB tables).
-- **Settings section**: Registers `id: "storage"` (`storage.s3` key, masked `s3SecretAccessKey`). When an R2 static mirror bucket is bound, enforces that `s3AccessHost` uses a distinct origin from the mirror site origin and calls `invalidateMetaSettingCaches` on write.
+- **Settings section**: Registers `id: "storage"` (`storage.s3` key, masked `s3SecretAccessKey`). When a static page cache bucket is bound, enforces that `s3AccessHost` uses a distinct origin from the static site origin and calls `invalidateMetaSettingCaches` on write.
 
 ## HTTP API & MCP Tools
 

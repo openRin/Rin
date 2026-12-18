@@ -11,7 +11,7 @@ The workspace is organized as a strict downward Acyclic DAG across six layers:
 - **Layer 3 (Core & SDKs)**: `@openrin/core`, `@openrin/theme-sdk`, `@openrin/admin-runtime`, and `@openrin/admin-ui` (from `openRin/sdk`) plus `@openrin/blog-core` (local blog fast-readers, FTS/tags, and `@openrin/db` table types).
 - **Layer 4 (Themes & server shell)**: `@openrin/theme-classic` provides the default blog theme, and `@openrin/server` provides the empty-shell API runtime.
 - **Layer 5 (Plugins layer)**: 9 platform core plugins from `openRin/sdk` (`admin-console`, `auth`, `turnstile`, `oauth-github`, `renderer-jsx`, `themes`, `notifications`, `modules`, `mcp`) and 12 built-in blog plugins in `plugins/*` (`entries`, `media`, `tags`, `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`, `r2-mirror`; with `admin-console`, `auth`, `entries`, `renderer-jsx`, and `modules` locked, and `entries` owning `/v1/entries` plus blog SSR routes), bundled alongside standalone official and community plugins (such as `openRin/plugin-db-migrator`) via `RIN_PROFILE`, `RIN_BUILTIN_PLUGINS`, and `RIN_PLUGINS` (see [Architecture & Manifest](./plugins/overview.md)).
-- **Layer 6 (Runtime hosts)**: Driven by `rin.config.ts` and `@openrin/cli`, generating `.rin/generated/*` to mount `@openrin/web-host` at the edge (`fetch`, `scheduled`, `queue`, and `email` handlers with `worker-hooks.ts` wiring R2 mirror, feeds, and sitemap hooks) and `@openrin/admin-app` (the dynamic Vue 3 Admin SPA under `/admin/`).
+- **Layer 6 (Runtime hosts)**: Driven by `rin.config.ts` and `@openrin/cli`, generating `.rin/generated/*` to mount `@openrin/web-host` at the edge (`fetch`, `scheduled`, `queue`, and `email` handlers with `worker-hooks.ts` wiring static page cache, feeds, and sitemap hooks) and `@openrin/admin-app` (the dynamic Vue 3 Admin SPA under `/admin/`).
 
 Community themes (such as [Shiue](https://github.com/openRin/theme-shiue)) and plugins live in their own repositories and are bundled in at build time via `RIN_PLUGINS`.
 
@@ -31,7 +31,7 @@ flowchart TB
 ## How Requests Are Handled
 
 1. Static files (`/assets/*`, `/fonts/*`, `/admin/`) are served directly by Cloudflare Static Assets without invoking the Worker.
-2. Public pages (post HTML, feeds, and `/sitemap.xml`) are served from the edge cache and automatically invalidated when content changes. If the [R2 Write-Through Mirror](./r2-mirror.md) is enabled, public reads go directly through CDN and R2 instead.
+2. Public pages (post HTML, feeds, and `/sitemap.xml`) are served from the edge cache and automatically invalidated when content changes. If [Static Page Cache](./r2-mirror.md) is enabled (pre-rendering public pages as static HTML in Cloudflare R2), public reads go directly through CDN and R2 instead.
 3. Small dynamic parts inside a static page (such as view counts) load on demand through `/_live/boot.js`, `/_live/batch`, and `/_live/f`.
 4. `/api/*` and admin actions route to the server plugins; when a public page misses the cache, the server loads the renderer and active theme to build the HTML.
 
@@ -43,7 +43,7 @@ flowchart TD
     Route -->|"/assets/* /fonts/* /admin/"| Assets["ASSETS Static Delivery"]
     Route -->|"/api/mcp or /api/*"| Api["@openrin/server Plugin Routes"]
     Route -->|"/_live/*"| Live["@openrin/edge-core/live Fragments"]
-    Route -->|"Public Pages / Feeds / Sitemap"| Mirror{"R2 Mirror Enabled?"}
+    Route -->|"Public Pages / Feeds / Sitemap"| Mirror{"Static Page Cache Enabled?"}
     Mirror -->|Yes| R2Static["CDN + SITE_BUCKET Static Hit (0 Worker Requests)"]
     Mirror -->|No| EdgeCache{"Edge Cache API Hit & Valid Epoch?"}
     EdgeCache -->|HIT| Cached["Return Cached Response (ETag / 304)"]
@@ -53,7 +53,7 @@ flowchart TD
 
 ## Database, Queue, and Optional Bindings
 
-Rin runs on Cloudflare's Free Tier with a D1 database (`DB`) and a Cloudflare Queue (`TASK_QUEUE`, `max_batch_size: 1`). Every heavy task—Markdown/HTML compilation (`HTMLRewriter` sanitization), AI summaries & batch translation, media URL rewrites (`media:rewrite-urls`), chunked R2 mirror rebuilds, native `CompressionStream` archive processing, and unified notifications (Webhook / Resend / Cloudflare Email Sending)—executes in Queue invocations with a fresh 10ms CPU budget (zero `waitUntil`), ensuring identical behavior across the Admin browser, CLI, and MCP clients. Site-wide mutations (theme switches, site settings, module toggles) mark the mirror dirty (`_rin_mirror_dirty.json`) for a single manual one-click rebuild rather than triggering repeated full rebuilds. The Worker also exposes an `email()` handler (`EmailService` + `API_EMAIL_PLUGIN_IDS` AOT dispatch) for Cloudflare Email Routing plugins such as `openrin/plugin-mailbox`. Passwords use native `node:crypto` `scrypt`, and media uploads support signed R2/S3 `PUT` URLs (`presign` → `PUT` → `complete`).
+Rin runs on Cloudflare's Free Tier with a D1 database (`DB`) and a Cloudflare Queue (`TASK_QUEUE`, `max_batch_size: 1`). Every heavy task—Markdown/HTML compilation (`HTMLRewriter` sanitization), AI summaries & batch translation, media URL rewrites (`media:rewrite-urls`), chunked static page cache rebuilds, native `CompressionStream` archive processing, and unified notifications (Webhook / Resend / Cloudflare Email Sending)—executes in Queue invocations with a fresh 10ms CPU budget (zero `waitUntil`), ensuring identical behavior across the Admin browser, CLI, and MCP clients. Site-wide mutations (theme switches, site settings, module toggles) mark the static cache dirty (`_rin_mirror_dirty.json`) for a single manual one-click refresh rather than triggering repeated full rebuilds. The Worker also exposes an `email()` handler (`EmailService` + `API_EMAIL_PLUGIN_IDS` AOT dispatch) for Cloudflare Email Routing plugins such as `openrin/plugin-mailbox`. Passwords use native `node:crypto` `scrypt`, and media uploads support signed R2/S3 `PUT` URLs (`presign` → `PUT` → `complete`).
 
 ```mermaid
 flowchart LR
@@ -61,7 +61,7 @@ flowchart LR
     DBWrite --> Queue["TASK_QUEUE (max_batch_size: 1)"]
     Queue --> WorkerQ["Queue Consumer (Fresh 10ms CPU Budget)"]
     WorkerQ --> Md["Markdown Compile + HTMLRewriter Sanitize"]
-    WorkerQ --> Mirror["Chunked R2 Mirror (mirror:render-batch -> mirror:finalize)"]
+    WorkerQ --> Mirror["Chunked Static Cache (mirror:render-batch -> mirror:finalize)"]
     WorkerQ --> AsyncJobs["AI Summary / Translation / Webhooks"]
     WorkerQ --> Purge["Invalidate Edge Epoch & Isolate Caches"]
 ```
@@ -74,5 +74,5 @@ If you bind extra Cloudflare services in the Dashboard—such as R2 (`MEDIA_BUCK
 
 - [Core Features](./features.md)
 - [Edge Kernel (`@openrin/edge-core`)](./edge-kernel.md)
-- [R2 Write-Through Mirror](./r2-mirror.md)
+- [Static Page Cache](./r2-mirror.md)
 - [Plugin Architecture & Manifest](./plugins/overview.md)

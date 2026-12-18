@@ -65,7 +65,7 @@ export default defineAdminPlugin({
 - `header:actions`: Topbar action buttons
 - `shell:notices`: Global top banner area (such as pending migrations)
 - `sidebar:footer`: Sidebar footer area (such as current user summary and profile trigger)
-- `root:overlay`: Global overlay components (such as the bottom-right mirror refresh prompt)
+- `root:overlay`: Global overlay components (such as the bottom-right static cache refresh prompt)
 
 ## Kernel Events & Extension Helpers
 

@@ -4,7 +4,7 @@ Welcome to the Rin documentation. All guides are written in standard Markdown so
 
 ## Guides
 
-- [Core Features](./features.md): Edge speed, R2 write-through mirror, ultra-lightweight Free Tier micro-kernel, and empty-shell pluggable architecture.
+- [Core Features](./features.md): Edge speed, Static Page Cache, ultra-lightweight Free Tier micro-kernel, and empty-shell pluggable architecture.
 - [Quick Start](./guide/quick-start.md): Deploy to Cloudflare Workers + D1 or start a local development environment.
 - [Deploy Guide](./guide/deploy.md): Deploy to Cloudflare Workers with `openRin/rin-template`, choose a release channel, and configure media storage.
 - [Migrating from Rin v0.3.x](./guide/migration-v0.md): Export from the archived `legacy` branch (`v0.3.2`) and migrate cleanly to Rin v1.
@@ -20,7 +20,7 @@ Welcome to the Rin documentation. All guides are written in standard Markdown so
   - [Best Practices & Pitfalls](./plugins/best-practices.md)
   - [Testing & Publishing](./plugins/testing-and-publishing.md)
 - [API & MCP](./guide/api-and-mcp.md): Create access tokens, call the REST API, and connect AI clients.
-- [R2 Write-Through Mirror](./r2-mirror.md): Serve public pages from Cloudflare CDN and R2 without hitting the Worker on every read.
+- [Static Page Cache](./r2-mirror.md): Pre-render public pages as static HTML in Cloudflare R2 and serve them through CDN without hitting the Worker on every read.
 - [Architecture](./architecture.md): Repository layout, how requests are handled, and optional Cloudflare bindings.
 - [Edge Core](./edge-kernel.md): Overview of Rin's underlying `@openrin/edge-core` runtime layer and how to use it standalone.
 

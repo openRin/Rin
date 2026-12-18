@@ -1,6 +1,6 @@
-# R2 Static Mirror
+# Static Page Cache
 
-`r2-mirror` (`@openrin/plugin-r2-mirror`) is Rin's write-through static site mirror and R2 cache-header configuration plugin. When a mirror R2 bucket (`SITE_BUCKET`) is bound, it pre-renders public SSR pages, RSS/Atom/JSON feeds, `sitemap.xml`, and `robots.txt` into R2 for ultra-fast static delivery. On content mutations, it uses `TASK_QUEUE` to incrementally or fully re-render affected paths in chunks and optionally purge Cloudflare Zone edge caches.
+`r2-mirror` (`@openrin/plugin-r2-mirror`) is Rin's Static Page Cache and R2 cache-header configuration plugin. When a static page cache R2 bucket (`SITE_BUCKET`) is bound, it pre-renders public SSR pages, RSS/Atom/JSON feeds, `sitemap.xml`, and `robots.txt` into Cloudflare R2 for static-site speed with near-zero Worker CPU and D1 reads. On content mutations, it uses `TASK_QUEUE` to incrementally or fully re-render affected paths in chunks and optionally purge Cloudflare Zone edge caches.
 
 ## Architecture & Directory Layout
 
@@ -15,7 +15,7 @@ plugins/r2-mirror/
     ├── admin.ts                             # Admin entry: settings cards, bottom-right floating prompt & response header hook
     ├── server/
     │   ├── routes.ts                        # GET /status and POST /sync admin routes
-    │   ├── mirror.ts                        # Mirror sync helpers re-export
+    │   ├── mirror.ts                        # Static page cache sync helpers re-export
     │   ├── mirror-hooks.ts                  # Worker hooks: onApiKernelInit / onAfterApiMutation / onQueueBatch
     │   ├── mirror-queue.ts                  # mirror:sync deduplication & coalescing dispatcher
     │   └── types.ts                         # MirrorSyncHandler contract
@@ -28,11 +28,11 @@ plugins/r2-mirror/
     │   ├── sync-direct.ts                   # Direct sync runner
     │   └── types.ts                         # Manifest, progress, dirty key & batch size constants
     └── admin/
-        ├── SiteMirrorSettingsSection.vue    # "Site Mirror" settings section
+        ├── SiteMirrorSettingsSection.vue    # "Static Page Cache" settings section
         ├── SiteMirrorCard.vue               # Status summary, progress bar & manual full sync trigger
-        ├── R2CacheSettingsSection.vue       # R2 Cache-Control policy editor
-        ├── MirrorSystemNotice.vue           # Fixed bottom-right floating rebuild prompt (root:overlay slot)
-        └── use-mirror-sync.ts               # Polling & rebuild-state reactive store
+        ├── R2CacheSettingsSection.vue       # Cache Policy (Cache-Control) editor
+        ├── MirrorSystemNotice.vue           # Fixed bottom-right floating refresh prompt (root:overlay slot)
+        └── use-mirror-sync.ts               # Polling & refresh-state reactive store
 ```
 
 ### Worker Lifecycle Integration (`worker-hooks.ts`)
@@ -44,7 +44,7 @@ The site's root `worker-hooks.ts` binds three hooks into `@openrin/web-host`:
    - `scope === "none"` (analytics, media, tokens, notifications, migrations, and any unknown route outside the site-wide allowlist): ignored.
    - `scope === "entry" | "comment" | "moments" | "friends"` (including multi-entry batches like `entry:1,2` / `comment:1,2`, incremental `/:slug` updates for legacy `type='page'` rows, and declarative `/api/v1/admin/resources/{friends,moments}/*` routes): forwards `X-D1-Bookmark` (preserving D1 read-after-write consistency) and enqueues a `mirror:sync` incremental job without escalating to a full rebuild.
    - `scope === "full"` (strictly allowlisted site-wide routes—theme, site settings including navigation menu, modules, import, auth profile, demo rollback): writes `_rin_mirror_dirty.json` to R2 and sets `X-Rin-Mirror-Rebuild-Required: 1` on the response so admins can trigger one consolidated full rebuild from the bottom-right floating prompt.
-3. `onQueueBatch: handleMirrorQueueBatch` — Consumes `mirror:sync`, `mirror:render-batch`, and `mirror:finalize`, and reacts to default queue tasks `entries:compile-translation` (triggers per-entry incremental sync) and `media:rewrite-urls` (marks mirror dirty).
+3. `onQueueBatch: handleMirrorQueueBatch` — Consumes `mirror:sync`, `mirror:render-batch`, and `mirror:finalize`, and reacts to default queue tasks `entries:compile-translation` (triggers per-entry incremental sync) and `media:rewrite-urls` (marks static cache dirty).
 
 ## Manifest & Capabilities
 
@@ -63,7 +63,7 @@ Server dependencies: `inject: { required: ["router"], optional: ["mirrorSync"] }
 
 ### Settings Section (`admin:settings-sections`)
 
-`src/server.ts` appends the `r2Cache` section stored in `site_settings` under `r2.cache` (`SETTING_KEYS.R2_CACHE_CONFIG`), controlling `Cache-Control` headers written to mirrored R2 objects and invalidating meta setting caches via `invalidateMetaSettingCaches` on write.
+`src/server.ts` appends the `r2Cache` section stored in `site_settings` under `r2.cache` (`SETTING_KEYS.R2_CACHE_CONFIG`), controlling `Cache-Control` headers written to cached R2 objects and invalidating meta setting caches via `invalidateMetaSettingCaches` on write.
 
 ## HTTP API, Queue & R2 Metadata Contracts
 
@@ -74,7 +74,7 @@ All routes require `site:manage`:
 | Method & Path | Description |
 | --- | --- |
 | `GET /api/v1/admin/mirror/status` | Returns `MirrorStatusDTO`: `bound`, `bindingName`, `initialized`, `pageCount`, `epoch`, `siteOrigin`, `job` (stale `running` jobs older than 120s are reported as timed-out failures), `needsRebuild`, and `dirtyUpdatedAt`. |
-| `POST /api/v1/admin/mirror/sync` | Enqueues a full mirror rebuild. Requires `SITE_BUCKET` and `TASK_QUEUE`. Supports `?background=1` and returns `202 Accepted` with the initial `job`. |
+| `POST /api/v1/admin/mirror/sync` | Enqueues a full static page cache rebuild. Requires `SITE_BUCKET` and `TASK_QUEUE`. Supports `?background=1` and returns `202 Accepted` with the initial `job`. |
 
 ### Queue Task Types
 
@@ -92,7 +92,7 @@ All routes require `site:manage`:
   - `/en/archive` -> `en/archive/index.html`
   - Exact feed/meta files (`robots.txt`, `sitemap.xml`, `rss.xml`, `atom.xml`, `feed.json`, and localized variants) keep their literal path as the R2 key.
 - **Metadata objects**:
-  - `_rin_mirror_manifest.json`: Current `epoch`, full mirrored key list, and `entryKeys` map.
+  - `_rin_mirror_manifest.json`: Current `epoch`, full cached key list, and `entryKeys` map.
   - `_rin_mirror_progress.json`: Live progress for chunked background syncs.
   - `_rin_mirror_dirty.json`: Tracks full-rebuild-required mutations.
 
@@ -104,13 +104,13 @@ All routes require `site:manage`:
 
 ## Database Tables & Migrations
 
-No dedicated database tables or migrations. Cache policy lives in `site_settings` (`r2.cache`), while mirror manifests and job progress are stored in the bound R2 bucket.
+No dedicated database tables or migrations. Cache policy lives in `site_settings` (`r2.cache`), while static page manifests and job progress are stored in the bound R2 bucket.
 
 ## Configuration & Extension Examples
 
 1. Bind `SITE_BUCKET` (R2) and `TASK_QUEUE` (Cloudflare Queue) in `wrangler.jsonc`, and set `SITE_ORIGIN` (e.g., `https://blog.example.com`) so background queue consumers know the canonical origin.
-2. Optionally configure Cloudflare Zone Purge credentials to evict stale edge cache entries after mirror updates.
-3. Custom plugins should use the typed helpers from `@openrin/server/cache-scope` to control mirror invalidation precisely (avoid hardcoding raw header strings):
+2. Optionally configure Cloudflare Zone Purge credentials to evict stale edge cache entries after static cache updates.
+3. Custom plugins should use the typed helpers from `@openrin/server/cache-scope` to control static cache invalidation precisely (avoid hardcoding raw header strings):
 
 ```ts
 import {
@@ -120,14 +120,14 @@ import {
   skipD1Bookmark,
 } from "@openrin/server/cache-scope";
 
-// Skip mirror sync across an internal or analytics route group
+// Skip static cache sync across an internal or analytics route group
 app.use("*", cacheScopeMiddleware("none"));
 
 // Incrementally re-render one or more entries and their dependent lists/feeds
 setCacheScope(c, resourceCacheScope("entry", entryId));
 setCacheScope(c, resourceCacheScope("comment", entryIds));
 
-// Defer static mirror sync when the plugin enqueues updates itself (X-Rin-Cache-Defer-Sync)
+// Defer static cache sync when the plugin enqueues updates itself (X-Rin-Cache-Defer-Sync)
 setCacheScope(c, resourceCacheScope("entry", entryId), { deferStaticSync: true });
 
 // Optionally skip D1 read-replication session bookmark propagation

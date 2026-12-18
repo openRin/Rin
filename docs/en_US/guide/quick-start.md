@@ -8,7 +8,7 @@ Rin runs on the Cloudflare Workers, D1, and Queues free tier. You do not need yo
 
 1. Open [`openRin/rin-template`](https://github.com/openRin/rin-template) and click **Use this template** to create your own blog repository.
 2. Add `CLOUDFLARE_API_TOKEN` (with **Workers Scripts**, **D1**, and **Queues** Edit permissions plus **Account Settings** Read) and `CLOUDFLARE_ACCOUNT_ID` under **Actions → Secrets**.
-3. Run the deploy workflow and open `https://<your-worker>.workers.dev/admin/setup`. If you have a custom domain, add `SITE_DOMAIN` later to enable the [R2 Write-Through Mirror](../r2-mirror.md).
+3. Run the deploy workflow and open `https://<your-worker>.workers.dev/admin/setup`. If you have a custom domain, add `SITE_DOMAIN` later to enable [Static Page Cache](../r2-mirror.md) (pre-renders public pages as static HTML in Cloudflare R2 for static-site speed with near-zero Worker CPU and D1 reads).
 
 > [!TIP]
 > Upgrading from Rin v0 (`legacy` branch)? Follow the dedicated [Migrating from Rin v0.3.x](./migration-v0.md) guide.
@@ -38,6 +38,6 @@ Once running:
 - Learn everyday writing and Admin workflows: [Blogger User Handbook](./user-handbook.md).
 - Optimize free-tier usage, caching, and security: [Operational Best Practices](./best-practices.md).
 - Explore all built-in capabilities: [Features Overview](../features.md).
-- Serve public pages from R2 behind your own domain: [R2 Write-Through Mirror](../r2-mirror.md).
+- Serve public pages as static HTML from R2 behind your own domain: [Static Page Cache](../r2-mirror.md).
 - Install themes and plugins: [Community Plugins & Themes](./plugins.md) and [Plugin Architecture & Manifest](../plugins/overview.md).
 - Connect scripts or AI clients: [API Tokens & MCP Server](./api-and-mcp.md).

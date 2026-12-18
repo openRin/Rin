@@ -1,20 +1,20 @@
 export const r2MirrorAdmin = {
   adminSettings: {
-    mirrorBannerTitle: "初回の静的ミラー同期を推奨",
-    mirrorBannerBadge: "初回未同期",
+    mirrorBannerTitle: "初回の静的ページキャッシュ生成を推奨",
+    mirrorBannerBadge: "初回未生成",
     mirrorBannerDesc:
-      "静的ミラーバケット（{{name}}）がバインドされていますが、初回ミラーが未実行です。今すぐ全量同期すると、以降の更新は自動で差分同期されます。",
-    mirrorStaleTitle: "サイト静的ミラーの更新が必要です",
+      "静的ページキャッシュ用バケット（{{name}}）がバインドされていますが、初回キャッシュが未生成です。今すぐ全量生成すると、以降の更新は自動で差分更新されます。",
+    mirrorStaleTitle: "静的ページキャッシュの更新が必要です",
     mirrorStaleBadge: "更新待ち",
     mirrorStaleDesc:
-      "テーマ、サイト設定、モジュールなどのサイト全体に関わる変更は保存されましたが、R2 静的ミラーにはまだ反映されていません。すべての調整を終えてから、一括で再構築してください。",
-    mirrorRebuildNow: "静的ミラーを更新",
+      "テーマ、サイト設定、モジュールなどのサイト全体に関わる変更は保存されましたが、R2 の静的ページキャッシュにはまだ反映されていません。すべての調整を終えてから、一括で更新してください。",
+    mirrorRebuildNow: "静的キャッシュを更新",
     mirrorRebuildRequiredToast:
-      "変更を保存しました。サイト全体の変更は自動再構築されません。調整完了後、右下の案内から「静的ミラーを更新」をクリックしてください。",
-    mirrorSection: "R2 静的ミラー",
-    r2CacheSection: "R2 キャッシュポリシー",
+      "変更を保存しました。サイト全体の変更は自動再生成されません。調整完了後、右下の案内から「静的キャッシュを更新」をクリックしてください。",
+    mirrorSection: "静的ページキャッシュ",
+    r2CacheSection: "キャッシュポリシー",
     r2CacheSectionDesc:
-      "R2 静的ミラーおよびメディアオブジェクトの Cache-Control ヘッダーを設定します。HTML ページは既定で max-age なし（no-cache）です。保存するとミラーが更新待ちになり、「静的ミラーを更新」で反映されます。",
+      "R2 上の静的 HTML ページおよびメディアオブジェクトの Cache-Control ヘッダーを設定します。HTML ページは既定で max-age なし（no-cache）です。保存するとキャッシュが更新待ちになり、「静的キャッシュを更新」で反映されます。",
     r2CacheHtmlTitle: "HTML ページ",
     r2CacheHtmlDesc: "記事、固定ページ、ホーム、アーカイブ、タグ（既定は no-cache）",
     r2CacheFeedsTitle: "フィード & サイトマップ",
@@ -34,17 +34,18 @@ export const r2MirrorAdmin = {
     r2CacheCustomHeader: "カスタム Cache-Control 値",
     r2CachePreview: "適用ヘッダー",
     mirrorSectionDesc:
-      "ライトスルーミラーは記事の投稿・編集・コメントを自動で差分同期します。テーマ変更、サイト設定、モジュール切替、一括インポートなどサイト全体の変更時は、調整後にワンクリックで全量再構築できます。",
-    mirrorSyncedPages: "{{count}} ページ同期済み",
-    mirrorSyncNow: "今すぐミラー同期",
-    mirrorRebuild: "全量再同期",
-    mirrorSyncing: "同期中...",
-    mirrorSynced: "ミラー同期完了：{{written}} 件書き込み（{{durationMs}} ms）",
-    mirrorSyncFailed: "静的ミラーの同期に失敗しました",
-    mirrorSyncStarted: "バックグラウンド同期を開始しました。ページを閉じても問題ありません。",
-    mirrorProgressPreparing: "バックグラウンド同期を準備中...",
+      "公開ページを静的 HTML として Cloudflare R2 に事前生成し、静的サイト並みの速度で配信します。記事の投稿・編集・コメントは自動で差分更新され、テーマ変更・サイト設定・モジュール切替・一括インポートなどのサイト全体の変更時はワンクリックで全量再生成できます。",
+    mirrorSyncedPages: "{{count}} ページキャッシュ済み",
+    mirrorSyncNow: "静的キャッシュを生成",
+    mirrorRebuild: "全量再生成",
+    mirrorSyncing: "生成中...",
+    mirrorSynced: "静的ページキャッシュ更新完了：{{written}} 件書き込み（{{durationMs}} ms）",
+    mirrorSyncFailed: "静的ページキャッシュの更新に失敗しました",
+    mirrorSyncStarted:
+      "バックグラウンドでのキャッシュ生成を開始しました。ページを閉じても問題ありません。",
+    mirrorProgressPreparing: "バックグラウンドでのキャッシュ生成を準備中...",
     mirrorProgressRunning:
-      "バックグラウンドで同期中：{{completed}} / {{total}} ページ（{{percent}}%）",
+      "バックグラウンドでキャッシュ生成中：{{completed}} / {{total}} ページ（{{percent}}%）",
     mirrorBackgroundHint:
       "Cloudflare Workers のバックグラウンドで実行されるため、このページを閉じても処理は継続されます。",
   },

@@ -34,7 +34,7 @@ Rin 的博客业务能力全部以标准插件与主题包的形式实现，与�
 | `analytics-insights` | [统计图表](./analytics-insights.md) | 是 | 否 | `plugins/analytics-insights` | 访问与评论时序堆叠图表及 Cron 自动分层压缩 |
 | `ai-summary` | [AI 摘要](./ai-summary.md) | 否 | 否 | `plugins/ai-summary` | 基于 Workers AI 或 OpenAI 兼容接口的异步文章摘要生成 |
 | `importer` | [内容导入](./importer.md) | 是 | 否 | `plugins/importer` | Markdown、WordPress XML 与 Rin JSON 归档数据的导入与导出 |
-| `r2-mirror` | [R2 站点镜像](./r2-mirror.md) | 是 | 否 | `plugins/r2-mirror` | R2 写穿透静态站点镜像同步、全站重建与缓存策略管理 |
+| `r2-mirror` | [静态页面加速](./r2-mirror.md) | 是 | 否 | `plugins/r2-mirror` | 将公开页面预渲染为静态 HTML 存入 Cloudflare R2，实现静态页面加速与缓存策略管理 |
 
 ### 主题（Themes）
 

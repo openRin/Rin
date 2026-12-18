@@ -28,8 +28,9 @@ export const r2CacheSettingsSection = createJsonSettingsSection<R2CacheConfig>({
 
 export const r2MirrorServerPlugin = defineServerPlugin({
   id: "r2-mirror",
-  name: "R2 Site Mirror",
-  description: "R2 static site mirror sync and cache header settings",
+  name: "Static Page Cache",
+  description:
+    "Pre-render public pages to Cloudflare R2 for static-site speed and cache header settings",
   defaultEnabled: true,
   inject: { required: ["router"], optional: ["mirrorSync"] },
   apply(ctx) {

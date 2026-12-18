@@ -1,20 +1,20 @@
 export const r2MirrorAdmin = {
   adminSettings: {
-    mirrorBannerTitle: "Initial R2 Mirror Sync Recommended",
+    mirrorBannerTitle: "Generate Initial Static Page Cache",
     mirrorBannerBadge: "Initial Sync",
     mirrorBannerDesc:
-      "Static mirror bucket ({{name}}) is bound, but initial HTML pages have not been mirrored yet. Sync once to populate the mirror; future edits sync automatically.",
-    mirrorStaleTitle: "Site static mirror needs refresh",
+      "Static page cache bucket ({{name}}) is bound, but no static HTML pages have been generated yet. Sync once to populate the cache; future edits update automatically.",
+    mirrorStaleTitle: "Static page cache needs refresh",
     mirrorStaleBadge: "Needs refresh",
     mirrorStaleDesc:
-      "Site-wide changes (such as theme, settings, or modules) have been saved but are not yet synced to the R2 static mirror. Finish all adjustments first, then click once to rebuild.",
-    mirrorRebuildNow: "Refresh Site Mirror",
+      "Site-wide changes (such as theme, settings, or modules) have been saved but are not yet reflected in the R2 static page cache. Finish all adjustments first, then refresh once.",
+    mirrorRebuildNow: "Refresh Static Cache",
     mirrorRebuildRequiredToast:
-      'Changes saved. Site-wide updates wait for a manual rebuild—click "Refresh Site Mirror" in the bottom-right prompt once you finish adjusting.',
-    mirrorSection: "R2 Static Mirror",
-    r2CacheSection: "R2 Cache Policy",
+      'Changes saved. Site-wide updates wait for a manual refresh—click "Refresh Static Cache" in the bottom-right prompt once you finish adjusting.',
+    mirrorSection: "Static Page Cache",
+    r2CacheSection: "Cache Policy",
     r2CacheSectionDesc:
-      'Configure Cache-Control headers for R2 static mirror pages and media objects. HTML pages omit max-age by default (no-cache); saving marks the static mirror for refresh—click "Refresh Site Mirror" when ready.',
+      'Configure Cache-Control headers for cached static HTML pages and media objects in R2. HTML pages omit max-age by default (no-cache); saving marks the static cache for refresh—click "Refresh Static Cache" when ready.',
     r2CacheHtmlTitle: "HTML Pages",
     r2CacheHtmlDesc: "Posts, pages, home, archives, and tags (no-cache by default, no max-age)",
     r2CacheFeedsTitle: "Feeds & Sitemap",
@@ -34,17 +34,17 @@ export const r2MirrorAdmin = {
     r2CacheCustomHeader: "Custom Cache-Control header",
     r2CachePreview: "Effective header",
     mirrorSectionDesc:
-      "Write-through mirroring syncs individual posts, edits, and comments automatically. Site-wide changes (themes, settings, modules, or imports) mark the mirror as needing a manual one-click full rebuild.",
-    mirrorSyncedPages: "{{count}} pages mirrored",
-    mirrorSyncNow: "Sync Mirror Now",
-    mirrorRebuild: "Rebuild Mirror",
+      "Pre-renders public pages as static HTML in Cloudflare R2 for static-site speed. Individual posts, edits, and comments update automatically; site-wide changes (themes, settings, modules, or imports) mark the cache for a manual one-click full refresh.",
+    mirrorSyncedPages: "{{count}} static pages cached",
+    mirrorSyncNow: "Sync Static Cache",
+    mirrorRebuild: "Rebuild Static Cache",
     mirrorSyncing: "Syncing...",
-    mirrorSynced: "Mirror synced: {{written}} file(s) written in {{durationMs}} ms.",
-    mirrorSyncFailed: "Failed to sync static mirror",
-    mirrorSyncStarted: "Background mirror sync started — safe to leave or close this tab.",
-    mirrorProgressPreparing: "Preparing background mirror sync...",
+    mirrorSynced: "Static page cache updated: {{written}} file(s) written in {{durationMs}} ms.",
+    mirrorSyncFailed: "Failed to update static page cache",
+    mirrorSyncStarted: "Background static cache refresh started — safe to leave or close this tab.",
+    mirrorProgressPreparing: "Preparing background static cache refresh...",
     mirrorProgressRunning:
-      "Syncing static mirror in background: {{completed}} / {{total}} pages ({{percent}}%)",
+      "Refreshing static page cache in background: {{completed}} / {{total}} pages ({{percent}}%)",
     mirrorBackgroundHint:
       "Runs in the background on Cloudflare Workers — you can safely leave this page or close your browser.",
   },

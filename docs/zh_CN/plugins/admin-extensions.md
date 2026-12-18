@@ -68,7 +68,7 @@ export default defineAdminPlugin({
 - `header:actions`：后台顶栏操作区
 - `shell:notices`：全局顶部系统通知横幅区域（如数据库迁移提醒）
 - `sidebar:footer`：后台侧边栏底部区域（如当前登录用户信息与个人设置入口）
-- `root:overlay`：全局浮层组件（如右下角镜像刷新浮动提示）
+- `root:overlay`：全局浮层组件（如右下角静态缓存刷新浮动提示）
 
 ## 管理端内核事件与扩展 API
 

@@ -6,9 +6,12 @@ Rin bundles plugins and themes at build time during `bun run build`, so there is
 
 ### Via Admin (GitHub App)
 
-1. Open **Admin → Modules**, click **Create GitHub App**, and install it on your Rin repository.
-2. Add a plugin or theme repository such as `openRin/theme-shiue#main`.
-3. Click **Deploy**, and Admin will update the repository variable and trigger a GitHub Actions build.
+1. Open **Admin → Modules** and switch to the **Deploy & Updates** tab (alongside **Built-in** and **Community**), click **Create GitHub App**, and install it on your Rin repository.
+2. Add a plugin or theme repository such as `openRin/theme-shiue#main`, or switch release channels (`release` / `rc` / `alpha` / `nightly` / source-built `dev`) on the same tab.
+3. Click **Deploy**, and Admin will update the repository variables and trigger a GitHub Actions build.
+
+> [!WARNING]
+> Before switching to the source-built `dev` channel (built directly from `openRin/Rin` and `openRin/sdk` `main`) under **Deploy & Updates**, always export a `.zip` backup or back up your D1 database. The `dev` channel is unstable and not recommended for production sites.
 
 ### Manually via `RIN_PLUGINS`
 
@@ -30,7 +33,7 @@ RIN_PLUGINS="local:./my-plugin" bun run build
 
 ### Pruning Built-in Plugins
 
-Rin bundles 21 default built-in plugins (9 platform core plugins from `openRin/sdk` + 12 built-in blog plugins) plus the `classic` theme; all blog packages and `@openrin/preset-blog` are published to npm across four channels (`release`, `rc`, `alpha`, and `nightly`; `dev` is source-only on `main`).
+Rin bundles 21 default built-in plugins (9 platform core plugins from `openRin/sdk` + 12 built-in blog plugins) plus the `classic` theme; all blog packages and `@openrin/preset-blog` are published to npm across four channels (`release`, `rc`, `alpha`, and `nightly`), and `RIN_VERSION` plus the Admin **Deploy & Updates** tab also let you select the source-built `dev` channel (built directly from `main` in CI; never published to npm).
 
 In your official template repository (`openRin/rin-template` using `@openrin/preset-blog`), pass a custom `plugins` list to `defineBlogAppConfig({ plugins: [...] })` in `rin.config.ts`. In contributor source checkouts or CI, you can also override the bundled set with `RIN_BUILTIN_PLUGINS`:
 
@@ -67,7 +70,7 @@ RIN_BUILTIN_PLUGINS="admin-console,auth,entries,media,renderer-jsx,themes,module
 | `importer` | Enabled | Markdown, WordPress XML, and Rin `.zip` backup import/export |
 | `notifications` | Enabled | Unified Notification Hub (Webhook, Resend, Cloudflare Email Sending, and plugin channels) |
 | `mcp` | Enabled | Built-in Streamable HTTP MCP server (`/api/mcp`) |
-| `r2-mirror` | Enabled | Write-through R2 static site mirror sync, rebuilds, and cache header settings |
+| `r2-mirror` | Enabled | Pre-render public pages as static HTML in Cloudflare R2 for static-site speed and cache header settings |
 
 > [!NOTE]
 > The Edge Status suite (`monitors`, `incidents`, `status-page`, `theme-status`) has been moved to the standalone [`openRin/stats`](https://github.com/openRin/stats) repository.

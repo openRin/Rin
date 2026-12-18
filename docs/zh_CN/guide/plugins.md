@@ -6,9 +6,12 @@ Rin 的插件和主题会在 `bun run build` 时静态打包进项目，运行�
 
 ### 在管理后台管理（GitHub App）
 
-1. 打开 **管理后台 → 功能模块**，点击 **创建 GitHub App** 并授权安装到你的 Rin 仓库。
-2. 在插件列表中填入仓库地址，例如 `openRin/theme-shiue#main`。
-3. 点击 **立即部署**，后台会自动更新环境变量并触发 GitHub Actions 重新构建部署。
+1. 打开 **管理后台 → 功能模块**，切换到 **部署与更新** 标签页（与 **内置模块**、**社区扩展** 并列），点击 **创建 GitHub App** 并授权安装到你的 Rin 仓库。
+2. 在插件列表中填入仓库地址，例如 `openRin/theme-shiue#main`，也可在同一标签页中切换发布频道（`release` / `rc` / `alpha` / `nightly` / 源码构建 `dev`）。
+3. 点击 **立即部署**，后台会自动更新仓库变量并触发 GitHub Actions 重新构建部署。
+
+> [!WARNING]
+> 在 **部署与更新** 中切换至源码构建的 `dev` 频道（直接构建 `openRin/Rin` 与 `openRin/sdk` 的 `main` 分支）前，请务必先导出 `.zip` 归档或备份 D1 数据库；`dev` 频道包含未定稿变更，不建议用于生产站点。
 
 ### 手动配置 `RIN_PLUGINS`
 
@@ -30,7 +33,7 @@ RIN_PLUGINS="local:./my-plugin" bun run build
 
 ### 裁剪内置插件
 
-Rin 默认打包 21 个内置插件（9 个来自 `openRin/sdk` 的平台通用插件 + 12 个博客内置插件）以及 `classic` 主题；它们与 `@openrin/preset-blog` 均已作为 `@openrin/*` npm 包同步发布至 `release`、`rc`、`alpha` 与 `nightly` 四个频道（`dev` 为纯源码 `main` 分支，不发布至 npm）。
+Rin 默认打包 21 个内置插件（9 个来自 `openRin/sdk` 的平台通用插件 + 12 个博客内置插件）以及 `classic` 主题；它们与 `@openrin/preset-blog` 均已作为 `@openrin/*` npm 包同步发布至 `release`、`rc`、`alpha` 与 `nightly` 四个 npm 频道，此外在 `RIN_VERSION` 与后台 **部署与更新** 标签页中还支持选择由 CI 直接从 `main` 分支源码构建的 `dev` 频道（不发布至 npm）。
 
 在官方模板仓库（`openRin/rin-template`，仅安装 `@openrin/preset-blog`）中，可以在 `rin.config.ts` 里调用 `defineBlogAppConfig({ plugins: [...] })` 覆写插件列表；在源码贡献环境或 CI 中也可以显式设置 `RIN_BUILTIN_PLUGINS` 裁剪内置插件：
 
@@ -67,7 +70,7 @@ RIN_BUILTIN_PLUGINS="admin-console,auth,entries,media,renderer-jsx,themes,module
 | `importer` | 启用 | Markdown、WordPress XML 与 Rin `.zip` 备份导入导出 |
 | `notifications` | 启用 | 统一通知中心（支持 Webhook、Resend 与 Cloudflare 邮件发送及插件扩展） |
 | `mcp` | 启用 | 内置 Streamable HTTP MCP 服务端（`/api/mcp`） |
-| `r2-mirror` | 启用 | R2 写穿透静态站点镜像同步、全站重建与缓存策略管理 |
+| `r2-mirror` | 启用 | 将公开页面预渲染为静态 HTML 存入 Cloudflare R2，实现静态页面加速与缓存策略管理 |
 
 > [!NOTE]
 > Edge Status 状态监控套件（`monitors`、`incidents`、`status-page`、`theme-status`）已拆分至独立仓库 [`openRin/stats`](https://github.com/openRin/stats) 维护。

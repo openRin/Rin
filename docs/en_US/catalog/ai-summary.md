@@ -92,7 +92,7 @@ This plugin does not mount its own HTTP router; it integrates cleanly with `entr
 No dedicated tables or migrations. Persistence runs as an atomic 2-statement D1 `batch`:
 
 1. `UPDATE entry_translations SET ai_summary = ?, updated_at = ? WHERE id = ?`
-2. `prepareCacheEpochBumpStatement(db, nowIso)` to invalidate edge and R2 mirror caches.
+2. `prepareCacheEpochBumpStatement(db, nowIso)` to invalidate edge and static page caches.
 
 ## Configuration & Extension
 

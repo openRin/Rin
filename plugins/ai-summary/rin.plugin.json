@@ -18,7 +18,7 @@
       "description": "Workers AI や OpenAI 互換 API による記事要約・翻訳"
     }
   },
-  "version": "1.0.1-alpha29",
+  "version": "1.0.1-alpha30",
   "author": "Rin",
   "defaultEnabled": false,
   "server": "./src/server.ts",

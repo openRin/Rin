@@ -6,14 +6,14 @@ This playbook summarizes recommended configurations and day-to-day operational p
 
 Rin runs out of the box with zero paid bindings. Follow these practices to minimize Worker invocations and CPU time:
 
-1. **Enable the R2 Write-Through Mirror (`SITE_BUCKET`)**
-   - Once you attach a custom domain via `SITE_DOMAIN`, public posts, archives, RSS feeds, and sitemaps are served directly from Cloudflare CDN + R2 without consuming daily Worker request quotas.
+1. **Enable Static Page Cache (`SITE_BUCKET`)**
+   - Once you attach a custom domain via `SITE_DOMAIN`, public posts, archives, RSS feeds, and sitemaps are pre-rendered as static HTML in Cloudflare R2 and served directly through CDN without consuming daily Worker request quotas.
    - Only Admin actions, search queries, comment submissions, and `/api/*` calls hit the Worker.
 2. **Create D1 in the Closest Region to Your Readers**
    - Automated deployment defaults new D1 databases to `apac` (`D1_LOCATION=apac`), overridable via `D1_LOCATION=wnam|enam|weur|eeur|apac|oc`.
    - If your database was created in a distant region, migrate it using the standalone official plugin `openRin/plugin-db-migrator#main` (see the [Deploy Guide](./deploy.md)).
 3. **Keep Queue Batch Size at `1` (`max_batch_size: 1`)**
-   - Keeping `max_batch_size: 1` on `TASK_QUEUE` ensures mirror rendering, AI summaries, and batch translations complete safely within the Cloudflare Free Tier 10ms CPU limit.
+   - Keeping `max_batch_size: 1` on `TASK_QUEUE` ensures static page pre-rendering, AI summaries, and batch translations complete safely within the Cloudflare Free Tier 10ms CPU limit.
 4. **Trim Unused Built-in Plugins (`RIN_BUILTIN_PLUGINS`)**
    - If you do not need Moments, Friends, or Insights, set `RIN_BUILTIN_PLUGINS` at build time to bundle only the plugins you use, reducing bundle size and cold-start overhead.
    - `ai-summary` is disabled by default; keep it disabled unless you actively use automatic post summaries.
@@ -22,7 +22,7 @@ Rin runs out of the box with zero paid bindings. Follow these practices to minim
 
 ## Caching & Freshness Strategy
 
-Under **Admin → Site Settings → R2 Cache Policy**, configure each resource group according to its update pattern:
+Under **Admin → Site Settings → Cache Policy**, configure each resource group according to its update pattern:
 
 | Resource Group | Recommended Policy | Rationale |
 | :--- | :--- | :--- |
@@ -31,7 +31,7 @@ Under **Admin → Site Settings → R2 Cache Policy**, configure each resource g
 | **Static Media** (`media`) | `public, max-age=31536000, immutable` | Long-term immutable caching for fingerprinted assets and uploaded media |
 
 > [!TIP]
-> Site-wide changes (such as bulk imports, theme switches, or cache rule updates) mark the mirror as needing refresh—click **Refresh Site Mirror** once in the bottom-right prompt after finishing all adjustments.
+> Site-wide changes (such as bulk imports, theme switches, or cache rule updates) mark the static page cache as needing refresh—click **Refresh Static Cache** once in the bottom-right prompt after finishing all adjustments.
 
 ---
 
@@ -65,7 +65,7 @@ Under **Admin → Site Settings → R2 Cache Policy**, configure each resource g
 | Symptom | Likely Cause | Resolution |
 | :--- | :--- | :--- |
 | `Error 1014` or `InternalError` right after binding an R2 custom domain | Cloudflare edge SSL certificate is still provisioning | Normal during initial setup; wait 1–5 minutes and refresh |
-| Public site shows stale HTML after publishing | `TASK_QUEUE` is still processing, or `html` R2 cache policy has a long `max-age` | Verify `TASK_QUEUE` binding; keep `html` policy at `no-cache` and click **Rebuild Mirror** in **Site Settings** |
+| Public site shows stale HTML after publishing | `TASK_QUEUE` is still processing, or `html` cache policy has a long `max-age` | Verify `TASK_QUEUE` binding; keep `html` policy at `no-cache` and click **Rebuild Static Cache** in **Site Settings** |
 | High D1 read/write latency | D1 database was created in a distant region | Install `openRin/plugin-db-migrator#main` and migrate to a closer region (e.g., `apac`); see [Deploy Guide](./deploy.md) |
 | AI summary not generated on publish | `ai-summary` is disabled by default, or no AI provider is configured | Enable `ai-summary` in **Admin → Modules**, turn on `autoSummarizeOnPublish`, and verify `AI` binding or external API settings |
 | Media upload fails | Missing `MEDIA_BUCKET` binding or S3 CORS / access host misconfiguration | Check `MEDIA_BUCKET` binding and `s3AccessHost` (e.g., `https://media.example.com`) using a separate domain from `SITE_BUCKET` |
