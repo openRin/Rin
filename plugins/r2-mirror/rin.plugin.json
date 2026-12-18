@@ -18,7 +18,7 @@
       "description": "公開ページを Cloudflare R2 に事前生成して高速配信とキャッシュヘッダー設定を行う"
     }
   },
-  "version": "1.0.1-alpha30",
+  "version": "1.0.1",
   "author": "Rin",
   "defaultEnabled": true,
   "server": "./src/server.ts",

@@ -1,6 +1,6 @@
 {
   "name": "@openrin/theme-classic",
-  "version": "1.0.1-alpha30",
+  "version": "1.0.1",
   "description": "Classic floating navbar, soft canvas, and borderless rounded cards.",
   "license": "MIT",
   "repository": {
@@ -31,12 +31,12 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@openrin/contracts": "1.0.1-alpha30",
-    "@openrin/i18n": "1.0.1-alpha30",
-    "@openrin/theme-sdk": "1.0.1-alpha30",
-    "@openrin/ui": "1.0.1-alpha30",
+    "@openrin/contracts": "1.0.1",
+    "@openrin/i18n": "1.0.1",
+    "@openrin/theme-sdk": "1.0.1",
+    "@openrin/ui": "1.0.1",
     "lucide": "^1.0.0",
-    "@openrin/jsx": "1.0.1-alpha30"
+    "@openrin/jsx": "1.0.1"
   },
   "devDependencies": {
     "@openrin/blog-core": "workspace:*",

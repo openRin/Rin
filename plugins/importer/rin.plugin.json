@@ -3,7 +3,7 @@
   "id": "importer",
   "kind": "plugin",
   "name": "Data Importer",
-  "version": "1.0.1-alpha30",
+  "version": "1.0.1",
   "author": "Rin",
   "description": "Import from Markdown, WordPress XML, or Rin JSON exports",
   "i18n": {
