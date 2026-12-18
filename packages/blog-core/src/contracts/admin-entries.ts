@@ -24,6 +24,8 @@ export interface AdminEntryListItemDTO {
   status: EntryStatus;
   pinned: boolean;
   listed: boolean;
+  hasPassword: boolean;
+  passwordHint?: string | null;
   coverImage: string | null;
   publishedAt: string | null;
   updatedAt: string;
@@ -54,6 +56,8 @@ export interface AdminEntryDetailDTO {
   status: EntryStatus;
   pinned: boolean;
   listed: boolean;
+  hasPassword: boolean;
+  passwordHint?: string | null;
   coverImage: string | null;
   publishedAt: string | null;
   updatedAt: string;

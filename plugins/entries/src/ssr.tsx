@@ -227,6 +227,17 @@ export const entriesSsrPlugin = defineSsrPlugin({
         prepare(data, site, bodyEndNodes) {
           const { entry } = data;
           const { t } = site as unknown as ThemeSiteViewModel;
+          if (entry.isProtected) {
+            bodyEndNodes.push(
+              <div
+                hidden
+                data-rin-prose-enhance=""
+                data-copy-label={t("entry.copyCode")}
+                data-copied-label={t("entry.copiedCode")}
+              />,
+            );
+            return false;
+          }
           const hasCode = entry.features.hasCode || entry.renderedHtml.includes("<pre");
           const hasMath =
             entry.features.hasMath ||

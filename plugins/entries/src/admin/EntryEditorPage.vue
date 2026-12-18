@@ -3,7 +3,7 @@ import { AdminSkeleton, PluginSlot } from "@openrin/admin-ui";
 import { AiTranslateDialog, MarkdownEditor } from "@openrin/blog-admin";
 import { LOCALE_LABELS } from "@openrin/contracts";
 import { RinBadge, RinButton, RinColumn, RinDropdownMenu, RinInput, RinRow } from "@openrin/ui";
-import { ExternalLink, Languages, Save, SlidersHorizontal } from "lucide-vue-next";
+import { ExternalLink, Languages, Lock, Save, SlidersHorizontal } from "lucide-vue-next";
 import EntryLocaleTabs from "./EntryLocaleTabs.vue";
 import EntrySettingsDialog from "./EntrySettingsDialog.vue";
 import { mediaImagePicker } from "./media-service.ts";
@@ -20,6 +20,10 @@ const {
   listed,
   coverImage,
   tagsText,
+  hasPassword,
+  password,
+  clearPassword,
+  passwordHint,
   translations,
   loading,
   saving,
@@ -67,6 +71,13 @@ const {
         <RinRow :gap="2" align="center" wrap>
           <RinBadge :tone="statusBadgeTone">{{ statusBadgeLabel }}</RinBadge>
           <RinBadge :tone="visibilityBadgeTone">{{ visibilityBadgeLabel }}</RinBadge>
+          <RinBadge
+            v-if="(hasPassword && !clearPassword) || password.length > 0"
+            tone="warning"
+          >
+            <Lock :size="11" />
+            <span>{{ t("adminEditor.passwordProtectedBadge") }}</span>
+          </RinBadge>
           <RinButton
             v-if="publicEntryHref"
             as="a"
@@ -140,6 +151,10 @@ const {
         v-model:cover-image="coverImage"
         v-model:pinned="pinned"
         v-model:listed="listed"
+        v-model:password="password"
+        v-model:clear-password="clearPassword"
+        v-model:password-hint="passwordHint"
+        :has-password="hasPassword"
         :status-options="statusOptions"
         :current-translation="currentTranslation ?? null"
         @extract-cover="openArticleImagePicker"

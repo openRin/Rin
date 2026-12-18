@@ -11,6 +11,7 @@ import {
   type FastBatchFilterPlan,
   type FastBatchState,
   formatAutoExcerpt,
+  isMissingPasswordColumnError,
   mapEntrySummaryRows,
   PUBLIC_ENTRY_LISTED_SQL,
   PUBLIC_ENTRY_VIEWABLE_SQL,
@@ -31,6 +32,7 @@ export {
   type FastBatchFilterPlan,
   type FastBatchState,
   formatAutoExcerpt,
+  isMissingPasswordColumnError,
   PUBLIC_ENTRY_LISTED_SQL,
   PUBLIC_ENTRY_VIEWABLE_SQL,
   type RawEntryListRow,
@@ -87,25 +89,37 @@ export async function fetchPublishedEntriesBatchFast(
       initialHideLocale,
     );
 
-    const rtt1Stmts: D1PreparedStatement[] = [];
-    if (!preloadedSite) appendSiteBatch(session, rtt1Stmts);
-    rtt1Stmts.push(
-      session
-        .prepare(
-          `SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE ${initWhereSql} ORDER BY e.pinned DESC, e.published_at DESC, e.id DESC LIMIT ? OFFSET ?`,
-        )
-        .bind(...initWhereArgs, limit, offset),
-      session
-        .prepare(`SELECT COUNT(*) AS total FROM entries e WHERE ${initWhereSql}`)
-        .bind(...initWhereArgs),
-    );
-    for (const plan of filterPlans) {
-      if (plan.rtt1Statements?.length) {
-        rtt1Stmts.push(...plan.rtt1Statements);
+    const buildRtt1Stmts = (includePasswordCols: boolean): D1PreparedStatement[] => {
+      const passwordCols = includePasswordCols ? ", e.password_hash, e.password_hint" : "";
+      const stmts: D1PreparedStatement[] = [];
+      if (!preloadedSite) appendSiteBatch(session, stmts);
+      stmts.push(
+        session
+          .prepare(
+            `SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image${passwordCols}, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE ${initWhereSql} ORDER BY e.pinned DESC, e.published_at DESC, e.id DESC LIMIT ? OFFSET ?`,
+          )
+          .bind(...initWhereArgs, limit, offset),
+        session
+          .prepare(`SELECT COUNT(*) AS total FROM entries e WHERE ${initWhereSql}`)
+          .bind(...initWhereArgs),
+      );
+      for (const plan of filterPlans) {
+        if (plan.rtt1Statements?.length) {
+          stmts.push(...plan.rtt1Statements);
+        }
       }
-    }
+      return stmts;
+    };
 
-    const rtt1Results = await session.batch(rtt1Stmts);
+    let hasPasswordCols = true;
+    let rtt1Results: D1Result<unknown>[];
+    try {
+      rtt1Results = await session.batch(buildRtt1Stmts(true));
+    } catch (err) {
+      if (!isMissingPasswordColumnError(err)) throw err;
+      hasPasswordCols = false;
+      rtt1Results = await session.batch(buildRtt1Stmts(false));
+    }
     const rawSiteResults = preloadedSite ? [] : rtt1Results.slice(0, SITE_BATCH_STMT_COUNT);
     let rtt1Offset = preloadedSite ? 0 : SITE_BATCH_STMT_COUNT;
     const rawSite = preloadedSite ?? parseSiteBatch(rawSiteResults);
@@ -133,10 +147,11 @@ export async function fetchPublishedEntriesBatchFast(
       reqLocale !== rawSite.i18n.defaultLocale
     ) {
       const { whereSql, whereArgs } = buildPublishedWhereAndArgs(type, filterPlans, reqLocale);
+      const passwordCols = hasPasswordCols ? ", e.password_hash, e.password_hint" : "";
       const strictRes = await session.batch([
         session
           .prepare(
-            `SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE ${whereSql} ORDER BY e.pinned DESC, e.published_at DESC, e.id DESC LIMIT ? OFFSET ?`,
+            `SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image${passwordCols}, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE ${whereSql} ORDER BY e.pinned DESC, e.published_at DESC, e.id DESC LIMIT ? OFFSET ?`,
           )
           .bind(...whereArgs, limit, offset),
         session
@@ -227,13 +242,16 @@ export async function fetchPublishedEntriesBatchFast(
     const tagsByEntry = batchState.tagsByEntry ?? new Map<number, TagDTO[]>();
     const site = preloadedSite ?? parseSiteBatch(rawSiteResults, variantsByUrl);
 
+    const protectedEntryIds = new Set(
+      entryRows.filter((row) => Boolean(row.password_hash)).map((row) => row.id),
+    );
     const htmlByEntryLocale = includeHtml ? new Map<string, string>() : undefined;
     const trByEntry = new Map<number, RawEntryLightTrRow[]>();
     for (const tr of trRows) {
       const list = trByEntry.get(tr.entry_id) ?? [];
       list.push(tr);
       trByEntry.set(tr.entry_id, list);
-      if (htmlByEntryLocale && tr.rendered_html) {
+      if (htmlByEntryLocale && tr.rendered_html && !protectedEntryIds.has(tr.entry_id)) {
         htmlByEntryLocale.set(`${tr.entry_id}:${tr.locale}`, tr.rendered_html);
       }
     }

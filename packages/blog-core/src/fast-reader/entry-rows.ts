@@ -76,12 +76,20 @@ export interface RawEntryListRow {
   pinned: number | boolean;
   listed: number | boolean;
   cover_image: string | null;
+  password_hash?: string | null;
+  password_hint?: string | null;
   published_at: string | null;
   updated_at: string;
   author_id: number;
   username: string | null;
   display_name: string | null;
   avatar_url: string | null;
+}
+
+export function isMissingPasswordColumnError(err: unknown): boolean {
+  return (
+    err instanceof Error && /no such column:\s*(?:e\.)?password_(?:hash|hint)/i.test(err.message)
+  );
 }
 
 export interface RawEntryLightTrRow {
@@ -197,10 +205,13 @@ export function mapEntrySummaryRows(params: {
     if (hideForLocale && !exact) continue;
     const chosen = exact ?? list[0];
     if (!chosen) continue;
+    const isProtected = Boolean(entry.password_hash);
     const manualSummary = chosen.summary.trim();
-    const resolvedSummary = manualSummary
-      ? chosen.summary
-      : formatAutoExcerpt(chosen.excerpt_text ?? "", chosen.title);
+    const resolvedSummary = isProtected
+      ? ""
+      : manualSummary
+        ? chosen.summary
+        : formatAutoExcerpt(chosen.excerpt_text ?? "", chosen.title);
     items.push({
       id: entry.id,
       slug: entry.slug,
@@ -224,11 +235,15 @@ export function mapEntrySummaryRows(params: {
       availableLocales: list.map((t) => t.locale as SupportedLocale),
       title: chosen.title,
       summary: resolvedSummary,
-      aiSummary: chosen.ai_summary ?? null,
-      readingTimeMinutes: estimateReadingMinutesFromLengths(
-        Number(chosen.plain_len ?? 0),
-        Number(chosen.plain_bytes ?? 0),
-      ),
+      aiSummary: isProtected ? null : (chosen.ai_summary ?? null),
+      readingTimeMinutes: isProtected
+        ? 0
+        : estimateReadingMinutesFromLengths(
+            Number(chosen.plain_len ?? 0),
+            Number(chosen.plain_bytes ?? 0),
+          ),
+      isProtected,
+      passwordHint: isProtected ? (entry.password_hint ?? null) : null,
     });
   }
   if (pageOverride && (pageOverride.limit !== undefined || pageOverride.offset !== undefined)) {

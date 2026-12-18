@@ -1,4 +1,4 @@
-import { PUBLIC_ENTRY_LISTED_SQL } from "@openrin/blog-core";
+import { isMissingPasswordColumnError, PUBLIC_ENTRY_LISTED_SQL } from "@openrin/blog-core";
 import type { SearchHitDTO, SearchResponseDTO } from "@openrin/blog-core/contracts";
 import type { SupportedLocale } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
@@ -57,11 +57,7 @@ export function createSearchRoutes() {
     const localeBind: unknown[] = explicitLocale ? [explicitLocale] : [];
 
     const ftsQuery = sanitizeFtsQuery(rawQuery);
-    const runLikeFallback = async (): Promise<SearchSqlRow[]> => {
-      const likePattern = escapeLikePattern(rawQuery);
-      const likeRes = await rawDb
-        .prepare(
-          `SELECT
+    const buildLikeSql = (excludeProtected: boolean) => `SELECT
              e.id AS entry_id,
              e.slug AS slug,
              e.type AS type,
@@ -77,21 +73,41 @@ export function createSearchRoutes() {
            FROM entry_translations tr
            INNER JOIN entries e ON e.id = tr.entry_id
            WHERE ${PUBLIC_ENTRY_LISTED_SQL}
+             ${excludeProtected ? "AND e.password_hash IS NULL" : ""}
              AND (tr.title LIKE ? ESCAPE '\\' OR tr.summary LIKE ? ESCAPE '\\' OR tr.plain_text LIKE ? ESCAPE '\\')
            ORDER BY (CASE WHEN tr.locale = ${localeExpr} THEN 0 ELSE 1 END), e.published_at DESC
-           LIMIT ?`,
-        )
-        .bind(rawQuery, rawQuery, likePattern, likePattern, likePattern, ...localeBind, sqlLimit)
-        .all<SearchSqlRow>();
-      return likeRes.results ?? [];
+           LIMIT ?`;
+    const runLikeFallback = async (): Promise<SearchSqlRow[]> => {
+      const likePattern = escapeLikePattern(rawQuery);
+      const bindArgs = [
+        rawQuery,
+        rawQuery,
+        likePattern,
+        likePattern,
+        likePattern,
+        ...localeBind,
+        sqlLimit,
+      ];
+      try {
+        const likeRes = await rawDb
+          .prepare(buildLikeSql(true))
+          .bind(...bindArgs)
+          .all<SearchSqlRow>();
+        return likeRes.results ?? [];
+      } catch (err) {
+        if (!isMissingPasswordColumnError(err)) throw err;
+        const likeRes = await rawDb
+          .prepare(buildLikeSql(false))
+          .bind(...bindArgs)
+          .all<SearchSqlRow>();
+        return likeRes.results ?? [];
+      }
     };
 
     let rows: SearchSqlRow[] = [];
 
     if (ftsQuery) {
-      const ftsStmt = rawDb
-        .prepare(
-          `SELECT
+      const buildFtsSql = (excludeProtected: boolean) => `SELECT
              e.id AS entry_id,
              e.slug AS slug,
              e.type AS type,
@@ -107,12 +123,23 @@ export function createSearchRoutes() {
              ON tr.entry_id = e.id AND tr.locale = entries_fts.locale
            WHERE entries_fts MATCH ?
              AND ${PUBLIC_ENTRY_LISTED_SQL}
+             ${excludeProtected ? "AND e.password_hash IS NULL" : ""}
            ORDER BY (CASE WHEN tr.locale = ${localeExpr} THEN 0 ELSE 1 END), bm25(entries_fts)
-           LIMIT ?`,
-        )
-        .bind(ftsQuery, ...localeBind, sqlLimit);
+           LIMIT ?`;
       try {
-        const ftsRes = await ftsStmt.all<SearchSqlRow>();
+        let ftsRes: D1Result<SearchSqlRow>;
+        try {
+          ftsRes = await rawDb
+            .prepare(buildFtsSql(true))
+            .bind(ftsQuery, ...localeBind, sqlLimit)
+            .all<SearchSqlRow>();
+        } catch (err) {
+          if (!isMissingPasswordColumnError(err)) throw err;
+          ftsRes = await rawDb
+            .prepare(buildFtsSql(false))
+            .bind(ftsQuery, ...localeBind, sqlLimit)
+            .all<SearchSqlRow>();
+        }
         const ftsRows = ftsRes.results ?? [];
         rows = ftsRows.length > 0 ? ftsRows : await runLikeFallback();
       } catch {

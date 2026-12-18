@@ -16,6 +16,10 @@ export function buildUpsertEntryPayload(params: {
   listed: boolean;
   coverImage: string;
   tagsText: string;
+  hasPassword?: boolean;
+  password?: string;
+  clearPassword?: boolean;
+  passwordHint?: string;
   translations: readonly EditableTranslation[];
 }): UpsertEntryInput {
   const compiledTranslations: UpsertTranslationInput[] = params.translations.map((tr) => ({
@@ -26,6 +30,17 @@ export function buildUpsertEntryPayload(params: {
     contentMd: tr.contentMd,
   }));
 
+  const passwordFields: Pick<UpsertEntryInput, "password" | "passwordHint"> = {};
+  if (params.clearPassword) {
+    passwordFields.password = null;
+    passwordFields.passwordHint = null;
+  } else if (params.password && params.password.length > 0) {
+    passwordFields.password = params.password;
+    passwordFields.passwordHint = params.passwordHint?.trim() || null;
+  } else if (params.hasPassword && params.passwordHint !== undefined) {
+    passwordFields.passwordHint = params.passwordHint.trim() || null;
+  }
+
   return {
     slug: params.slug.trim(),
     type: params.type,
@@ -33,6 +48,7 @@ export function buildUpsertEntryPayload(params: {
     pinned: params.pinned,
     listed: params.listed,
     coverImage: params.coverImage.trim() || null,
+    ...passwordFields,
     tagSlugs: params.tagsText
       .split(",")
       .map((tag) => tag.trim())

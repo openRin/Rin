@@ -147,6 +147,14 @@ export const ENTRIES_MCP_TOOLS: readonly McpToolDefinition[] = [
         pinned: { type: "boolean" },
         listed: { type: "boolean" },
         coverImage: { type: ["string", "null"] },
+        password: {
+          type: ["string", "null"],
+          description: "Optional access password for the entry.",
+        },
+        passwordHint: {
+          type: ["string", "null"],
+          description: "Optional password hint shown to readers.",
+        },
         publishedAt: {
           type: ["string", "null"],
           description: "Optional ISO 8601 publish timestamp.",
@@ -186,6 +194,12 @@ export const ENTRIES_MCP_TOOLS: readonly McpToolDefinition[] = [
         pinned: bool(args.pinned) ?? false,
         listed: bool(args.listed) ?? true,
         coverImage: args.coverImage === null ? null : (str(args.coverImage) ?? null),
+        ...(args.password !== undefined
+          ? { password: args.password === null ? null : (str(args.password) ?? "") }
+          : {}),
+        ...(args.passwordHint !== undefined
+          ? { passwordHint: args.passwordHint === null ? null : (str(args.passwordHint) ?? null) }
+          : {}),
         publishedAt: normalizeOptionalIsoDate(args.publishedAt),
         tagSlugs: Array.isArray(args.tagSlugs) ? args.tagSlugs : [],
         translations: translations ?? [],
@@ -210,6 +224,14 @@ export const ENTRIES_MCP_TOOLS: readonly McpToolDefinition[] = [
         pinned: { type: "boolean" },
         listed: { type: "boolean" },
         coverImage: { type: ["string", "null"] },
+        password: {
+          type: ["string", "null"],
+          description: "Optional access password for the entry.",
+        },
+        passwordHint: {
+          type: ["string", "null"],
+          description: "Optional password hint shown to readers.",
+        },
         publishedAt: {
           type: ["string", "null"],
           description: "Optional ISO 8601 publish timestamp.",
@@ -270,6 +292,12 @@ export const ENTRIES_MCP_TOOLS: readonly McpToolDefinition[] = [
         listed: bool(args.listed) ?? cur.listed,
         coverImage:
           args.coverImage === undefined ? cur.coverImage : (args.coverImage as string | null),
+        ...(args.password !== undefined
+          ? { password: args.password === null ? null : (str(args.password) ?? "") }
+          : {}),
+        ...(args.passwordHint !== undefined
+          ? { passwordHint: args.passwordHint === null ? null : (str(args.passwordHint) ?? null) }
+          : {}),
         publishedAt:
           args.publishedAt === undefined
             ? cur.publishedAt

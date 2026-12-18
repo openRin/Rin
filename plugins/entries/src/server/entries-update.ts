@@ -12,6 +12,7 @@ import { AppError, validateJson } from "@openrin/server/errors";
 import { enqueueTaskBatch, requireTaskQueue } from "@openrin/server/task-queue";
 import { parseIdParam } from "@openrin/server/utils";
 import { buildCompileTaskPayload, isUniqueSlugError } from "./entries-create.ts";
+import { hashEntryPassword } from "./entry-password.ts";
 
 export function registerEntryUpdateRoute(
   app: Router<ServerEnv>,
@@ -89,6 +90,19 @@ export function registerEntryUpdateRoute(
         ? (input.publishedAt ?? existing.published_at ?? nowIso)
         : (input.publishedAt ?? existing.published_at);
 
+    const passwordUpdates: { password_hash?: string | null; password_hint?: string | null } = {};
+    if (input.password === null || input.password === "") {
+      passwordUpdates.password_hash = null;
+      passwordUpdates.password_hint = null;
+    } else if (typeof input.password === "string" && input.password.length > 0) {
+      passwordUpdates.password_hash = await hashEntryPassword(input.password);
+      if (input.passwordHint !== undefined) {
+        passwordUpdates.password_hint = input.passwordHint?.trim() || null;
+      }
+    } else if (input.passwordHint !== undefined) {
+      passwordUpdates.password_hint = input.passwordHint?.trim() || null;
+    }
+
     const writeStmts: D1PreparedStatement[] = [
       prepUpdate(
         db,
@@ -100,6 +114,7 @@ export function registerEntryUpdateRoute(
           cover_image: input.coverImage ?? null,
           pinned: input.pinned ? 1 : 0,
           listed: input.listed ? 1 : 0,
+          ...passwordUpdates,
           published_at: publishedAt,
           updated_at: nowIso,
         },

@@ -1,7 +1,9 @@
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { cx } from "@openrin/jsx";
 import { RinImage, type ThemeSiteViewModel } from "@openrin/theme-sdk";
-import { Column, Row, Text } from "@openrin/ui/ssr";
+import { Column, Icon, Row, Text } from "@openrin/ui/ssr";
+import { Lock } from "lucide";
+import { getClassicLabels } from "../labels.ts";
 import type { EntrySummaryDTO } from "../types.ts";
 
 const MAX_CARD_TAGS = 4;
@@ -37,6 +39,7 @@ interface Props {
 }
 
 export function FeedCard({ entry, site, variant }: Props) {
+  const labels = getClassicLabels(site.locale);
   const href = buildLocalizedPath(`/post/${entry.slug}`, site.locale, site.defaultLocale);
   const publishedDate = (entry.publishedAt ?? entry.updatedAt).slice(0, 10);
   const updatedDate = entry.updatedAt.slice(0, 10);
@@ -82,6 +85,12 @@ export function FeedCard({ entry, site, variant }: Props) {
             <Text weight="semibold" tone="accent" class="classic-card-pinned">
               {site.t("entry.pinned")}
             </Text>
+          ) : null}
+          {entry.isProtected ? (
+            <span class="classic-card-protected">
+              <Icon icon={Lock} size={12} />
+              <span>{labels.protectedBadge}</span>
+            </span>
           ) : null}
         </Row>
 
