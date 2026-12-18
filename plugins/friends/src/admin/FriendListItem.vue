@@ -12,11 +12,10 @@ import {
   RinImage,
   RinRow,
 } from "@openrin/ui";
-import { ArrowDown, ArrowUp, Check, GripVertical, Pencil } from "lucide-vue-next";
+import { Check, GripVertical, Pencil } from "lucide-vue-next";
 
 const props = defineProps<{
   friend: FriendDTO;
-  index: number;
   total: number;
   highlighted: boolean;
   selecting: boolean;
@@ -31,7 +30,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   itemClick: [event: MouseEvent];
   select: [checked: boolean, event: MouseEvent];
-  move: [delta: -1 | 1];
   approve: [];
   edit: [];
   dragStart: [event: DragEvent];
@@ -87,7 +85,7 @@ function healthLabel(health: FriendDTO["healthStatus"]): string {
     @drop="emit('drop', $event)"
     @dragend="emit('dragEnd')"
   >
-    <RinRow :gap="3" align="start">
+    <RinRow :gap="3" align="center">
       <RinCheckbox
         v-if="props.selecting"
         class="admin-select-checkbox"
@@ -108,15 +106,16 @@ function healthLabel(health: FriendDTO["healthStatus"]): string {
         <RinImage :src="props.friend.avatarUrl" :alt="props.friend.name" size="xs" />
       </span>
       <RinColumn :gap="1" style="min-width: 0; flex: 1 1 0%;">
-        <RinRow :gap="2" align="center" wrap>
+        <RinRow :gap="2" align="center" class="rin-friend-header">
           <a
             :href="props.friend.siteUrl"
             target="_blank"
             rel="noopener noreferrer"
-            class="rin-text"
+            class="rin-text rin-friend-name"
             data-size="sm"
             data-weight="semibold"
             data-truncate="true"
+            :title="props.friend.name"
           >
             {{ props.friend.name }}
           </a>
@@ -140,33 +139,12 @@ function healthLabel(health: FriendDTO["healthStatus"]): string {
         }}</span>
       </RinColumn>
       <RinRow :gap="1" align="center" style="flex-shrink: 0;">
-        <template v-if="!props.selecting && props.total > 1">
-          <RinButton
-            size="sm"
-            variant="ghost"
-            :disabled="props.index === 0 || props.reordering"
-            :title="t('adminFriends.moveUp')"
-            :aria-label="t('adminFriends.moveUp')"
-            @click.stop="emit('move', -1)"
-          >
-            <ArrowUp :size="14" />
-          </RinButton>
-          <RinButton
-            size="sm"
-            variant="ghost"
-            :disabled="props.index === props.total - 1 || props.reordering"
-            :title="t('adminFriends.moveDown')"
-            :aria-label="t('adminFriends.moveDown')"
-            @click.stop="emit('move', 1)"
-          >
-            <ArrowDown :size="14" />
-          </RinButton>
-        </template>
         <RinButton
           v-if="props.friend.status !== 'approved'"
           size="sm"
           variant="ghost"
-          :title="t('adminFriends.batchApprove')"
+          :title="t('adminFriends.approve')"
+          :aria-label="t('adminFriends.approve')"
           @click.stop="emit('approve')"
         >
           <Check :size="14" class="rin-text" data-tone="success" />
@@ -198,11 +176,24 @@ function healthLabel(health: FriendDTO["healthStatus"]): string {
   }
 }
 
+.rin-friend-header {
+  min-width: 0;
+  flex-wrap: nowrap;
+
+  :deep(.rin-badge) {
+    flex-shrink: 0;
+  }
+}
+
+.rin-friend-name {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
 .rin-friend-drag-handle {
   display: inline-flex;
   align-items: center;
   padding: 0.25rem 0.125rem;
-  margin-top: 0.375rem;
   color: var(--rin-text-muted);
   cursor: grab;
   flex-shrink: 0;

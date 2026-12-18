@@ -39,7 +39,6 @@ const {
   reordering,
   draggingId,
   dragOverId,
-  moveFriendByDelta,
   onDragStart,
   onDragOver,
   onDragLeave,
@@ -105,10 +104,9 @@ const {
       :empty-title="t('adminFriends.empty')"
     >
       <FriendListItem
-        v-for="(f, index) in items"
+        v-for="f in items"
         :key="f.id"
         :friend="f"
-        :index="index"
         :total="items.length"
         :highlighted="highlightedId === f.id"
         :selecting="batch.selecting.value"
@@ -120,7 +118,6 @@ const {
         :menu-items="getFriendMenuItems(f)"
         @item-click="batch.handleItemClick(f.id, $event)"
         @select="(checked, ev) => batch.toggleItem(f.id, checked, ev)"
-        @move="moveFriendByDelta(index, $event)"
         @approve="setStatus(f.id, 'approved')"
         @edit="openEditDialog(f)"
         @drag-start="onDragStart(f.id, $event)"

@@ -10,7 +10,11 @@ import { toast } from "@openrin/ui";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { friendsApi } from "./api.ts";
-import { isExternalAvatarUrl, useFriendsActions } from "./use-friends-actions.ts";
+import {
+  extractHostedAvatarPrefixes,
+  isExternalAvatarUrl,
+  useFriendsActions,
+} from "./use-friends-actions.ts";
 import { useFriendsReorder } from "./use-friends-reorder.ts";
 
 export interface FriendFormState {
@@ -50,6 +54,14 @@ export function useFriendsPage() {
   const noticeMd = ref("");
   const savingNotice = ref(false);
 
+  const cachedSettings = coreApi.peekAdminSettings();
+  const hostedAvatarPrefixes = ref<string[]>(extractHostedAvatarPrefixes(cachedSettings));
+  if (cachedSettings) {
+    noticeMd.value = String(
+      (cachedSettings.sections.friends?.noticeMd as string | undefined) ?? "",
+    );
+  }
+
   const { items, loading, hasLoaded, load, optimisticRemove } = useCachedList<FriendDTO>({
     peek: () => friendsApi.peekAdminFriends()?.items,
     fetch: async (force = false) => {
@@ -58,17 +70,11 @@ export function useFriendsPage() {
         coreApi.getAdminSettings(),
       ]);
       noticeMd.value = String((settingsRes.sections.friends?.noticeMd as string | undefined) ?? "");
+      hostedAvatarPrefixes.value = extractHostedAvatarPrefixes(settingsRes);
       return friendsRes.items;
     },
     errorMessage: () => t("adminFriends.loadFailed"),
   });
-
-  const cachedSettings = coreApi.peekAdminSettings();
-  if (cachedSettings) {
-    noticeMd.value = String(
-      (cachedSettings.sections.friends?.noticeMd as string | undefined) ?? "",
-    );
-  }
 
   watch(
     [highlightedId, () => items.value.length],
@@ -97,7 +103,9 @@ export function useFriendsPage() {
     batch.selectedItems.value.some((item) => item.status !== "rejected"),
   );
   const canBatchLocalize = computed(() =>
-    batch.selectedItems.value.some((item) => isExternalAvatarUrl(item.avatarUrl)),
+    batch.selectedItems.value.some((item) =>
+      isExternalAvatarUrl(item.avatarUrl, hostedAvatarPrefixes.value),
+    ),
   );
 
   onMounted(() => load());
@@ -199,6 +207,7 @@ export function useFriendsPage() {
     items,
     batch,
     localizingAvatars,
+    hostedAvatarPrefixes,
     openEditDialog,
     setStatus,
     optimisticRemove,

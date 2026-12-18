@@ -43,6 +43,21 @@ export function isSafeExternalAvatarUrl(rawUrl: string): boolean {
   }
 }
 
+function parseHostedBase(raw: string): { origin: string; pathname: string } | null {
+  const normalized = normalizeHttpUrl(raw);
+  if (!normalized) return null;
+  try {
+    const parsed = new URL(normalized);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    return {
+      origin: parsed.origin.toLowerCase(),
+      pathname: parsed.pathname.replace(/\/+$/, ""),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function isAlreadyLocalAvatarUrl(
   avatarUrl: string,
   selfOrigin: string,
@@ -51,9 +66,32 @@ export function isAlreadyLocalAvatarUrl(
   const trimmed = avatarUrl.trim();
   if (!trimmed) return true;
   if (trimmed.startsWith("/blob/")) return true;
-  if (selfOrigin && trimmed.startsWith(`${selfOrigin}/blob/`)) return true;
-  const normalizedHost = normalizeHttpUrl(s3AccessHost);
-  if (normalizedHost && trimmed.startsWith(`${normalizedHost}/`)) return true;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+  const originLower = parsed.origin.toLowerCase();
+
+  const selfBase = parseHostedBase(selfOrigin);
+  if (selfBase && originLower === selfBase.origin && parsed.pathname.startsWith("/blob/")) {
+    return true;
+  }
+
+  const hostBase = parseHostedBase(s3AccessHost);
+  if (hostBase && originLower === hostBase.origin) {
+    if (!hostBase.pathname) return true;
+    if (
+      parsed.pathname === hostBase.pathname ||
+      parsed.pathname.startsWith(`${hostBase.pathname}/`)
+    ) {
+      return true;
+    }
+  }
+
   return false;
 }
 

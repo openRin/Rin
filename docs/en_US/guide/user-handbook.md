@@ -55,7 +55,7 @@ flowchart LR
 
 ### Friend Links
 
-- **Admin Management**: Add, edit, review, and reorder friend links via drag-and-drop or up/down controls under **Admin → Friends**.
+- **Admin Management**: Add, edit, review, and reorder friend links via drag-and-drop under **Admin → Friends**.
 - **Self-Service Applications**: Visitors can submit their site on the public friends page with cropped avatars and Turnstile verification, or enable **Auto-accept** in settings.
 - **Scheduled Health Checks**: When a Cron trigger is configured, Rin periodically checks friend-link availability.
 

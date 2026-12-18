@@ -4,16 +4,16 @@ import { confirmDialog, type RinDropdownMenuItem, toast } from "@openrin/ui";
 import { Download, ExternalLink, Pencil, Trash2, X } from "lucide-vue-next";
 import type { Ref } from "vue";
 import { friendsApi } from "./api.ts";
+import { extractHostedAvatarPrefixes, isExternalAvatarUrl } from "./avatar-url.ts";
 
-export function isExternalAvatarUrl(url: string): boolean {
-  return /^https?:\/\//i.test(url.trim());
-}
+export { extractHostedAvatarPrefixes, isExternalAvatarUrl };
 
 export function useFriendsActions(opts: {
   t: ReturnType<typeof useAdminI18n>["t"];
   items: Ref<FriendDTO[]>;
   batch: ReturnType<typeof useBatchSelection<FriendDTO>>;
   localizingAvatars: Ref<boolean>;
+  hostedAvatarPrefixes: Ref<string[]>;
   openEditDialog: (f: FriendDTO) => void;
   setStatus: (id: number, status: FriendStatus) => Promise<void>;
   optimisticRemove: (
@@ -22,7 +22,16 @@ export function useFriendsActions(opts: {
     options: { fallbackError: string },
   ) => Promise<boolean>;
 }) {
-  const { t, items, batch, localizingAvatars, openEditDialog, setStatus, optimisticRemove } = opts;
+  const {
+    t,
+    items,
+    batch,
+    localizingAvatars,
+    hostedAvatarPrefixes,
+    openEditDialog,
+    setStatus,
+    optimisticRemove,
+  } = opts;
 
   async function runBatchFriends(action: FriendBatchAction) {
     const ids = batch.selectedItems.value.map((item) => item.id);
@@ -131,7 +140,7 @@ export function useFriendsActions(opts: {
         onSelect: () => window.open(f.siteUrl, "_blank", "noopener,noreferrer"),
       },
     ];
-    if (isExternalAvatarUrl(f.avatarUrl)) {
+    if (isExternalAvatarUrl(f.avatarUrl, hostedAvatarPrefixes.value)) {
       menu.push({
         id: "localize-avatar",
         label: t("adminFriends.localizeAvatarSingle"),
@@ -142,14 +151,14 @@ export function useFriendsActions(opts: {
     if (f.status !== "rejected") {
       menu.push({
         id: "reject",
-        label: t("adminFriends.batchReject"),
+        label: t("adminFriends.reject"),
         icon: X,
         tone: "danger",
         onSelect: async () => {
           const ok = await confirmDialog({
             title: t("adminConfirm.rejectFriendTitle"),
             description: t("adminConfirm.rejectFriendDesc", { name: f.name }),
-            confirmLabel: t("adminFriends.batchReject"),
+            confirmLabel: t("adminFriends.reject"),
             cancelLabel: t("common.cancel"),
             tone: "danger",
           });

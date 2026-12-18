@@ -29,6 +29,8 @@ export const friendsAdmin = {
     noticeEmptyHint: "When empty, the Friends page shows only a compact apply button.",
     noticeSaved: "Friend link notice saved",
     noticeSaveFailed: "Failed to save friend link notice",
+    approve: "Approve",
+    reject: "Reject",
     batchApprove: "Approve",
     batchReject: "Reject",
     batchDelete: "Delete",
@@ -49,8 +51,6 @@ export const friendsAdmin = {
     localizeNoneNeeded: "All selected avatars are already hosted in your media library",
     localizeQueued: "Queued background avatar download for {{count}} friend link(s)",
     dragToReorder: "Drag to reorder",
-    moveUp: "Move up",
-    moveDown: "Move down",
     reorderFailed: "Failed to reorder friend link",
   },
   adminSettings: {

@@ -29,6 +29,8 @@ export const friendsAdmin = {
     noticeEmptyHint: "空欄の場合、リンクページには申請ボタンのみ表示されます。",
     noticeSaved: "リンク申請案内を保存しました",
     noticeSaveFailed: "リンク申請案内の保存に失敗しました",
+    approve: "承認",
+    reject: "却下",
     batchApprove: "一括承認",
     batchReject: "一括却下",
     batchDelete: "一括削除",
@@ -49,8 +51,6 @@ export const friendsAdmin = {
     localizeNoneNeeded: "選択したアバターはすべてメディアライブラリに保存済みです",
     localizeQueued: "{{count}} 件のアバター保存タスクをバックグラウンドキューに登録しました",
     dragToReorder: "ドラッグして並び替え",
-    moveUp: "上へ移動",
-    moveDown: "下へ移動",
     reorderFailed: "相互リンクの並び替えに失敗しました",
   },
   adminSettings: {

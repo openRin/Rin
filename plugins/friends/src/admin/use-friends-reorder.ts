@@ -54,10 +54,6 @@ export function useFriendsReorder(opts: {
     }
   }
 
-  function moveFriendByDelta(index: number, delta: -1 | 1) {
-    void moveFriend(index, index + delta);
-  }
-
   function onDragStart(id: number, event: DragEvent) {
     if (selecting.value || reordering.value || items.value.length <= 1) {
       event.preventDefault();
@@ -110,7 +106,6 @@ export function useFriendsReorder(opts: {
     reordering,
     draggingId,
     dragOverId,
-    moveFriendByDelta,
     onDragStart,
     onDragOver,
     onDragLeave,

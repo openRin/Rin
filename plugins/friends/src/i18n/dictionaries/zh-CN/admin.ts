@@ -28,6 +28,8 @@ export const friendsAdmin = {
     noticeEmptyHint: "公告为空时，友链页将仅显示精简的申请按钮。",
     noticeSaved: "友链申请公告已保存",
     noticeSaveFailed: "保存友链公告失败",
+    approve: "通过",
+    reject: "拒绝",
     batchApprove: "批量通过",
     batchReject: "批量拒绝",
     batchDelete: "批量删除",
@@ -48,8 +50,6 @@ export const friendsAdmin = {
     localizeNoneNeeded: "所选友链头像均已托管在本站媒体库",
     localizeQueued: "已提交后台队列，正在分批下载 {{count}} 个友链头像到媒体库",
     dragToReorder: "拖动排序",
-    moveUp: "上移",
-    moveDown: "下移",
     reorderFailed: "调整友链排序失败",
   },
   adminSettings: {
