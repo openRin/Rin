@@ -1,5 +1,10 @@
 import type { EntryFeatures, RenderMode, SupportedLocale, TocItem } from "@openrin/contracts/lite";
-import type { SsrNode, ThemeBaseSlots, ThemeSiteViewModel } from "@openrin/theme-sdk";
+import type {
+  SsrNode,
+  ThemeBaseSlots,
+  ThemeContentSlots,
+  ThemeSiteViewModel,
+} from "@openrin/theme-sdk";
 
 declare module "@openrin/i18n" {
   interface I18nKeyRegistry {
@@ -176,10 +181,8 @@ export interface SearchPageViewModel {
   initialQuery: string;
 }
 
-export interface EntryPageSlots extends ThemeBaseSlots {
+export interface EntryPageSlots extends ThemeContentSlots {
   entryMeta?: SsrNode;
-  beforeContent?: SsrNode;
-  afterContent?: SsrNode;
 }
 
 export interface FriendsPageSlots extends ThemeBaseSlots {

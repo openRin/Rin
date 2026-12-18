@@ -72,8 +72,8 @@ flowchart LR
 
 ### Site Settings
 
-- **General Info**: Configure site name, description, and Markdown footer.
-- **Navigation Menu**: Reorder, hide, or rename header links under **Site Settings → Navigation Menu**, or add custom internal paths and external links (with optional localized labels and open-in-new-tab).
+- **General Info**: Configure site name, description, and custom footer content (supports Markdown or raw HTML/CSS with a sandboxed live preview that auto-resizes and follows the active color mode).
+- **Navigation Menu**: Reorder, hide, or rename header links under **Site Settings → Navigation Menu**, or add custom internal paths and external links with optional icons (SVG or image URL), icon-only desktop mode, hover tooltips, localized labels, and open-in-new-tab.
 - **Site Avatar & Favicon**: Crop a circular site avatar and rounded WebP favicon, or reuse the admin avatar as a starting point.
 - **Localization & Reading**: Set default locale, enabled locales, posts per page, and whether untranslated posts appear in secondary-locale lists.
 - **CORS Allowlist**: Configure allowed external origins for public API requests.

@@ -303,8 +303,10 @@ describe("@openrin/theme-classic settings and palette", () => {
       '<link rel="apple-touch-icon" href="https://cdn.example/icon.webp"/>',
     );
     // Footer row must be a <div> (not <p>) so HTML5 does not auto-close <p> before <details>.
-    expect(faviconHtml).toMatch(/<footer class="classic-footer[^>]*"><div class="rin-row"/);
-    expect(faviconHtml).not.toMatch(/<footer class="classic-footer[^>]*"><p class="rin-row"/);
+    expect(faviconHtml).toContain('<div class="rin-row"');
+    expect(faviconHtml).not.toMatch(
+      /<footer class="classic-footer[^>]*">[\s\S]*?<p class="rin-row"/,
+    );
     expect(faviconHtml).toContain(
       '<div class="classic-footer-custom"><p><a href="/icp">ICP 123456</a></p></div>',
     );
@@ -841,5 +843,154 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(slottedHtml).toContain("TopAd");
     expect(slottedHtml).toContain("BottomAd");
     expect(slottedHtml).toContain("FooterSponsor");
+  });
+
+  test("renders custom footerHtml before footerExtra and copyright/RSS/Admin row (#608)", async () => {
+    const site = {
+      ...createTestSite(),
+      footerHtml: '<p><a href="/icp">ICP 123456</a></p>',
+    };
+    const html = await renderHtmlDocument(
+      themeClassic.Layout({
+        site,
+        render: {
+          origin: "https://rin.example",
+          pathname: "/",
+          footerExtra: <span>ExtraSlot</span>,
+        },
+        children: <p>Main</p>,
+      }),
+    );
+
+    const footerMatch = html.match(/<footer class="classic-footer[^"]*">[\s\S]*?<\/footer>/);
+    expect(footerMatch).not.toBeNull();
+    const footerHtml = footerMatch?.[0] ?? "";
+    const customIdx = footerHtml.indexOf("classic-footer-custom");
+    const extraIdx = footerHtml.indexOf("rin-slot-footer-extra");
+    const copyrightIdx = footerHtml.indexOf("Powered by");
+    const modeIdx = footerHtml.indexOf("classic-mode-switch");
+
+    expect(customIdx).toBeGreaterThan(-1);
+    expect(extraIdx).toBeGreaterThan(customIdx);
+    expect(copyrightIdx).toBeGreaterThan(extraIdx);
+    expect(modeIdx).toBeGreaterThan(copyrightIdx);
+  });
+
+  test("renders nav icons, iconOnly accessibility, and CSS hover tooltips across desktop and mobile (#609)", async () => {
+    const svg = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>';
+    const navItems = [
+      { label: "Home", href: "/", active: true },
+      {
+        label: "GitHub",
+        href: "https://github.com/openRin/Rin",
+        external: true,
+        iconSvg: svg,
+        iconOnly: true,
+        tooltip: "Source Code",
+      },
+      {
+        label: "Sponsors",
+        href: "/sponsors",
+        iconUrl: "https://cdn.example/heart.svg",
+        tooltip: "Support Rin",
+      },
+    ];
+
+    for (const headerLayout of ["classic", "compact"] as const) {
+      const site = { ...createTestSite({ headerLayout }), navItems };
+      const html = await renderHtmlDocument(
+        themeClassic.Layout({
+          site,
+          render: { origin: "https://rin.example", pathname: "/" },
+        }),
+      );
+
+      const desktopNavRe =
+        headerLayout === "classic"
+          ? /<nav class="classic-nav-pill[^"]*"[\s\S]*?<\/nav>/
+          : /<nav class="classic-nav-compact[^"]*"[\s\S]*?<\/nav>/;
+      const desktopNav = html.match(desktopNavRe)?.[0] ?? "";
+      expect(desktopNav).toContain('<span class="rin-nav-icon" aria-hidden="true"><svg');
+      expect(desktopNav).toContain('aria-label="GitHub"');
+      expect(desktopNav).toContain('<span class="rin-nav-label-sr">GitHub</span>');
+      expect(desktopNav).toContain('title="Source Code"');
+      expect(desktopNav).toContain('data-rin-tooltip="Source Code"');
+      expect(desktopNav).toContain('<img src="https://cdn.example/heart.svg" alt=""/>');
+      expect(desktopNav).toContain('title="Support Rin"');
+      expect(desktopNav).toContain('data-rin-tooltip="Support Rin"');
+      expect(desktopNav).toContain("Sponsors</a>");
+
+      const mobileMenu =
+        html.match(
+          /<section id="classic-[^"]+-mobile-menu" class="classic-mobile-menu[^"]*"[\s\S]*?<\/section>/,
+        )?.[0] ?? "";
+      expect(mobileMenu).toContain('<span class="rin-nav-icon" aria-hidden="true"><svg');
+      expect(mobileMenu).toContain("<span>GitHub</span>");
+      expect(mobileMenu).toContain("<span>Sponsors</span>");
+      expect(mobileMenu).toContain('title="Source Code"');
+      expect(mobileMenu).not.toContain("rin-nav-label-sr");
+      expect(mobileMenu).not.toContain("data-rin-tooltip=");
+    }
+
+    const classicLess = readClassicLessBundle();
+    expect(classicLess).toMatch(/\.classic-nav-pill\s*\{[^}]*overflow:\s*visible;/);
+    expect(classicLess).toMatch(/\.classic-nav-compact\s*\{[^}]*overflow:\s*visible;/);
+  });
+
+  test("renders slots.afterProse inside <article> below .rin-prose and before tags/author/comments (#607)", async () => {
+    const site = createTestSite();
+    const html = await renderHtmlDocument(
+      themeClassic.pages.Entry!({
+        model: {
+          site,
+          entry: {
+            id: 7,
+            slug: "slot-order",
+            type: "post",
+            status: "published",
+            pinned: false,
+            listed: true,
+            coverImage: null,
+            publishedAt: "2026-12-15T00:00:00Z",
+            updatedAt: "2026-12-15T00:00:00Z",
+            author: { id: 1, username: "xeu", displayName: "Xeu", avatarUrl: null },
+            tags: [{ id: 1, slug: "rin", name: "Rin" }],
+            locale: "en",
+            requestedLocale: "en",
+            isFallbackLocale: false,
+            availableLocales: ["en"],
+            title: "Slot Order",
+            summary: "Summary",
+            aiSummary: null,
+            readingTimeMinutes: 1,
+            contentMd: "Body text",
+            renderedHtml: "<p>ProseBodyMarker</p>",
+            toc: [],
+            features: { hasCode: false, hasMath: false, hasMermaid: false, hasImages: false },
+            renderVersion: 2,
+            renderMode: "browser-full",
+          },
+          stats: { entryId: 7, pv: 10, uv: 4 },
+          comments: [],
+        },
+        slots: {
+          afterProse: <section data-slot="after-prose">LicenseNotice</section>,
+          afterContent: <section data-slot="after-content">CommentsBlock</section>,
+        },
+        render: { origin: "https://rin.example", pathname: "/post/slot-order" },
+      }),
+    );
+
+    const proseIdx = html.indexOf("ProseBodyMarker");
+    const afterProseIdx = html.indexOf('data-slot="after-prose"');
+    const tagIdx = html.indexOf("classic-tag-link");
+    const articleCloseIdx = html.indexOf("</article>");
+    const afterContentIdx = html.indexOf('data-slot="after-content"');
+
+    expect(proseIdx).toBeGreaterThan(-1);
+    expect(afterProseIdx).toBeGreaterThan(proseIdx);
+    expect(tagIdx).toBeGreaterThan(afterProseIdx);
+    expect(articleCloseIdx).toBeGreaterThan(tagIdx);
+    expect(afterContentIdx).toBeGreaterThan(articleCloseIdx);
   });
 });

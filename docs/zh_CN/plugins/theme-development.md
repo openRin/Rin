@@ -148,7 +148,9 @@ export default themeMeta;
 
 - `slots.headerActions`（所有页面）：多语言切换菜单与亮暗模式切换按钮。
 - `slots.entryMeta`（`Entry` 页）：阅读量和访客数展示节点，由前台脚本自动上报并更新数字。
-- `slots.afterContent`（`Entry` 页）：评论列表与评论表单。
+- `slots.beforeContent`（`Entry` 页，来自 `entry:before-content`）：正文上方插入区。
+- `slots.afterProse`（`Entry` 页，来自 `entry:after-prose`）：正文 `.rin-prose` 下方、标签/作者/评论之前，适合版权声明、赞赏或作者卡片。
+- `slots.afterContent`（`Entry` 页，来自 `entry:after-content`）：文章底部评论列表与评论表单。
 - `slots.friendApply`（`Friends` 页）：友链自助申请表单。
 - `slots.searchIsland`（`Search` 页）：全文搜索组件。
 
@@ -179,7 +181,7 @@ export default themeMeta;
 
 ### 路由、导航与正文工具
 
-- `site.navItems`（`ThemeNavItem[]`，包含 `{ label, href, active?, external? }`）：由后台「站点设置 → 导航菜单」与插件导航项合并生成。渲染外部链接时应按 `item.external` 附加 `target="_blank"` 与 `rel="noopener noreferrer"`。
+- `site.navItems`（`ThemeNavItem[]`，包含 `{ label, href, active?, external?, iconSvg?, iconUrl?, iconOnly?, tooltip? }`）：由后台「站点设置 → 导航菜单」与插件导航项合并生成。渲染外部链接时应按 `item.external` 附加 `target="_blank"` 与 `rel="noopener noreferrer"`；支持使用 `.rin-nav-icon`、`.rin-nav-label-sr` 与 `data-rin-tooltip` 呈现导航图标、仅图标模式及悬停提示（移动端抽屉仍保持显示完整文字标签）。
 - `buildLocalizedPath(path, locale, defaultLocale)`（来自 `@openrin/i18n/routing`）：生成带语言前缀的站内链接。
 - `buildPaginationHref(basePath, page, query?)`（来自 `@openrin/theme-sdk`）：生成标准分页链接（首页自动省略 `?page=1`，兼容边缘缓存规范化）。
 - `rewriteResponsiveImagesInHtml(entry.renderedHtml, "lg")`（来自 `@openrin/contracts/lite`）：把正文里的图片替换为响应式变体并保留原图回退属性。

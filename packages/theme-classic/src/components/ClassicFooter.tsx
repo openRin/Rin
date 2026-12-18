@@ -21,6 +21,14 @@ export function ClassicFooter({ site, labels, footerExtra }: Props) {
 
   return (
     <footer class="classic-footer classic-show">
+      {site.footerHtml ? (
+        <div class="classic-footer-custom">
+          <RawHtml html={site.footerHtml} />
+        </div>
+      ) : null}
+
+      {footerExtra ? <div class="rin-slot-footer-extra">{footerExtra}</div> : null}
+
       <Row gap={2} align="center" justify="center" wrap>
         <span data-classic-secret-admin={site.embeddedAdminEnabled ? "/admin/" : undefined}>
           © {currentYear} {site.siteName} · Powered by{" "}
@@ -49,14 +57,6 @@ export function ClassicFooter({ site, labels, footerExtra }: Props) {
           </>
         ) : null}
       </Row>
-
-      {site.footerHtml ? (
-        <div class="classic-footer-custom">
-          <RawHtml html={site.footerHtml} />
-        </div>
-      ) : null}
-
-      {footerExtra ? <div class="rin-slot-footer-extra">{footerExtra}</div> : null}
 
       <fieldset class="classic-mode-switch" aria-label={labels.appearanceGroup}>
         <button

@@ -92,7 +92,7 @@ export default defineSsrPlugin({
 });
 ```
 
-所有主题都会导出通用的 `Layout` 组件，因此插件注册的 SSR 页面可以直接复用当前主题的页头、页脚和整体样式。插件还可以通过 `ssr.extendPageBatch("entries" | "entry", contributor)`（支持 `filter` 过滤条件、`afterBatch` 后置钩子以及可选的 `ssrMedia` 媒体变体服务）在单次 D1 批处理中扩展公开文章与详情页数据。
+所有主题都会导出通用的 `Layout` 组件，因此插件注册的 SSR 页面可以直接复用当前主题的页头、页脚和整体样式。插件可以通过 `ssr.addSlot(...)` 向通用页面区域及文章详情插槽（`entry:meta`、`entry:before-content`、`entry:after-prose`、`entry:after-content`）注入节点，其中 `entry:after-prose` 会接收文章与站点上下文并渲染在正文下方、标签与评论区之前。插件还可以通过 `ssr.extendPageBatch("entries" | "entry", contributor)`（支持 `filter` 过滤条件、`afterBatch` 后置钩子以及可选的 `ssrMedia` 媒体变体服务）在单次 D1 批处理中扩展公开文章与详情页数据。
 
 ## 插件内聚多语言与样式
 

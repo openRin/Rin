@@ -7,7 +7,6 @@ import {
   useAvatarUpload,
 } from "@openrin/admin-runtime";
 import { AdminSectionCard } from "@openrin/admin-ui";
-import { renderMarkdownEdgeSync } from "@openrin/markdown/browser";
 import {
   RinButton,
   RinCard,
@@ -21,6 +20,7 @@ import {
 } from "@openrin/ui";
 import { User } from "lucide-vue-next";
 import { computed } from "vue";
+import SiteFooterPreview from "./SiteFooterPreview.vue";
 
 const props = defineProps<{
   form: SettingsFormState;
@@ -34,10 +34,7 @@ const hasMediaModule = computed(() => isModuleEnabled("media"));
 const MAX_FOOTER_CHARS = 131_072;
 const footerCharCount = computed(() => props.form.siteFooter.length);
 const footerOverLimit = computed(() => footerCharCount.value > MAX_FOOTER_CHARS);
-
-const footerPreviewHtml = computed(() =>
-  props.form.siteFooter.trim() ? renderMarkdownEdgeSync(props.form.siteFooter).renderedHtml : "",
-);
+const hasFooterPreview = computed(() => props.form.siteFooter.trim().length > 0);
 
 function applyAdminAvatar(openUrl?: (url?: string) => Promise<void>) {
   const url = sessionState.user?.avatarUrl?.trim();
@@ -101,13 +98,12 @@ function applyAdminAvatar(openUrl?: (url?: string) => Promise<void>) {
         </span>
       </RinRow>
     </RinColumn>
-    <RinColumn v-if="footerPreviewHtml" :gap="1">
+    <RinColumn v-if="hasFooterPreview" :gap="1">
       <span class="rin-field-label">{{ t("adminSettings.siteFooterPreview") }}</span>
       <RinCard variant="bordered" padding="sm">
-        <div
-          class="rin-prose"
-          style="font-size: 0.8125rem; text-align: center;"
-          v-html="footerPreviewHtml"
+        <SiteFooterPreview
+          :content="props.form.siteFooter"
+          :title="t('adminSettings.siteFooterPreview')"
         />
       </RinCard>
     </RinColumn>

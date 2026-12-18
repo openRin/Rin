@@ -92,7 +92,7 @@ export default defineSsrPlugin({
 });
 ```
 
-Every theme exports a shared `Layout` component so plugin SSR pages inherit the active theme's header, footer, and styling automatically. Plugins can also enrich shared post/page SSR queries in a single D1 batch via `ssr.extendPageBatch("entries" | "entry", contributor)` (supporting `filter` SQL clauses and post-batch `afterBatch` hooks, plus the optional `ssrMedia` service for media variant hydration).
+Every theme exports a shared `Layout` component so plugin SSR pages inherit the active theme's header, footer, and styling automatically. Plugins can inject UI via `ssr.addSlot(...)` into universal layout slots and entry detail slots (`entry:meta`, `entry:before-content`, `entry:after-prose`, `entry:after-content`), with `entry:after-prose` receiving entry and site context right below `.rin-prose` and above tags and comments. Plugins can also enrich shared post/page SSR queries in a single D1 batch via `ssr.extendPageBatch("entries" | "entry", contributor)` (supporting `filter` SQL clauses and post-batch `afterBatch` hooks, plus the optional `ssrMedia` service for media variant hydration).
 
 ## Plugin-Local i18n and Styling
 

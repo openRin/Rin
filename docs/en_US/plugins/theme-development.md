@@ -148,7 +148,9 @@ Rin injects interactive widgets and analytics hooks through `slots`, so make sur
 
 - `slots.headerActions` (all pages): locale switcher menu and light/dark mode toggle.
 - `slots.entryMeta` (`Entry`): view and visitor counter element updated automatically by the frontend script.
-- `slots.afterContent` (`Entry`): static comments list and the `Comments` island.
+- `slots.beforeContent` (`Entry`, from `entry:before-content`): area immediately above article prose.
+- `slots.afterProse` (`Entry`, from `entry:after-prose`): inside `<article>` right below `.rin-prose` and above tags, author, and comments—ideal for license notices, sponsorship cards, or related links.
+- `slots.afterContent` (`Entry`, from `entry:after-content`): static comments list and the `Comments` island.
 - `slots.friendApply` (`Friends`): `FriendApply` island.
 - `slots.searchIsland` (`Search`): `Search` island.
 
@@ -179,7 +181,7 @@ Rin injects interactive widgets and analytics hooks through `slots`, so make sur
 
 ### Routing, Navigation & Content Helpers
 
-- `site.navItems` (`ThemeNavItem[]` with `{ label, href, active?, external? }`): resolved from **Settings → Navigation Menu** and plugin-registered items. When `item.external` is `true`, render links with `target="_blank"` and `rel="noopener noreferrer"`.
+- `site.navItems` (`ThemeNavItem[]` with `{ label, href, active?, external?, iconSvg?, iconUrl?, iconOnly?, tooltip? }`): resolved from **Settings → Navigation Menu** and plugin-registered items. When `item.external` is `true`, render links with `target="_blank"` and `rel="noopener noreferrer"`; use `.rin-nav-icon`, `.rin-nav-label-sr`, and `data-rin-tooltip` to render optional icons, icon-only desktop links, and CSS hover tooltips (keeping labels visible in mobile drawers).
 - `buildLocalizedPath(path, locale, defaultLocale)` (`@openrin/i18n/routing`): builds locale-aware internal links.
 - `buildPaginationHref(basePath, page, query?)` (`@openrin/theme-sdk`): builds canonical pagination URLs (omitting `?page=1` for edge cache canonicalization).
 - `rewriteResponsiveImagesInHtml(entry.renderedHtml, "lg")` (`@openrin/contracts/lite`): rewrites article `<img>` tags to responsive variants with original-source fallback.

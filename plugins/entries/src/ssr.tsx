@@ -165,7 +165,7 @@ export const entriesSsrPlugin = defineSsrPlugin({
         id: "entries:detail",
         priority: -100,
         mode: "entry",
-        slots: ["entry:meta", "entry:before-content", "entry:after-content"],
+        slots: ["entry:meta", "entry:before-content", "entry:after-prose", "entry:after-content"],
         match: (path) => {
           const m = path.match(DETAIL_PATH_RE);
           if (!m?.[2]) return null;
@@ -199,6 +199,9 @@ export const entriesSsrPlugin = defineSsrPlugin({
           if (!built || built.entry.type !== expectedType) {
             return null;
           }
+          const defaultLocale = (batch.site.i18n?.defaultLocale ??
+            preloadedSite.i18n?.defaultLocale ??
+            "en") as SupportedLocale;
           return {
             data: built,
             site: batch.site as unknown as Record<string, unknown>,
@@ -206,6 +209,9 @@ export const entriesSsrPlugin = defineSsrPlugin({
               entry: built.entry,
               stats: built.stats,
               comments: built.comments,
+              locale,
+              defaultLocale,
+              siteOrigin: matchCtx.url.origin,
             },
           };
         },
@@ -246,6 +252,7 @@ export const entriesSsrPlugin = defineSsrPlugin({
             ...baseSlots,
             entryMeta: baseSlots.extra?.["entry:meta"],
             beforeContent: baseSlots.extra?.["entry:before-content"],
+            afterProse: baseSlots.extra?.["entry:after-prose"],
             afterContent: baseSlots.extra?.["entry:after-content"],
           };
           const model: EntryPageViewModel = {

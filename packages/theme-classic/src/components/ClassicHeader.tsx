@@ -1,9 +1,47 @@
 import { buildLocalizedPath } from "@openrin/i18n/routing";
-import { cx, type SsrNode } from "@openrin/jsx";
-import { RinImage, type ThemeSiteViewModel } from "@openrin/theme-sdk";
+import { cx, RawHtml, type SsrNode } from "@openrin/jsx";
+import { RinImage, type ThemeNavItem, type ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { Icon, Row } from "@openrin/ui/ssr";
 import { Menu, Search, Settings } from "lucide";
 import type { ClassicLabels } from "../labels.ts";
+
+function NavIcon({ item }: { item: ThemeNavItem }) {
+  if (item.iconSvg) {
+    return (
+      <span class="rin-nav-icon" aria-hidden="true">
+        <RawHtml html={item.iconSvg} />
+      </span>
+    );
+  }
+  if (item.iconUrl) {
+    return (
+      <span class="rin-nav-icon" aria-hidden="true">
+        <img src={item.iconUrl} alt="" />
+      </span>
+    );
+  }
+  return null;
+}
+
+function DesktopNavLink({ item }: { item: ThemeNavItem }) {
+  const hasIcon = Boolean(item.iconSvg || item.iconUrl);
+  const isIconOnly = Boolean(item.iconOnly && hasIcon);
+  return (
+    <a
+      href={item.href}
+      target={item.external ? "_blank" : undefined}
+      rel={item.external ? "noopener noreferrer" : undefined}
+      aria-current={item.active ? "page" : undefined}
+      aria-label={isIconOnly ? item.label : undefined}
+      title={item.tooltip}
+      data-rin-tooltip={item.tooltip}
+      class={cx("classic-nav-link", isIconOnly && "is-icon-only")}
+    >
+      <NavIcon item={item} />
+      {isIconOnly ? <span class="rin-nav-label-sr">{item.label}</span> : item.label}
+    </a>
+  );
+}
 
 interface Props {
   site: ThemeSiteViewModel;
@@ -149,9 +187,11 @@ function MobileDropdown({
             target={item.external ? "_blank" : undefined}
             rel={item.external ? "noopener noreferrer" : undefined}
             aria-current={item.active ? "page" : undefined}
+            title={item.tooltip}
             class="classic-mobile-link"
           >
-            {item.label}
+            <NavIcon item={item} />
+            <span>{item.label}</span>
           </a>
         ))}
       </section>
@@ -190,15 +230,7 @@ export function ClassicHeader({ site, labels, isCompact, behavior, children }: P
               <Row gap={3} align="center" class="classic-header-right">
                 <nav class="classic-nav-compact" aria-label="Main navigation">
                   {primaryNavItems.map((item) => (
-                    <a
-                      href={item.href}
-                      target={item.external ? "_blank" : undefined}
-                      rel={item.external ? "noopener noreferrer" : undefined}
-                      aria-current={item.active ? "page" : undefined}
-                      class="classic-nav-link"
-                    >
-                      {item.label}
-                    </a>
+                    <DesktopNavLink item={item} />
                   ))}
                 </nav>
                 <HeaderControls site={site} searchHref={searchHref} plain>
@@ -228,15 +260,7 @@ export function ClassicHeader({ site, labels, isCompact, behavior, children }: P
 
               <nav class="classic-nav-pill classic-shadow" aria-label="Main navigation">
                 {primaryNavItems.map((item) => (
-                  <a
-                    href={item.href}
-                    target={item.external ? "_blank" : undefined}
-                    rel={item.external ? "noopener noreferrer" : undefined}
-                    aria-current={item.active ? "page" : undefined}
-                    class="classic-nav-link"
-                  >
-                    {item.label}
-                  </a>
+                  <DesktopNavLink item={item} />
                 ))}
               </nav>
 

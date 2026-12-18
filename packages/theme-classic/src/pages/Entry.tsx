@@ -104,6 +104,8 @@ export function Entry({
                 <RawHtml html={entry.renderedHtml} />
               </div>
 
+              {slots.afterProse ? <div class="classic-after-prose">{slots.afterProse}</div> : null}
+
               <Column as="footer" gap={2} style="margin-top: 1.5rem;">
                 {entry.tags.length > 0 ? (
                   <Row gap={2} wrap>

@@ -1,4 +1,9 @@
-import type { SsrNode, ThemeBaseSlots, ThemeSiteViewModel } from "@openrin/theme-sdk";
+import type {
+  SsrNode,
+  ThemeBaseSlots,
+  ThemeContentSlots,
+  ThemeSiteViewModel,
+} from "@openrin/theme-sdk";
 import type {
   CommentDTO,
   EntryDetailDTO,
@@ -63,10 +68,8 @@ export interface SearchPageViewModel {
   initialQuery: string;
 }
 
-export interface EntryPageSlots extends ThemeBaseSlots {
+export interface EntryPageSlots extends ThemeContentSlots {
   entryMeta?: SsrNode;
-  beforeContent?: SsrNode;
-  afterContent?: SsrNode;
 }
 
 export interface FriendsPageSlots extends ThemeBaseSlots {
