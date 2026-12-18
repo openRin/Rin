@@ -124,7 +124,7 @@ export async function handlePatchTranslationRender(c: RouterContext<ServerEnv>):
     throw new AppError("FORBIDDEN", 403, "entries.notOwner");
   }
 
-  const clean = await sanitizeRenderedHtml(input.renderedHtml);
+  const clean = await sanitizeRenderedHtml(input.renderedHtml, { allowStyleBlocks: true });
   const { html, toc: extractedToc } = injectHeadingIdsAndExtractToc(clean);
   const plainText = extractPlainText(html);
   const toc = input.toc && input.toc.length > 0 ? input.toc : extractedToc;

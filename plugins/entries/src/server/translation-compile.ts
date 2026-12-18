@@ -14,7 +14,7 @@ import {
 
 async function compileTranslation(tr: UpsertTranslationInput, markdownHooks?: MarkdownPluginHooks) {
   if (tr.renderedHtml && tr.renderedHtml.trim().length > 0) {
-    const clean = await sanitizeRenderedHtml(tr.renderedHtml);
+    const clean = await sanitizeRenderedHtml(tr.renderedHtml, { allowStyleBlocks: true });
     const { html, toc: extractedToc } = injectHeadingIdsAndExtractToc(clean);
     const plainText = extractPlainText(html);
     const toc = tr.toc && tr.toc.length > 0 ? tr.toc : extractedToc;
@@ -29,7 +29,7 @@ async function compileTranslation(tr: UpsertTranslationInput, markdownHooks?: Ma
     };
   }
 
-  return renderMarkdownEdgeFallback(tr.contentMd, markdownHooks);
+  return renderMarkdownEdgeFallback(tr.contentMd, { ...markdownHooks, allowStyleBlocks: true });
 }
 
 export const COMPILE_TRANSLATION_TASK = "entries:compile-translation";
