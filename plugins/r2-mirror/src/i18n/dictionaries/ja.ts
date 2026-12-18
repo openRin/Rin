@@ -1,7 +1,6 @@
 export const r2MirrorAdmin = {
   adminSettings: {
     mirrorBannerTitle: "初回の静的ページキャッシュ生成を推奨",
-    mirrorBannerBadge: "初回未生成",
     mirrorBannerDesc:
       "静的ページキャッシュ用バケット（{{name}}）がバインドされていますが、初回キャッシュが未生成です。今すぐ全量生成すると、以降の更新は自動で差分更新されます。",
     mirrorStaleTitle: "静的ページキャッシュの更新が必要です",

@@ -1,7 +1,6 @@
 export const r2MirrorAdmin = {
   adminSettings: {
     mirrorBannerTitle: "建议首次生成静态页面缓存",
-    mirrorBannerBadge: "待首次生成",
     mirrorBannerDesc:
       "检测到已绑定静态页面缓存存储桶（{{name}}），但尚未生成静态 HTML 缓存。点击下方按钮完成首次生成后，后续发布与编辑会自动增量更新。",
     mirrorStaleTitle: "静态页面缓存待刷新",

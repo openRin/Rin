@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { isModuleEnabled, sessionState, useAdminI18n } from "@openrin/admin-runtime";
-import { RinBadge, RinButton, RinCode, RinColumn, RinProgress, RinRow } from "@openrin/ui";
-import { Layers } from "lucide-vue-next";
+import { RinButton, RinColumn, RinProgress, RinRow } from "@openrin/ui";
 import { computed } from "vue";
 import { useRoute } from "vue-router";
 import { useMirrorSync } from "./use-mirror-sync.ts";
@@ -36,7 +35,6 @@ const showMirrorNotice = computed(() => {
 const isWarningTone = computed(
   () => !syncingMirror.value && (isMirrorUninitialized.value || isMirrorNeedsRebuild.value),
 );
-const mirrorBadgeTone = computed(() => (isWarningTone.value ? "warning" : "accent"));
 const mirrorNoticeTitle = computed(() =>
   isMirrorUninitialized.value
     ? t("adminSettings.mirrorBannerTitle")
@@ -49,11 +47,6 @@ const mirrorNoticeDesc = computed(() =>
       })
     : t("adminSettings.mirrorStaleDesc"),
 );
-const mirrorNoticeBadge = computed(() => {
-  if (syncingMirror.value) return t("adminSettings.mirrorSyncing");
-  if (isMirrorUninitialized.value) return t("adminSettings.mirrorBannerBadge");
-  return t("adminSettings.mirrorStaleBadge");
-});
 const mirrorActionLabel = computed(() => {
   if (syncingMirror.value) return t("adminSettings.mirrorSyncing");
   return isMirrorUninitialized.value
@@ -78,24 +71,7 @@ const mirrorCompleted = computed(() => mirrorJob.value?.completed ?? 0);
       aria-live="polite"
     >
       <RinColumn :gap="2">
-        <RinRow :gap="2" align="start" class="rin-mirror-float__header">
-          <span class="rin-mirror-float__icon" aria-hidden="true">
-            <Layers :size="15" />
-          </span>
-          <RinColumn :gap="1" class="rin-mirror-float__title-group">
-            <strong class="rin-mirror-float__title">{{ mirrorNoticeTitle }}</strong>
-            <RinRow :gap="1" align="center" wrap>
-              <RinBadge :tone="mirrorBadgeTone">
-                {{ mirrorNoticeBadge }}
-              </RinBadge>
-              <RinCode
-                v-if="mirrorStatus?.bindingName"
-                :code="mirrorStatus.bindingName"
-                variant="chip"
-              />
-            </RinRow>
-          </RinColumn>
-        </RinRow>
+        <strong class="rin-mirror-float__title">{{ mirrorNoticeTitle }}</strong>
 
         <p class="rin-mirror-float__desc">{{ mirrorNoticeDesc }}</p>
 
@@ -154,43 +130,13 @@ const mirrorCompleted = computed(() => mirrorJob.value?.completed ?? 0);
   }
 
   &.is-warning {
-    border-color: color-mix(in srgb, var(--rin-warning) 44%, var(--rin-border));
-    background: color-mix(in srgb, var(--rin-warning) 6%, var(--rin-surface));
-
-    .rin-mirror-float__icon {
-      color: var(--rin-warning);
-      background: color-mix(in srgb, var(--rin-warning) 14%, transparent);
-    }
+    border-color: color-mix(in srgb, var(--rin-warning) 20%, var(--rin-border));
+    background: color-mix(in srgb, var(--rin-warning) 2.5%, var(--rin-surface));
   }
 
   &.is-info {
     border-color: color-mix(in srgb, var(--rin-accent) 26%, var(--rin-border));
-
-    .rin-mirror-float__icon {
-      color: var(--rin-accent);
-      background: var(--rin-surface-muted);
-    }
   }
-}
-
-.rin-mirror-float__header {
-  min-width: 0;
-}
-
-.rin-mirror-float__icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 1.75rem;
-  height: 1.75rem;
-  border-radius: var(--rin-radius-md);
-  margin-top: 0.0625rem;
-}
-
-.rin-mirror-float__title-group {
-  flex: 1;
-  min-width: 0;
 }
 
 .rin-mirror-float__title {

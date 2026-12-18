@@ -1,7 +1,6 @@
 export const r2MirrorAdmin = {
   adminSettings: {
     mirrorBannerTitle: "Generate Initial Static Page Cache",
-    mirrorBannerBadge: "Initial Sync",
     mirrorBannerDesc:
       "Static page cache bucket ({{name}}) is bound, but no static HTML pages have been generated yet. Sync once to populate the cache; future edits update automatically.",
     mirrorStaleTitle: "Static page cache needs refresh",

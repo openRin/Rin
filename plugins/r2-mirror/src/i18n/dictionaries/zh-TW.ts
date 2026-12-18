@@ -1,7 +1,6 @@
 export const r2MirrorAdmin = {
   adminSettings: {
     mirrorBannerTitle: "建議首次產生靜態頁面快取",
-    mirrorBannerBadge: "待首次產生",
     mirrorBannerDesc:
       "偵測到已綁定靜態頁面快取儲存桶（{{name}}），但尚未產生靜態 HTML 快取。點擊下方按鈕完成首次產生後，後續發布與編輯會自動增量更新。",
     mirrorStaleTitle: "靜態頁面快取待重新整理",
