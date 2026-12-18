@@ -11,7 +11,7 @@
   "scripts": {
     "dev": "openrin dev",
     "dev:admin": "openrin dev --admin",
-    "build": "openrin build",
+    "build": "bun run scripts/ensure-sdk.ts && openrin build",
     "plugins:sync": "openrin sync",
     "check": "turbo check && openrin check-i18n",
     "lint": "biome check .",

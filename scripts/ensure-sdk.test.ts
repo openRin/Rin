@@ -1,0 +1,42 @@
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { hasRequiredSdkExports, resolveExistingSdkDir } from "./ensure-sdk.ts";
+
+describe("ensure-sdk automatic source-SDK fallback (#613)", () => {
+  test("detects required SDK exports in node_modules and returns false when missing", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rin-ensure-sdk-"));
+    try {
+      expect(hasRequiredSdkExports(dir)).toBe(false);
+
+      const coreDir = join(dir, "node_modules/@openrin/core");
+      mkdirSync(coreDir, { recursive: true });
+      writeFileSync(join(coreDir, "index.js"), 'export * from "./cache.js";\n');
+      expect(hasRequiredSdkExports(dir)).toBe(false);
+
+      writeFileSync(
+        join(coreDir, "footer-html.js"),
+        "export function renderSiteFooterHtml(md) { return md; }\n",
+      );
+      expect(hasRequiredSdkExports(dir)).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("resolves OPENRIN_LOCAL_SDK before fallback clone dir", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rin-ensure-sdk-src-"));
+    try {
+      const customSdk = join(dir, "custom-sdk");
+      mkdirSync(join(customSdk, "packages"), { recursive: true });
+      expect(resolveExistingSdkDir(dir, { OPENRIN_LOCAL_SDK: customSdk })).toBe(customSdk);
+
+      const cloneSdk = join(dir, ".rin/sdk-src");
+      mkdirSync(join(cloneSdk, "packages"), { recursive: true });
+      expect(resolveExistingSdkDir(dir, {})).toBe(cloneSdk);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
