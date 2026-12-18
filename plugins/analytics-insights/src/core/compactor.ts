@@ -103,9 +103,9 @@ export async function compactAnalyticsBuckets(
       db
         .prepare(
           "INSERT INTO analytics_buckets (tier, dimension, bucket_ts, metric, dim_key, count) " +
-            "SELECT ?, dimension, (bucket_ts / 3600) * 3600, metric, dim_key, SUM(count) " +
+            "SELECT ?, dimension, (CAST(bucket_ts AS INTEGER) / 3600) * 3600, metric, dim_key, SUM(count) " +
             "FROM analytics_buckets WHERE tier = ? AND bucket_ts < ? " +
-            "GROUP BY dimension, (bucket_ts / 3600) * 3600, metric, dim_key " +
+            "GROUP BY dimension, (CAST(bucket_ts AS INTEGER) / 3600) * 3600, metric, dim_key " +
             "ON CONFLICT(tier, dimension, bucket_ts, metric, dim_key) DO UPDATE SET count = analytics_buckets.count + excluded.count",
         )
         .bind(TIER.HOURLY_1H, TIER.FINE_5M, cutoff5m),
@@ -115,9 +115,9 @@ export async function compactAnalyticsBuckets(
       db
         .prepare(
           "INSERT INTO analytics_buckets (tier, dimension, bucket_ts, metric, dim_key, count) " +
-            "SELECT ?, dimension, (bucket_ts / 86400) * 86400, metric, dim_key, SUM(count) " +
+            "SELECT ?, dimension, (CAST(bucket_ts AS INTEGER) / 86400) * 86400, metric, dim_key, SUM(count) " +
             "FROM analytics_buckets WHERE tier = ? AND bucket_ts < ? " +
-            "GROUP BY dimension, (bucket_ts / 86400) * 86400, metric, dim_key " +
+            "GROUP BY dimension, (CAST(bucket_ts AS INTEGER) / 86400) * 86400, metric, dim_key " +
             "ON CONFLICT(tier, dimension, bucket_ts, metric, dim_key) DO UPDATE SET count = analytics_buckets.count + excluded.count",
         )
         .bind(TIER.DAILY_1D, TIER.HOURLY_1H, cutoff1h),

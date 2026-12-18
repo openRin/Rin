@@ -45,10 +45,7 @@ function chooseBucketSeconds(
   const span = endAt - startAt;
   let step: number;
   if (granularity === "auto") {
-    if (span <= 6 * 3600) step = 300;
-    else if (span <= 7 * 86400) step = 3600;
-    else if (span <= 30 * 86400) step = 21600;
-    else step = 86400;
+    step = span <= 6 * 3600 ? 300 : span <= 7 * 86400 ? 3600 : span <= 30 * 86400 ? 21600 : 86400;
   } else {
     step = GRANULARITY_SECONDS[granularity];
   }
@@ -126,15 +123,14 @@ function buildMetricChart(
   rows: readonly BucketRow[],
   metricCode: number,
   timestamps: readonly number[],
+  bucketSeconds: number,
   groupBy: AnalyticsGroupBy,
   titleMap: ReadonlyMap<string, string>,
 ): AnalyticsMetricChartDTO {
   const indexByTs = new Map<number, number>();
   for (let idx = 0; idx < timestamps.length; idx++) {
     const ts = timestamps[idx];
-    if (ts !== undefined) {
-      indexByTs.set(ts, idx);
-    }
+    if (ts !== undefined) indexByTs.set(ts, idx);
   }
 
   const totalsByKey = new Map<string, number>();
@@ -142,7 +138,10 @@ function buildMetricChart(
 
   for (const row of rows) {
     if (row.metric !== metricCode) continue;
-    const idx = indexByTs.get(row.slot_ts);
+    const rawSlotTs = Number(row.slot_ts);
+    if (!Number.isFinite(rawSlotTs)) continue;
+    const slotTs = floorToStep(Math.floor(rawSlotTs), bucketSeconds);
+    const idx = indexByTs.get(slotTs);
     if (idx === undefined) continue;
     const val = Number(row.total ?? 0);
     if (val <= 0) continue;
@@ -256,7 +255,7 @@ export async function queryAnalyticsTimeseries(
     const [tsRes, stateRes, tierRes] = await db.batch([
       db
         .prepare(
-          "SELECT (bucket_ts / ?) * ? AS slot_ts, metric, dim_key, SUM(count) AS total " +
+          "SELECT (CAST(bucket_ts AS INTEGER) / CAST(? AS INTEGER)) * CAST(? AS INTEGER) AS slot_ts, metric, dim_key, SUM(count) AS total " +
             "FROM analytics_buckets " +
             "WHERE tier IN (0, 1, 2) AND dimension = ? AND bucket_ts >= ? AND bucket_ts < ? " +
             "GROUP BY slot_ts, metric, dim_key",
@@ -293,8 +292,8 @@ export async function queryAnalyticsTimeseries(
     granularity: secondsToGranularityLabel(bucketSeconds),
     groupBy,
     timestamps,
-    visits: buildMetricChart(rows, METRIC.VISIT, timestamps, groupBy, titleMap),
-    comments: buildMetricChart(rows, METRIC.COMMENT, timestamps, groupBy, titleMap),
+    visits: buildMetricChart(rows, METRIC.VISIT, timestamps, bucketSeconds, groupBy, titleMap),
+    comments: buildMetricChart(rows, METRIC.COMMENT, timestamps, bucketSeconds, groupBy, titleMap),
     storage,
   };
 }
