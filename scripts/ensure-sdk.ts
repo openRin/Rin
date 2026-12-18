@@ -18,6 +18,11 @@ export const REQUIRED_SDK_SENTINELS: readonly SdkExportSentinel[] = [
     files: ["index.js", "footer-html.js"],
     symbol: "renderSiteFooterHtml",
   },
+  {
+    pkg: "@openrin/ui",
+    files: ["dom/blurhash.js", "dom.js"],
+    symbol: "encodeImageFileBlurHash",
+  },
 ];
 
 export function hasRequiredSdkExports(

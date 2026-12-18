@@ -1,0 +1,54 @@
+:where([data-rin-entry-admin-actions]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+:where([data-rin-entry-admin-actions]:empty) {
+  display: none;
+}
+
+:where(.rin-entry-admin-action) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--rin-border);
+  border-radius: var(--rin-radius-pill, 999px);
+  background: var(--rin-surface-muted);
+  color: var(--rin-text-muted);
+  font-family: inherit;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    color 150ms ease,
+    border-color 150ms ease,
+    background-color 150ms ease,
+    opacity 150ms ease;
+}
+
+:where(.rin-entry-admin-action-icon) {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+:where(.rin-entry-admin-action:hover:not(:disabled)) {
+  color: var(--rin-text);
+  border-color: var(--rin-border-strong, var(--rin-border));
+  background: var(--rin-surface);
+}
+
+:where(.rin-entry-admin-action[data-pinned="1"]) {
+  color: var(--rin-accent);
+  border-color: color-mix(in srgb, var(--rin-accent) 40%, var(--rin-border));
+  background: color-mix(in srgb, var(--rin-accent) 10%, transparent);
+}
+
+:where(.rin-entry-admin-action:disabled) {
+  opacity: 0.6;
+  cursor: wait;
+}

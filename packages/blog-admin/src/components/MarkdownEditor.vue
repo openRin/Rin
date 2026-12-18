@@ -9,6 +9,7 @@ import {
 } from "@openrin/contracts";
 import { renderMarkdownEdgeSync } from "@openrin/markdown/browser";
 import { RinButton, RinFileUpload, RinRow } from "@openrin/ui";
+import { appendBlurHashFragment, encodeImageFileBlurHash } from "@openrin/ui/blurhash";
 import {
   Bold,
   Code,
@@ -92,7 +93,7 @@ function handleEscapeKey(ev: KeyboardEvent) {
 let renderTimer: ReturnType<typeof setTimeout> | null = null;
 
 function triggerPreview(source: string) {
-  const compiled = renderMarkdownEdgeSync(source);
+  const compiled = renderMarkdownEdgeSync(source, { allowStyleBlocks: true });
   previewHtml.value = compiled.renderedHtml;
   if (compiled.renderedHtml.includes("<img")) {
     ensureMediaVariantsLoaded();
@@ -159,7 +160,10 @@ function handleEditorKeydown(event: KeyboardEvent) {
 
 async function handleImageFile(file: File) {
   try {
-    const { item } = await adminMediaApi.uploadMedia(file);
+    const [{ item }, blurHashMeta] = await Promise.all([
+      adminMediaApi.uploadMedia(file),
+      encodeImageFileBlurHash(file).catch(() => null),
+    ]);
     const cached = adminMediaApi.peekMedia();
     if (cached?.items) {
       syncVariantsFromAssets(cached.items);
@@ -170,7 +174,8 @@ async function handleImageFile(file: File) {
       }
       variantsByUrl.value = next;
     }
-    insertSnippet(`![${file.name}](${item.url})`, "");
+    const targetUrl = blurHashMeta ? appendBlurHashFragment(item.url, blurHashMeta) : item.url;
+    insertSnippet(`![${file.name}](${targetUrl})`, "");
   } catch (err) {
     toastApiError(err, t("adminEditor.imageUploadFailed"));
   }

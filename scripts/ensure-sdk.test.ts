@@ -19,6 +19,14 @@ describe("ensure-sdk automatic source-SDK fallback (#613)", () => {
         join(coreDir, "footer-html.js"),
         "export function renderSiteFooterHtml(md) { return md; }\n",
       );
+      expect(hasRequiredSdkExports(dir)).toBe(false);
+
+      const uiDir = join(dir, "node_modules/@openrin/ui/dom");
+      mkdirSync(uiDir, { recursive: true });
+      writeFileSync(
+        join(uiDir, "blurhash.js"),
+        "export function encodeImageFileBlurHash() { return null; }\n",
+      );
       expect(hasRequiredSdkExports(dir)).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });

@@ -1078,5 +1078,12 @@ describe("@openrin/theme-classic settings and palette", () => {
       }),
     );
     expect(distinctHtml).toContain("classic-entry-cover");
+    expect(distinctHtml).toContain("data-rin-entry-admin-actions");
+    expect(distinctHtml).toContain('data-entry-id="9"');
+    expect(distinctHtml).toContain('data-entry-pinned="0"');
+    expect(distinctHtml).toContain('data-entry-slug="dedup"');
+
+    const classicLess = readClassicLessBundle();
+    expect(classicLess).toContain(".classic-entry-admin-actions");
   });
 });

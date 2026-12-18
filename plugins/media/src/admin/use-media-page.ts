@@ -7,6 +7,11 @@ import {
   useCachedList,
 } from "@openrin/admin-runtime";
 import type { MediaAssetDTO } from "@openrin/contracts";
+import {
+  appendBlurHashFragment,
+  type BlurHashMeta,
+  encodeImageFileBlurHash,
+} from "@openrin/ui/blurhash";
 import { computed, onMounted, ref } from "vue";
 import { mediaApi } from "./api.ts";
 import { useMediaActions } from "./use-media-actions.ts";
@@ -22,6 +27,7 @@ export function useMediaPage() {
   const variantsDialogOpen = ref(false);
   const filter = ref<MediaFilterType>("all");
   const isAdminUser = computed(() => sessionState.user?.role === "admin");
+  const uploadedBlurHashes = new Map<string, BlurHashMeta>();
 
   const {
     items: assets,
@@ -115,7 +121,15 @@ export function useMediaPage() {
     if (files.length === 0) return;
     uploading.value = true;
     try {
-      for (const file of files) await mediaApi.uploadMedia(file);
+      for (const file of files) {
+        const [{ item }, blurHashMeta] = await Promise.all([
+          mediaApi.uploadMedia(file),
+          encodeImageFileBlurHash(file).catch(() => null),
+        ]);
+        if (blurHashMeta) {
+          uploadedBlurHashes.set(item.url, blurHashMeta);
+        }
+      }
       await loadMedia(true);
     } catch (err) {
       toastApiError(err, t("adminMedia.uploadFailed"));
@@ -125,7 +139,9 @@ export function useMediaPage() {
   }
 
   async function copyMarkdown(asset: MediaAssetDTO) {
-    await copyWithToast(`![](${asset.url})`, {
+    const blurHashMeta = uploadedBlurHashes.get(asset.url);
+    const targetUrl = blurHashMeta ? appendBlurHashFragment(asset.url, blurHashMeta) : asset.url;
+    await copyWithToast(`![](${targetUrl})`, {
       success: t("common.copied"),
       error: t("common.copyFailed"),
     });

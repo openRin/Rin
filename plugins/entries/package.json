@@ -25,6 +25,8 @@
     "./ssr": "./src/ssr.tsx",
     "./admin": "./src/admin.ts",
     "./migrations": "./src/migrations.ts",
+    "./styles.less": "./src/styles.less",
+    "./island-admin-actions": "./src/island-admin-actions.ts",
     "./rin.plugin.json": "./rin.plugin.json",
     "./feeds": "./src/server/feeds.ts",
     "./sitemap": "./src/server/sitemap.ts"
@@ -47,6 +49,7 @@
     "@openrin/server": "1.0.1-alpha30",
     "@openrin/theme-sdk": "1.0.1-alpha30",
     "@openrin/ui": "1.0.1-alpha30",
+    "lucide": "^1.0.0",
     "lucide-vue-next": "^1.0.0",
     "@openrin/admin-runtime": "1.0.1-alpha30",
     "@openrin/admin-ui": "1.0.1-alpha30",

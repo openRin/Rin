@@ -101,6 +101,13 @@ export function Entry({
                     {site.t("entry.readingTime", { minutes: entry.readingTimeMinutes })}
                   </Text>
                   {slots.entryMeta}
+                  <span
+                    class="classic-entry-admin-actions"
+                    data-rin-entry-admin-actions=""
+                    data-entry-id={String(entry.id)}
+                    data-entry-pinned={entry.pinned ? "1" : "0"}
+                    data-entry-slug={entry.slug}
+                  />
                 </Row>
 
                 <h1 class="classic-entry-title">{entry.title}</h1>

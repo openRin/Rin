@@ -26,6 +26,10 @@
   "migrations": "./src/migrations.ts",
   "ssr": "./src/ssr.tsx",
   "admin": "./src/admin.ts",
+  "styles": "./src/styles.less",
+  "islands": {
+    "EntryAdminActions": "./src/island-admin-actions.ts"
+  },
   "serverCapabilities": {
     "routes": ["/v1/entries", "/v1/admin/entries", "/v1/admin/ai"],
     "publicReadRoutes": ["/v1/entries"],

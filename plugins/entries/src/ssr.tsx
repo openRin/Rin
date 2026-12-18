@@ -12,7 +12,7 @@ import type {
   EntryPageViewModel,
 } from "@openrin/blog-core/theme";
 import type { PublicSiteConfig, SupportedLocale } from "@openrin/contracts/lite";
-import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
+import { defineSsrPlugin, type SsrRegistryService } from "@openrin/plugin-kernel/ssr";
 import type { RinTheme, ThemeBaseSlots, ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { registerEntriesPublicI18n } from "./i18n/public.ts";
 
@@ -40,25 +40,37 @@ export const entriesSsrPlugin = defineSsrPlugin({
   id: "entries",
   inject: { required: ["ssr"] },
   apply(ctx) {
-    const ssr = ctx.require("ssr");
+    const ssr = ctx.require("ssr") as SsrRegistryService;
 
     ctx.onDispose(
       ssr.addNavItem(
-        (site) => {
-          const s = site as unknown as ThemeSiteViewModel;
-          return { label: s.t("nav.home"), path: "/", activePatterns: [PAGE_PATH_RE] };
-        },
+        (site) => ({
+          label: (site as unknown as ThemeSiteViewModel).t("nav.home"),
+          path: "/",
+          activePatterns: [PAGE_PATH_RE],
+        }),
         { order: 0 },
       ),
     );
     ctx.onDispose(
       ssr.addNavItem(
-        (site) => {
-          const s = site as unknown as ThemeSiteViewModel;
-          return { label: s.t("nav.archive"), path: "/archive" };
-        },
+        (site) => ({
+          label: (site as unknown as ThemeSiteViewModel).t("nav.archive"),
+          path: "/archive",
+        }),
         { order: 10 },
       ),
+    );
+    ctx.onDispose(
+      ssr.addSlot("body:end", ({ mode, site, renderIsland }) => {
+        if (mode !== "entry") return null;
+        const s = site as unknown as ThemeSiteViewModel;
+        return renderIsland({
+          name: "EntryAdminActions",
+          hydrate: "idle",
+          props: { locale: s.locale },
+        });
+      }),
     );
 
     ctx.onDispose(
@@ -101,10 +113,8 @@ export const entriesSsrPlugin = defineSsrPlugin({
           };
         },
         render({ data, theme, site, render, slots }) {
-          const t = theme as unknown as RinTheme;
-          const s = site as unknown as ThemeSiteViewModel;
-          return t.pages.Home?.({
-            model: { site: s, ...data },
+          return (theme as unknown as RinTheme).pages.Home?.({
+            model: { site: site as unknown as ThemeSiteViewModel, ...data },
             slots: slots as never,
             render: render as never,
           });
@@ -149,10 +159,8 @@ export const entriesSsrPlugin = defineSsrPlugin({
           };
         },
         render({ data, theme, site, render, slots }) {
-          const t = theme as unknown as RinTheme;
-          const s = site as unknown as ThemeSiteViewModel;
-          return t.pages.Archive?.({
-            model: { site: s, groups: data.groups },
+          return (theme as unknown as RinTheme).pages.Archive?.({
+            model: { site: site as unknown as ThemeSiteViewModel, groups: data.groups },
             slots: slots as never,
             render: render as never,
           });
@@ -262,11 +270,7 @@ export const entriesSsrPlugin = defineSsrPlugin({
             stats: data.stats,
             comments: data.comments,
           };
-          return t.pages.Entry?.({
-            model,
-            slots: entrySlots,
-            render: render as never,
-          });
+          return t.pages.Entry?.({ model, slots: entrySlots, render: render as never });
         },
       }),
     );

@@ -1,18 +1,23 @@
 import { canManageEntry } from "@openrin/blog-core";
-import type { RinD1Database } from "@openrin/contracts";
+import { type InferOutput, type RinD1Database, v } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "@openrin/core";
-import { findOne, prepDelete } from "@openrin/db";
+import { findOne, prepDelete, prepUpdate } from "@openrin/db";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { requireAuth } from "@openrin/server/auth";
 import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
-import { AppError, resolveRequestLocaleFromContext } from "@openrin/server/errors";
+import { AppError, resolveRequestLocaleFromContext, validateJson } from "@openrin/server/errors";
 import { enqueueTask } from "@openrin/server/task-queue";
 import { parseIdParam } from "@openrin/server/utils";
 import { registerEntryCreateRoute } from "./entries-create.ts";
 import { registerEntryListRoutes } from "./entries-list.ts";
 import { registerEntryUpdateRoute } from "./entries-update.ts";
+
+const PatchEntryQuickSchema = v.object({
+  pinned: v.optional(v.boolean()),
+  listed: v.optional(v.boolean()),
+});
 
 type KernelEmit = PluginRuntimeContext["emit"];
 
@@ -35,6 +40,62 @@ export function createEntryRoutes(emit?: KernelEmit) {
 
   registerEntryCreateRoute(app, emit);
   registerEntryUpdateRoute(app, emit);
+
+  app.patch(
+    "/:id",
+    validateJson(PatchEntryQuickSchema, "entries.invalidUpdatePayload"),
+    async (c) => {
+      const user = c.get("user")!;
+      const id = parseIdParam(c, "id", "entries.invalidId");
+      const input = c.req.valid<InferOutput<typeof PatchEntryQuickSchema>>("json");
+      if (input.pinned === undefined && input.listed === undefined) {
+        throw new AppError("VALIDATION_ERROR", 400, "entries.invalidUpdatePayload");
+      }
+
+      const db = c.get("db");
+      const existing = await findOne(db, "entries", { id });
+      if (!existing) {
+        throw new AppError("NOT_FOUND", 404, "entries.notFound");
+      }
+      if (!canManageEntry(user, existing.author_id)) {
+        throw new AppError("FORBIDDEN", 403, "entries.notOwner");
+      }
+
+      const nextPinned = input.pinned ?? Boolean(existing.pinned);
+      const nextListed = input.listed ?? Boolean(existing.listed);
+      const nowIso = new Date().toISOString();
+      const results = await db.batch([
+        prepUpdate(
+          db,
+          "entries",
+          {
+            pinned: nextPinned ? 1 : 0,
+            listed: nextListed ? 1 : 0,
+            updated_at: nowIso,
+          },
+          { id },
+        ),
+        prepareCacheEpochBumpStatement(db, nowIso),
+      ]);
+      const cacheEpoch = parseCacheEpochFromBatchResult(
+        results[1] as D1Result<{ value_json?: string }>,
+      );
+
+      const host = c.get("pluginHost");
+      if (host) {
+        await host.kernel.events.parallel("entry:after-update", {
+          db: db as unknown as RinD1Database,
+          entryId: id,
+          slug: existing.slug,
+          type: existing.type,
+          status: existing.status,
+        });
+      }
+
+      setCacheScope(c, existing.status === "published" ? resourceCacheScope("entry", id) : "none");
+      return c.json({ ok: true, id, pinned: nextPinned, listed: nextListed, cacheEpoch });
+    },
+  );
 
   app.delete("/:id", async (c) => {
     const user = c.get("user")!;
