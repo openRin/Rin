@@ -7,9 +7,18 @@ import { getClassicLabels } from "../labels.ts";
 import { BODY_ENHANCE_SCRIPT, HEAD_THEME_SCRIPT } from "../scripts/enhance.ts";
 import { resolveClassicPalette } from "../theme-color.ts";
 
+type ClassicRenderContext = ThemeRenderContext & {
+  pageBanner?: SsrNode;
+  pageBeforeMain?: SsrNode;
+  pageSidebarLeft?: SsrNode;
+  pageSidebarRight?: SsrNode;
+  pageAfterMain?: SsrNode;
+  footerExtra?: SsrNode;
+};
+
 interface Props {
   site: ThemeSiteViewModel;
-  render: ThemeRenderContext;
+  render: ClassicRenderContext;
   headerActions?: SsrNode;
   title?: string;
   description?: string;
@@ -63,6 +72,45 @@ export function BaseLayout({
       ? `html.theme-classic { --classic-theme: ${palette.theme}; --classic-theme-rgb: ${palette.themeRgb}; --classic-theme-hover: ${palette.hover}; --classic-theme-active: ${palette.active}; --rin-accent: ${palette.theme}; }`
       : "";
 
+  const hasSidebarLeft = Boolean(render.pageSidebarLeft);
+  const hasSidebarRight = Boolean(render.pageSidebarRight);
+  const hasSidebars = hasSidebarLeft || hasSidebarRight;
+  const mainBody: SsrNode =
+    render.pageBeforeMain || render.pageAfterMain ? (
+      <>
+        {render.pageBeforeMain ? (
+          <div class="rin-slot-before-main">{render.pageBeforeMain}</div>
+        ) : null}
+        {children}
+        {render.pageAfterMain ? (
+          <div class="rin-slot-after-main">{render.pageAfterMain}</div>
+        ) : null}
+      </>
+    ) : (
+      (children ?? null)
+    );
+  const wrappedMain: SsrNode = hasSidebars ? (
+    <div class="classic-slot-shell classic-page-shell classic-show">
+      <div
+        class="rin-slot-layout classic-slot-layout"
+        data-has-left={hasSidebarLeft ? "true" : undefined}
+        data-has-right={hasSidebarRight ? "true" : undefined}
+      >
+        {hasSidebarLeft ? (
+          <aside class="rin-slot-sidebar rin-slot-sidebar--left">{render.pageSidebarLeft}</aside>
+        ) : null}
+        <div class="rin-slot-main">{mainBody}</div>
+        {hasSidebarRight ? (
+          <aside class="rin-slot-sidebar rin-slot-sidebar--right">{render.pageSidebarRight}</aside>
+        ) : null}
+      </div>
+    </div>
+  ) : wideLayout ? (
+    mainBody
+  ) : (
+    <div class="classic-wauto classic-page-shell classic-show">{mainBody}</div>
+  );
+
   return (
     <html
       lang={site.locale}
@@ -112,15 +160,15 @@ export function BaseLayout({
           {headerActions}
         </ClassicHeader>
 
+        {render.pageBanner ? (
+          <div class="rin-slot-banner classic-wauto classic-slot-banner">{render.pageBanner}</div>
+        ) : null}
+
         <main id="main" class="classic-main" tabindex={-1}>
-          {wideLayout ? (
-            children
-          ) : (
-            <div class="classic-wauto classic-page-shell classic-show">{children}</div>
-          )}
+          {wrappedMain}
         </main>
 
-        <ClassicFooter site={site} labels={labels} />
+        <ClassicFooter site={site} labels={labels} footerExtra={render.footerExtra} />
         <InlineScript code={BODY_ENHANCE_SCRIPT} />
         {render.bodyEndAssets}
         {render.bodyEndExtra}

@@ -96,6 +96,10 @@ export function Entry({
                 </figure>
               ) : null}
 
+              {slots.beforeContent ? (
+                <div class="classic-before-content">{slots.beforeContent}</div>
+              ) : null}
+
               <div class="rin-prose classic-prose" style="margin-top: 1rem;">
                 <RawHtml html={entry.renderedHtml} />
               </div>

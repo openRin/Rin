@@ -1,4 +1,5 @@
 import { buildLocalizedPath } from "@openrin/i18n/routing";
+import type { SsrNode } from "@openrin/jsx";
 import { RawHtml } from "@openrin/jsx";
 import type { ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { Icon, Row } from "@openrin/ui/ssr";
@@ -8,9 +9,10 @@ import type { ClassicLabels } from "../labels.ts";
 interface Props {
   site: ThemeSiteViewModel;
   labels: ClassicLabels;
+  footerExtra?: SsrNode;
 }
 
-export function ClassicFooter({ site, labels }: Props) {
+export function ClassicFooter({ site, labels, footerExtra }: Props) {
   const currentYear = String(new Date().getFullYear());
   const rssHref = buildLocalizedPath("/rss.xml", site.locale, site.defaultLocale);
   const atomHref = buildLocalizedPath("/atom.xml", site.locale, site.defaultLocale);
@@ -53,6 +55,8 @@ export function ClassicFooter({ site, labels }: Props) {
           <RawHtml html={site.footerHtml} />
         </div>
       ) : null}
+
+      {footerExtra ? <div class="rin-slot-footer-extra">{footerExtra}</div> : null}
 
       <fieldset class="classic-mode-switch" aria-label={labels.appearanceGroup}>
         <button

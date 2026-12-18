@@ -65,6 +65,7 @@ export interface SearchPageViewModel {
 
 export interface EntryPageSlots extends ThemeBaseSlots {
   entryMeta?: SsrNode;
+  beforeContent?: SsrNode;
   afterContent?: SsrNode;
 }
 

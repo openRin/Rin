@@ -800,4 +800,46 @@ describe("@openrin/theme-classic settings and palette", () => {
       expect(mobileMenuHtml).not.toContain('<a href="/admin/" class="classic-mobile-link">');
     }
   });
+
+  test("renders universal layout slots cleanly and emits zero wrapper DOM when empty", async () => {
+    const site = createTestSite();
+    const emptyHtml = await renderHtmlDocument(
+      themeClassic.Layout({
+        site,
+        render: { origin: "https://rin.example", pathname: "/" },
+        children: <p>Main</p>,
+      }),
+    );
+    expect(emptyHtml).not.toContain("rin-slot-banner");
+    expect(emptyHtml).not.toContain("rin-slot-layout");
+    expect(emptyHtml).not.toContain("rin-slot-before-main");
+    expect(emptyHtml).not.toContain("rin-slot-after-main");
+    expect(emptyHtml).not.toContain("rin-slot-footer-extra");
+
+    const slottedHtml = await renderHtmlDocument(
+      themeClassic.Layout({
+        site,
+        render: {
+          origin: "https://rin.example",
+          pathname: "/",
+          pageBanner: <div>TopNotice</div>,
+          pageBeforeMain: <div>TopAd</div>,
+          pageSidebarLeft: <div>LeftRail</div>,
+          pageSidebarRight: <div>RightRail</div>,
+          pageAfterMain: <div>BottomAd</div>,
+          footerExtra: <div>FooterSponsor</div>,
+        } as never,
+        children: <p>Main</p>,
+      }),
+    );
+    expect(slottedHtml).toContain("rin-slot-banner");
+    expect(slottedHtml).toContain("TopNotice");
+    expect(slottedHtml).toContain('data-has-left="true"');
+    expect(slottedHtml).toContain('data-has-right="true"');
+    expect(slottedHtml).toContain("LeftRail");
+    expect(slottedHtml).toContain("RightRail");
+    expect(slottedHtml).toContain("TopAd");
+    expect(slottedHtml).toContain("BottomAd");
+    expect(slottedHtml).toContain("FooterSponsor");
+  });
 });

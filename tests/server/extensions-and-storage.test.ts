@@ -198,7 +198,7 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
             name: "Guestbook",
             description: "Community guestbook",
             defaultEnabled: true,
-            slots: ["nav:primary"],
+            slots: ["header:actions"],
             navPath: "/guestbook",
             community: true,
           },

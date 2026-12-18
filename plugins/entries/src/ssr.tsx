@@ -165,7 +165,7 @@ export const entriesSsrPlugin = defineSsrPlugin({
         id: "entries:detail",
         priority: -100,
         mode: "entry",
-        slots: ["entry:meta", "entry:after-content"],
+        slots: ["entry:meta", "entry:before-content", "entry:after-content"],
         match: (path) => {
           const m = path.match(DETAIL_PATH_RE);
           if (!m?.[2]) return null;
@@ -245,6 +245,7 @@ export const entriesSsrPlugin = defineSsrPlugin({
           const entrySlots: EntryPageSlots = {
             ...baseSlots,
             entryMeta: baseSlots.extra?.["entry:meta"],
+            beforeContent: baseSlots.extra?.["entry:before-content"],
             afterContent: baseSlots.extra?.["entry:after-content"],
           };
           const model: EntryPageViewModel = {
