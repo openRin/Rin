@@ -25,6 +25,7 @@ export const mediaAdmin = {
     refFriendsNotice: "Friends Notice",
     cleanupUnused: "Clean up unused ({{count}})",
     cleanupDone: "Cleaned up {{count}} unused file(s), freed {{size}}",
+    cleanupQueued: "Queued background cleanup for {{count}} unused file(s)",
     cleanupNone: "No unused media files to clean up",
     variantsCount: "{{count}} variants",
     variantsDialogTitle: "Derived Variants",
@@ -41,6 +42,7 @@ export const mediaAdmin = {
     batchCompress: "Compress",
     batchDelete: "Delete",
     batchDeleted: "Deleted {{count}} media file(s), freed {{size}}",
+    batchDeleteQueued: "Queued background deletion for {{count}} media file(s)",
     filterUnexpected: "Unexpected",
     unexpectedBanner:
       "These objects exist in {{backend}} storage (prefix: {{prefix}}) without an index record in the media database.",

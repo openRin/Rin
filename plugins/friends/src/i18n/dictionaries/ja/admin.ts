@@ -47,6 +47,7 @@ export const friendsAdmin = {
     localizeSkipped: "{{count}} 件はホスト済みのためスキップ",
     localizeFailed: "{{count}} 件が失敗しました",
     localizeNoneNeeded: "選択したアバターはすべてメディアライブラリに保存済みです",
+    localizeQueued: "{{count}} 件のアバター保存タスクをバックグラウンドキューに登録しました",
   },
   adminSettings: {
     friendsAutoAccept: "リンク申請を自動承認する",

@@ -10,9 +10,9 @@ import {
   readSetting,
   SETTING_KEYS,
 } from "@openrin/core";
-import { batchStatements } from "@openrin/db";
+import { batchStatements, chunkArray } from "@openrin/db";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
-import type { ServerEnv } from "@openrin/server";
+import type { RinEnv, ServerEnv } from "@openrin/server";
 import { AppError } from "@openrin/server/errors";
 import { sniffImageMimeFromBytes } from "@openrin/server/image-mime";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "@openrin/server/settings-store";
@@ -94,28 +94,64 @@ function detectDownloadedAvatarFormat(
   return null;
 }
 
-export async function localizeFriendAvatars(
-  c: RouterContext<ServerEnv>,
+export const LOCALIZE_AVATARS_QUEUE_TASK = "friends:localize-avatars";
+export const LOCALIZE_AVATARS_QUEUE_THRESHOLD = 15;
+export const LOCALIZE_AVATARS_QUEUE_CHUNK = 10;
+
+export interface LocalizeFriendAvatarsRuntime {
+  db: D1Database;
+  rawDb?: D1Database;
+  env: RinEnv;
+  selfOrigin?: string;
+  uploaderId?: number | null;
+  context?: RouterContext<ServerEnv>;
+}
+
+export async function localizeFriendAvatarsByIds(
+  runtime: LocalizeFriendAvatarsRuntime,
   ids: readonly number[],
   options?: { fetchImpl?: typeof fetch; emit?: PluginRuntimeContext["emit"] },
 ): Promise<LocalizeFriendAvatarsResponse> {
-  const db = c.get("db");
-  const rawDb = c.get("rawDb");
-  const user = c.get("user");
+  const db = runtime.db;
+  const rawDb = runtime.rawDb ?? runtime.db;
   const uniqueIds = [...new Set(ids)];
+  if (uniqueIds.length === 0) {
+    return {
+      ok: true,
+      localizedCount: 0,
+      skippedCount: 0,
+      failedCount: 0,
+      results: [],
+      cacheEpoch: 0,
+    };
+  }
   const fetchImpl = options?.fetchImpl ?? fetch;
-  const selfOrigin = new URL(c.req.url).origin;
+  const selfOrigin = runtime.selfOrigin ?? "";
+  const storeContext =
+    runtime.context ??
+    ({
+      env: runtime.env,
+      get: (key: string) => (key === "db" ? db : key === "rawDb" ? rawDb : undefined),
+    } as unknown as RouterContext<ServerEnv>);
 
-  const placeholders = uniqueIds.map(() => "?").join(", ");
-  const [rowsRes, s3Cfg] = await Promise.all([
+  const lookupStmts = chunkArray(uniqueIds, 80).map((chunk) =>
     rawDb
-      .prepare(`SELECT id, avatar_url FROM friends WHERE id IN (${placeholders})`)
-      .bind(...uniqueIds)
-      .all<{ id: number; avatar_url: string }>(),
+      .prepare(
+        `SELECT id, avatar_url FROM friends WHERE id IN (${chunk.map(() => "?").join(", ")})`,
+      )
+      .bind(...chunk),
+  );
+  const [lookupResults, s3Cfg] = await Promise.all([
+    batchStatements(rawDb, lookupStmts, 50),
     readSetting<StoredStorageConfig>(db, SETTING_KEYS.STORAGE_S3, DEFAULT_STORAGE_S3),
   ]);
 
-  const rowMap = new Map((rowsRes.results ?? []).map((r) => [r.id, r.avatar_url]));
+  const rowMap = new Map<number, string>();
+  for (const res of lookupResults) {
+    for (const r of (res?.results ?? []) as Array<{ id: number; avatar_url: string }>) {
+      rowMap.set(r.id, r.avatar_url);
+    }
+  }
   const orderedResults: Array<{
     id: number;
     result: LocalizeFriendAvatarItemResult;
@@ -126,35 +162,28 @@ export async function localizeFriendAvatars(
   let storageError: AppError | null = null;
   const workerCount = Math.min(LOCALIZE_CONCURRENCY, uniqueIds.length);
 
+  const fail = (id: number, reason: string) => ({
+    id,
+    result: { id, status: "failed" as const, reason },
+  });
+
   await Promise.all(
     Array.from({ length: workerCount }, async () => {
       while (cursor < uniqueIds.length && !storageError) {
-        const idx = cursor;
-        cursor += 1;
+        const idx = cursor++;
         const id = uniqueIds[idx]!;
         const currentUrl = rowMap.get(id);
 
         if (currentUrl === undefined) {
-          orderedResults[idx] = {
-            id,
-            result: { id, status: "failed", reason: "Friend not found" },
-          };
+          orderedResults[idx] = fail(id, "Friend not found");
           continue;
         }
-
         if (isAlreadyLocalAvatarUrl(currentUrl, selfOrigin, s3Cfg.s3AccessHost ?? "")) {
-          orderedResults[idx] = {
-            id,
-            result: { id, status: "skipped", avatarUrl: currentUrl },
-          };
+          orderedResults[idx] = { id, result: { id, status: "skipped", avatarUrl: currentUrl } };
           continue;
         }
-
         if (!isSafeExternalAvatarUrl(currentUrl)) {
-          orderedResults[idx] = {
-            id,
-            result: { id, status: "failed", reason: "Invalid or unsafe avatar URL" },
-          };
+          orderedResults[idx] = fail(id, "Invalid or unsafe avatar URL");
           continue;
         }
 
@@ -162,10 +191,7 @@ export async function localizeFriendAvatars(
           const { bytes, declaredMime } = await fetchExternalAvatarBytes(currentUrl, fetchImpl);
           const format = detectDownloadedAvatarFormat(bytes, declaredMime);
           if (!format) {
-            orderedResults[idx] = {
-              id,
-              result: { id, status: "failed", reason: "Unsupported image format" },
-            };
+            orderedResults[idx] = fail(id, "Unsupported image format");
             continue;
           }
 
@@ -175,9 +201,9 @@ export async function localizeFriendAvatars(
           const asset = (await options?.emit?.bail(
             "media:store-image" as never,
             {
-              context: c,
+              context: storeContext,
               file,
-              uploaderId: user?.id ?? null,
+              uploaderId: runtime.uploaderId ?? null,
               options: {
                 preloadedS3Cfg: s3Cfg,
                 maxBytes: MAX_PUBLIC_AVATAR_BYTES,
@@ -202,10 +228,7 @@ export async function localizeFriendAvatars(
             return;
           }
           const reason = err instanceof Error ? err.message : String(err);
-          orderedResults[idx] = {
-            id,
-            result: { id, status: "failed", reason: reason.slice(0, 120) },
-          };
+          orderedResults[idx] = fail(id, reason.slice(0, 120));
         }
       }
     }),
@@ -250,4 +273,23 @@ export async function localizeFriendAvatars(
     results,
     cacheEpoch,
   };
+}
+
+export async function localizeFriendAvatars(
+  c: RouterContext<ServerEnv>,
+  ids: readonly number[],
+  options?: { fetchImpl?: typeof fetch; emit?: PluginRuntimeContext["emit"] },
+): Promise<LocalizeFriendAvatarsResponse> {
+  return localizeFriendAvatarsByIds(
+    {
+      db: c.get("db"),
+      rawDb: c.get("rawDb"),
+      env: c.env,
+      selfOrigin: new URL(c.req.url).origin,
+      uploaderId: c.get("user")?.id ?? null,
+      context: c,
+    },
+    ids,
+    options,
+  );
 }

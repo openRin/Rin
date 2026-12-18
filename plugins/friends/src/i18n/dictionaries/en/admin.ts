@@ -47,6 +47,7 @@ export const friendsAdmin = {
     localizeSkipped: "{{count}} already hosted",
     localizeFailed: "{{count}} failed",
     localizeNoneNeeded: "All selected avatars are already hosted in your media library",
+    localizeQueued: "Queued background avatar download for {{count}} friend link(s)",
   },
   adminSettings: {
     friendsAutoAccept: "Auto-approve friend applications",

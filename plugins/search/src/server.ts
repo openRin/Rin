@@ -1,11 +1,91 @@
 import "@openrin/blog-core/events";
-import { chunkArray } from "@openrin/db";
+import { batchStatements, chunkArray } from "@openrin/db";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
+import type { RinEnv } from "@openrin/server";
+import { resolveTaskQueue } from "@openrin/server/bindings";
 import { registerMcpToolList } from "@openrin/server/mcp-helpers";
+import { enqueueTaskBatch } from "@openrin/server/task-queue";
 import { SEARCH_MIGRATIONS } from "./migrations.ts";
 import { SEARCH_MCP_TOOLS } from "./server/mcp-tools.ts";
 
 export { SEARCH_MIGRATIONS };
+
+const FTS_BATCH_QUEUE_THRESHOLD = 40;
+const FTS_BATCH_QUEUE_CHUNK = 40;
+
+async function syncEntryFtsBatch(
+  targetDb: D1Database,
+  action: string,
+  entryIds: readonly number[],
+): Promise<void> {
+  if (entryIds.length === 0) return;
+  const chunks = chunkArray(entryIds, 80);
+  if (action === "delete" || action === "unpublish") {
+    await batchStatements(
+      targetDb,
+      chunks.map((chunk) =>
+        targetDb
+          .prepare(`DELETE FROM entries_fts WHERE entry_id IN (${chunk.map(() => "?").join(", ")})`)
+          .bind(...chunk),
+      ),
+      50,
+    ).catch(() => {});
+  } else if (action === "publish") {
+    try {
+      await batchStatements(
+        targetDb,
+        chunks.map((chunk) =>
+          targetDb
+            .prepare(
+              `DELETE FROM entries_fts WHERE entry_id IN (${chunk.map(() => "?").join(", ")})`,
+            )
+            .bind(...chunk),
+        ),
+        50,
+      );
+      const trBatches = await batchStatements(
+        targetDb,
+        chunks.map((chunk) =>
+          targetDb
+            .prepare(
+              `SELECT entry_id, locale, title, summary, plain_text FROM entry_translations WHERE entry_id IN (${chunk.map(() => "?").join(", ")})`,
+            )
+            .bind(...chunk),
+        ),
+        50,
+      );
+      const insertStmts: D1PreparedStatement[] = [];
+      for (const res of trBatches) {
+        for (const row of (res.results ?? []) as Array<{
+          entry_id: number;
+          locale: string;
+          title: string;
+          summary: string;
+          plain_text: string;
+        }>) {
+          insertStmts.push(
+            targetDb
+              .prepare(
+                "INSERT INTO entries_fts (entry_id, locale, title, summary, plain_text) VALUES (?, ?, ?, ?, ?)",
+              )
+              .bind(
+                row.entry_id,
+                row.locale,
+                row.title ?? "",
+                row.summary ?? "",
+                row.plain_text ?? "",
+              ),
+          );
+        }
+      }
+      if (insertStmts.length > 0) {
+        await batchStatements(targetDb, insertStmts, 50);
+      }
+    } catch {
+      // Best-effort FTS batch sync
+    }
+  }
+}
 
 export default defineServerPlugin({
   id: "search",
@@ -14,7 +94,7 @@ export default defineServerPlugin({
   defaultEnabled: true,
   ownedTables: ["entries_fts"],
   migrations: SEARCH_MIGRATIONS,
-  inject: { required: ["db", "router"], optional: ["mcp"] },
+  inject: { required: ["db", "router"], optional: ["mcp", "queue"] },
   apply(ctx) {
     const dbSvc = ctx.require("db");
     const router = ctx.require("router");
@@ -77,73 +157,35 @@ export default defineServerPlugin({
       await deleteEntryFts((reqDb ?? dbSvc.raw) as unknown as D1Database, entryId).catch(() => {});
     });
 
-    ctx.on("entry:after-batch", async ({ action, entryIds, db: reqDb }) => {
+    ctx.on("entry:after-batch", async ({ action, entryIds, db: reqDb, env }) => {
       if (entryIds.length === 0) return;
-      const targetDb = (reqDb ?? dbSvc.raw) as unknown as D1Database;
-      const chunks = chunkArray(entryIds, 80);
-      if (action === "delete" || action === "unpublish") {
-        await targetDb
-          .batch(
-            chunks.map((chunk) =>
-              targetDb
-                .prepare(
-                  `DELETE FROM entries_fts WHERE entry_id IN (${chunk.map(() => "?").join(", ")})`,
-                )
-                .bind(...chunk),
-            ),
-          )
-          .catch(() => {});
-      } else if (action === "publish") {
-        try {
-          await targetDb.batch(
-            chunks.map((chunk) =>
-              targetDb
-                .prepare(
-                  `DELETE FROM entries_fts WHERE entry_id IN (${chunk.map(() => "?").join(", ")})`,
-                )
-                .bind(...chunk),
-            ),
-          );
-          const trBatches = await targetDb.batch(
-            chunks.map((chunk) =>
-              targetDb
-                .prepare(
-                  `SELECT entry_id, locale, title, summary, plain_text FROM entry_translations WHERE entry_id IN (${chunk.map(() => "?").join(", ")})`,
-                )
-                .bind(...chunk),
-            ),
-          );
-          const insertStmts: D1PreparedStatement[] = [];
-          for (const res of trBatches) {
-            for (const row of (res.results ?? []) as Array<{
-              entry_id: number;
-              locale: string;
-              title: string;
-              summary: string;
-              plain_text: string;
-            }>) {
-              insertStmts.push(
-                targetDb
-                  .prepare(
-                    "INSERT INTO entries_fts (entry_id, locale, title, summary, plain_text) VALUES (?, ?, ?, ?, ?)",
-                  )
-                  .bind(
-                    row.entry_id,
-                    row.locale,
-                    row.title ?? "",
-                    row.summary ?? "",
-                    row.plain_text ?? "",
-                  ),
-              );
-            }
-          }
-          for (const stmtChunk of chunkArray(insertStmts, 80)) {
-            await targetDb.batch(stmtChunk);
-          }
-        } catch {
-          // Best-effort FTS batch sync
-        }
+      if (action !== "delete" && action !== "unpublish" && action !== "publish") return;
+      const rinEnv = env as unknown as RinEnv | undefined;
+      if (entryIds.length > FTS_BATCH_QUEUE_THRESHOLD && rinEnv && resolveTaskQueue(rinEnv)) {
+        const tasks = chunkArray(entryIds, FTS_BATCH_QUEUE_CHUNK).map((chunk) => ({
+          type: "search:sync-fts-batch",
+          data: { action, entryIds: chunk },
+        }));
+        await enqueueTaskBatch(rinEnv, tasks);
+        return;
       }
+      const targetDb = (reqDb ?? dbSvc.raw) as unknown as D1Database;
+      await syncEntryFtsBatch(targetDb, action, entryIds);
+    });
+
+    ctx.inject(["queue"], (qCtx) => {
+      const queue = qCtx.require("queue");
+      qCtx.onDispose(
+        queue.register("search:sync-fts-batch", async (data, taskCtx) => {
+          const action = typeof data.action === "string" ? data.action : "";
+          const rawIds = Array.isArray(data.entryIds) ? data.entryIds : [];
+          const entryIds = rawIds
+            .map((id) => Number(id))
+            .filter((id) => Number.isInteger(id) && id > 0);
+          if (entryIds.length === 0) return;
+          await syncEntryFtsBatch(taskCtx.db as unknown as D1Database, action, entryIds);
+        }),
+      );
     });
 
     registerMcpToolList(ctx, SEARCH_MCP_TOOLS);

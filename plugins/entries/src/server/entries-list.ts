@@ -3,7 +3,7 @@ import type { AdminEntryDetailDTO, AdminEntryListItemDTO } from "@openrin/blog-c
 import type { EntryFeatures, RinD1Database, SupportedLocale, TocItem } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
 import { hasPermission } from "@openrin/core";
-import type { TableRow } from "@openrin/db";
+import { batchStatements, chunkArray, type TableRow } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
 import { AppError } from "@openrin/server/errors";
 import { parseIdParam, parseOptionalPagination, safeJsonParse } from "@openrin/server/utils";
@@ -165,15 +165,16 @@ export function registerEntryListRoutes(app: Router<ServerEnv>): void {
 
     const entryIds = entryRows.map((r) => r.id);
     const items = buildItems(entryRows);
-    const placeholders = entryIds.map(() => "?").join(", ");
+    const idChunks = chunkArray(entryIds, 80);
 
-    const secondStmts: D1PreparedStatement[] = [
-      db
+    const secondStmts: D1PreparedStatement[] = idChunks.map((chunk) => {
+      const placeholders = chunk.map(() => "?").join(", ");
+      return db
         .prepare(
           `SELECT t.entry_id, t.locale, t.title, t.render_version, t.render_mode FROM entry_translations t WHERE t.entry_id IN (${placeholders}) ORDER BY t.sort_order ASC, t.id ASC`,
         )
-        .bind(...entryIds),
-    ];
+        .bind(...chunk);
+    });
     const secondAppliers: HydrateApplier[] = [];
     if (host) {
       await host.kernel.events.serial("entry:hydrate-batch-plan", {
@@ -184,16 +185,21 @@ export function registerEntryListRoutes(app: Router<ServerEnv>): void {
       });
     }
 
-    const secondResults = await db.batch(secondStmts);
-    const trBatchRes = secondResults[0]!;
+    const secondResults = await batchStatements(db, secondStmts, 50);
+    const trRows: TranslationSummaryRow[] = [];
+    for (let i = 0; i < idChunks.length; i++) {
+      for (const row of (secondResults[i]?.results ?? []) as TranslationSummaryRow[]) {
+        trRows.push(row);
+      }
+    }
     if (secondAppliers.length > 0) {
-      let offset = 1;
+      let offset = idChunks.length;
       for (const fn of secondAppliers) {
         offset += fn(secondResults, offset, items as unknown as Array<Record<string, unknown>>);
       }
     }
 
-    const trMap = mapTranslations((trBatchRes.results ?? []) as TranslationSummaryRow[]);
+    const trMap = mapTranslations(trRows);
     for (const item of items) {
       item.translations = trMap.get(item.id) ?? [];
     }

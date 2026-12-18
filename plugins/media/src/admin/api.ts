@@ -21,6 +21,17 @@ import type {
   UnexpectedMediaListResponse,
 } from "@openrin/contracts";
 
+export type BatchMediaResult = BatchMediaResponse & {
+  mode?: "sync" | "queue";
+  queuedCount?: number;
+  deletedCount?: number;
+};
+
+export type CleanupUnusedMediaResult = CleanupUnusedMediaResponse & {
+  mode?: "sync" | "queue";
+  queuedCount?: number;
+};
+
 export const mediaApi = {
   peekMedia(): { items: MediaAssetDTO[] } | undefined {
     return peekCache<{ items: MediaAssetDTO[] }>("/api/v1/admin/media");
@@ -190,26 +201,30 @@ export const mediaApi = {
     return res;
   },
 
-  async batchMedia(input: BatchMediaInput): Promise<BatchMediaResponse> {
-    const res = await apiRequest<BatchMediaResponse>("/api/v1/admin/media/batch", {
+  async batchMedia(input: BatchMediaInput): Promise<BatchMediaResult> {
+    const res = await apiRequest<BatchMediaResult>("/api/v1/admin/media/batch", {
       method: "POST",
       body: JSON.stringify(input),
     });
-    const removed = new Set(res.affectedIds.length > 0 ? res.affectedIds : input.ids);
-    patchCache<{ items: MediaAssetDTO[] }>("/api/v1/admin/media", (prev) => ({
-      items: prev.items.filter((item) => !removed.has(item.id)),
-    }));
+    if (res.mode !== "queue") {
+      const removed = new Set(res.affectedIds.length > 0 ? res.affectedIds : input.ids);
+      patchCache<{ items: MediaAssetDTO[] }>("/api/v1/admin/media", (prev) => ({
+        items: prev.items.filter((item) => !removed.has(item.id)),
+      }));
+    }
     return res;
   },
 
-  async cleanupUnusedMedia(): Promise<CleanupUnusedMediaResponse> {
-    const res = await apiRequest<CleanupUnusedMediaResponse>("/api/v1/admin/media/cleanup-unused", {
+  async cleanupUnusedMedia(): Promise<CleanupUnusedMediaResult> {
+    const res = await apiRequest<CleanupUnusedMediaResult>("/api/v1/admin/media/cleanup-unused", {
       method: "POST",
     });
-    const removed = new Set(res.deletedIds);
-    patchCache<{ items: MediaAssetDTO[] }>("/api/v1/admin/media", (prev) => ({
-      items: prev.items.filter((item) => !removed.has(item.id)),
-    }));
+    if (res.mode !== "queue" && res.deletedIds.length > 0) {
+      const removed = new Set(res.deletedIds);
+      patchCache<{ items: MediaAssetDTO[] }>("/api/v1/admin/media", (prev) => ({
+        items: prev.items.filter((item) => !removed.has(item.id)),
+      }));
+    }
     return res;
   },
 

@@ -6,6 +6,7 @@ import type {
   MediaVariantDTO,
   MediaVariantPreset,
 } from "@openrin/contracts";
+import { batchStatements } from "@openrin/db";
 import type { RinEnv } from "@openrin/server";
 import { resolveTaskQueue } from "@openrin/server/bindings";
 import type { StoredStorageConfig } from "@openrin/server/settings-store";
@@ -122,10 +123,7 @@ export async function listMediaWithReferenceCountsAndS3(
       );
     }
     try {
-      const variantResults =
-        variantStmts.length === 1
-          ? [await variantStmts[0]!.all()]
-          : await rawDb.batch(variantStmts);
+      const variantResults = await batchStatements(rawDb, variantStmts, 50);
       for (const res of variantResults) {
         for (const v of (res.results ?? []) as RawMediaVariantRow[]) {
           const list = variantsByAsset.get(v.asset_id) ?? [];
@@ -226,7 +224,7 @@ export async function listMediaWithReferenceCountsAndS3(
           .bind(...chunk),
       );
     }
-    const results = stmts.length === 1 ? [await stmts[0]!.all()] : await rawDb.batch(stmts);
+    const results = await batchStatements(rawDb, stmts, 50);
     const seenPerAsset = mediaRows.map(() => new Set<string>());
     for (const res of results) {
       for (const r of (res.results ?? []) as Array<{

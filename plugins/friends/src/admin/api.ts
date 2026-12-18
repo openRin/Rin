@@ -87,17 +87,19 @@ export const friendsApi = {
       { ids },
       ["/api/v1/admin/media", "/api/v1/admin/analytics/overview"],
     );
-    const updatedUrls = new Map(
-      res.results
-        .filter((item) => item.status === "localized" && item.avatarUrl)
-        .map((item) => [item.id, item.avatarUrl!]),
-    );
-    if (updatedUrls.size > 0) {
-      patchCache<{ items: FriendDTO[] }>("/api/v1/admin/friends", (prev) => ({
-        items: prev.items.map((item) =>
-          updatedUrls.has(item.id) ? { ...item, avatarUrl: updatedUrls.get(item.id)! } : item,
-        ),
-      }));
+    if (res.mode !== "queue" && Array.isArray(res.results)) {
+      const updatedUrls = new Map(
+        res.results
+          .filter((item) => item.status === "localized" && item.avatarUrl)
+          .map((item) => [item.id, item.avatarUrl!]),
+      );
+      if (updatedUrls.size > 0) {
+        patchCache<{ items: FriendDTO[] }>("/api/v1/admin/friends", (prev) => ({
+          items: prev.items.map((item) =>
+            updatedUrls.has(item.id) ? { ...item, avatarUrl: updatedUrls.get(item.id)! } : item,
+          ),
+        }));
+      }
     }
     return res;
   },

@@ -171,6 +171,26 @@ export const mediaServerPlugin = defineServerPlugin({
           );
         }),
       );
+      qPluginCtx.onDispose(
+        queue.register("media:batch-delete", async (data, qCtx) => {
+          const rawIds = Array.isArray(data.assetIds) ? data.assetIds : [];
+          const assetIds = rawIds
+            .map((id) => Number(id))
+            .filter((id) => Number.isInteger(id) && id > 0);
+          if (assetIds.length === 0) return;
+          const uploaderId =
+            typeof data.uploaderId === "number" && Number.isInteger(data.uploaderId)
+              ? data.uploaderId
+              : undefined;
+          const { deleteMediaAssetsChunk } = await import("./lib/media-batch-delete.ts");
+          await deleteMediaAssetsChunk(
+            qCtx.db as unknown as D1Database,
+            qCtx.env as unknown as RinEnv,
+            assetIds,
+            uploaderId !== undefined ? { uploaderId } : undefined,
+          );
+        }),
+      );
     });
 
     ctx.on("public:entries-contributors", async (list) => {

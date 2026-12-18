@@ -135,6 +135,7 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
     if (affectedIds.length > 0) {
       await c.get("pluginHost")?.kernel.events.parallel("entry:after-batch", {
         db: rawDb as never,
+        env: c.env as unknown as Record<string, unknown>,
         action: input.action,
         entryIds: affectedIds,
       });

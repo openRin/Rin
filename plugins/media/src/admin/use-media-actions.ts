@@ -70,15 +70,20 @@ export function useMediaActions(opts: {
     try {
       const ids = selected.map((item) => item.id);
       const res = await mediaApi.batchMedia({ ids, action: "delete" });
-      const removed = new Set(res.affectedIds.length > 0 ? res.affectedIds : ids);
-      assets.value = assets.value.filter((item) => !removed.has(item.id));
-      batch.clearSelection();
-      toast.success(
-        t("adminMedia.batchDeleted", {
-          count: res.affectedCount,
-          size: formatBytes(res.freedBytes),
-        }),
-      );
+      if (res.mode === "queue") {
+        batch.clearSelection();
+        toast.info(t("adminMedia.batchDeleteQueued", { count: res.queuedCount ?? ids.length }));
+      } else {
+        const removed = new Set(res.affectedIds.length > 0 ? res.affectedIds : ids);
+        assets.value = assets.value.filter((item) => !removed.has(item.id));
+        batch.clearSelection();
+        toast.success(
+          t("adminMedia.batchDeleted", {
+            count: res.affectedCount,
+            size: formatBytes(res.freedBytes),
+          }),
+        );
+      }
     } catch (err) {
       if (err instanceof ApiClientError && err.status === 409) void checkRunningCompressJob();
       toastApiError(err, t("common.error"));
@@ -127,9 +132,13 @@ export function useMediaActions(opts: {
     cleaning.value = true;
     try {
       const res = await mediaApi.cleanupUnusedMedia();
-      const removedIds = new Set(res.deletedIds);
-      assets.value = assets.value.filter((item) => !removedIds.has(item.id));
-      if (res.deletedCount > 0) {
+      if (res.mode === "queue") {
+        toast.info(
+          t("adminMedia.cleanupQueued", { count: res.queuedCount ?? unusedAssets.value.length }),
+        );
+      } else if (res.deletedCount > 0) {
+        const removedIds = new Set(res.deletedIds);
+        assets.value = assets.value.filter((item) => !removedIds.has(item.id));
         toast.success(
           t("adminMedia.cleanupDone", {
             count: res.deletedCount,

@@ -80,6 +80,11 @@ export function useFriendsActions(opts: {
     localizingAvatars.value = true;
     try {
       const res = await friendsApi.localizeFriendAvatars(ids);
+      if (res.mode === "queue") {
+        if (clearBatchSelection) batch.clearSelection();
+        toast.info(t("adminFriends.localizeQueued", { count: res.queuedCount ?? ids.length }));
+        return;
+      }
       const updatedUrls = new Map(
         res.results
           .filter((item) => item.status === "localized" && item.avatarUrl)

@@ -25,6 +25,7 @@ export const mediaAdmin = {
     refFriendsNotice: "相互リンク案内",
     cleanupUnused: "未使用を一括削除 ({{count}})",
     cleanupDone: "{{count}} 件の未使用ファイルを削除し、{{size}} を解放しました",
+    cleanupQueued: "{{count}} 件の未使用ファイルのバックグラウンド削除をキューに登録しました",
     cleanupNone: "削除できる未使用ファイルはありません",
     variantsCount: "派生画像 {{count}} 件",
     variantsDialogTitle: "派生サムネイル",
@@ -41,6 +42,7 @@ export const mediaAdmin = {
     batchCompress: "選択を圧縮",
     batchDelete: "一括削除",
     batchDeleted: "{{count}} 件のメディアを削除し、{{size}} を解放しました",
+    batchDeleteQueued: "{{count}} 件のメディアのバックグラウンド削除をキューに登録しました",
     filterUnexpected: "未登録ファイル",
     unexpectedBanner:
       "これらのファイルは {{backend}} ストレージ（プレフィックス: {{prefix}}）に存在しますが、メディアDBに未登録です。",

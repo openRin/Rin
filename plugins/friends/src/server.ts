@@ -2,6 +2,7 @@ import "@openrin/blog-core/events";
 import type { ResourceRuntimeService } from "@openrin/edge-core/resources";
 import { type AdminSettingsSection, defineServerPlugin } from "@openrin/plugin-kernel/server";
 import type { TurnstileService } from "@openrin/plugin-turnstile/server";
+import type { RinEnv } from "@openrin/server";
 import { registerMcpToolList } from "@openrin/server/mcp-helpers";
 import { registerFriendsServerErrors } from "./i18n/server-errors.ts";
 import { FRIENDS_MIGRATIONS } from "./migrations.ts";
@@ -21,7 +22,7 @@ export const friendsServerPlugin = defineServerPlugin({
   defaultEnabled: true,
   ownedTables: ["friends"],
   migrations: FRIENDS_MIGRATIONS,
-  inject: { required: ["router", "cron"], optional: ["notifier", "mcp", "turnstile"] },
+  inject: { required: ["router", "cron"], optional: ["notifier", "mcp", "turnstile", "queue"] },
   apply(ctx) {
     const router = ctx.require("router");
     const cron = ctx.require("cron");
@@ -81,6 +82,33 @@ export const friendsServerPlugin = defineServerPlugin({
     ctx.inject(["resources"], (resCtx) => {
       const resources = resCtx.require("resources") as ResourceRuntimeService;
       resCtx.onDispose(resources.register("friends", friendsLinksResourceSpec));
+    });
+
+    ctx.inject(["queue"], (qCtx) => {
+      const queue = qCtx.require("queue");
+      qCtx.onDispose(
+        queue.register("friends:localize-avatars", async (data, taskCtx) => {
+          const rawIds = Array.isArray(data.ids) ? data.ids : [];
+          const ids = rawIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0);
+          if (ids.length === 0) return;
+          const selfOrigin = typeof data.selfOrigin === "string" ? data.selfOrigin : "";
+          const uploaderId =
+            typeof data.uploaderId === "number" && Number.isInteger(data.uploaderId)
+              ? data.uploaderId
+              : null;
+          const { localizeFriendAvatarsByIds } = await import("./server/friends-avatars.ts");
+          await localizeFriendAvatarsByIds(
+            {
+              db: taskCtx.db as unknown as D1Database,
+              env: taskCtx.env as unknown as RinEnv,
+              selfOrigin,
+              uploaderId,
+            },
+            ids,
+            { emit: ctx.emit },
+          );
+        }),
+      );
     });
   },
 });

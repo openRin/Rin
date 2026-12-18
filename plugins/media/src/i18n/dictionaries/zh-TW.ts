@@ -25,6 +25,7 @@ export const mediaAdmin = {
     refFriendsNotice: "友鏈公告",
     cleanupUnused: "一鍵清理未使用 ({{count}})",
     cleanupDone: "已清理 {{count}} 個未使用檔案，釋放 {{size}}",
+    cleanupQueued: "已提交背景佇列，正在分批清理 {{count}} 個未使用檔案",
     cleanupNone: "沒有可清理的未使用檔案",
     variantsCount: "{{count}} 張派生圖",
     variantsDialogTitle: "派生縮圖",
@@ -41,6 +42,7 @@ export const mediaAdmin = {
     batchCompress: "壓縮選取",
     batchDelete: "批次刪除",
     batchDeleted: "已刪除 {{count}} 個媒體檔案，釋放 {{size}}",
+    batchDeleteQueued: "已提交背景佇列，正在分批刪除 {{count}} 個媒體檔案",
     filterUnexpected: "非預期檔案",
     unexpectedBanner:
       "以下檔案存在於 {{backend}} 儲存（前綴：{{prefix}}）中，但未在媒體庫資料庫中索引。",

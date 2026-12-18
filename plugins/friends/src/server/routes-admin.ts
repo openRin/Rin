@@ -4,6 +4,7 @@ import {
   BatchFriendsSchema,
   FRIEND_STATUSES,
   type FriendStatus,
+  type LocalizeFriendAvatarsResponse,
   LocalizeFriendAvatarsSchema,
   UpdateFriendSchema,
 } from "@openrin/blog-core/contracts";
@@ -14,10 +15,17 @@ import { chunkArray, prepDelete, prepInsert, prepUpdate, type TableRow } from "@
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
+import { resolveTaskQueue } from "@openrin/server/bindings";
 import { cacheScopeMiddleware, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
+import { enqueueTaskBatch } from "@openrin/server/task-queue";
 import { parseIdParam, parseOptionalPagination } from "@openrin/server/utils";
-import { localizeFriendAvatars } from "./friends-avatars.ts";
+import {
+  LOCALIZE_AVATARS_QUEUE_CHUNK,
+  LOCALIZE_AVATARS_QUEUE_TASK,
+  LOCALIZE_AVATARS_QUEUE_THRESHOLD,
+  localizeFriendAvatars,
+} from "./friends-avatars.ts";
 import { checkAllFriendsHealth } from "./friends-health.ts";
 import { toFriendDto, validateAvatarUrl, validateHttpUrl } from "./routes-public.ts";
 
@@ -153,7 +161,32 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
     validateJson(LocalizeFriendAvatarsSchema, "friends.invalidBatchPayload"),
     async (c) => {
       const input = c.req.valid<InferOutput<typeof LocalizeFriendAvatarsSchema>>("json");
-      const result = await localizeFriendAvatars(c, input.ids, { emit });
+      const uniqueIds = [...new Set(input.ids)];
+      if (uniqueIds.length > LOCALIZE_AVATARS_QUEUE_THRESHOLD && resolveTaskQueue(c.env)) {
+        const selfOrigin = new URL(c.req.url).origin;
+        const uploaderId = c.get("user")?.id ?? null;
+        const tasks = chunkArray(uniqueIds, LOCALIZE_AVATARS_QUEUE_CHUNK).map((chunk) => ({
+          type: LOCALIZE_AVATARS_QUEUE_TASK,
+          data: { ids: chunk, selfOrigin, uploaderId },
+        }));
+        await enqueueTaskBatch(c.env, tasks);
+        setCacheScope(c, "none");
+        return c.json(
+          {
+            ok: true,
+            mode: "queue" as const,
+            queuedCount: uniqueIds.length,
+            localizedCount: 0,
+            skippedCount: 0,
+            failedCount: 0,
+            results: [],
+            cacheEpoch: 0,
+          } satisfies LocalizeFriendAvatarsResponse,
+          202,
+        );
+      }
+
+      const result = await localizeFriendAvatars(c, uniqueIds, { emit });
       if (result.localizedCount === 0) {
         setCacheScope(c, "none");
       }

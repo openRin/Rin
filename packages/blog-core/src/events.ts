@@ -95,6 +95,7 @@ declare module "@openrin/plugin-kernel" {
     }) => void | Promise<void>;
     "entry:after-batch": (payload: {
       readonly db: RinD1Database;
+      readonly env?: Record<string, unknown>;
       readonly entryIds: readonly number[];
       readonly action: string;
     }) => void | Promise<void>;

@@ -8,9 +8,16 @@ import type { Router } from "@openrin/contracts/router";
 import { isAdmin, SETTING_KEYS } from "@openrin/core";
 import { batchStatements, chunkArray, deleteRow, type TableRow } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
+import { resolveTaskQueue } from "@openrin/server/bindings";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { deleteStorageObjectsBatch } from "@openrin/server/storage";
+import { enqueueTaskBatch } from "@openrin/server/task-queue";
 import { parseIdParam, parseOptionalPagination } from "@openrin/server/utils";
+import {
+  deleteMediaAssetsChunk,
+  MEDIA_BATCH_DELETE_CHUNK,
+  MEDIA_BATCH_DELETE_TASK,
+} from "../lib/media-batch-delete.ts";
 import { listMediaWithReferenceCountsAndS3 } from "../lib/media-listing.ts";
 import { assertNoActiveCompressJob, parseS3Config } from "./storage-helpers.ts";
 
@@ -30,11 +37,12 @@ export function registerMediaAssetRoutes(app: Router<ServerEnv>): void {
   app.post("/cleanup-unused", async (c) => {
     const user = c.get("user")!;
     const rawDb = c.get("rawDb");
+    const admin = isAdmin(user.role);
     await assertNoActiveCompressJob(rawDb);
 
-    const { items, s3Cfg } = await listMediaWithReferenceCountsAndS3(
+    const { items } = await listMediaWithReferenceCountsAndS3(
       rawDb,
-      isAdmin(user.role) ? { limit: 5000 } : { uploaderId: user.id, limit: 5000 },
+      admin ? { limit: 5000 } : { uploaderId: user.id, limit: 5000 },
     );
     const unused = items.filter((item) => (item.referenceCount ?? 0) === 0);
     if (unused.length === 0) {
@@ -46,32 +54,40 @@ export function registerMediaAssetRoutes(app: Router<ServerEnv>): void {
       } satisfies CleanupUnusedMediaResponse);
     }
 
-    const keysByBackend = new Map<"r2" | "s3", string[]>();
-    for (const asset of unused) {
-      const list = keysByBackend.get(asset.storageBackend) ?? [];
-      list.push(asset.key, ...(asset.variants?.map((v) => v.key) ?? []));
-      keysByBackend.set(asset.storageBackend, list);
-    }
-    for (const [backend, keys] of keysByBackend) {
-      await deleteStorageObjectsBatch(c.env, s3Cfg, keys, backend);
-    }
-
     const unusedIds = unused.map((item) => item.id);
-    await batchStatements(
-      rawDb,
-      chunkArray(unusedIds, 80).map((chunk) =>
-        rawDb
-          .prepare(`DELETE FROM media_assets WHERE id IN (${chunk.map(() => "?").join(", ")})`)
-          .bind(...chunk),
-      ),
-    );
+    if (unusedIds.length > MEDIA_BATCH_DELETE_CHUNK && resolveTaskQueue(c.env)) {
+      const tasks = chunkArray(unusedIds, MEDIA_BATCH_DELETE_CHUNK).map((chunk) => ({
+        type: MEDIA_BATCH_DELETE_TASK,
+        data: {
+          assetIds: chunk,
+          ...(admin ? {} : { uploaderId: user.id }),
+        },
+      }));
+      await enqueueTaskBatch(c.env, tasks);
+      return c.json(
+        {
+          ok: true,
+          mode: "queue" as const,
+          queuedCount: unusedIds.length,
+          deletedCount: 0,
+          deletedIds: [],
+          freedBytes: 0,
+        },
+        202,
+      );
+    }
 
-    const freedBytes = unused.reduce((acc, item) => acc + item.sizeBytes, 0);
+    const result = await deleteMediaAssetsChunk(
+      rawDb,
+      c.env,
+      unusedIds,
+      admin ? undefined : { uploaderId: user.id },
+    );
     return c.json({
       ok: true,
-      deletedCount: unused.length,
-      deletedIds: unusedIds,
-      freedBytes,
+      deletedCount: result.deletedCount,
+      deletedIds: result.deletedIds,
+      freedBytes: result.freedBytes,
     } satisfies CleanupUnusedMediaResponse);
   });
 
@@ -83,99 +99,77 @@ export function registerMediaAssetRoutes(app: Router<ServerEnv>): void {
     const input = c.req.valid<InferOutput<typeof BatchMediaSchema>>("json");
     const uniqueIds = [...new Set(input.ids)];
     const admin = isAdmin(user.role);
-    const chunks = chunkArray(uniqueIds, 80);
 
-    const assetStmts = chunks.map((chunk) => {
-      const placeholders = chunk.map(() => "?").join(", ");
-      const args = admin ? chunk : [...chunk, user.id];
-      return rawDb
-        .prepare(
-          `SELECT id, key, size_bytes, storage_backend FROM media_assets WHERE id IN (${placeholders})${admin ? "" : " AND uploader_id = ?"}`,
-        )
-        .bind(...args);
-    });
-    const variantStmts = chunks.map((chunk) => {
-      const placeholders = chunk.map(() => "?").join(", ");
-      return rawDb
-        .prepare(`SELECT asset_id, key FROM media_variants WHERE asset_id IN (${placeholders})`)
-        .bind(...chunk);
-    });
-    const s3Stmt = rawDb
-      .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
-      .bind(SETTING_KEYS.STORAGE_S3);
-
-    const lookupResults = await rawDb.batch([...assetStmts, ...variantStmts, s3Stmt]);
-    const matchedAssets: Array<{
-      id: number;
-      key: string;
-      size_bytes: number;
-      storage_backend: "r2" | "s3";
-    }> = [];
-    for (let i = 0; i < assetStmts.length; i++) {
-      for (const row of (lookupResults[i]?.results ?? []) as typeof matchedAssets) {
-        matchedAssets.push(row);
+    if (
+      input.action === "delete" &&
+      uniqueIds.length > MEDIA_BATCH_DELETE_CHUNK &&
+      resolveTaskQueue(c.env)
+    ) {
+      const idResults = await batchStatements(
+        rawDb,
+        chunkArray(uniqueIds, 80).map((chunk) => {
+          const placeholders = chunk.map(() => "?").join(", ");
+          const args = admin ? chunk : [...chunk, user.id];
+          return rawDb
+            .prepare(
+              `SELECT id FROM media_assets WHERE id IN (${placeholders})${admin ? "" : " AND uploader_id = ?"}`,
+            )
+            .bind(...args);
+        }),
+        50,
+      );
+      const matchedIds: number[] = [];
+      for (const res of idResults) {
+        for (const row of (res?.results ?? []) as Array<{ id?: number }>) {
+          if (typeof row.id === "number") matchedIds.push(row.id);
+        }
+      }
+      if (matchedIds.length === 0) {
+        return c.json({
+          ok: true,
+          action: input.action,
+          affectedCount: 0,
+          affectedIds: [],
+          freedBytes: 0,
+        } satisfies BatchMediaResponse);
+      }
+      if (matchedIds.length > MEDIA_BATCH_DELETE_CHUNK) {
+        const tasks = chunkArray(matchedIds, MEDIA_BATCH_DELETE_CHUNK).map((chunk) => ({
+          type: MEDIA_BATCH_DELETE_TASK,
+          data: {
+            assetIds: chunk,
+            ...(admin ? {} : { uploaderId: user.id }),
+          },
+        }));
+        await enqueueTaskBatch(c.env, tasks);
+        return c.json(
+          {
+            ok: true,
+            action: input.action,
+            mode: "queue" as const,
+            queuedCount: matchedIds.length,
+            deletedCount: 0,
+            affectedCount: 0,
+            affectedIds: [],
+            freedBytes: 0,
+          },
+          202,
+        );
       }
     }
 
-    if (matchedAssets.length === 0) {
-      return c.json({
-        ok: true,
-        action: input.action,
-        affectedCount: 0,
-        affectedIds: [],
-        freedBytes: 0,
-      } satisfies BatchMediaResponse);
-    }
-
-    const variantsByAsset = new Map<number, string[]>();
-    for (let i = assetStmts.length; i < assetStmts.length + variantStmts.length; i++) {
-      for (const row of (lookupResults[i]?.results ?? []) as Array<{
-        asset_id: number;
-        key: string;
-      }>) {
-        const list = variantsByAsset.get(row.asset_id) ?? [];
-        list.push(row.key);
-        variantsByAsset.set(row.asset_id, list);
-      }
-    }
-
-    const s3Cfg = matchedAssets.some((asset) => asset.storage_backend === "s3")
-      ? parseS3Config(
-          (
-            lookupResults[lookupResults.length - 1]?.results?.[0] as
-              | { value_json?: string }
-              | undefined
-          )?.value_json,
-        )
-      : null;
-
-    const keysByBackend = new Map<"r2" | "s3", string[]>();
-    for (const asset of matchedAssets) {
-      const list = keysByBackend.get(asset.storage_backend) ?? [];
-      list.push(asset.key, ...(variantsByAsset.get(asset.id) ?? []));
-      keysByBackend.set(asset.storage_backend, list);
-    }
-    for (const [backend, keys] of keysByBackend) {
-      await deleteStorageObjectsBatch(c.env, s3Cfg, keys, backend);
-    }
-
-    const matchedIds = matchedAssets.map((asset) => asset.id);
-    await batchStatements(
+    const result = await deleteMediaAssetsChunk(
       rawDb,
-      chunkArray(matchedIds, 80).map((chunk) =>
-        rawDb
-          .prepare(`DELETE FROM media_assets WHERE id IN (${chunk.map(() => "?").join(", ")})`)
-          .bind(...chunk),
-      ),
+      c.env,
+      uniqueIds,
+      admin ? undefined : { uploaderId: user.id },
     );
-
-    const freedBytes = matchedAssets.reduce((sum, item) => sum + item.size_bytes, 0);
     return c.json({
       ok: true,
       action: input.action,
-      affectedCount: matchedAssets.length,
-      affectedIds: matchedIds,
-      freedBytes,
+      affectedCount: result.deletedCount,
+      affectedIds: result.deletedIds,
+      freedBytes: result.freedBytes,
     } satisfies BatchMediaResponse);
   });
 

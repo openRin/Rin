@@ -129,7 +129,9 @@ export interface AiTranslateResponse {
 }
 
 export const BatchTranslateEntriesSchema = v.object({
-  entryIds: v.optional(v.array(v.pipe(v.number(), v.integer(), v.minValue(1)))),
+  entryIds: v.optional(
+    v.pipe(v.array(v.pipe(v.number(), v.integer(), v.minValue(1))), v.maxLength(1000)),
+  ),
   type: v.optional(v.picklist(["post", "page"])),
   targetLocales: v.optional(v.pipe(v.array(SupportedLocaleSchema), v.minLength(1))),
   overwrite: v.optional(v.boolean(), false),
@@ -228,6 +230,8 @@ export interface LocalizeFriendAvatarItemResult {
 
 export interface LocalizeFriendAvatarsResponse {
   ok: boolean;
+  mode?: "sync" | "queue";
+  queuedCount?: number;
   localizedCount: number;
   skippedCount: number;
   failedCount: number;

@@ -6,7 +6,7 @@ import {
 import type { I18nSettings, InferOutput, SupportedLocale } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import { DEFAULT_I18N_SETTINGS, hasPermission, SETTING_KEYS } from "@openrin/core";
-import { findOne, type TableRow } from "@openrin/db";
+import { batchStatements, chunkArray, findOne, type TableRow } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
 import { resolveTaskQueue, resolveWorkersAi } from "@openrin/server/bindings";
 import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
@@ -27,17 +27,16 @@ import {
 
 export { createStaleRendersRouter, handlePatchTranslationRender } from "./entries-stale-renders.ts";
 
+function assertCanManageEntries(role: Parameters<typeof hasPermission>[0]): void {
+  if (!hasPermission(role, "entries:manage:any") && !hasPermission(role, "entries:manage:own")) {
+    throw new AppError("FORBIDDEN", 403, "entries.insufficientPermission");
+  }
+}
+
 export function createTranslateBatchRouter(): Router<ServerEnv> {
   const app = new Router<ServerEnv>();
   app.get("/status", async (c) => {
-    const user = c.get("user")!;
-    if (
-      !hasPermission(user.role, "entries:manage:any") &&
-      !hasPermission(user.role, "entries:manage:own")
-    ) {
-      throw new AppError("FORBIDDEN", 403, "entries.insufficientPermission");
-    }
-
+    assertCanManageEntries(c.get("user")!.role);
     const job = await readBatchTranslateJob(c.get("rawDb"));
     return c.json({ job, queueBound: Boolean(resolveTaskQueue(c.env)) });
   });
@@ -47,12 +46,7 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
     validateJson(BatchTranslateEntriesSchema, "ai.invalidTranslatePayload"),
     async (c) => {
       const user = c.get("user")!;
-      if (
-        !hasPermission(user.role, "entries:manage:any") &&
-        !hasPermission(user.role, "entries:manage:own")
-      ) {
-        throw new AppError("FORBIDDEN", 403, "entries.insufficientPermission");
-      }
+      assertCanManageEntries(user.role);
       setCacheScope(c, "none");
 
       const db = c.get("db");
@@ -60,41 +54,60 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
       const input = c.req.valid<InferOutput<typeof BatchTranslateEntriesSchema>>("json");
       const isAny = hasPermission(user.role, "entries:manage:any");
 
-      const entryConds: string[] = [];
-      const entryArgs: unknown[] = [];
+      const baseConds: string[] = [];
+      const baseArgs: unknown[] = [];
       if (input.type === "post" || input.type === "page") {
-        entryConds.push("type = ?");
-        entryArgs.push(input.type);
+        baseConds.push("type = ?");
+        baseArgs.push(input.type);
       }
       if (!isAny) {
-        entryConds.push("author_id = ?");
-        entryArgs.push(user.id);
+        baseConds.push("author_id = ?");
+        baseArgs.push(user.id);
       }
-      if (input.entryIds?.length) {
-        entryConds.push(`id IN (${input.entryIds.map(() => "?").join(", ")})`);
-        entryArgs.push(...input.entryIds);
-      }
-      const entryWhereSql = entryConds.length > 0 ? `WHERE ${entryConds.join(" AND ")} ` : "";
-      const trWhereSql =
-        entryConds.length > 0
-          ? `WHERE ${entryConds
-              .join(" AND ")
-              .replace(/\btype\b/g, "e.type")
-              .replace(/\bauthor_id\b/g, "e.author_id")
-              .replace(/\bid IN\b/g, "e.id IN")} `
-          : "";
-
-      const [settingsRes, entriesRes, trRes] = await db.batch([
+      const uniqueEntryIds = input.entryIds?.length ? [...new Set(input.entryIds)] : null;
+      const idChunks = uniqueEntryIds ? chunkArray(uniqueEntryIds, 75) : [null];
+      const stmts: D1PreparedStatement[] = [
         db
           .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?)")
           .bind(SETTING_KEYS.AI_CONFIG, SETTING_KEYS.I18N_CONFIG),
-        db.prepare(`SELECT * FROM entries ${entryWhereSql}ORDER BY id ASC`).bind(...entryArgs),
-        db
-          .prepare(
-            `SELECT t.entry_id, t.locale, t.sort_order FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id ${trWhereSql}ORDER BY t.sort_order ASC, t.id ASC`,
-          )
-          .bind(...entryArgs),
-      ]);
+      ];
+      const trStmts: D1PreparedStatement[] = [];
+      for (const chunk of idChunks) {
+        const conds = chunk
+          ? [...baseConds, `id IN (${chunk.map(() => "?").join(", ")})`]
+          : baseConds;
+        const args = chunk ? [...baseArgs, ...chunk] : baseArgs;
+        const whereSql = conds.length > 0 ? `WHERE ${conds.join(" AND ")} ` : "";
+        const trWhereSql =
+          conds.length > 0
+            ? `WHERE ${conds
+                .join(" AND ")
+                .replace(/\btype\b/g, "e.type")
+                .replace(/\bauthor_id\b/g, "e.author_id")
+                .replace(/\bid IN\b/g, "e.id IN")} `
+            : "";
+        stmts.push(db.prepare(`SELECT * FROM entries ${whereSql}ORDER BY id ASC`).bind(...args));
+        trStmts.push(
+          db
+            .prepare(
+              `SELECT t.entry_id, t.locale, t.sort_order FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id ${trWhereSql}ORDER BY t.sort_order ASC, t.id ASC`,
+            )
+            .bind(...args),
+        );
+      }
+      const batchRes = await batchStatements(db, [...stmts, ...trStmts], 50);
+      const settingsRes = batchRes[0];
+      const chunkCount = idChunks.length;
+      const candidateEntries = batchRes
+        .slice(1, 1 + chunkCount)
+        .flatMap((res) => (res?.results ?? []) as TableRow<"entries">[])
+        .sort((a, b) => a.id - b.id);
+      const trRows = batchRes
+        .slice(1 + chunkCount, 1 + chunkCount * 2)
+        .flatMap(
+          (res) =>
+            (res?.results ?? []) as Array<{ entry_id: number; locale: string; sort_order: number }>,
+        );
 
       const settingsRows = (settingsRes?.results ?? []) as Array<{
         key: string;
@@ -119,7 +132,6 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
         DEFAULT_I18N_SETTINGS,
       );
       const targetLocales = [...new Set(input.targetLocales ?? i18n.enabledLocales)];
-      const candidateEntries = (entriesRes?.results ?? []) as TableRow<"entries">[];
 
       if (candidateEntries.length === 0 || targetLocales.length === 0) {
         return c.json({
@@ -132,11 +144,6 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
         });
       }
 
-      const trRows = (trRes?.results ?? []) as Array<{
-        entry_id: number;
-        locale: string;
-        sort_order: number;
-      }>;
       const localesByEntry = new Map<number, SupportedLocale[]>();
       for (const tr of trRows) {
         const list = localesByEntry.get(tr.entry_id) ?? [];
@@ -265,13 +272,7 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
   );
 
   app.post("/cancel", async (c) => {
-    const user = c.get("user")!;
-    if (
-      !hasPermission(user.role, "entries:manage:any") &&
-      !hasPermission(user.role, "entries:manage:own")
-    ) {
-      throw new AppError("FORBIDDEN", 403, "entries.insufficientPermission");
-    }
+    assertCanManageEntries(c.get("user")!.role);
     let jobId: string | undefined;
     try {
       const body = (await c.req.json()) as { jobId?: unknown };

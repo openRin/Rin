@@ -46,6 +46,7 @@ export const friendsAdmin = {
     localizeSkipped: "略過 {{count}} 個已託管",
     localizeFailed: "{{count}} 個下載失敗",
     localizeNoneNeeded: "所選友鏈頭像均已託管在本站媒體庫",
+    localizeQueued: "已提交背景佇列，正在分批下載 {{count}} 個友鏈頭像到媒體庫",
   },
   adminSettings: {
     friendsAutoAccept: "自動通過友鏈申請",
