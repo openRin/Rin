@@ -14,7 +14,7 @@
     "build": "bun run scripts/ensure-sdk.ts && openrin build",
     "plugins:sync": "openrin sync",
     "check": "turbo check && openrin check-i18n",
-    "lint": "biome check .",
+    "lint": "biome check . && openrin check-styles",
     "lint:fix": "biome check --write .",
     "test": "bun test packages/ plugins/ tests/ scripts/",
     "db:migrate:local": "bun x wrangler d1 migrations apply DB --local --config wrangler.jsonc",

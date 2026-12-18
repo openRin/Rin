@@ -135,7 +135,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  transition: color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+  transition: color 0.15s ease, background-color 0.15s ease;
 
   &:hover {
     color: var(--classic-text);
@@ -187,7 +187,6 @@
     color: var(--classic-theme);
     font-weight: 600;
     background: rgb(var(--classic-theme-rgb) / 0.1);
-    box-shadow: inset 2px 0 0 var(--classic-theme);
     border-radius: 0.375rem;
   }
 }
@@ -210,7 +209,7 @@
   min-height: 0;
   margin: 0 0 0 0.625rem;
   padding: 0 0 0 0.5rem;
-  border-left: 1px solid rgb(var(--classic-border-rgb) / 0.12);
+  border-left: 1px solid rgb(var(--classic-border-rgb) / 0.12); /* allow-left-border: nested TOC tree guide */
   transition: border-color 0.2s ease;
 
   > .classic-toc-item {
@@ -219,7 +218,7 @@
 }
 
 .classic-toc-group[data-active-branch="true"] > .classic-toc-branch > .classic-toc-sublist {
-  border-left-color: rgb(var(--classic-theme-rgb) / 0.35);
+  border-left-color: rgb(var(--classic-theme-rgb) / 0.35); /* allow-left-border: nested TOC tree guide */
 }
 
 @media (prefers-reduced-motion: reduce) {
