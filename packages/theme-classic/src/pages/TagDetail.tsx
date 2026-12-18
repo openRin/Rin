@@ -10,9 +10,6 @@ export function TagDetail({ model, slots, render }: ThemePageProps<TagDetailPage
   const title = site.t("tags.detailTitle", { tag: tagName });
   const isGrid = site.themeSettings.feedLayout === "masonry";
   const cardVariant = site.themeSettings.feedCardVariant === "editorial" ? "editorial" : "default";
-  const showCover = site.themeSettings.showCoverInList !== false;
-  const hasAnyCover = showCover && entries.some((entry) => Boolean(entry.coverImage));
-  const hasAnyTags = entries.some((entry) => entry.tags.length > 0);
 
   return (
     <BaseLayout site={site} render={render} headerActions={slots.headerActions} title={title}>
@@ -40,14 +37,7 @@ export function TagDetail({ model, slots, render }: ThemePageProps<TagDetailPage
       ) : isGrid ? (
         <Grid cols={2} gap={5} class="classic-feed-grid">
           {entries.map((entry) => (
-            <FeedCard
-              entry={entry}
-              site={site}
-              variant={cardVariant}
-              uniformGrid
-              reserveCoverSlot={hasAnyCover}
-              reserveTagsSlot={hasAnyTags}
-            />
+            <FeedCard entry={entry} site={site} variant={cardVariant} />
           ))}
         </Grid>
       ) : (

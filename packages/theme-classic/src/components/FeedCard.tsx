@@ -1,8 +1,7 @@
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { cx } from "@openrin/jsx";
 import { RinImage, type ThemeSiteViewModel } from "@openrin/theme-sdk";
-import { Column, Icon, Row, Text } from "@openrin/ui/ssr";
-import { FileText } from "lucide";
+import { Column, Row, Text } from "@openrin/ui/ssr";
 import type { EntrySummaryDTO } from "../types.ts";
 
 const MAX_CARD_TAGS = 4;
@@ -11,29 +10,20 @@ interface Props {
   entry: EntrySummaryDTO;
   site: ThemeSiteViewModel;
   variant: "default" | "editorial";
-  uniformGrid?: boolean;
-  reserveCoverSlot?: boolean;
-  reserveTagsSlot?: boolean;
 }
 
-export function FeedCard({
-  entry,
-  site,
-  variant,
-  uniformGrid = false,
-  reserveCoverSlot = false,
-  reserveTagsSlot = false,
-}: Props) {
+export function FeedCard({ entry, site, variant }: Props) {
   const href = buildLocalizedPath(`/post/${entry.slug}`, site.locale, site.defaultLocale);
   const publishedDate = (entry.publishedAt ?? entry.updatedAt).slice(0, 10);
   const updatedDate = entry.updatedAt.slice(0, 10);
   const isEditorial = variant === "editorial";
   const showCover = site.themeSettings.showCoverInList !== false;
+  const hasCover = showCover && Boolean(entry.coverImage);
   const visibleTags = entry.tags.slice(0, MAX_CARD_TAGS);
 
   return (
-    <article class={cx("classic-card", isEditorial && "is-editorial")}>
-      {showCover && entry.coverImage ? (
+    <article class={cx("classic-card", isEditorial && "is-editorial", !hasCover && "is-coverless")}>
+      {hasCover && entry.coverImage ? (
         <a href={href} class="classic-card-cover-wrap" tabindex={-1}>
           <div class="classic-card-cover">
             <RinImage
@@ -44,12 +34,6 @@ export function FeedCard({
             />
           </div>
         </a>
-      ) : showCover && uniformGrid && reserveCoverSlot ? (
-        <div class="classic-card-cover-wrap is-placeholder-wrap" aria-hidden="true">
-          <div class="classic-card-cover is-placeholder">
-            <Icon icon={FileText} size={28} />
-          </div>
-        </div>
       ) : null}
 
       <Column gap={2} class={cx("classic-card-body", isEditorial && "is-editorial")}>
@@ -75,11 +59,7 @@ export function FeedCard({
           ) : null}
         </Row>
 
-        {entry.summary ? (
-          <p class="classic-card-summary">{entry.summary}</p>
-        ) : uniformGrid ? (
-          <p class="classic-card-summary is-empty" aria-hidden="true" />
-        ) : null}
+        {entry.summary ? <p class="classic-card-summary">{entry.summary}</p> : null}
 
         {visibleTags.length > 0 ? (
           <Row gap={2} align="center" class="classic-card-tags">
@@ -95,8 +75,6 @@ export function FeedCard({
               </a>
             ))}
           </Row>
-        ) : uniformGrid && reserveTagsSlot ? (
-          <Row gap={2} align="center" class="classic-card-tags is-empty" aria-hidden="true" />
         ) : null}
       </Column>
     </article>

@@ -643,7 +643,7 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(html).not.toContain('href="/" target="_blank"');
   });
 
-  test("enforces uniform 2-column CSS grid, 16:9 cover slots, fixed 3-line summary, and tag alignment (#604)", async () => {
+  test("renders balanced 2-column CSS grid, 16:9 covers, and crisp coverless/minimal cards without hollow spacers (#604)", async () => {
     const render = { origin: "https://rin.example", pathname: "/" };
     const baseEntry = {
       type: "post" as const,
@@ -679,8 +679,8 @@ describe("@openrin/theme-classic settings and palette", () => {
     const coverlessEntry = {
       ...baseEntry,
       id: 2,
-      slug: "without-cover",
-      title: "Post Without Cover Or Summary",
+      slug: "hello-world",
+      title: "Hello World",
       summary: "",
       coverImage: null,
       tags: [],
@@ -703,15 +703,15 @@ describe("@openrin/theme-classic settings and palette", () => {
 
     expect(mixedHomeHtml).toContain('class="rin-grid classic-feed-grid"');
     expect(mixedHomeHtml).not.toContain("rin-masonry");
-    expect(mixedHomeHtml).toContain('class="classic-card-cover is-placeholder"');
-    expect(mixedHomeHtml).toContain(
-      '<p class="classic-card-summary is-empty" aria-hidden="true"></p>',
-    );
-    expect(mixedHomeHtml).toContain('class="rin-row classic-card-tags is-empty"');
+    expect(mixedHomeHtml).toContain('class="classic-card"');
+    expect(mixedHomeHtml).toContain('class="classic-card is-coverless"');
+    expect(mixedHomeHtml).not.toContain("is-placeholder");
+    expect(mixedHomeHtml).not.toContain("classic-card-summary is-empty");
+    expect(mixedHomeHtml).not.toContain("classic-card-tags is-empty");
     expect(mixedHomeHtml).toContain("Tag4");
     expect(mixedHomeHtml).not.toContain("Tag5");
 
-    const textOnlyHomeHtml = await renderHtmlDocument(
+    const minimalHomeHtml = await renderHtmlDocument(
       themeClassic.pages.Home!({
         model: {
           site: gridSite,
@@ -724,12 +724,10 @@ describe("@openrin/theme-classic settings and palette", () => {
         render,
       }),
     );
-    expect(textOnlyHomeHtml).not.toContain("classic-card-cover");
-    expect(textOnlyHomeHtml).not.toContain("is-placeholder");
-    expect(textOnlyHomeHtml).not.toContain("classic-card-tags");
-    expect(textOnlyHomeHtml).toContain(
-      '<p class="classic-card-summary is-empty" aria-hidden="true"></p>',
-    );
+    expect(minimalHomeHtml).not.toContain("classic-card-cover");
+    expect(minimalHomeHtml).not.toContain("is-placeholder");
+    expect(minimalHomeHtml).not.toContain("classic-card-summary");
+    expect(minimalHomeHtml).not.toContain("classic-card-tags");
 
     const tagDetailHtml = await renderHtmlDocument(
       themeClassic.pages.TagDetail!({
@@ -743,9 +741,10 @@ describe("@openrin/theme-classic settings and palette", () => {
       }),
     );
     expect(tagDetailHtml).toContain('class="rin-grid classic-feed-grid"');
-    expect(tagDetailHtml).toContain('class="classic-card-cover is-placeholder"');
+    expect(tagDetailHtml).toContain('class="classic-card is-coverless"');
+    expect(tagDetailHtml).not.toContain("is-placeholder");
 
-    // Single-column list mode must NOT render empty summary, cover, or tag spacers
+    // Single-column list mode also renders crisp cards with zero empty spacers
     const listSite = createTestSite({ feedLayout: "list", showCoverInList: true });
     const singleColHomeHtml = await renderHtmlDocument(
       themeClassic.pages.Home!({
@@ -767,39 +766,17 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(singleColHomeHtml).toContain("classic-card-cover");
     expect(singleColHomeHtml).toContain("Short summary.");
 
-    const singleColTagHtml = await renderHtmlDocument(
-      themeClassic.pages.TagDetail!({
-        model: {
-          site: listSite,
-          tagName: "Tech",
-          entries: [coveredEntry, coverlessEntry],
-        },
-        slots: {},
-        render: { origin: "https://rin.example", pathname: "/tags/tech" },
-      }),
-    );
-    expect(singleColTagHtml).not.toContain("classic-feed-grid");
-    expect(singleColTagHtml).not.toContain("is-placeholder");
-    expect(singleColTagHtml).not.toContain("classic-card-summary is-empty");
-    expect(singleColTagHtml).not.toContain("classic-card-tags is-empty");
-
     const classicLess = readClassicLessBundle();
     expect(classicLess).toContain("grid-template-columns: repeat(2, minmax(0, 1fr));");
+    expect(classicLess).toContain("align-items: stretch;");
     expect(classicLess).toContain("aspect-ratio: 16 / 9;");
+    expect(classicLess).toContain("-webkit-line-clamp: 2;");
+    expect(classicLess).toContain("-webkit-line-clamp: 3;");
+    expect(classicLess).toContain("-webkit-line-clamp: 6;");
     expect(classicLess).not.toContain("max-height: 20rem;");
-    expect(classicLess).toContain("height: calc(1.65em * 3);");
-    expect(classicLess).toContain("min-height: calc(1.35em * 2);");
-    // Fixed heights must be scoped inside .classic-feed-grid @media (min-width: 768px)
-    const gridMediaBlock = classicLess.slice(
-      classicLess.indexOf(".classic-feed-grid,"),
-      classicLess.indexOf("\n.classic-card {"),
-    );
-    expect(gridMediaBlock).toContain("@media (min-width: 768px)");
-    expect(gridMediaBlock).toContain("height: calc(1.65em * 3);");
-    expect(gridMediaBlock).toContain("min-height: calc(1.35em * 2);");
-    const baseCardBlock = classicLess.slice(classicLess.indexOf("\n.classic-card {"));
-    expect(baseCardBlock).not.toContain("height: calc(1.65em * 3);");
-    expect(baseCardBlock).not.toContain("min-height: calc(1.35em * 2);");
+    expect(classicLess).not.toContain("min-height: calc(1.35em * 2);");
+    expect(classicLess).not.toContain("height: calc(1.65em * 3);");
+    expect(classicLess).not.toContain("is-placeholder");
   });
 
   test("mobile menu keeps settings gear icon for /admin/ without duplicate text nav link (#605)", async () => {

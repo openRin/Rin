@@ -10,9 +10,6 @@ export function Home({ model, slots, render }: ThemePageProps<HomePageViewModel>
   const labels = getClassicLabels(site.locale);
   const isGrid = site.themeSettings.feedLayout === "masonry";
   const cardVariant = site.themeSettings.feedCardVariant === "editorial" ? "editorial" : "default";
-  const showCover = site.themeSettings.showCoverInList !== false;
-  const hasAnyCover = showCover && entries.some((entry) => Boolean(entry.coverImage));
-  const hasAnyTags = entries.some((entry) => entry.tags.length > 0);
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const prevHref = page > 1 ? buildPaginationHref(page - 1, site) : null;
   const nextHref = page < totalPages ? buildPaginationHref(page + 1, site) : null;
@@ -47,14 +44,7 @@ export function Home({ model, slots, render }: ThemePageProps<HomePageViewModel>
             {isGrid ? (
               <Grid cols={2} gap={5} class="classic-feed-grid">
                 {entries.map((entry) => (
-                  <FeedCard
-                    entry={entry}
-                    site={site}
-                    variant={cardVariant}
-                    uniformGrid
-                    reserveCoverSlot={hasAnyCover}
-                    reserveTagsSlot={hasAnyTags}
-                  />
+                  <FeedCard entry={entry} site={site} variant={cardVariant} />
                 ))}
               </Grid>
             ) : (
