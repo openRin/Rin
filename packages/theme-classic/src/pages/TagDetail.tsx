@@ -44,6 +44,7 @@ export function TagDetail({ model, slots, render }: ThemePageProps<TagDetailPage
               entry={entry}
               site={site}
               variant={cardVariant}
+              uniformGrid
               reserveCoverSlot={hasAnyCover}
               reserveTagsSlot={hasAnyTags}
             />
@@ -52,13 +53,7 @@ export function TagDetail({ model, slots, render }: ThemePageProps<TagDetailPage
       ) : (
         <Column gap={4}>
           {entries.map((entry) => (
-            <FeedCard
-              entry={entry}
-              site={site}
-              variant={cardVariant}
-              reserveCoverSlot={hasAnyCover}
-              reserveTagsSlot={hasAnyTags}
-            />
+            <FeedCard entry={entry} site={site} variant={cardVariant} />
           ))}
         </Column>
       )}

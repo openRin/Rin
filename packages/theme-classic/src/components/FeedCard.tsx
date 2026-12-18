@@ -11,6 +11,7 @@ interface Props {
   entry: EntrySummaryDTO;
   site: ThemeSiteViewModel;
   variant: "default" | "editorial";
+  uniformGrid?: boolean;
   reserveCoverSlot?: boolean;
   reserveTagsSlot?: boolean;
 }
@@ -19,6 +20,7 @@ export function FeedCard({
   entry,
   site,
   variant,
+  uniformGrid = false,
   reserveCoverSlot = false,
   reserveTagsSlot = false,
 }: Props) {
@@ -42,8 +44,8 @@ export function FeedCard({
             />
           </div>
         </a>
-      ) : showCover && reserveCoverSlot ? (
-        <div class="classic-card-cover-wrap" aria-hidden="true">
+      ) : showCover && uniformGrid && reserveCoverSlot ? (
+        <div class="classic-card-cover-wrap is-placeholder-wrap" aria-hidden="true">
           <div class="classic-card-cover is-placeholder">
             <Icon icon={FileText} size={28} />
           </div>
@@ -75,9 +77,9 @@ export function FeedCard({
 
         {entry.summary ? (
           <p class="classic-card-summary">{entry.summary}</p>
-        ) : (
+        ) : uniformGrid ? (
           <p class="classic-card-summary is-empty" aria-hidden="true" />
-        )}
+        ) : null}
 
         {visibleTags.length > 0 ? (
           <Row gap={2} align="center" class="classic-card-tags">
@@ -93,7 +95,7 @@ export function FeedCard({
               </a>
             ))}
           </Row>
-        ) : reserveTagsSlot ? (
+        ) : uniformGrid && reserveTagsSlot ? (
           <Row gap={2} align="center" class="classic-card-tags is-empty" aria-hidden="true" />
         ) : null}
       </Column>

@@ -60,6 +60,39 @@
 
   @media (min-width: 768px) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    .classic-card {
+      height: 100%;
+    }
+
+    .classic-card-cover-wrap.is-placeholder-wrap {
+      display: block;
+    }
+
+    .classic-card-cover.is-placeholder {
+      display: flex;
+    }
+
+    .classic-card-title {
+      min-height: calc(1.35em * 2);
+    }
+
+    .classic-card-summary {
+      height: calc(1.65em * 3);
+
+      &.is-empty {
+        display: block;
+      }
+    }
+
+    .classic-card-tags {
+      margin-top: auto;
+      min-height: 1.85rem;
+
+      &.is-empty {
+        display: flex;
+      }
+    }
   }
 }
 
@@ -68,7 +101,6 @@
   display: flex;
   flex-direction: column;
   width: 100%;
-  height: 100%;
   min-width: 0;
   border-radius: 1rem;
   background: var(--classic-surface);
@@ -112,6 +144,10 @@
   border-radius: 0.75rem;
   margin-bottom: 0.875rem;
 
+  &.is-placeholder-wrap {
+    display: none;
+  }
+
   .is-editorial & {
     margin-bottom: 0.75rem;
     border-radius: 22px;
@@ -148,7 +184,7 @@
   }
 
   &.is-placeholder {
-    display: flex;
+    display: none;
     align-items: center;
     justify-content: center;
     background: linear-gradient(135deg, rgb(var(--classic-border-rgb) / 0.04), rgb(var(--classic-border-rgb) / 0.08));
@@ -171,7 +207,6 @@
   font-size: 1.25rem;
   font-weight: 700;
   line-height: 1.35;
-  min-height: calc(1.35em * 2);
   color: var(--classic-text);
   overflow-wrap: anywhere;
   display: -webkit-box;
@@ -228,7 +263,6 @@
 .classic-card-summary {
   font-size: 0.9375rem;
   line-height: 1.65;
-  height: calc(1.65em * 3);
   color: var(--classic-text-muted);
   white-space: normal;
   overflow-wrap: anywhere;
@@ -237,6 +271,10 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 
+  &.is-empty {
+    display: none;
+  }
+
   .is-editorial & {
     margin-top: 0.5rem;
     max-width: 48rem;
@@ -244,12 +282,14 @@
 }
 
 .classic-card-tags {
-  margin-top: auto;
   padding-top: 0.625rem;
-  min-height: 1.85rem;
   flex-wrap: nowrap;
   overflow: hidden;
   min-width: 0;
+
+  &.is-empty {
+    display: none;
+  }
 }
 
 .classic-tag-link {

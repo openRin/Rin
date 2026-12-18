@@ -51,6 +51,7 @@ export function Home({ model, slots, render }: ThemePageProps<HomePageViewModel>
                     entry={entry}
                     site={site}
                     variant={cardVariant}
+                    uniformGrid
                     reserveCoverSlot={hasAnyCover}
                     reserveTagsSlot={hasAnyTags}
                   />
@@ -59,13 +60,7 @@ export function Home({ model, slots, render }: ThemePageProps<HomePageViewModel>
             ) : (
               <Column gap={4}>
                 {entries.map((entry) => (
-                  <FeedCard
-                    entry={entry}
-                    site={site}
-                    variant={cardVariant}
-                    reserveCoverSlot={hasAnyCover}
-                    reserveTagsSlot={hasAnyTags}
-                  />
+                  <FeedCard entry={entry} site={site} variant={cardVariant} />
                 ))}
               </Column>
             )}

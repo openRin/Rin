@@ -745,12 +745,61 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(tagDetailHtml).toContain('class="rin-grid classic-feed-grid"');
     expect(tagDetailHtml).toContain('class="classic-card-cover is-placeholder"');
 
+    // Single-column list mode must NOT render empty summary, cover, or tag spacers
+    const listSite = createTestSite({ feedLayout: "list", showCoverInList: true });
+    const singleColHomeHtml = await renderHtmlDocument(
+      themeClassic.pages.Home!({
+        model: {
+          site: listSite,
+          entries: [coveredEntry, coverlessEntry],
+          total: 2,
+          page: 1,
+          pageSize: 10,
+        },
+        slots: {},
+        render,
+      }),
+    );
+    expect(singleColHomeHtml).not.toContain("classic-feed-grid");
+    expect(singleColHomeHtml).not.toContain("is-placeholder");
+    expect(singleColHomeHtml).not.toContain("classic-card-summary is-empty");
+    expect(singleColHomeHtml).not.toContain("classic-card-tags is-empty");
+    expect(singleColHomeHtml).toContain("classic-card-cover");
+    expect(singleColHomeHtml).toContain("Short summary.");
+
+    const singleColTagHtml = await renderHtmlDocument(
+      themeClassic.pages.TagDetail!({
+        model: {
+          site: listSite,
+          tagName: "Tech",
+          entries: [coveredEntry, coverlessEntry],
+        },
+        slots: {},
+        render: { origin: "https://rin.example", pathname: "/tags/tech" },
+      }),
+    );
+    expect(singleColTagHtml).not.toContain("classic-feed-grid");
+    expect(singleColTagHtml).not.toContain("is-placeholder");
+    expect(singleColTagHtml).not.toContain("classic-card-summary is-empty");
+    expect(singleColTagHtml).not.toContain("classic-card-tags is-empty");
+
     const classicLess = readClassicLessBundle();
     expect(classicLess).toContain("grid-template-columns: repeat(2, minmax(0, 1fr));");
     expect(classicLess).toContain("aspect-ratio: 16 / 9;");
     expect(classicLess).not.toContain("max-height: 20rem;");
     expect(classicLess).toContain("height: calc(1.65em * 3);");
     expect(classicLess).toContain("min-height: calc(1.35em * 2);");
+    // Fixed heights must be scoped inside .classic-feed-grid @media (min-width: 768px)
+    const gridMediaBlock = classicLess.slice(
+      classicLess.indexOf(".classic-feed-grid,"),
+      classicLess.indexOf("\n.classic-card {"),
+    );
+    expect(gridMediaBlock).toContain("@media (min-width: 768px)");
+    expect(gridMediaBlock).toContain("height: calc(1.65em * 3);");
+    expect(gridMediaBlock).toContain("min-height: calc(1.35em * 2);");
+    const baseCardBlock = classicLess.slice(classicLess.indexOf("\n.classic-card {"));
+    expect(baseCardBlock).not.toContain("height: calc(1.65em * 3);");
+    expect(baseCardBlock).not.toContain("min-height: calc(1.35em * 2);");
   });
 
   test("mobile menu keeps settings gear icon for /admin/ without duplicate text nav link (#605)", async () => {
