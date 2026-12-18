@@ -1,5 +1,5 @@
 import type { UnlockEntryResponseDTO } from "@openrin/blog-core/contracts";
-import type { SupportedLocale, TocItem } from "@openrin/contracts/lite";
+import type { EntryFeatures, SupportedLocale, TocItem } from "@openrin/contracts/lite";
 
 export interface EntryUnlockProps {
   slug?: string;
@@ -14,6 +14,7 @@ const MSG: Record<SupportedLocale, readonly [string, string]> = {
 };
 
 const FEAT_KEYS = ["hasCode", "hasMath", "hasMermaid", "hasImages"] as const;
+const ENHANCER_SRC_RE = /\/enhancer[^/?#]*\.(?:js|ts)(?:$|\?)/;
 
 const mk = (tag: string, cls = ""): HTMLElement => {
   const n = document.createElement(tag);
@@ -47,12 +48,60 @@ function fillToc(listEl: HTMLElement, toc: readonly TocItem[]): void {
   listEl.replaceChildren(frag);
 }
 
+function resolveFeatures(f: EntryFeatures, html: string): EntryFeatures {
+  return {
+    hasCode: f.hasCode || html.includes("<pre"),
+    hasMath: f.hasMath || html.includes("data-rin-math=") || html.includes('class="katex'),
+    hasMermaid: f.hasMermaid || html.includes('data-language="mermaid"'),
+    hasImages: f.hasImages || html.includes("<img"),
+  };
+}
+
+function triggerEnhancer(prose: HTMLElement, features: EntryFeatures, html: string): void {
+  const hook = (window as unknown as { __rinEnhanceProse?: (el?: HTMLElement) => void })
+    .__rinEnhanceProse;
+  if (typeof hook === "function") {
+    hook(prose);
+    return;
+  }
+  const needsRun =
+    features.hasCode ||
+    features.hasMath ||
+    features.hasMermaid ||
+    features.hasImages ||
+    html.includes("#blurhash=") ||
+    html.includes("data-rin-original-src");
+  if (!needsRun || typeof document.querySelectorAll !== "function") return;
+
+  let enhancerSrc = "";
+  for (const s of document.querySelectorAll<HTMLScriptElement>('script[type="module"][src]')) {
+    const src = s.getAttribute("src") || s.src || "";
+    if (ENHANCER_SRC_RE.test(src)) {
+      enhancerSrc = src;
+      break;
+    }
+  }
+  if (!enhancerSrc) return;
+
+  // Prevent duplicate analytics visit beacons when re-evaluating enhancer module.
+  for (const el of document.querySelectorAll<HTMLElement>("[data-rin-beacon-url]")) {
+    el.removeAttribute("data-rin-beacon-url");
+  }
+  q('meta[name="rin-beacon-url"]')?.remove?.();
+
+  const sep = enhancerSrc.includes("?") ? "&" : "?";
+  const nextUrl = `${enhancerSrc}${sep}rin_unlock=1`;
+  void import(/* @vite-ignore */ nextUrl).catch(() => {});
+}
+
 function applyUnlocked(box: HTMLElement, slug: string, data: UnlockEntryResponseDTO): void {
   const d = document;
+  const html = data.renderedHtml || "";
+  const features = resolveFeatures(data.features, html);
   const prose = mk("div", "rin-prose classic-prose");
   prose.style.marginTop = "1rem";
   prose.dataset.rinUnlocked = "1";
-  prose.innerHTML = data.renderedHtml;
+  prose.innerHTML = html;
   box.replaceWith(prose);
 
   const ai = data.aiSummary ? q("[data-rin-ai-summary]") : null;
@@ -86,15 +135,13 @@ function applyUnlocked(box: HTMLElement, slug: string, data: UnlockEntryResponse
     d.body.appendChild(marker);
   }
   for (const k of FEAT_KEYS) {
-    if (data.features[k]) marker.dataset[k] = "true";
+    if (features[k]) marker.dataset[k] = "true";
   }
 
-  (window as unknown as { __rinEnhanceProse?: (el?: HTMLElement) => void }).__rinEnhanceProse?.(
-    prose,
-  );
+  triggerEnhancer(prose, features, html);
   d.dispatchEvent(
     new CustomEvent("rin:prose-unlocked", {
-      detail: { container: prose, slug, features: data.features, toc: data.toc },
+      detail: { container: prose, slug, features, toc: data.toc },
     }),
   );
 }
@@ -147,67 +194,84 @@ export async function mountEntryUnlockIsland(
     }
   };
 
-  let cached: string | null = null;
-  try {
-    cached = sessionStorage.getItem(key);
-  } catch {
-    // Ignore storage access errors.
-  }
-  if (cached) {
-    const r = await post({ password: cached });
-    if (r.data) return applyUnlocked(box, slug, r.data);
-    if (r.status === 403) {
-      try {
-        sessionStorage.removeItem(key);
-      } catch {
-        // Ignore storage errors.
-      }
-    }
-  } else if (document.cookie.split(";").some((c) => c.trim().startsWith("rin_logged_in="))) {
-    const r = await post({ autoUnlock: true });
-    if (r.data) return applyUnlocked(box, slug, r.data);
-  }
-
   const form = q<HTMLFormElement>("[data-rin-unlock-form]", box);
   const input = form && q<HTMLInputElement>('input[type="password"]', form);
   const btn = form && q<HTMLButtonElement>('button[type="submit"]', form);
   const errEl = q("[data-rin-unlock-error]", box);
-  if (!form || !input || !btn) return;
-
-  const btnText = btn.textContent ?? "";
+  const btnText = btn?.textContent ?? "";
   let busy = false;
+
+  const setBusy = (next: boolean) => {
+    busy = next;
+    if (input) input.disabled = next;
+    if (btn) {
+      btn.disabled = next;
+      btn.textContent = next ? tBusy : btnText;
+    }
+  };
+
   const showErr = (msg: string) => {
     if (!errEl) return;
     errEl.textContent = msg;
     errEl.hidden = !msg;
   };
 
-  form.addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    if (busy) return;
-    const pw = input.value;
-    if (!pw) return input.focus();
-    busy = true;
-    input.disabled = btn.disabled = true;
-    btn.textContent = tBusy;
-    showErr("");
+  // Bind submit listener synchronously before any async auto-unlock so native GET never fires.
+  if (form && input && btn) {
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      if (busy) return;
+      const pw = input.value;
+      if (!pw) return input.focus();
+      setBusy(true);
+      showErr("");
 
-    const r = await post({ password: pw });
-    busy = false;
-    if (r.data) {
-      try {
-        sessionStorage.setItem(key, pw);
-      } catch {
-        // Ignore storage errors.
+      const r = await post({ password: pw });
+      if (r.data) {
+        input.value = "";
+        try {
+          sessionStorage.setItem(key, pw);
+        } catch {
+          // Ignore storage errors.
+        }
+        return applyUnlocked(box, slug, r.data);
       }
-      return applyUnlocked(box, slug, r.data);
+      setBusy(false);
+      showErr(r.error || tErr);
+      input.focus();
+      input.select();
+    });
+  }
+
+  let cached: string | null = null;
+  try {
+    cached = sessionStorage.getItem(key);
+  } catch {
+    // Ignore storage access errors.
+  }
+  const hasSessionCookie = document.cookie
+    .split(";")
+    .some((c) => c.trim().startsWith("rin_logged_in="));
+
+  if (cached || hasSessionCookie) {
+    setBusy(true);
+    if (cached) {
+      const r = await post({ password: cached });
+      if (r.data) return applyUnlocked(box, slug, r.data);
+      if (r.status === 403) {
+        try {
+          sessionStorage.removeItem(key);
+        } catch {
+          // Ignore storage errors.
+        }
+      }
     }
-    showErr(r.error || tErr);
-    input.disabled = btn.disabled = false;
-    btn.textContent = btnText;
-    input.focus();
-    input.select();
-  });
+    if (hasSessionCookie) {
+      const r = await post({ autoUnlock: true });
+      if (r.data) return applyUnlocked(box, slug, r.data);
+    }
+    setBusy(false);
+  }
 }
 
 export default mountEntryUnlockIsland;

@@ -194,7 +194,6 @@ export function Entry({
                   <form class="classic-entry-lock-form" data-rin-unlock-form="">
                     <input
                       type="password"
-                      name="password"
                       class="classic-entry-lock-input"
                       autocomplete="current-password"
                       placeholder={labels.passwordPlaceholder}

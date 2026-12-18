@@ -236,7 +236,7 @@ export const entriesSsrPlugin = defineSsrPlugin({
                 data-copied-label={t("entry.copiedCode")}
               />,
             );
-            return false;
+            return true;
           }
           const hasCode = entry.features.hasCode || entry.renderedHtml.includes("<pre");
           const hasMath =

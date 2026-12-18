@@ -36,6 +36,15 @@ class MiniEl {
     return this.attributes.get(name) ?? null;
   }
 
+  removeAttribute(name: string): void {
+    this.attributes.delete(name);
+  }
+
+  removed = false;
+  remove(): void {
+    this.removed = true;
+  }
+
   addEventListener(type: string, fn: (ev: unknown) => unknown): void {
     const list = this.listeners.get(type) ?? [];
     list.push(fn);
@@ -115,6 +124,7 @@ function installUnlockDom(options: {
   locale?: string;
   cookie?: string;
   initialSession?: Record<string, string>;
+  withEnhanceHook?: boolean;
 }) {
   const container = new MiniEl("div");
   container.dataset.slug = options.slug;
@@ -154,6 +164,16 @@ function installUnlockDom(options: {
   marker.hidden = true;
   marker.setAttribute("data-rin-prose-enhance", "");
 
+  const enhancerScript = new MiniEl("script");
+  enhancerScript.setAttribute("type", "module");
+  enhancerScript.setAttribute("src", "/assets/enhancer-test.js");
+
+  const beaconEl = new MiniEl("span");
+  beaconEl.setAttribute("data-rin-beacon-url", "/api/v1/analytics/visit");
+
+  const beaconMeta = new MiniEl("meta");
+  beaconMeta.setAttribute("name", "rin-beacon-url");
+
   const body = new MiniEl("body");
   const dispatchedEvents: Array<{ type: string; detail: unknown }> = [];
   const store = new Map<string, string>(Object.entries(options.initialSession ?? {}));
@@ -170,7 +190,13 @@ function installUnlockDom(options: {
       if (sel === "[data-rin-toc-spacer]") return tocSpacer;
       if (sel === "[data-rin-ai-summary]") return aiBox;
       if (sel === "[data-rin-prose-enhance]") return marker;
+      if (sel === 'meta[name="rin-beacon-url"]') return beaconMeta;
       return null;
+    },
+    querySelectorAll: (sel: string) => {
+      if (sel === 'script[type="module"][src]') return [enhancerScript];
+      if (sel === "[data-rin-beacon-url]") return [beaconEl];
+      return [];
     },
     dispatchEvent: (ev: CustomEvent) => {
       dispatchedEvents.push({ type: ev.type, detail: ev.detail });
@@ -179,11 +205,14 @@ function installUnlockDom(options: {
   };
 
   const enhancedTargets: unknown[] = [];
-  const mockWin = {
-    __rinEnhanceProse: (el: unknown) => {
-      enhancedTargets.push(el);
-    },
-  };
+  const mockWin =
+    options.withEnhanceHook === false
+      ? {}
+      : {
+          __rinEnhanceProse: (el: unknown) => {
+            enhancedTargets.push(el);
+          },
+        };
 
   const mockSessionStorage = {
     getItem: (k: string) => store.get(k) ?? null,
@@ -210,6 +239,8 @@ function installUnlockDom(options: {
     aiBox,
     aiBody,
     marker,
+    beaconEl,
+    beaconMeta,
     dispatchedEvents,
     enhancedTargets,
     store,
@@ -345,6 +376,52 @@ describe("entry-unlock island", () => {
     expect(dom.dispatchedEvents).toHaveLength(1);
     expect(dom.dispatchedEvents[0]?.type).toBe("rin:prose-unlocked");
     expect(dom.store.get("rin_entry_unlock:vip-post")).toBe("correct-horse");
+    expect(dom.input.value).toBe("");
+  });
+
+  test("stale cached password clears storage, falls through to admin auto-unlock, and strips beacons before enhancer reload", async () => {
+    const dom = installUnlockDom({
+      slug: "rotated-post",
+      locale: "en",
+      cookie: "rin_logged_in=1",
+      initialSession: { "rin_entry_unlock:rotated-post": "old-pass" },
+      withEnhanceHook: false,
+    });
+    const bodies: unknown[] = [];
+    globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body ?? "{}")) as {
+        password?: string;
+        autoUnlock?: boolean;
+      };
+      bodies.push(parsed);
+      if (parsed.password === "old-pass") {
+        return new Response(
+          JSON.stringify({ error: { code: "FORBIDDEN", message: "Incorrect password" } }),
+          { status: 403, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          renderedHtml: '<pre data-language="ts"><code>const x = 1;</code></pre>',
+          toc: [],
+          features: { hasCode: false, hasMath: false, hasMermaid: false, hasImages: false },
+          summary: "",
+          aiSummary: null,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as unknown as typeof fetch;
+
+    await mountEntryUnlockIsland(dom.container as unknown as HTMLElement);
+    expect(bodies).toEqual([{ password: "old-pass" }, { autoUnlock: true }]);
+    expect(dom.store.has("rin_entry_unlock:rotated-post")).toBe(false);
+    expect(dom.container.replacedWith?.innerHTML).toContain('data-language="ts"');
+    // HTML fallback detected <pre> even though features.hasCode was false
+    expect(dom.marker.dataset.hasCode).toBe("true");
+    // Analytics beacon markers stripped before enhancer module reload
+    expect(dom.beaconEl.getAttribute("data-rin-beacon-url")).toBeNull();
+    expect(dom.beaconMeta.removed).toBe(true);
   });
 
   test("auto-unlocks via sessionStorage or signed-in admin cookie", async () => {

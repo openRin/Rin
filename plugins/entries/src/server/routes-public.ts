@@ -27,6 +27,7 @@ import { Router, type RouterContext } from "@openrin/contracts/router";
 import { DEFAULT_I18N_SETTINGS, SETTING_KEYS } from "@openrin/core";
 import { normalizeLocaleTag } from "@openrin/i18n/routing";
 import type { ServerEnv } from "@openrin/server";
+import { setCacheScope, skipD1Bookmark } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { checkRateLimit } from "@openrin/server/rate-limit";
 import { verifyEntryPassword } from "./entry-password.ts";
@@ -220,6 +221,8 @@ export function createPublicEntriesRoutes(): Router<ServerEnv> {
 
       c.header("Cache-Control", "private, no-store");
       c.header("Vary", "Cookie, Authorization");
+      setCacheScope(c, "none");
+      skipD1Bookmark(c);
       return c.json(payload);
     },
   );

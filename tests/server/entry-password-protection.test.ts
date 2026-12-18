@@ -254,6 +254,8 @@ describe("Post password protection (#516)", () => {
     });
     expect(okRes.status).toBe(200);
     expect(okRes.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(okRes.headers.get("X-Rin-Cache-Scope")).toBe("none");
+    expect(okRes.headers.get("Set-Cookie") ?? "").not.toContain("rin_d1_bm");
     const unlocked = (await okRes.json()) as UnlockEntryResponseDTO;
     expect(unlocked.ok).toBe(true);
     expect(unlocked.renderedHtml).toContain(secretToken);
@@ -269,8 +271,44 @@ describe("Post password protection (#516)", () => {
     });
     expect(adminAutoRes.status).toBe(200);
     expect(adminAutoRes.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(adminAutoRes.headers.get("X-Rin-Cache-Scope")).toBe("none");
+    expect(adminAutoRes.headers.get("Set-Cookie") ?? "").not.toContain("rin_d1_bm");
     const adminUnlocked = (await adminAutoRes.json()) as UnlockEntryResponseDTO;
     expect(adminUnlocked.renderedHtml).toContain(secretToken);
+
+    // 8b. Non-owner signed-in author cannot auto-unlock another author's protected post
+    const createAuthorRes = await req("/v1/users", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        username: "other-author",
+        displayName: "Other Author",
+        password: "other-author-password-123",
+        role: "author",
+      }),
+    });
+    expect(createAuthorRes.status).toBe(201);
+    const loginAuthorRes = await req("/v1/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: "other-author",
+        password: "other-author-password-123",
+        mode: "token",
+      }),
+    });
+    expect(loginAuthorRes.status).toBe(200);
+    const otherAuthorToken = ((await loginAuthorRes.json()) as AuthTokenResponse).accessToken!;
+    const otherAutoRes = await req("/v1/entries/locked-diary/unlock?locale=en", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${otherAuthorToken}`,
+        "CF-Connecting-IP": "198.51.100.77",
+      },
+      body: JSON.stringify({ autoUnlock: true }),
+    });
+    expect(otherAutoRes.status).toBe(403);
 
     // 9. Rate limit per IP + slug (10 attempts allowed per 60s window, 11th -> 429)
     for (let i = 0; i < 10; i++) {
@@ -398,5 +436,32 @@ describe("Post password protection (#516)", () => {
       await req(`/v1/search?q=${secretToken}`)
     ).json()) as SearchResponseDTO;
     expect(searchAfterClear.items).toHaveLength(1);
+
+    // 13. Updating an unprotected entry with passwordHint alone does not persist an orphaned hint
+    const orphanHintRes = await req(`/v1/admin/entries/${createdProtected.id}`, {
+      method: "PUT",
+      headers: authHeaders,
+      body: JSON.stringify({
+        slug: "locked-diary",
+        type: "post",
+        status: "published",
+        listed: true,
+        passwordHint: "Should not persist without password",
+        translations: [
+          {
+            locale: "en",
+            title: "Locked Diary",
+            summary: secretSummary,
+            contentMd: `## Chapter One\n\n${secretToken} confidential body text.`,
+          },
+        ],
+      }),
+    });
+    expect(orphanHintRes.status).toBe(200);
+    const afterOrphanHint = (await (
+      await req(`/v1/admin/entries/${createdProtected.id}`, { headers: authHeaders })
+    ).json()) as AdminEntryDetailDTO;
+    expect(afterOrphanHint.hasPassword).toBe(false);
+    expect(afterOrphanHint.passwordHint).toBeNull();
   });
 });

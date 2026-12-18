@@ -1421,6 +1421,7 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(entryHtml).toContain('data-locale="en"');
     expect(entryHtml).toContain("Ask the author");
     expect(entryHtml).toContain('type="password"');
+    expect(entryHtml).not.toContain('name="password"');
     expect(entryHtml).toContain('id="rin-toc"');
     expect(entryHtml).not.toContain('class="rin-prose classic-prose"');
   });

@@ -27,11 +27,7 @@ export function registerEntryUpdateRoute(
     const idSlug = String(id);
 
     const preStmts: D1PreparedStatement[] = [
-      db
-        .prepare(
-          "SELECT id, slug, type, author_id, published_at, status FROM entries WHERE id = ? LIMIT 1",
-        )
-        .bind(id),
+      db.prepare("SELECT * FROM entries WHERE id = ? LIMIT 1").bind(id),
       db
         .prepare(
           "SELECT locale, content_md, rendered_html, toc_json, features_json, render_version, render_mode, plain_text, ai_summary FROM entry_translations WHERE entry_id = ?",
@@ -54,6 +50,7 @@ export function registerEntryUpdateRoute(
       author_id: number;
       published_at: string | null;
       status: string;
+      password_hash?: string | null;
     } | null;
     if (!existing) {
       throw new AppError("NOT_FOUND", 404, "entries.notFound");
@@ -100,7 +97,9 @@ export function registerEntryUpdateRoute(
         passwordUpdates.password_hint = input.passwordHint?.trim() || null;
       }
     } else if (input.passwordHint !== undefined) {
-      passwordUpdates.password_hint = input.passwordHint?.trim() || null;
+      passwordUpdates.password_hint = existing.password_hash
+        ? input.passwordHint?.trim() || null
+        : null;
     }
 
     const writeStmts: D1PreparedStatement[] = [
