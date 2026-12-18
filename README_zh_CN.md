@@ -42,7 +42,7 @@ bun run dev
 - **内置主题与社区外观** — 默认内置 **Rin Classic**（`@openrin/theme-classic`，支持列表/正文封面图开关），并可通过后台 **GitHub App 插件管理器** 或 `RIN_PLUGINS` 安装 **[Shiue](https://github.com/openRin/theme-shiue)** 等社区主题，在 Master-Detail 主题面板中统一配置。
 - **富文本 Markdown 排版** — 支持 GitHub 风格 Callouts（`NOTE`、`TIP`、`IMPORTANT`、`WARNING`、`CAUTION`）、Shiki 与边缘代码高亮、KaTeX 公式与 Mermaid 图表渲染，Worker 端通过 `sanitizeRenderedHtml` 做严格白名单清洗。
 - **模块化与社区插件生态** — 内置 **评论**（紧凑弹窗 + 嵌套回复）、**FTS5 全文搜索**、**动态（Moments）**、**友链**、**PV/UV 统计**、**访问洞察（Analytics Insights）**（多维堆叠柱状图与分层自动压缩）、**AI 摘要与一键批量翻译**（基于 Cloudflare Queue 异步执行）、**备份与导入**（Markdown / WordPress XML / 基于原生 `CompressionStream` 的 Rin `.zip` `rin-export-v2` 与 `rin-export-v1` 完整备份包）均可独立开关；同时支持通过 `RIN_PLUGINS` 与 `@openrin/*` 四个 npm 发布频道（`release`、`rc`、`alpha`、`nightly`）构建社区插件。
-- **Cloudflare 免费版原生架构与静态页面加速** — 基于 Worker + D1 + **Cloudflare Queues**（`TASK_QUEUE`，`max_batch_size: 1`，严控 10ms CPU 与免费版每日 1 万次队列额度，彻底取消 `waitUntil`），原生 `HTMLRewriter` 清洗、`node:crypto` `scrypt` 密码哈希与 R2/S3 签名直传；自动识别 **R2**（`MEDIA_BUCKET`）、**Workers AI**、**KV**、**Images**、**Rate Limiter** 与 **Analytics Engine** 并在部署时自动保留 Dashboard 绑定（`scripts/cf-bindings.ts`）。可选 **静态页面加速**（`SITE_BUCKET` 与 `MEDIA_BUCKET` 严格隔离，Worker 仅挂 `/api/*`），将公开页面预渲染为静态 HTML 存入 Cloudflare R2，实现静态站级访问速度、读流量 **0 Worker 请求**与近零数据库读取。
+- **Cloudflare 免费版原生架构与静态页面加速** — 基于 Worker + D1 + **Cloudflare Queues**（`TASK_QUEUE`，`max_batch_size: 1`，严控 10ms CPU 与免费版每日 1 万次队列额度，彻底取消 `waitUntil`），原生 `HTMLRewriter` 清洗、`node:crypto` `scrypt` 密码哈希与 R2/S3 签名直传；自动识别 **R2**（`MEDIA_BUCKET`）、**Workers AI**、**KV**、**Images**、**Rate Limiter** 与 **Analytics Engine** 并在部署时自动保留 Dashboard 绑定（`scripts/cf-bindings.ts`）。可选 **静态页面加速**（`SITE_BUCKET` 与 `MEDIA_BUCKET` 严格隔离，`/assets/*`、`/fonts/*` 与 `/admin/*` 由免费无限额 Workers Static Assets 边缘直出，部署时客户端资源哈希变化自动触发后台刷新），将公开页面预渲染为静态 HTML 存入 Cloudflare R2，实现静态站级访问速度、读流量 **0 Worker 请求**与近零数据库读取。
 - **多语言与顺滑交互** — 原生支持 `zh-CN`、`zh-TW`、`en`、`ja`，缺少对应翻译时列表默认回退展示主语言版本；支持 Unicode 与自增数字 ID Slug、文章语言标签拖拽排序、个人资料与头像裁剪、全局无布局偏移 Toast 提示以及弹窗/浮层表单。
 
 ---
@@ -59,7 +59,6 @@ bun run dev
 | `bun run test` | 运行全部单元与集成测试 |
 | `bun run build` | 同步插件、构建管理后台与 Web Worker 并组装 `/admin/` |
 | `bun run deploy` | 构建并部署一体化 Worker、保留 Dashboard 绑定并自动应用 D1 迁移 |
-| `bun run mirror:sync-assets` | 将 `.rin/dist/web/client` 静态资源同步上传至 `SITE_BUCKET` 静态页面缓存桶 |
 
 ---
 

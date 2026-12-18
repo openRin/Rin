@@ -30,8 +30,8 @@ flowchart TB
 
 ## 请求处理方式
 
-1. 静态资源（`/assets/*`、`/fonts/*`、`/admin/`）直接由 Cloudflare 静态资源服务返回，不消耗 Worker 请求。
-2. 公开页面（文章 HTML、RSS/Atom/JSON 订阅和 `/sitemap.xml`）优先读取边缘缓存；内容更新时会自动让旧缓存失效。如果启用了 [静态页面加速](./r2-mirror.md)（将公开页面预渲染为静态 HTML 存入 Cloudflare R2），公开页面会直接从 CDN 和 R2 返回。
+1. 静态资源（`/assets/*`、`/fonts/*`）与管理后台静态文件（`/admin/*`）直接由 Cloudflare 免费的 Workers Static Assets（`ASSETS`）边缘直出（自带 `immutable` 缓存头，不消耗 Worker 请求，也不重复写入 R2）；管理后台 SPA 路由回退由 Worker 动态注入站点图标。
+2. 公开页面（文章 HTML、RSS/Atom/JSON 订阅和 `/sitemap.xml`）优先读取边缘缓存；内容更新时会自动让旧缓存失效。如果启用了 [静态页面加速](./r2-mirror.md)（将公开页面预渲染为静态 HTML 存入 Cloudflare R2），公开页面会直接从 CDN 和 R2 返回，并在部署产生新的客户端资源哈希时自动触发后台刷新。
 3. 页面里的局部动态内容（比如阅读计数）通过 `/_live/boot.js`、`/_live/batch` 和 `/_live/f` 按需加载，不需要把整页变成客户端应用。
 4. `/api/*` 和管理后台请求路由到服务端插件；当公开页面未命中缓存时，才会加载渲染器和当前主题生成 HTML。
 

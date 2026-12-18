@@ -1,6 +1,9 @@
 export const MANIFEST_KEY = "_rin_mirror_manifest.json";
 export const PROGRESS_KEY = "_rin_mirror_progress.json";
 export const MIRROR_DIRTY_KEY = "_rin_mirror_dirty.json";
+export const DEPLOY_NONCE_KEY = "_rin_mirror_deploy_nonce.json";
+export const ASSETS_HASH_KEY = "_rin_mirror_assets_hash.json";
+export const DEPLOY_NONCE_HEADER = "X-Rin-Deploy-Nonce";
 export const JOB_PLAN_PREFIX = "_rin_mirror_job_";
 export const MIRROR_BATCH_SIZE = 6;
 export const CONCURRENCY = 6;

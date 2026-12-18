@@ -44,6 +44,11 @@ export const r2MirrorServerPlugin = defineServerPlugin({
         ),
       ),
     );
+    ctx.onDispose(
+      router.lazy("/v1/mirror", () =>
+        import("./server/routes.ts").then((m) => m.createPublicMirrorRoutes()),
+      ),
+    );
     ctx.on("admin:settings-sections", (sections) => [
       ...(sections as AdminSettingsSection[]),
       r2CacheSettingsSection,

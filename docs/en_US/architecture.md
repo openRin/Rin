@@ -30,8 +30,8 @@ flowchart TB
 
 ## How Requests Are Handled
 
-1. Static files (`/assets/*`, `/fonts/*`, `/admin/`) are served directly by Cloudflare Static Assets without invoking the Worker.
-2. Public pages (post HTML, feeds, and `/sitemap.xml`) are served from the edge cache and automatically invalidated when content changes. If [Static Page Cache](./r2-mirror.md) is enabled (pre-rendering public pages as static HTML in Cloudflare R2), public reads go directly through CDN and R2 instead.
+1. Static bundles (`/assets/*`, `/fonts/*`) and Admin static assets (`/admin/*`) are served directly by Cloudflare's free Workers Static Assets (`ASSETS`) with `immutable` caching (0 Worker requests and 0 duplicated files in R2), while Admin SPA fallback routes hit the Worker to inject the live site favicon.
+2. Public pages (post HTML, feeds, and `/sitemap.xml`) are served from the edge cache and automatically invalidated when content changes. If [Static Page Cache](./r2-mirror.md) is enabled (pre-rendering public pages as static HTML in Cloudflare R2), public reads go directly through CDN and R2 instead, and deploys automatically trigger a background refresh whenever client asset hashes change.
 3. Small dynamic parts inside a static page (such as view counts) load on demand through `/_live/boot.js`, `/_live/batch`, and `/_live/f`.
 4. `/api/*` and admin actions route to the server plugins; when a public page misses the cache, the server loads the renderer and active theme to build the HTML.
 

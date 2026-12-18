@@ -19,7 +19,6 @@
     "test": "bun test packages/ plugins/ tests/ scripts/",
     "db:migrate:local": "bun x wrangler d1 migrations apply DB --local --config wrangler.jsonc",
     "deploy": "openrin deploy",
-    "mirror:sync-assets": "bun plugins/r2-mirror/src/deploy/sync-r2-mirror.ts",
     "blog:version": "bun scripts/publish-blog.ts version",
     "blog:build": "bun scripts/publish-blog.ts build",
     "blog:verify": "bun scripts/publish-blog.ts verify",

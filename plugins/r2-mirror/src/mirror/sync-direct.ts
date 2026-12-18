@@ -15,7 +15,6 @@ import {
   readMirrorManifest,
   readMirrorR2CacheConfig,
   resolveMirrorDb,
-  syncMirrorAdminFavicon,
   writeMirrorManifest,
   writeMirrorSyncProgress,
 } from "./storage.ts";
@@ -127,16 +126,7 @@ export async function syncMirrorFull(
       entryKeys,
     });
     await clearMirrorDirty(mirror.bucket, startedAt);
-    const adminPurgeUrls = await syncMirrorAdminFavicon(
-      mirror.bucket,
-      env,
-      origin,
-      site.siteFavicon ?? "",
-    );
-    const purgeUrls = [
-      ...collectPurgeUrls(origin, [...writtenKeys, ...staleKeys]),
-      ...adminPurgeUrls,
-    ];
+    const purgeUrls = collectPurgeUrls(origin, [...writtenKeys, ...staleKeys]);
     const purged = await purgeCloudflareZoneUrls(env, purgeUrls);
     const durationMs = Math.round(performance.now() - t0);
     if (trackProgress) {

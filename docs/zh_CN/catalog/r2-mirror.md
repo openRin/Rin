@@ -11,10 +11,10 @@ plugins/r2-mirror/
 ├── rin.plugin.json
 ├── package.json
 └── src/
-    ├── server.ts                            # 服务端入口：/v1/admin/mirror 路由与 r2Cache 设置区注册
+    ├── server.ts                            # 服务端入口：/v1/admin/mirror、/v1/mirror 路由与 r2Cache 设置区注册
     ├── admin.ts                             # 管理端入口：设置卡片、右下角浮动重建提示与响应头拦截
     ├── server/
-    │   ├── routes.ts                        # GET /status、POST /sync 管理接口
+    │   ├── routes.ts                        # 管理接口（GET /status、POST /sync）与部署刷新接口（POST /v1/mirror/deploy-refresh）
     │   ├── mirror.ts                        # 静态页面缓存同步逻辑重导出
     │   ├── mirror-hooks.ts                  # Worker 生命周期钩子：onApiKernelInit / onAfterApiMutation / onQueueBatch
     │   ├── mirror-queue.ts                  # mirror:sync 队列去重与合并分发
@@ -23,10 +23,17 @@ plugins/r2-mirror/
     │   ├── paths.ts                         # 路由到 R2 Key 映射、变更范围分类器与 Purge URL 生成
     │   ├── plan.ts                          # 增量/全量同步计划生成（含多语言路径展开）
     │   ├── render.ts                        # 批量内部 SSR 渲染并写入 R2
-    │   ├── storage.ts                       # 清单/进度/脏标记读写、D1 Bookmark 会话、Admin Favicon 同步与 Zone Purge
+    │   ├── storage.ts                       # 清单/进度/脏标记读写、D1 Bookmark 会话与 Zone Purge
     │   ├── sync-chunked.ts                  # Queue 分片渲染状态机（mirror:render-batch / mirror:finalize）
     │   ├── sync-direct.ts                   # 直连同步逻辑
-    │   └── types.ts                         # 清单、进度、脏标记键名与批大小常量
+    │   └── types.ts                         # 清单、进度、脏标记、部署 Nonce 键名与批大小常量
+    ├── deploy/
+    │   ├── deploy-hooks.ts                  # prepareConfig / postDeploy 部署钩子（0 R2 资源上传 + 哈希变更自动刷新）
+    │   ├── sync-r2-mirror.ts                # 5 条 Worker 路由（/api/*、/blob/*、/assets/*、/fonts/*、/admin/*）与桶隔离校验
+    │   ├── lib-r2-deploy-refresh.ts         # 客户端资源 SHA-256 指纹与一次性 Nonce 自动刷新触发器
+    │   ├── lib-r2-zone-rules.ts             # Zone 转换规则（2 条 HTML 重写）与 R2 缓存规则（排除静态资源前缀）
+    │   ├── lib-r2-zone-ops.ts               # 引导跳转页写入与 Zone URL Purge
+    │   └── cf-r2-mirror-api.ts              # R2 桶、自定义域名与 Zone 解析 API
     └── admin/
         ├── SiteMirrorSettingsSection.vue    # 管理后台「静态页面加速」设置面板
         ├── SiteMirrorCard.vue               # 同步状态、页数、进度条与手动全量重建按钮
@@ -56,7 +63,7 @@ plugins/r2-mirror/
 | `defaultEnabled` | `true` |
 | `server` | `./src/server.ts` |
 | `admin` | `./src/admin.ts` |
-| `serverCapabilities.routes` | `["/v1/admin/mirror"]` |
+| `serverCapabilities.routes` | `["/v1/admin/mirror", "/v1/mirror"]` |
 | `serverCapabilities.events` | `["admin:settings-sections"]` |
 
 服务端依赖声明：`inject: { required: ["router"], optional: ["mirrorSync"] }`。
@@ -75,6 +82,7 @@ plugins/r2-mirror/
 | --- | --- |
 | `GET /api/v1/admin/mirror/status` | 返回 `MirrorStatusDTO`：`bound`、`bindingName`、`initialized`、`pageCount`、`epoch`、`siteOrigin`、`job`（超过 120 秒未更新的 `running` 任务自动标记超时失败）、`needsRebuild`、`dirtyUpdatedAt`。 |
 | `POST /api/v1/admin/mirror/sync` | 触发全量静态页面缓存重建。需已绑定 `SITE_BUCKET` 与 `TASK_QUEUE`；支持查询参数 `?background=1`，入队后返回 `202 Accepted` 及初始 `job`。 |
+| `POST /api/v1/mirror/deploy-refresh` | 零密钥部署自动刷新接口（无需管理员会话）。校验请求头 `X-Rin-Deploy-Nonce` 与 R2 中 `_rin_mirror_deploy_nonce.json` 的有效期及常量时间匹配（`timingSafeEqual`），校验通过后立即删除一次性 Nonce 并通过 `TASK_QUEUE` 触发异步全量分片重建，返回 `202 { ok: true, queued: true }`（响应头带 `X-Rin-Cache-Scope: none` 与跳过 D1 书签）。 |
 
 ### 队列消息类型
 
@@ -95,6 +103,8 @@ plugins/r2-mirror/
   - `_rin_mirror_manifest.json`：当前静态缓存纪元（`epoch`）、全量 Key 集合与 `entryKeys` 索引。
   - `_rin_mirror_progress.json`：后台分片同步任务实时进度。
   - `_rin_mirror_dirty.json`：全局变更脏标记（仅在无更新的写入发生后才会在全量完成时清除）。
+  - `_rin_mirror_assets_hash.json`：最近一次成功同步对应的客户端 `assets/` 与 `fonts/` SHA-256 指纹，用于部署时判断是否需要后台刷新已缓存 HTML。
+  - `_rin_mirror_deploy_nonce.json`：部署自动刷新期间临时写入的一次性 32 字节十六进制 Nonce（5 分钟有效期，验证通过前即删除）。
 
 ### 管理端插槽与响应头协同
 

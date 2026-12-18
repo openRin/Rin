@@ -9,7 +9,7 @@ import {
   purgeZoneUrls,
   resolveMirrorConfig,
   resolveZoneForDomain,
-  uploadMirrorAssets,
+  triggerDeployMirrorRefreshIfNeeded,
 } from "./sync-r2-mirror.ts";
 
 function isPermissionError(err: unknown): boolean {
@@ -118,16 +118,6 @@ export async function postDeploy(ctx: PostDeployHookContext): Promise<string | n
 
   if (siteBucketName) {
     try {
-      const uploadedCount = await uploadMirrorAssets({
-        clientDistDir,
-        bucketName: siteBucketName,
-        accountId,
-        apiToken,
-        root,
-      });
-      console.log(
-        `Synced ${uploadedCount} static asset(s) to R2 mirror bucket "${siteBucketName}".`,
-      );
       const bootstrapped = await ensureMirrorBootstrapIndex({
         accountId,
         apiToken,
@@ -140,7 +130,7 @@ export async function postDeploy(ctx: PostDeployHookContext): Promise<string | n
     } catch (err) {
       if (isWorkersCi && isPermissionError(err)) {
         console.warn(
-          `Build token lacks R2 permission; skipped uploading assets to "${siteBucketName}".`,
+          `Build token lacks R2 permission; skipped bootstrap index check for "${siteBucketName}".`,
         );
       } else {
         throw err;
@@ -211,6 +201,42 @@ export async function postDeploy(ctx: PostDeployHookContext): Promise<string | n
       console.warn(
         `CLOUDFLARE_API_TOKEN is not set; skipped automatic Zone ID lookup and Cloudflare Transform/Cache Rules for ${mirrorDomains.join(", ")}.`,
       );
+    }
+
+    const primaryDomain = attachedMirrorDomains[0] || mirrorDomains[0];
+    if (siteBucketName && primaryDomain) {
+      try {
+        const refreshRes = await triggerDeployMirrorRefreshIfNeeded({
+          clientDistDir,
+          bucketName: siteBucketName,
+          primaryDomain,
+          accountId,
+          apiToken,
+        });
+        if (refreshRes.action === "refreshed") {
+          console.log("Triggered async Static Page Cache refresh for updated client assets");
+        } else if (refreshRes.action === "skipped-unchanged") {
+          console.log("Client asset hashes unchanged; skipping Static Page Cache rebuild");
+        } else if (refreshRes.action === "skipped-uninitialized") {
+          console.log(
+            "Recorded initial client asset fingerprint; Static Page Cache not initialized yet.",
+          );
+        } else if (refreshRes.action === "fallback-dirty") {
+          console.warn(
+            `Automatic Static Page Cache refresh failed (${refreshRes.error ?? "unknown error"}); marked cache dirty for 1-click Admin refresh.`,
+          );
+        }
+      } catch (err) {
+        if (isWorkersCi && isPermissionError(err)) {
+          console.warn(
+            `Build token lacks R2 permission; skipped automatic Static Page Cache refresh check for "${siteBucketName}".`,
+          );
+        } else {
+          console.warn(
+            `Skipped automatic Static Page Cache refresh check: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      }
     }
   }
 

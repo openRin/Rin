@@ -24,7 +24,7 @@
   "server": "./src/server.ts",
   "admin": "./src/admin.ts",
   "serverCapabilities": {
-    "routes": ["/v1/admin/mirror"],
+    "routes": ["/v1/admin/mirror", "/v1/mirror"],
     "events": ["admin:settings-sections"]
   }
 }

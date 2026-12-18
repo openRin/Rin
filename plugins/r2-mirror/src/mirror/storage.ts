@@ -6,7 +6,6 @@ import {
 } from "@openrin/contracts";
 import { readSetting, SETTING_KEYS } from "@openrin/core";
 import type { RinEnv } from "@openrin/server";
-import { injectFaviconIntoAdminHtml } from "@openrin/web-host/admin-html";
 import {
   MANIFEST_KEY,
   MIRROR_DIRTY_KEY,
@@ -64,43 +63,6 @@ export async function readMirrorR2CacheConfig(db: D1Database): Promise<R2CacheCo
     return raw ? normalizeR2CacheConfig(raw) : DEFAULT_R2_CACHE_CONFIG;
   } catch {
     return DEFAULT_R2_CACHE_CONFIG;
-  }
-}
-
-export async function syncMirrorAdminFavicon(
-  bucket: R2Bucket,
-  env: RinEnv,
-  origin: string,
-  siteFavicon: string,
-): Promise<string[]> {
-  if (!siteFavicon.trim()) return [];
-  try {
-    let rawHtml = "";
-    if (env.ASSETS) {
-      const assetRes = await env.ASSETS.fetch(
-        new Request(`${origin.replace(/\/+$/, "")}/admin/index.html`, { method: "GET" }),
-      );
-      if (assetRes.ok) {
-        rawHtml = await assetRes.text();
-      }
-    }
-    if (!rawHtml) {
-      const obj = await bucket.get("admin/index.html");
-      if (obj) rawHtml = await obj.text();
-    }
-    if (!rawHtml) return [];
-    const updatedHtml = injectFaviconIntoAdminHtml(rawHtml, siteFavicon);
-    if (updatedHtml === rawHtml) return [];
-    await bucket.put("admin/index.html", updatedHtml, {
-      httpMetadata: {
-        contentType: "text/html; charset=utf-8",
-        cacheControl: "no-cache, must-revalidate",
-      },
-    });
-    const base = origin.replace(/\/+$/, "");
-    return [`${base}/admin/`, `${base}/admin/index.html`];
-  } catch {
-    return [];
   }
 }
 

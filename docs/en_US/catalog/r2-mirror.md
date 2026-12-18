@@ -11,10 +11,10 @@ plugins/r2-mirror/
 ├── rin.plugin.json
 ├── package.json
 └── src/
-    ├── server.ts                            # Server entry: /v1/admin/mirror routes & r2Cache settings section
+    ├── server.ts                            # Server entry: /v1/admin/mirror & /v1/mirror routes + r2Cache settings section
     ├── admin.ts                             # Admin entry: settings cards, bottom-right floating prompt & response header hook
     ├── server/
-    │   ├── routes.ts                        # GET /status and POST /sync admin routes
+    │   ├── routes.ts                        # Admin routes (GET /status, POST /sync) & POST /v1/mirror/deploy-refresh
     │   ├── mirror.ts                        # Static page cache sync helpers re-export
     │   ├── mirror-hooks.ts                  # Worker hooks: onApiKernelInit / onAfterApiMutation / onQueueBatch
     │   ├── mirror-queue.ts                  # mirror:sync deduplication & coalescing dispatcher
@@ -23,10 +23,17 @@ plugins/r2-mirror/
     │   ├── paths.ts                         # Path-to-R2-key mapping, mutation classifier & purge URL builder
     │   ├── plan.ts                          # Incremental/full sync plan generator (with localized path expansion)
     │   ├── render.ts                        # Internal SSR batch renderer writing to R2
-    │   ├── storage.ts                       # Manifest/progress/dirty markers, D1 bookmark sessions, admin favicon & Zone purge
+    │   ├── storage.ts                       # Manifest/progress/dirty markers, D1 bookmark sessions & Zone purge
     │   ├── sync-chunked.ts                  # Chunked Queue state machine (mirror:render-batch / mirror:finalize)
     │   ├── sync-direct.ts                   # Direct sync runner
-    │   └── types.ts                         # Manifest, progress, dirty key & batch size constants
+    │   └── types.ts                         # Manifest, progress, dirty & deploy nonce key + batch size constants
+    ├── deploy/
+    │   ├── deploy-hooks.ts                  # prepareConfig / postDeploy hooks (0 R2 asset uploads + auto HTML refresh)
+    │   ├── sync-r2-mirror.ts                # 5 Worker Routes (/api/*, /blob/*, /assets/*, /fonts/*, /admin/*) & bucket guard
+    │   ├── lib-r2-deploy-refresh.ts         # Client assets SHA-256 fingerprint & single-use nonce refresh trigger
+    │   ├── lib-r2-zone-rules.ts             # Zone Transform Rules (2 HTML rewrites) & R2 Cache Rule (excludes static prefixes)
+    │   ├── lib-r2-zone-ops.ts               # Bootstrap redirect index & Zone URL purge helpers
+    │   └── cf-r2-mirror-api.ts              # R2 bucket, custom domain & Zone lookup APIs
     └── admin/
         ├── SiteMirrorSettingsSection.vue    # "Static Page Cache" settings section
         ├── SiteMirrorCard.vue               # Status summary, progress bar & manual full sync trigger
@@ -56,7 +63,7 @@ The site's root `worker-hooks.ts` binds three hooks into `@openrin/web-host`:
 | `defaultEnabled` | `true` |
 | `server` | `./src/server.ts` |
 | `admin` | `./src/admin.ts` |
-| `serverCapabilities.routes` | `["/v1/admin/mirror"]` |
+| `serverCapabilities.routes` | `["/v1/admin/mirror", "/v1/mirror"]` |
 | `serverCapabilities.events` | `["admin:settings-sections"]` |
 
 Server dependencies: `inject: { required: ["router"], optional: ["mirrorSync"] }`.
@@ -75,6 +82,7 @@ All routes require `site:manage`:
 | --- | --- |
 | `GET /api/v1/admin/mirror/status` | Returns `MirrorStatusDTO`: `bound`, `bindingName`, `initialized`, `pageCount`, `epoch`, `siteOrigin`, `job` (stale `running` jobs older than 120s are reported as timed-out failures), `needsRebuild`, and `dirtyUpdatedAt`. |
 | `POST /api/v1/admin/mirror/sync` | Enqueues a full static page cache rebuild. Requires `SITE_BUCKET` and `TASK_QUEUE`. Supports `?background=1` and returns `202 Accepted` with the initial `job`. |
+| `POST /api/v1/mirror/deploy-refresh` | Zero-secret deploy auto-refresh endpoint (no admin session required). Validates `X-Rin-Deploy-Nonce` against `_rin_mirror_deploy_nonce.json` in `SITE_BUCKET` using constant-time `timingSafeEqual` + expiry check, deletes the single-use nonce immediately before dispatching, enqueues an async full chunked rebuild via `TASK_QUEUE`, and returns `202 { ok: true, queued: true }` with `X-Rin-Cache-Scope: none` and D1 bookmark skipped. |
 
 ### Queue Task Types
 
@@ -95,6 +103,8 @@ All routes require `site:manage`:
   - `_rin_mirror_manifest.json`: Current `epoch`, full cached key list, and `entryKeys` map.
   - `_rin_mirror_progress.json`: Live progress for chunked background syncs.
   - `_rin_mirror_dirty.json`: Tracks full-rebuild-required mutations.
+  - `_rin_mirror_assets_hash.json`: Stores the SHA-256 fingerprint of client `assets/` and `fonts/` from the last refreshed deploy.
+  - `_rin_mirror_deploy_nonce.json`: Short-lived (5 min) single-use 32-byte hex nonce written by `postDeploy` and deleted on first valid verification.
 
 ### Admin Slots & Response Header Hook
 

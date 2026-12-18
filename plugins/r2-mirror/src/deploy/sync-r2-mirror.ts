@@ -1,7 +1,3 @@
-import { readdirSync, statSync } from "node:fs";
-import { extname, relative, resolve } from "node:path";
-import { uploadCollectedMirrorAssets } from "./lib-r2-upload.ts";
-
 export {
   ensureMirrorBootstrapIndex,
   ensureR2Bucket,
@@ -11,6 +7,18 @@ export {
   type ResolvedZone,
   resolveZoneForDomain,
 } from "./cf-r2-mirror-api.ts";
+export {
+  computeClientAssetsFingerprint,
+  type TriggerDeployRefreshParams,
+  type TriggerDeployRefreshResult,
+  triggerDeployMirrorRefreshIfNeeded,
+} from "./lib-r2-deploy-refresh.ts";
+export {
+  buildMirrorZoneCacheRule,
+  buildMirrorZoneTransformRules,
+  ensureMirrorZoneRules,
+  type MirrorZoneRulePayload,
+} from "./lib-r2-zone-rules.ts";
 
 export interface MirrorConfigResolution {
   mirrorDomains: string[];
@@ -24,6 +32,8 @@ function normalizeMirrorDomain(raw: string): string {
     .replace(/\/.*$/, "")
     .toLowerCase();
 }
+
+export const MIRROR_R2_BINDINGS = new Set(["SITE_BUCKET", "MIRROR_BUCKET"]);
 
 export function resolveMirrorConfig(
   env: Record<string, string | undefined>,
@@ -44,42 +54,6 @@ export function resolveMirrorConfig(
 
   return { mirrorDomains, siteBucketName };
 }
-
-export interface MirrorAssetFile {
-  key: string;
-  absPath: string;
-  contentType: string;
-  cacheControl: string;
-}
-
-export {
-  buildMirrorZoneCacheRule,
-  buildMirrorZoneTransformRules,
-  ensureMirrorZoneRules,
-  type MirrorZoneRulePayload,
-} from "./lib-r2-zone-rules.ts";
-
-const MIME_BY_EXT: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "application/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".woff2": "font/woff2",
-  ".woff": "font/woff",
-  ".ttf": "font/ttf",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".webp": "image/webp",
-  ".avif": "image/avif",
-  ".ico": "image/x-icon",
-  ".txt": "text/plain; charset=utf-8",
-  ".xml": "application/xml; charset=utf-8",
-};
-
-const SKIP_ENTRIES = new Set(["_headers", ".assetsignore", ".vite"]);
-export const MIRROR_R2_BINDINGS = new Set(["SITE_BUCKET", "MIRROR_BUCKET"]);
 
 export function assertDistinctMirrorBucket(
   r2Buckets?: ReadonlyArray<{ binding?: string; bucket_name?: string }>,
@@ -106,36 +80,6 @@ export function assertDistinctMirrorBucket(
   }
 }
 
-function resolveAssetCacheControl(key: string): string {
-  if (key.startsWith("assets/") || key.startsWith("fonts/") || key.startsWith("admin/assets/")) {
-    return "public, max-age=31536000, immutable";
-  }
-  if (key === "admin/index.html" || key.endsWith(".html")) {
-    return "no-cache, must-revalidate";
-  }
-  return "public, max-age=3600";
-}
-
-export function collectMirrorAssetFiles(clientDistDir: string): MirrorAssetFile[] {
-  const results: MirrorAssetFile[] = [];
-  function walk(dir: string) {
-    for (const entry of readdirSync(dir)) {
-      if (SKIP_ENTRIES.has(entry)) continue;
-      const absPath = resolve(dir, entry);
-      const st = statSync(absPath);
-      if (st.isDirectory()) {
-        walk(absPath);
-        continue;
-      }
-      const key = relative(clientDistDir, absPath).replace(/\\/g, "/");
-      const contentType = MIME_BY_EXT[extname(key).toLowerCase()] ?? "application/octet-stream";
-      results.push({ key, absPath, contentType, cacheControl: resolveAssetCacheControl(key) });
-    }
-  }
-  walk(clientDistDir);
-  return results.sort((a, b) => a.key.localeCompare(b.key));
-}
-
 export function inferZoneName(domain: string): string {
   const parts = domain.trim().toLowerCase().split(".").filter(Boolean);
   return parts.length >= 2 ? parts.slice(-2).join(".") : domain.trim().toLowerCase();
@@ -151,41 +95,9 @@ export function buildMirrorWorkerRoutes(
     return [
       { pattern: `${host}/api/*`, zone_name },
       { pattern: `${host}/blob/*`, zone_name },
+      { pattern: `${host}/assets/*`, zone_name },
+      { pattern: `${host}/fonts/*`, zone_name },
+      { pattern: `${host}/admin/*`, zone_name },
     ];
   });
-}
-
-export async function uploadMirrorAssets(params: {
-  clientDistDir: string;
-  bucketName: string;
-  accountId?: string;
-  apiToken?: string;
-  root: string;
-  fetchImpl?: typeof fetch;
-  concurrency?: number;
-  maxRetries?: number;
-  retryBaseDelayMs?: number;
-}): Promise<number> {
-  return uploadCollectedMirrorAssets(collectMirrorAssetFiles(params.clientDistDir), params);
-}
-
-if ((import.meta as { main?: boolean }).main) {
-  const root = process.cwd();
-  const { siteBucketName } = resolveMirrorConfig(
-    process.env,
-    process.env.WORKER_NAME?.trim() || "rin-next",
-  );
-  if (!siteBucketName) {
-    throw new Error(
-      "SITE_BUCKET_NAME or SITE_DOMAIN is required to upload static assets to the R2 mirror bucket.",
-    );
-  }
-  const uploaded = await uploadMirrorAssets({
-    clientDistDir: resolve(root, ".rin/dist/web/client"),
-    bucketName: siteBucketName,
-    accountId: process.env.CLOUDFLARE_ACCOUNT_ID?.trim(),
-    apiToken: process.env.CLOUDFLARE_API_TOKEN?.trim(),
-    root,
-  });
-  console.log(`Uploaded ${uploaded} static asset(s) to R2 mirror bucket "${siteBucketName}".`);
 }
