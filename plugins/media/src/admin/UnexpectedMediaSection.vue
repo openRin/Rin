@@ -10,7 +10,6 @@ import { AdminBatchBar, AdminBatchControls, AdminListState } from "@openrin/admi
 import type { UnexpectedMediaFileDTO } from "@openrin/contracts";
 import {
   confirmDialog,
-  RinBadge,
   RinButton,
   RinCallout,
   RinCard,
@@ -205,7 +204,6 @@ async function executeDelete(keys: string[], isBatch: boolean) {
                 {{ item.key }}
               </span>
               <RinRow :gap="2" align="center" wrap class="rin-text" data-size="xs" data-tone="muted">
-                <RinBadge tone="muted">{{ item.storageBackend.toUpperCase() }}</RinBadge>
                 <span>{{ formatBytes(item.sizeBytes) }}</span>
                 <span>{{ item.guessedMimeType }}</span>
                 <span v-if="item.lastModified">{{ formatIsoDateTime(item.lastModified) }}</span>

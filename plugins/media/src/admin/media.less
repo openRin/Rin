@@ -88,23 +88,26 @@
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
-  padding: 0.125rem 0.5rem;
-  border-radius: 9999px;
-  border: 1px solid color-mix(in srgb, var(--rin-accent) 28%, var(--rin-border));
-  background: color-mix(in srgb, var(--rin-accent) 10%, var(--rin-surface));
-  color: var(--rin-accent);
+  padding: 0.1875rem 0.5rem;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: var(--rin-surface-muted);
+  color: var(--rin-text-muted);
   font-size: 0.75rem;
   font-weight: 500;
-  line-height: 1.4;
+  line-height: 1.35;
+  white-space: nowrap;
   cursor: pointer;
   transition:
+    color var(--rin-motion-fast),
     background-color var(--rin-motion-fast),
     border-color var(--rin-motion-fast);
 
   &:hover,
   &:focus-visible {
-    background: color-mix(in srgb, var(--rin-accent) 16%, var(--rin-surface));
-    border-color: var(--rin-accent);
+    color: var(--rin-text);
+    border-color: var(--rin-border);
+    background: color-mix(in srgb, var(--rin-surface-muted) 80%, var(--rin-border));
     outline: none;
   }
 }

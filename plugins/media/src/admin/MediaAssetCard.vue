@@ -64,7 +64,6 @@ const router = useRouter();
       </div>
       <RinRow :gap="2" align="center" justify="between" wrap>
         <RinRow :gap="1" align="center" wrap>
-          <RinBadge tone="muted">{{ asset.storageBackend.toUpperCase() }}</RinBadge>
           <RinBadge v-if="(asset.referenceCount ?? 0) === 0" tone="warning">
             {{ t("adminMedia.unused") }}
           </RinBadge>
