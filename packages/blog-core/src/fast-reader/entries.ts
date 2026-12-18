@@ -10,6 +10,7 @@ import {
   type FastBatchContributor,
   type FastBatchFilterPlan,
   type FastBatchState,
+  formatAutoExcerpt,
   mapEntrySummaryRows,
   PUBLIC_ENTRY_LISTED_SQL,
   PUBLIC_ENTRY_VIEWABLE_SQL,
@@ -29,6 +30,7 @@ export {
   type FastBatchContributor,
   type FastBatchFilterPlan,
   type FastBatchState,
+  formatAutoExcerpt,
   PUBLIC_ENTRY_LISTED_SQL,
   PUBLIC_ENTRY_VIEWABLE_SQL,
   type RawEntryListRow,
@@ -165,9 +167,11 @@ export async function fetchPublishedEntriesBatchFast(
     const CHUNK = 80;
     let trChunkCount = 0;
     if (entryIds.length > 0) {
+      const excerptExpr =
+        "CASE WHEN TRIM(COALESCE(t.summary, '')) = '' THEN SUBSTR(COALESCE(t.plain_text, ''), 1, 480) ELSE '' END AS excerpt_text";
       const trCols = includeHtml
-        ? "t.entry_id, t.locale, t.title, t.summary, t.ai_summary, COALESCE(LENGTH(t.plain_text), 0) AS plain_len, COALESCE(LENGTH(CAST(t.plain_text AS BLOB)), 0) AS plain_bytes, CASE WHEN t.locale = ? OR t.sort_order = 0 THEN t.rendered_html ELSE '' END AS rendered_html"
-        : "t.entry_id, t.locale, t.title, t.summary, t.ai_summary, COALESCE(LENGTH(t.plain_text), 0) AS plain_len, COALESCE(LENGTH(CAST(t.plain_text AS BLOB)), 0) AS plain_bytes";
+        ? `t.entry_id, t.locale, t.title, t.summary, t.ai_summary, ${excerptExpr}, COALESCE(LENGTH(t.plain_text), 0) AS plain_len, COALESCE(LENGTH(CAST(t.plain_text AS BLOB)), 0) AS plain_bytes, CASE WHEN t.locale = ? OR t.sort_order = 0 THEN t.rendered_html ELSE '' END AS rendered_html`
+        : `t.entry_id, t.locale, t.title, t.summary, t.ai_summary, ${excerptExpr}, COALESCE(LENGTH(t.plain_text), 0) AS plain_len, COALESCE(LENGTH(CAST(t.plain_text AS BLOB)), 0) AS plain_bytes`;
       for (let i = 0; i < entryIds.length; i += CHUNK) {
         const chunk = entryIds.slice(i, i + CHUNK);
         const placeholders = chunk.map(() => "?").join(", ");

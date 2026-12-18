@@ -5,6 +5,30 @@ import { Column, Row, Text } from "@openrin/ui/ssr";
 import type { EntrySummaryDTO } from "../types.ts";
 
 const MAX_CARD_TAGS = 4;
+const LONG_COVERLESS_VISUAL_THRESHOLD = 300;
+
+function isWideCharCode(code: number): boolean {
+  return (
+    (code >= 0x3000 && code <= 0x303f) ||
+    (code >= 0x3040 && code <= 0x30ff) ||
+    (code >= 0x3400 && code <= 0x4dbf) ||
+    (code >= 0x4e00 && code <= 0x9fff) ||
+    (code >= 0xac00 && code <= 0xd7af) ||
+    (code >= 0xf900 && code <= 0xfaff) ||
+    (code >= 0xff00 && code <= 0xffef)
+  );
+}
+
+export function isLongCoverlessSummary(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  let visualUnits = 0;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    visualUnits += isWideCharCode(trimmed.charCodeAt(i)) ? 2 : 1;
+    if (visualUnits >= LONG_COVERLESS_VISUAL_THRESHOLD) return true;
+  }
+  return false;
+}
 
 interface Props {
   entry: EntrySummaryDTO;
@@ -19,6 +43,8 @@ export function FeedCard({ entry, site, variant }: Props) {
   const isEditorial = variant === "editorial";
   const showCover = site.themeSettings.showCoverInList !== false;
   const hasCover = showCover && Boolean(entry.coverImage);
+  const isLongSummary =
+    !hasCover && Boolean(entry.summary) && isLongCoverlessSummary(entry.summary);
   const visibleTags = entry.tags.slice(0, MAX_CARD_TAGS);
 
   return (
@@ -59,7 +85,11 @@ export function FeedCard({ entry, site, variant }: Props) {
           ) : null}
         </Row>
 
-        {entry.summary ? <p class="classic-card-summary">{entry.summary}</p> : null}
+        {entry.summary ? (
+          <p class="classic-card-summary" data-long-summary={isLongSummary ? "true" : undefined}>
+            {entry.summary}
+          </p>
+        ) : null}
 
         {visibleTags.length > 0 ? (
           <Row gap={2} align="center" class="classic-card-tags">

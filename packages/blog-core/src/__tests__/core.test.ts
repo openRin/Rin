@@ -25,6 +25,7 @@ import {
   fetchEntryPageFast,
   fetchPublishedEntriesBatchFast,
   fetchSiteContextFast,
+  formatAutoExcerpt,
 } from "../index.ts";
 
 function createCoreD1TestMock(
@@ -488,5 +489,92 @@ describe("@openrin/core", () => {
     const site = await fetchSiteContextFast(d1);
     expect(site.siteAvatar).toBe("/blob/uploads/avatar.png");
     expect(site.siteFavicon).toBe("/blob/uploads/favicon.png");
+  });
+
+  test("fetchPublishedEntriesBatchFast strictly preserves manual summary and auto-excerpts empty summary from plain_text", async () => {
+    const sqlite = new Database(":memory:");
+    for (const file of [
+      "../../../../migrations/0000_init.sql",
+      "../../../../migrations/0001_moment_translations.sql",
+      "../../../../migrations/0002_entry_translation_order.sql",
+    ]) {
+      sqlite.exec(readFileSync(resolve(import.meta.dir, file), "utf8"));
+    }
+
+    sqlite
+      .prepare("INSERT INTO site_settings (key, value_json, is_public) VALUES (?, ?, 1)")
+      .run(SETTING_KEYS.SITE_INITIALIZED, "true");
+
+    const author = sqlite
+      .prepare(
+        "INSERT INTO users (username, display_name, role, status) VALUES ('xeu', 'Xeu', 'admin', 'active') RETURNING id",
+      )
+      .get() as { id: number };
+
+    const manualPost = sqlite
+      .prepare(
+        "INSERT INTO entries (slug, type, status, listed, author_id, published_at) VALUES ('manual-summary', 'post', 'published', 1, ?, '2026-12-18T03:00:00Z') RETURNING id",
+      )
+      .get(author.id) as { id: number };
+    const autoPost = sqlite
+      .prepare(
+        "INSERT INTO entries (slug, type, status, listed, author_id, published_at) VALUES ('auto-excerpt', 'post', 'published', 1, ?, '2026-12-18T02:00:00Z') RETURNING id",
+      )
+      .get(author.id) as { id: number };
+    const whitespaceSummaryPost = sqlite
+      .prepare(
+        "INSERT INTO entries (slug, type, status, listed, author_id, published_at) VALUES ('whitespace-summary', 'post', 'published', 1, ?, '2026-12-18T01:00:00Z') RETURNING id",
+      )
+      .get(author.id) as { id: number };
+
+    const longEnglishBody =
+      "Edge Architecture Deep Dive   " +
+      "Cloudflare Workers lets Rin serve globally cached HTML with sub-50ms TTFB while keeping D1 reads batched into a single round trip. ".repeat(
+        5,
+      );
+    const longCjkBody =
+      "无封面卡片排版笔记：" +
+      "在双列信息流中，如果文章没有设置封面图，传统固定三行摘要会让卡片下方出现大片留白。通过按需截取正文并配合渐进式淡出，可以在不改动作者手写摘要的前提下让版面保持均衡。".repeat(
+        6,
+      );
+
+    sqlite
+      .prepare(
+        "INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, rendered_html, plain_text) VALUES (?, 'zh-CN', '手写摘要', '只保留这三行手写摘要。', '', '<p>x</p>', ?), (?, 'zh-CN', 'Edge Architecture Deep Dive', '', '', '<p>x</p>', ?), (?, 'zh-CN', '无封面卡片排版笔记', '   ', '', '<p>x</p>', ?)",
+      )
+      .run(
+        manualPost.id,
+        "很长很长的正文内容不应该覆盖作者手动填写的简短摘要。".repeat(20),
+        autoPost.id,
+        longEnglishBody,
+        whitespaceSummaryPost.id,
+        longCjkBody,
+      );
+
+    const d1 = createCoreD1TestMock(sqlite);
+    const batch = await fetchPublishedEntriesBatchFast(d1);
+    const { items } = batch.mapEntries("zh-CN");
+    const bySlug = new Map(items.map((item) => [item.slug, item]));
+
+    // Manual summary is returned verbatim — never overridden or padded
+    expect(bySlug.get("manual-summary")?.summary).toBe("只保留这三行手写摘要。");
+
+    // Empty summary falls back to clean auto-excerpt with duplicate leading title stripped
+    const autoSummary = bySlug.get("auto-excerpt")?.summary ?? "";
+    expect(autoSummary.startsWith("Cloudflare Workers lets Rin")).toBe(true);
+    expect(autoSummary).not.toContain("Edge Architecture Deep Dive");
+    expect(autoSummary.endsWith("...")).toBe(true);
+    expect(autoSummary.length).toBeLessThanOrEqual(363);
+
+    // Whitespace-only summary also falls back cleanly with CJK punctuation title stripped
+    const cjkSummary = bySlug.get("whitespace-summary")?.summary ?? "";
+    expect(cjkSummary.startsWith("在双列信息流中")).toBe(true);
+    expect(cjkSummary.endsWith("...")).toBe(true);
+    expect(cjkSummary.length).toBeLessThanOrEqual(363);
+
+    // Direct helper edge cases
+    expect(formatAutoExcerpt("Going to the edge", "Go")).toBe("Going to the edge");
+    expect(formatAutoExcerpt("Same Title", "Same Title")).toBe("");
+    expect(formatAutoExcerpt("   ", "Any")).toBe("");
   });
 });

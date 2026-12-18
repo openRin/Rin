@@ -6,6 +6,7 @@ import { createTranslator, registerTranslations } from "@openrin/i18n";
 import { renderHtmlDocument } from "@openrin/jsx";
 import { resolveThemeSettings, type ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { buildTocTree } from "../components/ClassicToc.tsx";
+import { isLongCoverlessSummary } from "../components/FeedCard.tsx";
 import { themeClassic } from "../index.ts";
 import { isCoverDuplicatedInProse } from "../pages/Entry.tsx";
 import { BODY_ENHANCE_SCRIPT, HEAD_THEME_SCRIPT } from "../scripts/enhance.ts";
@@ -775,7 +776,7 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(classicLess).toContain("aspect-ratio: 16 / 9;");
     expect(classicLess).toContain("-webkit-line-clamp: 2;");
     expect(classicLess).toContain("-webkit-line-clamp: 3;");
-    expect(classicLess).toContain("-webkit-line-clamp: 6;");
+    expect(classicLess).toContain("-webkit-line-clamp: 9;");
     expect(classicLess).not.toContain("max-height: 20rem;");
     expect(classicLess).not.toContain("min-height: calc(1.35em * 2);");
     expect(classicLess).not.toContain("height: calc(1.65em * 3);");
@@ -1097,5 +1098,107 @@ describe("@openrin/theme-classic settings and palette", () => {
 
     const classicLess = readClassicLessBundle();
     expect(classicLess).not.toContain("box-shadow: inset 2px 0 0 var(--classic-theme)");
+  });
+
+  test("marks long coverless summaries with data-long-summary while leaving short and covered cards untouched", async () => {
+    expect(isLongCoverlessSummary("")).toBe(false);
+    expect(isLongCoverlessSummary("Short manual summary.")).toBe(false);
+    expect(isLongCoverlessSummary("这是一段简短的手写摘要，只有两三行。")).toBe(false);
+    expect(isLongCoverlessSummary("中文长摘要内容测试".repeat(20))).toBe(true);
+    expect(
+      isLongCoverlessSummary("Long English excerpt content for coverless card. ".repeat(8)),
+    ).toBe(true);
+
+    const render = { origin: "https://rin.example", pathname: "/" };
+    const longCjkSummary =
+      "在双列卡片布局中，没有封面图的文章会展开更多摘要行并仅在内容足够长时启用底部渐隐，避免短摘要被误淡出。".repeat(
+        4,
+      );
+    const baseEntry = {
+      type: "post" as const,
+      status: "published" as const,
+      pinned: false,
+      listed: true,
+      publishedAt: "2026-12-18T00:00:00Z",
+      updatedAt: "2026-12-18T00:00:00Z",
+      author: { id: 1, username: "xeu", displayName: "Xeu", avatarUrl: null },
+      tags: [],
+      locale: "en" as const,
+      requestedLocale: "en" as const,
+      isFallbackLocale: false,
+      availableLocales: ["en" as const],
+      aiSummary: null,
+      readingTimeMinutes: 3,
+    };
+
+    const shortCoverless = {
+      ...baseEntry,
+      id: 1,
+      slug: "short-coverless",
+      title: "Short Coverless",
+      summary: "Concise manual summary.",
+      coverImage: null,
+    };
+    const longCoverless = {
+      ...baseEntry,
+      id: 2,
+      slug: "long-coverless",
+      title: "Long Coverless",
+      summary: longCjkSummary,
+      coverImage: null,
+    };
+    const longCovered = {
+      ...baseEntry,
+      id: 3,
+      slug: "long-covered",
+      title: "Long Covered",
+      summary: longCjkSummary,
+      coverImage: "https://rin.example/cover.webp",
+    };
+
+    const gridSite = createTestSite({ feedLayout: "masonry", showCoverInList: true });
+    const html = await renderHtmlDocument(
+      themeClassic.pages.Home!({
+        model: {
+          site: gridSite,
+          entries: [shortCoverless, longCoverless, longCovered],
+          total: 3,
+          page: 1,
+          pageSize: 10,
+        },
+        slots: {},
+        render,
+      }),
+    );
+
+    expect(html).toContain('<p class="classic-card-summary">Concise manual summary.</p>');
+    expect(html).toContain(
+      `<p class="classic-card-summary" data-long-summary="true">${longCjkSummary}</p>`,
+    );
+    // Only the long coverless card gets data-long-summary="true" (NOT the short coverless or long covered card)
+    expect(html.match(/data-long-summary="true"/g)?.length).toBe(1);
+
+    // When showCoverInList is false, the covered entry becomes coverless and also gets data-long-summary="true"
+    const noCoverSite = createTestSite({ feedLayout: "masonry", showCoverInList: false });
+    const noCoverHtml = await renderHtmlDocument(
+      themeClassic.pages.Home!({
+        model: {
+          site: noCoverSite,
+          entries: [longCovered],
+          total: 1,
+          page: 1,
+          pageSize: 10,
+        },
+        slots: {},
+        render,
+      }),
+    );
+    expect(noCoverHtml).toContain('data-long-summary="true"');
+
+    const classicLess = readClassicLessBundle();
+    expect(classicLess).toContain("-webkit-line-clamp: 9;");
+    expect(classicLess).toContain("line-height: 1.72;");
+    expect(classicLess).toContain('&[data-long-summary="true"]');
+    expect(classicLess).toContain("mask-image:");
   });
 });

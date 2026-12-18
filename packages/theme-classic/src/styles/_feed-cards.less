@@ -64,8 +64,21 @@
     .classic-card {
       height: 100%;
 
-      &.is-coverless .classic-card-summary {
-        -webkit-line-clamp: 6;
+      &.is-coverless {
+        &:not(.is-editorial) .classic-card-title {
+          font-size: 1.375rem;
+          line-height: 1.32;
+        }
+
+        .classic-card-summary {
+          -webkit-line-clamp: 9;
+          line-height: 1.72;
+
+          &[data-long-summary="true"] {
+            -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 1.75rem), transparent);
+            mask-image: linear-gradient(to bottom, #000 calc(100% - 1.75rem), transparent);
+          }
+        }
       }
     }
 
@@ -167,6 +180,10 @@
 
   &.is-editorial {
     padding: 0 0.5rem 0.5rem;
+
+    .is-coverless & {
+      padding-top: 0.5rem;
+    }
   }
 }
 

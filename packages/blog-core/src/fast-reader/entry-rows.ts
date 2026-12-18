@@ -90,9 +90,51 @@ export interface RawEntryLightTrRow {
   title: string;
   summary: string;
   ai_summary: string | null;
+  excerpt_text?: string;
   plain_len?: number;
   plain_bytes?: number;
   rendered_html?: string;
+}
+
+const CJK_BREAK_PUNCT = new Set(["。", "！", "？", "；", "，", "、"]);
+
+export function formatAutoExcerpt(rawText: string, title?: string, maxLen = 360): string {
+  let text = rawText.replace(/\s+/g, " ").trim();
+  if (!text) return "";
+
+  const normalizedTitle = title?.replace(/\s+/g, " ").trim();
+  if (normalizedTitle && text.startsWith(normalizedTitle)) {
+    const rest = text.slice(normalizedTitle.length);
+    if (rest.length === 0 || /^[\s.,:;!?\-—–/()[\]：；，。！？、》）】]/.test(rest)) {
+      text = rest.replace(/^[\s\-—–:：]+/, "").trim();
+    }
+  }
+  if (!text) return "";
+  if (text.length <= maxLen) return text;
+
+  let sliced = text.slice(0, maxLen);
+  const lastCode = sliced.charCodeAt(sliced.length - 1);
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
+    sliced = sliced.slice(0, -1);
+  }
+
+  const minBoundary = Math.floor(maxLen * 0.72);
+  const lastSpace = sliced.lastIndexOf(" ");
+  if (lastSpace >= minBoundary) {
+    return `${sliced.slice(0, lastSpace).replace(/[\s,.;:!?，。；：！？、\-—–]+$/, "")}...`;
+  }
+
+  const minCjkScan = Math.max(minBoundary, sliced.length - 24);
+  for (let i = sliced.length - 1; i >= minCjkScan; i -= 1) {
+    if (CJK_BREAK_PUNCT.has(sliced[i]!)) {
+      const kept = sliced.slice(0, i + 1).replace(/[，、；]+$/, "");
+      if (kept.length >= minBoundary) {
+        return `${kept}...`;
+      }
+    }
+  }
+
+  return `${sliced.replace(/[\s,.;:!?，。；：！？、\-—–]+$/, "")}...`;
 }
 
 export const SQL_NOW_UTC = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
@@ -155,6 +197,10 @@ export function mapEntrySummaryRows(params: {
     if (hideForLocale && !exact) continue;
     const chosen = exact ?? list[0];
     if (!chosen) continue;
+    const manualSummary = chosen.summary.trim();
+    const resolvedSummary = manualSummary
+      ? chosen.summary
+      : formatAutoExcerpt(chosen.excerpt_text ?? "", chosen.title);
     items.push({
       id: entry.id,
       slug: entry.slug,
@@ -177,7 +223,7 @@ export function mapEntrySummaryRows(params: {
       isFallbackLocale: chosen.locale !== locale,
       availableLocales: list.map((t) => t.locale as SupportedLocale),
       title: chosen.title,
-      summary: chosen.summary,
+      summary: resolvedSummary,
       aiSummary: chosen.ai_summary ?? null,
       readingTimeMinutes: estimateReadingMinutesFromLengths(
         Number(chosen.plain_len ?? 0),
