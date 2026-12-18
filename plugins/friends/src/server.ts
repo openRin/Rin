@@ -6,6 +6,7 @@ import type { TurnstileService } from "@openrin/plugin-turnstile/server";
 import { registerMcpToolList } from "@openrin/server/mcp-helpers";
 import { FRIENDS_MIGRATIONS } from "./migrations.ts";
 import { FRIENDS_MCP_TOOLS } from "./server/mcp-tools.ts";
+import { FRIEND_NOTIFICATION_EVENTS } from "./server/notification-events.ts";
 import { friendsSettingsSection } from "./server/settings.ts";
 
 export { FRIENDS_MIGRATIONS };
@@ -55,43 +56,9 @@ export const friendsServerPlugin = defineServerPlugin({
     ctx.inject(["notifier"], (nCtx) => {
       const notifier = nCtx.require("notifier");
       if (notifier.registerEvent) {
-        nCtx.onDispose(
-          notifier.registerEvent({
-            id: "friend.applied",
-            name: "Friend Link Application",
-            description: "Triggered when someone submits a friend link application",
-            i18n: {
-              "zh-CN": { name: "收到友链申请", description: "有人提交友情链接申请时触发" },
-              "zh-TW": { name: "收到友鏈申請", description: "有人提交友情連結申請時觸發" },
-              ja: { name: "相互リンク申請", description: "リンク申請が送信されたときに送信" },
-            },
-            variables: ["siteName", "title", "author", "content", "url", "status"],
-            defaultTemplate: {
-              subject: "[{{siteName}}] Friend link application: {{title}}",
-              body: "{{title}} applied for a friend link ({{status}}):\n\n{{content}}\n\nSite: {{url}}",
-            },
-            extractVars(payload, { siteOrigin }) {
-              const friend = (payload.friend as Record<string, unknown> | undefined) ?? {};
-              const name = String(friend.name ?? "");
-              return {
-                title: name,
-                author: name,
-                content: String(friend.description ?? ""),
-                url: String(friend.siteUrl ?? "") || `${siteOrigin}/friends`,
-                status: String(friend.status ?? ""),
-              };
-            },
-            samplePayload: {
-              friend: {
-                id: 1,
-                name: "Example Blog",
-                siteUrl: "https://example.org",
-                description: "Notes on edge computing and web engineering.",
-                status: "pending",
-              },
-            },
-          }),
-        );
+        for (const eventDef of FRIEND_NOTIFICATION_EVENTS) {
+          nCtx.onDispose(notifier.registerEvent(eventDef));
+        }
       }
     });
 

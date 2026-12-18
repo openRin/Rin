@@ -196,6 +196,7 @@ export function registerEntryCreateRoute(
           env: c.env as unknown as Record<string, unknown>,
           entryId: created.id,
           slug: finalSlug,
+          title: refLabel,
           type: created.type,
         });
       }

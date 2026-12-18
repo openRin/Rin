@@ -22,6 +22,7 @@ plugins/friends/
     │   ├── friends-avatars.ts     # SSRF-safe external avatar fetcher & localizer
     │   ├── friends-health.ts      # Concurrent URL health checker
     │   ├── fast-reader.ts         # fetchFriendsPageFast (approved links, noticeHtml & media variants)
+    │   ├── notification-events.ts # 4-locale friend.applied notification event & default templates
     │   ├── settings.ts            # friends.config (autoAccept) & friends.notice (Markdown notice)
     │   └── mcp-tools.ts           # 4 MCP tools
     ├── migrations.ts              # 0001_init_friends.sql
@@ -54,7 +55,7 @@ plugins/friends/
 
 **Cron, Notifier & Settings**:
 - **Cron task**: `friends:health` probes approved links on schedule.
-- **Notifier event**: `friend.applied` (variables: `siteName`, `title`, `author`, `content`, `url`, `status`).
+- **Notifier event**: `friend.applied` with 4-locale (`en`, `zh-CN`, `zh-TW`, `ja`) default templates (variables: `siteName`, `title`, `author`, `description`, `content`, `siteUrl`, `url`, `status`, `statusLabel`, `adminUrl`, `timestamp`).
 - **Settings section**: `id: "friends"` manages both `friends.config` (`{ autoAccept: boolean }`, private) and `friends.notice` (`{ noticeMd, noticeHtml }`, public, compiles up to 10,000 chars of Markdown into sanitized HTML on save).
 
 ## HTTP API & MCP Tools

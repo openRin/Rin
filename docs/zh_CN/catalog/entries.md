@@ -28,6 +28,7 @@ plugins/entries/
     │   ├── ai.ts                  # /v1/admin/ai/translate 单次翻译接口
     │   ├── feeds.ts               # RSS 2.0 / Atom / JSON Feed 1.1（由 worker-hooks 挂载）
     │   ├── sitemap.ts             # 多语言 hreflang Sitemap（由 worker-hooks 挂载）
+    │   ├── notification-events.ts # entry.published 四语言通知事件与默认模板
     │   └── mcp-tools.ts           # 5 个 MCP 工具定义
     ├── ai/
     │   ├── translate-entry.ts     # 整篇译文翻译与任务编排
@@ -57,7 +58,7 @@ plugins/entries/
 
 **Queue 任务与通知事件**：
 - **Queue 任务**：`entries:compile-translation`（编译并清洗单条译文）、`ai-translate-entry`（单篇目标语言 AI 翻译，非最终重试失败时抛出异常触发 Queue 重试）。
-- **通知事件**：`entry.published`（变量：`siteName`、`title`、`entrySlug`、`url`），由 `entry:after-publish` 自动触发。
+- **通知事件**：`entry.published`（内置 `zh-CN` / `zh-TW` / `en` / `ja` 四语言默认模板，变量：`siteName`、`title`、`entrySlug`、`entryType`、`url`、`timestamp`），由 `entry:after-publish` 自动触发并传入真实文章标题。
 - **用户删除保护**：监听 `user:before-delete`，若目标用户仍拥有文章则返回 `{ blocked: true, messageKey: "users.cannotDeleteOwner" }`，防止违反外键约束。
 - **后台设置段**：注册 `id: "ai"` 设置段（存储键 `ai.config`，`apiKey` 自动脱敏，并暴露 `workersAiBound` / `workersAiBindingName`）。
 

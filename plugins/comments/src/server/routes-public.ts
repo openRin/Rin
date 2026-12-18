@@ -7,7 +7,7 @@ import {
 } from "@openrin/blog-core/contracts";
 import type { InferOutput } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
-import { prepareCacheEpochBumpStatement, SETTING_KEYS } from "@openrin/core";
+import { DEFAULT_I18N_SETTINGS, prepareCacheEpochBumpStatement, SETTING_KEYS } from "@openrin/core";
 import { prepInsert, type TableRow } from "@openrin/db";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { StoredTurnstilePublic, TurnstileService } from "@openrin/plugin-turnstile/server";
@@ -18,6 +18,7 @@ import { rateLimit } from "@openrin/server/rate-limit";
 import { enqueueTask } from "@openrin/server/task-queue";
 import { safeJsonParse } from "@openrin/server/utils";
 import { mapPublicCommentRow, type PublicCommentRow, sanitizeUrl } from "./mappers.ts";
+import { truncateCommentExcerpt } from "./notification-events.ts";
 import type { StoredCommentsConfig } from "./settings.ts";
 
 export function createPublicCommentsRoutes(
@@ -77,17 +78,23 @@ export function createPublicCommentsRoutes(
 
       const preStmts: D1PreparedStatement[] = [
         db
-          .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?, ?, ?, ?)")
+          .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?, ?, ?, ?, ?)")
           .bind(
             SETTING_KEYS.TURNSTILE_PUBLIC,
             SETTING_KEYS.TURNSTILE_SECRET,
             BLOG_SETTING_KEYS.COMMENTS_CONFIG,
             SETTING_KEYS.WEBHOOK_CONFIG,
             SETTING_KEYS.MODULES_STATES,
+            SETTING_KEYS.I18N_CONFIG,
           ),
         db
           .prepare(
             `SELECT e.id, e.slug, e.type, e.status FROM entries e WHERE e.id = ? AND ${PUBLIC_ENTRY_VIEWABLE_SQL} LIMIT 1`,
+          )
+          .bind(input.entryId),
+        db
+          .prepare(
+            "SELECT locale, title FROM entry_translations WHERE entry_id = ? ORDER BY sort_order ASC, id ASC",
           )
           .bind(input.entryId),
       ];
@@ -95,7 +102,7 @@ export function createPublicCommentsRoutes(
         preStmts.push(
           db
             .prepare(
-              "SELECT id FROM comments WHERE id = ? AND entry_id = ? AND status = 'approved' LIMIT 1",
+              "SELECT c.id, c.guest_name, c.content, u.display_name AS user_display_name FROM comments c LEFT JOIN users u ON c.user_id = u.id WHERE c.id = ? AND c.entry_id = ? AND c.status = 'approved' LIMIT 1",
             )
             .bind(input.parentId, input.entryId),
         );
@@ -138,9 +145,33 @@ export function createPublicCommentsRoutes(
         throw new AppError("NOT_FOUND", 404, "entries.publishedNotFound");
       }
 
-      if (hasParent && !preResults[2]?.results?.[0]) {
+      const parentRow = hasParent
+        ? ((preResults[3]?.results?.[0] ?? null) as {
+            id: number;
+            guest_name: string;
+            content: string;
+            user_display_name: string | null;
+          } | null)
+        : null;
+      if (hasParent && !parentRow) {
         throw new AppError("BAD_REQUEST", 400, "comments.invalidParent");
       }
+
+      const i18nCfg = safeJsonParse<{ defaultLocale?: string }>(
+        settingsMap.get(SETTING_KEYS.I18N_CONFIG),
+        DEFAULT_I18N_SETTINGS,
+      );
+      const defaultLocale = i18nCfg.defaultLocale || DEFAULT_I18N_SETTINGS.defaultLocale;
+      const entryTranslations = (preResults[2]?.results ?? []) as Array<{
+        locale: string;
+        title: string;
+      }>;
+      const entryTitle =
+        entryTranslations
+          .find((tr) => tr.locale === defaultLocale && tr.title.trim())
+          ?.title.trim() ||
+        entryTranslations.find((tr) => tr.title.trim())?.title.trim() ||
+        entry.slug;
 
       const commentsCfg = safeJsonParse<StoredCommentsConfig>(
         settingsMap.get(BLOG_SETTING_KEYS.COMMENTS_CONFIG),
@@ -202,12 +233,29 @@ export function createPublicCommentsRoutes(
       };
 
       if (resolveTaskQueue(c.env)) {
-        const event = row.parent_id !== null ? "comment.replied" : "comment.created";
+        const isReply = row.parent_id !== null;
+        const event =
+          status === "pending"
+            ? "comment.pending"
+            : isReply
+              ? "comment.replied"
+              : "comment.created";
+        const parentAuthor = parentRow
+          ? (parentRow.user_display_name || parentRow.guest_name || "").trim()
+          : "";
+        const parentContent = parentRow ? truncateCommentExcerpt(parentRow.content) : "";
         await enqueueTask(c.env, {
           type: "notifications:dispatch",
           data: {
             event,
-            payload: { comment: dto, entrySlug: entry.slug },
+            payload: {
+              comment: dto,
+              entrySlug: entry.slug,
+              entryTitle,
+              entryType: entry.type,
+              isReply,
+              ...(isReply ? { parentAuthor, parentContent } : {}),
+            },
           },
         }).catch(() => {});
       }

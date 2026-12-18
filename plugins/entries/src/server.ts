@@ -10,6 +10,7 @@ import { registerMcpToolList } from "@openrin/server/mcp-helpers";
 import { createJsonSettingsSection } from "@openrin/server/settings";
 import { DEFAULT_AI_CONFIG, type StoredAiConfig } from "@openrin/server/settings-store";
 import { ENTRIES_MCP_TOOLS } from "./server/mcp-tools.ts";
+import { ENTRY_NOTIFICATION_EVENTS } from "./server/notification-events.ts";
 import {
   COMPILE_TRANSLATION_TASK,
   compileEntryTranslationTask,
@@ -144,44 +145,15 @@ export const entriesServerPlugin = defineServerPlugin({
     ctx.inject(["notifier"], (nCtx) => {
       const notifier = nCtx.require("notifier");
       if (notifier.registerEvent) {
-        nCtx.onDispose(
-          notifier.registerEvent({
-            id: "entry.published",
-            name: "Entry Published",
-            description: "Triggered when a post or page is published",
-            i18n: {
-              "zh-CN": { name: "文章发布", description: "发布新文章或页面时触发" },
-              "zh-TW": { name: "文章發佈", description: "發佈新文章或頁面時觸發" },
-              ja: { name: "記事公開", description: "記事またはページが公開されたときに送信" },
-            },
-            variables: ["siteName", "title", "entrySlug", "url"],
-            defaultTemplate: {
-              subject: "[{{siteName}}] New post published: {{title}}",
-              body: "A new post has been published: {{title}}\n\nRead it at: {{url}}",
-            },
-            extractVars(payload, { siteOrigin }) {
-              const slug = String(payload.slug ?? "");
-              return {
-                title: String(payload.title ?? slug),
-                entrySlug: slug,
-                url: slug ? `${siteOrigin}/post/${slug}` : siteOrigin,
-              };
-            },
-            samplePayload: {
-              entryId: 1,
-              slug: "hello-rin",
-              title: "Hello Rin",
-              type: "post",
-              status: "published",
-            },
-          }),
-        );
+        for (const eventDef of ENTRY_NOTIFICATION_EVENTS) {
+          nCtx.onDispose(notifier.registerEvent(eventDef));
+        }
       }
       nCtx.on("entry:after-publish", async (payload) => {
         await notifier.enqueue?.("entry.published", {
           entryId: payload.entryId,
           slug: payload.slug,
-          title: payload.slug,
+          title: payload.title?.trim() || payload.slug,
           type: payload.type,
           status: "published",
         });

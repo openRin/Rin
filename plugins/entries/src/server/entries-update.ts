@@ -235,6 +235,7 @@ export function registerEntryUpdateRoute(
           env: c.env as unknown as Record<string, unknown>,
           entryId: id,
           slug: nextSlug,
+          title: refLabel,
           type: input.type,
         });
       }

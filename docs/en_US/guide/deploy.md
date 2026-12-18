@@ -61,7 +61,7 @@ Instead of forking the full monorepo, you can deploy from a minimal thin templat
 | `alpha` | Alpha preview | Early feature previews |
 | `nightly` | Daily snapshot | Automated daily builds (01:30 UTC) |
 | `dev` | Commit snapshot | Every commit pushed to `next` |
-| `1.0.1-alpha24` | Exact semver pin | Fully frozen deployments |
+| `1.0.1-alpha25` | Exact semver pin | Fully frozen deployments |
 
 3. Run `openrin build` and `openrin deploy` locally or in CI to build, provision D1/Queue, and sync the R2 mirror.
 

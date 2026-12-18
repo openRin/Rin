@@ -28,6 +28,7 @@ plugins/entries/
     │   ├── ai.ts                  # /v1/admin/ai/translate endpoint
     │   ├── feeds.ts               # RSS 2.0 / Atom / JSON Feed 1.1 (mounted via worker-hooks)
     │   ├── sitemap.ts             # Multilingual hreflang Sitemap (mounted via worker-hooks)
+    │   ├── notification-events.ts # 4-locale entry.published notification event & default templates
     │   └── mcp-tools.ts           # 5 MCP tool definitions
     ├── ai/
     │   ├── translate-entry.ts     # Entry translation orchestration
@@ -57,7 +58,7 @@ plugins/entries/
 
 **Queue tasks, notifications & hooks**:
 - **Queue tasks**: `entries:compile-translation` (compiles/sanitizes a translation row) and `ai-translate-entry` (translates an entry to a target locale; throws on non-final attempts to trigger Queue retry).
-- **Notifier event**: `entry.published` (variables: `siteName`, `title`, `entrySlug`, `url`), automatically enqueued on `entry:after-publish`.
+- **Notifier event**: `entry.published` with 4-locale (`en`, `zh-CN`, `zh-TW`, `ja`) default templates (variables: `siteName`, `title`, `entrySlug`, `entryType`, `url`, `timestamp`), automatically enqueued on `entry:after-publish` with the entry's real title.
 - **User deletion guard**: Listens to `user:before-delete` and returns `{ blocked: true, messageKey: "users.cannotDeleteOwner" }` if the user still owns entries.
 - **Settings section**: Registers `id: "ai"` (`ai.config` key, masked `apiKey`, exposes `workersAiBound` and `workersAiBindingName`).
 

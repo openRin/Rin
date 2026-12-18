@@ -22,6 +22,7 @@ plugins/friends/
     │   ├── friends-avatars.ts     # 外链头像 SSRF 防护抓取与本地化转存
     │   ├── friends-health.ts      # 并发友链可达性探针
     │   ├── fast-reader.ts         # fetchFriendsPageFast（含友链公告 HTML 与媒体变体）
+    │   ├── notification-events.ts # friend.applied 四语言通知事件与默认模板
     │   ├── settings.ts            # friends.config（autoAccept）与 friends.notice（Markdown 公告）
     │   └── mcp-tools.ts           # 4 个 MCP 友链管理工具
     ├── migrations.ts              # 0001_init_friends.sql
@@ -54,7 +55,7 @@ plugins/friends/
 
 **Cron、通知事件与配置段**：
 - **Cron 任务**：`friends:health`，定时巡检已通过友链的可达性。
-- **通知事件**：`friend.applied`（变量：`siteName`、`title`、`author`、`content`、`url`、`status`）。
+- **通知事件**：`friend.applied`（内置 `zh-CN` / `zh-TW` / `en` / `ja` 四语言默认模板，变量：`siteName`、`title`、`author`、`description`、`content`、`siteUrl`、`url`、`status`、`statusLabel`、`adminUrl`、`timestamp`）。
 - **配置段**：`id: "friends"`，同时读写 `friends.config`（`{ autoAccept: boolean }`，非公开）与 `friends.notice`（`{ noticeMd, noticeHtml }`，公开，写入时自动将最多 10,000 字的 Markdown 编译为清洗后的 HTML）。
 
 ## HTTP API 与 MCP 工具

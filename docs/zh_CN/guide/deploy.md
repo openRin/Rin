@@ -61,7 +61,7 @@ SITE_DOMAIN=blog.example.com bun run deploy
 | `alpha` | 预览版 | 抢先体验新特性 |
 | `nightly` | 每日构建版 | 每天 UTC 01:30 自动构建的最新快照 |
 | `dev` | 开发提交版 | 每次 `next` 分支提交后自动发布 |
-| `1.0.1-alpha24` | 锁定精确版本 | 需要完全冻结依赖版本时使用 |
+| `1.0.1-alpha25` | 锁定精确版本 | 需要完全冻结依赖版本时使用 |
 
 3. 本地或 CI 中直接运行 `openrin build` 与 `openrin deploy` 即可完成构建、D1/Queue 初始化与 R2 镜像同步。
 

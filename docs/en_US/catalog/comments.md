@@ -6,7 +6,7 @@
 
 1. **Static SSR + lightweight island**: During SSR, `comments` hooks into `ssr.extendPageBatch("entry")` and the `entry:after-content` slot to render approved threads directly as static HTML (`StaticComments` / `CommentThread`). The zero-Vue `Comments` island only opens the composer dialog, checks session status, and mounts Turnstile when a reader clicks "Write a comment" or "Reply".
 2. **Spam protection & pre-submission hook**: `POST /api/v1/comments` enforces rate limiting (20 requests / 60s, skipped for admins), invokes the `comment:before-create` bail event so third-party anti-spam plugins can reject submissions, and verifies Turnstile via `requiresServices: ["turnstile"]`.
-3. **Async notifications & analytics integration**: New comments enqueue `notifications:dispatch` (`comment.created` / `comment.replied`), emit `comment:after-create` (consumed by `analytics-insights`), and contribute `pendingComments` to `analytics:overview-batch`.
+3. **Async notifications & analytics integration**: New comments enqueue `notifications:dispatch` (`comment.pending` for moderated submissions, `comment.replied` for approved replies, or `comment.created` for approved top-level comments, with entry title, parent excerpt, and 4-locale default templates), emit `comment:after-create` (consumed by `analytics-insights`), and contribute `pendingComments` to `analytics:overview-batch`.
 
 ```text
 plugins/comments/
@@ -18,6 +18,7 @@ plugins/comments/
     │   ├── routes-admin.ts        # /v1/admin/comments list, per-entry summary, patch & delete
     │   ├── routes-admin-create.ts # Admin /batch actions & direct import creation
     │   ├── mappers.ts             # DTO mappers & website URL sanitization
+    │   ├── notification-events.ts # 4-locale comment.pending / comment.created / comment.replied event definitions
     │   ├── settings.ts            # comments.config (requireApproval) settings section
     │   └── mcp-tools.ts           # 5 MCP moderation tools
     ├── migrations.ts              # 0001_init_comments.sql
@@ -51,7 +52,7 @@ plugins/comments/
 | SSR / Admin DI `inject` | `["ssr"]` / `["admin"]` |
 
 **Notifier events & settings**:
-- **Notifier events**: `comment.created` and `comment.replied`, exposing template variables `siteName`, `author`, `content`, `entrySlug`, `status`, and `url`.
+- **Notifier events**: `comment.pending`, `comment.created`, and `comment.replied`, each with distinct 4-locale (`en`, `zh-CN`, `zh-TW`, `ja`) default templates exposing `siteName`, `entryTitle`, `entrySlug`, `author`, `parentAuthor`, `parentContent`, `content`, `status`, `statusLabel`, `url`, `adminUrl`, and `timestamp`.
 - **Settings section**: `id: "comments"` backed by `comments.config` (`{ requireApproval: boolean }`, default `false`).
 
 ## HTTP API & MCP Tools

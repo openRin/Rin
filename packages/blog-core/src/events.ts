@@ -86,6 +86,7 @@ declare module "@openrin/plugin-kernel" {
       readonly defaultLocale?: string;
       entryId: number;
       slug: string;
+      title?: string;
       type: string;
     }) => void | Promise<void>;
     "entry:after-delete": (payload: {

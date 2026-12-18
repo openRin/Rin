@@ -6,7 +6,7 @@
 
 1. **静态直出 + 轻量 Island 渐进增强**：文章详情页在 SSR 阶段通过 `ssr.extendPageBatch("entry")` 与 `entry:after-content` 插槽直接将已审核评论树渲染为静态 HTML（`StaticComments` / `CommentThread`），读者仅在点击"发表评论"或"回复"时才由零框架 `Comments` Island 弹出表单对话框、按需检查登录态并加载 Turnstile 组件。
 2. **反垃圾与前置拦截**：公开提交接口内置每分钟 20 次的限流（管理员跳过）、`comment:before-create` 熔断钩子（第三方反垃圾插件可同步拦截）以及通过 `requiresServices: ["turnstile"]` 自动接入的 Turnstile 校验。
-3. **异步通知与统计联动**：新评论提交后通过 Queue 触发 `notifications:dispatch`（`comment.created` / `comment.replied`），并发射 `comment:after-create` 供 `analytics-insights` 记录评论时序趋势；同时向 `analytics:overview-batch` 贡献待审核评论数 `pendingComments`。
+3. **异步通知与统计联动**：新评论提交后通过 Queue 触发 `notifications:dispatch`（按审核与回复状态区分为 `comment.pending` / `comment.replied` / `comment.created`，附带文章标题、父评论信息与四语言默认模板），并发射 `comment:after-create` 供 `analytics-insights` 记录评论时序趋势；同时向 `analytics:overview-batch` 贡献待审核评论数 `pendingComments`。
 
 ```text
 plugins/comments/
@@ -18,6 +18,7 @@ plugins/comments/
     │   ├── routes-admin.ts        # /v1/admin/comments 列表、按文章汇总、审核编辑与删除
     │   ├── routes-admin-create.ts # 后台批量操作 /batch 与导入创建接口
     │   ├── mappers.ts             # DTO 映射与 URL 协议清洗
+    │   ├── notification-events.ts # comment.pending / comment.created / comment.replied 四语言事件定义
     │   ├── settings.ts            # comments.config（requireApproval）设置段
     │   └── mcp-tools.ts           # 5 个 MCP 评论管理工具
     ├── migrations.ts              # 0001_init_comments.sql
@@ -51,7 +52,7 @@ plugins/comments/
 | SSR / Admin DI `inject` | `["ssr"]` / `["admin"]` |
 
 **通知事件与配置**：
-- **通知事件**：`comment.created`（新评论）与 `comment.replied`（评论回复），模板变量均支持 `siteName`、`author`、`content`、`entrySlug`、`status`、`url`。
+- **通知事件**：`comment.pending`（评论待审核）、`comment.created`（收到新留言）与 `comment.replied`（评论收到新回复），内置 `zh-CN` / `zh-TW` / `en` / `ja` 四语言差异化默认模板，支持 `siteName`、`entryTitle`、`entrySlug`、`author`、`parentAuthor`、`parentContent`、`content`、`status`、`statusLabel`、`url`、`adminUrl`、`timestamp`。
 - **配置段**：`id: "comments"`，对应存储键 `comments.config`（`{ requireApproval: boolean }`，默认 `false`）。
 
 ## HTTP API 与 MCP 工具
