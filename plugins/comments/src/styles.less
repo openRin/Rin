@@ -162,3 +162,17 @@
   border: 1px solid var(--rin-border);
   background: var(--rin-surface-muted);
 }
+
+:where([data-rin-comment-pending="true"] > .rin-comment-card) {
+  border-style: dashed;
+  opacity: 0.92;
+}
+
+:where([data-rin-comment-pending="true"] > .rin-comment-reply) {
+  opacity: 0.92;
+}
+
+:where(.rin-comment-pending-badge) {
+  white-space: nowrap;
+  flex-shrink: 0;
+}

@@ -49,12 +49,12 @@ flowchart LR
 ### Comments & Moderation
 
 - **Moderation**: Review, approve, reject, or delete comments globally or per post under **Admin → Comments**.
-- **Pre-Moderation**: Enable **Require approval** under **Site Settings → Comments** so new comments wait for review before appearing publicly.
+- **Pre-Moderation**: Enable **Require approval** under **Site Settings → Comments** so new comments wait for review before appearing publicly; visitors immediately see a local preview marked **Pending review** in their own browser until approved.
 - **Bot Protection**: Configure Cloudflare Turnstile keys under **Site Settings → Moderation** to protect both public comment forms and friend-link applications.
 
 ### Friend Links
 
-- **Admin Management**: Add, edit, sort, and review friend-link submissions under **Admin → Friends**.
+- **Admin Management**: Add, edit, review, and reorder friend links via drag-and-drop or up/down controls under **Admin → Friends**.
 - **Self-Service Applications**: Visitors can submit their site on the public friends page with cropped avatars and Turnstile verification, or enable **Auto-accept** in settings.
 - **Scheduled Health Checks**: When a Cron trigger is configured, Rin periodically checks friend-link availability.
 

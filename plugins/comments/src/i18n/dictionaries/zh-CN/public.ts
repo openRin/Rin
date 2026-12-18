@@ -13,6 +13,7 @@ export const commentsPublic = {
     replyingTo: "正在回复 {{name}}",
     repliedTo: "回复 {{name}}",
     pendingNotice: "评论已提交，将在审核后展示。",
+    pendingBadge: "待审核",
     approvedNotice: "评论已发布！",
     authorBadge: "作者",
     turnstileRequired: "请先完成人机验证",

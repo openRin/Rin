@@ -13,6 +13,7 @@ export const commentsPublic = {
     replyingTo: "Replying to {{name}}",
     repliedTo: "Replied to {{name}}",
     pendingNotice: "Comment submitted for moderation.",
+    pendingBadge: "Pending review",
     approvedNotice: "Comment published!",
     authorBadge: "Author",
     turnstileRequired: "Please complete the verification check first",

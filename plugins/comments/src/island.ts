@@ -4,6 +4,7 @@ import { createDialog, createTurnstileWidget, el, lucideSvg, showToast } from "@
 import { Send } from "lucide";
 import { loadCommentsPublicTranslator } from "./i18n/island-async.ts";
 import { appendCommentToThread, renderCommentIdentity } from "./island/island-dom.ts";
+import { pruneApprovedPendingComments, savePendingComment } from "./island/pending-storage.ts";
 
 export interface CommentsIslandProps {
   entryId: number;
@@ -17,6 +18,17 @@ export async function mountCommentsIsland(
 ): Promise<void> {
   const t = await loadCommentsPublicTranslator(props.locale);
   const draftKey = `rin-comment-draft-${props.entryId}`;
+
+  const restorePendingComments = () => {
+    const remaining = pruneApprovedPendingComments(props.entryId, (id) => {
+      const existing = document.getElementById(`comment-${id}`);
+      return Boolean(existing && existing.dataset.rinCommentPending !== "true");
+    });
+    for (const item of remaining) {
+      appendCommentToThread(item.comment, t, item.replyToName, { pending: true, scroll: false });
+    }
+  };
+  restorePendingComments();
 
   let currentUser: UserDTO | null = null;
   let authResolved = false;
@@ -161,6 +173,11 @@ export async function mountCommentsIsland(
             // Ignore storage errors
           }
           if (data.comment?.status === "pending") {
+            savePendingComment(props.entryId, data.comment, activeReply?.authorName);
+            appendCommentToThread(data.comment, t, activeReply?.authorName, {
+              pending: true,
+              scroll: true,
+            });
             showToast(t("comments.pendingNotice"), "info");
           } else if (data.comment) {
             showToast(t("comments.approvedNotice"), "success");
@@ -222,6 +239,7 @@ export async function mountCommentsIsland(
   }
 
   async function openDialog(targetReply: { id: number; authorName: string } | null = null) {
+    restorePendingComments();
     const seq = ++openSeq;
     if (!authResolved) {
       await Promise.race([

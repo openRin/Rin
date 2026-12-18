@@ -13,6 +13,7 @@ export const commentsPublic = {
     replyingTo: "{{name}} さんへの返信",
     repliedTo: "{{name}} さんへの返信",
     pendingNotice: "コメントを送信しました。承認後に表示されます。",
+    pendingBadge: "承認待ち",
     approvedNotice: "コメントを公開しました！",
     authorBadge: "著者",
     turnstileRequired: "先に認証を完了してください",

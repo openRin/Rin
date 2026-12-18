@@ -88,6 +88,7 @@ function buildCommentElement(
   replyToName?: string,
   showReplyTarget = false,
   isReply = false,
+  pending = false,
 ): HTMLLIElement {
   const avatar = el(
     "span",
@@ -129,23 +130,33 @@ function buildCommentElement(
       : null,
   );
 
-  const replyIcon = lucideSvg(Reply, 12);
-  replyIcon.classList.add("rin-comment-reply-icon");
+  const pendingBadge = pending
+    ? el(
+        "span",
+        { class: "rin-badge rin-comment-pending-badge", dataset: { tone: "warning" } },
+        t("comments.pendingBadge"),
+      )
+    : null;
 
-  const replyBtn = el(
-    "button",
-    {
-      type: "button",
-      class: "rin-comment-reply-btn",
-      dataset: {
-        rinCommentReplyBtn: "",
-        rinCommentReplyId: String(comment.id),
-        rinCommentReplyName: comment.authorName,
+  let replyBtn: HTMLButtonElement | null = null;
+  if (!pending) {
+    const replyIcon = lucideSvg(Reply, 12);
+    replyIcon.classList.add("rin-comment-reply-icon");
+    replyBtn = el(
+      "button",
+      {
+        type: "button",
+        class: "rin-comment-reply-btn",
+        dataset: {
+          rinCommentReplyBtn: "",
+          rinCommentReplyId: String(comment.id),
+          rinCommentReplyName: comment.authorName,
+        },
       },
-    },
-    replyIcon,
-    el("span", null, t("comments.reply")),
-  );
+      replyIcon,
+      el("span", null, t("comments.reply")),
+    );
+  }
 
   const header = el(
     "div",
@@ -153,12 +164,13 @@ function buildCommentElement(
     el("div", { class: "rin-row", dataset: { gap: "2", align: "center" } }, avatar, authorMeta),
     el(
       "div",
-      { class: "rin-row", dataset: { gap: "3", align: "center" } },
+      { class: "rin-row", dataset: { gap: "2", align: "center" } },
       el(
         "time",
         { class: "rin-text", dataset: { tone: "muted", size: "xs" } },
         comment.createdAt.slice(0, 16).replace("T", " "),
       ),
+      pendingBadge,
       replyBtn,
     ),
   );
@@ -197,17 +209,31 @@ function buildCommentElement(
     {
       id: `comment-${comment.id}`,
       class: isReply ? "rin-comment-item rin-comment-reply-item" : "rin-comment-item",
-      dataset: { rinCommentItem: "" },
+      dataset: pending ? { rinCommentItem: "", rinCommentPending: "true" } : { rinCommentItem: "" },
     },
     article,
   );
+}
+
+export interface AppendCommentOptions {
+  pending?: boolean;
+  scroll?: boolean;
 }
 
 export function appendCommentToThread(
   comment: CommentDTO,
   t: TranslateFn,
   replyToName?: string,
-): void {
+  options?: AppendCommentOptions,
+): boolean {
+  if (document.getElementById(`comment-${comment.id}`)) {
+    return false;
+  }
+  const pending = options?.pending ?? comment.status === "pending";
+  const shouldScroll = options?.scroll ?? true;
+  const emptyNode = document.querySelector<HTMLElement>("[data-rin-comments-empty]");
+  if (emptyNode) emptyNode.hidden = true;
+
   if (comment.parentId !== null) {
     const parentLi = document.getElementById(`comment-${comment.parentId}`);
     if (parentLi) {
@@ -217,7 +243,7 @@ export function appendCommentToThread(
         parentDepth += 1;
         ancestor = ancestor.parentElement?.closest("[data-rin-comment-item]") ?? null;
       }
-      const newNode = buildCommentElement(comment, t, replyToName, parentDepth >= 1, true);
+      const newNode = buildCommentElement(comment, t, replyToName, parentDepth >= 1, true, pending);
       const replyHost =
         parentDepth === 0
           ? (parentLi.querySelector<HTMLElement>(":scope > article") ?? parentLi)
@@ -233,17 +259,15 @@ export function appendCommentToThread(
               : "rin-comment-replies",
           dataset: { rinCommentReplies: "" },
         });
-        replyHost.append(repliesOl);
+        replyHost.appendChild(repliesOl);
       }
-      repliesOl.append(newNode);
-      newNode.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      return;
+      repliesOl.appendChild(newNode);
+      if (shouldScroll) newNode.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      return true;
     }
   }
 
-  const newNode = buildCommentElement(comment, t);
-  const emptyNode = document.querySelector<HTMLElement>("[data-rin-comments-empty]");
-  if (emptyNode) emptyNode.hidden = true;
+  const newNode = buildCommentElement(comment, t, replyToName, false, false, pending);
 
   let list = document.querySelector<HTMLOListElement>("[data-rin-static-comments]");
   if (!list) {
@@ -253,11 +277,13 @@ export function appendCommentToThread(
         class: "rin-comment-list",
         dataset: { rinStaticComments: "" },
       });
-      root.append(list);
+      root.appendChild(list);
     }
   }
   if (list) {
-    list.append(newNode);
-    newNode.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    list.appendChild(newNode);
+    if (shouldScroll) newNode.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    return true;
   }
+  return false;
 }
