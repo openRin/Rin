@@ -28,6 +28,7 @@ plugins/comments/
     ├── island.ts                  # Comments Island（事件委托、本地草稿、Turnstile、DOM 增量追加）
     ├── island/
     │   └── island-dom.ts          # 身份表单与评论节点 DOM 构建器
+    ├── styles.less                # 评论列表、父卡片内嵌回复面板与回复按钮样式
     ├── admin.ts                   # /comments 路由、导航菜单与设置段注册
     └── admin/                     # CommentsPage、CommentItemCard、CommentEditDialog 等
 ```
@@ -39,7 +40,7 @@ plugins/comments/
 | `id` | `comments` |
 | `defaultEnabled` / `locked` | `true` / `false` |
 | `ownedTables` | `["comments"]` |
-| 入口文件 | `server: ./src/server.ts`、`ssr: ./src/ssr.tsx`、`admin: ./src/admin.ts`、`migrations: ./src/migrations.ts` |
+| 入口文件 | `server: ./src/server.ts`、`ssr: ./src/ssr.tsx`、`admin: ./src/admin.ts`、`styles: ./src/styles.less`、`migrations: ./src/migrations.ts` |
 | `islands` | `{ "Comments": "./src/island.ts" }` |
 | `serverCapabilities.routes` | `["/v1/comments", "/v1/admin/comments"]` |
 | `serverCapabilities.publicReadRoutes` | `["/v1/comments"]` |

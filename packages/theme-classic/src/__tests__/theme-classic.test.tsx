@@ -56,6 +56,8 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(defaults.headerBehavior).toBe("fixed");
     expect(defaults.feedLayout).toBe("list");
     expect(defaults.feedCardVariant).toBe("default");
+    expect(defaults.showCoverInList).toBe(true);
+    expect(defaults.showCoverInEntry).toBe(false);
 
     const overridden = resolveThemeSettings(themeClassicSettingsSchema, {
       accentColor: "#336699",
@@ -328,6 +330,7 @@ describe("@openrin/theme-classic settings and palette", () => {
       readingTimeMinutes: 1,
     };
 
+    const defaultSite = createTestSite();
     const shownSite = createTestSite({ showCoverInList: true, showCoverInEntry: true });
     const hiddenSite = createTestSite({ showCoverInList: false, showCoverInEntry: false });
 
@@ -357,6 +360,18 @@ describe("@openrin/theme-classic settings and palette", () => {
       renderVersion: 2,
       renderMode: "browser-full" as const,
     };
+    const entryDefault = await renderHtmlDocument(
+      themeClassic.pages.Entry!({
+        model: {
+          site: defaultSite,
+          entry: entryModel,
+          stats: { entryId: 1, pv: 0, uv: 0 },
+          comments: [],
+        },
+        slots: {},
+        render,
+      }),
+    );
     const entryShown = await renderHtmlDocument(
       themeClassic.pages.Entry!({
         model: {
@@ -381,6 +396,7 @@ describe("@openrin/theme-classic settings and palette", () => {
         render,
       }),
     );
+    expect(entryDefault).not.toContain("classic-entry-cover");
     expect(entryShown).toContain("classic-entry-cover");
     expect(entryHidden).not.toContain("classic-entry-cover");
   });

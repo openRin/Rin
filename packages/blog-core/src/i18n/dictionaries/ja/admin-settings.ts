@@ -48,6 +48,9 @@ export const blogAdminSettings = {
     mirrorBackgroundHint:
       "Cloudflare Workers のバックグラウンドで実行されるため、このページを閉じても処理は継続されます。",
     entriesReadingSection: "表示と閲覧",
+    siteFooterRaw: "カスタムフッター（Markdown / HTML、最大 128 KB）",
+    siteFooterRawPlaceholder:
+      "Markdown と生の HTML/CSS/JS に対応（最大 128 KB）。例：[プライバシー](/privacy)",
     pageSize: "1ページの記事数",
     showUntranslated: "他言語フィードに未翻訳の記事を含める",
     rewriteMediaUrls: "既存メディア URL を同期",

@@ -28,6 +28,7 @@ plugins/comments/
     ├── island.ts                  # Comments island (click delegation, draft autosave, Turnstile, DOM append)
     ├── island/
     │   └── island-dom.ts          # Identity form & thread DOM builders
+    ├── styles.less                # Comment list, nested sub-reply panel & reply button styles
     ├── admin.ts                   # /comments route, nav item & settings section
     └── admin/                     # CommentsPage, CommentItemCard, CommentEditDialog, etc.
 ```
@@ -39,7 +40,7 @@ plugins/comments/
 | `id` | `comments` |
 | `defaultEnabled` / `locked` | `true` / `false` |
 | `ownedTables` | `["comments"]` |
-| Entrypoints | `server: ./src/server.ts`, `ssr: ./src/ssr.tsx`, `admin: ./src/admin.ts`, `migrations: ./src/migrations.ts` |
+| Entrypoints | `server: ./src/server.ts`, `ssr: ./src/ssr.tsx`, `admin: ./src/admin.ts`, `styles: ./src/styles.less`, `migrations: ./src/migrations.ts` |
 | `islands` | `{ "Comments": "./src/island.ts" }` |
 | `serverCapabilities.routes` | `["/v1/comments", "/v1/admin/comments"]` |
 | `serverCapabilities.publicReadRoutes` | `["/v1/comments"]` |

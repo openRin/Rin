@@ -561,22 +561,47 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
     expect(detail.translations.find((t) => t.locale === "en")?.aiSummary).toBe("Synced AI summary");
   });
 
-  test("siteFavicon and siteFooter persist via PATCH /v1/admin/settings and expose sanitized footerHtml via GET /v1/site", async () => {
+  test("siteFavicon and siteFooter support Markdown and up to 128 KB raw HTML/CSS/JS while rejecting oversized payloads", async () => {
     const { app, env } = await createTestApp();
     const cookie = await loginAsAdmin(app, env);
 
-    const patchRes = await app.fetch(
+    // 1. Plain Markdown still renders as anchor HTML
+    const mdRes = await app.fetch(
       new Request("http://localhost/v1/admin/settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json", Cookie: cookie },
         body: JSON.stringify({
           siteFavicon: "/blob/site-favicon.webp",
-          siteFooter: "[备案号](https://beian.miit.gov.cn/)<script>alert(1)</script>",
+          siteFooter: "[ICP](https://beian.miit.gov.cn/)",
         }),
       }),
       env,
     );
-    expect(patchRes.status).toBe(200);
+    expect(mdRes.status).toBe(200);
+
+    const mdPublicRes = await app.fetch(new Request("http://localhost/v1/site"), env);
+    const mdPublicJson = (await mdPublicRes.json()) as {
+      site: { siteFavicon?: string; footerHtml?: string };
+    };
+    expect(mdPublicJson.site.siteFavicon).toBe("/blob/site-favicon.webp");
+    expect(mdPublicJson.site.footerHtml).toContain('href="https://beian.miit.gov.cn/"');
+    expect(mdPublicJson.site.footerHtml).toContain("ICP");
+
+    // 2. Raw HTML with <style> and <script> (>10,000 chars, up to 128 KB) persists verbatim
+    const paddingComment = `<!-- ${"x".repeat(12_000)} -->`;
+    const rawFooter = `<style>.custom-footer{color:inherit}</style><div class="custom-footer">Custom Footer</div>${paddingComment}<script>window.__rinFooterLoaded=true;</script>`;
+    expect(rawFooter.length).toBeGreaterThan(10_000);
+    expect(rawFooter.length).toBeLessThanOrEqual(131_072);
+
+    const rawPatchRes = await app.fetch(
+      new Request("http://localhost/v1/admin/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ siteFooter: rawFooter }),
+      }),
+      env,
+    );
+    expect(rawPatchRes.status).toBe(200);
 
     const adminRes = await app.fetch(
       new Request("http://localhost/v1/admin/settings", { headers: { Cookie: cookie } }),
@@ -584,16 +609,28 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
     );
     const adminJson = (await adminRes.json()) as { siteFavicon: string; siteFooter: string };
     expect(adminJson.siteFavicon).toBe("/blob/site-favicon.webp");
-    expect(adminJson.siteFooter).toContain("[备案号]");
+    expect(adminJson.siteFooter).toBe(rawFooter);
 
     const publicRes = await app.fetch(new Request("http://localhost/v1/site"), env);
     const publicJson = (await publicRes.json()) as {
       site: { siteFavicon?: string; footerHtml?: string };
     };
-    expect(publicJson.site.siteFavicon).toBe("/blob/site-favicon.webp");
-    expect(publicJson.site.footerHtml).toContain('href="https://beian.miit.gov.cn/"');
-    expect(publicJson.site.footerHtml).toContain("备案号");
-    expect(publicJson.site.footerHtml).not.toContain("<script>");
+    expect(publicJson.site.footerHtml).toContain("<style>.custom-footer{color:inherit}</style>");
+    expect(publicJson.site.footerHtml).toContain("<script>window.__rinFooterLoaded=true;</script>");
+    expect(publicJson.site.footerHtml).toBe(rawFooter);
+
+    // 3. Exceeding 131,072 chars returns 400 VALIDATION_ERROR
+    const tooLargeRes = await app.fetch(
+      new Request("http://localhost/v1/admin/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ siteFooter: "a".repeat(131_073) }),
+      }),
+      env,
+    );
+    expect(tooLargeRes.status).toBe(400);
+    const tooLargeJson = (await tooLargeRes.json()) as { error?: { code?: string } };
+    expect(tooLargeJson.error?.code).toBe("VALIDATION_ERROR");
   });
 
   test("Rin archive export/import deduplicates all resources, supports selective scopes, and preserves nested comments", async () => {

@@ -146,22 +146,32 @@ function comment(id: number, parentId: number | null): CommentDTO {
   };
 }
 
-test("StaticComments nests replies, stops cyclic ancestry and registers the visible form", async () => {
+test("StaticComments nests replies inside parent card, stops cyclic ancestry and registers the visible form", async () => {
   const { used, renderIsland } = createIslandTracker();
   const node = StaticComments({
     entryId: 42,
     locale: "en",
     t: await loadTranslator("en"),
     renderIsland,
-    comments: [comment(1, null), comment(2, 1), comment(1, 2), comment(3, 99), comment(4, 4)],
+    comments: [
+      comment(1, null),
+      comment(2, 1),
+      comment(5, 2),
+      comment(1, 2),
+      comment(3, 99),
+      comment(4, 4),
+    ],
   });
   expect(used.has("Comments")).toBe(true);
   const html = await renderHtmlDocument(node);
   expect(html).toContain('data-rin-island="Comments" data-hydrate="visible"');
-  expect(html).toMatch(/id="comment-1".*?<ol .*?id="comment-2".*?<\/ol>.*?id="comment-3"/s);
+  expect(html).toMatch(
+    /id="comment-1"[^>]*><article class="rin-surface rin-comment-card"[^>]*>.*?<ol[^>]*class="rin-column rin-comment-replies"[^>]*>.*?id="comment-2"[^>]*class="rin-comment-item rin-comment-reply-item"[^>]*><article class="rin-comment-reply">.*?<ol[^>]*class="rin-column rin-comment-replies rin-comment-replies-flat"[^>]*>.*?id="comment-5".*?<\/ol><\/li><\/ol><\/article><\/li>.*?id="comment-3"/s,
+  );
   expect(html.match(/id="comment-1"/g)).toHaveLength(1);
   expect(html).not.toContain('id="comment-4"');
   expect(html).toContain("&lt;reply 2&gt;");
+  expect(html).toContain("&lt;reply 5&gt;");
 });
 
 test("entry page omits empty classic-panel when comments are disabled while keeping prose-enhance marker", async () => {

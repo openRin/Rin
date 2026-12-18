@@ -87,7 +87,7 @@ packages/theme-classic/
 | `feedLayout` | `select` | `list` | `list`（单列卡片列表）/ `masonry`（双列网格）。 |
 | `feedCardVariant` | `select` | `default` | `default`（标准卡片）/ `editorial`（编辑部风格卡片）。 |
 | `showCoverInList` | `boolean` | `true` | 是否在文章列表中显示封面图。 |
-| `showCoverInEntry` | `boolean` | `true` | 是否在文章详情页顶部显示封面图。 |
+| `showCoverInEntry` | `boolean` | `false` | 是否在文章详情页顶部显示封面图。 |
 | `invertSvgLogoInDark` | `boolean` | `true` | 当站点头像为 `.svg` 时，深色模式下自动反色处理。 |
 | `showAdminEntry` | `boolean` | `true` | 是否在顶栏与页脚显示「管理后台」入口链接（关闭后仍可通过连点页脚版权 3 次进入）。 |
 

@@ -7,14 +7,14 @@
     "check": "tsc --noEmit"
   },
   "dependencies": {
-    "@openrin/contracts": "1.0.1-alpha21",
-    "@openrin/core": "1.0.1-alpha21",
-    "@openrin/i18n": "1.0.1-alpha21",
-    "@openrin/plugin-kernel": "1.0.1-alpha21",
-    "@openrin/server": "1.0.1-alpha21",
-    "@openrin/theme-sdk": "1.0.1-alpha21",
+    "@openrin/contracts": "1.0.1-alpha22",
+    "@openrin/core": "1.0.1-alpha22",
+    "@openrin/i18n": "1.0.1-alpha22",
+    "@openrin/plugin-kernel": "1.0.1-alpha22",
+    "@openrin/server": "1.0.1-alpha22",
+    "@openrin/theme-sdk": "1.0.1-alpha22",
     "@openrin/blog-core": "workspace:*",
-    "@openrin/jsx": "1.0.1-alpha21"
+    "@openrin/jsx": "1.0.1-alpha22"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "latest",

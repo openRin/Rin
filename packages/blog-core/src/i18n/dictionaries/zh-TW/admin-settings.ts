@@ -47,6 +47,9 @@ export const blogAdminSettings = {
     mirrorBackgroundHint:
       "此任務在 Cloudflare Worker 伺服器端後台執行，可隨時離開本頁或關閉瀏覽器。",
     entriesReadingSection: "顯示與閱讀",
+    siteFooterRaw: "自訂頁尾（Markdown / HTML，最多 128 KB）",
+    siteFooterRawPlaceholder:
+      "支援 Markdown 與原始 HTML/CSS/JS（最多 128 KB），例如：[京ICP備00000000號](https://beian.miit.gov.cn/)",
     pageSize: "每頁文章數",
     showUntranslated: "在次要語言列表中顯示未翻譯文章",
     rewriteMediaUrls: "同步歷史媒體連結",

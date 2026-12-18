@@ -27,12 +27,14 @@ plugins/analytics-insights/
     └── admin/
         ├── AnalyticsInsightsPage.vue     # 洞察主页面
         ├── AnalyticsInsightsPanel.vue    # 图表控制栏与存储统计面板
-        ├── DashboardChartCard.vue        # ECharts Canvas 堆叠图卡片
+        ├── DashboardChartCard.vue        # Canvas 2D 堆叠柱状图卡片与悬浮提示
         ├── DashboardChartLegend.vue      # 可交互图例组件
         ├── TimeRangeControl.vue          # 预设/自定义时间范围切换
         ├── DualCalendarPicker.vue        # 双月历范围选择器
-        ├── use-canvas-chart.ts           # ECharts 实例生命周期与主题响应
-        ├── chart-option.ts               # 图表配置生成
+        ├── use-canvas-chart.ts           # HiDPI Canvas 生命周期、指针命中检测与主题同步
+        ├── chart-scale.ts                # 调色板、线性/对数刻度计算与提示数据构建
+        ├── chart-layout.ts               # 堆叠/分组柱体几何布局、坐标轴抽稀与命中检测
+        ├── chart-draw.ts                 # Canvas 2D 渲染器
         ├── chart-legend.ts               # 图例格式化工具
         ├── api.ts                        # 管理端 API 客户端
         └── model.ts                      # 前端类型与状态模型

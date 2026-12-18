@@ -1,6 +1,6 @@
 # Analytics Insights
 
-`analytics-insights` (`@openrin/plugin-analytics-insights`) is Rin's official time-series traffic and comment analytics plugin. It stores rolled-up counters in a single `analytics_buckets` table across four dimensions (total, page path, geographic region, and IP), powers interactive stacked ECharts dashboards in the Admin SPA, and runs tiered auto-compaction with cardinality folding to keep D1 storage bounded.
+`analytics-insights` (`@openrin/plugin-analytics-insights`) is Rin's official time-series traffic and comment analytics plugin. It stores rolled-up counters in a single `analytics_buckets` table across four dimensions (total, page path, geographic region, and IP), powers interactive stacked HTML5 Canvas 2D dashboards in the Admin SPA, and runs tiered auto-compaction with cardinality folding to keep D1 storage bounded.
 
 ## Architecture & Directory Layout
 
@@ -27,12 +27,14 @@ plugins/analytics-insights/
     └── admin/
         ├── AnalyticsInsightsPage.vue     # Main insights view
         ├── AnalyticsInsightsPanel.vue    # Controls, charts & storage summary
-        ├── DashboardChartCard.vue        # ECharts Canvas stacked chart card
+        ├── DashboardChartCard.vue        # Canvas 2D stacked bar chart card & floating tooltip
         ├── DashboardChartLegend.vue      # Interactive legend component
         ├── TimeRangeControl.vue          # Preset and custom time range selector
         ├── DualCalendarPicker.vue        # Dual-month date range picker
-        ├── use-canvas-chart.ts           # ECharts lifecycle & theme synchronization
-        ├── chart-option.ts               # Chart option builder
+        ├── use-canvas-chart.ts           # HiDPI Canvas lifecycle, pointer hit-testing & theme sync
+        ├── chart-scale.ts                # Palettes, linear/log nice ticks & tooltip builder
+        ├── chart-layout.ts               # Stacked/grouped bar geometry, axis thinning & hit-testing
+        ├── chart-draw.ts                 # Canvas 2D renderer
         ├── chart-legend.ts               # Legend formatting helpers
         ├── api.ts                        # Admin API client
         └── model.ts                      # View models & types

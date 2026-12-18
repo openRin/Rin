@@ -46,6 +46,9 @@ export const blogAdminSettings = {
     mirrorProgressRunning: "正在后台同步静态镜像：{{completed}} / {{total}} 页（{{percent}}%）",
     mirrorBackgroundHint: "此任务在 Cloudflare Worker 服务端后台执行，可随时离开本页或关闭浏览器。",
     entriesReadingSection: "展示与阅读",
+    siteFooterRaw: "自定义页脚（Markdown / HTML，最多 128 KB）",
+    siteFooterRawPlaceholder:
+      "支持 Markdown 与原始 HTML/CSS/JS（最多 128 KB），例如：[京ICP备00000000号](https://beian.miit.gov.cn/)",
     pageSize: "每页文章数",
     showUntranslated: "在次要语言列表中展示未翻译文章",
     rewriteMediaUrls: "同步历史媒体链接",

@@ -58,7 +58,7 @@ export const themeClassicSettingsSchema = [
     key: "showCoverInEntry",
     label: "Show Cover Image in Entry",
     type: "boolean",
-    defaultValue: true,
+    defaultValue: false,
   },
   {
     key: "invertSvgLogoInDark",

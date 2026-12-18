@@ -1,9 +1,13 @@
 import { registerBlogI18n } from "@openrin/blog-core/i18n";
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import { FileText } from "lucide-vue-next";
+import { defineAsyncComponent } from "vue";
 import AiSettingsSection from "./admin/AiSettingsSection.vue";
-import EntriesSettingsSection from "./admin/EntriesSettingsSection.vue";
 import { mediaImagePicker } from "./admin/media-service.ts";
+
+const EntriesSettingsSection = defineAsyncComponent(
+  () => import("./admin/EntriesSettingsSection.vue"),
+);
 
 registerBlogI18n();
 

@@ -15,6 +15,7 @@ import {
   RinColumn,
   RinImageUpload,
   RinInput,
+  RinRow,
   RinTextarea,
   toast,
 } from "@openrin/ui";
@@ -29,6 +30,10 @@ const { t } = useAdminI18n();
 const { uploadAvatar, avatarLabels } = useAvatarUpload();
 
 const hasMediaModule = computed(() => isModuleEnabled("media"));
+
+const MAX_FOOTER_CHARS = 131_072;
+const footerCharCount = computed(() => props.form.siteFooter.length);
+const footerOverLimit = computed(() => footerCharCount.value > MAX_FOOTER_CHARS);
 
 const footerPreviewHtml = computed(() =>
   props.form.siteFooter.trim() ? renderMarkdownEdgeSync(props.form.siteFooter).renderedHtml : "",
@@ -78,13 +83,24 @@ function applyAdminAvatar(openUrl?: (url?: string) => Promise<void>) {
       :label="t('adminSettings.siteAvatar')"
     />
 
-    <RinTextarea
-      id="s-footer"
-      v-model="props.form.siteFooter"
-      :rows="3"
-      :label="t('adminSettings.siteFooter')"
-      :placeholder="t('adminSettings.siteFooterPlaceholder')"
-    />
+    <RinColumn :gap="1">
+      <RinTextarea
+        id="s-footer"
+        v-model="props.form.siteFooter"
+        :rows="4"
+        :label="t('adminSettings.siteFooterRaw')"
+        :placeholder="t('adminSettings.siteFooterRawPlaceholder')"
+      />
+      <RinRow justify="end">
+        <span
+          class="rin-text"
+          data-size="xs"
+          :data-tone="footerOverLimit ? 'danger' : 'muted'"
+        >
+          {{ footerCharCount.toLocaleString() }} / 131,072
+        </span>
+      </RinRow>
+    </RinColumn>
     <RinColumn v-if="footerPreviewHtml" :gap="1">
       <span class="rin-field-label">{{ t("adminSettings.siteFooterPreview") }}</span>
       <RinCard variant="bordered" padding="sm">

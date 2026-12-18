@@ -48,6 +48,9 @@ export const blogAdminSettings = {
     mirrorBackgroundHint:
       "Runs in the background on Cloudflare Workers — you can safely leave this page or close your browser.",
     entriesReadingSection: "Display & Reading",
+    siteFooterRaw: "Custom Footer (Markdown / HTML, max 128 KB)",
+    siteFooterRawPlaceholder:
+      "Supports Markdown and raw HTML/CSS/JS (up to 128 KB), e.g. [Privacy](/privacy)",
     pageSize: "Entries per Page",
     showUntranslated: "Show untranslated entries in secondary feeds",
     rewriteMediaUrls: "Sync Existing Media URLs",

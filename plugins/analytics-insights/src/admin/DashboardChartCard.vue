@@ -7,7 +7,7 @@ import {
   DEFAULT_VISIBLE_SERIES,
   LEGEND_PANEL_THRESHOLD,
 } from "./chart-legend.ts";
-import { buildChartOption, supportsLogScale } from "./chart-option.ts";
+import { supportsLogScale } from "./chart-scale.ts";
 import DashboardChartLegend from "./DashboardChartLegend.vue";
 import type { ChartScaleMode, DashboardChart } from "./model.ts";
 import { useCanvasChart } from "./use-canvas-chart.ts";
@@ -21,7 +21,9 @@ const props = defineProps<{
 }>();
 
 const { t, locale } = useAdminI18n();
-const canvasRef = ref<HTMLElement | null>(null);
+const wrapRef = ref<HTMLElement | null>(null);
+const canvasRef = ref<HTMLCanvasElement | null>(null);
+const tooltipRef = ref<HTMLElement | null>(null);
 const hidden = ref<ReadonlySet<string>>(new Set());
 const highlightedId = ref<string | null>(null);
 const scale = ref<ChartScaleMode>("linear");
@@ -43,14 +45,19 @@ const legendLayout = computed<"inline" | "panel">(() =>
 
 const canUseLog = computed(() => supportsLogScale(props.chart, hidden.value));
 
-const { theme } = useCanvasChart(canvasRef, (currentTheme) => {
-  if (!props.hasData) return null;
-  return buildChartOption(props.chart, hidden.value, currentTheme, {
+const { theme, tooltip, tooltipPos, handlePointer, clearHover } = useCanvasChart(
+  canvasRef,
+  wrapRef,
+  tooltipRef,
+  () => ({
+    chart: props.chart,
+    hidden: hidden.value,
     locale: locale.value,
     scale: canUseLog.value ? scale.value : "linear",
     highlightedId: highlightedId.value,
-  });
-});
+    hasData: props.hasData,
+  }),
+);
 </script>
 
 <template>
@@ -77,8 +84,16 @@ const { theme } = useCanvasChart(canvasRef, (currentTheme) => {
       </RinRow>
 
       <div class="rin-insights-chart-body" :data-layout="legendLayout">
-        <div class="rin-insights-canvas-wrap">
-          <div ref="canvasRef" class="rin-insights-canvas" />
+        <div ref="wrapRef" class="rin-insights-canvas-wrap">
+          <canvas
+            ref="canvasRef"
+            class="rin-insights-canvas"
+            role="img"
+            :aria-label="title"
+            @pointermove="handlePointer"
+            @pointerdown="handlePointer"
+            @pointerleave="clearHover"
+          />
           <div v-if="!hasData" class="rin-insights-empty">
             <span class="rin-text" data-size="xs" data-tone="muted">
               {{ t("adminInsights.emptyChart") }}
@@ -99,5 +114,41 @@ const { theme } = useCanvasChart(canvasRef, (currentTheme) => {
         />
       </div>
     </RinColumn>
+
+    <Teleport to="body">
+      <div
+        v-if="tooltip"
+        ref="tooltipRef"
+        class="rin-insights-tooltip"
+        :style="{ left: `${tooltipPos.left}px`, top: `${tooltipPos.top}px` }"
+        aria-hidden="true"
+      >
+        <div class="rin-insights-tooltip-head rin-insights-numeric">
+          <span>{{ tooltip.timeLabel }}</span>
+          <span v-if="tooltip.totalLabel" class="rin-insights-tooltip-total">
+            {{ tooltip.totalLabel }}
+          </span>
+        </div>
+        <div class="rin-insights-tooltip-rows">
+          <div
+            v-for="row in tooltip.rows"
+            :key="row.id"
+            class="rin-insights-tooltip-row"
+            :data-selected="row.selected"
+          >
+            <span class="rin-insights-tooltip-series">
+              <span
+                class="rin-insights-tooltip-dot"
+                :style="{ backgroundColor: row.color }"
+              />
+              <span class="rin-insights-tooltip-name">{{ row.name }}</span>
+            </span>
+            <span class="rin-insights-tooltip-val rin-insights-numeric">
+              {{ row.formattedValue }}
+            </span>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </RinCard>
 </template>

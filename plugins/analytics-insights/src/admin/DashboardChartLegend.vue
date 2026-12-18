@@ -12,7 +12,7 @@ import {
   selectAllChartSeries,
   soloChartSeries,
 } from "./chart-legend.ts";
-import { type ChartTheme, chartSeriesColor } from "./chart-option.ts";
+import { type ChartTheme, chartSeriesColor } from "./chart-scale.ts";
 import { type DashboardChartSeries, toggleChartSeries } from "./model.ts";
 
 const props = withDefaults(

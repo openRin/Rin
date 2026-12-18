@@ -18,7 +18,7 @@ export function Entry({
   const publishedDate = (entry.publishedAt ?? entry.updatedAt).slice(0, 10);
   const updatedDate = entry.updatedAt.slice(0, 10);
   const hasToc = entry.toc.length > 1;
-  const showCover = site.themeSettings.showCoverInEntry !== false;
+  const showCover = site.themeSettings.showCoverInEntry === true;
 
   const tocGroups: Array<{ item: (typeof entry.toc)[number]; children: typeof entry.toc }> = [];
   for (const item of entry.toc) {

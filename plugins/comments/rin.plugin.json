@@ -24,6 +24,7 @@
   "server": "./src/server.ts",
   "ssr": "./src/ssr.tsx",
   "admin": "./src/admin.ts",
+  "styles": "./src/styles.less",
   "migrations": "./src/migrations.ts",
   "islands": {
     "Comments": "./src/island.ts"

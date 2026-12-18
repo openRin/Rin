@@ -87,6 +87,7 @@ function buildCommentElement(
   t: TranslateFn,
   replyToName?: string,
   showReplyTarget = false,
+  isReply = false,
 ): HTMLLIElement {
   const avatar = el(
     "span",
@@ -177,14 +178,32 @@ function buildCommentElement(
     comment.content,
   );
 
+  const contentColumn = el(
+    "div",
+    { class: "rin-column", dataset: { gap: "2" } },
+    header,
+    parentLink,
+    body,
+  );
+  const article = isReply
+    ? el("article", { class: "rin-comment-reply" }, contentColumn)
+    : el(
+        "article",
+        {
+          class: "rin-surface rin-comment-card",
+          dataset: { variant: "bordered", padding: "sm" },
+        },
+        contentColumn,
+      );
+
   return el(
     "li",
-    { id: `comment-${comment.id}`, class: "rin-comment-item", dataset: { rinCommentItem: "" } },
-    el(
-      "article",
-      { class: "rin-surface", dataset: { variant: "bordered", padding: "sm" } },
-      el("div", { class: "rin-column", dataset: { gap: "2" } }, header, parentLink, body),
-    ),
+    {
+      id: `comment-${comment.id}`,
+      class: isReply ? "rin-comment-item rin-comment-reply-item" : "rin-comment-item",
+      dataset: { rinCommentItem: "" },
+    },
+    article,
   );
 }
 
@@ -202,8 +221,12 @@ export function appendCommentToThread(
         parentDepth += 1;
         ancestor = ancestor.parentElement?.closest("[data-rin-comment-item]") ?? null;
       }
-      const newNode = buildCommentElement(comment, t, replyToName, parentDepth >= 1);
-      let repliesOl = parentLi.querySelector<HTMLOListElement>(
+      const newNode = buildCommentElement(comment, t, replyToName, parentDepth >= 1, true);
+      const replyHost =
+        parentDepth === 0
+          ? (parentLi.querySelector<HTMLElement>(":scope > article") ?? parentLi)
+          : parentLi;
+      let repliesOl = replyHost.querySelector<HTMLOListElement>(
         ":scope > [data-rin-comment-replies]",
       );
       if (!repliesOl) {
@@ -214,7 +237,7 @@ export function appendCommentToThread(
               : "rin-column rin-comment-replies",
           dataset: { rinCommentReplies: "", gap: "3" },
         });
-        parentLi.append(repliesOl);
+        replyHost.append(repliesOl);
       }
       repliesOl.append(newNode);
       newNode.scrollIntoView({ behavior: "smooth", block: "nearest" });
