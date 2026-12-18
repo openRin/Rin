@@ -136,6 +136,28 @@ export const BODY_ENHANCE_SCRIPT = compactInlineScript(`(() => {
     return out;
   };
 
+  const resolveTargetHeading = (link) => {
+    const href = link ? link.getAttribute("href") || "" : "";
+    if (!href.startsWith("#") || href.length <= 1) return null;
+    const rawId = href.slice(1);
+    let decoded = rawId;
+    try { decoded = decodeURIComponent(rawId); } catch {}
+    return document.getElementById(decoded) || document.getElementById(rawId);
+  };
+
+  const scrollToHeading = (target) => {
+    if (!target) return;
+    const offset = parseFloat(getComputedStyle(root).getPropertyValue("--header-scroll-offset")) || 96;
+    const top = Math.max(0, window.scrollY + target.getBoundingClientRect().top - offset);
+    window.scrollTo({ top, behavior: reducedMotion.matches ? "auto" : "smooth" });
+    if (target.id && window.history && window.history.replaceState) {
+      try {
+        const hash = "#" + encodeURIComponent(target.id);
+        if (window.location.hash !== hash) window.history.replaceState(null, "", hash);
+      } catch {}
+    }
+  };
+
   const mobileToc = document.querySelector(".classic-mobile-toc");
   if (mobileToc) {
     mobileToc.addEventListener("click", (ev) => {
@@ -145,7 +167,15 @@ export const BODY_ENHANCE_SCRIPT = compactInlineScript(`(() => {
         if (group) setGroupOpen(group, group.getAttribute("data-open") !== "true");
         return;
       }
-      if (ev.target && ev.target.closest("a.classic-toc-link")) mobileToc.removeAttribute("open");
+      const link = ev.target && ev.target.closest("a.classic-toc-link");
+      if (link) {
+        const target = resolveTargetHeading(link);
+        mobileToc.removeAttribute("open");
+        if (target) {
+          ev.preventDefault();
+          scrollToHeading(target);
+        }
+      }
     });
   }
 
@@ -155,13 +185,13 @@ export const BODY_ENHANCE_SCRIPT = compactInlineScript(`(() => {
     const groups = Array.from(desktopToc.querySelectorAll(".classic-toc-group"));
     const pairs = Array.from(desktopToc.querySelectorAll("a.classic-toc-link[href^='#']"))
       .map((link) => {
-        const id = (link.getAttribute("href") || "").slice(1);
-        const heading = id ? document.getElementById(id) : null;
+        const heading = resolveTargetHeading(link);
         return heading ? { link, heading } : null;
       })
       .filter(Boolean);
     const manualClosed = new Set();
     let lastActiveLink = null;
+    let clickLockUntil = 0;
 
     const applyActive = (activeLink) => {
       if (!activeLink) return;
@@ -191,7 +221,7 @@ export const BODY_ENHANCE_SCRIPT = compactInlineScript(`(() => {
     };
 
     const syncToc = () => {
-      if (!pairs.length) return;
+      if (!pairs.length || Date.now() < clickLockUntil) return;
       const triggerY = (parseFloat(getComputedStyle(root).getPropertyValue("--header-scroll-offset")) || 96) + 24;
       let chosen = pairs[0];
       if (window.innerHeight + window.scrollY >= root.scrollHeight - 4) {
@@ -224,8 +254,16 @@ export const BODY_ENHANCE_SCRIPT = compactInlineScript(`(() => {
       }
       const link = ev.target && ev.target.closest("a.classic-toc-link");
       if (link) {
+        const target = resolveTargetHeading(link);
         for (const g of getAncestorGroups(link, desktopToc)) manualClosed.delete(g);
-        applyActive(link);
+        if (target) {
+          ev.preventDefault();
+          clickLockUntil = Date.now() + 500;
+          applyActive(link);
+          scrollToHeading(target);
+        } else {
+          applyActive(link);
+        }
       }
     });
 

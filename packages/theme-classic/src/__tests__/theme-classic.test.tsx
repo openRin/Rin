@@ -1086,4 +1086,16 @@ describe("@openrin/theme-classic settings and palette", () => {
     const classicLess = readClassicLessBundle();
     expect(classicLess).toContain(".classic-entry-admin-actions");
   });
+
+  test("TOC enhance script handles explicit smooth scrolling, URI-decoded heading IDs, and removes inset left accent border", () => {
+    expect(() => new Function(BODY_ENHANCE_SCRIPT)).not.toThrow();
+    expect(BODY_ENHANCE_SCRIPT).toContain("decodeURIComponent");
+    expect(BODY_ENHANCE_SCRIPT).toContain("ev.preventDefault()");
+    expect(BODY_ENHANCE_SCRIPT).toContain("window.scrollTo(");
+    expect(BODY_ENHANCE_SCRIPT).toContain("--header-scroll-offset");
+    expect(BODY_ENHANCE_SCRIPT).toContain("window.history.replaceState");
+
+    const classicLess = readClassicLessBundle();
+    expect(classicLess).not.toContain("box-shadow: inset 2px 0 0 var(--classic-theme)");
+  });
 });
