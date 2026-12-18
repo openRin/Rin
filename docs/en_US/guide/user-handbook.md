@@ -72,11 +72,20 @@ flowchart LR
 
 ### Site Settings
 
+- **Quick Admin Entry URLs**: Complete first-time initialization at `https://blog.example.com/admin/setup`, and jump straight to `/admin/settings` (Site Settings), `/admin/tokens` (Access Tokens), or `/admin/modules` (Modules & Updates) for day-to-day administration.
 - **General Info**: Configure site name, description, and custom footer content (supports Markdown or raw HTML/CSS with a sandboxed live preview that auto-resizes and follows the active color mode).
 - **Navigation Menu**: Reorder, hide, or rename header links under **Site Settings → Navigation Menu**, or add custom internal paths and external links with optional icons (SVG or image URL), icon-only desktop mode, hover tooltips, localized labels, and open-in-new-tab.
 - **Site Avatar & Favicon**: Crop a circular site avatar and rounded WebP favicon, or reuse the admin avatar as a starting point.
 - **Localization & Reading**: Set default locale, enabled locales, posts per page, and whether untranslated posts appear in secondary-locale lists.
 - **CORS Allowlist**: Configure allowed external origins for public API requests.
+
+### Feeds & Sitemap
+
+Public feeds and SEO endpoints are generated automatically for feed readers and search engines:
+
+- **Default-locale feeds**: `https://blog.example.com/rss.xml`, `https://blog.example.com/atom.xml`, and `https://blog.example.com/feed.json`
+- **Localized feeds**: Prefix with an enabled locale, for example `https://blog.example.com/en/rss.xml`
+- **Sitemap & crawler rules**: `https://blog.example.com/sitemap.xml` and `https://blog.example.com/robots.txt`
 
 ### Notification Center
 
@@ -122,12 +131,14 @@ flowchart LR
 ### Users & Access Tokens
 
 - **User Management**: Manage members and roles under **Admin → Users**.
-- **GitHub Login**: Configure GitHub OAuth credentials in **Site Settings** to enable social sign-in.
-- **Access Tokens**: Issue personal access tokens under **Admin → Tokens** for API calls and AI clients.
+- **GitHub Login**: Configure GitHub OAuth credentials under **Site Settings** (`/admin/settings`) to enable social sign-in. When creating your GitHub OAuth App, set:
+  - **Homepage URL**: `https://blog.example.com`
+  - **Authorization callback URL**: `https://blog.example.com/api/v1/auth/oauth/github/callback`
+- **Access Tokens**: Issue personal access tokens under **Admin → Tokens** (`/admin/tokens`) for API calls and AI clients.
 
 ### Modules & Plugins
 
-- Open **Admin → Modules** to browse **Built-in**, **Community**, and **Deploy & Updates** across three tabs, search by keyword, and toggle features on or off.
+- Open **Admin → Modules** (`/admin/modules`) to browse **Built-in**, **Community**, and **Deploy & Updates** across three tabs, search by keyword, and toggle features on or off.
 - In the **Deploy & Updates** tab, connect your repository via the guided two-step GitHub App setup to switch release channels, add or remove external plugins and themes, and trigger automated deployments directly from the admin panel.
 
 ### Import & Backup

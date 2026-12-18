@@ -22,8 +22,8 @@ Rin 在运行时、部署脚本和后台保存存储域名时都会做检查，�
 
 ## 开启与同步
 
-1. 参考 [部署指南](./guide/deploy.md)，在环境变量中加入 `SITE_DOMAIN=blog.example.com` 并重新部署一次。部署脚本会自动创建 R2 桶、绑定自定义域名、配置 Worker 路由（`/api/*`、`/blob/*`、`/assets/*`、`/fonts/*`、`/admin/*`）以及 Zone 转换与缓存规则。
-2. 首次上线或批量导入内容后，进入 **站点设置** 点击 **立即生成静态缓存**（也可以调用 `POST /api/v1/admin/mirror/sync`）完成全量生成。
+1. 参考 [部署指南](./guide/deploy.md)，在环境变量中加入 `SITE_DOMAIN=blog.example.com`（如需显式指定完整站点来源，也可同时配置 `SITE_ORIGIN=https://blog.example.com`）并重新部署一次。部署脚本会自动创建 R2 桶、绑定自定义域名、配置 Worker 路由（`/api/*`、`/blob/*`、`/assets/*`、`/fonts/*`、`/admin/*`）以及 Zone 转换与缓存规则。
+2. 首次上线或批量导入内容后，进入 **站点设置** 点击 **立即生成静态缓存**（也可以调用 `POST https://blog.example.com/api/v1/admin/mirror/sync`）完成全量生成。
 3. 后续升级或修改主题/前端资源并重新部署时，系统会自动检测客户端资源哈希变化并在后台异步刷新静态 HTML，无需手动同步静态资源。
 
 > [!TIP]

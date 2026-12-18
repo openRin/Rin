@@ -22,8 +22,8 @@ Rin validates bucket and domain settings at runtime, during `bun run deploy`, an
 
 ## Enabling and Syncing
 
-1. Follow the [Deploy Guide](./guide/deploy.md) to set `SITE_DOMAIN=blog.example.com` and run a deploy. The deploy script creates the bucket, attaches the custom domain, configures Worker Routes (`/api/*`, `/blob/*`, `/assets/*`, `/fonts/*`, `/admin/*`), and sets up Zone Transform & Cache Rules automatically.
-2. After your first deploy or a bulk import, open **Site Settings** in Admin and click **Sync Static Cache** (or call `POST /api/v1/admin/mirror/sync`).
+1. Follow the [Deploy Guide](./guide/deploy.md) to set `SITE_DOMAIN=blog.example.com` (and optionally `SITE_ORIGIN=https://blog.example.com` when specifying the full origin explicitly) and run a deploy. The deploy script creates the bucket, attaches the custom domain, configures Worker Routes (`/api/*`, `/blob/*`, `/assets/*`, `/fonts/*`, `/admin/*`), and sets up Zone Transform & Cache Rules automatically.
+2. After your first deploy or a bulk import, open **Site Settings** in Admin and click **Sync Static Cache** (or call `POST https://blog.example.com/api/v1/admin/mirror/sync`).
 3. On subsequent deploys, if client asset hashes change, Rin automatically triggers a background static HTML refresh—no manual asset upload step is needed.
 
 > [!TIP]

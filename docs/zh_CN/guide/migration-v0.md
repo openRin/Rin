@@ -30,7 +30,7 @@
 
 ## 初始化并导入备份
 
-1. 访问新站点的 `https://<your-worker>.workers.dev/admin/setup`，按引导完成管理员账号与站点基础信息初始化。
+1. 访问新站点的 `https://my-rin-blog.workers.dev/admin/setup`，按引导完成管理员账号与站点基础信息初始化。
 2. 如果旧站包含图片且希望在导入时自动转存到新站媒体库，建议先在 **站点设置 → 媒体存储**（或 Worker 的 `MEDIA_BUCKET` R2 绑定）配置好新站的对象存储。
 3. 进入管理后台左侧的 **内容导入**（`/admin/import`），切换到 **Rin 备份包 (.zip)** 选项卡。
 4. 选择导入后的目标语言（默认跟随站点主语言），并按需勾选要导入的内容范围，上传从 `v0.3.2` 导出的 `.zip` 备份包，点击 **开始导入**。
@@ -51,8 +51,12 @@
 1. **核对内容与链接**：依次预览首页、文章详情页、标签页、归档页、动态页、友链页与搜索结果，确认正文排版、图片加载与历史文章 URL 均正常。
 2. **配置站点时区与导航菜单**：进入 **站点设置** 检查站点时区（用于归档日期与统计展示），并在 **导航菜单** 中按需调整顶部导航项与外部链接。
 3. **选择发布频道**：在模板仓库的 **Actions → Variables** 中确认 `RIN_VERSION`（推荐生产站点使用 `release`，也可按需选择 `rc`、`alpha` 或 `nightly`）。
-4. **切换自定义域名**：验证无误后，将旧站域名从旧 Worker 解绑，再绑定到新的 Rin v1 站点（若需开启 [静态页面加速](../r2-mirror.md)，在仓库 Variables 中设置 `SITE_DOMAIN` 并重新部署后点击 **立即生成静态缓存**）。
-5. **下线旧站资源**：域名稳定运行一段时间后，再按需归档或清理旧版 v0 的 Worker 与数据库。
+4. **切换自定义域名**：验证无误后，将旧站域名从旧 Worker 解绑，再绑定到新的 Rin v1 站点（若需开启 [静态页面加速](../r2-mirror.md)，在仓库 Variables 中设置 `SITE_DOMAIN=blog.example.com` 并重新部署后点击 **立即生成静态缓存**）。
+5. **更新第三方回调与集成地址**：切换域名后，请同步更新外部服务配置：
+   - **GitHub OAuth App**：将 **Authorization callback URL** 更新为 `https://blog.example.com/api/v1/auth/oauth/github/callback`（Homepage URL 为 `https://blog.example.com`）。
+   - **Cloudflare Turnstile**：确认允许的域名列表包含 `blog.example.com`。
+   - **AI 客户端 / MCP**：将 MCP 服务地址配置为 `https://blog.example.com/api/mcp`（配合新站签发的 `rin_pat_*` 令牌）。
+6. **下线旧站资源**：域名稳定运行一段时间后，再按需归档或清理旧版 v0 的 Worker 与数据库。
 
 ## 版本主要变化
 

@@ -4,17 +4,20 @@ import { join, resolve } from "node:path";
 import type { SupportedLocale } from "@openrin/contracts/lite";
 import { type I18nKey, type ServerErrorKey, translateServerError } from "@openrin/i18n";
 import { loadTranslator } from "@openrin/i18n/async";
+import { AI_SUMMARY_CONFIG_SCHEMA } from "../../../../plugins/ai-summary/src/config.ts";
 import { registerAnalyticsI18n } from "../../../../plugins/analytics/src/i18n/index.ts";
 import { registerAnalyticsInsightsI18n } from "../../../../plugins/analytics-insights/src/i18n/index.ts";
 import { registerCommentsI18n } from "../../../../plugins/comments/src/i18n/index.ts";
 import { registerEntriesI18n } from "../../../../plugins/entries/src/i18n/index.ts";
 import { registerFriendsI18n } from "../../../../plugins/friends/src/i18n/index.ts";
+import { friendsLinksResourceSpec } from "../../../../plugins/friends/src/server/resource-schema.ts";
 import { registerImporterI18n } from "../../../../plugins/importer/src/i18n/index.ts";
 import { registerMediaI18n } from "../../../../plugins/media/src/i18n/index.ts";
 import { registerMomentsI18n } from "../../../../plugins/moments/src/i18n/index.ts";
 import { registerR2MirrorI18n } from "../../../../plugins/r2-mirror/src/i18n/index.ts";
 import { registerSearchI18n } from "../../../../plugins/search/src/i18n/index.ts";
 import { registerTagsI18n } from "../../../../plugins/tags/src/i18n/index.ts";
+import { themeClassicSettingsSchema } from "../../../theme-classic/src/settings.ts";
 import { loadBlogAdminLocale } from "../i18n/admin-async.ts";
 import { blogTranslations as enTranslations } from "../i18n/dictionaries/en.ts";
 import { blogTranslations as jaTranslations } from "../i18n/dictionaries/ja.ts";
@@ -190,6 +193,82 @@ describe("blog-core & co-located plugin i18n", () => {
         (key) => translateServerError(locale, key as ServerErrorKey) === key,
       );
       expect(missing).toEqual([]);
+    }
+  });
+
+  test("declarative theme, plugin config, and resource schemas provide complete 4-locale i18n", () => {
+    const EXTRA_LOCALES = ["zh-CN", "zh-TW", "ja"] as const;
+
+    for (const field of themeClassicSettingsSchema) {
+      expect(field.label.trim().length).toBeGreaterThan(0);
+      expect(field.description?.trim().length ?? 0).toBeGreaterThan(0);
+      for (const locale of EXTRA_LOCALES) {
+        expect(field.i18n?.[locale]?.label?.trim().length ?? 0).toBeGreaterThan(0);
+        expect(field.i18n?.[locale]?.description?.trim().length ?? 0).toBeGreaterThan(0);
+      }
+      if ("options" in field) {
+        for (const opt of field.options) {
+          expect(opt.label.trim().length).toBeGreaterThan(0);
+          for (const locale of EXTRA_LOCALES) {
+            expect(opt.i18n?.[locale]?.trim().length ?? 0).toBeGreaterThan(0);
+          }
+        }
+      }
+    }
+
+    for (const field of AI_SUMMARY_CONFIG_SCHEMA) {
+      expect(field.label.trim().length).toBeGreaterThan(0);
+      expect(field.description?.trim().length ?? 0).toBeGreaterThan(0);
+      for (const locale of EXTRA_LOCALES) {
+        expect(field.i18n?.[locale]?.label?.trim().length ?? 0).toBeGreaterThan(0);
+        expect(field.i18n?.[locale]?.description?.trim().length ?? 0).toBeGreaterThan(0);
+      }
+    }
+
+    for (const locale of LOCALES) {
+      expect(friendsLinksResourceSpec.i18n?.[locale]?.trim().length ?? 0).toBeGreaterThan(0);
+    }
+    for (const col of friendsLinksResourceSpec.columns) {
+      for (const locale of LOCALES) {
+        expect(col.i18n?.[locale]?.trim().length ?? 0).toBeGreaterThan(0);
+      }
+      if (col.badgeLabels) {
+        for (const labelMap of Object.values(col.badgeLabels)) {
+          expect(typeof labelMap).toBe("object");
+          if (typeof labelMap === "object") {
+            for (const locale of LOCALES) {
+              expect(labelMap[locale]?.trim().length ?? 0).toBeGreaterThan(0);
+            }
+          }
+        }
+      }
+    }
+    for (const filter of friendsLinksResourceSpec.filters ?? []) {
+      for (const locale of LOCALES) {
+        expect(filter.i18n?.[locale]?.trim().length ?? 0).toBeGreaterThan(0);
+      }
+      for (const opt of filter.options) {
+        for (const locale of LOCALES) {
+          expect(opt.i18n?.[locale]?.trim().length ?? 0).toBeGreaterThan(0);
+        }
+      }
+    }
+    for (const field of friendsLinksResourceSpec.form?.fields ?? []) {
+      for (const locale of EXTRA_LOCALES) {
+        expect(field.i18n?.[locale]?.label?.trim().length ?? 0).toBeGreaterThan(0);
+      }
+      if ("options" in field) {
+        for (const opt of field.options) {
+          for (const locale of LOCALES) {
+            expect(opt.i18n?.[locale]?.trim().length ?? 0).toBeGreaterThan(0);
+          }
+        }
+      }
+    }
+    for (const action of friendsLinksResourceSpec.actions ?? []) {
+      for (const locale of LOCALES) {
+        expect(action.i18n?.[locale]?.trim().length ?? 0).toBeGreaterThan(0);
+      }
     }
   });
 });

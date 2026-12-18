@@ -50,6 +50,11 @@ plugins/media/
 **Queue tasks & settings**:
 - **Queue tasks**: `media-compress` (Cloudflare Images variant generation), `media:backfill-refs` (staged `light`/`moments`/`comments`/`entries` reference backfill), `media:rewrite-urls` (chunked URL host rewrite across DB tables).
 - **Settings section**: Registers `id: "storage"` (`storage.s3` key, masked `s3SecretAccessKey`). When a static page cache bucket is bound, enforces that `s3AccessHost` uses a distinct origin from the static site origin and calls `invalidateMetaSettingCaches` on write.
+- **Public media URLs & browser-direct CORS**:
+  - With a dedicated media host (`s3AccessHost`), public media URLs look like `https://media.example.com/uploads/2026/12/<uuid>.webp`; without one, Rin falls back to the Worker proxy route `https://blog.example.com/blob/uploads/2026/12/<uuid>.webp`.
+  - When using R2/S3 browser-direct presigned uploads (`s3-presigned`), configure your bucket's CORS policy to allow your site origin:
+    - `AllowedOrigin`: `https://blog.example.com`
+    - `AllowedMethods`: `PUT`, `GET`, `HEAD`
 
 ## HTTP API & MCP Tools
 

@@ -1,5 +1,4 @@
 import "@openrin/blog-core/events";
-import { chunkArray } from "@openrin/db";
 import type { ResourceRuntimeService } from "@openrin/edge-core/resources";
 import { type AdminSettingsSection, defineServerPlugin } from "@openrin/plugin-kernel/server";
 import type { TurnstileService } from "@openrin/plugin-turnstile/server";
@@ -8,6 +7,7 @@ import { registerFriendsServerErrors } from "./i18n/server-errors.ts";
 import { FRIENDS_MIGRATIONS } from "./migrations.ts";
 import { FRIENDS_MCP_TOOLS } from "./server/mcp-tools.ts";
 import { FRIEND_NOTIFICATION_EVENTS } from "./server/notification-events.ts";
+import { friendsLinksResourceSpec } from "./server/resource-schema.ts";
 import { friendsSettingsSection } from "./server/settings.ts";
 
 registerFriendsServerErrors();
@@ -80,106 +80,7 @@ export const friendsServerPlugin = defineServerPlugin({
 
     ctx.inject(["resources"], (resCtx) => {
       const resources = resCtx.require("resources") as ResourceRuntimeService;
-      resCtx.onDispose(
-        resources.register("friends", {
-          id: "links",
-          label: "Friends",
-          icon: "heart-handshake",
-          navOrder: 45,
-          permission: "site:manage",
-          source: {
-            kind: "d1-table",
-            table: "friends",
-            defaultSort: { field: "sort_order", dir: "asc" },
-          },
-          columns: [
-            { key: "name", label: "Name", searchable: true, sortable: true },
-            { key: "site_url", label: "URL", type: "url", searchable: true },
-            {
-              key: "status",
-              label: "Status",
-              type: "badge",
-              badgeTones: { approved: "success", pending: "warning", rejected: "danger" },
-            },
-            {
-              key: "health_status",
-              label: "Health",
-              type: "badge",
-              badgeTones: { ok: "success", unknown: "muted", error: "danger" },
-            },
-          ],
-          filters: [
-            {
-              key: "status",
-              label: "Status",
-              options: [
-                { label: "Approved", value: "approved" },
-                { label: "Pending", value: "pending" },
-                { label: "Rejected", value: "rejected" },
-              ],
-            },
-          ],
-          form: {
-            fields: [
-              { key: "name", label: "Name", type: "string", required: true },
-              { key: "description", label: "Description", type: "textarea" },
-              { key: "avatar_url", label: "Avatar URL", type: "url", required: true },
-              { key: "site_url", label: "Site URL", type: "url", required: true },
-              { key: "rss_url", label: "RSS URL", type: "url" },
-              {
-                key: "status",
-                label: "Status",
-                type: "select",
-                defaultValue: "approved",
-                options: [
-                  { label: "Approved", value: "approved" },
-                  { label: "Pending", value: "pending" },
-                  { label: "Rejected", value: "rejected" },
-                ],
-              },
-              { key: "sort_order", label: "Sort Order", type: "number", defaultValue: 0 },
-            ],
-          },
-          actions: [
-            {
-              id: "approve",
-              label: "Approve",
-              scope: "both",
-              invalidateTags: ["friends:list"],
-              async handler({ ids, db }) {
-                if (ids.length === 0) return { updated: 0 };
-                for (const chunk of chunkArray(ids, 80)) {
-                  const placeholders = chunk.map(() => "?").join(", ");
-                  await db.exec(
-                    `UPDATE friends SET status = 'approved' WHERE id IN (${placeholders})`,
-                    chunk,
-                  );
-                }
-                return { updated: ids.length };
-              },
-            },
-            {
-              id: "reject",
-              label: "Reject",
-              scope: "both",
-              tone: "danger",
-              invalidateTags: ["friends:list"],
-              async handler({ ids, db }) {
-                if (ids.length === 0) return { updated: 0 };
-                for (const chunk of chunkArray(ids, 80)) {
-                  const placeholders = chunk.map(() => "?").join(", ");
-                  await db.exec(
-                    `UPDATE friends SET status = 'rejected' WHERE id IN (${placeholders})`,
-                    chunk,
-                  );
-                }
-                return { updated: ids.length };
-              },
-            },
-          ],
-          invalidateTags: ["friends:list"],
-        }),
-      );
+      resCtx.onDispose(resources.register("friends", friendsLinksResourceSpec));
     });
   },
 });

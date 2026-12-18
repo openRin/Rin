@@ -18,13 +18,13 @@ Rin 只需要 Cloudflare Workers、D1 和 Queues 免费版就能运行。你可�
    - Account → Queues → Edit
    - Account → Account Settings → Read
 3. 打开你的 GitHub 仓库，进入 **Settings → Secrets and variables → Actions → Secrets**，添加 `CLOUDFLARE_API_TOKEN` 和 `CLOUDFLARE_ACCOUNT_ID`。
-4. 在 **Actions** 页面运行部署工作流。首次部署会自动创建 D1 数据库（`DB`）和 Queue（`TASK_QUEUE`），完成后访问 `https://<your-worker>.workers.dev/admin/setup` 完成初始化。
+4. 在 **Actions** 页面运行部署工作流。首次部署会自动创建 D1 数据库（`DB`）和 Queue（`TASK_QUEUE`），完成后可访问 `https://my-rin-blog.workers.dev/api/v1/health` 确认服务正常，再打开 `https://my-rin-blog.workers.dev/admin/setup` 完成初始化。
 
 ### 绑定域名并开启静态页面加速
 
 1. 为上面的 API Token 追加五项权限：Account 级的 `Workers R2 Storage: Edit`，以及 Zone 级的 `Zone: Read`、`Workers Routes: Edit`、`Transform Rules: Edit`、`Cache Rules: Edit`。
 2. 在仓库的 **Actions → Variables**（注意不是 Secrets）中添加 `SITE_DOMAIN=blog.example.com`。
-3. 重新运行一次部署工作流，随后登录管理后台，点击右下角提示中的 **立即生成静态缓存**。前端静态资源（`/assets/*`、`/fonts/*`）与管理后台（`/admin/*`）由 Cloudflare 免费的 Workers Static Assets 直接分发（0 Worker 请求、0 R2 上传），后续部署若前端资源哈希变化会自动触发后台静态页面刷新。
+3. 重新运行一次部署工作流，先通过 `https://blog.example.com/api/v1/health` 确认自定义域名路由生效，再打开 `https://blog.example.com/admin/setup`（已完成初始化则访问 `https://blog.example.com/admin/`）登录管理后台，点击右下角提示中的 **立即生成静态缓存**。前端静态资源（`/assets/*`、`/fonts/*`）与管理后台（`/admin/*`）由 Cloudflare 免费的 Workers Static Assets 直接分发（0 Worker 请求、0 R2 上传），后续部署若前端资源哈希变化会自动触发后台静态页面刷新。
 
 > [!TIP]
 > 新绑定的 R2 自定义域名在最初 1 到 5 分钟内可能短暂提示 `Error 1014` 或 `InternalError`，等边缘证书初始化完成后刷新即可。

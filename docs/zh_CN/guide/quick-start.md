@@ -8,7 +8,7 @@ Rin 可以直接运行在 Cloudflare Workers、D1 和 Queues 免费版上，不�
 
 1. 打开 [`openRin/rin-template`](https://github.com/openRin/rin-template)，点击 **Use this template** 创建你自己的博客仓库。
 2. 在新仓库的 **Actions → Secrets** 中填入 `CLOUDFLARE_API_TOKEN`（需包含 **Workers Scripts**、**D1**、**Queues** 编辑权限与 **Account Settings** 只读权限）和 `CLOUDFLARE_ACCOUNT_ID`。
-3. 运行内置 GitHub Actions 部署工作流，部署完成后访问 `https://<your-worker>.workers.dev/admin/setup` 完成初始化。如果你有自己的域名，后续再加一个 `SITE_DOMAIN` 变量就能开启 [静态页面加速](../r2-mirror.md)（将公开页面预渲染为静态 HTML 存入 Cloudflare R2，实现静态站级访问速度与近零数据库读取）。
+3. 运行内置 GitHub Actions 部署工作流，部署完成后可先访问健康检查地址 `https://my-rin-blog.workers.dev/api/v1/health` 验证 Worker 在线，随后打开 `https://my-rin-blog.workers.dev/admin/setup` 完成初始化。如果你有自己的域名，后续再加一个 `SITE_DOMAIN=blog.example.com` 变量即可开启 [静态页面加速](../r2-mirror.md)（将公开页面预渲染为静态 HTML 存入 Cloudflare R2，实现静态站级访问速度与近零数据库读取），并通过 `https://blog.example.com/api/v1/health`、`https://blog.example.com/admin/setup` 与 `https://blog.example.com/admin/` 访问你的站点与后台。
 
 > [!TIP]
 > 如果你正在从旧版 Rin v0（`legacy` 分支）升级，请直接阅读 [从 Rin v0.3.x 迁移](./migration-v0.md)。

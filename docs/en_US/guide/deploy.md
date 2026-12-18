@@ -18,13 +18,13 @@ Rin runs on the Cloudflare Workers, D1, and Queues free tier. You can start on `
    - Account → Queues → Edit
    - Account → Account Settings → Read
 3. In your GitHub repository, open **Settings → Secrets and variables → Actions → Secrets** and add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
-4. Open the **Actions** tab and run the deploy workflow. It provisions your D1 database (`DB`) and Queue (`TASK_QUEUE`) automatically. When it finishes, visit `https://<your-worker>.workers.dev/admin/setup`.
+4. Open the **Actions** tab and run the deploy workflow. It provisions your D1 database (`DB`) and Queue (`TASK_QUEUE`) automatically. When it finishes, verify `https://my-rin-blog.workers.dev/api/v1/health` and visit `https://my-rin-blog.workers.dev/admin/setup` to complete setup.
 
 ### Custom domain with Static Page Cache
 
 1. Add five permissions to your Cloudflare API token: Account `Workers R2 Storage: Edit`, plus Zone `Zone: Read`, `Workers Routes: Edit`, `Transform Rules: Edit`, and `Cache Rules: Edit`.
 2. Under **Actions → Variables** (not Secrets), add `SITE_DOMAIN=blog.example.com`.
-3. Re-run the deploy workflow, then sign in to Admin and click **Sync Static Cache** in the bottom-right prompt. Frontend bundles (`/assets/*`, `/fonts/*`) and Admin (`/admin/*`) are served directly via Cloudflare's free Workers Static Assets (0 Worker requests, 0 R2 asset uploads), and subsequent deploys automatically trigger a background HTML refresh whenever client asset hashes change.
+3. Re-run the deploy workflow, verify `https://blog.example.com/api/v1/health`, then sign in at `https://blog.example.com/admin/setup` (or `https://blog.example.com/admin/` once initialized) and click **Sync Static Cache** in the bottom-right prompt. Frontend bundles (`/assets/*`, `/fonts/*`) and Admin (`/admin/*`) are served directly via Cloudflare's free Workers Static Assets (0 Worker requests, 0 R2 asset uploads), and subsequent deploys automatically trigger a background HTML refresh whenever client asset hashes change.
 
 > [!TIP]
 > A newly attached R2 custom domain can return `Error 1014` or `InternalError` for 1 to 5 minutes while Cloudflare finishes provisioning the edge certificate.

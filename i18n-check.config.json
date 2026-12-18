@@ -1,7 +1,7 @@
 {
   "dynamicPatterns": [
     "^adminModules\\.mod_",
-    "^adminThemes\\.(name_|field_|fieldDesc_|opt_)",
+    "^adminThemes\\.name_",
     "^adminInsights\\.(err|granularity|group)"
   ]
 }

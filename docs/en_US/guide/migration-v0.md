@@ -30,7 +30,7 @@ See the [Deploy Guide](./deploy.md) for detailed token permissions, media storag
 
 ## Initialize and Import
 
-1. Open `https://<your-worker>.workers.dev/admin/setup` on your new Rin v1 site and complete the Setup Wizard to create your admin account and basic site profile.
+1. Open `https://my-rin-blog.workers.dev/admin/setup` on your new Rin v1 site and complete the Setup Wizard to create your admin account and basic site profile.
 2. If your backup contains embedded images and you want them uploaded automatically during import, configure your media storage first (either bind `MEDIA_BUCKET` to the Worker or configure R2/S3 credentials under **Site Settings → Media Storage**).
 3. Open **Admin → Importer** (`/admin/import`) and switch to the **Rin Backup (.zip)** tab.
 4. Choose the target content locale (defaults to your site's primary locale), check the content scopes you want to restore, upload your `.zip` archive from `v0.3.2`, and click **Run Import**.
@@ -51,8 +51,12 @@ When the import finishes, the summary card reports imported entries, moments, fr
 1. **Verify content and URLs**: Browse your home page, post detail pages, tags, archive, moments, friends, and search results to confirm rendering, media loading, and permalink compatibility.
 2. **Review timezone and navigation**: In **Site Settings**, set your preferred **Site Timezone** and customize the **Navigation Menu** items and external links.
 3. **Confirm your release channel**: Check `RIN_VERSION` in your template repository's **Actions → Variables** (`release` is recommended for production; `rc`, `alpha`, and `nightly` are also available).
-4. **Cut over your custom domain**: Detach your custom domain from the legacy v0 Worker and attach it to your new Rin v1 site. If you want [Static Page Cache](../r2-mirror.md), set `SITE_DOMAIN` in repository Variables, redeploy, and click **Sync Static Cache** in Admin.
-5. **Retire legacy resources**: Once your custom domain has run smoothly on v1, archive or remove the old v0 Worker and database at your convenience.
+4. **Cut over your custom domain**: Detach your custom domain from the legacy v0 Worker and attach it to your new Rin v1 site. If you want [Static Page Cache](../r2-mirror.md), set `SITE_DOMAIN=blog.example.com` in repository Variables, redeploy, and click **Sync Static Cache** in Admin.
+5. **Update third-party callbacks and endpoints**: After switching domains, update your external integrations:
+   - **GitHub OAuth App**: Update the **Authorization callback URL** to `https://blog.example.com/api/v1/auth/oauth/github/callback` (and Homepage URL to `https://blog.example.com`).
+   - **Cloudflare Turnstile**: Confirm `blog.example.com` is listed in your Turnstile widget's allowed hostnames.
+   - **AI Clients / MCP**: Point your MCP client to `https://blog.example.com/api/mcp` using a `rin_pat_*` token issued on your new v1 site.
+6. **Retire legacy resources**: Once your custom domain has run smoothly on v1, archive or remove the old v0 Worker and database at your convenience.
 
 ## Key Differences
 

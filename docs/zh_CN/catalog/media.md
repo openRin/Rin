@@ -50,6 +50,11 @@ plugins/media/
 **Queue 任务与配置段**：
 - **Queue 任务**：`media-compress`（通过 Cloudflare Images 绑定生成压缩变体）、`media:backfill-refs`（分阶段 `light`/`moments`/`comments`/`entries` 回填引用表）、`media:rewrite-urls`（批量重写数据库中的媒体访问域名）。
 - **后台设置段**：注册 `id: "storage"`（存储键 `storage.s3`，`s3SecretAccessKey` 自动脱敏；当绑定静态页面加速存储桶时，校验 `s3AccessHost` 必须使用与静态页面站点不同的 Origin，并在写入后刷新元设置缓存）。
+- **公开访问 URL 与浏览器直传 CORS**：
+  - 配置独立媒体域名（`s3AccessHost`）后，媒体公开 URL 形如 `https://media.example.com/uploads/2026/12/<uuid>.webp`；未配置自定义媒体域名时，默认回退至 Worker 代理地址 `https://blog.example.com/blob/uploads/2026/12/<uuid>.webp`。
+  - 使用 R2 / S3 签名直传（`s3-presigned`）时，需在存储桶 CORS 策略中放行后台站点来源：
+    - `AllowedOrigin`：`https://blog.example.com`
+    - `AllowedMethods`：`PUT`, `GET`, `HEAD`
 
 ## HTTP API 与 MCP 工具
 

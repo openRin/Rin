@@ -20,10 +20,10 @@
 ```bash
 # 获取文章列表
 curl -H "Authorization: Bearer rin_pat_YOUR_TOKEN" \
-  https://your-site.example/api/v1/admin/entries
+  https://blog.example.com/api/v1/admin/entries
 
 # 创建草稿文章
-curl -X POST https://your-site.example/api/v1/admin/entries \
+curl -X POST https://blog.example.com/api/v1/admin/entries \
   -H "Authorization: Bearer rin_pat_YOUR_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -45,7 +45,7 @@ Rin 的 `mcp` 本身作为一个普通内置插件运行，对外提供 `mcp` �
 ### Claude Code
 
 ```bash
-claude mcp add --transport http rin https://your-site.example/api/mcp \
+claude mcp add --transport http rin https://blog.example.com/api/mcp \
   --header "Authorization: Bearer rin_pat_YOUR_TOKEN"
 ```
 
@@ -55,7 +55,7 @@ claude mcp add --transport http rin https://your-site.example/api/mcp \
 {
   "mcpServers": {
     "rin": {
-      "url": "https://your-site.example/api/mcp",
+      "url": "https://blog.example.com/api/mcp",
       "headers": { "Authorization": "Bearer rin_pat_YOUR_TOKEN" }
     }
   }
