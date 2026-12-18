@@ -1,9 +1,0 @@
-{
-  "themes": {},
-  "modules": {},
-  "islands": {
-    "Comments": "../../plugins/comments/src/island.ts",
-    "Search": "../../plugins/search/src/island.ts",
-    "FriendApply": "../../plugins/friends/src/island.ts"
-  }
-}

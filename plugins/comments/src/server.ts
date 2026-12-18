@@ -1,5 +1,5 @@
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
-import type { TurnstileService } from "@openrin/plugin-turnstile/src/server.ts";
+import type { TurnstileService } from "@openrin/plugin-turnstile/server";
 import { registerMcpToolList } from "@openrin/server/mcp-helpers";
 import { COMMENTS_MCP_TOOLS } from "./mcp-tools.ts";
 import { COMMENTS_MIGRATIONS } from "./migrations.ts";

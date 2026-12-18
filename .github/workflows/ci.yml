@@ -19,6 +19,8 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
+      - run: bun run plugins:sync
+
       - run: bun run lint
 
       - run: bun run check
@@ -29,43 +31,43 @@ jobs:
 
       - name: Verify zero .mjs source files
         run: |
-          if find apps packages scripts -name "*.mjs" -not -path "*/dist/*" -not -path "*/node_modules/*" | grep -q .; then
+          if find packages plugins scripts tests -name "*.mjs" -not -path "*/dist/*" -not -path "*/node_modules/*" | grep -q .; then
             echo "Found .mjs source files; use .ts or .js instead."
             exit 1
           fi
 
       - name: Verify zero native select or checkbox controls
         run: |
-          if grep -rnE "<select(\s|>)" apps/ packages/ --include="*.vue" --include="*.tsx" --include="*.ts"; then
+          if grep -rnE "<select(\s|>)" packages/ plugins/ --include="*.vue" --include="*.tsx" --include="*.ts"; then
             echo "Native <select> element detected. Use RinSelect instead."
             exit 1
           fi
-          if grep -rnE 'type=["'\'']checkbox["'\'']' apps/ packages/ --include="*.vue" --include="*.tsx" --include="*.ts" --exclude-dir=markdown; then
+          if grep -rnE 'type=["'\'']checkbox["'\'']' packages/ plugins/ --include="*.vue" --include="*.tsx" --include="*.ts" --exclude-dir=markdown; then
             echo "Native checkbox detected. Use RinCheckbox instead."
             exit 1
           fi
 
       - name: Verify immutable asset cache headers
         run: |
-          grep -Fq '/assets/*' apps/web/dist/client/_headers
-          grep -Fq '/admin/assets/*' apps/web/dist/client/_headers
-          ! grep -Fq '/favicon' apps/web/dist/client/_headers
-          test ! -e apps/web/dist/client/favicon.png
-          grep -Fq 'Cache-Control: public, max-age=31536000, immutable' apps/web/dist/client/_headers
+          grep -Fq '/assets/*' .rin/dist/web/client/_headers
+          grep -Fq '/admin/assets/*' .rin/dist/web/client/_headers
+          ! grep -Fq '/favicon' .rin/dist/web/client/_headers
+          test ! -e .rin/dist/web/client/favicon.png
+          grep -Fq 'Cache-Control: public, max-age=31536000, immutable' .rin/dist/web/client/_headers
 
       - name: Verify Pure Less CSS bundles emitted
         run: |
-          grep -Fq -- '--rin-accent' apps/web/dist/client/assets/main-*.css
-          grep -Fq 'classic-desktop-bar' apps/web/dist/client/assets/theme-classic-*.css
-          grep -Fq -- '--rin-accent' apps/admin/dist/assets/*.css
-          if grep -rn '@import "tailwindcss"' apps/ packages/; then
+          grep -Fq -- '--rin-accent' .rin/dist/web/client/assets/main-*.css
+          grep -Fq 'classic-desktop-bar' .rin/dist/web/client/assets/theme-classic-*.css
+          grep -Fq -- '--rin-accent' .rin/dist/admin/assets/*.css
+          if grep -rn '@import "tailwindcss"' packages/ plugins/; then
             echo "Tailwind CSS import detected. Use Pure Less instead."
             exit 1
           fi
 
       - name: Verify Worker bundle size (< 2.5 MiB gzip)
         run: |
-          SIZE=$(find apps/web/dist/server -maxdepth 3 \( -name "*.mjs" -o -name "*.js" -o -name "*.wasm" \) -print0 | xargs -0 gzip -c | wc -c)
+          SIZE=$(find .rin/dist/web/server -maxdepth 3 \( -name "*.mjs" -o -name "*.js" -o -name "*.wasm" \) -print0 | xargs -0 gzip -c | wc -c)
           echo "Worker bundle gzip size: ${SIZE} bytes"
           if [ "$SIZE" -ge 2621440 ]; then
             echo "Worker bundle gzip size exceeds 2.5 MiB limit"

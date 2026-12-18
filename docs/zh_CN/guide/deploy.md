@@ -49,7 +49,7 @@ SITE_DOMAIN=blog.example.com bun run deploy
 
 ## 媒体存储与可选绑定
 
-- 必需绑定：`DB`（D1 数据库，自动部署脚本默认建在亚太地区 `apac`，可通过 `D1_LOCATION=wnam|enam|weur|eeur|apac|oc` 覆盖）与 `TASK_QUEUE`（Cloudflare Queue，`max_batch_size: 1`；当 `CLOUDFLARE_API_TOKEN` 具备 **Account → Queues → Edit** 权限时由 `deploy-cf.ts` 自动创建并绑定，可通过 `QUEUE_NAME` 覆盖队列名）。
+- 必需绑定：`DB`（D1 数据库，自动部署脚本默认建在亚太地区 `apac`，可通过 `D1_LOCATION=wnam|enam|weur|eeur|apac|oc` 覆盖）与 `TASK_QUEUE`（Cloudflare Queue，`max_batch_size: 1`；当 `CLOUDFLARE_API_TOKEN` 具备 **Account → Queues → Edit** 权限时由 `@openrin/cli` 自动创建并绑定，可通过 `QUEUE_NAME` 覆盖队列名）。
 - Cloudflare R2（推荐）：在 Worker 的 **Bindings** 中添加一个 R2 桶，变量名设为 `MEDIA_BUCKET`（不要与 `SITE_BUCKET` 共用同一个桶），再到 **站点设置** 填写对应的媒体访问域名，例如 `https://media.example.com`。媒体上传默认走签名直传（`presign` → `PUT` → `complete`）。
 - S3 兼容存储：在 **站点设置 → 媒体存储（R2 / S3）** 直接填写 Endpoint、Bucket 和访问密钥即可（支持 AWS SigV4 签名直传）。
 - 可选绑定：在 Dashboard 中绑定 `AI`（Workers AI）、`IMAGES`、`RATE_LIMITER`、`ANALYTICS_ENGINE` 或添加 Cron Trigger 后，Rin 会自动识别并启用它们，后续部署不会覆盖你在 Dashboard 里手动加的绑定。

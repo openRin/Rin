@@ -47,15 +47,15 @@ See [Quick Start](./docs/en_US/guide/quick-start.md) and [Deploy Guide](./docs/e
 
 | Command | Description |
 | :--- | :--- |
-| `bun run dev` | Start unified Vite + Wrangler Worker dev server (`apps/web`) |
-| `bun run dev:admin` | Start standalone Admin SPA Vite dev server (`apps/admin`) |
+| `bun run dev` | Start unified Vite + Wrangler Worker dev server (`openrin dev`) |
+| `bun run dev:admin` | Start standalone Admin SPA Vite dev server (`openrin dev --admin`) |
 | `bun run plugins:sync` | Fetch & generate community plugins configured in `RIN_PLUGINS` |
 | `bun run lint` | Run Biome formatting & lint checks |
 | `bun run check` | Typecheck all workspaces (`TypeScript 7` + `@vue/content-mapper`) |
 | `bun run test` | Run unit & integration tests across packages, web, and scripts |
 | `bun run build` | Sync plugins, build Admin + Web Worker, and assemble embedded `/admin/` |
 | `bun run deploy` | Build and deploy unified Worker, preserve Dashboard bindings, and apply D1 migrations |
-| `bun run mirror:sync-assets` | Upload `apps/web/dist/client` static assets to the `SITE_BUCKET` R2 mirror |
+| `bun run mirror:sync-assets` | Upload `.rin/dist/web/client` static assets to the `SITE_BUCKET` R2 mirror |
 
 ---
 

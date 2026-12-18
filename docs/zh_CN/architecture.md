@@ -11,7 +11,7 @@ Rin 运行在 Cloudflare Workers 和 D1 上。底层只负责和 Cloudflare 平�
 - **第 3 层（核心与 SDK）**：`@openrin/core`、`@openrin/theme-sdk`、`@openrin/admin-runtime` 与 `@openrin/admin-ui`（由 `openRin/sdk` 发布），以及本地 `@openrin/blog-core`（提供博客快速读取器、FTS/标签辅助与 `@openrin/db` 业务表类型扩展）。
 - **第 4 层（主题与服务端空壳）**：`@openrin/theme-classic` 提供默认博客主题，`@openrin/server` 提供纯空壳 API 运行时。
 - **第 5 层（插件工作区）**：`plugins/*` 存放全部 21 个默认内置插件（`admin-console`、`auth`、`turnstile`、`oauth-github`、`entries`、`media`、`renderer-jsx`、`themes`、`tags`、`comments`、`search`、`moments`、`friends`、`analytics`、`analytics-insights`、`ai-summary`、`importer`、`notifications`、`modules`、`mcp`、`r2-mirror`；其中 `admin-console`、`auth`、`entries`、`renderer-jsx`、`modules` 为核心锁定插件，且博客的 `/v1/entries` 接口与首页/归档/文章页 SSR 均由 `entries` 插件自行注册），以及可选官方插件（`db-migrator`），构建时与社区插件一起通过 `RIN_PROFILE`、`RIN_BUILTIN_PLUGINS` 和 `RIN_PLUGINS` 同步打包（详见 [插件架构与清单](./plugins/overview.md)）。
-- **第 6 层（应用入口）**：`apps/web` 是运行在边缘的纯空壳 Worker 入口（导出 `fetch`、`scheduled`、`queue` 与 `email` 四个处理器）；`apps/admin` 是托管在 `/admin/` 下的 100% 纯动态 Vue 3 空壳管理后台（仪表盘、登录、初始化、设置与模块页均由插件注册）。
+- **第 6 层（应用入口）**：由 `rin.config.ts` 与 `@openrin/cli` 驱动，生成 `.rin/generated/*` 并在边缘挂载 `@openrin/web-host`（导出 `fetch`、`scheduled`、`queue` 与 `email` 四个处理器，并通过 `worker-hooks.ts` 接入站点上下文与 R2 镜像钩子）以及 `@openrin/admin-app`（托管在 `/admin/` 下的 Vue 3 动态管理后台）。
 
 社区主题（例如 [Shiue](https://github.com/openRin/theme-shiue)）和社区插件存放在各自独立的仓库中，构建时通过 `RIN_PLUGINS` 一起打包进项目。
 
@@ -24,7 +24,7 @@ flowchart TB
     L3["Layer 3: 核心与 SDK (@openrin/core, theme-sdk, admin-runtime, admin-ui, blog-core)"]
     L4["Layer 4: 主题与服务端空壳 (@openrin/theme-classic, @openrin/server)"]
     L5["Layer 5: 插件工作区 (plugins/*: 21 默认内置 + db-migrator + 社区插件)"]
-    L6["Layer 6: 空壳应用入口 (apps/web Worker, apps/admin Vue 3 SPA)"]
+    L6["Layer 6: 运行时宿主 (@openrin/web-host, @openrin/admin-app)"]
     L1 --> L2 --> L3 --> L4 --> L5 --> L6
 ```
 

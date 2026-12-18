@@ -43,7 +43,7 @@ jobs:
           WORKER_CUSTOM_DOMAINS: ""
           RIN_PLUGINS: ${{ vars.DEMO_RIN_PLUGINS || 'openRin/theme-shiue#main' }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bun scripts/deploy-cf.ts
+        run: bun run deploy
 
       - name: Post-Deploy Smoke Test
         env:

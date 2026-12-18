@@ -23,3 +23,5 @@ export const themeClassicMeta: ThemeMetadata = {
   author: "Rin",
   settingsSchema: themeClassicSettingsSchema,
 };
+
+export default themeClassicMeta;

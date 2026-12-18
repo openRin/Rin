@@ -9,10 +9,7 @@ import { Router } from "@openrin/contracts/router";
 import { prepareCacheEpochBumpStatement, SETTING_KEYS } from "@openrin/core";
 import { prepInsert, type TableRow } from "@openrin/db";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
-import type {
-  StoredTurnstilePublic,
-  TurnstileService,
-} from "@openrin/plugin-turnstile/src/server.ts";
+import type { StoredTurnstilePublic, TurnstileService } from "@openrin/plugin-turnstile/server";
 import type { ServerEnv } from "@openrin/server";
 import { resolveTaskQueue } from "@openrin/server/bindings";
 import { AppError, validationErrorResponse } from "@openrin/server/errors";

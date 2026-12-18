@@ -11,7 +11,7 @@ The workspace is organized as a strict downward Acyclic DAG across six layers:
 - **Layer 3 (Core & SDKs)**: `@openrin/core`, `@openrin/theme-sdk`, `@openrin/admin-runtime`, and `@openrin/admin-ui` (from `openRin/sdk`) plus `@openrin/blog-core` (local blog fast-readers, FTS/tags, and `@openrin/db` table types).
 - **Layer 4 (Themes & server shell)**: `@openrin/theme-classic` provides the default blog theme, and `@openrin/server` provides the empty-shell API runtime.
 - **Layer 5 (Plugins workspace)**: `plugins/*` contains all 21 default built-in plugins (`admin-console`, `auth`, `turnstile`, `oauth-github`, `entries`, `media`, `renderer-jsx`, `themes`, `tags`, `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`, `notifications`, `modules`, `mcp`, `r2-mirror`; with `admin-console`, `auth`, `entries`, `renderer-jsx`, and `modules` locked, and `entries` owning `/v1/entries` plus blog SSR routes) as well as opt-in official plugins (`db-migrator`), bundled alongside community plugins via `RIN_PROFILE`, `RIN_BUILTIN_PLUGINS`, and `RIN_PLUGINS` (see [Architecture & Manifest](./plugins/overview.md)).
-- **Layer 6 (Empty-shell applications)**: `apps/web` is the empty-shell Cloudflare Worker entrypoint (`fetch`, `scheduled`, `queue`, and `email` handlers); `apps/admin` is a 100% pure dynamic Vue 3 shell under `/admin/` where Dashboard, Login, Setup, Settings, and Modules are all mounted from plugins at boot.
+- **Layer 6 (Runtime hosts)**: Driven by `rin.config.ts` and `@openrin/cli`, generating `.rin/generated/*` to mount `@openrin/web-host` at the edge (`fetch`, `scheduled`, `queue`, and `email` handlers with `worker-hooks.ts` wiring site context and R2 mirror hooks) and `@openrin/admin-app` (the dynamic Vue 3 Admin SPA under `/admin/`).
 
 Community themes (such as [Shiue](https://github.com/openRin/theme-shiue)) and plugins live in their own repositories and are bundled in at build time via `RIN_PLUGINS`.
 
@@ -24,7 +24,7 @@ flowchart TB
     L3["Layer 3: Core & SDKs (@openrin/core, theme-sdk, admin-runtime, admin-ui, blog-core)"]
     L4["Layer 4: Themes & Server Shell (@openrin/theme-classic, @openrin/server)"]
     L5["Layer 5: Plugins Workspace (plugins/*: 21 Built-in + db-migrator + Community)"]
-    L6["Layer 6: Empty-Shell Apps (apps/web Worker, apps/admin Vue 3 SPA)"]
+    L6["Layer 6: Runtime Hosts (@openrin/web-host, @openrin/admin-app)"]
     L1 --> L2 --> L3 --> L4 --> L5 --> L6
 ```
 

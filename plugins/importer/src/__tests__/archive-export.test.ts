@@ -3,8 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { RinEnv } from "@openrin/server";
-import { createSqliteD1Mock } from "../../../../apps/web/src/__tests__/server/d1-mock.ts";
-import { createMockTaskQueue } from "../../../../apps/web/src/__tests__/server/test-plugins.ts";
+import { createSqliteD1Mock } from "../../../../tests/server/d1-mock.ts";
+import { createMockTaskQueue } from "../../../../tests/server/test-plugins.ts";
 import {
   buildRinArchiveZip,
   extractInlineDataImagesToRelative,

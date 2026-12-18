@@ -12,12 +12,12 @@ import {
   resolveAllD1Bindings,
 } from "@openrin/server";
 import { handleHealthRequest } from "@openrin/server/health";
-import { createSqliteD1Mock } from "../../../../apps/web/src/__tests__/server/d1-mock.ts";
+import { generateApiDispatchSource } from "../../../../node_modules/@openrin/cli/lib/aot-dispatch-codegen.js";
+import { createSqliteD1Mock } from "../../../../tests/server/d1-mock.ts";
 import {
   createMockTaskQueue,
   TEST_BUILTIN_PLUGINS,
-} from "../../../../apps/web/src/__tests__/server/test-plugins.ts";
-import { generateApiDispatchSource } from "../../../../scripts/lib/aot-dispatch-codegen.ts";
+} from "../../../../tests/server/test-plugins.ts";
 import dbMigratorServerPlugin from "../server.ts";
 import { DB_MIGRATOR_JOB_KEY, type DbMigratorStatusResponse } from "../types.ts";
 

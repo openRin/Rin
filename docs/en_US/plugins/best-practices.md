@@ -203,7 +203,7 @@ ctx.onDispose(
 ### 10. Importing Vue or Hand-Written `<svg>` in Islands vs `@openrin/ui/dom`
 
 ```ts
-// ❌ Bad: Importing Vue in apps/web islands or writing raw <svg> strings
+// ❌ Bad: Importing Vue in plugin islands or writing raw <svg> strings
 // ✅ Good: Zero-Vue vanilla TS with el + lucideSvg
 import { el, lucideSvg } from "@openrin/ui/dom";
 import { Send } from "lucide";

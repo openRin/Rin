@@ -49,7 +49,7 @@ SITE_DOMAIN=blog.example.com bun run deploy
 
 ## Media Storage and Optional Bindings
 
-- Required bindings: `DB` (D1 database; `scripts/deploy-cf.ts` defaults new D1 databases to `apac`, override with `D1_LOCATION=wnam|enam|weur|eeur|apac|oc`) and `TASK_QUEUE` (Cloudflare Queue with `max_batch_size: 1`, created automatically by `deploy-cf.ts` when `CLOUDFLARE_API_TOKEN` includes **Account → Queues → Edit**; override queue name with `QUEUE_NAME`).
+- Required bindings: `DB` (D1 database; `@openrin/cli` defaults new D1 databases to `apac`, override with `D1_LOCATION=wnam|enam|weur|eeur|apac|oc`) and `TASK_QUEUE` (Cloudflare Queue with `max_batch_size: 1`, created automatically by `openrin deploy` when `CLOUDFLARE_API_TOKEN` includes **Account → Queues → Edit**; override queue name with `QUEUE_NAME`).
 - Cloudflare R2 (recommended): Bind an R2 bucket named `MEDIA_BUCKET` (keep it separate from `SITE_BUCKET`), then set your media URL (for example `https://media.example.com`) under **Site Settings**. Uploads use signed PUT URLs (`presign` → `PUT` → `complete`).
 - S3-compatible storage: Enter your Endpoint, Bucket, and credentials under **Site Settings → Media Storage (R2 / S3)** (uses SigV4 presigned `PUT` URLs).
 - Optional bindings: Binding `AI` (Workers AI), `IMAGES`, `RATE_LIMITER`, `ANALYTICS_ENGINE`, or adding a Cron Trigger in the Dashboard enables those features automatically. Subsequent deploys preserve Dashboard-managed bindings.

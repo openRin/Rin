@@ -1,11 +1,11 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "rin-next",
-  "main": "./apps/web/dist/server/index.js",
+  "main": "./.rin/dist/web/server/index.js",
   "no_bundle": true,
   "rules": [{ "type": "ESModule", "globs": ["**/*.js"] }],
   "assets": {
-    "directory": "./apps/web/dist/client",
+    "directory": "./.rin/dist/web/client",
     "binding": "ASSETS"
   },
   "compatibility_date": "2026-09-23",

@@ -4,21 +4,26 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./types": "./src/types.ts"
+    "./types": "./src/types.ts",
+    "./mirror": "./src/mirror.ts",
+    "./mirror-hooks": "./src/mirror-hooks.ts"
   },
   "scripts": {
     "check": "tsc --runExternalCode --noEmit",
     "test": "bun test"
   },
   "dependencies": {
-    "@openrin/contracts": "1.0.1-alpha13",
-    "@openrin/core": "1.0.1-alpha13",
-    "@openrin/plugin-kernel": "1.0.1-alpha13",
-    "@openrin/server": "1.0.1-alpha13",
-    "@openrin/ui": "1.0.1-alpha13",
-    "lucide-vue-next": "^1.0.0",
-    "@openrin/admin-runtime": "1.0.1-alpha13",
-    "@openrin/admin-ui": "1.0.1-alpha13"
+    "@openrin/admin-runtime": "1.0.1-alpha16",
+    "@openrin/admin-ui": "1.0.1-alpha16",
+    "@openrin/blog-core": "workspace:*",
+    "@openrin/contracts": "1.0.1-alpha16",
+    "@openrin/core": "1.0.1-alpha16",
+    "@openrin/i18n": "1.0.1-alpha16",
+    "@openrin/plugin-kernel": "1.0.1-alpha16",
+    "@openrin/server": "1.0.1-alpha16",
+    "@openrin/ui": "1.0.1-alpha16",
+    "@openrin/web-host": "1.0.1-alpha16",
+    "lucide-vue-next": "^1.0.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "latest",

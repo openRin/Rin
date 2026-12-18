@@ -10,11 +10,8 @@ build/
 .turbo/
 .vite/
 .wrangler/
-apps/web/.astro/
-apps/web/dist/
-apps/admin/dist/
+.rin/
 .rin-plugins/
-apps/web/src/generated/styles/
 
 # Environment & Local Secrets
 .env

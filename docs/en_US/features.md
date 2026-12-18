@@ -7,7 +7,7 @@ Rin is an edge-first, modular blogging platform built for Cloudflare Workers, D1
 - **R2 Write-Through Mirror**: When `SITE_BUCKET` is enabled, public pages (posts, archives, RSS/Atom/JSON feeds, and `/sitemap.xml`) are pre-rendered as static files in R2 and served directly through Cloudflare CDN with **0 Worker requests** on static reads. See [R2 Write-Through Mirror](./r2-mirror.md).
 - **Configurable R2 Cache-Control Policy (`r2.cache`)**: Customize `R2CacheConfig` (`r2.cache`) independently for HTML (default `no-cache` with `ETag` / `304` revalidation), feeds (default `public, max-age=300, s-maxage=600`), and media or hashed static assets (`public, max-age=31536000, immutable`).
 - **Zero-JS Reading Pages & Lazy Hydration**: Reading pages without interactive widgets ship zero module scripts. When a post contains code, math, or diagrams, the lightweight enhancer lazily loads Shiki (`prose-shiki.ts`), KaTeX (`prose-katex.ts`, woff2-only), or Mermaid (`prose-mermaid.ts`) on demand.
-- **`<cf-live>` Partial Fragments & Zero-Vue Islands**: Dynamic page fragments such as view counters load on demand via `/_live/boot.js`, `/_live/batch`, and `/_live/f`, while interactive islands (`apps/web/src/islands/*`) run as zero-Vue vanilla TypeScript without turning the page into an SPA.
+- **`<cf-live>` Partial Fragments & Zero-Vue Islands**: Dynamic page fragments such as view counters load on demand via `/_live/boot.js`, `/_live/batch`, and `/_live/f`, while interactive islands (`plugins/*/src/island*.ts`) run as zero-Vue vanilla TypeScript without turning the page into an SPA.
 - **Single-Batch D1 Queries & Read Replicas**: During SSR, `extendPageBatch` combines core and plugin queries into a single D1 batch round-trip. When D1 read replication is enabled, writes attach a short-lived session bookmark cookie (`rin_d1_bm`) so newly saved edits appear immediately on refresh.
 
 ```mermaid
@@ -15,7 +15,7 @@ flowchart TD
     Req["Visitor Request (GET)"] --> MirrorCheck{"R2 Mirror Enabled?"}
     MirrorCheck -->|Yes| CDN["Cloudflare CDN + SITE_BUCKET"]
     CDN -->|Static Hit| StaticResp["Serve Static HTML / Feed (0 Worker Requests)"]
-    MirrorCheck -->|No| Worker["apps/web Worker Entrypoint"]
+    MirrorCheck -->|No| Worker["@openrin/web-host Worker Entrypoint"]
     Worker -->|Static Assets /assets/* /fonts/*| Assets["ASSETS Binding (immutable)"]
     Worker -->|Public Page| EdgeCache{"Edge Cache API Hit & Valid Epoch?"}
     EdgeCache -->|HIT| CacheResp["Return Edge Cache (ETag / 304)"]
@@ -44,7 +44,7 @@ flowchart LR
 
 ## 3. Radically Pluggable Empty-Shell Architecture
 
-- **Pure Empty Shells**: `apps/web`, `apps/admin`, and `@openrin/server` contain no hardcoded blog business logic—Dashboard, Login, Setup, Settings, Modules, and all domain features are mounted as plugins.
+- **Pure Empty Shells**: `@openrin/web-host`, `@openrin/admin-app`, and `@openrin/server` contain no hardcoded blog business logic—Dashboard, Login, Setup, Settings, Modules, and all domain features are mounted as plugins.
 - **18 Default Built-in Plugins + Opt-in Official & External Plugins**: `admin-console`, `auth`, `entries`, `media`, `renderer-jsx`, `themes`, `tags`, `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`, `notifications`, `modules`, and `mcp` live in `plugins/*`, alongside opt-in `db-migrator` (`RIN_PLUGINS="builtin:db-migrator"`) and external extensions like `openrin/theme-shiue`, `openrin/plugin-demo-mode`, and `openrin/plugin-mailbox`.
 - **Identical Manifest, Isolation, Disable & Purge Semantics**: Built-in and community plugins/themes share the same `rin-plugin.json` (`manifestVersion: 2`) contract, table ownership registry, and isolated KV storage, supporting clean runtime **Disable** and full **Purge** (dropping tables, KV keys, and migration records). See [Plugin Architecture & Manifest](./plugins/overview.md).
 - **Build-Time Pruning & One-Click GitHub App Install**: Select or prune plugins at build time via `RIN_BUILTIN_PLUGINS`, `RIN_PLUGINS`, and `RIN_FORCE_PLUGINS`, or install and deploy extensions from Admin via GitHub App configuration (`plugins.github_app`).
@@ -56,7 +56,7 @@ flowchart TB
     L3["Layer 3: Core & SDKs (@openrin/core, theme-sdk, admin-sdk)"]
     L4["Layer 4: Themes & Server Shell (@openrin/theme-classic, @openrin/server)"]
     L5["Layer 5: Plugins Workspace (plugins/*: 18 Built-in + db-migrator + Community)"]
-    L6["Layer 6: Empty-Shell Apps (apps/web Worker, apps/admin Vue 3 SPA)"]
+    L6["Layer 6: Runtime Hosts (@openrin/web-host, @openrin/admin-app)"]
     L1 --> L2 --> L3 --> L4 --> L5 --> L6
 ```
 

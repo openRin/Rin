@@ -15,7 +15,7 @@ Rin's built-in plugins (auth, entries, media, the JSX renderer, and all feature 
 
 ## Dual-Profile Verification (`RIN_PROFILE`)
 
-`apps/web`, `apps/admin`, and `@openrin/server` are zero-business-logic empty shells: `/v1/entries`, `/`, `/archive`, entry detail pages, and the `site:stats` live fragment all live inside `plugins/entries`.
+`@openrin/web-host`, `@openrin/admin-app`, and `@openrin/server` are zero-business-logic empty shells: `/v1/entries`, `/`, `/archive`, entry detail pages, and the `site:stats` live fragment all live inside `plugins/entries`.
 
 At build time, `RIN_PROFILE` switches the same kernel between distinct products:
 

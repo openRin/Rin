@@ -7,7 +7,7 @@ Rin 是一个专为 Cloudflare Workers、D1 与 Queue 打造的边缘优先（Ed
 - **R2 写穿透镜像（Write-Through Mirror）**：启用 `SITE_BUCKET` 后，公开页面（文章、归档、RSS/Atom/JSON Feed 与 `/sitemap.xml`）会预先渲染为静态文件写入 R2 并由 Cloudflare CDN 直接分发，静态读取实现 **0 Worker 请求消耗**。详情参见 [R2 写穿透镜像](./r2-mirror.md)。
 - **细粒度 R2 缓存策略（`r2.cache`）**：通过 `r2.cache` 设置（`R2CacheConfig`）分别控制 HTML（默认 `no-cache` 配合 `ETag` / `304` 协商缓存）、订阅源（默认 `public, max-age=300, s-maxage=600`）以及媒体与哈希静态资源（`public, max-age=31536000, immutable`）的缓存头。
 - **零 JS 纯净阅读页与按需水合**：不含交互组件的阅读页不输出模块化脚本；仅当文章存在对应内容时，才由轻量增强器按需懒加载 Shiki 代码高亮（`prose-shiki.ts`）、KaTeX 数学公式（`prose-katex.ts`，仅保留 woff2 字体）或 Mermaid 图表（`prose-mermaid.ts`）。
-- **`<cf-live>` 局部动态片段与零 Vue 岛屿**：阅读页中的阅读计数等局部动态区块通过 `/_live/boot.js`、`/_live/batch` 与 `/_live/f` 按需加载，客户端交互岛屿（`apps/web/src/islands/*`）采用纯原生 TypeScript 编写，避免整页水合。
+- **`<cf-live>` 局部动态片段与零 Vue 岛屿**：阅读页中的阅读计数等局部动态区块通过 `/_live/boot.js`、`/_live/batch` 与 `/_live/f` 按需加载，客户端交互岛屿（`plugins/*/src/island*.ts`）采用纯原生 TypeScript 编写，避免整页水合。
 - **单批次 D1 查询与只读副本**：SSR 阶段通过 `extendPageBatch` 将页面与插件所需数据合并为单批次 D1 查询，降低往返延迟；开启 D1 只读副本时，写操作自动附带短暂的会话书签 Cookie（`rin_d1_bm`），确保作者保存后立即刷新即可读取最新内容。
 
 ```mermaid
@@ -15,7 +15,7 @@ flowchart TD
     Req["访客请求 (GET)"] --> MirrorCheck{"是否启用 R2 镜像?"}
     MirrorCheck -->|是| CDN["Cloudflare CDN + SITE_BUCKET"]
     CDN -->|静态命中| StaticResp["直接返回静态 HTML / Feed (0 Worker 请求)"]
-    MirrorCheck -->|否| Worker["apps/web Worker 入口"]
+    MirrorCheck -->|否| Worker["@openrin/web-host Worker 入口"]
     Worker -->|静态资源 /assets/* /fonts/*| Assets["ASSETS 绑定 (immutable)"]
     Worker -->|公开页面| EdgeCache{"命中边缘 Cache API 且 Epoch 有效?"}
     EdgeCache -->|HIT| CacheResp["返回边缘缓存 (ETag / 304)"]
@@ -44,7 +44,7 @@ flowchart LR
 
 ## 3. 彻底可插拔的空壳架构
 
-- **纯空壳运行时**：`apps/web`、`apps/admin` 与 `@openrin/server` 均为不包含博客业务逻辑的纯空壳容器，仪表盘、登录、初始化、站点设置与模块管理等全部界面与功能均通过插件注入。
+- **纯空壳运行时**：`@openrin/web-host`、`@openrin/admin-app` 与 `@openrin/server` 均为不包含博客业务逻辑的纯空壳容器，仪表盘、登录、初始化、站点设置与模块管理等全部界面与功能均通过插件注入。
 - **21 个默认内置插件 + 可选官方插件**：`admin-console`、`auth`、`turnstile`、`oauth-github`、`entries`、`media`、`renderer-jsx`、`themes`、`tags`、`comments`、`search`、`moments`、`friends`、`analytics`、`analytics-insights`、`ai-summary`、`importer`、`notifications`、`modules`、`mcp`、`r2-mirror` 位于 `plugins/*` 工作区；另提供按需启用的官方插件 `db-migrator`（通过 `RIN_PLUGINS="builtin:db-migrator"` 显式启用），以及 `openrin/theme-shiue`、`openrin/plugin-demo-mode`、`openrin/plugin-mailbox` 等扩展。
 - **统一契约与隔离语义**：内置插件与社区插件/主题共享完全一致的 `rin-plugin.json`（`manifestVersion: 2`）清单规范、表归属登记与 KV 隔离机制，支持运行时随时 **禁用（Disable）** 或 **彻底清理（Purge）** 全部表、KV 与迁移记录。详见 [插件架构概览](./plugins/overview.md)。
 - **构建期裁剪与 GitHub App 一键安装**：通过 `RIN_BUILTIN_PLUGINS`、`RIN_PLUGINS` 与 `RIN_FORCE_PLUGINS` 在构建期静态裁剪或合入社区扩展；后台支持通过 GitHub App 配置（`plugins.github_app`）触发一键安装与部署。
@@ -56,7 +56,7 @@ flowchart TB
     L3["Layer 3: 共享核心与 SDK (@openrin/core, theme-sdk, admin-sdk)"]
     L4["Layer 4: 主题与空壳服务端 (@openrin/theme-classic, @openrin/server)"]
     L5["Layer 5: 插件工作区 (plugins/*: 21 个默认内置插件 + 可选官方插件 + 社区插件)"]
-    L6["Layer 6: 空壳应用入口 (apps/web Worker, apps/admin Vue 3 SPA)"]
+    L6["Layer 6: 运行时宿主 (@openrin/web-host, @openrin/admin-app)"]
     L1 --> L2 --> L3 --> L4 --> L5 --> L6
 ```
 

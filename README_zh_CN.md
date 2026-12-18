@@ -47,15 +47,15 @@ bun run dev
 
 | 命令 | 说明 |
 | :--- | :--- |
-| `bun run dev` | 启动 Web + API 本地开发服务器（`apps/web`） |
-| `bun run dev:admin` | 启动独立管理后台开发服务器（`apps/admin`） |
+| `bun run dev` | 启动 Web + API 本地开发服务器（`openrin dev`） |
+| `bun run dev:admin` | 启动独立管理后台开发服务器（`openrin dev --admin`） |
 | `bun run plugins:sync` | 拉取并生成 `RIN_PLUGINS` 指定的社区插件代码 |
 | `bun run lint` | 运行 Biome 格式与代码规范检查 |
 | `bun run check` | 检查全部工作区类型（`TypeScript 7` + `@vue/content-mapper`） |
 | `bun run test` | 运行全部单元与集成测试 |
 | `bun run build` | 同步插件、构建管理后台与 Web Worker 并组装 `/admin/` |
 | `bun run deploy` | 构建并部署一体化 Worker、保留 Dashboard 绑定并自动应用 D1 迁移 |
-| `bun run mirror:sync-assets` | 将 `apps/web/dist/client` 静态资源同步上传至 `SITE_BUCKET` R2 镜像桶 |
+| `bun run mirror:sync-assets` | 将 `.rin/dist/web/client` 静态资源同步上传至 `SITE_BUCKET` R2 镜像桶 |
 
 ---
 

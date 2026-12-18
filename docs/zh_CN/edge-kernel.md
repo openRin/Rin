@@ -15,7 +15,7 @@ Rin 内置的认证、文章、媒体库、渲染器以及所有功能插件都�
 
 ## 双形态构建验证（`RIN_PROFILE`）
 
-`apps/web`、`apps/admin` 与 `@openrin/server` 均为零业务空壳：博客的 `/v1/entries` 接口、首页 `/`、归档 `/archive`、文章详情页与 `site:stats` 实时片段已全部下沉到 `plugins/entries` 中。
+`@openrin/web-host`、`@openrin/admin-app` 与 `@openrin/server` 均为零业务空壳：博客的 `/v1/entries` 接口、首页 `/`、归档 `/archive`、文章详情页与 `site:stats` 实时片段已全部下沉到 `plugins/entries` 中。
 
 构建时可通过 `RIN_PROFILE` 在同一套内核上切换完全不同的产品形态：
 

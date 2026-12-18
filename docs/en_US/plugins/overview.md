@@ -11,19 +11,19 @@ Rin keeps all 21 default built-in plugins (`admin-console`, `auth`, `turnstile`,
 
 ## Build-Time Sync & Multi-Target Bundle Splitting
 
-Each time you run `bun run build` (or `bun run plugins:sync`), `scripts/fetch-plugins.ts` processes `RIN_BUILTIN_PLUGINS`, `RIN_PLUGINS`, and `RIN_FORCE_PLUGINS`:
+Each time you run `bun run build` (or `bun run plugins:sync`), `@openrin/cli` reads `rin.config.ts` along with `RIN_BUILTIN_PLUGINS`, `RIN_PLUGINS`, and `RIN_FORCE_PLUGINS`:
 
 1. Fetches archives from GitHub (using `GITHUB_TOKEN` for private repos) or copies directories referenced with `local:` / `builtin:`.
 2. Validates each `rin-plugin.json` (`manifestVersion: 2`) against `RinPluginManifestSchema`, checking entrypoints and duplicate IDs.
-3. Generates `apps/web/src/generated/*` and `apps/admin/src/generated/*`, wiring `server`, `ssr`, `admin`, `islands`, `styles`, and `migrations` into their respective bundles, and emits an AOT (Ahead-of-Time) route bitmask and event subscriber table from `serverCapabilities`.
+3. Generates `.rin/generated/*`, wiring `server`, `ssr`, `admin`, `islands`, `styles`, and `migrations` into `@openrin/web-host` and `@openrin/admin-app`, and emits an AOT (Ahead-of-Time) route bitmask and event subscriber table from `serverCapabilities`.
 
 ```mermaid
 flowchart LR
-  ENV["Env: RIN_BUILTIN_PLUGINS / RIN_PLUGINS / RIN_FORCE_PLUGINS"] --> SYNC["scripts/fetch-plugins.ts"]
+  ENV["Env: RIN_BUILTIN_PLUGINS / RIN_PLUGINS / RIN_FORCE_PLUGINS"] --> SYNC["@openrin/cli (openrin sync)"]
   SYNC --> MANIFEST["Validate rin-plugin.json (manifestVersion: 2)"]
   MANIFEST --> SERVER["server entry + migrations + AOT dispatch"]
-  MANIFEST --> SSR["ssr entry (apps/web)"]
-  MANIFEST --> ADMIN["admin entry + configSchema (apps/admin)"]
+  MANIFEST --> SSR["ssr entry (@openrin/web-host)"]
+  MANIFEST --> ADMIN["admin entry + configSchema (@openrin/admin-app)"]
   MANIFEST --> ISLANDS["islands zero-Vue client scripts"]
   MANIFEST --> STYLES["styles (.less stylesheet entry)"]
 ```

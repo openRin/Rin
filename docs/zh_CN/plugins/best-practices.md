@@ -203,7 +203,7 @@ ctx.onDispose(
 ### 10. 在客户端岛屿中引入 Vue 或手写 `<svg>` vs 零框架 `@openrin/ui/dom`
 
 ```ts
-// ❌ Bad: 在 apps/web 的 island 中引入 Vue，或手写 <svg> 字符串
+// ❌ Bad: 在插件 island 中引入 Vue，或手写 <svg> 字符串
 // ✅ Good: 使用 @openrin/ui/dom 的 el + lucideSvg
 import { el, lucideSvg } from "@openrin/ui/dom";
 import { Send } from "lucide";
