@@ -1,7 +1,7 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "types": ["@cloudflare/workers-types", "bun", "vite/client"]
+    "types": ["node", "@cloudflare/workers-types", "bun", "vite/client"]
   },
   "contentMappers": [
     {

@@ -1,27 +1,42 @@
 {
   "name": "@openrin/theme-classic",
-  "version": "1.0.1-alpha23",
+  "version": "1.0.1-alpha24",
+  "description": "Classic floating navbar, soft canvas, and borderless rounded cards.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/openRin/Rin.git",
+    "directory": "packages/theme-classic"
+  },
+  "homepage": "https://github.com/openRin/Rin#readme",
+  "bugs": {
+    "url": "https://github.com/openRin/Rin/issues"
+  },
   "private": true,
-  "sideEffects": false,
+  "sideEffects": [
+    "**/*.less",
+    "**/*.css"
+  ],
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
     "./meta": "./src/meta.ts",
-    "./styles/classic.less": "./src/styles/classic.less"
+    "./styles/classic.less": "./src/styles/classic.less",
+    "./rin.plugin.json": "./rin.plugin.json"
   },
   "scripts": {
     "check": "tsc --noEmit",
     "test": "bun test"
   },
   "dependencies": {
-    "@openrin/contracts": "1.0.1-alpha23",
-    "@openrin/i18n": "1.0.1-alpha23",
-    "@openrin/theme-sdk": "1.0.1-alpha23",
-    "@openrin/ui": "1.0.1-alpha23",
+    "@openrin/contracts": "1.0.1-alpha24",
+    "@openrin/i18n": "1.0.1-alpha24",
+    "@openrin/theme-sdk": "1.0.1-alpha24",
+    "@openrin/ui": "1.0.1-alpha24",
     "lucide": "^1.0.0",
-    "@openrin/jsx": "1.0.1-alpha23"
+    "@openrin/jsx": "1.0.1-alpha24"
   },
   "devDependencies": {
     "@openrin/blog-core": "workspace:*",

@@ -35,6 +35,7 @@ function Brand({
           src={site.siteAvatar}
           alt={site.siteName}
           size="xs"
+          loading="eager"
           class={cx(
             "classic-brand-avatar",
             compact && "is-compact",

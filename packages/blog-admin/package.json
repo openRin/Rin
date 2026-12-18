@@ -1,10 +1,22 @@
 {
   "name": "@openrin/blog-admin",
-  "version": "1.0.1-alpha23",
+  "version": "1.0.1-alpha24",
   "description": "Blog-specific admin editor, AI translation, and media upload helpers for Rin Admin plugins.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/openRin/Rin.git",
+    "directory": "packages/blog-admin"
+  },
+  "homepage": "https://github.com/openRin/Rin#readme",
+  "bugs": {
+    "url": "https://github.com/openRin/Rin/issues"
+  },
   "private": true,
-  "sideEffects": false,
+  "sideEffects": [
+    "**/*.less",
+    "**/*.css"
+  ],
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
@@ -19,16 +31,16 @@
     "vue": "^3.5.0"
   },
   "dependencies": {
-    "@openrin/contracts": "1.0.1-alpha23",
-    "@openrin/i18n": "1.0.1-alpha23",
-    "@openrin/markdown": "1.0.1-alpha23",
-    "@openrin/ui": "1.0.1-alpha23",
+    "@openrin/contracts": "1.0.1-alpha24",
+    "@openrin/i18n": "1.0.1-alpha24",
+    "@openrin/markdown": "1.0.1-alpha24",
+    "@openrin/ui": "1.0.1-alpha24",
     "lucide-vue-next": "^1.0.0",
-    "@openrin/admin-runtime": "1.0.1-alpha23",
-    "@openrin/admin-ui": "1.0.1-alpha23"
+    "@openrin/admin-runtime": "1.0.1-alpha24",
+    "@openrin/admin-ui": "1.0.1-alpha24",
+    "@openrin/blog-core": "workspace:*"
   },
   "devDependencies": {
-    "@openrin/blog-core": "workspace:*",
     "@types/bun": "latest",
     "@vitejs/plugin-vue": "^6.1.1",
     "@vue/content-mapper": "4.0.0-alpha.12",

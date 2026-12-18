@@ -47,6 +47,24 @@ export CLOUDFLARE_ACCOUNT_ID=...
 SITE_DOMAIN=blog.example.com bun run deploy
 ```
 
+## 轻量模板与版本频道
+
+如果你不想 Fork 整个单体仓库，可以直接使用只包含少量配置文件的轻量模板仓库，通过单个 `@openrin/preset-blog` 依赖完成构建与部署：
+
+1. 在 `package.json` 中仅声明 `@openrin/preset-blog` 依赖，在 `rin.config.ts` 中导出 `defineBlogAppConfig()`。
+2. 在仓库 **Actions → Variables** 中设置 `RIN_VERSION` 选择要跟随的发布频道或精确版本，无需手动同步上游源码：
+
+| `RIN_VERSION` 取值 | 发布频道 | 适用场景 |
+| :--- | :--- | :--- |
+| `release`（或 `latest`） | 正式稳定版 | 生产博客站点（推荐） |
+| `beta` | 测试候选版 | 提前验证即将发布的稳定版本 |
+| `alpha` | 预览版 | 抢先体验新特性 |
+| `nightly` | 每日构建版 | 每天 UTC 01:30 自动构建的最新快照 |
+| `dev` | 开发提交版 | 每次 `next` 分支提交后自动发布 |
+| `1.0.1-alpha24` | 锁定精确版本 | 需要完全冻结依赖版本时使用 |
+
+3. 本地或 CI 中直接运行 `openrin build` 与 `openrin deploy` 即可完成构建、D1/Queue 初始化与 R2 镜像同步。
+
 ## 媒体存储与可选绑定
 
 - 必需绑定：`DB`（D1 数据库，自动部署脚本默认建在亚太地区 `apac`，可通过 `D1_LOCATION=wnam|enam|weur|eeur|apac|oc` 覆盖）与 `TASK_QUEUE`（Cloudflare Queue，`max_batch_size: 1`；当 `CLOUDFLARE_API_TOKEN` 具备 **Account → Queues → Edit** 权限时由 `@openrin/cli` 自动创建并绑定，可通过 `QUEUE_NAME` 覆盖队列名）。

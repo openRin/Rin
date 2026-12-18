@@ -15,7 +15,7 @@ The workspace is organized as a strict downward Acyclic DAG across six layers:
 
 Community themes (such as [Shiue](https://github.com/openRin/theme-shiue)) and plugins live in their own repositories and are bundled in at build time via `RIN_PLUGINS`.
 
-> **Standalone SDK Repository ([`openRin/sdk`](https://github.com/openRin/sdk))**: All 25 shared packages (foundation primitives, edge kernel, core/theme/admin runtimes, empty-shell server, 9 platform core plugins, `@openrin/web-host`, `@openrin/admin-app`, and `@openrin/cli`) are maintained and published from `openRin/sdk` and consumed at exact pinned npm versions (currently `1.0.1-alpha23`), keeping lower layers cleanly decoupled while application repos (`openRin/Rin`, `openRin/stats`, `openRin/docs`) focus strictly on domain packages and plugins.
+> **Standalone SDK Repository ([`openRin/sdk`](https://github.com/openRin/sdk)) & Publishable Blog Preset**: All 25 shared packages (foundation primitives, edge kernel, core/theme/admin runtimes, empty-shell server, 9 platform core plugins, `@openrin/web-host`, `@openrin/admin-app`, and `@openrin/cli`) are maintained and published from `openRin/sdk` and consumed at exact pinned npm versions (currently `1.0.1-alpha24`). In parallel, `openRin/Rin` publishes all 15 blog domain packages (`@openrin/blog-core`, `@openrin/blog-admin`, `@openrin/theme-classic`, and 12 `@openrin/plugin-*` blog plugins) plus the all-in-one `@openrin/preset-blog` package across 5 npm release channels (`release`/`latest`, `beta`, `alpha`, `nightly`, `dev`), enabling thin template repositories to build and deploy with a single dependency and `RIN_VERSION`.
 
 ```mermaid
 flowchart TB

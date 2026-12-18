@@ -1,0 +1,216 @@
+name: Publish @openrin/* Blog Packages
+
+on:
+  push:
+    branches:
+      - next
+    tags:
+      - "v*"
+  schedule:
+    - cron: "30 1 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Run npm publish --dry-run without publishing"
+        type: boolean
+        default: true
+      dist_tag:
+        description: "npm dist-tag (e.g. latest, release, beta, alpha, nightly, dev)"
+        type: string
+        default: "latest"
+  repository_dispatch:
+    types:
+      - sdk-published
+
+concurrency:
+  group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/next' && 'publish-blog-dev' || format('publish-blog-{0}-{1}', github.event_name, github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/next' }}
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    name: Build, Verify & Publish @openrin/* Blog Packages
+    if: github.repository == 'openRin/Rin'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Resolve Release Channel & Version
+        id: resolve
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          INPUT_DIST_TAG: ${{ inputs.dist_tag }}
+          DISPATCH_SDK_VERSION: ${{ github.event.client_payload.sdk_version }}
+          DISPATCH_DIST_TAG: ${{ github.event.client_payload.dist_tag }}
+        run: |
+          PKG_VER=$(bun -e 'console.log(JSON.parse(await Bun.file("package.json").text()).version)')
+          BASE_VER="${PKG_VER%%-*}"
+          SHORT_SHA=$(git rev-parse --short=7 HEAD)
+          SHOULD_PUBLISH="true"
+          BUMP_VERSION=""
+          SDK_VERSION=""
+          DIST_TAG="latest"
+          EXTRA_TAGS=""
+
+          infer_tag() {
+            local ver="$1"
+            if [[ "${ver}" == *-alpha* ]]; then
+              echo "alpha"
+            elif [[ "${ver}" == *-beta* ]] || [[ "${ver}" == *-rc* ]]; then
+              echo "beta"
+            elif [[ "${ver}" == *-nightly* ]]; then
+              echo "nightly"
+            elif [[ "${ver}" == *-dev* ]]; then
+              echo "dev"
+            elif [[ "${ver}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "latest"
+            else
+              echo "next"
+            fi
+          }
+
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG_VER="${GITHUB_REF_NAME#v}"
+            if [ "${TAG_VER}" != "${PKG_VER}" ]; then
+              echo "Tag version (${TAG_VER}) does not match package.json version (${PKG_VER}). Run: bun run blog:version ${TAG_VER}"
+              exit 1
+            fi
+            DIST_TAG="$(infer_tag "${TAG_VER}")"
+            if [ "${DIST_TAG}" = "latest" ]; then
+              EXTRA_TAGS="release"
+            fi
+          elif [ "${EVENT_NAME}" = "push" ] && [ "${GITHUB_REF}" = "refs/heads/next" ]; then
+            if git tag --points-at HEAD 'v*' | grep -q .; then
+              echo "Skipping dev publish: HEAD already has a v* release tag."
+              SHOULD_PUBLISH="false"
+            elif [ -n "${BEFORE_SHA}" ] && [ "${BEFORE_SHA}" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+              if ! git diff --name-only "${BEFORE_SHA}" HEAD | grep -vE '(^docs/|\.md$|^LICENSE$)' | grep -q .; then
+                echo "Skipping dev publish: only documentation files changed."
+                SHOULD_PUBLISH="false"
+              fi
+            fi
+            if [ "${SHOULD_PUBLISH}" = "true" ]; then
+              TS=$(date -u +%Y%m%d%H%M)
+              BUMP_VERSION="${BASE_VER}-dev.${TS}.${SHORT_SHA}"
+              DIST_TAG="dev"
+            fi
+          elif [ "${EVENT_NAME}" = "schedule" ]; then
+            TODAY=$(date -u +%Y%m%d)
+            BUMP_VERSION="${BASE_VER}-nightly.${TODAY}"
+            DIST_TAG="nightly"
+            HEAD_TS=$(git show -s --format=%ct HEAD)
+            SKIP_NIGHTLY=$(bun -e '
+              const target = process.argv[1];
+              const headSec = Number(process.argv[2]);
+              const tagsProc = Bun.spawnSync(["npm", "view", "@openrin/preset-blog", "dist-tags", "--json"], { stdout: "pipe", stderr: "pipe" });
+              if (tagsProc.exitCode !== 0) process.exit(0);
+              const tags = JSON.parse(tagsProc.stdout.toString()) as Record<string, string>;
+              const current = tags.nightly;
+              if (!current) process.exit(0);
+              if (current === target) { console.log("same-date"); process.exit(0); }
+              const timeProc = Bun.spawnSync(["npm", "view", "@openrin/preset-blog", "time", "--json"], { stdout: "pipe", stderr: "pipe" });
+              if (timeProc.exitCode !== 0) process.exit(0);
+              const times = JSON.parse(timeProc.stdout.toString()) as Record<string, string>;
+              const publishedMs = times[current] ? Date.parse(times[current]) : 0;
+              if (publishedMs && Math.floor(publishedMs / 1000) >= headSec) {
+                console.log("no-new-commits");
+              }
+            ' "${BUMP_VERSION}" "${HEAD_TS}" || true)
+            if [ -n "${SKIP_NIGHTLY}" ]; then
+              echo "Skipping nightly publish (${SKIP_NIGHTLY})."
+              SHOULD_PUBLISH="false"
+            fi
+          elif [ "${EVENT_NAME}" = "repository_dispatch" ]; then
+            SDK_VERSION="${DISPATCH_SDK_VERSION}"
+            if [ -z "${SDK_VERSION}" ]; then
+              echo "Missing client_payload.sdk_version for sdk-published dispatch."
+              exit 1
+            fi
+            DIST_TAG="${DISPATCH_DIST_TAG:-$(infer_tag "${SDK_VERSION}")}"
+            if [ "${DIST_TAG}" = "latest" ]; then
+              EXTRA_TAGS="release"
+            fi
+            if [ "${DIST_TAG}" = "dev" ]; then
+              TS=$(date -u +%Y%m%d%H%M)
+              BUMP_VERSION="${BASE_VER}-dev.${TS}.${SHORT_SHA}"
+            elif [ "${DIST_TAG}" = "nightly" ]; then
+              TODAY=$(date -u +%Y%m%d)
+              BUMP_VERSION="${BASE_VER}-nightly.${TODAY}"
+            else
+              BUMP_VERSION="${SDK_VERSION}"
+            fi
+          elif [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            DIST_TAG="${INPUT_DIST_TAG:-latest}"
+            if [ "${DIST_TAG}" = "latest" ]; then
+              EXTRA_TAGS="release"
+            fi
+          fi
+
+          echo "should_publish=${SHOULD_PUBLISH}" >> "$GITHUB_OUTPUT"
+          echo "bump_version=${BUMP_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "sdk_version=${SDK_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "dist_tag=${DIST_TAG}" >> "$GITHUB_OUTPUT"
+          echo "extra_tags=${EXTRA_TAGS}" >> "$GITHUB_OUTPUT"
+          echo "Resolved: should_publish=${SHOULD_PUBLISH} bump_version=${BUMP_VERSION:-<none>} sdk_version=${SDK_VERSION:-<none>} dist_tag=${DIST_TAG} extra_tags=${EXTRA_TAGS:-<none>}"
+
+      - name: Apply Channel Version (SDK Dispatch)
+        if: steps.resolve.outputs.should_publish == 'true' && steps.resolve.outputs.sdk_version != ''
+        run: bun run blog:version "${{ steps.resolve.outputs.bump_version }}" --sdk "${{ steps.resolve.outputs.sdk_version }}"
+
+      - name: Install Dependencies (SDK Dispatch)
+        if: steps.resolve.outputs.should_publish == 'true' && steps.resolve.outputs.sdk_version != ''
+        run: bun install --no-cache
+
+      - name: Install Dependencies
+        if: steps.resolve.outputs.should_publish == 'true' && steps.resolve.outputs.sdk_version == ''
+        run: bun install --frozen-lockfile
+
+      - name: Apply Channel Version
+        if: steps.resolve.outputs.should_publish == 'true' && steps.resolve.outputs.bump_version != '' && steps.resolve.outputs.sdk_version == ''
+        run: bun run blog:version "${{ steps.resolve.outputs.bump_version }}"
+
+      - if: steps.resolve.outputs.should_publish == 'true'
+        run: bun run plugins:sync
+
+      - if: steps.resolve.outputs.should_publish == 'true'
+        run: bun run lint
+
+      - if: steps.resolve.outputs.should_publish == 'true'
+        run: bun run check
+
+      - if: steps.resolve.outputs.should_publish == 'true'
+        run: bun run test
+
+      - if: steps.resolve.outputs.should_publish == 'true'
+        run: bun run blog:verify
+
+      - name: Publish @openrin/* Blog Packages to npm
+        if: steps.resolve.outputs.should_publish == 'true'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          FLAGS="--skip-build --skip-existing --provenance --tag ${{ steps.resolve.outputs.dist_tag }}"
+          if [ -n "${{ steps.resolve.outputs.extra_tags }}" ]; then
+            FLAGS="$FLAGS --extra-tags ${{ steps.resolve.outputs.extra_tags }}"
+          fi
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+            FLAGS="$FLAGS --dry-run"
+          fi
+          bun scripts/publish-blog.ts publish $FLAGS

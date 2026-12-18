@@ -169,7 +169,7 @@ export async function uploadMirrorAssets(params: {
   return uploadCollectedMirrorAssets(collectMirrorAssetFiles(params.clientDistDir), params);
 }
 
-if (import.meta.main) {
+if ((import.meta as { main?: boolean }).main) {
   const root = process.cwd();
   const { siteBucketName } = resolveMirrorConfig(
     process.env,

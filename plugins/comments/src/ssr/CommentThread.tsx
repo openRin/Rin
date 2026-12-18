@@ -67,6 +67,7 @@ export function CommentThread({ comment, byId, childrenByParent, depth, t, visit
             class="rin-comment-reply-btn"
             data-rin-comment-reply-id={comment.id}
             data-rin-comment-reply-name={comment.authorName}
+            data-rin-island-trigger="Comments"
           >
             <Icon icon={Reply} size={12} />
             <Text size="xs" tone="muted">

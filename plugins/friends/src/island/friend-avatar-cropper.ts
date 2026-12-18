@@ -90,7 +90,7 @@ export function createFriendAvatarCropper(options: {
     max: "3",
     step: "0.01",
     value: "1",
-    "aria-label": t("adminAvatar.zoom"),
+    "aria-label": t("avatarPicker.zoom"),
     class: "rin-avatar-crop-zoom",
     onInput: () => {
       const val = Number.parseFloat(zoomRange.value);
@@ -158,11 +158,11 @@ export function createFriendAvatarCropper(options: {
       dataset: { variant: "primary", size: "sm" },
       onClick: () => void confirmCrop(),
     },
-    t("adminAvatar.confirmCrop"),
+    t("avatarPicker.confirmCrop"),
   );
 
   const cropDialog = createDialog({
-    title: t("adminAvatar.cropTitle"),
+    title: t("avatarPicker.cropTitle"),
     size: "sm",
     topLayer: true,
     body: el(
@@ -200,7 +200,7 @@ export function createFriendAvatarCropper(options: {
     try {
       decoded = await decodeImageFile(file);
     } catch {
-      if (seq === decodeSeq) showToast(t("adminAvatar.invalidType"), "error");
+      if (seq === decodeSeq) showToast(t("avatarPicker.invalidType"), "error");
       return;
     }
     if (seq !== decodeSeq) {
@@ -241,7 +241,7 @@ export function createFriendAvatarCropper(options: {
       cropDialog.close();
       onCropped(nextSource, cropped);
     } catch {
-      showToast(t("adminAvatar.uploadFailed"), "error");
+      showToast(t("avatarPicker.uploadFailed"), "error");
     } finally {
       cropConfirmBtn.disabled = false;
     }

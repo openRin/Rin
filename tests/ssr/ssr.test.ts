@@ -37,6 +37,8 @@ const manifest: WebAssetManifest = {
   themeCss: { classic: "/classic.css", custom: "/custom.css" },
   islandsEntry: "/islands.js",
   enhancerEntry: "/enhancer.js",
+  enhancerPreloads: ["/enhancer.js", "/shared.js"],
+  islandsPreloads: ["/islands.js", "/shared.js"],
   islandPreloads: {
     Search: ["/search.js", "/vue.js"],
     Comments: ["/comments.js", "/vue.js"],
@@ -53,17 +55,18 @@ describe("buildAssetNodes", () => {
     expect(html).not.toContain("modulepreload");
   });
 
-  test("enhancing prose or recording visits needs only the enhancer", async () => {
+  test("enhancing prose or recording visits preloads only the enhancer graph", async () => {
     const { headAssets, bodyEndAssets } = buildAssetNodes(manifest, "classic", new Set(), true);
     const html = await renderHtmlDocument([headAssets, bodyEndAssets]);
     expect(html).toContain(
       '<script type="module" data-cfasync="false" src="/enhancer.js"></script>',
     );
+    expect(html).toContain('rel="modulepreload" href="/enhancer.js"');
     expect(html).not.toContain("/islands.js");
-    expect(html).not.toContain("modulepreload");
+    expect(html).not.toContain("/search.js");
   });
 
-  test("search preloads only its own dependencies and boots islands", async () => {
+  test("islands boot without eagerly preloading lazy island chunks", async () => {
     const { headAssets, bodyEndAssets } = buildAssetNodes(
       manifest,
       "custom",
@@ -71,8 +74,8 @@ describe("buildAssetNodes", () => {
       false,
     );
     const head = await renderHtmlDocument(headAssets);
-    expect(head).toContain('rel="modulepreload" href="/search.js"');
-    expect(head).toContain('rel="modulepreload" href="/vue.js"');
+    expect(head).toContain('rel="modulepreload" href="/islands.js"');
+    expect(head).not.toContain("/search.js");
     expect(head).not.toContain("/comments.js");
     expect(head).not.toContain("/apply.js");
     const body = await renderHtmlDocument(bodyEndAssets);
@@ -82,7 +85,7 @@ describe("buildAssetNodes", () => {
     expect(body).not.toContain("/enhancer.js");
   });
 
-  test("multiple islands share preloads and boot after the enhancer", async () => {
+  test("enhancer and islands deduplicate shared preloads and boot in order", async () => {
     const { headAssets, bodyEndAssets } = buildAssetNodes(
       manifest,
       "classic",
@@ -90,7 +93,7 @@ describe("buildAssetNodes", () => {
       true,
     );
     const head = await renderHtmlDocument(headAssets);
-    expect(head.match(/href="\/vue.js"/g)).toHaveLength(1);
+    expect(head.match(/href="\/shared.js"/g)).toHaveLength(1);
     const body = await renderHtmlDocument(bodyEndAssets);
     expect(body).toMatch(/enhancer\.js.*islands\.js/);
   });

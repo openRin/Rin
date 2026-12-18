@@ -164,6 +164,7 @@ export function createPublicAnalyticsRoutes(getVisitSink?: AnalyticsVisitSinkPro
     validateJson(RecordVisitSchema, "analytics.invalidVisitPayload"),
     async (c) => {
       c.header("X-Rin-Cache-Scope", "none");
+      c.header("X-Rin-Skip-D1-Bookmark", "1");
       const db = c.get("rawDb");
       const timing = c.get("timing");
       const { entryId, path } = c.req.valid<InferOutput<typeof RecordVisitSchema>>("json");

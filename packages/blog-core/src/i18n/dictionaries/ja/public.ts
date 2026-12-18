@@ -78,4 +78,21 @@ export const blogPublic = {
     approvedNotice: "コメントを公開しました！",
     authorBadge: "著者",
   },
+  avatarPicker: {
+    chooseFile: "画像を選択",
+    downloadFromUrl: "URLから取得",
+    cropCurrent: "トリミング",
+    downloading: "取得中...",
+    clear: "クリア",
+    dropHint: "クリックまたは画像をドロップしてトリミング・アップロード",
+    cropTitle: "画像をトリミング",
+    zoom: "拡大縮小",
+    confirmCrop: "トリミングを適用",
+    invalidType: "有効な画像ファイルを選択してください",
+    fileTooLarge: "画像サイズが上限を超えています",
+    invalidUrl: "有効な http(s) 画像 URL を入力してください",
+    corsError:
+      "ブラウザから直接取得できません（CORS 制限の可能性）。端末に保存してからアップロードしてください。",
+    uploadFailed: "アップロードに失敗しました",
+  },
 } as const;

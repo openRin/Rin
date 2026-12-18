@@ -221,8 +221,6 @@ export async function mountCommentsIsland(
     return authCheckPromise;
   }
 
-  void checkSessionOnce();
-
   async function openDialog(targetReply: { id: number; authorName: string } | null = null) {
     const seq = ++openSeq;
     if (!authResolved) {

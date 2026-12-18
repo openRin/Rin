@@ -1,22 +1,49 @@
 {
   "name": "@openrin/plugin-importer",
-  "version": "1.0.0",
+  "version": "1.0.1-alpha24",
+  "description": "Import from Markdown, WordPress XML, or Rin JSON exports",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/openRin/Rin.git",
+    "directory": "plugins/importer"
+  },
+  "homepage": "https://github.com/openRin/Rin#readme",
+  "bugs": {
+    "url": "https://github.com/openRin/Rin/issues"
+  },
   "private": true,
+  "sideEffects": [
+    "**/*.less",
+    "**/*.css"
+  ],
   "type": "module",
+  "main": "./src/server.ts",
+  "types": "./src/server.ts",
+  "exports": {
+    "./server": "./src/server.ts",
+    "./admin": "./src/admin.ts",
+    "./rin.plugin.json": "./rin.plugin.json"
+  },
   "scripts": {
     "check": "tsc --runExternalCode --noEmit",
     "test": "bun test"
   },
+  "peerDependencies": {
+    "vue": "^3.5.0",
+    "vue-router": "^5.0.0"
+  },
   "dependencies": {
-    "@openrin/contracts": "1.0.1-alpha23",
-    "@openrin/plugin-kernel": "1.0.1-alpha23",
-    "@openrin/server": "1.0.1-alpha23",
-    "@openrin/ui": "1.0.1-alpha23",
+    "@openrin/contracts": "1.0.1-alpha24",
+    "@openrin/plugin-kernel": "1.0.1-alpha24",
+    "@openrin/server": "1.0.1-alpha24",
+    "@openrin/ui": "1.0.1-alpha24",
     "lucide-vue-next": "^1.0.0",
-    "vue": "^3.5.30",
-    "@openrin/admin-runtime": "1.0.1-alpha23",
-    "@openrin/admin-ui": "1.0.1-alpha23",
-    "@openrin/blog-core": "workspace:*"
+    "@openrin/admin-runtime": "1.0.1-alpha24",
+    "@openrin/admin-ui": "1.0.1-alpha24",
+    "@openrin/blog-core": "workspace:*",
+    "@openrin/core": "1.0.1-alpha24",
+    "@openrin/db": "1.0.1-alpha24"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "latest",

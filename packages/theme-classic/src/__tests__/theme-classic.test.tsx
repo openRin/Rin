@@ -233,7 +233,8 @@ describe("@openrin/theme-classic settings and palette", () => {
     const less = readClassicLessBundle();
     expect(less).toContain("grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr)");
     expect(less).toContain("@keyframes rinClassicAnvil");
-    expect(less).toContain('font-family: "Cantarell"');
+    expect(less).toContain("system-ui");
+    expect(less).not.toContain("/fonts/cantarell-latin-400.woff2");
   });
 
   test("Friends switches layout cleanly with/without noticeHtml and Search omits verbose header", async () => {

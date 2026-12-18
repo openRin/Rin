@@ -30,22 +30,12 @@ RIN_PLUGINS="local:./my-plugin" bun run build
 
 ### 裁剪内置插件
 
-Rin 默认打包 21 个内置插件（9 个来自 `openRin/sdk` 的平台通用插件 + 12 个位于 `plugins/*` 的博客内置插件）。
+Rin 默认打包 21 个内置插件（9 个来自 `openRin/sdk` 的平台通用插件 + 12 个博客内置插件）以及 `classic` 主题；它们与 `@openrin/preset-blog` 均已作为 `@openrin/*` npm 包同步发布至 `release`、`beta`、`alpha`、`nightly` 与 `dev` 五个频道。
 
-如果你希望自定义构建期打包的内置插件子集，可以显式设置 `RIN_BUILTIN_PLUGINS`：
+如果你使用轻量模板仓库（仅安装 `@openrin/preset-blog`），可以在 `rin.config.ts` 中调用 `defineBlogAppConfig({ plugins: [...] })` 覆写插件列表；在单体仓库或 CI 中也可以显式设置 `RIN_BUILTIN_PLUGINS` 裁剪内置插件：
 
 ```bash
 RIN_BUILTIN_PLUGINS="admin-console,auth,entries,media,renderer-jsx,themes,modules" bun run build
-```
-
-如果希望按产品形态一键切换内置插件组合，可以使用构建期 `RIN_PROFILE` 变量：
-
-```bash
-# 默认博客形态（21 个博客内置插件）
-bun run build
-
-# Edge Status & Alert Desk 形态（零博客插件）
-RIN_PROFILE=status bun run build
 ```
 
 ## 可用插件列表

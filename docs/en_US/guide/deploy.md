@@ -47,6 +47,24 @@ export CLOUDFLARE_ACCOUNT_ID=...
 SITE_DOMAIN=blog.example.com bun run deploy
 ```
 
+## Thin Template & Release Channels
+
+Instead of forking the full monorepo, you can deploy from a minimal thin template repository that depends solely on `@openrin/preset-blog`:
+
+1. Declare `@openrin/preset-blog` in `package.json` and export `defineBlogAppConfig()` from `rin.config.ts`.
+2. Set the `RIN_VERSION` variable under **Actions → Variables** to pick a release channel or pin an exact version without merging upstream commits:
+
+| `RIN_VERSION` Value | Channel | Best For |
+| :--- | :--- | :--- |
+| `release` (or `latest`) | Stable release | Production blogs (recommended) |
+| `beta` | Beta / RC | Testing upcoming stable releases |
+| `alpha` | Alpha preview | Early feature previews |
+| `nightly` | Daily snapshot | Automated daily builds (01:30 UTC) |
+| `dev` | Commit snapshot | Every commit pushed to `next` |
+| `1.0.1-alpha24` | Exact semver pin | Fully frozen deployments |
+
+3. Run `openrin build` and `openrin deploy` locally or in CI to build, provision D1/Queue, and sync the R2 mirror.
+
 ## Media Storage and Optional Bindings
 
 - Required bindings: `DB` (D1 database; `@openrin/cli` defaults new D1 databases to `apac`, override with `D1_LOCATION=wnam|enam|weur|eeur|apac|oc`) and `TASK_QUEUE` (Cloudflare Queue with `max_batch_size: 1`, created automatically by `openrin deploy` when `CLOUDFLARE_API_TOKEN` includes **Account → Queues → Edit**; override queue name with `QUEUE_NAME`).

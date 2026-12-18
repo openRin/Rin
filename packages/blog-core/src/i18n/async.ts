@@ -1,10 +1,10 @@
 import type { SupportedLocale } from "@openrin/contracts/lite";
 import {
-  loadTranslator,
+  loadPublicTranslator,
   registerTranslations,
   type TranslateFn,
   type TranslationSections,
-} from "@openrin/i18n/async";
+} from "@openrin/i18n/public";
 import type {} from "./index.ts";
 
 const loadedPublicLocales = new Set<SupportedLocale>();
@@ -31,7 +31,7 @@ async function ensureBlogPublicLocale(locale: SupportedLocale): Promise<void> {
 }
 
 /**
- * Load an async translator with both core SDK dictionaries and Rin's public
+ * Load an async translator with public SDK dictionaries and Rin's public
  * blog dictionaries (`friends`, `comments`, `search`, `nav`, `entry`, etc.)
  * lazily registered for the requested locale (with `zh-CN` fallback).
  */
@@ -40,7 +40,7 @@ export async function loadBlogPublicTranslator(locale: SupportedLocale): Promise
   if (locale !== "zh-CN") {
     loaders.push(ensureBlogPublicLocale("zh-CN"));
   }
-  const [t] = await Promise.all([loadTranslator(locale), ...loaders]);
+  const [t] = await Promise.all([loadPublicTranslator(locale), ...loaders]);
   return t;
 }
 

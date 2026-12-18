@@ -1,26 +1,56 @@
 {
   "name": "@openrin/plugin-comments",
-  "version": "1.0.0",
+  "version": "1.0.1-alpha24",
+  "description": "Guest and member discussions with moderation and notifications",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/openRin/Rin.git",
+    "directory": "plugins/comments"
+  },
+  "homepage": "https://github.com/openRin/Rin#readme",
+  "bugs": {
+    "url": "https://github.com/openRin/Rin/issues"
+  },
   "private": true,
+  "sideEffects": [
+    "**/*.less",
+    "**/*.css"
+  ],
   "type": "module",
+  "main": "./src/server.ts",
+  "types": "./src/server.ts",
+  "exports": {
+    "./server": "./src/server.ts",
+    "./ssr": "./src/ssr.tsx",
+    "./admin": "./src/admin.ts",
+    "./migrations": "./src/migrations.ts",
+    "./styles.less": "./src/styles.less",
+    "./island": "./src/island.ts",
+    "./rin.plugin.json": "./rin.plugin.json"
+  },
   "scripts": {
     "check": "tsc --runExternalCode --noEmit"
   },
+  "peerDependencies": {
+    "vue": "^3.5.0",
+    "vue-router": "^5.0.0"
+  },
   "dependencies": {
-    "@openrin/contracts": "1.0.1-alpha23",
-    "@openrin/core": "1.0.1-alpha23",
-    "@openrin/db": "1.0.1-alpha23",
-    "@openrin/i18n": "1.0.1-alpha23",
-    "@openrin/plugin-kernel": "1.0.1-alpha23",
-    "@openrin/server": "1.0.1-alpha23",
-    "@openrin/theme-sdk": "1.0.1-alpha23",
-    "@openrin/ui": "1.0.1-alpha23",
+    "@openrin/contracts": "1.0.1-alpha24",
+    "@openrin/core": "1.0.1-alpha24",
+    "@openrin/db": "1.0.1-alpha24",
+    "@openrin/i18n": "1.0.1-alpha24",
+    "@openrin/plugin-kernel": "1.0.1-alpha24",
+    "@openrin/server": "1.0.1-alpha24",
+    "@openrin/theme-sdk": "1.0.1-alpha24",
+    "@openrin/ui": "1.0.1-alpha24",
     "lucide": "^1.0.0",
     "lucide-vue-next": "^1.0.0",
-    "@openrin/admin-runtime": "1.0.1-alpha23",
-    "@openrin/admin-ui": "1.0.1-alpha23",
+    "@openrin/admin-runtime": "1.0.1-alpha24",
+    "@openrin/admin-ui": "1.0.1-alpha24",
     "@openrin/blog-core": "workspace:*",
-    "@openrin/jsx": "1.0.1-alpha23"
+    "@openrin/jsx": "1.0.1-alpha24"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "latest",

@@ -53,7 +53,7 @@ export function createFriendAvatarUpload(options: {
     type: "button",
     class: "rin-avatar-upload-drop",
     dataset: { shape: "circle" },
-    title: t("adminAvatar.dropHint"),
+    title: t("avatarPicker.dropHint"),
     onClick: () => fileInput.click(),
     onDragover: (e: DragEvent) => {
       e.preventDefault();
@@ -80,7 +80,7 @@ export function createFriendAvatarUpload(options: {
       onClick: () => fileInput.click(),
     },
     lucideSvg(Upload, 14),
-    el("span", null, t("adminAvatar.chooseFile")),
+    el("span", null, t("avatarPicker.chooseFile")),
   );
 
   const importOrCropIcon = el("span", { style: "display: inline-flex;" });
@@ -116,7 +116,7 @@ export function createFriendAvatarUpload(options: {
       },
     },
     lucideSvg(X, 14),
-    el("span", null, t("adminAvatar.clear")),
+    el("span", null, t("avatarPicker.clear")),
   );
 
   const stagedHint = el(
@@ -160,13 +160,13 @@ export function createFriendAvatarUpload(options: {
     if (stagedSourceFile) {
       importOrCropBtn.hidden = false;
       importOrCropIcon.replaceChildren(lucideSvg(Crop, 14));
-      importOrCropLabel.textContent = t("adminAvatar.cropCurrent");
+      importOrCropLabel.textContent = t("avatarPicker.cropCurrent");
     } else if (isHttp) {
       importOrCropBtn.hidden = false;
       importOrCropIcon.replaceChildren(lucideSvg(Download, 14));
       importOrCropLabel.textContent = downloading
-        ? t("adminAvatar.downloading")
-        : t("adminAvatar.downloadFromUrl");
+        ? t("avatarPicker.downloading")
+        : t("avatarPicker.downloadFromUrl");
     } else {
       importOrCropBtn.hidden = true;
     }
@@ -192,11 +192,11 @@ export function createFriendAvatarUpload(options: {
 
   async function openCropperWithFile(file: File) {
     if (file.size > MAX_SIZE_BYTES) {
-      showToast(t("adminAvatar.fileTooLarge"), "error");
+      showToast(t("avatarPicker.fileTooLarge"), "error");
       return;
     }
     if (file.type && !file.type.startsWith("image/")) {
-      showToast(t("adminAvatar.invalidType"), "error");
+      showToast(t("avatarPicker.invalidType"), "error");
       return;
     }
     if (file.type === "image/svg+xml") {
@@ -220,9 +220,9 @@ export function createFriendAvatarUpload(options: {
       await openCropperWithFile(file);
     } catch (err) {
       const code = err instanceof Error ? err.message : "";
-      if (code === "INVALID_URL") showToast(t("adminAvatar.invalidUrl"), "error");
-      else if (code === "FILE_TOO_LARGE") showToast(t("adminAvatar.fileTooLarge"), "error");
-      else showToast(t("adminAvatar.corsError"), "error");
+      if (code === "INVALID_URL") showToast(t("avatarPicker.invalidUrl"), "error");
+      else if (code === "FILE_TOO_LARGE") showToast(t("avatarPicker.fileTooLarge"), "error");
+      else showToast(t("avatarPicker.corsError"), "error");
     } finally {
       downloading = false;
       renderState();
