@@ -12,6 +12,7 @@ declare module "@openrin/db" {
       pinned: number;
       listed: number;
       published_at: string | null;
+      category_id?: number | null;
       created_at: string;
       updated_at: string;
     };
@@ -42,6 +43,16 @@ declare module "@openrin/db" {
       entry_id: number;
       tag_id: number;
       created_at: string;
+    };
+    categories: {
+      id: number;
+      slug: string;
+      name: string;
+      description: string;
+      parent_id: number | null;
+      sort_order: number;
+      created_at: string;
+      updated_at: string;
     };
     comments: {
       id: number;

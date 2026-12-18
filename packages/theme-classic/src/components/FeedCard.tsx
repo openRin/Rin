@@ -1,7 +1,8 @@
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { cx } from "@openrin/jsx";
 import { RinImage, type ThemeSiteViewModel } from "@openrin/theme-sdk";
-import { Column, Row, Text } from "@openrin/ui/ssr";
+import { Column, Icon, Row, Text } from "@openrin/ui/ssr";
+import { Folder } from "lucide";
 import type { EntrySummaryDTO } from "../types.ts";
 
 const MAX_CARD_TAGS = 4;
@@ -91,8 +92,21 @@ export function FeedCard({ entry, site, variant }: Props) {
           </p>
         ) : null}
 
-        {visibleTags.length > 0 ? (
+        {entry.category || visibleTags.length > 0 ? (
           <Row gap={2} align="center" class="classic-card-tags">
+            {entry.category ? (
+              <a
+                href={buildLocalizedPath(
+                  `/categories/${entry.category.slug}`,
+                  site.locale,
+                  site.defaultLocale,
+                )}
+                class="classic-category-badge"
+              >
+                <Icon icon={Folder} size={12} />
+                <span>{entry.category.name}</span>
+              </a>
+            ) : null}
             {visibleTags.map((tag) => (
               <a
                 href={buildLocalizedPath(`/tags/${tag.slug}`, site.locale, site.defaultLocale)}

@@ -1,0 +1,33 @@
+export const categoriesAdmin = {
+  admin: {
+    categories: "カテゴリー",
+  },
+  adminCategories: {
+    addButton: "新規カテゴリー",
+    addChildButton: "サブカテゴリー追加",
+    empty: "カテゴリーはまだありません",
+    emptyHint: "「技術 > フロントエンド」のように階層化して記事を整理できます。",
+    loadFailed: "カテゴリーの読み込みに失敗しました",
+    createTitle: "新規カテゴリー",
+    editTitle: "カテゴリーを編集",
+    nameLabel: "名称",
+    namePlaceholder: "例: エンジニアリング",
+    slugLabel: "スラッグ",
+    slugPlaceholder: "空欄の場合は名称から自動生成されます",
+    parentLabel: "親カテゴリー",
+    parentNone: "トップレベル（親なし）",
+    descriptionLabel: "説明",
+    descriptionPlaceholder: "カテゴリーページに表示される短い説明（任意）",
+    sortOrderLabel: "並び順",
+    postCount: "{{count}} 件",
+    createdNotice: "カテゴリーを作成しました",
+    updatedNotice: "カテゴリーを更新しました",
+    deletedNotice: "カテゴリーを削除しました",
+    saveFailed: "カテゴリーの保存に失敗しました",
+    deleteFailed: "カテゴリーの削除に失敗しました",
+    deleteTitle: "カテゴリーを削除",
+    deleteDesc:
+      "「{{name}}」を削除しますか？紐づく記事は未分類になり、子カテゴリーは1つ上の階層に移動します。",
+    openPublic: "公開ページを表示",
+  },
+} as const;

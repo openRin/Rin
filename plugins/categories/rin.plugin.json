@@ -1,0 +1,45 @@
+{
+  "manifestVersion": 2,
+  "id": "categories",
+  "kind": "plugin",
+  "name": "Categories",
+  "description": "Hierarchical article categories, category archive pages, and tree management",
+  "i18n": {
+    "en": {
+      "name": "Categories",
+      "description": "Hierarchical article categories, category archive pages, and tree management"
+    },
+    "zh-CN": {
+      "name": "文章分类",
+      "description": "支持多级树形文章分类、分类归档页与后台分类管理"
+    },
+    "zh-TW": {
+      "name": "文章分類",
+      "description": "支援多層樹狀文章分類、分類彙整頁與後台分類管理"
+    },
+    "ja": {
+      "name": "カテゴリー",
+      "description": "階層型の記事カテゴリー、カテゴリー別アーカイブページとツリー管理"
+    }
+  },
+  "version": "1.0.2-dev",
+  "author": "Rin",
+  "defaultEnabled": false,
+  "locked": false,
+  "server": "./src/server.ts",
+  "ssr": "./src/ssr.tsx",
+  "admin": "./src/admin.ts",
+  "migrations": "./src/migrations.ts",
+  "serverCapabilities": {
+    "routes": ["/v1/categories", "/v1/admin/categories"],
+    "publicReadRoutes": ["/v1/categories"],
+    "events": [
+      "entry:write-batch",
+      "entry:hydrate-batch-plan",
+      "public:entries-contributors",
+      "public:entry-contributors",
+      "entries:filter",
+      "sitemap:urls"
+    ]
+  }
+}

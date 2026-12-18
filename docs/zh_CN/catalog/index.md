@@ -3,7 +3,7 @@
 Rin 的博客业务能力全部以标准插件与主题包的形式实现，与社区插件共用同一套 `manifestVersion: 2` 清单规范、`@openrin/plugin-kernel` 依赖注入容器、AOT 能力分发和 D1 独立迁移机制。
 
 - 平台级通用插件（`admin-console`、`auth`、`turnstile`、`oauth-github`、`renderer-jsx`、`themes`、`notifications`、`modules`、`mcp`）由 `openRin/sdk` 提供（`@openrin/plugin-*`）。
-- 本目录涵盖位于 `openRin/Rin` 仓库 `plugins/*` 下的 **12 个内置博客插件**以及 `packages/theme-classic` 下的默认主题 **Rin Classic**；D1 跨区迁移工具 [`openRin/plugin-db-migrator`](https://github.com/openRin/plugin-db-migrator) 已作为独立官方插件仓库维护，可通过 `RIN_PLUGINS="openRin/plugin-db-migrator#main"` 按需安装。
+- 本目录涵盖位于 `openRin/Rin` 仓库 `plugins/*` 下的 **13 个内置博客插件**以及 `packages/theme-classic` 下的默认主题 **Rin Classic**；D1 跨区迁移工具 [`openRin/plugin-db-migrator`](https://github.com/openRin/plugin-db-migrator) 已作为独立官方插件仓库维护，可通过 `RIN_PLUGINS="openRin/plugin-db-migrator#main"` 按需安装。
 
 > 如需了解清单格式、AOT 路由编译与插件生命周期，请先阅读 [插件架构与清单](../plugins/overview.md)。
 
@@ -16,6 +16,7 @@ Rin 的博客业务能力全部以标准插件与主题包的形式实现，与�
 | `entries` | [文章与页面](./entries.md) | 是 | 是 | `plugins/entries` | 统一多语言文章管理（兼容历史独立页面路由）、Queue 异步 Markdown 编译、RSS/Atom/JSON Feed、Sitemap 与 AI 翻译 |
 | `media` | [媒体库与对象存储](./media.md) | 是 | 否 | `plugins/media` | R2/S3 媒体上传与签名直传、多规格图片压缩变体、引用追踪、URL 批量重写与孤立文件清理 |
 | `tags` | [标签系统](./tags.md) | 是 | 否 | `plugins/tags` | 文章标签关联写入、SSR 批量查询注入、标签云与 `/tags/:slug` 归档页 |
+| `categories` | [文章分类](./categories.md) | 否 | 否 | `plugins/categories` | 可选多级树形文章分类、祖先面包屑与子分类文章聚合、后台树形管理与 `/categories/:slug` 归档页 |
 | `moments` | [随笔动态](./moments.md) | 是 | 否 | `plugins/moments` | 轻量级短内容动态流、多语言随记、图片附件与独立后台编辑器 |
 | `search` | [全文搜索](./search.md) | 是 | 否 | `plugins/search` | 基于 D1 FTS5（`unicode61`）与 LIKE 降级的多语言全文检索、客户端搜索 Island 与 `search` DI 服务 |
 
@@ -50,6 +51,7 @@ flowchart TB
     ENTRIES["entries (锁定)"]
     MEDIA["media"]
     TAGS["tags"]
+    CATEGORIES["categories"]
     SEARCH["search"]
     MOMENTS["moments"]
   end
@@ -67,6 +69,7 @@ flowchart TB
   end
 
   TAGS -- "entry:write-batch / entry:hydrate-batch-plan / contributors" --> ENTRIES
+  CATEGORIES -- "entry:write-batch / entry:hydrate-batch-plan / contributors" --> ENTRIES
   SEARCH -- "entry:after-* 同步 FTS5" --> ENTRIES
   AISUM -- "entry:after-publish / ai-summary:generate" --> ENTRIES
   MEDIA -- "media:sync-references / ssrMedia / admin media" --> ENTRIES

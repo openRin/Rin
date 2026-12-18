@@ -8,7 +8,7 @@ import {
   TocItemSchema,
 } from "@openrin/contracts";
 import * as v from "@openrin/contracts/validate";
-import type { EntryStatus, EntryType } from "./entries.ts";
+import type { CategorySummaryDTO, EntryStatus, EntryType } from "./entries.ts";
 
 export interface AdminEntryTranslationSummary {
   locale: SupportedLocale;
@@ -31,6 +31,8 @@ export interface AdminEntryListItemDTO {
   authorName: string;
   translations: AdminEntryTranslationSummary[];
   tagSlugs: string[];
+  categoryId?: number | null;
+  category?: CategorySummaryDTO | null;
 }
 
 export interface AdminEntryTranslationDetailDTO {
@@ -59,6 +61,8 @@ export interface AdminEntryDetailDTO {
   updatedAt: string;
   authorId: number;
   tagSlugs: string[];
+  categoryId?: number | null;
+  category?: CategorySummaryDTO | null;
   translations: AdminEntryTranslationDetailDTO[];
 }
 

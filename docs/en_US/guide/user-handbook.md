@@ -32,6 +32,12 @@ flowchart LR
 
 - Use the interactive tag picker in post settings to select existing site tags from a searchable dropdown (with post counts) or type a new tag name and press Enter or comma to create it as a removable chip. Published tags automatically generate public tag directories and archive pages, and are included in the sitemap.
 
+### Categories
+
+- **Opt-In Module**: Hierarchical categories are disabled by default to keep minimal blogs clean; enable the Categories module under **Admin → Modules** whenever you need structured navigation.
+- **Nested Category Tree**: Once enabled, manage multi-level parent/child categories under **Admin → Categories** with custom slugs, descriptions, and sort order. Deleting a category safely unassigns its posts and promotes any child categories up one level.
+- **Post Assignment & Archive Pages**: Assign a single category in post settings to display category badges on feed cards and post headers. Public category pages include breadcrumbs, direct subcategory links, and aggregated listings covering all descendant subcategories, and are automatically included in the sitemap and static page cache.
+
 ### Media Library & Storage
 
 - **Media Library**: Manage post images, site avatars, favicons, and localized friend avatars under **Admin → Media**.

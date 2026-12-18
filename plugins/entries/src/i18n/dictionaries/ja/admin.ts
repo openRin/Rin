@@ -66,6 +66,8 @@ export const entriesAdmin = {
     slug: "Slug",
     slugPlaceholder: "空欄の場合は記事 ID を使用",
     tags: "タグ",
+    category: "カテゴリー",
+    categoryNone: "未分類",
     tagsPlaceholder: "タグを選択または入力...",
     tagsAddMorePlaceholder: "タグを追加...",
     tagCreate: "「{{tag}}」を作成",

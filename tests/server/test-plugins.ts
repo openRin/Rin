@@ -11,6 +11,7 @@ import { handleQueue } from "@openrin/server/runtime";
 import aiSummaryServerPlugin from "../../plugins/ai-summary/src/server.ts";
 import analyticsServerPlugin from "../../plugins/analytics/src/server.ts";
 import analyticsInsightsServerPlugin from "../../plugins/analytics-insights/src/server.ts";
+import categoriesServerPlugin from "../../plugins/categories/src/server.ts";
 import commentsServerPlugin from "../../plugins/comments/src/server.ts";
 import entriesServerPlugin from "../../plugins/entries/src/server.ts";
 import friendsServerPlugin from "../../plugins/friends/src/server.ts";
@@ -45,6 +46,7 @@ export const TEST_BUILTIN_PLUGINS: readonly RegisteredServerPluginEntry[] = [
   entriesServerPlugin,
   mediaServerPlugin,
   tagsServerPlugin,
+  categoriesServerPlugin,
   themesServerPlugin,
   commentsServerPlugin,
   searchServerPlugin,

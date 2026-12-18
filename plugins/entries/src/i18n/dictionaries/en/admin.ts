@@ -65,6 +65,8 @@ export const entriesAdmin = {
     slug: "Slug",
     slugPlaceholder: "Leave blank to use entry ID",
     tags: "Tags",
+    category: "Category",
+    categoryNone: "Uncategorized",
     tagsPlaceholder: "Select or type tags...",
     tagsAddMorePlaceholder: "Add tag...",
     tagCreate: 'Create "{{tag}}"',

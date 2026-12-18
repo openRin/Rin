@@ -3,7 +3,7 @@
 All blogging capabilities in Rin are implemented as standard `manifestVersion: 2` plugins and themes. They share the exact same `@openrin/plugin-kernel` dependency injection container, AOT capability dispatch, and isolated D1 migration lifecycle as community plugins.
 
 - Generic platform plugins (`admin-console`, `auth`, `turnstile`, `oauth-github`, `renderer-jsx`, `themes`, `notifications`, `modules`, `mcp`) live in `openRin/sdk` as `@openrin/plugin-*`.
-- This catalog documents the **12 built-in blog plugins** in `openRin/Rin` under `plugins/*` and the default **Rin Classic** theme under `packages/theme-classic`. The D1 region migration utility [`openRin/plugin-db-migrator`](https://github.com/openRin/plugin-db-migrator) is maintained as a standalone official plugin and can be installed on demand via `RIN_PLUGINS="openRin/plugin-db-migrator#main"`.
+- This catalog documents the **13 built-in blog plugins** in `openRin/Rin` under `plugins/*` and the default **Rin Classic** theme under `packages/theme-classic`. The D1 region migration utility [`openRin/plugin-db-migrator`](https://github.com/openRin/plugin-db-migrator) is maintained as a standalone official plugin and can be installed on demand via `RIN_PLUGINS="openRin/plugin-db-migrator#main"`.
 
 > For manifest schemas, AOT route compilation, and runtime lifecycle details, see [Architecture & Manifest](../plugins/overview.md).
 
@@ -16,6 +16,7 @@ All blogging capabilities in Rin are implemented as standard `manifestVersion: 2
 | `entries` | [Entries & Pages](./entries.md) | Yes | Yes | `plugins/entries` | Unified multilingual post management (preserving legacy page URLs), Queue-backed Markdown compilation, RSS/Atom/JSON feeds, Sitemap, and AI translation |
 | `media` | [Media Library](./media.md) | Yes | No | `plugins/media` | R2/S3 uploads & presigned direct PUT, responsive image variants, reference tracking, URL rewriting, and orphan cleanup |
 | `tags` | [Tags](./tags.md) | Yes | No | `plugins/tags` | Atomic tag writes, SSR batch query contributors, tag cloud directory, and `/tags/:slug` archive pages |
+| `categories` | [Categories](./categories.md) | No | No | `plugins/categories` | Opt-in hierarchical categories, breadcrumb & descendant post aggregation, admin tree UI, and `/categories/:slug` archive pages |
 | `moments` | [Moments](./moments.md) | Yes | No | `plugins/moments` | Short-form microblog stream, multilingual moment notes, image attachments, and dedicated admin editor |
 | `search` | [Full-Text Search](./search.md) | Yes | No | `plugins/search` | D1 FTS5 (`unicode61`) search with SQL `LIKE` fallback, zero-Vue search island, and `search` DI service |
 
@@ -50,6 +51,7 @@ flowchart TB
     ENTRIES["entries (locked)"]
     MEDIA["media"]
     TAGS["tags"]
+    CATEGORIES["categories"]
     SEARCH["search"]
     MOMENTS["moments"]
   end
@@ -67,6 +69,7 @@ flowchart TB
   end
 
   TAGS -- "entry:write-batch / entry:hydrate-batch-plan / contributors" --> ENTRIES
+  CATEGORIES -- "entry:write-batch / entry:hydrate-batch-plan / contributors" --> ENTRIES
   SEARCH -- "entry:after-* FTS5 sync" --> ENTRIES
   AISUM -- "entry:after-publish / ai-summary:generate" --> ENTRIES
   MEDIA -- "media:sync-references / ssrMedia / admin media" --> ENTRIES

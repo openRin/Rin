@@ -16,6 +16,7 @@ export function buildUpsertEntryPayload(params: {
   listed: boolean;
   coverImage: string;
   tagsText: string;
+  categoryId?: number | null;
   translations: readonly EditableTranslation[];
 }): UpsertEntryInput {
   const compiledTranslations: UpsertTranslationInput[] = params.translations.map((tr) => ({
@@ -37,6 +38,7 @@ export function buildUpsertEntryPayload(params: {
       .split(",")
       .map((tag) => tag.trim())
       .filter(Boolean),
+    ...(params.categoryId !== undefined ? { categoryId: params.categoryId } : {}),
     translations: compiledTranslations,
   };
 }

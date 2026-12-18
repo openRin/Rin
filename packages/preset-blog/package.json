@@ -39,6 +39,7 @@
     "@openrin/plugin-analytics": "workspace:*",
     "@openrin/plugin-analytics-insights": "workspace:*",
     "@openrin/plugin-auth": "1.0.1",
+    "@openrin/plugin-categories": "workspace:*",
     "@openrin/plugin-comments": "workspace:*",
     "@openrin/plugin-entries": "workspace:*",
     "@openrin/plugin-friends": "workspace:*",

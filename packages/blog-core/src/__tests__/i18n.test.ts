@@ -7,6 +7,7 @@ import { loadTranslator } from "@openrin/i18n/async";
 import { AI_SUMMARY_CONFIG_SCHEMA } from "../../../../plugins/ai-summary/src/config.ts";
 import { registerAnalyticsI18n } from "../../../../plugins/analytics/src/i18n/index.ts";
 import { registerAnalyticsInsightsI18n } from "../../../../plugins/analytics-insights/src/i18n/index.ts";
+import { registerCategoriesI18n } from "../../../../plugins/categories/src/i18n/index.ts";
 import { registerCommentsI18n } from "../../../../plugins/comments/src/i18n/index.ts";
 import { registerEntriesI18n } from "../../../../plugins/entries/src/i18n/index.ts";
 import { registerFriendsI18n } from "../../../../plugins/friends/src/i18n/index.ts";
@@ -107,6 +108,7 @@ function registerAllBlogPluginI18n(): void {
   registerBlogI18n();
   registerEntriesI18n();
   registerTagsI18n();
+  registerCategoriesI18n();
   registerCommentsI18n();
   registerFriendsI18n();
   registerMomentsI18n();

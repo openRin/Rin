@@ -3,6 +3,7 @@ export const blogTranslations = {
     mod_entries: "文章与页面",
     mod_media: "媒体库",
     mod_tags: "标签系统",
+    mod_categories: "文章分类",
     mod_comments: "评论系统",
     mod_search: "全文搜索",
     mod_moments: "动态随想",

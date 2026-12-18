@@ -1,4 +1,4 @@
-import { fetchSiteContextFast } from "@openrin/blog-core/fast-reader";
+import { fetchSiteContextFast, isMissingTableError } from "@openrin/blog-core/fast-reader";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { type RinEnv, resolveMirrorBucket } from "@openrin/server";
 import { buildCorePaths, entryToLocalizedPaths, publicPathToR2Key } from "./paths.ts";
@@ -35,6 +35,18 @@ function chunkIds(ids: readonly number[], size = 80): number[][] {
   return chunks;
 }
 
+async function loadCategorySlugs(db: D1Database): Promise<string[]> {
+  try {
+    const res = await db
+      .prepare("SELECT slug FROM categories ORDER BY sort_order ASC, id ASC")
+      .all<{ slug: string }>();
+    return (res.results ?? []).map((r) => r.slug).filter(Boolean);
+  } catch (err) {
+    if (isMissingTableError(err)) return [];
+    throw err;
+  }
+}
+
 export async function prepareMirrorPlan(
   env: RinEnv,
   hint: MirrorMutationHint,
@@ -64,6 +76,16 @@ export async function prepareMirrorPlan(
     for (const row of (tagsRes?.results ?? []) as Array<{ slug: string }>) {
       for (const loc of enabledLocales) {
         paths.add(buildLocalizedPath(`/tags/${row.slug}`, loc as never, defaultLocale as never));
+      }
+    }
+    if (site.modules.categories) {
+      const catSlugs = await loadCategorySlugs(db as unknown as D1Database);
+      for (const slug of catSlugs) {
+        for (const loc of enabledLocales) {
+          paths.add(
+            buildLocalizedPath(`/categories/${slug}`, loc as never, defaultLocale as never),
+          );
+        }
       }
     }
     const entryKeys: Record<string, string[]> = {};
@@ -234,6 +256,12 @@ export async function prepareMirrorPlan(
       }
       if (hasMissingEntry) {
         for (const loc of enabledLocales) pathsToWrite.add(lp("/tags", loc));
+      }
+      if (site.modules.categories) {
+        const catSlugs = await loadCategorySlugs(db as unknown as D1Database);
+        for (const slug of catSlugs) {
+          for (const loc of enabledLocales) pathsToWrite.add(lp(`/categories/${slug}`, loc));
+        }
       }
     }
   }

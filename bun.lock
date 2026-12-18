@@ -95,6 +95,7 @@
         "@openrin/plugin-analytics": "workspace:*",
         "@openrin/plugin-analytics-insights": "workspace:*",
         "@openrin/plugin-auth": "1.0.1",
+        "@openrin/plugin-categories": "workspace:*",
         "@openrin/plugin-comments": "workspace:*",
         "@openrin/plugin-entries": "workspace:*",
         "@openrin/plugin-friends": "workspace:*",
@@ -219,6 +220,39 @@
         "@types/bun": "latest",
         "@vue/content-mapper": "4.0.0-alpha.12",
         "typescript": "7.1.1-rc",
+      },
+      "peerDependencies": {
+        "vue": "^3.5.0",
+        "vue-router": "^5.0.0",
+      },
+    },
+    "plugins/categories": {
+      "name": "@openrin/plugin-categories",
+      "version": "1.0.2-dev",
+      "dependencies": {
+        "@openrin/admin-runtime": "1.0.1",
+        "@openrin/admin-ui": "1.0.1",
+        "@openrin/blog-core": "workspace:*",
+        "@openrin/contracts": "1.0.1",
+        "@openrin/core": "1.0.1",
+        "@openrin/db": "1.0.1",
+        "@openrin/i18n": "1.0.1",
+        "@openrin/jsx": "1.0.1",
+        "@openrin/plugin-kernel": "1.0.1",
+        "@openrin/server": "1.0.1",
+        "@openrin/theme-sdk": "1.0.1",
+        "@openrin/ui": "1.0.1",
+        "lucide": "^1.0.0",
+        "lucide-vue-next": "^1.0.0",
+      },
+      "devDependencies": {
+        "@cloudflare/workers-types": "latest",
+        "@types/bun": "latest",
+        "@vitejs/plugin-vue": "^6.1.1",
+        "@vue/content-mapper": "4.0.0-alpha.12",
+        "typescript": "7.1.1-rc",
+        "vue": "^3.5.47",
+        "vue-router": "^5.7.1",
       },
       "peerDependencies": {
         "vue": "^3.5.0",
@@ -720,6 +754,8 @@
     "@openrin/plugin-analytics-insights": ["@openrin/plugin-analytics-insights@workspace:plugins/analytics-insights"],
 
     "@openrin/plugin-auth": ["@openrin/plugin-auth@1.0.1", "", { "dependencies": { "@openrin/admin-runtime": "1.0.1", "@openrin/admin-ui": "1.0.1", "@openrin/contracts": "1.0.1", "@openrin/core": "1.0.1", "@openrin/db": "1.0.1", "@openrin/plugin-kernel": "1.0.1", "@openrin/server": "1.0.1", "@openrin/ui": "1.0.1", "lucide-vue-next": "^1.0.0" }, "peerDependencies": { "vue": "^3.5.0", "vue-router": "^5.0.0" } }, "sha512-l3VCIjhv/h/pfn6re1subhz3lZPJlhuSJCNQhTUIBq5sz+3vAWASPpEby7UjiAKE3vp4wTXjyeg8nr9nY2K31Q=="],
+
+    "@openrin/plugin-categories": ["@openrin/plugin-categories@workspace:plugins/categories"],
 
     "@openrin/plugin-comments": ["@openrin/plugin-comments@workspace:plugins/comments"],
 
@@ -1472,6 +1508,8 @@
     "@openrin/plugin-analytics/@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261214.1", "", {}, "sha512-31ZwUWHenjsDI5VVOqv3BGbgHbxw6GKOLrE9udoIhUAIOFbC9dbnt+zFc+nqtDGWd7hDV8xGu0ZJTCc05GEpSA=="],
 
     "@openrin/plugin-analytics-insights/@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261214.1", "", {}, "sha512-31ZwUWHenjsDI5VVOqv3BGbgHbxw6GKOLrE9udoIhUAIOFbC9dbnt+zFc+nqtDGWd7hDV8xGu0ZJTCc05GEpSA=="],
+
+    "@openrin/plugin-categories/@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261217.1", "", {}, "sha512-0Mav2trcrOoKasQhMZ23WjvmwMMRGfM2obbKsn24dWEq6i/75pZHy/4qNLkqrPQZjNG1N02o3zZokwbw74Zdqg=="],
 
     "@openrin/plugin-comments/@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261214.1", "", {}, "sha512-31ZwUWHenjsDI5VVOqv3BGbgHbxw6GKOLrE9udoIhUAIOFbC9dbnt+zFc+nqtDGWd7hDV8xGu0ZJTCc05GEpSA=="],
 

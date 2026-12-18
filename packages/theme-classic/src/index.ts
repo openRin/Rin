@@ -2,6 +2,8 @@ import { defineTheme } from "@openrin/theme-sdk";
 import { BaseLayout } from "./layouts/BaseLayout.tsx";
 import { themeClassicMeta } from "./meta.ts";
 import { Archive } from "./pages/Archive.tsx";
+import { Categories } from "./pages/Categories.tsx";
+import { CategoryDetail } from "./pages/CategoryDetail.tsx";
 import { Entry } from "./pages/Entry.tsx";
 import { Friends } from "./pages/Friends.tsx";
 import { Home } from "./pages/Home.tsx";
@@ -24,6 +26,8 @@ export const themeClassic = defineTheme({
     Archive,
     Tags,
     TagDetail,
+    Categories,
+    CategoryDetail,
     Moments,
     Friends,
     Search,

@@ -79,6 +79,125 @@
   }
 }
 
+/* Hierarchical Categories */
+.classic-category-card {
+  border-radius: 1rem;
+  background: var(--classic-surface);
+  padding: 1.25rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+.classic-category-head {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--classic-text);
+  transition: color 0.15s ease;
+
+  &:hover {
+    color: var(--classic-theme);
+  }
+}
+
+.classic-category-icon {
+  color: var(--classic-theme);
+  flex-shrink: 0;
+}
+
+.classic-category-desc {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: var(--classic-text-muted);
+}
+
+.classic-category-children {
+  padding-top: 0.5rem;
+  border-top: 1px solid rgb(var(--classic-border-rgb) / 0.08);
+}
+
+.classic-category-branch {
+  min-width: 0;
+}
+
+.classic-category-subrow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.375rem 0.5rem;
+  border-radius: 0.5rem;
+  color: var(--classic-text);
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+
+  &:hover {
+    background: var(--classic-hover);
+    color: var(--classic-theme);
+  }
+}
+
+.classic-category-subicon {
+  color: var(--classic-text-muted);
+  opacity: 0.65;
+  flex-shrink: 0;
+}
+
+.classic-category-breadcrumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  font-size: 0.8125rem;
+  color: var(--classic-text-muted);
+}
+
+.classic-category-crumb {
+  color: var(--classic-text-muted);
+  transition: color 0.15s ease;
+
+  &:hover {
+    color: var(--classic-theme);
+  }
+}
+
+.classic-category-crumb-sep {
+  opacity: 0.5;
+  flex-shrink: 0;
+}
+
+.classic-category-crumb-current {
+  color: var(--classic-text);
+  font-weight: 500;
+}
+
+.classic-category-detail-header {
+  padding-block: 0.25rem 0;
+}
+
+.classic-category-detail-desc {
+  margin: 0.5rem 0 0;
+  font-size: 0.9375rem;
+  line-height: 1.65;
+  color: var(--classic-text-muted);
+  max-width: 44rem;
+}
+
+.classic-category-subpills {
+  margin-top: 0;
+}
+
+.classic-category-child-pill {
+  gap: 0.375rem;
+}
+
+.classic-category-child-count {
+  font-size: 0.7rem;
+  opacity: 0.65;
+}
+
 /* Friends: 1:1 with origin/main friends.tsx */
 .classic-friend-card {
   border-radius: 0.75rem;

@@ -4,6 +4,8 @@ import type {
   SupportedLocale,
 } from "@openrin/contracts/lite";
 import type {
+  CategoryDTO,
+  CategorySummaryDTO,
   CommentDTO,
   EntryStatsDTO,
   EntryStatus,
@@ -21,6 +23,9 @@ export interface FastBatchState {
   tagsByEntry?: Map<number, TagDTO[]>;
   matchedTag?: TagDTO | null;
   entryTags?: TagDTO[];
+  categoryByEntry?: Map<number, CategorySummaryDTO>;
+  matchedCategory?: CategoryDTO | null;
+  entryCategory?: CategorySummaryDTO | null;
   stats?: EntryStatsDTO;
   comments?: CommentDTO[];
   variantsByUrl?: MediaVariantsLookup;
@@ -41,13 +46,20 @@ export interface FastBatchFilterPlan {
 export interface FastBatchContributor {
   buildFilter?: (
     session: FastD1Client,
-    ctx: { type: EntryType; tagSlug?: string },
+    ctx: {
+      type: EntryType;
+      tagSlug?: string;
+      categorySlug?: string;
+      categoryIds?: readonly number[];
+    },
   ) => FastBatchFilterPlan | null;
   buildStatements?: (
     session: FastD1Client,
     ctx: {
       type: EntryType;
       tagSlug?: string;
+      categorySlug?: string;
+      categoryIds?: readonly number[];
       entryIds?: readonly number[];
       mediaUrls?: readonly string[];
       subQuery?: string;
@@ -169,6 +181,7 @@ export function mapEntrySummaryRows(params: {
   entryRows: readonly RawEntryListRow[];
   trByEntry: ReadonlyMap<number, readonly RawEntryLightTrRow[]>;
   tagsByEntry: ReadonlyMap<number, TagDTO[]>;
+  categoryByEntry?: ReadonlyMap<number, CategorySummaryDTO>;
   variantsByUrl: MediaVariantsLookup;
   site: PublicSiteConfig;
   locale: SupportedLocale;
@@ -180,6 +193,7 @@ export function mapEntrySummaryRows(params: {
     entryRows,
     trByEntry,
     tagsByEntry,
+    categoryByEntry,
     variantsByUrl,
     site,
     locale,
@@ -218,6 +232,7 @@ export function mapEntrySummaryRows(params: {
         avatarUrl: resolveVariantUrlOrOriginal(entry.avatar_url, "xs", variantsByUrl),
       },
       tags: tagsByEntry.get(entry.id) ?? [],
+      ...(categoryByEntry ? { category: categoryByEntry.get(entry.id) ?? null } : {}),
       locale: chosen.locale as SupportedLocale,
       requestedLocale: locale,
       isFallbackLocale: chosen.locale !== locale,

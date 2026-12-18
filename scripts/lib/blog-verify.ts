@@ -242,7 +242,7 @@ import { postDeploy, prepareConfig } from "@openrin/preset-blog/deploy-hooks";
 import { hooks, queryParamCacheRoutes } from "@openrin/preset-blog/worker-hooks";
 
 const cfg = defineBlogAppConfig();
-if (!cfg.workerHooksModule || BLOG_PLUGINS.length !== 22 || BLOG_LOCKED_PLUGINS.length !== 5) {
+if (!cfg.workerHooksModule || BLOG_PLUGINS.length !== 23 || BLOG_LOCKED_PLUGINS.length !== 5) {
   throw new Error("Invalid preset-blog config");
 }
 void [hooks, queryParamCacheRoutes, prepareConfig, postDeploy];
@@ -260,7 +260,7 @@ void [hooks, queryParamCacheRoutes, prepareConfig, postDeploy];
     if (!existsSync(serverWrangler) || !existsSync(adminHtml)) {
       throw new Error("Thin blog app build did not emit expected server/admin artifacts");
     }
-    console.log("Verified all 16 @openrin/* blog packages + thin blog app build!");
+    console.log("Verified all 17 @openrin/* blog packages + thin blog app build!");
   } finally {
     rmSync(tmpRoot, { recursive: true, force: true });
   }

@@ -1,4 +1,4 @@
-import { coreApi, toastApiError, useAdminI18n } from "@openrin/admin-runtime";
+import { coreApi, isModuleEnabled, toastApiError, useAdminI18n } from "@openrin/admin-runtime";
 import type { EntryStatus, EntryType } from "@openrin/blog-core/contracts";
 import { SUPPORTED_LOCALES, type SupportedLocale } from "@openrin/contracts";
 import { type RinSelectOption, toast } from "@openrin/ui";
@@ -41,6 +41,7 @@ export function useEntryEditor() {
   const listed = ref(true);
   const coverImage = ref("");
   const tagsText = ref("");
+  const categoryId = ref<number | null>(null);
 
   const translations = reactive<EditableTranslation[]>([]);
   const loading = ref(true);
@@ -100,6 +101,7 @@ export function useEntryEditor() {
         listed.value = detail.listed;
         coverImage.value = detail.coverImage ?? "";
         tagsText.value = detail.tagSlugs.join(", ");
+        categoryId.value = detail.categoryId ?? null;
 
         for (const tr of detail.translations) {
           translations.push({
@@ -119,6 +121,7 @@ export function useEntryEditor() {
         listed.value = true;
         coverImage.value = "";
         tagsText.value = "";
+        categoryId.value = null;
         const def = bootstrap.site.i18n.defaultLocale;
         activeLocale.value = def;
         translations.push({
@@ -178,6 +181,7 @@ export function useEntryEditor() {
         listed: listed.value,
         coverImage: coverImage.value,
         tagsText: tagsText.value,
+        ...(isModuleEnabled("categories") ? { categoryId: categoryId.value } : {}),
         translations,
       });
 
@@ -231,6 +235,7 @@ export function useEntryEditor() {
     listed,
     coverImage,
     tagsText,
+    categoryId,
     translations,
     loading,
     saving,

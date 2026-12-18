@@ -5,6 +5,8 @@ import type {
   ThemeSiteViewModel,
 } from "@openrin/theme-sdk";
 import type {
+  CategoryDTO,
+  CategorySummaryDTO,
   CommentDTO,
   EntryDetailDTO,
   EntryStatsDTO,
@@ -49,6 +51,23 @@ export interface TagDetailPageViewModel {
   tagName: string;
   tagSlug: string;
   entries: EntrySummaryDTO[];
+}
+
+export interface CategoriesPageViewModel {
+  site: ThemeSiteViewModel;
+  categories: CategoryDTO[];
+  flatCategories?: CategoryDTO[];
+}
+
+export interface CategoryDetailPageViewModel {
+  site: ThemeSiteViewModel;
+  category: CategoryDTO;
+  ancestors: CategorySummaryDTO[];
+  children: CategoryDTO[];
+  entries: EntrySummaryDTO[];
+  total: number;
+  page: number;
+  pageSize: number;
 }
 
 export interface MomentsPageViewModel {
