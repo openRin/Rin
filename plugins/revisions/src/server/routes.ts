@@ -9,10 +9,17 @@ import { AppError } from "@openrin/server/errors";
 import { enqueueTask, requireTaskQueue } from "@openrin/server/task-queue";
 import { parseIdParam } from "@openrin/server/utils";
 import {
-  getEntryRevisionDetail,
-  listEntryRevisions,
+  mapRevisionDetailRow,
+  mapRevisionListRows,
+  mapRevisionRestoreRow,
+  prepareGetEntryRevisionDetailStatement,
+  prepareGetEntryRevisionForRestoreStatement,
   prepareInsertRevisionStatement,
+  prepareListEntryRevisionsStatement,
   preparePruneRevisionsStatement,
+  type RevisionDetailRow,
+  type RevisionListRow,
+  type RevisionRestoreRow,
 } from "./store.ts";
 
 const COMPILE_TRANSLATION_TASK = "entries:compile-translation";
@@ -31,21 +38,16 @@ interface EntryOwnershipRow {
   author_id: number;
 }
 
-interface CurrentTranslationRow {
-  title: string;
-  summary: string;
-  content_md: string;
+function prepareEntryOwnershipStatement(db: D1Database, entryId: number): D1PreparedStatement {
+  return db
+    .prepare("SELECT id, slug, type, status, author_id FROM entries WHERE id = ? LIMIT 1")
+    .bind(entryId);
 }
 
-async function requireManageableEntry(
-  db: D1Database,
+function assertManageableEntry(
+  entry: EntryOwnershipRow | null | undefined,
   user: UserDTO,
-  entryId: number,
-): Promise<EntryOwnershipRow> {
-  const entry = await db
-    .prepare("SELECT id, slug, type, status, author_id FROM entries WHERE id = ? LIMIT 1")
-    .bind(entryId)
-    .first<EntryOwnershipRow>();
+): EntryOwnershipRow {
   if (!entry) {
     throw new AppError("NOT_FOUND", 404, "entries.notFound");
   }
@@ -53,6 +55,15 @@ async function requireManageableEntry(
     throw new AppError("FORBIDDEN", 403, "revisions.notOwner");
   }
   return entry;
+}
+
+async function requireManageableEntry(
+  db: D1Database,
+  user: UserDTO,
+  entryId: number,
+): Promise<EntryOwnershipRow> {
+  const entry = await prepareEntryOwnershipStatement(db, entryId).first<EntryOwnershipRow>();
+  return assertManageableEntry(entry, user);
 }
 
 export function createRevisionRoutes(): Router<ServerEnv> {
@@ -63,10 +74,15 @@ export function createRevisionRoutes(): Router<ServerEnv> {
     const user = c.get("user")!;
     const entryId = parseIdParam(c, "id", "revisions.invalidId");
     const db = c.get("db");
-    await requireManageableEntry(db, user, entryId);
-
     const locale = c.req.query("locale")?.trim() || undefined;
-    const items = await listEntryRevisions(db, entryId, locale);
+
+    const [entryRes, listRes] = await db.batch([
+      prepareEntryOwnershipStatement(db, entryId),
+      prepareListEntryRevisionsStatement(db, entryId, locale),
+    ]);
+    assertManageableEntry((entryRes?.results?.[0] as EntryOwnershipRow | undefined) ?? null, user);
+
+    const items = mapRevisionListRows((listRes?.results ?? []) as RevisionListRow[]);
     setCacheScope(c, "none");
     return c.json({ items });
   });
@@ -76,9 +92,16 @@ export function createRevisionRoutes(): Router<ServerEnv> {
     const entryId = parseIdParam(c, "id", "revisions.invalidId");
     const revId = parseIdParam(c, "revId", "revisions.invalidRevisionId");
     const db = c.get("db");
-    await requireManageableEntry(db, user, entryId);
 
-    const revision = await getEntryRevisionDetail(db, entryId, revId);
+    const [entryRes, detailRes] = await db.batch([
+      prepareEntryOwnershipStatement(db, entryId),
+      prepareGetEntryRevisionDetailStatement(db, entryId, revId),
+    ]);
+    assertManageableEntry((entryRes?.results?.[0] as EntryOwnershipRow | undefined) ?? null, user);
+
+    const revision = mapRevisionDetailRow(
+      (detailRes?.results?.[0] as RevisionDetailRow | undefined) ?? null,
+    );
     if (!revision) {
       throw new AppError("NOT_FOUND", 404, "revisions.notFound");
     }
@@ -91,21 +114,25 @@ export function createRevisionRoutes(): Router<ServerEnv> {
     const entryId = parseIdParam(c, "id", "revisions.invalidId");
     const revId = parseIdParam(c, "revId", "revisions.invalidRevisionId");
     const db = c.get("db");
-    const entry = await requireManageableEntry(db, user, entryId);
 
-    const revision = await getEntryRevisionDetail(db, entryId, revId);
-    if (!revision) {
+    const [entryRes, restoreRes] = await db.batch([
+      prepareEntryOwnershipStatement(db, entryId),
+      prepareGetEntryRevisionForRestoreStatement(db, entryId, revId),
+    ]);
+    const entry = assertManageableEntry(
+      (entryRes?.results?.[0] as EntryOwnershipRow | undefined) ?? null,
+      user,
+    );
+
+    const resolved = mapRevisionRestoreRow(
+      (restoreRes?.results?.[0] as RevisionRestoreRow | undefined) ?? null,
+    );
+    if (!resolved) {
       throw new AppError("NOT_FOUND", 404, "revisions.notFound");
     }
+    const { revision, current } = resolved;
 
     requireTaskQueue(c.env);
-
-    const current = await db
-      .prepare(
-        "SELECT title, summary, content_md FROM entry_translations WHERE entry_id = ? AND locale = ? LIMIT 1",
-      )
-      .bind(entryId, revision.locale)
-      .first<CurrentTranslationRow>();
 
     const nowIso = new Date().toISOString();
     const writeStmts: D1PreparedStatement[] = [];
@@ -117,7 +144,7 @@ export function createRevisionRoutes(): Router<ServerEnv> {
           locale: revision.locale,
           title: current.title,
           summary: current.summary,
-          contentMd: current.content_md,
+          contentMd: current.contentMd,
           authorId: user.id,
           reason: "before-restore",
           createdAt: nowIso,

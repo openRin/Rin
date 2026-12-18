@@ -250,4 +250,107 @@ describe("revisions store & routes unit tests", () => {
       true,
     );
   });
+
+  test("blocks cross-entry IDOR across detail, restore, and delete routes", async () => {
+    const { sqlite, db, setUser, request } = createFixture();
+    const rinDb = db as unknown as RinD1Database;
+    const now = "2026-12-18T00:00:00.000Z";
+
+    sqlite
+      .prepare(
+        "INSERT INTO entries (id, slug, type, status, author_id, updated_at) VALUES (20, 'bob-post', 'post', 'draft', 2, ?)",
+      )
+      .run(now);
+    sqlite
+      .prepare(
+        "INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, updated_at) VALUES (20, 'en', 'Bob V1', '', 'Bob body', ?)",
+      )
+      .run(now);
+
+    await recordRevisionsOnEntryUpdate({
+      db: rinDb,
+      entryId: 10,
+      actorId: 1,
+      previousTranslations: [{ locale: "en", title: "Alice Secret", summary: "", contentMd: "A" }],
+      nextTranslations: [{ locale: "en", title: "Alice V2", summary: "", contentMd: "A2" }],
+    });
+    const aliceRevs = await listEntryRevisions(db, 10, "en");
+    const aliceRevId = aliceRevs[0]!.id;
+
+    // Bob owns entry 20 and attempts to access Alice's revId via entry 20
+    setUser({
+      id: 2,
+      username: "bob",
+      displayName: "Bob",
+      email: null,
+      avatarUrl: null,
+      role: "author",
+      status: "active",
+      createdAt: now,
+    });
+
+    expect((await request(`/v1/admin/entries/20/revisions/${aliceRevId}`)).status).toBe(404);
+    expect(
+      (
+        await request(`/v1/admin/entries/20/revisions/${aliceRevId}/restore`, {
+          method: "POST",
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await request(`/v1/admin/entries/20/revisions/${aliceRevId}`, {
+          method: "DELETE",
+        })
+      ).status,
+    ).toBe(404);
+
+    // Alice's revision remains untouched
+    expect(await getEntryRevisionDetail(db, 10, aliceRevId)).not.toBeNull();
+  });
+
+  test("appends to caller write batch when statements array is provided and restores deleted locale rows", async () => {
+    const { sqlite, db, queued, request } = createFixture();
+    const rinDb = db as unknown as RinD1Database;
+    const batch: unknown[] = [];
+
+    const recorded = await recordRevisionsOnEntryUpdate({
+      db: rinDb,
+      entryId: 10,
+      actorId: 1,
+      nowIso: "2026-12-18T12:00:00.000Z",
+      statements: batch,
+      previousTranslations: [
+        { locale: "ja", title: "削除されたタイトル", summary: "要約", contentMd: "本文" },
+      ],
+      nextTranslations: [],
+    });
+    expect(recorded).toBe(1);
+    expect(batch).toHaveLength(2); // INSERT + PRUNE appended, not executed yet
+    expect(await listEntryRevisions(db, 10, "ja")).toHaveLength(0);
+
+    await db.batch(batch as D1PreparedStatement[]);
+    const jaList = await listEntryRevisions(db, 10, "ja");
+    expect(jaList).toHaveLength(1);
+
+    // Restore deleted 'ja' locale translation (current === null INSERT branch)
+    const restoreRes = await request(`/v1/admin/entries/10/revisions/${jaList[0]!.id}/restore`, {
+      method: "POST",
+    });
+    expect(restoreRes.status).toBe(200);
+    const restoredRow = sqlite
+      .prepare(
+        "SELECT title, summary, content_md FROM entry_translations WHERE entry_id = 10 AND locale = 'ja'",
+      )
+      .get() as { title: string; summary: string; content_md: string } | null;
+    expect(restoredRow).toEqual({
+      title: "削除されたタイトル",
+      summary: "要約",
+      content_md: "本文",
+    });
+    expect(queued).toContainEqual({
+      type: "entries:compile-translation",
+      data: { entryId: 10, locale: "ja" },
+    });
+  });
 });

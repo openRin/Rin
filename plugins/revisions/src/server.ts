@@ -2,7 +2,6 @@ import "@openrin/blog-core/events";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import { registerRevisionsServerErrors } from "./i18n/server-errors.ts";
 import { REVISIONS_MIGRATIONS } from "./migrations/index.ts";
-import { recordRevisionsOnEntryUpdate } from "./server/store.ts";
 
 registerRevisionsServerErrors();
 
@@ -25,6 +24,7 @@ export const revisionsServerPlugin = defineServerPlugin({
     );
 
     ctx.on("entry:before-update", async (payload) => {
+      const { recordRevisionsOnEntryUpdate } = await import("./server/store.ts");
       await recordRevisionsOnEntryUpdate(payload);
     });
   },

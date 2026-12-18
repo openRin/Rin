@@ -13,6 +13,8 @@ export interface EntryBeforeUpdateHookPayload {
   readonly env?: Record<string, unknown>;
   readonly entryId: number;
   readonly actorId: number;
+  readonly nowIso?: string;
+  readonly statements?: unknown[];
   readonly previousTranslations: readonly EntryTranslationSnapshot[];
   readonly nextTranslations: readonly EntryTranslationSnapshot[];
 }

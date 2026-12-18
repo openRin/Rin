@@ -10,8 +10,12 @@ export interface LineDiffResult {
   truncated: boolean;
 }
 
-const MAX_DIFF_LINES = 4000;
-const MAX_DP_CELLS = 2_000_000;
+export const MAX_DIFF_LINES = 4000;
+/**
+ * Caps DP matrix cells so Uint16Array allocation stays strictly under ~1 MB:
+ * (m + 1) * (n + 1) <= 504,001 cells * 2 bytes ≈ 0.96 MiB (max cell value <= 2000 << 65535).
+ */
+export const MAX_DP_CELLS = 500_000;
 
 export function diffLines(before: string, after: string): LineDiffResult {
   const a = before ? before.replace(/\r\n/g, "\n").split("\n") : [];
@@ -42,14 +46,19 @@ export function diffLines(before: string, after: string): LineDiffResult {
 
   const m = midA.length;
   const n = midB.length;
-  const truncated = a.length + b.length > MAX_DIFF_LINES || m * n > MAX_DP_CELLS;
+  const truncated =
+    m > 0 && n > 0 && (a.length + b.length > MAX_DIFF_LINES || m * n > MAX_DP_CELLS);
 
-  if (truncated) {
+  if (m === 0) {
+    for (const text of midB) push("added", text);
+  } else if (n === 0) {
+    for (const text of midA) push("removed", text);
+  } else if (truncated) {
     for (const text of midA) push("removed", text);
     for (const text of midB) push("added", text);
-  } else if (m > 0 || n > 0) {
+  } else {
     const stride = n + 1;
-    const dp = new Int32Array((m + 1) * stride);
+    const dp = new Uint16Array((m + 1) * stride);
     for (let i = m - 1; i >= 0; i--) {
       for (let j = n - 1; j >= 0; j--) {
         dp[i * stride + j] =

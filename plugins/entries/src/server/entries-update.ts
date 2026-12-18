@@ -180,11 +180,13 @@ export function registerEntryUpdateRoute(
 
     if (host) {
       try {
-        await host.kernel.events.parallel("entry:before-update", {
+        await host.kernel.events.serial("entry:before-update", {
           db: db as unknown as RinD1Database,
           env: c.env as unknown as Record<string, unknown>,
           entryId: id,
           actorId: user.id,
+          nowIso,
+          statements: writeStmts,
           previousTranslations: prevTranslations.map((tr) => ({
             locale: tr.locale,
             title: tr.title,

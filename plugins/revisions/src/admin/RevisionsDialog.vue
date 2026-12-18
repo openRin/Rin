@@ -64,7 +64,7 @@ const {
             {{ t("revisions.countBadge", { count: items.length }) }}
           </RinBadge>
         </RinRow>
-        <RinRow v-if="selectedDetail" align="center" :gap="2" wrap>
+        <RinRow v-if="selectedDetail || loadingDetail" align="center" :gap="2" wrap>
           <RinSegmented
             :model-value="viewMode"
             :options="viewOptions"
@@ -75,7 +75,7 @@ const {
             type="button"
             variant="ghost"
             size="sm"
-            :disabled="deleting || restoring"
+            :disabled="loadingDetail || !selectedDetail || deleting || restoring"
             :aria-label="t('revisions.deleteAction')"
             :title="t('revisions.deleteAction')"
             @click="handleDelete"
@@ -85,7 +85,7 @@ const {
           <RinButton
             type="button"
             size="sm"
-            :disabled="restoring || deleting"
+            :disabled="loadingDetail || !selectedDetail || restoring || deleting"
             @click="handleRestore"
           >
             <RotateCcw :size="14" />

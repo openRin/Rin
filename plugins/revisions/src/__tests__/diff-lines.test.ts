@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { diffLines } from "../admin/diff-lines.ts";
+import { diffLines, MAX_DIFF_LINES, MAX_DP_CELLS } from "../admin/diff-lines.ts";
 
 describe("revisions diffLines helper", () => {
   test("handles empty and identical inputs", () => {
@@ -65,5 +65,36 @@ describe("revisions diffLines helper", () => {
     expect(res.removed).toBe(2200);
     expect(res.added).toBe(2200);
     expect(res.lines.length).toBe(4400);
+  });
+
+  test("caps Uint16Array DP peak memory strictly under 1.1 MiB and triggers cell-budget fallback", () => {
+    const peakDpBytes = (MAX_DP_CELLS + MAX_DIFF_LINES + 1) * Uint16Array.BYTES_PER_ELEMENT;
+    expect(peakDpBytes).toBeLessThan(1.1 * 1024 * 1024);
+
+    // 750 * 750 = 562,500 > MAX_DP_CELLS (500,000), while 750 + 750 = 1500 <= MAX_DIFF_LINES
+    const before = Array.from({ length: 750 }, (_, i) => `left-${i}`).join("\n");
+    const after = Array.from({ length: 750 }, (_, i) => `right-${i}`).join("\n");
+    const res = diffLines(before, after);
+    expect(res.truncated).toBe(true);
+    expect(res.removed).toBe(750);
+    expect(res.added).toBe(750);
+  });
+
+  test("handles pure middle insertions and deletions without DP truncation", () => {
+    const inserted = Array.from({ length: 2500 }, (_, i) => `ins-${i}`);
+    const before = ["head", "tail"].join("\n");
+    const after = ["head", ...inserted, "tail"].join("\n");
+
+    const addRes = diffLines(before, after);
+    expect(addRes.truncated).toBe(false);
+    expect(addRes.added).toBe(2500);
+    expect(addRes.removed).toBe(0);
+    expect(addRes.lines[0]).toEqual({ kind: "unchanged", text: "head" });
+    expect(addRes.lines[addRes.lines.length - 1]).toEqual({ kind: "unchanged", text: "tail" });
+
+    const delRes = diffLines(after, before);
+    expect(delRes.truncated).toBe(false);
+    expect(delRes.removed).toBe(2500);
+    expect(delRes.added).toBe(0);
   });
 });

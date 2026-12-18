@@ -398,5 +398,91 @@ describe("@openrin/plugin-revisions full-stack integration", () => {
         })
       ).status,
     ).toBe(403);
+
+    // Cross-entry IDOR: Bob owns his own entry and tries to use Alice's revId against it -> 404
+    const bobCreateRes = await req("/v1/admin/entries", {
+      method: "POST",
+      headers: bobHeaders,
+      body: JSON.stringify({
+        slug: "bob-post",
+        type: "post",
+        status: "draft",
+        translations: [{ locale: "en", title: "Bob V1", summary: "", contentMd: "B1" }],
+      }),
+    });
+    const { id: bobEntryId } = (await bobCreateRes.json()) as { id: number };
+
+    expect(
+      (await req(`/v1/admin/entries/${bobEntryId}/revisions/${revId}`, { headers: bobHeaders }))
+        .status,
+    ).toBe(404);
+    expect(
+      (
+        await req(`/v1/admin/entries/${bobEntryId}/revisions/${revId}/restore`, {
+          method: "POST",
+          headers: bobHeaders,
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await req(`/v1/admin/entries/${bobEntryId}/revisions/${revId}`, {
+          method: "DELETE",
+          headers: bobHeaders,
+        })
+      ).status,
+    ).toBe(404);
+  });
+
+  test("rolls back revision snapshot atomically when entry update fails with 409 conflict", async () => {
+    const { req, adminHeaders } = await setupRevisionsEnv();
+    await req("/v1/admin/modules", {
+      method: "PATCH",
+      headers: adminHeaders,
+      body: JSON.stringify({ modules: { revisions: true } }),
+    });
+
+    const firstRes = await req("/v1/admin/entries", {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        slug: "slug-taken",
+        type: "post",
+        status: "draft",
+        translations: [{ locale: "en", title: "First", summary: "", contentMd: "F1" }],
+      }),
+    });
+    expect(firstRes.status).toBe(201);
+
+    const secondRes = await req("/v1/admin/entries", {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        slug: "slug-second",
+        type: "post",
+        status: "draft",
+        translations: [{ locale: "en", title: "Second", summary: "", contentMd: "S1" }],
+      }),
+    });
+    expect(secondRes.status).toBe(201);
+    const { id: secondId } = (await secondRes.json()) as { id: number };
+
+    // Attempt conflicting slug update -> 409 Conflict must NOT create a ghost revision
+    const conflictRes = await req(`/v1/admin/entries/${secondId}`, {
+      method: "PUT",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        slug: "slug-taken",
+        type: "post",
+        status: "draft",
+        translations: [{ locale: "en", title: "Second Updated", summary: "", contentMd: "S2" }],
+      }),
+    });
+    expect(conflictRes.status).toBe(409);
+
+    const revList = (await (
+      await req(`/v1/admin/entries/${secondId}/revisions`, { headers: adminHeaders })
+    ).json()) as { items: RevisionListItemDTO[] };
+    expect(revList.items).toHaveLength(0);
   });
 });

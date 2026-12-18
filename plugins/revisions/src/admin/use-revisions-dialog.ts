@@ -1,7 +1,7 @@
 import { toastApiError, useAdminI18n } from "@openrin/admin-runtime";
 import { LOCALE_LABELS, type SupportedLocale } from "@openrin/contracts";
 import { confirmDialog, type RinSegmentedOption, toast } from "@openrin/ui";
-import { computed, type Ref, ref, watch } from "vue";
+import { computed, onScopeDispose, type Ref, ref, watch } from "vue";
 import type { RevisionDetailDTO, RevisionListItemDTO } from "../server/types.ts";
 import { revisionsApi } from "./api.ts";
 import { diffLines } from "./diff-lines.ts";
@@ -28,6 +28,19 @@ export function useRevisionsDialog(props: UseRevisionsDialogProps, open: Ref<boo
   const viewMode = ref<"diff" | "preview">("diff");
 
   const detailCache = new Map<number, RevisionDetailDTO>();
+  let listRequestSeq = 0;
+  let detailRequestSeq = 0;
+
+  function resetState() {
+    listRequestSeq += 1;
+    detailRequestSeq += 1;
+    detailCache.clear();
+    items.value = [];
+    selectedId.value = null;
+    selectedDetail.value = null;
+    loadingList.value = false;
+    loadingDetail.value = false;
+  }
 
   const localeLabel = computed(
     () => LOCALE_LABELS[props.locale as SupportedLocale] ?? props.locale,
@@ -79,43 +92,64 @@ export function useRevisionsDialog(props: UseRevisionsDialogProps, open: Ref<boo
   }
 
   async function selectRevision(revId: number) {
+    const reqSeq = ++detailRequestSeq;
+    const entryId = props.entryId;
     selectedId.value = revId;
     const cached = detailCache.get(revId);
     if (cached) {
+      loadingDetail.value = false;
       selectedDetail.value = cached;
       return;
     }
     loadingDetail.value = true;
     selectedDetail.value = null;
     try {
-      const detail = await revisionsApi.getRevision(props.entryId, revId);
+      const detail = await revisionsApi.getRevision(entryId, revId);
+      if (reqSeq !== detailRequestSeq) return;
       detailCache.set(revId, detail);
-      if (selectedId.value === revId) selectedDetail.value = detail;
+      selectedDetail.value = detail;
     } catch (err) {
-      toastApiError(err, t("revisions.detailFailed"));
+      if (reqSeq === detailRequestSeq) {
+        toastApiError(err, t("revisions.detailFailed"));
+      }
     } finally {
-      loadingDetail.value = false;
+      if (reqSeq === detailRequestSeq) {
+        loadingDetail.value = false;
+      }
     }
   }
 
   async function loadRevisions() {
-    loadingList.value = true;
+    const reqSeq = ++listRequestSeq;
+    detailRequestSeq += 1;
+    const entryId = props.entryId;
+    const locale = props.locale;
     detailCache.clear();
+    items.value = [];
     selectedId.value = null;
     selectedDetail.value = null;
+    loadingDetail.value = false;
+    loadingList.value = true;
     try {
-      const res = await revisionsApi.listRevisions(props.entryId, props.locale);
+      const res = await revisionsApi.listRevisions(entryId, locale);
+      if (reqSeq !== listRequestSeq) return;
       items.value = res.items;
-      if (res.items[0]) await selectRevision(res.items[0].id);
-    } catch (err) {
-      toastApiError(err, t("revisions.loadFailed"));
-    } finally {
       loadingList.value = false;
+      if (res.items[0]) {
+        void selectRevision(res.items[0].id);
+      }
+    } catch (err) {
+      if (reqSeq === listRequestSeq) {
+        loadingList.value = false;
+        toastApiError(err, t("revisions.loadFailed"));
+      }
     }
   }
 
   async function handleRestore() {
-    if (!selectedDetail.value || restoring.value) return;
+    if (!selectedDetail.value || restoring.value || deleting.value) return;
+    const targetId = selectedDetail.value.id;
+    const entryId = props.entryId;
     const ok = await confirmDialog({
       title: t("revisions.restoreConfirmTitle"),
       description: t("revisions.restoreConfirmDesc"),
@@ -125,7 +159,7 @@ export function useRevisionsDialog(props: UseRevisionsDialogProps, open: Ref<boo
     if (!ok) return;
     restoring.value = true;
     try {
-      await revisionsApi.restoreRevision(props.entryId, selectedDetail.value.id);
+      await revisionsApi.restoreRevision(entryId, targetId);
       await props.reloadEntry?.();
       toast.success(t("revisions.restoredToast"));
       open.value = false;
@@ -137,8 +171,9 @@ export function useRevisionsDialog(props: UseRevisionsDialogProps, open: Ref<boo
   }
 
   async function handleDelete() {
-    if (!selectedDetail.value || deleting.value) return;
+    if (!selectedDetail.value || deleting.value || restoring.value) return;
     const targetId = selectedDetail.value.id;
+    const entryId = props.entryId;
     const ok = await confirmDialog({
       title: t("revisions.deleteConfirmTitle"),
       description: t("revisions.deleteConfirmDesc"),
@@ -149,15 +184,17 @@ export function useRevisionsDialog(props: UseRevisionsDialogProps, open: Ref<boo
     if (!ok) return;
     deleting.value = true;
     try {
-      await revisionsApi.deleteRevision(props.entryId, targetId);
+      await revisionsApi.deleteRevision(entryId, targetId);
       detailCache.delete(targetId);
       items.value = items.value.filter((item) => item.id !== targetId);
       toast.success(t("revisions.deletedToast"));
       if (items.value[0]) {
         await selectRevision(items.value[0].id);
       } else {
+        detailRequestSeq += 1;
         selectedId.value = null;
         selectedDetail.value = null;
+        loadingDetail.value = false;
       }
     } catch (err) {
       toastApiError(err, t("revisions.deleteFailed"));
@@ -169,10 +206,16 @@ export function useRevisionsDialog(props: UseRevisionsDialogProps, open: Ref<boo
   watch(
     [open, () => props.entryId, () => props.locale],
     ([isOpen]) => {
-      if (isOpen) void loadRevisions();
+      if (isOpen) {
+        void loadRevisions();
+      } else {
+        resetState();
+      }
     },
     { immediate: true },
   );
+
+  onScopeDispose(resetState);
 
   return {
     t,

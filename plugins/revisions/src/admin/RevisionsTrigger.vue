@@ -2,8 +2,9 @@
 import { useAdminI18n } from "@openrin/admin-runtime";
 import { RinButton } from "@openrin/ui";
 import { History } from "lucide-vue-next";
-import { ref } from "vue";
-import RevisionsDialog from "./RevisionsDialog.vue";
+import { defineAsyncComponent, ref } from "vue";
+
+const RevisionsDialog = defineAsyncComponent(() => import("./RevisionsDialog.vue"));
 
 const props = defineProps<{
   entryId?: number | null;

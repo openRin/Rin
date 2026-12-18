@@ -460,11 +460,9 @@
       "version": "1.0.2-dev",
       "dependencies": {
         "@openrin/admin-runtime": "1.0.1",
-        "@openrin/admin-ui": "1.0.1",
         "@openrin/blog-core": "workspace:*",
         "@openrin/contracts": "1.0.1",
         "@openrin/core": "1.0.1",
-        "@openrin/db": "1.0.1",
         "@openrin/i18n": "1.0.1",
         "@openrin/plugin-kernel": "1.0.1",
         "@openrin/server": "1.0.1",
@@ -481,7 +479,6 @@
       },
       "peerDependencies": {
         "vue": "^3.5.0",
-        "vue-router": "^5.0.0",
       },
     },
     "plugins/search": {

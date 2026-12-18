@@ -59,7 +59,7 @@ export async function recordRevisionsOnEntryUpdate(
   if (!db || payload.previousTranslations.length === 0) return 0;
 
   const nextByLocale = new Map(payload.nextTranslations.map((tr) => [tr.locale, tr]));
-  const nowIso = new Date().toISOString();
+  const nowIso = payload.nowIso ?? new Date().toISOString();
   const stmts: D1PreparedStatement[] = [];
   let recorded = 0;
 
@@ -89,11 +89,15 @@ export async function recordRevisionsOnEntryUpdate(
   }
 
   if (stmts.length === 0) return 0;
-  await db.batch(stmts);
+  if (payload.statements) {
+    payload.statements.push(...stmts);
+  } else {
+    await db.batch(stmts);
+  }
   return recorded;
 }
 
-interface RevisionListRow {
+export interface RevisionListRow {
   id: number;
   entry_id: number;
   locale: string;
@@ -105,7 +109,7 @@ interface RevisionListRow {
   created_at: string;
 }
 
-interface RevisionDetailRow {
+export interface RevisionDetailRow {
   id: number;
   entry_id: number;
   locale: string;
@@ -118,12 +122,28 @@ interface RevisionDetailRow {
   created_at: string;
 }
 
-export async function listEntryRevisions(
+export interface RevisionRestoreRow extends RevisionDetailRow {
+  current_translation_id: number | null;
+  current_title: string | null;
+  current_summary: string | null;
+  current_content_md: string | null;
+}
+
+export interface RevisionRestoreLookup {
+  revision: RevisionDetailDTO;
+  current: {
+    title: string;
+    summary: string;
+    contentMd: string;
+  } | null;
+}
+
+export function prepareListEntryRevisionsStatement(
   db: D1Database,
   entryId: number,
   locale?: string,
-): Promise<RevisionListItemDTO[]> {
-  const stmt = locale
+): D1PreparedStatement {
+  return locale
     ? db
         .prepare(
           `SELECT r.id, r.entry_id, r.locale, r.title, r.reason, r.author_id,
@@ -146,9 +166,10 @@ export async function listEntryRevisions(
            LIMIT 100`,
         )
         .bind(entryId);
+}
 
-  const res = await stmt.all<RevisionListRow>();
-  return (res.results ?? []).map((row) => ({
+export function mapRevisionListRows(rows: readonly RevisionListRow[]): RevisionListItemDTO[] {
+  return rows.map((row) => ({
     id: row.id,
     entryId: row.entry_id,
     locale: row.locale,
@@ -161,12 +182,21 @@ export async function listEntryRevisions(
   }));
 }
 
-export async function getEntryRevisionDetail(
+export async function listEntryRevisions(
+  db: D1Database,
+  entryId: number,
+  locale?: string,
+): Promise<RevisionListItemDTO[]> {
+  const res = await prepareListEntryRevisionsStatement(db, entryId, locale).all<RevisionListRow>();
+  return mapRevisionListRows(res.results ?? []);
+}
+
+export function prepareGetEntryRevisionDetailStatement(
   db: D1Database,
   entryId: number,
   revisionId: number,
-): Promise<RevisionDetailDTO | null> {
-  const row = await db
+): D1PreparedStatement {
+  return db
     .prepare(
       `SELECT r.id, r.entry_id, r.locale, r.title, r.summary, r.content_md, r.reason,
               r.author_id, u.display_name AS author_name, r.created_at
@@ -175,9 +205,12 @@ export async function getEntryRevisionDetail(
        WHERE r.id = ? AND r.entry_id = ?
        LIMIT 1`,
     )
-    .bind(revisionId, entryId)
-    .first<RevisionDetailRow>();
+    .bind(revisionId, entryId);
+}
 
+export function mapRevisionDetailRow(
+  row: RevisionDetailRow | null | undefined,
+): RevisionDetailDTO | null {
   if (!row) return null;
   return {
     id: row.id,
@@ -190,5 +223,56 @@ export async function getEntryRevisionDetail(
     authorId: row.author_id ?? null,
     authorName: row.author_name ?? null,
     createdAt: row.created_at,
+  };
+}
+
+export async function getEntryRevisionDetail(
+  db: D1Database,
+  entryId: number,
+  revisionId: number,
+): Promise<RevisionDetailDTO | null> {
+  const row = await prepareGetEntryRevisionDetailStatement(
+    db,
+    entryId,
+    revisionId,
+  ).first<RevisionDetailRow>();
+  return mapRevisionDetailRow(row);
+}
+
+export function prepareGetEntryRevisionForRestoreStatement(
+  db: D1Database,
+  entryId: number,
+  revisionId: number,
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `SELECT r.id, r.entry_id, r.locale, r.title, r.summary, r.content_md, r.reason,
+              r.author_id, u.display_name AS author_name, r.created_at,
+              t.id AS current_translation_id, t.title AS current_title,
+              t.summary AS current_summary, t.content_md AS current_content_md
+       FROM entry_revisions r
+       LEFT JOIN users u ON r.author_id = u.id
+       LEFT JOIN entry_translations t ON t.entry_id = r.entry_id AND t.locale = r.locale
+       WHERE r.id = ? AND r.entry_id = ?
+       LIMIT 1`,
+    )
+    .bind(revisionId, entryId);
+}
+
+export function mapRevisionRestoreRow(
+  row: RevisionRestoreRow | null | undefined,
+): RevisionRestoreLookup | null {
+  const revision = mapRevisionDetailRow(row);
+  if (!revision || !row) return null;
+  return {
+    revision,
+    current:
+      row.current_translation_id !== null
+        ? {
+            title: row.current_title ?? "",
+            summary: row.current_summary ?? "",
+            contentMd: row.current_content_md ?? "",
+          }
+        : null,
   };
 }
