@@ -7,7 +7,7 @@ import type {
   AnalyticsMetricChartDTO,
   AnalyticsSeriesDTO,
   AnalyticsTimeseriesResponseDTO,
-} from "@openrin/contracts";
+} from "@openrin/blog-core/contracts";
 import {
   RinButton,
   RinColumn,
@@ -19,7 +19,7 @@ import {
 } from "@openrin/ui";
 import { Database, RefreshCw } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
-import { analyticsInsightsApi } from "../api.ts";
+import { analyticsInsightsApi } from "./api.ts";
 import DashboardChartCard from "./DashboardChartCard.vue";
 import {
   type DashboardChart,

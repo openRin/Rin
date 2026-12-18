@@ -1,9 +1,9 @@
 import { onApiResponse } from "@openrin/admin-runtime";
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
-import MirrorSystemNotice from "./MirrorSystemNotice.vue";
-import R2CacheSettingsSection from "./R2CacheSettingsSection.vue";
-import SiteMirrorSettingsSection from "./SiteMirrorSettingsSection.vue";
-import { loadMirrorStatus, markMirrorNeedsRebuild } from "./use-mirror-sync.ts";
+import MirrorSystemNotice from "./admin/MirrorSystemNotice.vue";
+import R2CacheSettingsSection from "./admin/R2CacheSettingsSection.vue";
+import SiteMirrorSettingsSection from "./admin/SiteMirrorSettingsSection.vue";
+import { loadMirrorStatus, markMirrorNeedsRebuild } from "./admin/use-mirror-sync.ts";
 
 export const r2MirrorAdminPlugin = defineAdminPlugin({
   id: "r2-mirror",

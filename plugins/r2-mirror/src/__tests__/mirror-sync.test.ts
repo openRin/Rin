@@ -7,7 +7,7 @@ import {
   resetMirrorSyncForTest,
   setInitialMirrorStatus,
   useMirrorSync,
-} from "../use-mirror-sync.ts";
+} from "../admin/use-mirror-sync.ts";
 
 const spies: Array<{ mockRestore: () => void }> = [];
 

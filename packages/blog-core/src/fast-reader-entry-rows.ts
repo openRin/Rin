@@ -1,14 +1,16 @@
 import type {
+  MediaVariantsLookup,
+  PublicSiteConfig,
+  SupportedLocale,
+} from "@openrin/contracts/lite";
+import type {
   CommentDTO,
   EntryStatsDTO,
   EntryStatus,
   EntrySummaryDTO,
   EntryType,
-  MediaVariantsLookup,
-  PublicSiteConfig,
-  SupportedLocale,
   TagDTO,
-} from "@openrin/contracts/lite";
+} from "./contracts/index.ts";
 import {
   estimateReadingMinutesFromLengths,
   type FastD1Client,

@@ -1,0 +1,161 @@
+import "@openrin/plugin-kernel";
+import type { RinD1Database, SupportedLocale } from "@openrin/contracts";
+
+export interface EntryWriteBatchHookPayload {
+  readonly db?: RinD1Database;
+  readonly entryId: number;
+  readonly isNew: boolean;
+  readonly body: Record<string, unknown>;
+  readonly nowIso: string;
+  readonly statements: unknown[];
+}
+
+export interface AnalyticsOverviewBatchHookPayload {
+  readonly db: RinD1Database;
+  readonly statements: unknown[];
+  readonly applyResults: Array<
+    (results: ReadonlyArray<{ results?: unknown[] }>, offset: number) => Record<string, number>
+  >;
+}
+
+export interface EntryHydrateBatchPlanHookPayload {
+  readonly db: RinD1Database;
+  readonly entryIds?: readonly number[];
+  readonly whereClause?: string;
+  readonly whereArgs?: readonly unknown[];
+  readonly statements: unknown[];
+  readonly applyResults: Array<
+    (
+      results: ReadonlyArray<{ results?: unknown[] }>,
+      offset: number,
+      entries: Array<Record<string, unknown>>,
+    ) => number
+  >;
+}
+
+export interface EntriesFilterHookPayload {
+  readonly query: Record<string, string | undefined>;
+  readonly conditions: string[];
+  readonly params: unknown[];
+}
+
+export interface SitemapUrlItem {
+  readonly path: string;
+  readonly lastmod?: string | null;
+  readonly changefreq?: string;
+  readonly priority?: number;
+}
+
+export interface FeedEntryItem {
+  readonly id: number;
+  readonly slug: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly html: string;
+  readonly url: string;
+  readonly publishedAt: string;
+  readonly authorName: string;
+}
+
+declare module "@openrin/plugin-kernel" {
+  interface Events {
+    "entry:before-create": (payload: { body: Record<string, unknown> }) => void | Promise<void>;
+    "entry:write-batch": (payload: EntryWriteBatchHookPayload) => void | Promise<void>;
+    "entry:hydrate-batch-plan": (payload: EntryHydrateBatchPlanHookPayload) => void | Promise<void>;
+    "entry:after-create": (payload: {
+      readonly db?: RinD1Database;
+      entryId: number;
+      slug: string;
+      type: string;
+      status: string;
+    }) => void | Promise<void>;
+    "entry:before-update": (payload: {
+      entryId: number;
+      body: Record<string, unknown>;
+    }) => void | Promise<void>;
+    "entry:after-update": (payload: {
+      readonly db?: RinD1Database;
+      entryId: number;
+      slug: string;
+      type: string;
+      status: string;
+    }) => void | Promise<void>;
+    "entry:after-publish": (payload: {
+      readonly db?: RinD1Database;
+      readonly env?: Record<string, unknown>;
+      readonly defaultLocale?: string;
+      entryId: number;
+      slug: string;
+      type: string;
+    }) => void | Promise<void>;
+    "entry:after-delete": (payload: {
+      readonly db?: RinD1Database;
+      entryId: number;
+    }) => void | Promise<void>;
+    "entry:after-batch": (payload: {
+      readonly db: RinD1Database;
+      readonly entryIds: readonly number[];
+      readonly action: string;
+    }) => void | Promise<void>;
+    "analytics:overview-batch": (
+      payload: AnalyticsOverviewBatchHookPayload,
+    ) => void | Promise<void>;
+    "entries:filter": (payload: EntriesFilterHookPayload) => void | Promise<void>;
+    "comment:before-create": (payload: {
+      entryId: number;
+      content: string;
+      guestName: string;
+      guestEmail: string;
+    }) =>
+      | { reject?: boolean; reason?: string }
+      | undefined
+      | Promise<{ reject?: boolean; reason?: string } | undefined>;
+    "comment:after-create": (payload: {
+      readonly db?: RinD1Database;
+      readonly env?: Record<string, unknown>;
+      commentId: number;
+      entryId: number;
+      status: string;
+      authorName: string;
+      pagePath?: string;
+      ip?: string;
+      region?: string;
+    }) => void | Promise<void>;
+    "comment:after-moderate": (payload: {
+      commentId: number;
+      status: string;
+    }) => void | Promise<void>;
+    "comment:after-delete": (payload: { commentId: number }) => void | Promise<void>;
+    "moment:after-create": (payload: { momentId: number }) => void | Promise<void>;
+    "moment:after-delete": (payload: { momentId: number }) => void | Promise<void>;
+    "friend:before-apply": (payload: {
+      name: string;
+      siteUrl: string;
+    }) =>
+      | { reject?: boolean; reason?: string }
+      | undefined
+      | Promise<{ reject?: boolean; reason?: string } | undefined>;
+    "friend:after-apply": (payload: {
+      friendId: number;
+      name: string;
+      siteUrl: string;
+    }) => void | Promise<void>;
+    "friend:after-moderate": (payload: {
+      friendId: number;
+      status: string;
+    }) => void | Promise<void>;
+    "media:after-upload": (payload: {
+      assetId: number;
+      key: string;
+      url: string;
+    }) => void | Promise<void>;
+    "media:after-delete": (payload: { assetId: number; key: string }) => void | Promise<void>;
+    "feed:entries": (
+      items: FeedEntryItem[],
+      meta: { locale: SupportedLocale },
+    ) => FeedEntryItem[] | Promise<FeedEntryItem[]>;
+    "sitemap:urls": (urls: SitemapUrlItem[]) => SitemapUrlItem[] | Promise<SitemapUrlItem[]>;
+    "public:entries-contributors": (contributors: unknown[]) => unknown[] | Promise<unknown[]>;
+    "public:entry-contributors": (contributors: unknown[]) => unknown[] | Promise<unknown[]>;
+  }
+}

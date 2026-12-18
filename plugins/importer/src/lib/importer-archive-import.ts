@@ -1,9 +1,5 @@
-import {
-  type I18nSettings,
-  type ImportResultDTO,
-  SUPPORTED_LOCALES,
-  type SupportedLocale,
-} from "@openrin/contracts";
+import type { ImportResultDTO } from "@openrin/blog-core/contracts";
+import { type I18nSettings, SUPPORTED_LOCALES, type SupportedLocale } from "@openrin/contracts";
 import { DEFAULT_I18N_SETTINGS, SETTING_KEYS } from "@openrin/core";
 import type { RinDatabase } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";

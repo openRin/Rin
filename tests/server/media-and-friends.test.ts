@@ -2,7 +2,8 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { AuthTokenResponse, FriendDTO, MediaAssetDTO } from "@openrin/contracts";
+import type { FriendDTO } from "@openrin/blog-core/contracts";
+import type { AuthTokenResponse, MediaAssetDTO } from "@openrin/contracts";
 import { createApiApp, type RinEnv } from "@openrin/server";
 import { createPublicMetaApp } from "@openrin/server/meta";
 import { createSqliteD1Mock } from "./d1-mock.ts";
@@ -684,7 +685,9 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
 
   test("friends health check skips same-host self-fetch, sends User-Agent, falls back on 501, and chunks D1 updates <= 80", async () => {
     const { env, sqlite } = await setupEnv();
-    const { checkAllFriendsHealth } = await import("../../plugins/friends/src/friends-health.ts");
+    const { checkAllFriendsHealth } = await import(
+      "../../plugins/friends/src/server/friends-health.ts"
+    );
 
     const now = new Date().toISOString();
     const insertStmt = sqlite.prepare(

@@ -1,8 +1,8 @@
-import "./media.less";
+import "./admin/media.less";
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import { Image } from "lucide-vue-next";
-import ArticleImagePickerDialog from "./ArticleImagePickerDialog.vue";
-import StorageSettingsSection from "./StorageSettingsSection.vue";
+import ArticleImagePickerDialog from "./admin/ArticleImagePickerDialog.vue";
+import StorageSettingsSection from "./admin/StorageSettingsSection.vue";
 
 export const mediaAdminPlugin = defineAdminPlugin({
   id: "media",
@@ -16,7 +16,7 @@ export const mediaAdminPlugin = defineAdminPlugin({
       admin.addRoute({
         path: "/media",
         name: "media",
-        component: () => import("./MediaPage.vue"),
+        component: () => import("./admin/MediaPage.vue"),
         meta: { titleKey: "admin.media", skeleton: "grid" },
       }),
     );

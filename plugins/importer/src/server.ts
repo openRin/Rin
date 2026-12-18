@@ -10,7 +10,7 @@ export const importerServerPlugin = defineServerPlugin({
     const router = ctx.require("router");
     ctx.onDispose(
       router.lazy("/v1/admin/import", () =>
-        import("./importer.ts").then((m) => m.createImporterRoutes()),
+        import("./server/importer.ts").then((m) => m.createImporterRoutes()),
       ),
     );
   },

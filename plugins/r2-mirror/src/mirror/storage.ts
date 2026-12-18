@@ -1,6 +1,6 @@
+import type { MirrorSyncJobDTO } from "@openrin/blog-core/contracts";
 import {
   DEFAULT_R2_CACHE_CONFIG,
-  type MirrorSyncJobDTO,
   normalizeR2CacheConfig,
   type R2CacheConfig,
 } from "@openrin/contracts";

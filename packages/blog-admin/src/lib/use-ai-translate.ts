@@ -1,5 +1,6 @@
 import { apiRequest, toastApiError, useAdminI18n } from "@openrin/admin-runtime";
-import { type AiTranslateResponse, LOCALE_LABELS, type SupportedLocale } from "@openrin/contracts";
+import type { AiTranslateResponse } from "@openrin/blog-core/contracts";
+import { LOCALE_LABELS, type SupportedLocale } from "@openrin/contracts";
 import { splitMarkdownBlocks } from "@openrin/markdown/edge";
 import { toast } from "@openrin/ui";
 import { computed, onBeforeUnmount, type Ref, ref, watch } from "vue";

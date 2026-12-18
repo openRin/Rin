@@ -321,12 +321,14 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
 
     const siteRes = await app.fetch(new Request("http://localhost/v1/site"), env);
     expect(siteRes.status).toBe(200);
-    const siteJson = (await siteRes.json()) as {
+    const _siteJson = (await siteRes.json()) as {
       site: {
         navPages?: Array<{ slug: string; titles: Record<string, string> }>;
       };
     };
-    const { fetchFriendsPageFast } = await import("../../plugins/friends/src/fast-reader.ts");
+    const { fetchFriendsPageFast } = await import(
+      "../../plugins/friends/src/server/fast-reader.ts"
+    );
     const friendsPage = await fetchFriendsPageFast(env.DB);
     expect(friendsPage.noticeHtml).toContain("<h2");
     expect(friendsPage.noticeHtml).toContain("申请须知");
@@ -427,7 +429,7 @@ describe("Dynamic R2 detection, S3 target builder, Profile, Turnstile, and Commu
 
     try {
       const { generateAiSummaryForEntry } = await import(
-        "../../plugins/ai-summary/src/generate.ts"
+        "../../plugins/ai-summary/src/server/generate.ts"
       );
       const { translateWithAi } = await import("../../plugins/entries/src/ai/translate-text.ts");
 

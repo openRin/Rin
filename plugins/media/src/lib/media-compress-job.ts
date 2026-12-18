@@ -1,10 +1,11 @@
+import { BLOG_SETTING_KEYS } from "@openrin/blog-core/contracts";
 import type {
   BatchMediaCompressJobStatus,
   BatchMediaCompressMode,
   MediaVariantDTO,
   MediaVariantPreset,
 } from "@openrin/contracts";
-import { readSetting, SETTING_KEYS } from "@openrin/core";
+import { readSetting } from "@openrin/core";
 import type { TableRow } from "@openrin/db";
 
 export interface IncomingMediaVariant {
@@ -49,7 +50,7 @@ export async function readBatchMediaCompressJob(
 ): Promise<BatchMediaCompressJobStatus | null> {
   const job = await readSetting<BatchMediaCompressJobStatus | null>(
     db,
-    SETTING_KEYS.MEDIA_COMPRESS_JOB,
+    BLOG_SETTING_KEYS.MEDIA_COMPRESS_JOB,
     null,
   );
   if (!job || typeof job.id !== "string") return null;
@@ -65,7 +66,7 @@ export async function readBatchMediaCompressJob(
         "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?) " +
           "ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
       )
-      .bind(SETTING_KEYS.MEDIA_COMPRESS_JOB, JSON.stringify(stalled), stalled.updatedAt)
+      .bind(BLOG_SETTING_KEYS.MEDIA_COMPRESS_JOB, JSON.stringify(stalled), stalled.updatedAt)
       .run()
       .catch(() => {});
     return stalled;
@@ -99,7 +100,7 @@ export async function startBatchMediaCompressJob(
       "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?) " +
         "ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
     )
-    .bind(SETTING_KEYS.MEDIA_COMPRESS_JOB, JSON.stringify(job), nowIso)
+    .bind(BLOG_SETTING_KEYS.MEDIA_COMPRESS_JOB, JSON.stringify(job), nowIso)
     .run();
   return job;
 }
@@ -152,7 +153,7 @@ export async function recordCompressOutcome(
       nowIso,
       ...(stats?.errorMessage ? [stats.errorMessage] : []),
       nowIso,
-      SETTING_KEYS.MEDIA_COMPRESS_JOB,
+      BLOG_SETTING_KEYS.MEDIA_COMPRESS_JOB,
       jobId,
     )
     .run();

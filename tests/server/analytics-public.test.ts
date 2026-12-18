@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { RinEnv } from "@openrin/server";
-import { createPublicAnalyticsApp } from "../../plugins/analytics/src/routes-public.ts";
+import { createPublicAnalyticsApp } from "../../plugins/analytics/src/server/routes-public.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 
 function setupTestDb() {

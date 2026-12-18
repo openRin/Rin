@@ -1,5 +1,5 @@
-import type { AnalyticsStorageStatsDTO } from "@openrin/contracts";
-import { SETTING_KEYS } from "@openrin/core";
+import type { AnalyticsStorageStatsDTO } from "@openrin/blog-core/contracts";
+import { BLOG_SETTING_KEYS } from "@openrin/blog-core/contracts";
 import { type AnalyticsCompactionState, ESTIMATED_BYTES_PER_ROW, TIER } from "./constants.ts";
 
 export function isMissingTableError(error: unknown): boolean {
@@ -49,7 +49,7 @@ export async function readCompactionState(db: D1Database): Promise<AnalyticsComp
   try {
     const row = await db
       .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
-      .bind(SETTING_KEYS.ANALYTICS_INSIGHTS_STATE)
+      .bind(BLOG_SETTING_KEYS.ANALYTICS_INSIGHTS_STATE)
       .first<{ value_json: string }>();
     return parseCompactionStateJson(row?.value_json);
   } catch {
@@ -67,14 +67,14 @@ export async function writeCompactionState(
       "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?) " +
         "ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
     )
-    .bind(SETTING_KEYS.ANALYTICS_INSIGHTS_STATE, JSON.stringify(state), nowIso)
+    .bind(BLOG_SETTING_KEYS.ANALYTICS_INSIGHTS_STATE, JSON.stringify(state), nowIso)
     .run();
 }
 
 export async function readBucketStorageStats(db: D1Database): Promise<AnalyticsStorageStatsDTO> {
   const stateStmt = db
     .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
-    .bind(SETTING_KEYS.ANALYTICS_INSIGHTS_STATE);
+    .bind(BLOG_SETTING_KEYS.ANALYTICS_INSIGHTS_STATE);
   const tierStmt = db.prepare("SELECT tier, COUNT(*) AS cnt FROM analytics_buckets GROUP BY tier");
 
   try {

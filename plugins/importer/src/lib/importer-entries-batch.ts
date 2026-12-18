@@ -1,5 +1,6 @@
 import { prepareSyncEntryFtsStatements, prepareSyncTagsStatements } from "@openrin/blog-core";
-import type { EntryStatus, EntryType, ImportResultDTO, SupportedLocale } from "@openrin/contracts";
+import type { EntryStatus, EntryType, ImportResultDTO } from "@openrin/blog-core/contracts";
+import type { SupportedLocale } from "@openrin/contracts";
 import { prepareCacheEpochBumpStatement } from "@openrin/core";
 import { findOne, insertRow, prepInsert, type RinDatabase, type TableRow } from "@openrin/db";
 import { extractPlainText } from "@openrin/markdown/edge";

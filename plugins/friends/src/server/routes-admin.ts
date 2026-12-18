@@ -1,0 +1,242 @@
+import {
+  AdminFriendSchema,
+  type BatchFriendsResponse,
+  BatchFriendsSchema,
+  FRIEND_STATUSES,
+  type FriendStatus,
+  LocalizeFriendAvatarsSchema,
+  UpdateFriendSchema,
+} from "@openrin/blog-core/contracts";
+import type { InferOutput } from "@openrin/contracts";
+import { Router } from "@openrin/contracts/router";
+import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "@openrin/core";
+import { chunkArray, prepDelete, prepInsert, prepUpdate, type TableRow } from "@openrin/db";
+import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
+import type { ServerEnv } from "@openrin/server";
+import { requirePermission } from "@openrin/server/auth";
+import { cacheScopeMiddleware } from "@openrin/server/cache-scope";
+import { AppError, validateJson } from "@openrin/server/errors";
+import { parseIdParam, parseOptionalPagination } from "@openrin/server/utils";
+import { localizeFriendAvatars } from "./friends-avatars.ts";
+import { checkAllFriendsHealth } from "./friends-health.ts";
+import { toFriendDto, validateAvatarUrl, validateHttpUrl } from "./routes-public.ts";
+
+export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
+  const app = new Router<ServerEnv>();
+  app.use("*", requirePermission("friends:manage"));
+  app.use("*", cacheScopeMiddleware("friends"));
+
+  app.get("/", async (c) => {
+    const db = c.get("db");
+    const statusParam = c.req.query("status");
+    const validStatus = FRIEND_STATUSES.includes(statusParam as FriendStatus)
+      ? (statusParam as FriendStatus)
+      : null;
+    const whereClause = validStatus ? " WHERE status = ?" : "";
+    const bindArgs: unknown[] = validStatus ? [validStatus] : [];
+    const pagination = parseOptionalPagination(c, { defaultLimit: 20, maxLimit: 100 });
+
+    const countStmt = db
+      .prepare(`SELECT COUNT(*) AS total FROM friends${whereClause}`)
+      .bind(...bindArgs);
+    const listStmt = db
+      .prepare(
+        `SELECT * FROM friends${whereClause} ORDER BY sort_order ASC, created_at DESC, id DESC${pagination ? " LIMIT ? OFFSET ?" : ""}`,
+      )
+      .bind(...(pagination ? [...bindArgs, pagination.limit, pagination.offset] : bindArgs));
+
+    const [countRes, listRes] = await db.batch([countStmt, listStmt]);
+    const total = Number((countRes?.results?.[0] as { total?: number } | undefined)?.total ?? 0);
+    const rows = (listRes?.results ?? []) as TableRow<"friends">[];
+    return c.json({ items: rows.map(toFriendDto), total });
+  });
+
+  app.post("/", validateJson(AdminFriendSchema, "friends.invalidPayload"), async (c) => {
+    const db = c.get("db");
+    const input = c.req.valid<InferOutput<typeof AdminFriendSchema>>("json");
+    const siteUrl = validateHttpUrl(input.siteUrl);
+    const avatarUrl = validateAvatarUrl(input.avatarUrl);
+    const rssUrl = input.rssUrl?.trim() ? validateHttpUrl(input.rssUrl.trim()) : null;
+    const nowIso = new Date().toISOString();
+
+    const results = await db.batch([
+      prepInsert(
+        db,
+        "friends",
+        {
+          name: input.name,
+          description: input.description,
+          avatar_url: avatarUrl,
+          site_url: siteUrl,
+          rss_url: rssUrl,
+          status: input.status,
+          sort_order: input.sortOrder,
+          health_status: "unknown",
+          created_at: nowIso,
+          updated_at: nowIso,
+        },
+        { returning: true },
+      ),
+      prepareCacheEpochBumpStatement(db, nowIso),
+    ]);
+
+    const row = results[0]?.results?.[0] as TableRow<"friends">;
+    await emit?.parallel(
+      "media:sync-references" as never,
+      {
+        db: c.get("rawDb"),
+        refKind: "friend",
+        refId: row.id,
+        refLabel: row.name,
+        texts: [row.avatar_url],
+      } as never,
+    );
+    const cacheEpoch = parseCacheEpochFromBatchResult(
+      results[1] as D1Result<{ value_json?: string }>,
+    );
+    return c.json({ friend: toFriendDto(row), cacheEpoch }, 201);
+  });
+
+  app.post("/check-health", async (c) => {
+    const db = c.get("db");
+    const results = await checkAllFriendsHealth(db, {
+      selfHost: new URL(c.req.url).hostname,
+    });
+    return c.json({ checked: results.length, results });
+  });
+
+  app.post("/batch", validateJson(BatchFriendsSchema, "friends.invalidBatchPayload"), async (c) => {
+    const rawDb = c.get("rawDb");
+    const input = c.req.valid<InferOutput<typeof BatchFriendsSchema>>("json");
+    const uniqueIds = [...new Set(input.ids)];
+    const chunks = chunkArray(uniqueIds, 80);
+    const nowIso = new Date().toISOString();
+    const epochStmt = prepareCacheEpochBumpStatement(rawDb, nowIso);
+
+    const stmts = chunks.map((chunk) => {
+      const placeholders = chunk.map(() => "?").join(", ");
+      if (input.action === "delete") {
+        return rawDb
+          .prepare(`DELETE FROM friends WHERE id IN (${placeholders}) RETURNING id`)
+          .bind(...chunk);
+      }
+      const status: FriendStatus = input.action === "approve" ? "approved" : "rejected";
+      return rawDb
+        .prepare(
+          `UPDATE friends SET status = ?, updated_at = ? WHERE id IN (${placeholders}) RETURNING id`,
+        )
+        .bind(status, nowIso, ...chunk);
+    });
+
+    const batchResults = await rawDb.batch([...stmts, epochStmt]);
+    const affectedIds: number[] = [];
+    for (let i = 0; i < stmts.length; i++) {
+      for (const row of (batchResults[i]?.results ?? []) as Array<{ id?: number }>) {
+        if (typeof row.id === "number") affectedIds.push(row.id);
+      }
+    }
+    const cacheEpoch = parseCacheEpochFromBatchResult(
+      batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }> | undefined,
+    );
+
+    return c.json({
+      ok: true,
+      action: input.action,
+      affectedCount: affectedIds.length,
+      affectedIds,
+      cacheEpoch,
+    } satisfies BatchFriendsResponse);
+  });
+
+  app.post(
+    "/localize-avatars",
+    validateJson(LocalizeFriendAvatarsSchema, "friends.invalidBatchPayload"),
+    async (c) => {
+      const input = c.req.valid<InferOutput<typeof LocalizeFriendAvatarsSchema>>("json");
+      const result = await localizeFriendAvatars(c, input.ids, { emit });
+      return c.json(result);
+    },
+  );
+
+  app.patch("/:id", validateJson(UpdateFriendSchema, "friends.invalidUpdatePayload"), async (c) => {
+    const id = parseIdParam(c, "id", "friends.invalidId");
+    const db = c.get("db");
+    const input = c.req.valid<InferOutput<typeof UpdateFriendSchema>>("json");
+    const nowIso = new Date().toISOString();
+
+    const results = await db.batch([
+      prepUpdate(
+        db,
+        "friends",
+        {
+          updated_at: nowIso,
+          name: input.name,
+          description: input.description,
+          avatar_url:
+            input.avatarUrl !== undefined ? validateAvatarUrl(input.avatarUrl) : undefined,
+          site_url: input.siteUrl !== undefined ? validateHttpUrl(input.siteUrl) : undefined,
+          rss_url:
+            input.rssUrl !== undefined
+              ? input.rssUrl?.trim()
+                ? validateHttpUrl(input.rssUrl.trim())
+                : null
+              : undefined,
+          status: input.status,
+          sort_order: input.sortOrder,
+        },
+        { id },
+        { returning: true },
+      ),
+      prepareCacheEpochBumpStatement(db, nowIso),
+    ]);
+    const updated = (results[0]?.results?.[0] ?? null) as TableRow<"friends"> | null;
+    if (!updated) {
+      throw new AppError("NOT_FOUND", 404, "friends.notFound");
+    }
+    await emit?.parallel(
+      "media:sync-references" as never,
+      {
+        db: c.get("rawDb"),
+        refKind: "friend",
+        refId: updated.id,
+        refLabel: updated.name,
+        texts: [updated.avatar_url],
+      } as never,
+    );
+    const cacheEpoch = parseCacheEpochFromBatchResult(
+      results[1] as D1Result<{ value_json?: string }>,
+    );
+    return c.json({ friend: toFriendDto(updated), cacheEpoch });
+  });
+
+  app.delete("/:id", async (c) => {
+    const id = parseIdParam(c, "id", "friends.invalidId");
+    const db = c.get("db");
+    const nowIso = new Date().toISOString();
+    const results = await db.batch([
+      prepDelete(db, "friends", { id }, { returning: true }),
+      prepareCacheEpochBumpStatement(db, nowIso),
+    ]);
+    const deleted = results[0]?.results?.[0];
+    if (!deleted) {
+      throw new AppError("NOT_FOUND", 404, "friends.notFound");
+    }
+    await emit?.parallel(
+      "media:sync-references" as never,
+      {
+        db: c.get("rawDb"),
+        refKind: "friend",
+        refId: id,
+        refLabel: "",
+        texts: [],
+      } as never,
+    );
+
+    const cacheEpoch = parseCacheEpochFromBatchResult(
+      results[1] as D1Result<{ value_json?: string }>,
+    );
+    return c.json({ ok: true, cacheEpoch });
+  });
+
+  return app;
+}

@@ -432,14 +432,14 @@ describe("Plugin System v2 — Cordis-style Kernel, MCP Plugin, Equal Purge & Pe
       enabled: false,
       state: "disabled",
       community: false,
-      locked: true,
+      locked: false,
     });
     expect(shiue).toMatchObject({
       id: "shiue",
       kind: "theme",
       enabled: true,
       state: "active",
-      community: true,
+      community: false,
       locked: false,
     });
   });

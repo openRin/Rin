@@ -1,9 +1,10 @@
+import "@openrin/blog-core/events";
 import { prepareCacheEpochBumpStatement } from "@openrin/core";
 import { renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import { registerMcpToolList } from "@openrin/server/mcp-helpers";
-import { MOMENTS_MCP_TOOLS } from "./mcp-tools.ts";
 import { MOMENTS_MIGRATIONS } from "./migrations.ts";
+import { MOMENTS_MCP_TOOLS } from "./server/mcp-tools.ts";
 
 export { MOMENTS_MIGRATIONS };
 
@@ -19,7 +20,7 @@ export const momentsServerPlugin = defineServerPlugin({
     const router = ctx.require("router");
     ctx.onDispose(
       router.lazy("/v1/moments", () =>
-        import("./moments.ts").then((m) => m.createMomentsRoutes(ctx.emit)),
+        import("./server/moments.ts").then((m) => m.createMomentsRoutes(ctx.emit)),
       ),
     );
 

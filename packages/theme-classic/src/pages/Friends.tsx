@@ -1,13 +1,9 @@
 import { RawHtml } from "@openrin/jsx";
-import {
-  type FriendsPageSlots,
-  type FriendsPageViewModel,
-  RinImage,
-  type ThemePageProps,
-} from "@openrin/theme-sdk";
+import { RinImage, type ThemePageProps } from "@openrin/theme-sdk";
 import { Column, Grid, RinEmptyState, Row, Text } from "@openrin/ui/ssr";
 import { getClassicLabels } from "../labels.ts";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
+import type { FriendsPageSlots, FriendsPageViewModel } from "../types.ts";
 
 export function Friends({
   model,

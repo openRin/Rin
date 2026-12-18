@@ -1,3 +1,4 @@
+import "@openrin/blog-core/events";
 import { SETTING_KEYS } from "@openrin/core";
 import { chunkArray } from "@openrin/db";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
@@ -9,8 +10,8 @@ import { invalidateMetaSettingCaches } from "@openrin/server/meta";
 import { createJsonSettingsSection } from "@openrin/server/settings";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "@openrin/server/settings-store";
 import { normalizeHttpUrl } from "@openrin/server/storage";
-import { MEDIA_MCP_TOOLS } from "./mcp-tools.ts";
 import { MEDIA_MIGRATIONS } from "./migrations.ts";
+import { MEDIA_MCP_TOOLS } from "./server/mcp-tools.ts";
 
 export { MEDIA_MIGRATIONS };
 
@@ -81,7 +82,7 @@ export const mediaServerPlugin = defineServerPlugin({
     const router = ctx.require("router");
     ctx.onDispose(
       router.lazy("/v1/admin/media", () =>
-        import("./routes.ts").then((m) => m.createMediaRoutes()),
+        import("./server/routes.ts").then((m) => m.createMediaRoutes()),
       ),
     );
 
@@ -168,11 +169,11 @@ export const mediaServerPlugin = defineServerPlugin({
     });
 
     ctx.on("public:entries-contributors", async (list) => {
-      const { mediaEntriesBatchContributor } = await import("./fast-reader.ts");
+      const { mediaEntriesBatchContributor } = await import("./server/fast-reader.ts");
       return [...list, mediaEntriesBatchContributor];
     });
     ctx.on("public:entry-contributors", async (list) => {
-      const { mediaEntryBatchContributor } = await import("./fast-reader.ts");
+      const { mediaEntryBatchContributor } = await import("./server/fast-reader.ts");
       return [...list, mediaEntryBatchContributor];
     });
 

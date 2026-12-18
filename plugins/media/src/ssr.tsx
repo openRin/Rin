@@ -6,7 +6,7 @@ import {
   fetchMediaVariantsForUrls,
   parseMediaVariantsLookup,
   type RawMediaVariantLookupRow,
-} from "./fast-reader.ts";
+} from "./server/fast-reader.ts";
 
 export default defineSsrPlugin({
   id: "media",

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useAdminI18n } from "@openrin/admin-runtime";
-import type { AnalyticsGranularity } from "@openrin/contracts";
+import type { AnalyticsGranularity } from "@openrin/blog-core/contracts";
 import { RinPopover, RinRow, RinSegmented, RinSelect, type RinSelectOption } from "@openrin/ui";
 import { Calendar } from "lucide-vue-next";
 import { computed, ref } from "vue";

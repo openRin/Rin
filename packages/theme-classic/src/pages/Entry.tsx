@@ -1,17 +1,12 @@
 import { LOCALE_LABELS } from "@openrin/contracts/lite";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { RawHtml } from "@openrin/jsx";
-import {
-  Avatar,
-  type EntryPageSlots,
-  type EntryPageViewModel,
-  RinImage,
-  type ThemePageProps,
-} from "@openrin/theme-sdk";
+import { Avatar, RinImage, type ThemePageProps } from "@openrin/theme-sdk";
 import { Column, Icon, Row, Text } from "@openrin/ui/ssr";
 import { Sparkles } from "lucide";
 import { getClassicLabels } from "../labels.ts";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
+import type { EntryPageSlots, EntryPageViewModel } from "../types.ts";
 
 export function Entry({
   model,

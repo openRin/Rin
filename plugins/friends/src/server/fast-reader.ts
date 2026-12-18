@@ -1,0 +1,93 @@
+import { appendSiteBatch, parseSiteBatch, resolveVariantUrlOrOriginal } from "@openrin/blog-core";
+import type { FriendDTO, FriendStatus } from "@openrin/blog-core/contracts";
+import { BLOG_SETTING_KEYS } from "@openrin/blog-core/contracts";
+import type { MediaVariantsLookup, PublicSiteConfig } from "@openrin/contracts/lite";
+import {
+  DEFAULT_PUBLIC_SITE_CONFIG,
+  type FastD1Client,
+  getReadSession,
+  isMissingTableError,
+} from "@openrin/core";
+
+interface RawFriendRow {
+  id: number;
+  name: string;
+  description: string;
+  avatar_url: string;
+  site_url: string;
+  rss_url: string | null;
+  status: string;
+  health_status: string;
+  last_checked_at: string | null;
+  sort_order: number;
+  created_at: string;
+}
+
+export type VariantsFetcher = (
+  db: FastD1Client,
+  urls: Iterable<string | null | undefined>,
+) => Promise<MediaVariantsLookup>;
+
+export async function fetchFriendsPageFast(
+  d1: D1Database,
+  preloadedSite?: PublicSiteConfig,
+  fetchVariants?: VariantsFetcher | null,
+): Promise<{ site: PublicSiteConfig; friends: FriendDTO[]; noticeHtml: string }> {
+  const session = getReadSession(d1);
+  const stmts: D1PreparedStatement[] = [];
+  if (!preloadedSite) appendSiteBatch(session, stmts);
+  stmts.push(
+    session.prepare(
+      "SELECT id, name, description, avatar_url, site_url, rss_url, status, health_status, last_checked_at, sort_order, created_at FROM friends WHERE status = 'approved' ORDER BY sort_order ASC, id DESC",
+    ),
+    session
+      .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+      .bind(BLOG_SETTING_KEYS.FRIENDS_NOTICE),
+  );
+  try {
+    const results = await session.batch(stmts);
+    const offset = preloadedSite ? 0 : 2;
+    const rawSite = preloadedSite ?? parseSiteBatch(results);
+    const friendRows = (results[offset]?.results ?? []) as RawFriendRow[];
+    const rawNotice = (results[offset + 1]?.results?.[0] as { value_json?: string } | undefined)
+      ?.value_json;
+    let noticeHtml = "";
+    if (rawNotice) {
+      try {
+        const parsed = JSON.parse(rawNotice) as { noticeHtml?: unknown };
+        if (typeof parsed.noticeHtml === "string") noticeHtml = parsed.noticeHtml;
+      } catch {
+        noticeHtml = "";
+      }
+    }
+    let variantsByUrl: MediaVariantsLookup = new Map();
+    if (fetchVariants) {
+      const urls: Array<string | null | undefined> = preloadedSite
+        ? []
+        : [rawSite.siteAvatar, rawSite.siteFavicon];
+      for (const r of friendRows) urls.push(r.avatar_url);
+      variantsByUrl = await fetchVariants(session, urls);
+    }
+    const site = preloadedSite ?? parseSiteBatch(results, variantsByUrl);
+    return {
+      site,
+      noticeHtml,
+      friends: friendRows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        description: r.description ?? "",
+        avatarUrl: resolveVariantUrlOrOriginal(r.avatar_url, "xs", variantsByUrl) ?? r.avatar_url,
+        siteUrl: r.site_url,
+        rssUrl: r.rss_url ?? null,
+        status: r.status as FriendStatus,
+        healthStatus: r.health_status,
+        lastCheckedAt: r.last_checked_at ?? null,
+        sortOrder: Number(r.sort_order ?? 0),
+        createdAt: r.created_at,
+      })),
+    };
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+    return { site: preloadedSite ?? DEFAULT_PUBLIC_SITE_CONFIG, friends: [], noticeHtml: "" };
+  }
+}

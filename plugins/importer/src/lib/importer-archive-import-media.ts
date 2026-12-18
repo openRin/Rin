@@ -1,4 +1,4 @@
-import type { ImportResultDTO } from "@openrin/contracts";
+import type { ImportResultDTO } from "@openrin/blog-core/contracts";
 import { SETTING_KEYS } from "@openrin/core";
 import { prepInsert, type RinDatabase } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";

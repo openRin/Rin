@@ -10,7 +10,7 @@ export const importerAdminPlugin = defineAdminPlugin({
       admin.addRoute({
         path: "/import",
         name: "import",
-        component: () => import("./ImporterPage.vue"),
+        component: () => import("./admin/ImporterPage.vue"),
         meta: { titleKey: "admin.importer", skeleton: "form" },
       }),
     );

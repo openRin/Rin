@@ -1,8 +1,8 @@
 /** @jsxImportSource @openrin/jsx */
-import type { CommentDTO, CommentStatus } from "@openrin/contracts/lite";
+import type { CommentDTO, CommentStatus } from "@openrin/blog-core/contracts";
 import { defineSsrPlugin, type SsrRegistryService } from "@openrin/plugin-kernel/ssr";
 import type { ThemeSiteViewModel } from "@openrin/theme-sdk";
-import { StaticComments } from "./StaticComments.tsx";
+import { StaticComments } from "./ssr/StaticComments.tsx";
 
 export const commentsSsrPlugin = defineSsrPlugin({
   id: "comments",

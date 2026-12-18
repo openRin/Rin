@@ -1,6 +1,6 @@
 {
   "name": "@openrin/blog-core",
-  "version": "1.0.1-alpha8",
+  "version": "1.0.1-alpha17",
   "private": true,
   "sideEffects": false,
   "type": "module",
@@ -8,18 +8,25 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./contracts": "./src/contracts/index.ts",
     "./entry-fts": "./src/entry-fts.ts",
     "./entry-tags": "./src/entry-tags.ts",
-    "./fast-reader": "./src/fast-reader.ts"
+    "./events": "./src/events.ts",
+    "./fast-reader": "./src/fast-reader.ts",
+    "./i18n": "./src/i18n/index.ts",
+    "./theme": "./src/theme.ts"
   },
   "scripts": {
     "check": "tsc --noEmit",
     "test": "bun test"
   },
   "dependencies": {
-    "@openrin/contracts": "1.0.1-alpha16",
-    "@openrin/core": "1.0.1-alpha16",
-    "@openrin/db": "1.0.1-alpha16"
+    "@openrin/contracts": "1.0.1-alpha17",
+    "@openrin/core": "1.0.1-alpha17",
+    "@openrin/db": "1.0.1-alpha17",
+    "@openrin/i18n": "1.0.1-alpha17",
+    "@openrin/plugin-kernel": "1.0.1-alpha17",
+    "@openrin/theme-sdk": "1.0.1-alpha17"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "latest",

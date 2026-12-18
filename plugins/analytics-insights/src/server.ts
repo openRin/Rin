@@ -1,3 +1,4 @@
+import "@openrin/blog-core/events";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import { createInsightsVisitSink } from "./core/collector.ts";
 import { ANALYTICS_INSIGHTS_MIGRATIONS } from "./migrations.ts";
@@ -21,7 +22,7 @@ export const analyticsInsightsServerPlugin = defineServerPlugin({
 
     ctx.onDispose(
       router.lazy("/v1/plugins/analytics-insights", () =>
-        import("./routes.ts").then((m) => m.createAnalyticsInsightsRoutes()),
+        import("./server/routes.ts").then((m) => m.createAnalyticsInsightsRoutes()),
       ),
     );
 

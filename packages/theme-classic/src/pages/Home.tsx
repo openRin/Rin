@@ -1,9 +1,10 @@
 import { buildLocalizedPath } from "@openrin/i18n/routing";
-import { type HomePageViewModel, Masonry, Surface, type ThemePageProps } from "@openrin/theme-sdk";
+import { Masonry, Surface, type ThemePageProps } from "@openrin/theme-sdk";
 import { Column, RinEmptyState, Row, Text } from "@openrin/ui/ssr";
 import { FeedCard } from "../components/FeedCard.tsx";
 import { getClassicLabels } from "../labels.ts";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
+import type { HomePageViewModel } from "../types.ts";
 
 export function Home({ model, slots, render }: ThemePageProps<HomePageViewModel>) {
   const { site, entries, total, page, pageSize } = model;

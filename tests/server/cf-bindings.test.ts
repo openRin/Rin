@@ -20,7 +20,7 @@ import { createPublicMetaApp } from "@openrin/server/meta";
 import { checkRateLimit, resetFallbackRateLimiter } from "@openrin/server/rate-limit";
 import { handleQueue } from "@openrin/server/runtime";
 import { enqueueTask } from "@openrin/server/task-queue";
-import { generateAiSummaryForEntry } from "../../plugins/ai-summary/src/generate.ts";
+import { generateAiSummaryForEntry } from "../../plugins/ai-summary/src/server/generate.ts";
 import { translateWithAi } from "../../plugins/entries/src/ai/translate-text.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 import { createMockTaskQueue, drainMockTaskQueue, TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";

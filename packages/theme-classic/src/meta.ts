@@ -21,6 +21,7 @@ export const themeClassicMeta: ThemeMetadata = {
     },
   },
   author: "Rin",
+  builtInThemeToggle: true,
   settingsSchema: themeClassicSettingsSchema,
 };
 

@@ -1,8 +1,11 @@
+import { registerBlogI18n } from "@openrin/blog-core/i18n";
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import { FileText } from "lucide-vue-next";
-import AiSettingsSection from "./AiSettingsSection.vue";
-import EntriesSettingsSection from "./EntriesSettingsSection.vue";
-import { mediaImagePicker } from "./media-service.ts";
+import AiSettingsSection from "./admin/AiSettingsSection.vue";
+import EntriesSettingsSection from "./admin/EntriesSettingsSection.vue";
+import { mediaImagePicker } from "./admin/media-service.ts";
+
+registerBlogI18n();
 
 export const entriesAdminPlugin = defineAdminPlugin({
   id: "entries",
@@ -25,7 +28,7 @@ export const entriesAdminPlugin = defineAdminPlugin({
       admin.addRoute({
         path: "/entries",
         name: "entries",
-        component: () => import("./EntriesPage.vue"),
+        component: () => import("./admin/EntriesPage.vue"),
         meta: { entryType: "post", titleKey: "admin.entries", skeleton: "list" },
       }),
     );
@@ -33,7 +36,7 @@ export const entriesAdminPlugin = defineAdminPlugin({
       admin.addRoute({
         path: "/pages",
         name: "pages",
-        component: () => import("./EntriesPage.vue"),
+        component: () => import("./admin/EntriesPage.vue"),
         meta: { entryType: "page", titleKey: "admin.pages", skeleton: "list" },
       }),
     );
@@ -41,7 +44,7 @@ export const entriesAdminPlugin = defineAdminPlugin({
       admin.addRoute({
         path: "/entries/new",
         name: "entry-new",
-        component: () => import("./EntryEditorPage.vue"),
+        component: () => import("./admin/EntryEditorPage.vue"),
         meta: { titleKey: "adminEditor.newEntry", wide: true, skeleton: "editor" },
       }),
     );
@@ -49,7 +52,7 @@ export const entriesAdminPlugin = defineAdminPlugin({
       admin.addRoute({
         path: "/entries/:id",
         name: "entry-edit",
-        component: () => import("./EntryEditorPage.vue"),
+        component: () => import("./admin/EntryEditorPage.vue"),
         meta: { titleKey: "adminEditor.editEntry", wide: true, skeleton: "editor" },
       }),
     );

@@ -1,0 +1,159 @@
+import type { EntryFeatures, RenderMode, SupportedLocale, TocItem } from "@openrin/contracts/lite";
+import type { SsrNode, ThemeBaseSlots, ThemeSiteViewModel } from "@openrin/theme-sdk";
+
+export interface TagDTO {
+  id: number;
+  slug: string;
+  name: string;
+  count?: number;
+}
+
+export interface AuthorSummaryDTO {
+  id: number;
+  username: string;
+  displayName: string;
+  avatarUrl: string | null;
+}
+
+export interface EntrySummaryDTO {
+  id: number;
+  slug: string;
+  type: "post" | "page";
+  status: "draft" | "published" | "archived";
+  pinned: boolean;
+  listed: boolean;
+  coverImage: string | null;
+  publishedAt: string | null;
+  updatedAt: string;
+  author: AuthorSummaryDTO;
+  tags: TagDTO[];
+  locale: SupportedLocale;
+  requestedLocale: SupportedLocale;
+  isFallbackLocale: boolean;
+  availableLocales: SupportedLocale[];
+  title: string;
+  summary: string;
+  aiSummary: string | null;
+  readingTimeMinutes: number;
+}
+
+export interface EntryDetailDTO extends EntrySummaryDTO {
+  contentMd: string;
+  renderedHtml: string;
+  toc: TocItem[];
+  features: EntryFeatures;
+  renderVersion: number;
+  renderMode: RenderMode;
+}
+
+export interface EntryStatsDTO {
+  entryId: number;
+  pv: number;
+  uv: number;
+}
+
+export interface CommentDTO {
+  id: number;
+  entryId: number;
+  parentId: number | null;
+  authorName: string;
+  authorAvatar: string | null;
+  authorWebsite: string | null;
+  isRegisteredUser: boolean;
+  content: string;
+  status: "pending" | "approved" | "rejected";
+  createdAt: string;
+}
+
+export interface MomentDTO {
+  id: number;
+  authorId: number;
+  authorName: string;
+  authorAvatar: string | null;
+  contentMd: string;
+  renderedHtml: string;
+  media: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FriendDTO {
+  id: number;
+  name: string;
+  description: string;
+  avatarUrl: string;
+  siteUrl: string;
+  rssUrl: string | null;
+  status: "pending" | "approved" | "rejected";
+  healthStatus: string;
+  lastCheckedAt: string | null;
+  sortOrder: number;
+  createdAt: string;
+}
+
+export interface ArchiveYearGroup {
+  year: string;
+  entries: EntrySummaryDTO[];
+}
+
+export interface HomePageViewModel {
+  site: ThemeSiteViewModel;
+  entries: EntrySummaryDTO[];
+  page: number;
+  pageSize: number;
+  total: number;
+}
+
+export interface EntryPageViewModel {
+  site: ThemeSiteViewModel;
+  entry: EntryDetailDTO;
+  stats?: EntryStatsDTO;
+  comments?: CommentDTO[];
+}
+
+export interface ArchivePageViewModel {
+  site: ThemeSiteViewModel;
+  groups: ArchiveYearGroup[];
+}
+
+export interface TagsPageViewModel {
+  site: ThemeSiteViewModel;
+  tags: TagDTO[];
+}
+
+export interface TagDetailPageViewModel {
+  site: ThemeSiteViewModel;
+  tagName: string;
+  tagSlug: string;
+  entries: EntrySummaryDTO[];
+}
+
+export interface MomentsPageViewModel {
+  site: ThemeSiteViewModel;
+  moments: MomentDTO[];
+  total: number;
+}
+
+export interface FriendsPageViewModel {
+  site: ThemeSiteViewModel;
+  friends: FriendDTO[];
+  noticeHtml?: string;
+}
+
+export interface SearchPageViewModel {
+  site: ThemeSiteViewModel;
+  initialQuery: string;
+}
+
+export interface EntryPageSlots extends ThemeBaseSlots {
+  entryMeta?: SsrNode;
+  afterContent?: SsrNode;
+}
+
+export interface FriendsPageSlots extends ThemeBaseSlots {
+  friendApply?: SsrNode;
+}
+
+export interface SearchPageSlots extends ThemeBaseSlots {
+  searchIsland?: SsrNode;
+}

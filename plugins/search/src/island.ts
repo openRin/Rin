@@ -1,9 +1,5 @@
-import {
-  LOCALE_LABELS,
-  type SearchHitDTO,
-  type SearchResponseDTO,
-  type SupportedLocale,
-} from "@openrin/contracts/lite";
+import type { SearchHitDTO, SearchResponseDTO } from "@openrin/blog-core/contracts";
+import { LOCALE_LABELS, type SupportedLocale } from "@openrin/contracts/lite";
 import { loadTranslator } from "@openrin/i18n/async";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { el, lucideSvg, showToast } from "@openrin/ui/dom";

@@ -1,6 +1,6 @@
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import { MessageSquare } from "lucide-vue-next";
-import CommentsSettingsSection from "./CommentsSettingsSection.vue";
+import CommentsSettingsSection from "./admin/CommentsSettingsSection.vue";
 
 export const commentsAdminPlugin = defineAdminPlugin({
   id: "comments",
@@ -11,7 +11,7 @@ export const commentsAdminPlugin = defineAdminPlugin({
       admin.addRoute({
         path: "/comments",
         name: "comments",
-        component: () => import("./CommentsPage.vue"),
+        component: () => import("./admin/CommentsPage.vue"),
         meta: { titleKey: "admin.comments", skeleton: "list" },
       }),
     );

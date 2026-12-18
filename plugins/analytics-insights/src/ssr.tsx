@@ -12,10 +12,12 @@ export const analyticsInsightsSsrPlugin = defineSsrPlugin({
         if (mode === "not_found" || (mode === "entry" && s.modules.analytics)) {
           return null;
         }
-        const safePath = url.pathname.replace(/["&<>]/g, "");
+        const payload = JSON.stringify({ path: url.pathname }).replaceAll('"', "&quot;");
         return {
           needsEnhancer: true,
-          node: raw(`<meta name="rin-visit-path" content="${safePath}" />`),
+          node: raw(
+            `<meta name="rin-beacon-url" content="/api/v1/analytics/visit" /><meta name="rin-beacon-payload" content="${payload}" />`,
+          ),
         };
       }),
     );

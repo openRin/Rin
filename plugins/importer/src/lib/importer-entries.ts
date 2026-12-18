@@ -1,12 +1,11 @@
 import type {
   EntryStatus,
   EntryType,
-  I18nSettings,
   ImportMarkdownInput,
   ImportResultDTO,
   ImportWordPressInput,
-  SupportedLocale,
-} from "@openrin/contracts";
+} from "@openrin/blog-core/contracts";
+import type { I18nSettings, SupportedLocale } from "@openrin/contracts";
 import { DEFAULT_I18N_SETTINGS, SETTING_KEYS } from "@openrin/core";
 import { chunkArray, type RinDatabase } from "@openrin/db";
 import { extractPlainText } from "@openrin/markdown/edge";

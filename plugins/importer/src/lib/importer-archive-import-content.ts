@@ -1,10 +1,5 @@
-import {
-  type EntryStatus,
-  type EntryType,
-  type ImportResultDTO,
-  SUPPORTED_LOCALES,
-  type SupportedLocale,
-} from "@openrin/contracts";
+import type { EntryStatus, EntryType, ImportResultDTO } from "@openrin/blog-core/contracts";
+import { SUPPORTED_LOCALES, type SupportedLocale } from "@openrin/contracts";
 import { prepInsert, type RinDatabase } from "@openrin/db";
 import { extractImageUrlsFromText, type RinArchiveData } from "./archive.ts";
 import { rewriteRelativeRefsInText } from "./archive-yaml.ts";

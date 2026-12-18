@@ -1,13 +1,9 @@
 import { RawHtml } from "@openrin/jsx";
-import {
-  Avatar,
-  type MomentsPageViewModel,
-  RinImage,
-  type ThemePageProps,
-} from "@openrin/theme-sdk";
+import { Avatar, RinImage, type ThemePageProps } from "@openrin/theme-sdk";
 import { Column, Grid, RinEmptyState, Row, Text } from "@openrin/ui/ssr";
 import { getClassicLabels } from "../labels.ts";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
+import type { MomentsPageViewModel } from "../types.ts";
 
 export function Moments({ model, slots, render }: ThemePageProps<MomentsPageViewModel>) {
   const { site, moments, total } = model;

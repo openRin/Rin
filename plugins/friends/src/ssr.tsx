@@ -8,7 +8,7 @@ import {
 } from "@openrin/plugin-kernel/ssr";
 import type { RinTheme, ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { Column, Container, Text } from "@openrin/ui/ssr";
-import { fetchFriendsPageFast } from "./fast-reader.ts";
+import { fetchFriendsPageFast } from "./server/fast-reader.ts";
 
 export const friendsSsrPlugin = defineSsrPlugin({
   id: "friends",

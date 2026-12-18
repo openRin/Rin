@@ -1,6 +1,6 @@
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import { Users } from "lucide-vue-next";
-import FriendsSettingsSection from "./FriendsSettingsSection.vue";
+import FriendsSettingsSection from "./admin/FriendsSettingsSection.vue";
 
 export const friendsAdminPlugin = defineAdminPlugin({
   id: "friends",
@@ -11,7 +11,7 @@ export const friendsAdminPlugin = defineAdminPlugin({
       admin.addRoute({
         path: "/friends",
         name: "friends",
-        component: () => import("./FriendsPage.vue"),
+        component: () => import("./admin/FriendsPage.vue"),
         meta: { titleKey: "admin.friends", skeleton: "list" },
       }),
     );

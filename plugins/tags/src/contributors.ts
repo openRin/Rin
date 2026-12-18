@@ -1,5 +1,5 @@
+import type { TagDTO } from "@openrin/blog-core/contracts";
 import { type FastBatchContributor, PUBLIC_ENTRY_LISTED_SQL } from "@openrin/blog-core/fast-reader";
-import type { TagDTO } from "@openrin/contracts/lite";
 import { chunkArray } from "@openrin/db";
 
 interface EntryTagRow {

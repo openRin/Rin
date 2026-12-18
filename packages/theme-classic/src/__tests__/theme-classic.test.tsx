@@ -2,12 +2,21 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { ThemeSettingValues } from "@openrin/contracts/lite";
-import { createTranslator } from "@openrin/i18n";
+import { createTranslator, registerTranslations } from "@openrin/i18n";
 import { renderHtmlDocument } from "@openrin/jsx";
 import { resolveThemeSettings, type ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { themeClassic } from "../index.ts";
 import { themeClassicSettingsSchema } from "../settings.ts";
 import { resolveClassicPalette } from "../theme-color.ts";
+
+registerTranslations("en", {
+  search: { title: "Search", subtitle: "Full-text search" },
+  friends: {
+    title: "Friends",
+    subtitle: "Independent sites and creators",
+    empty: "No friend links yet.",
+  },
+});
 
 function createTestSite(overrides: ThemeSettingValues = {}): ThemeSiteViewModel {
   return {
@@ -96,7 +105,7 @@ describe("@openrin/theme-classic settings and palette", () => {
     const render = { origin: "https://rin.example", pathname: "/" };
 
     const homeHtml = await renderHtmlDocument(
-      themeClassic.pages.Home({
+      themeClassic.pages.Home!({
         model: { site, entries: [], total: 0, page: 1, pageSize: 10 },
         slots: { headerActions: <span data-slot="header-actions" /> },
         render,
@@ -111,7 +120,7 @@ describe("@openrin/theme-classic settings and palette", () => {
 
     const compactSite = createTestSite({ headerLayout: "compact", headerBehavior: "reveal" });
     const compactHtml = await renderHtmlDocument(
-      themeClassic.pages.Home({
+      themeClassic.pages.Home!({
         model: { site: compactSite, entries: [], total: 0, page: 1, pageSize: 10 },
         slots: {},
         render,
@@ -123,7 +132,7 @@ describe("@openrin/theme-classic settings and palette", () => {
 
     const editorialSite = createTestSite({ feedLayout: "masonry", feedCardVariant: "editorial" });
     const editorialHtml = await renderHtmlDocument(
-      themeClassic.pages.Home({
+      themeClassic.pages.Home!({
         model: {
           site: editorialSite,
           entries: [
@@ -161,7 +170,7 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(editorialHtml).toContain('class="classic-card is-editorial"');
 
     const entryHtml = await renderHtmlDocument(
-      themeClassic.pages.Entry({
+      themeClassic.pages.Entry!({
         model: {
           site,
           entry: {
@@ -260,7 +269,7 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(searchHtml).toContain('data-slot="search-island"');
 
     const unsetFaviconHtml = await renderHtmlDocument(
-      themeClassic.pages.Home({
+      themeClassic.pages.Home!({
         model: { site: { ...site, siteFavicon: "" }, entries: [], total: 0, page: 1, pageSize: 10 },
         slots: {},
         render: { origin: "https://rin.example", pathname: "/" },
@@ -275,7 +284,7 @@ describe("@openrin/theme-classic settings and palette", () => {
       footerHtml: '<p><a href="/icp">ICP 123456</a></p>',
     };
     const faviconHtml = await renderHtmlDocument(
-      themeClassic.pages.Home({
+      themeClassic.pages.Home!({
         model: { site: faviconSite, entries: [], total: 0, page: 1, pageSize: 10 },
         slots: {},
         render: { origin: "https://rin.example", pathname: "/" },
@@ -323,14 +332,14 @@ describe("@openrin/theme-classic settings and palette", () => {
     const hiddenSite = createTestSite({ showCoverInList: false, showCoverInEntry: false });
 
     const homeShown = await renderHtmlDocument(
-      themeClassic.pages.Home({
+      themeClassic.pages.Home!({
         model: { site: shownSite, entries: [sampleEntry], total: 1, page: 1, pageSize: 10 },
         slots: {},
         render,
       }),
     );
     const homeHidden = await renderHtmlDocument(
-      themeClassic.pages.Home({
+      themeClassic.pages.Home!({
         model: { site: hiddenSite, entries: [sampleEntry], total: 1, page: 1, pageSize: 10 },
         slots: {},
         render,
@@ -349,7 +358,7 @@ describe("@openrin/theme-classic settings and palette", () => {
       renderMode: "browser-full" as const,
     };
     const entryShown = await renderHtmlDocument(
-      themeClassic.pages.Entry({
+      themeClassic.pages.Entry!({
         model: {
           site: shownSite,
           entry: entryModel,
@@ -361,7 +370,7 @@ describe("@openrin/theme-classic settings and palette", () => {
       }),
     );
     const entryHidden = await renderHtmlDocument(
-      themeClassic.pages.Entry({
+      themeClassic.pages.Entry!({
         model: {
           site: hiddenSite,
           entry: entryModel,
@@ -383,7 +392,7 @@ describe("@openrin/theme-classic settings and palette", () => {
       siteAvatar: "/blob/uploads/logo.svg",
     };
     const svgHtml = await renderHtmlDocument(
-      themeClassic.pages.Home({
+      themeClassic.pages.Home!({
         model: { site: svgSite, entries: [], total: 0, page: 1, pageSize: 10 },
         slots: {},
         render,
@@ -397,7 +406,7 @@ describe("@openrin/theme-classic settings and palette", () => {
       siteAvatar: "/blob/uploads/logo.svg",
     };
     const noInvertHtml = await renderHtmlDocument(
-      themeClassic.pages.Home({
+      themeClassic.pages.Home!({
         model: { site: noInvertSite, entries: [], total: 0, page: 1, pageSize: 10 },
         slots: {},
         render,
@@ -410,7 +419,7 @@ describe("@openrin/theme-classic settings and palette", () => {
     const render = { origin: "https://rin.example", pathname: "/" };
     const hiddenAdminSite = createTestSite({ showAdminEntry: false });
     const homeHtml = await renderHtmlDocument(
-      themeClassic.pages.Home({
+      themeClassic.pages.Home!({
         model: { site: hiddenAdminSite, entries: [], total: 0, page: 1, pageSize: 10 },
         slots: {},
         render,
@@ -420,7 +429,7 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(homeHtml).toContain('data-classic-secret-admin="/admin/"');
 
     const entryHtml = await renderHtmlDocument(
-      themeClassic.pages.Entry({
+      themeClassic.pages.Entry!({
         model: {
           site: hiddenAdminSite,
           entry: {
@@ -490,7 +499,7 @@ describe("@openrin/theme-classic settings and palette", () => {
     };
 
     const page1Html = await renderHtmlDocument(
-      themeClassic.pages.Home({
+      themeClassic.pages.Home!({
         model: { site, entries: [sampleEntry], total: 20, page: 1, pageSize: 10 },
         slots: {},
         render,
@@ -502,7 +511,7 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(page1Html).toContain("classic-pagination-next");
 
     const page2Html = await renderHtmlDocument(
-      themeClassic.pages.Home({
+      themeClassic.pages.Home!({
         model: { site, entries: [sampleEntry], total: 20, page: 2, pageSize: 10 },
         slots: {},
         render: { origin: "https://rin.example", pathname: "/page/2" },

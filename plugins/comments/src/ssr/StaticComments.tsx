@@ -1,0 +1,101 @@
+/** @jsxImportSource @openrin/jsx */
+import type { CommentDTO } from "@openrin/blog-core/contracts";
+import type { SupportedLocale } from "@openrin/contracts/lite";
+import type { TranslateFn } from "@openrin/i18n/async";
+import type { SsrNode } from "@openrin/jsx";
+import { Column, Icon, Row, Text } from "@openrin/ui/ssr";
+import { MessageSquare, PenLine } from "lucide";
+import { CommentThread } from "./CommentThread.tsx";
+
+interface Props {
+  entryId: number;
+  comments: CommentDTO[];
+  locale: SupportedLocale;
+  turnstileSiteKey?: string;
+  t: TranslateFn;
+  renderIsland: (options: {
+    name: string;
+    props: Record<string, unknown>;
+    hydrate?: "load" | "idle" | "visible";
+    fallback?: SsrNode;
+  }) => SsrNode;
+}
+
+export function StaticComments({
+  entryId,
+  comments,
+  locale,
+  turnstileSiteKey,
+  t,
+  renderIsland,
+}: Props) {
+  const byId = new Map<number, CommentDTO>();
+  for (const comment of comments) {
+    byId.set(comment.id, comment);
+  }
+
+  const childrenByParent = new Map<number, CommentDTO[]>();
+  const roots: CommentDTO[] = [];
+  for (const comment of comments) {
+    const { parentId } = comment;
+    if (parentId === null || !byId.has(parentId)) {
+      roots.push(comment);
+    } else {
+      const children = childrenByParent.get(parentId) ?? [];
+      children.push(comment);
+      childrenByParent.set(parentId, children);
+    }
+  }
+
+  return (
+    <div class="rin-comments-wrap">
+      <Column as="section" id="comments" gap={4} data-rin-comments-root="">
+        <Row gap={3} align="center" justify="between" data-rin-comments-heading="">
+          <Row gap={2} align="center">
+            <Icon icon={MessageSquare} size={16} />
+            <Text as="h2" size="md" weight="semibold">
+              {t("comments.title")} (<span data-rin-comments-count="">{comments.length}</span>)
+            </Text>
+          </Row>
+          <button
+            type="button"
+            class="rin-button"
+            data-variant="secondary"
+            data-size="sm"
+            data-rin-new-comment=""
+            data-rin-island-trigger="Comments"
+          >
+            <Icon icon={PenLine} size={14} />
+            <span>{t("comments.write")}</span>
+          </button>
+        </Row>
+
+        {roots.length === 0 ? (
+          <Text as="p" size="xs" tone="muted" data-rin-comments-empty="">
+            {t("comments.empty")}
+          </Text>
+        ) : (
+          <Column as="ol" gap={4} data-rin-static-comments="" class="rin-comment-list">
+            {roots.map((comment) => (
+              <CommentThread
+                key={comment.id}
+                comment={comment}
+                byId={byId}
+                childrenByParent={childrenByParent}
+                depth={0}
+                t={t}
+                visitedIds={new Set<number>()}
+              />
+            ))}
+          </Column>
+        )}
+      </Column>
+
+      {renderIsland({
+        name: "Comments",
+        hydrate: "visible",
+        props: { entryId, locale, turnstileSiteKey: turnstileSiteKey ?? "" },
+      })}
+    </div>
+  );
+}

@@ -1,4 +1,4 @@
-import type { AnalyticsGranularity, AnalyticsGroupBy } from "@openrin/contracts";
+import type { AnalyticsGranularity, AnalyticsGroupBy } from "@openrin/blog-core/contracts";
 
 export const TIER = {
   FINE_5M: 0,

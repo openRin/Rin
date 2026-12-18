@@ -1,9 +1,5 @@
-import {
-  type AiTranslateInput,
-  type AiTranslateResponse,
-  LOCALE_LABELS,
-  type SupportedLocale,
-} from "@openrin/contracts";
+import type { AiTranslateInput, AiTranslateResponse } from "@openrin/blog-core/contracts";
+import { LOCALE_LABELS, type SupportedLocale } from "@openrin/contracts";
 import type { RinDatabase } from "@openrin/db";
 import { translateServerError } from "@openrin/i18n/errors";
 import type { RinEnv } from "@openrin/server";

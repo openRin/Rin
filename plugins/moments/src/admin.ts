@@ -10,7 +10,7 @@ export const momentsAdminPlugin = defineAdminPlugin({
       admin.addRoute({
         path: "/moments",
         name: "moments",
-        component: () => import("./MomentsPage.vue"),
+        component: () => import("./admin/MomentsPage.vue"),
         meta: { titleKey: "admin.moments", skeleton: "list" },
       }),
     );
@@ -18,7 +18,7 @@ export const momentsAdminPlugin = defineAdminPlugin({
       admin.addRoute({
         path: "/moments/new",
         name: "moment-new",
-        component: () => import("./MomentEditorPage.vue"),
+        component: () => import("./admin/MomentEditorPage.vue"),
         meta: { titleKey: "adminMoments.newTitle", wide: true, skeleton: "editor" },
       }),
     );
@@ -26,7 +26,7 @@ export const momentsAdminPlugin = defineAdminPlugin({
       admin.addRoute({
         path: "/moments/:id",
         name: "moment-edit",
-        component: () => import("./MomentEditorPage.vue"),
+        component: () => import("./admin/MomentEditorPage.vue"),
         meta: { titleKey: "adminMoments.title", wide: true, skeleton: "editor" },
       }),
     );

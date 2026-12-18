@@ -1,7 +1,8 @@
-import type { FriendDTO, SupportedLocale } from "@openrin/contracts/lite";
+import type { FriendDTO } from "@openrin/blog-core/contracts";
+import type { SupportedLocale } from "@openrin/contracts/lite";
 import { loadTranslator } from "@openrin/i18n/async";
 import { createDialog, createTurnstileWidget, el, showToast } from "@openrin/ui/dom";
-import { createFriendAvatarUpload } from "./friend-avatar-upload.ts";
+import { createFriendAvatarUpload } from "./island/friend-avatar-upload.ts";
 
 export interface FriendApplyIslandProps {
   locale: SupportedLocale;

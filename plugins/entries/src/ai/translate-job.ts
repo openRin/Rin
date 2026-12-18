@@ -1,4 +1,5 @@
-import type { BatchTranslateJobStatus, BatchTranslateMode } from "@openrin/contracts";
+import type { BatchTranslateJobStatus, BatchTranslateMode } from "@openrin/blog-core/contracts";
+import { BLOG_SETTING_KEYS } from "@openrin/blog-core/contracts";
 import { readSetting, SETTING_KEYS } from "@openrin/core";
 import type { RinEnv } from "@openrin/server";
 import { resolveWorkersAi } from "@openrin/server/bindings";
@@ -38,7 +39,7 @@ export async function readBatchTranslateJob(
 ): Promise<BatchTranslateJobStatus | null> {
   const job = await readSetting<BatchTranslateJobStatus | null>(
     db,
-    SETTING_KEYS.AI_TRANSLATE_JOB,
+    BLOG_SETTING_KEYS.AI_TRANSLATE_JOB,
     null,
   );
   if (!job || typeof job.id !== "string") return null;
@@ -61,7 +62,7 @@ export async function cancelBatchTranslateJob(
 ): Promise<BatchTranslateJobStatus | null> {
   const job = await readSetting<BatchTranslateJobStatus | null>(
     db,
-    SETTING_KEYS.AI_TRANSLATE_JOB,
+    BLOG_SETTING_KEYS.AI_TRANSLATE_JOB,
     null,
   );
   if (!job || typeof job.id !== "string") return null;
@@ -86,7 +87,7 @@ async function writeBatchTranslateJob(db: D1Database, job: BatchTranslateJobStat
       "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?) " +
         "ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
     )
-    .bind(SETTING_KEYS.AI_TRANSLATE_JOB, JSON.stringify(job), job.updatedAt)
+    .bind(BLOG_SETTING_KEYS.AI_TRANSLATE_JOB, JSON.stringify(job), job.updatedAt)
     .run();
 }
 
@@ -148,7 +149,7 @@ export function prepareRecordBatchOutcomeStatement(
   if (errorMessage !== undefined) {
     bindings.push(errorMessage);
   }
-  bindings.push(nowIso, nowIso, SETTING_KEYS.AI_TRANSLATE_JOB, jobId);
+  bindings.push(nowIso, nowIso, BLOG_SETTING_KEYS.AI_TRANSLATE_JOB, jobId);
   return db.prepare(sql).bind(...bindings);
 }
 

@@ -22,7 +22,7 @@ function toPem(der: Uint8Array, label: string): string {
   return `-----BEGIN ${label}-----\n${b64}\n-----END ${label}-----`;
 }
 
-function base64UrlDecode(input: string): Uint8Array<ArrayBuffer> {
+function _base64UrlDecode(input: string): Uint8Array<ArrayBuffer> {
   const padded = input.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((input.length + 3) % 4);
   const bin = atob(padded);
   const out = new Uint8Array(new ArrayBuffer(bin.length));

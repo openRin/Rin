@@ -1,8 +1,8 @@
 /** @jsxImportSource @openrin/jsx */
-import type { EntryStatsDTO } from "@openrin/contracts/lite";
+import type { EntryStatsDTO } from "@openrin/blog-core/contracts";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
 import type { ThemeSiteViewModel } from "@openrin/theme-sdk";
-import { estimateHllCount } from "./hll.ts";
+import { estimateHllCount } from "./server/hll.ts";
 
 export default defineSsrPlugin({
   id: "analytics",
@@ -48,7 +48,11 @@ export default defineSsrPlugin({
         return {
           needsEnhancer: true,
           node: (
-            <span data-rin-visit-entry={m.entry.id} data-views-template={`· ${template}`}>
+            <span
+              data-rin-beacon-url="/api/v1/analytics/visit"
+              data-rin-beacon-payload={JSON.stringify({ entryId: m.entry.id })}
+              data-rin-beacon-template={`· ${template}`}
+            >
               · {s.t("entry.viewsLabel", { pv: m.stats.pv, uv: m.stats.uv })}
             </span>
           ),

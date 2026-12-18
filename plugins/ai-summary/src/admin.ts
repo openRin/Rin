@@ -1,5 +1,5 @@
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
-import AiSummaryAction from "./AiSummaryAction.vue";
+import AiSummaryAction from "./admin/AiSummaryAction.vue";
 
 export default defineAdminPlugin({
   id: "ai-summary",

@@ -1,5 +1,5 @@
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
-import AnalyticsOverviewWidget from "./AnalyticsOverviewWidget.vue";
+import AnalyticsOverviewWidget from "./admin/AnalyticsOverviewWidget.vue";
 
 export default defineAdminPlugin({
   id: "analytics",

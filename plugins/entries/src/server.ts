@@ -1,3 +1,5 @@
+import "@openrin/blog-core/events";
+import { registerBlogI18n } from "@openrin/blog-core/i18n";
 import type { SupportedLocale } from "@openrin/contracts";
 import { SETTING_KEYS } from "@openrin/core";
 import type { RinDatabase } from "@openrin/db";
@@ -7,8 +9,13 @@ import { resolveWorkersAi } from "@openrin/server/bindings";
 import { registerMcpToolList } from "@openrin/server/mcp-helpers";
 import { createJsonSettingsSection } from "@openrin/server/settings";
 import { DEFAULT_AI_CONFIG, type StoredAiConfig } from "@openrin/server/settings-store";
-import { ENTRIES_MCP_TOOLS } from "./mcp-tools.ts";
-import { COMPILE_TRANSLATION_TASK, compileEntryTranslationTask } from "./translation-compile.ts";
+import { ENTRIES_MCP_TOOLS } from "./server/mcp-tools.ts";
+import {
+  COMPILE_TRANSLATION_TASK,
+  compileEntryTranslationTask,
+} from "./server/translation-compile.ts";
+
+registerBlogI18n();
 
 const aiSettingsSection = createJsonSettingsSection<StoredAiConfig>({
   id: "ai",
@@ -49,16 +56,18 @@ export const entriesServerPlugin = defineServerPlugin({
     const router = ctx.require("router");
     ctx.onDispose(
       router.lazy("/v1/entries", () =>
-        import("./routes-public.ts").then((m) => m.createPublicEntriesRoutes()),
+        import("./server/routes-public.ts").then((m) => m.createPublicEntriesRoutes()),
       ),
     );
     ctx.onDispose(
       router.lazy("/v1/admin/entries", () =>
-        import("./entries.ts").then((m) => m.createEntryRoutes(ctx.emit)),
+        import("./server/entries.ts").then((m) => m.createEntryRoutes(ctx.emit)),
       ),
     );
     ctx.onDispose(
-      router.lazy("/v1/admin/ai", () => import("./ai.ts").then((m) => m.createAdminAiRoutes())),
+      router.lazy("/v1/admin/ai", () =>
+        import("./server/ai.ts").then((m) => m.createAdminAiRoutes()),
+      ),
     );
 
     let markdownService: MarkdownService | null = null;
@@ -146,6 +155,18 @@ export const entriesServerPlugin = defineServerPlugin({
               ja: { name: "記事公開", description: "記事またはページが公開されたときに送信" },
             },
             variables: ["siteName", "title", "entrySlug", "url"],
+            defaultTemplate: {
+              subject: "[{{siteName}}] New post published: {{title}}",
+              body: "A new post has been published: {{title}}\n\nRead it at: {{url}}",
+            },
+            extractVars(payload, { siteOrigin }) {
+              const slug = String(payload.slug ?? "");
+              return {
+                title: String(payload.title ?? slug),
+                entrySlug: slug,
+                url: slug ? `${siteOrigin}/post/${slug}` : siteOrigin,
+              };
+            },
             samplePayload: {
               entryId: 1,
               slug: "hello-rin",

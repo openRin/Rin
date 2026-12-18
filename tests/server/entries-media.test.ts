@@ -2,12 +2,8 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type {
-  AdminEntryDetailDTO,
-  AuthTokenResponse,
-  MediaAssetDTO,
-  StaleRendersResponse,
-} from "@openrin/contracts";
+import type { AdminEntryDetailDTO, StaleRendersResponse } from "@openrin/blog-core/contracts";
+import type { AuthTokenResponse, MediaAssetDTO } from "@openrin/contracts";
 import { RENDER_VERSION } from "@openrin/markdown/edge";
 import { createApiApp, type RinEnv } from "@openrin/server";
 import { createPublicMetaApp } from "@openrin/server/meta";

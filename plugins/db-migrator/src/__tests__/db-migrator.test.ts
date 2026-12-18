@@ -18,8 +18,8 @@ import {
   createMockTaskQueue,
   TEST_BUILTIN_PLUGINS,
 } from "../../../../tests/server/test-plugins.ts";
+import { DB_MIGRATOR_JOB_KEY, type DbMigratorStatusResponse } from "../server/types.ts";
 import dbMigratorServerPlugin from "../server.ts";
-import { DB_MIGRATOR_JOB_KEY, type DbMigratorStatusResponse } from "../types.ts";
 
 const TEST_PLUGINS_WITH_MIGRATOR: readonly RegisteredServerPluginEntry[] = [
   ...TEST_BUILTIN_PLUGINS,

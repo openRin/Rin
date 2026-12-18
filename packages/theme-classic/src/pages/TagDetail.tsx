@@ -1,8 +1,9 @@
 import { buildLocalizedPath } from "@openrin/i18n/routing";
-import { Masonry, type TagDetailPageViewModel, type ThemePageProps } from "@openrin/theme-sdk";
+import { Masonry, type ThemePageProps } from "@openrin/theme-sdk";
 import { Column, RinEmptyState, Row } from "@openrin/ui/ssr";
 import { FeedCard } from "../components/FeedCard.tsx";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
+import type { TagDetailPageViewModel } from "../types.ts";
 
 export function TagDetail({ model, slots, render }: ThemePageProps<TagDetailPageViewModel>) {
   const { site, tagName, entries } = model;

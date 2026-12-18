@@ -10,7 +10,7 @@ export const dbMigratorAdminPlugin = defineAdminPlugin({
       admin.addRoute({
         path: "/db-migrator",
         name: "db-migrator",
-        component: () => import("./DbMigratorPage.vue"),
+        component: () => import("./admin/DbMigratorPage.vue"),
         meta: { titleKey: "admin.dbMigrator", skeleton: "form" },
       }),
     );

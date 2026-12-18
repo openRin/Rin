@@ -1,7 +1,7 @@
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import type { RinEnv } from "@openrin/server";
-import { handleCopyChunkTask, handlePrepareTask, handleVerifyTask } from "./engine.ts";
-import { TASK_COPY_CHUNK, TASK_PREPARE, TASK_VERIFY } from "./types.ts";
+import { handleCopyChunkTask, handlePrepareTask, handleVerifyTask } from "./server/engine.ts";
+import { TASK_COPY_CHUNK, TASK_PREPARE, TASK_VERIFY } from "./server/types.ts";
 
 export const dbMigratorServerPlugin = defineServerPlugin({
   id: "db-migrator",
@@ -13,7 +13,7 @@ export const dbMigratorServerPlugin = defineServerPlugin({
     const router = ctx.require("router");
     ctx.onDispose(
       router.lazy("/v1/admin/db-migrator", () =>
-        import("./routes.ts").then((m) => m.createDbMigratorRoutes()),
+        import("./server/routes.ts").then((m) => m.createDbMigratorRoutes()),
       ),
     );
 

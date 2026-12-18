@@ -1,4 +1,4 @@
-import type { EntryStatus, EntryType } from "@openrin/contracts";
+import type { EntryStatus, EntryType } from "@openrin/blog-core/contracts";
 import { slugify as baseSlugify } from "@openrin/server/utils";
 
 export interface ParsedMarkdownFrontmatter {

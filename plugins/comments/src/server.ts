@@ -1,9 +1,10 @@
+import "@openrin/blog-core/events";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import type { TurnstileService } from "@openrin/plugin-turnstile/server";
 import { registerMcpToolList } from "@openrin/server/mcp-helpers";
-import { COMMENTS_MCP_TOOLS } from "./mcp-tools.ts";
 import { COMMENTS_MIGRATIONS } from "./migrations.ts";
-import { commentsSettingsSection } from "./settings.ts";
+import { COMMENTS_MCP_TOOLS } from "./server/mcp-tools.ts";
+import { commentsSettingsSection } from "./server/settings.ts";
 
 export { COMMENTS_MIGRATIONS };
 
@@ -20,7 +21,7 @@ export const commentsServerPlugin = defineServerPlugin({
 
     ctx.onDispose(
       router.lazy("/v1/comments", () =>
-        import("./routes-public.ts").then((m) =>
+        import("./server/routes-public.ts").then((m) =>
           m.createPublicCommentsRoutes(
             () => ctx.service("turnstile") as TurnstileService | undefined,
             ctx.emit,
@@ -30,7 +31,7 @@ export const commentsServerPlugin = defineServerPlugin({
     );
     ctx.onDispose(
       router.lazy("/v1/admin/comments", () =>
-        import("./routes-admin.ts").then((m) => m.createAdminCommentsRoutes(ctx.emit)),
+        import("./server/routes-admin.ts").then((m) => m.createAdminCommentsRoutes(ctx.emit)),
       ),
     );
 
@@ -50,6 +51,21 @@ export const commentsServerPlugin = defineServerPlugin({
               ja: { name: "新規コメント", description: "読者が新しいコメントを投稿したときに送信" },
             },
             variables: ["siteName", "author", "content", "entrySlug", "status", "url"],
+            defaultTemplate: {
+              subject: "[{{siteName}}] New comment by {{author}}",
+              body: "{{author}} left a comment ({{status}}):\n\n{{content}}\n\nView: {{url}}",
+            },
+            extractVars(payload, { siteOrigin }) {
+              const comment = (payload.comment as Record<string, unknown> | undefined) ?? {};
+              const slug = String(payload.entrySlug ?? "");
+              return {
+                author: String(comment.authorName ?? ""),
+                content: String(comment.content ?? ""),
+                status: String(comment.status ?? ""),
+                entrySlug: slug,
+                url: slug ? `${siteOrigin}/post/${slug}` : siteOrigin,
+              };
+            },
             samplePayload: {
               entrySlug: "hello-rin",
               comment: {
@@ -75,6 +91,21 @@ export const commentsServerPlugin = defineServerPlugin({
               },
             },
             variables: ["siteName", "author", "content", "entrySlug", "status", "url"],
+            defaultTemplate: {
+              subject: "[{{siteName}}] New reply by {{author}}",
+              body: "{{author}} replied to a comment:\n\n{{content}}\n\nView: {{url}}",
+            },
+            extractVars(payload, { siteOrigin }) {
+              const comment = (payload.comment as Record<string, unknown> | undefined) ?? {};
+              const slug = String(payload.entrySlug ?? "");
+              return {
+                author: String(comment.authorName ?? ""),
+                content: String(comment.content ?? ""),
+                status: String(comment.status ?? ""),
+                entrySlug: slug,
+                url: slug ? `${siteOrigin}/post/${slug}` : siteOrigin,
+              };
+            },
             samplePayload: {
               entrySlug: "hello-rin",
               comment: {

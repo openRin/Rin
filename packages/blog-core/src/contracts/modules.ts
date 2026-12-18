@@ -1,0 +1,225 @@
+import type { SupportedLocale } from "@openrin/contracts";
+import * as v from "@openrin/contracts/validate";
+
+export const COMMENT_STATUSES = ["pending", "approved", "rejected"] as const;
+export type CommentStatus = (typeof COMMENT_STATUSES)[number];
+
+export interface CommentDTO {
+  id: number;
+  entryId: number;
+  parentId: number | null;
+  authorName: string;
+  authorAvatar: string | null;
+  authorWebsite: string | null;
+  isRegisteredUser: boolean;
+  content: string;
+  status: CommentStatus;
+  createdAt: string;
+}
+
+export interface AdminCommentDTO extends CommentDTO {
+  entrySlug: string;
+  entryTitle: string;
+  guestEmail: string;
+}
+
+export const CreateCommentSchema = v.object({
+  entryId: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  parentId: v.optional(v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1))), null),
+  guestName: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(64)), ""),
+  guestEmail: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(120)), ""),
+  guestWebsite: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(240)), ""),
+  content: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(4000)),
+  turnstileToken: v.optional(v.pipe(v.string(), v.trim()), ""),
+});
+
+export const ModerateCommentSchema = v.object({
+  status: v.optional(v.picklist(COMMENT_STATUSES)),
+  content: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(4000))),
+  guestName: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(64))),
+  guestEmail: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(120))),
+  guestWebsite: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(240))),
+  createdAt: v.optional(v.pipe(v.string(), v.trim(), v.minLength(4), v.maxLength(64))),
+});
+
+export const AdminCreateCommentSchema = v.object({
+  entryId: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  parentId: v.optional(v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1))), null),
+  userId: v.optional(v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1))), null),
+  guestName: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(64)), ""),
+  guestEmail: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(120)), ""),
+  guestWebsite: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(240)), ""),
+  content: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(4000)),
+  status: v.optional(v.picklist(COMMENT_STATUSES), "approved"),
+  createdAt: v.optional(v.pipe(v.string(), v.trim(), v.minLength(4), v.maxLength(64))),
+});
+
+export const COMMENT_BATCH_ACTIONS = ["approve", "reject", "delete"] as const;
+export type CommentBatchAction = (typeof COMMENT_BATCH_ACTIONS)[number];
+
+export const BatchCommentsSchema = v.object({
+  ids: v.pipe(
+    v.array(v.pipe(v.number(), v.integer(), v.minValue(1))),
+    v.minLength(1),
+    v.maxLength(200),
+  ),
+  action: v.picklist(COMMENT_BATCH_ACTIONS),
+});
+
+export interface BatchCommentsResponse {
+  ok: boolean;
+  action: CommentBatchAction;
+  affectedCount: number;
+  affectedIds: number[];
+  cacheEpoch: number;
+}
+
+export interface MomentTranslationDTO {
+  contentMd: string;
+  renderedHtml: string;
+}
+
+export type MomentTranslationsMap = Partial<Record<SupportedLocale, MomentTranslationDTO>>;
+
+export interface MomentDTO {
+  id: number;
+  authorId: number;
+  authorName: string;
+  authorAvatar: string | null;
+  contentMd: string;
+  renderedHtml: string;
+  media: string[];
+  translations?: MomentTranslationsMap;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const UpsertMomentSchema = v.object({
+  contentMd: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(5000)),
+  renderedHtml: v.optional(v.string()),
+  media: v.optional(v.array(v.string()), []),
+  translations: v.optional(
+    v.record(
+      v.string(),
+      v.object({
+        contentMd: v.pipe(v.string(), v.trim(), v.maxLength(5000)),
+        renderedHtml: v.optional(v.string()),
+      }),
+    ),
+    {},
+  ),
+});
+
+export const FRIEND_STATUSES = ["pending", "approved", "rejected"] as const;
+export type FriendStatus = (typeof FRIEND_STATUSES)[number];
+
+export interface AdminCommentEntrySummaryDTO {
+  entryId: number;
+  entrySlug: string;
+  entryTitle: string;
+  entryType: "post" | "page";
+  totalCount: number;
+  pendingCount: number;
+  approvedCount: number;
+  rejectedCount: number;
+  latestCommentAt: string;
+}
+
+export interface FriendDTO {
+  id: number;
+  name: string;
+  description: string;
+  avatarUrl: string;
+  siteUrl: string;
+  rssUrl: string | null;
+  status: FriendStatus;
+  healthStatus: string;
+  lastCheckedAt: string | null;
+  sortOrder: number;
+  createdAt: string;
+}
+
+const FriendAvatarUrlSchema = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(512));
+
+export const ApplyFriendSchema = v.object({
+  name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80)),
+  description: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(240)), ""),
+  avatarUrl: FriendAvatarUrlSchema,
+  siteUrl: v.pipe(v.string(), v.trim(), v.url()),
+  rssUrl: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.url())), null),
+  turnstileToken: v.optional(v.pipe(v.string(), v.trim()), ""),
+});
+
+export const AdminFriendSchema = v.object({
+  name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80)),
+  description: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(240)), ""),
+  avatarUrl: FriendAvatarUrlSchema,
+  siteUrl: v.pipe(v.string(), v.trim(), v.url()),
+  rssUrl: v.optional(v.nullable(v.string()), null),
+  status: v.optional(v.picklist(FRIEND_STATUSES), "approved"),
+  sortOrder: v.optional(v.pipe(v.number(), v.integer()), 0),
+});
+
+export const UpdateFriendSchema = v.object({
+  name: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80))),
+  description: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(240))),
+  avatarUrl: v.optional(FriendAvatarUrlSchema),
+  siteUrl: v.optional(v.pipe(v.string(), v.trim(), v.url())),
+  rssUrl: v.optional(v.nullable(v.string())),
+  status: v.optional(v.picklist(FRIEND_STATUSES)),
+  sortOrder: v.optional(v.pipe(v.number(), v.integer())),
+});
+
+export interface SearchHitDTO {
+  entryId: number;
+  slug: string;
+  type: "post" | "page";
+  locale: SupportedLocale;
+  title: string;
+  summary: string;
+  snippet: string;
+  publishedAt: string | null;
+}
+
+export interface SearchResponseDTO {
+  query: string;
+  items: SearchHitDTO[];
+  total?: number;
+}
+
+export interface EntryStatsDTO {
+  entryId: number;
+  pv: number;
+  uv: number;
+}
+
+export const RecordVisitSchema = v.pipe(
+  v.object({
+    entryId: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
+    path: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(256))),
+  }),
+  v.check((val) => val.entryId !== undefined || Boolean(val.path), "entryId or path is required"),
+);
+
+export const ANALYTICS_GROUP_BY = ["metric", "page", "region", "ip"] as const;
+export type AnalyticsGroupBy = (typeof ANALYTICS_GROUP_BY)[number];
+
+export const ANALYTICS_GRANULARITIES = ["auto", "5m", "1h", "6h", "1d"] as const;
+export type AnalyticsGranularity = (typeof ANALYTICS_GRANULARITIES)[number];
+
+const EpochSecondsQuerySchema = v.pipe(
+  v.union([v.number(), v.string()]),
+  v.transform((val) => Number(val)),
+  v.number(),
+  v.integer(),
+  v.minValue(0),
+);
+
+export const AnalyticsTimeseriesQuerySchema = v.object({
+  startAt: EpochSecondsQuerySchema,
+  endAt: EpochSecondsQuerySchema,
+  granularity: v.optional(v.picklist(ANALYTICS_GRANULARITIES), "auto"),
+  groupBy: v.optional(v.picklist(ANALYTICS_GROUP_BY), "metric"),
+});
+
+export * from "./modules-extra.ts";

@@ -1,12 +1,10 @@
 import type {
-  EntrySummaryDTO,
-  EntryType,
   MediaVariantsLookup,
   PublicSiteConfig,
   SupportedLocale,
-  TagDTO,
 } from "@openrin/contracts/lite";
 import { DEFAULT_PUBLIC_SITE_CONFIG } from "@openrin/core";
+import type { EntrySummaryDTO, EntryType, TagDTO } from "./contracts/index.ts";
 import {
   buildPublishedWhereAndArgs,
   type FastBatchContributor,

@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import type { EntryStatus, EntryType } from "@openrin/contracts";
+import type { EntryStatus, EntryType } from "@openrin/blog-core/contracts";
 import { SETTING_KEYS } from "@openrin/core";
 import { chunkArray, type RinDatabase, type TableRow } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";

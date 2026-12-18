@@ -1,18 +1,19 @@
 /** @jsxImportSource @openrin/jsx */
 
+import type { EntrySummaryDTO } from "@openrin/blog-core/contracts";
 import {
   type FastBatchContributor,
   fetchEntryPageFast,
   fetchPublishedEntriesBatchFast,
 } from "@openrin/blog-core/fast-reader";
-import type { EntrySummaryDTO, PublicSiteConfig, SupportedLocale } from "@openrin/contracts/lite";
-import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
 import type {
   ArchivePageViewModel,
+  EntryPageSlots,
   EntryPageViewModel,
-  RinTheme,
-  ThemeSiteViewModel,
-} from "@openrin/theme-sdk";
+} from "@openrin/blog-core/theme";
+import type { PublicSiteConfig, SupportedLocale } from "@openrin/contracts/lite";
+import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
+import type { RinTheme, ThemeBaseSlots, ThemeSiteViewModel } from "@openrin/theme-sdk";
 
 const PAGE_PATH_RE = /^\/page\/([1-9]\d{0,4})$/;
 const DETAIL_PATH_RE = /^\/(?:(post)\/)?([^/]+)$/;
@@ -42,7 +43,7 @@ export const entriesSsrPlugin = defineSsrPlugin({
       ssr.addNavItem(
         (site) => {
           const s = site as unknown as ThemeSiteViewModel;
-          return { label: s.t("nav.home"), path: "/" };
+          return { label: s.t("nav.home"), path: "/", activePatterns: [PAGE_PATH_RE] };
         },
         { order: 0 },
       ),
@@ -99,7 +100,7 @@ export const entriesSsrPlugin = defineSsrPlugin({
         render({ data, theme, site, render, slots }) {
           const t = theme as unknown as RinTheme;
           const s = site as unknown as ThemeSiteViewModel;
-          return t.pages.Home({
+          return t.pages.Home?.({
             model: { site: s, ...data },
             slots: slots as never,
             render: render as never,
@@ -147,7 +148,7 @@ export const entriesSsrPlugin = defineSsrPlugin({
         render({ data, theme, site, render, slots }) {
           const t = theme as unknown as RinTheme;
           const s = site as unknown as ThemeSiteViewModel;
-          return t.pages.Archive({
+          return t.pages.Archive?.({
             model: { site: s, groups: data.groups },
             slots: slots as never,
             render: render as never,
@@ -237,15 +238,21 @@ export const entriesSsrPlugin = defineSsrPlugin({
         render({ data, theme, site, render, slots }) {
           const t = theme as unknown as RinTheme;
           const s = site as unknown as ThemeSiteViewModel;
+          const baseSlots = slots as unknown as ThemeBaseSlots;
+          const entrySlots: EntryPageSlots = {
+            ...baseSlots,
+            entryMeta: baseSlots.extra?.["entry:meta"],
+            afterContent: baseSlots.extra?.["entry:after-content"],
+          };
           const model: EntryPageViewModel = {
             site: s,
             entry: data.entry,
             stats: data.stats,
             comments: data.comments,
           };
-          return t.pages.Entry({
+          return t.pages.Entry?.({
             model,
-            slots: slots as never,
+            slots: entrySlots,
             render: render as never,
           });
         },

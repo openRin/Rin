@@ -1,5 +1,6 @@
 /** @jsxImportSource @openrin/jsx */
 
+import type { EntryType, TagDTO } from "@openrin/blog-core/contracts";
 import {
   type FastD1Client,
   fetchPublishedEntriesBatchFast,
@@ -8,7 +9,6 @@ import {
   parseSiteBatch,
   SITE_SQL,
 } from "@openrin/blog-core/fast-reader";
-import type { EntryType, TagDTO } from "@openrin/contracts/lite";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
 import type { RinTheme, ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { Column, Container, RinEmptyState, Row, Text } from "@openrin/ui/ssr";

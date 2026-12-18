@@ -1,3 +1,4 @@
+import "@openrin/blog-core/events";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import type { RinEnv } from "@openrin/server";
 import { AI_SUMMARY_CONFIG_SCHEMA } from "./config.ts";
@@ -23,7 +24,7 @@ export default defineServerPlugin<AiSummaryConfig>({
         const entryId = Number(data.entryId);
         const locale = typeof data.locale === "string" ? data.locale : undefined;
         if (Number.isFinite(entryId) && entryId > 0) {
-          const { generateAiSummaryForEntry } = await import("./generate.ts");
+          const { generateAiSummaryForEntry } = await import("./server/generate.ts");
           await generateAiSummaryForEntry(
             qCtx.db as unknown as D1Database,
             entryId,
@@ -47,7 +48,7 @@ export default defineServerPlugin<AiSummaryConfig>({
       ctx.on("entry:after-publish", async (payload) => {
         const db = (payload.db ?? dbService?.raw) as unknown as D1Database | undefined;
         if (!db) return;
-        const { generateAiSummaryForEntry } = await import("./generate.ts");
+        const { generateAiSummaryForEntry } = await import("./server/generate.ts");
         await generateAiSummaryForEntry(
           db,
           payload.entryId,
@@ -69,7 +70,7 @@ export default defineServerPlugin<AiSummaryConfig>({
         requestLocale?: string;
         env?: RinEnv;
       }) => {
-        const { generateAiSummaryForEntry } = await import("./generate.ts");
+        const { generateAiSummaryForEntry } = await import("./server/generate.ts");
         return generateAiSummaryForEntry(
           payload.db,
           payload.entryId,

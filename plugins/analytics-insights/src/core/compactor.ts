@@ -1,4 +1,4 @@
-import type { AnalyticsCompactResponseDTO } from "@openrin/contracts";
+import type { AnalyticsCompactResponseDTO } from "@openrin/blog-core/contracts";
 import { floorToStep } from "./collector.ts";
 import {
   buildStorageStatsFromRows,

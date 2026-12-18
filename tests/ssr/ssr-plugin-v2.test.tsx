@@ -4,7 +4,6 @@ import { loadTranslator } from "@openrin/i18n/async";
 import { renderHtmlDocument, type SsrNode } from "@openrin/jsx";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
 import { themeClassic } from "@openrin/theme-classic";
-import { themeClassicMeta } from "@openrin/theme-classic/meta";
 import type { RinTheme, ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { Container, Text } from "@openrin/ui/ssr";
 import {

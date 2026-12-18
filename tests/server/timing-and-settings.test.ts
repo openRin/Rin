@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import type { RinEnv } from "@openrin/server";
 import { createApiApp } from "@openrin/server";
 import { hashPassword } from "@openrin/server/crypto";
-import { createPublicAnalyticsApp } from "../../plugins/analytics/src/routes-public.ts";
+import { createPublicAnalyticsApp } from "../../plugins/analytics/src/server/routes-public.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 

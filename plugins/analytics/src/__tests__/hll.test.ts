@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { HyperLogLog } from "../hll.ts";
+import { HyperLogLog } from "../server/hll.ts";
 
 describe("HyperLogLog", () => {
   test("estimates unique visitors accurately and roundtrips serialization", async () => {

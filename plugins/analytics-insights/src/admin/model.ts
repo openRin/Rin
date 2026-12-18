@@ -1,4 +1,4 @@
-import type { AnalyticsGranularity, AnalyticsGroupBy } from "@openrin/contracts";
+import type { AnalyticsGranularity, AnalyticsGroupBy } from "@openrin/blog-core/contracts";
 
 export type TimePresetKey = "1h" | "24h" | "7d" | "30d";
 

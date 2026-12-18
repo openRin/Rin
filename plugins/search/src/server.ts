@@ -1,8 +1,9 @@
+import "@openrin/blog-core/events";
 import { chunkArray } from "@openrin/db";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import { registerMcpToolList } from "@openrin/server/mcp-helpers";
-import { SEARCH_MCP_TOOLS } from "./mcp-tools.ts";
 import { SEARCH_MIGRATIONS } from "./migrations.ts";
+import { SEARCH_MCP_TOOLS } from "./server/mcp-tools.ts";
 
 export { SEARCH_MIGRATIONS };
 
@@ -20,7 +21,7 @@ export default defineServerPlugin({
 
     ctx.provide("search", {
       async search(query, options) {
-        const { searchEntriesFast } = await import("./fast-search.ts");
+        const { searchEntriesFast } = await import("./server/fast-search.ts");
         return searchEntriesFast(
           dbSvc.raw as unknown as D1Database,
           query,
@@ -31,7 +32,9 @@ export default defineServerPlugin({
     });
 
     ctx.onDispose(
-      router.lazy("/v1/search", () => import("./routes.ts").then((m) => m.createSearchRoutes())),
+      router.lazy("/v1/search", () =>
+        import("./server/routes.ts").then((m) => m.createSearchRoutes()),
+      ),
     );
 
     const syncFromDb = async (targetDb: D1Database, entryId: number, status: string) => {

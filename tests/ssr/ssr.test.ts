@@ -1,10 +1,9 @@
 /// <reference types="bun" />
 import { describe, expect, test } from "bun:test";
-import type { CommentDTO } from "@openrin/contracts/lite";
+import type { CommentDTO } from "@openrin/blog-core/contracts";
 import { loadTranslator } from "@openrin/i18n/async";
 import { renderHtmlDocument } from "@openrin/jsx";
 import { themeClassic } from "@openrin/theme-classic";
-import { themeClassicMeta } from "@openrin/theme-classic/meta";
 import { buildAssetNodes, type WebAssetManifest } from "@openrin/web-host/asset-manifest";
 import { createIslandTracker } from "@openrin/web-host/ssr";
 import {
@@ -20,7 +19,7 @@ import {
 import { createTestSsrHost } from "../../node_modules/@openrin/web-host/lib/ssr-kernel.js";
 import { setWorkerAppConfig } from "../../node_modules/@openrin/web-host/runtime-config.js";
 import { renderThemeRoute } from "../../node_modules/@openrin/web-host/ssr/page-registry.js";
-import { StaticComments } from "../../plugins/comments/src/StaticComments.tsx";
+import { StaticComments } from "../../plugins/comments/src/ssr/StaticComments.tsx";
 
 setWorkerAppConfig({
   themes: BUNDLED_THEMES,
@@ -492,9 +491,11 @@ test("entry page with analytics disabled and analytics-insights enabled still em
     }),
   );
 
-  expect(html).toContain('<meta name="rin-visit-path" content="/post/hello" />');
+  expect(html).toContain(
+    '<meta name="rin-beacon-url" content="/api/v1/analytics/visit" /><meta name="rin-beacon-payload" content="{&quot;path&quot;:&quot;/post/hello&quot;}" />',
+  );
   expect(html).toContain('data-cfasync="false"');
-  expect(html).not.toContain("data-rin-visit-entry");
+  expect(html).not.toContain("data-rin-beacon-url");
 });
 
 test("plugin pages using renderIsland emit islands-boot script in rendered HTML", async () => {

@@ -10,14 +10,14 @@ import {
   resolveModuleStates,
   SETTING_KEYS,
 } from "@openrin/core";
-import { fetchFriendsPageFast } from "../../../../plugins/friends/src/fast-reader.ts";
+import { fetchFriendsPageFast } from "../../../../plugins/friends/src/server/fast-reader.ts";
 import {
   fetchMediaVariantsForUrls,
   mediaEntriesBatchContributor,
   mediaEntryBatchContributor,
-} from "../../../../plugins/media/src/fast-reader.ts";
-import { fetchMomentsPageFast } from "../../../../plugins/moments/src/fast-reader.ts";
-import { searchEntriesFast } from "../../../../plugins/search/src/fast-search.ts";
+} from "../../../../plugins/media/src/server/fast-reader.ts";
+import { fetchMomentsPageFast } from "../../../../plugins/moments/src/server/fast-reader.ts";
+import { searchEntriesFast } from "../../../../plugins/search/src/server/fast-search.ts";
 import { tagsEntriesContributor } from "../../../../plugins/tags/src/contributors.ts";
 import type { FastBatchContributor } from "../fast-reader-entries.ts";
 import {
@@ -82,13 +82,7 @@ describe("@openrin/core", () => {
   });
 
   test("FeatureRegistry resolves defaults and overrides", () => {
-    expect(BUILTIN_FEATURE_MANIFESTS).toHaveLength(11);
-    const defaults = resolveModuleStates();
-    expect(defaults.comments).toBe(true);
-    expect(defaults.tags).toBe(true);
-    expect(defaults.mcp).toBe(true);
-    expect(defaults["ai-summary"]).toBe(false);
-
+    expect(BUILTIN_FEATURE_MANIFESTS).toHaveLength(0);
     const custom = resolveModuleStates({ comments: false, "ai-summary": true });
     expect(custom.comments).toBe(false);
     expect(custom["ai-summary"]).toBe(true);

@@ -1,5 +1,5 @@
 import { prepareSyncEntryFtsStatements, prepareSyncTagsStatements } from "@openrin/blog-core";
-import type { ImportResultDTO } from "@openrin/contracts";
+import type { ImportResultDTO } from "@openrin/blog-core/contracts";
 import { prepareCacheEpochBumpStatement } from "@openrin/core";
 import {
   batchStatements,

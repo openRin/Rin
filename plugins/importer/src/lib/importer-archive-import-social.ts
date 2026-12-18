@@ -1,4 +1,4 @@
-import type { ImportResultDTO } from "@openrin/contracts";
+import type { ImportResultDTO } from "@openrin/blog-core/contracts";
 import { prepareCacheEpochBumpStatement } from "@openrin/core";
 import { prepInsert, prepUpdate, type RinDatabase, type TableRow } from "@openrin/db";
 import type { RinArchiveData } from "./archive.ts";

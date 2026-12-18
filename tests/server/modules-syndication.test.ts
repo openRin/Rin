@@ -4,18 +4,18 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type {
   AnalyticsOverviewDTO,
-  AuthTokenResponse,
   CommentDTO,
   EntryStatsDTO,
   FriendDTO,
   ImportResultDTO,
   MomentDTO,
   SearchResponseDTO,
-} from "@openrin/contracts";
+} from "@openrin/blog-core/contracts";
+import type { AuthTokenResponse } from "@openrin/contracts";
 import { createApiApp, type RinEnv } from "@openrin/server";
 import { createPublicMetaApp } from "@openrin/server/meta";
-import { registerFeedRoutes } from "../../plugins/entries/src/feeds.ts";
-import { registerSitemapRoute } from "../../plugins/entries/src/sitemap.ts";
+import { registerFeedRoutes } from "../../plugins/entries/src/server/feeds.ts";
+import { registerSitemapRoute } from "../../plugins/entries/src/server/sitemap.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 import { createMockTaskQueue, drainMockTaskQueue, TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 

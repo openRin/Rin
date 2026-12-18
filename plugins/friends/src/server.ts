@@ -1,11 +1,12 @@
+import "@openrin/blog-core/events";
 import { chunkArray } from "@openrin/db";
 import type { ResourceRuntimeService } from "@openrin/edge-core/resources";
-import { defineServerPlugin } from "@openrin/plugin-kernel/server";
+import { type AdminSettingsSection, defineServerPlugin } from "@openrin/plugin-kernel/server";
 import type { TurnstileService } from "@openrin/plugin-turnstile/server";
 import { registerMcpToolList } from "@openrin/server/mcp-helpers";
-import { FRIENDS_MCP_TOOLS } from "./mcp-tools.ts";
 import { FRIENDS_MIGRATIONS } from "./migrations.ts";
-import { friendsSettingsSection } from "./settings.ts";
+import { FRIENDS_MCP_TOOLS } from "./server/mcp-tools.ts";
+import { friendsSettingsSection } from "./server/settings.ts";
 
 export { FRIENDS_MIGRATIONS };
 
@@ -23,7 +24,7 @@ export const friendsServerPlugin = defineServerPlugin({
 
     ctx.onDispose(
       router.lazy("/v1/friends", () =>
-        import("./routes.ts").then((m) =>
+        import("./server/routes.ts").then((m) =>
           m.createPublicFriendsRoutes(
             () => ctx.service("turnstile") as TurnstileService | undefined,
             ctx.emit,
@@ -33,13 +34,13 @@ export const friendsServerPlugin = defineServerPlugin({
     );
     ctx.onDispose(
       router.lazy("/v1/admin/friends", () =>
-        import("./routes.ts").then((m) => m.createAdminFriendsRoutes(ctx.emit)),
+        import("./server/routes.ts").then((m) => m.createAdminFriendsRoutes(ctx.emit)),
       ),
     );
 
     ctx.onDispose(
       cron.register("friends:health", async ({ db }) => {
-        const { checkAllFriendsHealth } = await import("./friends-health.ts");
+        const { checkAllFriendsHealth } = await import("./server/friends-health.ts");
         await checkAllFriendsHealth(db as unknown as D1Database).catch(() => {});
       }),
     );
@@ -65,6 +66,21 @@ export const friendsServerPlugin = defineServerPlugin({
               ja: { name: "相互リンク申請", description: "リンク申請が送信されたときに送信" },
             },
             variables: ["siteName", "title", "author", "content", "url", "status"],
+            defaultTemplate: {
+              subject: "[{{siteName}}] Friend link application: {{title}}",
+              body: "{{title}} applied for a friend link ({{status}}):\n\n{{content}}\n\nSite: {{url}}",
+            },
+            extractVars(payload, { siteOrigin }) {
+              const friend = (payload.friend as Record<string, unknown> | undefined) ?? {};
+              const name = String(friend.name ?? "");
+              return {
+                title: name,
+                author: name,
+                content: String(friend.description ?? ""),
+                url: String(friend.siteUrl ?? "") || `${siteOrigin}/friends`,
+                status: String(friend.status ?? ""),
+              };
+            },
             samplePayload: {
               friend: {
                 id: 1,
@@ -79,7 +95,10 @@ export const friendsServerPlugin = defineServerPlugin({
       }
     });
 
-    ctx.on("admin:settings-sections", (sections) => [...sections, friendsSettingsSection]);
+    ctx.on("admin:settings-sections", (sections) => [
+      ...(sections as AdminSettingsSection[]),
+      friendsSettingsSection,
+    ]);
 
     ctx.on("analytics:overview-batch", ({ db, statements, applyResults }) => {
       statements.push(db.prepare("SELECT COUNT(*) AS cnt FROM friends WHERE status = 'pending'"));

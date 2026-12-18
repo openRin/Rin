@@ -1,10 +1,5 @@
 import type {
-  CommentDTO,
-  EntryDetailDTO,
   EntryFeatures,
-  EntryStatsDTO,
-  EntryStatus,
-  EntryType,
   MediaVariantsLookup,
   PublicSiteConfig,
   RenderMode,
@@ -13,6 +8,13 @@ import type {
 } from "@openrin/contracts/lite";
 import { rewriteResponsiveImagesInHtml } from "@openrin/contracts/lite";
 import { DEFAULT_PUBLIC_SITE_CONFIG } from "@openrin/core";
+import type {
+  CommentDTO,
+  EntryDetailDTO,
+  EntryStatsDTO,
+  EntryStatus,
+  EntryType,
+} from "./contracts/index.ts";
 import {
   type FastBatchContributor,
   type FastBatchState,

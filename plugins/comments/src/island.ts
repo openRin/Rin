@@ -1,8 +1,9 @@
-import type { AuthMeResponse, CommentDTO, SupportedLocale, UserDTO } from "@openrin/contracts/lite";
-import { loadTranslator, type TranslateFn } from "@openrin/i18n/async";
+import type { CommentDTO } from "@openrin/blog-core/contracts";
+import type { AuthMeResponse, SupportedLocale, UserDTO } from "@openrin/contracts/lite";
+import { loadTranslator } from "@openrin/i18n/async";
 import { createDialog, createTurnstileWidget, el, lucideSvg, showToast } from "@openrin/ui/dom";
 import { Send } from "lucide";
-import { appendCommentToThread, renderCommentIdentity } from "./island-dom.ts";
+import { appendCommentToThread, renderCommentIdentity } from "./island/island-dom.ts";
 
 export interface CommentsIslandProps {
   entryId: number;

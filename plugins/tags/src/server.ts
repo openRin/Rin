@@ -1,3 +1,4 @@
+import "@openrin/blog-core/events";
 import { PUBLIC_ENTRY_LISTED_SQL } from "@openrin/blog-core/fast-reader";
 import { chunkArray } from "@openrin/db";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
