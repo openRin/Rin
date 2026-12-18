@@ -136,6 +136,7 @@ export interface FriendDTO {
   healthStatus: string;
   lastCheckedAt: string | null;
   sortOrder: number;
+  rankKey?: string;
   createdAt: string;
 }
 

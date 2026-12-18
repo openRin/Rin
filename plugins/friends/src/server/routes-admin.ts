@@ -6,6 +6,7 @@ import {
   type FriendStatus,
   type LocalizeFriendAvatarsResponse,
   LocalizeFriendAvatarsSchema,
+  ReorderFriendSchema,
   UpdateFriendSchema,
 } from "@openrin/blog-core/contracts";
 import type { InferOutput } from "@openrin/contracts";
@@ -27,12 +28,36 @@ import {
   localizeFriendAvatars,
 } from "./friends-avatars.ts";
 import { checkAllFriendsHealth } from "./friends-health.ts";
+import {
+  FRIENDS_LEGACY_ORDER_BY,
+  FRIENDS_ORDER_BY,
+  isMissingRankKeyError,
+  reorderFriend,
+  resolveNextAppendRankKey,
+} from "./friends-reorder.ts";
 import { toFriendDto, validateAvatarUrl, validateHttpUrl } from "./routes-public.ts";
 
 export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
   const app = new Router<ServerEnv>();
   app.use("*", requirePermission("friends:manage"));
   app.use("*", cacheScopeMiddleware("friends"));
+
+  const syncAvatarRefs = (
+    c: { get: (k: "rawDb") => D1Database },
+    id: number,
+    name: string,
+    avatarUrl?: string,
+  ) =>
+    emit?.parallel(
+      "media:sync-references" as never,
+      {
+        db: c.get("rawDb"),
+        refKind: "friend",
+        refId: id,
+        refLabel: name,
+        texts: avatarUrl ? [avatarUrl] : [],
+      } as never,
+    );
 
   app.get("/", async (c) => {
     const db = c.get("db");
@@ -44,16 +69,26 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
     const bindArgs: unknown[] = validStatus ? [validStatus] : [];
     const pagination = parseOptionalPagination(c, { defaultLimit: 20, maxLimit: 100 });
 
-    const countStmt = db
-      .prepare(`SELECT COUNT(*) AS total FROM friends${whereClause}`)
-      .bind(...bindArgs);
-    const listStmt = db
-      .prepare(
-        `SELECT * FROM friends${whereClause} ORDER BY sort_order ASC, created_at DESC, id DESC${pagination ? " LIMIT ? OFFSET ?" : ""}`,
-      )
-      .bind(...(pagination ? [...bindArgs, pagination.limit, pagination.offset] : bindArgs));
+    const runList = (orderBy: string) => {
+      const countStmt = db
+        .prepare(`SELECT COUNT(*) AS total FROM friends${whereClause}`)
+        .bind(...bindArgs);
+      const listStmt = db
+        .prepare(
+          `SELECT * FROM friends${whereClause} ORDER BY ${orderBy}${pagination ? " LIMIT ? OFFSET ?" : ""}`,
+        )
+        .bind(...(pagination ? [...bindArgs, pagination.limit, pagination.offset] : bindArgs));
+      return db.batch([countStmt, listStmt]);
+    };
 
-    const [countRes, listRes] = await db.batch([countStmt, listStmt]);
+    let countRes: D1Result<unknown> | undefined;
+    let listRes: D1Result<unknown> | undefined;
+    try {
+      [countRes, listRes] = await runList(FRIENDS_ORDER_BY);
+    } catch (err) {
+      if (!isMissingRankKeyError(err)) throw err;
+      [countRes, listRes] = await runList(FRIENDS_LEGACY_ORDER_BY);
+    }
     const total = Number((countRes?.results?.[0] as { total?: number } | undefined)?.total ?? 0);
     const rows = (listRes?.results ?? []) as TableRow<"friends">[];
     return c.json({ items: rows.map(toFriendDto), total });
@@ -66,6 +101,7 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
     const avatarUrl = validateAvatarUrl(input.avatarUrl);
     const rssUrl = input.rssUrl?.trim() ? validateHttpUrl(input.rssUrl.trim()) : null;
     const nowIso = new Date().toISOString();
+    const rankKey = await resolveNextAppendRankKey(db);
 
     const results = await db.batch([
       prepInsert(
@@ -79,6 +115,7 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
           rss_url: rssUrl,
           status: input.status,
           sort_order: input.sortOrder,
+          ...(rankKey !== null ? { rank_key: rankKey } : {}),
           health_status: "unknown",
           created_at: nowIso,
           updated_at: nowIso,
@@ -89,16 +126,7 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
     ]);
 
     const row = results[0]?.results?.[0] as TableRow<"friends">;
-    await emit?.parallel(
-      "media:sync-references" as never,
-      {
-        db: c.get("rawDb"),
-        refKind: "friend",
-        refId: row.id,
-        refLabel: row.name,
-        texts: [row.avatar_url],
-      } as never,
-    );
+    await syncAvatarRefs(c, row.id, row.name, row.avatar_url);
     const cacheEpoch = parseCacheEpochFromBatchResult(
       results[1] as D1Result<{ value_json?: string }>,
     );
@@ -111,6 +139,13 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
       selfHost: new URL(c.req.url).hostname,
     });
     return c.json({ checked: results.length, results });
+  });
+
+  app.post("/reorder", validateJson(ReorderFriendSchema, "friends.invalidPayload"), async (c) => {
+    const input = c.req.valid<InferOutput<typeof ReorderFriendSchema>>("json");
+    const result = await reorderFriend(c.get("db"), input);
+    setCacheScope(c, "friends");
+    return c.json(result);
   });
 
   app.post("/batch", validateJson(BatchFriendsSchema, "friends.invalidBatchPayload"), async (c) => {
@@ -229,16 +264,7 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
     if (!updated) {
       throw new AppError("NOT_FOUND", 404, "friends.notFound");
     }
-    await emit?.parallel(
-      "media:sync-references" as never,
-      {
-        db: c.get("rawDb"),
-        refKind: "friend",
-        refId: updated.id,
-        refLabel: updated.name,
-        texts: [updated.avatar_url],
-      } as never,
-    );
+    await syncAvatarRefs(c, updated.id, updated.name, updated.avatar_url);
     const cacheEpoch = parseCacheEpochFromBatchResult(
       results[1] as D1Result<{ value_json?: string }>,
     );
@@ -257,16 +283,7 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
     if (!deleted) {
       throw new AppError("NOT_FOUND", 404, "friends.notFound");
     }
-    await emit?.parallel(
-      "media:sync-references" as never,
-      {
-        db: c.get("rawDb"),
-        refKind: "friend",
-        refId: id,
-        refLabel: "",
-        texts: [],
-      } as never,
-    );
+    await syncAvatarRefs(c, id, "");
 
     const cacheEpoch = parseCacheEpochFromBatchResult(
       results[1] as D1Result<{ value_json?: string }>,

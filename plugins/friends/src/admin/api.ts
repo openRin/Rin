@@ -5,6 +5,8 @@ import type {
   BatchFriendsResponse,
   FriendDTO,
   LocalizeFriendAvatarsResponse,
+  ReorderFriendInput,
+  ReorderFriendResponse,
   UpdateFriendInput,
 } from "@openrin/blog-core/contracts";
 
@@ -23,7 +25,7 @@ export const friendsApi = {
       "/api/v1/admin/media",
     ]);
     patchCache<{ items: FriendDTO[] }>("/api/v1/admin/friends", (prev) => ({
-      items: [res.friend, ...prev.items],
+      items: [...prev.items, res.friend],
     }));
     return res;
   },
@@ -78,6 +80,14 @@ export const friendsApi = {
     return mutateJson("POST", "/api/v1/admin/friends/check-health", undefined, [
       "/api/v1/admin/friends",
     ]);
+  },
+
+  patchFriendsOrderCache(items: FriendDTO[]): void {
+    patchCache<{ items: FriendDTO[] }>("/api/v1/admin/friends", () => ({ items }));
+  },
+
+  reorderFriend(input: ReorderFriendInput): Promise<ReorderFriendResponse> {
+    return mutateJson<ReorderFriendResponse>("POST", "/api/v1/admin/friends/reorder", input, []);
   },
 
   async localizeFriendAvatars(ids: number[]): Promise<LocalizeFriendAvatarsResponse> {

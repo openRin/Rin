@@ -48,6 +48,10 @@ export const friendsAdmin = {
     localizeFailed: "{{count}} failed",
     localizeNoneNeeded: "All selected avatars are already hosted in your media library",
     localizeQueued: "Queued background avatar download for {{count}} friend link(s)",
+    dragToReorder: "Drag to reorder",
+    moveUp: "Move up",
+    moveDown: "Move down",
+    reorderFailed: "Failed to reorder friend link",
   },
   adminSettings: {
     friendsAutoAccept: "Auto-approve friend applications",

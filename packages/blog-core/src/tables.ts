@@ -78,6 +78,7 @@ declare module "@openrin/db" {
       health_status: string;
       last_checked_at: string | null;
       sort_order: number;
+      rank_key: string;
       created_at: string;
       updated_at: string;
     };

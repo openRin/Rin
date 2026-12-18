@@ -21,6 +21,12 @@ export const FRIENDS_MIGRATIONS: readonly PluginMigration[] = [
 );
 CREATE INDEX IF NOT EXISTS friends_status_order_idx ON friends (status, sort_order, created_at);`,
   },
+  {
+    name: "0002_friends_rank_key.sql",
+    ownedTables: ["friends"],
+    sql: `ALTER TABLE friends ADD COLUMN rank_key TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS friends_status_rank_idx ON friends (status, rank_key, sort_order, id);`,
+  },
 ];
 
 export default FRIENDS_MIGRATIONS;

@@ -48,6 +48,10 @@ export const friendsAdmin = {
     localizeFailed: "{{count}} 件が失敗しました",
     localizeNoneNeeded: "選択したアバターはすべてメディアライブラリに保存済みです",
     localizeQueued: "{{count}} 件のアバター保存タスクをバックグラウンドキューに登録しました",
+    dragToReorder: "ドラッグして並び替え",
+    moveUp: "上へ移動",
+    moveDown: "下へ移動",
+    reorderFailed: "相互リンクの並び替えに失敗しました",
   },
   adminSettings: {
     friendsAutoAccept: "リンク申請を自動承認する",

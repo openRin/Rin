@@ -47,6 +47,10 @@ export const friendsAdmin = {
     localizeFailed: "{{count}} 个下载失败",
     localizeNoneNeeded: "所选友链头像均已托管在本站媒体库",
     localizeQueued: "已提交后台队列，正在分批下载 {{count}} 个友链头像到媒体库",
+    dragToReorder: "拖动排序",
+    moveUp: "上移",
+    moveDown: "下移",
+    reorderFailed: "调整友链排序失败",
   },
   adminSettings: {
     friendsAutoAccept: "自动通过友链申请",

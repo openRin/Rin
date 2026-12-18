@@ -239,6 +239,20 @@ export interface LocalizeFriendAvatarsResponse {
   cacheEpoch: number;
 }
 
+export const ReorderFriendSchema = v.object({
+  id: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  beforeId: v.optional(v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1))), null),
+  afterId: v.optional(v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1))), null),
+});
+
+export interface ReorderFriendResponse {
+  ok: boolean;
+  id: number;
+  rankKey: string;
+  rebalanced: boolean;
+  cacheEpoch: number;
+}
+
 export const MOMENT_BATCH_ACTIONS = ["delete"] as const;
 export type MomentBatchAction = (typeof MOMENT_BATCH_ACTIONS)[number];
 
@@ -270,6 +284,7 @@ export type AdminFriendInput = v.InferInput<typeof AdminFriendSchema>;
 export type UpdateFriendInput = v.InferInput<typeof UpdateFriendSchema>;
 export type BatchFriendsInput = v.InferInput<typeof BatchFriendsSchema>;
 export type LocalizeFriendAvatarsInput = v.InferInput<typeof LocalizeFriendAvatarsSchema>;
+export type ReorderFriendInput = v.InferInput<typeof ReorderFriendSchema>;
 export type RecordVisitInput = v.InferInput<typeof RecordVisitSchema>;
 export type ImportMarkdownInput = v.InferInput<typeof ImportMarkdownSchema>;
 export type ImportWordPressInput = v.InferInput<typeof ImportWordPressSchema>;

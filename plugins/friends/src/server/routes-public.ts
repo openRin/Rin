@@ -19,6 +19,7 @@ import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "@openrin/server/se
 import { enqueueTask } from "@openrin/server/task-queue";
 import { safeJsonParse } from "@openrin/server/utils";
 import { fetchFriendsPageFast } from "./fast-reader.ts";
+import { resolveNextAppendRankKey } from "./friends-reorder.ts";
 import type { StoredFriendsConfig } from "./settings.ts";
 
 export function toFriendDto(row: TableRow<"friends">): FriendDTO {
@@ -33,6 +34,7 @@ export function toFriendDto(row: TableRow<"friends">): FriendDTO {
     healthStatus: row.health_status,
     lastCheckedAt: row.last_checked_at,
     sortOrder: row.sort_order,
+    ...(typeof row.rank_key === "string" ? { rankKey: row.rank_key } : {}),
     createdAt: row.created_at,
   };
 }
@@ -212,6 +214,7 @@ export function createPublicFriendsRoutes(
       );
       const status = friendsCfg.autoAccept ? "approved" : "pending";
       const nowIso = new Date().toISOString();
+      const rankKey = await resolveNextAppendRankKey(db);
 
       const writeStmts: D1PreparedStatement[] = [];
       if (uploaded) {
@@ -232,6 +235,7 @@ export function createPublicFriendsRoutes(
             status,
             health_status: "unknown",
             sort_order: 0,
+            ...(rankKey !== null ? { rank_key: rankKey } : {}),
             created_at: nowIso,
             updated_at: nowIso,
           },

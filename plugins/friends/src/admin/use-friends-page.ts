@@ -11,6 +11,7 @@ import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { friendsApi } from "./api.ts";
 import { isExternalAvatarUrl, useFriendsActions } from "./use-friends-actions.ts";
+import { useFriendsReorder } from "./use-friends-reorder.ts";
 
 export interface FriendFormState {
   name: string;
@@ -82,7 +83,12 @@ export function useFriendsPage() {
   );
 
   const batch = useBatchSelection(items, {
-    isBusy: () => checking.value || localizingAvatars.value,
+    isBusy: () => checking.value || localizingAvatars.value || reorder.reordering.value,
+  });
+  const reorder = useFriendsReorder({
+    t,
+    items,
+    selecting: batch.selecting,
   });
   const canBatchApprove = computed(() =>
     batch.selectedItems.value.some((item) => item.status !== "approved"),
@@ -223,6 +229,7 @@ export function useFriendsPage() {
     saveNotice,
     setStatus,
     checkAllHealth,
+    ...reorder,
     ...actions,
   };
 }
