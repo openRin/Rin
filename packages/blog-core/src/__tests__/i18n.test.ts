@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import type { SupportedLocale } from "@openrin/contracts/lite";
 import { type I18nKey, type ServerErrorKey, translateServerError } from "@openrin/i18n";
 import { loadTranslator } from "@openrin/i18n/async";
+import { loadBlogAdminLocale } from "../i18n/admin-async.ts";
 import { loadBlogPublicTranslator } from "../i18n/async.ts";
 import { blogTranslations as enTranslations } from "../i18n/dictionaries/en/index.ts";
 import { blogTranslations as jaTranslations } from "../i18n/dictionaries/ja/index.ts";
@@ -14,6 +15,7 @@ import { blogServerErrors as jaErrors } from "../i18n/errors/ja.ts";
 import { blogServerErrors as zhCNErrors } from "../i18n/errors/zh-CN.ts";
 import { blogServerErrors as zhTWErrors } from "../i18n/errors/zh-TW.ts";
 import { registerBlogI18n } from "../i18n/index.ts";
+import { registerBlogPublicI18n } from "../i18n/public.ts";
 
 const LOCALES: readonly SupportedLocale[] = ["zh-CN", "zh-TW", "en", "ja"];
 const REPO_ROOT = resolve(import.meta.dir, "../../../..");
@@ -156,6 +158,19 @@ describe("blog-core i18n", () => {
         (key) => translateServerError(locale, key as ServerErrorKey) === key,
       );
       expect(missing).toEqual([]);
+    }
+  });
+
+  test("registerBlogPublicI18n and loadBlogAdminLocale register public errors and lazy admin dictionaries cleanly", async () => {
+    registerBlogPublicI18n();
+    for (const locale of LOCALES) {
+      expect(translateServerError(locale, "media.uploadFailed")).not.toBe("media.uploadFailed");
+      await loadBlogAdminLocale(locale);
+      const t = await loadTranslator(locale);
+      expect(t("adminSettings.entriesReadingSection")).not.toBe(
+        "adminSettings.entriesReadingSection",
+      );
+      expect(t("entry.publishedOn")).not.toBe("entry.publishedOn");
     }
   });
 });

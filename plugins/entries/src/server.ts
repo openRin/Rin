@@ -1,5 +1,5 @@
 import "@openrin/blog-core/events";
-import { registerBlogI18n } from "@openrin/blog-core/i18n";
+import { registerBlogPublicI18n } from "@openrin/blog-core/i18n/public";
 import type { SupportedLocale } from "@openrin/contracts";
 import { SETTING_KEYS } from "@openrin/core";
 import type { RinDatabase } from "@openrin/db";
@@ -15,7 +15,7 @@ import {
   compileEntryTranslationTask,
 } from "./server/translation-compile.ts";
 
-registerBlogI18n();
+registerBlogPublicI18n();
 
 const aiSettingsSection = createJsonSettingsSection<StoredAiConfig>({
   id: "ai",

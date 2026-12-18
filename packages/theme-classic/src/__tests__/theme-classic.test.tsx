@@ -5,7 +5,9 @@ import type { ThemeSettingValues } from "@openrin/contracts/lite";
 import { createTranslator, registerTranslations } from "@openrin/i18n";
 import { renderHtmlDocument } from "@openrin/jsx";
 import { resolveThemeSettings, type ThemeSiteViewModel } from "@openrin/theme-sdk";
+import { buildTocTree } from "../components/ClassicToc.tsx";
 import { themeClassic } from "../index.ts";
+import { BODY_ENHANCE_SCRIPT, HEAD_THEME_SCRIPT } from "../scripts/enhance.ts";
 import { themeClassicSettingsSchema } from "../settings.ts";
 import { resolveClassicPalette } from "../theme-color.ts";
 
@@ -485,8 +487,82 @@ describe("@openrin/theme-classic settings and palette", () => {
         render,
       }),
     );
-    expect(entryHtml).toContain('class="classic-toc-group"');
+    expect(entryHtml).toContain('class="classic-toc-item classic-toc-group"');
+    expect(entryHtml).toContain('class="classic-toc-toggle"');
+    expect(entryHtml).toContain('aria-expanded="true"');
     expect(entryHtml).toContain('href="#child"');
+  });
+
+  test("renders recursive L1-L6 TOC tree with desktop first-branch default open and valid inline scripts", async () => {
+    const toc = [
+      { id: "h1", text: "Chapter 1", depth: 1 },
+      { id: "h2", text: "Section 1.1", depth: 2 },
+      { id: "h3", text: "Sub 1.1.1", depth: 3 },
+      { id: "h4", text: "Detail 1.1.1.1", depth: 4 },
+      { id: "h5", text: "Note 1.1.1.1.1", depth: 5 },
+      { id: "h6", text: "Fine 1.1.1.1.1.1", depth: 6 },
+      { id: "h1-2", text: "Chapter 2", depth: 1 },
+      { id: "h2-2", text: "Section 2.1", depth: 2 },
+    ];
+    const tree = buildTocTree(toc);
+    expect(tree).toHaveLength(2);
+    expect(tree[0]?.level).toBe(1);
+    expect(tree[0]?.children[0]?.children[0]?.children[0]?.children[0]?.children[0]?.level).toBe(6);
+
+    const site = createTestSite();
+    const html = await renderHtmlDocument(
+      themeClassic.pages.Entry!({
+        model: {
+          site,
+          entry: {
+            id: 2,
+            slug: "deep-toc",
+            type: "post",
+            status: "published",
+            pinned: false,
+            listed: true,
+            coverImage: null,
+            publishedAt: "2026-12-15T00:00:00Z",
+            updatedAt: "2026-12-15T00:00:00Z",
+            author: { id: 1, username: "xeu", displayName: "Xeu", avatarUrl: null },
+            tags: [],
+            locale: "en",
+            requestedLocale: "en",
+            isFallbackLocale: false,
+            availableLocales: ["en"],
+            title: "Deep TOC",
+            summary: "",
+            aiSummary: null,
+            readingTimeMinutes: 3,
+            contentMd: "# Chapter 1",
+            renderedHtml: '<h1 id="h1">Chapter 1</h1>',
+            toc,
+            features: { hasCode: false, hasMath: false, hasMermaid: false, hasImages: false },
+            renderVersion: 2,
+            renderMode: "browser-full",
+          },
+          stats: { entryId: 2, pv: 0, uv: 0 },
+          comments: [],
+        },
+        slots: {},
+        render: { origin: "https://rin.example", pathname: "/post/deep-toc" },
+      }),
+    );
+
+    for (let level = 1; level <= 6; level += 1) {
+      expect(html).toContain(`data-level="${level}"`);
+    }
+    const desktopSection = html.split('<aside class="classic-desktop-toc"')[1] ?? "";
+    expect(desktopSection).toContain('class="classic-toc-item classic-toc-group"');
+    expect(desktopSection).toContain('class="classic-toc-toggle"');
+    expect(desktopSection).toContain('class="classic-toc-spacer-icon"');
+    expect(desktopSection.match(/data-open="true"/g)?.length).toBe(1);
+    expect(desktopSection.match(/aria-expanded="true"/g)?.length).toBe(1);
+    expect(desktopSection.match(/data-open="false"/g)?.length).toBeGreaterThanOrEqual(5);
+    expect(desktopSection.match(/aria-expanded="false"/g)?.length).toBeGreaterThanOrEqual(5);
+
+    expect(() => new Function(HEAD_THEME_SCRIPT)).not.toThrow();
+    expect(() => new Function(BODY_ENHANCE_SCRIPT)).not.toThrow();
   });
 
   test("renders centered 3-column pagination grid on first and last pages", async () => {

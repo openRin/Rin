@@ -1,4 +1,5 @@
-import { registerBlogI18n, registerBlogPermissions } from "@openrin/blog-core";
+import { registerBlogPermissions } from "@openrin/blog-core";
+import { registerBlogPublicI18n } from "@openrin/blog-core/i18n/public";
 import {
   handleMirrorAfterApiMutation,
   handleMirrorQueueBatch,
@@ -8,7 +9,7 @@ import type { WorkerLifecycleHooks } from "@openrin/web-host";
 import { registerFeedRoutes } from "./plugins/entries/src/server/feeds.ts";
 import { registerSitemapRoute } from "./plugins/entries/src/server/sitemap.ts";
 
-registerBlogI18n();
+registerBlogPublicI18n();
 registerBlogPermissions();
 
 export const queryParamCacheRoutes: Readonly<Record<string, readonly string[]>> = {

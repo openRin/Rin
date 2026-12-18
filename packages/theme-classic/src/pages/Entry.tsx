@@ -4,6 +4,7 @@ import { RawHtml } from "@openrin/jsx";
 import { Avatar, RinImage, type ThemePageProps } from "@openrin/theme-sdk";
 import { Column, Icon, Row, Text } from "@openrin/ui/ssr";
 import { Sparkles } from "lucide";
+import { ClassicToc } from "../components/ClassicToc.tsx";
 import { getClassicLabels } from "../labels.ts";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
 import type { EntryPageSlots, EntryPageViewModel } from "../types.ts";
@@ -19,48 +20,6 @@ export function Entry({
   const updatedDate = entry.updatedAt.slice(0, 10);
   const hasToc = entry.toc.length > 1;
   const showCover = site.themeSettings.showCoverInEntry === true;
-
-  const tocGroups: Array<{ item: (typeof entry.toc)[number]; children: typeof entry.toc }> = [];
-  for (const item of entry.toc) {
-    if (item.depth <= 2 || tocGroups.length === 0) {
-      tocGroups.push({ item, children: [] });
-    } else {
-      tocGroups[tocGroups.length - 1]!.children.push(item);
-    }
-  }
-  const renderTocItems = () =>
-    tocGroups.map((group) =>
-      group.children.length > 0 ? (
-        <li>
-          <details class="classic-toc-group">
-            <summary class="classic-toc-summary">
-              <a
-                href={`#${group.item.id}`}
-                class="classic-toc-link"
-                style={`padding-left: ${Math.max(0, group.item.depth - 1) * 10}px`}
-              >
-                {group.item.text}
-              </a>
-            </summary>
-            <Column as="ul" gap={1} class="classic-toc-sublist">
-              {group.children.map((child) => (
-                <li style={`padding-left: ${Math.max(0, child.depth - 1) * 10}px`}>
-                  <a href={`#${child.id}`} class="classic-toc-link">
-                    {child.text}
-                  </a>
-                </li>
-              ))}
-            </Column>
-          </details>
-        </li>
-      ) : (
-        <li style={`padding-left: ${Math.max(0, group.item.depth - 1) * 10}px`}>
-          <a href={`#${group.item.id}`} class="classic-toc-link">
-            {group.item.text}
-          </a>
-        </li>
-      ),
-    );
 
   return (
     <BaseLayout
@@ -111,9 +70,7 @@ export function Entry({
               {hasToc ? (
                 <details class="classic-mobile-toc">
                   <summary>{labels.tocLabel}</summary>
-                  <Column as="ul" gap={1} class="classic-toc-list" style="margin-top: 0.625rem;">
-                    {renderTocItems()}
-                  </Column>
+                  <ClassicToc toc={entry.toc} style="margin-top: 0.625rem;" />
                 </details>
               ) : null}
 
@@ -183,12 +140,10 @@ export function Entry({
 
           {hasToc ? (
             <aside class="classic-desktop-toc" aria-label={labels.tocLabel}>
-              <Text as="h2" size="lg" weight="bold" style="margin-bottom: 0.5rem;">
+              <Text as="h2" size="lg" weight="bold" class="classic-toc-heading">
                 {labels.tocLabel}
               </Text>
-              <Column as="ul" gap={1} class="classic-toc-list">
-                {renderTocItems()}
-              </Column>
+              <ClassicToc toc={entry.toc} defaultOpenFirst />
             </aside>
           ) : null}
         </div>

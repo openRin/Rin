@@ -1,7 +1,8 @@
-import { registerBlogI18n } from "@openrin/blog-core/i18n";
+import { loadBlogAdminLocale } from "@openrin/blog-core/i18n/admin-async";
+import type { SupportedLocale } from "@openrin/contracts";
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import { FileText } from "lucide-vue-next";
-import { defineAsyncComponent } from "vue";
+import { defineAsyncComponent, watch } from "vue";
 import AiSettingsSection from "./admin/AiSettingsSection.vue";
 import { mediaImagePicker } from "./admin/media-service.ts";
 
@@ -9,13 +10,34 @@ const EntriesSettingsSection = defineAsyncComponent(
   () => import("./admin/EntriesSettingsSection.vue"),
 );
 
-registerBlogI18n();
-
 export const entriesAdminPlugin = defineAdminPlugin({
   id: "entries",
   inject: { required: ["admin"], optional: ["media"] },
-  apply(ctx) {
+  async apply(ctx) {
     const admin = ctx.require("admin");
+    let disposed = false;
+    ctx.onDispose(() => {
+      disposed = true;
+    });
+
+    const ensureLocale = async (rawLocale: string) => {
+      const locale = rawLocale as SupportedLocale;
+      await loadBlogAdminLocale(locale);
+      if (disposed) return;
+      // Bump admin-kernel's reactive messagesVersion so Vue views immediately
+      // re-read newly registered translations without retaining an empty bucket.
+      const disposeBump = admin.addMessages(locale, {});
+      disposeBump();
+    };
+
+    const stopLocaleWatch = watch(
+      () => admin.locale.value,
+      (next) => {
+        void ensureLocale(next);
+      },
+    );
+    ctx.onDispose(stopLocaleWatch);
+
     ctx.onDispose(
       admin.addRoute({
         path: "/entries",
@@ -71,6 +93,8 @@ export const entriesAdminPlugin = defineAdminPlugin({
         mediaImagePicker.value = null;
       });
     });
+
+    await ensureLocale(admin.locale.value);
   },
 });
 
