@@ -1,0 +1,40 @@
+changelog:
+  exclude:
+    labels:
+      - chore(release)
+      - release
+      - ignore-for-release
+      - skip-changelog
+      - duplicate
+      - invalid
+      - wontfix
+    authors:
+      - github-actions[bot]
+  categories:
+    - title: 🚀 Features
+      labels:
+        - feature
+        - feat
+        - enhancement
+    - title: 🐛 Bug Fixes
+      labels:
+        - bug
+        - fix
+        - bugfix
+    - title: ⚡ Performance
+      labels:
+        - performance
+        - perf
+    - title: 📚 Documentation
+      labels:
+        - documentation
+        - docs
+    - title: 🔧 Maintenance
+      labels:
+        - chore
+        - maintenance
+        - dependencies
+        - refactor
+        - ci
+        - test
+        - "*"

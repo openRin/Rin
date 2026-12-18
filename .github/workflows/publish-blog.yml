@@ -371,6 +371,25 @@ jobs:
           fi
           bun scripts/publish-blog.ts publish $FLAGS
 
+      - name: Create GitHub Release
+        if: steps.resolve.outputs.should_publish == 'true' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          CHANNEL: ${{ steps.resolve.outputs.channel }}
+        run: |
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "GitHub Release ${TAG} already exists; skipping creation."
+            exit 0
+          fi
+          FLAGS=(--verify-tag --title "${TAG}" --generate-notes)
+          if [ "${CHANNEL}" = "release" ]; then
+            FLAGS+=(--latest)
+          else
+            FLAGS+=(--prerelease)
+          fi
+          gh release create "${TAG}" "${FLAGS[@]}"
+
       - name: Record Nightly Git Tag
         if: steps.resolve.outputs.should_publish == 'true' && github.event_name == 'schedule' && steps.resolve.outputs.published_version != ''
         env:
