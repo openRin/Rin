@@ -25,7 +25,7 @@ export async function finalizeSmallMirrorPlan(
   plan: PreparedMirrorPlan,
   writtenKeys: string[],
   options: { startedAt: string; trackProgress: boolean },
-): Promise<void> {
+): Promise<{ deleted: number; purged: number; durationMs: number }> {
   await deleteR2KeysBulk(bucket, plan.keysToDelete);
   const finalKeys = [...new Set([...plan.baseKeys, ...writtenKeys])];
   await writeMirrorManifest(bucket, {
@@ -38,6 +38,7 @@ export async function finalizeSmallMirrorPlan(
   }
   const purgeUrls = collectPurgeUrls(origin, [...writtenKeys, ...plan.keysToDelete]);
   const purged = await purgeCloudflareZoneUrls(env, purgeUrls);
+  const durationMs = Math.max(0, Date.now() - Date.parse(options.startedAt));
   if (options.trackProgress) {
     const now = new Date().toISOString();
     await writeMirrorSyncProgress(bucket, {
@@ -50,9 +51,10 @@ export async function finalizeSmallMirrorPlan(
       startedAt: options.startedAt,
       updatedAt: now,
       finishedAt: now,
-      durationMs: Math.max(0, Date.now() - Date.parse(options.startedAt)),
+      durationMs,
     }).catch(() => {});
   }
+  return { deleted: plan.keysToDelete.length, purged, durationMs };
 }
 
 export async function processMirrorFinalize(

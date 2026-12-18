@@ -4,6 +4,7 @@ import type { InferOutput, RinD1Database } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
 import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "@openrin/core";
 import { prepDelete, prepInsert, prepUpdate } from "@openrin/db";
+import { RENDER_VERSION } from "@openrin/markdown/edge";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
@@ -123,6 +124,7 @@ export function registerEntryUpdateRoute(
       const incomingHtml = tr.renderedHtml?.trim() ?? "";
       const isUnchanged = Boolean(
         prev &&
+          prev.render_version >= RENDER_VERSION &&
           tr.contentMd === prev.content_md &&
           (prev.rendered_html.trim().length > 0 || tr.contentMd.trim().length === 0) &&
           (!incomingHtml || incomingHtml === prev.rendered_html),

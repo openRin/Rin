@@ -2,16 +2,15 @@ import type { Kernel } from "@openrin/plugin-kernel";
 import type { RinEnv } from "@openrin/server";
 import { resolveMirrorBucket, resolveTaskQueue } from "@openrin/server/bindings";
 import { isStaticSyncDeferred } from "@openrin/server/cache-scope";
-import { requireTaskQueue } from "@openrin/server/task-queue";
 import type { WorkerAfterApiMutationContext } from "@openrin/web-host";
 import {
   classifyMirrorMutation,
   createInitialMirrorJob,
+  dispatchMirrorSyncChunked,
   markMirrorDirty,
   parseCacheScopeHeader,
   processMirrorFinalize,
   processMirrorRenderBatch,
-  writeMirrorSyncProgress,
 } from "./mirror.ts";
 import { type MirrorSyncTaskData, processMirrorSyncMessages } from "./mirror-queue.ts";
 import type { MirrorSyncHandler } from "./types.ts";
@@ -30,30 +29,38 @@ export function registerMirrorKernelService(kernel: Kernel): void {
         skipped: true,
       };
     }
-    const queue = requireTaskQueue(env);
+    const t0 = Date.now();
     const job = createInitialMirrorJob();
-    await writeMirrorSyncProgress(mirror.bucket, job).catch(() => {});
-    await queue.binding.send({
-      type: "mirror:sync",
-      data: {
-        origin,
-        pathname: "/api/v1/admin/mirror/sync",
-        method: "POST",
-        cacheScopeHeader: "full",
-        trackProgress: Boolean(options?.background ?? true),
-        startedAt: job.startedAt,
-      },
-    });
+    const res = await dispatchMirrorSyncChunked(
+      env,
+      origin,
+      { scope: "full" },
+      { trackProgress: Boolean(options?.background ?? true), startedAt: job.startedAt },
+    );
+    if (!res.queued) {
+      return {
+        ok: true,
+        scope: "full",
+        written: res.written,
+        deleted: res.deleted ?? 0,
+        purged: res.purged ?? 0,
+        durationMs: res.durationMs ?? Math.max(0, Date.now() - t0),
+        background: false,
+      };
+    }
     return {
       ok: true,
       scope: "full",
-      written: 0,
+      written: res.written,
       deleted: 0,
       purged: 0,
       durationMs: 0,
       accepted: true,
       background: true,
-      job,
+      job: {
+        ...job,
+        total: res.total ?? 0,
+      },
     };
   };
   kernel.provide("mirrorSync" as never, mirrorSync as never);

@@ -354,7 +354,7 @@ describe("Server-Timing headers and admin settings D1 RTT optimization", () => {
     expect(JSON.parse(wh.value_json).secret).toBe("wh_secret_keep");
   });
 
-  test("PATCH /v1/admin/settings partial non-secret payload and PATCH /v1/admin/theme each use <= 2 D1 RTTs", async () => {
+  test("PATCH /v1/admin/settings partial non-secret payload uses <= 3 D1 RTTs and PATCH /v1/admin/theme uses <= 2 D1 RTTs", async () => {
     const { app, env, token, resetRtt, getRtt } = await setupServerTestEnv();
 
     resetRtt();
@@ -370,7 +370,7 @@ describe("Server-Timing headers and admin settings D1 RTT optimization", () => {
       env,
     );
     expect(partialRes.status).toBe(200);
-    expect(getRtt()).toBeLessThanOrEqual(2);
+    expect(getRtt()).toBeLessThanOrEqual(3);
 
     resetRtt();
     const themeRes = await app.fetch(

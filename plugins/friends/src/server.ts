@@ -15,6 +15,17 @@ registerFriendsServerErrors();
 
 export { FRIENDS_MIGRATIONS };
 
+function extractSelfHost(rawOrigin: unknown): string | undefined {
+  if (typeof rawOrigin !== "string") return undefined;
+  const trimmed = rawOrigin.trim();
+  if (!trimmed) return undefined;
+  try {
+    return new URL(trimmed).hostname || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export const friendsServerPlugin = defineServerPlugin({
   id: "friends",
   name: "Friends",
@@ -44,9 +55,10 @@ export const friendsServerPlugin = defineServerPlugin({
     );
 
     ctx.onDispose(
-      cron.register("friends:health", async ({ db }) => {
+      cron.register("friends:health", async ({ db, env }) => {
         const { checkAllFriendsHealth } = await import("./server/friends-health.ts");
-        await checkAllFriendsHealth(db as unknown as D1Database).catch(() => {});
+        const selfHost = extractSelfHost(env?.SITE_ORIGIN);
+        await checkAllFriendsHealth(db as unknown as D1Database, { selfHost }).catch(() => {});
       }),
     );
 

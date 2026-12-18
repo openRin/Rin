@@ -18,6 +18,8 @@ import type {
   BatchTranslateStepInput,
   BatchTranslateStepResponse,
   EntryType,
+  PatchTranslationRenderInput,
+  StaleRendersResponse,
   UpsertEntryInput,
 } from "@openrin/blog-core/contracts";
 import type { MediaAssetDTO } from "@openrin/contracts";
@@ -130,6 +132,33 @@ export const entriesApi = {
     jobId?: string,
   ): Promise<{ ok: boolean; job: BatchTranslateJobStatus | null }> {
     return mutateJson("POST", "/api/v1/admin/entries/translate-batch/cancel", { jobId });
+  },
+
+  listStaleRenders(opts?: {
+    summaryOnly?: boolean;
+    limit?: number;
+    offset?: number;
+  }): Promise<StaleRendersResponse> {
+    const params = new URLSearchParams();
+    if (opts?.summaryOnly) params.set("summaryOnly", "1");
+    if (opts?.limit !== undefined) params.set("limit", String(opts.limit));
+    if (opts?.offset !== undefined) params.set("offset", String(opts.offset));
+    const qs = params.toString();
+    return apiRequest<StaleRendersResponse>(
+      `/api/v1/admin/entries/stale-renders${qs ? `?${qs}` : ""}`,
+    );
+  },
+
+  patchTranslationRender(
+    entryId: number,
+    locale: string,
+    payload: PatchTranslationRenderInput,
+  ): Promise<{ ok: boolean; cacheEpoch: number }> {
+    return mutateJson(
+      "PATCH",
+      `/api/v1/admin/entries/${entryId}/translations/${encodeURIComponent(locale)}/render`,
+      payload,
+    );
   },
 
   generateAiSummary(

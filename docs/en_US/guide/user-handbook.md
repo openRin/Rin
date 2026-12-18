@@ -92,7 +92,25 @@ Public feeds and SEO endpoints are generated automatically for feed readers and 
 ### Notification Center
 
 - Open **Admin → Notifications** to manage multiple notification channels and recipients across **Webhook**, **Resend Email**, and **Cloudflare Email Sending**.
-- Each channel supports event filtering, custom message templates, multiple target addresses, and one-click test delivery. Channels subscribed to all events notify site owners on visitor comments, replies, and friend-link applications without spamming on admin self-comments or new posts (explicitly subscribe a channel to **Entry Published** when pushing new posts to external webhooks or chat groups).
+- Each channel supports event filtering, custom message templates, multiple target addresses, and one-click test delivery.
+
+The table below summarizes every site-owner notification and reader email trigger rule:
+
+| Event / Scenario | Owner Channels | Reader Email | Notes |
+| :--- | :--- | :--- | :--- |
+| Visitor posts a top-level comment (published or pending review) | Triggered | None | Delivered to enabled owner channels subscribed to all events or comment events |
+| Visitor replies to another visitor's comment | Triggered | Reply email to parent visitor | Sent when the reply is published, **Email readers when their comment receives a reply** is enabled, and the parent visitor provided an email; pending replies notify the parent visitor once approved |
+| Visitor replies to an admin's comment | Triggered (once) | No duplicate reply email | The admin receives 1 owner notification and is skipped from duplicate reader reply emails |
+| Admin posts or replies to a comment | Silent (no self-alert) | Reply email to replied visitor | Admin self-actions never trigger owner alerts; if replying to a visitor with an email and reply emails are enabled, the visitor receives a reply email |
+| Admin approves a pending comment | Silent | Approval email to author + reply email to parent visitor (if a reply) | Controlled by **Email readers when a pending comment is approved** and **Email readers when their comment receives a reply**, sent when recipient emails are present |
+| Friend link application submitted | Triggered | None | Delivered to owner channels subscribed to all events or friend-application events |
+| New post or page published | Silent by default | None | Excluded even when a channel subscribes to **All events**; opt in per channel by explicitly selecting **Entry Published** |
+
+- **Deduplication & Anti-Spam Rules**:
+  - **Self-reply skip**: No reply email is sent when the replier and parent commenter share the same email address or logged-in account.
+  - **Admin email deduplication**: Reader reply emails are skipped when the target address belongs to an admin or configured owner email recipient so owners never receive double notifications.
+  - **Resend idempotency**: Reader notification emails sent via Resend include an `Idempotency-Key` header to prevent duplicate deliveries on queue retries.
+  - **Where to configure**: Manage owner channels and subscribed events under **Admin → Notifications**; toggle reader reply and approval emails under **Site Settings → Comments** (both enabled by default; requires at least one active email channel).
 
 ### Static Page Cache & Cache Policy
 

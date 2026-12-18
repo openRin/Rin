@@ -4,7 +4,11 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { RinDatabase } from "@openrin/db";
 import { renderNode } from "@openrin/jsx";
-import { renderMarkdownEdgeFallback, sanitizeRenderedHtml } from "@openrin/markdown/edge";
+import {
+  RENDER_VERSION,
+  renderMarkdownEdgeFallback,
+  sanitizeRenderedHtml,
+} from "@openrin/markdown/edge";
 import { createApiApp, type RinEnv } from "@openrin/server";
 import { createSqliteD1Mock } from "../../../../tests/server/d1-mock.ts";
 import { TEST_BUILTIN_PLUGINS } from "../../../../tests/server/test-plugins.ts";
@@ -165,5 +169,116 @@ describe("admin-authored entry HTML/CSS/SVG fidelity (#616) & quick pin API (#61
       pinned: number;
     };
     expect(row.pinned).toBe(1);
+  });
+
+  test("PUT /v1/admin/entries/:id recompiles unchanged contentMd when render_version < RENDER_VERSION (#617)", async () => {
+    const { sqlite, d1, now } = setupEntriesDb();
+    const rawToken = "rin_pat_stale_render_test";
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(rawToken));
+    const tokenHash = [...new Uint8Array(digest)]
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+    sqlite
+      .prepare(
+        "INSERT INTO api_tokens (user_id, name, token_hash, prefix, scopes_json, created_at) VALUES (1, 'test', ?, 'rin_pat_s', '[\"*\"]', ?)",
+      )
+      .run(tokenHash, now);
+
+    const oldMd = "<style>.box { color: red; }</style>\n\nHello world";
+    sqlite
+      .prepare(
+        "INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, rendered_html, render_version, render_mode, sort_order, updated_at) VALUES (1, 'en', 'Old Styled', '', ?, '<p>Hello world</p>', ?, 'edge-fallback', 0, ?)",
+      )
+      .run(oldMd, RENDER_VERSION - 1, now);
+
+    const queued: unknown[] = [];
+    const queue = {
+      send: async (msg: unknown) => {
+        queued.push(msg);
+      },
+      sendBatch: async (batch: Array<{ body: unknown }>) => {
+        for (const item of batch) queued.push(item.body);
+      },
+    } as unknown as Queue<unknown>;
+
+    const env = {
+      DB: d1,
+      TASK_QUEUE: queue,
+      JWT_SECRET: "secret-stale-render-test",
+    } as unknown as RinEnv;
+    const app = createApiApp({ plugins: TEST_BUILTIN_PLUGINS });
+
+    const res = await app.fetch(
+      new Request("https://rin.example/v1/admin/entries/1", {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${rawToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          slug: "styled-post",
+          type: "post",
+          status: "published",
+          pinned: false,
+          listed: true,
+          translations: [
+            {
+              locale: "en",
+              title: "Old Styled",
+              summary: "",
+              contentMd: oldMd,
+            },
+          ],
+        }),
+      }),
+      env,
+    );
+    expect(res.status).toBe(200);
+    expect(queued).toHaveLength(1);
+    expect(queued[0]).toMatchObject({
+      type: "entries:compile-translation",
+      data: { entryId: 1, locale: "en" },
+    });
+
+    const row = sqlite
+      .prepare("SELECT render_version FROM entry_translations WHERE entry_id = 1 AND locale = 'en'")
+      .get() as { render_version: number };
+    expect(row.render_version).toBe(0);
+
+    // Once compiled to RENDER_VERSION, saving again with unchanged contentMd does NOT re-enqueue
+    const compiled = await compileEntryTranslationTask(d1 as unknown as RinDatabase, {
+      entryId: 1,
+      locale: "en",
+    });
+    expect(compiled).toBe(true);
+    queued.length = 0;
+
+    const res2 = await app.fetch(
+      new Request("https://rin.example/v1/admin/entries/1", {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${rawToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          slug: "styled-post",
+          type: "post",
+          status: "published",
+          pinned: false,
+          listed: true,
+          translations: [
+            {
+              locale: "en",
+              title: "Old Styled",
+              summary: "",
+              contentMd: oldMd,
+            },
+          ],
+        }),
+      }),
+      env,
+    );
+    expect(res2.status).toBe(200);
+    expect(queued).toHaveLength(0);
   });
 });

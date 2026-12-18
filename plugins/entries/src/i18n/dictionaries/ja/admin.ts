@@ -44,6 +44,17 @@ export const entriesAdmin = {
     batchTranslateFailed: "一括翻訳の開始に失敗しました",
     batchTranslateStart: "翻訳を開始",
     translateEntry: "一括翻訳",
+    staleRendersTitle: "{{count}} 件の記事翻訳が旧バージョンのエンジンで描画されています",
+    staleRendersDesc:
+      "再描画を実行すると、最新の HTML・CSS・Markdown レンダリング改善が適用されます。",
+    staleRendersAction: "古い記事を再描画",
+    staleRendersPreparing: "対象記事を読み込み中...",
+    staleRendersProgress: "再描画中 ({{done}}/{{total}})",
+    staleRendersHint:
+      "ブラウザでコンパイルして保存しています。このタブを開いたままにしてください。",
+    staleRendersDone: "{{count}} 件の翻訳を再描画しました",
+    staleRendersDoneWithErrors: "再描画完了：成功 {{completed}} 件、失敗 {{failed}} 件",
+    staleRendersFailed: "再描画に失敗しました",
   },
   adminEditor: {
     newEntry: "新規作成",

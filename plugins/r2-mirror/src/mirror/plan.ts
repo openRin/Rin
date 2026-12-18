@@ -159,10 +159,14 @@ export async function prepareMirrorPlan(
     }
     const entriesById = new Map(entries.map((e) => [e.id, e]));
     let hasMissingEntry = targetEntryIds.length === 0;
+    let hadPrevPostKey = false;
     const allNewEntryPaths: string[] = [];
     for (const id of targetEntryIds) {
       const entryIdStr = String(id);
       const prevEntryKeys = entryKeys[entryIdStr] ?? [];
+      if (prevEntryKeys.some((k) => k.startsWith("post/") || k.includes("/post/"))) {
+        hadPrevPostKey = true;
+      }
       const entry = entriesById.get(id) ?? null;
       const newEntryPaths = entry
         ? entryToLocalizedPaths(entry, enabledLocales, defaultLocale)
@@ -179,46 +183,58 @@ export async function prepareMirrorPlan(
         hasMissingEntry = true;
       }
     }
-    const listedPosts = Number((countRow?.results?.[0] as { cnt?: number } | undefined)?.cnt ?? 0);
-    pathsToWrite.add(lp("/", defaultLocale));
-    for (const entry of entries) {
-      pathsToWrite.add(
-        entry.type === "page"
-          ? lp(`/${entry.slug}`, defaultLocale)
-          : lp(`/post/${entry.slug}`, defaultLocale),
+    const isPureStaticPageUpdate =
+      !hasMissingEntry &&
+      entries.length > 0 &&
+      entries.every((e) => e.type === "page") &&
+      !hadPrevPostKey;
+    if (isPureStaticPageUpdate) {
+      for (const p of allNewEntryPaths) pathsToWrite.add(p);
+      pathsToWrite.add("/sitemap.xml");
+    } else {
+      const listedPosts = Number(
+        (countRow?.results?.[0] as { cnt?: number } | undefined)?.cnt ?? 0,
       );
-    }
-    pathsToWrite.add(lp("/archive", defaultLocale));
-    for (const loc of enabledLocales) {
-      if (loc !== defaultLocale) pathsToWrite.add(lp("/", loc));
-    }
-    for (const p of allNewEntryPaths) pathsToWrite.add(p);
-    for (const p of buildCorePaths(
-      enabledLocales,
-      defaultLocale,
-      listedPosts,
-      site.pageSize,
-      site.modules,
-    )) {
-      if (
-        p !== "/robots.txt" &&
-        !p.endsWith("/moments") &&
-        !p.endsWith("/friends") &&
-        !p.endsWith("/search") &&
-        !(!hasMissingEntry && p.endsWith("/tags"))
-      ) {
-        pathsToWrite.add(p);
+      pathsToWrite.add(lp("/", defaultLocale));
+      for (const entry of entries) {
+        pathsToWrite.add(
+          entry.type === "page"
+            ? lp(`/${entry.slug}`, defaultLocale)
+            : lp(`/post/${entry.slug}`, defaultLocale),
+        );
       }
-    }
-    for (let i = 0; i < tagStmts.length; i += 1) {
-      for (const row of (batchRes[1 + entryStmts.length + i]?.results ?? []) as Array<{
-        slug: string;
-      }>) {
-        for (const loc of enabledLocales) pathsToWrite.add(lp(`/tags/${row.slug}`, loc));
+      pathsToWrite.add(lp("/archive", defaultLocale));
+      for (const loc of enabledLocales) {
+        if (loc !== defaultLocale) pathsToWrite.add(lp("/", loc));
       }
-    }
-    if (hasMissingEntry) {
-      for (const loc of enabledLocales) pathsToWrite.add(lp("/tags", loc));
+      for (const p of allNewEntryPaths) pathsToWrite.add(p);
+      for (const p of buildCorePaths(
+        enabledLocales,
+        defaultLocale,
+        listedPosts,
+        site.pageSize,
+        site.modules,
+      )) {
+        if (
+          p !== "/robots.txt" &&
+          !p.endsWith("/moments") &&
+          !p.endsWith("/friends") &&
+          !p.endsWith("/search") &&
+          !(!hasMissingEntry && p.endsWith("/tags"))
+        ) {
+          pathsToWrite.add(p);
+        }
+      }
+      for (let i = 0; i < tagStmts.length; i += 1) {
+        for (const row of (batchRes[1 + entryStmts.length + i]?.results ?? []) as Array<{
+          slug: string;
+        }>) {
+          for (const loc of enabledLocales) pathsToWrite.add(lp(`/tags/${row.slug}`, loc));
+        }
+      }
+      if (hasMissingEntry) {
+        for (const loc of enabledLocales) pathsToWrite.add(lp("/tags", loc));
+      }
     }
   }
 

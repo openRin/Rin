@@ -1,10 +1,11 @@
 import {
   buildR2CacheControl,
   DEFAULT_R2_CACHE_CONFIG,
+  type PublicSiteConfig,
   type R2CacheConfig,
 } from "@openrin/contracts";
 import type { RinEnv } from "@openrin/server";
-import { handleMetaRequest, handleSsrRequest } from "@openrin/web-host";
+import { fetchSiteContextWithConfig, handleMetaRequest, handleSsrRequest } from "@openrin/web-host";
 import { FEED_OR_META_PATH_RE, publicPathToR2Key } from "./paths.ts";
 import { readMirrorR2CacheConfig, resolveMirrorDb } from "./storage.ts";
 import { CONCURRENCY } from "./types.ts";
@@ -30,13 +31,17 @@ export async function renderPathToR2(
   pathname: string,
   d1Bookmark?: string,
   r2Cache?: R2CacheConfig,
+  preloadedSite?: PublicSiteConfig,
 ): Promise<string | null> {
   const req = new Request(`${origin.replace(/\/+$/, "")}${pathname}`, {
     method: "GET",
     headers: d1Bookmark ? { Cookie: `rin_d1_bm=${d1Bookmark}` } : undefined,
   });
   const isMeta = FEED_OR_META_PATH_RE.test(pathname);
-  const res = isMeta ? await handleMetaRequest(req, env) : await handleSsrRequest(req, env);
+  const siteOpts = preloadedSite ? { preloadedSite } : undefined;
+  const res = isMeta
+    ? await handleMetaRequest(req, env, undefined, siteOpts)
+    : await handleSsrRequest(req, env, undefined, siteOpts);
   if (res.status !== 200) {
     await res.body?.cancel().catch(() => {});
     return null;
@@ -65,10 +70,28 @@ export async function renderBatchToR2(
   d1Bookmark?: string,
   r2Cache?: R2CacheConfig,
 ): Promise<string[]> {
-  const resolvedCache =
-    r2Cache ?? (await readMirrorR2CacheConfig(resolveMirrorDb(env.DB, d1Bookmark)));
-  const keys = await Promise.all(
-    paths.map((p) => renderPathToR2(bucket, env, origin, p, d1Bookmark, resolvedCache)),
-  );
-  return keys.filter((k): k is string => Boolean(k));
+  if (paths.length === 0) return [];
+  const db = resolveMirrorDb(env.DB, d1Bookmark);
+  const [resolvedCache, preloadedSite] = await Promise.all([
+    r2Cache ? Promise.resolve(r2Cache) : readMirrorR2CacheConfig(db),
+    fetchSiteContextWithConfig(db).catch(() => undefined),
+  ]);
+  const results: Array<string | null> = new Array(paths.length).fill(null);
+  let idx = 0;
+  const workers = Array.from({ length: Math.min(CONCURRENCY, paths.length) }, async () => {
+    while (idx < paths.length) {
+      const current = idx++;
+      results[current] = await renderPathToR2(
+        bucket,
+        env,
+        origin,
+        paths[current]!,
+        d1Bookmark,
+        resolvedCache,
+        preloadedSite,
+      );
+    }
+  });
+  await Promise.all(workers);
+  return results.filter((k): k is string => Boolean(k));
 }

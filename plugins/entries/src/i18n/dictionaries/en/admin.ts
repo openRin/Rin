@@ -44,6 +44,16 @@ export const entriesAdmin = {
     batchTranslateFailed: "Failed to start batch translation",
     batchTranslateStart: "Start Translation",
     translateEntry: "Translate",
+    staleRendersTitle: "{{count}} article translation(s) rendered with an older engine",
+    staleRendersDesc:
+      "Re-render them to apply the latest HTML, CSS, and Markdown rendering improvements.",
+    staleRendersAction: "Re-render outdated posts",
+    staleRendersPreparing: "Loading outdated posts...",
+    staleRendersProgress: "Re-rendering posts ({{done}}/{{total}})",
+    staleRendersHint: "Compiling in your browser and saving directly — keep this tab open.",
+    staleRendersDone: "Re-rendered {{count}} translation(s)",
+    staleRendersDoneWithErrors: "Re-render finished: {{completed}} updated, {{failed}} failed",
+    staleRendersFailed: "Failed to re-render outdated posts",
   },
   adminEditor: {
     newEntry: "New Entry",

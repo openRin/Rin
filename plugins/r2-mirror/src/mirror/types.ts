@@ -1,4 +1,5 @@
 import type { R2CacheConfig } from "@openrin/contracts";
+import type { RinEnv } from "@openrin/server";
 
 export const MANIFEST_KEY = "_rin_mirror_manifest.json";
 export const PROGRESS_KEY = "_rin_mirror_progress.json";
@@ -7,10 +8,18 @@ export const DEPLOY_NONCE_KEY = "_rin_mirror_deploy_nonce.json";
 export const ASSETS_HASH_KEY = "_rin_mirror_assets_hash.json";
 export const DEPLOY_NONCE_HEADER = "X-Rin-Deploy-Nonce";
 export const JOB_PLAN_PREFIX = "_rin_mirror_job_";
-export const MIRROR_BATCH_SIZE = 12;
-export const CONCURRENCY = 12;
+export const MIRROR_BATCH_SIZE = 24;
+export const CONCURRENCY = 24;
 export const PUBLISHED_SQL =
   "status = 'published' AND (published_at IS NULL OR published_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))";
+
+export function resolveMirrorBatchSize(env?: RinEnv): number {
+  const raw = (env as Record<string, unknown> | undefined)?.RIN_MIRROR_BATCH_SIZE;
+  if (raw === undefined || raw === null || raw === "") return MIRROR_BATCH_SIZE;
+  const parsed = Number.parseInt(String(raw), 10);
+  if (!Number.isFinite(parsed)) return MIRROR_BATCH_SIZE;
+  return Math.max(8, Math.min(64, parsed));
+}
 
 export function mirrorJobPlanKey(jobId: string): string {
   return `${JOB_PLAN_PREFIX}${jobId}.json`;

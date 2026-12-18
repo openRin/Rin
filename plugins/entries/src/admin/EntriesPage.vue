@@ -10,6 +10,7 @@ import { entriesApi } from "./api.ts";
 import BatchTranslateBanner from "./BatchTranslateBanner.vue";
 import BatchTranslateDialog from "./BatchTranslateDialog.vue";
 import EntryListRow from "./EntryListRow.vue";
+import StaleRendersBanner from "./StaleRendersBanner.vue";
 import { useEntriesBatchActions } from "./use-entries-batch-actions.ts";
 
 const {
@@ -105,6 +106,8 @@ onMounted(() => {
       :cancelling="cancellingTranslate"
       @cancel="cancelTranslation"
     />
+
+    <StaleRendersBanner />
 
     <AdminListState
       :loading="loading"
