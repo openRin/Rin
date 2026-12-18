@@ -6,6 +6,7 @@ import { ExportService } from "../services/export";
 import { FaviconService } from "../services/favicon";
 import { FeedService, SearchService, WordPressService } from "../services/feed";
 import { FriendService } from "../services/friends";
+import { ImagesService } from "../services/images";
 import { MomentsService } from "../services/moments";
 import { RSSService } from "../services/rss";
 import { SitemapService } from "../services/sitemap";
@@ -29,6 +30,7 @@ export function registerRoutes(app: RinApp) {
   app.route("/auth", PasswordAuthService());
   app.route("/config", ConfigService());
   app.route("/export", ExportService());
+  app.route("/images", ImagesService());
   app.route("/", RSSService());
   app.route("/", SitemapService());
   app.route("/favicon", FaviconService());

@@ -10,7 +10,8 @@
     "queue_status_description": "AI 要約キューの進行状況、最近のタスク結果、失敗内容を確認します。",
     "settings_description": "サイトの挙動、連携設定、公開ルールを一か所で管理します。",
     "title": "管理画面",
-    "writing_description": "非公開の管理ワークスペースから記事を作成、編集、公開します。"
+    "writing_description": "非公開の管理ワークスペースから記事を作成、編集、公開します。",
+    "images_admin_description": "Rin がアップロードした画像をスキャンし、参照元を確認して、使用されなくなったファイルを手動で削除します。"
   },
   "compat_tasks": {
     "title": "互換タスク",
@@ -745,5 +746,51 @@
   "sort_latest": "新着",
   "sort_popular": "人気",
   "total_tags": "全 {{count}} 個のタグ",
-  "anonymous": "匿名"
+  "anonymous": "匿名",
+  "images_admin": {
+    "title": "画像ストレージ",
+    "description": "Rin がアップロードした画像を確認し、サイト内で参照されていないファイルを手動で整理します。",
+    "loading": "アップロードされた画像をスキャンしています...",
+    "load_failed": "画像のスキャンに失敗しました",
+    "last_scanned": "最終スキャン",
+    "summary": {
+      "total": "画像数",
+      "unreferenced": "未参照",
+      "referenced": "参照あり"
+    },
+    "filter": {
+      "all": "すべての画像",
+      "unreferenced": "未参照のみ"
+    },
+    "referenced": "参照あり",
+    "unreferenced": "未参照",
+    "select": "削除対象として選択",
+    "select_all": "すべて選択",
+    "clear_selection": "選択を解除",
+    "export_manifest": "マニフェストを書き出す",
+    "exporting": "書き出し中...",
+    "delete_selected": "選択した項目を削除（{{count}}）",
+    "delete_confirm_title": "選択した画像を削除",
+    "delete_confirm_message": "{{count}} 件のファイル（合計 {{size}}）を削除します。元に戻せません。続行しますか？",
+    "delete_success": "{{count}} 件の画像を削除しました",
+    "delete_partial": "{{deleted}} 件を削除、{{skipped}} 件をスキップ、{{failed}} 件が失敗しました",
+    "scan_incomplete": "スキャンが不完全のため削除できません",
+    "warning_notice": "削除前にご確認ください",
+    "warning_notice_description": "サイト外へのリンクや未保存の下書きは検出できないため、ほかの場所で使用されている可能性があります。自動削除は行われず、ファイルを選択して確認した場合のみ削除されます。",
+    "reference_types": {
+      "feed": "記事",
+      "moment": "モーメント",
+      "comment": "コメント",
+      "user": "ユーザー",
+      "friend": "フレンド",
+      "config": "設定"
+    },
+    "size": "サイズ",
+    "uploaded_at": "アップロード日時",
+    "references": "参照元",
+    "empty_title": "画像がありません",
+    "empty_description": "ストレージバケットにアップロードされた画像が見つかりませんでした。",
+    "no_unreferenced": "未参照の画像はありません",
+    "scan_incomplete_description": "一部のソースを読み取れなかったため、完全なスキャンが完了するまで削除できません。"
+  }
 }

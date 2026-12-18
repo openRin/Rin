@@ -1,3 +1,4 @@
+import { XMLParser } from "fast-xml-parser";
 import { path_join } from "./path";
 import { buildS3ObjectUrl, createS3Client, putObject as putS3Object } from "./s3";
 
@@ -14,6 +15,13 @@ type StorageTarget =
       folder: string;
       publicBaseUrl: string;
     };
+
+export type StorageObjectInfo = {
+  key: string;
+  size: number;
+  uploadedAt?: string;
+  contentType?: string;
+};
 
 function trimTrailingSlash(value: string) {
   return value.endsWith("/") ? value.slice(0, -1) : value;
@@ -193,4 +201,149 @@ export async function putStorageObjectAtKey(
     key: storageKey,
     url: getStoragePublicUrl(env, storageKey, baseUrl),
   };
+}
+
+function buildS3BucketUrl(env: Env): string {
+  const endpoint = env.S3_ENDPOINT;
+  const bucket = env.S3_BUCKET;
+
+  if (env.S3_FORCE_PATH_STYLE === "true") {
+    return path_join(endpoint, bucket);
+  }
+
+  const urlObj = new URL(endpoint);
+  return `${urlObj.protocol}//${bucket}.${urlObj.host}`;
+}
+
+function toArray<T>(value: T | T[] | undefined | null): T[] {
+  if (value === undefined || value === null) {
+    return [];
+  }
+
+  return Array.isArray(value) ? value : [value];
+}
+
+function parseBoolean(value: unknown): boolean {
+  if (typeof value === "boolean") {
+    return value;
+  }
+
+  if (typeof value === "string") {
+    return value.toLowerCase() === "true";
+  }
+
+  return false;
+}
+
+function parseS3ListResult(xml: string): {
+  objects: StorageObjectInfo[];
+  truncated: boolean;
+  cursor?: string;
+} {
+  const parser = new XMLParser({
+    ignoreAttributes: false,
+    parseTagValue: false,
+    trimValues: true,
+  });
+
+  const parsed = parser.parse(xml) as Record<string, any>;
+  const root = (parsed?.ListBucketResult ?? parsed ?? {}) as Record<string, any>;
+
+  const contents = toArray<Record<string, any>>(root.Contents);
+  const objects: StorageObjectInfo[] = [];
+
+  for (const item of contents) {
+    const key = item?.Key;
+    if (typeof key !== "string" || key.length === 0) {
+      continue;
+    }
+
+    const size = Number(item?.Size ?? 0);
+    const lastModified = item?.LastModified;
+
+    objects.push({
+      key,
+      size: Number.isFinite(size) ? size : 0,
+      uploadedAt: typeof lastModified === "string" ? lastModified : undefined,
+    });
+  }
+
+  const truncated = parseBoolean(root.IsTruncated);
+  const cursor = typeof root.NextContinuationToken === "string" ? root.NextContinuationToken : undefined;
+
+  return {
+    objects,
+    truncated,
+    cursor: truncated ? cursor : undefined,
+  };
+}
+
+export async function listStorageObjects(
+  env: Env,
+  options?: { prefix?: string; cursor?: string; limit?: number },
+): Promise<{ objects: StorageObjectInfo[]; truncated: boolean; cursor?: string }> {
+  const prefix = options?.prefix ?? "";
+  const cursor = options?.cursor;
+  const limit = options?.limit ?? 1000;
+
+  if (env.R2_BUCKET) {
+    const result = await env.R2_BUCKET.list({
+      prefix,
+      cursor,
+      limit,
+      include: ["httpMetadata"],
+    });
+
+    const objects: StorageObjectInfo[] = (result.objects ?? []).map((object) => ({
+      key: object.key,
+      size: object.size ?? 0,
+      uploadedAt: object.uploaded ? new Date(object.uploaded).toISOString() : undefined,
+      contentType: object.httpMetadata?.contentType,
+    }));
+
+    return {
+      objects,
+      truncated: Boolean(result.truncated),
+      cursor: result.truncated ? result.cursor : undefined,
+    };
+  }
+
+  const client = createS3Client(env);
+  const url = new URL(buildS3BucketUrl(env));
+  url.searchParams.set("list-type", "2");
+  if (prefix) {
+    url.searchParams.set("prefix", prefix);
+  }
+  url.searchParams.set("max-keys", String(limit));
+  if (cursor) {
+    url.searchParams.set("continuation-token", cursor);
+  }
+
+  const response = await client.fetch(url.toString(), {
+    method: "GET",
+  });
+
+  if (!response.ok) {
+    throw new Error(`Failed to list storage objects: ${response.status} ${response.statusText}`);
+  }
+
+  const xml = await response.text();
+
+  return parseS3ListResult(xml);
+}
+
+export async function deleteStorageObject(env: Env, storageKey: string): Promise<void> {
+  if (env.R2_BUCKET) {
+    await env.R2_BUCKET.delete(storageKey);
+    return;
+  }
+
+  const client = createS3Client(env);
+  const response = await client.fetch(buildS3ObjectUrl(env, storageKey), {
+    method: "DELETE",
+  });
+
+  if (response.status !== 200 && response.status !== 204) {
+    throw new Error(`Failed to delete storage object: ${response.status} ${response.statusText}`);
+  }
 }

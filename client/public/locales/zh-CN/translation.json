@@ -10,7 +10,8 @@
     "queue_status_description": "查看 AI 摘要队列进度、最近任务结果和失败信息。",
     "settings_description": "在统一的后台空间中管理站点行为、集成配置和发布规则。",
     "title": "后台管理",
-    "writing_description": "在独立的管理工作区中编写、编辑和发布内容。"
+    "writing_description": "在独立的管理工作区中编写、编辑和发布内容。",
+    "images_admin_description": "扫描 Rin 上传的图片，查看引用位置，并手动清理不再使用的文件。"
   },
   "compat_tasks": {
     "title": "兼容任务",
@@ -754,5 +755,51 @@
   "sort_latest": "最新",
   "sort_popular": "热门",
   "total_tags": "共 {{count}} 个标签",
-  "anonymous": "匿名"
+  "anonymous": "匿名",
+  "images_admin": {
+    "title": "图片存储",
+    "description": "查看 Rin 上传的图片，并手动清理站内没有引用的文件。",
+    "loading": "正在扫描已上传的图片...",
+    "load_failed": "图片扫描失败",
+    "last_scanned": "最近扫描时间",
+    "summary": {
+      "total": "图片总数",
+      "unreferenced": "未引用",
+      "referenced": "已引用"
+    },
+    "filter": {
+      "all": "全部图片",
+      "unreferenced": "仅显示未引用"
+    },
+    "referenced": "已引用",
+    "unreferenced": "未引用",
+    "select": "选择以删除",
+    "select_all": "全选",
+    "clear_selection": "清空选择",
+    "export_manifest": "导出清单",
+    "exporting": "导出中...",
+    "delete_selected": "删除所选（{{count}}）",
+    "delete_confirm_title": "删除所选图片",
+    "delete_confirm_message": "即将删除 {{count}} 个文件，总大小 {{size}}。此操作不可撤销，是否继续？",
+    "delete_success": "已删除 {{count}} 个图片",
+    "delete_partial": "已删除 {{deleted}} 个图片，跳过 {{skipped}} 个，失败 {{failed}} 个",
+    "scan_incomplete": "扫描不完整，已禁用删除",
+    "warning_notice": "删除前请注意",
+    "warning_notice_description": "站外链接和未保存的草稿无法被检测，因此图片可能仍被其他位置使用。系统不会自动删除任何文件，只有在你勾选并确认后才会执行删除。",
+    "reference_types": {
+      "feed": "文章",
+      "moment": "动态",
+      "comment": "评论",
+      "user": "用户",
+      "friend": "友链",
+      "config": "配置"
+    },
+    "size": "大小",
+    "uploaded_at": "上传时间",
+    "references": "引用位置",
+    "empty_title": "暂无图片",
+    "empty_description": "存储桶中没有找到已上传的图片。",
+    "no_unreferenced": "没有未引用的图片",
+    "scan_incomplete_description": "扫描未能读取全部来源，在完成完整扫描前已禁用删除。"
+  }
 }

@@ -17,6 +17,7 @@ import { FeedPage, TOCHeader } from "../page/feed";
 import { FeedsPage } from "../page/feeds";
 import { FriendsPage } from "../page/friends";
 import { HealthPage } from "../page/health";
+import { ImagesPage } from "../page/images";
 import { HashtagPage } from "../page/hashtag";
 import { HashtagsPage } from "../page/hashtags";
 import { LoginPage } from "../page/login";
@@ -78,6 +79,10 @@ export function AppRoutes() {
 
       <AdminRoute path="/admin/compat-tasks" requirePermission title={t("compat_tasks.title")} description={t("admin.compat_tasks_description")}>
         <CompatTasksPage />
+      </AdminRoute>
+
+      <AdminRoute path="/admin/images" requirePermission title={t("images_admin.title")} description={t("admin.images_admin_description")}>
+        <ImagesPage />
       </AdminRoute>
 
       <AdminRoute path="/admin/writing" requirePermission title={t("writing")} description={t("admin.writing_description")}>

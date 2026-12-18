@@ -275,6 +275,35 @@ class HttpClient {
 /**
  * Feed API methods
  */
+export interface ImageReference {
+  type: "feed" | "moment" | "comment" | "user" | "friend" | "config";
+  id?: number | string;
+  label?: string;
+}
+
+export interface ScannedImage {
+  key: string;
+  name: string;
+  url: string;
+  size: number;
+  uploadedAt: string | null;
+  references: ImageReference[];
+}
+
+export interface ImageScanResponse {
+  scannedAt: string;
+  complete: boolean;
+  warnings: string[];
+  totalObjects: number;
+  images: ScannedImage[];
+}
+
+export interface ImageDeleteResult {
+  deleted: string[];
+  skipped: Array<{ key: string; reason: string }>;
+  failed: Array<{ key: string; error: string }>;
+}
+
 class FeedAPI {
   constructor(private http: HttpClient) {}
 
@@ -594,6 +623,28 @@ class SearchAPI {
 /**
  * Auth API methods
  */
+/**
+ * Images API methods
+ */
+class ImagesAPI {
+  constructor(private http: HttpClient) {}
+
+  // GET /api/images/scan
+  async scan(): Promise<ApiResponse<ImageScanResponse>> {
+    return this.http.get<ImageScanResponse>("/api/images/scan");
+  }
+
+  // GET /api/images/manifest
+  async manifest(): Promise<ApiResponse<string>> {
+    return this.http.get<string>("/api/images/manifest");
+  }
+
+  // POST /api/images/delete
+  async delete(keys: string[]): Promise<ApiResponse<ImageDeleteResult>> {
+    return this.http.post<ImageDeleteResult>("/api/images/delete", { keys });
+  }
+}
+
 class AuthAPI {
   constructor(private http: HttpClient) {}
 
@@ -658,6 +709,7 @@ export class ApiClient {
   friend: FriendAPI;
   moments: MomentsAPI;
   config: ConfigAPI;
+  images: ImagesAPI;
   aiConfig: AIConfigAPI;
   storage: StorageAPI;
   search: SearchAPI;
@@ -674,6 +726,7 @@ export class ApiClient {
     this.friend = new FriendAPI(this.http);
     this.moments = new MomentsAPI(this.http);
     this.config = new ConfigAPI(this.http);
+    this.images = new ImagesAPI(this.http);
     this.aiConfig = new AIConfigAPI(this.http);
     this.storage = new StorageAPI(this.http);
     this.search = new SearchAPI(this.http);

@@ -10,7 +10,8 @@
     "queue_status_description": "Inspect AI summary queue progress, recent task results, and failures.",
     "settings_description": "Manage site behavior, integrations, and publishing rules in one place.",
     "title": "Admin",
-    "writing_description": "Write, edit, and publish content from the private management workspace."
+    "writing_description": "Write, edit, and publish content from the private management workspace.",
+    "images_admin_description": "Scan images uploaded by Rin, check where they are referenced, and manually remove files that are no longer used."
   },
   "compat_tasks": {
     "title": "Compatibility Tasks",
@@ -754,5 +755,51 @@
   "sort_latest": "Latest",
   "sort_popular": "Popular",
   "total_tags": "Total {{count}} tags",
-  "anonymous": "Anonymous"
+  "anonymous": "Anonymous",
+  "images_admin": {
+    "title": "Image Storage",
+    "description": "Review images uploaded by Rin and manually clean up files with no on-site reference.",
+    "loading": "Scanning uploaded images...",
+    "load_failed": "Failed to scan images",
+    "last_scanned": "Last scanned",
+    "summary": {
+      "total": "Total images",
+      "unreferenced": "Unreferenced",
+      "referenced": "Referenced"
+    },
+    "filter": {
+      "all": "All images",
+      "unreferenced": "Unreferenced only"
+    },
+    "referenced": "referenced",
+    "unreferenced": "unreferenced",
+    "select": "Select for deletion",
+    "select_all": "Select all",
+    "clear_selection": "Clear selection",
+    "export_manifest": "Export manifest",
+    "exporting": "Exporting...",
+    "delete_selected": "Delete selected ({{count}})",
+    "delete_confirm_title": "Delete selected images",
+    "delete_confirm_message": "You are about to delete {{count}} file(s), totalling {{size}}. This cannot be undone. Continue?",
+    "delete_success": "Deleted {{count}} image(s)",
+    "delete_partial": "Deleted {{deleted}} image(s); {{skipped}} skipped and {{failed}} failed",
+    "scan_incomplete": "Scan incomplete, deletion is disabled",
+    "warning_notice": "Please read before deleting",
+    "warning_notice_description": "Off-site links and unsaved drafts cannot be detected, so an image may still be in use elsewhere. Nothing is deleted automatically; deletion only happens after you select files and confirm.",
+    "reference_types": {
+      "feed": "Article",
+      "moment": "Moment",
+      "comment": "Comment",
+      "user": "User",
+      "friend": "Friend",
+      "config": "Config"
+    },
+    "size": "Size",
+    "uploaded_at": "Uploaded at",
+    "references": "References",
+    "empty_title": "No images found",
+    "empty_description": "No uploaded images were found in the storage bucket.",
+    "no_unreferenced": "No unreferenced images",
+    "scan_incomplete_description": "The scan could not read every source, so deletion is disabled until a complete scan runs."
+  }
 }
