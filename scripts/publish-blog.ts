@@ -3,21 +3,26 @@ import {
   chmodSync,
   cpSync,
   existsSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import vue from "@vitejs/plugin-vue";
-import { build as viteBuild } from "vite";
+import less from "less";
+import { transform as minifyCss } from "lightningcss";
+import { minifySync, type Plugin, build as viteBuild } from "vite";
 import {
   BLOG_PACKAGE_DIRS,
   type BlogPackageDir,
+  BUNDLED_BLOG_PACKAGE_DIRS,
   buildPublishManifest,
   copyPluginManifest,
   type PublishPackageJson,
+  pruneUnreachableDts,
   type SourcePackageJson,
   syncPluginManifestVersion,
   VUE_BLOG_PACKAGE_DIRS,
@@ -41,11 +46,48 @@ function loadWorkspaceVersions(): Record<string, string> {
   return versions;
 }
 
-function runTscBuild(pkgDir: string, tsconfig: string, externalCode = false): void {
+function runTscBuild(
+  pkgDir: string,
+  tsconfig: string,
+  externalCode = false,
+  emitDeclarationOnly = false,
+): void {
   const args = ["bun", "x", "tsc"];
   if (externalCode) args.push("--runExternalCode");
   args.push("-p", tsconfig, "--sourceMap", "false", "--declarationMap", "false");
+  if (emitDeclarationOnly) args.push("--emitDeclarationOnly");
   runOrThrow(args, pkgDir);
+}
+
+async function compileMinifiedLess(srcPath: string, destPath: string): Promise<void> {
+  const raw = readFileSync(srcPath, "utf8");
+  const rendered = await less.render(raw, { filename: srcPath, math: "parens-division" });
+  const minified = minifyCss({
+    filename: destPath.replace(/\.less$/, ".css"),
+    code: Buffer.from(rendered.css),
+    minify: true,
+  });
+  mkdirSync(dirname(destPath), { recursive: true });
+  writeFileSync(destPath, minified.code);
+}
+
+function minifyInlineScriptsPlugin(): Plugin {
+  const re = /compactInlineScript\(`([\s\S]*?)`\)/g;
+  return {
+    name: "openrin-minify-inline-scripts",
+    transform(code, id) {
+      if (!id.endsWith(".ts") || !code.includes("compactInlineScript(`")) return null;
+      let changed = false;
+      const out = code.replace(re, (full, body: string) => {
+        if (body.includes("${")) return full;
+        const result = minifySync("inline.js", body);
+        if (result.errors.length > 0) return full;
+        changed = true;
+        return JSON.stringify(result.code.trim());
+      });
+      return changed ? { code: out, map: null } : null;
+    },
+  };
 }
 
 function normalizeDtsExtensions(dir: string): void {
@@ -61,7 +103,12 @@ function normalizeDtsExtensions(dir: string): void {
   }
 }
 
-async function buildVueBlogPackage(pkgDir: string, sourcePkg: SourcePackageJson): Promise<void> {
+async function buildBundledBlogPackage(
+  pkgDir: string,
+  sourcePkg: SourcePackageJson,
+  hasVue: boolean,
+  dir: BlogPackageDir,
+): Promise<void> {
   const entries: Record<string, string> = {};
   for (const target of Object.values(sourcePkg.exports ?? {})) {
     if (typeof target === "string" && (target.endsWith(".ts") || target.endsWith(".tsx"))) {
@@ -70,13 +117,16 @@ async function buildVueBlogPackage(pkgDir: string, sourcePkg: SourcePackageJson)
     }
   }
   const distDir = resolve(pkgDir, "dist");
+  const plugins: Plugin[] = [];
+  if (hasVue) plugins.push(vue({ isProduction: true }));
+  if (dir === "packages/theme-classic") plugins.push(minifyInlineScriptsPlugin());
   await viteBuild({
     root: pkgDir,
     mode: "production",
     configFile: false,
     logLevel: "warn",
     oxc: { jsx: { development: false, runtime: "automatic", importSource: "@openrin/jsx" } },
-    plugins: [vue({ isProduction: true })],
+    plugins,
     css: {
       preprocessorMaxWorkers: 0,
       preprocessorOptions: { less: { math: "parens-division" } },
@@ -90,8 +140,12 @@ async function buildVueBlogPackage(pkgDir: string, sourcePkg: SourcePackageJson)
         formats: ["es"],
         fileName: (_format, entryName) => `${entryName}.js`,
       },
-      rollupOptions: {
+      rolldownOptions: {
         external: [/^vue/, /^lucide/, /^@openrin\//, /^node:/, /^cloudflare:/],
+        output: {
+          minify: true,
+          comments: false,
+        },
       },
     },
   });
@@ -104,13 +158,21 @@ async function buildVueBlogPackage(pkgDir: string, sourcePkg: SourcePackageJson)
     writeFileSync(resolve(distDir, primaryEntry), `${imports}\n${prev}`);
   }
 
-  runTscBuild(pkgDir, "tsconfig.build.json", true);
+  runTscBuild(pkgDir, "tsconfig.build.json", hasVue, true);
   if (existsSync(resolve(pkgDir, "tsconfig.island.build.json"))) {
-    runTscBuild(pkgDir, "tsconfig.island.build.json");
+    runTscBuild(pkgDir, "tsconfig.island.build.json", false, true);
   }
   normalizeDtsExtensions(distDir);
   const stylesLess = resolve(pkgDir, "src/styles.less");
-  if (existsSync(stylesLess)) cpSync(stylesLess, resolve(distDir, "styles.less"));
+  if (existsSync(stylesLess)) {
+    await compileMinifiedLess(stylesLess, resolve(distDir, "styles.less"));
+  }
+  if (dir === "packages/theme-classic") {
+    await compileMinifiedLess(
+      resolve(pkgDir, "src/styles/classic.less"),
+      resolve(distDir, "styles/classic.less"),
+    );
+  }
   copyPluginManifest(pkgDir, distDir, sourcePkg.version);
 }
 
@@ -129,17 +191,15 @@ async function buildAllBlogPackages(): Promise<void> {
       const sourcePkg = readSourcePkg(dir);
       rmSync(distDir, { recursive: true, force: true });
 
-      if (VUE_BLOG_PACKAGE_DIRS.has(dir)) {
-        await buildVueBlogPackage(pkgDir, sourcePkg);
+      if (BUNDLED_BLOG_PACKAGE_DIRS.has(dir)) {
+        await buildBundledBlogPackage(pkgDir, sourcePkg, VUE_BLOG_PACKAGE_DIRS.has(dir), dir);
       } else {
         runTscBuild(pkgDir, "tsconfig.build.json");
         if (existsSync(resolve(pkgDir, "tsconfig.island.build.json"))) {
           runTscBuild(pkgDir, "tsconfig.island.build.json");
         }
         normalizeDtsExtensions(distDir);
-        if (dir === "packages/theme-classic") {
-          cpSync(resolve(pkgDir, "src/styles"), resolve(distDir, "styles"), { recursive: true });
-        } else if (dir === "packages/preset-blog") {
+        if (dir === "packages/preset-blog") {
           cpSync(resolve(pkgDir, "bin"), resolve(distDir, "bin"), { recursive: true });
           chmodSync(resolve(distDir, "bin/openrin.js"), 0o755);
         }
@@ -147,6 +207,7 @@ async function buildAllBlogPackages(): Promise<void> {
       }
 
       const publishPkg = buildPublishManifest(sourcePkg, workspaceVersions);
+      pruneUnreachableDts(distDir, publishPkg);
       writeFileSync(resolve(distDir, "package.json"), `${JSON.stringify(publishPkg, null, 2)}\n`);
       if (existsSync(rootLicense)) cpSync(rootLicense, resolve(distDir, "LICENSE"));
       const pkgReadme = resolve(pkgDir, "README.md");
