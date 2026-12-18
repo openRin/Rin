@@ -22,6 +22,16 @@ on:
         type: string
         required: false
         default: ""
+      sdk_version:
+        description: "Optional explicit @openrin/* SDK semver override"
+        type: string
+        required: false
+        default: ""
+      extra_tags:
+        description: "Optional comma-separated extra npm dist-tags (e.g. release,rc,alpha,nightly)"
+        type: string
+        required: false
+        default: ""
       dry_run:
         description: "Run npm publish --dry-run without publishing"
         type: boolean
@@ -65,9 +75,12 @@ jobs:
           GITHUB_REF_NAME: ${{ github.ref_name }}
           INPUT_CHANNEL: ${{ inputs.channel }}
           INPUT_VERSION: ${{ inputs.version }}
+          INPUT_SDK_VERSION: ${{ inputs.sdk_version }}
+          INPUT_EXTRA_TAGS: ${{ inputs.extra_tags }}
           DISPATCH_SDK_VERSION: ${{ github.event.client_payload.sdk_version }}
           DISPATCH_CHANNEL: ${{ github.event.client_payload.channel }}
           DISPATCH_DIST_TAG: ${{ github.event.client_payload.dist_tag }}
+          DISPATCH_EXTRA_TAGS: ${{ github.event.client_payload.extra_tags }}
         run: |
           PKG_VER=$(bun -e 'console.log(JSON.parse(await Bun.file("package.json").text()).version)')
           BASE_VER="${PKG_VER%%-*}"
@@ -78,6 +91,42 @@ jobs:
           CHANNEL=""
           DIST_TAG="latest"
           EXTRA_TAGS=""
+
+          trim() {
+            local s="$1"
+            s="${s#"${s%%[![:space:]]*}"}"
+            s="${s%"${s##*[![:space:]]}"}"
+            printf '%s' "$s"
+          }
+
+          merge_extra_tags() {
+            local combined="${EXTRA_TAGS}${EXTRA_TAGS:+,}$1"
+            local merged=""
+            local raw_tags=()
+            local raw_tag tag lower
+            IFS=',' read -r -a raw_tags <<< "${combined}"
+            for raw_tag in "${raw_tags[@]}"; do
+              tag=$(trim "${raw_tag}")
+              [ -z "${tag}" ] && continue
+              lower=$(printf '%s' "${tag}" | tr '[:upper:]' '[:lower:]')
+              if [ "${lower}" = "dev" ] || [ "${lower}" = "beta" ]; then
+                echo "::error::Rejected extra dist-tag '${tag}': dev and beta channels are not allowed."
+                exit 1
+              fi
+              if ! [[ "${tag}" =~ ^[0-9A-Za-z._-]+$ ]]; then
+                echo "::error::Invalid extra dist-tag: '${tag}'."
+                exit 1
+              fi
+              if [ "${tag}" = "${DIST_TAG}" ]; then
+                continue
+              fi
+              case ",${merged}," in
+                *",${tag},"*) ;;
+                *) merged="${merged:+${merged},}${tag}" ;;
+              esac
+            done
+            EXTRA_TAGS="${merged}"
+          }
 
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             TAG_VER="${GITHUB_REF_NAME#v}"
@@ -196,6 +245,9 @@ jobs:
                 exit 1
                 ;;
             esac
+            if [ -n "${DISPATCH_EXTRA_TAGS}" ]; then
+              merge_extra_tags "${DISPATCH_EXTRA_TAGS}"
+            fi
             PUBLISHED_VERSION="${BUMP_VERSION}"
           elif [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
             CHANNEL="${INPUT_CHANNEL:-nightly}"
@@ -219,7 +271,8 @@ jobs:
                 ;;
             esac
 
-            CLEAN_INPUT_VER="${INPUT_VERSION#v}"
+            CLEAN_INPUT_VER=$(trim "${INPUT_VERSION}")
+            CLEAN_INPUT_VER="${CLEAN_INPUT_VER#v}"
             if [ -n "${CLEAN_INPUT_VER}" ]; then
               if [[ "${CLEAN_INPUT_VER}" == *-dev* ]]; then
                 echo "::error::dev versions cannot be published to npm."
@@ -237,6 +290,27 @@ jobs:
               TODAY=$(date -u +%Y%m%d)
               BUMP_VERSION="${BASE_VER}-nightly.${TODAY}"
               PUBLISHED_VERSION="${BUMP_VERSION}"
+            fi
+
+            CLEAN_SDK_VER=$(trim "${INPUT_SDK_VERSION}")
+            CLEAN_SDK_VER="${CLEAN_SDK_VER#v}"
+            if [ -n "${CLEAN_SDK_VER}" ]; then
+              if [[ "${CLEAN_SDK_VER}" == *-dev* ]]; then
+                echo "::error::dev SDK versions cannot be used for npm publish."
+                exit 1
+              fi
+              if ! [[ "${CLEAN_SDK_VER}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+                echo "::error::Invalid sdk_version semver: ${CLEAN_SDK_VER}"
+                exit 1
+              fi
+              SDK_VERSION="${CLEAN_SDK_VER}"
+              if [ -z "${BUMP_VERSION}" ]; then
+                BUMP_VERSION="${PUBLISHED_VERSION}"
+              fi
+            fi
+
+            if [ -n "${INPUT_EXTRA_TAGS}" ]; then
+              merge_extra_tags "${INPUT_EXTRA_TAGS}"
             fi
           else
             echo "Event ${EVENT_NAME} on ${GITHUB_REF} is not a publish trigger."

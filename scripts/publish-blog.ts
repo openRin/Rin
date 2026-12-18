@@ -295,10 +295,12 @@ async function publishAllBlogPackages(args: string[]): Promise<void> {
       readFileSync(resolve(distDir, "package.json"), "utf8"),
     ) as PublishPackageJson;
     let publishedOrExists = false;
+    let skippedExisting = false;
 
     if (skipExisting && isAlreadyPublished(pkg.name, pkg.version)) {
       console.log(`Skipping ${pkg.name}@${pkg.version} (already published)`);
       publishedOrExists = true;
+      skippedExisting = true;
     } else {
       const cmd = ["npm", "publish", "--access", "public", "--tag", distTag];
       if (dryRun) cmd.push("--dry-run");
@@ -317,15 +319,17 @@ async function publishAllBlogPackages(args: string[]): Promise<void> {
         ) {
           console.log(`Skipping ${pkg.name}@${pkg.version} (already published on registry)`);
           publishedOrExists = true;
+          skippedExisting = true;
         } else {
           throw err;
         }
       }
     }
 
-    if (publishedOrExists && extraTags.size > 0) {
-      for (const extraTag of extraTags) {
-        const tagCmd = ["npm", "dist-tag", "add", `${pkg.name}@${pkg.version}`, extraTag];
+    const tagsToApply = skippedExisting ? [distTag, ...extraTags] : [...extraTags];
+    if (publishedOrExists && tagsToApply.length > 0) {
+      for (const tag of tagsToApply) {
+        const tagCmd = ["npm", "dist-tag", "add", `${pkg.name}@${pkg.version}`, tag];
         if (dryRun) console.log(`[dry-run] ${tagCmd.join(" ")}`);
         else runOrThrow(tagCmd, distDir);
       }
