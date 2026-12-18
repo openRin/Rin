@@ -1,0 +1,33 @@
+import "@openrin/blog-core/events";
+import { defineServerPlugin } from "@openrin/plugin-kernel/server";
+import { registerRevisionsServerErrors } from "./i18n/server-errors.ts";
+import { REVISIONS_MIGRATIONS } from "./migrations/index.ts";
+import { recordRevisionsOnEntryUpdate } from "./server/store.ts";
+
+registerRevisionsServerErrors();
+
+export { REVISIONS_MIGRATIONS };
+
+export const revisionsServerPlugin = defineServerPlugin({
+  id: "revisions",
+  name: "Post Revisions",
+  description: "Automatic post revision history with diff viewer and lossless restore",
+  defaultEnabled: false,
+  ownedTables: ["entry_revisions"],
+  migrations: REVISIONS_MIGRATIONS,
+  inject: { required: ["router"] },
+  apply(ctx) {
+    const router = ctx.require("router");
+    ctx.onDispose(
+      router.lazy("/v1/admin/entries", () =>
+        import("./server/routes.ts").then((m) => m.createRevisionRoutes()),
+      ),
+    );
+
+    ctx.on("entry:before-update", async (payload) => {
+      await recordRevisionsOnEntryUpdate(payload);
+    });
+  },
+});
+
+export default revisionsServerPlugin;

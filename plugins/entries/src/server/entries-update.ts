@@ -33,7 +33,7 @@ export function registerEntryUpdateRoute(
         .bind(id),
       db
         .prepare(
-          "SELECT locale, content_md, rendered_html, toc_json, features_json, render_version, render_mode, plain_text, ai_summary FROM entry_translations WHERE entry_id = ?",
+          "SELECT locale, title, summary, content_md, rendered_html, toc_json, features_json, render_version, render_mode, plain_text, ai_summary FROM entry_translations WHERE entry_id = ?",
         )
         .bind(id),
     ];
@@ -72,6 +72,8 @@ export function registerEntryUpdateRoute(
 
     const prevTranslations = (preResults[1]?.results ?? []) as Array<{
       locale: string;
+      title: string;
+      summary: string;
       content_md: string;
       rendered_html: string;
       toc_json: string;
@@ -177,6 +179,28 @@ export function registerEntryUpdateRoute(
     }
 
     if (host) {
+      try {
+        await host.kernel.events.parallel("entry:before-update", {
+          db: db as unknown as RinD1Database,
+          env: c.env as unknown as Record<string, unknown>,
+          entryId: id,
+          actorId: user.id,
+          previousTranslations: prevTranslations.map((tr) => ({
+            locale: tr.locale,
+            title: tr.title,
+            summary: tr.summary,
+            contentMd: tr.content_md,
+          })),
+          nextTranslations: input.translations.map((tr) => ({
+            locale: tr.locale,
+            title: tr.title,
+            summary: tr.summary,
+            contentMd: tr.contentMd,
+          })),
+        });
+      } catch (err) {
+        console.error("[entries] entry:before-update hook error:", err);
+      }
       await host.kernel.events.serial("entry:write-batch", {
         db: db as unknown as RinD1Database,
         entryId: id,

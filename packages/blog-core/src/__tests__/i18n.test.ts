@@ -15,6 +15,7 @@ import { registerImporterI18n } from "../../../../plugins/importer/src/i18n/inde
 import { registerMediaI18n } from "../../../../plugins/media/src/i18n/index.ts";
 import { registerMomentsI18n } from "../../../../plugins/moments/src/i18n/index.ts";
 import { registerR2MirrorI18n } from "../../../../plugins/r2-mirror/src/i18n/index.ts";
+import { registerRevisionsI18n } from "../../../../plugins/revisions/src/i18n/index.ts";
 import { registerSearchI18n } from "../../../../plugins/search/src/i18n/index.ts";
 import { registerTagsI18n } from "../../../../plugins/tags/src/i18n/index.ts";
 import { themeClassicSettingsSchema } from "../../../theme-classic/src/settings.ts";
@@ -116,6 +117,7 @@ function registerAllBlogPluginI18n(): void {
   registerAnalyticsInsightsI18n();
   registerImporterI18n();
   registerR2MirrorI18n();
+  registerRevisionsI18n();
 }
 
 describe("blog-core & co-located plugin i18n", () => {

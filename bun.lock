@@ -107,6 +107,7 @@
         "@openrin/plugin-oauth-github": "1.0.1",
         "@openrin/plugin-r2-mirror": "workspace:*",
         "@openrin/plugin-renderer-jsx": "1.0.1",
+        "@openrin/plugin-revisions": "workspace:*",
         "@openrin/plugin-search": "workspace:*",
         "@openrin/plugin-tags": "workspace:*",
         "@openrin/plugin-themes": "1.0.1",
@@ -454,6 +455,35 @@
         "@openrin/cli",
       ],
     },
+    "plugins/revisions": {
+      "name": "@openrin/plugin-revisions",
+      "version": "1.0.2-dev",
+      "dependencies": {
+        "@openrin/admin-runtime": "1.0.1",
+        "@openrin/admin-ui": "1.0.1",
+        "@openrin/blog-core": "workspace:*",
+        "@openrin/contracts": "1.0.1",
+        "@openrin/core": "1.0.1",
+        "@openrin/db": "1.0.1",
+        "@openrin/i18n": "1.0.1",
+        "@openrin/plugin-kernel": "1.0.1",
+        "@openrin/server": "1.0.1",
+        "@openrin/ui": "1.0.1",
+        "lucide-vue-next": "^1.0.0",
+      },
+      "devDependencies": {
+        "@cloudflare/workers-types": "latest",
+        "@types/bun": "latest",
+        "@vitejs/plugin-vue": "^6.1.1",
+        "@vue/content-mapper": "4.0.0-alpha.12",
+        "typescript": "7.1.1-rc",
+        "vue": "^3.5.47",
+      },
+      "peerDependencies": {
+        "vue": "^3.5.0",
+        "vue-router": "^5.0.0",
+      },
+    },
     "plugins/search": {
       "name": "@openrin/plugin-search",
       "version": "1.0.2-dev",
@@ -746,6 +776,8 @@
     "@openrin/plugin-r2-mirror": ["@openrin/plugin-r2-mirror@workspace:plugins/r2-mirror"],
 
     "@openrin/plugin-renderer-jsx": ["@openrin/plugin-renderer-jsx@1.0.1", "", { "dependencies": { "@openrin/jsx": "1.0.1", "@openrin/plugin-kernel": "1.0.1", "@openrin/theme-sdk": "1.0.1" } }, "sha512-h3ZE+RDPlcrbn7Cfmc0OpkFWop/Fwk6nh1VEriCzyRzX2x+x34tra80SzIRc5IOKR4bTc/8UK9n35hlLOURfEQ=="],
+
+    "@openrin/plugin-revisions": ["@openrin/plugin-revisions@workspace:plugins/revisions"],
 
     "@openrin/plugin-search": ["@openrin/plugin-search@workspace:plugins/search"],
 
@@ -1484,6 +1516,8 @@
     "@openrin/plugin-media/@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261214.1", "", {}, "sha512-31ZwUWHenjsDI5VVOqv3BGbgHbxw6GKOLrE9udoIhUAIOFbC9dbnt+zFc+nqtDGWd7hDV8xGu0ZJTCc05GEpSA=="],
 
     "@openrin/plugin-moments/@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261214.1", "", {}, "sha512-31ZwUWHenjsDI5VVOqv3BGbgHbxw6GKOLrE9udoIhUAIOFbC9dbnt+zFc+nqtDGWd7hDV8xGu0ZJTCc05GEpSA=="],
+
+    "@openrin/plugin-revisions/@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261217.1", "", {}, "sha512-0Mav2trcrOoKasQhMZ23WjvmwMMRGfM2obbKsn24dWEq6i/75pZHy/4qNLkqrPQZjNG1N02o3zZokwbw74Zdqg=="],
 
     "@openrin/plugin-search/@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261214.1", "", {}, "sha512-31ZwUWHenjsDI5VVOqv3BGbgHbxw6GKOLrE9udoIhUAIOFbC9dbnt+zFc+nqtDGWd7hDV8xGu0ZJTCc05GEpSA=="],
 

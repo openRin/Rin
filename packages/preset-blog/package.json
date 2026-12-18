@@ -51,6 +51,7 @@
     "@openrin/plugin-oauth-github": "1.0.1",
     "@openrin/plugin-r2-mirror": "workspace:*",
     "@openrin/plugin-renderer-jsx": "1.0.1",
+    "@openrin/plugin-revisions": "workspace:*",
     "@openrin/plugin-search": "workspace:*",
     "@openrin/plugin-tags": "workspace:*",
     "@openrin/plugin-themes": "1.0.1",
