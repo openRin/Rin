@@ -1,0 +1,31 @@
+export const importerAdmin = {
+  admin: {
+    importer: "内容导入",
+  },
+  adminImporter: {
+    tabMarkdown: "Markdown",
+    tabWordPress: "WordPress XML",
+    tabRinArchive: "Rin 备份包 (.zip)",
+    exportBackup: "导出备份 (.zip)",
+    selectScopes: "选择要导入的内容",
+    scopeEntries: "文章与页面",
+    scopeMoments: "动态",
+    scopeFriends: "友链",
+    scopeComments: "评论",
+    selectAtLeastOne: "请至少选择一项要导入的内容",
+    uploadDropHint: "点击或拖拽文件到此处上传",
+    archiveHint: "支持 Rin 导出的 .zip 备份包（含文章、图片、别名、动态、评论与友链）",
+    archiveMissing: "请先选择要导入的 .zip 备份压缩包",
+    mediaLine: "已导入 {{count}} 张图片到媒体存储",
+    filesReady: "已就绪 {{count}} 个文件",
+    mdPlaceholder: "---\ntitle: 示例文章\nslug: example\ntags: [rin, blog]\n---\n正文内容...",
+    wpPlaceholder: "粘贴 WordPress WXR XML 内容...",
+    runImport: "开始导入",
+    importing: "导入中...",
+    completed: "导入完成",
+    summaryLine:
+      "文章: {{entries}} · 动态: {{moments}} · 友链: {{friends}} · 评论: {{comments}} · 跳过: {{skipped}}",
+    errorsPrefix: "错误：",
+    importFailed: "导入失败",
+  },
+} as const;

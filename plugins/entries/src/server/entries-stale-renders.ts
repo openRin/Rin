@@ -20,6 +20,7 @@ import {
   sanitizeRenderedHtml,
 } from "@openrin/markdown/edge";
 import type { ServerEnv } from "@openrin/server";
+import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validationErrorResponse } from "@openrin/server/errors";
 import { parseIdParam } from "@openrin/server/utils";
 
@@ -151,6 +152,6 @@ export async function handlePatchTranslationRender(c: RouterContext<ServerEnv>):
   const cacheEpoch = parseCacheEpochFromBatchResult(
     results[1] as D1Result<{ value_json?: string }>,
   );
-  c.header("X-Rin-Cache-Scope", entryRow.status === "published" ? `entry:${id}` : "none");
+  setCacheScope(c, entryRow.status === "published" ? resourceCacheScope("entry", id) : "none");
   return c.json({ ok: true, cacheEpoch });
 }

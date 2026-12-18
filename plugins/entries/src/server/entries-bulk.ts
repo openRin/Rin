@@ -8,6 +8,7 @@ import {
 } from "@openrin/core";
 import { chunkArray } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
+import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 
 async function resolveTargetEntryIds(
@@ -69,7 +70,7 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
         : await resolveTargetEntryIds(rawDb, uniqueIds, user.id, isAny);
 
     if (targetIds.length === 0) {
-      c.header("X-Rin-Cache-Scope", "none");
+      setCacheScope(c, "none");
       return c.json({
         ok: true,
         action: input.action,
@@ -139,8 +140,7 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
       });
     }
 
-    const cacheScope = affectedIds.length === 0 ? "none" : `entry:${affectedIds.join(",")}`;
-    c.header("X-Rin-Cache-Scope", cacheScope);
+    setCacheScope(c, resourceCacheScope("entry", affectedIds));
     return c.json({
       ok: true,
       action: input.action,

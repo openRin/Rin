@@ -1,101 +1,162 @@
-.rin-comment-list,
-.rin-comment-replies {
+:where(.rin-comments-wrap) {
+  font-size: var(--rin-comment-font-size, inherit);
+}
+
+:where(.rin-comments-heading-icon) {
+  display: var(--rin-comment-heading-icon-display, inline-flex);
+  flex-shrink: 0;
+}
+
+:where(.rin-comments-heading-title) {
+  margin: 0;
+  font-size: var(--rin-comment-heading-size, 1rem);
+  font-weight: var(--rin-comment-heading-weight, 600);
+  line-height: 1.6;
+  color: var(--rin-comment-heading-color, var(--rin-text));
+}
+
+:where(.rin-comment-list, .rin-comment-replies) {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.rin-comment-item {
+:where(.rin-comment-list) {
+  gap: var(--rin-comment-list-gap, var(--rin-space-4));
+  margin: var(--rin-comment-list-margin, 0);
+}
+
+:where(.rin-comment-item) {
   list-style: none;
   min-width: 0;
 }
 
-.rin-comment-replies {
-  margin-top: 0.75rem;
-  padding: 0.75rem 0.875rem;
-  border-radius: var(--rin-radius-md);
-  background: var(--rin-surface-muted);
+:where(.rin-comment-card) {
+  background: var(--rin-comment-card-bg, var(--rin-surface));
+  border: var(--rin-comment-card-border, 1px solid var(--rin-border));
+  border-bottom: var(
+    --rin-comment-card-border-bottom,
+    var(--rin-comment-card-border, 1px solid var(--rin-border))
+  );
+  border-radius: var(--rin-comment-card-radius, var(--rin-radius-lg));
+  padding: var(--rin-comment-card-padding, var(--rin-space-4));
+  transition:
+    border-color var(--rin-motion-fast),
+    background-color var(--rin-motion-fast);
 }
 
-.rin-comment-replies-flat {
-  margin-top: 0.75rem;
-  padding: 0.75rem 0 0;
-  border-top: 1px solid var(--rin-border);
+:where(.rin-comments-wrap) [data-rin-comment-avatar] {
+  display: var(--rin-comment-avatar-display, inline-flex);
+}
+
+:where(.rin-comment-replies) {
+  gap: var(--rin-comment-replies-gap, var(--rin-space-3));
+  margin-top: var(--rin-comment-replies-margin-top, 0.75rem);
+  padding: var(--rin-comment-replies-padding, 0.75rem 0.875rem);
+  border-top: var(--rin-comment-replies-border-top, none);
+  border-left: var(--rin-comment-replies-border-left, none);
+  border-radius: var(--rin-comment-replies-radius, var(--rin-radius-md));
+  background: var(--rin-comment-replies-bg, var(--rin-surface-muted));
+}
+
+:where(.rin-comment-replies-flat) {
+  margin-top: var(--rin-comment-replies-margin-top, 0.75rem);
+  padding: var(--rin-comment-replies-flat-padding, 0.75rem 0 0);
+  border-top: var(--rin-comment-replies-flat-border-top, 1px solid var(--rin-border));
+  border-left: none;
   border-radius: 0;
   background: transparent;
 }
 
-.rin-comment-reply {
+:where(.rin-comment-reply) {
   min-width: 0;
+  padding: var(--rin-comment-reply-padding, 0);
 }
 
-.rin-comment-reply-item + .rin-comment-reply-item {
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--rin-border);
+:where(.rin-comment-reply-item) {
+  border-bottom: var(--rin-comment-reply-item-border-bottom, none);
 }
 
-.rin-comment-reply-btn {
+:where(.rin-comment-reply-item + .rin-comment-reply-item) {
+  padding-top: var(--rin-comment-reply-divider-padding-top, 0.75rem);
+  border-top: var(--rin-comment-reply-divider-border, 1px solid var(--rin-border));
+}
+
+:where(.rin-comment-reply-item:last-child > .rin-comment-reply) {
+  padding-bottom: var(--rin-comment-reply-last-padding-bottom, 0);
+}
+
+:where(.rin-comment-reply-btn) {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
   white-space: nowrap;
   flex-shrink: 0;
   border: none;
-  background: transparent;
+  background: var(--rin-comment-reply-btn-bg, transparent);
   border-radius: var(--rin-radius-sm);
-  padding: 0.125rem 0.375rem;
+  padding: var(--rin-comment-reply-btn-padding, 0.125rem 0.375rem);
+  font-size: var(--rin-comment-reply-btn-size, 0.75rem);
+  line-height: 1.4;
   cursor: pointer;
-  color: var(--rin-text-muted);
+  color: var(--rin-comment-reply-btn-color, var(--rin-text-muted));
   transition:
     background-color 150ms ease,
     color 150ms ease;
-
-  &:hover {
-    background: var(--rin-surface-muted);
-    color: var(--rin-text);
-
-    .rin-text {
-      color: var(--rin-text);
-    }
-  }
 }
 
-.rin-comment-replies .rin-comment-reply-btn:hover {
-  background: var(--rin-surface);
+:where(.rin-comment-reply-btn:hover) {
+  background: var(--rin-comment-reply-btn-hover-bg, var(--rin-surface-muted));
+  color: var(--rin-comment-reply-btn-hover-color, var(--rin-text));
+  text-decoration: var(--rin-comment-reply-btn-hover-decoration, none);
 }
 
-.rin-comment-body {
-  margin: 0;
-  padding-left: 2rem;
-  line-height: 1.6;
+:where(.rin-comment-replies .rin-comment-reply-btn:hover) {
+  background: var(--rin-comment-reply-btn-reply-hover-bg, var(--rin-surface));
+}
+
+:where(.rin-comment-reply-icon) {
+  display: var(--rin-comment-reply-btn-icon-display, inline-flex);
+  flex-shrink: 0;
+}
+
+:where(.rin-comment-body) {
+  margin: var(--rin-comment-body-margin-top, 0) 0 0;
+  padding-left: var(--rin-comment-body-indent, 2rem);
+  font-size: var(--rin-comment-body-size, 0.875rem);
+  line-height: var(--rin-comment-body-line-height, 1.6);
+  color: var(--rin-text);
   white-space: pre-wrap;
   word-break: break-word;
 }
 
-.rin-comment-parent-link {
+:where(.rin-comment-parent-link) {
   display: inline-block;
-  padding-left: 2rem;
+  padding-left: var(--rin-comment-body-indent, 2rem);
   font-size: 0.75rem;
   color: var(--rin-text-muted);
   text-decoration: none;
-
-  &:hover {
-    color: var(--rin-accent);
-    text-decoration: underline;
-  }
 }
 
-.rin-comment-author-link {
+:where(.rin-comment-parent-link:hover) {
+  color: var(--rin-accent);
+  text-decoration: underline;
+}
+
+:where(.rin-comment-author-link) {
   color: inherit;
   text-decoration: none;
-
-  &:hover {
-    color: var(--rin-accent);
-    text-decoration: underline;
-  }
 }
 
-.rin-comment-user-pill {
+:where(.rin-comment-author-link:hover) {
+  color: var(--rin-accent);
+  text-decoration: underline;
+}
+
+:where(.rin-comment-user-pill) {
   padding: 0.5rem 0.75rem;
   border-radius: var(--rin-radius-md);
   border: 1px solid var(--rin-border);

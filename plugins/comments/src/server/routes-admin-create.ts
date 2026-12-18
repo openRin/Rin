@@ -11,6 +11,7 @@ import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "
 import { batchStatements, chunkArray, prepInsert, type TableRow } from "@openrin/db";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
+import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { sanitizeUrl } from "./mappers.ts";
 
@@ -94,10 +95,7 @@ export function registerAdminCommentWriteRoutes(
         batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }> | undefined,
       );
 
-      c.header(
-        "X-Rin-Cache-Scope",
-        affectedEntryIds.length > 0 ? `comment:${affectedEntryIds.join(",")}` : "none",
-      );
+      setCacheScope(c, resourceCacheScope("comment", affectedEntryIds));
       return c.json({
         ok: true,
         action: input.action,
@@ -199,9 +197,9 @@ export function registerAdminCommentWriteRoutes(
       status: inserted.status as CommentStatus,
       createdAt: inserted.created_at,
     };
-    c.header(
-      "X-Rin-Cache-Scope",
-      inserted.status === "approved" ? `comment:${inserted.entry_id}` : "none",
+    setCacheScope(
+      c,
+      inserted.status === "approved" ? resourceCacheScope("comment", inserted.entry_id) : "none",
     );
     return c.json({ comment: dto, cacheEpoch }, 201);
   });

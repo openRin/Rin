@@ -1,0 +1,20 @@
+export const commentsPublic = {
+  comments: {
+    title: "コメント",
+    empty: "まだコメントはありません。",
+    nameLabel: "お名前 *",
+    emailLabel: "メール",
+    websiteLabel: "Webサイト",
+    contentPlaceholder: "コメントを入力...",
+    submit: "投稿する",
+    submitting: "送信中...",
+    write: "コメントを書く",
+    reply: "返信",
+    replyingTo: "{{name}} さんへの返信",
+    repliedTo: "{{name}} さんへの返信",
+    pendingNotice: "コメントを送信しました。承認後に表示されます。",
+    approvedNotice: "コメントを公開しました！",
+    authorBadge: "著者",
+    turnstileRequired: "先に認証を完了してください",
+  },
+} as const;

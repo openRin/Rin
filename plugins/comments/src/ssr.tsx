@@ -2,7 +2,10 @@
 import type { CommentDTO, CommentStatus } from "@openrin/blog-core/contracts";
 import { defineSsrPlugin, type SsrRegistryService } from "@openrin/plugin-kernel/ssr";
 import type { ThemeSiteViewModel } from "@openrin/theme-sdk";
+import { registerCommentsPublicI18n } from "./i18n/public.ts";
 import { StaticComments } from "./ssr/StaticComments.tsx";
+
+registerCommentsPublicI18n();
 
 export const commentsSsrPlugin = defineSsrPlugin({
   id: "comments",

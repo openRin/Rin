@@ -6,6 +6,7 @@ import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "
 import { prepDelete, prepInsert, prepUpdate } from "@openrin/db";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
+import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { enqueueTaskBatch, requireTaskQueue } from "@openrin/server/task-queue";
 import { parseIdParam } from "@openrin/server/utils";
@@ -241,12 +242,14 @@ export function registerEntryUpdateRoute(
       }
     }
 
-    if (compileTasks.length > 0 && input.status === "published" && c.env.SITE_ORIGIN?.trim()) {
-      c.header("X-Rin-Mirror-Deferred", "1");
-    }
-    c.header(
-      "X-Rin-Cache-Scope",
-      input.status === "published" || existing.status === "published" ? `entry:${id}` : "none",
+    const deferStaticSync =
+      compileTasks.length > 0 && input.status === "published" && Boolean(c.env.SITE_ORIGIN?.trim());
+    setCacheScope(
+      c,
+      input.status === "published" || existing.status === "published"
+        ? resourceCacheScope("entry", id)
+        : "none",
+      { deferStaticSync },
     );
     return c.json({
       id,

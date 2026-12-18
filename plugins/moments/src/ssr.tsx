@@ -3,7 +3,10 @@ import type { MediaVariantsLookup } from "@openrin/contracts/lite";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
 import { type RinTheme, raw, type ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { Column, Container, Text } from "@openrin/ui/ssr";
+import { registerMomentsPublicI18n } from "./i18n/public.ts";
 import { fetchMomentsPageFast } from "./server/fast-reader.ts";
+
+registerMomentsPublicI18n();
 
 export const momentsSsrPlugin = defineSsrPlugin({
   id: "moments",

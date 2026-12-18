@@ -12,6 +12,7 @@ import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { StoredTurnstilePublic, TurnstileService } from "@openrin/plugin-turnstile/server";
 import type { ServerEnv } from "@openrin/server";
 import { resolveTaskQueue } from "@openrin/server/bindings";
+import { setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validationErrorResponse } from "@openrin/server/errors";
 import { rateLimit } from "@openrin/server/rate-limit";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "@openrin/server/settings-store";
@@ -252,7 +253,7 @@ export function createPublicFriendsRoutes(
         }).catch(() => {});
       }
 
-      c.header("X-Rin-Cache-Scope", status === "approved" ? "friends" : "none");
+      setCacheScope(c, status === "approved" ? "friends" : "none");
       return c.json({ friend: dto }, 201);
     },
   );

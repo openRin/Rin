@@ -52,10 +52,10 @@ export function StaticComments({
       <Column as="section" id="comments" gap={4} data-rin-comments-root="">
         <Row gap={3} align="center" justify="between" data-rin-comments-heading="">
           <Row gap={2} align="center">
-            <Icon icon={MessageSquare} size={16} />
-            <Text as="h2" size="md" weight="semibold">
+            <Icon icon={MessageSquare} size={16} class="rin-comments-heading-icon" />
+            <h2 class="rin-comments-heading-title">
               {t("comments.title")} (<span data-rin-comments-count="">{comments.length}</span>)
-            </Text>
+            </h2>
           </Row>
           <button
             type="button"
@@ -75,7 +75,7 @@ export function StaticComments({
             {t("comments.empty")}
           </Text>
         ) : (
-          <Column as="ol" gap={4} data-rin-static-comments="" class="rin-comment-list">
+          <ol data-rin-static-comments="" class="rin-comment-list">
             {roots.map((comment) => (
               <CommentThread
                 key={comment.id}
@@ -87,7 +87,7 @@ export function StaticComments({
                 visitedIds={new Set<number>()}
               />
             ))}
-          </Column>
+          </ol>
         )}
       </Column>
 

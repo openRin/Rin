@@ -6,6 +6,7 @@ import { findOne, prepDelete } from "@openrin/db";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { requireAuth } from "@openrin/server/auth";
+import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, resolveRequestLocaleFromContext } from "@openrin/server/errors";
 import { enqueueTask } from "@openrin/server/task-queue";
 import { parseIdParam } from "@openrin/server/utils";
@@ -75,7 +76,7 @@ export function createEntryRoutes(emit?: KernelEmit) {
       });
     }
 
-    c.header("X-Rin-Cache-Scope", existing.status === "published" ? `entry:${id}` : "none");
+    setCacheScope(c, existing.status === "published" ? resourceCacheScope("entry", id) : "none");
     return c.json({ ok: true, type: existing.type, cacheEpoch });
   });
 
@@ -121,7 +122,7 @@ export function createEntryRoutes(emit?: KernelEmit) {
 
     if (!override) {
       await enqueueTask(c.env, { type: "ai-summary", data: { entryId: id, locale } });
-      c.header("X-Rin-Cache-Scope", "none");
+      setCacheScope(c, "none");
       return c.json({ ok: true, queued: true });
     }
 
@@ -142,7 +143,7 @@ export function createEntryRoutes(emit?: KernelEmit) {
       });
     }
 
-    c.header("X-Rin-Cache-Scope", "none");
+    setCacheScope(c, "none");
     return c.json({
       ok: res.ok,
       queued: false,

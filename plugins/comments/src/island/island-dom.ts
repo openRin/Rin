@@ -129,6 +129,9 @@ function buildCommentElement(
       : null,
   );
 
+  const replyIcon = lucideSvg(Reply, 12);
+  replyIcon.classList.add("rin-comment-reply-icon");
+
   const replyBtn = el(
     "button",
     {
@@ -140,8 +143,8 @@ function buildCommentElement(
         rinCommentReplyName: comment.authorName,
       },
     },
-    lucideSvg(Reply, 12),
-    el("span", { class: "rin-text", dataset: { tone: "muted", size: "xs" } }, t("comments.reply")),
+    replyIcon,
+    el("span", null, t("comments.reply")),
   );
 
   const header = el(
@@ -172,8 +175,8 @@ function buildCommentElement(
   const body = el(
     "p",
     {
-      class: "rin-text rin-comment-body",
-      dataset: { tone: "default", size: "sm", rinCommentBody: "" },
+      class: "rin-comment-body",
+      dataset: { rinCommentBody: "" },
     },
     comment.content,
   );
@@ -187,14 +190,7 @@ function buildCommentElement(
   );
   const article = isReply
     ? el("article", { class: "rin-comment-reply" }, contentColumn)
-    : el(
-        "article",
-        {
-          class: "rin-surface rin-comment-card",
-          dataset: { variant: "bordered", padding: "sm" },
-        },
-        contentColumn,
-      );
+    : el("article", { class: "rin-comment-card" }, contentColumn);
 
   return el(
     "li",
@@ -233,9 +229,9 @@ export function appendCommentToThread(
         repliesOl = el("ol", {
           class:
             parentDepth >= 1
-              ? "rin-column rin-comment-replies rin-comment-replies-flat"
-              : "rin-column rin-comment-replies",
-          dataset: { rinCommentReplies: "", gap: "3" },
+              ? "rin-comment-replies rin-comment-replies-flat"
+              : "rin-comment-replies",
+          dataset: { rinCommentReplies: "" },
         });
         replyHost.append(repliesOl);
       }
@@ -254,8 +250,8 @@ export function appendCommentToThread(
     const root = document.querySelector<HTMLElement>("[data-rin-comments-root]");
     if (root) {
       list = el("ol", {
-        class: "rin-column rin-comment-list",
-        dataset: { rinStaticComments: "", gap: "4" },
+        class: "rin-comment-list",
+        dataset: { rinStaticComments: "" },
       });
       root.append(list);
     }

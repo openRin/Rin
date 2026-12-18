@@ -4,6 +4,9 @@ import type { SsrNode } from "@openrin/jsx";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
 import type { RinTheme, ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { Container } from "@openrin/ui/ssr";
+import { registerSearchPublicI18n } from "./i18n/public.ts";
+
+registerSearchPublicI18n();
 
 export default defineSsrPlugin({
   id: "search",

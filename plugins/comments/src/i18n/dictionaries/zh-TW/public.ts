@@ -1,0 +1,20 @@
+export const commentsPublic = {
+  comments: {
+    title: "評論",
+    empty: "尚無評論",
+    nameLabel: "暱稱 *",
+    emailLabel: "電子信箱",
+    websiteLabel: "個人網站",
+    contentPlaceholder: "寫下你的想法...",
+    submit: "送出評論",
+    submitting: "送出中...",
+    write: "寫評論",
+    reply: "回覆",
+    replyingTo: "正在回覆 {{name}}",
+    repliedTo: "回覆 {{name}}",
+    pendingNotice: "評論已送出，將於審核後顯示。",
+    approvedNotice: "評論已發佈！",
+    authorBadge: "作者",
+    turnstileRequired: "請先完成人機驗證",
+  },
+} as const;

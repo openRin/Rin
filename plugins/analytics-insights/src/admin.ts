@@ -1,11 +1,13 @@
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import { BarChart3 } from "lucide-vue-next";
+import { loadAnalyticsInsightsAdminLocale } from "./i18n/admin-async.ts";
 
 export const analyticsInsightsAdminPlugin = defineAdminPlugin({
   id: "analytics-insights",
   inject: ["admin"],
   apply(ctx) {
     const admin = ctx.require("admin");
+    ctx.onDispose(admin.addLocaleLoader(loadAnalyticsInsightsAdminLocale));
     ctx.onDispose(
       admin.addRoute({
         path: "/insights",

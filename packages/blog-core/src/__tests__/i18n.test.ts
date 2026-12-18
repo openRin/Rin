@@ -4,12 +4,22 @@ import { join, resolve } from "node:path";
 import type { SupportedLocale } from "@openrin/contracts/lite";
 import { type I18nKey, type ServerErrorKey, translateServerError } from "@openrin/i18n";
 import { loadTranslator } from "@openrin/i18n/async";
+import { registerAnalyticsI18n } from "../../../../plugins/analytics/src/i18n/index.ts";
+import { registerAnalyticsInsightsI18n } from "../../../../plugins/analytics-insights/src/i18n/index.ts";
+import { registerCommentsI18n } from "../../../../plugins/comments/src/i18n/index.ts";
+import { registerEntriesI18n } from "../../../../plugins/entries/src/i18n/index.ts";
+import { registerFriendsI18n } from "../../../../plugins/friends/src/i18n/index.ts";
+import { registerImporterI18n } from "../../../../plugins/importer/src/i18n/index.ts";
+import { registerMediaI18n } from "../../../../plugins/media/src/i18n/index.ts";
+import { registerMomentsI18n } from "../../../../plugins/moments/src/i18n/index.ts";
+import { registerR2MirrorI18n } from "../../../../plugins/r2-mirror/src/i18n/index.ts";
+import { registerSearchI18n } from "../../../../plugins/search/src/i18n/index.ts";
+import { registerTagsI18n } from "../../../../plugins/tags/src/i18n/index.ts";
 import { loadBlogAdminLocale } from "../i18n/admin-async.ts";
-import { loadBlogPublicTranslator } from "../i18n/async.ts";
-import { blogTranslations as enTranslations } from "../i18n/dictionaries/en/index.ts";
-import { blogTranslations as jaTranslations } from "../i18n/dictionaries/ja/index.ts";
-import { blogTranslations as zhCNTranslations } from "../i18n/dictionaries/zh-CN/index.ts";
-import { blogTranslations as zhTWTranslations } from "../i18n/dictionaries/zh-TW/index.ts";
+import { blogTranslations as enTranslations } from "../i18n/dictionaries/en.ts";
+import { blogTranslations as jaTranslations } from "../i18n/dictionaries/ja.ts";
+import { blogTranslations as zhCNTranslations } from "../i18n/dictionaries/zh-CN.ts";
+import { blogTranslations as zhTWTranslations } from "../i18n/dictionaries/zh-TW.ts";
 import { blogServerErrors as enErrors } from "../i18n/errors/en.ts";
 import { blogServerErrors as jaErrors } from "../i18n/errors/ja.ts";
 import { blogServerErrors as zhCNErrors } from "../i18n/errors/zh-CN.ts";
@@ -90,25 +100,32 @@ function extractStaticServerErrorKeys(files: string[]): Set<string> {
   return keys;
 }
 
-describe("blog-core i18n", () => {
-  test("loadBlogPublicTranslator resolves friends.applyToggle and all client island keys without registerBlogI18n", async () => {
-    const pluginFiles = walkSourceFiles(join(REPO_ROOT, "plugins"));
-    const islandFiles = pluginFiles.filter((file) => file.includes("/island"));
-    expect(islandFiles.length).toBeGreaterThanOrEqual(3);
+function registerAllBlogPluginI18n(): void {
+  registerBlogI18n();
+  registerEntriesI18n();
+  registerTagsI18n();
+  registerCommentsI18n();
+  registerFriendsI18n();
+  registerMomentsI18n();
+  registerSearchI18n();
+  registerMediaI18n();
+  registerAnalyticsI18n();
+  registerAnalyticsInsightsI18n();
+  registerImporterI18n();
+  registerR2MirrorI18n();
+}
 
-    const islandKeys = [...extractStaticTranslationKeys(islandFiles).keys()].sort();
-    expect(islandKeys).toContain("friends.applyToggle");
-    expect(islandKeys).toContain("comments.submit");
-    expect(islandKeys).toContain("search.typePost");
-    expect(islandKeys).toContain("search.typePage");
-
-    for (const locale of LOCALES) {
-      const t = await loadBlogPublicTranslator(locale);
-      const unresolved = islandKeys.filter((key) => t(key as I18nKey) === key);
-      expect(unresolved).toEqual([]);
-      expect(t("friends.applyToggle")).not.toBe("friends.applyToggle");
-      expect(t("friends.applyToggle").length).toBeGreaterThan(0);
-    }
+describe("blog-core & co-located plugin i18n", () => {
+  test("blog-core keeps only shared adminModules/adminThemes keys and 4 cross-plugin server errors", () => {
+    const sections = Object.keys(enTranslations).sort();
+    expect(sections).toEqual(["adminModules", "adminThemes"]);
+    expect(Object.keys(enTranslations.adminModules)).toContain("mod_r2_mirror");
+    expect(Object.keys(enErrors).sort()).toEqual([
+      "common.error",
+      "entries.notFound",
+      "entries.publishedNotFound",
+      "media.fileSizeRange",
+    ]);
   });
 
   test("all 4 locales in blog-core dictionaries and server errors have identical key parity", () => {
@@ -129,14 +146,29 @@ describe("blog-core i18n", () => {
     expect(Object.keys(jaErrors).sort()).toEqual(errBaseline);
   });
 
+  test("registerBlogPublicI18n and loadBlogAdminLocale register shared errors and lazy admin modules/themes cleanly", async () => {
+    registerBlogPublicI18n();
+    for (const locale of LOCALES) {
+      expect(translateServerError(locale, "entries.notFound")).not.toBe("entries.notFound");
+      expect(translateServerError(locale, "media.fileSizeRange")).not.toBe("media.fileSizeRange");
+      const loaded = await loadBlogAdminLocale(locale);
+      expect(loaded).toHaveProperty("adminModules");
+      expect(loaded).toHaveProperty("adminThemes");
+      const t = await loadTranslator(locale);
+      expect(t("adminModules.mod_r2_mirror" as I18nKey)).not.toBe("adminModules.mod_r2_mirror");
+      expect(t("adminThemes.name_classic" as I18nKey)).not.toBe("adminThemes.name_classic");
+    }
+  });
+
   test("every static translation key across Rin packages and plugins resolves in all 4 locales", async () => {
-    registerBlogI18n();
+    registerAllBlogPluginI18n();
     const files = [
       ...walkSourceFiles(join(REPO_ROOT, "packages")),
       ...walkSourceFiles(join(REPO_ROOT, "plugins")),
     ];
     const allKeys = [...extractStaticTranslationKeys(files).keys()].sort();
     expect(allKeys).toContain("adminSettings.entriesReadingSection");
+    expect(allKeys).toContain("comments.turnstileRequired");
 
     for (const locale of LOCALES) {
       const t = await loadTranslator(locale);
@@ -146,7 +178,7 @@ describe("blog-core i18n", () => {
   });
 
   test("every static server error key across Rin plugins resolves in all 4 locales", () => {
-    registerBlogI18n();
+    registerAllBlogPluginI18n();
     const files = walkSourceFiles(join(REPO_ROOT, "plugins"));
     const errorKeys = [...extractStaticServerErrorKeys(files)].sort();
     expect(errorKeys).toContain("media.uploadFailed");
@@ -158,19 +190,6 @@ describe("blog-core i18n", () => {
         (key) => translateServerError(locale, key as ServerErrorKey) === key,
       );
       expect(missing).toEqual([]);
-    }
-  });
-
-  test("registerBlogPublicI18n and loadBlogAdminLocale register public errors and lazy admin dictionaries cleanly", async () => {
-    registerBlogPublicI18n();
-    for (const locale of LOCALES) {
-      expect(translateServerError(locale, "media.uploadFailed")).not.toBe("media.uploadFailed");
-      await loadBlogAdminLocale(locale);
-      const t = await loadTranslator(locale);
-      expect(t("adminSettings.entriesReadingSection")).not.toBe(
-        "adminSettings.entriesReadingSection",
-      );
-      expect(t("entry.publishedOn")).not.toBe("entry.publishedOn");
     }
   });
 });

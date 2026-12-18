@@ -20,7 +20,7 @@ const friends = computed(() =>
 </script>
 
 <template>
-  <AdminSectionCard :title="t('nav.friends')">
+  <AdminSectionCard :title="t('admin.friends')">
     <RinCheckbox
       id="s-friends-auto"
       v-model="friends.autoAccept"

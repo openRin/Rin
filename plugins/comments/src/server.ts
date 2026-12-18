@@ -2,10 +2,13 @@ import "@openrin/blog-core/events";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import type { TurnstileService } from "@openrin/plugin-turnstile/server";
 import { registerMcpToolList } from "@openrin/server/mcp-helpers";
+import { registerCommentsServerErrors } from "./i18n/server-errors.ts";
 import { COMMENTS_MIGRATIONS } from "./migrations.ts";
 import { COMMENTS_MCP_TOOLS } from "./server/mcp-tools.ts";
 import { COMMENT_NOTIFICATION_EVENTS } from "./server/notification-events.ts";
 import { commentsSettingsSection } from "./server/settings.ts";
+
+registerCommentsServerErrors();
 
 export { COMMENTS_MIGRATIONS };
 

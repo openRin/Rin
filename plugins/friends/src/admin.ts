@@ -1,12 +1,14 @@
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import { Users } from "lucide-vue-next";
 import FriendsSettingsSection from "./admin/FriendsSettingsSection.vue";
+import { loadFriendsAdminLocale } from "./i18n/admin-async.ts";
 
 export const friendsAdminPlugin = defineAdminPlugin({
   id: "friends",
   inject: ["admin"],
   apply(ctx) {
     const admin = ctx.require("admin");
+    ctx.onDispose(admin.addLocaleLoader(loadFriendsAdminLocale));
     ctx.onDispose(
       admin.addRoute({
         path: "/friends",

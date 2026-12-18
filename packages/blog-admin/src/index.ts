@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import type {} from "@openrin/blog-core/i18n";
+import type {} from "./i18n-types.ts";
 
 export {
   default as AiTranslateDialog,

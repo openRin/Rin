@@ -1,0 +1,50 @@
+export const r2MirrorAdmin = {
+  adminSettings: {
+    mirrorBannerTitle: "建議完成首次全量靜態鏡像",
+    mirrorBannerBadge: "待首次同步",
+    mirrorBannerDesc:
+      "偵測到已綁定靜態鏡像桶（{{name}}），但尚未產生靜態頁面鏡像。點擊下方按鈕即可完成首次全量鏡像，後續發布與修改會自動增量同步。",
+    mirrorStaleTitle: "全站靜態鏡像待重新整理",
+    mirrorStaleBadge: "待重新整理",
+    mirrorStaleDesc:
+      "主題、站點設定或模組等全站級變動已儲存，但尚未同步至 R2 靜態鏡像。你可以先完成所有調整，再一次性全量重新整理。",
+    mirrorRebuildNow: "立即重新整理全站鏡像",
+    mirrorRebuildRequiredToast:
+      "變動已儲存。全站級變更不會自動觸發全量重建，完成全部調整後請點擊右下角提示中的「立即重新整理全站鏡像」。",
+    mirrorSection: "R2 靜態鏡像",
+    r2CacheSection: "R2 快取策略",
+    r2CacheSectionDesc:
+      "設定 R2 靜態鏡像與媒體物件的 Cache-Control 回應標頭。HTML 頁面預設不設定 max-age（no-cache），儲存後將標記靜態鏡像為待重新整理，請依需要點擊「立即重新整理全站鏡像」使新標頭生效。",
+    r2CacheHtmlTitle: "HTML 頁面",
+    r2CacheHtmlDesc: "文章、頁面、首頁、歸檔與標籤頁（預設 no-cache，不設定 max-age）",
+    r2CacheFeedsTitle: "訂閱與網站地圖",
+    r2CacheFeedsDesc: "RSS、Atom、JSON Feed 與 sitemap.xml",
+    r2CacheMediaTitle: "媒體資源",
+    r2CacheMediaDesc: "新上傳的圖片與衍生縮圖（/blob/*），含 R2 物件中繼資料與回應標頭",
+    r2CachePolicyLabel: "快取策略",
+    r2CachePolicyNoCache: "每次向來源/邊緣協商驗證（no-cache）",
+    r2CachePolicyRevalidate: "邊緣快取 + 瀏覽器每次驗證（public, no-cache）",
+    r2CachePolicyPublic: "公開快取（public, max-age）",
+    r2CachePolicyImmutable: "永久不可變快取（immutable）",
+    r2CachePolicyNoStore: "禁止任何快取（no-store）",
+    r2CachePolicyCustom: "自訂 Cache-Control",
+    r2CacheMaxAge: "max-age（秒）",
+    r2CacheSMaxAge: "s-maxage（秒，可選）",
+    r2CacheSwr: "stale-while-revalidate（秒，可選）",
+    r2CacheCustomHeader: "自訂 Cache-Control 值",
+    r2CachePreview: "生效回應標頭",
+    mirrorSectionDesc:
+      "寫穿透模式會在發布、編輯與評論時自動增量同步對應靜態頁面；主題切換、站點設定、模組開關或批次匯入等全站級變更會標記鏡像為待重新整理，完成全部調整後可一鍵全量重建。",
+    mirrorSyncedPages: "已鏡像 {{count}} 個頁面",
+    mirrorSyncNow: "立即同步鏡像",
+    mirrorRebuild: "重新全量同步",
+    mirrorSyncing: "正在同步...",
+    mirrorSynced: "全量鏡像同步完成：寫入 {{written}} 個檔案，耗時 {{durationMs}} ms。",
+    mirrorSyncFailed: "同步靜態鏡像失敗",
+    mirrorSyncStarted: "已啟動後台全量鏡像同步，可安全關閉頁面。",
+    mirrorProgressPreparing: "正在後台準備全量鏡像任務...",
+    mirrorProgressRunning: "正在後台同步靜態鏡像：{{completed}} / {{total}} 頁（{{percent}}%）",
+    mirrorBackgroundHint:
+      "此任務在 Cloudflare Worker 伺服器端後台執行，可隨時離開本頁或關閉瀏覽器。",
+  },
+} as const;

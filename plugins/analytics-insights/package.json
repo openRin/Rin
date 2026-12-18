@@ -1,6 +1,6 @@
 {
   "name": "@openrin/plugin-analytics-insights",
-  "version": "1.0.1-alpha25",
+  "version": "1.0.1-alpha28",
   "description": "Time-series stacked charts for visits and comments with tiered auto-compaction",
   "license": "MIT",
   "repository": {
@@ -36,15 +36,16 @@
     "vue-router": "^5.0.0"
   },
   "dependencies": {
-    "@openrin/admin-runtime": "1.0.1-alpha25",
-    "@openrin/admin-ui": "1.0.1-alpha25",
+    "@openrin/admin-runtime": "1.0.1-alpha28",
+    "@openrin/admin-ui": "1.0.1-alpha28",
     "@openrin/blog-core": "workspace:*",
-    "@openrin/contracts": "1.0.1-alpha25",
-    "@openrin/core": "1.0.1-alpha25",
-    "@openrin/plugin-kernel": "1.0.1-alpha25",
-    "@openrin/server": "1.0.1-alpha25",
-    "@openrin/theme-sdk": "1.0.1-alpha25",
-    "@openrin/ui": "1.0.1-alpha25",
+    "@openrin/contracts": "1.0.1-alpha28",
+    "@openrin/core": "1.0.1-alpha28",
+    "@openrin/i18n": "1.0.1-alpha28",
+    "@openrin/plugin-kernel": "1.0.1-alpha28",
+    "@openrin/server": "1.0.1-alpha28",
+    "@openrin/theme-sdk": "1.0.1-alpha28",
+    "@openrin/ui": "1.0.1-alpha28",
     "lucide-vue-next": "^1.0.0"
   },
   "devDependencies": {

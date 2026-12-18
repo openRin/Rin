@@ -1,11 +1,13 @@
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import { MessageCircle } from "lucide-vue-next";
+import { loadMomentsAdminLocale } from "./i18n/admin-async.ts";
 
 export const momentsAdminPlugin = defineAdminPlugin({
   id: "moments",
   inject: ["admin"],
   apply(ctx) {
     const admin = ctx.require("admin");
+    ctx.onDispose(admin.addLocaleLoader(loadMomentsAdminLocale));
     ctx.onDispose(
       admin.addRoute({
         path: "/moments",

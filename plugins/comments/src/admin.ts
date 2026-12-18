@@ -1,12 +1,14 @@
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import { MessageSquare } from "lucide-vue-next";
 import CommentsSettingsSection from "./admin/CommentsSettingsSection.vue";
+import { loadCommentsAdminLocale } from "./i18n/admin-async.ts";
 
 export const commentsAdminPlugin = defineAdminPlugin({
   id: "comments",
   inject: ["admin"],
   apply(ctx) {
     const admin = ctx.require("admin");
+    ctx.onDispose(admin.addLocaleLoader(loadCommentsAdminLocale));
     ctx.onDispose(
       admin.addRoute({
         path: "/comments",

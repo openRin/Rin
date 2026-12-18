@@ -2,7 +2,10 @@
 import type { EntryStatsDTO } from "@openrin/blog-core/contracts";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
 import type { ThemeSiteViewModel } from "@openrin/theme-sdk";
+import { registerAnalyticsPublicI18n } from "./i18n/public.ts";
 import { estimateHllCount } from "./server/hll.ts";
+
+registerAnalyticsPublicI18n();
 
 export default defineSsrPlugin({
   id: "analytics",

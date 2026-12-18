@@ -9,6 +9,7 @@ import { DEFAULT_I18N_SETTINGS, hasPermission, SETTING_KEYS } from "@openrin/cor
 import { findOne, type TableRow } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
 import { resolveTaskQueue, resolveWorkersAi } from "@openrin/server/bindings";
+import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, resolveRequestLocaleFromContext, validateJson } from "@openrin/server/errors";
 import type { StoredAiConfig } from "@openrin/server/settings-store";
 import {
@@ -52,7 +53,7 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
       ) {
         throw new AppError("FORBIDDEN", 403, "entries.insufficientPermission");
       }
-      c.header("X-Rin-Cache-Scope", "none");
+      setCacheScope(c, "none");
 
       const db = c.get("db");
       const rawDb = c.get("rawDb");
@@ -258,7 +259,7 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
         jobId: input.jobId,
       });
       const job = await readBatchTranslateJob(rawDb);
-      c.header("X-Rin-Cache-Scope", `entry:${input.entryId}`);
+      setCacheScope(c, resourceCacheScope("entry", input.entryId));
       return c.json({ ok: res.ok, skipped: res.skipped, reason: res.reason, job });
     },
   );
@@ -281,7 +282,7 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
       // Optional JSON body
     }
     const job = await cancelBatchTranslateJob(c.get("rawDb"), jobId);
-    c.header("X-Rin-Cache-Scope", "none");
+    setCacheScope(c, "none");
     return c.json({ ok: true, job });
   });
   return app;

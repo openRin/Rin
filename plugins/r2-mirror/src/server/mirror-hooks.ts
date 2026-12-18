@@ -1,6 +1,7 @@
 import type { Kernel } from "@openrin/plugin-kernel";
 import type { RinEnv } from "@openrin/server";
 import { resolveMirrorBucket, resolveTaskQueue } from "@openrin/server/bindings";
+import { isStaticSyncDeferred } from "@openrin/server/cache-scope";
 import { requireTaskQueue } from "@openrin/server/task-queue";
 import type { WorkerAfterApiMutationContext } from "@openrin/web-host";
 import {
@@ -64,7 +65,7 @@ export async function handleMirrorAfterApiMutation(
   const { env, pathname, method, origin, cacheScopeHeader, parsedBody } = ctx;
   let res = ctx.response;
   const mirror = resolveMirrorBucket(env);
-  if (!mirror || res.headers.get("X-Rin-Mirror-Deferred") === "1") {
+  if (!mirror || isStaticSyncDeferred(res.headers)) {
     return res;
   }
   const hint =

@@ -1,0 +1,38 @@
+export const friendsPublic = {
+  nav: {
+    friends: "リンク",
+  },
+  friends: {
+    title: "リンク",
+    subtitle: "リンク一覧",
+    empty: "登録されたリンクはありません。",
+    applyTitle: "リンクを申請する",
+    applyToggle: "申請する",
+    nameLabel: "サイト名",
+    siteUrlLabel: "サイト URL",
+    avatarUrlLabel: "アバター URL",
+    descLabel: "紹介文",
+    submitApply: "送信",
+    applySuccess: "申請を受け付けました。承認後に公開されます。",
+    applyApproved: "リンクが自動承認されました！",
+    turnstileRequired: "先に認証を完了してください",
+    avatarStaged: "アイコンを選択しました。送信時にアップロードされます",
+  },
+  avatarPicker: {
+    chooseFile: "画像を選択",
+    downloadFromUrl: "URLから取得",
+    cropCurrent: "トリミング",
+    downloading: "取得中...",
+    clear: "クリア",
+    dropHint: "クリックまたは画像をドロップしてトリミング・アップロード",
+    cropTitle: "画像をトリミング",
+    zoom: "拡大縮小",
+    confirmCrop: "トリミングを適用",
+    invalidType: "有効な画像ファイルを選択してください",
+    fileTooLarge: "画像サイズが上限を超えています",
+    invalidUrl: "有効な http(s) 画像 URL を入力してください",
+    corsError:
+      "ブラウザから直接取得できません（CORS 制限の可能性）。端末に保存してからアップロードしてください。",
+    uploadFailed: "アップロードに失敗しました",
+  },
+} as const;

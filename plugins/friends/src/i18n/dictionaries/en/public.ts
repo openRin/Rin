@@ -1,0 +1,38 @@
+export const friendsPublic = {
+  nav: {
+    friends: "Friends",
+  },
+  friends: {
+    title: "Friends",
+    subtitle: "Independent sites and creators",
+    empty: "No friend links yet.",
+    applyTitle: "Apply for friend link",
+    applyToggle: "Apply",
+    nameLabel: "Site Name",
+    siteUrlLabel: "Site URL",
+    avatarUrlLabel: "Avatar URL",
+    descLabel: "Description",
+    submitApply: "Submit",
+    applySuccess: "Application submitted and awaiting moderation.",
+    applyApproved: "Your link has been approved!",
+    turnstileRequired: "Please complete the verification check first",
+    avatarStaged: "Icon ready; it will be uploaded when you submit",
+  },
+  avatarPicker: {
+    chooseFile: "Choose Image",
+    downloadFromUrl: "Fetch URL",
+    cropCurrent: "Crop",
+    downloading: "Fetching...",
+    clear: "Clear",
+    dropHint: "Click or drop an image here to crop and upload",
+    cropTitle: "Crop Image",
+    zoom: "Zoom",
+    confirmCrop: "Apply Crop",
+    invalidType: "Please select a valid image file",
+    fileTooLarge: "Image file is too large",
+    invalidUrl: "Please enter a valid http(s) image URL",
+    corsError:
+      "Cannot fetch this URL directly in browser (likely blocked by CORS). Please download and upload locally.",
+    uploadFailed: "Upload failed",
+  },
+} as const;

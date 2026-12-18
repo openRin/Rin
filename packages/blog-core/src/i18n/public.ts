@@ -1,8 +1,4 @@
-import { registerServerErrors, registerTranslations } from "@openrin/i18n";
-import { blogPublic as enPublic } from "./dictionaries/en/public.ts";
-import { blogPublic as jaPublic } from "./dictionaries/ja/public.ts";
-import { blogPublic as zhCNPublic } from "./dictionaries/zh-CN/public.ts";
-import { blogPublic as zhTWPublic } from "./dictionaries/zh-TW/public.ts";
+import { registerServerErrors } from "@openrin/i18n/errors";
 import { blogServerErrors as enErrors } from "./errors/en.ts";
 import { blogServerErrors as jaErrors } from "./errors/ja.ts";
 import { blogServerErrors as zhCNErrors } from "./errors/zh-CN.ts";
@@ -12,17 +8,12 @@ import type {} from "./index.ts";
 let registered = false;
 
 /**
- * Register only Rin's public SSR/API translations and server error dictionaries
- * (omitting admin-only dictionaries to keep the Worker bundle lean).
+ * Register Rin's cross-plugin shared server error dictionaries.
+ * Individual built-in blog plugins register their own public & error dictionaries.
  */
 export function registerBlogPublicI18n(): void {
   if (registered) return;
   registered = true;
-
-  registerTranslations("en", enPublic);
-  registerTranslations("zh-CN", zhCNPublic);
-  registerTranslations("zh-TW", zhTWPublic);
-  registerTranslations("ja", jaPublic);
 
   registerServerErrors("en", enErrors);
   registerServerErrors("zh-CN", zhCNErrors);

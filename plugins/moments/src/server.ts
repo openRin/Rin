@@ -3,8 +3,11 @@ import { prepareCacheEpochBumpStatement } from "@openrin/core";
 import { renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import { registerMcpToolList } from "@openrin/server/mcp-helpers";
+import { registerMomentsServerErrors } from "./i18n/server-errors.ts";
 import { MOMENTS_MIGRATIONS } from "./migrations.ts";
 import { MOMENTS_MCP_TOOLS } from "./server/mcp-tools.ts";
+
+registerMomentsServerErrors();
 
 export { MOMENTS_MIGRATIONS };
 

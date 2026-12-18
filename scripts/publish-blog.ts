@@ -19,6 +19,7 @@ import {
   copyPluginManifest,
   type PublishPackageJson,
   type SourcePackageJson,
+  syncPluginManifestVersion,
   VUE_BLOG_PACKAGE_DIRS,
 } from "./lib/blog-manifest.ts";
 import { runOrThrow, verifyPackedBlogPackages } from "./lib/blog-verify.ts";
@@ -110,7 +111,7 @@ async function buildVueBlogPackage(pkgDir: string, sourcePkg: SourcePackageJson)
   normalizeDtsExtensions(distDir);
   const stylesLess = resolve(pkgDir, "src/styles.less");
   if (existsSync(stylesLess)) cpSync(stylesLess, resolve(distDir, "styles.less"));
-  copyPluginManifest(pkgDir, distDir);
+  copyPluginManifest(pkgDir, distDir, sourcePkg.version);
 }
 
 async function buildAllBlogPackages(): Promise<void> {
@@ -142,7 +143,7 @@ async function buildAllBlogPackages(): Promise<void> {
           cpSync(resolve(pkgDir, "bin"), resolve(distDir, "bin"), { recursive: true });
           chmodSync(resolve(distDir, "bin/openrin.js"), 0o755);
         }
-        copyPluginManifest(pkgDir, distDir);
+        copyPluginManifest(pkgDir, distDir, sourcePkg.version);
       }
 
       const publishPkg = buildPublishManifest(sourcePkg, workspaceVersions);
@@ -180,16 +181,19 @@ function setAllBlogVersions(nextVersion: string, sdkVersion?: string): void {
   rewriteSdkDeps(rootPkg.devDependencies as Record<string, string> | undefined);
   writeFileSync(rootPkgPath, `${JSON.stringify(rootPkg, null, 2)}\n`);
 
+  let syncedManifests = 0;
   for (const dir of BLOG_PACKAGE_DIRS) {
-    const pkgPath = resolve(WORKSPACE_ROOT, dir, "package.json");
+    const pkgDir = resolve(WORKSPACE_ROOT, dir);
+    const pkgPath = resolve(pkgDir, "package.json");
     const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as Record<string, unknown>;
     pkg.version = nextVersion;
     rewriteSdkDeps(pkg.dependencies as Record<string, string> | undefined);
     rewriteSdkDeps(pkg.devDependencies as Record<string, string> | undefined);
     writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
+    if (syncPluginManifestVersion(pkgDir, nextVersion)) syncedManifests++;
   }
   console.log(
-    `Updated ${BLOG_PACKAGE_DIRS.length} blog packages + root package.json to v${nextVersion}${sdkVersion ? ` (SDK ${sdkVersion})` : ""}`,
+    `Updated ${BLOG_PACKAGE_DIRS.length} blog packages, ${syncedManifests} plugin manifests + root package.json to v${nextVersion}${sdkVersion ? ` (SDK ${sdkVersion})` : ""}`,
   );
 }
 

@@ -5,10 +5,10 @@ import {
   registerServerErrors,
   registerTranslations,
 } from "@openrin/i18n";
-import { blogTranslations as enTranslations } from "./dictionaries/en/index.ts";
-import { blogTranslations as jaTranslations } from "./dictionaries/ja/index.ts";
-import { blogTranslations as zhCNTranslations } from "./dictionaries/zh-CN/index.ts";
-import { blogTranslations as zhTWTranslations } from "./dictionaries/zh-TW/index.ts";
+import { blogTranslations as enTranslations } from "./dictionaries/en.ts";
+import { blogTranslations as jaTranslations } from "./dictionaries/ja.ts";
+import { blogTranslations as zhCNTranslations } from "./dictionaries/zh-CN.ts";
+import { blogTranslations as zhTWTranslations } from "./dictionaries/zh-TW.ts";
 import { blogServerErrors as enErrors } from "./errors/en.ts";
 import { blogServerErrors as jaErrors } from "./errors/ja.ts";
 import { blogServerErrors as zhCNErrors } from "./errors/zh-CN.ts";

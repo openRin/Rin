@@ -14,6 +14,9 @@ import type {
 import type { PublicSiteConfig, SupportedLocale } from "@openrin/contracts/lite";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
 import type { RinTheme, ThemeBaseSlots, ThemeSiteViewModel } from "@openrin/theme-sdk";
+import { registerEntriesPublicI18n } from "./i18n/public.ts";
+
+registerEntriesPublicI18n();
 
 const PAGE_PATH_RE = /^\/page\/([1-9]\d{0,4})$/;
 const DETAIL_PATH_RE = /^\/(?:(post)\/)?([^/]+)$/;

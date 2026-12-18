@@ -1,7 +1,7 @@
 import type { FriendDTO } from "@openrin/blog-core/contracts";
-import { loadBlogPublicTranslator } from "@openrin/blog-core/i18n/async";
 import type { SupportedLocale } from "@openrin/contracts/lite";
 import { createDialog, createTurnstileWidget, el, showToast } from "@openrin/ui/dom";
+import { loadFriendsPublicTranslator } from "./i18n/island-async.ts";
 import { createFriendAvatarUpload } from "./island/friend-avatar-upload.ts";
 
 export interface FriendApplyIslandProps {
@@ -13,7 +13,7 @@ export async function mountFriendApplyIsland(
   root: HTMLElement,
   props: FriendApplyIslandProps,
 ): Promise<void> {
-  const t = await loadBlogPublicTranslator(props.locale);
+  const t = await loadFriendsPublicTranslator(props.locale);
 
   let submitting = false;
   let turnstileToken = "";

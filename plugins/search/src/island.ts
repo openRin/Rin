@@ -1,9 +1,9 @@
 import type { SearchHitDTO, SearchResponseDTO } from "@openrin/blog-core/contracts";
-import { loadBlogPublicTranslator } from "@openrin/blog-core/i18n/async";
 import { LOCALE_LABELS, type SupportedLocale } from "@openrin/contracts/lite";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { el, lucideSvg, showToast } from "@openrin/ui/dom";
 import { Search } from "lucide";
+import { loadSearchPublicTranslator } from "./i18n/island-async.ts";
 
 export interface SearchIslandProps {
   locale: SupportedLocale;
@@ -15,7 +15,7 @@ export async function mountSearchIsland(
   root: HTMLElement,
   props: SearchIslandProps,
 ): Promise<void> {
-  const t = await loadBlogPublicTranslator(props.locale);
+  const t = await loadSearchPublicTranslator(props.locale);
   let query = props.initialQuery ?? "";
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let requestSeq = 0;

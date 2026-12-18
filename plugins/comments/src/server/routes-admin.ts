@@ -10,6 +10,7 @@ import { prepUpdate, type TableRow } from "@openrin/db";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
+import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { parseIdParam, parseOptionalPagination } from "@openrin/server/utils";
 import {
@@ -143,7 +144,7 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
           } as never,
         );
       }
-      c.header("X-Rin-Cache-Scope", `comment:${updatedRow.entry_id}`);
+      setCacheScope(c, resourceCacheScope("comment", updatedRow.entry_id));
       return c.json({
         ok: true,
         status: updatedRow.status as CommentStatus,
@@ -194,7 +195,10 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
         } as never,
       );
     }
-    c.header("X-Rin-Cache-Scope", `comment:${deletedRow.entry_id}`);
+    setCacheScope(
+      c,
+      deletedRow.entry_id ? resourceCacheScope("comment", deletedRow.entry_id) : "none",
+    );
     return c.json({ ok: true, entryId: deletedRow.entry_id, cacheEpoch });
   });
 

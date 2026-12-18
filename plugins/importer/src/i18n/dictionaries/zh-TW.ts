@@ -1,0 +1,31 @@
+export const importerAdmin = {
+  admin: {
+    importer: "內容匯入",
+  },
+  adminImporter: {
+    tabMarkdown: "Markdown",
+    tabWordPress: "WordPress XML",
+    tabRinArchive: "Rin 備份包 (.zip)",
+    exportBackup: "匯出備份 (.zip)",
+    selectScopes: "選擇要匯入的內容",
+    scopeEntries: "文章與頁面",
+    scopeMoments: "動態",
+    scopeFriends: "友鏈",
+    scopeComments: "評論",
+    selectAtLeastOne: "請至少選擇一項要匯入的內容",
+    uploadDropHint: "點擊或拖曳檔案到此處上傳",
+    archiveHint: "支援 Rin 匯出的 .zip 備份包（含文章、圖片、別名、動態、評論與友鏈）",
+    archiveMissing: "請先選擇要匯入的 .zip 備份壓縮包",
+    mediaLine: "已匯入 {{count}} 張圖片到媒體儲存",
+    filesReady: "已準備 {{count}} 個檔案",
+    mdPlaceholder: "---\ntitle: 範例文章\nslug: example\ntags: [rin, blog]\n---\n內文...",
+    wpPlaceholder: "貼上 WordPress WXR XML 內容...",
+    runImport: "開始匯入",
+    importing: "匯入中...",
+    completed: "匯入完成",
+    summaryLine:
+      "文章: {{entries}} · 動態: {{moments}} · 友鏈: {{friends}} · 評論: {{comments}} · 略過: {{skipped}}",
+    errorsPrefix: "錯誤：",
+    importFailed: "匯入失敗",
+  },
+} as const;

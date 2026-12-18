@@ -137,14 +137,14 @@ export function useFriendsActions(opts: {
     if (f.status !== "rejected") {
       menu.push({
         id: "reject",
-        label: t("adminComments.reject"),
+        label: t("adminFriends.batchReject"),
         icon: X,
         tone: "danger",
         onSelect: async () => {
           const ok = await confirmDialog({
             title: t("adminConfirm.rejectFriendTitle"),
             description: t("adminConfirm.rejectFriendDesc", { name: f.name }),
-            confirmLabel: t("adminComments.reject"),
+            confirmLabel: t("adminFriends.batchReject"),
             cancelLabel: t("common.cancel"),
             tone: "danger",
           });

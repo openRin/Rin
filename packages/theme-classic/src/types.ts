@@ -1,6 +1,36 @@
-import type {} from "@openrin/blog-core/i18n";
 import type { EntryFeatures, RenderMode, SupportedLocale, TocItem } from "@openrin/contracts/lite";
 import type { SsrNode, ThemeBaseSlots, ThemeSiteViewModel } from "@openrin/theme-sdk";
+
+declare module "@openrin/i18n" {
+  interface I18nKeyRegistry {
+    readonly "nav.search": true;
+    readonly "entry.readingTime": true;
+    readonly "entry.publishedOn": true;
+    readonly "entry.updatedOn": true;
+    readonly "entry.pinned": true;
+    readonly "entry.untranslatedNotice": true;
+    readonly "entry.emptyPosts": true;
+    readonly "entry.aiSummaryTitle": true;
+    readonly "archive.title": true;
+    readonly "archive.subtitle": true;
+    readonly "archive.empty": true;
+    readonly "archive.postCount": true;
+    readonly "tags.title": true;
+    readonly "tags.subtitle": true;
+    readonly "tags.empty": true;
+    readonly "tags.detailTitle": true;
+    readonly "tags.emptyDetail": true;
+    readonly "moments.title": true;
+    readonly "moments.subtitle": true;
+    readonly "moments.empty": true;
+    readonly "friends.title": true;
+    readonly "friends.subtitle": true;
+    readonly "friends.empty": true;
+    readonly "friends.applyTitle": true;
+    readonly "search.title": true;
+    readonly "search.subtitle": true;
+  }
+}
 
 export interface TagDTO {
   id: number;

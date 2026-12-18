@@ -134,8 +134,6 @@ const mirrorCompleted = computed(() => mirrorJob.value?.completed ?? 0);
 </template>
 
 <style scoped lang="less">
-@import (reference) "@openrin/ui/styles/tokens.less";
-
 .rin-mirror-float {
   position: fixed;
   right: 1rem;

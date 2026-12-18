@@ -183,7 +183,7 @@ function healthLabel(health: FriendDTO["healthStatus"]): string {
               v-if="f.status !== 'approved'"
               size="sm"
               variant="ghost"
-              :title="t('adminComments.approve')"
+              :title="t('adminFriends.batchApprove')"
               @click="setStatus(f.id, 'approved')"
             >
               <Check :size="14" class="rin-text" data-tone="success" />

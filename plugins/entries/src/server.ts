@@ -9,6 +9,7 @@ import { resolveWorkersAi } from "@openrin/server/bindings";
 import { registerMcpToolList } from "@openrin/server/mcp-helpers";
 import { createJsonSettingsSection } from "@openrin/server/settings";
 import { DEFAULT_AI_CONFIG, type StoredAiConfig } from "@openrin/server/settings-store";
+import { registerEntriesServerErrors } from "./i18n/server-errors.ts";
 import { ENTRIES_MCP_TOOLS } from "./server/mcp-tools.ts";
 import { ENTRY_NOTIFICATION_EVENTS } from "./server/notification-events.ts";
 import {
@@ -17,6 +18,7 @@ import {
 } from "./server/translation-compile.ts";
 
 registerBlogPublicI18n();
+registerEntriesServerErrors();
 
 const aiSettingsSection = createJsonSettingsSection<StoredAiConfig>({
   id: "ai",

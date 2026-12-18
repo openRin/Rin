@@ -3,12 +3,14 @@ import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import { Image } from "lucide-vue-next";
 import ArticleImagePickerDialog from "./admin/ArticleImagePickerDialog.vue";
 import StorageSettingsSection from "./admin/StorageSettingsSection.vue";
+import { loadMediaAdminLocale } from "./i18n/admin-async.ts";
 
 export const mediaAdminPlugin = defineAdminPlugin({
   id: "media",
   inject: ["admin"],
   apply(ctx) {
     const admin = ctx.require("admin");
+    ctx.onDispose(admin.addLocaleLoader(loadMediaAdminLocale));
     ctx.provide("media", {
       ImagePickerDialog: ArticleImagePickerDialog,
     });

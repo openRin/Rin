@@ -1,5 +1,4 @@
-import { buildLocalizedPath } from "@openrin/i18n/routing";
-import { Surface, type ThemePageProps } from "@openrin/theme-sdk";
+import { buildPaginationHref, Surface, type ThemePageProps } from "@openrin/theme-sdk";
 import { Column, Grid, RinEmptyState, Row, Text } from "@openrin/ui/ssr";
 import { FeedCard } from "../components/FeedCard.tsx";
 import { getClassicLabels } from "../labels.ts";
@@ -15,10 +14,8 @@ export function Home({ model, slots, render }: ThemePageProps<HomePageViewModel>
   const hasAnyCover = showCover && entries.some((entry) => Boolean(entry.coverImage));
   const hasAnyTags = entries.some((entry) => entry.tags.length > 0);
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const pageUrl = (p: number) =>
-    buildLocalizedPath(p === 1 ? "/" : `/page/${p}`, site.locale, site.defaultLocale);
-  const prevHref = page > 1 ? pageUrl(page - 1) : null;
-  const nextHref = page < totalPages ? pageUrl(page + 1) : null;
+  const prevHref = page > 1 ? buildPaginationHref(page - 1, site) : null;
+  const nextHref = page < totalPages ? buildPaginationHref(page + 1, site) : null;
 
   return (
     <BaseLayout site={site} render={render} headerActions={slots.headerActions}>

@@ -160,10 +160,20 @@ export function buildPublishManifest(
   };
 }
 
-export function copyPluginManifest(pkgDir: string, distDir: string): void {
+export function syncPluginManifestVersion(pkgDir: string, version: string): boolean {
+  const manifestPath = resolve(pkgDir, "rin.plugin.json");
+  if (!existsSync(manifestPath)) return false;
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as Record<string, unknown>;
+  manifest.version = version;
+  writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  return true;
+}
+
+export function copyPluginManifest(pkgDir: string, distDir: string, version?: string): void {
   const manifestPath = resolve(pkgDir, "rin.plugin.json");
   if (!existsSync(manifestPath)) return;
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as Record<string, unknown>;
+  if (version) manifest.version = version;
   const rewriteRel = (v: unknown) =>
     typeof v === "string" ? v.replace(/^\.\/src\//, "./").replace(/\.(ts|tsx)$/, ".js") : v;
 

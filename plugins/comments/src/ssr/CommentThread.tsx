@@ -1,7 +1,7 @@
 /** @jsxImportSource @openrin/jsx */
 import type { CommentDTO } from "@openrin/blog-core/contracts";
 import type { TranslateFn } from "@openrin/i18n/async";
-import { Avatar, Surface } from "@openrin/theme-sdk";
+import { Avatar } from "@openrin/theme-sdk";
 import { Badge, Column, Icon, Row, Text } from "@openrin/ui/ssr";
 import { Reply } from "lucide";
 
@@ -69,10 +69,8 @@ export function CommentThread({ comment, byId, childrenByParent, depth, t, visit
             data-rin-comment-reply-name={comment.authorName}
             data-rin-island-trigger="Comments"
           >
-            <Icon icon={Reply} size={12} />
-            <Text size="xs" tone="muted">
-              {t("comments.reply")}
-            </Text>
+            <Icon icon={Reply} size={12} class="rin-comment-reply-icon" />
+            <span>{t("comments.reply")}</span>
           </button>
         </Row>
       </Row>
@@ -83,15 +81,15 @@ export function CommentThread({ comment, byId, childrenByParent, depth, t, visit
         </a>
       )}
 
-      <Text as="p" size="sm" class="rin-comment-body" data-rin-comment-body="">
+      <p class="rin-comment-body" data-rin-comment-body="">
         {comment.content}
-      </Text>
+      </p>
     </Column>
   );
 
   const replyList =
     replies.length > 0 ? (
-      <Column as="ol" gap={3} data-rin-comment-replies="" class={replyListClass}>
+      <ol data-rin-comment-replies="" class={replyListClass}>
         {replies.map((reply) => (
           <CommentThread
             key={reply.id}
@@ -103,7 +101,7 @@ export function CommentThread({ comment, byId, childrenByParent, depth, t, visit
             visitedIds={nextVisited}
           />
         ))}
-      </Column>
+      </ol>
     ) : null;
 
   return (
@@ -114,10 +112,10 @@ export function CommentThread({ comment, byId, childrenByParent, depth, t, visit
           {replyList}
         </>
       ) : (
-        <Surface as="article" variant="bordered" padding="sm" class="rin-comment-card">
+        <article class="rin-comment-card">
           {content}
           {replyList}
-        </Surface>
+        </article>
       )}
     </li>
   );

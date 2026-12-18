@@ -13,6 +13,7 @@ import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { StoredTurnstilePublic, TurnstileService } from "@openrin/plugin-turnstile/server";
 import type { ServerEnv } from "@openrin/server";
 import { resolveTaskQueue } from "@openrin/server/bindings";
+import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { rateLimit } from "@openrin/server/rate-limit";
 import { enqueueTask } from "@openrin/server/task-queue";
@@ -283,11 +284,9 @@ export function createPublicCommentsRoutes(
         })
         .catch(() => {});
 
-      if (emitPromise) {
-        await emitPromise;
-      }
-
-      c.header("X-Rin-Cache-Scope", status === "approved" ? `comment:${row.entry_id}` : "none");
+      if (emitPromise) await emitPromise;
+      const scope = status === "approved" ? resourceCacheScope("comment", row.entry_id) : "none";
+      setCacheScope(c, scope);
       return c.json({ comment: dto }, 201);
     },
   );

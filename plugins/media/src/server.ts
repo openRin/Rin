@@ -10,8 +10,11 @@ import { invalidateMetaSettingCaches } from "@openrin/server/meta";
 import { createJsonSettingsSection } from "@openrin/server/settings";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "@openrin/server/settings-store";
 import { normalizeHttpUrl } from "@openrin/server/storage";
+import { registerMediaServerErrors } from "./i18n/server-errors.ts";
 import { MEDIA_MIGRATIONS } from "./migrations.ts";
 import { MEDIA_MCP_TOOLS } from "./server/mcp-tools.ts";
+
+registerMediaServerErrors();
 
 export { MEDIA_MIGRATIONS };
 

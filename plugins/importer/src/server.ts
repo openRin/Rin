@@ -1,4 +1,7 @@
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
+import { registerImporterServerErrors } from "./i18n/server-errors.ts";
+
+registerImporterServerErrors();
 
 export const importerServerPlugin = defineServerPlugin({
   id: "importer",

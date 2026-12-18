@@ -45,7 +45,7 @@ export function formatRefLabel(t: TranslateFn, refItem: MediaReferenceDTO): stri
     case "friends_notice":
       return t("adminMedia.refFriendsNotice");
     case "comment":
-      return `${t("admin.comments")}: ${refItem.label}`;
+      return `${t("adminModules.mod_comments")}: ${refItem.label}`;
     case "setting":
       return `${t("admin.settings")}: ${refItem.label}`;
     default:

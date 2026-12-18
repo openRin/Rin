@@ -14,7 +14,7 @@ import { chunkArray, prepDelete, prepInsert, prepUpdate, type TableRow } from "@
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
-import { cacheScopeMiddleware } from "@openrin/server/cache-scope";
+import { cacheScopeMiddleware, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { parseIdParam, parseOptionalPagination } from "@openrin/server/utils";
 import { localizeFriendAvatars } from "./friends-avatars.ts";
@@ -155,7 +155,7 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
       const input = c.req.valid<InferOutput<typeof LocalizeFriendAvatarsSchema>>("json");
       const result = await localizeFriendAvatars(c, input.ids, { emit });
       if (result.localizedCount === 0) {
-        c.header("X-Rin-Cache-Scope", "none");
+        setCacheScope(c, "none");
       }
       return c.json(result);
     },

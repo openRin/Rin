@@ -1,8 +1,8 @@
 import type { CommentDTO } from "@openrin/blog-core/contracts";
-import { loadBlogPublicTranslator } from "@openrin/blog-core/i18n/async";
 import type { AuthMeResponse, SupportedLocale, UserDTO } from "@openrin/contracts/lite";
 import { createDialog, createTurnstileWidget, el, lucideSvg, showToast } from "@openrin/ui/dom";
 import { Send } from "lucide";
+import { loadCommentsPublicTranslator } from "./i18n/island-async.ts";
 import { appendCommentToThread, renderCommentIdentity } from "./island/island-dom.ts";
 
 export interface CommentsIslandProps {
@@ -15,7 +15,7 @@ export async function mountCommentsIsland(
   _root: HTMLElement,
   props: CommentsIslandProps,
 ): Promise<void> {
-  const t = await loadBlogPublicTranslator(props.locale);
+  const t = await loadCommentsPublicTranslator(props.locale);
   const draftKey = `rin-comment-draft-${props.entryId}`;
 
   let currentUser: UserDTO | null = null;
@@ -116,7 +116,7 @@ export async function mountCommentsIsland(
         event.preventDefault();
         if (submitting || !contentInput.value.trim()) return;
         if (props.turnstileSiteKey && currentUser?.role !== "admin" && !turnstileToken) {
-          showToast(t("friends.turnstileRequired"), "error");
+          showToast(t("comments.turnstileRequired"), "error");
           return;
         }
         submitting = true;

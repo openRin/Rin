@@ -1,11 +1,13 @@
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import { Upload } from "lucide-vue-next";
+import { loadImporterAdminLocale } from "./i18n/admin-async.ts";
 
 export const importerAdminPlugin = defineAdminPlugin({
   id: "importer",
   inject: ["admin"],
   apply(ctx) {
     const admin = ctx.require("admin");
+    ctx.onDispose(admin.addLocaleLoader(loadImporterAdminLocale));
     ctx.onDispose(
       admin.addRoute({
         path: "/import",

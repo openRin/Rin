@@ -8,7 +8,10 @@ import {
 } from "@openrin/plugin-kernel/ssr";
 import type { RinTheme, ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { Column, Container, Text } from "@openrin/ui/ssr";
+import { registerFriendsPublicI18n } from "./i18n/public.ts";
 import { fetchFriendsPageFast } from "./server/fast-reader.ts";
+
+registerFriendsPublicI18n();
 
 export const friendsSsrPlugin = defineSsrPlugin({
   id: "friends",
