@@ -158,6 +158,7 @@ export const entriesServerPlugin = defineServerPlugin({
           title: payload.title?.trim() || payload.slug,
           type: payload.type,
           status: "published",
+          ...(payload.siteOrigin ? { siteOrigin: payload.siteOrigin } : {}),
         });
       });
     });

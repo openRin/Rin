@@ -245,10 +245,12 @@ export function createPublicCommentsRoutes(
           ? (parentRow.user_display_name || parentRow.guest_name || "").trim()
           : "";
         const parentContent = parentRow ? truncateCommentExcerpt(parentRow.content) : "";
+        const siteOrigin = c.env.SITE_ORIGIN?.trim() || new URL(c.req.url).origin;
         await enqueueTask(c.env, {
           type: "notifications:dispatch",
           data: {
             event,
+            siteOrigin,
             payload: {
               comment: dto,
               entrySlug: entry.slug,

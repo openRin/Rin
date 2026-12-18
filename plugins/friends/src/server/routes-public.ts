@@ -251,9 +251,10 @@ export function createPublicFriendsRoutes(
 
       const dto = toFriendDto(row);
       if (resolveTaskQueue(c.env)) {
+        const siteOrigin = c.env.SITE_ORIGIN?.trim() || new URL(c.req.url).origin;
         await enqueueTask(c.env, {
           type: "notifications:dispatch",
-          data: { event: "friend.applied", payload: { friend: dto } },
+          data: { event: "friend.applied", siteOrigin, payload: { friend: dto } },
         }).catch(() => {});
       }
 

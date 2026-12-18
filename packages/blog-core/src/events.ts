@@ -84,6 +84,7 @@ declare module "@openrin/plugin-kernel" {
       readonly db?: RinD1Database;
       readonly env?: Record<string, unknown>;
       readonly defaultLocale?: string;
+      readonly siteOrigin?: string;
       entryId: number;
       slug: string;
       title?: string;

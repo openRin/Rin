@@ -128,38 +128,38 @@ const PENDING_TEMPLATES: Record<SupportedLocale, NotificationEventTemplate> = {
 const REPLIED_TEMPLATES: Record<SupportedLocale, NotificationEventTemplate> = {
   "zh-CN": {
     subject: "[{{siteName}}] 《{{entryTitle}}》收到新回复",
-    body: "{{author}} 回复了 {{parentAuthor}} 在《{{entryTitle}}》下的评论：\n\n{{content}}\n\n查看回复：{{url}}\n时间：{{timestamp}}",
+    body: "{{author}} 回复了 {{parentAuthor}} 在《{{entryTitle}}》下的评论：\n\n{{content}}\n\n查看回复：{{url}}\n后台管理：{{adminUrl}}\n时间：{{timestamp}}",
   },
   "zh-TW": {
     subject: "[{{siteName}}] 《{{entryTitle}}》收到新回覆",
-    body: "{{author}} 回覆了 {{parentAuthor}} 在《{{entryTitle}}》下的留言：\n\n{{content}}\n\n查看回覆：{{url}}\n時間：{{timestamp}}",
+    body: "{{author}} 回覆了 {{parentAuthor}} 在《{{entryTitle}}》下的留言：\n\n{{content}}\n\n查看回覆：{{url}}\n後台管理：{{adminUrl}}\n時間：{{timestamp}}",
   },
   en: {
     subject: '[{{siteName}}] New reply on "{{entryTitle}}"',
-    body: '{{author}} replied to {{parentAuthor}} on "{{entryTitle}}":\n\n{{content}}\n\nView reply: {{url}}\nTime: {{timestamp}}',
+    body: '{{author}} replied to {{parentAuthor}} on "{{entryTitle}}":\n\n{{content}}\n\nView reply: {{url}}\nManage in admin: {{adminUrl}}\nTime: {{timestamp}}',
   },
   ja: {
     subject: "[{{siteName}}] 「{{entryTitle}}」に新しい返信",
-    body: "{{author}} が「{{entryTitle}}」で {{parentAuthor}} のコメントに返信しました：\n\n{{content}}\n\n返信を見る：{{url}}\n時刻：{{timestamp}}",
+    body: "{{author}} が「{{entryTitle}}」で {{parentAuthor}} のコメントに返信しました：\n\n{{content}}\n\n返信を見る：{{url}}\n管理画面：{{adminUrl}}\n時刻：{{timestamp}}",
   },
 };
 
 const CREATED_TEMPLATES: Record<SupportedLocale, NotificationEventTemplate> = {
   "zh-CN": {
     subject: "[{{siteName}}] 《{{entryTitle}}》收到新留言",
-    body: "{{author}} 在《{{entryTitle}}》留下了新评论：\n\n{{content}}\n\n查看评论：{{url}}\n时间：{{timestamp}}",
+    body: "{{author}} 在《{{entryTitle}}》留下了新评论：\n\n{{content}}\n\n查看评论：{{url}}\n后台管理：{{adminUrl}}\n时间：{{timestamp}}",
   },
   "zh-TW": {
     subject: "[{{siteName}}] 《{{entryTitle}}》收到新留言",
-    body: "{{author}} 在《{{entryTitle}}》留下了新留言：\n\n{{content}}\n\n查看留言：{{url}}\n時間：{{timestamp}}",
+    body: "{{author}} 在《{{entryTitle}}》留下了新留言：\n\n{{content}}\n\n查看留言：{{url}}\n後台管理：{{adminUrl}}\n時間：{{timestamp}}",
   },
   en: {
     subject: '[{{siteName}}] New comment on "{{entryTitle}}"',
-    body: '{{author}} left a new comment on "{{entryTitle}}":\n\n{{content}}\n\nView comment: {{url}}\nTime: {{timestamp}}',
+    body: '{{author}} left a new comment on "{{entryTitle}}":\n\n{{content}}\n\nView comment: {{url}}\nManage in admin: {{adminUrl}}\nTime: {{timestamp}}',
   },
   ja: {
     subject: "[{{siteName}}] 「{{entryTitle}}」に新しいコメント",
-    body: "{{author}} が「{{entryTitle}}」に新しいコメントを投稿しました：\n\n{{content}}\n\nコメントを見る：{{url}}\n時刻：{{timestamp}}",
+    body: "{{author}} が「{{entryTitle}}」に新しいコメントを投稿しました：\n\n{{content}}\n\nコメントを見る：{{url}}\n管理画面：{{adminUrl}}\n時刻：{{timestamp}}",
   },
 };
 

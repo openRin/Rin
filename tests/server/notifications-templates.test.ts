@@ -297,14 +297,16 @@ describe("Notification Templates & Queue AOT Dispatch (#603)", () => {
       3,
     );
 
-    // Bodies must be distinct, contain accurate URLs, adminUrl for pending, and Asia/Shanghai UTC+8 timestamp
+    // Bodies must be distinct, contain accurate URLs, adminUrl, and Asia/Shanghai UTC+8 timestamp
     expect(createdNotif.text).toContain("小明 在《边缘架构指南》留下了新评论：");
     expect(createdNotif.text).toContain("https://rin.example.com/post/edge-guide#comments");
+    expect(createdNotif.text).toContain("https://rin.example.com/admin/comments");
     expect(createdNotif.text).toContain("(UTC+8)");
 
     expect(repliedNotif.text).toContain("小红 回复了 小明 在《边缘架构指南》下的评论：");
     expect(repliedNotif.text).toContain("完全同意你的看法！");
     expect(repliedNotif.text).toContain("https://rin.example.com/post/edge-guide#comments");
+    expect(repliedNotif.text).toContain("https://rin.example.com/admin/comments");
     expect(repliedNotif.text).toContain("(UTC+8)");
     expect(String(repliedNotif.payload.parentContent ?? "").length).toBeLessThanOrEqual(121);
     expect(String(repliedNotif.payload.parentContent ?? "")).toEndWith("…");
@@ -516,5 +518,81 @@ describe("Notification Templates & Queue AOT Dispatch (#603)", () => {
     expect(pageNotif.subject).toBe("[Rin 博客] 新文章发布：《我的设备清单》");
     expect(pageNotif.text).toContain("阅读全文：https://rin.example.com/uses");
     expect(pageNotif.text).toContain("(UTC+8)");
+  });
+
+  test("falls back to request origin when env.SITE_ORIGIN is unset (#614)", async () => {
+    const { sqlite, app, env, captured, adminHeaders, drainQueue } = await setupNotificationTestApp(
+      {
+        locale: "en",
+        timezone: "UTC",
+        siteName: "Workers Blog",
+        siteOrigin: "",
+        requireApproval: false,
+      },
+    );
+    const now = new Date().toISOString();
+    sqlite
+      .prepare(
+        "INSERT INTO entries (id, slug, type, status, author_id, published_at, created_at, updated_at) VALUES (1, 'edge-post', 'post', 'published', 1, ?, ?, ?)",
+      )
+      .run(now, now, now);
+    sqlite
+      .prepare(
+        "INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, rendered_html, sort_order, updated_at) VALUES (1, 'en', 'Edge Post', '', 'body', '<p>body</p>', 0, ?)",
+      )
+      .run(now);
+
+    const commentRes = await app.fetch(
+      new Request("https://demo.rin.workers.dev/v1/comments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ entryId: 1, guestName: "Alice", content: "Hello from workers.dev" }),
+      }),
+      env,
+    );
+    expect(commentRes.status).toBe(201);
+
+    const friendRes = await app.fetch(
+      new Request("https://demo.rin.workers.dev/v1/friends/apply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "Peer Blog",
+          description: "Edge notes",
+          siteUrl: "https://peer.example.org",
+          avatarUrl: "https://peer.example.org/avatar.png",
+        }),
+      }),
+      env,
+    );
+    expect(friendRes.status).toBe(201);
+
+    const entryRes = await app.fetch(
+      new Request("https://demo.rin.workers.dev/v1/admin/entries", {
+        method: "POST",
+        headers: adminHeaders,
+        body: JSON.stringify({
+          slug: "launch-day",
+          type: "post",
+          status: "published",
+          translations: [{ locale: "en", title: "Launch Day", summary: "", contentMd: "Hello!" }],
+        }),
+      }),
+      env,
+    );
+    expect(entryRes.status).toBe(201);
+
+    await drainQueue();
+
+    const commentNotif = captured.find((n) => n.event === "comment.created")!;
+    expect(commentNotif.text).toContain("https://demo.rin.workers.dev/post/edge-post#comments");
+    expect(commentNotif.text).toContain("https://demo.rin.workers.dev/admin/comments");
+    expect(commentNotif.html).toContain('href="https://demo.rin.workers.dev/admin/comments"');
+
+    const friendNotif = captured.find((n) => n.event === "friend.applied")!;
+    expect(friendNotif.text).toContain("https://demo.rin.workers.dev/admin/friends");
+
+    const entryNotif = captured.find((n) => n.event === "entry.published")!;
+    expect(entryNotif.text).toContain("https://demo.rin.workers.dev/post/launch-day");
   });
 });

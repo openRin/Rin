@@ -195,6 +195,7 @@ export function registerEntryCreateRoute(
         await host.kernel.events.parallel("entry:after-publish", {
           db: db as unknown as RinD1Database,
           env: c.env as unknown as Record<string, unknown>,
+          siteOrigin: c.env.SITE_ORIGIN?.trim() || new URL(c.req.url).origin,
           entryId: created.id,
           slug: finalSlug,
           title: refLabel,
