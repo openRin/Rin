@@ -10,12 +10,12 @@ import type {
   EntrySummaryDTO,
   EntryType,
   TagDTO,
-} from "./contracts/index.ts";
+} from "../contracts/index.ts";
 import {
   estimateReadingMinutesFromLengths,
   type FastD1Client,
   resolveVariantUrlOrOriginal,
-} from "./fast-reader-shared.ts";
+} from "./shared.ts";
 
 export interface FastBatchState {
   tagsByEntry?: Map<number, TagDTO[]>;

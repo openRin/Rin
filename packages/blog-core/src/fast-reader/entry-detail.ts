@@ -14,13 +14,13 @@ import type {
   EntryStatsDTO,
   EntryStatus,
   EntryType,
-} from "./contracts/index.ts";
+} from "../contracts/index.ts";
 import {
   type FastBatchContributor,
   type FastBatchState,
   PUBLIC_ENTRY_VIEWABLE_SQL,
   type RawEntryListRow,
-} from "./fast-reader-entries.ts";
+} from "./entries.ts";
 import {
   appendSiteBatch,
   estimateReadingMinutes,
@@ -30,7 +30,7 @@ import {
   parseSiteBatch,
   resolveVariantUrlOrOriginal,
   safeJson,
-} from "./fast-reader-shared.ts";
+} from "./shared.ts";
 
 interface RawEntryDetailTrRow {
   entry_id: number;

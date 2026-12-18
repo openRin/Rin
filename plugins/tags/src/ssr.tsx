@@ -12,7 +12,7 @@ import {
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
 import type { RinTheme, ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { Column, Container, RinEmptyState, Row, Text } from "@openrin/ui/ssr";
-import { tagsEntriesContributor, tagsEntryContributor } from "./contributors.ts";
+import { tagsEntriesContributor, tagsEntryContributor } from "./server/contributors.ts";
 
 export default defineSsrPlugin({
   id: "tags",

@@ -15,7 +15,7 @@ The workspace is organized as a strict downward Acyclic DAG across six layers:
 
 Community themes (such as [Shiue](https://github.com/openRin/theme-shiue)) and plugins live in their own repositories and are bundled in at build time via `RIN_PLUGINS`.
 
-> **Standalone SDK Repository ([`openRin/sdk`](https://github.com/openRin/sdk))**: All 13 foundational packages (`@openrin/contracts`, `@openrin/jsx`, `@openrin/db`, `@openrin/plugin-kernel`, `@openrin/edge-core`, `@openrin/i18n`, `@openrin/markdown`, `@openrin/ui`, `@openrin/theme-sdk`, `@openrin/core`, `@openrin/server`, `@openrin/admin-runtime`, and `@openrin/admin-ui`) are maintained and published from `openRin/sdk` and consumed at exact pinned npm versions (currently `1.0.1-alpha13`), keeping lower layers stable while application repos (`openRin/Rin`, `openRin/stats`, `openRin/docs`) focus strictly on domain packages and plugins.
+> **Standalone SDK Repository ([`openRin/sdk`](https://github.com/openRin/sdk))**: All 25 shared packages (foundation primitives, edge kernel, core/theme/admin runtimes, empty-shell server, 9 platform core plugins, `@openrin/web-host`, `@openrin/admin-app`, and `@openrin/cli`) are maintained and published from `openRin/sdk` and consumed at exact pinned npm versions (currently `1.0.1-alpha17`), keeping lower layers cleanly decoupled while application repos (`openRin/Rin`, `openRin/stats`, `openRin/docs`) focus strictly on domain packages and plugins.
 
 ```mermaid
 flowchart TB

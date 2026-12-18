@@ -4,7 +4,7 @@ import type {
   SupportedLocale,
 } from "@openrin/contracts/lite";
 import { DEFAULT_PUBLIC_SITE_CONFIG } from "@openrin/core";
-import type { EntrySummaryDTO, EntryType, TagDTO } from "./contracts/index.ts";
+import type { EntrySummaryDTO, EntryType, TagDTO } from "../contracts/index.ts";
 import {
   buildPublishedWhereAndArgs,
   type FastBatchContributor,
@@ -16,13 +16,8 @@ import {
   type RawEntryLightTrRow,
   type RawEntryListRow,
   SQL_NOW_UTC,
-} from "./fast-reader-entry-rows.ts";
-import {
-  appendSiteBatch,
-  getReadSession,
-  isMissingTableError,
-  parseSiteBatch,
-} from "./fast-reader-shared.ts";
+} from "./entry-rows.ts";
+import { appendSiteBatch, getReadSession, isMissingTableError, parseSiteBatch } from "./shared.ts";
 
 export {
   type FastBatchContributor,

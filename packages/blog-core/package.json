@@ -9,10 +9,10 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts/index.ts",
-    "./entry-fts": "./src/entry-fts.ts",
-    "./entry-tags": "./src/entry-tags.ts",
+    "./entry-fts": "./src/entries/entry-fts.ts",
+    "./entry-tags": "./src/entries/entry-tags.ts",
     "./events": "./src/events.ts",
-    "./fast-reader": "./src/fast-reader.ts",
+    "./fast-reader": "./src/fast-reader/index.ts",
     "./i18n": "./src/i18n/index.ts",
     "./theme": "./src/theme.ts"
   },

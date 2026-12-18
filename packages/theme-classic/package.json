@@ -1,6 +1,6 @@
 {
   "name": "@openrin/theme-classic",
-  "version": "1.0.1-alpha8",
+  "version": "1.0.1-alpha17",
   "private": true,
   "sideEffects": false,
   "type": "module",

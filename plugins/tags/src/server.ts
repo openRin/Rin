@@ -2,8 +2,8 @@ import "@openrin/blog-core/events";
 import { PUBLIC_ENTRY_LISTED_SQL } from "@openrin/blog-core/fast-reader";
 import { chunkArray } from "@openrin/db";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
-import { tagsEntriesContributor, tagsEntryContributor } from "./contributors.ts";
 import { TAGS_MIGRATIONS } from "./migrations.ts";
+import { tagsEntriesContributor, tagsEntryContributor } from "./server/contributors.ts";
 
 export { TAGS_MIGRATIONS };
 
@@ -30,7 +30,7 @@ export const tagsServerPlugin = defineServerPlugin({
     const router = ctx.require("router");
 
     ctx.onDispose(
-      router.lazy("/v1/tags", () => import("./routes.ts").then((m) => m.createTagsRoutes())),
+      router.lazy("/v1/tags", () => import("./server/routes.ts").then((m) => m.createTagsRoutes())),
     );
 
     ctx.on("entry:write-batch", ({ entryId, isNew, body, nowIso, statements, db: reqDb }) => {

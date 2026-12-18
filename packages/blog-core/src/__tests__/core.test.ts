@@ -18,8 +18,8 @@ import {
 } from "../../../../plugins/media/src/server/fast-reader.ts";
 import { fetchMomentsPageFast } from "../../../../plugins/moments/src/server/fast-reader.ts";
 import { searchEntriesFast } from "../../../../plugins/search/src/server/fast-search.ts";
-import { tagsEntriesContributor } from "../../../../plugins/tags/src/contributors.ts";
-import type { FastBatchContributor } from "../fast-reader-entries.ts";
+import { tagsEntriesContributor } from "../../../../plugins/tags/src/server/contributors.ts";
+import type { FastBatchContributor } from "../fast-reader/entries.ts";
 import {
   canManageEntry,
   fetchEntryPageFast,

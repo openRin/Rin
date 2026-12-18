@@ -1,0 +1,124 @@
+# R2 Static Mirror
+
+`r2-mirror` (`@openrin/plugin-r2-mirror`) is Rin's write-through static site mirror and R2 cache-header configuration plugin. When a mirror R2 bucket (`SITE_BUCKET`) is bound, it pre-renders public SSR pages, RSS/Atom/JSON feeds, `sitemap.xml`, and `robots.txt` into R2 for ultra-fast static delivery. On content mutations, it uses `TASK_QUEUE` to incrementally or fully re-render affected paths in chunks and optionally purge Cloudflare Zone edge caches.
+
+## Architecture & Directory Layout
+
+Source lives in `plugins/r2-mirror/`. Its `package.json` exports `./types`, `./mirror`, and `./mirror-hooks` so the site's root `worker-hooks.ts` can wire it into `@openrin/web-host`:
+
+```text
+plugins/r2-mirror/
+├── rin-plugin.json
+├── package.json
+└── src/
+    ├── server.ts                            # Server entry: /v1/admin/mirror routes & r2Cache settings section
+    ├── admin.ts                             # Admin entry: settings cards, rebuild banner & response header hook
+    ├── server/
+    │   ├── routes.ts                        # GET /status and POST /sync admin routes
+    │   ├── mirror.ts                        # Mirror sync helpers re-export
+    │   ├── mirror-hooks.ts                  # Worker hooks: onApiKernelInit / onAfterApiMutation / onQueueBatch
+    │   ├── mirror-queue.ts                  # mirror:sync deduplication & coalescing dispatcher
+    │   └── types.ts                         # MirrorSyncHandler contract
+    ├── mirror/
+    │   ├── paths.ts                         # Path-to-R2-key mapping, mutation classifier & purge URL builder
+    │   ├── plan.ts                          # Incremental/full sync plan generator (with localized path expansion)
+    │   ├── render.ts                        # Internal SSR batch renderer writing to R2
+    │   ├── storage.ts                       # Manifest/progress/dirty markers, D1 bookmark sessions, admin favicon & Zone purge
+    │   ├── sync-chunked.ts                  # Chunked Queue state machine (mirror:render-batch / mirror:finalize)
+    │   ├── sync-direct.ts                   # Direct sync runner
+    │   └── types.ts                         # Manifest, progress, dirty key & batch size constants
+    └── admin/
+        ├── SiteMirrorSettingsSection.vue    # "Site Mirror" settings section
+        ├── SiteMirrorCard.vue               # Status summary, progress bar & manual full sync trigger
+        ├── R2CacheSettingsSection.vue       # R2 Cache-Control policy editor
+        ├── MirrorSystemNotice.vue           # Top-bar rebuild notice (shell:notices slot)
+        └── use-mirror-sync.ts               # Polling & rebuild-state reactive store
+```
+
+### Worker Lifecycle Integration (`worker-hooks.ts`)
+
+The site's root `worker-hooks.ts` binds three hooks into `@openrin/web-host`:
+
+1. `onApiKernelInit: registerMirrorKernelService` — Registers the `mirrorSync` kernel service so admin routes can enqueue full background rebuilds.
+2. `onAfterApiMutation: handleMirrorAfterApiMutation` — Inspects successful API mutations using `X-Rin-Cache-Scope` or `classifyMirrorMutation`:
+   - `scope === "none"` (analytics, media, tokens, notifications, migrations): ignored.
+   - `scope === "entry" | "comment" | "moments" | "friends"`: forwards `X-D1-Bookmark` (preserving D1 read-after-write consistency) and enqueues a `mirror:sync` incremental job.
+   - `scope === "full"` (site settings, theme switches, static pages, bulk entry edits): writes `_rin_mirror_dirty.json` to R2 and sets `X-Rin-Mirror-Rebuild-Required: 1` on the response so admins can trigger one consolidated full rebuild.
+3. `onQueueBatch: handleMirrorQueueBatch` — Consumes `mirror:sync`, `mirror:render-batch`, and `mirror:finalize`, and reacts to default queue tasks `entries:compile-translation` (triggers per-entry incremental sync) and `media:rewrite-urls` (marks mirror dirty).
+
+## Manifest & Capabilities
+
+| Field | Value |
+| --- | --- |
+| `manifestVersion` | `2` |
+| `id` | `r2-mirror` |
+| `kind` | `plugin` |
+| `defaultEnabled` | `true` |
+| `server` | `./src/server.ts` |
+| `admin` | `./src/admin.ts` |
+| `serverCapabilities.routes` | `["/v1/admin/mirror"]` |
+| `serverCapabilities.events` | `["admin:settings-sections"]` |
+
+Server dependencies: `inject: { required: ["router"], optional: ["mirrorSync"] }`.
+
+### Settings Section (`admin:settings-sections`)
+
+`src/server.ts` appends the `r2Cache` section stored in `site_settings` under `r2.cache` (`SETTING_KEYS.R2_CACHE_CONFIG`), controlling `Cache-Control` headers written to mirrored R2 objects and invalidating meta setting caches via `invalidateMetaSettingCaches` on write.
+
+## HTTP API, Queue & R2 Metadata Contracts
+
+### Admin HTTP API
+
+All routes require `site:manage`:
+
+| Method & Path | Description |
+| --- | --- |
+| `GET /api/v1/admin/mirror/status` | Returns `MirrorStatusDTO`: `bound`, `bindingName`, `initialized`, `pageCount`, `epoch`, `siteOrigin`, `job` (stale `running` jobs older than 120s are reported as timed-out failures), `needsRebuild`, and `dirtyUpdatedAt`. |
+| `POST /api/v1/admin/mirror/sync` | Enqueues a full mirror rebuild. Requires `SITE_BUCKET` and `TASK_QUEUE`. Supports `?background=1` and returns `202 Accepted` with the initial `job`. |
+
+### Queue Task Types
+
+| Task `type` | Behavior |
+| --- | --- |
+| `mirror:sync` | Entry point message; deduplicates by `origin + scope + entryId` within a batch and collapses into a single full rebuild if any message has `scope === "full"`. Small plans (`<= MIRROR_BATCH_SIZE`) finish inline; larger plans fan out into chunked messages. |
+| `mirror:render-batch` | Renders a slice of `MirrorJobPlan` paths starting at `offset` into R2 and updates `_rin_mirror_progress.json`. |
+| `mirror:finalize` | Deletes stale R2 keys, writes `_rin_mirror_manifest.json`, clears `_rin_mirror_dirty.json` (if no newer write intervened), and purges Cloudflare Zone URLs. |
+
+### R2 Key Mapping & Metadata Objects
+
+- **Path mapping (`mirror/paths.ts`)**:
+  - `/` -> `index.html`
+  - `/post/hello` -> `post/hello/index.html`
+  - `/en/archive` -> `en/archive/index.html`
+  - Exact feed/meta files (`robots.txt`, `sitemap.xml`, `rss.xml`, `atom.xml`, `feed.json`, and localized variants) keep their literal path as the R2 key.
+- **Metadata objects**:
+  - `_rin_mirror_manifest.json`: Current `epoch`, full mirrored key list, and `entryKeys` map.
+  - `_rin_mirror_progress.json`: Live progress for chunked background syncs.
+  - `_rin_mirror_dirty.json`: Tracks full-rebuild-required mutations.
+
+### Admin Slots & Response Header Hook
+
+`src/admin.ts` registers:
+- `settings:sections`: `site-mirror` (`order: 5`) and `r2-cache` (`order: 8`).
+- `shell:notices`: `mirror-notice` (`order: 20`), triggered when `onApiResponse` detects `X-Rin-Mirror-Rebuild-Required: 1` or when `admin:refresh-notices` fires.
+
+## Database Tables & Migrations
+
+No dedicated database tables or migrations. Cache policy lives in `site_settings` (`r2.cache`), while mirror manifests and job progress are stored in the bound R2 bucket.
+
+## Configuration & Extension Examples
+
+1. Bind `SITE_BUCKET` (R2) and `TASK_QUEUE` (Cloudflare Queue) in `wrangler.jsonc`, and set `SITE_ORIGIN` (e.g., `https://blog.example.com`) so background queue consumers know the canonical origin.
+2. Optionally configure Cloudflare Zone Purge credentials to evict stale edge cache entries after mirror updates.
+3. Custom plugins can control mirror invalidation precisely by setting response headers on mutation routes:
+
+```ts
+// Skip mirror sync for internal/non-public mutations
+c.header("X-Rin-Cache-Scope", "none");
+
+// Incrementally re-render a single entry and its dependent lists/feeds
+c.header("X-Rin-Cache-Scope", `entry:${entryId}`);
+
+// Defer mirror handling when the plugin manages sync itself
+c.header("X-Rin-Mirror-Deferred", "1");
+```
