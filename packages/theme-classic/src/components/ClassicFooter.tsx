@@ -18,6 +18,12 @@ export function ClassicFooter({ site, labels, footerExtra }: Props) {
   const atomHref = buildLocalizedPath("/atom.xml", site.locale, site.defaultLocale);
   const jsonFeedHref = buildLocalizedPath("/feed.json", site.locale, site.defaultLocale);
   const showAdminLink = site.embeddedAdminEnabled && site.themeSettings.showAdminEntry !== false;
+  const rawVersion = site.appVersion?.trim() ?? "";
+  const versionLabel = rawVersion
+    ? rawVersion.startsWith("v")
+      ? rawVersion
+      : `v${rawVersion}`
+    : "";
 
   return (
     <footer class="classic-footer classic-show">
@@ -35,6 +41,7 @@ export function ClassicFooter({ site, labels, footerExtra }: Props) {
           <a href="https://github.com/openRin/Rin" target="_blank" rel="noopener noreferrer">
             Rin
           </a>
+          {versionLabel ? <span class="classic-footer-version"> {versionLabel}</span> : null}
         </span>
         <span aria-hidden="true">|</span>
         <details class="classic-rss-popover">

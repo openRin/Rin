@@ -1390,4 +1390,56 @@ describe("@openrin/theme-classic settings and palette", () => {
     );
     expect(layoutMiscLess).toContain("--rin-slot-sidebar-top: var(--classic-sticky-top, 5rem);");
   });
+
+  test("renders compact wrapping tags pill cloud in a clean white card", async () => {
+    const html = await renderHtmlDocument(
+      themeClassic.pages.Tags!({
+        model: {
+          site: createTestSite(),
+          tags: [
+            { id: 1, name: "Android", slug: "android", count: 6 },
+            { id: 2, name: "Compose", slug: "compose", count: 4 },
+          ],
+        },
+        slots: {},
+        render: { origin: "https://rin.example", pathname: "/tags" },
+      }),
+    );
+
+    expect(html).toContain('class="classic-tags-card"');
+    expect(html).toContain('class="classic-tags-cloud"');
+    expect(html).toContain('class="classic-tag-chip"');
+    expect(html).toContain('<span class="classic-tag-chip-count">6</span>');
+    expect(html).toContain("Android");
+    expect(html).not.toContain("classic-tags-row");
+  });
+
+  test("displays formatted Rin version in ClassicFooter when appVersion is provided", async () => {
+    const withDev = await renderHtmlDocument(
+      themeClassic.Layout({
+        site: { ...createTestSite(), appVersion: "1.0.2-dev" },
+        render: { origin: "https://rin.example", pathname: "/" },
+        children: null,
+      }),
+    );
+    expect(withDev).toContain('<span class="classic-footer-version"> v1.0.2-dev</span>');
+
+    const withPrefixed = await renderHtmlDocument(
+      themeClassic.Layout({
+        site: { ...createTestSite(), appVersion: "v1.0.2" },
+        render: { origin: "https://rin.example", pathname: "/" },
+        children: null,
+      }),
+    );
+    expect(withPrefixed).toContain('<span class="classic-footer-version"> v1.0.2</span>');
+
+    const withoutVersion = await renderHtmlDocument(
+      themeClassic.Layout({
+        site: createTestSite(),
+        render: { origin: "https://rin.example", pathname: "/" },
+        children: null,
+      }),
+    );
+    expect(withoutVersion).not.toContain("classic-footer-version");
+  });
 });

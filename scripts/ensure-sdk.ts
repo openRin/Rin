@@ -38,6 +38,16 @@ export const REQUIRED_SDK_SENTINELS: readonly SdkExportSentinel[] = [
     files: ["index.js"],
     symbol: "AdminPagination",
   },
+  {
+    pkg: "@openrin/ui",
+    files: ["dom/lightbox.js", "dom.js"],
+    symbol: "openLightbox",
+  },
+  {
+    pkg: "@openrin/ui",
+    files: ["styles/lightbox.less"],
+    symbol: "rin-lightbox-svg-bg",
+  },
 ];
 
 export function hasRequiredSdkExports(
