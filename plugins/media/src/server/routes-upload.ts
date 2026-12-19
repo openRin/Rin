@@ -13,7 +13,7 @@ import { AppError } from "@openrin/server/errors";
 import { isGenericBinaryMime, sniffImageMimeFromBytes } from "@openrin/server/image-mime";
 import { parseIdParam, safeFetchRemoteBytes } from "@openrin/server/utils";
 import { storeMediaVariants } from "../lib/media-compress-variants.ts";
-import { MAX_UPLOAD_BYTES } from "../lib/media-constants.ts";
+import { MAX_UPLOAD_BYTES, normalizeBlurHash } from "../lib/media-constants.ts";
 import { storeUploadedImage } from "../lib/media-upload.ts";
 import {
   assertContentLengthWithin,
@@ -103,10 +103,15 @@ export function registerMediaUploadRoutes(app: Router<ServerEnv>): void {
         throw new AppError("VALIDATION_ERROR", 400, "media.unsupportedFileType");
       }
 
+      const rawBlurhash =
+        jsonBody && typeof jsonBody === "object"
+          ? (jsonBody as Record<string, unknown>).blurhash
+          : undefined;
       const file = new File([bytes.buffer as ArrayBuffer], filename, { type: mimeType });
       const item = await storeUploadedImage(c, file, user.id, {
         width: input.width,
         height: input.height,
+        blurhash: normalizeBlurHash(rawBlurhash),
       });
       return c.json({ item }, 201);
     }
@@ -119,11 +124,13 @@ export function registerMediaUploadRoutes(app: Router<ServerEnv>): void {
     }
     const width = parsePositiveDim(body.width);
     const height = parsePositiveDim(body.height);
+    const blurhash = normalizeBlurHash(body.blurhash);
     const skipAutoCompress = body.skipAutoCompress === "1" || body.skipAutoCompress === "true";
     const pregeneratedVariants = await parseVariantsFromBody(body);
     const item = await storeUploadedImage(c, file, user.id, {
       width,
       height,
+      blurhash,
       pregeneratedVariants,
       skipAutoCompress,
     });

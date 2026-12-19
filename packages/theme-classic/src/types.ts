@@ -85,6 +85,7 @@ export interface EntrySummaryDTO {
   pinned: boolean;
   listed: boolean;
   coverImage: string | null;
+  coverBlurhash?: string | null;
   publishedAt: string | null;
   updatedAt: string;
   author: AuthorSummaryDTO;
@@ -138,6 +139,7 @@ export interface MomentDTO {
   contentMd: string;
   renderedHtml: string;
   media: string[];
+  mediaBlurhashes?: Record<string, string>;
   createdAt: string;
   updatedAt: string;
 }

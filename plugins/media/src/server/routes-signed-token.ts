@@ -29,6 +29,7 @@ export interface CompleteUploadPayload {
   backend: "r2" | "s3";
   width?: number;
   height?: number;
+  blurhash?: string;
   variants: Array<{
     preset: MediaVariantPreset;
     key: string;

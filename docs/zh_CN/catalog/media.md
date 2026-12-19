@@ -75,6 +75,8 @@ plugins/media/
 | `POST` | `/api/v1/admin/media/unexpected/delete` | 管理员 | 删除指定的未索引对象键（自动跳过已索引键以防误删） |
 | `GET` | `/api/v1/admin/media/compress-batch/status` | `media:upload` | 查询批量压缩进度及 `imagesBound`、`queueBound` 状态 |
 | `POST` | `/api/v1/admin/media/compress-batch` | `media:upload` | 启动批量压缩（有 Images 绑定时走 Queue，否则返回 `pendingAssetIds` 供浏览器端逐张处理） |
+| `GET` | `/api/v1/admin/media/blurhash-missing` | `media:upload` | 分页查询缺少 `blurhash` 的存量位图资产与总数 |
+| `POST` | `/api/v1/admin/media/blurhash-batch` | `media:upload` | 批量写入浏览器端生成的 BlurHash（单批最多 50 条） |
 | `GET` | `/api/v1/admin/media/rewrite-urls` | `site:manage` | 查询媒体 URL 域名批量重写任务状态 |
 | `POST` | `/api/v1/admin/media/rewrite-urls` | `site:manage` | 基于当前 `s3AccessHost` 入队全库媒体 URL 重写任务 |
 
@@ -90,7 +92,7 @@ plugins/media/
 
 ## 数据库表与迁移
 
-迁移文件：`src/migrations.ts`（`0001_init_media.sql`）。在后台 Purge 清理该插件时，宿主自动删除以下三张 `ownedTables`。
+迁移文件：`src/migrations.ts`（`0001_init_media.sql`、`0002_media_blurhash.sql`）。在后台 Purge 清理该插件时，宿主自动删除以下三张 `ownedTables`。
 
 ### `media_assets`
 
@@ -101,6 +103,7 @@ plugins/media/
 | `url` | `TEXT NOT NULL`（索引 `media_assets_url_idx`） | 公网或 `/blob/` 访问地址 |
 | `mime_type` / `size_bytes` | `TEXT NOT NULL` / `INTEGER NOT NULL` | MIME 类型与字节数 |
 | `width` / `height` | `INTEGER` | 原图宽高（像素） |
+| `blurhash` | `TEXT DEFAULT '' NOT NULL` | 图片 BlurHash 模糊占位字符串（受站点配置 `site.blurhash_enabled` 控制输出） |
 | `storage_backend` | `TEXT NOT NULL` | 存储后端：`r2` 或 `s3` |
 | `uploader_id` | `INTEGER REFERENCES users(id) ON DELETE SET NULL` | 上传用户 ID |
 | `created_at` | `TEXT NOT NULL` | 创建时间 |

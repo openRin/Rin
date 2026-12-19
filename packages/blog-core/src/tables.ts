@@ -110,6 +110,7 @@ declare module "@openrin/db" {
       size_bytes: number;
       width: number | null;
       height: number | null;
+      blurhash?: string | null;
       storage_backend: string;
       uploader_id: number | null;
       created_at: string;

@@ -75,6 +75,8 @@ plugins/media/
 | `POST` | `/api/v1/admin/media/unexpected/delete` | Admin only | Delete unindexed storage keys (automatically skips any indexed key) |
 | `GET` | `/api/v1/admin/media/compress-batch/status` | `media:upload` | Read batch compression job progress plus `imagesBound` and `queueBound` flags |
 | `POST` | `/api/v1/admin/media/compress-batch` | `media:upload` | Start Queue compression (with Images binding) or return `pendingAssetIds` for browser mode |
+| `GET` | `/api/v1/admin/media/blurhash-missing` | `media:upload` | List raster image assets missing `blurhash` with cursor pagination and total count |
+| `POST` | `/api/v1/admin/media/blurhash-batch` | `media:upload` | Persist browser-encoded BlurHash values in a single D1 batch (max 50 items per request) |
 | `GET` | `/api/v1/admin/media/rewrite-urls` | `site:manage` | Read current media URL host rewrite job status |
 | `POST` | `/api/v1/admin/media/rewrite-urls` | `site:manage` | Enqueue a URL rewrite job targeting the configured `s3AccessHost` |
 
@@ -90,7 +92,7 @@ plugins/media/
 
 ## Database Tables & Migrations
 
-Migration file: `src/migrations.ts` (`0001_init_media.sql`). All three `ownedTables` are automatically dropped on plugin Purge.
+Migration file: `src/migrations.ts` (`0001_init_media.sql`, `0002_media_blurhash.sql`). All three `ownedTables` are automatically dropped on plugin Purge.
 
 ### `media_assets`
 
@@ -101,6 +103,7 @@ Migration file: `src/migrations.ts` (`0001_init_media.sql`). All three `ownedTab
 | `url` | `TEXT NOT NULL` (index `media_assets_url_idx`) | Public or `/blob/` URL |
 | `mime_type` / `size_bytes` | `TEXT NOT NULL` / `INTEGER NOT NULL` | MIME type and byte size |
 | `width` / `height` | `INTEGER` | Source dimensions in pixels |
+| `blurhash` | `TEXT DEFAULT '' NOT NULL` | Image BlurHash placeholder string (controlled globally by `site.blurhash_enabled`) |
 | `storage_backend` | `TEXT NOT NULL` | `r2` or `s3` |
 | `uploader_id` | `INTEGER REFERENCES users(id) ON DELETE SET NULL` | Uploader user ID |
 | `created_at` | `TEXT NOT NULL` | Creation timestamp |

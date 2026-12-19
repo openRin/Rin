@@ -1,5 +1,5 @@
 /** @jsxImportSource @openrin/jsx */
-import type { MediaVariantsLookup } from "@openrin/contracts/lite";
+import type { MediaBlurHashLookup, MediaVariantsLookup } from "@openrin/contracts/lite";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
 import {
   buildPaginationHref,
@@ -55,13 +55,30 @@ export const momentsSsrPlugin = defineSsrPlugin({
           const rawPage = params.page ? Number(params.page) : Number(url.searchParams.get("page"));
           const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1;
           const offset = (page - 1) * MOMENTS_PAGE_SIZE;
+          const mediaSvc = ssrMedia as unknown as
+            | {
+                fetchVariants: (
+                  db: unknown,
+                  urls: Iterable<string | null | undefined>,
+                ) => Promise<MediaVariantsLookup>;
+                fetchMediaMetadata?: (
+                  db: unknown,
+                  urls: Iterable<string | null | undefined>,
+                ) => Promise<{
+                  variantsByUrl: MediaVariantsLookup;
+                  blurhashByUrl: MediaBlurHashLookup;
+                }>;
+              }
+            | undefined;
           const batch = await fetchMomentsPageFast(db as unknown as D1Database, {
             limit: MOMENTS_PAGE_SIZE,
             offset,
             preloadedSite: preloadedSite as never,
-            fetchVariants: ssrMedia
-              ? async (client, urls) =>
-                  (await ssrMedia.fetchVariants(client, urls)) as MediaVariantsLookup
+            fetchMediaMetadata: mediaSvc?.fetchMediaMetadata
+              ? (client, urls) => mediaSvc.fetchMediaMetadata!(client, urls)
+              : undefined,
+            fetchVariants: mediaSvc
+              ? (client, urls) => mediaSvc.fetchVariants(client, urls)
               : undefined,
           });
           return {

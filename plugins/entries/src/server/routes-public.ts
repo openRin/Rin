@@ -171,8 +171,8 @@ export function createPublicEntriesRoutes(): Router<ServerEnv> {
 
       const [settingsRes, trRes] = await session.batch([
         session
-          .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
-          .bind(SETTING_KEYS.I18N_CONFIG),
+          .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?)")
+          .bind(SETTING_KEYS.I18N_CONFIG, SETTING_KEYS.SITE_BLURHASH_ENABLED),
         session
           .prepare(
             "SELECT locale, summary, ai_summary, rendered_html, toc_json, features_json FROM entry_translations WHERE entry_id = ? ORDER BY sort_order ASC, id ASC",
@@ -185,8 +185,15 @@ export function createPublicEntriesRoutes(): Router<ServerEnv> {
         throw new AppError("NOT_FOUND", 404, "entries.slugNotFound", { params: { slug } });
       }
 
-      const rawI18n = (settingsRes?.results?.[0] as { value_json?: string } | undefined)
-        ?.value_json;
+      const settingRows = (settingsRes?.results ?? []) as Array<{
+        key?: string;
+        value_json?: string;
+      }>;
+      const rawI18n = settingRows.find((r) => r.key === SETTING_KEYS.I18N_CONFIG)?.value_json;
+      const rawBlurhashEnabled = settingRows.find(
+        (r) => r.key === SETTING_KEYS.SITE_BLURHASH_ENABLED,
+      )?.value_json;
+      const blurhashEnabled = safeJson<unknown>(rawBlurhashEnabled ?? null, true) !== false;
       const i18n = safeJson<I18nSettings>(rawI18n ?? null, DEFAULT_I18N_SETTINGS);
       const requestedLocale =
         normalizeLocaleTag(c.req.query("locale")) ?? i18n.defaultLocale ?? "zh-CN";
@@ -212,7 +219,10 @@ export function createPublicEntriesRoutes(): Router<ServerEnv> {
 
       const payload: UnlockEntryResponseDTO = {
         ok: true,
-        renderedHtml: rewriteResponsiveImagesInHtml(chosen.rendered_html, "lg", variantsByUrl),
+        renderedHtml: rewriteResponsiveImagesInHtml(chosen.rendered_html, "lg", variantsByUrl, {
+          blurhashLookup: batchState.blurhashByUrl,
+          blurhashEnabled,
+        }),
         toc: safeJson<TocItem[]>(chosen.toc_json, []),
         features: safeJson<EntryFeatures>(chosen.features_json, DEFAULT_FEATURES),
         summary: chosen.summary,

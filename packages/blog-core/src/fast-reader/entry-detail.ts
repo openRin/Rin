@@ -1,5 +1,6 @@
 import type {
   EntryFeatures,
+  MediaBlurHashLookup,
   MediaVariantsLookup,
   PublicSiteConfig,
   RenderMode,
@@ -23,7 +24,7 @@ import {
   PUBLIC_ENTRY_VIEWABLE_SQL,
   type RawEntryListRow,
 } from "./entries.ts";
-import { sortEmbeddedTranslations } from "./entry-rows.ts";
+import { resolveCoverBlurhash, sortEmbeddedTranslations } from "./entry-rows.ts";
 import {
   appendSiteBatch,
   estimateReadingMinutesFromLengths,
@@ -174,7 +175,9 @@ export async function fetchEntryPageFast(
     }
 
     const variantsByUrl: MediaVariantsLookup = batchState.variantsByUrl ?? new Map();
+    const blurhashByUrl: MediaBlurHashLookup = batchState.blurhashByUrl ?? new Map();
     const site = preloadedSite ?? parseSiteBatch(results, variantsByUrl);
+    const blurhashEnabled = site.blurhashEnabled !== false;
 
     for (let c = 0; c < contributors.length; c++) {
       const count = contribCounts[c] ?? 0;
@@ -209,6 +212,7 @@ export async function fetchEntryPageFast(
           pinned: Boolean(entryRow.pinned),
           listed: Boolean(entryRow.listed),
           coverImage: resolveVariantUrlOrOriginal(entryRow.cover_image, "lg", variantsByUrl),
+          coverBlurhash: resolveCoverBlurhash(entryRow.cover_image, blurhashByUrl, blurhashEnabled),
           publishedAt: entryRow.published_at ?? null,
           updatedAt: entryRow.updated_at,
           author: {
@@ -237,7 +241,10 @@ export async function fetchEntryPageFast(
           contentMd: isProtectedEntry || !includeContentMd ? "" : (chosen.content_md ?? ""),
           renderedHtml: isProtectedEntry
             ? ""
-            : rewriteResponsiveImagesInHtml(chosen.rendered_html, "lg", variantsByUrl),
+            : rewriteResponsiveImagesInHtml(chosen.rendered_html, "lg", variantsByUrl, {
+                blurhashLookup: blurhashByUrl,
+                blurhashEnabled,
+              }),
           toc: isProtectedEntry ? [] : safeJson<TocItem[]>(chosen.toc_json, []),
           features: isProtectedEntry
             ? { ...DEFAULT_FEATURES }

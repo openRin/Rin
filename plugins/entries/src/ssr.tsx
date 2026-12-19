@@ -26,6 +26,16 @@ registerEntriesPublicI18n();
 
 const PAGE_PATH_RE = /^\/page\/([1-9]\d{0,4})$/;
 
+function entriesNeedBlurHashEnhancer(
+  entries: readonly EntrySummaryDTO[],
+  site: Record<string, unknown>,
+): boolean {
+  if (site.blurhashEnabled === false) return false;
+  return entries.some(
+    (entry) => Boolean(entry.coverBlurhash) || Boolean(entry.coverImage?.includes("#blurhash=")),
+  );
+}
+
 function encodeLocationPath(path: string): string {
   return path
     .split("/")
@@ -127,6 +137,7 @@ export const entriesSsrPlugin = defineSsrPlugin({
             site: batch.site as unknown as Record<string, unknown>,
           };
         },
+        needsEnhancer: (data, site) => entriesNeedBlurHashEnhancer(data.entries, site),
         render({ data, theme, site, render, slots }) {
           return (theme as unknown as RinTheme).pages.Home?.({
             model: { site: site as unknown as ThemeSiteViewModel, ...data },

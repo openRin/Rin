@@ -24,9 +24,11 @@ import type { IncomingMediaVariant } from "./media-compress-job.ts";
 import { storeMediaVariants } from "./media-compress-variants.ts";
 import {
   ALLOWED_IMAGE_MIME_TO_EXT,
+  isMissingBlurhashColumnError,
   MAX_PUBLIC_AVATAR_BYTES,
   MAX_SVG_UPLOAD_BYTES,
   MAX_UPLOAD_BYTES,
+  normalizeBlurHash,
   toMediaDto,
 } from "./media-constants.ts";
 
@@ -43,6 +45,7 @@ export interface StoreUploadedImageOptions {
   deferDbInsert?: boolean;
   width?: number;
   height?: number;
+  blurhash?: string | null;
   pregeneratedVariants?: IncomingMediaVariant[];
   maxBytes?: number;
   verifyMagicBytes?: boolean;
@@ -124,6 +127,7 @@ export async function storeUploadedImage(
   );
 
   const createdAt = new Date().toISOString();
+  const validBlurhash = normalizeBlurHash(options?.blurhash);
   const rowData = {
     key,
     url,
@@ -131,6 +135,7 @@ export async function storeUploadedImage(
     size_bytes: file.size,
     ...(options?.width && options.width > 0 ? { width: Math.round(options.width) } : {}),
     ...(options?.height && options.height > 0 ? { height: Math.round(options.height) } : {}),
+    ...(validBlurhash ? { blurhash: validBlurhash } : {}),
     storage_backend: backend,
     uploader_id: uploaderId,
     created_at: createdAt,
@@ -146,6 +151,7 @@ export async function storeUploadedImage(
         sizeBytes: file.size,
         width: options.width ?? null,
         height: options.height ?? null,
+        blurhash: validBlurhash,
         storageBackend: backend,
         uploaderId,
         createdAt,
@@ -158,7 +164,14 @@ export async function storeUploadedImage(
     };
   }
 
-  const inserted = await insertRow(c.get("db"), "media_assets", rowData);
+  let inserted: Awaited<ReturnType<typeof insertRow<"media_assets">>>;
+  try {
+    inserted = await insertRow(c.get("db"), "media_assets", rowData);
+  } catch (err) {
+    if (!validBlurhash || !isMissingBlurhashColumnError(err)) throw err;
+    const { blurhash: _drop, ...fallbackRowData } = rowData;
+    inserted = await insertRow(c.get("db"), "media_assets", fallbackRowData);
+  }
   const dto = toMediaDto(inserted);
 
   if (options?.pregeneratedVariants && options.pregeneratedVariants.length > 0) {

@@ -1,4 +1,5 @@
 import type {
+  MediaBlurHashLookup,
   MediaVariantsLookup,
   PublicSiteConfig,
   SupportedLocale,
@@ -354,6 +355,7 @@ export async function fetchPublishedEntriesBatchFast(
     }
 
     const variantsByUrl: MediaVariantsLookup = batchState.variantsByUrl ?? new Map();
+    const blurhashByUrl: MediaBlurHashLookup = batchState.blurhashByUrl ?? new Map();
     const tagsByEntry = batchState.tagsByEntry ?? new Map<number, TagDTO[]>();
     const categoryByEntry = batchState.categoryByEntry;
     const site = preloadedSite ?? parseSiteBatch(rawSiteResults, variantsByUrl);
@@ -389,6 +391,7 @@ export async function fetchPublishedEntriesBatchFast(
           tagsByEntry,
           categoryByEntry,
           variantsByUrl,
+          blurhashByUrl,
           site,
           locale,
           sqlTotal,

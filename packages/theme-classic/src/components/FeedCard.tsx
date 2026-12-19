@@ -56,6 +56,7 @@ export function FeedCard({ entry, site, variant }: Props) {
   const isEditorial = variant === "editorial";
   const showCover = site.themeSettings.showCoverInList !== false;
   const hasCover = showCover && Boolean(entry.coverImage);
+  const coverBlurhash = site.blurhashEnabled === false ? undefined : entry.coverBlurhash;
   const isLongSummary =
     !hasCover && Boolean(entry.summary) && isLongCoverlessSummary(entry.summary);
   const visibleTags = entry.tags.slice(0, MAX_CARD_TAGS);
@@ -70,6 +71,8 @@ export function FeedCard({ entry, site, variant }: Props) {
               alt={entry.title}
               size="md"
               sizes="(max-width: 768px) 100vw, 420px"
+              blurhash={coverBlurhash}
+              blurhashMode={coverBlurhash ? "cover" : undefined}
             />
           </div>
         </a>

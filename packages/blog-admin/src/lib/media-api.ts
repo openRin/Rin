@@ -1,12 +1,12 @@
 import {
   apiRequest,
-  type CompressedMediaResult,
   cachedGet,
   compressBlobToVariants,
   patchCache,
   peekCache,
 } from "@openrin/admin-runtime";
 import type { MediaAssetDTO } from "@openrin/contracts";
+import { encodeImageFileBlurHash } from "@openrin/ui/blurhash";
 
 export const adminMediaApi = {
   peekMedia(): { items: MediaAssetDTO[] } | undefined {
@@ -21,7 +21,10 @@ export const adminMediaApi = {
     const form = new FormData();
     form.append("file", file);
     try {
-      const compressed: CompressedMediaResult | null = await compressBlobToVariants(file);
+      const [compressed, blurhashMeta] = await Promise.all([
+        compressBlobToVariants(file).catch(() => null),
+        encodeImageFileBlurHash(file).catch(() => null),
+      ]);
       if (compressed) {
         if (compressed.width > 0 && compressed.height > 0) {
           form.append("width", String(compressed.width));
@@ -32,6 +35,9 @@ export const adminMediaApi = {
           form.append(`variant_${v.preset}_w`, String(v.width));
           form.append(`variant_${v.preset}_h`, String(v.height));
         }
+      }
+      if (blurhashMeta?.hash) {
+        form.append("blurhash", blurhashMeta.hash);
       }
     } catch {
       // Fall back cleanly to uploading original file if client-side compression fails

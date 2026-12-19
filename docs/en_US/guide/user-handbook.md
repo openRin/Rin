@@ -44,6 +44,7 @@ flowchart LR
 
 - **Media Library**: Manage post images, site avatars, favicons, and localized friend avatars under **Admin → Media**.
 - **Signed Direct Uploads**: Supports raster images up to 20 MB each (512 KB for SVG). With R2 or S3-compatible object storage configured, images upload directly via signed URLs without proxying large payloads through the Worker, and optimized variants are generated automatically.
+- **BlurHash Placeholders**: Raster uploads automatically compute and store BlurHash strings in the browser for feed cover cards, post images, and moment photos. You can toggle placeholders globally under **Site Settings → General** (`site.blurhash_enabled`), and click **Backfill BlurHash** in the media library to populate existing images client-side with zero Worker CPU cost.
 - **Rewrite Existing Media URLs**: After changing your public media domain, trigger a background rewrite job in storage settings to update existing post bodies, covers, and avatars in bulk.
 - **Unused Media Cleanup**: Filter by **Unused** to inspect unreferenced files and remove them with one click to reclaim storage.
 
