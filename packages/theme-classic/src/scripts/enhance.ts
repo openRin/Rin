@@ -95,16 +95,13 @@ const onDoc=(t,fn)=>doc.addEventListener(t,fn);
 qa("[data-classic-menu-toggle]").forEach((tg)=>{
   const id=tg.getAttribute("aria-controls");
   const menu=id?doc.getElementById(id):null;
-  const bd=id?q("[data-classic-menu-backdrop='"+id+"']"):null;
   if(!menu)return;
   const setO=(o)=>{
     tg.setAttribute("aria-expanded",String(o));
     tg.setAttribute("aria-label",o?tg.dataset.closeLabel||"Close menu":tg.dataset.openLabel||"Open menu");
     menu.classList.toggle("is-open",o);
-    if(bd)bd.classList.toggle("is-open",o);
   };
   tg.addEventListener("click",(ev)=>{ev.stopPropagation();setO(tg.getAttribute("aria-expanded")!=="true");});
-  if(bd)bd.addEventListener("click",()=>setO(false));
   qa("a",menu).forEach((a)=>a.addEventListener("click",()=>setO(false)));
   onDoc("click",(ev)=>{if(!tg.contains(ev.target)&&!menu.contains(ev.target))setO(false);});
   onDoc("keydown",(ev)=>{if(ev.key==="Escape")setO(false);});

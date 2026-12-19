@@ -47,24 +47,6 @@
   position: relative;
 }
 
-.classic-mobile-backdrop {
-  display: none;
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  background: rgb(0 0 0 / 0.25);
-
-  &.is-open {
-    display: block;
-  }
-}
-
-@media (max-width: 768px) {
-  body:has(.classic-mobile-menu.is-open) {
-    overflow: hidden;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   html.theme-classic {
     scroll-behavior: auto;
