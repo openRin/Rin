@@ -180,8 +180,12 @@ describe("bench helpers", () => {
       for (const rel of [".nojekyll", "index.html", "styles.css", "app.js", "data/history.json"]) {
         expect(existsSync(join(dir, rel))).toBe(true);
       }
+      const html = readFileSync(join(dir, "index.html"), "utf8");
       const css = readFileSync(join(dir, "styles.css"), "utf8");
       const js = readFileSync(join(dir, "app.js"), "utf8");
+      expect(html).toContain("classic-header-glow");
+      expect(html).toContain("classic-mode-switch");
+      expect(css).toContain("#fc466b");
       expect(css).not.toMatch(/border-left|border-inline-start/);
       expect(js).not.toContain("innerHTML");
     } finally {

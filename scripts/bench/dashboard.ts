@@ -1,8 +1,23 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { ArrowUpRight, type IconNode, Monitor, Moon, Sun } from "lucide";
 import { DASHBOARD_JS } from "./dashboard-client.ts";
 import { DASHBOARD_CSS } from "./dashboard-styles.ts";
 import type { BenchHistory } from "./types.ts";
+
+function renderLucideIcon(icon: IconNode, size: number): string {
+  const body = icon
+    .map(([tag, attrs]) => {
+      const serialized = Object.entries(attrs)
+        .map(([k, v]) => `${k}="${String(v)}"`)
+        .join(" ");
+      return `<${tag} ${serialized} />`;
+    })
+    .join("");
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+}
+
+const HEAD_THEME_SCRIPT = `<script>(()=>{try{const p=localStorage.getItem("rin-bench-theme")||"auto";const d=p==="dark"||(p==="auto"&&matchMedia("(prefers-color-scheme:dark)").matches);document.documentElement.classList.toggle("dark",d)}catch{}})()</script>`;
 
 function buildIndexHtml(repo: string): string {
   return `<!doctype html>
@@ -11,45 +26,55 @@ function buildIndexHtml(repo: string): string {
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>${repo} Benchmarks</title>
+    ${HEAD_THEME_SCRIPT}
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
+    <div class="classic-header-glow" aria-hidden="true"></div>
+
     <main class="container">
-      <header class="topbar">
-        <div class="brand-group">
-          <h1 class="brand-title">Rin Benchmarks</h1>
-          <p id="header-sub" class="brand-sub">Loading benchmark history…</p>
-        </div>
-        <div class="topbar-actions">
-          <a class="btn" href="https://github.com/${repo}" target="_blank" rel="noopener noreferrer">GitHub</a>
-          <button id="theme-toggle" class="btn" type="button">Dark</button>
+      <header class="classic-topbar">
+        <a class="classic-brand" href="https://github.com/${repo}" target="_blank" rel="noopener noreferrer">
+          <span class="classic-brand-dot" aria-hidden="true">R</span>
+          <span class="classic-brand-title">Rin</span>
+        </a>
+
+        <nav class="classic-nav-pill classic-shadow" role="tablist" aria-label="Benchmark categories">
+          <button class="tab-btn active" type="button" data-tab="core">Core Bundles</button>
+          <button class="tab-btn" type="button" data-tab="plugins">Plugins (14)</button>
+          <button class="tab-btn" type="button" data-tab="d1">D1</button>
+          <button class="tab-btn" type="button" data-tab="latency">Latency</button>
+        </nav>
+
+        <div class="classic-header-right">
+          <a class="classic-circle-btn classic-shadow" href="https://github.com/${repo}" target="_blank" rel="noopener noreferrer">
+            GitHub ${renderLucideIcon(ArrowUpRight, 14)}
+          </a>
         </div>
       </header>
 
-      <section id="kpi-grid" class="kpi-grid" aria-label="Key metrics"></section>
-
-      <div class="toolbar">
-        <div class="tabs" role="tablist" aria-label="Benchmark categories">
-          <button class="tab-btn active" type="button" data-tab="core">Core Bundles</button>
-          <button class="tab-btn" type="button" data-tab="plugins">Plugins (14)</button>
-          <button class="tab-btn" type="button" data-tab="d1">D1 Roundtrips</button>
-          <button class="tab-btn" type="button" data-tab="latency">Runtime Latency</button>
-        </div>
-        <div id="size-mode-wrap" class="mode-toggle" aria-label="Byte metric">
-          <button class="mode-btn active" type="button" data-mode="gzip">Gzip</button>
-          <button class="mode-btn" type="button" data-mode="raw">Raw</button>
-        </div>
+      <div class="classic-page-header classic-show">
+        <h1 class="classic-page-title">Benchmarks</h1>
+        <p id="header-sub" class="classic-page-sub">Loading benchmark history…</p>
       </div>
 
-      <section class="card">
+      <section id="kpi-grid" class="kpi-grid classic-show" aria-label="Key metrics"></section>
+
+      <section class="card classic-shadow classic-show">
         <div class="card-header">
-          <h2 id="chart-title" class="card-title">Trend</h2>
-          <span id="chart-hint" class="card-hint"></span>
+          <div class="card-header-left">
+            <h2 id="chart-title" class="card-title">Trend</h2>
+            <span id="chart-hint" class="card-hint"></span>
+          </div>
+          <div id="size-mode-wrap" class="mode-toggle" aria-label="Byte metric">
+            <button class="mode-btn active" type="button" data-mode="gzip">Gzip</button>
+            <button class="mode-btn" type="button" data-mode="raw">Raw</button>
+          </div>
         </div>
         <div id="chart-wrap" class="chart-wrap"></div>
       </section>
 
-      <section class="card">
+      <section class="card classic-shadow classic-show">
         <div class="card-header">
           <h2 class="card-title">Latest Snapshot</h2>
           <span class="card-hint">Click any row to inspect its trend</span>
@@ -62,6 +87,26 @@ function buildIndexHtml(repo: string): string {
         </div>
       </section>
     </main>
+
+    <footer class="classic-footer classic-show">
+      <span>
+        Powered by <a href="https://github.com/${repo}" target="_blank" rel="noopener noreferrer">Rin</a>
+        <span aria-hidden="true"> · </span>
+        GitHub Pages
+      </span>
+      <fieldset class="classic-mode-switch" aria-label="Appearance">
+        <button type="button" data-theme-mode="light" aria-pressed="false" aria-label="Light mode" title="Light">
+          ${renderLucideIcon(Sun, 15)}
+        </button>
+        <button type="button" data-theme-mode="auto" aria-pressed="true" aria-label="System theme" title="System">
+          ${renderLucideIcon(Monitor, 15)}
+        </button>
+        <button type="button" data-theme-mode="dark" aria-pressed="false" aria-label="Dark mode" title="Dark">
+          ${renderLucideIcon(Moon, 15)}
+        </button>
+      </fieldset>
+    </footer>
+
     <script src="./app.js" defer></script>
   </body>
 </html>

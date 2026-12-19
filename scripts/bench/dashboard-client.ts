@@ -2,6 +2,7 @@ export const DASHBOARD_JS = `(() => {
   const SVG_NS = "http://www.w3.org/2000/svg";
   const THEME_KEY = "rin-bench-theme";
   const state = { history: null, tab: "core", sizeMode: "gzip", selected: null };
+  const mq = window.matchMedia("(prefers-color-scheme: dark)");
 
   const el = (tag, cls, text) => {
     const n = document.createElement(tag);
@@ -22,34 +23,31 @@ export const DASHBOARD_JS = `(() => {
   };
 
   function applyTheme(mode) {
-    const dark = mode === "dark" || (mode === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    const pref = mode === "light" || mode === "dark" || mode === "auto" ? mode : "auto";
+    const dark = pref === "dark" || (pref === "auto" && mq.matches);
     document.documentElement.classList.toggle("dark", dark);
-    const btn = document.getElementById("theme-toggle");
-    if (btn) btn.textContent = dark ? "Light" : "Dark";
+    document.querySelectorAll("[data-theme-mode]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", btn.dataset.themeMode === pref ? "true" : "false");
+    });
   }
 
   function initTheme() {
-    const saved = localStorage.getItem(THEME_KEY) || "auto";
-    applyTheme(saved);
-    const btn = document.getElementById("theme-toggle");
-    if (btn) {
+    applyTheme(localStorage.getItem(THEME_KEY) || "auto");
+    document.querySelectorAll("[data-theme-mode]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const next = document.documentElement.classList.contains("dark") ? "light" : "dark";
+        const next = btn.dataset.themeMode || "auto";
         localStorage.setItem(THEME_KEY, next);
         applyTheme(next);
       });
-    }
+    });
+    mq.addEventListener("change", () => {
+      if ((localStorage.getItem(THEME_KEY) || "auto") === "auto") applyTheme("auto");
+    });
   }
 
-  function findBundle(entry, name) {
-    return (entry?.report?.bundles || []).find((b) => b.name === name) || null;
-  }
-  function findD1(entry, name) {
-    return (entry?.report?.d1 || []).find((d) => d.name === name) || null;
-  }
-  function findLatency(entry, name) {
-    return (entry?.report?.latency || []).find((l) => l.name === name) || null;
-  }
+  const findBundle = (e, name) => (e?.report?.bundles || []).find((b) => b.name === name) || null;
+  const findD1 = (e, name) => (e?.report?.d1 || []).find((d) => d.name === name) || null;
+  const findLatency = (e, name) => (e?.report?.latency || []).find((l) => l.name === name) || null;
 
   function makeDeltaPill(curr, prev, fmtDelta, isLowerBetter = true) {
     if (prev === null || prev === undefined) return el("span", "delta-pill", "baseline");
@@ -73,7 +71,7 @@ export const DASHBOARD_JS = `(() => {
       { label: "Worker Cold Start", curr: findLatency(last, "perf/cold-start/worker-module")?.stats?.median, prev: findLatency(prev, "perf/cold-start/worker-module")?.stats?.median, fmt: fmtMs },
     ];
     for (const item of items) {
-      const card = el("div", "kpi-card");
+      const card = el("div", "kpi-card classic-shadow");
       card.append(el("div", "kpi-label", item.label));
       card.append(el("div", "kpi-value", item.curr !== undefined ? item.fmt(item.curr) : "—"));
       const meta = el("div", "kpi-meta");
@@ -88,8 +86,7 @@ export const DASHBOARD_JS = `(() => {
     return entries.map((e) => {
       if (state.tab === "core" || state.tab === "plugins") {
         const b = findBundle(e, metricName);
-        if (!b) return null;
-        return { entry: e, val: state.sizeMode === "raw" ? b.rawBytes : b.gzipBytes };
+        return b ? { entry: e, val: state.sizeMode === "raw" ? b.rawBytes : b.gzipBytes } : null;
       }
       if (state.tab === "d1") {
         const d = findD1(e, metricName);
@@ -113,53 +110,64 @@ export const DASHBOARD_JS = `(() => {
     wrap.replaceChildren();
     titleEl.textContent = metricName || "Trend";
     const series = metricName ? getSeries(entries, metricName) : [];
-    hintEl.textContent = series.length > 0 ? series.length + " snapshot(s) · click point to open commit" : "";
+    hintEl.textContent = series.length > 0 ? series.length + " snapshot(s) · click any point to open commit" : "";
     if (series.length === 0) {
       wrap.append(el("div", "empty-state", "No history data for this metric yet."));
       return;
     }
 
-    const W = 980, H = 240, padL = 68, padR = 20, padT = 18, padB = 34;
+    const W = 980, H = 248, padL = 68, padR = 22, padT = 20, padB = 34;
     const plotW = W - padL - padR, plotH = H - padT - padB;
     const allVals = series.flatMap((p) => (p.low !== undefined ? [p.low, p.val, p.high] : [p.val]));
     let minV = Math.min(...allVals), maxV = Math.max(...allVals);
     if (minV === maxV) {
-      const pad = minV === 0 ? 1 : Math.abs(minV) * 0.12;
+      const pad = minV === 0 ? 1 : Math.abs(minV) * 0.14;
       minV = Math.max(0, minV - pad);
-      maxV = maxV + pad;
+      maxV += pad;
     } else {
-      const pad = (maxV - minV) * 0.14;
+      const pad = (maxV - minV) * 0.16;
       minV = Math.max(0, minV - pad);
-      maxV = maxV + pad;
+      maxV += pad;
     }
     const xAt = (i) => (series.length === 1 ? padL + plotW / 2 : padL + (i / (series.length - 1)) * plotW);
     const yAt = (v) => padT + (1 - (v - minV) / (maxV - minV)) * plotH;
 
     const svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, class: "chart-svg", role: "img", "aria-label": metricName });
+    const defs = svgEl("defs");
+    const grad = svgEl("linearGradient", { id: "rin-area-grad", x1: "0", x2: "0", y1: "0", y2: "1" });
+    grad.append(svgEl("stop", { offset: "0%", "stop-color": "#fc466b", "stop-opacity": "0.22" }));
+    grad.append(svgEl("stop", { offset: "100%", "stop-color": "#fc466b", "stop-opacity": "0.0" }));
+    defs.append(grad);
+    svg.append(defs);
+
     for (let g = 0; g <= 4; g += 1) {
       const y = padT + (g / 4) * plotH;
       const val = maxV - (g / 4) * (maxV - minV);
-      svg.append(svgEl("line", { x1: padL, x2: W - padR, y1: y, y2: y, stroke: "var(--grid)", "stroke-width": 1 }));
-      const lbl = svgEl("text", { x: padL - 8, y: y + 4, "text-anchor": "end", fill: "var(--text-muted)", "font-size": 11, "font-family": "var(--font-mono)" });
+      svg.append(svgEl("line", { x1: padL, x2: W - padR, y1: y, y2: y, stroke: "var(--classic-text-muted)", "stroke-opacity": "0.18", "stroke-width": 1, "stroke-dasharray": "3 4" }));
+      const lbl = svgEl("text", { x: padL - 10, y: y + 4, "text-anchor": "end", fill: "var(--classic-text-muted)", "font-size": 11, "font-family": "var(--font-mono)" });
       lbl.textContent = state.tab === "d1" ? val.toFixed(1) : fmtMetricValue(val).replace(" KiB", "K").replace(" ms", "ms");
       svg.append(lbl);
     }
 
-    if (series[0].low !== undefined && series.length > 1) {
-      const top = series.map((p, i) => xAt(i).toFixed(1) + "," + yAt(p.high).toFixed(1));
-      const bot = [...series].reverse().map((p, ri) => xAt(series.length - 1 - ri).toFixed(1) + "," + yAt(p.low).toFixed(1));
-      svg.append(svgEl("polygon", { points: top.concat(bot).join(" "), fill: "var(--accent-soft)", stroke: "none" }));
-    }
-
     if (series.length > 1) {
+      if (series[0].low !== undefined) {
+        const top = series.map((p, i) => xAt(i).toFixed(1) + "," + yAt(p.high).toFixed(1));
+        const bot = [...series].reverse().map((p, ri) => xAt(series.length - 1 - ri).toFixed(1) + "," + yAt(p.low).toFixed(1));
+        svg.append(svgEl("polygon", { points: top.concat(bot).join(" "), fill: "rgb(252 70 107 / 0.14)", stroke: "none" }));
+      } else {
+        const baseY = (padT + plotH).toFixed(1);
+        const linePts = series.map((p, i) => xAt(i).toFixed(1) + "," + yAt(p.val).toFixed(1));
+        const areaPts = [xAt(0).toFixed(1) + "," + baseY, ...linePts, xAt(series.length - 1).toFixed(1) + "," + baseY].join(" ");
+        svg.append(svgEl("polygon", { points: areaPts, fill: "url(#rin-area-grad)", stroke: "none" }));
+      }
       const pts = series.map((p, i) => xAt(i).toFixed(1) + "," + yAt(p.val).toFixed(1)).join(" ");
-      svg.append(svgEl("polyline", { points: pts, fill: "none", stroke: "var(--accent)", "stroke-width": 2.25, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+      svg.append(svgEl("polyline", { points: pts, fill: "none", stroke: "#fc466b", "stroke-width": 2.5, "stroke-linejoin": "round", "stroke-linecap": "round" }));
     }
 
     const xTicks = series.length <= 6 ? series.map((_, i) => i) : [0, Math.floor((series.length - 1) / 2), series.length - 1];
+    const uniqueDates = new Set(series.map((p) => fmtShortDate(p.entry.timestamp))).size;
     for (const ti of xTicks) {
-      const xl = svgEl("text", { x: xAt(ti), y: H - 10, "text-anchor": ti === 0 && series.length > 1 ? "start" : ti === series.length - 1 && series.length > 1 ? "end" : "middle", fill: "var(--text-muted)", "font-size": 11, "font-family": "var(--font-mono)" });
-      const uniqueDates = new Set(series.map((p) => fmtShortDate(p.entry.timestamp))).size;
+      const xl = svgEl("text", { x: xAt(ti), y: H - 10, "text-anchor": ti === 0 && series.length > 1 ? "start" : ti === series.length - 1 && series.length > 1 ? "end" : "middle", fill: "var(--classic-text-muted)", "font-size": 11, "font-family": "var(--font-mono)" });
       xl.textContent = uniqueDates === series.length ? fmtShortDate(series[ti].entry.timestamp) : series[ti].entry.shortSha;
       svg.append(xl);
     }
@@ -169,8 +177,9 @@ export const DASHBOARD_JS = `(() => {
     const repo = state.history.repo || "openRin/Rin";
     series.forEach((p, i) => {
       const cx = xAt(i), cy = yAt(p.val);
-      const dot = svgEl("circle", { cx, cy, r: 4.5, fill: "var(--accent)", stroke: "var(--surface)", "stroke-width": 2 });
-      const hit = svgEl("circle", { cx, cy, r: 12, fill: "transparent", style: "cursor:pointer" });
+      const halo = svgEl("circle", { cx, cy, r: 9, fill: "rgb(252 70 107 / 0.18)", opacity: "0" });
+      const dot = svgEl("circle", { cx, cy, r: 4.5, fill: "#fc466b", stroke: "var(--classic-surface)", "stroke-width": 2 });
+      const hit = svgEl("circle", { cx, cy, r: 14, fill: "transparent", style: "cursor:pointer" });
       hit.addEventListener("mouseenter", () => {
         tooltip.replaceChildren();
         tooltip.append(el("div", "tt-val", fmtMetricValue(p.val) + (p.p95 !== undefined ? " (p95 " + fmtMs(p.p95) + ")" : "")));
@@ -181,21 +190,25 @@ export const DASHBOARD_JS = `(() => {
         const dx = dotRect.left + dotRect.width / 2 - wrapRect.left;
         const dy = dotRect.top - wrapRect.top;
         tooltip.style.left = Math.min(Math.max(12, dx - 95), Math.max(12, wrapRect.width - 240)) + "px";
-        tooltip.style.top = Math.max(8, dy - 74) + "px";
+        tooltip.style.top = Math.max(8, dy - 76) + "px";
         tooltip.classList.add("show");
-        dot.setAttribute("r", "6");
+        halo.setAttribute("opacity", "1");
+        dot.setAttribute("r", "5.5");
       });
-      hit.addEventListener("mouseleave", () => { tooltip.classList.remove("show"); dot.setAttribute("r", "4.5"); });
+      hit.addEventListener("mouseleave", () => {
+        tooltip.classList.remove("show");
+        halo.setAttribute("opacity", "0");
+        dot.setAttribute("r", "4.5");
+      });
       hit.addEventListener("click", () => { window.open("https://github.com/" + repo + "/commit/" + p.entry.sha, "_blank", "noopener"); });
-      svg.append(dot, hit);
+      svg.append(halo, dot, hit);
     });
   }
 
   function renderTable(entries) {
     const thead = document.getElementById("metric-thead");
     const tbody = document.getElementById("metric-tbody");
-    thead.replaceChildren();
-    tbody.replaceChildren();
+    thead.replaceChildren(); tbody.replaceChildren();
     const last = entries[entries.length - 1];
     const prev = entries.length > 1 ? entries[entries.length - 2] : null;
     const headRow = el("tr");
