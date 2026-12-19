@@ -1,7 +1,19 @@
 import { describe, expect, test } from "bun:test";
-import { buildNativeZip, MAX_ENTRY_BYTES, unzipNative } from "../lib/zip-native.ts";
+import {
+  buildNativeZip,
+  MAX_ENTRY_BYTES,
+  MAX_TOTAL_BYTES,
+  MAX_ZIP_ENTRIES,
+  unzipNative,
+} from "../lib/zip-native.ts";
 
 describe("zip-native security and size bounds", () => {
+  test("configures archive limits for large legitimate exports", () => {
+    expect(MAX_ZIP_ENTRIES).toBe(20000);
+    expect(MAX_ENTRY_BYTES).toBe(32 * 1024 * 1024);
+    expect(MAX_TOTAL_BYTES).toBe(96 * 1024 * 1024);
+  });
+
   test("uses null-prototype entries map and drops prototype pollution segments", async () => {
     const zipBytes = await buildNativeZip([
       { name: "ok/file.txt", bytes: new TextEncoder().encode("hello"), compress: true },

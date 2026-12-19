@@ -37,9 +37,9 @@ export function compressDeflateRaw(bytes: Uint8Array): Promise<Uint8Array> {
   );
 }
 
-export const MAX_ZIP_ENTRIES = 2000;
-export const MAX_ENTRY_BYTES = 16 * 1024 * 1024;
-export const MAX_TOTAL_BYTES = 64 * 1024 * 1024;
+export const MAX_ZIP_ENTRIES = 20000;
+export const MAX_ENTRY_BYTES = 32 * 1024 * 1024;
+export const MAX_TOTAL_BYTES = 96 * 1024 * 1024;
 
 async function decompressDeflateRawLimited(
   bytes: Uint8Array,
