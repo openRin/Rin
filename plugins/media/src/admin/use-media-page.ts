@@ -22,6 +22,7 @@ export function useMediaPage() {
   const { t } = useAdminI18n();
   const uploading = ref(false);
   const cleaning = ref(false);
+  const uploadDialogOpen = ref(false);
   const activeVariantsAssetId = ref<number | null>(null);
   const variantsDialogOpen = ref(false);
   const filter = ref<MediaFilterType>("all");
@@ -111,21 +112,32 @@ export function useMediaPage() {
     }
   });
 
-  const visibleCount = ref(ADMIN_MEDIA_PAGE_SIZE);
-  const visibleAssets = computed(() => filteredAssets.value.slice(0, visibleCount.value));
-  const hasMore = computed(() => visibleCount.value < filteredAssets.value.length);
+  const page = ref(1);
+  const totalPages = computed(() =>
+    Math.max(1, Math.ceil(filteredAssets.value.length / ADMIN_MEDIA_PAGE_SIZE)),
+  );
+  const pagedAssets = computed(() => {
+    const start = (page.value - 1) * ADMIN_MEDIA_PAGE_SIZE;
+    return filteredAssets.value.slice(start, start + ADMIN_MEDIA_PAGE_SIZE);
+  });
 
-  const batch = useBatchSelection(visibleAssets, {
+  const batch = useBatchSelection(pagedAssets, {
     isBusy: () => compressing.value || cleaning.value,
   });
 
-  function loadMore() {
-    if (!hasMore.value) return;
-    visibleCount.value += ADMIN_MEDIA_PAGE_SIZE;
+  function goToPage(nextPage: number) {
+    const clamped = Math.max(1, Math.min(totalPages.value, Math.floor(nextPage)));
+    if (clamped === page.value) return;
+    page.value = clamped;
+    batch.clearSelection();
   }
 
+  watch(totalPages, (nextTotalPages) => {
+    if (page.value > nextTotalPages) page.value = nextTotalPages;
+  });
+
   watch(filter, () => {
-    visibleCount.value = ADMIN_MEDIA_PAGE_SIZE;
+    page.value = 1;
     batch.clearSelection();
   });
 
@@ -157,6 +169,8 @@ export function useMediaPage() {
         }
       }
       await loadMedia(true);
+      page.value = 1;
+      uploadDialogOpen.value = false;
     } catch (err) {
       toastApiError(err, t("adminMedia.uploadFailed"));
     } finally {
@@ -206,26 +220,26 @@ export function useMediaPage() {
   return {
     t,
     uploading,
+    uploadDialogOpen,
     cleaning,
     compressing,
     compressDone,
     compressTotal,
     variantsDialogOpen,
     filter,
-    visibleCount,
-    hasMore,
+    page,
     isAdminUser,
     filterOptions,
     assets,
     loading,
     hasLoaded,
     filteredAssets,
-    visibleAssets,
+    pagedAssets,
     batch,
     selectedCompressibleIds,
     activeVariantsAsset,
     pendingCompressCount,
-    loadMore,
+    goToPage,
     openVariantsDialog,
     runBatchCompress,
     handleFiles,

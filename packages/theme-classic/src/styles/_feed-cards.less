@@ -18,7 +18,7 @@
   justify-content: center;
   border-radius: 9999px;
   background: var(--classic-theme);
-  color: #ffffff;
+  color: var(--rin-accent-foreground);
   padding: 0.5rem 1rem;
   font-size: 0.875rem;
   font-weight: 400;
@@ -97,10 +97,17 @@
   border-radius: 1rem;
   background: var(--classic-surface);
   padding: 1.5rem;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 340px;
   transition:
     background-color 0.3s ease,
     transform 0.2s ease,
     box-shadow 0.2s ease;
+
+  &:has(.classic-card-link:focus-visible) {
+    outline: 2px solid var(--classic-theme);
+    outline-offset: 2px;
+  }
 
   &:hover {
     background: var(--classic-hover);
@@ -169,6 +176,24 @@
 
   .classic-card:hover & img {
     transform: scale(1.05);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .classic-card {
+    transition: none;
+
+    &.is-editorial:hover {
+      transform: none;
+    }
+  }
+
+  .classic-card-cover img {
+    transition: none;
+  }
+
+  .classic-card:hover .classic-card-cover img {
+    transform: none;
   }
 }
 

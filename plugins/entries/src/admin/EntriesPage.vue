@@ -112,11 +112,14 @@ onMounted(() => {
         </RinButton>
       </RinRow>
 
-      <RouterLink to="/entries/new">
-        <RinButton size="sm">
-          <FilePlus2 :size="14" />
-          <span>{{ t("adminEntries.newPost") }}</span>
-        </RinButton>
+      <RouterLink
+        to="/entries/new"
+        class="rin-button"
+        data-variant="primary"
+        data-size="sm"
+      >
+        <FilePlus2 :size="14" />
+        <span>{{ t("adminEntries.newPost") }}</span>
       </RouterLink>
     </RinRow>
 

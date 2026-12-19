@@ -36,6 +36,7 @@ function pickImage(url: string) {
           type="button"
           class="admin-image-picker-item"
           :title="url"
+          :aria-label="url"
           @click="pickImage(url)"
         >
           <RinImage :src="url" size="sm" alt="" />

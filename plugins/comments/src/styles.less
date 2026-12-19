@@ -61,6 +61,8 @@
   list-style: none;
   min-width: 0;
   scroll-margin-top: clamp(5rem, 16vh, 9rem);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 140px;
 }
 
 [data-rin-comment-content] {
@@ -302,6 +304,9 @@
   }
 }
 
+.rin-comments-sort-btn,
+.rin-comment-reply-btn,
+.rin-comment-popover-close,
 .rin-comments-toc-btn,
 .rin-comments-fab,
 .rin-comments-drawer-close {

@@ -95,12 +95,13 @@ const {
         @click="batch.handleItemClick(item.id, $event)"
       >
         <RinRow :gap="3" align="center" justify="between" wrap>
-          <RinRow :gap="3" align="center" style="flex: 1 1 0%; min-width: 0;">
+          <RinRow :gap="3" align="center" style="flex: 1 1 14rem; min-width: 0;">
             <RinCheckbox
               v-if="batch.selecting.value"
               class="admin-select-checkbox"
               :model-value="batch.isSelected(item.id)"
               :disabled="batch.busy.value"
+              :aria-label="t('adminBatch.selectItem', { label: item.key })"
               @select="(checked, ev) => batch.toggleItem(item.id, checked, ev)"
             />
             <div class="admin-unexpected-thumb">

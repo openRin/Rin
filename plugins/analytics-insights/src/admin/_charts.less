@@ -149,6 +149,11 @@
     opacity: 0.45;
     text-decoration: line-through;
   }
+
+  &:focus-visible {
+    outline: 2px solid var(--rin-accent);
+    outline-offset: 1px;
+  }
 }
 
 .rin-insights-legend-swatch {
@@ -186,6 +191,11 @@
   &[data-active="true"] {
     color: var(--rin-text);
     background: var(--rin-surface-muted);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--rin-accent);
+    outline-offset: 1px;
   }
 }
 

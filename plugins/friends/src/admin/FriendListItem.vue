@@ -198,11 +198,12 @@ const healthLabel = (health: FriendDTO["healthStatus"]) =>
 
 .rin-friend-header {
   min-width: 0;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
+  row-gap: 0.25rem;
 }
 
 .rin-friend-name {
-  flex: 1 1 auto;
+  flex: 1 1 8rem;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

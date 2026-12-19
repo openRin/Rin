@@ -270,7 +270,7 @@ function handleCategoryChange(val: string | number | null) {
   padding: 0.875rem 1rem;
   border-radius: var(--rin-radius-md);
   border: 1px solid var(--rin-border);
-  background: var(--rin-surface-muted);
+  background: var(--rin-surface);
 }
 
 .entry-password-icon {

@@ -80,6 +80,7 @@ function openExternal(url: string) {
             variant="ghost"
             size="sm"
             :title="t('common.openInNewTab')"
+            :aria-label="t('common.openInNewTab')"
             @click="openExternal(props.asset.url)"
           >
             <ExternalLink :size="14" />
@@ -119,6 +120,7 @@ function openExternal(url: string) {
               variant="ghost"
               size="sm"
               :title="t('adminMedia.copyVariantUrl')"
+              :aria-label="t('adminMedia.copyVariantUrl')"
               @click="copyUrl(v.url)"
             >
               <Copy :size="14" />
@@ -127,6 +129,7 @@ function openExternal(url: string) {
               variant="ghost"
               size="sm"
               :title="t('common.openInNewTab')"
+              :aria-label="t('common.openInNewTab')"
               @click="openExternal(v.url)"
             >
               <ExternalLink :size="14" />

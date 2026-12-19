@@ -4,7 +4,6 @@ import type { AdminEntryListItemDTO } from "@openrin/blog-core/contracts";
 import { LOCALE_LABELS } from "@openrin/contracts";
 import {
   RinBadge,
-  RinButton,
   RinCheckbox,
   RinColumn,
   RinDropdownMenu,
@@ -43,7 +42,7 @@ const { t } = useAdminI18n();
     style="padding: 1rem 1.25rem; flex-wrap: wrap;"
     @click="emit('rowClick', $event)"
   >
-    <RinRow :gap="3" align="start" style="min-width: 0; flex: 1 1 0%;">
+    <RinRow :gap="3" align="start" style="min-width: 0; flex: 1 1 14rem;">
       <RinCheckbox
         v-if="selecting"
         class="admin-select-checkbox"
@@ -86,10 +85,15 @@ const { t } = useAdminI18n();
     </RinRow>
 
     <RinRow :gap="1" align="center">
-      <RouterLink :to="`/entries/${item.id}`">
-        <RinButton variant="ghost" size="sm" :title="t('common.edit')">
-          <Pencil :size="15" />
-        </RinButton>
+      <RouterLink
+        :to="`/entries/${item.id}`"
+        class="rin-button"
+        data-variant="ghost"
+        data-size="sm"
+        :title="t('common.edit')"
+        :aria-label="t('common.edit')"
+      >
+        <Pencil :size="15" />
       </RouterLink>
       <RinDropdownMenu :items="menuItems" :aria-label="t('common.moreActions')" />
     </RinRow>

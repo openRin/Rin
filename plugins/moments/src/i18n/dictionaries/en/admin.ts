@@ -9,8 +9,6 @@ export const momentsAdmin = {
     publish: "Publish",
     update: "Update",
     empty: "No moments yet",
-    loadMore: "Load more",
-    showingCount: "Showing {{shown}} of {{total}}",
     loadFailed: "Failed to load moments",
     saveFailed: "Failed to save moment",
     batchDelete: "Delete",
