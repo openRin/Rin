@@ -25,6 +25,7 @@ import {
 } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { adminMediaApi } from "../lib/media-api.ts";
+import { handlePreviewImageError, useProsePreview } from "../lib/use-prose-preview.ts";
 
 const props = defineProps<{
   modelValue: string;
@@ -38,8 +39,12 @@ const emit = defineEmits<{
 const { t } = useAdminI18n();
 
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
+const previewRef = ref<HTMLElement | null>(null);
 const viewMode = ref<"split" | "edit" | "preview">(window.innerWidth < 768 ? "edit" : "split");
 const previewHtml = ref("");
+const { run: runPreviewEnhancements } = useProsePreview(previewRef, {
+  isEnabled: () => viewMode.value !== "edit",
+});
 const isFullscreen = ref(false);
 const variantsByUrl = ref<Map<string, readonly MediaVariantDTO[]>>(new Map());
 let mediaFetchPromise: Promise<void> | null = null;
@@ -68,17 +73,6 @@ function ensureMediaVariantsLoaded() {
 const renderedPreviewHtml = computed(() =>
   rewriteResponsiveImagesInHtml(previewHtml.value, "md", variantsByUrl.value),
 );
-
-function handlePreviewImageError(event: Event) {
-  const target = event.target;
-  if (!(target instanceof HTMLImageElement)) return;
-  const orig = target.dataset.rinOriginalSrc;
-  if (!orig || target.dataset.rinFellBack === "1") return;
-  target.dataset.rinFellBack = "1";
-  target.removeAttribute("srcset");
-  target.removeAttribute("sizes");
-  target.src = orig;
-}
 
 function toggleFullscreen() {
   isFullscreen.value = !isFullscreen.value;
@@ -205,7 +199,16 @@ function handleDrop(event: DragEvent) {
 onMounted(() => {
   window.addEventListener("keydown", handleEscapeKey);
   triggerPreview(props.modelValue);
+  void nextTick().then(runPreviewEnhancements);
 });
+
+watch(
+  [renderedPreviewHtml, viewMode],
+  () => {
+    runPreviewEnhancements();
+  },
+  { flush: "post" },
+);
 
 watch(
   () => props.modelValue,
@@ -283,6 +286,7 @@ onBeforeUnmount(() => {
       />
       <div
         v-show="viewMode !== 'edit'"
+        ref="previewRef"
         class="admin-editor-preview rin-prose"
         @error.capture="handlePreviewImageError"
         v-html="renderedPreviewHtml"

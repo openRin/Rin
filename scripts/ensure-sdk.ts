@@ -48,6 +48,11 @@ export const REQUIRED_SDK_SENTINELS: readonly SdkExportSentinel[] = [
     files: ["styles/lightbox.less"],
     symbol: "rin-lightbox-svg-bg",
   },
+  {
+    pkg: "@openrin/web-host",
+    files: ["client/prose-preview.js"],
+    symbol: "enhanceProseContainer",
+  },
 ];
 
 export function hasRequiredSdkExports(

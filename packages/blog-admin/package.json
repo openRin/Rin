@@ -38,7 +38,8 @@
     "lucide-vue-next": "^1.0.0",
     "@openrin/admin-runtime": "1.0.1",
     "@openrin/admin-ui": "1.0.1",
-    "@openrin/blog-core": "workspace:*"
+    "@openrin/blog-core": "workspace:*",
+    "@openrin/web-host": "1.0.1"
   },
   "devDependencies": {
     "@types/bun": "latest",

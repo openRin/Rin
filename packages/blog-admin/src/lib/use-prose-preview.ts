@@ -1,0 +1,51 @@
+import { enhanceProseContainer } from "@openrin/web-host/client/prose-preview";
+import { onBeforeUnmount, type Ref } from "vue";
+
+export interface UseProsePreviewOptions {
+  /** Optional predicate to skip enhancement (e.g. when preview pane is hidden). */
+  isEnabled?: () => boolean;
+}
+
+/**
+ * Race-safe Vue helper that enhances dynamically rendered prose elements
+ * (KaTeX math, Mermaid diagrams, Shiki code blocks, BlurHash, image dimensions,
+ * and shared lightbox) inside a container element.
+ */
+export function useProsePreview(
+  containerRef: Ref<HTMLElement | null>,
+  options: UseProsePreviewOptions = {},
+) {
+  let seq = 0;
+
+  function run() {
+    seq += 1;
+    const current = seq;
+    const el = containerRef.value;
+    if (!el || (options.isEnabled && !options.isEnabled())) return;
+    void enhanceProseContainer(el, {
+      isStale: () =>
+        current !== seq ||
+        el.isConnected === false ||
+        Boolean(options.isEnabled && !options.isEnabled()),
+    });
+  }
+
+  onBeforeUnmount(() => {
+    seq += 1;
+  });
+
+  return { run };
+}
+
+export function handlePreviewImageError(event: Event): void {
+  const target = event.target;
+  if (!(target instanceof HTMLImageElement)) return;
+  const orig = target.dataset.rinOriginalSrc;
+  if (!orig || target.dataset.rinFellBack === "1") return;
+  target.dataset.rinFellBack = "1";
+  target.removeAttribute("srcset");
+  target.removeAttribute("sizes");
+  target.src = orig;
+}
+
+export { enhanceProseContainer };

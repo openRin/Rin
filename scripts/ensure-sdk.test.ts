@@ -62,6 +62,14 @@ describe("ensure-sdk automatic source-SDK fallback (#613)", () => {
         join(uiStylesDir, "lightbox.less"),
         ".rin-lightbox-img[data-svg='true'] { background: var(--rin-lightbox-svg-bg); }\n",
       );
+      expect(hasRequiredSdkExports(dir)).toBe(false);
+
+      const webHostClientDir = join(dir, "node_modules/@openrin/web-host/client");
+      mkdirSync(webHostClientDir, { recursive: true });
+      writeFileSync(
+        join(webHostClientDir, "prose-preview.js"),
+        "export async function enhanceProseContainer() {}\n",
+      );
       expect(hasRequiredSdkExports(dir)).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });

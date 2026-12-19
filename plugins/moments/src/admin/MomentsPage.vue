@@ -6,6 +6,7 @@ import {
   AdminListState,
   AdminPagination,
 } from "@openrin/admin-ui";
+import { useProsePreview } from "@openrin/blog-admin";
 import { LOCALE_LABELS } from "@openrin/contracts";
 import {
   RinBadge,
@@ -19,6 +20,7 @@ import {
   RinRow,
 } from "@openrin/ui";
 import { Pencil, Plus, Trash2 } from "lucide-vue-next";
+import { ref, watch } from "vue";
 import { ADMIN_MOMENTS_PAGE_SIZE, useMomentsPage } from "./use-moments-page.ts";
 
 const {
@@ -37,6 +39,10 @@ const {
   getMomentMenuItems,
   getMomentLocales,
 } = useMomentsPage();
+
+const listRef = ref<HTMLElement | null>(null);
+const { run: runProseEnhancements } = useProsePreview(listRef);
+watch(items, () => runProseEnhancements(), { flush: "post", immediate: true });
 </script>
 
 <template>
@@ -61,7 +67,8 @@ const {
       </RinButton>
     </RinRow>
 
-    <AdminListState
+    <div ref="listRef" style="display: contents">
+      <AdminListState
       :loading="loading"
       :has-loaded="hasLoaded"
       :empty="items.length === 0"
@@ -126,6 +133,7 @@ const {
         </RinRow>
       </RinCard>
     </AdminListState>
+    </div>
 
     <AdminPagination
       :page="page"

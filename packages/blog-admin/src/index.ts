@@ -20,3 +20,8 @@ export {
   type SplitTextDiff,
   type TextDiffSegment,
 } from "./lib/text-diff.ts";
+export {
+  enhanceProseContainer,
+  type UseProsePreviewOptions,
+  useProsePreview,
+} from "./lib/use-prose-preview.ts";
