@@ -60,14 +60,8 @@ export function extractAllArticleImages(
   const seen = new Set<string>();
   const all: string[] = [];
   const active = translations.find((tr) => tr.locale === activeLocale);
-  for (const url of extractImagesFromMarkdown(active?.contentMd ?? "")) {
-    if (!seen.has(url)) {
-      seen.add(url);
-      all.push(url);
-    }
-  }
-  for (const tr of translations) {
-    if (tr.locale === activeLocale) continue;
+  const ordered = active ? [active, ...translations.filter((tr) => tr !== active)] : translations;
+  for (const tr of ordered) {
     for (const url of extractImagesFromMarkdown(tr.contentMd)) {
       if (!seen.has(url)) {
         seen.add(url);

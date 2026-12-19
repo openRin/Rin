@@ -35,57 +35,13 @@ const srcdoc = computed(() => {
   const muted = dark ? "#a1a1aa" : "#52525b";
   const text = dark ? "#fafafa" : "#18181b";
   const scheme = dark ? "dark" : "light";
-  const openScript = "<script>";
-  const closeScript = "</scr" + "ipt>";
+  const css = `*,*::before,*::after{box-sizing:border-box}:root{color-scheme:${scheme};--rin-text:${text};--rin-text-muted:${muted}}html,body{margin:0;padding:0;background:transparent;color:var(--rin-text-muted);font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;overflow:hidden}.rin-footer-preview-root{padding:.375rem .25rem;text-align:center;font-size:.8125rem;line-height:1.6;color:var(--rin-text-muted)}.rin-footer-preview-root p{margin:0}.rin-footer-preview-root p+p{margin-top:.25rem}.rin-footer-preview-root img{display:inline-block;vertical-align:middle;max-height:1.25rem}.rin-footer-preview-root a{color:inherit;text-underline-offset:2px}`;
+  const js = `(function(){var id=${JSON.stringify(previewId)},root=document.getElementById("rin-footer-root");function report(){var h=Math.ceil(Math.max(root?root.scrollHeight:0,document.documentElement.scrollHeight||0));window.parent.postMessage({type:${JSON.stringify(MSG_TYPE)},id:id,height:h},"*")}if(typeof ResizeObserver!=="undefined"&&root)new ResizeObserver(report).observe(root);window.addEventListener("load",report);report()})();`;
 
-  return `<!doctype html>
-<html class="${dark ? "dark" : ""}" data-color-mode="${scheme}">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" />
-<style>
-  *, *::before, *::after { box-sizing: border-box; }
-  :root { color-scheme: ${scheme}; --rin-text: ${text}; --rin-text-muted: ${muted}; }
-  html, body {
-    margin: 0;
-    padding: 0;
-    background: transparent;
-    color: var(--rin-text-muted);
-    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    overflow: hidden;
-  }
-  .rin-footer-preview-root {
-    padding: 0.375rem 0.25rem;
-    text-align: center;
-    font-size: 0.8125rem;
-    line-height: 1.6;
-    color: var(--rin-text-muted);
-  }
-  .rin-footer-preview-root p { margin: 0; }
-  .rin-footer-preview-root p + p { margin-top: 0.25rem; }
-  .rin-footer-preview-root img { display: inline-block; vertical-align: middle; max-height: 1.25rem; }
-  .rin-footer-preview-root a { color: inherit; text-underline-offset: 2px; }
-</style>
-</head>
-<body>
-<div class="rin-footer-preview-root" id="rin-footer-root">${html}</div>
-${openScript}
-(function(){
-  var id = ${JSON.stringify(previewId)};
-  var root = document.getElementById("rin-footer-root");
-  function report(){
-    var h = Math.ceil(Math.max(root ? root.scrollHeight : 0, document.documentElement.scrollHeight || 0));
-    window.parent.postMessage({ type: ${JSON.stringify(MSG_TYPE)}, id: id, height: h }, "*");
-  }
-  if (typeof ResizeObserver !== "undefined" && root) {
-    new ResizeObserver(report).observe(root);
-  }
-  window.addEventListener("load", report);
-  report();
-})();
-${closeScript}
-</body>
-</html>`;
+  return (
+    `<!doctype html><html class="${dark ? "dark" : ""}" data-color-mode="${scheme}"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><style>${css}</style></head><body><div class="rin-footer-preview-root" id="rin-footer-root">${html}</div><script>${js}</scr` +
+    `ipt></body></html>`
+  );
 });
 
 let observer: MutationObserver | null = null;

@@ -29,6 +29,10 @@ import { assertCanManageEntries, createStaleRendersRouter } from "./entries-stal
 
 export { createStaleRendersRouter };
 
+function emptyTranslatePayload(mode: "queue" | "browser" | "async", targetLocales: string[]) {
+  return { ok: true, mode, jobId: "", queuedTasks: 0, entryCount: 0, targetLocales };
+}
+
 export function createTranslateBatchRouter(): Router<ServerEnv> {
   const app = new Router<ServerEnv>();
   app.get("/status", async (c) => {
@@ -130,14 +134,9 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
       const targetLocales = [...new Set(input.targetLocales ?? i18n.enabledLocales)];
 
       if (candidateEntries.length === 0 || targetLocales.length === 0) {
-        return c.json({
-          ok: true,
-          mode: resolveTaskQueue(c.env) ? "queue" : "async",
-          jobId: "",
-          queuedTasks: 0,
-          entryCount: 0,
-          targetLocales,
-        });
+        return c.json(
+          emptyTranslatePayload(resolveTaskQueue(c.env) ? "queue" : "async", targetLocales),
+        );
       }
 
       const localesByEntry = new Map<number, SupportedLocale[]>();
@@ -178,14 +177,7 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
       const queueBound = Boolean(resolveTaskQueue(c.env));
       const expectedMode = queueBound ? "queue" : input.clientDriven ? "browser" : "async";
       if (tasks.length === 0) {
-        return c.json({
-          ok: true,
-          mode: expectedMode,
-          jobId: "",
-          queuedTasks: 0,
-          entryCount: 0,
-          targetLocales,
-        });
+        return c.json(emptyTranslatePayload(expectedMode, targetLocales));
       }
 
       const jobId = crypto.randomUUID();

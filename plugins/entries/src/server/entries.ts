@@ -1,9 +1,7 @@
-import { canManageEntry } from "@openrin/blog-core";
-import { isMissingPinnedAtColumnError } from "@openrin/blog-core/fast-reader";
 import { type InferOutput, type RinD1Database, v } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "@openrin/core";
-import { findOne, prepDelete, prepUpdate } from "@openrin/db";
+import { prepDelete, prepUpdate } from "@openrin/db";
 import type { MarkdownPluginHooks } from "@openrin/markdown/edge";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
@@ -14,6 +12,7 @@ import { enqueueTask } from "@openrin/server/task-queue";
 import { parseIdParam } from "@openrin/server/utils";
 import { registerEntryCreateRoute } from "./entries-create.ts";
 import { registerEntryListRoutes } from "./entries-list.ts";
+import { computeNextPinnedAt, loadOwnedEntry, runWithPinnedAtFallback } from "./entries-shared.ts";
 import { registerEntryUpdateRoute } from "./entries-update.ts";
 
 const PatchEntryQuickSchema = v.object({
@@ -39,7 +38,6 @@ export function createEntryRoutes(
   app.lazy("/batch", () => import("./entries-bulk.ts").then((m) => m.createEntryBulkRouter()));
 
   registerEntryListRoutes(app);
-
   registerEntryCreateRoute(app, emit);
   registerEntryUpdateRoute(app, emit);
 
@@ -47,7 +45,6 @@ export function createEntryRoutes(
     "/:id",
     validateJson(PatchEntryQuickSchema, "entries.invalidUpdatePayload"),
     async (c) => {
-      const user = c.get("user")!;
       const id = parseIdParam(c, "id", "entries.invalidId");
       const input = c.req.valid<InferOutput<typeof PatchEntryQuickSchema>>("json");
       if (input.pinned === undefined && input.listed === undefined) {
@@ -55,46 +52,30 @@ export function createEntryRoutes(
       }
 
       const db = c.get("db");
-      const existing = await findOne(db, "entries", { id });
-      if (!existing) {
-        throw new AppError("NOT_FOUND", 404, "entries.notFound");
-      }
-      if (!canManageEntry(user, existing.author_id)) {
-        throw new AppError("FORBIDDEN", 403, "entries.notOwner");
-      }
-
+      const existing = await loadOwnedEntry(db, c.get("user")!, id);
       const nextPinned = input.pinned ?? Boolean(existing.pinned);
       const nextListed = input.listed ?? Boolean(existing.listed);
       const nowIso = new Date().toISOString();
       const nextPinnedAt =
         input.pinned !== undefined
-          ? nextPinned
-            ? existing.pinned
-              ? (existing.pinned_at ?? nowIso)
-              : nowIso
-            : null
+          ? computeNextPinnedAt(nextPinned, existing.pinned, existing.pinned_at, nowIso)
           : undefined;
-      const buildBatch = (includePinnedAt: boolean) => [
-        prepUpdate(
-          db,
-          "entries",
-          {
-            pinned: nextPinned ? 1 : 0,
-            ...(includePinnedAt && nextPinnedAt !== undefined ? { pinned_at: nextPinnedAt } : {}),
-            listed: nextListed ? 1 : 0,
-            updated_at: nowIso,
-          },
-          { id },
-        ),
-        prepareCacheEpochBumpStatement(db, nowIso),
-      ];
-      let results: D1Result<unknown>[];
-      try {
-        results = await db.batch(buildBatch(true));
-      } catch (err) {
-        if (!isMissingPinnedAtColumnError(err)) throw err;
-        results = await db.batch(buildBatch(false));
-      }
+      const results = await runWithPinnedAtFallback((includePinnedAt) =>
+        db.batch([
+          prepUpdate(
+            db,
+            "entries",
+            {
+              pinned: nextPinned ? 1 : 0,
+              ...(includePinnedAt && nextPinnedAt !== undefined ? { pinned_at: nextPinnedAt } : {}),
+              listed: nextListed ? 1 : 0,
+              updated_at: nowIso,
+            },
+            { id },
+          ),
+          prepareCacheEpochBumpStatement(db, nowIso),
+        ]),
+      );
       const cacheEpoch = parseCacheEpochFromBatchResult(
         results[1] as D1Result<{ value_json?: string }>,
       );
@@ -116,17 +97,9 @@ export function createEntryRoutes(
   );
 
   app.delete("/:id", async (c) => {
-    const user = c.get("user")!;
     const id = parseIdParam(c, "id", "entries.invalidId");
-
     const db = c.get("db");
-    const existing = await findOne(db, "entries", { id });
-    if (!existing) {
-      throw new AppError("NOT_FOUND", 404, "entries.notFound");
-    }
-    if (!canManageEntry(user, existing.author_id)) {
-      throw new AppError("FORBIDDEN", 403, "entries.notOwner");
-    }
+    const existing = await loadOwnedEntry(db, c.get("user")!, id);
 
     const results = await db.batch([
       prepDelete(db, "entries", { id }),
@@ -166,17 +139,9 @@ export function createEntryRoutes(
         params: { featureId: "ai-summary" },
       });
     }
-    const user = c.get("user")!;
     const id = parseIdParam(c, "id", "entries.invalidId");
-
     const db = c.get("db");
-    const existing = await findOne(db, "entries", { id });
-    if (!existing) {
-      throw new AppError("NOT_FOUND", 404, "entries.notFound");
-    }
-    if (!canManageEntry(user, existing.author_id)) {
-      throw new AppError("FORBIDDEN", 403, "entries.notOwner");
-    }
+    await loadOwnedEntry(db, c.get("user")!, id);
 
     let locale: string | undefined;
     let override: { title?: string; contentMd?: string } | undefined;

@@ -63,6 +63,13 @@ function resolveClientIp(c: RouterContext<ServerEnv>): string {
   return "anon";
 }
 
+async function getContributors(
+  host: ServerEnv["Variables"]["pluginHost"],
+  event: "public:entries-contributors" | "public:entry-contributors",
+): Promise<FastBatchContributor[]> {
+  return host ? ((await host.kernel.events.waterfall(event, [])) as FastBatchContributor[]) : [];
+}
+
 export function createPublicEntriesRoutes(): Router<ServerEnv> {
   const app = new Router<ServerEnv>();
 
@@ -78,13 +85,7 @@ export function createPublicEntriesRoutes(): Router<ServerEnv> {
       Number.isFinite(limitParam) && limitParam > 0 ? Math.min(50, Math.max(1, limitParam)) : 20;
     const requestedLocale = normalizeLocaleTag(c.req.query("locale")) ?? undefined;
 
-    const host = c.get("pluginHost");
-    const contributors = host
-      ? ((await host.kernel.events.waterfall(
-          "public:entries-contributors",
-          [],
-        )) as FastBatchContributor[])
-      : [];
+    const contributors = await getContributors(c.get("pluginHost"), "public:entries-contributors");
     const batch = await fetchPublishedEntriesBatchFast(rawDb, {
       type,
       tagSlug,
@@ -114,19 +115,16 @@ export function createPublicEntriesRoutes(): Router<ServerEnv> {
 
       const loadEntry = (includePasswordCol: boolean) => {
         const pwCol = includePasswordCol ? ", e.password_hash" : "";
-        return isNumericLookup
-          ? session
-              .prepare(
-                `SELECT e.id, e.slug, e.author_id${pwCol} FROM entries e WHERE (e.slug = ? OR e.id = ?) AND ${PUBLIC_ENTRY_VIEWABLE_SQL} ORDER BY CASE WHEN e.slug = ? THEN 0 ELSE 1 END LIMIT 1`,
-              )
-              .bind(slug, numericId, slug)
-              .first<UnlockEntryRow>()
-          : session
-              .prepare(
-                `SELECT e.id, e.slug, e.author_id${pwCol} FROM entries e WHERE e.slug = ? AND ${PUBLIC_ENTRY_VIEWABLE_SQL} LIMIT 1`,
-              )
-              .bind(slug)
-              .first<UnlockEntryRow>();
+        const whereSql = isNumericLookup
+          ? `(e.slug = ? OR e.id = ?) AND ${PUBLIC_ENTRY_VIEWABLE_SQL} ORDER BY CASE WHEN e.slug = ? THEN 0 ELSE 1 END`
+          : `e.slug = ? AND ${PUBLIC_ENTRY_VIEWABLE_SQL}`;
+        const bindArgs = isNumericLookup ? [slug, numericId, slug] : [slug];
+        return session
+          .prepare(
+            `SELECT e.id, e.slug, e.author_id${pwCol} FROM entries e WHERE ${whereSql} LIMIT 1`,
+          )
+          .bind(...bindArgs)
+          .first<UnlockEntryRow>();
       };
 
       let entryRow: UnlockEntryRow | null;
@@ -199,13 +197,7 @@ export function createPublicEntriesRoutes(): Router<ServerEnv> {
         normalizeLocaleTag(c.req.query("locale")) ?? i18n.defaultLocale ?? "zh-CN";
       const chosen = trRows.find((t) => t.locale === requestedLocale) ?? trRows[0]!;
 
-      const host = c.get("pluginHost");
-      const contributors = host
-        ? ((await host.kernel.events.waterfall(
-            "public:entry-contributors",
-            [],
-          )) as FastBatchContributor[])
-        : [];
+      const contributors = await getContributors(c.get("pluginHost"), "public:entry-contributors");
       const batchState: FastBatchState = { extras: {} };
       const mediaUrls = chosen.rendered_html ? extractImageUrlsFromHtml(chosen.rendered_html) : [];
       if (mediaUrls.length > 0) {
@@ -239,13 +231,7 @@ export function createPublicEntriesRoutes(): Router<ServerEnv> {
 
   app.get("/:slug", async (c) => {
     const slug = c.req.param("slug");
-    const host = c.get("pluginHost");
-    const contributors = host
-      ? ((await host.kernel.events.waterfall(
-          "public:entry-contributors",
-          [],
-        )) as FastBatchContributor[])
-      : [];
+    const contributors = await getContributors(c.get("pluginHost"), "public:entry-contributors");
     const batch = await fetchEntryPageFast(c.get("rawDb"), slug, undefined, {
       contributors,
     });
