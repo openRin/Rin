@@ -12,6 +12,7 @@ export const blogTranslations = {
     mod_ai_summary: "AI Summary",
     mod_importer: "Importer",
     mod_r2_mirror: "Static Page Cache",
+    mod_revisions: "Post Revisions",
   },
   adminThemes: {
     name_classic: "Rin Classic",

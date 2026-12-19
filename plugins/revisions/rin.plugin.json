@@ -1,0 +1,36 @@
+{
+  "manifestVersion": 2,
+  "id": "revisions",
+  "kind": "plugin",
+  "name": "Post Revisions",
+  "description": "Automatic post revision history with diff viewer and lossless restore",
+  "i18n": {
+    "en": {
+      "name": "Post Revisions",
+      "description": "Automatic post revision history with diff viewer and lossless restore"
+    },
+    "zh-CN": {
+      "name": "历史版本",
+      "description": "自动保存文章修改历史，支持差异对比与无损回滚"
+    },
+    "zh-TW": {
+      "name": "歷史版本",
+      "description": "自動保存文章修改歷史，支援差異對比與無損回滾"
+    },
+    "ja": {
+      "name": "記事の履歴",
+      "description": "記事の編集履歴を自動保存し、差分比較と安全な復元に対応"
+    }
+  },
+  "version": "1.0.2-dev",
+  "author": "Rin",
+  "defaultEnabled": false,
+  "locked": false,
+  "server": "./src/server.ts",
+  "admin": "./src/admin.ts",
+  "migrations": "./src/migrations/index.ts",
+  "serverCapabilities": {
+    "routes": ["/v1/admin/entries"],
+    "events": ["entry:before-update"]
+  }
+}

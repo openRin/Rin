@@ -83,7 +83,8 @@ export function useEntryEditor() {
     }),
   );
 
-  async function loadEntry() {
+  async function loadEntry(preserveLocale = false) {
+    const previousLocale = activeLocale.value;
     loading.value = true;
     translations.splice(0, translations.length);
     try {
@@ -110,7 +111,11 @@ export function useEntryEditor() {
             contentMd: tr.contentMd,
           });
         }
-        if (translations[0]) activeLocale.value = translations[0].locale;
+        if (preserveLocale && translations.some((tr) => tr.locale === previousLocale)) {
+          activeLocale.value = previousLocale;
+        } else if (translations[0]) {
+          activeLocale.value = translations[0].locale;
+        }
       } else {
         slug.value = "";
         type.value = "post";
@@ -251,6 +256,7 @@ export function useEntryEditor() {
     publicEntryHref,
     addTranslation,
     reorderTranslations,
+    reloadEntry: () => loadEntry(true),
     handleSave,
     openArticleImagePicker,
     handlePickedArticleImage,

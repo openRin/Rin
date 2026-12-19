@@ -18,6 +18,7 @@ import importerServerPlugin from "../../plugins/importer/src/server.ts";
 import mediaServerPlugin from "../../plugins/media/src/server.ts";
 import momentsServerPlugin from "../../plugins/moments/src/server.ts";
 import r2MirrorServerPlugin from "../../plugins/r2-mirror/src/server.ts";
+import revisionsServerPlugin from "../../plugins/revisions/src/server.ts";
 import searchServerPlugin from "../../plugins/search/src/server.ts";
 import tagsServerPlugin from "../../plugins/tags/src/server.ts";
 
@@ -56,6 +57,7 @@ export const TEST_BUILTIN_PLUGINS: readonly RegisteredServerPluginEntry[] = [
   importerServerPlugin,
   notificationsServerPlugin,
   r2MirrorServerPlugin,
+  revisionsServerPlugin,
   modulesServerPlugin,
   mcpServerPlugin,
 ].map(toEntry);
