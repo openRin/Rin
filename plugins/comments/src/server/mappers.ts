@@ -59,7 +59,7 @@ export function sanitizeUrl(raw: string): string | null {
 }
 
 export function mapPublicCommentRow(
-  r: PublicCommentRow,
+  r: Omit<PublicCommentRow, "updated_at">,
   cfg: StoredCommentsConfig = DEFAULT_COMMENTS_CONFIG,
 ): CommentDTO {
   return {
@@ -81,20 +81,11 @@ export function mapAdminCommentRow(
   cfg: StoredCommentsConfig = DEFAULT_COMMENTS_CONFIG,
 ): AdminCommentDTO {
   return {
-    id: r.id,
-    entryId: r.entry_id,
+    ...mapPublicCommentRow(r, cfg),
     entrySlug: r.entry_slug,
     entryTitle: r.entry_title,
     entryType: r.entry_type ?? "post",
-    parentId: r.parent_id,
-    authorName: r.user_display_name ?? (r.guest_name || "Guest"),
-    authorAvatar: resolveCommentAvatar(r.user_avatar, r.guest_email, cfg),
-    authorWebsite: r.guest_website || null,
     guestEmail: r.guest_email,
-    isRegisteredUser: Boolean(r.user_id),
-    content: r.content,
-    status: r.status,
-    createdAt: r.created_at,
   };
 }
 

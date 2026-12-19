@@ -3,26 +3,16 @@ import {
   BLOG_SETTING_KEYS,
   type CommentDTO,
   type CommentStatus,
-  type StoredCommentsConfig,
 } from "@openrin/blog-core/contracts";
 import { resolveEffectiveTimeZone } from "@openrin/contracts/lite";
 import { defineSsrPlugin, type SsrRegistryService } from "@openrin/plugin-kernel/ssr";
 import type { ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { registerCommentsPublicI18n } from "./i18n/public.ts";
 import { resolveCommentAvatar } from "./server/gravatar.ts";
-import { DEFAULT_COMMENTS_CONFIG, normalizeCommentsConfig } from "./server/settings.ts";
+import { parseCommentsConfigJson } from "./server/settings.ts";
 import { StaticComments } from "./ssr/StaticComments.tsx";
 
 registerCommentsPublicI18n();
-
-function parseCommentsConfigJson(raw: string | undefined): StoredCommentsConfig {
-  if (!raw) return DEFAULT_COMMENTS_CONFIG;
-  try {
-    return normalizeCommentsConfig(JSON.parse(raw) as Partial<StoredCommentsConfig>);
-  } catch {
-    return DEFAULT_COMMENTS_CONFIG;
-  }
-}
 
 export const commentsSsrPlugin = defineSsrPlugin({
   id: "comments",

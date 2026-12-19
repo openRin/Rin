@@ -64,84 +64,55 @@ const {
 
 <template>
   <RinColumn :gap="4" :class="{ 'admin-has-batch-bar': batch.hasSelection.value }">
-    <template v-if="selectedEntryId === null">
+    <RinCard v-if="selectedEntryId !== null" variant="bordered" padding="md">
       <RinRow :gap="3" align="center" justify="between" wrap>
+        <RinRow :gap="2" align="center" wrap style="min-width: 0; flex: 1 1 auto;">
+          <RinButton variant="ghost" size="sm" @click="backFromEntryFilter">
+            <ArrowLeft :size="14" />
+            <span>{{ t("adminComments.backToEntries") }}</span>
+          </RinButton>
+          <h2 class="rin-text" data-size="sm" data-weight="semibold" data-truncate="true" style="margin: 0;">
+            {{ activeEntryTitle }}
+          </h2>
+          <RinBadge v-if="activeEntrySummary" tone="muted">
+            {{ t("adminComments.commentsCount", { count: activeEntrySummary.totalCount }) }}
+          </RinBadge>
+          <RinBadge v-if="activeEntrySummary && activeEntrySummary.pendingCount > 0" tone="warning">
+            {{ t("adminComments.pendingCount", { count: activeEntrySummary.pendingCount }) }}
+          </RinBadge>
+        </RinRow>
+
         <RinRow :gap="2" align="center" wrap>
-          <RinSegmented
-            :model-value="viewMode"
-            :options="[
-              { value: 'all', label: t('adminComments.viewAll') },
-              { value: 'entries', label: t('adminComments.viewByEntry') },
-            ]"
-            @update:model-value="switchViewMode($event as 'all' | 'entries')"
-          />
-          <RinSegmented
-            v-if="viewMode === 'all'"
-            :model-value="filter"
-            :options="
-              (['', 'pending', 'approved', 'rejected'] as const).map((tab) => ({
-                value: tab,
-                label: tab ? statusLabel(tab) : t('common.all'),
-              }))
-            "
-            @update:model-value="selectFilter($event as '' | CommentStatus)"
-          />
+          <div v-if="entrySummaries.length > 1" style="min-width: 200px; max-width: 260px;">
+            <RinSelect
+              :model-value="String(selectedEntryId)"
+              size="sm"
+              :options="entrySelectOptions"
+              :placeholder="t('adminComments.filterByEntry')"
+              @update:model-value="onEntryDropdownChange"
+            />
+          </div>
+          <RinButton variant="secondary" size="sm" @click="openEntryEditor(selectedEntryId)">
+            <ExternalLink :size="14" />
+            <span>{{ t("adminComments.editEntry") }}</span>
+          </RinButton>
         </RinRow>
-
-        <AdminBatchControls
-          v-if="viewMode === 'all'"
-          :selecting="batch.selecting.value"
-          :total="items.length"
-          :selected-count="batch.selectedCount.value"
-          :all-selected="batch.allSelected.value"
-          :some-selected="batch.someSelected.value"
-          :disabled="batch.busy.value"
-          @enter="batch.enterSelection"
-          @exit="batch.exitSelection"
-          @toggle-all="batch.toggleAll"
-        />
       </RinRow>
-    </template>
+    </RinCard>
 
-    <template v-else>
-      <RinCard variant="bordered" padding="md">
-        <RinRow :gap="3" align="center" justify="between" wrap>
-          <RinRow :gap="2" align="center" wrap style="min-width: 0; flex: 1 1 auto;">
-            <RinButton variant="ghost" size="sm" @click="backFromEntryFilter">
-              <ArrowLeft :size="14" />
-              <span>{{ t("adminComments.backToEntries") }}</span>
-            </RinButton>
-            <h2 class="rin-text" data-size="sm" data-weight="semibold" data-truncate="true" style="margin: 0;">
-              {{ activeEntryTitle }}
-            </h2>
-            <RinBadge v-if="activeEntrySummary" tone="muted">
-              {{ t("adminComments.commentsCount", { count: activeEntrySummary.totalCount }) }}
-            </RinBadge>
-            <RinBadge v-if="activeEntrySummary && activeEntrySummary.pendingCount > 0" tone="warning">
-              {{ t("adminComments.pendingCount", { count: activeEntrySummary.pendingCount }) }}
-            </RinBadge>
-          </RinRow>
-
-          <RinRow :gap="2" align="center" wrap>
-            <div v-if="entrySummaries.length > 1" style="min-width: 200px; max-width: 260px;">
-              <RinSelect
-                :model-value="String(selectedEntryId)"
-                size="sm"
-                :options="entrySelectOptions"
-                :placeholder="t('adminComments.filterByEntry')"
-                @update:model-value="onEntryDropdownChange"
-              />
-            </div>
-            <RinButton variant="secondary" size="sm" @click="openEntryEditor(selectedEntryId)">
-              <ExternalLink :size="14" />
-              <span>{{ t("adminComments.editEntry") }}</span>
-            </RinButton>
-          </RinRow>
-        </RinRow>
-      </RinCard>
-
-      <RinRow :gap="3" align="center" justify="between" wrap>
+    <RinRow :gap="3" align="center" justify="between" wrap>
+      <RinRow :gap="2" align="center" wrap>
         <RinSegmented
+          v-if="selectedEntryId === null"
+          :model-value="viewMode"
+          :options="[
+            { value: 'all', label: t('adminComments.viewAll') },
+            { value: 'entries', label: t('adminComments.viewByEntry') },
+          ]"
+          @update:model-value="switchViewMode($event as 'all' | 'entries')"
+        />
+        <RinSegmented
+          v-if="viewMode === 'all'"
           :model-value="filter"
           :options="
             (['', 'pending', 'approved', 'rejected'] as const).map((tab) => ({
@@ -151,20 +122,21 @@ const {
           "
           @update:model-value="selectFilter($event as '' | CommentStatus)"
         />
-
-        <AdminBatchControls
-          :selecting="batch.selecting.value"
-          :total="items.length"
-          :selected-count="batch.selectedCount.value"
-          :all-selected="batch.allSelected.value"
-          :some-selected="batch.someSelected.value"
-          :disabled="batch.busy.value"
-          @enter="batch.enterSelection"
-          @exit="batch.exitSelection"
-          @toggle-all="batch.toggleAll"
-        />
       </RinRow>
-    </template>
+
+      <AdminBatchControls
+        v-if="viewMode === 'all'"
+        :selecting="batch.selecting.value"
+        :total="items.length"
+        :selected-count="batch.selectedCount.value"
+        :all-selected="batch.allSelected.value"
+        :some-selected="batch.someSelected.value"
+        :disabled="batch.busy.value"
+        @enter="batch.enterSelection"
+        @exit="batch.exitSelection"
+        @toggle-all="batch.toggleAll"
+      />
+    </RinRow>
 
     <CommentEntrySummariesList
       v-if="viewMode === 'entries' && selectedEntryId === null"

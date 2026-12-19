@@ -1,5 +1,10 @@
 import { el } from "@openrin/ui/dom";
-import { bindDrawerSwipe, createDrawerDom, getHeaderScrollOffset } from "./comment-drawer-dom.ts";
+import {
+  bindDrawerSwipe,
+  createDrawerDom,
+  getHeaderScrollOffset,
+  viewportHeight,
+} from "./comment-drawer-dom.ts";
 
 export interface CommentDrawerOptions {
   rootSection: HTMLElement;
@@ -76,20 +81,22 @@ export function createCommentDrawer(options: CommentDrawerOptions): CommentDrawe
   const getScrollState = () => {
     if (isSectionInDrawer()) return { inCommentsZone: false, deepInComments: false };
     const headerOffset = getHeaderScrollOffset();
-    const vh = window.innerHeight || document.documentElement?.clientHeight || 0;
     const rect = rootSection.getBoundingClientRect();
-    const inCommentsZone = commentsVisible || rect.top <= vh * 0.85;
-    const deepInComments = rect.top < headerOffset - 24;
-    return { inCommentsZone, deepInComments };
+    return {
+      inCommentsZone: commentsVisible || rect.top <= viewportHeight() * 0.85,
+      deepInComments: rect.top < headerOffset - 24,
+    };
   };
 
   const applyTriggerLabels = (inCommentsZone: boolean) => {
     const nextLabel = inCommentsZone ? backToTopLabel : options.openLabel;
-    if (fabLabel.textContent !== nextLabel) fabLabel.textContent = nextLabel;
-    fabTrigger.setAttribute("aria-label", nextLabel);
-    if (tocTrigger && tocLabel) {
-      if (tocLabel.textContent !== nextLabel) tocLabel.textContent = nextLabel;
-      tocTrigger.setAttribute("aria-label", nextLabel);
+    for (const [btn, label] of [
+      [fabTrigger, fabLabel],
+      [tocTrigger, tocLabel],
+    ] as const) {
+      if (!btn || !label) continue;
+      if (label.textContent !== nextLabel) label.textContent = nextLabel;
+      btn.setAttribute("aria-label", nextLabel);
     }
   };
 
@@ -151,9 +158,8 @@ export function createCommentDrawer(options: CommentDrawerOptions): CommentDrawe
   const finalizeClose = (restoreFocus: boolean) => {
     closeTimer = null;
     restoreSection();
-    const vh = window.innerHeight || document.documentElement?.clientHeight || 0;
     const rect = rootSection.getBoundingClientRect();
-    commentsVisible = rect.top < vh && rect.bottom > 0;
+    commentsVisible = rect.top < viewportHeight() && rect.bottom > 0;
     backdrop.hidden = true;
     panel.hidden = true;
     panel.style.transform = "";

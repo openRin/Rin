@@ -4,7 +4,12 @@ import { createTurnstileWidget, el, lucideSvg, showToast } from "@openrin/ui/dom
 import { Send } from "lucide";
 import { loadCommentsPublicTranslator } from "./i18n/island-async.ts";
 import { createCommentDrawer, incrementCommentsCount } from "./island/comment-drawer.ts";
-import { bindCommentsDelegation, createCommentHighlighter } from "./island/comment-highlight.ts";
+import { viewportHeight } from "./island/comment-drawer-dom.ts";
+import {
+  bindCommentsDelegation,
+  createCommentHighlighter,
+  parseCommentHashId,
+} from "./island/comment-highlight.ts";
 import { createCommentPopover } from "./island/comment-popover.ts";
 import {
   type CommentSortOrder,
@@ -82,25 +87,24 @@ export async function mountCommentsIsland(
   let activeDraftParentId: number | null = null;
   let turnstileToken = "";
 
-  const nameInput = el("input", {
+  const makeInput = (className: string, attrs: Record<string, string | number | boolean>) =>
+    el("input", { class: className, ...attrs });
+  const nameInput = makeInput("rin-input", {
     name: "author",
     autocomplete: "name",
-    class: "rin-input",
     required: true,
-  });
-  const emailInput = el("input", {
+  }) as HTMLInputElement;
+  const emailInput = makeInput("rin-input", {
     type: "email",
     name: "email",
     autocomplete: "email",
-    class: "rin-input",
-  });
-  const websiteInput = el("input", {
+  }) as HTMLInputElement;
+  const websiteInput = makeInput("rin-input", {
     type: "url",
     name: "url",
     autocomplete: "url",
-    class: "rin-input",
     placeholder: "https://",
-  });
+  }) as HTMLInputElement;
   const contentInput = el("textarea", {
     class: "rin-textarea",
     rows: 4,
@@ -174,6 +178,16 @@ export async function mountCommentsIsland(
     t("common.cancel"),
   );
 
+  const resetTurnstile = () => {
+    turnstileToken = "";
+    turnstileHandle?.reset();
+  };
+  const setSubmitting = (busy: boolean) => {
+    submitting = busy;
+    submitBtn.disabled = busy;
+    submitLabel.textContent = t(busy ? "comments.submitting" : "comments.submit");
+  };
+
   const form = el(
     "form",
     {
@@ -184,9 +198,7 @@ export async function mountCommentsIsland(
           showToast(t("comments.turnstileRequired"), "error");
           return;
         }
-        submitting = true;
-        submitBtn.disabled = true;
-        submitLabel.textContent = t("comments.submitting");
+        setSubmitting(true);
         const activeReply = replyTo;
         const targetParentId = activeReply?.id ?? null;
         try {
@@ -214,42 +226,33 @@ export async function mountCommentsIsland(
           };
           if (!res.ok) {
             showToast(data.error?.message ?? t("common.error"), "error");
-            turnstileToken = "";
-            turnstileHandle?.reset();
+            resetTurnstile();
             return;
           }
           if (!currentUser) saveProfile();
           clearCommentDraft(props.entryId, targetParentId);
           contentInput.value = "";
           replyTo = null;
-          turnstileToken = "";
-          turnstileHandle?.reset();
+          resetTurnstile();
           popover.close({ restoreFocus: false });
-          if (data.comment?.status === "pending") {
-            savePendingComment(props.entryId, data.comment, activeReply?.authorName);
+          if (data.comment) {
+            const isPending = data.comment.status === "pending";
+            if (isPending) savePendingComment(props.entryId, data.comment, activeReply?.authorName);
+            else showToast(t("comments.approvedNotice"), "success");
             appendCommentToThread(data.comment, t, activeReply?.authorName, {
-              pending: true,
+              ...(isPending ? { pending: true } : {}),
               scroll: false,
               timezone: siteTimeZone,
             });
             scrollAndHighlight(data.comment.id, false);
-            showToast(t("comments.pendingNotice"), "info");
-          } else if (data.comment) {
-            showToast(t("comments.approvedNotice"), "success");
-            appendCommentToThread(data.comment, t, activeReply?.authorName, {
-              scroll: false,
-              timezone: siteTimeZone,
-            });
-            scrollAndHighlight(data.comment.id, false);
-            incrementCommentsCount();
+            if (isPending) showToast(t("comments.pendingNotice"), "info");
+            else incrementCommentsCount();
           }
         } catch (err) {
           showToast(err instanceof Error ? err.message : t("common.error"), "error");
           turnstileHandle?.reset();
         } finally {
-          submitting = false;
-          submitBtn.disabled = false;
-          submitLabel.textContent = t("comments.submit");
+          setSubmitting(false);
         }
       },
     },
@@ -324,7 +327,7 @@ export async function mountCommentsIsland(
     popover.open(anchor);
     popover.reposition();
     const rect = popover.element.getBoundingClientRect();
-    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    const vh = viewportHeight();
     if (rect.top < 12 || rect.bottom > vh - 12) {
       popover.element.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
@@ -355,26 +358,21 @@ export async function mountCommentsIsland(
   const isInlineCommentsVisible = (): boolean => {
     if (!commentsRoot) return false;
     const rect = commentsRoot.getBoundingClientRect();
-    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
-    return rect.top < vh * 0.85 && rect.bottom > 0;
+    return rect.top < viewportHeight() * 0.85 && rect.bottom > 0;
   };
 
   const handleHash = (hash: string) => {
     if (hash === "#comments") {
-      if (drawer && !drawer.isOpen() && !isInlineCommentsVisible()) {
-        drawer.open();
-      }
+      if (drawer && !drawer.isOpen() && !isInlineCommentsVisible()) drawer.open();
       return;
     }
-    if (/^#comment-\d+$/.test(hash)) {
-      const id = Number.parseInt(hash.slice(9), 10);
-      if (!Number.isFinite(id)) return;
-      if (drawer && !drawer.isOpen() && !isInlineCommentsVisible()) {
-        drawer.open(null, { focusClose: false });
-        requestAnimationFrame(() => scrollAndHighlight(id, false));
-      } else {
-        scrollAndHighlight(id, false);
-      }
+    const id = parseCommentHashId(hash);
+    if (id === null) return;
+    if (drawer && !drawer.isOpen() && !isInlineCommentsVisible()) {
+      drawer.open(null, { focusClose: false });
+      requestAnimationFrame(() => scrollAndHighlight(id, false));
+    } else {
+      scrollAndHighlight(id, false);
     }
   };
 

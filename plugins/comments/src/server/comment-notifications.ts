@@ -6,6 +6,7 @@ import {
   loadCommentNotificationSettings,
   loadHydratedComments,
 } from "./comment-notifications-query.ts";
+import { buildCreatedCommentDto, pickEntryTitle } from "./comment-write-helpers.ts";
 import { resolveCommentAvatar } from "./gravatar.ts";
 import { truncateCommentExcerpt } from "./notification-vars.ts";
 
@@ -176,23 +177,17 @@ export async function enqueueApprovedCommentNotifications(
 
   for (const r of rows) {
     if (r.status !== "approved") continue;
-    const trs = titlesByEntry.get(r.entry_id) ?? [];
-    const entryTitle =
-      trs.find((tr) => tr.locale === defaultLocale && tr.title.trim())?.title.trim() ||
-      trs.find((tr) => tr.title.trim())?.title.trim() ||
-      r.entry_slug;
-    const dto: CommentDTO = {
-      id: r.id,
-      entryId: r.entry_id,
-      parentId: r.parent_id,
-      authorName: r.user_display_name || r.guest_name || "Guest",
-      authorAvatar: resolveCommentAvatar(r.user_avatar, r.user_email || r.guest_email, commentsCfg),
-      authorWebsite: r.guest_website || null,
-      isRegisteredUser: Boolean(r.user_id),
-      content: r.content,
-      status: r.status as CommentStatus,
-      createdAt: r.created_at,
-    };
+    const entryTitle = pickEntryTitle(
+      titlesByEntry.get(r.entry_id) ?? [],
+      defaultLocale,
+      r.entry_slug,
+    );
+    const dto = buildCreatedCommentDto(
+      r,
+      r.user_display_name || r.guest_name || "Guest",
+      resolveCommentAvatar(r.user_avatar, r.user_email || r.guest_email, commentsCfg),
+      Boolean(r.user_id),
+    );
     const authorEmail = (r.user_email || r.guest_email || options?.actorEmail || "").trim();
     const authorUid = r.user_id ?? options?.actorUserId ?? null;
 

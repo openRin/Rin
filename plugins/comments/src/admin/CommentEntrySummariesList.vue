@@ -6,6 +6,7 @@ import { RinBadge, RinButton, RinCard, RinColumn, RinRow } from "@openrin/ui";
 import { ExternalLink } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { formatDateTimeInTz } from "../lib/format-time.ts";
+import { resolveBrowserTimeZone } from "./helpers.ts";
 
 const COMMENT_ENTRIES_PAGE_SIZE = 20;
 
@@ -22,14 +23,7 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useAdminI18n();
-const activeTimeZone = computed(() => {
-  if (props.timezone?.trim()) return props.timezone.trim();
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  } catch {
-    return "UTC";
-  }
-});
+const activeTimeZone = computed(() => resolveBrowserTimeZone(props.timezone));
 const page = ref(1);
 const totalPages = computed(() =>
   Math.max(1, Math.ceil(props.entries.length / COMMENT_ENTRIES_PAGE_SIZE)),

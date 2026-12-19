@@ -1,5 +1,11 @@
 const HIGHLIGHT_MS = 2400;
 
+export function parseCommentHashId(hash: string): number | null {
+  if (!/^#comment-\d+$/.test(hash)) return null;
+  const id = Number.parseInt(hash.slice(9), 10);
+  return Number.isFinite(id) ? id : null;
+}
+
 export function createCommentHighlighter(): {
   scrollAndHighlight: (commentId: number, updateHash?: boolean) => void;
 } {
@@ -16,7 +22,7 @@ export function createCommentHighlighter(): {
       item;
     target.scrollIntoView({ behavior: "smooth", block: "center" });
     if (timer) clearTimeout(timer);
-    if (activeEl) activeEl.classList.remove("is-highlighted");
+    activeEl?.classList.remove("is-highlighted");
     target.classList.remove("is-highlighted");
     void target.offsetWidth;
     target.classList.add("is-highlighted");
@@ -51,8 +57,8 @@ export function bindCommentsDelegation(handlers: {
       'a.rin-comment-parent-link[href^="#comment-"]',
     );
     if (parentLink) {
-      const id = Number.parseInt((parentLink.getAttribute("href") ?? "").slice(9), 10);
-      if (Number.isFinite(id)) {
+      const id = parseCommentHashId(parentLink.getAttribute("href") ?? "");
+      if (id !== null) {
         event.preventDefault();
         handlers.onParentLink(id);
       }
@@ -69,9 +75,10 @@ export function bindCommentsDelegation(handlers: {
       return;
     }
     const replyBtn = target.closest<HTMLElement>("[data-rin-comment-reply-id]");
-    if (!replyBtn) return;
-    const parsedId = Number.parseInt(replyBtn.dataset.rinCommentReplyId ?? "", 10);
-    if (Number.isFinite(parsedId)) {
+    const parsedId = replyBtn
+      ? Number.parseInt(replyBtn.dataset.rinCommentReplyId ?? "", 10)
+      : Number.NaN;
+    if (replyBtn && Number.isFinite(parsedId)) {
       handlers.onReply(replyBtn, {
         id: parsedId,
         authorName: replyBtn.dataset.rinCommentReplyName ?? "",

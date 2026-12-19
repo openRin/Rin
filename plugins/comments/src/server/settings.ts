@@ -40,6 +40,15 @@ export function normalizeCommentsConfig(
   };
 }
 
+export function parseCommentsConfigJson(raw: string | undefined | null): StoredCommentsConfig {
+  if (!raw) return DEFAULT_COMMENTS_CONFIG;
+  try {
+    return normalizeCommentsConfig(JSON.parse(raw) as Partial<StoredCommentsConfig>);
+  } catch {
+    return DEFAULT_COMMENTS_CONFIG;
+  }
+}
+
 export const commentsSettingsSection = createJsonSettingsSection<StoredCommentsConfig>({
   id: "comments",
   key: BLOG_SETTING_KEYS.COMMENTS_CONFIG,

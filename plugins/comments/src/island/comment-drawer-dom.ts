@@ -5,18 +5,18 @@ const SWIPE_CLOSE_PX = 80;
 const MOBILE_BREAKPOINT_PX = 768;
 const DEFAULT_HEADER_SCROLL_OFFSET_PX = 96;
 
+export const viewportHeight = (): number =>
+  window.innerHeight || document.documentElement?.clientHeight || 0;
+
 export function getHeaderScrollOffset(): number {
   const root = document.documentElement;
   if (!root || typeof getComputedStyle !== "function") return DEFAULT_HEADER_SCROLL_OFFSET_PX;
   const raw = getComputedStyle(root).getPropertyValue("--header-scroll-offset").trim();
-  if (!raw) return DEFAULT_HEADER_SCROLL_OFFSET_PX;
   const parsed = Number.parseFloat(raw);
-  if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_HEADER_SCROLL_OFFSET_PX;
-  if (raw.endsWith("rem")) {
-    const rootFontSize = Number.parseFloat(getComputedStyle(root).fontSize) || 16;
-    return parsed * rootFontSize;
-  }
-  return parsed;
+  if (!raw || !Number.isFinite(parsed) || parsed <= 0) return DEFAULT_HEADER_SCROLL_OFFSET_PX;
+  return raw.endsWith("rem")
+    ? parsed * (Number.parseFloat(getComputedStyle(root).fontSize) || 16)
+    : parsed;
 }
 
 export interface DrawerDom {
@@ -34,12 +34,24 @@ export interface DrawerDom {
   tocLabel: HTMLElement | null;
 }
 
-function makeCountSpan(initial: string) {
+function makeTriggerButton(
+  cls: string,
+  labelEl: HTMLElement,
+  openLabel: string,
+  iconSize: number,
+  initialCount: string,
+): HTMLButtonElement {
   return el(
-    "span",
-    { class: "rin-comments-trigger-count", dataset: { rinCommentsCount: "" } },
-    initial,
-  );
+    "button",
+    { type: "button", class: cls, "aria-label": openLabel, "aria-expanded": "false" },
+    lucideSvg(MessageSquare, iconSize),
+    labelEl,
+    el(
+      "span",
+      { class: "rin-comments-trigger-count", dataset: { rinCommentsCount: "" } },
+      initialCount,
+    ),
+  ) as HTMLButtonElement;
 }
 
 export function createDrawerDom(options: {
@@ -49,18 +61,13 @@ export function createDrawerDom(options: {
   initialCount: string;
 }): DrawerDom {
   const fabLabel = el("span", { class: "rin-comments-fab-label" }, options.openLabel);
-  const fabTrigger = el(
-    "button",
-    {
-      type: "button",
-      class: "rin-comments-fab",
-      "aria-label": options.openLabel,
-      "aria-expanded": "false",
-    },
-    lucideSvg(MessageSquare, 16),
+  const fabTrigger = makeTriggerButton(
+    "rin-comments-fab",
     fabLabel,
-    makeCountSpan(options.initialCount),
-  ) as HTMLButtonElement;
+    options.openLabel,
+    16,
+    options.initialCount,
+  );
 
   const tocHost =
     document.querySelector<HTMLElement>("[data-rin-comments-toc-anchor]") ??
@@ -70,18 +77,13 @@ export function createDrawerDom(options: {
     : null;
   const tocTrigger =
     tocHost && tocLabel
-      ? (el(
-          "button",
-          {
-            type: "button",
-            class: "rin-comments-toc-btn",
-            "aria-label": options.openLabel,
-            "aria-expanded": "false",
-          },
-          lucideSvg(MessageSquare, 15),
+      ? makeTriggerButton(
+          "rin-comments-toc-btn",
           tocLabel,
-          makeCountSpan(options.initialCount),
-        ) as HTMLButtonElement)
+          options.openLabel,
+          15,
+          options.initialCount,
+        )
       : null;
   const tocWrap =
     tocHost && tocTrigger ? el("div", { class: "rin-comments-toc-action" }, tocTrigger) : null;
@@ -94,11 +96,7 @@ export function createDrawerDom(options: {
   );
   const closeBtn = el(
     "button",
-    {
-      type: "button",
-      class: "rin-comments-drawer-close",
-      "aria-label": options.closeLabel,
-    },
+    { type: "button", class: "rin-comments-drawer-close", "aria-label": options.closeLabel },
     lucideSvg(X, 16),
   ) as HTMLButtonElement;
   const titleEl = el(
@@ -158,6 +156,12 @@ export function bindDrawerSwipe(
   let startY: number | null = null;
   let deltaY = 0;
 
+  const toggleDragListeners = (on: boolean) => {
+    const method = on ? "addEventListener" : "removeEventListener";
+    window[method]("pointermove", onMove);
+    window[method]("pointerup", onEnd);
+    window[method]("pointercancel", onEnd);
+  };
   const onMove = (ev: Event) => {
     if (startY === null) return;
     const dy = (ev as PointerEvent).clientY - startY;
@@ -167,9 +171,7 @@ export function bindDrawerSwipe(
     panel.style.transform = `translateY(${Math.round(dy)}px)`;
   };
   const onEnd = () => {
-    window.removeEventListener("pointermove", onMove);
-    window.removeEventListener("pointerup", onEnd);
-    window.removeEventListener("pointercancel", onEnd);
+    toggleDragListeners(false);
     const shouldClose = startY !== null && deltaY > SWIPE_CLOSE_PX;
     startY = null;
     deltaY = 0;
@@ -184,18 +186,12 @@ export function bindDrawerSwipe(
     }
     startY = pe.clientY;
     deltaY = 0;
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onEnd);
-    window.addEventListener("pointercancel", onEnd);
+    toggleDragListeners(true);
   };
 
-  for (const elHandle of dragHandles) {
-    elHandle.addEventListener("pointerdown", onStart);
-  }
+  for (const elHandle of dragHandles) elHandle.addEventListener("pointerdown", onStart);
   return () => {
     onEnd();
-    for (const elHandle of dragHandles) {
-      elHandle.removeEventListener("pointerdown", onStart);
-    }
+    for (const elHandle of dragHandles) elHandle.removeEventListener("pointerdown", onStart);
   };
 }

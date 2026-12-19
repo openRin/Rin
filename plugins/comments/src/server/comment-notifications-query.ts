@@ -2,7 +2,8 @@ import { BLOG_SETTING_KEYS, type StoredCommentsConfig } from "@openrin/blog-core
 import { DEFAULT_I18N_SETTINGS, SETTING_KEYS } from "@openrin/core";
 import { chunkArray } from "@openrin/db";
 import { safeJsonParse } from "@openrin/server/utils";
-import { DEFAULT_COMMENTS_CONFIG, normalizeCommentsConfig } from "./settings.ts";
+import { inPlaceholders } from "./comment-write-helpers.ts";
+import { parseCommentsConfigJson } from "./settings.ts";
 
 export interface HydratedCommentRow {
   id: number;
@@ -49,12 +50,7 @@ export async function loadCommentNotificationSettings(db: D1Database): Promise<{
     .bind(BLOG_SETTING_KEYS.COMMENTS_CONFIG, SETTING_KEYS.I18N_CONFIG)
     .all<{ key: string; value_json: string }>();
   const map = new Map((res.results ?? []).map((r) => [r.key, r.value_json]));
-  const commentsCfg = normalizeCommentsConfig(
-    safeJsonParse<Partial<StoredCommentsConfig>>(
-      map.get(BLOG_SETTING_KEYS.COMMENTS_CONFIG),
-      DEFAULT_COMMENTS_CONFIG,
-    ),
-  );
+  const commentsCfg = parseCommentsConfigJson(map.get(BLOG_SETTING_KEYS.COMMENTS_CONFIG));
   const defaultLocale =
     safeJsonParse<{ defaultLocale?: string }>(
       map.get(SETTING_KEYS.I18N_CONFIG),
@@ -73,7 +69,7 @@ export async function loadHydratedComments(
   const commentBatch = await db.batch(
     chunkArray(commentIds, 80).map((chunk) =>
       db
-        .prepare(`${HYDRATED_SELECT}WHERE c.id IN (${chunk.map(() => "?").join(", ")})`)
+        .prepare(`${HYDRATED_SELECT}WHERE c.id IN (${inPlaceholders(chunk.length)})`)
         .bind(...chunk),
     ),
   );
@@ -86,7 +82,7 @@ export async function loadHydratedComments(
     chunkArray(entryIds, 80).map((chunk) =>
       db
         .prepare(
-          `SELECT entry_id, locale, title FROM entry_translations WHERE entry_id IN (${chunk.map(() => "?").join(", ")}) ORDER BY sort_order ASC, id ASC`,
+          `SELECT entry_id, locale, title FROM entry_translations WHERE entry_id IN (${inPlaceholders(chunk.length)}) ORDER BY sort_order ASC, id ASC`,
         )
         .bind(...chunk),
     ),

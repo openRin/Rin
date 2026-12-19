@@ -15,6 +15,7 @@ import { resolveEffectiveTimeZone } from "@openrin/contracts/lite";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { commentsApi } from "./api.ts";
+import { entryPublicHref, resolveBrowserTimeZone } from "./helpers.ts";
 import { useCommentsActions } from "./use-comments-actions.ts";
 
 export const ADMIN_COMMENTS_PAGE_SIZE = 20;
@@ -27,14 +28,9 @@ export function useCommentsPage() {
 
   function readCachedTimeZone(): string {
     const cached = coreApi.peekSiteBootstrap()?.site ?? coreApi.peekAdminSettings();
-    if (cached?.i18n) {
-      return resolveEffectiveTimeZone(cached.i18n.timezone, cached.i18n.defaultLocale);
-    }
-    try {
-      return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-    } catch {
-      return "UTC";
-    }
+    return cached?.i18n
+      ? resolveEffectiveTimeZone(cached.i18n.timezone, cached.i18n.defaultLocale)
+      : resolveBrowserTimeZone();
   }
   const siteTimeZone = ref<string>(readCachedTimeZone());
 
@@ -103,14 +99,10 @@ export function useCommentsPage() {
 
   const activeEntryPublicHref = computed<string | null>(() => {
     if (selectedEntryId.value === null) return null;
-    if (activeEntrySummary.value) {
-      const slug = encodeURIComponent(activeEntrySummary.value.entrySlug);
-      return activeEntrySummary.value.entryType === "page" ? `/${slug}` : `/post/${slug}`;
-    }
-    const first = items.value.find((item) => item.entryId === selectedEntryId.value);
-    if (!first?.entrySlug) return null;
-    const slug = encodeURIComponent(first.entrySlug);
-    return first.entryType === "page" ? `/${slug}` : `/post/${slug}`;
+    const source =
+      activeEntrySummary.value ??
+      items.value.find((item) => item.entryId === selectedEntryId.value);
+    return source?.entrySlug ? entryPublicHref(source.entrySlug, source.entryType) : null;
   });
 
   useTopbarPublicLink(() => {
@@ -184,47 +176,32 @@ export function useCommentsPage() {
     void load();
   }
 
-  function switchViewMode(mode: "all" | "entries") {
+  const navigate = (query?: Record<string, string>) => {
     batch.clearSelection();
-    void router.push(
-      mode === "entries"
-        ? { path: "/comments", query: { view: "entries" } }
-        : { path: "/comments" },
-    );
-  }
+    void router.push(query ? { path: "/comments", query } : { path: "/comments" });
+  };
+  const switchViewMode = (mode: "all" | "entries") =>
+    navigate(mode === "entries" ? { view: "entries" } : undefined);
+  const openEntryComments = (entryId: number) => navigate({ entryId: String(entryId) });
+  const onEntryDropdownChange = (value: string) => navigate(value ? { entryId: value } : undefined);
+  const backFromEntryFilter = () => navigate({ view: "entries" });
+  const openEntryEditor = (entryId: number) => void router.push(`/entries/${entryId}`);
 
-  function openEntryComments(entryId: number) {
-    batch.clearSelection();
-    void router.push({ path: "/comments", query: { entryId: String(entryId) } });
-  }
-
-  function onEntryDropdownChange(value: string) {
-    batch.clearSelection();
-    void router.push(
-      value ? { path: "/comments", query: { entryId: value } } : { path: "/comments" },
-    );
-  }
-
-  function backFromEntryFilter() {
-    batch.clearSelection();
-    void router.push({ path: "/comments", query: { view: "entries" } });
-  }
-
-  function openEntryEditor(entryId: number) {
-    void router.push(`/entries/${entryId}`);
-  }
+  const syncViewData = (entryId: number | null, mode: "all" | "entries") => {
+    if (mode === "entries") {
+      void loadEntrySummaries();
+    } else {
+      void load();
+      if (entryId !== null) void loadEntrySummaries();
+    }
+  };
 
   watch(
     [selectedEntryId, viewMode],
     ([entryId, mode]) => {
       page.value = 1;
       batch.clearSelection();
-      if (mode === "entries") {
-        void loadEntrySummaries();
-      } else {
-        void load();
-        if (entryId !== null) void loadEntrySummaries();
-      }
+      syncViewData(entryId, mode);
     },
     { flush: "post" },
   );
@@ -239,12 +216,7 @@ export function useCommentsPage() {
         );
       })
       .catch(() => {});
-    if (viewMode.value === "entries") {
-      void loadEntrySummaries();
-    } else {
-      void load();
-      if (selectedEntryId.value !== null) void loadEntrySummaries();
-    }
+    syncViewData(selectedEntryId.value, viewMode.value);
   });
 
   const actions = useCommentsActions({

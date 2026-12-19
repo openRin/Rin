@@ -21,6 +21,11 @@ interface AdminCommentsListParams {
   offset?: number;
 }
 
+type AdminCommentsListCache = { items: AdminCommentDTO[]; total?: number };
+
+const LIST_PREFIX = "/api/v1/admin/comments";
+const ENTRIES_PATH = "/api/v1/admin/comments/entries";
+
 function buildAdminCommentsPath(params?: AdminCommentsListParams): string {
   const qs = new URLSearchParams();
   if (params?.status) qs.set("status", params.status);
@@ -30,35 +35,78 @@ function buildAdminCommentsPath(params?: AdminCommentsListParams): string {
   if (params?.limit !== undefined) qs.set("limit", String(params.limit));
   if (params?.offset !== undefined) qs.set("offset", String(params.offset));
   const str = qs.toString();
-  return str ? `/api/v1/admin/comments?${str}` : "/api/v1/admin/comments";
+  return str ? `${LIST_PREFIX}?${str}` : LIST_PREFIX;
 }
 
 function getCacheQueryStatus(key: string): string {
   const qIdx = key.indexOf("?");
-  if (qIdx === -1) return "";
-  return new URLSearchParams(key.slice(qIdx + 1)).get("status") ?? "";
+  return qIdx === -1 ? "" : (new URLSearchParams(key.slice(qIdx + 1)).get("status") ?? "");
+}
+
+function patchCommentListCache(
+  updater: (prev: AdminCommentsListCache, key: string) => AdminCommentsListCache,
+): void {
+  patchCacheByPrefix<AdminCommentsListCache>(LIST_PREFIX, (prev, key) =>
+    key.startsWith(ENTRIES_PATH) ? prev : updater(prev, key),
+  );
+}
+
+function invalidateSummaryAndOverview(): void {
+  invalidateCache(ENTRIES_PATH);
+  invalidateCache("/api/v1/admin/analytics/overview");
+}
+
+function applyStatusToListCache(affected: ReadonlySet<number>, status: CommentStatus): void {
+  patchCommentListCache((prev, key) => {
+    const queryStatus = getCacheQueryStatus(key);
+    if (queryStatus && queryStatus !== status) {
+      const items = prev.items.filter((item) => !affected.has(item.id));
+      const removed = prev.items.length - items.length;
+      return {
+        items,
+        ...(prev.total !== undefined ? { total: Math.max(0, prev.total - removed) } : {}),
+      };
+    }
+    return {
+      ...(prev.total !== undefined ? { total: prev.total } : {}),
+      items: prev.items.map((item) => (affected.has(item.id) ? { ...item, status } : item)),
+    };
+  });
+}
+
+function applyDeleteToListCache(affected: ReadonlySet<number>, fallbackRemoved: number): void {
+  patchCommentListCache((prev) => {
+    const items = prev.items
+      .filter((item) => !affected.has(item.id))
+      .map((item) =>
+        item.parentId !== null && affected.has(item.parentId) ? { ...item, parentId: null } : item,
+      );
+    const removed = fallbackRemoved || prev.items.length - items.length;
+    return {
+      items,
+      ...(prev.total !== undefined ? { total: Math.max(0, prev.total - removed) } : {}),
+    };
+  });
 }
 
 export const commentsApi = {
-  peekAdminComments(
-    params?: AdminCommentsListParams,
-  ): { items: AdminCommentDTO[]; total?: number } | undefined {
-    return peekCache<{ items: AdminCommentDTO[]; total?: number }>(buildAdminCommentsPath(params));
+  peekAdminComments(params?: AdminCommentsListParams): AdminCommentsListCache | undefined {
+    return peekCache<AdminCommentsListCache>(buildAdminCommentsPath(params));
   },
 
   listAdminComments(
     params?: AdminCommentsListParams,
     force = false,
-  ): Promise<{ items: AdminCommentDTO[]; total?: number }> {
+  ): Promise<AdminCommentsListCache> {
     return cachedGet(buildAdminCommentsPath(params), force);
   },
 
   peekAdminCommentEntries(): { items: AdminCommentEntrySummaryDTO[] } | undefined {
-    return peekCache<{ items: AdminCommentEntrySummaryDTO[] }>("/api/v1/admin/comments/entries");
+    return peekCache<{ items: AdminCommentEntrySummaryDTO[] }>(ENTRIES_PATH);
   },
 
   listAdminCommentEntries(force = false): Promise<{ items: AdminCommentEntrySummaryDTO[] }> {
-    return cachedGet("/api/v1/admin/comments/entries", force);
+    return cachedGet(ENTRIES_PATH, force);
   },
 
   async updateComment(
@@ -66,39 +114,29 @@ export const commentsApi = {
     patch: ModerateCommentInput,
   ): Promise<{ ok: boolean; status: CommentStatus; content: string }> {
     const res = await apiRequest<{ ok: boolean; status: CommentStatus; content: string }>(
-      `/api/v1/admin/comments/${id}`,
-      {
-        method: "PATCH",
-        body: JSON.stringify(patch),
-      },
+      `${LIST_PREFIX}/${id}`,
+      { method: "PATCH", body: JSON.stringify(patch) },
     );
-    patchCacheByPrefix<{ items: AdminCommentDTO[]; total?: number }>(
-      "/api/v1/admin/comments",
-      (prev, key) => {
-        if (key.startsWith("/api/v1/admin/comments/entries")) return prev;
-        return {
-          ...(prev.total !== undefined ? { total: prev.total } : {}),
-          items: prev.items.map((item) =>
-            item.id === id
-              ? {
-                  ...item,
-                  ...(patch.status !== undefined ? { status: patch.status } : {}),
-                  ...(patch.content !== undefined ? { content: patch.content } : {}),
-                  ...(patch.guestName !== undefined && !item.isRegisteredUser
-                    ? { authorName: patch.guestName || "Guest" }
-                    : {}),
-                  ...(patch.guestEmail !== undefined ? { guestEmail: patch.guestEmail } : {}),
-                  ...(patch.guestWebsite !== undefined
-                    ? { authorWebsite: patch.guestWebsite || null }
-                    : {}),
-                }
-              : item,
-          ),
-        };
-      },
-    );
-    invalidateCache("/api/v1/admin/comments/entries");
-    invalidateCache("/api/v1/admin/analytics/overview");
+    patchCommentListCache((prev) => ({
+      ...(prev.total !== undefined ? { total: prev.total } : {}),
+      items: prev.items.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              ...(patch.status !== undefined ? { status: patch.status } : {}),
+              ...(patch.content !== undefined ? { content: patch.content } : {}),
+              ...(patch.guestName !== undefined && !item.isRegisteredUser
+                ? { authorName: patch.guestName || "Guest" }
+                : {}),
+              ...(patch.guestEmail !== undefined ? { guestEmail: patch.guestEmail } : {}),
+              ...(patch.guestWebsite !== undefined
+                ? { authorWebsite: patch.guestWebsite || null }
+                : {}),
+            }
+          : item,
+      ),
+    }));
+    invalidateSummaryAndOverview();
     return res;
   },
 
@@ -106,119 +144,36 @@ export const commentsApi = {
     id: number,
     status: CommentStatus,
   ): Promise<{ ok: boolean; status: CommentStatus }> {
-    const res = await apiRequest<{ ok: boolean; status: CommentStatus }>(
-      `/api/v1/admin/comments/${id}`,
-      {
-        method: "PATCH",
-        body: JSON.stringify({ status }),
-      },
-    );
-    patchCacheByPrefix<{ items: AdminCommentDTO[]; total?: number }>(
-      "/api/v1/admin/comments",
-      (prev, key) => {
-        if (key.startsWith("/api/v1/admin/comments/entries")) return prev;
-        const queryStatus = getCacheQueryStatus(key);
-        if (queryStatus && queryStatus !== status) {
-          const nextItems = prev.items.filter((item) => item.id !== id);
-          const removed = prev.items.length - nextItems.length;
-          return {
-            items: nextItems,
-            ...(prev.total !== undefined && removed > 0
-              ? { total: Math.max(0, prev.total - removed) }
-              : prev.total !== undefined
-                ? { total: prev.total }
-                : {}),
-          };
-        }
-        return {
-          ...(prev.total !== undefined ? { total: prev.total } : {}),
-          items: prev.items.map((item) => (item.id === id ? { ...item, status } : item)),
-        };
-      },
-    );
-    invalidateCache("/api/v1/admin/comments/entries");
-    invalidateCache("/api/v1/admin/analytics/overview");
+    const res = await apiRequest<{ ok: boolean; status: CommentStatus }>(`${LIST_PREFIX}/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    });
+    applyStatusToListCache(new Set([id]), status);
+    invalidateSummaryAndOverview();
     return res;
   },
 
   async deleteComment(id: number): Promise<{ ok: boolean }> {
-    const res = await apiRequest<{ ok: boolean }>(`/api/v1/admin/comments/${id}`, {
-      method: "DELETE",
-    });
-    patchCacheByPrefix<{ items: AdminCommentDTO[]; total?: number }>(
-      "/api/v1/admin/comments",
-      (prev, key) => {
-        if (key.startsWith("/api/v1/admin/comments/entries")) return prev;
-        const nextItems = prev.items
-          .filter((item) => item.id !== id)
-          .map((item) => (item.parentId === id ? { ...item, parentId: null } : item));
-        const removed = prev.items.length - nextItems.length;
-        return {
-          items: nextItems,
-          ...(prev.total !== undefined
-            ? { total: Math.max(0, prev.total - (removed > 0 ? removed : 1)) }
-            : {}),
-        };
-      },
-    );
-    invalidateCache("/api/v1/admin/comments/entries");
-    invalidateCache("/api/v1/admin/analytics/overview");
+    const res = await apiRequest<{ ok: boolean }>(`${LIST_PREFIX}/${id}`, { method: "DELETE" });
+    applyDeleteToListCache(new Set([id]), 0);
+    invalidateSummaryAndOverview();
     return res;
   },
 
   async batchComments(input: BatchCommentsInput): Promise<BatchCommentsResponse> {
-    const res = await apiRequest<BatchCommentsResponse>("/api/v1/admin/comments/batch", {
+    const res = await apiRequest<BatchCommentsResponse>(`${LIST_PREFIX}/batch`, {
       method: "POST",
       body: JSON.stringify(input),
     });
     const affected = new Set(res.affectedIds.length > 0 ? res.affectedIds : input.ids);
     if (input.action === "delete") {
-      patchCacheByPrefix<{ items: AdminCommentDTO[]; total?: number }>(
-        "/api/v1/admin/comments",
-        (prev, key) => {
-          if (key.startsWith("/api/v1/admin/comments/entries")) return prev;
-          const nextItems = prev.items
-            .filter((item) => !affected.has(item.id))
-            .map((item) =>
-              item.parentId !== null && affected.has(item.parentId)
-                ? { ...item, parentId: null }
-                : item,
-            );
-          return {
-            items: nextItems,
-            ...(prev.total !== undefined
-              ? { total: Math.max(0, prev.total - (res.affectedCount || affected.size)) }
-              : {}),
-          };
-        },
-      );
+      applyDeleteToListCache(affected, res.affectedCount || affected.size);
     } else {
       const nextStatus: CommentStatus = input.action === "approve" ? "approved" : "rejected";
-      patchCacheByPrefix<{ items: AdminCommentDTO[]; total?: number }>(
-        "/api/v1/admin/comments",
-        (prev, key) => {
-          if (key.startsWith("/api/v1/admin/comments/entries")) return prev;
-          const queryStatus = getCacheQueryStatus(key);
-          if (queryStatus && queryStatus !== nextStatus) {
-            const nextItems = prev.items.filter((item) => !affected.has(item.id));
-            const removed = prev.items.length - nextItems.length;
-            return {
-              items: nextItems,
-              ...(prev.total !== undefined ? { total: Math.max(0, prev.total - removed) } : {}),
-            };
-          }
-          return {
-            ...(prev.total !== undefined ? { total: prev.total } : {}),
-            items: prev.items.map((item) =>
-              affected.has(item.id) ? { ...item, status: nextStatus } : item,
-            ),
-          };
-        },
-      );
-      invalidateCache(`/api/v1/admin/comments?status=${nextStatus}`);
+      applyStatusToListCache(affected, nextStatus);
+      invalidateCache(`${LIST_PREFIX}?status=${nextStatus}`);
     }
-    invalidateCache("/api/v1/admin/comments/entries");
-    invalidateCache("/api/v1/admin/analytics/overview");
+    invalidateSummaryAndOverview();
     return res;
   },
 };
