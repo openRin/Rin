@@ -58,6 +58,9 @@ function createMirrorEnv(params: {
         if (stmt._sql.includes("FROM site_settings")) {
           return { results: settingsRows };
         }
+        if (stmt._sql.includes("FROM moments")) {
+          return { results: [{ cnt: params.momentsCount }] };
+        }
         return { results: [] };
       });
     },

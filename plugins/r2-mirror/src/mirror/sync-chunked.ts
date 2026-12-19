@@ -173,7 +173,8 @@ export async function dispatchMirrorSyncChunked(
   const startedAt = options?.startedAt ?? new Date().toISOString();
   const trackProgress = Boolean(options?.trackProgress);
   const batchSize = resolveMirrorBatchSize(env);
-  const r2Cache = await readMirrorR2CacheConfig(resolveMirrorDb(env.DB, options?.d1Bookmark));
+  const r2Cache =
+    plan.r2Cache ?? (await readMirrorR2CacheConfig(resolveMirrorDb(env.DB, options?.d1Bookmark)));
 
   if (plan.pathsToWrite.length <= batchSize) {
     const writtenKeys = await renderBatchToR2(

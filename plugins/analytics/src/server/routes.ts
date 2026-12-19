@@ -28,10 +28,10 @@ export function createAdminAnalyticsRoutes() {
     const db = c.get("db");
     const statements: D1PreparedStatement[] = [
       db.prepare(
-        "SELECT " +
-          "(SELECT COUNT(*) FROM entries) AS total_entries, " +
-          "(SELECT COUNT(*) FROM entries WHERE status = 'published') AS published_entries, " +
-          "(SELECT COALESCE(SUM(pv), 0) FROM entry_stats) AS total_pv",
+        "SELECT COUNT(*) AS total_entries, " +
+          "COALESCE(SUM(CASE WHEN status = 'published' THEN 1 ELSE 0 END), 0) AS published_entries, " +
+          "(SELECT COALESCE(SUM(pv), 0) FROM entry_stats) AS total_pv " +
+          "FROM entries",
       ),
       db.prepare(
         "SELECT s.entry_id, e.slug, e.type, e.status, s.pv, s.hll_data, " +

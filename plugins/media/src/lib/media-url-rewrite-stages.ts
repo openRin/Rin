@@ -26,13 +26,20 @@ export async function runAssetsOrVariantsStage(
   offset: number,
   targetHost: string,
   oldHostsSet: Set<string>,
-): Promise<{ hasMore: boolean; updated: number }> {
+  afterId?: number,
+): Promise<{ hasMore: boolean; updated: number; lastId?: number }> {
   const limit = 80;
+  const useKeyset = typeof afterId === "number" && Number.isFinite(afterId) && afterId >= 0;
   const rows = await queryAllOrEmpty(() =>
-    db
-      .prepare(`SELECT id, key, url FROM ${table} ORDER BY id ASC LIMIT ? OFFSET ?`)
-      .bind(limit, offset)
-      .all<{ id: number; key: string; url: string }>(),
+    useKeyset
+      ? db
+          .prepare(`SELECT id, key, url FROM ${table} WHERE id > ? ORDER BY id ASC LIMIT ?`)
+          .bind(Math.floor(afterId), limit)
+          .all<{ id: number; key: string; url: string }>()
+      : db
+          .prepare(`SELECT id, key, url FROM ${table} ORDER BY id ASC LIMIT ? OFFSET ?`)
+          .bind(limit, offset)
+          .all<{ id: number; key: string; url: string }>(),
   );
   if (!rows) return { hasMore: false, updated: 0 };
 
@@ -46,19 +53,40 @@ export async function runAssetsOrVariantsStage(
     }
   }
   await flushStatements(db, stmts);
-  return { hasMore: rows.length === limit, updated: stmts.length };
+  return {
+    hasMore: rows.length === limit,
+    updated: stmts.length,
+    lastId: rows[rows.length - 1]?.id,
+  };
 }
 
 export async function runLightStage(db: D1Database, opts: MediaUrlRewriteOptions): Promise<number> {
   const stmts: D1PreparedStatement[] = [];
   const nowIso = new Date().toISOString();
 
-  const friends = await queryAllOrEmpty(() =>
-    db
-      .prepare("SELECT id, avatar_url FROM friends WHERE avatar_url != ''")
-      .all<{ id: number; avatar_url: string }>(),
+  const rewriteSettingKeys = Object.keys(SETTING_KEY_TO_KIND);
+  const settingsPlaceholders = rewriteSettingKeys.map(() => "?").join(", ");
+  const usersStmt = db.prepare(
+    "SELECT id, avatar_url FROM users WHERE avatar_url IS NOT NULL AND avatar_url != ''",
   );
-  for (const f of friends ?? []) {
+  const settingsStmt = db
+    .prepare(`SELECT key, value_json FROM site_settings WHERE key IN (${settingsPlaceholders})`)
+    .bind(...rewriteSettingKeys);
+  const friendsStmt = db.prepare("SELECT id, avatar_url FROM friends WHERE avatar_url != ''");
+
+  let usersRes: D1Result<unknown> | undefined;
+  let settingsRes: D1Result<unknown> | undefined;
+  let friendsRes: D1Result<unknown> | undefined;
+  try {
+    [usersRes, settingsRes, friendsRes] = await db.batch([usersStmt, settingsStmt, friendsStmt]);
+  } catch (err) {
+    if (!(err instanceof Error ? err.message : String(err)).includes("no such table: friends")) {
+      throw err;
+    }
+    [usersRes, settingsRes] = await db.batch([usersStmt, settingsStmt]);
+  }
+
+  for (const f of (friendsRes?.results ?? []) as Array<{ id: number; avatar_url: string }>) {
     const next = rewriteSingleMediaUrl(f.avatar_url, opts);
     if (next !== f.avatar_url) {
       stmts.push(
@@ -69,10 +97,7 @@ export async function runLightStage(db: D1Database, opts: MediaUrlRewriteOptions
     }
   }
 
-  const usersRes = await db
-    .prepare("SELECT id, avatar_url FROM users WHERE avatar_url IS NOT NULL AND avatar_url != ''")
-    .all<{ id: number; avatar_url: string }>();
-  for (const u of usersRes.results ?? []) {
+  for (const u of (usersRes?.results ?? []) as Array<{ id: number; avatar_url: string }>) {
     const next = rewriteSingleMediaUrl(u.avatar_url, opts);
     if (next !== u.avatar_url) {
       stmts.push(
@@ -83,13 +108,7 @@ export async function runLightStage(db: D1Database, opts: MediaUrlRewriteOptions
     }
   }
 
-  const rewriteSettingKeys = Object.keys(SETTING_KEY_TO_KIND);
-  const settingsPlaceholders = rewriteSettingKeys.map(() => "?").join(", ");
-  const settingsRes = await db
-    .prepare(`SELECT key, value_json FROM site_settings WHERE key IN (${settingsPlaceholders})`)
-    .bind(...rewriteSettingKeys)
-    .all<{ key: string; value_json: string }>();
-  for (const row of settingsRes.results ?? []) {
+  for (const row of (settingsRes?.results ?? []) as Array<{ key: string; value_json: string }>) {
     const kind = SETTING_KEY_TO_KIND[row.key];
     const mode = kind === "site_avatar" || kind === "site_favicon" ? "single" : "text";
     const parsed = safeJsonParse<unknown>(row.value_json, undefined);
@@ -112,21 +131,29 @@ export async function runMomentsStage(
   db: D1Database,
   offset: number,
   opts: MediaUrlRewriteOptions,
-): Promise<{ hasMore: boolean; updated: number }> {
+  afterId?: number,
+): Promise<{ hasMore: boolean; updated: number; lastId?: number }> {
   const limit = 25;
+  const useKeyset = typeof afterId === "number" && Number.isFinite(afterId) && afterId >= 0;
   const rows = await queryAllOrEmpty(() =>
-    db
-      .prepare(
-        "SELECT id, content_md, rendered_html, media_json, translations_json FROM moments ORDER BY id ASC LIMIT ? OFFSET ?",
-      )
-      .bind(limit, offset)
-      .all<{
-        id: number;
-        content_md: string;
-        rendered_html: string;
-        media_json: string;
-        translations_json: string;
-      }>(),
+    (useKeyset
+      ? db
+          .prepare(
+            "SELECT id, content_md, rendered_html, media_json, translations_json FROM moments WHERE id > ? ORDER BY id ASC LIMIT ?",
+          )
+          .bind(Math.floor(afterId), limit)
+      : db
+          .prepare(
+            "SELECT id, content_md, rendered_html, media_json, translations_json FROM moments ORDER BY id ASC LIMIT ? OFFSET ?",
+          )
+          .bind(limit, offset)
+    ).all<{
+      id: number;
+      content_md: string;
+      rendered_html: string;
+      media_json: string;
+      translations_json: string;
+    }>(),
   );
   if (!rows) return { hasMore: false, updated: 0 };
 
@@ -159,20 +186,30 @@ export async function runMomentsStage(
     }
   }
   await flushStatements(db, stmts);
-  return { hasMore: rows.length === limit, updated: stmts.length };
+  return {
+    hasMore: rows.length === limit,
+    updated: stmts.length,
+    lastId: rows[rows.length - 1]?.id,
+  };
 }
 
 export async function runCommentsStage(
   db: D1Database,
   offset: number,
   opts: MediaUrlRewriteOptions,
-): Promise<{ hasMore: boolean; updated: number }> {
+  afterId?: number,
+): Promise<{ hasMore: boolean; updated: number; lastId?: number }> {
   const limit = 40;
+  const useKeyset = typeof afterId === "number" && Number.isFinite(afterId) && afterId >= 0;
   const rows = await queryAllOrEmpty(() =>
-    db
-      .prepare("SELECT id, content FROM comments ORDER BY id ASC LIMIT ? OFFSET ?")
-      .bind(limit, offset)
-      .all<{ id: number; content: string }>(),
+    (useKeyset
+      ? db
+          .prepare("SELECT id, content FROM comments WHERE id > ? ORDER BY id ASC LIMIT ?")
+          .bind(Math.floor(afterId), limit)
+      : db
+          .prepare("SELECT id, content FROM comments ORDER BY id ASC LIMIT ? OFFSET ?")
+          .bind(limit, offset)
+    ).all<{ id: number; content: string }>(),
   );
   if (!rows) return { hasMore: false, updated: 0 };
 
@@ -184,19 +221,29 @@ export async function runCommentsStage(
     }
   }
   await flushStatements(db, stmts);
-  return { hasMore: rows.length === limit, updated: stmts.length };
+  return {
+    hasMore: rows.length === limit,
+    updated: stmts.length,
+    lastId: rows[rows.length - 1]?.id,
+  };
 }
 
 export async function runEntriesStage(
   db: D1Database,
   offset: number,
   opts: MediaUrlRewriteOptions,
-): Promise<{ hasMore: boolean; updated: number }> {
+  afterId?: number,
+): Promise<{ hasMore: boolean; updated: number; lastId?: number }> {
   const limit = 15;
-  const entriesRes = await db
-    .prepare("SELECT id, cover_image FROM entries ORDER BY id ASC LIMIT ? OFFSET ?")
-    .bind(limit, offset)
-    .all<{ id: number; cover_image: string | null }>();
+  const useKeyset = typeof afterId === "number" && Number.isFinite(afterId) && afterId >= 0;
+  const entriesRes = await (useKeyset
+    ? db
+        .prepare("SELECT id, cover_image FROM entries WHERE id > ? ORDER BY id ASC LIMIT ?")
+        .bind(Math.floor(afterId), limit)
+    : db
+        .prepare("SELECT id, cover_image FROM entries ORDER BY id ASC LIMIT ? OFFSET ?")
+        .bind(limit, offset)
+  ).all<{ id: number; cover_image: string | null }>();
   const entries = entriesRes.results ?? [];
   if (entries.length === 0) return { hasMore: false, updated: 0 };
 
@@ -239,5 +286,9 @@ export async function runEntriesStage(
   }
 
   await flushStatements(db, stmts);
-  return { hasMore: entries.length === limit, updated: stmts.length };
+  return {
+    hasMore: entries.length === limit,
+    updated: stmts.length,
+    lastId: entries[entries.length - 1]?.id,
+  };
 }

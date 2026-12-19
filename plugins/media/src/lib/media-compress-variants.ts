@@ -5,7 +5,7 @@ import {
   type MediaVariantPreset,
   normalizeR2CacheConfig,
 } from "@openrin/contracts";
-import { prepareCacheEpochBumpStatement, readSetting, SETTING_KEYS } from "@openrin/core";
+import { prepareCacheEpochBumpStatement, SETTING_KEYS } from "@openrin/core";
 import type { TableRow } from "@openrin/db";
 import type { RinEnv } from "@openrin/server";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "@openrin/server/settings-store";
@@ -23,6 +23,9 @@ export async function storeMediaVariants(
   incomingVariants: readonly IncomingMediaVariant[],
   opts?: {
     s3Cfg?: StoredStorageConfig | null;
+    rawR2Cache?: unknown;
+    skipAssetVerify?: boolean;
+    extraStatements?: readonly D1PreparedStatement[];
     sourceWidth?: number;
     sourceHeight?: number;
     detectedMimeType?: string;
@@ -37,34 +40,66 @@ export async function storeMediaVariants(
   }
 
   const needsS3Lookup = incomingVariants.length > 0 && opts?.s3Cfg === undefined;
+  const needsR2CacheLookup = incomingVariants.length > 0 && opts?.rawR2Cache === undefined;
   let resolvedS3Cfg: StoredStorageConfig | null = opts?.s3Cfg ?? null;
-  if (needsS3Lookup) {
-    const [assetRes, s3Res] = await db.batch([
-      db.prepare("SELECT id FROM media_assets WHERE id = ? LIMIT 1").bind(asset.id),
+  let resolvedRawR2Cache: unknown = opts?.rawR2Cache;
+
+  const preStmts: D1PreparedStatement[] = [];
+  const verifyIdx = opts?.skipAssetVerify ? -1 : preStmts.length;
+  if (!opts?.skipAssetVerify) {
+    preStmts.push(db.prepare("SELECT id FROM media_assets WHERE id = ? LIMIT 1").bind(asset.id));
+  }
+  const settingKeysToLoad: string[] = [];
+  if (needsS3Lookup) settingKeysToLoad.push(SETTING_KEYS.STORAGE_S3);
+  if (needsR2CacheLookup) settingKeysToLoad.push(SETTING_KEYS.R2_CACHE_CONFIG);
+  const settingsIdx = settingKeysToLoad.length > 0 ? preStmts.length : -1;
+  if (settingKeysToLoad.length > 0) {
+    preStmts.push(
       db
-        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
-        .bind(SETTING_KEYS.STORAGE_S3),
-    ]);
-    if (!assetRes?.results?.[0]) {
+        .prepare(
+          `SELECT key, value_json FROM site_settings WHERE key IN (${settingKeysToLoad.map(() => "?").join(", ")})`,
+        )
+        .bind(...settingKeysToLoad),
+    );
+  }
+
+  if (preStmts.length > 0) {
+    const preResults =
+      preStmts.length === 1 ? [await preStmts[0]!.all()] : await db.batch(preStmts);
+    if (verifyIdx >= 0 && !preResults[verifyIdx]?.results?.[0]) {
       return [];
     }
-    const rawS3 = (s3Res?.results?.[0] as { value_json?: string } | undefined)?.value_json;
-    if (rawS3) {
-      try {
-        resolvedS3Cfg = JSON.parse(rawS3) as StoredStorageConfig | null;
-      } catch {
-        resolvedS3Cfg = DEFAULT_STORAGE_S3;
+    if (settingsIdx >= 0) {
+      const settingRows = (preResults[settingsIdx]?.results ?? []) as Array<{
+        key: string;
+        value_json?: string;
+      }>;
+      if (needsS3Lookup) {
+        const rawS3 = settingRows.find((r) => r.key === SETTING_KEYS.STORAGE_S3)?.value_json;
+        if (rawS3) {
+          try {
+            resolvedS3Cfg = JSON.parse(rawS3) as StoredStorageConfig | null;
+          } catch {
+            resolvedS3Cfg = DEFAULT_STORAGE_S3;
+          }
+        } else {
+          resolvedS3Cfg = DEFAULT_STORAGE_S3;
+        }
       }
-    } else {
-      resolvedS3Cfg = DEFAULT_STORAGE_S3;
-    }
-  } else {
-    const assetRow = await db
-      .prepare("SELECT id FROM media_assets WHERE id = ? LIMIT 1")
-      .bind(asset.id)
-      .first<{ id: number }>();
-    if (!assetRow) {
-      return [];
+      if (needsR2CacheLookup) {
+        const rawCache = settingRows.find(
+          (r) => r.key === SETTING_KEYS.R2_CACHE_CONFIG,
+        )?.value_json;
+        if (rawCache) {
+          try {
+            resolvedRawR2Cache = JSON.parse(rawCache) as unknown;
+          } catch {
+            resolvedRawR2Cache = null;
+          }
+        } else {
+          resolvedRawR2Cache = null;
+        }
+      }
     }
   }
 
@@ -81,11 +116,8 @@ export async function storeMediaVariants(
   }> = [];
 
   if (incomingVariants.length > 0) {
-    const rawR2Cache = await readSetting<unknown>(db, SETTING_KEYS.R2_CACHE_CONFIG, null).catch(
-      () => null,
-    );
     const mediaCacheControl = buildR2CacheControl(
-      normalizeR2CacheConfig(rawR2Cache).media,
+      normalizeR2CacheConfig(resolvedRawR2Cache).media,
       DEFAULT_MEDIA_CACHE_CONTROL,
     );
     uploadedRows = await Promise.all(
@@ -138,24 +170,29 @@ export async function storeMediaVariants(
       ),
   );
 
+  const setClauses: string[] = [];
+  const updateArgs: (string | number)[] = [];
   if (opts?.sourceWidth && opts.sourceWidth > 0 && opts.sourceHeight && opts.sourceHeight > 0) {
-    stmts.push(
-      db
-        .prepare("UPDATE media_assets SET width = ?, height = ? WHERE id = ?")
-        .bind(Math.round(opts.sourceWidth), Math.round(opts.sourceHeight), asset.id),
-    );
+    setClauses.push("width = ?", "height = ?");
+    updateArgs.push(Math.round(opts.sourceWidth), Math.round(opts.sourceHeight));
   }
-
   if (opts?.detectedMimeType) {
+    setClauses.push("mime_type = ?");
+    updateArgs.push(opts.detectedMimeType);
+  }
+  if (setClauses.length > 0) {
     stmts.push(
       db
-        .prepare("UPDATE media_assets SET mime_type = ? WHERE id = ?")
-        .bind(opts.detectedMimeType, asset.id),
+        .prepare(`UPDATE media_assets SET ${setClauses.join(", ")} WHERE id = ?`)
+        .bind(...updateArgs, asset.id),
     );
   }
 
   if (uploadedRows.length > 0) {
     stmts.push(prepareCacheEpochBumpStatement(db, nowIso));
+  }
+  if (opts?.extraStatements?.length) {
+    stmts.push(...opts.extraStatements);
   }
 
   let results: D1Result<unknown>[];

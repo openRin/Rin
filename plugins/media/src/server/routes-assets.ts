@@ -1,29 +1,28 @@
+import { BLOG_SETTING_KEYS } from "@openrin/blog-core/contracts";
 import {
+  type BatchMediaCompressJobStatus,
   type BatchMediaResponse,
   BatchMediaSchema,
   type CleanupUnusedMediaResponse,
   type InferOutput,
 } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
-import { isAdmin } from "@openrin/core";
-import { batchStatements, chunkArray, deleteRow } from "@openrin/db";
+import { isAdmin, SETTING_KEYS } from "@openrin/core";
+import { batchStatements, chunkArray, type TableRow } from "@openrin/db";
 import type { RinEnv, ServerEnv } from "@openrin/server";
 import { resolveTaskQueue } from "@openrin/server/bindings";
-import { validateJson } from "@openrin/server/errors";
-import { deleteStorageObjectsBatch } from "@openrin/server/storage";
+import { AppError, validateJson } from "@openrin/server/errors";
+import { deleteStorageObjectsBatch, encodeStorageKey } from "@openrin/server/storage";
 import { enqueueTaskBatch } from "@openrin/server/task-queue";
-import { parseIdParam, parseOptionalPagination } from "@openrin/server/utils";
+import { parseIdParam, parseOptionalPagination, safeJsonParse } from "@openrin/server/utils";
 import {
   deleteMediaAssetsChunk,
   MEDIA_BATCH_DELETE_CHUNK,
   MEDIA_BATCH_DELETE_TASK,
 } from "../lib/media-batch-delete.ts";
+import { isBatchMediaCompressJobActive } from "../lib/media-compress-job.ts";
 import { listMediaWithReferenceCountsAndS3 } from "../lib/media-listing.ts";
-import {
-  assertNoActiveCompressJob,
-  loadOwnedMediaAssetWithS3,
-  parseS3Config,
-} from "./storage-helpers.ts";
+import { assertNoActiveCompressJob, parseS3Config } from "./storage-helpers.ts";
 
 async function enqueueMediaBatchDelete(
   env: RinEnv,
@@ -183,21 +182,48 @@ export function registerMediaAssetRoutes(app: Router<ServerEnv>): void {
     const user = c.get("user")!;
     const id = parseIdParam(c, "id", "media.invalidId");
     const db = c.get("db");
-    await assertNoActiveCompressJob(db);
 
-    const { asset, rawS3Json } = await loadOwnedMediaAssetWithS3(db, id, user);
+    const jobStmt = db
+      .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+      .bind(BLOG_SETTING_KEYS.MEDIA_COMPRESS_JOB);
+    const assetStmt = db.prepare("SELECT * FROM media_assets WHERE id = ? LIMIT 1").bind(id);
+    const s3Stmt = db
+      .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+      .bind(SETTING_KEYS.STORAGE_S3);
+    const variantsStmt = db.prepare("SELECT key FROM media_variants WHERE asset_id = ?").bind(id);
 
-    let variantKeys: string[] = [];
+    let results: D1Result<unknown>[];
+    let hasVariantsTable = true;
     try {
-      const variantsRes = await db
-        .prepare("SELECT key FROM media_variants WHERE asset_id = ?")
-        .bind(id)
-        .all<{ key: string }>();
-      variantKeys = (variantsRes.results ?? []).map((r) => r.key);
-    } catch {
-      variantKeys = [];
+      results = await db.batch([jobStmt, assetStmt, s3Stmt, variantsStmt]);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes("no such table: media_variants")) throw err;
+      hasVariantsTable = false;
+      results = await db.batch([jobStmt, assetStmt, s3Stmt]);
     }
 
+    const rawJobJson = (results[0]?.results?.[0] as { value_json?: string } | undefined)
+      ?.value_json;
+    const job = rawJobJson
+      ? safeJsonParse<BatchMediaCompressJobStatus | null>(rawJobJson, null)
+      : null;
+    if (isBatchMediaCompressJobActive(job)) {
+      throw new AppError("CONFLICT", 409, "media.compressInProgress");
+    }
+
+    const asset = results[1]?.results?.[0] as TableRow<"media_assets"> | undefined;
+    if (!asset) {
+      throw new AppError("NOT_FOUND", 404, "media.notFound");
+    }
+    if (asset.uploader_id !== user.id && !isAdmin(user.role)) {
+      throw new AppError("FORBIDDEN", 403, "media.cannotDeleteOther");
+    }
+
+    const rawS3Json = (results[2]?.results?.[0] as { value_json?: string } | undefined)?.value_json;
+    const variantKeys = hasVariantsTable
+      ? ((results[3]?.results ?? []) as Array<{ key: string }>).map((r) => r.key)
+      : [];
     const s3Cfg = asset.storage_backend === "s3" ? parseS3Config(rawS3Json) : null;
 
     await deleteStorageObjectsBatch(
@@ -206,7 +232,27 @@ export function registerMediaAssetRoutes(app: Router<ServerEnv>): void {
       [asset.key, ...variantKeys],
       asset.storage_backend as "r2" | "s3",
     );
-    await deleteRow(db, "media_assets", { id });
+
+    const refKeys = [
+      ...new Set([asset.key, `/blob/${encodeStorageKey(asset.key)}`, asset.url].filter(Boolean)),
+    ];
+    const deleteAssetStmt = db.prepare("DELETE FROM media_assets WHERE id = ?").bind(id);
+    if (refKeys.length > 0) {
+      const deleteRefStmt = db
+        .prepare(
+          `DELETE FROM media_references WHERE media_key IN (${refKeys.map(() => "?").join(", ")})`,
+        )
+        .bind(...refKeys);
+      try {
+        await db.batch([deleteAssetStmt, deleteRefStmt]);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!msg.includes("no such table: media_references")) throw err;
+        await deleteAssetStmt.run();
+      }
+    } else {
+      await deleteAssetStmt.run();
+    }
     return c.json({ ok: true });
   });
 }

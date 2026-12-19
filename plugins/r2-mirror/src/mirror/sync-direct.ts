@@ -60,7 +60,7 @@ export async function syncMirrorFull(
     const permalinkFormat = getPostPermalinkFormatFromSite(site);
     const [entriesRes, tagsRes] = await db.batch([
       db.prepare(
-        `SELECT id, slug, type, listed, published_at, updated_at FROM entries WHERE ${PUBLISHED_SQL}`,
+        `SELECT id, slug, type, listed, published_at, updated_at FROM entries WHERE type IN ('post', 'page') AND ${PUBLISHED_SQL}`,
       ),
       db.prepare(
         `SELECT DISTINCT t.slug FROM tags t INNER JOIN entry_tags et ON et.tag_id = t.id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL}`,
@@ -210,11 +210,9 @@ export async function syncMirrorMutation(
       skipped: true,
     };
   }
-  if (plan.scope === "full") {
-    return syncMirrorFull(env, origin, { d1Bookmark: options?.d1Bookmark });
-  }
-
-  const r2Cache = await readMirrorR2CacheConfig(resolveMirrorDb(env.DB, options?.d1Bookmark));
+  const startedAt = new Date().toISOString();
+  const r2Cache =
+    plan.r2Cache ?? (await readMirrorR2CacheConfig(resolveMirrorDb(env.DB, options?.d1Bookmark)));
   const writtenKeys: string[] = [];
   await runBounded(plan.pathsToWrite, async (p) => {
     const key = await renderPathToR2(mirror.bucket, env, origin, p, options?.d1Bookmark, r2Cache);
@@ -228,11 +226,14 @@ export async function syncMirrorMutation(
     keys: [...new Set([...plan.baseKeys, ...writtenKeys])],
     entryKeys: plan.entryKeys,
   });
+  if (plan.scope === "full") {
+    await clearMirrorDirty(mirror.bucket, startedAt);
+  }
   const purgeUrls = collectPurgeUrls(origin, [...writtenKeys, ...plan.keysToDelete]);
   const purged = await purgeCloudflareZoneUrls(env, purgeUrls);
   return {
     ok: true,
-    scope: hint.scope,
+    scope: plan.scope === "full" ? "full" : hint.scope,
     written: writtenKeys.length,
     deleted: plan.keysToDelete.length,
     purged,

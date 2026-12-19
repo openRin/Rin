@@ -7,7 +7,7 @@ import { safeJsonParse } from "@openrin/server/utils";
 import { normalizeRewriteHosts } from "./media-url-rewrite-utils.ts";
 
 export const MEDIA_URL_REWRITE_TASK = "media:rewrite-urls";
-const JOB_SETTINGS_KEY = "media.url_rewrite_job";
+export const JOB_SETTINGS_KEY = "media.url_rewrite_job";
 
 export type MediaUrlRewriteStage =
   "assets" | "variants" | "light" | "moments" | "comments" | "entries";
@@ -26,6 +26,7 @@ export interface MediaUrlRewriteJobState {
 export interface MediaUrlRewriteTaskData {
   stage?: MediaUrlRewriteStage;
   offset?: number;
+  afterId?: number;
   targetHost?: string;
   oldHosts?: string[];
   siteOrigin?: string;
@@ -44,18 +45,22 @@ const DEFAULT_JOB_STATE: MediaUrlRewriteJobState = {
   error: null,
 };
 
-export async function readMediaUrlRewriteJob(db: D1Database): Promise<MediaUrlRewriteJobState> {
-  const row = await db
-    .prepare("SELECT value_json FROM site_settings WHERE key = ?")
-    .bind(JOB_SETTINGS_KEY)
-    .first<{ value_json: string }>();
-  if (!row) return { ...DEFAULT_JOB_STATE };
-  const parsed = safeJsonParse<Partial<MediaUrlRewriteJobState>>(row.value_json, {});
+export function parseMediaUrlRewriteJobJson(rawJson?: string | null): MediaUrlRewriteJobState {
+  if (!rawJson) return { ...DEFAULT_JOB_STATE };
+  const parsed = safeJsonParse<Partial<MediaUrlRewriteJobState>>(rawJson, {});
   return {
     ...DEFAULT_JOB_STATE,
     ...parsed,
     updatedCount: Number.isFinite(Number(parsed.updatedCount)) ? Number(parsed.updatedCount) : 0,
   };
+}
+
+export async function readMediaUrlRewriteJob(db: D1Database): Promise<MediaUrlRewriteJobState> {
+  const row = await db
+    .prepare("SELECT value_json FROM site_settings WHERE key = ?")
+    .bind(JOB_SETTINGS_KEY)
+    .first<{ value_json: string }>();
+  return parseMediaUrlRewriteJobJson(row?.value_json);
 }
 
 export function isMediaUrlRewriteJobActive(job: MediaUrlRewriteJobState): boolean {

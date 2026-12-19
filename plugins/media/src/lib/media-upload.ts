@@ -20,6 +20,7 @@ import {
   putStorageObject,
 } from "@openrin/server/storage";
 import { enqueueTask } from "@openrin/server/task-queue";
+import { safeJsonParse } from "@openrin/server/utils";
 import type { IncomingMediaVariant } from "./media-compress-job.ts";
 import { storeMediaVariants } from "./media-compress-variants.ts";
 import {
@@ -118,12 +119,24 @@ export async function storeUploadedImage(
     }
   }
 
-  const [s3Cfg, rawR2Cache] = await Promise.all([
-    options?.preloadedS3Cfg !== undefined
-      ? Promise.resolve(options.preloadedS3Cfg)
-      : readSetting<StoredStorageConfig>(c.get("db"), SETTING_KEYS.STORAGE_S3, DEFAULT_STORAGE_S3),
-    readSetting<unknown>(c.get("db"), SETTING_KEYS.R2_CACHE_CONFIG, null),
-  ]);
+  let s3Cfg: StoredStorageConfig = options?.preloadedS3Cfg ?? DEFAULT_STORAGE_S3;
+  let rawR2Cache: unknown = null;
+  if (options?.preloadedS3Cfg !== undefined) {
+    rawR2Cache = await readSetting<unknown>(c.get("db"), SETTING_KEYS.R2_CACHE_CONFIG, null);
+  } else {
+    const res = await c
+      .get("db")
+      .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?)")
+      .bind(SETTING_KEYS.STORAGE_S3, SETTING_KEYS.R2_CACHE_CONFIG)
+      .all<{ key: string; value_json: string }>();
+    const rows = res.results ?? [];
+    const rawS3 = rows.find((r) => r.key === SETTING_KEYS.STORAGE_S3)?.value_json;
+    const rawCache = rows.find((r) => r.key === SETTING_KEYS.R2_CACHE_CONFIG)?.value_json;
+    s3Cfg = rawS3
+      ? safeJsonParse<StoredStorageConfig>(rawS3, DEFAULT_STORAGE_S3)
+      : DEFAULT_STORAGE_S3;
+    rawR2Cache = rawCache ? safeJsonParse<unknown>(rawCache, null) : null;
+  }
   const mediaCacheControl = buildR2CacheControl(
     normalizeR2CacheConfig(rawR2Cache).media,
     DEFAULT_MEDIA_CACHE_CONTROL,
@@ -185,6 +198,8 @@ export async function storeUploadedImage(
         options.pregeneratedVariants,
         {
           s3Cfg,
+          rawR2Cache,
+          skipAssetVerify: true,
         },
       );
     } catch {

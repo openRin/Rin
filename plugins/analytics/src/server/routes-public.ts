@@ -46,9 +46,10 @@ interface SettingRow {
   value_json: string;
 }
 
-interface StatRow {
-  pv: number;
-  hll_data: string;
+interface StatReadRow {
+  id: number;
+  pv: number | null;
+  hll_data: string | null;
 }
 
 interface VisitReadRow {
@@ -134,26 +135,23 @@ export function createPublicAnalyticsRoutes(getVisitSink?: AnalyticsVisitSinkPro
     );
     const entryStmt = db
       .prepare(
-        "SELECT id FROM entries WHERE id = ? AND status = 'published' AND (published_at IS NULL OR published_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1",
+        "SELECT e.id, s.pv, s.hll_data FROM entries e LEFT JOIN entry_stats s ON s.entry_id = e.id WHERE e.id = ? AND e.status = 'published' AND (e.published_at IS NULL OR e.published_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1",
       )
       .bind(entryId);
-    const statStmt = db
-      .prepare("SELECT pv, hll_data FROM entry_stats WHERE entry_id = ? LIMIT 1")
-      .bind(entryId);
-    const [modRes, entryRes, statRes] = await timing.time("d1_read", () =>
-      db.batch<SettingRow | { id: number } | StatRow>([modStmt, entryStmt, statStmt]),
+    const [modRes, entryRes] = await timing.time("d1_read", () =>
+      db.batch<SettingRow | StatReadRow>([modStmt, entryStmt]),
     );
 
     assertAnalyticsEnabled((modRes?.results[0] as SettingRow | undefined)?.value_json);
-    if (!entryRes?.results[0]) {
+    const row = entryRes?.results[0] as StatReadRow | undefined;
+    if (!row) {
       throw new AppError("NOT_FOUND", 404, "entries.publishedNotFound");
     }
-    const row = statRes?.results[0] as StatRow | undefined;
 
     const dto: EntryStatsDTO = {
       entryId,
-      pv: row?.pv ?? 0,
-      uv: row?.hll_data ? estimateHllCount(row.hll_data) : 0,
+      pv: row.pv ?? 0,
+      uv: row.hll_data ? estimateHllCount(row.hll_data) : 0,
     };
     c.header("Cache-Control", "no-store");
     return c.json(dto);

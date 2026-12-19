@@ -4,7 +4,11 @@ import type { RinEnv } from "@openrin/server";
 import type { StoredStorageConfig } from "@openrin/server/settings-store";
 import { deleteStorageObjectsBatch, encodeStorageKey } from "@openrin/server/storage";
 import { safeJsonParse } from "@openrin/server/utils";
-import { INDEXED_ONLY_REF_KINDS, queryLiveLightweightMediaRefs } from "./media-live-refs.ts";
+import {
+  buildLiveRefStatements,
+  extractLiveRefsFromBatchResults,
+  INDEXED_ONLY_REF_KINDS,
+} from "./media-live-refs.ts";
 
 export const MEDIA_BATCH_DELETE_TASK = "media:batch-delete";
 export const MEDIA_BATCH_DELETE_CHUNK = 40;
@@ -15,11 +19,19 @@ export interface MediaBatchDeleteResult {
   freedBytes: number;
 }
 
+export interface MediaAssetDeleteCandidate {
+  id: number;
+  key: string;
+  url: string;
+  size_bytes: number;
+  storage_backend: "r2" | "s3";
+}
+
 export async function deleteMediaAssetsChunk(
   rawDb: D1Database,
   env: RinEnv,
   assetIds: readonly number[],
-  options?: { uploaderId?: number },
+  options?: { uploaderId?: number; preloadedAssets?: readonly MediaAssetDeleteCandidate[] },
 ): Promise<MediaBatchDeleteResult> {
   const uniqueIds = [...new Set(assetIds)].filter((id) => Number.isInteger(id) && id > 0);
   if (uniqueIds.length === 0) {
@@ -27,8 +39,45 @@ export async function deleteMediaAssetsChunk(
   }
 
   const uploaderId = options?.uploaderId;
-  const chunks = chunkArray(uniqueIds, 80);
+  const s3Stmt = rawDb
+    .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+    .bind(SETTING_KEYS.STORAGE_S3);
 
+  let matchedAssets: MediaAssetDeleteCandidate[] = [];
+  let rawS3Json: string | undefined;
+
+  if (options?.preloadedAssets) {
+    const allowedIds = new Set(uniqueIds);
+    matchedAssets = options.preloadedAssets.filter((a) => allowedIds.has(a.id));
+    if (matchedAssets.length === 0) {
+      return { deletedCount: 0, deletedIds: [], freedBytes: 0 };
+    }
+    const matchedIds = matchedAssets.map((a) => a.id);
+    const variantStmts = chunkArray(matchedIds, 80).map((chunk) =>
+      rawDb
+        .prepare(
+          `SELECT asset_id, key FROM media_variants WHERE asset_id IN (${chunk.map(() => "?").join(", ")})`,
+        )
+        .bind(...chunk),
+    );
+    const needS3 = matchedAssets.some((asset) => asset.storage_backend === "s3");
+    const preStmts = needS3 ? [s3Stmt, ...variantStmts] : variantStmts;
+    let preResults: D1Result<unknown>[] = [];
+    try {
+      preResults = preStmts.length > 0 ? await batchStatements(rawDb, preStmts, 50) : [];
+    } catch {
+      if (needS3) {
+        preResults = [await s3Stmt.all()];
+      }
+    }
+    if (needS3) {
+      rawS3Json = (preResults[0]?.results?.[0] as { value_json?: string } | undefined)?.value_json;
+    }
+    const variantResults = needS3 ? preResults.slice(1) : preResults;
+    return finalizeDeleteMediaAssets(rawDb, env, matchedAssets, variantResults, rawS3Json);
+  }
+
+  const chunks = chunkArray(uniqueIds, 80);
   const assetStmts = chunks.map((chunk) => {
     const placeholders = chunk.map(() => "?").join(", ");
     const args = uploaderId !== undefined ? [...chunk, uploaderId] : chunk;
@@ -38,20 +87,10 @@ export async function deleteMediaAssetsChunk(
       )
       .bind(...args);
   });
-  const s3Stmt = rawDb
-    .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
-    .bind(SETTING_KEYS.STORAGE_S3);
 
   const lookupResults = await batchStatements(rawDb, [...assetStmts, s3Stmt], 50);
-  const matchedAssets: Array<{
-    id: number;
-    key: string;
-    url: string;
-    size_bytes: number;
-    storage_backend: "r2" | "s3";
-  }> = [];
   for (let i = 0; i < assetStmts.length; i++) {
-    for (const row of (lookupResults[i]?.results ?? []) as typeof matchedAssets) {
+    for (const row of (lookupResults[i]?.results ?? []) as MediaAssetDeleteCandidate[]) {
       matchedAssets.push(row);
     }
   }
@@ -61,9 +100,9 @@ export async function deleteMediaAssetsChunk(
   }
 
   const matchedIds = matchedAssets.map((asset) => asset.id);
-  const variantsByAsset = new Map<number, string[]>();
+  let variantResults: D1Result<unknown>[] = [];
   try {
-    const variantResults = await batchStatements(
+    variantResults = await batchStatements(
       rawDb,
       chunkArray(matchedIds, 80).map((chunk) =>
         rawDb
@@ -74,20 +113,33 @@ export async function deleteMediaAssetsChunk(
       ),
       50,
     );
-    for (const res of variantResults) {
-      for (const row of (res?.results ?? []) as Array<{ asset_id: number; key: string }>) {
-        const list = variantsByAsset.get(row.asset_id) ?? [];
-        list.push(row.key);
-        variantsByAsset.set(row.asset_id, list);
-      }
-    }
   } catch {
     // media_variants table may not exist on legacy databases
   }
 
-  const rawS3Json = (
+  rawS3Json = (
     lookupResults[lookupResults.length - 1]?.results?.[0] as { value_json?: string } | undefined
   )?.value_json;
+  return finalizeDeleteMediaAssets(rawDb, env, matchedAssets, variantResults, rawS3Json);
+}
+
+async function finalizeDeleteMediaAssets(
+  rawDb: D1Database,
+  env: RinEnv,
+  matchedAssets: readonly MediaAssetDeleteCandidate[],
+  variantResults: readonly D1Result<unknown>[],
+  rawS3Json: string | undefined,
+): Promise<MediaBatchDeleteResult> {
+  const matchedIds = matchedAssets.map((asset) => asset.id);
+  const variantsByAsset = new Map<number, string[]>();
+  for (const res of variantResults) {
+    for (const row of (res?.results ?? []) as Array<{ asset_id: number; key: string }>) {
+      const list = variantsByAsset.get(row.asset_id) ?? [];
+      list.push(row.key);
+      variantsByAsset.set(row.asset_id, list);
+    }
+  }
+
   const s3Cfg =
     matchedAssets.some((asset) => asset.storage_backend === "s3") && rawS3Json
       ? safeJsonParse<StoredStorageConfig | null>(rawS3Json, null)
@@ -110,28 +162,31 @@ export async function deleteMediaAssetsChunk(
     await deleteStorageObjectsBatch(env, s3Cfg, keys, backend);
   }
 
-  await batchStatements(
-    rawDb,
-    chunkArray(matchedIds, 80).map((chunk) =>
-      rawDb
-        .prepare(`DELETE FROM media_assets WHERE id IN (${chunk.map(() => "?").join(", ")})`)
-        .bind(...chunk),
-    ),
-    50,
+  const deleteAssetStmts = chunkArray(matchedIds, 80).map((chunk) =>
+    rawDb
+      .prepare(`DELETE FROM media_assets WHERE id IN (${chunk.map(() => "?").join(", ")})`)
+      .bind(...chunk),
   );
+  const deleteRefStmts =
+    refMediaKeys.size > 0
+      ? chunkArray([...refMediaKeys], 80).map((chunk) =>
+          rawDb
+            .prepare(
+              `DELETE FROM media_references WHERE media_key IN (${chunk.map(() => "?").join(", ")})`,
+            )
+            .bind(...chunk),
+        )
+      : [];
 
-  if (refMediaKeys.size > 0) {
-    await batchStatements(
-      rawDb,
-      chunkArray([...refMediaKeys], 80).map((chunk) =>
-        rawDb
-          .prepare(
-            `DELETE FROM media_references WHERE media_key IN (${chunk.map(() => "?").join(", ")})`,
-          )
-          .bind(...chunk),
-      ),
-      50,
-    ).catch(() => {});
+  try {
+    await batchStatements(rawDb, [...deleteAssetStmts, ...deleteRefStmts], 50);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (deleteRefStmts.length > 0 && msg.includes("no such table: media_references")) {
+      await batchStatements(rawDb, deleteAssetStmts, 50);
+    } else {
+      throw err;
+    }
   }
 
   const freedBytes = matchedAssets.reduce((sum, item) => sum + item.size_bytes, 0);
@@ -152,14 +207,20 @@ export async function cleanupUnreferencedMediaAssets(
     return { deletedCount: 0, deletedIds: [], freedBytes: 0 };
   }
 
-  const assets: Array<{ id: number; key: string; url: string }> = [];
-  for (const chunk of chunkArray(uniqueIds, 80)) {
-    const placeholders = chunk.map(() => "?").join(", ");
-    const res = await rawDb
-      .prepare(`SELECT id, key, url FROM media_assets WHERE id IN (${placeholders})`)
-      .bind(...chunk)
-      .all<{ id: number; key: string; url: string }>();
-    for (const row of res.results ?? []) {
+  const assetResults = await batchStatements(
+    rawDb,
+    chunkArray(uniqueIds, 80).map((chunk) =>
+      rawDb
+        .prepare(
+          `SELECT id, key, url, size_bytes, storage_backend FROM media_assets WHERE id IN (${chunk.map(() => "?").join(", ")})`,
+        )
+        .bind(...chunk),
+    ),
+    50,
+  );
+  const assets: MediaAssetDeleteCandidate[] = [];
+  for (const res of assetResults) {
+    for (const row of (res.results ?? []) as MediaAssetDeleteCandidate[]) {
       assets.push(row);
     }
   }
@@ -183,42 +244,60 @@ export async function cleanupUnreferencedMediaAssets(
   }
 
   const referencedKeys = new Set<string>();
-  const indexedKindsSql = INDEXED_ONLY_REF_KINDS.map((k) => `'${k}'`).join(", ");
   if (allKeys.size > 0) {
+    const indexedKindsSql = INDEXED_ONLY_REF_KINDS.map((k) => `'${k}'`).join(", ");
+    const refStmts = chunkArray([...allKeys], 80).map((chunk) =>
+      rawDb
+        .prepare(
+          `SELECT DISTINCT media_key FROM media_references WHERE media_key IN (${chunk.map(() => "?").join(", ")}) AND ref_kind IN (${indexedKindsSql})`,
+        )
+        .bind(...chunk),
+    );
+    const { usersStmt, settingsStmt, friendsStmt } = buildLiveRefStatements(rawDb);
+    let results: D1Result<unknown>[];
+    let friendsRes: D1Result<unknown> | undefined;
     try {
-      for (const chunk of chunkArray([...allKeys], 80)) {
-        const placeholders = chunk.map(() => "?").join(", ");
-        const res = await rawDb
-          .prepare(
-            `SELECT DISTINCT media_key FROM media_references WHERE media_key IN (${placeholders}) AND ref_kind IN (${indexedKindsSql})`,
-          )
-          .bind(...chunk)
-          .all<{ media_key: string }>();
-        for (const row of res.results ?? []) {
-          referencedKeys.add(row.media_key);
+      results = await batchStatements(
+        rawDb,
+        [...refStmts, usersStmt, settingsStmt, friendsStmt],
+        50,
+      );
+      friendsRes = results.pop();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes("no such table: friends")) {
+        try {
+          results = await batchStatements(rawDb, [...refStmts, usersStmt, settingsStmt], 50);
+        } catch {
+          return { deletedCount: 0, deletedIds: [], freedBytes: 0 };
         }
+      } else {
+        return { deletedCount: 0, deletedIds: [], freedBytes: 0 };
       }
-    } catch {
-      return { deletedCount: 0, deletedIds: [], freedBytes: 0 };
+    }
+    const settingsRes = results.pop();
+    const usersRes = results.pop();
+    for (const res of results) {
+      for (const row of (res.results ?? []) as Array<{ media_key: string }>) {
+        referencedKeys.add(row.media_key);
+      }
+    }
+    for (const liveRef of extractLiveRefsFromBatchResults(usersRes, settingsRes, friendsRes)) {
+      referencedKeys.add(liveRef.mediaKey);
     }
   }
 
-  if (allKeys.size > 0) {
-    try {
-      for (const liveRef of await queryLiveLightweightMediaRefs(rawDb)) {
-        referencedKeys.add(liveRef.mediaKey);
-      }
-    } catch {
-      return { deletedCount: 0, deletedIds: [], freedBytes: 0 };
-    }
-  }
-
-  const unreferencedIds = assets
-    .filter((asset) => !(keysByAssetId.get(asset.id) ?? []).some((k) => referencedKeys.has(k)))
-    .map((asset) => asset.id);
-  if (unreferencedIds.length === 0) {
+  const unreferencedAssets = assets.filter(
+    (asset) => !(keysByAssetId.get(asset.id) ?? []).some((k) => referencedKeys.has(k)),
+  );
+  if (unreferencedAssets.length === 0) {
     return { deletedCount: 0, deletedIds: [], freedBytes: 0 };
   }
 
-  return deleteMediaAssetsChunk(rawDb, env, unreferencedIds);
+  return deleteMediaAssetsChunk(
+    rawDb,
+    env,
+    unreferencedAssets.map((a) => a.id),
+    { preloadedAssets: unreferencedAssets },
+  );
 }
