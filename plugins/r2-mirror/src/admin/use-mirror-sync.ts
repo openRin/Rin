@@ -154,7 +154,9 @@ export async function triggerMirrorSync(): Promise<void> {
     await refreshMirrorStatus();
   } catch (err) {
     wasRunning = false;
+    stopPolling();
     toastApiError(err, t("adminSettings.mirrorSyncFailed"));
+    void refreshMirrorStatus();
   } finally {
     startingSync.value = false;
   }

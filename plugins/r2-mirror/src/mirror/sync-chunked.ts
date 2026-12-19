@@ -1,4 +1,5 @@
 import { type RinEnv, resolveMirrorBucket, resolveTaskQueue } from "@openrin/server";
+import { AppError } from "@openrin/server/errors";
 import { collectPurgeUrls } from "./paths.ts";
 import { prepareMirrorPlan } from "./plan.ts";
 import { renderBatchToR2 } from "./render.ts";
@@ -26,25 +27,85 @@ import {
 export { processMirrorFinalize } from "./sync-chunked-finalize.ts";
 
 const QUEUE_SEND_BATCH_LIMIT = 100;
+const QUEUE_SINGLE_CONCURRENCY = 4;
+const DEFAULT_QUEUE_RETRY_DELAY_MS = 250;
+
+function sleep(ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function sendSingleWithRetry(
+  binding: Queue<unknown>,
+  body: unknown,
+  retryDelayMs: number,
+): Promise<void> {
+  try {
+    await binding.send(body);
+  } catch {
+    await sleep(retryDelayMs);
+    await binding.send(body);
+  }
+}
+
+async function sendSinglesBounded(
+  binding: Queue<unknown>,
+  messages: ReadonlyArray<{ body: unknown }>,
+  retryDelayMs: number,
+): Promise<void> {
+  let idx = 0;
+  const workers = Array.from(
+    { length: Math.min(QUEUE_SINGLE_CONCURRENCY, messages.length) },
+    async () => {
+      while (idx < messages.length) {
+        const msg = messages[idx++]!;
+        await sendSingleWithRetry(binding, msg.body, retryDelayMs);
+      }
+    },
+  );
+  await Promise.all(workers);
+}
 
 async function sendQueueMessages(
   binding: Queue<unknown>,
   messages: Array<{ body: unknown }>,
+  retryDelayMs = DEFAULT_QUEUE_RETRY_DELAY_MS,
 ): Promise<void> {
-  if (typeof binding.sendBatch === "function") {
-    for (let i = 0; i < messages.length; i += QUEUE_SEND_BATCH_LIMIT) {
-      await binding.sendBatch(messages.slice(i, i + QUEUE_SEND_BATCH_LIMIT));
+  for (let i = 0; i < messages.length; i += QUEUE_SEND_BATCH_LIMIT) {
+    const slice = messages.slice(i, i + QUEUE_SEND_BATCH_LIMIT);
+    if (typeof binding.sendBatch === "function") {
+      let sent = false;
+      try {
+        await binding.sendBatch(slice);
+        sent = true;
+      } catch {
+        await sleep(retryDelayMs);
+        try {
+          await binding.sendBatch(slice);
+          sent = true;
+        } catch {
+          // Fall back to individual send() calls below.
+        }
+      }
+      if (!sent) {
+        await sendSinglesBounded(binding, slice, retryDelayMs);
+      }
+      continue;
     }
-    return;
+    await sendSinglesBounded(binding, slice, retryDelayMs);
   }
-  await Promise.all(messages.map((m) => binding.send(m.body)));
 }
 
 export async function dispatchMirrorSyncChunked(
   env: RinEnv,
   origin: string,
   hint: MirrorMutationHint,
-  options?: { trackProgress?: boolean; startedAt?: string; d1Bookmark?: string },
+  options?: {
+    trackProgress?: boolean;
+    startedAt?: string;
+    d1Bookmark?: string;
+    retryDelayMs?: number;
+  },
 ): Promise<{
   queued: boolean;
   written: number;
@@ -165,7 +226,30 @@ export async function dispatchMirrorSyncChunked(
       },
     },
   }));
-  await sendQueueMessages(queue.binding, messages);
+  try {
+    await sendQueueMessages(queue.binding, messages, options?.retryDelayMs);
+  } catch (err) {
+    const message = err instanceof Error ? err.message || err.name : String(err);
+    console.error("[mirror] Failed to enqueue mirror render batches:", message, err);
+    await mirror.bucket.delete(mirrorJobPlanKey(jobId)).catch(() => {});
+    if (trackProgress) {
+      const now = new Date().toISOString();
+      await writeMirrorSyncProgress(mirror.bucket, {
+        status: "failed",
+        total: plan.pathsToWrite.length,
+        completed: initialOffset,
+        written: initialWritten.length,
+        deleted: 0,
+        purged: 0,
+        startedAt,
+        updatedAt: now,
+        finishedAt: now,
+        durationMs: Math.max(0, Date.now() - Date.parse(startedAt)),
+        error: `Failed to enqueue background sync: ${message}`,
+      }).catch(() => {});
+    }
+    throw AppError.raw("BAD_GATEWAY", 502, `Failed to enqueue background sync: ${message}`);
+  }
   return { queued: true, written: initialWritten.length, total: plan.pathsToWrite.length };
 }
 
