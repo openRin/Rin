@@ -97,15 +97,15 @@ jobs:
             --threshold-max-sample-size 64 \
             --threshold-upper-boundary 0.99
 
-      - name: Sync Bencher measure names and units (main)
+      - name: Sync Bencher measure units (main)
         if: steps.bencher_check.outputs.enabled == 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
           BENCHER_API_KEY: ${{ secrets.BENCHER_API_KEY }}
         run: |
-          bencher measure update rin raw-bytes --key "$BENCHER_API_KEY" --name "Raw Size" --units "B"
-          bencher measure update rin gzip-bytes --key "$BENCHER_API_KEY" --name "Gzip Size" --units "B"
-          bencher measure update rin d1-roundtrips --key "$BENCHER_API_KEY" --name "D1 Roundtrips" --units "roundtrips"
-          bencher measure update rin d1-queries --key "$BENCHER_API_KEY" --name "D1 Queries" --units "queries"
+          bencher measure update rin raw-bytes --key "$BENCHER_API_KEY" --units "B"
+          bencher measure update rin gzip-bytes --key "$BENCHER_API_KEY" --units "B"
+          bencher measure update rin d1-roundtrips --key "$BENCHER_API_KEY" --units "roundtrips"
+          bencher measure update rin d1-queries --key "$BENCHER_API_KEY" --units "queries"
 
       - name: Compare PR against baseline on Bencher
         if: steps.bencher_check.outputs.enabled == 'true' && github.event_name == 'pull_request'
