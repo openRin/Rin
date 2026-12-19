@@ -7,10 +7,8 @@ import {
 import { BUNDLED_MIGRATIONS } from "@openrin/db/migrations";
 import { createApiApp } from "@openrin/server";
 import { sha256Hex } from "@openrin/server/crypto";
-import {
-  BUNDLED_PLUGIN_MIGRATIONS,
-  BUNDLED_SERVER_PLUGINS,
-} from "../../.rin/generated/server-plugins.ts";
+import { BUNDLED_PLUGIN_MIGRATIONS } from "../../.rin/generated/plugin-migrations.ts";
+import { BUNDLED_SERVER_PLUGINS } from "../../.rin/generated/server-plugins.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 
 function createInstrumentedD1(sqlite: Database) {

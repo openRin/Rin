@@ -6,11 +6,8 @@ import { renderHtmlDocument } from "@openrin/jsx";
 import { themeClassic } from "@openrin/theme-classic";
 import { buildAssetNodes, type WebAssetManifest } from "@openrin/web-host/asset-manifest";
 import { createIslandTracker } from "@openrin/web-host/ssr";
-import {
-  BUNDLED_FEATURE_MANIFESTS,
-  BUNDLED_SERVER_PLUGINS,
-  FORCED_MODULE_IDS,
-} from "../../.rin/generated/server-plugins.ts";
+import { BUNDLED_FEATURE_MANIFESTS } from "../../.rin/generated/feature-manifests.ts";
+import { BUNDLED_SERVER_PLUGINS, FORCED_MODULE_IDS } from "../../.rin/generated/server-plugins.ts";
 import {
   BUNDLED_SSR_PLUGINS,
   BUNDLED_THEME_METADATA_LIST,

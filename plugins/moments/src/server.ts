@@ -1,6 +1,5 @@
 import "@openrin/blog-core/events";
 import { prepareCacheEpochBumpStatement } from "@openrin/core";
-import { renderMarkdownEdgeFallback } from "@openrin/markdown/edge";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import { registerMcpToolList } from "@openrin/server/mcp-helpers";
 import { registerMomentsServerErrors } from "./i18n/server-errors.ts";
@@ -45,6 +44,7 @@ export const momentsServerPlugin = defineServerPlugin({
             .first<{ id: number; content_md: string; translations_json: string }>();
           if (!row) return;
 
+          const { renderMarkdownEdgeFallback } = await import("@openrin/markdown/edge");
           const compiled = await renderMarkdownEdgeFallback(row.content_md);
           let nextTranslationsJson = row.translations_json || "{}";
           try {

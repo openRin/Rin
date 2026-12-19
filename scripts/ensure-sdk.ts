@@ -58,6 +58,21 @@ export const REQUIRED_SDK_SENTINELS: readonly SdkExportSentinel[] = [
     files: ["commands/build-web.js"],
     symbol: "rin-prose-preview",
   },
+  {
+    pkg: "@openrin/markdown",
+    files: ["text.js"],
+    symbol: "extractPlainText",
+  },
+  {
+    pkg: "@openrin/server",
+    files: ["routes/meta.js"],
+    symbol: "createPublicMetaAppAsync",
+  },
+  {
+    pkg: "@openrin/ui",
+    files: ["styles/web.less"],
+    symbol: "controls-web.less",
+  },
 ];
 
 export function hasRequiredSdkExports(

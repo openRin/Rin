@@ -84,14 +84,14 @@ export const entriesSsrPlugin = defineSsrPlugin({
           return m ? { page: m[1]! } : null;
         },
         async load(matchCtx, params) {
-          const preloadedSite = (matchCtx.preloadedSite ?? {}) as unknown as PublicSiteConfig;
+          const preloadedSite = matchCtx.preloadedSite as unknown as PublicSiteConfig | undefined;
           const rawPage = params.page
             ? Number(params.page)
             : Number(matchCtx.url.searchParams.get("page"));
           const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1;
-          const pageSize = preloadedSite.pageSize ?? 10;
+          const pageSize = preloadedSite?.pageSize ?? 10;
           const locale = (matchCtx.locale ??
-            preloadedSite.i18n?.defaultLocale ??
+            preloadedSite?.i18n?.defaultLocale ??
             "en") as SupportedLocale;
           const contributors = (matchCtx.getBatchContributors?.("entries") ??
             []) as FastBatchContributor[];
@@ -129,9 +129,9 @@ export const entriesSsrPlugin = defineSsrPlugin({
         mode: "archive",
         match: (path) => (path === "/archive" ? {} : null),
         async load(matchCtx) {
-          const preloadedSite = (matchCtx.preloadedSite ?? {}) as unknown as PublicSiteConfig;
+          const preloadedSite = matchCtx.preloadedSite as unknown as PublicSiteConfig | undefined;
           const locale = (matchCtx.locale ??
-            preloadedSite.i18n?.defaultLocale ??
+            preloadedSite?.i18n?.defaultLocale ??
             "en") as SupportedLocale;
           const contributors = (matchCtx.getBatchContributors?.("entries") ??
             []) as FastBatchContributor[];
@@ -191,10 +191,10 @@ export const entriesSsrPlugin = defineSsrPlugin({
           const db = matchCtx.db as unknown as D1Database | undefined;
           if (!db || typeof db.batch !== "function") return null;
 
-          const preloadedSite = (matchCtx.preloadedSite ?? {}) as unknown as PublicSiteConfig;
+          const preloadedSite = matchCtx.preloadedSite as unknown as PublicSiteConfig | undefined;
           const expectedType = params.type === "post" ? "post" : "page";
           const locale = (matchCtx.locale ??
-            preloadedSite.i18n?.defaultLocale ??
+            preloadedSite?.i18n?.defaultLocale ??
             "en") as SupportedLocale;
           const contributors = (matchCtx.getBatchContributors?.("entry") ??
             []) as FastBatchContributor[];
@@ -208,7 +208,7 @@ export const entriesSsrPlugin = defineSsrPlugin({
             return null;
           }
           const defaultLocale = (batch.site.i18n?.defaultLocale ??
-            preloadedSite.i18n?.defaultLocale ??
+            preloadedSite?.i18n?.defaultLocale ??
             "en") as SupportedLocale;
           return {
             data: built,

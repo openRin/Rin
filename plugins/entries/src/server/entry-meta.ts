@@ -2,7 +2,7 @@ import type { ExistingTargetContent } from "@openrin/blog-admin";
 import type { EntryType } from "@openrin/blog-core/contracts";
 import type { SupportedLocale } from "@openrin/contracts";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
-import { extractImagesFromMarkdown } from "@openrin/markdown/edge";
+import { extractImagesFromMarkdown } from "@openrin/markdown/text";
 
 export interface EditableTranslation {
   locale: SupportedLocale;

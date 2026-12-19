@@ -3,7 +3,7 @@ import type { EntryStatus, EntryType, ImportResultDTO } from "@openrin/blog-core
 import type { SupportedLocale } from "@openrin/contracts";
 import { prepareCacheEpochBumpStatement } from "@openrin/core";
 import { findOne, insertRow, prepInsert, type RinDatabase, type TableRow } from "@openrin/db";
-import { extractPlainText } from "@openrin/markdown/edge";
+import { extractPlainText } from "@openrin/markdown/text";
 import type { ServerEnv } from "@openrin/server";
 import { enqueueTask, enqueueTaskBatch, requireTaskQueue } from "@openrin/server/task-queue";
 

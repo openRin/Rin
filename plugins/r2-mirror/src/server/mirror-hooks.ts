@@ -15,55 +15,56 @@ import {
 import { type MirrorSyncTaskData, processMirrorSyncMessages } from "./mirror-queue.ts";
 import type { MirrorSyncHandler } from "./types.ts";
 
-export function registerMirrorKernelService(kernel: Kernel): void {
-  const mirrorSync: MirrorSyncHandler = async (origin, env, options) => {
-    const mirror = resolveMirrorBucket(env);
-    if (!mirror) {
-      return {
-        ok: true,
-        scope: "full",
-        written: 0,
-        deleted: 0,
-        purged: 0,
-        durationMs: 0,
-        skipped: true,
-      };
-    }
-    const t0 = Date.now();
-    const job = createInitialMirrorJob();
-    const res = await dispatchMirrorSyncChunked(
-      env,
-      origin,
-      { scope: "full" },
-      { trackProgress: Boolean(options?.background ?? true), startedAt: job.startedAt },
-    );
-    if (!res.queued) {
-      return {
-        ok: true,
-        scope: "full",
-        written: res.written,
-        deleted: res.deleted ?? 0,
-        purged: res.purged ?? 0,
-        durationMs: res.durationMs ?? Math.max(0, Date.now() - t0),
-        background: false,
-      };
-    }
+export const runMirrorFullSync: MirrorSyncHandler = async (origin, env, options) => {
+  const mirror = resolveMirrorBucket(env);
+  if (!mirror) {
+    return {
+      ok: true,
+      scope: "full",
+      written: 0,
+      deleted: 0,
+      purged: 0,
+      durationMs: 0,
+      skipped: true,
+    };
+  }
+  const t0 = Date.now();
+  const job = createInitialMirrorJob();
+  const res = await dispatchMirrorSyncChunked(
+    env,
+    origin,
+    { scope: "full" },
+    { trackProgress: Boolean(options?.background ?? true), startedAt: job.startedAt },
+  );
+  if (!res.queued) {
     return {
       ok: true,
       scope: "full",
       written: res.written,
-      deleted: 0,
-      purged: 0,
-      durationMs: 0,
-      accepted: true,
-      background: true,
-      job: {
-        ...job,
-        total: res.total ?? 0,
-      },
+      deleted: res.deleted ?? 0,
+      purged: res.purged ?? 0,
+      durationMs: res.durationMs ?? Math.max(0, Date.now() - t0),
+      background: false,
     };
+  }
+  return {
+    ok: true,
+    scope: "full",
+    written: res.written,
+    deleted: 0,
+    purged: 0,
+    durationMs: 0,
+    accepted: true,
+    background: true,
+    job: {
+      ...job,
+      total: res.total ?? 0,
+    },
   };
-  kernel.provide("mirrorSync" as never, mirrorSync as never);
+};
+
+export function registerMirrorKernelService(kernel: Kernel): void {
+  kernel.provide("mirrorSync" as never, runMirrorFullSync as never);
 }
 
 export async function handleMirrorAfterApiMutation(
