@@ -1,4 +1,4 @@
-/* Entry TOC: recursive auto-accordion tree with L1–L6 hierarchy */
+/* Entry TOC: always-expanded flat list with monotonic L1–L6 indentation */
 .classic-mobile-toc {
   margin-top: 1rem;
   border-radius: 0.75rem;
@@ -37,8 +37,8 @@
 }
 
 .classic-toc-heading {
-  margin: 0 0 0.625rem;
-  padding-inline: 0.25rem;
+  margin: 0 0 0.5rem;
+  padding-inline: 0.5rem;
   letter-spacing: -0.01em;
 }
 
@@ -65,77 +65,20 @@
   padding: 0;
 }
 
-.classic-toc-row {
-  display: flex;
-  align-items: center;
-  gap: 0.1875rem;
-  min-width: 0;
-}
-
-.classic-toc-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.25rem;
-  height: 1.25rem;
-  flex-shrink: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0.3125rem;
-  background: transparent;
-  color: rgb(var(--classic-border-rgb) / 0.45);
-  cursor: pointer;
-  transition: color 0.15s ease, background-color 0.15s ease;
-
-  &:hover {
-    color: var(--classic-text);
-    background: rgb(var(--classic-border-rgb) / 0.08);
-  }
-
-  &:focus-visible {
-    outline: 2px solid rgb(var(--classic-theme-rgb) / 0.5);
-    outline-offset: 1px;
-  }
-}
-
-.classic-toc-chevron {
-  display: block;
-  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.classic-toc-group[data-open="true"] > .classic-toc-row > .classic-toc-toggle .classic-toc-chevron {
-  transform: rotate(90deg);
-}
-
-.classic-toc-group[data-active-branch="true"] > .classic-toc-row > .classic-toc-toggle {
-  color: rgb(var(--classic-theme-rgb) / 0.85);
-}
-
-.classic-toc-spacer-icon {
-  display: inline-block;
-  width: 1.25rem;
-  height: 1.25rem;
-  flex-shrink: 0;
-}
-
-.classic-toc-list:not(:has(> .classic-toc-group)) > .classic-toc-item > .classic-toc-row > .classic-toc-spacer-icon,
-.classic-toc-sublist:not(:has(> .classic-toc-group)) > .classic-toc-item > .classic-toc-row > .classic-toc-spacer-icon {
-  display: none;
-}
-
 .classic-toc-link {
   display: block;
-  flex: 1 1 auto;
   min-width: 0;
   padding: 0.25rem 0.5rem;
   border-radius: 0.375rem;
   line-height: 1.45;
   text-decoration: none;
-  color: rgb(var(--classic-border-rgb) / 0.88);
+  color: rgb(var(--classic-border-rgb) / 0.86);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  transition: color 0.15s ease, background-color 0.15s ease;
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease;
 
   &:hover {
     color: var(--classic-text);
@@ -148,36 +91,42 @@
   }
 
   &[data-level="1"] {
+    padding-left: 0.5rem;
     font-size: 0.875rem;
     font-weight: 600;
     color: rgb(var(--classic-border-rgb) / 0.92);
   }
 
   &[data-level="2"] {
+    padding-left: 1.25rem;
     font-size: 0.8125rem;
     font-weight: 500;
     color: rgb(var(--classic-border-rgb) / 0.82);
   }
 
   &[data-level="3"] {
+    padding-left: 2rem;
     font-size: 0.78125rem;
     font-weight: 400;
     color: rgb(var(--classic-border-rgb) / 0.74);
   }
 
   &[data-level="4"] {
+    padding-left: 2.625rem;
     font-size: 0.75rem;
     font-weight: 400;
     color: rgb(var(--classic-border-rgb) / 0.68);
   }
 
   &[data-level="5"] {
+    padding-left: 3.125rem;
     font-size: 0.71875rem;
     font-weight: 400;
     color: rgb(var(--classic-border-rgb) / 0.62);
   }
 
   &[data-level="6"] {
+    padding-left: 3.625rem;
     font-size: 0.6875rem;
     font-weight: 400;
     color: rgb(var(--classic-border-rgb) / 0.58);
@@ -187,45 +136,10 @@
     color: var(--classic-theme);
     font-weight: 600;
     background: rgb(var(--classic-theme-rgb) / 0.1);
-    border-radius: 0.375rem;
   }
-}
-
-.classic-toc-branch {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  transition: grid-template-rows 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
-}
-
-.classic-toc-group[data-open="true"] > .classic-toc-branch {
-  grid-template-rows: 1fr;
-  opacity: 1;
-}
-
-.classic-toc-sublist {
-  list-style: none;
-  overflow: hidden;
-  min-height: 0;
-  margin: 0 0 0 0.625rem;
-  padding: 0 0 0 0.5rem;
-  border-left: 1px solid rgb(var(--classic-border-rgb) / 0.12); /* allow-left-border: nested TOC tree guide */
-  transition: border-color 0.2s ease;
-
-  > .classic-toc-item {
-    margin-top: 0.0625rem;
-  }
-}
-
-.classic-toc-group[data-active-branch="true"] > .classic-toc-branch > .classic-toc-sublist {
-  border-left-color: rgb(var(--classic-theme-rgb) / 0.35); /* allow-left-border: nested TOC tree guide */
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .classic-toc-branch,
-  .classic-toc-chevron,
-  .classic-toc-sublist,
-  .classic-toc-toggle,
   .classic-toc-link {
     transition: none;
   }

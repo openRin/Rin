@@ -392,7 +392,7 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(noInvertHtml).not.toContain("is-svg-invert");
   });
 
-  test("gates admin entry links on showAdminEntry while keeping triple-click secret admin marker and collapsible TOC", async () => {
+  test("gates admin entry links on showAdminEntry while keeping triple-click secret admin marker and flat always-expanded TOC", async () => {
     const render = { origin: "https://rin.example", pathname: "/" };
     const hiddenAdminSite = createTestSite({ showAdminEntry: false });
     const homeHtml = await renderHtmlDocument(
@@ -446,13 +446,14 @@ describe("@openrin/theme-classic settings and palette", () => {
         render,
       }),
     );
-    expect(entryHtml).toContain('class="classic-toc-item classic-toc-group"');
-    expect(entryHtml).toContain('class="classic-toc-toggle"');
-    expect(entryHtml).toContain('aria-expanded="true"');
+    expect(entryHtml).toContain('class="classic-toc-item"');
+    expect(entryHtml).toContain('data-level="1"');
+    expect(entryHtml).toContain('data-level="2"');
     expect(entryHtml).toContain('href="#child"');
+    expect(entryHtml).not.toContain("classic-toc-toggle");
   });
 
-  test("renders recursive L1-L6 TOC tree with desktop first-branch default open and valid inline scripts", async () => {
+  test("renders flat aligned L1-L6 TOC links without toggle buttons or left borders", async () => {
     const toc = [
       { id: "h1", text: "Chapter 1", depth: 1 },
       { id: "h2", text: "Section 1.1", depth: 2 },
@@ -512,13 +513,15 @@ describe("@openrin/theme-classic settings and palette", () => {
       expect(html).toContain(`data-level="${level}"`);
     }
     const desktopSection = html.split('<aside class="classic-desktop-toc"')[1] ?? "";
-    expect(desktopSection).toContain('class="classic-toc-item classic-toc-group"');
-    expect(desktopSection).toContain('class="classic-toc-toggle"');
-    expect(desktopSection).toContain('class="classic-toc-spacer-icon"');
-    expect(desktopSection.match(/data-open="true"/g)?.length).toBe(1);
-    expect(desktopSection.match(/aria-expanded="true"/g)?.length).toBe(1);
-    expect(desktopSection.match(/data-open="false"/g)?.length).toBeGreaterThanOrEqual(5);
-    expect(desktopSection.match(/aria-expanded="false"/g)?.length).toBeGreaterThanOrEqual(5);
+    expect(desktopSection).toContain('class="classic-toc-item"');
+    expect(desktopSection).not.toContain("classic-toc-group");
+    expect(desktopSection).not.toContain("classic-toc-toggle");
+    expect(desktopSection).not.toContain("classic-toc-spacer-icon");
+
+    const tocLess = readFileSync(new URL("../styles/_toc.less", import.meta.url), "utf-8");
+    expect(tocLess).not.toContain("border-left");
+    expect(tocLess).toContain("padding-left: 0.5rem;");
+    expect(tocLess).toContain("padding-left: 1.25rem;");
 
     expect(() => new Function(HEAD_THEME_SCRIPT)).not.toThrow();
     expect(() => new Function(BODY_ENHANCE_SCRIPT)).not.toThrow();

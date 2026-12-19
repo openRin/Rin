@@ -222,7 +222,7 @@ export function Entry({
               <Text as="h2" size="lg" weight="bold" class="classic-toc-heading">
                 {labels.tocLabel}
               </Text>
-              <ClassicToc toc={entry.toc} defaultOpenFirst />
+              <ClassicToc toc={entry.toc} />
             </aside>
           ) : isProtected ? (
             <aside class="classic-desktop-toc" id="rin-toc" aria-label={labels.tocLabel} hidden>
