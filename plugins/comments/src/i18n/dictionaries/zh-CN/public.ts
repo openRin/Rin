@@ -20,5 +20,8 @@ export const commentsPublic = {
     sortNewest: "最新优先",
     sortOldest: "最早优先",
     sortToggleLabel: "切换评论排序",
+    openDrawer: "查看评论",
+    closeDrawer: "关闭评论",
+    drawerHint: "页末同步显示",
   },
 } as const;

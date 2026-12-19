@@ -20,5 +20,8 @@ export const commentsPublic = {
     sortNewest: "新しい順",
     sortOldest: "古い順",
     sortToggleLabel: "コメントの並び順を切り替え",
+    openDrawer: "コメントを見る",
+    closeDrawer: "コメントを閉じる",
+    drawerHint: "末尾にも表示",
   },
 } as const;

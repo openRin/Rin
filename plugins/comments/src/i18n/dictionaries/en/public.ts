@@ -20,5 +20,8 @@ export const commentsPublic = {
     sortNewest: "Newest first",
     sortOldest: "Oldest first",
     sortToggleLabel: "Toggle comment sort order",
+    openDrawer: "Open comments",
+    closeDrawer: "Close comments",
+    drawerHint: "Also shown below",
   },
 } as const;

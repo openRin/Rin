@@ -113,7 +113,7 @@ export function StaticComments({
 
       {renderIsland({
         name: "Comments",
-        hydrate: "visible",
+        hydrate: "idle",
         props: { entryId, locale, turnstileSiteKey: turnstileSiteKey ?? "" },
       })}
     </div>

@@ -224,15 +224,16 @@ describe("createCommentPopover", () => {
     expect(pop.isOpen()).toBe(true);
     expect(anchor.getAttribute("aria-expanded")).toBe("true");
     expect(pop.element.dataset.placement).toBe("bottom");
+    // Viewport-relative coordinates (position: fixed) ignore window.scrollY
     expect(pop.element.style.left).toBe("220px");
-    expect(pop.element.style.top).toBe("260px");
+    expect(pop.element.style.top).toBe("160px");
 
     // Flip above when near bottom of viewport
     anchor.rect = { left: 20, right: 100, top: 580, bottom: 612, width: 80, height: 32 };
     pop.reposition();
     expect(pop.element.dataset.placement).toBe("top");
     expect(pop.element.style.left).toBe("12px"); // clamped to left margin
-    expect(pop.element.style.top).toBe("412px"); // 580 + 100 - 260 - 8
+    expect(pop.element.style.top).toBe("312px"); // 580 - 260 - 8
 
     pop.destroy();
   });
@@ -275,12 +276,55 @@ describe("createCommentPopover", () => {
     expect(a2.focused).toBe(false);
     expect(closedCount).toBe(1);
 
-    // Escape closes and restores focus to anchor
+    // Escape closes, stops immediate propagation, and restores focus to anchor
+    let stopped = false;
     pop.open(a2 as unknown as HTMLElement);
-    emitDoc("keydown", outside, { key: "Escape" });
+    emitDoc("keydown", outside, {
+      key: "Escape",
+      stopImmediatePropagation: () => {
+        stopped = true;
+      },
+    });
     expect(pop.isOpen()).toBe(false);
+    expect(stopped).toBe(true);
     expect(a2.focused).toBe(true);
     expect(closedCount).toBe(2);
+
+    pop.destroy();
+  });
+
+  test("repositions and closes when drawer scroll container scrolls anchor out of view", () => {
+    const form = new MockElement("form");
+    const pop = createCommentPopover({
+      title: "Write comment",
+      closeLabel: "Cancel",
+      body: form as unknown as HTMLElement,
+    });
+    const container = new MockElement("div");
+    container.classList.add("rin-comments-drawer-body");
+    container.rect = { left: 800, right: 1240, top: 60, bottom: 680, width: 440, height: 620 };
+    const origClosest = MockElement.prototype.closest;
+    const anchor = new MockElement("button");
+    anchor.closest = (sel: string) =>
+      sel.includes("rin-comments-drawer-body") ? container : origClosest.call(anchor, sel);
+    anchor.rect = { left: 900, right: 980, top: 200, bottom: 232, width: 80, height: 32 };
+    container.appendChild(anchor);
+    body.appendChild(container);
+
+    pop.open(anchor as unknown as HTMLElement);
+    expect(pop.isOpen()).toBe(true);
+    expect(pop.element.style.top).toBe("240px");
+
+    // Scroll within visible container bounds -> repositions
+    anchor.rect = { left: 900, right: 980, top: 140, bottom: 172, width: 80, height: 32 };
+    container.dispatch("scroll");
+    expect(pop.isOpen()).toBe(true);
+    expect(pop.element.style.top).toBe("180px");
+
+    // Scroll anchor past top of container -> closes cleanly
+    anchor.rect = { left: 900, right: 980, top: 10, bottom: 42, width: 80, height: 32 };
+    container.dispatch("scroll");
+    expect(pop.isOpen()).toBe(false);
 
     pop.destroy();
   });
