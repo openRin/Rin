@@ -11,6 +11,7 @@ export const BLOG_PLUGINS = [
   "@openrin/plugin-renderer-jsx",
   "@openrin/plugin-themes",
   "@openrin/plugin-tags",
+  "@openrin/plugin-categories",
   "@openrin/plugin-comments",
   "@openrin/plugin-search",
   "@openrin/plugin-moments",

@@ -64,6 +64,8 @@ export const entriesAdmin = {
     slug: "Slug",
     slugPlaceholder: "留空默认使用文章 ID",
     tags: "标签",
+    category: "分类",
+    categoryNone: "无分类",
     tagsPlaceholder: "选择或输入标签...",
     tagsAddMorePlaceholder: "添加标签...",
     tagCreate: "新建标签「{{tag}}」",

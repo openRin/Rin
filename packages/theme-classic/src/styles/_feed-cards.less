@@ -304,6 +304,34 @@
   }
 }
 
+.classic-category-badge {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+  white-space: nowrap;
+  border-radius: 9999px;
+  background: rgb(var(--classic-theme-rgb) / 0.1);
+  color: var(--classic-theme);
+  padding: 0.125rem 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.4;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+
+  &:hover {
+    background: rgb(var(--classic-theme-rgb) / 0.18);
+  }
+
+  svg {
+    flex-shrink: 0;
+  }
+}
+
 .classic-pagination {
   margin-top: 1rem;
   display: grid;

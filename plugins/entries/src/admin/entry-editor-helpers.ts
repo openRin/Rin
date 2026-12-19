@@ -16,6 +16,7 @@ export function buildUpsertEntryPayload(params: {
   listed: boolean;
   coverImage: string;
   tagsText: string;
+  categoryId?: number | null;
   hasPassword?: boolean;
   password?: string;
   clearPassword?: boolean;
@@ -53,6 +54,7 @@ export function buildUpsertEntryPayload(params: {
       .split(",")
       .map((tag) => tag.trim())
       .filter(Boolean),
+    ...(params.categoryId !== undefined ? { categoryId: params.categoryId } : {}),
     translations: compiledTranslations,
   };
 }

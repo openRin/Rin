@@ -20,6 +20,7 @@ const {
   listed,
   coverImage,
   tagsText,
+  categoryId,
   hasPassword,
   password,
   clearPassword,
@@ -159,6 +160,7 @@ const {
         v-model:open="settingsDialogOpen"
         v-model:slug="slug"
         v-model:tags-text="tagsText"
+        v-model:category-id="categoryId"
         v-model:status="status"
         v-model:cover-image="coverImage"
         v-model:pinned="pinned"

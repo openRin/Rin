@@ -1,0 +1,33 @@
+export const categoriesAdmin = {
+  admin: {
+    categories: "Categories",
+  },
+  adminCategories: {
+    addButton: "New Category",
+    addChildButton: "Add Subcategory",
+    empty: "No categories yet",
+    emptyHint: "Organize posts into nested topics such as Engineering > Frontend.",
+    loadFailed: "Failed to load categories",
+    createTitle: "New Category",
+    editTitle: "Edit Category",
+    nameLabel: "Name",
+    namePlaceholder: "e.g. Engineering",
+    slugLabel: "Slug",
+    slugPlaceholder: "Auto-generated from name if blank",
+    parentLabel: "Parent Category",
+    parentNone: "Top-level (no parent)",
+    descriptionLabel: "Description",
+    descriptionPlaceholder: "Optional short description shown on the category page",
+    sortOrderLabel: "Sort Order",
+    postCount: "{{count}} posts",
+    createdNotice: "Category created",
+    updatedNotice: "Category updated",
+    deletedNotice: "Category deleted",
+    saveFailed: "Failed to save category",
+    deleteFailed: "Failed to delete category",
+    deleteTitle: "Delete category",
+    deleteDesc:
+      'Delete "{{name}}"? Assigned posts will become uncategorized, and child categories will move up one level.',
+    openPublic: "View category page",
+  },
+} as const;

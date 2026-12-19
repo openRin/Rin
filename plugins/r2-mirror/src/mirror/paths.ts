@@ -86,6 +86,7 @@ const FULL_REBUILD_PREFIXES = [
   "/api/v1/admin/theme",
   "/api/v1/admin/settings",
   "/api/v1/admin/modules",
+  "/api/v1/admin/categories",
   "/api/v1/admin/import",
   "/api/v1/auth/profile",
   "/api/v1/plugins/demo-mode/rollback",
@@ -170,6 +171,7 @@ export function buildCorePaths(
     for (let p = 2; p <= totalPages; p += 1) paths.add(lp(`/page/${p}`));
     paths.add(lp("/archive"));
     paths.add(lp("/tags"));
+    if (modules.categories) paths.add(lp("/categories"));
     if (modules.moments) paths.add(lp("/moments"));
     if (modules.friends) paths.add(lp("/friends"));
     if (modules.search) paths.add(lp("/search"));

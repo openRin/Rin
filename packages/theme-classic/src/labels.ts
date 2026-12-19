@@ -20,6 +20,7 @@ export interface ClassicLabels {
   unlockButton: string;
   postCount: (count: number) => string;
   tagsCount: (count: number) => string;
+  categoriesCount: (count: number) => string;
   momentsCount: (count: number) => string;
 }
 
@@ -44,6 +45,7 @@ const LABELS: Record<SupportedLocale, ClassicLabels> = {
     unlockButton: "解锁阅读",
     postCount: (count) => `共 ${count} 篇文章`,
     tagsCount: (count) => `共 ${count} 个标签`,
+    categoriesCount: (count) => `共 ${count} 个分类`,
     momentsCount: (count) => `共 ${count} 条`,
   },
   "zh-TW": {
@@ -66,6 +68,7 @@ const LABELS: Record<SupportedLocale, ClassicLabels> = {
     unlockButton: "解鎖閱讀",
     postCount: (count) => `共 ${count} 篇文章`,
     tagsCount: (count) => `共 ${count} 個標籤`,
+    categoriesCount: (count) => `共 ${count} 個分類`,
     momentsCount: (count) => `共 ${count} 則`,
   },
   en: {
@@ -88,6 +91,7 @@ const LABELS: Record<SupportedLocale, ClassicLabels> = {
     unlockButton: "Unlock",
     postCount: (count) => `${count} posts`,
     tagsCount: (count) => `${count} tags`,
+    categoriesCount: (count) => `${count} categories`,
     momentsCount: (count) => `${count} moments`,
   },
   ja: {
@@ -110,6 +114,7 @@ const LABELS: Record<SupportedLocale, ClassicLabels> = {
     unlockButton: "ロック解除",
     postCount: (count) => `${count} 件の記事`,
     tagsCount: (count) => `${count} 件のタグ`,
+    categoriesCount: (count) => `${count} 件のカテゴリー`,
     momentsCount: (count) => `${count} 件`,
   },
 };

@@ -3,6 +3,7 @@ export const blogTranslations = {
     mod_entries: "記事・ページ",
     mod_media: "メディアライブラリ",
     mod_tags: "タグ",
+    mod_categories: "カテゴリー",
     mod_comments: "コメント",
     mod_search: "全文検索",
     mod_moments: "つぶやき",

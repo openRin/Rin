@@ -3,6 +3,7 @@ export const blogTranslations = {
     mod_entries: "Entries & Pages",
     mod_media: "Media Library",
     mod_tags: "Tags",
+    mod_categories: "Categories",
     mod_comments: "Comments",
     mod_search: "Search",
     mod_moments: "Moments",

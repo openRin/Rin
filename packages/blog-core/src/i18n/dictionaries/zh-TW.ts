@@ -3,6 +3,7 @@ export const blogTranslations = {
     mod_entries: "文章與頁面",
     mod_media: "媒體庫",
     mod_tags: "標籤系統",
+    mod_categories: "文章分類",
     mod_comments: "評論系統",
     mod_search: "全文搜尋",
     mod_moments: "動態隨想",

@@ -16,6 +16,7 @@ export default defineRinAppConfig({
     "@openrin/plugin-renderer-jsx",
     "@openrin/plugin-themes",
     "plugins/tags",
+    "plugins/categories",
     "plugins/comments",
     "plugins/search",
     "plugins/moments",

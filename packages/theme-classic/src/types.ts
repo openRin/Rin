@@ -25,6 +25,13 @@ declare module "@openrin/i18n" {
     readonly "tags.empty": true;
     readonly "tags.detailTitle": true;
     readonly "tags.emptyDetail": true;
+    readonly "categories.title": true;
+    readonly "categories.subtitle": true;
+    readonly "categories.empty": true;
+    readonly "categories.detailTitle": true;
+    readonly "categories.emptyDetail": true;
+    readonly "categories.subcategories": true;
+    readonly "categories.allCategories": true;
     readonly "moments.title": true;
     readonly "moments.subtitle": true;
     readonly "moments.empty": true;
@@ -42,6 +49,23 @@ export interface TagDTO {
   slug: string;
   name: string;
   count?: number;
+}
+
+export interface CategorySummaryDTO {
+  id: number;
+  slug: string;
+  name: string;
+}
+
+export interface CategoryDTO {
+  id: number;
+  slug: string;
+  name: string;
+  description: string;
+  parentId: number | null;
+  sortOrder: number;
+  postCount: number;
+  children?: CategoryDTO[];
 }
 
 export interface AuthorSummaryDTO {
@@ -63,6 +87,7 @@ export interface EntrySummaryDTO {
   updatedAt: string;
   author: AuthorSummaryDTO;
   tags: TagDTO[];
+  category?: CategorySummaryDTO | null;
   locale: SupportedLocale;
   requestedLocale: SupportedLocale;
   isFallbackLocale: boolean;
@@ -164,6 +189,23 @@ export interface TagDetailPageViewModel {
   tagName: string;
   tagSlug: string;
   entries: EntrySummaryDTO[];
+}
+
+export interface CategoriesPageViewModel {
+  site: ThemeSiteViewModel;
+  categories: CategoryDTO[];
+  flatCategories?: CategoryDTO[];
+}
+
+export interface CategoryDetailPageViewModel {
+  site: ThemeSiteViewModel;
+  category: CategoryDTO;
+  ancestors: CategorySummaryDTO[];
+  children: CategoryDTO[];
+  entries: EntrySummaryDTO[];
+  total: number;
+  page: number;
+  pageSize: number;
 }
 
 export interface MomentsPageViewModel {

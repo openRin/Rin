@@ -44,6 +44,8 @@ export async function fetchPublishedEntriesBatchFast(
   options?: {
     type?: EntryType;
     tagSlug?: string;
+    categorySlug?: string;
+    categoryIds?: readonly number[];
     preloadedSite?: PublicSiteConfig;
     includeHtml?: boolean;
     contributors?: readonly FastBatchContributor[];
@@ -61,6 +63,8 @@ export async function fetchPublishedEntriesBatchFast(
 }> {
   const type: EntryType = options?.type ?? "post";
   const tagSlug = options?.tagSlug?.trim() || undefined;
+  const categorySlug = options?.categorySlug?.trim() || undefined;
+  const categoryIds = options?.categoryIds?.length ? options.categoryIds : undefined;
   const preloadedSite = options?.preloadedSite;
   const includeHtml = Boolean(options?.includeHtml);
   const contributors = options?.contributors ?? [];
@@ -72,7 +76,7 @@ export async function fetchPublishedEntriesBatchFast(
   try {
     const filterPlans: FastBatchFilterPlan[] = [];
     for (const contrib of contributors) {
-      const plan = contrib.buildFilter?.(session, { type, tagSlug });
+      const plan = contrib.buildFilter?.(session, { type, tagSlug, categorySlug, categoryIds });
       if (plan) filterPlans.push(plan);
     }
 
@@ -205,7 +209,14 @@ export async function fetchPublishedEntriesBatchFast(
     const contribCounts: number[] = [];
     for (const contrib of contributors) {
       const cStmts =
-        contrib.buildStatements?.(session, { type, tagSlug, entryIds, mediaUrls }) ?? [];
+        contrib.buildStatements?.(session, {
+          type,
+          tagSlug,
+          categorySlug,
+          categoryIds,
+          entryIds,
+          mediaUrls,
+        }) ?? [];
       contribCounts.push(cStmts.length);
       hydrateStmts.push(...cStmts);
     }
@@ -240,6 +251,7 @@ export async function fetchPublishedEntriesBatchFast(
 
     const variantsByUrl: MediaVariantsLookup = batchState.variantsByUrl ?? new Map();
     const tagsByEntry = batchState.tagsByEntry ?? new Map<number, TagDTO[]>();
+    const categoryByEntry = batchState.categoryByEntry;
     const site = preloadedSite ?? parseSiteBatch(rawSiteResults, variantsByUrl);
 
     const protectedEntryIds = new Set(
@@ -266,6 +278,7 @@ export async function fetchPublishedEntriesBatchFast(
           entryRows,
           trByEntry,
           tagsByEntry,
+          categoryByEntry,
           variantsByUrl,
           site,
           locale,

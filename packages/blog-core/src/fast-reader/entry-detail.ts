@@ -198,6 +198,7 @@ export async function fetchEntryPageFast(
             avatarUrl: resolveVariantUrlOrOriginal(entryRow.avatar_url, "xs", variantsByUrl),
           },
           tags: batchState.entryTags ?? [],
+          ...(batchState.entryCategory !== undefined ? { category: batchState.entryCategory } : {}),
           locale: chosen.locale as SupportedLocale,
           requestedLocale: locale,
           isFallbackLocale: chosen.locale !== locale,

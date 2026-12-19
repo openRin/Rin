@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { isModuleEnabled, useAdminI18n, useAvatarUpload } from "@openrin/admin-runtime";
 import { PluginSlot } from "@openrin/admin-ui";
-import type { EntryStatus } from "@openrin/blog-core/contracts";
+import type { CategoryDTO, EntryStatus } from "@openrin/blog-core/contracts";
 import { LOCALE_LABELS, type SupportedLocale } from "@openrin/contracts";
 import {
   RinBadge,
@@ -18,11 +18,14 @@ import {
   RinTextarea,
 } from "@openrin/ui";
 import { Images, Lock } from "lucide-vue-next";
+import { computed, ref, watch } from "vue";
+import { entriesApi } from "./api.ts";
 import EntryTagPicker from "./EntryTagPicker.vue";
 
 const open = defineModel<boolean>("open", { default: false });
 const slug = defineModel<string>("slug", { default: "" });
 const tagsText = defineModel<string>("tagsText", { default: "" });
+const categoryId = defineModel<number | null>("categoryId", { default: null });
 const status = defineModel<EntryStatus>("status", { default: "draft" });
 const coverImage = defineModel<string>("coverImage", { default: "" });
 const pinned = defineModel<boolean>("pinned", { default: false });
@@ -47,6 +50,54 @@ const emit = defineEmits<{
 
 const { t } = useAdminI18n();
 const { uploadAvatar, avatarLabels } = useAvatarUpload();
+
+const categoryTree = ref<CategoryDTO[]>([]);
+
+async function loadCategories() {
+  if (!isModuleEnabled("categories")) return;
+  try {
+    const res = await entriesApi.listCategories();
+    categoryTree.value = res.tree ?? [];
+  } catch {
+    categoryTree.value = [];
+  }
+}
+
+watch(
+  open,
+  (isOpen) => {
+    if (isOpen && isModuleEnabled("categories")) {
+      void loadCategories();
+    }
+  },
+  { immediate: true },
+);
+
+const categoryOptions = computed<RinSelectOption[]>(() => {
+  const opts: RinSelectOption[] = [{ value: "", label: t("adminEditor.categoryNone") }];
+  const visited = new Set<number>();
+  const walk = (nodes: readonly CategoryDTO[], depth: number) => {
+    for (const node of nodes) {
+      if (visited.has(node.id)) continue;
+      visited.add(node.id);
+      const prefix = depth > 0 ? `${"\u2003".repeat(Math.min(depth, 6))}↳ ` : "";
+      opts.push({ value: String(node.id), label: `${prefix}${node.name}` });
+      if (depth < 32 && node.children?.length) walk(node.children, depth + 1);
+    }
+  };
+  walk(categoryTree.value, 0);
+  return opts;
+});
+
+function handleCategoryChange(val: string | number | null) {
+  const str = String(val ?? "").trim();
+  if (!str) {
+    categoryId.value = null;
+    return;
+  }
+  const parsed = Number.parseInt(str, 10);
+  categoryId.value = Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
 </script>
 
 <template>
@@ -67,6 +118,15 @@ const { uploadAvatar, avatarLabels } = useAvatarUpload();
           @update:model-value="status = $event as EntryStatus"
         />
       </RinGrid>
+
+      <RinSelect
+        v-if="isModuleEnabled('categories')"
+        id="e-category"
+        :model-value="categoryId !== null ? String(categoryId) : ''"
+        :label="t('adminEditor.category')"
+        :options="categoryOptions"
+        @update:model-value="handleCategoryChange"
+      />
 
       <EntryTagPicker
         v-if="isModuleEnabled('tags')"

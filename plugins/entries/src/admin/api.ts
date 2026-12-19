@@ -17,6 +17,7 @@ import type {
   BatchTranslateStatusResponse,
   BatchTranslateStepInput,
   BatchTranslateStepResponse,
+  CategoryDTO,
   EntryType,
   PatchTranslationRenderInput,
   StaleRendersResponse,
@@ -46,6 +47,8 @@ export const entriesApi = {
       "/api/v1/admin/analytics/overview",
       "/api/v1/admin/media",
       "/api/v1/tags",
+      "/api/v1/admin/categories",
+      "/api/v1/categories",
     ]);
   },
 
@@ -58,6 +61,8 @@ export const entriesApi = {
       "/api/v1/admin/analytics/overview",
       "/api/v1/admin/media",
       "/api/v1/tags",
+      "/api/v1/admin/categories",
+      "/api/v1/categories",
     ]);
   },
 
@@ -181,6 +186,13 @@ export const entriesApi = {
 
   listPublicTags(force = false): Promise<{ items: TagDTO[] }> {
     return cachedGet<{ items: TagDTO[] }>("/api/v1/tags", force);
+  },
+
+  listCategories(force = false): Promise<{ items: CategoryDTO[]; tree: CategoryDTO[] }> {
+    return cachedGet<{ items: CategoryDTO[]; tree: CategoryDTO[] }>(
+      "/api/v1/admin/categories",
+      force,
+    );
   },
 
   peekMedia(): { items: MediaAssetDTO[] } | undefined {

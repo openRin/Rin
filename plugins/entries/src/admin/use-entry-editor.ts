@@ -1,4 +1,4 @@
-import { coreApi, toastApiError, useAdminI18n } from "@openrin/admin-runtime";
+import { coreApi, isModuleEnabled, toastApiError, useAdminI18n } from "@openrin/admin-runtime";
 import type { EntryStatus, EntryType } from "@openrin/blog-core/contracts";
 import { SUPPORTED_LOCALES, type SupportedLocale } from "@openrin/contracts";
 import { type RinSelectOption, toast } from "@openrin/ui";
@@ -41,6 +41,7 @@ export function useEntryEditor() {
   const listed = ref(true);
   const coverImage = ref("");
   const tagsText = ref("");
+  const categoryId = ref<number | null>(null);
   const hasPassword = ref(false);
   const password = ref("");
   const clearPassword = ref(false);
@@ -105,6 +106,7 @@ export function useEntryEditor() {
         listed.value = detail.listed;
         coverImage.value = detail.coverImage ?? "";
         tagsText.value = detail.tagSlugs.join(", ");
+        categoryId.value = detail.categoryId ?? null;
         hasPassword.value = Boolean(detail.hasPassword);
         password.value = "";
         clearPassword.value = false;
@@ -132,6 +134,7 @@ export function useEntryEditor() {
         listed.value = true;
         coverImage.value = "";
         tagsText.value = "";
+        categoryId.value = null;
         hasPassword.value = false;
         password.value = "";
         clearPassword.value = false;
@@ -195,6 +198,7 @@ export function useEntryEditor() {
         listed: listed.value,
         coverImage: coverImage.value,
         tagsText: tagsText.value,
+        ...(isModuleEnabled("categories") ? { categoryId: categoryId.value } : {}),
         hasPassword: hasPassword.value,
         password: password.value,
         clearPassword: clearPassword.value,
@@ -265,6 +269,7 @@ export function useEntryEditor() {
     listed,
     coverImage,
     tagsText,
+    categoryId,
     hasPassword,
     password,
     clearPassword,

@@ -1,0 +1,281 @@
+/** @jsxImportSource @openrin/jsx */
+
+import type { EntryType } from "@openrin/blog-core/contracts";
+import {
+  type FastBatchContributor,
+  type FastD1Client,
+  fetchPublishedEntriesBatchFast,
+} from "@openrin/blog-core/fast-reader";
+import type { PublicSiteConfig, SupportedLocale } from "@openrin/contracts/lite";
+import { defineSsrPlugin, type SsrRegistryService } from "@openrin/plugin-kernel/ssr";
+import type { RinTheme, ThemeSiteViewModel } from "@openrin/theme-sdk";
+import { registerCategoriesPublicI18n } from "./i18n/public.ts";
+import { getCategoryAncestors, getCategoryDescendantIds } from "./lib/tree.ts";
+import { categoriesEntriesContributor, categoriesEntryContributor } from "./server/contributors.ts";
+import {
+  findCategoryNodeBySlug,
+  loadPublicCategoriesTree,
+  loadPublicCategoriesTreeWithSite,
+} from "./server/queries.ts";
+import {
+  type CategoriesIndexData,
+  type CategoryDetailData,
+  renderCategoriesIndexFallback,
+  renderCategoryDetailFallback,
+} from "./ssr/fallbacks.tsx";
+
+registerCategoriesPublicI18n();
+
+const CATEGORY_DETAIL_RE = /^\/categories\/([^/]+?)(?:\/page\/([1-9]\d{0,4}))?$/;
+
+interface SsrMediaService {
+  fetchVariants: (session: unknown, urls: readonly string[]) => Promise<unknown>;
+}
+
+function buildFallbackEntriesContributors(
+  ssrMedia: SsrMediaService | undefined,
+): FastBatchContributor[] {
+  return [
+    categoriesEntriesContributor,
+    ...(ssrMedia
+      ? [
+          {
+            async afterBatch(
+              session: unknown,
+              batchCtx: { mediaUrls: readonly string[] },
+              state: Record<string, unknown>,
+            ) {
+              state.variantsByUrl = await ssrMedia.fetchVariants(session, batchCtx.mediaUrls);
+            },
+          } as FastBatchContributor,
+        ]
+      : []),
+  ];
+}
+
+export default defineSsrPlugin({
+  id: "categories",
+  inject: { required: ["ssr"], optional: ["ssrMedia"] },
+  apply(ctx) {
+    const ssr = ctx.require("ssr") as SsrRegistryService;
+    const ssrMedia = ctx.service("ssrMedia") as SsrMediaService | undefined;
+
+    ctx.onDispose(
+      ssr.addNavItem(
+        (site) => {
+          const s = site as unknown as ThemeSiteViewModel;
+          return {
+            label: s.t("nav.categories"),
+            path: "/categories",
+            activePatterns: [/^\/categories\/.+/],
+          };
+        },
+        { order: 12 },
+      ),
+    );
+
+    ctx.onDispose(
+      ssr.extendPageBatch("entries", ({ db, params }) => {
+        const session = db as unknown as FastD1Client;
+        const type = (params.type ?? "post") as EntryType;
+        const categoryIds = Array.isArray(params.categoryIds)
+          ? (params.categoryIds as number[])
+          : undefined;
+        const entryIds = Array.isArray(params.entryIds) ? (params.entryIds as number[]) : undefined;
+        const filterPlan = categoriesEntriesContributor.buildFilter?.(session, {
+          type,
+          categoryIds,
+        });
+        const stmts =
+          categoriesEntriesContributor.buildStatements?.(session, {
+            type,
+            categoryIds,
+            entryIds,
+          }) ?? [];
+        return {
+          filter: filterPlan
+            ? {
+                whereSql: filterPlan.whereSql,
+                whereArgs: filterPlan.whereArgs,
+                rtt1Statements: filterPlan.rtt1Statements as never[],
+              }
+            : null,
+          statements: stmts as never[],
+          parse(results, state) {
+            categoriesEntriesContributor.parseResults?.(
+              results as never[],
+              0,
+              state as never,
+              undefined,
+              stmts.length,
+            );
+          },
+        };
+      }),
+    );
+
+    ctx.onDispose(
+      ssr.extendPageBatch("entry", ({ db, params }) => {
+        const subQuery = params.subQuery as string | undefined;
+        const bindArgs = params.bindArgs as (string | number)[] | undefined;
+        if (!subQuery || !bindArgs) return null;
+        const stmts =
+          categoriesEntryContributor.buildStatements?.(db as unknown as FastD1Client, {
+            type: "post",
+            subQuery,
+            bindArgs,
+          }) ?? [];
+        return {
+          statements: stmts as never[],
+          parse(results, state) {
+            categoriesEntryContributor.parseResults?.(results as never[], 0, state as never);
+          },
+        };
+      }),
+    );
+
+    ctx.onDispose(
+      ssr.addPage<CategoriesIndexData>({
+        id: "categories-index",
+        match: (path) => (path === "/categories" ? {} : null),
+        async load({ db, preloadedSite, locale }) {
+          if (!preloadedSite) {
+            const loaded = await loadPublicCategoriesTreeWithSite(
+              db as unknown as D1Database,
+              locale ?? null,
+            );
+            return {
+              data: { categories: loaded.tree, flatCategories: loaded.flat },
+              site: loaded.site as unknown as Record<string, unknown>,
+            };
+          }
+          const siteCfg = preloadedSite as unknown as PublicSiteConfig;
+          const { flat, tree } = await loadPublicCategoriesTree(
+            db as unknown as D1Database,
+            locale ?? null,
+            siteCfg.i18n,
+          );
+          return {
+            data: { categories: tree, flatCategories: flat },
+            site: preloadedSite,
+          };
+        },
+        render({ data, theme, site, render, slots }) {
+          const t = theme as unknown as RinTheme;
+          const s = site as unknown as ThemeSiteViewModel;
+          if (t.pages.Categories) {
+            return t.pages.Categories({
+              model: {
+                site: s,
+                categories: data.categories,
+                flatCategories: data.flatCategories,
+              },
+              slots: slots as never,
+              render: render as never,
+            });
+          }
+          return renderCategoriesIndexFallback({ data, theme: t, site: s, render, slots });
+        },
+      }),
+    );
+
+    ctx.onDispose(
+      ssr.addPage<CategoryDetailData>({
+        id: "category-detail",
+        match: (path) => {
+          const m = path.match(CATEGORY_DETAIL_RE);
+          if (!m?.[1]) return null;
+          try {
+            return {
+              slug: decodeURIComponent(m[1]),
+              ...(m[2] ? { page: m[2] } : {}),
+            };
+          } catch {
+            return null;
+          }
+        },
+        async load(matchCtx, params) {
+          const slug = params.slug!;
+          const preloadedSite = (matchCtx.preloadedSite ?? undefined) as unknown as
+            | PublicSiteConfig
+            | undefined;
+          const locale = (matchCtx.locale ??
+            preloadedSite?.i18n?.defaultLocale ??
+            "zh-CN") as SupportedLocale;
+
+          const { flat, tree } = await loadPublicCategoriesTree(
+            matchCtx.db as unknown as D1Database,
+            locale,
+            preloadedSite?.i18n,
+          );
+          const matchedNode = findCategoryNodeBySlug(tree, slug);
+          if (!matchedNode) return null;
+
+          const ancestors = getCategoryAncestors(flat, matchedNode.id);
+          const children = matchedNode.children ?? [];
+          const descendantIds = getCategoryDescendantIds(flat, matchedNode.id);
+
+          const rawPage = params.page
+            ? Number(params.page)
+            : Number(matchCtx.url.searchParams.get("page"));
+          const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1;
+          const pageSize = preloadedSite?.pageSize ?? 10;
+
+          // When invoked through SsrKernel, getBatchContributors("entries") already includes
+          // categories, tags, and media contributors — do not duplicate them.
+          const contributors: FastBatchContributor[] = matchCtx.getBatchContributors
+            ? (matchCtx.getBatchContributors("entries") as FastBatchContributor[])
+            : buildFallbackEntriesContributors(ssrMedia);
+
+          const batch = await fetchPublishedEntriesBatchFast(matchCtx.db as unknown as D1Database, {
+            type: "post",
+            categoryIds: descendantIds,
+            preloadedSite,
+            contributors,
+            pagination: {
+              limit: pageSize,
+              offset: (page - 1) * pageSize,
+              locale,
+            },
+          });
+          const effectiveLocale = (matchCtx.locale ??
+            batch.site.i18n.defaultLocale) as SupportedLocale;
+          const { items: entries, total } = batch.mapEntries(effectiveLocale);
+
+          return {
+            data: {
+              category: {
+                id: matchedNode.id,
+                slug: matchedNode.slug,
+                name: matchedNode.name,
+                description: matchedNode.description,
+                parentId: matchedNode.parentId,
+                sortOrder: matchedNode.sortOrder,
+                postCount: matchedNode.postCount,
+              },
+              ancestors,
+              children,
+              entries,
+              total,
+              page,
+              pageSize,
+            },
+            site: batch.site as unknown as Record<string, unknown>,
+          };
+        },
+        render({ data, theme, site, render, slots }) {
+          const t = theme as unknown as RinTheme;
+          const s = site as unknown as ThemeSiteViewModel;
+          if (t.pages.CategoryDetail) {
+            return t.pages.CategoryDetail({
+              model: { site: s, ...data },
+              slots: slots as never,
+              render: render as never,
+            });
+          }
+          return renderCategoryDetailFallback({ data, theme: t, site: s, render, slots });
+        },
+      }),
+    );
+  },
+});

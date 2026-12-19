@@ -1,4 +1,5 @@
-import { PUBLIC_ENTRY_LISTED_SQL } from "@openrin/blog-core";
+import { isMissingTableError, PUBLIC_ENTRY_LISTED_SQL } from "@openrin/blog-core";
+import type { SitemapUrlItem } from "@openrin/blog-core/events";
 import type { I18nSettings, SupportedLocale } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
 import {
@@ -17,8 +18,8 @@ export function registerSitemapRoute(app: Router<ServerEnv>): void {
     const session = getReadSession(c.env.DB);
     const [settingsRes, postsRes, pagesRes] = await session.batch([
       session
-        .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?)")
-        .bind(SETTING_KEYS.I18N_CONFIG, SETTING_KEYS.CACHE_EPOCH),
+        .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?, ?)")
+        .bind(SETTING_KEYS.I18N_CONFIG, SETTING_KEYS.CACHE_EPOCH, SETTING_KEYS.MODULES_STATES),
       session.prepare(
         "SELECT e.id, e.slug, e.type, e.updated_at, " +
           "(SELECT GROUP_CONCAT(t.locale) FROM (SELECT locale FROM entry_translations WHERE entry_id = e.id ORDER BY sort_order ASC, id ASC) t) AS locales_csv " +
@@ -105,6 +106,53 @@ export function registerSitemapRoute(app: Router<ServerEnv>): void {
           urlNodes.push({
             loc: alt.href,
             lastmod: entry.updated_at.slice(0, 10),
+            alternates,
+          });
+        }
+      }
+    }
+
+    const host = c.get("pluginHost");
+    const extraUrls: SitemapUrlItem[] = host
+      ? ((await host.kernel.events.waterfall("sitemap:urls", [])) as SitemapUrlItem[])
+      : [];
+
+    const modulesStates = safeJsonParse<Record<string, boolean>>(
+      settingsMap.get(SETTING_KEYS.MODULES_STATES),
+      {},
+    );
+    if (modulesStates.categories === true && !extraUrls.some((u) => u.path === "/categories")) {
+      extraUrls.push({ path: "/categories", changefreq: "weekly", priority: 0.5 });
+      try {
+        const catRes = await session
+          .prepare("SELECT slug, updated_at FROM categories ORDER BY sort_order ASC, id ASC")
+          .all<{ slug: string; updated_at?: string | null }>();
+        for (const cat of catRes.results ?? []) {
+          if (!cat.slug) continue;
+          extraUrls.push({
+            path: `/categories/${cat.slug}`,
+            lastmod: cat.updated_at ? cat.updated_at.slice(0, 10) : undefined,
+            changefreq: "weekly",
+            priority: 0.4,
+          });
+        }
+      } catch (err) {
+        if (!isMissingTableError(err)) throw err;
+      }
+    }
+
+    for (const item of extraUrls) {
+      const cleanPath = item.path.startsWith("/") ? item.path : `/${item.path}`;
+      const alternates = enabledLocales.map((loc) => ({
+        hreflang: loc,
+        href: `${origin}${buildLocalizedPath(cleanPath, loc, defaultLocale)}`,
+      }));
+      for (const alt of alternates) {
+        if (!seenLocs.has(alt.href)) {
+          seenLocs.add(alt.href);
+          urlNodes.push({
+            loc: alt.href,
+            ...(item.lastmod ? { lastmod: item.lastmod } : {}),
             alternates,
           });
         }

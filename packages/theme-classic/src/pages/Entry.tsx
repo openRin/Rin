@@ -3,7 +3,7 @@ import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { RawHtml } from "@openrin/jsx";
 import { Avatar, RinImage, type ThemePageProps } from "@openrin/theme-sdk";
 import { Column, Icon, Row, Text } from "@openrin/ui/ssr";
-import { Lock, Sparkles } from "lucide";
+import { Folder, Lock, Sparkles } from "lucide";
 import { ClassicToc } from "../components/ClassicToc.tsx";
 import { getClassicLabels } from "../labels.ts";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
@@ -113,6 +113,19 @@ export function Entry({
                       {site.t("entry.readingTime", { minutes: entry.readingTimeMinutes })}
                     </Text>
                   )}
+                  {entry.category ? (
+                    <a
+                      href={buildLocalizedPath(
+                        `/categories/${entry.category.slug}`,
+                        site.locale,
+                        site.defaultLocale,
+                      )}
+                      class="classic-category-badge"
+                    >
+                      <Icon icon={Folder} size={12} />
+                      <span>{entry.category.name}</span>
+                    </a>
+                  ) : null}
                   {slots.entryMeta}
                   <span
                     class="classic-entry-admin-actions"
