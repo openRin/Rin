@@ -28,6 +28,18 @@ export const DASHBOARD_METRICS_I18N: Record<string, MetricLocaleMap> = {
     "zh-TW": "用戶端核心 CSS",
     ja: "クライアントコア CSS",
   },
+  "bundle/client/app": {
+    en: "Client App",
+    "zh-CN": "客户端应用",
+    "zh-TW": "用戶端應用",
+    ja: "クライアントアプリ",
+  },
+  "bundle/client/lazy-vendors": {
+    en: "Client Lazy Vendors",
+    "zh-CN": "客户端按需依赖",
+    "zh-TW": "用戶端按需依賴",
+    ja: "クライアント遅延ベンダー",
+  },
   "bundle/client/total": {
     en: "Client Total",
     "zh-CN": "客户端总产物",

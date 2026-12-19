@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { collectCoreClientFiles, parseAdminEntryAssets } from "./bundle-sizes.ts";
+import {
+  collectCoreClientFiles,
+  parseAdminEntryAssets,
+  partitionClientAssets,
+} from "./bundle-sizes.ts";
 import { compareReports, renderPrComment } from "./compare.ts";
 import { buildDashboardSite } from "./dashboard.ts";
 import { DASHBOARD_I18N, DASHBOARD_LOCALES } from "./dashboard-i18n.ts";
@@ -73,6 +77,100 @@ describe("bench helpers", () => {
     expect(collectCoreClientFiles(manifest, ["generated/enhancer.ts"], "css")).toEqual([
       "assets/enhancer.css",
     ]);
+  });
+
+  test("partitionClientAssets splits app and lazy-vendor subgraphs disjointly and exhaustively", () => {
+    const manifest = {
+      "generated/enhancer.ts": {
+        file: "assets/enhancer-aaa.js",
+        isEntry: true,
+        imports: ["_shared-core.js"],
+        dynamicImports: ["../node_modules/@openrin/web-host/client/prose-mermaid.js"],
+        css: ["assets/enhancer-aaa.css"],
+      },
+      "generated/styles/theme-classic.less": {
+        file: "assets/theme-classic-aaa.css",
+        isEntry: true,
+      },
+      "_shared-core.js": {
+        file: "assets/shared-core.js",
+        css: ["assets/shared-core.css"],
+        dynamicImports: ["../plugins/comments/src/island.ts"],
+      },
+      "../plugins/comments/src/island.ts": {
+        file: "assets/comments-island.js",
+      },
+      "../node_modules/@openrin/web-host/client/prose-mermaid.js": {
+        file: "assets/prose-mermaid-aaa.js",
+        imports: ["_shared-core.js", "_chunk-mermaid-core.js"],
+        dynamicImports: ["_cytoscape.js"],
+        css: ["assets/prose-mermaid.css"],
+      },
+      "_chunk-mermaid-core.js": {
+        file: "assets/chunk-mermaid-core.js",
+      },
+      "_cytoscape.js": {
+        file: "assets/cytoscape.js",
+      },
+      "../node_modules/@shikijs/langs/dist/typescript.mjs": {
+        file: "assets/typescript.js",
+        imports: ["_shiki-shared.js"],
+      },
+      "_shiki-shared.js": {
+        file: "assets/shiki-shared.js",
+      },
+      "../node_modules/@openrin/web-host/client/prose-katex-css.js": {
+        file: "assets/prose-katex-css.css",
+      },
+    };
+
+    const assetFiles = [
+      "enhancer-aaa.js",
+      "enhancer-aaa.css",
+      "theme-classic-aaa.css",
+      "shared-core.js",
+      "shared-core.css",
+      "comments-island.js",
+      "prose-mermaid-aaa.js",
+      "prose-mermaid.css",
+      "chunk-mermaid-core.js",
+      "cytoscape.js",
+      "typescript.js",
+      "shiki-shared.js",
+      "prose-katex-css.css",
+    ];
+
+    const result = partitionClientAssets(manifest, assetFiles);
+    expect(result.appFiles).toEqual([
+      "comments-island.js",
+      "enhancer-aaa.css",
+      "enhancer-aaa.js",
+      "shared-core.css",
+      "shared-core.js",
+      "theme-classic-aaa.css",
+    ]);
+    expect(result.lazyVendorFiles).toEqual([
+      "chunk-mermaid-core.js",
+      "cytoscape.js",
+      "prose-katex-css.css",
+      "prose-mermaid-aaa.js",
+      "prose-mermaid.css",
+      "shiki-shared.js",
+      "typescript.js",
+    ]);
+
+    const appSet = new Set(result.appFiles);
+    const overlap = result.lazyVendorFiles.filter((f) => appSet.has(f));
+    expect(overlap).toEqual([]);
+    expect(result.appFiles.length + result.lazyVendorFiles.length).toBe(assetFiles.length);
+
+    // Also supports full "assets/..." paths without stripping them from the returned lists.
+    const prefixed = partitionClientAssets(
+      manifest,
+      assetFiles.map((f) => `assets/${f}`),
+    );
+    expect(prefixed.appFiles).toEqual(result.appFiles.map((f) => `assets/${f}`));
+    expect(prefixed.lazyVendorFiles).toEqual(result.lazyVendorFiles.map((f) => `assets/${f}`));
   });
 
   test("parseAdminEntryAssets extracts script and stylesheet assets from admin index.html", () => {
@@ -234,6 +332,9 @@ describe("bench helpers", () => {
       );
     }
     expect(DASHBOARD_I18N["zh-CN"].localeShort).toBe("简中");
+    for (const metricId of ["bundle/client/app", "bundle/client/lazy-vendors"]) {
+      expect(DASHBOARD_METRICS_I18N[metricId]).toBeDefined();
+    }
     for (const [metricId, locales] of Object.entries(DASHBOARD_METRICS_I18N)) {
       for (const loc of DASHBOARD_LOCALES) {
         expect(locales[loc]?.trim().length, `${metricId}:${loc}`).toBeGreaterThan(0);
