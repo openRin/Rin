@@ -164,7 +164,7 @@ test("StaticComments nests replies inside parent card, stops cyclic ancestry and
   });
   expect(used.has("Comments")).toBe(true);
   const html = await renderHtmlDocument(node);
-  expect(html).toContain('data-rin-island="Comments" data-hydrate="visible"');
+  expect(html).toContain('data-rin-island="Comments" data-hydrate="idle"');
   expect(html).toMatch(
     /id="comment-3".*?id="comment-1"[^>]*><article class="rin-comment-card"[^>]*>.*?<ol[^>]*class="rin-comment-replies"[^>]*>.*?id="comment-2"[^>]*class="rin-comment-item rin-comment-reply-item"[^>]*><article class="rin-comment-reply">.*?<ol[^>]*class="rin-comment-replies rin-comment-replies-flat"[^>]*>.*?id="comment-5".*?<\/ol><\/li><\/ol><\/article><\/li>/s,
   );

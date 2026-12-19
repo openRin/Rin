@@ -25,7 +25,8 @@ const POPOVER_OFFSET = 8;
 export function createCommentPopover(options: CommentPopoverOptions): CommentPopoverHandle {
   let openState = false;
   let activeAnchor: HTMLElement | null = null;
-  let resizeBound = false;
+  let activeScrollContainer: HTMLElement | null = null;
+  let listenersBound = false;
 
   const titleEl = el("h3", { class: "rin-comment-popover-title" }, options.title);
   const closeBtn = el(
@@ -60,25 +61,24 @@ export function createCommentPopover(options: CommentPopoverOptions): CommentPop
   function reposition(): void {
     if (!openState || !activeAnchor) return;
     const rect = activeAnchor.getBoundingClientRect();
-    const scrollX = window.scrollX || 0;
-    const scrollY = window.scrollY || 0;
     const viewportW = document.documentElement.clientWidth || window.innerWidth || 0;
     const viewportH = window.innerHeight || document.documentElement.clientHeight || 0;
     const popW = panel.offsetWidth || Math.min(416, Math.max(240, viewportW - POPOVER_MARGIN * 2));
     const popH = panel.offsetHeight || 280;
 
-    const minLeft = scrollX + POPOVER_MARGIN;
-    const maxLeft = Math.max(minLeft, scrollX + viewportW - popW - POPOVER_MARGIN);
-    const desiredLeft = rect.right + scrollX - popW;
+    const minLeft = POPOVER_MARGIN;
+    const maxLeft = Math.max(minLeft, viewportW - popW - POPOVER_MARGIN);
+    const desiredLeft = rect.right - popW;
     const left = Math.min(Math.max(desiredLeft, minLeft), maxLeft);
 
     const spaceBelow = viewportH - rect.bottom - POPOVER_OFFSET - POPOVER_MARGIN;
     const spaceAbove = rect.top - POPOVER_OFFSET - POPOVER_MARGIN;
     const placeAbove = spaceBelow < popH && spaceAbove > spaceBelow;
 
+    const maxTop = Math.max(POPOVER_MARGIN, viewportH - popH - POPOVER_MARGIN);
     const top = placeAbove
-      ? Math.max(POPOVER_MARGIN, rect.top + scrollY - popH - POPOVER_OFFSET)
-      : rect.bottom + scrollY + POPOVER_OFFSET;
+      ? Math.max(POPOVER_MARGIN, rect.top - popH - POPOVER_OFFSET)
+      : Math.min(Math.max(POPOVER_MARGIN, rect.bottom + POPOVER_OFFSET), maxTop);
 
     panel.dataset.placement = placeAbove ? "top" : "bottom";
     panel.style.left = `${Math.round(left)}px`;
@@ -99,28 +99,57 @@ export function createCommentPopover(options: CommentPopoverOptions): CommentPop
     const keyEvent = event as KeyboardEvent;
     if (keyEvent.key === "Escape") {
       keyEvent.preventDefault();
+      keyEvent.stopImmediatePropagation?.();
       close({ restoreFocus: true });
     }
+  }
+
+  function onScroll(): void {
+    if (!openState || !activeAnchor) return;
+    if (activeScrollContainer) {
+      const aRect = activeAnchor.getBoundingClientRect();
+      const cRect = activeScrollContainer.getBoundingClientRect();
+      if (aRect.bottom < cRect.top || aRect.top > cRect.bottom) {
+        close({ restoreFocus: false });
+        return;
+      }
+    }
+    reposition();
   }
 
   function onWindowResize(): void {
     reposition();
   }
 
+  function bindScrollContainer(anchor: HTMLElement): void {
+    const next = anchor.closest?.(".rin-comments-drawer-body") as HTMLElement | null;
+    if (activeScrollContainer === next) return;
+    activeScrollContainer?.removeEventListener("scroll", onScroll);
+    activeScrollContainer = next;
+    activeScrollContainer?.addEventListener("scroll", onScroll, { passive: true });
+  }
+
+  function unbindScrollContainer(): void {
+    activeScrollContainer?.removeEventListener("scroll", onScroll);
+    activeScrollContainer = null;
+  }
+
   function bindGlobalListeners(): void {
-    if (resizeBound) return;
-    resizeBound = true;
+    if (listenersBound) return;
+    listenersBound = true;
     document.addEventListener("click", onDocumentClick);
     document.addEventListener("keydown", onDocumentKeydown);
     window.addEventListener("resize", onWindowResize);
+    window.addEventListener("scroll", onScroll, { passive: true });
   }
 
   function unbindGlobalListeners(): void {
-    if (!resizeBound) return;
-    resizeBound = false;
+    if (!listenersBound) return;
+    listenersBound = false;
     document.removeEventListener("click", onDocumentClick);
     document.removeEventListener("keydown", onDocumentKeydown);
     window.removeEventListener("resize", onWindowResize);
+    window.removeEventListener("scroll", onScroll);
   }
 
   function open(anchor: HTMLElement): void {
@@ -136,6 +165,7 @@ export function createCommentPopover(options: CommentPopoverOptions): CommentPop
     panel.dataset.open = "true";
     openState = true;
     bindGlobalListeners();
+    bindScrollContainer(anchor);
     reposition();
   }
 
@@ -147,6 +177,7 @@ export function createCommentPopover(options: CommentPopoverOptions): CommentPop
     delete panel.dataset.open;
     setAnchorExpanded(prevAnchor, false);
     activeAnchor = null;
+    unbindScrollContainer();
     unbindGlobalListeners();
     options.onClose?.();
     if (opts?.restoreFocus && prevAnchor && typeof prevAnchor.focus === "function") {

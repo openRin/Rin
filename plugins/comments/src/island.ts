@@ -3,6 +3,7 @@ import type { AuthMeResponse, SupportedLocale, UserDTO } from "@openrin/contract
 import { createTurnstileWidget, el, lucideSvg, showToast } from "@openrin/ui/dom";
 import { Send } from "lucide";
 import { loadCommentsPublicTranslator } from "./i18n/island-async.ts";
+import { createCommentDrawer, incrementCommentsCount } from "./island/comment-drawer.ts";
 import { bindCommentsDelegation, createCommentHighlighter } from "./island/comment-highlight.ts";
 import { createCommentPopover } from "./island/comment-popover.ts";
 import {
@@ -224,12 +225,7 @@ export async function mountCommentsIsland(
             showToast(t("comments.approvedNotice"), "success");
             appendCommentToThread(data.comment, t, activeReply?.authorName, { scroll: false });
             scrollAndHighlight(data.comment.id, false);
-            const countNode = document.querySelector<HTMLElement>("[data-rin-comments-count]");
-            if (countNode) {
-              countNode.textContent = String(
-                (Number.parseInt(countNode.textContent ?? "0", 10) || 0) + 1,
-              );
-            }
+            incrementCommentsCount();
           }
         } catch (err) {
           showToast(err instanceof Error ? err.message : t("common.error"), "error");
@@ -321,6 +317,19 @@ export async function mountCommentsIsland(
     contentInput.setSelectionRange(end, end);
   }
 
+  const commentsRoot = document.querySelector<HTMLElement>("[data-rin-comments-root]");
+  const drawer = commentsRoot
+    ? createCommentDrawer({
+        rootSection: commentsRoot,
+        title: t("comments.title"),
+        openLabel: t("comments.openDrawer"),
+        closeLabel: t("comments.closeDrawer"),
+        hint: t("comments.drawerHint"),
+        onBeforeClose: () => popover.close({ restoreFocus: false }),
+        isPopoverOpen: () => popover.isOpen(),
+      })
+    : null;
+
   bindCommentsDelegation({
     onParentLink: (id) => scrollAndHighlight(id, true),
     onNewComment: (anchor) => void openForAnchor(anchor, null),
@@ -328,10 +337,34 @@ export async function mountCommentsIsland(
     onToggleSort: () => applySortOrder(currentSort === "newest" ? "oldest" : "newest", true),
   });
 
-  if (/^#comment-\d+$/.test(window.location.hash)) {
-    const id = Number.parseInt(window.location.hash.slice(9), 10);
-    if (Number.isFinite(id)) scrollAndHighlight(id, false);
-  }
+  const isInlineCommentsVisible = (): boolean => {
+    if (!commentsRoot) return false;
+    const rect = commentsRoot.getBoundingClientRect();
+    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    return rect.top < vh * 0.85 && rect.bottom > 0;
+  };
+
+  const handleHash = (hash: string) => {
+    if (hash === "#comments") {
+      if (drawer && !drawer.isOpen() && !isInlineCommentsVisible()) {
+        drawer.open();
+      }
+      return;
+    }
+    if (/^#comment-\d+$/.test(hash)) {
+      const id = Number.parseInt(hash.slice(9), 10);
+      if (!Number.isFinite(id)) return;
+      if (drawer && !drawer.isOpen() && !isInlineCommentsVisible()) {
+        drawer.open(null, { focusClose: false });
+        requestAnimationFrame(() => scrollAndHighlight(id, false));
+      } else {
+        scrollAndHighlight(id, false);
+      }
+    }
+  };
+
+  handleHash(window.location.hash);
+  window.addEventListener("hashchange", () => handleHash(window.location.hash));
 }
 
 export default mountCommentsIsland;
