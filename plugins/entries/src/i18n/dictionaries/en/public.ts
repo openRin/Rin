@@ -11,6 +11,7 @@ export const entriesPublic = {
       "This entry is not yet translated into {{requested}}. Showing the {{resolved}} version.",
     emptyPosts: "No published entries yet.",
     aiSummaryTitle: "AI Summary",
+    expandTable: "Expand table",
   },
   archive: {
     title: "Archive",

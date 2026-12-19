@@ -88,6 +88,11 @@ export const REQUIRED_SDK_SENTINELS: readonly SdkExportSentinel[] = [
     files: ["styles/web.less"],
     symbol: "controls-web.less",
   },
+  {
+    pkg: "@openrin/ui",
+    files: ["dom/table-viewer.js", "dom.js"],
+    symbol: "enhanceProseTables",
+  },
 ];
 
 export function hasRequiredSdkExports(
