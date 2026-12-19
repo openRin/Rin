@@ -6,6 +6,7 @@ import {
 } from "@openrin/contracts";
 import { readSetting, SETTING_KEYS } from "@openrin/core";
 import type { RinEnv } from "@openrin/server";
+import { isR2RateLimitError, putR2WithRetry } from "./r2-retry.ts";
 import {
   MANIFEST_KEY,
   MIRROR_DIRTY_KEY,
@@ -26,7 +27,7 @@ export async function markMirrorDirty(bucket: R2Bucket, reason?: string): Promis
     updatedAt: new Date().toISOString(),
     ...(reason ? { reason } : {}),
   };
-  await bucket.put(MIRROR_DIRTY_KEY, JSON.stringify(payload), {
+  await putR2WithRetry(bucket, MIRROR_DIRTY_KEY, JSON.stringify(payload), {
     httpMetadata: { contentType: "application/json", cacheControl: "no-store" },
   });
 }
@@ -112,7 +113,7 @@ export async function writeMirrorManifest(
   bucket: R2Bucket,
   manifest: MirrorManifest,
 ): Promise<void> {
-  await bucket.put(MANIFEST_KEY, JSON.stringify(manifest), {
+  await putR2WithRetry(bucket, MANIFEST_KEY, JSON.stringify(manifest), {
     httpMetadata: { contentType: "application/json", cacheControl: "no-store" },
   });
 }
@@ -137,10 +138,12 @@ export async function writeMirrorSyncProgress(
   bucket: R2Bucket,
   job: MirrorSyncJobDTO,
 ): Promise<void> {
-  await bucket.put(PROGRESS_KEY, JSON.stringify(job), {
+  await putR2WithRetry(bucket, PROGRESS_KEY, JSON.stringify(job), {
     httpMetadata: { contentType: "application/json", cacheControl: "no-store" },
   });
 }
+
+const PROGRESS_THROTTLE_MS = 900;
 
 export async function writeMirrorSyncProgressIfAdvancing(
   bucket: R2Bucket,
@@ -165,15 +168,31 @@ export async function writeMirrorSyncProgressIfAdvancing(
       if (existing.startedAt === next.startedAt) {
         if (existing.status && existing.status !== "running") return;
         if (typeof existing.completed === "number" && existing.completed >= next.completed) return;
+        if (
+          existing.status === "running" &&
+          next.status === "running" &&
+          next.completed < next.total &&
+          typeof existing.updatedAt === "string" &&
+          Date.now() - Date.parse(existing.updatedAt) < PROGRESS_THROTTLE_MS
+        ) {
+          return;
+        }
       }
     } catch {
       // Malformed progress payload can be overwritten safely
     }
   }
-  await bucket.put(PROGRESS_KEY, JSON.stringify(next), {
-    httpMetadata: { contentType: "application/json", cacheControl: "no-store" },
-    ...(etag ? { onlyIf: { etagMatches: etag } } : {}),
-  });
+  try {
+    await bucket.put(PROGRESS_KEY, JSON.stringify(next), {
+      httpMetadata: { contentType: "application/json", cacheControl: "no-store" },
+      ...(etag ? { onlyIf: { etagMatches: etag } } : {}),
+    });
+  } catch (err) {
+    if (next.status === "running" && isR2RateLimitError(err)) {
+      return;
+    }
+    throw err;
+  }
 }
 
 const R2_BULK_DELETE_BATCH = 500;
