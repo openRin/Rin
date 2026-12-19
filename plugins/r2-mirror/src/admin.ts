@@ -1,7 +1,6 @@
 import { onApiResponse } from "@openrin/admin-runtime";
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import MirrorSystemNotice from "./admin/MirrorSystemNotice.vue";
-import R2CacheSettingsSection from "./admin/R2CacheSettingsSection.vue";
 import SiteMirrorSettingsSection from "./admin/SiteMirrorSettingsSection.vue";
 import { loadMirrorStatus, markMirrorNeedsRebuild } from "./admin/use-mirror-sync.ts";
 import { loadR2MirrorAdminLocale } from "./i18n/admin-async.ts";
@@ -17,13 +16,19 @@ export const r2MirrorAdminPlugin = defineAdminPlugin({
         id: "site-mirror",
         component: SiteMirrorSettingsSection,
         order: 5,
-      }),
-    );
-    ctx.onDispose(
-      admin.addSlot("settings:sections", {
-        id: "r2-cache",
-        component: R2CacheSettingsSection,
-        order: 8,
+        titleKey: "adminSettings.mirrorSection",
+        group: "performance",
+        keywords: [
+          "mirror",
+          "static",
+          "cache",
+          "r2",
+          "cache-control",
+          "cdn",
+          "html",
+          "feeds",
+          "media",
+        ],
       }),
     );
     ctx.onDispose(

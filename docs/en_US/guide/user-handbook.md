@@ -126,7 +126,7 @@ The table below summarizes every site-owner notification and reader email trigge
 
 - **Incremental Auto-Update vs Manual Full Refresh**: With Static Page Cache enabled, public pages are pre-rendered as static HTML in Cloudflare R2 for static-site speed with near-zero Worker CPU and D1 reads. Single-post publishes, edits, comments, moments, and friend-link updates refresh incrementally in the background. Site-wide changes—such as switching themes, updating site settings, toggling modules, or changing cache rules—mark the cache as needing refresh instead of rebuilding on every click.
 - **Batch Changes, Refresh Once**: Make all your theme and configuration adjustments first, then click **Refresh Static Cache** once in the bottom-right prompt.
-- **Cache Policy Tuning**: Configure response caching rules per resource group under **Site Settings → Cache Policy**:
+- **Cache Policy Tuning**: In the **Cache Policy** section on the same **Site Settings → Static Page Cache** page, configure response caching rules per resource group:
 
 | Resource Group | Default Policy | Notes |
 | :--- | :--- | :--- |

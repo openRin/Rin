@@ -22,7 +22,7 @@ Rin runs out of the box with zero paid bindings. Follow these practices to minim
 
 ## Caching & Freshness Strategy
 
-Under **Admin → Site Settings → Cache Policy**, configure each resource group according to its update pattern:
+Under **Admin → Site Settings → Static Page Cache** (in the **Cache Policy** section on the same page), configure each resource group according to its update pattern:
 
 | Resource Group | Recommended Policy | Rationale |
 | :--- | :--- | :--- |
