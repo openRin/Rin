@@ -124,6 +124,26 @@ flowchart LR
   - **邮件幂等防重发**：Resend 邮件渠道在发送读者提醒时自动附带幂等键（`Idempotency-Key`），避免队列重试导致同一封邮件重复投递。
   - **开关位置**：站长通知渠道与订阅事件在 **管理后台 → 通知** 管理；读者回复邮件与审核通过邮件开关在 **站点设置 → 评论** 中配置（默认均开启，需至少启用一个邮件渠道方可投递）。
 
+#### Cloudflare 邮件通知配置
+
+如需使用 Cloudflare Email Sending 发送通知邮件（免填第三方密钥，适合管理员提醒），可按以下步骤配置：
+
+1. **开通发信域名与验证收件人**：在 Cloudflare 控制台打开 **Email → Email Sending**，接入你的发信域名；若使用 Workers 免费版，请同时在 **Destination addresses** 中添加并验证接收管理员通知的邮箱地址（免费版仅允许向已验证地址发信，向任意访客发信需升级 Workers 付费版或搭配 Resend）。
+2. **绑定发送邮箱（推荐）**：在 Cloudflare 控制台进入你的 Worker → **设置 → 绑定**，添加 **Send email** 绑定（变量名推荐使用 `EMAIL`，也支持任意自定义名称，Rin 会自动发现）；或者在 `wrangler.jsonc` 中添加：
+
+   ```jsonc
+   {
+     "send_email": [{ "name": "EMAIL" }]
+   }
+   ```
+
+   部署后打开 **管理后台 → 仪表盘** 或 **通知**，新建「Cloudflare 邮件发送服务」渠道时应看到运行状态为 `send_email (你的绑定名)`。填写发件邮箱（必须属于已接入的域名）与目标邮箱后，可点击 **测试** 验证投递；若遇到域名未接入或收件人受限，错误弹窗会直接显示对应的 Cloudflare 错误码（例如 `E_RECIPIENT_PLAN_RESTRICTED`）。
+3. **REST API 备选模式（可选）**：如果暂未添加 Worker 绑定，也可在渠道表单中填写 **Cloudflare Account ID** 与具备 `Email Sending: Edit` 权限的 **API Token**。
+4. **免费版推荐组合方案（站长用 Cloudflare，访客用 Resend）**：
+   - 渠道一：创建 **Cloudflare 邮件发送服务**，订阅「全部事件」，目标邮箱填你的已验证管理员邮箱（免费额度充裕，不占用 Resend 额度）。
+   - 渠道二：创建 **Resend 邮件**，**取消勾选所有管理员事件**（不订阅新评论/友链等管理员通知），目标邮箱可留空。
+   - 这样所有站长通知都会通过 Cloudflare 发送；当需要给任意访客发送评论回复或审核通过邮件时，Rin 会自动优先路由至 Resend，且即使将 Cloudflare 显式指定为读者渠道，在免费版触发 `E_RECIPIENT_PLAN_RESTRICTED` 时也会自动回退至 Resend。
+
 - **Cloudflare 邮件通知配置步骤**：
   1. **域名接入与权限准备**：确保发件域名已托管在 Cloudflare DNS；在 Cloudflare 控制台进入 **Compute（Workers）→ Email Service → Email Sending**，点击 **Onboard Domain** 接入你的域名并确认自动添加的 MX、SPF、DKIM 与 DMARC 记录已生效。
   2. **套餐收件限制说明**：

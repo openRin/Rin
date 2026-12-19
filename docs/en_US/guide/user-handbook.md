@@ -122,6 +122,26 @@ The table below summarizes every site-owner notification and reader email trigge
   - **Resend idempotency**: Reader notification emails sent via Resend include an `Idempotency-Key` header to prevent duplicate deliveries on queue retries.
   - **Where to configure**: Manage owner channels and subscribed events under **Admin → Notifications**; toggle reader reply and approval emails under **Site Settings → Comments** (both enabled by default; requires at least one active email channel).
 
+#### Cloudflare Email Notification Setup
+
+To deliver notification emails with Cloudflare Email Sending (zero API keys needed when using a Worker binding):
+
+1. **Onboard your sending domain & verify destinations**: In the Cloudflare Dashboard open **Email → Email Sending** and onboard your sending domain. On the Workers Free plan, also add and verify your admin inbox under **Destination addresses** (Free plans can only send to verified destination addresses; sending to arbitrary visitor emails requires Workers Paid or pairing with Resend).
+2. **Attach a Send email binding (recommended)**: Open your Worker in the Cloudflare Dashboard → **Settings → Bindings**, add a **Send email** binding (`EMAIL` recommended, though any custom binding name is auto-discovered by Rin), or add it to `wrangler.jsonc`:
+
+   ```jsonc
+   {
+     "send_email": [{ "name": "EMAIL" }]
+   }
+   ```
+
+   After deploying, create a **Cloudflare Email** channel under **Admin → Notifications** and verify its runtime badge shows `send_email (<bindingName>)`. Fill in your onboarded sender address and recipient list, then click **Test**. Any domain or plan restriction error surfaces its Cloudflare error code directly (for example `E_RECIPIENT_PLAN_RESTRICTED`).
+3. **REST API fallback (optional)**: If you do not attach a Worker binding, enter your **Cloudflare Account ID** and an API Token with `Email Sending: Edit` permission.
+4. **Recommended Free-Tier Hybrid Setup (Cloudflare for owner, Resend for visitors)**:
+   - Channel 1: **Cloudflare Email** subscribed to **All events** with your verified admin email (free and does not consume Resend quota).
+   - Channel 2: **Resend Email** with **all admin events unchecked** and an empty recipient list.
+   - Owner alerts go solely through Cloudflare, while reply and approval emails to arbitrary visitors automatically route through Resend (and automatically fall back to Resend even if Cloudflare hits `E_RECIPIENT_PLAN_RESTRICTED`).
+
 - **Cloudflare Email Sending Setup**:
   1. **Onboard Your Domain**: Ensure your sending domain uses Cloudflare DNS. In the Cloudflare Dashboard, go to **Compute (Workers) → Email Service → Email Sending**, select **Onboard Domain**, and wait for the auto-added MX, SPF, DKIM, and DMARC DNS records to verify.
   2. **Plan & Recipient Limits**:

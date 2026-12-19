@@ -9,6 +9,7 @@ import { DEFAULT_WORKERS_AI_MODEL, resolveWorkersAiModel } from "@openrin/server
 import {
   detectCloudflareBindings,
   resolveAnalyticsEngine,
+  resolveEmailBinding,
   resolveImagesBinding,
   resolveR2Bucket,
   resolveRateLimiter,
@@ -226,6 +227,12 @@ function createFakeAnalyticsEngine(points: unknown[] = []) {
   };
 }
 
+function createFakeEmailSender() {
+  return {
+    send: async () => ({ messageId: "mock-email-id" }),
+  };
+}
+
 describe("Cloudflare bindings auto-detection and fallbacks", () => {
   beforeEach(() => {
     resetFallbackRateLimiter();
@@ -238,6 +245,7 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
     const fakeLimiter = createFakeRateLimiter();
     const fakeAi = createFakeAi();
     const fakeAe = createFakeAnalyticsEngine();
+    const fakeEmail = createFakeEmailSender();
     const fakeMediaBindingOnly = { input: () => ({}) };
     const fakeFetcher = { fetch: async () => new Response("ok") };
 
@@ -254,10 +262,17 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
     expect(emptyDetected.rateLimiter).toBeNull();
     expect(emptyDetected.ai).toBeNull();
     expect(emptyDetected.analyticsEngine).toBeNull();
+    expect(emptyDetected.email).toBeNull();
 
-    // Cross-binding isolation: KV-like binding must not be detected as R2
+    // Cross-binding isolation: KV-like binding must not be detected as R2, and minimal Queue must not match Email
     expect(
       resolveR2Bucket({ DB: emptyEnv.DB, CACHE_KV: createFakeKv() } as unknown as RinEnv),
+    ).toBeNull();
+    expect(
+      resolveEmailBinding({
+        DB: emptyEnv.DB,
+        TASK_QUEUE: { send: async () => ({}) },
+      } as unknown as RinEnv),
     ).toBeNull();
 
     const customEnv = {
@@ -269,6 +284,7 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
       MY_LIMITER: fakeLimiter,
       MY_WORKERS_AI: fakeAi,
       MY_AE_DATASET: fakeAe,
+      MY_EMAIL_SENDER: fakeEmail,
     } as unknown as RinEnv;
 
     expect(resolveR2Bucket(customEnv)?.bindingName).toBe("CUSTOM_BUCKET");
@@ -277,6 +293,7 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
     expect(resolveRateLimiter(customEnv)?.bindingName).toBe("MY_LIMITER");
     expect(resolveWorkersAi(customEnv)?.bindingName).toBe("MY_WORKERS_AI");
     expect(resolveAnalyticsEngine(customEnv)?.bindingName).toBe("MY_AE_DATASET");
+    expect(resolveEmailBinding(customEnv)?.bindingName).toBe("MY_EMAIL_SENDER");
   });
 
   test("caches binding detection per env reference in WeakMap without re-scanning", () => {
@@ -311,10 +328,11 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
     expect(resolveTaskQueue(otherEnv)?.bindingName).toBe("ANOTHER_QUEUE");
   });
 
-  test("/v1/health reports all 8 binding booleans, detected bindingNames, and declaredBindings", async () => {
+  test("/v1/health reports all binding booleans (including email), detected bindingNames, and declaredBindings", async () => {
     const { app, env } = await createTestApp({
       SITE_BUCKET: createFakeR2() as unknown as R2Bucket,
       CUSTOM_AE: createFakeAnalyticsEngine() as unknown as AnalyticsEngineDataset,
+      CUSTOM_MAILER: createFakeEmailSender() as unknown as SendEmail,
     } as Partial<RinEnv>);
 
     const res = await app.fetch(new Request("http://localhost/v1/health"), env);
@@ -329,9 +347,11 @@ describe("Cloudflare bindings auto-detection and fallbacks", () => {
       rateLimiter: false,
       ai: false,
       analyticsEngine: true,
+      email: true,
     });
     expect(body.bindingNames?.siteMirror).toBe("SITE_BUCKET");
     expect(body.bindingNames?.analyticsEngine).toBe("CUSTOM_AE");
+    expect(body.bindingNames?.email).toBe("CUSTOM_MAILER");
     expect(body.bindingNames?.r2).toBeNull();
     expect(body.declaredBindings).toBeUndefined();
 
