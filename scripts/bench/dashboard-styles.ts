@@ -234,6 +234,14 @@ html.dark .classic-header-glow {
 }
 
 .classic-page-header { margin: 0.25rem 0 1.25rem; }
+.page-header-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  flex-wrap: wrap;
+}
+.page-header-main { min-width: 0; }
 .classic-page-title {
   margin: 0;
   font-size: 1.5rem;
@@ -299,6 +307,44 @@ html.dark .classic-header-glow {
 }
 .delta-pill.up-bad { background: var(--danger-soft); color: var(--danger); }
 .delta-pill.down-good { background: var(--good-soft); color: var(--good); }
+.delta-pill.neutral {
+  background: transparent;
+  color: var(--classic-text-muted);
+  cursor: help;
+}
+.compare-toggle[hidden] { display: none; }
+.chart-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.metric-cell-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+.metric-label {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--classic-text);
+  line-height: 1.3;
+}
+.metric-id {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  color: var(--classic-text-muted);
+  line-height: 1.2;
+}
+tbody tr.metric-row.selected .metric-label { color: var(--classic-theme); font-weight: 600; }
+.card-title-id {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--classic-text-muted);
+  margin-left: 0.45rem;
+}
 
 .mode-toggle {
   display: inline-flex;
@@ -444,8 +490,9 @@ tbody tr.metric-row.selected .metric-name { color: var(--classic-theme); font-we
   .classic-nav-pill {
     grid-column: 1 / -1;
     order: 3;
-    justify-self: stretch;
-    justify-content: space-between;
+    justify-self: center;
+    width: max-content;
+    max-width: 100%;
   }
   .tab-btn { padding: 0.4375rem 0.75rem; font-size: 0.8125rem; }
 }

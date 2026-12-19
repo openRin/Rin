@@ -96,8 +96,17 @@ function buildIndexHtml(repo: string, pluginCount: number): string {
       </header>
 
       <div class="classic-page-header classic-show">
-        <h1 class="classic-page-title" data-i18n="heading">${en.heading}</h1>
-        <p id="header-sub" class="classic-page-sub" data-i18n="loadingSub">${en.loadingSub}</p>
+        <div class="page-header-row">
+          <div class="page-header-main">
+            <h1 class="classic-page-title" data-i18n="heading">${en.heading}</h1>
+            <p id="header-sub" class="classic-page-sub" data-i18n="loadingSub">${en.loadingSub}</p>
+          </div>
+          <div id="compare-wrap" class="mode-toggle compare-toggle" data-i18n-aria="compare.label" aria-label="${en.compare.label}" hidden>
+            <button class="mode-btn active" type="button" data-compare="prev" data-i18n="compare.prev">${en.compare.prev}</button>
+            <button class="mode-btn" type="button" data-compare="recent" hidden></button>
+            <button class="mode-btn" type="button" data-compare="first" data-i18n="compare.first" hidden>${en.compare.first}</button>
+          </div>
+        </div>
       </div>
 
       <section id="kpi-grid" class="kpi-grid classic-show" data-i18n-aria="kpi.ariaLabel" aria-label="${en.kpi.ariaLabel}"></section>
@@ -108,9 +117,15 @@ function buildIndexHtml(repo: string, pluginCount: number): string {
             <h2 id="chart-title" class="card-title" data-i18n="chart.trendTitle">${en.chart.trendTitle}</h2>
             <span id="chart-hint" class="card-hint"></span>
           </div>
-          <div id="size-mode-wrap" class="mode-toggle" data-i18n-aria="chart.sizeModeLabel" aria-label="${en.chart.sizeModeLabel}">
-            <button class="mode-btn active" type="button" data-mode="gzip" data-i18n="chart.gzip">${en.chart.gzip}</button>
-            <button class="mode-btn" type="button" data-mode="raw" data-i18n="chart.raw">${en.chart.raw}</button>
+          <div class="chart-controls">
+            <div id="y-scale-wrap" class="mode-toggle" data-i18n-aria="chart.yScaleLabel" aria-label="${en.chart.yScaleLabel}">
+              <button class="mode-btn active" type="button" data-yscale="smart" data-i18n="chart.ySmart">${en.chart.ySmart}</button>
+              <button class="mode-btn" type="button" data-yscale="zero" data-i18n="chart.yZero">${en.chart.yZero}</button>
+            </div>
+            <div id="size-mode-wrap" class="mode-toggle" data-i18n-aria="chart.sizeModeLabel" aria-label="${en.chart.sizeModeLabel}">
+              <button class="mode-btn active" type="button" data-mode="gzip" data-i18n="chart.gzip">${en.chart.gzip}</button>
+              <button class="mode-btn" type="button" data-mode="raw" data-i18n="chart.raw">${en.chart.raw}</button>
+            </div>
           </div>
         </div>
         <div id="chart-wrap" class="chart-wrap"></div>
