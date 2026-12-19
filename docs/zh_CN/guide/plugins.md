@@ -102,6 +102,10 @@ RIN_BUILTIN_PLUGINS="admin-console,auth,entries,media,renderer-jsx,themes,module
 | `openRin/plugin-reactions` | 轻量文章表情互动与赞赏胶囊栏（含极客互动/投喂小鱼干等预设），零额外 D1 RTT |
 | `openRin/plugin-friend-circle` | 友链朋友圈 RSS/Atom/JSON Feed 聚合时间线、定时抓取与「随机逛邻居」传送门 |
 | `openRin/plugin-media-shelf` | 书影音与追番墙（`/shelf`），支持海报进度卡、可选 Bangumi 公开收藏同步与 MCP 工具 |
+| `openRin/plugin-guestbook` | 留言板与弹幕墙（`/guestbook`），支持心情贴纸、站长回复、可选先审后发、Turnstile 与静态镜像实时注水 |
+| `openRin/plugin-now` | IndieWeb 近况与装备清单（`/now`、`/uses`），零客户端 JS 纯 SSR、快照自动归档与 MCP 工具 |
+| `openRin/plugin-blog-cards` | 边缘动态 SVG 博客名片与徽章（`/cards/*.svg`），4 套主题、严格 XML 转义、后台实时预览工作台 |
+| `openRin/plugin-polls` | 文章互动投票（`slots.afterProse` + `/polls`），支持单选/多选、截止时间、SHA-256 去重与静态镜像实时注水 |
 
 ## 开发自定义插件或主题
 
