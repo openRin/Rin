@@ -18,6 +18,7 @@ import { sniffImageMimeFromBytes } from "@openrin/server/image-mime";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "@openrin/server/settings-store";
 import { normalizeHttpUrl } from "@openrin/server/storage";
 import { isBlockedRemoteHost, safeFetchRemoteBytes } from "@openrin/server/utils";
+import { compressAvatarBytesWithImages } from "./avatar-compress.ts";
 
 const LOCALIZE_CONCURRENCY = 4;
 const MAX_PUBLIC_AVATAR_BYTES = 2 * 1024 * 1024;
@@ -175,7 +176,7 @@ export async function localizeFriendAvatarsByIds(
   const lookupStmts = chunkArray(uniqueIds, 80).map((chunk) =>
     rawDb
       .prepare(
-        `SELECT id, avatar_url FROM friends WHERE id IN (${chunk.map(() => "?").join(", ")})`,
+        `SELECT id, name, avatar_url FROM friends WHERE id IN (${chunk.map(() => "?").join(", ")})`,
       )
       .bind(...chunk),
   );
@@ -184,14 +185,19 @@ export async function localizeFriendAvatarsByIds(
     readSetting<StoredStorageConfig>(db, SETTING_KEYS.STORAGE_S3, DEFAULT_STORAGE_S3),
   ]);
 
-  const rowMap = new Map<number, string>();
+  const rowMap = new Map<number, { name: string; avatarUrl: string }>();
   for (const res of lookupResults) {
-    for (const r of (res?.results ?? []) as Array<{ id: number; avatar_url: string }>) {
-      rowMap.set(r.id, r.avatar_url);
+    for (const r of (res?.results ?? []) as Array<{
+      id: number;
+      name: string;
+      avatar_url: string;
+    }>) {
+      rowMap.set(r.id, { name: r.name, avatarUrl: r.avatar_url });
     }
   }
   const orderedResults: Array<{
     id: number;
+    name?: string;
     result: LocalizeFriendAvatarItemResult;
     newAvatarUrl?: string;
   }> = new Array(uniqueIds.length);
@@ -210,7 +216,8 @@ export async function localizeFriendAvatarsByIds(
       while (cursor < uniqueIds.length && !storageError) {
         const idx = cursor++;
         const id = uniqueIds[idx]!;
-        const currentUrl = rowMap.get(id);
+        const row = rowMap.get(id);
+        const currentUrl = row?.avatarUrl;
 
         if (currentUrl === undefined) {
           orderedResults[idx] = fail(id, "Friend not found");
@@ -233,8 +240,13 @@ export async function localizeFriendAvatarsByIds(
             continue;
           }
 
-          const file = new File([bytes.slice()], `friend-${id}.${format.ext}`, {
-            type: format.mimeType,
+          const processed = await compressAvatarBytesWithImages(
+            runtime.env,
+            bytes,
+            format.mimeType,
+          );
+          const file = new File([processed.bytes.slice()], `friend-${id}.${processed.ext}`, {
+            type: processed.mimeType,
           });
           const asset = (await options?.emit?.bail(
             "media:store-image" as never,
@@ -245,7 +257,14 @@ export async function localizeFriendAvatarsByIds(
               options: {
                 preloadedS3Cfg: s3Cfg,
                 maxBytes: MAX_PUBLIC_AVATAR_BYTES,
-                verifyMagicBytes: format.mimeType !== "image/svg+xml",
+                verifyMagicBytes: processed.mimeType !== "image/svg+xml",
+                ...(processed.compressed
+                  ? {
+                      width: processed.width,
+                      height: processed.height,
+                      skipAutoCompress: true,
+                    }
+                  : {}),
               },
             } as never,
           )) as MediaAssetDTO | undefined;
@@ -257,6 +276,7 @@ export async function localizeFriendAvatarsByIds(
 
           orderedResults[idx] = {
             id,
+            name: row?.name ?? "",
             result: { id, status: "localized", avatarUrl: asset.url },
             newAvatarUrl: asset.url,
           };
@@ -291,6 +311,22 @@ export async function localizeFriendAvatarsByIds(
     cacheEpoch = parseCacheEpochFromBatchResult(
       batchRes[batchRes.length - 1] as D1Result<{ value_json?: string }> | undefined,
     );
+    if (options?.emit) {
+      await Promise.all(
+        updates.map((item) =>
+          options.emit?.parallel(
+            "media:sync-references" as never,
+            {
+              db: rawDb,
+              refKind: "friend",
+              refId: item.id,
+              refLabel: item.name ?? "",
+              texts: [item.newAvatarUrl!],
+            } as never,
+          ),
+        ),
+      );
+    }
   }
 
   let localizedCount = 0;

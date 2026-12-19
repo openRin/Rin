@@ -9,6 +9,10 @@ import type {
   ReorderFriendResponse,
   UpdateFriendInput,
 } from "@openrin/blog-core/contracts";
+import type {
+  RecompressFriendAvatarsInput,
+  RecompressFriendAvatarsResponse,
+} from "../lib/avatar-compress-contracts.ts";
 
 export const friendsApi = {
   peekAdminFriends(): { items: FriendDTO[] } | undefined {
@@ -101,6 +105,32 @@ export const friendsApi = {
       const updatedUrls = new Map(
         res.results
           .filter((item) => item.status === "localized" && item.avatarUrl)
+          .map((item) => [item.id, item.avatarUrl!]),
+      );
+      if (updatedUrls.size > 0) {
+        patchCache<{ items: FriendDTO[] }>("/api/v1/admin/friends", (prev) => ({
+          items: prev.items.map((item) =>
+            updatedUrls.has(item.id) ? { ...item, avatarUrl: updatedUrls.get(item.id)! } : item,
+          ),
+        }));
+      }
+    }
+    return res;
+  },
+
+  async recompressFriendAvatars(
+    input: RecompressFriendAvatarsInput = {},
+  ): Promise<RecompressFriendAvatarsResponse> {
+    const res = await mutateJson<RecompressFriendAvatarsResponse>(
+      "POST",
+      "/api/v1/admin/friends/recompress-avatars",
+      input,
+      ["/api/v1/admin/media", "/api/v1/admin/analytics/overview"],
+    );
+    if (res.mode === "sync" && Array.isArray(res.items)) {
+      const updatedUrls = new Map(
+        res.items
+          .filter((item) => item.status === "compressed" && item.avatarUrl)
           .map((item) => [item.id, item.avatarUrl!]),
       );
       if (updatedUrls.size > 0) {

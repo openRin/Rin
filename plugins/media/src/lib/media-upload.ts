@@ -46,6 +46,7 @@ export interface StoreUploadedImageOptions {
   pregeneratedVariants?: IncomingMediaVariant[];
   maxBytes?: number;
   verifyMagicBytes?: boolean;
+  skipAutoCompress?: boolean;
 }
 
 export async function storeUploadedImage(
@@ -175,6 +176,7 @@ export async function storeUploadedImage(
       dto.variants = [];
     }
   } else if (
+    !options?.skipAutoCompress &&
     resolveImagesBinding(c.env) &&
     isCompressibleImageMime(file.type, { allowAnimated: true })
   ) {

@@ -7,7 +7,7 @@ import {
   AdminPagination,
 } from "@openrin/admin-ui";
 import { RinButton, RinColumn, RinRow } from "@openrin/ui";
-import { Activity, Check, Download, FileText, Plus, Trash2, X } from "lucide-vue-next";
+import { Activity, Check, Download, FileText, ImageDown, Plus, Trash2, X } from "lucide-vue-next";
 import FriendEditorDialog from "./FriendEditorDialog.vue";
 import FriendListItem from "./FriendListItem.vue";
 import FriendsNoticeDialog from "./FriendsNoticeDialog.vue";
@@ -18,6 +18,8 @@ const {
   highlightedId,
   checking,
   localizingAvatars,
+  compressingAvatars,
+  compressProgress,
   savingFriend,
   dialogOpen,
   editingFriendId,
@@ -45,6 +47,7 @@ const {
   getFriendMenuItems,
   checkAllHealth,
   localizeAvatars,
+  recompressAvatars,
   reordering,
   draggingId,
   dragOverId,
@@ -83,6 +86,21 @@ useTopbarPublicLink(() => ({
         <RinButton variant="secondary" size="sm" @click="noticeDialogOpen = true">
           <FileText :size="14" />
           <span>{{ t("adminFriends.noticeButton") }}</span>
+        </RinButton>
+        <RinButton
+          variant="secondary"
+          size="sm"
+          :disabled="compressingAvatars || checking || items.length === 0"
+          @click="recompressAvatars()"
+        >
+          <ImageDown :size="14" />
+          <span>{{
+            compressingAvatars
+              ? compressProgress && compressProgress.total > 0
+                ? t("adminFriends.compressingProgress", compressProgress)
+                : t("adminFriends.compressingAvatars")
+              : t("adminFriends.compressAvatars")
+          }}</span>
         </RinButton>
         <RinButton variant="secondary" size="sm" :disabled="checking" @click="checkAllHealth">
           <Activity :size="14" />
