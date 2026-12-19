@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import "@openrin/ui/styles/prose.less";
 import "../styles/editor.less";
 import { toastApiError, useAdminI18n } from "@openrin/admin-runtime";
 import {

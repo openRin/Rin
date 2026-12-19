@@ -1,7 +1,11 @@
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import { Users } from "lucide-vue-next";
-import FriendsSettingsSection from "./admin/FriendsSettingsSection.vue";
+import { defineAsyncComponent } from "vue";
 import { loadFriendsAdminLocale } from "./i18n/admin-async.ts";
+
+const FriendsSettingsSection = defineAsyncComponent(
+  () => import("./admin/FriendsSettingsSection.vue"),
+);
 
 export const friendsAdminPlugin = defineAdminPlugin({
   id: "friends",

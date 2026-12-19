@@ -3,8 +3,7 @@ import { useAdminI18n } from "@openrin/admin-runtime";
 import type { AnalyticsGranularity } from "@openrin/blog-core/contracts";
 import { RinPopover, RinRow, RinSegmented, RinSelect, type RinSelectOption } from "@openrin/ui";
 import { Calendar } from "lucide-vue-next";
-import { computed, ref } from "vue";
-import DualCalendarPicker from "./DualCalendarPicker.vue";
+import { computed, defineAsyncComponent, ref } from "vue";
 import {
   type DashboardTime,
   formatExactTime,
@@ -15,6 +14,8 @@ import {
   type TimePresetKey,
   type TimeWindow,
 } from "./model.ts";
+
+const DualCalendarPicker = defineAsyncComponent(() => import("./DualCalendarPicker.vue"));
 
 const props = defineProps<{
   time: DashboardTime;
@@ -97,6 +98,7 @@ function applyCustomWindow(window: TimeWindow) {
         </button>
       </template>
       <DualCalendarPicker
+        v-if="popoverOpen"
         :open="popoverOpen"
         :window="typeof time === 'string' ? resolveTimeWindow(time) : time"
         @apply="applyCustomWindow"

@@ -9,14 +9,14 @@ import {
 import type { AdminEntryListItemDTO } from "@openrin/blog-core/contracts";
 import { RinButton, RinColumn, RinRow } from "@openrin/ui";
 import { Archive, FilePlus2, Languages, Send, Trash2 } from "lucide-vue-next";
-import { computed, onMounted, ref } from "vue";
-import { RouterLink } from "vue-router";
+import { computed, defineAsyncComponent, onMounted, ref } from "vue";
 import { entriesApi } from "./api.ts";
 import BatchTranslateBanner from "./BatchTranslateBanner.vue";
-import BatchTranslateDialog from "./BatchTranslateDialog.vue";
 import EntryListRow from "./EntryListRow.vue";
 import StaleRendersBanner from "./StaleRendersBanner.vue";
 import { useEntriesBatchActions } from "./use-entries-batch-actions.ts";
+
+const BatchTranslateDialog = defineAsyncComponent(() => import("./BatchTranslateDialog.vue"));
 
 const ENTRIES_PAGE_SIZE = 20;
 
@@ -187,6 +187,7 @@ onMounted(() => {
     />
 
     <BatchTranslateDialog
+      v-if="translateDialogOpen"
       v-model:open="translateDialogOpen"
       :entries="items"
       :scoped-entries="scopedTranslateEntries"

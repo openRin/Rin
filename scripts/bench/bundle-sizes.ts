@@ -28,6 +28,7 @@ export interface PluginManifest {
 const EXTERNAL_PATTERNS: readonly RegExp[] = [
   /^@openrin\//,
   /^vue($|\/)/,
+  /^vue-router($|\/)/,
   /^lucide($|-vue-next)/,
   /^cloudflare:/,
   /^node:/,

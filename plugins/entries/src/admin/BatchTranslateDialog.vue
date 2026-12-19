@@ -44,6 +44,7 @@ watch(
       selectedLocales.value = [...availableLocales.value];
     }
   },
+  { immediate: true },
 );
 
 const scopedList = computed(() => props.scopedEntries ?? []);

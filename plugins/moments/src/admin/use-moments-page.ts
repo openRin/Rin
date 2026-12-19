@@ -15,10 +15,9 @@ import {
   SUPPORTED_LOCALES,
   type SupportedLocale,
 } from "@openrin/contracts";
-import { renderMarkdownEdgeSync } from "@openrin/markdown/browser";
 import { confirmDialog, type RinDropdownMenuItem, toast } from "@openrin/ui";
 import { Pencil, Trash2 } from "lucide-vue-next";
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, shallowRef, watch } from "vue";
 import { useRouter } from "vue-router";
 import { momentsApi } from "./api.ts";
 
@@ -58,7 +57,43 @@ export function useMomentsPage() {
 
   const batch = useBatchSelection(items);
   const variantsByUrl = ref<Map<string, readonly MediaVariantDTO[]>>(new Map());
+  const fallbackHtmlById = shallowRef<Map<number, { source: string; html: string }>>(new Map());
   let mediaFetchPromise: Promise<void> | null = null;
+  let markdownCompilerPromise: Promise<
+    typeof import("@openrin/markdown/browser").renderMarkdownEdgeSync
+  > | null = null;
+
+  function ensureFallbackMarkdown(list: readonly MomentDTO[]) {
+    const missing = list.filter((m) => {
+      if (m.renderedHtml?.trim()) return false;
+      const cached = fallbackHtmlById.value.get(m.id);
+      return !cached || cached.source !== m.contentMd;
+    });
+    if (missing.length === 0) return;
+    if (!markdownCompilerPromise) {
+      markdownCompilerPromise = import("@openrin/markdown/browser")
+        .then((mod) => mod.renderMarkdownEdgeSync)
+        .catch((err) => {
+          markdownCompilerPromise = null;
+          throw err;
+        });
+    }
+    void markdownCompilerPromise
+      .then((renderSync) => {
+        const next = new Map<number, { source: string; html: string }>();
+        for (const m of items.value) {
+          if (m.renderedHtml?.trim()) continue;
+          const prev = fallbackHtmlById.value.get(m.id);
+          if (prev && prev.source === m.contentMd) {
+            next.set(m.id, prev);
+          } else {
+            next.set(m.id, { source: m.contentMd, html: renderSync(m.contentMd).renderedHtml });
+          }
+        }
+        fallbackHtmlById.value = next;
+      })
+      .catch(() => {});
+  }
 
   function syncVariantsFromAssets(assets: readonly MediaAssetDTO[]) {
     variantsByUrl.value = buildMediaVariantsLookup(assets);
@@ -87,14 +122,18 @@ export function useMomentsPage() {
       if (list.some((m) => m.renderedHtml?.includes("<img") || m.contentMd.includes("!["))) {
         ensureMediaVariantsLoaded();
       }
+      ensureFallbackMarkdown(list);
     },
     { immediate: true },
   );
 
   function renderMomentHtml(m: MomentDTO): string {
+    const cached = fallbackHtmlById.value.get(m.id);
     const html = m.renderedHtml?.trim()
       ? m.renderedHtml
-      : renderMarkdownEdgeSync(m.contentMd).renderedHtml;
+      : cached?.source === m.contentMd
+        ? cached.html
+        : "";
     return rewriteResponsiveImagesInHtml(html, "sm", variantsByUrl.value);
   }
 
