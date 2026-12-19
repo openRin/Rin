@@ -4,17 +4,27 @@ import type { TranslateFn } from "@openrin/i18n/async";
 import { Avatar } from "@openrin/theme-sdk";
 import { Badge, Column, Icon, Row, Text } from "@openrin/ui/ssr";
 import { Reply } from "lucide";
+import { formatDateTimeInTz } from "../lib/format-time.ts";
 
 interface Props {
   comment: CommentDTO;
   byId: ReadonlyMap<number, CommentDTO>;
   childrenByParent: ReadonlyMap<number, CommentDTO[]>;
   depth: number;
+  timezone?: string;
   t: TranslateFn;
   visitedIds: ReadonlySet<number>;
 }
 
-export function CommentThread({ comment, byId, childrenByParent, depth, t, visitedIds }: Props) {
+export function CommentThread({
+  comment,
+  byId,
+  childrenByParent,
+  depth,
+  timezone = "UTC",
+  t,
+  visitedIds,
+}: Props) {
   const nextVisited = new Set(visitedIds).add(comment.id);
   const children = depth < 6 ? (childrenByParent.get(comment.id) ?? []) : [];
   const replies = children.filter((child) => !nextVisited.has(child.id));
@@ -68,9 +78,9 @@ export function CommentThread({ comment, byId, childrenByParent, depth, t, visit
         </Row>
 
         <Row gap={3} align="center">
-          <Text as="time" size="xs" tone="muted">
-            {comment.createdAt.slice(0, 16).replace("T", " ")}
-          </Text>
+          <time class="rin-text" data-tone="muted" data-size="xs" datetime={comment.createdAt}>
+            {formatDateTimeInTz(comment.createdAt, timezone)}
+          </time>
           <button
             type="button"
             data-rin-comment-reply-btn=""
@@ -101,6 +111,7 @@ export function CommentThread({ comment, byId, childrenByParent, depth, t, visit
             byId={byId}
             childrenByParent={childrenByParent}
             depth={depth + 1}
+            timezone={timezone}
             t={t}
             visitedIds={nextVisited}
           />

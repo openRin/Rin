@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { formatIsoDateTime, useAdminI18n } from "@openrin/admin-runtime";
+import { useAdminI18n } from "@openrin/admin-runtime";
 import { AdminListState, AdminPagination } from "@openrin/admin-ui";
 import type { AdminCommentEntrySummaryDTO } from "@openrin/blog-core/contracts";
 import { RinBadge, RinButton, RinCard, RinColumn, RinRow } from "@openrin/ui";
 import { ExternalLink } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
+import { formatDateTimeInTz } from "../lib/format-time.ts";
 
 const COMMENT_ENTRIES_PAGE_SIZE = 20;
 
@@ -12,6 +13,7 @@ const props = defineProps<{
   loading: boolean;
   hasLoaded: boolean;
   entries: AdminCommentEntrySummaryDTO[];
+  timezone?: string;
 }>();
 
 const emit = defineEmits<{
@@ -20,6 +22,14 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useAdminI18n();
+const activeTimeZone = computed(() => {
+  if (props.timezone?.trim()) return props.timezone.trim();
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+});
 const page = ref(1);
 const totalPages = computed(() =>
   Math.max(1, Math.ceil(props.entries.length / COMMENT_ENTRIES_PAGE_SIZE)),
@@ -68,7 +78,7 @@ watch(
               </RinBadge>
             </RinRow>
             <span class="rin-text" data-size="xs" data-tone="muted">
-              {{ t("adminComments.latestCommentAt", { time: formatIsoDateTime(entry.latestCommentAt) }) }}
+              {{ t("adminComments.latestCommentAt", { time: formatDateTimeInTz(entry.latestCommentAt, activeTimeZone, { seconds: true }) }) }}
             </span>
           </RinColumn>
 

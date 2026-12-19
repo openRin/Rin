@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { formatIsoDateTime, useAdminI18n } from "@openrin/admin-runtime";
+import { useAdminI18n } from "@openrin/admin-runtime";
 import type { AdminCommentDTO, CommentStatus } from "@openrin/blog-core/contracts";
 import {
   RinBadge,
@@ -13,9 +13,11 @@ import {
 } from "@openrin/ui";
 import { Check, FileText } from "lucide-vue-next";
 import { computed } from "vue";
+import { formatDateTimeInTz } from "../lib/format-time.ts";
 
 const props = defineProps<{
   comment: AdminCommentDTO;
+  timezone?: string;
   selectedEntryId: number | null;
   selecting: boolean;
   selected: boolean;
@@ -31,6 +33,15 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useAdminI18n();
+
+const activeTimeZone = computed(() => {
+  if (props.timezone?.trim()) return props.timezone.trim();
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+});
 
 const entryPublicHref = computed(() => {
   const slug = encodeURIComponent(props.comment.entrySlug);
@@ -83,7 +94,7 @@ const entryPublicHref = computed(() => {
             {{ comment.content }}
           </p>
           <span class="rin-text" data-size="xs" data-tone="muted">
-            {{ formatIsoDateTime(comment.createdAt) }}
+            {{ formatDateTimeInTz(comment.createdAt, activeTimeZone, { seconds: true }) }}
           </span>
         </RinColumn>
       </RinRow>

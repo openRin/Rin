@@ -17,10 +17,12 @@ import {
 } from "@openrin/ui";
 import { Pencil, Plus, Trash2 } from "lucide-vue-next";
 import { ref, watch } from "vue";
+import { formatDateTimeInTz } from "../lib/format-time.ts";
 import { useMomentsPage } from "./use-moments-page.ts";
 
 const {
   t,
+  siteTimeZone,
   router,
   total,
   hasMore,
@@ -94,7 +96,7 @@ watch(items, () => runProseEnhancements(), { flush: "post", immediate: true });
             />
             <RinColumn :gap="2" style="min-width: 0; flex: 1 1 0%;">
               <RinRow :gap="2" align="center" wrap class="rin-text" data-size="xs" data-tone="muted">
-                <span>{{ m.authorName }} · {{ m.createdAt.slice(0, 16).replace("T", " ") }}</span>
+                <span>{{ m.authorName }} · {{ formatDateTimeInTz(m.createdAt, siteTimeZone) }}</span>
                 <RinBadge v-for="loc in getMomentLocales(m)" :key="loc" tone="muted">
                   {{ LOCALE_LABELS[loc] }}
                 </RinBadge>

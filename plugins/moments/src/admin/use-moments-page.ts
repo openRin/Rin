@@ -1,4 +1,5 @@
 import {
+  coreApi,
   toastApiError,
   useAdminI18n,
   useBatchSelection,
@@ -7,7 +8,11 @@ import {
 } from "@openrin/admin-runtime";
 import { useAdminBatchDelete, useResponsiveMediaPreview } from "@openrin/blog-admin";
 import type { MomentDTO } from "@openrin/blog-core/contracts";
-import { SUPPORTED_LOCALES, type SupportedLocale } from "@openrin/contracts";
+import {
+  resolveEffectiveTimeZone,
+  SUPPORTED_LOCALES,
+  type SupportedLocale,
+} from "@openrin/contracts";
 import { confirmDialog, type RinDropdownMenuItem } from "@openrin/ui";
 import { Pencil, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref, shallowRef, watch } from "vue";
@@ -19,6 +24,19 @@ export const ADMIN_MOMENTS_PAGE_SIZE = 20;
 export function useMomentsPage() {
   const router = useRouter();
   const { t } = useAdminI18n();
+
+  function readCachedTimeZone(): string {
+    const cached = coreApi.peekSiteBootstrap()?.site ?? coreApi.peekAdminSettings();
+    if (cached?.i18n) {
+      return resolveEffectiveTimeZone(cached.i18n.timezone, cached.i18n.defaultLocale);
+    }
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    } catch {
+      return "UTC";
+    }
+  }
+  const siteTimeZone = ref<string>(readCachedTimeZone());
 
   useTopbarPublicLink(() => ({
     href: "/moments",
@@ -131,6 +149,15 @@ export function useMomentsPage() {
   }
 
   onMounted(() => {
+    void coreApi
+      .getSiteBootstrap()
+      .then((res) => {
+        siteTimeZone.value = resolveEffectiveTimeZone(
+          res.site.i18n.timezone,
+          res.site.i18n.defaultLocale,
+        );
+      })
+      .catch(() => {});
     void load();
   });
 
@@ -205,6 +232,7 @@ export function useMomentsPage() {
 
   return {
     t,
+    siteTimeZone,
     router,
     total,
     hasMore,

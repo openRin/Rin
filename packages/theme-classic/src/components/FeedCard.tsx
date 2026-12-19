@@ -1,9 +1,11 @@
+import { resolveEffectiveTimeZone } from "@openrin/contracts/lite";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { cx } from "@openrin/jsx";
 import { RinImage, type ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { Column, Icon, Row, Text } from "@openrin/ui/ssr";
 import { Folder, Lock } from "lucide";
 import { getClassicLabels } from "../labels.ts";
+import { formatDateInTz } from "../lib/format-time.ts";
 import type { EntrySummaryDTO } from "../types.ts";
 
 const MAX_CARD_TAGS = 4;
@@ -45,8 +47,12 @@ export function FeedCard({ entry, site, variant }: Props) {
     site.locale,
     site.defaultLocale,
   );
-  const publishedDate = (entry.publishedAt ?? entry.updatedAt).slice(0, 10);
-  const updatedDate = entry.updatedAt.slice(0, 10);
+  const timezone = resolveEffectiveTimeZone(
+    (site as { timezone?: string }).timezone,
+    site.defaultLocale ?? site.locale,
+  );
+  const publishedDate = formatDateInTz(entry.publishedAt ?? entry.updatedAt, timezone);
+  const updatedDate = formatDateInTz(entry.updatedAt, timezone);
   const isEditorial = variant === "editorial";
   const showCover = site.themeSettings.showCoverInList !== false;
   const hasCover = showCover && Boolean(entry.coverImage);

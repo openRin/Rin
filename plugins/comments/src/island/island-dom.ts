@@ -3,6 +3,17 @@ import type { UserDTO } from "@openrin/contracts/lite";
 import type { TranslateFn } from "@openrin/i18n/async";
 import { el, lucideSvg } from "@openrin/ui/dom";
 import { Reply } from "lucide";
+import { formatDateTimeInTz } from "../lib/format-time.ts";
+
+export function resolveCommentsTimeZone(root?: HTMLElement | null): string {
+  const fromDom = root?.dataset.rinTimezone?.trim();
+  if (fromDom) return fromDom;
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+}
 
 export function renderCommentIdentity(
   identitySlot: HTMLElement,
@@ -85,6 +96,7 @@ export function renderCommentIdentity(
 function buildCommentElement(
   comment: CommentDTO,
   t: TranslateFn,
+  timezone: string,
   replyToName?: string,
   showReplyTarget = false,
   isReply = false,
@@ -181,8 +193,12 @@ function buildCommentElement(
       { class: "rin-row", dataset: { gap: "2", align: "center" } },
       el(
         "time",
-        { class: "rin-text", dataset: { tone: "muted", size: "xs" } },
-        comment.createdAt.slice(0, 16).replace("T", " "),
+        {
+          class: "rin-text",
+          datetime: comment.createdAt,
+          dataset: { tone: "muted", size: "xs" },
+        },
+        formatDateTimeInTz(comment.createdAt, timezone),
       ),
       pendingBadge,
       replyBtn,
@@ -233,6 +249,7 @@ function buildCommentElement(
 export interface AppendCommentOptions {
   pending?: boolean;
   scroll?: boolean;
+  timezone?: string;
 }
 
 export function appendCommentToThread(
@@ -246,6 +263,8 @@ export function appendCommentToThread(
   }
   const pending = options?.pending ?? comment.status === "pending";
   const shouldScroll = options?.scroll ?? true;
+  const root = document.querySelector<HTMLElement>("[data-rin-comments-root]");
+  const timezone = options?.timezone?.trim() || resolveCommentsTimeZone(root);
   const emptyNode = document.querySelector<HTMLElement>("[data-rin-comments-empty]");
   if (emptyNode) emptyNode.hidden = true;
 
@@ -258,7 +277,15 @@ export function appendCommentToThread(
         parentDepth += 1;
         ancestor = ancestor.parentElement?.closest("[data-rin-comment-item]") ?? null;
       }
-      const newNode = buildCommentElement(comment, t, replyToName, parentDepth >= 1, true, pending);
+      const newNode = buildCommentElement(
+        comment,
+        t,
+        timezone,
+        replyToName,
+        parentDepth >= 1,
+        true,
+        pending,
+      );
       const replyHost =
         parentDepth === 0
           ? (parentLi.querySelector<HTMLElement>(":scope > article") ?? parentLi)
@@ -282,18 +309,15 @@ export function appendCommentToThread(
     }
   }
 
-  const newNode = buildCommentElement(comment, t, replyToName, false, false, pending);
+  const newNode = buildCommentElement(comment, t, timezone, replyToName, false, false, pending);
 
   let list = document.querySelector<HTMLOListElement>("[data-rin-static-comments]");
-  if (!list) {
-    const root = document.querySelector<HTMLElement>("[data-rin-comments-root]");
-    if (root) {
-      list = el("ol", {
-        class: "rin-comment-list",
-        dataset: { rinStaticComments: "", rinCommentSort: "newest" },
-      });
-      root.appendChild(list);
-    }
+  if (!list && root) {
+    list = el("ol", {
+      class: "rin-comment-list",
+      dataset: { rinStaticComments: "", rinCommentSort: "newest" },
+    });
+    root.appendChild(list);
   }
   if (list) {
     if (list.dataset.rinCommentSort === "oldest") {

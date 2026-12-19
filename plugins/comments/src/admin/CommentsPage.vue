@@ -23,6 +23,7 @@ import { ADMIN_COMMENTS_PAGE_SIZE, useCommentsPage } from "./use-comments-page.t
 
 const {
   t,
+  siteTimeZone,
   filter,
   page,
   total,
@@ -170,6 +171,7 @@ const {
       :loading="entriesLoading"
       :has-loaded="entriesHasLoaded"
       :entries="entrySummaries"
+      :timezone="siteTimeZone"
       @open-entry-comments="openEntryComments"
       @open-entry-editor="openEntryEditor"
     />
@@ -186,6 +188,7 @@ const {
         v-for="c in items"
         :key="c.id"
         :comment="c"
+        :timezone="siteTimeZone"
         :selected-entry-id="selectedEntryId"
         :selecting="batch.selecting.value"
         :selected="batch.isSelected(c.id)"
