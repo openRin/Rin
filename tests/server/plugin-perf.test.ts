@@ -144,7 +144,7 @@ async function setupBenchDb() {
     [now, now, now],
   );
   sqlite.run(
-    `INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, rendered_html, plain_text, toc_json, features_json, render_version, render_mode, updated_at) VALUES (2, 'en', 'English Post', 'Summary 2', '# English Markdown', '<p>EN</p>', 'English only post without zh-CN translation.', '[]', '{}', 2, 'browser-full', ?)`,
+    `INSERT INTO entry_translations (entry_id, locale, title, summary, content_md, rendered_html, plain_text, toc_json, features_json, render_version, render_mode, updated_at) VALUES (2, 'en', 'English Post', 'Summary 2', '# English Markdown', '<p>EN</p>', 'English only post without zh-CN translation.', '[]', '{}', 2, 'edge-fallback', ?)`,
     [now],
   );
   sqlite.run(
@@ -230,12 +230,10 @@ describe("Plugin performance regressions", () => {
     expect(summaryRes.status).toBe(200);
     const summaryData = (await summaryRes.json()) as {
       outdatedCount: number;
-      fallbackCount: number;
       minCachedVersion: number | null;
       items: Array<{ contentMd: string }>;
     };
     expect(summaryData.outdatedCount).toBe(2);
-    expect(summaryData.fallbackCount).toBe(1);
     expect(summaryData.minCachedVersion).toBe(1);
     expect(summaryData.items.every((i) => i.contentMd === "")).toBe(true);
 

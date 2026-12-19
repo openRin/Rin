@@ -25,7 +25,7 @@ async function compileTranslation(tr: UpsertTranslationInput, markdownHooks?: Ma
       features,
       plainText,
       renderVersion: tr.renderVersion ?? RENDER_VERSION,
-      renderMode: tr.renderMode ?? ("browser-full" as const),
+      renderMode: tr.renderMode ?? ("edge-fallback" as const),
     };
   }
 

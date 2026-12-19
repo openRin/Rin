@@ -49,7 +49,7 @@ export const entriesAdmin = {
     staleRendersAction: "重新渲染",
     staleRendersPreparing: "正在加载待更新内容...",
     staleRendersProgress: "正在重新渲染 ({{done}}/{{total}})",
-    staleRendersHint: "正在浏览器中逐篇编译并保存，请保持当前页面打开。",
+    staleRendersHint: "正在服务端批量重新渲染并保存，请保持当前页面打开。",
     staleRendersDone: "已重新渲染 {{count}} 篇内容",
     staleRendersDoneWithErrors: "重新渲染完成：成功 {{completed}}，失败 {{failed}}",
     staleRendersFailed: "重新渲染失败",

@@ -23,7 +23,7 @@ plugins/entries/
     │   ├── entries-update.ts      # PUT update with unchanged-translation skip
     │   ├── entries-bulk.ts        # /batch publish/unpublish/pin/unpin/delete
     │   ├── entries-batch.ts       # /translate-batch routes
-    │   ├── entries-stale-renders.ts # /stale-renders & render patch handler
+    │   ├── entries-stale-renders.ts # /stale-renders & server batch re-render
     │   ├── translation-compile.ts # entries:compile-translation Queue processor
     │   ├── ai.ts                  # /v1/admin/ai/translate endpoint
     │   ├── feeds.ts               # RSS 2.0 / Atom / JSON Feed 1.1 (mounted via worker-hooks)
@@ -81,8 +81,8 @@ plugins/entries/
 | `PATCH` | `/api/v1/admin/entries/:id` | Owner or `entries:manage:any` | Quick-toggle `pinned` or `listed` state and bump the cache epoch |
 | `DELETE` | `/api/v1/admin/entries/:id` | Owner or `entries:manage:any` | Delete entry, emit `media:sync-references` and `entry:after-delete` |
 | `POST` | `/api/v1/admin/entries/batch` | `entries:manage:own` / `any` | Bulk `publish`, `unpublish`, `pin`, `unpin`, or `delete`; emits `entry:after-batch` |
-| `GET` | `/api/v1/admin/entries/stale-renders` | `entries:manage:own` / `any` | List translations in `edge-fallback` or with `render_version < targetVersion` |
-| `PATCH` | `/api/v1/admin/entries/:id/translations/:locale/render` | Owner or `entries:manage:any` | Persist client-rendered HTML after `sanitizeRenderedHtml` and bump `render_version` |
+| `GET` | `/api/v1/admin/entries/stale-renders` | `entries:manage:own` / `any` | List translations with `render_version < targetVersion` |
+| `POST` | `/api/v1/admin/entries/stale-renders/rerender` | `entries:manage:own` / `any` | Batch re-render outdated translations on the Worker (`batchSize` default `10`, clamped `1..25`), best-effort sync `entries_fts`, and bump cache epoch |
 | `POST` | `/api/v1/admin/entries/:id/ai-summary` | Owner or `entries:manage:any` | Enqueue `ai-summary` or invoke synchronous `ai-summary:generate` when override content is passed |
 | `GET` | `/api/v1/admin/entries/translate-batch/status` | `entries:manage:own` / `any` | Read current batch translation job status and `queueBound` flag |
 | `POST` | `/api/v1/admin/entries/translate-batch` | `entries:manage:own` / `any` | Start batch translation (Queue mode or client-driven browser step mode) |

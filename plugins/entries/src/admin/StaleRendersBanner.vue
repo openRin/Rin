@@ -1,14 +1,11 @@
 <script setup lang="ts">
 import { toastApiError, useAdminI18n } from "@openrin/admin-runtime";
-import type { StaleRenderItemDTO } from "@openrin/blog-core/contracts";
-import { renderMarkdownBrowser } from "@openrin/markdown/browser";
 import { RinButton, RinCallout, RinColumn, RinProgress, RinRow, toast } from "@openrin/ui";
 import { RefreshCw, Sparkles } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { entriesApi } from "./api.ts";
 
-const PAGE_LIMIT = 50;
-const CONCURRENCY = 3;
+const BATCH_SIZE = 10;
 
 const { t } = useAdminI18n();
 
@@ -24,82 +21,44 @@ const percent = computed(() =>
 async function refreshSummary(): Promise<void> {
   try {
     const res = await entriesApi.listStaleRenders({ summaryOnly: true });
-    staleCount.value = res.items.length;
+    staleCount.value = res.outdatedCount;
   } catch {
     // Non-critical background check on mount
   }
-}
-
-async function fetchAllStaleItems(): Promise<StaleRenderItemDTO[]> {
-  const all: StaleRenderItemDTO[] = [];
-  const seen = new Set<string>();
-  let offset = 0;
-
-  while (true) {
-    const res = await entriesApi.listStaleRenders({ limit: PAGE_LIMIT, offset });
-    for (const item of res.items) {
-      const key = `${item.entryId}:${item.locale}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        all.push(item);
-      }
-    }
-    if (res.items.length < PAGE_LIMIT) break;
-    offset += res.items.length;
-  }
-
-  return all;
 }
 
 async function startRerender(): Promise<void> {
   if (running.value) return;
   running.value = true;
   done.value = 0;
-  total.value = 0;
+  total.value = staleCount.value;
 
   try {
-    const items = await fetchAllStaleItems();
-    if (items.length === 0) {
-      staleCount.value = 0;
-      return;
+    if (total.value === 0) {
+      await refreshSummary();
+      if (staleCount.value === 0) return;
+      total.value = staleCount.value;
     }
 
-    total.value = items.length;
-    let cursor = 0;
     let succeeded = 0;
     let failed = 0;
 
-    const workerCount = Math.min(CONCURRENCY, items.length);
-    await Promise.all(
-      Array.from({ length: workerCount }, async () => {
-        while (cursor < items.length) {
-          const item = items[cursor]!;
-          cursor += 1;
-          try {
-            const compiled = await renderMarkdownBrowser(item.contentMd, {
-              allowStyleBlocks: true,
-            });
-            await entriesApi.patchTranslationRender(item.entryId, item.locale, {
-              renderedHtml: compiled.renderedHtml,
-              toc: compiled.toc,
-              features: compiled.features,
-              renderVersion: compiled.renderVersion,
-              renderMode: compiled.renderMode,
-            });
-            succeeded += 1;
-          } catch {
-            failed += 1;
-          } finally {
-            done.value += 1;
-          }
-        }
-      }),
-    );
+    while (true) {
+      const res = await entriesApi.rerenderStaleEntries({ batchSize: BATCH_SIZE });
+      succeeded += res.processed;
+      failed += res.failed;
+      done.value = succeeded + failed;
+      staleCount.value = res.remaining;
+      total.value = Math.max(total.value, done.value + res.remaining);
 
-    if (failed === 0) {
-      staleCount.value = 0;
+      if (res.remaining === 0 || res.processed === 0) {
+        break;
+      }
+    }
+
+    if (failed === 0 && staleCount.value === 0) {
       toast.success(t("adminEntries.staleRendersDone", { count: succeeded }));
-    } else {
+    } else if (failed > 0) {
       toast.error(
         t("adminEntries.staleRendersDoneWithErrors", {
           completed: succeeded,
@@ -107,9 +66,12 @@ async function startRerender(): Promise<void> {
         }),
       );
       await refreshSummary();
+    } else if (succeeded > 0) {
+      toast.success(t("adminEntries.staleRendersDone", { count: succeeded }));
     }
   } catch (err) {
     toastApiError(err, t("adminEntries.staleRendersFailed"));
+    await refreshSummary();
   } finally {
     running.value = false;
   }

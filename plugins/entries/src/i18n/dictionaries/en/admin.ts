@@ -51,7 +51,7 @@ export const entriesAdmin = {
     staleRendersAction: "Re-render outdated posts",
     staleRendersPreparing: "Loading outdated posts...",
     staleRendersProgress: "Re-rendering posts ({{done}}/{{total}})",
-    staleRendersHint: "Compiling in your browser and saving directly — keep this tab open.",
+    staleRendersHint: "Re-rendering in batches on the server — keep this tab open.",
     staleRendersDone: "Re-rendered {{count}} translation(s)",
     staleRendersDoneWithErrors: "Re-render finished: {{completed}} updated, {{failed}} failed",
     staleRendersFailed: "Failed to re-render outdated posts",

@@ -19,7 +19,8 @@ import type {
   BatchTranslateStepResponse,
   CategoryDTO,
   EntryType,
-  PatchTranslationRenderInput,
+  RerenderStaleEntriesInput,
+  RerenderStaleEntriesResponse,
   StaleRendersResponse,
   TagDTO,
   UpsertEntryInput,
@@ -195,14 +196,12 @@ export const entriesApi = {
     );
   },
 
-  patchTranslationRender(
-    entryId: number,
-    locale: string,
-    payload: PatchTranslationRenderInput,
-  ): Promise<{ ok: boolean; cacheEpoch: number }> {
-    return mutateJson(
-      "PATCH",
-      `/api/v1/admin/entries/${entryId}/translations/${encodeURIComponent(locale)}/render`,
+  rerenderStaleEntries(
+    payload: RerenderStaleEntriesInput = {},
+  ): Promise<RerenderStaleEntriesResponse> {
+    return mutateJson<RerenderStaleEntriesResponse>(
+      "POST",
+      "/api/v1/admin/entries/stale-renders/rerender",
       payload,
     );
   },

@@ -84,7 +84,7 @@ describe("admin-authored entry HTML/CSS/SVG fidelity (#616) & quick pin API (#61
       entryId: 1,
       locale: "en",
       renderedHtml: richSnippet,
-      renderMode: "browser-full",
+      renderMode: "edge-fallback",
     });
     expect(compiledSupplied).toBe(true);
     const suppliedRow = sqlite
