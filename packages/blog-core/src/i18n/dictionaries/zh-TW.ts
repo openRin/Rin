@@ -13,6 +13,7 @@ export const blogTranslations = {
     mod_ai_summary: "AI 摘要",
     mod_importer: "內容匯入",
     mod_r2_mirror: "靜態頁面加速",
+    mod_revisions: "歷史版本",
   },
   adminThemes: {
     name_classic: "Rin Classic 經典卡片",

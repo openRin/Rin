@@ -66,6 +66,8 @@ export interface EntrySummaryDTO {
   summary: string;
   aiSummary: string | null;
   readingTimeMinutes: number;
+  isProtected: boolean;
+  passwordHint?: string | null;
 }
 
 export interface EntryDetailDTO extends EntrySummaryDTO {
@@ -121,6 +123,8 @@ export const UpsertEntrySchema = v.object({
   listed: v.optional(v.boolean(), true),
   coverImage: v.optional(v.nullable(v.string()), null),
   publishedAt: v.optional(v.nullable(v.string()), null),
+  password: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(128)))),
+  passwordHint: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(200)))),
   tagSlugs: v.optional(v.array(v.string()), []),
   categoryId: v.optional(v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1)))),
   translations: v.pipe(v.array(UpsertTranslationSchema), v.minLength(1)),
@@ -160,6 +164,20 @@ export const UpdateCategorySchema = v.object({
   sortOrder: v.optional(v.pipe(v.number(), v.integer())),
 });
 
+export const UnlockEntrySchema = v.object({
+  password: v.optional(v.pipe(v.string(), v.maxLength(128))),
+  autoUnlock: v.optional(v.boolean()),
+});
+
+export interface UnlockEntryResponseDTO {
+  ok: true;
+  renderedHtml: string;
+  toc: TocItem[];
+  features: EntryFeatures;
+  summary: string;
+  aiSummary: string | null;
+}
+
 export const ENTRY_BATCH_ACTIONS = ["publish", "unpublish", "pin", "unpin", "delete"] as const;
 export type EntryBatchAction = (typeof ENTRY_BATCH_ACTIONS)[number];
 
@@ -182,6 +200,7 @@ export interface BatchEntriesResponse {
 
 export type UpsertEntryInput = v.InferInput<typeof UpsertEntrySchema>;
 export type UpsertTranslationInput = v.InferInput<typeof UpsertTranslationSchema>;
+export type UnlockEntryInput = v.InferInput<typeof UnlockEntrySchema>;
 export type BatchEntriesInput = v.InferInput<typeof BatchEntriesSchema>;
 export type CreateCategoryInput = v.InferInput<typeof CreateCategorySchema>;
 export type UpdateCategoryInput = v.InferInput<typeof UpdateCategorySchema>;

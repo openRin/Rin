@@ -27,6 +27,8 @@ flowchart LR
 - **Quick Post Actions**: Signed-in admins automatically see inline **Edit** and **Pin / Unpin** controls in the article meta bar on public post pages, with zero extra requests or overhead for anonymous visitors.
 - **Multilingual Content**: Switch active locales in the editor tab bar to maintain localized titles, summaries, and bodies for the same post.
 - **Unified Image Cropper & Cover**: Use the built-in image uploader to upload files, import by URL, and crop cover images to ratio before saving directly to the media library.
+- **Post Password Protection**: Set, change, or remove an access password and optional hint for any post in **Post Settings**. Protected posts withhold body HTML, summaries, table of contents, and AI summaries from public HTML, feeds, and search results; readers unlock content in place (persisted for the current tab), while signed-in admins and post authors auto-unlock seamlessly.
+- **Revision History & Lossless Restore**: Enable the optional **Post Revisions** module under **Admin → Modules** (disabled by default with zero overhead). Once enabled, every content edit automatically keeps up to 20 snapshots per language; click **Revisions** in the post editor toolbar to view line diffs against the current draft, preview snapshots, or restore losslessly (the current version is backed up automatically before restoring).
 
 ### Tags
 

@@ -18,6 +18,7 @@ const ROOT_MIGRATIONS = [
   "0001_moment_translations.sql",
   "0002_entry_translation_order.sql",
   "0006_plugin_storage.sql",
+  "0011_entry_password.sql",
 ];
 
 async function setupCategoriesApi() {

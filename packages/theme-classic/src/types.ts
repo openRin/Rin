@@ -96,6 +96,8 @@ export interface EntrySummaryDTO {
   summary: string;
   aiSummary: string | null;
   readingTimeMinutes: number;
+  isProtected?: boolean;
+  passwordHint?: string | null;
 }
 
 export interface EntryDetailDTO extends EntrySummaryDTO {

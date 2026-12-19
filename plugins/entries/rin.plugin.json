@@ -28,7 +28,8 @@
   "admin": "./src/admin.ts",
   "styles": "./src/styles.less",
   "islands": {
-    "EntryAdminActions": "./src/island-admin-actions.ts"
+    "EntryAdminActions": "./src/island-admin-actions.ts",
+    "entry-unlock": "./src/island-unlock.ts"
   },
   "serverCapabilities": {
     "routes": ["/v1/entries", "/v1/admin/entries", "/v1/admin/ai"],

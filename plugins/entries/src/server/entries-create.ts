@@ -12,6 +12,7 @@ import type { ServerEnv } from "@openrin/server";
 import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { enqueueTaskBatch, requireTaskQueue } from "@openrin/server/task-queue";
+import { hashEntryPassword } from "./entry-password.ts";
 import { COMPILE_TRANSLATION_TASK, MAX_INLINE_QUEUE_HTML_BYTES } from "./translation-compile.ts";
 
 export function isUniqueSlugError(err: unknown): boolean {
@@ -74,6 +75,11 @@ export function registerEntryCreateRoute(
     const publishedAt =
       input.status === "published" ? (input.publishedAt ?? nowIso) : input.publishedAt;
 
+    const rawPassword =
+      typeof input.password === "string" && input.password.length > 0 ? input.password : null;
+    const passwordHash = rawPassword ? await hashEntryPassword(rawPassword) : null;
+    const passwordHint = passwordHash ? input.passwordHint?.trim() || null : null;
+
     let created: TableRow<"entries">;
     try {
       created = await insertRow(db, "entries", {
@@ -84,6 +90,9 @@ export function registerEntryCreateRoute(
         cover_image: input.coverImage ?? null,
         pinned: input.pinned ? 1 : 0,
         listed: input.listed ? 1 : 0,
+        ...(passwordHash !== null
+          ? { password_hash: passwordHash, password_hint: passwordHint }
+          : {}),
         published_at: publishedAt,
         created_at: nowIso,
         updated_at: nowIso,

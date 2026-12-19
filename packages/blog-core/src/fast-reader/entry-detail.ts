@@ -18,6 +18,7 @@ import type {
 import {
   type FastBatchContributor,
   type FastBatchState,
+  isMissingPasswordColumnError,
   PUBLIC_ENTRY_VIEWABLE_SQL,
   type RawEntryListRow,
 } from "./entries.ts";
@@ -86,40 +87,56 @@ export async function fetchEntryPageFast(
       ? [slug, options.type]
       : [slug];
 
-  const stmts: D1PreparedStatement[] = [];
-  if (!preloadedSite) appendSiteBatch(session, stmts);
-  stmts.push(
-    session
-      .prepare(
-        isNumericLookup
-          ? `SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE (e.slug = ? OR e.id = ?) AND ${PUBLIC_ENTRY_VIEWABLE_SQL}${typeClause} ORDER BY CASE WHEN e.slug = ? THEN 0 ELSE 1 END LIMIT 1`
-          : `SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE e.slug = ? AND ${PUBLIC_ENTRY_VIEWABLE_SQL}${typeClause} LIMIT 1`,
-      )
-      .bind(...bindArgs),
-    session
-      .prepare(
-        `SELECT entry_id, locale, title, summary, ai_summary, content_md, rendered_html, toc_json, features_json, render_version, render_mode, plain_text FROM entry_translations WHERE entry_id = ${subQuery} ORDER BY sort_order ASC, id ASC`,
-      )
-      .bind(...bindArgs),
-  );
-  const contribCounts: number[] = [];
-  for (const contrib of contributors) {
-    const cStmts =
-      contrib.buildStatements?.(session, {
-        type: options?.type ?? "post",
-        subQuery,
-        bindArgs,
-      }) ?? [];
-    contribCounts.push(cStmts.length);
-    stmts.push(...cStmts);
-  }
+  const buildStmts = (
+    includePasswordCols: boolean,
+  ): { stmts: D1PreparedStatement[]; contribCounts: number[] } => {
+    const passwordCols = includePasswordCols ? ", e.password_hash, e.password_hint" : "";
+    const stmts: D1PreparedStatement[] = [];
+    if (!preloadedSite) appendSiteBatch(session, stmts);
+    stmts.push(
+      session
+        .prepare(
+          isNumericLookup
+            ? `SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image${passwordCols}, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE (e.slug = ? OR e.id = ?) AND ${PUBLIC_ENTRY_VIEWABLE_SQL}${typeClause} ORDER BY CASE WHEN e.slug = ? THEN 0 ELSE 1 END LIMIT 1`
+            : `SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image${passwordCols}, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE e.slug = ? AND ${PUBLIC_ENTRY_VIEWABLE_SQL}${typeClause} LIMIT 1`,
+        )
+        .bind(...bindArgs),
+      session
+        .prepare(
+          `SELECT entry_id, locale, title, summary, ai_summary, content_md, rendered_html, toc_json, features_json, render_version, render_mode, plain_text FROM entry_translations WHERE entry_id = ${subQuery} ORDER BY sort_order ASC, id ASC`,
+        )
+        .bind(...bindArgs),
+    );
+    const contribCounts: number[] = [];
+    for (const contrib of contributors) {
+      const cStmts =
+        contrib.buildStatements?.(session, {
+          type: options?.type ?? "post",
+          subQuery,
+          bindArgs,
+        }) ?? [];
+      contribCounts.push(cStmts.length);
+      stmts.push(...cStmts);
+    }
+    return { stmts, contribCounts };
+  };
 
   try {
-    const results = await session.batch(stmts);
+    let built = buildStmts(true);
+    let results: D1Result<unknown>[];
+    try {
+      results = await session.batch(built.stmts);
+    } catch (err) {
+      if (!isMissingPasswordColumnError(err)) throw err;
+      built = buildStmts(false);
+      results = await session.batch(built.stmts);
+    }
+    const { contribCounts } = built;
     let idx = preloadedSite ? 0 : SITE_BATCH_STMT_COUNT;
     const rawSite = preloadedSite ?? parseSiteBatch(results);
     const entryRow = (results[idx++]?.results?.[0] ?? null) as RawEntryListRow | null;
     const trRows = (results[idx++]?.results ?? []) as RawEntryDetailTrRow[];
+    const isProtectedEntry = Boolean(entryRow?.password_hash);
 
     const mediaUrls: Array<string | null | undefined> = preloadedSite
       ? []
@@ -127,9 +144,11 @@ export async function fetchEntryPageFast(
     if (entryRow) {
       mediaUrls.push(entryRow.cover_image, entryRow.avatar_url);
     }
-    for (const tr of trRows) {
-      if (tr.rendered_html) {
-        mediaUrls.push(...extractImageUrlsFromHtml(tr.rendered_html));
+    if (!isProtectedEntry) {
+      for (const tr of trRows) {
+        if (tr.rendered_html) {
+          mediaUrls.push(...extractImageUrlsFromHtml(tr.rendered_html));
+        }
       }
     }
 
@@ -185,13 +204,21 @@ export async function fetchEntryPageFast(
           isFallbackLocale: chosen.locale !== locale,
           availableLocales: trRows.map((t) => t.locale as SupportedLocale),
           title: chosen.title,
-          summary: chosen.summary,
-          aiSummary: chosen.ai_summary ?? null,
-          readingTimeMinutes: estimateReadingMinutes(chosen.plain_text ?? ""),
-          contentMd: chosen.content_md,
-          renderedHtml: rewriteResponsiveImagesInHtml(chosen.rendered_html, "lg", variantsByUrl),
-          toc: safeJson<TocItem[]>(chosen.toc_json, []),
-          features: safeJson<EntryFeatures>(chosen.features_json, DEFAULT_FEATURES),
+          summary: isProtectedEntry ? "" : chosen.summary,
+          aiSummary: isProtectedEntry ? null : (chosen.ai_summary ?? null),
+          readingTimeMinutes: isProtectedEntry
+            ? 0
+            : estimateReadingMinutes(chosen.plain_text ?? ""),
+          isProtected: isProtectedEntry,
+          passwordHint: isProtectedEntry ? (entryRow.password_hint ?? null) : null,
+          contentMd: isProtectedEntry ? "" : chosen.content_md,
+          renderedHtml: isProtectedEntry
+            ? ""
+            : rewriteResponsiveImagesInHtml(chosen.rendered_html, "lg", variantsByUrl),
+          toc: isProtectedEntry ? [] : safeJson<TocItem[]>(chosen.toc_json, []),
+          features: isProtectedEntry
+            ? { ...DEFAULT_FEATURES }
+            : safeJson<EntryFeatures>(chosen.features_json, DEFAULT_FEATURES),
           renderVersion: Number(chosen.render_version ?? 1),
           renderMode: chosen.render_mode as RenderMode,
         };

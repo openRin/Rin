@@ -1359,4 +1359,70 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(directHtml).toContain('src="https://cdn.example/about-outline.svg"');
     expect(directHtml).not.toContain('src="https://cdn.example/about-solid.svg"');
   });
+
+  test("renders password-protected lock card on Entry and lock badge on FeedCard (#516)", async () => {
+    const site = createTestSite();
+    const protectedSummary = {
+      id: 77,
+      slug: "secret-notes",
+      type: "post" as const,
+      status: "published" as const,
+      pinned: false,
+      listed: true,
+      coverImage: null,
+      publishedAt: "2026-12-18T00:00:00Z",
+      updatedAt: "2026-12-18T00:00:00Z",
+      author: { id: 1, username: "xeu", displayName: "Xeu", avatarUrl: null },
+      tags: [],
+      locale: "en" as const,
+      requestedLocale: "en" as const,
+      isFallbackLocale: false,
+      availableLocales: ["en" as const],
+      title: "Secret Notes",
+      summary: "",
+      aiSummary: null,
+      readingTimeMinutes: 0,
+      isProtected: true,
+      passwordHint: "Ask the author",
+    };
+
+    const homeHtml = await renderHtmlDocument(
+      themeClassic.pages.Home!({
+        model: { site, entries: [protectedSummary], total: 1, page: 1, pageSize: 10 },
+        slots: {},
+        render: { origin: "https://rin.example", pathname: "/" },
+      }),
+    );
+    expect(homeHtml).toContain("classic-card-protected");
+    expect(homeHtml).toContain("Protected");
+
+    const entryHtml = await renderHtmlDocument(
+      themeClassic.pages.Entry!({
+        model: {
+          site,
+          entry: {
+            ...protectedSummary,
+            contentMd: "",
+            renderedHtml: "",
+            toc: [],
+            features: { hasCode: false, hasMath: false, hasMermaid: false, hasImages: false },
+            renderVersion: 2,
+            renderMode: "browser-full",
+          },
+          stats: { entryId: 77, pv: 0, uv: 0 },
+          comments: [],
+        },
+        slots: {},
+        render: { origin: "https://rin.example", pathname: "/post/secret-notes" },
+      }),
+    );
+    expect(entryHtml).toContain('data-rin-island="entry-unlock"');
+    expect(entryHtml).toContain('data-slug="secret-notes"');
+    expect(entryHtml).toContain('data-locale="en"');
+    expect(entryHtml).toContain("Ask the author");
+    expect(entryHtml).toContain('type="password"');
+    expect(entryHtml).not.toContain('name="password"');
+    expect(entryHtml).toContain('id="rin-toc"');
+    expect(entryHtml).not.toContain('class="rin-prose classic-prose"');
+  });
 });

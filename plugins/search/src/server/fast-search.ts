@@ -1,6 +1,7 @@
 import type { SearchHitDTO } from "@openrin/blog-core/contracts";
 import {
   getReadSession,
+  isMissingPasswordColumnError,
   isMissingTableError,
   PUBLIC_ENTRY_LISTED_SQL,
 } from "@openrin/blog-core/fast-reader";
@@ -47,23 +48,31 @@ export async function searchEntriesFast(
 
   const ftsQuery = sanitizeFtsQuery(trimmed);
 
-  if (ftsQuery) {
-    const localeFilter = locale ? "AND t.locale = ? " : "";
-    const sql =
-      "SELECT e.id AS entry_id, e.slug, e.type, t.locale, t.title, t.summary, " +
-      "snippet(entries_fts, 4, '', '', '...', 18) AS snippet, e.published_at " +
-      "FROM entries_fts " +
-      "INNER JOIN entries e ON entries_fts.entry_id = e.id " +
-      "INNER JOIN entry_translations t ON t.entry_id = e.id AND t.locale = entries_fts.locale " +
-      `WHERE entries_fts MATCH ? AND ${PUBLIC_ENTRY_LISTED_SQL} ${localeFilter}` +
-      "ORDER BY bm25(entries_fts) LIMIT ?";
+  const buildFtsSql = (excludeProtected: boolean) =>
+    "SELECT e.id AS entry_id, e.slug, e.type, t.locale, t.title, t.summary, " +
+    "snippet(entries_fts, 4, '', '', '...', 18) AS snippet, e.published_at " +
+    "FROM entries_fts " +
+    "INNER JOIN entries e ON entries_fts.entry_id = e.id " +
+    "INNER JOIN entry_translations t ON t.entry_id = e.id AND t.locale = entries_fts.locale " +
+    `WHERE entries_fts MATCH ? AND ${PUBLIC_ENTRY_LISTED_SQL} ${excludeProtected ? "AND e.password_hash IS NULL " : ""}${locale ? "AND t.locale = ? " : ""}` +
+    "ORDER BY bm25(entries_fts) LIMIT ?";
 
+  if (ftsQuery) {
     try {
       const args: unknown[] = locale ? [ftsQuery, locale, safeLimit] : [ftsQuery, safeLimit];
-      const res = await session
-        .prepare(sql)
-        .bind(...args)
-        .all<RawSearchRow>();
+      let res: D1Result<RawSearchRow>;
+      try {
+        res = await session
+          .prepare(buildFtsSql(true))
+          .bind(...args)
+          .all<RawSearchRow>();
+      } catch (err) {
+        if (!isMissingPasswordColumnError(err)) throw err;
+        res = await session
+          .prepare(buildFtsSql(false))
+          .bind(...args)
+          .all<RawSearchRow>();
+      }
       return (res.results ?? []).map((r) => ({
         entryId: r.entry_id,
         slug: r.slug,
@@ -81,21 +90,30 @@ export async function searchEntriesFast(
 
   const pattern = escapeLikePattern(trimmed);
   const localeClause = locale ? "AND t.locale = ? " : "";
-  const likeSql =
+  const buildLikeSql = (excludeProtected: boolean) =>
     "SELECT e.id AS entry_id, e.slug, e.type, t.locale, t.title, t.summary, " +
     "substr(t.plain_text, 1, 160) AS snippet, e.published_at " +
     "FROM entries e INNER JOIN entry_translations t ON t.entry_id = e.id " +
-    `WHERE ${PUBLIC_ENTRY_LISTED_SQL} ${localeClause}` +
+    `WHERE ${PUBLIC_ENTRY_LISTED_SQL} ${excludeProtected ? "AND e.password_hash IS NULL " : ""}${localeClause}` +
     "AND (t.title LIKE ? ESCAPE '\\' OR t.summary LIKE ? ESCAPE '\\' OR t.plain_text LIKE ? ESCAPE '\\') " +
     "ORDER BY e.published_at DESC LIMIT ?";
   try {
     const args: unknown[] = locale
       ? [locale, pattern, pattern, pattern, safeLimit]
       : [pattern, pattern, pattern, safeLimit];
-    const res = await session
-      .prepare(likeSql)
-      .bind(...args)
-      .all<RawSearchRow>();
+    let res: D1Result<RawSearchRow>;
+    try {
+      res = await session
+        .prepare(buildLikeSql(true))
+        .bind(...args)
+        .all<RawSearchRow>();
+    } catch (err) {
+      if (!isMissingPasswordColumnError(err)) throw err;
+      res = await session
+        .prepare(buildLikeSql(false))
+        .bind(...args)
+        .all<RawSearchRow>();
+    }
     return (res.results ?? []).map((r) => ({
       entryId: r.entry_id,
       slug: r.slug,

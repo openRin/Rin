@@ -27,6 +27,7 @@
     "./migrations": "./src/migrations.ts",
     "./styles.less": "./src/styles.less",
     "./island-admin-actions": "./src/island-admin-actions.ts",
+    "./island-unlock": "./src/island-unlock.ts",
     "./rin.plugin.json": "./rin.plugin.json",
     "./feeds": "./src/server/feeds.ts",
     "./sitemap": "./src/server/sitemap.ts"

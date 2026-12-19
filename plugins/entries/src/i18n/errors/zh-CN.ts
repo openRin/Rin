@@ -11,6 +11,8 @@ export const entriesServerErrors = {
   "entries.missingCreatePermission": "缺少创建文章的权限",
   "entries.slugExists": "Slug“{{slug}}”已存在",
   "entries.notOwner": "您不是该文章的作者，无权操作",
+  "entries.invalidPassword": "密码不正确",
+  "entries.invalidUnlockPayload": "解锁请求参数无效",
   "ai.invalidTranslatePayload": "AI 翻译参数无效",
   "ai.insufficientTranslatePermission": "无权使用 AI 翻译功能",
   "ai.localesMustDiffer": "源语言与目标语言不能相同",

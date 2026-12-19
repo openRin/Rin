@@ -42,6 +42,10 @@ export function useEntryEditor() {
   const coverImage = ref("");
   const tagsText = ref("");
   const categoryId = ref<number | null>(null);
+  const hasPassword = ref(false);
+  const password = ref("");
+  const clearPassword = ref(false);
+  const passwordHint = ref("");
 
   const translations = reactive<EditableTranslation[]>([]);
   const loading = ref(true);
@@ -84,7 +88,8 @@ export function useEntryEditor() {
     }),
   );
 
-  async function loadEntry() {
+  async function loadEntry(preserveLocale = false) {
+    const previousLocale = activeLocale.value;
     loading.value = true;
     translations.splice(0, translations.length);
     try {
@@ -102,6 +107,10 @@ export function useEntryEditor() {
         coverImage.value = detail.coverImage ?? "";
         tagsText.value = detail.tagSlugs.join(", ");
         categoryId.value = detail.categoryId ?? null;
+        hasPassword.value = Boolean(detail.hasPassword);
+        password.value = "";
+        clearPassword.value = false;
+        passwordHint.value = detail.passwordHint ?? "";
 
         for (const tr of detail.translations) {
           translations.push({
@@ -112,7 +121,11 @@ export function useEntryEditor() {
             contentMd: tr.contentMd,
           });
         }
-        if (translations[0]) activeLocale.value = translations[0].locale;
+        if (preserveLocale && translations.some((tr) => tr.locale === previousLocale)) {
+          activeLocale.value = previousLocale;
+        } else if (translations[0]) {
+          activeLocale.value = translations[0].locale;
+        }
       } else {
         slug.value = "";
         type.value = "post";
@@ -122,6 +135,10 @@ export function useEntryEditor() {
         coverImage.value = "";
         tagsText.value = "";
         categoryId.value = null;
+        hasPassword.value = false;
+        password.value = "";
+        clearPassword.value = false;
+        passwordHint.value = "";
         const def = bootstrap.site.i18n.defaultLocale;
         activeLocale.value = def;
         translations.push({
@@ -182,16 +199,33 @@ export function useEntryEditor() {
         coverImage: coverImage.value,
         tagsText: tagsText.value,
         ...(isModuleEnabled("categories") ? { categoryId: categoryId.value } : {}),
+        hasPassword: hasPassword.value,
+        password: password.value,
+        clearPassword: clearPassword.value,
+        passwordHint: passwordHint.value,
         translations,
       });
+
+      const applySavedPasswordState = () => {
+        if (clearPassword.value) {
+          hasPassword.value = false;
+          passwordHint.value = "";
+        } else if (password.value.length > 0) {
+          hasPassword.value = true;
+        }
+        password.value = "";
+        clearPassword.value = false;
+      };
 
       if (entryId.value) {
         const updated = await entriesApi.updateEntry(entryId.value, payload);
         slug.value = updated.slug;
+        applySavedPasswordState();
         toast.success(t("adminEditor.savedRendered"));
       } else {
         const created = await entriesApi.createEntry(payload);
         slug.value = created.slug;
+        applySavedPasswordState();
         await router.replace(`/entries/${created.id}`);
         toast.success(t("adminEditor.createdNotice"));
       }
@@ -236,6 +270,10 @@ export function useEntryEditor() {
     coverImage,
     tagsText,
     categoryId,
+    hasPassword,
+    password,
+    clearPassword,
+    passwordHint,
     translations,
     loading,
     saving,
@@ -256,6 +294,7 @@ export function useEntryEditor() {
     publicEntryHref,
     addTranslation,
     reorderTranslations,
+    reloadEntry: () => loadEntry(true),
     handleSave,
     openArticleImagePicker,
     handlePickedArticleImage,

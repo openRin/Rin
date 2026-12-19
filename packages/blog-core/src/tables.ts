@@ -11,6 +11,8 @@ declare module "@openrin/db" {
       cover_image: string | null;
       pinned: number;
       listed: number;
+      password_hash: string | null;
+      password_hint: string | null;
       published_at: string | null;
       category_id?: number | null;
       created_at: string;

@@ -11,6 +11,13 @@ interface FeedItemWithHtml extends EntrySummaryDTO {
   renderedHtml: string;
 }
 
+const PROTECTED_FEED_NOTICE: Record<SupportedLocale, string> = {
+  en: "This post is password-protected. Visit the original page to unlock it.",
+  "zh-CN": "该文章已加密，请访问原文输入密码查看。",
+  "zh-TW": "該文章已加密，請造訪原文輸入密碼檢視。",
+  ja: "この記事はパスワードで保護されています。元のページでパスワードを入力してご覧ください。",
+};
+
 function stripCdataEnd(value: string): string {
   return stripInvalidXmlChars(value).replace(/]]>/g, "]]]]><![CDATA[>");
 }
@@ -74,7 +81,10 @@ async function loadFeedData(
   const topItems = batch.mapEntries(locale).items.slice(0, 30);
   const items: FeedItemWithHtml[] = topItems.map((item) => ({
     ...item,
-    renderedHtml: batch.htmlByEntryLocale?.get(`${item.id}:${item.locale}`) ?? "",
+    summary: item.isProtected ? PROTECTED_FEED_NOTICE[locale] : item.summary,
+    renderedHtml: item.isProtected
+      ? ""
+      : (batch.htmlByEntryLocale?.get(`${item.id}:${item.locale}`) ?? ""),
   }));
 
   return { site, locale, items };

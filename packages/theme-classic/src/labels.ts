@@ -12,6 +12,12 @@ export interface ClassicLabels {
   awayHeading: string;
   tocLabel: string;
   rssHeading: string;
+  protectedBadge: string;
+  protectedTitle: string;
+  protectedDesc: string;
+  passwordHintLabel: string;
+  passwordPlaceholder: string;
+  unlockButton: string;
   postCount: (count: number) => string;
   tagsCount: (count: number) => string;
   categoriesCount: (count: number) => string;
@@ -31,6 +37,12 @@ const LABELS: Record<SupportedLocale, ClassicLabels> = {
     awayHeading: "暂时离开",
     tocLabel: "文章目录",
     rssHeading: "RSS 订阅",
+    protectedBadge: "加密",
+    protectedTitle: "此文章已加密",
+    protectedDesc: "请输入访问密码以解锁完整内容。",
+    passwordHintLabel: "密码提示",
+    passwordPlaceholder: "输入访问密码",
+    unlockButton: "解锁阅读",
     postCount: (count) => `共 ${count} 篇文章`,
     tagsCount: (count) => `共 ${count} 个标签`,
     categoriesCount: (count) => `共 ${count} 个分类`,
@@ -48,6 +60,12 @@ const LABELS: Record<SupportedLocale, ClassicLabels> = {
     awayHeading: "暫時離開",
     tocLabel: "文章目錄",
     rssHeading: "RSS 訂閱",
+    protectedBadge: "加密",
+    protectedTitle: "此文章已加密",
+    protectedDesc: "請輸入存取密碼以解鎖完整內容。",
+    passwordHintLabel: "密碼提示",
+    passwordPlaceholder: "輸入存取密碼",
+    unlockButton: "解鎖閱讀",
     postCount: (count) => `共 ${count} 篇文章`,
     tagsCount: (count) => `共 ${count} 個標籤`,
     categoriesCount: (count) => `共 ${count} 個分類`,
@@ -65,6 +83,12 @@ const LABELS: Record<SupportedLocale, ClassicLabels> = {
     awayHeading: "Temporarily away",
     tocLabel: "Contents",
     rssHeading: "RSS Feed",
+    protectedBadge: "Protected",
+    protectedTitle: "Password Protected",
+    protectedDesc: "Enter the password to unlock and read this post.",
+    passwordHintLabel: "Hint",
+    passwordPlaceholder: "Enter password",
+    unlockButton: "Unlock",
     postCount: (count) => `${count} posts`,
     tagsCount: (count) => `${count} tags`,
     categoriesCount: (count) => `${count} categories`,
@@ -82,6 +106,12 @@ const LABELS: Record<SupportedLocale, ClassicLabels> = {
     awayHeading: "一時離脱中",
     tocLabel: "目次",
     rssHeading: "RSS フィード",
+    protectedBadge: "保護済み",
+    protectedTitle: "パスワード保護された記事",
+    protectedDesc: "閲覧するにはパスワードを入力してください。",
+    passwordHintLabel: "ヒント",
+    passwordPlaceholder: "パスワードを入力",
+    unlockButton: "ロック解除",
     postCount: (count) => `${count} 件の記事`,
     tagsCount: (count) => `${count} 件のタグ`,
     categoriesCount: (count) => `${count} 件のカテゴリー`,

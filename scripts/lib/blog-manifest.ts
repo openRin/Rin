@@ -18,6 +18,7 @@ export const BLOG_PACKAGE_DIRS = [
   "plugins/ai-summary",
   "plugins/importer",
   "plugins/r2-mirror",
+  "plugins/revisions",
   "packages/preset-blog",
 ] as const;
 
@@ -36,6 +37,7 @@ export const VUE_BLOG_PACKAGE_DIRS = new Set<BlogPackageDir>([
   "plugins/ai-summary",
   "plugins/importer",
   "plugins/r2-mirror",
+  "plugins/revisions",
 ]);
 
 export const BUNDLED_BLOG_PACKAGE_DIRS = new Set<BlogPackageDir>([

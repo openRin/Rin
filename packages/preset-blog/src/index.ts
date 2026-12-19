@@ -24,6 +24,7 @@ export const BLOG_PLUGINS = [
   "@openrin/plugin-modules",
   "@openrin/plugin-mcp",
   "@openrin/plugin-r2-mirror",
+  "@openrin/plugin-revisions",
 ] as const;
 
 export const BLOG_LOCKED_PLUGINS = [

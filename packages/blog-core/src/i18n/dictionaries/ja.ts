@@ -13,6 +13,7 @@ export const blogTranslations = {
     mod_ai_summary: "AI 要約",
     mod_importer: "インポーター",
     mod_r2_mirror: "静的ページキャッシュ",
+    mod_revisions: "記事の履歴",
   },
   adminThemes: {
     name_classic: "Rin Classic カード",

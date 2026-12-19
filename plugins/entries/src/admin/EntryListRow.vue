@@ -11,7 +11,7 @@ import {
   type RinDropdownMenuItem,
   RinRow,
 } from "@openrin/ui";
-import { Pencil } from "lucide-vue-next";
+import { Lock, Pencil } from "lucide-vue-next";
 import { RouterLink } from "vue-router";
 import {
   getStatusBadgeTone,
@@ -65,6 +65,10 @@ const { t } = useAdminI18n();
             {{ t(getVisibilityLabelKey(item.status, item.listed)) }}
           </RinBadge>
           <RinBadge v-if="item.pinned" tone="accent">{{ t("adminEntries.pinned") }}</RinBadge>
+          <RinBadge v-if="item.hasPassword" tone="warning">
+            <Lock :size="11" />
+            <span>{{ t("adminEntries.protected") }}</span>
+          </RinBadge>
         </RinRow>
         <RinRow :gap="2" align="center" wrap class="rin-text" data-size="xs" data-tone="muted">
           <code>/{{ item.type === "post" ? "post/" : "" }}{{ item.slug }}</code>
