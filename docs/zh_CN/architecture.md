@@ -1,21 +1,23 @@
 # 架构说明
 
-Rin 运行在 Cloudflare Workers 和 D1 上。底层只负责和 Cloudflare 平台打交道，文章、评论、搜索、媒体和主题都以插件的形式挂在上面。更多特性概览参见 [核心特性](./features.md)。
+Rin 运行在 Cloudflare Workers 和 D1 上。底层内核仅处理 Cloudflare 平台原语，文章、评论、搜索、媒体、通知与主题全部以插件形式挂载在上面。面向用户的特性概览请参见 [核心特性](./features.md)。
 
-## 仓库结构
+## 分层架构（无环 DAG）
 
-整个仓库按严格向下的无环依赖图（Acyclic DAG）分成六层：
+整个生态按严格向下的无环依赖图分成六层：
 
-- **第 1 层（基础包）**：`@openrin/contracts`、`@openrin/jsx`、`@openrin/i18n`、`@openrin/markdown`、`@openrin/db`、`@openrin/ui`（Vue 3 组件、`./ssr` 与 `./dom` 原语）和 `@openrin/plugin-kernel` 提供数据校验、同步 JSX、多语言文案、Markdown 渲染与消毒、数据库辅助函数、UI 原语以及插件生命周期与依赖注入。
-- **第 2 层（边缘内核）**：`@openrin/edge-core` 封装 Cloudflare 的数据库、存储、后台任务、页面缓存、声明式资源和 `<cf-live>` 实时片段能力（详见 [边缘内核](./edge-kernel.md)）。
-- **第 3 层（核心与 SDK）**：`@openrin/core`、`@openrin/theme-sdk`、`@openrin/admin-runtime` 与 `@openrin/admin-ui`（由 `openRin/sdk` 发布），以及本地 `@openrin/blog-core`（提供博客快速读取器、FTS/标签辅助与 `@openrin/db` 业务表类型扩展）。
-- **第 4 层（主题与服务端空壳）**：`@openrin/theme-classic` 提供默认博客主题，`@openrin/server` 提供纯空壳 API 运行时。
-- **第 5 层（插件层）**：9 个通用平台插件由 `openRin/sdk` 提供（`admin-console`、`auth`、`turnstile`、`oauth-oidc`、`renderer-jsx`、`themes`、`notifications`、`modules`、`mcp`），12 个内置博客插件位于 `plugins/*`（`entries`、`media`、`tags`、`comments`、`search`、`moments`、`friends`、`analytics`、`analytics-insights`、`ai-summary`、`importer`、`r2-mirror`；其中 `admin-console`、`auth`、`entries`、`renderer-jsx`、`modules` 为核心锁定插件，且博客的 `/v1/entries` 接口与首页/归档/文章页 SSR 均由 `entries` 插件自行注册），构建时与独立官方/社区插件（如 `openRin/plugin-db-migrator`）一起通过 `RIN_PROFILE`、`RIN_BUILTIN_PLUGINS` 和 `RIN_PLUGINS` 同步打包（详见 [插件架构与清单](./plugins/overview.md)）。
-- **第 6 层（应用入口）**：由 `rin.config.ts` 与 `@openrin/cli` 驱动，生成 `.rin/generated/*` 并在边缘挂载 `@openrin/web-host`（导出 `fetch`、`scheduled`、`queue` 与 `email` 四个处理器，并通过 `worker-hooks.ts` 接入静态页面加速、订阅源与 Sitemap 钩子）以及 `@openrin/admin-app`（托管在 `/admin/` 下的 Vue 3 动态管理后台）。
+| 层级 | 包与目录 | 核心职责 |
+| :---: | :--- | :--- |
+| Layer 1 | `@openrin/contracts`、`jsx`、`i18n`、`markdown`、`db`、`ui`（Vue 3 / `./ssr` / `./dom`）、`plugin-kernel` | 校验、同步 Micro-JSX、多语言、Markdown 渲染与安全清洗、DB 辅助、UI 原语、插件生命周期与 DI |
+| Layer 2 | `@openrin/edge-core` | 封装 D1 读写隔离与 KV 归属、存储、队列、缓存、声明式资源与 `<cf-live>` 实时片段（见 [边缘内核](./edge-kernel.md)） |
+| Layer 3 | `@openrin/core`、`theme-sdk`、`admin-runtime`、`admin-ui`（SDK）；`@openrin/blog-core`（Rin） | 领域无关核心运行时与 SDK，以及博客专用 D1 快速读取器、FTS/标签辅助与表类型扩展 |
+| Layer 4 | `@openrin/theme-classic`、`@openrin/server` | 默认经典主题与纯空壳 API 运行时（主题严禁直接依赖 D1 / `cloudflare:workers`） |
+| Layer 5 | 9 个 SDK 平台插件 + 14 个内置博客插件 + 官方/社区独立插件 | 见下方清单；通过 `rin.plugin.json`（`manifestVersion: 2`）与 `RIN_PLUGINS` 在构建期静态合入 |
+| Layer 6 | `@openrin/web-host`、`@openrin/admin-app` | 由 `rin.config.ts` 与 `@openrin/cli` 生成 `.rin/generated/*` 挂载：边缘 `fetch`/`scheduled`/`queue`/`email` 入口与 `/admin/` 动态 SPA |
 
-社区主题（例如 [Shiue](https://github.com/openRin/theme-shiue)）和社区插件存放在各自独立的仓库中，构建时通过 `RIN_PLUGINS` 一起打包进项目。
-
-> **独立 SDK 仓库（[`openRin/sdk`](https://github.com/openRin/sdk)）与博客预设发包**：全部 25 个通用包（基础包、边缘内核、核心/主题/后台运行时、服务端空壳、9 个平台通用插件、`@openrin/web-host`、`@openrin/admin-app` 与 `@openrin/cli`）均在独立仓库 `openRin/sdk` 统一维护与发包，应用仓库通过精确锁定的 npm 版本引入。同时 `openRin/Rin` 将全部 15 个博客领域包（`@openrin/blog-core`、`@openrin/blog-admin`、`@openrin/theme-classic` 与 12 个 `@openrin/plugin-*` 博客插件）以及一站式聚合预设 `@openrin/preset-blog` 发布到 npm 的 4 个频道（`release`/`latest`、`rc`、`alpha`、`nightly`；`dev` 仅通过 `main` 分支源码提供），供唯一官方用户模板仓库 [`openRin/rin-template`](https://github.com/openRin/rin-template) 以单个依赖和 `RIN_VERSION` 变量直接构建部署。
+- **9 个平台核心插件（`openRin/sdk`）**：`admin-console`、`auth`、`turnstile`、`oauth-oidc`、`renderer-jsx`、`themes`、`notifications`、`modules`、`mcp`。
+- **14 个内置博客插件（`openRin/Rin` `plugins/*`）**：`entries`、`media`、`tags`、`categories`、`revisions`、`comments`、`search`、`moments`、`friends`、`analytics`、`analytics-insights`、`ai-summary`、`importer`、`r2-mirror`（`entries` 拥有 `/v1/entries` 与博客 SSR 路由）。
+- **5 个锁定核心插件**：`admin-console`、`auth`、`entries`、`renderer-jsx`、`modules`。
 
 ```mermaid
 flowchart TB
@@ -23,19 +25,27 @@ flowchart TB
     L2["Layer 2: 边缘内核 (@openrin/edge-core)"]
     L3["Layer 3: 核心与 SDK (@openrin/core, theme-sdk, admin-runtime, admin-ui, blog-core)"]
     L4["Layer 4: 主题与服务端空壳 (@openrin/theme-classic, @openrin/server)"]
-    L5["Layer 5: 插件层 (9 SDK 平台插件 + 12 内置博客插件 + 社区/官方独立插件)"]
+    L5["Layer 5: 插件层 (9 SDK 平台插件 + 14 内置博客插件 + 社区/官方独立插件)"]
     L6["Layer 6: 运行时宿主 (@openrin/web-host, @openrin/admin-app)"]
     L1 --> L2 --> L3 --> L4 --> L5 --> L6
 ```
 
-## 请求处理方式
+### 仓库与发包边界
 
-1. 静态资源（`/assets/*`、`/fonts/*`）与管理后台静态文件（`/admin/*`）直接由 Cloudflare 免费的 Workers Static Assets（`ASSETS`）边缘直出（自带 `immutable` 缓存头，不消耗 Worker 请求，也不重复写入 R2）；管理后台 SPA 路由回退由 Worker 动态注入站点图标。
-2. 公开页面（文章 HTML、RSS/Atom/JSON 订阅和 `/sitemap.xml`）优先读取边缘缓存；内容更新时会自动让旧缓存失效。如果启用了 [静态页面加速](./r2-mirror.md)（将公开页面预渲染为静态 HTML 存入 Cloudflare R2），公开页面会直接从 CDN 和 R2 返回，并在部署产生新的客户端资源哈希时自动触发后台刷新。
-3. 页面里的局部动态内容（比如阅读计数）通过 `/_live/boot.js`、`/_live/batch` 和 `/_live/f` 按需加载，不需要把整页变成客户端应用。
-4. `/api/*` 和管理后台请求路由到服务端插件；当公开页面未命中缓存时，才会加载渲染器和当前主题生成 HTML。
+| 仓库 | 定位 | 发布的 npm 包与频道 |
+| :--- | :--- | :--- |
+| [`openRin/sdk`](https://github.com/openRin/sdk) | 领域无关底座与 CLI | 25 个通用包（基础原语、边缘内核、核心/主题/后台运行时、空壳服务端、9 个平台插件、`web-host`、`admin-app`、`cli`），精确锁定版本引用 |
+| [`openRin/Rin`](https://github.com/openRin/Rin) | 博客领域实现与聚合预设 | `@openrin/blog-core`、`@openrin/blog-admin`、`@openrin/theme-classic`、14 个博客插件包及 `@openrin/preset-blog`（4 个 npm 频道：`release`/`latest`、`rc`、`alpha`、`nightly`；`dev` 仅 `main` 源码构建） |
+| [`openRin/rin-template`](https://github.com/openRin/rin-template) | 唯一官方用户安装/部署仓库 | 仅依赖 `@openrin/preset-blog`，通过 `RIN_VERSION` 切换发布频道 |
 
-纯阅读页面如果不包含交互组件，输出中不会带有任何模块化的前端脚本。
+社区主题（如 [Shiue](https://github.com/openRin/theme-shiue)）与官方独立插件（如 [`openRin/plugin-db-migrator`](https://github.com/openRin/plugin-db-migrator)）各自独立维护，构建时通过 `RIN_PLUGINS` 静态打包。
+
+## 请求生命周期
+
+1. 静态资源（`/assets/*`、`/fonts/*`）与管理后台静态文件（`/admin/*`）由 Cloudflare 免费的 Workers Static Assets（`ASSETS`）直接分发（`immutable`，0 Worker 请求、0 R2 重复写入）；SPA 回退路由经过 Worker 动态注入站点图标。
+2. 公开页面（HTML、订阅源、`sitemap.xml`）优先命中边缘缓存或 [静态页面加速](./r2-mirror.md)（R2 + CDN 直出）。
+3. 局部动态片段（如阅读计数）通过 `/_live/boot.js`、`/_live/batch` 和 `/_live/f` 按需加载，避免整页水合；不含交互组件的阅读页输出零模块 JS。
+4. `/api/*`、`/api/mcp` 与后台操作路由至服务端插件；未命中缓存时才按需加载渲染器与当前主题进行 SSR。
 
 ```mermaid
 flowchart TD
@@ -51,9 +61,24 @@ flowchart TD
     SSR --> Store["写入 Cache API 并返回"]
 ```
 
-## 数据库、队列与可选绑定
+## 数据库、队列与 Workers 原生能力
 
-Rin 基于 Cloudflare 免费版设计，只需绑定一个 D1 数据库（`DB`）与一个 Cloudflare Queue（`TASK_QUEUE`，`max_batch_size: 1`）。所有重计算任务——Markdown 编译与原生 `HTMLRewriter` 安全清洗、AI 摘要与批量翻译、媒体存量 URL 重写（`media:rewrite-urls`）、静态页面缓存增量/分片重建、以及统一通知投递（Webhook / Resend / Cloudflare Email Sending）——全部通过 Queue 异步执行（彻底取消 `waitUntil`），确保每次调用都在 10ms CPU 预算内安全完成，并让浏览器后台、CLI 与 MCP 客户端拥有完全一致的体验。全站级改动（如切换主题、站点设置、模块启停）会写入脏标记并提示用户一键全量刷新，避免频繁重复重建。Worker 同时提供 `email()` 入站邮件路由钩子（`EmailService` + `API_EMAIL_PLUGIN_IDS` AOT 分发），支持如 `openrin/plugin-mailbox` 等社区插件接入 Cloudflare Email Routing。密码校验采用 Workers 原生 `node:crypto` `scrypt`，归档压缩使用原生 `CompressionStream("deflate-raw")`，媒体上传支持 R2/S3 签名直传（`presign` → `PUT` → `complete`）。
+Rin 面向 Cloudflare 免费版设计，仅需绑定 **`DB`（D1）** 与 **`TASK_QUEUE`（Queue，`max_batch_size: 1`）**，生产代码中禁止 `waitUntil`，确保每次任务都在独立的 10ms CPU 预算内安全执行，且浏览器后台、CLI 与 MCP 客户端行为完全一致。
+
+### `TASK_QUEUE` 异步任务类型
+
+- Markdown 编译与原生 `HTMLRewriter` 安全清洗
+- AI 摘要生成与多语言批量翻译
+- 存量媒体链接批量重写（`media:rewrite-urls`）
+- 静态页面缓存增量更新与分片全量重建（`mirror:render-batch` → `mirror:finalize`；全站级改动先写 `_rin_mirror_dirty.json` 等待手动一键刷新）
+- 统一通知投递（Webhook / Resend / Cloudflare Email Sending）与边缘缓存失效
+
+### Workers 原生 API 与处理器
+
+- **安全与哈希**：`sanitizeRenderedHtml`（原生 `HTMLRewriter`）、密码哈希 `node:crypto` `scrypt`（`N=1024, r=8, p=1`）与 `timingSafeEqual`
+- **压缩与存储**：`.zip` 备份流使用原生 `CompressionStream("deflate-raw")`，媒体上传支持 R2/S3 预签名直传（`presign` → `PUT` → `complete`）
+- **入站邮件钩子**：Worker 导出 `email()` 处理器（`EmailService` + `API_EMAIL_PLUGIN_IDS` AOT 分发），供 `openRin/plugin-mailbox` 等插件接入 Cloudflare Email Routing
+- **读写一致性**：开启 D1 只读副本后，读请求走就近节点，写操作自动附带短暂会话书签（`rin_d1_bm`）避免刚保存刷新读到旧数据
 
 ```mermaid
 flowchart LR
@@ -66,13 +91,19 @@ flowchart LR
     WorkerQ --> Purge["失效边缘缓存 Epoch 与隔离态缓存"]
 ```
 
-开启 D1 只读副本后，读请求会路由到就近节点，而写入操作会带上短暂的会话书签（`rin_d1_bm`），确保编辑完立刻刷新就能看到最新内容。
+### 可选绑定自动探测与降级
 
-如果你在 Cloudflare Dashboard 里额外绑定了 R2（`MEDIA_BUCKET`）、Workers AI（`AI`）、Images（`IMAGES`）、Rate Limiter 或 Analytics Engine，Rin 会在运行时自动识别并启用对应能力；没有绑定时会自动降级或跳过，不影响基础功能使用。
+| 可选绑定 | 启用能力 | 未绑定时行为 |
+| :--- | :--- | :--- |
+| `SITE_BUCKET`（R2） | 静态页面加速（CDN 直出预渲染 HTML） | 自动回退至 Worker + Cache API 边缘缓存 |
+| `MEDIA_BUCKET`（R2） | 媒体托管与签名直传 | 可改用 S3 兼容存储 |
+| `AI`（Workers AI） | 免费边缘 AI 摘要与翻译 | 可改用 OpenAI 兼容外部 API |
+| `IMAGES`（Cloudflare Images） | 服务端图片缩放与友链头像压缩 | 友链头像自动回退至浏览器 Canvas 压缩 |
+| `RATE_LIMITER` / `ANALYTICS_ENGINE` | 边缘限流与扩展分析指标 | 自动跳过或使用有界内存/D1 统计，不影响核心功能 |
 
 ## 相关文档
 
 - [核心特性](./features.md)
-- [边缘内核（`@openrin/edge-core`）](./edge-kernel.md)
+- [边缘内核](./edge-kernel.md)
 - [静态页面加速](./r2-mirror.md)
-- [插件架构概览](./plugins/overview.md)
+- [插件架构与清单](./plugins/overview.md)

@@ -34,13 +34,11 @@ curl -X POST https://blog.example.com/api/v1/admin/entries \
   }'
 ```
 
-Pass `Accept-Language: zh-CN` or `X-Rin-Locale: zh-CN` (`en`, `zh-CN`, `zh-TW`, `ja`) if you want localized API error messages.
+Pass `Accept-Language: zh-CN` or `X-Rin-Locale: zh-CN` (`en`, `zh-CN`, `zh-TW`, `ja`) for localized API error messages.
 
-Rin also exposes plugin management routes (`/api/v1/admin/plugins/runtime`, `/:id/config`, `/:id/data`) and declarative resource routes (`/api/v1/admin/resources/*`).
+Rin also exposes plugin runtime routes (`/api/v1/admin/plugins/runtime`, `/:id/config`, `/:id/data`) and declarative resource routes (`/api/v1/admin/resources/*`).
 
 ## Connecting MCP
-
-The `mcp` plugin runs as a regular built-in plugin providing the `mcp` service, so other plugins can register tools through `ctx.inject(["mcp"], ...)`.
 
 ### Claude Code
 
@@ -64,14 +62,20 @@ claude mcp add --transport http rin https://blog.example.com/api/mcp \
 
 ### Built-in Tools
 
+Rin exposes **26 built-in MCP tools** (1 platform core tool + 25 blog plugin tools):
+
 | Tools | Permission | Purpose |
 | :--- | :--- | :--- |
 | `get_site_info`, `search_entries` | Authenticated | Site metadata and full-text search |
 | `list_entries`, `get_entry`, `create_entry`, `update_entry`, `delete_entry` | `entries:manage` | Manage posts and pages |
+| `list_media`, `upload_media`, `delete_media` | `media:upload` | List media and reference counts, upload via URL or base64, delete or batch-delete assets |
+| `list_unexpected_media`, `delete_unexpected_media` | `site:manage` | List and remove unindexed storage objects outside the media DB index |
+| `list_comments`, `create_comment`, `update_comment`, `moderate_comment`, `delete_comment` | `comments:moderate` | List, create/import (bypasses Turnstile), edit, approve/reject, and delete comments |
 | `list_moments`, `create_moment`, `update_moment`, `delete_moment` | `moments:manage` | Manage moments (`list_moments` is public-read) |
-| `list_comments`, `moderate_comment`, `delete_comment` | `comments:moderate` | Moderate and delete comments |
 | `list_friends`, `create_friend`, `update_friend`, `delete_friend` | `friends:manage` | Manage friend links |
-| `list_media` | `media:upload` | List media assets and reference counts |
 | `get_analytics_overview` | `site:manage` | Site-wide PV/UV overview |
 
-To keep responses compact for AI clients, list tools paginate by default (`limit=20, offset=0`), and `get_entry`, `list_moments`, and `list_media` omit heavy fields such as `renderedHtml` unless you pass `includeRenderedHtml: true`.
+To keep responses compact for AI clients, list tools paginate by default (`limit=20, offset=0`), and `get_entry`, `list_moments`, and `list_media` omit heavy fields such as `renderedHtml`, `references`, and `variants` unless you pass `includeRenderedHtml: true`, `includeReferences: true`, or `includeVariants: true`.
+
+> [!TIP]
+> Building a plugin? Register custom MCP tools via `ctx.inject(["mcp"], ...)`—see [Feature Modules & Server](../plugins/module-development.md).

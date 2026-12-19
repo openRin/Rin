@@ -1,75 +1,49 @@
 # 核心特性
 
-Rin 是一个专为 Cloudflare Workers、D1 与 Queue 打造的边缘优先（Edge-First）模块化博客平台，兼顾零冷启动体验、免费版友好架构与极致的插件扩展能力。
+Rin 是一个运行在 Cloudflare 免费版上的开源模块化博客平台。它不需要你租用服务器、配置数据库运维，也不必在“极快静态站”和“动态后台评论/搜索”之间做取舍——一套博客开箱即带完整写作、评论、搜索、多语言、统计、AI 摘要与静态页面加速能力。
 
-## 1. 边缘极速体验
+## 适合谁使用
 
-- **静态页面加速（`SITE_BUCKET`）**：将公开页面（文章、归档、RSS/Atom/JSON Feed 与 `/sitemap.xml`）预渲染为静态 HTML 存入 Cloudflare R2，由 Cloudflare CDN 直接分发，实现静态站级访问速度、**0 Worker 请求消耗**与近零数据库读取。详情参见 [静态页面加速](./r2-mirror.md)。
-- **细粒度静态缓存策略（`r2.cache`）**：通过 `r2.cache` 设置（`R2CacheConfig`）分别控制 HTML（默认 `no-cache` 配合 `ETag` / `304` 协商缓存）、订阅源（默认 `public, max-age=300, s-maxage=600`）以及媒体与哈希静态资源（`public, max-age=31536000, immutable`）的缓存头。
-- **零 JS 纯净阅读页与按需水合**：不含交互组件的阅读页不输出模块化脚本；仅当文章存在对应内容时，才由轻量增强器按需懒加载 Shiki 代码高亮（`prose-shiki.ts`）、KaTeX 数学公式（`prose-katex.ts`，仅保留 woff2 字体）或 Mermaid 图表（`prose-mermaid.ts`）。
-- **`<cf-live>` 局部动态片段与零 Vue 岛屿**：阅读页中的阅读计数等局部动态区块通过 `/_live/boot.js`、`/_live/batch` 与 `/_live/f` 按需加载，客户端交互岛屿（`plugins/*/src/island*.ts`）采用纯原生 TypeScript 编写，避免整页水合。
-- **单批次 D1 查询与只读副本**：SSR 阶段通过 `extendPageBatch` 将页面与插件所需数据合并为单批次 D1 查询，降低往返延迟；开启 D1 只读副本时，写操作自动附带短暂的会话书签 Cookie（`rin_d1_bm`），确保作者保存后立即刷新即可读取最新内容。
+- **个人博主与写作者**：想免费、省心地拥有一个加载极快、界面清爽、支持 Markdown 与多语言的独立博客。
+- **从传统博客迁移的站长**：厌倦了 VPS 续费、备份与安全补丁，或希望从旧版 Rin v0.3.x、WordPress、Markdown 文件夹平滑搬家。
+- **折腾派与开发者**：喜欢模块化插件架构、标准 API / MCP 智能助手接入，或想基于开源底座定制自己的主题与扩展。
 
-```mermaid
-flowchart TD
-    Req["访客请求 (GET)"] --> MirrorCheck{"是否启用静态页面加速?"}
-    MirrorCheck -->|是| CDN["Cloudflare CDN + SITE_BUCKET"]
-    CDN -->|静态命中| StaticResp["直接返回静态 HTML / Feed (0 Worker 请求)"]
-    MirrorCheck -->|否| Worker["@openrin/web-host Worker 入口"]
-    Worker -->|静态资源 /assets/* /fonts/*| Assets["ASSETS 绑定 (immutable)"]
-    Worker -->|公开页面| EdgeCache{"命中边缘 Cache API 且 Epoch 有效?"}
-    EdgeCache -->|HIT| CacheResp["返回边缘缓存 (ETag / 304)"]
-    EdgeCache -->|MISS / 带有 rin_d1_bm| D1Batch["D1 单批次查询 (extendPageBatch) + SSR 渲染"]
-    D1Batch --> StoreCache["写入边缘缓存并返回"]
-```
+## 为什么选择 Rin
 
-## 2. 极轻量与 100% 免费版原生
+### 亮点一览
 
-- **自研零膨胀微框架体系**：不引入臃肿第三方运行时，内置同步 Micro-JSX、Micro-Fetch Router（`@openrin/contracts/router`）、Micro-DB（`@openrin/db`）、Micro-Validator（`@openrin/contracts` `v` / `validateJson`）以及零外部运行时依赖的 `@openrin/ui` + 纯 `.less` 样式。
-- **极小 Worker 产物体积**：构建后的 Worker gzip 体积约 **320 KiB**（远低于 CI 设定的 `< 2.5 MiB` 上限），冷启动开销极低。
-- **Workers 原生标准 API**：HTML/SVG 安全清洗直接使用原生 `HTMLRewriter`（`@openrin/markdown/edge` 的 `sanitizeRenderedHtml`），`.zip` 备份归档使用原生 `CompressionStream("deflate-raw")`，密码哈希采用 `node:crypto` `scrypt` 与 `timingSafeEqual`，媒体上传支持 R2/S3 预签名直传（`presign` -> `PUT` -> `complete`）。
-- **强制 `TASK_QUEUE` 异步架构（零 `waitUntil`）**：仅需绑定 D1（`DB`）与 Queue（`TASK_QUEUE`，`max_batch_size: 1`）。所有重计算任务（Markdown 编译、AI 摘要与翻译、分片静态缓存重建、Webhook 投递）均在独立 Queue 消费调用中执行，拥有独立的 10ms CPU 预算，且保证浏览器后台、CLI 与 MCP 客户端行为完全一致。
-- **可选绑定自动探测**：在 Cloudflare Dashboard 额外绑定 `MEDIA_BUCKET`（R2）、`AI`（Workers AI）、`IMAGES`、`RATE_LIMITER` 或 `ANALYTICS_ENGINE` 后，运行时自动启用对应能力；未绑定时平滑降级，不影响核心功能。
+- **零服务器成本**：仅依赖 Cloudflare Workers、D1 数据库与 Queue 队列免费版即可完整运行。
+- **静态站级访问速度**：开启静态页面加速后，公开文章、归档与订阅源直接由 Cloudflare CDN 从 R2 返回，**0 次 Worker 请求消耗**。
+- **轻到极致**：Worker 构建产物体积仅约 **320 KiB gzip**，冷启动极快；纯阅读页输出 **零模块 JS**，代码高亮、数学公式与 Mermaid 图表按需懒加载。
+- **完整模块化生态**：内置 **9 个平台核心插件 + 14 个博客功能插件** 与默认经典主题，同时支持按需裁剪或一键安装社区插件与主题。
 
-```mermaid
-flowchart LR
-    Mut["写操作 (Admin / CLI / MCP)"] --> D1Write["写入 D1 并递增 cache.epoch"]
-    D1Write --> Enqueue["投递任务至 TASK_QUEUE (max_batch_size: 1)"]
-    Enqueue --> Consumer["Worker Queue 消费端 (独立 10ms CPU 预算)"]
-    Consumer --> Compile["Markdown 编译 + HTMLRewriter 清洗"]
-    Consumer --> MirrorTask["分片重建静态缓存 (mirror:render-batch -> mirror:finalize)"]
-    Consumer --> AITask["AI 摘要 / 批量翻译 / Webhook 投递"]
-    Consumer --> Invalidate["刷新边缘缓存 Epoch 与隔离态缓存"]
-```
+### 与传统博客、静态博客对比
 
-## 3. 彻底可插拔的空壳架构
+| 维度 | 传统 VPS 动态博客 | 纯静态博客（SSG） | Rin（边缘博客） |
+| :--- | :--- | :--- | :--- |
+| 服务器与运维成本 | 需租用服务器并定期打补丁 | 托管免费 | **0 服务器**（Cloudflare 免费版即可） |
+| 访客打开速度 | 依赖源站性能与地区 | 极快（全球 CDN） | **极快**（静态直出 + 边缘缓存） |
+| 后台写作与发布 | 在线后台，所见即所得 | 需本地改文件、提交 Git 构建 | **在线后台**，保存即异步更新 |
+| 评论 / 搜索 / 统计 / 友链申请 | 原生支持 | 需拼接多种第三方服务 | **开箱内置**，数据完全自有 |
+| 多语言与 AI 辅助 | 通常需额外付费插件 | 手动维护多套内容 | **内置四语支持**与 AI 摘要 / 批量翻译 |
+| 扩展方式 | 主题与插件 | 构建插件与模板 | **统一插件体系**，后台可一键启停与部署 |
 
-- **纯空壳运行时**：`@openrin/web-host`、`@openrin/admin-app` 与 `@openrin/server` 均为不包含博客业务逻辑的纯空壳容器，仪表盘、登录、初始化、站点设置与模块管理等全部界面与功能均通过插件注入。
-- **21 个内置插件 + 官方独立插件**：9 个通用平台插件（`admin-console`、`auth`、`turnstile`、`oauth-oidc`、`renderer-jsx`、`themes`、`notifications`、`modules`、`mcp`）由 `openRin/sdk` 提供，12 个博客业务插件（`entries`、`media`、`tags`、`comments`、`search`、`moments`、`friends`、`analytics`、`analytics-insights`、`ai-summary`、`importer`、`r2-mirror`）位于 `plugins/*` 工作区；另提供独立官方插件 `openRin/plugin-db-migrator`、`openRin/theme-shiue`、`openRin/plugin-demo-mode`、`openRin/plugin-mailbox` 等扩展。
-- **统一契约与隔离语义**：内置插件与社区插件/主题共享完全一致的 `rin.plugin.json`（`manifestVersion: 2`）清单规范、表归属登记与 KV 隔离机制，支持运行时随时 **禁用（Disable）** 或 **彻底清理（Purge）** 全部表、KV 与迁移记录。详见 [插件架构概览](./plugins/overview.md)。
-- **构建期裁剪与 GitHub App 一键安装**：通过 `RIN_BUILTIN_PLUGINS`、`RIN_PLUGINS` 与 `RIN_FORCE_PLUGINS` 在构建期静态裁剪或合入社区扩展；后台支持通过 GitHub App 配置（`plugins.github_app`）触发一键安装与部署。
+## 开箱即用的博客能力
 
-```mermaid
-flowchart TB
-    L1["Layer 1: 基础原语 (@openrin/contracts, i18n, markdown, db, ui, plugin-kernel)"]
-    L2["Layer 2: 边缘内核 (@openrin/edge-core: drivers, static, live, resources, worker)"]
-    L3["Layer 3: 共享核心与 SDK (@openrin/core, theme-sdk, admin-sdk)"]
-    L4["Layer 4: 主题与空壳服务端 (@openrin/theme-classic, @openrin/server)"]
-    L5["Layer 5: 插件工作区 (9 个 SDK 平台插件 + 12 个博客内置插件 + 社区/官方独立插件)"]
-    L6["Layer 6: 运行时宿主 (@openrin/web-host, @openrin/admin-app)"]
-    L1 --> L2 --> L3 --> L4 --> L5 --> L6
-```
+- **写作与内容组织**：完整 Markdown 编辑器、提示框、数学公式、Mermaid 图表、表格全屏查看、统一图片裁剪与封面、文章密码保护、可选多级分类与历史版本回滚，以及原生多语言版本维护。
+- **媒体与动态**：内置媒体库（支持 R2 / S3 签名直传与模糊占位图）、轻量动态时间线（Moments）以及带自助申请与头像本地化的友情链接。
+- **互动与检索**：嵌套评论与先审后发、评论冷却与 Turnstile 人机验证、读者回复/过审邮件提醒、Gravatar 头像镜像，以及基于全文索引的站内搜索。
+- **统计与 AI 工具**：隐私友好的 PV/UV 概览、访问与评论趋势图表，以及支持 Workers AI 或 OpenAI 兼容接口的自动摘要与批量翻译。
+- **开放与迁移**：自动生成 RSS / Atom / JSON Feed、`sitemap.xml` 与 `robots.txt`；支持 `.zip` 全量备份导入导出，以及 Markdown / WordPress XML 迁移。
+- **Agent 就绪**：内置个人访问令牌（`rin_pat_*`）与标准 Streamable HTTP MCP 服务端点（`/api/mcp`），可直连主流 AI 编程与写作客户端。
 
-## 4. 现代内容生态与 Agent 就绪
+## 30 秒选择你的路线
 
-- **原生四语国际化（i18n）**：内置 `zh-CN`、`zh-TW`、`en`、`ja` 四种语言支持，支持多语言路由前缀、本地化订阅源与 AI 辅助翻译。
-- **统一媒体选择器与交互式裁剪**：管理后台内置统一媒体库选择器与交互式裁剪组件，支持多规格图片变体与安全 SVG 清洗。
-- **开放订阅与标准备份**：原生提供 RSS（`/rss.xml`）、Atom（`/atom.xml`）、JSON Feed（`/feed.json`）、`/sitemap.xml` 及基于原生压缩流的 `.zip` 全量导出/导入备份。
-- **内置 Streamable HTTP MCP 与细粒度令牌**：通过 `/api/mcp` 提供标准 Model Context Protocol（Streamable HTTP / JSON-RPC 2.0）接口，插件可通过 `mcp.registerTool` / `mcp.registerApiTool` 暴露工具，并配合作用域受限的 API Token 安全对接外部 AI Agent 与 CLI 工具。
-
-## 下一步阅读
-
-- [架构说明](./architecture.md)：了解仓库分层与请求生命周期。
-- [边缘内核（`@openrin/edge-core`）](./edge-kernel.md)：深入了解 D1 隔离、`<cf-live>` 与声明式后台资源。
-- [静态页面加速](./r2-mirror.md)：配置静态页面加速与双桶安全隔离。
-- [插件架构概览](./plugins/overview.md)：编写自定义插件与主题。
+| 你的目标 | 推荐入口 |
+| :--- | :--- |
+| 首次部署一个全新的 Rin 博客 | [快速开始](./guide/quick-start.md)（交互式向导约 3 分钟完成） |
+| 从旧版 Rin v0.3.x（`legacy` 分支）升级 | [从 Rin v0.3.x 迁移](./guide/migration-v0.md) |
+| 了解日常写作、通知、缓存与后台功能 | [用户手册](./guide/user-handbook.md) |
+| 为站点安装官方或社区插件与主题 | [安装与管理插件](./guide/plugins.md) |
+| 开发自定义主题或功能插件 | [插件架构与清单](./plugins/overview.md) |
+| 深入理解分层架构、缓存与队列原理 | [架构说明](./architecture.md) · [边缘内核](./edge-kernel.md) · [静态页面加速](./r2-mirror.md) |

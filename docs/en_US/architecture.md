@@ -1,21 +1,23 @@
 # Architecture
 
-Rin runs on Cloudflare Workers and D1. A small runtime layer handles Cloudflare primitives, while posts, comments, search, media, and themes are all mounted as plugins on top of it. For a full capability overview, see [Core Features](./features.md).
+Rin runs on Cloudflare Workers and D1. A minimal edge kernel handles platform primitives while posts, comments, search, media, notifications, and themes are all mounted as plugins. For a user-facing product overview, see [Core Features](./features.md).
 
-## Repository Layout
+## Layered Architecture (Acyclic DAG)
 
-The workspace is organized as a strict downward Acyclic DAG across six layers:
+The codebase is organized as a strict downward Acyclic DAG across six layers:
 
-- **Layer 1 (Foundation packages)**: `@openrin/contracts`, `@openrin/jsx`, `@openrin/i18n`, `@openrin/markdown`, `@openrin/db`, `@openrin/ui` (Vue 3, `./ssr`, and `./dom`), and `@openrin/plugin-kernel` provide validation schemas, Sync Micro-JSX, translations, Markdown rendering and sanitization, database helpers, UI primitives, and plugin lifecycles with dependency injection.
-- **Layer 2 (Edge kernel)**: `@openrin/edge-core` wraps Cloudflare D1, R2, background tasks, page caching, declarative Admin resources, and `<cf-live>` live fragments (see [Edge Kernel](./edge-kernel.md)).
-- **Layer 3 (Core & SDKs)**: `@openrin/core`, `@openrin/theme-sdk`, `@openrin/admin-runtime`, and `@openrin/admin-ui` (from `openRin/sdk`) plus `@openrin/blog-core` (local blog fast-readers, FTS/tags, and `@openrin/db` table types).
-- **Layer 4 (Themes & server shell)**: `@openrin/theme-classic` provides the default blog theme, and `@openrin/server` provides the empty-shell API runtime.
-- **Layer 5 (Plugins layer)**: 9 platform core plugins from `openRin/sdk` (`admin-console`, `auth`, `turnstile`, `oauth-oidc`, `renderer-jsx`, `themes`, `notifications`, `modules`, `mcp`) and 12 built-in blog plugins in `plugins/*` (`entries`, `media`, `tags`, `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`, `r2-mirror`; with `admin-console`, `auth`, `entries`, `renderer-jsx`, and `modules` locked, and `entries` owning `/v1/entries` plus blog SSR routes), bundled alongside standalone official and community plugins (such as `openRin/plugin-db-migrator`) via `RIN_PROFILE`, `RIN_BUILTIN_PLUGINS`, and `RIN_PLUGINS` (see [Architecture & Manifest](./plugins/overview.md)).
-- **Layer 6 (Runtime hosts)**: Driven by `rin.config.ts` and `@openrin/cli`, generating `.rin/generated/*` to mount `@openrin/web-host` at the edge (`fetch`, `scheduled`, `queue`, and `email` handlers with `worker-hooks.ts` wiring static page cache, feeds, and sitemap hooks) and `@openrin/admin-app` (the dynamic Vue 3 Admin SPA under `/admin/`).
+| Layer | Packages & Directories | Responsibilities |
+| :---: | :--- | :--- |
+| Layer 1 | `@openrin/contracts`, `jsx`, `i18n`, `markdown`, `db`, `ui` (Vue 3 / `./ssr` / `./dom`), `plugin-kernel` | Validation, Sync Micro-JSX, i18n, Markdown compilation & sanitization, DB helpers, UI primitives, plugin lifecycle & DI |
+| Layer 2 | `@openrin/edge-core` | D1 isolation & KV ownership, storage, queues, caching, declarative Admin resources, and `<cf-live>` fragments (see [Edge Core](./edge-kernel.md)) |
+| Layer 3 | `@openrin/core`, `theme-sdk`, `admin-runtime`, `admin-ui` (SDK); `@openrin/blog-core` (Rin) | Domain-agnostic core runtime & SDKs, plus blog D1 fast-readers, FTS/tag helpers, and table type augmentations |
+| Layer 4 | `@openrin/theme-classic`, `@openrin/server` | Default classic theme and empty-shell API runtime (themes never import D1 / `cloudflare:workers`) |
+| Layer 5 | 9 SDK platform plugins + 14 built-in blog plugins + standalone official/community plugins | Listed below; bundled statically via `rin.plugin.json` (`manifestVersion: 2`) and `RIN_PLUGINS` |
+| Layer 6 | `@openrin/web-host`, `@openrin/admin-app` | Driven by `rin.config.ts` & `@openrin/cli` into `.rin/generated/*`: edge `fetch`/`scheduled`/`queue`/`email` entrypoints and `/admin/` dynamic SPA |
 
-Community themes (such as [Shiue](https://github.com/openRin/theme-shiue)) and plugins live in their own repositories and are bundled in at build time via `RIN_PLUGINS`.
-
-> **Standalone SDK Repository ([`openRin/sdk`](https://github.com/openRin/sdk)) & Publishable Blog Preset**: All 25 shared packages (foundation primitives, edge kernel, core/theme/admin runtimes, empty-shell server, 9 platform core plugins, `@openrin/web-host`, `@openrin/admin-app`, and `@openrin/cli`) are maintained and published from `openRin/sdk` and consumed at exact pinned npm versions. In parallel, `openRin/Rin` publishes all 15 blog domain packages (`@openrin/blog-core`, `@openrin/blog-admin`, `@openrin/theme-classic`, and 12 `@openrin/plugin-*` blog plugins) plus the all-in-one `@openrin/preset-blog` package across 4 npm release channels (`release`/`latest`, `rc`, `alpha`, `nightly`; `dev` is source-only on `main`), powering the sole official user template repository [`openRin/rin-template`](https://github.com/openRin/rin-template) with a single dependency and `RIN_VERSION`.
+- **9 Platform Core Plugins (`openRin/sdk`)**: `admin-console`, `auth`, `turnstile`, `oauth-oidc`, `renderer-jsx`, `themes`, `notifications`, `modules`, `mcp`.
+- **14 Built-in Blog Plugins (`openRin/Rin` `plugins/*`)**: `entries`, `media`, `tags`, `categories`, `revisions`, `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`, `r2-mirror` (`entries` owns `/v1/entries` and blog SSR routes).
+- **5 Locked Core Plugins**: `admin-console`, `auth`, `entries`, `renderer-jsx`, `modules`.
 
 ```mermaid
 flowchart TB
@@ -23,19 +25,27 @@ flowchart TB
     L2["Layer 2: Edge Kernel (@openrin/edge-core)"]
     L3["Layer 3: Core & SDKs (@openrin/core, theme-sdk, admin-runtime, admin-ui, blog-core)"]
     L4["Layer 4: Themes & Server Shell (@openrin/theme-classic, @openrin/server)"]
-    L5["Layer 5: Plugins (9 SDK Platform + 12 Built-in Blog + Community/Official Plugins)"]
+    L5["Layer 5: Plugins (9 SDK Platform + 14 Built-in Blog + Community/Official Plugins)"]
     L6["Layer 6: Runtime Hosts (@openrin/web-host, @openrin/admin-app)"]
     L1 --> L2 --> L3 --> L4 --> L5 --> L6
 ```
 
-## How Requests Are Handled
+### Repository & Publishing Boundaries
 
-1. Static bundles (`/assets/*`, `/fonts/*`) and Admin static assets (`/admin/*`) are served directly by Cloudflare's free Workers Static Assets (`ASSETS`) with `immutable` caching (0 Worker requests and 0 duplicated files in R2), while Admin SPA fallback routes hit the Worker to inject the live site favicon.
-2. Public pages (post HTML, feeds, and `/sitemap.xml`) are served from the edge cache and automatically invalidated when content changes. If [Static Page Cache](./r2-mirror.md) is enabled (pre-rendering public pages as static HTML in Cloudflare R2), public reads go directly through CDN and R2 instead, and deploys automatically trigger a background refresh whenever client asset hashes change.
-3. Small dynamic parts inside a static page (such as view counts) load on demand through `/_live/boot.js`, `/_live/batch`, and `/_live/f`.
-4. `/api/*` and admin actions route to the server plugins; when a public page misses the cache, the server loads the renderer and active theme to build the HTML.
+| Repository | Role | Published Packages & Channels |
+| :--- | :--- | :--- |
+| [`openRin/sdk`](https://github.com/openRin/sdk) | Domain-agnostic SDK & CLI | 25 shared packages (foundation, edge kernel, core/theme/admin runtimes, server shell, 9 platform plugins, `web-host`, `admin-app`, `cli`), pinned by exact version |
+| [`openRin/Rin`](https://github.com/openRin/Rin) | Blog domain & preset | `@openrin/blog-core`, `@openrin/blog-admin`, `@openrin/theme-classic`, 14 blog plugin packages, and `@openrin/preset-blog` (4 npm channels: `release`/`latest`, `rc`, `alpha`, `nightly`; `dev` is source-only on `main`) |
+| [`openRin/rin-template`](https://github.com/openRin/rin-template) | Sole official user install repo | Single `@openrin/preset-blog` dependency driven by `RIN_VERSION` |
 
-Reading pages without interactive widgets ship without module scripts.
+Community themes (such as [Shiue](https://github.com/openRin/theme-shiue)) and standalone official plugins (such as [`openRin/plugin-db-migrator`](https://github.com/openRin/plugin-db-migrator)) live in independent repositories and are bundled at build time via `RIN_PLUGINS`.
+
+## Request Lifecycle
+
+1. Static bundles (`/assets/*`, `/fonts/*`) and Admin static files (`/admin/*`) are served directly by Cloudflare's free Workers Static Assets (`ASSETS`) with `immutable` caching (0 Worker requests, 0 duplicated files in R2); SPA fallback routes hit the Worker to inject the live site favicon.
+2. Public pages (HTML, feeds, `sitemap.xml`) hit edge cache or [Static Page Cache](./r2-mirror.md) (R2 + CDN).
+3. Small dynamic regions (like view counts) load lazily via `/_live/boot.js`, `/_live/batch`, and `/_live/f`; reading pages without interactive widgets ship zero module JS.
+4. `/api/*`, `/api/mcp`, and Admin actions route to server plugins; cache misses load the renderer and active theme on demand for SSR.
 
 ```mermaid
 flowchart TD
@@ -51,9 +61,24 @@ flowchart TD
     SSR --> Store["Store in Cache API & Return"]
 ```
 
-## Database, Queue, and Optional Bindings
+## Database, Queue, and Workers-Native APIs
 
-Rin runs on Cloudflare's Free Tier with a D1 database (`DB`) and a Cloudflare Queue (`TASK_QUEUE`, `max_batch_size: 1`). Every heavy task—Markdown/HTML compilation (`HTMLRewriter` sanitization), AI summaries & batch translation, media URL rewrites (`media:rewrite-urls`), chunked static page cache rebuilds, native `CompressionStream` archive processing, and unified notifications (Webhook / Resend / Cloudflare Email Sending)—executes in Queue invocations with a fresh 10ms CPU budget (zero `waitUntil`), ensuring identical behavior across the Admin browser, CLI, and MCP clients. Site-wide mutations (theme switches, site settings, module toggles) mark the static cache dirty (`_rin_mirror_dirty.json`) for a single manual one-click refresh rather than triggering repeated full rebuilds. The Worker also exposes an `email()` handler (`EmailService` + `API_EMAIL_PLUGIN_IDS` AOT dispatch) for Cloudflare Email Routing plugins such as `openrin/plugin-mailbox`. Passwords use native `node:crypto` `scrypt`, and media uploads support signed R2/S3 `PUT` URLs (`presign` → `PUT` → `complete`).
+Rin targets Cloudflare's Free Tier with only **`DB` (D1)** and **`TASK_QUEUE` (Queue, `max_batch_size: 1`)** required. Production code bans `waitUntil`—every heavy operation runs in Queue invocations with a fresh 10ms CPU budget, guaranteeing identical behavior across Admin, CLI, and MCP clients.
+
+### `TASK_QUEUE` Job Types
+
+- Markdown compilation and native `HTMLRewriter` sanitization
+- AI summaries and batch multilingual translation
+- Bulk media URL rewriting (`media:rewrite-urls`)
+- Incremental static page sync and chunked rebuilds (`mirror:render-batch` → `mirror:finalize`; site-wide changes write `_rin_mirror_dirty.json` for one-click refresh)
+- Unified notification delivery (Webhook / Resend / Cloudflare Email Sending) and edge cache invalidation
+
+### Workers-Native Primitives & Handlers
+
+- **Security & hashing**: `sanitizeRenderedHtml` (native `HTMLRewriter`), `node:crypto` `scrypt` (`N=1024, r=8, p=1`), and `timingSafeEqual`
+- **Compression & storage**: `.zip` archives via native `CompressionStream("deflate-raw")`, signed R2/S3 uploads (`presign` → `PUT` → `complete`)
+- **Inbound email hook**: `email()` Worker handler (`EmailService` + `API_EMAIL_PLUGIN_IDS` AOT dispatch) powering plugins such as `openRin/plugin-mailbox`
+- **Read-after-write consistency**: With D1 read replication enabled, writes attach a short session bookmark (`rin_d1_bm`) so immediate refreshes always read fresh state
 
 ```mermaid
 flowchart LR
@@ -66,13 +91,19 @@ flowchart LR
     WorkerQ --> Purge["Invalidate Edge Epoch & Isolate Caches"]
 ```
 
-When D1 read replication is enabled, reads go to the nearest replica while writes carry a short session bookmark (`rin_d1_bm`) so newly saved edits appear right away.
+### Optional Bindings & Fallbacks
 
-If you bind extra Cloudflare services in the Dashboard—such as R2 (`MEDIA_BUCKET`), Workers AI (`AI`), Images (`IMAGES`), Rate Limiter, or Analytics Engine—Rin detects and uses them automatically at runtime. When they are not bound, Rin falls back cleanly without breaking core features.
+| Optional Binding | Unlocked Capability | Fallback When Unbound |
+| :--- | :--- | :--- |
+| `SITE_BUCKET` (R2) | Static Page Cache (CDN-served HTML) | Worker + Cache API edge caching |
+| `MEDIA_BUCKET` (R2) | Managed media & presigned PUT | S3-compatible object storage |
+| `AI` (Workers AI) | Free edge AI summaries & translation | OpenAI-compatible external API |
+| `IMAGES` (Cloudflare Images) | Server-side resizing & avatar compression | Browser Canvas compression for friend avatars |
+| `RATE_LIMITER` / `ANALYTICS_ENGINE` | Edge rate limiting & extended metrics | Bounded in-memory / D1 tracking without breaking core features |
 
 ## Related Docs
 
 - [Core Features](./features.md)
-- [Edge Kernel (`@openrin/edge-core`)](./edge-kernel.md)
+- [Edge Core](./edge-kernel.md)
 - [Static Page Cache](./r2-mirror.md)
-- [Plugin Architecture & Manifest](./plugins/overview.md)
+- [Architecture & Manifest](./plugins/overview.md)
