@@ -13,14 +13,14 @@ import type {
 } from "@openrin/blog-core/contracts";
 
 export const momentsApi = {
-  peekMoments(limit = 50, offset = 0): { items: MomentDTO[]; total: number } | undefined {
+  peekMoments(limit = 20, offset = 0): { items: MomentDTO[]; total: number } | undefined {
     return peekCache<{ items: MomentDTO[]; total: number }>(
       `/api/v1/moments?limit=${limit}&offset=${offset}`,
     );
   },
 
   listMoments(
-    limit = 50,
+    limit = 20,
     offset = 0,
     force = false,
   ): Promise<{ items: MomentDTO[]; total: number }> {
@@ -28,7 +28,7 @@ export const momentsApi = {
   },
 
   peekMoment(id: number): MomentDTO | undefined {
-    return this.peekMoments(50, 0)?.items.find((item) => item.id === id);
+    return this.peekMoments(20, 0)?.items.find((item) => item.id === id);
   },
 
   async getMoment(id: number): Promise<MomentDTO> {

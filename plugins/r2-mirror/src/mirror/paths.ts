@@ -156,6 +156,26 @@ export function classifyMirrorMutation(
   return { scope: "none" };
 }
 
+export const MOMENTS_PAGE_SIZE = 20;
+
+export function buildMomentsPaths(
+  locales: readonly string[],
+  defaultLocale: string,
+  totalMoments: number,
+  pageSize = MOMENTS_PAGE_SIZE,
+): string[] {
+  const paths = new Set<string>();
+  const totalPages = Math.max(1, Math.ceil(Math.max(0, totalMoments) / Math.max(1, pageSize)));
+  for (const loc of locales) {
+    const lp = (p: string) => buildLocalizedPath(p, loc as never, defaultLocale as never);
+    paths.add(lp("/moments"));
+    for (let p = 2; p <= totalPages; p += 1) {
+      paths.add(lp(`/moments/page/${p}`));
+    }
+  }
+  return [...paths];
+}
+
 export function buildCorePaths(
   locales: readonly string[],
   defaultLocale: string,

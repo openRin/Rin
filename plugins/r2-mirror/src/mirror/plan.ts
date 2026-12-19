@@ -1,7 +1,14 @@
-import { fetchSiteContextFast, isMissingTableError } from "@openrin/blog-core/fast-reader";
+import { fetchSiteContextFast } from "@openrin/blog-core/fast-reader";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { type RinEnv, resolveMirrorBucket } from "@openrin/server";
-import { buildCorePaths, entryToLocalizedPaths, publicPathToR2Key } from "./paths.ts";
+import {
+  buildCorePaths,
+  buildMomentsPaths,
+  entryToLocalizedPaths,
+  MOMENTS_PAGE_SIZE,
+  publicPathToR2Key,
+} from "./paths.ts";
+import { loadCategorySlugs, loadMomentsCount, MOMENTS_MIRROR_KEY_RE } from "./plan-queries.ts";
 import { readMirrorManifest, resolveMirrorDb } from "./storage.ts";
 import { type MirrorMutationHint, PUBLISHED_SQL, type PublishedEntryRow } from "./types.ts";
 
@@ -35,18 +42,6 @@ function chunkIds(ids: readonly number[], size = 80): number[][] {
   return chunks;
 }
 
-async function loadCategorySlugs(db: D1Database): Promise<string[]> {
-  try {
-    const res = await db
-      .prepare("SELECT slug FROM categories ORDER BY sort_order ASC, id ASC")
-      .all<{ slug: string }>();
-    return (res.results ?? []).map((r) => r.slug).filter(Boolean);
-  } catch (err) {
-    if (isMissingTableError(err)) return [];
-    throw err;
-  }
-}
-
 export async function prepareMirrorPlan(
   env: RinEnv,
   hint: MirrorMutationHint,
@@ -76,6 +71,17 @@ export async function prepareMirrorPlan(
     for (const row of (tagsRes?.results ?? []) as Array<{ slug: string }>) {
       for (const loc of enabledLocales) {
         paths.add(buildLocalizedPath(`/tags/${row.slug}`, loc as never, defaultLocale as never));
+      }
+    }
+    if (site.modules.moments) {
+      const totalMoments = await loadMomentsCount(db as unknown as D1Database);
+      for (const p of buildMomentsPaths(
+        enabledLocales,
+        defaultLocale,
+        totalMoments,
+        MOMENTS_PAGE_SIZE,
+      )) {
+        paths.add(p);
       }
     }
     if (site.modules.categories) {
@@ -115,10 +121,25 @@ export async function prepareMirrorPlan(
   const keySet = new Set(manifest.keys);
   const entryKeys = { ...manifest.entryKeys };
 
-  if (hint.scope === "moments" || hint.scope === "friends") {
-    const enabled = Boolean(site.modules[hint.scope]);
+  if (hint.scope === "moments") {
+    const enabled = Boolean(site.modules.moments);
+    const totalMoments = enabled ? await loadMomentsCount(db as unknown as D1Database) : 0;
+    const plannedPaths = enabled
+      ? buildMomentsPaths(enabledLocales, defaultLocale, totalMoments, MOMENTS_PAGE_SIZE)
+      : [];
+    const plannedKeys = new Set(plannedPaths.map(publicPathToR2Key));
+    for (const p of plannedPaths) {
+      pathsToWrite.add(p);
+    }
+    for (const existingKey of manifest.keys) {
+      if (MOMENTS_MIRROR_KEY_RE.test(existingKey) && !plannedKeys.has(existingKey)) {
+        keysToDelete.add(existingKey);
+      }
+    }
+  } else if (hint.scope === "friends") {
+    const enabled = Boolean(site.modules.friends);
     for (const loc of enabledLocales) {
-      const p = lp(`/${hint.scope}`, loc);
+      const p = lp("/friends", loc);
       if (enabled) pathsToWrite.add(p);
       else keysToDelete.add(publicPathToR2Key(p));
     }
@@ -240,6 +261,7 @@ export async function prepareMirrorPlan(
         if (
           p !== "/robots.txt" &&
           !p.endsWith("/moments") &&
+          !/\/moments\/page\/\d+$/.test(p) &&
           !p.endsWith("/friends") &&
           !p.endsWith("/search") &&
           !(!hasMissingEntry && p.endsWith("/tags"))
