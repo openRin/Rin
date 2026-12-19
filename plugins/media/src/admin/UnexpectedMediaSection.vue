@@ -16,11 +16,8 @@ import {
   RinRow,
 } from "@openrin/ui";
 import { Copy, ExternalLink, FileWarning, RefreshCw, Trash2 } from "lucide-vue-next";
-import {
-  formatBytes,
-  UNEXPECTED_MEDIA_PAGE_SIZE,
-  useUnexpectedMedia,
-} from "./use-unexpected-media.ts";
+import { formatBytes } from "./media-formatters.ts";
+import { UNEXPECTED_MEDIA_PAGE_SIZE, useUnexpectedMedia } from "./use-unexpected-media.ts";
 
 const {
   t,
@@ -55,7 +52,7 @@ const {
             {{ t("adminMedia.unexpectedBanner", { backend: storageBackend.toUpperCase(), prefix: scannedPrefix }) }}
           </span>
           <span class="rin-text" data-size="xs" data-tone="muted">
-            {{ t("adminMedia.unexpectedCountSize", { count: rows.length, size: formatBytes(totalBytes) }) }}
+            {{ t("adminMedia.unexpectedCountSize", { count: rows.length, size: formatBytes(totalBytes, true) }) }}
             <template v-if="truncated"> {{ t("adminMedia.unexpectedTruncated") }}</template>
           </span>
         </RinColumn>
@@ -115,7 +112,7 @@ const {
                 {{ item.key }}
               </span>
               <RinRow :gap="2" align="center" wrap class="rin-text" data-size="xs" data-tone="muted">
-                <span>{{ formatBytes(item.sizeBytes) }}</span>
+                <span>{{ formatBytes(item.sizeBytes, true) }}</span>
                 <span>{{ item.guessedMimeType }}</span>
                 <span v-if="item.lastModified">{{ formatIsoDateTime(item.lastModified) }}</span>
               </RinRow>

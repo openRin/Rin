@@ -6,18 +6,17 @@ import {
   v,
 } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
-import { isAdmin, SETTING_KEYS } from "@openrin/core";
-import type { TableRow } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
 import { AppError } from "@openrin/server/errors";
 import { isGenericBinaryMime, sniffImageMimeFromBytes } from "@openrin/server/image-mime";
 import { parseIdParam, safeFetchRemoteBytes } from "@openrin/server/utils";
 import { storeMediaVariants } from "../lib/media-compress-variants.ts";
-import { MAX_UPLOAD_BYTES, normalizeBlurHash } from "../lib/media-constants.ts";
+import { MAX_UPLOAD_BYTES, normalizeBlurHash, normalizeMime } from "../lib/media-constants.ts";
 import { storeUploadedImage } from "../lib/media-upload.ts";
 import {
   assertContentLengthWithin,
   assertValidVariantFile,
+  loadOwnedMediaAssetWithS3,
   parsePositiveDim,
   parseS3Config,
   parseVariantsFromBody,
@@ -46,7 +45,7 @@ export function registerMediaUploadRoutes(app: Router<ServerEnv>): void {
       }
 
       let bytes: Uint8Array;
-      let fallbackMime = input.mimeType?.split(";")[0]?.trim().toLowerCase() ?? "";
+      let fallbackMime = normalizeMime(input.mimeType);
       let filename = input.filename?.trim() || "upload.png";
 
       if (input.dataBase64) {
@@ -87,7 +86,7 @@ export function registerMediaUploadRoutes(app: Router<ServerEnv>): void {
           throw new AppError("VALIDATION_ERROR", 400, "media.fileSizeRange");
         }
         if (!fallbackMime) {
-          fallbackMime = remoteCt.split(";")[0]?.trim().toLowerCase() ?? "";
+          fallbackMime = normalizeMime(remoteCt);
         }
         bytes = fetchedBytes;
         if (!input.filename) {
@@ -142,19 +141,7 @@ export function registerMediaUploadRoutes(app: Router<ServerEnv>): void {
     const id = parseIdParam(c, "id", "media.invalidId");
     const db = c.get("db");
 
-    const lookupBatch = await db.batch([
-      db.prepare("SELECT * FROM media_assets WHERE id = ? LIMIT 1").bind(id),
-      db
-        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
-        .bind(SETTING_KEYS.STORAGE_S3),
-    ]);
-    const asset = lookupBatch[0]?.results?.[0] as TableRow<"media_assets"> | undefined;
-    if (!asset) {
-      throw new AppError("NOT_FOUND", 404, "media.notFound");
-    }
-    if (asset.uploader_id !== user.id && !isAdmin(user.role)) {
-      throw new AppError("FORBIDDEN", 403, "media.cannotDeleteOther");
-    }
+    const { asset, rawS3Json } = await loadOwnedMediaAssetWithS3(db, id, user);
 
     assertContentLengthWithin(c.req.header("content-length"), MAX_UPLOAD_BYTES * 2);
     const body = await c.req.parseBody();
@@ -175,14 +162,10 @@ export function registerMediaUploadRoutes(app: Router<ServerEnv>): void {
       }
     }
 
-    const s3Cfg = parseS3Config(
-      (lookupBatch[1]?.results?.[0] as { value_json?: string } | undefined)?.value_json,
-    );
+    const s3Cfg = parseS3Config(rawS3Json);
 
     const rawDetectedMime =
-      typeof body.detectedMimeType === "string"
-        ? body.detectedMimeType.split(";")[0]?.trim().toLowerCase()
-        : undefined;
+      typeof body.detectedMimeType === "string" ? normalizeMime(body.detectedMimeType) : "";
     const validDetectedMime =
       rawDetectedMime &&
       isGenericBinaryMime(asset.mime_type) &&

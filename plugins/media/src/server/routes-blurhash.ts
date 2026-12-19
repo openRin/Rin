@@ -16,6 +16,11 @@ const MAX_BATCH_ITEMS = 50;
 
 const RASTER_MIMES_SQL = RASTER_BLURHASH_MIMES.map((m) => `'${m}'`).join(", ");
 
+function parseQueryInt(raw: string | undefined): number {
+  const parsed = Number.parseInt(raw ?? "", 10);
+  return Number.isFinite(parsed) ? parsed : Number.NaN;
+}
+
 const BlurhashBatchSchema = v.object({
   items: v.pipe(
     v.array(
@@ -51,12 +56,12 @@ export function registerMediaBlurhashRoutes(app: Router<ServerEnv>): void {
     const rawDb = c.get("rawDb");
     const admin = isAdmin(user.role);
 
-    const rawLimit = Number.parseInt(c.req.query("limit") ?? "", 10);
+    const rawLimit = parseQueryInt(c.req.query("limit"));
     const limit = Number.isFinite(rawLimit)
       ? Math.max(1, Math.min(MAX_MISSING_LIMIT, rawLimit))
       : DEFAULT_MISSING_LIMIT;
 
-    const rawAfterId = Number.parseInt(c.req.query("afterId") ?? "", 10);
+    const rawAfterId = parseQueryInt(c.req.query("afterId"));
     const afterId = Number.isFinite(rawAfterId) && rawAfterId > 0 ? rawAfterId : 0;
 
     const baseWhereParts = [

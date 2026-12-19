@@ -5,10 +5,20 @@ import { SETTING_KEY_TO_KIND } from "./media-live-refs.ts";
 import { flushStatements } from "./media-url-rewrite-job.ts";
 import {
   extractLegacyHostFromAssetUrl,
+  type MediaUrlRewriteOptions,
   rewriteJsonValueMediaUrls,
   rewriteMediaUrlsInText,
   rewriteSingleMediaUrl,
 } from "./media-url-rewrite-utils.ts";
+
+async function queryAllOrEmpty<T>(run: () => Promise<D1Result<T>>): Promise<T[] | null> {
+  try {
+    return (await run()).results ?? [];
+  } catch (err) {
+    if (isMissingTableError(err)) return null;
+    throw err;
+  }
+}
 
 export async function runAssetsOrVariantsStage(
   db: D1Database,
@@ -18,17 +28,13 @@ export async function runAssetsOrVariantsStage(
   oldHostsSet: Set<string>,
 ): Promise<{ hasMore: boolean; updated: number }> {
   const limit = 80;
-  let rows: Array<{ id: number; key: string; url: string }> = [];
-  try {
-    const res = await db
+  const rows = await queryAllOrEmpty(() =>
+    db
       .prepare(`SELECT id, key, url FROM ${table} ORDER BY id ASC LIMIT ? OFFSET ?`)
       .bind(limit, offset)
-      .all<{ id: number; key: string; url: string }>();
-    rows = res.results ?? [];
-  } catch (err) {
-    if (isMissingTableError(err)) return { hasMore: false, updated: 0 };
-    throw err;
-  }
+      .all<{ id: number; key: string; url: string }>(),
+  );
+  if (!rows) return { hasMore: false, updated: 0 };
 
   const stmts: D1PreparedStatement[] = [];
   for (const row of rows) {
@@ -43,29 +49,24 @@ export async function runAssetsOrVariantsStage(
   return { hasMore: rows.length === limit, updated: stmts.length };
 }
 
-export async function runLightStage(
-  db: D1Database,
-  opts: { targetHost: string; oldHosts: string[]; siteOrigin: string },
-): Promise<number> {
+export async function runLightStage(db: D1Database, opts: MediaUrlRewriteOptions): Promise<number> {
   const stmts: D1PreparedStatement[] = [];
   const nowIso = new Date().toISOString();
 
-  try {
-    const friendsRes = await db
+  const friends = await queryAllOrEmpty(() =>
+    db
       .prepare("SELECT id, avatar_url FROM friends WHERE avatar_url != ''")
-      .all<{ id: number; avatar_url: string }>();
-    for (const f of friendsRes.results ?? []) {
-      const next = rewriteSingleMediaUrl(f.avatar_url, opts);
-      if (next !== f.avatar_url) {
-        stmts.push(
-          db
-            .prepare("UPDATE friends SET avatar_url = ?, updated_at = ? WHERE id = ?")
-            .bind(next, nowIso, f.id),
-        );
-      }
+      .all<{ id: number; avatar_url: string }>(),
+  );
+  for (const f of friends ?? []) {
+    const next = rewriteSingleMediaUrl(f.avatar_url, opts);
+    if (next !== f.avatar_url) {
+      stmts.push(
+        db
+          .prepare("UPDATE friends SET avatar_url = ?, updated_at = ? WHERE id = ?")
+          .bind(next, nowIso, f.id),
+      );
     }
-  } catch (err) {
-    if (!isMissingTableError(err)) throw err;
   }
 
   const usersRes = await db
@@ -110,18 +111,11 @@ export async function runLightStage(
 export async function runMomentsStage(
   db: D1Database,
   offset: number,
-  opts: { targetHost: string; oldHosts: string[]; siteOrigin: string },
+  opts: MediaUrlRewriteOptions,
 ): Promise<{ hasMore: boolean; updated: number }> {
   const limit = 25;
-  let rows: Array<{
-    id: number;
-    content_md: string;
-    rendered_html: string;
-    media_json: string;
-    translations_json: string;
-  }> = [];
-  try {
-    const res = await db
+  const rows = await queryAllOrEmpty(() =>
+    db
       .prepare(
         "SELECT id, content_md, rendered_html, media_json, translations_json FROM moments ORDER BY id ASC LIMIT ? OFFSET ?",
       )
@@ -132,12 +126,9 @@ export async function runMomentsStage(
         rendered_html: string;
         media_json: string;
         translations_json: string;
-      }>();
-    rows = res.results ?? [];
-  } catch (err) {
-    if (isMissingTableError(err)) return { hasMore: false, updated: 0 };
-    throw err;
-  }
+      }>(),
+  );
+  if (!rows) return { hasMore: false, updated: 0 };
 
   const stmts: D1PreparedStatement[] = [];
   const nowIso = new Date().toISOString();
@@ -174,20 +165,16 @@ export async function runMomentsStage(
 export async function runCommentsStage(
   db: D1Database,
   offset: number,
-  opts: { targetHost: string; oldHosts: string[]; siteOrigin: string },
+  opts: MediaUrlRewriteOptions,
 ): Promise<{ hasMore: boolean; updated: number }> {
   const limit = 40;
-  let rows: Array<{ id: number; content: string }> = [];
-  try {
-    const res = await db
+  const rows = await queryAllOrEmpty(() =>
+    db
       .prepare("SELECT id, content FROM comments ORDER BY id ASC LIMIT ? OFFSET ?")
       .bind(limit, offset)
-      .all<{ id: number; content: string }>();
-    rows = res.results ?? [];
-  } catch (err) {
-    if (isMissingTableError(err)) return { hasMore: false, updated: 0 };
-    throw err;
-  }
+      .all<{ id: number; content: string }>(),
+  );
+  if (!rows) return { hasMore: false, updated: 0 };
 
   const stmts: D1PreparedStatement[] = [];
   for (const c of rows) {
@@ -203,7 +190,7 @@ export async function runCommentsStage(
 export async function runEntriesStage(
   db: D1Database,
   offset: number,
-  opts: { targetHost: string; oldHosts: string[]; siteOrigin: string },
+  opts: MediaUrlRewriteOptions,
 ): Promise<{ hasMore: boolean; updated: number }> {
   const limit = 15;
   const entriesRes = await db

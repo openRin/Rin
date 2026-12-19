@@ -61,6 +61,18 @@ export function useMediaCompress(params: {
     }
   }
 
+  function toastCompressSummary(generated: number, savedBytes: number, failed: number): void {
+    if (generated > 0) {
+      toast.success(
+        t("adminMedia.compressDone", { count: generated, size: formatBytes(savedBytes) }),
+      );
+    } else if (failed > 0) {
+      toast.error(t("adminMedia.compressFailed", { count: failed }));
+    } else {
+      toast.info(t("adminMedia.compressNone"));
+    }
+  }
+
   async function pollCompressStatus() {
     try {
       const res = await mediaApi.getBatchMediaCompressStatus();
@@ -78,18 +90,7 @@ export function useMediaCompress(params: {
         stopCompressPoll();
         compressing.value = false;
         await loadMedia(true);
-        if (job.generatedVariants > 0) {
-          toast.success(
-            t("adminMedia.compressDone", {
-              count: job.generatedVariants,
-              size: formatBytes(job.savedBytes),
-            }),
-          );
-        } else if (job.failed > 0) {
-          toast.error(t("adminMedia.compressFailed", { count: job.failed }));
-        } else {
-          toast.info(t("adminMedia.compressNone"));
-        }
+        toastCompressSummary(job.generatedVariants, job.savedBytes, job.failed);
       }
     } catch {
       stopCompressPoll();
@@ -158,15 +159,7 @@ export function useMediaCompress(params: {
         );
         await loadMedia(true);
         compressing.value = false;
-        if (variantsCount > 0) {
-          toast.success(
-            t("adminMedia.compressDone", { count: variantsCount, size: formatBytes(savedBytes) }),
-          );
-        } else if (failedCount > 0) {
-          toast.error(t("adminMedia.compressFailed", { count: failedCount }));
-        } else {
-          toast.info(t("adminMedia.compressNone"));
-        }
+        toastCompressSummary(variantsCount, savedBytes, failedCount);
         return;
       }
       startCompressPoll();

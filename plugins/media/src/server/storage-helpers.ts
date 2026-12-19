@@ -1,4 +1,6 @@
 import { MEDIA_VARIANT_PRESETS } from "@openrin/contracts";
+import { isAdmin, SETTING_KEYS } from "@openrin/core";
+import type { TableRow } from "@openrin/db";
 import { AppError } from "@openrin/server/errors";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "@openrin/server/settings-store";
 import { safeJsonParse } from "@openrin/server/utils";
@@ -98,4 +100,28 @@ export async function assertNoActiveCompressJob(rawDb: D1Database): Promise<void
   if (isBatchMediaCompressJobActive(activeJob)) {
     throw new AppError("CONFLICT", 409, "media.compressInProgress");
   }
+}
+
+export async function loadOwnedMediaAssetWithS3(
+  db: D1Database,
+  id: number,
+  user: { id: number; role: string },
+): Promise<{ asset: TableRow<"media_assets">; rawS3Json?: string }> {
+  const [assetRes, s3Res] = await db.batch([
+    db.prepare("SELECT * FROM media_assets WHERE id = ? LIMIT 1").bind(id),
+    db
+      .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+      .bind(SETTING_KEYS.STORAGE_S3),
+  ]);
+  const asset = assetRes?.results?.[0] as TableRow<"media_assets"> | undefined;
+  if (!asset) {
+    throw new AppError("NOT_FOUND", 404, "media.notFound");
+  }
+  if (asset.uploader_id !== user.id && !isAdmin(user.role)) {
+    throw new AppError("FORBIDDEN", 403, "media.cannotDeleteOther");
+  }
+  return {
+    asset,
+    rawS3Json: (s3Res?.results?.[0] as { value_json?: string } | undefined)?.value_json,
+  };
 }

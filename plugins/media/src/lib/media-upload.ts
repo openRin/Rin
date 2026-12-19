@@ -32,6 +32,25 @@ import {
   toMediaDto,
 } from "./media-constants.ts";
 
+export function buildMediaUploadKey(folder: string | undefined, ext: string): string {
+  const now = new Date();
+  const yyyy = now.getUTCFullYear();
+  const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
+  return joinStorageKey(folder ?? "", `uploads/${yyyy}/${mm}/${crypto.randomUUID()}.${ext}`);
+}
+
+export async function insertMediaAssetWithBlurhashFallback<
+  T extends Parameters<typeof insertRow<"media_assets">>[2] & { blurhash?: string },
+>(db: Parameters<typeof insertRow<"media_assets">>[0], rowData: T) {
+  try {
+    return await insertRow(db, "media_assets", rowData);
+  } catch (err) {
+    if (!rowData.blurhash || !isMissingBlurhashColumnError(err)) throw err;
+    const { blurhash: _drop, ...fallbackRowData } = rowData;
+    return await insertRow(db, "media_assets", fallbackRowData);
+  }
+}
+
 export {
   ALLOWED_IMAGE_MIME_TO_EXT,
   MAX_PUBLIC_AVATAR_BYTES,
@@ -99,9 +118,6 @@ export async function storeUploadedImage(
     }
   }
 
-  const now = new Date();
-  const yyyy = now.getUTCFullYear();
-  const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
   const [s3Cfg, rawR2Cache] = await Promise.all([
     options?.preloadedS3Cfg !== undefined
       ? Promise.resolve(options.preloadedS3Cfg)
@@ -112,10 +128,7 @@ export async function storeUploadedImage(
     normalizeR2CacheConfig(rawR2Cache).media,
     DEFAULT_MEDIA_CACHE_CONTROL,
   );
-  const key = joinStorageKey(
-    s3Cfg.s3Folder ?? "",
-    `uploads/${yyyy}/${mm}/${crypto.randomUUID()}.${ext}`,
-  );
+  const key = buildMediaUploadKey(s3Cfg.s3Folder, ext);
 
   const { url, backend } = await putStorageObject(
     c.env,
@@ -143,35 +156,24 @@ export async function storeUploadedImage(
 
   if (options?.deferDbInsert) {
     return {
-      asset: {
+      asset: toMediaDto({
         id: 0,
         key,
         url,
-        mimeType: file.type,
-        sizeBytes: file.size,
+        mime_type: file.type,
+        size_bytes: file.size,
         width: options.width ?? null,
         height: options.height ?? null,
         blurhash: validBlurhash,
-        storageBackend: backend,
-        uploaderId,
-        createdAt,
-        referenceCount: 0,
-        references: [],
-        categories: [],
-        variants: [],
-      },
+        storage_backend: backend,
+        uploader_id: uploaderId,
+        created_at: createdAt,
+      }),
       insertStmt: prepInsert(c.get("db"), "media_assets", rowData),
     };
   }
 
-  let inserted: Awaited<ReturnType<typeof insertRow<"media_assets">>>;
-  try {
-    inserted = await insertRow(c.get("db"), "media_assets", rowData);
-  } catch (err) {
-    if (!validBlurhash || !isMissingBlurhashColumnError(err)) throw err;
-    const { blurhash: _drop, ...fallbackRowData } = rowData;
-    inserted = await insertRow(c.get("db"), "media_assets", fallbackRowData);
-  }
+  const inserted = await insertMediaAssetWithBlurhashFallback(c.get("db"), rowData);
   const dto = toMediaDto(inserted);
 
   if (options?.pregeneratedVariants && options.pregeneratedVariants.length > 0) {
