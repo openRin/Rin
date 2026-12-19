@@ -581,4 +581,90 @@ describe("createCommentDrawer", () => {
 
     drawer.destroy();
   });
+
+  test("keeps trigger label unchanged during animated close transition while #comments is still in drawer", () => {
+    globalThis.window.matchMedia = () => ({ matches: false }) as MediaQueryList;
+    globalThis.IntersectionObserver = class {
+      constructor(cb: (entries: Array<{ isIntersecting: boolean }>) => void) {
+        ioCallback = cb;
+      }
+      observe() {}
+      disconnect() {}
+    } as unknown as typeof IntersectionObserver;
+
+    const inlineRect = { left: 0, right: 800, top: 1500, bottom: 2200, width: 800, height: 700 };
+    const drawerRect = { left: 0, right: 800, top: 60, bottom: 700, width: 800, height: 640 };
+    const { wrap, section } = setupPageWithComments("5", true);
+    section.rect = { ...inlineRect };
+    const origInsertBefore = wrap.insertBefore.bind(wrap);
+    wrap.insertBefore = (child: MockEl, ref: MockEl | null) => {
+      const res = origInsertBefore(child, ref);
+      if (child === section) section.rect = { ...inlineRect };
+      return res;
+    };
+
+    let closeFn: (() => void) | null = null;
+    let closeDelay = -1;
+    const origSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = ((fn: () => void, ms?: number) => {
+      closeFn = fn;
+      closeDelay = ms ?? 0;
+      return 1 as unknown as ReturnType<typeof setTimeout>;
+    }) as unknown as typeof setTimeout;
+
+    const drawer = createCommentDrawer({
+      rootSection: section as unknown as HTMLElement,
+      title: "评论",
+      openLabel: "查看评论",
+      backToTopLabel: "回到评论顶部",
+      closeLabel: "关闭评论",
+    });
+
+    try {
+      const tocBtn = drawer.tocTrigger as unknown as MockEl;
+      const tocLabel = tocBtn.querySelector(".rin-comments-toc-btn-label");
+      const fabBtn = drawer.fabTrigger as unknown as MockEl;
+      const fabLabel = fabBtn.querySelector(".rin-comments-fab-label");
+      const assertOpenLabel = () => {
+        expect(tocLabel?.textContent).toBe("查看评论");
+        expect(tocBtn.getAttribute("aria-label")).toBe("查看评论");
+        expect(fabLabel?.textContent).toBe("查看评论");
+        expect(fabBtn.getAttribute("aria-label")).toBe("查看评论");
+      };
+
+      assertOpenLabel();
+
+      // Open drawer: #comments moves into fixed drawer near viewport top and IO reports intersecting
+      drawer.open(tocBtn as unknown as HTMLElement);
+      section.rect = { ...drawerRect };
+      ioCallback?.([{ isIntersecting: true }]);
+      emitWin("scroll");
+      assertOpenLabel();
+
+      // Close drawer (animated 220ms): #comments remains inside drawer until finalizeClose
+      drawer.close();
+      expect(drawer.isOpen()).toBe(false);
+      expect(closeDelay).toBe(220);
+      expect(drawer.body.contains(section as unknown as Node)).toBe(true);
+      assertOpenLabel();
+
+      // Scroll and IO events firing mid-transition must not flash "回到评论顶部"
+      ioCallback?.([{ isIntersecting: true }]);
+      emitWin("scroll");
+      assertOpenLabel();
+
+      // Run finalizeClose: restores #comments to inlineRect (top: 1500) and resets commentsVisible
+      expect(closeFn).not.toBeNull();
+      (closeFn as unknown as () => void)();
+      expect(drawer.body.contains(section as unknown as Node)).toBe(false);
+      assertOpenLabel();
+
+      // Subsequent scroll event after close still reports "查看评论"
+      emitWin("scroll");
+      assertOpenLabel();
+    } finally {
+      globalThis.setTimeout = origSetTimeout;
+      drawer.destroy();
+    }
+  });
 });
