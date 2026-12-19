@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { AdminBatchBar, AdminBatchControls, AdminListState } from "@openrin/admin-ui";
+import {
+  AdminBatchBar,
+  AdminBatchControls,
+  AdminListState,
+  AdminPagination,
+} from "@openrin/admin-ui";
 import type { CommentStatus } from "@openrin/blog-core/contracts";
 import {
   RinBadge,
@@ -14,11 +19,13 @@ import { ArrowLeft, Check, ExternalLink, Trash2, X } from "lucide-vue-next";
 import CommentEditDialog from "./CommentEditDialog.vue";
 import CommentEntrySummariesList from "./CommentEntrySummariesList.vue";
 import CommentItemCard from "./CommentItemCard.vue";
-import { useCommentsPage } from "./use-comments-page.ts";
+import { ADMIN_COMMENTS_PAGE_SIZE, useCommentsPage } from "./use-comments-page.ts";
 
 const {
   t,
   filter,
+  page,
+  total,
   selectedEntryId,
   viewMode,
   items,
@@ -37,6 +44,7 @@ const {
   editContent,
   savingEdit,
   statusLabel,
+  goToPage,
   selectFilter,
   switchViewMode,
   openEntryComments,
@@ -189,6 +197,15 @@ const {
         @approve="moderate(c.id, 'approved')"
       />
     </AdminListState>
+
+    <AdminPagination
+      v-if="!(viewMode === 'entries' && selectedEntryId === null)"
+      :page="page"
+      :page-size="ADMIN_COMMENTS_PAGE_SIZE"
+      :total="total"
+      :loading="loading"
+      @change="void goToPage($event)"
+    />
 
     <AdminBatchBar
       :open="batch.hasSelection.value"

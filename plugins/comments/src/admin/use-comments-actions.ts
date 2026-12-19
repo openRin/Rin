@@ -28,15 +28,26 @@ export function useCommentsActions(params: {
     opts: { fallbackError: string; onOptimistic?: () => void; onRollback?: () => void },
   ) => Promise<boolean>;
   loadEntrySummaries: (force?: boolean) => Promise<void>;
+  onAfterListShrink?: (removedCount: number) => Promise<void> | void;
 }) {
-  const { t, items, filter, selectedEntryId, batch, optimisticRemove, loadEntrySummaries } = params;
+  const {
+    t,
+    items,
+    filter,
+    selectedEntryId,
+    batch,
+    optimisticRemove,
+    loadEntrySummaries,
+    onAfterListShrink,
+  } = params;
 
   async function moderate(id: number, status: CommentStatus) {
     const idx = items.value.findIndex((item) => item.id === id);
     if (idx === -1) return;
     const prev = items.value[idx];
     if (!prev) return;
-    if (filter.value && filter.value !== status) {
+    const removedFromView = Boolean(filter.value && filter.value !== status);
+    if (removedFromView) {
       items.value.splice(idx, 1);
       batch.removeFromSelection(id);
     } else {
@@ -45,6 +56,7 @@ export function useCommentsActions(params: {
     try {
       await commentsApi.moderateComment(id, status);
       if (selectedEntryId.value !== null) void loadEntrySummaries(true);
+      if (removedFromView) await onAfterListShrink?.(1);
     } catch (err) {
       const currentIdx = items.value.findIndex((item) => item.id === id);
       if (currentIdx !== -1) items.value[currentIdx] = prev;
@@ -78,6 +90,7 @@ export function useCommentsActions(params: {
     if (ok) {
       batch.removeFromSelection(id);
       if (selectedEntryId.value !== null) void loadEntrySummaries(true);
+      await onAfterListShrink?.(1);
     }
   }
 
@@ -88,6 +101,7 @@ export function useCommentsActions(params: {
     try {
       const res = await commentsApi.batchComments({ ids, action });
       const affected = new Set(res.affectedIds.length > 0 ? res.affectedIds : ids);
+      let shrunkBy = 0;
       if (action === "delete") {
         items.value = items.value
           .filter((item) => !affected.has(item.id))
@@ -96,11 +110,14 @@ export function useCommentsActions(params: {
               ? { ...item, parentId: null }
               : item,
           );
+        shrunkBy = res.affectedCount || affected.size;
         toast.success(t("adminComments.batchDeleted", { count: res.affectedCount }));
       } else {
         const nextStatus: CommentStatus = action === "approve" ? "approved" : "rejected";
         if (filter.value && filter.value !== nextStatus) {
+          const prevLen = items.value.length;
           items.value = items.value.filter((item) => !affected.has(item.id));
+          shrunkBy = prevLen - items.value.length;
         } else {
           items.value = items.value.map((item) =>
             affected.has(item.id) ? { ...item, status: nextStatus } : item,
@@ -114,6 +131,7 @@ export function useCommentsActions(params: {
       }
       batch.clearSelection();
       if (selectedEntryId.value !== null) void loadEntrySummaries(true);
+      if (shrunkBy > 0) await onAfterListShrink?.(shrunkBy);
     } catch (err) {
       toastApiError(err, t("common.error"));
     } finally {

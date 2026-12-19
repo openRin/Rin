@@ -15,9 +15,6 @@ export const momentsAdmin = {
     batchDelete: "批次刪除",
     batchDeleted: "已刪除 {{count}} 則動態",
     visitPage: "造訪動態頁",
-    prevPage: "上一頁",
-    nextPage: "下一頁",
-    pageInfo: "第 {{page}} / {{totalPages}} 頁",
   },
   adminConfirm: {
     deleteMomentTitle: "刪除動態",

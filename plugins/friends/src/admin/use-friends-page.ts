@@ -17,6 +17,8 @@ import {
 } from "./use-friends-actions.ts";
 import { useFriendsReorder } from "./use-friends-reorder.ts";
 
+export const ADMIN_FRIENDS_PAGE_SIZE = 20;
+
 export interface FriendFormState {
   name: string;
   siteUrl: string;
@@ -76,10 +78,30 @@ export function useFriendsPage() {
     errorMessage: () => t("adminFriends.loadFailed"),
   });
 
+  const page = ref(1);
+  const totalPages = computed(() =>
+    Math.max(1, Math.ceil(items.value.length / ADMIN_FRIENDS_PAGE_SIZE)),
+  );
+  const pagedItems = computed(() => {
+    const start = (page.value - 1) * ADMIN_FRIENDS_PAGE_SIZE;
+    return items.value.slice(start, start + ADMIN_FRIENDS_PAGE_SIZE);
+  });
+
+  watch(
+    () => items.value.length,
+    () => {
+      if (page.value > totalPages.value) page.value = totalPages.value;
+    },
+  );
+
   watch(
     [highlightedId, () => items.value.length],
     async ([id]) => {
       if (!id) return;
+      const idx = items.value.findIndex((item) => item.id === id);
+      if (idx !== -1) {
+        page.value = Math.floor(idx / ADMIN_FRIENDS_PAGE_SIZE) + 1;
+      }
       await nextTick();
       document
         .getElementById(`friend-${id}`)
@@ -88,9 +110,16 @@ export function useFriendsPage() {
     { immediate: true },
   );
 
-  const batch = useBatchSelection(items, {
+  const batch = useBatchSelection(pagedItems, {
     isBusy: () => checking.value || localizingAvatars.value || reorder.reordering.value,
   });
+
+  function goToPage(nextPage: number) {
+    const clamped = Math.max(1, Math.min(totalPages.value, Math.floor(nextPage)));
+    if (clamped === page.value) return;
+    page.value = clamped;
+    batch.clearSelection();
+  }
   const reorder = useFriendsReorder({
     t,
     items,
@@ -225,13 +254,17 @@ export function useFriendsPage() {
     noticeDialogOpen,
     noticeMd,
     savingNotice,
+    page,
+    totalPages,
     items,
+    pagedItems,
     loading,
     hasLoaded,
     batch,
     canBatchApprove,
     canBatchReject,
     canBatchLocalize,
+    goToPage,
     openCreateDialog,
     openEditDialog,
     saveFriend,

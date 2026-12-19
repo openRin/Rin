@@ -1,15 +1,12 @@
 <script setup lang="ts">
+import { formatIsoDateTime } from "@openrin/admin-runtime";
 import {
-  copyWithToast,
-  formatIsoDateTime,
-  toastApiError,
-  useAdminI18n,
-  useBatchSelection,
-} from "@openrin/admin-runtime";
-import { AdminBatchBar, AdminBatchControls, AdminListState } from "@openrin/admin-ui";
-import type { UnexpectedMediaFileDTO } from "@openrin/contracts";
+  AdminBatchBar,
+  AdminBatchControls,
+  AdminListState,
+  AdminPagination,
+} from "@openrin/admin-ui";
 import {
-  confirmDialog,
   RinButton,
   RinCallout,
   RinCard,
@@ -17,118 +14,32 @@ import {
   RinColumn,
   RinImage,
   RinRow,
-  toast,
 } from "@openrin/ui";
 import { Copy, ExternalLink, FileWarning, RefreshCw, Trash2 } from "lucide-vue-next";
-import { computed, onMounted, ref } from "vue";
-import { mediaApi } from "./api.ts";
+import {
+  formatBytes,
+  UNEXPECTED_MEDIA_PAGE_SIZE,
+  useUnexpectedMedia,
+} from "./use-unexpected-media.ts";
 
-interface UnexpectedMediaRow extends UnexpectedMediaFileDTO {
-  id: string;
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
-const { t } = useAdminI18n();
-const loading = ref(false);
-const hasLoaded = ref(false);
-const storageBackend = ref<"r2" | "s3" | "none">("none");
-const scannedPrefix = ref("");
-const truncated = ref(false);
-const rawItems = ref<UnexpectedMediaFileDTO[]>([]);
-
-const rows = computed<UnexpectedMediaRow[]>(() =>
-  rawItems.value.map((item) => ({ ...item, id: item.key })),
-);
-const totalBytes = computed(() => rawItems.value.reduce((acc, item) => acc + item.sizeBytes, 0));
-
-const batch = useBatchSelection(rows);
-
-async function scan(force = false) {
-  loading.value = true;
-  try {
-    const res = await mediaApi.listUnexpectedMedia(force);
-    rawItems.value = res.items;
-    storageBackend.value = res.storageBackend;
-    scannedPrefix.value = res.prefix || "/";
-    truncated.value = res.truncated;
-    hasLoaded.value = true;
-    batch.pruneSelection();
-  } catch (err) {
-    toastApiError(err, t("common.error"));
-  } finally {
-    loading.value = false;
-  }
-}
-
-onMounted(() => {
-  void scan(false);
-});
-
-async function copyKey(key: string) {
-  await copyWithToast(key, {
-    success: t("common.copied"),
-    error: t("common.copyFailed"),
-  });
-}
-
-async function confirmDeleteOne(item: UnexpectedMediaFileDTO) {
-  const ok = await confirmDialog({
-    title: t("adminMedia.unexpectedDeleteTitle"),
-    description: t("adminMedia.unexpectedDeleteDesc", { key: item.key }),
-    confirmLabel: t("common.delete"),
-    cancelLabel: t("common.cancel"),
-    tone: "danger",
-  });
-  if (!ok) return;
-  await executeDelete([item.key], false);
-}
-
-async function confirmBatchDelete() {
-  const keys = batch.selectedItems.value.map((item) => item.key);
-  if (keys.length === 0 || batch.effectiveBusy.value) return;
-  const ok = await confirmDialog({
-    title: t("adminMedia.unexpectedBatchDeleteTitle"),
-    description: t("adminMedia.unexpectedBatchDeleteDesc", { count: keys.length }),
-    confirmLabel: t("adminMedia.batchDelete"),
-    cancelLabel: t("common.cancel"),
-    tone: "danger",
-  });
-  if (!ok) return;
-  await executeDelete(keys, true);
-}
-
-async function executeDelete(keys: string[], isBatch: boolean) {
-  batch.busy.value = true;
-  try {
-    const res = await mediaApi.deleteUnexpectedMedia(keys);
-    const removed = new Set(res.deletedKeys);
-    rawItems.value = rawItems.value.filter((item) => !removed.has(item.key));
-    if (isBatch) batch.clearSelection();
-    else if (keys[0]) batch.removeFromSelection(keys[0]);
-
-    if (res.deletedCount > 0) {
-      toast.success(
-        isBatch
-          ? t("adminMedia.unexpectedDeletedBatch", { count: res.deletedCount })
-          : t("adminMedia.unexpectedDeletedOne"),
-      );
-    }
-    if (res.skippedIndexedKeys.length > 0) {
-      toast.info(
-        t("adminMedia.unexpectedSkippedIndexed", { count: res.skippedIndexedKeys.length }),
-      );
-    }
-  } catch (err) {
-    toastApiError(err, t("common.error"));
-  } finally {
-    batch.busy.value = false;
-  }
-}
+const {
+  t,
+  loading,
+  hasLoaded,
+  storageBackend,
+  scannedPrefix,
+  truncated,
+  rows,
+  pagedRows,
+  page,
+  totalBytes,
+  batch,
+  goToPage,
+  scan,
+  copyKey,
+  confirmDeleteOne,
+  confirmBatchDelete,
+} = useUnexpectedMedia();
 </script>
 
 <template>
@@ -158,7 +69,7 @@ async function executeDelete(keys: string[], isBatch: boolean) {
     <RinRow v-if="rows.length > 0" align="center" justify="end" :gap="2">
       <AdminBatchControls
         :selecting="batch.selecting.value"
-        :total="rows.length"
+        :total="pagedRows.length"
         :selected-count="batch.selectedCount.value"
         :all-selected="batch.allSelected.value"
         :some-selected="batch.someSelected.value"
@@ -177,7 +88,7 @@ async function executeDelete(keys: string[], isBatch: boolean) {
       :empty-title="t('adminMedia.unexpectedEmpty')"
     >
       <RinCard
-        v-for="item in rows"
+        v-for="item in pagedRows"
         :key="item.key"
         variant="elevated"
         padding="md"
@@ -248,6 +159,14 @@ async function executeDelete(keys: string[], isBatch: boolean) {
         </RinRow>
       </RinCard>
     </AdminListState>
+
+    <AdminPagination
+      :page="page"
+      :page-size="UNEXPECTED_MEDIA_PAGE_SIZE"
+      :total="rows.length"
+      :loading="loading"
+      @change="goToPage"
+    />
 
     <AdminBatchBar
       :open="batch.hasSelection.value"

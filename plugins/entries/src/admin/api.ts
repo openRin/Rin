@@ -26,15 +26,33 @@ import type {
 } from "@openrin/blog-core/contracts";
 import type { MediaAssetDTO } from "@openrin/contracts";
 
+function buildAdminEntriesPath(type?: EntryType, limit?: number, offset?: number): string {
+  const params = new URLSearchParams();
+  if (type) params.set("type", type);
+  if (limit !== undefined) params.set("limit", String(limit));
+  if (offset !== undefined) params.set("offset", String(offset));
+  const qs = params.toString();
+  return qs ? `/api/v1/admin/entries?${qs}` : "/api/v1/admin/entries";
+}
+
 export const entriesApi = {
-  peekAdminEntries(type?: EntryType): { items: AdminEntryListItemDTO[] } | undefined {
-    const qs = type ? `?type=${type}` : "";
-    return peekCache<{ items: AdminEntryListItemDTO[] }>(`/api/v1/admin/entries${qs}`);
+  peekAdminEntries(
+    type?: EntryType,
+    limit?: number,
+    offset?: number,
+  ): { items: AdminEntryListItemDTO[]; total?: number } | undefined {
+    return peekCache<{ items: AdminEntryListItemDTO[]; total?: number }>(
+      buildAdminEntriesPath(type, limit, offset),
+    );
   },
 
-  listAdminEntries(type?: EntryType, force = false): Promise<{ items: AdminEntryListItemDTO[] }> {
-    const qs = type ? `?type=${type}` : "";
-    return cachedGet(`/api/v1/admin/entries${qs}`, force);
+  listAdminEntries(
+    type?: EntryType,
+    force = false,
+    limit?: number,
+    offset?: number,
+  ): Promise<{ items: AdminEntryListItemDTO[]; total?: number }> {
+    return cachedGet(buildAdminEntriesPath(type, limit, offset), force);
   },
 
   getAdminEntry(id: number): Promise<AdminEntryDetailDTO> {
@@ -73,9 +91,19 @@ export const entriesApi = {
       undefined,
       ["/api/v1/admin/analytics/overview", "/api/v1/admin/media"],
     );
-    patchCacheByPrefix<{ items: AdminEntryListItemDTO[] }>("/api/v1/admin/entries", (prev) => ({
-      items: prev.items.filter((item) => item.id !== id),
-    }));
+    patchCacheByPrefix<{ items: AdminEntryListItemDTO[]; total?: number }>(
+      "/api/v1/admin/entries",
+      (prev) => {
+        const nextItems = prev.items.filter((item) => item.id !== id);
+        const removed = prev.items.length - nextItems.length;
+        return {
+          items: nextItems,
+          ...(prev.total !== undefined
+            ? { total: Math.max(0, prev.total - (removed > 0 ? removed : 1)) }
+            : {}),
+        };
+      },
+    );
     return res;
   },
 
@@ -88,33 +116,43 @@ export const entriesApi = {
     );
     const affected = new Set(res.affectedIds.length > 0 ? res.affectedIds : input.ids);
     const nowIso = new Date().toISOString();
-    patchCacheByPrefix<{ items: AdminEntryListItemDTO[] }>("/api/v1/admin/entries", (prev) => {
-      if (input.action === "delete") {
-        return { items: prev.items.filter((item) => !affected.has(item.id)) };
-      }
-      return {
-        items: prev.items.map((item) => {
-          if (!affected.has(item.id)) return item;
-          switch (input.action) {
-            case "publish":
-              return {
-                ...item,
-                status: "published",
-                publishedAt: item.publishedAt ?? nowIso,
-                updatedAt: nowIso,
-              };
-            case "unpublish":
-              return { ...item, status: "draft", updatedAt: nowIso };
-            case "pin":
-              return { ...item, pinned: true, updatedAt: nowIso };
-            case "unpin":
-              return { ...item, pinned: false, updatedAt: nowIso };
-            default:
-              return item;
-          }
-        }),
-      };
-    });
+    patchCacheByPrefix<{ items: AdminEntryListItemDTO[]; total?: number }>(
+      "/api/v1/admin/entries",
+      (prev) => {
+        if (input.action === "delete") {
+          const nextItems = prev.items.filter((item) => !affected.has(item.id));
+          return {
+            items: nextItems,
+            ...(prev.total !== undefined
+              ? { total: Math.max(0, prev.total - (res.affectedCount || affected.size)) }
+              : {}),
+          };
+        }
+        return {
+          ...(prev.total !== undefined ? { total: prev.total } : {}),
+          items: prev.items.map((item) => {
+            if (!affected.has(item.id)) return item;
+            switch (input.action) {
+              case "publish":
+                return {
+                  ...item,
+                  status: "published",
+                  publishedAt: item.publishedAt ?? nowIso,
+                  updatedAt: nowIso,
+                };
+              case "unpublish":
+                return { ...item, status: "draft", updatedAt: nowIso };
+              case "pin":
+                return { ...item, pinned: true, updatedAt: nowIso };
+              case "unpin":
+                return { ...item, pinned: false, updatedAt: nowIso };
+              default:
+                return item;
+            }
+          }),
+        };
+      },
+    );
     return res;
   },
 

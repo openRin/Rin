@@ -1,12 +1,17 @@
 <script setup lang="ts">
 import { useTopbarPublicLink } from "@openrin/admin-runtime";
-import { AdminBatchBar, AdminBatchControls, AdminListState } from "@openrin/admin-ui";
+import {
+  AdminBatchBar,
+  AdminBatchControls,
+  AdminListState,
+  AdminPagination,
+} from "@openrin/admin-ui";
 import { RinButton, RinColumn, RinRow } from "@openrin/ui";
 import { Activity, Check, Download, FileText, Plus, Trash2, X } from "lucide-vue-next";
 import FriendEditorDialog from "./FriendEditorDialog.vue";
 import FriendListItem from "./FriendListItem.vue";
 import FriendsNoticeDialog from "./FriendsNoticeDialog.vue";
-import { useFriendsPage } from "./use-friends-page.ts";
+import { ADMIN_FRIENDS_PAGE_SIZE, useFriendsPage } from "./use-friends-page.ts";
 
 const {
   t,
@@ -20,13 +25,16 @@ const {
   noticeDialogOpen,
   noticeMd,
   savingNotice,
+  page,
   items,
+  pagedItems,
   loading,
   hasLoaded,
   batch,
   canBatchApprove,
   canBatchReject,
   canBatchLocalize,
+  goToPage,
   openCreateDialog,
   openEditDialog,
   saveFriend,
@@ -61,7 +69,7 @@ useTopbarPublicLink(() => ({
       <RinRow :gap="2" align="center" wrap>
         <AdminBatchControls
           :selecting="batch.selecting.value"
-          :total="items.length"
+          :total="pagedItems.length"
           :selected-count="batch.selectedCount.value"
           :all-selected="batch.allSelected.value"
           :some-selected="batch.someSelected.value"
@@ -113,7 +121,7 @@ useTopbarPublicLink(() => ({
       :empty-title="t('adminFriends.empty')"
     >
       <FriendListItem
-        v-for="f in items"
+        v-for="f in pagedItems"
         :key="f.id"
         :friend="f"
         :total="items.length"
@@ -136,6 +144,14 @@ useTopbarPublicLink(() => ({
         @drag-end="onDragEnd"
       />
     </AdminListState>
+
+    <AdminPagination
+      :page="page"
+      :page-size="ADMIN_FRIENDS_PAGE_SIZE"
+      :total="items.length"
+      :loading="loading"
+      @change="goToPage"
+    />
 
     <AdminBatchBar
       :open="batch.hasSelection.value"
