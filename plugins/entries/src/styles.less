@@ -59,3 +59,18 @@
   margin: 0.25rem;
   vertical-align: middle;
 }
+
+.rin-prose :is(p, li, td, th):has(> :is(img, a:has(> img)) + :is(img, a:has(> img))) {
+  > img,
+  > a:has(> img) {
+    display: inline-block;
+    margin: 0.25rem;
+    vertical-align: middle;
+  }
+
+  > a:has(> img) > img {
+    display: inline-block;
+    margin: 0;
+    vertical-align: middle;
+  }
+}
