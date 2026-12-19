@@ -2,7 +2,7 @@
 
 Rin 的博客业务能力全部以标准插件与主题包的形式实现，与社区插件共用同一套 `manifestVersion: 2` 清单规范、`@openrin/plugin-kernel` 依赖注入容器、AOT 能力分发和 D1 独立迁移机制。
 
-- 平台级通用插件（`admin-console`、`auth`、`turnstile`、`oauth-github`、`renderer-jsx`、`themes`、`notifications`、`modules`、`mcp`）由 `openRin/sdk` 提供（`@openrin/plugin-*`）。
+- 平台级通用插件（`admin-console`、`auth`、`turnstile`、`oauth-oidc`、`renderer-jsx`、`themes`、`notifications`、`modules`、`mcp`）由 `openRin/sdk` 提供（`@openrin/plugin-*`）。
 - 本目录涵盖位于 `openRin/Rin` 仓库 `plugins/*` 下的 **13 个内置博客插件**以及 `packages/theme-classic` 下的默认主题 **Rin Classic**；D1 跨区迁移工具 [`openRin/plugin-db-migrator`](https://github.com/openRin/plugin-db-migrator) 已作为独立官方插件仓库维护，可通过 `RIN_PLUGINS="openRin/plugin-db-migrator#main"` 按需安装。
 
 > 如需了解清单格式、AOT 路由编译与插件生命周期，请先阅读 [插件架构与清单](../plugins/overview.md)。

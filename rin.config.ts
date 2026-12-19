@@ -10,7 +10,7 @@ export default defineRinAppConfig({
     "@openrin/plugin-admin-console",
     "@openrin/plugin-auth",
     "@openrin/plugin-turnstile",
-    "@openrin/plugin-oauth-github",
+    "@openrin/plugin-oauth-oidc",
     "plugins/entries",
     "plugins/media",
     "@openrin/plugin-renderer-jsx",

@@ -2,7 +2,7 @@
 
 All blogging capabilities in Rin are implemented as standard `manifestVersion: 2` plugins and themes. They share the exact same `@openrin/plugin-kernel` dependency injection container, AOT capability dispatch, and isolated D1 migration lifecycle as community plugins.
 
-- Generic platform plugins (`admin-console`, `auth`, `turnstile`, `oauth-github`, `renderer-jsx`, `themes`, `notifications`, `modules`, `mcp`) live in `openRin/sdk` as `@openrin/plugin-*`.
+- Generic platform plugins (`admin-console`, `auth`, `turnstile`, `oauth-oidc`, `renderer-jsx`, `themes`, `notifications`, `modules`, `mcp`) live in `openRin/sdk` as `@openrin/plugin-*`.
 - This catalog documents the **13 built-in blog plugins** in `openRin/Rin` under `plugins/*` and the default **Rin Classic** theme under `packages/theme-classic`. The D1 region migration utility [`openRin/plugin-db-migrator`](https://github.com/openRin/plugin-db-migrator) is maintained as a standalone official plugin and can be installed on demand via `RIN_PLUGINS="openRin/plugin-db-migrator#main"`.
 
 > For manifest schemas, AOT route compilation, and runtime lifecycle details, see [Architecture & Manifest](../plugins/overview.md).
