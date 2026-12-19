@@ -119,6 +119,12 @@ describe("ensure-sdk automatic source-SDK fallback (#613)", () => {
       expect(hasRequiredSdkExports(dir)).toBe(false);
 
       writeFileSync(join(uiDir, "table-viewer.js"), "export function enhanceProseTables() {}\n");
+      expect(hasRequiredSdkExports(dir)).toBe(false);
+
+      writeFileSync(
+        join(markdownDir, "edge.js"),
+        "export function sanitizeSvg(svg) { return svg; }\n",
+      );
       expect(hasRequiredSdkExports(dir)).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });

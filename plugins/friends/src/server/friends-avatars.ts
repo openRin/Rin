@@ -122,7 +122,7 @@ function detectDownloadedAvatarFormat(
     return sniffed;
   }
 
-  const headText = new TextDecoder().decode(bytes.subarray(0, 512)).trimStart();
+  const headText = new TextDecoder().decode(bytes.subarray(0, 2048)).trimStart();
   if (declaredMime === "image/svg+xml" || /^<(?:svg|\?xml\b)/i.test(headText)) {
     if (/<svg\b/i.test(headText)) {
       return { mimeType: "image/svg+xml", ext: "svg" };
