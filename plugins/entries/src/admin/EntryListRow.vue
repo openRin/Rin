@@ -12,7 +12,6 @@ import {
   RinRow,
 } from "@openrin/ui";
 import { Lock, Pencil } from "lucide-vue-next";
-import { RouterLink } from "vue-router";
 import {
   getStatusBadgeTone,
   getStatusLabelKey,

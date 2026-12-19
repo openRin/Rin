@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import "@openrin/ui/styles/prose.less";
 import { useAdminI18n } from "@openrin/admin-runtime";
 import { renderMarkdownEdgeSync } from "@openrin/markdown/browser";
 import { RinButton, RinCard, RinColumn, RinDialog, RinRow, RinTextarea } from "@openrin/ui";

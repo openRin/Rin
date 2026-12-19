@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import "./media.less";
 import {
   AdminBatchBar,
   AdminBatchControls,
@@ -16,10 +17,12 @@ import {
   RinSegmented,
 } from "@openrin/ui";
 import { Layers, Trash2 } from "lucide-vue-next";
+import { defineAsyncComponent } from "vue";
 import MediaAssetCard from "./MediaAssetCard.vue";
-import MediaVariantsDialog from "./MediaVariantsDialog.vue";
-import UnexpectedMediaSection from "./UnexpectedMediaSection.vue";
 import { ADMIN_MEDIA_PAGE_SIZE, type MediaFilterType, useMediaPage } from "./use-media-page.ts";
+
+const MediaVariantsDialog = defineAsyncComponent(() => import("./MediaVariantsDialog.vue"));
+const UnexpectedMediaSection = defineAsyncComponent(() => import("./UnexpectedMediaSection.vue"));
 
 const {
   t,
@@ -155,6 +158,7 @@ const {
     />
 
     <MediaVariantsDialog
+      v-if="variantsDialogOpen"
       v-model:open="variantsDialogOpen"
       :asset="activeVariantsAsset"
       :compressing="compressing || cleaning"

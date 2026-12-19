@@ -1,8 +1,9 @@
+import "@openrin/ui/styles/avatar-upload.less";
 import type { loadTranslator } from "@openrin/i18n/async";
 import { fetchImageFileFromUrl } from "@openrin/ui/canvas-crop";
 import { el, lucideSvg, showToast } from "@openrin/ui/dom";
 import { Crop, Download, Image as ImageIcon, Upload, X } from "lucide";
-import { createFriendAvatarCropper } from "./friend-avatar-cropper.ts";
+import type { createFriendAvatarCropper } from "./friend-avatar-cropper.ts";
 
 type Translator = Awaited<ReturnType<typeof loadTranslator>>;
 
@@ -177,18 +178,36 @@ export function createFriendAvatarUpload(options: {
     stagedHint.hidden = !stagedCroppedFile;
   }
 
-  const cropper = createFriendAvatarCropper({
-    t,
-    onCropped: (source, cropped) => {
-      clearStaged();
-      stagedSourceFile = source;
-      stagedCroppedFile = cropped;
-      stagedPreviewUrl = URL.createObjectURL(cropped);
-      urlInput.value = "";
-      renderState();
-      showToast(t("friends.avatarStaged"), "info");
-    },
-  });
+  type CropperHandle = ReturnType<typeof createFriendAvatarCropper>;
+  let cropper: CropperHandle | null = null;
+  let cropperPromise: Promise<CropperHandle> | null = null;
+
+  async function ensureCropper(): Promise<CropperHandle> {
+    if (cropper) return cropper;
+    if (!cropperPromise) {
+      cropperPromise = import("./friend-avatar-cropper.ts")
+        .then(({ createFriendAvatarCropper: createCropper }) => {
+          cropper = createCropper({
+            t,
+            onCropped: (source, cropped) => {
+              clearStaged();
+              stagedSourceFile = source;
+              stagedCroppedFile = cropped;
+              stagedPreviewUrl = URL.createObjectURL(cropped);
+              urlInput.value = "";
+              renderState();
+              showToast(t("friends.avatarStaged"), "info");
+            },
+          });
+          return cropper;
+        })
+        .catch((err) => {
+          cropperPromise = null;
+          throw err;
+        });
+    }
+    return cropperPromise;
+  }
 
   async function openCropperWithFile(file: File) {
     if (file.size > MAX_SIZE_BYTES) {
@@ -209,7 +228,8 @@ export function createFriendAvatarUpload(options: {
       showToast(t("friends.avatarStaged"), "info");
       return;
     }
-    await cropper.openWithFile(file);
+    const activeCropper = await ensureCropper();
+    await activeCropper.openWithFile(file);
   }
 
   async function importFromUrl() {
