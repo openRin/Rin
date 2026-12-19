@@ -13,6 +13,16 @@ export const SEARCH_MIGRATIONS: readonly PluginMigration[] = [
   tokenize='unicode61'
 );`,
   },
+  {
+    name: "0002_fts_rowid_align.sql",
+    ownedTables: ["entries_fts"],
+    sql: `DELETE FROM entries_fts;
+INSERT INTO entries_fts (rowid, entry_id, locale, title, summary, plain_text)
+SELECT t.id, t.entry_id, t.locale, t.title, t.summary, t.plain_text
+FROM entry_translations t
+INNER JOIN entries e ON e.id = t.entry_id
+WHERE e.status = 'published';`,
+  },
 ];
 
 export default SEARCH_MIGRATIONS;

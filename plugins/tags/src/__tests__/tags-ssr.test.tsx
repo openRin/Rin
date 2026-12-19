@@ -56,9 +56,6 @@ function createFakeDb(tag: { id: number; slug: string; name: string }, total: nu
     },
     async batch(stmts: Array<{ _sql: string; _args: unknown[] }>) {
       return stmts.map((stmt) => {
-        if (stmt._sql.includes("FROM tags")) {
-          return { results: [tag] };
-        }
         if (stmt._sql.includes("FROM entries e")) {
           if (stmt._sql.includes("WITH page_entries")) {
             return {
@@ -117,6 +114,9 @@ function createFakeDb(tag: { id: number; slug: string; name: string }, total: nu
               },
             ],
           };
+        }
+        if (stmt._sql.includes("FROM tags")) {
+          return { results: [tag] };
         }
         if (stmt._sql.includes("FROM entry_translations")) {
           return {

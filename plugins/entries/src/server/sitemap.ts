@@ -25,7 +25,7 @@ export async function handleSitemapRequest(c: RouterContext<ServerEnv>): Promise
   const session = getReadSession(c.env.DB);
   const buildBatch = (includePinnedAt: boolean) => {
     const order = includePinnedAt
-      ? "ORDER BY e.pinned DESC, COALESCE(e.pinned_at, e.published_at, e.updated_at) DESC, e.published_at DESC, e.id DESC"
+      ? "ORDER BY e.pinned DESC, e.pinned_at DESC, e.published_at DESC, e.id DESC"
       : "ORDER BY e.pinned DESC, e.published_at DESC, e.id DESC";
     return [
       session

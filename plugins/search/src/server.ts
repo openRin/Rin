@@ -43,44 +43,18 @@ async function syncEntryFtsBatch(
         ),
         50,
       );
-      const trBatches = await batchStatements(
+      await batchStatements(
         targetDb,
         chunks.map((chunk) =>
           targetDb
             .prepare(
-              `SELECT entry_id, locale, title, summary, plain_text FROM entry_translations WHERE entry_id IN (${chunk.map(() => "?").join(", ")})`,
+              `INSERT OR REPLACE INTO entries_fts (rowid, entry_id, locale, title, summary, plain_text) ` +
+                `SELECT id, entry_id, locale, title, summary, plain_text FROM entry_translations WHERE entry_id IN (${chunk.map(() => "?").join(", ")})`,
             )
             .bind(...chunk),
         ),
         50,
       );
-      const insertStmts: D1PreparedStatement[] = [];
-      for (const res of trBatches) {
-        for (const row of (res.results ?? []) as Array<{
-          entry_id: number;
-          locale: string;
-          title: string;
-          summary: string;
-          plain_text: string;
-        }>) {
-          insertStmts.push(
-            targetDb
-              .prepare(
-                "INSERT INTO entries_fts (entry_id, locale, title, summary, plain_text) VALUES (?, ?, ?, ?, ?)",
-              )
-              .bind(
-                row.entry_id,
-                row.locale,
-                row.title ?? "",
-                row.summary ?? "",
-                row.plain_text ?? "",
-              ),
-          );
-        }
-      }
-      if (insertStmts.length > 0) {
-        await batchStatements(targetDb, insertStmts, 50);
-      }
     } catch {
       // Best-effort FTS batch sync
     }
@@ -122,12 +96,19 @@ export default defineServerPlugin({
         import("@openrin/blog-core/entry-fts"),
         targetDb
           .prepare(
-            "SELECT locale, title, summary, plain_text FROM entry_translations WHERE entry_id = ?",
+            "SELECT id, locale, title, summary, plain_text FROM entry_translations WHERE entry_id = ?",
           )
           .bind(entryId)
-          .all<{ locale: string; title: string; summary: string; plain_text: string }>(),
+          .all<{
+            id: number;
+            locale: string;
+            title: string;
+            summary: string;
+            plain_text: string;
+          }>(),
       ]);
       const payload = (trs.results ?? []).map((t) => ({
+        id: t.id,
         locale: t.locale,
         title: t.title,
         summary: t.summary,
@@ -142,7 +123,8 @@ export default defineServerPlugin({
       }
     });
 
-    ctx.on("entry:after-update", async ({ entryId, status, db: reqDb }) => {
+    ctx.on("entry:after-update", async ({ entryId, status, skipFtsSync, db: reqDb }) => {
+      if (skipFtsSync) return;
       const targetDb = (reqDb ?? dbSvc.raw) as unknown as D1Database;
       if (status === "published") {
         await syncFromDb(targetDb, entryId, status);

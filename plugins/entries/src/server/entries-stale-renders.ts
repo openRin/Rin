@@ -138,18 +138,26 @@ export function createStaleRendersRouter(
     const isAny = hasPermission(user.role, "entries:manage:any");
     const authorFilter = isAny ? sql`` : sql` AND e.author_id = ${user.id}`;
     const rows = await queryAll<{
+      translation_id: number;
       entry_id: number;
       locale: string;
       content_md: string;
     }>(
       db,
-      sql`SELECT e.id AS entry_id, t.locale, t.content_md FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_version < ${targetVersion}${authorFilter} ORDER BY e.id ASC, t.locale ASC LIMIT ${batchSize}`,
+      isAny
+        ? sql`SELECT t.id AS translation_id, t.entry_id, t.locale, t.content_md FROM entry_translations t WHERE t.render_version < ${targetVersion} ORDER BY t.entry_id ASC, t.locale ASC LIMIT ${batchSize}`
+        : sql`SELECT t.id AS translation_id, e.id AS entry_id, t.locale, t.content_md FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_version < ${targetVersion}${authorFilter} ORDER BY e.id ASC, t.locale ASC LIMIT ${batchSize}`,
     );
 
     const nowIso = new Date().toISOString();
     const markdownHooks = getMarkdownHooks?.();
     const updateStmts: D1PreparedStatement[] = [];
-    const ftsStmts: D1PreparedStatement[] = [];
+    const ftsRows: Array<{
+      translationId: number;
+      entryId: number;
+      locale: string;
+      plainText: string;
+    }> = [];
     let processed = 0;
     let failed = 0;
 
@@ -176,11 +184,12 @@ export function createStaleRendersRouter(
           ),
         );
         if (compiled.plainText) {
-          ftsStmts.push(
-            db
-              .prepare("UPDATE entries_fts SET plain_text = ? WHERE entry_id = ? AND locale = ?")
-              .bind(compiled.plainText, row.entry_id, row.locale),
-          );
+          ftsRows.push({
+            translationId: row.translation_id,
+            entryId: row.entry_id,
+            locale: row.locale,
+            plainText: compiled.plainText,
+          });
         }
         processed += 1;
       } catch {
@@ -188,25 +197,61 @@ export function createStaleRendersRouter(
       }
     }
 
+    const remainingStmt = isAny
+      ? db
+          .prepare("SELECT COUNT(*) AS count FROM entry_translations t WHERE t.render_version < ?")
+          .bind(targetVersion)
+      : db
+          .prepare(
+            "SELECT COUNT(*) AS count FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_version < ? AND e.author_id = ?",
+          )
+          .bind(targetVersion, user.id);
+
     let cacheEpoch: number | undefined;
+    let remaining = 0;
     if (processed > 0) {
+      const epochIdx = updateStmts.length;
       updateStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
+      updateStmts.push(remainingStmt);
       const results = await db.batch(updateStmts);
       cacheEpoch = parseCacheEpochFromBatchResult(
-        results[results.length - 1] as D1Result<{ value_json?: string }>,
+        results[epochIdx] as D1Result<{ value_json?: string }>,
       );
-      if (ftsStmts.length > 0) {
-        await db.batch(ftsStmts).catch(() => {
+      const remRows = (results[epochIdx + 1]?.results ?? []) as Array<{ count?: number }>;
+      remaining = Number(remRows[0]?.count ?? 0);
+      if (ftsRows.length > 0) {
+        try {
+          const ftsResults = await db.batch(
+            ftsRows.map((item) =>
+              db
+                .prepare("UPDATE entries_fts SET plain_text = ? WHERE rowid = ?")
+                .bind(item.plainText, item.translationId),
+            ),
+          );
+          const fallbackStmts: D1PreparedStatement[] = [];
+          for (let i = 0; i < ftsRows.length; i++) {
+            if ((ftsResults[i]?.meta?.changes ?? 0) === 0) {
+              const item = ftsRows[i]!;
+              fallbackStmts.push(
+                db
+                  .prepare(
+                    "UPDATE entries_fts SET plain_text = ? WHERE entry_id = ? AND locale = ?",
+                  )
+                  .bind(item.plainText, item.entryId, item.locale),
+              );
+            }
+          }
+          if (fallbackStmts.length > 0) {
+            await db.batch(fallbackStmts);
+          }
+        } catch {
           // Best-effort FTS sync; ignore missing FTS table in minimal schemas.
-        });
+        }
       }
+    } else {
+      const remRow = await remainingStmt.first<{ count?: number }>();
+      remaining = Number(remRow?.count ?? 0);
     }
-
-    const remainingRows = await queryAll<{ count: number }>(
-      db,
-      sql`SELECT COUNT(*) AS count FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_version < ${targetVersion}${authorFilter}`,
-    );
-    const remaining = Number(remainingRows[0]?.count ?? 0);
 
     setCacheScope(c, processed > 0 ? "all" : "none");
     const payload: RerenderStaleEntriesResponse = {

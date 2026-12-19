@@ -88,6 +88,7 @@ export function createEntryRoutes(
           slug: existing.slug,
           type: existing.type,
           status: existing.status,
+          skipFtsSync: true,
         });
       }
 

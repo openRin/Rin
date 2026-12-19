@@ -124,11 +124,20 @@ export async function compileEntryTranslationTask(
   ]);
 
   if (compiled.plainText) {
-    await db
-      .prepare("UPDATE entries_fts SET plain_text = ? WHERE entry_id = ? AND locale = ?")
-      .bind(compiled.plainText, entryId, locale)
-      .run()
-      .catch(() => {});
+    try {
+      const ftsRes = await db
+        .prepare("UPDATE entries_fts SET plain_text = ? WHERE rowid = ?")
+        .bind(compiled.plainText, row.id)
+        .run();
+      if ((ftsRes.meta?.changes ?? 0) === 0) {
+        await db
+          .prepare("UPDATE entries_fts SET plain_text = ? WHERE entry_id = ? AND locale = ?")
+          .bind(compiled.plainText, entryId, locale)
+          .run();
+      }
+    } catch {
+      // Best-effort FTS sync; ignore missing FTS table in minimal schemas.
+    }
   }
 
   return true;

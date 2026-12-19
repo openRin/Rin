@@ -6,7 +6,7 @@ import { Router } from "@openrin/contracts/router";
 import { normalizeLocaleTag } from "@openrin/i18n/routing";
 import type { ServerEnv } from "@openrin/server";
 import { AppError } from "@openrin/server/errors";
-import { getCategoryAncestors, getCategoryDescendantIds } from "../lib/tree.ts";
+import { getCategoryAncestors } from "../lib/tree.ts";
 import { categoriesEntriesContributor } from "./contributors.ts";
 import { findCategoryNodeBySlug, loadPublicCategoriesTree } from "./queries.ts";
 
@@ -31,16 +31,6 @@ export function createPublicCategoriesRoutes(): Router<ServerEnv> {
     }
 
     const explicitLocale = normalizeLocaleTag(c.req.query("locale")) ?? undefined;
-    const { flat, tree } = await loadPublicCategoriesTree(rawDb, explicitLocale);
-    const matchedNode = findCategoryNodeBySlug(tree, slug);
-    if (!matchedNode) {
-      throw new AppError("NOT_FOUND", 404, "categories.notFound");
-    }
-
-    const ancestors = getCategoryAncestors(flat, matchedNode.id);
-    const children = matchedNode.children ?? [];
-    const descendantIds = getCategoryDescendantIds(flat, matchedNode.id);
-
     const limitParam = Number.parseInt(c.req.query("limit") ?? c.req.query("pageSize") ?? "", 10);
     const limit =
       Number.isFinite(limitParam) && limitParam > 0 ? Math.min(50, Math.max(1, limitParam)) : 20;
@@ -63,16 +53,26 @@ export function createPublicCategoriesRoutes(): Router<ServerEnv> {
       ? hostContributors
       : [...hostContributors, categoriesEntriesContributor];
 
-    const batch = await fetchPublishedEntriesBatchFast(rawDb, {
-      type: "post",
-      categoryIds: descendantIds,
-      contributors,
-      pagination: {
-        limit,
-        offset,
-        ...(explicitLocale ? { locale: explicitLocale } : {}),
-      },
-    });
+    const [{ flat, tree }, batch] = await Promise.all([
+      loadPublicCategoriesTree(rawDb, explicitLocale),
+      fetchPublishedEntriesBatchFast(rawDb, {
+        type: "post",
+        categorySlug: slug,
+        contributors,
+        pagination: {
+          limit,
+          offset,
+          ...(explicitLocale ? { locale: explicitLocale } : {}),
+        },
+      }),
+    ]);
+    const matchedNode = findCategoryNodeBySlug(tree, slug);
+    if (!matchedNode) {
+      throw new AppError("NOT_FOUND", 404, "categories.notFound");
+    }
+
+    const ancestors = getCategoryAncestors(flat, matchedNode.id);
+    const children = matchedNode.children ?? [];
     const locale = explicitLocale ?? batch.site.i18n.defaultLocale;
     const { items, total } = batch.mapEntries(locale);
 

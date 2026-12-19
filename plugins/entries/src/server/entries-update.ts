@@ -1,9 +1,9 @@
 import { canManageEntry } from "@openrin/blog-core";
 import { UpsertEntrySchema } from "@openrin/blog-core/contracts";
-import type { InferOutput, RinD1Database } from "@openrin/contracts";
+import type { InferOutput, RinD1Database, SupportedLocale } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
 import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "@openrin/core";
-import { prepDelete, prepInsert, prepUpdate } from "@openrin/db";
+import { prepUpdate } from "@openrin/db";
 import { RENDER_VERSION } from "@openrin/markdown/text";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
@@ -143,10 +143,21 @@ export function registerEntryUpdateRoute(
         { id },
       );
 
-    const writeStmts: D1PreparedStatement[] = [
-      buildEntryUpdate(true),
-      prepDelete(db, "entry_translations", { entry_id: id }),
-    ];
+    const writeStmts: D1PreparedStatement[] = [buildEntryUpdate(true)];
+
+    const nextLocaleSet = new Set(input.translations.map((tr) => tr.locale));
+    const removedLocales = prevTranslations
+      .map((tr) => tr.locale)
+      .filter((loc) => !nextLocaleSet.has(loc as SupportedLocale));
+    if (removedLocales.length > 0) {
+      writeStmts.push(
+        db
+          .prepare(
+            `DELETE FROM entry_translations WHERE entry_id = ? AND locale IN (${removedLocales.map(() => "?").join(", ")})`,
+          )
+          .bind(id, ...removedLocales),
+      );
+    }
 
     const compileTasks: Array<{ type: string; data: Record<string, unknown> }> = [];
     for (const [sortOrder, tr] of input.translations.entries()) {
@@ -177,22 +188,40 @@ export function registerEntryUpdateRoute(
         compileTasks.push({ type: task.type, data: task.data });
       }
       writeStmts.push(
-        prepInsert(db, "entry_translations", {
-          entry_id: id,
-          locale: tr.locale,
-          title: tr.title,
-          summary: tr.summary,
-          ai_summary: aiSummary,
-          content_md: tr.contentMd,
-          rendered_html: renderedHtml,
-          toc_json: prev?.toc_json ?? "[]",
-          features_json: prev?.features_json ?? DEFAULT_FEATURES_JSON,
-          render_version: renderVersion,
-          render_mode: prev?.render_mode ?? "edge-fallback",
-          plain_text: prev?.plain_text ?? "",
-          sort_order: sortOrder,
-          updated_at: nowIso,
-        }),
+        db
+          .prepare(
+            `INSERT INTO entry_translations (entry_id, locale, title, summary, ai_summary, content_md, rendered_html, toc_json, features_json, render_version, render_mode, plain_text, sort_order, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(entry_id, locale) DO UPDATE SET
+               title = excluded.title,
+               summary = excluded.summary,
+               ai_summary = excluded.ai_summary,
+               content_md = excluded.content_md,
+               rendered_html = excluded.rendered_html,
+               toc_json = excluded.toc_json,
+               features_json = excluded.features_json,
+               render_version = excluded.render_version,
+               render_mode = excluded.render_mode,
+               plain_text = excluded.plain_text,
+               sort_order = excluded.sort_order,
+               updated_at = excluded.updated_at`,
+          )
+          .bind(
+            id,
+            tr.locale,
+            tr.title,
+            tr.summary,
+            aiSummary,
+            tr.contentMd,
+            renderedHtml,
+            prev?.toc_json ?? "[]",
+            prev?.features_json ?? DEFAULT_FEATURES_JSON,
+            renderVersion,
+            prev?.render_mode ?? "edge-fallback",
+            prev?.plain_text ?? "",
+            sortOrder,
+            nowIso,
+          ),
       );
     }
 

@@ -234,6 +234,7 @@ export const entriesSsrPlugin = defineSsrPlugin({
             type: expectedType,
             contributors,
             includeContentMd: false,
+            locale,
           });
           const built = batch.buildEntry(locale);
           if (!built || built.entry.type !== expectedType) {
@@ -351,11 +352,18 @@ export const entriesSsrPlugin = defineSsrPlugin({
         async render({ db }) {
           try {
             if (!db) return `<span class="rin-live-stats" data-count="0">0</span>`;
-            const row = await db
-              .prepare(
-                "SELECT COUNT(*) AS count FROM entries WHERE status = 'published' AND listed = 1",
-              )
-              .first<{ count?: number }>();
+            let row: { count?: number } | null;
+            try {
+              row = await db
+                .prepare("SELECT COUNT(*) AS count FROM v_public_listed_entries")
+                .first<{ count?: number }>();
+            } catch {
+              row = await db
+                .prepare(
+                  "SELECT COUNT(*) AS count FROM entries WHERE status = 'published' AND listed = 1 AND (published_at IS NULL OR published_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+                )
+                .first<{ count?: number }>();
+            }
             const count = Number(row?.count ?? 0);
             return `<span class="rin-live-stats" data-count="${count}">${count}</span>`;
           } catch {

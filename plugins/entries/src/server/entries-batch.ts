@@ -6,7 +6,7 @@ import {
 import type { I18nSettings, InferOutput, SupportedLocale } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import { DEFAULT_I18N_SETTINGS, hasPermission, SETTING_KEYS } from "@openrin/core";
-import { batchStatements, chunkArray, findOne, type TableRow } from "@openrin/db";
+import { batchStatements, chunkArray, findOne } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
 import { resolveTaskQueue, resolveWorkersAi } from "@openrin/server/bindings";
 import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
@@ -77,7 +77,6 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
           ? [...baseConds, `id IN (${chunk.map(() => "?").join(", ")})`]
           : baseConds;
         const args = chunk ? [...baseArgs, ...chunk] : baseArgs;
-        const whereSql = conds.length > 0 ? `WHERE ${conds.join(" AND ")} ` : "";
         const trWhereSql =
           conds.length > 0
             ? `WHERE ${conds
@@ -86,11 +85,10 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
                 .replace(/\bauthor_id\b/g, "e.author_id")
                 .replace(/\bid IN\b/g, "e.id IN")} `
             : "";
-        stmts.push(db.prepare(`SELECT * FROM entries ${whereSql}ORDER BY id ASC`).bind(...args));
         trStmts.push(
           db
             .prepare(
-              `SELECT t.entry_id, t.locale, t.sort_order FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id ${trWhereSql}ORDER BY t.sort_order ASC, t.id ASC`,
+              `SELECT t.entry_id, t.locale, t.sort_order FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id ${trWhereSql}ORDER BY t.entry_id ASC, t.sort_order ASC, t.id ASC`,
             )
             .bind(...args),
         );
@@ -98,16 +96,13 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
       const batchRes = await batchStatements(db, [...stmts, ...trStmts], 50);
       const settingsRes = batchRes[0];
       const chunkCount = idChunks.length;
-      const candidateEntries = batchRes
-        .slice(1, 1 + chunkCount)
-        .flatMap((res) => (res?.results ?? []) as TableRow<"entries">[])
-        .sort((a, b) => a.id - b.id);
       const trRows = batchRes
-        .slice(1 + chunkCount, 1 + chunkCount * 2)
+        .slice(1, 1 + chunkCount)
         .flatMap(
           (res) =>
             (res?.results ?? []) as Array<{ entry_id: number; locale: string; sort_order: number }>,
         );
+      const candidateEntryIds = [...new Set(trRows.map((tr) => tr.entry_id))].sort((a, b) => a - b);
 
       const settingsRows = (settingsRes?.results ?? []) as Array<{
         key: string;
@@ -133,7 +128,7 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
       );
       const targetLocales = [...new Set(input.targetLocales ?? i18n.enabledLocales)];
 
-      if (candidateEntries.length === 0 || targetLocales.length === 0) {
+      if (candidateEntryIds.length === 0 || targetLocales.length === 0) {
         return c.json(
           emptyTranslatePayload(resolveTaskQueue(c.env) ? "queue" : "async", targetLocales),
         );
@@ -154,8 +149,8 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
       }> = [];
       const distinctEntryIds = new Set<number>();
 
-      for (const entry of candidateEntries) {
-        const existingLocales = localesByEntry.get(entry.id) ?? [];
+      for (const entryId of candidateEntryIds) {
+        const existingLocales = localesByEntry.get(entryId) ?? [];
         if (existingLocales.length === 0) continue;
         const sourceLocale = existingLocales.includes(i18n.defaultLocale)
           ? i18n.defaultLocale
@@ -165,12 +160,12 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
           if (targetLocale === sourceLocale) continue;
           if (!input.overwrite && existingLocales.includes(targetLocale)) continue;
           tasks.push({
-            entryId: entry.id,
+            entryId,
             sourceLocale,
             targetLocale,
             overwrite: Boolean(input.overwrite),
           });
-          distinctEntryIds.add(entry.id);
+          distinctEntryIds.add(entryId);
         }
       }
 

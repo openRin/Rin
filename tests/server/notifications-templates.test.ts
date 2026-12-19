@@ -38,6 +38,9 @@ async function setupNotificationTestApp(options?: {
     "0006_plugin_storage.sql",
     "0007_edge_static_engine.sql",
     "0008_perf_indexes.sql",
+    "0011_entry_password.sql",
+    "0012_entry_pinned_at.sql",
+    "0013_entries_discovery_perf_indexes.sql",
   ]) {
     sqlite.exec(readFileSync(resolve(import.meta.dir, `../../migrations/${file}`), "utf8"));
   }

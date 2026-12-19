@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import type { ApplyMigrationsResponseDTO, MigrationStatusDTO } from "@openrin/contracts";
 import { createApiApp, type RinEnv } from "@openrin/server";
+import { ENTRIES_MIGRATIONS } from "../../plugins/entries/src/migrations.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 import { TEST_BUILTIN_PLUGINS } from "./test-plugins.ts";
 
@@ -12,7 +13,9 @@ describe("@openrin/server setup & admin migrations API", () => {
       DB: createSqliteD1Mock(sqlite),
     };
     const api = createApiApp({
-      plugins: TEST_BUILTIN_PLUGINS,
+      plugins: TEST_BUILTIN_PLUGINS.map((p) =>
+        p.id === "entries" ? { ...p, migrations: ENTRIES_MIGRATIONS } : p,
+      ),
       themes: [
         {
           id: "classic",

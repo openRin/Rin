@@ -10,7 +10,7 @@ import type { PublicSiteConfig, SupportedLocale } from "@openrin/contracts/lite"
 import { defineSsrPlugin, type SsrRegistryService } from "@openrin/plugin-kernel/ssr";
 import type { RinTheme, ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { registerCategoriesPublicI18n } from "./i18n/public.ts";
-import { getCategoryAncestors, getCategoryDescendantIds } from "./lib/tree.ts";
+import { getCategoryAncestors } from "./lib/tree.ts";
 import { categoriesEntriesContributor, categoriesEntryContributor } from "./server/contributors.ts";
 import {
   findCategoryNodeBySlug,
@@ -94,6 +94,8 @@ export default defineSsrPlugin({
         const categoryIds = Array.isArray(params.categoryIds)
           ? (params.categoryIds as number[])
           : undefined;
+        const categorySlug =
+          typeof params.categorySlug === "string" ? params.categorySlug : undefined;
         const entryIds = Array.isArray(params.entryIds) ? (params.entryIds as number[]) : undefined;
         const pageSubQuery =
           typeof params.pageSubQuery === "string" ? params.pageSubQuery : undefined;
@@ -103,11 +105,13 @@ export default defineSsrPlugin({
         const filterPlan = categoriesEntriesContributor.buildFilter?.(session, {
           type,
           categoryIds,
+          categorySlug,
         });
         const stmts =
           categoriesEntriesContributor.buildStatements?.(session, {
             type,
             categoryIds,
+            categorySlug,
             entryIds,
             pageSubQuery,
             pageBindArgs,
@@ -224,18 +228,6 @@ export default defineSsrPlugin({
             siteHint?.i18n?.defaultLocale ??
             "zh-CN") as SupportedLocale;
 
-          const { flat, tree } = await loadPublicCategoriesTree(
-            matchCtx.db as unknown as D1Database,
-            locale,
-            siteHint?.i18n,
-          );
-          const matchedNode = findCategoryNodeBySlug(tree, slug);
-          if (!matchedNode) return null;
-
-          const ancestors = getCategoryAncestors(flat, matchedNode.id);
-          const children = matchedNode.children ?? [];
-          const descendantIds = getCategoryDescendantIds(flat, matchedNode.id);
-
           const rawPage = params.page
             ? Number(params.page)
             : Number(matchCtx.url.searchParams.get("page"));
@@ -248,17 +240,25 @@ export default defineSsrPlugin({
             ? (matchCtx.getBatchContributors("entries") as FastBatchContributor[])
             : buildFallbackEntriesContributors(ssrMedia);
 
-          const batch = await fetchPublishedEntriesBatchFast(matchCtx.db as unknown as D1Database, {
-            type: "post",
-            categoryIds: descendantIds,
-            preloadedSite,
-            contributors,
-            pagination: {
-              limit: pageSize,
-              offset: (page - 1) * pageSize,
-              locale,
-            },
-          });
+          const [{ flat, tree }, batch] = await Promise.all([
+            loadPublicCategoriesTree(matchCtx.db as unknown as D1Database, locale, siteHint?.i18n),
+            fetchPublishedEntriesBatchFast(matchCtx.db as unknown as D1Database, {
+              type: "post",
+              categorySlug: slug,
+              preloadedSite,
+              contributors,
+              pagination: {
+                limit: pageSize,
+                offset: (page - 1) * pageSize,
+                locale,
+              },
+            }),
+          ]);
+          const matchedNode = findCategoryNodeBySlug(tree, slug);
+          if (!matchedNode) return null;
+
+          const ancestors = getCategoryAncestors(flat, matchedNode.id);
+          const children = matchedNode.children ?? [];
           const effectiveLocale = (matchCtx.locale ??
             batch.site.i18n.defaultLocale) as SupportedLocale;
           const { items: entries, total } = batch.mapEntries(effectiveLocale);

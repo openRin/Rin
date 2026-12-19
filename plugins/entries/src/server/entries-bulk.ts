@@ -13,29 +13,6 @@ import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { validateJson } from "@openrin/server/errors";
 import { assertCanManageEntries } from "./entries-stale-renders.ts";
 
-async function resolveTargetEntryIds(
-  rawDb: D1Database,
-  uniqueIds: number[],
-  userId: number,
-  isAny: boolean,
-): Promise<number[]> {
-  if (isAny) return uniqueIds;
-  const stmts = chunkArray(uniqueIds, 80).map((chunk) => {
-    const placeholders = chunk.map(() => "?").join(", ");
-    return rawDb
-      .prepare(`SELECT id FROM entries WHERE id IN (${placeholders}) AND author_id = ?`)
-      .bind(...chunk, userId);
-  });
-  const results = await rawDb.batch(stmts);
-  const ownedIds: number[] = [];
-  for (const res of results) {
-    for (const row of (res.results ?? []) as Array<{ id?: number }>) {
-      if (typeof row.id === "number") ownedIds.push(row.id);
-    }
-  }
-  return ownedIds;
-}
-
 function collectAffectedEntryIds(
   batchResults: D1Result[],
   startIndex: number,
@@ -63,10 +40,7 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
     const uniqueIds = [...new Set(input.ids)];
     const nowIso = new Date().toISOString();
 
-    const targetIds =
-      input.action === "pin" || input.action === "unpin"
-        ? uniqueIds
-        : await resolveTargetEntryIds(rawDb, uniqueIds, user.id, isAny);
+    const targetIds = uniqueIds;
 
     if (targetIds.length === 0) {
       setCacheScope(c, "none");
@@ -85,23 +59,24 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
     const buildUpdateStmts = (includePinnedAt: boolean) =>
       chunks.map((chunk) => {
         const ph = chunk.map(() => "?").join(", ");
+        const ownerArgs = isAny ? [] : [user.id];
         switch (input.action) {
           case "delete":
             return rawDb
-              .prepare(`DELETE FROM entries WHERE id IN (${ph}) RETURNING id`)
-              .bind(...chunk);
+              .prepare(`DELETE FROM entries WHERE id IN (${ph})${ownerClause} RETURNING id`)
+              .bind(...chunk, ...ownerArgs);
           case "unpublish":
             return rawDb
               .prepare(
-                `UPDATE entries SET status = 'draft', updated_at = ? WHERE id IN (${ph}) RETURNING id`,
+                `UPDATE entries SET status = 'draft', updated_at = ? WHERE id IN (${ph})${ownerClause} RETURNING id`,
               )
-              .bind(nowIso, ...chunk);
+              .bind(nowIso, ...chunk, ...ownerArgs);
           case "publish":
             return rawDb
               .prepare(
-                `UPDATE entries SET status = 'published', published_at = COALESCE(published_at, ?), updated_at = ? WHERE id IN (${ph}) RETURNING id`,
+                `UPDATE entries SET status = 'published', published_at = COALESCE(published_at, ?), updated_at = ? WHERE id IN (${ph})${ownerClause} RETURNING id`,
               )
-              .bind(nowIso, nowIso, ...chunk);
+              .bind(nowIso, nowIso, ...chunk, ...ownerArgs);
           default: {
             const isPin = input.action === "pin";
             const pinnedAtSql = includePinnedAt
@@ -111,9 +86,8 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
               : "";
             const args: unknown[] =
               includePinnedAt && isPin
-                ? [1, nowIso, nowIso, ...chunk]
-                : [isPin ? 1 : 0, nowIso, ...chunk];
-            if (!isAny) args.push(user.id);
+                ? [1, nowIso, nowIso, ...chunk, ...ownerArgs]
+                : [isPin ? 1 : 0, nowIso, ...chunk, ...ownerArgs];
             return rawDb
               .prepare(
                 `UPDATE entries SET pinned = ?${pinnedAtSql}, updated_at = ? WHERE id IN (${ph})${ownerClause} RETURNING id`,

@@ -18,6 +18,12 @@ export const REVISIONS_MIGRATIONS: readonly PluginMigration[] = [
 CREATE INDEX IF NOT EXISTS idx_entry_revisions_entry_locale_created
   ON entry_revisions (entry_id, locale, created_at DESC, id DESC);`,
   },
+  {
+    name: "0002_revisions_entry_created_idx.sql",
+    ownedTables: ["entry_revisions"],
+    sql: `CREATE INDEX IF NOT EXISTS idx_entry_revisions_entry_created
+  ON entry_revisions (entry_id, created_at DESC, id DESC);`,
+  },
 ];
 
 export default REVISIONS_MIGRATIONS;
