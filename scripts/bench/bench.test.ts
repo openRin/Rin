@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { collectCoreClientFiles, parseAdminEntryAssets } from "./bundle-sizes.ts";
 import { compareReports, renderPrComment } from "./compare.ts";
 import { buildDashboardSite } from "./dashboard.ts";
+import { DASHBOARD_I18N, DASHBOARD_LOCALES } from "./dashboard-i18n.ts";
 import { appendSnapshot, getLatestBaseline } from "./history.ts";
 import {
   type BenchReport,
@@ -194,11 +195,38 @@ describe("bench helpers", () => {
       expect(html).toContain("classic-mode-switch");
       expect(html).toContain("./rin-icon.png");
       expect(html).not.toContain("classic-brand-dot");
+      expect(html).toContain("locale-menu");
+      expect(html).toContain('data-locale="zh-CN"');
+      expect(html).toContain('data-locale="zh-TW"');
+      expect(html).toContain('data-locale="ja"');
       expect(css).toContain("#fc466b");
       expect(css).not.toMatch(/border-left|border-inline-start/);
       expect(js).not.toContain("innerHTML");
+      expect(js).toContain("const I18N = ");
+      expect(js).toContain("基准测试");
+      expect(js).toContain("ベンチマーク");
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("DASHBOARD_I18N maintains exact key parity across all 4 locales", () => {
+    const collectKeys = (obj: Record<string, unknown>, prefix = ""): string[] =>
+      Object.entries(obj)
+        .flatMap(([k, v]) => {
+          const path = prefix ? `${prefix}.${k}` : k;
+          return v && typeof v === "object"
+            ? collectKeys(v as Record<string, unknown>, path)
+            : [path];
+        })
+        .sort();
+
+    expect(DASHBOARD_LOCALES).toEqual(["en", "zh-CN", "zh-TW", "ja"]);
+    const baseKeys = collectKeys(DASHBOARD_I18N.en as unknown as Record<string, unknown>);
+    for (const loc of DASHBOARD_LOCALES) {
+      expect(collectKeys(DASHBOARD_I18N[loc] as unknown as Record<string, unknown>)).toEqual(
+        baseKeys,
+      );
     }
   });
 });
