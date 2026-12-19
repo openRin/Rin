@@ -112,32 +112,21 @@ export function useMediaPage() {
     }
   });
 
-  const page = ref(1);
-  const totalPages = computed(() =>
-    Math.max(1, Math.ceil(filteredAssets.value.length / ADMIN_MEDIA_PAGE_SIZE)),
-  );
-  const pagedAssets = computed(() => {
-    const start = (page.value - 1) * ADMIN_MEDIA_PAGE_SIZE;
-    return filteredAssets.value.slice(start, start + ADMIN_MEDIA_PAGE_SIZE);
-  });
+  const visibleCount = ref(ADMIN_MEDIA_PAGE_SIZE);
+  const visibleAssets = computed(() => filteredAssets.value.slice(0, visibleCount.value));
+  const hasMore = computed(() => visibleCount.value < filteredAssets.value.length);
 
-  const batch = useBatchSelection(pagedAssets, {
+  const batch = useBatchSelection(visibleAssets, {
     isBusy: () => compressing.value || cleaning.value,
   });
 
-  function goToPage(nextPage: number) {
-    const clamped = Math.max(1, Math.min(totalPages.value, Math.floor(nextPage)));
-    if (clamped === page.value) return;
-    page.value = clamped;
-    batch.clearSelection();
+  function loadMore() {
+    if (!hasMore.value) return;
+    visibleCount.value += ADMIN_MEDIA_PAGE_SIZE;
   }
 
-  watch(totalPages, (nextTotalPages) => {
-    if (page.value > nextTotalPages) page.value = nextTotalPages;
-  });
-
   watch(filter, () => {
-    page.value = 1;
+    visibleCount.value = ADMIN_MEDIA_PAGE_SIZE;
     batch.clearSelection();
   });
 
@@ -169,7 +158,6 @@ export function useMediaPage() {
         }
       }
       await loadMedia(true);
-      page.value = 1;
       uploadDialogOpen.value = false;
     } catch (err) {
       toastApiError(err, t("adminMedia.uploadFailed"));
@@ -227,19 +215,20 @@ export function useMediaPage() {
     compressTotal,
     variantsDialogOpen,
     filter,
-    page,
+    visibleCount,
+    hasMore,
     isAdminUser,
     filterOptions,
     assets,
     loading,
     hasLoaded,
     filteredAssets,
-    pagedAssets,
+    visibleAssets,
     batch,
     selectedCompressibleIds,
     activeVariantsAsset,
     pendingCompressCount,
-    goToPage,
+    loadMore,
     openVariantsDialog,
     runBatchCompress,
     handleFiles,

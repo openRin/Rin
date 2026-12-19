@@ -155,9 +155,32 @@ function indentSelection(outdent: boolean) {
   updateText(nextText, nextFrom, nextTo);
 }
 
+let escapeTabOnce = false;
+
+function clearEscapeTab() {
+  escapeTabOnce = false;
+}
+
 function handleEditorKeydown(event: KeyboardEvent) {
-  // Preserve native Tab / Shift+Tab focus navigation (WCAG 2.1.2).
-  // Use Ctrl/Cmd+] to indent and Ctrl/Cmd+[ to outdent.
+  if (event.key === "Escape") {
+    if (!isFullscreen.value) {
+      escapeTabOnce = true;
+    }
+    return;
+  }
+  if (event.key === "Tab") {
+    if (escapeTabOnce) {
+      escapeTabOnce = false;
+      return;
+    }
+    event.preventDefault();
+    indentSelection(event.shiftKey);
+    return;
+  }
+  if (event.key !== "Shift") {
+    escapeTabOnce = false;
+  }
+  // Keep Ctrl/Cmd+] to indent and Ctrl/Cmd+[ to outdent as alternatives to Tab / Shift+Tab.
   if ((event.ctrlKey || event.metaKey) && !event.shiftKey) {
     if (event.key === "]") {
       event.preventDefault();
@@ -314,6 +337,7 @@ onBeforeUnmount(() => {
         spellcheck="false"
         @input="handleInput"
         @keydown="handleEditorKeydown"
+        @blur="clearEscapeTab"
         @paste="handlePaste"
         @drop="handleDrop"
       />
