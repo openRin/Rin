@@ -6,6 +6,8 @@ import { collectCoreClientFiles, parseAdminEntryAssets } from "./bundle-sizes.ts
 import { compareReports, renderPrComment } from "./compare.ts";
 import { buildDashboardSite } from "./dashboard.ts";
 import { DASHBOARD_I18N, DASHBOARD_LOCALES } from "./dashboard-i18n.ts";
+import { DASHBOARD_METRICS_I18N } from "./dashboard-metrics-i18n.ts";
+import { classifyDelta, computeYAxisRange } from "./dashboard-scale.ts";
 import { appendSnapshot, getLatestBaseline } from "./history.ts";
 import {
   type BenchReport,
@@ -201,8 +203,11 @@ describe("bench helpers", () => {
       expect(html).toContain('data-locale="ja"');
       expect(css).toContain("#fc466b");
       expect(css).not.toMatch(/border-left|border-inline-start/);
+      expect(css).not.toContain("justify-self: stretch");
       expect(js).not.toContain("innerHTML");
       expect(js).toContain("const I18N = ");
+      expect(js).toContain("const METRICS_I18N = ");
+      expect(js).toContain("const SCALE_CFG = ");
       expect(js).toContain("基准测试");
       expect(js).toContain("ベンチマーク");
     } finally {
@@ -210,7 +215,7 @@ describe("bench helpers", () => {
     }
   });
 
-  test("DASHBOARD_I18N maintains exact key parity across all 4 locales", () => {
+  test("DASHBOARD_I18N and DASHBOARD_METRICS_I18N maintain exact key parity across all 4 locales", () => {
     const collectKeys = (obj: Record<string, unknown>, prefix = ""): string[] =>
       Object.entries(obj)
         .flatMap(([k, v]) => {
@@ -228,5 +233,51 @@ describe("bench helpers", () => {
         baseKeys,
       );
     }
+    expect(DASHBOARD_I18N["zh-CN"].localeShort).toBe("简中");
+    for (const [metricId, locales] of Object.entries(DASHBOARD_METRICS_I18N)) {
+      for (const loc of DASHBOARD_LOCALES) {
+        expect(locales[loc]?.trim().length, `${metricId}:${loc}`).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  test("computeYAxisRange prevents exaggerating tiny bundle wiggles while supporting zero-base and D1 integers", () => {
+    const kb = (n: number) => n * 1024;
+    const tiny = computeYAxisRange([kb(384), kb(385.4)], "bundle", "smart");
+    expect(tiny.truncated).toBe(true);
+    expect(tiny.max - tiny.min).toBeGreaterThanOrEqual(kb(385.4) * 0.2);
+    expect(tiny.ticks).toHaveLength(5);
+
+    const bigDrop = computeYAxisRange([kb(21.7), kb(238.9)], "bundle", "smart");
+    expect(bigDrop.min).toBe(0);
+    expect(bigDrop.truncated).toBe(false);
+
+    const zeroMode = computeYAxisRange([kb(384), kb(385.4)], "bundle", "zero");
+    expect(zeroMode.min).toBe(0);
+    expect(zeroMode.truncated).toBe(false);
+    expect(zeroMode.max).toBeGreaterThanOrEqual(kb(385.4));
+
+    const d1 = computeYAxisRange([1, 2], "d1", "smart");
+    expect(d1.min).toBe(0);
+    expect(d1.step).toBe(1);
+    expect(d1.ticks).toEqual([0, 1, 2, 3, 4]);
+    expect(d1.truncated).toBe(false);
+  });
+
+  test("classifyDelta filters sub-threshold bundle and latency noise while keeping real changes", () => {
+    expect(classifyDelta(300_000, null, "bundle").status).toBe("baseline");
+    expect(classifyDelta(300_050, 300_000, "bundle").status).toBe("unchanged");
+    expect(classifyDelta(300_400, 300_000, "bundle").status).toBe("unchanged");
+    expect(classifyDelta(301_500, 300_000, "bundle").status).toBe("up");
+    expect(classifyDelta(298_000, 300_000, "bundle").status).toBe("down");
+
+    expect(classifyDelta(1_020_000, 1_000_000, "latency").status).toBe("unchanged");
+    expect(classifyDelta(1_040_000, 1_000_000, "latency").status).toBe("unchanged");
+    expect(classifyDelta(1_200_000, 1_000_000, "latency").status).toBe("up");
+    expect(classifyDelta(800_000, 1_000_000, "latency").status).toBe("down");
+
+    expect(classifyDelta(1, 1, "d1").status).toBe("unchanged");
+    expect(classifyDelta(2, 1, "d1").status).toBe("up");
+    expect(classifyDelta(1, 2, "d1").status).toBe("down");
   });
 });

@@ -1,0 +1,253 @@
+import type { DashboardLocale } from "./dashboard-i18n.ts";
+
+export type MetricLocaleMap = Record<DashboardLocale, string>;
+
+export const DASHBOARD_METRICS_I18N: Record<string, MetricLocaleMap> = {
+  // Core bundles
+  "bundle/worker/entry": {
+    en: "Worker Entry",
+    "zh-CN": "Worker 入口",
+    "zh-TW": "Worker 入口",
+    ja: "Worker エントリ",
+  },
+  "bundle/worker/total": {
+    en: "Worker Total",
+    "zh-CN": "Worker 总产物",
+    "zh-TW": "Worker 總產物",
+    ja: "Worker 合計",
+  },
+  "bundle/client/core-js": {
+    en: "Client Core JS",
+    "zh-CN": "客户端核心 JS",
+    "zh-TW": "用戶端核心 JS",
+    ja: "クライアントコア JS",
+  },
+  "bundle/client/core-css": {
+    en: "Client Core CSS",
+    "zh-CN": "客户端核心 CSS",
+    "zh-TW": "用戶端核心 CSS",
+    ja: "クライアントコア CSS",
+  },
+  "bundle/client/total": {
+    en: "Client Total",
+    "zh-CN": "客户端总产物",
+    "zh-TW": "用戶端總產物",
+    ja: "クライアント合計",
+  },
+  "bundle/admin/entry": {
+    en: "Admin Entry",
+    "zh-CN": "管理端入口",
+    "zh-TW": "管理端入口",
+    ja: "管理画面エントリ",
+  },
+  "bundle/admin/total": {
+    en: "Admin Total",
+    "zh-CN": "管理端总产物",
+    "zh-TW": "管理端總產物",
+    ja: "管理画面合計",
+  },
+  "bundle/theme/classic-css": {
+    en: "Classic Theme CSS",
+    "zh-CN": "经典主题 CSS",
+    "zh-TW": "經典主題 CSS",
+    ja: "クラシックテーマ CSS",
+  },
+
+  // Built-in plugins (14)
+  "plugin/ai-summary": {
+    en: "AI Summary",
+    "zh-CN": "AI 摘要",
+    "zh-TW": "AI 摘要",
+    ja: "AI 要約",
+  },
+  "plugin/analytics": {
+    en: "Analytics",
+    "zh-CN": "基础统计",
+    "zh-TW": "基礎統計",
+    ja: "アクセス統計",
+  },
+  "plugin/analytics-insights": {
+    en: "Analytics Insights",
+    "zh-CN": "统计洞察",
+    "zh-TW": "統計洞察",
+    ja: "統計インサイト",
+  },
+  "plugin/categories": {
+    en: "Categories",
+    "zh-CN": "分类",
+    "zh-TW": "分類",
+    ja: "カテゴリ",
+  },
+  "plugin/comments": {
+    en: "Comments",
+    "zh-CN": "评论",
+    "zh-TW": "留言",
+    ja: "コメント",
+  },
+  "plugin/entries": {
+    en: "Entries",
+    "zh-CN": "文章与页面",
+    "zh-TW": "文章與頁面",
+    ja: "記事・ページ",
+  },
+  "plugin/friends": {
+    en: "Friends",
+    "zh-CN": "友链",
+    "zh-TW": "友鏈",
+    ja: "リンク集",
+  },
+  "plugin/importer": {
+    en: "Importer",
+    "zh-CN": "数据导入",
+    "zh-TW": "資料匯入",
+    ja: "インポーター",
+  },
+  "plugin/media": {
+    en: "Media Library",
+    "zh-CN": "媒体库",
+    "zh-TW": "媒體庫",
+    ja: "メディアライブラリ",
+  },
+  "plugin/moments": {
+    en: "Moments",
+    "zh-CN": "动态",
+    "zh-TW": "動態",
+    ja: "つぶやき",
+  },
+  "plugin/r2-mirror": {
+    en: "R2 Mirror",
+    "zh-CN": "R2 静态镜像",
+    "zh-TW": "R2 靜態鏡像",
+    ja: "R2 静的ミラー",
+  },
+  "plugin/revisions": {
+    en: "Revisions",
+    "zh-CN": "修订历史",
+    "zh-TW": "修訂歷史",
+    ja: "リビジョン履歴",
+  },
+  "plugin/search": {
+    en: "Search",
+    "zh-CN": "搜索",
+    "zh-TW": "搜尋",
+    ja: "検索",
+  },
+  "plugin/tags": {
+    en: "Tags",
+    "zh-CN": "标签",
+    "zh-TW": "標籤",
+    ja: "タグ",
+  },
+
+  // D1 roundtrips
+  "perf/d1/api-site": {
+    en: "API · Site Config",
+    "zh-CN": "API · 站点配置",
+    "zh-TW": "API · 站點設定",
+    ja: "API · サイト設定",
+  },
+  "perf/d1/api-entries-list": {
+    en: "API · Entries List",
+    "zh-CN": "API · 文章列表",
+    "zh-TW": "API · 文章列表",
+    ja: "API · 記事一覧",
+  },
+  "perf/d1/api-entry-detail": {
+    en: "API · Entry Detail",
+    "zh-CN": "API · 文章详情",
+    "zh-TW": "API · 文章詳情",
+    ja: "API · 記事詳細",
+  },
+  "perf/d1/api-entry-create": {
+    en: "API · Create Entry",
+    "zh-CN": "API · 创建文章",
+    "zh-TW": "API · 建立文章",
+    ja: "API · 記事作成",
+  },
+  "perf/d1/api-tags": {
+    en: "API · Tags List",
+    "zh-CN": "API · 标签列表",
+    "zh-TW": "API · 標籤列表",
+    ja: "API · タグ一覧",
+  },
+  "perf/d1/api-search": {
+    en: "API · Search",
+    "zh-CN": "API · 搜索",
+    "zh-TW": "API · 搜尋",
+    ja: "API · 検索",
+  },
+  "perf/d1/ssr-home": {
+    en: "SSR · Home Page",
+    "zh-CN": "SSR · 首页",
+    "zh-TW": "SSR · 首頁",
+    ja: "SSR · トップページ",
+  },
+  "perf/d1/ssr-entry": {
+    en: "SSR · Entry Page",
+    "zh-CN": "SSR · 文章页",
+    "zh-TW": "SSR · 文章頁",
+    ja: "SSR · 記事ページ",
+  },
+  "perf/d1/ssr-tags": {
+    en: "SSR · Tags Page",
+    "zh-CN": "SSR · 标签页",
+    "zh-TW": "SSR · 標籤頁",
+    ja: "SSR · タグページ",
+  },
+
+  // Latency benchmarks
+  "perf/cold-start/worker-module": {
+    en: "Cold Start · Worker Module",
+    "zh-CN": "冷启动 · Worker 模块",
+    "zh-TW": "冷啟動 · Worker 模組",
+    ja: "コールドスタート · Worker",
+  },
+  "perf/ssr/home": {
+    en: "SSR · Home Render",
+    "zh-CN": "SSR · 首页渲染",
+    "zh-TW": "SSR · 首頁渲染",
+    ja: "SSR · トップ描画",
+  },
+  "perf/ssr/entry": {
+    en: "SSR · Entry Render",
+    "zh-CN": "SSR · 文章页渲染",
+    "zh-TW": "SSR · 文章頁渲染",
+    ja: "SSR · 記事描画",
+  },
+  "perf/ssr/tags": {
+    en: "SSR · Tags Render",
+    "zh-CN": "SSR · 标签页渲染",
+    "zh-TW": "SSR · 標籤頁渲染",
+    ja: "SSR · タグ描画",
+  },
+  "perf/api/site": {
+    en: "API · Site Config",
+    "zh-CN": "API · 站点配置",
+    "zh-TW": "API · 站點設定",
+    ja: "API · サイト設定",
+  },
+  "perf/api/entries-list": {
+    en: "API · Entries List",
+    "zh-CN": "API · 文章列表",
+    "zh-TW": "API · 文章列表",
+    ja: "API · 記事一覧",
+  },
+  "perf/api/entry-detail": {
+    en: "API · Entry Detail",
+    "zh-CN": "API · 文章详情",
+    "zh-TW": "API · 文章詳情",
+    ja: "API · 記事詳細",
+  },
+  "perf/api/entry-create": {
+    en: "API · Create Entry",
+    "zh-CN": "API · 创建文章",
+    "zh-TW": "API · 建立文章",
+    ja: "API · 記事作成",
+  },
+  "perf/api/search": {
+    en: "API · Search",
+    "zh-CN": "API · 搜索",
+    "zh-TW": "API · 搜尋",
+    ja: "API · 検索",
+  },
+};

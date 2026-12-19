@@ -1,3 +1,6 @@
+import { DASHBOARD_METRICS_I18N } from "./dashboard-metrics-i18n.ts";
+import { SCALE_CONFIG } from "./dashboard-scale.ts";
+
 export const DASHBOARD_LOCALES = ["en", "zh-CN", "zh-TW", "ja"] as const;
 export type DashboardLocale = (typeof DASHBOARD_LOCALES)[number];
 
@@ -34,6 +37,18 @@ const en = {
     gzip: "Gzip",
     raw: "Raw",
     p95: "p95",
+    yScaleLabel: "Y-axis scale",
+    ySmart: "Smart",
+    yZero: "From 0",
+    yTruncatedNote: "Y-axis starts at {min}",
+  },
+  compare: {
+    label: "Compare baseline",
+    prev: "vs Prev",
+    recent: "vs {n} ago",
+    first: "vs First",
+    vsSha: "vs {sha}",
+    unchanged: "No significant change ({raw})",
   },
   table: {
     latestSnapshot: "Latest Snapshot",
@@ -69,7 +84,7 @@ export const DASHBOARD_I18N: Record<DashboardLocale, DashboardMessages> = {
   en,
   "zh-CN": {
     localeName: "简体中文",
-    localeShort: "中文",
+    localeShort: "简中",
     pageTitle: "{repo} 基准测试",
     heading: "基准测试",
     loadingSub: "正在加载基准测试历史…",
@@ -100,6 +115,18 @@ export const DASHBOARD_I18N: Record<DashboardLocale, DashboardMessages> = {
       gzip: "Gzip",
       raw: "原始",
       p95: "p95",
+      yScaleLabel: "纵轴刻度",
+      ySmart: "智能缩放",
+      yZero: "从 0 开始",
+      yTruncatedNote: "纵轴起点 {min}",
+    },
+    compare: {
+      label: "对比基准",
+      prev: "较上次",
+      recent: "较近 {n} 次",
+      first: "较首次",
+      vsSha: "对比 {sha}",
+      unchanged: "无显著变化 ({raw})",
     },
     table: {
       latestSnapshot: "最新快照",
@@ -161,6 +188,18 @@ export const DASHBOARD_I18N: Record<DashboardLocale, DashboardMessages> = {
       gzip: "Gzip",
       raw: "原始",
       p95: "p95",
+      yScaleLabel: "縱軸刻度",
+      ySmart: "智慧縮放",
+      yZero: "從 0 開始",
+      yTruncatedNote: "縱軸起點 {min}",
+    },
+    compare: {
+      label: "對比基準",
+      prev: "較上次",
+      recent: "較近 {n} 次",
+      first: "較首次",
+      vsSha: "對比 {sha}",
+      unchanged: "無顯著變化 ({raw})",
     },
     table: {
       latestSnapshot: "最新快照",
@@ -222,6 +261,18 @@ export const DASHBOARD_I18N: Record<DashboardLocale, DashboardMessages> = {
       gzip: "Gzip",
       raw: "非圧縮",
       p95: "p95",
+      yScaleLabel: "縦軸スケール",
+      ySmart: "自動調整",
+      yZero: "0 基準",
+      yTruncatedNote: "縦軸開始 {min}",
+    },
+    compare: {
+      label: "比較基準",
+      prev: "前回比",
+      recent: "{n}回前比",
+      first: "初回比",
+      vsSha: "{sha} 比",
+      unchanged: "有意な変化なし ({raw})",
     },
     table: {
       latestSnapshot: "最新スナップショット",
@@ -254,6 +305,8 @@ export const DASHBOARD_I18N: Record<DashboardLocale, DashboardMessages> = {
 
 export function getDashboardI18nScript(): string {
   const serialized = JSON.stringify(DASHBOARD_I18N).replace(/<\/script/gi, "<\\/script");
+  const metrics = JSON.stringify(DASHBOARD_METRICS_I18N).replace(/<\/script/gi, "<\\/script");
+  const scaleCfg = JSON.stringify(SCALE_CONFIG);
   const locales = JSON.stringify(DASHBOARD_LOCALES);
-  return `const LOCALES = ${locales};\nconst I18N = ${serialized};\n`;
+  return `const LOCALES = ${locales};\nconst I18N = ${serialized};\nconst METRICS_I18N = ${metrics};\nconst SCALE_CFG = ${scaleCfg};\n`;
 }

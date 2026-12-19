@@ -2,7 +2,7 @@ export const DASHBOARD_JS = `(() => {
   const SVG_NS = "http://www.w3.org/2000/svg";
   const THEME_KEY = "rin-bench-theme";
   const LOCALE_KEY = "rin-bench-locale";
-  const state = { history: null, tab: "core", sizeMode: "gzip", selected: null, locale: "en", errorStatus: null, errorMessage: null };
+  const state = { history: null, tab: "core", sizeMode: "gzip", yScale: "smart", compareMode: "prev", selected: null, locale: "en", errorStatus: null, errorMessage: null };
   const mq = window.matchMedia("(prefers-color-scheme: dark)");
 
   const el = (tag, cls, text) => {
@@ -195,34 +195,136 @@ export const DASHBOARD_JS = `(() => {
   const findD1 = (e, name) => (e?.report?.d1 || []).find((d) => d.name === name) || null;
   const findLatency = (e, name) => (e?.report?.latency || []).find((l) => l.name === name) || null;
 
-  function makeDeltaPill(curr, prev, fmtDelta, isLowerBetter = true) {
-    if (prev === null || prev === undefined) return el("span", "delta-pill", t("kpi.baseline"));
-    const d = curr - prev;
-    if (Math.abs(d) < 1e-6 || fmtDelta(Math.abs(d)) === "0.00 ms") return el("span", "delta-pill", "±0");
-    const pct = prev > 0 ? (d / prev) * 100 : 0;
-    const sign = d > 0 ? "+" : "-";
-    const cls = (isLowerBetter ? d > 0 : d < 0) ? "delta-pill up-bad" : "delta-pill down-good";
-    return el("span", cls, sign + fmtDelta(Math.abs(d)) + (prev > 0 ? " (" + sign + Math.abs(pct).toFixed(1) + "%)" : ""));
+  function metricLabel(name) {
+    const entry = METRICS_I18N[name];
+    return entry?.[state.locale] || entry?.en || name;
   }
 
-  function renderKpis(entries) {
+  function currentKind() {
+    if (state.tab === "d1") return "d1";
+    if (state.tab === "latency") return "latency";
+    return "bundle";
+  }
+
+  function getBaselineInfo(entries) {
+    const n = entries.length;
+    if (n < 2) return { entry: null, recentOffset: 0 };
+    const recentOffset = Math.min(5, n - 1);
+    if (state.compareMode === "first" && n >= 3) {
+      return { entry: entries[0], recentOffset };
+    }
+    if (state.compareMode === "recent" && n >= 4) {
+      return { entry: entries[n - 1 - recentOffset], recentOffset };
+    }
+    return { entry: entries[n - 2], recentOffset };
+  }
+
+  function niceStep(rawStep) {
+    if (!Number.isFinite(rawStep) || rawStep <= 0) return 1;
+    const pow = 10 ** Math.floor(Math.log10(rawStep));
+    const norm = rawStep / pow;
+    let nice = 10;
+    if (norm <= 1) nice = 1;
+    else if (norm <= 2) nice = 2;
+    else if (norm <= 2.5) nice = 2.5;
+    else if (norm <= 5) nice = 5;
+    return nice * pow;
+  }
+
+  function computeYAxisRange(values, kind, yMode) {
+    const n = SCALE_CFG.intervals;
+    if (!values.length) return { min: 0, max: n, step: 1, ticks: [0, 1, 2, 3, 4], truncated: false };
+    const dataMin = Math.min(...values);
+    const dataMax = Math.max(...values);
+    if (kind === "d1") {
+      const targetMax = Math.max(n, Math.ceil(dataMax + 1));
+      const step = Math.max(1, Math.ceil(targetMax / n));
+      return { min: 0, max: step * n, step, ticks: Array.from({ length: n + 1 }, (_, i) => i * step), truncated: false };
+    }
+    const unitScale = kind === "bundle" ? 1024 : 1e6;
+    const uMin = dataMin / unitScale;
+    const uMax = dataMax / unitScale;
+    const minSpan = kind === "bundle"
+      ? Math.max(uMax * SCALE_CFG.bundleMinSpanRatio, SCALE_CFG.bundleMinSpanBytes / unitScale)
+      : Math.max(uMax * SCALE_CFG.latencyMinSpanRatio, SCALE_CFG.latencyMinSpanNs / unitScale);
+    let rawMin = 0;
+    let rawMax = uMax > 0 ? uMax * 1.12 : 1;
+    if (yMode === "smart" && uMax > 0) {
+      const dataSpan = Math.max(0, uMax - uMin);
+      const targetSpan = Math.max(dataSpan * 1.32, minSpan);
+      const mid = (uMin + uMax) / 2;
+      rawMin = Math.max(0, mid - targetSpan / 2);
+      rawMax = Math.max(uMax, mid + targetSpan / 2);
+      if (rawMin <= rawMax * SCALE_CFG.snapZeroRatio) rawMin = 0;
+    }
+    let stepU = niceStep((rawMax - rawMin) / n);
+    let minU = Math.max(0, Math.floor(rawMin / stepU) * stepU);
+    if (yMode === "zero" || minU <= rawMax * SCALE_CFG.snapZeroRatio) minU = 0;
+    let maxU = minU + stepU * n;
+    while (maxU < uMax) {
+      stepU = niceStep(stepU * 1.25);
+      minU = yMode === "zero" ? 0 : Math.max(0, Math.floor(rawMin / stepU) * stepU);
+      if (minU <= rawMax * SCALE_CFG.snapZeroRatio) minU = 0;
+      maxU = minU + stepU * n;
+    }
+    return {
+      min: minU * unitScale,
+      max: maxU * unitScale,
+      step: stepU * unitScale,
+      ticks: Array.from({ length: n + 1 }, (_, i) => (minU + i * stepU) * unitScale),
+      truncated: minU > 0,
+    };
+  }
+
+  function classifyDelta(curr, prev, kind) {
+    if (prev === null || prev === undefined) return { status: "baseline", delta: 0, pct: null };
+    const delta = curr - prev;
+    const pct = prev > 0 ? (delta / prev) * 100 : null;
+    const absDelta = Math.abs(delta);
+    const absPct = pct !== null ? Math.abs(pct) : Number.POSITIVE_INFINITY;
+    const unchanged = kind === "d1"
+      ? delta === 0
+      : kind === "bundle"
+        ? absDelta < SCALE_CFG.bundleDeadbandAbs || (absDelta < SCALE_CFG.bundleDeadbandSoftAbs && absPct < SCALE_CFG.bundleDeadbandSoftPct)
+        : absDelta < SCALE_CFG.latencyDeadbandAbsNs || absPct < SCALE_CFG.latencyDeadbandPct;
+    if (unchanged) return { status: "unchanged", delta, pct };
+    return { status: delta > 0 ? "up" : "down", delta, pct };
+  }
+
+  function makeDeltaPill(curr, prev, fmtDelta, kind, baselineSha) {
+    const res = classifyDelta(curr, prev, kind);
+    if (res.status === "baseline") return el("span", "delta-pill", t("kpi.baseline"));
+    const sign = res.delta > 0 ? "+" : res.delta < 0 ? "-" : "±";
+    const rawText = sign + fmtDelta(Math.abs(res.delta)) + (res.pct !== null ? " (" + sign + Math.abs(res.pct).toFixed(1) + "%)" : "");
+    const vsNote = baselineSha ? " · " + t("compare.vsSha", { sha: baselineSha }) : "";
+    if (res.status === "unchanged") {
+      const node = el("span", "delta-pill neutral", "—");
+      node.setAttribute("title", t("compare.unchanged", { raw: rawText }) + vsNote);
+      return node;
+    }
+    const cls = res.status === "up" ? "delta-pill up-bad" : "delta-pill down-good";
+    const node = el("span", cls, rawText);
+    if (baselineSha) node.setAttribute("title", t("compare.vsSha", { sha: baselineSha }));
+    return node;
+  }
+
+  function renderKpis(entries, baseline) {
     const root = document.getElementById("kpi-grid");
     root.replaceChildren();
     const last = entries[entries.length - 1];
-    const prev = entries.length > 1 ? entries[entries.length - 2] : null;
     const items = [
-      { label: t("kpi.workerEntry"), curr: findBundle(last, "bundle/worker/entry")?.gzipBytes, prev: findBundle(prev, "bundle/worker/entry")?.gzipBytes, fmt: fmtKiB },
-      { label: t("kpi.clientCoreJs"), curr: findBundle(last, "bundle/client/core-js")?.gzipBytes, prev: findBundle(prev, "bundle/client/core-js")?.gzipBytes, fmt: fmtKiB },
-      { label: t("kpi.adminEntry"), curr: findBundle(last, "bundle/admin/entry")?.gzipBytes, prev: findBundle(prev, "bundle/admin/entry")?.gzipBytes, fmt: fmtKiB },
-      { label: t("kpi.workerColdStart"), curr: findLatency(last, "perf/cold-start/worker-module")?.stats?.median, prev: findLatency(prev, "perf/cold-start/worker-module")?.stats?.median, fmt: fmtMs },
+      { label: t("kpi.workerEntry"), curr: findBundle(last, "bundle/worker/entry")?.gzipBytes, prev: findBundle(baseline, "bundle/worker/entry")?.gzipBytes, fmt: fmtKiB, kind: "bundle" },
+      { label: t("kpi.clientCoreJs"), curr: findBundle(last, "bundle/client/core-js")?.gzipBytes, prev: findBundle(baseline, "bundle/client/core-js")?.gzipBytes, fmt: fmtKiB, kind: "bundle" },
+      { label: t("kpi.adminEntry"), curr: findBundle(last, "bundle/admin/entry")?.gzipBytes, prev: findBundle(baseline, "bundle/admin/entry")?.gzipBytes, fmt: fmtKiB, kind: "bundle" },
+      { label: t("kpi.workerColdStart"), curr: findLatency(last, "perf/cold-start/worker-module")?.stats?.median, prev: findLatency(baseline, "perf/cold-start/worker-module")?.stats?.median, fmt: fmtMs, kind: "latency" },
     ];
     for (const item of items) {
       const card = el("div", "kpi-card classic-shadow");
       card.append(el("div", "kpi-label", item.label));
       card.append(el("div", "kpi-value", item.curr !== undefined ? item.fmt(item.curr) : "—"));
       const meta = el("div", "kpi-meta");
-      if (item.curr !== undefined) meta.append(makeDeltaPill(item.curr, item.prev, item.fmt, true));
-      meta.append(el("span", "mono", last.shortSha));
+      if (item.curr !== undefined) meta.append(makeDeltaPill(item.curr, item.prev, item.fmt, item.kind, baseline?.shortSha));
+      meta.append(el("span", "mono", baseline ? t("compare.vsSha", { sha: baseline.shortSha }) : last.shortSha));
       card.append(meta);
       root.append(card);
     }
@@ -254,31 +356,43 @@ export const DASHBOARD_JS = `(() => {
     const hintEl = document.getElementById("chart-hint");
     const wrap = document.getElementById("chart-wrap");
     wrap.replaceChildren();
-    titleEl.textContent = metricName || t("chart.trendTitle");
+    if (metricName) {
+      const label = metricLabel(metricName);
+      if (label !== metricName) titleEl.replaceChildren(document.createTextNode(label), el("span", "card-title-id", metricName));
+      else titleEl.textContent = metricName;
+    } else {
+      titleEl.textContent = t("chart.trendTitle");
+    }
     const series = metricName ? getSeries(entries, metricName) : [];
-    hintEl.textContent = series.length > 0 ? t("chart.hint", { count: series.length }) : "";
+    const kind = currentKind();
     if (series.length === 0) {
+      hintEl.textContent = "";
       wrap.append(el("div", "empty-state", t("emptyMetric")));
       return;
     }
 
-    const W = 980, H = 248, padL = 68, padR = 22, padT = 20, padB = 34;
+    const W = 980, H = 248, padL = 72, padR = 22, padT = 20, padB = 34;
     const plotW = W - padL - padR, plotH = H - padT - padB;
     const allVals = series.flatMap((p) => (p.low !== undefined ? [p.low, p.val, p.high] : [p.val]));
-    let minV = Math.min(...allVals), maxV = Math.max(...allVals);
-    if (minV === maxV) {
-      const pad = minV === 0 ? 1 : Math.abs(minV) * 0.14;
-      minV = Math.max(0, minV - pad);
-      maxV += pad;
-    } else {
-      const pad = (maxV - minV) * 0.16;
-      minV = Math.max(0, minV - pad);
-      maxV += pad;
-    }
+    const range = computeYAxisRange(allVals, kind, state.yScale);
+    const minV = range.min;
+    const maxV = range.max;
+    const fmtTick = (val) => {
+      if (kind === "d1") return String(Math.round(val));
+      if (kind === "bundle") {
+        const k = val / 1024;
+        return (k >= 100 ? k.toFixed(0) : k >= 10 ? k.toFixed(1).replace(/\\.0$/, "") : k.toFixed(2).replace(/\\.?0+$/, "")) + " KiB";
+      }
+      const ms = val / 1e6;
+      return (ms >= 10 ? ms.toFixed(1).replace(/\\.0$/, "") : ms.toFixed(2).replace(/\\.?0+$/, "")) + " ms";
+    };
+    const baseHint = t("chart.hint", { count: series.length });
+    hintEl.textContent = range.truncated ? baseHint + " · " + t("chart.yTruncatedNote", { min: fmtTick(minV) }) : baseHint;
+
     const xAt = (i) => (series.length === 1 ? padL + plotW / 2 : padL + (i / (series.length - 1)) * plotW);
     const yAt = (v) => padT + (1 - (v - minV) / (maxV - minV)) * plotH;
 
-    const svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, class: "chart-svg", role: "img", "aria-label": metricName });
+    const svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, class: "chart-svg", role: "img", "aria-label": metricLabel(metricName) });
     const defs = svgEl("defs");
     const grad = svgEl("linearGradient", { id: "rin-area-grad", x1: "0", x2: "0", y1: "0", y2: "1" });
     grad.append(svgEl("stop", { offset: "0%", "stop-color": "#fc466b", "stop-opacity": "0.22" }));
@@ -286,12 +400,11 @@ export const DASHBOARD_JS = `(() => {
     defs.append(grad);
     svg.append(defs);
 
-    for (let g = 0; g <= 4; g += 1) {
-      const y = padT + (g / 4) * plotH;
-      const val = maxV - (g / 4) * (maxV - minV);
+    for (const val of range.ticks) {
+      const y = yAt(val);
       svg.append(svgEl("line", { x1: padL, x2: W - padR, y1: y, y2: y, stroke: "var(--classic-text-muted)", "stroke-opacity": "0.18", "stroke-width": 1, "stroke-dasharray": "3 4" }));
       const lbl = svgEl("text", { x: padL - 10, y: y + 4, "text-anchor": "end", fill: "var(--classic-text-muted)", "font-size": 11, "font-family": "var(--font-mono)" });
-      lbl.textContent = state.tab === "d1" ? val.toFixed(1) : fmtMetricValue(val).replace(" KiB", "K").replace(" ms", "ms");
+      lbl.textContent = fmtTick(val);
       svg.append(lbl);
     }
 
@@ -351,12 +464,11 @@ export const DASHBOARD_JS = `(() => {
     });
   }
 
-  function renderTable(entries) {
+  function renderTable(entries, baseline) {
     const thead = document.getElementById("metric-thead");
     const tbody = document.getElementById("metric-tbody");
     thead.replaceChildren(); tbody.replaceChildren();
     const last = entries[entries.length - 1];
-    const prev = entries.length > 1 ? entries[entries.length - 2] : null;
     const headRow = el("tr");
 
     let rows = [];
@@ -366,20 +478,26 @@ export const DASHBOARD_JS = `(() => {
       if (cat === "plugin") list.sort((a, b) => (state.sizeMode === "raw" ? b.rawBytes - a.rawBytes : b.gzipBytes - a.gzipBytes));
       const maxVal = Math.max(1, ...list.map((b) => (state.sizeMode === "raw" ? b.rawBytes : b.gzipBytes)));
       headRow.append(el("th", "", cat === "core" ? t("table.bundle") : t("table.plugin")), el("th", "bar-cell", t("table.share")), el("th", "num", t("table.raw")), el("th", "num", t("table.gzip")), el("th", "num", t("table.delta")));
-      rows = list.map((b) => ({ name: b.name, val: state.sizeMode === "raw" ? b.rawBytes : b.gzipBytes, maxVal, raw: b.rawBytes, gzip: b.gzipBytes, prevVal: findBundle(prev, b.name)?.[state.sizeMode === "raw" ? "rawBytes" : "gzipBytes"] }));
+      rows = list.map((b) => ({ name: b.name, val: state.sizeMode === "raw" ? b.rawBytes : b.gzipBytes, maxVal, raw: b.rawBytes, gzip: b.gzipBytes, prevVal: findBundle(baseline, b.name)?.[state.sizeMode === "raw" ? "rawBytes" : "gzipBytes"] }));
     } else if (state.tab === "d1") {
       headRow.append(el("th", "", t("table.route")), el("th", "num", t("table.roundtrips")), el("th", "num", "Δ"), el("th", "num", t("table.queries")));
-      rows = (last.report.d1 || []).map((d) => ({ name: d.name, rt: d.roundtrips, prevRt: findD1(prev, d.name)?.roundtrips, q: d.queries }));
+      rows = (last.report.d1 || []).map((d) => ({ name: d.name, rt: d.roundtrips, prevRt: findD1(baseline, d.name)?.roundtrips, q: d.queries }));
     } else {
       headRow.append(el("th", "", t("table.benchmark")), el("th", "num", t("table.median")), el("th", "num", "Δ"), el("th", "num", t("table.iqr")), el("th", "num", t("table.p95")));
-      rows = (last.report.latency || []).map((l) => ({ name: l.name, s: l.stats, prevMed: findLatency(prev, l.name)?.stats?.median }));
+      rows = (last.report.latency || []).map((l) => ({ name: l.name, s: l.stats, prevMed: findLatency(baseline, l.name)?.stats?.median }));
     }
     thead.append(headRow);
 
     if (!rows.some((r) => r.name === state.selected)) state.selected = rows[0]?.name || null;
     for (const r of rows) {
       const tr = el("tr", "metric-row" + (r.name === state.selected ? " selected" : ""));
-      tr.append(el("td", "metric-name", r.name));
+      const nameCell = el("td", "metric-name");
+      const wrap = el("div", "metric-cell-wrap");
+      const human = metricLabel(r.name);
+      wrap.append(el("span", "metric-label", human));
+      if (human !== r.name) wrap.append(el("span", "metric-id", r.name));
+      nameCell.append(wrap);
+      tr.append(nameCell);
       if (state.tab === "core" || state.tab === "plugins") {
         const bc = el("td", "bar-cell");
         const track = el("div", "bar-track");
@@ -387,15 +505,15 @@ export const DASHBOARD_JS = `(() => {
         fill.style.width = Math.max(2, (r.val / r.maxVal) * 100).toFixed(1) + "%";
         track.append(fill); bc.append(track);
         const dt = el("td", "num");
-        dt.append(makeDeltaPill(r.val, r.prevVal, fmtKiB, true));
+        dt.append(makeDeltaPill(r.val, r.prevVal, fmtKiB, "bundle", baseline?.shortSha));
         tr.append(bc, el("td", "num", fmtKiB(r.raw)), el("td", "num", fmtKiB(r.gzip)), dt);
       } else if (state.tab === "d1") {
         const dt = el("td", "num");
-        dt.append(makeDeltaPill(r.rt, r.prevRt, (n) => String(Math.round(n)), true));
+        dt.append(makeDeltaPill(r.rt, r.prevRt, (n) => String(Math.round(n)), "d1", baseline?.shortSha));
         tr.append(el("td", "num", r.rt), dt, el("td", "num", r.q));
       } else {
         const dt = el("td", "num");
-        dt.append(makeDeltaPill(r.s.median, r.prevMed, fmtMs, true));
+        dt.append(makeDeltaPill(r.s.median, r.prevMed, fmtMs, "latency", baseline?.shortSha));
         tr.append(el("td", "num", fmtMs(r.s.median)), dt, el("td", "num", fmtMs(r.s.p25) + "–" + fmtMs(r.s.p75)), el("td", "num", fmtMs(r.s.p95)));
       }
       tr.addEventListener("click", () => { state.selected = r.name; renderAll(); });
@@ -409,25 +527,45 @@ export const DASHBOARD_JS = `(() => {
     const sub = document.getElementById("header-sub");
     const pluginsTab = document.querySelector('[data-tab="plugins"]');
     if (pluginsTab) pluginsTab.textContent = t("tabs.plugins", { count: getPluginCount() });
+    const compareWrap = document.getElementById("compare-wrap");
     if (entries.length === 0) {
+      if (compareWrap) compareWrap.hidden = true;
       sub.textContent = t("waitingSub");
       document.getElementById("chart-wrap").replaceChildren(el("div", "empty-state", t("emptySnapshots")));
       return;
     }
     const last = entries[entries.length - 1];
+    const { entry: baseline, recentOffset } = getBaselineInfo(entries);
+    if (compareWrap) {
+      compareWrap.hidden = entries.length < 2;
+      const recentBtn = compareWrap.querySelector('[data-compare="recent"]');
+      const firstBtn = compareWrap.querySelector('[data-compare="first"]');
+      if (recentBtn) {
+        recentBtn.hidden = entries.length < 4;
+        recentBtn.textContent = t("compare.recent", { n: recentOffset });
+      }
+      if (firstBtn) firstBtn.hidden = entries.length < 3;
+      compareWrap.querySelectorAll("[data-compare]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.compare === state.compareMode);
+      });
+    }
     sub.textContent = t("headerSub", { repo: getRepo(), count: entries.length, sha: last.shortSha, date: fmtShortDate(last.timestamp) });
     document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === state.tab));
-    document.querySelectorAll(".mode-btn").forEach((b) => b.classList.toggle("active", b.dataset.mode === state.sizeMode));
+    document.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("active", b.dataset.mode === state.sizeMode));
+    document.querySelectorAll("[data-yscale]").forEach((b) => b.classList.toggle("active", b.dataset.yscale === state.yScale));
     document.getElementById("size-mode-wrap").style.display = state.tab === "core" || state.tab === "plugins" ? "inline-flex" : "none";
-    renderKpis(entries);
-    renderTable(entries);
+    document.getElementById("y-scale-wrap").style.display = state.tab === "d1" ? "none" : "inline-flex";
+    renderKpis(entries, baseline);
+    renderTable(entries, baseline);
   }
 
   async function boot() {
     initTheme();
     initLocale();
     document.querySelectorAll(".tab-btn").forEach((btn) => btn.addEventListener("click", () => { state.tab = btn.dataset.tab; state.selected = null; renderAll(); }));
-    document.querySelectorAll(".mode-btn").forEach((btn) => btn.addEventListener("click", () => { state.sizeMode = btn.dataset.mode; renderAll(); }));
+    document.querySelectorAll("[data-mode]").forEach((btn) => btn.addEventListener("click", () => { state.sizeMode = btn.dataset.mode; renderAll(); }));
+    document.querySelectorAll("[data-yscale]").forEach((btn) => btn.addEventListener("click", () => { state.yScale = btn.dataset.yscale; renderAll(); }));
+    document.querySelectorAll("[data-compare]").forEach((btn) => btn.addEventListener("click", () => { state.compareMode = btn.dataset.compare; renderAll(); }));
     const res = await fetch("./data/history.json", { cache: "no-store" });
     if (!res.ok) {
       state.errorStatus = res.status;
