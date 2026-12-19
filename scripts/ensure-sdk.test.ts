@@ -94,6 +94,14 @@ describe("ensure-sdk automatic source-SDK fallback (#613)", () => {
       expect(hasRequiredSdkExports(dir)).toBe(false);
 
       writeFileSync(join(uiStylesDir, "web.less"), '@import "./controls-web.less";\n');
+      expect(hasRequiredSdkExports(dir)).toBe(false);
+
+      const notifDir = join(dir, "node_modules/@openrin/plugin-notifications");
+      mkdirSync(notifDir, { recursive: true });
+      writeFileSync(
+        join(notifDir, "server.js"),
+        "export function orderRecipientEmailChannels() { return []; }\n",
+      );
       expect(hasRequiredSdkExports(dir)).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
