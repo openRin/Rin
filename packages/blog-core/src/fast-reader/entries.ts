@@ -18,6 +18,7 @@ import {
   type RawEntryLightTrRow,
   type RawEntryListRow,
   SQL_NOW_UTC,
+  sortEmbeddedTranslations,
 } from "./entry-rows.ts";
 import {
   appendSiteBatch,
@@ -25,6 +26,7 @@ import {
   isMissingTableError,
   parseSiteBatch,
   SITE_BATCH_STMT_COUNT,
+  safeJson,
 } from "./shared.ts";
 
 export {
@@ -93,36 +95,71 @@ export async function fetchPublishedEntriesBatchFast(
       initialHideLocale,
     );
 
-    const buildRtt1Stmts = (includePasswordCols: boolean): D1PreparedStatement[] => {
+    const buildEntriesWithTrSql = (
+      whereSql: string,
+      includePasswordCols: boolean,
+      withHtml: boolean,
+    ): string => {
       const passwordCols = includePasswordCols ? ", e.password_hash, e.password_hint" : "";
+      const htmlField = withHtml
+        ? ", 'rendered_html', CASE WHEN t.locale = ? OR t.sort_order = 0 THEN t.rendered_html ELSE '' END"
+        : "";
+      return `WITH page_entries AS (SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image${passwordCols}, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url, COUNT(*) OVER() AS _total FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE ${whereSql} ORDER BY e.pinned DESC, e.published_at DESC, e.id DESC LIMIT ? OFFSET ?) SELECT pe.*, COALESCE((SELECT json_group_array(json_object('entry_id', t.entry_id, 'locale', t.locale, 'title', t.title, 'summary', t.summary, 'ai_summary', t.ai_summary, 'excerpt_text', CASE WHEN TRIM(COALESCE(t.summary, '')) = '' THEN SUBSTR(COALESCE(t.plain_text, ''), 1, 480) ELSE '' END, 'plain_len', COALESCE(LENGTH(t.plain_text), 0), 'plain_bytes', COALESCE(LENGTH(CAST(t.plain_text AS BLOB)), 0), 'sort_order', t.sort_order, 'id', t.id${htmlField})) FROM entry_translations t WHERE t.entry_id = pe.id), '[]') AS _translations_json FROM page_entries pe ORDER BY pe.pinned DESC, pe.published_at DESC, pe.id DESC`;
+    };
+
+    const initPageSubQuery = `SELECT e.id FROM entries e WHERE ${initWhereSql} ORDER BY e.pinned DESC, e.published_at DESC, e.id DESC LIMIT ? OFFSET ?`;
+    const initPageBindArgs: (string | number)[] = [...initWhereArgs, limit, offset];
+    const canUseSubQuery = initPageBindArgs.length <= 60;
+    const initHtmlLocale = sqlPagination?.locale ?? preloadedSite?.i18n.defaultLocale ?? null;
+    const includeHtmlInRtt1 = includeHtml && initHtmlLocale !== null;
+
+    const buildRtt1Stmts = (
+      includePasswordCols: boolean,
+    ): { stmts: D1PreparedStatement[]; rtt1ContribCounts: number[] } => {
       const stmts: D1PreparedStatement[] = [];
       if (!preloadedSite) appendSiteBatch(session, stmts);
+      const mainBind: (string | number)[] = includeHtmlInRtt1
+        ? [...initWhereArgs, limit, offset, initHtmlLocale]
+        : [...initWhereArgs, limit, offset];
       stmts.push(
         session
-          .prepare(
-            `SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image${passwordCols}, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE ${initWhereSql} ORDER BY e.pinned DESC, e.published_at DESC, e.id DESC LIMIT ? OFFSET ?`,
-          )
-          .bind(...initWhereArgs, limit, offset),
-        session
-          .prepare(`SELECT COUNT(*) AS total FROM entries e WHERE ${initWhereSql}`)
-          .bind(...initWhereArgs),
+          .prepare(buildEntriesWithTrSql(initWhereSql, includePasswordCols, includeHtmlInRtt1))
+          .bind(...mainBind),
       );
       for (const plan of filterPlans) {
         if (plan.rtt1Statements?.length) {
           stmts.push(...plan.rtt1Statements);
         }
       }
-      return stmts;
+      const rtt1ContribCounts: number[] = [];
+      if (canUseSubQuery) {
+        for (const contrib of contributors) {
+          const cStmts =
+            contrib.buildStatements?.(session, {
+              type,
+              tagSlug,
+              categorySlug,
+              categoryIds,
+              pageSubQuery: initPageSubQuery,
+              pageBindArgs: initPageBindArgs,
+            }) ?? [];
+          rtt1ContribCounts.push(cStmts.length);
+          stmts.push(...cStmts);
+        }
+      }
+      return { stmts, rtt1ContribCounts };
     };
 
     let hasPasswordCols = true;
+    let builtRtt1 = buildRtt1Stmts(true);
     let rtt1Results: D1Result<unknown>[];
     try {
-      rtt1Results = await session.batch(buildRtt1Stmts(true));
+      rtt1Results = await session.batch(builtRtt1.stmts);
     } catch (err) {
       if (!isMissingPasswordColumnError(err)) throw err;
       hasPasswordCols = false;
-      rtt1Results = await session.batch(buildRtt1Stmts(false));
+      builtRtt1 = buildRtt1Stmts(false);
+      rtt1Results = await session.batch(builtRtt1.stmts);
     }
     const rawSiteResults = preloadedSite ? [] : rtt1Results.slice(0, SITE_BATCH_STMT_COUNT);
     let rtt1Offset = preloadedSite ? 0 : SITE_BATCH_STMT_COUNT;
@@ -130,10 +167,10 @@ export async function fetchPublishedEntriesBatchFast(
     const reqLocale = sqlPagination?.locale ?? rawSite.i18n.defaultLocale;
 
     let entryRows = (rtt1Results[rtt1Offset++]?.results ?? []) as RawEntryListRow[];
-    let sqlTotal = Number(
-      (rtt1Results[rtt1Offset++]?.results?.[0] as { total?: number } | undefined)?.total ??
-        entryRows.length,
-    );
+    let usedWhereSql = initWhereSql;
+    let usedWhereArgs = initWhereArgs;
+    let hasHtmlRows = includeHtmlInRtt1;
+    let contribsResolvedInRtt1 = canUseSubQuery;
 
     const batchState: FastBatchState = { extras: {} };
     for (const plan of filterPlans) {
@@ -145,27 +182,51 @@ export async function fetchPublishedEntriesBatchFast(
       }
     }
 
+    if (canUseSubQuery) {
+      for (let c = 0; c < contributors.length; c++) {
+        const count = builtRtt1.rtt1ContribCounts[c] ?? 0;
+        if (count === 0) continue;
+        const parsed =
+          contributors[c]!.parseResults?.(
+            rtt1Results,
+            rtt1Offset,
+            batchState,
+            batchState.variantsByUrl,
+            count,
+          ) ?? count;
+        rtt1Offset += parsed > 0 ? parsed : count;
+      }
+    }
+
     if (
       !preloadedSite &&
       !rawSite.i18n.showUntranslatedInList &&
       reqLocale !== rawSite.i18n.defaultLocale
     ) {
       const { whereSql, whereArgs } = buildPublishedWhereAndArgs(type, filterPlans, reqLocale);
-      const passwordCols = hasPasswordCols ? ", e.password_hash, e.password_hint" : "";
-      const strictRes = await session.batch([
-        session
-          .prepare(
-            `SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image${passwordCols}, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE ${whereSql} ORDER BY e.pinned DESC, e.published_at DESC, e.id DESC LIMIT ? OFFSET ?`,
-          )
-          .bind(...whereArgs, limit, offset),
-        session
-          .prepare(`SELECT COUNT(*) AS total FROM entries e WHERE ${whereSql}`)
-          .bind(...whereArgs),
-      ]);
-      entryRows = (strictRes[0]?.results ?? []) as RawEntryListRow[];
-      sqlTotal = Number(
-        (strictRes[1]?.results?.[0] as { total?: number } | undefined)?.total ?? entryRows.length,
-      );
+      usedWhereSql = whereSql;
+      usedWhereArgs = whereArgs;
+      hasHtmlRows = includeHtml;
+      contribsResolvedInRtt1 = false;
+      const strictBind: (string | number)[] = includeHtml
+        ? [...whereArgs, limit, offset, reqLocale]
+        : [...whereArgs, limit, offset];
+      const strictRes = await session
+        .prepare(buildEntriesWithTrSql(whereSql, hasPasswordCols, includeHtml))
+        .bind(...strictBind)
+        .all<RawEntryListRow>();
+      entryRows = strictRes.results ?? [];
+    }
+
+    let sqlTotal = 0;
+    if (entryRows.length > 0) {
+      sqlTotal = Number(entryRows[0]!._total ?? entryRows.length);
+    } else if (offset > 0) {
+      const countRow = await session
+        .prepare(`SELECT COUNT(*) AS total FROM entries e WHERE ${usedWhereSql}`)
+        .bind(...usedWhereArgs)
+        .first<{ total?: number }>();
+      sqlTotal = Number(countRow?.total ?? 0);
     }
 
     const entryIds = entryRows.map((r) => r.id);
@@ -182,46 +243,43 @@ export async function fetchPublishedEntriesBatchFast(
       pushUrl(row.avatar_url);
     }
 
+    const needHtmlFallback = includeHtml && !hasHtmlRows && entryIds.length > 0;
     const hydrateStmts: D1PreparedStatement[] = [];
     const CHUNK = 80;
-    let trChunkCount = 0;
-    if (entryIds.length > 0) {
-      const excerptExpr =
-        "CASE WHEN TRIM(COALESCE(t.summary, '')) = '' THEN SUBSTR(COALESCE(t.plain_text, ''), 1, 480) ELSE '' END AS excerpt_text";
-      const trCols = includeHtml
-        ? `t.entry_id, t.locale, t.title, t.summary, t.ai_summary, ${excerptExpr}, COALESCE(LENGTH(t.plain_text), 0) AS plain_len, COALESCE(LENGTH(CAST(t.plain_text AS BLOB)), 0) AS plain_bytes, CASE WHEN t.locale = ? OR t.sort_order = 0 THEN t.rendered_html ELSE '' END AS rendered_html`
-        : `t.entry_id, t.locale, t.title, t.summary, t.ai_summary, ${excerptExpr}, COALESCE(LENGTH(t.plain_text), 0) AS plain_len, COALESCE(LENGTH(CAST(t.plain_text AS BLOB)), 0) AS plain_bytes`;
+    let htmlChunkCount = 0;
+    if (needHtmlFallback) {
       for (let i = 0; i < entryIds.length; i += CHUNK) {
         const chunk = entryIds.slice(i, i + CHUNK);
         const placeholders = chunk.map(() => "?").join(", ");
-        const trBind: (string | number)[] = includeHtml ? [reqLocale, ...chunk] : chunk;
         hydrateStmts.push(
           session
             .prepare(
-              `SELECT ${trCols} FROM entry_translations t WHERE t.entry_id IN (${placeholders}) ORDER BY t.entry_id ASC, t.sort_order ASC, t.id ASC`,
+              `SELECT t.entry_id, t.locale, t.rendered_html FROM entry_translations t WHERE t.entry_id IN (${placeholders}) AND (t.locale = ? OR t.sort_order = 0)`,
             )
-            .bind(...trBind),
+            .bind(...chunk, reqLocale),
         );
-        trChunkCount++;
+        htmlChunkCount++;
       }
     }
 
     const contribCounts: number[] = [];
-    for (const contrib of contributors) {
-      const cStmts =
-        contrib.buildStatements?.(session, {
-          type,
-          tagSlug,
-          categorySlug,
-          categoryIds,
-          entryIds,
-          mediaUrls,
-        }) ?? [];
-      contribCounts.push(cStmts.length);
-      hydrateStmts.push(...cStmts);
+    if (!contribsResolvedInRtt1) {
+      for (const contrib of contributors) {
+        const cStmts =
+          contrib.buildStatements?.(session, {
+            type,
+            tagSlug,
+            categorySlug,
+            categoryIds,
+            entryIds,
+            mediaUrls,
+          }) ?? [];
+        contribCounts.push(cStmts.length);
+        hydrateStmts.push(...cStmts);
+      }
     }
 
-    const trRows: RawEntryLightTrRow[] = [];
+    const fallbackHtmlByKey = new Map<string, string>();
     if (hydrateStmts.length > 0) {
       const rtt2Results =
         hydrateStmts.length === 1
@@ -229,23 +287,42 @@ export async function fetchPublishedEntriesBatchFast(
           : await session.batch(hydrateStmts);
 
       let hIdx = 0;
-      for (let i = 0; i < trChunkCount; i++) {
-        const trRes = rtt2Results[hIdx++];
-        if (trRes?.results) trRows.push(...(trRes.results as RawEntryLightTrRow[]));
+      for (let i = 0; i < htmlChunkCount; i++) {
+        const hRes = rtt2Results[hIdx++];
+        const rows = (hRes?.results ?? []) as Array<{
+          entry_id: number;
+          locale: string;
+          rendered_html?: string;
+        }>;
+        for (const r of rows) {
+          if (r.rendered_html) {
+            fallbackHtmlByKey.set(`${r.entry_id}:${r.locale}`, r.rendered_html);
+          }
+        }
       }
 
-      for (let c = 0; c < contributors.length; c++) {
-        const count = contribCounts[c] ?? 0;
-        if (count === 0) continue;
-        const parsed =
-          contributors[c]!.parseResults?.(
-            rtt2Results,
-            hIdx,
-            batchState,
-            batchState.variantsByUrl,
-            count,
-          ) ?? count;
-        hIdx += parsed > 0 ? parsed : count;
+      if (!contribsResolvedInRtt1) {
+        for (let c = 0; c < contributors.length; c++) {
+          const count = contribCounts[c] ?? 0;
+          if (count === 0) continue;
+          const parsed =
+            contributors[c]!.parseResults?.(
+              rtt2Results,
+              hIdx,
+              batchState,
+              batchState.variantsByUrl,
+              count,
+            ) ?? count;
+          hIdx += parsed > 0 ? parsed : count;
+        }
+      }
+    }
+
+    if (mediaUrls.length > 0) {
+      for (const contrib of contributors) {
+        if (contrib.afterBatch) {
+          await contrib.afterBatch(session, { mediaUrls }, batchState);
+        }
       }
     }
 
@@ -254,17 +331,22 @@ export async function fetchPublishedEntriesBatchFast(
     const categoryByEntry = batchState.categoryByEntry;
     const site = preloadedSite ?? parseSiteBatch(rawSiteResults, variantsByUrl);
 
-    const protectedEntryIds = new Set(
-      entryRows.filter((row) => Boolean(row.password_hash)).map((row) => row.id),
-    );
     const htmlByEntryLocale = includeHtml ? new Map<string, string>() : undefined;
     const trByEntry = new Map<number, RawEntryLightTrRow[]>();
-    for (const tr of trRows) {
-      const list = trByEntry.get(tr.entry_id) ?? [];
-      list.push(tr);
-      trByEntry.set(tr.entry_id, list);
-      if (htmlByEntryLocale && tr.rendered_html && !protectedEntryIds.has(tr.entry_id)) {
-        htmlByEntryLocale.set(`${tr.entry_id}:${tr.locale}`, tr.rendered_html);
+    for (const row of entryRows) {
+      const isProtected = Boolean(row.password_hash);
+      const list = sortEmbeddedTranslations(
+        safeJson<RawEntryLightTrRow[]>(row._translations_json, []),
+      );
+      trByEntry.set(row.id, list);
+      if (htmlByEntryLocale && !isProtected) {
+        for (const tr of list) {
+          const key = `${tr.entry_id}:${tr.locale}`;
+          const html = hasHtmlRows ? tr.rendered_html : fallbackHtmlByKey.get(key);
+          if (html) {
+            htmlByEntryLocale.set(key, html);
+          }
+        }
       }
     }
 

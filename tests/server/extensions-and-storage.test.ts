@@ -25,6 +25,9 @@ async function createTestApp(extra?: {
       "utf8",
     ),
   );
+  sqlite.exec(
+    readFileSync(resolve(import.meta.dir, "../../migrations/0008_perf_indexes.sql"), "utf8"),
+  );
 
   const now = new Date().toISOString();
   const passwordHash = await hashPassword("admin123456");

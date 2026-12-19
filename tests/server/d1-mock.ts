@@ -1,5 +1,75 @@
 import type { Database } from "bun:sqlite";
 
+function isDmlStatement(sql: string): boolean {
+  const source = sql.trimStart();
+  const trimmed = source.toUpperCase();
+  if (
+    trimmed.startsWith("INSERT") ||
+    trimmed.startsWith("UPDATE") ||
+    trimmed.startsWith("DELETE") ||
+    trimmed.startsWith("REPLACE")
+  ) {
+    return true;
+  }
+  if (!trimmed.startsWith("WITH")) return false;
+  // Walk top-level tokens outside parens/strings/comments to classify WITH ... SELECT vs WITH ... DML.
+  let depth = 0;
+  let i = 4;
+  while (i < source.length) {
+    const ch = source[i]!;
+    if (ch === "'" || ch === '"') {
+      const quote = ch;
+      i += 1;
+      while (i < source.length) {
+        if (source[i] === quote) {
+          if (source[i + 1] === quote) i += 2;
+          else {
+            i += 1;
+            break;
+          }
+        } else {
+          i += 1;
+        }
+      }
+      continue;
+    }
+    if (ch === "-" && source[i + 1] === "-") {
+      const nl = source.indexOf("\n", i + 2);
+      i = nl === -1 ? source.length : nl + 1;
+      continue;
+    }
+    if (ch === "/" && source[i + 1] === "*") {
+      const end = source.indexOf("*/", i + 2);
+      i = end === -1 ? source.length : end + 2;
+      continue;
+    }
+    if (ch === "(") {
+      depth += 1;
+      i += 1;
+      continue;
+    }
+    if (ch === ")" && depth > 0) {
+      depth -= 1;
+      i += 1;
+      continue;
+    }
+    if (depth === 0 && /[A-Za-z_]/.test(ch)) {
+      const m = /^[A-Za-z_][A-Za-z0-9_]*/.exec(source.slice(i));
+      if (m) {
+        const word = m[0].toUpperCase();
+        if (word === "SELECT" || word === "VALUES") return false;
+        if (word === "INSERT" || word === "UPDATE" || word === "DELETE" || word === "REPLACE") {
+          return true;
+        }
+        i += word.length;
+        continue;
+      }
+    }
+    i += 1;
+  }
+  return false;
+}
+
 class MockD1PreparedStatement {
   private boundValues: unknown[] = [];
 
@@ -32,13 +102,7 @@ class MockD1PreparedStatement {
 
   async all<T = Record<string, unknown>>() {
     const stmt = this.db.prepare(this.sql);
-    const trimmed = this.sql.trimStart().toUpperCase();
-    const isDml =
-      trimmed.startsWith("INSERT") ||
-      trimmed.startsWith("UPDATE") ||
-      trimmed.startsWith("DELETE") ||
-      trimmed.startsWith("REPLACE") ||
-      trimmed.startsWith("WITH");
+    const isDml = isDmlStatement(this.sql);
     const hasReturning = /\bRETURNING\b/i.test(this.sql);
 
     if (isDml && !hasReturning) {

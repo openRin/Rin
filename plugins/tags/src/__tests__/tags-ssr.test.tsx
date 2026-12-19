@@ -59,10 +59,45 @@ function createFakeDb(tag: { id: number; slug: string; name: string }, total: nu
         if (stmt._sql.includes("FROM tags")) {
           return { results: [tag] };
         }
-        if (stmt._sql.includes("COUNT(")) {
-          return { results: [{ total }] };
-        }
         if (stmt._sql.includes("FROM entries e")) {
+          if (stmt._sql.includes("WITH page_entries")) {
+            return {
+              results: [
+                {
+                  id: 11,
+                  slug: "post-11",
+                  type: "post",
+                  status: "published",
+                  pinned: 0,
+                  listed: 1,
+                  cover_image: null,
+                  published_at: "2026-12-19T08:00:00.000Z",
+                  updated_at: "2026-12-19T08:00:00.000Z",
+                  author_id: 1,
+                  username: "alice",
+                  display_name: "Alice",
+                  avatar_url: null,
+                  _total: total,
+                  _translations_json: JSON.stringify([
+                    {
+                      entry_id: 11,
+                      locale: "en",
+                      title: "Post 11",
+                      summary: "Summary 11",
+                      ai_summary: null,
+                      plain_len: 120,
+                      plain_bytes: 120,
+                      sort_order: 0,
+                      id: 1,
+                    },
+                  ]),
+                },
+              ],
+            };
+          }
+          if (stmt._sql.includes("COUNT(")) {
+            return { results: [{ total }] };
+          }
           return {
             results: [
               {

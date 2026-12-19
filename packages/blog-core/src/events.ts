@@ -22,6 +22,7 @@ export interface EntryBeforeUpdateHookPayload {
 export interface EntryWriteBatchHookPayload {
   readonly db?: RinD1Database;
   readonly entryId: number;
+  readonly entrySlug?: string;
   readonly isNew: boolean;
   readonly body: Record<string, unknown>;
   readonly nowIso: string;

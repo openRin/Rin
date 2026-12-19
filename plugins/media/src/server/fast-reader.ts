@@ -117,19 +117,9 @@ export async function fetchMediaVariantsForUrls(
 }
 
 export const mediaEntriesBatchContributor: FastBatchContributor = {
-  buildStatements(session, ctx) {
-    return buildMediaVariantsQueryStatements(session, ctx.mediaUrls ?? []);
-  },
-  parseResults(results, offset, state, _variants, stmtCount = 0) {
-    const rows: RawMediaVariantLookupRow[] = [];
-    for (let i = 0; i < stmtCount; i++) {
-      const res = results[offset + i];
-      if (res?.results) {
-        rows.push(...(res.results as RawMediaVariantLookupRow[]));
-      }
-    }
-    state.variantsByUrl = parseMediaVariantsLookup(rows);
-    return stmtCount;
+  async afterBatch(session, ctx, state) {
+    if (ctx.mediaUrls.length === 0) return;
+    state.variantsByUrl = await fetchMediaVariantsForUrls(session, ctx.mediaUrls);
   },
 };
 
