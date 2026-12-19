@@ -45,6 +45,7 @@ const {
   editorMoreMenuItems,
   addTranslation,
   reorderTranslations,
+  reloadEntry,
   handleSave,
   generateAiSummary,
   openTranslateDialog,
@@ -111,6 +112,17 @@ const {
               entryId,
               aiGenerating,
               onGenerateAiSummary: generateAiSummary,
+            }"
+          />
+          <PluginSlot
+            name="editor:header-actions"
+            :slot-props="{
+              entryId,
+              locale: activeLocale,
+              reloadEntry,
+              currentTitle: currentTranslation?.title ?? '',
+              currentSummary: currentTranslation?.summary ?? '',
+              currentContentMd: currentTranslation?.contentMd ?? '',
             }"
           />
           <RinButton variant="secondary" size="sm" :disabled="saving" @click="handleSave()">

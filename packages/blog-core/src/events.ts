@@ -1,6 +1,24 @@
 import "@openrin/plugin-kernel";
 import type { RinD1Database, SupportedLocale } from "@openrin/contracts";
 
+export interface EntryTranslationSnapshot {
+  readonly locale: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly contentMd: string;
+}
+
+export interface EntryBeforeUpdateHookPayload {
+  readonly db: RinD1Database;
+  readonly env?: Record<string, unknown>;
+  readonly entryId: number;
+  readonly actorId: number;
+  readonly nowIso?: string;
+  readonly statements?: unknown[];
+  readonly previousTranslations: readonly EntryTranslationSnapshot[];
+  readonly nextTranslations: readonly EntryTranslationSnapshot[];
+}
+
 export interface EntryWriteBatchHookPayload {
   readonly db?: RinD1Database;
   readonly entryId: number;
@@ -69,10 +87,7 @@ declare module "@openrin/plugin-kernel" {
       type: string;
       status: string;
     }) => void | Promise<void>;
-    "entry:before-update": (payload: {
-      entryId: number;
-      body: Record<string, unknown>;
-    }) => void | Promise<void>;
+    "entry:before-update": (payload: EntryBeforeUpdateHookPayload) => void | Promise<void>;
     "entry:after-update": (payload: {
       readonly db?: RinD1Database;
       entryId: number;

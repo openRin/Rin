@@ -28,6 +28,7 @@ export default defineRinAppConfig({
     "@openrin/plugin-modules",
     "@openrin/plugin-mcp",
     "plugins/r2-mirror",
+    "plugins/revisions",
   ],
   lockedPlugins: ["admin-console", "auth", "entries", "renderer-jsx", "modules"],
 });
