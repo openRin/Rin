@@ -1,12 +1,10 @@
 import { type RinEnv, resolveMirrorBucket, resolveTaskQueue } from "@openrin/server";
 import { AppError } from "@openrin/server/errors";
-import { collectPurgeUrls } from "./paths.ts";
 import { prepareMirrorPlan } from "./plan.ts";
 import { isR2RateLimitError, putR2WithRetry } from "./r2-retry.ts";
 import { renderBatchToR2 } from "./render.ts";
 import {
   listR2KeysByPrefix,
-  purgeCloudflareZoneUrls,
   readMirrorR2CacheConfig,
   resolveMirrorDb,
   writeMirrorSyncProgress,
@@ -205,25 +203,11 @@ export async function dispatchMirrorSyncChunked(
     throw new Error("TASK_QUEUE is required for chunked mirror sync");
   }
 
-  const shouldRenderFirstBatchNow = !trackProgress && plan.scope !== "full";
-  const initialWritten = shouldRenderFirstBatchNow
-    ? await renderBatchToR2(
-        mirror.bucket,
-        env,
-        origin,
-        plan.pathsToWrite.slice(0, batchSize),
-        options?.d1Bookmark,
-        r2Cache,
-      )
-    : [];
-  if (initialWritten.length > 0) {
-    await purgeCloudflareZoneUrls(env, collectPurgeUrls(origin, initialWritten)).catch(() => 0);
-  }
-  const initialOffset = shouldRenderFirstBatchNow ? batchSize : 0;
-  const remainingPaths = plan.pathsToWrite.slice(initialOffset);
+  const initialWritten: string[] = [];
+  const initialOffset = 0;
   const chunks: string[][] = [];
-  for (let i = 0; i < remainingPaths.length; i += batchSize) {
-    chunks.push(remainingPaths.slice(i, i + batchSize));
+  for (let i = 0; i < plan.pathsToWrite.length; i += batchSize) {
+    chunks.push(plan.pathsToWrite.slice(i, i + batchSize));
   }
   const totalChunks = chunks.length;
 
