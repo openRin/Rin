@@ -22,7 +22,8 @@
     "blog:version": "bun scripts/publish-blog.ts version",
     "blog:build": "bun scripts/publish-blog.ts build",
     "blog:verify": "bun scripts/publish-blog.ts verify",
-    "blog:publish": "bun scripts/publish-blog.ts publish"
+    "blog:publish": "bun scripts/publish-blog.ts publish",
+    "bench": "bun run scripts/bench/run.ts"
   },
   "dependencies": {
     "@openrin/admin-app": "1.0.1",
