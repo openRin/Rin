@@ -1,11 +1,11 @@
 # Admin UI Extensions
 
-There are two ways to extend the Rin Admin Console:
+Choose the extension approach that fits your UI complexity. Both automatically remove navigation items, routes, and slots when disabled (redirecting away from active disabled pages to `/`):
 
-1. Declarative resources (recommended for CRUD tables): Call `resources.register(pluginId, spec)` (`@openrin/edge-core/resources`) on the server to declare columns, filters, forms, and actions. Admin automatically renders `/resources/:pluginId/:resourceId` and adds it to the sidebar with no Vue boilerplate.
-2. Custom Vue extensions (`entries.admin`): Use `defineAdminPlugin` to register custom navigation items, routes, slot widgets, and translations when you need a tailored UI.
-
-In both cases, disabling a plugin removes its navigation items, routes, and slots automatically, redirecting away if you are currently viewing one of its pages.
+| Approach | Best For | Entrypoint |
+| :--- | :--- | :--- |
+| **Declarative Resource (`resources.register`)** | Standard D1 table CRUD, search, filters, and forms with zero Vue boilerplate | Server `src/server.ts` (`@openrin/edge-core/resources`) |
+| **Custom Vue Extension (`defineAdminPlugin`)** | Tailored workflows, dialogs, settings sections, or dashboard widgets | Manifest top-level `admin: "./src/admin.ts"` |
 
 ## Entrypoint (`defineAdminPlugin`)
 
@@ -20,9 +20,10 @@ export default defineAdminPlugin({
   apply(ctx) {
     const admin = ctx.require("admin");
 
-    ctx.onDispose(
-      admin.addMessages("en", { "guestbook.title": "Guestbook" }),
-    );
+    ctx.onDispose(admin.addLocaleLoader(async (locale) => {
+      if (locale === "zh-CN") return { "guestbook.title": "留言板" };
+      return { "guestbook.title": "Guestbook" };
+    }));
 
     ctx.onDispose(
       admin.addNavItem({
@@ -56,20 +57,27 @@ export default defineAdminPlugin({
 });
 ```
 
+## Translations: `addMessages` vs `addLocaleLoader`
+
+- **`admin.addMessages(locale, messages)`**: Synchronously registers a dictionary for one locale (accepts flat dot-keys like `{ "plugin.mailbox.nav": "Mailbox" }` or nested objects).
+- **`admin.addLocaleLoader(loader)`** (recommended): Lazily loads only the active locale on demand (`(locale) => Promise<Record<string, unknown> | void>`), keeping the initial Admin bundle small.
+
 ## Available Slots
 
-- `dashboard:widgets`: Dashboard cards (used by `analytics-insights`)
-- `editor:toolbar`, `editor:sidebar`, `editor:actions` (used by `ai-summary`), `editor:meta`: Entry editor extension points
-- `settings:sections`: Settings page extension cards. Read and mutate your plugin's `sections.<id>` object reactively with `ensureSettingsSection(form, id, defaults)` from `@openrin/admin-runtime / @openrin/admin-ui`.
-- `settings:tabs`: Settings page tab panels
-- `header:actions`: Topbar action buttons
-- `shell:notices`: Global top banner area (such as pending migrations)
-- `sidebar:footer`: Sidebar footer area (such as current user summary and profile trigger)
-- `root:overlay`: Global overlay components (such as the bottom-right static cache refresh prompt)
+| Slot | Location & Purpose |
+| :--- | :--- |
+| `dashboard:widgets` | Dashboard cards (e.g. `analytics` overview widget) |
+| `editor:header-actions` | Entry editor header actions (e.g. `revisions` trigger button) |
+| `editor:toolbar` / `editor:sidebar` / `editor:actions` / `editor:meta` | Entry editor toolbar, sidebar, action buttons (e.g. `ai-summary`), and settings metadata |
+| `settings:sections` | Settings page sections; use `ensureSettingsSection(form, id, defaults)` to read/write `sections.<id>` |
+| `settings:tabs` | Dedicated Settings page tabs |
+| `header:actions` | Admin topbar actions |
+| `shell:notices` | Global top banner area (e.g. pending migrations) |
+| `sidebar:footer` | Sidebar footer (e.g. signed-in user summary & profile trigger) |
+| `root:overlay` | Global overlay components (e.g. bottom-right cache rebuild prompt) |
 
-## Kernel Events & Extension Helpers
+## Layout Flags & Kernel Events
 
-- `admin.addMessages(locale, messages)`: Accepts both flat dot-keys (`{ "plugin.mailbox.nav": "Mailbox" }`) and nested objects (`{ plugin: { mailbox: { nav: "Mailbox" } } }`).
-- `admin.addRoute(route)` `meta` layout flags: `wide: true` removes the default max-width constraint, and `flush: true` also removes main padding and turns the container into a full-height flex viewport (ideal for three-column workspaces).
-- `admin.addRootRoute(route)`: Register a top-level route outside the admin sidebar shell (used by login and setup wizards).
-- `ctx.on("admin:refresh-notices", ...)`: Subscribe to global admin system notice refreshes (or trigger them via `getAdminPluginHost().kernel.events.parallel("admin:refresh-notices", { isAdmin, force })`).
+- **`admin.addRoute(route)` layout flags**: `meta.wide: true` removes max-width constraints; `meta.flush: true` removes padding and creates a full-height flex workspace (ideal for three-column layouts).
+- **`admin.addRootRoute(route)`**: Registers a top-level route outside the Admin sidebar shell (used by login and setup wizards).
+- **`ctx.on("admin:refresh-notices", ...)`**: Subscribes to global system notice refreshes (trigger via `getAdminPluginHost().kernel.events.parallel("admin:refresh-notices", { isAdmin, force })`).

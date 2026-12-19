@@ -1,107 +1,81 @@
 # 博客插件与主题目录
 
-Rin 的博客业务能力全部以标准插件与主题包的形式实现，与社区插件共用同一套 `manifestVersion: 2` 清单规范、`@openrin/plugin-kernel` 依赖注入容器、AOT 能力分发和 D1 独立迁移机制。
+Rin 的博客业务能力全部以标准插件与主题包的形式实现，与社区插件共用同一套 `manifestVersion: 2` 清单、`@openrin/plugin-kernel` 依赖注入容器与 D1 独立迁移机制。
 
-- 平台级通用插件（`admin-console`、`auth`、`turnstile`、`oauth-oidc`、`renderer-jsx`、`themes`、`notifications`、`modules`、`mcp`）由 `openRin/sdk` 提供（`@openrin/plugin-*`）。
-- 本目录涵盖位于 `openRin/Rin` 仓库 `plugins/*` 下的 **13 个内置博客插件**以及 `packages/theme-classic` 下的默认主题 **Rin Classic**；D1 跨区迁移工具 [`openRin/plugin-db-migrator`](https://github.com/openRin/plugin-db-migrator) 已作为独立官方插件仓库维护，可通过 `RIN_PLUGINS="openRin/plugin-db-migrator#main"` 按需安装。
+- **平台通用插件（9 个）**：`admin-console`、`auth`、`turnstile`、`oauth-oidc`、`renderer-jsx`、`themes`、`notifications`、`modules`、`mcp` 由 `openRin/sdk` 提供，详见 [平台核心插件](/sdk/plugins)。
+- **博客业务插件（14 个）与默认主题（1 个）**：位于 `openRin/Rin` 仓库 `plugins/*` 与 `packages/theme-classic`。
+- **官方独立扩展**：如 [`openRin/plugin-db-migrator`](https://github.com/openRin/plugin-db-migrator) 等可通过 `RIN_PLUGINS` 或后台按需安装，详见 [官方扩展生态](/ecosystem/plugin-mailbox)。
 
-> 如需了解清单格式、AOT 路由编译与插件生命周期，请先阅读 [插件架构与清单](../plugins/overview.md)。
+> 开发者如需了解目录结构约定、`/v1/...` 路由挂载前缀、AOT 编译与插件生命周期，请阅读 [插件架构与清单](../plugins/overview.md)。
 
 ## 目录总览
 
-### 内容与检索（Content & Search）
+### 内容与交互
 
-| 插件 ID | 名称 | 默认启用 | 锁定 | 源码目录 | 说明 |
-| :--- | :--- | :---: | :---: | :--- | :--- |
-| `entries` | [文章与页面](./entries.md) | 是 | 是 | `plugins/entries` | 统一多语言文章管理（兼容历史独立页面路由）、Queue 异步 Markdown 编译、RSS/Atom/JSON Feed、Sitemap 与 AI 翻译 |
-| `media` | [媒体库与对象存储](./media.md) | 是 | 否 | `plugins/media` | R2/S3 媒体上传与签名直传、多规格图片压缩变体、引用追踪、URL 批量重写与孤立文件清理 |
-| `tags` | [标签系统](./tags.md) | 是 | 否 | `plugins/tags` | 文章标签关联写入、SSR 批量查询注入、标签云与 `/tags/:slug` 归档页 |
-| `categories` | [文章分类](./categories.md) | 否 | 否 | `plugins/categories` | 可选多级树形文章分类、祖先面包屑与子分类文章聚合、后台树形管理与 `/categories/:slug` 归档页 |
-| `moments` | [随笔动态](./moments.md) | 是 | 否 | `plugins/moments` | 轻量级短内容动态流、多语言随记、图片附件与独立后台编辑器 |
-| `search` | [全文搜索](./search.md) | 是 | 否 | `plugins/search` | 基于 D1 FTS5（`unicode61`）与 LIKE 降级的多语言全文检索、客户端搜索 Island 与 `search` DI 服务 |
+| 插件 | ID | 默认启用 | 后台入口 | 可选绑定 | 说明 |
+| :--- | :--- | :---: | :--- | :--- | :--- |
+| [文章与页面](./entries.md) | `entries` | 是（锁定） | 文章 | `ai`、`TASK_QUEUE` | 多语言文章管理、密码保护、定时/置顶、RSS/Sitemap 与 AI 翻译 |
+| [媒体库与对象存储](./media.md) | `media` | 是 | 媒体库 | `r2`、`images`、`TASK_QUEUE` | R2/S3 上传与签名直传、多规格压缩、BlurHash 占位与引用保护 |
+| [标签系统](./tags.md) | `tags` | 是 | 编辑器内联 | 无 | 文章标签关联、标签云与 `/tags/:slug` 归档页 |
+| [文章分类](./categories.md) | `categories` | 否 | 分类 | 无 | 多级树形分类、面包屑祖先聚合与 `/categories/:slug` 归档页 |
+| [历史版本](./revisions.md) | `revisions` | 否 | 编辑器顶栏 | `TASK_QUEUE` | 自动保存修订快照、行级差异对比与无损回滚 |
+| [评论系统](./comments.md) | `comments` | 是 | 评论 | `turnstile`、`rateLimiter` | 访客/成员嵌套讨论、审核、提醒邮件、倒序切换与抽屉/气泡交互 |
+| [全文搜索](./search.md) | `search` | 是 | 无 | `rateLimiter`、`TASK_QUEUE` | D1 FTS5（`unicode61`）+ CJK `LIKE` 降级检索与分页搜索页 |
+| [随笔动态](./moments.md) | `moments` | 是 | 动态 | `TASK_QUEUE` | 短内容动态流、多语言随记、图片附件与宽屏编辑器 |
+| [友情链接](./friends.md) | `friends` | 是 | 友链 | `turnstile`、`rateLimiter`、`TASK_QUEUE` | 友链展示、自助申请、拖拽排序、头像本地化/批量压缩与健康检查 |
 
-### 互动与社区（Interaction）
+### 统计、AI 与运维
 
-| 插件 ID | 名称 | 默认启用 | 锁定 | 源码目录 | 说明 |
-| :--- | :--- | :---: | :---: | :--- | :--- |
-| `comments` | [评论系统](./comments.md) | 是 | 否 | `plugins/comments` | 访客与注册用户嵌套评论、Turnstile 防护、后台审核、通知事件与零框架评论 Island |
-| `friends` | [友情链接](./friends.md) | 是 | 否 | `plugins/friends` | 友链展示、公开申请与头像裁剪上传 Island、头像本地化、Cron 健康检查与 Declarative Resource 注册 |
+| 插件 | ID | 默认启用 | 后台入口 | 可选绑定 | 说明 |
+| :--- | :--- | :---: | :--- | :--- | :--- |
+| [基础访问统计](./analytics.md) | `analytics` | 是 | 仪表盘卡片 | `rateLimiter` | 隐私优先 PV 计数与 HyperLogLog UV 估算 |
+| [高级流量洞察](./analytics-insights.md) | `analytics-insights` | 是 | 流量洞察 | `analyticsEngine` | 访问与评论时序堆叠图表及三级自动压缩 |
+| [AI 摘要](./ai-summary.md) | `ai-summary` | 否 | 编辑器操作栏 | `ai`、`TASK_QUEUE` | 基于 Workers AI 或 OpenAI 兼容接口的异步文章摘要生成 |
+| [数据导入与备份](./importer.md) | `importer` | 是 | 系统 → 导入导出 | `r2` | Markdown、WordPress XML 与 Rin ZIP 归档导入导出 |
+| [静态页面加速](./r2-mirror.md) | `r2-mirror` | 是 | 设置 → 静态页面加速 | `SITE_BUCKET`、`TASK_QUEUE` | 公开页面 R2 预渲染与缓存响应头策略配置 |
 
-### 运维、分析与 AI（Operations & AI）
+### 内置主题
 
-| 插件 ID | 名称 | 默认启用 | 锁定 | 源码目录 | 说明 |
-| :--- | :--- | :---: | :---: | :--- | :--- |
-| `analytics` | [访问统计](./analytics.md) | 是 | 否 | `plugins/analytics` | 隐私优先的 PV 计数、HyperLogLog UV 估算与站点统计概览 |
-| `analytics-insights` | [统计图表](./analytics-insights.md) | 是 | 否 | `plugins/analytics-insights` | 访问与评论时序堆叠图表及 Cron 自动分层压缩 |
-| `ai-summary` | [AI 摘要](./ai-summary.md) | 否 | 否 | `plugins/ai-summary` | 基于 Workers AI 或 OpenAI 兼容接口的异步文章摘要生成 |
-| `importer` | [内容导入](./importer.md) | 是 | 否 | `plugins/importer` | Markdown、WordPress XML 与 Rin JSON 归档数据的导入与导出 |
-| `r2-mirror` | [静态页面加速](./r2-mirror.md) | 是 | 否 | `plugins/r2-mirror` | 将公开页面预渲染为静态 HTML 存入 Cloudflare R2，实现静态页面加速与缓存策略管理 |
-
-### 主题（Themes）
-
-| 主题 ID | 名称 | 默认启用 | 锁定 | 源码目录 | 说明 |
-| :--- | :--- | :---: | :---: | :--- | :--- |
-| `classic` | [Rin Classic 主题](./theme-classic.md) | 是 | 否 | `packages/theme-classic` | 默认内置主题：悬浮导航栏、柔和画布、无边框圆角卡片与完整页面模板 |
+| 主题 | ID | 默认启用 | 后台入口 | 可选绑定 | 说明 |
+| :--- | :--- | :---: | :--- | :--- | :--- |
+| [Rin Classic 主题](./theme-classic.md) | `classic` | 是 | 设置 → 主题外观 | 无 | 悬浮/紧凑双导航栏、柔和画布、11 个完整模板与内置三态明暗切换 |
 
 ## 协作关系总览
 
 ```mermaid
 flowchart TB
-  subgraph Content["内容与媒体核心"]
+  subgraph Content["内容与交互"]
     ENTRIES["entries (锁定)"]
     MEDIA["media"]
     TAGS["tags"]
     CATEGORIES["categories"]
+    REVISIONS["revisions"]
     SEARCH["search"]
     MOMENTS["moments"]
-  end
-
-  subgraph Community["社区与互动"]
     COMMENTS["comments"]
     FRIENDS["friends"]
   end
 
-  subgraph Ops["分析、AI 与运维"]
+  subgraph Ops["统计、AI 与运维"]
     ANALYTICS["analytics"]
     INSIGHTS["analytics-insights"]
     AISUM["ai-summary"]
     MIRROR["r2-mirror"]
   end
 
-  TAGS -- "entry:write-batch / entry:hydrate-batch-plan / contributors" --> ENTRIES
-  CATEGORIES -- "entry:write-batch / entry:hydrate-batch-plan / contributors" --> ENTRIES
+  TAGS -- "entry:write-batch / contributors" --> ENTRIES
+  CATEGORIES -- "entry:write-batch / contributors" --> ENTRIES
+  REVISIONS -- "entry:before-update 快照与回滚" --> ENTRIES
   SEARCH -- "entry:after-* 同步 FTS5" --> ENTRIES
   AISUM -- "entry:after-publish / ai-summary:generate" --> ENTRIES
-  MEDIA -- "media:sync-references / ssrMedia / admin media" --> ENTRIES
+  MEDIA -- "media:sync-references / ssrMedia" --> ENTRIES
   MEDIA -- "media:sync-references / ssrMedia" --> MOMENTS
-  MEDIA -- "media:store-image / media:sync-references / ssrMedia" --> FRIENDS
+  MEDIA -- "media:store-image / media:sync-references" --> FRIENDS
   MEDIA -- "media:sync-references" --> COMMENTS
-  COMMENTS -- "entry:after-content 插槽 / analytics:overview-batch" --> ENTRIES
+  COMMENTS -- "entry:after-content / overview-batch" --> ENTRIES
   COMMENTS -- "comment:after-create" --> INSIGHTS
+  ANALYTICS -- "analytics-insights-sink" --> INSIGHTS
   COMMENTS -- "analytics:overview-batch" --> ANALYTICS
   FRIENDS -- "analytics:overview-batch" --> ANALYTICS
+  MIRROR -- "cache-scope / queue sync" --> ENTRIES
 ```
-
-## 源码目录约定
-
-Rin 博客插件遵循按目标运行时拆分的目录结构，由 `@openrin/cli` 在构建期静态打包至不同产物：
-
-```text
-plugins/<id>/
-├── rin.plugin.json        # manifestVersion: 2 清单与 serverCapabilities 声明
-├── package.json
-└── src/
-    ├── server.ts          # 服务端插件入口（defineServerPlugin）
-    ├── server/            # 路由模块、Fast Reader、MCP 工具、配置段与业务辅助
-    ├── migrations.ts      # D1 SQL 迁移数组（PluginMigration[]）
-    ├── ssr.tsx            # SSR 页面、导航、插槽、Live Fragment 与 Page Batch 扩展
-    ├── ssr/               # 可选：SSR 视图组件目录
-    ├── admin.ts           # Vue 3 管理后台入口（defineAdminPlugin）
-    ├── admin/             # Vue 页面组件、设置段、API 客户端与组合式函数
-    ├── island.ts          # 零 Vue 客户端交互岛入口（原生 DOM / @openrin/ui/dom）
-    └── island/            # 可选：客户端交互辅助模块
-```
-
-## API 路由挂载约定
-
-在 `rin.plugin.json` 的 `serverCapabilities.routes` 和 `router.lazy(...)` 中声明的路径均以 `/v1/...` 开头（例如 `/v1/entries`）；`@openrin/web-host` 对外统一将其挂载到 `/api` 前缀下，因此客户端实际请求的 HTTP 路径为 `/api/v1/...`。

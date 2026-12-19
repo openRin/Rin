@@ -1,41 +1,48 @@
 # 插件架构与清单
 
-Rin 的插件在构建期按环境拆分并静态打包进产物里，运行时可以随时启用、禁用或彻底清理数据。如果没有配置任何社区插件，Rin 不会发起额外的网络请求，也不会增加产物体积。
+Rin 的插件在构建期按目标环境拆分并静态打包，运行时可随时启用、禁用或彻底清理数据。未安装任何社区插件时，不会发起额外网络请求，也不会增加产物体积。
 
-- 实战示例：[插件开发完整示例](./examples.md)
-- 工程规范：[插件开发最佳实践与常见陷阱](./best-practices.md)
+- 新手建议先了解 [OpenRin SDK 总览](/sdk/overview)，再按下方 4 步路线开发。
+- 实战代码：[插件开发实战示例](./examples.md) · 避坑清单：[插件最佳实践与陷阱](./best-practices.md)
 
-## 内置插件与社区插件
+## 插件分层总览
 
-Rin 默认包含 21 个内置插件（9 个通用平台插件由 `openRin/sdk` 提供：`admin-console`、`auth`、`turnstile`、`oauth-oidc`、`renderer-jsx`、`themes`、`notifications`、`modules`、`mcp`；12 个博客业务插件位于 `plugins/*`：`entries`、`media`、`tags`、`comments`、`search`、`moments`、`friends`、`analytics`、`analytics-insights`、`ai-summary`、`importer`、`r2-mirror`；其中 `admin-console`、`auth`、`entries`、`renderer-jsx`、`modules` 为核心锁定插件），并与社区/独立官方插件（如 `openRin/plugin-db-migrator`、`openRin/plugin-mailbox`、`openRin/plugin-demo-mode`）共用同一套生命周期和数据隔离机制。社区插件能用到的服务注入、KV 存储、D1 迁移和清理能力，与内置插件完全一致。
+所有内置插件与社区/官方独立插件共用同一套 `manifestVersion: 2` 规范、DI 容器与 D1 数据隔离机制：
 
-## 构建期同步与多目标拆分
+| 层级 | 数量 | 位置 | 文档入口 |
+| :--- | :---: | :--- | :--- |
+| **平台通用插件** | 9 | `openRin/sdk`（`@openrin/plugin-*`），含核心锁定：`admin-console`、`auth`、`renderer-jsx`、`modules` | [平台核心插件](/sdk/plugins) |
+| **博客业务插件** | 14 | `openRin/Rin`（`plugins/*`），含核心锁定：`entries` | [博客插件与主题目录](../catalog/index.md) |
+| **官方独立扩展** | 按需 | 独立仓库（如 `plugin-mailbox`、`plugin-demo-mode`、`plugin-db-migrator`、`theme-shiue`） | [官方扩展生态](/ecosystem/plugin-mailbox) |
 
-每次运行 `bun run build`（或 `bun run plugins:sync`）时，`@openrin/cli` 会读取 `rin.config.ts` 以及 `RIN_BUILTIN_PLUGINS`、`RIN_PLUGINS` 和 `RIN_FORCE_PLUGINS`：
+## 4 步开发路线图
 
-1. 从 GitHub 下载对应仓库的压缩包（私有仓库可配置 `GITHUB_TOKEN`），或直接读取 `local:` / `builtin:` 指定的本地目录。
-2. 使用 `RinPluginManifestSchema` 校验每个插件的 `rin.plugin.json`（`manifestVersion: 2`），检查入口文件和插件 ID 是否有冲突。
-3. 生成 `.rin/generated/*`，将各插件的 `server`、`ssr`、`admin`、`islands`、`styles` 和 `migrations` 分别打包到 `@openrin/web-host` 与 `@openrin/admin-app` 中，并根据 `serverCapabilities` 生成 AOT（Ahead-of-Time）路由位掩码与事件订阅分发器。
+1. **定义清单**：编写 `rin.plugin.json`（`manifestVersion: 2`），声明入口与 `serverCapabilities`。
+2. **编写入口**：按运行时拆分 `src/server.ts`（[功能模块与服务端](./module-development.md)）、`src/ssr.tsx`、`src/admin.ts`（[管理后台扩展](./admin-extensions.md)）或主题 `src/index.ts`（[主题开发指南](./theme-development.md)）。
+3. **本地联调与测试**：通过 `RIN_PLUGINS="local:../my-plugin" bun run dev` 热调试，并用 `bun test` 验证（[调试、测试与发布](./testing-and-publishing.md)）。
+4. **发布与安装**：推送 GitHub 并打 Tag，通过 `owner/repo@v1.0.0` 或后台插件市场安装。
 
-```mermaid
-flowchart LR
-  ENV["环境变量: RIN_BUILTIN_PLUGINS / RIN_PLUGINS / RIN_FORCE_PLUGINS"] --> SYNC["@openrin/cli (openrin sync)"]
-  SYNC --> MANIFEST["校验 rin.plugin.json (manifestVersion: 2)"]
-  MANIFEST --> SERVER["server 入口 + migrations + AOT 分发表"]
-  MANIFEST --> SSR["ssr 入口 (@openrin/web-host)"]
-  MANIFEST --> ADMIN["admin 入口 + configSchema (@openrin/admin-app)"]
-  MANIFEST --> ISLANDS["islands 零框架客户端脚本"]
-  MANIFEST --> STYLES["styles (.less 样式入口)"]
+## 源码目录与 API 路由约定
+
+```text
+plugins/<id>/
+├── rin.plugin.json        # manifestVersion: 2 清单与 serverCapabilities 声明
+├── package.json
+└── src/
+    ├── server.ts          # 服务端入口（defineServerPlugin）
+    ├── migrations.ts      # D1 SQL 迁移数组（PluginMigration[]）
+    ├── config.ts          # 可选：后台自动生成表单的 PluginConfigSchema
+    ├── ssr.tsx            # SSR 页面、导航、插槽、Live Fragment 与 Page Batch 扩展
+    ├── admin.ts           # Vue 3 管理后台入口（defineAdminPlugin）
+    ├── island.ts          # 零 Vue 客户端交互岛（@openrin/ui/dom）
+    └── i18n/              # 插件内聚多语言词典（zh-CN / zh-TW / en / ja）
 ```
 
-## 运行时生命周期状态机
+> **路由挂载前缀**：在 `serverCapabilities.routes` 与 `router.route` / `router.lazy` 中声明的路径均以 `/v1/...` 开头（如 `/v1/entries`）；`@openrin/web-host` 对外统一挂载在 `/api` 前缀下，因此浏览器实际请求的 URL 为 `/api/v1/...`。
 
-在 Cloudflare Workers 运行时，`ServerPluginHost` 通过 `@openrin/plugin-kernel` 的 `PluginReconciler` 与 AOT 分发器管理插件状态：
+## 构建期拆分与运行时生命周期
 
-- **已注册（Registered）**：插件清单已编译进构建产物，但若声明了 `serverCapabilities`，冷启动时不会立即加载其代码。
-- **已启用 / AOT 激活（Enabled / AOT Activated）**：当请求命中插件声明的路由、事件、Cron 或 Queue 时，按需 `load()` 并运行 `apply(ctx, config)` 注册资源。
-- **已禁用（Disabled）**：在后台关闭模块或状态变更时，按注册逆序（LIFO）执行所有 `ctx.onDispose(...)` 回调与 `onDeactivate`，注销路由、事件监听、定时任务、SSR 页面和后台菜单（当前停留在被禁用页面时会自动跳回 `/`），同时完整保留数据库表和 KV 数据，方便随时重新启用。
-- **彻底清理（Purged）**：在 **管理后台 → 功能模块** 中对已禁用插件或卸载遗留的孤立数据点击清理，会触发 `onUninstall({ db, kv })` 钩子，随后宿主自动删除该插件的 `ownedTables`、KV 记录、插件配置与迁移记录。
+`bun run build`（`openrin sync`）会校验 `rin.plugin.json` 并生成 `.rin/generated/*`，将 `server`、`ssr`、`admin`、`islands`、`styles`、`migrations` 分别打包，并根据 `serverCapabilities` 生成 AOT 按需激活分发表：
 
 ```mermaid
 stateDiagram-v2
@@ -47,24 +54,12 @@ stateDiagram-v2
   Purged --> [*]
 ```
 
-## 依赖注入（DI）与能力图谱
+- **依赖注入**：强依赖写在顶层 `inject: { required: [...] }`，协作型可选依赖写在 `optional` 或 `apply` 内的 `ctx.inject([...], cb)` 中。
+- **彻底清理（Purge）**：触发 `onUninstall({ db, kv })`，随后宿主自动删除该插件的 `ownedTables`、KV 数据、配置与迁移记录。
 
-`@openrin/plugin-kernel` 提供面向边缘运行时优化的同步/异步混合 DI 容器。插件通过顶层 `inject` 声明强依赖，通过 `apply` 内部的 `ctx.inject([...], cb)` 声明可选依赖（例如可选接入 `mcp` 或 `queue`）：
+## 清单文件：`rin.plugin.json`（Manifest v2 SSOT）
 
-```mermaid
-flowchart LR
-  KERNEL["@openrin/plugin-kernel (DI & 事件总线)"]
-  KERNEL --> SERVER_SVC["服务端核心服务: router / db / settings / cache / auth"]
-  KERNEL --> ASYNC_SVC["异步与扩展服务: queue / cron / email / ai / storage / notifier"]
-  KERNEL --> EDGE_SVC["边缘能力服务: resources (@openrin/edge-core/resources) / live (@openrin/edge-core/live)"]
-  KERNEL --> SSR_SVC["SSR 服务: ssr / ssrMedia (@openrin/plugin-kernel/ssr)"]
-  KERNEL --> ADMIN_SVC["Admin 服务: admin (@openrin/plugin-kernel/admin)"]
-  KERNEL -. "可选注入 ctx.inject(['mcp'])" .-> MCP["mcp (McpService)"]
-```
-
-## 清单文件：`rin.plugin.json`
-
-功能插件示例（`kind: "plugin"`）：
+### 功能插件示例（`kind: "plugin"`）
 
 ```json
 {
@@ -78,29 +73,27 @@ flowchart LR
   "ssr": "./src/ssr.tsx",
   "admin": "./src/admin.ts",
   "configSchema": "./src/config.ts",
-  "migrations": "./migrations.ts",
-  "islands": {
-    "GuestbookForm": "./src/island.ts"
-  },
+  "migrations": "./src/migrations.ts",
+  "islands": { "GuestbookForm": "./src/island.ts" },
   "styles": "./src/styles/guestbook.less",
   "defaultEnabled": true,
   "locked": false,
   "serverCapabilities": {
-    "routes": ["/v1/guestbook", "/v1/admin/guestbook"],
+    "routes": ["/v1/guestbook"],
     "publicReadRoutes": ["/v1/guestbook"],
     "events": ["admin:settings-sections"],
-    "services": ["mcp", "resources"]
+    "services": ["mcp", "resources"],
+    "providesServices": [],
+    "requiresServices": [],
+    "bindings": []
   },
   "i18n": {
-    "zh-CN": {
-      "name": "留言板",
-      "description": "基于 D1 与 MCP 的访客留言板"
-    }
+    "zh-CN": { "name": "留言板", "description": "基于 D1 与 MCP 的访客留言板" }
   }
 }
 ```
 
-主题插件示例（`kind: "theme"`）：
+### 主题插件示例（`kind: "theme"`）
 
 ```json
 {
@@ -115,22 +108,17 @@ flowchart LR
 }
 ```
 
+### 核心字段速查
+
 | 字段 | 说明 |
 | :--- | :--- |
 | `manifestVersion` | 必填，固定填 `2` |
-| `id` / `kind` / `name` | 唯一 ID（`^[a-z0-9][a-z0-9-]{1,48}$`）、类型（`"plugin"` 或 `"theme"`）和显示名称 |
-| `server` | 功能插件的服务端入口（`defineServerPlugin`） |
-| `ssr` | 功能插件的 SSR 入口（`defineSsrPlugin`） |
-| `admin` | 功能插件的管理后台入口（`defineAdminPlugin`） |
-| `configSchema` | 自动生成后台配置表单的 Schema（`PluginConfigSchema`） |
-| `islands` / `migrations` / `styles` | 客户端交互岛屿映射、D1 SQL 迁移入口、`.less` 样式入口 |
-| `serverCapabilities` | AOT 能力声明（`routes`、`publicReadRoutes`、`events`、`services`），用于按需激活插件与放行公开读缓存 |
-| `entry` / `meta` | 主题插件入口（导出含 `Layout` 的 `RinTheme`）与主题元数据（`kind: "theme"` 时使用） |
-
-## 延伸阅读
-
-- [功能插件开发指南](./module-development.md)
-- [管理后台扩展指南](./admin-extensions.md)
-- [主题开发指南](./theme-development.md)
-- [插件开发完整示例](./examples.md)
-- [插件开发最佳实践与常见陷阱](./best-practices.md)
+| `id` / `kind` / `name` | 唯一 ID（`^[a-z0-9][a-z0-9-]{1,48}$`）、类型（`"plugin"` 或 `"theme"`）与显示名 |
+| `server` / `ssr` / `admin` | 服务端、SSR、管理后台入口（`kind: "plugin"`） |
+| `configSchema` / `migrations` / `islands` / `styles` | 自动配置表单、D1 迁移、零 Vue 交互岛与 `.less` 样式入口 |
+| `entry` / `meta` | 主题入口（导出含 `Layout` 的 `RinTheme`）与轻量元数据（`kind: "theme"`） |
+| `serverCapabilities.routes` / `publicReadRoutes` | AOT 路由挂载前缀与允许匿名读取的公开前缀 |
+| `serverCapabilities.events` / `services` | 订阅的事件与消费的宿主服务（如 `queue`、`cron`、`email`、`mcp`、`resources`） |
+| `serverCapabilities.providesServices` | 声明插件对外提供的内核服务名（供其他插件在激活前解析依赖顺序） |
+| `serverCapabilities.requiresServices` | 声明前置必需服务名（如 `["turnstile"]`，宿主会先按需激活提供方） |
+| `serverCapabilities.bindings` | 声明可选 Cloudflare 绑定（如 `["r2", "images", "ai", "rateLimiter", "analyticsEngine"]`），用于后台健康诊断展示 |

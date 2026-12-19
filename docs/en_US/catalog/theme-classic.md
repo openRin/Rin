@@ -1,114 +1,52 @@
 # Rin Classic Theme
 
-`classic` (`@openrin/theme-classic`) is Rin's built-in default zero-framework SSR theme. Written with `@openrin/jsx` Sync Micro-JSX, `@openrin/ui/ssr` layout primitives, and pure Less stylesheets, it delivers floating or compact headers, soft canvases, borderless rounded cards, scroll-synced TOC highlighting, and a built-in tri-state color mode switcher.
+`classic` is Rin's default zero-framework SSR theme featuring a floating or compact navbar, soft canvas, borderless rounded cards, responsive TOC, and a built-in light/system/dark toggle.
 
-## Architecture & Directory Layout
+**Theme ID**: `classic` · **Default**: Yes · **Admin Entry**: Settings → Appearance · **Optional Bindings**: None
 
-Source lives in `packages/theme-classic/` and strictly respects Rin's theme boundary (only importing `@openrin/jsx`, `@openrin/ui/ssr`, `@openrin/theme-sdk`, `@openrin/i18n`, `@openrin/contracts`, and `lucide`—never Vue, D1, or `cloudflare:workers`):
+- **11 complete page templates**: Covers Home, Entry, Archive, Tags, TagDetail, Categories, CategoryDetail, Moments, Friends, Search, and NotFound.
+- **Built-in theme toggle**: Footer provides a 3-state appearance switcher (`builtInThemeToggle: true`) with flash-free head script.
+- **8 visual settings**: Customize accent color, header style & scroll behavior, feed layout, card style, covers, and dark-mode SVG inversion with zero code.
+- **Strict theme boundary**: Imports only `@openrin/jsx`, `@openrin/ui/ssr`, `@openrin/theme-sdk`, `@openrin/i18n`, `@openrin/contracts`, and `lucide`.
 
-```text
-packages/theme-classic/
-├── rin.plugin.json
-├── package.json
-└── src/
-    ├── index.ts                     # defineTheme entry: Layout, 9 page components & stylesheet asset
-    ├── meta.ts                      # Lightweight metadata (builtInThemeToggle: true, settingsSchema)
-    ├── settings.ts                  # 8 theme settings definitions
-    ├── theme-color.ts               # Hex accent validator & hover/active/RGB palette derivation
-    ├── labels.ts                    # Theme-local i18n strings (skip link, TOC, RSS, appearance)
-    ├── types.ts                     # View model & slot types
-    ├── layouts/
-    │   └── BaseLayout.tsx           # HTML shell, SEO/OG/hreflang, anti-FOUC script & client behaviors
-    ├── components/
-    │   ├── ClassicHeader.tsx        # Floating pill & compact header modes + mobile drawer
-    │   ├── ClassicFooter.tsx        # Copyright, RSS/Atom/JSON popover & tri-state theme toggle
-    │   └── FeedCard.tsx             # default / editorial post card variants
-    ├── pages/
-    │   ├── Home.tsx                 # List / 2-column feed with pagination
-    │   ├── Entry.tsx                # Post/page view, collapsible TOC, AI summary & plugin slots
-    │   ├── Archive.tsx              # Yearly archive
-    │   ├── Tags.tsx                 # Tag cloud
-    │   ├── TagDetail.tsx            # Single-tag listing
-    │   ├── Moments.tsx              # Moments stream
-    │   ├── Friends.tsx              # Friend links page
-    │   ├── Search.tsx               # Full-text search page
-    │   └── NotFound.tsx             # 404 page
-    └── styles/
-        ├── classic.less             # Stylesheet entry point
-        ├── _tokens-base.less        # Light/dark design tokens
-        ├── _header-nav.less         # Header & mobile drawer styles
-        ├── _layout-misc.less        # Shell, footer & helper styles
-        ├── _feed-cards.less         # Card list & editorial variants
-        ├── _entry-detail.less       # Entry typography, TOC & AI summary box
-        └── _pages.less              # Archive, tags, moments, friends & search styles
-```
+## Theme Options (8 Settings)
 
-### Zero-Framework Client Enhancements (`BaseLayout.tsx`)
+Configure and persist these under **Admin → Settings → Appearance**:
 
-`BaseLayout` inlines two small vanilla JS blocks:
+| Key | Type | Default | Values / Notes |
+| :--- | :--- | :--- | :--- |
+| `accentColor` | `color` | `#fc466b` | Primary accent color; derives hover/active and RGB CSS vars |
+| `headerLayout` | `select` | `classic` | `classic` (floating bar) / `compact` (single row) |
+| `headerBehavior` | `select` | `fixed` | `fixed` / `static` / `reveal` (show on scroll up) |
+| `feedLayout` | `select` | `list` | `list` (single column) / `masonry` (2-column grid) |
+| `feedCardVariant` | `select` | `default` | `default` (classic card) / `editorial` (editorial card) |
+| `showCoverInList` | `boolean` | `true` | Show cover images on feed cards (never rendered inside entry detail pages) |
+| `invertSvgLogoInDark` | `boolean` | `true` | Invert monochrome `.svg` site logos automatically in dark mode |
+| `showAdminEntry` | `boolean` | `true` | Show quick link to Admin in the header |
 
-1. **`HEAD_THEME_SCRIPT` (anti-FOUC)**: Runs synchronously in `<head>` to read `localStorage.getItem("rin-theme-mode")` (`light` / `dark` / `auto`) and set `html.dataset.colorPreference`, `html.dataset.colorMode`, and `.dark` before first paint.
-2. **`BODY_ENHANCE_SCRIPT`**: Wires up the footer tri-state switcher (`button[data-classic-mode]`), `prefers-color-scheme` changes, `data-behavior="reveal"` scroll hide/show, `--header-scroll-offset` via `ResizeObserver`, mobile menu drawer + Escape handling, desktop TOC `IntersectionObserver` scroll-spy, and outside-click dismissal for the RSS `<details>` popover.
+<details>
+<summary>Developer Reference (11 Pages, builtInThemeToggle & Slots)</summary>
 
-## Manifest, Metadata & Settings Schema
+### Exported Pages (`packages/theme-classic/src/index.ts`)
 
-### `rin.plugin.json`
+- `Layout`: `BaseLayout` (with inline `HEAD_THEME_SCRIPT` and lightweight `BODY_ENHANCE_SCRIPT`)
+- 11 pages: `Home`, `Entry`, `Archive`, `Tags`, `TagDetail`, `Categories`, `CategoryDetail`, `Moments`, `Friends`, `Search`, `NotFound`
 
-| Field | Value |
-| --- | --- |
-| `manifestVersion` | `2` |
-| `id` | `classic` |
-| `kind` | `theme` |
-| `defaultEnabled` | `true` |
-| `locked` | `false` |
-| `entry` | `./src/index.ts` |
-| `meta` | `./src/meta.ts` |
-| `styles` | `./src/styles/classic.less` |
+### `builtInThemeToggle: true` Contract
 
-### The `builtInThemeToggle: true` Contract
+`src/meta.ts` declares `builtInThemeToggle: true`. Because `ClassicFooter` already renders a 3-state switcher persisted to `localStorage.getItem("rin-theme-mode")`, the host passes `showThemeToggle={false}` to `headerActions` so users never see duplicate controls.
 
-`src/meta.ts` sets `builtInThemeToggle: true`. When `@openrin/web-host/ssr/page-registry.js` builds the shared `headerActions` slot:
+### Slot Mount Points
 
-```tsx
-<HeaderActions site={site} showThemeToggle={!theme.builtInThemeToggle} />
-```
+| Slot / Render Prop | Location | Typical Provider |
+| :--- | :--- | :--- |
+| `render.headAssets` / `render.headExtra` | `BaseLayout` `<head>` | Stylesheets, `analytics-insights` Meta Beacon |
+| `slots.headerActions` | `ClassicHeader` | Locale switcher & header actions |
+| `slots.entryMeta` | `Entry` meta row | `analytics` PV/UV counter |
+| `slots.afterContent` | `Entry` below article | `comments` thread |
+| `render.bodyEndAssets` / `render.bodyEndExtra` | `BaseLayout` before `</body>` | `enhancer.js` and plugin islands |
 
-Because `Rin Classic` renders its own tri-state (Light / System / Dark) appearance toggle in `ClassicFooter.tsx` backed by `rin-theme-mode`, setting `builtInThemeToggle: true` instructs the host to omit the default top-bar theme toggle so visitors never see duplicate controls.
-
-### Theme Settings Schema (`src/settings.ts`)
-
-Rendered automatically in **Admin -> Settings -> Theme**:
-
-| Key | Type | Default | Options / Description |
-| --- | --- | --- | --- |
-| `accentColor` | `color` | `#fc466b` | Primary accent color; `resolveClassicPalette` computes `--classic-theme`, `--classic-theme-rgb`, `--classic-theme-hover` (30% darker), `--classic-theme-active` (40% darker), and `--rin-accent`. |
-| `headerLayout` | `select` | `classic` | `classic` (Floating Bar) or `compact` (Compact top bar). |
-| `headerBehavior` | `select` | `fixed` | `fixed`, `static`, or `reveal` (Hide on scroll down, reveal on scroll up). |
-| `feedLayout` | `select` | `list` | `list` (Card List) or `masonry` (Two-Column Grid). |
-| `feedCardVariant` | `select` | `default` | `default` (Default Card) or `editorial` (Editorial Card). |
-| `showCoverInList` | `boolean` | `true` | Show cover images on post list cards. |
-| `invertSvgLogoInDark` | `boolean` | `true` | Automatically invert `.svg` site avatars in dark mode. |
-| `showAdminEntry` | `boolean` | `true` | Show the Admin entry icon in the header navigation bar. |
-
-## SSR Slots & Host Integration
-
-`Rin Classic` exposes all standard Rin theme slots:
-
-| Slot / Render Prop | Placement | Typical Provider |
-| --- | --- | --- |
-| `render.headAssets` / `render.headExtra` | `BaseLayout` `<head>` | Compiled CSS, `analytics-insights` `rin-beacon-url` meta tags |
-| `slots.headerActions` | `ClassicHeader` controls | Locale switcher & plugin header controls |
-| `slots.entryMeta` | `Entry` metadata bar above title | `analytics` PV/UV counter (`data-rin-beacon-url`) |
-| `slots.afterContent` | Below `Entry` article inside `.classic-panel` | `comments` plugin |
-| `render.bodyEndAssets` / `render.bodyEndExtra` | Before `</body>` | `enhancer.js` (Shiki/KaTeX/Mermaid/Lightbox/Beacon) & plugin islands |
-
-## Database Tables & Migrations
-
-None. Active theme selection and per-theme setting values are persisted by the `themes` plugin inside `site_settings`.
-
-## Customization & Development
-
-### Extending or Forking `Rin Classic`
+### Forking Classic
 
 ```ts
 import { defineTheme } from "@openrin/theme-sdk";
@@ -118,14 +56,8 @@ export default defineTheme({
   ...themeClassic,
   id: "my-classic-fork",
   name: "My Classic Fork",
-  // Keep builtInThemeToggle: true, or set false to use the host header toggle
   builtInThemeToggle: true,
 });
 ```
 
-### Type-Checking & Tests
-
-```bash
-bun --cwd packages/theme-classic run check
-bun --cwd packages/theme-classic run test
-```
+</details>

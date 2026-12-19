@@ -1,223 +1,91 @@
 # Entries & Pages
 
-`entries` is Rin's locked core content plugin. It provides unified multilingual post (`post`) management while remaining backward-compatible with legacy `type='page'` rows and their `/:slug` URLs—covering CRUD APIs, bulk status actions, Cloudflare Queue-backed Markdown compilation and HTML sanitization, RSS/Atom/JSON feeds, multilingual Sitemaps, and single or batch AI translation via Workers AI or OpenAI-compatible APIs. Header navigation is decoupled from entries and configured explicitly under **Settings → Navigation Menu**.
+`entries` is Rin's locked core content plugin, managing the full lifecycle of multilingual posts (while remaining backward-compatible with legacy `type='page'` routes at `/:slug`), password protection, async rendering, feeds, and AI translation.
 
-## Architecture Overview
+**Plugin ID**: `entries` · **Default**: Yes (locked, cannot be disabled) · **Admin Entry**: Entries · **Optional Bindings**: `ai`, `TASK_QUEUE`
 
-`entries` follows Rin's edge-first architecture of lightweight writes, queued heavy compilation, and single-batch reads:
+- **Multilingual & async compilation**: Atomic D1 batch writes paired with Cloudflare Queue HTML compilation and sanitization (syntax highlighting, KaTeX, Mermaid, lightbox).
+- **Post password protection**: Optional per-post password and hint with a flash-free unlock island, rate limiting, and author/admin auto-unlock.
+- **Pin ordering & scheduled publishing**: `pinned_at` orders multiple pinned entries cleanly, and future `published_at` timestamps schedule public visibility.
+- **Feeds & SEO**: Serves `/rss.xml`, `/atom.xml`, `/feed.json`, and multilingual `hreflang` `/sitemap.xml` (protected posts emit a placeholder message only).
+- **AI translation**: Real-time and batch translation powered by Workers AI or OpenAI-compatible APIs configured under **Settings → AI**.
 
-1. **Atomic writes & queued compilation**: Creating or updating an entry batches `entries`, `entry_translations`, and any plugin statements added via `entry:write-batch` into a single D1 `db.batch()` call, then enqueues `entries:compile-translation` tasks into Cloudflare Queue for `sanitizeRenderedHtml`, TOC extraction, feature detection (`hasCode`/`hasMath`/`hasMermaid`/`hasImages`), and plain-text extraction (with best-effort `entries_fts.plain_text` updates). When client-rendered HTML exceeds `96,000` bytes (`MAX_INLINE_QUEUE_HTML_BYTES`), it is staged in D1 and read by the Queue worker via `useStoredHtml: true`.
-2. **Single-batch fast readers**: SSR pages (home, archive, entry detail) and public APIs share `fetchPublishedEntriesBatchFast` and `fetchEntryPageFast` from `@openrin/blog-core`, letting plugins such as `tags`, `media`, and `comments` attach related rows in the same D1 batch via `public:entries-contributors`, `public:entry-contributors`, and SSR `extendPageBatch`.
-3. **Root-level Feeds & Sitemap**: `plugins/entries/src/server/feeds.ts` and `sitemap.ts` are mounted at site root paths (`/rss.xml`, `/atom.xml`, `/feed.json`, `/sitemap.xml`, plus localized variants) via `metaExtraRoutes` in `worker-hooks.ts`.
+## Using in Admin & Key Behaviors
 
-```text
-plugins/entries/
-├── rin.plugin.json
-└── src/
-    ├── server.ts                  # Server plugin entry, Queue handlers, AI settings, entry.published notifier
-    ├── server/
-    │   ├── routes-public.ts       # /v1/entries public list & detail routes
-    │   ├── entries.ts             # /v1/admin/entries router assembly, delete & AI summary trigger
-    │   ├── entries-list.ts        # Admin list & detail (entries:filter / entry:hydrate-batch-plan)
-    │   ├── entries-create.ts      # POST create & compile task builder
-    │   ├── entries-update.ts      # PUT update with unchanged-translation skip
-    │   ├── entries-bulk.ts        # /batch publish/unpublish/pin/unpin/delete
-    │   ├── entries-batch.ts       # /translate-batch routes
-    │   ├── entries-stale-renders.ts # /stale-renders & server batch re-render
-    │   ├── translation-compile.ts # entries:compile-translation Queue processor
-    │   ├── ai.ts                  # /v1/admin/ai/translate endpoint
-    │   ├── feeds.ts               # RSS 2.0 / Atom / JSON Feed 1.1 (mounted via worker-hooks)
-    │   ├── sitemap.ts             # Multilingual hreflang Sitemap (mounted via worker-hooks)
-    │   ├── notification-events.ts # 4-locale entry.published notification event & default templates
-    │   └── mcp-tools.ts           # 5 MCP tool definitions
-    ├── ai/
-    │   ├── translate-entry.ts     # Entry translation orchestration
-    │   ├── translate-job.ts       # Batch translation job state tracking
-    │   └── translate-text.ts      # OpenAI / Workers AI block translation
-    ├── migrations.ts              # 0001_init_entries.sql
-    ├── ssr.tsx                    # Home/Archive/Detail SSR pages, nav items & site:stats Live Fragment
-    ├── admin.ts                   # Admin routes, nav, settings sections & optional media injection
-    └── admin/                     # EntriesPage, EntryEditorPage, batch translate & settings Vue components
-```
+1. **Writing & bulk actions**: Manage posts under **Admin → Entries**, with bulk publish, unpublish, pin/unpin, and delete. Top navigation links are decoupled and configured under **Settings → Navigation**.
+2. **Password-protected posts**: Set `password` (stored as a `scrypt` hash) and optional `passwordHint` in the entry settings dialog.
+   - Public visitors only see the hint and password form—protected HTML is never leaked in SSR output.
+   - Submitting unlocks via `POST /api/v1/entries/:slug/unlock` (rate-limited to 10 attempts / 60s per IP and slug). Authors and admins auto-unlock when signed in.
+3. **Upgrade older rendered HTML**: After renderer updates, scan and batch-rerender outdated translations (`stale-renders/rerender`) under **Settings → Reading**.
+4. **Notifications**: Publishing a draft emits `entry.published` (4 built-in locale templates).
 
-## Manifest & Capabilities
+<details>
+<summary>Developer Reference (HTTP API, MCP, Migrations & Events)</summary>
 
-| Manifest Field | Value |
-| :--- | :--- |
-| `id` | `entries` |
-| `defaultEnabled` / `locked` | `true` / `true` (locked core plugin; cannot be disabled in Admin) |
-| `ownedTables` | `["entries", "entry_translations"]` |
-| Entrypoints | `server: ./src/server.ts`, `migrations: ./src/migrations.ts`, `ssr: ./src/ssr.tsx`, `admin: ./src/admin.ts`, `styles: ./src/styles.less`, `islands.EntryAdminActions: ./src/island-admin-actions.ts` |
-| `serverCapabilities.routes` | `["/v1/entries", "/v1/admin/entries", "/v1/admin/ai"]` |
-| `serverCapabilities.publicReadRoutes` | `["/v1/entries"]` |
-| `serverCapabilities.events` | `["admin:settings-sections", "entry:after-publish", "user:before-delete"]` |
-| `serverCapabilities.services` | `["queue", "mcp", "notifier"]` |
-| Server DI `inject` | Required: `["router"]`; Optional: `["queue", "mcp", "markdown", "notifier"]` |
-| SSR DI `inject` | Required: `["ssr"]` |
-| Admin DI `inject` | Required: `["admin"]`; Optional: `["media"]` |
+### Architecture & Capabilities
 
-**Queue tasks, notifications & hooks**:
-- **Queue tasks**: `entries:compile-translation` (compiles/sanitizes a translation row) and `ai-translate-entry` (translates an entry to a target locale; throws on non-final attempts to trigger Queue retry).
-- **Notifier event**: `entry.published` with 4-locale (`en`, `zh-CN`, `zh-TW`, `ja`) default templates (variables: `siteName`, `title`, `entrySlug`, `entryType`, `url`, `timestamp`), automatically enqueued on `entry:after-publish` with the entry's real title.
-- **User deletion guard**: Listens to `user:before-delete` and returns `{ blocked: true, messageKey: "users.cannotDeleteOwner" }` if the user still owns entries.
-- **Settings section**: Registers `id: "ai"` (`ai.config` key, masked `apiKey`, exposes `workersAiBound` and `workersAiBindingName`).
-
-## HTTP API & MCP Tools
+- `ownedTables`: `["entries", "entry_translations"]`
+- Entrypoints: `server`, `migrations`, `ssr`, `admin`, `styles`, `islands: { EntryAdminActions, entry-unlock }`
+- Queue tasks: `entries:compile-translation` (compiles & sanitizes HTML; uses `useStoredHtml: true` above `96,000` bytes), `ai-translate-entry`
+- `entry-unlock` island: Binds `submit` synchronously before any `await` and omits `name="password"` to prevent pre-hydration GET leaks; dispatches `rin:prose-unlocked` after unlock.
+- User deletion guard: Listens to `user:before-delete` to block deleting authors who still own entries.
+- Settings section: `id: "ai"` (`ai.config`, `apiKey` masked automatically).
 
 ### HTTP API
 
 | Method | Path | Auth / Permission | Description |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/entries` | Public | Paginated published entries; supports `type` (`post`/`page`), `tag`, `locale`, `limit` (default 20, max 50), `offset` |
-| `GET` | `/api/v1/entries/:slug` | Public | Fetch a published post or page by `slug`; supports `locale` |
-| `GET` | `/rss.xml`, `/:locale/rss.xml` | Public | RSS 2.0 feed (up to 30 posts, mounted via `worker-hooks.ts`) |
-| `GET` | `/atom.xml`, `/:locale/atom.xml` | Public | Atom feed |
-| `GET` | `/feed.json`, `/:locale/feed.json` | Public | JSON Feed 1.1 |
-| `GET` | `/sitemap.xml` | Public | Multilingual `xhtml:link` Sitemap (up to 500 posts, 200 pages) |
-| `GET` | `/api/v1/admin/entries` | `entries:manage:own` / `any` | Admin listing; supports `type`, `status`, pagination, and plugin `entries:filter` params |
-| `GET` | `/api/v1/admin/entries/:id` | Owner or `entries:manage:any` | Fetch entry detail and all translations; pass `includeRenderedHtml=0` to omit compiled HTML |
-| `POST` | `/api/v1/admin/entries` | `entries:manage:own` | Create entry; empty `slug` defaults to numeric ID (`post-<id>` on conflict), enqueues compilation |
-| `PUT` | `/api/v1/admin/entries/:id` | Owner or `entries:manage:any` | Replace entry metadata and translations; unchanged translations skip recompilation |
-| `PATCH` | `/api/v1/admin/entries/:id` | Owner or `entries:manage:any` | Quick-toggle `pinned` or `listed` state and bump the cache epoch |
-| `DELETE` | `/api/v1/admin/entries/:id` | Owner or `entries:manage:any` | Delete entry, emit `media:sync-references` and `entry:after-delete` |
-| `POST` | `/api/v1/admin/entries/batch` | `entries:manage:own` / `any` | Bulk `publish`, `unpublish`, `pin`, `unpin`, or `delete`; emits `entry:after-batch` |
-| `GET` | `/api/v1/admin/entries/stale-renders` | `entries:manage:own` / `any` | List translations with `render_version < targetVersion` |
-| `POST` | `/api/v1/admin/entries/stale-renders/rerender` | `entries:manage:own` / `any` | Batch re-render outdated translations on the Worker (`batchSize` default `10`, clamped `1..25`), best-effort sync `entries_fts`, and bump cache epoch |
-| `POST` | `/api/v1/admin/entries/:id/ai-summary` | Owner or `entries:manage:any` | Enqueue `ai-summary` or invoke synchronous `ai-summary:generate` when override content is passed |
-| `GET` | `/api/v1/admin/entries/translate-batch/status` | `entries:manage:own` / `any` | Read current batch translation job status and `queueBound` flag |
-| `POST` | `/api/v1/admin/entries/translate-batch` | `entries:manage:own` / `any` | Start batch translation (Queue mode or client-driven browser step mode) |
-| `POST` | `/api/v1/admin/entries/translate-batch/step` | `entries:manage:own` / `any` | Execute one translation step in browser-driven mode |
-| `POST` | `/api/v1/admin/entries/translate-batch/cancel` | `entries:manage:own` / `any` | Cancel an active batch translation job |
-| `POST` | `/api/v1/admin/ai/translate` | `admin` / `author` | Translate Markdown or text blocks interactively via configured AI provider |
+| `GET` | `/api/v1/entries` | Public | Paginated public list (`type`, `tag`, `locale`, `limit` default 20 / max 50, `offset`) |
+| `GET` | `/api/v1/entries/:slug` | Public | Fetch single entry; protected posts return hint and unlock placeholder only |
+| `POST` | `/api/v1/entries/:slug/unlock` | Public (10 / 60s limit) | Verify `password` (or author/admin `autoUnlock`); sets `setCacheScope(c, "none")` + `skipD1Bookmark(c)` |
+| `GET` | `/rss.xml`, `/atom.xml`, `/feed.json`, `/sitemap.xml` | Public | Mounted via `metaExtraRoutes` in `worker-hooks.ts` (with locale prefixes) |
+| `GET` | `/api/v1/admin/entries` | `entries:manage:own` / `any` | Admin list with plugin `entries:filter` support |
+| `GET` | `/api/v1/admin/entries/:id` | Author or `entries:manage:any` | Fetch entry and all translations (`includeRenderedHtml=0` omits HTML) |
+| `POST` | `/api/v1/admin/entries` | `entries:manage:own` | Create entry (supports `password`/`passwordHint`), enqueue compilation |
+| `PUT` | `/api/v1/admin/entries/:id` | Author or `entries:manage:any` | Full update (skips unchanged compilation; emits `entry:before-update` & `entry:write-batch`) |
+| `PATCH` | `/api/v1/admin/entries/:id` | Author or `entries:manage:any` | Quick-toggle `pinned` (updates `pinned_at`) or `listed` |
+| `DELETE` | `/api/v1/admin/entries/:id` | Author or `entries:manage:any` | Delete entry, emit `media:sync-references` & `entry:after-delete` |
+| `POST` | `/api/v1/admin/entries/batch` | `entries:manage:own` / `any` | Bulk `publish`, `unpublish`, `pin`, `unpin`, `delete` |
+| `GET` / `POST` | `/api/v1/admin/entries/stale-renders`, `/rerender` | `entries:manage:own` / `any` | List and batch-rerender outdated translations (default 10, range 1..25) |
+| `POST` | `/api/v1/admin/entries/:id/ai-summary` | Author or `entries:manage:any` | Trigger AI summary (queued `ai-summary` or sync `ai-summary:generate`) |
+| `GET` / `POST` | `/api/v1/admin/entries/translate-batch*` | `entries:manage:own` / `any` | Batch AI translation (Queue or browser-stepped) status & cancel |
+| `POST` | `/api/v1/admin/ai/translate` | `admin` / `author` | On-demand Markdown/text translation |
 
 ### MCP Tools
 
-| Tool Name | Mutating | Required Permission | Description |
+| Tool | Mutating | Permission | Description |
 | :--- | :---: | :--- | :--- |
-| `list_entries` | No | `entries:manage:own` / `any` | Paginated listing filtered by `type` and `status` (max `limit: 100`) |
-| `get_entry` | No | `entries:manage:own` / `any` | Fetch entry by ID; omits `renderedHtml`/`toc` by default unless `includeRenderedHtml`/`includeToc` is set; supports `locale` filter |
-| `create_entry` | Yes | `entries:manage:own` / `any` | Create post/page with full `translations` array or shorthand `title` + `contentMd` |
-| `update_entry` | Yes | `entries:manage:own` / `any` | Reads current entry state and merges updated fields or translations |
-| `delete_entry` | Yes | `entries:manage:own` / `any` | Delete an entry by numeric ID |
+| `list_entries` | No | `entries:manage:own` / `any` | Paginated listing (max `limit: 100`) |
+| `get_entry` | No | `entries:manage:own` / `any` | Fetch entry by ID; optional `renderedHtml`/`toc` |
+| `create_entry` | Yes | `entries:manage:own` / `any` | Create with full `translations` or shorthand `title` + `contentMd` |
+| `update_entry` | Yes | `entries:manage:own` / `any` | Merge-update fields or translations |
+| `delete_entry` | Yes | `entries:manage:own` / `any` | Delete entry by ID |
 
-## Database Tables & Migrations
+### Migrations (`src/migrations.ts`)
 
-Migration file: `src/migrations.ts` (`0001_init_entries.sql`).
+- `0001_init_entries.sql`: Creates `entries`, `entry_translations`, and initial indexes.
+- `0002_entry_password.sql`: Adds `password_hash` and `password_hint` to `entries`.
+- `0003_entry_pinned_at.sql`: Adds `pinned_at` to `entries` and backfills pinned rows.
+- `0004_entries_perf_indexes.sql`: Replaces legacy indexes with covering/partial indexes and adds view `v_public_listed_entries`:
+  - `entries_public_feed_idx`: `(type, pinned DESC, pinned_at DESC, published_at DESC, id DESC) WHERE status = 'published' AND listed = 1`
+  - `entries_admin_order_idx`: `(pinned DESC, pinned_at DESC, updated_at DESC, id DESC)`
+  - `entries_admin_type_status_order_idx`: `(type, status, pinned DESC, pinned_at DESC, updated_at DESC, id DESC)`
+  - `entry_translations_entry_order_idx`: `(entry_id, sort_order, id, locale)`
 
-### `entries`
+### SSR & Lifecycle Events (`@openrin/blog-core/events`)
 
-| Column | Type & Constraints | Description |
+- SSR pages: `entries:home` (`/`, `/page/:page`), `entries:archive` (`/archive`), `entries:detail` (`/post/:slug`, `/:slug`, priority `-100`); Live Fragment: `site:stats` (`maxAge: 30`).
+- Editor slots: `editor:header-actions` (e.g. `revisions`), `editor:actions` (e.g. `ai-summary`), `editor:meta`.
+
+| Event | Mode | Description |
 | :--- | :--- | :--- |
-| `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | Unique entry ID |
-| `slug` | `TEXT NOT NULL` (unique index `entries_slug_unique`) | URL slug |
-| `type` | `TEXT DEFAULT 'post' NOT NULL` | `post` or `page` |
-| `status` | `TEXT DEFAULT 'draft' NOT NULL` | `draft`, `published`, or `archived` |
-| `author_id` | `INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT` | Author user ID |
-| `cover_image` | `TEXT` | Cover image URL |
-| `pinned` / `listed` | `INTEGER DEFAULT 0` / `DEFAULT 1` | Pinned flag / visibility in public feeds and listings |
-| `published_at` / `created_at` / `updated_at` | `TEXT` | ISO-8601 UTC timestamps |
+| `entries:filter` | `serial` | Append SQL `WHERE` conditions to admin listing |
+| `entry:before-update` | `serial` | Runs before update (provides `previousTranslations` / `nextTranslations` and `statements` for `revisions`) |
+| `entry:write-batch` | `serial` | Append related writes into the atomic `db.batch()` |
+| `entry:hydrate-batch-plan` | `serial` | Batch-load extra fields for admin list/detail |
+| `public:entries-contributors` / `public:entry-contributors` | `waterfall` | Append `FastBatchContributor` instances to public queries |
+| `entry:after-create` / `entry:after-update` / `entry:after-delete` | `parallel` | Post-mutation side-effect hooks |
+| `entry:after-publish` | `parallel` | Fired on first publish or draft→published transition |
+| `entry:after-batch` | `parallel` | Fired after bulk actions (`{ db, action, entryIds }`) |
 
-Indexes: `entries_slug_unique (slug)`, `entries_feed_idx (type, status, listed, pinned, published_at)`, `entries_author_idx (author_id)`.
-
-### `entry_translations`
-
-| Column | Type & Constraints | Description |
-| :--- | :--- | :--- |
-| `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | Translation row ID |
-| `entry_id` | `INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE` | Parent entry ID |
-| `locale` | `TEXT NOT NULL` | Locale tag (unique with `entry_id`) |
-| `title` / `summary` / `ai_summary` | `TEXT` | Title, manual summary, and AI-generated summary |
-| `content_md` / `rendered_html` / `plain_text` | `TEXT` | Source Markdown, sanitized HTML, and extracted plain text |
-| `toc_json` / `features_json` | `TEXT` | Heading TOC JSON and feature flags (`hasCode`/`hasMath`/`hasMermaid`/`hasImages`) |
-| `render_version` / `render_mode` | `INTEGER DEFAULT 1` / `TEXT DEFAULT 'edge-fallback'` | Renderer version and mode (`browser-full` / `edge-fallback`) |
-| `sort_order` / `updated_at` | `INTEGER DEFAULT 0` / `TEXT` | Translation display order and update timestamp |
-
-Indexes: `entry_translations_entry_locale_unique (entry_id, locale)`, `entry_translations_locale_idx (locale)`, `entry_translations_render_state_idx (render_mode, render_version, entry_id)`, `entry_translations_render_version_idx (render_version, entry_id)`, `entry_translations_entry_order_idx (entry_id, sort_order, id)`.
-
-## SSR Pages, Slots & Admin Extensions
-
-### SSR Registrations (`src/ssr.tsx`)
-
-- **Nav items**: `/` (`order: 0`, active on `/page/:page`) and `/archive` (`order: 10`).
-- **SSR pages**:
-  - `entries:home` (`priority: 10`, `mode: "home"`): matches `/` and `/page/:page`, renders `theme.pages.Home`.
-  - `entries:archive` (`priority: 10`, `mode: "archive"`): matches `/archive`, groups up to 500 published posts by year descending, renders `theme.pages.Archive`.
-  - `entries:detail` (`priority: -100`, `mode: "entry"`): low-priority fallback matching `/post/:slug` (`post`) and `/:slug` (`page`); declares slots `["entry:meta", "entry:after-content"]`, and emits a hidden `data-rin-prose-enhance` marker in `prepare()` when code, math, Mermaid, or images are present.
-- **Live Fragment**: `site:stats` (`cacheable: true, maxAge: 30`), rendering the published listed entry count as `<span class="rin-live-stats" data-count="...">`.
-
-### Admin Extensions (`src/admin.ts`)
-
-- **Routes**: `/entries` (unified entry list including any legacy `type='page'` rows), `/entries/new`, `/entries/:id` (editing a legacy `page` row preserves its original type and `/:slug` URL).
-- **Nav items**: `entries` (`section: "content", order: 10`). Header navigation links are configured explicitly under **Settings → Navigation Menu** rather than derived from entry types.
-- **Settings slots**: injects `entries-reading` (`order: 3`) and `entries-ai` (`order: 20`) into `settings:sections`.
-- **Exposed editor slots**:
-  - `editor:actions` in `EntryEditorPage.vue` toolbar (`{ entryId, aiGenerating, onGenerateAiSummary }`).
-  - `editor:meta` in `EntrySettingsDialog.vue` (`{ tagsText, currentTranslation }`).
-- **Optional service consumption**: uses `ctx.inject(["media"])` to mount `media.ImagePickerDialog` for cover and inline image selection.
-
-## Extension Points & Code Examples
-
-Lifecycle events declared in `@openrin/blog-core/events`:
-
-| Event | Dispatch Mode | Purpose |
-| :--- | :--- | :--- |
-| `entries:filter` | `serial` | Append SQL `WHERE` conditions and params to `GET /api/v1/admin/entries` |
-| `entry:write-batch` | `serial` | Append relational writes to the same D1 `db.batch()` on create/update |
-| `entry:hydrate-batch-plan` | `serial` | Append queries and result appliers to admin list/detail D1 batches |
-| `public:entries-contributors` / `public:entry-contributors` | `waterfall` | Register `FastBatchContributor` instances for public API list/detail queries |
-| `entry:after-create` / `entry:after-update` / `entry:after-delete` | `parallel` | Post-mutation side effects (e.g. FTS5 index sync) |
-| `entry:after-publish` | `parallel` | Fired on initial publish or draft-to-published transition (`ai-summary`, notifications) |
-| `entry:after-batch` | `parallel` | Fired after bulk actions with `{ db, action, entryIds }` |
-
-### Example 1: Persist custom metadata inside the entry write batch
-
-```ts
-import "@openrin/blog-core/events";
-import { defineServerPlugin } from "@openrin/plugin-kernel/server";
-
-export default defineServerPlugin({
-  id: "reading-series",
-  name: "Reading Series",
-  inject: ["db"],
-  apply(ctx) {
-    const dbSvc = ctx.require("db");
-
-    ctx.on("entry:write-batch", ({ entryId, body, statements, db }) => {
-      const seriesSlug = typeof body.seriesSlug === "string" ? body.seriesSlug.trim() : "";
-      if (!seriesSlug) return;
-      const targetDb = db ?? dbSvc.raw;
-      statements.push(
-        targetDb
-          .prepare("INSERT OR REPLACE INTO entry_series (entry_id, series_slug) VALUES (?, ?)")
-          .bind(entryId, seriesSlug),
-      );
-    });
-
-    ctx.on("entry:after-publish", async ({ entryId, slug }) => {
-      console.log(`Published entry #${entryId}: /post/${slug}`);
-    });
-  },
-});
-```
-
-### Example 2: Inject content into the `entry:after-content` SSR slot
-
-```tsx
-/** @jsxImportSource @openrin/jsx */
-import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
-
-export default defineSsrPlugin({
-  id: "copyright-notice",
-  inject: ["ssr"],
-  apply(ctx) {
-    const ssr = ctx.require("ssr");
-    ctx.onDispose(
-      ssr.addSlot("entry:after-content", ({ mode, model }) => {
-        if (mode !== "entry") return null;
-        const { entry } = model as { entry: { slug: string } };
-        return <aside class="copyright-box">CC BY-NC-SA 4.0 · /post/{entry.slug}</aside>;
-      }),
-    );
-  },
-});
-```
+</details>

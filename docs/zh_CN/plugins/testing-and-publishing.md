@@ -17,19 +17,20 @@ RIN_PLUGINS="local:../my-rin-plugin" bun run dev
 bun run dev:admin
 ```
 
-检查生产构建是否通过：
+检查生产构建与多语言词典完整性（更多命令见 [OpenRin CLI 指南](/sdk/cli)）：
 
 ```bash
 RIN_PLUGINS="local:../my-rin-plugin" bun run build
+openrin check-i18n --cwd ../my-rin-plugin
 ```
 
-如果需要测试强制启用的插件，把 `RIN_PLUGINS` 换成 `RIN_FORCE_PLUGINS="local:../my-rin-plugin"` 即可。
+如需测试强制启用的插件，把 `RIN_PLUGINS` 换成 `RIN_FORCE_PLUGINS="local:../my-rin-plugin"` 即可。
 
 ## 单元测试
 
 ### 测试主题（`@openrin/theme-sdk`）
 
-主题渲染是纯函数，在 `bun test` 里直接调用 `renderHtmlDocument()` 就能测试，不需要启动浏览器或数据库：
+主题渲染是纯函数，在 `bun test` 里直接调用 `renderHtmlDocument()` 即可测试，无需浏览器或数据库：
 
 ```ts
 import { describe, expect, test } from "bun:test";
@@ -51,14 +52,37 @@ describe("my-theme", () => {
 });
 ```
 
-### 测试服务端插件
+### 测试服务端插件（`createKernel`）
 
-服务端逻辑可以直接用 `Router.request()` 测试接口响应，或者挂载到 `createKernel()` 验证注册与禁用清理是否完整。
+使用 `createKernel()` 验证插件激活与 `onDispose` 清理逻辑：
+
+```ts
+import { describe, expect, test } from "bun:test";
+import { createKernel } from "@openrin/plugin-kernel";
+import myPlugin from "../src/server.ts";
+
+describe("my-plugin", () => {
+  test("registers and disposes routes cleanly", async () => {
+    let mounted = 0;
+    const kernel = createKernel();
+    kernel.provide("router", {
+      route: () => { mounted++; return () => { mounted--; }; },
+      lazy: () => () => {},
+      use: () => () => {},
+    });
+    const handle = kernel.plugin(myPlugin);
+    expect(mounted).toBe(1);
+    await handle.dispose();
+    expect(mounted).toBe(0);
+  });
+});
+```
 
 ## 发布前检查
 
 - `rin.plugin.json` 中声明了 `"manifestVersion": 2`。
+- 通过 `openrin check-i18n` 与 `openrin check-styles` 检查（详见 [OpenRin CLI 指南](/sdk/cli)）。
 - 主题在 `RinTheme` 上导出了 `Layout: (props: ThemeLayoutProps) => SsrNode`。
 - 所有用户提交的富文本或 SVG 都经过 `sanitizeRenderedHtml`（`@openrin/markdown/edge`）过滤。
-- 公开页面保持静态可缓存，需要按请求或按用户动态刷新的局部使用 `<cf-live>`。
-- 推送到 GitHub 并打上版本 Tag 后，就可以通过 `owner/repo@v1.0.0` 或管理后台的 GitHub App 安装。
+- 公开页面保持静态可缓存，局部动态内容使用 `<cf-live>`。
+- 推送到 GitHub 并打上版本 Tag 后，即可通过 `owner/repo@v1.0.0` 或管理后台安装。

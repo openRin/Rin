@@ -1,46 +1,29 @@
 # 插件最佳实践与陷阱
 
-本文总结了 Rin 在 Cloudflare Workers Free Tier、严格无环依赖（Acyclic DAG）、插件生命周期与安全方面的工程约束，并提供常见反模式与正确写法的对照。
+本文汇总了 Rin 在 Cloudflare Workers Free Tier、严格无环依赖（Acyclic DAG）、生命周期与安全方面的工程约束，并列出 10 组常见反模式与正确写法对照。
 
-## 1. 分层边界与无环依赖（Acyclic DAG）
+## 快速自检清单
 
-Rin 的工作区严格遵循自顶向下的无环依赖图（`AGENTS.md`）：
+- **Workers Free Tier**：禁用 `waitUntil`，重任务入队 `TASK_QUEUE`（`max_batch_size: 1`）；只用 Workers 原生 API（`HTMLRewriter`、`CompressionStream("deflate-raw")`、`node:crypto`、`node:buffer`）。
+- **生命周期**：全部注册包裹在 `ctx.onDispose(...)` 中；协作服务写在 `optional` / `ctx.inject`；订阅事件必须在 `rin.plugin.json` 的 `serverCapabilities` 声明。
+- **输入与 HTML 安全**：JSON 请求体经 `validateJson` 校验；SQL 参数化（`@openrin/db`）；用户输入 HTML/SVG 经 `sanitizeRenderedHtml` 清洗；敏感配置使用 `type: "secret"`。
+- **边缘缓存与 D1 陷阱**：
+  - 不修改公开 SSR 页面的公开 `POST` 接口（如 `/entries/:slug/unlock`、`/analytics/visit`）**必须**调用 `setCacheScope(c, "none")` + `skipD1Bookmark(c)`。
+  - D1 将 JS 数字绑定为 `REAL`，SQL 整数除法**必须**包裹 `CAST(... AS INTEGER)`。
+- **UI、样式与多语言**：
+  - 管理后台（Vue 3）统一使用 `@openrin/ui` `Rin*` 原语、Pure `.less` 与全局 `var(--rin-*)`（禁止裸写 `@import "@openrin/ui/styles/*.less"` 与 Tailwind）。
+  - 图标使用 `lucide-vue-next`（`:size="N"`，禁止手写 `<svg>`）；交互岛必须使用零 Vue 的 `@openrin/ui/dom`。
+  - 插件词典内聚在 `src/i18n/` 并通过 `admin.addLocaleLoader(...)` 注册；主题定制评论区优先覆写 `--rin-comment-*` 并使用 `buildPaginationHref`。
 
-1. **基础层**：`@openrin/contracts`、`@openrin/i18n`、`@openrin/markdown`、`@openrin/db`、`@openrin/ui`、`@openrin/plugin-kernel`。
-2. **边缘空壳层**：`@openrin/edge-core`（仅依赖 `contracts` 与 `plugin-kernel`，不包含任何业务逻辑）。
-3. **核心与 SDK 层**：`@openrin/core`、`@openrin/theme-sdk`、`@openrin/admin-runtime / @openrin/admin-ui`。
-   - **主题与 SSR 插件**：只允许导入 `@openrin/theme-sdk`、`@openrin/ui`、`@openrin/i18n`、`@openrin/contracts`（或 `@openrin/contracts/lite`），**严禁**导入 `@openrin/db` 或 `cloudflare:workers`。
-   - **管理后台（Admin）扩展**：仅通过 HTTP 与 `@openrin/admin-runtime / @openrin/admin-ui`、`@openrin/ui`、`@openrin/contracts`、`@openrin/plugin-kernel/admin` 通信。
-4. **服务端叶子子路径导入**：在插件 `server.ts` 中，优先从叶子子路径导入工具，避免拉入整个 `@openrin/server` 根入口导致冷启动体积膨胀：
-   - `@openrin/server/auth`
-   - `@openrin/server/cache-scope`
-   - `@openrin/server/task-queue`
-   - `@openrin/server/errors`
-   - `@openrin/server/host-settings-sections`
-   - `@openrin/contracts/lite`（纯类型与轻量常量）
+## 入口导入边界矩阵
 
-## 2. Cloudflare Free Tier 10ms CPU 预算
-
-- **禁用 `waitUntil`**：生产代码中禁止使用 `execCtx.waitUntil(...)`。所有耗时任务（AI 摘要、Webhook、批量索引）必须通过 `@openrin/server/task-queue` 的 `enqueueTask` 投递到 `TASK_QUEUE`（`max_batch_size: 1`）。
-- **合并 D1 查询**：在 SSR 页面扩展中，使用 `ssr.extendPageBatch("entry" | "entries", ...)` 将额外 SQL 查询塞进同一次 `D1.batch()` 往返，避免串行 N+1 查询。
-- **仅使用 Workers 原生 API**：Worker 运行时代码（`server`、`ssr`）只允许使用 `HTMLRewriter`、`CompressionStream("deflate-raw")`、`node:crypto`（`scrypt` / `timingSafeEqual`）、`node:buffer` 等原生能力，**禁止**导入 `node:fs`、`node:child_process` 或任何原生扩展。
-
-## 3. 生命周期与数据隔离
-
-- **全部注册包裹在 `ctx.onDispose(...)` 中**：`router.route`、`router.lazy`、`queue.register`、`cron.register`、`resources.register`、`mcp.registerApiTool`、`ssr.addPage`、`admin.addRoute` 等返回的 `Disposer` 都必须交给 `ctx.onDispose(...)`，插件禁用时宿主会按逆序（LIFO）精确注销。
-- **区分强依赖与可选依赖**：核心必需服务写在顶层 `inject: { required: ["router"] }`；协作型服务（如 `mcp`、`resources`、`queue`、`notifier`、`ssrMedia`）写在 `optional` 或在 `apply` 内使用 `ctx.inject(["mcp"], ...)`，避免目标插件禁用时连带阻塞自身启动。
-- **声明 `serverCapabilities` 以支持 AOT 激活**：若插件订阅了 `admin:settings-sections` 或 `entry:after-publish` 等事件，必须在 `rin.plugin.json` 的 `serverCapabilities.events` 中列出；否则 AOT 分发器在冷启动时不会激活该插件。
-- **妥善实现 `onUninstall`**：在插件清单和定义中声明 `ownedTables`，并在 `onUninstall({ db, kv })` 中补充清理外部状态（宿主会自动删除 `ownedTables`、KV 数据、配置与迁移记录）。
-
-## 4. 安全、存储与 UI 规范
-
-- **输入校验**：所有 JSON 请求体必须使用 `@openrin/contracts` 的 `v` 与 `@openrin/server/errors` 的 `validateJson(Schema, errorKey)` 校验，禁止直接信任 `await c.req.json()`。
-- **参数化 SQL**：所有 D1 查询必须使用 `@openrin/db` 的 `sql` / `prepSql` 或 `.bind(...)`，严禁字符串拼接用户输入。
-- **HTML 安全**：任何用户或编辑器产出的 HTML / SVG 在存储或渲染前必须经过 `@openrin/markdown/edge` 的 `sanitizeRenderedHtml`（基于 `HTMLRewriter`）。
-- **密钥脱敏**：配置 Schema 中的敏感字段使用 `type: "secret"`（后台读回时自动脱敏为 `SECRET_MASK_SENTINEL` `"••••••••"`）；自定义设置区块使用 `createJsonSettingsSection` 的 `secretField` 保留未修改的旧密钥。
-- **存储桶隔离**：静态页面加速使用 `SITE_BUCKET`（`resolveMirrorBucket`），媒体文件使用 `MEDIA_BUCKET`（`resolveR2Bucket`），两者不得混用同一域名或桶职责。
-- **插件内聚 i18n**：插件自有文案应放在插件目录内的 `src/i18n/` 中，通过 `admin.addLocaleLoader(...)` 按需注册管理端词典，服务端错误码在 `src/server.ts` 注册，避免把插件文案耦合进 `@openrin/i18n` 或 `@openrin/blog-core`。
-- **UI 规范与样式令牌**：管理后台（Vue 3）统一使用 `@openrin/ui` 的 `Rin*` 原语、Pure `.less` 与全局注入的 `var(--rin-*)` CSS 变量（**禁止**在插件 `.less` 或 Vue `<style lang="less">` 中直接写裸 `@import "@openrin/ui/styles/*.less"`，禁用 Tailwind），图标使用 `lucide-vue-next`（`:size="N"`，禁止手写 `<svg>`）；客户端交互岛屿（`islands`）必须使用零 Vue 的原生 TypeScript（`@openrin/ui/dom`）。主题如需微调评论区样式，优先覆写 `--rin-comment-*` CSS 变量，并使用 `@openrin/theme-sdk` 的 `buildPaginationHref` 构造分页链接。
+| 入口文件 | 允许导入 | 禁止导入 |
+| :--- | :--- | :--- |
+| `src/server.ts` | `@openrin/plugin-kernel/server`、`@openrin/db`、`@openrin/contracts`、叶子子路径 `@openrin/server/{auth,cache-scope,task-queue,errors,host-settings-sections}` | `vue`、`node:fs`、`node:child_process`、原生插件 |
+| `src/ssr.tsx` | `@openrin/jsx`、`@openrin/ui/ssr`、`@openrin/theme-sdk`、`@openrin/i18n`、`@openrin/contracts/lite` | `vue`、`cloudflare:workers` |
+| `src/admin.ts` | `vue`、`@openrin/plugin-kernel/admin`、`@openrin/admin-runtime`、`@openrin/admin-ui`、`@openrin/ui`、`lucide-vue-next` | `@openrin/db`、`cloudflare:workers`、裸 `@import "@openrin/ui/styles/*.less"` |
+| `src/island.ts` | 零 Vue 原生 TS、`@openrin/ui/dom`、`lucide` | `vue`、`@openrin/db`、手写 `<svg>` 字符串 |
+| `theme` (`src/index.ts`) | `@openrin/jsx`、`@openrin/ui/ssr`、`@openrin/theme-sdk`、`@openrin/i18n`、`@openrin/contracts/lite`、`lucide` | `vue`、`@openrin/db`、`cloudflare:workers` |
 
 ---
 

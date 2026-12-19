@@ -1,62 +1,57 @@
 # Blog Plugins & Themes
 
-All blogging capabilities in Rin are implemented as standard `manifestVersion: 2` plugins and themes. They share the exact same `@openrin/plugin-kernel` dependency injection container, AOT capability dispatch, and isolated D1 migration lifecycle as community plugins.
+All of Rin's blogging capabilities are implemented as standard plugins and theme packages sharing the same `manifestVersion: 2` specification, `@openrin/plugin-kernel` DI container, and isolated D1 migrations as community plugins.
 
-- Generic platform plugins (`admin-console`, `auth`, `turnstile`, `oauth-oidc`, `renderer-jsx`, `themes`, `notifications`, `modules`, `mcp`) live in `openRin/sdk` as `@openrin/plugin-*`.
-- This catalog documents the **13 built-in blog plugins** in `openRin/Rin` under `plugins/*` and the default **Rin Classic** theme under `packages/theme-classic`. The D1 region migration utility [`openRin/plugin-db-migrator`](https://github.com/openRin/plugin-db-migrator) is maintained as a standalone official plugin and can be installed on demand via `RIN_PLUGINS="openRin/plugin-db-migrator#main"`.
+- **Platform core plugins (9)**: `admin-console`, `auth`, `turnstile`, `oauth-oidc`, `renderer-jsx`, `themes`, `notifications`, `modules`, and `mcp` live in `openRin/sdk`. See [Platform Core Plugins](/en/sdk/plugins).
+- **Built-in blog plugins (14) & default theme (1)**: Live under `plugins/*` and `packages/theme-classic` in `openRin/Rin`.
+- **Official standalone extensions**: Repos like [`openRin/plugin-db-migrator`](https://github.com/openRin/plugin-db-migrator) install on demand via `RIN_PLUGINS` or the Admin console. See [Ecosystem Extensions](/en/ecosystem/plugin-mailbox).
 
-> For manifest schemas, AOT route compilation, and runtime lifecycle details, see [Architecture & Manifest](../plugins/overview.md).
+> Looking for the directory layout, `/v1/...` route prefix convention, AOT compilation, or plugin lifecycle? Read [Architecture & Manifest](../plugins/overview.md).
 
-## Catalog Overview
+## Overview
 
-### Content & Search
+### Content & Interaction
 
-| Plugin ID | Name | Default Enabled | Locked | Source Directory | Summary |
-| :--- | :--- | :---: | :---: | :--- | :--- |
-| `entries` | [Entries & Pages](./entries.md) | Yes | Yes | `plugins/entries` | Unified multilingual post management (preserving legacy page URLs), Queue-backed Markdown compilation, RSS/Atom/JSON feeds, Sitemap, and AI translation |
-| `media` | [Media Library](./media.md) | Yes | No | `plugins/media` | R2/S3 uploads & presigned direct PUT, responsive image variants, reference tracking, URL rewriting, and orphan cleanup |
-| `tags` | [Tags](./tags.md) | Yes | No | `plugins/tags` | Atomic tag writes, SSR batch query contributors, tag cloud directory, and `/tags/:slug` archive pages |
-| `categories` | [Categories](./categories.md) | No | No | `plugins/categories` | Opt-in hierarchical categories, breadcrumb & descendant post aggregation, admin tree UI, and `/categories/:slug` archive pages |
-| `moments` | [Moments](./moments.md) | Yes | No | `plugins/moments` | Short-form microblog stream, multilingual moment notes, image attachments, and dedicated admin editor |
-| `search` | [Full-Text Search](./search.md) | Yes | No | `plugins/search` | D1 FTS5 (`unicode61`) search with SQL `LIKE` fallback, zero-Vue search island, and `search` DI service |
+| Plugin | ID | Default | Admin Entry | Optional Bindings | Summary |
+| :--- | :--- | :---: | :--- | :--- | :--- |
+| [Entries & Pages](./entries.md) | `entries` | Yes (Locked) | Entries | `ai`, `TASK_QUEUE` | Multilingual posts, password protection, pinning, RSS/Sitemap & AI translation |
+| [Media Library](./media.md) | `media` | Yes | Media | `r2`, `images`, `TASK_QUEUE` | R2/S3 uploads, presigned direct PUT, compression, BlurHash & live ref protection |
+| [Tags](./tags.md) | `tags` | Yes | Inline in editor | None | Article tags, tag cloud & `/tags/:slug` archive pages |
+| [Categories](./categories.md) | `categories` | No | Categories | None | Hierarchical tree categories, breadcrumbs & `/categories/:slug` archives |
+| [Post Revisions](./revisions.md) | `revisions` | No | Editor header | `TASK_QUEUE` | Automatic edit snapshots, line-level diff viewer & lossless rollback |
+| [Comments](./comments.md) | `comments` | Yes | Comments | `turnstile`, `rateLimiter` | Nested discussions, moderation, reader emails, sort toggle & popover/drawer UI |
+| [Full-Text Search](./search.md) | `search` | Yes | None | `rateLimiter`, `TASK_QUEUE` | D1 FTS5 (`unicode61`) + CJK `LIKE` fallback search with pagination |
+| [Moments](./moments.md) | `moments` | Yes | Moments | `TASK_QUEUE` | Short-form microblog stream, multilingual notes, image attachments & wide editor |
+| [Friends](./friends.md) | `friends` | Yes | Friends | `turnstile`, `rateLimiter`, `TASK_QUEUE` | Blogroll, self-service apply, drag reorder, avatar recompression & health checks |
 
-### Interaction
+### Analytics, AI & Ops
 
-| Plugin ID | Name | Default Enabled | Locked | Source Directory | Summary |
-| :--- | :--- | :---: | :---: | :--- | :--- |
-| `comments` | [Comments](./comments.md) | Yes | No | `plugins/comments` | Threaded guest/member comments, Turnstile verification, admin moderation, notification events, and zero-Vue comment island |
-| `friends` | [Friends](./friends.md) | Yes | No | `plugins/friends` | Blogroll directory, public application island with avatar crop/upload, avatar localization, Cron health checks, and Declarative Resource registration |
+| Plugin | ID | Default | Admin Entry | Optional Bindings | Summary |
+| :--- | :--- | :---: | :--- | :--- | :--- |
+| [Analytics](./analytics.md) | `analytics` | Yes | Dashboard widget | `rateLimiter` | Privacy-first PV counter & HyperLogLog UV estimation |
+| [Analytics Insights](./analytics-insights.md) | `analytics-insights` | Yes | Insights | `analyticsEngine` | Stacked time-series charts with 3-tier auto compaction |
+| [AI Summary](./ai-summary.md) | `ai-summary` | No | Editor actions | `ai`, `TASK_QUEUE` | Async article summaries via Workers AI or OpenAI-compatible APIs |
+| [Importer & Backup](./importer.md) | `importer` | Yes | System → Import/Export | `r2` | Markdown, WordPress XML & Rin ZIP archive import/export |
+| [Static Page Cache](./r2-mirror.md) | `r2-mirror` | Yes | Settings → Static Page Cache | `SITE_BUCKET`, `TASK_QUEUE` | R2 pre-rendering for public pages & cache-header policy settings |
 
-### Operations & AI
+### Built-in Theme
 
-| Plugin ID | Name | Default Enabled | Locked | Source Directory | Summary |
-| :--- | :--- | :---: | :---: | :--- | :--- |
-| `analytics` | [Analytics](./analytics.md) | Yes | No | `plugins/analytics` | Privacy-first PV counter, HyperLogLog UV estimation, and dashboard overview |
-| `analytics-insights` | [Analytics Insights](./analytics-insights.md) | Yes | No | `plugins/analytics-insights` | Time-series stacked charts for visits and comments with tiered Cron compaction |
-| `ai-summary` | [AI Summary](./ai-summary.md) | No | No | `plugins/ai-summary` | Async AI summary generation via Workers AI or OpenAI-compatible APIs |
-| `importer` | [Data Importer](./importer.md) | Yes | No | `plugins/importer` | Import and export for Markdown, WordPress XML, and Rin JSON archives |
-| `r2-mirror` | [Static Page Cache](./r2-mirror.md) | Yes | No | `plugins/r2-mirror` | Pre-render public pages to Cloudflare R2 for static-site speed and cache header settings |
+| Theme | ID | Default | Admin Entry | Optional Bindings | Summary |
+| :--- | :--- | :---: | :--- | :--- | :--- |
+| [Rin Classic Theme](./theme-classic.md) | `classic` | Yes | Settings → Appearance | None | Floating/compact navbar, soft canvas, 11 complete templates & built-in theme toggle |
 
-### Themes
-
-| Theme ID | Name | Default Enabled | Locked | Source Directory | Summary |
-| :--- | :--- | :---: | :---: | :--- | :--- |
-| `classic` | [Rin Classic Theme](./theme-classic.md) | Yes | No | `packages/theme-classic` | Default built-in theme with floating navbar, soft canvas, borderless rounded cards, and full page templates |
-
-## Cross-Plugin Architecture
+## Collaboration Diagram
 
 ```mermaid
 flowchart TB
-  subgraph Content["Content & Media Core"]
+  subgraph Content["Content & Interaction"]
     ENTRIES["entries (locked)"]
     MEDIA["media"]
     TAGS["tags"]
     CATEGORIES["categories"]
+    REVISIONS["revisions"]
     SEARCH["search"]
     MOMENTS["moments"]
-  end
-
-  subgraph Community["Community & Interaction"]
     COMMENTS["comments"]
     FRIENDS["friends"]
   end
@@ -68,40 +63,19 @@ flowchart TB
     MIRROR["r2-mirror"]
   end
 
-  TAGS -- "entry:write-batch / entry:hydrate-batch-plan / contributors" --> ENTRIES
-  CATEGORIES -- "entry:write-batch / entry:hydrate-batch-plan / contributors" --> ENTRIES
-  SEARCH -- "entry:after-* FTS5 sync" --> ENTRIES
+  TAGS -- "entry:write-batch / contributors" --> ENTRIES
+  CATEGORIES -- "entry:write-batch / contributors" --> ENTRIES
+  REVISIONS -- "entry:before-update snapshots" --> ENTRIES
+  SEARCH -- "entry:after-* sync FTS5" --> ENTRIES
   AISUM -- "entry:after-publish / ai-summary:generate" --> ENTRIES
-  MEDIA -- "media:sync-references / ssrMedia / admin media" --> ENTRIES
+  MEDIA -- "media:sync-references / ssrMedia" --> ENTRIES
   MEDIA -- "media:sync-references / ssrMedia" --> MOMENTS
-  MEDIA -- "media:store-image / media:sync-references / ssrMedia" --> FRIENDS
+  MEDIA -- "media:store-image / media:sync-references" --> FRIENDS
   MEDIA -- "media:sync-references" --> COMMENTS
-  COMMENTS -- "entry:after-content slot / analytics:overview-batch" --> ENTRIES
+  COMMENTS -- "entry:after-content / overview-batch" --> ENTRIES
   COMMENTS -- "comment:after-create" --> INSIGHTS
+  ANALYTICS -- "analytics-insights-sink" --> INSIGHTS
   COMMENTS -- "analytics:overview-batch" --> ANALYTICS
   FRIENDS -- "analytics:overview-batch" --> ANALYTICS
+  MIRROR -- "cache-scope / queue sync" --> ENTRIES
 ```
-
-## Source Tree Convention
-
-Blog plugins organize code by target runtime so `@openrin/cli` can split and bundle each target statically:
-
-```text
-plugins/<id>/
-├── rin.plugin.json        # manifestVersion: 2 metadata & serverCapabilities
-├── package.json
-└── src/
-    ├── server.ts          # Worker server entrypoint (defineServerPlugin)
-    ├── server/            # Routers, fast readers, MCP tools, settings sections, helpers
-    ├── migrations.ts      # D1 SQL migrations (PluginMigration[])
-    ├── ssr.tsx            # SSR pages, nav items, slots, live fragments & page batch hooks
-    ├── ssr/               # Optional: SSR view components
-    ├── admin.ts           # Vue 3 Admin SPA entrypoint (defineAdminPlugin)
-    ├── admin/             # Vue pages, settings sections, API clients & composables
-    ├── island.ts          # Zero-Vue client island entrypoint (DOM / @openrin/ui/dom)
-    └── island/            # Optional: client island helper modules
-```
-
-## API Mount Prefix Convention
-
-Routes declared in `rin.plugin.json` (`serverCapabilities.routes`) and registered via `router.lazy("/v1/...", ...)` omit the `/api` prefix. `@openrin/web-host` mounts the API router at `/api`, so external HTTP callers always hit `/api/v1/...`.

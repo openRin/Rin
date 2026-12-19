@@ -1,60 +1,43 @@
 # Best Practices & Pitfalls
 
-This guide summarizes Rin's engineering constraints for Cloudflare Workers Free Tier, the strict Acyclic DAG, plugin lifecycle & data isolation, and security/UI discipline, followed by concrete anti-pattern vs fix comparisons.
+Engineering guardrails for Cloudflare Workers Free Tier, Rin's acyclic DAG, plugin lifecycle, and security—followed by 10 `Bad vs Good` patterns.
 
-## 1. Layer Boundaries & Acyclic DAG
+## Quick Checklist
 
-Rin enforces a strictly downward Acyclic DAG across all workspace packages (`AGENTS.md`):
+- **Workers Free Tier**: Never use `waitUntil`—enqueue heavy work onto `TASK_QUEUE` (`max_batch_size: 1`). Use Workers-native APIs only (`HTMLRewriter`, `CompressionStream("deflate-raw")`, `node:crypto`, `node:buffer`).
+- **Lifecycle**: Wrap every registration in `ctx.onDispose(...)`. Keep collaborating services in `optional` / `ctx.inject`. Declare subscribed events under `serverCapabilities` in `rin.plugin.json`.
+- **Input & HTML safety**: Validate JSON bodies with `validateJson`, parameterize SQL via `@openrin/db`, sanitize user/editor HTML & SVGs with `sanitizeRenderedHtml`, and use `type: "secret"` for credentials.
+- **Edge cache & D1 pitfalls**:
+  - Public `POST` mutations that do not alter public SSR pages (e.g. `/entries/:slug/unlock`, `/analytics/visit`) **must** call `setCacheScope(c, "none")` + `skipD1Bookmark(c)`.
+  - D1 binds JS numbers as `REAL`—always wrap SQL integer division in `CAST(... AS INTEGER)`.
+- **UI, styling & i18n**:
+  - Build Admin views (Vue 3) with `@openrin/ui` `Rin*` primitives, pure `.less`, and global `var(--rin-*)` tokens (never bare `@import "@openrin/ui/styles/*.less"` or Tailwind).
+  - Use `lucide-vue-next` (`:size="N"`, no hand-written `<svg>`). Keep islands zero-Vue with `@openrin/ui/dom`.
+  - Store translations in `src/i18n/` and register via `admin.addLocaleLoader(...)`; theme comments via `--rin-comment-*` and build pagination links with `buildPaginationHref`.
 
-1. **Foundation**: `@openrin/contracts`, `@openrin/i18n`, `@openrin/markdown`, `@openrin/db`, `@openrin/ui`, `@openrin/plugin-kernel`.
-2. **Edge Kernel**: `@openrin/edge-core` (depends only on `contracts` and `plugin-kernel`; zero business logic).
-3. **Core & SDKs**: `@openrin/core`, `@openrin/theme-sdk`, `@openrin/admin-runtime / @openrin/admin-ui`.
-   - **Themes & SSR plugins**: May only import `@openrin/theme-sdk`, `@openrin/ui`, `@openrin/i18n`, and `@openrin/contracts` (or `@openrin/contracts/lite`). **Never** import `@openrin/db` or `cloudflare:workers`.
-   - **Admin extensions**: Communicate via HTTP using `@openrin/admin-runtime / @openrin/admin-ui`, `@openrin/ui`, `@openrin/contracts`, and `@openrin/plugin-kernel/admin`.
-4. **Leaf Subpath Imports on Server**: In `server.ts`, always import from leaf subpaths rather than the `@openrin/server` root to keep cold-start bundle size minimal:
-   - `@openrin/server/auth`
-   - `@openrin/server/cache-scope`
-   - `@openrin/server/task-queue`
-   - `@openrin/server/errors`
-   - `@openrin/server/host-settings-sections`
-   - `@openrin/contracts/lite` (lightweight types and constants)
+## Entrypoint Import Boundary Matrix
 
-## 2. Cloudflare Free Tier 10ms CPU Rules
-
-- **Ban `waitUntil`**: `execCtx.waitUntil(...)` is banned in production code. Offload heavy tasks (AI inference, webhooks, reindexing) to `TASK_QUEUE` (`max_batch_size: 1`) via `enqueueTask` from `@openrin/server/task-queue`.
-- **Batch D1 Queries**: In SSR plugins, use `ssr.extendPageBatch("entry" | "entries", ...)` to fold extra SQL statements into the page's single `D1.batch()` round-trip instead of issuing sequential queries.
-- **Workers-Native APIs Only**: Worker code (`server`, `ssr`) must use native APIs (`HTMLRewriter`, `CompressionStream("deflate-raw")`, `node:crypto` `scrypt`/`timingSafeEqual`, `node:buffer`). Never import `node:fs`, `node:child_process`, or native addons.
-
-## 3. Lifecycle & Data Isolation
-
-- **Wrap Every Registration in `ctx.onDispose(...)`**: Pass every `Disposer` returned by `router.route`, `router.lazy`, `queue.register`, `cron.register`, `resources.register`, `mcp.registerApiTool`, `ssr.addPage`, and `admin.addRoute` to `ctx.onDispose(...)` so disabling the plugin cleanly tears down everything in reverse order (LIFO).
-- **Required vs Optional `inject`**: Put hard dependencies in top-level `inject: { required: ["router"] }`. Put collaborative services (`mcp`, `resources`, `queue`, `notifier`, `ssrMedia`) in `optional` or `ctx.inject(["mcp"], ...)` inside `apply` so disabling one plugin never breaks another.
-- **Declare `serverCapabilities` for AOT Activation**: If your plugin subscribes to events like `admin:settings-sections` or `entry:after-publish`, list them in `rin.plugin.json` under `serverCapabilities.events`; otherwise AOT dispatch will not activate your plugin on cold start.
-- **Implement `onUninstall`**: Declare `ownedTables` on your plugin and use `onUninstall({ db, kv })` for any extra cleanup (the host automatically drops `ownedTables`, KV keys, settings, and migration records during Purge).
-
-## 4. Security & UI Discipline
-
-- **Input Validation**: Validate all JSON payloads with `@openrin/contracts` (`v`) and `validateJson(Schema, errorKey)` from `@openrin/server/errors`. Never trust raw `await c.req.json()`.
-- **Parameterized SQL**: Always use `sql` / `prepSql` from `@openrin/db` or `.bind(...)`. Never interpolate user input into SQL strings.
-- **HTML Safety**: All user- or editor-supplied HTML/SVG must pass through `sanitizeRenderedHtml` from `@openrin/markdown/edge` (powered by `HTMLRewriter`).
-- **Secret Masking**: Use `type: "secret"` in `PluginConfigSchema` (masked as `SECRET_MASK_SENTINEL` `"••••••••"` on read), and use `secretField` in `createJsonSettingsSection` to preserve unchanged secrets on save.
-- **Bucket Separation**: Static Page Cache uses `SITE_BUCKET` (`resolveMirrorBucket`), while media uploads use `MEDIA_BUCKET` (`resolveR2Bucket`). Keep their origins and responsibilities separate.
-- **Plugin-Local i18n**: Keep plugin-specific translations inside the plugin's own `src/i18n/` directory and register Admin dictionaries on demand via `admin.addLocaleLoader(...)` (and server error messages in `src/server.ts`) instead of coupling plugin strings into `@openrin/i18n` or `@openrin/blog-core`.
-- **UI & Styling Discipline**: Admin (Vue 3) must use `@openrin/ui` `Rin*` primitives, Pure `.less` consuming global `var(--rin-*)` CSS custom properties directly (**never** write bare `@import "@openrin/ui/styles/*.less"` in plugin `.less` or Vue styles; no Tailwind), and `lucide-vue-next` (`:size="N"`, no hand-written `<svg>`). Client islands (`islands`) must be zero-Vue vanilla TS using `@openrin/ui/dom`. Themes customizing comments should override `--rin-comment-*` CSS variables and build pagination URLs via `buildPaginationHref` from `@openrin/theme-sdk`.
+| Entrypoint | Allowed Imports | Forbidden |
+| :--- | :--- | :--- |
+| `src/server.ts` | `@openrin/plugin-kernel/server`, `@openrin/db`, `@openrin/contracts`, leaf subpaths `@openrin/server/{auth,cache-scope,task-queue,errors,host-settings-sections}` | `vue`, `node:fs`, `node:child_process`, native addons |
+| `src/ssr.tsx` | `@openrin/jsx`, `@openrin/ui/ssr`, `@openrin/theme-sdk`, `@openrin/i18n`, `@openrin/contracts/lite` | `vue`, `cloudflare:workers` |
+| `src/admin.ts` | `vue`, `@openrin/plugin-kernel/admin`, `@openrin/admin-runtime`, `@openrin/admin-ui`, `@openrin/ui`, `lucide-vue-next` | `@openrin/db`, `cloudflare:workers`, bare `@import "@openrin/ui/styles/*.less"` |
+| `src/island.ts` | Zero-Vue TS, `@openrin/ui/dom`, `lucide` | `vue`, `@openrin/db`, raw `<svg>` strings |
+| `theme` (`src/index.ts`) | `@openrin/jsx`, `@openrin/ui/ssr`, `@openrin/theme-sdk`, `@openrin/i18n`, `@openrin/contracts/lite`, `lucide` | `vue`, `@openrin/db`, `cloudflare:workers` |
 
 ---
 
-## Common Bad Practices vs Good Practices
+## Common Anti-Patterns vs Recommended Patterns (Bad vs Good)
 
-### 1. Using `waitUntil` vs Enqueuing to `TASK_QUEUE`
+### 1. Using `waitUntil` vs Enqueueing to `TASK_QUEUE`
 
 ```ts
-// ❌ Bad: waitUntil is banned and risks exceeding the 10ms CPU cap
+// ❌ Bad: waitUntil is banned in production and risks hitting the 10ms CPU cap
 ctx.on("entry:after-publish", (payload) => {
   payload.execCtx?.waitUntil(sendWebhook(payload));
 });
 
-// ✅ Good: Enqueue to TASK_QUEUE for idempotent async execution
+// ✅ Good: enqueue an idempotent task onto TASK_QUEUE
 import { enqueueTask } from "@openrin/server/task-queue";
 
 ctx.on("entry:after-publish", async (payload) => {
@@ -66,45 +49,45 @@ ctx.on("entry:after-publish", async (payload) => {
 });
 ```
 
-### 2. String-Concatenated SQL vs Parameterized `@openrin/db`
+### 2. String-Interpolated SQL vs `@openrin/db` Parameterized Queries
 
 ```ts
-// ❌ Bad: Vulnerable to SQL injection
+// ❌ Bad: SQL injection vulnerability
 const rows = await db.prepare(`SELECT * FROM guestbook WHERE author = '${author}'`).all();
 
-// ✅ Good: Parameterized via sql / prepSql
+// ✅ Good: bind parameters via sql / prepSql
 import { prepSql, sql } from "@openrin/db";
 
 const rows = await prepSql(db, sql`SELECT * FROM guestbook WHERE author = ${author}`).all();
 ```
 
-### 3. Leaking Registrations vs `ctx.onDispose`
+### 3. Missing `ctx.onDispose` vs Clean LIFO Teardown
 
 ```ts
-// ❌ Bad: Route remains active after the plugin is disabled
+// ❌ Bad: routes and timers leak when the plugin is disabled
 apply(ctx) {
   const router = ctx.require("router");
   router.route("/v1/demo", demoRouter);
 }
 
-// ✅ Good: Register with ctx.onDispose for automatic LIFO teardown
+// ✅ Good: register every disposer with ctx.onDispose
 apply(ctx) {
   const router = ctx.require("router");
   ctx.onDispose(router.route("/v1/demo", demoRouter));
 }
 ```
 
-### 4. Hard-Requiring Optional Services vs `ctx.inject`
+### 4. Required Optional Service vs `ctx.inject`
 
 ```ts
-// ❌ Bad: Plugin fails to boot whenever mcp is disabled
+// ❌ Bad: plugin fails to boot if mcp is disabled
 export default defineServerPlugin({
   id: "guestbook",
   inject: ["router", "mcp"],
   apply(ctx) { /* ... */ },
 });
 
-// ✅ Good: Declare mcp as optional
+// ✅ Good: declare mcp as optional
 export default defineServerPlugin({
   id: "guestbook",
   inject: { required: ["router"], optional: ["mcp"] },
@@ -120,14 +103,14 @@ export default defineServerPlugin({
 ### 5. Omitting `serverCapabilities` vs Declaring AOT Capabilities
 
 ```json
-// ❌ Bad: Subscribes to admin:settings-sections, but AOT never activates it
+// ❌ Bad: subscribes to admin:settings-sections without declaring it for AOT activation
 {
   "manifestVersion": 2,
   "id": "digest",
   "server": "./src/server.ts"
 }
 
-// ✅ Good: Declare events and services explicitly
+// ✅ Good: declare subscribed events and services explicitly
 {
   "manifestVersion": 2,
   "id": "digest",
@@ -138,32 +121,32 @@ export default defineServerPlugin({
 }
 ```
 
-### 6. Skipping Input Validation vs `validateJson`
+### 6. Unvalidated JSON vs `validateJson`
 
 ```ts
-// ❌ Bad: Trusting unvalidated request JSON
+// ❌ Bad: trusting raw request JSON
 app.post("/", async (c) => {
   const { author } = await c.req.json();
   // ...
 });
 
-// ✅ Good: Validate with @openrin/contracts + validateJson
+// ✅ Good: validate with @openrin/contracts + validateJson
 app.post("/", validateJson(CreateSchema, "common.invalidInput"), async (c) => {
   const body = c.get("validatedJson") as v.InferOutput<typeof CreateSchema>;
   // ...
 });
 ```
 
-### 7. Unsanitized Live HTML vs `sanitizeRenderedHtml`
+### 7. Raw Unsanitized HTML vs `sanitizeRenderedHtml`
 
 ```ts
-// ❌ Bad: Marking untrusted user HTML as trusted
+// ❌ Bad: returning untrusted HTML directly
 live.fragment("bio", {
   trustedHtml: true,
   render: async () => userBioHtml,
 });
 
-// ✅ Good: Sanitize with HTMLRewriter-based sanitizeRenderedHtml
+// ✅ Good: sanitize with sanitizeRenderedHtml
 import { sanitizeRenderedHtml } from "@openrin/markdown/edge";
 
 const live = new LiveEngineService({
@@ -171,17 +154,17 @@ const live = new LiveEngineService({
 });
 ```
 
-### 8. Hardcoded Cache Headers vs `@openrin/server/cache-scope` Helpers
+### 8. Raw Cache Headers vs `@openrin/server/cache-scope`
 
 ```ts
-// ❌ Bad: Missing cache scope or hardcoding raw X-Rin-Cache-Scope / X-Rin-Mirror-Deferred strings
+// ❌ Bad: hardcoding raw X-Rin-Cache-Scope / X-Rin-Mirror-Deferred headers
 const app = new Router<ServerEnv>();
 app.post("/", (c) => {
   c.header("X-Rin-Cache-Scope", `entry:${entryId}`);
   return c.json({ ok: true });
 });
 
-// ✅ Good: Use typed helpers from @openrin/server/cache-scope
+// ✅ Good: use typed helpers from @openrin/server/cache-scope
 import {
   cacheScopeMiddleware,
   resourceCacheScope,
@@ -196,11 +179,11 @@ app.post("/:id", (c) => {
 });
 ```
 
-### 9. Sequential D1 Queries in SSR vs `ssr.extendPageBatch`
+### 9. Serial D1 Queries in SSR vs `ssr.extendPageBatch`
 
 ```ts
-// ❌ Bad: Issuing separate await db.prepare(...).all() calls per plugin
-// ✅ Good: Fold into the core page's single D1.batch()
+// ❌ Bad: multiple serial await db.prepare(...).all() calls inside SSR
+// ✅ Good: fold extra SQL into the host page's single D1.batch()
 ctx.onDispose(
   ssr.extendPageBatch("entry", ({ db, params }) => ({
     statements: [db.prepare("SELECT ... WHERE entry_id = ?").bind(params.entryId)],
@@ -211,11 +194,11 @@ ctx.onDispose(
 );
 ```
 
-### 10. Importing Vue or Hand-Written `<svg>` in Islands vs `@openrin/ui/dom`
+### 10. Importing Vue or Raw `<svg>` in Islands vs `@openrin/ui/dom`
 
 ```ts
-// ❌ Bad: Importing Vue in plugin islands or writing raw <svg> strings
-// ✅ Good: Zero-Vue vanilla TS with el + lucideSvg
+// ❌ Bad: importing Vue or concatenating raw <svg> markup inside an island
+// ✅ Good: use el + lucideSvg from @openrin/ui/dom
 import { el, lucideSvg } from "@openrin/ui/dom";
 import { Send } from "lucide";
 
