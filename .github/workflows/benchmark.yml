@@ -12,8 +12,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
-  contents: read
-  checks: write
+  contents: write
+  pages: write
+  id-token: write
   pull-requests: write
 
 jobs:
@@ -49,80 +50,115 @@ jobs:
 
       - name: Run benchmarks
         run: |
-          bun run bench --format=bmf-v1 --out=.rin/bench-bmf.json --summary=.rin/bench-summary.md
+          bun run bench --format=json --out=.rin/bench-report.json --summary=.rin/bench-summary.md
           cat .rin/bench-summary.md >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Check Bencher API key availability
-        id: bencher_check
-        env:
-          BENCHER_API_KEY: ${{ secrets.BENCHER_API_KEY }}
+      - name: Fetch benchmark history (bench-data)
         run: |
-          if [ -n "$BENCHER_API_KEY" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          if git fetch --depth=1 origin bench-data 2>/dev/null; then
+            git show FETCH_HEAD:history.json > .rin/bench-history.json
+            echo "Loaded existing history from bench-data."
           else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "BENCHER_API_KEY not configured (e.g. fork PR); skipping Bencher upload."
+            echo "No bench-data branch yet; starting fresh history."
           fi
 
-      - name: Install Bencher CLI
-        if: steps.bencher_check.outputs.enabled == 'true'
-        uses: bencherdev/bencher@main
-
-      - name: Report baseline to Bencher (main)
-        if: steps.bencher_check.outputs.enabled == 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-        env:
-          BENCHER_API_KEY: ${{ secrets.BENCHER_API_KEY }}
+      - name: Generate PR comparison report
+        if: github.event_name == 'pull_request'
         run: |
-          bencher run \
-            --project rin \
-            --key "$BENCHER_API_KEY" \
-            --branch main \
-            --hash "${{ github.sha }}" \
-            --testbed ubuntu-latest \
-            --adapter json_v1 \
-            --file .rin/bench-bmf.json \
-            --threshold-measure gzip-bytes \
-            --threshold-metric value \
-            --threshold-test percentage \
-            --threshold-max-sample-size 1 \
-            --threshold-upper-boundary 0.05 \
-            --threshold-measure d1-roundtrips \
-            --threshold-metric value \
-            --threshold-test percentage \
-            --threshold-max-sample-size 1 \
-            --threshold-upper-boundary 0.01 \
-            --threshold-measure latency \
-            --threshold-metric median \
-            --threshold-test t_test \
-            --threshold-max-sample-size 64 \
-            --threshold-upper-boundary 0.99
+          bun run bench \
+            --only=none \
+            --input=.rin/bench-report.json \
+            --history=.rin/bench-history.json \
+            --sha="${{ github.event.pull_request.head.sha }}" \
+            --pr-comment=.rin/pr-comment.md \
+            --dashboard-url="https://openrin.github.io/Rin/"
+          cat .rin/pr-comment.md >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Sync Bencher measure units (main)
-        if: steps.bencher_check.outputs.enabled == 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-        env:
-          BENCHER_API_KEY: ${{ secrets.BENCHER_API_KEY }}
-        run: |
-          bencher measure update rin raw-bytes --key "$BENCHER_API_KEY" --units "B"
-          bencher measure update rin gzip-bytes --key "$BENCHER_API_KEY" --units "B"
-          bencher measure update rin d1-roundtrips --key "$BENCHER_API_KEY" --units "roundtrips"
-          bencher measure update rin d1-queries --key "$BENCHER_API_KEY" --units "queries"
+      - name: Post or update PR benchmark comment
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require("node:fs");
+            const body = fs.readFileSync(".rin/pr-comment.md", "utf8");
+            const marker = "<!-- rin-benchmark-report -->";
+            const issue_number = context.payload.pull_request.number;
+            const { owner, repo } = context.repo;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number,
+              per_page: 100,
+            });
+            const existing = comments.find(
+              (c) => c.user?.type === "Bot" && c.body?.includes(marker),
+            );
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner,
+                repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number,
+                body,
+              });
+            }
 
-      - name: Compare PR against baseline on Bencher
-        if: steps.bencher_check.outputs.enabled == 'true' && github.event_name == 'pull_request'
-        env:
-          BENCHER_API_KEY: ${{ secrets.BENCHER_API_KEY }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Update history and build static dashboard (main)
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         run: |
-          bencher run \
-            --project rin \
-            --key "$BENCHER_API_KEY" \
-            --branch "${{ github.head_ref }}" \
-            --hash "${{ github.event.pull_request.head.sha }}" \
-            --start-point "${{ github.base_ref }}" \
-            --start-point-hash "${{ github.event.pull_request.base.sha }}" \
-            --start-point-clone-thresholds \
-            --start-point-reset \
-            --testbed ubuntu-latest \
-            --adapter json_v1 \
-            --file .rin/bench-bmf.json \
-            --github-actions "$GITHUB_TOKEN"
+          COMMIT_MSG="$(git log -1 --pretty=%s)"
+          bun run bench \
+            --only=none \
+            --input=.rin/bench-report.json \
+            --history=.rin/bench-history.json \
+            --update-history \
+            --sha="${{ github.sha }}" \
+            --message="$COMMIT_MSG" \
+            --ref=main \
+            --build-site=.rin/bench-site
+
+      - name: Persist history.json to bench-data branch
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: |
+          DATA_DIR="$(mktemp -d)"
+          cp .rin/bench-history.json "$DATA_DIR/history.json"
+          cd "$DATA_DIR"
+          git init -b bench-data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add history.json
+          git commit -m "chore(bench): record snapshot ${{ github.sha }}"
+          if git ls-remote --exit-code --heads "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" bench-data >/dev/null 2>&1; then
+            git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+            git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ github.token }}' | base64 -w 0)" \
+              push --force origin bench-data
+          else
+            git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+            git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ github.token }}' | base64 -w 0)" \
+              push -u origin bench-data
+          fi
+
+      - name: Upload Pages artifact
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: .rin/bench-site
+
+  deploy-pages:
+    name: Deploy Benchmark Dashboard to GitHub Pages
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: benchmark
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
