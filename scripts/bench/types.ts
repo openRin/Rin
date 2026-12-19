@@ -35,16 +35,21 @@ export interface BenchReport {
   readonly latency: readonly LatencyMetricEntry[];
 }
 
-export type BmfV1MeasureValue = Record<string, number>;
-export type BmfV1Variant = { readonly measures: Record<string, BmfV1MeasureValue> };
-export type BmfV1Output = Record<string, BmfV1Variant[]>;
+export interface BenchSnapshot {
+  readonly sha: string;
+  readonly shortSha: string;
+  readonly timestamp: string;
+  readonly message: string;
+  readonly ref: string;
+  readonly report: BenchReport;
+}
 
-export type BmfV0MeasureValue = {
-  readonly value: number;
-  readonly lower_value?: number;
-  readonly upper_value?: number;
-};
-export type BmfV0Output = Record<string, Record<string, BmfV0MeasureValue>>;
+export interface BenchHistory {
+  readonly schemaVersion: 1;
+  readonly repo: string;
+  readonly updatedAt: string;
+  readonly entries: readonly BenchSnapshot[];
+}
 
 function percentile(sorted: readonly number[], p: number): number {
   if (sorted.length === 0) return 0;
@@ -76,77 +81,11 @@ export function computeLatencyStats(samplesNs: readonly number[]): LatencyStats 
   };
 }
 
-export function toBmfV1(report: BenchReport): BmfV1Output {
-  const out: BmfV1Output = {};
-  for (const b of report.bundles) {
-    out[b.name] = [
-      {
-        measures: {
-          "raw-bytes": { value: b.rawBytes },
-          "gzip-bytes": { value: b.gzipBytes },
-        },
-      },
-    ];
-  }
-  for (const d of report.d1) {
-    out[d.name] = [
-      {
-        measures: {
-          "d1-roundtrips": { value: d.roundtrips },
-          "d1-queries": { value: d.queries },
-        },
-      },
-    ];
-  }
-  for (const l of report.latency) {
-    out[l.name] = [
-      {
-        measures: {
-          latency: {
-            median: l.stats.median,
-            mean: l.stats.mean,
-            p25: l.stats.p25,
-            p75: l.stats.p75,
-            p95: l.stats.p95,
-          },
-        },
-      },
-    ];
-  }
-  return out;
-}
-
-export function toBmfV0(report: BenchReport): BmfV0Output {
-  const out: BmfV0Output = {};
-  for (const b of report.bundles) {
-    out[b.name] = {
-      "raw-bytes": { value: b.rawBytes },
-      "gzip-bytes": { value: b.gzipBytes },
-    };
-  }
-  for (const d of report.d1) {
-    out[d.name] = {
-      "d1-roundtrips": { value: d.roundtrips },
-      "d1-queries": { value: d.queries },
-    };
-  }
-  for (const l of report.latency) {
-    out[l.name] = {
-      latency: {
-        value: l.stats.median,
-        lower_value: l.stats.p25,
-        upper_value: l.stats.p75,
-      },
-    };
-  }
-  return out;
-}
-
-function fmtKiB(bytes: number): string {
+export function fmtKiB(bytes: number): string {
   return `${(bytes / 1024).toFixed(2)} KiB`;
 }
 
-function fmtMs(ns: number): string {
+export function fmtMs(ns: number): string {
   return `${(ns / 1_000_000).toFixed(2)} ms`;
 }
 

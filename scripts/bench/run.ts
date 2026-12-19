@@ -1,79 +1,159 @@
 /// <reference types="bun" />
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { measureAllBundles } from "./bundle-sizes.ts";
+import { renderPrComment } from "./compare.ts";
+import { buildDashboardSite } from "./dashboard.ts";
+import { appendSnapshot, getLatestBaseline, loadHistory, saveHistory } from "./history.ts";
 import { measureRuntimePerf } from "./runtime-perf.ts";
-import { type BenchReport, toBmfV0, toBmfV1, toMarkdownSummary } from "./types.ts";
+import { type BenchReport, type BenchSnapshot, toMarkdownSummary } from "./types.ts";
 
-type OnlyMode = "all" | "bundle" | "perf";
-type OutputFormat = "bmf-v1" | "bmf-v0" | "markdown";
+type OnlyMode = "all" | "bundle" | "perf" | "none";
+type OutputFormat = "json" | "markdown";
 
 interface CliOptions {
   readonly only: OnlyMode;
   readonly format: OutputFormat;
+  readonly input?: string;
   readonly out?: string;
   readonly summary?: string;
+  readonly history?: string;
+  readonly updateHistory: boolean;
+  readonly sha?: string;
+  readonly message?: string;
+  readonly ref: string;
+  readonly prComment?: string;
+  readonly dashboardUrl?: string;
+  readonly buildSite?: string;
 }
 
 function parseArgs(argv: readonly string[]): CliOptions {
   let only: OnlyMode = "all";
-  let format: OutputFormat = "bmf-v1";
+  let format: OutputFormat = "json";
+  let input: string | undefined;
   let out: string | undefined;
   let summary: string | undefined;
+  let history: string | undefined;
+  let updateHistory = false;
+  let sha: string | undefined;
+  let message: string | undefined;
+  let ref = "main";
+  let prComment: string | undefined;
+  let dashboardUrl: string | undefined;
+  let buildSite: string | undefined;
 
   for (const arg of argv) {
     if (arg.startsWith("--only=")) {
       const v = arg.slice("--only=".length);
-      if (v === "all" || v === "bundle" || v === "perf") only = v;
+      if (v === "all" || v === "bundle" || v === "perf" || v === "none") only = v;
       else throw new Error(`Invalid --only value: ${v}`);
     } else if (arg.startsWith("--format=")) {
       const v = arg.slice("--format=".length);
-      if (v === "bmf-v1" || v === "bmf-v0" || v === "markdown") format = v;
+      if (v === "json" || v === "markdown") format = v;
       else throw new Error(`Invalid --format value: ${v}`);
-    } else if (arg.startsWith("--out=")) {
-      out = arg.slice("--out=".length);
-    } else if (arg.startsWith("--summary=")) {
-      summary = arg.slice("--summary=".length);
-    }
+    } else if (arg.startsWith("--input=")) input = arg.slice("--input=".length);
+    else if (arg.startsWith("--out=")) out = arg.slice("--out=".length);
+    else if (arg.startsWith("--summary=")) summary = arg.slice("--summary=".length);
+    else if (arg.startsWith("--history=")) history = arg.slice("--history=".length);
+    else if (arg === "--update-history") updateHistory = true;
+    else if (arg.startsWith("--sha=")) sha = arg.slice("--sha=".length);
+    else if (arg.startsWith("--message=")) message = arg.slice("--message=".length);
+    else if (arg.startsWith("--ref=")) ref = arg.slice("--ref=".length);
+    else if (arg.startsWith("--pr-comment=")) prComment = arg.slice("--pr-comment=".length);
+    else if (arg.startsWith("--dashboard-url="))
+      dashboardUrl = arg.slice("--dashboard-url=".length);
+    else if (arg.startsWith("--build-site=")) buildSite = arg.slice("--build-site=".length);
   }
-  return { only, format, out, summary };
+  return {
+    only,
+    format,
+    input,
+    out,
+    summary,
+    history,
+    updateHistory,
+    sha,
+    message,
+    ref,
+    prComment,
+    dashboardUrl,
+    buildSite,
+  };
 }
 
-function ensureParentDir(filePath: string): void {
+function writeText(filePath: string, content: string): void {
   mkdirSync(dirname(filePath), { recursive: true });
+  writeFileSync(filePath, content, "utf8");
 }
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const rinRoot = resolve(import.meta.dir, "../..");
 
-  const bundles = opts.only === "perf" ? [] : await measureAllBundles(rinRoot);
-  const perf = opts.only === "bundle" ? { d1: [], latency: [] } : await measureRuntimePerf(rinRoot);
-
-  const report: BenchReport = {
-    generatedAt: new Date().toISOString(),
-    bundles,
-    d1: perf.d1,
-    latency: perf.latency,
-  };
-
-  const rendered =
-    opts.format === "markdown"
-      ? toMarkdownSummary(report)
-      : JSON.stringify(opts.format === "bmf-v0" ? toBmfV0(report) : toBmfV1(report), null, 2);
+  let report: BenchReport;
+  if (opts.only === "none") {
+    if (!opts.input) throw new Error("--only=none requires --input=<report.json>");
+    report = JSON.parse(readFileSync(resolve(rinRoot, opts.input), "utf8")) as BenchReport;
+  } else {
+    const bundles = opts.only === "perf" ? [] : await measureAllBundles(rinRoot);
+    const perf =
+      opts.only === "bundle" ? { d1: [], latency: [] } : await measureRuntimePerf(rinRoot);
+    report = { generatedAt: new Date().toISOString(), bundles, d1: perf.d1, latency: perf.latency };
+  }
 
   if (opts.out) {
-    const outPath = resolve(rinRoot, opts.out);
-    ensureParentDir(outPath);
-    writeFileSync(outPath, `${rendered}\n`, "utf8");
-  } else {
-    console.log(rendered);
+    const rendered =
+      opts.format === "markdown" ? toMarkdownSummary(report) : JSON.stringify(report, null, 2);
+    writeText(resolve(rinRoot, opts.out), `${rendered}\n`);
+  } else if (opts.only !== "none" && !opts.prComment && !opts.buildSite) {
+    console.log(
+      opts.format === "markdown" ? toMarkdownSummary(report) : JSON.stringify(report, null, 2),
+    );
   }
 
   if (opts.summary) {
-    const summaryPath = resolve(rinRoot, opts.summary);
-    ensureParentDir(summaryPath);
-    writeFileSync(summaryPath, `${toMarkdownSummary(report)}\n`, "utf8");
+    writeText(resolve(rinRoot, opts.summary), `${toMarkdownSummary(report)}\n`);
+  }
+
+  const historyPath = opts.history ? resolve(rinRoot, opts.history) : null;
+  let history = historyPath ? loadHistory(historyPath) : null;
+
+  if (opts.prComment) {
+    const baseline = getLatestBaseline(history);
+    const comment = renderPrComment(report, baseline, {
+      headSha: opts.sha ?? "HEAD",
+      dashboardUrl: opts.dashboardUrl,
+    });
+    writeText(resolve(rinRoot, opts.prComment), comment);
+  }
+
+  if (opts.updateHistory) {
+    if (!historyPath) throw new Error("--update-history requires --history=<path>");
+    if (!opts.sha) throw new Error("--update-history requires --sha=<sha>");
+    const snapshot: BenchSnapshot = {
+      sha: opts.sha,
+      shortSha: opts.sha.slice(0, 7),
+      timestamp: report.generatedAt,
+      message: (opts.message ?? "").trim(),
+      ref: opts.ref,
+      report,
+    };
+    history = appendSnapshot(history, snapshot);
+    saveHistory(historyPath, history);
+  }
+
+  if (opts.buildSite) {
+    const siteHistory =
+      history ??
+      appendSnapshot(null, {
+        sha: opts.sha ?? "local",
+        shortSha: (opts.sha ?? "local").slice(0, 7),
+        timestamp: report.generatedAt,
+        message: (opts.message ?? "Local snapshot").trim(),
+        ref: opts.ref,
+        report,
+      });
+    buildDashboardSite(siteHistory, resolve(rinRoot, opts.buildSite));
   }
 }
 
