@@ -1,6 +1,6 @@
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import type { ThemePageProps } from "@openrin/theme-sdk";
-import { Column, RinEmptyState, Spacer, Text } from "@openrin/ui/ssr";
+import { RinEmptyState } from "@openrin/ui/ssr";
 import { getClassicLabels } from "../labels.ts";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
 import type { TagsPageViewModel } from "../types.ts";
@@ -25,25 +25,29 @@ export function Tags({ model, slots, render }: ThemePageProps<TagsPageViewModel>
       {tags.length === 0 ? (
         <RinEmptyState title={site.t("tags.empty")} />
       ) : (
-        <Column gap={1}>
-          {tags.map((tag) => (
-            <a
-              href={buildLocalizedPath(`/tags/${tag.slug}`, site.locale, site.defaultLocale)}
-              class="classic-tags-row"
-            >
-              <Text size="md">
-                <span class="classic-tag-hash">#</span>
-                {tag.name}
-              </Text>
-              <Spacer />
-              {tag.count !== undefined ? (
-                <Text size="sm" tone="muted">
-                  {site.t("archive.postCount", { count: tag.count })}
-                </Text>
-              ) : null}
-            </a>
-          ))}
-        </Column>
+        <section class="classic-tags-card" aria-label={site.t("tags.title")}>
+          <div class="classic-tags-cloud">
+            {tags.map((tag) => (
+              <a
+                href={buildLocalizedPath(`/tags/${tag.slug}`, site.locale, site.defaultLocale)}
+                class="classic-tag-chip"
+                title={
+                  tag.count !== undefined
+                    ? `${tag.name} (${site.t("archive.postCount", { count: tag.count })})`
+                    : tag.name
+                }
+              >
+                <span class="classic-tag-chip-name">
+                  <span class="classic-tag-hash">#</span>
+                  {tag.name}
+                </span>
+                {tag.count !== undefined ? (
+                  <span class="classic-tag-chip-count">{tag.count}</span>
+                ) : null}
+              </a>
+            ))}
+          </div>
+        </section>
       )}
     </BaseLayout>
   );

@@ -51,6 +51,17 @@ describe("ensure-sdk automatic source-SDK fallback (#613)", () => {
         join(adminUiDir, "index.js"),
         "export { default as AdminPagination } from './AdminPagination.vue';\n",
       );
+      expect(hasRequiredSdkExports(dir)).toBe(false);
+
+      writeFileSync(join(uiDir, "lightbox.js"), "export function openLightbox() {}\n");
+      expect(hasRequiredSdkExports(dir)).toBe(false);
+
+      const uiStylesDir = join(dir, "node_modules/@openrin/ui/styles");
+      mkdirSync(uiStylesDir, { recursive: true });
+      writeFileSync(
+        join(uiStylesDir, "lightbox.less"),
+        ".rin-lightbox-img[data-svg='true'] { background: var(--rin-lightbox-svg-bg); }\n",
+      );
       expect(hasRequiredSdkExports(dir)).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
