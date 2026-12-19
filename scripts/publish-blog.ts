@@ -21,6 +21,7 @@ import {
   BUNDLED_BLOG_PACKAGE_DIRS,
   buildPublishManifest,
   copyPluginManifest,
+  normalizeShortCommitSha,
   type PublishPackageJson,
   pruneUnreachableDts,
   type SourcePackageJson,
@@ -44,6 +45,24 @@ function loadWorkspaceVersions(): Record<string, string> {
     versions[pkg.name] = pkg.version;
   }
   return versions;
+}
+
+function resolveCommitSha(): string | null {
+  const fromEnv =
+    normalizeShortCommitSha(process.env.RIN_COMMIT_SHA) ??
+    normalizeShortCommitSha(process.env.GITHUB_SHA);
+  if (fromEnv) return fromEnv;
+  try {
+    const proc = Bun.spawnSync(["git", "rev-parse", "--short=7", "HEAD"], {
+      cwd: WORKSPACE_ROOT,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    if (proc.exitCode !== 0) return null;
+    return normalizeShortCommitSha(proc.stdout.toString());
+  } catch {
+    return null;
+  }
 }
 
 function runTscBuild(
@@ -183,6 +202,7 @@ async function buildAllBlogPackages(): Promise<void> {
   delete process.env.VITE_USER_NODE_ENV;
   try {
     const workspaceVersions = loadWorkspaceVersions();
+    const commitSha = resolveCommitSha();
     const rootLicense = resolve(WORKSPACE_ROOT, "LICENSE");
 
     for (const dir of BLOG_PACKAGE_DIRS) {
@@ -206,7 +226,7 @@ async function buildAllBlogPackages(): Promise<void> {
         copyPluginManifest(pkgDir, distDir, sourcePkg.version);
       }
 
-      const publishPkg = buildPublishManifest(sourcePkg, workspaceVersions);
+      const publishPkg = buildPublishManifest(sourcePkg, workspaceVersions, { commitSha });
       pruneUnreachableDts(distDir, publishPkg);
       writeFileSync(resolve(distDir, "package.json"), `${JSON.stringify(publishPkg, null, 2)}\n`);
       if (existsSync(rootLicense)) cpSync(rootLicense, resolve(distDir, "LICENSE"));
