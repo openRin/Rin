@@ -102,6 +102,20 @@ describe("ensure-sdk automatic source-SDK fallback (#613)", () => {
         join(notifDir, "server.js"),
         "export function orderRecipientEmailChannels() { return []; }\n",
       );
+      expect(hasRequiredSdkExports(dir)).toBe(false);
+
+      writeFileSync(
+        join(cliCommandsDir, "build-admin.js"),
+        "import { createAdminCodeSplittingGroups } from '../lib/admin-chunks.js';\n",
+      );
+      expect(hasRequiredSdkExports(dir)).toBe(false);
+
+      const adminRuntimeLibDir = join(dir, "node_modules/@openrin/admin-runtime/lib");
+      mkdirSync(adminRuntimeLibDir, { recursive: true });
+      writeFileSync(
+        join(adminRuntimeLibDir, "resource-api.js"),
+        "export const adminResourceApi = { getAdminResourcesManifest: () => cachedGet() };\n",
+      );
       expect(hasRequiredSdkExports(dir)).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });

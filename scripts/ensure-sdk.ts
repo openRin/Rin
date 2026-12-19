@@ -64,6 +64,16 @@ export const REQUIRED_SDK_SENTINELS: readonly SdkExportSentinel[] = [
     symbol: "orderRecipientEmailChannels",
   },
   {
+    pkg: "@openrin/cli",
+    files: ["commands/build-admin.js"],
+    symbol: "createAdminCodeSplittingGroups",
+  },
+  {
+    pkg: "@openrin/admin-runtime",
+    files: ["lib/resource-api.js"],
+    symbol: "cachedGet",
+  },
+  {
     pkg: "@openrin/markdown",
     files: ["text.js"],
     symbol: "extractPlainText",
