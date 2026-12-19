@@ -3,6 +3,7 @@ import { fetchSiteContextFast, isMissingTableError } from "@openrin/blog-core/fa
 import {
   DEFAULT_R2_CACHE_CONFIG,
   normalizeR2CacheConfig,
+  type PublicSiteConfig,
   type R2CacheConfig,
 } from "@openrin/contracts";
 import { SETTING_KEYS } from "@openrin/core";
@@ -36,6 +37,8 @@ export interface PreparedMirrorPlan {
   keysToDelete: string[];
   baseKeys: string[];
   entryKeys: Record<string, string[]>;
+  prevHashes?: Record<string, string>;
+  preloadedSite?: PublicSiteConfig;
   r2Cache?: R2CacheConfig;
 }
 
@@ -52,6 +55,19 @@ function prepareR2CacheStatement(db: D1Database): D1PreparedStatement {
     .bind(SETTING_KEYS.R2_CACHE_CONFIG);
 }
 
+const MISSING_CATEGORY_COLUMN_RE = /no such column:\s*(?:[a-z_]+\.)?category_id/i;
+
+function isOptionalSchemaMissing(err: unknown, key: "moments" | "categories"): boolean {
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  if (isMissingTableError(err) && msg.includes(`no such table: ${key}`)) {
+    return true;
+  }
+  if (key === "categories" && MISSING_CATEGORY_COLUMN_RE.test(msg)) {
+    return true;
+  }
+  return false;
+}
+
 async function runBatchWithOptionalTables(
   db: D1Database,
   baseStmts: D1PreparedStatement[],
@@ -59,20 +75,31 @@ async function runBatchWithOptionalTables(
 ): Promise<{
   baseResults: D1Result<unknown>[];
   optionalResults: Partial<Record<"moments" | "categories", D1Result<unknown>>>;
+  optionalResultLists: Partial<Record<"moments" | "categories", D1Result<unknown>[]>>;
 }> {
   let active = [...optional];
   while (true) {
     try {
       const results = await db.batch([...baseStmts, ...active.map((o) => o.stmt)]);
       const optionalResults: Partial<Record<"moments" | "categories", D1Result<unknown>>> = {};
+      const optionalResultLists: Partial<Record<"moments" | "categories", D1Result<unknown>[]>> =
+        {};
       for (let i = 0; i < active.length; i += 1) {
-        optionalResults[active[i]!.key] = results[baseStmts.length + i];
+        const key = active[i]!.key;
+        const res = results[baseStmts.length + i];
+        if (!res) continue;
+        optionalResults[key] = res;
+        if (!optionalResultLists[key]) optionalResultLists[key] = [];
+        optionalResultLists[key]!.push(res);
       }
-      return { baseResults: results.slice(0, baseStmts.length), optionalResults };
+      return {
+        baseResults: results.slice(0, baseStmts.length),
+        optionalResults,
+        optionalResultLists,
+      };
     } catch (err) {
-      if (!isMissingTableError(err) || active.length === 0) throw err;
-      const msg = err instanceof Error ? err.message : String(err);
-      const next = active.filter((o) => !msg.toLowerCase().includes(`no such table: ${o.key}`));
+      if (active.length === 0) throw err;
+      const next = active.filter((o) => !isOptionalSchemaMissing(err, o.key));
       if (next.length === active.length) throw err;
       active = next;
     }
@@ -184,6 +211,8 @@ export async function prepareMirrorPlan(
       keysToDelete,
       baseKeys: [],
       entryKeys,
+      ...(prev?.hashes ? { prevHashes: { ...prev.hashes } } : {}),
+      preloadedSite: site,
       r2Cache,
     };
   }
@@ -288,13 +317,19 @@ export async function prepareMirrorPlan(
         .bind(...chunk),
     );
     const optionalStmts: Array<{ key: "moments" | "categories"; stmt: D1PreparedStatement }> = [];
-    if (site.modules.categories) {
-      optionalStmts.push({
-        key: "categories",
-        stmt: db.prepare("SELECT slug FROM categories"),
-      });
+    if (site.modules.categories && idChunks.length > 0) {
+      for (const chunk of idChunks) {
+        optionalStmts.push({
+          key: "categories",
+          stmt: db
+            .prepare(
+              `WITH RECURSIVE affected_cats(id, slug, parent_id) AS (SELECT c.id, c.slug, c.parent_id FROM categories c INNER JOIN entries e ON e.category_id = c.id WHERE e.id IN (${chunk.map(() => "?").join(", ")}) UNION SELECT p.id, p.slug, p.parent_id FROM categories p INNER JOIN affected_cats ac ON p.id = ac.parent_id) SELECT DISTINCT slug FROM affected_cats`,
+            )
+            .bind(...chunk),
+        });
+      }
     }
-    const { baseResults: batchRes, optionalResults } = await runBatchWithOptionalTables(
+    const { baseResults: batchRes, optionalResultLists } = await runBatchWithOptionalTables(
       db,
       [
         db.prepare(
@@ -427,9 +462,12 @@ export async function prepareMirrorPlan(
         for (const loc of enabledLocales) pathsToWrite.add(lp("/tags", loc));
       }
       if (site.modules.categories) {
-        const catSlugs = ((optionalResults.categories?.results ?? []) as Array<{ slug: string }>)
-          .map((r) => r.slug)
-          .filter(Boolean);
+        const catSlugs = new Set<string>();
+        for (const res of optionalResultLists.categories ?? []) {
+          for (const row of (res.results ?? []) as Array<{ slug?: string }>) {
+            if (row.slug) catSlugs.add(row.slug);
+          }
+        }
         for (const slug of catSlugs) {
           for (const loc of enabledLocales) pathsToWrite.add(lp(`/categories/${slug}`, loc));
         }
@@ -438,6 +476,10 @@ export async function prepareMirrorPlan(
   }
 
   for (const k of keysToDelete) keySet.delete(k);
+  const prevHashes = manifest.hashes ? { ...manifest.hashes } : undefined;
+  if (prevHashes) {
+    for (const k of keysToDelete) delete prevHashes[k];
+  }
   return {
     scope: hint.scope,
     epoch: site.cacheEpoch,
@@ -445,6 +487,8 @@ export async function prepareMirrorPlan(
     keysToDelete: [...keysToDelete],
     baseKeys: [...keySet],
     entryKeys,
+    ...(prevHashes ? { prevHashes } : {}),
+    preloadedSite: site,
     ...(r2Cache ? { r2Cache } : {}),
   };
 }

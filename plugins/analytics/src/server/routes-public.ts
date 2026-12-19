@@ -16,7 +16,42 @@ import {
 import { rateLimit } from "@openrin/server/rate-limit";
 import { serverTimingMiddleware } from "@openrin/server/timing";
 import { parseIdParam } from "@openrin/server/utils";
-import { addToHll, estimateHllCount } from "./hll.ts";
+import { estimateHllCount, updateHll } from "./hll.ts";
+
+const TEXT_ENCODER = new TextEncoder();
+
+interface PluginHostSnapshotLike {
+  getSnapshot(
+    env: ServerEnv["Bindings"],
+    db?: D1Database,
+  ): Promise<{ states?: Record<string, boolean> }>;
+}
+
+async function readWarmModuleStates(
+  c: { get: (key: never) => unknown; env: ServerEnv["Bindings"] },
+  db: D1Database,
+): Promise<Record<string, boolean> | null> {
+  const host = c.get("pluginHost" as never) as PluginHostSnapshotLike | undefined;
+  if (!host || typeof host.getSnapshot !== "function") return null;
+  try {
+    const snap = await host.getSnapshot(c.env, db);
+    return snap?.states && typeof snap.states === "object" ? snap.states : null;
+  } catch {
+    return null;
+  }
+}
+
+function assertAnalyticsEnabledFromStates(
+  states: Record<string, boolean>,
+  forceEnv?: string,
+): void {
+  if (parseLockedEnvIds(forceEnv).has("analytics")) return;
+  if (states.analytics === false) {
+    throw new AppError("MODULE_DISABLED", 403, "common.moduleDisabled", {
+      params: { featureId: "analytics" },
+    });
+  }
+}
 
 export interface AnalyticsVisitSinkInput {
   pagePath: string;
@@ -61,7 +96,7 @@ interface VisitReadRow {
 }
 
 async function sha256HexPrefix(input: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
+  const digest = await crypto.subtle.digest("SHA-256", TEXT_ENCODER.encode(input));
   return Buffer.from(digest).toString("hex");
 }
 
@@ -84,17 +119,22 @@ async function runEntryVisitWrite(
   db: D1Database,
   entryId: number,
   nextPv: number,
-  nextHll: string,
+  nextHll: string | null,
   nowIso: string,
   sink: AnalyticsVisitSink | null,
   insightInput: { pagePath: string; ip: string; region: string },
   env: ServerEnv["Bindings"],
 ): Promise<void> {
-  const entryStatsStmt = db
-    .prepare(
-      "INSERT INTO entry_stats (entry_id, pv, hll_data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(entry_id) DO UPDATE SET pv = entry_stats.pv + 1, hll_data = excluded.hll_data, updated_at = excluded.updated_at",
-    )
-    .bind(entryId, nextPv, nextHll, nowIso);
+  const entryStatsStmt =
+    nextHll === null
+      ? db
+          .prepare("UPDATE entry_stats SET pv = pv + 1, updated_at = ? WHERE entry_id = ?")
+          .bind(nowIso, entryId)
+      : db
+          .prepare(
+            "INSERT INTO entry_stats (entry_id, pv, hll_data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(entry_id) DO UPDATE SET pv = entry_stats.pv + 1, hll_data = excluded.hll_data, updated_at = excluded.updated_at",
+          )
+          .bind(entryId, nextPv, nextHll, nowIso);
 
   if (!sink) {
     await entryStatsStmt.run();
@@ -130,20 +170,26 @@ export function createPublicAnalyticsRoutes(getVisitSink?: AnalyticsVisitSinkPro
 
     const db = c.get("rawDb");
     const timing = c.get("timing");
-    const modStmt = db.prepare(
-      "SELECT value_json FROM site_settings WHERE key = 'modules.states' LIMIT 1",
-    );
+    const warmStates = await readWarmModuleStates(c, db);
     const entryStmt = db
       .prepare(
         "SELECT e.id, s.pv, s.hll_data FROM entries e LEFT JOIN entry_stats s ON s.entry_id = e.id WHERE e.id = ? AND e.status = 'published' AND (e.published_at IS NULL OR e.published_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1",
       )
       .bind(entryId);
-    const [modRes, entryRes] = await timing.time("d1_read", () =>
-      db.batch<SettingRow | StatReadRow>([modStmt, entryStmt]),
-    );
-
-    assertAnalyticsEnabled((modRes?.results[0] as SettingRow | undefined)?.value_json);
-    const row = entryRes?.results[0] as StatReadRow | undefined;
+    let row: StatReadRow | undefined;
+    if (warmStates) {
+      assertAnalyticsEnabledFromStates(warmStates, c.env.RIN_FORCE_PLUGINS);
+      row = (await timing.time("d1_read", () => entryStmt.first<StatReadRow>())) ?? undefined;
+    } else {
+      const modStmt = db.prepare(
+        "SELECT value_json FROM site_settings WHERE key = 'modules.states' LIMIT 1",
+      );
+      const [modRes, entryRes] = await timing.time("d1_read", () =>
+        db.batch<SettingRow | StatReadRow>([modStmt, entryStmt]),
+      );
+      assertAnalyticsEnabled((modRes?.results[0] as SettingRow | undefined)?.value_json);
+      row = entryRes?.results[0] as StatReadRow | undefined;
+    }
     if (!row) {
       throw new AppError("NOT_FOUND", 404, "entries.publishedNotFound");
     }
@@ -175,14 +221,22 @@ export function createPublicAnalyticsRoutes(getVisitSink?: AnalyticsVisitSinkPro
       const region = sink ? sink.normalizeRegionKey(c.req.raw) : "unknown";
 
       if (entryId === undefined) {
-        const modRow = await db
-          .prepare("SELECT value_json FROM site_settings WHERE key = 'modules.states' LIMIT 1")
-          .first<SettingRow>();
-        if (
-          !sink ||
-          (!parseLockedEnvIds(c.env.RIN_FORCE_PLUGINS).has("analytics-insights") &&
-            !sink.isEnabledFromSettingsJson(modRow?.value_json))
-        ) {
+        const warmStates = await readWarmModuleStates(c, db);
+        const insightsForced = parseLockedEnvIds(c.env.RIN_FORCE_PLUGINS).has("analytics-insights");
+        let insightsEnabled = false;
+        if (sink) {
+          if (insightsForced) {
+            insightsEnabled = true;
+          } else if (warmStates) {
+            insightsEnabled = warmStates["analytics-insights"] !== false;
+          } else {
+            const modRow = await db
+              .prepare("SELECT value_json FROM site_settings WHERE key = 'modules.states' LIMIT 1")
+              .first<SettingRow>();
+            insightsEnabled = sink.isEnabledFromSettingsJson(modRow?.value_json);
+          }
+        }
+        if (!sink || !insightsEnabled) {
           throw new AppError("MODULE_DISABLED", 403, "common.moduleDisabled", {
             params: { featureId: "analytics-insights" },
           });
@@ -202,27 +256,33 @@ export function createPublicAnalyticsRoutes(getVisitSink?: AnalyticsVisitSinkPro
         return c.json({ ok: true });
       }
 
-      const modStmt = db.prepare(
-        "SELECT value_json FROM site_settings WHERE key = 'modules.states' LIMIT 1",
-      );
+      const warmStates = await readWarmModuleStates(c, db);
       const entryStmt = db
         .prepare(
           `SELECT e.status, e.slug, e.type, s.pv, s.hll_data FROM entries e LEFT JOIN entry_stats s ON s.entry_id = e.id WHERE e.id = ? AND ${PUBLIC_ENTRY_VIEWABLE_SQL} LIMIT 1`,
         )
         .bind(entryId);
-      const [modRes, entryRes] = await timing.time("d1_read", () =>
-        db.batch<SettingRow | VisitReadRow>([modStmt, entryStmt]),
-      );
-
-      const rawModulesJson = (modRes?.results[0] as SettingRow | undefined)?.value_json;
-      assertAnalyticsEnabled(rawModulesJson, c.env.RIN_FORCE_PLUGINS);
-      const row = entryRes?.results[0] as VisitReadRow | undefined;
-      const activeSink =
-        sink &&
-        (parseLockedEnvIds(c.env.RIN_FORCE_PLUGINS).has("analytics-insights") ||
-          sink.isEnabledFromSettingsJson(rawModulesJson))
-          ? sink
-          : null;
+      let row: VisitReadRow | undefined;
+      let activeSink: AnalyticsVisitSink | null = null;
+      const insightsForced = parseLockedEnvIds(c.env.RIN_FORCE_PLUGINS).has("analytics-insights");
+      if (warmStates) {
+        assertAnalyticsEnabledFromStates(warmStates, c.env.RIN_FORCE_PLUGINS);
+        row = (await timing.time("d1_read", () => entryStmt.first<VisitReadRow>())) ?? undefined;
+        activeSink =
+          sink && (insightsForced || warmStates["analytics-insights"] !== false) ? sink : null;
+      } else {
+        const modStmt = db.prepare(
+          "SELECT value_json FROM site_settings WHERE key = 'modules.states' LIMIT 1",
+        );
+        const [modRes, entryRes] = await timing.time("d1_read", () =>
+          db.batch<SettingRow | VisitReadRow>([modStmt, entryStmt]),
+        );
+        const rawModulesJson = (modRes?.results[0] as SettingRow | undefined)?.value_json;
+        assertAnalyticsEnabled(rawModulesJson, c.env.RIN_FORCE_PLUGINS);
+        row = entryRes?.results[0] as VisitReadRow | undefined;
+        activeSink =
+          sink && (insightsForced || sink.isEnabledFromSettingsJson(rawModulesJson)) ? sink : null;
+      }
 
       if (!row) {
         throw new AppError("NOT_FOUND", 404, "entries.publishedNotFound");
@@ -236,8 +296,10 @@ export function createPublicAnalyticsRoutes(getVisitSink?: AnalyticsVisitSinkPro
 
       const endHll = timing.start("hll");
       const nextPv = (row.pv ?? 0) + 1;
-      const nextHll = addToHll(row.hll_data ?? "", visitorHash);
-      const uv = estimateHllCount(nextHll);
+      const hllUpdate = updateHll(row.hll_data ?? "", visitorHash);
+      const uv = hllUpdate.estimate;
+      const hllToWrite =
+        !hllUpdate.changed && row.pv !== null && row.hll_data ? null : hllUpdate.hll;
       endHll();
       const nowIso = new Date().toISOString();
       const pagePath = path || buildEntryPath({ id: entryId, slug: row.slug, type: row.type });
@@ -247,7 +309,7 @@ export function createPublicAnalyticsRoutes(getVisitSink?: AnalyticsVisitSinkPro
           db,
           entryId,
           nextPv,
-          nextHll,
+          hllToWrite,
           nowIso,
           activeSink,
           { pagePath, ip, region },

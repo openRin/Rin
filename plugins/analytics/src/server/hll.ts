@@ -1,6 +1,13 @@
 const HLL_P = 10;
 const HLL_M = 1 << HLL_P; // 1024 registers
 const HLL_ALPHA_M = 0.7213 / (1 + 1.079 / HLL_M);
+const HLL_POW2_NEG_LUT = (() => {
+  const lut = new Float64Array(64);
+  for (let i = 0; i < 64; i += 1) {
+    lut[i] = 2 ** -i;
+  }
+  return lut;
+})();
 
 function encodeBase64(bytes: Uint8Array): string {
   if (typeof Buffer !== "undefined") {
@@ -63,12 +70,14 @@ export class HyperLogLog {
     this.registers = serialized ? decodeBase64(serialized) : new Uint8Array(HLL_M);
   }
 
-  addHashHex(hashHex: string): void {
-    const normalized = hashHex.padEnd(16, "0");
+  addHashHex(hashHex: string): boolean {
+    const normalized = hashHex.length >= 16 ? hashHex : hashHex.padEnd(16, "0");
     const { bucket, leadingZerosPlusOne } = parseHashHex(normalized);
     if (leadingZerosPlusOne > this.registers[bucket]!) {
       this.registers[bucket] = leadingZerosPlusOne;
+      return true;
     }
+    return false;
   }
 
   count(): number {
@@ -76,7 +85,7 @@ export class HyperLogLog {
     let zeroCount = 0;
     for (let i = 0; i < HLL_M; i += 1) {
       const val = this.registers[i]!;
-      sum += 2 ** -val;
+      sum += val < 64 ? HLL_POW2_NEG_LUT[val]! : 2 ** -val;
       if (val === 0) {
         zeroCount += 1;
       }
@@ -102,8 +111,22 @@ export function estimateHllCount(serialized: string): number {
   return new HyperLogLog(serialized).count();
 }
 
+export function updateHll(
+  serialized: string,
+  hashHex: string,
+): { hll: string; estimate: number; changed: boolean } {
+  const hll = new HyperLogLog(serialized);
+  const changed = hll.addHashHex(hashHex);
+  const estimate = hll.count();
+  return {
+    hll: changed ? hll.serialize() : serialized,
+    estimate,
+    changed,
+  };
+}
+
 export function addToHll(serialized: string, hashHex: string): string {
   const hll = new HyperLogLog(serialized);
-  hll.addHashHex(hashHex);
-  return hll.serialize();
+  const changed = hll.addHashHex(hashHex);
+  return changed ? hll.serialize() : serialized;
 }

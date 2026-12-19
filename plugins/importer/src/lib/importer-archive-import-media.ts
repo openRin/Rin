@@ -1,5 +1,4 @@
 import type { ImportResultDTO } from "@openrin/blog-core/contracts";
-import { SETTING_KEYS } from "@openrin/core";
 import { prepInsert, type RinDatabase } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
 import { resolveImageMimeAndExt } from "@openrin/server/image-mime";
@@ -135,6 +134,5 @@ export async function uploadArchiveImages(params: {
     }),
   );
 
-  void SETTING_KEYS.STORAGE_S3;
   return { urlRewriteMap, zipPathToUploadedUrl, mediaInsertStmts };
 }

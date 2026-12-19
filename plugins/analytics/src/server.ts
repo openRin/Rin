@@ -23,12 +23,6 @@ export default defineServerPlugin({
   apply(ctx) {
     const router = ctx.require("router");
 
-    ctx.provide("analytics", {
-      async recordVisit() {
-        // Public analytics route handles batched PV/UV and Analytics Engine writes.
-      },
-    });
-
     ctx.onDispose(
       router.lazy("/v1/analytics", () =>
         import("./server/routes-public.ts").then((m) =>

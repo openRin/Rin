@@ -11,6 +11,39 @@ import { readMirrorR2CacheConfig, resolveMirrorDb } from "./storage.ts";
 import { CONCURRENCY } from "./types.ts";
 
 const HTML_NO_CACHE_DEFAULT = "no-cache, max-age=0, must-revalidate";
+const HASH_TEXT_ENCODER = new TextEncoder();
+
+export interface RenderPathResult {
+  status: "written" | "unchanged" | "failed";
+  key: string;
+  hash?: string;
+  httpStatus?: number;
+  error?: string;
+}
+
+export interface RenderBatchResult {
+  writtenKeys: string[];
+  unchangedKeys: string[];
+  failedKeys: string[];
+  hashes: Record<string, string>;
+}
+
+export async function computeMirrorContentHash(
+  contentType: string,
+  cacheControl: string,
+  bytes: Uint8Array,
+): Promise<string> {
+  const header = HASH_TEXT_ENCODER.encode(`${contentType}\0${cacheControl}\0`);
+  const combined = new Uint8Array(header.byteLength + bytes.byteLength);
+  combined.set(header, 0);
+  combined.set(bytes, header.byteLength);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", combined));
+  let hex = "";
+  for (let i = 0; i < 8; i += 1) {
+    hex += digest[i]!.toString(16).padStart(2, "0");
+  }
+  return hex;
+}
 
 function resolveHtmlCacheControl(rule: R2CacheConfig["html"]): string {
   const raw = buildR2CacheControl(rule, HTML_NO_CACHE_DEFAULT);
@@ -55,7 +88,7 @@ export async function runBounded<T>(
   await Promise.all(workers);
 }
 
-export async function renderPathToR2(
+export async function renderPathToR2Detailed(
   bucket: R2Bucket,
   env: RinEnv,
   origin: string,
@@ -63,22 +96,37 @@ export async function renderPathToR2(
   d1Bookmark?: string,
   r2Cache?: R2CacheConfig,
   preloadedSite?: PublicSiteConfig,
-): Promise<string | null> {
+  prevHash?: string,
+): Promise<RenderPathResult> {
+  const key = publicPathToR2Key(pathname);
   const req = new Request(`${origin.replace(/\/+$/, "")}${pathname}`, {
     method: "GET",
     headers: d1Bookmark ? { Cookie: `rin_d1_bm=${d1Bookmark}` } : undefined,
   });
   const isMeta = FEED_OR_META_PATH_RE.test(pathname);
   const siteOpts = preloadedSite ? { preloadedSite } : undefined;
-  const webHost = await import("@openrin/web-host");
-  const res = isMeta
-    ? await webHost.handleMetaRequest(req, env, undefined, siteOpts)
-    : await webHost.handleSsrRequest(req, env, undefined, siteOpts);
+  let res: Response;
+  try {
+    const webHost = await import("@openrin/web-host");
+    res = isMeta
+      ? await webHost.handleMetaRequest(req, env, undefined, siteOpts)
+      : await webHost.handleSsrRequest(req, env, undefined, siteOpts);
+  } catch (err) {
+    return {
+      status: "failed",
+      key,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
   if (res.status !== 200) {
     await res.body?.cancel().catch(() => {});
-    return null;
+    return {
+      status: "failed",
+      key,
+      httpStatus: res.status,
+      error: `HTTP ${res.status} for ${pathname}`,
+    };
   }
-  const key = publicPathToR2Key(pathname);
   const bytes = new Uint8Array(await res.arrayBuffer());
   const contentType =
     res.headers.get("content-type") ||
@@ -90,8 +138,92 @@ export async function renderPathToR2(
       : isMeta
         ? buildR2CacheControl(cfg.feeds, "public, max-age=300, s-maxage=600")
         : resolveHtmlCacheControl(cfg.html);
+  const hash = await computeMirrorContentHash(contentType, cacheControl, bytes);
+  if (prevHash && prevHash === hash) {
+    return { status: "unchanged", key, hash };
+  }
   await putR2WithRetry(bucket, key, bytes, { httpMetadata: { contentType, cacheControl } });
-  return key;
+  return { status: "written", key, hash };
+}
+
+export async function renderPathToR2(
+  bucket: R2Bucket,
+  env: RinEnv,
+  origin: string,
+  pathname: string,
+  d1Bookmark?: string,
+  r2Cache?: R2CacheConfig,
+  preloadedSite?: PublicSiteConfig,
+  prevHash?: string,
+): Promise<string | null> {
+  const result = await renderPathToR2Detailed(
+    bucket,
+    env,
+    origin,
+    pathname,
+    d1Bookmark,
+    r2Cache,
+    preloadedSite,
+    prevHash,
+  );
+  return result.status === "failed" ? null : result.key;
+}
+
+export async function renderBatchToR2Detailed(
+  bucket: R2Bucket,
+  env: RinEnv,
+  origin: string,
+  paths: readonly string[],
+  d1Bookmark?: string,
+  r2Cache?: R2CacheConfig,
+  prevHashes?: Readonly<Record<string, string>>,
+): Promise<RenderBatchResult> {
+  if (paths.length === 0) {
+    return { writtenKeys: [], unchangedKeys: [], failedKeys: [], hashes: {} };
+  }
+  const db = resolveMirrorDb(env.DB, d1Bookmark);
+  const { fetchSiteContextWithConfig } = await import("@openrin/web-host");
+  const [resolvedCache, preloadedSite] = await Promise.all([
+    r2Cache ? Promise.resolve(r2Cache) : readMirrorR2CacheConfig(db),
+    fetchSiteContextWithConfig(db).catch(() => undefined),
+  ]);
+  const results: Array<RenderPathResult | null> = new Array(paths.length).fill(null);
+  let idx = 0;
+  const workers = Array.from({ length: Math.min(CONCURRENCY, paths.length) }, async () => {
+    while (idx < paths.length) {
+      const current = idx++;
+      const pathname = paths[current]!;
+      const key = publicPathToR2Key(pathname);
+      results[current] = await renderPathToR2Detailed(
+        bucket,
+        env,
+        origin,
+        pathname,
+        d1Bookmark,
+        resolvedCache,
+        preloadedSite,
+        prevHashes?.[key],
+      );
+    }
+  });
+  await Promise.all(workers);
+  const writtenKeys: string[] = [];
+  const unchangedKeys: string[] = [];
+  const failedKeys: string[] = [];
+  const hashes: Record<string, string> = {};
+  for (const res of results) {
+    if (!res) continue;
+    if (res.status === "written") {
+      writtenKeys.push(res.key);
+      if (res.hash) hashes[res.key] = res.hash;
+    } else if (res.status === "unchanged") {
+      unchangedKeys.push(res.key);
+      if (res.hash) hashes[res.key] = res.hash;
+    } else {
+      failedKeys.push(res.key);
+    }
+  }
+  return { writtenKeys, unchangedKeys, failedKeys, hashes };
 }
 
 export async function renderBatchToR2(
@@ -101,30 +233,16 @@ export async function renderBatchToR2(
   paths: readonly string[],
   d1Bookmark?: string,
   r2Cache?: R2CacheConfig,
+  prevHashes?: Readonly<Record<string, string>>,
 ): Promise<string[]> {
-  if (paths.length === 0) return [];
-  const db = resolveMirrorDb(env.DB, d1Bookmark);
-  const { fetchSiteContextWithConfig } = await import("@openrin/web-host");
-  const [resolvedCache, preloadedSite] = await Promise.all([
-    r2Cache ? Promise.resolve(r2Cache) : readMirrorR2CacheConfig(db),
-    fetchSiteContextWithConfig(db).catch(() => undefined),
-  ]);
-  const results: Array<string | null> = new Array(paths.length).fill(null);
-  let idx = 0;
-  const workers = Array.from({ length: Math.min(CONCURRENCY, paths.length) }, async () => {
-    while (idx < paths.length) {
-      const current = idx++;
-      results[current] = await renderPathToR2(
-        bucket,
-        env,
-        origin,
-        paths[current]!,
-        d1Bookmark,
-        resolvedCache,
-        preloadedSite,
-      );
-    }
-  });
-  await Promise.all(workers);
-  return results.filter((k): k is string => Boolean(k));
+  const result = await renderBatchToR2Detailed(
+    bucket,
+    env,
+    origin,
+    paths,
+    d1Bookmark,
+    r2Cache,
+    prevHashes,
+  );
+  return [...result.writtenKeys, ...result.unchangedKeys];
 }

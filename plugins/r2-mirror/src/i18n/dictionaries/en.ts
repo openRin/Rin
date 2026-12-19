@@ -4,7 +4,6 @@ export const r2MirrorAdmin = {
     mirrorBannerDesc:
       "Static page cache bucket ({{name}}) is bound, but no static HTML pages have been generated yet. Sync once to populate the cache; future edits update automatically.",
     mirrorStaleTitle: "Static page cache needs refresh",
-    mirrorStaleBadge: "Needs refresh",
     mirrorStaleDesc:
       "Site-wide changes (such as theme, settings, or modules) have been saved but are not yet reflected in the R2 static page cache. Finish all adjustments first, then refresh once.",
     mirrorRebuildNow: "Refresh Static Cache",

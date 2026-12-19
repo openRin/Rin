@@ -153,19 +153,19 @@ export async function handleMirrorQueueBatch(
         await markMirrorDirty(mirror.bucket, "media:rewrite-urls").catch(() => {});
       }
       if (queue && compiledEntryIds.size > 0) {
-        for (const entryId of compiledEntryIds) {
-          await queue.binding
-            .send({
-              type: "mirror:sync",
-              data: {
-                origin: env.SITE_ORIGIN,
-                pathname: "/api/v1/admin/entries",
-                method: "PUT",
-                cacheScopeHeader: `entry:${entryId}`,
-              },
-            })
-            .catch(() => {});
-        }
+        const ids = [...compiledEntryIds].sort((a, b) => a - b);
+        await queue.binding
+          .send({
+            type: "mirror:sync",
+            data: {
+              origin: env.SITE_ORIGIN,
+              pathname: "/api/v1/admin/entries",
+              method: "PUT",
+              cacheScopeHeader: `entry:${ids.join(",")}`,
+              entryIds: ids,
+            },
+          })
+          .catch(() => {});
       }
     }
   }
@@ -188,6 +188,7 @@ export async function handleMirrorQueueBatch(
                 chunkIndex: data.chunkIndex,
                 totalChunks: data.totalChunks,
                 paths: data.paths,
+                ...(data.prevHashes ? { prevHashes: data.prevHashes } : {}),
                 totalPaths: data.totalPaths,
                 initialOffset: data.initialOffset,
                 startedAt: data.startedAt,

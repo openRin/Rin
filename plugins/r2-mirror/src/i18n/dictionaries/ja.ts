@@ -4,7 +4,6 @@ export const r2MirrorAdmin = {
     mirrorBannerDesc:
       "静的ページキャッシュ用バケット（{{name}}）がバインドされていますが、初回キャッシュが未生成です。今すぐ全量生成すると、以降の更新は自動で差分更新されます。",
     mirrorStaleTitle: "静的ページキャッシュの更新が必要です",
-    mirrorStaleBadge: "更新待ち",
     mirrorStaleDesc:
       "テーマ、サイト設定、モジュールなどのサイト全体に関わる変更は保存されましたが、R2 の静的ページキャッシュにはまだ反映されていません。すべての調整を終えてから、一括で更新してください。",
     mirrorRebuildNow: "静的キャッシュを更新",

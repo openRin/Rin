@@ -22,6 +22,7 @@ export interface MirrorSyncTaskData {
   chunkIndex?: number;
   totalChunks?: number;
   paths?: string[];
+  prevHashes?: Record<string, string>;
   totalPaths?: number;
   initialOffset?: number;
   r2Cache?: R2CacheConfig;

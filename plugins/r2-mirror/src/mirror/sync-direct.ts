@@ -9,7 +9,7 @@ import {
   publicPathToR2Key,
 } from "./paths.ts";
 import { prepareMirrorPlan } from "./plan.ts";
-import { renderPathToR2, runBounded } from "./render.ts";
+import { renderPathToR2Detailed, runBounded } from "./render.ts";
 import {
   clearMirrorDirty,
   deleteR2KeysBulk,
@@ -50,9 +50,12 @@ export async function syncMirrorFull(
   let total = 0;
   let completed = 0;
   let written = 0;
+  let unchanged = 0;
+  let failed = 0;
   try {
     const db = resolveMirrorDb(env.DB, options?.d1Bookmark);
     const prev = await readMirrorManifest(mirror.bucket);
+    const prevHashes = prev?.hashes ?? {};
     const [site, r2Cache] = await Promise.all([
       fetchSiteContextFast(db),
       readMirrorR2CacheConfig(db),
@@ -99,12 +102,33 @@ export async function syncMirrorFull(
       }).catch(() => {});
     }
     const writtenKeys = new Set<string>();
+    const unchangedKeys = new Set<string>();
+    const failedKeys: string[] = [];
+    const nextHashes: Record<string, string> = {};
     await runBounded([...paths], async (p) => {
-      const key = await renderPathToR2(mirror.bucket, env, origin, p, options?.d1Bookmark, r2Cache);
+      const targetKey = publicPathToR2Key(p);
+      const result = await renderPathToR2Detailed(
+        mirror.bucket,
+        env,
+        origin,
+        p,
+        options?.d1Bookmark,
+        r2Cache,
+        site,
+        prevHashes[targetKey],
+      );
       completed += 1;
-      if (key) {
-        writtenKeys.add(key);
+      if (result.status === "written") {
+        writtenKeys.add(result.key);
         written += 1;
+        if (result.hash) nextHashes[result.key] = result.hash;
+      } else if (result.status === "unchanged") {
+        unchangedKeys.add(result.key);
+        unchanged += 1;
+        if (result.hash) nextHashes[result.key] = result.hash;
+      } else {
+        failedKeys.push(result.key);
+        failed += 1;
       }
       if (trackProgress && (completed % 6 === 0 || completed === total)) {
         await writeMirrorSyncProgress(mirror.bucket, {
@@ -121,21 +145,32 @@ export async function syncMirrorFull(
         }).catch(() => {});
       }
     });
-    const staleKeys = (prev?.keys ?? []).filter((k) => !writtenKeys.has(k));
+    const presentKeys = new Set<string>([...writtenKeys, ...unchangedKeys]);
+    const failedSet = new Set(failedKeys);
+    const staleKeys = (prev?.keys ?? []).filter((k) => !presentKeys.has(k) && !failedSet.has(k));
     await deleteR2KeysBulk(mirror.bucket, staleKeys);
+    if (failedKeys.length > 0) {
+      for (const fk of failedKeys) {
+        if (prev?.keys.includes(fk)) presentKeys.add(fk);
+        if (prevHashes[fk]) nextHashes[fk] = prevHashes[fk]!;
+      }
+    }
     await writeMirrorManifest(mirror.bucket, {
       epoch: site.cacheEpoch,
-      keys: [...writtenKeys],
+      keys: [...presentKeys],
       entryKeys,
+      hashes: nextHashes,
     });
-    await clearMirrorDirty(mirror.bucket, startedAt);
+    if (failedKeys.length === 0) {
+      await clearMirrorDirty(mirror.bucket, startedAt);
+    }
     const purgeUrls = collectPurgeUrls(origin, [...writtenKeys, ...staleKeys]);
     const purged = await purgeCloudflareZoneUrls(env, purgeUrls);
     const durationMs = Math.round(performance.now() - t0);
     if (trackProgress) {
       const now = new Date().toISOString();
       await writeMirrorSyncProgress(mirror.bucket, {
-        status: "completed",
+        status: failedKeys.length > 0 ? "failed" : "completed",
         total,
         completed: total,
         written: writtenKeys.size,
@@ -145,12 +180,19 @@ export async function syncMirrorFull(
         updatedAt: now,
         finishedAt: now,
         durationMs,
+        ...(failedKeys.length > 0
+          ? {
+              error: `Failed to render ${failedKeys.length} page(s): ${failedKeys.slice(0, 5).join(", ")}`,
+            }
+          : {}),
       }).catch(() => {});
     }
     return {
       ok: true,
       scope: "full",
       written: writtenKeys.size,
+      unchanged,
+      ...(failed > 0 ? { failed } : {}),
       deleted: staleKeys.length,
       purged,
       durationMs,
@@ -213,20 +255,42 @@ export async function syncMirrorMutation(
   const startedAt = new Date().toISOString();
   const r2Cache =
     plan.r2Cache ?? (await readMirrorR2CacheConfig(resolveMirrorDb(env.DB, options?.d1Bookmark)));
+  const prevHashes = plan.prevHashes ?? {};
+  const nextHashes: Record<string, string> = { ...prevHashes };
   const writtenKeys: string[] = [];
+  const unchangedKeys: string[] = [];
+  const failedKeys: string[] = [];
   await runBounded(plan.pathsToWrite, async (p) => {
-    const key = await renderPathToR2(mirror.bucket, env, origin, p, options?.d1Bookmark, r2Cache);
-    if (key) {
-      writtenKeys.push(key);
+    const targetKey = publicPathToR2Key(p);
+    const result = await renderPathToR2Detailed(
+      mirror.bucket,
+      env,
+      origin,
+      p,
+      options?.d1Bookmark,
+      r2Cache,
+      plan.preloadedSite,
+      prevHashes[targetKey],
+    );
+    if (result.status === "written") {
+      writtenKeys.push(result.key);
+      if (result.hash) nextHashes[result.key] = result.hash;
+    } else if (result.status === "unchanged") {
+      unchangedKeys.push(result.key);
+      if (result.hash) nextHashes[result.key] = result.hash;
+    } else {
+      failedKeys.push(result.key);
     }
   });
+  for (const k of plan.keysToDelete) delete nextHashes[k];
   await deleteR2KeysBulk(mirror.bucket, plan.keysToDelete);
   await writeMirrorManifest(mirror.bucket, {
     epoch: plan.epoch,
-    keys: [...new Set([...plan.baseKeys, ...writtenKeys])],
+    keys: [...new Set([...plan.baseKeys, ...writtenKeys, ...unchangedKeys])],
     entryKeys: plan.entryKeys,
+    hashes: nextHashes,
   });
-  if (plan.scope === "full") {
+  if (plan.scope === "full" && failedKeys.length === 0) {
     await clearMirrorDirty(mirror.bucket, startedAt);
   }
   const purgeUrls = collectPurgeUrls(origin, [...writtenKeys, ...plan.keysToDelete]);
@@ -235,6 +299,8 @@ export async function syncMirrorMutation(
     ok: true,
     scope: plan.scope === "full" ? "full" : hint.scope,
     written: writtenKeys.length,
+    unchanged: unchangedKeys.length,
+    ...(failedKeys.length > 0 ? { failed: failedKeys.length } : {}),
     deleted: plan.keysToDelete.length,
     purged,
     durationMs: Math.round(performance.now() - t0),

@@ -152,32 +152,34 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
       const nowIso = new Date().toISOString();
       patch.updated_at = nowIso;
 
-      const checkPrevStatus = input.status === "approved" && Boolean(resolveTaskQueue(c.env));
-      const stmts: D1PreparedStatement[] = [];
-      if (checkPrevStatus) {
-        stmts.push(rawDb.prepare("SELECT status FROM comments WHERE id = ? LIMIT 1").bind(id));
+      const existing = await rawDb
+        .prepare("SELECT status, entry_id FROM comments WHERE id = ? LIMIT 1")
+        .bind(id)
+        .first<{ status?: string; entry_id?: number }>();
+      if (!existing) {
+        throw new AppError("NOT_FOUND", 404, "comments.notFound");
       }
-      stmts.push(
+      const prevStatus = existing.status ?? null;
+      const affectsPublic = prevStatus === "approved" || input.status === "approved";
+      const stmts: D1PreparedStatement[] = [
         prepUpdate(rawDb, "comments", patch, { id }, { returning: true }),
-        prepareCacheEpochBumpStatement(rawDb, nowIso),
-      );
+      ];
+      if (affectsPublic) {
+        stmts.push(prepareCacheEpochBumpStatement(rawDb, nowIso));
+      }
       const batchResults = await rawDb.batch(stmts);
-      const prevStatus = checkPrevStatus
-        ? ((batchResults[0]?.results?.[0] as { status?: string } | undefined)?.status ?? null)
-        : null;
-      const updateOffset = checkPrevStatus ? 1 : 0;
 
-      const updatedRow = batchResults[updateOffset]?.results?.[0] as
-        | TableRow<"comments">
-        | undefined;
+      const updatedRow = batchResults[0]?.results?.[0] as TableRow<"comments"> | undefined;
       if (!updatedRow?.id) {
         throw new AppError("NOT_FOUND", 404, "comments.notFound");
       }
 
-      const cacheEpoch = parseCacheEpochFromBatchResult(
-        batchResults[updateOffset + 1] as D1Result<{ value_json?: string }> | undefined,
-      );
-      if (prevStatus === "pending" && updatedRow.status === "approved") {
+      const cacheEpoch = affectsPublic
+        ? parseCacheEpochFromBatchResult(
+            batchResults[1] as D1Result<{ value_json?: string }> | undefined,
+          )
+        : undefined;
+      if (prevStatus === "pending" && updatedRow.status === "approved" && resolveTaskQueue(c.env)) {
         await enqueueApprovedCommentNotifications(
           rawDb,
           c.env,
@@ -188,13 +190,13 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
       if (input.content !== undefined) {
         await syncCommentMediaRefs(emit, rawDb, updatedRow.id, [updatedRow.content]);
       }
-      setCacheScope(c, resourceCacheScope("comment", updatedRow.entry_id));
+      setCacheScope(c, affectsPublic ? resourceCacheScope("comment", updatedRow.entry_id) : "none");
       return c.json({
         ok: true,
         status: updatedRow.status as CommentStatus,
         content: updatedRow.content,
         entryId: updatedRow.entry_id,
-        cacheEpoch,
+        ...(cacheEpoch !== undefined ? { cacheEpoch } : {}),
       });
     },
   );
@@ -204,22 +206,38 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
     const rawDb = c.get("rawDb");
     const nowIso = new Date().toISOString();
 
-    const batchResults = await rawDb.batch([
+    const existing = await rawDb
+      .prepare("SELECT id, status FROM comments WHERE id = ? LIMIT 1")
+      .bind(id)
+      .first<{ id?: number; status?: string }>();
+    if (!existing?.id) {
+      throw new AppError("NOT_FOUND", 404, "comments.notFound");
+    }
+    const affectsPublic = existing.status === "approved";
+
+    const deleteStmts: D1PreparedStatement[] = [
       rawDb.prepare("UPDATE comments SET parent_id = NULL WHERE parent_id = ?").bind(id),
-      rawDb.prepare("DELETE FROM comments WHERE id = ? RETURNING id, entry_id, content").bind(id),
-      prepareCacheEpochBumpStatement(rawDb, nowIso),
-    ]);
+      rawDb
+        .prepare("DELETE FROM comments WHERE id = ? RETURNING id, entry_id, content, status")
+        .bind(id),
+    ];
+    if (affectsPublic) {
+      deleteStmts.push(prepareCacheEpochBumpStatement(rawDb, nowIso));
+    }
+    const batchResults = await rawDb.batch(deleteStmts);
 
     const deletedRow = batchResults[1]?.results?.[0] as
-      | { id?: number; entry_id?: number; content?: string }
+      | { id?: number; entry_id?: number; content?: string; status?: string }
       | undefined;
     if (!deletedRow?.id) {
       throw new AppError("NOT_FOUND", 404, "comments.notFound");
     }
 
-    const cacheEpoch = parseCacheEpochFromBatchResult(
-      batchResults[2] as D1Result<{ value_json?: string }> | undefined,
-    );
+    const cacheEpoch = affectsPublic
+      ? parseCacheEpochFromBatchResult(
+          batchResults[2] as D1Result<{ value_json?: string }> | undefined,
+        )
+      : undefined;
     const extractedKeys =
       ((await emit?.bail(
         "media:extract-keys" as never,
@@ -232,9 +250,15 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
     }
     setCacheScope(
       c,
-      deletedRow.entry_id ? resourceCacheScope("comment", deletedRow.entry_id) : "none",
+      affectsPublic && deletedRow.entry_id
+        ? resourceCacheScope("comment", deletedRow.entry_id)
+        : "none",
     );
-    return c.json({ ok: true, entryId: deletedRow.entry_id, cacheEpoch });
+    return c.json({
+      ok: true,
+      entryId: deletedRow.entry_id,
+      ...(cacheEpoch !== undefined ? { cacheEpoch } : {}),
+    });
   });
 
   return app;

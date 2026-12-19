@@ -43,6 +43,8 @@ export interface MirrorSyncResult {
   ok: true;
   scope: string;
   written: number;
+  unchanged?: number;
+  failed?: number;
   deleted: number;
   purged: number;
   durationMs: number;
@@ -59,6 +61,7 @@ export interface MirrorManifest {
   epoch: number;
   keys: string[];
   entryKeys: Record<string, string[]>;
+  hashes?: Record<string, string>;
 }
 
 export interface MirrorSummary {
@@ -92,6 +95,7 @@ export interface MirrorJobPlan {
   writtenKeys: string[];
   baseKeys: string[];
   entryKeys: Record<string, string[]>;
+  prevHashes?: Record<string, string>;
   r2Cache?: R2CacheConfig;
   totalChunks?: number;
   totalPaths?: number;
@@ -101,6 +105,9 @@ export interface MirrorJobPlan {
 export interface MirrorChunkReceipt {
   chunkIndex: number;
   writtenKeys: string[];
+  unchangedKeys?: string[];
+  failedKeys?: string[];
+  hashes?: Record<string, string>;
   processed: number;
 }
 
@@ -110,6 +117,7 @@ export interface MirrorRenderBatchPayload {
   chunkIndex?: number;
   totalChunks?: number;
   paths?: string[];
+  prevHashes?: Record<string, string>;
   totalPaths?: number;
   initialOffset?: number;
   startedAt?: string;

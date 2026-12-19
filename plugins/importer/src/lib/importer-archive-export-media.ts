@@ -1,10 +1,48 @@
 import type { ServerEnv } from "@openrin/server";
 import type { StoredStorageConfig } from "@openrin/server/settings-store";
 import { getStorageObject, readResponseBytesLimited } from "@openrin/server/storage";
+import { isBlockedRemoteHost } from "@openrin/server/utils";
 
 const MAX_EXPORT_IMAGE_BYTES = 10 * 1024 * 1024;
 const EXPORT_FETCH_CONCURRENCY = 8;
 const EXTERNAL_FETCH_TIMEOUT_MS = 3000;
+const MAX_EXTERNAL_REDIRECTS = 3;
+
+function assertSafeExternalUrl(rawUrl: string): URL {
+  const parsed = new URL(rawUrl);
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`Disallowed protocol: ${parsed.protocol}`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error("External URL must not contain credentials");
+  }
+  if (isBlockedRemoteHost(parsed.hostname)) {
+    throw new Error(`Blocked remote host: ${parsed.hostname}`);
+  }
+  return parsed;
+}
+
+async function fetchExternalImageSafely(rawUrl: string): Promise<Response | null> {
+  let currentUrl = rawUrl;
+  for (let hop = 0; hop <= MAX_EXTERNAL_REDIRECTS; hop += 1) {
+    const parsed = assertSafeExternalUrl(currentUrl);
+    const res = await fetch(parsed.toString(), {
+      redirect: "manual",
+      signal: AbortSignal.timeout(EXTERNAL_FETCH_TIMEOUT_MS),
+    });
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get("location");
+      await res.body?.cancel().catch(() => {});
+      if (!location || hop === MAX_EXTERNAL_REDIRECTS) {
+        return null;
+      }
+      currentUrl = new URL(location, parsed).toString();
+      continue;
+    }
+    return res;
+  }
+  return null;
+}
 
 export interface ExportMediaAsset {
   id: number;
@@ -33,15 +71,15 @@ async function fetchArchiveExportImage(
     }
   } else if (/^https?:\/\//i.test(url)) {
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(EXTERNAL_FETCH_TIMEOUT_MS) });
-      if (res.ok) {
+      const res = await fetchExternalImageSafely(url);
+      if (res?.ok) {
         bytes = await readResponseBytesLimited(res, MAX_EXPORT_IMAGE_BYTES);
         mimeType = res.headers.get("content-type")?.split(";")[0]?.trim() || "image/png";
       } else {
-        await res.body?.cancel().catch(() => {});
+        await res?.body?.cancel().catch(() => {});
       }
     } catch {
-      // Skip unreachable external images cleanly
+      // Skip unreachable or blocked external images cleanly
     }
   }
   if (!bytes || bytes.byteLength === 0) {

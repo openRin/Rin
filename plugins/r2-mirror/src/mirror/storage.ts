@@ -83,15 +83,21 @@ export async function purgeCloudflareZoneUrls(
   const zoneId = env.CF_ZONE_ID?.trim();
   const apiToken = env.CF_API_TOKEN?.trim();
   if (!zoneId || !apiToken || urls.length === 0) return 0;
+  const encodedZoneId = encodeURIComponent(zoneId);
   let purged = 0;
   for (let i = 0; i < urls.length; i += 30) {
     const files = urls.slice(i, i + 30);
     try {
-      const res = await fetch(`https://api.cloudflare.com/client/v4/zones/${zoneId}/purge_cache`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${apiToken}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ files }),
-      });
+      const res = await fetch(
+        `https://api.cloudflare.com/client/v4/zones/${encodedZoneId}/purge_cache`,
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${apiToken}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ files }),
+          signal: AbortSignal.timeout(10_000),
+        },
+      );
+      await res.body?.cancel().catch(() => {});
       if (res.ok) purged += files.length;
     } catch {
       // Best-effort edge purge
@@ -108,10 +114,18 @@ export async function readMirrorManifest(bucket: R2Bucket): Promise<MirrorManife
     if (!Array.isArray(parsed.keys) || typeof parsed.entryKeys !== "object" || !parsed.entryKeys) {
       return null;
     }
+    let hashes: Record<string, string> | undefined;
+    if (parsed.hashes && typeof parsed.hashes === "object" && !Array.isArray(parsed.hashes)) {
+      hashes = {};
+      for (const [k, v] of Object.entries(parsed.hashes)) {
+        if (typeof v === "string") hashes[k] = v;
+      }
+    }
     return {
       epoch: typeof parsed.epoch === "number" ? parsed.epoch : 1,
       keys: parsed.keys.filter((k): k is string => typeof k === "string"),
       entryKeys: parsed.entryKeys as Record<string, string[]>,
+      ...(hashes ? { hashes } : {}),
     };
   } catch {
     return null;

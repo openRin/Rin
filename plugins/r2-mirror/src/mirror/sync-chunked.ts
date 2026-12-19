@@ -1,8 +1,9 @@
 import { type RinEnv, resolveMirrorBucket, resolveTaskQueue } from "@openrin/server";
 import { AppError } from "@openrin/server/errors";
+import { publicPathToR2Key } from "./paths.ts";
 import { prepareMirrorPlan } from "./plan.ts";
 import { isR2RateLimitError, putR2WithRetry } from "./r2-retry.ts";
-import { renderBatchToR2 } from "./render.ts";
+import { renderBatchToR2Detailed } from "./render.ts";
 import {
   listR2KeysByPrefix,
   readMirrorR2CacheConfig,
@@ -147,6 +148,23 @@ async function sendQueueMessages(
   }
 }
 
+function slicePrevHashes(
+  paths: readonly string[],
+  prevHashes: Readonly<Record<string, string>> | undefined,
+): Record<string, string> | undefined {
+  if (!prevHashes) return undefined;
+  let result: Record<string, string> | undefined;
+  for (const p of paths) {
+    const key = publicPathToR2Key(p);
+    const hash = prevHashes[key];
+    if (hash) {
+      if (!result) result = {};
+      result[key] = hash;
+    }
+  }
+  return result;
+}
+
 export async function dispatchMirrorSyncChunked(
   env: RinEnv,
   origin: string,
@@ -160,6 +178,8 @@ export async function dispatchMirrorSyncChunked(
 ): Promise<{
   queued: boolean;
   written: number;
+  unchanged?: number;
+  failed?: number;
   total?: number;
   deleted?: number;
   purged?: number;
@@ -177,21 +197,34 @@ export async function dispatchMirrorSyncChunked(
     plan.r2Cache ?? (await readMirrorR2CacheConfig(resolveMirrorDb(env.DB, options?.d1Bookmark)));
 
   if (plan.pathsToWrite.length <= batchSize) {
-    const writtenKeys = await renderBatchToR2(
+    const rendered = await renderBatchToR2Detailed(
       mirror.bucket,
       env,
       origin,
       plan.pathsToWrite,
       options?.d1Bookmark,
       r2Cache,
+      plan.prevHashes,
     );
-    const finalized = await finalizeSmallMirrorPlan(mirror.bucket, env, origin, plan, writtenKeys, {
-      startedAt,
-      trackProgress,
-    });
+    const finalized = await finalizeSmallMirrorPlan(
+      mirror.bucket,
+      env,
+      origin,
+      plan,
+      rendered.writtenKeys,
+      {
+        startedAt,
+        trackProgress,
+        unchangedKeys: rendered.unchangedKeys,
+        failedKeys: rendered.failedKeys,
+        hashes: rendered.hashes,
+      },
+    );
     return {
       queued: false,
-      written: writtenKeys.length,
+      written: rendered.writtenKeys.length,
+      unchanged: rendered.unchangedKeys.length,
+      ...(rendered.failedKeys.length > 0 ? { failed: rendered.failedKeys.length } : {}),
       total: plan.pathsToWrite.length,
       deleted: finalized.deleted,
       purged: finalized.purged,
@@ -223,6 +256,7 @@ export async function dispatchMirrorSyncChunked(
     writtenKeys: initialWritten,
     baseKeys: plan.baseKeys,
     entryKeys: plan.entryKeys,
+    ...(plan.prevHashes ? { prevHashes: plan.prevHashes } : {}),
     r2Cache,
     totalChunks,
     totalPaths: plan.pathsToWrite.length,
@@ -246,24 +280,28 @@ export async function dispatchMirrorSyncChunked(
     }).catch(() => {});
   }
 
-  const messages = chunks.map((chunkPaths, chunkIndex) => ({
-    body: {
-      type: "mirror:render-batch",
-      data: {
-        jobId,
-        origin,
-        chunkIndex,
-        totalChunks,
-        paths: chunkPaths,
-        totalPaths: plan.pathsToWrite.length,
-        initialOffset,
-        startedAt,
-        d1Bookmark: options?.d1Bookmark,
-        r2Cache,
-        trackProgress,
+  const messages = chunks.map((chunkPaths, chunkIndex) => {
+    const chunkPrevHashes = slicePrevHashes(chunkPaths, plan.prevHashes);
+    return {
+      body: {
+        type: "mirror:render-batch",
+        data: {
+          jobId,
+          origin,
+          chunkIndex,
+          totalChunks,
+          paths: chunkPaths,
+          ...(chunkPrevHashes ? { prevHashes: chunkPrevHashes } : {}),
+          totalPaths: plan.pathsToWrite.length,
+          initialOffset,
+          startedAt,
+          d1Bookmark: options?.d1Bookmark,
+          r2Cache,
+          trackProgress,
+        },
       },
-    },
-  }));
+    };
+  });
   try {
     await sendQueueMessages(queue.binding, messages, options?.retryDelayMs);
   } catch (err) {
@@ -300,17 +338,23 @@ export async function processMirrorRenderBatch(
   const batchSize = resolveMirrorBatchSize(env);
 
   if (Array.isArray(data.paths) && typeof data.chunkIndex === "number") {
-    const batchWritten = await renderBatchToR2(
+    const batchRendered = await renderBatchToR2Detailed(
       mirror.bucket,
       env,
       data.origin,
       data.paths,
       data.d1Bookmark,
       data.r2Cache,
+      data.prevHashes,
     );
     const receipt: MirrorChunkReceipt = {
       chunkIndex: data.chunkIndex,
-      writtenKeys: batchWritten,
+      writtenKeys: batchRendered.writtenKeys,
+      ...(batchRendered.unchangedKeys.length > 0
+        ? { unchangedKeys: batchRendered.unchangedKeys }
+        : {}),
+      ...(batchRendered.failedKeys.length > 0 ? { failedKeys: batchRendered.failedKeys } : {}),
+      ...(Object.keys(batchRendered.hashes).length > 0 ? { hashes: batchRendered.hashes } : {}),
       processed: data.paths.length,
     };
     await putR2WithRetry(
@@ -373,15 +417,16 @@ export async function processMirrorRenderBatch(
 
   const offset = Math.max(0, data.offset ?? 0);
   const batchPaths = plan.pathsToWrite.slice(offset, offset + batchSize);
-  const batchWritten = await renderBatchToR2(
+  const batchRendered = await renderBatchToR2Detailed(
     mirror.bucket,
     env,
     data.origin,
     batchPaths,
     data.d1Bookmark,
     plan.r2Cache,
+    plan.prevHashes,
   );
-  plan.writtenKeys.push(...batchWritten);
+  plan.writtenKeys.push(...batchRendered.writtenKeys, ...batchRendered.unchangedKeys);
 
   await putR2WithRetry(mirror.bucket, planKey, JSON.stringify(plan), {
     httpMetadata: { contentType: "application/json", cacheControl: "no-store" },
