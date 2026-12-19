@@ -1,6 +1,6 @@
 import type { ReorderFriendInput, ReorderFriendResponse } from "@openrin/blog-core/contracts";
 import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "@openrin/core";
-import { chunkArray, type RinDatabase } from "@openrin/db";
+import { batchStatements, type RinDatabase } from "@openrin/db";
 import { AppError } from "@openrin/server/errors";
 import {
   generateKeyBetween,
@@ -160,25 +160,11 @@ export async function reorderFriend(
     }
   }
 
-  const chunks = chunkArray(updateStmts, REBALANCE_BATCH_CHUNK);
-  let cacheEpoch = 0;
-  if (chunks.length === 0) {
-    const res = await db.batch([prepareCacheEpochBumpStatement(db, nowIso)]);
-    cacheEpoch = parseCacheEpochFromBatchResult(res[0] as D1Result<{ value_json?: string }>);
-  } else {
-    for (let i = 0; i < chunks.length; i += 1) {
-      const isLast = i === chunks.length - 1;
-      const batch = isLast
-        ? [...chunks[i]!, prepareCacheEpochBumpStatement(db, nowIso)]
-        : chunks[i]!;
-      const res = await db.batch(batch);
-      if (isLast) {
-        cacheEpoch = parseCacheEpochFromBatchResult(
-          res[res.length - 1] as D1Result<{ value_json?: string }>,
-        );
-      }
-    }
-  }
+  updateStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
+  const results = await batchStatements(db, updateStmts, REBALANCE_BATCH_CHUNK);
+  const cacheEpoch = parseCacheEpochFromBatchResult(
+    results[results.length - 1] as D1Result<{ value_json?: string }>,
+  );
 
   return { ok: true, id, rankKey: assignedKey, rebalanced: true, cacheEpoch };
 }

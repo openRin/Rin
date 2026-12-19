@@ -26,6 +26,11 @@ export function CommentThread({ comment, byId, childrenByParent, depth, t, visit
     : "rin-comment-replies";
   const itemClass = isReply ? "rin-comment-item rin-comment-reply-item" : "rin-comment-item";
 
+  const authorName = (
+    <Text size="xs" weight="medium" truncate>
+      {comment.authorName}
+    </Text>
+  );
   const content = (
     <Column gap={2}>
       <Row gap={2} align="center" justify="between" wrap>
@@ -44,14 +49,10 @@ export function CommentThread({ comment, byId, childrenByParent, depth, t, visit
                 rel="noopener noreferrer"
                 class="rin-comment-author-link"
               >
-                <Text size="xs" weight="medium" truncate>
-                  {comment.authorName}
-                </Text>
+                {authorName}
               </a>
             ) : (
-              <Text size="xs" weight="medium" truncate>
-                {comment.authorName}
-              </Text>
+              authorName
             )}
             {comment.isRegisteredUser && <Badge tone="accent">{t("comments.authorBadge")}</Badge>}
           </Row>

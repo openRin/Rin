@@ -146,50 +146,38 @@ export function registerEntryUpdateRoute(
           (!incomingHtml || incomingHtml === prev.rendered_html),
       );
 
+      let renderedHtml: string;
+      let renderVersion: number;
       if (isUnchanged && prev) {
-        writeStmts.push(
-          prepInsert(db, "entry_translations", {
-            entry_id: id,
-            locale: tr.locale,
-            title: tr.title,
-            summary: tr.summary,
-            ai_summary: aiSummary,
-            content_md: tr.contentMd,
-            rendered_html: prev.rendered_html,
-            toc_json: prev.toc_json,
-            features_json: prev.features_json,
-            render_version: prev.render_version,
-            render_mode: prev.render_mode,
-            plain_text: prev.plain_text,
-            sort_order: sortOrder,
-            updated_at: nowIso,
-          }),
-        );
+        renderedHtml = prev.rendered_html;
+        renderVersion = prev.render_version;
       } else {
         requireTaskQueue(c.env);
         const task = buildCompileTaskPayload(id, tr);
-        writeStmts.push(
-          prepInsert(db, "entry_translations", {
-            entry_id: id,
-            locale: tr.locale,
-            title: tr.title,
-            summary: tr.summary,
-            ai_summary: aiSummary,
-            content_md: tr.contentMd,
-            rendered_html: task.hasOversizedHtml
-              ? (tr.renderedHtml ?? "")
-              : (prev?.rendered_html ?? ""),
-            toc_json: prev?.toc_json ?? "[]",
-            features_json: prev?.features_json ?? defaultFeaturesJson,
-            render_version: 0,
-            render_mode: prev?.render_mode ?? "edge-fallback",
-            plain_text: prev?.plain_text ?? "",
-            sort_order: sortOrder,
-            updated_at: nowIso,
-          }),
-        );
+        renderedHtml = task.hasOversizedHtml
+          ? (tr.renderedHtml ?? "")
+          : (prev?.rendered_html ?? "");
+        renderVersion = 0;
         compileTasks.push({ type: task.type, data: task.data });
       }
+      writeStmts.push(
+        prepInsert(db, "entry_translations", {
+          entry_id: id,
+          locale: tr.locale,
+          title: tr.title,
+          summary: tr.summary,
+          ai_summary: aiSummary,
+          content_md: tr.contentMd,
+          rendered_html: renderedHtml,
+          toc_json: prev?.toc_json ?? "[]",
+          features_json: prev?.features_json ?? defaultFeaturesJson,
+          render_version: renderVersion,
+          render_mode: prev?.render_mode ?? "edge-fallback",
+          plain_text: prev?.plain_text ?? "",
+          sort_order: sortOrder,
+          updated_at: nowIso,
+        }),
+      );
     }
 
     if (host) {

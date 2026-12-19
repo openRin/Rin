@@ -6,6 +6,7 @@ import {
   useBatchSelection,
   useCachedList,
 } from "@openrin/admin-runtime";
+import { useAdminPaginatedList } from "@openrin/blog-admin";
 import type { MediaAssetDTO } from "@openrin/contracts";
 import {
   appendBlurHashFragment,
@@ -97,37 +98,27 @@ export function useMediaPage() {
     }
   });
 
-  const page = ref(1);
-  const totalPages = computed(() =>
-    Math.max(1, Math.ceil(filteredAssets.value.length / ADMIN_MEDIA_PAGE_SIZE)),
-  );
-  const pagedAssets = computed(() => {
-    const start = (page.value - 1) * ADMIN_MEDIA_PAGE_SIZE;
-    return filteredAssets.value.slice(start, start + ADMIN_MEDIA_PAGE_SIZE);
+  let clearSelection: () => void = () => {};
+  const {
+    page,
+    totalPages,
+    pagedItems: pagedAssets,
+    goToPage,
+  } = useAdminPaginatedList<MediaAssetDTO>({
+    pageSize: ADMIN_MEDIA_PAGE_SIZE,
+    sourceItems: filteredAssets,
+    onPageChange: () => clearSelection(),
   });
 
   const batch = useBatchSelection(pagedAssets, {
     isBusy: () => compressing.value || cleaning.value,
   });
-
-  function goToPage(nextPage: number) {
-    const clamped = Math.max(1, Math.min(totalPages.value, Math.floor(nextPage)));
-    if (clamped === page.value) return;
-    page.value = clamped;
-    batch.clearSelection();
-  }
+  clearSelection = batch.clearSelection;
 
   watch(filter, () => {
     page.value = 1;
     batch.clearSelection();
   });
-
-  watch(
-    () => filteredAssets.value.length,
-    () => {
-      if (page.value > totalPages.value) page.value = totalPages.value;
-    },
-  );
 
   const selectedCompressibleIds = computed(() =>
     batch.selectedItems.value.filter(canCompressAsset).map((item) => item.id),

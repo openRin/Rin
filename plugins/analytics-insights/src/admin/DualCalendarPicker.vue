@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useAdminI18n } from "@openrin/admin-runtime";
-import { RinButton, RinInput, RinRow } from "@openrin/ui";
+import { RinButton, RinColumn, RinInput, RinRow } from "@openrin/ui";
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import {
@@ -163,7 +163,7 @@ function submitCustomRange() {
 </script>
 
 <template>
-  <div class="rin-insights-calendar">
+  <RinColumn :gap="3">
     <div class="rin-insights-calendar-summary">
       {{ previewSummary }}
     </div>
@@ -172,50 +172,27 @@ function submitCustomRange() {
       <section
         v-for="(month, idx) in months"
         :key="month.month.getTime()"
-        class="rin-insights-month"
         :class="{ 'rin-insights-month-extra': idx === 0 }"
       >
-        <div class="rin-insights-month-head">
-          <div class="rin-insights-month-nav">
-            <button
-              type="button"
-              class="rin-insights-nav-btn"
-              :aria-label="t('adminInsights.prevYear')"
-              @click="shiftMonth(-12)"
-            >
+        <RinRow align="center" justify="between" class="rin-insights-month-head">
+          <RinRow align="center" :gap="1">
+            <button type="button" class="rin-insights-nav-btn" :aria-label="t('adminInsights.prevYear')" @click="shiftMonth(-12)">
               <ChevronsLeft :size="14" />
             </button>
-            <button
-              type="button"
-              class="rin-insights-nav-btn"
-              :aria-label="t('adminInsights.prevMonth')"
-              @click="shiftMonth(-1)"
-            >
+            <button type="button" class="rin-insights-nav-btn" :aria-label="t('adminInsights.prevMonth')" @click="shiftMonth(-1)">
               <ChevronLeft :size="14" />
             </button>
-          </div>
-          <span class="rin-insights-month-title">{{ monthFormatter.format(month.month) }}</span>
-          <div class="rin-insights-month-nav">
-            <button
-              type="button"
-              class="rin-insights-nav-btn"
-              :aria-label="t('adminInsights.nextMonth')"
-              :disabled="!canNextMonth"
-              @click="shiftMonth(1)"
-            >
+          </RinRow>
+          <span class="rin-text" data-size="sm" data-weight="semibold">{{ monthFormatter.format(month.month) }}</span>
+          <RinRow align="center" :gap="1">
+            <button type="button" class="rin-insights-nav-btn" :aria-label="t('adminInsights.nextMonth')" :disabled="!canNextMonth" @click="shiftMonth(1)">
               <ChevronRight :size="14" />
             </button>
-            <button
-              type="button"
-              class="rin-insights-nav-btn"
-              :aria-label="t('adminInsights.nextYear')"
-              :disabled="!canNextMonth"
-              @click="shiftMonth(12)"
-            >
+            <button type="button" class="rin-insights-nav-btn" :aria-label="t('adminInsights.nextYear')" :disabled="!canNextMonth" @click="shiftMonth(12)">
               <ChevronsRight :size="14" />
             </button>
-          </div>
-        </div>
+          </RinRow>
+        </RinRow>
 
         <div class="rin-insights-weekdays" aria-hidden="true">
           <span v-for="weekday in weekdays" :key="weekday">{{ weekday }}</span>
@@ -240,14 +217,14 @@ function submitCustomRange() {
     </div>
 
     <div v-else class="rin-insights-time-inputs">
-      <label class="rin-insights-time-field">
+      <RinColumn as="label" :gap="1">
         <span class="rin-text" data-size="xs" data-tone="muted">{{ t("adminInsights.startTime") }}</span>
         <RinInput v-model="draftStart" type="datetime-local" step="1" />
-      </label>
-      <label class="rin-insights-time-field">
+      </RinColumn>
+      <RinColumn as="label" :gap="1">
         <span class="rin-text" data-size="xs" data-tone="muted">{{ t("adminInsights.endTime") }}</span>
         <RinInput v-model="draftEnd" type="datetime-local" step="1" />
-      </label>
+      </RinColumn>
     </div>
 
     <p v-if="rangeError" class="rin-text rin-insights-error" data-size="xs" role="alert">
@@ -262,5 +239,5 @@ function submitCustomRange() {
         {{ t("adminInsights.confirm") }}
       </RinButton>
     </RinRow>
-  </div>
+  </RinColumn>
 </template>

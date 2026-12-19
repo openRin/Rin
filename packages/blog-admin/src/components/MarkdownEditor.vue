@@ -2,12 +2,6 @@
 import "@openrin/ui/styles/prose.less";
 import "../styles/editor.less";
 import { toastApiError, useAdminI18n } from "@openrin/admin-runtime";
-import {
-  buildMediaVariantsLookup,
-  type MediaAssetDTO,
-  type MediaVariantDTO,
-  rewriteResponsiveImagesInHtml,
-} from "@openrin/contracts";
 import { renderMarkdownEdgeSync } from "@openrin/markdown/browser";
 import { RinButton, RinFileUpload, RinRow } from "@openrin/ui";
 import { appendBlurHashFragment, encodeImageFileBlurHash } from "@openrin/ui/blurhash";
@@ -26,7 +20,11 @@ import {
 } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { adminMediaApi } from "../lib/media-api.ts";
-import { handlePreviewImageError, useProsePreview } from "../lib/use-prose-preview.ts";
+import { useProsePreview } from "../lib/use-prose-preview.ts";
+import {
+  handlePreviewImageError,
+  useResponsiveMediaPreview,
+} from "../lib/use-responsive-media-preview.ts";
 
 const props = defineProps<{
   modelValue: string;
@@ -47,33 +45,10 @@ const { run: runPreviewEnhancements } = useProsePreview(previewRef, {
   isEnabled: () => viewMode.value !== "edit",
 });
 const isFullscreen = ref(false);
-const variantsByUrl = ref<Map<string, readonly MediaVariantDTO[]>>(new Map());
-let mediaFetchPromise: Promise<void> | null = null;
+const { ensureMediaVariantsLoaded, mergeUploadedAsset, rewriteHtml } =
+  useResponsiveMediaPreview("md");
 
-function syncVariantsFromAssets(items: readonly MediaAssetDTO[]) {
-  variantsByUrl.value = buildMediaVariantsLookup(items);
-}
-
-const initialMedia = adminMediaApi.peekMedia();
-if (initialMedia?.items?.length) {
-  syncVariantsFromAssets(initialMedia.items);
-}
-
-function ensureMediaVariantsLoaded() {
-  if (mediaFetchPromise) return;
-  mediaFetchPromise = adminMediaApi
-    .listMedia()
-    .then((res) => {
-      syncVariantsFromAssets(res.items);
-    })
-    .catch(() => {
-      mediaFetchPromise = null;
-    });
-}
-
-const renderedPreviewHtml = computed(() =>
-  rewriteResponsiveImagesInHtml(previewHtml.value, "md", variantsByUrl.value),
-);
+const renderedPreviewHtml = computed(() => rewriteHtml(previewHtml.value));
 
 function toggleFullscreen() {
   isFullscreen.value = !isFullscreen.value;
@@ -159,16 +134,7 @@ async function handleImageFile(file: File) {
       adminMediaApi.uploadMedia(file),
       encodeImageFileBlurHash(file).catch(() => null),
     ]);
-    const cached = adminMediaApi.peekMedia();
-    if (cached?.items) {
-      syncVariantsFromAssets(cached.items);
-    } else if (item.variants?.length) {
-      const next = new Map(variantsByUrl.value);
-      for (const [k, v] of buildMediaVariantsLookup([item])) {
-        next.set(k, v);
-      }
-      variantsByUrl.value = next;
-    }
+    mergeUploadedAsset(item);
     const targetUrl = blurHashMeta ? appendBlurHashFragment(item.url, blurHashMeta) : item.url;
     insertSnippet(`![${file.name}](${targetUrl})`, "");
   } catch (err) {

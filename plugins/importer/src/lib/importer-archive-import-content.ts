@@ -4,6 +4,7 @@ import { prepInsert, type RinDatabase } from "@openrin/db";
 import type { RinArchiveData } from "./archive.ts";
 import { resolveArchiveRefUrl, rewriteRelativeRefsInText } from "./archive-yaml.ts";
 import { normalizeTs, resolveArchiveFeedSlug } from "./importer-archive-utils.ts";
+import { DEFAULT_FEATURES_JSON } from "./importer-entries-batch.ts";
 import { toIsoDate } from "./importer-parsers.ts";
 
 export interface PreparedArchiveFeed {
@@ -72,13 +73,6 @@ export function prepareArchiveEntries(params: {
   if (!includeEntries && !includeComments) {
     return { feedsToInsert, feedIdToEntryId, existingEntryIdBySlug, preExistingEntryIds };
   }
-
-  const defaultFeaturesJson = JSON.stringify({
-    hasCode: false,
-    hasMath: false,
-    hasMermaid: false,
-    hasImages: false,
-  });
 
   for (let i = 0; i < archive.feeds.length; i += 1) {
     const f = archive.feeds[i]!;
@@ -153,7 +147,7 @@ export function prepareArchiveEntries(params: {
         contentMd: rewrittenMd,
         renderedHtml: "",
         tocJson: "[]",
-        featuresJson: defaultFeaturesJson,
+        featuresJson: DEFAULT_FEATURES_JSON,
         renderVersion: 0,
         renderMode: "edge-fallback" as const,
         plainText: "",

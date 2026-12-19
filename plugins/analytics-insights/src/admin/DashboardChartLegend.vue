@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useAdminI18n } from "@openrin/admin-runtime";
-import { RinButton, RinInput } from "@openrin/ui";
+import { RinButton, RinInput, RinRow } from "@openrin/ui";
 import { computed, ref, watch } from "vue";
 import {
   buildInitialHiddenSeries,
@@ -81,11 +81,11 @@ function leaveRow(event: FocusEvent) {
 
 <template>
   <div class="rin-insights-legend" :data-layout="layout" role="group" :aria-label="title">
-    <div v-if="layout === 'panel'" class="rin-insights-legend-toolbar">
+    <RinRow v-if="layout === 'panel'" align="center" justify="between" :gap="1">
       <span class="rin-text rin-insights-numeric" data-size="xs" data-tone="muted">
         {{ t("adminInsights.legendSelected", { count: selectedCount, total: series.length }) }}
       </span>
-      <div class="rin-insights-legend-actions">
+      <RinRow align="center" :gap="1">
         <RinButton
           v-if="series.length > defaultLimit"
           variant="ghost"
@@ -97,8 +97,8 @@ function leaveRow(event: FocusEvent) {
         <RinButton v-if="series.length" variant="ghost" size="sm" @click="toggleAll">
           {{ allSelected ? t("adminInsights.legendClear") : t("adminInsights.legendSelectAll") }}
         </RinButton>
-      </div>
-    </div>
+      </RinRow>
+    </RinRow>
 
     <RinInput
       v-if="showSearch"

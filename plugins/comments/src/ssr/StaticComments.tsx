@@ -47,6 +47,7 @@ export function StaticComments({
     }
   }
 
+  const emptyVisited = new Set<number>();
   return (
     <div class="rin-comments-wrap">
       <Column as="section" id="comments" gap={4} data-rin-comments-root="">
@@ -84,7 +85,7 @@ export function StaticComments({
                 childrenByParent={childrenByParent}
                 depth={0}
                 t={t}
-                visitedIds={new Set<number>()}
+                visitedIds={emptyVisited}
               />
             ))}
           </ol>

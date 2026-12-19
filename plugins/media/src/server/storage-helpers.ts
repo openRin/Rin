@@ -9,7 +9,12 @@ import {
 } from "../lib/media-compress-job.ts";
 import { MAX_UPLOAD_BYTES } from "../lib/media-constants.ts";
 
-const ALLOWED_VARIANT_MIMES = new Set(["image/webp", "image/avif", "image/jpeg", "image/png"]);
+export const ALLOWED_VARIANT_MIMES = new Set([
+  "image/webp",
+  "image/avif",
+  "image/jpeg",
+  "image/png",
+]);
 
 const EXT_TO_MIME: Record<string, string> = {
   png: "image/png",

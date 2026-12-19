@@ -5,6 +5,7 @@ import {
   useBatchSelection,
   useCachedList,
 } from "@openrin/admin-runtime";
+import { useAdminPaginatedList } from "@openrin/blog-admin";
 import type { FriendDTO, FriendStatus } from "@openrin/blog-core/contracts";
 import { toast } from "@openrin/ui";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
@@ -78,21 +79,12 @@ export function useFriendsPage() {
     errorMessage: () => t("adminFriends.loadFailed"),
   });
 
-  const page = ref(1);
-  const totalPages = computed(() =>
-    Math.max(1, Math.ceil(items.value.length / ADMIN_FRIENDS_PAGE_SIZE)),
-  );
-  const pagedItems = computed(() => {
-    const start = (page.value - 1) * ADMIN_FRIENDS_PAGE_SIZE;
-    return items.value.slice(start, start + ADMIN_FRIENDS_PAGE_SIZE);
+  let clearSelection: () => void = () => {};
+  const { page, totalPages, pagedItems, goToPage } = useAdminPaginatedList<FriendDTO>({
+    pageSize: ADMIN_FRIENDS_PAGE_SIZE,
+    sourceItems: items,
+    onPageChange: () => clearSelection(),
   });
-
-  watch(
-    () => items.value.length,
-    () => {
-      if (page.value > totalPages.value) page.value = totalPages.value;
-    },
-  );
 
   watch(
     [highlightedId, () => items.value.length],
@@ -113,13 +105,7 @@ export function useFriendsPage() {
   const batch = useBatchSelection(pagedItems, {
     isBusy: () => checking.value || localizingAvatars.value || reorder.reordering.value,
   });
-
-  function goToPage(nextPage: number) {
-    const clamped = Math.max(1, Math.min(totalPages.value, Math.floor(nextPage)));
-    if (clamped === page.value) return;
-    page.value = clamped;
-    batch.clearSelection();
-  }
+  clearSelection = batch.clearSelection;
   const reorder = useFriendsReorder({
     t,
     items,

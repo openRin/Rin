@@ -1,15 +1,15 @@
 <script setup lang="ts">
-import { useCachedList } from "@openrin/admin-runtime";
 import {
   AdminBatchBar,
   AdminBatchControls,
   AdminListState,
   AdminPagination,
 } from "@openrin/admin-ui";
+import { useAdminPaginatedList } from "@openrin/blog-admin";
 import type { AdminEntryListItemDTO } from "@openrin/blog-core/contracts";
 import { RinButton, RinColumn, RinRow } from "@openrin/ui";
 import { Archive, FilePlus2, Languages, Send, Trash2 } from "lucide-vue-next";
-import { computed, defineAsyncComponent, onMounted, ref } from "vue";
+import { defineAsyncComponent, onMounted } from "vue";
 import { entriesApi } from "./api.ts";
 import BatchTranslateBanner from "./BatchTranslateBanner.vue";
 import EntryListRow from "./EntryListRow.vue";
@@ -20,54 +20,26 @@ const BatchTranslateDialog = defineAsyncComponent(() => import("./BatchTranslate
 
 const ENTRIES_PAGE_SIZE = 20;
 
-const page = ref(1);
-const total = ref(0);
-const totalPages = computed(() => Math.max(1, Math.ceil(total.value / ENTRIES_PAGE_SIZE)));
-const offsetForPage = () => (page.value - 1) * ENTRIES_PAGE_SIZE;
-
+let clearSelection: () => void = () => {};
 const {
+  page,
+  total,
   items,
   loading,
   hasLoaded,
-  hydrateFromPeek,
   load: loadEntries,
   optimisticRemove,
-} = useCachedList<AdminEntryListItemDTO>({
-  peek: () => {
-    const cached = entriesApi.peekAdminEntries(undefined, ENTRIES_PAGE_SIZE, offsetForPage());
-    if (cached) total.value = cached.total ?? cached.items.length;
-    return cached?.items;
-  },
-  fetch: async (force) => {
-    const res = await entriesApi.listAdminEntries(
-      undefined,
-      force,
-      ENTRIES_PAGE_SIZE,
-      offsetForPage(),
-    );
-    total.value = res.total ?? res.items.length;
-    return res.items;
-  },
+  goToPage,
+  handleAfterShrink: handleAfterDelete,
+} = useAdminPaginatedList<AdminEntryListItemDTO>({
+  pageSize: ENTRIES_PAGE_SIZE,
+  peek: (limit, offset) => entriesApi.peekAdminEntries(undefined, limit, offset),
+  fetch: (limit, offset, force) => entriesApi.listAdminEntries(undefined, force, limit, offset),
   errorMessage: () => t("adminEntries.loadFailed"),
+  onPageChange: () => clearSelection(),
+  hydrateOnPageChange: true,
+  refillForce: true,
 });
-
-async function goToPage(nextPage: number) {
-  const clamped = Math.max(1, Math.min(totalPages.value, Math.floor(nextPage)));
-  if (clamped === page.value) return;
-  page.value = clamped;
-  batch.clearSelection();
-  hydrateFromPeek();
-  await loadEntries();
-}
-
-async function handleAfterDelete(deletedCount: number) {
-  total.value = Math.max(0, total.value - deletedCount);
-  if (items.value.length === 0 && page.value > 1) {
-    await goToPage(page.value - 1);
-  } else if (total.value > items.value.length && items.value.length < ENTRIES_PAGE_SIZE) {
-    await loadEntries(true);
-  }
-}
 
 const {
   t,
@@ -97,6 +69,7 @@ const {
   optimisticRemove,
   onAfterDelete: handleAfterDelete,
 });
+clearSelection = batch.clearSelection;
 
 onMounted(() => {
   void loadEntries();

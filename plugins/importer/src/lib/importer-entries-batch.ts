@@ -2,13 +2,13 @@ import { prepareSyncEntryFtsStatements, prepareSyncTagsStatements } from "@openr
 import type { EntryStatus, EntryType, ImportResultDTO } from "@openrin/blog-core/contracts";
 import type { SupportedLocale } from "@openrin/contracts";
 import { prepareCacheEpochBumpStatement } from "@openrin/core";
-import { findOne, insertRow, prepInsert, type RinDatabase, type TableRow } from "@openrin/db";
+import { prepInsert, type RinDatabase, type TableRow } from "@openrin/db";
 import { extractPlainText } from "@openrin/markdown/text";
 import type { ServerEnv } from "@openrin/server";
-import { enqueueTask, enqueueTaskBatch, requireTaskQueue } from "@openrin/server/task-queue";
+import { enqueueTaskBatch, requireTaskQueue } from "@openrin/server/task-queue";
 
 const CHUNK_SIZE = 50;
-const DEFAULT_FEATURES_JSON = JSON.stringify({
+export const DEFAULT_FEATURES_JSON = JSON.stringify({
   hasCode: false,
   hasMath: false,
   hasMermaid: false,
@@ -30,6 +30,70 @@ export interface PreparedImportEntry {
   tags: string[];
 }
 
+export interface ImportedTranslationRecord {
+  locale: string;
+  title: string;
+  summary: string;
+  aiSummary?: string | null;
+  contentMd: string;
+  renderedHtml: string;
+  tocJson?: string;
+  featuresJson?: string;
+  renderVersion?: number;
+  renderMode?: string;
+  plainText: string;
+  sortOrder?: number;
+}
+
+export function buildImportedEntryChildStatements(params: {
+  db: RinDatabase;
+  d1: D1Database;
+  entryId: number;
+  status: EntryStatus;
+  translations: ImportedTranslationRecord[];
+  tags: string[];
+  nowIso: string;
+}): D1PreparedStatement[] {
+  const { db, d1, entryId, status, translations, tags, nowIso } = params;
+  const stmts: D1PreparedStatement[] = [];
+  for (const tr of translations) {
+    stmts.push(
+      prepInsert(db, "entry_translations", {
+        entry_id: entryId,
+        locale: tr.locale,
+        title: tr.title,
+        summary: tr.summary,
+        ai_summary: tr.aiSummary ?? null,
+        content_md: tr.contentMd,
+        rendered_html: tr.renderedHtml,
+        toc_json: tr.tocJson ?? "[]",
+        features_json: tr.featuresJson ?? DEFAULT_FEATURES_JSON,
+        render_version: tr.renderVersion ?? 0,
+        render_mode: tr.renderMode ?? "edge-fallback",
+        plain_text: "",
+        ...(tr.sortOrder !== undefined ? { sort_order: tr.sortOrder } : {}),
+        updated_at: nowIso,
+      }),
+    );
+  }
+  stmts.push(
+    ...prepareSyncTagsStatements(db, entryId, tags, { replace: false, nowIso }),
+    ...prepareSyncEntryFtsStatements(
+      d1,
+      entryId,
+      status,
+      translations.map((tr) => ({
+        locale: tr.locale,
+        title: tr.title,
+        summary: tr.summary,
+        plainText: tr.plainText,
+      })),
+      { skipDelete: true },
+    ),
+  );
+  return stmts;
+}
+
 export async function insertImportedEntry(params: {
   db: RinDatabase;
   d1: D1Database;
@@ -47,72 +111,24 @@ export async function insertImportedEntry(params: {
   coverImage: string | null;
   tags: string[];
 }): Promise<"imported" | "skipped"> {
-  const existing = await findOne(params.db, "entries", { slug: params.slug });
-  if (existing) {
-    return "skipped";
-  }
-
-  requireTaskQueue(params.env);
-  const nowIso = new Date().toISOString();
-  const plainText = extractPlainText(params.rawHtml || params.contentMd);
-
-  const entryRow = await insertRow(params.db, "entries", {
-    slug: params.slug,
-    type: params.type,
-    status: params.status,
-    author_id: params.authorId,
-    cover_image: params.coverImage,
-    pinned: 0,
-    listed: 1,
-    published_at:
-      params.status === "published" ? (params.publishedAt ?? nowIso) : params.publishedAt,
-    created_at: params.publishedAt ?? nowIso,
-    updated_at: nowIso,
+  const stats: ImportResultDTO = {
+    importedEntries: 0,
+    importedMoments: 0,
+    importedFriends: 0,
+    importedComments: 0,
+    skipped: 0,
+    errors: [],
+  };
+  await batchInsertPreparedEntries({
+    db: params.db,
+    d1: params.d1,
+    env: params.env,
+    authorId: params.authorId,
+    items: [{ ...params, label: params.slug }],
+    stats,
+    existingSlugs: new Set(),
   });
-
-  await params.db.batch([
-    prepInsert(params.db, "entry_translations", {
-      entry_id: entryRow.id,
-      locale: params.locale,
-      title: params.title,
-      summary: params.summary || plainText.slice(0, 160),
-      ai_summary: null,
-      content_md: params.contentMd,
-      rendered_html: params.rawHtml ?? "",
-      toc_json: "[]",
-      features_json: DEFAULT_FEATURES_JSON,
-      render_version: 0,
-      render_mode: "edge-fallback",
-      plain_text: "",
-      updated_at: nowIso,
-    }),
-    ...prepareSyncTagsStatements(params.db, entryRow.id, params.tags, { replace: false, nowIso }),
-    ...prepareSyncEntryFtsStatements(
-      params.d1,
-      entryRow.id,
-      params.status,
-      [
-        {
-          locale: params.locale,
-          title: params.title,
-          summary: params.summary,
-          plainText,
-        },
-      ],
-      { skipDelete: true },
-    ),
-  ]);
-
-  await enqueueTask(params.env, {
-    type: "entries:compile-translation",
-    data: {
-      entryId: entryRow.id,
-      locale: params.locale,
-      ...(params.rawHtml ? { useStoredHtml: true } : {}),
-    },
-  });
-
-  return "imported";
+  return stats.importedEntries > 0 ? "imported" : "skipped";
 }
 
 export async function batchInsertPreparedEntries(params: {
@@ -175,38 +191,25 @@ export async function batchInsertPreparedEntries(params: {
       const inserted = entryResults[j]?.results?.[0] as TableRow<"entries"> | undefined;
       if (!inserted) continue;
       const plainText = extractPlainText(item.rawHtml || item.contentMd);
-
       childStmts.push(
-        prepInsert(db, "entry_translations", {
-          entry_id: inserted.id,
-          locale: item.locale,
-          title: item.title,
-          summary: item.summary || plainText.slice(0, 160),
-          ai_summary: null,
-          content_md: item.contentMd,
-          rendered_html: item.rawHtml ?? "",
-          toc_json: "[]",
-          features_json: DEFAULT_FEATURES_JSON,
-          render_version: 0,
-          render_mode: "edge-fallback",
-          plain_text: "",
-          updated_at: nowIso,
-        }),
-        ...prepareSyncTagsStatements(db, inserted.id, item.tags, { replace: false, nowIso }),
-        ...prepareSyncEntryFtsStatements(
+        ...buildImportedEntryChildStatements({
+          db,
           d1,
-          inserted.id,
-          item.status,
-          [
+          entryId: inserted.id,
+          status: item.status,
+          tags: item.tags,
+          nowIso,
+          translations: [
             {
               locale: item.locale,
               title: item.title,
-              summary: item.summary,
+              summary: item.summary || plainText.slice(0, 160),
+              contentMd: item.contentMd,
+              renderedHtml: item.rawHtml ?? "",
               plainText,
             },
           ],
-          { skipDelete: true },
-        ),
+        }),
       );
       compileTasks.push({
         type: "entries:compile-translation",

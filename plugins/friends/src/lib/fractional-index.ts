@@ -33,49 +33,31 @@ export function isValidOrderKey(key: string): boolean {
   return true;
 }
 
-function incrementInteger(x: string): string | null {
+function shiftInteger(x: string, dir: 1 | -1): string | null {
   const head = x[0]!;
   const digs = x.slice(1).split("");
   let carry = true;
+  const overflow = dir === 1 ? BASE62.length : -1;
+  const wrap = dir === 1 ? "0" : "z";
   for (let i = digs.length - 1; carry && i >= 0; i -= 1) {
-    const d = BASE62.indexOf(digs[i]!) + 1;
-    if (d === BASE62.length) {
-      digs[i] = "0";
-    } else {
+    const d = BASE62.indexOf(digs[i]!) + dir;
+    if (d === overflow) digs[i] = wrap;
+    else {
       digs[i] = BASE62[d]!;
       carry = false;
     }
   }
   if (!carry) return head + digs.join("");
-  if (head === "Z") return INTEGER_ZERO;
-  if (head === "z") return null;
-  const nextHead = String.fromCharCode(head.charCodeAt(0) + 1);
-  if (nextHead > "a") digs.push("0");
+  if (dir === 1 ? head === "Z" : head === "a") return dir === 1 ? INTEGER_ZERO : "Zz";
+  if (dir === 1 ? head === "z" : head === "A") return null;
+  const nextHead = String.fromCharCode(head.charCodeAt(0) + dir);
+  if (dir === 1 ? nextHead > "a" : nextHead < "Z") digs.push(wrap);
   else digs.pop();
   return nextHead + digs.join("");
 }
 
-function decrementInteger(x: string): string | null {
-  const head = x[0]!;
-  const digs = x.slice(1).split("");
-  let borrow = true;
-  for (let i = digs.length - 1; borrow && i >= 0; i -= 1) {
-    const d = BASE62.indexOf(digs[i]!) - 1;
-    if (d === -1) {
-      digs[i] = "z";
-    } else {
-      digs[i] = BASE62[d]!;
-      borrow = false;
-    }
-  }
-  if (!borrow) return head + digs.join("");
-  if (head === "a") return "Zz";
-  if (head === "A") return null;
-  const prevHead = String.fromCharCode(head.charCodeAt(0) - 1);
-  if (prevHead < "Z") digs.push("z");
-  else digs.pop();
-  return prevHead + digs.join("");
-}
+const incrementInteger = (x: string) => shiftInteger(x, 1);
+const decrementInteger = (x: string) => shiftInteger(x, -1);
 
 function midpoint(a: string, b: string | null): string {
   if (b !== null) {

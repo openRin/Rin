@@ -111,42 +111,15 @@ export function buildCategoryTree(
     }
   }
 
-  const sortRecursive = (nodes: CategoryDTO[], visited: Set<number>, depth: number): void => {
-    nodes.sort(compareCategories);
-    if (depth >= MAX_CATEGORY_TREE_DEPTH) return;
-    for (const node of nodes) {
-      if (visited.has(node.id)) continue;
-      visited.add(node.id);
-      if (node.children && node.children.length > 0) {
-        sortRecursive(node.children, visited, depth + 1);
-      }
-    }
-  };
-  sortRecursive(roots, new Set(), 0);
-
-  const aggregateCounts = (node: CategoryDTO, visited: Set<number>, depth: number): number => {
-    if (visited.has(node.id)) return 0;
-    visited.add(node.id);
-    let total = node.postCount;
-    if (depth < MAX_CATEGORY_TREE_DEPTH) {
-      for (const child of node.children ?? []) {
-        total += aggregateCounts(child, visited, depth + 1);
-      }
-    }
-    node.postCount = total;
-    return total;
-  };
-  const aggregateVisited = new Set<number>();
-  for (const root of roots) {
-    aggregateCounts(root, aggregateVisited, 0);
-  }
-
   const flat: CategoryDTO[] = [];
-  const collectFlat = (nodes: CategoryDTO[], visited: Set<number>, depth: number): void => {
+  const visited = new Set<number>();
+  const finalize = (nodes: CategoryDTO[], depth: number): number => {
+    nodes.sort(compareCategories);
+    let subtreeSum = 0;
     for (const node of nodes) {
       if (visited.has(node.id)) continue;
       visited.add(node.id);
-      flat.push({
+      const flatEntry: CategoryDTO = {
         id: node.id,
         slug: node.slug,
         name: node.name,
@@ -154,13 +127,19 @@ export function buildCategoryTree(
         parentId: node.parentId,
         sortOrder: node.sortOrder,
         postCount: node.postCount,
-      });
+      };
+      flat.push(flatEntry);
+      let total = node.postCount;
       if (depth < MAX_CATEGORY_TREE_DEPTH && node.children?.length) {
-        collectFlat(node.children, visited, depth + 1);
+        total += finalize(node.children, depth + 1);
       }
+      node.postCount = total;
+      flatEntry.postCount = total;
+      subtreeSum += total;
     }
+    return subtreeSum;
   };
-  collectFlat(roots, new Set(), 0);
+  finalize(roots, 0);
 
   return { flat, tree: roots };
 }

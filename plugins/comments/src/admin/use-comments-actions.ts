@@ -1,4 +1,5 @@
 import { toastApiError } from "@openrin/admin-runtime";
+import { useAdminBatchDelete } from "@openrin/blog-admin";
 import type {
   AdminCommentDTO,
   CommentBatchAction,
@@ -94,49 +95,55 @@ export function useCommentsActions(params: {
     }
   }
 
+  const { runBatchMutation } = useAdminBatchDelete<
+    AdminCommentDTO,
+    { affectedIds: number[]; affectedCount: number }
+  >();
+
   async function runBatch(action: CommentBatchAction) {
-    const ids = batch.selectedItems.value.map((item) => item.id);
-    if (ids.length === 0 || batch.busy.value) return;
-    batch.busy.value = true;
-    try {
-      const res = await commentsApi.batchComments({ ids, action });
-      const affected = new Set(res.affectedIds.length > 0 ? res.affectedIds : ids);
-      let shrunkBy = 0;
-      if (action === "delete") {
-        items.value = items.value
-          .filter((item) => !affected.has(item.id))
-          .map((item) =>
-            item.parentId !== null && affected.has(item.parentId)
-              ? { ...item, parentId: null }
-              : item,
-          );
-        shrunkBy = res.affectedCount || affected.size;
-        toast.success(t("adminComments.batchDeleted", { count: res.affectedCount }));
-      } else {
-        const nextStatus: CommentStatus = action === "approve" ? "approved" : "rejected";
-        if (filter.value && filter.value !== nextStatus) {
-          const prevLen = items.value.length;
-          items.value = items.value.filter((item) => !affected.has(item.id));
-          shrunkBy = prevLen - items.value.length;
+    let shrunkBy = 0;
+    await runBatchMutation({
+      items,
+      batch,
+      execute: (ids) => commentsApi.batchComments({ ids, action }),
+      applyResult: (res, affected) => {
+        if (action === "delete") {
+          items.value = items.value
+            .filter((item) => !affected.has(item.id))
+            .map((item) =>
+              item.parentId !== null && affected.has(item.parentId)
+                ? { ...item, parentId: null }
+                : item,
+            );
+          shrunkBy = res.affectedCount || affected.size;
         } else {
-          items.value = items.value.map((item) =>
-            affected.has(item.id) ? { ...item, status: nextStatus } : item,
-          );
+          const nextStatus: CommentStatus = action === "approve" ? "approved" : "rejected";
+          if (filter.value && filter.value !== nextStatus) {
+            const prevLen = items.value.length;
+            items.value = items.value.filter((item) => !affected.has(item.id));
+            shrunkBy = prevLen - items.value.length;
+          } else {
+            items.value = items.value.map((item) =>
+              affected.has(item.id) ? { ...item, status: nextStatus } : item,
+            );
+          }
         }
-        toast.success(
-          t(action === "approve" ? "adminComments.batchApproved" : "adminComments.batchRejected", {
-            count: res.affectedCount,
-          }),
-        );
-      }
-      batch.clearSelection();
-      if (selectedEntryId.value !== null) void loadEntrySummaries(true);
-      if (shrunkBy > 0) await onAfterListShrink?.(shrunkBy);
-    } catch (err) {
-      toastApiError(err, t("common.error"));
-    } finally {
-      batch.busy.value = false;
-    }
+      },
+      successMessage: (res) =>
+        t(
+          action === "delete"
+            ? "adminComments.batchDeleted"
+            : action === "approve"
+              ? "adminComments.batchApproved"
+              : "adminComments.batchRejected",
+          { count: res.affectedCount },
+        ),
+      onAfterSuccess: async () => {
+        if (selectedEntryId.value !== null) void loadEntrySummaries(true);
+        if (shrunkBy > 0) await onAfterListShrink?.(shrunkBy);
+      },
+      errorMessage: () => t("common.error"),
+    });
   }
 
   async function confirmBatchReject() {

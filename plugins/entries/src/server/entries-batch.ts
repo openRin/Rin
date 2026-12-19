@@ -25,13 +25,13 @@ import {
   translateEntryToLocale,
 } from "../ai/translate-entry.ts";
 
-export { createStaleRendersRouter, handlePatchTranslationRender } from "./entries-stale-renders.ts";
+import {
+  assertCanManageEntries,
+  createStaleRendersRouter,
+  handlePatchTranslationRender,
+} from "./entries-stale-renders.ts";
 
-function assertCanManageEntries(role: Parameters<typeof hasPermission>[0]): void {
-  if (!hasPermission(role, "entries:manage:any") && !hasPermission(role, "entries:manage:own")) {
-    throw new AppError("FORBIDDEN", 403, "entries.insufficientPermission");
-  }
-}
+export { createStaleRendersRouter, handlePatchTranslationRender };
 
 export function createTranslateBatchRouter(): Router<ServerEnv> {
   const app = new Router<ServerEnv>();
@@ -239,11 +239,8 @@ export function createTranslateBatchRouter(): Router<ServerEnv> {
     validateJson(BatchTranslateStepSchema, "ai.invalidTranslatePayload"),
     async (c) => {
       const user = c.get("user")!;
+      assertCanManageEntries(user.role);
       const isAny = hasPermission(user.role, "entries:manage:any");
-      const isOwn = hasPermission(user.role, "entries:manage:own");
-      if (!isAny && !isOwn) {
-        throw new AppError("FORBIDDEN", 403, "entries.insufficientPermission");
-      }
 
       const input = c.req.valid<InferOutput<typeof BatchTranslateStepSchema>>("json");
       const rawDb = c.get("rawDb");

@@ -24,16 +24,17 @@ import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validationErrorResponse } from "@openrin/server/errors";
 import { parseIdParam } from "@openrin/server/utils";
 
+export function assertCanManageEntries(role: Parameters<typeof hasPermission>[0]): void {
+  if (!hasPermission(role, "entries:manage:any") && !hasPermission(role, "entries:manage:own")) {
+    throw new AppError("FORBIDDEN", 403, "entries.insufficientPermission");
+  }
+}
+
 export function createStaleRendersRouter(): Router<ServerEnv> {
   const app = new Router<ServerEnv>();
   app.get("/", async (c) => {
     const user = c.get("user")!;
-    if (
-      !hasPermission(user.role, "entries:manage:any") &&
-      !hasPermission(user.role, "entries:manage:own")
-    ) {
-      throw new AppError("FORBIDDEN", 403, "entries.insufficientPermission");
-    }
+    assertCanManageEntries(user.role);
 
     const rawTargetVersion = Number.parseInt(c.req.query("targetVersion") ?? "", 10);
     const targetVersion =
@@ -57,6 +58,10 @@ export function createStaleRendersRouter(): Router<ServerEnv> {
     const db = c.get("db");
     const isAny = hasPermission(user.role, "entries:manage:any");
     const authorFilter = isAny ? sql`` : sql` AND e.author_id = ${user.id}`;
+    const cols = summaryOnly
+      ? sql`e.id AS entry_id, e.slug, t.locale, t.title, t.render_version, t.render_mode`
+      : sql`e.id AS entry_id, e.slug, t.locale, t.title, t.content_md, t.render_version, t.render_mode`;
+    const fromJoin = sql`FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id`;
     const rows = await queryAll<{
       entry_id: number;
       slug: string;
@@ -67,9 +72,7 @@ export function createStaleRendersRouter(): Router<ServerEnv> {
       render_mode: string;
     }>(
       db,
-      summaryOnly
-        ? sql`SELECT e.id AS entry_id, e.slug, t.locale, t.title, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_mode = 'edge-fallback'${authorFilter} UNION SELECT e.id AS entry_id, e.slug, t.locale, t.title, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_version < ${targetVersion}${authorFilter}${limitClause}`
-        : sql`SELECT e.id AS entry_id, e.slug, t.locale, t.title, t.content_md, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_mode = 'edge-fallback'${authorFilter} UNION SELECT e.id AS entry_id, e.slug, t.locale, t.title, t.content_md, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_version < ${targetVersion}${authorFilter}${limitClause}`,
+      sql`SELECT ${cols} ${fromJoin} WHERE t.render_mode = 'edge-fallback'${authorFilter} UNION SELECT ${cols} ${fromJoin} WHERE t.render_version < ${targetVersion}${authorFilter}${limitClause}`,
     );
 
     const items: StaleRenderItemDTO[] = rows.map((r) => ({

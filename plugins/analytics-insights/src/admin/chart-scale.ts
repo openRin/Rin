@@ -149,34 +149,29 @@ export function computeNiceTicks(
         ticks: raws.map((rawValue) => ({ value: toLogValue(rawValue), rawValue })),
       };
     }
-    let raws: number[];
+    let raws: number[] | undefined;
     if (maxRaw <= 3) {
-      const top = Math.max(1, Math.ceil(maxRaw));
-      raws = Array.from({ length: top + 1 }, (_, i) => i);
-    } else if (maxRaw <= 10) {
-      raws = [0, 1, 3, 10];
-    } else if (maxRaw <= 30) {
-      raws = [0, 3, 10, 30];
-    } else if (maxRaw <= 100) {
-      raws = [0, 10, 30, 100];
+      raws = Array.from({ length: Math.max(1, Math.ceil(maxRaw)) + 1 }, (_, i) => i);
     } else {
+      raws = (
+        [
+          [10, [0, 1, 3, 10]],
+          [30, [0, 3, 10, 30]],
+          [100, [0, 10, 30, 100]],
+        ] as const
+      ).find(([limit]) => maxRaw <= limit)?.[1]
+        ? [...(maxRaw <= 10 ? [0, 1, 3, 10] : maxRaw <= 30 ? [0, 3, 10, 30] : [0, 10, 30, 100])]
+        : undefined;
+    }
+    if (!raws) {
       const exp = Math.ceil(Math.log10(maxRaw));
       const threeBand = 3 * 10 ** (exp - 1);
       const top = maxRaw <= threeBand ? threeBand : 10 ** exp;
-      raws = [0];
-      for (let e = 1; e < exp; e += 1) {
-        raws.push(10 ** e);
-      }
+      raws = [0, ...Array.from({ length: Math.max(0, exp - 1) }, (_, i) => 10 ** (i + 1))];
       if (raws.at(-1) !== top) raws.push(top);
       if (raws.length > 5) {
         const stride = Math.ceil((raws.length - 1) / 4);
-        const thinned = [0];
-        for (let i = stride; i < raws.length - 1; i += stride) {
-          const val = raws[i];
-          if (val !== undefined) thinned.push(val);
-        }
-        thinned.push(top);
-        raws = thinned;
+        raws = [0, ...raws.slice(stride, -1).filter((_, i) => i % stride === 0), top];
       }
     }
     const ticks = raws.map((rawValue) => ({ value: toLogValue(rawValue), rawValue }));

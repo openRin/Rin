@@ -2,11 +2,9 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import {
-  extractReferencedMediaKeys,
-  listMediaWithReferenceCountsAndS3,
-  runMediaRefsBackfillChunk,
-} from "../../plugins/media/src/lib/media-usage.ts";
+import { listMediaWithReferenceCountsAndS3 } from "../../plugins/media/src/lib/media-listing.ts";
+import { extractReferencedMediaKeys } from "../../plugins/media/src/lib/media-refs.ts";
+import { runMediaRefsBackfillChunk } from "../../plugins/media/src/lib/media-usage-backfill.ts";
 import { createSqliteD1Mock } from "./d1-mock.ts";
 
 function setupDb() {

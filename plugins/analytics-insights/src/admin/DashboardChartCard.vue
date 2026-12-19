@@ -95,9 +95,7 @@ const { theme, tooltip, tooltipPos, handlePointer, clearHover } = useCanvasChart
             @pointerleave="clearHover"
           />
           <div v-if="!hasData" class="rin-insights-empty">
-            <span class="rin-text" data-size="xs" data-tone="muted">
-              {{ t("adminInsights.emptyChart") }}
-            </span>
+            <span class="rin-text" data-size="xs" data-tone="muted">{{ t("adminInsights.emptyChart") }}</span>
           </div>
         </div>
 
@@ -116,39 +114,36 @@ const { theme, tooltip, tooltipPos, handlePointer, clearHover } = useCanvasChart
     </RinColumn>
 
     <Teleport to="body">
-      <div
+      <RinCard
         v-if="tooltip"
         ref="tooltipRef"
+        padding="sm"
         class="rin-insights-tooltip"
         :style="{ left: `${tooltipPos.left}px`, top: `${tooltipPos.top}px` }"
         aria-hidden="true"
       >
-        <div class="rin-insights-tooltip-head rin-insights-numeric">
+        <RinRow align="center" justify="between" :gap="3" class="rin-insights-tooltip-head rin-insights-numeric">
           <span>{{ tooltip.timeLabel }}</span>
-          <span v-if="tooltip.totalLabel" class="rin-insights-tooltip-total">
-            {{ tooltip.totalLabel }}
-          </span>
-        </div>
-        <div class="rin-insights-tooltip-rows">
-          <div
+          <span v-if="tooltip.totalLabel" class="rin-text" data-size="xs" data-tone="muted">{{ tooltip.totalLabel }}</span>
+        </RinRow>
+        <RinColumn :gap="1">
+          <RinRow
             v-for="row in tooltip.rows"
             :key="row.id"
+            align="center"
+            justify="between"
+            :gap="3"
             class="rin-insights-tooltip-row"
             :data-selected="row.selected"
           >
-            <span class="rin-insights-tooltip-series">
-              <span
-                class="rin-insights-tooltip-dot"
-                :style="{ backgroundColor: row.color }"
-              />
+            <RinRow align="center" :gap="1" class="rin-insights-tooltip-series">
+              <span class="rin-insights-tooltip-dot" :style="{ backgroundColor: row.color }" />
               <span class="rin-insights-tooltip-name">{{ row.name }}</span>
-            </span>
-            <span class="rin-insights-tooltip-val rin-insights-numeric">
-              {{ row.formattedValue }}
-            </span>
-          </div>
-        </div>
-      </div>
+            </RinRow>
+            <span class="rin-insights-tooltip-val rin-insights-numeric">{{ row.formattedValue }}</span>
+          </RinRow>
+        </RinColumn>
+      </RinCard>
     </Teleport>
   </RinCard>
 </template>

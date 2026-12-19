@@ -1,4 +1,8 @@
 import type { SupportedLocale } from "@openrin/contracts";
+import type {
+  NotificationEventDefinition,
+  NotificationEventTemplate,
+} from "@openrin/plugin-kernel/server";
 
 const EXCERPT_MAX_CHARS = 120;
 
@@ -90,5 +94,43 @@ export function extractCommentVars(
       options.anchorCommentId ? commentId : undefined,
     ),
     adminUrl: buildAdminCommentsUrl(ctx.siteOrigin, options.pending),
+  };
+}
+
+export const COMMENT_SAMPLE_BASE = {
+  entrySlug: "hello-rin",
+  entryTitle: "Hello Rin",
+  entryType: "post",
+};
+
+type LocalePair = Record<SupportedLocale, readonly [string, string]>;
+export type CommentEventSpec = {
+  id: string;
+  audience: "admin" | "recipient";
+  meta: LocalePair;
+  templates: LocalePair;
+  variables: readonly string[];
+  extractOpts: Parameters<typeof extractCommentVars>[2];
+  sample: Record<string, unknown>;
+};
+
+export function defineCommentEvent(spec: CommentEventSpec): NotificationEventDefinition {
+  const i18n = {} as Record<SupportedLocale, { name: string; description: string }>;
+  const defaultTemplates = {} as Record<SupportedLocale, NotificationEventTemplate>;
+  for (const loc of ["zh-CN", "zh-TW", "en", "ja"] as const) {
+    i18n[loc] = { name: spec.meta[loc][0], description: spec.meta[loc][1] };
+    defaultTemplates[loc] = { subject: spec.templates[loc][0], body: spec.templates[loc][1] };
+  }
+  return {
+    id: spec.id,
+    name: i18n.en.name,
+    description: i18n.en.description,
+    audience: spec.audience,
+    i18n,
+    variables: spec.variables,
+    defaultTemplate: defaultTemplates.en,
+    defaultTemplates,
+    extractVars: (payload, ctx) => extractCommentVars(payload, ctx, spec.extractOpts),
+    samplePayload: spec.sample,
   };
 }
