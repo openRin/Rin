@@ -71,8 +71,10 @@ export function createCommentDrawer(options: CommentDrawerOptions): CommentDrawe
       btn?.setAttribute("aria-expanded", String(expanded));
   };
 
+  const isSectionInDrawer = () => openState || closeTimer !== null || body.contains(rootSection);
+
   const getScrollState = () => {
-    if (openState) return { inCommentsZone: false, deepInComments: false };
+    if (isSectionInDrawer()) return { inCommentsZone: false, deepInComments: false };
     const headerOffset = getHeaderScrollOffset();
     const vh = window.innerHeight || document.documentElement?.clientHeight || 0;
     const rect = rootSection.getBoundingClientRect();
@@ -149,6 +151,9 @@ export function createCommentDrawer(options: CommentDrawerOptions): CommentDrawe
   const finalizeClose = (restoreFocus: boolean) => {
     closeTimer = null;
     restoreSection();
+    const vh = window.innerHeight || document.documentElement?.clientHeight || 0;
+    const rect = rootSection.getBoundingClientRect();
+    commentsVisible = rect.top < vh && rect.bottom > 0;
     backdrop.hidden = true;
     panel.hidden = true;
     panel.style.transform = "";
@@ -244,6 +249,7 @@ export function createCommentDrawer(options: CommentDrawerOptions): CommentDrawe
     typeof IntersectionObserver !== "undefined"
       ? new IntersectionObserver(
           (entries) => {
+            if (isSectionInDrawer()) return;
             commentsVisible = entries.some((entry) => entry.isIntersecting);
             updateFab();
           },
