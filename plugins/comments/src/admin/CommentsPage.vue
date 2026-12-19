@@ -186,7 +186,6 @@ const {
         :menu-items="getCommentMenuItems(c)"
         @item-click="batch.handleItemClick(c.id, $event)"
         @toggle-select="(checked, ev) => batch.toggleItem(c.id, checked, ev)"
-        @open-entry-comments="openEntryComments"
         @approve="moderate(c.id, 'approved')"
       />
     </AdminListState>

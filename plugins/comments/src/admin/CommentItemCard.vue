@@ -12,8 +12,9 @@ import {
   RinRow,
 } from "@openrin/ui";
 import { Check, FileText } from "lucide-vue-next";
+import { computed } from "vue";
 
-defineProps<{
+const props = defineProps<{
   comment: AdminCommentDTO;
   selectedEntryId: number | null;
   selecting: boolean;
@@ -26,11 +27,15 @@ defineProps<{
 const emit = defineEmits<{
   itemClick: [event: MouseEvent];
   toggleSelect: [checked: boolean, event: MouseEvent];
-  openEntryComments: [entryId: number];
   approve: [];
 }>();
 
 const { t } = useAdminI18n();
+
+const entryPublicHref = computed(() => {
+  const slug = encodeURIComponent(props.comment.entrySlug);
+  return props.comment.entryType === "page" ? `/${slug}` : `/post/${slug}`;
+});
 </script>
 
 <template>
@@ -61,16 +66,18 @@ const { t } = useAdminI18n();
             >
               {{ statusLabel(comment.status) }}
             </RinBadge>
-            <button
-              v-if="selectedEntryId === null"
-              type="button"
+            <a
+              v-if="selectedEntryId === null && comment.entrySlug"
+              :href="entryPublicHref"
+              target="_blank"
+              rel="noopener noreferrer"
               class="admin-comment-entry-link"
-              :title="t('adminComments.viewEntryComments')"
-              @click.stop="emit('openEntryComments', comment.entryId)"
+              :title="t('adminComments.viewEntry')"
+              @click.stop
             >
               <FileText :size="12" />
               <span>{{ t("adminComments.onEntry", { title: comment.entryTitle }) }}</span>
-            </button>
+            </a>
           </RinRow>
           <p class="rin-text" data-size="sm" style="white-space: pre-wrap; word-break: break-word;">
             {{ comment.content }}
@@ -113,6 +120,7 @@ const { t } = useAdminI18n();
   color: var(--rin-text-muted);
   font: inherit;
   font-size: inherit;
+  text-decoration: none;
   cursor: pointer;
   transition: color 0.15s ease;
 

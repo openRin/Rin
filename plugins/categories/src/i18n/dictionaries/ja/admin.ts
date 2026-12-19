@@ -29,5 +29,6 @@ export const categoriesAdmin = {
     deleteDesc:
       "「{{name}}」を削除しますか？紐づく記事は未分類になり、子カテゴリーは1つ上の階層に移動します。",
     openPublic: "公開ページを表示",
+    visitPage: "カテゴリーを表示",
   },
 } as const;

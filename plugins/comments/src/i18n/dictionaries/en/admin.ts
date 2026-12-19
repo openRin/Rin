@@ -25,6 +25,7 @@ export const commentsAdmin = {
     filterByEntry: "Filter by entry",
     allEntries: "All entries",
     editEntry: "Edit Entry",
+    viewEntry: "View Entry",
     commentsCount: "{{count}} comment(s)",
     pendingCount: "{{count}} pending",
     latestCommentAt: "Latest comment {{time}}",

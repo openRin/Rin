@@ -51,6 +51,7 @@ export const friendsAdmin = {
     localizeQueued: "已提交背景佇列，正在分批下載 {{count}} 個友鏈頭像到媒體庫",
     dragToReorder: "拖曳排序",
     reorderFailed: "調整友鏈排序失敗",
+    visitPage: "造訪友鏈頁",
   },
   adminSettings: {
     friendsAutoAccept: "自動通過友鏈申請",

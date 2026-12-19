@@ -20,6 +20,7 @@ export interface CommentDTO {
 export interface AdminCommentDTO extends CommentDTO {
   entrySlug: string;
   entryTitle: string;
+  entryType?: "post" | "page";
   guestEmail: string;
 }
 

@@ -25,6 +25,7 @@ export const commentsAdmin = {
     filterByEntry: "筛选文章",
     allEntries: "全部文章",
     editEntry: "编辑文章",
+    viewEntry: "查看文章",
     commentsCount: "{{count}} 条评论",
     pendingCount: "{{count}} 条待审核",
     latestCommentAt: "最近评论于 {{time}}",

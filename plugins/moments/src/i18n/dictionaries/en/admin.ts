@@ -14,6 +14,7 @@ export const momentsAdmin = {
     saveFailed: "Failed to save moment",
     batchDelete: "Delete",
     batchDeleted: "Deleted {{count}} moment(s)",
+    visitPage: "View Moments",
   },
   adminConfirm: {
     deleteMomentTitle: "Delete moment",

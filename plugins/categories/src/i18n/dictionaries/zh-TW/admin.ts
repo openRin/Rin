@@ -28,5 +28,6 @@ export const categoriesAdmin = {
     deleteTitle: "刪除分類",
     deleteDesc: "確定刪除「{{name}}」？該分類下的文章將取消關聯，子分類會自動上移一層。",
     openPublic: "檢視分類頁",
+    visitPage: "瀏覽分類頁",
   },
 } as const;

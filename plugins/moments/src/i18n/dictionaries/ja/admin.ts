@@ -14,6 +14,7 @@ export const momentsAdmin = {
     saveFailed: "保存に失敗しました",
     batchDelete: "一括削除",
     batchDeleted: "{{count}} 件のつぶやきを削除しました",
+    visitPage: "つぶやきを表示",
   },
   adminConfirm: {
     deleteMomentTitle: "つぶやきを削除",

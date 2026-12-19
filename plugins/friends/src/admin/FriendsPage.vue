@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useTopbarPublicLink } from "@openrin/admin-runtime";
 import { AdminBatchBar, AdminBatchControls, AdminListState } from "@openrin/admin-ui";
 import { RinButton, RinColumn, RinRow } from "@openrin/ui";
 import { Activity, Check, Download, FileText, Plus, Trash2, X } from "lucide-vue-next";
@@ -45,6 +46,13 @@ const {
   onDrop,
   onDragEnd,
 } = useFriendsPage();
+
+useTopbarPublicLink(() => ({
+  href: "/friends",
+  label: t("adminFriends.visitPage"),
+  title: t("adminFriends.visitPage"),
+  icon: "external-link",
+}));
 </script>
 
 <template>

@@ -15,6 +15,7 @@ export interface AdminCommentRow {
   id: number;
   entry_id: number;
   entry_slug: string;
+  entry_type?: "post" | "page";
   entry_title: string;
   parent_id: number | null;
   user_id: number | null;
@@ -75,6 +76,7 @@ export function mapAdminCommentRow(r: AdminCommentRow): AdminCommentDTO {
     entryId: r.entry_id,
     entrySlug: r.entry_slug,
     entryTitle: r.entry_title,
+    entryType: r.entry_type ?? "post",
     parentId: r.parent_id,
     authorName: r.user_display_name ?? (r.guest_name || "Guest"),
     authorAvatar: r.user_avatar ?? null,

@@ -52,6 +52,7 @@ export const friendsAdmin = {
     localizeQueued: "Queued background avatar download for {{count}} friend link(s)",
     dragToReorder: "Drag to reorder",
     reorderFailed: "Failed to reorder friend link",
+    visitPage: "View Friends Page",
   },
   adminSettings: {
     friendsAutoAccept: "Auto-approve friend applications",

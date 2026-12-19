@@ -14,6 +14,7 @@ export const momentsAdmin = {
     saveFailed: "保存动态失败",
     batchDelete: "批量删除",
     batchDeleted: "已删除 {{count}} 条动态",
+    visitPage: "访问动态页",
   },
   adminConfirm: {
     deleteMomentTitle: "删除动态",

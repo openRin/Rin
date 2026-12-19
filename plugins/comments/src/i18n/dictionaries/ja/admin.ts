@@ -25,6 +25,7 @@ export const commentsAdmin = {
     filterByEntry: "記事で絞り込み",
     allEntries: "すべての記事",
     editEntry: "記事を編集",
+    viewEntry: "記事を表示",
     commentsCount: "{{count}} 件のコメント",
     pendingCount: "{{count}} 件の承認待ち",
     latestCommentAt: "最新コメント {{time}}",

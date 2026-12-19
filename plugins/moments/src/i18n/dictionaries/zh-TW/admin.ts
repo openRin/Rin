@@ -14,6 +14,7 @@ export const momentsAdmin = {
     saveFailed: "儲存動態失敗",
     batchDelete: "批次刪除",
     batchDeleted: "已刪除 {{count}} 則動態",
+    visitPage: "造訪動態頁",
   },
   adminConfirm: {
     deleteMomentTitle: "刪除動態",
