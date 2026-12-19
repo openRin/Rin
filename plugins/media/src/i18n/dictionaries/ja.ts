@@ -11,6 +11,7 @@ export const mediaAdmin = {
     filterAll: "すべて ({{count}})",
     filterEntry: "記事 ({{count}})",
     filterBranding: "サイト・アバター ({{count}})",
+    filterFriend: "リンク ({{count}})",
     filterUnused: "未使用 ({{count}})",
     unused: "未使用",
     emptyUnused: "未使用のメディアファイルはありません",

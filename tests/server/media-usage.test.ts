@@ -158,7 +158,7 @@ describe("listMediaWithReferenceCountsAndS3", () => {
 
     // Asset 1: user_avatar + entry 1 + moment 1 + friend 1 + site.avatar = 5
     expect(byId.get(1)?.referenceCount).toBe(5);
-    expect(byId.get(1)?.categories).toEqual(["entry", "branding"]);
+    expect(byId.get(1)?.categories).toEqual(["entry", "branding", "friend"]);
 
     // Asset 2 (extensionless): entry 1 + comment 1 = 2
     expect(byId.get(2)?.referenceCount).toBe(2);

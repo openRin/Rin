@@ -180,6 +180,11 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
         if (typeof row.id === "number") affectedIds.push(row.id);
       }
     }
+    if (input.action === "delete" && affectedIds.length > 0) {
+      for (const batch of chunkArray(affectedIds, 20)) {
+        await Promise.all(batch.map((id) => syncAvatarRefs(c, id, "")));
+      }
+    }
     const cacheEpoch = parseCacheEpochFromBatchResult(
       batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }> | undefined,
     );

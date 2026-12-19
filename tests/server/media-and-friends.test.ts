@@ -181,7 +181,7 @@ describe("Media categories, multi-source reference tags, and friend avatar Turns
     expect(mediaRes.status).toBe(200);
     const items = ((await mediaRes.json()) as { items: MediaAssetDTO[] }).items;
     expect(items).toHaveLength(1);
-    expect(items[0]!.categories).toEqual([]);
+    expect(items[0]!.categories).toEqual(["friend"]);
     expect(items[0]!.references).toEqual([
       { kind: "friend", id: createdFriend.id, label: "Alice Blog" },
     ]);

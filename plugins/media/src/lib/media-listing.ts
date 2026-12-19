@@ -12,6 +12,7 @@ import { resolveTaskQueue } from "@openrin/server/bindings";
 import type { StoredStorageConfig } from "@openrin/server/settings-store";
 import { encodeStorageKey } from "@openrin/server/storage";
 import { enqueueTask } from "@openrin/server/task-queue";
+import { extractReferencedMediaKeys } from "./media-refs.ts";
 
 interface RawMediaRow {
   id: number;
@@ -197,6 +198,9 @@ export async function listMediaWithReferenceCountsAndS3(
       ) {
         categories.push("branding");
       }
+      if (references.some((ref) => ref.kind === "friend" || ref.kind === "friends_notice")) {
+        categories.push("friend");
+      }
 
       return {
         id: row.id,
@@ -249,8 +253,47 @@ export async function listMediaWithReferenceCountsAndS3(
           .bind(...chunk),
       );
     }
-    const results = await batchStatements(rawDb, stmts, 50);
+    const friendsStmt = rawDb.prepare(
+      "SELECT id, name, avatar_url FROM friends WHERE avatar_url != ''",
+    );
+    let results: D1Result<unknown>[];
+    let friendRows: Array<{ id: number; name: string; avatar_url: string }> = [];
+    try {
+      results = await batchStatements(rawDb, [...stmts, friendsStmt], 50);
+      friendRows = (results.pop()?.results ?? []) as Array<{
+        id: number;
+        name: string;
+        avatar_url: string;
+      }>;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes("no such table: friends")) {
+        throw err;
+      }
+      results = await batchStatements(rawDb, stmts, 50);
+    }
+
     const seenPerAsset = mediaRows.map(() => new Set<string>());
+    const pushRef = (
+      mediaKey: string,
+      refKind: MediaReferenceKind,
+      refId: number,
+      refLabel: string,
+    ) => {
+      const assetIdxs = keyToAssetIdxs.get(mediaKey);
+      if (!assetIdxs) return;
+      const dedupeKey = `${refKind}:${refId}:${refLabel}`;
+      for (const assetIdx of assetIdxs) {
+        if (seenPerAsset[assetIdx]!.has(dedupeKey)) continue;
+        seenPerAsset[assetIdx]!.add(dedupeKey);
+        refsByAsset[assetIdx]!.push({
+          kind: refKind,
+          ...(refId > 0 ? { id: refId } : {}),
+          label: refLabel,
+        });
+      }
+    };
+
     for (const res of results) {
       for (const r of (res.results ?? []) as Array<{
         media_key: string;
@@ -258,18 +301,13 @@ export async function listMediaWithReferenceCountsAndS3(
         ref_id: number;
         ref_label: string;
       }>) {
-        const assetIdxs = keyToAssetIdxs.get(r.media_key);
-        if (!assetIdxs) continue;
-        const dedupeKey = `${r.ref_kind}:${r.ref_id}:${r.ref_label}`;
-        for (const assetIdx of assetIdxs) {
-          if (seenPerAsset[assetIdx]!.has(dedupeKey)) continue;
-          seenPerAsset[assetIdx]!.add(dedupeKey);
-          refsByAsset[assetIdx]!.push({
-            kind: r.ref_kind,
-            ...(r.ref_id > 0 ? { id: r.ref_id } : {}),
-            label: r.ref_label,
-          });
-        }
+        pushRef(r.media_key, r.ref_kind, r.ref_id, r.ref_label);
+      }
+    }
+    for (const f of friendRows) {
+      if (!f.avatar_url) continue;
+      for (const mediaKey of extractReferencedMediaKeys([f.avatar_url])) {
+        pushRef(mediaKey, "friend", f.id, f.name);
       }
     }
   };
