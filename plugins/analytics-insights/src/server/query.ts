@@ -8,7 +8,7 @@ import type {
 import { BLOG_SETTING_KEYS, matchEntryPermalinkPath } from "@openrin/blog-core/contracts";
 import { AppError } from "@openrin/server/errors";
 import {
-  buildStorageStatsFromRows,
+  buildStorageStatsFromTierCounts,
   parseCompactionStateJson,
   readBucketStorageStats,
 } from "../core/compactor-stats.ts";
@@ -214,6 +214,24 @@ function buildMetricChart(
   return { total: grandTotal, series };
 }
 
+function collectTopPageKeysForTitles(rows: readonly BucketRow[]): string[] {
+  const visitTotals = new Map<string, number>();
+  const commentTotals = new Map<string, number>();
+  for (const row of rows) {
+    if (row.dim_key === OTHER_KEY) continue;
+    const val = Number(row.total ?? 0);
+    if (val <= 0) continue;
+    const map = row.metric === METRIC.VISIT ? visitTotals : commentTotals;
+    map.set(row.dim_key, (map.get(row.dim_key) ?? 0) + val);
+  }
+  const topKeys = new Set<string>();
+  for (const map of [visitTotals, commentTotals]) {
+    const ranked = [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, MAX_SERIES_PER_CHART);
+    for (const [key] of ranked) topKeys.add(key);
+  }
+  return [...topKeys];
+}
+
 export async function queryAnalyticsTimeseries(
   db: D1Database,
   params: {
@@ -244,9 +262,9 @@ export async function queryAnalyticsTimeseries(
 
   const dimension = GROUP_BY_DIMENSION[groupBy];
   let rows: BucketRow[] = [];
-  let storage: ReturnType<typeof buildStorageStatsFromRows>;
+  let storage: ReturnType<typeof buildStorageStatsFromTierCounts>;
   try {
-    const [tsRes, stateRes, tierRes] = await db.batch([
+    const [tsRes, stateRes] = await db.batch([
       db
         .prepare(
           "SELECT (CAST(bucket_ts AS INTEGER) / CAST(? AS INTEGER)) * CAST(? AS INTEGER) AS slot_ts, metric, dim_key, SUM(count) AS total " +
@@ -258,14 +276,15 @@ export async function queryAnalyticsTimeseries(
       db
         .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
         .bind(BLOG_SETTING_KEYS.ANALYTICS_INSIGHTS_STATE),
-      db.prepare("SELECT tier, COUNT(*) AS cnt FROM analytics_buckets GROUP BY tier"),
     ]);
     rows = (tsRes?.results ?? []) as BucketRow[];
     const state = parseCompactionStateJson(
       (stateRes?.results?.[0] as { value_json?: string } | undefined)?.value_json,
     );
-    const tierRows = (tierRes?.results ?? []) as Array<{ tier: number; cnt: number }>;
-    storage = buildStorageStatsFromRows(tierRows, state);
+    storage = buildStorageStatsFromTierCounts(
+      state.tierCounts ?? { fine5m: 0, hourly1h: 0, daily1d: 0 },
+      state,
+    );
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     if (!msg.includes("no such table: analytics_buckets")) {
@@ -276,7 +295,7 @@ export async function queryAnalyticsTimeseries(
 
   const titleMap =
     groupBy === "page"
-      ? await resolvePageTitles(db, [...new Set(rows.map((r) => r.dim_key))])
+      ? await resolvePageTitles(db, collectTopPageKeysForTitles(rows))
       : new Map<string, string>();
 
   return {

@@ -47,6 +47,33 @@ CREATE INDEX IF NOT EXISTS media_references_ref_idx ON media_references (ref_kin
     ownedTables: ["media_assets"],
     sql: `ALTER TABLE media_assets ADD COLUMN blurhash TEXT DEFAULT '' NOT NULL;`,
   },
+  {
+    name: "0003_media_perf_indexes.sql",
+    ownedTables: ["media_assets", "media_variants"],
+    sql: `DROP INDEX IF EXISTS media_variants_asset_idx;
+DROP INDEX IF EXISTS media_assets_url_idx;
+CREATE INDEX IF NOT EXISTS media_assets_url_meta_idx ON media_assets (url, blurhash, width, height);
+CREATE INDEX IF NOT EXISTS media_variants_key_idx ON media_variants (key);
+CREATE INDEX IF NOT EXISTS media_assets_missing_blurhash_idx ON media_assets (id, mime_type, uploader_id) WHERE blurhash = '';
+CREATE VIEW IF NOT EXISTS v_media_url_metadata AS
+SELECT
+  a.url AS asset_url,
+  a.blurhash,
+  a.width AS asset_width,
+  a.height AS asset_height,
+  v.id AS variant_id,
+  v.asset_id,
+  v.preset,
+  v.width AS variant_width,
+  v.height AS variant_height,
+  v.key AS variant_key,
+  v.url AS variant_url,
+  v.mime_type AS variant_mime_type,
+  v.size_bytes AS variant_size_bytes,
+  v.created_at AS variant_created_at
+FROM media_assets a
+LEFT JOIN media_variants v ON v.asset_id = a.id;`,
+  },
 ];
 
 export default MEDIA_MIGRATIONS;

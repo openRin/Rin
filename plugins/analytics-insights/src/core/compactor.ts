@@ -1,6 +1,7 @@
 import type { AnalyticsCompactResponseDTO } from "@openrin/blog-core/contracts";
 import {
   buildStorageStatsFromRows,
+  extractTierCountsFromRows,
   isMissingTableError,
   parseCompactionStateJson,
   readBucketStorageStats,
@@ -30,15 +31,19 @@ export {
   readCompactionState,
 };
 
+const ALL_DIMENSIONS_SQL = `${DIMENSION.TOTAL}, ${DIMENSION.PAGE}, ${DIMENSION.REGION}, ${DIMENSION.IP}`;
+
 let lastOpportunisticCheckMs = 0;
 
 function prepareCardinalityFoldStatements(
   db: D1Database,
+  tiers: readonly number[],
   dimensions: readonly number[],
   cap5m: number,
   cap1h: number,
   cap1d: number,
 ): [D1PreparedStatement, D1PreparedStatement] {
+  const tierPlaceholders = tiers.map(() => "?").join(", ");
   const dimPlaceholders = dimensions.map(() => "?").join(", ");
   const insertStmt = db
     .prepare(
@@ -46,7 +51,7 @@ function prepareCardinalityFoldStatements(
          SELECT tier, dimension, bucket_ts, metric, count,
                 ROW_NUMBER() OVER (PARTITION BY tier, dimension, bucket_ts, metric ORDER BY count DESC, dim_key ASC) AS rn
          FROM analytics_buckets
-         WHERE dimension IN (${dimPlaceholders}) AND dim_key != ?
+         WHERE tier IN (${tierPlaceholders}) AND dimension IN (${dimPlaceholders}) AND dim_key != ?
        )
        INSERT INTO analytics_buckets (tier, dimension, bucket_ts, metric, dim_key, count)
        SELECT tier, dimension, bucket_ts, metric, ?, SUM(count)
@@ -55,7 +60,7 @@ function prepareCardinalityFoldStatements(
        GROUP BY tier, dimension, bucket_ts, metric
        ON CONFLICT(tier, dimension, bucket_ts, metric, dim_key) DO UPDATE SET count = analytics_buckets.count + excluded.count`,
     )
-    .bind(...dimensions, OTHER_KEY, OTHER_KEY, cap5m, cap1h, cap1d);
+    .bind(...tiers, ...dimensions, OTHER_KEY, OTHER_KEY, cap5m, cap1h, cap1d);
 
   const deleteStmt = db
     .prepare(
@@ -63,14 +68,14 @@ function prepareCardinalityFoldStatements(
          SELECT rowid, tier,
                 ROW_NUMBER() OVER (PARTITION BY tier, dimension, bucket_ts, metric ORDER BY count DESC, dim_key ASC) AS rn
          FROM analytics_buckets
-         WHERE dimension IN (${dimPlaceholders}) AND dim_key != ?
+         WHERE tier IN (${tierPlaceholders}) AND dimension IN (${dimPlaceholders}) AND dim_key != ?
        )
        DELETE FROM analytics_buckets
        WHERE rowid IN (
          SELECT rowid FROM ranked WHERE rn > CASE tier WHEN 0 THEN ? WHEN 1 THEN ? ELSE ? END
        )`,
     )
-    .bind(...dimensions, OTHER_KEY, cap5m, cap1h, cap1d);
+    .bind(...tiers, ...dimensions, OTHER_KEY, cap5m, cap1h, cap1d);
 
   return [insertStmt, deleteStmt];
 }
@@ -93,6 +98,7 @@ export async function compactAnalyticsBuckets(
   try {
     const [foldInsertStmt, foldDeleteStmt] = prepareCardinalityFoldStatements(
       db,
+      [TIER.FINE_5M, TIER.HOURLY_1H],
       [DIMENSION.PAGE, DIMENSION.IP],
       CARDINALITY_CAP[TIER.FINE_5M],
       CARDINALITY_CAP[TIER.HOURLY_1H],
@@ -104,28 +110,34 @@ export async function compactAnalyticsBuckets(
         .prepare(
           "INSERT INTO analytics_buckets (tier, dimension, bucket_ts, metric, dim_key, count) " +
             "SELECT ?, dimension, (CAST(bucket_ts AS INTEGER) / 3600) * 3600, metric, dim_key, SUM(count) " +
-            "FROM analytics_buckets WHERE tier = ? AND bucket_ts < ? " +
+            `FROM analytics_buckets WHERE tier = ? AND dimension IN (${ALL_DIMENSIONS_SQL}) AND bucket_ts < ? ` +
             "GROUP BY dimension, (CAST(bucket_ts AS INTEGER) / 3600) * 3600, metric, dim_key " +
             "ON CONFLICT(tier, dimension, bucket_ts, metric, dim_key) DO UPDATE SET count = analytics_buckets.count + excluded.count",
         )
         .bind(TIER.HOURLY_1H, TIER.FINE_5M, cutoff5m),
       db
-        .prepare("DELETE FROM analytics_buckets WHERE tier = ? AND bucket_ts < ?")
+        .prepare(
+          `DELETE FROM analytics_buckets WHERE tier = ? AND dimension IN (${ALL_DIMENSIONS_SQL}) AND bucket_ts < ?`,
+        )
         .bind(TIER.FINE_5M, cutoff5m),
       db
         .prepare(
           "INSERT INTO analytics_buckets (tier, dimension, bucket_ts, metric, dim_key, count) " +
             "SELECT ?, dimension, (CAST(bucket_ts AS INTEGER) / 86400) * 86400, metric, dim_key, SUM(count) " +
-            "FROM analytics_buckets WHERE tier = ? AND bucket_ts < ? " +
+            `FROM analytics_buckets WHERE tier = ? AND dimension IN (${ALL_DIMENSIONS_SQL}) AND bucket_ts < ? ` +
             "GROUP BY dimension, (CAST(bucket_ts AS INTEGER) / 86400) * 86400, metric, dim_key " +
             "ON CONFLICT(tier, dimension, bucket_ts, metric, dim_key) DO UPDATE SET count = analytics_buckets.count + excluded.count",
         )
         .bind(TIER.DAILY_1D, TIER.HOURLY_1H, cutoff1h),
       db
-        .prepare("DELETE FROM analytics_buckets WHERE tier = ? AND bucket_ts < ?")
+        .prepare(
+          `DELETE FROM analytics_buckets WHERE tier = ? AND dimension IN (${ALL_DIMENSIONS_SQL}) AND bucket_ts < ?`,
+        )
         .bind(TIER.HOURLY_1H, cutoff1h),
       db
-        .prepare("DELETE FROM analytics_buckets WHERE tier = ? AND bucket_ts < ?")
+        .prepare(
+          `DELETE FROM analytics_buckets WHERE tier = ? AND dimension IN (${ALL_DIMENSIONS_SQL}) AND bucket_ts < ?`,
+        )
         .bind(TIER.DAILY_1D, cutoff1d),
       foldInsertStmt,
       foldDeleteStmt,
@@ -140,9 +152,29 @@ export async function compactAnalyticsBuckets(
     let tierRows = (batch1Results[7]?.results ?? []) as Array<{ tier: number; cnt: number }>;
     let totalRows = tierRows.reduce((sum, r) => sum + Number(r.cnt ?? 0), 0);
 
+    if (rolled1hTo1d > 0) {
+      const [fold1dInsertStmt, fold1dDeleteStmt] = prepareCardinalityFoldStatements(
+        db,
+        [TIER.DAILY_1D],
+        [DIMENSION.PAGE, DIMENSION.IP],
+        CARDINALITY_CAP[TIER.FINE_5M],
+        CARDINALITY_CAP[TIER.HOURLY_1H],
+        CARDINALITY_CAP[TIER.DAILY_1D],
+      );
+      const dailyFoldRes = await db.batch([
+        fold1dInsertStmt,
+        fold1dDeleteStmt,
+        db.prepare("SELECT tier, COUNT(*) AS cnt FROM analytics_buckets GROUP BY tier"),
+      ]);
+      foldedTailRows += Number(dailyFoldRes[1]?.meta?.changes ?? 0);
+      tierRows = (dailyFoldRes[2]?.results ?? []) as Array<{ tier: number; cnt: number }>;
+      totalRows = tierRows.reduce((sum, r) => sum + Number(r.cnt ?? 0), 0);
+    }
+
     if (totalRows > MAX_TOTAL_ROWS) {
       const [tightInsertStmt, tightDeleteStmt] = prepareCardinalityFoldStatements(
         db,
+        [TIER.FINE_5M, TIER.HOURLY_1H, TIER.DAILY_1D],
         [DIMENSION.IP],
         TIGHT_IP_CAP,
         TIGHT_IP_CAP,
@@ -168,9 +200,11 @@ export async function compactAnalyticsBuckets(
     }
 
     const totalPruned = prunedExpired + foldedTailRows + prunedOverflowRows;
+    const tierCounts = extractTierCountsFromRows(tierRows);
     const nextState: AnalyticsCompactionState = {
       lastCompactedAt: new Date(nowSec * 1000).toISOString(),
       lastPrunedRows: totalPruned,
+      tierCounts,
     };
     await writeCompactionState(db, nextState);
 

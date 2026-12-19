@@ -102,12 +102,12 @@ export async function startBatchMediaCompressJob(
   return job;
 }
 
-export async function recordCompressOutcome(
+export function prepareRecordCompressOutcomeStatement(
   db: D1Database,
   jobId: string,
   outcome: "completed" | "skipped" | "failed",
   stats?: { generatedVariants?: number; savedBytes?: number; errorMessage?: string },
-): Promise<void> {
+): D1PreparedStatement {
   const nowIso = new Date().toISOString();
   const cInc = outcome === "completed" ? 1 : 0;
   const sInc = outcome === "skipped" ? 1 : 0;
@@ -115,7 +115,7 @@ export async function recordCompressOutcome(
   const vInc = Math.max(0, Math.round(stats?.generatedVariants ?? 0));
   const bInc = Math.max(0, Math.round(stats?.savedBytes ?? 0));
 
-  await db
+  return db
     .prepare(
       "UPDATE site_settings SET value_json = json_set(value_json, " +
         "'$.completed', json_extract(value_json, '$.completed') + ?, " +
@@ -152,6 +152,14 @@ export async function recordCompressOutcome(
       nowIso,
       BLOG_SETTING_KEYS.MEDIA_COMPRESS_JOB,
       jobId,
-    )
-    .run();
+    );
+}
+
+export async function recordCompressOutcome(
+  db: D1Database,
+  jobId: string,
+  outcome: "completed" | "skipped" | "failed",
+  stats?: { generatedVariants?: number; savedBytes?: number; errorMessage?: string },
+): Promise<void> {
+  await prepareRecordCompressOutcomeStatement(db, jobId, outcome, stats).run();
 }

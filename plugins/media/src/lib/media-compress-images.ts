@@ -11,7 +11,11 @@ import { resolveImagesBinding, resolveR2Bucket } from "@openrin/server/bindings"
 import { isGenericBinaryMime, sniffImageMimeFromBytes } from "@openrin/server/image-mime";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "@openrin/server/settings-store";
 import { fetchS3Object } from "@openrin/server/storage";
-import { type IncomingMediaVariant, recordCompressOutcome } from "./media-compress-job.ts";
+import {
+  type IncomingMediaVariant,
+  prepareRecordCompressOutcomeStatement,
+  recordCompressOutcome,
+} from "./media-compress-job.ts";
 import { storeMediaVariants } from "./media-compress-variants.ts";
 
 export async function compressAssetWithImagesBinding(
@@ -26,11 +30,11 @@ export async function compressAssetWithImagesBinding(
   savedBytes: number;
 }> {
   try {
-    const [assetRes, s3Res, existingRes] = await db.batch([
+    const [assetRes, settingsRes, existingRes] = await db.batch([
       db.prepare("SELECT * FROM media_assets WHERE id = ? LIMIT 1").bind(assetId),
       db
-        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
-        .bind(SETTING_KEYS.STORAGE_S3),
+        .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?)")
+        .bind(SETTING_KEYS.STORAGE_S3, SETTING_KEYS.R2_CACHE_CONFIG),
       db.prepare("SELECT COUNT(*) AS cnt FROM media_variants WHERE asset_id = ?").bind(assetId),
     ]);
 
@@ -62,13 +66,28 @@ export async function compressAssetWithImagesBinding(
       return { ok: false, skipped: true, generatedVariants: 0, savedBytes: 0 };
     }
 
+    const settingRows = (settingsRes?.results ?? []) as Array<{
+      key: string;
+      value_json?: string;
+    }>;
     let s3Cfg: StoredStorageConfig = DEFAULT_STORAGE_S3;
-    const rawS3 = (s3Res?.results?.[0] as { value_json?: string } | undefined)?.value_json;
+    const rawS3 = settingRows.find((r) => r.key === SETTING_KEYS.STORAGE_S3)?.value_json;
     if (rawS3) {
       try {
         s3Cfg = { ...DEFAULT_STORAGE_S3, ...(JSON.parse(rawS3) as Partial<StoredStorageConfig>) };
       } catch {
         s3Cfg = DEFAULT_STORAGE_S3;
+      }
+    }
+    let rawR2Cache: unknown = null;
+    const rawCacheJson = settingRows.find(
+      (r) => r.key === SETTING_KEYS.R2_CACHE_CONFIG,
+    )?.value_json;
+    if (rawCacheJson) {
+      try {
+        rawR2Cache = JSON.parse(rawCacheJson) as unknown;
+      } catch {
+        rawR2Cache = null;
       }
     }
 
@@ -105,10 +124,18 @@ export async function compressAssetWithImagesBinding(
         if (detected) {
           await storeMediaVariants(env, db, asset, [], {
             s3Cfg,
+            rawR2Cache,
+            skipAssetVerify: true,
             detectedMimeType: detected.mimeType,
+            ...(opts?.jobId
+              ? {
+                  extraStatements: [
+                    prepareRecordCompressOutcomeStatement(db, opts.jobId, "skipped"),
+                  ],
+                }
+              : {}),
           });
-        }
-        if (opts?.jobId) {
+        } else if (opts?.jobId) {
           await recordCompressOutcome(db, opts.jobId, "skipped");
         }
         return { ok: true, skipped: true, generatedVariants: 0, savedBytes: 0 };
@@ -196,12 +223,22 @@ export async function compressAssetWithImagesBinding(
       savedBytes += item.saved;
     }
 
+    let recordedInBatch = false;
     if (incoming.length > 0 || (origWidth > 0 && origHeight > 0) || detectedMimeType) {
+      const outcomeStmt = opts?.jobId
+        ? prepareRecordCompressOutcomeStatement(db, opts.jobId, "completed", {
+            generatedVariants: incoming.length,
+            savedBytes,
+          })
+        : undefined;
       const stored = await storeMediaVariants(env, db, asset, incoming, {
         s3Cfg,
+        rawR2Cache,
+        skipAssetVerify: true,
         sourceWidth: origWidth > 0 ? origWidth : undefined,
         sourceHeight: origHeight > 0 ? origHeight : undefined,
         detectedMimeType,
+        ...(outcomeStmt ? { extraStatements: [outcomeStmt] } : {}),
       });
       if (incoming.length > 0 && stored.length === 0) {
         if (opts?.jobId) {
@@ -209,9 +246,10 @@ export async function compressAssetWithImagesBinding(
         }
         return { ok: true, skipped: true, generatedVariants: 0, savedBytes: 0 };
       }
+      recordedInBatch = Boolean(outcomeStmt);
     }
 
-    if (opts?.jobId) {
+    if (opts?.jobId && !recordedInBatch) {
       await recordCompressOutcome(db, opts.jobId, "completed", {
         generatedVariants: incoming.length,
         savedBytes,

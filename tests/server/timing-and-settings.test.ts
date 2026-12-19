@@ -18,6 +18,9 @@ async function setupServerTestEnv() {
       "utf8",
     ),
   );
+  sqlite.exec(
+    readFileSync(resolve(import.meta.dir, "../../migrations/0005_media_variants.sql"), "utf8"),
+  );
 
   const now = new Date().toISOString();
   const passwordHash = await hashPassword("admin123456");
@@ -410,6 +413,9 @@ describe("Server-Timing headers and admin settings D1 RTT optimization", () => {
         resolve(import.meta.dir, "../../migrations/0002_entry_translation_order.sql"),
         "utf8",
       ),
+    );
+    sqlite.exec(
+      readFileSync(resolve(import.meta.dir, "../../migrations/0005_media_variants.sql"), "utf8"),
     );
     const rawD1 = createSqliteD1Mock(sqlite);
     const sessionCalls: Array<string | undefined> = [];

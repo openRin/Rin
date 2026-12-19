@@ -119,6 +119,31 @@ export function extractReferencedMediaKeys(texts: Iterable<string | null | undef
   return [...keys];
 }
 
+const MULTI_ROW_INSERT_CHUNK = 20;
+
+export function buildMultiRowMediaRefInsertStatements(
+  rawDb: D1Database,
+  rows: ReadonlyArray<{ key: string; kind: MediaReferenceKind; id: number; label: string }>,
+): D1PreparedStatement[] {
+  const stmts: D1PreparedStatement[] = [];
+  for (let i = 0; i < rows.length; i += MULTI_ROW_INSERT_CHUNK) {
+    const chunk = rows.slice(i, i + MULTI_ROW_INSERT_CHUNK);
+    const valuesSql = chunk.map(() => "(?, ?, ?, ?)").join(", ");
+    const params: (string | number)[] = [];
+    for (const r of chunk) {
+      params.push(r.key, r.kind, r.id, r.label);
+    }
+    stmts.push(
+      rawDb
+        .prepare(
+          `INSERT OR IGNORE INTO media_references (media_key, ref_kind, ref_id, ref_label) VALUES ${valuesSql}`,
+        )
+        .bind(...params),
+    );
+  }
+  return stmts;
+}
+
 export function prepareMediaRefSyncStatements(
   rawDb: D1Database,
   refKind: MediaReferenceKind,
@@ -137,25 +162,36 @@ export function prepareMediaRefSyncStatements(
   }
   const keys = extractReferencedMediaKeys(texts);
   if (keys.length === 0) return stmts;
-  for (const key of keys) {
-    if (refKind === "entry" && options?.entrySlug) {
-      stmts.push(
-        rawDb
-          .prepare(
-            "INSERT OR IGNORE INTO media_references (media_key, ref_kind, ref_id, ref_label) SELECT ?, 'entry', id, ? FROM entries WHERE slug = ? LIMIT 1",
-          )
-          .bind(key, refLabel, options.entrySlug),
-      );
-    } else {
-      stmts.push(
-        rawDb
-          .prepare(
-            "INSERT OR IGNORE INTO media_references (media_key, ref_kind, ref_id, ref_label) VALUES (?, ?, ?, ?)",
-          )
-          .bind(key, refKind, refId, refLabel),
-      );
+  if (refKind === "entry" && options?.entrySlug) {
+    for (let i = 0; i < keys.length; i += MULTI_ROW_INSERT_CHUNK) {
+      const chunk = keys.slice(i, i + MULTI_ROW_INSERT_CHUNK);
+      if (chunk.length === 1) {
+        stmts.push(
+          rawDb
+            .prepare(
+              "INSERT OR IGNORE INTO media_references (media_key, ref_kind, ref_id, ref_label) SELECT ?, 'entry', id, ? FROM entries WHERE slug = ? LIMIT 1",
+            )
+            .bind(chunk[0]!, refLabel, options.entrySlug),
+        );
+      } else {
+        const unionSql = chunk.map(() => "SELECT ? AS media_key").join(" UNION ALL ");
+        stmts.push(
+          rawDb
+            .prepare(
+              `INSERT OR IGNORE INTO media_references (media_key, ref_kind, ref_id, ref_label) SELECT v.media_key, 'entry', e.id, ? FROM (SELECT id FROM entries WHERE slug = ? LIMIT 1) e CROSS JOIN (${unionSql}) AS v`,
+            )
+            .bind(refLabel, options.entrySlug, ...chunk),
+        );
+      }
     }
+    return stmts;
   }
+  stmts.push(
+    ...buildMultiRowMediaRefInsertStatements(
+      rawDb,
+      keys.map((key) => ({ key, kind: refKind, id: refId, label: refLabel })),
+    ),
+  );
   return stmts;
 }
 

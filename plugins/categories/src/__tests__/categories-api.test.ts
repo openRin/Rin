@@ -17,6 +17,7 @@ const ROOT_MIGRATIONS = [
   "0000_init.sql",
   "0001_moment_translations.sql",
   "0002_entry_translation_order.sql",
+  "0005_media_variants.sql",
   "0006_plugin_storage.sql",
   "0011_entry_password.sql",
   "0012_entry_pinned_at.sql",

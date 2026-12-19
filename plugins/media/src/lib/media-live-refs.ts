@@ -13,8 +13,22 @@ export const SETTING_KEY_TO_KIND: Record<string, MediaReferenceKind> = {
   "friends.notice": "friends_notice",
 };
 
-export const LIVE_SETTINGS_SQL =
-  "SELECT key, value_json FROM site_settings WHERE key IN ('site.avatar', 'site.avatar_variants', 'site.favicon', 'site.favicon_variants', 'site.footer', 'friends.notice') OR (key != 'storage.s3' AND (instr(value_json, '/') > 0 OR instr(value_json, '.') > 0))";
+const EXCLUDED_LIVE_SETTING_KEYS_SQL = [
+  "storage.s3",
+  "media.compress_job",
+  "media.url_rewrite_job",
+  "media.refs_indexed",
+  "media.refs_backfilling",
+  "ai.translate_job",
+  "analytics.insights.state",
+  "r2.cache_config",
+  "modules.states",
+  "cache.epoch",
+]
+  .map((k) => `'${k}'`)
+  .join(", ");
+
+export const LIVE_SETTINGS_SQL = `SELECT key, value_json FROM site_settings WHERE key IN ('site.avatar', 'site.avatar_variants', 'site.favicon', 'site.favicon_variants', 'site.footer', 'friends.notice') OR (key NOT IN (${EXCLUDED_LIVE_SETTING_KEYS_SQL}) AND (instr(value_json, '/') > 0 OR instr(value_json, '.') > 0))`;
 
 export interface LiveLightweightMediaRef {
   mediaKey: string;

@@ -68,9 +68,7 @@ export function applyTagPlanRows(params: {
 
 export async function loadCategorySlugs(db: D1Database): Promise<string[]> {
   try {
-    const res = await db
-      .prepare("SELECT slug FROM categories ORDER BY sort_order ASC, id ASC")
-      .all<{ slug: string }>();
+    const res = await db.prepare("SELECT slug FROM categories").all<{ slug: string }>();
     return (res.results ?? []).map((r) => r.slug).filter(Boolean);
   } catch (err) {
     if (isMissingTableError(err)) return [];

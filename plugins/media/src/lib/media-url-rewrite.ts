@@ -48,6 +48,9 @@ export async function runMediaUrlRewriteChunk(
 ): Promise<{ done: boolean; updatedCount: number }> {
   const stage: MediaUrlRewriteStage = data.stage ?? "assets";
   const offset = Math.max(0, Math.floor(Number(data.offset ?? 0)));
+  const useKeyset =
+    typeof data.afterId === "number" && Number.isFinite(data.afterId) && data.afterId >= 0;
+  const afterId = useKeyset ? Math.floor(data.afterId!) : undefined;
   let targetHost = normalizeHttpUrl(data.targetHost ?? "");
   if (data.targetHost === undefined) {
     const row = await db
@@ -67,6 +70,7 @@ export async function runMediaUrlRewriteChunk(
     const rewriteOpts = { targetHost, oldHosts, siteOrigin };
     let nextStage: MediaUrlRewriteStage | null = null;
     let nextOffset = 0;
+    let nextAfterId = 0;
 
     if (stage === "assets" || stage === "variants") {
       const res = await runAssetsOrVariantsStage(
@@ -75,29 +79,34 @@ export async function runMediaUrlRewriteChunk(
         offset,
         targetHost,
         oldHostsSet,
+        afterId,
       );
       updatedCount += res.updated;
       nextStage = res.hasMore ? stage : stage === "assets" ? "variants" : "light";
-      nextOffset = res.hasMore ? offset + 80 : 0;
+      nextOffset = res.hasMore ? (useKeyset ? 0 : offset + 80) : 0;
+      nextAfterId = res.hasMore ? (res.lastId ?? afterId ?? 0) : 0;
     } else if (stage === "light") {
       updatedCount += await runLightStage(db, rewriteOpts);
       nextStage = "moments";
     } else if (stage === "moments") {
-      const res = await runMomentsStage(db, offset, rewriteOpts);
+      const res = await runMomentsStage(db, offset, rewriteOpts, afterId);
       updatedCount += res.updated;
       nextStage = res.hasMore ? "moments" : "comments";
-      nextOffset = res.hasMore ? offset + 25 : 0;
+      nextOffset = res.hasMore ? (useKeyset ? 0 : offset + 25) : 0;
+      nextAfterId = res.hasMore ? (res.lastId ?? afterId ?? 0) : 0;
     } else if (stage === "comments") {
-      const res = await runCommentsStage(db, offset, rewriteOpts);
+      const res = await runCommentsStage(db, offset, rewriteOpts, afterId);
       updatedCount += res.updated;
       nextStage = res.hasMore ? "comments" : "entries";
-      nextOffset = res.hasMore ? offset + 40 : 0;
+      nextOffset = res.hasMore ? (useKeyset ? 0 : offset + 40) : 0;
+      nextAfterId = res.hasMore ? (res.lastId ?? afterId ?? 0) : 0;
     } else {
-      const res = await runEntriesStage(db, offset, rewriteOpts);
+      const res = await runEntriesStage(db, offset, rewriteOpts, afterId);
       updatedCount += res.updated;
       if (res.hasMore) {
         nextStage = "entries";
-        nextOffset = offset + 15;
+        nextOffset = useKeyset ? 0 : offset + 15;
+        nextAfterId = res.lastId ?? afterId ?? 0;
       }
     }
 
@@ -119,6 +128,7 @@ export async function runMediaUrlRewriteChunk(
         data: {
           stage: nextStage,
           offset: nextOffset,
+          afterId: nextAfterId,
           targetHost,
           oldHosts: [...oldHostsSet],
           siteOrigin,

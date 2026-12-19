@@ -1,7 +1,14 @@
 import { buildEntryPath, getPostPermalinkFormatFromSite } from "@openrin/blog-core/contracts";
-import { fetchSiteContextFast } from "@openrin/blog-core/fast-reader";
+import { fetchSiteContextFast, isMissingTableError } from "@openrin/blog-core/fast-reader";
+import {
+  DEFAULT_R2_CACHE_CONFIG,
+  normalizeR2CacheConfig,
+  type R2CacheConfig,
+} from "@openrin/contracts";
+import { SETTING_KEYS } from "@openrin/core";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { type RinEnv, resolveMirrorBucket } from "@openrin/server";
+import { safeJsonParse } from "@openrin/server/utils";
 import {
   buildCorePaths,
   buildMomentsPaths,
@@ -13,8 +20,6 @@ import {
   applyTagPlanRows,
   chunkIds,
   collectHintEntryIds,
-  loadCategorySlugs,
-  loadMomentsCount,
   MOMENTS_MIRROR_KEY_RE,
 } from "./plan-queries.ts";
 import { readMirrorManifest, resolveMirrorDb } from "./storage.ts";
@@ -27,6 +32,47 @@ export interface PreparedMirrorPlan {
   keysToDelete: string[];
   baseKeys: string[];
   entryKeys: Record<string, string[]>;
+  r2Cache?: R2CacheConfig;
+}
+
+function parseR2CacheFromSettingResult(res: D1Result<unknown> | undefined): R2CacheConfig {
+  const rawJson = (res?.results?.[0] as { value_json?: string } | undefined)?.value_json;
+  if (!rawJson) return DEFAULT_R2_CACHE_CONFIG;
+  const parsed = safeJsonParse<unknown>(rawJson, null);
+  return parsed ? normalizeR2CacheConfig(parsed) : DEFAULT_R2_CACHE_CONFIG;
+}
+
+function prepareR2CacheStatement(db: D1Database): D1PreparedStatement {
+  return db
+    .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+    .bind(SETTING_KEYS.R2_CACHE_CONFIG);
+}
+
+async function runBatchWithOptionalTables(
+  db: D1Database,
+  baseStmts: D1PreparedStatement[],
+  optional: Array<{ key: "moments" | "categories"; stmt: D1PreparedStatement }>,
+): Promise<{
+  baseResults: D1Result<unknown>[];
+  optionalResults: Partial<Record<"moments" | "categories", D1Result<unknown>>>;
+}> {
+  let active = [...optional];
+  while (true) {
+    try {
+      const results = await db.batch([...baseStmts, ...active.map((o) => o.stmt)]);
+      const optionalResults: Partial<Record<"moments" | "categories", D1Result<unknown>>> = {};
+      for (let i = 0; i < active.length; i += 1) {
+        optionalResults[active[i]!.key] = results[baseStmts.length + i];
+      }
+      return { baseResults: results.slice(0, baseStmts.length), optionalResults };
+    } catch (err) {
+      if (!isMissingTableError(err) || active.length === 0) throw err;
+      const msg = err instanceof Error ? err.message : String(err);
+      const next = active.filter((o) => !msg.toLowerCase().includes(`no such table: ${o.key}`));
+      if (next.length === active.length) throw err;
+      active = next;
+    }
+  }
 }
 
 export async function prepareMirrorPlan(
@@ -41,17 +87,41 @@ export async function prepareMirrorPlan(
   const manifest = hint.scope === "full" ? null : await readMirrorManifest(mirror.bucket);
 
   if (hint.scope === "full" || !manifest) {
-    const prev = await readMirrorManifest(mirror.bucket);
-    const site = await fetchSiteContextFast(db);
-    const permalinkFormat = getPostPermalinkFormatFromSite(site);
-    const [entriesRes, tagsRes] = await db.batch([
-      db.prepare(
-        `SELECT id, slug, type, listed, published_at, updated_at FROM entries WHERE ${PUBLISHED_SQL}`,
-      ),
-      db.prepare(
-        `SELECT t.slug, COUNT(DISTINCT e.id) AS cnt FROM tags t INNER JOIN entry_tags et ON et.tag_id = t.id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL} GROUP BY t.slug`,
-      ),
+    const [prev, site] = await Promise.all([
+      hint.scope === "full" ? readMirrorManifest(mirror.bucket) : Promise.resolve(null),
+      fetchSiteContextFast(db),
     ]);
+    const permalinkFormat = getPostPermalinkFormatFromSite(site);
+    const optionalStmts: Array<{ key: "moments" | "categories"; stmt: D1PreparedStatement }> = [];
+    if (site.modules.moments) {
+      optionalStmts.push({
+        key: "moments",
+        stmt: db.prepare("SELECT COUNT(*) AS cnt FROM moments"),
+      });
+    }
+    if (site.modules.categories) {
+      optionalStmts.push({
+        key: "categories",
+        stmt: db.prepare("SELECT slug FROM categories"),
+      });
+    }
+    const {
+      baseResults: [entriesRes, tagsRes, cacheRes],
+      optionalResults,
+    } = await runBatchWithOptionalTables(
+      db,
+      [
+        db.prepare(
+          `SELECT id, slug, type, listed, published_at, updated_at FROM entries WHERE type IN ('post', 'page') AND ${PUBLISHED_SQL}`,
+        ),
+        db.prepare(
+          `SELECT t.slug, COUNT(*) AS cnt FROM tags t INNER JOIN entry_tags et ON et.tag_id = t.id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL} GROUP BY t.slug`,
+        ),
+        prepareR2CacheStatement(db),
+      ],
+      optionalStmts,
+    );
+    const r2Cache = parseR2CacheFromSettingResult(cacheRes);
     const entries = (entriesRes?.results ?? []) as PublishedEntryRow[];
     const listedPosts = entries.filter((e) => e.type === "post" && Boolean(e.listed)).length;
     const { enabledLocales, defaultLocale } = site.i18n;
@@ -66,7 +136,9 @@ export async function prepareMirrorPlan(
       pathsToWrite: paths,
     });
     if (site.modules.moments) {
-      const totalMoments = await loadMomentsCount(db as unknown as D1Database);
+      const totalMoments = Number(
+        (optionalResults.moments?.results?.[0] as { cnt?: number } | undefined)?.cnt ?? 0,
+      );
       for (const p of buildMomentsPaths(
         enabledLocales,
         defaultLocale,
@@ -77,7 +149,9 @@ export async function prepareMirrorPlan(
       }
     }
     if (site.modules.categories) {
-      const catSlugs = await loadCategorySlugs(db as unknown as D1Database);
+      const catSlugs = ((optionalResults.categories?.results ?? []) as Array<{ slug: string }>)
+        .map((r) => r.slug)
+        .filter(Boolean);
       for (const slug of catSlugs) {
         for (const loc of enabledLocales) {
           paths.add(
@@ -101,6 +175,7 @@ export async function prepareMirrorPlan(
       keysToDelete,
       baseKeys: [],
       entryKeys,
+      r2Cache,
     };
   }
 
@@ -113,10 +188,22 @@ export async function prepareMirrorPlan(
   const keysToDelete = new Set<string>();
   const keySet = new Set(manifest.keys);
   const entryKeys = { ...manifest.entryKeys };
+  let r2Cache: R2CacheConfig | undefined;
 
   if (hint.scope === "moments") {
     const enabled = Boolean(site.modules.moments);
-    const totalMoments = enabled ? await loadMomentsCount(db as unknown as D1Database) : 0;
+    const {
+      baseResults: [cacheRes],
+      optionalResults,
+    } = await runBatchWithOptionalTables(
+      db,
+      [prepareR2CacheStatement(db)],
+      enabled ? [{ key: "moments", stmt: db.prepare("SELECT COUNT(*) AS cnt FROM moments") }] : [],
+    );
+    r2Cache = parseR2CacheFromSettingResult(cacheRes);
+    const totalMoments = enabled
+      ? Number((optionalResults.moments?.results?.[0] as { cnt?: number } | undefined)?.cnt ?? 0)
+      : 0;
     const plannedPaths = enabled
       ? buildMomentsPaths(enabledLocales, defaultLocale, totalMoments, MOMENTS_PAGE_SIZE)
       : [];
@@ -130,6 +217,8 @@ export async function prepareMirrorPlan(
       }
     }
   } else if (hint.scope === "friends") {
+    const cacheRes = await prepareR2CacheStatement(db).all();
+    r2Cache = parseR2CacheFromSettingResult(cacheRes);
     const enabled = Boolean(site.modules.friends);
     for (const loc of enabledLocales) {
       const p = lp("/friends", loc);
@@ -142,16 +231,19 @@ export async function prepareMirrorPlan(
       return prepareMirrorPlan(env, { scope: "full" }, d1Bookmark);
     }
     const idChunks = chunkIds(targetEntryIds);
-    const batchRes = await db.batch(
-      idChunks.map((chunk) =>
+    const batchRes = await db.batch([
+      prepareR2CacheStatement(db),
+      ...idChunks.map((chunk) =>
         db
           .prepare(
             `SELECT id, slug, type, published_at, updated_at FROM entries WHERE id IN (${chunk.map(() => "?").join(", ")}) AND ${PUBLISHED_SQL}`,
           )
           .bind(...chunk),
       ),
-    );
-    for (const res of batchRes) {
+    ]);
+    r2Cache = parseR2CacheFromSettingResult(batchRes[0]);
+    for (let i = 1; i < batchRes.length; i += 1) {
+      const res = batchRes[i];
       for (const row of (res?.results ?? []) as Array<{
         id: number;
         slug: string;
@@ -182,18 +274,31 @@ export async function prepareMirrorPlan(
     const tagStmts = idChunks.map((chunk) =>
       db
         .prepare(
-          `SELECT t.slug, COUNT(DISTINCT e.id) AS cnt FROM tags t INNER JOIN entry_tags et ON et.tag_id = t.id INNER JOIN entries e ON e.id = et.entry_id WHERE t.id IN (SELECT tag_id FROM entry_tags WHERE entry_id IN (${chunk.map(() => "?").join(", ")})) AND e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL} GROUP BY t.slug`,
+          `WITH target_tags(tag_id) AS MATERIALIZED (SELECT DISTINCT tag_id FROM entry_tags WHERE entry_id IN (${chunk.map(() => "?").join(", ")})) SELECT t.slug, COUNT(*) AS cnt FROM target_tags tt CROSS JOIN tags t ON t.id = tt.tag_id CROSS JOIN entry_tags et ON et.tag_id = tt.tag_id CROSS JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL} GROUP BY t.slug`,
         )
         .bind(...chunk),
     );
-    const batchRes = await db.batch([
-      db.prepare(
-        `SELECT COUNT(*) AS cnt FROM entries WHERE type = 'post' AND listed = 1 AND ${PUBLISHED_SQL}`,
-      ),
-      ...entryStmts,
-      ...tagStmts,
-    ]);
+    const optionalStmts: Array<{ key: "moments" | "categories"; stmt: D1PreparedStatement }> = [];
+    if (site.modules.categories) {
+      optionalStmts.push({
+        key: "categories",
+        stmt: db.prepare("SELECT slug FROM categories"),
+      });
+    }
+    const { baseResults: batchRes, optionalResults } = await runBatchWithOptionalTables(
+      db,
+      [
+        db.prepare(
+          `SELECT COUNT(*) AS cnt FROM entries WHERE type = 'post' AND listed = 1 AND ${PUBLISHED_SQL}`,
+        ),
+        prepareR2CacheStatement(db),
+        ...entryStmts,
+        ...tagStmts,
+      ],
+      optionalStmts,
+    );
     const countRow = batchRes[0];
+    r2Cache = parseR2CacheFromSettingResult(batchRes[1]);
     const entries: Array<{
       id: number;
       slug: string;
@@ -202,7 +307,7 @@ export async function prepareMirrorPlan(
       updated_at?: string | null;
     }> = [];
     for (let i = 0; i < entryStmts.length; i += 1) {
-      for (const row of (batchRes[1 + i]?.results ?? []) as Array<{
+      for (const row of (batchRes[2 + i]?.results ?? []) as Array<{
         id: number;
         slug: string;
         type: "post" | "page";
@@ -297,7 +402,7 @@ export async function prepareMirrorPlan(
       }
       for (let i = 0; i < tagStmts.length; i += 1) {
         applyTagPlanRows({
-          rows: (batchRes[1 + entryStmts.length + i]?.results ?? []) as Array<{
+          rows: (batchRes[2 + entryStmts.length + i]?.results ?? []) as Array<{
             slug: string;
             cnt?: number;
           }>,
@@ -313,7 +418,9 @@ export async function prepareMirrorPlan(
         for (const loc of enabledLocales) pathsToWrite.add(lp("/tags", loc));
       }
       if (site.modules.categories) {
-        const catSlugs = await loadCategorySlugs(db as unknown as D1Database);
+        const catSlugs = ((optionalResults.categories?.results ?? []) as Array<{ slug: string }>)
+          .map((r) => r.slug)
+          .filter(Boolean);
         for (const slug of catSlugs) {
           for (const loc of enabledLocales) pathsToWrite.add(lp(`/categories/${slug}`, loc));
         }
@@ -329,5 +436,6 @@ export async function prepareMirrorPlan(
     keysToDelete: [...keysToDelete],
     baseKeys: [...keySet],
     entryKeys,
+    ...(r2Cache ? { r2Cache } : {}),
   };
 }

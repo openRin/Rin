@@ -34,9 +34,31 @@ export interface RawMediaBlurHashLookupRow {
   height?: number | null;
 }
 
+export interface RawMediaUrlMetadataRow {
+  asset_url: string;
+  blurhash?: string | null;
+  asset_width?: number | null;
+  asset_height?: number | null;
+  variant_id?: number | null;
+  asset_id?: number | null;
+  preset?: string | null;
+  variant_width?: number | null;
+  variant_height?: number | null;
+  variant_key?: string | null;
+  variant_url?: string | null;
+  variant_mime_type?: string | null;
+  variant_size_bytes?: number | null;
+  variant_created_at?: string | null;
+}
+
 export interface MediaLookupResult {
   variantsByUrl: MediaVariantsLookup;
   blurhashByUrl: MediaBlurHashLookup;
+}
+
+function isMissingMediaViewError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /no such table:\s*(?:main\.)?v_media_url_metadata/i.test(msg);
 }
 
 export function collectCandidateMediaUrls(urls: Iterable<string | null | undefined>): string[] {
@@ -82,9 +104,61 @@ export function parseMediaVariantsLookup(
     });
     grouped.set(row.asset_url, list);
   }
+  for (const list of grouped.values()) {
+    if (list.length > 1) list.sort((a, b) => a.width - b.width);
+  }
   return buildMediaVariantsLookup(
     Array.from(grouped.entries(), ([url, variants]) => ({ url, variants })),
   );
+}
+
+export function parseUnifiedMediaMetadata(
+  rows: ReadonlyArray<RawMediaUrlMetadataRow>,
+): MediaLookupResult {
+  if (rows.length === 0) return { variantsByUrl: new Map(), blurhashByUrl: new Map() };
+  const groupedVariants = new Map<string, MediaVariantDTO[]>();
+  const metaByUrl = new Map<string, RawMediaBlurHashLookupRow>();
+
+  for (const row of rows) {
+    if (!metaByUrl.has(row.asset_url)) {
+      metaByUrl.set(row.asset_url, {
+        url: row.asset_url,
+        blurhash: row.blurhash ?? null,
+        width: row.asset_width ?? null,
+        height: row.asset_height ?? null,
+      });
+    }
+    if (row.variant_id != null && row.asset_id != null && row.variant_key && row.variant_url) {
+      const list = groupedVariants.get(row.asset_url) ?? [];
+      list.push({
+        id: row.variant_id,
+        assetId: row.asset_id,
+        preset: (row.preset ?? "") as MediaVariantPreset,
+        width: Number(row.variant_width ?? 0),
+        height: Number(row.variant_height ?? 0),
+        key: row.variant_key,
+        url: row.variant_url,
+        mimeType: row.variant_mime_type ?? "image/webp",
+        sizeBytes: Number(row.variant_size_bytes ?? 0),
+        createdAt: row.variant_created_at ?? "",
+      });
+      groupedVariants.set(row.asset_url, list);
+    }
+  }
+
+  for (const list of groupedVariants.values()) {
+    if (list.length > 1) list.sort((a, b) => a.width - b.width);
+  }
+
+  return {
+    variantsByUrl:
+      groupedVariants.size === 0
+        ? new Map()
+        : buildMediaVariantsLookup(
+            Array.from(groupedVariants.entries(), ([url, variants]) => ({ url, variants })),
+          ),
+    blurhashByUrl: parseMediaBlurHashLookup([...metaByUrl.values()]),
+  };
 }
 
 export function parseMediaBlurHashLookup(
@@ -140,7 +214,19 @@ export function buildMediaVariantsQueryStatements(
     session,
     urls,
     (placeholders) =>
-      `SELECT a.url AS asset_url, v.id, v.asset_id, v.preset, v.width, v.height, v.key, v.url, v.mime_type, v.size_bytes, v.created_at FROM media_variants v INNER JOIN media_assets a ON a.id = v.asset_id WHERE a.url IN (${placeholders}) ORDER BY v.width ASC`,
+      `SELECT a.url AS asset_url, v.id, v.asset_id, v.preset, v.width, v.height, v.key, v.url, v.mime_type, v.size_bytes, v.created_at FROM media_variants v INNER JOIN media_assets a ON a.id = v.asset_id WHERE a.url IN (${placeholders})`,
+  );
+}
+
+export function buildMediaUrlMetadataQueryStatements(
+  session: FastD1Client,
+  urls: Iterable<string | null | undefined>,
+): D1PreparedStatement[] {
+  return buildChunkedUrlStatements(
+    session,
+    urls,
+    (placeholders) =>
+      `SELECT asset_url, blurhash, asset_width, asset_height, variant_id, asset_id, preset, variant_width, variant_height, variant_key, variant_url, variant_mime_type, variant_size_bytes, variant_created_at FROM v_media_url_metadata WHERE asset_url IN (${placeholders})`,
   );
 }
 
@@ -203,14 +289,10 @@ export async function fetchMediaBlurHashesForUrls(
   }
 }
 
-export async function fetchMediaMetadataForUrls(
+async function fetchMediaMetadataLegacy(
   session: FastD1Client,
-  urls: Iterable<string | null | undefined>,
+  candidates: readonly string[],
 ): Promise<MediaLookupResult> {
-  const candidates = collectCandidateMediaUrls(urls);
-  if (candidates.length === 0) {
-    return { variantsByUrl: new Map(), blurhashByUrl: new Map() };
-  }
   const variantStmts = buildMediaVariantsQueryStatements(session, candidates);
   const blurhashStmts = buildMediaBlurHashQueryStatements(session, candidates, true);
   try {
@@ -246,6 +328,30 @@ export async function fetchMediaMetadataForUrls(
         if (!isMissingTableError(fallbackErr)) throw fallbackErr;
       }
       return { variantsByUrl, blurhashByUrl };
+    }
+    if (isMissingTableError(err)) {
+      return { variantsByUrl: new Map(), blurhashByUrl: new Map() };
+    }
+    throw err;
+  }
+}
+
+export async function fetchMediaMetadataForUrls(
+  session: FastD1Client,
+  urls: Iterable<string | null | undefined>,
+): Promise<MediaLookupResult> {
+  const candidates = collectCandidateMediaUrls(urls);
+  if (candidates.length === 0) {
+    return { variantsByUrl: new Map(), blurhashByUrl: new Map() };
+  }
+  const unifiedStmts = buildMediaUrlMetadataQueryStatements(session, candidates);
+  try {
+    return parseUnifiedMediaMetadata(
+      await runAndCollectRows<RawMediaUrlMetadataRow>(session, unifiedStmts),
+    );
+  } catch (err) {
+    if (isMissingMediaViewError(err) || isMissingBlurhashColumnError(err)) {
+      return fetchMediaMetadataLegacy(session, candidates);
     }
     if (isMissingTableError(err)) {
       return { variantsByUrl: new Map(), blurhashByUrl: new Map() };

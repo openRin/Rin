@@ -56,7 +56,7 @@ function createTagMirrorEnv(params: {
       return stmts.map((stmt) => {
         if (stmt._sql.includes("FROM site_settings")) return { results: settingsRows };
         if (stmt._sql.includes("COUNT(*) AS cnt FROM entries")) return { results: [{ cnt: 25 }] };
-        if (stmt._sql.includes("FROM tags t")) return { results: params.tags };
+        if (stmt._sql.includes("tags t")) return { results: params.tags };
         if (stmt._sql.includes("FROM entries WHERE")) {
           return {
             results: params.entries ?? [{ id: 1, slug: "hello", type: "post", listed: 1 }],

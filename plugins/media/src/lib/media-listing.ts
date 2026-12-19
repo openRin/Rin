@@ -78,16 +78,47 @@ function collectAssetLookupKeys(mediaRows: readonly RawMediaRow[]) {
   return { keyToAssetIdxs, allLookupKeys };
 }
 
-async function queryPageMediaReferences(
+function buildVariantStatements(rawDb: D1Database, mediaRows: readonly RawMediaRow[]) {
+  return chunkArray(
+    mediaRows.map((r) => r.id),
+    80,
+  ).map((chunk) =>
+    rawDb
+      .prepare(
+        `SELECT id, asset_id, preset, width, height, key, url, mime_type, size_bytes, created_at FROM media_variants WHERE asset_id IN (${chunk.map(() => "?").join(", ")})`,
+      )
+      .bind(...chunk),
+  );
+}
+
+function collectVariantsFromResults(
+  variantResults: readonly D1Result<unknown>[],
+  variantsByAsset: Map<number, MediaVariantDTO[]>,
+): void {
+  for (const res of variantResults) {
+    for (const v of (res.results ?? []) as TableRow<"media_variants">[]) {
+      const list = variantsByAsset.get(v.asset_id) ?? [];
+      list.push(toMediaVariantDto(v));
+      variantsByAsset.set(v.asset_id, list);
+    }
+  }
+  for (const list of variantsByAsset.values()) {
+    if (list.length > 1) list.sort((a, b) => a.width - b.width);
+  }
+}
+
+async function queryPageMediaReferencesAndVariants(
   rawDb: D1Database,
   mediaRows: readonly RawMediaRow[],
   refsByAsset: MediaReferenceDTO[][],
+  variantsByAsset: Map<number, MediaVariantDTO[]> | null,
 ): Promise<void> {
   const { keyToAssetIdxs, allLookupKeys } = collectAssetLookupKeys(mediaRows);
-  if (allLookupKeys.length === 0) return;
+  const variantStmts = variantsByAsset ? buildVariantStatements(rawDb, mediaRows) : [];
+  if (allLookupKeys.length === 0 && variantStmts.length === 0) return;
 
   const indexedKindsSql = INDEXED_ONLY_REF_KINDS.map((k) => `'${k}'`).join(", ");
-  const stmts = chunkArray(allLookupKeys, 80).map((chunk) =>
+  const refStmts = chunkArray(allLookupKeys, 80).map((chunk) =>
     rawDb
       .prepare(
         `SELECT media_key, ref_kind, ref_id, ref_label FROM media_references WHERE media_key IN (${chunk.map(() => "?").join(", ")}) AND ref_kind IN (${indexedKindsSql})`,
@@ -95,19 +126,49 @@ async function queryPageMediaReferences(
       .bind(...chunk),
   );
   const { usersStmt, settingsStmt, friendsStmt } = buildLiveRefStatements(rawDb);
-  let results: D1Result<unknown>[];
+  let includeVariants = variantStmts.length > 0;
+  let includeFriends = allLookupKeys.length > 0;
+  let results: D1Result<unknown>[] = [];
   let friendsRes: D1Result<unknown> | undefined;
-  try {
-    results = await batchStatements(rawDb, [...stmts, usersStmt, settingsStmt, friendsStmt], 50);
-    friendsRes = results.pop();
-  } catch (err) {
-    if (!(err instanceof Error ? err.message : String(err)).includes("no such table: friends")) {
-      throw err;
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const activeVariantStmts = includeVariants ? variantStmts : [];
+    const activeRefStmts = allLookupKeys.length > 0 ? refStmts : [];
+    const activeLiveStmts =
+      allLookupKeys.length > 0
+        ? includeFriends
+          ? [usersStmt, settingsStmt, friendsStmt]
+          : [usersStmt, settingsStmt]
+        : [];
+    const allStmts = [...activeVariantStmts, ...activeRefStmts, ...activeLiveStmts];
+    if (allStmts.length === 0) return;
+    try {
+      results = await batchStatements(rawDb, allStmts, 50);
+      break;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (includeVariants && msg.includes("no such table: media_variants")) {
+        includeVariants = false;
+      } else if (includeFriends && msg.includes("no such table: friends")) {
+        includeFriends = false;
+      } else {
+        throw err;
+      }
     }
-    results = await batchStatements(rawDb, [...stmts, usersStmt, settingsStmt], 50);
   }
-  const settingsRes = results.pop();
-  const usersRes = results.pop();
+
+  let cursor = 0;
+  if (includeVariants && variantsByAsset) {
+    collectVariantsFromResults(results.slice(0, variantStmts.length), variantsByAsset);
+    cursor = variantStmts.length;
+  }
+  if (allLookupKeys.length === 0) return;
+
+  const refEnd = cursor + refStmts.length;
+  const refResults = results.slice(cursor, refEnd);
+  const usersRes = results[refEnd];
+  const settingsRes = results[refEnd + 1];
+  friendsRes = includeFriends ? results[refEnd + 2] : undefined;
 
   const seenPerAsset = mediaRows.map(() => new Set<string>());
   const pushRef = (key: string, kind: MediaReferenceKind, id: number, label: string) => {
@@ -121,7 +182,7 @@ async function queryPageMediaReferences(
     }
   };
 
-  for (const res of results) {
+  for (const res of refResults) {
     for (const r of (res.results ?? []) as Array<{
       media_key: string;
       ref_kind: MediaReferenceKind;
@@ -224,34 +285,6 @@ export async function listMediaWithReferenceCountsAndS3(
   }
 
   const variantsByAsset = new Map<number, MediaVariantDTO[]>();
-  if (hasDimensionsCol) {
-    const variantStmts = chunkArray(
-      mediaRows.map((r) => r.id),
-      80,
-    ).map((chunk) =>
-      rawDb
-        .prepare(
-          `SELECT id, asset_id, preset, width, height, key, url, mime_type, size_bytes, created_at FROM media_variants WHERE asset_id IN (${chunk.map(() => "?").join(", ")}) ORDER BY width ASC`,
-        )
-        .bind(...chunk),
-    );
-    try {
-      const variantResults = await batchStatements(rawDb, variantStmts, 50);
-      for (const res of variantResults) {
-        for (const v of (res.results ?? []) as TableRow<"media_variants">[]) {
-          const list = variantsByAsset.get(v.asset_id) ?? [];
-          list.push(toMediaVariantDto(v));
-          variantsByAsset.set(v.asset_id, list);
-        }
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (!msg.includes("no such table: media_variants")) {
-        throw err;
-      }
-    }
-  }
-
   const refsIndexedRow = initialSettings.find((row) => row.key === "media.refs_indexed");
   const isRefsIndexed = refsIndexedRow?.value_json === "true" || refsIndexedRow?.value_json === "1";
 
@@ -272,7 +305,12 @@ export async function listMediaWithReferenceCountsAndS3(
   });
 
   if (isRefsIndexed) {
-    await queryPageMediaReferences(rawDb, mediaRows, refsByAsset);
+    await queryPageMediaReferencesAndVariants(
+      rawDb,
+      mediaRows,
+      refsByAsset,
+      hasDimensionsCol ? variantsByAsset : null,
+    );
     return buildAssetOutput();
   }
 
@@ -308,8 +346,26 @@ export async function listMediaWithReferenceCountsAndS3(
         });
       }
     }
-    await queryPageMediaReferences(rawDb, mediaRows, refsByAsset);
+    await queryPageMediaReferencesAndVariants(
+      rawDb,
+      mediaRows,
+      refsByAsset,
+      hasDimensionsCol ? variantsByAsset : null,
+    );
     return buildAssetOutput();
+  }
+
+  if (hasDimensionsCol) {
+    const variantStmts = buildVariantStatements(rawDb, mediaRows);
+    try {
+      const variantResults = await batchStatements(rawDb, variantStmts, 50);
+      collectVariantsFromResults(variantResults, variantsByAsset);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes("no such table: media_variants")) {
+        throw err;
+      }
+    }
   }
 
   const { scanLegacyMediaReferences } = await import("./media-listing-legacy.ts");

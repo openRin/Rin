@@ -637,7 +637,12 @@ describe("r2-mirror parallel fan-out chunked sync", () => {
         prepare: () => ({
           bind: () => ({}),
         }),
-        batch: async () => [{ results: [{ cnt: 25 }] }, { results: entryRows }, { results: [] }],
+        batch: async () => [
+          { results: [{ cnt: 25 }] },
+          { results: [] },
+          { results: entryRows },
+          { results: [] },
+        ],
       } as unknown as D1Database;
     };
 

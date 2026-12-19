@@ -181,6 +181,11 @@ export const mediaServerPlugin = defineServerPlugin({
       qPluginCtx.onDispose(
         queue.register("media:backfill-refs", async (data, qCtx) => {
           const offset = Number(data.offset);
+          const rawAfterId = data.afterId;
+          const afterId =
+            typeof rawAfterId === "number" && Number.isFinite(rawAfterId) && rawAfterId >= 0
+              ? rawAfterId
+              : undefined;
           const batchSize = Number(data.batchSize);
           const rawStage = typeof data.stage === "string" ? data.stage : "light";
           const stage =
@@ -194,6 +199,7 @@ export const mediaServerPlugin = defineServerPlugin({
             Number.isFinite(offset) ? offset : 0,
             Number.isFinite(batchSize) && batchSize > 0 ? batchSize : 10,
             stage,
+            afterId,
           );
         }),
       );

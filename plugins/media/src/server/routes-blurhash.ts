@@ -64,10 +64,7 @@ export function registerMediaBlurhashRoutes(app: Router<ServerEnv>): void {
     const rawAfterId = parseQueryInt(c.req.query("afterId"));
     const afterId = Number.isFinite(rawAfterId) && rawAfterId > 0 ? rawAfterId : 0;
 
-    const baseWhereParts = [
-      `mime_type IN (${RASTER_MIMES_SQL})`,
-      "(blurhash = '' OR blurhash IS NULL)",
-    ];
+    const baseWhereParts = [`mime_type IN (${RASTER_MIMES_SQL})`, "blurhash = ''"];
     const baseArgs: (string | number)[] = [];
     if (!admin) {
       baseWhereParts.push("uploader_id = ?");
