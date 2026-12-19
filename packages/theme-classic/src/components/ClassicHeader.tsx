@@ -178,8 +178,6 @@ function MobileDropdown({
         <Icon icon={Menu} size={16} />
       </button>
 
-      <div class="classic-mobile-backdrop" data-classic-menu-backdrop={menuId} aria-hidden="true" />
-
       <section
         id={menuId}
         class="classic-mobile-menu classic-shadow"

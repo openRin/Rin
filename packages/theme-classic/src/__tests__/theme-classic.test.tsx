@@ -1459,4 +1459,32 @@ describe("@openrin/theme-classic settings and palette", () => {
     );
     expect(withoutVersion).not.toContain("classic-footer-version");
   });
+  test("omits trapped mobile menu backdrop mask while keeping toggle, outside-click, and Escape close", async () => {
+    const render = { origin: "https://rin.example", pathname: "/" };
+
+    for (const headerLayout of ["classic", "compact"] as const) {
+      const site = createTestSite({ headerLayout });
+      const html = await renderHtmlDocument(
+        themeClassic.Layout({
+          site,
+          render,
+          children: null,
+        }),
+      );
+      expect(html).not.toContain("classic-mobile-backdrop");
+      expect(html).not.toContain("data-classic-menu-backdrop");
+      expect(html).toContain('data-classic-menu-toggle=""');
+      expect(html).toContain('class="classic-mobile-menu classic-shadow"');
+    }
+
+    const less = readClassicLessBundle();
+    expect(less).not.toContain(".classic-mobile-backdrop");
+    expect(less).not.toContain("body:has(.classic-mobile-menu.is-open)");
+
+    expect(BODY_ENHANCE_SCRIPT).not.toContain("data-classic-menu-backdrop");
+    expect(BODY_ENHANCE_SCRIPT).toContain("data-classic-menu-toggle");
+    expect(BODY_ENHANCE_SCRIPT).toContain("!tg.contains(ev.target)&&!menu.contains(ev.target)");
+    expect(BODY_ENHANCE_SCRIPT).toContain('ev.key==="Escape"');
+    expect(() => new Function(BODY_ENHANCE_SCRIPT)).not.toThrow();
+  });
 });
