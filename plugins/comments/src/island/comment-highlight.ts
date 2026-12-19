@@ -42,6 +42,7 @@ export function bindCommentsDelegation(handlers: {
   onParentLink: (commentId: number) => void;
   onNewComment: (anchor: HTMLElement) => void;
   onReply: (anchor: HTMLElement, target: { id: number; authorName: string }) => void;
+  onToggleSort?: (btn: HTMLElement) => void;
 }): void {
   document.addEventListener("click", (event) => {
     const target = event.target as HTMLElement | null;
@@ -55,6 +56,11 @@ export function bindCommentsDelegation(handlers: {
         event.preventDefault();
         handlers.onParentLink(id);
       }
+      return;
+    }
+    const sortBtn = target.closest<HTMLElement>("[data-rin-comments-sort-btn]");
+    if (sortBtn) {
+      handlers.onToggleSort?.(sortBtn);
       return;
     }
     const newBtn = target.closest<HTMLElement>("[data-rin-new-comment]");

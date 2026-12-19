@@ -81,6 +81,25 @@ class MiniElement extends MiniNode {
     return node;
   }
 
+  get firstChild(): MiniElement | string | null {
+    return this.children[0] ?? null;
+  }
+
+  insertBefore(node: MiniElement, ref: MiniElement | string | null): MiniElement {
+    node.parentElement = this;
+    if (ref === null) {
+      this.children.push(node);
+      return node;
+    }
+    const idx = this.children.indexOf(ref);
+    if (idx === -1) {
+      this.children.push(node);
+    } else {
+      this.children.splice(idx, 0, node);
+    }
+    return node;
+  }
+
   scrollIntoView(): void {
     this.scrolled = true;
   }

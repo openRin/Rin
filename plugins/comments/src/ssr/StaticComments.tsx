@@ -4,7 +4,7 @@ import type { SupportedLocale } from "@openrin/contracts/lite";
 import type { TranslateFn } from "@openrin/i18n/async";
 import type { SsrNode } from "@openrin/jsx";
 import { Column, Icon, Row, Text } from "@openrin/ui/ssr";
-import { MessageSquare, PenLine } from "lucide";
+import { ArrowDownWideNarrow, MessageSquare, PenLine } from "lucide";
 import { CommentThread } from "./CommentThread.tsx";
 
 interface Props {
@@ -47,6 +47,8 @@ export function StaticComments({
     }
   }
 
+  roots.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id);
+
   const emptyVisited = new Set<number>();
   return (
     <div class="rin-comments-wrap">
@@ -58,17 +60,34 @@ export function StaticComments({
               {t("comments.title")} (<span data-rin-comments-count="">{comments.length}</span>)
             </h2>
           </Row>
-          <button
-            type="button"
-            class="rin-button"
-            data-variant="secondary"
-            data-size="sm"
-            data-rin-new-comment=""
-            data-rin-island-trigger="Comments"
-          >
-            <Icon icon={PenLine} size={14} />
-            <span>{t("comments.write")}</span>
-          </button>
+          <Row gap={2} align="center">
+            {roots.length > 1 && (
+              <button
+                type="button"
+                class="rin-button rin-comments-sort-btn"
+                data-variant="ghost"
+                data-size="sm"
+                data-rin-comments-sort-btn=""
+                data-sort="newest"
+                data-rin-island-trigger="Comments"
+                aria-label={`${t("comments.sortToggleLabel")}: ${t("comments.sortNewest")}`}
+              >
+                <Icon icon={ArrowDownWideNarrow} size={14} />
+                <span>{t("comments.sortNewest")}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              class="rin-button"
+              data-variant="secondary"
+              data-size="sm"
+              data-rin-new-comment=""
+              data-rin-island-trigger="Comments"
+            >
+              <Icon icon={PenLine} size={14} />
+              <span>{t("comments.write")}</span>
+            </button>
+          </Row>
         </Row>
 
         {roots.length === 0 ? (
@@ -76,7 +95,7 @@ export function StaticComments({
             {t("comments.empty")}
           </Text>
         ) : (
-          <ol data-rin-static-comments="" class="rin-comment-list">
+          <ol data-rin-static-comments="" data-rin-comment-sort="newest" class="rin-comment-list">
             {roots.map((comment) => (
               <CommentThread
                 key={comment.id}

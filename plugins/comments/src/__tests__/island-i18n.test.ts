@@ -75,7 +75,9 @@ describe("comments plugin standalone island i18n & SSR markup", () => {
 
     expect(html).toContain('class="rin-comments-heading-icon"');
     expect(html).toContain('<h2 class="rin-comments-heading-title">');
-    expect(html).toContain('<ol data-rin-static-comments="" class="rin-comment-list">');
+    expect(html).toContain(
+      '<ol data-rin-static-comments="" data-rin-comment-sort="newest" class="rin-comment-list">',
+    );
     expect(html).toContain('<article class="rin-comment-card">');
     expect(html).toContain('<ol data-rin-comment-replies="" class="rin-comment-replies">');
     expect(html).toContain('<p class="rin-comment-body" data-rin-comment-body="">');

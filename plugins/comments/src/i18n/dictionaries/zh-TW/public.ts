@@ -17,5 +17,8 @@ export const commentsPublic = {
     approvedNotice: "評論已發佈！",
     authorBadge: "作者",
     turnstileRequired: "請先完成人機驗證",
+    sortNewest: "最新優先",
+    sortOldest: "最早優先",
+    sortToggleLabel: "切換評論排序",
   },
 } as const;

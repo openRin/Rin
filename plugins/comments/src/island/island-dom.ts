@@ -213,7 +213,18 @@ function buildCommentElement(
     {
       id: `comment-${comment.id}`,
       class: isReply ? "rin-comment-item rin-comment-reply-item" : "rin-comment-item",
-      dataset: pending ? { rinCommentItem: "", rinCommentPending: "true" } : { rinCommentItem: "" },
+      dataset: pending
+        ? {
+            rinCommentItem: "",
+            rinCommentPending: "true",
+            rinCommentTime: comment.createdAt,
+            rinCommentId: String(comment.id),
+          }
+        : {
+            rinCommentItem: "",
+            rinCommentTime: comment.createdAt,
+            rinCommentId: String(comment.id),
+          },
     },
     article,
   );
@@ -279,13 +290,17 @@ export function appendCommentToThread(
     if (root) {
       list = el("ol", {
         class: "rin-comment-list",
-        dataset: { rinStaticComments: "" },
+        dataset: { rinStaticComments: "", rinCommentSort: "newest" },
       });
       root.appendChild(list);
     }
   }
   if (list) {
-    list.appendChild(newNode);
+    if (list.dataset.rinCommentSort === "oldest") {
+      list.appendChild(newNode);
+    } else {
+      list.insertBefore(newNode, list.firstChild);
+    }
     if (shouldScroll) newNode.scrollIntoView({ behavior: "smooth", block: "nearest" });
     return true;
   }
