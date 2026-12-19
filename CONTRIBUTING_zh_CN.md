@@ -26,10 +26,14 @@ bun run dev:admin
 
 ## 目录结构
 
-- `apps/web` — Cloudflare Worker 入口、Sync Micro-JSX SSR、Pure Less 样式与零 Vue 原生 TS Islands
-- `apps/admin` — Vue 3 + Vite 8 管理后台 SPA（内置于 `/admin/`）
-- `packages/*` — 协议契约（Micro-Validator 与 Micro-Fetch `Router`）、多语言字典、Markdown 渲染与消毒、Typed Micro-DB、UI 组件库、核心逻辑、Theme SDK、内置主题（`theme-classic`）与服务端 API
-- `scripts/*` — 构建期插件拉取（`fetch-plugins.ts`）、资源组装（`assemble-admin.ts`）、Cloudflare 绑定保留（`cf-bindings.ts`）、部署脚本（`deploy-cf.ts`）与 SDK 发布工具（`sdk.ts`）
+Rin 采用零 `apps/` 的动态运行时架构，由 `@openrin/cli` 在构建期生成至 `.rin/generated/*`：
+
+- `rin.config.ts` — 声明式应用配置，组装平台插件（`@openrin/plugin-*`）、内置博客插件（`plugins/*`）与 `@openrin/theme-classic`
+- `worker-hooks.ts` — 面向贡献者仓库的轻量入口，复用 `@openrin/preset-blog` 的 Worker 生命周期钩子并接入 `@openrin/web-host`（SSR、缓存作用域、按需加载 Feeds/Sitemap 与 R2 镜像队列/变更钩子）
+- `@openrin/web-host` 与 `@openrin/admin-app` — 由 `openRin/sdk` 提供的外部化 Worker 宿主与 Vue 3 + Vite 8 管理后台 SPA 运行壳（内置于 `/admin/`）
+- `packages/*` — 博客专属包：`blog-core`（D1 快速读取、FTS/标签工具、RBAC）、`blog-admin`（后台共享工具）、`theme-classic`（默认 SSR/Pure Less 主题）以及 `preset-blog`（供精简 `rin-template` 安装使用的一体化预设）
+- `plugins/*` — 14 个内置博客插件（`entries`、`media`、`tags`、`categories`、`revisions`、`comments`、`search`、`moments`、`friends`、`analytics`、`analytics-insights`、`ai-summary`、`importer`、`r2-mirror`）
+- `scripts/*` — 维护脚本，包括 SDK 链接（`ensure-sdk.ts`、`link-local-sdk.ts`）、博客包发布与校验（`publish-blog.ts`）、部署后钩子（`deploy-hooks.ts`）、演示媒体同步（`sync-demo-media.ts`）、基准测试（`bench/`）与压测套件（`stress/`、`stress-frontend/`）
 
 详见 [架构说明](./docs/zh_CN/architecture.md)。
 

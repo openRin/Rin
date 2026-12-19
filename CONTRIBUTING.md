@@ -26,10 +26,14 @@ bun run dev:admin
 
 ## Project Layout
 
-- `apps/web` — Cloudflare Worker entrypoint, Sync Micro-JSX SSR, Pure Less styles, and zero-Vue vanilla TS Islands
-- `apps/admin` — Vue 3 + Vite 8 Admin SPA (embedded at `/admin/`)
-- `packages/*` — Shared contracts (Micro-Validator & Micro-Fetch `Router`), i18n, Markdown sanitizer/renderer, Typed Micro-DB, UI kit, Core, Theme SDK, built-in `theme-classic`, and API server
-- `scripts/*` — Build-time plugin fetcher (`fetch-plugins.ts`), asset assembler (`assemble-admin.ts`), Cloudflare binding preserver (`cf-bindings.ts`), deploy helper (`deploy-cf.ts`), and SDK publisher (`sdk.ts`)
+Rin uses a zero-`apps/` dynamic runtime architecture generated into `.rin/generated/*` by `@openrin/cli`:
+
+- `rin.config.ts` — Declarative app config assembling platform plugins (`@openrin/plugin-*`), built-in blog plugins (`plugins/*`), and `@openrin/theme-classic`
+- `worker-hooks.ts` — Thin contributor re-export of `@openrin/preset-blog` Worker lifecycle hooks wired into `@openrin/web-host` (SSR, cache scopes, lazy feeds/sitemap, and R2 Mirror queue/mutation hooks)
+- `@openrin/web-host` & `@openrin/admin-app` — Externalized Worker host and Vue 3 + Vite 8 Admin SPA shells provided by `openRin/sdk` (embedded at `/admin/`)
+- `packages/*` — Blog-specific packages: `blog-core` (D1 fast-readers, FTS/tag helpers, RBAC), `blog-admin` (shared Admin helpers), `theme-classic` (default SSR/Pure Less theme), and `preset-blog` (all-in-one preset for thin `rin-template` installs)
+- `plugins/*` — 14 built-in blog plugins (`entries`, `media`, `tags`, `categories`, `revisions`, `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`, `r2-mirror`)
+- `scripts/*` — Maintainer scripts for SDK linking (`ensure-sdk.ts`, `link-local-sdk.ts`), blog package publishing/verification (`publish-blog.ts`), post-deploy hooks (`deploy-hooks.ts`), demo media sync (`sync-demo-media.ts`), benchmarks (`bench/`), and stress suites (`stress/`, `stress-frontend/`)
 
 See [Architecture](./docs/en_US/architecture.md) for package boundaries.
 

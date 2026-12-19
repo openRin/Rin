@@ -14,7 +14,7 @@ import { dirname, join, resolve } from "node:path";
 import vue from "@vitejs/plugin-vue";
 import less from "less";
 import { transform as minifyCss } from "lightningcss";
-import { minifySync, type Plugin, build as viteBuild } from "vite";
+import { type Plugin, build as viteBuild } from "vite";
 import {
   BLOG_PACKAGE_DIRS,
   type BlogPackageDir,
@@ -90,25 +90,6 @@ async function compileMinifiedLess(srcPath: string, destPath: string): Promise<v
   writeFileSync(destPath, minified.code);
 }
 
-function minifyInlineScriptsPlugin(): Plugin {
-  const re = /compactInlineScript\(`([\s\S]*?)`\)/g;
-  return {
-    name: "openrin-minify-inline-scripts",
-    transform(code, id) {
-      if (!id.endsWith(".ts") || !code.includes("compactInlineScript(`")) return null;
-      let changed = false;
-      const out = code.replace(re, (full, body: string) => {
-        if (body.includes("${")) return full;
-        const result = minifySync("inline.js", body);
-        if (result.errors.length > 0) return full;
-        changed = true;
-        return JSON.stringify(result.code.trim());
-      });
-      return changed ? { code: out, map: null } : null;
-    },
-  };
-}
-
 function normalizeDtsExtensions(dir: string): void {
   for (const name of readdirSync(dir)) {
     const full = join(dir, name);
@@ -138,7 +119,6 @@ async function buildBundledBlogPackage(
   const distDir = resolve(pkgDir, "dist");
   const plugins: Plugin[] = [];
   if (hasVue) plugins.push(vue({ isProduction: true }));
-  if (dir === "packages/theme-classic") plugins.push(minifyInlineScriptsPlugin());
   await viteBuild({
     root: pkgDir,
     mode: "production",
