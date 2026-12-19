@@ -1,6 +1,8 @@
+import { registerBlogPermissions } from "@openrin/blog-core/rbac";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import { registerImporterServerErrors } from "./i18n/server-errors.ts";
 
+registerBlogPermissions();
 registerImporterServerErrors();
 
 export const importerServerPlugin = defineServerPlugin({

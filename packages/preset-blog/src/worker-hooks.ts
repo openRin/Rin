@@ -1,5 +1,8 @@
+import { registerBlogPermissions } from "@openrin/blog-core/rbac";
 import type { RinEnv, Router, ServerEnv } from "@openrin/server";
 import type { WorkerLifecycleHooks } from "@openrin/web-host";
+
+registerBlogPermissions();
 
 export const queryParamCacheRoutes: Readonly<Record<string, readonly string[]>> = {
   "/search": ["q"],
@@ -24,6 +27,7 @@ function registerLazySitemapRoute(app: Router<ServerEnv>): void {
 export const hooks: WorkerLifecycleHooks = {
   metaExtraRoutes: [registerLazyFeedRoutes, registerLazySitemapRoute],
   onApiKernelInit: (kernel) => {
+    registerBlogPermissions();
     kernel.provide(
       "mirrorSync" as never,
       (async (origin: string, env: RinEnv, options?: { background?: boolean }) => {

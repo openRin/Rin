@@ -1,5 +1,6 @@
 import "@openrin/blog-core/events";
 import type { CategorySummaryDTO } from "@openrin/blog-core/contracts";
+import { registerBlogPermissions } from "@openrin/blog-core/rbac";
 import { chunkArray } from "@openrin/db";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import { registerCategoriesServerErrors } from "./i18n/server-errors.ts";
@@ -9,6 +10,7 @@ import { CATEGORIES_MIGRATIONS } from "./migrations.ts";
 import { categoriesEntriesContributor, categoriesEntryContributor } from "./server/contributors.ts";
 import { loadRawCategories } from "./server/queries.ts";
 
+registerBlogPermissions();
 registerCategoriesServerErrors();
 
 export { CATEGORIES_MIGRATIONS };

@@ -1,9 +1,12 @@
 import "@openrin/blog-core/events";
 import { PUBLIC_ENTRY_LISTED_SQL } from "@openrin/blog-core/fast-reader";
+import { registerBlogPermissions } from "@openrin/blog-core/rbac";
 import { chunkArray } from "@openrin/db";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import { TAGS_MIGRATIONS } from "./migrations.ts";
 import { tagsEntriesContributor, tagsEntryContributor } from "./server/contributors.ts";
+
+registerBlogPermissions();
 
 export { TAGS_MIGRATIONS };
 
