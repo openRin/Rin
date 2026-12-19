@@ -83,6 +83,11 @@ RIN_BUILTIN_PLUGINS="admin-console,auth,entries,media,renderer-jsx,themes,module
 | `openRin/plugin-db-migrator#main` | D1 数据库跨区迁移官方独立插件（需绑定两个 D1 数据库与 `TASK_QUEUE`） |
 | `openRin/plugin-demo-mode` | 只读演示沙盒模式与示例数据播种 |
 | `openRin/plugin-mailbox` | 接入 Cloudflare Email Routing 的管理员三栏邮箱收件箱 |
+| `openRin/plugin-entry-notice` | 文章或独立页面末尾的可自定义版权与内容声明 |
+| `openRin/plugin-shortlinks` | 边缘短链（`/go/:code`、`/s/:code`），带原子点击计数、过期管理与 MCP 工具 |
+| `openRin/plugin-reactions` | 轻量文章表情互动与赞赏胶囊栏（含极客互动/投喂小鱼干等预设），零额外 D1 RTT |
+| `openRin/plugin-friend-circle` | 友链朋友圈 RSS/Atom/JSON Feed 聚合时间线、定时抓取与「随机逛邻居」传送门 |
+| `openRin/plugin-media-shelf` | 书影音与追番墙（`/shelf`），支持海报进度卡、可选 Bangumi 公开收藏同步与 MCP 工具 |
 
 ## 开发插件或主题
 
