@@ -382,7 +382,13 @@ jobs:
             echo "GitHub Release ${TAG} already exists; skipping creation."
             exit 0
           fi
+          git fetch --tags --force
+          PREV_TAG=$(bun scripts/lib/release-notes-tag.ts "${TAG}" "${CHANNEL}")
+          echo "Selected release notes start tag: ${PREV_TAG:-<none>}"
           FLAGS=(--verify-tag --title "${TAG}" --generate-notes)
+          if [ -n "${PREV_TAG}" ]; then
+            FLAGS+=(--notes-start-tag "${PREV_TAG}")
+          fi
           if [ "${CHANNEL}" = "release" ]; then
             FLAGS+=(--latest)
           else
