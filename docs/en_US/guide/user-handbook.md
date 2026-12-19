@@ -39,6 +39,8 @@ flowchart LR
   - Enable the optional **Post Revisions** module under **Admin → Modules** (disabled by default with zero overhead).
   - Keeps up to 20 snapshots per language on every edit; click **Revisions** in the editor toolbar to diff, preview, or restore losslessly (the current draft is backed up first).
 
+![Split-pane Markdown editor with live preview](/screenshots/admin-editor.webp)
+
 ### Tags
 
 - Pick existing tags from the searchable dropdown (with post counts) or type a new tag name and press Enter or comma to create it.
@@ -59,6 +61,8 @@ flowchart LR
   - Toggle globally under **Site Settings → General**; click **Backfill BlurHash** in the media library to populate older images in the browser with zero Worker CPU cost.
 - **Rewrite Existing Media URLs**: After changing your media domain, run a background rewrite job from storage settings to update existing posts, covers, and avatars in bulk.
 - **Unused Media Cleanup**: Filter by **Unused** to inspect unreferenced files and clear them with one click.
+
+![Admin Media Library with responsive variants](/screenshots/admin-media.webp)
 
 ---
 

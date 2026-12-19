@@ -10,6 +10,8 @@ Rin bundles plugins and themes at build time so there is no runtime downloading.
 2. Add a plugin or theme repository (for example `openRin/theme-shiue#main`), or switch release channels (`release` / `rc` / `alpha` / `nightly` / source-built `dev`) on the same tab.
 3. Click **Deploy** to update repository variables and trigger a GitHub Actions build.
 
+![Admin Modules and dependency management page](/screenshots/admin-modules.webp)
+
 > [!WARNING]
 > Before switching to the source-built `dev` channel (built directly from `main`), export a `.zip` backup or back up your D1 database. The `dev` channel is unstable and not recommended for production sites.
 

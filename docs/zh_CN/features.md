@@ -17,6 +17,8 @@ Rin 是一个运行在 Cloudflare 免费版上的开源模块化博客平台。�
 - **轻到极致**：Worker 构建产物体积仅约 **320 KiB gzip**，冷启动极快；纯阅读页输出 **零模块 JS**，代码高亮、数学公式与 Mermaid 图表按需懒加载。
 - **完整模块化生态**：内置 **9 个平台核心插件 + 14 个博客功能插件** 与默认经典主题，同时支持按需裁剪或一键安装社区插件与主题。
 
+![Rin Classic 主题首页](/screenshots/classic-home.webp)
+
 ### 与传统博客、静态博客对比
 
 | 维度 | 传统 VPS 动态博客 | 纯静态博客（SSG） | Rin（边缘博客） |
@@ -36,6 +38,10 @@ Rin 是一个运行在 Cloudflare 免费版上的开源模块化博客平台。�
 - **统计与 AI 工具**：隐私友好的 PV/UV 概览、访问与评论趋势图表，以及支持 Workers AI 或 OpenAI 兼容接口的自动摘要与批量翻译。
 - **开放与迁移**：自动生成 RSS / Atom / JSON Feed、`sitemap.xml` 与 `robots.txt`；支持 `.zip` 全量备份导入导出，以及 Markdown / WordPress XML 迁移。
 - **Agent 就绪**：内置个人访问令牌（`rin_pat_*`）与标准 Streamable HTTP MCP 服务端点（`/api/mcp`），可直连主流 AI 编程与写作客户端。
+
+![文章阅读页：代码高亮、数学公式、目录与评论抽屉](/screenshots/article-reading.webp)
+
+![Rin 管理后台概览仪表盘](/screenshots/admin-dashboard.webp)
 
 ## 30 秒选择你的路线
 

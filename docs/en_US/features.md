@@ -17,6 +17,8 @@ Rin is an open-source, modular blogging platform built on Cloudflare's free tier
 - **Ultra-lightweight**: The compiled Worker bundle is roughly **320 KiB gzip** for minimal cold starts; pure reading pages ship **zero module JS**, lazily loading syntax highlighting, math, and Mermaid diagrams only when needed.
 - **Modular plugin ecosystem**: Ships with **9 platform core plugins + 14 built-in blog plugins** plus the default classic theme, and supports pruning or installing standalone plugins and themes.
 
+![Rin Classic theme homepage](/screenshots/classic-home.webp)
+
 ### How Rin Compares
 
 | Aspect | Traditional VPS Blog | Static Site Generator (SSG) | Rin (Edge Blog) |
@@ -36,6 +38,10 @@ Rin is an open-source, modular blogging platform built on Cloudflare's free tier
 - **Analytics & AI**: Privacy-friendly PV/UV dashboard, time-series visit and comment charts, plus async AI summaries and batch translation via Workers AI or OpenAI-compatible APIs.
 - **Open Formats & Backups**: Automatic RSS / Atom / JSON feeds, `sitemap.xml`, and `robots.txt`; full `.zip` backup import/export plus Markdown and WordPress XML migration.
 - **Agent-Ready**: Scoped personal access tokens (`rin_pat_*`) and a built-in Streamable HTTP MCP endpoint (`/api/mcp`) ready for AI coding and writing assistants.
+
+![Article reading page with syntax highlighting, math formulas, TOC, and comment drawer](/screenshots/article-reading.webp)
+
+![Rin Admin overview dashboard](/screenshots/admin-dashboard.webp)
 
 ## Pick Your Path in 30 Seconds
 
