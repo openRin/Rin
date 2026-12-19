@@ -120,6 +120,7 @@ export function extractReferencedMediaKeys(texts: Iterable<string | null | undef
 }
 
 const MULTI_ROW_INSERT_CHUNK = 20;
+const ENTRY_SLUG_JSON_CHUNK = 100;
 
 export function buildMultiRowMediaRefInsertStatements(
   rawDb: D1Database,
@@ -163,8 +164,8 @@ export function prepareMediaRefSyncStatements(
   const keys = extractReferencedMediaKeys(texts);
   if (keys.length === 0) return stmts;
   if (refKind === "entry" && options?.entrySlug) {
-    for (let i = 0; i < keys.length; i += MULTI_ROW_INSERT_CHUNK) {
-      const chunk = keys.slice(i, i + MULTI_ROW_INSERT_CHUNK);
+    for (let i = 0; i < keys.length; i += ENTRY_SLUG_JSON_CHUNK) {
+      const chunk = keys.slice(i, i + ENTRY_SLUG_JSON_CHUNK);
       if (chunk.length === 1) {
         stmts.push(
           rawDb
@@ -174,13 +175,12 @@ export function prepareMediaRefSyncStatements(
             .bind(chunk[0]!, refLabel, options.entrySlug),
         );
       } else {
-        const unionSql = chunk.map(() => "SELECT ? AS media_key").join(" UNION ALL ");
         stmts.push(
           rawDb
             .prepare(
-              `INSERT OR IGNORE INTO media_references (media_key, ref_kind, ref_id, ref_label) SELECT v.media_key, 'entry', e.id, ? FROM (SELECT id FROM entries WHERE slug = ? LIMIT 1) e CROSS JOIN (${unionSql}) AS v`,
+              "INSERT OR IGNORE INTO media_references (media_key, ref_kind, ref_id, ref_label) SELECT j.value, 'entry', e.id, ? FROM (SELECT id FROM entries WHERE slug = ? LIMIT 1) e JOIN json_each(?) AS j",
             )
-            .bind(refLabel, options.entrySlug, ...chunk),
+            .bind(refLabel, options.entrySlug, JSON.stringify(chunk)),
         );
       }
     }
