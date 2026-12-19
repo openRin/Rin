@@ -153,7 +153,7 @@ export function verifyPackedBlogPackages(workspaceRoot: string): void {
     mkdirSync(scopeDir, { recursive: true });
 
     const packedShortNames = new Set<string>();
-    let presetVersion = "1.0.1-alpha24";
+    let presetVersion: string | undefined;
 
     for (const dir of BLOG_PACKAGE_DIRS) {
       const distPkg = JSON.parse(
@@ -172,6 +172,10 @@ export function verifyPackedBlogPackages(workspaceRoot: string): void {
       assertExportsResolve(pkgDest, pkg);
       assertCssSideEffectsAndImports(pkgDest, pkg);
       assertNoSourceMaps(pkgDest, pkg.name);
+    }
+
+    if (!presetVersion) {
+      throw new Error("@openrin/preset-blog was not found in BLOG_PACKAGE_DIRS");
     }
 
     linkExternalNodeModules(workspaceRoot, consumerNm, packedShortNames);
