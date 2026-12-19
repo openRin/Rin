@@ -68,6 +68,7 @@ describe("theme-classic Moments WeChat feed & pagination", () => {
 
     expect(html).toContain("classic-moments-feed");
     expect(html).toContain("classic-moment-item");
+    expect(html).toContain("data-rin-lightbox-group");
     expect(html).toContain("classic-moment-avatar");
     expect(html).toContain("https://img.example/avatar.webp");
     expect(html).toContain("<span>A</span>");

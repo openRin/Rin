@@ -54,21 +54,21 @@ const srcdoc = computed(() => {
     font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     overflow: hidden;
   }
-  .classic-footer-custom {
+  .rin-footer-preview-root {
     padding: 0.375rem 0.25rem;
     text-align: center;
     font-size: 0.8125rem;
     line-height: 1.6;
     color: var(--rin-text-muted);
   }
-  .classic-footer-custom p { margin: 0; }
-  .classic-footer-custom p + p { margin-top: 0.25rem; }
-  .classic-footer-custom img { display: inline-block; vertical-align: middle; max-height: 1.25rem; }
-  .classic-footer-custom a { color: inherit; text-underline-offset: 2px; }
+  .rin-footer-preview-root p { margin: 0; }
+  .rin-footer-preview-root p + p { margin-top: 0.25rem; }
+  .rin-footer-preview-root img { display: inline-block; vertical-align: middle; max-height: 1.25rem; }
+  .rin-footer-preview-root a { color: inherit; text-underline-offset: 2px; }
 </style>
 </head>
 <body>
-<div class="classic-footer-custom" id="rin-footer-root">${html}</div>
+<div class="rin-footer-preview-root" id="rin-footer-root">${html}</div>
 ${openScript}
 (function(){
   var id = ${JSON.stringify(previewId)};

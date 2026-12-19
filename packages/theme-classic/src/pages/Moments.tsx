@@ -64,7 +64,7 @@ export function Moments({ model, slots, render }: ThemePageProps<MomentsPageView
           {moments.map((moment) => {
             const layout = mediaGridLayout(moment.media.length);
             return (
-              <article class="classic-moment-item">
+              <article class="classic-moment-item" data-rin-lightbox-group="">
                 <div class="classic-moment-avatar" aria-hidden="true">
                   {moment.authorAvatar ? (
                     <img src={moment.authorAvatar} alt={moment.authorName} loading="lazy" />

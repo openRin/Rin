@@ -14,7 +14,6 @@ const MSG: Record<SupportedLocale, readonly [string, string]> = {
 };
 
 const FEAT_KEYS = ["hasCode", "hasMath", "hasMermaid", "hasImages"] as const;
-const ENHANCER_SRC_RE = /\/enhancer[^/?#]*\.(?:js|ts)(?:$|\?)/;
 
 const mk = (tag: string, cls = ""): HTMLElement => {
   const n = document.createElement(tag);
@@ -57,55 +56,18 @@ function resolveFeatures(f: EntryFeatures, html: string): EntryFeatures {
   };
 }
 
-function triggerEnhancer(prose: HTMLElement, features: EntryFeatures, html: string): void {
-  const hook = (window as unknown as { __rinEnhanceProse?: (el?: HTMLElement) => void })
-    .__rinEnhanceProse;
-  if (typeof hook === "function") {
-    hook(prose);
-    return;
-  }
-  const needsRun =
-    features.hasCode ||
-    features.hasMath ||
-    features.hasMermaid ||
-    features.hasImages ||
-    html.includes("#blurhash=") ||
-    html.includes("data-rin-original-src");
-  if (!needsRun || typeof document.querySelectorAll !== "function") return;
-
-  let enhancerSrc = "";
-  for (const s of document.querySelectorAll<HTMLScriptElement>('script[type="module"][src]')) {
-    const src = s.getAttribute("src") || s.src || "";
-    if (ENHANCER_SRC_RE.test(src)) {
-      enhancerSrc = src;
-      break;
-    }
-  }
-  if (!enhancerSrc) return;
-
-  // Prevent duplicate analytics visit beacons when re-evaluating enhancer module.
-  for (const el of document.querySelectorAll<HTMLElement>("[data-rin-beacon-url]")) {
-    el.removeAttribute("data-rin-beacon-url");
-  }
-  q('meta[name="rin-beacon-url"]')?.remove?.();
-
-  const sep = enhancerSrc.includes("?") ? "&" : "?";
-  const nextUrl = `${enhancerSrc}${sep}rin_unlock=1`;
-  void import(/* @vite-ignore */ nextUrl).catch(() => {});
-}
-
 function applyUnlocked(box: HTMLElement, slug: string, data: UnlockEntryResponseDTO): void {
   const d = document;
   const html = data.renderedHtml || "";
   const features = resolveFeatures(data.features, html);
-  const prose = mk("div", "rin-prose classic-prose");
+  const prose = mk("div", "rin-prose");
   prose.style.marginTop = "1rem";
   prose.dataset.rinUnlocked = "1";
   prose.innerHTML = html;
   box.replaceWith(prose);
 
   const ai = data.aiSummary ? q("[data-rin-ai-summary]") : null;
-  const aiBody = ai && q(".classic-ai-summary-body", ai);
+  const aiBody = ai && q("[data-rin-ai-summary-body]", ai);
   if (ai && aiBody) {
     aiBody.textContent = data.aiSummary!;
     ai.hidden = false;
@@ -114,13 +76,13 @@ function applyUnlocked(box: HTMLElement, slug: string, data: UnlockEntryResponse
   if (data.toc.length > 1) {
     const toc = d.getElementById("rin-toc");
     if (toc) {
-      fillToc(q(".classic-toc-list", toc) ?? toc, data.toc);
+      fillToc(q("[data-rin-toc-list]", toc) ?? toc, data.toc);
       toc.hidden = false;
     }
     const sp = q("[data-rin-toc-spacer]");
     if (sp) sp.hidden = false;
     const mob = q("[data-rin-mobile-toc]");
-    const mobList = mob && q(".classic-toc-list", mob);
+    const mobList = mob && q("[data-rin-toc-list]", mob);
     if (mob && mobList) {
       fillToc(mobList, data.toc);
       mob.hidden = false;
@@ -138,7 +100,6 @@ function applyUnlocked(box: HTMLElement, slug: string, data: UnlockEntryResponse
     if (features[k]) marker.dataset[k] = "true";
   }
 
-  triggerEnhancer(prose, features, html);
   d.dispatchEvent(
     new CustomEvent("rin:prose-unlocked", {
       detail: { container: prose, slug, features, toc: data.toc },

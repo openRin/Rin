@@ -108,9 +108,9 @@ function matchesSelector(el: MiniEl, selector: string): boolean {
     return el.tagName === "input" && el.type === "password";
   if (selector === 'button[type="submit"]') return el.tagName === "button" && el.type === "submit";
   if (selector === "[data-rin-unlock-error]") return el.attributes.has("data-rin-unlock-error");
-  if (selector === ".classic-toc-list") return el.className.includes("classic-toc-list");
-  if (selector === ".classic-ai-summary-body")
-    return el.className.includes("classic-ai-summary-body");
+  if (selector === "[data-rin-toc-list]") return el.attributes.has("data-rin-toc-list");
+  if (selector === "[data-rin-ai-summary-body]")
+    return el.attributes.has("data-rin-ai-summary-body");
   return false;
 }
 
@@ -148,7 +148,7 @@ function installUnlockDom(options: {
   tocAside.id = "rin-toc";
   tocAside.hidden = true;
   const tocList = new MiniEl("ul");
-  tocList.className = "classic-toc-list";
+  tocList.setAttribute("data-rin-toc-list", "");
   tocAside.append(tocList);
 
   const tocSpacer = new MiniEl("div");
@@ -157,7 +157,7 @@ function installUnlockDom(options: {
   const aiBox = new MiniEl("aside");
   aiBox.hidden = true;
   const aiBody = new MiniEl("p");
-  aiBody.className = "classic-ai-summary-body";
+  aiBody.setAttribute("data-rin-ai-summary-body", "");
   aiBox.append(aiBody);
 
   const marker = new MiniEl("div");
@@ -358,10 +358,11 @@ describe("entry-unlock island", () => {
     expect(dom.input.disabled).toBe(false);
     expect(dom.container.replacedWith).toBeNull();
 
-    // Correct password unlocks in-place
+    // Correct password unlocks in-place with generic .rin-prose class
     dom.input.value = "correct-horse";
     await dom.form.submit();
     expect(dom.container.replacedWith).not.toBeNull();
+    expect(dom.container.replacedWith?.className).toBe("rin-prose");
     expect(dom.container.replacedWith?.innerHTML).toBe(
       '<h2 id="intro">Intro</h2><p>Unlocked content</p>',
     );
@@ -372,14 +373,26 @@ describe("entry-unlock island", () => {
     expect(dom.aiBody.textContent).toBe("Unlocked AI summary");
     expect(dom.marker.dataset.hasCode).toBe("true");
     expect(dom.marker.dataset.hasMermaid).toBe("true");
-    expect(dom.enhancedTargets).toHaveLength(1);
+    // Legacy __rinEnhanceProse global hook is no longer called; enhancers listen to rin:prose-unlocked
+    expect(dom.enhancedTargets).toHaveLength(0);
     expect(dom.dispatchedEvents).toHaveLength(1);
     expect(dom.dispatchedEvents[0]?.type).toBe("rin:prose-unlocked");
+    const detail = dom.dispatchedEvents[0]?.detail as {
+      container: unknown;
+      slug: string;
+      features: Record<string, boolean>;
+      toc: unknown[];
+    };
+    expect(detail.container).toBe(dom.container.replacedWith);
+    expect(detail.slug).toBe("vip-post");
+    expect(detail.features.hasCode).toBe(true);
+    expect(detail.features.hasMermaid).toBe(true);
+    expect(detail.toc).toHaveLength(2);
     expect(dom.store.get("rin_entry_unlock:vip-post")).toBe("correct-horse");
     expect(dom.input.value).toBe("");
   });
 
-  test("stale cached password clears storage, falls through to admin auto-unlock, and strips beacons before enhancer reload", async () => {
+  test("stale cached password clears storage, falls through to admin auto-unlock, and leaves beacons intact", async () => {
     const dom = installUnlockDom({
       slug: "rotated-post",
       locale: "en",
@@ -419,9 +432,27 @@ describe("entry-unlock island", () => {
     expect(dom.container.replacedWith?.innerHTML).toContain('data-language="ts"');
     // HTML fallback detected <pre> even though features.hasCode was false
     expect(dom.marker.dataset.hasCode).toBe("true");
-    // Analytics beacon markers stripped before enhancer module reload
-    expect(dom.beaconEl.getAttribute("data-rin-beacon-url")).toBeNull();
-    expect(dom.beaconMeta.removed).toBe(true);
+    // Analytics beacon markers are untouched because enhancer module is no longer re-imported with ?rin_unlock=1
+    expect(dom.beaconEl.getAttribute("data-rin-beacon-url")).toBe("/api/v1/analytics/visit");
+    expect(dom.beaconMeta.removed).toBe(false);
+    expect(dom.dispatchedEvents).toHaveLength(1);
+    expect(dom.dispatchedEvents[0]?.type).toBe("rin:prose-unlocked");
+  });
+
+  test("does not contain legacy theme-specific selectors or __rinEnhanceProse / ?rin_unlock=1 hacks", async () => {
+    const unlockSrc = await Bun.file(new URL("../island-unlock.ts", import.meta.url)).text();
+    expect(unlockSrc).not.toContain("__rinEnhanceProse");
+    expect(unlockSrc).not.toContain("rin_unlock=1");
+    expect(unlockSrc).not.toContain("data-rin-beacon-url");
+    expect(unlockSrc).not.toContain(".classic-ai-summary-body");
+    expect(unlockSrc).not.toContain(".classic-toc-list");
+    expect(unlockSrc).not.toContain("classic-prose");
+
+    const previewSrc = await Bun.file(
+      new URL("../admin/SiteFooterPreview.vue", import.meta.url),
+    ).text();
+    expect(previewSrc).toContain("rin-footer-preview-root");
+    expect(previewSrc).not.toContain("classic-footer-custom");
   });
 
   test("auto-unlocks via sessionStorage or signed-in admin cookie", async () => {

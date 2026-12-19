@@ -62,7 +62,9 @@ export function createDrawerDom(options: {
     makeCountSpan(options.initialCount),
   ) as HTMLButtonElement;
 
-  const tocHost = document.querySelector<HTMLElement>(".classic-desktop-toc, .shiue-toc-panel");
+  const tocHost =
+    document.querySelector<HTMLElement>("[data-rin-comments-toc-anchor]") ??
+    document.querySelector<HTMLElement>("#rin-toc");
   const tocLabel = tocHost
     ? el("span", { class: "rin-comments-toc-btn-label" }, options.openLabel)
     : null;
