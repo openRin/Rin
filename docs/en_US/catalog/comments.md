@@ -56,6 +56,7 @@ plugins/comments/
 **Notifier events & settings**:
 - **Admin events (`audience: "admin"`)**: `comment.pending`, `comment.created`, and `comment.replied` — skipped when the commenter is an administrator.
 - **Reader email events (`audience: "recipient"`)**: `comment.replyNotice` (emailed to the parent commenter on an approved reply) and `comment.approvedNotice` (emailed to the commenter when a pending comment is approved), delivered directly through an enabled email channel with 4-locale templates (`en`, `zh-CN`, `zh-TW`, `ja`), `#comment-<id>` anchor links, deterministic idempotency keys, and self-reply / admin deduplication.
+- **Template variables**: All 5 comment notification events expose `avatarUrl` (using the user's explicit avatar when present, otherwise resolved via the configured Gravatar / custom CDN mirror URL, or `""` when disabled or without an email).
 - **Settings section**: `id: "comments"` backed by `comments.config` (`{ requireApproval: boolean, notifyOnReply: boolean, notifyOnApproval: boolean }`, defaulting to `{ requireApproval: false, notifyOnReply: true, notifyOnApproval: true }`).
 
 | Scenario | Admin Notification | Reader Email Notice |

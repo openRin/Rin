@@ -56,6 +56,7 @@ plugins/comments/
 **通知事件与配置**：
 - **管理端通知事件（`audience: "admin"`）**：`comment.pending`（评论待审核）、`comment.created`（收到新留言）与 `comment.replied`（评论收到新回复），管理员本人发表或回复评论时不会向自己发送管理端提醒。
 - **读者直发邮件事件（`audience: "recipient"`）**：`comment.replyNotice`（评论收到已通过回复时发给原评论者）与 `comment.approvedNotice`（待审核评论通过后发给评论者），自动复用已启用的邮件渠道直发至读者留下的邮箱，内置 `zh-CN` / `zh-TW` / `en` / `ja` 四语言模板、直达锚点 `#comment-<id>` 与幂等键去重（自动跳过自回复与已收到管理端通知的管理员）。
+- **通知模板变量**：全部 5 个评论通知事件均提供 `avatarUrl` 变量（优先使用注册用户自定义头像，否则按评论设置的 Gravatar / 自定义 CDN 镜像地址生成，关闭 Gravatar 或无邮箱时为空字符串）。
 - **配置段**：`id: "comments"`，对应存储键 `comments.config`（`{ requireApproval: boolean, notifyOnReply: boolean, notifyOnApproval: boolean }`，默认 `{ requireApproval: false, notifyOnReply: true, notifyOnApproval: true }`）。
 
 | 场景 | 管理端通知 | 读者邮件提醒 |

@@ -1,11 +1,16 @@
 import type { NotificationEventDefinition } from "@openrin/plugin-kernel/server";
-import { defineCommentEvent, COMMENT_SAMPLE_BASE as SAMPLE_BASE } from "./notification-vars.ts";
+import {
+  defineCommentEvent,
+  COMMENT_SAMPLE_BASE as SAMPLE_BASE,
+  SAMPLE_COMMENT_AVATAR_URL,
+} from "./notification-vars.ts";
 
 const READER_APPROVED_VARIABLES = [
   "siteName",
   "entryTitle",
   "entrySlug",
   "author",
+  "avatarUrl",
   "content",
   "url",
   "timestamp",
@@ -60,6 +65,7 @@ export const READER_COMMENT_NOTIFICATION_EVENTS: readonly NotificationEventDefin
         id: 2,
         parentId: 1,
         authorName: "Bob",
+        authorAvatar: SAMPLE_COMMENT_AVATAR_URL,
         content: "Thanks for the thoughtful note!",
         status: "approved",
       },
@@ -104,6 +110,7 @@ export const READER_COMMENT_NOTIFICATION_EVENTS: readonly NotificationEventDefin
       comment: {
         id: 4,
         authorName: "Charlie",
+        authorAvatar: SAMPLE_COMMENT_AVATAR_URL,
         content: "Looking forward to reading more about this topic!",
         status: "approved",
       },
