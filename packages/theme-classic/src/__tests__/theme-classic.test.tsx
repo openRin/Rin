@@ -392,8 +392,25 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(noInvertHtml).not.toContain("is-svg-invert");
   });
 
-  test("gates admin entry links on showAdminEntry while keeping triple-click secret admin marker and flat always-expanded TOC", async () => {
+  test("gates header admin entry on showAdminEntry, omits footer admin link and shortcut, and keeps flat always-expanded TOC", async () => {
     const render = { origin: "https://rin.example", pathname: "/" };
+    const enabledAdminSite = createTestSite({ showAdminEntry: true });
+    const enabledHomeHtml = await renderHtmlDocument(
+      themeClassic.pages.Home!({
+        model: { site: enabledAdminSite, entries: [], total: 0, page: 1, pageSize: 10 },
+        slots: {},
+        render,
+      }),
+    );
+    const enabledHeader =
+      enabledHomeHtml.match(/<header class="classic-header"[\s\S]*?<\/header>/)?.[0] ?? "";
+    const enabledFooter =
+      enabledHomeHtml.match(/<footer class="classic-footer[^"]*">[\s\S]*?<\/footer>/)?.[0] ?? "";
+    expect(enabledHeader).toContain('href="/admin/"');
+    expect(enabledFooter).not.toContain("data-classic-secret-admin");
+    expect(enabledFooter).not.toContain("/admin/");
+    expect(BODY_ENHANCE_SCRIPT).not.toContain("data-classic-secret-admin");
+
     const hiddenAdminSite = createTestSite({ showAdminEntry: false });
     const homeHtml = await renderHtmlDocument(
       themeClassic.pages.Home!({
@@ -403,7 +420,7 @@ describe("@openrin/theme-classic settings and palette", () => {
       }),
     );
     expect(homeHtml).not.toContain('href="/admin/"');
-    expect(homeHtml).toContain('data-classic-secret-admin="/admin/"');
+    expect(homeHtml).not.toContain("data-classic-secret-admin");
 
     const entryHtml = await renderHtmlDocument(
       themeClassic.pages.Entry!({
@@ -803,7 +820,7 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(slottedHtml).toContain("FooterSponsor");
   });
 
-  test("renders custom footerHtml before footerExtra and copyright/RSS/Admin row (#608)", async () => {
+  test("renders custom footerHtml before footerExtra and copyright/RSS row (#608)", async () => {
     const site = {
       ...createTestSite(),
       footerHtml: '<p><a href="/icp">ICP 123456</a></p>',

@@ -48,7 +48,7 @@ packages/theme-classic/
 `BaseLayout` 内联了两段轻量原生 JS（不引入任何前端框架）：
 
 1. **`HEAD_THEME_SCRIPT`（首屏防闪烁）**：在 `<head>` 同步读取 `localStorage.getItem("rin-theme-mode")`（`light` / `dark` / `auto`），立即设置 `html.dataset.colorPreference`、`html.dataset.colorMode` 与 `.dark` 类名。
-2. **`BODY_ENHANCE_SCRIPT`**：处理三态主题切换按钮（`button[data-classic-mode]`）、系统配色变化监听、导航栏滚动隐藏（`data-behavior="reveal"`）与 `--header-scroll-offset` 动态测量、移动端抽屉菜单与 Esc 关闭、桌面端 TOC `IntersectionObserver` 滚动高亮、RSS `<details>` 点击外部关闭，以及页脚版权区 800ms 内连续点击 3 次直达 `/admin/` 的隐藏入口（`data-classic-secret-admin`）。
+2. **`BODY_ENHANCE_SCRIPT`**：处理三态主题切换按钮（`button[data-classic-mode]`）、系统配色变化监听、导航栏滚动隐藏（`data-behavior="reveal"`）与 `--header-scroll-offset` 动态测量、移动端抽屉菜单与 Esc 关闭、桌面端 TOC `IntersectionObserver` 滚动高亮，以及 RSS `<details>` 点击外部关闭。
 
 ## 清单、元数据与主题设置 Schema
 
@@ -88,7 +88,7 @@ packages/theme-classic/
 | `feedCardVariant` | `select` | `default` | `default`（标准卡片）/ `editorial`（编辑部风格卡片）。 |
 | `showCoverInList` | `boolean` | `true` | 是否在文章列表中显示封面图。 |
 | `invertSvgLogoInDark` | `boolean` | `true` | 当站点头像为 `.svg` 时，深色模式下自动反色处理。 |
-| `showAdminEntry` | `boolean` | `true` | 是否在顶栏与页脚显示「管理后台」入口链接（关闭后仍可通过连点页脚版权 3 次进入）。 |
+| `showAdminEntry` | `boolean` | `true` | 是否在顶栏显示「管理后台」入口图标。 |
 
 ## SSR 插槽与宿主集成
 
