@@ -107,8 +107,8 @@ export const settingsSchema = [
     ],
   },
   {
-    key: "showCoverInEntry",
-    label: "Show Cover Image in Entry",
+    key: "showCoverInList",
+    label: "Show Cover Image in List",
     type: "boolean",
     defaultValue: true,
   },

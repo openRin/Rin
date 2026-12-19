@@ -217,27 +217,6 @@ export const themeClassicSettingsSchema = [
     defaultValue: true,
   },
   {
-    key: "showCoverInEntry",
-    label: "Show Cover Image in Entry",
-    description: "Display the cover image at the top of the article page",
-    i18n: {
-      "zh-CN": {
-        label: "文章详情显示封面图",
-        description: "在文章详情页顶部展示文章封面图",
-      },
-      "zh-TW": {
-        label: "文章詳情顯示封面圖",
-        description: "在文章詳情頁頂部顯示文章封面圖",
-      },
-      ja: {
-        label: "記事詳細でカバー画像を表示",
-        description: "記事詳細ページの上部にカバー画像を表示します",
-      },
-    },
-    type: "boolean",
-    defaultValue: false,
-  },
-  {
     key: "invertSvgLogoInDark",
     label: "Invert SVG Logo in Dark Mode",
     description: "Automatically invert monochrome SVG logos for better contrast in dark mode",

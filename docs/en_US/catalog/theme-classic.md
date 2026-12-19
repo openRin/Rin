@@ -13,7 +13,7 @@ packages/theme-classic/
 └── src/
     ├── index.ts                     # defineTheme entry: Layout, 9 page components & stylesheet asset
     ├── meta.ts                      # Lightweight metadata (builtInThemeToggle: true, settingsSchema)
-    ├── settings.ts                  # 9 theme settings definitions
+    ├── settings.ts                  # 8 theme settings definitions
     ├── theme-color.ts               # Hex accent validator & hover/active/RGB palette derivation
     ├── labels.ts                    # Theme-local i18n strings (skip link, TOC, RSS, appearance)
     ├── types.ts                     # View model & slot types
@@ -87,7 +87,6 @@ Rendered automatically in **Admin -> Settings -> Theme**:
 | `feedLayout` | `select` | `list` | `list` (Card List) or `masonry` (Two-Column Grid). |
 | `feedCardVariant` | `select` | `default` | `default` (Default Card) or `editorial` (Editorial Card). |
 | `showCoverInList` | `boolean` | `true` | Show cover images on post list cards. |
-| `showCoverInEntry` | `boolean` | `false` | Show cover image at the top of entry detail pages. |
 | `invertSvgLogoInDark` | `boolean` | `true` | Automatically invert `.svg` site avatars in dark mode. |
 | `showAdminEntry` | `boolean` | `true` | Show visible Admin links in header and footer (when hidden, triple-clicking the footer copyright still navigates to `/admin/`). |
 

@@ -13,7 +13,7 @@ packages/theme-classic/
 └── src/
     ├── index.ts                     # defineTheme 入口：导出 Layout、9 个页面与样式资产
     ├── meta.ts                      # 轻量主题元数据（含 builtInThemeToggle: true 与 settingsSchema）
-    ├── settings.ts                  # 9 项主题设置 Schema 定义
+    ├── settings.ts                  # 8 项主题设置 Schema 定义
     ├── theme-color.ts               # 强调色 HEX 校验与 hover/active/RGB 派生调色板
     ├── labels.ts                    # 主题内置多语言文案（skipToContent、目录、RSS、外观等）
     ├── types.ts                     # 视图模型与插槽类型定义
@@ -87,7 +87,6 @@ packages/theme-classic/
 | `feedLayout` | `select` | `list` | `list`（单列卡片列表）/ `masonry`（双列网格）。 |
 | `feedCardVariant` | `select` | `default` | `default`（标准卡片）/ `editorial`（编辑部风格卡片）。 |
 | `showCoverInList` | `boolean` | `true` | 是否在文章列表中显示封面图。 |
-| `showCoverInEntry` | `boolean` | `false` | 是否在文章详情页顶部显示封面图。 |
 | `invertSvgLogoInDark` | `boolean` | `true` | 当站点头像为 `.svg` 时，深色模式下自动反色处理。 |
 | `showAdminEntry` | `boolean` | `true` | 是否在顶栏与页脚显示「管理后台」入口链接（关闭后仍可通过连点页脚版权 3 次进入）。 |
 

@@ -12,7 +12,6 @@ import {
 import { buildTocTree } from "../components/ClassicToc.tsx";
 import { isLongCoverlessSummary } from "../components/FeedCard.tsx";
 import { themeClassic } from "../index.ts";
-import { isCoverDuplicatedInProse } from "../pages/Entry.tsx";
 import { BODY_ENHANCE_SCRIPT, HEAD_THEME_SCRIPT } from "../scripts/enhance.ts";
 import { themeClassicSettingsSchema } from "../settings.ts";
 import { resolveClassicPalette } from "../theme-color.ts";
@@ -65,7 +64,7 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(defaults.feedLayout).toBe("list");
     expect(defaults.feedCardVariant).toBe("default");
     expect(defaults.showCoverInList).toBe(true);
-    expect(defaults.showCoverInEntry).toBe(false);
+    expect("showCoverInEntry" in defaults).toBe(false);
 
     const overridden = resolveThemeSettings(themeClassicSettingsSchema, {
       accentColor: "#336699",
@@ -318,7 +317,7 @@ describe("@openrin/theme-classic settings and palette", () => {
     );
   });
 
-  test("respects showCoverInList and showCoverInEntry theme settings", async () => {
+  test("respects showCoverInList theme setting", async () => {
     const render = { origin: "https://rin.example", pathname: "/" };
     const sampleEntry = {
       id: 1,
@@ -342,9 +341,8 @@ describe("@openrin/theme-classic settings and palette", () => {
       readingTimeMinutes: 1,
     };
 
-    const defaultSite = createTestSite();
-    const shownSite = createTestSite({ showCoverInList: true, showCoverInEntry: true });
-    const hiddenSite = createTestSite({ showCoverInList: false, showCoverInEntry: false });
+    const shownSite = createTestSite({ showCoverInList: true });
+    const hiddenSite = createTestSite({ showCoverInList: false });
 
     const homeShown = await renderHtmlDocument(
       themeClassic.pages.Home!({
@@ -362,55 +360,6 @@ describe("@openrin/theme-classic settings and palette", () => {
     );
     expect(homeShown).toContain("classic-card-cover");
     expect(homeHidden).not.toContain("classic-card-cover");
-
-    const entryModel = {
-      ...sampleEntry,
-      contentMd: "Hello",
-      renderedHtml: "<p>Hello</p>",
-      toc: [],
-      features: { hasCode: false, hasMath: false, hasMermaid: false, hasImages: false },
-      renderVersion: 2,
-      renderMode: "browser-full" as const,
-    };
-    const entryDefault = await renderHtmlDocument(
-      themeClassic.pages.Entry!({
-        model: {
-          site: defaultSite,
-          entry: entryModel,
-          stats: { entryId: 1, pv: 0, uv: 0 },
-          comments: [],
-        },
-        slots: {},
-        render,
-      }),
-    );
-    const entryShown = await renderHtmlDocument(
-      themeClassic.pages.Entry!({
-        model: {
-          site: shownSite,
-          entry: entryModel,
-          stats: { entryId: 1, pv: 0, uv: 0 },
-          comments: [],
-        },
-        slots: {},
-        render,
-      }),
-    );
-    const entryHidden = await renderHtmlDocument(
-      themeClassic.pages.Entry!({
-        model: {
-          site: hiddenSite,
-          entry: entryModel,
-          stats: { entryId: 1, pv: 0, uv: 0 },
-          comments: [],
-        },
-        slots: {},
-        render,
-      }),
-    );
-    expect(entryDefault).not.toContain("classic-entry-cover");
-    expect(entryShown).toContain("classic-entry-cover");
-    expect(entryHidden).not.toContain("classic-entry-cover");
   });
 
   test("adds is-svg-invert class for SVG siteAvatar unless invertSvgLogoInDark is false", async () => {
@@ -1000,80 +949,45 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(afterContentIdx).toBeGreaterThan(articleCloseIdx);
   });
 
-  test("suppresses duplicate Entry cover when coverImage matches the first body image (#611)", async () => {
-    expect(
-      isCoverDuplicatedInProse(
-        "https://rin.example/blob/uploads/hero.png#blurhash=abc",
-        '<p>Intro</p><p><img src="/blob/uploads/hero.png?w=768#blurhash=abc" alt="Hero"></p>',
-      ),
-    ).toBe(true);
-    expect(
-      isCoverDuplicatedInProse(
-        "https://a.example/blob/hero.png",
-        '<p><img src="https://b.example/blob/hero.png" alt="Other host"></p>',
-      ),
-    ).toBe(false);
-    expect(
-      isCoverDuplicatedInProse(
-        "/blob/uploads/cover.png",
-        '<p><img src="/blob/uploads/diagram.png" alt="Diagram"></p>',
-      ),
-    ).toBe(false);
-
-    // Multi-image prose: cover matches 2nd/later body image, strips hash fragments, ignores data-src (#635)
-    const multiImageHtml =
-      '<p><img src="/blob/uploads/icon.png#&amp;width=48&amp;height=48" alt="icon"></p>' +
-      '<p><img data-src="/blob/uploads/fake.png" src="/blob/uploads/hero.png#blurhash=xyz&amp;width=1200&amp;height=630" alt="Hero"></p>' +
-      '<p><img src="https://rin.example/blob/uploads/diagram-2.png#section" alt="Diagram"></p>';
-    expect(isCoverDuplicatedInProse("/blob/uploads/hero.png", multiImageHtml)).toBe(true);
-    expect(
-      isCoverDuplicatedInProse(
-        "https://rin.example/blob/uploads/hero.png#&width=48&height=48",
-        multiImageHtml,
-      ),
-    ).toBe(true);
-    expect(
-      isCoverDuplicatedInProse("/blob/uploads/diagram-2.png#&width=48&height=48", multiImageHtml),
-    ).toBe(true);
-    expect(isCoverDuplicatedInProse("/blob/uploads/fake.png", multiImageHtml)).toBe(false);
-
-    const shownSite = createTestSite({ showCoverInEntry: true });
-    const render = { origin: "https://rin.example", pathname: "/post/dedup" };
-    const baseEntry = {
-      id: 9,
-      slug: "dedup",
-      type: "post" as const,
-      status: "published" as const,
-      pinned: false,
-      listed: true,
-      coverImage: "/blob/uploads/hero.png",
-      publishedAt: "2026-12-15T00:00:00Z",
-      updatedAt: "2026-12-15T00:00:00Z",
-      author: { id: 1, username: "xeu", displayName: "Xeu", avatarUrl: null },
-      tags: [],
-      locale: "en" as const,
-      requestedLocale: "en" as const,
-      isFallbackLocale: false,
-      availableLocales: ["en" as const],
-      title: "Dedup Post",
-      summary: "Summary",
-      aiSummary: null,
-      readingTimeMinutes: 1,
-      contentMd: "![hero](/blob/uploads/hero.png)",
-      toc: [],
-      features: { hasCode: false, hasMath: false, hasMermaid: false, hasImages: true },
-      renderVersion: 2,
-      renderMode: "browser-full" as const,
+  test("Entry never renders cover figure even with coverImage and legacy showCoverInEntry while still emitting og:image", async () => {
+    const legacySite: ThemeSiteViewModel = {
+      ...createTestSite(),
+      themeSettings: {
+        ...createTestSite().themeSettings,
+        showCoverInEntry: true,
+      },
     };
-
-    const duplicatedHtml = await renderHtmlDocument(
+    const render = { origin: "https://rin.example", pathname: "/post/no-entry-cover" };
+    const html = await renderHtmlDocument(
       themeClassic.pages.Entry!({
         model: {
-          site: shownSite,
+          site: legacySite,
           entry: {
-            ...baseEntry,
-            renderedHtml:
-              '<p><img src="https://rin.example/blob/uploads/hero.png?w=1024" alt="hero"></p>',
+            id: 9,
+            slug: "no-entry-cover",
+            type: "post",
+            status: "published",
+            pinned: false,
+            listed: true,
+            coverImage: "/blob/uploads/hero.png",
+            publishedAt: "2026-12-15T00:00:00Z",
+            updatedAt: "2026-12-15T00:00:00Z",
+            author: { id: 1, username: "xeu", displayName: "Xeu", avatarUrl: null },
+            tags: [],
+            locale: "en",
+            requestedLocale: "en",
+            isFallbackLocale: false,
+            availableLocales: ["en"],
+            title: "Cover Meta Only",
+            summary: "Summary",
+            aiSummary: null,
+            readingTimeMinutes: 1,
+            contentMd: "Body text without cover image",
+            renderedHtml: "<p>Body text without cover image</p>",
+            toc: [],
+            features: { hasCode: false, hasMath: false, hasMermaid: false, hasImages: false },
+            renderVersion: 2,
+            renderMode: "browser-full",
           },
           stats: { entryId: 9, pv: 0, uv: 0 },
           comments: [],
@@ -1082,31 +996,22 @@ describe("@openrin/theme-classic settings and palette", () => {
         render,
       }),
     );
-    expect(duplicatedHtml).not.toContain("classic-entry-cover");
 
-    const distinctHtml = await renderHtmlDocument(
-      themeClassic.pages.Entry!({
-        model: {
-          site: shownSite,
-          entry: {
-            ...baseEntry,
-            renderedHtml: '<p><img src="/blob/uploads/body-chart.png" alt="chart"></p>',
-          },
-          stats: { entryId: 9, pv: 0, uv: 0 },
-          comments: [],
-        },
-        slots: {},
-        render,
-      }),
+    expect(html).not.toContain("classic-entry-cover");
+    expect(html).toContain(
+      '<meta property="og:image" content="https://rin.example/blob/uploads/hero.png"/>',
     );
-    expect(distinctHtml).toContain("classic-entry-cover");
-    expect(distinctHtml).toContain("data-rin-entry-admin-actions");
-    expect(distinctHtml).toContain('data-entry-id="9"');
-    expect(distinctHtml).toContain('data-entry-pinned="0"');
-    expect(distinctHtml).toContain('data-entry-slug="dedup"');
+    expect(html).toContain(
+      '<meta name="twitter:image" content="https://rin.example/blob/uploads/hero.png"/>',
+    );
+    expect(html).toContain("data-rin-entry-admin-actions");
+    expect(html).toContain('data-entry-id="9"');
+    expect(html).toContain('data-entry-pinned="0"');
+    expect(html).toContain('data-entry-slug="no-entry-cover"');
 
     const classicLess = readClassicLessBundle();
     expect(classicLess).toContain(".classic-entry-admin-actions");
+    expect(classicLess).not.toContain("classic-entry-cover");
   });
 
   test("TOC enhance script handles explicit smooth scrolling, URI-decoded heading IDs, and removes inset left accent border", () => {

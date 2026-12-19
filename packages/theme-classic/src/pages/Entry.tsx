@@ -1,52 +1,13 @@
 import { LOCALE_LABELS } from "@openrin/contracts/lite";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { RawHtml } from "@openrin/jsx";
-import { Avatar, RinImage, type ThemePageProps } from "@openrin/theme-sdk";
+import { Avatar, type ThemePageProps } from "@openrin/theme-sdk";
 import { Column, Icon, Row, Text } from "@openrin/ui/ssr";
 import { Folder, Lock, Sparkles } from "lucide";
 import { ClassicToc } from "../components/ClassicToc.tsx";
 import { getClassicLabels } from "../labels.ts";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
 import type { EntryPageSlots, EntryPageViewModel } from "../types.ts";
-
-const IMG_SRC_RE = /<img\b[^>]*?\ssrc=(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi;
-
-function normalizeImageComparable(raw: string): { host: string | null; pathname: string } | null {
-  const cleaned = raw.trim().replace(/&amp;/gi, "&").split("#")[0]?.trim() ?? "";
-  if (!cleaned) return null;
-  const isRelative = !cleaned.startsWith("//") && !/^[a-z][a-z0-9+.-]*:/i.test(cleaned);
-  try {
-    const parsed = new URL(cleaned, "https://rin.local");
-    let pathname = parsed.pathname;
-    try {
-      pathname = decodeURIComponent(pathname);
-    } catch {
-      // Keep raw pathname if percent-encoding is malformed
-    }
-    if (pathname.length > 1 && pathname.endsWith("/")) {
-      pathname = pathname.slice(0, -1);
-    }
-    return { host: isRelative ? null : parsed.host.toLowerCase(), pathname };
-  } catch {
-    return null;
-  }
-}
-
-export function isCoverDuplicatedInProse(coverImage: string, renderedHtml: string): boolean {
-  if (!coverImage || !renderedHtml) return false;
-  const cover = normalizeImageComparable(coverImage);
-  if (!cover) return false;
-  for (const match of renderedHtml.matchAll(IMG_SRC_RE)) {
-    const src = match[1] ?? match[2] ?? match[3] ?? "";
-    if (!src) continue;
-    const bodyImg = normalizeImageComparable(src);
-    if (!bodyImg) continue;
-    if (cover.pathname !== bodyImg.pathname) continue;
-    if (cover.host !== null && bodyImg.host !== null && cover.host !== bodyImg.host) continue;
-    return true;
-  }
-  return false;
-}
 
 export function Entry({
   model,
@@ -59,11 +20,6 @@ export function Entry({
   const updatedDate = entry.updatedAt.slice(0, 10);
   const isProtected = Boolean(entry.isProtected);
   const hasToc = !isProtected && entry.toc.length > 1;
-  const showCover =
-    !isProtected &&
-    site.themeSettings.showCoverInEntry === true &&
-    Boolean(entry.coverImage) &&
-    !isCoverDuplicatedInProse(entry.coverImage!, entry.renderedHtml);
 
   return (
     <BaseLayout
@@ -170,18 +126,6 @@ export function Entry({
                   </Row>
                   <p class="classic-ai-summary-body" />
                 </aside>
-              ) : null}
-
-              {showCover && entry.coverImage ? (
-                <figure class="classic-entry-cover">
-                  <RinImage
-                    src={entry.coverImage}
-                    alt={entry.title}
-                    size="lg"
-                    sizes="(max-width: 768px) 100vw, 840px"
-                    loading="eager"
-                  />
-                </figure>
               ) : null}
 
               {slots.beforeContent ? (
