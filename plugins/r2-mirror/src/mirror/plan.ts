@@ -55,17 +55,9 @@ function prepareR2CacheStatement(db: D1Database): D1PreparedStatement {
     .bind(SETTING_KEYS.R2_CACHE_CONFIG);
 }
 
-const MISSING_CATEGORY_COLUMN_RE = /no such column:\s*(?:[a-z_]+\.)?category_id/i;
-
 function isOptionalSchemaMissing(err: unknown, key: "moments" | "categories"): boolean {
   const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
-  if (isMissingTableError(err) && msg.includes(`no such table: ${key}`)) {
-    return true;
-  }
-  if (key === "categories" && MISSING_CATEGORY_COLUMN_RE.test(msg)) {
-    return true;
-  }
-  return false;
+  return isMissingTableError(err) && msg.includes(`no such table: ${key}`);
 }
 
 async function runBatchWithOptionalTables(
@@ -75,27 +67,20 @@ async function runBatchWithOptionalTables(
 ): Promise<{
   baseResults: D1Result<unknown>[];
   optionalResults: Partial<Record<"moments" | "categories", D1Result<unknown>>>;
-  optionalResultLists: Partial<Record<"moments" | "categories", D1Result<unknown>[]>>;
 }> {
   let active = [...optional];
   while (true) {
     try {
       const results = await db.batch([...baseStmts, ...active.map((o) => o.stmt)]);
       const optionalResults: Partial<Record<"moments" | "categories", D1Result<unknown>>> = {};
-      const optionalResultLists: Partial<Record<"moments" | "categories", D1Result<unknown>[]>> =
-        {};
       for (let i = 0; i < active.length; i += 1) {
-        const key = active[i]!.key;
         const res = results[baseStmts.length + i];
         if (!res) continue;
-        optionalResults[key] = res;
-        if (!optionalResultLists[key]) optionalResultLists[key] = [];
-        optionalResultLists[key]!.push(res);
+        optionalResults[active[i]!.key] = res;
       }
       return {
         baseResults: results.slice(0, baseStmts.length),
         optionalResults,
-        optionalResultLists,
       };
     } catch (err) {
       if (active.length === 0) throw err;
@@ -317,19 +302,13 @@ export async function prepareMirrorPlan(
         .bind(...chunk),
     );
     const optionalStmts: Array<{ key: "moments" | "categories"; stmt: D1PreparedStatement }> = [];
-    if (site.modules.categories && idChunks.length > 0) {
-      for (const chunk of idChunks) {
-        optionalStmts.push({
-          key: "categories",
-          stmt: db
-            .prepare(
-              `WITH RECURSIVE affected_cats(id, slug, parent_id) AS (SELECT c.id, c.slug, c.parent_id FROM categories c INNER JOIN entries e ON e.category_id = c.id WHERE e.id IN (${chunk.map(() => "?").join(", ")}) UNION SELECT p.id, p.slug, p.parent_id FROM categories p INNER JOIN affected_cats ac ON p.id = ac.parent_id) SELECT DISTINCT slug FROM affected_cats`,
-            )
-            .bind(...chunk),
-        });
-      }
+    if (site.modules.categories) {
+      optionalStmts.push({
+        key: "categories",
+        stmt: db.prepare("SELECT slug FROM categories"),
+      });
     }
-    const { baseResults: batchRes, optionalResultLists } = await runBatchWithOptionalTables(
+    const { baseResults: batchRes, optionalResults } = await runBatchWithOptionalTables(
       db,
       [
         db.prepare(
@@ -462,12 +441,9 @@ export async function prepareMirrorPlan(
         for (const loc of enabledLocales) pathsToWrite.add(lp("/tags", loc));
       }
       if (site.modules.categories) {
-        const catSlugs = new Set<string>();
-        for (const res of optionalResultLists.categories ?? []) {
-          for (const row of (res.results ?? []) as Array<{ slug?: string }>) {
-            if (row.slug) catSlugs.add(row.slug);
-          }
-        }
+        const catSlugs = ((optionalResults.categories?.results ?? []) as Array<{ slug?: string }>)
+          .map((r) => r.slug)
+          .filter((s): s is string => Boolean(s));
         for (const slug of catSlugs) {
           for (const loc of enabledLocales) pathsToWrite.add(lp(`/categories/${slug}`, loc));
         }

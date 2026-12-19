@@ -247,7 +247,7 @@ describe("r2-mirror hash-skip, failure accuracy, category filter & coalescing", 
     expect(seenSiteOpts.every((s) => s === fakeSite)).toBe(true);
   });
 
-  test("prepareMirrorPlan entry scope filters affected categories and handles missing category_id", async () => {
+  test("prepareMirrorPlan entry scope includes all categories on move/delete and handles missing categories table", async () => {
     const fakeSite = {
       cacheEpoch: 2,
       pageSize: 10,
@@ -259,7 +259,11 @@ describe("r2-mirror hash-skip, failure accuracy, category filter & coalescing", 
 
     const { bucket, store } = createMemoryBucket();
     store.set(MANIFEST_KEY, {
-      body: JSON.stringify({ epoch: 1, keys: ["post/a/index.html"], entryKeys: {} }),
+      body: JSON.stringify({
+        epoch: 1,
+        keys: ["post/a/index.html"],
+        entryKeys: { "1": ["post/a/index.html"] },
+      }),
     });
 
     const executedSql: string[] = [];
@@ -272,7 +276,7 @@ describe("r2-mirror hash-skip, failure accuracy, category filter & coalescing", 
         for (const s of stmts) executedSql.push(s._sql);
         return stmts.map((s) => {
           if (s._sql.includes("FROM categories")) {
-            return { results: [{ slug: "news" }] };
+            return { results: [{ slug: "old-cat" }, { slug: "new-cat" }, { slug: "other" }] };
           }
           if (s._sql.includes("COUNT(*) AS cnt FROM entries")) return { results: [{ cnt: 1 }] };
           if (s._sql.includes("FROM entries WHERE")) {
@@ -283,20 +287,50 @@ describe("r2-mirror hash-skip, failure accuracy, category filter & coalescing", 
       },
     } as unknown as D1Database;
 
-    const plan = await prepareMirrorPlan({ DB: mockDb, SITE_BUCKET: bucket } as unknown as RinEnv, {
-      scope: "entry",
-      entryId: 1,
-    });
-    expect(executedSql.some((q) => q.includes("e.category_id = c.id"))).toBe(true);
-    expect(plan!.pathsToWrite).toContain("/categories/news");
-    expect(plan!.pathsToWrite).toContain("/zh-cn/categories/news");
+    // Moving a post from old-cat -> new-cat must include all category slugs
+    // so unchanged categories are skipped by hash while old-cat is invalidated.
+    const movePlan = await prepareMirrorPlan(
+      { DB: mockDb, SITE_BUCKET: bucket } as unknown as RinEnv,
+      { scope: "entry", entryId: 1 },
+    );
+    expect(executedSql).toContain("SELECT slug FROM categories");
+    expect(executedSql.some((q) => q.includes("affected_cats"))).toBe(false);
+    for (const slug of ["old-cat", "new-cat", "other"]) {
+      expect(movePlan!.pathsToWrite).toContain(`/categories/${slug}`);
+      expect(movePlan!.pathsToWrite).toContain(`/zh-cn/categories/${slug}`);
+    }
 
-    // Gracefully handles missing category_id column
+    // Deleting a post (entry row no longer returned) must also include all categories.
+    const deleteSql: string[] = [];
+    const deleteDb = {
+      prepare: (sql: string) => ({ _sql: sql, bind: () => ({ _sql: sql }) }),
+      batch: async (stmts: Array<{ _sql: string }>) => {
+        for (const s of stmts) deleteSql.push(s._sql);
+        return stmts.map((s) => {
+          if (s._sql.includes("FROM categories")) {
+            return { results: [{ slug: "old-cat" }, { slug: "new-cat" }] };
+          }
+          if (s._sql.includes("COUNT(*) AS cnt FROM entries")) return { results: [{ cnt: 0 }] };
+          return { results: [] };
+        });
+      },
+    } as unknown as D1Database;
+    const deletePlan = await prepareMirrorPlan(
+      { DB: deleteDb, SITE_BUCKET: bucket } as unknown as RinEnv,
+      { scope: "entry", entryId: 1 },
+    );
+    expect(deleteSql).toContain("SELECT slug FROM categories");
+    expect(deletePlan!.pathsToWrite).toContain("/categories/old-cat");
+    expect(deletePlan!.pathsToWrite).toContain("/zh-cn/categories/old-cat");
+    expect(deletePlan!.pathsToWrite).toContain("/categories/new-cat");
+    expect(deletePlan!.pathsToWrite).toContain("/zh-cn/categories/new-cat");
+
+    // Gracefully handles missing categories table
     const fallbackDb = {
       prepare: (sql: string) => ({ _sql: sql, bind: () => ({ _sql: sql }) }),
       batch: async (stmts: Array<{ _sql: string }>) => {
-        if (stmts.some((s) => s._sql.includes("e.category_id"))) {
-          throw new Error("no such column: e.category_id");
+        if (stmts.some((s) => s._sql.includes("FROM categories"))) {
+          throw new Error("no such table: categories");
         }
         return stmts.map((s) => {
           if (s._sql.includes("COUNT(*) AS cnt FROM entries")) return { results: [{ cnt: 1 }] };
