@@ -1,12 +1,12 @@
 import { el } from "@openrin/ui/dom";
-import { bindDrawerSwipe, createDrawerDom } from "./comment-drawer-dom.ts";
+import { bindDrawerSwipe, createDrawerDom, getHeaderScrollOffset } from "./comment-drawer-dom.ts";
 
 export interface CommentDrawerOptions {
   rootSection: HTMLElement;
   title: string;
   openLabel: string;
+  backToTopLabel?: string;
   closeLabel: string;
-  hint?: string;
   onBeforeClose?: () => void;
   isPopoverOpen?: () => boolean;
 }
@@ -37,6 +37,7 @@ const isReducedMotion = () =>
 
 export function createCommentDrawer(options: CommentDrawerOptions): CommentDrawerHandle {
   const { rootSection } = options;
+  const backToTopLabel = options.backToTopLabel ?? options.openLabel;
   const initialCount =
     rootSection.querySelector<HTMLElement>("[data-rin-comments-count]")?.textContent?.trim() || "0";
   const placeholder = el("div", { hidden: true, dataset: { rinCommentsPlaceholder: "" } });
@@ -50,14 +51,17 @@ export function createCommentDrawer(options: CommentDrawerOptions): CommentDrawe
     header,
     closeBtn,
     fabTrigger,
+    fabLabel,
     tocHost,
     tocWrap,
     tocTrigger,
+    tocLabel,
   } = dom;
 
   let openState = false;
   let commentsVisible = false;
   let closeTimer: ReturnType<typeof setTimeout> | null = null;
+  let scrollRafId: number | null = null;
   let lastTrigger: HTMLElement | null = null;
   let prevOverflow = "";
   let prevPaddingRight = "";
@@ -67,11 +71,33 @@ export function createCommentDrawer(options: CommentDrawerOptions): CommentDrawe
       btn?.setAttribute("aria-expanded", String(expanded));
   };
 
+  const getScrollState = () => {
+    if (openState) return { inCommentsZone: false, deepInComments: false };
+    const headerOffset = getHeaderScrollOffset();
+    const vh = window.innerHeight || document.documentElement?.clientHeight || 0;
+    const rect = rootSection.getBoundingClientRect();
+    const inCommentsZone = commentsVisible || rect.top <= vh * 0.85;
+    const deepInComments = rect.top < headerOffset - 24;
+    return { inCommentsZone, deepInComments };
+  };
+
+  const applyTriggerLabels = (inCommentsZone: boolean) => {
+    const nextLabel = inCommentsZone ? backToTopLabel : options.openLabel;
+    if (fabLabel.textContent !== nextLabel) fabLabel.textContent = nextLabel;
+    fabTrigger.setAttribute("aria-label", nextLabel);
+    if (tocTrigger && tocLabel) {
+      if (tocLabel.textContent !== nextLabel) tocLabel.textContent = nextLabel;
+      tocTrigger.setAttribute("aria-label", nextLabel);
+    }
+  };
+
   const updateFab = () => {
+    const { inCommentsZone, deepInComments } = getScrollState();
+    applyTriggerLabels(inCommentsZone);
     const tocVisible = Boolean(
       tocTrigger && tocHost && !tocHost.hidden && tocTrigger.offsetParent !== null,
     );
-    const hide = openState || commentsVisible || tocVisible;
+    const hide = openState || tocVisible || (commentsVisible && !deepInComments);
     if (hide) {
       fabTrigger.dataset.hidden = "true";
       fabTrigger.setAttribute("aria-hidden", "true");
@@ -80,6 +106,38 @@ export function createCommentDrawer(options: CommentDrawerOptions): CommentDrawe
       fabTrigger.removeAttribute("aria-hidden");
     }
     fabTrigger.tabIndex = hide ? -1 : 0;
+  };
+
+  const scheduleTriggerUpdate = () => {
+    if (typeof requestAnimationFrame !== "function") {
+      updateFab();
+      return;
+    }
+    if (scrollRafId !== null) return;
+    scrollRafId = requestAnimationFrame(() => {
+      scrollRafId = null;
+      updateFab();
+    });
+  };
+
+  const scrollToCommentsTop = () => {
+    const headerOffset = getHeaderScrollOffset();
+    const top = Math.max(
+      0,
+      (window.scrollY || 0) + rootSection.getBoundingClientRect().top - headerOffset,
+    );
+    window.scrollTo?.({
+      top,
+      behavior: isReducedMotion() ? "auto" : "smooth",
+    });
+  };
+
+  const onTriggerClick = (trigger: HTMLButtonElement) => {
+    if (getScrollState().inCommentsZone) {
+      scrollToCommentsTop();
+      return;
+    }
+    open(trigger);
   };
 
   const restoreSection = () => {
@@ -168,8 +226,8 @@ export function createCommentDrawer(options: CommentDrawerOptions): CommentDrawe
     closeTimer = setTimeout(() => finalizeClose(restoreFocus), CLOSE_MS);
   }
 
-  fabTrigger.addEventListener("click", () => open(fabTrigger));
-  tocTrigger?.addEventListener("click", () => open(tocTrigger));
+  fabTrigger.addEventListener("click", () => onTriggerClick(fabTrigger));
+  tocTrigger?.addEventListener("click", () => onTriggerClick(tocTrigger));
   closeBtn.addEventListener("click", () => close({ restoreFocus: true }));
   backdrop.addEventListener("click", (ev) => {
     if (ev.target === backdrop) close({ restoreFocus: true });
@@ -177,7 +235,8 @@ export function createCommentDrawer(options: CommentDrawerOptions): CommentDrawe
   const unbindSwipe = bindDrawerSwipe(panel, [handle, header], closeBtn, () =>
     close({ restoreFocus: true }),
   );
-  window.addEventListener("resize", updateFab);
+  window.addEventListener("scroll", scheduleTriggerUpdate, { passive: true });
+  window.addEventListener("resize", scheduleTriggerUpdate, { passive: true });
   document.body.appendChild(backdrop);
   document.body.appendChild(fabTrigger);
 
@@ -215,10 +274,15 @@ export function createCommentDrawer(options: CommentDrawerOptions): CommentDrawe
         clearTimeout(closeTimer);
         finalizeClose(false);
       }
+      if (scrollRafId !== null && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(scrollRafId);
+        scrollRafId = null;
+      }
       io?.disconnect();
       mo?.disconnect();
       unbindSwipe();
-      window.removeEventListener("resize", updateFab);
+      window.removeEventListener("scroll", scheduleTriggerUpdate);
+      window.removeEventListener("resize", scheduleTriggerUpdate);
       document.removeEventListener("keydown", onKeydown);
       backdrop.remove();
       fabTrigger.remove();

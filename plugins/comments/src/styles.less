@@ -328,7 +328,7 @@
   gap: 0.5rem;
   width: 100%;
   padding: 0.45rem 0.625rem;
-  border: 1px solid var(--rin-border);
+  border: none;
   border-radius: var(--rin-radius-md);
   background: transparent;
   color: var(--rin-text);
@@ -338,12 +338,10 @@
   cursor: pointer;
   transition:
     background-color 150ms ease,
-    border-color 150ms ease,
     color 150ms ease;
 
   &:hover {
     background: var(--rin-surface-muted);
-    border-color: color-mix(in srgb, var(--rin-border) 80%, var(--rin-text) 20%);
   }
 
   &:focus-visible {
@@ -489,13 +487,6 @@
   flex-shrink: 0;
 }
 
-.rin-comments-drawer-heading-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 0.125rem;
-  min-width: 0;
-}
-
 .rin-comments-drawer-title-group {
   display: flex;
   align-items: center;
@@ -518,12 +509,6 @@
   font-size: 0.9375rem;
   font-weight: 600;
   line-height: 1.4;
-}
-
-.rin-comments-drawer-hint {
-  font-size: 0.75rem;
-  line-height: 1.3;
-  color: var(--rin-text-muted);
 }
 
 .rin-comments-drawer-close {

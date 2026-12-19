@@ -21,7 +21,7 @@ export const commentsPublic = {
     sortOldest: "Oldest first",
     sortToggleLabel: "Toggle comment sort order",
     openDrawer: "Open comments",
+    backToTop: "Back to top of comments",
     closeDrawer: "Close comments",
-    drawerHint: "Also shown below",
   },
 } as const;
