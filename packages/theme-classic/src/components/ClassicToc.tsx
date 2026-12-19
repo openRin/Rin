@@ -1,7 +1,4 @@
 import type { TocItem } from "@openrin/contracts/lite";
-import type { SsrNode } from "@openrin/jsx";
-import { Icon } from "@openrin/ui/ssr";
-import { ChevronRight } from "lucide";
 
 export interface TocTreeNode {
   item: TocItem;
@@ -11,7 +8,6 @@ export interface TocTreeNode {
 
 export interface ClassicTocProps {
   toc: readonly TocItem[];
-  defaultOpenFirst?: boolean;
   style?: string;
 }
 
@@ -38,73 +34,21 @@ export function buildTocTree(toc: readonly TocItem[]): TocTreeNode[] {
   return roots;
 }
 
-function renderTocNodes(
-  nodes: readonly TocTreeNode[],
-  isRoot: boolean,
-  defaultOpenFirst: boolean,
-): SsrNode[] {
-  return nodes.map((node, index) => {
-    const hasChildren = node.children.length > 0;
-    if (!hasChildren) {
-      return (
-        <li class="classic-toc-item" data-level={node.level} data-depth={node.item.depth}>
-          <div class="classic-toc-row">
-            <span class="classic-toc-spacer-icon" aria-hidden="true" />
-            <a
-              href={`#${node.item.id}`}
-              class="classic-toc-link"
-              data-level={node.level}
-              title={node.item.text}
-            >
-              {node.item.text}
-            </a>
-          </div>
-        </li>
-      );
-    }
-
-    const defaultOpen = isRoot && defaultOpenFirst && index === 0;
-    const openStr = defaultOpen ? "true" : "false";
-    return (
-      <li
-        class="classic-toc-item classic-toc-group"
-        data-level={node.level}
-        data-depth={node.item.depth}
-        data-open={openStr}
-      >
-        <div class="classic-toc-row">
-          <button
-            type="button"
-            class="classic-toc-toggle"
-            aria-expanded={openStr}
-            aria-label={node.item.text}
-          >
-            <Icon icon={ChevronRight} size={14} class="classic-toc-chevron" />
-          </button>
-          <a
-            href={`#${node.item.id}`}
-            class="classic-toc-link"
-            data-level={node.level}
-            title={node.item.text}
-          >
-            {node.item.text}
-          </a>
-        </div>
-        <div class="classic-toc-branch">
-          <ul class="classic-toc-sublist" data-level={node.level}>
-            {renderTocNodes(node.children, false, false)}
-          </ul>
-        </div>
-      </li>
-    );
-  });
-}
-
-export function ClassicToc({ toc, defaultOpenFirst = false, style }: ClassicTocProps) {
-  const tree = buildTocTree(toc);
+export function ClassicToc({ toc, style }: ClassicTocProps) {
+  if (toc.length === 0) return null;
+  const minDepth = Math.min(...toc.map((item) => item.depth));
   return (
     <ul class="classic-toc-list" style={style}>
-      {renderTocNodes(tree, true, defaultOpenFirst)}
+      {toc.map((item) => {
+        const level = Math.min(6, Math.max(1, item.depth - minDepth + 1));
+        return (
+          <li class="classic-toc-item" data-level={level} data-depth={item.depth}>
+            <a href={`#${item.id}`} class="classic-toc-link" data-level={level} title={item.text}>
+              {item.text}
+            </a>
+          </li>
+        );
+      })}
     </ul>
   );
 }

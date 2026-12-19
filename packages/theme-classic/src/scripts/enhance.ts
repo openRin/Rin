@@ -119,23 +119,6 @@ export const BODY_ENHANCE_SCRIPT = compactInlineScript(`(() => {
     }
   });
 
-  const setGroupOpen = (group, open) => {
-    const val = open ? "true" : "false";
-    group.setAttribute("data-open", val);
-    const btn = group.querySelector(":scope > .classic-toc-row > .classic-toc-toggle");
-    if (btn) btn.setAttribute("aria-expanded", val);
-  };
-
-  const getAncestorGroups = (el, stopAt) => {
-    const out = [];
-    let cur = el ? el.closest(".classic-toc-group") : null;
-    while (cur && (!stopAt || stopAt.contains(cur))) {
-      out.push(cur);
-      cur = cur.parentElement ? cur.parentElement.closest(".classic-toc-group") : null;
-    }
-    return out;
-  };
-
   const resolveTargetHeading = (link) => {
     const href = link ? link.getAttribute("href") || "" : "";
     if (!href.startsWith("#") || href.length <= 1) return null;
@@ -161,12 +144,6 @@ export const BODY_ENHANCE_SCRIPT = compactInlineScript(`(() => {
   const mobileToc = document.querySelector(".classic-mobile-toc");
   if (mobileToc) {
     mobileToc.addEventListener("click", (ev) => {
-      const btn = ev.target && ev.target.closest(".classic-toc-toggle");
-      if (btn) {
-        const group = btn.closest(".classic-toc-group");
-        if (group) setGroupOpen(group, group.getAttribute("data-open") !== "true");
-        return;
-      }
       const link = ev.target && ev.target.closest("a.classic-toc-link");
       if (link) {
         const target = resolveTargetHeading(link);
@@ -182,32 +159,20 @@ export const BODY_ENHANCE_SCRIPT = compactInlineScript(`(() => {
   const desktopToc = document.querySelector(".classic-desktop-toc");
   if (desktopToc) {
     const tocList = desktopToc.querySelector(".classic-toc-list");
-    const groups = Array.from(desktopToc.querySelectorAll(".classic-toc-group"));
     const pairs = Array.from(desktopToc.querySelectorAll("a.classic-toc-link[href^='#']"))
       .map((link) => {
         const heading = resolveTargetHeading(link);
         return heading ? { link, heading } : null;
       })
       .filter(Boolean);
-    const manualClosed = new Set();
     let lastActiveLink = null;
     let clickLockUntil = 0;
 
     const applyActive = (activeLink) => {
       if (!activeLink) return;
-      const activeGroups = new Set(getAncestorGroups(activeLink, desktopToc));
-      for (const g of Array.from(manualClosed)) {
-        if (!activeGroups.has(g)) manualClosed.delete(g);
-      }
       for (const p of pairs) {
         if (p.link === activeLink) p.link.setAttribute("aria-current", "location");
         else p.link.removeAttribute("aria-current");
-      }
-      for (const g of groups) {
-        const inBranch = activeGroups.has(g);
-        if (inBranch) g.setAttribute("data-active-branch", "true");
-        else g.removeAttribute("data-active-branch");
-        setGroupOpen(g, inBranch && !manualClosed.has(g));
       }
       if (activeLink !== lastActiveLink && tocList && tocList.scrollHeight > tocList.clientHeight) {
         const listRect = tocList.getBoundingClientRect();
@@ -242,20 +207,9 @@ export const BODY_ENHANCE_SCRIPT = compactInlineScript(`(() => {
     };
 
     desktopToc.addEventListener("click", (ev) => {
-      const btn = ev.target && ev.target.closest(".classic-toc-toggle");
-      if (btn) {
-        const group = btn.closest(".classic-toc-group");
-        if (!group) return;
-        const nextOpen = group.getAttribute("data-open") !== "true";
-        if (nextOpen) manualClosed.delete(group);
-        else manualClosed.add(group);
-        setGroupOpen(group, nextOpen);
-        return;
-      }
       const link = ev.target && ev.target.closest("a.classic-toc-link");
       if (link) {
         const target = resolveTargetHeading(link);
-        for (const g of getAncestorGroups(link, desktopToc)) manualClosed.delete(g);
         if (target) {
           ev.preventDefault();
           clickLockUntil = Date.now() + 500;
