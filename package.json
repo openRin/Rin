@@ -18,6 +18,7 @@
     "lint:fix": "biome check --write .",
     "test": "bun test packages/ plugins/ tests/ scripts/",
     "test:stress": "bun scripts/stress/run.ts",
+    "test:stress:frontend": "bun scripts/stress-frontend/run.ts",
     "db:migrate:local": "bun x wrangler d1 migrations apply DB --local --config wrangler.jsonc",
     "deploy": "openrin deploy",
     "blog:version": "bun scripts/publish-blog.ts version",

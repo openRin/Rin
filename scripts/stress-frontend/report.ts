@@ -6,12 +6,20 @@ export interface AssertionCheck {
   detail: string;
 }
 
+export interface DomHealthSnapshot {
+  totalImages: number;
+  brokenImages: number;
+  brokenImageSrcs: string[];
+  stuckBlurHashCanvases: number;
+}
+
 export interface ScenarioResult {
   name: string;
   snapshot: NetworkSnapshot;
   errors: string[];
   assertions: AssertionCheck[];
   passed: boolean;
+  dom?: DomHealthSnapshot;
 }
 
 export function formatBytes(bytes: number): string {
@@ -25,6 +33,31 @@ export function hasLoadedChunk(snapshot: NetworkSnapshot, substring: string): bo
   return snapshot.requests.some(
     (r) => r.finished && !r.failed && r.url.toLowerCase().includes(needle),
   );
+}
+
+export function extractVariantWidth(url: string): number | null {
+  const match = /[?&]w=(\d+)(?:&|$)/.exec(url);
+  if (!match?.[1]) return null;
+  const width = Number.parseInt(match[1], 10);
+  return Number.isFinite(width) ? width : null;
+}
+
+export function evaluateDomHealth(dom: DomHealthSnapshot): AssertionCheck[] {
+  return [
+    {
+      label: "All images decoded cleanly",
+      passed: dom.brokenImages === 0,
+      detail:
+        dom.brokenImages === 0
+          ? `${dom.totalImages}/${dom.totalImages} decoded`
+          : `${dom.brokenImages}/${dom.totalImages} broken (${dom.brokenImageSrcs.slice(0, 3).join(", ")})`,
+    },
+    {
+      label: "No stuck BlurHash canvases",
+      passed: dom.stuckBlurHashCanvases === 0,
+      detail: `${dom.stuckBlurHashCanvases} remaining`,
+    },
+  ];
 }
 
 export function evaluateMegaFirstScreen(
@@ -59,12 +92,13 @@ export function evaluateMegaFirstScreen(
 export function evaluateMegaFullScroll(
   snapshot: NetworkSnapshot,
   errors: string[],
+  dom?: DomHealthSnapshot,
 ): AssertionCheck[] {
   const hasShiki = hasLoadedChunk(snapshot, "prose-shiki") || hasLoadedChunk(snapshot, "shiki");
   const hasKatex = hasLoadedChunk(snapshot, "prose-katex") || hasLoadedChunk(snapshot, "katex");
   const hasMermaid =
     hasLoadedChunk(snapshot, "prose-mermaid") || hasLoadedChunk(snapshot, "mermaid");
-  return [
+  const checks: AssertionCheck[] = [
     {
       label: "0 giant raw 200 MiB hits",
       passed: snapshot.giantRaw.count === 0 && snapshot.giantRaw.encodedBytes === 0,
@@ -92,10 +126,35 @@ export function evaluateMegaFullScroll(
       detail: errors.length === 0 ? "0 errors" : errors.slice(0, 3).join("; "),
     },
   ];
+  return dom ? [...checks, ...evaluateDomHealth(dom)] : checks;
 }
 
-export function evaluateHomeSsr(snapshot: NetworkSnapshot, errors: string[]): AssertionCheck[] {
-  return [
+export function evaluateMegaMobileFullScroll(
+  snapshot: NetworkSnapshot,
+  errors: string[],
+  dom?: DomHealthSnapshot,
+): AssertionCheck[] {
+  const widths = snapshot.giantVariant.urls.map((url) => extractVariantWidth(url));
+  const w1200Count = widths.filter((w) => w === 1200).length;
+  const disallowed = snapshot.giantVariant.urls.filter((url) => {
+    const w = extractVariantWidth(url);
+    return w !== 480 && w !== 768;
+  });
+  const base = evaluateMegaFullScroll(snapshot, errors, dom);
+  const mobileVariantCheck: AssertionCheck = {
+    label: "Mobile giant variants only use w=480 or w=768 (0 w=1200)",
+    passed: w1200Count === 0 && disallowed.length === 0 && snapshot.giantVariant.count === 15,
+    detail: `w1200=${w1200Count}, disallowed=${disallowed.length}, widths=${widths.filter((w) => w !== null).join(",")}`,
+  };
+  return [base[0]!, base[1]!, mobileVariantCheck, ...base.slice(2)];
+}
+
+export function evaluateHomeSsr(
+  snapshot: NetworkSnapshot,
+  errors: string[],
+  dom?: DomHealthSnapshot,
+): AssertionCheck[] {
+  const checks: AssertionCheck[] = [
     {
       label: "Request count <= 25",
       passed: snapshot.totalRequests <= 25,
@@ -112,6 +171,7 @@ export function evaluateHomeSsr(snapshot: NetworkSnapshot, errors: string[]): As
       detail: errors.length === 0 ? "0 errors" : errors.slice(0, 3).join("; "),
     },
   ];
+  return dom ? [...checks, ...evaluateDomHealth(dom)] : checks;
 }
 
 export function evaluateAdminColdLoad(
@@ -161,6 +221,31 @@ export function formatSummaryMarkdown(results: readonly ScenarioResult[]): strin
       return `${b.count} (${formatBytes(b.encodedBytes)})`;
     });
     lines.push(`| ${r.name} | ${cells.join(" | ")} |`);
+  }
+
+  const domResults = results.filter((r) => r.dom !== undefined);
+  if (domResults.length > 0) {
+    lines.push("", "### DOM Health (Images & BlurHash)", "");
+    lines.push(
+      "| Scenario | Total Images | Broken Images | Stuck BlurHash Canvases | Variant Widths |",
+    );
+    lines.push("| :--- | ---: | ---: | ---: | :--- |");
+    for (const r of domResults) {
+      const dom = r.dom!;
+      const uniqueWidths = Array.from(
+        new Set(
+          r.snapshot.giantVariant.urls
+            .map((url) => extractVariantWidth(url))
+            .filter((w): w is number => w !== null),
+        ),
+      )
+        .sort((a, b) => a - b)
+        .map((w) => `w=${w}`)
+        .join(", ");
+      lines.push(
+        `| ${r.name} | ${dom.totalImages} | ${dom.brokenImages} | ${dom.stuckBlurHashCanvases} | ${uniqueWidths || "-"} |`,
+      );
+    }
   }
 
   const failedAssertions = results.flatMap((r) =>

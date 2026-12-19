@@ -10,10 +10,14 @@ import {
 } from "./images.ts";
 import { NetworkMetricsCollector } from "./metrics.ts";
 import {
+  type DomHealthSnapshot,
   evaluateAdminColdLoad,
+  evaluateDomHealth,
   evaluateHomeSsr,
   evaluateMegaFirstScreen,
   evaluateMegaFullScroll,
+  evaluateMegaMobileFullScroll,
+  extractVariantWidth,
   formatSummaryMarkdown,
 } from "./report.ts";
 import { type StressServerHandle, startStressServer } from "./server.ts";
@@ -250,5 +254,129 @@ describe("stress-frontend metrics & assertions", () => {
     ]);
     expect(md).toContain("Frontend Real-Browser Stress Summary");
     expect(md).toContain("Failed Assertions");
+  });
+
+  it("evaluates mobile responsive variant widths and rejects w=1200 leaks", () => {
+    const record = (
+      c: NetworkMetricsCollector,
+      id: string,
+      url: string,
+      type: string,
+      encoded: number,
+      decoded: number,
+    ) => {
+      c.onRequestWillBeSent({ requestId: id, request: { url, method: "GET" }, type });
+      c.onResponseReceived({
+        requestId: id,
+        type,
+        response: { url, status: 200, encodedDataLength: 200 },
+      });
+      c.onDataReceived({ requestId: id, dataLength: decoded, encodedDataLength: encoded });
+      c.onLoadingFinished({ requestId: id, encodedDataLength: encoded });
+    };
+
+    const seedBase = (c: NetworkMetricsCollector) => {
+      record(
+        c,
+        "u1",
+        "http://127.0.0.1/stress-media/unvaried-lazy-20mb.png",
+        "Image",
+        UNVARIED_LAZY_BYTES,
+        UNVARIED_LAZY_BYTES,
+      );
+      record(c, "s1", "http://127.0.0.1/assets/prose-shiki-1.js", "Script", 30_000, 90_000);
+      record(c, "k1", "http://127.0.0.1/assets/prose-katex-1.js", "Script", 80_000, 260_000);
+      record(c, "m1", "http://127.0.0.1/assets/prose-mermaid-1.js", "Script", 250_000, 900_000);
+    };
+
+    const cleanDom: DomHealthSnapshot = {
+      totalImages: 17,
+      brokenImages: 0,
+      brokenImageSrcs: [],
+      stuckBlurHashCanvases: 0,
+    };
+
+    // Valid mobile run: mix of w=480 and w=768 across all 15 giant plates.
+    const okCollector = new NetworkMetricsCollector();
+    seedBase(okCollector);
+    for (let i = 1; i <= 15; i += 1) {
+      const w = i <= 12 ? 480 : 768;
+      record(
+        okCollector,
+        `v${i}`,
+        `http://127.0.0.1/stress-media/giant-200mb-${i}.png?w=${w}`,
+        "Image",
+        40_000,
+        40_000,
+      );
+    }
+    const okSnap = okCollector.snapshot();
+    const okChecks = evaluateMegaMobileFullScroll(okSnap, [], cleanDom);
+    expect(okChecks.every((a) => a.passed)).toBe(true);
+
+    // Invalid mobile run: a single w=1200 slips through.
+    const leakCollector = new NetworkMetricsCollector();
+    seedBase(leakCollector);
+    for (let i = 1; i <= 15; i += 1) {
+      const w = i === 7 ? 1200 : 480;
+      record(
+        leakCollector,
+        `v${i}`,
+        `http://127.0.0.1/stress-media/giant-200mb-${i}.png?w=${w}`,
+        "Image",
+        40_000,
+        40_000,
+      );
+    }
+    const leakChecks = evaluateMegaMobileFullScroll(leakCollector.snapshot(), [], cleanDom);
+    const mobileGuard = leakChecks.find((a) => a.label.includes("0 w=1200"));
+    expect(mobileGuard?.passed).toBe(false);
+    expect(mobileGuard?.detail).toContain("w1200=1");
+
+    // Helper checks.
+    expect(extractVariantWidth("/stress-media/giant-200mb-1.png?w=480")).toBe(480);
+    expect(extractVariantWidth("/stress-media/giant-200mb-1.png?foo=1&w=768")).toBe(768);
+    expect(extractVariantWidth("/stress-media/giant-200mb-1.png")).toBeNull();
+
+    const mdWithDom = formatSummaryMarkdown([
+      {
+        name: "Mega Article Mobile (Full Scroll)",
+        snapshot: okSnap,
+        errors: [],
+        assertions: okChecks,
+        passed: true,
+        dom: cleanDom,
+      },
+    ]);
+    expect(mdWithDom).toContain("DOM Health (Images & BlurHash)");
+    expect(mdWithDom).toContain("w=480, w=768");
+  });
+
+  it("enforces decoded images and cleared BlurHash canvases", () => {
+    const clean = evaluateDomHealth({
+      totalImages: 10,
+      brokenImages: 0,
+      brokenImageSrcs: [],
+      stuckBlurHashCanvases: 0,
+    });
+    expect(clean.every((a) => a.passed)).toBe(true);
+
+    const broken = evaluateDomHealth({
+      totalImages: 10,
+      brokenImages: 2,
+      brokenImageSrcs: ["/a.png", "/b.png"],
+      stuckBlurHashCanvases: 0,
+    });
+    expect(broken[0]?.passed).toBe(false);
+    expect(broken[1]?.passed).toBe(true);
+
+    const stuck = evaluateDomHealth({
+      totalImages: 10,
+      brokenImages: 0,
+      brokenImageSrcs: [],
+      stuckBlurHashCanvases: 3,
+    });
+    expect(stuck[0]?.passed).toBe(true);
+    expect(stuck[1]?.passed).toBe(false);
   });
 });
