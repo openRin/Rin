@@ -7,12 +7,19 @@ import {
 import { readSetting, SETTING_KEYS } from "@openrin/core";
 import type { RinEnv } from "@openrin/server";
 import {
+  invalidateMirrorStatusCache,
+  readMirrorStatusSnapshot,
+  writeMirrorSummary,
+} from "./status-cache.ts";
+import {
   MANIFEST_KEY,
   MIRROR_DIRTY_KEY,
   type MirrorDirtyMarker,
   type MirrorManifest,
   PROGRESS_KEY,
 } from "./types.ts";
+
+export { invalidateMirrorStatusCache, readMirrorStatusSnapshot, writeMirrorSummary };
 
 export function resolveMirrorDb(db: D1Database, d1Bookmark?: string): D1Database {
   return d1Bookmark && typeof db.withSession === "function"
@@ -29,6 +36,7 @@ export async function markMirrorDirty(bucket: R2Bucket, reason?: string): Promis
   await bucket.put(MIRROR_DIRTY_KEY, JSON.stringify(payload), {
     httpMetadata: { contentType: "application/json", cacheControl: "no-store" },
   });
+  invalidateMirrorStatusCache(bucket);
 }
 
 export async function clearMirrorDirty(bucket: R2Bucket, startedAt?: string): Promise<void> {
@@ -52,6 +60,7 @@ export async function clearMirrorDirty(bucket: R2Bucket, startedAt?: string): Pr
       }
     }
     await bucket.delete(MIRROR_DIRTY_KEY);
+    invalidateMirrorStatusCache(bucket);
   } catch {
     // Ignore cleanup errors
   }
@@ -112,9 +121,17 @@ export async function writeMirrorManifest(
   bucket: R2Bucket,
   manifest: MirrorManifest,
 ): Promise<void> {
-  await bucket.put(MANIFEST_KEY, JSON.stringify(manifest), {
-    httpMetadata: { contentType: "application/json", cacheControl: "no-store" },
-  });
+  await Promise.all([
+    bucket.put(MANIFEST_KEY, JSON.stringify(manifest), {
+      httpMetadata: { contentType: "application/json", cacheControl: "no-store" },
+    }),
+    writeMirrorSummary(bucket, {
+      epoch: manifest.epoch,
+      pageCount: manifest.keys.length,
+      updatedAt: new Date().toISOString(),
+    }),
+  ]);
+  invalidateMirrorStatusCache(bucket);
 }
 
 export function createInitialMirrorJob(): MirrorSyncJobDTO {
@@ -140,6 +157,7 @@ export async function writeMirrorSyncProgress(
   await bucket.put(PROGRESS_KEY, JSON.stringify(job), {
     httpMetadata: { contentType: "application/json", cacheControl: "no-store" },
   });
+  invalidateMirrorStatusCache(bucket);
 }
 
 export async function writeMirrorSyncProgressIfAdvancing(
@@ -174,6 +192,7 @@ export async function writeMirrorSyncProgressIfAdvancing(
     httpMetadata: { contentType: "application/json", cacheControl: "no-store" },
     ...(etag ? { onlyIf: { etagMatches: etag } } : {}),
   });
+  invalidateMirrorStatusCache(bucket);
 }
 
 const R2_BULK_DELETE_BATCH = 500;

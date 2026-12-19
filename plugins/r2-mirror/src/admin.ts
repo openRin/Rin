@@ -1,10 +1,10 @@
 import { onApiResponse } from "@openrin/admin-runtime";
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import { defineAsyncComponent } from "vue";
+import MirrorSystemNotice from "./admin/MirrorSystemNotice.vue";
 import { loadMirrorStatus, markMirrorNeedsRebuild } from "./admin/use-mirror-sync.ts";
 import { loadR2MirrorAdminLocale } from "./i18n/admin-async.ts";
 
-const MirrorSystemNotice = defineAsyncComponent(() => import("./admin/MirrorSystemNotice.vue"));
 const SiteMirrorSettingsSection = defineAsyncComponent(
   () => import("./admin/SiteMirrorSettingsSection.vue"),
 );

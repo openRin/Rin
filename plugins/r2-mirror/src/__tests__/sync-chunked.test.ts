@@ -26,6 +26,7 @@ import {
   mirrorJobPlanKey,
   PROGRESS_KEY,
   resolveMirrorBatchSize,
+  SUMMARY_KEY,
 } from "../mirror/types.ts";
 import { handleMirrorQueueBatch, registerMirrorKernelService } from "../server/mirror-hooks.ts";
 import type { MirrorSyncHandler } from "../server/types.ts";
@@ -245,6 +246,16 @@ describe("r2-mirror parallel fan-out chunked sync", () => {
     for (const p of paths) {
       expect(manifest.keys).toContain(publicPathToR2Key(p));
     }
+
+    // Compact summary matches manifest metadata
+    const summary = JSON.parse(stored.get(SUMMARY_KEY)!) as {
+      epoch: number;
+      pageCount: number;
+      updatedAt: string;
+    };
+    expect(summary.epoch).toBe(7);
+    expect(summary.pageCount).toBe(60);
+    expect(typeof summary.updatedAt).toBe("string");
 
     // Dirty marker cleared
     expect(stored.has(MIRROR_DIRTY_KEY)).toBe(false);
