@@ -2,6 +2,7 @@ import { type RinEnv, resolveMirrorBucket, resolveTaskQueue } from "@openrin/ser
 import { AppError } from "@openrin/server/errors";
 import { collectPurgeUrls } from "./paths.ts";
 import { prepareMirrorPlan } from "./plan.ts";
+import { isR2RateLimitError, putR2WithRetry } from "./r2-retry.ts";
 import { renderBatchToR2 } from "./render.ts";
 import {
   listR2KeysByPrefix,
@@ -33,6 +34,58 @@ const DEFAULT_QUEUE_RETRY_DELAY_MS = 250;
 function sleep(ms: number): Promise<void> {
   if (ms <= 0) return Promise.resolve();
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export interface FinalizeLockRetryOptions {
+  baseDelayMs?: number;
+  maxDelayMs?: number;
+  sleepFn?: (ms: number) => Promise<void>;
+  randomFn?: () => number;
+}
+
+const FINALIZE_LOCK_OPTIONS = {
+  httpMetadata: { contentType: "text/plain", cacheControl: "no-store" },
+  onlyIf: { etagDoesNotMatch: "*" },
+};
+
+async function waitFinalizeLockBackoff(retryOptions?: FinalizeLockRetryOptions): Promise<void> {
+  const minMs = retryOptions?.baseDelayMs ?? 200;
+  const maxMs = retryOptions?.maxDelayMs ?? Math.max(minMs, 400);
+  const random = (retryOptions?.randomFn ?? Math.random)();
+  const delay = Math.round(minMs + Math.max(0, maxMs - minMs) * random);
+  if (retryOptions?.sleepFn) {
+    await retryOptions.sleepFn(delay);
+    return;
+  }
+  await sleep(delay);
+}
+
+export async function claimFinalizeLock(
+  bucket: R2Bucket,
+  lockKey: string,
+  retryOptions?: FinalizeLockRetryOptions,
+): Promise<boolean> {
+  if (await bucket.head(lockKey).catch(() => null)) {
+    return false;
+  }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const claimed = await bucket.put(lockKey, "1", FINALIZE_LOCK_OPTIONS);
+      return claimed !== null;
+    } catch (err) {
+      if (!isR2RateLimitError(err)) {
+        throw err;
+      }
+      await waitFinalizeLockBackoff(retryOptions);
+      if (await bucket.head(lockKey).catch(() => null)) {
+        return false;
+      }
+      if (attempt === 1) {
+        throw err;
+      }
+    }
+  }
+  return false;
 }
 
 async function sendSingleWithRetry(
@@ -190,7 +243,7 @@ export async function dispatchMirrorSyncChunked(
     totalPaths: plan.pathsToWrite.length,
     initialWrittenCount: initialWritten.length,
   };
-  await mirror.bucket.put(mirrorJobPlanKey(jobId), JSON.stringify(jobPlan), {
+  await putR2WithRetry(mirror.bucket, mirrorJobPlanKey(jobId), JSON.stringify(jobPlan), {
     httpMetadata: { contentType: "application/json", cacheControl: "no-store" },
   });
   if (trackProgress) {
@@ -275,7 +328,8 @@ export async function processMirrorRenderBatch(
       writtenKeys: batchWritten,
       processed: data.paths.length,
     };
-    await mirror.bucket.put(
+    await putR2WithRetry(
+      mirror.bucket,
       mirrorJobChunkKey(data.jobId, data.chunkIndex),
       JSON.stringify(receipt),
       {
@@ -307,11 +361,8 @@ export async function processMirrorRenderBatch(
 
     if (doneChunks >= totalChunks) {
       const lockKey = mirrorJobFinalizeLockKey(data.jobId);
-      const claimed = await mirror.bucket.put(lockKey, "1", {
-        httpMetadata: { contentType: "text/plain", cacheControl: "no-store" },
-        onlyIf: { etagDoesNotMatch: "*" },
-      });
-      if (claimed !== null) {
+      const claimed = await claimFinalizeLock(mirror.bucket, lockKey);
+      if (claimed) {
         try {
           await processMirrorFinalize(env, {
             jobId: data.jobId,
@@ -347,7 +398,7 @@ export async function processMirrorRenderBatch(
   );
   plan.writtenKeys.push(...batchWritten);
 
-  await mirror.bucket.put(planKey, JSON.stringify(plan), {
+  await putR2WithRetry(mirror.bucket, planKey, JSON.stringify(plan), {
     httpMetadata: { contentType: "application/json", cacheControl: "no-store" },
   });
 

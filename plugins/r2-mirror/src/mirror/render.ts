@@ -6,6 +6,7 @@ import {
 } from "@openrin/contracts";
 import type { RinEnv } from "@openrin/server";
 import { FEED_OR_META_PATH_RE, publicPathToR2Key } from "./paths.ts";
+import { putR2WithRetry } from "./r2-retry.ts";
 import { readMirrorR2CacheConfig, resolveMirrorDb } from "./storage.ts";
 import { CONCURRENCY } from "./types.ts";
 
@@ -89,7 +90,7 @@ export async function renderPathToR2(
       : isMeta
         ? buildR2CacheControl(cfg.feeds, "public, max-age=300, s-maxage=600")
         : resolveHtmlCacheControl(cfg.html);
-  await bucket.put(key, bytes, { httpMetadata: { contentType, cacheControl } });
+  await putR2WithRetry(bucket, key, bytes, { httpMetadata: { contentType, cacheControl } });
   return key;
 }
 
