@@ -326,4 +326,198 @@ describe("r2-mirror sync", () => {
       expect(queued).toHaveLength(0);
     }
   });
+
+  test("triggerMirrorSync rerenders stale entries in batches before syncing mirror when staleEntryCount > 0", async () => {
+    const calls: string[] = [];
+    const toastSuccess = spyOn(toast, "success").mockImplementation(() => "" as never);
+    let rerenderBatch = 0;
+    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      calls.push(url);
+      if (url.includes("/api/v1/admin/entries/stale-renders/rerender")) {
+        rerenderBatch += 1;
+        return new Response(
+          JSON.stringify(
+            rerenderBatch === 1
+              ? { processed: 10, failed: 0, remaining: 3, currentRenderVersion: 5 }
+              : { processed: 3, failed: 0, remaining: 0, currentRenderVersion: 5 },
+          ),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/api/v1/admin/mirror/sync")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            scope: "full",
+            written: 13,
+            deleted: 0,
+            purged: 0,
+            durationMs: 40,
+            background: false,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          bound: true,
+          bindingName: "SITE_BUCKET",
+          initialized: true,
+          pageCount: 13,
+          epoch: 2,
+          siteOrigin: "https://blog.example",
+          job: null,
+          needsRebuild: false,
+          dirtyUpdatedAt: null,
+          staleEntryCount: 0,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as typeof fetch);
+    spies.push(toastSuccess, fetchSpy);
+
+    setInitialMirrorStatus({
+      bound: true,
+      bindingName: "SITE_BUCKET",
+      initialized: true,
+      pageCount: 10,
+      epoch: 1,
+      siteOrigin: "https://blog.example",
+      job: null,
+      needsRebuild: false,
+      staleEntryCount: 13,
+    });
+    expect(useMirrorSync().hasStaleEntries.value).toBe(true);
+
+    await triggerMirrorSync();
+    expect(calls).toEqual([
+      "/api/v1/admin/entries/stale-renders/rerender",
+      "/api/v1/admin/entries/stale-renders/rerender",
+      "/api/v1/admin/mirror/sync?background=1",
+      "/api/v1/admin/mirror/status",
+    ]);
+    expect(useMirrorSync().rerenderPhase.value.active).toBe(false);
+    expect(useMirrorSync().hasStaleEntries.value).toBe(false);
+    expect(toastSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  test("triggerMirrorSync aborts before mirror sync when rerender reports failures or throws", async () => {
+    const calls: string[] = [];
+    const toastError = spyOn(toast, "error").mockImplementation(() => "" as never);
+    let shouldThrow = false;
+    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      calls.push(url);
+      if (url.includes("/api/v1/admin/entries/stale-renders/rerender")) {
+        if (shouldThrow) {
+          return new Response(JSON.stringify({ message: "boom" }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(
+          JSON.stringify({ processed: 2, failed: 1, remaining: 1, currentRenderVersion: 5 }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          bound: true,
+          bindingName: "SITE_BUCKET",
+          initialized: true,
+          pageCount: 10,
+          epoch: 1,
+          siteOrigin: "https://blog.example",
+          job: null,
+          needsRebuild: false,
+          staleEntryCount: 1,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as typeof fetch);
+    spies.push(toastError, fetchSpy);
+
+    setInitialMirrorStatus({
+      bound: true,
+      bindingName: "SITE_BUCKET",
+      initialized: true,
+      pageCount: 10,
+      epoch: 1,
+      siteOrigin: "https://blog.example",
+      job: null,
+      needsRebuild: false,
+      staleEntryCount: 3,
+    });
+
+    await triggerMirrorSync();
+    expect(calls.some((u) => u.includes("/api/v1/admin/mirror/sync"))).toBe(false);
+    expect(useMirrorSync().rerenderPhase.value.active).toBe(false);
+    expect(toastError).toHaveBeenCalledTimes(1);
+
+    calls.length = 0;
+    shouldThrow = true;
+    await triggerMirrorSync();
+    expect(calls.some((u) => u.includes("/api/v1/admin/mirror/sync"))).toBe(false);
+    expect(useMirrorSync().rerenderPhase.value.active).toBe(false);
+    expect(toastError).toHaveBeenCalledTimes(2);
+  });
+
+  test("triggerMirrorSync skips rerender endpoint when staleEntryCount is 0", async () => {
+    const calls: string[] = [];
+    const toastSuccess = spyOn(toast, "success").mockImplementation(() => "" as never);
+    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      calls.push(url);
+      if (url.includes("/api/v1/admin/mirror/sync")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            scope: "full",
+            written: 4,
+            deleted: 0,
+            purged: 0,
+            durationMs: 12,
+            background: false,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          bound: true,
+          bindingName: "SITE_BUCKET",
+          initialized: true,
+          pageCount: 4,
+          epoch: 2,
+          siteOrigin: "https://blog.example",
+          job: null,
+          needsRebuild: false,
+          staleEntryCount: 0,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as typeof fetch);
+    spies.push(toastSuccess, fetchSpy);
+
+    setInitialMirrorStatus({
+      bound: true,
+      bindingName: "SITE_BUCKET",
+      initialized: true,
+      pageCount: 4,
+      epoch: 1,
+      siteOrigin: "https://blog.example",
+      job: null,
+      needsRebuild: true,
+      staleEntryCount: 0,
+    });
+    expect(useMirrorSync().hasStaleEntries.value).toBe(false);
+
+    await triggerMirrorSync();
+    expect(calls.some((u) => u.includes("/stale-renders/rerender"))).toBe(false);
+    expect(calls).toEqual([
+      "/api/v1/admin/mirror/sync?background=1",
+      "/api/v1/admin/mirror/status",
+    ]);
+  });
 });

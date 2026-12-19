@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer";
 import { timingSafeEqual } from "node:crypto";
 import type { MirrorStatusDTO } from "@openrin/blog-core/contracts";
+import { RENDER_VERSION } from "@openrin/markdown/edge";
 import { Router, resolveMirrorBucket, resolveTaskQueue, type ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
 import { setCacheScope, skipD1Bookmark } from "@openrin/server/cache-scope";
@@ -15,6 +16,20 @@ import { DEPLOY_NONCE_HEADER, DEPLOY_NONCE_KEY } from "../mirror/types.ts";
 import type { MirrorSyncHandler } from "./types.ts";
 
 const DEPLOY_NONCE_HEX_RE = /^[0-9a-f]{64}$/i;
+
+async function readStaleEntryCount(db: D1Database | undefined): Promise<number> {
+  if (!db) return 0;
+  try {
+    const row = await db
+      .prepare("SELECT COUNT(*) AS cnt FROM entry_translations WHERE render_version < ?")
+      .bind(RENDER_VERSION)
+      .first<{ cnt: number }>();
+    const cnt = Number(row?.cnt ?? 0);
+    return Number.isFinite(cnt) && cnt > 0 ? Math.trunc(cnt) : 0;
+  } catch {
+    return 0;
+  }
+}
 
 export function createPublicMirrorRoutes() {
   const app = new Router<ServerEnv>();
@@ -107,12 +122,16 @@ export function createAdminMirrorRoutes(getMirrorSync: () => MirrorSyncHandler |
         job: null,
         needsRebuild: false,
         dirtyUpdatedAt: null,
+        staleEntryCount: 0,
       } satisfies MirrorStatusDTO);
     }
 
-    const snapshot = await readMirrorStatusSnapshot(mirror.bucket, {
-      prefix: mirror.bindingName,
-    });
+    const [snapshot, staleEntryCount] = await Promise.all([
+      readMirrorStatusSnapshot(mirror.bucket, {
+        prefix: mirror.bindingName,
+      }),
+      readStaleEntryCount(c.env.DB),
+    ]);
     return c.json({
       bound: true,
       bindingName: mirror.bindingName,
@@ -123,6 +142,7 @@ export function createAdminMirrorRoutes(getMirrorSync: () => MirrorSyncHandler |
       job: snapshot.job,
       needsRebuild: snapshot.needsRebuild,
       dirtyUpdatedAt: snapshot.dirtyUpdatedAt,
+      staleEntryCount,
     } satisfies MirrorStatusDTO);
   });
 

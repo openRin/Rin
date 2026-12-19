@@ -1,6 +1,9 @@
+import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import type { MirrorStatusDTO, MirrorSyncJobDTO } from "@openrin/blog-core/contracts";
+import { RENDER_VERSION } from "@openrin/markdown/edge";
 import { Router, type ServerEnv } from "@openrin/server";
+import { createSqliteD1Mock } from "../../../../tests/server/d1-mock.ts";
 import {
   getMirrorStatusCacheSizeForTest,
   invalidateMirrorStatusCache,
@@ -118,6 +121,7 @@ describe("r2-mirror status summary & isolate cache", () => {
       job: null,
       needsRebuild: false,
       dirtyUpdatedAt: null,
+      staleEntryCount: 0,
     });
     expect(getCalls).toContain(SUMMARY_KEY);
     expect(getCalls).toContain(PROGRESS_KEY);
@@ -332,7 +336,57 @@ describe("r2-mirror status summary & isolate cache", () => {
       job: null,
       needsRebuild: false,
       dirtyUpdatedAt: null,
+      staleEntryCount: 0,
     });
+  });
+
+  test("GET /status returns accurate staleEntryCount and degrades to 0 when table is missing", async () => {
+    const { bucket, stored } = createMockBucket();
+    stored.set(
+      SUMMARY_KEY,
+      JSON.stringify({ epoch: 3, pageCount: 5, updatedAt: "2026-12-19T12:00:00.000Z" }),
+    );
+    const app = createStatusApp();
+
+    // 1. Missing entry_translations table -> safely degrades to 0
+    const emptySqlite = new Database(":memory:");
+    const missingTableRes = await app.fetch(new Request("https://blog.example/status"), {
+      DB: createSqliteD1Mock(emptySqlite),
+      SITE_BUCKET: bucket,
+      SITE_ORIGIN: "https://blog.example",
+    } as unknown as ServerEnv["Bindings"]);
+    expect(missingTableRes.status).toBe(200);
+    expect(((await missingTableRes.json()) as MirrorStatusDTO).staleEntryCount).toBe(0);
+
+    // 2. Table present with 2 stale rows and 1 fresh row -> staleEntryCount: 2
+    const sqlite = new Database(":memory:");
+    sqlite.exec(
+      "CREATE TABLE entry_translations (entry_id INTEGER, locale TEXT, render_version INTEGER);",
+    );
+    const insert = sqlite.prepare(
+      "INSERT INTO entry_translations (entry_id, locale, render_version) VALUES (?, ?, ?)",
+    );
+    insert.run(1, "en", RENDER_VERSION);
+    insert.run(2, "en", RENDER_VERSION - 1);
+    insert.run(3, "zh-CN", 1);
+
+    const staleRes = await app.fetch(new Request("https://blog.example/status"), {
+      DB: createSqliteD1Mock(sqlite),
+      SITE_BUCKET: bucket,
+      SITE_ORIGIN: "https://blog.example",
+    } as unknown as ServerEnv["Bindings"]);
+    expect(staleRes.status).toBe(200);
+    expect(((await staleRes.json()) as MirrorStatusDTO).staleEntryCount).toBe(2);
+
+    // 3. Updating all rows to current RENDER_VERSION -> staleEntryCount: 0
+    sqlite.prepare("UPDATE entry_translations SET render_version = ?").run(RENDER_VERSION);
+    const freshRes = await app.fetch(new Request("https://blog.example/status"), {
+      DB: createSqliteD1Mock(sqlite),
+      SITE_BUCKET: bucket,
+      SITE_ORIGIN: "https://blog.example",
+    } as unknown as ServerEnv["Bindings"]);
+    expect(freshRes.status).toBe(200);
+    expect(((await freshRes.json()) as MirrorStatusDTO).staleEntryCount).toBe(0);
   });
 
   test("isolate status cache stays strictly bounded at max 8 entries", async () => {

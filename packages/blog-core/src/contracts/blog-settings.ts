@@ -54,6 +54,7 @@ export interface MirrorStatusDTO {
   job?: MirrorSyncJobDTO | null;
   needsRebuild?: boolean;
   dirtyUpdatedAt?: string | null;
+  staleEntryCount?: number;
 }
 
 export interface MirrorSyncResponseDTO {

@@ -10,6 +10,18 @@ export const r2MirrorAdmin = {
     mirrorRebuildNow: "静的キャッシュを更新",
     mirrorRebuildRequiredToast:
       "変更を保存しました。サイト全体の変更は自動再生成されません。調整完了後、右下の案内から「静的キャッシュを更新」をクリックしてください。",
+    mirrorUnifiedTitle: "記事レンダリングと静的キャッシュの更新待ち",
+    mirrorUnifiedDesc:
+      "{{count}} 件の記事が旧レンダリング形式のため、先に更新してから静的キャッシュを再生成します。",
+    mirrorUnifiedAction: "一括更新して再生成",
+    mirrorRerenderPreparing: "旧版レンダリングの更新を準備中...",
+    mirrorRerenderProgress: "旧版レンダリングを更新中（{{done}}/{{total}}）",
+    mirrorRerenderHint:
+      "完了後に R2 静的ページキャッシュを自動で更新します。このタブを閉じないでください。",
+    mirrorRerenderPartialFailed:
+      "{{completed}} 件更新、{{failed}} 件失敗のため静的キャッシュ更新を中断しました。",
+    mirrorRerenderFailed:
+      "旧版レンダリングの更新に失敗したため、静的キャッシュ更新を中断しました。",
     mirrorSection: "静的ページキャッシュ",
     r2CacheSection: "キャッシュポリシー",
     r2CacheSectionDesc:

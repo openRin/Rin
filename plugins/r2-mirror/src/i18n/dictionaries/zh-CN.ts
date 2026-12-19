@@ -10,6 +10,14 @@ export const r2MirrorAdmin = {
     mirrorRebuildNow: "立即刷新静态缓存",
     mirrorRebuildRequiredToast:
       "改动已保存。全站级变更不会自动全量重建，完成全部调整后请点击右下角提示中的「立即刷新静态缓存」。",
+    mirrorUnifiedTitle: "内容渲染与静态缓存待更新",
+    mirrorUnifiedDesc: "检测到 {{count}} 篇文章使用了旧版渲染格式，将先更新内容再刷新静态缓存。",
+    mirrorUnifiedAction: "一键更新并刷新",
+    mirrorRerenderPreparing: "正在准备更新旧版渲染...",
+    mirrorRerenderProgress: "正在更新旧版渲染（{{done}}/{{total}}）",
+    mirrorRerenderHint: "完成后将自动刷新 R2 静态页面缓存，请勿关闭页面。",
+    mirrorRerenderPartialFailed: "已更新 {{completed}} 篇，{{failed}} 篇失败，已中止静态缓存刷新。",
+    mirrorRerenderFailed: "更新旧版渲染失败，已中止静态缓存刷新。",
     mirrorSection: "静态页面加速",
     r2CacheSection: "静态缓存策略",
     r2CacheSectionDesc:
