@@ -6,6 +6,7 @@ import { createPublicCacheHeaders, isMissingTableError } from "@openrin/core";
 import { buildLocalizedPath, normalizeLocaleTag } from "@openrin/i18n/routing";
 import type { ServerEnv } from "@openrin/server";
 import { escapeXml, stripInvalidXmlChars } from "@openrin/server/utils";
+import { buildContentEtag, matchesIfNoneMatch } from "./http-etag.ts";
 
 interface FeedItemWithHtml extends EntrySummaryDTO {
   renderedHtml: string;
@@ -39,12 +40,7 @@ async function loadFeedData(
 }> {
   const requestedLocale = localeParam ? normalizeLocaleTag(localeParam) : undefined;
   if (localeParam && !requestedLocale) {
-    const batch = await fetchPublishedEntriesBatchFast(d1, {
-      type: "post",
-      includeHtml: false,
-      pagination: { limit: 1, offset: 0 },
-    });
-    return { site: batch.site, locale: null, items: [] };
+    return { site: {} as PublicSiteConfig, locale: null, items: [] };
   }
   const contributors = host
     ? ((await host.kernel.events.waterfall("public:entries-contributors", [])) as never[])
@@ -107,10 +103,14 @@ async function serveFeed(
     entryUrl: (item: FeedItemWithHtml) => string;
   }) => string,
 ): Promise<Response> {
+  const localeParam = c.req.param("locale");
+  if (localeParam && !normalizeLocaleTag(localeParam)) {
+    return c.text("Not Found", 404);
+  }
   const origin = new URL(c.req.url).origin;
   const { site, locale, items } = await loadFeedData(
     c.get("rawDb"),
-    c.req.param("locale"),
+    localeParam,
     c.get("pluginHost"),
   );
   if (!locale) return c.text("Not Found", 404);
@@ -125,9 +125,22 @@ async function serveFeed(
     entryUrl: (item) =>
       `${origin}${buildLocalizedPath(item.path ?? `/post/${item.slug}`, locale, defaultLocale)}`,
   });
+  const etag = await buildContentEtag(body);
+  const cacheHeaders = createPublicCacheHeaders({
+    maxAge: 300,
+    sMaxAge: 600,
+    cacheEpoch: site.cacheEpoch,
+  });
+  if (matchesIfNoneMatch(c.req.header("If-None-Match"), etag)) {
+    return new Response(null, {
+      status: 304,
+      headers: { ETag: etag, ...cacheHeaders },
+    });
+  }
   return c.body(body, 200, {
     "Content-Type": contentType,
-    ...createPublicCacheHeaders({ maxAge: 300, sMaxAge: 600, cacheEpoch: site.cacheEpoch }),
+    ETag: etag,
+    ...cacheHeaders,
   });
 }
 
@@ -176,6 +189,7 @@ export function handleAtomRequest(c: RouterContext<ServerEnv>): Promise<Response
     "application/atom+xml; charset=utf-8",
     ({ site, items, feedUrl, homeUrl, entryUrl }) => {
       const latestUpdated = items.reduce(
+        // biome-ignore lint/complexity/useMathMinMax: ISO-8601 string comparison
         (max, item) => (item.updatedAt > max ? item.updatedAt : max),
         items[0]?.updatedAt ?? new Date().toISOString(),
       );

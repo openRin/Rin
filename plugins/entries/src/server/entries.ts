@@ -60,25 +60,39 @@ export function createEntryRoutes(
         input.pinned !== undefined
           ? computeNextPinnedAt(nextPinned, existing.pinned, existing.pinned_at, nowIso)
           : undefined;
-      const results = await runWithPinnedAtFallback((includePinnedAt) =>
-        db.batch([
-          prepUpdate(
+      const isPublished = existing.status === "published";
+      const patchStmts: D1PreparedStatement[] = [
+        prepUpdate(
+          db,
+          "entries",
+          {
+            pinned: nextPinned ? 1 : 0,
+            ...(nextPinnedAt !== undefined ? { pinned_at: nextPinnedAt } : {}),
+            listed: nextListed ? 1 : 0,
+            updated_at: nowIso,
+          },
+          { id },
+        ),
+        ...(isPublished ? [prepareCacheEpochBumpStatement(db, nowIso)] : []),
+      ];
+      const results = await runWithPinnedAtFallback((includePinnedAt) => {
+        if (!includePinnedAt) {
+          patchStmts[0] = prepUpdate(
             db,
             "entries",
             {
               pinned: nextPinned ? 1 : 0,
-              ...(includePinnedAt && nextPinnedAt !== undefined ? { pinned_at: nextPinnedAt } : {}),
               listed: nextListed ? 1 : 0,
               updated_at: nowIso,
             },
             { id },
-          ),
-          prepareCacheEpochBumpStatement(db, nowIso),
-        ]),
-      );
-      const cacheEpoch = parseCacheEpochFromBatchResult(
-        results[1] as D1Result<{ value_json?: string }>,
-      );
+          );
+        }
+        return db.batch(patchStmts);
+      });
+      const cacheEpoch = isPublished
+        ? parseCacheEpochFromBatchResult(results[1] as D1Result<{ value_json?: string }>)
+        : undefined;
 
       const host = c.get("pluginHost");
       if (host) {
@@ -92,8 +106,14 @@ export function createEntryRoutes(
         });
       }
 
-      setCacheScope(c, existing.status === "published" ? resourceCacheScope("entry", id) : "none");
-      return c.json({ ok: true, id, pinned: nextPinned, listed: nextListed, cacheEpoch });
+      setCacheScope(c, isPublished ? resourceCacheScope("entry", id) : "none");
+      return c.json({
+        ok: true,
+        id,
+        pinned: nextPinned,
+        listed: nextListed,
+        ...(cacheEpoch !== undefined ? { cacheEpoch } : {}),
+      });
     },
   );
 
@@ -102,13 +122,14 @@ export function createEntryRoutes(
     const db = c.get("db");
     const existing = await loadOwnedEntry(db, c.get("user")!, id);
 
+    const isPublished = existing.status === "published";
     const results = await db.batch([
       prepDelete(db, "entries", { id }),
-      prepareCacheEpochBumpStatement(db),
+      ...(isPublished ? [prepareCacheEpochBumpStatement(db)] : []),
     ]);
-    const cacheEpoch = parseCacheEpochFromBatchResult(
-      results[1] as D1Result<{ value_json?: string }>,
-    );
+    const cacheEpoch = isPublished
+      ? parseCacheEpochFromBatchResult(results[1] as D1Result<{ value_json?: string }>)
+      : undefined;
 
     await emit?.parallel(
       "media:sync-references" as never,
@@ -129,8 +150,12 @@ export function createEntryRoutes(
       });
     }
 
-    setCacheScope(c, existing.status === "published" ? resourceCacheScope("entry", id) : "none");
-    return c.json({ ok: true, type: existing.type, cacheEpoch });
+    setCacheScope(c, isPublished ? resourceCacheScope("entry", id) : "none");
+    return c.json({
+      ok: true,
+      type: existing.type,
+      ...(cacheEpoch !== undefined ? { cacheEpoch } : {}),
+    });
   });
 
   app.post("/:id/ai-summary", async (c) => {

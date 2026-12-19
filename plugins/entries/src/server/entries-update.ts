@@ -21,6 +21,7 @@ import {
   runWithPinnedAtFallback,
 } from "./entries-shared.ts";
 import { hashEntryPassword } from "./entry-password.ts";
+import { computeContentHash } from "./translation-compile-constants.ts";
 
 interface ExistingEntryRow {
   id: number;
@@ -46,6 +47,7 @@ interface PrevTranslationRow {
   render_mode: string;
   plain_text: string;
   ai_summary: string | null;
+  sort_order: number;
 }
 
 export function registerEntryUpdateRoute(
@@ -64,7 +66,7 @@ export function registerEntryUpdateRoute(
       db.prepare("SELECT * FROM entries WHERE id = ? LIMIT 1").bind(id),
       db
         .prepare(
-          "SELECT locale, title, summary, content_md, rendered_html, toc_json, features_json, render_version, render_mode, plain_text, ai_summary FROM entry_translations WHERE entry_id = ?",
+          "SELECT locale, title, summary, content_md, rendered_html, toc_json, features_json, render_version, render_mode, plain_text, ai_summary, sort_order FROM entry_translations WHERE entry_id = ?",
         )
         .bind(id),
     ];
@@ -160,6 +162,7 @@ export function registerEntryUpdateRoute(
     }
 
     const compileTasks: Array<{ type: string; data: Record<string, unknown> }> = [];
+    let anySearchableChanged = removedLocales.length > 0;
     for (const [sortOrder, tr] of input.translations.entries()) {
       const prev = prevByLocale.get(tr.locale);
       const aiSummary =
@@ -172,6 +175,25 @@ export function registerEntryUpdateRoute(
           (prev.rendered_html.trim().length > 0 || tr.contentMd.trim().length === 0) &&
           (!incomingHtml || incomingHtml === prev.rendered_html),
       );
+      if (
+        !prev ||
+        prev.title !== tr.title ||
+        prev.summary !== tr.summary ||
+        prev.content_md !== tr.contentMd
+      ) {
+        anySearchableChanged = true;
+      }
+
+      if (
+        isUnchanged &&
+        prev &&
+        prev.title === tr.title &&
+        prev.summary === tr.summary &&
+        (prev.ai_summary ?? null) === aiSummary &&
+        prev.sort_order === sortOrder
+      ) {
+        continue;
+      }
 
       let renderedHtml: string;
       let renderVersion: number;
@@ -180,10 +202,9 @@ export function registerEntryUpdateRoute(
         renderVersion = prev.render_version;
       } else {
         requireTaskQueue(c.env);
-        const task = buildCompileTaskPayload(id, tr);
-        renderedHtml = task.hasOversizedHtml
-          ? (tr.renderedHtml ?? "")
-          : (prev?.rendered_html ?? "");
+        const contentHash = await computeContentHash(tr.contentMd);
+        const task = buildCompileTaskPayload(id, tr, contentHash);
+        renderedHtml = prev?.rendered_html ?? "";
         renderVersion = 0;
         compileTasks.push({ type: task.type, data: task.data });
       }
@@ -260,7 +281,10 @@ export function registerEntryUpdateRoute(
         statements: writeStmts,
       });
     }
-    writeStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
+    const affectsPublicCache = existing.status === "published" || input.status === "published";
+    if (affectsPublicCache) {
+      writeStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
+    }
 
     const batchResults = await runWithPinnedAtFallback(
       (includePinnedAt) => {
@@ -277,14 +301,18 @@ export function registerEntryUpdateRoute(
       },
     );
 
-    const cacheEpoch = parseCacheEpochFromBatchResult(
-      batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }>,
-    );
+    const cacheEpoch = affectsPublicCache
+      ? parseCacheEpochFromBatchResult(
+          batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }>,
+        )
+      : undefined;
 
     if (compileTasks.length > 0) {
       await enqueueTaskBatch(c.env, compileTasks);
     }
 
+    const skipFtsSync =
+      !affectsPublicCache || (!anySearchableChanged && existing.status === input.status);
     if (host) {
       await host.kernel.events.parallel("entry:after-update", {
         db: db as unknown as RinD1Database,
@@ -292,6 +320,7 @@ export function registerEntryUpdateRoute(
         slug: nextSlug,
         type: input.type,
         status: input.status,
+        skipFtsSync,
       });
       if (input.status === "published" && existing.status !== "published") {
         await emitAfterPublish(host, db, c.env, c.req.url, {
@@ -317,7 +346,7 @@ export function registerEntryUpdateRoute(
       slug: nextSlug,
       type: input.type,
       previousType: existing.type,
-      cacheEpoch,
+      ...(cacheEpoch !== undefined ? { cacheEpoch } : {}),
     });
   });
 }

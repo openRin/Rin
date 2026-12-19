@@ -52,14 +52,3 @@ export function prepareSyncTagsStatements(
   }
   return stmts;
 }
-
-export async function syncTagsForEntry(
-  db: D1Database,
-  entryId: number,
-  rawTagSlugs: readonly string[],
-  options: { replace?: boolean } = {},
-): Promise<void> {
-  const stmts = prepareSyncTagsStatements(db, entryId, rawTagSlugs, options);
-  if (stmts.length === 0) return;
-  await db.batch(stmts);
-}

@@ -114,6 +114,20 @@ export async function startBatchTranslateJob(
   return job;
 }
 
+export async function isBatchTranslateJobRunning(db: D1Database, jobId: string): Promise<boolean> {
+  const row = await db
+    .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+    .bind(BLOG_SETTING_KEYS.AI_TRANSLATE_JOB)
+    .first<{ value_json?: string }>();
+  if (!row?.value_json) return false;
+  try {
+    const job = JSON.parse(row.value_json) as BatchTranslateJobStatus;
+    return job.id === jobId && job.status === "running";
+  } catch {
+    return false;
+  }
+}
+
 export function prepareRecordBatchOutcomeStatement(
   db: D1Database,
   jobId: string,
@@ -143,7 +157,7 @@ export function prepareRecordBatchOutcomeStatement(
     `'$.status', ${statusExpr}, ` +
     `'$.finishedAt', ${finishedAtExpr}` +
     "), updated_at = ? " +
-    "WHERE key = ? AND json_valid(value_json) = 1 AND json_extract(value_json, '$.id') = ?";
+    "WHERE key = ? AND json_valid(value_json) = 1 AND json_extract(value_json, '$.id') = ? AND json_extract(value_json, '$.status') = 'running'";
 
   const bindings: unknown[] = [nowIso];
   if (errorMessage !== undefined) {

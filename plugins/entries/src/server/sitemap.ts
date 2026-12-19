@@ -1,4 +1,4 @@
-import { isMissingTableError, PUBLIC_ENTRY_LISTED_SQL } from "@openrin/blog-core";
+import { PUBLIC_ENTRY_LISTED_SQL } from "@openrin/blog-core";
 import {
   BLOG_SETTING_KEYS,
   buildEntryPath,
@@ -19,11 +19,17 @@ import {
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import type { ServerEnv } from "@openrin/server";
 import { escapeXml, safeJsonParse } from "@openrin/server/utils";
+import { buildContentEtag, matchesIfNoneMatch } from "./http-etag.ts";
+
+function isMissingCategoriesTableError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /no such table:\s*categories\b/i.test(msg);
+}
 
 export async function handleSitemapRequest(c: RouterContext<ServerEnv>): Promise<Response> {
   const origin = new URL(c.req.url).origin;
   const session = getReadSession(c.env.DB);
-  const buildBatch = (includePinnedAt: boolean) => {
+  const buildBatch = (includePinnedAt: boolean, includeCategories: boolean) => {
     const order = includePinnedAt
       ? "ORDER BY e.pinned DESC, e.pinned_at DESC, e.published_at DESC, e.id DESC"
       : "ORDER BY e.pinned DESC, e.published_at DESC, e.id DESC";
@@ -48,16 +54,35 @@ export async function handleSitemapRequest(c: RouterContext<ServerEnv>): Promise
           `FROM entries e WHERE e.type = 'page' AND ${PUBLIC_ENTRY_LISTED_SQL} ` +
           `${order} LIMIT 200`,
       ),
+      ...(includeCategories
+        ? [
+            session.prepare(
+              "SELECT slug, updated_at FROM categories ORDER BY sort_order ASC, id ASC",
+            ),
+          ]
+        : []),
     ];
   };
+  let includePinnedAt = true;
+  let includeCategories = true;
   let batchResults: D1Result[];
-  try {
-    batchResults = await session.batch(buildBatch(true));
-  } catch (err) {
-    if (!isMissingPinnedAtColumnError(err)) throw err;
-    batchResults = await session.batch(buildBatch(false));
+  while (true) {
+    try {
+      batchResults = await session.batch(buildBatch(includePinnedAt, includeCategories));
+      break;
+    } catch (err) {
+      if (includePinnedAt && isMissingPinnedAtColumnError(err)) {
+        includePinnedAt = false;
+        continue;
+      }
+      if (includeCategories && isMissingCategoriesTableError(err)) {
+        includeCategories = false;
+        continue;
+      }
+      throw err;
+    }
   }
-  const [settingsRes, postsRes, pagesRes] = batchResults;
+  const [settingsRes, postsRes, pagesRes, catRes] = batchResults;
 
   const settingsMap = new Map(
     ((settingsRes?.results ?? []) as Array<{ key: string; value_json: string }>).map((r) => [
@@ -165,21 +190,15 @@ export async function handleSitemapRequest(c: RouterContext<ServerEnv>): Promise
   );
   if (modulesStates.categories === true && !extraUrls.some((u) => u.path === "/categories")) {
     extraUrls.push({ path: "/categories", changefreq: "weekly", priority: 0.5 });
-    try {
-      const catRes = await session
-        .prepare("SELECT slug, updated_at FROM categories ORDER BY sort_order ASC, id ASC")
-        .all<{ slug: string; updated_at?: string | null }>();
-      for (const cat of catRes.results ?? []) {
-        if (!cat.slug) continue;
-        extraUrls.push({
-          path: `/categories/${cat.slug}`,
-          lastmod: cat.updated_at ? cat.updated_at.slice(0, 10) : undefined,
-          changefreq: "weekly",
-          priority: 0.4,
-        });
-      }
-    } catch (err) {
-      if (!isMissingTableError(err)) throw err;
+    const cats = (catRes?.results ?? []) as Array<{ slug: string; updated_at?: string | null }>;
+    for (const cat of cats) {
+      if (!cat.slug) continue;
+      extraUrls.push({
+        path: `/categories/${cat.slug}`,
+        lastmod: cat.updated_at ? cat.updated_at.slice(0, 10) : undefined,
+        changefreq: "weekly",
+        priority: 0.4,
+      });
     }
   }
 
@@ -220,9 +239,18 @@ export async function handleSitemapRequest(c: RouterContext<ServerEnv>): Promise
     "</urlset>",
   ].join("\n");
 
+  const etag = await buildContentEtag(xml);
+  const cacheHeaders = createPublicCacheHeaders({ maxAge: 300, sMaxAge: 600, cacheEpoch });
+  if (matchesIfNoneMatch(c.req.header("If-None-Match"), etag)) {
+    return new Response(null, {
+      status: 304,
+      headers: { ETag: etag, ...cacheHeaders },
+    });
+  }
   return c.body(xml, 200, {
     "Content-Type": "application/xml; charset=utf-8",
-    ...createPublicCacheHeaders({ maxAge: 300, sMaxAge: 600, cacheEpoch }),
+    ETag: etag,
+    ...cacheHeaders,
   });
 }
 

@@ -21,7 +21,9 @@ import {
 import { hashEntryPassword } from "./entry-password.ts";
 import {
   COMPILE_TRANSLATION_TASK,
+  computeContentHash,
   MAX_INLINE_QUEUE_HTML_BYTES,
+  utf8ByteLength,
 } from "./translation-compile-constants.ts";
 
 export { isUniqueSlugError };
@@ -29,6 +31,7 @@ export { isUniqueSlugError };
 export function buildCompileTaskPayload(
   entryId: number,
   tr: InferOutput<typeof UpsertEntrySchema>["translations"][number],
+  contentHash?: string,
 ): {
   type: string;
   data: Record<string, unknown>;
@@ -36,26 +39,34 @@ export function buildCompileTaskPayload(
   incomingHtml: string;
 } {
   const incomingHtml = tr.renderedHtml?.trim() ?? "";
-  const hasOversizedHtml = incomingHtml.length > MAX_INLINE_QUEUE_HTML_BYTES;
-  const meta = {
-    toc: tr.toc,
-    features: tr.features,
-    renderVersion: tr.renderVersion,
-    renderMode: tr.renderMode,
+  const baseData: Record<string, unknown> = {
+    entryId,
+    locale: tr.locale,
+    ...(contentHash ? { contentHash } : {}),
   };
+  let hasOversizedHtml = false;
+  let data = baseData;
+  if (incomingHtml) {
+    const inlineData: Record<string, unknown> = {
+      ...baseData,
+      renderedHtml: tr.renderedHtml,
+      toc: tr.toc,
+      features: tr.features,
+      renderVersion: tr.renderVersion,
+      renderMode: tr.renderMode,
+    };
+    hasOversizedHtml =
+      utf8ByteLength(incomingHtml) > MAX_INLINE_QUEUE_HTML_BYTES ||
+      utf8ByteLength(JSON.stringify(inlineData)) > MAX_INLINE_QUEUE_HTML_BYTES;
+    if (!hasOversizedHtml) {
+      data = inlineData;
+    }
+  }
   return {
     hasOversizedHtml,
     incomingHtml,
     type: COMPILE_TRANSLATION_TASK,
-    data: {
-      entryId,
-      locale: tr.locale,
-      ...(incomingHtml
-        ? hasOversizedHtml
-          ? { useStoredHtml: true, ...meta }
-          : { renderedHtml: tr.renderedHtml, ...meta }
-        : {}),
-    },
+    data,
   };
 }
 
@@ -122,11 +133,10 @@ export function registerEntryCreateRoute(
     const writeStmts: D1PreparedStatement[] = [buildEntryInsert(true)];
 
     for (const [sortOrder, tr] of input.translations.entries()) {
-      const hasOversizedHtml = (tr.renderedHtml?.trim() ?? "").length > MAX_INLINE_QUEUE_HTML_BYTES;
       writeStmts.push(
         db
           .prepare(
-            "INSERT INTO entry_translations (entry_id, locale, title, summary, ai_summary, content_md, rendered_html, toc_json, features_json, render_version, render_mode, plain_text, sort_order, updated_at) SELECT id, ?, ?, ?, ?, ?, ?, '[]', ?, 0, 'edge-fallback', '', ?, ? FROM entries WHERE slug = ? LIMIT 1",
+            "INSERT INTO entry_translations (entry_id, locale, title, summary, ai_summary, content_md, rendered_html, toc_json, features_json, render_version, render_mode, plain_text, sort_order, updated_at) SELECT id, ?, ?, ?, ?, ?, '', '[]', ?, 0, 'edge-fallback', '', ?, ? FROM entries WHERE slug = ? LIMIT 1",
           )
           .bind(
             tr.locale,
@@ -134,7 +144,6 @@ export function registerEntryCreateRoute(
             tr.summary,
             tr.aiSummary?.trim() || null,
             tr.contentMd,
-            hasOversizedHtml ? (tr.renderedHtml ?? "") : "",
             DEFAULT_FEATURES_JSON,
             sortOrder,
             nowIso,
@@ -166,7 +175,10 @@ export function registerEntryCreateRoute(
           .bind(pendingSlug),
       );
     }
-    writeStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
+    const isPublished = input.status === "published";
+    if (isPublished) {
+      writeStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
+    }
 
     const batchResults = await runWithPinnedAtFallback(
       (includePinnedAt) => {
@@ -196,14 +208,19 @@ export function registerEntryCreateRoute(
       ? rawSlug
       : ((batchResults[slugUpdateIdx]?.results?.[0] as { slug?: string } | undefined)?.slug ??
         String(createdId));
-    const cacheEpoch = parseCacheEpochFromBatchResult(
-      batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }>,
-    );
+    const cacheEpoch = isPublished
+      ? parseCacheEpochFromBatchResult(
+          batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }>,
+        )
+      : undefined;
 
-    const compileTasks = input.translations.map((tr) => {
-      const task = buildCompileTaskPayload(createdId, tr);
-      return { type: task.type, data: task.data };
-    });
+    const compileTasks = await Promise.all(
+      input.translations.map(async (tr) => {
+        const contentHash = await computeContentHash(tr.contentMd);
+        const task = buildCompileTaskPayload(createdId, tr, contentHash);
+        return { type: task.type, data: task.data };
+      }),
+    );
     if (compileTasks.length > 0) {
       await enqueueTaskBatch(c.env, compileTasks);
     }
@@ -235,6 +252,14 @@ export function registerEntryCreateRoute(
       createdStatus === "published" ? resourceCacheScope("entry", createdId) : "none",
       { deferStaticSync },
     );
-    return c.json({ id: createdId, slug: finalSlug, type: createdType, cacheEpoch }, 201);
+    return c.json(
+      {
+        id: createdId,
+        slug: finalSlug,
+        type: createdType,
+        ...(cacheEpoch !== undefined ? { cacheEpoch } : {}),
+      },
+      201,
+    );
   });
 }

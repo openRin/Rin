@@ -5,7 +5,7 @@ import { normalizeLocaleTag } from "@openrin/i18n/routing";
 import type { ServerEnv } from "@openrin/server";
 import { rateLimit } from "@openrin/server/rate-limit";
 import { parseOptionalPagination } from "@openrin/server/utils";
-import { sanitizeFtsQuery, searchEntriesFast } from "./fast-search.ts";
+import { MAX_SEARCH_QUERY_LENGTH, sanitizeFtsQuery, searchEntriesFast } from "./fast-search.ts";
 
 export { sanitizeFtsQuery };
 
@@ -13,7 +13,7 @@ export function createSearchRoutes() {
   const app = new Router<ServerEnv>();
 
   app.get("/", rateLimit({ scope: "search:query", limit: 60, windowSec: 60 }), async (c) => {
-    const rawQuery = (c.req.query("q") ?? "").trim();
+    const rawQuery = (c.req.query("q") ?? "").trim().slice(0, MAX_SEARCH_QUERY_LENGTH);
     if (!rawQuery) {
       const empty: SearchResponseDTO = { query: "", items: [], total: 0 };
       return c.json(empty);

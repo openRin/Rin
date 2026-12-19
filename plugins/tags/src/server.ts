@@ -38,7 +38,7 @@ export const tagsServerPlugin = defineServerPlugin({
 
     ctx.on(
       "entry:write-batch",
-      ({ entryId, entrySlug, isNew, body, nowIso, statements, db: reqDb }) => {
+      async ({ entryId, entrySlug, isNew, body, nowIso, statements, db: reqDb }) => {
         const targetDb = reqDb ?? dbSvc.raw;
         const rawTags = body.tagSlugs;
         if (!Array.isArray(rawTags)) return;
@@ -63,6 +63,21 @@ export const tagsServerPlugin = defineServerPlugin({
             );
           }
         } else {
+          const existingRes = await targetDb
+            .prepare(
+              "SELECT tg.slug FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id WHERE et.entry_id = ?",
+            )
+            .bind(entryId)
+            .all<{ slug: string }>();
+          const existingSlugs = (existingRes.results ?? []).map((r) => r.slug);
+          const existingSet = new Set(existingSlugs);
+          if (
+            existingSlugs.length === cleanSlugs.length &&
+            existingSet.size === cleanSlugs.length &&
+            cleanSlugs.every((slug) => existingSet.has(slug))
+          ) {
+            return;
+          }
           statements.push(
             targetDb.prepare("DELETE FROM entry_tags WHERE entry_id = ?").bind(entryId),
           );

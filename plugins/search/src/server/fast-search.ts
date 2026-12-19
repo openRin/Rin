@@ -13,6 +13,7 @@ import {
 } from "@openrin/blog-core/fast-reader";
 import type { SupportedLocale } from "@openrin/contracts";
 
+export const MAX_SEARCH_QUERY_LENGTH = 128;
 const FTS_UNSAFE_RE = /["'*():+\-!@#$%&[\]{}|\\/<>?,.;='`~^]/g;
 const FTS_KEYWORDS = new Set(["AND", "OR", "NOT", "NEAR"]);
 
@@ -139,7 +140,7 @@ export async function searchEntriesFast(
   limit = 20,
   options?: SearchEntriesOptions,
 ): Promise<SearchHitDTO[]> {
-  const trimmed = query.trim();
+  const trimmed = query.trim().slice(0, MAX_SEARCH_QUERY_LENGTH);
   if (!trimmed) return [];
   const safeLimit = options?.sqlLimit
     ? Math.min(Math.max(1, Math.trunc(options.sqlLimit)), 200)
