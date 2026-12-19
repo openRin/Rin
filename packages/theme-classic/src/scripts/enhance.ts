@@ -128,30 +128,85 @@ const resH=(link)=>{
   if(!h.startsWith("#")||h.length<=1)return null;
   const raw=h.slice(1);let dec=raw;
   try{dec=decodeURIComponent(raw);}catch{}
-  return doc.getElementById(dec)||doc.getElementById(raw);
+  return doc.getElementById(raw)||doc.getElementById(dec);
 };
+const mToc=q(".classic-mobile-toc");
+const getTargetY=(tg)=>{
+  const maxY=Math.max(0,(root.scrollHeight||0)-(win.innerHeight||0));
+  return Math.min(maxY,Math.max(0,win.scrollY+tg.getBoundingClientRect().top-getOff()));
+};
+let tocLock=0,stopSettle=()=>{};
 const goH=(tg)=>{
   if(!tg)return;
-  const top=Math.max(0,win.scrollY+tg.getBoundingClientRect().top-getOff());
-  window.scrollTo({top,behavior:rm.matches?"auto":"smooth"});
+  stopSettle();
+  if(mToc&&mToc.hasAttribute("open"))mToc.removeAttribute("open");
+  const delta=tg.getBoundingClientRect().top-getOff();
+  const fast=rm.matches||Math.abs(delta)>2*(win.innerHeight||0);
+  let lastTop=getTargetY(tg);
+  window.scrollTo({top:lastTop,behavior:fast?"auto":"smooth"});
   if(tg.id&&window.history&&window.history.replaceState){
     try{const h="#"+encodeURIComponent(tg.id);if(win.location.hash!==h)window.history.replaceState(null,"",h);}catch{}
   }
+  const prose=q(".rin-prose");
+  let sRaf=0,sTimer=0,ro=null,done=false;
+  const realign=()=>{
+    if(done)return;
+    if(tg.isConnected===false){stop();return;}
+    const nextTop=getTargetY(tg);
+    if(Math.abs(nextTop-lastTop)>2){
+      lastTop=nextTop;
+      window.scrollTo({top:nextTop,behavior:"auto"});
+    }
+  };
+  const schedRealign=()=>{
+    if(done||sRaf)return;
+    sRaf=requestAnimationFrame(()=>{sRaf=0;realign();});
+  };
+  const onLoad=(ev)=>{
+    if(ev&&ev.target&&ev.target.tagName==="IMG")schedRealign();
+  };
+  const onIntent=()=>{stop();};
+  const stop=()=>{
+    if(done)return;
+    done=true;
+    tocLock=0;
+    if(sTimer){clearTimeout(sTimer);sTimer=0;}
+    if(sRaf){if(win.cancelAnimationFrame)win.cancelAnimationFrame(sRaf);sRaf=0;}
+    if(ro){ro.disconnect();ro=null;}
+    doc.removeEventListener("load",onLoad,true);
+    for(const ev of ["wheel","touchstart","pointerdown","keydown"]){
+      win.removeEventListener(ev,onIntent,true);
+    }
+    if(stopSettle===stop)stopSettle=()=>{};
+  };
+  stopSettle=stop;
+  tocLock=Date.now()+2200;
+  if(prose&&"ResizeObserver" in win){
+    ro=new win.ResizeObserver(schedRealign);
+    ro.observe(prose);
+  }
+  doc.addEventListener("load",onLoad,true);
+  for(const ev of ["wheel","touchstart","pointerdown","keydown"]){
+    win.addEventListener(ev,onIntent,{capture:true,passive:true});
+  }
+  sTimer=setTimeout(stop,2200);
 };
 
-const mToc=q(".classic-mobile-toc");
 if(mToc){
   mToc.addEventListener("click",(ev)=>{
     const l=ev.target&&ev.target.closest("a.classic-toc-link");
-    if(l){const tg=resH(l);mToc.removeAttribute("open");if(tg){ev.preventDefault();goH(tg);}}
+    if(l){const tg=resH(l);if(tg){ev.preventDefault();goH(tg);}else mToc.removeAttribute("open");}
   });
 }
 
-const dToc=q(".classic-desktop-toc");
-if(dToc){
+let unbindToc=()=>{};
+const bindToc=()=>{
+  unbindToc();
+  const dToc=q(".classic-desktop-toc");
+  if(!dToc)return;
   const list=q(".classic-toc-list",dToc);
   const pairs=Array.from(qa("a.classic-toc-link[href^='#']",dToc)).map((l)=>{const h=resH(l);return h?{l,h}:null;}).filter(Boolean);
-  let last=null,lock=0,raf=0;
+  let last=null,raf=0;
   const setA=(a)=>{
     if(!a)return;
     for(const p of pairs){if(p.l===a)p.l.setAttribute("aria-current","location");else p.l.removeAttribute("aria-current");}
@@ -164,20 +219,33 @@ if(dToc){
     last=a;
   };
   const sync=()=>{
-    if(!pairs.length||Date.now()<lock)return;
+    if(!pairs.length||Date.now()<tocLock)return;
     const ty=getOff()+24;let ch=pairs[0];
     if(win.innerHeight+win.scrollY>=root.scrollHeight-4)ch=pairs[pairs.length-1];
     else{for(const p of pairs){if(p.h.getBoundingClientRect().top<=ty)ch=p;else break;}}
     setA(ch.l);
   };
   const sched=()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=0;sync();});};
-  dToc.addEventListener("click",(ev)=>{
+  const onClick=(ev)=>{
     const l=ev.target&&ev.target.closest("a.classic-toc-link");
-    if(l){const tg=resH(l);if(tg){ev.preventDefault();lock=Date.now()+500;setA(l);goH(tg);}else setA(l);}
-  });
+    if(!l)return;
+    const tg=resH(l);
+    if(tg){ev.preventDefault();setA(l);goH(tg);}else setA(l);
+  };
+  dToc.addEventListener("click",onClick);
   win.addEventListener("scroll",sched,{passive:true});
   win.addEventListener("resize",sched,{passive:true});
   win.addEventListener("hashchange",sched);
+  unbindToc=()=>{
+    stopSettle();
+    if(raf){if(win.cancelAnimationFrame)win.cancelAnimationFrame(raf);raf=0;}
+    dToc.removeEventListener("click",onClick);
+    win.removeEventListener("scroll",sched);
+    win.removeEventListener("resize",sched);
+    win.removeEventListener("hashchange",sched);
+  };
   sync();
-}
+};
+bindToc();
+onDoc("rin:prose-unlocked",bindToc);
 })();`);
