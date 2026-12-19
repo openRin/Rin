@@ -1,7 +1,8 @@
 export const DASHBOARD_JS = `(() => {
   const SVG_NS = "http://www.w3.org/2000/svg";
   const THEME_KEY = "rin-bench-theme";
-  const state = { history: null, tab: "core", sizeMode: "gzip", selected: null };
+  const LOCALE_KEY = "rin-bench-locale";
+  const state = { history: null, tab: "core", sizeMode: "gzip", selected: null, locale: "en", errorStatus: null, errorMessage: null };
   const mq = window.matchMedia("(prefers-color-scheme: dark)");
 
   const el = (tag, cls, text) => {
@@ -18,9 +19,150 @@ export const DASHBOARD_JS = `(() => {
   const fmtKiB = (b) => (b / 1024).toFixed(2) + " KiB";
   const fmtMs = (ns) => (ns / 1e6).toFixed(2) + " ms";
   const fmtShortDate = (iso) => {
-    try { return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" }); }
+    try { return new Date(iso).toLocaleDateString(state.locale, { month: "short", day: "numeric" }); }
     catch { return iso.slice(5, 10); }
   };
+
+  function getRepo() {
+    return state.history?.repo || document.documentElement.dataset.repo || "openRin/Rin";
+  }
+
+  function getPluginCount() {
+    const entries = state.history?.entries || [];
+    const last = entries[entries.length - 1];
+    if (last?.report?.bundles) return last.report.bundles.filter((b) => b.category === "plugin").length;
+    const raw = Number(document.documentElement.dataset.pluginCount);
+    return Number.isFinite(raw) ? raw : 14;
+  }
+
+  function matchLocale(raw) {
+    if (!raw) return null;
+    const norm = String(raw).trim().toLowerCase().replace(/_/g, "-");
+    const exact = LOCALES.find((loc) => loc.toLowerCase() === norm);
+    if (exact) return exact;
+    if (norm.startsWith("zh-tw") || norm.startsWith("zh-hk") || norm.startsWith("zh-mo") || norm.includes("hant")) return "zh-TW";
+    if (norm.startsWith("zh")) return "zh-CN";
+    if (norm.startsWith("ja")) return "ja";
+    if (norm.startsWith("en")) return "en";
+    return null;
+  }
+
+  function detectInitialLocale() {
+    try {
+      const fromQuery = matchLocale(new URLSearchParams(window.location.search).get("lang"));
+      if (fromQuery) return fromQuery;
+    } catch {}
+    try {
+      const fromStorage = matchLocale(localStorage.getItem(LOCALE_KEY));
+      if (fromStorage) return fromStorage;
+    } catch {}
+    const langs = Array.isArray(navigator.languages) && navigator.languages.length > 0 ? navigator.languages : [navigator.language];
+    for (const candidate of langs) {
+      const matched = matchLocale(candidate);
+      if (matched) return matched;
+    }
+    return "en";
+  }
+
+  function lookup(dict, key) {
+    let cur = dict;
+    for (const part of String(key).split(".")) {
+      if (cur && typeof cur === "object" && part in cur) cur = cur[part];
+      else return undefined;
+    }
+    return typeof cur === "string" ? cur : undefined;
+  }
+
+  function t(key, params) {
+    const val = lookup(I18N[state.locale], key) ?? lookup(I18N.en, key) ?? key;
+    if (!params) return val;
+    return val.replace(/\\{(\\w+)\\}/g, (_, k) => (k in params ? String(params[k]) : "{" + k + "}"));
+  }
+
+  function renderPoweredBy() {
+    const host = document.getElementById("footer-powered");
+    if (!host) return;
+    const repo = getRepo();
+    const parts = t("footer.poweredBy").split("{brand}");
+    const link = el("a", "", "Rin");
+    link.setAttribute("href", "https://github.com/" + repo);
+    link.setAttribute("target", "_blank");
+    link.setAttribute("rel", "noopener noreferrer");
+    host.replaceChildren(document.createTextNode(parts[0] || ""), link, document.createTextNode(parts[1] || ""));
+  }
+
+  function applyLocale(loc, persist = false) {
+    const next = LOCALES.includes(loc) ? loc : "en";
+    state.locale = next;
+    if (persist) {
+      try { localStorage.setItem(LOCALE_KEY, next); } catch {}
+    }
+    document.documentElement.lang = next;
+    document.title = t("pageTitle", { repo: getRepo() });
+    document.querySelectorAll("[data-i18n]").forEach((node) => {
+      const key = node.dataset.i18n;
+      if (key === "tabs.plugins") node.textContent = t(key, { count: getPluginCount() });
+      else if (key === "headerSub" || key === "chart.trendTitle") return;
+      else node.textContent = t(key);
+    });
+    document.querySelectorAll("[data-i18n-aria]").forEach((node) => {
+      node.setAttribute("aria-label", t(node.dataset.i18nAria));
+    });
+    document.querySelectorAll("[data-i18n-title]").forEach((node) => {
+      node.setAttribute("title", t(node.dataset.i18nTitle));
+    });
+    const label = document.getElementById("locale-label");
+    if (label) label.textContent = I18N[next].localeShort;
+    document.querySelectorAll("[data-locale]").forEach((btn) => {
+      btn.setAttribute("aria-checked", btn.dataset.locale === next ? "true" : "false");
+    });
+    renderPoweredBy();
+    if (state.history) {
+      renderAll();
+    } else if (state.errorStatus !== null || state.errorMessage) {
+      const wrap = document.getElementById("chart-wrap");
+      const msg = state.errorStatus !== null ? t("loadError", { status: state.errorStatus }) : state.errorMessage;
+      if (wrap) wrap.replaceChildren(el("div", "empty-state", msg));
+    } else {
+      const sub = document.getElementById("header-sub");
+      if (sub) sub.textContent = t("loadingSub");
+      const title = document.getElementById("chart-title");
+      if (title) title.textContent = t("chart.trendTitle");
+    }
+  }
+
+  function initLocale() {
+    const wrap = document.getElementById("locale-wrap");
+    const btn = document.getElementById("locale-btn");
+    const menu = document.getElementById("locale-menu");
+    const setOpen = (open) => {
+      if (!btn || !menu) return;
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+      menu.hidden = !open;
+    };
+    if (btn && menu) {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        setOpen(menu.hidden);
+      });
+      menu.querySelectorAll("[data-locale]").forEach((item) => {
+        item.addEventListener("click", () => {
+          applyLocale(item.dataset.locale, true);
+          setOpen(false);
+        });
+      });
+      document.addEventListener("click", (e) => {
+        if (!menu.hidden && wrap && !wrap.contains(e.target)) setOpen(false);
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && !menu.hidden) {
+          setOpen(false);
+          btn.focus();
+        }
+      });
+    }
+    applyLocale(detectInitialLocale(), false);
+  }
 
   function applyTheme(mode) {
     const pref = mode === "light" || mode === "dark" || mode === "auto" ? mode : "auto";
@@ -32,16 +174,20 @@ export const DASHBOARD_JS = `(() => {
   }
 
   function initTheme() {
-    applyTheme(localStorage.getItem(THEME_KEY) || "auto");
+    let saved = "auto";
+    try { saved = localStorage.getItem(THEME_KEY) || "auto"; } catch {}
+    applyTheme(saved);
     document.querySelectorAll("[data-theme-mode]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const next = btn.dataset.themeMode || "auto";
-        localStorage.setItem(THEME_KEY, next);
+        try { localStorage.setItem(THEME_KEY, next); } catch {}
         applyTheme(next);
       });
     });
     mq.addEventListener("change", () => {
-      if ((localStorage.getItem(THEME_KEY) || "auto") === "auto") applyTheme("auto");
+      let cur = "auto";
+      try { cur = localStorage.getItem(THEME_KEY) || "auto"; } catch {}
+      if (cur === "auto") applyTheme("auto");
     });
   }
 
@@ -50,7 +196,7 @@ export const DASHBOARD_JS = `(() => {
   const findLatency = (e, name) => (e?.report?.latency || []).find((l) => l.name === name) || null;
 
   function makeDeltaPill(curr, prev, fmtDelta, isLowerBetter = true) {
-    if (prev === null || prev === undefined) return el("span", "delta-pill", "baseline");
+    if (prev === null || prev === undefined) return el("span", "delta-pill", t("kpi.baseline"));
     const d = curr - prev;
     if (Math.abs(d) < 1e-6 || fmtDelta(Math.abs(d)) === "0.00 ms") return el("span", "delta-pill", "±0");
     const pct = prev > 0 ? (d / prev) * 100 : 0;
@@ -65,10 +211,10 @@ export const DASHBOARD_JS = `(() => {
     const last = entries[entries.length - 1];
     const prev = entries.length > 1 ? entries[entries.length - 2] : null;
     const items = [
-      { label: "Worker Entry (Gzip)", curr: findBundle(last, "bundle/worker/entry")?.gzipBytes, prev: findBundle(prev, "bundle/worker/entry")?.gzipBytes, fmt: fmtKiB },
-      { label: "Client Core JS (Gzip)", curr: findBundle(last, "bundle/client/core-js")?.gzipBytes, prev: findBundle(prev, "bundle/client/core-js")?.gzipBytes, fmt: fmtKiB },
-      { label: "Admin Entry (Gzip)", curr: findBundle(last, "bundle/admin/entry")?.gzipBytes, prev: findBundle(prev, "bundle/admin/entry")?.gzipBytes, fmt: fmtKiB },
-      { label: "Worker Cold Start", curr: findLatency(last, "perf/cold-start/worker-module")?.stats?.median, prev: findLatency(prev, "perf/cold-start/worker-module")?.stats?.median, fmt: fmtMs },
+      { label: t("kpi.workerEntry"), curr: findBundle(last, "bundle/worker/entry")?.gzipBytes, prev: findBundle(prev, "bundle/worker/entry")?.gzipBytes, fmt: fmtKiB },
+      { label: t("kpi.clientCoreJs"), curr: findBundle(last, "bundle/client/core-js")?.gzipBytes, prev: findBundle(prev, "bundle/client/core-js")?.gzipBytes, fmt: fmtKiB },
+      { label: t("kpi.adminEntry"), curr: findBundle(last, "bundle/admin/entry")?.gzipBytes, prev: findBundle(prev, "bundle/admin/entry")?.gzipBytes, fmt: fmtKiB },
+      { label: t("kpi.workerColdStart"), curr: findLatency(last, "perf/cold-start/worker-module")?.stats?.median, prev: findLatency(prev, "perf/cold-start/worker-module")?.stats?.median, fmt: fmtMs },
     ];
     for (const item of items) {
       const card = el("div", "kpi-card classic-shadow");
@@ -99,7 +245,7 @@ export const DASHBOARD_JS = `(() => {
 
   function fmtMetricValue(val) {
     if (state.tab === "core" || state.tab === "plugins") return fmtKiB(val);
-    if (state.tab === "d1") return String(val) + " rt";
+    if (state.tab === "d1") return String(val) + " " + t("table.rtUnit");
     return fmtMs(val);
   }
 
@@ -108,11 +254,11 @@ export const DASHBOARD_JS = `(() => {
     const hintEl = document.getElementById("chart-hint");
     const wrap = document.getElementById("chart-wrap");
     wrap.replaceChildren();
-    titleEl.textContent = metricName || "Trend";
+    titleEl.textContent = metricName || t("chart.trendTitle");
     const series = metricName ? getSeries(entries, metricName) : [];
-    hintEl.textContent = series.length > 0 ? series.length + " snapshot(s) · click any point to open commit" : "";
+    hintEl.textContent = series.length > 0 ? t("chart.hint", { count: series.length }) : "";
     if (series.length === 0) {
-      wrap.append(el("div", "empty-state", "No history data for this metric yet."));
+      wrap.append(el("div", "empty-state", t("emptyMetric")));
       return;
     }
 
@@ -174,7 +320,7 @@ export const DASHBOARD_JS = `(() => {
 
     const tooltip = el("div", "chart-tooltip");
     wrap.append(svg, tooltip);
-    const repo = state.history.repo || "openRin/Rin";
+    const repo = getRepo();
     series.forEach((p, i) => {
       const cx = xAt(i), cy = yAt(p.val);
       const halo = svgEl("circle", { cx, cy, r: 9, fill: "rgb(252 70 107 / 0.18)", opacity: "0" });
@@ -182,7 +328,7 @@ export const DASHBOARD_JS = `(() => {
       const hit = svgEl("circle", { cx, cy, r: 14, fill: "transparent", style: "cursor:pointer" });
       hit.addEventListener("mouseenter", () => {
         tooltip.replaceChildren();
-        tooltip.append(el("div", "tt-val", fmtMetricValue(p.val) + (p.p95 !== undefined ? " (p95 " + fmtMs(p.p95) + ")" : "")));
+        tooltip.append(el("div", "tt-val", fmtMetricValue(p.val) + (p.p95 !== undefined ? " (" + t("chart.p95") + " " + fmtMs(p.p95) + ")" : "")));
         tooltip.append(el("div", "tt-meta mono", p.entry.shortSha + " · " + fmtShortDate(p.entry.timestamp)));
         if (p.entry.message) tooltip.append(el("div", "tt-msg", p.entry.message));
         const wrapRect = wrap.getBoundingClientRect();
@@ -219,13 +365,13 @@ export const DASHBOARD_JS = `(() => {
       const list = (last.report.bundles || []).filter((b) => b.category === cat);
       if (cat === "plugin") list.sort((a, b) => (state.sizeMode === "raw" ? b.rawBytes - a.rawBytes : b.gzipBytes - a.gzipBytes));
       const maxVal = Math.max(1, ...list.map((b) => (state.sizeMode === "raw" ? b.rawBytes : b.gzipBytes)));
-      headRow.append(el("th", "", cat === "core" ? "Bundle" : "Plugin"), el("th", "bar-cell", "Share"), el("th", "num", "Raw"), el("th", "num", "Gzip"), el("th", "num", "Delta"));
+      headRow.append(el("th", "", cat === "core" ? t("table.bundle") : t("table.plugin")), el("th", "bar-cell", t("table.share")), el("th", "num", t("table.raw")), el("th", "num", t("table.gzip")), el("th", "num", t("table.delta")));
       rows = list.map((b) => ({ name: b.name, val: state.sizeMode === "raw" ? b.rawBytes : b.gzipBytes, maxVal, raw: b.rawBytes, gzip: b.gzipBytes, prevVal: findBundle(prev, b.name)?.[state.sizeMode === "raw" ? "rawBytes" : "gzipBytes"] }));
     } else if (state.tab === "d1") {
-      headRow.append(el("th", "", "Route"), el("th", "num", "Roundtrips"), el("th", "num", "Δ"), el("th", "num", "SQL Queries"));
+      headRow.append(el("th", "", t("table.route")), el("th", "num", t("table.roundtrips")), el("th", "num", "Δ"), el("th", "num", t("table.queries")));
       rows = (last.report.d1 || []).map((d) => ({ name: d.name, rt: d.roundtrips, prevRt: findD1(prev, d.name)?.roundtrips, q: d.queries }));
     } else {
-      headRow.append(el("th", "", "Benchmark"), el("th", "num", "Median"), el("th", "num", "Δ"), el("th", "num", "p25–p75"), el("th", "num", "p95"));
+      headRow.append(el("th", "", t("table.benchmark")), el("th", "num", t("table.median")), el("th", "num", "Δ"), el("th", "num", t("table.iqr")), el("th", "num", t("table.p95")));
       rows = (last.report.latency || []).map((l) => ({ name: l.name, s: l.stats, prevMed: findLatency(prev, l.name)?.stats?.median }));
     }
     thead.append(headRow);
@@ -261,13 +407,15 @@ export const DASHBOARD_JS = `(() => {
   function renderAll() {
     const entries = state.history?.entries || [];
     const sub = document.getElementById("header-sub");
+    const pluginsTab = document.querySelector('[data-tab="plugins"]');
+    if (pluginsTab) pluginsTab.textContent = t("tabs.plugins", { count: getPluginCount() });
     if (entries.length === 0) {
-      sub.textContent = "Waiting for the first benchmark snapshot on main.";
-      document.getElementById("chart-wrap").replaceChildren(el("div", "empty-state", "No snapshots recorded yet."));
+      sub.textContent = t("waitingSub");
+      document.getElementById("chart-wrap").replaceChildren(el("div", "empty-state", t("emptySnapshots")));
       return;
     }
     const last = entries[entries.length - 1];
-    sub.textContent = state.history.repo + " · " + entries.length + " snapshot(s) · latest " + last.shortSha + " (" + fmtShortDate(last.timestamp) + ")";
+    sub.textContent = t("headerSub", { repo: getRepo(), count: entries.length, sha: last.shortSha, date: fmtShortDate(last.timestamp) });
     document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === state.tab));
     document.querySelectorAll(".mode-btn").forEach((b) => b.classList.toggle("active", b.dataset.mode === state.sizeMode));
     document.getElementById("size-mode-wrap").style.display = state.tab === "core" || state.tab === "plugins" ? "inline-flex" : "none";
@@ -277,17 +425,24 @@ export const DASHBOARD_JS = `(() => {
 
   async function boot() {
     initTheme();
+    initLocale();
     document.querySelectorAll(".tab-btn").forEach((btn) => btn.addEventListener("click", () => { state.tab = btn.dataset.tab; state.selected = null; renderAll(); }));
     document.querySelectorAll(".mode-btn").forEach((btn) => btn.addEventListener("click", () => { state.sizeMode = btn.dataset.mode; renderAll(); }));
     const res = await fetch("./data/history.json", { cache: "no-store" });
-    if (!res.ok) throw new Error("Failed to load history.json (" + res.status + ")");
+    if (!res.ok) {
+      state.errorStatus = res.status;
+      throw new Error(t("loadError", { status: res.status }));
+    }
     state.history = await res.json();
+    document.title = t("pageTitle", { repo: getRepo() });
+    renderPoweredBy();
     renderAll();
   }
 
   boot().catch((err) => {
+    state.errorMessage = String(err.message || err);
     const wrap = document.getElementById("chart-wrap");
-    if (wrap) wrap.replaceChildren(el("div", "empty-state", String(err.message || err)));
+    if (wrap) wrap.replaceChildren(el("div", "empty-state", state.errorMessage));
   });
 })();
 `;
