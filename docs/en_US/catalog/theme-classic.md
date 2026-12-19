@@ -9,6 +9,8 @@
 - **8 visual settings**: Customize accent color, header style & scroll behavior, feed layout, card style, covers, and dark-mode SVG inversion with zero code.
 - **Strict theme boundary**: Imports only `@openrin/jsx`, `@openrin/ui/ssr`, `@openrin/theme-sdk`, `@openrin/i18n`, `@openrin/contracts`, and `lucide`.
 
+![Rin Classic theme homepage preview](/screenshots/classic-home.webp)
+
 ## Theme Options (8 Settings)
 
 Configure and persist these under **Admin → Settings → Appearance**:
@@ -23,6 +25,8 @@ Configure and persist these under **Admin → Settings → Appearance**:
 | `showCoverInList` | `boolean` | `true` | Show cover images on feed cards (never rendered inside entry detail pages) |
 | `invertSvgLogoInDark` | `boolean` | `true` | Invert monochrome `.svg` site logos automatically in dark mode |
 | `showAdminEntry` | `boolean` | `true` | Show quick link to Admin in the header |
+
+![Admin Theme Appearance settings panel](/screenshots/admin-appearance.webp)
 
 <details>
 <summary>Developer Reference (11 Pages, builtInThemeToggle & Slots)</summary>

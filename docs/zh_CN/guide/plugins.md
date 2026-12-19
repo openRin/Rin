@@ -10,6 +10,8 @@ Rin 的插件与主题会在构建时静态打包进站点，运行时无需额�
 2. 在插件列表中填入仓库地址（例如 `openRin/theme-shiue#main`），也可在同一页面切换发布频道（`release` / `rc` / `alpha` / `nightly` / 源码构建 `dev`）。
 3. 点击 **立即部署**，后台会自动更新仓库变量并触发 GitHub Actions 重新构建部署。
 
+![功能模块与依赖管理页面](/screenshots/admin-modules.webp)
+
 > [!WARNING]
 > 切换至源码构建的 `dev` 频道（直接构建 `main` 分支）前，请务必先导出 `.zip` 备份或备份 D1 数据库；`dev` 频道不稳定，不建议用于生产站点。
 

@@ -9,6 +9,8 @@
 - **8 项可视主题选项**：无需改代码即可调整强调色、顶栏样式与滚动行为、卡片布局、封面与深色 SVG 反色。
 - **严格依赖边界**：仅依赖 `@openrin/jsx`、`@openrin/ui/ssr`、`@openrin/theme-sdk`、`@openrin/i18n`、`@openrin/contracts` 与 `lucide`。
 
+![Rin Classic 主题首页预览](/screenshots/classic-home.webp)
+
 ## 主题外观设置（8 项）
 
 前往 **管理后台 → 设置 → 主题外观** 即可实时调整并持久化：
@@ -23,6 +25,8 @@
 | `showCoverInList` | `boolean` | `true` | 是否在首页/标签等文章列表卡片中显示封面图（详情页永不渲染封面图） |
 | `invertSvgLogoInDark` | `boolean` | `true` | 深色模式下自动反色单色 `.svg` 站点图标 |
 | `showAdminEntry` | `boolean` | `true` | 是否在顶栏显示管理后台快捷入口图标 |
+
+![管理后台主题外观设置面板](/screenshots/admin-appearance.webp)
 
 <details>
 <summary>开发者参考（11 个页面、builtInThemeToggle 与插槽契约）</summary>

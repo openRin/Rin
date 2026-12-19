@@ -10,6 +10,8 @@
 - **Live reference protection**: Protects media used in entries, moments, comments, site avatar/favicon, footer HTML, friend notices, and friend avatars (`media-live-refs.ts`).
 - **URL rewrite & orphan cleanup**: Rewrites stored media hosts in bulk and scans buckets for unindexed objects.
 
+![Admin Media Library](/screenshots/admin-media.webp)
+
 ## Storage Setup, CORS & Maintenance
 
 1. **Public media host (recommended)**: Open **Admin → Settings → Storage**.
