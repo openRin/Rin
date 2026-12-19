@@ -11,6 +11,7 @@ export const mediaAdmin = {
     filterAll: "全部 ({{count}})",
     filterEntry: "文章 ({{count}})",
     filterBranding: "站点与头像 ({{count}})",
+    filterFriend: "友链 ({{count}})",
     filterUnused: "未使用 ({{count}})",
     unused: "未使用",
     emptyUnused: "没有未使用的媒体文件",

@@ -11,6 +11,7 @@ export const mediaAdmin = {
     filterAll: "All ({{count}})",
     filterEntry: "Posts ({{count}})",
     filterBranding: "Site & Avatars ({{count}})",
+    filterFriend: "Friends ({{count}})",
     filterUnused: "Unused ({{count}})",
     unused: "Unused",
     emptyUnused: "No unused media assets",

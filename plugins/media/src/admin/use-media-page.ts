@@ -1,5 +1,6 @@
 import {
   copyWithToast,
+  isModuleEnabled,
   sessionState,
   toastApiError,
   useAdminI18n,
@@ -18,7 +19,7 @@ import { mediaApi } from "./api.ts";
 import { useMediaActions } from "./use-media-actions.ts";
 import { useMediaCompress } from "./use-media-compress.ts";
 
-export type MediaFilterType = "all" | "entry" | "branding" | "unused" | "unexpected";
+export type MediaFilterType = "all" | "entry" | "branding" | "friend" | "unused" | "unexpected";
 export const ADMIN_MEDIA_PAGE_SIZE = 24;
 
 export function useMediaPage() {
@@ -64,6 +65,7 @@ export function useMediaPage() {
   const brandingAssets = computed(() =>
     assets.value.filter((i) => i.categories?.includes("branding")),
   );
+  const friendAssets = computed(() => assets.value.filter((i) => i.categories?.includes("friend")));
   const unusedAssets = computed(() => assets.value.filter((i) => (i.referenceCount ?? 0) === 0));
   const unusedBytes = computed(() => unusedAssets.value.reduce((acc, i) => acc + i.sizeBytes, 0));
 
@@ -75,11 +77,17 @@ export function useMediaPage() {
         value: "branding",
         label: t("adminMedia.filterBranding", { count: brandingAssets.value.length }),
       },
-      {
-        value: "unused",
-        label: t("adminMedia.filterUnused", { count: unusedAssets.value.length }),
-      },
     ];
+    if (isModuleEnabled("friends") || friendAssets.value.length > 0) {
+      base.push({
+        value: "friend",
+        label: t("adminMedia.filterFriend", { count: friendAssets.value.length }),
+      });
+    }
+    base.push({
+      value: "unused",
+      label: t("adminMedia.filterUnused", { count: unusedAssets.value.length }),
+    });
     if (isAdminUser.value)
       base.push({ value: "unexpected", label: t("adminMedia.filterUnexpected") });
     return base;
@@ -91,6 +99,8 @@ export function useMediaPage() {
         return entryAssets.value;
       case "branding":
         return brandingAssets.value;
+      case "friend":
+        return friendAssets.value;
       case "unused":
         return unusedAssets.value;
       default:

@@ -38,6 +38,32 @@ export function extractReferencedMediaKeys(texts: Iterable<string | null | undef
   for (const raw of texts) {
     if (!raw) continue;
 
+    const trimmed = raw.trim();
+    if (
+      (trimmed.startsWith("http://") ||
+        trimmed.startsWith("https://") ||
+        trimmed.startsWith("/blob/")) &&
+      !/[\s"'<>()[\]\\`]/.test(trimmed)
+    ) {
+      keys.add(trimmed);
+      const hIdx = trimmed.indexOf("#");
+      const withoutHash = hIdx >= 0 ? trimmed.slice(0, hIdx) : trimmed;
+      if (withoutHash) keys.add(withoutHash);
+      const qIdx = withoutHash.indexOf("?");
+      const withoutQuery = qIdx >= 0 ? withoutHash.slice(0, qIdx) : withoutHash;
+      if (withoutQuery) keys.add(withoutQuery);
+      if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+        try {
+          const parsed = new URL(trimmed);
+          addDecodedPath(parsed.pathname);
+        } catch {
+          // Ignore unparseable URL
+        }
+      } else if (withoutQuery.startsWith("/blob/")) {
+        addDecodedPath(withoutQuery.slice("/blob/".length));
+      }
+    }
+
     BLOB_REF_RE.lastIndex = 0;
     let m: RegExpExecArray | null = BLOB_REF_RE.exec(raw);
     while (m !== null) {

@@ -3,6 +3,7 @@ import { batchStatements, chunkArray } from "@openrin/db";
 import type { RinEnv } from "@openrin/server";
 import { deleteStorageObjectsBatch, encodeStorageKey } from "@openrin/server/storage";
 import { parseS3Config } from "../server/storage-helpers.ts";
+import { extractReferencedMediaKeys } from "./media-refs.ts";
 
 export const MEDIA_BATCH_DELETE_TASK = "media:batch-delete";
 export const MEDIA_BATCH_DELETE_CHUNK = 40;
@@ -199,6 +200,25 @@ export async function cleanupUnreferencedMediaAssets(
       }
     } catch {
       return { deletedCount: 0, deletedIds: [], freedBytes: 0 };
+    }
+  }
+
+  if (allKeys.size > 0) {
+    try {
+      const friendsRes = await rawDb
+        .prepare("SELECT avatar_url FROM friends WHERE avatar_url != ''")
+        .all<{ avatar_url: string }>();
+      for (const row of friendsRes.results ?? []) {
+        if (!row.avatar_url) continue;
+        for (const key of extractReferencedMediaKeys([row.avatar_url])) {
+          referencedKeys.add(key);
+        }
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes("no such table: friends")) {
+        return { deletedCount: 0, deletedIds: [], freedBytes: 0 };
+      }
     }
   }
 
