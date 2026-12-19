@@ -8,7 +8,7 @@ import {
 import type { RouterContext } from "@openrin/contracts/router";
 import { readSetting, SETTING_KEYS } from "@openrin/core";
 import { insertRow, prepInsert } from "@openrin/db";
-import { sanitizeRenderedHtml } from "@openrin/markdown/edge";
+import { sanitizeSvg } from "@openrin/markdown/edge";
 import type { ServerEnv } from "@openrin/server";
 import { resolveImagesBinding } from "@openrin/server/bindings";
 import { AppError } from "@openrin/server/errors";
@@ -83,7 +83,7 @@ export async function storeUploadedImage(
       throw new AppError("VALIDATION_ERROR", 400, "media.unsupportedFileType");
     }
     const rawSvg = new TextDecoder().decode(bytes);
-    const sanitizedSvg = (await sanitizeRenderedHtml(rawSvg)).trim();
+    const sanitizedSvg = sanitizeSvg(rawSvg).trim();
     if (!/<svg\b/i.test(sanitizedSvg)) {
       throw new AppError("VALIDATION_ERROR", 400, "media.unsupportedFileType");
     }

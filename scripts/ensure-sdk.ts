@@ -93,6 +93,11 @@ export const REQUIRED_SDK_SENTINELS: readonly SdkExportSentinel[] = [
     files: ["dom/table-viewer.js", "dom.js"],
     symbol: "enhanceProseTables",
   },
+  {
+    pkg: "@openrin/markdown",
+    files: ["edge.js"],
+    symbol: "sanitizeSvg",
+  },
 ];
 
 export function hasRequiredSdkExports(

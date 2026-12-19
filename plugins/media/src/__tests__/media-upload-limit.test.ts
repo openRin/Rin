@@ -12,7 +12,7 @@ import { MAX_SVG_UPLOAD_BYTES, MAX_UPLOAD_BYTES } from "../lib/media-constants.t
 
 function createMockR2() {
   const store = new Map<string, Uint8Array>();
-  return {
+  const bucket = {
     async put(key: string, value: ArrayBuffer | Uint8Array) {
       store.set(key, value instanceof Uint8Array ? value : new Uint8Array(value));
     },
@@ -28,6 +28,7 @@ function createMockR2() {
       for (const k of Array.isArray(keys) ? keys : [keys]) store.delete(k);
     },
   } as unknown as R2Bucket;
+  return { bucket, store };
 }
 
 async function setupMediaEnv() {
@@ -41,9 +42,10 @@ async function setupMediaEnv() {
     sqlite.exec(readFileSync(resolve(import.meta.dir, file), "utf8"));
   }
 
+  const { bucket, store } = createMockR2();
   const env: RinEnv = {
     DB: createSqliteD1Mock(sqlite),
-    MEDIA_BUCKET: createMockR2(),
+    MEDIA_BUCKET: bucket,
     JWT_SECRET: "media-limit-test-secret",
   };
   const api = createApiApp({ plugins: TEST_BUILTIN_PLUGINS });
@@ -64,7 +66,7 @@ async function setupMediaEnv() {
     })
   ).json()) as AuthTokenResponse;
 
-  return { req, adminToken: setup.accessToken! };
+  return { req, adminToken: setup.accessToken!, r2Store: store };
 }
 
 describe("media upload size limit (#359)", () => {
@@ -164,5 +166,47 @@ describe("media upload size limit (#359)", () => {
       body: formOver20Mb,
     });
     expect(resOver20Mb.status).toBe(400);
+  });
+
+  test("SVG upload preserves styles, gradients, and animations while stripping script and onload", async () => {
+    const { req, adminToken, r2Store } = await setupMediaEnv();
+    const rawSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" onload="alert(1)">
+      <defs>
+        <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#ff5500" />
+          <stop offset="100%" stop-color="#00aaff" />
+        </linearGradient>
+      </defs>
+      <style>
+        .bg { fill: url(#g); }
+        @keyframes pulse { 0% { opacity: 0.5; } 100% { opacity: 1; } }
+      </style>
+      <rect class="bg" width="64" height="64" rx="12" />
+      <circle cx="32" cy="32" r="10" fill="#fff">
+        <animateTransform attributeName="transform" type="rotate" from="0 32 32" to="360 32 32" dur="2s" repeatCount="indefinite" />
+      </circle>
+      <script>alert('xss')</script>
+    </svg>`;
+
+    const form = new FormData();
+    form.append("file", new File([rawSvg], "icon.svg", { type: "image/svg+xml" }));
+    const res = await req("/v1/admin/media/upload", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: form,
+    });
+    expect(res.status).toBe(201);
+    const created = (await res.json()) as { item: { key: string } };
+    const storedBytes = r2Store.get(created.item.key);
+    expect(storedBytes).toBeDefined();
+    const storedSvg = new TextDecoder().decode(storedBytes!);
+
+    expect(storedSvg).toContain("<style>");
+    expect(storedSvg).toContain("@keyframes pulse");
+    expect(storedSvg).toContain("<linearGradient");
+    expect(storedSvg).toContain("<animateTransform");
+    expect(storedSvg).toContain('stop-color="#ff5500"');
+    expect(storedSvg).not.toContain("<script");
+    expect(storedSvg).not.toContain("onload");
   });
 });

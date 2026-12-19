@@ -3,7 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import type { MediaVariantPreset } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
 import { readSetting, SETTING_KEYS } from "@openrin/core";
-import { sanitizeRenderedHtml } from "@openrin/markdown/edge";
+import { sanitizeSvg } from "@openrin/markdown/edge";
 import type { ServerEnv } from "@openrin/server";
 import { resolveR2Bucket } from "@openrin/server/bindings";
 import { getOrCreateSigningSecret } from "@openrin/server/crypto";
@@ -117,7 +117,7 @@ export function registerMediaSignedPutRoute(app: Router<ServerEnv>): void {
       if (buf.byteLength === 0 || buf.byteLength > payload.maxBytes) {
         throw new AppError("VALIDATION_ERROR", 400, "media.fileSizeRange");
       }
-      const sanitizedSvg = (await sanitizeRenderedHtml(Buffer.from(buf).toString("utf8"))).trim();
+      const sanitizedSvg = sanitizeSvg(Buffer.from(buf).toString("utf8")).trim();
       if (!/<svg\b/i.test(sanitizedSvg)) {
         throw new AppError("VALIDATION_ERROR", 400, "media.unsupportedFileType");
       }
