@@ -95,6 +95,7 @@ declare module "@openrin/plugin-kernel" {
       slug: string;
       type: string;
       status: string;
+      skipFtsSync?: boolean;
     }) => void | Promise<void>;
     "entry:after-publish": (payload: {
       readonly db?: RinD1Database;

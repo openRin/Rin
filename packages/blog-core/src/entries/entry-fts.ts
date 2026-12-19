@@ -1,4 +1,5 @@
 export interface FtsTranslationInput {
+  id?: number;
   locale: string;
   title: string;
   summary: string;
@@ -25,16 +26,48 @@ export function prepareSyncEntryFtsStatements(
   }
   if (status === "published") {
     for (const tr of translations) {
-      stmts.push(
-        d1
-          .prepare(
-            "INSERT INTO entries_fts (entry_id, locale, title, summary, plain_text) VALUES (?, ?, ?, ?, ?)",
-          )
-          .bind(entryId, tr.locale, tr.title, tr.summary, tr.plainText),
-      );
+      if (typeof tr.id === "number" && Number.isInteger(tr.id) && tr.id > 0) {
+        stmts.push(
+          d1
+            .prepare(
+              "INSERT OR REPLACE INTO entries_fts (rowid, entry_id, locale, title, summary, plain_text) VALUES (?, ?, ?, ?, ?, ?)",
+            )
+            .bind(tr.id, entryId, tr.locale, tr.title, tr.summary, tr.plainText),
+        );
+      } else {
+        stmts.push(
+          d1
+            .prepare(
+              "INSERT INTO entries_fts (entry_id, locale, title, summary, plain_text) VALUES (?, ?, ?, ?, ?)",
+            )
+            .bind(entryId, tr.locale, tr.title, tr.summary, tr.plainText),
+        );
+      }
     }
   }
   return stmts;
+}
+
+export function prepareUpdateEntryFtsPlainTextStatement(
+  d1: D1Database,
+  translationId: number,
+  plainText: string,
+): D1PreparedStatement {
+  return d1
+    .prepare("UPDATE entries_fts SET plain_text = ? WHERE rowid = ?")
+    .bind(plainText, translationId);
+}
+
+export function prepareSyncEntryFtsFromDbStatement(
+  d1: D1Database,
+  entryId: number,
+): D1PreparedStatement {
+  return d1
+    .prepare(
+      "INSERT OR REPLACE INTO entries_fts (rowid, entry_id, locale, title, summary, plain_text) " +
+        "SELECT id, entry_id, locale, title, summary, plain_text FROM entry_translations WHERE entry_id = ?",
+    )
+    .bind(entryId);
 }
 
 export async function syncEntryFts(

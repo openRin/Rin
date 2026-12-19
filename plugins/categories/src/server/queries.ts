@@ -8,7 +8,6 @@ import {
 } from "@openrin/blog-core/fast-reader";
 import type { PublicSiteConfig } from "@openrin/contracts/lite";
 import { SETTING_KEYS } from "@openrin/core";
-import { safeJsonParse } from "@openrin/server/utils";
 import { buildCategoryTree, MAX_CATEGORY_TREE_DEPTH, type RawCategoryRow } from "../lib/tree.ts";
 
 export interface CategoryI18nHint {
@@ -27,6 +26,8 @@ const ALL_CATEGORIES_SQL =
 const PUBLIC_ALL_COUNTS_SQL = `SELECT e.category_id, COUNT(e.id) AS count FROM entries e WHERE e.category_id IS NOT NULL AND e.type = 'post' AND ${PUBLIC_ENTRY_LISTED_SQL} AND EXISTS (SELECT 1 FROM entry_translations t WHERE t.entry_id = e.id) GROUP BY e.category_id`;
 
 const PUBLIC_LOCALE_COUNTS_SQL = `SELECT e.category_id, COUNT(e.id) AS count FROM entries e WHERE e.category_id IS NOT NULL AND e.type = 'post' AND ${PUBLIC_ENTRY_LISTED_SQL} AND EXISTS (SELECT 1 FROM entry_translations t WHERE t.entry_id = e.id AND t.locale = ?) GROUP BY e.category_id`;
+
+const PUBLIC_GATED_COUNTS_SQL = `WITH cfg AS (SELECT json_extract(value_json, '$.defaultLocale') AS default_loc, json_extract(value_json, '$.enabledLocales[0]') AS first_loc, json_extract(value_json, '$.showUntranslatedInList') AS show_untranslated FROM site_settings WHERE key = ? LIMIT 1), eff AS (SELECT CASE WHEN COALESCE((SELECT show_untranslated FROM cfg), 0) = 0 AND COALESCE((SELECT default_loc FROM cfg), (SELECT first_loc FROM cfg), 'zh-CN') != ? THEN ? ELSE NULL END AS strict_locale) SELECT e.category_id, COUNT(e.id) AS count FROM entries e WHERE e.category_id IS NOT NULL AND e.type = 'post' AND ${PUBLIC_ENTRY_LISTED_SQL} AND EXISTS (SELECT 1 FROM entry_translations t WHERE t.entry_id = e.id AND ((SELECT strict_locale FROM eff) IS NULL OR t.locale = (SELECT strict_locale FROM eff))) GROUP BY e.category_id`;
 
 const ADMIN_COUNTS_SQL =
   "SELECT e.category_id, COUNT(e.id) AS count FROM entries e WHERE e.category_id IS NOT NULL AND e.type = 'post' GROUP BY e.category_id";
@@ -85,21 +86,14 @@ export async function loadPublicCategoriesTree(
       return buildCategoryTree(rows, counts);
     }
 
-    const [cfgRes, catRes, allCountRes, localeCountRes] = await db.batch([
-      db
-        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
-        .bind(SETTING_KEYS.I18N_CONFIG),
+    const [catRes, countRes] = await db.batch([
       db.prepare(ALL_CATEGORIES_SQL),
-      db.prepare(PUBLIC_ALL_COUNTS_SQL),
-      db.prepare(PUBLIC_LOCALE_COUNTS_SQL).bind(explicitLocale),
+      db
+        .prepare(PUBLIC_GATED_COUNTS_SQL)
+        .bind(SETTING_KEYS.I18N_CONFIG, explicitLocale, explicitLocale),
     ]);
-    const cfgRow = (cfgRes?.results?.[0] ?? null) as { value_json?: string } | null;
-    const cfg = safeJsonParse<CategoryI18nHint>(cfgRow?.value_json, {});
-    const useLocaleOnly = shouldUseLocaleOnlyCounts(explicitLocale, cfg);
     const rows = (catRes?.results ?? []) as RawCategoryRow[];
-    const counts = toCountMap(
-      (useLocaleOnly ? localeCountRes?.results : allCountRes?.results) as CountRow[] | undefined,
-    );
+    const counts = toCountMap(countRes?.results as CountRow[] | undefined);
     return buildCategoryTree(rows, counts);
   } catch (err) {
     if (isMissingTableError(err)) return { flat: [], tree: [] };
@@ -116,29 +110,19 @@ export async function loadPublicCategoriesTreeWithSite(
   explicitLocale?: string | null,
 ): Promise<{ site: PublicSiteConfig; flat: CategoryDTO[]; tree: CategoryDTO[] }> {
   try {
-    if (!explicitLocale) {
-      const [siteRes, catRes, countRes] = await db.batch([
-        db.prepare(SITE_SQL),
-        db.prepare(ALL_CATEGORIES_SQL),
-        db.prepare(PUBLIC_ALL_COUNTS_SQL),
-      ]);
-      const site = parseSiteBatch([siteRes] as unknown as D1Result<unknown>[]);
-      const rows = (catRes?.results ?? []) as RawCategoryRow[];
-      const counts = toCountMap(countRes?.results as CountRow[] | undefined);
-      return { site, ...buildCategoryTree(rows, counts) };
-    }
-    const [siteRes, catRes, allCountRes, localeCountRes] = await db.batch([
+    const countStmt = explicitLocale
+      ? db
+          .prepare(PUBLIC_GATED_COUNTS_SQL)
+          .bind(SETTING_KEYS.I18N_CONFIG, explicitLocale, explicitLocale)
+      : db.prepare(PUBLIC_ALL_COUNTS_SQL);
+    const [siteRes, catRes, countRes] = await db.batch([
       db.prepare(SITE_SQL),
       db.prepare(ALL_CATEGORIES_SQL),
-      db.prepare(PUBLIC_ALL_COUNTS_SQL),
-      db.prepare(PUBLIC_LOCALE_COUNTS_SQL).bind(explicitLocale),
+      countStmt,
     ]);
     const site = parseSiteBatch([siteRes] as unknown as D1Result<unknown>[]);
-    const useLocaleOnly = shouldUseLocaleOnlyCounts(explicitLocale, site.i18n);
     const rows = (catRes?.results ?? []) as RawCategoryRow[];
-    const counts = toCountMap(
-      (useLocaleOnly ? localeCountRes?.results : allCountRes?.results) as CountRow[] | undefined,
-    );
+    const counts = toCountMap(countRes?.results as CountRow[] | undefined);
     return { site, ...buildCategoryTree(rows, counts) };
   } catch (err) {
     if (!isMissingTableError(err)) throw err;

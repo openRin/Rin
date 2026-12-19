@@ -147,13 +147,21 @@ export async function searchEntriesFast(
   const preferLocale = Boolean(options?.preferLocale);
   const session = getReadSession(d1);
 
-  const prefCte = preferLocale
-    ? locale
-      ? "WITH pref AS (SELECT ? AS loc) "
-      : "WITH pref AS (SELECT COALESCE(json_extract((SELECT value_json FROM site_settings WHERE key = ? LIMIT 1), '$.defaultLocale'), 'zh-CN') AS loc) "
-    : "";
-  const prefBind: unknown[] = preferLocale ? [locale ?? SETTING_KEYS.I18N_CONFIG] : [];
+  const cteParts: string[] = [];
+  const cteBind: unknown[] = [];
+  if (preferLocale) {
+    cteParts.push(
+      locale
+        ? "pref AS (SELECT ? AS loc)"
+        : "pref AS (SELECT COALESCE(json_extract((SELECT value_json FROM site_settings WHERE key = ? LIMIT 1), '$.defaultLocale'), 'zh-CN') AS loc)",
+    );
+    cteBind.push(locale ?? SETTING_KEYS.I18N_CONFIG);
+  }
+  cteParts.push("entries_cfg AS (SELECT value_json FROM site_settings WHERE key = ? LIMIT 1)");
+  cteBind.push(BLOG_SETTING_KEYS.ENTRIES_CONFIG);
+  const cteSql = `WITH ${cteParts.join(", ")} `;
   const prefJoin = preferLocale ? "CROSS JOIN pref " : "";
+  const cfgJoin = "LEFT JOIN entries_cfg ON 1=1 ";
   const strictLocaleClause = !preferLocale && locale ? "AND tr.locale = ? " : "";
 
   const ftsQuery = sanitizeFtsQuery(trimmed);
@@ -162,20 +170,19 @@ export async function searchEntriesFast(
       ? "ORDER BY (CASE WHEN tr.locale = pref.loc THEN 0 ELSE 1 END), bm25(entries_fts) "
       : "ORDER BY bm25(entries_fts) ";
     const ftsSql =
-      `${prefCte}` +
+      `${cteSql}` +
       "SELECT e.id AS entry_id, e.slug, e.type, tr.locale, tr.title, tr.summary, " +
       "snippet(entries_fts, 4, '', '', '…', 24) AS snippet_text, " +
       "substr(tr.plain_text, 1, 200) AS plain_prefix, e.published_at, e.updated_at, " +
-      "(SELECT value_json FROM site_settings WHERE key = ? LIMIT 1) AS entries_cfg_json " +
+      "entries_cfg.value_json AS entries_cfg_json " +
       "FROM entries_fts " +
-      `${prefJoin}` +
+      `${prefJoin}${cfgJoin}` +
       "INNER JOIN entries e ON e.id = CAST(entries_fts.entry_id AS INTEGER) " +
       "INNER JOIN entry_translations tr ON tr.entry_id = e.id AND tr.locale = entries_fts.locale " +
       `WHERE entries_fts MATCH ? AND ${PUBLIC_ENTRY_LISTED_SQL} AND e.password_hash IS NULL ${strictLocaleClause}` +
       `${ftsOrder}LIMIT ?`;
     const ftsArgs: unknown[] = [
-      ...prefBind,
-      BLOG_SETTING_KEYS.ENTRIES_CONFIG,
+      ...cteBind,
       ftsQuery,
       ...(!preferLocale && locale ? [locale] : []),
       safeLimit,
@@ -200,24 +207,23 @@ export async function searchEntriesFast(
     ? "ORDER BY (CASE WHEN tr.locale = pref.loc THEN 0 ELSE 1 END), e.published_at DESC "
     : "ORDER BY e.published_at DESC ";
   const likeSql =
-    `${prefCte}` +
+    `${cteSql}` +
     "SELECT e.id AS entry_id, e.slug, e.type, tr.locale, tr.title, tr.summary, " +
     "CASE WHEN instr(lower(tr.plain_text), lower(?)) > 0 " +
     "THEN substr(tr.plain_text, max(1, instr(lower(tr.plain_text), lower(?)) - 40), 220) " +
     "ELSE substr(tr.plain_text, 1, 200) END AS snippet_text, " +
     "e.published_at, e.updated_at, " +
-    "(SELECT value_json FROM site_settings WHERE key = ? LIMIT 1) AS entries_cfg_json " +
-    "FROM entry_translations tr " +
-    `${prefJoin}` +
-    "INNER JOIN entries e ON e.id = tr.entry_id " +
+    "entries_cfg.value_json AS entries_cfg_json " +
+    "FROM entries e " +
+    `${prefJoin}${cfgJoin}` +
+    "INNER JOIN entry_translations tr ON tr.entry_id = e.id " +
     `WHERE ${PUBLIC_ENTRY_LISTED_SQL} AND e.password_hash IS NULL ${strictLocaleClause}` +
     "AND (tr.title LIKE ? ESCAPE '\\' OR tr.summary LIKE ? ESCAPE '\\' OR tr.plain_text LIKE ? ESCAPE '\\') " +
     `${likeOrder}LIMIT ?`;
   const likeArgs: unknown[] = [
-    ...prefBind,
+    ...cteBind,
     trimmed,
     trimmed,
-    BLOG_SETTING_KEYS.ENTRIES_CONFIG,
     ...(!preferLocale && locale ? [locale] : []),
     pattern,
     pattern,

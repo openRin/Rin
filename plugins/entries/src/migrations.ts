@@ -49,6 +49,32 @@ CREATE INDEX IF NOT EXISTS entry_translations_entry_order_idx ON entry_translati
     sql: `ALTER TABLE entries ADD COLUMN password_hash TEXT;
 ALTER TABLE entries ADD COLUMN password_hint TEXT;`,
   },
+  {
+    name: "0003_entry_pinned_at.sql",
+    ownedTables: ["entries"],
+    sql: `ALTER TABLE entries ADD COLUMN pinned_at TEXT;
+UPDATE entries SET pinned_at = COALESCE(updated_at, published_at, created_at) WHERE pinned = 1 AND pinned_at IS NULL;
+UPDATE entries SET pinned_at = NULL WHERE pinned = 0 AND pinned_at IS NOT NULL;`,
+  },
+  {
+    name: "0004_entries_perf_indexes.sql",
+    ownedTables: ["entries", "entry_translations"],
+    sql: `UPDATE entries SET pinned_at = COALESCE(updated_at, published_at, created_at) WHERE pinned = 1 AND pinned_at IS NULL;
+UPDATE entries SET pinned_at = NULL WHERE pinned = 0 AND pinned_at IS NOT NULL;
+DROP INDEX IF EXISTS entry_translations_render_state_idx;
+DROP INDEX IF EXISTS entry_translations_locale_idx;
+DROP INDEX IF EXISTS entries_feed_idx;
+DROP INDEX IF EXISTS entries_feed_pinned_at_idx;
+DROP INDEX IF EXISTS entry_translations_entry_order_idx;
+CREATE INDEX IF NOT EXISTS entries_public_feed_idx ON entries (type, pinned DESC, pinned_at DESC, published_at DESC, id DESC) WHERE status = 'published' AND listed = 1;
+CREATE INDEX IF NOT EXISTS entries_admin_order_idx ON entries (pinned DESC, pinned_at DESC, updated_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS entries_admin_type_status_order_idx ON entries (type, status, pinned DESC, pinned_at DESC, updated_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS entry_translations_entry_order_idx ON entry_translations (entry_id, sort_order, id, locale);
+CREATE VIEW IF NOT EXISTS v_public_listed_entries AS
+SELECT e.* FROM entries e
+WHERE e.status = 'published' AND e.listed = 1
+  AND (e.published_at IS NULL OR e.published_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));`,
+  },
 ];
 
 export default ENTRIES_MIGRATIONS;

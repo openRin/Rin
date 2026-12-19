@@ -14,7 +14,7 @@ export const tagsEntriesContributor: FastBatchContributor = {
     if (!tagSlug) return null;
     return {
       whereSql:
-        "EXISTS (SELECT 1 FROM entry_tags et INNER JOIN tags tg ON et.tag_id = tg.id WHERE et.entry_id = e.id AND tg.slug = ?)",
+        "e.id IN (SELECT et.entry_id FROM tags tg INNER JOIN entry_tags et ON et.tag_id = tg.id WHERE tg.slug = ?)",
       whereArgs: [tagSlug],
       rtt1Statements: [
         session

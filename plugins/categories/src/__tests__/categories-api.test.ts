@@ -19,6 +19,8 @@ const ROOT_MIGRATIONS = [
   "0002_entry_translation_order.sql",
   "0006_plugin_storage.sql",
   "0011_entry_password.sql",
+  "0012_entry_pinned_at.sql",
+  "0013_entries_discovery_perf_indexes.sql",
 ];
 
 async function setupCategoriesApi() {

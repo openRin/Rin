@@ -11,8 +11,18 @@ interface EntryCategoryRow {
 }
 
 export const categoriesEntriesContributor: FastBatchContributor = {
-  buildFilter(_session, { categoryIds }) {
-    return buildCategoryIdsFilter(categoryIds);
+  buildFilter(_session, { categoryIds, categorySlug }) {
+    if (categoryIds && categoryIds.length > 0) {
+      return buildCategoryIdsFilter(categoryIds);
+    }
+    if (categorySlug) {
+      return {
+        whereSql:
+          "e.category_id IN (WITH RECURSIVE cat_desc(id, depth) AS (SELECT id, 0 FROM categories WHERE slug = ? UNION ALL SELECT c.id, cd.depth + 1 FROM categories c INNER JOIN cat_desc cd ON c.parent_id = cd.id WHERE cd.depth < 32) SELECT id FROM cat_desc)",
+        whereArgs: [categorySlug],
+      };
+    }
+    return null;
   },
   buildStatements(session, ctx) {
     if (ctx.pageSubQuery && ctx.pageBindArgs) {

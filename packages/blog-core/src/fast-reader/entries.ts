@@ -27,6 +27,7 @@ import {
   getReadSession,
   isMissingTableError,
   parseSiteBatch,
+  SETTING_KEYS,
   SITE_BATCH_STMT_COUNT,
   safeJson,
 } from "./shared.ts";
@@ -85,6 +86,7 @@ export async function fetchPublishedEntriesBatchFast(
       if (plan) filterPlans.push(plan);
     }
 
+    const useCfgCte = Boolean(!preloadedSite && sqlPagination?.locale);
     const initialHideLocale =
       preloadedSite &&
       sqlPagination?.locale &&
@@ -92,15 +94,36 @@ export async function fetchPublishedEntriesBatchFast(
       sqlPagination.locale !== preloadedSite.i18n.defaultLocale
         ? sqlPagination.locale
         : null;
-    const { whereSql: initWhereSql, whereArgs: initWhereArgs } = buildPublishedWhereAndArgs(
-      type,
-      filterPlans,
-      initialHideLocale,
-    );
+
+    const baseWhereParts = ["e.type = ?", PUBLIC_ENTRY_LISTED_SQL];
+    const baseWhereArgs: (string | number)[] = [type];
+    for (const plan of filterPlans) {
+      if (plan.whereSql) {
+        baseWhereParts.push(plan.whereSql);
+        baseWhereArgs.push(...plan.whereArgs);
+      }
+    }
+
+    const cfgCteBody = useCfgCte
+      ? "cfg AS (SELECT json_extract(value_json, '$.defaultLocale') AS default_loc, json_extract(value_json, '$.enabledLocales[0]') AS first_loc, json_extract(value_json, '$.showUntranslatedInList') AS show_untranslated FROM site_settings WHERE key = ? LIMIT 1), eff AS (SELECT CASE WHEN COALESCE((SELECT show_untranslated FROM cfg), 1) = 0 AND COALESCE((SELECT default_loc FROM cfg), (SELECT first_loc FROM cfg), 'zh-CN') != ? THEN ? ELSE NULL END AS strict_locale)"
+      : "";
+    const cfgBindArgs: (string | number)[] = useCfgCte
+      ? [SETTING_KEYS.I18N_CONFIG, sqlPagination!.locale!, sqlPagination!.locale!]
+      : [];
+    const cfgExistsClause =
+      "EXISTS (SELECT 1 FROM entry_translations t_any WHERE t_any.entry_id = e.id AND ((SELECT strict_locale FROM eff) IS NULL OR t_any.locale = (SELECT strict_locale FROM eff)))";
+
+    const builtInit = useCfgCte
+      ? {
+          whereSql: [...baseWhereParts, cfgExistsClause].join(" AND "),
+          whereArgs: [...baseWhereArgs],
+        }
+      : buildPublishedWhereAndArgs(type, filterPlans, initialHideLocale);
+    const { whereSql: initWhereSql, whereArgs: initWhereArgs } = builtInit;
 
     const buildOrderSql = (prefix: string, includePinnedAtCol: boolean) =>
       includePinnedAtCol
-        ? `${prefix}pinned DESC, COALESCE(${prefix}pinned_at, ${prefix}published_at, ${prefix}updated_at) DESC, ${prefix}published_at DESC, ${prefix}id DESC`
+        ? `${prefix}pinned DESC, ${prefix}pinned_at DESC, ${prefix}published_at DESC, ${prefix}id DESC`
         : `${prefix}pinned DESC, ${prefix}published_at DESC, ${prefix}id DESC`;
 
     const buildEntriesWithTrSql = (
@@ -108,18 +131,27 @@ export async function fetchPublishedEntriesBatchFast(
       includePasswordCols: boolean,
       includePinnedAtCol: boolean,
       withHtml: boolean,
+      withCfgCte: boolean,
     ): string => {
       const passwordCols = includePasswordCols ? ", e.password_hash, e.password_hint" : "";
       const pinnedAtCol = includePinnedAtCol ? ", e.pinned_at" : "";
       const htmlField = withHtml
         ? ", 'rendered_html', CASE WHEN t.locale = ? OR t.sort_order = 0 THEN t.rendered_html ELSE '' END"
         : "";
-      return `WITH page_entries AS (SELECT e.id, e.slug, e.type, e.status, e.pinned${pinnedAtCol}, e.listed, e.cover_image${passwordCols}, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url, COUNT(*) OVER() AS _total FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE ${whereSql} ORDER BY ${buildOrderSql("e.", includePinnedAtCol)} LIMIT ? OFFSET ?) SELECT pe.*, COALESCE((SELECT json_group_array(json_object('entry_id', t.entry_id, 'locale', t.locale, 'title', t.title, 'summary', t.summary, 'ai_summary', t.ai_summary, 'excerpt_text', CASE WHEN TRIM(COALESCE(t.summary, '')) = '' THEN SUBSTR(COALESCE(t.plain_text, ''), 1, 480) ELSE '' END, 'plain_len', COALESCE(LENGTH(t.plain_text), 0), 'plain_bytes', COALESCE(LENGTH(CAST(t.plain_text AS BLOB)), 0), 'sort_order', t.sort_order, 'id', t.id${htmlField})) FROM entry_translations t WHERE t.entry_id = pe.id), '[]') AS _translations_json FROM page_entries pe ORDER BY ${buildOrderSql("pe.", includePinnedAtCol)}`;
+      const ctePrefix = withCfgCte ? `${cfgCteBody}, ` : "";
+      return `WITH ${ctePrefix}page_entries AS (SELECT e.id, e.slug, e.type, e.status, e.pinned${pinnedAtCol}, e.listed, e.cover_image${passwordCols}, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE ${whereSql} ORDER BY ${buildOrderSql("e.", includePinnedAtCol)} LIMIT ? OFFSET ?) SELECT pe.*, COALESCE((SELECT json_group_array(json_object('entry_id', t.entry_id, 'locale', t.locale, 'title', t.title, 'summary', t.summary, 'ai_summary', t.ai_summary, 'excerpt_text', CASE WHEN TRIM(COALESCE(t.summary, '')) = '' THEN SUBSTR(COALESCE(t.plain_text, ''), 1, 480) ELSE '' END, 'plain_len', COALESCE(LENGTH(t.plain_text), 0), 'plain_bytes', COALESCE(LENGTH(CAST(t.plain_text AS BLOB)), 0), 'sort_order', t.sort_order, 'id', t.id${htmlField})) FROM entry_translations t WHERE t.entry_id = pe.id), '[]') AS _translations_json FROM page_entries pe ORDER BY ${buildOrderSql("pe.", includePinnedAtCol)}`;
     };
 
-    const buildInitPageSubQuery = (includePinnedAtCol: boolean) =>
-      `SELECT e.id FROM entries e WHERE ${initWhereSql} ORDER BY ${buildOrderSql("e.", includePinnedAtCol)} LIMIT ? OFFSET ?`;
-    const initPageBindArgs: (string | number)[] = [...initWhereArgs, limit, offset];
+    const buildCountSql = (whereSql: string, withCfgCte: boolean): string =>
+      withCfgCte
+        ? `WITH ${cfgCteBody} SELECT COUNT(*) AS total FROM entries e WHERE ${whereSql}`
+        : `SELECT COUNT(*) AS total FROM entries e WHERE ${whereSql}`;
+
+    const buildInitPageSubQuery = (includePinnedAtCol: boolean) => {
+      const ctePrefix = useCfgCte ? `WITH ${cfgCteBody} ` : "";
+      return `${ctePrefix}SELECT e.id FROM entries e WHERE ${initWhereSql} ORDER BY ${buildOrderSql("e.", includePinnedAtCol)} LIMIT ? OFFSET ?`;
+    };
+    const initPageBindArgs: (string | number)[] = [...cfgBindArgs, ...initWhereArgs, limit, offset];
     const canUseSubQuery = initPageBindArgs.length <= 60;
     const initHtmlLocale = sqlPagination?.locale ?? preloadedSite?.i18n.defaultLocale ?? null;
     const includeHtmlInRtt1 = includeHtml && initHtmlLocale !== null;
@@ -131,8 +163,8 @@ export async function fetchPublishedEntriesBatchFast(
       const stmts: D1PreparedStatement[] = [];
       if (!preloadedSite) appendSiteBatch(session, stmts);
       const mainBind: (string | number)[] = includeHtmlInRtt1
-        ? [...initWhereArgs, limit, offset, initHtmlLocale]
-        : [...initWhereArgs, limit, offset];
+        ? [...cfgBindArgs, ...initWhereArgs, limit, offset, initHtmlLocale]
+        : [...cfgBindArgs, ...initWhereArgs, limit, offset];
       stmts.push(
         session
           .prepare(
@@ -141,9 +173,15 @@ export async function fetchPublishedEntriesBatchFast(
               includePasswordCols,
               includePinnedAtCol,
               includeHtmlInRtt1,
+              useCfgCte,
             ),
           )
           .bind(...mainBind),
+      );
+      stmts.push(
+        session
+          .prepare(buildCountSql(initWhereSql, useCfgCte))
+          .bind(...cfgBindArgs, ...initWhereArgs),
       );
       for (const plan of filterPlans) {
         if (plan.rtt1Statements?.length) {
@@ -194,11 +232,13 @@ export async function fetchPublishedEntriesBatchFast(
     const rawSite = preloadedSite ?? parseSiteBatch(rawSiteResults);
     const reqLocale = sqlPagination?.locale ?? rawSite.i18n.defaultLocale;
 
-    let entryRows = (rtt1Results[rtt1Offset++]?.results ?? []) as RawEntryListRow[];
-    let usedWhereSql = initWhereSql;
-    let usedWhereArgs = initWhereArgs;
-    let hasHtmlRows = includeHtmlInRtt1;
-    let contribsResolvedInRtt1 = canUseSubQuery;
+    const entryRows = (rtt1Results[rtt1Offset++]?.results ?? []) as RawEntryListRow[];
+    const countResult = rtt1Results[rtt1Offset++];
+    let sqlTotal = Number(
+      (countResult?.results?.[0] as { total?: number } | undefined)?.total ?? entryRows.length,
+    );
+    const hasHtmlRows = includeHtmlInRtt1;
+    const contribsResolvedInRtt1 = canUseSubQuery;
 
     const batchState: FastBatchState = { extras: {} };
     for (const plan of filterPlans) {
@@ -226,35 +266,8 @@ export async function fetchPublishedEntriesBatchFast(
       }
     }
 
-    if (
-      !preloadedSite &&
-      !rawSite.i18n.showUntranslatedInList &&
-      reqLocale !== rawSite.i18n.defaultLocale
-    ) {
-      const { whereSql, whereArgs } = buildPublishedWhereAndArgs(type, filterPlans, reqLocale);
-      usedWhereSql = whereSql;
-      usedWhereArgs = whereArgs;
-      hasHtmlRows = includeHtml;
-      contribsResolvedInRtt1 = false;
-      const strictBind: (string | number)[] = includeHtml
-        ? [...whereArgs, limit, offset, reqLocale]
-        : [...whereArgs, limit, offset];
-      const strictRes = await session
-        .prepare(buildEntriesWithTrSql(whereSql, hasPasswordCols, hasPinnedAtCol, includeHtml))
-        .bind(...strictBind)
-        .all<RawEntryListRow>();
-      entryRows = strictRes.results ?? [];
-    }
-
-    let sqlTotal = 0;
-    if (entryRows.length > 0) {
-      sqlTotal = Number(entryRows[0]!._total ?? entryRows.length);
-    } else if (offset > 0) {
-      const countRow = await session
-        .prepare(`SELECT COUNT(*) AS total FROM entries e WHERE ${usedWhereSql}`)
-        .bind(...usedWhereArgs)
-        .first<{ total?: number }>();
-      sqlTotal = Number(countRow?.total ?? 0);
+    if (entryRows.length === 0 && offset === 0) {
+      sqlTotal = 0;
     }
 
     const entryIds = entryRows.map((r) => r.id);
@@ -347,10 +360,14 @@ export async function fetchPublishedEntriesBatchFast(
     }
 
     if (mediaUrls.length > 0) {
+      const afterPromises: Promise<void>[] = [];
       for (const contrib of contributors) {
         if (contrib.afterBatch) {
-          await contrib.afterBatch(session, { mediaUrls }, batchState);
+          afterPromises.push(contrib.afterBatch(session, { mediaUrls }, batchState));
         }
+      }
+      if (afterPromises.length > 0) {
+        await Promise.all(afterPromises);
       }
     }
 

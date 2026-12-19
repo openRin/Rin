@@ -3,7 +3,7 @@ import type { AdminEntryDetailDTO, AdminEntryListItemDTO } from "@openrin/blog-c
 import type { EntryFeatures, RinD1Database, SupportedLocale, TocItem } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
 import { hasPermission } from "@openrin/core";
-import { batchStatements, chunkArray, type TableRow } from "@openrin/db";
+import { batchStatements, type TableRow } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
 import { AppError } from "@openrin/server/errors";
 import { parseIdParam, parseOptionalPagination, safeJsonParse } from "@openrin/server/utils";
@@ -23,7 +23,10 @@ type TranslationSummaryRow = {
   render_mode: string;
 };
 
-type EntryWithAuthor = TableRow<"entries"> & { author_name: string | null };
+type EntryWithAuthor = TableRow<"entries"> & {
+  author_name: string | null;
+  _translations_json?: string;
+};
 
 const DEFAULT_FEATURES: EntryFeatures = {
   hasCode: false,
@@ -34,7 +37,7 @@ const DEFAULT_FEATURES: EntryFeatures = {
 
 function orderByPinned(includePinnedAt: boolean): string {
   return includePinnedAt
-    ? "ORDER BY e.pinned DESC, COALESCE(e.pinned_at, e.updated_at) DESC, e.updated_at DESC, e.id DESC"
+    ? "ORDER BY e.pinned DESC, e.pinned_at DESC, e.updated_at DESC, e.id DESC"
     : "ORDER BY e.pinned DESC, e.updated_at DESC, e.id DESC";
 }
 
@@ -148,11 +151,16 @@ export function registerEntryListRoutes(app: Router<ServerEnv>): void {
       return c.json({ items, total: entryRows.length });
     }
 
+    const paginatedTrJsonExpr =
+      "COALESCE((SELECT json_group_array(json_object('entry_id', t.entry_id, 'locale', t.locale, 'title', t.title, 'render_version', t.render_version, 'render_mode', t.render_mode, 'sort_order', t.sort_order, 'id', t.id)) FROM entry_translations t WHERE t.entry_id = e.id), '[]') AS _translations_json";
+    const selectEntriesWithTr = (includePinnedAt: boolean, suffix = "") =>
+      `SELECT e.*, u.display_name AS author_name, ${paginatedTrJsonExpr} FROM entries e LEFT JOIN users u ON e.author_id = u.id ${whereClause}${orderByPinned(includePinnedAt)}${suffix}`;
+
     const paginatedResults = await runWithPinnedAtFallback((includePinnedAt) =>
       db.batch([
         db.prepare(`SELECT COUNT(*) AS total FROM entries e ${whereClause}`).bind(...args),
         db
-          .prepare(selectEntries(includePinnedAt, " LIMIT ? OFFSET ?"))
+          .prepare(selectEntriesWithTr(includePinnedAt, " LIMIT ? OFFSET ?"))
           .bind(...args, pagination.limit, pagination.offset),
       ]),
     );
@@ -164,16 +172,31 @@ export function registerEntryListRoutes(app: Router<ServerEnv>): void {
     }
 
     const entryIds = entryRows.map((r) => r.id);
-    const items = buildItems(entryRows);
-    const idChunks = chunkArray(entryIds, 80);
+    const trMap = new Map<number, AdminEntryListItemDTO["translations"]>();
+    for (const row of entryRows) {
+      const embedded = safeJsonParse<
+        Array<TranslationSummaryRow & { sort_order?: number; id?: number }>
+      >(row._translations_json, []);
+      if (embedded.length > 1) {
+        embedded.sort((a, b) => {
+          const orderDiff = Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0);
+          if (orderDiff !== 0) return orderDiff;
+          return Number(a.id ?? 0) - Number(b.id ?? 0);
+        });
+      }
+      trMap.set(
+        row.id,
+        embedded.map((tr) => ({
+          locale: tr.locale as SupportedLocale,
+          title: tr.title,
+          renderVersion: tr.render_version,
+          renderMode: tr.render_mode as AdminEntryListItemDTO["translations"][number]["renderMode"],
+        })),
+      );
+    }
+    const items = buildItems(entryRows, trMap);
 
-    const secondStmts: D1PreparedStatement[] = idChunks.map((chunk) =>
-      db
-        .prepare(
-          `SELECT ${ENTRY_TRANSLATION_SUMMARY_COLS} FROM entry_translations t WHERE t.entry_id IN (${chunk.map(() => "?").join(", ")}) ORDER BY t.sort_order ASC, t.id ASC`,
-        )
-        .bind(...chunk),
-    );
+    const secondStmts: D1PreparedStatement[] = [];
     const secondAppliers: HydrateApplier[] = [];
     if (host) {
       await host.kernel.events.serial("entry:hydrate-batch-plan", {
@@ -184,25 +207,14 @@ export function registerEntryListRoutes(app: Router<ServerEnv>): void {
       });
     }
 
-    const secondResults = await batchStatements(db, secondStmts, 50);
-    const trRows: TranslationSummaryRow[] = [];
-    for (let i = 0; i < idChunks.length; i++) {
-      for (const row of (secondResults[i]?.results ?? []) as TranslationSummaryRow[]) {
-        trRows.push(row);
-      }
-    }
-    if (secondAppliers.length > 0) {
+    if (secondStmts.length > 0 && secondAppliers.length > 0) {
+      const secondResults = await batchStatements(db, secondStmts, 50);
       applyHydrateAppliers(
         secondResults,
-        idChunks.length,
+        0,
         items as unknown as Array<Record<string, unknown>>,
         secondAppliers,
       );
-    }
-
-    const trMap = mapTranslations(trRows);
-    for (const item of items) {
-      item.translations = trMap.get(item.id) ?? [];
     }
     return c.json({ items, total });
   });
@@ -214,7 +226,7 @@ export function registerEntryListRoutes(app: Router<ServerEnv>): void {
     const host = c.get("pluginHost");
     const includeRenderedHtml = c.req.query("includeRenderedHtml") !== "0";
     const trCols = includeRenderedHtml
-      ? "*"
+      ? "id, entry_id, locale, title, summary, ai_summary, content_md, rendered_html, toc_json, features_json, render_version, render_mode, sort_order, updated_at"
       : "id, entry_id, locale, title, summary, ai_summary, content_md, toc_json, features_json, render_version, render_mode, sort_order, updated_at";
     const batchStmts: D1PreparedStatement[] = [
       db.prepare("SELECT * FROM entries WHERE id = ? LIMIT 1").bind(id),
