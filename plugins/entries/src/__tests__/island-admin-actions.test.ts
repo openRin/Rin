@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { hasLoggedInCookie, mountEntryAdminActionsIsland } from "../island-admin-actions.ts";
 
 class MiniNode {}
@@ -222,5 +223,11 @@ describe("entries admin quick actions island (#611)", () => {
     expect(pinBtn.dataset.pinned).toBe("1");
     expect(pinBtn.textContent).toBe("取消置顶");
     expect(pinBtn.disabled).toBe(false);
+  });
+
+  test("styles.less avoids :where() so <button> matches <a> pill styling against reset.less", () => {
+    const less = readFileSync(new URL("../styles.less", import.meta.url), "utf-8");
+    expect(less).toContain(".rin-entry-admin-action {");
+    expect(less).not.toContain(":where(");
   });
 });
