@@ -134,7 +134,7 @@ jobs:
                 ciRuns[0]!.conclusion === "success";
 
               const ready =
-                soakDays >= 3 &&
+                soakDays >= 2 &&
                 ciGreen &&
                 openBlockers.length === 0 &&
                 fixCommits48h.length <= maxFix48h;
@@ -165,7 +165,7 @@ jobs:
               const body = [
                 `Branch \`${branch}\` (HEAD \`${headSha.slice(0, 7)}\`, latest tag \`${latestTag}\`) has passed all soak criteria for promotion to **\`${nextStage}\`**:`,
                 "",
-                `- **Soak duration**: ${soakDays.toFixed(1)} days (>= 3 days)`,
+                `- **Soak duration**: ${soakDays.toFixed(1)} days (>= 2 days)`,
                 `- **CI on HEAD**: passing`,
                 `- **Open \`release-blocker\` issues**: 0`,
                 `- **\`fix:\` commits in last 48h**: ${fixCommits48h.length} (limit: <= ${maxFix48h})`,

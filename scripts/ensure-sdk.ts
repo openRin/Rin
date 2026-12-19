@@ -103,6 +103,16 @@ export const REQUIRED_SDK_SENTINELS: readonly SdkExportSentinel[] = [
     files: ["settings.js"],
     symbol: "publicSettings",
   },
+  {
+    pkg: "@openrin/ui",
+    files: ["dom/lightbox-transform.js"],
+    symbol: "applyRubberBand",
+  },
+  {
+    pkg: "@openrin/plugin-notifications",
+    files: ["server.js"],
+    symbol: "getConfigSchema",
+  },
 ];
 
 export function hasRequiredSdkExports(
