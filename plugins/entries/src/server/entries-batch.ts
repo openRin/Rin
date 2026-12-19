@@ -25,13 +25,9 @@ import {
   translateEntryToLocale,
 } from "../ai/translate-entry.ts";
 
-import {
-  assertCanManageEntries,
-  createStaleRendersRouter,
-  handlePatchTranslationRender,
-} from "./entries-stale-renders.ts";
+import { assertCanManageEntries, createStaleRendersRouter } from "./entries-stale-renders.ts";
 
-export { createStaleRendersRouter, handlePatchTranslationRender };
+export { createStaleRendersRouter };
 
 export function createTranslateBatchRouter(): Router<ServerEnv> {
   const app = new Router<ServerEnv>();

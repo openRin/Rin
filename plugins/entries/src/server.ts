@@ -79,22 +79,6 @@ export const entriesServerPlugin = defineServerPlugin({
   inject: { required: ["router"], optional: ["queue", "mcp", "markdown", "notifier"] },
   apply(ctx) {
     const router = ctx.require("router");
-    ctx.onDispose(
-      router.lazy("/v1/entries", () =>
-        import("./server/routes-public.ts").then((m) => m.createPublicEntriesRoutes()),
-      ),
-    );
-    ctx.onDispose(
-      router.lazy("/v1/admin/entries", () =>
-        import("./server/entries.ts").then((m) => m.createEntryRoutes(ctx.emit)),
-      ),
-    );
-    ctx.onDispose(
-      router.lazy("/v1/admin/ai", () =>
-        import("./server/ai.ts").then((m) => m.createAdminAiRoutes()),
-      ),
-    );
-
     let markdownService: MarkdownService | null = null;
     ctx.inject(["markdown"], (mdCtx) => {
       markdownService = mdCtx.require("markdown");
@@ -102,6 +86,24 @@ export const entriesServerPlugin = defineServerPlugin({
         markdownService = null;
       });
     });
+
+    ctx.onDispose(
+      router.lazy("/v1/entries", () =>
+        import("./server/routes-public.ts").then((m) => m.createPublicEntriesRoutes()),
+      ),
+    );
+    ctx.onDispose(
+      router.lazy("/v1/admin/entries", () =>
+        import("./server/entries.ts").then((m) =>
+          m.createEntryRoutes(ctx.emit, () => markdownService?.getHooks()),
+        ),
+      ),
+    );
+    ctx.onDispose(
+      router.lazy("/v1/admin/ai", () =>
+        import("./server/ai.ts").then((m) => m.createAdminAiRoutes()),
+      ),
+    );
 
     ctx.inject(["queue"], (qPluginCtx) => {
       const queue = qPluginCtx.require("queue");

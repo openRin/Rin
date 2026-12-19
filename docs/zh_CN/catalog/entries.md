@@ -23,7 +23,7 @@ plugins/entries/
     │   ├── entries-update.ts      # PUT 更新与差异编译跳过
     │   ├── entries-bulk.ts        # /batch 批量发布/取消发布/置顶/删除
     │   ├── entries-batch.ts       # /translate-batch 批量翻译路由
-    │   ├── entries-stale-renders.ts # /stale-renders 与单译文渲染回写
+    │   ├── entries-stale-renders.ts # /stale-renders 与服务端批量重新渲染
     │   ├── translation-compile.ts # entries:compile-translation Queue 处理器
     │   ├── ai.ts                  # /v1/admin/ai/translate 单次翻译接口
     │   ├── feeds.ts               # RSS 2.0 / Atom / JSON Feed 1.1（由 worker-hooks 挂载）
@@ -81,8 +81,8 @@ plugins/entries/
 | `PATCH` | `/api/v1/admin/entries/:id` | 作者本人或 `entries:manage:any` | 快捷切换 `pinned` 或 `listed` 状态并推进缓存纪元 |
 | `DELETE` | `/api/v1/admin/entries/:id` | 作者本人或 `entries:manage:any` | 删除文章，触发 `media:sync-references` 与 `entry:after-delete` |
 | `POST` | `/api/v1/admin/entries/batch` | `entries:manage:own` / `any` | 批量执行 `publish`、`unpublish`、`pin`、`unpin`、`delete`，触发 `entry:after-batch` |
-| `GET` | `/api/v1/admin/entries/stale-renders` | `entries:manage:own` / `any` | 查询处于 `edge-fallback` 或 `render_version < targetVersion` 的待升级译文 |
-| `PATCH` | `/api/v1/admin/entries/:id/translations/:locale/render` | 作者本人或 `entries:manage:any` | 回写浏览器端完整渲染结果（经 `sanitizeRenderedHtml` 清洗并更新 `render_version`） |
+| `GET` | `/api/v1/admin/entries/stale-renders` | `entries:manage:own` / `any` | 查询 `render_version < targetVersion` 的待升级译文 |
+| `POST` | `/api/v1/admin/entries/stale-renders/rerender` | `entries:manage:own` / `any` | 在 Worker 服务端批量重新渲染过期译文（`batchSize` 默认 `10`，范围 `1..25`），尽力同步 `entries_fts` 并推进缓存纪元 |
 | `POST` | `/api/v1/admin/entries/:id/ai-summary` | 作者本人或 `entries:manage:any` | 触发 AI 摘要：无覆盖正文时入队 `ai-summary`，否则通过 `ai-summary:generate` 同步生成 |
 | `GET` | `/api/v1/admin/entries/translate-batch/status` | `entries:manage:own` / `any` | 读取批量 AI 翻译任务状态与 `queueBound` 标识 |
 | `POST` | `/api/v1/admin/entries/translate-batch` | `entries:manage:own` / `any` | 启动批量翻译（有 Queue 时入队 `ai-translate-entry`，否则支持浏览器步进模式） |

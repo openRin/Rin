@@ -2,7 +2,11 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { AdminEntryDetailDTO, StaleRendersResponse } from "@openrin/blog-core/contracts";
+import type {
+  AdminEntryDetailDTO,
+  RerenderStaleEntriesResponse,
+  StaleRendersResponse,
+} from "@openrin/blog-core/contracts";
 import type { AuthTokenResponse, MediaAssetDTO } from "@openrin/contracts";
 import { RENDER_VERSION } from "@openrin/markdown/edge";
 import { createApiApp, type RinEnv } from "@openrin/server";
@@ -149,7 +153,7 @@ describe("@openrin/server Entries CRUD, XSS Sanitization, FTS5 Sync, and R2 Medi
             summary: "关于 Cloudflare Workers",
             contentMd: "# 标题\n\n正文",
             renderedHtml: '<h1>标题</h1><script>alert("xss")</script><p onclick="evil()">正文</p>',
-            renderMode: "browser-full",
+            renderMode: "edge-fallback",
             renderVersion: RENDER_VERSION,
           },
           {
@@ -175,7 +179,7 @@ describe("@openrin/server Entries CRUD, XSS Sanitization, FTS5 Sync, and R2 Medi
     const en = detail.translations.find((t) => t.locale === "en")!;
     expect(zh.renderedHtml).not.toContain("<script");
     expect(zh.renderedHtml).not.toContain("onclick");
-    expect(zh.renderMode).toBe("browser-full");
+    expect(zh.renderMode).toBe("edge-fallback");
     expect(en.renderMode).toBe("edge-fallback");
 
     // Check FTS5 populated for both locales
@@ -185,7 +189,23 @@ describe("@openrin/server Entries CRUD, XSS Sanitization, FTS5 Sync, and R2 Medi
     expect(ftsHits).toHaveLength(1);
     expect(ftsHits[0]?.locale).toBe("zh-CN");
 
-    // Check stale-renders returns the edge-fallback EN translation and patch updates it
+    // Both translations are at RENDER_VERSION (edge-fallback is not stale on its own)
+    const freshStaleBody = (await (
+      await req("/v1/admin/entries/stale-renders", {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      })
+    ).json()) as StaleRendersResponse;
+    expect(freshStaleBody.items).toHaveLength(0);
+    expect(freshStaleBody.outdatedCount).toBe(0);
+    expect(freshStaleBody.minCachedVersion).toBeNull();
+
+    // Downgrade EN translation to simulate an older render_version and confirm rerender upgrades it
+    sqlite
+      .prepare(
+        "UPDATE entry_translations SET render_version = ? WHERE entry_id = ? AND locale = 'en'",
+      )
+      .run(RENDER_VERSION - 1, created.id);
+
     const staleBody = (await (
       await req("/v1/admin/entries/stale-renders", {
         headers: { Authorization: `Bearer ${adminToken}` },
@@ -194,20 +214,20 @@ describe("@openrin/server Entries CRUD, XSS Sanitization, FTS5 Sync, and R2 Medi
     expect(staleBody.items).toHaveLength(1);
     expect(staleBody.items[0]?.locale).toBe("en");
     expect(staleBody.currentRenderVersion).toBe(RENDER_VERSION);
-    expect(staleBody.fallbackCount).toBe(1);
-    expect(staleBody.outdatedCount).toBe(0);
-    expect(staleBody.minCachedVersion).toBeNull();
+    expect(staleBody.outdatedCount).toBe(1);
+    expect(staleBody.minCachedVersion).toBe(RENDER_VERSION - 1);
 
-    const patchRenderRes = await req(`/v1/admin/entries/${created.id}/translations/en/render`, {
-      method: "PATCH",
+    const rerenderRes = await req("/v1/admin/entries/stale-renders/rerender", {
+      method: "POST",
       headers: adminHeaders,
-      body: JSON.stringify({
-        renderedHtml: "<h1>Intro</h1><p>Pre-rendered</p>",
-        renderVersion: RENDER_VERSION,
-        renderMode: "browser-full",
-      }),
+      body: JSON.stringify({ batchSize: 10 }),
     });
-    expect(patchRenderRes.status).toBe(200);
+    expect(rerenderRes.status).toBe(200);
+    const rerenderBody = (await rerenderRes.json()) as RerenderStaleEntriesResponse;
+    expect(rerenderBody.processed).toBe(1);
+    expect(rerenderBody.failed).toBe(0);
+    expect(rerenderBody.remaining).toBe(0);
+    expect(rerenderBody.currentRenderVersion).toBe(RENDER_VERSION);
 
     // Passing a newer client targetVersion flags cached entries as outdated
     const upgradeCheck = (await (
@@ -532,7 +552,7 @@ describe("@openrin/server Entries CRUD, XSS Sanitization, FTS5 Sync, and R2 Medi
     expect(invalidRes.status).toBe(400);
   });
 
-  test("PUT skips recompiling unchanged translations and preserves browser-full renderedHtml", async () => {
+  test("PUT skips recompiling unchanged translations and preserves renderedHtml", async () => {
     const { req, adminToken } = await setupEntriesEnv();
     const adminHeaders = {
       Authorization: `Bearer ${adminToken}`,
@@ -552,8 +572,8 @@ describe("@openrin/server Entries CRUD, XSS Sanitization, FTS5 Sync, and R2 Medi
             title: "中文",
             summary: "s",
             contentMd: "unchanged md",
-            renderedHtml: "<p data-custom='shiki'>browser full html</p>",
-            renderMode: "browser-full",
+            renderedHtml: "<p data-custom='shiki'>edge html</p>",
+            renderMode: "edge-fallback",
             renderVersion: RENDER_VERSION,
           },
           {
@@ -561,8 +581,8 @@ describe("@openrin/server Entries CRUD, XSS Sanitization, FTS5 Sync, and R2 Medi
             title: "English",
             summary: "s",
             contentMd: "en md",
-            renderedHtml: "<p>en browser full</p>",
-            renderMode: "browser-full",
+            renderedHtml: "<p>en edge html</p>",
+            renderMode: "edge-fallback",
             renderVersion: RENDER_VERSION,
           },
         ],
@@ -594,10 +614,10 @@ describe("@openrin/server Entries CRUD, XSS Sanitization, FTS5 Sync, and R2 Medi
       })
     ).json()) as AdminEntryDetailDTO;
     expect(detail.coverImage).toBe("/blob/uploads/new-cover.png");
-    expect(detail.translations[0]?.renderedHtml).toContain("browser full html");
-    expect(detail.translations[0]?.renderMode).toBe("browser-full");
-    expect(detail.translations[1]?.renderedHtml).toContain("en browser full");
-    expect(detail.translations[1]?.renderMode).toBe("browser-full");
+    expect(detail.translations[0]?.renderedHtml).toContain("edge html");
+    expect(detail.translations[0]?.renderMode).toBe("edge-fallback");
+    expect(detail.translations[1]?.renderedHtml).toContain("en edge html");
+    expect(detail.translations[1]?.renderMode).toBe("edge-fallback");
   });
 
   test("POST/PUT with TASK_QUEUE enqueues per-locale compilation and handleQueue compiles & bumps cacheEpoch", async () => {

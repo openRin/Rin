@@ -4,6 +4,7 @@ import { type InferOutput, type RinD1Database, v } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "@openrin/core";
 import { findOne, prepDelete, prepUpdate } from "@openrin/db";
+import type { MarkdownPluginHooks } from "@openrin/markdown/edge";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { requireAuth } from "@openrin/server/auth";
@@ -22,12 +23,15 @@ const PatchEntryQuickSchema = v.object({
 
 type KernelEmit = PluginRuntimeContext["emit"];
 
-export function createEntryRoutes(emit?: KernelEmit) {
+export function createEntryRoutes(
+  emit?: KernelEmit,
+  getMarkdownHooks?: () => MarkdownPluginHooks | undefined,
+) {
   const app = new Router<ServerEnv>();
   app.use("*", requireAuth);
 
   app.lazy("/stale-renders", () =>
-    import("./entries-batch.ts").then((m) => m.createStaleRendersRouter()),
+    import("./entries-batch.ts").then((m) => m.createStaleRendersRouter(getMarkdownHooks)),
   );
   app.lazy("/translate-batch", () =>
     import("./entries-batch.ts").then((m) => m.createTranslateBatchRouter()),
@@ -35,9 +39,6 @@ export function createEntryRoutes(emit?: KernelEmit) {
   app.lazy("/batch", () => import("./entries-bulk.ts").then((m) => m.createEntryBulkRouter()));
 
   registerEntryListRoutes(app);
-  app.patch("/:id/translations/:locale/render", async (c) =>
-    (await import("./entries-batch.ts")).handlePatchTranslationRender(c),
-  );
 
   registerEntryCreateRoute(app, emit);
   registerEntryUpdateRoute(app, emit);

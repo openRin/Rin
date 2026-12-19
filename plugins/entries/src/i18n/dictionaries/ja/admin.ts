@@ -52,7 +52,7 @@ export const entriesAdmin = {
     staleRendersPreparing: "対象記事を読み込み中...",
     staleRendersProgress: "再描画中 ({{done}}/{{total}})",
     staleRendersHint:
-      "ブラウザでコンパイルして保存しています。このタブを開いたままにしてください。",
+      "サーバー側で一括再描画して保存しています。このタブを開いたままにしてください。",
     staleRendersDone: "{{count}} 件の翻訳を再描画しました",
     staleRendersDoneWithErrors: "再描画完了：成功 {{completed}} 件、失敗 {{failed}} 件",
     staleRendersFailed: "再描画に失敗しました",
