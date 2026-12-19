@@ -4,6 +4,7 @@ import { RinButton, RinCallout, RinColumn, RinProgress, RinRow, toast } from "@o
 import { RefreshCw, Sparkles } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { entriesApi } from "./api.ts";
+import { shouldDeferStaleRendersToMirror } from "./stale-renders-defer.ts";
 
 const BATCH_SIZE = 10;
 
@@ -77,7 +78,10 @@ async function startRerender(): Promise<void> {
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
+  if (await shouldDeferStaleRendersToMirror()) {
+    return;
+  }
   void refreshSummary();
 });
 </script>

@@ -464,6 +464,7 @@
         "@openrin/contracts": "1.1.0-alpha.1",
         "@openrin/core": "1.1.0-alpha.1",
         "@openrin/i18n": "1.1.0-alpha.1",
+        "@openrin/markdown": "1.1.0-alpha.1",
         "@openrin/plugin-kernel": "1.1.0-alpha.1",
         "@openrin/server": "1.1.0-alpha.1",
         "@openrin/ui": "1.1.0-alpha.1",

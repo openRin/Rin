@@ -10,20 +10,37 @@ import type {
   MirrorStatusDTO,
   MirrorSyncJobDTO,
   MirrorSyncResponseDTO,
+  RerenderStaleEntriesResponse,
 } from "@openrin/blog-core/contracts";
 import { toast } from "@openrin/ui";
 import { computed, ref } from "vue";
 
 const MIRROR_STATUS_PATH = "/api/v1/admin/mirror/status";
 const MIRROR_STATUS_CACHE_TTL_MS = 20_000;
+const RERENDER_BATCH_SIZE = 10;
+
+export interface RerenderPhaseState {
+  active: boolean;
+  done: number;
+  total: number;
+}
 
 const mirrorStatus = ref<MirrorStatusDTO | null>(null);
 const startingSync = ref(false);
+const rerenderPhase = ref<RerenderPhaseState>({ active: false, done: 0, total: 0 });
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let wasRunning = false;
 
 const activeJob = computed<MirrorSyncJobDTO | null>(() => mirrorStatus.value?.job ?? null);
-const syncingMirror = computed(() => startingSync.value || activeJob.value?.status === "running");
+const hasStaleEntries = computed(() => (mirrorStatus.value?.staleEntryCount ?? 0) > 0);
+const syncingMirror = computed(
+  () => startingSync.value || rerenderPhase.value.active || activeJob.value?.status === "running",
+);
+const rerenderProgressPercent = computed(() => {
+  const { done, total } = rerenderPhase.value;
+  if (total <= 0) return 0;
+  return Math.min(100, Math.round((done / total) * 100));
+});
 const mirrorProgressPercent = computed(() => {
   const job = activeJob.value;
   if (!job || job.total <= 0) return 0;
@@ -132,6 +149,46 @@ export async function triggerMirrorSync(): Promise<void> {
   startingSync.value = true;
   invalidateCache(MIRROR_STATUS_PATH);
   try {
+    const initialStale = mirrorStatus.value?.staleEntryCount ?? 0;
+    if (initialStale > 0) {
+      rerenderPhase.value = { active: true, done: 0, total: initialStale };
+      let succeeded = 0;
+      let failed = 0;
+      while (true) {
+        const batchRes = await mutateJson<RerenderStaleEntriesResponse>(
+          "POST",
+          "/api/v1/admin/entries/stale-renders/rerender",
+          { batchSize: RERENDER_BATCH_SIZE },
+        );
+        succeeded += batchRes.processed;
+        failed += batchRes.failed;
+        const done = succeeded + failed;
+        const total = Math.max(rerenderPhase.value.total, done + batchRes.remaining);
+        rerenderPhase.value = { active: true, done, total };
+        if (mirrorStatus.value) {
+          mirrorStatus.value = {
+            ...mirrorStatus.value,
+            staleEntryCount: batchRes.remaining,
+          };
+        }
+        if (failed > 0) {
+          rerenderPhase.value = { active: false, done, total };
+          toast.error(
+            t("adminSettings.mirrorRerenderPartialFailed", {
+              completed: succeeded,
+              failed,
+            }),
+          );
+          await refreshMirrorStatus(true);
+          return;
+        }
+        if (batchRes.remaining === 0 || batchRes.processed === 0) {
+          break;
+        }
+      }
+      rerenderPhase.value = { active: false, done: 0, total: 0 };
+    }
+
     const res = await mutateJson<MirrorSyncResponseDTO>(
       "POST",
       "/api/v1/admin/mirror/sync?background=1",
@@ -169,9 +226,14 @@ export async function triggerMirrorSync(): Promise<void> {
     );
     await refreshMirrorStatus(true);
   } catch (err) {
+    const failedInRerender = rerenderPhase.value.active;
+    rerenderPhase.value = { active: false, done: 0, total: 0 };
     wasRunning = false;
     stopPolling();
-    toastApiError(err, t("adminSettings.mirrorSyncFailed"));
+    toastApiError(
+      err,
+      t(failedInRerender ? "adminSettings.mirrorRerenderFailed" : "adminSettings.mirrorSyncFailed"),
+    );
     void refreshMirrorStatus(true);
   } finally {
     startingSync.value = false;
@@ -182,6 +244,7 @@ export function resetMirrorSyncForTest(): void {
   stopPolling();
   mirrorStatus.value = null;
   startingSync.value = false;
+  rerenderPhase.value = { active: false, done: 0, total: 0 };
   wasRunning = false;
   invalidateCache(MIRROR_STATUS_PATH);
 }
@@ -192,6 +255,9 @@ export function useMirrorSync() {
     syncingMirror,
     mirrorJob: activeJob,
     mirrorProgressPercent,
+    rerenderPhase,
+    rerenderProgressPercent,
+    hasStaleEntries,
     loadMirrorStatus,
     setInitialMirrorStatus,
     markMirrorNeedsRebuild,

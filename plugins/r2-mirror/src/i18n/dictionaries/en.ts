@@ -10,6 +10,17 @@ export const r2MirrorAdmin = {
     mirrorRebuildNow: "Refresh Static Cache",
     mirrorRebuildRequiredToast:
       'Changes saved. Site-wide updates wait for a manual refresh—click "Refresh Static Cache" in the bottom-right prompt once you finish adjusting.',
+    mirrorUnifiedTitle: "Outdated posts & static cache need refresh",
+    mirrorUnifiedDesc:
+      "{{count}} post(s) use an older render format and will be updated before refreshing the static cache.",
+    mirrorUnifiedAction: "Update & refresh",
+    mirrorRerenderPreparing: "Preparing render updates...",
+    mirrorRerenderProgress: "Updating outdated renders ({{done}}/{{total}})",
+    mirrorRerenderHint:
+      "The R2 static page cache will refresh automatically afterward. Keep this tab open.",
+    mirrorRerenderPartialFailed:
+      "Updated {{completed}} post(s), {{failed}} failed. Static cache refresh was aborted.",
+    mirrorRerenderFailed: "Failed to update outdated renders. Static cache refresh was aborted.",
     mirrorSection: "Static Page Cache",
     r2CacheSection: "Cache Policy",
     r2CacheSectionDesc:

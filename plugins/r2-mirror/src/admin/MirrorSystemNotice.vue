@@ -7,8 +7,16 @@ import { useMirrorSync } from "./use-mirror-sync.ts";
 
 const route = useRoute();
 const { t } = useAdminI18n();
-const { mirrorStatus, syncingMirror, mirrorJob, mirrorProgressPercent, triggerMirrorSync } =
-  useMirrorSync();
+const {
+  mirrorStatus,
+  syncingMirror,
+  mirrorJob,
+  mirrorProgressPercent,
+  rerenderPhase,
+  rerenderProgressPercent,
+  hasStaleEntries,
+  triggerMirrorSync,
+} = useMirrorSync();
 
 const isAdmin = computed(() => sessionState.user?.role === "admin");
 const isAuthRoute = computed(
@@ -27,34 +35,67 @@ const isMirrorNeedsRebuild = computed(() =>
     mirrorStatus.value?.bound && mirrorStatus.value.initialized && mirrorStatus.value.needsRebuild,
   ),
 );
+const showUnifiedStaleCopy = computed(
+  () => !isMirrorUninitialized.value && (hasStaleEntries.value || rerenderPhase.value.active),
+);
+const staleDisplayCount = computed(() =>
+  rerenderPhase.value.active
+    ? rerenderPhase.value.total
+    : (mirrorStatus.value?.staleEntryCount ?? 0),
+);
 const showMirrorNotice = computed(() => {
   if (!isAdmin.value || isAuthRoute.value || !mirrorStatus.value?.bound) return false;
-  if (isMirrorUninitialized.value || isMirrorNeedsRebuild.value) return true;
+  if (isMirrorUninitialized.value || isMirrorNeedsRebuild.value || hasStaleEntries.value) {
+    return true;
+  }
   return syncingMirror.value && route.path !== "/settings";
 });
 const isWarningTone = computed(
-  () => !syncingMirror.value && (isMirrorUninitialized.value || isMirrorNeedsRebuild.value),
+  () =>
+    !syncingMirror.value &&
+    (isMirrorUninitialized.value || isMirrorNeedsRebuild.value || hasStaleEntries.value),
 );
-const mirrorNoticeTitle = computed(() =>
-  isMirrorUninitialized.value
-    ? t("adminSettings.mirrorBannerTitle")
-    : t("adminSettings.mirrorStaleTitle"),
-);
-const mirrorNoticeDesc = computed(() =>
-  isMirrorUninitialized.value
-    ? t("adminSettings.mirrorBannerDesc", {
-        name: mirrorStatus.value?.bindingName ?? "SITE_BUCKET",
-      })
-    : t("adminSettings.mirrorStaleDesc"),
-);
+const mirrorNoticeTitle = computed(() => {
+  if (isMirrorUninitialized.value) return t("adminSettings.mirrorBannerTitle");
+  if (showUnifiedStaleCopy.value) return t("adminSettings.mirrorUnifiedTitle");
+  return t("adminSettings.mirrorStaleTitle");
+});
+const mirrorNoticeDesc = computed(() => {
+  if (isMirrorUninitialized.value) {
+    return t("adminSettings.mirrorBannerDesc", {
+      name: mirrorStatus.value?.bindingName ?? "SITE_BUCKET",
+    });
+  }
+  if (showUnifiedStaleCopy.value) {
+    return t("adminSettings.mirrorUnifiedDesc", { count: staleDisplayCount.value });
+  }
+  return t("adminSettings.mirrorStaleDesc");
+});
 const mirrorActionLabel = computed(() => {
   if (syncingMirror.value) return t("adminSettings.mirrorSyncing");
-  return isMirrorUninitialized.value
-    ? t("adminSettings.mirrorSyncNow")
-    : t("adminSettings.mirrorRebuildNow");
+  if (isMirrorUninitialized.value) return t("adminSettings.mirrorSyncNow");
+  if (showUnifiedStaleCopy.value) return t("adminSettings.mirrorUnifiedAction");
+  return t("adminSettings.mirrorRebuildNow");
 });
 const mirrorTotal = computed(() => mirrorJob.value?.total ?? 0);
 const mirrorCompleted = computed(() => mirrorJob.value?.completed ?? 0);
+const progressLabel = computed(() => {
+  if (rerenderPhase.value.active) {
+    return rerenderPhase.value.total > 0
+      ? t("adminSettings.mirrorRerenderProgress", {
+          done: rerenderPhase.value.done,
+          total: rerenderPhase.value.total,
+        })
+      : t("adminSettings.mirrorRerenderPreparing");
+  }
+  return mirrorTotal.value > 0
+    ? t("adminSettings.mirrorProgressRunning", {
+        completed: mirrorCompleted.value,
+        total: mirrorTotal.value,
+        percent: mirrorProgressPercent.value,
+      })
+    : t("adminSettings.mirrorProgressPreparing");
+});
 </script>
 
 <template>
@@ -78,18 +119,14 @@ const mirrorCompleted = computed(() => mirrorJob.value?.completed ?? 0);
         <RinProgress
           v-if="syncingMirror"
           spinning
-          :indeterminate="mirrorTotal === 0"
-          :value="mirrorProgressPercent"
-          :label="
-            mirrorTotal > 0
-              ? t('adminSettings.mirrorProgressRunning', {
-                  completed: mirrorCompleted,
-                  total: mirrorTotal,
-                  percent: mirrorProgressPercent,
-                })
-              : t('adminSettings.mirrorProgressPreparing')
+          :indeterminate="rerenderPhase.active ? rerenderPhase.total === 0 : mirrorTotal === 0"
+          :value="rerenderPhase.active ? rerenderProgressPercent : mirrorProgressPercent"
+          :label="progressLabel"
+          :hint="
+            rerenderPhase.active
+              ? t('adminSettings.mirrorRerenderHint')
+              : t('adminSettings.mirrorBackgroundHint')
           "
-          :hint="t('adminSettings.mirrorBackgroundHint')"
         />
 
         <RinRow justify="end" align="center" :gap="2" class="rin-mirror-float__actions">
