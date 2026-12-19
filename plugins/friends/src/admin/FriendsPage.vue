@@ -10,6 +10,7 @@ import { RinButton, RinColumn, RinRow } from "@openrin/ui";
 import { Activity, Check, Download, FileText, ImageDown, Plus, Trash2, X } from "lucide-vue-next";
 import FriendEditorDialog from "./FriendEditorDialog.vue";
 import FriendListItem from "./FriendListItem.vue";
+import FriendMoveDialog from "./FriendMoveDialog.vue";
 import FriendsNoticeDialog from "./FriendsNoticeDialog.vue";
 import { ADMIN_FRIENDS_PAGE_SIZE, useFriendsPage } from "./use-friends-page.ts";
 
@@ -27,6 +28,10 @@ const {
   noticeDialogOpen,
   noticeMd,
   savingNotice,
+  moveDialogOpen,
+  movingFriend,
+  movingFriendPosition,
+  submitMoveFriend,
   page,
   items,
   pagedItems,
@@ -128,6 +133,15 @@ useTopbarPublicLink(() => ({
       @submit="saveFriend"
     />
 
+    <FriendMoveDialog
+      v-model:open="moveDialogOpen"
+      :friend-name="movingFriend?.name ?? ''"
+      :current-position="movingFriendPosition"
+      :total="items.length"
+      :saving="reordering"
+      @submit="submitMoveFriend"
+    />
+
     <AdminListState
       class="rin-friends-grid"
       layout="grid"
@@ -142,7 +156,7 @@ useTopbarPublicLink(() => ({
         v-for="f in pagedItems"
         :key="f.id"
         :friend="f"
-        :total="items.length"
+        :can-drag="pagedItems.length > 1"
         :highlighted="highlightedId === f.id"
         :selecting="batch.selecting.value"
         :selected="batch.isSelected(f.id)"
@@ -157,7 +171,7 @@ useTopbarPublicLink(() => ({
         @edit="openEditDialog(f)"
         @drag-start="onDragStart(f.id, $event)"
         @drag-over="onDragOver(f.id, $event)"
-        @drag-leave="onDragLeave(f.id)"
+        @drag-leave="onDragLeave(f.id, $event)"
         @drop="onDrop(f.id, $event)"
         @drag-end="onDragEnd"
       />

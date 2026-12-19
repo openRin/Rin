@@ -40,12 +40,12 @@ interface RankRow {
   rank_key: string;
 }
 
-function buildReorderedList(
-  rows: RankRow[],
-  target: RankRow,
+function buildReorderedList<T extends { id: number }>(
+  rows: T[],
+  target: T,
   beforeId: number | null,
   afterId: number | null,
-): RankRow[] {
+): T[] {
   const others = rows.filter((r) => r.id !== target.id);
   if (beforeId !== null) {
     const idx = others.findIndex((r) => r.id === beforeId);
@@ -59,6 +59,54 @@ function buildReorderedList(
   }
   others.push(target);
   return others;
+}
+
+async function reorderFriendLegacy(
+  db: RinDatabase,
+  input: ReorderFriendInput,
+): Promise<ReorderFriendResponse> {
+  const id = input.id;
+  const beforeId = input.beforeId ?? null;
+  const afterId = input.afterId ?? null;
+
+  const listRes = await db
+    .prepare(`SELECT id, sort_order FROM friends ORDER BY ${FRIENDS_LEGACY_ORDER_BY}`)
+    .all<{ id: number; sort_order: number }>();
+  const rows = (listRes.results ?? []).map((r) => ({
+    id: r.id,
+    sort_order: Number(r.sort_order ?? 0),
+  }));
+
+  const target = rows.find((r) => r.id === id);
+  if (!target) {
+    throw new AppError("NOT_FOUND", 404, "friends.notFound");
+  }
+  if (beforeId !== null && !rows.some((r) => r.id === beforeId)) {
+    throw new AppError("VALIDATION_ERROR", 400, "friends.invalidPayload");
+  }
+  if (afterId !== null && !rows.some((r) => r.id === afterId)) {
+    throw new AppError("VALIDATION_ERROR", 400, "friends.invalidPayload");
+  }
+
+  const ordered = buildReorderedList(rows, target, beforeId, afterId);
+  const nowIso = new Date().toISOString();
+  const updateStmts: D1PreparedStatement[] = [];
+  for (let i = 0; i < ordered.length; i += 1) {
+    const row = ordered[i]!;
+    if (row.sort_order !== i) {
+      updateStmts.push(
+        db
+          .prepare("UPDATE friends SET sort_order = ?, updated_at = ? WHERE id = ?")
+          .bind(i, nowIso, row.id),
+      );
+    }
+  }
+  updateStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
+  const results = await batchStatements(db, updateStmts, REBALANCE_BATCH_CHUNK);
+  const cacheEpoch = parseCacheEpochFromBatchResult(
+    results[results.length - 1] as D1Result<{ value_json?: string }>,
+  );
+  return { ok: true, id, rankKey: "", rebalanced: true, cacheEpoch };
 }
 
 export async function reorderFriend(
@@ -77,10 +125,18 @@ export async function reorderFriend(
     throw new AppError("VALIDATION_ERROR", 400, "friends.invalidPayload");
   }
 
-  const listRes = await db
-    .prepare(`SELECT id, rank_key FROM friends ORDER BY ${FRIENDS_ORDER_BY}`)
-    .all<RankRow>();
-  const rows = listRes.results ?? [];
+  let rows: RankRow[];
+  try {
+    const listRes = await db
+      .prepare(`SELECT id, rank_key FROM friends ORDER BY ${FRIENDS_ORDER_BY}`)
+      .all<RankRow>();
+    rows = listRes.results ?? [];
+  } catch (err) {
+    if (isMissingRankKeyError(err)) {
+      return reorderFriendLegacy(db, input);
+    }
+    throw err;
+  }
 
   const target = rows.find((r) => r.id === id);
   if (!target) {

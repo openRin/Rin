@@ -3,6 +3,19 @@ import type { FriendDTO } from "@openrin/blog-core/contracts";
 import { type Ref, ref } from "vue";
 import { friendsApi } from "./api.ts";
 
+export function computeFriendPage(index: number, pageSize: number): number {
+  const safeSize = Math.max(1, Math.floor(pageSize));
+  return Math.floor(Math.max(0, index) / safeSize) + 1;
+}
+
+export function parseTargetFriendPosition(raw: string, total: number): number | null {
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const parsed = Number.parseInt(trimmed, 10);
+  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > total) return null;
+  return parsed;
+}
+
 export function useFriendsReorder(opts: {
   t: ReturnType<typeof useAdminI18n>["t"];
   items: Ref<FriendDTO[]>;
@@ -13,7 +26,7 @@ export function useFriendsReorder(opts: {
   const draggingId = ref<number | null>(null);
   const dragOverId = ref<number | null>(null);
 
-  async function moveFriend(fromIndex: number, toIndex: number) {
+  async function moveFriend(fromIndex: number, toIndex: number): Promise<boolean> {
     if (
       reordering.value ||
       fromIndex === toIndex ||
@@ -22,13 +35,13 @@ export function useFriendsReorder(opts: {
       fromIndex >= items.value.length ||
       toIndex >= items.value.length
     ) {
-      return;
+      return false;
     }
 
     const prev = [...items.value];
     const next = [...prev];
     const [moved] = next.splice(fromIndex, 1);
-    if (!moved) return;
+    if (!moved) return false;
     next.splice(toIndex, 0, moved);
 
     const beforeId = toIndex > 0 ? (next[toIndex - 1]?.id ?? null) : null;
@@ -41,14 +54,16 @@ export function useFriendsReorder(opts: {
     try {
       const res = await friendsApi.reorderFriend({ id: moved.id, beforeId, afterId });
       const updated = items.value.map((item) =>
-        item.id === moved.id ? { ...item, rankKey: res.rankKey } : item,
+        item.id === moved.id && res.rankKey ? { ...item, rankKey: res.rankKey } : item,
       );
       items.value = updated;
       friendsApi.patchFriendsOrderCache(updated);
+      return true;
     } catch (err) {
       items.value = prev;
       friendsApi.patchFriendsOrderCache(prev);
       toastApiError(err, t("adminFriends.reorderFailed"));
+      return false;
     } finally {
       reordering.value = false;
     }
@@ -78,7 +93,12 @@ export function useFriendsReorder(opts: {
     }
   }
 
-  function onDragLeave(targetId: number) {
+  function onDragLeave(targetId: number, event: DragEvent) {
+    const currentTarget = event.currentTarget as HTMLElement | null;
+    const relatedTarget = event.relatedTarget as Node | null;
+    if (currentTarget && relatedTarget && currentTarget.contains(relatedTarget)) {
+      return;
+    }
     if (dragOverId.value === targetId) {
       dragOverId.value = null;
     }
@@ -106,6 +126,7 @@ export function useFriendsReorder(opts: {
     reordering,
     draggingId,
     dragOverId,
+    moveFriend,
     onDragStart,
     onDragOver,
     onDragLeave,

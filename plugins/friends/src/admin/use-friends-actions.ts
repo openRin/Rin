@@ -2,7 +2,16 @@ import { toastApiError, type useAdminI18n, type useBatchSelection } from "@openr
 import { useAdminBatchDelete } from "@openrin/blog-admin";
 import type { FriendBatchAction, FriendDTO, FriendStatus } from "@openrin/blog-core/contracts";
 import { confirmDialog, type RinDropdownMenuItem, toast } from "@openrin/ui";
-import { Download, ExternalLink, Pencil, Trash2, X } from "lucide-vue-next";
+import {
+  ArrowDownToLine,
+  ArrowUpToLine,
+  Download,
+  ExternalLink,
+  ListOrdered,
+  Pencil,
+  Trash2,
+  X,
+} from "lucide-vue-next";
 import type { Ref } from "vue";
 import { friendsApi } from "./api.ts";
 import { recompressAvatarsInBrowser } from "./avatar-compress-browser.ts";
@@ -18,7 +27,10 @@ export function useFriendsActions(opts: {
   compressingAvatars: Ref<boolean>;
   compressProgress: Ref<{ done: number; total: number } | null>;
   hostedAvatarPrefixes: Ref<string[]>;
+  reordering: Ref<boolean>;
   openEditDialog: (f: FriendDTO) => void;
+  openMoveDialog: (f: FriendDTO) => void;
+  moveFriendToIndex: (f: FriendDTO, toIndex: number) => Promise<boolean>;
   setStatus: (id: number, status: FriendStatus) => Promise<void>;
   optimisticRemove: (
     id: number,
@@ -34,7 +46,10 @@ export function useFriendsActions(opts: {
     compressingAvatars,
     compressProgress,
     hostedAvatarPrefixes,
+    reordering,
     openEditDialog,
+    openMoveDialog,
+    moveFriendToIndex,
     setStatus,
     optimisticRemove,
   } = opts;
@@ -233,12 +248,50 @@ export function useFriendsActions(opts: {
         onSelect: () => void localizeAvatars([f.id], false),
       });
     }
+    const total = items.value.length;
+    const globalIndex = total > 1 ? items.value.findIndex((item) => item.id === f.id) : -1;
+    const hasMoveItems = total > 1 && globalIndex !== -1;
+    if (hasMoveItems) {
+      let isFirstMoveItem = true;
+      if (globalIndex > 0) {
+        menu.push({
+          id: "move-top",
+          label: t("adminFriends.moveToTop"),
+          icon: ArrowUpToLine,
+          disabled: reordering.value,
+          separatorBefore: isFirstMoveItem,
+          onSelect: () => void moveFriendToIndex(f, 0),
+        });
+        isFirstMoveItem = false;
+      }
+      if (globalIndex < total - 1) {
+        menu.push({
+          id: "move-bottom",
+          label: t("adminFriends.moveToBottom"),
+          icon: ArrowDownToLine,
+          disabled: reordering.value,
+          separatorBefore: isFirstMoveItem,
+          onSelect: () => void moveFriendToIndex(f, total - 1),
+        });
+        isFirstMoveItem = false;
+      }
+      menu.push({
+        id: "move-position",
+        label: t("adminFriends.moveToPosition"),
+        icon: ListOrdered,
+        disabled: reordering.value,
+        separatorBefore: isFirstMoveItem,
+        onSelect: () => openMoveDialog(f),
+      });
+    }
+    let needsDangerSeparator = hasMoveItems;
     if (f.status !== "rejected") {
       menu.push({
         id: "reject",
         label: t("adminFriends.reject"),
         icon: X,
         tone: "danger",
+        separatorBefore: needsDangerSeparator,
         onSelect: async () => {
           const ok = await confirmDialog({
             title: t("adminConfirm.rejectFriendTitle"),
@@ -250,12 +303,14 @@ export function useFriendsActions(opts: {
           if (ok) await setStatus(f.id, "rejected");
         },
       });
+      needsDangerSeparator = false;
     }
     menu.push({
       id: "delete",
       label: t("common.delete"),
       icon: Trash2,
       tone: "danger",
+      separatorBefore: needsDangerSeparator,
       onSelect: async () => {
         const ok = await confirmDialog({
           title: t("adminConfirm.deleteFriendTitle"),
