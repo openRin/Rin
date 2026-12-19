@@ -119,11 +119,13 @@ export function registerMediaUploadRoutes(app: Router<ServerEnv>): void {
     }
     const width = parsePositiveDim(body.width);
     const height = parsePositiveDim(body.height);
+    const skipAutoCompress = body.skipAutoCompress === "1" || body.skipAutoCompress === "true";
     const pregeneratedVariants = await parseVariantsFromBody(body);
     const item = await storeUploadedImage(c, file, user.id, {
       width,
       height,
       pregeneratedVariants,
+      skipAutoCompress,
     });
     return c.json({ item }, 201);
   });

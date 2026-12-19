@@ -41,6 +41,8 @@ export function useFriendsPage() {
 
   const checking = ref(false);
   const localizingAvatars = ref(false);
+  const compressingAvatars = ref(false);
+  const compressProgress = ref<{ done: number; total: number } | null>(null);
   const savingFriend = ref(false);
   const dialogOpen = ref(false);
   const editingFriendId = ref<number | null>(null);
@@ -103,7 +105,11 @@ export function useFriendsPage() {
   );
 
   const batch = useBatchSelection(pagedItems, {
-    isBusy: () => checking.value || localizingAvatars.value || reorder.reordering.value,
+    isBusy: () =>
+      checking.value ||
+      localizingAvatars.value ||
+      compressingAvatars.value ||
+      reorder.reordering.value,
   });
   clearSelection = batch.clearSelection;
   const reorder = useFriendsReorder({
@@ -222,6 +228,8 @@ export function useFriendsPage() {
     items,
     batch,
     localizingAvatars,
+    compressingAvatars,
+    compressProgress,
     hostedAvatarPrefixes,
     openEditDialog,
     setStatus,
@@ -233,6 +241,8 @@ export function useFriendsPage() {
     highlightedId,
     checking,
     localizingAvatars,
+    compressingAvatars,
+    compressProgress,
     savingFriend,
     dialogOpen,
     editingFriendId,

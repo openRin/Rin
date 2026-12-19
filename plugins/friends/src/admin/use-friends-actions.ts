@@ -5,6 +5,7 @@ import { confirmDialog, type RinDropdownMenuItem, toast } from "@openrin/ui";
 import { Download, ExternalLink, Pencil, Trash2, X } from "lucide-vue-next";
 import type { Ref } from "vue";
 import { friendsApi } from "./api.ts";
+import { recompressAvatarsInBrowser } from "./avatar-compress-browser.ts";
 import { extractHostedAvatarPrefixes, isExternalAvatarUrl } from "./avatar-url.ts";
 
 export { extractHostedAvatarPrefixes, isExternalAvatarUrl };
@@ -14,6 +15,8 @@ export function useFriendsActions(opts: {
   items: Ref<FriendDTO[]>;
   batch: ReturnType<typeof useBatchSelection<FriendDTO>>;
   localizingAvatars: Ref<boolean>;
+  compressingAvatars: Ref<boolean>;
+  compressProgress: Ref<{ done: number; total: number } | null>;
   hostedAvatarPrefixes: Ref<string[]>;
   openEditDialog: (f: FriendDTO) => void;
   setStatus: (id: number, status: FriendStatus) => Promise<void>;
@@ -28,6 +31,8 @@ export function useFriendsActions(opts: {
     items,
     batch,
     localizingAvatars,
+    compressingAvatars,
+    compressProgress,
     hostedAvatarPrefixes,
     openEditDialog,
     setStatus,
@@ -130,6 +135,81 @@ export function useFriendsActions(opts: {
     }
   }
 
+  async function recompressAvatars(ids?: number[]) {
+    if (compressingAvatars.value) return;
+    compressingAvatars.value = true;
+    compressProgress.value = null;
+    const formatKb = (bytes: number) => (bytes / 1024).toFixed(bytes >= 10240 ? 0 : 1);
+    try {
+      const res = await friendsApi.recompressFriendAvatars(ids?.length ? { ids } : {});
+      if (res.mode === "queue") {
+        toast.info(t("adminFriends.compressQueued", { count: res.queuedCount ?? 0 }));
+        return;
+      }
+
+      let compressedCount = 0;
+      let skippedCount = 0;
+      let failedCount = 0;
+      let savedBytes = 0;
+      let updatedUrls = new Map<number, string>();
+
+      if (res.mode === "browser") {
+        const targets = res.targets ?? [];
+        if (targets.length === 0) {
+          toast.info(t("adminFriends.compressNoneNeeded"));
+          return;
+        }
+        compressProgress.value = { done: 0, total: targets.length };
+        const browserRes = await recompressAvatarsInBrowser(targets, (done, total) => {
+          compressProgress.value = { done, total };
+        });
+        compressedCount = browserRes.compressedCount;
+        skippedCount = browserRes.skippedCount;
+        failedCount = browserRes.failedCount;
+        savedBytes = browserRes.savedBytes;
+        updatedUrls = browserRes.updatedUrls;
+      } else {
+        compressedCount = res.compressedCount ?? 0;
+        skippedCount = res.skippedCount ?? 0;
+        failedCount = res.failedCount ?? 0;
+        savedBytes = res.savedBytes ?? 0;
+        updatedUrls = new Map(
+          (res.items ?? [])
+            .filter((item) => item.status === "compressed" && item.avatarUrl)
+            .map((item) => [item.id, item.avatarUrl!]),
+        );
+      }
+
+      if (updatedUrls.size > 0) {
+        items.value = items.value.map((item) =>
+          updatedUrls.has(item.id) ? { ...item, avatarUrl: updatedUrls.get(item.id)! } : item,
+        );
+      }
+
+      if (compressedCount === 0 && failedCount === 0) {
+        toast.info(t("adminFriends.compressNoneNeeded"));
+      } else if (compressedCount > 0) {
+        const parts = [
+          t("adminFriends.compressSummary", { count: compressedCount, kb: formatKb(savedBytes) }),
+        ];
+        if (skippedCount > 0) {
+          parts.push(t("adminFriends.compressSkipped", { count: skippedCount }));
+        }
+        if (failedCount > 0) {
+          parts.push(t("adminFriends.compressFailed", { count: failedCount }));
+        }
+        toast.success(parts.join("，"));
+      } else {
+        toast.error(t("adminFriends.compressFailed", { count: failedCount }));
+      }
+    } catch (err) {
+      toastApiError(err, t("common.error"));
+    } finally {
+      compressingAvatars.value = false;
+      compressProgress.value = null;
+    }
+  }
+
   function getFriendMenuItems(f: FriendDTO): RinDropdownMenuItem[] {
     const menu: RinDropdownMenuItem[] = [
       {
@@ -195,5 +275,11 @@ export function useFriendsActions(opts: {
     return menu;
   }
 
-  return { runBatchFriends, confirmBatchAction, localizeAvatars, getFriendMenuItems };
+  return {
+    runBatchFriends,
+    confirmBatchAction,
+    localizeAvatars,
+    recompressAvatars,
+    getFriendMenuItems,
+  };
 }

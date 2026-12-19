@@ -276,6 +276,13 @@ export const mediaServerPlugin = defineServerPlugin({
         extractReferencedMediaKeys(payload.texts)) as never,
     );
     ctx.on(
+      "media:cleanup-unreferenced" as never,
+      (async (payload: { db: D1Database; env: RinEnv; assetIds: number[] }) => {
+        const { cleanupUnreferencedMediaAssets } = await import("./lib/media-batch-delete.ts");
+        return cleanupUnreferencedMediaAssets(payload.db, payload.env, payload.assetIds);
+      }) as never,
+    );
+    ctx.on(
       "media:start-url-rewrite" as never,
       (async (payload: {
         db: D1Database;

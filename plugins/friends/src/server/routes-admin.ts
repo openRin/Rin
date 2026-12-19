@@ -21,6 +21,7 @@ import { cacheScopeMiddleware, setCacheScope } from "@openrin/server/cache-scope
 import { AppError, validateJson } from "@openrin/server/errors";
 import { enqueueTaskBatch } from "@openrin/server/task-queue";
 import { parseIdParam, parseOptionalPagination } from "@openrin/server/utils";
+import { RecompressFriendAvatarsSchema } from "../lib/avatar-compress-contracts.ts";
 import {
   LOCALIZE_AVATARS_QUEUE_CHUNK,
   LOCALIZE_AVATARS_QUEUE_TASK,
@@ -28,6 +29,7 @@ import {
   localizeFriendAvatars,
 } from "./friends-avatars.ts";
 import { checkAllFriendsHealth } from "./friends-health.ts";
+import { recompressFriendAvatarsByIds } from "./friends-recompress.ts";
 import {
   FRIENDS_LEGACY_ORDER_BY,
   FRIENDS_ORDER_BY,
@@ -223,6 +225,33 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
 
       const result = await localizeFriendAvatars(c, uniqueIds, { emit });
       if (result.localizedCount === 0) {
+        setCacheScope(c, "none");
+      }
+      return c.json(result);
+    },
+  );
+
+  app.post(
+    "/recompress-avatars",
+    validateJson(RecompressFriendAvatarsSchema, "friends.invalidBatchPayload"),
+    async (c) => {
+      const input = c.req.valid<InferOutput<typeof RecompressFriendAvatarsSchema>>("json");
+      const result = await recompressFriendAvatarsByIds(
+        {
+          db: c.get("db"),
+          rawDb: c.get("rawDb"),
+          env: c.env,
+          selfOrigin: new URL(c.req.url).origin,
+          uploaderId: c.get("user")?.id ?? null,
+          context: c,
+        },
+        { ids: input.ids, force: input.force, allowQueue: true, emit },
+      );
+      if (result.mode === "queue") {
+        setCacheScope(c, "none");
+        return c.json(result, 202);
+      }
+      if (result.mode === "browser" || (result.compressedCount ?? 0) === 0) {
         setCacheScope(c, "none");
       }
       return c.json(result);

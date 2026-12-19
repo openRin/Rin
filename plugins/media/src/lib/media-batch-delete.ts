@@ -141,3 +141,73 @@ export async function deleteMediaAssetsChunk(
     freedBytes,
   };
 }
+
+export async function cleanupUnreferencedMediaAssets(
+  rawDb: D1Database,
+  env: RinEnv,
+  assetIds: readonly number[],
+): Promise<MediaBatchDeleteResult> {
+  const uniqueIds = [...new Set(assetIds)].filter((id) => Number.isInteger(id) && id > 0);
+  if (uniqueIds.length === 0) {
+    return { deletedCount: 0, deletedIds: [], freedBytes: 0 };
+  }
+
+  const assets: Array<{ id: number; key: string; url: string }> = [];
+  for (const chunk of chunkArray(uniqueIds, 80)) {
+    const placeholders = chunk.map(() => "?").join(", ");
+    const res = await rawDb
+      .prepare(`SELECT id, key, url FROM media_assets WHERE id IN (${placeholders})`)
+      .bind(...chunk)
+      .all<{ id: number; key: string; url: string }>();
+    for (const row of res.results ?? []) {
+      assets.push(row);
+    }
+  }
+  if (assets.length === 0) {
+    return { deletedCount: 0, deletedIds: [], freedBytes: 0 };
+  }
+
+  const allKeys = new Set<string>();
+  const keysByAssetId = new Map<number, string[]>();
+  for (const asset of assets) {
+    const candidateKeys = new Set<string>();
+    if (asset.key) {
+      candidateKeys.add(asset.key);
+      candidateKeys.add(`/blob/${encodeStorageKey(asset.key)}`);
+    }
+    if (asset.url) {
+      candidateKeys.add(asset.url);
+    }
+    keysByAssetId.set(asset.id, [...candidateKeys]);
+    for (const k of candidateKeys) allKeys.add(k);
+  }
+
+  const referencedKeys = new Set<string>();
+  if (allKeys.size > 0) {
+    try {
+      for (const chunk of chunkArray([...allKeys], 80)) {
+        const placeholders = chunk.map(() => "?").join(", ");
+        const res = await rawDb
+          .prepare(
+            `SELECT DISTINCT media_key FROM media_references WHERE media_key IN (${placeholders})`,
+          )
+          .bind(...chunk)
+          .all<{ media_key: string }>();
+        for (const row of res.results ?? []) {
+          referencedKeys.add(row.media_key);
+        }
+      }
+    } catch {
+      return { deletedCount: 0, deletedIds: [], freedBytes: 0 };
+    }
+  }
+
+  const unreferencedIds = assets
+    .filter((asset) => !(keysByAssetId.get(asset.id) ?? []).some((k) => referencedKeys.has(k)))
+    .map((asset) => asset.id);
+  if (unreferencedIds.length === 0) {
+    return { deletedCount: 0, deletedIds: [], freedBytes: 0 };
+  }
+
+  return deleteMediaAssetsChunk(rawDb, env, unreferencedIds);
+}
