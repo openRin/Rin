@@ -16,6 +16,11 @@ export const MOMENTS_MIGRATIONS: readonly PluginMigration[] = [
 );
 CREATE INDEX IF NOT EXISTS moments_created_at_idx ON moments (created_at);`,
   },
+  {
+    name: "0002_moments_perf_indexes.sql",
+    ownedTables: ["moments"],
+    sql: `CREATE INDEX IF NOT EXISTS moments_author_id_idx ON moments (author_id);`,
+  },
 ];
 
 export default MOMENTS_MIGRATIONS;

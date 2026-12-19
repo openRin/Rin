@@ -27,6 +27,17 @@ CREATE INDEX IF NOT EXISTS friends_status_order_idx ON friends (status, sort_ord
     sql: `ALTER TABLE friends ADD COLUMN rank_key TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS friends_status_rank_idx ON friends (status, rank_key, sort_order, id);`,
   },
+  {
+    name: "0003_friends_perf_indexes.sql",
+    ownedTables: ["friends"],
+    sql: `DROP INDEX IF EXISTS friends_status_rank_idx;
+DROP INDEX IF EXISTS friends_status_order_idx;
+CREATE INDEX IF NOT EXISTS friends_status_display_order_idx ON friends (status, (rank_key = ''), rank_key, sort_order, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS friends_rank_key_nonempty_idx ON friends (rank_key DESC) WHERE rank_key != '';
+CREATE INDEX IF NOT EXISTS friends_status_health_idx ON friends (status, last_checked_at ASC, site_url);
+CREATE INDEX IF NOT EXISTS friends_avatar_url_idx ON friends (avatar_url, id, name) WHERE avatar_url != '';
+CREATE INDEX IF NOT EXISTS friends_user_id_idx ON friends (user_id) WHERE user_id IS NOT NULL;`,
+  },
 ];
 
 export default FRIENDS_MIGRATIONS;

@@ -25,12 +25,13 @@ export async function exportArchiveMoments(params: {
 }): Promise<void> {
   const { db, env, exportS3Cfg, mediaByUrl, failedUrls, writer } = params;
   let momentGlobalIdx = 0;
-  for (let momentOffset = 0; ; momentOffset += 100) {
+  let lastMomentId = 0;
+  while (true) {
     const momentChunkRes = await db
       .prepare(
-        "SELECT id, author_id, content_md, media_json, translations_json, created_at, updated_at FROM moments ORDER BY id ASC LIMIT 100 OFFSET ?",
+        "SELECT id, author_id, content_md, media_json, translations_json, created_at, updated_at FROM moments WHERE id > ? ORDER BY id ASC LIMIT 100",
       )
-      .bind(momentOffset)
+      .bind(lastMomentId)
       .all<
         Pick<
           TableRow<"moments">,
@@ -130,5 +131,6 @@ export async function exportArchiveMoments(params: {
       }
     }
     if (momentChunk.length < 100) break;
+    lastMomentId = momentChunk[momentChunk.length - 1]!.id;
   }
 }

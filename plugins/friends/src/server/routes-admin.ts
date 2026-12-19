@@ -22,7 +22,11 @@ import { AppError, validateJson } from "@openrin/server/errors";
 import { enqueueTaskBatch } from "@openrin/server/task-queue";
 import { parseIdParam, parseOptionalPagination } from "@openrin/server/utils";
 import { RecompressFriendAvatarsSchema } from "../lib/avatar-compress-contracts.ts";
-import { syncFriendAvatarRef } from "./friends-avatar-ops.ts";
+import {
+  deleteFriendMediaRefsBatch,
+  isLocalAvatarCandidate,
+  syncFriendAvatarRef,
+} from "./friends-avatar-ops.ts";
 import {
   LOCALIZE_AVATARS_QUEUE_CHUNK,
   LOCALIZE_AVATARS_QUEUE_TASK,
@@ -102,7 +106,8 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
     const nowIso = new Date().toISOString();
     const rankKey = await resolveNextAppendRankKey(db);
 
-    const results = await db.batch([
+    const checkMediaRef = !isLocalAvatarCandidate(avatarUrl);
+    const insertStmts: D1PreparedStatement[] = [
       prepInsert(
         db,
         "friends",
@@ -122,10 +127,19 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
         { returning: true },
       ),
       prepareCacheEpochBumpStatement(db, nowIso),
-    ]);
+    ];
+    if (checkMediaRef) {
+      insertStmts.push(
+        db.prepare("SELECT 1 AS hit FROM media_assets WHERE url = ? LIMIT 1").bind(avatarUrl),
+      );
+    }
+    const results = await db.batch(insertStmts);
 
     const row = results[0]?.results?.[0] as TableRow<"friends">;
-    await syncAvatarRefs(c, row.id, row.name, row.avatar_url);
+    const hasMatchedAsset = checkMediaRef ? Boolean(results[2]?.results?.[0]) : true;
+    if (hasMatchedAsset) {
+      await syncAvatarRefs(c, row.id, row.name, row.avatar_url);
+    }
     const cacheEpoch = parseCacheEpochFromBatchResult(
       results[1] as D1Result<{ value_json?: string }>,
     );
@@ -178,9 +192,7 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
       }
     }
     if (input.action === "delete" && affectedIds.length > 0) {
-      for (const batch of chunkArray(affectedIds, 20)) {
-        await Promise.all(batch.map((id) => syncAvatarRefs(c, id, "")));
-      }
+      await deleteFriendMediaRefsBatch(rawDb, affectedIds);
     }
     const cacheEpoch = parseCacheEpochFromBatchResult(
       batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }> | undefined,
@@ -309,7 +321,7 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
     if (!deleted) {
       throw new AppError("NOT_FOUND", 404, "friends.notFound");
     }
-    await syncAvatarRefs(c, id, "");
+    await deleteFriendMediaRefsBatch(c.get("rawDb"), [id]);
 
     const cacheEpoch = parseCacheEpochFromBatchResult(
       results[1] as D1Result<{ value_json?: string }>,

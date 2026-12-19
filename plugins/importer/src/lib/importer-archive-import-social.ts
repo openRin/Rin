@@ -1,6 +1,12 @@
 import type { ImportResultDTO } from "@openrin/blog-core/contracts";
 import { prepareCacheEpochBumpStatement } from "@openrin/core";
-import { prepInsert, prepUpdate, type RinDatabase, type TableRow } from "@openrin/db";
+import {
+  batchStatements,
+  prepInsert,
+  prepUpdate,
+  type RinDatabase,
+  type TableRow,
+} from "@openrin/db";
 import type { RinArchiveData } from "./archive.ts";
 import { rewriteRelativeRefsInText } from "./archive-yaml.ts";
 import {
@@ -81,6 +87,7 @@ export async function importArchiveComments(params: {
       guest_name: string;
       content: string;
       created_at: string;
+      user_display_name?: string | null;
     }>
   >;
   feedIdToEntryId: ReadonlyMap<number, number>;
@@ -108,7 +115,10 @@ export async function importArchiveComments(params: {
       const tsKey = `${row.entry_id}\0${row.content.trim()}\0${normalizeTs(row.created_at)}`;
       existingCommentsByKey.set(tsKey, row.id);
       const authorName =
-        (row.user_id ? userDisplayById.get(row.user_id) : undefined) || row.guest_name || "Guest";
+        row.user_display_name ||
+        (row.user_id ? userDisplayById.get(row.user_id) : undefined) ||
+        row.guest_name ||
+        "Guest";
       const fallbackKey = `${row.entry_id}\0${row.content.trim()}\0${authorName.trim().toLowerCase()}`;
       if (!existingCommentsByKey.has(fallbackKey)) {
         existingCommentsByKey.set(fallbackKey, row.id);
@@ -260,5 +270,5 @@ export async function importArchiveComments(params: {
     }
   }
   finalStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
-  await db.batch(finalStmts);
+  await batchStatements(db, finalStmts, 50);
 }

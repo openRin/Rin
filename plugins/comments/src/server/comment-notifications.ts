@@ -2,10 +2,7 @@ import type { CommentDTO, CommentStatus, StoredCommentsConfig } from "@openrin/b
 import type { RinEnv } from "@openrin/server";
 import { resolveTaskQueue } from "@openrin/server/bindings";
 import { type BackgroundTaskPayload, enqueueTaskBatch } from "@openrin/server/task-queue";
-import {
-  loadCommentNotificationSettings,
-  loadHydratedComments,
-} from "./comment-notifications-query.ts";
+import { loadCommentNotificationBatch } from "./comment-notifications-query.ts";
 import { buildCreatedCommentDto, pickEntryTitle } from "./comment-write-helpers.ts";
 import { resolveCommentAvatar } from "./gravatar.ts";
 import { truncateCommentExcerpt } from "./notification-vars.ts";
@@ -163,13 +160,13 @@ export async function enqueueApprovedCommentNotifications(
   const uniqueIds = [...new Set(commentIds)].filter((id) => Number.isFinite(id) && id > 0);
   if (uniqueIds.length === 0 || !resolveTaskQueue(env)) return;
 
-  const { commentsCfg, defaultLocale } = await loadCommentNotificationSettings(db);
+  const { commentsCfg, defaultLocale, rows, titlesByEntry } = await loadCommentNotificationBatch(
+    db,
+    uniqueIds,
+  );
   const sendApproval = (options?.sendApprovalNotice ?? true) && commentsCfg.notifyOnApproval;
   const sendReply = (options?.sendReplyNotice ?? true) && commentsCfg.notifyOnReply;
-  if (!sendApproval && !sendReply) return;
-
-  const { rows, titlesByEntry } = await loadHydratedComments(db, uniqueIds);
-  if (rows.length === 0) return;
+  if ((!sendApproval && !sendReply) || rows.length === 0) return;
 
   const skipParentAdmin = options?.skipParentAdmin ?? true;
   const dedupeAdminChannel = options?.dedupeAgainstAdminChannel ?? true;

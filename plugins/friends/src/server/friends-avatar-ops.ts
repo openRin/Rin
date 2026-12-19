@@ -76,6 +76,31 @@ export function syncFriendAvatarRef(
   );
 }
 
+export function isLocalAvatarCandidate(avatarUrl: string): boolean {
+  const trimmed = avatarUrl.trim();
+  return trimmed.startsWith("/blob/") || trimmed.includes("/blob/") || trimmed.includes("uploads/");
+}
+
+export async function deleteFriendMediaRefsBatch(
+  rawDb: D1Database,
+  ids: readonly number[],
+): Promise<void> {
+  if (ids.length === 0) return;
+  try {
+    const stmts = chunkArray(ids, 80).map((chunk) =>
+      rawDb
+        .prepare(
+          `DELETE FROM media_references WHERE ref_kind = 'friend' AND ref_id IN (${chunk.map(() => "?").join(", ")})`,
+        )
+        .bind(...chunk),
+    );
+    await batchStatements(rawDb, stmts, 50);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!msg.includes("no such table")) throw err;
+  }
+}
+
 export async function applyFriendAvatarUpdates(
   rawDb: D1Database,
   updates: ReadonlyArray<{ id: number; name: string; avatarUrl: string }>,
@@ -94,9 +119,47 @@ export async function applyFriendAvatarUpdates(
     batchRes[batchRes.length - 1] as D1Result<{ value_json?: string }> | undefined,
   );
   if (emit) {
-    await Promise.all(
-      updates.map((item) => syncFriendAvatarRef(rawDb, emit, item.id, item.name, item.avatarUrl)),
-    );
+    if (updates.length === 1) {
+      const item = updates[0]!;
+      await syncFriendAvatarRef(rawDb, emit, item.id, item.name, item.avatarUrl);
+    } else {
+      const ids = updates.map((item) => item.id);
+      const refStmts: D1PreparedStatement[] = chunkArray(ids, 80).map((chunk) =>
+        rawDb
+          .prepare(
+            `DELETE FROM media_references WHERE ref_kind = 'friend' AND ref_id IN (${chunk.map(() => "?").join(", ")})`,
+          )
+          .bind(...chunk),
+      );
+      const extractedList = await Promise.all(
+        updates.map(
+          (item) =>
+            emit.bail(
+              "media:extract-keys" as never,
+              { texts: item.avatarUrl ? [item.avatarUrl] : [] } as never,
+            ) as Promise<string[] | undefined>,
+        ),
+      );
+      for (let i = 0; i < updates.length; i += 1) {
+        const item = updates[i]!;
+        const keys = extractedList[i] ?? [];
+        for (const key of keys) {
+          refStmts.push(
+            rawDb
+              .prepare(
+                "INSERT OR IGNORE INTO media_references (media_key, ref_kind, ref_id, ref_label) VALUES (?, 'friend', ?, ?)",
+              )
+              .bind(key, item.id, item.name),
+          );
+        }
+      }
+      try {
+        await batchStatements(rawDb, refStmts, 50);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!msg.includes("no such table")) throw err;
+      }
+    }
   }
   return cacheEpoch;
 }

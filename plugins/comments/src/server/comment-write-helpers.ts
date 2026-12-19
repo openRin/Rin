@@ -27,6 +27,11 @@ export function pickEntryTitle(
   );
 }
 
+const MEDIA_REF_CANDIDATE_RE = /\/blob\/|https?:\/\/|uploads\/|src=/i;
+
+export const hasMediaRefCandidate = (text: string | null | undefined): boolean =>
+  Boolean(text && MEDIA_REF_CANDIDATE_RE.test(text));
+
 export function syncCommentMediaRefs(
   emit: PluginRuntimeContext["emit"] | undefined,
   db: D1Database,
@@ -67,7 +72,9 @@ export async function insertCommentRow(params: {
   const cacheEpoch = bumpEpoch
     ? parseCacheEpochFromBatchResult(results[1] as D1Result<{ value_json?: string }> | undefined)
     : 0;
-  await syncCommentMediaRefs(emit, rawDb, inserted.id, [inserted.content]);
+  if (hasMediaRefCandidate(inserted.content)) {
+    await syncCommentMediaRefs(emit, rawDb, inserted.id, [inserted.content]);
+  }
   return { inserted, cacheEpoch };
 }
 

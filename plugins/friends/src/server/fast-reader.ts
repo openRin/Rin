@@ -43,21 +43,29 @@ export async function fetchFriendsPageFast(
   d1: D1Database,
   preloadedSite?: PublicSiteConfig,
   fetchVariants?: VariantsFetcher | null,
+  options?: { includeSite?: boolean; includeNotice?: boolean },
 ): Promise<{ site: PublicSiteConfig; friends: FriendDTO[]; noticeHtml: string }> {
+  const includeSite = options?.includeSite ?? true;
+  const includeNotice = options?.includeNotice ?? true;
+  const needSiteBatch = includeSite && !preloadedSite;
   const session = getReadSession(d1);
   const buildBatch = (withRankKey: boolean): D1PreparedStatement[] => {
     const stmts: D1PreparedStatement[] = [];
-    if (!preloadedSite) appendSiteBatch(session, stmts);
+    if (needSiteBatch) appendSiteBatch(session, stmts);
     stmts.push(
       session.prepare(
         withRankKey
           ? `SELECT id, name, description, avatar_url, site_url, rss_url, status, health_status, last_checked_at, sort_order, rank_key, created_at FROM friends WHERE status = 'approved' ORDER BY ${FRIENDS_ORDER_BY}`
           : `SELECT id, name, description, avatar_url, site_url, rss_url, status, health_status, last_checked_at, sort_order, created_at FROM friends WHERE status = 'approved' ORDER BY ${FRIENDS_LEGACY_ORDER_BY}`,
       ),
-      session
-        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
-        .bind(BLOG_SETTING_KEYS.FRIENDS_NOTICE),
     );
+    if (includeNotice) {
+      stmts.push(
+        session
+          .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+          .bind(BLOG_SETTING_KEYS.FRIENDS_NOTICE),
+      );
+    }
     return stmts;
   };
   try {
@@ -68,11 +76,13 @@ export async function fetchFriendsPageFast(
       if (!isMissingRankKeyError(err)) throw err;
       results = await session.batch(buildBatch(false));
     }
-    const offset = preloadedSite ? 0 : SITE_BATCH_STMT_COUNT;
-    const rawSite = preloadedSite ?? parseSiteBatch(results);
+    const offset = needSiteBatch ? SITE_BATCH_STMT_COUNT : 0;
+    const rawSite =
+      preloadedSite ?? (needSiteBatch ? parseSiteBatch(results) : DEFAULT_PUBLIC_SITE_CONFIG);
     const friendRows = (results[offset]?.results ?? []) as RawFriendRow[];
-    const rawNotice = (results[offset + 1]?.results?.[0] as { value_json?: string } | undefined)
-      ?.value_json;
+    const rawNotice = includeNotice
+      ? (results[offset + 1]?.results?.[0] as { value_json?: string } | undefined)?.value_json
+      : undefined;
     let noticeHtml = "";
     if (rawNotice) {
       try {
@@ -84,13 +94,15 @@ export async function fetchFriendsPageFast(
     }
     let variantsByUrl: MediaVariantsLookup = new Map();
     if (fetchVariants) {
-      const urls: Array<string | null | undefined> = preloadedSite
-        ? []
-        : [rawSite.siteAvatar, rawSite.siteFavicon];
+      const urls: Array<string | null | undefined> = needSiteBatch
+        ? [rawSite.siteAvatar, rawSite.siteFavicon]
+        : [];
       for (const r of friendRows) urls.push(r.avatar_url);
       variantsByUrl = await fetchVariants(session, urls);
     }
-    const site = preloadedSite ?? parseSiteBatch(results, variantsByUrl);
+    const site =
+      preloadedSite ??
+      (needSiteBatch ? parseSiteBatch(results, variantsByUrl) : DEFAULT_PUBLIC_SITE_CONFIG);
     return {
       site,
       noticeHtml,

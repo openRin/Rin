@@ -2,7 +2,7 @@ import { prepareSyncEntryFtsStatements, prepareSyncTagsStatements } from "@openr
 import type { EntryStatus, EntryType, ImportResultDTO } from "@openrin/blog-core/contracts";
 import type { SupportedLocale } from "@openrin/contracts";
 import { prepareCacheEpochBumpStatement } from "@openrin/core";
-import { prepInsert, type RinDatabase, type TableRow } from "@openrin/db";
+import { batchStatements, prepInsert, type RinDatabase, type TableRow } from "@openrin/db";
 import { extractPlainText } from "@openrin/markdown/text";
 import type { ServerEnv } from "@openrin/server";
 import { enqueueTaskBatch, requireTaskQueue } from "@openrin/server/task-queue";
@@ -226,7 +226,7 @@ export async function batchInsertPreparedEntries(params: {
       childStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
     }
     if (childStmts.length > 0) {
-      await db.batch(childStmts);
+      await batchStatements(db, childStmts, 50);
     }
   }
 

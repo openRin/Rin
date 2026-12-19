@@ -3,20 +3,20 @@ import type {
   LocalizeFriendAvatarsResponse,
 } from "@openrin/blog-core/contracts";
 import type { RouterContext } from "@openrin/contracts/router";
-import { readSetting, SETTING_KEYS } from "@openrin/core";
+import { SETTING_KEYS } from "@openrin/core";
+import { batchStatements, chunkArray } from "@openrin/db";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { AppError } from "@openrin/server/errors";
 import { sniffImageMimeFromBytes } from "@openrin/server/image-mime";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "@openrin/server/settings-store";
 import { normalizeHttpUrl } from "@openrin/server/storage";
-import { isBlockedRemoteHost, safeFetchRemoteBytes } from "@openrin/server/utils";
+import { isBlockedRemoteHost, safeFetchRemoteBytes, safeJsonParse } from "@openrin/server/utils";
 import { compressAvatarBytesWithImages } from "./avatar-compress.ts";
 import {
   applyFriendAvatarUpdates,
   type FriendAvatarOpRuntime,
   MAX_FRIEND_AVATAR_BYTES,
-  queryInChunks,
   resolveStoreContext,
   runConcurrentPool,
   storeFriendAvatarImage,
@@ -153,14 +153,24 @@ export async function localizeFriendAvatarsByIds(
   const selfOrigin = runtime.selfOrigin ?? "";
   const storeContext = resolveStoreContext(runtime);
 
-  const [friendRows, s3Cfg] = await Promise.all([
-    queryInChunks<{ id: number; name: string; avatar_url: string }>(
-      rawDb,
-      "SELECT id, name, avatar_url FROM friends WHERE id IN",
-      uniqueIds,
-    ),
-    readSetting<StoredStorageConfig>(db, SETTING_KEYS.STORAGE_S3, DEFAULT_STORAGE_S3),
-  ]);
+  const settingStmt = db
+    .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+    .bind(SETTING_KEYS.STORAGE_S3);
+  const friendStmts = chunkArray(uniqueIds, 80).map((chunk) =>
+    rawDb
+      .prepare(
+        `SELECT id, name, avatar_url FROM friends WHERE id IN (${chunk.map(() => "?").join(", ")})`,
+      )
+      .bind(...chunk),
+  );
+  const batchRes = await batchStatements(rawDb, [settingStmt, ...friendStmts], 50);
+  const rawS3 = (batchRes[0]?.results?.[0] as { value_json?: string } | undefined)?.value_json;
+  const s3Cfg = safeJsonParse<StoredStorageConfig>(rawS3, DEFAULT_STORAGE_S3);
+  const friendRows = batchRes
+    .slice(1)
+    .flatMap(
+      (res) => (res?.results ?? []) as Array<{ id: number; name: string; avatar_url: string }>,
+    );
   const rowMap = new Map(friendRows.map((r) => [r.id, { name: r.name, avatarUrl: r.avatar_url }]));
 
   const orderedResults: Array<{
