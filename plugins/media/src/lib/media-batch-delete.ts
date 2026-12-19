@@ -3,7 +3,7 @@ import { batchStatements, chunkArray } from "@openrin/db";
 import type { RinEnv } from "@openrin/server";
 import { deleteStorageObjectsBatch, encodeStorageKey } from "@openrin/server/storage";
 import { parseS3Config } from "../server/storage-helpers.ts";
-import { extractReferencedMediaKeys } from "./media-refs.ts";
+import { INDEXED_ONLY_REF_KINDS, queryLiveLightweightMediaRefs } from "./media-live-refs.ts";
 
 export const MEDIA_BATCH_DELETE_TASK = "media:batch-delete";
 export const MEDIA_BATCH_DELETE_CHUNK = 40;
@@ -184,13 +184,14 @@ export async function cleanupUnreferencedMediaAssets(
   }
 
   const referencedKeys = new Set<string>();
+  const indexedKindsSql = INDEXED_ONLY_REF_KINDS.map((k) => `'${k}'`).join(", ");
   if (allKeys.size > 0) {
     try {
       for (const chunk of chunkArray([...allKeys], 80)) {
         const placeholders = chunk.map(() => "?").join(", ");
         const res = await rawDb
           .prepare(
-            `SELECT DISTINCT media_key FROM media_references WHERE media_key IN (${placeholders})`,
+            `SELECT DISTINCT media_key FROM media_references WHERE media_key IN (${placeholders}) AND ref_kind IN (${indexedKindsSql})`,
           )
           .bind(...chunk)
           .all<{ media_key: string }>();
@@ -205,20 +206,11 @@ export async function cleanupUnreferencedMediaAssets(
 
   if (allKeys.size > 0) {
     try {
-      const friendsRes = await rawDb
-        .prepare("SELECT avatar_url FROM friends WHERE avatar_url != ''")
-        .all<{ avatar_url: string }>();
-      for (const row of friendsRes.results ?? []) {
-        if (!row.avatar_url) continue;
-        for (const key of extractReferencedMediaKeys([row.avatar_url])) {
-          referencedKeys.add(key);
-        }
+      for (const liveRef of await queryLiveLightweightMediaRefs(rawDb)) {
+        referencedKeys.add(liveRef.mediaKey);
       }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (!msg.includes("no such table: friends")) {
-        return { deletedCount: 0, deletedIds: [], freedBytes: 0 };
-      }
+    } catch {
+      return { deletedCount: 0, deletedIds: [], freedBytes: 0 };
     }
   }
 
