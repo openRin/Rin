@@ -7,4 +7,5 @@ export const commentsServerErrors = {
   "comments.invalidBatchPayload": "批量评论操作参数无效",
   "comments.invalidId": "评论 ID 无效",
   "comments.notFound": "评论不存在",
+  "comments.cooldownActive": "评论过于频繁，请 {{seconds}} 秒后再试",
 } as const;

@@ -11,6 +11,7 @@ export interface StoredCommentsConfig {
   requireApproval: boolean;
   notifyOnReply: boolean;
   notifyOnApproval: boolean;
+  cooldownSeconds: number;
 }
 
 export interface MirrorSyncJobDTO {

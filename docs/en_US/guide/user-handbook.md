@@ -58,6 +58,7 @@ flowchart LR
 ### Comments & Moderation
 
 - **Moderation**: Review, approve, reject, or delete comments globally or per post under **Admin → Comments**.
+- **Comment Cooldown**: Configure the minimum interval between comments from the same visitor under **Site Settings → Comments** (default **20 seconds**, range `0`–`3600`, set `0` to disable; administrators are exempt) to prevent accidental double-submits and spam bursts.
 - **Pre-Moderation**: Enable **Require approval for comments** under **Site Settings → Comments** so new comments wait for review before appearing publicly; visitors immediately see a local preview marked **Pending review** in their own browser until approved.
 - **Reader Email Notices**: Independently toggle **Email commenters when they receive a reply** and **Email commenters when their pending comment is approved** under **Site Settings → Comments** (both enabled by default). With any email notification channel active, commenters receive direct email updates with `#comment-<id>` links while self-replies and duplicate admin notices are automatically skipped.
 - **Bot Protection**: Configure Cloudflare Turnstile keys under **Site Settings → Moderation** to protect both public comment forms and friend-link applications.

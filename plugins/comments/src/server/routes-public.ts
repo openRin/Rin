@@ -11,11 +11,11 @@ import { DEFAULT_I18N_SETTINGS, prepareCacheEpochBumpStatement, SETTING_KEYS } f
 import { prepInsert, type TableRow } from "@openrin/db";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { StoredTurnstilePublic, TurnstileService } from "@openrin/plugin-turnstile/server";
-import type { ServerEnv } from "@openrin/server";
+import type { RinEnv, ServerEnv } from "@openrin/server";
 import { resolveTaskQueue } from "@openrin/server/bindings";
 import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
-import { rateLimit } from "@openrin/server/rate-limit";
+import { checkRateLimit, rateLimit } from "@openrin/server/rate-limit";
 import { safeJsonParse } from "@openrin/server/utils";
 import {
   enqueuePublicCommentNotifications,
@@ -182,6 +182,27 @@ export function createPublicCommentsRoutes(
         ),
       );
 
+      const ip =
+        c.req.header("cf-connecting-ip")?.trim().slice(0, 64) ||
+        c.req.header("x-forwarded-for")?.split(",")[0]?.trim().slice(0, 64) ||
+        "anon";
+
+      if (!isAdmin && commentsCfg.cooldownSeconds > 0) {
+        const cooldownKey = user ? `user:${user.id}` : `ip:${ip}`;
+        const cooldown = await checkRateLimit({} as RinEnv, {
+          scope: `comments:cooldown:${commentsCfg.cooldownSeconds}`,
+          key: cooldownKey,
+          limit: 1,
+          windowSec: commentsCfg.cooldownSeconds,
+        });
+        if (!cooldown.allowed) {
+          c.header("Retry-After", String(cooldown.retryAfterSec));
+          throw new AppError("RATE_LIMITED", 429, "comments.cooldownActive", {
+            params: { seconds: cooldown.retryAfterSec },
+          });
+        }
+      }
+
       const status: CommentStatus =
         commentsCfg.requireApproval && !isAdmin ? "pending" : "approved";
       const safeWebsite = sanitizeUrl(input.guestWebsite) ?? "";
@@ -254,10 +275,6 @@ export function createPublicCommentsRoutes(
       }
 
       const rawDb = c.get("rawDb");
-      const ip =
-        c.req.header("cf-connecting-ip") ??
-        c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ??
-        "anon";
       const pagePath = entry.type === "page" ? `/${entry.slug}` : `/post/${entry.slug}`;
       const rawCountry = ((c.req.raw as unknown as { cf?: { country?: string } }).cf?.country ?? "")
         .trim()

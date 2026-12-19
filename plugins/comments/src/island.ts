@@ -181,18 +181,20 @@ export async function mountCommentsIsland(
               turnstileToken,
             }),
           });
-          const data = (await res.json()) as {
+          const data = (await res.json().catch(() => ({}))) as {
             comment?: CommentDTO;
             error?: { message?: string };
           };
           if (!res.ok) {
             showToast(data.error?.message ?? t("common.error"), "error");
+            turnstileToken = "";
             turnstileHandle?.reset();
             return;
           }
           if (!currentUser) saveProfile();
           contentInput.value = "";
           replyTo = null;
+          turnstileToken = "";
           turnstileHandle?.reset();
           dialog.close();
           try {

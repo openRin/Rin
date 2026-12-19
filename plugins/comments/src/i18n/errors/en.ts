@@ -7,4 +7,5 @@ export const commentsServerErrors = {
   "comments.invalidBatchPayload": "Invalid batch comment payload",
   "comments.invalidId": "Invalid comment ID",
   "comments.notFound": "Comment not found",
+  "comments.cooldownActive": "Please wait {{seconds}}s before posting another comment",
 } as const;

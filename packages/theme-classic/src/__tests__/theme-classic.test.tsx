@@ -1020,6 +1020,23 @@ describe("@openrin/theme-classic settings and palette", () => {
       ),
     ).toBe(false);
 
+    // Multi-image prose: cover matches 2nd/later body image, strips hash fragments, ignores data-src (#635)
+    const multiImageHtml =
+      '<p><img src="/blob/uploads/icon.png#&amp;width=48&amp;height=48" alt="icon"></p>' +
+      '<p><img data-src="/blob/uploads/fake.png" src="/blob/uploads/hero.png#blurhash=xyz&amp;width=1200&amp;height=630" alt="Hero"></p>' +
+      '<p><img src="https://rin.example/blob/uploads/diagram-2.png#section" alt="Diagram"></p>';
+    expect(isCoverDuplicatedInProse("/blob/uploads/hero.png", multiImageHtml)).toBe(true);
+    expect(
+      isCoverDuplicatedInProse(
+        "https://rin.example/blob/uploads/hero.png#&width=48&height=48",
+        multiImageHtml,
+      ),
+    ).toBe(true);
+    expect(
+      isCoverDuplicatedInProse("/blob/uploads/diagram-2.png#&width=48&height=48", multiImageHtml),
+    ).toBe(true);
+    expect(isCoverDuplicatedInProse("/blob/uploads/fake.png", multiImageHtml)).toBe(false);
+
     const shownSite = createTestSite({ showCoverInEntry: true });
     const render = { origin: "https://rin.example", pathname: "/post/dedup" };
     const baseEntry = {

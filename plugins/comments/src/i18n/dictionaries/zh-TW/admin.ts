@@ -42,6 +42,9 @@ export const commentsAdmin = {
       "當評論收到已通過的回覆時，向原評論者留下的信箱發送提醒（需先設定已啟用的郵件通知管道）。",
     commentsNotifyOnApproval: "待審核評論通過後郵件通知讀者",
     commentsNotifyOnApprovalDesc: "當管理員通過待審核評論時，向評論者留下的信箱發送審核通過提醒。",
+    commentsCooldownSeconds: "評論冷卻間隔（秒）",
+    commentsCooldownSecondsDesc:
+      "同一訪客連續發表評論的最小間隔（填 0 表示關閉，預設 20 秒）。管理員不受此限制。",
   },
   adminConfirm: {
     deleteCommentTitle: "刪除評論",

@@ -233,7 +233,7 @@ describe("Notification Templates & Queue AOT Dispatch (#603)", () => {
     const resCreated = await app.fetch(
       new Request("http://localhost/v1/comments", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.121" },
         body: JSON.stringify({
           entryId: 1,
           guestName: "小明",
@@ -249,7 +249,7 @@ describe("Notification Templates & Queue AOT Dispatch (#603)", () => {
     const resReplied = await app.fetch(
       new Request("http://localhost/v1/comments", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.122" },
         body: JSON.stringify({
           entryId: 1,
           parentId: parentComment.id,
@@ -270,7 +270,7 @@ describe("Notification Templates & Queue AOT Dispatch (#603)", () => {
     const resPending = await app.fetch(
       new Request("http://localhost/v1/comments", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.123" },
         body: JSON.stringify({
           entryId: 2,
           guestName: "访客丙",
@@ -343,7 +343,7 @@ describe("Notification Templates & Queue AOT Dispatch (#603)", () => {
     const res1 = await app.fetch(
       new Request("http://localhost/v1/comments", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.124" },
         body: JSON.stringify({ entryId: 1, guestName: "Alice", content: "Nice post!" }),
       }),
       env,
@@ -353,7 +353,7 @@ describe("Notification Templates & Queue AOT Dispatch (#603)", () => {
     await app.fetch(
       new Request("http://localhost/v1/comments", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.125" },
         body: JSON.stringify({
           entryId: 1,
           parentId: parent.id,
@@ -373,7 +373,7 @@ describe("Notification Templates & Queue AOT Dispatch (#603)", () => {
     await app.fetch(
       new Request("http://localhost/v1/comments", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.126" },
         body: JSON.stringify({
           entryId: 1,
           parentId: parent.id,
@@ -549,7 +549,7 @@ describe("Notification Templates & Queue AOT Dispatch (#603)", () => {
     const commentRes = await app.fetch(
       new Request("https://demo.rin.workers.dev/v1/comments", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.127" },
         body: JSON.stringify({ entryId: 1, guestName: "Alice", content: "Hello from workers.dev" }),
       }),
       env,

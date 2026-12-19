@@ -42,6 +42,9 @@ export const commentsAdmin = {
       "当评论收到已通过的回复时，向原评论者留下的邮箱发送提醒（需先配置已启用的邮件通知渠道）。",
     commentsNotifyOnApproval: "待审核评论通过后邮件通知读者",
     commentsNotifyOnApprovalDesc: "当管理员通过待审核评论时，向评论者留下的邮箱发送审核通过提醒。",
+    commentsCooldownSeconds: "评论冷却间隔（秒）",
+    commentsCooldownSecondsDesc:
+      "同一访客连续发表评论的最小间隔（填 0 表示关闭，默认 20 秒）。管理员不受此限制。",
   },
   adminConfirm: {
     deleteCommentTitle: "删除评论",

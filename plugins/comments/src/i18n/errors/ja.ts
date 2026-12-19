@@ -7,4 +7,6 @@ export const commentsServerErrors = {
   "comments.invalidBatchPayload": "一括コメント操作の入力が無効です",
   "comments.invalidId": "コメント ID が無効です",
   "comments.notFound": "コメントが見つかりません",
+  "comments.cooldownActive":
+    "コメントの投稿間隔が短すぎます。{{seconds}}秒後にもう一度お試しください",
 } as const;

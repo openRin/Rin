@@ -9,12 +9,12 @@ import { getClassicLabels } from "../labels.ts";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
 import type { EntryPageSlots, EntryPageViewModel } from "../types.ts";
 
-const FIRST_IMG_SRC_RE = /<img\b[^>]*\bsrc=(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i;
+const IMG_SRC_RE = /<img\b[^>]*?\ssrc=(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi;
 
 function normalizeImageComparable(raw: string): { host: string | null; pathname: string } | null {
   const cleaned = raw.trim().replace(/&amp;/gi, "&").split("#")[0]?.trim() ?? "";
   if (!cleaned) return null;
-  const isRelative = cleaned.startsWith("/") && !cleaned.startsWith("//");
+  const isRelative = !cleaned.startsWith("//") && !/^[a-z][a-z0-9+.-]*:/i.test(cleaned);
   try {
     const parsed = new URL(cleaned, "https://rin.local");
     let pathname = parsed.pathname;
@@ -34,15 +34,18 @@ function normalizeImageComparable(raw: string): { host: string | null; pathname:
 
 export function isCoverDuplicatedInProse(coverImage: string, renderedHtml: string): boolean {
   if (!coverImage || !renderedHtml) return false;
-  const match = FIRST_IMG_SRC_RE.exec(renderedHtml);
-  const firstSrc = match?.[1] ?? match?.[2] ?? match?.[3] ?? "";
-  if (!firstSrc) return false;
   const cover = normalizeImageComparable(coverImage);
-  const firstImg = normalizeImageComparable(firstSrc);
-  if (!cover || !firstImg) return false;
-  if (cover.pathname !== firstImg.pathname) return false;
-  if (cover.host !== null && firstImg.host !== null && cover.host !== firstImg.host) return false;
-  return true;
+  if (!cover) return false;
+  for (const match of renderedHtml.matchAll(IMG_SRC_RE)) {
+    const src = match[1] ?? match[2] ?? match[3] ?? "";
+    if (!src) continue;
+    const bodyImg = normalizeImageComparable(src);
+    if (!bodyImg) continue;
+    if (cover.pathname !== bodyImg.pathname) continue;
+    if (cover.host !== null && bodyImg.host !== null && cover.host !== bodyImg.host) continue;
+    return true;
+  }
+  return false;
 }
 
 export function Entry({

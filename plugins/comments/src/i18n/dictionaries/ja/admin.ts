@@ -43,6 +43,9 @@ export const commentsAdmin = {
     commentsNotifyOnApproval: "承認待ちコメントが承認されたときに読者へメール通知する",
     commentsNotifyOnApprovalDesc:
       "管理者が承認待ちコメントを承認した際、投稿者のメールアドレスへ通知を送信します。",
+    commentsCooldownSeconds: "コメントのクールダウン間隔（秒）",
+    commentsCooldownSecondsDesc:
+      "同じ訪問者による連続コメントの最小間隔（0 で無効、デフォルト 20 秒）。管理者は対象外です。",
   },
   adminConfirm: {
     deleteCommentTitle: "コメントを削除",

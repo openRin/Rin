@@ -23,6 +23,7 @@
   "defaultEnabled": true,
   "server": "./src/server.ts",
   "ssr": "./src/ssr.tsx",
+  "styles": "./src/styles.less",
   "islands": {
     "Search": "./src/island.ts"
   },

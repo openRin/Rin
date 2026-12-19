@@ -43,6 +43,9 @@ export const commentsAdmin = {
     commentsNotifyOnApproval: "Email commenters when their pending comment is approved",
     commentsNotifyOnApprovalDesc:
       "Send an email notice to the commenter when an administrator approves their pending comment.",
+    commentsCooldownSeconds: "Comment cooldown (seconds)",
+    commentsCooldownSecondsDesc:
+      "Minimum interval between comments from the same visitor (0 to disable, default 20s). Administrators are exempt.",
   },
   adminConfirm: {
     deleteCommentTitle: "Delete comment",

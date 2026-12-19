@@ -3,11 +3,26 @@ import { createJsonSettingsSection } from "@openrin/server/host-settings-section
 
 export type { StoredCommentsConfig };
 
+export const DEFAULT_COMMENTS_COOLDOWN_SECONDS = 20;
+export const MAX_COMMENTS_COOLDOWN_SECONDS = 3600;
+
 export const DEFAULT_COMMENTS_CONFIG: StoredCommentsConfig = {
   requireApproval: false,
   notifyOnReply: true,
   notifyOnApproval: true,
+  cooldownSeconds: DEFAULT_COMMENTS_COOLDOWN_SECONDS,
 };
+
+function normalizeCooldownSeconds(raw: unknown): number {
+  const num =
+    typeof raw === "number"
+      ? raw
+      : typeof raw === "string" && raw.trim() !== ""
+        ? Number(raw)
+        : Number.NaN;
+  if (!Number.isFinite(num)) return DEFAULT_COMMENTS_COOLDOWN_SECONDS;
+  return Math.min(MAX_COMMENTS_COOLDOWN_SECONDS, Math.max(0, Math.floor(num)));
+}
 
 export function normalizeCommentsConfig(
   raw: Partial<StoredCommentsConfig> | Record<string, unknown> | null | undefined,
@@ -16,6 +31,7 @@ export function normalizeCommentsConfig(
     requireApproval: Boolean(raw?.requireApproval),
     notifyOnReply: raw?.notifyOnReply !== false,
     notifyOnApproval: raw?.notifyOnApproval !== false,
+    cooldownSeconds: normalizeCooldownSeconds(raw?.cooldownSeconds),
   };
 }
 

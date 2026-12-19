@@ -161,7 +161,7 @@ describe("@openrin/server Feature Modules and Syndication", () => {
 
     const postCommentRes = await req("/v1/comments", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.111" },
       body: JSON.stringify({
         entryId,
         guestName: "Alice",
@@ -911,7 +911,7 @@ describe("@openrin/server Feature Modules and Syndication", () => {
     });
     const pendingRes = await req("/v1/comments", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.112" },
       body: JSON.stringify({
         entryId,
         guestName: "PendingGuest",
@@ -924,7 +924,7 @@ describe("@openrin/server Feature Modules and Syndication", () => {
     // Reply to a pending comment must be rejected
     const replyPendingRes = await req("/v1/comments", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.113" },
       body: JSON.stringify({
         entryId,
         parentId: pendingComment.id,
