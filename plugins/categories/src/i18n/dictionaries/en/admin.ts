@@ -29,5 +29,6 @@ export const categoriesAdmin = {
     deleteDesc:
       'Delete "{{name}}"? Assigned posts will become uncategorized, and child categories will move up one level.',
     openPublic: "View category page",
+    visitPage: "View Categories",
   },
 } as const;

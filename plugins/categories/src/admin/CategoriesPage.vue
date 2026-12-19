@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useTopbarPublicLink } from "@openrin/admin-runtime";
 import { AdminListState } from "@openrin/admin-ui";
 import { RinButton, RinColumn, RinRow } from "@openrin/ui";
 import { Plus } from "lucide-vue-next";
@@ -21,6 +22,13 @@ const {
   saveCategory,
   confirmDeleteCategory,
 } = useCategoriesPage();
+
+useTopbarPublicLink(() => ({
+  href: "/categories",
+  label: t("adminCategories.visitPage"),
+  title: t("adminCategories.visitPage"),
+  icon: "external-link",
+}));
 </script>
 
 <template>

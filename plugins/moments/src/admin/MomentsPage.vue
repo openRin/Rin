@@ -5,6 +5,7 @@ import {
   useAdminI18n,
   useBatchSelection,
   useCachedList,
+  useTopbarPublicLink,
 } from "@openrin/admin-runtime";
 import { AdminBatchBar, AdminBatchControls, AdminListState } from "@openrin/admin-ui";
 import { adminMediaApi } from "@openrin/blog-admin";
@@ -40,6 +41,13 @@ import { momentsApi } from "./api.ts";
 
 const router = useRouter();
 const { t } = useAdminI18n();
+
+useTopbarPublicLink(() => ({
+  href: "/moments",
+  label: t("adminMoments.visitPage"),
+  title: t("adminMoments.visitPage"),
+  icon: "external-link",
+}));
 
 const { items, loading, hasLoaded, load, optimisticRemove } = useCachedList<MomentDTO>({
   peek: () => momentsApi.peekMoments(50, 0)?.items,

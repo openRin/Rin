@@ -52,6 +52,7 @@ export const friendsAdmin = {
     localizeQueued: "{{count}} 件のアバター保存タスクをバックグラウンドキューに登録しました",
     dragToReorder: "ドラッグして並び替え",
     reorderFailed: "相互リンクの並び替えに失敗しました",
+    visitPage: "リンクページを表示",
   },
   adminSettings: {
     friendsAutoAccept: "リンク申請を自動承認する",

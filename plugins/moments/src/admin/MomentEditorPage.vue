@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useTopbarPublicLink } from "@openrin/admin-runtime";
 import { AdminSkeleton } from "@openrin/admin-ui";
 import { AiTranslateDialog, MarkdownEditor } from "@openrin/blog-admin";
 import { LOCALE_LABELS } from "@openrin/contracts";
@@ -26,6 +27,13 @@ const {
   moreMenuItems,
   submit,
 } = useMomentEditor();
+
+useTopbarPublicLink(() => ({
+  href: "/moments",
+  label: t("adminMoments.visitPage"),
+  title: t("adminMoments.visitPage"),
+  icon: "external-link",
+}));
 </script>
 
 <template>

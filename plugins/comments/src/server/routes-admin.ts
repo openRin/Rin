@@ -71,7 +71,7 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
 
     const countSql = `SELECT COUNT(*) AS total FROM comments c INNER JOIN entries e ON c.entry_id = e.id ${whereClause}`;
     const listSql =
-      "SELECT c.id, c.entry_id, e.slug AS entry_slug, " +
+      "SELECT c.id, c.entry_id, e.slug AS entry_slug, e.type AS entry_type, " +
       "COALESCE((SELECT t.title FROM entry_translations t WHERE t.entry_id = c.entry_id ORDER BY t.sort_order ASC, t.id ASC LIMIT 1), e.slug) AS entry_title, " +
       "c.parent_id, c.user_id, u.display_name AS user_display_name, u.avatar_url AS user_avatar, " +
       "c.guest_name, c.guest_email, c.guest_website, c.content, c.status, c.created_at " +

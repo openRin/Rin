@@ -3,6 +3,7 @@ import {
   useAdminI18n,
   useBatchSelection,
   useCachedList,
+  useTopbarPublicLink,
 } from "@openrin/admin-runtime";
 import type {
   AdminCommentDTO,
@@ -70,6 +71,29 @@ export function useCommentsPage() {
     if (activeEntrySummary.value) return activeEntrySummary.value.entryTitle;
     const first = items.value.find((item) => item.entryId === selectedEntryId.value);
     return first?.entryTitle ?? (selectedEntryId.value ? `#${selectedEntryId.value}` : "");
+  });
+
+  const activeEntryPublicHref = computed<string | null>(() => {
+    if (selectedEntryId.value === null) return null;
+    if (activeEntrySummary.value) {
+      const slug = encodeURIComponent(activeEntrySummary.value.entrySlug);
+      return activeEntrySummary.value.entryType === "page" ? `/${slug}` : `/post/${slug}`;
+    }
+    const first = items.value.find((item) => item.entryId === selectedEntryId.value);
+    if (!first?.entrySlug) return null;
+    const slug = encodeURIComponent(first.entrySlug);
+    return first.entryType === "page" ? `/${slug}` : `/post/${slug}`;
+  });
+
+  useTopbarPublicLink(() => {
+    const href = activeEntryPublicHref.value;
+    if (!href) return null;
+    return {
+      href,
+      label: t("adminComments.viewEntry"),
+      title: activeEntryTitle.value || t("adminComments.viewEntry"),
+      icon: "external-link",
+    };
   });
 
   const entrySelectOptions = computed(() => [
