@@ -1,12 +1,7 @@
 import type { FastD1Client } from "@openrin/blog-core/fast-reader";
 import type { RinD1Database } from "@openrin/contracts/lite";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
-import {
-  buildMediaVariantsQueryStatements,
-  fetchMediaVariantsForUrls,
-  parseMediaVariantsLookup,
-  type RawMediaVariantLookupRow,
-} from "./server/fast-reader.ts";
+import { fetchMediaVariantsForUrls } from "./server/fast-reader.ts";
 
 export default defineSsrPlugin({
   id: "media",
@@ -19,29 +14,21 @@ export default defineSsrPlugin({
     });
 
     ctx.onDispose(
-      ssr.extendPageBatch("entries", ({ db, params }) => {
-        const mediaUrls = params.mediaUrls as Iterable<string | null | undefined> | undefined;
-        if (!mediaUrls) return null;
-        const stmts = buildMediaVariantsQueryStatements(db as unknown as FastD1Client, mediaUrls);
-        if (stmts.length === 0) return null;
-        return {
-          statements: stmts as never[],
-          parse(results, state) {
-            const rows: RawMediaVariantLookupRow[] = [];
-            for (const res of results) {
-              if (res?.results) {
-                rows.push(...(res.results as unknown as RawMediaVariantLookupRow[]));
-              }
-            }
-            state.variantsByUrl = parseMediaVariantsLookup(rows);
-          },
-        };
-      }),
+      ssr.extendPageBatch("entries", () => ({
+        async afterBatch(db: RinD1Database, { mediaUrls }, state) {
+          if (mediaUrls.length === 0) return;
+          state.variantsByUrl = await fetchMediaVariantsForUrls(
+            db as unknown as FastD1Client,
+            mediaUrls,
+          );
+        },
+      })),
     );
 
     ctx.onDispose(
       ssr.extendPageBatch("entry", () => ({
         async afterBatch(db: RinD1Database, { mediaUrls }, state) {
+          if (mediaUrls.length === 0) return;
           state.variantsByUrl = await fetchMediaVariantsForUrls(
             db as unknown as FastD1Client,
             mediaUrls,

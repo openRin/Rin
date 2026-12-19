@@ -18,7 +18,7 @@ export function createTagsRoutes() {
     const rawDb = c.get("rawDb");
     const explicitLocale = normalizeLocaleTag(c.req.query("locale"));
 
-    const allTagsSql = `SELECT tg.id, tg.slug, tg.name, COUNT(DISTINCT et.entry_id) AS count FROM tags tg INNER JOIN entry_tags et ON et.tag_id = tg.id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND ${PUBLIC_ENTRY_LISTED_SQL} AND EXISTS (SELECT 1 FROM entry_translations t WHERE t.entry_id = e.id) GROUP BY tg.id, tg.slug, tg.name ORDER BY count DESC, tg.name ASC`;
+    const allTagsSql = `SELECT tg.id, tg.slug, tg.name, COUNT(et.entry_id) AS count FROM tags tg INNER JOIN entry_tags et ON et.tag_id = tg.id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND ${PUBLIC_ENTRY_LISTED_SQL} AND EXISTS (SELECT 1 FROM entry_translations t WHERE t.entry_id = e.id) GROUP BY tg.id, tg.slug, tg.name ORDER BY count DESC, tg.name ASC`;
 
     let rows: TagDTO[] = [];
 
@@ -26,7 +26,7 @@ export function createTagsRoutes() {
       const res = await rawDb.prepare(allTagsSql).all<TagDTO>();
       rows = res.results ?? [];
     } else {
-      const localeTagsSql = `SELECT tg.id, tg.slug, tg.name, COUNT(DISTINCT et.entry_id) AS count FROM tags tg INNER JOIN entry_tags et ON et.tag_id = tg.id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND ${PUBLIC_ENTRY_LISTED_SQL} AND EXISTS (SELECT 1 FROM entry_translations t WHERE t.entry_id = e.id AND t.locale = ?) GROUP BY tg.id, tg.slug, tg.name ORDER BY count DESC, tg.name ASC`;
+      const localeTagsSql = `SELECT tg.id, tg.slug, tg.name, COUNT(et.entry_id) AS count FROM tags tg INNER JOIN entry_tags et ON et.tag_id = tg.id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND ${PUBLIC_ENTRY_LISTED_SQL} AND EXISTS (SELECT 1 FROM entry_translations t WHERE t.entry_id = e.id AND t.locale = ?) GROUP BY tg.id, tg.slug, tg.name ORDER BY count DESC, tg.name ASC`;
       const [cfgRes, allRes, localeRes] = await rawDb.batch([
         rawDb
           .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")

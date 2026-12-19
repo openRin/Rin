@@ -64,6 +64,8 @@ export interface FastBatchContributor {
       mediaUrls?: readonly string[];
       subQuery?: string;
       bindArgs?: readonly (string | number)[];
+      pageSubQuery?: string;
+      pageBindArgs?: readonly (string | number)[];
     },
   ) => D1PreparedStatement[];
   parseResults?: (
@@ -96,6 +98,8 @@ export interface RawEntryListRow {
   username: string | null;
   display_name: string | null;
   avatar_url: string | null;
+  _total?: number;
+  _translations_json?: string;
 }
 
 export function isMissingPasswordColumnError(err: unknown): boolean {
@@ -114,6 +118,20 @@ export interface RawEntryLightTrRow {
   plain_len?: number;
   plain_bytes?: number;
   rendered_html?: string;
+  sort_order?: number;
+  id?: number;
+}
+
+export function sortEmbeddedTranslations<T extends { sort_order?: number; id?: number }>(
+  rows: T[],
+): T[] {
+  if (rows.length <= 1) return rows;
+  rows.sort((a, b) => {
+    const orderDiff = Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0);
+    if (orderDiff !== 0) return orderDiff;
+    return Number(a.id ?? 0) - Number(b.id ?? 0);
+  });
+  return rows;
 }
 
 const CJK_BREAK_PUNCT = new Set(["。", "！", "？", "；", "，", "、"]);

@@ -28,6 +28,7 @@
   "serverCapabilities": {
     "routes": ["/v1/admin/media"],
     "events": [
+      "entry:write-batch",
       "entry:after-batch",
       "public:entries-contributors",
       "public:entry-contributors",

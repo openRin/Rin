@@ -82,6 +82,11 @@ export default defineSsrPlugin({
           ? (params.categoryIds as number[])
           : undefined;
         const entryIds = Array.isArray(params.entryIds) ? (params.entryIds as number[]) : undefined;
+        const pageSubQuery =
+          typeof params.pageSubQuery === "string" ? params.pageSubQuery : undefined;
+        const pageBindArgs = Array.isArray(params.pageBindArgs)
+          ? (params.pageBindArgs as (string | number)[])
+          : undefined;
         const filterPlan = categoriesEntriesContributor.buildFilter?.(session, {
           type,
           categoryIds,
@@ -91,6 +96,8 @@ export default defineSsrPlugin({
             type,
             categoryIds,
             entryIds,
+            pageSubQuery,
+            pageBindArgs,
           }) ?? [];
         return {
           filter: filterPlan
@@ -196,17 +203,18 @@ export default defineSsrPlugin({
         },
         async load(matchCtx, params) {
           const slug = params.slug!;
-          const preloadedSite = (matchCtx.preloadedSite ?? undefined) as unknown as
+          const preloadedSite = matchCtx.preloadedSite as unknown as PublicSiteConfig | undefined;
+          const siteHint = (matchCtx.siteHint ?? matchCtx.preloadedSite) as unknown as
             | PublicSiteConfig
             | undefined;
           const locale = (matchCtx.locale ??
-            preloadedSite?.i18n?.defaultLocale ??
+            siteHint?.i18n?.defaultLocale ??
             "zh-CN") as SupportedLocale;
 
           const { flat, tree } = await loadPublicCategoriesTree(
             matchCtx.db as unknown as D1Database,
             locale,
-            preloadedSite?.i18n,
+            siteHint?.i18n,
           );
           const matchedNode = findCategoryNodeBySlug(tree, slug);
           if (!matchedNode) return null;
@@ -219,7 +227,7 @@ export default defineSsrPlugin({
             ? Number(params.page)
             : Number(matchCtx.url.searchParams.get("page"));
           const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1;
-          const pageSize = preloadedSite?.pageSize ?? 10;
+          const pageSize = siteHint?.pageSize ?? 10;
 
           // When invoked through SsrKernel, getBatchContributors("entries") already includes
           // categories, tags, and media contributors — do not duplicate them.

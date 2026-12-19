@@ -10,11 +10,11 @@ import { escapeLikePattern, sanitizeFtsQuery } from "./fast-search.ts";
 
 export { sanitizeFtsQuery };
 
-function buildExcerpt(text: string, query: string, maxLen = 140): string {
-  if (!text) return "";
-  const idx = text.toLowerCase().indexOf(query.toLowerCase());
+function buildExcerpt(text: string, lowerQuery: string, maxLen = 140): string {
+  if (!text || text.length <= maxLen) return text;
+  const idx = text.toLowerCase().indexOf(lowerQuery);
   if (idx < 0) {
-    return text.length > maxLen ? `${text.slice(0, maxLen)}…` : text;
+    return `${text.slice(0, maxLen)}…`;
   }
   const start = Math.max(0, idx - 32);
   const end = Math.min(text.length, idx + maxLen - 32);
@@ -57,7 +57,8 @@ export function createSearchRoutes() {
     const localeBind: unknown[] = explicitLocale ? [explicitLocale] : [];
 
     const ftsQuery = sanitizeFtsQuery(rawQuery);
-    const buildLikeSql = (excludeProtected: boolean) => `SELECT
+    const buildLikeSql = (excludeProtected: boolean) => `WITH pref AS (SELECT ${localeExpr} AS loc)
+           SELECT
              e.id AS entry_id,
              e.slug AS slug,
              e.type AS type,
@@ -71,21 +72,22 @@ export function createSearchRoutes() {
              END AS snippet_text,
              e.published_at AS published_at
            FROM entry_translations tr
+           CROSS JOIN pref
            INNER JOIN entries e ON e.id = tr.entry_id
            WHERE ${PUBLIC_ENTRY_LISTED_SQL}
              ${excludeProtected ? "AND e.password_hash IS NULL" : ""}
              AND (tr.title LIKE ? ESCAPE '\\' OR tr.summary LIKE ? ESCAPE '\\' OR tr.plain_text LIKE ? ESCAPE '\\')
-           ORDER BY (CASE WHEN tr.locale = ${localeExpr} THEN 0 ELSE 1 END), e.published_at DESC
+           ORDER BY (CASE WHEN tr.locale = pref.loc THEN 0 ELSE 1 END), e.published_at DESC
            LIMIT ?`;
     const runLikeFallback = async (): Promise<SearchSqlRow[]> => {
       const likePattern = escapeLikePattern(rawQuery);
       const bindArgs = [
-        rawQuery,
-        rawQuery,
-        likePattern,
-        likePattern,
-        likePattern,
         ...localeBind,
+        rawQuery,
+        rawQuery,
+        likePattern,
+        likePattern,
+        likePattern,
         sqlLimit,
       ];
       try {
@@ -107,7 +109,8 @@ export function createSearchRoutes() {
     let rows: SearchSqlRow[] = [];
 
     if (ftsQuery) {
-      const buildFtsSql = (excludeProtected: boolean) => `SELECT
+      const buildFtsSql = (excludeProtected: boolean) => `WITH pref AS (SELECT ${localeExpr} AS loc)
+           SELECT
              e.id AS entry_id,
              e.slug AS slug,
              e.type AS type,
@@ -118,26 +121,27 @@ export function createSearchRoutes() {
              substr(tr.plain_text, 1, 200) AS plain_prefix,
              e.published_at AS published_at
            FROM entries_fts
+           CROSS JOIN pref
            INNER JOIN entries e ON e.id = CAST(entries_fts.entry_id AS INTEGER)
            INNER JOIN entry_translations tr
              ON tr.entry_id = e.id AND tr.locale = entries_fts.locale
            WHERE entries_fts MATCH ?
              AND ${PUBLIC_ENTRY_LISTED_SQL}
              ${excludeProtected ? "AND e.password_hash IS NULL" : ""}
-           ORDER BY (CASE WHEN tr.locale = ${localeExpr} THEN 0 ELSE 1 END), bm25(entries_fts)
+           ORDER BY (CASE WHEN tr.locale = pref.loc THEN 0 ELSE 1 END), bm25(entries_fts)
            LIMIT ?`;
       try {
         let ftsRes: D1Result<SearchSqlRow>;
         try {
           ftsRes = await rawDb
             .prepare(buildFtsSql(true))
-            .bind(ftsQuery, ...localeBind, sqlLimit)
+            .bind(...localeBind, ftsQuery, sqlLimit)
             .all<SearchSqlRow>();
         } catch (err) {
           if (!isMissingPasswordColumnError(err)) throw err;
           ftsRes = await rawDb
             .prepare(buildFtsSql(false))
-            .bind(ftsQuery, ...localeBind, sqlLimit)
+            .bind(...localeBind, ftsQuery, sqlLimit)
             .all<SearchSqlRow>();
         }
         const ftsRows = ftsRes.results ?? [];
@@ -150,12 +154,13 @@ export function createSearchRoutes() {
     }
 
     // Deduplicate by entryId preserving preferred locale order
+    const lowerQuery = rawQuery.toLowerCase();
     const seen = new Set<number>();
     const allItems: SearchHitDTO[] = [];
     for (const row of rows) {
       if (seen.has(row.entry_id)) continue;
       seen.add(row.entry_id);
-      const snippetSource = row.snippet_text?.trim() || row.plain_prefix || row.summary;
+      const trimmedSnippet = row.snippet_text?.trim() ?? "";
       allItems.push({
         entryId: row.entry_id,
         slug: row.slug,
@@ -163,9 +168,9 @@ export function createSearchRoutes() {
         locale: row.locale as SupportedLocale,
         title: row.title,
         summary: row.summary,
-        snippet: row.snippet_text?.includes("…")
-          ? row.snippet_text.trim()
-          : buildExcerpt(snippetSource, rawQuery),
+        snippet: trimmedSnippet.includes("…")
+          ? trimmedSnippet
+          : buildExcerpt(trimmedSnippet || row.plain_prefix || row.summary, lowerQuery),
         publishedAt: row.published_at,
       });
     }

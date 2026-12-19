@@ -16,7 +16,7 @@ import { hashEntryPassword } from "./entry-password.ts";
 
 export function registerEntryUpdateRoute(
   app: Router<ServerEnv>,
-  emit?: PluginRuntimeContext["emit"],
+  _emit?: PluginRuntimeContext["emit"],
 ): void {
   app.put("/:id", validateJson(UpsertEntrySchema, "entries.invalidUpdatePayload"), async (c) => {
     const user = c.get("user")!;
@@ -248,21 +248,7 @@ export function registerEntryUpdateRoute(
       await enqueueTaskBatch(c.env, compileTasks);
     }
 
-    const refTexts: Array<string | null | undefined> = [input.coverImage];
-    for (const tr of input.translations) {
-      refTexts.push(tr.contentMd || tr.renderedHtml);
-    }
     const refLabel = input.translations.find((t) => t.title.trim())?.title.trim() || nextSlug;
-    await emit?.parallel(
-      "media:sync-references" as never,
-      {
-        db: c.get("rawDb"),
-        refKind: "entry",
-        refId: id,
-        refLabel,
-        texts: refTexts,
-      } as never,
-    );
 
     if (host) {
       await host.kernel.events.parallel("entry:after-update", {

@@ -56,12 +56,19 @@ export default defineSsrPlugin({
         const type = (params.type ?? "post") as EntryType;
         const tagSlug = typeof params.tagSlug === "string" ? params.tagSlug : undefined;
         const entryIds = Array.isArray(params.entryIds) ? (params.entryIds as number[]) : undefined;
+        const pageSubQuery =
+          typeof params.pageSubQuery === "string" ? params.pageSubQuery : undefined;
+        const pageBindArgs = Array.isArray(params.pageBindArgs)
+          ? (params.pageBindArgs as (string | number)[])
+          : undefined;
         const filterPlan = tagsEntriesContributor.buildFilter?.(session, { type, tagSlug });
         const stmts =
           tagsEntriesContributor.buildStatements?.(session, {
             type,
             tagSlug,
             entryIds,
+            pageSubQuery,
+            pageBindArgs,
           }) ?? [];
         return {
           filter: filterPlan
@@ -115,7 +122,7 @@ export default defineSsrPlugin({
         id: "tags-index",
         match: (path) => (path === "/tags" ? {} : null),
         async load({ db, preloadedSite }) {
-          const tagsSql = `SELECT tg.id, tg.slug, tg.name, COUNT(DISTINCT et.entry_id) AS count FROM tags tg INNER JOIN entry_tags et ON et.tag_id = tg.id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND ${PUBLIC_ENTRY_LISTED_SQL} GROUP BY tg.id, tg.slug, tg.name ORDER BY count DESC, tg.name ASC`;
+          const tagsSql = `SELECT tg.id, tg.slug, tg.name, COUNT(et.entry_id) AS count FROM tags tg INNER JOIN entry_tags et ON et.tag_id = tg.id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND ${PUBLIC_ENTRY_LISTED_SQL} GROUP BY tg.id, tg.slug, tg.name ORDER BY count DESC, tg.name ASC`;
           if (preloadedSite) {
             const tagsRes = await db.prepare(tagsSql).all<TagDTO>();
             return {
@@ -171,8 +178,10 @@ export default defineSsrPlugin({
           const tagSlug = params.slug!;
           const page = parseTagPage(params.page, matchCtx.url.searchParams.get("page"));
           if (page === null) return null;
-          const preloadedSite = matchCtx.preloadedSite as { pageSize?: number } | undefined;
-          const pageSize = Math.max(1, preloadedSite?.pageSize ?? 10);
+          const siteHint = (matchCtx.siteHint ?? matchCtx.preloadedSite) as
+            | { pageSize?: number }
+            | undefined;
+          const pageSize = Math.max(1, siteHint?.pageSize ?? 10);
           const fallbackContributors = [
             tagsEntriesContributor,
             ...(ssrMedia

@@ -83,21 +83,36 @@ export function prepareMediaRefSyncStatements(
   refId: number,
   refLabel: string,
   texts: Iterable<string | null | undefined>,
+  options?: { skipDelete?: boolean; entrySlug?: string },
 ): D1PreparedStatement[] {
-  const stmts: D1PreparedStatement[] = [
-    rawDb
-      .prepare("DELETE FROM media_references WHERE ref_kind = ? AND ref_id = ?")
-      .bind(refKind, refId),
-  ];
-  const keys = extractReferencedMediaKeys(texts);
-  for (const key of keys) {
+  const stmts: D1PreparedStatement[] = [];
+  if (!options?.skipDelete) {
     stmts.push(
       rawDb
-        .prepare(
-          "INSERT OR IGNORE INTO media_references (media_key, ref_kind, ref_id, ref_label) VALUES (?, ?, ?, ?)",
-        )
-        .bind(key, refKind, refId, refLabel),
+        .prepare("DELETE FROM media_references WHERE ref_kind = ? AND ref_id = ?")
+        .bind(refKind, refId),
     );
+  }
+  const keys = extractReferencedMediaKeys(texts);
+  if (keys.length === 0) return stmts;
+  for (const key of keys) {
+    if (refKind === "entry" && options?.entrySlug) {
+      stmts.push(
+        rawDb
+          .prepare(
+            "INSERT OR IGNORE INTO media_references (media_key, ref_kind, ref_id, ref_label) SELECT ?, 'entry', id, ? FROM entries WHERE slug = ? LIMIT 1",
+          )
+          .bind(key, refLabel, options.entrySlug),
+      );
+    } else {
+      stmts.push(
+        rawDb
+          .prepare(
+            "INSERT OR IGNORE INTO media_references (media_key, ref_kind, ref_id, ref_label) VALUES (?, ?, ?, ?)",
+          )
+          .bind(key, refKind, refId, refLabel),
+      );
+    }
   }
   return stmts;
 }

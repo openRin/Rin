@@ -15,6 +15,15 @@ export const categoriesEntriesContributor: FastBatchContributor = {
     return buildCategoryIdsFilter(categoryIds);
   },
   buildStatements(session, ctx) {
+    if (ctx.pageSubQuery && ctx.pageBindArgs) {
+      return [
+        session
+          .prepare(
+            `SELECT e.id AS entry_id, c.id AS category_id, c.slug, c.name FROM entries e INNER JOIN categories c ON e.category_id = c.id WHERE e.id IN (${ctx.pageSubQuery})`,
+          )
+          .bind(...ctx.pageBindArgs),
+      ];
+    }
     const entryIds = ctx.entryIds ?? [];
     if (entryIds.length === 0) return [];
     return chunkArray(entryIds, 80).map((chunk) => {
