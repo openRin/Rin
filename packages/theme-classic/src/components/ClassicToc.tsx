@@ -38,7 +38,7 @@ export function ClassicToc({ toc, style }: ClassicTocProps) {
   if (toc.length === 0) return null;
   const minDepth = Math.min(...toc.map((item) => item.depth));
   return (
-    <ul class="classic-toc-list" style={style}>
+    <ul class="classic-toc-list" data-rin-toc-list="" style={style}>
       {toc.map((item) => {
         const level = Math.min(6, Math.max(1, item.depth - minDepth + 1));
         return (

@@ -94,6 +94,7 @@ class MockEl {
 
   private matches(sel: string): boolean {
     const s = sel.trim();
+    if (s.startsWith("#")) return this.id === s.slice(1);
     if (s.startsWith(".")) {
       const m = s.match(/^\.([a-zA-Z0-9_-]+)(?:\[data-open="([^"]+)"\])?$/);
       if (!m?.[1] || !this.classList.contains(m[1])) return false;
@@ -320,7 +321,7 @@ describe("createCommentDrawer", () => {
     body.appendChild(wrap);
     if (withToc) {
       const toc = new MockEl("aside");
-      toc.classList.add("classic-desktop-toc");
+      toc.setAttribute("data-rin-comments-toc-anchor", "");
       body.appendChild(toc);
     }
     return { wrap, section, afterSibling };
@@ -451,6 +452,38 @@ describe("createCommentDrawer", () => {
       expect(d.backToTop as string).toBe(expected);
       expect("drawerHint" in d).toBe(false);
     }
+  });
+
+  test("prefers [data-rin-comments-toc-anchor] over #rin-toc and falls back to #rin-toc", () => {
+    const { section } = setupPageWithComments("2", false);
+    const fallbackToc = new MockEl("aside");
+    fallbackToc.id = "rin-toc";
+    body.appendChild(fallbackToc);
+
+    const fallbackDrawer = createCommentDrawer({
+      rootSection: section as unknown as HTMLElement,
+      title: "Comments",
+      openLabel: "Open comments",
+      backToTopLabel: "Back to top of comments",
+      closeLabel: "Close comments",
+    });
+    expect(fallbackToc.querySelector(".rin-comments-toc-action")).not.toBeNull();
+    fallbackDrawer.destroy();
+
+    const preferredAnchor = new MockEl("aside");
+    preferredAnchor.setAttribute("data-rin-comments-toc-anchor", "");
+    body.appendChild(preferredAnchor);
+
+    const preferredDrawer = createCommentDrawer({
+      rootSection: section as unknown as HTMLElement,
+      title: "Comments",
+      openLabel: "Open comments",
+      backToTopLabel: "Back to top of comments",
+      closeLabel: "Close comments",
+    });
+    expect(preferredAnchor.querySelector(".rin-comments-toc-action")).not.toBeNull();
+    expect(fallbackToc.querySelector(".rin-comments-toc-action")).toBeNull();
+    preferredDrawer.destroy();
   });
 
   test("switches trigger label live on scroll and scrolls to comments top when inside comments zone", () => {

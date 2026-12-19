@@ -530,6 +530,8 @@ describe("@openrin/theme-classic settings and palette", () => {
       expect(html).toContain(`data-level="${level}"`);
     }
     const desktopSection = html.split('<aside class="classic-desktop-toc"')[1] ?? "";
+    expect(desktopSection).toContain('data-rin-comments-toc-anchor=""');
+    expect(desktopSection).toContain('data-rin-toc-list=""');
     expect(desktopSection).toContain('class="classic-toc-item"');
     expect(desktopSection).not.toContain("classic-toc-group");
     expect(desktopSection).not.toContain("classic-toc-toggle");
@@ -1365,7 +1367,61 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(entryHtml).toContain('type="password"');
     expect(entryHtml).not.toContain('name="password"');
     expect(entryHtml).toContain('id="rin-toc"');
+    expect(entryHtml).toContain('data-rin-comments-toc-anchor=""');
+    expect(entryHtml).toContain('data-rin-toc-list=""');
     expect(entryHtml).not.toContain('class="rin-prose classic-prose"');
+
+    const aiSite = { ...site, modules: { ...site.modules, "ai-summary": true } };
+    const aiProtectedHtml = await renderHtmlDocument(
+      themeClassic.pages.Entry!({
+        model: {
+          site: aiSite,
+          entry: {
+            ...protectedSummary,
+            contentMd: "",
+            renderedHtml: "",
+            toc: [],
+            features: { hasCode: false, hasMath: false, hasMermaid: false, hasImages: false },
+            renderVersion: 2,
+            renderMode: "edge-fallback",
+          },
+          stats: { entryId: 77, pv: 0, uv: 0 },
+          comments: [],
+        },
+        slots: {},
+        render: { origin: "https://rin.example", pathname: "/post/secret-notes" },
+      }),
+    );
+    expect(aiProtectedHtml).toContain('data-rin-ai-summary=""');
+    expect(aiProtectedHtml).toContain('data-rin-ai-summary-body=""');
+
+    const aiNormalHtml = await renderHtmlDocument(
+      themeClassic.pages.Entry!({
+        model: {
+          site: aiSite,
+          entry: {
+            ...protectedSummary,
+            isProtected: false,
+            aiSummary: "Short summary.",
+            contentMd: "Hello",
+            renderedHtml: "<p>Hello</p>",
+            toc: [],
+            features: { hasCode: false, hasMath: false, hasMermaid: false, hasImages: false },
+            renderVersion: 2,
+            renderMode: "edge-fallback",
+          },
+          stats: { entryId: 77, pv: 0, uv: 0 },
+          comments: [],
+        },
+        slots: {},
+        render: { origin: "https://rin.example", pathname: "/post/secret-notes" },
+      }),
+    );
+    expect(aiNormalHtml).toContain('data-rin-ai-summary-body=""');
+    expect(aiNormalHtml).toContain("Short summary.");
+
+    const pagesLess = readFileSync(new URL("../styles/_pages.less", import.meta.url), "utf-8");
+    expect(pagesLess).toContain(".classic-entry-article > .rin-prose");
   });
 
   test("emits data-header-behavior on <html>, adds entry horizontal padding, and aligns sticky TOC top with article card", async () => {

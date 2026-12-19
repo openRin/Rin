@@ -121,7 +121,7 @@ export function Entry({
               ) : isProtected ? (
                 <details class="classic-mobile-toc" data-rin-mobile-toc="" hidden>
                   <summary>{labels.tocLabel}</summary>
-                  <ul class="classic-toc-list" style="margin-top: 0.625rem;" />
+                  <ul class="classic-toc-list" data-rin-toc-list="" style="margin-top: 0.625rem;" />
                 </details>
               ) : null}
 
@@ -131,7 +131,9 @@ export function Entry({
                     <Icon icon={Sparkles} size={15} class="classic-ai-summary-icon" />
                     <span class="classic-ai-summary-title">{site.t("entry.aiSummaryTitle")}</span>
                   </Row>
-                  <p class="classic-ai-summary-body">{entry.aiSummary}</p>
+                  <p class="classic-ai-summary-body" data-rin-ai-summary-body="">
+                    {entry.aiSummary}
+                  </p>
                 </aside>
               ) : isProtected && site.modules["ai-summary"] ? (
                 <aside class="classic-ai-summary" data-rin-ai-summary="" hidden>
@@ -139,7 +141,7 @@ export function Entry({
                     <Icon icon={Sparkles} size={15} class="classic-ai-summary-icon" />
                     <span class="classic-ai-summary-title">{site.t("entry.aiSummaryTitle")}</span>
                   </Row>
-                  <p class="classic-ai-summary-body" />
+                  <p class="classic-ai-summary-body" data-rin-ai-summary-body="" />
                 </aside>
               ) : null}
 
@@ -233,18 +235,29 @@ export function Entry({
           </Column>
 
           {hasToc ? (
-            <aside class="classic-desktop-toc" id="rin-toc" aria-label={labels.tocLabel}>
+            <aside
+              class="classic-desktop-toc"
+              id="rin-toc"
+              data-rin-comments-toc-anchor=""
+              aria-label={labels.tocLabel}
+            >
               <Text as="h2" size="lg" weight="bold" class="classic-toc-heading">
                 {labels.tocLabel}
               </Text>
               <ClassicToc toc={entry.toc} />
             </aside>
           ) : isProtected ? (
-            <aside class="classic-desktop-toc" id="rin-toc" aria-label={labels.tocLabel} hidden>
+            <aside
+              class="classic-desktop-toc"
+              id="rin-toc"
+              data-rin-comments-toc-anchor=""
+              aria-label={labels.tocLabel}
+              hidden
+            >
               <Text as="h2" size="lg" weight="bold" class="classic-toc-heading">
                 {labels.tocLabel}
               </Text>
-              <ul class="classic-toc-list" />
+              <ul class="classic-toc-list" data-rin-toc-list="" />
             </aside>
           ) : null}
         </div>
