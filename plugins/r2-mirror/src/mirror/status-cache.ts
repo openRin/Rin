@@ -1,4 +1,5 @@
 import type { MirrorStatusDTO, MirrorSyncJobDTO } from "@openrin/blog-core/contracts";
+import { putR2WithRetry } from "./r2-retry.ts";
 import {
   MANIFEST_KEY,
   MIRROR_DIRTY_KEY,
@@ -87,7 +88,7 @@ export function getMirrorStatusCacheSizeForTest(): number {
 }
 
 export async function writeMirrorSummary(bucket: R2Bucket, summary: MirrorSummary): Promise<void> {
-  await bucket.put(SUMMARY_KEY, JSON.stringify(summary), {
+  await putR2WithRetry(bucket, SUMMARY_KEY, JSON.stringify(summary), {
     httpMetadata: { contentType: "application/json", cacheControl: "no-store" },
   });
   invalidateMirrorStatusCache(bucket);
