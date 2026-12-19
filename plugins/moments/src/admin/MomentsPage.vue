@@ -1,7 +1,11 @@
 <script setup lang="ts">
-import "@openrin/ui/styles/prose.less";
 import "./moments.less";
-import { AdminBatchBar, AdminBatchControls, AdminListState } from "@openrin/admin-ui";
+import {
+  AdminBatchBar,
+  AdminBatchControls,
+  AdminListState,
+  AdminPagination,
+} from "@openrin/admin-ui";
 import { useProsePreview } from "@openrin/blog-admin";
 import { LOCALE_LABELS } from "@openrin/contracts";
 import {
@@ -18,22 +22,21 @@ import {
 import { Pencil, Plus, Trash2 } from "lucide-vue-next";
 import { ref, watch } from "vue";
 import { formatDateTimeInTz } from "../lib/format-time.ts";
-import { useMomentsPage } from "./use-moments-page.ts";
+import { ADMIN_MOMENTS_PAGE_SIZE, useMomentsPage } from "./use-moments-page.ts";
 
 const {
   t,
   siteTimeZone,
   router,
+  page,
   total,
-  hasMore,
   items,
   loading,
-  loadingMore,
   hasLoaded,
   batch,
   renderMomentHtml,
   handlePreviewImageError,
-  loadMore,
+  goToPage,
   confirmBatchDelete,
   getMomentMenuItems,
   getMomentLocales,
@@ -123,6 +126,7 @@ watch(items, () => runProseEnhancements(), { flush: "post", immediate: true });
               size="sm"
               variant="ghost"
               :title="t('common.edit')"
+              :aria-label="t('common.edit')"
               @click="void router.push(`/moments/${m.id}`)"
             >
               <Pencil :size="14" />
@@ -134,21 +138,13 @@ watch(items, () => runProseEnhancements(), { flush: "post", immediate: true });
     </AdminListState>
     </div>
 
-    <RinRow v-if="hasMore" :gap="3" align="center" justify="center" wrap>
-      <span class="rin-text" data-size="xs" data-tone="muted">
-        {{ t("adminMoments.showingCount", { shown: items.length, total }) }}
-      </span>
-      <RinButton
-        type="button"
-        size="sm"
-        variant="secondary"
-        :loading="loadingMore"
-        :disabled="loadingMore || loading"
-        @click="void loadMore()"
-      >
-        {{ t("adminMoments.loadMore") }}
-      </RinButton>
-    </RinRow>
+    <AdminPagination
+      :page="page"
+      :page-size="ADMIN_MOMENTS_PAGE_SIZE"
+      :total="total"
+      :loading="loading"
+      @change="void goToPage($event)"
+    />
 
     <AdminBatchBar
       :open="batch.hasSelection.value"

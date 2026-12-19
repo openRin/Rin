@@ -56,7 +56,9 @@ export function CategoryDetail({
             </>
           ))}
           <Icon icon={ChevronRight} size={13} class="classic-category-crumb-sep" />
-          <span class="classic-category-crumb-current">{category.name}</span>
+          <span class="classic-category-crumb-current" aria-current="page">
+            {category.name}
+          </span>
         </nav>
 
         <Row

@@ -52,7 +52,7 @@ const entryPublicHref = computed(() =>
     @click="emit('itemClick', $event)"
   >
     <RinRow :gap="3" align="start" justify="between" wrap>
-      <RinRow :gap="3" align="start" style="flex: 1 1 0%; min-width: 0;">
+      <RinRow :gap="3" align="start" style="flex: 1 1 14rem; min-width: 0;">
         <RinCheckbox
           v-if="selecting"
           class="admin-select-checkbox"
@@ -126,7 +126,7 @@ const entryPublicHref = computed(() =>
   font-size: inherit;
   text-decoration: none;
   cursor: pointer;
-  transition: color 0.15s ease;
+  transition: color var(--rin-motion-fast);
 
   &:hover {
     color: var(--rin-accent);

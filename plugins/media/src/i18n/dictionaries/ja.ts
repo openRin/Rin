@@ -16,8 +16,6 @@ export const mediaAdmin = {
     unused: "未使用",
     emptyUnused: "未使用のメディアファイルはありません",
     emptyFiltered: "このカテゴリにメディアファイルはありません",
-    loadMore: "さらに読み込む",
-    showingCount: "{{total}} 件中 {{shown}} 件を表示",
     refEntry: "記事 · {{label}}",
     refMoment: "モーメント · {{label}}",
     refFriend: "相互リンク · {{label}}",

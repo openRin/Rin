@@ -146,15 +146,11 @@ onUnmounted(() => {
     :title="storage.r2Bound ? t('adminSettings.r2Section') : t('adminSettings.s3Section')"
     :description="storage.r2Bound ? t('adminSettings.r2BoundHint') : t('adminSettings.r2Hint')"
   >
-    <template #badges>
-      <RinBadge :tone="storage.r2Bound ? 'success' : 'muted'">
-        {{
-          storage.r2Bound
-            ? t("adminSettings.r2Bound", { name: storage.r2BindingName ?? "R2" })
-            : t("adminSettings.r2NotBound")
-        }}
+    <template v-if="!storage.r2Bound" #badges>
+      <RinBadge tone="muted">
+        {{ t("adminSettings.r2NotBound") }}
       </RinBadge>
-      <RinBadge v-if="!storage.r2Bound && storage.hasSecretKey" tone="success">
+      <RinBadge v-if="storage.hasSecretKey" tone="success">
         {{ t("adminSettings.secretSet") }}
       </RinBadge>
     </template>

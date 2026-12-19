@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { cachedGet, peekCache, sessionState, useAdminI18n } from "@openrin/admin-runtime";
 import type { AnalyticsOverviewDTO } from "@openrin/blog-core/contracts";
-import { RinButton, RinCard, RinColumn, RinGrid, RinRow } from "@openrin/ui";
+import { RinCard, RinColumn, RinGrid, RinRow } from "@openrin/ui";
 import { ExternalLink, Pencil } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
 import { RouterLink } from "vue-router";
@@ -95,15 +95,15 @@ onMounted(async () => {
 
             <RinRow :gap="2" align="center" style="flex-shrink: 0;">
               <span class="rin-text admin-top-entry-stats" data-tone="muted">{{ item.pv }} PV · {{ item.uv }} UV</span>
-              <RouterLink :to="`/entries/${item.entryId}`">
-                <RinButton
-                  variant="ghost"
-                  size="sm"
-                  :title="t('common.edit')"
-                  :aria-label="t('common.edit')"
-                >
-                  <Pencil :size="14" />
-                </RinButton>
+              <RouterLink
+                :to="`/entries/${item.entryId}`"
+                class="rin-button"
+                data-variant="ghost"
+                data-size="sm"
+                :title="t('common.edit')"
+                :aria-label="t('common.edit')"
+              >
+                <Pencil :size="14" />
               </RouterLink>
             </RinRow>
           </div>

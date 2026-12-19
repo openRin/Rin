@@ -79,7 +79,13 @@ const router = useRouter();
           <span class="rin-text" data-size="xs" data-tone="muted">{{ formatBytes(asset.sizeBytes) }}</span>
         </RinRow>
         <RinRow :gap="1" align="center">
-          <RinButton variant="ghost" size="sm" :title="t('adminMedia.copyMarkdown')" @click="emit('copyMarkdown')">
+          <RinButton
+            variant="ghost"
+            size="sm"
+            :title="t('adminMedia.copyMarkdown')"
+            :aria-label="t('adminMedia.copyMarkdown')"
+            @click="emit('copyMarkdown')"
+          >
             <Copy :size="14" />
           </RinButton>
           <RinDropdownMenu :items="menuItems" :aria-label="t('common.moreActions')" />

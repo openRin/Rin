@@ -123,10 +123,10 @@ const menuItems = computed<RinDropdownMenuItem[]>(() => [
 }
 
 .rin-category-card {
-  transition: background-color 0.15s ease;
+  transition: border-color var(--rin-motion-fast);
 
   &:hover {
-    background: var(--rin-surface-muted);
+    border-color: var(--rin-accent);
   }
 }
 

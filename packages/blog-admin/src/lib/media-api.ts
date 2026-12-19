@@ -6,7 +6,7 @@ import {
   peekCache,
 } from "@openrin/admin-runtime";
 import type { MediaAssetDTO } from "@openrin/contracts";
-import { encodeImageFileBlurHash } from "@openrin/ui/blurhash";
+import { type BlurHashMeta, encodeImageFileBlurHash } from "@openrin/ui/blurhash";
 
 export const adminMediaApi = {
   peekMedia(): { items: MediaAssetDTO[] } | undefined {
@@ -17,14 +17,18 @@ export const adminMediaApi = {
     return cachedGet("/api/v1/admin/media", force);
   },
 
-  async uploadMedia(file: File): Promise<{ item: MediaAssetDTO }> {
+  async uploadMedia(
+    file: File,
+  ): Promise<{ item: MediaAssetDTO; blurhashMeta: BlurHashMeta | null }> {
     const form = new FormData();
     form.append("file", file);
+    let blurhashMeta: BlurHashMeta | null = null;
     try {
-      const [compressed, blurhashMeta] = await Promise.all([
+      const [compressed, computedHash] = await Promise.all([
         compressBlobToVariants(file).catch(() => null),
         encodeImageFileBlurHash(file).catch(() => null),
       ]);
+      blurhashMeta = computedHash;
       if (compressed) {
         if (compressed.width > 0 && compressed.height > 0) {
           form.append("width", String(compressed.width));
@@ -49,6 +53,6 @@ export const adminMediaApi = {
     patchCache<{ items: MediaAssetDTO[] }>("/api/v1/admin/media", (prev) => ({
       items: [res.item, ...prev.items],
     }));
-    return res;
+    return { ...res, blurhashMeta };
   },
 };

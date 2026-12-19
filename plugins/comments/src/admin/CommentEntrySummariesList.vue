@@ -42,7 +42,7 @@ const activeTimeZone = computed(() => resolveBrowserTimeZone(props.timezone));
         @click="emit('openEntryComments', entry.entryId)"
       >
         <RinRow :gap="3" align="center" justify="between" wrap>
-          <RinColumn :gap="1" style="min-width: 0; flex: 1 1 0%;">
+          <RinColumn :gap="1" style="min-width: 0; flex: 1 1 14rem;">
             <RinRow :gap="2" align="center" wrap>
               <span class="rin-text" data-size="sm" data-weight="semibold" data-truncate="true">
                 {{ entry.entryTitle }}
@@ -82,7 +82,7 @@ const activeTimeZone = computed(() => resolveBrowserTimeZone(props.timezone));
 <style scoped lang="less">
 .admin-comment-entry-card {
   cursor: pointer;
-  transition: border-color 0.15s ease;
+  transition: border-color var(--rin-motion-fast);
 
   &:hover {
     border-color: var(--rin-border-strong, var(--rin-accent));

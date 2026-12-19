@@ -64,18 +64,18 @@ export function FeedCard({ entry, site, variant }: Props) {
   return (
     <article class={cx("classic-card", isEditorial && "is-editorial", !hasCover && "is-coverless")}>
       {hasCover && entry.coverImage ? (
-        <a href={href} class="classic-card-cover-wrap" tabindex={-1}>
+        <div class="classic-card-cover-wrap" aria-hidden="true">
           <div class="classic-card-cover">
             <RinImage
               src={entry.coverImage}
-              alt={entry.title}
+              alt=""
               size="md"
               sizes="(max-width: 768px) 100vw, 420px"
               blurhash={coverBlurhash}
               blurhashMode={coverBlurhash ? "cover" : undefined}
             />
           </div>
-        </a>
+        </div>
       ) : null}
 
       <Column gap={2} class={cx("classic-card-body", isEditorial && "is-editorial")}>

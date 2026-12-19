@@ -9,8 +9,6 @@ export const momentsAdmin = {
     publish: "投稿",
     update: "更新",
     empty: "つぶやきはまだありません",
-    loadMore: "さらに読み込む",
-    showingCount: "{{total}} 件中 {{shown}} 件を表示",
     loadFailed: "読み込みに失敗しました",
     saveFailed: "保存に失敗しました",
     batchDelete: "一括削除",

@@ -9,8 +9,6 @@ export const momentsAdmin = {
     publish: "发布动态",
     update: "更新",
     empty: "暂无动态",
-    loadMore: "加载更多",
-    showingCount: "已显示 {{shown}} / {{total}}",
     loadFailed: "加载动态失败",
     saveFailed: "保存动态失败",
     batchDelete: "批量删除",

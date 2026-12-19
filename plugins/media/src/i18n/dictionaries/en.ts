@@ -16,8 +16,6 @@ export const mediaAdmin = {
     unused: "Unused",
     emptyUnused: "No unused media assets",
     emptyFiltered: "No media assets in this category",
-    loadMore: "Load more",
-    showingCount: "Showing {{shown}} of {{total}}",
     refEntry: "Post · {{label}}",
     refMoment: "Moment · {{label}}",
     refFriend: "Friend · {{label}}",

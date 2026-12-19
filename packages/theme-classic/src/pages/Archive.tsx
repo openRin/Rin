@@ -55,7 +55,7 @@ export function Archive({ model, slots, render }: ThemePageProps<ArchivePageView
                       >
                         {dateText}
                       </time>
-                      <a href={href} class="classic-tag-link">
+                      <a href={href} class="classic-archive-link">
                         <Text size="md">{entry.title}</Text>
                       </a>
                     </Row>

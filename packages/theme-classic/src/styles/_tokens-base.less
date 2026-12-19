@@ -8,8 +8,8 @@ html.theme-classic {
   --classic-text: #171717;
   --classic-text-muted: #52525b;
   --classic-border-rgb: 24 24 27;
-  --classic-theme: #fc466b;
-  --classic-theme-rgb: 252 70 107;
+  --classic-theme: #d82650;
+  --classic-theme-rgb: 216 38 80;
   --classic-theme-hover: #b0314b;
   --classic-theme-active: #972a40;
   --classic-glow-alpha: 0.15;
@@ -52,6 +52,8 @@ html.theme-classic {
     --classic-text: #fafafa;
     --classic-text-muted: #d4d4d8;
     --classic-border-rgb: 255 255 255;
+    --classic-theme: #ff7491;
+    --classic-theme-rgb: 255 116 145;
     --classic-glow-alpha: 0.2;
     --classic-locale-dropdown-bg: rgb(24 24 27 / 0.78);
     --classic-header-scrolled-bg: rgb(255 255 255 / 0.03);
@@ -70,7 +72,7 @@ html.theme-classic {
     --rin-text: var(--classic-text);
     --rin-text-muted: var(--classic-text-muted);
     --rin-accent: var(--classic-theme);
-    --rin-accent-foreground: #ffffff;
+    --rin-accent-foreground: #171717;
     color-scheme: dark;
   }
 
@@ -88,6 +90,11 @@ html.theme-classic {
   }
 }
 
+html.theme-classic :focus-visible {
+  outline: 2px solid var(--classic-theme);
+  outline-offset: 2px;
+}
+
 .classic-main {
   flex: 1 1 0%;
   width: 100%;
@@ -97,6 +104,10 @@ html.theme-classic {
   width: 100%;
   margin-inline: auto;
   transition: width 300ms ease;
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
 
   @media (min-width: 768px) {
     width: 91.666667%;
@@ -160,6 +171,23 @@ html.theme-classic {
   padding: 0.5rem 1rem;
   font-size: 0.875rem;
   box-shadow: var(--rin-shadow-lg);
+
+  &:focus,
+  &:focus-visible {
+    position: fixed;
+    top: 1rem;
+    left: 1rem;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 0.5rem 1rem;
+    overflow: visible;
+    clip: auto;
+    clip-path: none;
+    white-space: nowrap;
+    outline: 2px solid var(--classic-theme);
+    outline-offset: 2px;
+  }
 }
 
 .classic-header-glow {
@@ -194,6 +222,14 @@ html.theme-classic {
 
     &.is-hidden {
       transform: translateY(-100%);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+
+      &.is-hidden {
+        transform: none;
+      }
     }
   }
 }

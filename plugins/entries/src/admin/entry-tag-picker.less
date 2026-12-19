@@ -23,6 +23,11 @@
     border-color: var(--rin-accent);
   }
 
+  &:has(.entry-tag-picker-input:focus-visible) {
+    outline: 2px solid color-mix(in srgb, var(--rin-accent) 40%, transparent);
+    outline-offset: 1px;
+  }
+
   &[data-disabled="true"] {
     opacity: 0.5;
     pointer-events: none;
@@ -65,11 +70,16 @@
     background-color var(--rin-motion-fast),
     color var(--rin-motion-fast);
 
-  &:hover,
+  &:hover {
+    background: color-mix(in srgb, var(--rin-text) 10%, transparent);
+    color: var(--rin-text);
+  }
+
   &:focus-visible {
     background: color-mix(in srgb, var(--rin-text) 10%, transparent);
     color: var(--rin-text);
-    outline: none;
+    outline: 2px solid var(--rin-accent);
+    outline-offset: 1px;
   }
 }
 

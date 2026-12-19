@@ -16,8 +16,6 @@ export const mediaAdmin = {
     unused: "未使用",
     emptyUnused: "没有未使用的媒体文件",
     emptyFiltered: "当前分类下暂无媒体文件",
-    loadMore: "加载更多",
-    showingCount: "已显示 {{shown}} / {{total}}",
     refEntry: "文章 · {{label}}",
     refMoment: "动态 · {{label}}",
     refFriend: "友链 · {{label}}",

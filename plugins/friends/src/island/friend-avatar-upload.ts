@@ -1,4 +1,3 @@
-import "@openrin/ui/styles/avatar-upload.less";
 import type { loadTranslator } from "@openrin/i18n/async";
 import { fetchImageFileFromUrl } from "@openrin/ui/canvas-crop";
 import { el, lucideSvg, showToast } from "@openrin/ui/dom";
@@ -55,6 +54,7 @@ export function createFriendAvatarUpload(options: {
     class: "rin-avatar-upload-drop",
     dataset: { shape: "circle" },
     title: t("avatarPicker.dropHint"),
+    "aria-label": t("avatarPicker.dropHint"),
     onClick: () => fileInput.click(),
     onDragover: (e: DragEvent) => {
       e.preventDefault();

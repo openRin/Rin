@@ -66,6 +66,18 @@
   color: var(--classic-text-muted);
 }
 
+.classic-archive-link {
+  min-width: 0;
+  flex: 1 1 auto;
+  color: var(--classic-text);
+  overflow-wrap: anywhere;
+  transition: color 0.15s ease;
+
+  &:hover {
+    color: var(--classic-theme);
+  }
+}
+
 /* Tags: compact wrapping pill cloud inside a clean white card */
 .classic-tags-card {
   border-radius: 1rem;
