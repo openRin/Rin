@@ -262,7 +262,7 @@ export async function mountSearchIsland(
       if (!res.ok) throw new Error(`Search failed (${res.status})`);
       const data = (await res.json()) as SearchResponseDTO;
       if (seq === requestSeq) {
-        renderResults(data.items, data.total, currentPage, trimmed);
+        renderResults(data.items, data.total ?? data.items.length, currentPage, trimmed);
       }
     } catch (err) {
       if (seq === requestSeq) {
