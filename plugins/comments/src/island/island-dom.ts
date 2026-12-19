@@ -121,13 +121,27 @@ function buildCommentElement(
         )
       : nameSpan;
 
+  const parentLink =
+    showReplyTarget && comment.parentId !== null && replyToName
+      ? el(
+          "a",
+          {
+            href: `#comment-${comment.parentId}`,
+            class: "rin-comment-parent-link",
+            dataset: { rinIslandTrigger: "Comments" },
+          },
+          t("comments.repliedTo", { name: replyToName }),
+        )
+      : null;
+
   const authorMeta = el(
     "div",
-    { class: "rin-row", dataset: { gap: "2", align: "center" } },
+    { class: "rin-row", dataset: { gap: "2", align: "center", wrap: "true" } },
     authorNode,
     comment.isRegisteredUser
       ? el("span", { class: "rin-badge", dataset: { tone: "accent" } }, t("comments.authorBadge"))
       : null,
+    parentLink,
   );
 
   const pendingBadge = pending
@@ -175,15 +189,6 @@ function buildCommentElement(
     ),
   );
 
-  const parentLink =
-    showReplyTarget && comment.parentId !== null && replyToName
-      ? el(
-          "a",
-          { href: `#comment-${comment.parentId}`, class: "rin-comment-parent-link" },
-          t("comments.repliedTo", { name: replyToName }),
-        )
-      : null;
-
   const body = el(
     "p",
     {
@@ -195,9 +200,8 @@ function buildCommentElement(
 
   const contentColumn = el(
     "div",
-    { class: "rin-column", dataset: { gap: "2" } },
+    { class: "rin-column", dataset: { gap: "2", rinCommentContent: "" } },
     header,
-    parentLink,
     body,
   );
   const article = isReply

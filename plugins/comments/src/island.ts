@@ -1,8 +1,17 @@
 import type { CommentDTO } from "@openrin/blog-core/contracts";
 import type { AuthMeResponse, SupportedLocale, UserDTO } from "@openrin/contracts/lite";
-import { createDialog, createTurnstileWidget, el, lucideSvg, showToast } from "@openrin/ui/dom";
+import { createTurnstileWidget, el, lucideSvg, showToast } from "@openrin/ui/dom";
 import { Send } from "lucide";
 import { loadCommentsPublicTranslator } from "./i18n/island-async.ts";
+import { bindCommentsDelegation, createCommentHighlighter } from "./island/comment-highlight.ts";
+import { createCommentPopover } from "./island/comment-popover.ts";
+import {
+  clearCommentDraft,
+  draftTargetKey,
+  loadCommentDraft,
+  readLegacyGuestProfile,
+  saveCommentDraft,
+} from "./island/draft-storage.ts";
 import { loadGuestProfile, saveGuestProfile } from "./island/guest-profile-storage.ts";
 import { appendCommentToThread, renderCommentIdentity } from "./island/island-dom.ts";
 import { pruneApprovedPendingComments, savePendingComment } from "./island/pending-storage.ts";
@@ -18,7 +27,7 @@ export async function mountCommentsIsland(
   props: CommentsIslandProps,
 ): Promise<void> {
   const t = await loadCommentsPublicTranslator(props.locale);
-  const draftKey = `rin-comment-draft-${props.entryId}`;
+  const { scrollAndHighlight } = createCommentHighlighter();
 
   const restorePendingComments = () => {
     const remaining = pruneApprovedPendingComments(props.entryId, (id) => {
@@ -34,10 +43,10 @@ export async function mountCommentsIsland(
   let currentUser: UserDTO | null = null;
   let authResolved = false;
   let authCheckPromise: Promise<void> | null = null;
-  let dialogOpen = false;
   let openSeq = 0;
   let submitting = false;
   let replyTo: { id: number; authorName: string } | null = null;
+  let activeDraftParentId: number | null = null;
   let turnstileToken = "";
 
   const nameInput = el("input", {
@@ -66,49 +75,34 @@ export async function mountCommentsIsland(
     placeholder: t("comments.contentPlaceholder"),
   });
 
-  const saveProfile = () => {
+  const saveProfile = () =>
     saveGuestProfile({
       guestName: nameInput.value,
       guestEmail: emailInput.value,
       guestWebsite: websiteInput.value,
     });
-  };
+
   const guestProfile = loadGuestProfile();
   nameInput.value = guestProfile.guestName;
   emailInput.value = guestProfile.guestEmail;
   websiteInput.value = guestProfile.guestWebsite;
-  const hasGlobalProfile = Boolean(
-    guestProfile.guestName || guestProfile.guestEmail || guestProfile.guestWebsite,
-  );
-
-  try {
-    const raw = localStorage.getItem(draftKey);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<Record<string, unknown>>;
-      if (typeof parsed.content === "string") contentInput.value = parsed.content;
-      if (!hasGlobalProfile) {
-        nameInput.value = typeof parsed.guestName === "string" ? parsed.guestName : "";
-        emailInput.value = typeof parsed.guestEmail === "string" ? parsed.guestEmail : "";
-        websiteInput.value = typeof parsed.guestWebsite === "string" ? parsed.guestWebsite : "";
-        if (nameInput.value || emailInput.value || websiteInput.value) saveProfile();
-      }
+  if (!guestProfile.guestName && !guestProfile.guestEmail && !guestProfile.guestWebsite) {
+    const legacy = readLegacyGuestProfile(props.entryId);
+    if (legacy) {
+      nameInput.value = legacy.guestName;
+      emailInput.value = legacy.guestEmail;
+      websiteInput.value = legacy.guestWebsite;
+      saveProfile();
     }
-  } catch {
-    // Ignore corrupted draft
   }
 
-  const saveDraft = () => {
-    try {
-      if (!contentInput.value) localStorage.removeItem(draftKey);
-      else localStorage.setItem(draftKey, JSON.stringify({ content: contentInput.value }));
-    } catch {
-      // Ignore storage errors
-    }
-  };
+  const persistCurrentDraft = () =>
+    saveCommentDraft(props.entryId, activeDraftParentId, contentInput.value);
+
   for (const input of [nameInput, emailInput, websiteInput]) {
     input.addEventListener("input", saveProfile);
   }
-  contentInput.addEventListener("input", saveDraft);
+  contentInput.addEventListener("input", persistCurrentDraft);
 
   const identitySlot = el("div", { class: "rin-column", dataset: { gap: "3" } });
   const turnstileSlot = el("div");
@@ -116,7 +110,6 @@ export async function mountCommentsIsland(
 
   function renderIdentity() {
     renderCommentIdentity(identitySlot, currentUser, { nameInput, emailInput, websiteInput }, t);
-
     const needsTurnstile = Boolean(props.turnstileSiteKey) && currentUser?.role !== "admin";
     if (needsTurnstile && !turnstileHandle && props.turnstileSiteKey) {
       turnstileHandle = createTurnstileWidget(props.turnstileSiteKey, (token) => {
@@ -143,7 +136,7 @@ export async function mountCommentsIsland(
       type: "button",
       class: "rin-button",
       dataset: { variant: "secondary", size: "sm" },
-      onClick: () => dialog.close(),
+      onClick: () => popover.close({ restoreFocus: true }),
     },
     t("common.cancel"),
   );
@@ -161,8 +154,9 @@ export async function mountCommentsIsland(
         submitting = true;
         submitBtn.disabled = true;
         submitLabel.textContent = t("comments.submitting");
+        const activeReply = replyTo;
+        const targetParentId = activeReply?.id ?? null;
         try {
-          const activeReply = replyTo;
           const res = await fetch("/api/v1/comments", {
             method: "POST",
             headers: {
@@ -173,7 +167,7 @@ export async function mountCommentsIsland(
             credentials: "include",
             body: JSON.stringify({
               entryId: props.entryId,
-              parentId: activeReply?.id ?? null,
+              parentId: targetParentId,
               guestName: nameInput.value.trim(),
               guestEmail: emailInput.value.trim(),
               guestWebsite: websiteInput.value.trim(),
@@ -192,30 +186,29 @@ export async function mountCommentsIsland(
             return;
           }
           if (!currentUser) saveProfile();
+          clearCommentDraft(props.entryId, targetParentId);
           contentInput.value = "";
           replyTo = null;
           turnstileToken = "";
           turnstileHandle?.reset();
-          dialog.close();
-          try {
-            localStorage.removeItem(draftKey);
-          } catch {
-            // Ignore storage errors
-          }
+          popover.close({ restoreFocus: false });
           if (data.comment?.status === "pending") {
             savePendingComment(props.entryId, data.comment, activeReply?.authorName);
             appendCommentToThread(data.comment, t, activeReply?.authorName, {
               pending: true,
-              scroll: true,
+              scroll: false,
             });
+            scrollAndHighlight(data.comment.id, false);
             showToast(t("comments.pendingNotice"), "info");
           } else if (data.comment) {
             showToast(t("comments.approvedNotice"), "success");
-            appendCommentToThread(data.comment, t, activeReply?.authorName);
+            appendCommentToThread(data.comment, t, activeReply?.authorName, { scroll: false });
+            scrollAndHighlight(data.comment.id, false);
             const countNode = document.querySelector<HTMLElement>("[data-rin-comments-count]");
             if (countNode) {
-              const cur = Number.parseInt(countNode.textContent ?? "0", 10) || 0;
-              countNode.textContent = String(cur + 1);
+              countNode.textContent = String(
+                (Number.parseInt(countNode.textContent ?? "0", 10) || 0) + 1,
+              );
             }
           }
         } catch (err) {
@@ -238,13 +231,11 @@ export async function mountCommentsIsland(
     ),
   );
 
-  const dialog = createDialog({
+  const popover = createCommentPopover({
     title: t("comments.write"),
-    size: "md",
+    closeLabel: t("common.cancel"),
     body: form,
-    onClose: () => {
-      dialogOpen = false;
-    },
+    onClose: persistCurrentDraft,
   });
 
   function checkSessionOnce(): Promise<void> {
@@ -253,10 +244,10 @@ export async function mountCommentsIsland(
       try {
         const res = await fetch("/api/v1/auth/me", { credentials: "include" });
         if (res.ok) {
-          const data = (await res.json()) as AuthMeResponse;
-          currentUser = data.user;
-          if (dialogOpen) {
+          currentUser = ((await res.json()) as AuthMeResponse).user;
+          if (popover.isOpen()) {
             renderIdentity();
+            popover.reposition();
           }
         }
       } catch {
@@ -268,7 +259,18 @@ export async function mountCommentsIsland(
     return authCheckPromise;
   }
 
-  async function openDialog(targetReply: { id: number; authorName: string } | null = null) {
+  async function openForAnchor(
+    anchor: HTMLElement,
+    targetReply: { id: number; authorName: string } | null,
+  ) {
+    const nextParentId = targetReply?.id ?? null;
+    if (popover.isOpen() && popover.getAnchor() === anchor) {
+      popover.close({ restoreFocus: true });
+      return;
+    }
+    if (popover.isOpen() && draftTargetKey(activeDraftParentId) !== draftTargetKey(nextParentId)) {
+      persistCurrentDraft();
+    }
     restorePendingComments();
     const seq = ++openSeq;
     if (!authResolved) {
@@ -279,34 +281,36 @@ export async function mountCommentsIsland(
       if (seq !== openSeq) return;
     }
     replyTo = targetReply;
-    dialog.setTitle(
+    activeDraftParentId = nextParentId;
+    contentInput.value = loadCommentDraft(props.entryId, nextParentId);
+    popover.setTitle(
       targetReply
         ? t("comments.replyingTo", { name: targetReply.authorName })
         : t("comments.write"),
     );
     renderIdentity();
-    dialogOpen = true;
-    dialog.open();
+    popover.open(anchor);
+    popover.reposition();
+    const rect = popover.element.getBoundingClientRect();
+    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    if (rect.top < 12 || rect.bottom > vh - 12) {
+      popover.element.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+    contentInput.focus({ preventScroll: true });
+    const end = contentInput.value.length;
+    contentInput.setSelectionRange(end, end);
   }
 
-  document.addEventListener("click", (event) => {
-    const target = event.target as HTMLElement | null;
-    if (!target) return;
-    if (target.closest("[data-rin-new-comment]")) {
-      void openDialog(null);
-      return;
-    }
-    const replyTrigger = target.closest<HTMLElement>("[data-rin-comment-reply-id]");
-    if (!replyTrigger) return;
-    const rawId = replyTrigger.dataset.rinCommentReplyId;
-    const parsedId = rawId ? Number.parseInt(rawId, 10) : Number.NaN;
-    if (Number.isFinite(parsedId)) {
-      void openDialog({
-        id: parsedId,
-        authorName: replyTrigger.dataset.rinCommentReplyName ?? "",
-      });
-    }
+  bindCommentsDelegation({
+    onParentLink: (id) => scrollAndHighlight(id, true),
+    onNewComment: (anchor) => void openForAnchor(anchor, null),
+    onReply: (anchor, target) => void openForAnchor(anchor, target),
   });
+
+  if (/^#comment-\d+$/.test(window.location.hash)) {
+    const id = Number.parseInt(window.location.hash.slice(9), 10);
+    if (Number.isFinite(id)) scrollAndHighlight(id, false);
+  }
 }
 
 export default mountCommentsIsland;
