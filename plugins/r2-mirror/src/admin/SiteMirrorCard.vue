@@ -33,17 +33,7 @@ const percent = computed(() =>
   >
     <template #badges>
       <RinBadge tone="success">
-        {{
-          t("adminSettings.r2Bound", {
-            name: props.status.bindingName ?? "SITE_BUCKET",
-          })
-        }}
-      </RinBadge>
-      <RinBadge tone="success">
         {{ t("adminSettings.mirrorSyncedPages", { count: props.status.pageCount }) }}
-      </RinBadge>
-      <RinBadge v-if="props.status?.needsRebuild && !props.syncing" tone="warning">
-        {{ t("adminSettings.mirrorStaleBadge") }}
       </RinBadge>
     </template>
     <template #actions>

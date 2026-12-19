@@ -179,9 +179,9 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
       const status: FriendStatus = input.action === "approve" ? "approved" : "rejected";
       return rawDb
         .prepare(
-          `UPDATE friends SET status = ?, updated_at = ? WHERE id IN (${placeholders}) RETURNING id`,
+          `UPDATE friends SET status = ?, updated_at = ? WHERE id IN (${placeholders}) AND status != ? RETURNING id`,
         )
-        .bind(status, nowIso, ...chunk);
+        .bind(status, nowIso, ...chunk, status);
     });
 
     const batchResults = await rawDb.batch([...stmts, epochStmt]);
@@ -302,7 +302,9 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
     if (!updated) {
       throw new AppError("NOT_FOUND", 404, "friends.notFound");
     }
-    await syncAvatarRefs(c, updated.id, updated.name, updated.avatar_url);
+    if (input.avatarUrl !== undefined || input.name !== undefined) {
+      await syncAvatarRefs(c, updated.id, updated.name, updated.avatar_url);
+    }
     const cacheEpoch = parseCacheEpochFromBatchResult(
       results[1] as D1Result<{ value_json?: string }>,
     );

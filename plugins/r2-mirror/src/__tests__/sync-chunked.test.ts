@@ -160,15 +160,15 @@ describe("r2-mirror parallel fan-out chunked sync", () => {
     const r2CfgSpy = spyOn(storageMod, "readMirrorR2CacheConfig").mockResolvedValue(
       DEFAULT_R2_CACHE_CONFIG,
     );
-    const renderSpy = spyOn(renderMod, "renderBatchToR2").mockImplementation(
+    const renderSpy = spyOn(renderMod, "renderBatchToR2Detailed").mockImplementation(
       async (bucket, _env, _origin, batchPaths) => {
-        const written: string[] = [];
+        const writtenKeys: string[] = [];
         for (const p of batchPaths) {
           const key = publicPathToR2Key(p);
           await bucket.put(key, `<html>${p}</html>`);
-          written.push(key);
+          writtenKeys.push(key);
         }
-        return written;
+        return { writtenKeys, unchangedKeys: [], failedKeys: [], hashes: {} };
       },
     );
     const finalizeSpy = spyOn(finalizeMod, "processMirrorFinalize");
@@ -307,15 +307,15 @@ describe("r2-mirror parallel fan-out chunked sync", () => {
     };
     stored.set(mirrorJobPlanKey(jobId), JSON.stringify(plan));
 
-    const renderSpy = spyOn(renderMod, "renderBatchToR2").mockImplementation(
+    const renderSpy = spyOn(renderMod, "renderBatchToR2Detailed").mockImplementation(
       async (bucket, _env, _origin, batchPaths) => {
-        const written: string[] = [];
+        const writtenKeys: string[] = [];
         for (const p of batchPaths) {
           const key = publicPathToR2Key(p);
           await bucket.put(key, `<html>${p}</html>`);
-          written.push(key);
+          writtenKeys.push(key);
         }
-        return written;
+        return { writtenKeys, unchangedKeys: [], failedKeys: [], hashes: {} };
       },
     );
     spies.push(renderSpy);
@@ -384,10 +384,12 @@ describe("r2-mirror parallel fan-out chunked sync", () => {
     };
     stored.set(planKey, JSON.stringify(plan));
 
-    const renderSpy = spyOn(renderMod, "renderBatchToR2").mockResolvedValue([
-      "post/a/index.html",
-      "post/b/index.html",
-    ]);
+    const renderSpy = spyOn(renderMod, "renderBatchToR2Detailed").mockResolvedValue({
+      writtenKeys: ["post/a/index.html", "post/b/index.html"],
+      unchangedKeys: [],
+      failedKeys: [],
+      hashes: {},
+    });
     spies.push(renderSpy);
 
     let acked = false;
@@ -555,10 +557,12 @@ describe("r2-mirror parallel fan-out chunked sync", () => {
       const r2CfgSpy = spyOn(storageMod, "readMirrorR2CacheConfig").mockResolvedValue(
         DEFAULT_R2_CACHE_CONFIG,
       );
-      const renderSpy = spyOn(renderMod, "renderBatchToR2").mockResolvedValue([
-        "index.html",
-        "post/a/index.html",
-      ]);
+      const renderSpy = spyOn(renderMod, "renderBatchToR2Detailed").mockResolvedValue({
+        writtenKeys: ["index.html", "post/a/index.html"],
+        unchangedKeys: [],
+        failedKeys: [],
+        hashes: {},
+      });
       spies.push(planSpy, r2CfgSpy, renderSpy);
 
       const res = await mirrorSync("https://blog.example.com", env, { background: true });

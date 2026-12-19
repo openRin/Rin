@@ -130,7 +130,6 @@ export function createPublicFriendsRoutes(
         SETTING_KEYS.TURNSTILE_PUBLIC,
         SETTING_KEYS.TURNSTILE_SECRET,
         BLOG_SETTING_KEYS.FRIENDS_CONFIG,
-        SETTING_KEYS.WEBHOOK_CONFIG,
         ...(avatarFile ? [SETTING_KEYS.STORAGE_S3] : []),
       ];
       const settingsStmt = db

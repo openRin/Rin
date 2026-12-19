@@ -85,4 +85,50 @@ describe("friends:health cron handler (#536)", () => {
     };
     expect(row.health_status).toBe("healthy");
   });
+
+  test("blocks private/metadata hosts on initial URL and redirect hops, and skips epoch bump when unchanged", async () => {
+    const sqlite = new Database(":memory:");
+    sqlite.exec(
+      readFileSync(resolve(import.meta.dir, "../../../../migrations/0000_init.sql"), "utf8"),
+    );
+    const now = new Date().toISOString();
+    sqlite
+      .prepare(
+        "INSERT INTO friends (id, name, description, avatar_url, site_url, status, sort_order, health_status, last_checked_at, created_at, updated_at) VALUES (1, 'Loop', '', '', 'http://127.0.0.1/admin', 'approved', 0, 'unreachable', '2020-01-01T00:00:00Z', ?, ?)",
+      )
+      .run(now, now);
+    sqlite
+      .prepare(
+        "INSERT INTO friends (id, name, description, avatar_url, site_url, status, sort_order, health_status, last_checked_at, created_at, updated_at) VALUES (2, 'Redir', '', '', 'https://public.example.com/', 'approved', 1, 'unreachable', '2020-01-01T00:00:00Z', ?, ?)",
+      )
+      .run(now, now);
+    sqlite
+      .prepare(
+        "INSERT INTO site_settings (key, value_json, is_public) VALUES ('cache.epoch', '7', 1)",
+      )
+      .run();
+    const d1 = createSqliteD1Mock(sqlite);
+
+    const requestedUrls: string[] = [];
+    const results = await healthMod.checkAllFriendsHealth(d1 as never, {
+      fetchImpl: (async (input, init) => {
+        requestedUrls.push(String(input));
+        expect(init?.redirect).toBe("manual");
+        return new Response(null, {
+          status: 302,
+          headers: { Location: "http://169.254.169.254/latest/meta-data/" },
+        });
+      }) as typeof fetch,
+    });
+
+    expect(requestedUrls).toEqual(["https://public.example.com/"]);
+    expect(results).toEqual([
+      { id: 1, healthStatus: "unreachable" },
+      { id: 2, healthStatus: "unreachable" },
+    ]);
+    const epochRow = sqlite
+      .prepare("SELECT value_json FROM site_settings WHERE key = 'cache.epoch'")
+      .get() as { value_json: string };
+    expect(epochRow.value_json).toBe("7");
+  });
 });

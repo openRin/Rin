@@ -41,6 +41,33 @@ const MEDIA_REF_CANDIDATE_RE = /\/blob\/|https?:\/\/|uploads\/|src=/i;
 const hasMediaRefCandidate = (texts: ReadonlyArray<string | null | undefined>): boolean =>
   texts.some((t) => Boolean(t && MEDIA_REF_CANDIDATE_RE.test(t)));
 
+function areMomentTranslationsUnchanged(
+  incoming: InferOutput<typeof UpsertMomentSchema>["translations"],
+  existingJson: string | null,
+): boolean {
+  const existing = safeJson<
+    Record<string, { contentMd?: string; renderedHtml?: string } | undefined>
+  >(existingJson, {});
+  const next = (incoming ?? {}) as Record<
+    string,
+    { contentMd?: string; renderedHtml?: string } | undefined
+  >;
+  const existingKeys = Object.keys(existing);
+  const nextKeys = Object.keys(next);
+  if (existingKeys.length !== nextKeys.length) return false;
+  for (const key of nextKeys) {
+    if (!Object.hasOwn(existing, key)) return false;
+    const prevItem = existing[key];
+    const nextItem = next[key];
+    if (!prevItem || !nextItem) return false;
+    if (prevItem.contentMd !== nextItem.contentMd) return false;
+    if (nextItem.renderedHtml !== undefined && prevItem.renderedHtml !== nextItem.renderedHtml) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function createMomentsRoutes(emit?: PluginRuntimeContext["emit"]) {
   const app = new Router<ServerEnv>();
   app.use("*", cacheScopeMiddleware("moments"));
@@ -237,21 +264,39 @@ export function createMomentsRoutes(emit?: PluginRuntimeContext["emit"]) {
 
       const db = c.get("db");
       const isAny = hasPermission(user.role, "moments:manage:any");
+      const existing = await db
+        .prepare(
+          "SELECT author_id, content_md, rendered_html, media_json, translations_json FROM moments WHERE id = ? LIMIT 1",
+        )
+        .bind(id)
+        .first<{
+          author_id: number;
+          content_md: string;
+          rendered_html: string;
+          media_json: string;
+          translations_json: string | null;
+        }>();
+      if (!existing) {
+        throw new AppError("NOT_FOUND", 404, "moments.notFound");
+      }
       if (!isAny) {
-        const existing = await db
-          .prepare("SELECT author_id FROM moments WHERE id = ? LIMIT 1")
-          .bind(id)
-          .first<{ author_id: number }>();
-        if (!existing) {
-          throw new AppError("NOT_FOUND", 404, "moments.notFound");
-        }
         assertMomentManagePermission(user.role, existing.author_id === user.id);
       }
 
       const input = c.req.valid<InferOutput<typeof UpsertMomentSchema>>("json");
-      const renderedHtml = await compileMomentHtml(input.contentMd, input.renderedHtml);
+      const renderedHtml =
+        input.contentMd === existing.content_md && input.renderedHtml === undefined
+          ? existing.rendered_html
+          : await compileMomentHtml(input.contentMd, input.renderedHtml);
       const safeMedia = sanitizeMediaUrls(input.media);
-      const safeTranslations = await sanitizeMomentTranslations(input.translations);
+      const nextMediaJson = JSON.stringify(safeMedia);
+      const translationsUnchanged = areMomentTranslationsUnchanged(
+        input.translations,
+        existing.translations_json,
+      );
+      const nextTranslationsJson = translationsUnchanged
+        ? (existing.translations_json ?? "{}")
+        : JSON.stringify(await sanitizeMomentTranslations(input.translations));
       const nowIso = new Date().toISOString();
 
       const batchResults = await db.batch([
@@ -261,8 +306,8 @@ export function createMomentsRoutes(emit?: PluginRuntimeContext["emit"]) {
           {
             content_md: input.contentMd,
             rendered_html: renderedHtml,
-            media_json: JSON.stringify(safeMedia),
-            translations_json: JSON.stringify(safeTranslations),
+            media_json: nextMediaJson,
+            translations_json: nextTranslationsJson,
             updated_at: nowIso,
           },
           { id },
@@ -275,16 +320,20 @@ export function createMomentsRoutes(emit?: PluginRuntimeContext["emit"]) {
       }
 
       const cacheEpoch = parseCacheEpochFromBatchResult(batchResults[1]);
-      await emit?.parallel(
-        "media:sync-references" as never,
-        {
-          db: c.get("rawDb"),
-          refKind: "moment",
-          refId: id,
-          refLabel: `#${id}`,
-          texts: [input.contentMd, JSON.stringify(safeMedia), JSON.stringify(safeTranslations)],
-        } as never,
-      );
+      const oldRefTexts = [existing.content_md, existing.media_json, existing.translations_json];
+      const newRefTexts = [input.contentMd, nextMediaJson, nextTranslationsJson];
+      if (hasMediaRefCandidate(oldRefTexts) || hasMediaRefCandidate(newRefTexts)) {
+        await emit?.parallel(
+          "media:sync-references" as never,
+          {
+            db: c.get("rawDb"),
+            refKind: "moment",
+            refId: id,
+            refLabel: `#${id}`,
+            texts: newRefTexts,
+          } as never,
+        );
+      }
       return c.json({ ok: true, cacheEpoch });
     },
   );
@@ -310,20 +359,23 @@ export function createMomentsRoutes(emit?: PluginRuntimeContext["emit"]) {
       prepDelete(db, "moments", { id }, { returning: true }),
       prepareCacheEpochBumpStatement(db),
     ]);
-    if (!batchResults[0]?.results?.[0]) {
+    const deleted = batchResults[0]?.results?.[0] as TableRow<"moments"> | undefined;
+    if (!deleted) {
       throw new AppError("NOT_FOUND", 404, "moments.notFound");
     }
     const cacheEpoch = parseCacheEpochFromBatchResult(batchResults[1]);
-    await emit?.parallel(
-      "media:sync-references" as never,
-      {
-        db: c.get("rawDb"),
-        refKind: "moment",
-        refId: id,
-        refLabel: "",
-        texts: [],
-      } as never,
-    );
+    if (hasMediaRefCandidate([deleted.content_md, deleted.media_json, deleted.translations_json])) {
+      await emit?.parallel(
+        "media:sync-references" as never,
+        {
+          db: c.get("rawDb"),
+          refKind: "moment",
+          refId: id,
+          refLabel: "",
+          texts: [],
+        } as never,
+      );
+    }
     return c.json({ ok: true, cacheEpoch });
   });
 

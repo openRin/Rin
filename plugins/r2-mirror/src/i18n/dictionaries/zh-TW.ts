@@ -4,7 +4,6 @@ export const r2MirrorAdmin = {
     mirrorBannerDesc:
       "偵測到已綁定靜態頁面快取儲存桶（{{name}}），但尚未產生靜態 HTML 快取。點擊下方按鈕完成首次產生後，後續發布與編輯會自動增量更新。",
     mirrorStaleTitle: "靜態頁面快取待重新整理",
-    mirrorStaleBadge: "待重新整理",
     mirrorStaleDesc:
       "主題、站點設定或模組等全站級變動已儲存，但尚未同步到 R2 靜態頁面快取。你可以先完成所有調整，再一次性全量重新整理。",
     mirrorRebuildNow: "立即重新整理靜態快取",

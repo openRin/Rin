@@ -207,6 +207,18 @@ const progressLabel = computed(() => {
   transform: translateY(0.5rem) scale(0.98);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .rin-mirror-float-enter-active,
+  .rin-mirror-float-leave-active {
+    transition: none;
+  }
+
+  .rin-mirror-float-enter-from,
+  .rin-mirror-float-leave-to {
+    transform: none;
+  }
+}
+
 @media (max-width: 639px) {
   .rin-mirror-float {
     left: 0.75rem;

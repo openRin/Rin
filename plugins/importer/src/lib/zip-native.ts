@@ -37,12 +37,48 @@ export function compressDeflateRaw(bytes: Uint8Array): Promise<Uint8Array> {
   );
 }
 
-export function decompressDeflateRaw(bytes: Uint8Array): Promise<Uint8Array> {
-  if (bytes.byteLength === 0) return Promise.resolve(new Uint8Array(0));
-  return runCompressionStream(
-    bytes,
+export const MAX_ZIP_ENTRIES = 2000;
+export const MAX_ENTRY_BYTES = 16 * 1024 * 1024;
+export const MAX_TOTAL_BYTES = 64 * 1024 * 1024;
+
+async function decompressDeflateRawLimited(
+  bytes: Uint8Array,
+  maxBytes: number,
+): Promise<Uint8Array> {
+  if (bytes.byteLength === 0) return new Uint8Array(0);
+  const input = new Response(bytes as unknown as BodyInit).body!;
+  const transformed = input.pipeThrough(
     new DecompressionStream("deflate-raw") as unknown as TransformStream<Uint8Array, Uint8Array>,
   );
+  const reader = transformed.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error(`Invalid ZIP: decompressed entry exceeds limit (${maxBytes} bytes)`);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged;
+}
+
+export function decompressDeflateRaw(bytes: Uint8Array): Promise<Uint8Array> {
+  return decompressDeflateRawLimited(bytes, MAX_ENTRY_BYTES);
 }
 
 const UTF8_FLAG = 0x0800;
@@ -209,9 +245,11 @@ export async function buildNativeZip(
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
+const FORBIDDEN_ZIP_SEGMENTS = new Set(["..", "__proto__", "constructor", "prototype"]);
+
 function isSafeZipPath(name: string): boolean {
   if (!name || name.startsWith("/") || name.startsWith("\\")) return false;
-  return !name.split(/[\\/]/).some((seg) => seg === "..");
+  return !name.split(/[\\/]/).some((seg) => FORBIDDEN_ZIP_SEGMENTS.has(seg));
 }
 
 export async function unzipNative(zipBytes: Uint8Array): Promise<Record<string, Uint8Array>> {
@@ -234,12 +272,16 @@ export async function unzipNative(zipBytes: Uint8Array): Promise<Record<string, 
   }
 
   const totalEntries = view.getUint16(eocdOffset + 10, true);
+  if (totalEntries > MAX_ZIP_ENTRIES) {
+    throw new Error(`Invalid ZIP: too many entries (${totalEntries} > ${MAX_ZIP_ENTRIES})`);
+  }
   const cdOffset = view.getUint32(eocdOffset + 16, true);
   if (cdOffset + totalEntries * 46 > len) {
     throw new Error("Invalid ZIP: central directory out of bounds");
   }
 
-  const entries: Record<string, Uint8Array> = {};
+  const entries: Record<string, Uint8Array> = Object.create(null);
+  let totalBytes = 0;
   let pos = cdOffset;
   for (let i = 0; i < totalEntries; i++) {
     if (pos + 46 > len || view.getUint32(pos, true) !== 0x02014b50) {
@@ -268,14 +310,27 @@ export async function unzipNative(zipBytes: Uint8Array): Promise<Record<string, 
     if (dataEnd > len) {
       throw new Error("Invalid ZIP: entry data out of bounds");
     }
+    const remainingTotal = MAX_TOTAL_BYTES - totalBytes;
+    const entryLimit = Math.min(MAX_ENTRY_BYTES, remainingTotal);
+    if (entryLimit < 0) {
+      throw new Error(
+        `Invalid ZIP: total uncompressed size exceeds limit (${MAX_TOTAL_BYTES} bytes)`,
+      );
+    }
     const payload = zipBytes.subarray(dataStart, dataEnd);
+    let data: Uint8Array;
     if (method === 0) {
-      entries[name] = payload.slice();
+      if (payload.byteLength > entryLimit) {
+        throw new Error(`Invalid ZIP: entry exceeds size limit (${entryLimit} bytes)`);
+      }
+      data = payload.slice();
     } else if (method === 8) {
-      entries[name] = await decompressDeflateRaw(payload);
+      data = await decompressDeflateRawLimited(payload, entryLimit);
     } else {
       throw new Error(`Unsupported ZIP compression method: ${method}`);
     }
+    totalBytes += data.byteLength;
+    entries[name] = data;
   }
 
   return entries;
