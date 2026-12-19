@@ -17,5 +17,8 @@ export const commentsPublic = {
     approvedNotice: "Comment published!",
     authorBadge: "Author",
     turnstileRequired: "Please complete the verification check first",
+    sortNewest: "Newest first",
+    sortOldest: "Oldest first",
+    sortToggleLabel: "Toggle comment sort order",
   },
 } as const;

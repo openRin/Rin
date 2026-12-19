@@ -109,7 +109,13 @@ export function CommentThread({ comment, byId, childrenByParent, depth, t, visit
     ) : null;
 
   return (
-    <li id={`comment-${comment.id}`} data-rin-comment-item="" class={itemClass}>
+    <li
+      id={`comment-${comment.id}`}
+      data-rin-comment-item=""
+      data-rin-comment-time={comment.createdAt}
+      data-rin-comment-id={comment.id}
+      class={itemClass}
+    >
       {isReply ? (
         <>
           <article class="rin-comment-reply">{content}</article>

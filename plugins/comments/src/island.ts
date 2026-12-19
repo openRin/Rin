@@ -6,6 +6,13 @@ import { loadCommentsPublicTranslator } from "./i18n/island-async.ts";
 import { bindCommentsDelegation, createCommentHighlighter } from "./island/comment-highlight.ts";
 import { createCommentPopover } from "./island/comment-popover.ts";
 import {
+  type CommentSortOrder,
+  loadCommentSortOrder,
+  saveCommentSortOrder,
+  sortCommentList,
+  updateSortButton,
+} from "./island/comment-sort.ts";
+import {
   clearCommentDraft,
   draftTargetKey,
   loadCommentDraft,
@@ -28,6 +35,19 @@ export async function mountCommentsIsland(
 ): Promise<void> {
   const t = await loadCommentsPublicTranslator(props.locale);
   const { scrollAndHighlight } = createCommentHighlighter();
+
+  let currentSort: CommentSortOrder = loadCommentSortOrder();
+  const applySortOrder = (order: CommentSortOrder, persist = false) => {
+    currentSort = order;
+    if (persist) saveCommentSortOrder(order);
+    const list = document.querySelector<HTMLOListElement>("[data-rin-static-comments]");
+    if (list) sortCommentList(list, order);
+    const btn = document.querySelector<HTMLElement>("[data-rin-comments-sort-btn]");
+    if (btn) updateSortButton(btn, order, t);
+  };
+  if (currentSort === "oldest") {
+    applySortOrder("oldest");
+  }
 
   const restorePendingComments = () => {
     const remaining = pruneApprovedPendingComments(props.entryId, (id) => {
@@ -305,6 +325,7 @@ export async function mountCommentsIsland(
     onParentLink: (id) => scrollAndHighlight(id, true),
     onNewComment: (anchor) => void openForAnchor(anchor, null),
     onReply: (anchor, target) => void openForAnchor(anchor, target),
+    onToggleSort: () => applySortOrder(currentSort === "newest" ? "oldest" : "newest", true),
   });
 
   if (/^#comment-\d+$/.test(window.location.hash)) {
