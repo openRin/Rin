@@ -54,6 +54,7 @@ export interface EntrySummaryDTO {
   pinned: boolean;
   listed: boolean;
   coverImage: string | null;
+  coverBlurhash?: string | null;
   publishedAt: string | null;
   updatedAt: string;
   author: AuthorSummaryDTO;

@@ -12,6 +12,7 @@ import { resolveTaskQueue } from "@openrin/server/bindings";
 import type { StoredStorageConfig } from "@openrin/server/settings-store";
 import { encodeStorageKey } from "@openrin/server/storage";
 import { enqueueTask } from "@openrin/server/task-queue";
+import { isMissingBlurhashColumnError } from "./media-constants.ts";
 import {
   buildLiveRefStatements,
   extractLiveRefsFromBatchResults,
@@ -26,6 +27,7 @@ interface RawMediaRow {
   size_bytes: number;
   width?: number | null;
   height?: number | null;
+  blurhash?: string | null;
   storage_backend: "r2" | "s3";
   uploader_id: number | null;
   created_at: string;
@@ -66,9 +68,11 @@ export async function listMediaWithReferenceCountsAndS3(
 ): Promise<{ items: MediaAssetDTO[]; total: number; s3Cfg: StoredStorageConfig | null }> {
   const limit = options.limit ?? 200;
   const offset = Math.max(0, options.offset ?? 0);
-  const buildMediaStmt = (includeDimensions: boolean) => {
+  const buildMediaStmt = (includeDimensions: boolean, includeBlurhash: boolean) => {
     const cols = includeDimensions
-      ? "id, key, url, mime_type, size_bytes, width, height, storage_backend, uploader_id, created_at"
+      ? includeBlurhash
+        ? "id, key, url, mime_type, size_bytes, width, height, blurhash, storage_backend, uploader_id, created_at"
+        : "id, key, url, mime_type, size_bytes, width, height, storage_backend, uploader_id, created_at"
       : "id, key, url, mime_type, size_bytes, storage_backend, uploader_id, created_at";
     return options.uploaderId !== undefined
       ? rawDb
@@ -94,32 +98,32 @@ export async function listMediaWithReferenceCountsAndS3(
   let total = 0;
   let initialSettings: RawSettingRow[] = [];
   let hasDimensionsCol = true;
+  let hasBlurhashCol = true;
 
-  try {
-    const [mediaRes, countRes, settingsRes] = await rawDb.batch([
-      buildMediaStmt(true),
-      countMediaStmt,
-      settingsStmt,
-    ]);
-    mediaRows = (mediaRes?.results ?? []) as RawMediaRow[];
-    total = Number(
-      (countRes?.results?.[0] as { total?: number } | undefined)?.total ?? mediaRows.length,
-    );
-    initialSettings = (settingsRes?.results ?? []) as RawSettingRow[];
-  } catch (err) {
-    if (!(err instanceof Error ? err.message : String(err)).includes("no such column: width"))
-      throw err;
-    hasDimensionsCol = false;
-    const [mediaRes, countRes, settingsRes] = await rawDb.batch([
-      buildMediaStmt(false),
-      countMediaStmt,
-      settingsStmt,
-    ]);
-    mediaRows = (mediaRes?.results ?? []) as RawMediaRow[];
-    total = Number(
-      (countRes?.results?.[0] as { total?: number } | undefined)?.total ?? mediaRows.length,
-    );
-    initialSettings = (settingsRes?.results ?? []) as RawSettingRow[];
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const [mediaRes, countRes, settingsRes] = await rawDb.batch([
+        buildMediaStmt(hasDimensionsCol, hasBlurhashCol),
+        countMediaStmt,
+        settingsStmt,
+      ]);
+      mediaRows = (mediaRes?.results ?? []) as RawMediaRow[];
+      total = Number(
+        (countRes?.results?.[0] as { total?: number } | undefined)?.total ?? mediaRows.length,
+      );
+      initialSettings = (settingsRes?.results ?? []) as RawSettingRow[];
+      break;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (hasBlurhashCol && isMissingBlurhashColumnError(err)) {
+        hasBlurhashCol = false;
+      } else if (hasDimensionsCol && msg.includes("no such column: width")) {
+        hasDimensionsCol = false;
+        hasBlurhashCol = false;
+      } else {
+        throw err;
+      }
+    }
   }
 
   let s3Cfg: StoredStorageConfig | null = null;
@@ -214,6 +218,7 @@ export async function listMediaWithReferenceCountsAndS3(
         sizeBytes: row.size_bytes,
         width: row.width ?? null,
         height: row.height ?? null,
+        blurhash: row.blurhash || null,
         storageBackend: row.storage_backend,
         uploaderId: row.uploader_id,
         createdAt: row.created_at,

@@ -11,11 +11,12 @@ import {
   RinRow,
   RinSegmented,
 } from "@openrin/ui";
-import { Layers, Trash2 } from "lucide-vue-next";
+import { Layers, Sparkles, Trash2 } from "lucide-vue-next";
 import { defineAsyncComponent } from "vue";
 import MediaAssetCard from "./MediaAssetCard.vue";
 import { type MediaFilterType, useMediaPage } from "./use-media-page.ts";
 
+const MediaBlurHashDialog = defineAsyncComponent(() => import("./MediaBlurHashDialog.vue"));
 const MediaVariantsDialog = defineAsyncComponent(() => import("./MediaVariantsDialog.vue"));
 const UnexpectedMediaSection = defineAsyncComponent(() => import("./UnexpectedMediaSection.vue"));
 
@@ -48,6 +49,7 @@ const {
   copyMarkdown,
   confirmBatchDelete,
   handleBatchCompressSelected,
+  blurhashBackfill,
   getMediaMenuItems,
 } = useMediaPage();
 </script>
@@ -96,6 +98,15 @@ const {
                 : t("adminMedia.compressAll", { count: pendingCompressCount })
             }}
           </span>
+        </RinButton>
+        <RinButton
+          variant="secondary"
+          size="sm"
+          :disabled="compressing || cleaning || blurhashBackfill.running.value"
+          @click="blurhashBackfill.openDialog()"
+        >
+          <Sparkles :size="14" />
+          <span>{{ t("adminMedia.blurhashAction") }}</span>
         </RinButton>
         <RinDropdownMenu :items="toolbarMenuItems" :aria-label="t('common.moreActions')" />
       </RinRow>
@@ -169,6 +180,22 @@ const {
       :asset="activeVariantsAsset"
       :compressing="compressing || cleaning"
       @recompress="runBatchCompress(true, [$event.id])"
+    />
+
+    <MediaBlurHashDialog
+      v-if="blurhashBackfill.open.value"
+      v-model:open="blurhashBackfill.open.value"
+      :checking="blurhashBackfill.checking.value"
+      :running="blurhashBackfill.running.value"
+      :schema-ready="blurhashBackfill.schemaReady.value"
+      :total-missing="blurhashBackfill.totalMissing.value"
+      :done-count="blurhashBackfill.doneCount.value"
+      :updated-count="blurhashBackfill.updatedCount.value"
+      :failed-count="blurhashBackfill.failedCount.value"
+      :finished="blurhashBackfill.finished.value"
+      :progress-pct="blurhashBackfill.progressPct.value"
+      @start="void blurhashBackfill.startBackfill()"
+      @cancel="blurhashBackfill.requestCancel()"
     />
 
     <AdminBatchBar

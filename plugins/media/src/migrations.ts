@@ -42,6 +42,11 @@ CREATE TABLE IF NOT EXISTS media_references (
 );
 CREATE INDEX IF NOT EXISTS media_references_ref_idx ON media_references (ref_kind, ref_id);`,
   },
+  {
+    name: "0002_media_blurhash.sql",
+    ownedTables: ["media_assets"],
+    sql: `ALTER TABLE media_assets ADD COLUMN blurhash TEXT DEFAULT '' NOT NULL;`,
+  },
 ];
 
 export default MEDIA_MIGRATIONS;

@@ -64,6 +64,23 @@ export const mediaAdmin = {
     unexpectedDeletedOne: "Unexpected file deleted",
     unexpectedDeletedBatch: "Deleted {{count}} unexpected file(s)",
     unexpectedSkippedIndexed: "Skipped {{count}} protected indexed file(s)",
+    blurhashAction: "Backfill BlurHash",
+    blurhashDialogTitle: "Backfill BlurHash Placeholders",
+    blurhashDialogDesc:
+      "Generate BlurHash placeholders in your browser for existing raster images and save them in batches with zero Worker CPU usage.",
+    blurhashMigrationPending:
+      "The BlurHash column migration has not been applied yet. Run database migrations first.",
+    blurhashChecking: "Checking images missing BlurHash...",
+    blurhashMissingCount: "Found {{count}} existing image(s) missing BlurHash.",
+    blurhashStart: "Start Backfill",
+    blurhashProgress: "Generating BlurHash {{done}}/{{total}}",
+    blurhashStats: "Updated {{updated}} · Skipped/Failed {{failed}}",
+    blurhashDone: "BlurHash backfill finished: {{updated}} updated, {{failed}} skipped/failed",
+    blurhashCancelled: "Backfill cancelled ({{updated}} saved)",
+    blurhashFailed:
+      "Failed to generate BlurHash for {{count}} image(s) (CORS or decode restriction)",
+    blurhashNone: "All supported images already have BlurHash placeholders.",
+    blurhashClose: "Close",
   },
   adminSettings: {
     rewriteMediaUrls: "Sync Existing Media URLs",

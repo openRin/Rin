@@ -30,6 +30,10 @@ const CATEGORY_DETAIL_RE = /^\/categories\/([^/]+?)(?:\/page\/([1-9]\d{0,4}))?$/
 
 interface SsrMediaService {
   fetchVariants: (session: unknown, urls: readonly string[]) => Promise<unknown>;
+  fetchMediaMetadata?: (
+    session: unknown,
+    urls: readonly string[],
+  ) => Promise<{ variantsByUrl: unknown; blurhashByUrl: unknown }>;
 }
 
 function buildFallbackEntriesContributors(
@@ -45,6 +49,15 @@ function buildFallbackEntriesContributors(
               batchCtx: { mediaUrls: readonly string[] },
               state: Record<string, unknown>,
             ) {
+              if (ssrMedia.fetchMediaMetadata) {
+                const { variantsByUrl, blurhashByUrl } = await ssrMedia.fetchMediaMetadata(
+                  session,
+                  batchCtx.mediaUrls,
+                );
+                state.variantsByUrl = variantsByUrl;
+                state.blurhashByUrl = blurhashByUrl;
+                return;
+              }
               state.variantsByUrl = await ssrMedia.fetchVariants(session, batchCtx.mediaUrls);
             },
           } as FastBatchContributor,
@@ -270,6 +283,13 @@ export default defineSsrPlugin({
             },
             site: batch.site as unknown as Record<string, unknown>,
           };
+        },
+        needsEnhancer(data, site) {
+          if (site.blurhashEnabled === false) return false;
+          return data.entries.some(
+            (entry) =>
+              Boolean(entry.coverBlurhash) || Boolean(entry.coverImage?.includes("#blurhash=")),
+          );
         },
         render({ data, theme, site, render, slots }) {
           const t = theme as unknown as RinTheme;

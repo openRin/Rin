@@ -1,6 +1,6 @@
 /** @jsxImportSource @openrin/jsx */
 
-import type { EntryType, TagDTO } from "@openrin/blog-core/contracts";
+import type { EntrySummaryDTO, EntryType, TagDTO } from "@openrin/blog-core/contracts";
 import {
   type FastD1Client,
   fetchPublishedEntriesBatchFast,
@@ -18,6 +18,16 @@ import { renderTagDetailFallback, renderTagsIndexFallback } from "./ssr/fallback
 registerTagsPublicI18n();
 
 const TAG_DETAIL_RE = /^\/tags\/([^/]+?)(?:\/page\/([1-9]\d{0,4}))?$/;
+
+function entriesNeedBlurHashEnhancer(
+  entries: readonly EntrySummaryDTO[],
+  site: Record<string, unknown>,
+): boolean {
+  if (site.blurhashEnabled === false) return false;
+  return entries.some(
+    (entry) => Boolean(entry.coverBlurhash) || Boolean(entry.coverImage?.includes("#blurhash=")),
+  );
+}
 
 function parseTagPage(rawPathPage: string | undefined, rawQueryPage: string | null): number | null {
   if (rawPathPage !== undefined) {
@@ -216,22 +226,30 @@ export default defineSsrPlugin({
             contributors: contributors as never,
           });
           if (!batch.tag) return null;
+          const effectiveLocale = (matchCtx.locale ??
+            batch.site.i18n.defaultLocale) as SupportedLocale;
+          const { items: entries, total } = batch.mapEntries(effectiveLocale);
           return {
-            data: { batch, tagSlug, tagName: batch.tag.name, page, pageSize },
+            data: { entries, total, tagSlug, tagName: batch.tag.name, page, pageSize },
             site: batch.site as unknown as Record<string, unknown>,
           };
+        },
+        needsEnhancer(data, site) {
+          const d = data as { entries: EntrySummaryDTO[] };
+          return entriesNeedBlurHashEnhancer(d.entries, site);
         },
         render({ data, theme, site, render, slots }) {
           const t = theme as unknown as RinTheme;
           const s = site as unknown as ThemeSiteViewModel;
           const d = data as {
-            batch: Awaited<ReturnType<typeof fetchPublishedEntriesBatchFast>>;
+            entries: EntrySummaryDTO[];
+            total: number;
             tagSlug: string;
             tagName: string;
             page: number;
             pageSize: number;
           };
-          const { items: entries, total } = d.batch.mapEntries(s.locale);
+          const { entries, total } = d;
           const totalPages = Math.max(1, Math.ceil(total / Math.max(1, d.pageSize)));
           if (t.pages.TagDetail) {
             return t.pages.TagDetail({

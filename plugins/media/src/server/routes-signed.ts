@@ -28,8 +28,10 @@ import { enqueueTask } from "@openrin/server/task-queue";
 import { toMediaVariantDto } from "../lib/media-compress-job.ts";
 import {
   ALLOWED_IMAGE_MIME_TO_EXT,
+  isMissingBlurhashColumnError,
   MAX_SVG_UPLOAD_BYTES,
   MAX_UPLOAD_BYTES,
+  normalizeBlurHash,
   toMediaDto,
 } from "../lib/media-constants.ts";
 import {
@@ -58,6 +60,7 @@ const PresignUploadBodySchema = v.object({
   sizeBytes: v.pipe(v.number(), v.integer(), v.minValue(1)),
   width: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(16384))),
   height: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(16384))),
+  blurhash: v.optional(v.string()),
   variants: v.optional(v.array(PresignVariantBodySchema)),
 });
 
@@ -171,6 +174,7 @@ export function registerMediaPresignRoutes(app: Router<ServerEnv>): void {
         });
       }
 
+      const validBlurhash = normalizeBlurHash(input.blurhash);
       const completeToken = await signMediaToken<CompleteUploadPayload>(
         {
           kind: "complete",
@@ -181,6 +185,7 @@ export function registerMediaPresignRoutes(app: Router<ServerEnv>): void {
           backend,
           width: input.width,
           height: input.height,
+          ...(validBlurhash ? { blurhash: validBlurhash } : {}),
           variants: completeVariants,
           exp,
         },
@@ -223,17 +228,27 @@ export function registerMediaPresignRoutes(app: Router<ServerEnv>): void {
       }
 
       const nowIso = new Date().toISOString();
-      const inserted = await insertRow(db, "media_assets", {
+      const validBlurhash = normalizeBlurHash(payload.blurhash);
+      const rowData = {
         key: payload.key,
         url: payload.url,
         mime_type: payload.contentType,
         size_bytes: head.sizeBytes,
         ...(payload.width ? { width: payload.width } : {}),
         ...(payload.height ? { height: payload.height } : {}),
+        ...(validBlurhash ? { blurhash: validBlurhash } : {}),
         storage_backend: payload.backend,
         uploader_id: user.id,
         created_at: nowIso,
-      });
+      };
+      let inserted: Awaited<ReturnType<typeof insertRow<"media_assets">>>;
+      try {
+        inserted = await insertRow(db, "media_assets", rowData);
+      } catch (err) {
+        if (!validBlurhash || !isMissingBlurhashColumnError(err)) throw err;
+        const { blurhash: _drop, ...fallbackRowData } = rowData;
+        inserted = await insertRow(db, "media_assets", fallbackRowData);
+      }
 
       const dto: MediaAssetDTO = toMediaDto(inserted);
 

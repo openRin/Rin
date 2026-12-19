@@ -90,6 +90,7 @@ export interface MomentDTO {
   contentMd: string;
   renderedHtml: string;
   media: string[];
+  mediaBlurhashes?: Record<string, string>;
   translations?: MomentTranslationsMap;
   createdAt: string;
   updatedAt: string;

@@ -16,6 +16,7 @@ import {
 import { computed, onMounted, ref, watch } from "vue";
 import { mediaApi } from "./api.ts";
 import { useMediaActions } from "./use-media-actions.ts";
+import { useMediaBlurHashBackfill } from "./use-media-blurhash.ts";
 import { useMediaCompress } from "./use-media-compress.ts";
 
 export type MediaFilterType = "all" | "entry" | "branding" | "friend" | "unused" | "unexpected";
@@ -55,6 +56,13 @@ export function useMediaPage() {
     t,
     assets,
     cleaning,
+    loadMedia: async (force) => {
+      await loadMedia(force);
+    },
+  });
+
+  const blurhashBackfill = useMediaBlurHashBackfill({
+    t,
     loadMedia: async (force) => {
       await loadMedia(force);
     },
@@ -164,8 +172,17 @@ export function useMediaPage() {
   }
 
   async function copyMarkdown(asset: MediaAssetDTO) {
-    const blurHashMeta = uploadedBlurHashes.get(asset.url);
-    const targetUrl = blurHashMeta ? appendBlurHashFragment(asset.url, blurHashMeta) : asset.url;
+    const cachedMeta = uploadedBlurHashes.get(asset.url);
+    const meta =
+      cachedMeta ??
+      (asset.blurhash
+        ? {
+            hash: asset.blurhash,
+            ...(asset.width ? { width: asset.width } : {}),
+            ...(asset.height ? { height: asset.height } : {}),
+          }
+        : null);
+    const targetUrl = meta ? appendBlurHashFragment(asset.url, meta) : asset.url;
     await copyWithToast(`![](${targetUrl})`, {
       success: t("common.copied"),
       error: t("common.copyFailed"),
@@ -221,6 +238,7 @@ export function useMediaPage() {
     handleFiles,
     copyMarkdown,
     handleBatchCompressSelected,
+    blurhashBackfill,
     ...actions,
   };
 }

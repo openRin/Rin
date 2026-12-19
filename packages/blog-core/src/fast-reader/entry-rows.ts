@@ -1,7 +1,10 @@
-import type {
-  MediaVariantsLookup,
-  PublicSiteConfig,
-  SupportedLocale,
+import {
+  extractBlurHashFragmentFromUrl,
+  lookupBlurHashForUrl,
+  type MediaBlurHashLookup,
+  type MediaVariantsLookup,
+  type PublicSiteConfig,
+  type SupportedLocale,
 } from "@openrin/contracts/lite";
 import type {
   CategoryDTO,
@@ -30,6 +33,7 @@ export interface FastBatchState {
   stats?: EntryStatsDTO;
   comments?: CommentDTO[];
   variantsByUrl?: MediaVariantsLookup;
+  blurhashByUrl?: MediaBlurHashLookup;
   extras?: Record<string, unknown>;
 }
 
@@ -211,12 +215,25 @@ export function buildPublishedWhereAndArgs(
   return { whereSql: whereParts.join(" AND "), whereArgs };
 }
 
+export function resolveCoverBlurhash(
+  coverImage: string | null | undefined,
+  blurhashByUrl?: MediaBlurHashLookup,
+  blurhashEnabled = true,
+): string | null {
+  if (!blurhashEnabled || !coverImage) return null;
+  const fromLookup = lookupBlurHashForUrl(coverImage, blurhashByUrl)?.blurhash?.trim();
+  if (fromLookup) return fromLookup;
+  const fromFragment = extractBlurHashFragmentFromUrl(coverImage)?.blurhash?.trim();
+  return fromFragment || null;
+}
+
 export function mapEntrySummaryRows(params: {
   entryRows: readonly RawEntryListRow[];
   trByEntry: ReadonlyMap<number, readonly RawEntryLightTrRow[]>;
   tagsByEntry: ReadonlyMap<number, TagDTO[]>;
   categoryByEntry?: ReadonlyMap<number, CategorySummaryDTO>;
   variantsByUrl: MediaVariantsLookup;
+  blurhashByUrl?: MediaBlurHashLookup;
   site: PublicSiteConfig;
   locale: SupportedLocale;
   sqlTotal: number;
@@ -229,12 +246,14 @@ export function mapEntrySummaryRows(params: {
     tagsByEntry,
     categoryByEntry,
     variantsByUrl,
+    blurhashByUrl,
     site,
     locale,
     sqlTotal,
     sqlPaginationLocale,
     pageOverride,
   } = params;
+  const blurhashEnabled = site.blurhashEnabled !== false;
   const defaultLocale = site.i18n.defaultLocale;
   const permalinkFormat = getPostPermalinkFormatFromSite(site);
   const hideForLocale = !site.i18n.showUntranslatedInList && locale !== defaultLocale;
@@ -271,6 +290,7 @@ export function mapEntrySummaryRows(params: {
       pinned: Boolean(entry.pinned),
       listed: Boolean(entry.listed),
       coverImage: resolveVariantUrlOrOriginal(entry.cover_image, "md", variantsByUrl),
+      coverBlurhash: resolveCoverBlurhash(entry.cover_image, blurhashByUrl, blurhashEnabled),
       publishedAt: entry.published_at ?? null,
       updatedAt: entry.updated_at,
       author: {

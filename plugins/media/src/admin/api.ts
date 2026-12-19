@@ -20,6 +20,7 @@ import type {
   PresignMediaUploadResponse,
   UnexpectedMediaListResponse,
 } from "@openrin/contracts";
+import { encodeImageFileBlurHash } from "@openrin/ui/blurhash";
 
 export type BatchMediaResult = BatchMediaResponse & {
   mode?: "sync" | "queue";
@@ -32,6 +33,26 @@ export type CleanupUnusedMediaResult = CleanupUnusedMediaResponse & {
   queuedCount?: number;
 };
 
+export interface BlurhashMissingItemDTO {
+  id: number;
+  url: string;
+  mimeType: string;
+  width: number | null;
+  height: number | null;
+}
+
+export interface BlurhashMissingResponse {
+  items: BlurhashMissingItemDTO[];
+  totalMissing: number;
+  schemaReady: boolean;
+}
+
+export interface BlurhashBatchResponse {
+  ok: boolean;
+  updatedCount: number;
+  skippedCount: number;
+}
+
 export const mediaApi = {
   peekMedia(): { items: MediaAssetDTO[] } | undefined {
     return peekCache<{ items: MediaAssetDTO[] }>("/api/v1/admin/media");
@@ -42,12 +63,11 @@ export const mediaApi = {
   },
 
   async uploadMedia(file: File): Promise<{ item: MediaAssetDTO }> {
-    let compressed: CompressedMediaResult | null = null;
-    try {
-      compressed = await compressBlobToVariants(file);
-    } catch {
-      compressed = null;
-    }
+    const [compressed, blurhashMeta] = await Promise.all([
+      compressBlobToVariants(file).catch(() => null),
+      encodeImageFileBlurHash(file).catch(() => null),
+    ]);
+    const blurhash = blurhashMeta?.hash || undefined;
 
     try {
       const presign = await apiRequest<PresignMediaUploadResponse>("/api/v1/admin/media/presign", {
@@ -59,6 +79,7 @@ export const mediaApi = {
           ...(compressed && compressed.width > 0 && compressed.height > 0
             ? { width: compressed.width, height: compressed.height }
             : {}),
+          ...(blurhash ? { blurhash } : {}),
           ...(compressed && compressed.variants.length > 0
             ? {
                 variants: compressed.variants.map((v) => ({
@@ -114,6 +135,9 @@ export const mediaApi = {
 
     const form = new FormData();
     form.append("file", file);
+    if (blurhash) {
+      form.append("blurhash", blurhash);
+    }
     if (compressed) {
       if (compressed.width > 0 && compressed.height > 0) {
         form.append("width", String(compressed.width));
@@ -230,6 +254,28 @@ export const mediaApi = {
 
   listUnexpectedMedia(force = false): Promise<UnexpectedMediaListResponse> {
     return cachedGet("/api/v1/admin/media/unexpected", force);
+  },
+
+  getMissingBlurhashes(params?: {
+    limit?: number;
+    afterId?: number;
+  }): Promise<BlurhashMissingResponse> {
+    const query = new URLSearchParams();
+    if (params?.limit) query.set("limit", String(params.limit));
+    if (params?.afterId && params.afterId > 0) query.set("afterId", String(params.afterId));
+    const qs = query.toString();
+    return apiRequest<BlurhashMissingResponse>(
+      `/api/v1/admin/media/blurhash-missing${qs ? `?${qs}` : ""}`,
+    );
+  },
+
+  submitBlurhashBatch(
+    items: Array<{ id: number; blurhash: string }>,
+  ): Promise<BlurhashBatchResponse> {
+    return apiRequest<BlurhashBatchResponse>("/api/v1/admin/media/blurhash-batch", {
+      method: "POST",
+      body: JSON.stringify({ items }),
+    });
   },
 
   async deleteUnexpectedMedia(keys: string[]): Promise<DeleteUnexpectedMediaResponse> {

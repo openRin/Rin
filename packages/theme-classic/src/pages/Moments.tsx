@@ -84,22 +84,34 @@ export function Moments({ model, slots, render }: ThemePageProps<MomentsPageView
 
                   {moment.media.length > 0 ? (
                     <div class="classic-moment-media-grid" data-layout={layout}>
-                      {moment.media.map((url) => (
-                        <RinImage
-                          src={url}
-                          alt=""
-                          size={layout === "single" ? "lg" : "md"}
-                          sizes={
-                            layout === "single"
-                              ? "(max-width: 640px) 100vw, 256px"
-                              : layout === "two"
-                                ? "(max-width: 640px) 45vw, 144px"
-                                : "(max-width: 640px) 30vw, 128px"
-                          }
-                          class="classic-moment-media"
-                          data-rin-lightbox-target=""
-                        />
-                      ))}
+                      {moment.media.map((url) => {
+                        const blurhash =
+                          site.blurhashEnabled === false
+                            ? undefined
+                            : moment.mediaBlurhashes?.[url];
+                        return (
+                          <div class="classic-moment-media-cell">
+                            <RinImage
+                              src={url}
+                              alt=""
+                              size={layout === "single" ? "lg" : "md"}
+                              sizes={
+                                layout === "single"
+                                  ? "(max-width: 640px) 100vw, 256px"
+                                  : layout === "two"
+                                    ? "(max-width: 640px) 45vw, 144px"
+                                    : "(max-width: 640px) 30vw, 128px"
+                              }
+                              blurhash={blurhash}
+                              blurhashMode={
+                                blurhash ? (layout === "single" ? "inline" : "cover") : undefined
+                              }
+                              class="classic-moment-media"
+                              data-rin-lightbox-target=""
+                            />
+                          </div>
+                        );
+                      })}
                     </div>
                   ) : null}
 

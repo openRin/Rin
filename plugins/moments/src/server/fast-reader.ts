@@ -7,6 +7,9 @@ import {
 } from "@openrin/blog-core";
 import type { MomentDTO, MomentTranslationsMap } from "@openrin/blog-core/contracts";
 import {
+  extractBlurHashFragmentFromUrl,
+  lookupBlurHashForUrl,
+  type MediaBlurHashLookup,
   type MediaVariantsLookup,
   type PublicSiteConfig,
   rewriteResponsiveImagesInHtml,
@@ -38,6 +41,16 @@ export type VariantsFetcher = (
   urls: Iterable<string | null | undefined>,
 ) => Promise<MediaVariantsLookup>;
 
+export type BlurHashesFetcher = (
+  db: FastD1Client,
+  urls: Iterable<string | null | undefined>,
+) => Promise<MediaBlurHashLookup>;
+
+export type MediaMetadataFetcher = (
+  db: FastD1Client,
+  urls: Iterable<string | null | undefined>,
+) => Promise<{ variantsByUrl: MediaVariantsLookup; blurhashByUrl: MediaBlurHashLookup }>;
+
 export async function fetchMomentsPageFast(
   d1: D1Database,
   options?: {
@@ -45,6 +58,8 @@ export async function fetchMomentsPageFast(
     offset?: number;
     preloadedSite?: PublicSiteConfig;
     fetchVariants?: VariantsFetcher | null;
+    fetchBlurHashes?: BlurHashesFetcher | null;
+    fetchMediaMetadata?: MediaMetadataFetcher | null;
   },
 ): Promise<{
   site: PublicSiteConfig;
@@ -79,7 +94,8 @@ export async function fetchMomentsPageFast(
     });
 
     let variantsByUrl: MediaVariantsLookup = new Map();
-    if (options?.fetchVariants) {
+    let blurhashByUrl: MediaBlurHashLookup = new Map();
+    if (options?.fetchMediaMetadata || options?.fetchVariants || options?.fetchBlurHashes) {
       const urls: Array<string | null | undefined> = preloadedSite
         ? []
         : [rawSite.siteAvatar, rawSite.siteFavicon];
@@ -89,9 +105,23 @@ export async function fetchMomentsPageFast(
           if (tr?.renderedHtml) urls.push(...extractImageUrlsFromHtml(tr.renderedHtml));
         }
       }
-      variantsByUrl = await options.fetchVariants(session, urls);
+      if (options.fetchMediaMetadata) {
+        const meta = await options.fetchMediaMetadata(session, urls);
+        variantsByUrl = meta.variantsByUrl;
+        blurhashByUrl = meta.blurhashByUrl;
+      } else {
+        const [variants, blurhashes] = await Promise.all([
+          options.fetchVariants ? options.fetchVariants(session, urls) : Promise.resolve(new Map()),
+          options.fetchBlurHashes
+            ? options.fetchBlurHashes(session, urls)
+            : Promise.resolve(new Map()),
+        ]);
+        variantsByUrl = variants;
+        blurhashByUrl = blurhashes;
+      }
     }
     const site = preloadedSite ?? parseSiteBatch(results, variantsByUrl);
+    const blurhashEnabled = site.blurhashEnabled !== false;
 
     return {
       site,
@@ -99,14 +129,31 @@ export async function fetchMomentsPageFast(
         const items: MomentDTO[] = parsedMoments.map(({ r, translations, rawMedia }) => {
           const localized = locale ? translations[locale] : undefined;
           const rawHtml = localized?.contentMd ? localized.renderedHtml : r.rendered_html;
+          const mediaBlurhashes: Record<string, string> = {};
+          const media = rawMedia.map((u) => {
+            const resolved = resolveVariantUrlOrOriginal(u, "md", variantsByUrl) ?? u;
+            if (blurhashEnabled) {
+              const hash =
+                lookupBlurHashForUrl(u, blurhashByUrl)?.blurhash?.trim() ||
+                extractBlurHashFragmentFromUrl(u)?.blurhash?.trim();
+              if (hash) {
+                mediaBlurhashes[resolved] = hash;
+              }
+            }
+            return resolved;
+          });
           return {
             id: r.id,
             authorId: r.author_id,
             authorName: r.display_name,
             authorAvatar: resolveVariantUrlOrOriginal(r.avatar_url, "xs", variantsByUrl),
             contentMd: localized?.contentMd ? localized.contentMd : r.content_md,
-            renderedHtml: rewriteResponsiveImagesInHtml(rawHtml, "md", variantsByUrl),
-            media: rawMedia.map((u) => resolveVariantUrlOrOriginal(u, "md", variantsByUrl) ?? u),
+            renderedHtml: rewriteResponsiveImagesInHtml(rawHtml, "md", variantsByUrl, {
+              blurhashLookup: blurhashByUrl,
+              blurhashEnabled,
+            }),
+            media,
+            ...(Object.keys(mediaBlurhashes).length > 0 ? { mediaBlurhashes } : {}),
             translations,
             createdAt: r.created_at,
             updatedAt: r.updated_at,

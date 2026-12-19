@@ -65,6 +65,23 @@ export const mediaAdmin = {
     unexpectedDeletedOne: "未登録ファイルを削除しました",
     unexpectedDeletedBatch: "{{count}} 件の未登録ファイルを削除しました",
     unexpectedSkippedIndexed: "{{count}} 件の登録済み保護ファイルをスキップしました",
+    blurhashAction: "BlurHash を補完",
+    blurhashDialogTitle: "既存画像の BlurHash を補完",
+    blurhashDialogDesc:
+      "BlurHash が未設定の既存ラスター画像をブラウザ上でエンコードし、Worker CPU を使わずに一括保存します。",
+    blurhashMigrationPending:
+      "BlurHash カラムのマイグレーションが未適用です。先にマイグレーションを実行してください。",
+    blurhashChecking: "未設定の画像を確認しています...",
+    blurhashMissingCount: "BlurHash が未設定の既存画像が {{count}} 件見つかりました。",
+    blurhashStart: "補完を開始",
+    blurhashProgress: "BlurHash を生成中 {{done}}/{{total}}",
+    blurhashStats: "更新 {{updated}} 件 · スキップ/失敗 {{failed}} 件",
+    blurhashDone:
+      "BlurHash の補完が完了しました（更新 {{updated}} 件、スキップ/失敗 {{failed}} 件）",
+    blurhashCancelled: "補完をキャンセルしました（{{updated}} 件保存済み）",
+    blurhashFailed: "{{count}} 件の画像の BlurHash 生成に失敗しました（CORS またはデコード制限）",
+    blurhashNone: "対象画像はすべて BlurHash 設定済みです。",
+    blurhashClose: "閉じる",
   },
   adminSettings: {
     rewriteMediaUrls: "既存メディア URL を同期",
