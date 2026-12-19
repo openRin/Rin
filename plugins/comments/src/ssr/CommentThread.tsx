@@ -32,7 +32,7 @@ export function CommentThread({ comment, byId, childrenByParent, depth, t, visit
     </Text>
   );
   const content = (
-    <Column gap={2}>
+    <Column gap={2} data-rin-comment-content="">
       <Row gap={2} align="center" justify="between" wrap>
         <Row gap={2} align="center">
           <Avatar
@@ -41,7 +41,7 @@ export function CommentThread({ comment, byId, childrenByParent, depth, t, visit
             size="sm"
             data-rin-comment-avatar=""
           />
-          <Row gap={2} align="center">
+          <Row gap={2} align="center" wrap>
             {website && /^https?:\/\//i.test(website) ? (
               <a
                 href={website}
@@ -55,6 +55,15 @@ export function CommentThread({ comment, byId, childrenByParent, depth, t, visit
               authorName
             )}
             {comment.isRegisteredUser && <Badge tone="accent">{t("comments.authorBadge")}</Badge>}
+            {depth >= 2 && parentComment && (
+              <a
+                href={`#comment-${parentComment.id}`}
+                class="rin-comment-parent-link"
+                data-rin-island-trigger="Comments"
+              >
+                {t("comments.repliedTo", { name: parentComment.authorName })}
+              </a>
+            )}
           </Row>
         </Row>
 
@@ -75,12 +84,6 @@ export function CommentThread({ comment, byId, childrenByParent, depth, t, visit
           </button>
         </Row>
       </Row>
-
-      {depth >= 2 && parentComment && (
-        <a href={`#comment-${parentComment.id}`} class="rin-comment-parent-link">
-          {t("comments.repliedTo", { name: parentComment.authorName })}
-        </a>
-      )}
 
       <p class="rin-comment-body" data-rin-comment-body="">
         {comment.content}

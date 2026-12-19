@@ -33,6 +33,22 @@
 .rin-comment-item {
   list-style: none;
   min-width: 0;
+  scroll-margin-top: clamp(5rem, 16vh, 9rem);
+}
+
+[data-rin-comment-content] {
+  border-radius: var(--rin-radius-md);
+  transition:
+    background-color 320ms ease,
+    box-shadow 320ms ease;
+}
+
+[data-rin-comment-content].is-highlighted,
+.rin-comment-item:target > article > [data-rin-comment-content] {
+  background: var(--rin-comment-highlight-bg, color-mix(in srgb, var(--rin-accent) 10%, transparent));
+  box-shadow:
+    0 0 0 6px var(--rin-comment-highlight-bg, color-mix(in srgb, var(--rin-accent) 10%, transparent)),
+    0 0 0 7px var(--rin-comment-highlight-ring, color-mix(in srgb, var(--rin-accent) 26%, transparent));
 }
 
 .rin-comment-card {
@@ -128,6 +144,11 @@
     color: var(--rin-comment-reply-btn-hover-color, var(--rin-text));
     text-decoration: var(--rin-comment-reply-btn-hover-decoration, none);
   }
+
+  &[aria-expanded="true"] {
+    background: var(--rin-comment-reply-btn-hover-bg, var(--rin-surface-muted));
+    color: var(--rin-comment-reply-btn-hover-color, var(--rin-accent));
+  }
 }
 
 .rin-comment-replies .rin-comment-reply-btn:hover {
@@ -150,14 +171,16 @@
 }
 
 .rin-comment-parent-link {
-  display: inline-block;
-  padding-left: var(--rin-comment-body-indent, 2rem);
+  display: inline-flex;
+  align-items: center;
   font-size: 0.75rem;
-  color: var(--rin-text-muted);
+  line-height: 1.25;
+  white-space: nowrap;
+  color: var(--rin-comment-parent-link-color, var(--rin-text-muted));
   text-decoration: none;
 
   &:hover {
-    color: var(--rin-accent);
+    color: var(--rin-comment-parent-link-hover-color, var(--rin-accent));
     text-decoration: underline;
     text-underline-offset: 2px;
   }
@@ -192,4 +215,108 @@
 .rin-comment-pending-badge {
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+@keyframes rinCommentPopoverIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.rin-comment-popover {
+  position: absolute;
+  z-index: 60;
+  width: min(26rem, calc(100vw - 1.5rem));
+  max-width: calc(100vw - 1.5rem);
+  background: var(--rin-comment-popover-bg, var(--rin-surface));
+  border: var(--rin-comment-popover-border, 1px solid var(--rin-border));
+  border-radius: var(--rin-comment-popover-radius, var(--rin-radius-lg));
+  box-shadow: var(
+    --rin-comment-popover-shadow,
+    0 16px 36px -8px rgb(0 0 0 / 0.16),
+    0 4px 12px -4px rgb(0 0 0 / 0.08)
+  );
+  overflow: hidden;
+  transform-origin: top right;
+
+  &[hidden] {
+    display: none;
+  }
+
+  &[data-open="true"] {
+    animation: rinCommentPopoverIn 160ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  &[data-placement="top"] {
+    transform-origin: bottom right;
+  }
+}
+
+.rin-comment-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem 0.625rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--rin-border) 70%, transparent);
+}
+
+.rin-comment-popover-title {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--rin-text);
+}
+
+.rin-comment-popover-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--rin-radius-sm);
+  background: transparent;
+  color: var(--rin-text-muted);
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+
+  &:hover {
+    background: var(--rin-surface-muted);
+    color: var(--rin-text);
+  }
+}
+
+.rin-comment-popover-body {
+  padding: 0.875rem 1rem 1rem;
+}
+
+@media (max-width: 420px) {
+  .rin-comment-popover-body .rin-grid[data-cols="2"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-rin-comment-content] {
+    transition: none;
+  }
+
+  .rin-comment-popover[data-open="true"] {
+    animation: none;
+  }
 }
