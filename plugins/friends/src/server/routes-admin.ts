@@ -22,6 +22,7 @@ import { AppError, validateJson } from "@openrin/server/errors";
 import { enqueueTaskBatch } from "@openrin/server/task-queue";
 import { parseIdParam, parseOptionalPagination } from "@openrin/server/utils";
 import { RecompressFriendAvatarsSchema } from "../lib/avatar-compress-contracts.ts";
+import { syncFriendAvatarRef } from "./friends-avatar-ops.ts";
 import {
   LOCALIZE_AVATARS_QUEUE_CHUNK,
   LOCALIZE_AVATARS_QUEUE_TASK,
@@ -39,6 +40,12 @@ import {
 } from "./friends-reorder.ts";
 import { toFriendDto, validateAvatarUrl, validateHttpUrl } from "./routes-public.ts";
 
+function normalizeOptionalRssUrl(raw: string | null | undefined): string | null | undefined {
+  if (raw === undefined) return undefined;
+  const trimmed = raw?.trim();
+  return trimmed ? validateHttpUrl(trimmed) : null;
+}
+
 export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
   const app = new Router<ServerEnv>();
   app.use("*", requirePermission("friends:manage"));
@@ -49,17 +56,7 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
     id: number,
     name: string,
     avatarUrl?: string,
-  ) =>
-    emit?.parallel(
-      "media:sync-references" as never,
-      {
-        db: c.get("rawDb"),
-        refKind: "friend",
-        refId: id,
-        refLabel: name,
-        texts: avatarUrl ? [avatarUrl] : [],
-      } as never,
-    );
+  ) => syncFriendAvatarRef(c.get("rawDb"), emit, id, name, avatarUrl);
 
   app.get("/", async (c) => {
     const db = c.get("db");
@@ -101,7 +98,7 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
     const input = c.req.valid<InferOutput<typeof AdminFriendSchema>>("json");
     const siteUrl = validateHttpUrl(input.siteUrl);
     const avatarUrl = validateAvatarUrl(input.avatarUrl);
-    const rssUrl = input.rssUrl?.trim() ? validateHttpUrl(input.rssUrl.trim()) : null;
+    const rssUrl = normalizeOptionalRssUrl(input.rssUrl) ?? null;
     const nowIso = new Date().toISOString();
     const rankKey = await resolveNextAppendRankKey(db);
 
@@ -280,12 +277,7 @@ export function createAdminFriendsRoutes(emit?: PluginRuntimeContext["emit"]) {
           avatar_url:
             input.avatarUrl !== undefined ? validateAvatarUrl(input.avatarUrl) : undefined,
           site_url: input.siteUrl !== undefined ? validateHttpUrl(input.siteUrl) : undefined,
-          rss_url:
-            input.rssUrl !== undefined
-              ? input.rssUrl?.trim()
-                ? validateHttpUrl(input.rssUrl.trim())
-                : null
-              : undefined,
+          rss_url: normalizeOptionalRssUrl(input.rssUrl),
           status: input.status,
           sort_order: input.sortOrder,
         },

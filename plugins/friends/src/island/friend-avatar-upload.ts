@@ -72,49 +72,35 @@ export function createFriendAvatarUpload(options: {
     },
   });
 
-  const chooseBtn = el(
-    "button",
-    {
-      type: "button",
-      class: "rin-button",
-      dataset: { variant: "secondary", size: "sm" },
-      onClick: () => fileInput.click(),
-    },
+  const iconBtn = (variant: "secondary" | "ghost", onClick: () => void, ...children: Node[]) =>
+    el(
+      "button",
+      { type: "button", class: "rin-button", dataset: { variant, size: "sm" }, onClick },
+      ...children,
+    );
+
+  const chooseBtn = iconBtn(
+    "secondary",
+    () => fileInput.click(),
     lucideSvg(Upload, 14),
     el("span", null, t("avatarPicker.chooseFile")),
   );
 
   const importOrCropIcon = el("span", { style: "display: inline-flex;" });
   const importOrCropLabel = el("span");
-  const importOrCropBtn = el(
-    "button",
-    {
-      type: "button",
-      class: "rin-button",
-      dataset: { variant: "secondary", size: "sm" },
-      onClick: () => {
-        if (stagedSourceFile) {
-          void openCropperWithFile(stagedSourceFile);
-        } else {
-          void importFromUrl();
-        }
-      },
-    },
+  const importOrCropBtn = iconBtn(
+    "secondary",
+    () => void (stagedSourceFile ? openCropperWithFile(stagedSourceFile) : importFromUrl()),
     importOrCropIcon,
     importOrCropLabel,
   );
 
-  const clearBtn = el(
-    "button",
-    {
-      type: "button",
-      class: "rin-button",
-      dataset: { variant: "ghost", size: "sm" },
-      onClick: () => {
-        clearStaged();
-        urlInput.value = "";
-        renderState();
-      },
+  const clearBtn = iconBtn(
+    "ghost",
+    () => {
+      clearStaged();
+      urlInput.value = "";
+      renderState();
     },
     lucideSvg(X, 14),
     el("span", null, t("avatarPicker.clear")),
@@ -125,6 +111,16 @@ export function createFriendAvatarUpload(options: {
     { class: "rin-text", dataset: { size: "xs", tone: "muted" }, hidden: true },
     t("friends.avatarStaged"),
   );
+
+  function stageFile(source: File, cropped: File) {
+    clearStaged();
+    stagedSourceFile = source;
+    stagedCroppedFile = cropped;
+    stagedPreviewUrl = URL.createObjectURL(cropped);
+    urlInput.value = "";
+    renderState();
+    showToast(t("friends.avatarStaged"), "info");
+  }
 
   function clearStaged() {
     if (stagedPreviewUrl) {
@@ -187,18 +183,7 @@ export function createFriendAvatarUpload(options: {
     if (!cropperPromise) {
       cropperPromise = import("./friend-avatar-cropper.ts")
         .then(({ createFriendAvatarCropper: createCropper }) => {
-          cropper = createCropper({
-            t,
-            onCropped: (source, cropped) => {
-              clearStaged();
-              stagedSourceFile = source;
-              stagedCroppedFile = cropped;
-              stagedPreviewUrl = URL.createObjectURL(cropped);
-              urlInput.value = "";
-              renderState();
-              showToast(t("friends.avatarStaged"), "info");
-            },
-          });
+          cropper = createCropper({ t, onCropped: stageFile });
           return cropper;
         })
         .catch((err) => {
@@ -219,13 +204,7 @@ export function createFriendAvatarUpload(options: {
       return;
     }
     if (file.type === "image/svg+xml") {
-      clearStaged();
-      stagedSourceFile = file;
-      stagedCroppedFile = file;
-      stagedPreviewUrl = URL.createObjectURL(file);
-      urlInput.value = "";
-      renderState();
-      showToast(t("friends.avatarStaged"), "info");
+      stageFile(file, file);
       return;
     }
     const activeCropper = await ensureCropper();

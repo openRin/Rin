@@ -28,6 +28,20 @@ function extractSelfHost(rawOrigin: unknown): string | undefined {
   }
 }
 
+function parseAvatarQueuePayload(data: Record<string, unknown>) {
+  const rawIds = Array.isArray(data.ids) ? data.ids : [];
+  const ids = rawIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0);
+  if (ids.length === 0) return null;
+  return {
+    ids,
+    selfOrigin: typeof data.selfOrigin === "string" ? data.selfOrigin : "",
+    uploaderId:
+      typeof data.uploaderId === "number" && Number.isInteger(data.uploaderId)
+        ? data.uploaderId
+        : null,
+  };
+}
+
 export const friendsServerPlugin = defineServerPlugin({
   id: "friends",
   name: "Friends",
@@ -102,47 +116,34 @@ export const friendsServerPlugin = defineServerPlugin({
       const queue = qCtx.require("queue");
       qCtx.onDispose(
         queue.register("friends:localize-avatars", async (data, taskCtx) => {
-          const rawIds = Array.isArray(data.ids) ? data.ids : [];
-          const ids = rawIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0);
-          if (ids.length === 0) return;
-          const selfOrigin = typeof data.selfOrigin === "string" ? data.selfOrigin : "";
-          const uploaderId =
-            typeof data.uploaderId === "number" && Number.isInteger(data.uploaderId)
-              ? data.uploaderId
-              : null;
+          const payload = parseAvatarQueuePayload(data);
+          if (!payload) return;
           const { localizeFriendAvatarsByIds } = await import("./server/friends-avatars.ts");
           await localizeFriendAvatarsByIds(
             {
               db: taskCtx.db as unknown as D1Database,
               env: taskCtx.env as unknown as RinEnv,
-              selfOrigin,
-              uploaderId,
+              selfOrigin: payload.selfOrigin,
+              uploaderId: payload.uploaderId,
             },
-            ids,
+            payload.ids,
             { emit: ctx.emit },
           );
         }),
       );
       qCtx.onDispose(
         queue.register("friends:recompress-avatars", async (data, taskCtx) => {
-          const rawIds = Array.isArray(data.ids) ? data.ids : [];
-          const ids = rawIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0);
-          if (ids.length === 0) return;
-          const selfOrigin = typeof data.selfOrigin === "string" ? data.selfOrigin : "";
-          const uploaderId =
-            typeof data.uploaderId === "number" && Number.isInteger(data.uploaderId)
-              ? data.uploaderId
-              : null;
-          const force = data.force === true;
+          const payload = parseAvatarQueuePayload(data);
+          if (!payload) return;
           const { recompressFriendAvatarsByIds } = await import("./server/friends-recompress.ts");
           await recompressFriendAvatarsByIds(
             {
               db: taskCtx.db as unknown as D1Database,
               env: taskCtx.env as unknown as RinEnv,
-              selfOrigin,
-              uploaderId,
+              selfOrigin: payload.selfOrigin,
+              uploaderId: payload.uploaderId,
             },
-            { ids, force, allowQueue: false, emit: ctx.emit },
+            { ids: payload.ids, force: data.force === true, allowQueue: false, emit: ctx.emit },
           );
         }),
       );

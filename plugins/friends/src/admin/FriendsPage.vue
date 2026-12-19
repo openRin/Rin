@@ -8,11 +8,13 @@ import {
 } from "@openrin/admin-ui";
 import { RinButton, RinColumn, RinRow } from "@openrin/ui";
 import { Activity, Check, Download, FileText, ImageDown, Plus, Trash2, X } from "lucide-vue-next";
-import FriendEditorDialog from "./FriendEditorDialog.vue";
+import { defineAsyncComponent } from "vue";
 import FriendListItem from "./FriendListItem.vue";
-import FriendMoveDialog from "./FriendMoveDialog.vue";
-import FriendsNoticeDialog from "./FriendsNoticeDialog.vue";
 import { ADMIN_FRIENDS_PAGE_SIZE, useFriendsPage } from "./use-friends-page.ts";
+
+const FriendsNoticeDialog = defineAsyncComponent(() => import("./FriendsNoticeDialog.vue"));
+const FriendEditorDialog = defineAsyncComponent(() => import("./FriendEditorDialog.vue"));
+const FriendMoveDialog = defineAsyncComponent(() => import("./FriendMoveDialog.vue"));
 
 const {
   t,
@@ -119,6 +121,7 @@ useTopbarPublicLink(() => ({
     </RinRow>
 
     <FriendsNoticeDialog
+      v-if="noticeDialogOpen"
       v-model:open="noticeDialogOpen"
       v-model="noticeMd"
       :saving="savingNotice"
@@ -126,6 +129,7 @@ useTopbarPublicLink(() => ({
     />
 
     <FriendEditorDialog
+      v-if="dialogOpen"
       v-model:open="dialogOpen"
       :editing-friend-id="editingFriendId"
       :saving="savingFriend"
@@ -134,6 +138,7 @@ useTopbarPublicLink(() => ({
     />
 
     <FriendMoveDialog
+      v-if="moveDialogOpen"
       v-model:open="moveDialogOpen"
       :friend-name="movingFriend?.name ?? ''"
       :current-position="movingFriendPosition"

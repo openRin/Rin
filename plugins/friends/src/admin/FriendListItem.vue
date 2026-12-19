@@ -41,27 +41,20 @@ const emit = defineEmits<{
 
 const { t } = useAdminI18n();
 
-function statusLabel(status: FriendStatus): string {
-  switch (status) {
-    case "approved":
-      return t("adminFriends.statusApproved");
-    case "rejected":
-      return t("adminFriends.statusRejected");
-    default:
-      return t("adminFriends.statusPending");
-  }
-}
-
-function healthLabel(health: FriendDTO["healthStatus"]): string {
-  switch (health) {
-    case "healthy":
-      return t("adminFriends.healthHealthy");
-    case "unreachable":
-      return t("adminFriends.healthUnreachable");
-    default:
-      return t("adminFriends.healthUnknown");
-  }
-}
+const STATUS_LABELS = {
+  approved: "adminFriends.statusApproved",
+  rejected: "adminFriends.statusRejected",
+  pending: "adminFriends.statusPending",
+} as const;
+const HEALTH_LABELS = {
+  healthy: "adminFriends.healthHealthy",
+  unreachable: "adminFriends.healthUnreachable",
+  unknown: "adminFriends.healthUnknown",
+} as const;
+const statusLabel = (status: FriendStatus) =>
+  t(STATUS_LABELS[status] ?? "adminFriends.statusPending");
+const healthLabel = (health: FriendDTO["healthStatus"]) =>
+  t(HEALTH_LABELS[health as keyof typeof HEALTH_LABELS] ?? "adminFriends.healthUnknown");
 </script>
 
 <template>

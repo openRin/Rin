@@ -48,21 +48,17 @@ export async function mountFriendApplyIsland(
     turnstileSlot.append(turnstileHandle.element);
   }
 
-  const submitBtn = el(
-    "button",
-    { type: "submit", class: "rin-button", dataset: { variant: "primary", size: "sm" } },
-    t("friends.submitApply"),
-  );
-  const cancelBtn = el(
-    "button",
-    {
-      type: "button",
-      class: "rin-button",
-      dataset: { variant: "secondary", size: "sm" },
-      onClick: () => dialog.close(),
-    },
-    t("common.cancel"),
-  );
+  const actionBtn = (
+    variant: "primary" | "secondary",
+    label: string,
+    extra: Record<string, unknown>,
+  ) => el("button", { class: "rin-button", dataset: { variant, size: "sm" }, ...extra }, label);
+
+  const submitBtn = actionBtn("primary", t("friends.submitApply"), { type: "submit" });
+  const cancelBtn = actionBtn("secondary", t("common.cancel"), {
+    type: "button",
+    onClick: () => dialog.close(),
+  });
 
   const form = el(
     "form",
@@ -80,41 +76,35 @@ export async function mountFriendApplyIsland(
           showToast(t("friends.avatarUrlLabel"), "error");
           return;
         }
+        const fields = {
+          name: nameInput.value.trim(),
+          siteUrl: siteUrlInput.value.trim(),
+          description: descInput.value.trim(),
+          turnstileToken,
+        };
         submitting = true;
         submitBtn.disabled = true;
         try {
-          let res: Response;
+          const headers: Record<string, string> = {
+            "Accept-Language": props.locale,
+            "X-Rin-Locale": props.locale,
+          };
+          let body: BodyInit;
           if (fileToUpload) {
             const fd = new FormData();
-            fd.append("name", nameInput.value.trim());
-            fd.append("siteUrl", siteUrlInput.value.trim());
-            fd.append("description", descInput.value.trim());
-            fd.append("turnstileToken", turnstileToken);
+            for (const [k, v] of Object.entries(fields)) fd.append(k, v);
             fd.append("avatarFile", fileToUpload);
-            res = await fetch("/api/v1/friends/apply", {
-              method: "POST",
-              headers: { "Accept-Language": props.locale, "X-Rin-Locale": props.locale },
-              credentials: "include",
-              body: fd,
-            });
+            body = fd;
           } else {
-            res = await fetch("/api/v1/friends/apply", {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                "Accept-Language": props.locale,
-                "X-Rin-Locale": props.locale,
-              },
-              credentials: "include",
-              body: JSON.stringify({
-                name: nameInput.value.trim(),
-                siteUrl: siteUrlInput.value.trim(),
-                avatarUrl,
-                description: descInput.value.trim(),
-                turnstileToken,
-              }),
-            });
+            headers["Content-Type"] = "application/json";
+            body = JSON.stringify({ ...fields, avatarUrl });
           }
+          const res = await fetch("/api/v1/friends/apply", {
+            method: "POST",
+            headers,
+            credentials: "include",
+            body,
+          });
           const data = (await res.json()) as { friend?: FriendDTO; error?: { message?: string } };
           if (!res.ok) {
             showToast(data.error?.message ?? t("common.error"), "error");
@@ -162,16 +152,10 @@ export async function mountFriendApplyIsland(
     },
   });
 
-  const triggerBtn = el(
-    "button",
-    {
-      type: "button",
-      class: "rin-button",
-      dataset: { variant: "secondary", size: "sm" },
-      onClick: () => dialog.open(),
-    },
-    t("friends.applyToggle"),
-  );
+  const triggerBtn = actionBtn("secondary", t("friends.applyToggle"), {
+    type: "button",
+    onClick: () => dialog.open(),
+  });
 
   root.replaceChildren(el("span", { class: "rin-friend-apply" }, triggerBtn));
 }
