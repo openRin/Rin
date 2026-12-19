@@ -1,6 +1,7 @@
 import { isMissingTableError } from "@openrin/core";
 import { buildPublicBlobUrl } from "@openrin/server/storage";
 import { safeJsonParse } from "@openrin/server/utils";
+import { SETTING_KEY_TO_KIND } from "./media-live-refs.ts";
 import { flushStatements } from "./media-url-rewrite-job.ts";
 import {
   extractLegacyHostFromAssetUrl,
@@ -81,13 +82,15 @@ export async function runLightStage(
     }
   }
 
+  const rewriteSettingKeys = Object.keys(SETTING_KEY_TO_KIND);
+  const settingsPlaceholders = rewriteSettingKeys.map(() => "?").join(", ");
   const settingsRes = await db
-    .prepare(
-      "SELECT key, value_json FROM site_settings WHERE key IN ('site.avatar', 'site.favicon', 'site.footer', 'friends.notice')",
-    )
+    .prepare(`SELECT key, value_json FROM site_settings WHERE key IN (${settingsPlaceholders})`)
+    .bind(...rewriteSettingKeys)
     .all<{ key: string; value_json: string }>();
   for (const row of settingsRes.results ?? []) {
-    const mode = row.key === "site.avatar" || row.key === "site.favicon" ? "single" : "text";
+    const kind = SETTING_KEY_TO_KIND[row.key];
+    const mode = kind === "site_avatar" || kind === "site_favicon" ? "single" : "text";
     const parsed = safeJsonParse<unknown>(row.value_json, undefined);
     if (parsed === undefined) continue;
     const updated = rewriteJsonValueMediaUrls(parsed, opts, mode);

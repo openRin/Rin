@@ -2,27 +2,22 @@ import type { MediaReferenceKind } from "@openrin/contracts";
 import { batchStatements } from "@openrin/db";
 import type { RinEnv } from "@openrin/server";
 import { enqueueTask } from "@openrin/server/task-queue";
+import {
+  type LiveLightweightMediaRef,
+  queryLiveLightweightMediaRefs,
+  SETTING_KEY_TO_KIND,
+} from "./media-live-refs.ts";
 import { compactExcerpt, extractReferencedMediaKeys } from "./media-refs.ts";
+
+export { SETTING_KEY_TO_KIND };
 
 const BACKFILL_SETTINGS_KEY = "media.refs_backfilling";
 const INDEXED_SETTINGS_KEY = "media.refs_indexed";
 const MEDIA_BACKFILL_TASK = "media:backfill-refs";
 
-export const SETTING_KEY_TO_KIND: Record<string, MediaReferenceKind> = {
-  "site.avatar": "site_avatar",
-  "site.favicon": "site_favicon",
-  "site.footer": "site_footer",
-  "friends.notice": "friends_notice",
-};
-
 export type MediaBackfillStage = "light" | "moments" | "comments" | "entries";
 
-export interface BackfillRefRecord {
-  mediaKey: string;
-  kind: MediaReferenceKind;
-  id: number;
-  label: string;
-}
+export type BackfillRefRecord = LiveLightweightMediaRef;
 
 export function insertMediaRefStmt(
   rawDb: D1Database,
@@ -39,43 +34,7 @@ export function insertMediaRefStmt(
 }
 
 export async function collectLightweightMediaRefs(rawDb: D1Database): Promise<BackfillRefRecord[]> {
-  const [friendsRes, usersRes, settingsRes] = await rawDb.batch([
-    rawDb.prepare("SELECT id, name, avatar_url FROM friends WHERE avatar_url != ''"),
-    rawDb.prepare(
-      "SELECT id, username, display_name, avatar_url FROM users WHERE avatar_url IS NOT NULL AND avatar_url != ''",
-    ),
-    rawDb.prepare(
-      "SELECT key, value_json FROM site_settings WHERE key IN ('site.avatar', 'site.favicon', 'site.footer', 'friends.notice') OR (key != 'storage.s3' AND (instr(value_json, '/') > 0 OR instr(value_json, '.') > 0))",
-    ),
-  ]);
-
-  const refs: BackfillRefRecord[] = [];
-  const pushKeys = (kind: MediaReferenceKind, id: number, label: string, texts: string[]) => {
-    for (const mediaKey of extractReferencedMediaKeys(texts)) {
-      refs.push({ mediaKey, kind, id, label });
-    }
-  };
-
-  for (const f of (friendsRes?.results ?? []) as Array<{
-    id: number;
-    name: string;
-    avatar_url: string;
-  }>) {
-    pushKeys("friend", f.id, f.name, [f.avatar_url]);
-  }
-  for (const u of (usersRes?.results ?? []) as Array<{
-    id: number;
-    username: string;
-    display_name: string;
-    avatar_url: string;
-  }>) {
-    pushKeys("user_avatar", u.id, u.display_name || u.username, [u.avatar_url]);
-  }
-  for (const s of (settingsRes?.results ?? []) as Array<{ key: string; value_json: string }>) {
-    if (s.key === "storage.s3") continue;
-    pushKeys(SETTING_KEY_TO_KIND[s.key] ?? "setting", 0, s.key, [s.value_json]);
-  }
-  return refs;
+  return queryLiveLightweightMediaRefs(rawDb);
 }
 
 async function flushStatements(rawDb: D1Database, stmts: D1PreparedStatement[]): Promise<void> {
