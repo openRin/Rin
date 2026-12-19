@@ -33,6 +33,11 @@ export const REQUIRED_SDK_SENTINELS: readonly SdkExportSentinel[] = [
     files: ["server.js"],
     symbol: "oauthOidcServerPlugin",
   },
+  {
+    pkg: "@openrin/admin-ui",
+    files: ["index.js"],
+    symbol: "AdminPagination",
+  },
 ];
 
 export function hasRequiredSdkExports(

@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { AdminBatchBar, AdminBatchControls, AdminListState } from "@openrin/admin-ui";
+import {
+  AdminBatchBar,
+  AdminBatchControls,
+  AdminListState,
+  AdminPagination,
+} from "@openrin/admin-ui";
 import {
   RinButton,
   RinCallout,
@@ -14,7 +19,7 @@ import { Layers, Trash2 } from "lucide-vue-next";
 import MediaAssetCard from "./MediaAssetCard.vue";
 import MediaVariantsDialog from "./MediaVariantsDialog.vue";
 import UnexpectedMediaSection from "./UnexpectedMediaSection.vue";
-import { type MediaFilterType, useMediaPage } from "./use-media-page.ts";
+import { ADMIN_MEDIA_PAGE_SIZE, type MediaFilterType, useMediaPage } from "./use-media-page.ts";
 
 const {
   t,
@@ -25,17 +30,20 @@ const {
   compressTotal,
   variantsDialogOpen,
   filter,
+  page,
   isAdminUser,
   filterOptions,
   assets,
   loading,
   hasLoaded,
   filteredAssets,
+  pagedAssets,
   batch,
   selectedCompressibleIds,
   activeVariantsAsset,
   pendingCompressCount,
   toolbarMenuItems,
+  goToPage,
   openVariantsDialog,
   runBatchCompress,
   handleFiles,
@@ -67,7 +75,7 @@ const {
       <RinRow v-if="filter !== 'unexpected'" :gap="2" align="center" wrap>
         <AdminBatchControls
           :selecting="batch.selecting.value"
-          :total="filteredAssets.length"
+          :total="pagedAssets.length"
           :selected-count="batch.selectedCount.value"
           :all-selected="batch.allSelected.value"
           :some-selected="batch.someSelected.value"
@@ -123,7 +131,7 @@ const {
       :gap="4"
     >
       <MediaAssetCard
-        v-for="asset in filteredAssets"
+        v-for="asset in pagedAssets"
         :key="asset.id"
         :asset="asset"
         :selecting="batch.selecting.value"
@@ -136,6 +144,15 @@ const {
         @copy-markdown="copyMarkdown(asset)"
       />
     </AdminListState>
+
+    <AdminPagination
+      v-if="filter !== 'unexpected'"
+      :page="page"
+      :page-size="ADMIN_MEDIA_PAGE_SIZE"
+      :total="filteredAssets.length"
+      :loading="loading"
+      @change="goToPage"
+    />
 
     <MediaVariantsDialog
       v-model:open="variantsDialogOpen"

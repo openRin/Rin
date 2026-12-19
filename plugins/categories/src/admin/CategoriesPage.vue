@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { useTopbarPublicLink } from "@openrin/admin-runtime";
-import { AdminListState } from "@openrin/admin-ui";
+import { AdminListState, AdminPagination } from "@openrin/admin-ui";
 import { RinButton, RinColumn, RinRow } from "@openrin/ui";
 import { Plus } from "lucide-vue-next";
+import { computed, ref, watch } from "vue";
 import CategoryEditorDialog from "./CategoryEditorDialog.vue";
 import CategoryTreeRow from "./CategoryTreeRow.vue";
 import { useCategoriesPage } from "./use-categories-page.ts";
+
+const CATEGORIES_PAGE_SIZE = 20;
 
 const {
   t,
@@ -22,6 +25,22 @@ const {
   saveCategory,
   confirmDeleteCategory,
 } = useCategoriesPage();
+
+const page = ref(1);
+const totalPages = computed(() =>
+  Math.max(1, Math.ceil(flattenedTree.value.length / CATEGORIES_PAGE_SIZE)),
+);
+const pagedTree = computed(() => {
+  const start = (page.value - 1) * CATEGORIES_PAGE_SIZE;
+  return flattenedTree.value.slice(start, start + CATEGORIES_PAGE_SIZE);
+});
+
+watch(
+  () => flattenedTree.value.length,
+  () => {
+    if (page.value > totalPages.value) page.value = totalPages.value;
+  },
+);
 
 useTopbarPublicLink(() => ({
   href: "/categories",
@@ -67,7 +86,7 @@ useTopbarPublicLink(() => ({
 
       <RinColumn :gap="2">
         <CategoryTreeRow
-          v-for="node in flattenedTree"
+          v-for="node in pagedTree"
           :key="node.category.id"
           :category="node.category"
           :depth="node.depth"
@@ -77,5 +96,13 @@ useTopbarPublicLink(() => ({
         />
       </RinColumn>
     </AdminListState>
+
+    <AdminPagination
+      :page="page"
+      :page-size="CATEGORIES_PAGE_SIZE"
+      :total="flattenedTree.length"
+      :loading="loading"
+      @change="page = $event"
+    />
   </RinColumn>
 </template>

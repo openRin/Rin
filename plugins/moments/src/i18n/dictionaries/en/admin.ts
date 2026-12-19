@@ -15,9 +15,6 @@ export const momentsAdmin = {
     batchDelete: "Delete",
     batchDeleted: "Deleted {{count}} moment(s)",
     visitPage: "View Moments",
-    prevPage: "Previous",
-    nextPage: "Next",
-    pageInfo: "Page {{page}} of {{totalPages}}",
   },
   adminConfirm: {
     deleteMomentTitle: "Delete moment",

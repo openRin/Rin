@@ -16,10 +16,11 @@ export function useEntriesBatchActions(params: {
     removeFn: () => Promise<unknown>,
     opts?: { fallbackError?: string },
   ) => Promise<boolean>;
+  onAfterDelete?: (deletedCount: number) => Promise<void> | void;
 }) {
   const router = useRouter();
   const { t } = useAdminI18n();
-  const { items, loadEntries, optimisticRemove } = params;
+  const { items, loadEntries, optimisticRemove, onAfterDelete } = params;
 
   const translateDialogOpen = ref(false);
   const scopedTranslateEntries = ref<AdminEntryListItemDTO[]>([]);
@@ -53,7 +54,10 @@ export function useEntriesBatchActions(params: {
     const ok = await optimisticRemove(id, () => entriesApi.deleteEntry(id), {
       fallbackError: t("common.error"),
     });
-    if (ok) batch.removeFromSelection(id);
+    if (ok) {
+      batch.removeFromSelection(id);
+      await onAfterDelete?.(1);
+    }
   }
 
   async function runBatchEntries(action: EntryBatchAction) {
@@ -86,6 +90,9 @@ export function useEntriesBatchActions(params: {
         toast.success(t("adminEntries.batchUnpublished", { count: res.affectedCount }));
       }
       batch.clearSelection();
+      if (action === "delete") {
+        await onAfterDelete?.(res.affectedCount || affected.size);
+      }
     } catch (err) {
       toastApiError(err, t("common.error"));
     } finally {

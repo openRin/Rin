@@ -43,6 +43,14 @@ describe("ensure-sdk automatic source-SDK fallback (#613)", () => {
         join(oauthOidcDir, "server.js"),
         "export const oauthOidcServerPlugin = { id: 'oauth-oidc' };\n",
       );
+      expect(hasRequiredSdkExports(dir)).toBe(false);
+
+      const adminUiDir = join(dir, "node_modules/@openrin/admin-ui");
+      mkdirSync(adminUiDir, { recursive: true });
+      writeFileSync(
+        join(adminUiDir, "index.js"),
+        "export { default as AdminPagination } from './AdminPagination.vue';\n",
+      );
       expect(hasRequiredSdkExports(dir)).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });

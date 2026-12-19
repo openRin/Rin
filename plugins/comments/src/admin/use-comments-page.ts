@@ -15,11 +15,17 @@ import { useRoute, useRouter } from "vue-router";
 import { commentsApi } from "./api.ts";
 import { useCommentsActions } from "./use-comments-actions.ts";
 
+export const ADMIN_COMMENTS_PAGE_SIZE = 20;
+
 export function useCommentsPage() {
   const { t } = useAdminI18n();
   const route = useRoute();
   const router = useRouter();
   const filter = ref<"" | CommentStatus>("");
+  const page = ref(1);
+  const total = ref(0);
+  const totalPages = computed(() => Math.max(1, Math.ceil(total.value / ADMIN_COMMENTS_PAGE_SIZE)));
+  const offsetForPage = () => (page.value - 1) * ADMIN_COMMENTS_PAGE_SIZE;
 
   const selectedEntryId = computed<number | null>(() => {
     const raw = route.query.entryId;
@@ -40,18 +46,26 @@ export function useCommentsPage() {
     load: fetchComments,
     optimisticRemove,
   } = useCachedList<AdminCommentDTO>({
-    peek: () =>
-      commentsApi.peekAdminComments({
+    peek: () => {
+      const cached = commentsApi.peekAdminComments({
         status: filter.value || undefined,
         entryId: selectedEntryId.value ?? undefined,
-      })?.items,
-    fetch: async () =>
-      (
-        await commentsApi.listAdminComments({
-          status: filter.value || undefined,
-          entryId: selectedEntryId.value ?? undefined,
-        })
-      ).items,
+        limit: ADMIN_COMMENTS_PAGE_SIZE,
+        offset: offsetForPage(),
+      });
+      if (cached) total.value = cached.total ?? cached.items.length;
+      return cached?.items;
+    },
+    fetch: async () => {
+      const res = await commentsApi.listAdminComments({
+        status: filter.value || undefined,
+        entryId: selectedEntryId.value ?? undefined,
+        limit: ADMIN_COMMENTS_PAGE_SIZE,
+        offset: offsetForPage(),
+      });
+      total.value = res.total ?? res.items.length;
+      return res.items;
+    },
     errorMessage: () => t("adminComments.loadFailed"),
   });
 
@@ -148,8 +162,26 @@ export function useCommentsPage() {
     }
   }
 
+  async function goToPage(nextPage: number) {
+    const clamped = Math.max(1, Math.min(totalPages.value, Math.floor(nextPage)));
+    if (clamped === page.value) return;
+    page.value = clamped;
+    batch.clearSelection();
+    await load();
+  }
+
+  async function handleAfterListShrink(removedCount: number) {
+    total.value = Math.max(0, total.value - removedCount);
+    if (items.value.length === 0 && page.value > 1) {
+      await goToPage(page.value - 1);
+    } else if (total.value > items.value.length && items.value.length < ADMIN_COMMENTS_PAGE_SIZE) {
+      await load();
+    }
+  }
+
   function selectFilter(tab: "" | CommentStatus) {
     filter.value = tab;
+    page.value = 1;
     batch.clearSelection();
     void load();
   }
@@ -187,6 +219,7 @@ export function useCommentsPage() {
   watch(
     [selectedEntryId, viewMode],
     ([entryId, mode]) => {
+      page.value = 1;
       batch.clearSelection();
       if (mode === "entries") {
         void loadEntrySummaries();
@@ -215,11 +248,15 @@ export function useCommentsPage() {
     batch,
     optimisticRemove,
     loadEntrySummaries,
+    onAfterListShrink: handleAfterListShrink,
   });
 
   return {
     t,
     filter,
+    page,
+    total,
+    totalPages,
     selectedEntryId,
     viewMode,
     items,
@@ -235,6 +272,7 @@ export function useCommentsPage() {
     canBatchApprove,
     canBatchReject,
     statusLabel,
+    goToPage,
     selectFilter,
     switchViewMode,
     openEntryComments,

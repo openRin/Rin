@@ -12,12 +12,13 @@ import {
   type BlurHashMeta,
   encodeImageFileBlurHash,
 } from "@openrin/ui/blurhash";
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { mediaApi } from "./api.ts";
 import { useMediaActions } from "./use-media-actions.ts";
 import { useMediaCompress } from "./use-media-compress.ts";
 
 export type MediaFilterType = "all" | "entry" | "branding" | "unused" | "unexpected";
+export const ADMIN_MEDIA_PAGE_SIZE = 24;
 
 export function useMediaPage() {
   const { t } = useAdminI18n();
@@ -96,9 +97,37 @@ export function useMediaPage() {
     }
   });
 
-  const batch = useBatchSelection(filteredAssets, {
+  const page = ref(1);
+  const totalPages = computed(() =>
+    Math.max(1, Math.ceil(filteredAssets.value.length / ADMIN_MEDIA_PAGE_SIZE)),
+  );
+  const pagedAssets = computed(() => {
+    const start = (page.value - 1) * ADMIN_MEDIA_PAGE_SIZE;
+    return filteredAssets.value.slice(start, start + ADMIN_MEDIA_PAGE_SIZE);
+  });
+
+  const batch = useBatchSelection(pagedAssets, {
     isBusy: () => compressing.value || cleaning.value,
   });
+
+  function goToPage(nextPage: number) {
+    const clamped = Math.max(1, Math.min(totalPages.value, Math.floor(nextPage)));
+    if (clamped === page.value) return;
+    page.value = clamped;
+    batch.clearSelection();
+  }
+
+  watch(filter, () => {
+    page.value = 1;
+    batch.clearSelection();
+  });
+
+  watch(
+    () => filteredAssets.value.length,
+    () => {
+      if (page.value > totalPages.value) page.value = totalPages.value;
+    },
+  );
 
   const selectedCompressibleIds = computed(() =>
     batch.selectedItems.value.filter(canCompressAsset).map((item) => item.id),
@@ -177,16 +206,20 @@ export function useMediaPage() {
     compressTotal,
     variantsDialogOpen,
     filter,
+    page,
+    totalPages,
     isAdminUser,
     filterOptions,
     assets,
     loading,
     hasLoaded,
     filteredAssets,
+    pagedAssets,
     batch,
     selectedCompressibleIds,
     activeVariantsAsset,
     pendingCompressCount,
+    goToPage,
     openVariantsDialog,
     runBatchCompress,
     handleFiles,

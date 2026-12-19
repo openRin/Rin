@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import "./moments.less";
-import { AdminBatchBar, AdminBatchControls, AdminListState } from "@openrin/admin-ui";
+import {
+  AdminBatchBar,
+  AdminBatchControls,
+  AdminListState,
+  AdminPagination,
+} from "@openrin/admin-ui";
 import { LOCALE_LABELS } from "@openrin/contracts";
 import {
   RinBadge,
@@ -13,7 +18,7 @@ import {
   RinImage,
   RinRow,
 } from "@openrin/ui";
-import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from "lucide-vue-next";
+import { Pencil, Plus, Trash2 } from "lucide-vue-next";
 import { ADMIN_MOMENTS_PAGE_SIZE, useMomentsPage } from "./use-moments-page.ts";
 
 const {
@@ -21,7 +26,6 @@ const {
   router,
   page,
   total,
-  totalPages,
   items,
   loading,
   hasLoaded,
@@ -123,35 +127,13 @@ const {
       </RinCard>
     </AdminListState>
 
-    <RinRow
-      v-if="total > ADMIN_MOMENTS_PAGE_SIZE"
-      :gap="3"
-      align="center"
-      justify="center"
-      wrap
-    >
-      <RinButton
-        size="sm"
-        variant="secondary"
-        :disabled="loading || page <= 1"
-        @click="void goToPage(page - 1)"
-      >
-        <ChevronLeft :size="14" />
-        <span>{{ t("adminMoments.prevPage") }}</span>
-      </RinButton>
-      <span class="rin-text" data-size="xs" data-tone="muted">
-        {{ t("adminMoments.pageInfo", { page, totalPages }) }}
-      </span>
-      <RinButton
-        size="sm"
-        variant="secondary"
-        :disabled="loading || page >= totalPages"
-        @click="void goToPage(page + 1)"
-      >
-        <span>{{ t("adminMoments.nextPage") }}</span>
-        <ChevronRight :size="14" />
-      </RinButton>
-    </RinRow>
+    <AdminPagination
+      :page="page"
+      :page-size="ADMIN_MOMENTS_PAGE_SIZE"
+      :total="total"
+      :loading="loading"
+      @change="void goToPage($event)"
+    />
 
     <AdminBatchBar
       :open="batch.hasSelection.value"
