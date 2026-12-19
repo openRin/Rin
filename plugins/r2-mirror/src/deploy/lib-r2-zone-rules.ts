@@ -57,6 +57,9 @@ export function buildMirrorZoneCacheRule(domains: readonly string[]): MirrorZone
         mode: "respect_origin",
         status_code_ttl: [{ status_code_range: { from: 400, to: 599 }, value: 0 }],
       },
+      browser_ttl: {
+        mode: "respect_origin",
+      },
     },
     enabled: true,
   };

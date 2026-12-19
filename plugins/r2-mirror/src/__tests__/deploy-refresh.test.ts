@@ -115,6 +115,11 @@ describe("r2-mirror Worker routes & Zone rules", () => {
 
     const cacheRule = buildMirrorZoneCacheRule(["demo.openrin.org"]);
     expect(cacheRule.action).toBe("set_cache_settings");
+    expect(cacheRule.action_parameters.browser_ttl).toEqual({ mode: "respect_origin" });
+    expect(cacheRule.action_parameters.edge_ttl).toEqual({
+      mode: "respect_origin",
+      status_code_ttl: [{ status_code_range: { from: 400, to: 599 }, value: 0 }],
+    });
     expect(cacheRule.expression).toContain('not starts_with(http.request.uri.path, "/api/")');
     expect(cacheRule.expression).toContain('not starts_with(http.request.uri.path, "/blob/")');
     expect(cacheRule.expression).toContain('not starts_with(http.request.uri.path, "/admin/")');
