@@ -1,11 +1,6 @@
 <script setup lang="ts">
 import "./media.less";
-import {
-  AdminBatchBar,
-  AdminBatchControls,
-  AdminListState,
-  AdminPagination,
-} from "@openrin/admin-ui";
+import { AdminBatchBar, AdminBatchControls, AdminListState } from "@openrin/admin-ui";
 import {
   RinButton,
   RinCallout,
@@ -19,7 +14,7 @@ import {
 import { Layers, Trash2 } from "lucide-vue-next";
 import { defineAsyncComponent } from "vue";
 import MediaAssetCard from "./MediaAssetCard.vue";
-import { ADMIN_MEDIA_PAGE_SIZE, type MediaFilterType, useMediaPage } from "./use-media-page.ts";
+import { type MediaFilterType, useMediaPage } from "./use-media-page.ts";
 
 const MediaVariantsDialog = defineAsyncComponent(() => import("./MediaVariantsDialog.vue"));
 const UnexpectedMediaSection = defineAsyncComponent(() => import("./UnexpectedMediaSection.vue"));
@@ -33,20 +28,20 @@ const {
   compressTotal,
   variantsDialogOpen,
   filter,
-  page,
+  hasMore,
   isAdminUser,
   filterOptions,
   assets,
   loading,
   hasLoaded,
   filteredAssets,
-  pagedAssets,
+  visibleAssets,
   batch,
   selectedCompressibleIds,
   activeVariantsAsset,
   pendingCompressCount,
   toolbarMenuItems,
-  goToPage,
+  loadMore,
   openVariantsDialog,
   runBatchCompress,
   handleFiles,
@@ -78,7 +73,7 @@ const {
       <RinRow v-if="filter !== 'unexpected'" :gap="2" align="center" wrap>
         <AdminBatchControls
           :selecting="batch.selecting.value"
-          :total="pagedAssets.length"
+          :total="visibleAssets.length"
           :selected-count="batch.selectedCount.value"
           :all-selected="batch.allSelected.value"
           :some-selected="batch.someSelected.value"
@@ -134,7 +129,7 @@ const {
       :gap="4"
     >
       <MediaAssetCard
-        v-for="asset in pagedAssets"
+        v-for="asset in visibleAssets"
         :key="asset.id"
         :asset="asset"
         :selecting="batch.selecting.value"
@@ -148,14 +143,25 @@ const {
       />
     </AdminListState>
 
-    <AdminPagination
-      v-if="filter !== 'unexpected'"
-      :page="page"
-      :page-size="ADMIN_MEDIA_PAGE_SIZE"
-      :total="filteredAssets.length"
-      :loading="loading"
-      @change="goToPage"
-    />
+    <RinRow
+      v-if="filter !== 'unexpected' && hasMore"
+      :gap="3"
+      align="center"
+      justify="center"
+      wrap
+    >
+      <span class="rin-text" data-size="xs" data-tone="muted">
+        {{
+          t("adminMedia.showingCount", {
+            shown: visibleAssets.length,
+            total: filteredAssets.length,
+          })
+        }}
+      </span>
+      <RinButton type="button" size="sm" variant="secondary" @click="loadMore">
+        {{ t("adminMedia.loadMore") }}
+      </RinButton>
+    </RinRow>
 
     <MediaVariantsDialog
       v-if="variantsDialogOpen"

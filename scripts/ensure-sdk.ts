@@ -59,11 +59,6 @@ export const REQUIRED_SDK_SENTINELS: readonly SdkExportSentinel[] = [
     symbol: "rin-prose-preview",
   },
   {
-    pkg: "@openrin/plugin-notifications",
-    files: ["server.js"],
-    symbol: "orderRecipientEmailChannels",
-  },
-  {
     pkg: "@openrin/cli",
     files: ["commands/build-admin.js"],
     symbol: "createAdminCodeSplittingGroups",

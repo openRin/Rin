@@ -7,7 +7,6 @@ import {
   useBatchSelection,
   useCachedList,
 } from "@openrin/admin-runtime";
-import { useAdminPaginatedList } from "@openrin/blog-admin";
 import type { MediaAssetDTO } from "@openrin/contracts";
 import {
   appendBlurHashFragment,
@@ -108,25 +107,21 @@ export function useMediaPage() {
     }
   });
 
-  let clearSelection: () => void = () => {};
-  const {
-    page,
-    totalPages,
-    pagedItems: pagedAssets,
-    goToPage,
-  } = useAdminPaginatedList<MediaAssetDTO>({
-    pageSize: ADMIN_MEDIA_PAGE_SIZE,
-    sourceItems: filteredAssets,
-    onPageChange: () => clearSelection(),
-  });
+  const visibleCount = ref(ADMIN_MEDIA_PAGE_SIZE);
+  const visibleAssets = computed(() => filteredAssets.value.slice(0, visibleCount.value));
+  const hasMore = computed(() => visibleCount.value < filteredAssets.value.length);
 
-  const batch = useBatchSelection(pagedAssets, {
+  const batch = useBatchSelection(visibleAssets, {
     isBusy: () => compressing.value || cleaning.value,
   });
-  clearSelection = batch.clearSelection;
+
+  function loadMore() {
+    if (!hasMore.value) return;
+    visibleCount.value += ADMIN_MEDIA_PAGE_SIZE;
+  }
 
   watch(filter, () => {
-    page.value = 1;
+    visibleCount.value = ADMIN_MEDIA_PAGE_SIZE;
     batch.clearSelection();
   });
 
@@ -207,20 +202,20 @@ export function useMediaPage() {
     compressTotal,
     variantsDialogOpen,
     filter,
-    page,
-    totalPages,
+    visibleCount,
+    hasMore,
     isAdminUser,
     filterOptions,
     assets,
     loading,
     hasLoaded,
     filteredAssets,
-    pagedAssets,
+    visibleAssets,
     batch,
     selectedCompressibleIds,
     activeVariantsAsset,
     pendingCompressCount,
-    goToPage,
+    loadMore,
     openVariantsDialog,
     runBatchCompress,
     handleFiles,
