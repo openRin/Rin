@@ -274,4 +274,13 @@ describe("search security and route unification", () => {
     const secretHits = await searchEntriesFast(d1, "TOPSECRET");
     expect(secretHits).toHaveLength(0);
   });
+
+  test("clamps search query length to 128 characters", async () => {
+    const { req } = createSearchTestDb();
+    const longQuery = "a".repeat(250);
+    const res = await req(`/v1/search?q=${longQuery}`);
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as SearchResponseDTO;
+    expect(data.query.length).toBe(128);
+  });
 });

@@ -114,15 +114,34 @@ describe("stale-renders backend endpoints", () => {
     expect(adminBody.items.map((i) => i.entryId)).toEqual([2, 3]);
     expect("fallbackCount" in adminBody).toBe(false);
 
-    // Author only sees their own outdated entry
-    const authorRes = await req("/v1/admin/entries/stale-renders?summaryOnly=1", {
+    // Author only sees their own outdated entry count in summaryOnly aggregate mode
+    const authorSummaryRes = await req("/v1/admin/entries/stale-renders?summaryOnly=1", {
+      headers: { Authorization: `Bearer ${authorToken}` },
+    });
+    expect(authorSummaryRes.status).toBe(200);
+    const authorSummaryBody = (await authorSummaryRes.json()) as StaleRendersResponse;
+    expect(authorSummaryBody.outdatedCount).toBe(1);
+    expect(authorSummaryBody.minCachedVersion).toBe(1);
+    expect(authorSummaryBody.items).toEqual([]);
+
+    // Admin summaryOnly aggregates all outdated rows without materializing items
+    const adminSummaryRes = await req("/v1/admin/entries/stale-renders?summaryOnly=1", {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(adminSummaryRes.status).toBe(200);
+    const adminSummaryBody = (await adminSummaryRes.json()) as StaleRendersResponse;
+    expect(adminSummaryBody.outdatedCount).toBe(2);
+    expect(adminSummaryBody.minCachedVersion).toBe(1);
+    expect(adminSummaryBody.items).toEqual([]);
+
+    // Non-summary mode still scopes author to only their own outdated entries
+    const authorRes = await req("/v1/admin/entries/stale-renders", {
       headers: { Authorization: `Bearer ${authorToken}` },
     });
     expect(authorRes.status).toBe(200);
     const authorBody = (await authorRes.json()) as StaleRendersResponse;
     expect(authorBody.outdatedCount).toBe(1);
     expect(authorBody.items.map((i) => i.entryId)).toEqual([3]);
-    expect(authorBody.items[0]?.contentMd).toBe("");
   });
 
   test("POST /stale-renders/rerender batches updates, enforces ownership, syncs FTS, preserves <style>, and bumps cache epoch", async () => {

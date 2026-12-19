@@ -10,6 +10,7 @@ import {
   type FastBatchContributor,
   fetchEntryPageFast,
   fetchPublishedEntriesBatchFast,
+  isMissingTableError,
 } from "@openrin/blog-core/fast-reader";
 import type {
   ArchivePageViewModel,
@@ -23,6 +24,12 @@ import type { RinTheme, ThemeBaseSlots, ThemeSiteViewModel } from "@openrin/them
 import { registerEntriesPublicI18n } from "./i18n/public.ts";
 
 registerEntriesPublicI18n();
+
+function isMissingTableOrViewError(err: unknown): boolean {
+  if (isMissingTableError(err)) return true;
+  const msg = err instanceof Error ? err.message : String(err);
+  return /no such view/i.test(msg);
+}
 
 const PAGE_PATH_RE = /^\/page\/([1-9]\d{0,4})$/;
 
@@ -357,7 +364,8 @@ export const entriesSsrPlugin = defineSsrPlugin({
               row = await db
                 .prepare("SELECT COUNT(*) AS count FROM v_public_listed_entries")
                 .first<{ count?: number }>();
-            } catch {
+            } catch (err) {
+              if (!isMissingTableOrViewError(err)) throw err;
               row = await db
                 .prepare(
                   "SELECT COUNT(*) AS count FROM entries WHERE status = 'published' AND listed = 1 AND (published_at IS NULL OR published_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
@@ -366,7 +374,8 @@ export const entriesSsrPlugin = defineSsrPlugin({
             }
             const count = Number(row?.count ?? 0);
             return `<span class="rin-live-stats" data-count="${count}">${count}</span>`;
-          } catch {
+          } catch (err) {
+            if (!isMissingTableOrViewError(err)) throw err;
             return `<span class="rin-live-stats" data-count="0">0</span>`;
           }
         },

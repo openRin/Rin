@@ -5,6 +5,7 @@ import {
   type StaleRenderItemDTO,
   type StaleRendersResponse,
 } from "@openrin/blog-core/contracts";
+import { isMissingTableError } from "@openrin/blog-core/fast-reader";
 import { type SupportedLocale, v } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import {
@@ -48,24 +49,35 @@ export function createStaleRendersRouter(
         : RENDER_VERSION;
 
     const summaryOnly = c.req.query("summaryOnly") === "1" || c.req.query("summaryOnly") === "true";
-    const rawLimit = Number.parseInt(c.req.query("limit") ?? "", 10);
-    const rawOffset = Number.parseInt(c.req.query("offset") ?? "", 10);
-    const limit = summaryOnly
-      ? Number.isFinite(rawLimit) && rawLimit > 0
-        ? Math.min(rawLimit, 500)
-        : null
-      : Number.isFinite(rawLimit) && rawLimit > 0
-        ? Math.min(rawLimit, 100)
-        : 50;
-    const offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? rawOffset : 0;
-    const limitClause = limit !== null ? sql` LIMIT ${limit} OFFSET ${offset}` : sql``;
-
     const db = c.get("db");
     const isAny = hasPermission(user.role, "entries:manage:any");
+
+    if (summaryOnly) {
+      const aggQuery = isAny
+        ? sql`SELECT COUNT(*) AS cnt, MIN(render_version) AS min_ver FROM entry_translations WHERE render_version < ${targetVersion}`
+        : sql`SELECT COUNT(*) AS cnt, MIN(t.render_version) AS min_ver FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id WHERE t.render_version < ${targetVersion} AND e.author_id = ${user.id}`;
+      const aggRows = await queryAll<{ cnt: number; min_ver: number | null }>(db, aggQuery);
+      const count = Number(aggRows[0]?.cnt ?? 0);
+      const minVer =
+        count > 0 && aggRows[0]?.min_ver !== null && aggRows[0]?.min_ver !== undefined
+          ? Number(aggRows[0].min_ver)
+          : null;
+      return c.json({
+        items: [],
+        currentRenderVersion: targetVersion,
+        outdatedCount: count,
+        minCachedVersion: minVer,
+      } satisfies StaleRendersResponse);
+    }
+
+    const rawLimit = Number.parseInt(c.req.query("limit") ?? "", 10);
+    const rawOffset = Number.parseInt(c.req.query("offset") ?? "", 10);
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 100) : 50;
+    const offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? rawOffset : 0;
+    const limitClause = sql` LIMIT ${limit} OFFSET ${offset}`;
+
     const authorFilter = isAny ? sql`` : sql` AND e.author_id = ${user.id}`;
-    const cols = summaryOnly
-      ? sql`e.id AS entry_id, e.slug, t.locale, t.title, t.render_version, t.render_mode`
-      : sql`e.id AS entry_id, e.slug, t.locale, t.title, t.content_md, t.render_version, t.render_mode`;
+    const cols = sql`e.id AS entry_id, e.slug, t.locale, t.title, t.content_md, t.render_version, t.render_mode`;
     const fromJoin = sql`FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id`;
     const rows = await queryAll<{
       entry_id: number;
@@ -85,7 +97,7 @@ export function createStaleRendersRouter(
       slug: r.slug,
       locale: r.locale as SupportedLocale,
       title: r.title,
-      contentMd: summaryOnly ? "" : (r.content_md ?? ""),
+      contentMd: r.content_md ?? "",
       renderVersion: r.render_version,
       renderMode: r.render_mode as StaleRenderItemDTO["renderMode"],
     }));
@@ -244,8 +256,8 @@ export function createStaleRendersRouter(
           if (fallbackStmts.length > 0) {
             await db.batch(fallbackStmts);
           }
-        } catch {
-          // Best-effort FTS sync; ignore missing FTS table in minimal schemas.
+        } catch (err) {
+          if (!isMissingTableError(err)) throw err;
         }
       }
     } else {

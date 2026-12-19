@@ -26,7 +26,6 @@
     "./fast-reader": "./src/fast-reader/index.ts",
     "./i18n": "./src/i18n/index.ts",
     "./i18n/admin-async": "./src/i18n/admin-async.ts",
-    "./i18n/async": "./src/i18n/async.ts",
     "./i18n/public": "./src/i18n/public.ts",
     "./theme": "./src/theme.ts",
     "./rbac": "./src/rbac.ts"

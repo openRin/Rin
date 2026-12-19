@@ -68,17 +68,18 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
           case "unpublish":
             return rawDb
               .prepare(
-                `UPDATE entries SET status = 'draft', updated_at = ? WHERE id IN (${ph})${ownerClause} RETURNING id`,
+                `UPDATE entries SET status = 'draft', updated_at = ? WHERE id IN (${ph}) AND status != 'draft'${ownerClause} RETURNING id`,
               )
               .bind(nowIso, ...chunk, ...ownerArgs);
           case "publish":
             return rawDb
               .prepare(
-                `UPDATE entries SET status = 'published', published_at = COALESCE(published_at, ?), updated_at = ? WHERE id IN (${ph})${ownerClause} RETURNING id`,
+                `UPDATE entries SET status = 'published', published_at = COALESCE(published_at, ?), updated_at = ? WHERE id IN (${ph}) AND status != 'published'${ownerClause} RETURNING id`,
               )
               .bind(nowIso, nowIso, ...chunk, ...ownerArgs);
           default: {
             const isPin = input.action === "pin";
+            const pinnedVal = isPin ? 1 : 0;
             const pinnedAtSql = includePinnedAt
               ? isPin
                 ? ", pinned_at = ?"
@@ -86,11 +87,11 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
               : "";
             const args: unknown[] =
               includePinnedAt && isPin
-                ? [1, nowIso, nowIso, ...chunk, ...ownerArgs]
-                : [isPin ? 1 : 0, nowIso, ...chunk, ...ownerArgs];
+                ? [pinnedVal, nowIso, nowIso, ...chunk, pinnedVal, ...ownerArgs]
+                : [pinnedVal, nowIso, ...chunk, pinnedVal, ...ownerArgs];
             return rawDb
               .prepare(
-                `UPDATE entries SET pinned = ?${pinnedAtSql}, updated_at = ? WHERE id IN (${ph})${ownerClause} RETURNING id`,
+                `UPDATE entries SET pinned = ?${pinnedAtSql}, updated_at = ? WHERE id IN (${ph}) AND pinned != ?${ownerClause} RETURNING id`,
               )
               .bind(...args);
           }
@@ -98,25 +99,33 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
       });
     let batchResults: D1Result<unknown>[];
     try {
-      batchResults = await rawDb.batch([...buildUpdateStmts(true), epochStmt]);
+      batchResults = await rawDb.batch(buildUpdateStmts(true));
     } catch (err) {
       if (!isMissingPinnedAtColumnError(err)) throw err;
-      batchResults = await rawDb.batch([...buildUpdateStmts(false), epochStmt]);
+      batchResults = await rawDb.batch(buildUpdateStmts(false));
     }
 
     const affectedIds = collectAffectedEntryIds(batchResults, 0, chunks.length);
-    const cacheEpoch = parseCacheEpochFromBatchResult(
-      batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }> | undefined,
-    );
-
-    if (affectedIds.length > 0) {
-      await c.get("pluginHost")?.kernel.events.parallel("entry:after-batch", {
-        db: rawDb as never,
-        env: c.env as unknown as Record<string, unknown>,
+    if (affectedIds.length === 0) {
+      setCacheScope(c, "none");
+      return c.json({
+        ok: true,
         action: input.action,
-        entryIds: affectedIds,
-      });
+        affectedCount: 0,
+        affectedIds: [],
+        cacheEpoch: 0,
+      } satisfies BatchEntriesResponse);
     }
+
+    const epochResult = (await epochStmt.run()) as D1Result<{ value_json?: string }>;
+    const cacheEpoch = parseCacheEpochFromBatchResult(epochResult);
+
+    await c.get("pluginHost")?.kernel.events.parallel("entry:after-batch", {
+      db: rawDb as never,
+      env: c.env as unknown as Record<string, unknown>,
+      action: input.action,
+      entryIds: affectedIds,
+    });
 
     setCacheScope(c, resourceCacheScope("entry", affectedIds));
     return c.json({

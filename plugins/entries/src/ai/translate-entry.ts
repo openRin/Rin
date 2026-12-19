@@ -1,4 +1,8 @@
-import { prepareSyncEntryFtsStatements } from "@openrin/blog-core";
+import {
+  prepareDeleteEntryFtsStatement,
+  prepareSyncEntryFtsFromDbStatement,
+} from "@openrin/blog-core";
+import { BLOG_SETTING_KEYS } from "@openrin/blog-core/contracts";
 import type { I18nSettings, SupportedLocale } from "@openrin/contracts";
 import { DEFAULT_I18N_SETTINGS, prepareCacheEpochBumpStatement, SETTING_KEYS } from "@openrin/core";
 import type { TableRow } from "@openrin/db";
@@ -8,6 +12,7 @@ import type { RinEnv } from "@openrin/server";
 import { DEFAULT_AI_CONFIG, type StoredAiConfig } from "@openrin/server/settings-store";
 import { safeJsonParse } from "@openrin/server/utils";
 import {
+  isBatchTranslateJobRunning,
   prepareRecordBatchOutcomeStatement,
   recordBatchTranslateOutcome,
 } from "./translate-job.ts";
@@ -19,6 +24,7 @@ export {
   cancelBatchTranslateJob,
   isAiConfigured,
   isBatchTranslateJobActive,
+  isBatchTranslateJobRunning,
   prepareRecordBatchOutcomeStatement,
   readBatchTranslateJob,
   recordBatchTranslateOutcome,
@@ -50,6 +56,9 @@ export async function translateEntryToLocale(
     return result;
   };
 
+  const settingKeys = options?.jobId
+    ? [SETTING_KEYS.I18N_CONFIG, SETTING_KEYS.AI_CONFIG, BLOG_SETTING_KEYS.AI_TRANSLATE_JOB]
+    : [SETTING_KEYS.I18N_CONFIG, SETTING_KEYS.AI_CONFIG];
   const [entryRes, trRes, settingsRes] = await db.batch([
     db.prepare("SELECT * FROM entries WHERE id = ? LIMIT 1").bind(entryId),
     db
@@ -58,9 +67,22 @@ export async function translateEntryToLocale(
       )
       .bind(entryId),
     db
-      .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?)")
-      .bind(SETTING_KEYS.I18N_CONFIG, SETTING_KEYS.AI_CONFIG),
+      .prepare(
+        `SELECT key, value_json FROM site_settings WHERE key IN (${settingKeys.map(() => "?").join(", ")})`,
+      )
+      .bind(...settingKeys),
   ]);
+
+  const settingsRows = (settingsRes?.results ?? []) as Array<{ key: string; value_json: string }>;
+  const settingsMap = new Map(settingsRows.map((r) => [r.key, r.value_json]));
+
+  if (options?.jobId) {
+    const rawJob = settingsMap.get(BLOG_SETTING_KEYS.AI_TRANSLATE_JOB);
+    const job = safeJsonParse<{ id?: string; status?: string } | null>(rawJob, null);
+    if (!job || job.id !== options.jobId || job.status !== "running") {
+      return { ok: false, skipped: true, reason: "cancelled" };
+    }
+  }
 
   const entry = (entryRes?.results?.[0] ?? null) as TableRow<"entries"> | null;
   if (!entry) {
@@ -77,8 +99,6 @@ export async function translateEntryToLocale(
     return finishEarly("skipped", { ok: true, skipped: true });
   }
 
-  const settingsRows = (settingsRes?.results ?? []) as Array<{ key: string; value_json: string }>;
-  const settingsMap = new Map(settingsRows.map((r) => [r.key, r.value_json]));
   const i18n = safeJsonParse<I18nSettings>(
     settingsMap.get(SETTING_KEYS.I18N_CONFIG),
     DEFAULT_I18N_SETTINGS,
@@ -122,15 +142,12 @@ export async function translateEntryToLocale(
   const nextAiSummary = translated.aiSummary?.trim() || null;
   const nextContentMd = translated.contentMd?.trim() ? translated.contentMd : source.content_md;
   const compiled = await renderMarkdownEdgeFallback(nextContentMd, { allowStyleBlocks: true });
+  if (options?.jobId && !(await isBatchTranslateJobRunning(db, options.jobId))) {
+    return { ok: false, skipped: true, reason: "cancelled" };
+  }
   const nowIso = new Date().toISOString();
 
   const writeStmts: D1PreparedStatement[] = [];
-  let updatedTranslations: Array<{
-    locale: string;
-    title: string;
-    summary: string;
-    plainText: string;
-  }>;
 
   if (existingTarget) {
     writeStmts.push(
@@ -153,21 +170,6 @@ export async function translateEntryToLocale(
         { id: existingTarget.id },
       ),
     );
-    updatedTranslations = translations.map((tr) =>
-      tr.id === existingTarget.id
-        ? {
-            locale: tr.locale,
-            title: nextTitle,
-            summary: nextSummary,
-            plainText: compiled.plainText,
-          }
-        : {
-            locale: tr.locale,
-            title: tr.title,
-            summary: tr.summary,
-            plainText: tr.plain_text,
-          },
-    );
   } else {
     const maxSort = translations.reduce((max, tr) => Math.max(max, tr.sort_order), -1);
     writeStmts.push(
@@ -188,26 +190,15 @@ export async function translateEntryToLocale(
         updated_at: nowIso,
       }),
     );
-    updatedTranslations = [
-      ...translations.map((tr) => ({
-        locale: tr.locale,
-        title: tr.title,
-        summary: tr.summary,
-        plainText: tr.plain_text,
-      })),
-      {
-        locale: targetLocale,
-        title: nextTitle,
-        summary: nextSummary,
-        plainText: compiled.plainText,
-      },
-    ];
   }
 
-  writeStmts.push(
-    ...prepareSyncEntryFtsStatements(db, entryId, entry.status, updatedTranslations),
-    prepareCacheEpochBumpStatement(db, nowIso),
-  );
+  writeStmts.push(prepareDeleteEntryFtsStatement(db, entryId));
+  if (entry.status === "published") {
+    writeStmts.push(
+      prepareSyncEntryFtsFromDbStatement(db, entryId),
+      prepareCacheEpochBumpStatement(db, nowIso),
+    );
+  }
   if (options?.jobId) {
     writeStmts.push(
       prepareRecordBatchOutcomeStatement(db, options.jobId, "completed", undefined, nowIso),
