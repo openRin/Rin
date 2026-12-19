@@ -6,6 +6,7 @@ import {
   loadCommentNotificationSettings,
   loadHydratedComments,
 } from "./comment-notifications-query.ts";
+import { resolveCommentAvatar } from "./gravatar.ts";
 import { truncateCommentExcerpt } from "./notification-vars.ts";
 
 export interface PublicCommentParentRow {
@@ -185,7 +186,7 @@ export async function enqueueApprovedCommentNotifications(
       entryId: r.entry_id,
       parentId: r.parent_id,
       authorName: r.user_display_name || r.guest_name || "Guest",
-      authorAvatar: r.user_avatar ?? null,
+      authorAvatar: resolveCommentAvatar(r.user_avatar, r.user_email || r.guest_email, commentsCfg),
       authorWebsite: r.guest_website || null,
       isRegisteredUser: Boolean(r.user_id),
       content: r.content,

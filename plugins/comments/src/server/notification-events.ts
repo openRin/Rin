@@ -3,6 +3,7 @@ import { READER_COMMENT_NOTIFICATION_EVENTS } from "./notification-reader-events
 import {
   defineCommentEvent,
   COMMENT_SAMPLE_BASE as SAMPLE_BASE,
+  SAMPLE_COMMENT_AVATAR_URL,
   truncateCommentExcerpt,
 } from "./notification-vars.ts";
 
@@ -13,6 +14,7 @@ const BASE_COMMENT_VARIABLES = [
   "entryTitle",
   "entrySlug",
   "author",
+  "avatarUrl",
   "content",
   "status",
   "statusLabel",
@@ -66,6 +68,7 @@ const ADMIN_COMMENT_NOTIFICATION_EVENTS: readonly NotificationEventDefinition[] 
       comment: {
         id: 3,
         authorName: "Charlie",
+        authorAvatar: SAMPLE_COMMENT_AVATAR_URL,
         content: "Looking forward to reading more about this topic!",
         status: "pending",
       },
@@ -106,6 +109,7 @@ const ADMIN_COMMENT_NOTIFICATION_EVENTS: readonly NotificationEventDefinition[] 
       comment: {
         id: 1,
         authorName: "Alice",
+        authorAvatar: SAMPLE_COMMENT_AVATAR_URL,
         content: "Great article! Thanks for sharing.",
         status: "approved",
       },
@@ -149,6 +153,7 @@ const ADMIN_COMMENT_NOTIFICATION_EVENTS: readonly NotificationEventDefinition[] 
         id: 2,
         parentId: 1,
         authorName: "Bob",
+        authorAvatar: SAMPLE_COMMENT_AVATAR_URL,
         content: "I agree with this point!",
         status: "approved",
       },

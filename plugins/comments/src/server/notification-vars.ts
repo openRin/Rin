@@ -73,6 +73,7 @@ export function extractCommentVars(
   const entryTitle = String(payload.entryTitle ?? "").trim() || slug;
   const entryType = String(payload.entryType ?? "post").trim() || "post";
   const author = String(comment.authorName ?? "").trim();
+  const avatarUrl = String(comment.authorAvatar ?? "").trim();
   const content = String(comment.content ?? "");
   const status = String(comment.status ?? (options.pending ? "pending" : "approved"));
   const rawParentAuthor = String(payload.parentAuthor ?? "").trim();
@@ -89,6 +90,7 @@ export function extractCommentVars(
     entrySlug: slug,
     entryType,
     author,
+    avatarUrl,
     content,
     parentAuthor,
     parentContent,
@@ -104,6 +106,9 @@ export function extractCommentVars(
     adminUrl: buildAdminCommentsUrl(ctx.siteOrigin, options.pending),
   };
 }
+
+export const SAMPLE_COMMENT_AVATAR_URL =
+  "https://www.gravatar.com/avatar/00000000000000000000000000000000?d=identicon";
 
 export const COMMENT_SAMPLE_BASE = {
   entrySlug: "hello-rin",
