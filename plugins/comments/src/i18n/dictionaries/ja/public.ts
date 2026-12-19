@@ -21,7 +21,7 @@ export const commentsPublic = {
     sortOldest: "古い順",
     sortToggleLabel: "コメントの並び順を切り替え",
     openDrawer: "コメントを見る",
+    backToTop: "コメントの先頭へ",
     closeDrawer: "コメントを閉じる",
-    drawerHint: "末尾にも表示",
   },
 } as const;

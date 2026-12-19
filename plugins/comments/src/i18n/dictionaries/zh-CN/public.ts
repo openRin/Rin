@@ -21,7 +21,7 @@ export const commentsPublic = {
     sortOldest: "最早优先",
     sortToggleLabel: "切换评论排序",
     openDrawer: "查看评论",
+    backToTop: "回到评论顶部",
     closeDrawer: "关闭评论",
-    drawerHint: "页末同步显示",
   },
 } as const;

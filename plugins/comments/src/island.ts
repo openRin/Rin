@@ -323,8 +323,8 @@ export async function mountCommentsIsland(
         rootSection: commentsRoot,
         title: t("comments.title"),
         openLabel: t("comments.openDrawer"),
+        backToTopLabel: t("comments.backToTop"),
         closeLabel: t("comments.closeDrawer"),
-        hint: t("comments.drawerHint"),
         onBeforeClose: () => popover.close({ restoreFocus: false }),
         isPopoverOpen: () => popover.isOpen(),
       })
