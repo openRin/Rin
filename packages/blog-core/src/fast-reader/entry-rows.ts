@@ -108,6 +108,13 @@ export function isMissingPasswordColumnError(err: unknown): boolean {
   );
 }
 
+export function isMissingPinnedAtColumnError(err: unknown): boolean {
+  return (
+    err instanceof Error &&
+    /(?:no such column:\s*(?:e\.|pe\.)?pinned_at|no column named pinned_at)/i.test(err.message)
+  );
+}
+
 export interface RawEntryLightTrRow {
   entry_id: number;
   locale: string;

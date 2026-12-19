@@ -1,5 +1,6 @@
 import { canManageEntry } from "@openrin/blog-core";
 import { UpsertEntrySchema } from "@openrin/blog-core/contracts";
+import { isMissingPinnedAtColumnError } from "@openrin/blog-core/fast-reader";
 import type { InferOutput, RinD1Database } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
 import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "@openrin/core";
@@ -50,6 +51,8 @@ export function registerEntryUpdateRoute(
       author_id: number;
       published_at: string | null;
       status: string;
+      pinned?: number;
+      pinned_at?: string | null;
       password_hash?: string | null;
     } | null;
     if (!existing) {
@@ -104,7 +107,14 @@ export function registerEntryUpdateRoute(
         : null;
     }
 
-    const writeStmts: D1PreparedStatement[] = [
+    const nextPinned = Boolean(input.pinned);
+    const nextPinnedAt = nextPinned
+      ? existing.pinned
+        ? (existing.pinned_at ?? nowIso)
+        : nowIso
+      : null;
+
+    const buildEntryUpdate = (includePinnedAt: boolean) =>
       prepUpdate(
         db,
         "entries",
@@ -113,14 +123,18 @@ export function registerEntryUpdateRoute(
           type: input.type,
           status: input.status,
           cover_image: input.coverImage ?? null,
-          pinned: input.pinned ? 1 : 0,
+          pinned: nextPinned ? 1 : 0,
+          ...(includePinnedAt ? { pinned_at: nextPinnedAt } : {}),
           listed: input.listed ? 1 : 0,
           ...passwordUpdates,
           published_at: publishedAt,
           updated_at: nowIso,
         },
         { id },
-      ),
+      );
+
+    const writeStmts: D1PreparedStatement[] = [
+      buildEntryUpdate(true),
       prepDelete(db, "entry_translations", { entry_id: id }),
     ];
 
@@ -220,12 +234,16 @@ export function registerEntryUpdateRoute(
     try {
       batchResults = await db.batch(writeStmts);
     } catch (err) {
-      if (isUniqueSlugError(err)) {
+      if (isMissingPinnedAtColumnError(err)) {
+        writeStmts[0] = buildEntryUpdate(false);
+        batchResults = await db.batch(writeStmts);
+      } else if (isUniqueSlugError(err)) {
         throw new AppError("CONFLICT", 409, "entries.slugExists", {
           params: { slug: nextSlug },
         });
+      } else {
+        throw err;
       }
-      throw err;
     }
 
     const cacheEpoch = parseCacheEpochFromBatchResult(

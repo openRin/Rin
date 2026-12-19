@@ -1,4 +1,5 @@
 import { canManageEntry } from "@openrin/blog-core";
+import { isMissingPinnedAtColumnError } from "@openrin/blog-core/fast-reader";
 import { type InferOutput, type RinD1Database, v } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "@openrin/core";
@@ -64,19 +65,35 @@ export function createEntryRoutes(emit?: KernelEmit) {
       const nextPinned = input.pinned ?? Boolean(existing.pinned);
       const nextListed = input.listed ?? Boolean(existing.listed);
       const nowIso = new Date().toISOString();
-      const results = await db.batch([
+      const nextPinnedAt =
+        input.pinned !== undefined
+          ? nextPinned
+            ? existing.pinned
+              ? (existing.pinned_at ?? nowIso)
+              : nowIso
+            : null
+          : undefined;
+      const buildBatch = (includePinnedAt: boolean) => [
         prepUpdate(
           db,
           "entries",
           {
             pinned: nextPinned ? 1 : 0,
+            ...(includePinnedAt && nextPinnedAt !== undefined ? { pinned_at: nextPinnedAt } : {}),
             listed: nextListed ? 1 : 0,
             updated_at: nowIso,
           },
           { id },
         ),
         prepareCacheEpochBumpStatement(db, nowIso),
-      ]);
+      ];
+      let results: D1Result<unknown>[];
+      try {
+        results = await db.batch(buildBatch(true));
+      } catch (err) {
+        if (!isMissingPinnedAtColumnError(err)) throw err;
+        results = await db.batch(buildBatch(false));
+      }
       const cacheEpoch = parseCacheEpochFromBatchResult(
         results[1] as D1Result<{ value_json?: string }>,
       );
