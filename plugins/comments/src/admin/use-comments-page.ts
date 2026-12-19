@@ -79,11 +79,22 @@ export function useCommentsPage() {
     hydrateOnPageChange: true,
   });
 
-  const entrySummaries = ref<AdminCommentEntrySummaryDTO[]>(
-    commentsApi.peekAdminCommentEntries()?.items ?? [],
+  const entriesPage = ref(1);
+  const getEntriesQueryParams = () =>
+    selectedEntryId.value !== null
+      ? { limit: 100, offset: 0 }
+      : {
+          limit: ADMIN_COMMENTS_PAGE_SIZE,
+          offset: (entriesPage.value - 1) * ADMIN_COMMENTS_PAGE_SIZE,
+        };
+  const initialEntriesPeek = commentsApi.peekAdminCommentEntries(getEntriesQueryParams());
+  const entrySummaries = ref<AdminCommentEntrySummaryDTO[]>(initialEntriesPeek?.items ?? []);
+  const entriesTotal = ref(initialEntriesPeek?.total ?? initialEntriesPeek?.items.length ?? 0);
+  const entriesTotalPages = computed(() =>
+    Math.max(1, Math.ceil(entriesTotal.value / ADMIN_COMMENTS_PAGE_SIZE)),
   );
   const entriesLoading = ref(false);
-  const entriesHasLoaded = ref(entrySummaries.value.length > 0);
+  const entriesHasLoaded = ref(Boolean(initialEntriesPeek));
 
   const activeEntrySummary = computed(() =>
     selectedEntryId.value === null
@@ -151,22 +162,41 @@ export function useCommentsPage() {
   }
 
   async function loadEntrySummaries(force = false) {
-    const peeked = commentsApi.peekAdminCommentEntries();
+    const query = getEntriesQueryParams();
+    const peeked = commentsApi.peekAdminCommentEntries(query);
     if (peeked && !force) {
       entrySummaries.value = peeked.items;
+      entriesTotal.value = peeked.total ?? peeked.items.length;
       entriesHasLoaded.value = true;
     } else if (!entriesHasLoaded.value) {
       entriesLoading.value = true;
     }
     try {
-      const res = await commentsApi.listAdminCommentEntries(force);
+      const res = await commentsApi.listAdminCommentEntries(query, force);
       entrySummaries.value = res.items;
+      entriesTotal.value = res.total ?? res.items.length;
       entriesHasLoaded.value = true;
+      if (
+        selectedEntryId.value === null &&
+        res.items.length === 0 &&
+        entriesTotal.value > 0 &&
+        entriesPage.value > entriesTotalPages.value
+      ) {
+        entriesPage.value = entriesTotalPages.value;
+        await loadEntrySummaries(true);
+      }
     } catch (err) {
       toastApiError(err, t("adminComments.loadFailed"));
     } finally {
       entriesLoading.value = false;
     }
+  }
+
+  async function goToEntriesPage(nextPage: number) {
+    const clamped = Math.max(1, Math.min(entriesTotalPages.value, nextPage));
+    if (clamped === entriesPage.value) return;
+    entriesPage.value = clamped;
+    await loadEntrySummaries();
   }
 
   function selectFilter(tab: "" | CommentStatus) {
@@ -243,6 +273,8 @@ export function useCommentsPage() {
     loading,
     hasLoaded,
     entrySummaries,
+    entriesPage,
+    entriesTotal,
     entriesLoading,
     entriesHasLoaded,
     activeEntrySummary,
@@ -253,6 +285,7 @@ export function useCommentsPage() {
     canBatchReject,
     statusLabel,
     goToPage,
+    goToEntriesPage,
     selectFilter,
     switchViewMode,
     openEntryComments,

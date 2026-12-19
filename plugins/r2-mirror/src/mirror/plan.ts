@@ -20,10 +20,14 @@ import {
   applyTagPlanRows,
   chunkIds,
   collectHintEntryIds,
+  fetchRemainingPublishedEntries,
+  MIRROR_FULL_ENTRIES_CHUNK_SIZE,
   MOMENTS_MIRROR_KEY_RE,
 } from "./plan-queries.ts";
 import { readMirrorManifest, resolveMirrorDb } from "./storage.ts";
 import { type MirrorMutationHint, PUBLISHED_SQL, type PublishedEntryRow } from "./types.ts";
+
+export { MIRROR_FULL_ENTRIES_CHUNK_SIZE };
 
 export interface PreparedMirrorPlan {
   scope: string;
@@ -79,6 +83,7 @@ export async function prepareMirrorPlan(
   env: RinEnv,
   hint: MirrorMutationHint,
   d1Bookmark?: string,
+  options?: { entriesChunkSize?: number },
 ): Promise<PreparedMirrorPlan | null> {
   const mirror = resolveMirrorBucket(env);
   if (!mirror || hint.scope === "none") return null;
@@ -105,15 +110,18 @@ export async function prepareMirrorPlan(
         stmt: db.prepare("SELECT slug FROM categories"),
       });
     }
+    const chunkSize = Math.max(1, options?.entriesChunkSize ?? MIRROR_FULL_ENTRIES_CHUNK_SIZE);
     const {
       baseResults: [entriesRes, tagsRes, cacheRes],
       optionalResults,
     } = await runBatchWithOptionalTables(
       db,
       [
-        db.prepare(
-          `SELECT id, slug, type, listed, published_at, updated_at FROM entries WHERE type IN ('post', 'page') AND ${PUBLISHED_SQL}`,
-        ),
+        db
+          .prepare(
+            `SELECT id, slug, type, listed, published_at, updated_at FROM entries WHERE type IN ('post', 'page') AND ${PUBLISHED_SQL} ORDER BY id ASC LIMIT ?`,
+          )
+          .bind(chunkSize),
         db.prepare(
           `SELECT t.slug, COUNT(*) AS cnt FROM tags t INNER JOIN entry_tags et ON et.tag_id = t.id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL} GROUP BY t.slug`,
         ),
@@ -122,7 +130,8 @@ export async function prepareMirrorPlan(
       optionalStmts,
     );
     const r2Cache = parseR2CacheFromSettingResult(cacheRes);
-    const entries = (entriesRes?.results ?? []) as PublishedEntryRow[];
+    const firstPage = (entriesRes?.results ?? []) as PublishedEntryRow[];
+    const entries = await fetchRemainingPublishedEntries(db, firstPage, chunkSize);
     const listedPosts = entries.filter((e) => e.type === "post" && Boolean(e.listed)).length;
     const { enabledLocales, defaultLocale } = site.i18n;
     const paths = new Set(
@@ -228,7 +237,7 @@ export async function prepareMirrorPlan(
   } else if (hint.scope === "comment") {
     const targetEntryIds = collectHintEntryIds(hint);
     if (targetEntryIds.length === 0) {
-      return prepareMirrorPlan(env, { scope: "full" }, d1Bookmark);
+      return prepareMirrorPlan(env, { scope: "full" }, d1Bookmark, options);
     }
     const idChunks = chunkIds(targetEntryIds);
     const batchRes = await db.batch([

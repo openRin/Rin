@@ -101,28 +101,50 @@ export async function runSocialScenarios(ctx: StressContext): Promise<ScenarioRe
     });
   }
 
-  // 3. v_comment_entry_summaries pre-aggregation + notification batch 1 RTT
+  // 3. v_comment_entry_summaries pre-aggregation + distinct count + notification batch 1 RTT
   {
     const failures: string[] = [];
     const viewSql =
       "SELECT * FROM v_comment_entry_summaries ORDER BY latest_comment_at DESC LIMIT 20";
+    const distinctSql = "SELECT COUNT(DISTINCT entry_id) AS total FROM comments";
     const plan = explainPlan(db, viewSql).join(" | ");
+    const distinctPlan = explainPlan(db, distinctSql).join(" | ");
     const planOk =
       plan.includes("CO-ROUTINE agg") &&
       plan.includes("comments_entry_status_idx") &&
-      plan.includes("entry_translations_entry_order_idx");
-    assertCond(failures, planOk, `v_comment_entry_summaries plan fail: ${plan}`);
+      plan.includes("entry_translations_entry_order_idx") &&
+      (distinctPlan.includes("COVERING INDEX comments_entry_created_idx") ||
+        distinctPlan.includes("COVERING INDEX comments_entry_status_idx")) &&
+      !distinctPlan.includes("TEMP B-TREE");
+    assertCond(
+      failures,
+      planOk,
+      `v_comment_entry_summaries plan fail: view=${plan}; distinct=${distinctPlan}`,
+    );
+
+    const expectedDistinct =
+      (
+        db.prepare("SELECT COUNT(*) AS c FROM v_comment_entry_summaries").get() as {
+          c: number;
+        } | null
+      )?.c ?? -1;
 
     ctx.resetStats();
     const start = performance.now();
     const topSummaries = await d1
       .prepare(viewSql)
       .all<{ entry_id: number; total_count: number; pending_count: number }>();
+    const distinctRow = await d1.prepare(distinctSql).first<{ total: number }>();
     const viralSum = await d1
       .prepare("SELECT SUM(total_count) AS s FROM v_comment_entry_summaries WHERE entry_id <= 10")
       .first<{ s: number }>();
     const notif = await loadCommentNotificationBatch(d1, [1, 2, 3]);
     const latencyMs = performance.now() - start;
+    assertCond(
+      failures,
+      distinctRow?.total === expectedDistinct,
+      `Expected ${expectedDistinct} distinct commented entries, got ${distinctRow?.total}`,
+    );
     assertCond(
       failures,
       (viralSum?.s ?? 0) >= 50_000,
@@ -136,22 +158,22 @@ export async function runSocialScenarios(ctx: StressContext): Promise<ScenarioRe
     );
     assertCond(
       failures,
-      stats.rtts === 3,
-      `Expected 3 RTTs total (1 notif batch), got ${stats.rtts}`,
+      stats.rtts === 4,
+      `Expected 4 RTTs total (1 notif batch), got ${stats.rtts}`,
     );
 
     results.push({
       name: "v_comment_entry_summaries & notif batch",
       category: "social",
       planOk,
-      planSummary: "CO-ROUTINE agg, 0 per-row probe",
+      planSummary: "CO-ROUTINE agg + covering COUNT(DISTINCT)",
       rtts: stats.rtts,
       queries: stats.queries,
       wireBytes: stats.wireBytes,
       latencyMs,
       passed: failures.length === 0,
       failures,
-      notes: `top10Viral=${viralSum?.s}, notifBatch=1RTT`,
+      notes: `distinctEntries=${distinctRow?.total}, top10Viral=${viralSum?.s}, notifBatch=1RTT`,
     });
   }
 

@@ -33,6 +33,8 @@ const {
   loading,
   hasLoaded,
   entrySummaries,
+  entriesPage,
+  entriesTotal,
   entriesLoading,
   entriesHasLoaded,
   activeEntrySummary,
@@ -46,6 +48,7 @@ const {
   savingEdit,
   statusLabel,
   goToPage,
+  goToEntriesPage,
   selectFilter,
   switchViewMode,
   openEntryComments,
@@ -174,7 +177,15 @@ const {
     </AdminListState>
 
     <AdminPagination
-      v-if="!(viewMode === 'entries' && selectedEntryId === null)"
+      v-if="viewMode === 'entries' && selectedEntryId === null"
+      :page="entriesPage"
+      :page-size="ADMIN_COMMENTS_PAGE_SIZE"
+      :total="entriesTotal"
+      :loading="entriesLoading"
+      @change="void goToEntriesPage($event)"
+    />
+    <AdminPagination
+      v-else
       :page="page"
       :page-size="ADMIN_COMMENTS_PAGE_SIZE"
       :total="total"

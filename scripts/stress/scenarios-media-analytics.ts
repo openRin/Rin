@@ -1,6 +1,8 @@
 /// <reference types="bun" />
 import { TIER } from "../../plugins/analytics-insights/src/core/index.ts";
+import { findUnusedMediaAssetIds } from "../../plugins/media/src/lib/media-unused.ts";
 import { fetchMediaMetadataForUrls } from "../../plugins/media/src/server/fast-reader.ts";
+import { MIRROR_FULL_ENTRIES_CHUNK_SIZE } from "../../plugins/r2-mirror/src/mirror/plan-queries.ts";
 import { PUBLISHED_SQL } from "../../plugins/r2-mirror/src/mirror/types.ts";
 import { assertCond, explainPlan, type ScenarioResult, type StressContext } from "./harness.ts";
 
@@ -158,47 +160,133 @@ export async function runMediaAnalyticsScenarios(ctx: StressContext): Promise<Sc
     });
   }
 
-  // 4. r2-mirror incremental tag CTE + full sync
+  // 4. r2-mirror incremental tag CTE + keyset-chunked full sync
   {
     const failures: string[] = [];
     const tagCteSql = `WITH target_tags(tag_id) AS MATERIALIZED (SELECT DISTINCT tag_id FROM entry_tags WHERE entry_id IN (?, ?, ?)) SELECT t.slug, COUNT(*) AS cnt FROM target_tags tt CROSS JOIN tags t ON t.id = tt.tag_id CROSS JOIN entry_tags et ON et.tag_id = tt.tag_id CROSS JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL} GROUP BY t.slug`;
-    const fullEntriesSql = `SELECT id, slug, type, listed, published_at, updated_at FROM entries WHERE type IN ('post', 'page') AND ${PUBLISHED_SQL}`;
+    const firstChunkSql = `SELECT id, slug, type, listed, published_at, updated_at FROM entries WHERE type IN ('post', 'page') AND ${PUBLISHED_SQL} ORDER BY id ASC LIMIT ?`;
+    const nextChunkSql = `SELECT id, slug, type, listed, published_at, updated_at FROM entries WHERE id > ? AND type IN ('post', 'page') AND ${PUBLISHED_SQL} ORDER BY id ASC LIMIT ?`;
 
     const tagPlan = explainPlan(db, tagCteSql, [1, 2, 3]).join(" | ");
+    const nextPlan = explainPlan(db, nextChunkSql, [
+      MIRROR_FULL_ENTRIES_CHUNK_SIZE,
+      MIRROR_FULL_ENTRIES_CHUNK_SIZE,
+    ]).join(" | ");
     const planOk =
-      tagPlan.includes("MATERIALIZE target_tags") && tagPlan.includes("entry_tags_tag_idx");
-    assertCond(failures, planOk, `r2-mirror tag CTE plan fail: ${tagPlan}`);
+      tagPlan.includes("MATERIALIZE target_tags") &&
+      tagPlan.includes("entry_tags_tag_idx") &&
+      nextPlan.includes("INTEGER PRIMARY KEY (rowid>?)") &&
+      !nextPlan.includes("TEMP B-TREE");
+    assertCond(failures, planOk, `r2-mirror plan fail: tag=${tagPlan}; next=${nextPlan}`);
 
     ctx.resetStats();
     const start = performance.now();
     const tagRes = await d1.prepare(tagCteSql).bind(1, 2, 3).all<{ slug: string; cnt: number }>();
-    const fullRes = await d1.prepare(fullEntriesSql).all<{ id: number; type: string }>();
+
+    let totalEntries = 0;
+    let chunks = 0;
+    let maxChunkWireBytes = 0;
+    let lastId: number | null = null;
+    while (true) {
+      const beforeBytes = stats.wireBytes;
+      const pageRes =
+        lastId === null
+          ? await d1
+              .prepare(firstChunkSql)
+              .bind(MIRROR_FULL_ENTRIES_CHUNK_SIZE)
+              .all<{ id: number; type: string }>()
+          : await d1
+              .prepare(nextChunkSql)
+              .bind(lastId, MIRROR_FULL_ENTRIES_CHUNK_SIZE)
+              .all<{ id: number; type: string }>();
+      const chunkWireBytes = stats.wireBytes - beforeBytes;
+      if (chunkWireBytes > maxChunkWireBytes) maxChunkWireBytes = chunkWireBytes;
+      const page = pageRes.results;
+      if (page.length === 0) break;
+      chunks += 1;
+      totalEntries += page.length;
+      if (page.length < MIRROR_FULL_ENTRIES_CHUNK_SIZE) break;
+      lastId = page[page.length - 1]!.id;
+    }
     const latencyMs = performance.now() - start;
 
     assertCond(failures, tagRes.results.length > 0, "Expected materialized tag counts");
     // 14,000 listed + 500 unlisted + 200 password-protected + 500 pages = 15,200 published (non-scheduled)
     assertCond(
       failures,
-      fullRes.results.length === 15_200,
-      `Expected 15,200 full-sync entries, got ${fullRes.results.length}`,
+      totalEntries === 15_200,
+      `Expected 15,200 full-sync entries, got ${totalEntries}`,
+    );
+    assertCond(
+      failures,
+      maxChunkWireBytes <= 350 * 1024,
+      `Expected max chunk wire bytes <= 350 KB, got ${(maxChunkWireBytes / 1024).toFixed(1)} KB`,
     );
 
     results.push({
-      name: "r2-mirror tag CTE & full sync",
+      name: "r2-mirror tag CTE & keyset full sync",
       category: "media-analytics",
       planOk,
-      planSummary: "MATERIALIZE target_tags + entry_tags_tag_idx",
+      planSummary: "MATERIALIZE + rowid>?, 0 temp B-tree",
       rtts: stats.rtts,
       queries: stats.queries,
       wireBytes: stats.wireBytes,
       latencyMs,
       passed: failures.length === 0,
       failures,
-      notes: `tags=${tagRes.results.length}, fullEntries=${fullRes.results.length}`,
+      notes: `tags=${tagRes.results.length}, full=${totalEntries}, chunks=${chunks}, maxChunkKB=${(maxChunkWireBytes / 1024).toFixed(1)}`,
     });
   }
 
-  // 5. analytics_buckets compactor prefix seeks & cardinality folding (real delete run last)
+  // 5. Media cleanup-unused indexed fast path (20k media, 0 media_variants queries)
+  {
+    const failures: string[] = [];
+    db.prepare(
+      "INSERT OR REPLACE INTO site_settings (key, value_json, is_public, updated_at) VALUES ('media.refs_indexed', 'true', 0, ?)",
+    ).run(ctx.nowIso);
+
+    ctx.resetStats();
+    const start = performance.now();
+    const res = await findUnusedMediaAssetIds(d1, { maxUnused: 5000, chunkSize: 1000 });
+    const latencyMs = performance.now() - start;
+
+    const variantQueries = stats.sqlLog.filter((s) => s.includes("media_variants")).length;
+    const countQueries = stats.sqlLog.filter((s) => /COUNT\(\*\)/i.test(s)).length;
+    assertCond(failures, res.usedFastPath, "Expected findUnusedMediaAssetIds fast path");
+    assertCond(
+      failures,
+      variantQueries === 0,
+      `Expected 0 media_variants queries, got ${variantQueries}`,
+    );
+    assertCond(failures, countQueries === 0, `Expected 0 COUNT(*) queries, got ${countQueries}`);
+    assertCond(
+      failures,
+      res.unusedIds.length === 500,
+      `Expected 500 unused dirty media assets, got ${res.unusedIds.length}`,
+    );
+    assertCond(
+      failures,
+      latencyMs < 5000,
+      `Media cleanup-unused latency too high: ${latencyMs.toFixed(1)} ms`,
+    );
+
+    const planOk = res.usedFastPath && variantQueries === 0 && countQueries === 0;
+    results.push({
+      name: "Media cleanup-unused indexed fast path",
+      category: "media-analytics",
+      planOk,
+      planSummary: "keyset id>? + PK media_references, 0 variants",
+      rtts: stats.rtts,
+      queries: stats.queries,
+      wireBytes: stats.wireBytes,
+      latencyMs,
+      passed: failures.length === 0,
+      failures,
+      notes: `unused=${res.unusedIds.length}, variantQ=${variantQueries}`,
+    });
+  }
+
+  // 6. analytics_buckets compactor prefix seeks & cardinality folding (real delete run last)
   {
     const failures: string[] = [];
     const cutoff = nowSec - 30 * 86400;
