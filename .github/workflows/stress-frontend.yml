@@ -1,0 +1,69 @@
+name: Frontend Stress
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: stress-frontend-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  stress-frontend:
+    name: Real-Browser Frontend Stress Suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Checkout openRin/sdk (main)
+        if: github.ref == 'refs/heads/main' || github.base_ref == 'main'
+        uses: actions/checkout@v7
+        with:
+          repository: openRin/sdk
+          ref: main
+          path: .rin/sdk-src
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+
+      - name: Link source-built openRin/sdk@main
+        if: github.ref == 'refs/heads/main' || github.base_ref == 'main'
+        run: bun run scripts/link-local-sdk.ts .rin/sdk-src
+
+      - name: Install dependencies (frozen lockfile)
+        if: github.ref != 'refs/heads/main' && github.base_ref != 'main'
+        run: bun install --frozen-lockfile
+
+      - name: Sync plugins and build Rin
+        run: bun run plugins:sync && bun run build
+
+      - name: Run stress-frontend unit tests
+        run: bun test scripts/stress-frontend/
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-v1
+
+      - name: Install playwright-core in isolated /tmp/pw
+        run: |
+          mkdir -p /tmp/pw
+          bun --cwd /tmp/pw init -y
+          bun --cwd /tmp/pw add playwright-core
+          /tmp/pw/node_modules/.bin/playwright-core install chromium
+          /tmp/pw/node_modules/.bin/playwright-core install-deps chromium
+
+      - name: Run real-browser frontend stress suite
+        env:
+          STRESS_PW_MODULE: /tmp/pw/node_modules/playwright-core/index.mjs
+        run: |
+          bun scripts/stress-frontend/run.ts --summary=.rin/frontend-stress-summary.md
+          cat .rin/frontend-stress-summary.md >> "$GITHUB_STEP_SUMMARY"
