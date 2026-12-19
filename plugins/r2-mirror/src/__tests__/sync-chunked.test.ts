@@ -603,4 +603,134 @@ describe("r2-mirror parallel fan-out chunked sync", () => {
       "en/post/old-post/index.html",
     ]);
   });
+
+  test("retries transient sendBatch failures and falls back to send() when sendBatch keeps failing", async () => {
+    const paths = Array.from({ length: 30 }, (_, i) => `/post/retry-${i + 1}`);
+    const mockPlan = {
+      scope: "full" as const,
+      epoch: 8,
+      pathsToWrite: paths,
+      keysToDelete: [],
+      baseKeys: [],
+      entryKeys: {},
+    };
+
+    // 1. Transient failure succeeds on retry
+    {
+      const { env, stored } = createRealisticMockEnv();
+      let batchAttempts = 0;
+      env.TASK_QUEUE = {
+        send: async () => {},
+        sendBatch: async () => {
+          batchAttempts += 1;
+          if (batchAttempts === 1) throw new Error("transient queue timeout");
+        },
+      } as unknown as Queue<unknown>;
+      const planSpy = spyOn(planMod, "prepareMirrorPlan").mockResolvedValue(mockPlan);
+      const r2CfgSpy = spyOn(storageMod, "readMirrorR2CacheConfig").mockResolvedValue(
+        DEFAULT_R2_CACHE_CONFIG,
+      );
+      spies.push(planSpy, r2CfgSpy);
+
+      const res = await dispatchMirrorSyncChunked(
+        env,
+        "https://blog.example.com",
+        { scope: "full" },
+        { trackProgress: true, retryDelayMs: 0 },
+      );
+      expect(res.queued).toBe(true);
+      expect(batchAttempts).toBe(2);
+      const progress = JSON.parse(stored.get(PROGRESS_KEY)!) as { status: string };
+      expect(progress.status).toBe("running");
+      planSpy.mockRestore();
+      r2CfgSpy.mockRestore();
+    }
+
+    // 2. Persistent sendBatch failure falls back to individual send() calls
+    {
+      const { env, sendCalls } = createRealisticMockEnv();
+      let batchAttempts = 0;
+      env.TASK_QUEUE = {
+        send: async (msg: unknown) => {
+          sendCalls.push(msg);
+        },
+        sendBatch: async () => {
+          batchAttempts += 1;
+          throw new Error("sendBatch unavailable");
+        },
+      } as unknown as Queue<unknown>;
+      const planSpy = spyOn(planMod, "prepareMirrorPlan").mockResolvedValue(mockPlan);
+      const r2CfgSpy = spyOn(storageMod, "readMirrorR2CacheConfig").mockResolvedValue(
+        DEFAULT_R2_CACHE_CONFIG,
+      );
+      spies.push(planSpy, r2CfgSpy);
+
+      const res = await dispatchMirrorSyncChunked(
+        env,
+        "https://blog.example.com",
+        { scope: "full" },
+        { trackProgress: true, retryDelayMs: 0 },
+      );
+      expect(res.queued).toBe(true);
+      expect(batchAttempts).toBe(2);
+      expect(sendCalls).toHaveLength(2);
+      planSpy.mockRestore();
+      r2CfgSpy.mockRestore();
+    }
+  });
+
+  test("marks progress failed, cleans orphan job plan, and throws AppError(502) when all queue enqueues fail", async () => {
+    const { env, stored } = createRealisticMockEnv();
+    const paths = Array.from({ length: 30 }, (_, i) => `/post/fail-${i + 1}`);
+    env.TASK_QUEUE = {
+      send: async () => {
+        throw new Error("Queue Storage Limit Exceeded");
+      },
+      sendBatch: async () => {
+        throw new Error("Queue Storage Limit Exceeded");
+      },
+    } as unknown as Queue<unknown>;
+    const planSpy = spyOn(planMod, "prepareMirrorPlan").mockResolvedValue({
+      scope: "full",
+      epoch: 9,
+      pathsToWrite: paths,
+      keysToDelete: [],
+      baseKeys: [],
+      entryKeys: {},
+    });
+    const r2CfgSpy = spyOn(storageMod, "readMirrorR2CacheConfig").mockResolvedValue(
+      DEFAULT_R2_CACHE_CONFIG,
+    );
+    spies.push(planSpy, r2CfgSpy);
+
+    let thrown: unknown;
+    try {
+      await dispatchMirrorSyncChunked(
+        env,
+        "https://blog.example.com",
+        { scope: "full" },
+        { trackProgress: true, startedAt: "2026-01-02T00:00:00.000Z", retryDelayMs: 0 },
+      );
+    } catch (err) {
+      thrown = err;
+    }
+
+    expect(thrown).toBeInstanceOf(Error);
+    expect((thrown as { status?: number }).status).toBe(502);
+    expect((thrown as Error).message).toContain("Queue Storage Limit Exceeded");
+
+    const progress = JSON.parse(stored.get(PROGRESS_KEY)!) as {
+      status: string;
+      finishedAt: string | null;
+      error?: string;
+    };
+    expect(progress.status).toBe("failed");
+    expect(progress.finishedAt).toBeTruthy();
+    expect(progress.error).toContain("Queue Storage Limit Exceeded");
+
+    const orphanPlans = [...stored.keys()].filter(
+      (k) => k.startsWith("_rin_mirror_job_") && k.endsWith(".json"),
+    );
+    expect(orphanPlans).toHaveLength(0);
+  });
 });
