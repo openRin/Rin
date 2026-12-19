@@ -1,5 +1,59 @@
-import { enhanceProseContainer } from "@openrin/web-host/client/prose-preview";
+/// <reference types="vite/client" />
+import type {
+  enhanceProseContainer as EnhanceProseContainerFn,
+  ProsePreviewOptions,
+} from "@openrin/web-host/client/prose-preview";
 import { onBeforeUnmount, type Ref } from "vue";
+
+interface ProsePreviewModule {
+  enhanceProseContainer?: typeof EnhanceProseContainerFn;
+}
+
+let loaderPromise: Promise<typeof EnhanceProseContainerFn | null> | null = null;
+
+function resolveProsePreviewUrl(): string {
+  if (typeof document === "undefined") return "";
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="rin-prose-preview"]');
+  const configured = meta?.content?.trim();
+  if (configured) return configured;
+  if (import.meta.env.DEV) return "/admin/prose-preview.ts";
+  return "";
+}
+
+function loadEnhanceProseContainer(): Promise<typeof EnhanceProseContainerFn | null> {
+  if (!loaderPromise) {
+    const url = resolveProsePreviewUrl();
+    if (!url) return Promise.resolve(null);
+    loaderPromise = (import(/* @vite-ignore */ url) as Promise<ProsePreviewModule>)
+      .then((mod) =>
+        typeof mod.enhanceProseContainer === "function" ? mod.enhanceProseContainer : null,
+      )
+      .catch(() => {
+        loaderPromise = null;
+        return null;
+      });
+  }
+  return loaderPromise;
+}
+
+function isDetached(el: Element): boolean {
+  return el.isConnected === false;
+}
+
+/**
+ * Loads the shared web-client prose-preview module at runtime via
+ * `<meta name="rin-prose-preview">` so Admin SPA never bundles a duplicate
+ * copy of Shiki, Mermaid, ELK, or KaTeX.
+ */
+export async function enhanceProseContainer(
+  root: HTMLElement,
+  options: ProsePreviewOptions = {},
+): Promise<void> {
+  if (options.isStale?.() || isDetached(root)) return;
+  const enhance = await loadEnhanceProseContainer();
+  if (!enhance || options.isStale?.() || isDetached(root)) return;
+  await enhance(root, options);
+}
 
 export interface UseProsePreviewOptions {
   /** Optional predicate to skip enhancement (e.g. when preview pane is hidden). */
@@ -47,5 +101,3 @@ export function handlePreviewImageError(event: Event): void {
   target.removeAttribute("sizes");
   target.src = orig;
 }
-
-export { enhanceProseContainer };

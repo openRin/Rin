@@ -70,6 +70,14 @@ describe("ensure-sdk automatic source-SDK fallback (#613)", () => {
         join(webHostClientDir, "prose-preview.js"),
         "export async function enhanceProseContainer() {}\n",
       );
+      expect(hasRequiredSdkExports(dir)).toBe(false);
+
+      const cliCommandsDir = join(dir, "node_modules/@openrin/cli/commands");
+      mkdirSync(cliCommandsDir, { recursive: true });
+      writeFileSync(
+        join(cliCommandsDir, "build-web.js"),
+        'export const META_NAME = "rin-prose-preview";\n',
+      );
       expect(hasRequiredSdkExports(dir)).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });

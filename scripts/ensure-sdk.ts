@@ -53,6 +53,11 @@ export const REQUIRED_SDK_SENTINELS: readonly SdkExportSentinel[] = [
     files: ["client/prose-preview.js"],
     symbol: "enhanceProseContainer",
   },
+  {
+    pkg: "@openrin/cli",
+    files: ["commands/build-web.js"],
+    symbol: "rin-prose-preview",
+  },
 ];
 
 export function hasRequiredSdkExports(
