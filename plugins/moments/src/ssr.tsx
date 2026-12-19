@@ -1,12 +1,25 @@
 /** @jsxImportSource @openrin/jsx */
 import type { MediaVariantsLookup } from "@openrin/contracts/lite";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
-import { type RinTheme, raw, type ThemeSiteViewModel } from "@openrin/theme-sdk";
-import { Column, Container, Text } from "@openrin/ui/ssr";
+import {
+  buildPaginationHref,
+  type RinTheme,
+  raw,
+  type ThemeSiteViewModel,
+} from "@openrin/theme-sdk";
+import { Column, Container, Row, Text } from "@openrin/ui/ssr";
 import { registerMomentsPublicI18n } from "./i18n/public.ts";
 import { fetchMomentsPageFast } from "./server/fast-reader.ts";
 
 registerMomentsPublicI18n();
+
+export const MOMENTS_PAGE_SIZE = 20;
+export const MOMENTS_PAGE_RE = /^\/moments\/page\/(\d+)$/;
+
+type MomentsPageData = Awaited<ReturnType<typeof fetchMomentsPageFast>> & {
+  page?: number;
+  pageSize?: number;
+};
 
 export const momentsSsrPlugin = defineSsrPlugin({
   id: "moments",
@@ -18,20 +31,33 @@ export const momentsSsrPlugin = defineSsrPlugin({
       ssr.addNavItem(
         (site) => {
           const s = site as unknown as ThemeSiteViewModel;
-          return { label: s.t("nav.moments"), path: "/moments" };
+          return {
+            label: s.t("nav.moments"),
+            path: "/moments",
+            activePatterns: [/^\/moments(?:\/page\/\d+)?$/],
+          };
         },
         { order: 20 },
       ),
     );
 
     ctx.onDispose(
-      ssr.addPage({
+      ssr.addPage<MomentsPageData>({
         id: "moments",
-        match: (path) => (path === "/moments" ? {} : null),
-        async load({ db, preloadedSite }) {
+        match: (path): Record<string, string> | null => {
+          if (path === "/moments") return {};
+          const m = path.match(MOMENTS_PAGE_RE);
+          if (!m) return null;
+          const n = Number(m[1]);
+          return Number.isSafeInteger(n) && n >= 1 ? { page: m[1]! } : null;
+        },
+        async load({ db, preloadedSite, url }, params) {
+          const rawPage = params.page ? Number(params.page) : Number(url.searchParams.get("page"));
+          const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1;
+          const offset = (page - 1) * MOMENTS_PAGE_SIZE;
           const batch = await fetchMomentsPageFast(db as unknown as D1Database, {
-            limit: 50,
-            offset: 0,
+            limit: MOMENTS_PAGE_SIZE,
+            offset,
             preloadedSite: preloadedSite as never,
             fetchVariants: ssrMedia
               ? async (client, urls) =>
@@ -39,14 +65,14 @@ export const momentsSsrPlugin = defineSsrPlugin({
               : undefined,
           });
           return {
-            data: batch,
+            data: { ...batch, page, pageSize: MOMENTS_PAGE_SIZE },
             site: batch.site as unknown as Record<string, unknown>,
           };
         },
         needsEnhancer(data, site) {
-          const batch = data as Awaited<ReturnType<typeof fetchMomentsPageFast>>;
+          const d = data as MomentsPageData;
           const s = site as unknown as ThemeSiteViewModel;
-          const { items } = batch.localizeMoments(s.locale);
+          const { items } = d.localizeMoments(s.locale);
           return items.some(
             (m) =>
               m.media.length > 0 ||
@@ -60,8 +86,10 @@ export const momentsSsrPlugin = defineSsrPlugin({
         render({ data, theme, site, render, slots }) {
           const t = theme as unknown as RinTheme;
           const s = site as unknown as ThemeSiteViewModel;
-          const batch = data as Awaited<ReturnType<typeof fetchMomentsPageFast>>;
-          const { items, total } = batch.localizeMoments(s.locale);
+          const d = data as MomentsPageData;
+          const page = Math.max(1, d.page ?? 1);
+          const pageSize = Math.max(1, d.pageSize ?? MOMENTS_PAGE_SIZE);
+          const { items, total } = d.localizeMoments(s.locale);
           const hasCode = items.some((m) => m.renderedHtml.includes("<pre"));
           const hasMath = items.some(
             (m) =>
@@ -72,47 +100,71 @@ export const momentsSsrPlugin = defineSsrPlugin({
             (m) => m.media.length > 0 || m.renderedHtml.includes("<img"),
           );
           const needsProseEnhance = hasCode || hasMath || hasMermaid || hasImages;
-          const pageNode = t.pages.Moments
-            ? t.pages.Moments({
-                model: { site: s, moments: items, total },
-                slots: slots as never,
-                render: render as never,
-              })
-            : (() => {
-                const Layout = t.Layout;
-                return (
-                  <Layout
-                    site={s}
-                    render={render as never}
-                    headerActions={slots.headerActions as never}
-                    title={s.t("nav.moments")}
-                  >
-                    <Container>
-                      <Column gap={4}>
-                        <Text as="h1" size="xl" weight="bold">
-                          {s.t("nav.moments")}
-                        </Text>
-                        {items.map((m) => (
-                          <div key={m.id}>{raw(m.renderedHtml)}</div>
-                        ))}
-                        {needsProseEnhance ? (
-                          <div
-                            hidden
-                            data-rin-prose-enhance=""
-                            data-copy-label={s.t("entry.copyCode")}
-                            data-copied-label={s.t("entry.copiedCode")}
-                            data-has-code={hasCode}
-                            data-has-math={hasMath}
-                            data-has-mermaid={hasMermaid}
-                            data-has-images={hasImages}
-                          />
+          if (t.pages.Moments) {
+            return t.pages.Moments({
+              model: { site: s, moments: items, total, page, pageSize } as never,
+              slots: slots as never,
+              render: render as never,
+            });
+          }
+
+          const totalPages = Math.max(1, Math.ceil(total / Math.max(1, pageSize)));
+          const paginationOpts = {
+            basePath: "/moments",
+            locale: s.locale,
+            defaultLocale: s.defaultLocale,
+          };
+          const Layout = t.Layout;
+          return (
+            <Layout
+              site={s}
+              render={render as never}
+              headerActions={slots.headerActions as never}
+              title={s.t("nav.moments")}
+            >
+              <Container>
+                <Column gap={4}>
+                  <Text as="h1" size="xl" weight="bold">
+                    {s.t("nav.moments")}
+                  </Text>
+                  {items.map((m) => (
+                    <div key={m.id}>{raw(m.renderedHtml)}</div>
+                  ))}
+                  {totalPages > 1 ? (
+                    <nav aria-label="Pagination">
+                      <Row gap={3} align="center" justify="center">
+                        {page > 1 ? (
+                          <a href={buildPaginationHref(page - 1, paginationOpts)} rel="prev">
+                            {s.t("entry.prevPage")}
+                          </a>
                         ) : null}
-                      </Column>
-                    </Container>
-                  </Layout>
-                );
-              })();
-          return pageNode;
+                        <Text size="xs" tone="muted">
+                          {s.t("entry.pageInfo", { page, totalPages })}
+                        </Text>
+                        {page < totalPages ? (
+                          <a href={buildPaginationHref(page + 1, paginationOpts)} rel="next">
+                            {s.t("entry.nextPage")}
+                          </a>
+                        ) : null}
+                      </Row>
+                    </nav>
+                  ) : null}
+                  {needsProseEnhance ? (
+                    <div
+                      hidden
+                      data-rin-prose-enhance=""
+                      data-copy-label={s.t("entry.copyCode")}
+                      data-copied-label={s.t("entry.copiedCode")}
+                      data-has-code={hasCode}
+                      data-has-math={hasMath}
+                      data-has-mermaid={hasMermaid}
+                      data-has-images={hasImages}
+                    />
+                  ) : null}
+                </Column>
+              </Container>
+            </Layout>
+          );
         },
       }),
     );

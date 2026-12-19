@@ -212,6 +212,8 @@ export interface MomentsPageViewModel {
   site: ThemeSiteViewModel;
   moments: MomentDTO[];
   total: number;
+  page?: number;
+  pageSize?: number;
 }
 
 export interface FriendsPageViewModel {
