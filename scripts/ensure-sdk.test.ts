@@ -131,6 +131,18 @@ describe("ensure-sdk automatic source-SDK fallback (#613)", () => {
         join(coreDir, "settings.js"),
         "export function parseSiteSettingsRows(rows) { return { publicSettings: {} }; }\n",
       );
+      expect(hasRequiredSdkExports(dir)).toBe(false);
+
+      writeFileSync(
+        join(uiDir, "lightbox-transform.js"),
+        "export function applyRubberBand(value, min, max) { return value; }\n",
+      );
+      expect(hasRequiredSdkExports(dir)).toBe(false);
+
+      writeFileSync(
+        join(notifDir, "server.js"),
+        "export function orderRecipientEmailChannels() { return []; }\nexport const cloudflareEmail = { getConfigSchema() { return []; } };\n",
+      );
       expect(hasRequiredSdkExports(dir)).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
