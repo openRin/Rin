@@ -66,7 +66,7 @@ export async function mountEntryAdminActionsIsland(
 
   let isAdmin = false;
   try {
-    const res = await fetch("/api/v1/auth/me", { credentials: "same-origin" });
+    const res = await fetch("/api/v1/auth/me", { credentials: "same-origin", cache: "no-store" });
     if (!res.ok) return;
     const data = (await res.json()) as Partial<AuthMeResponse>;
     isAdmin = data.user?.role === "admin";
@@ -141,7 +141,30 @@ export async function mountEntryAdminActionsIsland(
     }
   });
 
+  const syncLivePinnedState = async () => {
+    try {
+      const res = await fetch(`/api/v1/admin/entries/${entryId}?includeRenderedHtml=0`, {
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const detail = (await res.json()) as { pinned?: unknown };
+      if (typeof detail?.pinned === "boolean" && !busy) {
+        currentPinned = detail.pinned;
+        applyPinnedUi(currentPinned);
+      }
+    } catch {
+      // Keep SSR-rendered fallback state if background sync fails.
+    }
+  };
+
   container.replaceChildren(editLink, pinBtn);
+  void syncLivePinnedState();
+  if (typeof window !== "undefined") {
+    window.addEventListener("pageshow", (ev) => {
+      if ((ev as PageTransitionEvent).persisted) void syncLivePinnedState();
+    });
+  }
 }
 
 export default mountEntryAdminActionsIsland;
