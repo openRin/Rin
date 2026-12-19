@@ -38,6 +38,7 @@ declare module "@openrin/i18n" {
     readonly "friends.title": true;
     readonly "friends.subtitle": true;
     readonly "friends.empty": true;
+    readonly "friends.unreachable": true;
     readonly "friends.applyTitle": true;
     readonly "search.title": true;
     readonly "search.subtitle": true;

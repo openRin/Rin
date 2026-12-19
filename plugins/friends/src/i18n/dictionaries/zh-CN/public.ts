@@ -6,6 +6,7 @@ export const friendsPublic = {
     title: "友链",
     subtitle: "志同道合的站点与创作者",
     empty: "暂无友链收录",
+    unreachable: "暂时无法访问",
     applyTitle: "申请友链",
     applyToggle: "申请友链",
     nameLabel: "站点名称",

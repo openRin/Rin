@@ -1,7 +1,6 @@
 import { RawHtml } from "@openrin/jsx";
 import { RinImage, type ThemePageProps } from "@openrin/theme-sdk";
 import { Column, Grid, RinEmptyState, Row, Text } from "@openrin/ui/ssr";
-import { getClassicLabels } from "../labels.ts";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
 import type { FriendsPageSlots, FriendsPageViewModel } from "../types.ts";
 
@@ -13,7 +12,6 @@ export function Friends({
   const { site, friends } = model;
   const noticeHtml = model.noticeHtml?.trim() ?? "";
   const hasNotice = noticeHtml.length > 0;
-  const labels = getClassicLabels(site.locale);
   const available = friends.filter((friend) => friend.healthStatus !== "unreachable");
   const away = friends.filter((friend) => friend.healthStatus === "unreachable");
 
@@ -92,7 +90,7 @@ export function Friends({
                   tone="muted"
                   style="padding-top: 0.5rem;"
                 >
-                  {labels.awayHeading}
+                  {site.t("friends.unreachable")}
                 </Text>
                 <Grid cols={4} gap={4}>
                   {away.map((friend) => (

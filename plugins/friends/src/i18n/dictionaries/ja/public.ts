@@ -6,6 +6,7 @@ export const friendsPublic = {
     title: "リンク",
     subtitle: "リンク一覧",
     empty: "登録されたリンクはありません。",
+    unreachable: "現在アクセスできません",
     applyTitle: "リンクを申請する",
     applyToggle: "申請する",
     nameLabel: "サイト名",

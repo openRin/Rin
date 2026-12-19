@@ -6,6 +6,7 @@ export const friendsPublic = {
     title: "Friends",
     subtitle: "Independent sites and creators",
     empty: "No friend links yet.",
+    unreachable: "Temporarily unreachable",
     applyTitle: "Apply for friend link",
     applyToggle: "Apply",
     nameLabel: "Site Name",
