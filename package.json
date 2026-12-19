@@ -37,7 +37,7 @@
     "@openrin/plugin-mcp": "1.0.1",
     "@openrin/plugin-modules": "1.0.1",
     "@openrin/plugin-notifications": "1.0.1",
-    "@openrin/plugin-oauth-github": "1.0.1",
+    "@openrin/plugin-oauth-oidc": "1.0.2-dev",
     "@openrin/plugin-renderer-jsx": "1.0.1",
     "@openrin/plugin-themes": "1.0.1",
     "@openrin/plugin-turnstile": "1.0.1",

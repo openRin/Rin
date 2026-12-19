@@ -196,8 +196,20 @@ describe("@openrin/server RBAC, PATs, Settings, Modules, Themes, and CORS", () =
         siteName: "Updated Rin",
         corsOrigins: ["https://admin.rin.example"],
         sections: {
-          oauth: {
-            github: { enabled: true, clientId: "gh_id_123", clientSecret: "super-secret" },
+          oauthOidc: {
+            providers: [
+              {
+                id: "github",
+                preset: "github",
+                name: "GitHub",
+                enabled: true,
+                clientId: "gh_id_123",
+                clientSecret: "super-secret",
+                authorizationUrl: "https://github.com/login/oauth/authorize",
+                tokenUrl: "https://github.com/login/oauth/access_token",
+                userinfoUrl: "https://api.github.com/user",
+              },
+            ],
           },
         },
       }),
@@ -228,7 +240,21 @@ describe("@openrin/server RBAC, PATs, Settings, Modules, Themes, and CORS", () =
       headers,
       body: JSON.stringify({
         sections: {
-          oauth: { github: { enabled: true, clientId: "gh_id_123", clientSecret: "" } },
+          oauthOidc: {
+            providers: [
+              {
+                id: "github",
+                preset: "github",
+                name: "GitHub",
+                enabled: true,
+                clientId: "gh_id_123",
+                clientSecret: "",
+                authorizationUrl: "https://github.com/login/oauth/authorize",
+                tokenUrl: "https://github.com/login/oauth/access_token",
+                userinfoUrl: "https://api.github.com/user",
+              },
+            ],
+          },
         },
       }),
     });
@@ -237,7 +263,11 @@ describe("@openrin/server RBAC, PATs, Settings, Modules, Themes, and CORS", () =
       await req("/v1/admin/settings", { headers: { Authorization: `Bearer ${adminToken}` } })
     ).json()) as AdminSettingsResponse;
     expect(
-      (settings.sections.oauth as { github: { hasClientSecret: boolean } }).github.hasClientSecret,
+      (
+        settings.sections.oauthOidc as {
+          providers: Array<{ id: string; hasClientSecret: boolean }>;
+        }
+      ).providers[0]?.hasClientSecret,
     ).toBe(true);
     expect(settings.corsOrigins).toEqual(["https://admin.rin.example"]);
 

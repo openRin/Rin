@@ -3,7 +3,7 @@ import type { ServerPluginDefinition } from "@openrin/plugin-kernel/server";
 import mcpServerPlugin from "@openrin/plugin-mcp/server";
 import modulesServerPlugin from "@openrin/plugin-modules/server";
 import notificationsServerPlugin from "@openrin/plugin-notifications/server";
-import oauthGithubServerPlugin from "@openrin/plugin-oauth-github/server";
+import oauthOidcServerPlugin from "@openrin/plugin-oauth-oidc/server";
 import themesServerPlugin from "@openrin/plugin-themes/server";
 import turnstileServerPlugin from "@openrin/plugin-turnstile/server";
 import type { RegisteredServerPluginEntry, RinEnv } from "@openrin/server";
@@ -43,7 +43,7 @@ function toEntry(plugin: ServerPluginDefinition): RegisteredServerPluginEntry {
 export const TEST_BUILTIN_PLUGINS: readonly RegisteredServerPluginEntry[] = [
   authServerPlugin,
   turnstileServerPlugin,
-  oauthGithubServerPlugin,
+  oauthOidcServerPlugin,
   entriesServerPlugin,
   mediaServerPlugin,
   tagsServerPlugin,

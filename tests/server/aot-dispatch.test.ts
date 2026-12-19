@@ -95,7 +95,7 @@ describe("AOT Compile-Time Dispatch & On-Demand Plugin Activation", () => {
     };
 
     // Only auth (+ its OAuth provider plugin) should be mounted so far
-    expect(host.kernel.listFibers().map((f) => f.id)).toEqual(["auth", "oauth-github"]);
+    expect(host.kernel.listFibers().map((f) => f.id)).toEqual(["auth", "oauth-oidc"]);
 
     const list1 = await app.fetch(
       new Request("http://localhost/mcp", {

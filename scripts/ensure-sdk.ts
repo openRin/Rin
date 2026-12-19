@@ -28,6 +28,11 @@ export const REQUIRED_SDK_SENTINELS: readonly SdkExportSentinel[] = [
     files: ["index.js"],
     symbol: "useTopbarPublicLink",
   },
+  {
+    pkg: "@openrin/plugin-oauth-oidc",
+    files: ["server.js"],
+    symbol: "oauthOidcServerPlugin",
+  },
 ];
 
 export function hasRequiredSdkExports(

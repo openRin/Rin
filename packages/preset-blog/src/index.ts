@@ -5,7 +5,7 @@ export const BLOG_PLUGINS = [
   "@openrin/plugin-admin-console",
   "@openrin/plugin-auth",
   "@openrin/plugin-turnstile",
-  "@openrin/plugin-oauth-github",
+  "@openrin/plugin-oauth-oidc",
   "@openrin/plugin-entries",
   "@openrin/plugin-media",
   "@openrin/plugin-renderer-jsx",
