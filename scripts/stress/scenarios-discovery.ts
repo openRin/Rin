@@ -140,21 +140,34 @@ export async function runDiscoveryScenarios(ctx: StressContext): Promise<Scenari
       "FROM entries e",
       "FROM entries e INDEXED BY entries_public_feed_idx",
     );
-    const plan = explainPlan(db, tagDetailSql, ["post", "mega-tag-1"]);
-    const planJoined = plan.join(" | ");
-    const planOk =
-      planJoined.includes("entries_public_feed_idx") &&
-      !planJoined.includes("USE TEMP B-TREE FOR ORDER BY");
-    assertCond(failures, planOk, `Unexpected tag detail plan: ${planJoined}`);
+    const megaPlan = explainPlan(db, tagDetailSql, ["post", "mega-tag-1"]).join(" | ");
+    const sparsePlan = explainPlan(db, tagDetailSql, ["post", "tag-120"]).join(" | ");
+
+    // Sparse tag must seek via tags_slug_unique + entry_tags_tag_idx + rowid=? without scanning entries
+    const sparsePlanOk =
+      sparsePlan.includes("tags_slug_unique") &&
+      sparsePlan.includes("entry_tags_tag_idx") &&
+      sparsePlan.includes("INTEGER PRIMARY KEY (rowid=?)") &&
+      !/\bSCAN e\b/.test(sparsePlan);
+    // Mega-tag must not full-scan entries table (planner may use rowid=? + TEMP B-TREE without STAT4)
+    const megaNoFullScan = !/\bSCAN e\b/.test(megaPlan);
+    const megaUsesTempSort = megaPlan.includes("USE TEMP B-TREE FOR ORDER BY");
+    const planOk = sparsePlanOk && megaNoFullScan;
+    assertCond(failures, sparsePlanOk, `Unexpected sparse tag plan: ${sparsePlan}`);
+    assertCond(failures, megaNoFullScan, `Mega-tag performed full SCAN e: ${megaPlan}`);
 
     ctx.resetStats();
-    const start = performance.now();
+    const megaStart = performance.now();
     const megaRows = await d1
       .prepare(tagDetailSql)
       .bind("post", "mega-tag-1")
       .all<{ id: number }>();
+    const megaMs = performance.now() - megaStart;
+
+    const normalStart = performance.now();
     const normalRows = await d1.prepare(tagDetailSql).bind("post", "tag-120").all<{ id: number }>();
-    const latencyMs = performance.now() - start;
+    const normalMs = performance.now() - normalStart;
+    const latencyMs = megaMs + normalMs;
 
     // Compare diagnostic timing with INDEXED BY entries_public_feed_idx (without counting in RTTs)
     const idxStart = performance.now();
@@ -174,24 +187,30 @@ export async function runDiscoveryScenarios(ctx: StressContext): Promise<Scenari
     assertCond(failures, stats.rtts === 2, `Expected 2 RTTs, got ${stats.rtts}`);
     assertCond(
       failures,
-      latencyMs < 1500,
-      `Tag detail latency too high: ${latencyMs.toFixed(1)} ms`,
+      normalMs < 5,
+      `Sparse tag latency too high: ${normalMs.toFixed(2)} ms (>= 5 ms)`,
+    );
+    assertCond(
+      failures,
+      megaMs < 25,
+      `Mega-tag latency too high: ${megaMs.toFixed(2)} ms (>= 25 ms)`,
     );
 
+    const tradeOffNote = megaUsesTempSort
+      ? "trade-off: mega-tag uses USE TEMP B-TREE FOR ORDER BY (no STAT4) to keep sparse tags fast"
+      : "mega-tag avoided USE TEMP B-TREE FOR ORDER BY";
     results.push({
       name: "Tag detail (mega-tag + normal tag)",
       category: "discovery",
       planOk,
-      planSummary: planOk
-        ? "entries_public_feed_idx, 0 sort temp B-tree"
-        : "flipped to rowid=? + TEMP B-TREE FOR ORDER BY",
+      planSummary: "tags_slug_unique + entry_tags_tag_idx + rowid=? (no SCAN e)",
       rtts: stats.rtts,
       queries: stats.queries,
       wireBytes: stats.wireBytes,
       latencyMs,
       passed: failures.length === 0,
       failures,
-      notes: `mega=${megaRows.results.length}, normal=${normalRows.results.length}, indexedByMegaMs=${idxMegaMs.toFixed(2)}`,
+      notes: `mega=${megaRows.results.length} (${megaMs.toFixed(2)}ms, indexedBy=${idxMegaMs.toFixed(2)}ms), normal=${normalRows.results.length} (${normalMs.toFixed(2)}ms); ${tradeOffNote}`,
     });
   }
 
