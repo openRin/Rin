@@ -14,6 +14,7 @@ import {
 import { Check, FileText } from "lucide-vue-next";
 import { computed } from "vue";
 import { formatDateTimeInTz } from "../lib/format-time.ts";
+import { entryPublicHref as buildEntryHref, resolveBrowserTimeZone } from "./helpers.ts";
 
 const props = defineProps<{
   comment: AdminCommentDTO;
@@ -34,19 +35,11 @@ const emit = defineEmits<{
 
 const { t } = useAdminI18n();
 
-const activeTimeZone = computed(() => {
-  if (props.timezone?.trim()) return props.timezone.trim();
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  } catch {
-    return "UTC";
-  }
-});
+const activeTimeZone = computed(() => resolveBrowserTimeZone(props.timezone));
 
-const entryPublicHref = computed(() => {
-  const slug = encodeURIComponent(props.comment.entrySlug);
-  return props.comment.entryType === "page" ? `/${slug}` : `/post/${slug}`;
-});
+const entryPublicHref = computed(() =>
+  buildEntryHref(props.comment.entrySlug, props.comment.entryType),
+);
 </script>
 
 <template>

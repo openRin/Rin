@@ -1,57 +1,27 @@
+import { getStorage, readStorageJson, writeStorageJson } from "./storage-util.ts";
+
 export const MAX_COMMENT_DRAFTS = 20;
 
-export function draftStorageKey(entryId: number): string {
-  return `rin-comment-drafts-${entryId}`;
-}
+export const draftStorageKey = (entryId: number): string => `rin-comment-drafts-${entryId}`;
+export const legacyDraftStorageKey = (entryId: number): string => `rin-comment-draft-${entryId}`;
+export const draftTargetKey = (parentId: number | null): string =>
+  parentId === null ? "root" : String(parentId);
 
-export function legacyDraftStorageKey(entryId: number): string {
-  return `rin-comment-draft-${entryId}`;
-}
-
-export function draftTargetKey(parentId: number | null): string {
-  return parentId === null ? "root" : String(parentId);
-}
-
-function getStorage(override?: Storage | null): Storage | null {
-  if (override !== undefined) return override;
-  try {
-    return typeof localStorage !== "undefined" ? localStorage : null;
-  } catch {
-    return null;
-  }
+function readObject(store: Storage, key: string): Record<string, unknown> | null {
+  const parsed = readStorageJson(store, key);
+  return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+    ? (parsed as Record<string, unknown>)
+    : null;
 }
 
 function readDraftMap(entryId: number, store: Storage): Record<string, string> {
-  try {
-    const raw = store.getItem(draftStorageKey(entryId));
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    const map: Record<string, string> = {};
-    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-      if (typeof value === "string" && value.length > 0) {
-        map[key] = value;
-      }
-    }
-    return map;
-  } catch {
-    return {};
+  const obj = readObject(store, draftStorageKey(entryId));
+  if (!obj) return {};
+  const map: Record<string, string> = {};
+  for (const [key, value] of Object.entries(obj)) {
+    if (typeof value === "string" && value.length > 0) map[key] = value;
   }
-}
-
-function readLegacyDraftObject(
-  entryId: number,
-  store: Storage,
-): Partial<Record<string, unknown>> | null {
-  try {
-    const raw = store.getItem(legacyDraftStorageKey(entryId));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-    return parsed as Partial<Record<string, unknown>>;
-  } catch {
-    return null;
-  }
+  return map;
 }
 
 export function loadCommentDraft(
@@ -65,7 +35,7 @@ export function loadCommentDraft(
   const map = readDraftMap(entryId, store);
   if (target in map) return map[target] ?? "";
   if (target === "root") {
-    const legacy = readLegacyDraftObject(entryId, store);
+    const legacy = readObject(store, legacyDraftStorageKey(entryId));
     if (legacy && typeof legacy.content === "string") return legacy.content;
   }
   return "";
@@ -81,11 +51,8 @@ export function saveCommentDraft(
   if (!store) return;
   const target = draftTargetKey(parentId);
   const map = readDraftMap(entryId, store);
-
-  if (!content) {
-    delete map[target];
-  } else {
-    delete map[target];
+  delete map[target];
+  if (content) {
     map[target] = content;
     const keys = Object.keys(map);
     while (keys.length > MAX_COMMENT_DRAFTS) {
@@ -93,19 +60,8 @@ export function saveCommentDraft(
       if (oldest) delete map[oldest];
     }
   }
-
-  try {
-    if (Object.keys(map).length === 0) {
-      store.removeItem(draftStorageKey(entryId));
-    } else {
-      store.setItem(draftStorageKey(entryId), JSON.stringify(map));
-    }
-    if (target === "root") {
-      store.removeItem(legacyDraftStorageKey(entryId));
-    }
-  } catch {
-    // Ignore storage quota or private-browsing errors
-  }
+  writeStorageJson(store, draftStorageKey(entryId), Object.keys(map).length > 0 ? map : null);
+  if (target === "root") writeStorageJson(store, legacyDraftStorageKey(entryId), null);
 }
 
 export function clearCommentDraft(
@@ -121,12 +77,10 @@ export function readLegacyGuestProfile(
   storage?: Storage | null,
 ): { guestName: string; guestEmail: string; guestWebsite: string } | null {
   const store = getStorage(storage);
-  if (!store) return null;
-  const legacy = readLegacyDraftObject(entryId, store);
+  const legacy = store ? readObject(store, legacyDraftStorageKey(entryId)) : null;
   if (!legacy) return null;
   const guestName = typeof legacy.guestName === "string" ? legacy.guestName : "";
   const guestEmail = typeof legacy.guestEmail === "string" ? legacy.guestEmail : "";
   const guestWebsite = typeof legacy.guestWebsite === "string" ? legacy.guestWebsite : "";
-  if (!guestName && !guestEmail && !guestWebsite) return null;
-  return { guestName, guestEmail, guestWebsite };
+  return guestName || guestEmail || guestWebsite ? { guestName, guestEmail, guestWebsite } : null;
 }

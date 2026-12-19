@@ -3,7 +3,6 @@ import {
   COMMENT_STATUSES,
   type CommentStatus,
   ModerateCommentSchema,
-  type StoredCommentsConfig,
 } from "@openrin/blog-core/contracts";
 import type { InferOutput } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
@@ -15,8 +14,13 @@ import { requirePermission } from "@openrin/server/auth";
 import { resolveTaskQueue } from "@openrin/server/bindings";
 import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
-import { parseIdParam, parseOptionalPagination, safeJsonParse } from "@openrin/server/utils";
+import { parseIdParam, parseOptionalPagination } from "@openrin/server/utils";
 import { enqueueApprovedCommentNotifications } from "./comment-notifications.ts";
+import {
+  parseIsoDateOrThrow,
+  resolveSiteOrigin,
+  syncCommentMediaRefs,
+} from "./comment-write-helpers.ts";
 import {
   type AdminCommentRow,
   type EntrySummaryRow,
@@ -25,7 +29,7 @@ import {
   sanitizeUrl,
 } from "./mappers.ts";
 import { registerAdminCommentWriteRoutes } from "./routes-admin-create.ts";
-import { DEFAULT_COMMENTS_CONFIG, normalizeCommentsConfig } from "./settings.ts";
+import { parseCommentsConfigJson } from "./settings.ts";
 
 export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
   const app = new Router<ServerEnv>();
@@ -92,9 +96,7 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
     ]);
     const total = Number((countRes?.results?.[0] as { total?: number } | undefined)?.total ?? 0);
     const cfgRow = cfgRes?.results?.[0] as { value_json?: string } | undefined;
-    const commentsCfg = normalizeCommentsConfig(
-      safeJsonParse<Partial<StoredCommentsConfig>>(cfgRow?.value_json, DEFAULT_COMMENTS_CONFIG),
-    );
+    const commentsCfg = parseCommentsConfigJson(cfgRow?.value_json);
     const items = ((result?.results ?? []) as AdminCommentRow[]).map((r) =>
       mapAdminCommentRow(r, commentsCfg),
     );
@@ -120,11 +122,10 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
         patch.guest_website = sanitizeUrl(input.guestWebsite) ?? "";
       }
       if (input.createdAt !== undefined) {
-        const parsedDate = new Date(input.createdAt);
-        if (Number.isNaN(parsedDate.getTime())) {
-          throw new AppError("VALIDATION_ERROR", 400, "comments.invalidModerationPayload");
-        }
-        patch.created_at = parsedDate.toISOString();
+        patch.created_at = parseIsoDateOrThrow(
+          input.createdAt,
+          "comments.invalidModerationPayload",
+        );
       }
       if (Object.keys(patch).length === 0) {
         throw new AppError("VALIDATION_ERROR", 400, "comments.invalidModerationPayload");
@@ -159,20 +160,15 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
         batchResults[updateOffset + 1] as D1Result<{ value_json?: string }> | undefined,
       );
       if (prevStatus === "pending" && updatedRow.status === "approved") {
-        const siteOrigin = c.env.SITE_ORIGIN?.trim() || new URL(c.req.url).origin;
-        await enqueueApprovedCommentNotifications(rawDb, c.env, [updatedRow.id], siteOrigin);
+        await enqueueApprovedCommentNotifications(
+          rawDb,
+          c.env,
+          [updatedRow.id],
+          resolveSiteOrigin(c.env.SITE_ORIGIN, c.req.url),
+        );
       }
       if (input.content !== undefined) {
-        await emit?.parallel(
-          "media:sync-references" as never,
-          {
-            db: rawDb,
-            refKind: "comment",
-            refId: updatedRow.id,
-            refLabel: `#${updatedRow.id}`,
-            texts: [updatedRow.content],
-          } as never,
-        );
+        await syncCommentMediaRefs(emit, rawDb, updatedRow.id, [updatedRow.content]);
       }
       setCacheScope(c, resourceCacheScope("comment", updatedRow.entry_id));
       return c.json({
@@ -214,16 +210,7 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
         } as never,
       )) as string[] | undefined) ?? [];
     if (extractedKeys.length > 0) {
-      await emit?.parallel(
-        "media:sync-references" as never,
-        {
-          db: rawDb,
-          refKind: "comment",
-          refId: id,
-          refLabel: "",
-          texts: [],
-        } as never,
-      );
+      await syncCommentMediaRefs(emit, rawDb, id, [], "");
     }
     setCacheScope(
       c,

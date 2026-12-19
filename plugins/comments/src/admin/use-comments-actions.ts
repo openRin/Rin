@@ -146,49 +146,56 @@ export function useCommentsActions(params: {
     });
   }
 
-  async function confirmBatchReject() {
-    const ok = await confirmDialog({
-      title: t("adminConfirm.batchRejectCommentsTitle"),
-      description: t("adminConfirm.batchRejectCommentsDesc", { count: batch.selectedCount.value }),
-      confirmLabel: t("adminComments.batchReject"),
-      cancelLabel: t("common.cancel"),
-      tone: "danger",
-    });
-    if (ok) await runBatch("reject");
-  }
+  const confirmDanger = async (
+    title: string,
+    description: string,
+    confirmLabel: string,
+    action: () => Promise<void>,
+  ) => {
+    if (
+      await confirmDialog({
+        title,
+        description,
+        confirmLabel,
+        cancelLabel: t("common.cancel"),
+        tone: "danger",
+      })
+    ) {
+      await action();
+    }
+  };
 
-  async function confirmBatchDelete() {
-    const ok = await confirmDialog({
-      title: t("adminConfirm.batchDeleteCommentsTitle"),
-      description: t("adminConfirm.batchDeleteCommentsDesc", { count: batch.selectedCount.value }),
-      confirmLabel: t("adminComments.batchDelete"),
-      cancelLabel: t("common.cancel"),
-      tone: "danger",
-    });
-    if (ok) await runBatch("delete");
-  }
+  const confirmBatchReject = () =>
+    confirmDanger(
+      t("adminConfirm.batchRejectCommentsTitle"),
+      t("adminConfirm.batchRejectCommentsDesc", { count: batch.selectedCount.value }),
+      t("adminComments.batchReject"),
+      () => runBatch("reject"),
+    );
 
-  async function confirmReject(c: AdminCommentDTO) {
-    const ok = await confirmDialog({
-      title: t("adminConfirm.rejectCommentTitle"),
-      description: t("adminConfirm.rejectCommentDesc", { author: c.authorName }),
-      confirmLabel: t("adminComments.reject"),
-      cancelLabel: t("common.cancel"),
-      tone: "danger",
-    });
-    if (ok) await moderate(c.id, "rejected");
-  }
+  const confirmBatchDelete = () =>
+    confirmDanger(
+      t("adminConfirm.batchDeleteCommentsTitle"),
+      t("adminConfirm.batchDeleteCommentsDesc", { count: batch.selectedCount.value }),
+      t("adminComments.batchDelete"),
+      () => runBatch("delete"),
+    );
 
-  async function confirmRemove(c: AdminCommentDTO) {
-    const ok = await confirmDialog({
-      title: t("adminConfirm.deleteCommentTitle"),
-      description: t("adminConfirm.deleteCommentDesc", { author: c.authorName }),
-      confirmLabel: t("common.delete"),
-      cancelLabel: t("common.cancel"),
-      tone: "danger",
-    });
-    if (ok) await remove(c.id);
-  }
+  const confirmReject = (c: AdminCommentDTO) =>
+    confirmDanger(
+      t("adminConfirm.rejectCommentTitle"),
+      t("adminConfirm.rejectCommentDesc", { author: c.authorName }),
+      t("adminComments.reject"),
+      () => moderate(c.id, "rejected"),
+    );
+
+  const confirmRemove = (c: AdminCommentDTO) =>
+    confirmDanger(
+      t("adminConfirm.deleteCommentTitle"),
+      t("adminConfirm.deleteCommentDesc", { author: c.authorName }),
+      t("common.delete"),
+      () => remove(c.id),
+    );
 
   const editingComment = ref<AdminCommentDTO | null>(null);
   const editContent = ref("");

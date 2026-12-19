@@ -1,3 +1,5 @@
+import { getStorage, readStorageJson, writeStorageJson } from "./storage-util.ts";
+
 export const COMMENT_GUEST_PROFILE_KEY = "rin-comment-guest-profile";
 
 export interface GuestCommentProfile {
@@ -6,40 +8,22 @@ export interface GuestCommentProfile {
   guestWebsite: string;
 }
 
-const EMPTY_GUEST_PROFILE: GuestCommentProfile = {
+const emptyProfile = (): GuestCommentProfile => ({
   guestName: "",
   guestEmail: "",
   guestWebsite: "",
-};
-
-function getStorage(override?: Storage | null): Storage | null {
-  if (override !== undefined) return override;
-  try {
-    return typeof localStorage !== "undefined" ? localStorage : null;
-  } catch {
-    return null;
-  }
-}
+});
 
 export function loadGuestProfile(storage?: Storage | null): GuestCommentProfile {
   const store = getStorage(storage);
-  if (!store) return { ...EMPTY_GUEST_PROFILE };
-  try {
-    const raw = store.getItem(COMMENT_GUEST_PROFILE_KEY);
-    if (!raw) return { ...EMPTY_GUEST_PROFILE };
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== "object") {
-      return { ...EMPTY_GUEST_PROFILE };
-    }
-    const record = parsed as Partial<Record<keyof GuestCommentProfile, unknown>>;
-    return {
-      guestName: typeof record.guestName === "string" ? record.guestName : "",
-      guestEmail: typeof record.guestEmail === "string" ? record.guestEmail : "",
-      guestWebsite: typeof record.guestWebsite === "string" ? record.guestWebsite : "",
-    };
-  } catch {
-    return { ...EMPTY_GUEST_PROFILE };
-  }
+  const parsed = store ? readStorageJson(store, COMMENT_GUEST_PROFILE_KEY) : null;
+  if (!parsed || typeof parsed !== "object") return emptyProfile();
+  const rec = parsed as Partial<Record<keyof GuestCommentProfile, unknown>>;
+  return {
+    guestName: typeof rec.guestName === "string" ? rec.guestName : "",
+    guestEmail: typeof rec.guestEmail === "string" ? rec.guestEmail : "",
+    guestWebsite: typeof rec.guestWebsite === "string" ? rec.guestWebsite : "",
+  };
 }
 
 export function saveGuestProfile(
@@ -53,13 +37,6 @@ export function saveGuestProfile(
     guestEmail: (profile.guestEmail ?? "").trim(),
     guestWebsite: (profile.guestWebsite ?? "").trim(),
   };
-  try {
-    if (!normalized.guestName && !normalized.guestEmail && !normalized.guestWebsite) {
-      store.removeItem(COMMENT_GUEST_PROFILE_KEY);
-    } else {
-      store.setItem(COMMENT_GUEST_PROFILE_KEY, JSON.stringify(normalized));
-    }
-  } catch {
-    // Ignore storage quota or private-browsing errors
-  }
+  const hasAny = normalized.guestName || normalized.guestEmail || normalized.guestWebsite;
+  writeStorageJson(store, COMMENT_GUEST_PROFILE_KEY, hasAny ? normalized : null);
 }

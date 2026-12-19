@@ -9,6 +9,29 @@ import {
   toPaginatedPayload,
 } from "@openrin/server/mcp-helpers";
 
+const STATUS_ENUM = { type: "string", enum: ["pending", "approved", "rejected"] } as const;
+const COMMENT_STR_FIELDS = ["guestName", "guestEmail", "guestWebsite", "status", "createdAt"];
+const UPDATE_STR_FIELDS = ["content", ...COMMENT_STR_FIELDS];
+
+function pickOptionalStrings(
+  args: Record<string, unknown>,
+  keys: readonly string[],
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const key of keys) {
+    const val = str(args[key]);
+    if (val !== undefined) out[key] = val;
+  }
+  return out;
+}
+
+const AUTHOR_SCHEMA = {
+  guestName: { type: "string" },
+  guestEmail: { type: "string" },
+  guestWebsite: { type: "string" },
+  status: STATUS_ENUM,
+};
+
 export const COMMENTS_MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "list_comments",
@@ -16,8 +39,8 @@ export const COMMENTS_MCP_TOOLS: readonly McpToolDefinition[] = [
     inputSchema: {
       type: "object",
       properties: {
-        status: { type: "string", enum: ["pending", "approved", "rejected"] },
-        entryId: { type: "integer", description: "Optional entry ID filter." },
+        status: STATUS_ENUM,
+        entryId: { type: "integer", description: "Filter by entry ID." },
         ...paginationProps(100),
       },
     },
@@ -41,19 +64,15 @@ export const COMMENTS_MCP_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "create_comment",
-    description:
-      "Create/import a comment on an entry (useful for migration and sync; bypasses Turnstile).",
+    description: "Create or import a comment on an entry (bypasses Turnstile).",
     inputSchema: {
       type: "object",
       properties: {
         entryId: { type: "integer" },
         content: { type: "string" },
         parentId: { type: ["integer", "null"] },
-        guestName: { type: "string" },
-        guestEmail: { type: "string" },
-        guestWebsite: { type: "string" },
-        status: { type: "string", enum: ["pending", "approved", "rejected"] },
-        createdAt: { type: "string", description: "Optional ISO-8601 timestamp for migration" },
+        ...AUTHOR_SCHEMA,
+        createdAt: { type: "string", description: "Optional ISO-8601 timestamp." },
       },
       required: ["entryId", "content"],
     },
@@ -66,26 +85,19 @@ export const COMMENTS_MCP_TOOLS: readonly McpToolDefinition[] = [
         entryId: num(a.entryId) ?? 0,
         content: str(a.content) ?? "",
         ...(a.parentId !== undefined ? { parentId: num(a.parentId) ?? null } : {}),
-        ...(str(a.guestName) !== undefined ? { guestName: str(a.guestName) } : {}),
-        ...(str(a.guestEmail) !== undefined ? { guestEmail: str(a.guestEmail) } : {}),
-        ...(str(a.guestWebsite) !== undefined ? { guestWebsite: str(a.guestWebsite) } : {}),
-        ...(str(a.status) !== undefined ? { status: str(a.status) } : {}),
-        ...(str(a.createdAt) !== undefined ? { createdAt: str(a.createdAt) } : {}),
+        ...pickOptionalStrings(a, COMMENT_STR_FIELDS),
       },
     })),
   },
   {
     name: "update_comment",
-    description: "Update a comment's content, status, author info, or createdAt timestamp by ID.",
+    description: "Update comment content, status, author info, or createdAt.",
     inputSchema: {
       type: "object",
       properties: {
         id: { type: "integer" },
         content: { type: "string" },
-        status: { type: "string", enum: ["pending", "approved", "rejected"] },
-        guestName: { type: "string" },
-        guestEmail: { type: "string" },
-        guestWebsite: { type: "string" },
+        ...AUTHOR_SCHEMA,
         createdAt: { type: "string" },
       },
       required: ["id"],
@@ -95,14 +107,7 @@ export const COMMENTS_MCP_TOOLS: readonly McpToolDefinition[] = [
     execute: mcpApiExec(true, (a) => ({
       path: `/v1/admin/comments/${num(a.id) ?? 0}`,
       method: "PATCH",
-      body: {
-        ...(str(a.content) !== undefined ? { content: str(a.content) } : {}),
-        ...(str(a.status) !== undefined ? { status: str(a.status) } : {}),
-        ...(str(a.guestName) !== undefined ? { guestName: str(a.guestName) } : {}),
-        ...(str(a.guestEmail) !== undefined ? { guestEmail: str(a.guestEmail) } : {}),
-        ...(str(a.guestWebsite) !== undefined ? { guestWebsite: str(a.guestWebsite) } : {}),
-        ...(str(a.createdAt) !== undefined ? { createdAt: str(a.createdAt) } : {}),
-      },
+      body: pickOptionalStrings(a, UPDATE_STR_FIELDS),
     })),
   },
   {
@@ -110,10 +115,7 @@ export const COMMENTS_MCP_TOOLS: readonly McpToolDefinition[] = [
     description: "Approve or reject a comment by ID.",
     inputSchema: {
       type: "object",
-      properties: {
-        id: { type: "integer" },
-        status: { type: "string", enum: ["pending", "approved", "rejected"] },
-      },
+      properties: { id: { type: "integer" }, status: STATUS_ENUM },
       required: ["id", "status"],
     },
     mutating: true,

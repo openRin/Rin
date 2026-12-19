@@ -26,15 +26,12 @@ import {
 import {
   buildCreatedCommentDto,
   insertCommentRow,
+  pickEntryTitle,
   resolveSiteOrigin,
 } from "./comment-write-helpers.ts";
 import { resolveCommentAvatar } from "./gravatar.ts";
 import { mapPublicCommentRow, type PublicCommentRow, sanitizeUrl } from "./mappers.ts";
-import {
-  DEFAULT_COMMENTS_CONFIG,
-  normalizeCommentsConfig,
-  type StoredCommentsConfig,
-} from "./settings.ts";
+import { parseCommentsConfigJson } from "./settings.ts";
 
 export function createPublicCommentsRoutes(
   getTurnstile?: () => TurnstileService | undefined,
@@ -60,9 +57,7 @@ export function createPublicCommentsRoutes(
         .bind(BLOG_SETTING_KEYS.COMMENTS_CONFIG),
     ]);
     const cfgRow = cfgRes?.results?.[0] as { value_json?: string } | undefined;
-    const commentsCfg = normalizeCommentsConfig(
-      safeJsonParse<Partial<StoredCommentsConfig>>(cfgRow?.value_json, DEFAULT_COMMENTS_CONFIG),
-    );
+    const commentsCfg = parseCommentsConfigJson(cfgRow?.value_json);
     const rows = (rowsRes?.results ?? []) as PublicCommentRow[];
 
     return c.json({ items: rows.map((r) => mapPublicCommentRow(r, commentsCfg)) });
@@ -188,18 +183,10 @@ export function createPublicCommentsRoutes(
         locale: string;
         title: string;
       }>;
-      const entryTitle =
-        entryTranslations
-          .find((tr) => tr.locale === defaultLocale && tr.title.trim())
-          ?.title.trim() ||
-        entryTranslations.find((tr) => tr.title.trim())?.title.trim() ||
-        entry.slug;
+      const entryTitle = pickEntryTitle(entryTranslations, defaultLocale, entry.slug);
 
-      const commentsCfg = normalizeCommentsConfig(
-        safeJsonParse<Partial<StoredCommentsConfig>>(
-          settingsMap.get(BLOG_SETTING_KEYS.COMMENTS_CONFIG),
-          DEFAULT_COMMENTS_CONFIG,
-        ),
+      const commentsCfg = parseCommentsConfigJson(
+        settingsMap.get(BLOG_SETTING_KEYS.COMMENTS_CONFIG),
       );
 
       const ip =

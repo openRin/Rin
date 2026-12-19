@@ -4,7 +4,6 @@ import {
   BatchCommentsSchema,
   BLOG_SETTING_KEYS,
   type CommentStatus,
-  type StoredCommentsConfig,
 } from "@openrin/blog-core/contracts";
 import type { InferOutput } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
@@ -15,16 +14,17 @@ import type { ServerEnv } from "@openrin/server";
 import { resolveTaskQueue } from "@openrin/server/bindings";
 import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
-import { safeJsonParse } from "@openrin/server/utils";
 import { enqueueApprovedCommentNotifications } from "./comment-notifications.ts";
 import {
   buildCreatedCommentDto,
+  inPlaceholders,
   insertCommentRow,
+  parseIsoDateOrThrow,
   resolveSiteOrigin,
 } from "./comment-write-helpers.ts";
 import { resolveCommentAvatar } from "./gravatar.ts";
 import { sanitizeUrl } from "./mappers.ts";
-import { DEFAULT_COMMENTS_CONFIG, normalizeCommentsConfig } from "./settings.ts";
+import { parseCommentsConfigJson } from "./settings.ts";
 
 export function registerAdminCommentWriteRoutes(
   app: Router<ServerEnv>,
@@ -48,14 +48,14 @@ export function registerAdminCommentWriteRoutes(
         const detachStmts = chunks.map((chunk) =>
           rawDb
             .prepare(
-              `UPDATE comments SET parent_id = NULL WHERE parent_id IN (${chunk.map(() => "?").join(", ")})`,
+              `UPDATE comments SET parent_id = NULL WHERE parent_id IN (${inPlaceholders(chunk.length)})`,
             )
             .bind(...chunk),
         );
         const deleteStmts = chunks.map((chunk) =>
           rawDb
             .prepare(
-              `DELETE FROM comments WHERE id IN (${chunk.map(() => "?").join(", ")}) RETURNING id, entry_id`,
+              `DELETE FROM comments WHERE id IN (${inPlaceholders(chunk.length)}) RETURNING id, entry_id`,
             )
             .bind(...chunk),
         );
@@ -68,7 +68,7 @@ export function registerAdminCommentWriteRoutes(
           ? chunks.map((chunk) =>
               rawDb
                 .prepare(
-                  `SELECT id FROM comments WHERE status = 'pending' AND id IN (${chunk.map(() => "?").join(", ")})`,
+                  `SELECT id FROM comments WHERE status = 'pending' AND id IN (${inPlaceholders(chunk.length)})`,
                 )
                 .bind(...chunk),
             )
@@ -76,7 +76,7 @@ export function registerAdminCommentWriteRoutes(
         const updateStmts = chunks.map((chunk) =>
           rawDb
             .prepare(
-              `UPDATE comments SET status = ?, updated_at = ? WHERE id IN (${chunk.map(() => "?").join(", ")}) RETURNING id, entry_id`,
+              `UPDATE comments SET status = ?, updated_at = ? WHERE id IN (${inPlaceholders(chunk.length)}) RETURNING id, entry_id`,
             )
             .bind(targetStatus, nowIso, ...chunk),
         );
@@ -110,7 +110,7 @@ export function registerAdminCommentWriteRoutes(
             chunkArray(affectedIds, 80).map((chunk) =>
               rawDb
                 .prepare(
-                  `DELETE FROM media_references WHERE ref_kind = 'comment' AND ref_id IN (${chunk.map(() => "?").join(", ")})`,
+                  `DELETE FROM media_references WHERE ref_kind = 'comment' AND ref_id IN (${inPlaceholders(chunk.length)})`,
                 )
                 .bind(...chunk),
             ),
@@ -143,15 +143,10 @@ export function registerAdminCommentWriteRoutes(
     const user = c.get("user")!;
     const input = c.req.valid<InferOutput<typeof AdminCreateCommentSchema>>("json");
 
-    let createdAtIso = new Date().toISOString();
-    if (input.createdAt) {
-      const parsedDate = new Date(input.createdAt);
-      if (Number.isNaN(parsedDate.getTime())) {
-        throw new AppError("VALIDATION_ERROR", 400, "comments.invalidPayload");
-      }
-      createdAtIso = parsedDate.toISOString();
-    }
     const nowIso = new Date().toISOString();
+    const createdAtIso = input.createdAt
+      ? parseIsoDateOrThrow(input.createdAt, "comments.invalidPayload")
+      : nowIso;
 
     const lookupStmts: D1PreparedStatement[] = [
       rawDb.prepare("SELECT id, slug FROM entries WHERE id = ? LIMIT 1").bind(input.entryId),
@@ -171,9 +166,7 @@ export function registerAdminCommentWriteRoutes(
       throw new AppError("NOT_FOUND", 404, "entries.notFound");
     }
     const cfgRow = lookupRes[1]?.results?.[0] as { value_json?: string } | undefined;
-    const commentsCfg = normalizeCommentsConfig(
-      safeJsonParse<Partial<StoredCommentsConfig>>(cfgRow?.value_json, DEFAULT_COMMENTS_CONFIG),
-    );
+    const commentsCfg = parseCommentsConfigJson(cfgRow?.value_json);
     if (input.parentId !== null) {
       const parentRow = lookupRes[2]?.results?.[0] as
         | { id?: number; entry_id?: number }
