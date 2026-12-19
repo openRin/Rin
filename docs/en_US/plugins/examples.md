@@ -1,10 +1,24 @@
 # Plugin Examples
 
-These three end-to-end examples align directly with Rin's actual kernel and SDKs, covering full-stack CRUD, Queue-driven async work, and Admin settings sections with `<cf-live>` fragments.
+Four end-to-end examples matching Rin's real kernel and SDK APIs, from a full-stack plugin down to async queues, settings sections, and live edge fragments.
+
+| Example | Capabilities | Scope |
+| :--- | :--- | :---: |
+| [Example 1: Full-Stack Guestbook](#example-1-full-stack-guestbook-plugin) | `rin.plugin.json`, D1 migrations, `configSchema`, REST API, declarative resource, MCP, SSR page & zero-Vue island | Full |
+| [Example 2: Queue-Driven Async Plugin](#example-2-queue-driven-async-plugin-10ms-cpu-budget) | `entry:after-publish` + `TASK_QUEUE` + idempotent consumer (within 10ms CPU budget) | Intermediate |
+| [Example 3: Admin Settings Section](#example-3-admin-settings-section) | `admin:settings-sections` + `createJsonSettingsSection` (with secret masking) | Focused |
+| [Example 4: `<cf-live>` Dynamic Fragment](#example-4-cf-live-dynamic-fragment) | `@openrin/edge-core/live` + `sanitizeRenderedHtml` inside cached static pages | Focused |
 
 ## Example 1: Full-Stack Guestbook Plugin
 
-A complete full-stack plugin typically includes `rin.plugin.json`, D1 migrations, server routes + declarative Admin resources, optional MCP tools, SSR pages/slots, a zero-Vue client island, and a config schema.
+| File | Responsibility |
+| :--- | :--- |
+| `rin.plugin.json` | Declares `manifestVersion: 2`, entrypoints, and `serverCapabilities` |
+| `src/server.ts` | Mounts `/v1/guestbook` (externally `/api/v1/guestbook`), declarative Admin table & optional MCP tool |
+| `src/migrations.ts` | Creates `guestbook_messages` table and query index |
+| `src/config.ts` | Defines `PluginConfigSchema` (including a masked `secret` field) |
+| `src/ssr.tsx` | Registers `/guestbook` nav item, SSR page, and entry footer slot |
+| `src/island.ts` | Zero-Vue vanilla DOM submission form island |
 
 ### 1.1 Manifest `rin.plugin.json`
 
@@ -39,56 +53,7 @@ A complete full-stack plugin typically includes `rin.plugin.json`, D1 migrations
 }
 ```
 
-### 1.2 D1 SQL Migration `src/migrations.ts`
-
-```ts
-import type { PluginMigration } from "@openrin/plugin-kernel/server";
-
-export const GUESTBOOK_MIGRATIONS: readonly PluginMigration[] = [
-  {
-    name: "001_init",
-    ownedTables: ["guestbook_messages"],
-    sql: `
-      CREATE TABLE IF NOT EXISTS guestbook_messages (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        author TEXT NOT NULL,
-        content TEXT NOT NULL,
-        status TEXT NOT NULL DEFAULT 'approved',
-        created_at TEXT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_guestbook_status_created
-        ON guestbook_messages (status, created_at DESC);
-    `,
-  },
-];
-
-export default GUESTBOOK_MIGRATIONS;
-```
-
-### 1.3 Config Schema `src/config.ts`
-
-```ts
-import type { PluginConfigSchema } from "@openrin/plugin-kernel/schema";
-
-export const GUESTBOOK_CONFIG_SCHEMA: PluginConfigSchema = [
-  {
-    key: "requireApproval",
-    label: "Require moderation before publishing",
-    type: "boolean",
-    defaultValue: false,
-  },
-  {
-    key: "webhookSecret",
-    label: "Notification Webhook Secret",
-    type: "secret",
-    description: "Stored securely; masked as •••••••• when read back",
-  },
-];
-
-export default GUESTBOOK_CONFIG_SCHEMA;
-```
-
-### 1.4 Server Entrypoint `src/server.ts`
+### 1.2 Server Entrypoint `src/server.ts`
 
 ```ts
 import { v } from "@openrin/contracts";
@@ -153,7 +118,7 @@ export default defineServerPlugin<{ requireApproval?: boolean }>({
 
     ctx.onDispose(router.route("/v1/guestbook", app as unknown as Router));
 
-    // Optional: auto-generate Admin CRUD UI via @openrin/edge-core/resources
+    // Optional: auto-generate Admin CRUD via @openrin/edge-core/resources
     ctx.inject(["resources"], (resCtx) => {
       const resources = resCtx.require("resources") as ResourceRuntimeService;
       resCtx.onDispose(
@@ -179,7 +144,7 @@ export default defineServerPlugin<{ requireApproval?: boolean }>({
       );
     });
 
-    // Optional: expose read-only tool when mcp plugin is enabled
+    // Optional: expose read-only MCP tool when mcp plugin is enabled
     ctx.inject(["mcp"], (mcpCtx) => {
       const mcp = mcpCtx.require("mcp");
       mcpCtx.onDispose(
@@ -195,13 +160,69 @@ export default defineServerPlugin<{ requireApproval?: boolean }>({
   },
 
   async onUninstall({ kv }) {
-    // Host automatically drops ownedTables & KV; perform any extra cleanup here
+    // Host drops ownedTables and KV automatically; run any extra cleanup here
     await kv.delete("last_sync_at");
   },
 });
 ```
 
-### 1.5 SSR Entrypoint `src/ssr.tsx`
+<details>
+<summary>1.3 D1 Migrations `src/migrations.ts`</summary>
+
+```ts
+import type { PluginMigration } from "@openrin/plugin-kernel/server";
+
+export const GUESTBOOK_MIGRATIONS: readonly PluginMigration[] = [
+  {
+    name: "001_init",
+    ownedTables: ["guestbook_messages"],
+    sql: `
+      CREATE TABLE IF NOT EXISTS guestbook_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        author TEXT NOT NULL,
+        content TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'approved',
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_guestbook_status_created
+        ON guestbook_messages (status, created_at DESC);
+    `,
+  },
+];
+
+export default GUESTBOOK_MIGRATIONS;
+```
+
+</details>
+
+<details>
+<summary>1.4 Config Schema `src/config.ts`</summary>
+
+```ts
+import type { PluginConfigSchema } from "@openrin/plugin-kernel/schema";
+
+export const GUESTBOOK_CONFIG_SCHEMA: PluginConfigSchema = [
+  {
+    key: "requireApproval",
+    label: "Require moderation before publishing",
+    type: "boolean",
+    defaultValue: false,
+  },
+  {
+    key: "webhookSecret",
+    label: "Notification Webhook Secret",
+    type: "secret",
+    description: "Stored securely; masked as •••••••• when read back",
+  },
+];
+
+export default GUESTBOOK_CONFIG_SCHEMA;
+```
+
+</details>
+
+<details>
+<summary>1.5 SSR Entrypoint `src/ssr.tsx`</summary>
 
 ```tsx
 /** @jsxImportSource @openrin/jsx */
@@ -296,7 +317,10 @@ export default defineSsrPlugin({
 });
 ```
 
-### 1.6 Zero-Vue Client Island `src/island.ts`
+</details>
+
+<details>
+<summary>1.6 Zero-Vue Client Island `src/island.ts`</summary>
 
 ```ts
 import { el, showToast } from "@openrin/ui/dom";
@@ -328,7 +352,7 @@ export function mount(container: HTMLElement, _props: GuestbookIslandProps): voi
         ev.preventDefault();
         submitBtn.setAttribute("disabled", "true");
         try {
-          const res = await fetch("/v1/guestbook", {
+          const res = await fetch("/api/v1/guestbook", {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({
@@ -356,11 +380,13 @@ export function mount(container: HTMLElement, _props: GuestbookIslandProps): voi
 }
 ```
 
+</details>
+
 ---
 
 ## Example 2: Queue-Driven Async Plugin (10ms CPU Budget)
 
-Cloudflare Workers Free Tier enforces a **10ms CPU time** limit per HTTP request. Heavy work (AI inference, external webhooks, search reindexing) must never use `waitUntil`; instead, enqueue to `TASK_QUEUE` via `@openrin/server/task-queue` and process it in an idempotent consumer.
+Cloudflare Workers Free Tier limits each HTTP request to **10ms of CPU time**. Heavy work (AI inference, outbound webhooks, search reindexing) must never use `waitUntil`—enqueue a task to `TASK_QUEUE` via `@openrin/server/task-queue` and process it idempotently.
 
 ```mermaid
 sequenceDiagram
@@ -370,12 +396,12 @@ sequenceDiagram
   participant Consumer as "Queue Consumer"
   participant Store as "D1 + Static Page Cache / Cache Epoch"
 
-  Client->>Worker: "POST /v1/entries/:id/publish"
+  Client->>Worker: "POST /api/v1/entries/:id/publish"
   Worker->>Worker: "Emit entry:after-publish"
   Worker->>Queue: "enqueueTask(env, { type, data })"
   Worker-->>Client: "200 OK (< 5ms CPU)"
-  Queue->>Consumer: "Deliver single message"
-  Consumer->>Store: "Idempotency check -> Update D1 / bump cache_epoch"
+  Queue->>Consumer: "Deliver single task"
+  Consumer->>Store: "Idempotency check -> write D1 / bump cache_epoch"
 ```
 
 ### `rin.plugin.json`
@@ -409,7 +435,7 @@ export default defineServerPlugin({
     const queue = ctx.require("queue");
     const kv = ctx.require("db").kv("publish-ping");
 
-    // 1. Subscribe to publish event: enqueue only, no heavy I/O in HTTP handler
+    // 1. Subscribe to publish event: enqueue only, no blocking I/O
     ctx.on("entry:after-publish", async (payload) => {
       if (!payload.env) return;
       await enqueueTask(payload.env as unknown as RinEnv, {
@@ -418,7 +444,7 @@ export default defineServerPlugin({
       });
     });
 
-    // 2. Register an idempotent Queue consumer
+    // 2. Register idempotent Queue consumer
     ctx.onDispose(
       queue.register("publish-ping:notify", async (data) => {
         const entryId = Number(data.entryId);
@@ -438,11 +464,9 @@ export default defineServerPlugin({
 
 ---
 
-## Example 3: Admin Settings Section + `<cf-live>` Fragment
+## Example 3: Admin Settings Section
 
-Use `admin:settings-sections` to integrate plugin settings into Rin's native Settings API (`GET/PATCH /v1/admin/settings`) with automatic secret masking, and use `@openrin/edge-core/live` for live-updating fragments on statically cached pages.
-
-### 3.1 Registering an `AdminSettingsSection`
+To plug settings into Rin's unified **Settings Center** (`GET/PATCH /api/v1/admin/settings`, see [Admin Console](/en/sdk/plugins/admin-console)) with automatic secret masking, use `admin:settings-sections` and `createJsonSettingsSection`.
 
 Declare the event in `rin.plugin.json` for AOT activation:
 
@@ -454,7 +478,7 @@ Declare the event in `rin.plugin.json` for AOT activation:
 }
 ```
 
-Then register the section in `src/server.ts` using `createJsonSettingsSection`:
+Then register the section in `src/server.ts`:
 
 ```ts
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
@@ -486,9 +510,11 @@ export default defineServerPlugin({
 });
 ```
 
-### 3.2 Registering & Rendering a `<cf-live>` Fragment
+---
 
-Register the fragment on `LiveEngineService` with `sanitizeRenderedHtml` from `@openrin/markdown/edge`:
+## Example 4: `<cf-live>` Dynamic Fragment
+
+To refresh live data inside cached static pages, register a fragment with `@openrin/edge-core/live` and sanitize output via `sanitizeRenderedHtml` (`@openrin/markdown/edge`):
 
 ```ts
 import { LiveEngineService } from "@openrin/edge-core/live";
@@ -507,7 +533,7 @@ live.fragment("guestbook:stats", {
 });
 ```
 
-Render `<cf-live>` in SSR; `/_live/boot.js` automatically batches requests to `POST /_live/batch` (or cacheable `GET /_live/f`):
+Render `<cf-live>` inside your SSR template; `/_live/boot.js` automatically batches requests to `POST /_live/batch` or cacheable `GET /_live/f`:
 
 ```tsx
 <cf-live name="guestbook:stats" trigger="idle">

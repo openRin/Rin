@@ -1,10 +1,24 @@
 # 插件开发实战示例
 
-本文提供三个可直接对齐 Rin 真实内核与 SDK 的端到端插件示例，涵盖全栈 CRUD、Queue 异步任务以及管理后台设置片段与 `<cf-live>` 动态片段。
+本文提供四个对齐 Rin 真实内核与 SDK 的端到端示例，从完整全栈插件到异步队列、系统设置区块与动态片段。
+
+| 示例 | 核心能力 | 难度 |
+| :--- | :--- | :---: |
+| [示例 1：全栈留言板（Guestbook）](#示例-1全栈留言板插件guestbook) | `rin.plugin.json`、D1 迁移、`configSchema`、REST API、声明式资源、MCP、SSR 页面与零框架 Island | 完整 |
+| [示例 2：Queue 异步插件](#示例-2queue-驱动的异步插件10ms-cpu-约束) | `entry:after-publish` + `TASK_QUEUE` + 幂等消费者（严守 10ms CPU 预算） | 进阶 |
+| [示例 3：管理后台设置区块](#示例-3管理后台设置区块) | `admin:settings-sections` + `createJsonSettingsSection`（含密钥脱敏） | 轻量 |
+| [示例 4：`<cf-live>` 动态片段](#示例-4cf-live-动态片段) | `@openrin/edge-core/live` + `sanitizeRenderedHtml` 在缓存页内局部刷新 | 轻量 |
 
 ## 示例 1：全栈留言板插件（Guestbook）
 
-一个完整的全栈插件通常包含：`rin.plugin.json`、D1 迁移、服务端路由与声明式后台资源、可选 MCP 工具、SSR 页面与插槽、零框架客户端岛屿以及配置 Schema。
+| 文件 | 职责 |
+| :--- | :--- |
+| `rin.plugin.json` | 声明 `manifestVersion: 2`、各运行时入口与 `serverCapabilities` |
+| `src/server.ts` | 挂载 `/v1/guestbook`（外部 `/api/v1/guestbook`）、声明式后台表格与可选 MCP 工具 |
+| `src/migrations.ts` | 创建 `guestbook_messages` 表与查询索引 |
+| `src/config.ts` | 定义后台自动生成表单的 `PluginConfigSchema`（含 `secret` 脱敏字段） |
+| `src/ssr.tsx` | 注册 `/guestbook` 导航、SSR 页面与文章详情底部插槽 |
+| `src/island.ts` | 零 Vue 原生 DOM 留言提交表单交互岛 |
 
 ### 1.1 清单文件 `rin.plugin.json`
 
@@ -39,56 +53,7 @@
 }
 ```
 
-### 1.2 D1 数据库迁移 `src/migrations.ts`
-
-```ts
-import type { PluginMigration } from "@openrin/plugin-kernel/server";
-
-export const GUESTBOOK_MIGRATIONS: readonly PluginMigration[] = [
-  {
-    name: "001_init",
-    ownedTables: ["guestbook_messages"],
-    sql: `
-      CREATE TABLE IF NOT EXISTS guestbook_messages (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        author TEXT NOT NULL,
-        content TEXT NOT NULL,
-        status TEXT NOT NULL DEFAULT 'approved',
-        created_at TEXT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_guestbook_status_created
-        ON guestbook_messages (status, created_at DESC);
-    `,
-  },
-];
-
-export default GUESTBOOK_MIGRATIONS;
-```
-
-### 1.3 配置 Schema `src/config.ts`
-
-```ts
-import type { PluginConfigSchema } from "@openrin/plugin-kernel/schema";
-
-export const GUESTBOOK_CONFIG_SCHEMA: PluginConfigSchema = [
-  {
-    key: "requireApproval",
-    label: "Require moderation before publishing",
-    type: "boolean",
-    defaultValue: false,
-  },
-  {
-    key: "webhookSecret",
-    label: "Notification Webhook Secret",
-    type: "secret",
-    description: "Stored securely; masked as •••••••• when read back",
-  },
-];
-
-export default GUESTBOOK_CONFIG_SCHEMA;
-```
-
-### 1.4 服务端入口 `src/server.ts`
+### 1.2 服务端入口 `src/server.ts`
 
 ```ts
 import { v } from "@openrin/contracts";
@@ -201,7 +166,63 @@ export default defineServerPlugin<{ requireApproval?: boolean }>({
 });
 ```
 
-### 1.5 SSR 入口 `src/ssr.tsx`
+<details>
+<summary>1.3 D1 数据库迁移 `src/migrations.ts`</summary>
+
+```ts
+import type { PluginMigration } from "@openrin/plugin-kernel/server";
+
+export const GUESTBOOK_MIGRATIONS: readonly PluginMigration[] = [
+  {
+    name: "001_init",
+    ownedTables: ["guestbook_messages"],
+    sql: `
+      CREATE TABLE IF NOT EXISTS guestbook_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        author TEXT NOT NULL,
+        content TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'approved',
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_guestbook_status_created
+        ON guestbook_messages (status, created_at DESC);
+    `,
+  },
+];
+
+export default GUESTBOOK_MIGRATIONS;
+```
+
+</details>
+
+<details>
+<summary>1.4 配置 Schema `src/config.ts`</summary>
+
+```ts
+import type { PluginConfigSchema } from "@openrin/plugin-kernel/schema";
+
+export const GUESTBOOK_CONFIG_SCHEMA: PluginConfigSchema = [
+  {
+    key: "requireApproval",
+    label: "Require moderation before publishing",
+    type: "boolean",
+    defaultValue: false,
+  },
+  {
+    key: "webhookSecret",
+    label: "Notification Webhook Secret",
+    type: "secret",
+    description: "Stored securely; masked as •••••••• when read back",
+  },
+];
+
+export default GUESTBOOK_CONFIG_SCHEMA;
+```
+
+</details>
+
+<details>
+<summary>1.5 SSR 入口 `src/ssr.tsx`</summary>
 
 ```tsx
 /** @jsxImportSource @openrin/jsx */
@@ -296,7 +317,10 @@ export default defineSsrPlugin({
 });
 ```
 
-### 1.6 零框架客户端岛屿 `src/island.ts`
+</details>
+
+<details>
+<summary>1.6 零框架客户端岛屿 `src/island.ts`</summary>
 
 ```ts
 import { el, showToast } from "@openrin/ui/dom";
@@ -328,7 +352,7 @@ export function mount(container: HTMLElement, _props: GuestbookIslandProps): voi
         ev.preventDefault();
         submitBtn.setAttribute("disabled", "true");
         try {
-          const res = await fetch("/v1/guestbook", {
+          const res = await fetch("/api/v1/guestbook", {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({
@@ -356,6 +380,8 @@ export function mount(container: HTMLElement, _props: GuestbookIslandProps): voi
 }
 ```
 
+</details>
+
 ---
 
 ## 示例 2：Queue 驱动的异步插件（10ms CPU 约束）
@@ -370,7 +396,7 @@ sequenceDiagram
   participant Consumer as "Queue Consumer"
   participant Store as "D1 + Static Page Cache / Cache Epoch"
 
-  Client->>Worker: "POST /v1/entries/:id/publish"
+  Client->>Worker: "POST /api/v1/entries/:id/publish"
   Worker->>Worker: "触发 entry:after-publish 事件"
   Worker->>Queue: "enqueueTask(env, { type, data })"
   Worker-->>Client: "200 OK (耗时 < 5ms CPU)"
@@ -438,11 +464,9 @@ export default defineServerPlugin({
 
 ---
 
-## 示例 3：管理后台设置区块 + `<cf-live>` 动态片段
+## 示例 3：管理后台设置区块
 
-当需要把插件设置整合进 Rin 原生的 **设置中心**（`GET/PATCH /v1/admin/settings`）并支持密钥脱敏时，可以使用 `admin:settings-sections`；当需要在静态缓存页面上局部刷新实时数据时，可以使用 `@openrin/edge-core/live`。
-
-### 3.1 注册 `AdminSettingsSection`
+当需要把插件设置整合进 Rin 原生的 **设置中心**（`GET/PATCH /api/v1/admin/settings`，参见 [Admin Console 平台插件](/sdk/plugins/admin-console)）并自动脱敏密钥时，使用 `admin:settings-sections` 与 `createJsonSettingsSection`。
 
 首先在 `rin.plugin.json` 中声明事件以触发 AOT 激活：
 
@@ -454,7 +478,7 @@ export default defineServerPlugin({
 }
 ```
 
-然后在 `src/server.ts` 中使用 `createJsonSettingsSection`：
+然后在 `src/server.ts` 中注册：
 
 ```ts
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
@@ -486,9 +510,11 @@ export default defineServerPlugin({
 });
 ```
 
-### 3.2 注册与渲染 `<cf-live>` 片段
+---
 
-在 Edge 入口通过 `@openrin/edge-core/live` 注册片段（配合 `@openrin/markdown/edge` 的 `sanitizeRenderedHtml` 确保 HTML 安全）：
+## 示例 4：`<cf-live>` 动态片段
+
+当需要在静态缓存页面上局部刷新实时数据时，使用 `@openrin/edge-core/live` 注册片段，并配合 `@openrin/markdown/edge` 的 `sanitizeRenderedHtml` 确保 HTML 安全：
 
 ```ts
 import { LiveEngineService } from "@openrin/edge-core/live";

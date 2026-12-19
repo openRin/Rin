@@ -1,70 +1,65 @@
 # Architecture & Manifest
 
-Rin splits plugins by target runtime, bundles them statically during `bun run build`, and lets you enable, disable, or purge them at runtime. When no community plugins are configured, Rin makes no extra network requests and adds no extra bundle weight.
+Rin splits plugins by runtime target at build time and bundles them statically. When no community plugins are installed, Rin makes zero extra network requests and adds zero bundle overhead.
 
-- Hands-on code: [Plugin Development Examples](./examples.md)
-- Engineering standards: [Plugin Best Practices & Pitfalls](./best-practices.md)
+- Start with the [OpenRin SDK Overview](/en/sdk/overview) if you are new to `@openrin/*`.
+- Code samples: [Plugin Examples](./examples.md) · Guardrails: [Best Practices & Pitfalls](./best-practices.md)
 
-## Built-in and Community Plugins
+## Plugin Layers
 
-Rin bundles 21 default built-in plugins (9 platform core plugins from `openRin/sdk`: `admin-console`, `auth`, `turnstile`, `oauth-oidc`, `renderer-jsx`, `themes`, `notifications`, `modules`, `mcp`; and 12 blog plugins in `plugins/*`: `entries`, `media`, `tags`, `comments`, `search`, `moments`, `friends`, `analytics`, `analytics-insights`, `ai-summary`, `importer`, `r2-mirror`; with `admin-console`, `auth`, `entries`, `renderer-jsx`, and `modules` locked), running them on the exact same lifecycle and storage contract as standalone official and community plugins (such as `openRin/plugin-db-migrator`, `openRin/plugin-mailbox`, and `openRin/plugin-demo-mode`). Community plugins have the same access to service injection, isolated KV, D1 migrations, and cleanup as built-in ones.
+All built-in, official standalone, and community plugins share the exact same `manifestVersion: 2` spec, DI container, and isolated D1 lifecycle:
 
-## Build-Time Sync & Multi-Target Bundle Splitting
+| Layer | Count | Location | Docs |
+| :--- | :---: | :--- | :--- |
+| **Platform Core Plugins** | 9 | `openRin/sdk` (`@openrin/plugin-*`), locked core: `admin-console`, `auth`, `renderer-jsx`, `modules` | [Platform Core Plugins](/en/sdk/plugins) |
+| **Built-in Blog Plugins** | 14 | `openRin/Rin` (`plugins/*`), locked core: `entries` | [Blog Plugins & Themes](../catalog/index.md) |
+| **Official Standalone** | On demand | Standalone repos (e.g. `plugin-mailbox`, `plugin-demo-mode`, `plugin-db-migrator`, `theme-shiue`) | [Ecosystem](/en/ecosystem/plugin-mailbox) |
 
-Each time you run `bun run build` (or `bun run plugins:sync`), `@openrin/cli` reads `rin.config.ts` along with `RIN_BUILTIN_PLUGINS`, `RIN_PLUGINS`, and `RIN_FORCE_PLUGINS`:
+## 4-Step Development Roadmap
 
-1. Fetches archives from GitHub (using `GITHUB_TOKEN` for private repos) or copies directories referenced with `local:` / `builtin:`.
-2. Validates each `rin.plugin.json` (`manifestVersion: 2`) against `RinPluginManifestSchema`, checking entrypoints and duplicate IDs.
-3. Generates `.rin/generated/*`, wiring `server`, `ssr`, `admin`, `islands`, `styles`, and `migrations` into `@openrin/web-host` and `@openrin/admin-app`, and emits an AOT (Ahead-of-Time) route bitmask and event subscriber table from `serverCapabilities`.
+1. **Declare manifest**: Create `rin.plugin.json` (`manifestVersion: 2`) with entrypoints and `serverCapabilities`.
+2. **Write entrypoints**: Implement `src/server.ts` ([Feature Modules & Server](./module-development.md)), `src/ssr.tsx`, `src/admin.ts` ([Admin UI Extensions](./admin-extensions.md)), or theme `src/index.ts` ([Theme Development](./theme-development.md)).
+3. **Test locally**: Run `RIN_PLUGINS="local:../my-plugin" bun run dev` and unit test with `bun test` ([Testing & Publishing](./testing-and-publishing.md)).
+4. **Publish & install**: Push to GitHub, tag a release, and install via `owner/repo@v1.0.0` or the Admin console.
 
-```mermaid
-flowchart LR
-  ENV["Env: RIN_BUILTIN_PLUGINS / RIN_PLUGINS / RIN_FORCE_PLUGINS"] --> SYNC["@openrin/cli (openrin sync)"]
-  SYNC --> MANIFEST["Validate rin.plugin.json (manifestVersion: 2)"]
-  MANIFEST --> SERVER["server entry + migrations + AOT dispatch"]
-  MANIFEST --> SSR["ssr entry (@openrin/web-host)"]
-  MANIFEST --> ADMIN["admin entry + configSchema (@openrin/admin-app)"]
-  MANIFEST --> ISLANDS["islands zero-Vue client scripts"]
-  MANIFEST --> STYLES["styles (.less stylesheet entry)"]
+## Directory Layout & API Route Prefix
+
+```text
+plugins/<id>/
+├── rin.plugin.json        # manifestVersion: 2 manifest & serverCapabilities
+├── package.json
+└── src/
+    ├── server.ts          # Server entrypoint (defineServerPlugin)
+    ├── migrations.ts      # D1 SQL migrations (PluginMigration[])
+    ├── config.ts          # Optional: auto-rendered PluginConfigSchema
+    ├── ssr.tsx            # SSR pages, nav, slots, live fragments & page batch hooks
+    ├── admin.ts           # Vue 3 Admin entrypoint (defineAdminPlugin)
+    ├── island.ts          # Zero-Vue client island (@openrin/ui/dom)
+    └── i18n/              # Plugin-local dictionaries (zh-CN / zh-TW / en / ja)
 ```
 
-## Runtime Lifecycle State Machine
+> **Route mount prefix**: Paths declared in `serverCapabilities.routes` and `router.route` / `router.lazy` start with `/v1/...` (e.g. `/v1/entries`). `@openrin/web-host` mounts them under `/api`, so clients call `/api/v1/...`.
 
-On Cloudflare Workers, `ServerPluginHost` manages plugins via `@openrin/plugin-kernel`'s `PluginReconciler` and AOT dispatch:
+## Build Split & Runtime Lifecycle
 
-- **Registered**: Compiled into the Worker bundle, but not loaded on cold start when `serverCapabilities` is declared.
-- **Enabled / AOT Activated**: Lazily `load()`ed and mounted (`apply(ctx, config)`) when a request matches its declared routes, events, Cron, or Queue tasks.
-- **Disabled**: Unregisters routes, listeners, scheduled tasks, SSR pages, and admin navigation in reverse registration order (LIFO) via `ctx.onDispose(...)` and `onDeactivate` (and redirects away if viewing its admin page), while keeping database tables and KV data intact so you can re-enable it later.
-- **Purged**: Purging a disabled plugin (or orphaned plugin data) from **Admin → Modules** triggers `onUninstall({ db, kv })`, then drops its `ownedTables`, KV keys, plugin config, and migration records.
+`bun run build` (`openrin sync`) validates `rin.plugin.json`, generates `.rin/generated/*`, splits each entrypoint target, and emits an AOT dispatch table from `serverCapabilities`:
 
 ```mermaid
 stateDiagram-v2
-  [*] --> Registered: "Bundled at build time"
-  Registered --> Active: "Enabled and matched by AOT route/event/Queue/Cron"
+  [*] --> Registered: "Static build registration"
+  Registered --> Active: "Enabled & AOT hit (route/event/Queue/Cron)"
   Active --> Disabled: "Disabled in Admin -> LIFO onDispose / onDeactivate"
-  Disabled --> Active: "Re-enabled (tables and KV preserved)"
-  Disabled --> Purged: "Purged in Admin -> onUninstall + drop tables/KV/config"
+  Disabled --> Active: "Re-enabled (tables & KV preserved)"
+  Disabled --> Purged: "Purge in Admin -> onUninstall + drop tables/KV/config/migrations"
   Purged --> [*]
 ```
 
-## Dependency Injection (DI) & Capability Graph
+- **DI**: Declare required services at top-level `inject: { required: [...] }`; declare optional collaborations in `optional` or inner `ctx.inject([...], cb)`.
+- **Purge**: Runs `onUninstall({ db, kv })`, then drops `ownedTables`, KV rows, config, and migration records.
 
-`@openrin/plugin-kernel` provides a sync/async hybrid DI container tailored for edge isolates. Plugins declare required dependencies in top-level `inject` and optional dependencies inside `apply` via `ctx.inject([...], cb)`:
+## Manifest File: `rin.plugin.json` (Manifest v2 SSOT)
 
-```mermaid
-flowchart LR
-  KERNEL["@openrin/plugin-kernel (DI & Event Bus)"]
-  KERNEL --> SERVER_SVC["Core Server: router / db / settings / cache / auth"]
-  KERNEL --> ASYNC_SVC["Async & Platform: queue / cron / email / ai / storage / notifier"]
-  KERNEL --> EDGE_SVC["Edge Core: resources (@openrin/edge-core/resources) / live (@openrin/edge-core/live)"]
-  KERNEL --> SSR_SVC["SSR: ssr / ssrMedia (@openrin/plugin-kernel/ssr)"]
-  KERNEL --> ADMIN_SVC["Admin: admin (@openrin/plugin-kernel/admin)"]
-  KERNEL -. "Optional ctx.inject(['mcp'])" .-> MCP["mcp (McpService)"]
-```
-
-## Manifest Format: `rin.plugin.json`
-
-Feature plugin example (`kind: "plugin"`):
+### Feature Plugin Example (`kind: "plugin"`)
 
 ```json
 {
@@ -78,29 +73,27 @@ Feature plugin example (`kind: "plugin"`):
   "ssr": "./src/ssr.tsx",
   "admin": "./src/admin.ts",
   "configSchema": "./src/config.ts",
-  "migrations": "./migrations.ts",
-  "islands": {
-    "GuestbookForm": "./src/island.ts"
-  },
+  "migrations": "./src/migrations.ts",
+  "islands": { "GuestbookForm": "./src/island.ts" },
   "styles": "./src/styles/guestbook.less",
   "defaultEnabled": true,
   "locked": false,
   "serverCapabilities": {
-    "routes": ["/v1/guestbook", "/v1/admin/guestbook"],
+    "routes": ["/v1/guestbook"],
     "publicReadRoutes": ["/v1/guestbook"],
     "events": ["admin:settings-sections"],
-    "services": ["mcp", "resources"]
+    "services": ["mcp", "resources"],
+    "providesServices": [],
+    "requiresServices": [],
+    "bindings": []
   },
   "i18n": {
-    "zh-CN": {
-      "name": "留言板",
-      "description": "基于 D1 与 MCP 的访客留言板"
-    }
+    "zh-CN": { "name": "留言板", "description": "基于 D1 与 MCP 的访客留言板" }
   }
 }
 ```
 
-Theme example (`kind: "theme"`):
+### Theme Example (`kind: "theme"`)
 
 ```json
 {
@@ -115,22 +108,17 @@ Theme example (`kind: "theme"`):
 }
 ```
 
-| Field | Purpose |
+### Field Reference
+
+| Field | Description |
 | :--- | :--- |
-| `manifestVersion` | Required, always `2` |
-| `id`, `kind`, `name` | Unique ID (`^[a-z0-9][a-z0-9-]{1,48}$`), `"plugin"` or `"theme"`, and display name |
-| `server` | Server entrypoint (`defineServerPlugin`) |
-| `ssr` | SSR entrypoint (`defineSsrPlugin`) |
-| `admin` | Admin UI entrypoint (`defineAdminPlugin`) |
-| `configSchema` | Schema used to auto-generate the plugin settings dialog in Admin (`PluginConfigSchema`) |
-| `islands`, `migrations`, `styles` | Client island map, D1 SQL migrations module, `.less` stylesheet entrypoint |
-| `serverCapabilities` | AOT capability declaration (`routes`, `publicReadRoutes`, `events`, `services`) for lazy activation and public read caching |
-| `entry`, `meta` | Theme entrypoint (exports `RinTheme` with `Layout`) and theme metadata (for `kind: "theme"`) |
-
-## Further Reading
-
-- [Feature Plugin Development Guide](./module-development.md)
-- [Admin Extensions Guide](./admin-extensions.md)
-- [Theme Development Guide](./theme-development.md)
-- [Plugin Development Examples](./examples.md)
-- [Plugin Best Practices & Pitfalls](./best-practices.md)
+| `manifestVersion` | Required, must be `2` |
+| `id` / `kind` / `name` | Unique ID (`^[a-z0-9][a-z0-9-]{1,48}$`), kind (`"plugin"` or `"theme"`), and display name |
+| `server` / `ssr` / `admin` | Server, SSR, and Admin entrypoints (`kind: "plugin"`) |
+| `configSchema` / `migrations` / `islands` / `styles` | Auto-generated settings form, D1 migrations, zero-Vue islands, and `.less` styles |
+| `entry` / `meta` | Theme entrypoint (exports `RinTheme` with `Layout`) and lightweight metadata (`kind: "theme"`) |
+| `serverCapabilities.routes` / `publicReadRoutes` | AOT route prefixes and anonymous public read prefixes |
+| `serverCapabilities.events` / `services` | Subscribed events and consumed host services (`queue`, `cron`, `email`, `mcp`, `resources`) |
+| `serverCapabilities.providesServices` | Kernel service names provided by this plugin (used to resolve activation order) |
+| `serverCapabilities.requiresServices` | Prerequisite services (e.g. `["turnstile"]`); host activates providers on demand first |
+| `serverCapabilities.bindings` | Optional Cloudflare bindings (e.g. `["r2", "images", "ai", "rateLimiter", "analyticsEngine"]`) surfaced in Admin health checks |

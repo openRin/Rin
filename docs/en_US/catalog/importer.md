@@ -1,111 +1,67 @@
 # Importer & Backup
 
-`importer` (`@openrin/plugin-importer`) is Rin's official content import and full-site backup plugin. Built entirely on Workers-native APIs (`CompressionStream("deflate-raw")` and `DecompressionStream("deflate-raw")`), it supports batch Markdown frontmatter import, WordPress WXR XML migration, and streaming export/selective restore of Rin archives (`rin-export-v1` and `rin-export-v2`).
+`importer` runs on a zero-dependency Workers-native streaming ZIP engine for full-site backups and selective imports from Markdown, WordPress XML, or Rin archives.
 
-## Architecture & Directory Layout
+**Plugin ID**: `importer` · **Default**: Yes · **Admin Entry**: System → Import/Export · **Optional Bindings**: `r2` (restores embedded images)
 
-Source lives in `plugins/importer/`. It owns no separate D1 tables and writes directly to Rin's content and social tables:
+- **Streaming full-site backup**: Exports a human-readable `rin-export-v2` ZIP containing multilingual posts, pages, moments, comments, friends, and images.
+- **Multi-format import**: Supports Markdown with YAML frontmatter, WordPress WXR XML, and Rin `v1` / `v2` archives.
+- **Selective restore**: Pick which collections to restore (entries, moments, friends, comments) up to **50 MB** per upload.
+- **Workers-native safety**: Streams via `CompressionStream("deflate-raw")` and rejects path-traversal entries on extraction.
 
-```text
-plugins/importer/
-├── rin.plugin.json
-├── package.json
-└── src/
-    ├── server.ts                            # Server entry: lazily mounts /v1/admin/import
-    ├── admin.ts                             # Admin entry: registers /import route & system nav item
-    ├── server/
-    │   └── importer.ts                      # HTTP handlers & 50 MB upload guard
-    ├── lib/
-    │   ├── zip-native.ts                    # Workers-native streaming ZIP writer & safe unzipper
-    │   ├── archive-types.ts                 # Rin archive v1/v2 data structures
-    │   ├── archive-yaml.ts                  # Frontmatter serializer & relative path resolver
-    │   ├── archive-writer.ts                # Rin archive ZIP builder
-    │   ├── archive-reader.ts                # v1 JSON & v2 Markdown folder archive reader
-    │   ├── archive-media.ts                 # Image URL extractor, MIME detector & SVG check
-    │   ├── importer-parsers.ts              # Markdown frontmatter & WordPress WXR XML parsers
-    │   ├── importer-entries.ts              # Markdown / WordPress import orchestrator
-    │   ├── importer-entries-batch.ts        # D1 batched entry & tag persistence
-    │   ├── importer-archive.ts              # Archive export/import facade
-    │   ├── importer-archive-export.ts       # Streaming full backup exporter
-    │   ├── importer-archive-import.ts       # Archive extraction, media upload & restore coordinator
-    │   ├── importer-archive-import-media.ts # Uploads embedded images to R2 and rewrites links
-    │   ├── importer-archive-import-content.ts # Restores entries, pages & moments
-    │   ├── importer-archive-import-social.ts  # Restores comments & friends
-    │   └── importer-archive-import-persist.ts # D1 persistence & cache epoch bump
-    └── admin/
-        ├── ImporterPage.vue                 # Import & one-click backup UI
-        └── api.ts                           # Admin API client & cache invalidation
-```
+## Using in Admin & Supported Formats
 
-### Workers-Native Streaming ZIP Engine (`lib/zip-native.ts`)
+Open **Admin → System → Import/Export** (`/import`):
 
-- `GET /api/v1/admin/import/export` streams ZIP chunks via `createNativeZipStream` without buffering the entire archive in Worker memory.
-- Text assets (JSON, Markdown, SVG) use raw Deflate (method `8`), while already-compressed raster images use Store (method `0`) to conserve Worker CPU.
-- `unzipNative` validates every path via `isSafeZipPath`, rejecting absolute paths and `..` traversal segments.
+- **Full backup**: Click **Export Backup** to stream `rin-backup-YYYY-MM-DD.zip`.
+- **Markdown**: Parses `title`, `slug`, `summary`/`description`/`excerpt`, `date`/`published`/`publishedAt`, `cover`/`coverImage`/`avatar`, `status`, `type`, and `tags`.
+- **WordPress XML**: Imports WXR posts, CDATA bodies, timestamps, and `post_tag`/`category` terms.
+- **Rin Archive**: Supports both legacy `rin-export-v1` (flat JSON) and `rin-export-v2` (`posts/<slug>/index.md`, `index.<locale>.md` + media). For v0.3.x migrations, see [Migrating from Rin v0.3.x](../guide/migration-v0.md).
 
-## Manifest & Capabilities
+<details>
+<summary>Developer Reference (API, ZIP Limits, Archive Layout & curl)</summary>
 
-| Field | Value |
-| --- | --- |
-| `manifestVersion` | `2` |
-| `id` | `importer` |
-| `kind` | `plugin` |
-| `defaultEnabled` | `true` |
-| `server` | `./src/server.ts` |
-| `admin` | `./src/admin.ts` |
-| `serverCapabilities.routes` | `["/v1/admin/import"]` |
+### Capabilities & HTTP API (`site:manage`)
 
-Server dependencies: `inject: ["router"]`.
+- Entrypoints: `server: ./src/server.ts`, `admin: ./src/admin.ts` (no standalone tables); `bindings: ["r2"]`
+- Mount prefix: `/api/v1/admin/import`
 
-## HTTP API Reference
+| Method | Path | Format | Description |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/v1/admin/import/markdown` | JSON | Batch import Markdown frontmatter files |
+| `POST` | `/api/v1/admin/import/wordpress` | JSON | Import WordPress WXR XML |
+| `POST` | `/api/v1/admin/import/rin-archive` | `multipart/form-data` | Upload up to **50 MB** ZIP; fields: `file`, `locale`, `includeEntries`, `includeMoments`, `includeFriends`, `includeComments` |
+| `GET` | `/api/v1/admin/import/export` | None | Stream `rin-export-v2` backup ZIP |
 
-All endpoints are mounted under `/api/v1/admin/import` and require `site:manage`:
+### Streaming ZIP Engine Limits (`lib/zip-native.ts`)
 
-| Method & Path | Payload | Description |
-| --- | --- | --- |
-| `POST /api/v1/admin/import/markdown` | JSON (`ImportMarkdownSchema`) | Batch-imports Markdown items with YAML frontmatter (`title`, `slug`, `summary`/`description`/`excerpt`, `date`/`published`/`publishedAt`, `cover`/`coverImage`/`avatar`, `status`, `type`, and inline or multi-line `tags`). |
-| `POST /api/v1/admin/import/wordpress` | JSON (`ImportWordPressSchema`) | Parses WordPress WXR XML posts, CDATA content, dates, and `post_tag`/`category` taxonomies. |
-| `POST /api/v1/admin/import/rin-archive` | `multipart/form-data` | Uploads a Rin ZIP archive up to **50 MB**. Fields: `file` (required), `locale` (optional fallback locale), `includeEntries`, `includeMoments`, `includeFriends`, `includeComments` (all default to `true`; at least one must be enabled). |
-| `GET /api/v1/admin/import/export` | None | Streams `rin-backup-YYYY-MM-DD.zip` (`Content-Type: application/zip`) in `rin-export-v2` format containing all entries, pages, moments, comments, friends, and embedded media. |
+- Text files (JSON/Markdown/SVG) use Deflate (`8`); already-compressed images (PNG/JPEG/WebP) use Store (`0`) to save CPU.
+- Guards: `MAX_ARCHIVE_UPLOAD_BYTES = 50 MB`, `MAX_ZIP_ENTRIES = 20000`, `MAX_ENTRY_BYTES = 32 MB`, `MAX_TOTAL_BYTES = 96 MB`; drops absolute and `..` paths.
 
-### Rin Archive Structure (`rin-export-v2` & `rin-export-v1`)
-
-`archive-reader.ts` reads both legacy `rin-export-v1` archives (flat JSON files: `feeds.json`, `moments.json`, `comments.json`, `friends.json`, `images.json`) and the modern human-readable `rin-export-v2` directory format:
+### `rin-export-v2` Archive Layout
 
 ```text
 rin-backup-2026-12-18.zip
-├── manifest.json            # { version: "rin-export-v2", source: "next", exportedAt }
-├── comments.json            # Site comments with parent linkage & moderation status
-├── friends.json             # Friend links & approval state
+├── manifest.json            # { version: "rin-export-v2", source, exportedAt }
+├── comments.json            # Comments with parent links and status
+├── friends.json             # Friend links and moderation status
 ├── posts/<slug>/
-│   ├── index.md             # Primary locale entry (YAML frontmatter + Markdown)
-│   ├── index.en.md          # Additional translations (index.<locale>.md)
-│   └── ...                  # Co-located media files
-├── pages/<slug>/
-│   └── index.md             # Standalone pages
-└── moments/<id>/
-    └── index.md             # Moments & optional translations
+│   ├── index.md             # Primary locale (YAML frontmatter + Markdown)
+│   ├── index.en.md          # Additional locales (index.<locale>.md)
+│   └── ...                  # Bundled local image attachments
+├── pages/<slug>/index.md    # Legacy standalone pages
+└── moments/<id>/index.md    # Moments and multilingual translations
 ```
 
-## Database Tables & Migrations
-
-No dedicated database tables or migrations. Imports write into existing blog tables (`entries`, `entry_translations`, `tags`, `entry_tags`, `moments`, `comments`, `friends`, `media`) and bump the cache epoch upon completion.
-
-## Usage & Extension Examples
-
-### Admin UI Entry
-
-`src/admin.ts` mounts `/import` under the **System** sidebar section (`order: 30`).
-
-### Scripted Backup & Selective Restore
+### Scripting with `curl`
 
 ```bash
-# Download a full backup archive
+# Download full backup ZIP (cookie or Bearer API token)
 curl -L -H "Authorization: Bearer <YOUR_TOKEN>" \
   https://blog.example.com/api/v1/admin/import/export \
   -o rin-backup.zip
 
-# Restore only entries and moments
+# Restore entries and moments only
 curl -X POST -H "Authorization: Bearer <YOUR_TOKEN>" \
   -F "file=@rin-backup.zip" \
   -F "includeEntries=true" \
@@ -115,6 +71,4 @@ curl -X POST -H "Authorization: Bearer <YOUR_TOKEN>" \
   https://blog.example.com/api/v1/admin/import/rin-archive
 ```
 
-### Migrating from Other Platforms
-
-To build a custom migrator (for Hexo, Hugo, Ghost, etc.), either package exported posts and co-located assets into a `rin-export-v2` ZIP and upload it to `/api/v1/admin/import/rin-archive` (preserving multilingual translations and embedded images), or submit batches of Markdown documents to `/api/v1/admin/import/markdown`.
+</details>

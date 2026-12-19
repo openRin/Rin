@@ -1,45 +1,51 @@
 # Categories
 
-`categories` adds opt-in hierarchical article categories, nested category archive pages, a tree management screen in Admin, and single-category assignment in the post editor. It ships disabled by default (`defaultEnabled: false`) so minimal blogs stay uncluttered until toggled on under **Admin → Modules**.
+`categories` adds optional multi-level hierarchical article categories, category archive pages, and a tree manager in Admin.
 
-## Architecture Overview
+**Plugin ID**: `categories` · **Default**: Disabled (opt-in) · **Admin Entry**: Categories · **Optional Bindings**: None
 
-1. **Opt-in & Non-invasive Integration**: When disabled, no `categories` table is created and no extra UI appears in Admin or public navigation. When enabled, it runs its isolated D1 migration and hooks into `entries` via `entry:write-batch`, `entry:hydrate-batch-plan`, `entries:filter`, `public:entries-contributors`, `public:entry-contributors`, and `sitemap:urls`.
-2. **Tree Aggregation & Cycle Protection**:
-   - Public and admin endpoints return both a tree-ordered flat list (`items`) and nested hierarchy (`tree`) with recursively aggregated post counts across descendants.
-   - Updating a category's parent runs ancestor cycle detection (`400`) to prevent self-referencing or descendant loops. Deleting a category clears `entries.category_id` and reparents direct children to the deleted node's `parent_id` inside a single D1 batch.
-3. **Static Page Cache & Sitemap Integration**: Registers the `/categories` nav item, `/categories` and `/categories/:slug` SSR pages, and participates automatically in `sitemap.xml` and R2 static mirror rebuild plans.
+- **Nested tree & recursive counts**: Returns both a flat ordered list and a nested tree with recursive published post counts across descendants.
+- **Cycle guard & safe delete**: Prevents assigning a descendant as parent (`400`); deleting a category unlinks its posts and promotes direct children up one level.
+- **Native theme support**: **Rin Classic** ships native `Categories` and `CategoryDetail` templates; other themes fall back to `theme.Layout`.
+- **Ecosystem integration**: Automatically registers routes in `sitemap.xml` and Static Page Cache sync plans.
 
-## Manifest & Capabilities
+## Enable & Use
 
-| Manifest Field | Value |
-| :--- | :--- |
-| `id` | `categories` |
-| `defaultEnabled` / `locked` | `false` / `false` |
-| `ownedTables` | `["categories"]` |
-| Entrypoints | `server: ./src/server.ts`, `ssr: ./src/ssr.tsx`, `admin: ./src/admin.ts`, `migrations: ./src/migrations.ts` |
-| `serverCapabilities.routes` | `["/v1/categories", "/v1/admin/categories"]` |
-| `serverCapabilities.publicReadRoutes` | `["/v1/categories"]` |
-| `serverCapabilities.events` | `["entry:write-batch", "entry:hydrate-batch-plan", "public:entries-contributors", "public:entry-contributors", "entries:filter", "sitemap:urls"]` |
+1. Go to **Admin → Modules** and enable **Categories (`categories`)**.
+2. Open **Admin → Categories** to create root or nested categories and adjust `sort_order`.
+3. Assign a category from the entry settings dialog while editing any post.
+4. Public navigation automatically exposes `/categories` and paginated `/categories/:slug` (`/page/:page`) archives.
 
-## HTTP API
+<details>
+<summary>Developer Reference (API, Migrations & SSR Contract)</summary>
+
+### Capabilities & Entrypoints
+
+- Entrypoints: `server: ./src/server.ts`, `ssr: ./src/ssr.tsx`, `admin: ./src/admin.ts`, `migrations: ./src/migrations.ts`
+- `ownedTables`: `["categories"]`
+- Events: `entry:write-batch`, `entry:hydrate-batch-plan`, `public:entries-contributors`, `public:entry-contributors`, `entries:filter`, `sitemap:urls`
+
+### HTTP API
 
 | Method | Path | Auth / Permission | Description |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/categories` | Public | Returns `{ items, tree }` with recursively aggregated published listed post counts; accepts optional `?locale=` |
-| `GET` | `/api/v1/categories/:slug` | Public | Returns `{ category, ancestors, children, items, total }` with paginated posts across the category and all descendant subcategories |
-| `GET` | `/api/v1/admin/categories` | `entries:manage:own` or `entries:manage:any` | Lists categories in flat + tree shape for Admin management and the post editor selector |
-| `POST` | `/api/v1/admin/categories` | `entries:manage:any` | Creates a category (validates slug & parent ID, triggers full cache scope) |
-| `PUT` | `/api/v1/admin/categories/:id` | `entries:manage:any` | Updates category fields or parent (rejects cycles with `400`, triggers full cache scope) |
-| `DELETE` | `/api/v1/admin/categories/:id` | `entries:manage:any` | Deletes a category, unassigns linked entries, and reparents direct children to its parent |
+| `GET` | `/api/v1/categories` | Public | Returns `{ items, tree }` with recursive counts; optional `?locale=` |
+| `GET` | `/api/v1/categories/:slug` | Public | Returns `{ category, ancestors, children, items, total }` across descendants |
+| `GET` | `/api/v1/admin/categories` | `entries:manage:own` / `any` | Admin tree list and editor selector |
+| `POST` | `/api/v1/admin/categories` | `entries:manage:any` | Create category and bump cache epoch |
+| `PUT` | `/api/v1/admin/categories/:id` | `entries:manage:any` | Update metadata or parent (with cycle detection) |
+| `DELETE` | `/api/v1/admin/categories/:id` | `entries:manage:any` | Delete category, unlink entries, promote children |
 
-## Database Tables & Migrations
+### Migrations (`src/migrations.ts`)
 
-Migration file: `src/migrations.ts` (`0001_init_categories.sql`). Creates the `categories` table with `parent_id` and `sort_order` indexes, and adds a nullable `category_id` column and `entries_category_idx` index to `entries`.
+- `0001_init_categories.sql`: Creates `categories` with parent/sort indexes and adds nullable `category_id` on `entries`.
+- `0002_category_perf_indexes.sql`: Replaces `entries_category_idx` with two partial indexes:
+  - `entries_category_public_feed_idx`: `(type, category_id, pinned DESC, pinned_at DESC, published_at DESC, id DESC) WHERE category_id IS NOT NULL AND status = 'published' AND listed = 1`
+  - `entries_category_lookup_idx`: `(category_id, type) WHERE category_id IS NOT NULL`
 
-## SSR Pages & Theme Contract
+### SSR & Theme Contract
 
-- **Nav item**: `/categories` (`order: 12`, label key `nav.categories`).
-- **SSR pages**:
-  - `categories-index` (`/categories`): delegates to `theme.pages.Categories` with a `theme.Layout` fallback.
-  - `category-detail` (`/categories/:slug` and `/categories/:slug/page/:page`): passes `ancestors`, direct `children`, and paginated `entries` to `theme.pages.CategoryDetail` with a fallback layout.
+- Nav item: `/categories` (`order: 12`, key `nav.categories`).
+- Pages: `categories-index` (`/categories`) calls `theme.pages.Categories`; `category-detail` (`/categories/:slug` and `/categories/:slug/page/:page`) supplies `ancestors`, `children`, and paginated posts to `theme.pages.CategoryDetail` (implemented natively in **Rin Classic**).
+
+</details>
