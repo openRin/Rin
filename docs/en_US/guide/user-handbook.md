@@ -122,6 +122,27 @@ The table below summarizes every site-owner notification and reader email trigge
   - **Resend idempotency**: Reader notification emails sent via Resend include an `Idempotency-Key` header to prevent duplicate deliveries on queue retries.
   - **Where to configure**: Manage owner channels and subscribed events under **Admin → Notifications**; toggle reader reply and approval emails under **Site Settings → Comments** (both enabled by default; requires at least one active email channel).
 
+- **Cloudflare Email Sending Setup**:
+  1. **Onboard Your Domain**: Ensure your sending domain uses Cloudflare DNS. In the Cloudflare Dashboard, go to **Compute (Workers) → Email Service → Email Sending**, select **Onboard Domain**, and wait for the auto-added MX, SPF, DKIM, and DMARC DNS records to verify.
+  2. **Plan & Recipient Limits**:
+     - **Workers Free**: Outbound email is free but **restricted to Verified Destination Addresses** registered on your Cloudflare account (**Email → Email Routing → Destination addresses**). Sending to unverified external visitor emails fails on the Free plan, making it ideal for **owner/admin alerts**.
+     - **Workers Paid**: Allows sending to **any** external recipient (includes 3,000 outbound emails/month; sends to verified destination addresses remain free).
+  3. **Connect in Rin (Admin → Notifications → Add Cloudflare Email Channel)**:
+     - **Option A — Native `send_email` Binding (Recommended, no API Token needed)**: Declare a `send_email` binding in `wrangler.jsonc` (keep `destination_address` when locking to a verified admin inbox; omit it on Workers Paid when sending to external recipients) and redeploy:
+       ```jsonc
+       {
+         "send_email": [
+           {
+             "name": "EMAIL",
+             "destination_address": "admin@example.com"
+           }
+         ]
+       }
+       ```
+       After deploying, open **Admin → Notifications**, choose **Cloudflare Email** (verify the status badge shows `send_email (EMAIL)`), enter a **From Email** on your onboarded domain (for example `noreply@yourdomain.com`) and **Recipient Emails**, leave **Account ID** and **API Token** blank, save, and click **Test**.
+     - **Option B — REST API Fallback (No `wrangler.jsonc` changes)**: In Cloudflare Dashboard → **My Profile → API Tokens**, create a token with **Account → Email Sending → Edit** permission and copy your **Account ID** from the dashboard overview. In **Admin → Notifications**, create a **Cloudflare Email** channel, fill **From Email**, **Recipient Emails**, **Cloudflare Account ID**, and **Cloudflare API Token**, save, and click **Test**.
+  4. **Split Setup (Cloudflare for Admin Alerts + Resend for Reader Emails)**: To keep admin alerts on free Cloudflare Email while sending reply/approval emails to visitors via Resend, subscribe your **Cloudflare Email** channel to **All events** (or admin events like comments and friend applications) with your verified admin address. Then add a **Resend Email** channel, **uncheck All events**, select only **Test Notification** (so Resend does not duplicate owner alerts), expand **Custom Templates**, select **Comment Replied** and **Comment Approved** (click **Load default template** or customize), and save. Rin automatically routes reader emails to the Resend channel that defines their templates while keeping all admin alerts on Cloudflare Email.
+
 ### Static Page Cache & Cache Policy
 
 - **Incremental Auto-Update vs Manual Full Refresh**: With Static Page Cache enabled, public pages are pre-rendered as static HTML in Cloudflare R2 for static-site speed with near-zero Worker CPU and D1 reads. Single-post publishes, edits, comments, moments, and friend-link updates refresh incrementally in the background. Site-wide changes—such as switching themes, updating site settings, toggling modules, or changing cache rules—mark the cache as needing refresh instead of rebuilding on every click.

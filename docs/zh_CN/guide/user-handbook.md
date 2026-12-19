@@ -124,6 +124,27 @@ flowchart LR
   - **邮件幂等防重发**：Resend 邮件渠道在发送读者提醒时自动附带幂等键（`Idempotency-Key`），避免队列重试导致同一封邮件重复投递。
   - **开关位置**：站长通知渠道与订阅事件在 **管理后台 → 通知** 管理；读者回复邮件与审核通过邮件开关在 **站点设置 → 评论** 中配置（默认均开启，需至少启用一个邮件渠道方可投递）。
 
+- **Cloudflare 邮件通知配置步骤**：
+  1. **域名接入与权限准备**：确保发件域名已托管在 Cloudflare DNS；在 Cloudflare 控制台进入 **Compute（Workers）→ Email Service → Email Sending**，点击 **Onboard Domain** 接入你的域名并确认自动添加的 MX、SPF、DKIM 与 DMARC 记录已生效。
+  2. **套餐收件限制说明**：
+     - **Workers 免费版**：仅允许向你 Cloudflare 账号中已验证的目标邮箱（**Email → Email Routing → Destination addresses** 中添加并完成验证的邮箱）免费发信，向未验证的外部访客邮箱发送会失败，非常适合专门接收站长通知。
+     - **Workers 付费版**：每月包含 3,000 封任意外部收件人发信额度（向已验证目标邮箱发信仍免费）。
+  3. **选择任一方式接入 Rin（在「管理后台 → 通知」新建 Cloudflare 邮件渠道）**：
+     - **方式 A：Workers 原生绑定（推荐，无需填写 API Token）**：在 `wrangler.jsonc` 中添加 `send_email` 绑定（若仅给站长发信，建议加上 `destination_address` 限制为已验证邮箱；付费版需向多外部地址发信可省略 `destination_address`）并重新部署：
+       ```jsonc
+       {
+         "send_email": [
+           {
+             "name": "EMAIL",
+             "destination_address": "admin@example.com"
+           }
+         ]
+       }
+       ```
+       部署后打开 **管理后台 → 通知**，选择 **Cloudflare 邮件发送服务**（状态标签应显示 `send_email (EMAIL)`），填写已接入域名的 **发件邮箱**（如 `noreply@yourdomain.com`）与 **目标邮箱**，**Account ID 与 API Token 留空**，保存后点击 **测试** 验证投递。
+     - **方式 B：REST API 回退（无需修改 `wrangler.jsonc`）**：在 Cloudflare 控制台 **My Profile → API Tokens** 创建包含 **Account → Email Sending → Edit** 权限的令牌，并在面板概览页复制 **Account ID**；在 **管理后台 → 通知** 新建 **Cloudflare 邮件发送服务** 渠道，依次填入 **发件邮箱**、**目标邮箱**、**Cloudflare Account ID** 与 **Cloudflare API Token**，保存后点击 **测试**。
+  4. **实用组合（站长通知用 Cloudflare、读者提醒用 Resend）**：若免费版 Cloudflare 只想发给站长，可将 **Cloudflare 邮件** 渠道设为 **订阅全部事件**（或勾选新评论、友链申请）；再新建一个 **Resend 邮件** 渠道，**取消勾选「全部事件」** 并仅勾选 **测试通知**（避免与 Cloudflare 重复接收站长提醒），同时展开 **自定义模板**，分别选择 **评论被回复** 与 **评论审核通过** 并点击 **加载默认模板**（或自定义文案）后保存。系统会自动将读者回复与过审邮件优先路由给配置了对应模板的 Resend 渠道，而所有站长通知仍走免费的 Cloudflare 邮件。
+
 ### 静态页面加速与缓存策略
 
 - **增量自动更新与手动全量刷新**：开启静态页面加速后，公开页面会预渲染为静态 HTML 存入 Cloudflare R2，实现静态站级访问速度与近零数据库读取。单篇文章的发布、编辑、评论以及动态和友链更新会自动增量同步；而切换主题、修改站点设置、开关功能模块或调整缓存策略等**全站级改动**不会每次自动全量重建，而是由后台右下角浮动提示显示「待刷新」。
