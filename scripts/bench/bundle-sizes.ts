@@ -66,6 +66,103 @@ export function collectCoreClientFiles(
   return [...files].sort();
 }
 
+const CORE_CLIENT_STATIC_ENTRIES: readonly string[] = [
+  "generated/enhancer.ts",
+  "generated/islands-boot.ts",
+  "generated/main.less",
+  "generated/styles/theme-classic.less",
+];
+
+const LAZY_VENDOR_ROOT_RE = /(?:^|\/)prose-(?:mermaid|shiki|katex|katex-css)(?:[.-]|$)/;
+const LAZY_VENDOR_PACKAGE_RE =
+  /node_modules\/(?:mermaid|@mermaid-js|cytoscape|shiki|@shikijs|katex)\//;
+
+function normalizeClientAssetPath(file: string): string {
+  return file.replace(/\\/g, "/").replace(/^assets\//, "");
+}
+
+export function partitionClientAssets(
+  manifest: Record<string, ViteManifestEntry>,
+  assetFiles: readonly string[],
+): { appFiles: string[]; lazyVendorFiles: string[] } {
+  const coreStaticFiles = new Set<string>();
+  const visitedCore = new Set<string>();
+  const walkCore = (key: string) => {
+    if (visitedCore.has(key)) return;
+    const entry = manifest[key];
+    if (!entry) return;
+    visitedCore.add(key);
+    coreStaticFiles.add(normalizeClientAssetPath(entry.file));
+    if (entry.css) {
+      for (const cssFile of entry.css) {
+        coreStaticFiles.add(normalizeClientAssetPath(cssFile));
+      }
+    }
+    if (entry.imports) {
+      for (const imp of entry.imports) walkCore(imp);
+    }
+  };
+  for (const entryKey of CORE_CLIENT_STATIC_ENTRIES) {
+    walkCore(entryKey);
+  }
+
+  const lazyVendorSet = new Set<string>();
+  const visitedLazy = new Set<string>();
+  const queue: string[] = [];
+  for (const [key, entry] of Object.entries(manifest)) {
+    if (
+      LAZY_VENDOR_ROOT_RE.test(key) ||
+      LAZY_VENDOR_ROOT_RE.test(entry.file) ||
+      LAZY_VENDOR_PACKAGE_RE.test(key)
+    ) {
+      queue.push(key);
+    }
+  }
+
+  for (let i = 0; i < queue.length; i += 1) {
+    const key = queue[i] as string;
+    if (visitedLazy.has(key)) continue;
+    const entry = manifest[key];
+    if (!entry) continue;
+    visitedLazy.add(key);
+
+    const file = normalizeClientAssetPath(entry.file);
+    // Keep shared core chunks in app and avoid traversing their unrelated dynamic imports.
+    if (coreStaticFiles.has(file)) continue;
+
+    lazyVendorSet.add(file);
+    if (entry.css) {
+      for (const cssFile of entry.css) {
+        const normalized = normalizeClientAssetPath(cssFile);
+        if (!coreStaticFiles.has(normalized)) {
+          lazyVendorSet.add(normalized);
+        }
+      }
+    }
+    if (entry.imports) {
+      for (const imp of entry.imports) queue.push(imp);
+    }
+    if (entry.dynamicImports) {
+      for (const imp of entry.dynamicImports) queue.push(imp);
+    }
+  }
+
+  const appFiles: string[] = [];
+  const lazyVendorFiles: string[] = [];
+  for (const asset of assetFiles) {
+    if (lazyVendorSet.has(normalizeClientAssetPath(asset))) {
+      lazyVendorFiles.push(asset);
+    } else {
+      appFiles.push(asset);
+    }
+  }
+
+  return {
+    appFiles: appFiles.sort(),
+    lazyVendorFiles: lazyVendorFiles.sort(),
+  };
+}
+
 export function parseAdminEntryAssets(html: string): string[] {
   const assets = new Set<string>();
   const re = /\b(?:src|href)=["']\/admin\/(assets\/[^"'?#]+)["']/g;
@@ -156,6 +253,9 @@ function measureCoreBundles(rinRoot: string): BundleSizeEntry[] {
     "css",
   );
 
+  const clientAssetFiles = listFilesRecursive(resolve(webClientDir, "assets"), clientExts);
+  const { appFiles, lazyVendorFiles } = partitionClientAssets(manifest, clientAssetFiles);
+
   return [
     measureFiles(webServerDir, ["index.js"], "bundle/worker/entry", "core"),
     measureFiles(
@@ -166,12 +266,14 @@ function measureCoreBundles(rinRoot: string): BundleSizeEntry[] {
     ),
     measureFiles(webClientDir, coreJsFiles, "bundle/client/core-js", "core"),
     measureFiles(webClientDir, coreCssFiles, "bundle/client/core-css", "core"),
+    measureFiles(resolve(webClientDir, "assets"), appFiles, "bundle/client/app", "core"),
     measureFiles(
       resolve(webClientDir, "assets"),
-      listFilesRecursive(resolve(webClientDir, "assets"), clientExts),
-      "bundle/client/total",
+      lazyVendorFiles,
+      "bundle/client/lazy-vendors",
       "core",
     ),
+    measureFiles(resolve(webClientDir, "assets"), clientAssetFiles, "bundle/client/total", "core"),
     measureFiles(adminDir, parseAdminEntryAssets(adminHtml), "bundle/admin/entry", "core"),
     measureFiles(
       resolve(adminDir, "assets"),
@@ -235,6 +337,7 @@ async function bundlePluginSize(pluginDir: string): Promise<BundleSizeEntry> {
       minify: true,
       emptyOutDir: false,
       cssCodeSplit: true,
+      modulePreload: false, // Omits modulepreload dep lists; Vite 8/Rolldown still emits preload-helper for dynamic imports.
       rolldownOptions: {
         input: inputs,
         external: (id: string) => EXTERNAL_PATTERNS.some((re) => re.test(id)),
