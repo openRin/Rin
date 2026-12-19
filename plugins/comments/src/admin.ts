@@ -1,7 +1,11 @@
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import { MessageSquare } from "lucide-vue-next";
-import CommentsSettingsSection from "./admin/CommentsSettingsSection.vue";
+import { defineAsyncComponent } from "vue";
 import { loadCommentsAdminLocale } from "./i18n/admin-async.ts";
+
+const CommentsSettingsSection = defineAsyncComponent(
+  () => import("./admin/CommentsSettingsSection.vue"),
+);
 
 export const commentsAdminPlugin = defineAdminPlugin({
   id: "comments",

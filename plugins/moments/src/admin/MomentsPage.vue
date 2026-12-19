@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import "@openrin/ui/styles/prose.less";
 import "./moments.less";
 import {
   AdminBatchBar,

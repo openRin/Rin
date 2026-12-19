@@ -1,9 +1,14 @@
-import "./admin/media.less";
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import { Image } from "lucide-vue-next";
-import ArticleImagePickerDialog from "./admin/ArticleImagePickerDialog.vue";
-import StorageSettingsSection from "./admin/StorageSettingsSection.vue";
+import { defineAsyncComponent } from "vue";
 import { loadMediaAdminLocale } from "./i18n/admin-async.ts";
+
+const ArticleImagePickerDialog = defineAsyncComponent(
+  () => import("./admin/ArticleImagePickerDialog.vue"),
+);
+const StorageSettingsSection = defineAsyncComponent(
+  () => import("./admin/StorageSettingsSection.vue"),
+);
 
 export const mediaAdminPlugin = defineAdminPlugin({
   id: "media",
