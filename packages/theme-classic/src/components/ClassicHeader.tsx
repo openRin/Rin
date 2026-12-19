@@ -1,6 +1,6 @@
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { cx, RawHtml, type SsrNode } from "@openrin/jsx";
-import { RinImage, type ThemeNavItem, type ThemeSiteViewModel } from "@openrin/theme-sdk";
+import type { ThemeNavItem, ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { Icon, Row } from "@openrin/ui/ssr";
 import { Menu, Search, Settings } from "lucide";
 import type { ClassicLabels } from "../labels.ts";
@@ -60,6 +60,10 @@ interface Props {
   children?: SsrNode;
 }
 
+type SiteWithAvatarVariants = ThemeSiteViewModel & {
+  siteAvatarVariants?: { sm?: string; md?: string };
+};
+
 function Brand({
   site,
   homeHref,
@@ -75,14 +79,22 @@ function Brand({
 }) {
   const isSvgLogo = Boolean(site.siteAvatar) && /\.svg(?:$|[?#])/i.test(site.siteAvatar);
   const invertSvg = isSvgLogo && site.themeSettings.invertSvgLogoInDark !== false;
+  const variants = isSvgLogo ? undefined : (site as SiteWithAvatarVariants).siteAvatarVariants;
+  const sm = variants?.sm?.trim() || "";
+  const md = variants?.md?.trim() || "";
+  const avatarSrc = sm || site.siteAvatar;
+  const avatarSrcset = !isSvgLogo && sm && md ? `${sm} 1x, ${md} 2x` : undefined;
   return (
     <a href={homeHref} class="classic-brand">
       {site.siteAvatar ? (
-        <RinImage
-          src={site.siteAvatar}
+        <img
+          src={avatarSrc}
+          srcset={avatarSrcset}
           alt={site.siteName}
-          size="xs"
+          width="32"
+          height="32"
           loading="eager"
+          decoding="async"
           class={cx(
             "classic-brand-avatar",
             compact && "is-compact",

@@ -1459,4 +1459,123 @@ describe("@openrin/theme-classic settings and palette", () => {
     );
     expect(withoutVersion).not.toContain("classic-footer-version");
   });
+
+  test("emits multi-size favicon links for non-SVG variants and falls back cleanly for SVG or missing variants", async () => {
+    const render = { origin: "https://rin.example", pathname: "/" };
+
+    const multiSizeSite = {
+      ...createTestSite(),
+      siteFavicon: "https://cdn.example/favicon.webp",
+      siteFaviconVariants: {
+        sm: "https://cdn.example/favicon-32.webp",
+        md: "https://cdn.example/favicon-64.webp",
+        apple: "https://cdn.example/favicon-180.png",
+      },
+    };
+    const multiSizeHtml = await renderHtmlDocument(
+      themeClassic.Layout({ site: multiSizeSite, render, children: null }),
+    );
+    expect(multiSizeHtml).toContain(
+      '<link rel="icon" href="https://cdn.example/favicon-32.webp" sizes="32x32" type="image/webp"/>',
+    );
+    expect(multiSizeHtml).toContain(
+      '<link rel="icon" href="https://cdn.example/favicon-64.webp" sizes="64x64" type="image/webp"/>',
+    );
+    expect(multiSizeHtml).toContain(
+      '<link rel="apple-touch-icon" href="https://cdn.example/favicon-180.png" sizes="180x180"/>',
+    );
+
+    const noAppleVariantSite = {
+      ...createTestSite(),
+      siteFavicon: "https://cdn.example/favicon.png",
+      siteFaviconVariants: {
+        sm: "https://cdn.example/favicon-32.png",
+      },
+    };
+    const noAppleVariantHtml = await renderHtmlDocument(
+      themeClassic.Layout({ site: noAppleVariantSite, render, children: null }),
+    );
+    expect(noAppleVariantHtml).toContain(
+      '<link rel="icon" href="https://cdn.example/favicon-32.png" sizes="32x32" type="image/png"/>',
+    );
+    expect(noAppleVariantHtml).not.toContain('sizes="64x64"');
+    expect(noAppleVariantHtml).toContain(
+      '<link rel="apple-touch-icon" href="https://cdn.example/favicon.png" sizes="180x180"/>',
+    );
+
+    const svgFaviconSite = {
+      ...createTestSite(),
+      siteFavicon: "https://cdn.example/favicon.svg",
+      siteFaviconVariants: {
+        sm: "https://cdn.example/favicon-32.webp",
+        md: "https://cdn.example/favicon-64.webp",
+        apple: "https://cdn.example/favicon-180.png",
+      },
+    };
+    const svgFaviconHtml = await renderHtmlDocument(
+      themeClassic.Layout({ site: svgFaviconSite, render, children: null }),
+    );
+    expect(svgFaviconHtml).toContain(
+      '<link rel="icon" href="https://cdn.example/favicon.svg" type="image/svg+xml"/>',
+    );
+    expect(svgFaviconHtml).toContain(
+      '<link rel="apple-touch-icon" href="https://cdn.example/favicon.svg"/>',
+    );
+    expect(svgFaviconHtml).not.toContain('sizes="32x32"');
+    expect(svgFaviconHtml).not.toContain('sizes="64x64"');
+    expect(svgFaviconHtml).not.toContain('sizes="180x180"');
+
+    const fallbackSite = {
+      ...createTestSite(),
+      siteFavicon: "https://cdn.example/icon.png",
+    };
+    const fallbackHtml = await renderHtmlDocument(
+      themeClassic.Layout({ site: fallbackSite, render, children: null }),
+    );
+    expect(fallbackHtml).toContain(
+      '<link rel="icon" href="https://cdn.example/icon.png" type="image/png"/>',
+    );
+    expect(fallbackHtml).toContain(
+      '<link rel="apple-touch-icon" href="https://cdn.example/icon.png"/>',
+    );
+    expect(fallbackHtml).not.toContain('sizes="32x32"');
+    expect(fallbackHtml).not.toContain('sizes="64x64"');
+    expect(fallbackHtml).not.toContain('sizes="180x180"');
+  });
+
+  test("renders responsive 1x/2x srcset for non-SVG siteAvatar variants and keeps SVG single src", async () => {
+    const render = { origin: "https://rin.example", pathname: "/" };
+
+    const variantAvatarSite = {
+      ...createTestSite(),
+      siteAvatar: "https://cdn.example/avatar.webp",
+      siteAvatarVariants: {
+        sm: "https://cdn.example/avatar-32.webp",
+        md: "https://cdn.example/avatar-64.webp",
+      },
+    };
+    const variantHtml = await renderHtmlDocument(
+      themeClassic.Layout({ site: variantAvatarSite, render, children: null }),
+    );
+    expect(variantHtml).toContain('src="https://cdn.example/avatar-32.webp"');
+    expect(variantHtml).toContain(
+      'srcset="https://cdn.example/avatar-32.webp 1x, https://cdn.example/avatar-64.webp 2x"',
+    );
+    expect(variantHtml).toContain('width="32" height="32"');
+
+    const svgAvatarSite = {
+      ...createTestSite(),
+      siteAvatar: "https://cdn.example/logo.svg",
+      siteAvatarVariants: {
+        sm: "https://cdn.example/avatar-32.webp",
+        md: "https://cdn.example/avatar-64.webp",
+      },
+    };
+    const svgHtml = await renderHtmlDocument(
+      themeClassic.Layout({ site: svgAvatarSite, render, children: null }),
+    );
+    expect(svgHtml).toContain('src="https://cdn.example/logo.svg"');
+    expect(svgHtml).not.toContain("srcset=");
+    expect(svgHtml).toContain('width="32" height="32"');
+  });
 });

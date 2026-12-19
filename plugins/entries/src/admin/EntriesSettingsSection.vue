@@ -85,7 +85,7 @@ function applyAdminAvatar(openUrl?: (url?: string) => Promise<void>) {
       :label="t('adminSettings.siteAvatar')"
       :labels="avatarLabels"
       :aspect-ratio="1"
-      :output-width="512"
+      :output-width="256"
       shape="circle"
     >
       <template #actions="{ busy, openUrl }">
