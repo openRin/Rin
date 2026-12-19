@@ -75,7 +75,7 @@ jobs:
         run: |
           bencher run \
             --project rin \
-            --token "$BENCHER_API_KEY" \
+            --key "$BENCHER_API_KEY" \
             --branch main \
             --hash "${{ github.sha }}" \
             --testbed ubuntu-latest \
@@ -103,7 +103,7 @@ jobs:
         run: |
           bencher run \
             --project rin \
-            --token "$BENCHER_API_KEY" \
+            --key "$BENCHER_API_KEY" \
             --branch "${{ github.head_ref }}" \
             --hash "${{ github.event.pull_request.head.sha }}" \
             --start-point "${{ github.base_ref }}" \
