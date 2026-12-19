@@ -7,6 +7,7 @@ import {
   markMirrorNeedsRebuild,
   resetMirrorSyncForTest,
   setInitialMirrorStatus,
+  triggerMirrorSync,
   useMirrorSync,
 } from "../admin/use-mirror-sync.ts";
 import { classifyMirrorMutation, parseCacheScopeHeader } from "../mirror/paths.ts";
@@ -105,6 +106,60 @@ describe("r2-mirror sync", () => {
       disposeNotice();
       disposeResp();
     }
+  });
+
+  test("loadMirrorStatus dedupes concurrent requests, caches within TTL, and invalidates on sync", async () => {
+    let statusCalls = 0;
+    let syncCalls = 0;
+    const toastSpy = spyOn(toast, "success").mockImplementation(() => "" as never);
+    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/api/v1/admin/mirror/sync")) {
+        syncCalls += 1;
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            scope: "full",
+            written: 4,
+            deleted: 0,
+            purged: 0,
+            durationMs: 25,
+            background: false,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      statusCalls += 1;
+      return new Response(
+        JSON.stringify({
+          bound: true,
+          bindingName: "SITE_BUCKET",
+          initialized: true,
+          pageCount: statusCalls === 1 ? 3 : 4,
+          epoch: statusCalls,
+          siteOrigin: "https://blog.example",
+          job: null,
+          needsRebuild: false,
+          dirtyUpdatedAt: null,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as typeof fetch);
+    spies.push(toastSpy, fetchSpy);
+
+    const [a, b] = await Promise.all([loadMirrorStatus(), loadMirrorStatus()]);
+    expect(statusCalls).toBe(1);
+    expect(a?.pageCount).toBe(3);
+    expect(b?.pageCount).toBe(3);
+
+    const cached = await loadMirrorStatus();
+    expect(statusCalls).toBe(1);
+    expect(cached?.pageCount).toBe(3);
+
+    await triggerMirrorSync();
+    expect(syncCalls).toBe(1);
+    expect(statusCalls).toBe(2);
+    expect(useMirrorSync().mirrorStatus.value?.pageCount).toBe(4);
   });
 
   test("parseCacheScopeHeader parses single and multi-entry entry/comment scopes", () => {

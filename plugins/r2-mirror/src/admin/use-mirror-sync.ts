@@ -1,4 +1,11 @@
-import { apiRequest, mutateJson, toastApiError, useAdminI18n } from "@openrin/admin-runtime";
+import {
+  cachedGet,
+  invalidateCache,
+  mutateJson,
+  setCache,
+  toastApiError,
+  useAdminI18n,
+} from "@openrin/admin-runtime";
 import type {
   MirrorStatusDTO,
   MirrorSyncJobDTO,
@@ -7,10 +14,11 @@ import type {
 import { toast } from "@openrin/ui";
 import { computed, ref } from "vue";
 
+const MIRROR_STATUS_PATH = "/api/v1/admin/mirror/status";
+const MIRROR_STATUS_CACHE_TTL_MS = 20_000;
+
 const mirrorStatus = ref<MirrorStatusDTO | null>(null);
 const startingSync = ref(false);
-let loaded = false;
-let inflightLoad: Promise<MirrorStatusDTO | null> | null = null;
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let wasRunning = false;
 
@@ -32,7 +40,7 @@ function stopPolling() {
 function schedulePoll() {
   stopPolling();
   pollTimer = setTimeout(() => {
-    void refreshMirrorStatus();
+    void refreshMirrorStatus(true);
   }, 1000);
 }
 
@@ -40,6 +48,7 @@ function handleJobTransition(next: MirrorStatusDTO | null) {
   const job = next?.job ?? null;
   if (job?.status === "running") {
     wasRunning = true;
+    invalidateCache(MIRROR_STATUS_PATH);
     schedulePoll();
     return;
   }
@@ -60,11 +69,17 @@ function handleJobTransition(next: MirrorStatusDTO | null) {
   }
 }
 
-async function refreshMirrorStatus(): Promise<MirrorStatusDTO | null> {
+async function refreshMirrorStatus(force = false): Promise<MirrorStatusDTO | null> {
   try {
-    const next = await apiRequest<MirrorStatusDTO>("/api/v1/admin/mirror/status");
+    if (force) {
+      invalidateCache(MIRROR_STATUS_PATH);
+    }
+    const next = await cachedGet<MirrorStatusDTO>(
+      MIRROR_STATUS_PATH,
+      force,
+      MIRROR_STATUS_CACHE_TTL_MS,
+    );
     mirrorStatus.value = next;
-    loaded = true;
     handleJobTransition(next);
     return next;
   } catch {
@@ -74,21 +89,16 @@ async function refreshMirrorStatus(): Promise<MirrorStatusDTO | null> {
 }
 
 export async function loadMirrorStatus(force = false): Promise<MirrorStatusDTO | null> {
-  if (loaded && !force) {
-    return mirrorStatus.value;
-  }
-  if (inflightLoad && !force) {
-    return inflightLoad;
-  }
-  inflightLoad = refreshMirrorStatus().finally(() => {
-    inflightLoad = null;
-  });
-  return inflightLoad;
+  return refreshMirrorStatus(force);
 }
 
 export function setInitialMirrorStatus(next: MirrorStatusDTO | null): void {
   mirrorStatus.value = next;
-  loaded = next !== null;
+  if (next !== null && next.job?.status !== "running") {
+    setCache(MIRROR_STATUS_PATH, next);
+  } else {
+    invalidateCache(MIRROR_STATUS_PATH);
+  }
   handleJobTransition(next);
 }
 
@@ -101,11 +111,15 @@ export function markMirrorNeedsRebuild(): void {
     return;
   }
   const wasDirty = Boolean(mirrorStatus.value.needsRebuild);
-  mirrorStatus.value = {
+  const next: MirrorStatusDTO = {
     ...mirrorStatus.value,
     needsRebuild: true,
     dirtyUpdatedAt: new Date().toISOString(),
   };
+  mirrorStatus.value = next;
+  if (next.job?.status !== "running") {
+    setCache(MIRROR_STATUS_PATH, next);
+  }
   if (!wasDirty && !syncingMirror.value) {
     const { t } = useAdminI18n();
     toast.info(t("adminSettings.mirrorRebuildRequiredToast"));
@@ -116,6 +130,7 @@ export async function triggerMirrorSync(): Promise<void> {
   if (syncingMirror.value) return;
   const { t } = useAdminI18n();
   startingSync.value = true;
+  invalidateCache(MIRROR_STATUS_PATH);
   try {
     const res = await mutateJson<MirrorSyncResponseDTO>(
       "POST",
@@ -140,6 +155,7 @@ export async function triggerMirrorSync(): Promise<void> {
           },
         };
       }
+      invalidateCache(MIRROR_STATUS_PATH);
       toast.info(t("adminSettings.mirrorSyncStarted"));
       schedulePoll();
       return;
@@ -151,12 +167,12 @@ export async function triggerMirrorSync(): Promise<void> {
         durationMs: res.durationMs,
       }),
     );
-    await refreshMirrorStatus();
+    await refreshMirrorStatus(true);
   } catch (err) {
     wasRunning = false;
     stopPolling();
     toastApiError(err, t("adminSettings.mirrorSyncFailed"));
-    void refreshMirrorStatus();
+    void refreshMirrorStatus(true);
   } finally {
     startingSync.value = false;
   }
@@ -166,9 +182,8 @@ export function resetMirrorSyncForTest(): void {
   stopPolling();
   mirrorStatus.value = null;
   startingSync.value = false;
-  loaded = false;
-  inflightLoad = null;
   wasRunning = false;
+  invalidateCache(MIRROR_STATUS_PATH);
 }
 
 export function useMirrorSync() {

@@ -2,6 +2,7 @@ import type { R2CacheConfig } from "@openrin/contracts";
 import type { RinEnv } from "@openrin/server";
 
 export const MANIFEST_KEY = "_rin_mirror_manifest.json";
+export const SUMMARY_KEY = "_rin_mirror_summary.json";
 export const PROGRESS_KEY = "_rin_mirror_progress.json";
 export const MIRROR_DIRTY_KEY = "_rin_mirror_dirty.json";
 export const DEPLOY_NONCE_KEY = "_rin_mirror_deploy_nonce.json";
@@ -58,6 +59,12 @@ export interface MirrorManifest {
   epoch: number;
   keys: string[];
   entryKeys: Record<string, string[]>;
+}
+
+export interface MirrorSummary {
+  epoch: number;
+  pageCount: number;
+  updatedAt: string;
 }
 
 export interface MirrorDirtyMarker {
