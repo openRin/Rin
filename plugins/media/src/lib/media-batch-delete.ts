@@ -1,8 +1,9 @@
 import { SETTING_KEYS } from "@openrin/core";
 import { batchStatements, chunkArray } from "@openrin/db";
 import type { RinEnv } from "@openrin/server";
+import type { StoredStorageConfig } from "@openrin/server/settings-store";
 import { deleteStorageObjectsBatch, encodeStorageKey } from "@openrin/server/storage";
-import { parseS3Config } from "../server/storage-helpers.ts";
+import { safeJsonParse } from "@openrin/server/utils";
 import { INDEXED_ONLY_REF_KINDS, queryLiveLightweightMediaRefs } from "./media-live-refs.ts";
 
 export const MEDIA_BATCH_DELETE_TASK = "media:batch-delete";
@@ -84,15 +85,13 @@ export async function deleteMediaAssetsChunk(
     // media_variants table may not exist on legacy databases
   }
 
-  const s3Cfg = matchedAssets.some((asset) => asset.storage_backend === "s3")
-    ? parseS3Config(
-        (
-          lookupResults[lookupResults.length - 1]?.results?.[0] as
-            | { value_json?: string }
-            | undefined
-        )?.value_json,
-      )
-    : null;
+  const rawS3Json = (
+    lookupResults[lookupResults.length - 1]?.results?.[0] as { value_json?: string } | undefined
+  )?.value_json;
+  const s3Cfg =
+    matchedAssets.some((asset) => asset.storage_backend === "s3") && rawS3Json
+      ? safeJsonParse<StoredStorageConfig | null>(rawS3Json, null)
+      : null;
 
   const keysByBackend = new Map<"r2" | "s3", string[]>();
   const refMediaKeys = new Set<string>();

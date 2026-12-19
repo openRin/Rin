@@ -8,11 +8,7 @@ import {
   useCachedList,
 } from "@openrin/admin-runtime";
 import type { MediaAssetDTO } from "@openrin/contracts";
-import {
-  appendBlurHashFragment,
-  type BlurHashMeta,
-  encodeImageFileBlurHash,
-} from "@openrin/ui/blurhash";
+import { appendBlurHashFragment, type BlurHashMeta } from "@openrin/ui/blurhash";
 import { computed, onMounted, ref, watch } from "vue";
 import { mediaApi } from "./api.ts";
 import { useMediaActions } from "./use-media-actions.ts";
@@ -155,12 +151,9 @@ export function useMediaPage() {
     uploading.value = true;
     try {
       for (const file of files) {
-        const [{ item }, blurHashMeta] = await Promise.all([
-          mediaApi.uploadMedia(file),
-          encodeImageFileBlurHash(file).catch(() => null),
-        ]);
-        if (blurHashMeta) {
-          uploadedBlurHashes.set(item.url, blurHashMeta);
+        const { item, blurhashMeta } = await mediaApi.uploadMedia(file);
+        if (blurhashMeta) {
+          uploadedBlurHashes.set(item.url, blurhashMeta);
         }
       }
       await loadMedia(true);

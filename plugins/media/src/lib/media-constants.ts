@@ -23,6 +23,10 @@ export const RASTER_BLURHASH_MIMES = [
   "image/avif",
 ] as const;
 
+export function normalizeMime(raw: string | null | undefined): string {
+  return raw?.split(";")[0]?.trim().toLowerCase() ?? "";
+}
+
 export function normalizeBlurHash(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
@@ -31,7 +35,7 @@ export function normalizeBlurHash(raw: unknown): string | null {
 }
 
 export function isRasterBlurHashMime(mimeType: string): boolean {
-  const mime = mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
+  const mime = normalizeMime(mimeType);
   return (RASTER_BLURHASH_MIMES as readonly string[]).includes(mime);
 }
 
@@ -40,7 +44,13 @@ export function isMissingBlurhashColumnError(err: unknown): boolean {
   return /(?:no such column:\s*(?:[a-z_]+\.)?blurhash|no column named blurhash)/i.test(msg);
 }
 
-export function toMediaDto(row: TableRow<"media_assets">): MediaAssetDTO {
+type MediaRowInput = Omit<TableRow<"media_assets">, "width" | "height" | "blurhash"> & {
+  width?: number | null;
+  height?: number | null;
+  blurhash?: string | null;
+};
+
+export function toMediaDto(row: MediaRowInput): MediaAssetDTO {
   return {
     id: row.id,
     key: row.key,

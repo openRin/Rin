@@ -5,11 +5,11 @@ import {
   type InferOutput,
 } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
-import { isAdmin, SETTING_KEYS } from "@openrin/core";
-import { batchStatements, chunkArray, deleteRow, type TableRow } from "@openrin/db";
-import type { ServerEnv } from "@openrin/server";
+import { isAdmin } from "@openrin/core";
+import { batchStatements, chunkArray, deleteRow } from "@openrin/db";
+import type { RinEnv, ServerEnv } from "@openrin/server";
 import { resolveTaskQueue } from "@openrin/server/bindings";
-import { AppError, validateJson } from "@openrin/server/errors";
+import { validateJson } from "@openrin/server/errors";
 import { deleteStorageObjectsBatch } from "@openrin/server/storage";
 import { enqueueTaskBatch } from "@openrin/server/task-queue";
 import { parseIdParam, parseOptionalPagination } from "@openrin/server/utils";
@@ -19,7 +19,27 @@ import {
   MEDIA_BATCH_DELETE_TASK,
 } from "../lib/media-batch-delete.ts";
 import { listMediaWithReferenceCountsAndS3 } from "../lib/media-listing.ts";
-import { assertNoActiveCompressJob, parseS3Config } from "./storage-helpers.ts";
+import {
+  assertNoActiveCompressJob,
+  loadOwnedMediaAssetWithS3,
+  parseS3Config,
+} from "./storage-helpers.ts";
+
+async function enqueueMediaBatchDelete(
+  env: RinEnv,
+  ids: readonly number[],
+  admin: boolean,
+  userId: number,
+): Promise<void> {
+  const tasks = chunkArray([...ids], MEDIA_BATCH_DELETE_CHUNK).map((chunk) => ({
+    type: MEDIA_BATCH_DELETE_TASK,
+    data: {
+      assetIds: chunk,
+      ...(admin ? {} : { uploaderId: userId }),
+    },
+  }));
+  await enqueueTaskBatch(env, tasks);
+}
 
 export function registerMediaAssetRoutes(app: Router<ServerEnv>): void {
   app.get("/", async (c) => {
@@ -56,14 +76,7 @@ export function registerMediaAssetRoutes(app: Router<ServerEnv>): void {
 
     const unusedIds = unused.map((item) => item.id);
     if (unusedIds.length > MEDIA_BATCH_DELETE_CHUNK && resolveTaskQueue(c.env)) {
-      const tasks = chunkArray(unusedIds, MEDIA_BATCH_DELETE_CHUNK).map((chunk) => ({
-        type: MEDIA_BATCH_DELETE_TASK,
-        data: {
-          assetIds: chunk,
-          ...(admin ? {} : { uploaderId: user.id }),
-        },
-      }));
-      await enqueueTaskBatch(c.env, tasks);
+      await enqueueMediaBatchDelete(c.env, unusedIds, admin, user.id);
       return c.json(
         {
           ok: true,
@@ -134,14 +147,7 @@ export function registerMediaAssetRoutes(app: Router<ServerEnv>): void {
         } satisfies BatchMediaResponse);
       }
       if (matchedIds.length > MEDIA_BATCH_DELETE_CHUNK) {
-        const tasks = chunkArray(matchedIds, MEDIA_BATCH_DELETE_CHUNK).map((chunk) => ({
-          type: MEDIA_BATCH_DELETE_TASK,
-          data: {
-            assetIds: chunk,
-            ...(admin ? {} : { uploaderId: user.id }),
-          },
-        }));
-        await enqueueTaskBatch(c.env, tasks);
+        await enqueueMediaBatchDelete(c.env, matchedIds, admin, user.id);
         return c.json(
           {
             ok: true,
@@ -179,19 +185,7 @@ export function registerMediaAssetRoutes(app: Router<ServerEnv>): void {
     const db = c.get("db");
     await assertNoActiveCompressJob(db);
 
-    const lookupBatch = await db.batch([
-      db.prepare("SELECT * FROM media_assets WHERE id = ? LIMIT 1").bind(id),
-      db
-        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
-        .bind(SETTING_KEYS.STORAGE_S3),
-    ]);
-    const asset = lookupBatch[0]?.results?.[0] as TableRow<"media_assets"> | undefined;
-    if (!asset) {
-      throw new AppError("NOT_FOUND", 404, "media.notFound");
-    }
-    if (asset.uploader_id !== user.id && !isAdmin(user.role)) {
-      throw new AppError("FORBIDDEN", 403, "media.cannotDeleteOther");
-    }
+    const { asset, rawS3Json } = await loadOwnedMediaAssetWithS3(db, id, user);
 
     let variantKeys: string[] = [];
     try {
@@ -204,12 +198,7 @@ export function registerMediaAssetRoutes(app: Router<ServerEnv>): void {
       variantKeys = [];
     }
 
-    const s3Cfg =
-      asset.storage_backend === "s3"
-        ? parseS3Config(
-            (lookupBatch[1]?.results?.[0] as { value_json?: string } | undefined)?.value_json,
-          )
-        : null;
+    const s3Cfg = asset.storage_backend === "s3" ? parseS3Config(rawS3Json) : null;
 
     await deleteStorageObjectsBatch(
       c.env,

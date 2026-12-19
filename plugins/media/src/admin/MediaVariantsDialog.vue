@@ -12,6 +12,7 @@ import {
 } from "@openrin/ui";
 import { Copy, ExternalLink, Layers } from "lucide-vue-next";
 import { computed } from "vue";
+import { formatBytes } from "./media-formatters.ts";
 
 const props = defineProps<{
   open: boolean;
@@ -27,12 +28,6 @@ const emit = defineEmits<{
 const { t } = useAdminI18n();
 
 const variants = computed(() => props.asset?.variants ?? []);
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.ceil(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
 
 function formatSavings(variantBytes: number): string {
   const orig = props.asset?.sizeBytes ?? 0;

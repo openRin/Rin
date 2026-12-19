@@ -45,6 +45,16 @@ export function isBatchMediaCompressJobActive(
   return Number.isFinite(updatedMs) && nowMs - updatedMs < threshold;
 }
 
+function upsertCompressJob(db: D1Database, job: BatchMediaCompressJobStatus, updatedAt: string) {
+  return db
+    .prepare(
+      "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?) " +
+        "ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
+    )
+    .bind(BLOG_SETTING_KEYS.MEDIA_COMPRESS_JOB, JSON.stringify(job), updatedAt)
+    .run();
+}
+
 export async function readBatchMediaCompressJob(
   db: D1Database,
 ): Promise<BatchMediaCompressJobStatus | null> {
@@ -61,14 +71,7 @@ export async function readBatchMediaCompressJob(
       finishedAt: job.finishedAt ?? job.updatedAt,
       lastError: job.lastError || "Task interrupted before completion",
     };
-    await db
-      .prepare(
-        "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?) " +
-          "ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
-      )
-      .bind(BLOG_SETTING_KEYS.MEDIA_COMPRESS_JOB, JSON.stringify(stalled), stalled.updatedAt)
-      .run()
-      .catch(() => {});
+    await upsertCompressJob(db, stalled, stalled.updatedAt).catch(() => {});
     return stalled;
   }
   return job;
@@ -95,13 +98,7 @@ export async function startBatchMediaCompressJob(
     updatedAt: nowIso,
     finishedAt: null,
   };
-  await db
-    .prepare(
-      "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?) " +
-        "ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
-    )
-    .bind(BLOG_SETTING_KEYS.MEDIA_COMPRESS_JOB, JSON.stringify(job), nowIso)
-    .run();
+  await upsertCompressJob(db, job, nowIso);
   return job;
 }
 

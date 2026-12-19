@@ -12,7 +12,7 @@ import {
 } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
 import { readSetting, SETTING_KEYS } from "@openrin/core";
-import { insertRow, prepInsert, type TableRow } from "@openrin/db";
+import { prepInsert, type TableRow } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
 import { resolveImagesBinding, resolveR2Bucket } from "@openrin/server/bindings";
 import { getOrCreateSigningSecret } from "@openrin/server/crypto";
@@ -22,18 +22,18 @@ import {
   buildPublicBlobUrl,
   createPresignedS3PutUrl,
   headStorageObject,
-  joinStorageKey,
 } from "@openrin/server/storage";
 import { enqueueTask } from "@openrin/server/task-queue";
 import { toMediaVariantDto } from "../lib/media-compress-job.ts";
 import {
   ALLOWED_IMAGE_MIME_TO_EXT,
-  isMissingBlurhashColumnError,
   MAX_SVG_UPLOAD_BYTES,
   MAX_UPLOAD_BYTES,
   normalizeBlurHash,
+  normalizeMime,
   toMediaDto,
 } from "../lib/media-constants.ts";
+import { buildMediaUploadKey, insertMediaAssetWithBlurhashFallback } from "../lib/media-upload.ts";
 import {
   type CompleteUploadPayload,
   type SignedPutPayload,
@@ -45,21 +45,23 @@ import { ALLOWED_VARIANT_MIMES } from "./storage-helpers.ts";
 export { registerMediaSignedPutRoute } from "./routes-signed-token.ts";
 
 const SIGNED_UPLOAD_TTL_SEC = 600;
+const DIM_SCHEMA = v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(16384));
+const MIME_SCHEMA = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120));
 
 const PresignVariantBodySchema = v.object({
   preset: v.picklist(["sm", "md", "lg"]),
-  width: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(16384)),
-  height: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(16384)),
-  contentType: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120)),
+  width: DIM_SCHEMA,
+  height: DIM_SCHEMA,
+  contentType: MIME_SCHEMA,
   sizeBytes: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(MAX_UPLOAD_BYTES)),
 });
 
 const PresignUploadBodySchema = v.object({
   filename: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(255))),
-  contentType: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120)),
+  contentType: MIME_SCHEMA,
   sizeBytes: v.pipe(v.number(), v.integer(), v.minValue(1)),
-  width: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(16384))),
-  height: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(16384))),
+  width: v.optional(DIM_SCHEMA),
+  height: v.optional(DIM_SCHEMA),
   blurhash: v.optional(v.string()),
   variants: v.optional(v.array(PresignVariantBodySchema)),
 });
@@ -72,7 +74,7 @@ export function registerMediaPresignRoutes(app: Router<ServerEnv>): void {
       const user = c.get("user")!;
       const db = c.get("db");
       const input = c.req.valid<InferOutput<typeof PresignUploadBodySchema>>("json");
-      const contentType = input.contentType.split(";")[0]?.trim().toLowerCase() ?? "";
+      const contentType = normalizeMime(input.contentType);
       const ext = ALLOWED_IMAGE_MIME_TO_EXT[contentType];
       if (!ext) {
         throw new AppError("VALIDATION_ERROR", 400, "media.unsupportedFileType");
@@ -97,13 +99,7 @@ export function registerMediaPresignRoutes(app: Router<ServerEnv>): void {
         throw new AppError("BAD_REQUEST", 400, "media.storageNotConfigured");
       }
 
-      const now = new Date();
-      const yyyy = now.getUTCFullYear();
-      const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
-      const key = joinStorageKey(
-        s3Cfg?.s3Folder ?? "",
-        `uploads/${yyyy}/${mm}/${crypto.randomUUID()}.${ext}`,
-      );
+      const key = buildMediaUploadKey(s3Cfg?.s3Folder, ext);
       const backend: "r2" | "s3" = r2 ? "r2" : "s3";
       const useS3Presigned = !r2 && hasS3 && !isSvg;
       const secret = await getOrCreateSigningSecret(db, c.env.JWT_SECRET, c.env.DB);
@@ -147,31 +143,27 @@ export function registerMediaPresignRoutes(app: Router<ServerEnv>): void {
       const variants: PresignedMediaVariantTargetDTO[] = [];
       const completeVariants: CompleteUploadPayload["variants"] = [];
       for (const vSpec of input.variants ?? []) {
-        const vMime = vSpec.contentType.split(";")[0]?.trim().toLowerCase() ?? "";
+        const vMime = normalizeMime(vSpec.contentType);
         if (!ALLOWED_VARIANT_MIMES.has(vMime)) {
           throw new AppError("VALIDATION_ERROR", 400, "media.unsupportedFileType");
         }
         const vKey = buildVariantStorageKey(key, vSpec.preset);
         const signedV = await createUploadTarget(vKey, vMime, MAX_UPLOAD_BYTES, false);
-        variants.push({
+        const base = {
           preset: vSpec.preset,
+          key: vKey,
+          url: signedV.publicUrl,
           width: vSpec.width,
           height: vSpec.height,
           contentType: vMime,
+        };
+        variants.push({
+          ...base,
           sizeBytes: vSpec.sizeBytes,
           uploadUrl: signedV.uploadUrl,
           headers: signedV.headers,
-          key: vKey,
-          url: signedV.publicUrl,
         });
-        completeVariants.push({
-          preset: vSpec.preset,
-          key: vKey,
-          url: signedV.publicUrl,
-          width: vSpec.width,
-          height: vSpec.height,
-          contentType: vMime,
-        });
+        completeVariants.push(base);
       }
 
       const validBlurhash = normalizeBlurHash(input.blurhash);
@@ -229,7 +221,7 @@ export function registerMediaPresignRoutes(app: Router<ServerEnv>): void {
 
       const nowIso = new Date().toISOString();
       const validBlurhash = normalizeBlurHash(payload.blurhash);
-      const rowData = {
+      const inserted = await insertMediaAssetWithBlurhashFallback(db, {
         key: payload.key,
         url: payload.url,
         mime_type: payload.contentType,
@@ -240,28 +232,18 @@ export function registerMediaPresignRoutes(app: Router<ServerEnv>): void {
         storage_backend: payload.backend,
         uploader_id: user.id,
         created_at: nowIso,
-      };
-      let inserted: Awaited<ReturnType<typeof insertRow<"media_assets">>>;
-      try {
-        inserted = await insertRow(db, "media_assets", rowData);
-      } catch (err) {
-        if (!validBlurhash || !isMissingBlurhashColumnError(err)) throw err;
-        const { blurhash: _drop, ...fallbackRowData } = rowData;
-        inserted = await insertRow(db, "media_assets", fallbackRowData);
-      }
+      });
 
       const dto: MediaAssetDTO = toMediaDto(inserted);
 
       if (payload.variants.length > 0) {
-        const variantStmts: D1PreparedStatement[] = [];
         const heads = await Promise.all(
           payload.variants.map((v) => headStorageObject(c.env, s3Cfg, v.key, payload.backend)),
         );
-        for (let i = 0; i < payload.variants.length; i++) {
-          const v = payload.variants[i]!;
+        const variantStmts = payload.variants.flatMap((v, i) => {
           const vh = heads[i];
-          if (!vh) continue;
-          variantStmts.push(
+          if (!vh) return [];
+          return [
             prepInsert(
               db,
               "media_variants",
@@ -278,8 +260,8 @@ export function registerMediaPresignRoutes(app: Router<ServerEnv>): void {
               },
               { returning: true },
             ),
-          );
-        }
+          ];
+        });
         if (variantStmts.length > 0) {
           const results = await db.batch(variantStmts);
           const variantsDto: MediaVariantDTO[] = [];

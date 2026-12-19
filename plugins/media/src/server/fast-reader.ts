@@ -101,26 +101,47 @@ export function parseMediaBlurHashLookup(
   );
 }
 
+const QUERY_CHUNK_SIZE = 80;
+
+function buildChunkedUrlStatements(
+  session: FastD1Client,
+  urls: Iterable<string | null | undefined>,
+  sqlForPlaceholders: (placeholders: string) => string,
+): D1PreparedStatement[] {
+  const candidates = collectCandidateMediaUrls(urls);
+  if (candidates.length === 0) return [];
+  const stmts: D1PreparedStatement[] = [];
+  for (let i = 0; i < candidates.length; i += QUERY_CHUNK_SIZE) {
+    const chunk = candidates.slice(i, i + QUERY_CHUNK_SIZE);
+    const placeholders = chunk.map(() => "?").join(", ");
+    stmts.push(session.prepare(sqlForPlaceholders(placeholders)).bind(...chunk));
+  }
+  return stmts;
+}
+
+async function runAndCollectRows<T>(
+  session: FastD1Client,
+  stmts: D1PreparedStatement[],
+): Promise<T[]> {
+  if (stmts.length === 0) return [];
+  const results = stmts.length === 1 ? [await stmts[0]!.all()] : await session.batch(stmts);
+  const rows: T[] = [];
+  for (const res of results) {
+    if (res.results) rows.push(...(res.results as T[]));
+  }
+  return rows;
+}
+
 export function buildMediaVariantsQueryStatements(
   session: FastD1Client,
   urls: Iterable<string | null | undefined>,
 ): D1PreparedStatement[] {
-  const candidates = collectCandidateMediaUrls(urls);
-  if (candidates.length === 0) return [];
-  const CHUNK = 80;
-  const stmts: D1PreparedStatement[] = [];
-  for (let i = 0; i < candidates.length; i += CHUNK) {
-    const chunk = candidates.slice(i, i + CHUNK);
-    const placeholders = chunk.map(() => "?").join(", ");
-    stmts.push(
-      session
-        .prepare(
-          `SELECT a.url AS asset_url, v.id, v.asset_id, v.preset, v.width, v.height, v.key, v.url, v.mime_type, v.size_bytes, v.created_at FROM media_variants v INNER JOIN media_assets a ON a.id = v.asset_id WHERE a.url IN (${placeholders}) ORDER BY v.width ASC`,
-        )
-        .bind(...chunk),
-    );
-  }
-  return stmts;
+  return buildChunkedUrlStatements(
+    session,
+    urls,
+    (placeholders) =>
+      `SELECT a.url AS asset_url, v.id, v.asset_id, v.preset, v.width, v.height, v.key, v.url, v.mime_type, v.size_bytes, v.created_at FROM media_variants v INNER JOIN media_assets a ON a.id = v.asset_id WHERE a.url IN (${placeholders}) ORDER BY v.width ASC`,
+  );
 }
 
 export function buildMediaBlurHashQueryStatements(
@@ -128,21 +149,12 @@ export function buildMediaBlurHashQueryStatements(
   urls: Iterable<string | null | undefined>,
   includeBlurhashColumn = true,
 ): D1PreparedStatement[] {
-  const candidates = collectCandidateMediaUrls(urls);
-  if (candidates.length === 0) return [];
-  const CHUNK = 80;
   const cols = includeBlurhashColumn ? "url, blurhash, width, height" : "url, width, height";
-  const stmts: D1PreparedStatement[] = [];
-  for (let i = 0; i < candidates.length; i += CHUNK) {
-    const chunk = candidates.slice(i, i + CHUNK);
-    const placeholders = chunk.map(() => "?").join(", ");
-    stmts.push(
-      session
-        .prepare(`SELECT ${cols} FROM media_assets WHERE url IN (${placeholders})`)
-        .bind(...chunk),
-    );
-  }
-  return stmts;
+  return buildChunkedUrlStatements(
+    session,
+    urls,
+    (placeholders) => `SELECT ${cols} FROM media_assets WHERE url IN (${placeholders})`,
+  );
 }
 
 export async function fetchMediaVariantsForUrls(
@@ -153,14 +165,9 @@ export async function fetchMediaVariantsForUrls(
   if (stmts.length === 0) return new Map();
 
   try {
-    const results = stmts.length === 1 ? [await stmts[0]!.all()] : await session.batch(stmts);
-    const rows: RawMediaVariantLookupRow[] = [];
-    for (const res of results) {
-      if (res.results) {
-        rows.push(...(res.results as RawMediaVariantLookupRow[]));
-      }
-    }
-    return parseMediaVariantsLookup(rows);
+    return parseMediaVariantsLookup(
+      await runAndCollectRows<RawMediaVariantLookupRow>(session, stmts),
+    );
   } catch (err) {
     if (!isMissingTableError(err)) throw err;
     return new Map();
@@ -174,17 +181,13 @@ export async function fetchMediaBlurHashesForUrls(
   const candidates = collectCandidateMediaUrls(urls);
   if (candidates.length === 0) return new Map();
 
-  const run = async (includeBlurhash: boolean) => {
-    const stmts = buildMediaBlurHashQueryStatements(session, candidates, includeBlurhash);
-    const results = stmts.length === 1 ? [await stmts[0]!.all()] : await session.batch(stmts);
-    const rows: RawMediaBlurHashLookupRow[] = [];
-    for (const res of results) {
-      if (res.results) {
-        rows.push(...(res.results as RawMediaBlurHashLookupRow[]));
-      }
-    }
-    return parseMediaBlurHashLookup(rows);
-  };
+  const run = async (includeBlurhash: boolean) =>
+    parseMediaBlurHashLookup(
+      await runAndCollectRows<RawMediaBlurHashLookupRow>(
+        session,
+        buildMediaBlurHashQueryStatements(session, candidates, includeBlurhash),
+      ),
+    );
 
   try {
     return await run(true);
@@ -212,39 +215,33 @@ export async function fetchMediaMetadataForUrls(
   const blurhashStmts = buildMediaBlurHashQueryStatements(session, candidates, true);
   try {
     const results = await session.batch([...variantStmts, ...blurhashStmts]);
-    const variantRows: RawMediaVariantLookupRow[] = [];
-    for (let i = 0; i < variantStmts.length; i += 1) {
-      const res = results[i];
-      if (res?.results) {
-        variantRows.push(...(res.results as RawMediaVariantLookupRow[]));
+    const collectSlice = <T>(start: number, end: number): T[] => {
+      const rows: T[] = [];
+      for (let i = start; i < end; i += 1) {
+        const res = results[i];
+        if (res?.results) rows.push(...(res.results as T[]));
       }
-    }
-    const blurRows: RawMediaBlurHashLookupRow[] = [];
-    for (let i = variantStmts.length; i < results.length; i += 1) {
-      const res = results[i];
-      if (res?.results) {
-        blurRows.push(...(res.results as RawMediaBlurHashLookupRow[]));
-      }
-    }
+      return rows;
+    };
     return {
-      variantsByUrl: parseMediaVariantsLookup(variantRows),
-      blurhashByUrl: parseMediaBlurHashLookup(blurRows),
+      variantsByUrl: parseMediaVariantsLookup(
+        collectSlice<RawMediaVariantLookupRow>(0, variantStmts.length),
+      ),
+      blurhashByUrl: parseMediaBlurHashLookup(
+        collectSlice<RawMediaBlurHashLookupRow>(variantStmts.length, results.length),
+      ),
     };
   } catch (err) {
     if (isMissingBlurhashColumnError(err)) {
       const variantsByUrl = await fetchMediaVariantsForUrls(session, candidates);
       let blurhashByUrl: MediaBlurHashLookup = new Map();
       try {
-        const fallbackStmts = buildMediaBlurHashQueryStatements(session, candidates, false);
-        const results =
-          fallbackStmts.length === 1
-            ? [await fallbackStmts[0]!.all()]
-            : await session.batch(fallbackStmts);
-        const rows: RawMediaBlurHashLookupRow[] = [];
-        for (const res of results) {
-          if (res.results) rows.push(...(res.results as RawMediaBlurHashLookupRow[]));
-        }
-        blurhashByUrl = parseMediaBlurHashLookup(rows);
+        blurhashByUrl = parseMediaBlurHashLookup(
+          await runAndCollectRows<RawMediaBlurHashLookupRow>(
+            session,
+            buildMediaBlurHashQueryStatements(session, candidates, false),
+          ),
+        );
       } catch (fallbackErr) {
         if (!isMissingTableError(fallbackErr)) throw fallbackErr;
       }

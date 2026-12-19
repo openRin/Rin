@@ -20,7 +20,31 @@ import type {
   PresignMediaUploadResponse,
   UnexpectedMediaListResponse,
 } from "@openrin/contracts";
-import { encodeImageFileBlurHash } from "@openrin/ui/blurhash";
+import { type BlurHashMeta, encodeImageFileBlurHash } from "@openrin/ui/blurhash";
+
+const MEDIA_LIST_KEY = "/api/v1/admin/media";
+
+function prependMediaCache(item: MediaAssetDTO): void {
+  patchCache<{ items: MediaAssetDTO[] }>(MEDIA_LIST_KEY, (prev) => ({
+    items: [item, ...prev.items],
+  }));
+}
+
+function removeFromMediaCache(ids: Iterable<number>): void {
+  const removed = new Set(ids);
+  if (removed.size === 0) return;
+  patchCache<{ items: MediaAssetDTO[] }>(MEDIA_LIST_KEY, (prev) => ({
+    items: prev.items.filter((item) => !removed.has(item.id)),
+  }));
+}
+
+function appendVariantsToForm(form: FormData, compressed: CompressedMediaResult): void {
+  for (const v of compressed.variants) {
+    form.append(`variant_${v.preset}`, v.file);
+    form.append(`variant_${v.preset}_w`, String(v.width));
+    form.append(`variant_${v.preset}_h`, String(v.height));
+  }
+}
 
 export type BatchMediaResult = BatchMediaResponse & {
   mode?: "sync" | "queue";
@@ -55,14 +79,16 @@ export interface BlurhashBatchResponse {
 
 export const mediaApi = {
   peekMedia(): { items: MediaAssetDTO[] } | undefined {
-    return peekCache<{ items: MediaAssetDTO[] }>("/api/v1/admin/media");
+    return peekCache<{ items: MediaAssetDTO[] }>(MEDIA_LIST_KEY);
   },
 
   listMedia(force = false): Promise<{ items: MediaAssetDTO[] }> {
-    return cachedGet("/api/v1/admin/media", force);
+    return cachedGet(MEDIA_LIST_KEY, force);
   },
 
-  async uploadMedia(file: File): Promise<{ item: MediaAssetDTO }> {
+  async uploadMedia(
+    file: File,
+  ): Promise<{ item: MediaAssetDTO; blurhashMeta: BlurHashMeta | null }> {
     const [compressed, blurhashMeta] = await Promise.all([
       compressBlobToVariants(file).catch(() => null),
       encodeImageFileBlurHash(file).catch(() => null),
@@ -70,7 +96,7 @@ export const mediaApi = {
     const blurhash = blurhashMeta?.hash || undefined;
 
     try {
-      const presign = await apiRequest<PresignMediaUploadResponse>("/api/v1/admin/media/presign", {
+      const presign = await apiRequest<PresignMediaUploadResponse>(`${MEDIA_LIST_KEY}/presign`, {
         method: "POST",
         body: JSON.stringify({
           filename: file.name,
@@ -119,45 +145,35 @@ export const mediaApi = {
       await Promise.all(uploads);
 
       const completed = await apiRequest<CompleteMediaUploadResponse>(
-        "/api/v1/admin/media/complete",
+        `${MEDIA_LIST_KEY}/complete`,
         {
           method: "POST",
           body: JSON.stringify({ completeToken: presign.completeToken }),
         },
       );
-      patchCache<{ items: MediaAssetDTO[] }>("/api/v1/admin/media", (prev) => ({
-        items: [completed.item, ...prev.items],
-      }));
-      return completed;
+      prependMediaCache(completed.item);
+      return { ...completed, blurhashMeta };
     } catch {
       // Fallback to multipart /upload when direct browser PUT (e.g. external S3 CORS) fails
     }
 
     const form = new FormData();
     form.append("file", file);
-    if (blurhash) {
-      form.append("blurhash", blurhash);
-    }
+    if (blurhash) form.append("blurhash", blurhash);
     if (compressed) {
       if (compressed.width > 0 && compressed.height > 0) {
         form.append("width", String(compressed.width));
         form.append("height", String(compressed.height));
       }
-      for (const v of compressed.variants) {
-        form.append(`variant_${v.preset}`, v.file);
-        form.append(`variant_${v.preset}_w`, String(v.width));
-        form.append(`variant_${v.preset}_h`, String(v.height));
-      }
+      appendVariantsToForm(form, compressed);
     }
 
-    const res = await apiRequest<{ item: MediaAssetDTO }>("/api/v1/admin/media/upload", {
+    const res = await apiRequest<{ item: MediaAssetDTO }>(`${MEDIA_LIST_KEY}/upload`, {
       method: "POST",
       body: form,
     });
-    patchCache<{ items: MediaAssetDTO[] }>("/api/v1/admin/media", (prev) => ({
-      items: [res.item, ...prev.items],
-    }));
-    return res;
+    prependMediaCache(res.item);
+    return { ...res, blurhashMeta };
   },
 
   async uploadMediaVariants(
@@ -172,19 +188,15 @@ export const mediaApi = {
     if (compressed.detectedMimeType) {
       form.append("detectedMimeType", compressed.detectedMimeType);
     }
-    for (const v of compressed.variants) {
-      form.append(`variant_${v.preset}`, v.file);
-      form.append(`variant_${v.preset}_w`, String(v.width));
-      form.append(`variant_${v.preset}_h`, String(v.height));
-    }
+    appendVariantsToForm(form, compressed);
     const res = await apiRequest<{ ok: boolean; variants: MediaVariantDTO[] }>(
-      `/api/v1/admin/media/${id}/variants`,
+      `${MEDIA_LIST_KEY}/${id}/variants`,
       {
         method: "POST",
         body: form,
       },
     );
-    patchCache<{ items: MediaAssetDTO[] }>("/api/v1/admin/media", (prev) => ({
+    patchCache<{ items: MediaAssetDTO[] }>(MEDIA_LIST_KEY, (prev) => ({
       items: prev.items.map((item) =>
         item.id === id
           ? {
@@ -201,59 +213,49 @@ export const mediaApi = {
   },
 
   getBatchMediaCompressStatus(): Promise<BatchMediaCompressStatusResponse> {
-    return apiRequest<BatchMediaCompressStatusResponse>(
-      "/api/v1/admin/media/compress-batch/status",
-    );
+    return apiRequest<BatchMediaCompressStatusResponse>(`${MEDIA_LIST_KEY}/compress-batch/status`);
   },
 
   startBatchMediaCompress(
     input: BatchMediaCompressInput = {},
   ): Promise<BatchMediaCompressResponse> {
-    return apiRequest<BatchMediaCompressResponse>("/api/v1/admin/media/compress-batch", {
+    return apiRequest<BatchMediaCompressResponse>(`${MEDIA_LIST_KEY}/compress-batch`, {
       method: "POST",
       body: JSON.stringify(input),
     });
   },
 
   async deleteMedia(id: number): Promise<{ ok: boolean }> {
-    const res = await apiRequest<{ ok: boolean }>(`/api/v1/admin/media/${id}`, {
+    const res = await apiRequest<{ ok: boolean }>(`${MEDIA_LIST_KEY}/${id}`, {
       method: "DELETE",
     });
-    patchCache<{ items: MediaAssetDTO[] }>("/api/v1/admin/media", (prev) => ({
-      items: prev.items.filter((item) => item.id !== id),
-    }));
+    removeFromMediaCache([id]);
     return res;
   },
 
   async batchMedia(input: BatchMediaInput): Promise<BatchMediaResult> {
-    const res = await apiRequest<BatchMediaResult>("/api/v1/admin/media/batch", {
+    const res = await apiRequest<BatchMediaResult>(`${MEDIA_LIST_KEY}/batch`, {
       method: "POST",
       body: JSON.stringify(input),
     });
     if (res.mode !== "queue") {
-      const removed = new Set(res.affectedIds.length > 0 ? res.affectedIds : input.ids);
-      patchCache<{ items: MediaAssetDTO[] }>("/api/v1/admin/media", (prev) => ({
-        items: prev.items.filter((item) => !removed.has(item.id)),
-      }));
+      removeFromMediaCache(res.affectedIds.length > 0 ? res.affectedIds : input.ids);
     }
     return res;
   },
 
   async cleanupUnusedMedia(): Promise<CleanupUnusedMediaResult> {
-    const res = await apiRequest<CleanupUnusedMediaResult>("/api/v1/admin/media/cleanup-unused", {
+    const res = await apiRequest<CleanupUnusedMediaResult>(`${MEDIA_LIST_KEY}/cleanup-unused`, {
       method: "POST",
     });
     if (res.mode !== "queue" && res.deletedIds.length > 0) {
-      const removed = new Set(res.deletedIds);
-      patchCache<{ items: MediaAssetDTO[] }>("/api/v1/admin/media", (prev) => ({
-        items: prev.items.filter((item) => !removed.has(item.id)),
-      }));
+      removeFromMediaCache(res.deletedIds);
     }
     return res;
   },
 
   listUnexpectedMedia(force = false): Promise<UnexpectedMediaListResponse> {
-    return cachedGet("/api/v1/admin/media/unexpected", force);
+    return cachedGet(`${MEDIA_LIST_KEY}/unexpected`, force);
   },
 
   getMissingBlurhashes(params?: {
@@ -265,14 +267,14 @@ export const mediaApi = {
     if (params?.afterId && params.afterId > 0) query.set("afterId", String(params.afterId));
     const qs = query.toString();
     return apiRequest<BlurhashMissingResponse>(
-      `/api/v1/admin/media/blurhash-missing${qs ? `?${qs}` : ""}`,
+      `${MEDIA_LIST_KEY}/blurhash-missing${qs ? `?${qs}` : ""}`,
     );
   },
 
   submitBlurhashBatch(
     items: Array<{ id: number; blurhash: string }>,
   ): Promise<BlurhashBatchResponse> {
-    return apiRequest<BlurhashBatchResponse>("/api/v1/admin/media/blurhash-batch", {
+    return apiRequest<BlurhashBatchResponse>(`${MEDIA_LIST_KEY}/blurhash-batch`, {
       method: "POST",
       body: JSON.stringify({ items }),
     });
@@ -280,14 +282,14 @@ export const mediaApi = {
 
   async deleteUnexpectedMedia(keys: string[]): Promise<DeleteUnexpectedMediaResponse> {
     const res = await apiRequest<DeleteUnexpectedMediaResponse>(
-      "/api/v1/admin/media/unexpected/delete",
+      `${MEDIA_LIST_KEY}/unexpected/delete`,
       {
         method: "POST",
         body: JSON.stringify({ keys }),
       },
     );
     const removed = new Set(res.deletedKeys);
-    patchCache<UnexpectedMediaListResponse>("/api/v1/admin/media/unexpected", (prev) => ({
+    patchCache<UnexpectedMediaListResponse>(`${MEDIA_LIST_KEY}/unexpected`, (prev) => ({
       ...prev,
       items: prev.items.filter((item) => !removed.has(item.key)),
       total: Math.max(0, prev.total - res.deletedCount),
