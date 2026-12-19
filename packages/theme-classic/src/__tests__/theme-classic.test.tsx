@@ -1672,4 +1672,33 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(BODY_ENHANCE_SCRIPT).toContain('ev.key==="Escape"');
     expect(() => new Function(BODY_ENHANCE_SCRIPT)).not.toThrow();
   });
+
+  test("keeps light default #fc466b and wraps dark default accent in :where() so custom accentColor wins in dark mode", async () => {
+    const tokensLess = readFileSync(
+      new URL("../styles/_tokens-base.less", import.meta.url),
+      "utf-8",
+    );
+    expect(tokensLess).toMatch(
+      /:where\(html\.theme-classic\)\s*\{[^}]*--classic-theme:\s*#fc466b;[^}]*--classic-theme-rgb:\s*252 70 107;/,
+    );
+    expect(tokensLess).toMatch(
+      /:where\(html\.theme-classic\.dark\),\s*:where\(html\.theme-classic\[data-color-mode="dark"\]\)\s*\{[^}]*--classic-theme:\s*#ff7491;[^}]*--classic-theme-rgb:\s*255 116 145;/,
+    );
+    // Ensure high-specificity html.theme-classic / &.dark blocks do not override custom accentColor.
+    const darkBlock = tokensLess.match(/&\.dark,\s*&\[data-color-mode="dark"\]\s*\{([^}]*)\}/);
+    expect(darkBlock).not.toBeNull();
+    expect(darkBlock?.[1]).not.toContain("--classic-theme:");
+    expect(darkBlock?.[1]).not.toContain("--classic-theme-rgb:");
+    expect(darkBlock?.[1]).toContain("--rin-accent-foreground: #171717;");
+
+    const customSite = createTestSite({ accentColor: "#336699" });
+    const html = await renderHtmlDocument(
+      themeClassic.Layout({
+        site: customSite,
+        render: { origin: "https://rin.example", pathname: "/" },
+        children: null,
+      }),
+    );
+    expect(html).toContain("html.theme-classic { --classic-theme: #336699;");
+  });
 });
