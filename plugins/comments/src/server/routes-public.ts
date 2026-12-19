@@ -97,14 +97,12 @@ export function createPublicCommentsRoutes(
 
       const preStmts: D1PreparedStatement[] = [
         db
-          .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?, ?, ?, ?, ?, ?)")
+          .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?, ?, ?, ?)")
           .bind(
             SETTING_KEYS.TURNSTILE_PUBLIC,
             SETTING_KEYS.TURNSTILE_SECRET,
             BLOG_SETTING_KEYS.COMMENTS_CONFIG,
             BLOG_SETTING_KEYS.ENTRIES_CONFIG,
-            SETTING_KEYS.WEBHOOK_CONFIG,
-            SETTING_KEYS.MODULES_STATES,
             SETTING_KEYS.I18N_CONFIG,
           ),
         db

@@ -60,6 +60,7 @@ export async function fetchMomentsPageFast(
     fetchVariants?: VariantsFetcher | null;
     fetchBlurHashes?: BlurHashesFetcher | null;
     fetchMediaMetadata?: MediaMetadataFetcher | null;
+    includeSite?: boolean;
   },
 ): Promise<{
   site: PublicSiteConfig;
@@ -68,9 +69,11 @@ export async function fetchMomentsPageFast(
   const limit = options?.limit ?? 50;
   const offset = options?.offset ?? 0;
   const preloadedSite = options?.preloadedSite;
+  const includeSite = options?.includeSite ?? true;
+  const needSiteBatch = includeSite && !preloadedSite;
   const session = getReadSession(d1);
   const stmts: D1PreparedStatement[] = [];
-  if (!preloadedSite) appendSiteBatch(session, stmts);
+  if (needSiteBatch) appendSiteBatch(session, stmts);
   stmts.push(
     session
       .prepare(
@@ -81,8 +84,9 @@ export async function fetchMomentsPageFast(
   );
   try {
     const results = await session.batch(stmts);
-    const idx = preloadedSite ? 0 : SITE_BATCH_STMT_COUNT;
-    const rawSite = preloadedSite ?? parseSiteBatch(results);
+    const idx = needSiteBatch ? SITE_BATCH_STMT_COUNT : 0;
+    const rawSite =
+      preloadedSite ?? (needSiteBatch ? parseSiteBatch(results) : DEFAULT_PUBLIC_SITE_CONFIG);
     const momentRows = (results[idx]?.results ?? []) as RawMomentRow[];
     const countRow = (results[idx + 1]?.results?.[0] ?? null) as { total?: number } | null;
     const total = Number(countRow?.total ?? momentRows.length);
@@ -96,9 +100,9 @@ export async function fetchMomentsPageFast(
     let variantsByUrl: MediaVariantsLookup = new Map();
     let blurhashByUrl: MediaBlurHashLookup = new Map();
     if (options?.fetchMediaMetadata || options?.fetchVariants || options?.fetchBlurHashes) {
-      const urls: Array<string | null | undefined> = preloadedSite
-        ? []
-        : [rawSite.siteAvatar, rawSite.siteFavicon];
+      const urls: Array<string | null | undefined> = needSiteBatch
+        ? [rawSite.siteAvatar, rawSite.siteFavicon]
+        : [];
       for (const { r, translations, rawMedia } of parsedMoments) {
         urls.push(r.avatar_url, ...rawMedia, ...extractImageUrlsFromHtml(r.rendered_html));
         for (const tr of Object.values(translations)) {
@@ -120,7 +124,9 @@ export async function fetchMomentsPageFast(
         blurhashByUrl = blurhashes;
       }
     }
-    const site = preloadedSite ?? parseSiteBatch(results, variantsByUrl);
+    const site =
+      preloadedSite ??
+      (needSiteBatch ? parseSiteBatch(results, variantsByUrl) : DEFAULT_PUBLIC_SITE_CONFIG);
     const blurhashEnabled = site.blurhashEnabled !== false;
 
     return {

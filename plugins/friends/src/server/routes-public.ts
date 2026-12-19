@@ -20,7 +20,11 @@ import { enqueueTask } from "@openrin/server/task-queue";
 import { safeJsonParse } from "@openrin/server/utils";
 import { fetchFriendsPageFast } from "./fast-reader.ts";
 import { MAX_FRIEND_AVATAR_BYTES } from "./friends-avatar-ops.ts";
-import { resolveNextAppendRankKey } from "./friends-reorder.ts";
+import {
+  computeNextAppendRankKey,
+  isMissingRankKeyError,
+  NEXT_APPEND_RANK_KEY_SQL,
+} from "./friends-reorder.ts";
 import type { StoredFriendsConfig } from "./settings.ts";
 
 export function toFriendDto(row: TableRow<"friends">): FriendDTO {
@@ -66,7 +70,10 @@ export function createPublicFriendsRoutes(
   const app = new Router<ServerEnv>();
 
   app.get("/", async (c) => {
-    const { friends: items } = await fetchFriendsPageFast(c.get("db"));
+    const { friends: items } = await fetchFriendsPageFast(c.get("db"), undefined, null, {
+      includeSite: false,
+      includeNotice: false,
+    });
     return c.json({ items });
   });
 
@@ -126,13 +133,28 @@ export function createPublicFriendsRoutes(
         SETTING_KEYS.WEBHOOK_CONFIG,
         ...(avatarFile ? [SETTING_KEYS.STORAGE_S3] : []),
       ];
-      const settingsRes = await db
+      const settingsStmt = db
         .prepare(
           `SELECT key, value_json FROM site_settings WHERE key IN (${settingKeys.map(() => "?").join(", ")})`,
         )
-        .bind(...settingKeys)
-        .all<{ key: string; value_json: string }>();
-      const settingsMap = new Map((settingsRes.results ?? []).map((r) => [r.key, r.value_json]));
+        .bind(...settingKeys);
+      let settingsRows: Array<{ key: string; value_json: string }>;
+      let rankKey: string | null = null;
+      try {
+        const [settingsRes, rankRes] = await db.batch([
+          settingsStmt,
+          db.prepare(NEXT_APPEND_RANK_KEY_SQL),
+        ]);
+        settingsRows = (settingsRes?.results ?? []) as Array<{ key: string; value_json: string }>;
+        const lastKey = (rankRes?.results?.[0] as { rank_key?: string } | undefined)?.rank_key;
+        rankKey = computeNextAppendRankKey(lastKey);
+      } catch (err) {
+        if (!isMissingRankKeyError(err)) throw err;
+        const settingsRes = await settingsStmt.all<{ key: string; value_json: string }>();
+        settingsRows = settingsRes.results ?? [];
+        rankKey = null;
+      }
+      const settingsMap = new Map(settingsRows.map((r) => [r.key, r.value_json]));
 
       if (!isAdmin) {
         const turnstile = getTurnstile?.();
@@ -186,7 +208,6 @@ export function createPublicFriendsRoutes(
       );
       const status = friendsCfg.autoAccept ? "approved" : "pending";
       const nowIso = new Date().toISOString();
-      const rankKey = await resolveNextAppendRankKey(db);
 
       const writeStmts: D1PreparedStatement[] = [];
       if (uploaded) {

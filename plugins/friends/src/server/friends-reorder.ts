@@ -9,11 +9,20 @@ import {
 } from "../lib/fractional-index.ts";
 
 export const FRIENDS_ORDER_BY =
-  "CASE WHEN rank_key = '' THEN 1 ELSE 0 END ASC, rank_key ASC, sort_order ASC, created_at DESC, id DESC";
+  "(rank_key = '') ASC, rank_key ASC, sort_order ASC, created_at DESC, id DESC";
 export const FRIENDS_LEGACY_ORDER_BY = "sort_order ASC, created_at DESC, id DESC";
+export const NEXT_APPEND_RANK_KEY_SQL =
+  "SELECT rank_key FROM friends WHERE rank_key != '' ORDER BY rank_key DESC LIMIT 1";
 
 const MAX_RANK_KEY_LENGTH = 32;
 const REBALANCE_BATCH_CHUNK = 80;
+
+export function computeNextAppendRankKey(lastKey: unknown): string {
+  const key = typeof lastKey === "string" ? lastKey : "";
+  return key && isValidOrderKey(key)
+    ? generateKeyBetween(key, null)
+    : generateKeyBetween(null, null);
+}
 
 export function isMissingRankKeyError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
@@ -22,13 +31,8 @@ export function isMissingRankKeyError(err: unknown): boolean {
 
 export async function resolveNextAppendRankKey(db: RinDatabase): Promise<string | null> {
   try {
-    const res = await db
-      .prepare("SELECT rank_key FROM friends WHERE rank_key != '' ORDER BY rank_key DESC LIMIT 1")
-      .first<{ rank_key?: string }>();
-    const lastKey = typeof res?.rank_key === "string" ? res.rank_key : "";
-    return lastKey && isValidOrderKey(lastKey)
-      ? generateKeyBetween(lastKey, null)
-      : generateKeyBetween(null, null);
+    const res = await db.prepare(NEXT_APPEND_RANK_KEY_SQL).first<{ rank_key?: string }>();
+    return computeNextAppendRankKey(res?.rank_key);
   } catch (err) {
     if (isMissingRankKeyError(err)) return null;
     throw err;
@@ -137,6 +141,46 @@ export async function reorderFriend(
     (beforeId !== null && afterId !== null && beforeId === afterId)
   ) {
     throw new AppError("VALIDATION_ERROR", 400, "friends.invalidPayload");
+  }
+
+  if (beforeId !== null && afterId !== null) {
+    try {
+      const fastRes = await db
+        .prepare("SELECT id, rank_key FROM friends WHERE id IN (?, ?, ?)")
+        .bind(id, beforeId, afterId)
+        .all<RankRow>();
+      const fastMap = new Map((fastRes.results ?? []).map((r) => [r.id, r.rank_key]));
+      const targetKey = fastMap.get(id);
+      const beforeKey = fastMap.get(beforeId);
+      const afterKey = fastMap.get(afterId);
+      if (
+        targetKey !== undefined &&
+        beforeKey !== undefined &&
+        afterKey !== undefined &&
+        isValidOrderKey(targetKey) &&
+        isValidOrderKey(beforeKey) &&
+        isValidOrderKey(afterKey) &&
+        beforeKey < afterKey
+      ) {
+        const nextKey = generateKeyBetween(beforeKey, afterKey);
+        if (nextKey.length <= MAX_RANK_KEY_LENGTH) {
+          const nowIso = new Date().toISOString();
+          const results = await db.batch([
+            db
+              .prepare("UPDATE friends SET rank_key = ?, updated_at = ? WHERE id = ?")
+              .bind(nextKey, nowIso, id),
+            prepareCacheEpochBumpStatement(db, nowIso),
+          ]);
+          const cacheEpoch = parseCacheEpochFromBatchResult(
+            results[1] as D1Result<{ value_json?: string }>,
+          );
+          return { ok: true, id, rankKey: nextKey, rebalanced: false, cacheEpoch };
+        }
+      }
+    } catch (err) {
+      if (isMissingRankKeyError(err)) return reorderFriendLegacy(db, input);
+      throw err;
+    }
   }
 
   let rows: RankRow[];

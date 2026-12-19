@@ -20,8 +20,8 @@ interface EntryTranslationRow {
   id: number;
   locale: string;
   title: string;
-  plain_text: string;
-  content_md: string;
+  plain_text?: string;
+  content_md?: string;
 }
 
 export async function generateAiSummaryForEntry(
@@ -39,15 +39,17 @@ export async function generateAiSummaryForEntry(
     apiKey: "",
   };
 
+  const hasOverrideContent = Boolean(override?.contentMd?.trim());
+  const cols = hasOverrideContent
+    ? "id, locale, title"
+    : "id, locale, title, plain_text, content_md";
   const trStmt = locale
     ? db
-        .prepare(
-          "SELECT id, locale, title, plain_text, content_md FROM entry_translations WHERE entry_id = ? AND locale = ? LIMIT 1",
-        )
+        .prepare(`SELECT ${cols} FROM entry_translations WHERE entry_id = ? AND locale = ? LIMIT 1`)
         .bind(entryId, locale)
     : db
         .prepare(
-          "SELECT id, locale, title, plain_text, content_md FROM entry_translations WHERE entry_id = ? ORDER BY sort_order ASC, id ASC LIMIT 1",
+          `SELECT ${cols} FROM entry_translations WHERE entry_id = ? ORDER BY sort_order ASC, id ASC LIMIT 1`,
         )
         .bind(entryId);
 

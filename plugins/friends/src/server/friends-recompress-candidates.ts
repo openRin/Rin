@@ -1,14 +1,15 @@
-import { readSetting, SETTING_KEYS } from "@openrin/core";
+import { SETTING_KEYS } from "@openrin/core";
+import { batchStatements, chunkArray } from "@openrin/db";
 import type { RinEnv } from "@openrin/server";
 import { resolveR2Bucket } from "@openrin/server/bindings";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "@openrin/server/settings-store";
 import { fetchS3Object } from "@openrin/server/storage";
+import { safeJsonParse } from "@openrin/server/utils";
 import {
   FRIEND_AVATAR_MAX_DIM,
   FRIEND_AVATAR_RECOMPRESS_SIZE_THRESHOLD,
 } from "../lib/avatar-compress-contracts.ts";
 import { isNonCompressibleAvatarMime, isNonCompressibleAvatarUrl } from "./avatar-compress.ts";
-import { queryInChunks } from "./friends-avatar-ops.ts";
 import { isAlreadyLocalAvatarUrl } from "./friends-avatars.ts";
 
 export interface FriendAvatarRow {
@@ -67,48 +68,76 @@ export async function findRecompressCandidates(
   force: boolean,
 ): Promise<{ candidates: RecompressCandidate[]; s3Cfg: StoredStorageConfig }> {
   const uniqueIds = ids ? [...new Set(ids)] : [];
-  const [friendRows, s3Cfg] = await Promise.all([
+  const settingStmt = db
+    .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+    .bind(SETTING_KEYS.STORAGE_S3);
+
+  interface JoinedRow extends FriendAvatarRow {
+    asset_id: number;
+    asset_key: string;
+    asset_url: string;
+    mime_type: string;
+    size_bytes: number;
+    width: number | null;
+    height: number | null;
+  }
+
+  const friendJoinStmts =
     uniqueIds.length > 0
-      ? queryInChunks<FriendAvatarRow>(
-          rawDb,
-          "SELECT id, name, avatar_url FROM friends WHERE id IN",
-          uniqueIds,
+      ? chunkArray(uniqueIds, 80).map((chunk) =>
+          rawDb
+            .prepare(
+              "SELECT f.id, f.name, f.avatar_url, a.id AS asset_id, a.key AS asset_key, a.url AS asset_url, a.mime_type, a.size_bytes, a.width, a.height " +
+                "FROM friends f INNER JOIN media_assets a ON a.url = f.avatar_url " +
+                `WHERE f.avatar_url != '' AND f.id IN (${chunk.map(() => "?").join(", ")})`,
+            )
+            .bind(...chunk),
         )
-      : rawDb
-          .prepare("SELECT id, name, avatar_url FROM friends")
-          .all<FriendAvatarRow>()
-          .then((res) => res.results ?? []),
-    readSetting<StoredStorageConfig>(db, SETTING_KEYS.STORAGE_S3, DEFAULT_STORAGE_S3),
-  ]);
+      : [
+          rawDb.prepare(
+            "SELECT f.id, f.name, f.avatar_url, a.id AS asset_id, a.key AS asset_key, a.url AS asset_url, a.mime_type, a.size_bytes, a.width, a.height " +
+              "FROM friends f INNER JOIN media_assets a ON a.url = f.avatar_url " +
+              "WHERE f.avatar_url != ''",
+          ),
+        ];
 
-  const localFriends = friendRows.filter(
-    (row) =>
-      row.avatar_url &&
-      isAlreadyLocalAvatarUrl(row.avatar_url, selfOrigin, s3Cfg.s3AccessHost ?? "") &&
-      !isNonCompressibleAvatarUrl(row.avatar_url),
-  );
-  if (localFriends.length === 0) return { candidates: [], s3Cfg };
-
-  const uniqueUrls = [...new Set(localFriends.map((f) => f.avatar_url))];
-  let assetRows: MediaAssetAvatarRow[];
+  let s3Cfg = DEFAULT_STORAGE_S3;
+  let joinedRows: JoinedRow[] = [];
   try {
-    assetRows = await queryInChunks<MediaAssetAvatarRow>(
-      rawDb,
-      "SELECT id, key, url, mime_type, size_bytes, width, height FROM media_assets WHERE url IN",
-      uniqueUrls,
-    );
-  } catch {
+    const batchRes = await batchStatements(rawDb, [settingStmt, ...friendJoinStmts], 50);
+    const rawS3 = (batchRes[0]?.results?.[0] as { value_json?: string } | undefined)?.value_json;
+    s3Cfg = safeJsonParse<StoredStorageConfig>(rawS3, DEFAULT_STORAGE_S3);
+    joinedRows = batchRes.slice(1).flatMap((res) => (res?.results ?? []) as JoinedRow[]);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!/no such table.*media_assets/i.test(msg)) throw err;
     return { candidates: [], s3Cfg };
   }
-  const assetByUrl = new Map(assetRows.map((row) => [row.url, row]));
 
   const candidates: RecompressCandidate[] = [];
-  for (const friend of localFriends) {
-    const asset = assetByUrl.get(friend.avatar_url);
-    if (!asset) continue;
+  for (const row of joinedRows) {
+    if (
+      !row.avatar_url ||
+      !isAlreadyLocalAvatarUrl(row.avatar_url, selfOrigin, s3Cfg.s3AccessHost ?? "") ||
+      isNonCompressibleAvatarUrl(row.avatar_url)
+    ) {
+      continue;
+    }
+    const asset: MediaAssetAvatarRow = {
+      id: row.asset_id,
+      key: row.asset_key,
+      url: row.asset_url,
+      mime_type: row.mime_type,
+      size_bytes: row.size_bytes,
+      width: row.width,
+      height: row.height,
+    };
     if (isNonCompressibleAvatarMime(asset.mime_type)) continue;
     if (!force && !isOversizedAsset(asset)) continue;
-    candidates.push({ friend, asset });
+    candidates.push({
+      friend: { id: row.id, name: row.name, avatar_url: row.avatar_url },
+      asset,
+    });
   }
   return { candidates, s3Cfg };
 }

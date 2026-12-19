@@ -36,20 +36,36 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
   app.use("*", requirePermission("comments:moderate"));
 
   app.get("/entries", async (c) => {
-    const res = await c
-      .get("rawDb")
-      .prepare(
-        "SELECT c.entry_id, e.slug AS entry_slug, e.type AS entry_type, " +
-          "COALESCE(t.title, e.slug) AS entry_title, COUNT(*) AS total_count, " +
-          "SUM(CASE WHEN c.status = 'pending' THEN 1 ELSE 0 END) AS pending_count, " +
-          "SUM(CASE WHEN c.status = 'approved' THEN 1 ELSE 0 END) AS approved_count, " +
-          "SUM(CASE WHEN c.status = 'rejected' THEN 1 ELSE 0 END) AS rejected_count, " +
-          "MAX(c.created_at) AS latest_comment_at FROM comments c " +
-          "INNER JOIN entries e ON c.entry_id = e.id " +
-          "LEFT JOIN entry_translations t ON t.id = (SELECT t2.id FROM entry_translations t2 WHERE t2.entry_id = c.entry_id ORDER BY t2.sort_order ASC, t2.id ASC LIMIT 1) " +
-          "GROUP BY c.entry_id ORDER BY latest_comment_at DESC",
-      )
-      .all<EntrySummaryRow>();
+    const rawDb = c.get("rawDb");
+    const pagination = parseOptionalPagination(c, { defaultLimit: 20, maxLimit: 100 });
+    const limitSql = pagination ? " LIMIT ? OFFSET ?" : "";
+    const args = pagination ? [pagination.limit, pagination.offset] : [];
+    let res: D1Result<EntrySummaryRow>;
+    try {
+      res = await rawDb
+        .prepare(
+          `SELECT entry_id, entry_slug, entry_type, entry_title, total_count, pending_count, approved_count, rejected_count, latest_comment_at FROM v_comment_entry_summaries ORDER BY latest_comment_at DESC${limitSql}`,
+        )
+        .bind(...args)
+        .all<EntrySummaryRow>();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!/no such (?:table|view).*v_comment_entry_summaries/i.test(msg)) throw err;
+      res = await rawDb
+        .prepare(
+          "SELECT agg.entry_id, e.slug AS entry_slug, e.type AS entry_type, " +
+            "COALESCE((SELECT t2.title FROM entry_translations t2 WHERE t2.entry_id = agg.entry_id ORDER BY t2.sort_order ASC, t2.id ASC LIMIT 1), e.slug) AS entry_title, " +
+            "agg.total_count, agg.pending_count, agg.approved_count, agg.rejected_count, agg.latest_comment_at " +
+            "FROM (SELECT c.entry_id, COUNT(*) AS total_count, " +
+            "COUNT(*) FILTER (WHERE c.status = 'pending') AS pending_count, " +
+            "COUNT(*) FILTER (WHERE c.status = 'approved') AS approved_count, " +
+            "COUNT(*) FILTER (WHERE c.status = 'rejected') AS rejected_count, " +
+            "MAX(c.created_at) AS latest_comment_at FROM comments c GROUP BY c.entry_id) agg " +
+            `INNER JOIN entries e ON agg.entry_id = e.id ORDER BY agg.latest_comment_at DESC${limitSql}`,
+        )
+        .bind(...args)
+        .all<EntrySummaryRow>();
+    }
 
     return c.json({ items: (res.results ?? []).map(mapEntrySummaryRow) });
   });
@@ -76,7 +92,7 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
     const pagination = parseOptionalPagination(c, { defaultLimit: 20, maxLimit: 100 });
 
-    const countSql = `SELECT COUNT(*) AS total FROM comments c INNER JOIN entries e ON c.entry_id = e.id ${whereClause}`;
+    const countSql = `SELECT COUNT(*) AS total FROM comments c ${whereClause}`;
     const listSql =
       "SELECT c.id, c.entry_id, e.slug AS entry_slug, e.type AS entry_type, " +
       "COALESCE((SELECT t.title FROM entry_translations t WHERE t.entry_id = c.entry_id ORDER BY t.sort_order ASC, t.id ASC LIMIT 1), e.slug) AS entry_title, " +

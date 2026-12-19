@@ -140,7 +140,7 @@ export async function persistArchiveImport(params: {
       childStmts.push(
         db
           .prepare(
-            `SELECT id, entry_id, user_id, guest_name, content, created_at FROM comments WHERE entry_id IN (${chunk.map(() => "?").join(", ")})`,
+            `SELECT c.id, c.entry_id, c.user_id, c.guest_name, c.content, c.created_at, u.display_name AS user_display_name FROM comments c LEFT JOIN users u ON u.id = c.user_id WHERE c.entry_id IN (${chunk.map(() => "?").join(", ")})`,
           )
           .bind(...chunk),
       );
@@ -169,6 +169,7 @@ export async function persistArchiveImport(params: {
         guest_name: string;
         content: string;
         created_at: string;
+        user_display_name?: string | null;
       }>
     > = [];
     if (existingCommentsReadIdx >= 0) {
@@ -181,6 +182,7 @@ export async function persistArchiveImport(params: {
             guest_name: string;
             content: string;
             created_at: string;
+            user_display_name?: string | null;
           }>,
         );
       }

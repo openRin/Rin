@@ -59,7 +59,7 @@ async function applyUpdatesAndCleanup(
   const oldUrls = [...new Set(updates.map((entry) => entry.oldAsset.url))];
   const usedRows = await queryInChunks<{ avatar_url?: string }>(
     rawDb,
-    "SELECT DISTINCT avatar_url FROM friends WHERE avatar_url IN",
+    "SELECT DISTINCT avatar_url FROM friends WHERE avatar_url != '' AND avatar_url IN",
     oldUrls,
   );
   const stillUsedUrls = new Set(usedRows.map((row) => row.avatar_url).filter(Boolean));

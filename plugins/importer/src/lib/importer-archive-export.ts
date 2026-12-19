@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import type { EntryStatus, EntryType } from "@openrin/blog-core/contracts";
 import { SETTING_KEYS } from "@openrin/core";
-import { chunkArray, type RinDatabase, type TableRow } from "@openrin/db";
+import { batchStatements, chunkArray, type RinDatabase, type TableRow } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
 import { resolveImageMimeAndExt } from "@openrin/server/image-mime";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "@openrin/server/settings-store";
@@ -102,15 +102,29 @@ export async function exportRinArchiveStream(
     const usedPostDirs = new Set<string>();
     const usedPageDirs = new Set<string>();
 
-    for (const entryChunk of chunkArray(entryRows, 40)) {
-      const ids = entryChunk.map((e) => e.id);
-      const placeholders = ids.map(() => "?").join(", ");
-      const chunkTrRes = await db
-        .prepare(
-          `SELECT id, entry_id, locale, title, summary, ai_summary, content_md, sort_order FROM entry_translations WHERE entry_id IN (${placeholders}) ORDER BY sort_order ASC, id ASC`,
-        )
-        .bind(...ids)
-        .all<
+    const entryChunks = chunkArray(entryRows, 40);
+    const chunkTrResults =
+      entryChunks.length > 0
+        ? await batchStatements(
+            db,
+            entryChunks.map((entryChunk) => {
+              const ids = entryChunk.map((e) => e.id);
+              const placeholders = ids.map(() => "?").join(", ");
+              return db
+                .prepare(
+                  `SELECT id, entry_id, locale, title, summary, ai_summary, content_md, sort_order FROM entry_translations WHERE entry_id IN (${placeholders}) ORDER BY entry_id ASC, sort_order ASC, id ASC`,
+                )
+                .bind(...ids);
+            }),
+            50,
+          )
+        : [];
+    for (let cIdx = 0; cIdx < entryChunks.length; cIdx += 1) {
+      const entryChunk = entryChunks[cIdx]!;
+      const chunkTrRes = chunkTrResults[cIdx];
+      const chunkTrByEntry = new Map<
+        number,
+        Array<
           Pick<
             TableRow<"entry_translations">,
             | "id"
@@ -122,9 +136,21 @@ export async function exportRinArchiveStream(
             | "content_md"
             | "sort_order"
           >
-        >();
-      const chunkTrByEntry = new Map<number, NonNullable<typeof chunkTrRes.results>>();
-      for (const tr of chunkTrRes.results ?? []) {
+        >
+      >();
+      for (const tr of (chunkTrRes?.results ?? []) as Array<
+        Pick<
+          TableRow<"entry_translations">,
+          | "id"
+          | "entry_id"
+          | "locale"
+          | "title"
+          | "summary"
+          | "ai_summary"
+          | "content_md"
+          | "sort_order"
+        >
+      >) {
         const list = chunkTrByEntry.get(tr.entry_id) ?? [];
         list.push(tr);
         chunkTrByEntry.set(tr.entry_id, list);
