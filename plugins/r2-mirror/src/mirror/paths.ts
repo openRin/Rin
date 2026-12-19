@@ -158,6 +158,25 @@ export function classifyMirrorMutation(
 
 export const MOMENTS_PAGE_SIZE = 20;
 
+export function buildTagPaths(
+  locales: readonly string[],
+  defaultLocale: string,
+  slug: string,
+  totalPosts: number,
+  pageSize: number,
+): string[] {
+  const paths = new Set<string>();
+  const totalPages = Math.max(1, Math.ceil(Math.max(0, totalPosts) / Math.max(1, pageSize)));
+  for (const loc of locales) {
+    const lp = (p: string) => buildLocalizedPath(p, loc as never, defaultLocale as never);
+    paths.add(lp(`/tags/${slug}`));
+    for (let p = 2; p <= totalPages; p += 1) {
+      paths.add(lp(`/tags/${slug}/page/${p}`));
+    }
+  }
+  return [...paths];
+}
+
 export function buildMomentsPaths(
   locales: readonly string[],
   defaultLocale: string,

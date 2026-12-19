@@ -11,12 +11,15 @@ export interface SearchIslandProps {
   initialQuery?: string;
 }
 
+const SEARCH_PAGE_SIZE = 20;
+
 export async function mountSearchIsland(
   root: HTMLElement,
   props: SearchIslandProps,
 ): Promise<void> {
   const t = await loadSearchPublicTranslator(props.locale);
   let query = props.initialQuery ?? "";
+  let currentPage = 1;
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let requestSeq = 0;
 
@@ -29,7 +32,8 @@ export async function mountSearchIsland(
       query = input.value;
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
-        void runSearch(query);
+        currentPage = 1;
+        void runSearch(query, 1);
       }, 280);
     },
   });
@@ -51,7 +55,8 @@ export async function mountSearchIsland(
       class: "rin-search-form",
       onSubmit: (event: Event) => {
         event.preventDefault();
-        void runSearch(input.value);
+        currentPage = 1;
+        void runSearch(input.value, 1);
       },
     },
     el(
@@ -64,12 +69,14 @@ export async function mountSearchIsland(
 
   const statusSlot = el("div");
   const resultsSlot = el("div");
+  const paginationSlot = el("div");
   const container = el(
     "div",
     { class: "rin-column", dataset: { gap: "6" } },
     form,
     statusSlot,
     resultsSlot,
+    paginationSlot,
   );
   root.replaceChildren(container);
 
@@ -78,16 +85,74 @@ export async function mountSearchIsland(
     return buildLocalizedPath(basePath, props.locale, props.defaultLocale);
   }
 
-  function renderResults(items: SearchHitDTO[], trimmed: string) {
+  function renderPagination(trimmed: string, page: number, total: number) {
+    const totalPages = Math.max(1, Math.ceil(total / SEARCH_PAGE_SIZE));
+    if (totalPages <= 1) {
+      paginationSlot.replaceChildren();
+      return;
+    }
+    const prevBtn = el(
+      "button",
+      {
+        type: "button",
+        class: "rin-button",
+        dataset: { variant: "secondary", size: "sm" },
+        disabled: page <= 1,
+        onClick: () => {
+          if (page > 1) {
+            void runSearch(trimmed, page - 1);
+            root.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
+        },
+      },
+      t("entry.prevPage"),
+    );
+    const nextBtn = el(
+      "button",
+      {
+        type: "button",
+        class: "rin-button",
+        dataset: { variant: "secondary", size: "sm" },
+        disabled: page >= totalPages,
+        onClick: () => {
+          if (page < totalPages) {
+            void runSearch(trimmed, page + 1);
+            root.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
+        },
+      },
+      t("entry.nextPage"),
+    );
+    paginationSlot.replaceChildren(
+      el(
+        "nav",
+        {
+          class: "rin-row",
+          dataset: { gap: "3", align: "center", justify: "center" },
+          "aria-label": "Pagination",
+        },
+        prevBtn,
+        el(
+          "span",
+          { class: "rin-text", dataset: { size: "xs", tone: "muted" } },
+          t("entry.pageInfo", { page, totalPages }),
+        ),
+        nextBtn,
+      ),
+    );
+  }
+
+  function renderResults(items: SearchHitDTO[], total: number, page: number, trimmed: string) {
     statusSlot.replaceChildren(
       el(
         "span",
         { class: "rin-text", dataset: { size: "xs", tone: "muted" } },
-        t("search.resultsCount", { count: items.length }),
+        t("search.resultsCount", { count: total }),
       ),
     );
 
     if (items.length === 0) {
+      paginationSlot.replaceChildren();
       resultsSlot.replaceChildren(
         el(
           "div",
@@ -159,17 +224,20 @@ export async function mountSearchIsland(
       ),
     );
     resultsSlot.replaceChildren(list);
+    renderPagination(trimmed, page, total);
   }
 
-  async function runSearch(rawQuery: string) {
+  async function runSearch(rawQuery: string, page = currentPage) {
     const trimmed = rawQuery.trim();
     if (!trimmed) {
       statusSlot.replaceChildren();
       resultsSlot.replaceChildren();
+      paginationSlot.replaceChildren();
       submitBtn.disabled = false;
       return;
     }
 
+    currentPage = Math.max(1, page);
     const seq = ++requestSeq;
     submitBtn.disabled = true;
     statusSlot.replaceChildren(
@@ -180,14 +248,21 @@ export async function mountSearchIsland(
       ),
     );
     resultsSlot.replaceChildren();
+    paginationSlot.replaceChildren();
 
     try {
-      const params = new URLSearchParams({ q: trimmed, locale: props.locale });
+      const offset = (currentPage - 1) * SEARCH_PAGE_SIZE;
+      const params = new URLSearchParams({
+        q: trimmed,
+        locale: props.locale,
+        limit: String(SEARCH_PAGE_SIZE),
+        offset: String(offset),
+      });
       const res = await fetch(`/api/v1/search?${params.toString()}`);
       if (!res.ok) throw new Error(`Search failed (${res.status})`);
       const data = (await res.json()) as SearchResponseDTO;
       if (seq === requestSeq) {
-        renderResults(data.items, trimmed);
+        renderResults(data.items, data.total, currentPage, trimmed);
       }
     } catch (err) {
       if (seq === requestSeq) {
@@ -202,7 +277,7 @@ export async function mountSearchIsland(
   }
 
   if (query.trim()) {
-    void runSearch(query);
+    void runSearch(query, 1);
   }
 }
 
