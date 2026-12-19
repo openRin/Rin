@@ -1441,6 +1441,15 @@ describe("@openrin/theme-classic settings and palette", () => {
     );
     expect(withDev).toContain('<span class="classic-footer-version"> v1.0.2-dev</span>');
 
+    const withDevSha = await renderHtmlDocument(
+      themeClassic.Layout({
+        site: { ...createTestSite(), appVersion: "1.2.0-dev+57ca06c" },
+        render: { origin: "https://rin.example", pathname: "/" },
+        children: null,
+      }),
+    );
+    expect(withDevSha).toContain('<span class="classic-footer-version"> v1.2.0-dev+57ca06c</span>');
+
     const withPrefixed = await renderHtmlDocument(
       themeClassic.Layout({
         site: { ...createTestSite(), appVersion: "v1.0.2" },
