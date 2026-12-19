@@ -1,11 +1,13 @@
 <script setup lang="ts">
+import { useTopbarPublicLink } from "@openrin/admin-runtime";
 import { AdminSkeleton, PluginSlot } from "@openrin/admin-ui";
 import { AiTranslateDialog, MarkdownEditor } from "@openrin/blog-admin";
 import { LOCALE_LABELS } from "@openrin/contracts";
-import { RinBadge, RinButton, RinColumn, RinDropdownMenu, RinInput, RinRow } from "@openrin/ui";
-import { ExternalLink, Languages, Lock, Save, SlidersHorizontal } from "lucide-vue-next";
+import { RinButton, RinColumn, RinDropdownMenu, RinInput, RinRow } from "@openrin/ui";
+import { Languages, Save, SlidersHorizontal } from "lucide-vue-next";
 import EntryLocaleTabs from "./EntryLocaleTabs.vue";
 import EntrySettingsDialog from "./EntrySettingsDialog.vue";
+import EntryStatusChips from "./EntryStatusChips.vue";
 import { mediaImagePicker } from "./media-service.ts";
 import { useEntryEditor } from "./use-entry-editor.ts";
 
@@ -39,9 +41,7 @@ const {
   articleImages,
   statusOptions,
   statusBadgeLabel,
-  statusBadgeTone,
   visibilityBadgeLabel,
-  visibilityBadgeTone,
   publicEntryHref,
   editorMoreMenuItems,
   addTranslation,
@@ -54,6 +54,17 @@ const {
   openArticleImagePicker,
   handlePickedArticleImage,
 } = useEntryEditor();
+
+useTopbarPublicLink(() =>
+  publicEntryHref.value
+    ? {
+        href: publicEntryHref.value,
+        label: t("adminEditor.viewEntry"),
+        title: publicEntryHref.value,
+        icon: "external-link",
+      }
+    : null,
+);
 </script>
 
 <template>
@@ -71,28 +82,14 @@ const {
         />
 
         <RinRow :gap="2" align="center" wrap>
-          <RinBadge :tone="statusBadgeTone">{{ statusBadgeLabel }}</RinBadge>
-          <RinBadge :tone="visibilityBadgeTone">{{ visibilityBadgeLabel }}</RinBadge>
-          <RinBadge
-            v-if="(hasPassword && !clearPassword) || password.length > 0"
-            tone="warning"
-          >
-            <Lock :size="11" />
-            <span>{{ t("adminEditor.passwordProtectedBadge") }}</span>
-          </RinBadge>
-          <RinButton
-            v-if="publicEntryHref"
-            as="a"
-            :href="publicEntryHref"
-            target="_blank"
-            rel="noopener noreferrer"
-            variant="secondary"
-            size="sm"
-            :title="publicEntryHref"
-          >
-            <ExternalLink :size="14" />
-            <span>{{ t("adminEditor.viewEntry") }}</span>
-          </RinButton>
+          <EntryStatusChips
+            :status="status"
+            :listed="listed"
+            :status-label="statusBadgeLabel"
+            :visibility-label="visibilityBadgeLabel"
+            :is-protected="(hasPassword && !clearPassword) || password.length > 0"
+            :protected-label="t('adminEditor.passwordProtectedBadge')"
+          />
           <RinButton variant="secondary" size="sm" @click="settingsDialogOpen = true">
             <SlidersHorizontal :size="14" />
             <span>{{ t("adminEditor.entrySettings") }}</span>

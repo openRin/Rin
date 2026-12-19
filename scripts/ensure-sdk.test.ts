@@ -27,6 +27,14 @@ describe("ensure-sdk automatic source-SDK fallback (#613)", () => {
         join(uiDir, "blurhash.js"),
         "export function encodeImageFileBlurHash() { return null; }\n",
       );
+      expect(hasRequiredSdkExports(dir)).toBe(false);
+
+      const adminRuntimeDir = join(dir, "node_modules/@openrin/admin-runtime");
+      mkdirSync(adminRuntimeDir, { recursive: true });
+      writeFileSync(
+        join(adminRuntimeDir, "index.js"),
+        "export function useTopbarPublicLink() {}\n",
+      );
       expect(hasRequiredSdkExports(dir)).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });

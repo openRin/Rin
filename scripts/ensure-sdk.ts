@@ -23,6 +23,11 @@ export const REQUIRED_SDK_SENTINELS: readonly SdkExportSentinel[] = [
     files: ["dom/blurhash.js", "dom.js"],
     symbol: "encodeImageFileBlurHash",
   },
+  {
+    pkg: "@openrin/admin-runtime",
+    files: ["index.js"],
+    symbol: "useTopbarPublicLink",
+  },
 ];
 
 export function hasRequiredSdkExports(
