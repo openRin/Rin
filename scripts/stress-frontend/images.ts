@@ -10,79 +10,15 @@ export const VARIANT_BYTE_SIZES: Record<number, number> = {
   1200: 150 * 1024,
 };
 
-// Valid 1x1 RGB PNG (67 bytes). Trailing zero/pattern bytes after IEND are
-// ignored by image decoders while HTTP Content-Length forces full transfer.
-const VALID_1X1_PNG = Uint8Array.from([
-  0x89,
-  0x50,
-  0x4e,
-  0x47,
-  0x0d,
-  0x0a,
-  0x1a,
-  0x0a, // signature
-  0x00,
-  0x00,
-  0x00,
-  0x0d,
-  0x49,
-  0x48,
-  0x44,
-  0x52, // IHDR length + type
-  0x00,
-  0x00,
-  0x00,
-  0x01,
-  0x00,
-  0x00,
-  0x00,
-  0x01, // 1x1
-  0x08,
-  0x02,
-  0x00,
-  0x00,
-  0x00,
-  0x90,
-  0x77,
-  0x53,
-  0xde, // RGB8 + CRC
-  0x00,
-  0x00,
-  0x00,
-  0x0c,
-  0x49,
-  0x44,
-  0x41,
-  0x54, // IDAT length + type
-  0x08,
-  0xd7,
-  0x63,
-  0x78,
-  0xcf,
-  0xc0,
-  0x00,
-  0x00,
-  0x00,
-  0x03,
-  0x00,
-  0x01, // zlib pixel
-  0x5e,
-  0x6b,
-  0x7c,
-  0xa8, // IDAT CRC (recomputed below if needed)
-  0x00,
-  0x00,
-  0x00,
-  0x00,
-  0x49,
-  0x45,
-  0x4e,
-  0x44,
-  0xae,
-  0x42,
-  0x60,
-  0x82, // IEND
+// Valid 8x8 RGB PNG header (268 bytes). Using 8x8 instead of 1x1 prevents
+// srcset density-corrected naturalWidth from rounding down to 0 on narrow
+// viewports (e.g. Math.floor(1 / (480 / 390)) === 0). Trailing pattern bytes
+// after IEND are ignored by image decoders while Content-Length forces full transfer.
+const PNG_SIGNATURE = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const PNG_IEND = Uint8Array.from([
+  0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ]);
+const SYNTHETIC_PNG_SIZE = 8;
 
 function crc32(bytes: Uint8Array, start: number, length: number): number {
   let crc = 0xffffffff;
@@ -95,12 +31,45 @@ function crc32(bytes: Uint8Array, start: number, length: number): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
+function makePngChunk(type: string, data: Uint8Array): Uint8Array {
+  const chunk = new Uint8Array(12 + data.length);
+  const view = new DataView(chunk.buffer);
+  view.setUint32(0, data.length, false);
+  for (let i = 0; i < 4; i += 1) {
+    chunk[4 + i] = type.charCodeAt(i);
+  }
+  chunk.set(data, 8);
+  view.setUint32(8 + data.length, crc32(chunk, 4, 4 + data.length), false);
+  return chunk;
+}
+
 function makeSolidPngHeader(r: number, g: number, b: number): Uint8Array {
-  const png = new Uint8Array(VALID_1X1_PNG.length);
-  png.set(VALID_1X1_PNG);
-  // Compute uncompressed zlib stored block (type 0) for 1x1 RGB (4 bytes: filter 0 + r,g,b)
-  const raw = Uint8Array.from([0x00, r & 0xff, g & 0xff, b & 0xff]);
-  // Build minimal valid zlib stream with stored DEFLATE block + Adler-32
+  const size = SYNTHETIC_PNG_SIZE;
+  const ihdrData = new Uint8Array(13);
+  const ihdrView = new DataView(ihdrData.buffer);
+  ihdrView.setUint32(0, size, false);
+  ihdrView.setUint32(4, size, false);
+  ihdrData[8] = 8; // bit depth
+  ihdrData[9] = 2; // RGB color type
+  const ihdr = makePngChunk("IHDR", ihdrData);
+
+  // Uncompressed scanlines: filter byte (0) + RGB pixels per row.
+  const rowStride = 1 + size * 3;
+  const raw = new Uint8Array(size * rowStride);
+  const rr = r & 0xff;
+  const gg = g & 0xff;
+  const bb = b & 0xff;
+  for (let y = 0; y < size; y += 1) {
+    const rowStart = y * rowStride;
+    raw[rowStart] = 0x00;
+    for (let x = 0; x < size; x += 1) {
+      const px = rowStart + 1 + x * 3;
+      raw[px] = rr;
+      raw[px + 1] = gg;
+      raw[px + 2] = bb;
+    }
+  }
+
   let s1 = 1;
   let s2 = 0;
   for (const byte of raw) {
@@ -108,41 +77,30 @@ function makeSolidPngHeader(r: number, g: number, b: number): Uint8Array {
     s2 = (s2 + s1) % 65521;
   }
   const adler = ((s2 << 16) | s1) >>> 0;
-  const zlib = Uint8Array.from([
-    0x78,
-    0x01, // CMF/FLG (no compression, check bits valid)
-    0x01, // BFINAL=1, BTYPE=00 (stored)
-    0x04,
-    0x00, // LEN = 4
-    0xfb,
-    0xff, // NLEN = ~4
-    raw[0],
-    raw[1],
-    raw[2],
-    raw[3],
-    (adler >>> 24) & 0xff,
-    (adler >>> 16) & 0xff,
-    (adler >>> 8) & 0xff,
-    adler & 0xff,
-  ]);
-  const out = new Uint8Array(8 + 25 + 12 + zlib.length + 12);
+  const len = raw.length;
+  const nlen = ~len & 0xffff;
+  const zlib = new Uint8Array(2 + 5 + len + 4);
+  zlib[0] = 0x78; // CMF
+  zlib[1] = 0x01; // FLG (no compression, check bits valid)
+  zlib[2] = 0x01; // BFINAL=1, BTYPE=00 (stored)
+  zlib[3] = len & 0xff;
+  zlib[4] = (len >>> 8) & 0xff;
+  zlib[5] = nlen & 0xff;
+  zlib[6] = (nlen >>> 8) & 0xff;
+  zlib.set(raw, 7);
+  const zView = new DataView(zlib.buffer);
+  zView.setUint32(7 + len, adler, false);
+  const idat = makePngChunk("IDAT", zlib);
+
+  const out = new Uint8Array(PNG_SIGNATURE.length + ihdr.length + idat.length + PNG_IEND.length);
   let pos = 0;
-  // Signature + IHDR (identical 1x1 RGB8)
-  out.set(VALID_1X1_PNG.subarray(0, 33), pos);
-  pos += 33;
-  // IDAT chunk
-  const idatView = new DataView(out.buffer, pos, 8 + zlib.length + 4);
-  idatView.setUint32(0, zlib.length, false);
-  out[pos + 4] = 0x49; // I
-  out[pos + 5] = 0x44; // D
-  out[pos + 6] = 0x41; // A
-  out[pos + 7] = 0x54; // T
-  out.set(zlib, pos + 8);
-  const idatCrc = crc32(out, pos + 4, 4 + zlib.length);
-  idatView.setUint32(8 + zlib.length, idatCrc, false);
-  pos += 8 + zlib.length + 4;
-  // IEND chunk
-  out.set(VALID_1X1_PNG.subarray(VALID_1X1_PNG.length - 12), pos);
+  out.set(PNG_SIGNATURE, pos);
+  pos += PNG_SIGNATURE.length;
+  out.set(ihdr, pos);
+  pos += ihdr.length;
+  out.set(idat, pos);
+  pos += idat.length;
+  out.set(PNG_IEND, pos);
   return out;
 }
 

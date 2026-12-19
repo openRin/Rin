@@ -2,29 +2,34 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import {
   type BrowserLike,
-  type CdpDataReceived,
-  type CdpLoadingFailed,
-  type CdpLoadingFinished,
-  type CdpRequestWillBeSent,
-  type CdpResponseReceived,
-  type CdpSessionLike,
+  collectDomHealth,
+  createInstrumentedSession,
+  DESKTOP_VIEWPORT,
   loadPlaywrightCore,
-  type PageLike,
+  MOBILE_VIEWPORT,
+  stepScrollToBottom,
+  type ViewportSize,
+  waitForSettle,
 } from "./cdp.ts";
-import { NetworkMetricsCollector } from "./metrics.ts";
+import type { NetworkSnapshot } from "./metrics.ts";
 import {
+  type AssertionCheck,
+  type DomHealthSnapshot,
   evaluateAdminColdLoad,
   evaluateHomeSsr,
   evaluateMegaFirstScreen,
   evaluateMegaFullScroll,
+  evaluateMegaMobileFullScroll,
   formatSummaryMarkdown,
   type ScenarioResult,
 } from "./report.ts";
 import { startStressServer } from "./server.ts";
 
+type ScenarioFilter = "mega" | "mega-mobile" | "home" | "admin";
+
 interface CliOptions {
   summaryPath?: string;
-  only?: "mega" | "home" | "admin";
+  only?: ScenarioFilter;
 }
 
 function parseArgs(argv: readonly string[]): CliOptions {
@@ -34,7 +39,7 @@ function parseArgs(argv: readonly string[]): CliOptions {
       opts.summaryPath = arg.slice("--summary=".length);
     } else if (arg.startsWith("--only=")) {
       const value = arg.slice("--only=".length);
-      if (value === "mega" || value === "home" || value === "admin") {
+      if (value === "mega" || value === "mega-mobile" || value === "home" || value === "admin") {
         opts.only = value;
       }
     }
@@ -42,104 +47,28 @@ function parseArgs(argv: readonly string[]): CliOptions {
   return opts;
 }
 
-function attachCollector(cdp: CdpSessionLike, collector: NetworkMetricsCollector): void {
-  cdp.on("Network.requestWillBeSent", (payload) => {
-    collector.onRequestWillBeSent(payload as CdpRequestWillBeSent);
-  });
-  cdp.on("Network.responseReceived", (payload) => {
-    collector.onResponseReceived(payload as CdpResponseReceived);
-  });
-  cdp.on("Network.dataReceived", (payload) => {
-    collector.onDataReceived(payload as CdpDataReceived);
-  });
-  cdp.on("Network.loadingFinished", (payload) => {
-    collector.onLoadingFinished(payload as CdpLoadingFinished);
-  });
-  cdp.on("Network.loadingFailed", (payload) => {
-    collector.onLoadingFailed(payload as CdpLoadingFailed);
-  });
-}
-
-function attachErrorListeners(page: PageLike, errors: string[]): void {
-  page.on("pageerror", (err) => {
-    errors.push(`pageerror: ${err.message}`);
-  });
-  page.on("console", (msg) => {
-    if (msg.type() === "error") {
-      errors.push(`console.error: ${msg.text()}`);
-    }
-  });
-}
-
-async function createInstrumentedSession(browser: BrowserLike): Promise<{
-  context: Awaited<ReturnType<BrowserLike["newContext"]>>;
-  page: PageLike;
-  cdp: CdpSessionLike;
-  collector: NetworkMetricsCollector;
-  errors: string[];
-}> {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
-  const page = await context.newPage();
-  await page.setViewportSize({ width: 1280, height: 720 });
-  const cdp = await context.newCDPSession(page);
-  await cdp.send("Network.enable");
-  await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
-
-  const collector = new NetworkMetricsCollector();
-  const errors: string[] = [];
-  attachCollector(cdp, collector);
-  attachErrorListeners(page, errors);
-  return { context, page, cdp, collector, errors };
-}
-
-async function waitForSettle(page: PageLike, ms = 350): Promise<void> {
-  await page.waitForLoadState("networkidle", { timeout: 30_000 }).catch(() => {});
-  await page.waitForTimeout(ms);
-}
-
-async function stepScrollToBottom(page: PageLike): Promise<void> {
-  let y = 0;
-  for (let step = 0; step < 200; step += 1) {
-    const metrics = await page.evaluate((nextY: number) => {
-      window.scrollTo({ top: nextY, behavior: "instant" });
-      return {
-        scrollY: window.scrollY,
-        innerHeight: window.innerHeight,
-        scrollHeight: document.documentElement.scrollHeight,
-      };
-    }, y);
-    await page.waitForTimeout(200);
-    if (metrics.scrollY + metrics.innerHeight >= metrics.scrollHeight - 4) {
-      break;
-    }
-    y += 600;
-  }
-  // Wait for lazy images & dynamic chunks (Shiki/KaTeX/Mermaid + 20 MiB stream) to finish.
-  await page.waitForLoadState("networkidle", { timeout: 30_000 }).catch(() => {});
-  await page
-    .evaluate(async () => {
-      const imgs = Array.from(document.querySelectorAll("img"));
-      await Promise.all(
-        imgs.map((img) => {
-          if (img.complete) return Promise.resolve();
-          return new Promise<void>((resolve) => {
-            const done = () => resolve();
-            img.addEventListener("load", done, { once: true });
-            img.addEventListener("error", done, { once: true });
-            setTimeout(done, 15_000);
-          });
-        }),
-      );
-    })
-    .catch(() => {});
-  await waitForSettle(page, 600);
+interface MegaScenarioConfig {
+  firstScreenName: string;
+  fullScrollName: string;
+  viewport: ViewportSize;
+  deviceScaleFactor: number;
+  evaluateFullScroll: (
+    snapshot: NetworkSnapshot,
+    errors: string[],
+    dom: DomHealthSnapshot,
+  ) => AssertionCheck[];
 }
 
 async function runMegaArticleScenario(
   browser: BrowserLike,
   baseUrl: string,
+  config: MegaScenarioConfig,
 ): Promise<ScenarioResult[]> {
-  const { context, page, cdp, collector, errors } = await createInstrumentedSession(browser);
+  const { context, page, cdp, collector, errors } = await createInstrumentedSession(
+    browser,
+    config.viewport,
+    config.deviceScaleFactor,
+  );
   try {
     await page.goto(`${baseUrl}/stress/mega-article`, {
       waitUntil: "networkidle",
@@ -152,25 +81,27 @@ async function runMegaArticleScenario(
     const firstAssertions = evaluateMegaFirstScreen(firstSnapshot, firstErrors);
 
     await stepScrollToBottom(page);
+    const dom = await collectDomHealth(page, 450);
 
     const fullSnapshot = collector.snapshot();
     const fullErrors = [...errors];
-    const fullAssertions = evaluateMegaFullScroll(fullSnapshot, fullErrors);
+    const fullAssertions = config.evaluateFullScroll(fullSnapshot, fullErrors, dom);
 
     return [
       {
-        name: "Mega Article (First Screen)",
+        name: config.firstScreenName,
         snapshot: firstSnapshot,
         errors: firstErrors,
         assertions: firstAssertions,
         passed: firstAssertions.every((a) => a.passed),
       },
       {
-        name: "Mega Article (Full Scroll)",
+        name: config.fullScrollName,
         snapshot: fullSnapshot,
         errors: fullErrors,
         assertions: fullAssertions,
         passed: fullAssertions.every((a) => a.passed),
+        dom,
       },
     ];
   } finally {
@@ -183,22 +114,29 @@ async function runSimpleColdLoadScenario(
   browser: BrowserLike,
   name: string,
   url: string,
-  evaluate: typeof evaluateHomeSsr,
+  evaluate: (
+    snapshot: NetworkSnapshot,
+    errors: string[],
+    dom?: DomHealthSnapshot,
+  ) => AssertionCheck[],
+  checkDom = false,
 ): Promise<ScenarioResult> {
   const { context, page, cdp, collector, errors } = await createInstrumentedSession(browser);
   try {
     await page.goto(url, { waitUntil: "networkidle", timeout: 30_000 });
     await waitForSettle(page, 500);
+    const dom = checkDom ? await collectDomHealth(page, 450) : undefined;
 
     const snapshot = collector.snapshot();
     const errCopy = [...errors];
-    const assertions = evaluate(snapshot, errCopy);
+    const assertions = evaluate(snapshot, errCopy, dom);
     return {
       name,
       snapshot,
       errors: errCopy,
       assertions,
       passed: assertions.every((a) => a.passed),
+      ...(dom ? { dom } : {}),
     };
   } finally {
     await cdp.detach().catch(() => {});
@@ -229,7 +167,26 @@ async function main(): Promise<void> {
 
     const results: ScenarioResult[] = [];
     if (!opts.only || opts.only === "mega") {
-      results.push(...(await runMegaArticleScenario(browser, server.url)));
+      results.push(
+        ...(await runMegaArticleScenario(browser, server.url, {
+          firstScreenName: "Mega Article (First Screen)",
+          fullScrollName: "Mega Article (Full Scroll)",
+          viewport: DESKTOP_VIEWPORT,
+          deviceScaleFactor: 1,
+          evaluateFullScroll: evaluateMegaFullScroll,
+        })),
+      );
+    }
+    if (!opts.only || opts.only === "mega-mobile") {
+      results.push(
+        ...(await runMegaArticleScenario(browser, server.url, {
+          firstScreenName: "Mega Article Mobile (First Screen)",
+          fullScrollName: "Mega Article Mobile (Full Scroll)",
+          viewport: MOBILE_VIEWPORT,
+          deviceScaleFactor: 1,
+          evaluateFullScroll: evaluateMegaMobileFullScroll,
+        })),
+      );
     }
     if (!opts.only || opts.only === "home") {
       results.push(
@@ -238,6 +195,7 @@ async function main(): Promise<void> {
           "Home SSR",
           `${server.url}/stress/home`,
           evaluateHomeSsr,
+          true,
         ),
       );
     }
@@ -248,6 +206,7 @@ async function main(): Promise<void> {
           "Admin Cold Load",
           `${server.url}/admin/`,
           evaluateAdminColdLoad,
+          false,
         ),
       );
     }
