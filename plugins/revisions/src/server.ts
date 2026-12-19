@@ -1,8 +1,10 @@
 import "@openrin/blog-core/events";
+import { registerBlogPermissions } from "@openrin/blog-core/rbac";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import { registerRevisionsServerErrors } from "./i18n/server-errors.ts";
 import { REVISIONS_MIGRATIONS } from "./migrations/index.ts";
 
+registerBlogPermissions();
 registerRevisionsServerErrors();
 
 export { REVISIONS_MIGRATIONS };

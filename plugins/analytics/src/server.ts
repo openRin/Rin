@@ -1,3 +1,4 @@
+import { registerBlogPermissions } from "@openrin/blog-core/rbac";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import { registerMcpToolList } from "@openrin/server/mcp-helpers";
 import { registerAnalyticsServerErrors } from "./i18n/server-errors.ts";
@@ -6,6 +7,7 @@ import { ANALYTICS_MCP_TOOLS } from "./server/mcp-tools.ts";
 
 import type { AnalyticsVisitSink } from "./server/routes-public.ts";
 
+registerBlogPermissions();
 registerAnalyticsServerErrors();
 
 export { ANALYTICS_MIGRATIONS };

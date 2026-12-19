@@ -1,4 +1,5 @@
 import "@openrin/blog-core/events";
+import { registerBlogPermissions } from "@openrin/blog-core/rbac";
 import { defineServerPlugin } from "@openrin/plugin-kernel/server";
 import type { TurnstileService } from "@openrin/plugin-turnstile/server";
 import { registerMcpToolList } from "@openrin/server/mcp-helpers";
@@ -8,6 +9,7 @@ import { COMMENTS_MCP_TOOLS } from "./server/mcp-tools.ts";
 import { COMMENT_NOTIFICATION_EVENTS } from "./server/notification-events.ts";
 import { commentsSettingsSection } from "./server/settings.ts";
 
+registerBlogPermissions();
 registerCommentsServerErrors();
 
 export { COMMENTS_MIGRATIONS };

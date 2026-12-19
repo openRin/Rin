@@ -1,4 +1,5 @@
 import "@openrin/blog-core/events";
+import { registerBlogPermissions } from "@openrin/blog-core/rbac";
 import type { ResourceRuntimeService } from "@openrin/edge-core/resources";
 import { type AdminSettingsSection, defineServerPlugin } from "@openrin/plugin-kernel/server";
 import type { TurnstileService } from "@openrin/plugin-turnstile/server";
@@ -11,6 +12,7 @@ import { FRIEND_NOTIFICATION_EVENTS } from "./server/notification-events.ts";
 import { friendsLinksResourceSpec } from "./server/resource-schema.ts";
 import { friendsSettingsSection } from "./server/settings.ts";
 
+registerBlogPermissions();
 registerFriendsServerErrors();
 
 export { FRIENDS_MIGRATIONS };
