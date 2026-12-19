@@ -16,7 +16,7 @@ import { Check, GripVertical, Pencil } from "lucide-vue-next";
 
 const props = defineProps<{
   friend: FriendDTO;
-  total: number;
+  canDrag: boolean;
   highlighted: boolean;
   selecting: boolean;
   selected: boolean;
@@ -34,7 +34,7 @@ const emit = defineEmits<{
   edit: [];
   dragStart: [event: DragEvent];
   dragOver: [event: DragEvent];
-  dragLeave: [];
+  dragLeave: [event: DragEvent];
   drop: [event: DragEvent];
   dragEnd: [];
 }>();
@@ -75,13 +75,13 @@ function healthLabel(health: FriendDTO["healthStatus"]): string {
       'is-dragging': props.dragging,
       'is-drag-over': props.dragOver,
     }"
-    :draggable="!props.selecting && props.total > 1 && !props.reordering"
+    :draggable="!props.selecting && props.canDrag && !props.reordering"
     :data-selecting="props.selecting ? 'true' : 'false'"
     :data-selected="props.selected ? 'true' : 'false'"
     @click="emit('itemClick', $event)"
     @dragstart="emit('dragStart', $event)"
     @dragover="emit('dragOver', $event)"
-    @dragleave="emit('dragLeave')"
+    @dragleave="emit('dragLeave', $event)"
     @drop="emit('drop', $event)"
     @dragend="emit('dragEnd')"
   >
@@ -96,7 +96,7 @@ function healthLabel(health: FriendDTO["healthStatus"]): string {
           @select="(checked, ev) => emit('select', checked, ev)"
         />
         <span
-          v-else-if="props.total > 1"
+          v-else-if="props.canDrag"
           class="rin-friend-drag-handle"
           :title="t('adminFriends.dragToReorder')"
           :aria-label="t('adminFriends.dragToReorder')"
@@ -104,7 +104,12 @@ function healthLabel(health: FriendDTO["healthStatus"]): string {
           <GripVertical :size="15" />
         </span>
         <span class="rin-avatar" data-size="lg">
-          <RinImage :src="props.friend.avatarUrl" :alt="props.friend.name" size="xs" />
+          <RinImage
+            :src="props.friend.avatarUrl"
+            :alt="props.friend.name"
+            size="xs"
+            draggable="false"
+          />
         </span>
       </RinRow>
 
@@ -114,6 +119,7 @@ function healthLabel(health: FriendDTO["healthStatus"]): string {
             :href="props.friend.siteUrl"
             target="_blank"
             rel="noopener noreferrer"
+            draggable="false"
             class="rin-text rin-friend-name"
             data-size="sm"
             data-weight="semibold"
