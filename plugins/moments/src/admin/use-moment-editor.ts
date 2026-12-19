@@ -1,5 +1,9 @@
 import { coreApi, toastApiError, useAdminI18n } from "@openrin/admin-runtime";
-import type { ExistingTargetContent, TranslateApplyPayload } from "@openrin/blog-admin";
+import {
+  type ExistingTargetContent,
+  type TranslateApplyPayload,
+  useMultilingualDrafts,
+} from "@openrin/blog-admin";
 import type { MomentDTO } from "@openrin/blog-core/contracts";
 import { LOCALE_LABELS, SUPPORTED_LOCALES, type SupportedLocale } from "@openrin/contracts";
 import { confirmDialog, type RinDropdownMenuItem, toast } from "@openrin/ui";
@@ -29,25 +33,29 @@ export function useMomentEditor() {
   const saving = ref(false);
   const translateDialogOpen = ref(false);
 
-  const defaultLocale = ref<SupportedLocale>("zh-CN");
-  const enabledLocales = ref<SupportedLocale[]>([...SUPPORTED_LOCALES]);
-  const activeLocale = ref<SupportedLocale>("zh-CN");
-  const drafts = ref<MomentLocaleDraft[]>([{ locale: "zh-CN", contentMd: "" }]);
+  const {
+    defaultLocale,
+    enabledLocales,
+    activeLocale,
+    drafts,
+    currentDraft,
+    unusedLocales,
+    canTranslate,
+    addLocale: addDraftLocale,
+    removeLocale,
+    replaceDrafts,
+    applyBootstrapLocales,
+  } = useMultilingualDrafts<MomentLocaleDraft>({
+    createEmpty: (locale) => ({ locale, contentMd: "" }),
+    initialDrafts: [{ locale: "zh-CN", contentMd: "" }],
+  });
   const existingMedia = ref<string[]>([]);
-
-  const currentDraft = computed(() => drafts.value.find((d) => d.locale === activeLocale.value));
-  const unusedLocales = computed(() =>
-    enabledLocales.value.filter((loc) => !drafts.value.some((d) => d.locale === loc)),
-  );
-  const canTranslate = computed(() =>
-    enabledLocales.value.some((loc) => loc !== activeLocale.value),
-  );
 
   const existingTranslateTargets = computed<
     Partial<Record<SupportedLocale, ExistingTargetContent>>
   >(() => {
     const map: Partial<Record<SupportedLocale, ExistingTargetContent>> = {};
-    for (const draft of drafts.value) {
+    for (const draft of drafts) {
       map[draft.locale] = { contentMd: draft.contentMd };
     }
     return map;
@@ -68,16 +76,14 @@ export function useMomentEditor() {
         nextDrafts.push({ locale: loc as SupportedLocale, contentMd: tr.contentMd });
       }
     }
-    drafts.value = nextDrafts;
-    activeLocale.value = defaultLocale.value;
+    replaceDrafts(nextDrafts, defaultLocale.value);
   }
 
   async function loadMoment() {
     loading.value = true;
     try {
       const bootstrap = await coreApi.getSiteBootstrap();
-      defaultLocale.value = bootstrap.site.i18n.defaultLocale;
-      enabledLocales.value = bootstrap.site.i18n.enabledLocales;
+      applyBootstrapLocales(bootstrap.site.i18n);
 
       if (momentId.value) {
         const cached = momentsApi.peekMoment(momentId.value);
@@ -85,8 +91,7 @@ export function useMomentEditor() {
         populateFromMoment(moment);
       } else {
         existingMedia.value = [];
-        activeLocale.value = defaultLocale.value;
-        drafts.value = [{ locale: defaultLocale.value, contentMd: "" }];
+        replaceDrafts([{ locale: defaultLocale.value, contentMd: "" }], defaultLocale.value);
       }
     } catch (err) {
       toastApiError(err, t("adminMoments.loadFailed"));
@@ -103,21 +108,6 @@ export function useMomentEditor() {
     if (nextId !== prevId) void loadMoment();
   });
 
-  function addDraftLocale(loc: SupportedLocale, activate = true) {
-    if (!drafts.value.some((d) => d.locale === loc)) {
-      drafts.value.push({ locale: loc, contentMd: "" });
-    }
-    if (activate) {
-      activeLocale.value = loc;
-    }
-  }
-
-  function removeDraftLocale(loc: SupportedLocale) {
-    if (drafts.value.length <= 1 || loc === defaultLocale.value) return;
-    drafts.value = drafts.value.filter((d) => d.locale !== loc);
-    activeLocale.value = drafts.value[0]?.locale ?? defaultLocale.value;
-  }
-
   function openTranslateDialog() {
     const src = currentDraft.value;
     if (!src?.contentMd.trim()) {
@@ -129,7 +119,7 @@ export function useMomentEditor() {
 
   function applyTranslatedMoment(payload: TranslateApplyPayload) {
     addDraftLocale(payload.locale, false);
-    const dest = drafts.value.find((d) => d.locale === payload.locale);
+    const dest = drafts.find((d) => d.locale === payload.locale);
     if (dest) {
       dest.contentMd = payload.contentMd;
     }
@@ -145,12 +135,12 @@ export function useMomentEditor() {
       tone: "danger",
     });
     if (ok) {
-      removeDraftLocale(loc);
+      removeLocale(loc, true);
     }
   }
 
   const moreMenuItems = computed<RinDropdownMenuItem[]>(() => {
-    if (drafts.value.length <= 1 || activeLocale.value === defaultLocale.value) {
+    if (drafts.length <= 1 || activeLocale.value === defaultLocale.value) {
       return [];
     }
     return [
@@ -168,9 +158,8 @@ export function useMomentEditor() {
 
   async function submit() {
     if (saving.value) return;
-    const primaryDraft =
-      drafts.value.find((d) => d.locale === defaultLocale.value) ?? drafts.value[0];
-    const fallbackDraft = drafts.value.find((d) => d.contentMd.trim().length > 0);
+    const primaryDraft = drafts.find((d) => d.locale === defaultLocale.value) ?? drafts[0];
+    const fallbackDraft = drafts.find((d) => d.contentMd.trim().length > 0);
     const primaryMd = (primaryDraft?.contentMd.trim() || fallbackDraft?.contentMd.trim()) ?? "";
     if (!primaryMd) {
       toast.error(t("adminEditor.translateEmpty"));
@@ -180,7 +169,7 @@ export function useMomentEditor() {
     saving.value = true;
     try {
       const translations: Record<string, { contentMd: string }> = {};
-      for (const draft of drafts.value) {
+      for (const draft of drafts) {
         const trimmed = draft.contentMd.trim();
         if (!trimmed) continue;
         translations[draft.locale] = { contentMd: trimmed };

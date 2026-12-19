@@ -38,11 +38,11 @@ import {
   signMediaToken,
   verifyMediaToken,
 } from "./routes-signed-token.ts";
+import { ALLOWED_VARIANT_MIMES } from "./storage-helpers.ts";
 
 export { registerMediaSignedPutRoute } from "./routes-signed-token.ts";
 
 const SIGNED_UPLOAD_TTL_SEC = 600;
-const ALLOWED_VARIANT_MIMES = new Set(["image/webp", "image/avif", "image/jpeg", "image/png"]);
 
 const PresignVariantBodySchema = v.object({
   preset: v.picklist(["sm", "md", "lg"]),
@@ -107,29 +107,39 @@ export function registerMediaPresignRoutes(app: Router<ServerEnv>): void {
       const exp = Math.floor(Date.now() / 1000) + SIGNED_UPLOAD_TTL_SEC;
       const expiresAt = new Date(exp * 1000).toISOString();
 
-      let uploadUrl: string;
-      let publicUrl: string;
-      let headers: Record<string, string>;
-
-      if (useS3Presigned) {
-        const signed = await createPresignedS3PutUrl(
-          s3Cfg,
-          key,
-          contentType,
-          SIGNED_UPLOAD_TTL_SEC,
-        );
-        uploadUrl = signed.uploadUrl;
-        publicUrl = signed.publicUrl;
-        headers = signed.headers;
-      } else {
+      const createUploadTarget = async (
+        targetKey: string,
+        targetMime: string,
+        targetMaxBytes: number,
+        targetIsSvg: boolean,
+      ) => {
+        if (useS3Presigned) {
+          return createPresignedS3PutUrl(s3Cfg, targetKey, targetMime, SIGNED_UPLOAD_TTL_SEC);
+        }
         const putToken = await signMediaToken<SignedPutPayload>(
-          { kind: "put", key, contentType, maxBytes, isSvg, exp },
+          {
+            kind: "put",
+            key: targetKey,
+            contentType: targetMime,
+            maxBytes: targetMaxBytes,
+            isSvg: targetIsSvg,
+            exp,
+          },
           secret,
         );
-        uploadUrl = `/api/v1/admin/media/signed-put/${putToken}`;
-        publicUrl = buildPublicBlobUrl(s3Cfg, key);
-        headers = { "Content-Type": contentType };
-      }
+        return {
+          uploadUrl: `/api/v1/admin/media/signed-put/${putToken}`,
+          publicUrl: buildPublicBlobUrl(s3Cfg, targetKey),
+          headers: { "Content-Type": targetMime } as Record<string, string>,
+        };
+      };
+
+      const { uploadUrl, publicUrl, headers } = await createUploadTarget(
+        key,
+        contentType,
+        maxBytes,
+        isSvg,
+      );
 
       const variants: PresignedMediaVariantTargetDTO[] = [];
       const completeVariants: CompleteUploadPayload["variants"] = [];
@@ -139,45 +149,22 @@ export function registerMediaPresignRoutes(app: Router<ServerEnv>): void {
           throw new AppError("VALIDATION_ERROR", 400, "media.unsupportedFileType");
         }
         const vKey = buildVariantStorageKey(key, vSpec.preset);
-        let vUploadUrl: string;
-        let vPublicUrl: string;
-        let vHeaders: Record<string, string>;
-        if (useS3Presigned) {
-          const signedV = await createPresignedS3PutUrl(s3Cfg, vKey, vMime, SIGNED_UPLOAD_TTL_SEC);
-          vUploadUrl = signedV.uploadUrl;
-          vPublicUrl = signedV.publicUrl;
-          vHeaders = signedV.headers;
-        } else {
-          const vPutToken = await signMediaToken<SignedPutPayload>(
-            {
-              kind: "put",
-              key: vKey,
-              contentType: vMime,
-              maxBytes: MAX_UPLOAD_BYTES,
-              isSvg: false,
-              exp,
-            },
-            secret,
-          );
-          vUploadUrl = `/api/v1/admin/media/signed-put/${vPutToken}`;
-          vPublicUrl = buildPublicBlobUrl(s3Cfg, vKey);
-          vHeaders = { "Content-Type": vMime };
-        }
+        const signedV = await createUploadTarget(vKey, vMime, MAX_UPLOAD_BYTES, false);
         variants.push({
           preset: vSpec.preset,
           width: vSpec.width,
           height: vSpec.height,
           contentType: vMime,
           sizeBytes: vSpec.sizeBytes,
-          uploadUrl: vUploadUrl,
-          headers: vHeaders,
+          uploadUrl: signedV.uploadUrl,
+          headers: signedV.headers,
           key: vKey,
-          url: vPublicUrl,
+          url: signedV.publicUrl,
         });
         completeVariants.push({
           preset: vSpec.preset,
           key: vKey,
-          url: vPublicUrl,
+          url: signedV.publicUrl,
           width: vSpec.width,
           height: vSpec.height,
           contentType: vMime,

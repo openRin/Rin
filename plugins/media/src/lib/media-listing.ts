@@ -12,8 +12,35 @@ import { resolveTaskQueue } from "@openrin/server/bindings";
 import type { StoredStorageConfig } from "@openrin/server/settings-store";
 import { encodeStorageKey } from "@openrin/server/storage";
 import { enqueueTask } from "@openrin/server/task-queue";
-import { scanLegacyMediaReferences } from "./media-listing-legacy.ts";
-import type { RawMediaRow, RawMediaVariantRow, RawSettingRow } from "./media-matcher.ts";
+
+interface RawMediaRow {
+  id: number;
+  key: string;
+  url: string;
+  mime_type: string;
+  size_bytes: number;
+  width?: number | null;
+  height?: number | null;
+  storage_backend: "r2" | "s3";
+  uploader_id: number | null;
+  created_at: string;
+}
+interface RawMediaVariantRow {
+  id: number;
+  asset_id: number;
+  preset: string;
+  width: number;
+  height: number;
+  key: string;
+  url: string;
+  mime_type: string;
+  size_bytes: number;
+  created_at: string;
+}
+interface RawSettingRow {
+  key: string;
+  value_json: string;
+}
 
 export async function listMediaWithReferenceCounts(
   rawDb: D1Database,
@@ -75,10 +102,8 @@ export async function listMediaWithReferenceCountsAndS3(
     );
     initialSettings = (settingsRes?.results ?? []) as RawSettingRow[];
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (!msg.includes("no such column: width")) {
+    if (!(err instanceof Error ? err.message : String(err)).includes("no such column: width"))
       throw err;
-    }
     hasDimensionsCol = false;
     const [mediaRes, countRes, settingsRes] = await rawDb.batch([
       buildMediaStmt(false),
@@ -292,6 +317,7 @@ export async function listMediaWithReferenceCountsAndS3(
     return buildAssetOutput();
   }
 
+  const { scanLegacyMediaReferences } = await import("./media-listing-legacy.ts");
   await scanLegacyMediaReferences(rawDb, mediaRows, refsByAsset, hasRefTable);
   return buildAssetOutput();
 }

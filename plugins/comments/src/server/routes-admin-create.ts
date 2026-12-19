@@ -2,19 +2,23 @@ import {
   AdminCreateCommentSchema,
   type BatchCommentsResponse,
   BatchCommentsSchema,
-  type CommentDTO,
   type CommentStatus,
 } from "@openrin/blog-core/contracts";
 import type { InferOutput } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
 import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "@openrin/core";
-import { batchStatements, chunkArray, prepInsert, type TableRow } from "@openrin/db";
+import { batchStatements, chunkArray } from "@openrin/db";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { resolveTaskQueue } from "@openrin/server/bindings";
 import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { enqueueApprovedCommentNotifications } from "./comment-notifications.ts";
+import {
+  buildCreatedCommentDto,
+  insertCommentRow,
+  resolveSiteOrigin,
+} from "./comment-write-helpers.ts";
 import { sanitizeUrl } from "./mappers.ts";
 
 export function registerAdminCommentWriteRoutes(
@@ -114,7 +118,7 @@ export function registerAdminCommentWriteRoutes(
         batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }> | undefined,
       );
       if (previouslyPendingIds.length > 0) {
-        const siteOrigin = c.env.SITE_ORIGIN?.trim() || new URL(c.req.url).origin;
+        const siteOrigin = resolveSiteOrigin(c.env.SITE_ORIGIN, c.req.url);
         await enqueueApprovedCommentNotifications(rawDb, c.env, previouslyPendingIds, siteOrigin);
       }
 
@@ -169,47 +173,27 @@ export function registerAdminCommentWriteRoutes(
 
     const resolvedGuestName =
       input.guestName || (input.userId ? "" : user.displayName || user.username || "Admin");
-    const batchResults = await rawDb.batch([
-      prepInsert(
-        rawDb,
-        "comments",
-        {
-          entry_id: input.entryId,
-          user_id: input.userId,
-          parent_id: input.parentId,
-          guest_name: resolvedGuestName,
-          guest_email: input.guestEmail,
-          guest_website: sanitizeUrl(input.guestWebsite) ?? "",
-          content: input.content,
-          status: input.status,
-          created_at: createdAtIso,
-          updated_at: nowIso,
-        },
-        { returning: true },
-      ),
-      prepareCacheEpochBumpStatement(rawDb, nowIso),
-    ]);
-
-    const inserted = batchResults[0]?.results?.[0] as TableRow<"comments"> | undefined;
-    if (!inserted) {
-      throw new AppError("INTERNAL_ERROR", 500, "common.error");
-    }
-    const cacheEpoch = parseCacheEpochFromBatchResult(
-      batchResults[1] as D1Result<{ value_json?: string }> | undefined,
-    );
-    await emit?.parallel(
-      "media:sync-references" as never,
-      {
-        db: rawDb,
-        refKind: "comment",
-        refId: inserted.id,
-        refLabel: `#${inserted.id}`,
-        texts: [inserted.content],
-      } as never,
-    );
+    const { inserted, cacheEpoch } = await insertCommentRow({
+      db: rawDb,
+      rawDb,
+      emit,
+      bumpEpoch: true,
+      row: {
+        entry_id: input.entryId,
+        user_id: input.userId,
+        parent_id: input.parentId,
+        guest_name: resolvedGuestName,
+        guest_email: input.guestEmail,
+        guest_website: sanitizeUrl(input.guestWebsite) ?? "",
+        content: input.content,
+        status: input.status,
+        created_at: createdAtIso,
+        updated_at: nowIso,
+      },
+    });
 
     if (inserted.status === "approved" && inserted.parent_id !== null && resolveTaskQueue(c.env)) {
-      const siteOrigin = c.env.SITE_ORIGIN?.trim() || new URL(c.req.url).origin;
+      const siteOrigin = resolveSiteOrigin(c.env.SITE_ORIGIN, c.req.url);
       await enqueueApprovedCommentNotifications(rawDb, c.env, [inserted.id], siteOrigin, {
         sendApprovalNotice: false,
         sendReplyNotice: true,
@@ -220,18 +204,12 @@ export function registerAdminCommentWriteRoutes(
       });
     }
 
-    const dto: CommentDTO = {
-      id: inserted.id,
-      entryId: inserted.entry_id,
-      parentId: inserted.parent_id,
-      authorName: inserted.guest_name || user.displayName || "Guest",
-      authorAvatar: null,
-      authorWebsite: inserted.guest_website || null,
-      isRegisteredUser: Boolean(inserted.user_id),
-      content: inserted.content,
-      status: inserted.status as CommentStatus,
-      createdAt: inserted.created_at,
-    };
+    const dto = buildCreatedCommentDto(
+      inserted,
+      inserted.guest_name || user.displayName || "Guest",
+      null,
+      Boolean(inserted.user_id),
+    );
     setCacheScope(
       c,
       inserted.status === "approved" ? resourceCacheScope("comment", inserted.entry_id) : "none",

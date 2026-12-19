@@ -1,3 +1,5 @@
+import type { MediaReferenceKind } from "@openrin/contracts";
+import { batchStatements } from "@openrin/db";
 import type { RinEnv } from "@openrin/server";
 import { enqueueTask } from "@openrin/server/task-queue";
 import { compactExcerpt, extractReferencedMediaKeys } from "./media-refs.ts";
@@ -6,32 +8,52 @@ const BACKFILL_SETTINGS_KEY = "media.refs_backfilling";
 const INDEXED_SETTINGS_KEY = "media.refs_indexed";
 const MEDIA_BACKFILL_TASK = "media:backfill-refs";
 
+export const SETTING_KEY_TO_KIND: Record<string, MediaReferenceKind> = {
+  "site.avatar": "site_avatar",
+  "site.favicon": "site_favicon",
+  "site.footer": "site_footer",
+  "friends.notice": "friends_notice",
+};
+
 export type MediaBackfillStage = "light" | "moments" | "comments" | "entries";
 
-async function indexLightweightTables(rawDb: D1Database): Promise<D1PreparedStatement[]> {
+export interface BackfillRefRecord {
+  mediaKey: string;
+  kind: MediaReferenceKind;
+  id: number;
+  label: string;
+}
+
+export function insertMediaRefStmt(
+  rawDb: D1Database,
+  key: string,
+  kind: MediaReferenceKind,
+  id: number,
+  label: string,
+): D1PreparedStatement {
+  return rawDb
+    .prepare(
+      "INSERT OR IGNORE INTO media_references (media_key, ref_kind, ref_id, ref_label) VALUES (?, ?, ?, ?)",
+    )
+    .bind(key, kind, id, label);
+}
+
+export async function collectLightweightMediaRefs(rawDb: D1Database): Promise<BackfillRefRecord[]> {
   const [friendsRes, usersRes, settingsRes] = await rawDb.batch([
     rawDb.prepare("SELECT id, name, avatar_url FROM friends WHERE avatar_url != ''"),
     rawDb.prepare(
       "SELECT id, username, display_name, avatar_url FROM users WHERE avatar_url IS NOT NULL AND avatar_url != ''",
     ),
     rawDb.prepare(
-      "SELECT key, value_json FROM site_settings WHERE key IN ('site.avatar', 'site.favicon', 'site.footer', 'friends.notice')",
+      "SELECT key, value_json FROM site_settings WHERE key IN ('site.avatar', 'site.favicon', 'site.footer', 'friends.notice') OR (key != 'storage.s3' AND (instr(value_json, '/') > 0 OR instr(value_json, '.') > 0))",
     ),
   ]);
 
-  const stmts: D1PreparedStatement[] = [rawDb.prepare("DELETE FROM media_references")];
-  const insert = (key: string, kind: string, id: number, label: string) =>
-    rawDb
-      .prepare(
-        "INSERT OR IGNORE INTO media_references (media_key, ref_kind, ref_id, ref_label) VALUES (?, ?, ?, ?)",
-      )
-      .bind(key, kind, id, label);
-
-  const settingKind: Record<string, string> = {
-    "site.avatar": "site_avatar",
-    "site.favicon": "site_favicon",
-    "site.footer": "site_footer",
-    "friends.notice": "friends_notice",
+  const refs: BackfillRefRecord[] = [];
+  const pushKeys = (kind: MediaReferenceKind, id: number, label: string, texts: string[]) => {
+    for (const mediaKey of extractReferencedMediaKeys(texts)) {
+      refs.push({ mediaKey, kind, id, label });
+    }
   };
 
   for (const f of (friendsRes?.results ?? []) as Array<{
@@ -39,9 +61,7 @@ async function indexLightweightTables(rawDb: D1Database): Promise<D1PreparedStat
     name: string;
     avatar_url: string;
   }>) {
-    for (const k of extractReferencedMediaKeys([f.avatar_url])) {
-      stmts.push(insert(k, "friend", f.id, f.name));
-    }
+    pushKeys("friend", f.id, f.name, [f.avatar_url]);
   }
   for (const u of (usersRes?.results ?? []) as Array<{
     id: number;
@@ -49,26 +69,17 @@ async function indexLightweightTables(rawDb: D1Database): Promise<D1PreparedStat
     display_name: string;
     avatar_url: string;
   }>) {
-    const label = u.display_name || u.username;
-    for (const k of extractReferencedMediaKeys([u.avatar_url])) {
-      stmts.push(insert(k, "user_avatar", u.id, label));
-    }
+    pushKeys("user_avatar", u.id, u.display_name || u.username, [u.avatar_url]);
   }
   for (const s of (settingsRes?.results ?? []) as Array<{ key: string; value_json: string }>) {
-    const kind = settingKind[s.key] ?? "setting";
-    for (const k of extractReferencedMediaKeys([s.value_json])) {
-      stmts.push(insert(k, kind, 0, s.key));
-    }
+    if (s.key === "storage.s3") continue;
+    pushKeys(SETTING_KEY_TO_KIND[s.key] ?? "setting", 0, s.key, [s.value_json]);
   }
-  return stmts;
+  return refs;
 }
 
 async function flushStatements(rawDb: D1Database, stmts: D1PreparedStatement[]): Promise<void> {
-  for (let i = 0; i < stmts.length; i += 50) {
-    const slice = stmts.slice(i, i + 50);
-    if (slice.length === 1) await slice[0]!.run();
-    else await rawDb.batch(slice);
-  }
+  if (stmts.length > 0) await batchStatements(rawDb, stmts, 50);
 }
 
 export async function runMediaRefsBackfillChunk(
@@ -80,15 +91,15 @@ export async function runMediaRefsBackfillChunk(
 ): Promise<{ done: boolean; processedEntries: number }> {
   const safeOffset = Math.max(0, Math.floor(offset));
   const safeLimit = Math.max(1, Math.min(50, Math.floor(batchSize)));
-  const insert = (key: string, kind: string, id: number, label: string) =>
-    rawDb
-      .prepare(
-        "INSERT OR IGNORE INTO media_references (media_key, ref_kind, ref_id, ref_label) VALUES (?, ?, ?, ?)",
-      )
-      .bind(key, kind, id, label);
+  const insert = (key: string, kind: MediaReferenceKind, id: number, label: string) =>
+    insertMediaRefStmt(rawDb, key, kind, id, label);
 
   if (stage === "light") {
-    const stmts = await indexLightweightTables(rawDb);
+    const refs = await collectLightweightMediaRefs(rawDb);
+    const stmts: D1PreparedStatement[] = [
+      rawDb.prepare("DELETE FROM media_references"),
+      ...refs.map((r) => insert(r.mediaKey, r.kind, r.id, r.label)),
+    ];
     await flushStatements(rawDb, stmts);
     await enqueueTask(env, {
       type: MEDIA_BACKFILL_TASK,

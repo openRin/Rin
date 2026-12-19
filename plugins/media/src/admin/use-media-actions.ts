@@ -4,6 +4,7 @@ import {
   type useAdminI18n,
   type useBatchSelection,
 } from "@openrin/admin-runtime";
+import { useAdminBatchDelete } from "@openrin/blog-admin";
 import type { MediaAssetDTO } from "@openrin/contracts";
 import { confirmDialog, type RinDropdownMenuItem, toast } from "@openrin/ui";
 import { ExternalLink, Layers, Trash2 } from "lucide-vue-next";
@@ -49,47 +50,49 @@ export function useMediaActions(opts: {
     () => batch.selectedItems.value.filter((item) => (item.referenceCount ?? 0) > 0).length,
   );
 
-  async function confirmBatchDelete() {
-    const selected = batch.selectedItems.value;
-    if (selected.length === 0 || batch.effectiveBusy.value) return;
-    const count = selected.length;
-    const size = formatBytes(selectedBytes.value);
-    const inUse = selectedInUseCount.value;
-    const ok = await confirmDialog({
-      title: t("adminConfirm.batchDeleteMediaTitle"),
-      description:
-        inUse > 0
-          ? t("adminConfirm.batchDeleteMediaInUseDesc", { count, size, inUse })
-          : t("adminConfirm.batchDeleteMediaDesc", { count, size }),
-      confirmLabel: t("adminMedia.batchDelete"),
-      cancelLabel: t("common.cancel"),
-      tone: "danger",
-    });
-    if (!ok) return;
-    batch.busy.value = true;
-    try {
-      const ids = selected.map((item) => item.id);
-      const res = await mediaApi.batchMedia({ ids, action: "delete" });
-      if (res.mode === "queue") {
-        batch.clearSelection();
-        toast.info(t("adminMedia.batchDeleteQueued", { count: res.queuedCount ?? ids.length }));
-      } else {
-        const removed = new Set(res.affectedIds.length > 0 ? res.affectedIds : ids);
-        assets.value = assets.value.filter((item) => !removed.has(item.id));
-        batch.clearSelection();
-        toast.success(
-          t("adminMedia.batchDeleted", {
-            count: res.affectedCount,
-            size: formatBytes(res.freedBytes),
-          }),
-        );
-      }
-    } catch (err) {
-      if (err instanceof ApiClientError && err.status === 409) void checkRunningCompressJob();
-      toastApiError(err, t("common.error"));
-    } finally {
-      batch.busy.value = false;
+  const { runBatchMutation } = useAdminBatchDelete<
+    MediaAssetDTO,
+    {
+      mode?: string;
+      queuedCount?: number;
+      affectedIds: number[];
+      affectedCount: number;
+      freedBytes: number;
     }
+  >();
+
+  async function confirmBatchDelete() {
+    await runBatchMutation({
+      items: assets,
+      batch,
+      confirm: (selected) => {
+        const count = selected.length;
+        const size = formatBytes(selectedBytes.value);
+        const inUse = selectedInUseCount.value;
+        return confirmDialog({
+          title: t("adminConfirm.batchDeleteMediaTitle"),
+          description:
+            inUse > 0
+              ? t("adminConfirm.batchDeleteMediaInUseDesc", { count, size, inUse })
+              : t("adminConfirm.batchDeleteMediaDesc", { count, size }),
+          confirmLabel: t("adminMedia.batchDelete"),
+          cancelLabel: t("common.cancel"),
+          tone: "danger",
+        });
+      },
+      execute: (ids) => mediaApi.batchMedia({ ids, action: "delete" }),
+      queuedMessage: (res, ids) =>
+        t("adminMedia.batchDeleteQueued", { count: res.queuedCount ?? ids.length }),
+      successMessage: (res) =>
+        t("adminMedia.batchDeleted", {
+          count: res.affectedCount,
+          size: formatBytes(res.freedBytes),
+        }),
+      onError: (err) => {
+        if (err instanceof ApiClientError && err.status === 409) void checkRunningCompressJob();
+      },
+      errorMessage: () => t("common.error"),
+    });
   }
 
   async function confirmDelete(asset: MediaAssetDTO) {

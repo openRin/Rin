@@ -9,7 +9,8 @@ import {
 import { chunkArray } from "@openrin/db";
 import type { ServerEnv } from "@openrin/server";
 import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
-import { AppError, validateJson } from "@openrin/server/errors";
+import { validateJson } from "@openrin/server/errors";
+import { assertCanManageEntries } from "./entries-stale-renders.ts";
 
 async function resolveTargetEntryIds(
   rawDb: D1Database,
@@ -53,11 +54,8 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
   const app = new Router<ServerEnv>();
   app.post("/", validateJson(BatchEntriesSchema, "entries.invalidBatchPayload"), async (c) => {
     const user = c.get("user")!;
+    assertCanManageEntries(user.role);
     const isAny = hasPermission(user.role, "entries:manage:any");
-    const isOwn = hasPermission(user.role, "entries:manage:own");
-    if (!isAny && !isOwn) {
-      throw new AppError("FORBIDDEN", 403, "entries.insufficientPermission");
-    }
 
     const rawDb = c.get("rawDb");
     const input = c.req.valid<InferOutput<typeof BatchEntriesSchema>>("json");
@@ -82,50 +80,37 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
 
     const chunks = chunkArray(targetIds, 80);
     const epochStmt = prepareCacheEpochBumpStatement(rawDb, nowIso);
-    let batchResults: D1Result[];
-
-    if (input.action === "delete") {
-      const deleteStmts = chunks.map((chunk) => {
-        const placeholders = chunk.map(() => "?").join(", ");
-        return rawDb
-          .prepare(`DELETE FROM entries WHERE id IN (${placeholders}) RETURNING id`)
-          .bind(...chunk);
-      });
-      batchResults = await rawDb.batch([...deleteStmts, epochStmt]);
-    } else if (input.action === "unpublish") {
-      const updateStmts = chunks.map((chunk) => {
-        const placeholders = chunk.map(() => "?").join(", ");
-        return rawDb
-          .prepare(
-            `UPDATE entries SET status = 'draft', updated_at = ? WHERE id IN (${placeholders}) RETURNING id`,
-          )
-          .bind(nowIso, ...chunk);
-      });
-      batchResults = await rawDb.batch([...updateStmts, epochStmt]);
-    } else if (input.action === "publish") {
-      const updateStmts = chunks.map((chunk) => {
-        const placeholders = chunk.map(() => "?").join(", ");
-        return rawDb
-          .prepare(
-            `UPDATE entries SET status = 'published', published_at = COALESCE(published_at, ?), updated_at = ? WHERE id IN (${placeholders}) RETURNING id`,
-          )
-          .bind(nowIso, nowIso, ...chunk);
-      });
-      batchResults = await rawDb.batch([...updateStmts, epochStmt]);
-    } else {
-      const pinned = input.action === "pin" ? 1 : 0;
-      const ownerClause = isAny ? "" : " AND author_id = ?";
-      const updateStmts = chunks.map((chunk) => {
-        const placeholders = chunk.map(() => "?").join(", ");
-        const args = isAny ? [pinned, nowIso, ...chunk] : [pinned, nowIso, ...chunk, user.id];
-        return rawDb
-          .prepare(
-            `UPDATE entries SET pinned = ?, updated_at = ? WHERE id IN (${placeholders})${ownerClause} RETURNING id`,
-          )
-          .bind(...args);
-      });
-      batchResults = await rawDb.batch([...updateStmts, epochStmt]);
-    }
+    const ownerClause = isAny ? "" : " AND author_id = ?";
+    const updateStmts = chunks.map((chunk) => {
+      const ph = chunk.map(() => "?").join(", ");
+      switch (input.action) {
+        case "delete":
+          return rawDb
+            .prepare(`DELETE FROM entries WHERE id IN (${ph}) RETURNING id`)
+            .bind(...chunk);
+        case "unpublish":
+          return rawDb
+            .prepare(
+              `UPDATE entries SET status = 'draft', updated_at = ? WHERE id IN (${ph}) RETURNING id`,
+            )
+            .bind(nowIso, ...chunk);
+        case "publish":
+          return rawDb
+            .prepare(
+              `UPDATE entries SET status = 'published', published_at = COALESCE(published_at, ?), updated_at = ? WHERE id IN (${ph}) RETURNING id`,
+            )
+            .bind(nowIso, nowIso, ...chunk);
+        default: {
+          const pinned = input.action === "pin" ? 1 : 0;
+          return rawDb
+            .prepare(
+              `UPDATE entries SET pinned = ?, updated_at = ? WHERE id IN (${ph})${ownerClause} RETURNING id`,
+            )
+            .bind(...(isAny ? [pinned, nowIso, ...chunk] : [pinned, nowIso, ...chunk, user.id]));
+        }
+      }
+    });
+    const batchResults = await rawDb.batch([...updateStmts, epochStmt]);
 
     const affectedIds = collectAffectedEntryIds(batchResults, 0, chunks.length);
     const cacheEpoch = parseCacheEpochFromBatchResult(

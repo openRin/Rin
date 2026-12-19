@@ -1,4 +1,5 @@
 import { toastApiError, type useAdminI18n, type useBatchSelection } from "@openrin/admin-runtime";
+import { useAdminBatchDelete } from "@openrin/blog-admin";
 import type { FriendBatchAction, FriendDTO, FriendStatus } from "@openrin/blog-core/contracts";
 import { confirmDialog, type RinDropdownMenuItem, toast } from "@openrin/ui";
 import { Download, ExternalLink, Pencil, Trash2, X } from "lucide-vue-next";
@@ -33,33 +34,37 @@ export function useFriendsActions(opts: {
     optimisticRemove,
   } = opts;
 
+  const { runBatchMutation } = useAdminBatchDelete<
+    FriendDTO,
+    { affectedIds: number[]; affectedCount: number }
+  >();
+
   async function runBatchFriends(action: FriendBatchAction) {
-    const ids = batch.selectedItems.value.map((item) => item.id);
-    if (ids.length === 0 || batch.effectiveBusy.value) return;
-    batch.busy.value = true;
-    try {
-      const res = await friendsApi.batchFriends({ ids, action });
-      const affected = new Set(res.affectedIds.length > 0 ? res.affectedIds : ids);
-      if (action === "delete") {
-        items.value = items.value.filter((item) => !affected.has(item.id));
-        toast.success(t("adminFriends.batchDeleted", { count: res.affectedCount }));
-      } else {
-        const nextStatus: FriendStatus = action === "approve" ? "approved" : "rejected";
-        items.value = items.value.map((item) =>
-          affected.has(item.id) ? { ...item, status: nextStatus } : item,
-        );
-        toast.success(
-          t(action === "approve" ? "adminFriends.batchApproved" : "adminFriends.batchRejected", {
-            count: res.affectedCount,
-          }),
-        );
-      }
-      batch.clearSelection();
-    } catch (err) {
-      toastApiError(err, t("common.error"));
-    } finally {
-      batch.busy.value = false;
-    }
+    await runBatchMutation({
+      items,
+      batch,
+      execute: (ids) => friendsApi.batchFriends({ ids, action }),
+      applyResult: (_res, affected) => {
+        if (action === "delete") {
+          items.value = items.value.filter((item) => !affected.has(item.id));
+        } else {
+          const nextStatus: FriendStatus = action === "approve" ? "approved" : "rejected";
+          items.value = items.value.map((item) =>
+            affected.has(item.id) ? { ...item, status: nextStatus } : item,
+          );
+        }
+      },
+      successMessage: (res) =>
+        t(
+          action === "delete"
+            ? "adminFriends.batchDeleted"
+            : action === "approve"
+              ? "adminFriends.batchApproved"
+              : "adminFriends.batchRejected",
+          { count: res.affectedCount },
+        ),
+      errorMessage: () => t("common.error"),
+    });
   }
 
   async function confirmBatchAction(action: "reject" | "delete") {

@@ -1,4 +1,5 @@
 import type { MediaReferenceKind } from "@openrin/contracts";
+import { batchStatements } from "@openrin/db";
 
 const MEDIA_EXT_PATTERN =
   "png|jpe?g|gif|webp|avif|svg|ico|bmp|tiff?|mp4|webm|mp3|ogg|wav|pdf|octetstream";
@@ -8,6 +9,7 @@ const URL_MEDIA_REF_RE = new RegExp(
   "gi",
 );
 const UPLOADS_KEY_REF_RE = /(?:^|[\s"'(=])((?:[a-z0-9_-]+\/)*uploads\/[^\s"'<>()[\]\\`?#]+)/gi;
+const HTML_IMG_SRC_RE = /<img\b[^>]*\bsrc=["']([^"']+)["']/gi;
 
 export function compactExcerpt(raw: string, maxLen = 28): string {
   const clean = raw
@@ -73,6 +75,20 @@ export function extractReferencedMediaKeys(texts: Iterable<string | null | undef
       }
       m = UPLOADS_KEY_REF_RE.exec(raw);
     }
+
+    if (raw.includes("src=")) {
+      HTML_IMG_SRC_RE.lastIndex = 0;
+      m = HTML_IMG_SRC_RE.exec(raw);
+      while (m !== null) {
+        const src = m[1]?.trim();
+        if (src) {
+          keys.add(src);
+          const qIdx = src.indexOf("?");
+          if (qIdx >= 0) keys.add(src.slice(0, qIdx));
+        }
+        m = HTML_IMG_SRC_RE.exec(raw);
+      }
+    }
   }
   return [...keys];
 }
@@ -126,12 +142,7 @@ export async function syncMediaReferencesSafe(
 ): Promise<void> {
   try {
     const stmts = prepareMediaRefSyncStatements(rawDb, refKind, refId, refLabel, texts);
-    const CHUNK = 50;
-    for (let i = 0; i < stmts.length; i += CHUNK) {
-      const slice = stmts.slice(i, i + CHUNK);
-      if (slice.length === 1) await slice[0]!.run();
-      else await rawDb.batch(slice);
-    }
+    if (stmts.length > 0) await batchStatements(rawDb, stmts, 50);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (!msg.includes("no such table: media_references")) {
