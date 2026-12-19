@@ -22,8 +22,10 @@ import {
   chunkIds,
   collectHintEntryIds,
   fetchRemainingPublishedEntries,
+  loadPluginMirrorPaths,
   MIRROR_FULL_ENTRIES_CHUNK_SIZE,
   MOMENTS_MIRROR_KEY_RE,
+  retainPluginKeys,
 } from "./plan-queries.ts";
 import { readMirrorManifest, resolveMirrorDb } from "./storage.ts";
 import { type MirrorMutationHint, PUBLISHED_SQL, type PublishedEntryRow } from "./types.ts";
@@ -37,6 +39,7 @@ export interface PreparedMirrorPlan {
   keysToDelete: string[];
   baseKeys: string[];
   entryKeys: Record<string, string[]>;
+  pluginKeys?: Record<string, string[]>;
   prevHashes?: Record<string, string>;
   preloadedSite?: PublicSiteConfig;
   r2Cache?: R2CacheConfig;
@@ -187,7 +190,10 @@ export async function prepareMirrorPlan(
       entryKeys[String(entry.id)] = ePaths.map(publicPathToR2Key);
       for (const p of ePaths) paths.add(p);
     }
+    const pluginPaths = await loadPluginMirrorPaths(env, db, site);
+    for (const p of pluginPaths) paths.add(p);
     const plannedKeys = new Set([...paths].map(publicPathToR2Key));
+    const pluginKeys = retainPluginKeys(prev?.pluginKeys, plannedKeys);
     const keysToDelete = (prev?.keys ?? []).filter((k) => !plannedKeys.has(k));
     return {
       scope: "full",
@@ -196,6 +202,7 @@ export async function prepareMirrorPlan(
       keysToDelete,
       baseKeys: [],
       entryKeys,
+      ...(pluginKeys ? { pluginKeys } : {}),
       ...(prev?.hashes ? { prevHashes: { ...prev.hashes } } : {}),
       preloadedSite: site,
       r2Cache,
@@ -211,6 +218,8 @@ export async function prepareMirrorPlan(
   const keysToDelete = new Set<string>();
   const keySet = new Set(manifest.keys);
   const entryKeys = { ...manifest.entryKeys };
+  const pluginKeys = manifest.pluginKeys ? { ...manifest.pluginKeys } : undefined;
+  let nextPluginKeys = pluginKeys;
   let r2Cache: R2CacheConfig | undefined;
 
   if (hint.scope === "moments") {
@@ -247,6 +256,25 @@ export async function prepareMirrorPlan(
       const p = lp("/friends", loc);
       if (enabled) pathsToWrite.add(p);
       else keysToDelete.add(publicPathToR2Key(p));
+    }
+  } else if (hint.scope === "plugin") {
+    const cacheRes = await prepareR2CacheStatement(db).all();
+    r2Cache = parseR2CacheFromSettingResult(cacheRes);
+    const pluginId = hint.pluginId?.trim();
+    if (pluginId) {
+      const pluginPaths = await loadPluginMirrorPaths(env, db, site, pluginId);
+      const plannedPluginKeys = [...new Set(pluginPaths.map(publicPathToR2Key))];
+      const plannedKeySet = new Set(plannedPluginKeys);
+      for (const p of pluginPaths) pathsToWrite.add(p);
+      const prevPluginKeys = nextPluginKeys?.[pluginId] ?? [];
+      for (const oldKey of prevPluginKeys) {
+        if (!plannedKeySet.has(oldKey)) keysToDelete.add(oldKey);
+      }
+      if (plannedPluginKeys.length > 0) {
+        nextPluginKeys = { ...(nextPluginKeys ?? {}), [pluginId]: plannedPluginKeys };
+      } else if (nextPluginKeys) {
+        delete nextPluginKeys[pluginId];
+      }
     }
   } else if (hint.scope === "comment") {
     const targetEntryIds = collectHintEntryIds(hint);
@@ -463,6 +491,9 @@ export async function prepareMirrorPlan(
     keysToDelete: [...keysToDelete],
     baseKeys: [...keySet],
     entryKeys,
+    ...(nextPluginKeys && Object.keys(nextPluginKeys).length > 0
+      ? { pluginKeys: nextPluginKeys }
+      : {}),
     ...(prevHashes ? { prevHashes } : {}),
     preloadedSite: site,
     ...(r2Cache ? { r2Cache } : {}),

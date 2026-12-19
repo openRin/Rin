@@ -52,6 +52,7 @@ export async function finalizeSmallMirrorPlan(
     epoch: plan.epoch,
     keys: finalKeys,
     entryKeys: plan.entryKeys,
+    ...(plan.pluginKeys ? { pluginKeys: plan.pluginKeys } : {}),
     ...(Object.keys(finalHashes).length > 0 ? { hashes: finalHashes } : {}),
   });
   if (plan.scope === "full" && failedKeys.length === 0) {
@@ -158,6 +159,7 @@ export async function processMirrorFinalize(
     epoch: plan.epoch,
     keys: finalKeys,
     entryKeys: plan.entryKeys,
+    ...(plan.pluginKeys ? { pluginKeys: plan.pluginKeys } : {}),
     ...(Object.keys(finalHashes).length > 0 ? { hashes: finalHashes } : {}),
   });
   if (plan.scope === "full" && allFailedKeys.length === 0) {
