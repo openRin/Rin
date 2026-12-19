@@ -1,4 +1,4 @@
-import { LOCALE_LABELS } from "@openrin/contracts/lite";
+import { LOCALE_LABELS, resolveEffectiveTimeZone } from "@openrin/contracts/lite";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { RawHtml } from "@openrin/jsx";
 import { Avatar, type ThemePageProps } from "@openrin/theme-sdk";
@@ -7,6 +7,7 @@ import { Folder, Lock, Sparkles } from "lucide";
 import { ClassicToc } from "../components/ClassicToc.tsx";
 import { getClassicLabels } from "../labels.ts";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
+import { formatDateInTz } from "../lib/format-time.ts";
 import type { EntryPageSlots, EntryPageViewModel } from "../types.ts";
 
 export function Entry({
@@ -16,8 +17,12 @@ export function Entry({
 }: ThemePageProps<EntryPageViewModel, EntryPageSlots>) {
   const { site, entry } = model;
   const labels = getClassicLabels(site.locale);
-  const publishedDate = (entry.publishedAt ?? entry.updatedAt).slice(0, 10);
-  const updatedDate = entry.updatedAt.slice(0, 10);
+  const timezone = resolveEffectiveTimeZone(
+    (site as { timezone?: string }).timezone,
+    site.defaultLocale ?? site.locale,
+  );
+  const publishedDate = formatDateInTz(entry.publishedAt ?? entry.updatedAt, timezone);
+  const updatedDate = formatDateInTz(entry.updatedAt, timezone);
   const isProtected = Boolean(entry.isProtected);
   const hasToc = !isProtected && entry.toc.length > 1;
 
@@ -54,13 +59,23 @@ export function Entry({
 
               <header>
                 <Row gap={2} align="center" wrap class="classic-entry-meta">
-                  <Text as="time" size="xs" tone="muted">
+                  <time
+                    class="rin-text"
+                    data-tone="muted"
+                    data-size="xs"
+                    datetime={entry.publishedAt ?? entry.updatedAt}
+                  >
                     {site.t("entry.publishedOn")} {publishedDate}
-                  </Text>
+                  </time>
                   {updatedDate !== publishedDate ? (
-                    <Text as="time" size="xs" tone="muted">
+                    <time
+                      class="rin-text"
+                      data-tone="muted"
+                      data-size="xs"
+                      datetime={entry.updatedAt}
+                    >
                       {site.t("entry.updatedOn")} {updatedDate}
-                    </Text>
+                    </time>
                   ) : null}
                   {isProtected ? (
                     <span class="classic-entry-protected-badge">

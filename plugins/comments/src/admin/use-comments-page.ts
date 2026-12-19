@@ -1,4 +1,5 @@
 import {
+  coreApi,
   toastApiError,
   useAdminI18n,
   useBatchSelection,
@@ -10,6 +11,7 @@ import type {
   AdminCommentEntrySummaryDTO,
   CommentStatus,
 } from "@openrin/blog-core/contracts";
+import { resolveEffectiveTimeZone } from "@openrin/contracts/lite";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { commentsApi } from "./api.ts";
@@ -22,6 +24,19 @@ export function useCommentsPage() {
   const route = useRoute();
   const router = useRouter();
   const filter = ref<"" | CommentStatus>("");
+
+  function readCachedTimeZone(): string {
+    const cached = coreApi.peekSiteBootstrap()?.site ?? coreApi.peekAdminSettings();
+    if (cached?.i18n) {
+      return resolveEffectiveTimeZone(cached.i18n.timezone, cached.i18n.defaultLocale);
+    }
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    } catch {
+      return "UTC";
+    }
+  }
+  const siteTimeZone = ref<string>(readCachedTimeZone());
 
   const selectedEntryId = computed<number | null>(() => {
     const raw = route.query.entryId;
@@ -215,6 +230,15 @@ export function useCommentsPage() {
   );
 
   onMounted(() => {
+    void coreApi
+      .getSiteBootstrap()
+      .then((res) => {
+        siteTimeZone.value = resolveEffectiveTimeZone(
+          res.site.i18n.timezone,
+          res.site.i18n.defaultLocale,
+        );
+      })
+      .catch(() => {});
     if (viewMode.value === "entries") {
       void loadEntrySummaries();
     } else {
@@ -236,6 +260,7 @@ export function useCommentsPage() {
 
   return {
     t,
+    siteTimeZone,
     filter,
     page,
     total,

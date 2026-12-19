@@ -1,6 +1,6 @@
 /** @jsxImportSource @openrin/jsx */
 import type { CommentDTO } from "@openrin/blog-core/contracts";
-import type { SupportedLocale } from "@openrin/contracts/lite";
+import { resolveEffectiveTimeZone, type SupportedLocale } from "@openrin/contracts/lite";
 import type { TranslateFn } from "@openrin/i18n/async";
 import type { SsrNode } from "@openrin/jsx";
 import { Column, Icon, Row, Text } from "@openrin/ui/ssr";
@@ -11,6 +11,7 @@ interface Props {
   entryId: number;
   comments: CommentDTO[];
   locale: SupportedLocale;
+  timezone?: string;
   turnstileSiteKey?: string;
   t: TranslateFn;
   renderIsland: (options: {
@@ -25,10 +26,12 @@ export function StaticComments({
   entryId,
   comments,
   locale,
+  timezone,
   turnstileSiteKey,
   t,
   renderIsland,
 }: Props) {
+  const effectiveTimezone = resolveEffectiveTimeZone(timezone, locale);
   const byId = new Map<number, CommentDTO>();
   for (const comment of comments) {
     byId.set(comment.id, comment);
@@ -52,7 +55,13 @@ export function StaticComments({
   const emptyVisited = new Set<number>();
   return (
     <div class="rin-comments-wrap">
-      <Column as="section" id="comments" gap={4} data-rin-comments-root="">
+      <Column
+        as="section"
+        id="comments"
+        gap={4}
+        data-rin-comments-root=""
+        data-rin-timezone={effectiveTimezone}
+      >
         <Row gap={3} align="center" justify="between" data-rin-comments-heading="">
           <Row gap={2} align="center">
             <Icon icon={MessageSquare} size={16} class="rin-comments-heading-icon" />
@@ -103,6 +112,7 @@ export function StaticComments({
                 byId={byId}
                 childrenByParent={childrenByParent}
                 depth={0}
+                timezone={effectiveTimezone}
                 t={t}
                 visitedIds={emptyVisited}
               />

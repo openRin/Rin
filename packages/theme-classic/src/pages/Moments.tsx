@@ -1,8 +1,10 @@
+import { resolveEffectiveTimeZone } from "@openrin/contracts/lite";
 import { RawHtml } from "@openrin/jsx";
 import { buildPaginationHref, RinImage, type ThemePageProps } from "@openrin/theme-sdk";
 import { RinEmptyState, Text } from "@openrin/ui/ssr";
 import { getClassicLabels } from "../labels.ts";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
+import { formatDateTimeInTz } from "../lib/format-time.ts";
 import type { MomentsPageViewModel } from "../types.ts";
 
 function mediaGridLayout(count: number): "single" | "two" | "three" {
@@ -18,6 +20,10 @@ function authorInitial(name: string): string {
 
 export function Moments({ model, slots, render }: ThemePageProps<MomentsPageViewModel>) {
   const { site, moments, total } = model;
+  const timezone = resolveEffectiveTimeZone(
+    (site as { timezone?: string }).timezone,
+    site.defaultLocale ?? site.locale,
+  );
   const page = Math.max(1, model.page ?? 1);
   const pageSize = Math.max(1, model.pageSize ?? 20);
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
@@ -99,7 +105,7 @@ export function Moments({ model, slots, render }: ThemePageProps<MomentsPageView
 
                   <footer class="classic-moment-footer">
                     <time datetime={moment.createdAt} class="classic-moment-time">
-                      {moment.createdAt.slice(0, 16).replace("T", " ")}
+                      {formatDateTimeInTz(moment.createdAt, timezone)}
                     </time>
                   </footer>
                 </div>

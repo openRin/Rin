@@ -21,7 +21,11 @@ import {
   saveCommentDraft,
 } from "./island/draft-storage.ts";
 import { loadGuestProfile, saveGuestProfile } from "./island/guest-profile-storage.ts";
-import { appendCommentToThread, renderCommentIdentity } from "./island/island-dom.ts";
+import {
+  appendCommentToThread,
+  renderCommentIdentity,
+  resolveCommentsTimeZone,
+} from "./island/island-dom.ts";
 import { pruneApprovedPendingComments, savePendingComment } from "./island/pending-storage.ts";
 
 export interface CommentsIslandProps {
@@ -31,11 +35,15 @@ export interface CommentsIslandProps {
 }
 
 export async function mountCommentsIsland(
-  _root: HTMLElement,
+  root: HTMLElement,
   props: CommentsIslandProps,
 ): Promise<void> {
   const t = await loadCommentsPublicTranslator(props.locale);
   const { scrollAndHighlight } = createCommentHighlighter();
+  const commentsRoot = document.querySelector<HTMLElement>("[data-rin-comments-root]");
+  const siteTimeZone = resolveCommentsTimeZone(
+    commentsRoot?.dataset.rinTimezone ? commentsRoot : root,
+  );
 
   let currentSort: CommentSortOrder = loadCommentSortOrder();
   const applySortOrder = (order: CommentSortOrder, persist = false) => {
@@ -56,7 +64,11 @@ export async function mountCommentsIsland(
       return Boolean(existing && existing.dataset.rinCommentPending !== "true");
     });
     for (const item of remaining) {
-      appendCommentToThread(item.comment, t, item.replyToName, { pending: true, scroll: false });
+      appendCommentToThread(item.comment, t, item.replyToName, {
+        pending: true,
+        scroll: false,
+        timezone: siteTimeZone,
+      });
     }
   };
   restorePendingComments();
@@ -218,12 +230,16 @@ export async function mountCommentsIsland(
             appendCommentToThread(data.comment, t, activeReply?.authorName, {
               pending: true,
               scroll: false,
+              timezone: siteTimeZone,
             });
             scrollAndHighlight(data.comment.id, false);
             showToast(t("comments.pendingNotice"), "info");
           } else if (data.comment) {
             showToast(t("comments.approvedNotice"), "success");
-            appendCommentToThread(data.comment, t, activeReply?.authorName, { scroll: false });
+            appendCommentToThread(data.comment, t, activeReply?.authorName, {
+              scroll: false,
+              timezone: siteTimeZone,
+            });
             scrollAndHighlight(data.comment.id, false);
             incrementCommentsCount();
           }
@@ -317,7 +333,6 @@ export async function mountCommentsIsland(
     contentInput.setSelectionRange(end, end);
   }
 
-  const commentsRoot = document.querySelector<HTMLElement>("[data-rin-comments-root]");
   const drawer = commentsRoot
     ? createCommentDrawer({
         rootSection: commentsRoot,

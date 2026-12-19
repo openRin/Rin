@@ -5,6 +5,7 @@ import {
   type CommentStatus,
   type StoredCommentsConfig,
 } from "@openrin/blog-core/contracts";
+import { resolveEffectiveTimeZone } from "@openrin/contracts/lite";
 import { defineSsrPlugin, type SsrRegistryService } from "@openrin/plugin-kernel/ssr";
 import type { ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { registerCommentsPublicI18n } from "./i18n/public.ts";
@@ -83,12 +84,17 @@ export const commentsSsrPlugin = defineSsrPlugin({
     ctx.onDispose(
       ssr.addSlot("entry:after-content", ({ mode, site, model, renderIsland }) => {
         if (mode !== "entry") return null;
-        const s = site as unknown as ThemeSiteViewModel & { turnstileSiteKey?: string };
+        const s = site as unknown as ThemeSiteViewModel & {
+          turnstileSiteKey?: string;
+          timezone?: string;
+        };
         const m = model as { entry: { id: number }; comments: CommentDTO[] };
+        const timezone = resolveEffectiveTimeZone(s.timezone, s.defaultLocale ?? s.locale);
         return StaticComments({
           entryId: m.entry.id,
           comments: m.comments ?? [],
           locale: s.locale,
+          timezone,
           turnstileSiteKey: s.turnstileSiteKey,
           t: s.t,
           renderIsland: renderIsland as never,
