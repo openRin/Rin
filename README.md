@@ -1,16 +1,137 @@
+<div align="center">
+
+<img src="https://docs.openrin.org/rin-icon.png" alt="Rin" width="72" height="72" />
+
 # Rin
+
+**A fast, modular open-source blogging platform built on Cloudflare's free tier.**<br />
+Static-site speed with a full live Admin — no server to rent, no database to babysit.
 
 English | [简体中文](./README_zh_CN.md)
 
 [![CI](https://github.com/openRin/Rin/actions/workflows/ci.yml/badge.svg)](https://github.com/openRin/Rin/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![Deploy Guide](https://img.shields.io/badge/Deploy%20to-Cloudflare-F38020?logo=cloudflare&logoColor=white)](./docs/en_US/guide/deploy.md)
+[![Docs](https://img.shields.io/badge/Docs-docs.openrin.org-fc466b)](https://docs.openrin.org/en/)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-demo.openrin.org-16a34a)](https://demo.openrin.org)
 
-An edge-first, modular open-source blogging platform built on **Sync Micro-JSX**, **Micro-Fetch Router**, **Typed Micro-DB** (pure D1 SQL), **Micro-Validator**, **Vue 3** (Admin SPA only), **zero-Vue vanilla TS Islands**, **Vite 8**, **Pure Less**, and **Cloudflare Workers + D1**.
+<p>
+  <a href="https://docs.openrin.org/en/"><strong>Documentation</strong></a> &nbsp;·&nbsp;
+  <a href="https://demo.openrin.org"><strong>Live Demo</strong></a> &nbsp;·&nbsp;
+  <a href="https://docs.openrin.org/en/guide/quick-start"><strong>Quick Start (3 min)</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/openRin/rin-template"><strong>Starter Template</strong></a> &nbsp;·&nbsp;
+  <a href="https://docs.openrin.org/en/guide/plugins"><strong>Plugins &amp; Themes</strong></a>
+</p>
+
+<sub>Try the live Admin at <a href="https://demo.openrin.org/admin/">demo.openrin.org/admin/</a> (<code>demo</code> / <code>demo1234</code> — resets hourly).</sub>
+
+<br /><br />
+
+<a href="https://docs.openrin.org/screenshots/classic-home.webp">
+  <img src="https://docs.openrin.org/screenshots/classic-home-1440w.webp" alt="Rin Classic theme homepage" width="900" />
+</a>
+
+</div>
 
 ---
 
-## Quick Start
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://docs.openrin.org/screenshots/article-reading.webp">
+        <img src="https://docs.openrin.org/screenshots/article-reading-1440w.webp" alt="Article reading page with syntax highlighting, math formulas, TOC, and comment drawer" />
+      </a>
+      <br />
+      <sub><strong>Article Reading</strong> — Shiki highlighting, KaTeX math, TOC &amp; comment drawer</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="https://docs.openrin.org/screenshots/theme-shiue.webp">
+        <img src="https://docs.openrin.org/screenshots/theme-shiue-1440w.webp" alt="Shiue waterfall theme homepage" />
+      </a>
+      <br />
+      <sub><strong><a href="https://github.com/openRin/theme-shiue">Shiue Theme</a></strong> — Official adaptive waterfall theme</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://docs.openrin.org/screenshots/admin-editor.webp">
+        <img src="https://docs.openrin.org/screenshots/admin-editor-1440w.webp" alt="Split-pane Markdown editor with live preview" />
+      </a>
+      <br />
+      <sub><strong>Markdown Editor</strong> — Split preview, callouts, BlurHash &amp; multilingual tabs</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="https://docs.openrin.org/screenshots/admin-dashboard.webp">
+        <img src="https://docs.openrin.org/screenshots/admin-dashboard-1440w.webp" alt="Rin Admin overview dashboard" />
+      </a>
+      <br />
+      <sub><strong>Admin Dashboard</strong> — Traffic overview, top posts &amp; moderation queue</sub>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary>More Admin Screenshots (Media Library, Modules &amp; Theme Appearance)</summary>
+
+<br />
+
+<table>
+  <tr>
+    <td width="33%" align="center">
+      <a href="https://docs.openrin.org/screenshots/admin-media.webp">
+        <img src="https://docs.openrin.org/screenshots/admin-media-1440w.webp" alt="Admin Media Library with responsive variants" />
+      </a>
+      <br />
+      <sub><strong>Media Library</strong> — R2/S3 uploads, variants &amp; BlurHash</sub>
+    </td>
+    <td width="33%" align="center">
+      <a href="https://docs.openrin.org/screenshots/admin-modules.webp">
+        <img src="https://docs.openrin.org/screenshots/admin-modules-1440w.webp" alt="Admin Modules and dependency manager" />
+      </a>
+      <br />
+      <sub><strong>Modules</strong> — Toggle plugins &amp; manage updates</sub>
+    </td>
+    <td width="33%" align="center">
+      <a href="https://docs.openrin.org/screenshots/admin-appearance.webp">
+        <img src="https://docs.openrin.org/screenshots/admin-appearance-1440w.webp" alt="Admin Theme Appearance settings panel" />
+      </a>
+      <br />
+      <sub><strong>Theme Appearance</strong> — Customize colors &amp; layouts</sub>
+    </td>
+  </tr>
+</table>
+
+</details>
+
+---
+
+## Highlights
+
+- **Zero Server Cost** — Runs natively on the **Cloudflare Workers**, **D1**, and **Queues** free tier (`max_batch_size: 1`, zero `waitUntil`). Optional R2, Workers AI, KV, Images, and Email bindings are auto-detected and preserved across deploys.
+- **Static-Site Speed** — With **Static Page Cache** (`SITE_BUCKET`) enabled, public pages, archives, and feeds are served straight from R2 via Cloudflare CDN with **0 Worker requests**, while static assets and `/admin/` go through Workers Static Assets.
+- **Rich Writing & Interaction** — Split Markdown editor with callouts, Shiki highlighting, KaTeX math, Mermaid diagrams, fullscreen tables, BlurHash placeholders, password-protected posts, optional revisions, nested comments, FTS5 search, Moments, Friend Links, and RSS/Atom/JSON feeds.
+- **Modular Plugin & Theme Ecosystem** — Ships with **9 platform core plugins + 14 built-in blog plugins** plus **Rin Classic**, and supports build-time extensions like [Shiue Theme](https://github.com/openRin/theme-shiue), [Friend Circle](https://github.com/openRin/plugin-friend-circle), [Media Shelf](https://github.com/openRin/plugin-media-shelf), [Shortlinks](https://github.com/openRin/plugin-shortlinks), [Reactions](https://github.com/openRin/plugin-reactions), and [Mailbox](https://github.com/openRin/plugin-mailbox).
+- **Multilingual & AI Tools** — Built-in `zh-CN`, `zh-TW`, `en`, and `ja` localization with graceful fallback, plus async AI summaries and one-click batch translation via Workers AI or OpenAI-compatible APIs.
+- **Agent-Ready (MCP)** — Scoped personal access tokens (`rin_pat_*`) and a built-in Streamable HTTP MCP server (`/api/mcp`) so AI assistants can draft posts, manage moments, moderate comments, and inspect stats directly.
+
+---
+
+## Deploy in 3 Minutes
+
+The **only official installation method for users** is **[`openRin/rin-template`](https://github.com/openRin/rin-template)** (prefer a step-by-step generator? Use the [interactive Quick Start wizard](https://docs.openrin.org/en/guide/quick-start)):
+
+1. Click **Use this template** on [`openRin/rin-template`](https://github.com/openRin/rin-template) to create your blog repository.
+2. Add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` under **GitHub Actions → Secrets** (optionally set `RIN_VERSION` or `SITE_DOMAIN` for Static Page Cache).
+3. Run the **Deploy** workflow and open `/admin/setup` to finish onboarding.
+
+> Migrating from Rin v0.3.x (`legacy` branch)? Follow the [v0.3.x Migration Guide](https://docs.openrin.org/en/guide/migration-v0). Prefer self-hosting? [`openRin/rin-template`](https://github.com/openRin/rin-template) also ships a ready-to-run Docker / Bun SQLite setup.
+
+---
+
+## Local Development (Contributors)
+
+Cloning and building `openRin/Rin` (`main`, source-only `dev`) is strictly for contributors developing Rin core or built-in plugins:
 
 ```bash
 bun install
@@ -18,43 +139,14 @@ bun run db:migrate:local
 bun run dev
 ```
 
-Open `http://localhost:4321` to preview the public site. For the Admin panel in local development, either build & assemble it once (`bun run build:admin && bun run assemble:embedded-admin`) and visit `http://localhost:4321/admin/setup`, or run `bun run dev:admin` alongside `bun run dev`.
-
-## Deploy to Cloudflare (Free Tier)
-
-Only **Cloudflare Workers**, **D1**, and **Queues** are required—no mandatory environment variables.
-
-The **only official installation and deployment method for users** is **[`openRin/rin-template`](https://github.com/openRin/rin-template)**:
-
-1. Create a repository from [`openRin/rin-template`](https://github.com/openRin/rin-template).
-2. Add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` under **GitHub Actions → Secrets** (and optionally set `RIN_VERSION` to `release`, `rc`, `alpha`, `nightly`, or source-built `dev`, plus `SITE_DOMAIN` to enable 0-Worker `SITE_BUCKET` **Static Page Cache**).
-3. Run the deploy workflow and visit `/admin/setup`.
-
-> Cloning and building `openRin/Rin` (`main` branch, source-only `dev`) is strictly for contributors developing Rin core or built-in plugins.
-
-See [Quick Start](./docs/en_US/guide/quick-start.md), [Deploy Guide](./docs/en_US/guide/deploy.md), and the [Migrating from Rin v0.3.x](./docs/en_US/guide/migration-v0.md) guide for upgrading from the archived `legacy` (`v0.3.2`) branch.
-
----
-
-## Highlights
-
-- **Blazing Fast at the Edge** — Asset-first Workers Static Assets (0 Worker requests for CSS/JS/fonts/Admin SPA), Sync Micro-JSX SSR paired with Cloudflare PoP cache (`caches.default`) and optional KV L2 cache (`CACHE_KV`) for HTML, feeds, and `/sitemap.xml` (canonical query normalization + O(1) `cache_epoch` invalidation), visibility-gated deduplicated analytics beacons, **D1 Sessions API & Read Replication** (`rin_d1_bm` bookmark propagation), detailed `Server-Timing` diagnostics, 1-RTT D1 batch queries, and zero-Vue vanilla TS Islands (0 JS on static prose pages).
-- **Built-in & Community Themes** — Built-in **Rin Classic** (`@openrin/theme-classic`) with cover image toggles, plus community themes such as **[Shiue](https://github.com/openRin/theme-shiue)** installed via the **Admin GitHub App Plugin Manager** or `RIN_PLUGINS`, configured in a scalable Master-Detail Themes panel.
-- **Rich Markdown** — GitHub-style Callouts (`NOTE`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`), Shiki & edge syntax highlighting, KaTeX math, and Mermaid diagrams render cleanly and pass through `sanitizeRenderedHtml` on the Worker.
-- **Modular & Extensible** — Toggleable built-in modules (**Comments** with modal composer & nested replies, **FTS5 Search**, **Moments**, **Friends**, **PV/UV Analytics**, **Analytics Insights** stacked time-series charts with tiered auto-compaction, **AI Summary & One-Click Batch Translation** via Cloudflare Queue, and **Backup & Importer** supporting Markdown, WordPress XML, and native `CompressionStream` Rin `.zip` `rin-export-v2` / `rin-export-v1` archives) plus build-time community modules and published `@openrin/*` npm packages across four channels (`release`, `rc`, `alpha`, `nightly`).
-- **Cloudflare Free-Tier Native & Static Page Cache** — Runs on Worker + D1 + **Cloudflare Queues** (`TASK_QUEUE`, `max_batch_size: 1` within the 10ms CPU / 10k Queue ops/day Free Tier budget, with zero `waitUntil`), native `HTMLRewriter` sanitization, `node:crypto` `scrypt` hashing, and signed R2/S3 uploads. Auto-detects Dashboard-bound **R2** (`MEDIA_BUCKET`), **Workers AI**, **KV**, **Images**, **Rate Limiter**, and **Analytics Engine**, preserving Dashboard bindings across deploys (`scripts/cf-bindings.ts`). Optional **Static Page Cache** (`SITE_BUCKET` strictly isolated from `MEDIA_BUCKET`, with `/assets/*`, `/fonts/*`, and `/admin/*` served directly via free unlimited Workers Static Assets and automatic background HTML refresh when client asset hashes change) pre-renders public pages as static HTML in Cloudflare R2 for static-site speed with **0 Worker requests** and near-zero D1 reads.
-- **Multi-Lingual & Author Experience** — Built-in UI & content localization for `zh-CN`, `zh-TW`, `en`, and `ja` with automatic base-locale fallback when translations are missing, Unicode & auto-numeric-ID slugs, drag-and-drop entry translation ordering, user profile & avatar cropping, zero-CLS global Toast notifications, and modal/popover forms.
-
----
-
-## Common Commands
+Visit `http://localhost:4321` for the public site. To run Admin locally, either build & assemble it once (`bun run build:admin && bun run assemble:embedded-admin`) and open `http://localhost:4321/admin/setup`, or run `bun run dev:admin` alongside `bun run dev`.
 
 | Command | Description |
 | :--- | :--- |
 | `bun run dev` | Start unified Vite + Wrangler Worker dev server (`openrin dev`) |
 | `bun run dev:admin` | Start standalone Admin SPA Vite dev server (`openrin dev --admin`) |
 | `bun run plugins:sync` | Fetch & generate community plugins configured in `RIN_PLUGINS` |
-| `bun run lint` | Run Biome formatting & lint checks |
+| `bun run lint` | Run Biome formatting, lint, and style checks |
 | `bun run check` | Typecheck all workspaces (`TypeScript 7` + `@vue/content-mapper`) |
 | `bun run test` | Run unit & integration tests across packages, web, and scripts |
 | `bun run build` | Sync plugins, build Admin + Web Worker, and assemble embedded `/admin/` |
@@ -64,14 +156,10 @@ See [Quick Start](./docs/en_US/guide/quick-start.md), [Deploy Guide](./docs/en_U
 
 ## Documentation
 
-- [Documentation Index](./docs/en_US/index.md)
-- [Quick Start](./docs/en_US/guide/quick-start.md)
-- [Deploy Guide](./docs/en_US/guide/deploy.md)
-- [Migrating from Rin v0.3.x](./docs/en_US/guide/migration-v0.md)
-- [API Tokens & MCP Server](./docs/en_US/guide/api-and-mcp.md)
-- [Community Plugins & Themes (`RIN_PLUGINS`)](./docs/en_US/guide/plugins.md)
-- [Static Page Cache](./docs/en_US/r2-mirror.md)
-- [Architecture](./docs/en_US/architecture.md)
-- [Contributing](./CONTRIBUTING.md)
-- [Security Policy](./SECURITY.md)
-- [License (MIT)](./LICENSE)
+- [Documentation Home](https://docs.openrin.org/en/)
+- [Core Features](https://docs.openrin.org/en/features)
+- [Quick Start](https://docs.openrin.org/en/guide/quick-start) · [Deploy Guide](https://docs.openrin.org/en/guide/deploy) · [User Handbook](https://docs.openrin.org/en/guide/user-handbook)
+- [Install & Manage Plugins](https://docs.openrin.org/en/guide/plugins) · [API & MCP](https://docs.openrin.org/en/guide/api-and-mcp)
+- [Migrating from Rin v0.3.x](https://docs.openrin.org/en/guide/migration-v0)
+- [Static Page Cache](https://docs.openrin.org/en/r2-mirror) · [Architecture](https://docs.openrin.org/en/architecture)
+- [Contributing](./CONTRIBUTING.md) · [Security Policy](./SECURITY.md) · [License (MIT)](./LICENSE)

@@ -1,16 +1,137 @@
+<div align="center">
+
+<img src="https://docs.openrin.org/rin-icon.png" alt="Rin" width="72" height="72" />
+
 # Rin
+
+**运行在 Cloudflare 免费版上的开源模块化博客平台。**<br />
+静态站级的访问速度，配上完整的在线管理后台——零服务器运维，开箱即用。
 
 [English](./README.md) | 简体中文
 
 [![CI](https://github.com/openRin/Rin/actions/workflows/ci.yml/badge.svg)](https://github.com/openRin/Rin/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![Deploy Guide](https://img.shields.io/badge/Deploy%20to-Cloudflare-F38020?logo=cloudflare&logoColor=white)](./docs/zh_CN/guide/deploy.md)
+[![Docs](https://img.shields.io/badge/文档-docs.openrin.org-fc466b)](https://docs.openrin.org/)
+[![Live Demo](https://img.shields.io/badge/在线演示-demo.openrin.org-16a34a)](https://demo.openrin.org)
 
-面向 Edge 架构的开源模块化博客平台，基于 **Sync Micro-JSX**、**Micro-Fetch Router**、**Typed Micro-DB**（纯 D1 SQL）、**Micro-Validator**、**Vue 3**（仅管理后台 SPA）、**零 Vue 原生 TS Islands**、**Vite 8**、**Pure Less** 与 **Cloudflare Workers + D1** 构建。
+<p>
+  <a href="https://docs.openrin.org/"><strong>官方文档</strong></a> &nbsp;·&nbsp;
+  <a href="https://demo.openrin.org"><strong>在线演示</strong></a> &nbsp;·&nbsp;
+  <a href="https://docs.openrin.org/guide/quick-start"><strong>快速开始（3 分钟）</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/openRin/rin-template"><strong>官方部署模板</strong></a> &nbsp;·&nbsp;
+  <a href="https://docs.openrin.org/guide/plugins"><strong>插件与主题</strong></a>
+</p>
+
+<sub>在线体验后台：<a href="https://demo.openrin.org/admin/">demo.openrin.org/admin/</a>（演示账号 <code>demo</code> / <code>demo1234</code>，每小时自动重置）。</sub>
+
+<br /><br />
+
+<a href="https://docs.openrin.org/screenshots/classic-home.webp">
+  <img src="https://docs.openrin.org/screenshots/classic-home-1440w.webp" alt="Rin Classic 主题首页" width="900" />
+</a>
+
+</div>
 
 ---
 
-## 快速开始
+## 界面预览
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://docs.openrin.org/screenshots/article-reading.webp">
+        <img src="https://docs.openrin.org/screenshots/article-reading-1440w.webp" alt="文章阅读页：代码高亮、数学公式、目录与评论抽屉" />
+      </a>
+      <br />
+      <sub><strong>文章阅读页</strong> — Shiki 高亮、KaTeX 公式、目录与评论抽屉</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="https://docs.openrin.org/screenshots/theme-shiue.webp">
+        <img src="https://docs.openrin.org/screenshots/theme-shiue-1440w.webp" alt="Shiue 瀑布流主题首页" />
+      </a>
+      <br />
+      <sub><strong><a href="https://github.com/openRin/theme-shiue">Shiue 主题</a></strong> — 官方自适应瀑布流主题</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://docs.openrin.org/screenshots/admin-editor.webp">
+        <img src="https://docs.openrin.org/screenshots/admin-editor-1440w.webp" alt="分栏 Markdown 编辑器与实时预览" />
+      </a>
+      <br />
+      <sub><strong>Markdown 编辑器</strong> — 实时分栏预览、提示框、模糊占位与多语言标签</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="https://docs.openrin.org/screenshots/admin-dashboard.webp">
+        <img src="https://docs.openrin.org/screenshots/admin-dashboard-1440w.webp" alt="Rin 管理后台概览仪表盘" />
+      </a>
+      <br />
+      <sub><strong>管理后台概览</strong> — 访问统计、热门文章与待审队列</sub>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary>查看更多后台截图（媒体库、功能模块与主题外观）</summary>
+
+<br />
+
+<table>
+  <tr>
+    <td width="33%" align="center">
+      <a href="https://docs.openrin.org/screenshots/admin-media.webp">
+        <img src="https://docs.openrin.org/screenshots/admin-media-1440w.webp" alt="管理后台媒体库与派生缩略图" />
+      </a>
+      <br />
+      <sub><strong>媒体库</strong> — R2/S3 直传、多规格变体与 BlurHash</sub>
+    </td>
+    <td width="33%" align="center">
+      <a href="https://docs.openrin.org/screenshots/admin-modules.webp">
+        <img src="https://docs.openrin.org/screenshots/admin-modules-1440w.webp" alt="功能模块与依赖管理页面" />
+      </a>
+      <br />
+      <sub><strong>功能模块</strong> — 一键启停插件与管理更新</sub>
+    </td>
+    <td width="33%" align="center">
+      <a href="https://docs.openrin.org/screenshots/admin-appearance.webp">
+        <img src="https://docs.openrin.org/screenshots/admin-appearance-1440w.webp" alt="管理后台主题外观设置面板" />
+      </a>
+      <br />
+      <sub><strong>主题外观</strong> — 配色、顶栏与布局实时定制</sub>
+    </td>
+  </tr>
+</table>
+
+</details>
+
+---
+
+## 核心亮点
+
+- **零服务器成本** — 原生运行在 **Cloudflare Workers**、**D1** 与 **Queues** 免费版（`max_batch_size: 1`，零 `waitUntil`），自动识别并保留 R2、Workers AI、KV、Images、邮件发送等控制台绑定。
+- **静态站级访问速度** — 开启 **静态页面加速**（`SITE_BUCKET`）后，公开文章、归档与订阅源直接从 R2 经 Cloudflare CDN 返回，消耗 **0 次 Worker 请求**；静态资源与后台 `/admin/` 走免费无限额 Workers Static Assets。
+- **完整写作与互动体验** — 分栏 Markdown 编辑器（提示框、Shiki 代码高亮、KaTeX 公式、Mermaid 图表、表格全屏查看）、模糊占位图、文章密码保护、可选历史版本回滚、嵌套评论、FTS5 全文搜索、动态随想、友情链接以及 RSS / Atom / JSON 订阅源。
+- **模块化插件与主题生态** — 内置 **9 个平台核心插件 + 14 个博客功能插件** 与默认经典主题，并支持按需安装 [Shiue 主题](https://github.com/openRin/theme-shiue)、[友链朋友圈](https://github.com/openRin/plugin-friend-circle)、[书影音墙](https://github.com/openRin/plugin-media-shelf)、[边缘短链](https://github.com/openRin/plugin-shortlinks)、[表情互动](https://github.com/openRin/plugin-reactions) 与 [管理员邮箱](https://github.com/openRin/plugin-mailbox) 等官方扩展。
+- **多语言与 AI 辅助** — 原生支持 `zh-CN`、`zh-TW`、`en`、`ja` 与优雅语言回退，内置基于 Workers AI 或兼容 OpenAI 接口的异步文章摘要与一键批量翻译。
+- **Agent 就绪（MCP）** — 内置个人访问令牌（`rin_pat_*`）与标准 Streamable HTTP MCP 端点（`/api/mcp`），可直连主流 AI 助手读写文章、管理动态、审核评论与查询统计。
+
+---
+
+## 3 分钟快速部署
+
+**[`openRin/rin-template`](https://github.com/openRin/rin-template)** 是面向用户的**唯一官方安装与部署方式**（推荐配合 [交互式快速开始向导](https://docs.openrin.org/guide/quick-start) 一键生成配置）：
+
+1. 基于 [`openRin/rin-template`](https://github.com/openRin/rin-template) 创建你自己的博客仓库。
+2. 在 **GitHub Actions → Secrets** 添加 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID`（按需设置 `RIN_VERSION` 或 `SITE_DOMAIN` 开启静态页面加速）。
+3. 运行 **Deploy** 工作流并访问 `/admin/setup` 完成初始化。
+
+> 从旧版 Rin v0.3.x（`legacy` 分支）升级？请查看 [Rin v0.3.x 迁移指南](https://docs.openrin.org/guide/migration-v0)。想在自有 VPS 上自托管？[`openRin/rin-template`](https://github.com/openRin/rin-template) 同样内置开箱即用的 Docker / Bun SQLite 运行模式。
+
+---
+
+## 本地开发（贡献者）
+
+克隆并构建 `openRin/Rin`（`main` 分支，纯源码 `dev`）仅面向参与 Rin 核心与内置插件开发的贡献者：
 
 ```bash
 bun install
@@ -20,41 +141,12 @@ bun run dev
 
 打开 `http://localhost:4321` 预览公开站点。本地调试管理后台时，可先执行 `bun run build:admin && bun run assemble:embedded-admin` 后访问 `http://localhost:4321/admin/setup`，或配合 `bun run dev:admin` 联调。
 
-## 部署到 Cloudflare（免费版可用）
-
-仅需 **Cloudflare Workers**、**D1** 与 **Queues**，无需预先配置任何环境变量。
-
-**[`openRin/rin-template`](https://github.com/openRin/rin-template)** 是面向用户的**唯一官方安装与部署方式**：
-
-1. 基于 [`openRin/rin-template`](https://github.com/openRin/rin-template) 创建你自己的博客仓库。
-2. 在 **GitHub Actions → Secrets** 填入 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID`（按需在 Variables 中设置 `RIN_VERSION` 选择 `release` / `rc` / `alpha` / `nightly` 或源码构建 `dev` 频道，或设置 `SITE_DOMAIN` 开启 0-Worker `SITE_BUCKET` **静态页面加速**）。
-3. 运行部署工作流并访问 `/admin/setup` 完成初始化。
-
-> 克隆并构建 `openRin/Rin` 源码仓库（`main` 分支，纯源码 `dev`）仅面向参与 Rin 核心与内置插件开发的贡献者。
-
-查看 [快速开始](./docs/zh_CN/guide/quick-start.md)、[部署指南](./docs/zh_CN/guide/deploy.md) 以及 [从 Rin v0.3.x 迁移](./docs/zh_CN/guide/migration-v0.md)（面向已归档 `legacy` 分支 `v0.3.2` 的旧站升级指南）。
-
----
-
-## 核心特性
-
-- **极致边缘性能** — Asset-First 静态资源直出（CSS/JS/字体/Admin SPA 消耗 0 次 Worker 请求），Workers 原生 Sync Micro-JSX SSR 结合 Cloudflare PoP 缓存（`caches.default`）与可选 KV 二级缓存（`CACHE_KV`）统一加速 HTML、Feed 与 `/sitemap.xml`（规范化查询参数 + O(1) `cache_epoch` 失效）、可见性门控且会话去重的访问统计信标、**D1 Sessions API 读写分离与副本路由**、`Server-Timing` 分步耗时诊断、单次 RTT 批处理查询与零 Vue 原生 TS Islands；纯阅读页面零客户端 JS。
-- **内置主题与社区外观** — 默认内置 **Rin Classic**（`@openrin/theme-classic`，支持列表/正文封面图开关），并可通过后台 **GitHub App 插件管理器** 或 `RIN_PLUGINS` 安装 **[Shiue](https://github.com/openRin/theme-shiue)** 等社区主题，在 Master-Detail 主题面板中统一配置。
-- **富文本 Markdown 排版** — 支持 GitHub 风格 Callouts（`NOTE`、`TIP`、`IMPORTANT`、`WARNING`、`CAUTION`）、Shiki 与边缘代码高亮、KaTeX 公式与 Mermaid 图表渲染，Worker 端通过 `sanitizeRenderedHtml` 做严格白名单清洗。
-- **模块化与社区插件生态** — 内置 **评论**（紧凑弹窗 + 嵌套回复）、**FTS5 全文搜索**、**动态（Moments）**、**友链**、**PV/UV 统计**、**访问洞察（Analytics Insights）**（多维堆叠柱状图与分层自动压缩）、**AI 摘要与一键批量翻译**（基于 Cloudflare Queue 异步执行）、**备份与导入**（Markdown / WordPress XML / 基于原生 `CompressionStream` 的 Rin `.zip` `rin-export-v2` 与 `rin-export-v1` 完整备份包）均可独立开关；同时支持通过 `RIN_PLUGINS` 与 `@openrin/*` 四个 npm 发布频道（`release`、`rc`、`alpha`、`nightly`）构建社区插件。
-- **Cloudflare 免费版原生架构与静态页面加速** — 基于 Worker + D1 + **Cloudflare Queues**（`TASK_QUEUE`，`max_batch_size: 1`，严控 10ms CPU 与免费版每日 1 万次队列额度，彻底取消 `waitUntil`），原生 `HTMLRewriter` 清洗、`node:crypto` `scrypt` 密码哈希与 R2/S3 签名直传；自动识别 **R2**（`MEDIA_BUCKET`）、**Workers AI**、**KV**、**Images**、**Rate Limiter** 与 **Analytics Engine** 并在部署时自动保留 Dashboard 绑定（`scripts/cf-bindings.ts`）。可选 **静态页面加速**（`SITE_BUCKET` 与 `MEDIA_BUCKET` 严格隔离，`/assets/*`、`/fonts/*` 与 `/admin/*` 由免费无限额 Workers Static Assets 边缘直出，部署时客户端资源哈希变化自动触发后台刷新），将公开页面预渲染为静态 HTML 存入 Cloudflare R2，实现静态站级访问速度、读流量 **0 Worker 请求**与近零数据库读取。
-- **多语言与顺滑交互** — 原生支持 `zh-CN`、`zh-TW`、`en`、`ja`，缺少对应翻译时列表默认回退展示主语言版本；支持 Unicode 与自增数字 ID Slug、文章语言标签拖拽排序、个人资料与头像裁剪、全局无布局偏移 Toast 提示以及弹窗/浮层表单。
-
----
-
-## 常用命令
-
 | 命令 | 说明 |
 | :--- | :--- |
 | `bun run dev` | 启动 Web + API 本地开发服务器（`openrin dev`） |
 | `bun run dev:admin` | 启动独立管理后台开发服务器（`openrin dev --admin`） |
 | `bun run plugins:sync` | 拉取并生成 `RIN_PLUGINS` 指定的社区插件代码 |
-| `bun run lint` | 运行 Biome 格式与代码规范检查 |
+| `bun run lint` | 运行 Biome 格式、代码规范与样式检查 |
 | `bun run check` | 检查全部工作区类型（`TypeScript 7` + `@vue/content-mapper`） |
 | `bun run test` | 运行全部单元与集成测试 |
 | `bun run build` | 同步插件、构建管理后台与 Web Worker 并组装 `/admin/` |
@@ -64,14 +156,10 @@ bun run dev
 
 ## 文档导航
 
-- [文档总览](./docs/zh_CN/index.md)
-- [快速开始](./docs/zh_CN/guide/quick-start.md)
-- [部署指南](./docs/zh_CN/guide/deploy.md)
-- [从 Rin v0.3.x 迁移](./docs/zh_CN/guide/migration-v0.md)
-- [API 令牌与 MCP 服务](./docs/zh_CN/guide/api-and-mcp.md)
-- [社区插件与主题（`RIN_PLUGINS`）](./docs/zh_CN/guide/plugins.md)
-- [静态页面加速](./docs/zh_CN/r2-mirror.md)
-- [架构说明](./docs/zh_CN/architecture.md)
-- [贡献指南](./CONTRIBUTING_zh_CN.md)
-- [安全政策](./SECURITY.md)
-- [开源协议 (MIT)](./LICENSE)
+- [官方文档首页](https://docs.openrin.org/)
+- [核心特性](https://docs.openrin.org/features)
+- [快速开始](https://docs.openrin.org/guide/quick-start) · [部署指南](https://docs.openrin.org/guide/deploy) · [用户手册](https://docs.openrin.org/guide/user-handbook)
+- [安装与管理插件](https://docs.openrin.org/guide/plugins) · [API 与 MCP](https://docs.openrin.org/guide/api-and-mcp)
+- [从 Rin v0.3.x 迁移](https://docs.openrin.org/guide/migration-v0)
+- [静态页面加速](https://docs.openrin.org/r2-mirror) · [架构说明](https://docs.openrin.org/architecture)
+- [贡献指南](./CONTRIBUTING_zh_CN.md) · [安全政策](./SECURITY.md) · [开源协议 (MIT)](./LICENSE)
