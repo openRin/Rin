@@ -75,7 +75,7 @@ export function renderTagDetailFallback(params: {
             #{tagName}
           </Text>
           {entries.map((entry) => (
-            <a key={entry.id} href={`/post/${entry.slug}`}>
+            <a key={entry.id} href={entry.path ?? `/post/${entry.slug}`}>
               {entry.title}
             </a>
           ))}

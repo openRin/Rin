@@ -148,6 +148,9 @@ export const entriesAdmin = {
       "支持 Markdown 与原始 HTML/CSS/JS（最多 128 KB），例如：[京ICP备00000000号](https://beian.miit.gov.cn/)",
     pageSize: "每页文章数",
     showUntranslated: "在次要语言列表中展示未翻译文章",
+    postPermalinkFormat: "文章固定链接格式",
+    postPermalinkFormatDesc:
+      "选择文章详情页的 URL 结构。切换后，旧格式链接仍会自动 301 跳转至新地址。",
   },
   adminConfirm: {
     deleteEntryTitle: "删除内容",

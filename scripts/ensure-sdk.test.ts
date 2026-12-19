@@ -125,6 +125,12 @@ describe("ensure-sdk automatic source-SDK fallback (#613)", () => {
         join(markdownDir, "edge.js"),
         "export function sanitizeSvg(svg) { return svg; }\n",
       );
+      expect(hasRequiredSdkExports(dir)).toBe(false);
+
+      writeFileSync(
+        join(coreDir, "settings.js"),
+        "export function parseSiteSettingsRows(rows) { return { publicSettings: {} }; }\n",
+      );
       expect(hasRequiredSdkExports(dir)).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });

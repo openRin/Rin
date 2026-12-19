@@ -15,6 +15,7 @@ import type {
   EntryStatus,
   EntryType,
 } from "../contracts/index.ts";
+import { buildEntryPath, getPostPermalinkFormatFromSite } from "../permalink.ts";
 import {
   type FastBatchContributor,
   type FastBatchState,
@@ -193,6 +194,16 @@ export async function fetchEntryPageFast(
         const entry: EntryDetailDTO = {
           id: entryRow.id,
           slug: entryRow.slug,
+          path: buildEntryPath(
+            {
+              id: entryRow.id,
+              slug: entryRow.slug,
+              type: entryRow.type,
+              publishedAt: entryRow.published_at,
+              updatedAt: entryRow.updated_at,
+            },
+            getPostPermalinkFormatFromSite(site),
+          ),
           type: entryRow.type as EntryType,
           status: entryRow.status as EntryStatus,
           pinned: Boolean(entryRow.pinned),

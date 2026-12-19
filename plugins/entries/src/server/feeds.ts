@@ -114,7 +114,7 @@ export async function handleRssRequest(c: RouterContext<ServerEnv>): Promise<Res
     `    <language>${escapeXml(locale)}</language>`,
     `    <atom:link href="${escapeXml(`${origin}${feedPath}`)}" rel="self" type="application/rss+xml" />`,
     ...items.map((item) => {
-      const entryUrl = `${origin}${buildLocalizedPath(`/post/${item.slug}`, locale, site.i18n.defaultLocale)}`;
+      const entryUrl = `${origin}${buildLocalizedPath(item.path ?? `/post/${item.slug}`, locale, site.i18n.defaultLocale)}`;
       const pubDate = new Date(item.publishedAt ?? item.updatedAt).toUTCString();
       return [
         "    <item>",
@@ -169,7 +169,7 @@ export async function handleAtomRequest(c: RouterContext<ServerEnv>): Promise<Re
     `  <link href="${escapeXml(homeUrl)}" />`,
     `  <link href="${escapeXml(feedUrl)}" rel="self" type="application/atom+xml" />`,
     ...items.map((item) => {
-      const entryUrl = `${origin}${buildLocalizedPath(`/post/${item.slug}`, locale, site.i18n.defaultLocale)}`;
+      const entryUrl = `${origin}${buildLocalizedPath(item.path ?? `/post/${item.slug}`, locale, site.i18n.defaultLocale)}`;
       return [
         "  <entry>",
         `    <id>${escapeXml(entryUrl)}</id>`,
@@ -216,7 +216,7 @@ export async function handleJsonFeedRequest(c: RouterContext<ServerEnv>): Promis
     description: site.siteDescription,
     language: locale,
     items: items.map((item) => {
-      const url = `${origin}${buildLocalizedPath(`/post/${item.slug}`, locale, site.i18n.defaultLocale)}`;
+      const url = `${origin}${buildLocalizedPath(item.path ?? `/post/${item.slug}`, locale, site.i18n.defaultLocale)}`;
       return {
         id: url,
         url,

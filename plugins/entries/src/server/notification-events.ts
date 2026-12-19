@@ -44,7 +44,14 @@ export const ENTRY_NOTIFICATION_EVENTS: readonly NotificationEventDefinition[] =
       const title = String(payload.title ?? "").trim() || slug;
       const entryType = String(payload.type ?? "post").trim() || "post";
       const origin = siteOrigin.trim().replace(/\/+$/, "");
-      const path = slug ? (entryType === "page" ? `/${slug}` : `/post/${slug}`) : "";
+      const rawPath = typeof payload.path === "string" ? payload.path.trim() : "";
+      const path = rawPath.startsWith("/")
+        ? rawPath
+        : slug
+          ? entryType === "page"
+            ? `/${slug}`
+            : `/post/${slug}`
+          : "";
       const url = path ? (origin ? `${origin}${path}` : path) : origin;
 
       return {

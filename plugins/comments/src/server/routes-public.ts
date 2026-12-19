@@ -1,8 +1,12 @@
 import { PUBLIC_ENTRY_VIEWABLE_SQL } from "@openrin/blog-core";
 import {
   BLOG_SETTING_KEYS,
+  buildEntryPath,
   type CommentStatus,
   CreateCommentSchema,
+  DEFAULT_ENTRIES_CONFIG,
+  normalizePostPermalinkFormat,
+  type StoredEntriesConfig,
 } from "@openrin/blog-core/contracts";
 import type { InferOutput } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
@@ -98,18 +102,19 @@ export function createPublicCommentsRoutes(
 
       const preStmts: D1PreparedStatement[] = [
         db
-          .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?, ?, ?, ?, ?)")
+          .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?, ?, ?, ?, ?, ?)")
           .bind(
             SETTING_KEYS.TURNSTILE_PUBLIC,
             SETTING_KEYS.TURNSTILE_SECRET,
             BLOG_SETTING_KEYS.COMMENTS_CONFIG,
+            BLOG_SETTING_KEYS.ENTRIES_CONFIG,
             SETTING_KEYS.WEBHOOK_CONFIG,
             SETTING_KEYS.MODULES_STATES,
             SETTING_KEYS.I18N_CONFIG,
           ),
         db
           .prepare(
-            `SELECT e.id, e.slug, e.type, e.status FROM entries e WHERE e.id = ? AND ${PUBLIC_ENTRY_VIEWABLE_SQL} LIMIT 1`,
+            `SELECT e.id, e.slug, e.type, e.status, e.published_at, e.updated_at FROM entries e WHERE e.id = ? AND ${PUBLIC_ENTRY_VIEWABLE_SQL} LIMIT 1`,
           )
           .bind(input.entryId),
         db
@@ -160,6 +165,8 @@ export function createPublicCommentsRoutes(
         slug: string;
         type: string;
         status: string;
+        published_at?: string | null;
+        updated_at?: string | null;
       } | null;
       if (!entry) {
         throw new AppError("NOT_FOUND", 404, "entries.publishedNotFound");
@@ -248,6 +255,21 @@ export function createPublicCommentsRoutes(
         Boolean(user),
       );
 
+      const entriesCfg = safeJsonParse<Partial<StoredEntriesConfig>>(
+        settingsMap.get(BLOG_SETTING_KEYS.ENTRIES_CONFIG),
+        DEFAULT_ENTRIES_CONFIG,
+      );
+      const pagePath = buildEntryPath(
+        {
+          id: entry.id,
+          slug: entry.slug,
+          type: entry.type,
+          publishedAt: entry.published_at,
+          updatedAt: entry.updated_at,
+        },
+        normalizePostPermalinkFormat(entriesCfg.postPermalinkFormat),
+      );
+
       if (resolveTaskQueue(c.env)) {
         const siteOrigin = resolveSiteOrigin(c.env.SITE_ORIGIN, c.req.url);
         await enqueuePublicCommentNotifications(c.env, {
@@ -257,6 +279,7 @@ export function createPublicCommentsRoutes(
           authorEmail: user ? (user.email ?? "") : input.guestEmail.trim(),
           authorUserId: user?.id ?? null,
           entrySlug: entry.slug,
+          entryPath: pagePath,
           entryTitle,
           entryType: entry.type,
           parentRow,
@@ -265,7 +288,6 @@ export function createPublicCommentsRoutes(
         });
       }
 
-      const pagePath = entry.type === "page" ? `/${entry.slug}` : `/post/${entry.slug}`;
       const rawCountry = ((c.req.raw as unknown as { cf?: { country?: string } }).cf?.country ?? "")
         .trim()
         .toUpperCase();

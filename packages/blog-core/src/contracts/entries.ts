@@ -48,6 +48,7 @@ export interface AuthorSummaryDTO {
 export interface EntrySummaryDTO {
   id: number;
   slug: string;
+  path?: string;
   type: EntryType;
   status: EntryStatus;
   pinned: boolean;

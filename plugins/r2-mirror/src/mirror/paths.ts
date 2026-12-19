@@ -1,3 +1,4 @@
+import { buildEntryPath, type PostPermalinkFormat } from "@openrin/blog-core/contracts";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import type { MirrorMutationHint } from "./types.ts";
 
@@ -222,10 +223,26 @@ export function buildCorePaths(
 }
 
 export function entryToLocalizedPaths(
-  entry: { slug: string; type: "post" | "page" },
+  entry: {
+    id?: number | null;
+    slug: string;
+    type: "post" | "page";
+    published_at?: string | null;
+    updated_at?: string | null;
+  },
   locales: readonly string[],
   defaultLocale: string,
+  permalinkFormat?: PostPermalinkFormat,
 ): string[] {
-  const base = entry.type === "page" ? `/${entry.slug}` : `/post/${entry.slug}`;
+  const base = buildEntryPath(
+    {
+      id: entry.id,
+      slug: entry.slug,
+      type: entry.type,
+      publishedAt: entry.published_at,
+      updatedAt: entry.updated_at,
+    },
+    permalinkFormat,
+  );
   return locales.map((loc) => buildLocalizedPath(base, loc as never, defaultLocale as never));
 }

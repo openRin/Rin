@@ -40,7 +40,11 @@ interface Props {
 
 export function FeedCard({ entry, site, variant }: Props) {
   const labels = getClassicLabels(site.locale);
-  const href = buildLocalizedPath(`/post/${entry.slug}`, site.locale, site.defaultLocale);
+  const href = buildLocalizedPath(
+    entry.path ?? `/post/${entry.slug}`,
+    site.locale,
+    site.defaultLocale,
+  );
   const publishedDate = (entry.publishedAt ?? entry.updatedAt).slice(0, 10);
   const updatedDate = entry.updatedAt.slice(0, 10);
   const isEditorial = variant === "editorial";

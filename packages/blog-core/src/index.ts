@@ -8,5 +8,6 @@ export {
 } from "./fast-reader/entries.ts";
 export * from "./fast-reader/index.ts";
 export * from "./i18n/index.ts";
+export * from "./permalink.ts";
 export * from "./rbac.ts";
 export * from "./tables.ts";

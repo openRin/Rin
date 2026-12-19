@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import { PUBLIC_ENTRY_VIEWABLE_SQL } from "@openrin/blog-core";
 import type { EntryStatsDTO } from "@openrin/blog-core/contracts";
-import { RecordVisitSchema } from "@openrin/blog-core/contracts";
+import { buildEntryPath, RecordVisitSchema } from "@openrin/blog-core/contracts";
 import type { InferOutput } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import { parseLockedEnvIds } from "@openrin/core";
@@ -242,7 +242,7 @@ export function createPublicAnalyticsRoutes(getVisitSink?: AnalyticsVisitSinkPro
       const uv = estimateHllCount(nextHll);
       endHll();
       const nowIso = new Date().toISOString();
-      const pagePath = path || (row.type === "page" ? `/${row.slug}` : `/post/${row.slug}`);
+      const pagePath = path || buildEntryPath({ id: entryId, slug: row.slug, type: row.type });
 
       await timing.time("d1_write", () =>
         runEntryVisitWrite(

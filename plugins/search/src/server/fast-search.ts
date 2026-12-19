@@ -1,4 +1,10 @@
-import type { SearchHitDTO } from "@openrin/blog-core/contracts";
+import {
+  buildEntryPath,
+  DEFAULT_ENTRIES_CONFIG,
+  normalizePostPermalinkFormat,
+  type SearchHitDTO,
+  type StoredEntriesConfig,
+} from "@openrin/blog-core/contracts";
 import {
   getReadSession,
   isMissingPasswordColumnError,
@@ -33,6 +39,19 @@ interface RawSearchRow {
   summary: string;
   snippet: string;
   published_at: string | null;
+  updated_at?: string | null;
+  entries_cfg_json?: string | null;
+}
+
+function parseFormatFromRow(raw?: string | null) {
+  if (!raw) return DEFAULT_ENTRIES_CONFIG.postPermalinkFormat;
+  try {
+    return normalizePostPermalinkFormat(
+      (JSON.parse(raw) as Partial<StoredEntriesConfig>).postPermalinkFormat,
+    );
+  } catch {
+    return DEFAULT_ENTRIES_CONFIG.postPermalinkFormat;
+  }
 }
 
 export async function searchEntriesFast(
@@ -50,7 +69,8 @@ export async function searchEntriesFast(
 
   const buildFtsSql = (excludeProtected: boolean) =>
     "SELECT e.id AS entry_id, e.slug, e.type, t.locale, t.title, t.summary, " +
-    "snippet(entries_fts, 4, '', '', '...', 18) AS snippet, e.published_at " +
+    "snippet(entries_fts, 4, '', '', '...', 18) AS snippet, e.published_at, e.updated_at, " +
+    "(SELECT value_json FROM site_settings WHERE key = 'entries.config' LIMIT 1) AS entries_cfg_json " +
     "FROM entries_fts " +
     "INNER JOIN entries e ON entries_fts.entry_id = e.id " +
     "INNER JOIN entry_translations t ON t.entry_id = e.id AND t.locale = entries_fts.locale " +
@@ -73,9 +93,21 @@ export async function searchEntriesFast(
           .bind(...args)
           .all<RawSearchRow>();
       }
-      return (res.results ?? []).map((r) => ({
+      const ftsRows = res.results ?? [];
+      const permalinkFormat = parseFormatFromRow(ftsRows[0]?.entries_cfg_json);
+      return ftsRows.map((r) => ({
         entryId: r.entry_id,
         slug: r.slug,
+        path: buildEntryPath(
+          {
+            id: r.entry_id,
+            slug: r.slug,
+            type: r.type,
+            publishedAt: r.published_at,
+            updatedAt: r.updated_at,
+          },
+          permalinkFormat,
+        ),
         type: r.type,
         locale: r.locale,
         title: r.title,
@@ -92,7 +124,8 @@ export async function searchEntriesFast(
   const localeClause = locale ? "AND t.locale = ? " : "";
   const buildLikeSql = (excludeProtected: boolean) =>
     "SELECT e.id AS entry_id, e.slug, e.type, t.locale, t.title, t.summary, " +
-    "substr(t.plain_text, 1, 160) AS snippet, e.published_at " +
+    "substr(t.plain_text, 1, 160) AS snippet, e.published_at, e.updated_at, " +
+    "(SELECT value_json FROM site_settings WHERE key = 'entries.config' LIMIT 1) AS entries_cfg_json " +
     "FROM entries e INNER JOIN entry_translations t ON t.entry_id = e.id " +
     `WHERE ${PUBLIC_ENTRY_LISTED_SQL} ${excludeProtected ? "AND e.password_hash IS NULL " : ""}${localeClause}` +
     "AND (t.title LIKE ? ESCAPE '\\' OR t.summary LIKE ? ESCAPE '\\' OR t.plain_text LIKE ? ESCAPE '\\') " +
@@ -114,9 +147,21 @@ export async function searchEntriesFast(
         .bind(...args)
         .all<RawSearchRow>();
     }
-    return (res.results ?? []).map((r) => ({
+    const likeRows = res.results ?? [];
+    const permalinkFormat = parseFormatFromRow(likeRows[0]?.entries_cfg_json);
+    return likeRows.map((r) => ({
       entryId: r.entry_id,
       slug: r.slug,
+      path: buildEntryPath(
+        {
+          id: r.entry_id,
+          slug: r.slug,
+          type: r.type,
+          publishedAt: r.published_at,
+          updatedAt: r.updated_at,
+        },
+        permalinkFormat,
+      ),
       type: r.type,
       locale: r.locale,
       title: r.title,

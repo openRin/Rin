@@ -1,6 +1,12 @@
 import { coreApi, isModuleEnabled, toastApiError, useAdminI18n } from "@openrin/admin-runtime";
 import { useMultilingualDrafts } from "@openrin/blog-admin";
-import type { EntryStatus, EntryType } from "@openrin/blog-core/contracts";
+import {
+  DEFAULT_POST_PERMALINK_FORMAT,
+  type EntryStatus,
+  type EntryType,
+  getPostPermalinkFormatFromSite,
+  type PostPermalinkFormat,
+} from "@openrin/blog-core/contracts";
 import { type RinSelectOption, toast } from "@openrin/ui";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -58,6 +64,9 @@ export function useEntryEditor() {
   const password = ref("");
   const clearPassword = ref(false);
   const passwordHint = ref("");
+  const publishedAt = ref<string | null>(null);
+  const updatedAt = ref<string | null>(null);
+  const permalinkFormat = ref<PostPermalinkFormat>(DEFAULT_POST_PERMALINK_FORMAT);
 
   const loading = ref(true);
   const saving = ref(false);
@@ -85,6 +94,9 @@ export function useEntryEditor() {
       status: status.value,
       slug: slug.value,
       type: type.value,
+      publishedAt: publishedAt.value,
+      updatedAt: updatedAt.value,
+      permalinkFormat: permalinkFormat.value,
       activeLocale: activeLocale.value,
       defaultLocale: defaultLocale.value,
     }),
@@ -97,6 +109,7 @@ export function useEntryEditor() {
     try {
       const bootstrap = await coreApi.getSiteBootstrap();
       applyBootstrapLocales(bootstrap.site.i18n);
+      permalinkFormat.value = getPostPermalinkFormatFromSite(bootstrap.site);
 
       if (entryId.value) {
         const detail = await entriesApi.getAdminEntry(entryId.value);
@@ -112,6 +125,8 @@ export function useEntryEditor() {
         password.value = "";
         clearPassword.value = false;
         passwordHint.value = detail.passwordHint ?? "";
+        publishedAt.value = detail.publishedAt ?? null;
+        updatedAt.value = detail.updatedAt ?? null;
 
         replaceDrafts(
           detail.translations.map((tr) => ({
@@ -136,6 +151,8 @@ export function useEntryEditor() {
         password.value = "";
         clearPassword.value = false;
         passwordHint.value = "";
+        publishedAt.value = null;
+        updatedAt.value = null;
         const def = bootstrap.site.i18n.defaultLocale;
         replaceDrafts([{ locale: def, title: "", summary: "", aiSummary: "", contentMd: "" }], def);
       }

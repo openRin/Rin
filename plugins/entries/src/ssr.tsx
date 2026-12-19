@@ -1,6 +1,11 @@
 /** @jsxImportSource @openrin/jsx */
 
-import type { EntrySummaryDTO } from "@openrin/blog-core/contracts";
+import {
+  buildEntryPath,
+  type EntrySummaryDTO,
+  getPostPermalinkFormatFromSite,
+  matchEntryPermalinkPath,
+} from "@openrin/blog-core/contracts";
 import {
   type FastBatchContributor,
   fetchEntryPageFast,
@@ -12,6 +17,7 @@ import type {
   EntryPageViewModel,
 } from "@openrin/blog-core/theme";
 import type { PublicSiteConfig, SupportedLocale } from "@openrin/contracts/lite";
+import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { defineSsrPlugin, type SsrRegistryService } from "@openrin/plugin-kernel/ssr";
 import type { RinTheme, ThemeBaseSlots, ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { registerEntriesPublicI18n } from "./i18n/public.ts";
@@ -19,7 +25,13 @@ import { registerEntriesPublicI18n } from "./i18n/public.ts";
 registerEntriesPublicI18n();
 
 const PAGE_PATH_RE = /^\/page\/([1-9]\d{0,4})$/;
-const DETAIL_PATH_RE = /^\/(?:(post)\/)?([^/]+)$/;
+
+function encodeLocationPath(path: string): string {
+  return path
+    .split("/")
+    .map((seg, i) => (i === 0 ? "" : encodeURIComponent(seg)))
+    .join("/");
+}
 
 interface HomePageData {
   readonly entries: EntrySummaryDTO[];
@@ -181,18 +193,17 @@ export const entriesSsrPlugin = defineSsrPlugin({
         mode: "entry",
         slots: ["entry:meta", "entry:before-content", "entry:after-prose", "entry:after-content"],
         match: (path) => {
-          const m = path.match(DETAIL_PATH_RE);
-          if (!m?.[2]) return null;
-          return { type: m[1] === "post" ? "post" : "page", rawSlug: m[2] };
+          const matched = matchEntryPermalinkPath(path);
+          if (!matched) return null;
+          return {
+            type: matched.type,
+            lookup: matched.lookup,
+            decodedPath: matched.decodedPath,
+          };
         },
         async load(matchCtx, params) {
-          let slug: string;
-          try {
-            slug = decodeURIComponent(params.rawSlug ?? "");
-          } catch {
-            return null;
-          }
-          if (!slug) return null;
+          const lookup = params.lookup ?? "";
+          if (!lookup) return null;
 
           const db = matchCtx.db as unknown as D1Database | undefined;
           if (!db || typeof db.batch !== "function") return null;
@@ -208,7 +219,7 @@ export const entriesSsrPlugin = defineSsrPlugin({
           const contributors = (matchCtx.getBatchContributors?.("entry") ??
             []) as FastBatchContributor[];
 
-          const batch = await fetchEntryPageFast(db, slug, preloadedSite, {
+          const batch = await fetchEntryPageFast(db, lookup, preloadedSite, {
             type: expectedType,
             contributors,
             includeContentMd: false,
@@ -220,6 +231,28 @@ export const entriesSsrPlugin = defineSsrPlugin({
           const defaultLocale = (batch.site.i18n?.defaultLocale ??
             siteHint?.i18n?.defaultLocale ??
             "en") as SupportedLocale;
+          if (built.entry.type === "post") {
+            const canonicalPath = buildEntryPath(
+              built.entry,
+              getPostPermalinkFormatFromSite(batch.site),
+            );
+            if (params.decodedPath && params.decodedPath !== canonicalPath) {
+              const localizedTarget = buildLocalizedPath(canonicalPath, locale, defaultLocale);
+              return {
+                data: built,
+                site: batch.site as unknown as Record<string, unknown>,
+                rawResponse: {
+                  body: "",
+                  contentType: "text/plain; charset=utf-8",
+                  status: 301,
+                  cacheControl: "public, max-age=300",
+                  headers: {
+                    Location: `${encodeLocationPath(localizedTarget)}${matchCtx.url.search}`,
+                  },
+                },
+              };
+            }
+          }
           return {
             data: built,
             site: batch.site as unknown as Record<string, unknown>,

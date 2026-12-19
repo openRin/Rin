@@ -50,6 +50,7 @@ const makeReplyTask = (
   meta: {
     dedupeAgainstAdminChannel: boolean;
     entrySlug: string;
+    entryPath?: string;
     entryTitle: string;
     entryType: string;
     parentAuthor: string;
@@ -73,6 +74,7 @@ export async function enqueuePublicCommentNotifications(
     readonly authorEmail: string;
     readonly authorUserId: number | null;
     readonly entrySlug: string;
+    readonly entryPath?: string;
     readonly entryTitle: string;
     readonly entryType: string;
     readonly parentRow: PublicCommentParentRow | null;
@@ -81,7 +83,17 @@ export async function enqueuePublicCommentNotifications(
   },
 ): Promise<void> {
   if (!resolveTaskQueue(env)) return;
-  const { dto, status, isAdmin, entrySlug, entryTitle, entryType, parentRow, siteOrigin } = input;
+  const {
+    dto,
+    status,
+    isAdmin,
+    entrySlug,
+    entryPath,
+    entryTitle,
+    entryType,
+    parentRow,
+    siteOrigin,
+  } = input;
   const isReply = dto.parentId !== null;
   const parentAuthor = parentRow
     ? (parentRow.user_display_name || parentRow.guest_name || "").trim()
@@ -96,6 +108,7 @@ export async function enqueuePublicCommentNotifications(
       makeTask(event, siteOrigin, {
         comment: dto,
         entrySlug,
+        ...(entryPath ? { entryPath } : {}),
         entryTitle,
         entryType,
         isReply,
@@ -118,6 +131,7 @@ export async function enqueuePublicCommentNotifications(
         makeReplyTask(dto, parentEmail, siteOrigin, {
           dedupeAgainstAdminChannel: !isAdmin,
           entrySlug,
+          ...(entryPath ? { entryPath } : {}),
           entryTitle,
           entryType,
           parentAuthor,

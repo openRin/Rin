@@ -1,3 +1,4 @@
+import { getPostPermalinkFormatFromSite } from "@openrin/blog-core/contracts";
 import { fetchSiteContextFast } from "@openrin/blog-core/fast-reader";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { type RinEnv, resolveMirrorBucket } from "@openrin/server";
@@ -56,8 +57,11 @@ export async function syncMirrorFull(
       fetchSiteContextFast(db),
       readMirrorR2CacheConfig(db),
     ]);
+    const permalinkFormat = getPostPermalinkFormatFromSite(site);
     const [entriesRes, tagsRes] = await db.batch([
-      db.prepare(`SELECT id, slug, type, listed FROM entries WHERE ${PUBLISHED_SQL}`),
+      db.prepare(
+        `SELECT id, slug, type, listed, published_at, updated_at FROM entries WHERE ${PUBLISHED_SQL}`,
+      ),
       db.prepare(
         `SELECT DISTINCT t.slug FROM tags t INNER JOIN entry_tags et ON et.tag_id = t.id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL}`,
       ),
@@ -75,7 +79,7 @@ export async function syncMirrorFull(
     }
     const entryKeys: Record<string, string[]> = {};
     for (const entry of entries) {
-      const ePaths = entryToLocalizedPaths(entry, enabledLocales, defaultLocale);
+      const ePaths = entryToLocalizedPaths(entry, enabledLocales, defaultLocale, permalinkFormat);
       entryKeys[String(entry.id)] = ePaths.map(publicPathToR2Key);
       for (const p of ePaths) paths.add(p);
     }
