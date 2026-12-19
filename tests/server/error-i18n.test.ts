@@ -20,6 +20,9 @@ function createBootstrappedEnv() {
       "utf8",
     ),
   );
+  sqlite.exec(
+    readFileSync(resolve(import.meta.dir, "../../migrations/0005_media_variants.sql"), "utf8"),
+  );
 
   const env: RinEnv = { DB: createSqliteD1Mock(sqlite) };
   const api = createApiApp({ plugins: TEST_BUILTIN_PLUGINS });

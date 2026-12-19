@@ -59,6 +59,7 @@ async function bootstrapTestApp() {
     "0001_moment_translations.sql",
     "0002_entry_translation_order.sql",
     "0003_analytics_timeseries.sql",
+    "0005_media_variants.sql",
   ];
   for (const file of migrations) {
     sqlite.exec(readFileSync(resolve(import.meta.dir, `../../migrations/${file}`), "utf8"));

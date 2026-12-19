@@ -20,6 +20,12 @@ function setupFriendsDb(includeRankKeyMigration = true) {
   sqlite.exec(
     readFileSync(resolve(import.meta.dir, "../../../../migrations/0000_init.sql"), "utf8"),
   );
+  sqlite.exec(
+    readFileSync(
+      resolve(import.meta.dir, "../../../../migrations/0005_media_variants.sql"),
+      "utf8",
+    ),
+  );
   if (includeRankKeyMigration) {
     sqlite.exec(
       readFileSync(

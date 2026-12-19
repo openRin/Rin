@@ -50,9 +50,7 @@ CREATE INDEX IF NOT EXISTS media_references_ref_idx ON media_references (ref_kin
   {
     name: "0003_media_perf_indexes.sql",
     ownedTables: ["media_assets", "media_variants"],
-    sql: `ALTER TABLE media_assets ADD COLUMN width INTEGER;
-ALTER TABLE media_assets ADD COLUMN height INTEGER;
-DROP INDEX IF EXISTS media_variants_asset_idx;
+    sql: `DROP INDEX IF EXISTS media_variants_asset_idx;
 DROP INDEX IF EXISTS media_assets_url_idx;
 CREATE INDEX IF NOT EXISTS media_assets_url_meta_idx ON media_assets (url, blurhash, width, height);
 CREATE INDEX IF NOT EXISTS media_variants_key_idx ON media_variants (key);
