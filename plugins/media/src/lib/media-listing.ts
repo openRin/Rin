@@ -12,7 +12,11 @@ import { resolveTaskQueue } from "@openrin/server/bindings";
 import type { StoredStorageConfig } from "@openrin/server/settings-store";
 import { encodeStorageKey } from "@openrin/server/storage";
 import { enqueueTask } from "@openrin/server/task-queue";
-import { extractReferencedMediaKeys } from "./media-refs.ts";
+import {
+  buildLiveRefStatements,
+  extractLiveRefsFromBatchResults,
+  INDEXED_ONLY_REF_KINDS,
+} from "./media-live-refs.ts";
 
 interface RawMediaRow {
   id: number;
@@ -241,6 +245,7 @@ export async function listMediaWithReferenceCountsAndS3(
     if (allLookupKeys.length === 0) return;
 
     const CHUNK = 80;
+    const indexedKindsSql = INDEXED_ONLY_REF_KINDS.map((k) => `'${k}'`).join(", ");
     const stmts: D1PreparedStatement[] = [];
     for (let i = 0; i < allLookupKeys.length; i += CHUNK) {
       const chunk = allLookupKeys.slice(i, i + CHUNK);
@@ -248,29 +253,29 @@ export async function listMediaWithReferenceCountsAndS3(
       stmts.push(
         rawDb
           .prepare(
-            `SELECT media_key, ref_kind, ref_id, ref_label FROM media_references WHERE media_key IN (${placeholders})`,
+            `SELECT media_key, ref_kind, ref_id, ref_label FROM media_references WHERE media_key IN (${placeholders}) AND ref_kind IN (${indexedKindsSql})`,
           )
           .bind(...chunk),
       );
     }
-    const friendsStmt = rawDb.prepare(
-      "SELECT id, name, avatar_url FROM friends WHERE avatar_url != ''",
-    );
+    const { usersStmt, settingsStmt, friendsStmt } = buildLiveRefStatements(rawDb);
     let results: D1Result<unknown>[];
-    let friendRows: Array<{ id: number; name: string; avatar_url: string }> = [];
+    let usersRes: D1Result<unknown> | undefined;
+    let settingsRes: D1Result<unknown> | undefined;
+    let friendsRes: D1Result<unknown> | undefined;
     try {
-      results = await batchStatements(rawDb, [...stmts, friendsStmt], 50);
-      friendRows = (results.pop()?.results ?? []) as Array<{
-        id: number;
-        name: string;
-        avatar_url: string;
-      }>;
+      results = await batchStatements(rawDb, [...stmts, usersStmt, settingsStmt, friendsStmt], 50);
+      friendsRes = results.pop();
+      settingsRes = results.pop();
+      usersRes = results.pop();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (!msg.includes("no such table: friends")) {
         throw err;
       }
-      results = await batchStatements(rawDb, stmts, 50);
+      results = await batchStatements(rawDb, [...stmts, usersStmt, settingsStmt], 50);
+      settingsRes = results.pop();
+      usersRes = results.pop();
     }
 
     const seenPerAsset = mediaRows.map(() => new Set<string>());
@@ -304,11 +309,8 @@ export async function listMediaWithReferenceCountsAndS3(
         pushRef(r.media_key, r.ref_kind, r.ref_id, r.ref_label);
       }
     }
-    for (const f of friendRows) {
-      if (!f.avatar_url) continue;
-      for (const mediaKey of extractReferencedMediaKeys([f.avatar_url])) {
-        pushRef(mediaKey, "friend", f.id, f.name);
-      }
+    for (const liveRef of extractLiveRefsFromBatchResults(usersRes, settingsRes, friendsRes)) {
+      pushRef(liveRef.mediaKey, liveRef.kind, liveRef.id, liveRef.label);
     }
   };
 
