@@ -3,6 +3,21 @@ import { MessageSquare, X } from "lucide";
 
 const SWIPE_CLOSE_PX = 80;
 const MOBILE_BREAKPOINT_PX = 768;
+const DEFAULT_HEADER_SCROLL_OFFSET_PX = 96;
+
+export function getHeaderScrollOffset(): number {
+  const root = document.documentElement;
+  if (!root || typeof getComputedStyle !== "function") return DEFAULT_HEADER_SCROLL_OFFSET_PX;
+  const raw = getComputedStyle(root).getPropertyValue("--header-scroll-offset").trim();
+  if (!raw) return DEFAULT_HEADER_SCROLL_OFFSET_PX;
+  const parsed = Number.parseFloat(raw);
+  if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_HEADER_SCROLL_OFFSET_PX;
+  if (raw.endsWith("rem")) {
+    const rootFontSize = Number.parseFloat(getComputedStyle(root).fontSize) || 16;
+    return parsed * rootFontSize;
+  }
+  return parsed;
+}
 
 export interface DrawerDom {
   backdrop: HTMLElement;
@@ -12,9 +27,11 @@ export interface DrawerDom {
   header: HTMLElement;
   closeBtn: HTMLButtonElement;
   fabTrigger: HTMLButtonElement;
+  fabLabel: HTMLElement;
   tocHost: HTMLElement | null;
   tocWrap: HTMLElement | null;
   tocTrigger: HTMLButtonElement | null;
+  tocLabel: HTMLElement | null;
 }
 
 function makeCountSpan(initial: string) {
@@ -29,9 +46,9 @@ export function createDrawerDom(options: {
   title: string;
   openLabel: string;
   closeLabel: string;
-  hint?: string;
   initialCount: string;
 }): DrawerDom {
+  const fabLabel = el("span", { class: "rin-comments-fab-label" }, options.openLabel);
   const fabTrigger = el(
     "button",
     {
@@ -41,20 +58,29 @@ export function createDrawerDom(options: {
       "aria-expanded": "false",
     },
     lucideSvg(MessageSquare, 16),
-    el("span", { class: "rin-comments-fab-label" }, options.openLabel),
+    fabLabel,
     makeCountSpan(options.initialCount),
   ) as HTMLButtonElement;
 
   const tocHost = document.querySelector<HTMLElement>(".classic-desktop-toc, .shiue-toc-panel");
-  const tocTrigger = tocHost
-    ? (el(
-        "button",
-        { type: "button", class: "rin-comments-toc-btn", "aria-expanded": "false" },
-        lucideSvg(MessageSquare, 15),
-        el("span", { class: "rin-comments-toc-btn-label" }, options.openLabel),
-        makeCountSpan(options.initialCount),
-      ) as HTMLButtonElement)
+  const tocLabel = tocHost
+    ? el("span", { class: "rin-comments-toc-btn-label" }, options.openLabel)
     : null;
+  const tocTrigger =
+    tocHost && tocLabel
+      ? (el(
+          "button",
+          {
+            type: "button",
+            class: "rin-comments-toc-btn",
+            "aria-label": options.openLabel,
+            "aria-expanded": "false",
+          },
+          lucideSvg(MessageSquare, 15),
+          tocLabel,
+          makeCountSpan(options.initialCount),
+        ) as HTMLButtonElement)
+      : null;
   const tocWrap =
     tocHost && tocTrigger ? el("div", { class: "rin-comments-toc-action" }, tocTrigger) : null;
   if (tocHost && tocWrap) tocHost.appendChild(tocWrap);
@@ -84,17 +110,7 @@ export function createDrawerDom(options: {
   const header = el(
     "div",
     { class: "rin-comments-drawer-header" },
-    el(
-      "div",
-      { class: "rin-comments-drawer-heading-meta" },
-      el(
-        "div",
-        { class: "rin-comments-drawer-title-group" },
-        lucideSvg(MessageSquare, 16),
-        titleEl,
-      ),
-      options.hint ? el("span", { class: "rin-comments-drawer-hint" }, options.hint) : null,
-    ),
+    el("div", { class: "rin-comments-drawer-title-group" }, lucideSvg(MessageSquare, 16), titleEl),
     closeBtn,
   );
   const body = el("div", { class: "rin-comments-drawer-body" });
@@ -123,9 +139,11 @@ export function createDrawerDom(options: {
     header,
     closeBtn,
     fabTrigger,
+    fabLabel,
     tocHost,
     tocWrap,
     tocTrigger,
+    tocLabel,
   };
 }
 

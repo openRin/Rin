@@ -1,4 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { commentsPublic as enPublic } from "../i18n/dictionaries/en/public.ts";
+import { commentsPublic as jaPublic } from "../i18n/dictionaries/ja/public.ts";
+import { commentsPublic as zhCNPublic } from "../i18n/dictionaries/zh-CN/public.ts";
+import { commentsPublic as zhTWPublic } from "../i18n/dictionaries/zh-TW/public.ts";
 import { createCommentDrawer, incrementCommentsCount } from "../island/comment-drawer.ts";
 import { createCommentPopover } from "../island/comment-popover.ts";
 
@@ -187,10 +193,15 @@ describe("createCommentDrawer", () => {
   const prevNode = globalThis.Node;
   const prevIO = globalThis.IntersectionObserver;
   const prevMO = globalThis.MutationObserver;
+  const prevGetComputedStyle = globalThis.getComputedStyle;
   let body: MockEl;
   let docListeners: Map<string, Listener[]>;
   let winListeners: Map<string, Listener[]>;
   let viewportW = 1280;
+  let currentScrollY = 0;
+  let headerOffsetCss = "96px";
+  let scrollCalls: ScrollToOptions[] = [];
+  let ioCallback: ((entries: Array<{ isIntersecting: boolean }>) => void) | null = null;
 
   function emitDoc(type: string, target: unknown, extra: Record<string, unknown> = {}): void {
     let stoppedImmediate = false;
@@ -219,9 +230,18 @@ describe("createCommentDrawer", () => {
     docListeners = new Map();
     winListeners = new Map();
     viewportW = 1280;
+    currentScrollY = 0;
+    headerOffsetCss = "96px";
+    scrollCalls = [];
+    ioCallback = null;
     globalThis.Node = MockEl as unknown as typeof Node;
     globalThis.IntersectionObserver = undefined as unknown as typeof IntersectionObserver;
     globalThis.MutationObserver = undefined as unknown as typeof MutationObserver;
+    globalThis.getComputedStyle = (() => ({
+      fontSize: "16px",
+      getPropertyValue: (prop: string) =>
+        prop === "--header-scroll-offset" ? headerOffsetCss : "",
+    })) as unknown as typeof getComputedStyle;
     globalThis.document = {
       body,
       activeElement: null,
@@ -257,6 +277,12 @@ describe("createCommentDrawer", () => {
       get innerHeight() {
         return 720;
       },
+      get scrollY() {
+        return currentScrollY;
+      },
+      scrollTo: (opts: ScrollToOptions) => {
+        scrollCalls.push(opts);
+      },
       matchMedia: () => ({ matches: true }),
       addEventListener: (type: string, fn: Listener) => {
         const list = winListeners.get(type) ?? [];
@@ -278,6 +304,7 @@ describe("createCommentDrawer", () => {
     globalThis.Node = prevNode;
     globalThis.IntersectionObserver = prevIO;
     globalThis.MutationObserver = prevMO;
+    globalThis.getComputedStyle = prevGetComputedStyle;
   });
 
   function setupPageWithComments(count = "3", withToc = true) {
@@ -305,9 +332,13 @@ describe("createCommentDrawer", () => {
       rootSection: section as unknown as HTMLElement,
       title: "Comments",
       openLabel: "Open comments",
+      backToTopLabel: "Back to top of comments",
       closeLabel: "Close comments",
-      hint: "Also shown below",
     });
+
+    expect(
+      (drawer.panel as unknown as MockEl).querySelector(".rin-comments-drawer-hint"),
+    ).toBeNull();
 
     // Neither drawer trigger carries data-rin-island-trigger
     expect(drawer.fabTrigger.getAttribute("data-rin-island-trigger")).toBeNull();
@@ -396,6 +427,157 @@ describe("createCommentDrawer", () => {
     expect(drawer.panel.style.transform).toBe("translateY(120px)");
     emitWin("pointerup");
     expect(drawer.isOpen()).toBe(false);
+
+    drawer.destroy();
+  });
+
+  test("styles remove TOC button border and redundant drawer hint across CSS and locales", () => {
+    const css = readFileSync(resolve(import.meta.dir, "../styles.less"), "utf8");
+    const tocBtnMatch = css.match(/\.rin-comments-toc-btn\s*\{([^}]*(?:\{[^}]*\}[^}]*)*)\}/);
+    expect(tocBtnMatch).not.toBeNull();
+    expect(tocBtnMatch?.[1]).toContain("border: none;");
+    expect(tocBtnMatch?.[1]).not.toContain("border: 1px solid");
+    expect(tocBtnMatch?.[1]).not.toContain("border-color");
+    expect(css).not.toContain(".rin-comments-drawer-hint");
+    expect(css).not.toContain(".rin-comments-drawer-heading-meta");
+
+    const dicts = [
+      { d: zhCNPublic.comments, expected: "回到评论顶部" },
+      { d: zhTWPublic.comments, expected: "回到評論頂部" },
+      { d: enPublic.comments, expected: "Back to top of comments" },
+      { d: jaPublic.comments, expected: "コメントの先頭へ" },
+    ];
+    for (const { d, expected } of dicts) {
+      expect(d.backToTop as string).toBe(expected);
+      expect("drawerHint" in d).toBe(false);
+    }
+  });
+
+  test("switches trigger label live on scroll and scrolls to comments top when inside comments zone", () => {
+    globalThis.IntersectionObserver = class {
+      constructor(cb: (entries: Array<{ isIntersecting: boolean }>) => void) {
+        ioCallback = cb;
+      }
+      observe() {}
+      disconnect() {}
+    } as unknown as typeof IntersectionObserver;
+
+    const { section } = setupPageWithComments("5", true);
+    section.rect = { left: 0, right: 800, top: 1200, bottom: 1800, width: 800, height: 600 };
+    headerOffsetCss = "6rem";
+
+    const drawer = createCommentDrawer({
+      rootSection: section as unknown as HTMLElement,
+      title: "评论",
+      openLabel: "查看评论",
+      backToTopLabel: "回到评论顶部",
+      closeLabel: "关闭评论",
+    });
+
+    const tocBtn = drawer.tocTrigger as unknown as MockEl;
+    const tocLabel = tocBtn.querySelector(".rin-comments-toc-btn-label");
+    const fabBtn = drawer.fabTrigger as unknown as MockEl;
+    const fabLabel = fabBtn.querySelector(".rin-comments-fab-label");
+
+    // Above #comments: shows "查看评论" and opens drawer on click
+    expect(tocLabel?.textContent).toBe("查看评论");
+    expect(fabLabel?.textContent).toBe("查看评论");
+    expect(tocBtn.getAttribute("aria-label")).toBe("查看评论");
+    expect(fabBtn.getAttribute("aria-label")).toBe("查看评论");
+
+    tocBtn.dispatch("click");
+    expect(drawer.isOpen()).toBe(true);
+    expect(scrollCalls.length).toBe(0);
+    drawer.close({ immediate: true });
+    expect(drawer.isOpen()).toBe(false);
+
+    // Scroll into #comments zone: label switches live to "回到评论顶部", clicking scrolls instead of opening drawer
+    currentScrollY = 1000;
+    section.rect = { left: 0, right: 800, top: 320, bottom: 920, width: 800, height: 600 };
+    emitWin("scroll");
+    expect(tocLabel?.textContent).toBe("回到评论顶部");
+    expect(fabLabel?.textContent).toBe("回到评论顶部");
+    expect(tocBtn.getAttribute("aria-label")).toBe("回到评论顶部");
+    expect(fabBtn.getAttribute("aria-label")).toBe("回到评论顶部");
+
+    tocBtn.dispatch("click");
+    expect(drawer.isOpen()).toBe(false);
+    expect(scrollCalls.length).toBe(1);
+    // 6rem * 16px = 96px -> 1000 + 320 - 96 = 1224
+    expect(scrollCalls[0]?.top).toBe(1224);
+    expect(scrollCalls[0]?.behavior).toBe("auto");
+
+    // Scroll back above #comments: label switches back to "查看评论" and click opens drawer
+    currentScrollY = 100;
+    section.rect = { left: 0, right: 800, top: 1100, bottom: 1700, width: 800, height: 600 };
+    ioCallback?.([{ isIntersecting: false }]);
+    emitWin("scroll");
+    expect(tocLabel?.textContent).toBe("查看评论");
+    expect(fabLabel?.textContent).toBe("查看评论");
+
+    tocBtn.dispatch("click");
+    expect(drawer.isOpen()).toBe(true);
+    drawer.close({ immediate: true });
+
+    // Cleanly detaches scroll and resize listeners
+    drawer.destroy();
+    expect(winListeners.get("scroll")?.length ?? 0).toBe(0);
+    expect(winListeners.get("resize")?.length ?? 0).toBe(0);
+  });
+
+  test("hides FAB at top of #comments and shows back-to-top FAB when scrolled deep inside comments", () => {
+    viewportW = 390;
+    globalThis.IntersectionObserver = class {
+      constructor(cb: (entries: Array<{ isIntersecting: boolean }>) => void) {
+        ioCallback = cb;
+      }
+      observe() {}
+      disconnect() {}
+    } as unknown as typeof IntersectionObserver;
+
+    const { section } = setupPageWithComments("8", false);
+    section.rect = { left: 0, right: 390, top: 240, bottom: 1400, width: 390, height: 1160 };
+    headerOffsetCss = "96px";
+
+    const drawer = createCommentDrawer({
+      rootSection: section as unknown as HTMLElement,
+      title: "评论",
+      openLabel: "查看评论",
+      backToTopLabel: "回到评论顶部",
+      closeLabel: "关闭评论",
+    });
+
+    const fabBtn = drawer.fabTrigger as unknown as MockEl;
+    const fabLabel = fabBtn.querySelector(".rin-comments-fab-label");
+
+    // Right at top of #comments: FAB is hidden
+    ioCallback?.([{ isIntersecting: true }]);
+    expect(fabBtn.dataset.hidden).toBe("true");
+    expect(fabBtn.getAttribute("aria-hidden")).toBe("true");
+    expect(fabBtn.tabIndex).toBe(-1);
+
+    // Scrolled deep inside comments (top < 96 - 24 = 72): FAB is shown with "回到评论顶部"
+    currentScrollY = 1600;
+    section.rect = { left: 0, right: 390, top: -180, bottom: 980, width: 390, height: 1160 };
+    emitWin("scroll");
+    expect(fabBtn.dataset.hidden).toBeUndefined();
+    expect(fabBtn.getAttribute("aria-hidden")).toBeNull();
+    expect(fabBtn.tabIndex).toBe(0);
+    expect(fabLabel?.textContent).toBe("回到评论顶部");
+    expect(fabBtn.getAttribute("aria-label")).toBe("回到评论顶部");
+
+    // Clicking FAB scrolls to top of #comments instead of opening drawer
+    fabBtn.dispatch("click");
+    expect(drawer.isOpen()).toBe(false);
+    expect(scrollCalls.length).toBe(1);
+    expect(scrollCalls[0]?.top).toBe(1600 + -180 - 96);
+
+    // Scrolled past #comments into footer (not intersecting, still deepInComments): FAB remains shown with "回到评论顶部"
+    currentScrollY = 2500;
+    section.rect = { left: 0, right: 390, top: -1080, bottom: -120, width: 390, height: 960 };
+    ioCallback?.([{ isIntersecting: false }]);
+    expect(fabBtn.dataset.hidden).toBeUndefined();
+    expect(fabLabel?.textContent).toBe("回到评论顶部");
 
     drawer.destroy();
   });
