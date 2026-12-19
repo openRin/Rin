@@ -29,15 +29,10 @@
       backdrop-filter 0.2s ease;
 
     &.is-scrolled {
-      background-color: rgb(255 255 255 / 0.2);
+      background-color: var(--classic-header-scrolled-bg);
       backdrop-filter: blur(24px);
     }
   }
-}
-
-html.theme-classic.dark .classic-compact-desktop.is-scrolled,
-html.theme-classic[data-color-mode="dark"] .classic-compact-desktop.is-scrolled {
-  background-color: rgb(255 255 255 / 0.03);
 }
 
 .classic-compact-mobile {
@@ -53,18 +48,13 @@ html.theme-classic[data-color-mode="dark"] .classic-compact-desktop.is-scrolled 
     backdrop-filter 0.2s ease;
 
   &.is-scrolled {
-    background-color: rgb(255 255 255 / 0.2);
+    background-color: var(--classic-header-scrolled-bg);
     backdrop-filter: blur(24px);
   }
 
   @media (min-width: 1024px) {
     display: none;
   }
-}
-
-html.theme-classic.dark .classic-compact-mobile.is-scrolled,
-html.theme-classic[data-color-mode="dark"] .classic-compact-mobile.is-scrolled {
-  background-color: rgb(255 255 255 / 0.03);
 }
 
 .classic-brand {
@@ -98,10 +88,9 @@ html.theme-classic[data-color-mode="dark"] .classic-compact-mobile.is-scrolled {
     height: 2rem;
     border-radius: 0.5rem;
   }
-}
-
-html.theme-classic[data-color-mode="dark"] .classic-brand-avatar.is-svg-invert {
-  filter: invert(1);
+  &.is-svg-invert {
+    filter: var(--classic-svg-invert-filter);
+  }
 }
 
 .classic-brand-text {
@@ -176,7 +165,7 @@ html.theme-classic[data-color-mode="dark"] .classic-brand-avatar.is-svg-invert {
     padding: 0.5rem 0.75rem 0.5rem 1rem;
     font-size: 0.875rem;
     font-weight: 500;
-    color: #404040;
+    color: var(--classic-nav-compact-color);
 
     &.is-icon-only {
       padding: 0.5rem 0.625rem;
@@ -186,16 +175,6 @@ html.theme-classic[data-color-mode="dark"] .classic-brand-avatar.is-svg-invert {
     &[aria-current="page"] {
       color: var(--classic-theme);
     }
-  }
-}
-
-html.theme-classic.dark .classic-nav-compact .classic-nav-link,
-html.theme-classic[data-color-mode="dark"] .classic-nav-compact .classic-nav-link {
-  color: #e5e5e5;
-
-  &:hover,
-  &[aria-current="page"] {
-    color: var(--classic-theme);
   }
 }
 

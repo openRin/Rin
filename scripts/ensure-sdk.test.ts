@@ -78,6 +78,22 @@ describe("ensure-sdk automatic source-SDK fallback (#613)", () => {
         join(cliCommandsDir, "build-web.js"),
         'export const META_NAME = "rin-prose-preview";\n',
       );
+      expect(hasRequiredSdkExports(dir)).toBe(false);
+
+      const markdownDir = join(dir, "node_modules/@openrin/markdown");
+      mkdirSync(markdownDir, { recursive: true });
+      writeFileSync(join(markdownDir, "text.js"), "export function extractPlainText(html) {}\n");
+      expect(hasRequiredSdkExports(dir)).toBe(false);
+
+      const serverRoutesDir = join(dir, "node_modules/@openrin/server/routes");
+      mkdirSync(serverRoutesDir, { recursive: true });
+      writeFileSync(
+        join(serverRoutesDir, "meta.js"),
+        "export async function createPublicMetaAppAsync(options) {}\n",
+      );
+      expect(hasRequiredSdkExports(dir)).toBe(false);
+
+      writeFileSync(join(uiStylesDir, "web.less"), '@import "./controls-web.less";\n');
       expect(hasRequiredSdkExports(dir)).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });

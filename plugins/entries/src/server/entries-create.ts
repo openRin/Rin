@@ -13,7 +13,10 @@ import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { enqueueTaskBatch, requireTaskQueue } from "@openrin/server/task-queue";
 import { hashEntryPassword } from "./entry-password.ts";
-import { COMPILE_TRANSLATION_TASK, MAX_INLINE_QUEUE_HTML_BYTES } from "./translation-compile.ts";
+import {
+  COMPILE_TRANSLATION_TASK,
+  MAX_INLINE_QUEUE_HTML_BYTES,
+} from "./translation-compile-constants.ts";
 
 export function isUniqueSlugError(err: unknown): boolean {
   return err instanceof Error && /UNIQUE constraint failed/i.test(err.message);

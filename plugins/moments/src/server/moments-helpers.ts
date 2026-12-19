@@ -3,10 +3,12 @@ import type { UserDTO } from "@openrin/contracts";
 import { hasPermission } from "@openrin/core";
 import type { ServerErrorKey } from "@openrin/i18n";
 import { normalizeLocaleTag } from "@openrin/i18n/routing";
-import { renderMarkdownEdgeFallback, sanitizeRenderedHtml } from "@openrin/markdown/edge";
 import { AppError } from "@openrin/server/errors";
 
 export async function compileMomentHtml(contentMd: string, suppliedHtml?: string): Promise<string> {
+  const { renderMarkdownEdgeFallback, sanitizeRenderedHtml } = await import(
+    "@openrin/markdown/edge"
+  );
   if (suppliedHtml && suppliedHtml.trim().length > 0) {
     return sanitizeRenderedHtml(suppliedHtml);
   }

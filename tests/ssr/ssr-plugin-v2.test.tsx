@@ -6,11 +6,8 @@ import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
 import { themeClassic } from "@openrin/theme-classic";
 import type { RinTheme, ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { Container, Text } from "@openrin/ui/ssr";
-import {
-  BUNDLED_FEATURE_MANIFESTS,
-  BUNDLED_SERVER_PLUGINS,
-  FORCED_MODULE_IDS,
-} from "../../.rin/generated/server-plugins.ts";
+import { BUNDLED_FEATURE_MANIFESTS } from "../../.rin/generated/feature-manifests.ts";
+import { BUNDLED_SERVER_PLUGINS, FORCED_MODULE_IDS } from "../../.rin/generated/server-plugins.ts";
 import {
   BUNDLED_SSR_PLUGINS,
   BUNDLED_THEME_METADATA_LIST,

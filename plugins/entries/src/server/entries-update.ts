@@ -4,7 +4,7 @@ import type { InferOutput, RinD1Database } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
 import { parseCacheEpochFromBatchResult, prepareCacheEpochBumpStatement } from "@openrin/core";
 import { prepDelete, prepInsert, prepUpdate } from "@openrin/db";
-import { RENDER_VERSION } from "@openrin/markdown/edge";
+import { RENDER_VERSION } from "@openrin/markdown/text";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";

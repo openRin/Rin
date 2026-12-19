@@ -5,7 +5,6 @@ import {
   type R2CacheConfig,
 } from "@openrin/contracts";
 import type { RinEnv } from "@openrin/server";
-import { fetchSiteContextWithConfig, handleMetaRequest, handleSsrRequest } from "@openrin/web-host";
 import { FEED_OR_META_PATH_RE, publicPathToR2Key } from "./paths.ts";
 import { readMirrorR2CacheConfig, resolveMirrorDb } from "./storage.ts";
 import { CONCURRENCY } from "./types.ts";
@@ -39,9 +38,10 @@ export async function renderPathToR2(
   });
   const isMeta = FEED_OR_META_PATH_RE.test(pathname);
   const siteOpts = preloadedSite ? { preloadedSite } : undefined;
+  const webHost = await import("@openrin/web-host");
   const res = isMeta
-    ? await handleMetaRequest(req, env, undefined, siteOpts)
-    : await handleSsrRequest(req, env, undefined, siteOpts);
+    ? await webHost.handleMetaRequest(req, env, undefined, siteOpts)
+    : await webHost.handleSsrRequest(req, env, undefined, siteOpts);
   if (res.status !== 200) {
     await res.body?.cancel().catch(() => {});
     return null;
@@ -72,6 +72,7 @@ export async function renderBatchToR2(
 ): Promise<string[]> {
   if (paths.length === 0) return [];
   const db = resolveMirrorDb(env.DB, d1Bookmark);
+  const { fetchSiteContextWithConfig } = await import("@openrin/web-host");
   const [resolvedCache, preloadedSite] = await Promise.all([
     r2Cache ? Promise.resolve(r2Cache) : readMirrorR2CacheConfig(db),
     fetchSiteContextWithConfig(db).catch(() => undefined),

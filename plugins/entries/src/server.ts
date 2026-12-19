@@ -1,5 +1,6 @@
 import "@openrin/blog-core/events";
 import { registerBlogPublicI18n } from "@openrin/blog-core/i18n/public";
+import { registerBlogPermissions } from "@openrin/blog-core/rbac";
 import type { SupportedLocale } from "@openrin/contracts";
 import { SETTING_KEYS } from "@openrin/core";
 import type { RinDatabase } from "@openrin/db";
@@ -12,12 +13,10 @@ import { DEFAULT_AI_CONFIG, type StoredAiConfig } from "@openrin/server/settings
 import { registerEntriesServerErrors } from "./i18n/server-errors.ts";
 import { ENTRIES_MCP_TOOLS } from "./server/mcp-tools.ts";
 import { ENTRY_NOTIFICATION_EVENTS } from "./server/notification-events.ts";
-import {
-  COMPILE_TRANSLATION_TASK,
-  compileEntryTranslationTask,
-} from "./server/translation-compile.ts";
+import { COMPILE_TRANSLATION_TASK } from "./server/translation-compile-constants.ts";
 
 registerBlogPublicI18n();
+registerBlogPermissions();
 registerEntriesServerErrors();
 
 const aiSettingsSection = createJsonSettingsSection<StoredAiConfig>({
@@ -85,6 +84,7 @@ export const entriesServerPlugin = defineServerPlugin({
       const queue = qPluginCtx.require("queue");
       qPluginCtx.onDispose(
         queue.register(COMPILE_TRANSLATION_TASK, async (data, qCtx) => {
+          const { compileEntryTranslationTask } = await import("./server/translation-compile.ts");
           await compileEntryTranslationTask(
             qCtx.db as unknown as RinDatabase,
             data,

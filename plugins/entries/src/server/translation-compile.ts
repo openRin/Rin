@@ -32,8 +32,10 @@ async function compileTranslation(tr: UpsertTranslationInput, markdownHooks?: Ma
   return renderMarkdownEdgeFallback(tr.contentMd, { ...markdownHooks, allowStyleBlocks: true });
 }
 
-export const COMPILE_TRANSLATION_TASK = "entries:compile-translation";
-export const MAX_INLINE_QUEUE_HTML_BYTES = 96_000;
+export {
+  COMPILE_TRANSLATION_TASK,
+  MAX_INLINE_QUEUE_HTML_BYTES,
+} from "./translation-compile-constants.ts";
 
 export interface CompileTranslationTaskData {
   entryId: number;

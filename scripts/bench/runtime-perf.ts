@@ -4,12 +4,9 @@ import { BUNDLED_MIGRATIONS } from "@openrin/db/migrations";
 import { renderHtmlDocument } from "@openrin/jsx";
 import { createApiApp } from "@openrin/server";
 import { sha256Hex } from "@openrin/server/crypto";
-import {
-  BUNDLED_FEATURE_MANIFESTS,
-  BUNDLED_PLUGIN_MIGRATIONS,
-  BUNDLED_SERVER_PLUGINS,
-  FORCED_MODULE_IDS,
-} from "../../.rin/generated/server-plugins.ts";
+import { BUNDLED_FEATURE_MANIFESTS } from "../../.rin/generated/feature-manifests.ts";
+import { BUNDLED_PLUGIN_MIGRATIONS } from "../../.rin/generated/plugin-migrations.ts";
+import { BUNDLED_SERVER_PLUGINS, FORCED_MODULE_IDS } from "../../.rin/generated/server-plugins.ts";
 import {
   BUNDLED_SSR_PLUGINS,
   BUNDLED_THEME_METADATA_LIST,

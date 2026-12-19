@@ -8,7 +8,7 @@ import type {
 import type { I18nSettings, SupportedLocale } from "@openrin/contracts";
 import { DEFAULT_I18N_SETTINGS, SETTING_KEYS } from "@openrin/core";
 import { chunkArray, type RinDatabase } from "@openrin/db";
-import { extractPlainText } from "@openrin/markdown/edge";
+import { extractPlainText } from "@openrin/markdown/text";
 import type { ServerEnv } from "@openrin/server";
 import { safeJsonParse } from "@openrin/server/utils";
 import {
