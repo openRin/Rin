@@ -2,26 +2,27 @@ import type {
   LocalizeFriendAvatarItemResult,
   LocalizeFriendAvatarsResponse,
 } from "@openrin/blog-core/contracts";
-import type { MediaAssetDTO } from "@openrin/contracts";
 import type { RouterContext } from "@openrin/contracts/router";
-import {
-  parseCacheEpochFromBatchResult,
-  prepareCacheEpochBumpStatement,
-  readSetting,
-  SETTING_KEYS,
-} from "@openrin/core";
-import { batchStatements, chunkArray } from "@openrin/db";
+import { readSetting, SETTING_KEYS } from "@openrin/core";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
-import type { RinEnv, ServerEnv } from "@openrin/server";
+import type { ServerEnv } from "@openrin/server";
 import { AppError } from "@openrin/server/errors";
 import { sniffImageMimeFromBytes } from "@openrin/server/image-mime";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "@openrin/server/settings-store";
 import { normalizeHttpUrl } from "@openrin/server/storage";
 import { isBlockedRemoteHost, safeFetchRemoteBytes } from "@openrin/server/utils";
 import { compressAvatarBytesWithImages } from "./avatar-compress.ts";
+import {
+  applyFriendAvatarUpdates,
+  type FriendAvatarOpRuntime,
+  MAX_FRIEND_AVATAR_BYTES,
+  queryInChunks,
+  resolveStoreContext,
+  runConcurrentPool,
+  storeFriendAvatarImage,
+} from "./friends-avatar-ops.ts";
 
 const LOCALIZE_CONCURRENCY = 4;
-const MAX_PUBLIC_AVATAR_BYTES = 2 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 8000;
 const AVATAR_USER_AGENT = "Rin-FriendAvatarSync/1.0 (+https://github.com/openrin/rin)";
 
@@ -65,8 +66,7 @@ export function isAlreadyLocalAvatarUrl(
   s3AccessHost: string,
 ): boolean {
   const trimmed = avatarUrl.trim();
-  if (!trimmed) return true;
-  if (trimmed.startsWith("/blob/")) return true;
+  if (!trimmed || trimmed.startsWith("/blob/")) return true;
 
   let parsed: URL;
   try {
@@ -85,14 +85,10 @@ export function isAlreadyLocalAvatarUrl(
   const hostBase = parseHostedBase(s3AccessHost);
   if (hostBase && originLower === hostBase.origin) {
     if (!hostBase.pathname) return true;
-    if (
-      parsed.pathname === hostBase.pathname ||
-      parsed.pathname.startsWith(`${hostBase.pathname}/`)
-    ) {
-      return true;
-    }
+    return (
+      parsed.pathname === hostBase.pathname || parsed.pathname.startsWith(`${hostBase.pathname}/`)
+    );
   }
-
   return false;
 }
 
@@ -101,7 +97,7 @@ async function fetchExternalAvatarBytes(
   fetchImpl: typeof fetch,
 ): Promise<{ bytes: Uint8Array; declaredMime: string }> {
   const { bytes, contentType } = await safeFetchRemoteBytes(initialUrl, {
-    maxBytes: MAX_PUBLIC_AVATAR_BYTES,
+    maxBytes: MAX_FRIEND_AVATAR_BYTES,
     timeoutMs: FETCH_TIMEOUT_MS,
     accept: "image/avif,image/webp,image/png,image/jpeg,image/gif,image/svg+xml,image/*;q=0.8",
     headers: { "User-Agent": AVATAR_USER_AGENT },
@@ -110,8 +106,7 @@ async function fetchExternalAvatarBytes(
   if (bytes.byteLength === 0) {
     throw new Error("Empty or oversized image");
   }
-  const declaredMime = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
-  return { bytes, declaredMime };
+  return { bytes, declaredMime: contentType.split(";")[0]?.trim().toLowerCase() ?? "" };
 }
 
 function detectDownloadedAvatarFormat(
@@ -119,17 +114,14 @@ function detectDownloadedAvatarFormat(
   declaredMime: string,
 ): { mimeType: string; ext: string } | null {
   const sniffed = sniffImageMimeFromBytes(bytes);
-  if (sniffed && SUPPORTED_SNIFFED_MIMES.has(sniffed.mimeType)) {
-    return sniffed;
-  }
-
+  if (sniffed && SUPPORTED_SNIFFED_MIMES.has(sniffed.mimeType)) return sniffed;
   const headText = new TextDecoder().decode(bytes.subarray(0, 2048)).trimStart();
-  if (declaredMime === "image/svg+xml" || /^<(?:svg|\?xml\b)/i.test(headText)) {
-    if (/<svg\b/i.test(headText)) {
-      return { mimeType: "image/svg+xml", ext: "svg" };
-    }
+  if (
+    (declaredMime === "image/svg+xml" || /^<(?:svg|\?xml\b)/i.test(headText)) &&
+    /<svg\b/i.test(headText)
+  ) {
+    return { mimeType: "image/svg+xml", ext: "svg" };
   }
-
   return null;
 }
 
@@ -137,14 +129,7 @@ export const LOCALIZE_AVATARS_QUEUE_TASK = "friends:localize-avatars";
 export const LOCALIZE_AVATARS_QUEUE_THRESHOLD = 15;
 export const LOCALIZE_AVATARS_QUEUE_CHUNK = 10;
 
-export interface LocalizeFriendAvatarsRuntime {
-  db: D1Database;
-  rawDb?: D1Database;
-  env: RinEnv;
-  selfOrigin?: string;
-  uploaderId?: number | null;
-  context?: RouterContext<ServerEnv>;
-}
+export type LocalizeFriendAvatarsRuntime = FriendAvatarOpRuntime;
 
 export async function localizeFriendAvatarsByIds(
   runtime: LocalizeFriendAvatarsRuntime,
@@ -152,7 +137,7 @@ export async function localizeFriendAvatarsByIds(
   options?: { fetchImpl?: typeof fetch; emit?: PluginRuntimeContext["emit"] },
 ): Promise<LocalizeFriendAvatarsResponse> {
   const db = runtime.db;
-  const rawDb = runtime.rawDb ?? runtime.db;
+  const rawDb = runtime.rawDb ?? db;
   const uniqueIds = [...new Set(ids)];
   if (uniqueIds.length === 0) {
     return {
@@ -166,168 +151,102 @@ export async function localizeFriendAvatarsByIds(
   }
   const fetchImpl = options?.fetchImpl ?? fetch;
   const selfOrigin = runtime.selfOrigin ?? "";
-  const storeContext =
-    runtime.context ??
-    ({
-      env: runtime.env,
-      get: (key: string) => (key === "db" ? db : key === "rawDb" ? rawDb : undefined),
-    } as unknown as RouterContext<ServerEnv>);
+  const storeContext = resolveStoreContext(runtime);
 
-  const lookupStmts = chunkArray(uniqueIds, 80).map((chunk) =>
-    rawDb
-      .prepare(
-        `SELECT id, name, avatar_url FROM friends WHERE id IN (${chunk.map(() => "?").join(", ")})`,
-      )
-      .bind(...chunk),
-  );
-  const [lookupResults, s3Cfg] = await Promise.all([
-    batchStatements(rawDb, lookupStmts, 50),
+  const [friendRows, s3Cfg] = await Promise.all([
+    queryInChunks<{ id: number; name: string; avatar_url: string }>(
+      rawDb,
+      "SELECT id, name, avatar_url FROM friends WHERE id IN",
+      uniqueIds,
+    ),
     readSetting<StoredStorageConfig>(db, SETTING_KEYS.STORAGE_S3, DEFAULT_STORAGE_S3),
   ]);
+  const rowMap = new Map(friendRows.map((r) => [r.id, { name: r.name, avatarUrl: r.avatar_url }]));
 
-  const rowMap = new Map<number, { name: string; avatarUrl: string }>();
-  for (const res of lookupResults) {
-    for (const r of (res?.results ?? []) as Array<{
-      id: number;
-      name: string;
-      avatar_url: string;
-    }>) {
-      rowMap.set(r.id, { name: r.name, avatarUrl: r.avatar_url });
-    }
-  }
   const orderedResults: Array<{
     id: number;
-    name?: string;
+    name: string;
     result: LocalizeFriendAvatarItemResult;
     newAvatarUrl?: string;
   }> = new Array(uniqueIds.length);
-
-  let cursor = 0;
   let storageError: AppError | null = null;
-  const workerCount = Math.min(LOCALIZE_CONCURRENCY, uniqueIds.length);
-
   const fail = (id: number, reason: string) => ({
     id,
+    name: "",
     result: { id, status: "failed" as const, reason },
   });
 
-  await Promise.all(
-    Array.from({ length: workerCount }, async () => {
-      while (cursor < uniqueIds.length && !storageError) {
-        const idx = cursor++;
-        const id = uniqueIds[idx]!;
-        const row = rowMap.get(id);
-        const currentUrl = row?.avatarUrl;
-
-        if (currentUrl === undefined) {
-          orderedResults[idx] = fail(id, "Friend not found");
-          continue;
-        }
-        if (isAlreadyLocalAvatarUrl(currentUrl, selfOrigin, s3Cfg.s3AccessHost ?? "")) {
-          orderedResults[idx] = { id, result: { id, status: "skipped", avatarUrl: currentUrl } };
-          continue;
-        }
-        if (!isSafeExternalAvatarUrl(currentUrl)) {
-          orderedResults[idx] = fail(id, "Invalid or unsafe avatar URL");
-          continue;
-        }
-
-        try {
-          const { bytes, declaredMime } = await fetchExternalAvatarBytes(currentUrl, fetchImpl);
-          const format = detectDownloadedAvatarFormat(bytes, declaredMime);
-          if (!format) {
-            orderedResults[idx] = fail(id, "Unsupported image format");
-            continue;
-          }
-
-          const processed = await compressAvatarBytesWithImages(
-            runtime.env,
-            bytes,
-            format.mimeType,
-          );
-          const file = new File([processed.bytes.slice()], `friend-${id}.${processed.ext}`, {
-            type: processed.mimeType,
-          });
-          const asset = (await options?.emit?.bail(
-            "media:store-image" as never,
-            {
-              context: storeContext,
-              file,
-              uploaderId: runtime.uploaderId ?? null,
-              options: {
-                preloadedS3Cfg: s3Cfg,
-                maxBytes: MAX_PUBLIC_AVATAR_BYTES,
-                verifyMagicBytes: processed.mimeType !== "image/svg+xml",
-                ...(processed.compressed
-                  ? {
-                      width: processed.width,
-                      height: processed.height,
-                      skipAutoCompress: true,
-                    }
-                  : {}),
-              },
-            } as never,
-          )) as MediaAssetDTO | undefined;
-          if (!asset) {
-            throw new AppError("MODULE_DISABLED", 403, "common.moduleDisabled", {
-              params: { featureId: "media" },
-            });
-          }
-
-          orderedResults[idx] = {
-            id,
-            name: row?.name ?? "",
-            result: { id, status: "localized", avatarUrl: asset.url },
-            newAvatarUrl: asset.url,
-          };
-        } catch (err) {
-          if (err instanceof AppError && err.message === "media.storageNotConfigured") {
-            storageError = err;
-            return;
-          }
-          const reason = err instanceof Error ? err.message : String(err);
-          orderedResults[idx] = fail(id, reason.slice(0, 120));
-        }
+  await runConcurrentPool(
+    uniqueIds.length,
+    LOCALIZE_CONCURRENCY,
+    async (idx) => {
+      const id = uniqueIds[idx]!;
+      const row = rowMap.get(id);
+      if (row === undefined) {
+        orderedResults[idx] = fail(id, "Friend not found");
+        return;
       }
-    }),
+      if (isAlreadyLocalAvatarUrl(row.avatarUrl, selfOrigin, s3Cfg.s3AccessHost ?? "")) {
+        orderedResults[idx] = {
+          id,
+          name: row.name,
+          result: { id, status: "skipped", avatarUrl: row.avatarUrl },
+        };
+        return;
+      }
+      if (!isSafeExternalAvatarUrl(row.avatarUrl)) {
+        orderedResults[idx] = fail(id, "Invalid or unsafe avatar URL");
+        return;
+      }
+
+      try {
+        const { bytes, declaredMime } = await fetchExternalAvatarBytes(row.avatarUrl, fetchImpl);
+        const format = detectDownloadedAvatarFormat(bytes, declaredMime);
+        if (!format) {
+          orderedResults[idx] = fail(id, "Unsupported image format");
+          return;
+        }
+        const processed = await compressAvatarBytesWithImages(runtime.env, bytes, format.mimeType);
+        const file = new File([processed.bytes.slice()], `friend-${id}.${processed.ext}`, {
+          type: processed.mimeType,
+        });
+        const asset = await storeFriendAvatarImage(
+          options?.emit,
+          storeContext,
+          file,
+          runtime.uploaderId,
+          s3Cfg,
+          {
+            verifyMagicBytes: processed.mimeType !== "image/svg+xml",
+            ...(processed.compressed
+              ? { width: processed.width, height: processed.height, skipAutoCompress: true }
+              : {}),
+          },
+        );
+        orderedResults[idx] = {
+          id,
+          name: row.name,
+          result: { id, status: "localized", avatarUrl: asset.url },
+          newAvatarUrl: asset.url,
+        };
+      } catch (err) {
+        if (err instanceof AppError && err.message === "media.storageNotConfigured") {
+          storageError = err;
+          return;
+        }
+        const reason = err instanceof Error ? err.message : String(err);
+        orderedResults[idx] = fail(id, reason.slice(0, 120));
+      }
+    },
+    () => storageError !== null,
   );
 
-  if (storageError) {
-    throw storageError;
-  }
+  if (storageError) throw storageError;
 
-  const nowIso = new Date().toISOString();
-  const updates = orderedResults.filter((item) => Boolean(item.newAvatarUrl));
-  let cacheEpoch = 0;
-
-  if (updates.length > 0) {
-    const stmts = updates.map((item) =>
-      rawDb
-        .prepare("UPDATE friends SET avatar_url = ?, updated_at = ? WHERE id = ?")
-        .bind(item.newAvatarUrl, nowIso, item.id),
-    );
-    const epochStmt = prepareCacheEpochBumpStatement(rawDb, nowIso);
-    const batchRes = await batchStatements(rawDb, [...stmts, epochStmt]);
-    cacheEpoch = parseCacheEpochFromBatchResult(
-      batchRes[batchRes.length - 1] as D1Result<{ value_json?: string }> | undefined,
-    );
-    if (options?.emit) {
-      await Promise.all(
-        updates.map((item) =>
-          options.emit?.parallel(
-            "media:sync-references" as never,
-            {
-              db: rawDb,
-              refKind: "friend",
-              refId: item.id,
-              refLabel: item.name ?? "",
-              texts: [item.newAvatarUrl!],
-            } as never,
-          ),
-        ),
-      );
-    }
-  }
+  const updates = orderedResults
+    .filter((item): item is typeof item & { newAvatarUrl: string } => Boolean(item.newAvatarUrl))
+    .map((item) => ({ id: item.id, name: item.name, avatarUrl: item.newAvatarUrl }));
+  const cacheEpoch = await applyFriendAvatarUpdates(rawDb, updates, options?.emit);
 
   let localizedCount = 0;
   let skippedCount = 0;
@@ -339,14 +258,7 @@ export async function localizeFriendAvatarsByIds(
     return item.result;
   });
 
-  return {
-    ok: true,
-    localizedCount,
-    skippedCount,
-    failedCount,
-    results,
-    cacheEpoch,
-  };
+  return { ok: true, localizedCount, skippedCount, failedCount, results, cacheEpoch };
 }
 
 export async function localizeFriendAvatars(

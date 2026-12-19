@@ -134,27 +134,20 @@ export function useFriendsPage() {
 
   onMounted(() => load());
 
-  function openCreateDialog() {
-    editingFriendId.value = null;
-    form.name = "";
-    form.siteUrl = "";
-    form.avatarUrl = "";
-    form.rssUrl = "";
-    form.description = "";
-    form.status = "approved";
+  const resetForm = (target?: FriendDTO) => {
+    editingFriendId.value = target?.id ?? null;
+    Object.assign(form, {
+      name: target?.name ?? "",
+      siteUrl: target?.siteUrl ?? "",
+      avatarUrl: target?.avatarUrl ?? "",
+      rssUrl: target?.rssUrl ?? "",
+      description: target?.description ?? "",
+      status: target?.status ?? "approved",
+    });
     dialogOpen.value = true;
-  }
-
-  function openEditDialog(f: FriendDTO) {
-    editingFriendId.value = f.id;
-    form.name = f.name;
-    form.siteUrl = f.siteUrl;
-    form.avatarUrl = f.avatarUrl;
-    form.rssUrl = f.rssUrl ?? "";
-    form.description = f.description;
-    form.status = f.status;
-    dialogOpen.value = true;
-  }
+  };
+  const openCreateDialog = () => resetForm();
+  const openEditDialog = (f: FriendDTO) => resetForm(f);
 
   async function saveFriend() {
     if (savingFriend.value) return;

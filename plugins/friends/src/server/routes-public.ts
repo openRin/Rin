@@ -19,6 +19,7 @@ import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "@openrin/server/se
 import { enqueueTask } from "@openrin/server/task-queue";
 import { safeJsonParse } from "@openrin/server/utils";
 import { fetchFriendsPageFast } from "./fast-reader.ts";
+import { MAX_FRIEND_AVATAR_BYTES } from "./friends-avatar-ops.ts";
 import { resolveNextAppendRankKey } from "./friends-reorder.ts";
 import type { StoredFriendsConfig } from "./settings.ts";
 
@@ -58,8 +59,6 @@ export function validateAvatarUrl(raw: string): string {
   throw new AppError("VALIDATION_ERROR", 400, "users.invalidAvatarUrl");
 }
 
-const MAX_PUBLIC_AVATAR_BYTES = 2 * 1024 * 1024;
-
 export function createPublicFriendsRoutes(
   getTurnstile?: () => TurnstileService | undefined,
   emit?: PluginRuntimeContext["emit"],
@@ -77,74 +76,47 @@ export function createPublicFriendsRoutes(
     async (c) => {
       const db = c.get("db");
       const user = c.get("user");
-      const contentType = c.req.header("content-type") ?? "";
-      const isMultipart = contentType.includes("multipart/form-data");
+      const isMultipart = (c.req.header("content-type") ?? "").includes("multipart/form-data");
 
-      let name = "";
-      let description = "";
-      let siteUrlRaw = "";
-      let avatarUrlRaw = "";
-      let rssUrlRaw: string | null = null;
-      let turnstileToken = "";
+      let candidate: unknown;
       let avatarFile: File | null = null;
-
       if (isMultipart) {
         const contentLength = Number.parseInt(c.req.header("content-length") ?? "", 10);
         if (
           Number.isFinite(contentLength) &&
-          contentLength > MAX_PUBLIC_AVATAR_BYTES + 256 * 1024
+          contentLength > MAX_FRIEND_AVATAR_BYTES + 256 * 1024
         ) {
           throw new AppError("VALIDATION_ERROR", 400, "media.fileSizeRange");
         }
         const body = await c.req.parseBody();
         const strField = (val: unknown) => (typeof val === "string" ? val.trim() : "");
-        name = strField(body.name);
-        description = strField(body.description);
-        siteUrlRaw = strField(body.siteUrl);
-        avatarUrlRaw = strField(body.avatarUrl);
-        rssUrlRaw = strField(body.rssUrl) || null;
-        turnstileToken = strField(body.turnstileToken);
         if (body.avatarFile instanceof File && body.avatarFile.size > 0) {
           avatarFile = body.avatarFile;
         }
-
-        const parsed = v.safeParse(ApplyFriendSchema, {
-          name,
-          description,
-          siteUrl: siteUrlRaw,
-          avatarUrl: avatarFile ? "/blob/pending" : avatarUrlRaw,
-          rssUrl: rssUrlRaw,
-          turnstileToken,
-        });
-        if (!parsed.success) {
-          return validationErrorResponse(c, "friends.invalidApplyPayload", parsed.issues);
-        }
-        name = parsed.output.name;
-        description = parsed.output.description;
-        siteUrlRaw = parsed.output.siteUrl;
-        rssUrlRaw = parsed.output.rssUrl ?? null;
-        turnstileToken = parsed.output.turnstileToken;
+        candidate = {
+          name: strField(body.name),
+          description: strField(body.description),
+          siteUrl: strField(body.siteUrl),
+          avatarUrl: avatarFile ? "/blob/pending" : strField(body.avatarUrl),
+          rssUrl: strField(body.rssUrl) || null,
+          turnstileToken: strField(body.turnstileToken),
+        };
       } else {
-        let jsonBody: unknown;
         try {
-          jsonBody = await c.req.json();
+          candidate = await c.req.json();
         } catch {
           throw new AppError("VALIDATION_ERROR", 400, "friends.invalidApplyPayload");
         }
-        const parsed = v.safeParse(ApplyFriendSchema, jsonBody);
-        if (!parsed.success) {
-          return validationErrorResponse(c, "friends.invalidApplyPayload", parsed.issues);
-        }
-        name = parsed.output.name;
-        description = parsed.output.description;
-        siteUrlRaw = parsed.output.siteUrl;
-        avatarUrlRaw = parsed.output.avatarUrl;
-        rssUrlRaw = parsed.output.rssUrl ?? null;
-        turnstileToken = parsed.output.turnstileToken;
       }
 
-      const siteUrl = validateHttpUrl(siteUrlRaw);
-      const rssUrl = rssUrlRaw ? validateHttpUrl(rssUrlRaw) : null;
+      const parsed = v.safeParse(ApplyFriendSchema, candidate);
+      if (!parsed.success) {
+        return validationErrorResponse(c, "friends.invalidApplyPayload", parsed.issues);
+      }
+      const { name, description, turnstileToken } = parsed.output;
+      const siteUrl = validateHttpUrl(parsed.output.siteUrl);
+      const rssUrl = parsed.output.rssUrl ? validateHttpUrl(parsed.output.rssUrl) : null;
+      const avatarUrlRaw = parsed.output.avatarUrl;
       const isAdmin = user?.role === "admin";
 
       const settingKeys = [
@@ -195,7 +167,7 @@ export function createPublicFriendsRoutes(
                   DEFAULT_STORAGE_S3,
                 ),
                 deferDbInsert: true,
-                maxBytes: MAX_PUBLIC_AVATAR_BYTES,
+                maxBytes: MAX_FRIEND_AVATAR_BYTES,
                 verifyMagicBytes: true,
               },
             } as never,

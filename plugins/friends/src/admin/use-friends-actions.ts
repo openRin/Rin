@@ -13,8 +13,7 @@ import {
   X,
 } from "lucide-vue-next";
 import type { Ref } from "vue";
-import { friendsApi } from "./api.ts";
-import { recompressAvatarsInBrowser } from "./avatar-compress-browser.ts";
+import { collectUpdatedAvatarUrls, friendsApi } from "./api.ts";
 import { extractHostedAvatarPrefixes, isExternalAvatarUrl } from "./avatar-url.ts";
 
 export { extractHostedAvatarPrefixes, isExternalAvatarUrl };
@@ -87,25 +86,57 @@ export function useFriendsActions(opts: {
     });
   }
 
-  async function confirmBatchAction(action: "reject" | "delete") {
-    const ok = await confirmDialog({
-      title: t(
-        action === "reject"
-          ? "adminConfirm.batchRejectFriendsTitle"
-          : "adminConfirm.batchDeleteFriendsTitle",
-      ),
-      description: t(
-        action === "reject"
-          ? "adminConfirm.batchRejectFriendsDesc"
-          : "adminConfirm.batchDeleteFriendsDesc",
-        { count: batch.selectedCount.value },
-      ),
-      confirmLabel: t(
-        action === "reject" ? "adminFriends.batchReject" : "adminFriends.batchDelete",
-      ),
+  type FriendsTKey = Parameters<typeof t>[0];
+  const confirmDanger = (
+    titleKey: FriendsTKey,
+    descKey: FriendsTKey,
+    confirmKey: FriendsTKey,
+    params: Record<string, string | number>,
+  ) =>
+    confirmDialog({
+      title: t(titleKey),
+      description: t(descKey, params),
+      confirmLabel: t(confirmKey),
       cancelLabel: t("common.cancel"),
       tone: "danger",
     });
+
+  function applyAvatarUpdates(updatedUrls: Map<number, string>) {
+    if (updatedUrls.size === 0) return;
+    items.value = items.value.map((item) =>
+      updatedUrls.has(item.id) ? { ...item, avatarUrl: updatedUrls.get(item.id)! } : item,
+    );
+  }
+
+  function toastAvatarSummary(opts: {
+    doneCount: number;
+    skippedCount: number;
+    failedCount: number;
+    noneText: string;
+    summaryText: string;
+    skippedKey: FriendsTKey;
+    failedKey: FriendsTKey;
+  }) {
+    if (opts.doneCount === 0 && opts.failedCount === 0) {
+      toast.info(opts.noneText);
+    } else if (opts.doneCount > 0) {
+      const parts = [opts.summaryText];
+      if (opts.skippedCount > 0) parts.push(t(opts.skippedKey, { count: opts.skippedCount }));
+      if (opts.failedCount > 0) parts.push(t(opts.failedKey, { count: opts.failedCount }));
+      toast.success(parts.join("，"));
+    } else {
+      toast.error(t(opts.failedKey, { count: opts.failedCount }));
+    }
+  }
+
+  async function confirmBatchAction(action: "reject" | "delete") {
+    const isReject = action === "reject";
+    const ok = await confirmDanger(
+      isReject ? "adminConfirm.batchRejectFriendsTitle" : "adminConfirm.batchDeleteFriendsTitle",
+      isReject ? "adminConfirm.batchRejectFriendsDesc" : "adminConfirm.batchDeleteFriendsDesc",
+      isReject ? "adminFriends.batchReject" : "adminFriends.batchDelete",
+      { count: batch.selectedCount.value },
+    );
     if (ok) await runBatchFriends(action);
   }
 
@@ -119,30 +150,17 @@ export function useFriendsActions(opts: {
         toast.info(t("adminFriends.localizeQueued", { count: res.queuedCount ?? ids.length }));
         return;
       }
-      const updatedUrls = new Map(
-        res.results
-          .filter((item) => item.status === "localized" && item.avatarUrl)
-          .map((item) => [item.id, item.avatarUrl!]),
-      );
-      if (updatedUrls.size > 0) {
-        items.value = items.value.map((item) =>
-          updatedUrls.has(item.id) ? { ...item, avatarUrl: updatedUrls.get(item.id)! } : item,
-        );
-      }
+      applyAvatarUpdates(collectUpdatedAvatarUrls(res.results, "localized"));
       if (clearBatchSelection) batch.clearSelection();
-
-      if (res.localizedCount === 0 && res.failedCount === 0) {
-        toast.info(t("adminFriends.localizeNoneNeeded"));
-      } else if (res.localizedCount > 0) {
-        const parts = [t("adminFriends.localizeSummary", { localized: res.localizedCount })];
-        if (res.skippedCount > 0)
-          parts.push(t("adminFriends.localizeSkipped", { count: res.skippedCount }));
-        if (res.failedCount > 0)
-          parts.push(t("adminFriends.localizeFailed", { count: res.failedCount }));
-        toast.success(parts.join("，"));
-      } else {
-        toast.error(t("adminFriends.localizeFailed", { count: res.failedCount }));
-      }
+      toastAvatarSummary({
+        doneCount: res.localizedCount,
+        skippedCount: res.skippedCount,
+        failedCount: res.failedCount,
+        noneText: t("adminFriends.localizeNoneNeeded"),
+        summaryText: t("adminFriends.localizeSummary", { localized: res.localizedCount }),
+        skippedKey: "adminFriends.localizeSkipped",
+        failedKey: "adminFriends.localizeFailed",
+      });
     } catch (err) {
       toastApiError(err, t("common.error"));
     } finally {
@@ -162,12 +180,13 @@ export function useFriendsActions(opts: {
         return;
       }
 
-      let compressedCount = 0;
-      let skippedCount = 0;
-      let failedCount = 0;
-      let savedBytes = 0;
-      let updatedUrls = new Map<number, string>();
-
+      let outcome: {
+        compressedCount: number;
+        skippedCount: number;
+        failedCount: number;
+        savedBytes: number;
+        updatedUrls: Map<number, string>;
+      };
       if (res.mode === "browser") {
         const targets = res.targets ?? [];
         if (targets.length === 0) {
@@ -175,48 +194,33 @@ export function useFriendsActions(opts: {
           return;
         }
         compressProgress.value = { done: 0, total: targets.length };
-        const browserRes = await recompressAvatarsInBrowser(targets, (done, total) => {
+        const { recompressAvatarsInBrowser } = await import("./avatar-compress-browser.ts");
+        outcome = await recompressAvatarsInBrowser(targets, (done, total) => {
           compressProgress.value = { done, total };
         });
-        compressedCount = browserRes.compressedCount;
-        skippedCount = browserRes.skippedCount;
-        failedCount = browserRes.failedCount;
-        savedBytes = browserRes.savedBytes;
-        updatedUrls = browserRes.updatedUrls;
       } else {
-        compressedCount = res.compressedCount ?? 0;
-        skippedCount = res.skippedCount ?? 0;
-        failedCount = res.failedCount ?? 0;
-        savedBytes = res.savedBytes ?? 0;
-        updatedUrls = new Map(
-          (res.items ?? [])
-            .filter((item) => item.status === "compressed" && item.avatarUrl)
-            .map((item) => [item.id, item.avatarUrl!]),
-        );
+        outcome = {
+          compressedCount: res.compressedCount ?? 0,
+          skippedCount: res.skippedCount ?? 0,
+          failedCount: res.failedCount ?? 0,
+          savedBytes: res.savedBytes ?? 0,
+          updatedUrls: collectUpdatedAvatarUrls(res.items ?? [], "compressed"),
+        };
       }
 
-      if (updatedUrls.size > 0) {
-        items.value = items.value.map((item) =>
-          updatedUrls.has(item.id) ? { ...item, avatarUrl: updatedUrls.get(item.id)! } : item,
-        );
-      }
-
-      if (compressedCount === 0 && failedCount === 0) {
-        toast.info(t("adminFriends.compressNoneNeeded"));
-      } else if (compressedCount > 0) {
-        const parts = [
-          t("adminFriends.compressSummary", { count: compressedCount, kb: formatKb(savedBytes) }),
-        ];
-        if (skippedCount > 0) {
-          parts.push(t("adminFriends.compressSkipped", { count: skippedCount }));
-        }
-        if (failedCount > 0) {
-          parts.push(t("adminFriends.compressFailed", { count: failedCount }));
-        }
-        toast.success(parts.join("，"));
-      } else {
-        toast.error(t("adminFriends.compressFailed", { count: failedCount }));
-      }
+      applyAvatarUpdates(outcome.updatedUrls);
+      toastAvatarSummary({
+        doneCount: outcome.compressedCount,
+        skippedCount: outcome.skippedCount,
+        failedCount: outcome.failedCount,
+        noneText: t("adminFriends.compressNoneNeeded"),
+        summaryText: t("adminFriends.compressSummary", {
+          count: outcome.compressedCount,
+          kb: formatKb(outcome.savedBytes),
+        }),
+        skippedKey: "adminFriends.compressSkipped",
+        failedKey: "adminFriends.compressFailed",
+      });
     } catch (err) {
       toastApiError(err, t("common.error"));
     } finally {
@@ -293,13 +297,12 @@ export function useFriendsActions(opts: {
         tone: "danger",
         separatorBefore: needsDangerSeparator,
         onSelect: async () => {
-          const ok = await confirmDialog({
-            title: t("adminConfirm.rejectFriendTitle"),
-            description: t("adminConfirm.rejectFriendDesc", { name: f.name }),
-            confirmLabel: t("adminFriends.reject"),
-            cancelLabel: t("common.cancel"),
-            tone: "danger",
-          });
+          const ok = await confirmDanger(
+            "adminConfirm.rejectFriendTitle",
+            "adminConfirm.rejectFriendDesc",
+            "adminFriends.reject",
+            { name: f.name },
+          );
           if (ok) await setStatus(f.id, "rejected");
         },
       });
@@ -312,13 +315,12 @@ export function useFriendsActions(opts: {
       tone: "danger",
       separatorBefore: needsDangerSeparator,
       onSelect: async () => {
-        const ok = await confirmDialog({
-          title: t("adminConfirm.deleteFriendTitle"),
-          description: t("adminConfirm.deleteFriendDesc", { name: f.name }),
-          confirmLabel: t("common.delete"),
-          cancelLabel: t("common.cancel"),
-          tone: "danger",
-        });
+        const ok = await confirmDanger(
+          "adminConfirm.deleteFriendTitle",
+          "adminConfirm.deleteFriendDesc",
+          "common.delete",
+          { name: f.name },
+        );
         if (ok) {
           const removed = await optimisticRemove(f.id, () => friendsApi.deleteFriend(f.id), {
             fallbackError: t("common.error"),

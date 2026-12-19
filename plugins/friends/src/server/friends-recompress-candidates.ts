@@ -1,5 +1,4 @@
 import { readSetting, SETTING_KEYS } from "@openrin/core";
-import { batchStatements, chunkArray } from "@openrin/db";
 import type { RinEnv } from "@openrin/server";
 import { resolveR2Bucket } from "@openrin/server/bindings";
 import { DEFAULT_STORAGE_S3, type StoredStorageConfig } from "@openrin/server/settings-store";
@@ -9,6 +8,7 @@ import {
   FRIEND_AVATAR_RECOMPRESS_SIZE_THRESHOLD,
 } from "../lib/avatar-compress-contracts.ts";
 import { isNonCompressibleAvatarMime, isNonCompressibleAvatarUrl } from "./avatar-compress.ts";
+import { queryInChunks } from "./friends-avatar-ops.ts";
 import { isAlreadyLocalAvatarUrl } from "./friends-avatars.ts";
 
 export interface FriendAvatarRow {
@@ -67,58 +67,40 @@ export async function findRecompressCandidates(
   force: boolean,
 ): Promise<{ candidates: RecompressCandidate[]; s3Cfg: StoredStorageConfig }> {
   const uniqueIds = ids ? [...new Set(ids)] : [];
-  const friendStmts =
+  const [friendRows, s3Cfg] = await Promise.all([
     uniqueIds.length > 0
-      ? chunkArray(uniqueIds, 80).map((chunk) =>
-          rawDb
-            .prepare(
-              `SELECT id, name, avatar_url FROM friends WHERE id IN (${chunk.map(() => "?").join(", ")})`,
-            )
-            .bind(...chunk),
+      ? queryInChunks<FriendAvatarRow>(
+          rawDb,
+          "SELECT id, name, avatar_url FROM friends WHERE id IN",
+          uniqueIds,
         )
-      : [rawDb.prepare("SELECT id, name, avatar_url FROM friends")];
-
-  const [friendResults, s3Cfg] = await Promise.all([
-    batchStatements(rawDb, friendStmts, 50),
+      : rawDb
+          .prepare("SELECT id, name, avatar_url FROM friends")
+          .all<FriendAvatarRow>()
+          .then((res) => res.results ?? []),
     readSetting<StoredStorageConfig>(db, SETTING_KEYS.STORAGE_S3, DEFAULT_STORAGE_S3),
   ]);
 
-  const localFriends: FriendAvatarRow[] = [];
-  for (const res of friendResults) {
-    for (const row of (res?.results ?? []) as FriendAvatarRow[]) {
-      if (
-        row.avatar_url &&
-        isAlreadyLocalAvatarUrl(row.avatar_url, selfOrigin, s3Cfg.s3AccessHost ?? "") &&
-        !isNonCompressibleAvatarUrl(row.avatar_url)
-      ) {
-        localFriends.push(row);
-      }
-    }
-  }
+  const localFriends = friendRows.filter(
+    (row) =>
+      row.avatar_url &&
+      isAlreadyLocalAvatarUrl(row.avatar_url, selfOrigin, s3Cfg.s3AccessHost ?? "") &&
+      !isNonCompressibleAvatarUrl(row.avatar_url),
+  );
   if (localFriends.length === 0) return { candidates: [], s3Cfg };
 
   const uniqueUrls = [...new Set(localFriends.map((f) => f.avatar_url))];
-  const assetByUrl = new Map<string, MediaAssetAvatarRow>();
+  let assetRows: MediaAssetAvatarRow[];
   try {
-    const assetResults = await batchStatements(
+    assetRows = await queryInChunks<MediaAssetAvatarRow>(
       rawDb,
-      chunkArray(uniqueUrls, 80).map((chunk) =>
-        rawDb
-          .prepare(
-            `SELECT id, key, url, mime_type, size_bytes, width, height FROM media_assets WHERE url IN (${chunk.map(() => "?").join(", ")})`,
-          )
-          .bind(...chunk),
-      ),
-      50,
+      "SELECT id, key, url, mime_type, size_bytes, width, height FROM media_assets WHERE url IN",
+      uniqueUrls,
     );
-    for (const res of assetResults) {
-      for (const row of (res?.results ?? []) as MediaAssetAvatarRow[]) {
-        assetByUrl.set(row.url, row);
-      }
-    }
   } catch {
     return { candidates: [], s3Cfg };
   }
+  const assetByUrl = new Map(assetRows.map((row) => [row.url, row]));
 
   const candidates: RecompressCandidate[] = [];
   for (const friend of localFriends) {

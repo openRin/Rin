@@ -61,6 +61,35 @@ function buildReorderedList<T extends { id: number }>(
   return others;
 }
 
+function assertReorderTargets<T extends { id: number }>(
+  rows: T[],
+  id: number,
+  beforeId: number | null,
+  afterId: number | null,
+): T {
+  const target = rows.find((r) => r.id === id);
+  if (!target) throw new AppError("NOT_FOUND", 404, "friends.notFound");
+  if (
+    (beforeId !== null && !rows.some((r) => r.id === beforeId)) ||
+    (afterId !== null && !rows.some((r) => r.id === afterId))
+  ) {
+    throw new AppError("VALIDATION_ERROR", 400, "friends.invalidPayload");
+  }
+  return target;
+}
+
+async function commitRebalance(
+  db: RinDatabase,
+  updateStmts: D1PreparedStatement[],
+  nowIso: string,
+): Promise<number> {
+  updateStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
+  const results = await batchStatements(db, updateStmts, REBALANCE_BATCH_CHUNK);
+  return parseCacheEpochFromBatchResult(
+    results[results.length - 1] as D1Result<{ value_json?: string }>,
+  );
+}
+
 async function reorderFriendLegacy(
   db: RinDatabase,
   input: ReorderFriendInput,
@@ -76,18 +105,7 @@ async function reorderFriendLegacy(
     id: r.id,
     sort_order: Number(r.sort_order ?? 0),
   }));
-
-  const target = rows.find((r) => r.id === id);
-  if (!target) {
-    throw new AppError("NOT_FOUND", 404, "friends.notFound");
-  }
-  if (beforeId !== null && !rows.some((r) => r.id === beforeId)) {
-    throw new AppError("VALIDATION_ERROR", 400, "friends.invalidPayload");
-  }
-  if (afterId !== null && !rows.some((r) => r.id === afterId)) {
-    throw new AppError("VALIDATION_ERROR", 400, "friends.invalidPayload");
-  }
-
+  const target = assertReorderTargets(rows, id, beforeId, afterId);
   const ordered = buildReorderedList(rows, target, beforeId, afterId);
   const nowIso = new Date().toISOString();
   const updateStmts: D1PreparedStatement[] = [];
@@ -101,11 +119,7 @@ async function reorderFriendLegacy(
       );
     }
   }
-  updateStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
-  const results = await batchStatements(db, updateStmts, REBALANCE_BATCH_CHUNK);
-  const cacheEpoch = parseCacheEpochFromBatchResult(
-    results[results.length - 1] as D1Result<{ value_json?: string }>,
-  );
+  const cacheEpoch = await commitRebalance(db, updateStmts, nowIso);
   return { ok: true, id, rankKey: "", rebalanced: true, cacheEpoch };
 }
 
@@ -132,22 +146,11 @@ export async function reorderFriend(
       .all<RankRow>();
     rows = listRes.results ?? [];
   } catch (err) {
-    if (isMissingRankKeyError(err)) {
-      return reorderFriendLegacy(db, input);
-    }
+    if (isMissingRankKeyError(err)) return reorderFriendLegacy(db, input);
     throw err;
   }
 
-  const target = rows.find((r) => r.id === id);
-  if (!target) {
-    throw new AppError("NOT_FOUND", 404, "friends.notFound");
-  }
-  if (beforeId !== null && !rows.some((r) => r.id === beforeId)) {
-    throw new AppError("VALIDATION_ERROR", 400, "friends.invalidPayload");
-  }
-  if (afterId !== null && !rows.some((r) => r.id === afterId)) {
-    throw new AppError("VALIDATION_ERROR", 400, "friends.invalidPayload");
-  }
+  const target = assertReorderTargets(rows, id, beforeId, afterId);
 
   let needsRebalance = false;
   for (let i = 0; i < rows.length; i += 1) {
@@ -216,11 +219,6 @@ export async function reorderFriend(
     }
   }
 
-  updateStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
-  const results = await batchStatements(db, updateStmts, REBALANCE_BATCH_CHUNK);
-  const cacheEpoch = parseCacheEpochFromBatchResult(
-    results[results.length - 1] as D1Result<{ value_json?: string }>,
-  );
-
+  const cacheEpoch = await commitRebalance(db, updateStmts, nowIso);
   return { ok: true, id, rankKey: assignedKey, rebalanced: true, cacheEpoch };
 }
