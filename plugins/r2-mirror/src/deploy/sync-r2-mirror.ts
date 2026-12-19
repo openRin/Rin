@@ -13,12 +13,22 @@ export {
   type TriggerDeployRefreshResult,
   triggerDeployMirrorRefreshIfNeeded,
 } from "./lib-r2-deploy-refresh.ts";
+
+import {
+  buildMirrorZoneCacheRule,
+  buildMirrorZoneTransformRules,
+  ensureMirrorZoneRules,
+  type MirrorZoneRulePayload,
+  normalizeExtraWorkerRoutes,
+} from "./lib-r2-zone-rules.ts";
+
 export {
   buildMirrorZoneCacheRule,
   buildMirrorZoneTransformRules,
   ensureMirrorZoneRules,
   type MirrorZoneRulePayload,
-} from "./lib-r2-zone-rules.ts";
+  normalizeExtraWorkerRoutes,
+};
 
 export interface MirrorConfigResolution {
   mirrorDomains: string[];
@@ -88,16 +98,25 @@ export function inferZoneName(domain: string): string {
 export function buildMirrorWorkerRoutes(
   domains: readonly string[],
   zoneNameOverride?: string,
+  extraWorkerRoutes?: readonly string[],
 ): Array<{ pattern: string; zone_name: string }> {
+  const extras = normalizeExtraWorkerRoutes(extraWorkerRoutes);
   return domains.flatMap((d) => {
     const host = d.trim();
     const zone_name = zoneNameOverride || inferZoneName(host);
-    return [
+    const routes: Array<{ pattern: string; zone_name: string }> = [
       { pattern: `${host}/api/*`, zone_name },
       { pattern: `${host}/blob/*`, zone_name },
       { pattern: `${host}/assets/*`, zone_name },
       { pattern: `${host}/fonts/*`, zone_name },
       { pattern: `${host}/admin/*`, zone_name },
     ];
+    for (const route of extras) {
+      routes.push({
+        pattern: route.endsWith("/") ? `${host}${route}*` : `${host}${route}`,
+        zone_name,
+      });
+    }
+    return routes;
   });
 }

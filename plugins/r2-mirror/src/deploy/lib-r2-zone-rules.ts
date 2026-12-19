@@ -8,25 +8,52 @@ export interface MirrorZoneRulePayload {
 
 const RIN_RULE_TAG = "[rin-mirror]";
 
-const EXCLUDE_WORKER_PREFIXES = [
-  'not starts_with(http.request.uri.path, "/api/")',
-  'not starts_with(http.request.uri.path, "/blob/")',
-  'not starts_with(http.request.uri.path, "/admin/")',
-  'not starts_with(http.request.uri.path, "/assets/")',
-  'not starts_with(http.request.uri.path, "/fonts/")',
-].join(" and ");
+const CORE_WORKER_PREFIXES = ["/api/", "/blob/", "/admin/", "/assets/", "/fonts/"] as const;
+const EXTRA_WORKER_ROUTE_RE = /^\/[a-zA-Z0-9/_-]+$/;
+
+export function normalizeExtraWorkerRoutes(routes?: readonly string[]): string[] {
+  if (!routes || routes.length === 0) return [];
+  const out = new Set<string>();
+  for (const raw of routes) {
+    if (typeof raw !== "string") continue;
+    const trimmed = raw.trim();
+    if (!trimmed || !EXTRA_WORKER_ROUTE_RE.test(trimmed)) continue;
+    if (trimmed.includes("..") || trimmed.includes("//")) continue;
+    if (CORE_WORKER_PREFIXES.some((prefix) => trimmed.startsWith(prefix))) continue;
+    out.add(trimmed);
+  }
+  return [...out];
+}
+
+function buildExcludeWorkerExpression(extraWorkerRoutes?: readonly string[]): string {
+  const clauses = CORE_WORKER_PREFIXES.map(
+    (prefix) => `not starts_with(http.request.uri.path, "${prefix}")`,
+  );
+  for (const route of normalizeExtraWorkerRoutes(extraWorkerRoutes)) {
+    clauses.push(
+      route.endsWith("/")
+        ? `not starts_with(http.request.uri.path, "${route}")`
+        : `http.request.uri.path ne "${route}"`,
+    );
+  }
+  return clauses.join(" and ");
+}
 
 function buildHostCondition(domains: readonly string[]): string {
   const quoted = domains.map((d) => `"${d.trim()}"`).join(" ");
   return `http.host in {${quoted}}`;
 }
 
-export function buildMirrorZoneTransformRules(domains: readonly string[]): MirrorZoneRulePayload[] {
+export function buildMirrorZoneTransformRules(
+  domains: readonly string[],
+  extraWorkerRoutes?: readonly string[],
+): MirrorZoneRulePayload[] {
   const hostCond = buildHostCondition(domains);
+  const excludeExpr = buildExcludeWorkerExpression(extraWorkerRoutes);
   return [
     {
       description: `${RIN_RULE_TAG} Trailing slash index.html rewrite`,
-      expression: `(${hostCond} and ${EXCLUDE_WORKER_PREFIXES} and ends_with(http.request.uri.path, "/"))`,
+      expression: `(${hostCond} and ${excludeExpr} and ends_with(http.request.uri.path, "/"))`,
       action: "rewrite",
       action_parameters: {
         uri: { path: { expression: 'concat(http.request.uri.path, "index.html")' } },
@@ -35,7 +62,7 @@ export function buildMirrorZoneTransformRules(domains: readonly string[]): Mirro
     },
     {
       description: `${RIN_RULE_TAG} Clean URL index.html rewrite`,
-      expression: `(${hostCond} and ${EXCLUDE_WORKER_PREFIXES} and not ends_with(http.request.uri.path, "/") and not (http.request.uri.path contains "."))`,
+      expression: `(${hostCond} and ${excludeExpr} and not ends_with(http.request.uri.path, "/") and not (http.request.uri.path contains "."))`,
       action: "rewrite",
       action_parameters: {
         uri: { path: { expression: 'concat(http.request.uri.path, "/index.html")' } },
@@ -45,11 +72,15 @@ export function buildMirrorZoneTransformRules(domains: readonly string[]): Mirro
   ];
 }
 
-export function buildMirrorZoneCacheRule(domains: readonly string[]): MirrorZoneRulePayload {
+export function buildMirrorZoneCacheRule(
+  domains: readonly string[],
+  extraWorkerRoutes?: readonly string[],
+): MirrorZoneRulePayload {
   const hostCond = buildHostCondition(domains);
+  const excludeExpr = buildExcludeWorkerExpression(extraWorkerRoutes);
   return {
     description: `${RIN_RULE_TAG} Cache static R2 mirror HTML and feeds`,
-    expression: `(${hostCond} and ${EXCLUDE_WORKER_PREFIXES})`,
+    expression: `(${hostCond} and ${excludeExpr})`,
     action: "set_cache_settings",
     action_parameters: {
       cache: true,
@@ -110,6 +141,7 @@ export async function ensureMirrorZoneRules(params: {
   zoneId: string;
   apiToken: string;
   domains: readonly string[];
+  extraWorkerRoutes?: readonly string[];
   fetchImpl?: typeof fetch;
 }): Promise<void> {
   const fetchImpl = params.fetchImpl ?? fetch;
@@ -117,14 +149,14 @@ export async function ensureMirrorZoneRules(params: {
     zoneId: params.zoneId,
     apiToken: params.apiToken,
     phase: "http_request_transform",
-    rinRules: buildMirrorZoneTransformRules(params.domains),
+    rinRules: buildMirrorZoneTransformRules(params.domains, params.extraWorkerRoutes),
     fetchImpl,
   });
   await upsertPhaseRules({
     zoneId: params.zoneId,
     apiToken: params.apiToken,
     phase: "http_request_cache_settings",
-    rinRules: [buildMirrorZoneCacheRule(params.domains)],
+    rinRules: [buildMirrorZoneCacheRule(params.domains, params.extraWorkerRoutes)],
     fetchImpl,
   });
 }

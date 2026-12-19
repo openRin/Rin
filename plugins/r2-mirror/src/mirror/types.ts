@@ -52,15 +52,17 @@ export interface MirrorSyncResult {
 }
 
 export interface MirrorMutationHint {
-  scope: "none" | "entry" | "comment" | "moments" | "friends" | "full";
+  scope: "none" | "entry" | "comment" | "moments" | "friends" | "plugin" | "full";
   entryId?: number;
   entryIds?: number[];
+  pluginId?: string;
 }
 
 export interface MirrorManifest {
   epoch: number;
   keys: string[];
   entryKeys: Record<string, string[]>;
+  pluginKeys?: Record<string, string[]>;
   hashes?: Record<string, string>;
 }
 
@@ -95,6 +97,7 @@ export interface MirrorJobPlan {
   writtenKeys: string[];
   baseKeys: string[];
   entryKeys: Record<string, string[]>;
+  pluginKeys?: Record<string, string[]>;
   prevHashes?: Record<string, string>;
   r2Cache?: R2CacheConfig;
   totalChunks?: number;

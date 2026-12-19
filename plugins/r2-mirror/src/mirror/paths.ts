@@ -62,11 +62,20 @@ function parsePositiveIdList(raw: string): number[] {
   return ids;
 }
 
+const PLUGIN_SCOPE_ID_RE = /^[a-z0-9][a-z0-9-]{1,48}$/;
+
 export function parseCacheScopeHeader(raw: string | null): MirrorMutationHint | null {
   if (!raw) return null;
   const trimmed = raw.trim();
   if (trimmed === "none" || trimmed === "full" || trimmed === "moments" || trimmed === "friends") {
     return { scope: trimmed };
+  }
+  if (trimmed.startsWith("plugin:")) {
+    const pluginId = trimmed.slice(7);
+    if (PLUGIN_SCOPE_ID_RE.test(pluginId)) {
+      return { scope: "plugin", pluginId };
+    }
+    return null;
   }
   if (trimmed.startsWith("entry:")) {
     const ids = parsePositiveIdList(trimmed.slice(6));

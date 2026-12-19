@@ -288,6 +288,7 @@ export async function syncMirrorMutation(
     epoch: plan.epoch,
     keys: [...new Set([...plan.baseKeys, ...writtenKeys, ...unchangedKeys])],
     entryKeys: plan.entryKeys,
+    ...(plan.pluginKeys ? { pluginKeys: plan.pluginKeys } : {}),
     hashes: nextHashes,
   });
   if (plan.scope === "full" && failedKeys.length === 0) {

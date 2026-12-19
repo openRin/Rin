@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import type { PostDeployHookContext } from "@openrin/cli";
 import {
   assertDistinctMirrorBucket,
@@ -6,11 +8,32 @@ import {
   ensureMirrorZoneRules,
   ensureR2Bucket,
   ensureR2CustomDomain,
+  normalizeExtraWorkerRoutes,
   purgeZoneUrls,
   resolveMirrorConfig,
   resolveZoneForDomain,
   triggerDeployMirrorRefreshIfNeeded,
 } from "./sync-r2-mirror.ts";
+
+function resolvePluginWorkerRoutes(ctx: PostDeployHookContext): string[] {
+  const fromCtx = (ctx as PostDeployHookContext & { pluginWorkerRoutes?: readonly string[] })
+    .pluginWorkerRoutes;
+  if (Array.isArray(fromCtx)) {
+    return normalizeExtraWorkerRoutes(fromCtx);
+  }
+  const assetsPath = resolve(ctx.root, ".rin/generated/plugin-assets.json");
+  if (!existsSync(assetsPath)) return [];
+  try {
+    const parsed = JSON.parse(readFileSync(assetsPath, "utf8")) as { workerRoutes?: unknown };
+    return Array.isArray(parsed.workerRoutes)
+      ? normalizeExtraWorkerRoutes(
+          parsed.workerRoutes.filter((item): item is string => typeof item === "string"),
+        )
+      : [];
+  } catch {
+    return [];
+  }
+}
 
 function isPermissionError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
@@ -64,7 +87,12 @@ export async function prepareConfig(ctx: PostDeployHookContext): Promise<void> {
         );
       }
     }
-    distConfig.routes = buildMirrorWorkerRoutes(mirrorDomains, zoneName || undefined);
+    const pluginWorkerRoutes = resolvePluginWorkerRoutes(ctx);
+    distConfig.routes = buildMirrorWorkerRoutes(
+      mirrorDomains,
+      zoneName || undefined,
+      pluginWorkerRoutes,
+    );
     distConfig.vars = {
       ...(distConfig.vars ?? {}),
       SITE_ORIGIN: `https://${mirrorDomains[0]}`,
@@ -174,7 +202,13 @@ export async function postDeploy(ctx: PostDeployHookContext): Promise<string | n
     if (zoneId && apiToken) {
       if (attachedMirrorDomains.length > 0) {
         try {
-          await ensureMirrorZoneRules({ zoneId, apiToken, domains: attachedMirrorDomains });
+          const pluginWorkerRoutes = resolvePluginWorkerRoutes(ctx);
+          await ensureMirrorZoneRules({
+            zoneId,
+            apiToken,
+            domains: attachedMirrorDomains,
+            extraWorkerRoutes: pluginWorkerRoutes,
+          });
           console.log(
             `Updated Cloudflare Zone Transform & Cache Rules for ${attachedMirrorDomains.join(", ")}.`,
           );
