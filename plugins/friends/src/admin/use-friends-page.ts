@@ -16,7 +16,7 @@ import {
   isExternalAvatarUrl,
   useFriendsActions,
 } from "./use-friends-actions.ts";
-import { useFriendsReorder } from "./use-friends-reorder.ts";
+import { computeFriendPage, useFriendsReorder } from "./use-friends-reorder.ts";
 
 export const ADMIN_FRIENDS_PAGE_SIZE = 20;
 
@@ -58,6 +58,9 @@ export function useFriendsPage() {
   const noticeDialogOpen = ref(false);
   const noticeMd = ref("");
   const savingNotice = ref(false);
+
+  const moveDialogOpen = ref(false);
+  const movingFriendId = ref<number | null>(null);
 
   const cachedSettings = coreApi.peekAdminSettings();
   const hostedAvatarPrefixes = ref<string[]>(extractHostedAvatarPrefixes(cachedSettings));
@@ -223,6 +226,48 @@ export function useFriendsPage() {
     }
   }
 
+  const movingFriendIndex = computed(() =>
+    movingFriendId.value === null
+      ? -1
+      : items.value.findIndex((item) => item.id === movingFriendId.value),
+  );
+  const movingFriend = computed(() =>
+    movingFriendIndex.value === -1 ? null : (items.value[movingFriendIndex.value] ?? null),
+  );
+  const movingFriendPosition = computed(() =>
+    movingFriendIndex.value === -1 ? 1 : movingFriendIndex.value + 1,
+  );
+
+  function openMoveDialog(f: FriendDTO) {
+    movingFriendId.value = f.id;
+    moveDialogOpen.value = true;
+  }
+
+  async function moveFriendToIndex(f: FriendDTO, toIndex: number): Promise<boolean> {
+    const fromIndex = items.value.findIndex((item) => item.id === f.id);
+    if (fromIndex === -1 || fromIndex === toIndex) return false;
+    const ok = await reorder.moveFriend(fromIndex, toIndex);
+    if (!ok) return false;
+    const nextPage = computeFriendPage(toIndex, ADMIN_FRIENDS_PAGE_SIZE);
+    if (page.value !== nextPage) goToPage(nextPage);
+    toast.success(t("adminFriends.movedToPosition", { position: toIndex + 1 }));
+    await nextTick();
+    document
+      .getElementById(`friend-${f.id}`)
+      ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    return true;
+  }
+
+  async function submitMoveFriend(targetPosition: number) {
+    const target = movingFriend.value;
+    if (!target) {
+      moveDialogOpen.value = false;
+      return;
+    }
+    const ok = await moveFriendToIndex(target, targetPosition - 1);
+    if (ok) moveDialogOpen.value = false;
+  }
+
   const actions = useFriendsActions({
     t,
     items,
@@ -231,7 +276,10 @@ export function useFriendsPage() {
     compressingAvatars,
     compressProgress,
     hostedAvatarPrefixes,
+    reordering: reorder.reordering,
     openEditDialog,
+    openMoveDialog,
+    moveFriendToIndex,
     setStatus,
     optimisticRemove,
   });
@@ -250,6 +298,10 @@ export function useFriendsPage() {
     noticeDialogOpen,
     noticeMd,
     savingNotice,
+    moveDialogOpen,
+    movingFriend,
+    movingFriendPosition,
+    submitMoveFriend,
     page,
     totalPages,
     items,
