@@ -1,6 +1,32 @@
 import { isMissingTableError } from "@openrin/blog-core/fast-reader";
 import { buildTagPaths, publicPathToR2Key } from "./paths.ts";
-import type { MirrorMutationHint } from "./types.ts";
+import { type MirrorMutationHint, PUBLISHED_SQL, type PublishedEntryRow } from "./types.ts";
+
+export const MIRROR_FULL_ENTRIES_CHUNK_SIZE = 2000;
+
+export async function fetchRemainingPublishedEntries(
+  db: D1Database,
+  firstPage: readonly PublishedEntryRow[],
+  chunkSize = MIRROR_FULL_ENTRIES_CHUNK_SIZE,
+): Promise<PublishedEntryRow[]> {
+  if (firstPage.length < chunkSize) return [...firstPage];
+  const entries: PublishedEntryRow[] = [...firstPage];
+  let lastId = firstPage[firstPage.length - 1]!.id;
+  while (true) {
+    const pageRes = await db
+      .prepare(
+        `SELECT id, slug, type, listed, published_at, updated_at FROM entries WHERE id > ? AND type IN ('post', 'page') AND ${PUBLISHED_SQL} ORDER BY id ASC LIMIT ?`,
+      )
+      .bind(lastId, chunkSize)
+      .all<PublishedEntryRow>();
+    const page = (pageRes.results ?? []) as PublishedEntryRow[];
+    if (page.length === 0) break;
+    for (const row of page) entries.push(row);
+    if (page.length < chunkSize) break;
+    lastId = page[page.length - 1]!.id;
+  }
+  return entries;
+}
 
 export function collectHintEntryIds(hint: MirrorMutationHint): number[] {
   const raw = hint.entryIds?.length ? hint.entryIds : hint.entryId ? [hint.entryId] : [];

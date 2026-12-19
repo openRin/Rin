@@ -21,10 +21,24 @@ interface AdminCommentsListParams {
   offset?: number;
 }
 
+interface AdminCommentEntriesParams {
+  limit?: number;
+  offset?: number;
+}
+
 type AdminCommentsListCache = { items: AdminCommentDTO[]; total?: number };
+type AdminCommentEntriesCache = { items: AdminCommentEntrySummaryDTO[]; total?: number };
 
 const LIST_PREFIX = "/api/v1/admin/comments";
 const ENTRIES_PATH = "/api/v1/admin/comments/entries";
+
+function buildAdminCommentEntriesPath(params?: AdminCommentEntriesParams): string {
+  const qs = new URLSearchParams();
+  if (params?.limit !== undefined) qs.set("limit", String(params.limit));
+  if (params?.offset !== undefined) qs.set("offset", String(params.offset));
+  const str = qs.toString();
+  return str ? `${ENTRIES_PATH}?${str}` : ENTRIES_PATH;
+}
 
 function buildAdminCommentsPath(params?: AdminCommentsListParams): string {
   const qs = new URLSearchParams();
@@ -101,12 +115,17 @@ export const commentsApi = {
     return cachedGet(buildAdminCommentsPath(params), force);
   },
 
-  peekAdminCommentEntries(): { items: AdminCommentEntrySummaryDTO[] } | undefined {
-    return peekCache<{ items: AdminCommentEntrySummaryDTO[] }>(ENTRIES_PATH);
+  peekAdminCommentEntries(
+    params?: AdminCommentEntriesParams,
+  ): AdminCommentEntriesCache | undefined {
+    return peekCache<AdminCommentEntriesCache>(buildAdminCommentEntriesPath(params));
   },
 
-  listAdminCommentEntries(force = false): Promise<{ items: AdminCommentEntrySummaryDTO[] }> {
-    return cachedGet(ENTRIES_PATH, force);
+  listAdminCommentEntries(
+    params?: AdminCommentEntriesParams,
+    force = false,
+  ): Promise<AdminCommentEntriesCache> {
+    return cachedGet(buildAdminCommentEntriesPath(params), force);
   },
 
   async updateComment(

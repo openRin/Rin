@@ -1,14 +1,12 @@
 <script setup lang="ts">
 import { useAdminI18n } from "@openrin/admin-runtime";
-import { AdminListState, AdminPagination } from "@openrin/admin-ui";
+import { AdminListState } from "@openrin/admin-ui";
 import type { AdminCommentEntrySummaryDTO } from "@openrin/blog-core/contracts";
 import { RinBadge, RinButton, RinCard, RinColumn, RinRow } from "@openrin/ui";
 import { ExternalLink } from "lucide-vue-next";
-import { computed, ref, watch } from "vue";
+import { computed } from "vue";
 import { formatDateTimeInTz } from "../lib/format-time.ts";
 import { resolveBrowserTimeZone } from "./helpers.ts";
-
-const COMMENT_ENTRIES_PAGE_SIZE = 20;
 
 const props = defineProps<{
   loading: boolean;
@@ -24,21 +22,6 @@ const emit = defineEmits<{
 
 const { t } = useAdminI18n();
 const activeTimeZone = computed(() => resolveBrowserTimeZone(props.timezone));
-const page = ref(1);
-const totalPages = computed(() =>
-  Math.max(1, Math.ceil(props.entries.length / COMMENT_ENTRIES_PAGE_SIZE)),
-);
-const pagedEntries = computed(() => {
-  const start = (page.value - 1) * COMMENT_ENTRIES_PAGE_SIZE;
-  return props.entries.slice(start, start + COMMENT_ENTRIES_PAGE_SIZE);
-});
-
-watch(
-  () => props.entries.length,
-  () => {
-    if (page.value > totalPages.value) page.value = totalPages.value;
-  },
-);
 </script>
 
 <template>
@@ -51,7 +34,7 @@ watch(
       :empty-title="t('adminComments.noCommentedEntries')"
     >
       <RinCard
-        v-for="entry in pagedEntries"
+        v-for="entry in entries"
         :key="entry.entryId"
         variant="elevated"
         padding="md"
@@ -93,14 +76,6 @@ watch(
         </RinRow>
       </RinCard>
     </AdminListState>
-
-    <AdminPagination
-      :page="page"
-      :page-size="COMMENT_ENTRIES_PAGE_SIZE"
-      :total="entries.length"
-      :loading="loading"
-      @change="page = $event"
-    />
   </RinColumn>
 </template>
 

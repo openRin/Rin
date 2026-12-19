@@ -22,6 +22,7 @@ import {
 } from "../lib/media-batch-delete.ts";
 import { isBatchMediaCompressJobActive } from "../lib/media-compress-job.ts";
 import { listMediaWithReferenceCountsAndS3 } from "../lib/media-listing.ts";
+import { findUnusedMediaAssetIds } from "../lib/media-unused.ts";
 import { assertNoActiveCompressJob, parseS3Config } from "./storage-helpers.ts";
 
 async function enqueueMediaBatchDelete(
@@ -59,12 +60,21 @@ export function registerMediaAssetRoutes(app: Router<ServerEnv>): void {
     const admin = isAdmin(user.role);
     await assertNoActiveCompressJob(rawDb);
 
-    const { items } = await listMediaWithReferenceCountsAndS3(
+    const { unusedIds: fastUnusedIds, usedFastPath } = await findUnusedMediaAssetIds(
       rawDb,
-      admin ? { limit: 5000 } : { uploaderId: user.id, limit: 5000 },
+      admin ? undefined : { uploaderId: user.id },
     );
-    const unused = items.filter((item) => (item.referenceCount ?? 0) === 0);
-    if (unused.length === 0) {
+    let unusedIds: number[];
+    if (usedFastPath) {
+      unusedIds = fastUnusedIds;
+    } else {
+      const { items } = await listMediaWithReferenceCountsAndS3(
+        rawDb,
+        admin ? { limit: 5000 } : { uploaderId: user.id, limit: 5000 },
+      );
+      unusedIds = items.filter((item) => (item.referenceCount ?? 0) === 0).map((item) => item.id);
+    }
+    if (unusedIds.length === 0) {
       return c.json({
         ok: true,
         deletedCount: 0,
@@ -72,8 +82,6 @@ export function registerMediaAssetRoutes(app: Router<ServerEnv>): void {
         freedBytes: 0,
       } satisfies CleanupUnusedMediaResponse);
     }
-
-    const unusedIds = unused.map((item) => item.id);
     if (unusedIds.length > MEDIA_BATCH_DELETE_CHUNK && resolveTaskQueue(c.env)) {
       await enqueueMediaBatchDelete(c.env, unusedIds, admin, user.id);
       return c.json(
