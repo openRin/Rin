@@ -1,7 +1,9 @@
 import {
+  BLOG_SETTING_KEYS,
   COMMENT_STATUSES,
   type CommentStatus,
   ModerateCommentSchema,
+  type StoredCommentsConfig,
 } from "@openrin/blog-core/contracts";
 import type { InferOutput } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
@@ -13,7 +15,7 @@ import { requirePermission } from "@openrin/server/auth";
 import { resolveTaskQueue } from "@openrin/server/bindings";
 import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
-import { parseIdParam, parseOptionalPagination } from "@openrin/server/utils";
+import { parseIdParam, parseOptionalPagination, safeJsonParse } from "@openrin/server/utils";
 import { enqueueApprovedCommentNotifications } from "./comment-notifications.ts";
 import {
   type AdminCommentRow,
@@ -23,6 +25,7 @@ import {
   sanitizeUrl,
 } from "./mappers.ts";
 import { registerAdminCommentWriteRoutes } from "./routes-admin-create.ts";
+import { DEFAULT_COMMENTS_CONFIG, normalizeCommentsConfig } from "./settings.ts";
 
 export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
   const app = new Router<ServerEnv>();
@@ -78,14 +81,23 @@ export function createAdminCommentsRoutes(emit?: PluginRuntimeContext["emit"]) {
       `FROM comments c INNER JOIN entries e ON c.entry_id = e.id LEFT JOIN users u ON c.user_id = u.id ${whereClause} ` +
       `ORDER BY c.created_at DESC, c.id DESC ${pagination ? "LIMIT ? OFFSET ?" : "LIMIT 200"}`;
 
-    const [countRes, result] = await rawDb.batch([
+    const [countRes, result, cfgRes] = await rawDb.batch([
       rawDb.prepare(countSql).bind(...bindArgs),
       rawDb
         .prepare(listSql)
         .bind(...(pagination ? [...bindArgs, pagination.limit, pagination.offset] : bindArgs)),
+      rawDb
+        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+        .bind(BLOG_SETTING_KEYS.COMMENTS_CONFIG),
     ]);
     const total = Number((countRes?.results?.[0] as { total?: number } | undefined)?.total ?? 0);
-    const items = ((result?.results ?? []) as AdminCommentRow[]).map(mapAdminCommentRow);
+    const cfgRow = cfgRes?.results?.[0] as { value_json?: string } | undefined;
+    const commentsCfg = normalizeCommentsConfig(
+      safeJsonParse<Partial<StoredCommentsConfig>>(cfgRow?.value_json, DEFAULT_COMMENTS_CONFIG),
+    );
+    const items = ((result?.results ?? []) as AdminCommentRow[]).map((r) =>
+      mapAdminCommentRow(r, commentsCfg),
+    );
     return c.json({ items, total });
   });
 

@@ -12,6 +12,8 @@ export interface StoredCommentsConfig {
   notifyOnReply: boolean;
   notifyOnApproval: boolean;
   cooldownSeconds: number;
+  gravatarEnabled?: boolean;
+  gravatarBaseUrl?: string;
 }
 
 export interface MirrorSyncJobDTO {

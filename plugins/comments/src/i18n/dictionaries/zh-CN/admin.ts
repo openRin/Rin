@@ -46,6 +46,12 @@ export const commentsAdmin = {
     commentsCooldownSeconds: "评论冷却间隔（秒）",
     commentsCooldownSecondsDesc:
       "同一访客连续发表评论的最小间隔（填 0 表示关闭，默认 20 秒）。管理员不受此限制。",
+    commentsGravatarEnabled: "为访客评论显示 Gravatar 头像",
+    commentsGravatarEnabledDesc:
+      "根据访客邮箱在服务端计算 MD5 哈希生成头像链接，不会在公开接口中暴露原始邮箱。",
+    commentsGravatarBaseUrl: "Gravatar 头像镜像地址",
+    commentsGravatarBaseUrlDesc:
+      "须为 https:// 地址；默认 https://www.gravatar.com/avatar/，也可填写 https://cravatar.cn/avatar/ 或 https://weavatar.com/avatar/ 等镜像。",
   },
   adminConfirm: {
     deleteCommentTitle: "删除评论",

@@ -3,8 +3,11 @@ import type {
   AdminCommentEntrySummaryDTO,
   CommentDTO,
   CommentStatus,
+  StoredCommentsConfig,
 } from "@openrin/blog-core/contracts";
 import type { TableRow } from "@openrin/db";
+import { resolveCommentAvatar } from "./gravatar.ts";
+import { DEFAULT_COMMENTS_CONFIG } from "./settings.ts";
 
 export interface PublicCommentRow extends TableRow<"comments"> {
   user_display_name: string | null;
@@ -55,13 +58,16 @@ export function sanitizeUrl(raw: string): string | null {
   }
 }
 
-export function mapPublicCommentRow(r: PublicCommentRow): CommentDTO {
+export function mapPublicCommentRow(
+  r: PublicCommentRow,
+  cfg: StoredCommentsConfig = DEFAULT_COMMENTS_CONFIG,
+): CommentDTO {
   return {
     id: r.id,
     entryId: r.entry_id,
     parentId: r.parent_id,
     authorName: r.user_display_name ?? (r.guest_name || "Guest"),
-    authorAvatar: r.user_avatar ?? null,
+    authorAvatar: resolveCommentAvatar(r.user_avatar, r.guest_email, cfg),
     authorWebsite: r.guest_website || null,
     isRegisteredUser: Boolean(r.user_id),
     content: r.content,
@@ -70,7 +76,10 @@ export function mapPublicCommentRow(r: PublicCommentRow): CommentDTO {
   };
 }
 
-export function mapAdminCommentRow(r: AdminCommentRow): AdminCommentDTO {
+export function mapAdminCommentRow(
+  r: AdminCommentRow,
+  cfg: StoredCommentsConfig = DEFAULT_COMMENTS_CONFIG,
+): AdminCommentDTO {
   return {
     id: r.id,
     entryId: r.entry_id,
@@ -79,7 +88,7 @@ export function mapAdminCommentRow(r: AdminCommentRow): AdminCommentDTO {
     entryType: r.entry_type ?? "post",
     parentId: r.parent_id,
     authorName: r.user_display_name ?? (r.guest_name || "Guest"),
-    authorAvatar: r.user_avatar ?? null,
+    authorAvatar: resolveCommentAvatar(r.user_avatar, r.guest_email, cfg),
     authorWebsite: r.guest_website || null,
     guestEmail: r.guest_email,
     isRegisteredUser: Boolean(r.user_id),

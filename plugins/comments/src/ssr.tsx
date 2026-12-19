@@ -1,11 +1,27 @@
 /** @jsxImportSource @openrin/jsx */
-import type { CommentDTO, CommentStatus } from "@openrin/blog-core/contracts";
+import {
+  BLOG_SETTING_KEYS,
+  type CommentDTO,
+  type CommentStatus,
+  type StoredCommentsConfig,
+} from "@openrin/blog-core/contracts";
 import { defineSsrPlugin, type SsrRegistryService } from "@openrin/plugin-kernel/ssr";
 import type { ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { registerCommentsPublicI18n } from "./i18n/public.ts";
+import { resolveCommentAvatar } from "./server/gravatar.ts";
+import { DEFAULT_COMMENTS_CONFIG, normalizeCommentsConfig } from "./server/settings.ts";
 import { StaticComments } from "./ssr/StaticComments.tsx";
 
 registerCommentsPublicI18n();
+
+function parseCommentsConfigJson(raw: string | undefined): StoredCommentsConfig {
+  if (!raw) return DEFAULT_COMMENTS_CONFIG;
+  try {
+    return normalizeCommentsConfig(JSON.parse(raw) as Partial<StoredCommentsConfig>);
+  } catch {
+    return DEFAULT_COMMENTS_CONFIG;
+  }
+}
 
 export const commentsSsrPlugin = defineSsrPlugin({
   id: "comments",
@@ -21,9 +37,12 @@ export const commentsSsrPlugin = defineSsrPlugin({
           statements: [
             db
               .prepare(
-                `SELECT c.id, c.entry_id, c.parent_id, c.guest_name, c.guest_website, c.user_id, c.content, c.status, c.created_at, u.display_name AS user_display_name, u.avatar_url AS user_avatar FROM comments c LEFT JOIN users u ON c.user_id = u.id WHERE c.entry_id = ${subQuery} AND c.status = 'approved' ORDER BY c.created_at ASC, c.id ASC`,
+                `SELECT c.id, c.entry_id, c.parent_id, c.guest_name, c.guest_email, c.guest_website, c.user_id, c.content, c.status, c.created_at, u.display_name AS user_display_name, u.avatar_url AS user_avatar FROM comments c LEFT JOIN users u ON c.user_id = u.id WHERE c.entry_id = ${subQuery} AND c.status = 'approved' ORDER BY c.created_at ASC, c.id ASC`,
               )
               .bind(...bindArgs),
+            db
+              .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+              .bind(BLOG_SETTING_KEYS.COMMENTS_CONFIG),
           ],
           parse(results, state) {
             const rows = (results[0]?.results ?? []) as Array<{
@@ -31,6 +50,7 @@ export const commentsSsrPlugin = defineSsrPlugin({
               entry_id: number;
               parent_id: number | null;
               guest_name: string;
+              guest_email: string;
               guest_website: string;
               user_id: number | null;
               content: string;
@@ -39,13 +59,15 @@ export const commentsSsrPlugin = defineSsrPlugin({
               user_display_name: string | null;
               user_avatar: string | null;
             }>;
+            const cfgRow = results[1]?.results?.[0] as { value_json?: string } | undefined;
+            const commentsCfg = parseCommentsConfigJson(cfgRow?.value_json);
             state.comments = rows.map(
               (r): CommentDTO => ({
                 id: r.id,
                 entryId: r.entry_id,
                 parentId: r.parent_id ?? null,
                 authorName: r.user_display_name ?? (r.guest_name || "Guest"),
-                authorAvatar: r.user_avatar ?? null,
+                authorAvatar: resolveCommentAvatar(r.user_avatar, r.guest_email, commentsCfg),
                 authorWebsite: r.guest_website || null,
                 isRegisteredUser: Boolean(r.user_id),
                 content: r.content,

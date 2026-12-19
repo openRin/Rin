@@ -47,6 +47,12 @@ export const commentsAdmin = {
     commentsCooldownSeconds: "コメントのクールダウン間隔（秒）",
     commentsCooldownSecondsDesc:
       "同じ訪問者による連続コメントの最小間隔（0 で無効、デフォルト 20 秒）。管理者は対象外です。",
+    commentsGravatarEnabled: "ゲストコメントに Gravatar アバターを表示",
+    commentsGravatarEnabledDesc:
+      "訪問者のメールアドレスをサーバー側で MD5 ハッシュ化してアバター URL を生成し、元のメールアドレスを公開しません。",
+    commentsGravatarBaseUrl: "Gravatar ミラーベース URL",
+    commentsGravatarBaseUrlDesc:
+      "https:// のみ対応。デフォルトは https://www.gravatar.com/avatar/。https://cravatar.cn/avatar/ や https://weavatar.com/avatar/ などのミラーも指定できます。",
   },
   adminConfirm: {
     deleteCommentTitle: "コメントを削除",

@@ -2,7 +2,9 @@ import {
   AdminCreateCommentSchema,
   type BatchCommentsResponse,
   BatchCommentsSchema,
+  BLOG_SETTING_KEYS,
   type CommentStatus,
+  type StoredCommentsConfig,
 } from "@openrin/blog-core/contracts";
 import type { InferOutput } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
@@ -13,13 +15,16 @@ import type { ServerEnv } from "@openrin/server";
 import { resolveTaskQueue } from "@openrin/server/bindings";
 import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
+import { safeJsonParse } from "@openrin/server/utils";
 import { enqueueApprovedCommentNotifications } from "./comment-notifications.ts";
 import {
   buildCreatedCommentDto,
   insertCommentRow,
   resolveSiteOrigin,
 } from "./comment-write-helpers.ts";
+import { resolveCommentAvatar } from "./gravatar.ts";
 import { sanitizeUrl } from "./mappers.ts";
+import { DEFAULT_COMMENTS_CONFIG, normalizeCommentsConfig } from "./settings.ts";
 
 export function registerAdminCommentWriteRoutes(
   app: Router<ServerEnv>,
@@ -150,6 +155,9 @@ export function registerAdminCommentWriteRoutes(
 
     const lookupStmts: D1PreparedStatement[] = [
       rawDb.prepare("SELECT id, slug FROM entries WHERE id = ? LIMIT 1").bind(input.entryId),
+      rawDb
+        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+        .bind(BLOG_SETTING_KEYS.COMMENTS_CONFIG),
     ];
     if (input.parentId !== null) {
       lookupStmts.push(
@@ -162,8 +170,12 @@ export function registerAdminCommentWriteRoutes(
     if (!(lookupRes[0]?.results?.[0] as { id?: number } | undefined)?.id) {
       throw new AppError("NOT_FOUND", 404, "entries.notFound");
     }
+    const cfgRow = lookupRes[1]?.results?.[0] as { value_json?: string } | undefined;
+    const commentsCfg = normalizeCommentsConfig(
+      safeJsonParse<Partial<StoredCommentsConfig>>(cfgRow?.value_json, DEFAULT_COMMENTS_CONFIG),
+    );
     if (input.parentId !== null) {
-      const parentRow = lookupRes[1]?.results?.[0] as
+      const parentRow = lookupRes[2]?.results?.[0] as
         | { id?: number; entry_id?: number }
         | undefined;
       if (!parentRow?.id || parentRow.entry_id !== input.entryId) {
@@ -207,7 +219,11 @@ export function registerAdminCommentWriteRoutes(
     const dto = buildCreatedCommentDto(
       inserted,
       inserted.guest_name || user.displayName || "Guest",
-      null,
+      resolveCommentAvatar(
+        inserted.user_id === user.id ? user.avatarUrl : null,
+        inserted.guest_email,
+        commentsCfg,
+      ),
       Boolean(inserted.user_id),
     );
     setCacheScope(
