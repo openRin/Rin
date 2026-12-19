@@ -12,6 +12,7 @@ import {
   type FastBatchState,
   formatAutoExcerpt,
   isMissingPasswordColumnError,
+  isMissingPinnedAtColumnError,
   mapEntrySummaryRows,
   PUBLIC_ENTRY_LISTED_SQL,
   PUBLIC_ENTRY_VIEWABLE_SQL,
@@ -35,6 +36,7 @@ export {
   type FastBatchState,
   formatAutoExcerpt,
   isMissingPasswordColumnError,
+  isMissingPinnedAtColumnError,
   PUBLIC_ENTRY_LISTED_SQL,
   PUBLIC_ENTRY_VIEWABLE_SQL,
   type RawEntryListRow,
@@ -95,19 +97,27 @@ export async function fetchPublishedEntriesBatchFast(
       initialHideLocale,
     );
 
+    const buildOrderSql = (prefix: string, includePinnedAtCol: boolean) =>
+      includePinnedAtCol
+        ? `${prefix}pinned DESC, COALESCE(${prefix}pinned_at, ${prefix}published_at, ${prefix}updated_at) DESC, ${prefix}published_at DESC, ${prefix}id DESC`
+        : `${prefix}pinned DESC, ${prefix}published_at DESC, ${prefix}id DESC`;
+
     const buildEntriesWithTrSql = (
       whereSql: string,
       includePasswordCols: boolean,
+      includePinnedAtCol: boolean,
       withHtml: boolean,
     ): string => {
       const passwordCols = includePasswordCols ? ", e.password_hash, e.password_hint" : "";
+      const pinnedAtCol = includePinnedAtCol ? ", e.pinned_at" : "";
       const htmlField = withHtml
         ? ", 'rendered_html', CASE WHEN t.locale = ? OR t.sort_order = 0 THEN t.rendered_html ELSE '' END"
         : "";
-      return `WITH page_entries AS (SELECT e.id, e.slug, e.type, e.status, e.pinned, e.listed, e.cover_image${passwordCols}, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url, COUNT(*) OVER() AS _total FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE ${whereSql} ORDER BY e.pinned DESC, e.published_at DESC, e.id DESC LIMIT ? OFFSET ?) SELECT pe.*, COALESCE((SELECT json_group_array(json_object('entry_id', t.entry_id, 'locale', t.locale, 'title', t.title, 'summary', t.summary, 'ai_summary', t.ai_summary, 'excerpt_text', CASE WHEN TRIM(COALESCE(t.summary, '')) = '' THEN SUBSTR(COALESCE(t.plain_text, ''), 1, 480) ELSE '' END, 'plain_len', COALESCE(LENGTH(t.plain_text), 0), 'plain_bytes', COALESCE(LENGTH(CAST(t.plain_text AS BLOB)), 0), 'sort_order', t.sort_order, 'id', t.id${htmlField})) FROM entry_translations t WHERE t.entry_id = pe.id), '[]') AS _translations_json FROM page_entries pe ORDER BY pe.pinned DESC, pe.published_at DESC, pe.id DESC`;
+      return `WITH page_entries AS (SELECT e.id, e.slug, e.type, e.status, e.pinned${pinnedAtCol}, e.listed, e.cover_image${passwordCols}, e.published_at, e.updated_at, e.author_id, u.username, u.display_name, u.avatar_url, COUNT(*) OVER() AS _total FROM entries e LEFT JOIN users u ON e.author_id = u.id WHERE ${whereSql} ORDER BY ${buildOrderSql("e.", includePinnedAtCol)} LIMIT ? OFFSET ?) SELECT pe.*, COALESCE((SELECT json_group_array(json_object('entry_id', t.entry_id, 'locale', t.locale, 'title', t.title, 'summary', t.summary, 'ai_summary', t.ai_summary, 'excerpt_text', CASE WHEN TRIM(COALESCE(t.summary, '')) = '' THEN SUBSTR(COALESCE(t.plain_text, ''), 1, 480) ELSE '' END, 'plain_len', COALESCE(LENGTH(t.plain_text), 0), 'plain_bytes', COALESCE(LENGTH(CAST(t.plain_text AS BLOB)), 0), 'sort_order', t.sort_order, 'id', t.id${htmlField})) FROM entry_translations t WHERE t.entry_id = pe.id), '[]') AS _translations_json FROM page_entries pe ORDER BY ${buildOrderSql("pe.", includePinnedAtCol)}`;
     };
 
-    const initPageSubQuery = `SELECT e.id FROM entries e WHERE ${initWhereSql} ORDER BY e.pinned DESC, e.published_at DESC, e.id DESC LIMIT ? OFFSET ?`;
+    const buildInitPageSubQuery = (includePinnedAtCol: boolean) =>
+      `SELECT e.id FROM entries e WHERE ${initWhereSql} ORDER BY ${buildOrderSql("e.", includePinnedAtCol)} LIMIT ? OFFSET ?`;
     const initPageBindArgs: (string | number)[] = [...initWhereArgs, limit, offset];
     const canUseSubQuery = initPageBindArgs.length <= 60;
     const initHtmlLocale = sqlPagination?.locale ?? preloadedSite?.i18n.defaultLocale ?? null;
@@ -115,6 +125,7 @@ export async function fetchPublishedEntriesBatchFast(
 
     const buildRtt1Stmts = (
       includePasswordCols: boolean,
+      includePinnedAtCol: boolean,
     ): { stmts: D1PreparedStatement[]; rtt1ContribCounts: number[] } => {
       const stmts: D1PreparedStatement[] = [];
       if (!preloadedSite) appendSiteBatch(session, stmts);
@@ -123,7 +134,14 @@ export async function fetchPublishedEntriesBatchFast(
         : [...initWhereArgs, limit, offset];
       stmts.push(
         session
-          .prepare(buildEntriesWithTrSql(initWhereSql, includePasswordCols, includeHtmlInRtt1))
+          .prepare(
+            buildEntriesWithTrSql(
+              initWhereSql,
+              includePasswordCols,
+              includePinnedAtCol,
+              includeHtmlInRtt1,
+            ),
+          )
           .bind(...mainBind),
       );
       for (const plan of filterPlans) {
@@ -132,6 +150,7 @@ export async function fetchPublishedEntriesBatchFast(
         }
       }
       const rtt1ContribCounts: number[] = [];
+      const initPageSubQuery = buildInitPageSubQuery(includePinnedAtCol);
       if (canUseSubQuery) {
         for (const contrib of contributors) {
           const cStmts =
@@ -151,15 +170,23 @@ export async function fetchPublishedEntriesBatchFast(
     };
 
     let hasPasswordCols = true;
-    let builtRtt1 = buildRtt1Stmts(true);
-    let rtt1Results: D1Result<unknown>[];
-    try {
-      rtt1Results = await session.batch(builtRtt1.stmts);
-    } catch (err) {
-      if (!isMissingPasswordColumnError(err)) throw err;
-      hasPasswordCols = false;
-      builtRtt1 = buildRtt1Stmts(false);
-      rtt1Results = await session.batch(builtRtt1.stmts);
+    let hasPinnedAtCol = true;
+    let builtRtt1 = buildRtt1Stmts(true, true);
+    let rtt1Results: D1Result<unknown>[] = [];
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        rtt1Results = await session.batch(builtRtt1.stmts);
+        break;
+      } catch (err) {
+        if (hasPasswordCols && isMissingPasswordColumnError(err)) {
+          hasPasswordCols = false;
+        } else if (hasPinnedAtCol && isMissingPinnedAtColumnError(err)) {
+          hasPinnedAtCol = false;
+        } else {
+          throw err;
+        }
+        builtRtt1 = buildRtt1Stmts(hasPasswordCols, hasPinnedAtCol);
+      }
     }
     const rawSiteResults = preloadedSite ? [] : rtt1Results.slice(0, SITE_BATCH_STMT_COUNT);
     let rtt1Offset = preloadedSite ? 0 : SITE_BATCH_STMT_COUNT;
@@ -212,7 +239,7 @@ export async function fetchPublishedEntriesBatchFast(
         ? [...whereArgs, limit, offset, reqLocale]
         : [...whereArgs, limit, offset];
       const strictRes = await session
-        .prepare(buildEntriesWithTrSql(whereSql, hasPasswordCols, includeHtml))
+        .prepare(buildEntriesWithTrSql(whereSql, hasPasswordCols, hasPinnedAtCol, includeHtml))
         .bind(...strictBind)
         .all<RawEntryListRow>();
       entryRows = strictRes.results ?? [];

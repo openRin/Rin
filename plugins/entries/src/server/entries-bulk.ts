@@ -1,4 +1,5 @@
 import { type BatchEntriesResponse, BatchEntriesSchema } from "@openrin/blog-core/contracts";
+import { isMissingPinnedAtColumnError } from "@openrin/blog-core/fast-reader";
 import type { InferOutput } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import {
@@ -81,36 +82,63 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
     const chunks = chunkArray(targetIds, 80);
     const epochStmt = prepareCacheEpochBumpStatement(rawDb, nowIso);
     const ownerClause = isAny ? "" : " AND author_id = ?";
-    const updateStmts = chunks.map((chunk) => {
-      const ph = chunk.map(() => "?").join(", ");
-      switch (input.action) {
-        case "delete":
-          return rawDb
-            .prepare(`DELETE FROM entries WHERE id IN (${ph}) RETURNING id`)
-            .bind(...chunk);
-        case "unpublish":
-          return rawDb
-            .prepare(
-              `UPDATE entries SET status = 'draft', updated_at = ? WHERE id IN (${ph}) RETURNING id`,
-            )
-            .bind(nowIso, ...chunk);
-        case "publish":
-          return rawDb
-            .prepare(
-              `UPDATE entries SET status = 'published', published_at = COALESCE(published_at, ?), updated_at = ? WHERE id IN (${ph}) RETURNING id`,
-            )
-            .bind(nowIso, nowIso, ...chunk);
-        default: {
-          const pinned = input.action === "pin" ? 1 : 0;
-          return rawDb
-            .prepare(
-              `UPDATE entries SET pinned = ?, updated_at = ? WHERE id IN (${ph})${ownerClause} RETURNING id`,
-            )
-            .bind(...(isAny ? [pinned, nowIso, ...chunk] : [pinned, nowIso, ...chunk, user.id]));
+    const buildUpdateStmts = (includePinnedAt: boolean) =>
+      chunks.map((chunk) => {
+        const ph = chunk.map(() => "?").join(", ");
+        switch (input.action) {
+          case "delete":
+            return rawDb
+              .prepare(`DELETE FROM entries WHERE id IN (${ph}) RETURNING id`)
+              .bind(...chunk);
+          case "unpublish":
+            return rawDb
+              .prepare(
+                `UPDATE entries SET status = 'draft', updated_at = ? WHERE id IN (${ph}) RETURNING id`,
+              )
+              .bind(nowIso, ...chunk);
+          case "publish":
+            return rawDb
+              .prepare(
+                `UPDATE entries SET status = 'published', published_at = COALESCE(published_at, ?), updated_at = ? WHERE id IN (${ph}) RETURNING id`,
+              )
+              .bind(nowIso, nowIso, ...chunk);
+          default: {
+            const isPin = input.action === "pin";
+            const pinned = isPin ? 1 : 0;
+            if (!includePinnedAt) {
+              return rawDb
+                .prepare(
+                  `UPDATE entries SET pinned = ?, updated_at = ? WHERE id IN (${ph})${ownerClause} RETURNING id`,
+                )
+                .bind(
+                  ...(isAny ? [pinned, nowIso, ...chunk] : [pinned, nowIso, ...chunk, user.id]),
+                );
+            }
+            return rawDb
+              .prepare(
+                isPin
+                  ? `UPDATE entries SET pinned = ?, pinned_at = ?, updated_at = ? WHERE id IN (${ph})${ownerClause} RETURNING id`
+                  : `UPDATE entries SET pinned = ?, pinned_at = NULL, updated_at = ? WHERE id IN (${ph})${ownerClause} RETURNING id`,
+              )
+              .bind(
+                ...(isPin
+                  ? isAny
+                    ? [pinned, nowIso, nowIso, ...chunk]
+                    : [pinned, nowIso, nowIso, ...chunk, user.id]
+                  : isAny
+                    ? [pinned, nowIso, ...chunk]
+                    : [pinned, nowIso, ...chunk, user.id]),
+              );
+          }
         }
-      }
-    });
-    const batchResults = await rawDb.batch([...updateStmts, epochStmt]);
+      });
+    let batchResults: D1Result<unknown>[];
+    try {
+      batchResults = await rawDb.batch([...buildUpdateStmts(true), epochStmt]);
+    } catch (err) {
+      if (!isMissingPinnedAtColumnError(err)) throw err;
+      batchResults = await rawDb.batch([...buildUpdateStmts(false), epochStmt]);
+    }
 
     const affectedIds = collectAffectedEntryIds(batchResults, 0, chunks.length);
     const cacheEpoch = parseCacheEpochFromBatchResult(

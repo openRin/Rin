@@ -20,6 +20,7 @@ async function setupRevisionsEnv() {
     "0001_moment_translations.sql",
     "0002_entry_translation_order.sql",
     "0005_media_variants.sql",
+    "0012_entry_pinned_at.sql",
   ]) {
     sqlite.exec(readFileSync(resolve(import.meta.dir, `../../migrations/${file}`), "utf8"));
   }

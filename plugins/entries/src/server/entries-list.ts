@@ -1,5 +1,6 @@
 import { canManageEntry } from "@openrin/blog-core";
 import type { AdminEntryDetailDTO, AdminEntryListItemDTO } from "@openrin/blog-core/contracts";
+import { isMissingPinnedAtColumnError } from "@openrin/blog-core/fast-reader";
 import type { EntryFeatures, RinD1Database, SupportedLocale, TocItem } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
 import { hasPermission } from "@openrin/core";
@@ -106,18 +107,24 @@ export function registerEntryListRoutes(app: Router<ServerEnv>): void {
     const pagination = parseOptionalPagination(c, { defaultLimit: 20, maxLimit: 100 });
 
     if (pagination === null) {
-      const batchStmts: D1PreparedStatement[] = [
-        db
-          .prepare(
-            `SELECT e.*, u.display_name AS author_name FROM entries e LEFT JOIN users u ON e.author_id = u.id ${whereClause}ORDER BY e.pinned DESC, e.updated_at DESC, e.id DESC`,
-          )
-          .bind(...args),
-        db
-          .prepare(
-            `SELECT t.entry_id, t.locale, t.title, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id ${whereClause}ORDER BY t.sort_order ASC, t.id ASC`,
-          )
-          .bind(...args),
-      ];
+      const buildUnpaginated = (includePinnedAt: boolean): D1PreparedStatement[] => {
+        const order = includePinnedAt
+          ? "ORDER BY e.pinned DESC, COALESCE(e.pinned_at, e.updated_at) DESC, e.updated_at DESC, e.id DESC"
+          : "ORDER BY e.pinned DESC, e.updated_at DESC, e.id DESC";
+        return [
+          db
+            .prepare(
+              `SELECT e.*, u.display_name AS author_name FROM entries e LEFT JOIN users u ON e.author_id = u.id ${whereClause}${order}`,
+            )
+            .bind(...args),
+          db
+            .prepare(
+              `SELECT t.entry_id, t.locale, t.title, t.render_version, t.render_mode FROM entry_translations t INNER JOIN entries e ON t.entry_id = e.id ${whereClause}ORDER BY t.sort_order ASC, t.id ASC`,
+            )
+            .bind(...args),
+        ];
+      };
+      const batchStmts = buildUnpaginated(true);
       const applyResults: HydrateApplier[] = [];
       if (host) {
         await host.kernel.events.serial("entry:hydrate-batch-plan", {
@@ -129,7 +136,14 @@ export function registerEntryListRoutes(app: Router<ServerEnv>): void {
         });
       }
 
-      const batchResults = await db.batch(batchStmts);
+      let batchResults: D1Result<unknown>[];
+      try {
+        batchResults = await db.batch(batchStmts);
+      } catch (err) {
+        if (!isMissingPinnedAtColumnError(err)) throw err;
+        batchStmts[0] = buildUnpaginated(false)[0]!;
+        batchResults = await db.batch(batchStmts);
+      }
       const entryRows = (batchResults[0]?.results ?? []) as Array<
         TableRow<"entries"> & { author_name: string | null }
       >;
@@ -148,14 +162,27 @@ export function registerEntryListRoutes(app: Router<ServerEnv>): void {
       return c.json({ items, total: entryRows.length });
     }
 
-    const [countRes, entryBatchRes] = await db.batch([
-      db.prepare(`SELECT COUNT(*) AS total FROM entries e ${whereClause}`).bind(...args),
-      db
-        .prepare(
-          `SELECT e.*, u.display_name AS author_name FROM entries e LEFT JOIN users u ON e.author_id = u.id ${whereClause}ORDER BY e.pinned DESC, e.updated_at DESC, e.id DESC LIMIT ? OFFSET ?`,
-        )
-        .bind(...args, pagination.limit, pagination.offset),
-    ]);
+    const buildPaginated = (includePinnedAt: boolean) => {
+      const order = includePinnedAt
+        ? "ORDER BY e.pinned DESC, COALESCE(e.pinned_at, e.updated_at) DESC, e.updated_at DESC, e.id DESC"
+        : "ORDER BY e.pinned DESC, e.updated_at DESC, e.id DESC";
+      return [
+        db.prepare(`SELECT COUNT(*) AS total FROM entries e ${whereClause}`).bind(...args),
+        db
+          .prepare(
+            `SELECT e.*, u.display_name AS author_name FROM entries e LEFT JOIN users u ON e.author_id = u.id ${whereClause}${order} LIMIT ? OFFSET ?`,
+          )
+          .bind(...args, pagination.limit, pagination.offset),
+      ];
+    };
+    let paginatedResults: D1Result<unknown>[];
+    try {
+      paginatedResults = await db.batch(buildPaginated(true));
+    } catch (err) {
+      if (!isMissingPinnedAtColumnError(err)) throw err;
+      paginatedResults = await db.batch(buildPaginated(false));
+    }
+    const [countRes, entryBatchRes] = paginatedResults;
 
     const total = Number((countRes?.results?.[0] as { total?: number } | undefined)?.total ?? 0);
     const entryRows = (entryBatchRes?.results ?? []) as Array<

@@ -10,6 +10,7 @@ declare module "@openrin/db" {
       author_id: number;
       cover_image: string | null;
       pinned: number;
+      pinned_at?: string | null;
       listed: number;
       password_hash: string | null;
       password_hint: string | null;

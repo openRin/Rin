@@ -1,5 +1,6 @@
 import { isMissingTableError, PUBLIC_ENTRY_LISTED_SQL } from "@openrin/blog-core";
 import type { SitemapUrlItem } from "@openrin/blog-core/events";
+import { isMissingPinnedAtColumnError } from "@openrin/blog-core/fast-reader";
 import type { I18nSettings, SupportedLocale } from "@openrin/contracts";
 import type { Router, RouterContext } from "@openrin/contracts/router";
 import {
@@ -15,23 +16,36 @@ import { escapeXml, safeJsonParse } from "@openrin/server/utils";
 export async function handleSitemapRequest(c: RouterContext<ServerEnv>): Promise<Response> {
   const origin = new URL(c.req.url).origin;
   const session = getReadSession(c.env.DB);
-  const [settingsRes, postsRes, pagesRes] = await session.batch([
-    session
-      .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?, ?)")
-      .bind(SETTING_KEYS.I18N_CONFIG, SETTING_KEYS.CACHE_EPOCH, SETTING_KEYS.MODULES_STATES),
-    session.prepare(
-      "SELECT e.id, e.slug, e.type, e.updated_at, " +
-        "(SELECT GROUP_CONCAT(t.locale) FROM (SELECT locale FROM entry_translations WHERE entry_id = e.id ORDER BY sort_order ASC, id ASC) t) AS locales_csv " +
-        `FROM entries e WHERE e.type = 'post' AND ${PUBLIC_ENTRY_LISTED_SQL} ` +
-        "ORDER BY e.pinned DESC, e.published_at DESC, e.id DESC LIMIT 500",
-    ),
-    session.prepare(
-      "SELECT e.id, e.slug, e.type, e.updated_at, " +
-        "(SELECT GROUP_CONCAT(t.locale) FROM (SELECT locale FROM entry_translations WHERE entry_id = e.id ORDER BY sort_order ASC, id ASC) t) AS locales_csv " +
-        `FROM entries e WHERE e.type = 'page' AND ${PUBLIC_ENTRY_LISTED_SQL} ` +
-        "ORDER BY e.pinned DESC, e.published_at DESC, e.id DESC LIMIT 200",
-    ),
-  ]);
+  const buildBatch = (includePinnedAt: boolean) => {
+    const order = includePinnedAt
+      ? "ORDER BY e.pinned DESC, COALESCE(e.pinned_at, e.published_at, e.updated_at) DESC, e.published_at DESC, e.id DESC"
+      : "ORDER BY e.pinned DESC, e.published_at DESC, e.id DESC";
+    return [
+      session
+        .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?, ?)")
+        .bind(SETTING_KEYS.I18N_CONFIG, SETTING_KEYS.CACHE_EPOCH, SETTING_KEYS.MODULES_STATES),
+      session.prepare(
+        "SELECT e.id, e.slug, e.type, e.updated_at, " +
+          "(SELECT GROUP_CONCAT(t.locale) FROM (SELECT locale FROM entry_translations WHERE entry_id = e.id ORDER BY sort_order ASC, id ASC) t) AS locales_csv " +
+          `FROM entries e WHERE e.type = 'post' AND ${PUBLIC_ENTRY_LISTED_SQL} ` +
+          `${order} LIMIT 500`,
+      ),
+      session.prepare(
+        "SELECT e.id, e.slug, e.type, e.updated_at, " +
+          "(SELECT GROUP_CONCAT(t.locale) FROM (SELECT locale FROM entry_translations WHERE entry_id = e.id ORDER BY sort_order ASC, id ASC) t) AS locales_csv " +
+          `FROM entries e WHERE e.type = 'page' AND ${PUBLIC_ENTRY_LISTED_SQL} ` +
+          `${order} LIMIT 200`,
+      ),
+    ];
+  };
+  let batchResults: D1Result[];
+  try {
+    batchResults = await session.batch(buildBatch(true));
+  } catch (err) {
+    if (!isMissingPinnedAtColumnError(err)) throw err;
+    batchResults = await session.batch(buildBatch(false));
+  }
+  const [settingsRes, postsRes, pagesRes] = batchResults;
 
   const settingsMap = new Map(
     ((settingsRes?.results ?? []) as Array<{ key: string; value_json: string }>).map((r) => [

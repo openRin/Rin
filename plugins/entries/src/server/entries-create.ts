@@ -1,4 +1,5 @@
 import { UpsertEntrySchema } from "@openrin/blog-core/contracts";
+import { isMissingPinnedAtColumnError } from "@openrin/blog-core/fast-reader";
 import type { InferOutput, RinD1Database } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
 import {
@@ -85,39 +86,42 @@ export function registerEntryCreateRoute(
 
     requireTaskQueue(c.env);
 
-    const entryCols = [
-      "slug",
-      "type",
-      "status",
-      "author_id",
-      "cover_image",
-      "pinned",
-      "listed",
-      ...(passwordHash !== null ? ["password_hash", "password_hint"] : []),
-      "published_at",
-      "created_at",
-      "updated_at",
-    ];
-    const entryVals: unknown[] = [
-      pendingSlug,
-      input.type,
-      input.status,
-      user.id,
-      input.coverImage ?? null,
-      input.pinned ? 1 : 0,
-      input.listed ? 1 : 0,
-      ...(passwordHash !== null ? [passwordHash, passwordHint] : []),
-      publishedAt,
-      nowIso,
-      nowIso,
-    ];
-    const writeStmts: D1PreparedStatement[] = [
-      db
+    const buildEntryInsert = (includePinnedAt: boolean) => {
+      const entryCols = [
+        "slug",
+        "type",
+        "status",
+        "author_id",
+        "cover_image",
+        "pinned",
+        ...(includePinnedAt ? ["pinned_at"] : []),
+        "listed",
+        ...(passwordHash !== null ? ["password_hash", "password_hint"] : []),
+        "published_at",
+        "created_at",
+        "updated_at",
+      ];
+      const entryVals: unknown[] = [
+        pendingSlug,
+        input.type,
+        input.status,
+        user.id,
+        input.coverImage ?? null,
+        input.pinned ? 1 : 0,
+        ...(includePinnedAt ? [input.pinned ? nowIso : null] : []),
+        input.listed ? 1 : 0,
+        ...(passwordHash !== null ? [passwordHash, passwordHint] : []),
+        publishedAt,
+        nowIso,
+        nowIso,
+      ];
+      return db
         .prepare(
           `INSERT INTO entries (${entryCols.join(", ")}) VALUES (${entryCols.map(() => "?").join(", ")}) RETURNING id, type, status`,
         )
-        .bind(...entryVals),
-    ];
+        .bind(...entryVals);
+    };
+    const writeStmts: D1PreparedStatement[] = [buildEntryInsert(true)];
 
     const defaultFeaturesJson = JSON.stringify({
       hasCode: false,
@@ -178,12 +182,16 @@ export function registerEntryCreateRoute(
     try {
       batchResults = await db.batch(writeStmts);
     } catch (err) {
-      if (rawSlug && isUniqueSlugError(err)) {
+      if (isMissingPinnedAtColumnError(err)) {
+        writeStmts[0] = buildEntryInsert(false);
+        batchResults = await db.batch(writeStmts);
+      } else if (rawSlug && isUniqueSlugError(err)) {
         throw new AppError("CONFLICT", 409, "entries.slugExists", {
           params: { slug: rawSlug },
         });
+      } else {
+        throw err;
       }
-      throw err;
     }
 
     const createdRow = batchResults[0]?.results?.[0] as
