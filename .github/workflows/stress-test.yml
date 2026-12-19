@@ -1,0 +1,51 @@
+name: SQL Stress Suite
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: stress-test-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  sql-stress:
+    name: Large-Scale SQL Stress Suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Checkout openRin/sdk (main)
+        uses: actions/checkout@v7
+        with:
+          repository: openRin/sdk
+          ref: main
+          path: .rin/sdk-src
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+
+      - name: Link source-built openRin/sdk@main
+        run: bun run scripts/link-local-sdk.ts .rin/sdk-src
+
+      - name: Sync plugins and run SQL stress suite
+        run: |
+          bun run plugins:sync
+          bun run test:stress --summary=.rin/stress-summary.md
+
+      - name: Publish stress summary
+        if: always()
+        run: |
+          if [ -f .rin/stress-summary.md ]; then
+            cat .rin/stress-summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
