@@ -110,16 +110,6 @@ qa("[data-classic-menu-toggle]").forEach((tg)=>{
   onDoc("keydown",(ev)=>{if(ev.key==="Escape")setO(false);});
 });
 
-qa("[data-classic-secret-admin]").forEach((el)=>{
-  let c=0,t=0;
-  el.addEventListener("click",(ev)=>{
-    if(ev.target&&ev.target.closest("a"))return;
-    c+=1;clearTimeout(t);
-    if(c>=3){c=0;const u=el.getAttribute("data-classic-secret-admin");if(u)win.location.assign(u);return;}
-    t=setTimeout(()=>{c=0;},800);
-  });
-});
-
 onDoc("click",(ev)=>{qa(".classic-rss-popover[open]").forEach((el)=>{if(!el.contains(ev.target))el.removeAttribute("open");});});
 onDoc("keydown",(ev)=>{if(ev.key==="Escape")qa(".classic-rss-popover[open]").forEach((el)=>el.removeAttribute("open"));});
 

@@ -48,7 +48,7 @@ packages/theme-classic/
 `BaseLayout` inlines two small vanilla JS blocks:
 
 1. **`HEAD_THEME_SCRIPT` (anti-FOUC)**: Runs synchronously in `<head>` to read `localStorage.getItem("rin-theme-mode")` (`light` / `dark` / `auto`) and set `html.dataset.colorPreference`, `html.dataset.colorMode`, and `.dark` before first paint.
-2. **`BODY_ENHANCE_SCRIPT`**: Wires up the footer tri-state switcher (`button[data-classic-mode]`), `prefers-color-scheme` changes, `data-behavior="reveal"` scroll hide/show, `--header-scroll-offset` via `ResizeObserver`, mobile menu drawer + Escape handling, desktop TOC `IntersectionObserver` scroll-spy, outside-click dismissal for the RSS `<details>` popover, and a triple-click copyright shortcut to `/admin/` (`data-classic-secret-admin`).
+2. **`BODY_ENHANCE_SCRIPT`**: Wires up the footer tri-state switcher (`button[data-classic-mode]`), `prefers-color-scheme` changes, `data-behavior="reveal"` scroll hide/show, `--header-scroll-offset` via `ResizeObserver`, mobile menu drawer + Escape handling, desktop TOC `IntersectionObserver` scroll-spy, and outside-click dismissal for the RSS `<details>` popover.
 
 ## Manifest, Metadata & Settings Schema
 
@@ -88,7 +88,7 @@ Rendered automatically in **Admin -> Settings -> Theme**:
 | `feedCardVariant` | `select` | `default` | `default` (Default Card) or `editorial` (Editorial Card). |
 | `showCoverInList` | `boolean` | `true` | Show cover images on post list cards. |
 | `invertSvgLogoInDark` | `boolean` | `true` | Automatically invert `.svg` site avatars in dark mode. |
-| `showAdminEntry` | `boolean` | `true` | Show visible Admin links in header and footer (when hidden, triple-clicking the footer copyright still navigates to `/admin/`). |
+| `showAdminEntry` | `boolean` | `true` | Show the Admin entry icon in the header navigation bar. |
 
 ## SSR Slots & Host Integration
 
