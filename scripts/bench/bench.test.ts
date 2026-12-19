@@ -177,7 +177,14 @@ describe("bench helpers", () => {
         report: makeReport(),
       });
       buildDashboardSite(history, dir);
-      for (const rel of [".nojekyll", "index.html", "styles.css", "app.js", "data/history.json"]) {
+      for (const rel of [
+        ".nojekyll",
+        "index.html",
+        "styles.css",
+        "app.js",
+        "rin-icon.png",
+        "data/history.json",
+      ]) {
         expect(existsSync(join(dir, rel))).toBe(true);
       }
       const html = readFileSync(join(dir, "index.html"), "utf8");
@@ -185,6 +192,8 @@ describe("bench helpers", () => {
       const js = readFileSync(join(dir, "app.js"), "utf8");
       expect(html).toContain("classic-header-glow");
       expect(html).toContain("classic-mode-switch");
+      expect(html).toContain("./rin-icon.png");
+      expect(html).not.toContain("classic-brand-dot");
       expect(css).toContain("#fc466b");
       expect(css).not.toMatch(/border-left|border-inline-start/);
       expect(js).not.toContain("innerHTML");

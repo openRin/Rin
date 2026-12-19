@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ArrowUpRight, type IconNode, Monitor, Moon, Sun } from "lucide";
 import { DASHBOARD_JS } from "./dashboard-client.ts";
@@ -26,6 +26,7 @@ function buildIndexHtml(repo: string): string {
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>${repo} Benchmarks</title>
+    <link rel="icon" type="image/png" href="./rin-icon.png" />
     ${HEAD_THEME_SCRIPT}
     <link rel="stylesheet" href="./styles.css" />
   </head>
@@ -35,7 +36,7 @@ function buildIndexHtml(repo: string): string {
     <main class="container">
       <header class="classic-topbar">
         <a class="classic-brand" href="https://github.com/${repo}" target="_blank" rel="noopener noreferrer">
-          <span class="classic-brand-dot" aria-hidden="true">R</span>
+          <img class="classic-brand-logo" src="./rin-icon.png" alt="Rin" width="32" height="32" />
           <span class="classic-brand-title">Rin</span>
         </a>
 
@@ -116,6 +117,7 @@ function buildIndexHtml(repo: string): string {
 export function buildDashboardSite(history: BenchHistory, outDir: string): void {
   mkdirSync(join(outDir, "data"), { recursive: true });
   writeFileSync(join(outDir, ".nojekyll"), "", "utf8");
+  copyFileSync(join(import.meta.dir, "assets/rin-icon.png"), join(outDir, "rin-icon.png"));
   writeFileSync(join(outDir, "index.html"), buildIndexHtml(history.repo), "utf8");
   writeFileSync(join(outDir, "styles.css"), DASHBOARD_CSS.trimStart(), "utf8");
   writeFileSync(join(outDir, "app.js"), DASHBOARD_JS.trimStart(), "utf8");

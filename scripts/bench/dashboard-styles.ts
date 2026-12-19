@@ -113,19 +113,13 @@ html.dark .classic-header-glow {
   color: var(--classic-text);
 }
 .classic-brand:hover { text-decoration: none; color: var(--classic-theme); }
-.classic-brand-dot {
+.classic-brand-logo {
   width: 2rem;
   height: 2rem;
-  border-radius: 0.625rem;
-  background: linear-gradient(135deg, #fc466b, #ff7a96);
-  color: #ffffff;
-  font-weight: 700;
-  font-size: 0.9375rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  border-radius: 0.5rem;
+  object-fit: cover;
+  image-rendering: pixelated;
   flex-shrink: 0;
-  box-shadow: 0 6px 16px -4px rgb(var(--classic-theme-rgb) / 0.45);
 }
 .classic-brand-title {
   font-size: 1.0625rem;
