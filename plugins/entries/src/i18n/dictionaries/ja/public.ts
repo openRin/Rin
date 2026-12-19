@@ -11,6 +11,7 @@ export const entriesPublic = {
       "この記事の {{requested}} 版はまだ翻訳されていません。{{resolved}} 版を表示しています。",
     emptyPosts: "公開された記事はまだありません。",
     aiSummaryTitle: "AI 要約",
+    expandTable: "テーブルを全画面表示",
   },
   archive: {
     title: "アーカイブ",

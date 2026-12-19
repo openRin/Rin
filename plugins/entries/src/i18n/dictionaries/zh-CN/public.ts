@@ -10,6 +10,7 @@ export const entriesPublic = {
     untranslatedNotice: "当前文章暂未提供 {{requested}} 译文，已为您展示 {{resolved}} 版本。",
     emptyPosts: "暂无已发布的文章",
     aiSummaryTitle: "AI 摘要",
+    expandTable: "全屏查看表格",
   },
   archive: {
     title: "归档",

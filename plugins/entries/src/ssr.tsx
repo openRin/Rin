@@ -244,6 +244,7 @@ export const entriesSsrPlugin = defineSsrPlugin({
                 data-rin-prose-enhance=""
                 data-copy-label={t("entry.copyCode")}
                 data-copied-label={t("entry.copiedCode")}
+                data-expand-table-label={t("entry.expandTable")}
               />,
             );
             return true;
@@ -256,23 +257,26 @@ export const entriesSsrPlugin = defineSsrPlugin({
           const hasMermaid =
             entry.features.hasMermaid || entry.renderedHtml.includes('data-language="mermaid"');
           const hasImages = entry.features.hasImages || entry.renderedHtml.includes("<img");
+          const hasTables = entry.renderedHtml.includes("<table");
 
-          if (hasCode || hasMath || hasMermaid || hasImages) {
+          if (hasCode || hasMath || hasMermaid || hasImages || hasTables) {
             bodyEndNodes.push(
               <div
                 hidden
                 data-rin-prose-enhance=""
                 data-copy-label={t("entry.copyCode")}
                 data-copied-label={t("entry.copiedCode")}
+                data-expand-table-label={t("entry.expandTable")}
                 data-has-code={hasCode}
                 data-has-math={hasMath}
                 data-has-mermaid={hasMermaid}
                 data-has-images={hasImages}
+                data-has-tables={hasTables}
               />,
             );
           }
 
-          return hasCode || hasMath || hasMermaid || hasImages;
+          return hasCode || hasMath || hasMermaid || hasImages || hasTables;
         },
         render({ data, theme, site, render, slots }) {
           const t = theme as unknown as RinTheme;
