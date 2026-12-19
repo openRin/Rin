@@ -11,6 +11,8 @@ export const entriesServerErrors = {
   "entries.missingCreatePermission": "記事を作成する権限がありません",
   "entries.slugExists": "スラッグ「{{slug}}」はすでに存在します",
   "entries.notOwner": "この記事の所有者ではないため操作できません",
+  "entries.invalidPassword": "パスワードが正しくありません",
+  "entries.invalidUnlockPayload": "ロック解除リクエストが無効です",
   "ai.invalidTranslatePayload": "AI 翻訳の入力が無効です",
   "ai.insufficientTranslatePermission": "AI 翻訳を使用する権限がありません",
   "ai.localesMustDiffer": "翻訳元と翻訳先の言語は異なる必要があります",

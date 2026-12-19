@@ -4,6 +4,7 @@ import { PluginSlot } from "@openrin/admin-ui";
 import type { EntryStatus } from "@openrin/blog-core/contracts";
 import { LOCALE_LABELS, type SupportedLocale } from "@openrin/contracts";
 import {
+  RinBadge,
   RinButton,
   RinCheckbox,
   RinColumn,
@@ -16,7 +17,7 @@ import {
   type RinSelectOption,
   RinTextarea,
 } from "@openrin/ui";
-import { Images } from "lucide-vue-next";
+import { Images, Lock } from "lucide-vue-next";
 import EntryTagPicker from "./EntryTagPicker.vue";
 
 const open = defineModel<boolean>("open", { default: false });
@@ -26,8 +27,12 @@ const status = defineModel<EntryStatus>("status", { default: "draft" });
 const coverImage = defineModel<string>("coverImage", { default: "" });
 const pinned = defineModel<boolean>("pinned", { default: false });
 const listed = defineModel<boolean>("listed", { default: true });
+const password = defineModel<string>("password", { default: "" });
+const clearPassword = defineModel<boolean>("clearPassword", { default: false });
+const passwordHint = defineModel<string>("passwordHint", { default: "" });
 
 const props = defineProps<{
+  hasPassword: boolean;
   statusOptions: readonly RinSelectOption[];
   currentTranslation: {
     locale: SupportedLocale;
@@ -133,6 +138,59 @@ const { uploadAvatar, avatarLabels } = useAvatarUpload();
         <RinCheckbox id="e-listed" v-model="listed" :label="t('adminEditor.listed')" />
       </RinRow>
 
+      <div class="entry-password-box">
+        <RinColumn :gap="3">
+          <RinRow :gap="2" align="center" justify="between" wrap>
+            <RinRow :gap="2" align="center">
+              <Lock :size="15" class="entry-password-icon" />
+              <span class="rin-text" data-size="sm" data-weight="semibold">
+                {{ t("adminEditor.passwordSection") }}
+              </span>
+              <RinBadge v-if="props.hasPassword && !clearPassword" tone="warning">
+                {{ t("adminEditor.passwordProtectedBadge") }}
+              </RinBadge>
+            </RinRow>
+            <RinCheckbox
+              v-if="props.hasPassword"
+              id="e-clear-password"
+              v-model="clearPassword"
+              :label="t('adminEditor.passwordClear')"
+            />
+          </RinRow>
+
+          <p
+            v-if="props.hasPassword && clearPassword"
+            class="rin-text entry-password-clear-note"
+            data-size="xs"
+            data-tone="muted"
+          >
+            {{ t("adminEditor.passwordClearNotice") }}
+          </p>
+
+          <template v-else>
+            <RinInput
+              id="e-password"
+              v-model="password"
+              type="password"
+              autocomplete="new-password"
+              :label="t('adminEditor.passwordLabel')"
+              :placeholder="
+                props.hasPassword
+                  ? t('adminEditor.passwordChangePlaceholder')
+                  : t('adminEditor.passwordPlaceholder')
+              "
+            />
+            <RinInput
+              v-if="props.hasPassword || password.length > 0"
+              id="e-password-hint"
+              v-model="passwordHint"
+              :label="t('adminEditor.passwordHintLabel')"
+              :placeholder="t('adminEditor.passwordHintPlaceholder')"
+            />
+          </template>
+        </RinColumn>
+      </div>
+
       <PluginSlot
         name="editor:meta"
         :slot-props="{ tagsText, currentTranslation: props.currentTranslation }"
@@ -146,3 +204,21 @@ const { uploadAvatar, avatarLabels } = useAvatarUpload();
     </RinColumn>
   </RinDialog>
 </template>
+
+<style lang="less" scoped>
+.entry-password-box {
+  padding: 0.875rem 1rem;
+  border-radius: var(--rin-radius-md);
+  border: 1px solid var(--rin-border);
+  background: var(--rin-surface-muted);
+}
+
+.entry-password-icon {
+  color: var(--rin-text-muted);
+  flex-shrink: 0;
+}
+
+.entry-password-clear-note {
+  margin: 0;
+}
+</style>

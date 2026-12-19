@@ -12,6 +12,7 @@ import { AppError, validateJson } from "@openrin/server/errors";
 import { enqueueTaskBatch, requireTaskQueue } from "@openrin/server/task-queue";
 import { parseIdParam } from "@openrin/server/utils";
 import { buildCompileTaskPayload, isUniqueSlugError } from "./entries-create.ts";
+import { hashEntryPassword } from "./entry-password.ts";
 
 export function registerEntryUpdateRoute(
   app: Router<ServerEnv>,
@@ -26,11 +27,7 @@ export function registerEntryUpdateRoute(
     const idSlug = String(id);
 
     const preStmts: D1PreparedStatement[] = [
-      db
-        .prepare(
-          "SELECT id, slug, type, author_id, published_at, status FROM entries WHERE id = ? LIMIT 1",
-        )
-        .bind(id),
+      db.prepare("SELECT * FROM entries WHERE id = ? LIMIT 1").bind(id),
       db
         .prepare(
           "SELECT locale, title, summary, content_md, rendered_html, toc_json, features_json, render_version, render_mode, plain_text, ai_summary FROM entry_translations WHERE entry_id = ?",
@@ -53,6 +50,7 @@ export function registerEntryUpdateRoute(
       author_id: number;
       published_at: string | null;
       status: string;
+      password_hash?: string | null;
     } | null;
     if (!existing) {
       throw new AppError("NOT_FOUND", 404, "entries.notFound");
@@ -91,6 +89,21 @@ export function registerEntryUpdateRoute(
         ? (input.publishedAt ?? existing.published_at ?? nowIso)
         : (input.publishedAt ?? existing.published_at);
 
+    const passwordUpdates: { password_hash?: string | null; password_hint?: string | null } = {};
+    if (input.password === null || input.password === "") {
+      passwordUpdates.password_hash = null;
+      passwordUpdates.password_hint = null;
+    } else if (typeof input.password === "string" && input.password.length > 0) {
+      passwordUpdates.password_hash = await hashEntryPassword(input.password);
+      if (input.passwordHint !== undefined) {
+        passwordUpdates.password_hint = input.passwordHint?.trim() || null;
+      }
+    } else if (input.passwordHint !== undefined) {
+      passwordUpdates.password_hint = existing.password_hash
+        ? input.passwordHint?.trim() || null
+        : null;
+    }
+
     const writeStmts: D1PreparedStatement[] = [
       prepUpdate(
         db,
@@ -102,6 +115,7 @@ export function registerEntryUpdateRoute(
           cover_image: input.coverImage ?? null,
           pinned: input.pinned ? 1 : 0,
           listed: input.listed ? 1 : 0,
+          ...passwordUpdates,
           published_at: publishedAt,
           updated_at: nowIso,
         },

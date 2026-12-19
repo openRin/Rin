@@ -43,6 +43,12 @@ CREATE INDEX IF NOT EXISTS entry_translations_render_state_idx ON entry_translat
 CREATE INDEX IF NOT EXISTS entry_translations_render_version_idx ON entry_translations (render_version, entry_id);
 CREATE INDEX IF NOT EXISTS entry_translations_entry_order_idx ON entry_translations (entry_id, sort_order, id);`,
   },
+  {
+    name: "0002_entry_password.sql",
+    ownedTables: ["entries"],
+    sql: `ALTER TABLE entries ADD COLUMN password_hash TEXT;
+ALTER TABLE entries ADD COLUMN password_hint TEXT;`,
+  },
 ];
 
 export default ENTRIES_MIGRATIONS;

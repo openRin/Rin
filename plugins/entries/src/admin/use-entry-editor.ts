@@ -41,6 +41,10 @@ export function useEntryEditor() {
   const listed = ref(true);
   const coverImage = ref("");
   const tagsText = ref("");
+  const hasPassword = ref(false);
+  const password = ref("");
+  const clearPassword = ref(false);
+  const passwordHint = ref("");
 
   const translations = reactive<EditableTranslation[]>([]);
   const loading = ref(true);
@@ -101,6 +105,10 @@ export function useEntryEditor() {
         listed.value = detail.listed;
         coverImage.value = detail.coverImage ?? "";
         tagsText.value = detail.tagSlugs.join(", ");
+        hasPassword.value = Boolean(detail.hasPassword);
+        password.value = "";
+        clearPassword.value = false;
+        passwordHint.value = detail.passwordHint ?? "";
 
         for (const tr of detail.translations) {
           translations.push({
@@ -124,6 +132,10 @@ export function useEntryEditor() {
         listed.value = true;
         coverImage.value = "";
         tagsText.value = "";
+        hasPassword.value = false;
+        password.value = "";
+        clearPassword.value = false;
+        passwordHint.value = "";
         const def = bootstrap.site.i18n.defaultLocale;
         activeLocale.value = def;
         translations.push({
@@ -183,16 +195,33 @@ export function useEntryEditor() {
         listed: listed.value,
         coverImage: coverImage.value,
         tagsText: tagsText.value,
+        hasPassword: hasPassword.value,
+        password: password.value,
+        clearPassword: clearPassword.value,
+        passwordHint: passwordHint.value,
         translations,
       });
+
+      const applySavedPasswordState = () => {
+        if (clearPassword.value) {
+          hasPassword.value = false;
+          passwordHint.value = "";
+        } else if (password.value.length > 0) {
+          hasPassword.value = true;
+        }
+        password.value = "";
+        clearPassword.value = false;
+      };
 
       if (entryId.value) {
         const updated = await entriesApi.updateEntry(entryId.value, payload);
         slug.value = updated.slug;
+        applySavedPasswordState();
         toast.success(t("adminEditor.savedRendered"));
       } else {
         const created = await entriesApi.createEntry(payload);
         slug.value = created.slug;
+        applySavedPasswordState();
         await router.replace(`/entries/${created.id}`);
         toast.success(t("adminEditor.createdNotice"));
       }
@@ -236,6 +265,10 @@ export function useEntryEditor() {
     listed,
     coverImage,
     tagsText,
+    hasPassword,
+    password,
+    clearPassword,
+    passwordHint,
     translations,
     loading,
     saving,
