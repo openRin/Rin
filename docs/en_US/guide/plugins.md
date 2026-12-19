@@ -83,6 +83,11 @@ RIN_BUILTIN_PLUGINS="admin-console,auth,entries,media,renderer-jsx,themes,module
 | `openRin/plugin-db-migrator#main` | Standalone official D1 database region migrator (requires 2 bound D1 databases + `TASK_QUEUE`) |
 | `openRin/plugin-demo-mode` | Read-only demo sandbox mode and sample data seeder |
 | `openRin/plugin-mailbox` | Cloudflare Email Routing receiver and admin-only three-panel inbox |
+| `openRin/plugin-entry-notice` | Configurable per-post and per-page copyright/content notice block |
+| `openRin/plugin-shortlinks` | Edge URL shortener (`/go/:code`, `/s/:code`) with atomic click stats, expiry, and MCP tools |
+| `openRin/plugin-reactions` | Lightweight post emoji reactions & tipping pill bar with zero-extra-RTT SSR |
+| `openRin/plugin-friend-circle` | Friend Circle RSS/Atom/JSON Feed aggregator timeline with scheduled sync and random neighbor jump |
+| `openRin/plugin-media-shelf` | Anime, books, movies & games shelf (`/shelf`) with optional Bangumi public collection sync and MCP tools |
 
 ## Building Your Own Plugin or Theme
 
