@@ -1,5 +1,7 @@
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
-import AiSummaryAction from "./admin/AiSummaryAction.vue";
+import { defineAsyncComponent } from "vue";
+
+const AiSummaryAction = defineAsyncComponent(() => import("./admin/AiSummaryAction.vue"));
 
 export default defineAdminPlugin({
   id: "ai-summary",

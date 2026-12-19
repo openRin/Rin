@@ -1,6 +1,8 @@
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
-import RevisionsTrigger from "./admin/RevisionsTrigger.vue";
+import { defineAsyncComponent } from "vue";
 import { loadRevisionsAdminLocale } from "./i18n/admin-async.ts";
+
+const RevisionsTrigger = defineAsyncComponent(() => import("./admin/RevisionsTrigger.vue"));
 
 export const revisionsAdminPlugin = defineAdminPlugin({
   id: "revisions",
