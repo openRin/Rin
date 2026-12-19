@@ -7,7 +7,7 @@
 1. 打开 **管理后台 → API 令牌**（`/admin/tokens`），点击 **生成访问令牌**。
 2. 立即复制并保存生成的 `rin_pat_...` 字符串，出于安全考虑，明文只显示这一次。
 
-令牌的权限取决于对应角色：
+令牌权限取决于对应角色：
 
 | 角色 | 权限范围 |
 | :--- | :--- |
@@ -40,8 +40,6 @@ curl -X POST https://blog.example.com/api/v1/admin/entries \
 
 ## 连接 MCP 服务
 
-Rin 的 `mcp` 本身作为一个普通内置插件运行，对外提供 `mcp` 服务。其他插件可以通过 `ctx.inject(["mcp"], ...)` 向外注册自己的工具。
-
 ### Claude Code
 
 ```bash
@@ -64,14 +62,20 @@ claude mcp add --transport http rin https://blog.example.com/api/mcp \
 
 ### 内置工具
 
+当前共提供 **26 个内置 MCP 工具**（1 个平台核心工具 + 25 个博客插件工具）：
+
 | 工具 | 权限 | 说明 |
 | :--- | :--- | :--- |
-| `get_site_info` / `search_entries` | 已认证 | 获取站点信息、全文搜索文章 |
-| `list_entries` / `get_entry` / `create_entry` / `update_entry` / `delete_entry` | `entries:manage` | 文章与页面增删改查 |
-| `list_moments` / `create_moment` / `update_moment` / `delete_moment` | `moments:manage` | 动态管理（`list_moments` 仅需已认证） |
-| `list_comments` / `moderate_comment` / `delete_comment` | `comments:moderate` | 评论审核与删除 |
-| `list_friends` / `create_friend` / `update_friend` / `delete_friend` | `friends:manage` | 友链管理 |
-| `list_media` | `media:upload` | 查看媒体资源与引用计数 |
-| `get_analytics_overview` | `site:manage` | 查看全站访问概览 |
+| `get_site_info`、`search_entries` | 已认证 | 获取站点基础信息、全文搜索文章 |
+| `list_entries`、`get_entry`、`create_entry`、`update_entry`、`delete_entry` | `entries:manage` | 文章与页面增删改查 |
+| `list_media`、`upload_media`、`delete_media` | `media:upload` | 列出媒体与引用计数、通过 URL 或 base64 上传图片、删除/批量删除媒体 |
+| `list_unexpected_media`、`delete_unexpected_media` | `site:manage` | 扫描与清理存储桶中未入库的孤立对象 |
+| `list_comments`、`create_comment`、`update_comment`、`moderate_comment`、`delete_comment` | `comments:moderate` | 评论查看、创建/导入（跳过 Turnstile）、编辑、审核与删除 |
+| `list_moments`、`create_moment`、`update_moment`、`delete_moment` | `moments:manage` | 动态管理（`list_moments` 仅需已认证） |
+| `list_friends`、`create_friend`、`update_friend`、`delete_friend` | `friends:manage` | 友链增删改查 |
+| `get_analytics_overview` | `site:manage` | 查看全站 PV/UV 访问概览 |
 
-为了避免在对话中返回过长的正文数据，所有列表工具默认按 `limit=20, offset=0` 分页，`get_entry`、`list_moments` 和 `list_media` 默认省略 `renderedHtml` 等大字段；需要时传入 `includeRenderedHtml: true` 即可。
+为了避免在对话中返回过长的数据，所有列表工具默认按 `limit=20, offset=0` 分页，`get_entry`、`list_moments` 和 `list_media` 默认省略 `renderedHtml`、`references` 与 `variants` 等大字段；按需传入 `includeRenderedHtml: true`、`includeReferences: true` 或 `includeVariants: true` 即可。
+
+> [!TIP]
+> 正在开发插件？可通过 `ctx.inject(["mcp"], ...)` 为自己的插件注册自定义 MCP 工具，详见 [功能模块与服务端](../plugins/module-development.md)。

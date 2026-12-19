@@ -1,21 +1,21 @@
 # Install & Manage Plugins
 
-Rin bundles plugins and themes at build time during `bun run build`, so there is no runtime downloading. When no community plugins are configured, Rin makes no extra network requests and adds no extra bundle size.
+Rin bundles plugins and themes at build time so there is no runtime downloading. When no community plugins are configured, Rin makes zero extra network requests and adds zero extra bundle size.
 
 ## Installing Plugins
 
-### Via Admin (GitHub App)
+### Via Admin
 
-1. Open **Admin → Modules** and switch to the **Deploy & Updates** tab (alongside **Built-in** and **Community**), click **Create GitHub App**, and install it on your Rin repository.
-2. Add a plugin or theme repository such as `openRin/theme-shiue#main`, or switch release channels (`release` / `rc` / `alpha` / `nightly` / source-built `dev`) on the same tab.
-3. Click **Deploy**, and Admin will update the repository variables and trigger a GitHub Actions build.
+1. Open **Admin → Modules**, switch to the **Deploy & Updates** tab, click **Create GitHub App**, and install it on your Rin repository.
+2. Add a plugin or theme repository (for example `openRin/theme-shiue#main`), or switch release channels (`release` / `rc` / `alpha` / `nightly` / source-built `dev`) on the same tab.
+3. Click **Deploy** to update repository variables and trigger a GitHub Actions build.
 
 > [!WARNING]
-> Before switching to the source-built `dev` channel (built directly from `openRin/Rin` and `openRin/sdk` `main`) under **Deploy & Updates**, always export a `.zip` backup or back up your D1 database. The `dev` channel is unstable and not recommended for production sites.
+> Before switching to the source-built `dev` channel (built directly from `main`), export a `.zip` backup or back up your D1 database. The `dev` channel is unstable and not recommended for production sites.
 
-### Manually via `RIN_PLUGINS`
+### Manually via Config
 
-You can also set `RIN_PLUGINS` in your build environment using newlines, commas, or spaces as separators (`#` starts a comment):
+You can list external repositories in the `RIN_PLUGINS` build variable (separated by newlines, commas, or spaces; `#` starts a comment):
 
 ```env
 RIN_PLUGINS="
@@ -25,55 +25,67 @@ RIN_PLUGINS="
 "
 ```
 
-If a plugin lives in a private repository, provide `GITHUB_TOKEN` in the build environment. For local development, point directly to a local directory:
+Provide `GITHUB_TOKEN` in the build environment for private repositories. For local development, point straight to a local directory:
 
 ```bash
 RIN_PLUGINS="local:./my-plugin" bun run build
 ```
 
-### Pruning Built-in Plugins
+<details>
+<summary>Trimming built-in plugins</summary>
 
-Rin bundles 21 default built-in plugins (9 platform core plugins from `openRin/sdk` + 12 built-in blog plugins) plus the `classic` theme; all blog packages and `@openrin/preset-blog` are published to npm across four channels (`release`, `rc`, `alpha`, and `nightly`), and `RIN_VERSION` plus the Admin **Deploy & Updates** tab also let you select the source-built `dev` channel (built directly from `main` in CI; never published to npm).
+Rin bundles **23 built-in plugins** by default (9 platform core plugins from `openRin/sdk` + 14 built-in blog plugins) plus the `classic` theme, published alongside `@openrin/preset-blog` to four npm channels (`release`, `rc`, `alpha`, and `nightly`; `dev` is built directly from `main` in CI).
 
-In your official template repository (`openRin/rin-template` using `@openrin/preset-blog`), pass a custom `plugins` list to `defineBlogAppConfig({ plugins: [...] })` in `rin.config.ts`. In contributor source checkouts or CI, you can also override the bundled set with `RIN_BUILTIN_PLUGINS`:
+- In your official template repository (`openRin/rin-template`), pass a custom `plugins` array to `defineBlogAppConfig({ plugins: [...] })` in `rin.config.ts`.
+- In contributor source checkouts or CI, override the bundled set with `RIN_BUILTIN_PLUGINS`:
 
 ```bash
 RIN_BUILTIN_PLUGINS="admin-console,auth,entries,media,renderer-jsx,themes,modules" bun run build
 ```
 
+</details>
+
 ## Available Plugins
 
-### Core Built-in Plugins (Locked, Always Bundled)
+### Platform Core Plugins (9)
 
-| ID | Description |
-| :--- | :--- |
-| `admin-console` | Admin dashboard, system notices, general settings, and R2 cache rules |
-| `auth` | Authentication, sessions, PATs, GitHub OAuth, and RBAC |
-| `entries` | Unified multi-lingual post management (preserving legacy page URLs) and Queue compilation |
-| `renderer-jsx` | Edge SSR JSX renderer and Live Islands runtime |
-| `modules` | Module toggling, plugin config, purge, and GitHub App deploy panel |
+Generic edge platform plugins maintained in `openRin/sdk` (`admin-console`, `auth`, `renderer-jsx`, and `modules` are locked):
 
-### Default Bundled Built-in Plugins
+| ID | Locked | Default State | Description |
+| :--- | :---: | :---: | :--- |
+| [`admin-console`](/en/sdk/plugins/admin-console) | Yes | Enabled | Admin dashboard, system notices, and general site settings |
+| [`auth`](/en/sdk/plugins/auth) | Yes | Enabled | Authentication, sessions, API tokens, and RBAC |
+| [`renderer-jsx`](/en/sdk/plugins/renderer-jsx) | Yes | Enabled | Edge SSR JSX renderer and Live Islands runtime |
+| [`modules`](/en/sdk/plugins/modules) | Yes | Enabled | Module toggling, plugin config, purge, and GitHub App deploy panel |
+| [`themes`](/en/sdk/plugins/themes) | No | Enabled | Theme registry, settings, and active theme switching |
+| [`notifications`](/en/sdk/plugins/notifications) | No | Enabled | Unified Notification Hub (Webhook, Resend, Cloudflare Email Sending) |
+| [`mcp`](/en/sdk/plugins/mcp) | No | Enabled | Built-in Streamable HTTP MCP server (`/api/mcp`) |
+| [`turnstile`](/en/sdk/plugins/turnstile) | No | Enabled | Cloudflare Turnstile bot verification service |
+| [`oauth-oidc`](/en/sdk/plugins/oauth-oidc) | No | Enabled | Generic OAuth2 / OIDC login (including GitHub and custom providers) |
 
-| ID | Default Runtime State | Description |
-| :--- | :--- | :--- |
-| `themes` | Enabled | Theme registry, settings, and active theme switching |
-| `media` | Enabled | Media library, R2/S3 signed uploads, URL rewriting, and image variants |
-| `tags` | Enabled | Entry tagging, tag cloud, and tag filtering |
-| `comments` | Enabled | Nested comments, moderation, and Turnstile |
-| `search` | Enabled | Multi-lingual D1 FTS5 full-text search |
-| `moments` | Enabled | Short-form status stream and microblog |
-| `friends` | Enabled | Blogroll links, applications, and Cron health checks |
-| `analytics` | Enabled | Privacy-first PV counter and HyperLogLog UV tracking |
-| `analytics-insights` | Enabled | Time-series visit & comment charts with tiered compaction |
-| `ai-summary` | Disabled | OpenAI-compatible summaries and batch translation via Queue |
-| `importer` | Enabled | Markdown, WordPress XML, and Rin `.zip` backup import/export |
-| `notifications` | Enabled | Unified Notification Hub (Webhook, Resend, Cloudflare Email Sending, and plugin channels) |
-| `mcp` | Enabled | Built-in Streamable HTTP MCP server (`/api/mcp`) |
-| `r2-mirror` | Enabled | Pre-render public pages as static HTML in Cloudflare R2 for static-site speed and cache header settings |
+### Built-in Blog Plugins (14)
+
+Blog domain plugins under `plugins/*` in `openRin/Rin` (`entries` is locked):
+
+| ID | Locked | Default State | Description |
+| :--- | :---: | :---: | :--- |
+| [`entries`](../catalog/entries.md) | Yes | Enabled | Unified multilingual post management (preserving legacy page URLs), async compilation, and feeds |
+| [`media`](../catalog/media.md) | No | Enabled | Media library, R2/S3 signed uploads, URL rewriting, and image variants |
+| [`tags`](../catalog/tags.md) | No | Enabled | Entry tagging, tag cloud, and tag filtering |
+| [`categories`](../catalog/categories.md) | No | Disabled | Opt-in hierarchical categories, breadcrumbs, and descendant aggregation |
+| `revisions` | No | Disabled | Opt-in post revision snapshots, line diffs, and lossless restore |
+| [`comments`](../catalog/comments.md) | No | Enabled | Nested comments, moderation, reader email notices, and Turnstile |
+| [`search`](../catalog/search.md) | No | Enabled | Multilingual D1 FTS5 full-text search |
+| [`moments`](../catalog/moments.md) | No | Enabled | Short-form status stream and microblog |
+| [`friends`](../catalog/friends.md) | No | Enabled | Blogroll links, self-service applications, avatar localization, and health checks |
+| [`analytics`](../catalog/analytics.md) | No | Enabled | Privacy-first PV counter and HyperLogLog UV tracking |
+| [`analytics-insights`](../catalog/analytics-insights.md) | No | Enabled | Time-series visit & comment charts with tiered compaction |
+| [`ai-summary`](../catalog/ai-summary.md) | No | Disabled | OpenAI-compatible / Workers AI summaries and batch translation |
+| [`importer`](../catalog/importer.md) | No | Enabled | Markdown, WordPress XML, and Rin `.zip` backup import/export |
+| [`r2-mirror`](../catalog/r2-mirror.md) | No | Enabled | Static Page Cache and cache header policy management |
 
 > [!NOTE]
-> The Edge Status suite (`monitors`, `incidents`, `status-page`, `theme-status`) has been moved to the standalone [`openRin/stats`](https://github.com/openRin/stats) repository.
+> The Edge Status suite (`monitors`, `incidents`, `status-page`, `theme-status`) now lives in the standalone [`openRin/stats`](https://github.com/openRin/stats) repository.
 
 ### Official External Themes & Plugins
 
@@ -91,47 +103,9 @@ RIN_BUILTIN_PLUGINS="admin-console,auth,entries,media,renderer-jsx,themes,module
 
 ## Building Your Own Plugin or Theme
 
-If you want to build a plugin or theme yourself, check out the developer guides:
+Ready to build a custom extension? Start with [Architecture & Manifest](../plugins/overview.md) for the `rin.plugin.json` spec and minimal starter code:
 
-- [Plugin Architecture & Manifest (`rin.plugin.json`)](../plugins/overview.md): Manifest fields, entrypoints, disabling, and purging.
-- [Theme Development Guide](../plugins/theme-development.md): Directory layout, required pages, slots, and styling.
-- [Feature Plugin Development](../plugins/module-development.md): Server routes, KV storage, MCP tools, and D1 migrations.
-- [Admin Console Extensions](../plugins/admin-extensions.md): Declarative CRUD resources and custom Vue extensions.
-- [Local Dev, Testing & Publishing](../plugins/testing-and-publishing.md): Developing with `local:` and writing unit tests.
-
-### Minimal Plugin Example
-
-```bash
-bun add -D @openrin/plugin-kernel @openrin/contracts @openrin/theme-sdk
-```
-
-`rin.plugin.json`:
-
-```json
-{
-  "manifestVersion": 2,
-  "id": "hello-plugin",
-  "kind": "plugin",
-  "name": "Hello Plugin",
-  "version": "1.0.0",
-  "server": "./src/server.ts"
-}
-```
-
-`src/server.ts`:
-
-```ts
-import { Router } from "@openrin/contracts/router";
-import { defineServerPlugin } from "@openrin/plugin-kernel/server";
-
-export default defineServerPlugin({
-  id: "hello-plugin",
-  inject: ["router"],
-  apply(ctx) {
-    const router = ctx.require("router");
-    const app = new Router();
-    app.get("/ping", (c) => c.json({ ok: true }));
-    ctx.onDispose(router.route("/v1/plugins/hello-plugin", app));
-  },
-});
-```
+- [Theme Development](../plugins/theme-development.md): Directory layout, required pages, slots, and styling.
+- [Feature Modules & Server](../plugins/module-development.md): Server routes, KV storage, MCP tools, and D1 migrations.
+- [Admin UI Extensions](../plugins/admin-extensions.md): Declarative CRUD resources and custom Vue extensions.
+- [Testing & Publishing](../plugins/testing-and-publishing.md): Developing with `local:` and writing unit tests.
