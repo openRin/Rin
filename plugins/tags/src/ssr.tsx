@@ -8,13 +8,27 @@ import {
   parseSiteBatch,
   SITE_SQL,
 } from "@openrin/blog-core/fast-reader";
+import type { SupportedLocale } from "@openrin/contracts/lite";
 import { defineSsrPlugin } from "@openrin/plugin-kernel/ssr";
 import type { RinTheme, ThemeSiteViewModel } from "@openrin/theme-sdk";
-import { Column, Container, RinEmptyState, Row, Text } from "@openrin/ui/ssr";
 import { registerTagsPublicI18n } from "./i18n/public.ts";
 import { tagsEntriesContributor, tagsEntryContributor } from "./server/contributors.ts";
+import { renderTagDetailFallback, renderTagsIndexFallback } from "./ssr/fallbacks.tsx";
 
 registerTagsPublicI18n();
+
+const TAG_DETAIL_RE = /^\/tags\/([^/]+?)(?:\/page\/([1-9]\d{0,4}))?$/;
+
+function parseTagPage(rawPathPage: string | undefined, rawQueryPage: string | null): number | null {
+  if (rawPathPage !== undefined) {
+    const parsed = Number(rawPathPage);
+    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+  }
+  if (rawQueryPage === null || rawQueryPage === "") return 1;
+  if (!/^[1-9]\d{0,4}$/.test(rawQueryPage)) return null;
+  const parsed = Number(rawQueryPage);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
 
 export default defineSsrPlugin({
   id: "tags",
@@ -26,7 +40,11 @@ export default defineSsrPlugin({
       ssr.addNavItem(
         (site) => {
           const s = site as unknown as ThemeSiteViewModel;
-          return { label: s.t("nav.tags"), path: "/tags" };
+          return {
+            label: s.t("nav.tags"),
+            path: "/tags",
+            activePatterns: [/^\/tags\/.+/],
+          };
         },
         { order: 10 },
       ),
@@ -123,34 +141,13 @@ export default defineSsrPlugin({
               render: render as never,
             });
           }
-          const Layout = t.Layout;
-          return (
-            <Layout
-              site={s}
-              render={render as never}
-              headerActions={slots.headerActions as never}
-              title={s.t("nav.tags")}
-            >
-              <Container>
-                <Column gap={4}>
-                  <Text as="h1" size="xl" weight="bold">
-                    {s.t("nav.tags")}
-                  </Text>
-                  {d.tags.length === 0 ? (
-                    <RinEmptyState title={s.t("tags.empty")} />
-                  ) : (
-                    <Row gap={2} wrap>
-                      {d.tags.map((tag) => (
-                        <a key={tag.slug} href={`/tags/${tag.slug}`}>
-                          #{tag.name} ({tag.count ?? 0})
-                        </a>
-                      ))}
-                    </Row>
-                  )}
-                </Column>
-              </Container>
-            </Layout>
-          );
+          return renderTagsIndexFallback({
+            tags: d.tags,
+            theme: t,
+            site: s,
+            slots,
+            render,
+          });
         },
       }),
     );
@@ -159,17 +156,24 @@ export default defineSsrPlugin({
       ssr.addPage({
         id: "tag-detail",
         match: (path) => {
-          const m = path.match(/^\/tags\/([^/]+)$/);
+          const m = path.match(TAG_DETAIL_RE);
           if (!m?.[1]) return null;
           try {
-            return { slug: decodeURIComponent(m[1]) };
+            return {
+              slug: decodeURIComponent(m[1]),
+              ...(m[2] ? { page: m[2] } : {}),
+            };
           } catch {
             return null;
           }
         },
-        async load({ db, preloadedSite }, params) {
+        async load(matchCtx, params) {
           const tagSlug = params.slug!;
-          const contributors = [
+          const page = parseTagPage(params.page, matchCtx.url.searchParams.get("page"));
+          if (page === null) return null;
+          const preloadedSite = matchCtx.preloadedSite as { pageSize?: number } | undefined;
+          const pageSize = Math.max(1, preloadedSite?.pageSize ?? 10);
+          const fallbackContributors = [
             tagsEntriesContributor,
             ...(ssrMedia
               ? [
@@ -188,16 +192,23 @@ export default defineSsrPlugin({
                 ]
               : []),
           ];
-          const batch = await fetchPublishedEntriesBatchFast(db as unknown as D1Database, {
+          const contributors = matchCtx.getBatchContributors
+            ? matchCtx.getBatchContributors("entries")
+            : fallbackContributors;
+          const batch = await fetchPublishedEntriesBatchFast(matchCtx.db as unknown as D1Database, {
             type: "post",
             tagSlug,
-            preloadedSite: preloadedSite as never,
-            pagination: { limit: 100, offset: 0 },
+            preloadedSite: matchCtx.preloadedSite as never,
+            pagination: {
+              limit: pageSize,
+              offset: (page - 1) * pageSize,
+              ...(matchCtx.locale ? { locale: matchCtx.locale as SupportedLocale } : {}),
+            },
             contributors: contributors as never,
           });
           if (!batch.tag) return null;
           return {
-            data: { batch, tagSlug, tagName: batch.tag.name },
+            data: { batch, tagSlug, tagName: batch.tag.name, page, pageSize },
             site: batch.site as unknown as Record<string, unknown>,
           };
         },
@@ -208,37 +219,37 @@ export default defineSsrPlugin({
             batch: Awaited<ReturnType<typeof fetchPublishedEntriesBatchFast>>;
             tagSlug: string;
             tagName: string;
+            page: number;
+            pageSize: number;
           };
-          const { items: entries } = d.batch.mapEntries(s.locale, { limit: 500, offset: 0 });
+          const { items: entries, total } = d.batch.mapEntries(s.locale);
+          const totalPages = Math.max(1, Math.ceil(total / Math.max(1, d.pageSize)));
           if (t.pages.TagDetail) {
             return t.pages.TagDetail({
-              model: { site: s, tagSlug: d.tagSlug, tagName: d.tagName, entries },
+              model: {
+                site: s,
+                tagSlug: d.tagSlug,
+                tagName: d.tagName,
+                entries,
+                total,
+                page: d.page,
+                pageSize: d.pageSize,
+              },
               slots: slots as never,
               render: render as never,
             });
           }
-          const Layout = t.Layout;
-          return (
-            <Layout
-              site={s}
-              render={render as never}
-              headerActions={slots.headerActions as never}
-              title={`#${d.tagName}`}
-            >
-              <Container>
-                <Column gap={4}>
-                  <Text as="h1" size="xl" weight="bold">
-                    #{d.tagName}
-                  </Text>
-                  {entries.map((entry) => (
-                    <a key={entry.id} href={`/post/${entry.slug}`}>
-                      {entry.title}
-                    </a>
-                  ))}
-                </Column>
-              </Container>
-            </Layout>
-          );
+          return renderTagDetailFallback({
+            tagSlug: d.tagSlug,
+            tagName: d.tagName,
+            entries,
+            page: d.page,
+            totalPages,
+            theme: t,
+            site: s,
+            slots,
+            render,
+          });
         },
       }),
     );

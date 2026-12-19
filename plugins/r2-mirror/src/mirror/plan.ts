@@ -8,7 +8,14 @@ import {
   MOMENTS_PAGE_SIZE,
   publicPathToR2Key,
 } from "./paths.ts";
-import { loadCategorySlugs, loadMomentsCount, MOMENTS_MIRROR_KEY_RE } from "./plan-queries.ts";
+import {
+  applyTagPlanRows,
+  chunkIds,
+  collectHintEntryIds,
+  loadCategorySlugs,
+  loadMomentsCount,
+  MOMENTS_MIRROR_KEY_RE,
+} from "./plan-queries.ts";
 import { readMirrorManifest, resolveMirrorDb } from "./storage.ts";
 import { type MirrorMutationHint, PUBLISHED_SQL, type PublishedEntryRow } from "./types.ts";
 
@@ -19,27 +26,6 @@ export interface PreparedMirrorPlan {
   keysToDelete: string[];
   baseKeys: string[];
   entryKeys: Record<string, string[]>;
-}
-
-function collectHintEntryIds(hint: MirrorMutationHint): number[] {
-  const raw = hint.entryIds?.length ? hint.entryIds : hint.entryId ? [hint.entryId] : [];
-  const seen = new Set<number>();
-  const ids: number[] = [];
-  for (const id of raw) {
-    if (Number.isSafeInteger(id) && id > 0 && !seen.has(id)) {
-      seen.add(id);
-      ids.push(id);
-    }
-  }
-  return ids;
-}
-
-function chunkIds(ids: readonly number[], size = 80): number[][] {
-  const chunks: number[][] = [];
-  for (let i = 0; i < ids.length; i += size) {
-    chunks.push(ids.slice(i, i + size));
-  }
-  return chunks;
 }
 
 export async function prepareMirrorPlan(
@@ -59,7 +45,7 @@ export async function prepareMirrorPlan(
     const [entriesRes, tagsRes] = await db.batch([
       db.prepare(`SELECT id, slug, type, listed FROM entries WHERE ${PUBLISHED_SQL}`),
       db.prepare(
-        `SELECT DISTINCT t.slug FROM tags t INNER JOIN entry_tags et ON et.tag_id = t.id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL}`,
+        `SELECT t.slug, COUNT(DISTINCT e.id) AS cnt FROM tags t INNER JOIN entry_tags et ON et.tag_id = t.id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL} GROUP BY t.slug`,
       ),
     ]);
     const entries = (entriesRes?.results ?? []) as PublishedEntryRow[];
@@ -68,11 +54,13 @@ export async function prepareMirrorPlan(
     const paths = new Set(
       buildCorePaths(enabledLocales, defaultLocale, listedPosts, site.pageSize, site.modules),
     );
-    for (const row of (tagsRes?.results ?? []) as Array<{ slug: string }>) {
-      for (const loc of enabledLocales) {
-        paths.add(buildLocalizedPath(`/tags/${row.slug}`, loc as never, defaultLocale as never));
-      }
-    }
+    applyTagPlanRows({
+      rows: (tagsRes?.results ?? []) as Array<{ slug: string; cnt?: number }>,
+      locales: enabledLocales,
+      defaultLocale,
+      pageSize: site.pageSize,
+      pathsToWrite: paths,
+    });
     if (site.modules.moments) {
       const totalMoments = await loadMomentsCount(db as unknown as D1Database);
       for (const p of buildMomentsPaths(
@@ -178,7 +166,7 @@ export async function prepareMirrorPlan(
     const tagStmts = idChunks.map((chunk) =>
       db
         .prepare(
-          `SELECT DISTINCT t.slug FROM tags t INNER JOIN entry_tags et ON et.tag_id = t.id WHERE et.entry_id IN (${chunk.map(() => "?").join(", ")})`,
+          `SELECT t.slug, COUNT(DISTINCT e.id) AS cnt FROM tags t INNER JOIN entry_tags et ON et.tag_id = t.id INNER JOIN entries e ON e.id = et.entry_id WHERE t.id IN (SELECT tag_id FROM entry_tags WHERE entry_id IN (${chunk.map(() => "?").join(", ")})) AND e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL} GROUP BY t.slug`,
         )
         .bind(...chunk),
     );
@@ -270,11 +258,18 @@ export async function prepareMirrorPlan(
         }
       }
       for (let i = 0; i < tagStmts.length; i += 1) {
-        for (const row of (batchRes[1 + entryStmts.length + i]?.results ?? []) as Array<{
-          slug: string;
-        }>) {
-          for (const loc of enabledLocales) pathsToWrite.add(lp(`/tags/${row.slug}`, loc));
-        }
+        applyTagPlanRows({
+          rows: (batchRes[1 + entryStmts.length + i]?.results ?? []) as Array<{
+            slug: string;
+            cnt?: number;
+          }>,
+          locales: enabledLocales,
+          defaultLocale,
+          pageSize: site.pageSize,
+          pathsToWrite,
+          manifestKeys: manifest.keys,
+          keysToDelete,
+        });
       }
       if (hasMissingEntry) {
         for (const loc of enabledLocales) pathsToWrite.add(lp("/tags", loc));
