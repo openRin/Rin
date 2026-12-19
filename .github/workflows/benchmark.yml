@@ -1,0 +1,116 @@
+name: Benchmark
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: benchmark-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  checks: write
+  pull-requests: write
+
+jobs:
+  benchmark:
+    name: Bundle Sizes & Runtime Benchmarks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Checkout openRin/sdk (main)
+        if: github.ref == 'refs/heads/main' || github.base_ref == 'main'
+        uses: actions/checkout@v7
+        with:
+          repository: openRin/sdk
+          ref: main
+          path: .rin/sdk-src
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+
+      - name: Link source-built openRin/sdk@main
+        if: github.ref == 'refs/heads/main' || github.base_ref == 'main'
+        run: bun run scripts/link-local-sdk.ts .rin/sdk-src
+
+      - name: Install dependencies (frozen lockfile)
+        if: github.ref != 'refs/heads/main' && github.base_ref != 'main'
+        run: bun install --frozen-lockfile
+
+      - run: bun run plugins:sync
+
+      - run: bun run build
+
+      - name: Run benchmarks
+        run: |
+          bun run bench --format=bmf-v1 --out=.rin/bench-bmf.json --summary=.rin/bench-summary.md
+          cat .rin/bench-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check Bencher API key availability
+        id: bencher_check
+        env:
+          BENCHER_API_KEY: ${{ secrets.BENCHER_API_KEY }}
+        run: |
+          if [ -n "$BENCHER_API_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "BENCHER_API_KEY not configured (e.g. fork PR); skipping Bencher upload."
+          fi
+
+      - name: Install Bencher CLI
+        if: steps.bencher_check.outputs.enabled == 'true'
+        uses: bencherdev/bencher@main
+
+      - name: Report baseline to Bencher (main)
+        if: steps.bencher_check.outputs.enabled == 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        env:
+          BENCHER_API_KEY: ${{ secrets.BENCHER_API_KEY }}
+        run: |
+          bencher run \
+            --project rin \
+            --token "$BENCHER_API_KEY" \
+            --branch main \
+            --hash "${{ github.sha }}" \
+            --testbed ubuntu-latest \
+            --adapter json_v1 \
+            --file .rin/bench-bmf.json \
+            --threshold-measure gzip-bytes \
+            --threshold-metric value \
+            --threshold-test percentage \
+            --threshold-max-sample-size 1 \
+            --threshold-upper-boundary 0.05 \
+            --threshold-measure d1-roundtrips \
+            --threshold-metric value \
+            --threshold-test percentage \
+            --threshold-max-sample-size 1 \
+            --threshold-upper-boundary 0.01 \
+            --threshold-measure latency \
+            --threshold-metric median \
+            --threshold-test t_test
+
+      - name: Compare PR against baseline on Bencher
+        if: steps.bencher_check.outputs.enabled == 'true' && github.event_name == 'pull_request'
+        env:
+          BENCHER_API_KEY: ${{ secrets.BENCHER_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          bencher run \
+            --project rin \
+            --token "$BENCHER_API_KEY" \
+            --branch "${{ github.head_ref }}" \
+            --hash "${{ github.event.pull_request.head.sha }}" \
+            --start-point "${{ github.base_ref }}" \
+            --start-point-hash "${{ github.event.pull_request.base.sha }}" \
+            --start-point-clone-thresholds \
+            --start-point-reset \
+            --testbed ubuntu-latest \
+            --adapter json_v1 \
+            --file .rin/bench-bmf.json \
+            --github-actions "$GITHUB_TOKEN"
