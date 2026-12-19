@@ -1347,4 +1347,44 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(entryHtml).toContain('id="rin-toc"');
     expect(entryHtml).not.toContain('class="rin-prose classic-prose"');
   });
+
+  test("emits data-header-behavior on <html>, adds entry horizontal padding, and aligns sticky TOC top with article card", async () => {
+    for (const behavior of ["fixed", "static", "reveal"] as const) {
+      const html = await renderHtmlDocument(
+        themeClassic.Layout({
+          site: createTestSite({ headerBehavior: behavior }),
+          render: { origin: "https://rin.example", pathname: "/post/demo" },
+          children: null,
+        }),
+      );
+      expect(html).toContain(`data-header-behavior="${behavior}"`);
+    }
+
+    const tokensLess = readFileSync(
+      new URL("../styles/_tokens-base.less", import.meta.url),
+      "utf-8",
+    );
+    expect(tokensLess).toContain("--classic-sticky-top: 5rem;");
+    expect(tokensLess).toContain('[data-header-behavior="static"]');
+    expect(tokensLess).toContain("--classic-sticky-top: 1.5rem;");
+
+    const entryLess = readFileSync(
+      new URL("../styles/_entry-detail.less", import.meta.url),
+      "utf-8",
+    );
+    expect(entryLess).toContain("padding-inline: 1.5rem;");
+    expect(entryLess).toContain("padding-inline: 2rem;");
+    expect(entryLess).toContain(".rin-slot-main .classic-entry-layout");
+    expect(entryLess).toContain("@media (min-width: 1440px)");
+
+    const tocLess = readFileSync(new URL("../styles/_toc.less", import.meta.url), "utf-8");
+    expect(tocLess).toContain("top: var(--classic-sticky-top, 5rem);");
+    expect(tocLess).not.toContain("top: 5.5rem;");
+
+    const layoutMiscLess = readFileSync(
+      new URL("../styles/_layout-misc.less", import.meta.url),
+      "utf-8",
+    );
+    expect(layoutMiscLess).toContain("--rin-slot-sidebar-top: var(--classic-sticky-top, 5rem);");
+  });
 });

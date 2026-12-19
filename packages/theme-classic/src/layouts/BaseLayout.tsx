@@ -117,6 +117,7 @@ export function BaseLayout({
       class="theme-classic"
       data-color-mode="light"
       data-color-preference="auto"
+      data-header-behavior={headerBehavior}
     >
       <head>
         <meta charset="utf-8" />

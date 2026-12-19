@@ -26,7 +26,7 @@
   width: 16rem;
   flex-shrink: 0;
   position: sticky;
-  top: 5.5rem;
+  top: var(--classic-sticky-top, 5rem);
   border-radius: 1rem;
   background: var(--classic-surface);
   padding: 1rem 0.875rem;
@@ -47,7 +47,7 @@
   margin: 0;
   padding: 0;
   font-size: 0.875rem;
-  max-height: calc(100vh - 10.25rem);
+  max-height: calc(100vh - var(--classic-sticky-top, 5rem) - 4.75rem);
   overflow-y: auto;
   scrollbar-width: none;
 

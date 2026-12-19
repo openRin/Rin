@@ -1,9 +1,18 @@
 /* Entry Detail: 1:1 with origin/main feed.tsx */
 .classic-entry-layout {
+  box-sizing: border-box;
   display: flex;
   justify-content: center;
   gap: 1.5rem;
   align-items: flex-start;
+
+  @media (min-width: 768px) {
+    padding-inline: 1.5rem;
+  }
+
+  @media (min-width: 1024px) {
+    padding-inline: 2rem;
+  }
 
   > .classic-wauto {
     min-width: 0;
@@ -11,12 +20,16 @@
   }
 }
 
+.rin-slot-main .classic-entry-layout {
+  padding-inline: 0;
+}
+
 .classic-toc-spacer {
   display: none;
   width: 16rem;
   flex-shrink: 0;
 
-  @media (min-width: 1280px) {
+  @media (min-width: 1440px) {
     display: block;
   }
 }

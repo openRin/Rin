@@ -13,6 +13,11 @@ html.theme-classic {
   --classic-theme-hover: #b0314b;
   --classic-theme-active: #972a40;
   --header-scroll-offset: 6rem;
+  --classic-sticky-top: 5rem;
+
+  &[data-header-behavior="static"] {
+    --classic-sticky-top: 1.5rem;
+  }
 
   --rin-bg: var(--classic-bg);
   --rin-surface: var(--classic-surface);
