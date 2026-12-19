@@ -2,18 +2,15 @@ import {
   toastApiError,
   useAdminI18n,
   useBatchSelection,
+  useCachedList,
   useTopbarPublicLink,
 } from "@openrin/admin-runtime";
-import {
-  useAdminBatchDelete,
-  useAdminPaginatedList,
-  useResponsiveMediaPreview,
-} from "@openrin/blog-admin";
+import { useAdminBatchDelete, useResponsiveMediaPreview } from "@openrin/blog-admin";
 import type { MomentDTO } from "@openrin/blog-core/contracts";
 import { SUPPORTED_LOCALES, type SupportedLocale } from "@openrin/contracts";
 import { confirmDialog, type RinDropdownMenuItem } from "@openrin/ui";
 import { Pencil, Trash2 } from "lucide-vue-next";
-import { onMounted, shallowRef, watch } from "vue";
+import { computed, onMounted, ref, shallowRef, watch } from "vue";
 import { useRouter } from "vue-router";
 import { momentsApi } from "./api.ts";
 
@@ -30,30 +27,44 @@ export function useMomentsPage() {
     icon: "external-link",
   }));
 
-  let clearSelection: () => void = () => {};
-  const {
-    page,
-    total,
-    totalPages,
-    items,
-    loading,
-    hasLoaded,
-    load,
-    optimisticRemove,
-    goToPage,
-    handleAfterShrink,
-  } = useAdminPaginatedList<MomentDTO>({
-    pageSize: ADMIN_MOMENTS_PAGE_SIZE,
-    peek: (limit, offset) => momentsApi.peekMoments(limit, offset),
-    fetch: (limit, offset) => momentsApi.listMoments(limit, offset),
+  const total = ref(0);
+  const loadingMore = ref(false);
+  const { items, loading, hasLoaded, load, optimisticRemove } = useCachedList<MomentDTO>({
+    peek: () => {
+      const cached = momentsApi.peekMoments(ADMIN_MOMENTS_PAGE_SIZE, 0);
+      if (cached) total.value = cached.total;
+      return cached?.items;
+    },
+    fetch: async (force = false) => {
+      const res = await momentsApi.listMoments(ADMIN_MOMENTS_PAGE_SIZE, 0, force);
+      total.value = res.total;
+      return res.items;
+    },
     errorMessage: () => t("adminMoments.loadFailed"),
-    onPageChange: () => clearSelection(),
-    hydrateOnPageChange: true,
-    catchPageChangeError: () => t("adminMoments.loadFailed"),
   });
 
+  const hasMore = computed(() => items.value.length < total.value);
   const batch = useBatchSelection(items);
-  clearSelection = batch.clearSelection;
+
+  async function loadMore() {
+    if (loading.value || loadingMore.value || !hasMore.value) return;
+    loadingMore.value = true;
+    try {
+      const res = await momentsApi.listMoments(ADMIN_MOMENTS_PAGE_SIZE, items.value.length);
+      total.value = res.total;
+      const existingIds = new Set(items.value.map((m) => m.id));
+      const appended = res.items.filter((m) => !existingIds.has(m.id));
+      if (appended.length > 0) {
+        items.value = [...items.value, ...appended];
+      } else {
+        total.value = items.value.length;
+      }
+    } catch (err) {
+      toastApiError(err, t("adminMoments.loadFailed"));
+    } finally {
+      loadingMore.value = false;
+    }
+  }
   const { runBatchMutation } = useAdminBatchDelete<
     MomentDTO,
     { affectedIds: number[]; affectedCount: number }
@@ -119,13 +130,8 @@ export function useMomentsPage() {
     return rewriteHtml(html);
   }
 
-  onMounted(async () => {
-    try {
-      await load();
-    } catch (err) {
-      toastApiError(err, t("adminMoments.authFailed"));
-      loading.value = false;
-    }
+  onMounted(() => {
+    void load();
   });
 
   async function remove(id: number) {
@@ -133,8 +139,8 @@ export function useMomentsPage() {
       fallbackError: t("common.error"),
     });
     if (!ok) return;
+    total.value = Math.max(0, total.value - 1);
     batch.removeFromSelection(id);
-    await handleAfterShrink(1);
   }
 
   async function confirmBatchDelete() {
@@ -151,7 +157,9 @@ export function useMomentsPage() {
         }),
       execute: (ids) => momentsApi.batchMoments({ ids, action: "delete" }),
       successMessage: (res) => t("adminMoments.batchDeleted", { count: res.affectedCount }),
-      onAfterSuccess: (res) => handleAfterShrink(res.affectedCount),
+      onAfterSuccess: (res) => {
+        total.value = Math.max(0, total.value - res.affectedCount);
+      },
       errorMessage: () => t("common.error"),
     });
   }
@@ -198,16 +206,16 @@ export function useMomentsPage() {
   return {
     t,
     router,
-    page,
     total,
-    totalPages,
+    hasMore,
     items,
     loading,
+    loadingMore,
     hasLoaded,
     batch,
     renderMomentHtml,
     handlePreviewImageError,
-    goToPage,
+    loadMore,
     confirmBatchDelete,
     getMomentMenuItems,
     getMomentLocales,
