@@ -79,6 +79,7 @@ export interface AuthorSummaryDTO {
 export interface EntrySummaryDTO {
   id: number;
   slug: string;
+  path?: string;
   type: "post" | "page";
   status: "draft" | "published" | "archived";
   pinned: boolean;

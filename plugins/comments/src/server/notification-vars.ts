@@ -21,14 +21,20 @@ function buildEntryCommentUrl(
   slug: string,
   entryType: string,
   commentId?: number,
+  entryPath?: string,
 ): string {
   const origin = normalizeOrigin(siteOrigin);
-  if (!slug) return origin;
+  if (!slug && !entryPath) return origin;
   const hash =
     typeof commentId === "number" && Number.isFinite(commentId) && commentId > 0
       ? `#comment-${commentId}`
       : "#comments";
-  const path = entryType === "page" ? `/${slug}${hash}` : `/post/${slug}${hash}`;
+  const basePath = entryPath?.startsWith("/")
+    ? entryPath
+    : entryType === "page"
+      ? `/${slug}`
+      : `/post/${slug}`;
+  const path = `${basePath}${hash}`;
   return origin ? `${origin}${path}` : path;
 }
 
@@ -76,6 +82,7 @@ export function extractCommentVars(
   const parentContent = String(payload.parentContent ?? "").trim();
   const statusEntry = COMMENT_STATUS_LABELS[status];
 
+  const rawEntryPath = typeof payload.entryPath === "string" ? payload.entryPath.trim() : "";
   return {
     title: entryTitle,
     entryTitle,
@@ -92,6 +99,7 @@ export function extractCommentVars(
       slug,
       entryType,
       options.anchorCommentId ? commentId : undefined,
+      rawEntryPath || undefined,
     ),
     adminUrl: buildAdminCommentsUrl(ctx.siteOrigin, options.pending),
   };

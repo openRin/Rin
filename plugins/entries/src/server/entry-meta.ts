@@ -1,5 +1,9 @@
 import type { ExistingTargetContent } from "@openrin/blog-admin";
-import type { EntryType } from "@openrin/blog-core/contracts";
+import {
+  buildEntryPath,
+  type EntryType,
+  type PostPermalinkFormat,
+} from "@openrin/blog-core/contracts";
 import type { SupportedLocale } from "@openrin/contracts";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { extractImagesFromMarkdown } from "@openrin/markdown/text";
@@ -94,6 +98,9 @@ export function buildPublicEntryHref(params: {
   status: string;
   slug: string;
   type: EntryType;
+  publishedAt?: string | null;
+  updatedAt?: string | null;
+  permalinkFormat?: PostPermalinkFormat;
   activeLocale: SupportedLocale;
   defaultLocale: SupportedLocale;
 }): string | null {
@@ -101,6 +108,15 @@ export function buildPublicEntryHref(params: {
   if (!params.entryId || params.status !== "published" || !cleanSlug) {
     return null;
   }
-  const basePath = params.type === "page" ? `/${cleanSlug}` : `/post/${cleanSlug}`;
+  const basePath = buildEntryPath(
+    {
+      id: params.entryId,
+      slug: cleanSlug,
+      type: params.type,
+      publishedAt: params.publishedAt,
+      updatedAt: params.updatedAt,
+    },
+    params.permalinkFormat,
+  );
   return buildLocalizedPath(basePath, params.activeLocale, params.defaultLocale);
 }

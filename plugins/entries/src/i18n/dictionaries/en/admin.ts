@@ -150,6 +150,9 @@ export const entriesAdmin = {
       "Supports Markdown and raw HTML/CSS/JS (up to 128 KB), e.g. [Privacy](/privacy)",
     pageSize: "Entries per Page",
     showUntranslated: "Show untranslated entries in secondary feeds",
+    postPermalinkFormat: "Post Permalink Format",
+    postPermalinkFormatDesc:
+      "Choose the URL structure for post detail pages. Previous preset URLs automatically 301-redirect to the active format.",
   },
   adminConfirm: {
     deleteEntryTitle: "Delete entry",

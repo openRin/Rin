@@ -98,6 +98,11 @@ export const REQUIRED_SDK_SENTINELS: readonly SdkExportSentinel[] = [
     files: ["edge.js"],
     symbol: "sanitizeSvg",
   },
+  {
+    pkg: "@openrin/core",
+    files: ["settings.js"],
+    symbol: "publicSettings",
+  },
 ];
 
 export function hasRequiredSdkExports(

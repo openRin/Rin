@@ -151,6 +151,9 @@ export const entriesAdmin = {
       "Markdown と生の HTML/CSS/JS に対応（最大 128 KB）。例：[プライバシー](/privacy)",
     pageSize: "1ページの記事数",
     showUntranslated: "他言語フィードに未翻訳の記事を含める",
+    postPermalinkFormat: "記事のパーマリンク形式",
+    postPermalinkFormatDesc:
+      "記事詳細ページの URL 構造を選択します。変更後も旧形式の URL は自動的に新しいアドレスへ 301 リダイレクトされます。",
   },
   adminConfirm: {
     deleteEntryTitle: "コンテンツを削除",

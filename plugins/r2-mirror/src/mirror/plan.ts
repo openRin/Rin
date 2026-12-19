@@ -1,3 +1,4 @@
+import { buildEntryPath, getPostPermalinkFormatFromSite } from "@openrin/blog-core/contracts";
 import { fetchSiteContextFast } from "@openrin/blog-core/fast-reader";
 import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { type RinEnv, resolveMirrorBucket } from "@openrin/server";
@@ -42,8 +43,11 @@ export async function prepareMirrorPlan(
   if (hint.scope === "full" || !manifest) {
     const prev = await readMirrorManifest(mirror.bucket);
     const site = await fetchSiteContextFast(db);
+    const permalinkFormat = getPostPermalinkFormatFromSite(site);
     const [entriesRes, tagsRes] = await db.batch([
-      db.prepare(`SELECT id, slug, type, listed FROM entries WHERE ${PUBLISHED_SQL}`),
+      db.prepare(
+        `SELECT id, slug, type, listed, published_at, updated_at FROM entries WHERE ${PUBLISHED_SQL}`,
+      ),
       db.prepare(
         `SELECT t.slug, COUNT(DISTINCT e.id) AS cnt FROM tags t INNER JOIN entry_tags et ON et.tag_id = t.id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL} GROUP BY t.slug`,
       ),
@@ -84,7 +88,7 @@ export async function prepareMirrorPlan(
     }
     const entryKeys: Record<string, string[]> = {};
     for (const entry of entries) {
-      const ePaths = entryToLocalizedPaths(entry, enabledLocales, defaultLocale);
+      const ePaths = entryToLocalizedPaths(entry, enabledLocales, defaultLocale, permalinkFormat);
       entryKeys[String(entry.id)] = ePaths.map(publicPathToR2Key);
       for (const p of ePaths) paths.add(p);
     }
@@ -101,6 +105,7 @@ export async function prepareMirrorPlan(
   }
 
   const site = await fetchSiteContextFast(db);
+  const permalinkFormat = getPostPermalinkFormatFromSite(site);
   const { enabledLocales, defaultLocale } = site.i18n;
   const lp = (p: string, loc: string) =>
     buildLocalizedPath(p, loc as never, defaultLocale as never);
@@ -141,14 +146,25 @@ export async function prepareMirrorPlan(
       idChunks.map((chunk) =>
         db
           .prepare(
-            `SELECT slug, type FROM entries WHERE id IN (${chunk.map(() => "?").join(", ")}) AND ${PUBLISHED_SQL}`,
+            `SELECT id, slug, type, published_at, updated_at FROM entries WHERE id IN (${chunk.map(() => "?").join(", ")}) AND ${PUBLISHED_SQL}`,
           )
           .bind(...chunk),
       ),
     );
     for (const res of batchRes) {
-      for (const row of (res?.results ?? []) as Array<{ slug: string; type: "post" | "page" }>) {
-        for (const p of entryToLocalizedPaths(row, enabledLocales, defaultLocale)) {
+      for (const row of (res?.results ?? []) as Array<{
+        id: number;
+        slug: string;
+        type: "post" | "page";
+        published_at?: string | null;
+        updated_at?: string | null;
+      }>) {
+        for (const p of entryToLocalizedPaths(
+          row,
+          enabledLocales,
+          defaultLocale,
+          permalinkFormat,
+        )) {
           pathsToWrite.add(p);
         }
       }
@@ -159,7 +175,7 @@ export async function prepareMirrorPlan(
     const entryStmts = idChunks.map((chunk) =>
       db
         .prepare(
-          `SELECT id, slug, type FROM entries WHERE id IN (${chunk.map(() => "?").join(", ")}) AND ${PUBLISHED_SQL}`,
+          `SELECT id, slug, type, published_at, updated_at FROM entries WHERE id IN (${chunk.map(() => "?").join(", ")}) AND ${PUBLISHED_SQL}`,
         )
         .bind(...chunk),
     );
@@ -178,12 +194,20 @@ export async function prepareMirrorPlan(
       ...tagStmts,
     ]);
     const countRow = batchRes[0];
-    const entries: Array<{ id: number; slug: string; type: "post" | "page" }> = [];
+    const entries: Array<{
+      id: number;
+      slug: string;
+      type: "post" | "page";
+      published_at?: string | null;
+      updated_at?: string | null;
+    }> = [];
     for (let i = 0; i < entryStmts.length; i += 1) {
       for (const row of (batchRes[1 + i]?.results ?? []) as Array<{
         id: number;
         slug: string;
         type: "post" | "page";
+        published_at?: string | null;
+        updated_at?: string | null;
       }>) {
         entries.push(row);
       }
@@ -195,12 +219,16 @@ export async function prepareMirrorPlan(
     for (const id of targetEntryIds) {
       const entryIdStr = String(id);
       const prevEntryKeys = entryKeys[entryIdStr] ?? [];
-      if (prevEntryKeys.some((k) => k.startsWith("post/") || k.includes("/post/"))) {
+      if (
+        prevEntryKeys.some((k) =>
+          /^(?:[a-z]{2}(?:-[a-z]{2})?\/)?(?:posts?\/|\d{4}\/\d{2}\/)/i.test(k),
+        )
+      ) {
         hadPrevPostKey = true;
       }
       const entry = entriesById.get(id) ?? null;
       const newEntryPaths = entry
-        ? entryToLocalizedPaths(entry, enabledLocales, defaultLocale)
+        ? entryToLocalizedPaths(entry, enabledLocales, defaultLocale, permalinkFormat)
         : [];
       const newEntryKeys = newEntryPaths.map(publicPathToR2Key);
       for (const oldKey of prevEntryKeys) {
@@ -229,9 +257,19 @@ export async function prepareMirrorPlan(
       pathsToWrite.add(lp("/", defaultLocale));
       for (const entry of entries) {
         pathsToWrite.add(
-          entry.type === "page"
-            ? lp(`/${entry.slug}`, defaultLocale)
-            : lp(`/post/${entry.slug}`, defaultLocale),
+          lp(
+            buildEntryPath(
+              {
+                id: entry.id,
+                slug: entry.slug,
+                type: entry.type,
+                publishedAt: entry.published_at,
+                updatedAt: entry.updated_at,
+              },
+              permalinkFormat,
+            ),
+            defaultLocale,
+          ),
         );
       }
       pathsToWrite.add(lp("/archive", defaultLocale));

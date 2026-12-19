@@ -71,6 +71,8 @@ export interface PublishedEntryRow {
   slug: string;
   type: "post" | "page";
   listed: number;
+  published_at?: string | null;
+  updated_at?: string | null;
 }
 
 export interface MirrorJobPlan {

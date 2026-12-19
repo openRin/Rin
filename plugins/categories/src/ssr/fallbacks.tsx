@@ -120,7 +120,11 @@ export function renderCategoryDetailFallback(params: FallbackCtx & { data: Categ
           {data.entries.map((entry) => (
             <a
               key={entry.id}
-              href={buildLocalizedPath(`/post/${entry.slug}`, site.locale, site.defaultLocale)}
+              href={buildLocalizedPath(
+                entry.path ?? `/post/${entry.slug}`,
+                site.locale,
+                site.defaultLocale,
+              )}
             >
               {entry.title}
             </a>

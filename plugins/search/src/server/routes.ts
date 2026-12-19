@@ -1,5 +1,12 @@
 import { isMissingPasswordColumnError, PUBLIC_ENTRY_LISTED_SQL } from "@openrin/blog-core";
-import type { SearchHitDTO, SearchResponseDTO } from "@openrin/blog-core/contracts";
+import {
+  buildEntryPath,
+  DEFAULT_ENTRIES_CONFIG,
+  normalizePostPermalinkFormat,
+  type SearchHitDTO,
+  type SearchResponseDTO,
+  type StoredEntriesConfig,
+} from "@openrin/blog-core/contracts";
 import type { SupportedLocale } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import { normalizeLocaleTag } from "@openrin/i18n/routing";
@@ -32,6 +39,8 @@ interface SearchSqlRow {
   snippet_text: string;
   plain_prefix?: string;
   published_at: string | null;
+  updated_at?: string | null;
+  entries_cfg_json?: string | null;
 }
 
 export function createSearchRoutes() {
@@ -70,7 +79,9 @@ export function createSearchRoutes() {
                THEN substr(tr.plain_text, max(1, instr(lower(tr.plain_text), lower(?)) - 40), 220)
                ELSE substr(tr.plain_text, 1, 200)
              END AS snippet_text,
-             e.published_at AS published_at
+             e.published_at AS published_at,
+             e.updated_at AS updated_at,
+             (SELECT value_json FROM site_settings WHERE key = 'entries.config' LIMIT 1) AS entries_cfg_json
            FROM entry_translations tr
            CROSS JOIN pref
            INNER JOIN entries e ON e.id = tr.entry_id
@@ -119,7 +130,9 @@ export function createSearchRoutes() {
              tr.summary AS summary,
              snippet(entries_fts, 4, '', '', '…', 24) AS snippet_text,
              substr(tr.plain_text, 1, 200) AS plain_prefix,
-             e.published_at AS published_at
+             e.published_at AS published_at,
+             e.updated_at AS updated_at,
+             (SELECT value_json FROM site_settings WHERE key = 'entries.config' LIMIT 1) AS entries_cfg_json
            FROM entries_fts
            CROSS JOIN pref
            INNER JOIN entries e ON e.id = CAST(entries_fts.entry_id AS INTEGER)
@@ -153,6 +166,17 @@ export function createSearchRoutes() {
       rows = await runLikeFallback();
     }
 
+    const rawEntriesCfg = rows[0]?.entries_cfg_json;
+    let parsedEntriesCfg: Partial<StoredEntriesConfig> = DEFAULT_ENTRIES_CONFIG;
+    if (rawEntriesCfg) {
+      try {
+        parsedEntriesCfg = JSON.parse(rawEntriesCfg) as Partial<StoredEntriesConfig>;
+      } catch {
+        parsedEntriesCfg = DEFAULT_ENTRIES_CONFIG;
+      }
+    }
+    const permalinkFormat = normalizePostPermalinkFormat(parsedEntriesCfg.postPermalinkFormat);
+
     // Deduplicate by entryId preserving preferred locale order
     const lowerQuery = rawQuery.toLowerCase();
     const seen = new Set<number>();
@@ -164,6 +188,16 @@ export function createSearchRoutes() {
       allItems.push({
         entryId: row.entry_id,
         slug: row.slug,
+        path: buildEntryPath(
+          {
+            id: row.entry_id,
+            slug: row.slug,
+            type: row.type,
+            publishedAt: row.published_at,
+            updatedAt: row.updated_at,
+          },
+          permalinkFormat,
+        ),
         type: row.type,
         locale: row.locale as SupportedLocale,
         title: row.title,

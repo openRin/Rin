@@ -13,6 +13,7 @@ import type {
   EntryType,
   TagDTO,
 } from "../contracts/index.ts";
+import { buildEntryPath, getPostPermalinkFormatFromSite } from "../permalink.ts";
 import {
   estimateReadingMinutesFromLengths,
   type FastD1Client,
@@ -235,6 +236,7 @@ export function mapEntrySummaryRows(params: {
     pageOverride,
   } = params;
   const defaultLocale = site.i18n.defaultLocale;
+  const permalinkFormat = getPostPermalinkFormatFromSite(site);
   const hideForLocale = !site.i18n.showUntranslatedInList && locale !== defaultLocale;
   const items: EntrySummaryDTO[] = [];
   for (const entry of entryRows) {
@@ -254,6 +256,16 @@ export function mapEntrySummaryRows(params: {
     items.push({
       id: entry.id,
       slug: entry.slug,
+      path: buildEntryPath(
+        {
+          id: entry.id,
+          slug: entry.slug,
+          type: entry.type,
+          publishedAt: entry.published_at,
+          updatedAt: entry.updated_at,
+        },
+        permalinkFormat,
+      ),
       type: entry.type as EntryType,
       status: entry.status as EntryStatus,
       pinned: Boolean(entry.pinned),

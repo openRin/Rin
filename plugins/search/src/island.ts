@@ -81,7 +81,7 @@ export async function mountSearchIsland(
   root.replaceChildren(container);
 
   function buildEntryHref(hit: SearchHitDTO): string {
-    const basePath = hit.type === "page" ? `/${hit.slug}` : `/post/${hit.slug}`;
+    const basePath = hit.path ?? (hit.type === "page" ? `/${hit.slug}` : `/post/${hit.slug}`);
     return buildLocalizedPath(basePath, props.locale, props.defaultLocale);
   }
 

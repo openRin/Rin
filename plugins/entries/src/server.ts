@@ -1,4 +1,10 @@
 import "@openrin/blog-core/events";
+import {
+  BLOG_SETTING_KEYS,
+  DEFAULT_ENTRIES_CONFIG,
+  normalizePostPermalinkFormat,
+  type StoredEntriesConfig,
+} from "@openrin/blog-core/contracts";
 import { registerBlogPublicI18n } from "@openrin/blog-core/i18n/public";
 import { registerBlogPermissions } from "@openrin/blog-core/rbac";
 import type { SupportedLocale } from "@openrin/contracts";
@@ -18,6 +24,23 @@ import { COMPILE_TRANSLATION_TASK } from "./server/translation-compile-constants
 registerBlogPublicI18n();
 registerBlogPermissions();
 registerEntriesServerErrors();
+
+const entriesSettingsSection = createJsonSettingsSection<StoredEntriesConfig>({
+  id: "entries",
+  key: BLOG_SETTING_KEYS.ENTRIES_CONFIG,
+  isPublic: true,
+  defaults: DEFAULT_ENTRIES_CONFIG,
+  toAdmin(stored) {
+    return {
+      postPermalinkFormat: normalizePostPermalinkFormat(stored.postPermalinkFormat),
+    };
+  },
+  fromInput(input) {
+    return {
+      postPermalinkFormat: normalizePostPermalinkFormat(input.postPermalinkFormat),
+    };
+  },
+});
 
 const aiSettingsSection = createJsonSettingsSection<StoredAiConfig>({
   id: "ai",
@@ -128,7 +151,11 @@ export const entriesServerPlugin = defineServerPlugin({
       );
     });
 
-    ctx.on("admin:settings-sections", (sections) => [...sections, aiSettingsSection]);
+    ctx.on("admin:settings-sections", (sections) => [
+      ...sections,
+      entriesSettingsSection,
+      aiSettingsSection,
+    ]);
 
     ctx.on("user:before-delete", async (rawPayload) => {
       const payload = rawPayload as { userId: number; db: D1Database };

@@ -5,7 +5,7 @@ import type {
   AnalyticsSeriesDTO,
   AnalyticsTimeseriesResponseDTO,
 } from "@openrin/blog-core/contracts";
-import { BLOG_SETTING_KEYS } from "@openrin/blog-core/contracts";
+import { BLOG_SETTING_KEYS, matchEntryPermalinkPath } from "@openrin/blog-core/contracts";
 import { AppError } from "@openrin/server/errors";
 import {
   buildStorageStatsFromRows,
@@ -80,13 +80,7 @@ function secondsToGranularityLabel(seconds: number): AnalyticsGranularity {
 }
 
 function extractSlugFromPath(path: string): string | null {
-  if (path.startsWith("/post/")) {
-    const slug = path.slice(6).split("/")[0];
-    return slug || null;
-  }
-  const clean = path.startsWith("/") ? path.slice(1) : path;
-  if (!clean || clean.includes("/")) return null;
-  return clean;
+  return matchEntryPermalinkPath(path)?.lookup ?? null;
 }
 
 async function resolvePageTitles(db: D1Database, paths: string[]): Promise<Map<string, string>> {

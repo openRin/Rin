@@ -1,4 +1,11 @@
 import { isMissingTableError, PUBLIC_ENTRY_LISTED_SQL } from "@openrin/blog-core";
+import {
+  BLOG_SETTING_KEYS,
+  buildEntryPath,
+  DEFAULT_ENTRIES_CONFIG,
+  normalizePostPermalinkFormat,
+  type StoredEntriesConfig,
+} from "@openrin/blog-core/contracts";
 import type { SitemapUrlItem } from "@openrin/blog-core/events";
 import { isMissingPinnedAtColumnError } from "@openrin/blog-core/fast-reader";
 import type { I18nSettings, SupportedLocale } from "@openrin/contracts";
@@ -22,16 +29,21 @@ export async function handleSitemapRequest(c: RouterContext<ServerEnv>): Promise
       : "ORDER BY e.pinned DESC, e.published_at DESC, e.id DESC";
     return [
       session
-        .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?, ?)")
-        .bind(SETTING_KEYS.I18N_CONFIG, SETTING_KEYS.CACHE_EPOCH, SETTING_KEYS.MODULES_STATES),
+        .prepare("SELECT key, value_json FROM site_settings WHERE key IN (?, ?, ?, ?)")
+        .bind(
+          SETTING_KEYS.I18N_CONFIG,
+          SETTING_KEYS.CACHE_EPOCH,
+          SETTING_KEYS.MODULES_STATES,
+          BLOG_SETTING_KEYS.ENTRIES_CONFIG,
+        ),
       session.prepare(
-        "SELECT e.id, e.slug, e.type, e.updated_at, " +
+        "SELECT e.id, e.slug, e.type, e.published_at, e.updated_at, " +
           "(SELECT GROUP_CONCAT(t.locale) FROM (SELECT locale FROM entry_translations WHERE entry_id = e.id ORDER BY sort_order ASC, id ASC) t) AS locales_csv " +
           `FROM entries e WHERE e.type = 'post' AND ${PUBLIC_ENTRY_LISTED_SQL} ` +
           `${order} LIMIT 500`,
       ),
       session.prepare(
-        "SELECT e.id, e.slug, e.type, e.updated_at, " +
+        "SELECT e.id, e.slug, e.type, e.published_at, e.updated_at, " +
           "(SELECT GROUP_CONCAT(t.locale) FROM (SELECT locale FROM entry_translations WHERE entry_id = e.id ORDER BY sort_order ASC, id ASC) t) AS locales_csv " +
           `FROM entries e WHERE e.type = 'page' AND ${PUBLIC_ENTRY_LISTED_SQL} ` +
           `${order} LIMIT 200`,
@@ -56,6 +68,12 @@ export async function handleSitemapRequest(c: RouterContext<ServerEnv>): Promise
   const rawI18n = settingsMap.get(SETTING_KEYS.I18N_CONFIG);
   const i18n = safeJsonParse<I18nSettings>(rawI18n, DEFAULT_I18N_SETTINGS);
   const rawEpoch = safeJsonParse<number>(settingsMap.get(SETTING_KEYS.CACHE_EPOCH), 1);
+  const permalinkFormat = normalizePostPermalinkFormat(
+    safeJsonParse<Partial<StoredEntriesConfig>>(
+      settingsMap.get(BLOG_SETTING_KEYS.ENTRIES_CONFIG),
+      DEFAULT_ENTRIES_CONFIG,
+    ).postPermalinkFormat,
+  );
   const cacheEpoch = Number.isFinite(rawEpoch) && rawEpoch > 0 ? rawEpoch : 1;
   const defaultLocale = i18n.defaultLocale || DEFAULT_I18N_SETTINGS.defaultLocale;
   const enabledLocales =
@@ -83,6 +101,7 @@ export async function handleSitemapRequest(c: RouterContext<ServerEnv>): Promise
       id: number;
       slug: string;
       type: string;
+      published_at: string | null;
       updated_at: string;
       locales_csv: string | null;
     }>),
@@ -90,6 +109,7 @@ export async function handleSitemapRequest(c: RouterContext<ServerEnv>): Promise
       id: number;
       slug: string;
       type: string;
+      published_at: string | null;
       updated_at: string;
       locales_csv: string | null;
     }>),
@@ -108,7 +128,16 @@ export async function handleSitemapRequest(c: RouterContext<ServerEnv>): Promise
     }
     if (locales.length === 0) continue;
 
-    const basePath = entry.type === "page" ? `/${entry.slug}` : `/post/${entry.slug}`;
+    const basePath = buildEntryPath(
+      {
+        id: entry.id,
+        slug: entry.slug,
+        type: entry.type,
+        publishedAt: entry.published_at,
+        updatedAt: entry.updated_at,
+      },
+      permalinkFormat,
+    );
     const alternates = locales.map((loc) => ({
       hreflang: loc,
       href: `${origin}${buildLocalizedPath(basePath, loc, defaultLocale)}`,

@@ -175,6 +175,7 @@ export const UpdateFriendSchema = v.object({
 export interface SearchHitDTO {
   entryId: number;
   slug: string;
+  path?: string;
   type: "post" | "page";
   locale: SupportedLocale;
   title: string;
