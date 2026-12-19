@@ -105,6 +105,7 @@ describe("@openrin/core", () => {
       "../../../../migrations/0000_init.sql",
       "../../../../migrations/0001_moment_translations.sql",
       "../../../../migrations/0002_entry_translation_order.sql",
+      "../../../../migrations/0011_entry_password.sql",
     ]) {
       sqlite.exec(readFileSync(resolve(import.meta.dir, file), "utf8"));
     }
@@ -384,6 +385,7 @@ describe("@openrin/core", () => {
       "../../../../migrations/0001_moment_translations.sql",
       "../../../../migrations/0002_entry_translation_order.sql",
       "../../../../migrations/0005_media_variants.sql",
+      "../../../../migrations/0011_entry_password.sql",
     ]) {
       sqlite.exec(readFileSync(resolve(import.meta.dir, file), "utf8"));
     }
