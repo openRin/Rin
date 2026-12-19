@@ -26,8 +26,9 @@ import {
   toast,
 } from "@openrin/ui";
 import { User } from "lucide-vue-next";
-import { computed } from "vue";
-import SiteFooterPreview from "./SiteFooterPreview.vue";
+import { computed, defineAsyncComponent } from "vue";
+
+const SiteFooterPreview = defineAsyncComponent(() => import("./SiteFooterPreview.vue"));
 
 const props = defineProps<{
   form: SettingsFormState;

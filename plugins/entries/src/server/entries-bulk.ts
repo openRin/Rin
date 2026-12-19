@@ -104,31 +104,21 @@ export function createEntryBulkRouter(): Router<ServerEnv> {
               .bind(nowIso, nowIso, ...chunk);
           default: {
             const isPin = input.action === "pin";
-            const pinned = isPin ? 1 : 0;
-            if (!includePinnedAt) {
-              return rawDb
-                .prepare(
-                  `UPDATE entries SET pinned = ?, updated_at = ? WHERE id IN (${ph})${ownerClause} RETURNING id`,
-                )
-                .bind(
-                  ...(isAny ? [pinned, nowIso, ...chunk] : [pinned, nowIso, ...chunk, user.id]),
-                );
-            }
+            const pinnedAtSql = includePinnedAt
+              ? isPin
+                ? ", pinned_at = ?"
+                : ", pinned_at = NULL"
+              : "";
+            const args: unknown[] =
+              includePinnedAt && isPin
+                ? [1, nowIso, nowIso, ...chunk]
+                : [isPin ? 1 : 0, nowIso, ...chunk];
+            if (!isAny) args.push(user.id);
             return rawDb
               .prepare(
-                isPin
-                  ? `UPDATE entries SET pinned = ?, pinned_at = ?, updated_at = ? WHERE id IN (${ph})${ownerClause} RETURNING id`
-                  : `UPDATE entries SET pinned = ?, pinned_at = NULL, updated_at = ? WHERE id IN (${ph})${ownerClause} RETURNING id`,
+                `UPDATE entries SET pinned = ?${pinnedAtSql}, updated_at = ? WHERE id IN (${ph})${ownerClause} RETURNING id`,
               )
-              .bind(
-                ...(isPin
-                  ? isAny
-                    ? [pinned, nowIso, nowIso, ...chunk]
-                    : [pinned, nowIso, nowIso, ...chunk, user.id]
-                  : isAny
-                    ? [pinned, nowIso, ...chunk]
-                    : [pinned, nowIso, ...chunk, user.id]),
-              );
+              .bind(...args);
           }
         }
       });

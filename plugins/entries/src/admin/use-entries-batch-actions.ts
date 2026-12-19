@@ -6,7 +6,7 @@ import { confirmDialog, type RinDropdownMenuItem } from "@openrin/ui";
 import { ExternalLink, Languages, Pencil, Trash2 } from "lucide-vue-next";
 import { computed, type Ref, ref } from "vue";
 import { useRouter } from "vue-router";
-import { entriesApi } from "./api.ts";
+import { applyEntryBatchAction, entriesApi } from "./api.ts";
 import { useBatchTranslate } from "./use-batch-translate.ts";
 
 export function useEntriesBatchActions(params: {
@@ -73,24 +73,12 @@ export function useEntriesBatchActions(params: {
       execute: (ids) => entriesApi.batchEntries({ ids, action }),
       applyResult: (_res, affected) => {
         const nowIso = new Date().toISOString();
-        if (action === "delete") {
-          items.value = items.value.filter((item) => !affected.has(item.id));
-        } else if (action === "publish") {
-          items.value = items.value.map((item) =>
-            affected.has(item.id)
-              ? {
-                  ...item,
-                  status: "published",
-                  publishedAt: item.publishedAt ?? nowIso,
-                  updatedAt: nowIso,
-                }
-              : item,
-          );
-        } else {
-          items.value = items.value.map((item) =>
-            affected.has(item.id) ? { ...item, status: "draft", updatedAt: nowIso } : item,
-          );
-        }
+        items.value =
+          action === "delete"
+            ? items.value.filter((item) => !affected.has(item.id))
+            : items.value.map((item) =>
+                affected.has(item.id) ? applyEntryBatchAction(item, action, nowIso) : item,
+              );
       },
       successMessage: (res) =>
         t(

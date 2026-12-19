@@ -36,6 +36,39 @@ function buildAdminEntriesPath(type?: EntryType, limit?: number, offset?: number
   return qs ? `/api/v1/admin/entries?${qs}` : "/api/v1/admin/entries";
 }
 
+const ENTRY_MUTATION_INVALIDATE = [
+  "/api/v1/admin/entries",
+  "/api/v1/admin/analytics/overview",
+  "/api/v1/admin/media",
+  "/api/v1/tags",
+  "/api/v1/admin/categories",
+  "/api/v1/categories",
+];
+
+export function applyEntryBatchAction(
+  item: AdminEntryListItemDTO,
+  action: BatchEntriesInput["action"],
+  nowIso: string,
+): AdminEntryListItemDTO {
+  switch (action) {
+    case "publish":
+      return {
+        ...item,
+        status: "published",
+        publishedAt: item.publishedAt ?? nowIso,
+        updatedAt: nowIso,
+      };
+    case "unpublish":
+      return { ...item, status: "draft", updatedAt: nowIso };
+    case "pin":
+      return { ...item, pinned: true, updatedAt: nowIso };
+    case "unpin":
+      return { ...item, pinned: false, updatedAt: nowIso };
+    default:
+      return item;
+  }
+}
+
 export const entriesApi = {
   peekAdminEntries(
     type?: EntryType,
@@ -61,28 +94,14 @@ export const entriesApi = {
   },
 
   createEntry(input: UpsertEntryInput): Promise<{ id: number; slug: string; cacheEpoch: number }> {
-    return mutateJson("POST", "/api/v1/admin/entries", input, [
-      "/api/v1/admin/entries",
-      "/api/v1/admin/analytics/overview",
-      "/api/v1/admin/media",
-      "/api/v1/tags",
-      "/api/v1/admin/categories",
-      "/api/v1/categories",
-    ]);
+    return mutateJson("POST", "/api/v1/admin/entries", input, ENTRY_MUTATION_INVALIDATE);
   },
 
   updateEntry(
     id: number,
     input: UpsertEntryInput,
   ): Promise<{ id: number; slug: string; cacheEpoch: number }> {
-    return mutateJson("PUT", `/api/v1/admin/entries/${id}`, input, [
-      "/api/v1/admin/entries",
-      "/api/v1/admin/analytics/overview",
-      "/api/v1/admin/media",
-      "/api/v1/tags",
-      "/api/v1/admin/categories",
-      "/api/v1/categories",
-    ]);
+    return mutateJson("PUT", `/api/v1/admin/entries/${id}`, input, ENTRY_MUTATION_INVALIDATE);
   },
 
   async deleteEntry(id: number): Promise<{ ok: boolean }> {
@@ -131,26 +150,9 @@ export const entriesApi = {
         }
         return {
           ...(prev.total !== undefined ? { total: prev.total } : {}),
-          items: prev.items.map((item) => {
-            if (!affected.has(item.id)) return item;
-            switch (input.action) {
-              case "publish":
-                return {
-                  ...item,
-                  status: "published",
-                  publishedAt: item.publishedAt ?? nowIso,
-                  updatedAt: nowIso,
-                };
-              case "unpublish":
-                return { ...item, status: "draft", updatedAt: nowIso };
-              case "pin":
-                return { ...item, pinned: true, updatedAt: nowIso };
-              case "unpin":
-                return { ...item, pinned: false, updatedAt: nowIso };
-              default:
-                return item;
-            }
-          }),
+          items: prev.items.map((item) =>
+            affected.has(item.id) ? applyEntryBatchAction(item, input.action, nowIso) : item,
+          ),
         };
       },
     );

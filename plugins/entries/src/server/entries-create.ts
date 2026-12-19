@@ -1,5 +1,4 @@
 import { UpsertEntrySchema } from "@openrin/blog-core/contracts";
-import { isMissingPinnedAtColumnError } from "@openrin/blog-core/fast-reader";
 import type { InferOutput, RinD1Database } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
 import {
@@ -12,15 +11,20 @@ import type { ServerEnv } from "@openrin/server";
 import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { enqueueTaskBatch, requireTaskQueue } from "@openrin/server/task-queue";
+import {
+  DEFAULT_FEATURES_JSON,
+  emitAfterPublish,
+  isUniqueSlugError,
+  resolveEntryRefLabel,
+  runWithPinnedAtFallback,
+} from "./entries-shared.ts";
 import { hashEntryPassword } from "./entry-password.ts";
 import {
   COMPILE_TRANSLATION_TASK,
   MAX_INLINE_QUEUE_HTML_BYTES,
 } from "./translation-compile-constants.ts";
 
-export function isUniqueSlugError(err: unknown): boolean {
-  return err instanceof Error && /UNIQUE constraint failed/i.test(err.message);
-}
+export { isUniqueSlugError };
 
 export function buildCompileTaskPayload(
   entryId: number,
@@ -33,6 +37,12 @@ export function buildCompileTaskPayload(
 } {
   const incomingHtml = tr.renderedHtml?.trim() ?? "";
   const hasOversizedHtml = incomingHtml.length > MAX_INLINE_QUEUE_HTML_BYTES;
+  const meta = {
+    toc: tr.toc,
+    features: tr.features,
+    renderVersion: tr.renderVersion,
+    renderMode: tr.renderMode,
+  };
   return {
     hasOversizedHtml,
     incomingHtml,
@@ -42,20 +52,8 @@ export function buildCompileTaskPayload(
       locale: tr.locale,
       ...(incomingHtml
         ? hasOversizedHtml
-          ? {
-              useStoredHtml: true,
-              toc: tr.toc,
-              features: tr.features,
-              renderVersion: tr.renderVersion,
-              renderMode: tr.renderMode,
-            }
-          : {
-              renderedHtml: tr.renderedHtml,
-              toc: tr.toc,
-              features: tr.features,
-              renderVersion: tr.renderVersion,
-              renderMode: tr.renderMode,
-            }
+          ? { useStoredHtml: true, ...meta }
+          : { renderedHtml: tr.renderedHtml, ...meta }
         : {}),
     },
   };
@@ -123,16 +121,8 @@ export function registerEntryCreateRoute(
     };
     const writeStmts: D1PreparedStatement[] = [buildEntryInsert(true)];
 
-    const defaultFeaturesJson = JSON.stringify({
-      hasCode: false,
-      hasMath: false,
-      hasMermaid: false,
-      hasImages: false,
-    });
-
     for (const [sortOrder, tr] of input.translations.entries()) {
-      const incomingHtml = tr.renderedHtml?.trim() ?? "";
-      const hasOversizedHtml = incomingHtml.length > MAX_INLINE_QUEUE_HTML_BYTES;
+      const hasOversizedHtml = (tr.renderedHtml?.trim() ?? "").length > MAX_INLINE_QUEUE_HTML_BYTES;
       writeStmts.push(
         db
           .prepare(
@@ -145,7 +135,7 @@ export function registerEntryCreateRoute(
             tr.aiSummary?.trim() || null,
             tr.contentMd,
             hasOversizedHtml ? (tr.renderedHtml ?? "") : "",
-            defaultFeaturesJson,
+            DEFAULT_FEATURES_JSON,
             sortOrder,
             nowIso,
             pendingSlug,
@@ -178,21 +168,20 @@ export function registerEntryCreateRoute(
     }
     writeStmts.push(prepareCacheEpochBumpStatement(db, nowIso));
 
-    let batchResults: D1Result[];
-    try {
-      batchResults = await db.batch(writeStmts);
-    } catch (err) {
-      if (isMissingPinnedAtColumnError(err)) {
-        writeStmts[0] = buildEntryInsert(false);
-        batchResults = await db.batch(writeStmts);
-      } else if (rawSlug && isUniqueSlugError(err)) {
-        throw new AppError("CONFLICT", 409, "entries.slugExists", {
-          params: { slug: rawSlug },
-        });
-      } else {
+    const batchResults = await runWithPinnedAtFallback(
+      (includePinnedAt) => {
+        if (!includePinnedAt) writeStmts[0] = buildEntryInsert(false);
+        return db.batch(writeStmts);
+      },
+      (err) => {
+        if (rawSlug && isUniqueSlugError(err)) {
+          throw new AppError("CONFLICT", 409, "entries.slugExists", {
+            params: { slug: rawSlug },
+          });
+        }
         throw err;
-      }
-    }
+      },
+    );
 
     const createdRow = batchResults[0]?.results?.[0] as
       | { id: number; type: string; status: string }
@@ -203,11 +192,10 @@ export function registerEntryCreateRoute(
     const createdId = Number(createdRow.id);
     const createdType = createdRow.type;
     const createdStatus = createdRow.status;
-
     const finalSlug = rawSlug
       ? rawSlug
-      : (((batchResults[slugUpdateIdx]?.results?.[0] as { slug?: string } | undefined)?.slug ??
-          String(createdId)) as string);
+      : ((batchResults[slugUpdateIdx]?.results?.[0] as { slug?: string } | undefined)?.slug ??
+        String(createdId));
     const cacheEpoch = parseCacheEpochFromBatchResult(
       batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }>,
     );
@@ -220,8 +208,6 @@ export function registerEntryCreateRoute(
       await enqueueTaskBatch(c.env, compileTasks);
     }
 
-    const refLabel = input.translations.find((t) => t.title.trim())?.title.trim() || finalSlug;
-
     if (host) {
       await host.kernel.events.parallel("entry:after-create", {
         db: db as unknown as RinD1Database,
@@ -231,13 +217,10 @@ export function registerEntryCreateRoute(
         status: createdStatus,
       });
       if (createdStatus === "published") {
-        await host.kernel.events.parallel("entry:after-publish", {
-          db: db as unknown as RinD1Database,
-          env: c.env as unknown as Record<string, unknown>,
-          siteOrigin: c.env.SITE_ORIGIN?.trim() || new URL(c.req.url).origin,
+        await emitAfterPublish(host, db, c.env, c.req.url, {
           entryId: createdId,
           slug: finalSlug,
-          title: refLabel,
+          title: resolveEntryRefLabel(input.translations, finalSlug),
           type: createdType,
         });
       }

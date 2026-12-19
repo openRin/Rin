@@ -15,9 +15,7 @@ import {
   buildPublicEntryHref,
   type EditableTranslation,
   extractAllArticleImages,
-  getStatusBadgeTone,
   getStatusLabelKey,
-  getVisibilityBadgeTone,
   getVisibilityLabelKey,
 } from "../server/entry-meta.ts";
 import { entriesApi } from "./api.ts";
@@ -85,9 +83,7 @@ export function useEntryEditor() {
     { value: "archived", label: t("adminEntries.statusArchived") },
   ]);
   const statusBadgeLabel = computed(() => t(getStatusLabelKey(status.value)));
-  const statusBadgeTone = computed(() => getStatusBadgeTone(status.value));
   const visibilityBadgeLabel = computed(() => t(getVisibilityLabelKey(status.value, listed.value)));
-  const visibilityBadgeTone = computed(() => getVisibilityBadgeTone(status.value, listed.value));
   const publicEntryHref = computed(() =>
     buildPublicEntryHref({
       entryId: entryId.value,
@@ -274,9 +270,7 @@ export function useEntryEditor() {
     articleImages,
     statusOptions,
     statusBadgeLabel,
-    statusBadgeTone,
     visibilityBadgeLabel,
-    visibilityBadgeTone,
     publicEntryHref,
     addTranslation,
     reorderTranslations,
