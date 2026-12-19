@@ -47,6 +47,12 @@ export const commentsAdmin = {
     commentsCooldownSeconds: "Comment cooldown (seconds)",
     commentsCooldownSecondsDesc:
       "Minimum interval between comments from the same visitor (0 to disable, default 20s). Administrators are exempt.",
+    commentsGravatarEnabled: "Show Gravatar avatars for guest comments",
+    commentsGravatarEnabledDesc:
+      "Hashes visitor emails server-side with MD5 to build avatar URLs without exposing raw email addresses publicly.",
+    commentsGravatarBaseUrl: "Gravatar mirror base URL",
+    commentsGravatarBaseUrlDesc:
+      "Must use https://. Defaults to https://www.gravatar.com/avatar/; mirrors such as https://cravatar.cn/avatar/ or https://weavatar.com/avatar/ are supported.",
   },
   adminConfirm: {
     deleteCommentTitle: "Delete comment",

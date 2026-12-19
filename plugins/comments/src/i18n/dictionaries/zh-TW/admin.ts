@@ -46,6 +46,12 @@ export const commentsAdmin = {
     commentsCooldownSeconds: "評論冷卻間隔（秒）",
     commentsCooldownSecondsDesc:
       "同一訪客連續發表評論的最小間隔（填 0 表示關閉，預設 20 秒）。管理員不受此限制。",
+    commentsGravatarEnabled: "為訪客評論顯示 Gravatar 頭像",
+    commentsGravatarEnabledDesc:
+      "依據訪客信箱在伺服器端計算 MD5 雜湊產生頭像連結，不會在公開介面暴露原始信箱。",
+    commentsGravatarBaseUrl: "Gravatar 頭像鏡像位址",
+    commentsGravatarBaseUrlDesc:
+      "須為 https:// 位址；預設 https://www.gravatar.com/avatar/，也可填寫 https://cravatar.cn/avatar/ 或 https://weavatar.com/avatar/ 等鏡像。",
   },
   adminConfirm: {
     deleteCommentTitle: "刪除評論",

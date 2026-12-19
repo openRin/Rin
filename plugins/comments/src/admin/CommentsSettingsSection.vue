@@ -20,6 +20,8 @@ const comments = computed(() =>
     notifyOnReply: true,
     notifyOnApproval: true,
     cooldownSeconds: 20,
+    gravatarEnabled: true,
+    gravatarBaseUrl: "https://www.gravatar.com/avatar/",
   }),
 );
 
@@ -81,6 +83,28 @@ function setCooldownSeconds(raw: string) {
       />
       <p class="rin-text rin-comments-field-hint" data-size="xs" data-tone="muted">
         {{ t("adminSettings.commentsCooldownSecondsDesc") }}
+      </p>
+    </RinColumn>
+    <RinColumn :gap="1">
+      <RinCheckbox
+        id="s-comments-gravatar-enabled"
+        v-model="comments.gravatarEnabled"
+        :label="t('adminSettings.commentsGravatarEnabled')"
+      />
+      <p class="rin-text rin-comments-setting-hint" data-size="xs" data-tone="muted">
+        {{ t("adminSettings.commentsGravatarEnabledDesc") }}
+      </p>
+    </RinColumn>
+    <RinColumn v-if="comments.gravatarEnabled !== false" :gap="1">
+      <RinInput
+        id="s-comments-gravatar-base-url"
+        v-model="comments.gravatarBaseUrl"
+        type="url"
+        placeholder="https://www.gravatar.com/avatar/"
+        :label="t('adminSettings.commentsGravatarBaseUrl')"
+      />
+      <p class="rin-text rin-comments-field-hint" data-size="xs" data-tone="muted">
+        {{ t("adminSettings.commentsGravatarBaseUrlDesc") }}
       </p>
     </RinColumn>
   </AdminSectionCard>

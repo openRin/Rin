@@ -24,6 +24,7 @@ import {
   insertCommentRow,
   resolveSiteOrigin,
 } from "./comment-write-helpers.ts";
+import { resolveCommentAvatar } from "./gravatar.ts";
 import { mapPublicCommentRow, type PublicCommentRow, sanitizeUrl } from "./mappers.ts";
 import {
   DEFAULT_COMMENTS_CONFIG,
@@ -43,15 +44,24 @@ export function createPublicCommentsRoutes(
       throw new AppError("BAD_REQUEST", 400, "comments.validEntryIdRequired");
     }
 
-    const rowsRes = await c
-      .get("rawDb")
-      .prepare(
-        `SELECT c.*, u.display_name AS user_display_name, u.avatar_url AS user_avatar FROM comments c INNER JOIN entries e ON e.id = c.entry_id LEFT JOIN users u ON c.user_id = u.id WHERE c.entry_id = ? AND c.status = 'approved' AND ${PUBLIC_ENTRY_VIEWABLE_SQL} ORDER BY c.created_at ASC, c.id ASC`,
-      )
-      .bind(entryId)
-      .all<PublicCommentRow>();
+    const rawDb = c.get("rawDb");
+    const [rowsRes, cfgRes] = await rawDb.batch([
+      rawDb
+        .prepare(
+          `SELECT c.*, u.display_name AS user_display_name, u.avatar_url AS user_avatar FROM comments c INNER JOIN entries e ON e.id = c.entry_id LEFT JOIN users u ON c.user_id = u.id WHERE c.entry_id = ? AND c.status = 'approved' AND ${PUBLIC_ENTRY_VIEWABLE_SQL} ORDER BY c.created_at ASC, c.id ASC`,
+        )
+        .bind(entryId),
+      rawDb
+        .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+        .bind(BLOG_SETTING_KEYS.COMMENTS_CONFIG),
+    ]);
+    const cfgRow = cfgRes?.results?.[0] as { value_json?: string } | undefined;
+    const commentsCfg = normalizeCommentsConfig(
+      safeJsonParse<Partial<StoredCommentsConfig>>(cfgRow?.value_json, DEFAULT_COMMENTS_CONFIG),
+    );
+    const rows = (rowsRes?.results ?? []) as PublicCommentRow[];
 
-    return c.json({ items: (rowsRes.results ?? []).map(mapPublicCommentRow) });
+    return c.json({ items: rows.map((r) => mapPublicCommentRow(r, commentsCfg)) });
   });
 
   app.post(
@@ -234,7 +244,7 @@ export function createPublicCommentsRoutes(
       const dto = buildCreatedCommentDto(
         row,
         user ? user.displayName : row.guest_name,
-        user?.avatarUrl ?? null,
+        resolveCommentAvatar(user?.avatarUrl, row.guest_email, commentsCfg),
         Boolean(user),
       );
 
