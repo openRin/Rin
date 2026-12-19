@@ -52,3 +52,10 @@
   opacity: 0.6;
   cursor: wait;
 }
+
+/* Keep multiple images in the same paragraph/list item inline so rows wrap naturally (#637). */
+.rin-prose :is(p, li, td, th):has(> img + img) > img {
+  display: inline-block;
+  margin: 0.25rem;
+  vertical-align: middle;
+}
