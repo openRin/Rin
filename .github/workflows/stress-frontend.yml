@@ -56,8 +56,8 @@ jobs:
       - name: Install playwright-core in isolated /tmp/pw
         run: |
           mkdir -p /tmp/pw
-          bun --cwd /tmp/pw init -y
-          bun --cwd /tmp/pw add playwright-core
+          printf '{"private":true}\n' > /tmp/pw/package.json
+          bun add --cwd /tmp/pw playwright-core
           /tmp/pw/node_modules/.bin/playwright-core install chromium
           /tmp/pw/node_modules/.bin/playwright-core install-deps chromium
 

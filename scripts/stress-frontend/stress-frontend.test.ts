@@ -1,4 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import {
   GIANT_RAW_BYTES,
   HERO_COVER_BYTES,
@@ -16,13 +19,62 @@ import {
 import { type StressServerHandle, startStressServer } from "./server.ts";
 
 let server: StressServerHandle;
+let tempFixtureRoot: string | null = null;
+
+function createTempFixtureRoot(): string {
+  const root = mkdtempSync(join(tmpdir(), "rin-stress-fixture-"));
+  const webClientDir = join(root, ".rin/dist/web/client");
+  const webAssetsDir = join(webClientDir, "assets");
+  const viteDir = join(webClientDir, ".vite");
+  const adminDir = join(root, ".rin/dist/admin");
+  mkdirSync(webAssetsDir, { recursive: true });
+  mkdirSync(viteDir, { recursive: true });
+  mkdirSync(adminDir, { recursive: true });
+
+  writeFileSync(
+    join(viteDir, "manifest.json"),
+    JSON.stringify({
+      "generated/enhancer.ts": { file: "assets/enhancer-test.js", isEntry: true },
+      "generated/main.less": { file: "assets/main-test.css", isEntry: true },
+      "generated/styles/theme-classic.less": {
+        file: "assets/theme-classic-test.css",
+        isEntry: true,
+      },
+    }),
+  );
+  // Make assets >256 bytes so gzip compression triggers identically to real builds.
+  writeFileSync(
+    join(webAssetsDir, "enhancer-test.js"),
+    `export const ok = true;\n${"// enhancer fixture padding\n".repeat(16)}`,
+  );
+  writeFileSync(
+    join(webAssetsDir, "main-test.css"),
+    `.rin-prose{line-height:1.6}\n${"/* main fixture padding */\n".repeat(16)}`,
+  );
+  writeFileSync(
+    join(webAssetsDir, "theme-classic-test.css"),
+    `.classic-body{margin:0}\n${"/* theme fixture padding */\n".repeat(16)}`,
+  );
+  writeFileSync(
+    join(adminDir, "index.html"),
+    '<!doctype html><html><body><div id="app"></div></body></html>',
+  );
+  return root;
+}
 
 beforeAll(async () => {
-  server = await startStressServer();
+  const repoRoot = resolve(import.meta.dir, "../..");
+  const hasRealDist = existsSync(join(repoRoot, ".rin/dist/web/client/.vite/manifest.json"));
+  const root = hasRealDist ? repoRoot : createTempFixtureRoot();
+  if (!hasRealDist) tempFixtureRoot = root;
+  server = await startStressServer(root);
 });
 
 afterAll(() => {
-  server.stop();
+  server?.stop();
+  if (tempFixtureRoot) {
+    rmSync(tempFixtureRoot, { recursive: true, force: true });
+  }
 });
 
 describe("stress-frontend server", () => {
