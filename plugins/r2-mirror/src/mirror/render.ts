@@ -9,6 +9,37 @@ import { FEED_OR_META_PATH_RE, publicPathToR2Key } from "./paths.ts";
 import { readMirrorR2CacheConfig, resolveMirrorDb } from "./storage.ts";
 import { CONCURRENCY } from "./types.ts";
 
+const HTML_NO_CACHE_DEFAULT = "no-cache, max-age=0, must-revalidate";
+
+function resolveHtmlCacheControl(rule: R2CacheConfig["html"]): string {
+  const raw = buildR2CacheControl(rule, HTML_NO_CACHE_DEFAULT);
+  if (rule.policy === "no-cache" && raw === "no-cache") {
+    return HTML_NO_CACHE_DEFAULT;
+  }
+  if (rule.policy === "revalidate") {
+    const parts = raw
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    const missing: string[] = [];
+    if (!parts.some((part) => /^max-age=0$/i.test(part))) missing.push("max-age=0");
+    if (!parts.some((part) => /^must-revalidate$/i.test(part))) missing.push("must-revalidate");
+    if (missing.length > 0) {
+      const noCacheIdx = parts.findIndex((part) => /^no-cache$/i.test(part));
+      const maxAge0Idx = parts.findIndex((part) => /^max-age=0$/i.test(part));
+      const insertAt =
+        missing.length === 1 && missing[0] === "must-revalidate" && maxAge0Idx >= 0
+          ? maxAge0Idx + 1
+          : noCacheIdx >= 0
+            ? noCacheIdx + 1
+            : parts.length;
+      parts.splice(insertAt, 0, ...missing);
+      return parts.join(", ");
+    }
+  }
+  return raw;
+}
+
 export async function runBounded<T>(
   items: readonly T[],
   fn: (item: T) => Promise<void>,
@@ -57,7 +88,7 @@ export async function renderPathToR2(
       ? "public, max-age=86400"
       : isMeta
         ? buildR2CacheControl(cfg.feeds, "public, max-age=300, s-maxage=600")
-        : buildR2CacheControl(cfg.html, "no-cache");
+        : resolveHtmlCacheControl(cfg.html);
   await bucket.put(key, bytes, { httpMetadata: { contentType, cacheControl } });
   return key;
 }
