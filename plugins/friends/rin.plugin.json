@@ -3,7 +3,7 @@
   "id": "friends",
   "kind": "plugin",
   "name": "Friends",
-  "version": "1.2.1",
+  "version": "1.2.2-dev",
   "author": "Rin",
   "description": "Blogroll links, public application flow, and optional Cron health checks",
   "i18n": {

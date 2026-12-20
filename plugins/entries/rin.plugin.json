@@ -3,7 +3,7 @@
   "id": "entries",
   "kind": "plugin",
   "name": "Entries & Pages",
-  "version": "1.2.1",
+  "version": "1.2.2-dev",
   "author": "Rin",
   "description": "Multilingual posts, pages, and AI entry translation",
   "i18n": {
