@@ -173,4 +173,67 @@ describe("entries:detail permalink presets & 301 redirect (#649)", () => {
       "/zh-cn/post/2026/04/%E4%BD%A0%E5%A5%BD%E4%B8%96%E7%95%8C",
     );
   });
+
+  test("marks nav items pointing to alternate post permalink presets as active (#734)", () => {
+    const page = getDetailPage();
+    let capturedSite: {
+      navItems: Array<{ label: string; href: string; active: boolean; iconSvg?: string }>;
+    } | null = null;
+    const mockTheme = {
+      pages: {
+        Entry: ({ model }: { model: { site: typeof capturedSite } }) => {
+          capturedSite = model.site;
+          return "ok";
+        },
+      },
+    };
+    const site = {
+      locale: "en",
+      defaultLocale: "en",
+      navItems: [
+        { label: "Home", href: "/", active: false },
+        {
+          label: "About",
+          href: "/post/hello-rin",
+          active: false,
+          iconSvg: "<svg>default</svg>",
+          activeIconSvg: "<svg>active</svg>",
+        },
+        { label: "Other", href: "/post/other-post", active: false },
+        {
+          label: "External",
+          href: "https://example.com/post/hello-rin",
+          active: false,
+          external: true,
+        },
+      ],
+    };
+    page.render({
+      url: new URL("https://rin.example/2026/04/hello-rin"),
+      data: {
+        entry: {
+          id: 42,
+          slug: "hello-rin",
+          type: "post",
+          publishedAt: "2026-04-19T08:30:00.000Z",
+          updatedAt: "2026-04-19T08:30:00.000Z",
+        },
+        stats: { entryId: 42, pv: 0, uv: 0 },
+        comments: [],
+      },
+      theme: mockTheme,
+      site: site as never,
+      render: {} as never,
+      slots: {} as never,
+      renderIsland: (() => null) as never,
+    });
+
+    expect(capturedSite).not.toBeNull();
+    const aboutItem = capturedSite!.navItems.find((i) => i.label === "About");
+    expect(aboutItem?.active).toBe(true);
+    expect(aboutItem?.iconSvg).toBe("<svg>active</svg>");
+    expect(capturedSite!.navItems.find((i) => i.label === "Home")?.active).toBe(false);
+    expect(capturedSite!.navItems.find((i) => i.label === "Other")?.active).toBe(false);
+    expect(capturedSite!.navItems.find((i) => i.label === "External")?.active).toBe(false);
+  });
 });
