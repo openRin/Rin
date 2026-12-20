@@ -14,6 +14,10 @@ export const ALLOWED_IMAGE_MIME_TO_EXT: Record<string, string> = {
   "image/svg+xml": "svg",
 };
 
+export function normalizeMime(raw: string | null | undefined): string {
+  return raw?.split(";")[0]?.trim().toLowerCase() ?? "";
+}
+
 export function toMediaDto(row: TableRow<"media_assets">): MediaAssetDTO {
   return {
     id: row.id,

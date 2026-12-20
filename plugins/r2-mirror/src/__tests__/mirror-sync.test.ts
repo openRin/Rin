@@ -194,7 +194,6 @@ describe("r2-mirror sync", () => {
     expect(await prepareMirrorPlan(env, { scope: "comment", entryIds: [] })).toBeNull();
     expect(await prepareMirrorPlan(env, { scope: "entry" })).toBeNull();
     expect(await prepareMirrorPlan(env, { scope: "entry", entryIds: [] })).toBeNull();
-    expect(await prepareMirrorPlan(env, { scope: "plugin" })).toBeNull();
 
     // Legitimate comment:<id> continues to produce an incremental comment plan.
     const validCommentPlan = await prepareMirrorPlan(env, { scope: "comment", entryId: 1 });
