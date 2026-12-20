@@ -61,6 +61,9 @@ function isMissingMediaViewError(err: unknown): boolean {
   return /no such table:\s*(?:main\.)?v_media_url_metadata/i.test(msg);
 }
 
+const BLOB_VARIANT_PATH_RE =
+  /^\/blob\/_variants\/(.+)\/(?:xs|sm|md|lg|xl|thumb|original)\.[a-z0-9]+$/i;
+
 export function collectCandidateMediaUrls(urls: Iterable<string | null | undefined>): string[] {
   const candidates = new Set<string>();
   for (const raw of urls) {
@@ -76,7 +79,16 @@ export function collectCandidateMediaUrls(urls: Iterable<string | null | undefin
       candidates.add(withoutQuery);
       const blobIdx = withoutQuery.indexOf("/blob/");
       if (blobIdx >= 0) {
-        candidates.add(withoutQuery.slice(blobIdx));
+        const blobPath = withoutQuery.slice(blobIdx);
+        candidates.add(blobPath);
+        const variantMatch = blobPath.match(BLOB_VARIANT_PATH_RE);
+        if (variantMatch?.[1]) {
+          const parentBlobPath = `/blob/${variantMatch[1]}`;
+          candidates.add(parentBlobPath);
+          if (blobIdx > 0) {
+            candidates.add(`${withoutQuery.slice(0, blobIdx)}${parentBlobPath}`);
+          }
+        }
       }
     }
   }

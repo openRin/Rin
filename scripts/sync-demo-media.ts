@@ -2,6 +2,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { encodeBlurHash } from "@openrin/ui/blurhash";
 import { findDemoContentDir } from "./lib-demo-content.ts";
 
 export { findDemoContentDir };
@@ -18,6 +19,7 @@ interface ManifestImageSpec {
 interface UploadedMediaEntry {
   archivePath: string;
   sha256: string;
+  blurhash?: string;
   variants?: Array<{ preset: string }>;
 }
 
@@ -99,6 +101,61 @@ function createWebpVariant(
     return null;
   }
   return { bytes: new Uint8Array(readFileSync(outPath)), width, height };
+}
+
+const BLURHASH_WIDTH = 32;
+const BLURHASH_HEIGHT = 24;
+
+function computeImageBlurHash(
+  tool: "magick" | "convert" | "ffmpeg",
+  srcPath: string,
+): string | null {
+  const expectedLen = BLURHASH_WIDTH * BLURHASH_HEIGHT * 4;
+  const cmd =
+    tool === "magick" || tool === "convert"
+      ? [
+          tool,
+          srcPath,
+          "-resize",
+          `${BLURHASH_WIDTH}x${BLURHASH_HEIGHT}!`,
+          "-alpha",
+          "on",
+          "-depth",
+          "8",
+          "rgba:-",
+        ]
+      : [
+          "ffmpeg",
+          "-y",
+          "-loglevel",
+          "error",
+          "-i",
+          srcPath,
+          "-vf",
+          `scale=${BLURHASH_WIDTH}:${BLURHASH_HEIGHT}`,
+          "-frames:v",
+          "1",
+          "-f",
+          "rawvideo",
+          "-pix_fmt",
+          "rgba",
+          "-",
+        ];
+  const proc = Bun.spawnSync(cmd);
+  if (proc.exitCode !== 0 || proc.stdout.byteLength !== expectedLen) {
+    return null;
+  }
+  try {
+    return encodeBlurHash(
+      new Uint8ClampedArray(proc.stdout.buffer, proc.stdout.byteOffset, expectedLen),
+      BLURHASH_WIDTH,
+      BLURHASH_HEIGHT,
+      4,
+      3,
+    );
+  } catch {
+    return null;
+  }
 }
 
 async function fetchWithRetry(url: string, init?: RequestInit, retries = 5): Promise<Response> {
@@ -189,11 +246,13 @@ async function main() {
       a.localeCompare(b),
     )) {
       const existing = uploaded[archivePath];
+      const hasBlurhash = Boolean(existing?.blurhash);
       if (
         existing &&
         existing.sha256 === spec.sha256 &&
         Array.isArray(existing.variants) &&
-        existing.variants.length > 0
+        existing.variants.length > 0 &&
+        (!tool || hasBlurhash)
       ) {
         skippedCount += 1;
         continue;
@@ -216,6 +275,10 @@ async function main() {
       );
 
       if (tool) {
+        const blurhash = computeImageBlurHash(tool, absFile);
+        if (blurhash) {
+          form.append("blurhash", blurhash);
+        }
         for (const presetSpec of VARIANT_PRESETS) {
           if (presetSpec.preset === "lg" && spec.width <= 1000) continue;
           const outFile = join(
