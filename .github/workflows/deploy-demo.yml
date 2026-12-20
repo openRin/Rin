@@ -55,7 +55,7 @@ jobs:
           SITE_BUCKET_NAME: ${{ vars.DEMO_SITE_BUCKET_NAME || 'rin-demo-site' }}
           MEDIA_BUCKET_NAME: ${{ vars.DEMO_MEDIA_BUCKET_NAME || 'rin-demo-media' }}
           WORKER_CUSTOM_DOMAINS: ""
-          RIN_PLUGINS: ${{ vars.DEMO_RIN_PLUGINS || 'openRin/theme-shiue#main,openRin/plugin-mailbox#main,openRin/plugin-db-migrator#main,openRin/plugin-entry-notice#main,openRin/plugin-shortlinks#main,openRin/plugin-reactions#main,openRin/plugin-friend-circle#main,openRin/plugin-media-shelf#main,openRin/plugin-guestbook#main,openRin/plugin-now#main,openRin/plugin-blog-cards#main,openRin/plugin-polls#main,openRin/plugin-downloads#main' }}
+          RIN_PLUGINS: ${{ vars.DEMO_RIN_PLUGINS || 'openRin/theme-shiue#main,openRin/plugin-mailbox#main,openRin/plugin-db-migrator#main,openRin/plugin-entry-notice#main,openRin/plugin-shortlinks#main,openRin/plugin-reactions#main,openRin/plugin-friend-circle#main,openRin/plugin-media-shelf#main,openRin/plugin-guestbook#main,openRin/plugin-now#main,openRin/plugin-blog-cards#main,openRin/plugin-polls#main,openRin/plugin-downloads#main,openRin/plugin-showcase#main' }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bun run deploy
 

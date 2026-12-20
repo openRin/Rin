@@ -107,6 +107,7 @@ Blog domain plugins under `plugins/*` in `openRin/Rin` (`entries` is locked):
 | `openRin/plugin-blog-cards` | Edge-generated dynamic SVG blog cards & shields-style badges (`/cards/*.svg`) with 4 themes and a live Admin preview studio |
 | `openRin/plugin-polls` | Article-embedded (`slots.afterProse`) and standalone `/polls` voting with single/multi choice, SHA-256 dedup, and R2 mirror hydration |
 | `openRin/plugin-downloads` | Article-embedded (`slots.afterProse`) and standalone `/downloads` download panels with multi-mirror links, copyable extract codes, live click counts, and R2 mirror hydration |
+| `openRin/plugin-showcase` | Product galleries (`/apps`) and landing pages (`/apps/:slug`) with optional homepage takeover, multi-platform vector download buttons, screenshot lightbox, JSON Feed 1.1 (`_openrin_product`) export, and `showcase:after-content` slot |
 
 ## Building Your Own Plugin or Theme
 
