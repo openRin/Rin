@@ -1,6 +1,6 @@
 {
   "name": "@openrin/plugin-importer",
-  "version": "1.2.0-dev",
+  "version": "1.2.0",
   "description": "Import from Markdown, WordPress XML, or Rin JSON exports",
   "license": "MIT",
   "repository": {
@@ -34,17 +34,17 @@
     "vue-router": "^5.0.0"
   },
   "dependencies": {
-    "@openrin/contracts": "1.1.0-alpha.1",
-    "@openrin/i18n": "1.1.0-alpha.1",
-    "@openrin/plugin-kernel": "1.1.0-alpha.1",
-    "@openrin/server": "1.1.0-alpha.1",
-    "@openrin/ui": "1.1.0-alpha.1",
+    "@openrin/contracts": "1.2.0",
+    "@openrin/i18n": "1.2.0",
+    "@openrin/plugin-kernel": "1.2.0",
+    "@openrin/server": "1.2.0",
+    "@openrin/ui": "1.2.0",
     "lucide-vue-next": "^1.0.0",
-    "@openrin/admin-runtime": "1.1.0-alpha.1",
-    "@openrin/admin-ui": "1.1.0-alpha.1",
+    "@openrin/admin-runtime": "1.2.0",
+    "@openrin/admin-ui": "1.2.0",
     "@openrin/blog-core": "workspace:*",
-    "@openrin/core": "1.1.0-alpha.1",
-    "@openrin/db": "1.1.0-alpha.1"
+    "@openrin/core": "1.2.0",
+    "@openrin/db": "1.2.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "latest",
