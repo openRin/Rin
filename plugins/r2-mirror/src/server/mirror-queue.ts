@@ -3,6 +3,7 @@ import type { RinEnv } from "@openrin/server";
 import {
   classifyMirrorMutation,
   dispatchMirrorSyncChunked,
+  isNoOpMirrorHint,
   type MirrorMutationHint,
   parseCacheScopeHeader,
 } from "./mirror.ts";
@@ -76,7 +77,7 @@ export async function processMirrorSyncMessages(
         hint = { ...hint, entryIds: [...new Set(validIds)] };
       }
     }
-    if (hint.scope === "none") {
+    if (isNoOpMirrorHint(hint)) {
       msg.ack();
       continue;
     }

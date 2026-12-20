@@ -6,6 +6,7 @@ import {
   buildCorePaths,
   buildMomentsPaths,
   entryToLocalizedPaths,
+  isNoOpMirrorHint,
   MOMENTS_PAGE_SIZE,
   publicPathToR2Key,
 } from "./paths.ts";
@@ -35,7 +36,7 @@ export async function prepareMirrorPlan(
   d1Bookmark?: string,
 ): Promise<PreparedMirrorPlan | null> {
   const mirror = resolveMirrorBucket(env);
-  if (!mirror || hint.scope === "none") return null;
+  if (!mirror || isNoOpMirrorHint(hint)) return null;
 
   const db = resolveMirrorDb(env.DB, d1Bookmark);
   const manifest = hint.scope === "full" ? null : await readMirrorManifest(mirror.bucket);
@@ -139,7 +140,7 @@ export async function prepareMirrorPlan(
   } else if (hint.scope === "comment") {
     const targetEntryIds = collectHintEntryIds(hint);
     if (targetEntryIds.length === 0) {
-      return prepareMirrorPlan(env, { scope: "full" }, d1Bookmark);
+      return null;
     }
     const idChunks = chunkIds(targetEntryIds);
     const batchRes = await db.batch(
@@ -171,6 +172,9 @@ export async function prepareMirrorPlan(
     }
   } else if (hint.scope === "entry") {
     const targetEntryIds = collectHintEntryIds(hint);
+    if (targetEntryIds.length === 0) {
+      return null;
+    }
     const idChunks = chunkIds(targetEntryIds);
     const entryStmts = idChunks.map((chunk) =>
       db
@@ -213,7 +217,7 @@ export async function prepareMirrorPlan(
       }
     }
     const entriesById = new Map(entries.map((e) => [e.id, e]));
-    let hasMissingEntry = targetEntryIds.length === 0;
+    let hasMissingEntry = false;
     let hadPrevPostKey = false;
     const allNewEntryPaths: string[] = [];
     for (const id of targetEntryIds) {

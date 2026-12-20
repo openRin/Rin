@@ -38,11 +38,11 @@ export function registerAdminCommentWriteRoutes(
       const input = c.req.valid<InferOutput<typeof BatchCommentsSchema>>("json");
       const chunks = chunkArray([...new Set(input.ids)], 80);
       const nowIso = new Date().toISOString();
-      const epochStmt = prepareCacheEpochBumpStatement(rawDb, nowIso);
 
       let batchResults: D1Result[];
       let resultOffset = 0;
       const previouslyPendingIds: number[] = [];
+      const prevStatusById = new Map<number, string>();
 
       if (input.action === "delete") {
         const detachStmts = chunks.map((chunk) =>
@@ -55,24 +55,22 @@ export function registerAdminCommentWriteRoutes(
         const deleteStmts = chunks.map((chunk) =>
           rawDb
             .prepare(
-              `DELETE FROM comments WHERE id IN (${chunk.map(() => "?").join(", ")}) RETURNING id, entry_id`,
+              `DELETE FROM comments WHERE id IN (${chunk.map(() => "?").join(", ")}) RETURNING id, entry_id, status`,
             )
             .bind(...chunk),
         );
-        batchResults = await rawDb.batch([...detachStmts, ...deleteStmts, epochStmt]);
+        batchResults = await rawDb.batch([...detachStmts, ...deleteStmts]);
         resultOffset = detachStmts.length;
       } else {
         const targetStatus: CommentStatus = input.action === "approve" ? "approved" : "rejected";
         const checkPending = input.action === "approve" && Boolean(resolveTaskQueue(c.env));
-        const pendingSelectStmts = checkPending
-          ? chunks.map((chunk) =>
-              rawDb
-                .prepare(
-                  `SELECT id FROM comments WHERE status = 'pending' AND id IN (${chunk.map(() => "?").join(", ")})`,
-                )
-                .bind(...chunk),
+        const preSelectStmts = chunks.map((chunk) =>
+          rawDb
+            .prepare(
+              `SELECT id, status FROM comments WHERE id IN (${chunk.map(() => "?").join(", ")})`,
             )
-          : [];
+            .bind(...chunk),
+        );
         const updateStmts = chunks.map((chunk) =>
           rawDb
             .prepare(
@@ -80,29 +78,44 @@ export function registerAdminCommentWriteRoutes(
             )
             .bind(targetStatus, nowIso, ...chunk),
         );
-        batchResults = await rawDb.batch([...pendingSelectStmts, ...updateStmts, epochStmt]);
-        resultOffset = pendingSelectStmts.length;
-        for (let i = 0; i < pendingSelectStmts.length; i += 1) {
-          for (const row of (batchResults[i]?.results ?? []) as Array<{ id?: number }>) {
-            if (typeof row.id === "number") previouslyPendingIds.push(row.id);
+        batchResults = await rawDb.batch([...preSelectStmts, ...updateStmts]);
+        resultOffset = preSelectStmts.length;
+        for (let i = 0; i < preSelectStmts.length; i += 1) {
+          for (const row of (batchResults[i]?.results ?? []) as Array<{
+            id?: number;
+            status?: string;
+          }>) {
+            if (typeof row.id === "number" && typeof row.status === "string") {
+              prevStatusById.set(row.id, row.status);
+              if (checkPending && row.status === "pending") {
+                previouslyPendingIds.push(row.id);
+              }
+            }
           }
         }
       }
 
       const affectedIds: number[] = [];
-      const affectedEntryIdSet = new Set<number>();
+      const publicAffectedEntryIdSet = new Set<number>();
       for (let i = resultOffset; i < resultOffset + chunks.length; i += 1) {
         for (const row of (batchResults[i]?.results ?? []) as Array<{
           id?: number;
           entry_id?: number;
+          status?: string;
         }>) {
           if (typeof row.id === "number") affectedIds.push(row.id);
-          if (typeof row.entry_id === "number" && row.entry_id > 0) {
-            affectedEntryIdSet.add(row.entry_id);
+          const changedPublic =
+            input.action === "delete"
+              ? row.status === "approved"
+              : input.action === "approve"
+                ? typeof row.id === "number" && prevStatusById.get(row.id) !== "approved"
+                : typeof row.id === "number" && prevStatusById.get(row.id) === "approved";
+          if (changedPublic && typeof row.entry_id === "number" && row.entry_id > 0) {
+            publicAffectedEntryIdSet.add(row.entry_id);
           }
         }
       }
-      const affectedEntryIds = [...affectedEntryIdSet];
+      const publicAffectedEntryIds = [...publicAffectedEntryIdSet];
       if (input.action === "delete" && affectedIds.length > 0) {
         try {
           await batchStatements(
@@ -119,15 +132,27 @@ export function registerAdminCommentWriteRoutes(
           if (!String(err).includes("no such table")) throw err;
         }
       }
-      const cacheEpoch = parseCacheEpochFromBatchResult(
-        batchResults[batchResults.length - 1] as D1Result<{ value_json?: string }> | undefined,
-      );
+      let cacheEpoch = 0;
+      if (publicAffectedEntryIds.length > 0) {
+        const epochResult = (await prepareCacheEpochBumpStatement(
+          rawDb,
+          nowIso,
+        ).all()) as D1Result<{
+          value_json?: string;
+        }>;
+        cacheEpoch = parseCacheEpochFromBatchResult(epochResult);
+      }
       if (previouslyPendingIds.length > 0) {
         const siteOrigin = resolveSiteOrigin(c.env.SITE_ORIGIN, c.req.url);
         await enqueueApprovedCommentNotifications(rawDb, c.env, previouslyPendingIds, siteOrigin);
       }
 
-      setCacheScope(c, resourceCacheScope("comment", affectedEntryIds));
+      setCacheScope(
+        c,
+        publicAffectedEntryIds.length > 0
+          ? resourceCacheScope("comment", publicAffectedEntryIds)
+          : "none",
+      );
       return c.json({
         ok: true,
         action: input.action,
@@ -189,7 +214,7 @@ export function registerAdminCommentWriteRoutes(
       db: rawDb,
       rawDb,
       emit,
-      bumpEpoch: true,
+      bumpEpoch: input.status === "approved",
       row: {
         entry_id: input.entryId,
         user_id: input.userId,
