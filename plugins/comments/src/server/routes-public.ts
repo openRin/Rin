@@ -13,7 +13,7 @@ import { Router } from "@openrin/contracts/router";
 import { DEFAULT_I18N_SETTINGS, SETTING_KEYS } from "@openrin/core";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { StoredTurnstilePublic, TurnstileService } from "@openrin/plugin-turnstile/server";
-import type { RinEnv, ServerEnv } from "@openrin/server";
+import type { ServerEnv } from "@openrin/server";
 import { resolveTaskQueue } from "@openrin/server/bindings";
 import { resourceCacheScope, setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
@@ -209,7 +209,7 @@ export function createPublicCommentsRoutes(
 
       if (!isAdmin && commentsCfg.cooldownSeconds > 0) {
         const cooldownKey = user ? `user:${user.id}` : `ip:${ip}`;
-        const cooldown = await checkRateLimit({} as RinEnv, {
+        const cooldown = await checkRateLimit(c.env, {
           scope: `comments:cooldown:${commentsCfg.cooldownSeconds}`,
           key: cooldownKey,
           limit: 1,
