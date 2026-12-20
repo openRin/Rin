@@ -20,13 +20,19 @@ import {
 } from "./paths.ts";
 import {
   applyTagPlanRows,
+  buildEntryTagsMap,
   chunkIds,
+  chunkValues,
   collectHintEntryIds,
+  type EntryTagRow,
+  fetchRemainingEntryTags,
   fetchRemainingPublishedEntries,
   loadPluginMirrorPaths,
   MIRROR_FULL_ENTRIES_CHUNK_SIZE,
+  MIRROR_FULL_ENTRY_TAGS_CHUNK_SIZE,
   MOMENTS_MIRROR_KEY_RE,
   retainPluginKeys,
+  sameStringSet,
 } from "./plan-queries.ts";
 import { readMirrorManifest, resolveMirrorDb } from "./storage.ts";
 import { type MirrorMutationHint, PUBLISHED_SQL, type PublishedEntryRow } from "./types.ts";
@@ -40,6 +46,7 @@ export interface PreparedMirrorPlan {
   keysToDelete: string[];
   baseKeys: string[];
   entryKeys: Record<string, string[]>;
+  entryTags?: Record<string, string[]>;
   pluginKeys?: Record<string, string[]>;
   prevHashes?: Record<string, string>;
   preloadedSite?: PublicSiteConfig;
@@ -99,7 +106,7 @@ export async function prepareMirrorPlan(
   env: RinEnv,
   hint: MirrorMutationHint,
   d1Bookmark?: string,
-  options?: { entriesChunkSize?: number },
+  options?: { entriesChunkSize?: number; entryTagsChunkSize?: number },
 ): Promise<PreparedMirrorPlan | null> {
   const mirror = resolveMirrorBucket(env);
   if (!mirror || isNoOpMirrorHint(hint)) return null;
@@ -127,8 +134,12 @@ export async function prepareMirrorPlan(
       });
     }
     const chunkSize = Math.max(1, options?.entriesChunkSize ?? MIRROR_FULL_ENTRIES_CHUNK_SIZE);
+    const tagChunkSize = Math.max(
+      1,
+      options?.entryTagsChunkSize ?? MIRROR_FULL_ENTRY_TAGS_CHUNK_SIZE,
+    );
     const {
-      baseResults: [entriesRes, tagsRes, cacheRes],
+      baseResults: [entriesRes, tagsRes, entryTagsRes, cacheRes],
       optionalResults,
     } = await runBatchWithOptionalTables(
       db,
@@ -141,6 +152,11 @@ export async function prepareMirrorPlan(
         db.prepare(
           `SELECT t.slug, COUNT(*) AS cnt FROM tags t INNER JOIN entry_tags et ON et.tag_id = t.id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL} GROUP BY t.slug`,
         ),
+        db
+          .prepare(
+            `SELECT et.entry_id, et.tag_id, tg.slug FROM entry_tags et INNER JOIN tags tg ON tg.id = et.tag_id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL} ORDER BY et.entry_id ASC, et.tag_id ASC LIMIT ?`,
+          )
+          .bind(tagChunkSize),
         prepareR2CacheStatement(db),
       ],
       optionalStmts,
@@ -148,6 +164,12 @@ export async function prepareMirrorPlan(
     const r2Cache = parseR2CacheFromSettingResult(cacheRes);
     const firstPage = (entriesRes?.results ?? []) as PublishedEntryRow[];
     const entries = await fetchRemainingPublishedEntries(db, firstPage, chunkSize);
+    const entryTagRows = await fetchRemainingEntryTags(
+      db,
+      (entryTagsRes?.results ?? []) as EntryTagRow[],
+      tagChunkSize,
+    );
+    const entryTags = buildEntryTagsMap(entryTagRows);
     const listedPosts = entries.filter((e) => e.type === "post" && Boolean(e.listed)).length;
     const { enabledLocales, defaultLocale } = site.i18n;
     const paths = new Set(
@@ -203,6 +225,7 @@ export async function prepareMirrorPlan(
       keysToDelete,
       baseKeys: [],
       entryKeys,
+      ...(Object.keys(entryTags).length > 0 ? { entryTags } : {}),
       ...(pluginKeys ? { pluginKeys } : {}),
       ...(prev?.hashes ? { prevHashes: { ...prev.hashes } } : {}),
       preloadedSite: site,
@@ -219,6 +242,7 @@ export async function prepareMirrorPlan(
   const keysToDelete = new Set<string>();
   const keySet = new Set(manifest.keys);
   const entryKeys = { ...manifest.entryKeys };
+  const entryTags = { ...(manifest.entryTags ?? {}) };
   const pluginKeys = manifest.pluginKeys ? { ...manifest.pluginKeys } : undefined;
   let nextPluginKeys = pluginKeys;
   let r2Cache: R2CacheConfig | undefined;
@@ -319,6 +343,13 @@ export async function prepareMirrorPlan(
       return null;
     }
     const idChunks = chunkIds(targetEntryIds);
+    const prevTagSlugs = new Set<string>();
+    for (const id of targetEntryIds) {
+      for (const slug of entryTags[String(id)] ?? []) {
+        if (slug) prevTagSlugs.add(slug);
+      }
+    }
+    const prevTagChunks = chunkValues([...prevTagSlugs]);
     const entryStmts = idChunks.map((chunk) =>
       db
         .prepare(
@@ -329,7 +360,21 @@ export async function prepareMirrorPlan(
     const tagStmts = idChunks.map((chunk) =>
       db
         .prepare(
-          `WITH target_tags(tag_id) AS MATERIALIZED (SELECT DISTINCT tag_id FROM entry_tags WHERE entry_id IN (${chunk.map(() => "?").join(", ")})) SELECT t.slug, COUNT(*) AS cnt FROM target_tags tt CROSS JOIN tags t ON t.id = tt.tag_id CROSS JOIN entry_tags et ON et.tag_id = tt.tag_id CROSS JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL} GROUP BY t.slug`,
+          `WITH target_tags(tag_id) AS MATERIALIZED (SELECT DISTINCT tag_id FROM entry_tags WHERE entry_id IN (${chunk.map(() => "?").join(", ")})) SELECT t.slug, COUNT(e.id) AS cnt FROM target_tags tt INNER JOIN tags t ON t.id = tt.tag_id LEFT JOIN entry_tags et ON et.tag_id = tt.tag_id LEFT JOIN entries e ON e.id = et.entry_id AND e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL} GROUP BY t.slug`,
+        )
+        .bind(...chunk),
+    );
+    const entryTagStmts = idChunks.map((chunk) =>
+      db
+        .prepare(
+          `SELECT et.entry_id, tg.slug FROM entry_tags et INNER JOIN tags tg ON tg.id = et.tag_id INNER JOIN entries e ON e.id = et.entry_id WHERE et.entry_id IN (${chunk.map(() => "?").join(", ")}) AND e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL}`,
+        )
+        .bind(...chunk),
+    );
+    const prevTagStmts = prevTagChunks.map((chunk) =>
+      db
+        .prepare(
+          `SELECT t.slug, COUNT(e.id) AS cnt FROM tags t LEFT JOIN entry_tags et ON et.tag_id = t.id LEFT JOIN entries e ON e.id = et.entry_id AND e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL} WHERE t.slug IN (${chunk.map(() => "?").join(", ")}) GROUP BY t.slug`,
         )
         .bind(...chunk),
     );
@@ -349,6 +394,8 @@ export async function prepareMirrorPlan(
         prepareR2CacheStatement(db),
         ...entryStmts,
         ...tagStmts,
+        ...entryTagStmts,
+        ...prevTagStmts,
       ],
       optionalStmts,
     );
@@ -372,9 +419,25 @@ export async function prepareMirrorPlan(
         entries.push(row);
       }
     }
+    const entryTagOffset = 2 + entryStmts.length + tagStmts.length;
+    const nextEntryTagsById = new Map<number, string[]>();
+    for (let i = 0; i < entryTagStmts.length; i += 1) {
+      for (const row of (batchRes[entryTagOffset + i]?.results ?? []) as Array<{
+        entry_id?: number;
+        slug?: string;
+      }>) {
+        if (typeof row.entry_id !== "number" || typeof row.slug !== "string" || !row.slug) {
+          continue;
+        }
+        const list = nextEntryTagsById.get(row.entry_id) ?? [];
+        if (!list.includes(row.slug)) list.push(row.slug);
+        nextEntryTagsById.set(row.entry_id, list);
+      }
+    }
     const entriesById = new Map(entries.map((e) => [e.id, e]));
     let hasMissingEntry = false;
     let hadPrevPostKey = false;
+    let tagsChanged = false;
     const allNewEntryPaths: string[] = [];
     for (const id of targetEntryIds) {
       const entryIdStr = String(id);
@@ -401,12 +464,24 @@ export async function prepareMirrorPlan(
         delete entryKeys[entryIdStr];
         hasMissingEntry = true;
       }
+
+      const prevSlugs = entryTags[entryIdStr] ?? [];
+      const nextSlugs = nextEntryTagsById.get(id) ?? [];
+      if (!sameStringSet(prevSlugs, nextSlugs)) {
+        tagsChanged = true;
+      }
+      if (nextSlugs.length > 0) {
+        entryTags[entryIdStr] = nextSlugs;
+      } else {
+        delete entryTags[entryIdStr];
+      }
     }
     const isPureStaticPageUpdate =
       !hasMissingEntry &&
       entries.length > 0 &&
       entries.every((e) => e.type === "page") &&
-      !hadPrevPostKey;
+      !hadPrevPostKey &&
+      prevTagSlugs.size === 0;
     if (isPureStaticPageUpdate) {
       for (const p of allNewEntryPaths) pathsToWrite.add(p);
       pathsToWrite.add("/sitemap.xml");
@@ -450,26 +525,51 @@ export async function prepareMirrorPlan(
           !/\/moments\/page\/\d+$/.test(p) &&
           !p.endsWith("/friends") &&
           !p.endsWith("/search") &&
-          !(!hasMissingEntry && p.endsWith("/tags"))
+          !p.endsWith("/tags")
         ) {
           pathsToWrite.add(p);
         }
       }
+      const tagCounts = new Map<string, number>();
+      const tagCountOffset = 2 + entryStmts.length;
       for (let i = 0; i < tagStmts.length; i += 1) {
-        applyTagPlanRows({
-          rows: (batchRes[2 + entryStmts.length + i]?.results ?? []) as Array<{
-            slug: string;
-            cnt?: number;
-          }>,
-          locales: enabledLocales,
-          defaultLocale,
-          pageSize: site.pageSize,
-          pathsToWrite,
-          manifestKeys: manifest.keys,
-          keysToDelete,
-        });
+        for (const row of (batchRes[tagCountOffset + i]?.results ?? []) as Array<{
+          slug?: string;
+          cnt?: number;
+        }>) {
+          if (typeof row.slug === "string" && row.slug) {
+            tagCounts.set(row.slug, Number(row.cnt ?? 1));
+          }
+        }
       }
-      if (hasMissingEntry) {
+      const prevTagOffset = entryTagOffset + entryTagStmts.length;
+      for (let i = 0; i < prevTagStmts.length; i += 1) {
+        for (const row of (batchRes[prevTagOffset + i]?.results ?? []) as Array<{
+          slug?: string;
+          cnt?: number;
+        }>) {
+          if (typeof row.slug === "string" && row.slug) {
+            tagCounts.set(row.slug, Number(row.cnt ?? 0));
+          }
+        }
+      }
+      // Tags deleted from the tags table or absent from DB results still need 0-count cleanup.
+      for (const slug of prevTagSlugs) {
+        if (!tagCounts.has(slug)) {
+          tagCounts.set(slug, 0);
+        }
+      }
+      const tagRows = [...tagCounts.entries()].map(([slug, cnt]) => ({ slug, cnt }));
+      applyTagPlanRows({
+        rows: tagRows,
+        locales: enabledLocales,
+        defaultLocale,
+        pageSize: site.pageSize,
+        pathsToWrite,
+        manifestKeys: manifest.keys,
+        keysToDelete,
+      });
+      if (hasMissingEntry || tagsChanged || tagRows.some((r) => r.cnt <= 0)) {
         for (const loc of enabledLocales) pathsToWrite.add(lp("/tags", loc));
       }
       if (site.modules.categories) {
@@ -495,6 +595,7 @@ export async function prepareMirrorPlan(
     keysToDelete: [...keysToDelete],
     baseKeys: [...keySet],
     entryKeys,
+    ...(Object.keys(entryTags).length > 0 ? { entryTags } : {}),
     ...(nextPluginKeys && Object.keys(nextPluginKeys).length > 0
       ? { pluginKeys: nextPluginKeys }
       : {}),

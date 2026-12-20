@@ -5,6 +5,13 @@ import { buildTagPaths, publicPathToR2Key } from "./paths.ts";
 import { type MirrorMutationHint, PUBLISHED_SQL, type PublishedEntryRow } from "./types.ts";
 
 export const MIRROR_FULL_ENTRIES_CHUNK_SIZE = 2000;
+export const MIRROR_FULL_ENTRY_TAGS_CHUNK_SIZE = 4000;
+
+export interface EntryTagRow {
+  entry_id: number;
+  tag_id: number;
+  slug: string;
+}
 
 export async function fetchRemainingPublishedEntries(
   db: D1Database,
@@ -30,6 +37,58 @@ export async function fetchRemainingPublishedEntries(
   return entries;
 }
 
+export async function fetchRemainingEntryTags(
+  db: D1Database,
+  firstPage: readonly EntryTagRow[],
+  chunkSize = MIRROR_FULL_ENTRY_TAGS_CHUNK_SIZE,
+): Promise<EntryTagRow[]> {
+  if (firstPage.length < chunkSize) return [...firstPage];
+  const rows: EntryTagRow[] = [...firstPage];
+  let last = firstPage[firstPage.length - 1]!;
+  while (true) {
+    const pageRes = await db
+      .prepare(
+        `SELECT et.entry_id, et.tag_id, tg.slug FROM entry_tags et INNER JOIN tags tg ON tg.id = et.tag_id INNER JOIN entries e ON e.id = et.entry_id WHERE (et.entry_id > ? OR (et.entry_id = ? AND et.tag_id > ?)) AND e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL} ORDER BY et.entry_id ASC, et.tag_id ASC LIMIT ?`,
+      )
+      .bind(last.entry_id, last.entry_id, last.tag_id, chunkSize)
+      .all<EntryTagRow>();
+    const page = (pageRes.results ?? []) as EntryTagRow[];
+    if (page.length === 0) break;
+    for (const row of page) rows.push(row);
+    if (page.length < chunkSize) break;
+    last = page[page.length - 1]!;
+  }
+  return rows;
+}
+
+export function buildEntryTagsMap(
+  rows: ReadonlyArray<{ entry_id?: unknown; slug?: unknown }>,
+): Record<string, string[]> {
+  const entryTags: Record<string, string[]> = {};
+  for (const row of rows) {
+    if (typeof row.entry_id !== "number" || typeof row.slug !== "string" || !row.slug) continue;
+    const key = String(row.entry_id);
+    let list = entryTags[key];
+    if (!list) {
+      list = [];
+      entryTags[key] = list;
+    }
+    if (!list.includes(row.slug)) list.push(row.slug);
+  }
+  return entryTags;
+}
+
+export function sameStringSet(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length === 0 && b.length === 0) return true;
+  const setA = new Set(a);
+  const setB = new Set(b);
+  if (setA.size !== setB.size) return false;
+  for (const item of setA) {
+    if (!setB.has(item)) return false;
+  }
+  return true;
+}
+
 export function collectHintEntryIds(hint: MirrorMutationHint): number[] {
   const raw = hint.entryIds?.length ? hint.entryIds : hint.entryId ? [hint.entryId] : [];
   const seen = new Set<number>();
@@ -43,12 +102,16 @@ export function collectHintEntryIds(hint: MirrorMutationHint): number[] {
   return ids;
 }
 
-export function chunkIds(ids: readonly number[], size = 80): number[][] {
-  const chunks: number[][] = [];
-  for (let i = 0; i < ids.length; i += size) {
-    chunks.push(ids.slice(i, i + size));
+export function chunkValues<T>(items: readonly T[], size = 80): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
   }
   return chunks;
+}
+
+export function chunkIds(ids: readonly number[], size = 80): number[][] {
+  return chunkValues(ids, size);
 }
 
 export const MOMENTS_MIRROR_KEY_RE =
@@ -58,6 +121,14 @@ export function tagPageKeyRegex(slug: string): RegExp {
   const escaped = slug.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(
     `^(?:[a-z]{2}(?:-[a-z]{2})?\\/)?tags\\/${escaped}\\/page\\/\\d+\\/index\\.html$`,
+    "i",
+  );
+}
+
+export function tagMirrorKeyRegex(slug: string): RegExp {
+  const escaped = slug.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(
+    `^(?:[a-z]{2}(?:-[a-z]{2})?\\/)?tags\\/${escaped}(?:\\/page\\/\\d+)?\\/index\\.html$`,
     "i",
   );
 }
@@ -74,17 +145,13 @@ export function applyTagPlanRows(params: {
   const { rows, locales, defaultLocale, pageSize, pathsToWrite, manifestKeys, keysToDelete } =
     params;
   for (const row of rows) {
-    const tagPaths = buildTagPaths(
-      locales,
-      defaultLocale,
-      row.slug,
-      Number(row.cnt ?? 1),
-      pageSize,
-    );
+    const count = Number(row.cnt ?? 1);
+    const tagPaths =
+      count > 0 ? buildTagPaths(locales, defaultLocale, row.slug, count, pageSize) : [];
     for (const p of tagPaths) pathsToWrite.add(p);
     if (manifestKeys && keysToDelete) {
       const plannedKeys = new Set(tagPaths.map(publicPathToR2Key));
-      const re = tagPageKeyRegex(row.slug);
+      const re = tagMirrorKeyRegex(row.slug);
       for (const existingKey of manifestKeys) {
         if (re.test(existingKey) && !plannedKeys.has(existingKey)) {
           keysToDelete.add(existingKey);
