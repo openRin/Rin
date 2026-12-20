@@ -5,6 +5,7 @@ export interface ClassicLabels {
   skipToContent: string;
   menuOpen: string;
   menuClose: string;
+  navMore: string;
   light: string;
   system: string;
   dark: string;
@@ -30,6 +31,7 @@ const LABELS: Record<SupportedLocale, ClassicLabels> = {
     skipToContent: "跳至正文",
     menuOpen: "打开导航菜单",
     menuClose: "关闭导航菜单",
+    navMore: "更多",
     light: "浅色",
     system: "跟随系统",
     dark: "深色",
@@ -53,6 +55,7 @@ const LABELS: Record<SupportedLocale, ClassicLabels> = {
     skipToContent: "跳至正文",
     menuOpen: "開啟導航選單",
     menuClose: "關閉導航選單",
+    navMore: "更多",
     light: "淺色",
     system: "跟隨系統",
     dark: "深色",
@@ -76,6 +79,7 @@ const LABELS: Record<SupportedLocale, ClassicLabels> = {
     skipToContent: "Skip to content",
     menuOpen: "Open menu",
     menuClose: "Close menu",
+    navMore: "More",
     light: "Light",
     system: "System",
     dark: "Dark",
@@ -99,6 +103,7 @@ const LABELS: Record<SupportedLocale, ClassicLabels> = {
     skipToContent: "本文へスキップ",
     menuOpen: "メニューを開く",
     menuClose: "メニューを閉じる",
+    navMore: "その他",
     light: "ライト",
     system: "システム",
     dark: "ダーク",

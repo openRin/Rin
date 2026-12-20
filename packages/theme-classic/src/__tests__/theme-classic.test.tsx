@@ -9,10 +9,12 @@ import {
   resolveThemeSettings,
   type ThemeSiteViewModel,
 } from "@openrin/theme-sdk";
+import type { ExtendedNavItem } from "../components/ClassicNav.tsx";
 import { buildTocTree } from "../components/ClassicToc.tsx";
 import { isLongCoverlessSummary } from "../components/FeedCard.tsx";
 import { themeClassic } from "../index.ts";
 import { BODY_ENHANCE_SCRIPT, HEAD_THEME_SCRIPT } from "../scripts/enhance.ts";
+import { NAV_OVERFLOW_SOURCE } from "../scripts/nav-overflow.ts";
 import { themeClassicSettingsSchema } from "../settings.ts";
 import { resolveClassicPalette } from "../theme-color.ts";
 
@@ -1715,5 +1717,116 @@ describe("@openrin/theme-classic settings and palette", () => {
       }),
     );
     expect(html).toContain("html.theme-classic { --classic-theme: #336699;");
+  });
+
+  test("renders multi-level groups, fold divider items, active propagation, and mobile collapsible groups", async () => {
+    const navItems: ExtendedNavItem[] = [
+      { label: "Home", href: "/", active: false },
+      {
+        label: "Explore",
+        href: "/explore",
+        children: [
+          { label: "Tags", href: "/tags", active: true },
+          { label: "Archive", href: "/archive" },
+        ],
+      },
+      {
+        label: "GitHub",
+        href: "https://github.com/openRin/Rin",
+        external: true,
+        iconSvg: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>',
+        iconOnly: true,
+      },
+      { label: "Friends", href: "/friends", folded: true },
+      {
+        label: "More Stuff",
+        href: "/more",
+        folded: true,
+        children: [
+          { label: "Moments", href: "/moments", active: true },
+          { label: "About", href: "/post/about" },
+        ],
+      },
+    ];
+
+    for (const headerLayout of ["classic", "compact"] as const) {
+      const site = { ...createTestSite({ headerLayout }), navItems };
+      const html = await renderHtmlDocument(
+        themeClassic.Layout({
+          site,
+          render: { origin: "https://rin.example", pathname: "/tags" },
+        }),
+      );
+
+      const expectedVariant = headerLayout === "compact" ? "compact" : "pill";
+      const desktopNavRe =
+        headerLayout === "classic"
+          ? /<nav class="classic-nav-pill[^"]*"[\s\S]*?<\/nav>/
+          : /<nav class="classic-nav-compact[^"]*"[\s\S]*?<\/nav>/;
+      const desktopNav = html.match(desktopNavRe)?.[0] ?? "";
+      expect(desktopNav).toContain('data-rin-nav-overflow=""');
+      expect(desktopNav).toContain(`data-nav-variant="${expectedVariant}"`);
+      expect(desktopNav).toContain('data-rin-nav-group=""');
+      expect(desktopNav).toContain('data-active="true"');
+      expect(desktopNav).toContain('aria-haspopup="menu"');
+      expect(desktopNav).toContain('data-rin-nav-more=""');
+      expect(desktopNav).toContain('data-has-active="true"');
+      expect(desktopNav).toContain('data-rin-nav-auto-slot=""');
+      expect(desktopNav).toContain('class="classic-nav-folded-slot"');
+      expect(desktopNav).toContain('<div class="classic-nav-menu-heading">More Stuff</div>');
+      expect(desktopNav).toContain('href="/friends"');
+      expect(desktopNav).toContain('href="/moments"');
+      expect(desktopNav).toContain('href="/post/about"');
+      expect(desktopNav).toContain(">More<");
+      // Folded group heading should not be wrapped in nested dropdown menu inside More
+      expect(desktopNav.match(/data-rin-nav-group=""/g)).toHaveLength(1);
+
+      const mobileMenu =
+        html.match(
+          /<section id="classic-[^"]+-mobile-menu" class="classic-mobile-menu[^"]*"[\s\S]*?<\/section>/,
+        )?.[0] ?? "";
+      // Mobile menu renders BOTH pinned and folded items with collapsible <details> groups
+      expect(mobileMenu).toContain('href="/"');
+      expect(mobileMenu).toContain('href="/friends"');
+      expect(mobileMenu).toContain('href="/moments"');
+      expect(mobileMenu).toContain('href="/post/about"');
+      expect(mobileMenu).toContain('<details class="classic-mobile-group" open>');
+      expect(mobileMenu).toContain("classic-mobile-group-summary");
+      expect(mobileMenu).toContain("classic-mobile-link is-nested");
+    }
+
+    // Without folded items, More wrapper starts hidden
+    const noFoldSite = {
+      ...createTestSite({ headerLayout: "classic" }),
+      navItems: [{ label: "Home", href: "/", active: true }],
+    };
+    const noFoldHtml = await renderHtmlDocument(
+      themeClassic.Layout({
+        site: noFoldSite,
+        render: { origin: "https://rin.example", pathname: "/" },
+      }),
+    );
+    expect(noFoldHtml).toContain('data-rin-nav-more="" hidden>');
+    expect(noFoldHtml).not.toContain('class="classic-nav-folded-slot"');
+
+    // Styles obey zero left-border rule, unhide SR labels in menus, and define compact flex alignment
+    const navLess = [
+      readFileSync(new URL("../styles/_header-nav.less", import.meta.url), "utf-8"),
+      readFileSync(new URL("../styles/_nav-dropdown.less", import.meta.url), "utf-8"),
+      readFileSync(new URL("../styles/_layout-misc.less", import.meta.url), "utf-8"),
+    ].join("\n");
+    expect(navLess).not.toMatch(/border-left|border-inline-start/);
+    expect(navLess).toContain(".classic-compact-desktop > .classic-header-right");
+    expect(navLess).toContain("flex: 1 1 auto;");
+    expect(navLess).toContain("flex-wrap: nowrap;");
+    expect(navLess).toContain("max-height: 70vh;");
+    expect(navLess).toContain(".rin-nav-label-sr");
+
+    // Inline script compiles cleanly and avoids innerHTML/outerHTML/insertAdjacentHTML
+    expect(() => new Function(NAV_OVERFLOW_SOURCE)).not.toThrow();
+    expect(() => new Function(BODY_ENHANCE_SCRIPT)).not.toThrow();
+    expect(NAV_OVERFLOW_SOURCE).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML/);
+    expect(BODY_ENHANCE_SCRIPT).toContain("data-rin-nav-overflow");
+    expect(BODY_ENHANCE_SCRIPT).toContain("data-rin-nav-auto-slot");
   });
 });

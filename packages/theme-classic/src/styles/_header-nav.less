@@ -126,6 +126,7 @@
 .classic-nav-pill {
   display: flex;
   align-items: center;
+  flex-wrap: nowrap;
   max-width: 100%;
   min-width: 0;
   overflow: visible;
@@ -158,6 +159,7 @@
 .classic-nav-compact {
   display: flex;
   align-items: center;
+  flex-wrap: nowrap;
   min-width: 0;
   overflow: visible;
 
@@ -183,6 +185,12 @@
   align-items: center;
   gap: 0.5rem;
   flex-shrink: 0;
+  min-width: 0;
+}
+
+.classic-compact-desktop > .classic-header-right {
+  flex: 1 1 auto;
+  justify-content: flex-end;
   min-width: 0;
 }
 
