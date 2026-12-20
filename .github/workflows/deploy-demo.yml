@@ -89,6 +89,11 @@ jobs:
           ROLLBACK=$(curl --retry 5 --retry-delay 2 --retry-all-errors -sf -b "${DEMO_COOKIE}" \
             -X POST "${SITE_URL}/api/v1/plugins/demo-mode/rollback")
           echo "Ecosystem seed rollback response: ${ROLLBACK}"
+
+          MIRROR_SYNC=$(curl --retry 5 --retry-delay 2 --retry-all-errors -sf -b "${DEMO_COOKIE}" \
+            -X POST -H "Content-Type: application/json" -d '{"force":true}' \
+            "${SITE_URL}/api/v1/admin/mirror/sync")
+          echo "Mirror sync response: ${MIRROR_SYNC}"
           rm -f "${DEMO_COOKIE}"
 
           HEALTH=$(curl --retry 5 --retry-delay 2 --retry-all-errors -sf "${SITE_URL}/api/v1/health")

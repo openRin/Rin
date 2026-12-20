@@ -3,16 +3,22 @@ import type { UserDTO } from "@openrin/contracts";
 import { hasPermission } from "@openrin/core";
 import type { ServerErrorKey } from "@openrin/i18n";
 import { normalizeLocaleTag } from "@openrin/i18n/routing";
+import type { MarkdownPluginHooks } from "@openrin/markdown/edge";
 import { AppError } from "@openrin/server/errors";
 
-export async function compileMomentHtml(contentMd: string, suppliedHtml?: string): Promise<string> {
+export async function compileMomentHtml(
+  contentMd: string,
+  suppliedHtml?: string,
+  markdownHooks?: MarkdownPluginHooks,
+): Promise<string> {
   const { renderMarkdownEdgeFallback, sanitizeRenderedHtml } = await import(
     "@openrin/markdown/edge"
   );
   if (suppliedHtml && suppliedHtml.trim().length > 0) {
-    return sanitizeRenderedHtml(suppliedHtml);
+    return sanitizeRenderedHtml(suppliedHtml, { allowStyleBlocks: true });
   }
-  return (await renderMarkdownEdgeFallback(contentMd)).renderedHtml;
+  return (await renderMarkdownEdgeFallback(contentMd, { ...markdownHooks, allowStyleBlocks: true }))
+    .renderedHtml;
 }
 
 export function sanitizeMediaUrls(media: readonly string[]): string[] {
@@ -29,6 +35,7 @@ export function sanitizeMediaUrls(media: readonly string[]): string[] {
 
 export async function sanitizeMomentTranslations(
   raw: Record<string, { contentMd: string; renderedHtml?: string }> | undefined,
+  markdownHooks?: MarkdownPluginHooks,
 ): Promise<MomentTranslationsMap> {
   const clean: MomentTranslationsMap = {};
   if (!raw) return clean;
@@ -44,7 +51,7 @@ export async function sanitizeMomentTranslations(
     }
     clean[locale] = {
       contentMd,
-      renderedHtml: await compileMomentHtml(contentMd, value.renderedHtml),
+      renderedHtml: await compileMomentHtml(contentMd, value.renderedHtml, markdownHooks),
     };
   }
   return clean;

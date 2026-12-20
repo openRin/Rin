@@ -1,7 +1,7 @@
 import "@openrin/blog-core/events";
 import { registerBlogPermissions } from "@openrin/blog-core/rbac";
 import { prepareCacheEpochBumpStatement } from "@openrin/core";
-import { defineServerPlugin } from "@openrin/plugin-kernel/server";
+import { defineServerPlugin, type MarkdownService } from "@openrin/plugin-kernel/server";
 import { registerMcpToolList } from "@openrin/server/mcp-helpers";
 import { registerMomentsServerErrors } from "./i18n/server-errors.ts";
 import { MOMENTS_MIGRATIONS } from "./migrations.ts";
@@ -19,12 +19,22 @@ export const momentsServerPlugin = defineServerPlugin({
   defaultEnabled: true,
   ownedTables: ["moments"],
   migrations: MOMENTS_MIGRATIONS,
-  inject: { required: ["router"], optional: ["queue", "mcp"] },
+  inject: { required: ["router"], optional: ["queue", "mcp", "markdown"] },
   apply(ctx) {
     const router = ctx.require("router");
+    let markdownService: MarkdownService | null = null;
+    ctx.inject(["markdown"], (mdCtx) => {
+      markdownService = mdCtx.require("markdown");
+      mdCtx.onDispose(() => {
+        markdownService = null;
+      });
+    });
+
     ctx.onDispose(
       router.lazy("/v1/moments", () =>
-        import("./server/moments.ts").then((m) => m.createMomentsRoutes(ctx.emit)),
+        import("./server/moments.ts").then((m) =>
+          m.createMomentsRoutes(ctx.emit, () => markdownService?.getHooks()),
+        ),
       ),
     );
 
@@ -47,7 +57,8 @@ export const momentsServerPlugin = defineServerPlugin({
           if (!row) return;
 
           const { renderMarkdownEdgeFallback } = await import("@openrin/markdown/edge");
-          const compiled = await renderMarkdownEdgeFallback(row.content_md);
+          const compileOpts = { ...markdownService?.getHooks(), allowStyleBlocks: true };
+          const compiled = await renderMarkdownEdgeFallback(row.content_md, compileOpts);
           let nextTranslationsJson = row.translations_json || "{}";
           try {
             const parsed = JSON.parse(nextTranslationsJson) as Record<
@@ -60,7 +71,8 @@ export const momentsServerPlugin = defineServerPlugin({
                 if (tr?.contentMd) {
                   updated[loc] = {
                     contentMd: tr.contentMd,
-                    renderedHtml: (await renderMarkdownEdgeFallback(tr.contentMd)).renderedHtml,
+                    renderedHtml: (await renderMarkdownEdgeFallback(tr.contentMd, compileOpts))
+                      .renderedHtml,
                   };
                 }
               }

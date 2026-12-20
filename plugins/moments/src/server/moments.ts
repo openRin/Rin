@@ -22,6 +22,7 @@ import {
   type TableRow,
 } from "@openrin/db";
 import { normalizeLocaleTag } from "@openrin/i18n/routing";
+import type { MarkdownPluginHooks } from "@openrin/markdown/edge";
 import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { requireAuth } from "@openrin/server/auth";
@@ -68,7 +69,10 @@ function areMomentTranslationsUnchanged(
   return true;
 }
 
-export function createMomentsRoutes(emit?: PluginRuntimeContext["emit"]) {
+export function createMomentsRoutes(
+  emit?: PluginRuntimeContext["emit"],
+  getMarkdownHooks?: () => MarkdownPluginHooks | undefined,
+) {
   const app = new Router<ServerEnv>();
   app.use("*", cacheScopeMiddleware("moments"));
 
@@ -133,9 +137,14 @@ export function createMomentsRoutes(emit?: PluginRuntimeContext["emit"]) {
 
       const db = c.get("db");
       const input = c.req.valid<InferOutput<typeof UpsertMomentSchema>>("json");
-      const renderedHtml = await compileMomentHtml(input.contentMd, input.renderedHtml);
+      const markdownHooks = getMarkdownHooks?.();
+      const renderedHtml = await compileMomentHtml(
+        input.contentMd,
+        input.renderedHtml,
+        markdownHooks,
+      );
       const safeMedia = sanitizeMediaUrls(input.media);
-      const safeTranslations = await sanitizeMomentTranslations(input.translations);
+      const safeTranslations = await sanitizeMomentTranslations(input.translations, markdownHooks);
       const nowIso = new Date().toISOString();
 
       const batchResults = await db.batch([
@@ -284,10 +293,11 @@ export function createMomentsRoutes(emit?: PluginRuntimeContext["emit"]) {
       }
 
       const input = c.req.valid<InferOutput<typeof UpsertMomentSchema>>("json");
+      const markdownHooks = getMarkdownHooks?.();
       const renderedHtml =
         input.contentMd === existing.content_md && input.renderedHtml === undefined
           ? existing.rendered_html
-          : await compileMomentHtml(input.contentMd, input.renderedHtml);
+          : await compileMomentHtml(input.contentMd, input.renderedHtml, markdownHooks);
       const safeMedia = sanitizeMediaUrls(input.media);
       const nextMediaJson = JSON.stringify(safeMedia);
       const translationsUnchanged = areMomentTranslationsUnchanged(
@@ -296,7 +306,7 @@ export function createMomentsRoutes(emit?: PluginRuntimeContext["emit"]) {
       );
       const nextTranslationsJson = translationsUnchanged
         ? (existing.translations_json ?? "{}")
-        : JSON.stringify(await sanitizeMomentTranslations(input.translations));
+        : JSON.stringify(await sanitizeMomentTranslations(input.translations, markdownHooks));
       const nowIso = new Date().toISOString();
 
       const batchResults = await db.batch([
