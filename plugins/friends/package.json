@@ -1,6 +1,6 @@
 {
   "name": "@openrin/plugin-friends",
-  "version": "1.2.2-dev",
+  "version": "1.2.2",
   "description": "Blogroll links, public application flow, and optional Cron health checks",
   "license": "MIT",
   "repository": {
