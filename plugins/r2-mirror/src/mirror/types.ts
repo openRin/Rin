@@ -97,6 +97,7 @@ export interface MirrorJobPlan {
   keysToDelete: string[];
   writtenKeys: string[];
   baseKeys: string[];
+  prevKeys?: string[];
   entryKeys: Record<string, string[]>;
   entryTags?: Record<string, string[]>;
   pluginKeys?: Record<string, string[]>;
