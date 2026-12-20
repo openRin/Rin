@@ -9,6 +9,11 @@
 - **Selective restore**: Pick which collections to restore (entries, moments, friends, comments) up to **50 MB** per upload.
 - **Workers-native safety**: Streams via `CompressionStream("deflate-raw")` and rejects path-traversal entries on extraction.
 
+
+## Screenshots
+
+![Admin importer and backup console (Markdown / WordPress XML / Rin ZIP)](/screenshots/plugin-importer-admin.webp)
+
 ## Using in Admin & Supported Formats
 
 Open **Admin → System → Import/Export** (`/import`):

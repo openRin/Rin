@@ -8,6 +8,13 @@
 - **单表轻量读取**：默认正文、图片列表与多语言译文保存在同一张表，前台时间线一次查询即可渲染。
 - **安全渲染与响应式图片**：HTML 自动经 `sanitizeRenderedHtml` 清洗，并联动 `media` 插件加载响应式变体与同步引用计数。
 
+
+## 界面预览
+
+![前台 /moments 随笔动态时间线（含图片展示）](/screenshots/plugin-moments-public.webp)
+
+![后台随笔动态管理列表](/screenshots/plugin-moments-admin.webp)
+
 ## 后台使用
 
 1. 前往 **管理后台 → 动态**，点击 **新建动态** 进入宽屏编辑器。

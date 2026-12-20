@@ -9,6 +9,11 @@
 - **三级自动滚动压缩**：Cron 定时执行 `5m → 1h → 1d` 聚合与长尾折叠（`__other__`），将总行数控制在可控上限内。
 - **可独立开关**：关闭 `analytics` 而保留本插件时，文章页仍会自动通过 Meta Beacon 上报全站访问。
 
+
+## 界面预览
+
+![后台数据洞察：访问趋势图、时间范围与多维度切换](/screenshots/plugin-analytics-insights-admin.webp)
+
 ## 后台使用
 
 1. 前往 **管理后台 → 流量洞察**（`/insights`）。

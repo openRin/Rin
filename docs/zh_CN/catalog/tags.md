@@ -8,6 +8,11 @@
 - **自动过滤与多语言计数**：标签归档页与 `GET /api/v1/tags` 仅统计已发布且公开列出的文章，并遵循站点多语言回退设置。
 - **零额外查询开销**：通过 `FastBatchContributor` 与 `ssr.extendPageBatch` 将标签加载合并进文章列表的单次 D1 批处理。
 
+
+## 界面预览
+
+![前台 /tags 标签云页面与文章计数](/screenshots/plugin-tags-public.webp)
+
 ## 后台使用与关键行为
 
 1. **为文章添加标签**：在文章编辑器右侧/设置弹窗的 **标签** 输入框中添加标签（支持中文、日文与英文，自动进行 Unicode 安全 `slugify`）。

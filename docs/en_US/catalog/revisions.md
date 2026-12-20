@@ -9,6 +9,11 @@
 - **Lossless rollback**: Before restoring any historical snapshot, the current live content is saved as a `before-restore` revision so nothing is ever lost.
 - **Zero overhead when off**: No table is created and no button appears in the editor until you enable the plugin.
 
+
+## Screenshots
+
+![Entry editor where the revision history trigger mounts when enabled](/screenshots/admin-editor.webp)
+
 ## Enable & Use
 
 1. Go to **Admin → Modules** and enable **Post Revisions (`revisions`)**.

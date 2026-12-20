@@ -9,6 +9,13 @@
 - **Avatar localization & recompression**: Fetches external avatars safely into R2/S3 (SSRF-guarded) and batch-recompresses stored avatars.
 - **Scheduled health checks**: Built-in `friends:health` Cron probes link reachability and tracks `healthy` / `unreachable`.
 
+
+## Screenshots
+
+![Public /friends links page with application entry](/screenshots/plugin-friends-public.webp)
+
+![Admin friends cards with status badges and reachability check](/screenshots/plugin-friends-admin.webp)
+
 ## Using in Admin & Settings
 
 1. **Approval & notice**: Under **Admin → Settings → Friends**, toggle **Auto-accept (`autoAccept`)** and edit the Markdown application notice (`friends.notice`, up to 10,000 chars).

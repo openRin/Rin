@@ -9,6 +9,11 @@
 - **选择性恢复**：上传归档时可按需勾选仅恢复文章、随笔、友链或评论（上传上限 **50 MB**）。
 - **零依赖原生安全**：基于 `CompressionStream("deflate-raw")` 流式打包，解压端严格拦截路径穿越条目。
 
+
+## 界面预览
+
+![后台内容导入与备份工作台（Markdown / WordPress XML / Rin ZIP）](/screenshots/plugin-importer-admin.webp)
+
 ## 后台使用与支持格式
 
 前往 **管理后台 → 系统 → 导入导出**（`/import`）：

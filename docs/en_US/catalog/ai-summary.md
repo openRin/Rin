@@ -8,6 +8,11 @@
 - **Sync & async modes**: Queues saved posts via Cloudflare Queue; generates inline previews for unsaved editor drafts.
 - **Locale-aligned output**: Sends up to 8,000 characters and enforces plain-text output in the target translation's language.
 
+
+## Screenshots
+
+![AI service configuration in Site Settings (Workers AI / OpenAI-compatible API)](/screenshots/plugin-ai-summary-admin.webp)
+
 ## 3-Step Setup
 
 1. Open **Admin → Settings → AI** and configure API Base URL (fallback `https://api.openai.com/v1`), Model (fallback `gpt-4o-mini`), and API Key—or bind Cloudflare Workers AI.

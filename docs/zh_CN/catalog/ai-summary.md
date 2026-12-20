@@ -8,6 +8,11 @@
 - **双模式执行**：已保存文章走 Cloudflare Queue 异步生成，未保存草稿支持编辑器内同步预览生成。
 - **多语言严格对齐**：自动截取正文前 8000 字符，强制模型使用目标译文语言输出无标题、无前缀的纯文本摘要。
 
+
+## 界面预览
+
+![站点设置中的 AI 服务配置界面（Workers AI / OpenAI 兼容 API）](/screenshots/plugin-ai-summary-admin.webp)
+
 ## 三步启用与配置
 
 1. 前往 **管理后台 → 设置 → AI 配置**，填写 API Base URL（默认回退 `https://api.openai.com/v1`）、Model（默认回退 `gpt-4o-mini`）与 API Key，或绑定 Cloudflare Workers AI。

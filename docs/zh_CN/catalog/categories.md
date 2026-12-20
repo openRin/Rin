@@ -9,6 +9,11 @@
 - **主题原生支持**：内置主题 **Rin Classic** 原生提供 `Categories` 与 `CategoryDetail` 页面模板，其他主题自动回退至 `theme.Layout`。
 - **生态联动**：启用后自动接入 `sitemap.xml` 与 R2 静态页面缓存同步计划。
 
+
+## 界面预览
+
+![前台 /archive 归档与内容浏览视图](/screenshots/plugin-categories-public.webp)
+
 ## 启用与后台使用
 
 1. 前往 **管理后台 → 功能模块**，启用 **文章分类（`categories`）**（未启用时不建表、不占用菜单）。

@@ -9,6 +9,11 @@
 - **3-tier auto compaction**: Cron rolls `5m → 1h → 1d` buckets and folds long-tail keys into `__other__` to cap D1 growth.
 - **Independent toggle**: Works standalone even if `analytics` is disabled (falls back to Meta Beacon on entry pages).
 
+
+## Screenshots
+
+![Admin analytics insights with traffic chart, time ranges, and dimension tabs](/screenshots/plugin-analytics-insights-admin.webp)
+
 ## Using in Admin
 
 1. Open **Admin → Insights** (`/insights`).

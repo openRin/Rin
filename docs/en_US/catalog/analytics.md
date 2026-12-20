@@ -8,6 +8,11 @@
 - **SSR + silent refresh**: Renders current PV/UV in initial HTML, then sends a lightweight beacon when visible to update numbers in place.
 - **Single-batch synergy**: When `analytics-insights` is enabled, updates both `entry_stats` and time-series buckets in a single D1 `batch()`.
 
+
+## Screenshots
+
+![Admin overview dashboard displaying site traffic and content stats](/screenshots/admin-dashboard.webp)
+
 ## Using in Admin & Privacy Notes
 
 - Displays total PV, entry counts, pending comments/friends, and **Top 10** posts on **Admin → Dashboard**.

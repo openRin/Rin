@@ -10,6 +10,11 @@
 - **Global dirty notice**: Only site-wide changes (theme, navigation, settings) mark the cache dirty and prompt a one-click rebuild in the bottom-right Admin overlay.
 - **Zero-secret deploy refresh**: Automatically triggers a background rebuild via a one-time nonce when client asset hashes change on deploy.
 
+
+## Screenshots
+
+![Static Page Cache status and Cache-Control policy configuration in Site Settings](/screenshots/plugin-r2-mirror-admin.webp)
+
 ## Admin Settings
 
 Under **Admin → Settings**, this plugin registers two sections:

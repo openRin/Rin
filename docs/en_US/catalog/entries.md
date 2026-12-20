@@ -10,6 +10,13 @@
 - **Feeds & SEO**: Serves `/rss.xml`, `/atom.xml`, `/feed.json`, and multilingual `hreflang` `/sitemap.xml` (protected posts emit a placeholder message only).
 - **AI translation**: Real-time and batch translation powered by Workers AI or OpenAI-compatible APIs configured under **Settings → AI**.
 
+
+## Screenshots
+
+![Entry editor with split Markdown preview and locale switcher](/screenshots/admin-editor.webp)
+
+![Public article reading view](/screenshots/article-reading.webp)
+
 ## Using in Admin & Key Behaviors
 
 1. **Writing & bulk actions**: Manage posts under **Admin → Entries**, with bulk publish, unpublish, pin/unpin, and delete. Top navigation links are decoupled and configured under **Settings → Navigation**.

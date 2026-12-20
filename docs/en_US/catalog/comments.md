@@ -9,6 +9,13 @@
 - **Spam protection & moderation**: Approval queue toggle, cooldown timer, 20 req / 60s rate limit, and Turnstile verification.
 - **Smart notifications**: Distinguishes admin alerts from direct reader emails, with Gravatar and custom mirror support.
 
+
+## Screenshots
+
+![Public comment section with nested replies and author badges](/screenshots/plugin-comments-public.webp)
+
+![Admin comment moderation list with status filters](/screenshots/plugin-comments-admin.webp)
+
 ## Settings & Notification Matrix
 
 Configure all 6 options under **Admin → Settings → Comments** (`comments.config`):

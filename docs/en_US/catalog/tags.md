@@ -8,6 +8,11 @@
 - **Public & locale-aware counts**: `/api/v1/tags` counts only published, listed entries and respects your multilingual fallback settings.
 - **Single-batch loading**: Uses `FastBatchContributor` and `ssr.extendPageBatch` to hydrate tags inside the same D1 batch as entry queries.
 
+
+## Screenshots
+
+![Public /tags cloud page with post counts](/screenshots/plugin-tags-public.webp)
+
 ## Using in Admin & Key Behaviors
 
 1. **Tagging entries**: Enter tags in the entry settings dialog (supports Unicode names including CJK; automatically slugified).

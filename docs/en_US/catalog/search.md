@@ -9,6 +9,11 @@
 - **Paginated `/search` page**: Displays **20** results per page with 280ms input debouncing and race-condition guards.
 - **Locale deduplication**: Keeps the visitor's preferred translation when multiple locales of the same entry match.
 
+
+## Screenshots
+
+![Public /search full-text search results across locales](/screenshots/plugin-search-public.webp)
+
 ## Using `/search` & Indexed Scope
 
 - Visitors reach search from the navbar at `/search` (also supports direct links like `/search?q=keyword`, included in `queryParamCacheRoutes`).

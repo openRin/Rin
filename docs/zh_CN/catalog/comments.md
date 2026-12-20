@@ -9,6 +9,13 @@
 - **反垃圾与审核**：内置先审后发开关、发言冷却时间、20 次/60 秒限流与 Turnstile 人机验证。
 - **完整通知矩阵**：自动区分管理端通知与读者直发邮件，支持 Gravatar 与自定义 CDN 镜像地址。
 
+
+## 界面预览
+
+![前台文章评论区，支持嵌套回复与作者标识](/screenshots/plugin-comments-public.webp)
+
+![后台评论管理列表与状态筛选](/screenshots/plugin-comments-admin.webp)
+
 ## 配置与通知规则
 
 前往 **管理后台 → 设置 → 评论设置**（存储键 `comments.config`）可配置全部 6 项参数：

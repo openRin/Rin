@@ -8,6 +8,13 @@
 - **Single-table simplicity**: Stores primary content, media URLs, and translations in one table for single-query timelines.
 - **Safe HTML & responsive media**: Sanitizes HTML via `sanitizeRenderedHtml` and integrates with `media` for variants and reference tracking.
 
+
+## Screenshots
+
+![Public /moments feed with embedded images](/screenshots/plugin-moments-public.webp)
+
+![Admin moments management list](/screenshots/plugin-moments-admin.webp)
+
 ## Using in Admin
 
 1. Open **Admin → Moments** and click **New Moment** to launch the wide editor.

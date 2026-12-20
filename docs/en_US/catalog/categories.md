@@ -9,6 +9,11 @@
 - **Native theme support**: **Rin Classic** ships native `Categories` and `CategoryDetail` templates; other themes fall back to `theme.Layout`.
 - **Ecosystem integration**: Automatically registers routes in `sitemap.xml` and Static Page Cache sync plans.
 
+
+## Screenshots
+
+![Public /archive browsing view](/screenshots/plugin-categories-public.webp)
+
 ## Enable & Use
 
 1. Go to **Admin → Modules** and enable **Categories (`categories`)**.

@@ -9,6 +9,13 @@
 - **头像本地化与批量重压缩**：一键将外链头像抓取转存至本站对象存储（含 SSRF 防护），并支持批量压缩已有头像节省带宽。
 - **定时健康检查**：内置 Cron 任务（`friends:health`）定期巡检友链可达性，标记 `healthy` / `unreachable`。
 
+
+## 界面预览
+
+![前台 /friends 友情链接页面与申请入口](/screenshots/plugin-friends-public.webp)
+
+![后台友链管理卡片、状态徽章与连通性检测](/screenshots/plugin-friends-admin.webp)
+
 ## 后台使用与设置
 
 1. **配置申请规则与公告**：前往 **管理后台 → 设置 → 友链设置**，可切换 **自动通过申请（`autoAccept`）**，并编辑公开显示在申请区上方的 Markdown 申请须知（`friends.notice`，最长 10,000 字）。
