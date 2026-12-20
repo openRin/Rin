@@ -1,3 +1,4 @@
+import { sanitizeHttpUrl } from "@openrin/blog-core";
 import type {
   AdminCommentDTO,
   AdminCommentEntrySummaryDTO,
@@ -44,19 +45,7 @@ export interface EntrySummaryRow {
   latest_comment_at: string;
 }
 
-export function sanitizeUrl(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-      return parsed.toString();
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
+export const sanitizeUrl = sanitizeHttpUrl;
 
 export function mapPublicCommentRow(
   r: Omit<PublicCommentRow, "updated_at">,
