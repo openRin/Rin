@@ -117,6 +117,9 @@ flowchart LR
   - Drag to reorder header links, hide or rename entries, and add internal paths or external URLs.
   - Drop one item onto another to create multi-level dropdown groups, and drag items below the fold divider to pin them under **More**; on narrower desktop viewports, overflowing trailing links auto-collapse into **More** as well.
   - Supports the built-in icon picker, custom SVG/image URLs (with active-state icons), icon-only mode, tooltips, localized labels, and open-in-new-tab.
+- **Admin Menu**:
+  - Under **Site Settings → Admin Menu**, drag to reorder the admin sidebar, hide rarely used items, or create collapsible folders for plugins (with default-collapsed state, active-route auto-expand, and one-click reset).
+  - **Site Settings** stays locked visible to prevent lockouts; newly installed plugins are appended automatically.
 - **Site Avatar & Favicon**: Crop a circular site avatar and rounded WebP favicon, or reuse the admin avatar as a base.
 - **Localization & Reading**: Set default locale, enabled locales, posts per page, and whether untranslated posts appear in secondary-locale lists.
 - **Post Permalink Format**: Choose from 5 presets under **Site Settings → Display & Reading** (`/post/:slug`, `/posts/:slug`, `/post/:year/:month/:slug`, `/:year/:month/:slug`, `/post/:id`). Switching automatically 301-redirects old preset URLs while keeping query parameters.
