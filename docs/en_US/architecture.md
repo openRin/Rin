@@ -35,7 +35,7 @@ flowchart TB
 | Repository | Role | Published Packages & Channels |
 | :--- | :--- | :--- |
 | [`openRin/sdk`](https://github.com/openRin/sdk) | Domain-agnostic SDK & CLI | 25 shared packages (foundation, edge kernel, core/theme/admin runtimes, server shell, 9 platform plugins, `web-host`, `admin-app`, `cli`), pinned by exact version |
-| [`openRin/Rin`](https://github.com/openRin/Rin) | Blog domain & preset | `@openrin/blog-core`, `@openrin/blog-admin`, `@openrin/theme-classic`, 14 blog plugin packages, and `@openrin/preset-blog` (3 primary npm channels: `release`/`latest`, `rc`, `nightly`, with `alpha` as a monotonically synced compat alias; `dev` is source-only on `main`) |
+| [`openRin/Rin`](https://github.com/openRin/Rin) | Blog domain & preset | `@openrin/blog-core`, `@openrin/blog-admin`, `@openrin/theme-classic`, 14 blog plugin packages, and `@openrin/preset-blog` (2 primary npm channels: `release`/`latest`, `nightly`, with `rc`/`alpha` as monotonically synced compat aliases; `dev` is source-only on `main`) |
 | [`openRin/rin-template`](https://github.com/openRin/rin-template) | Sole official user install repo | Single `@openrin/preset-blog` dependency driven by `RIN_VERSION` |
 
 Community themes (such as [Shiue](https://github.com/openRin/theme-shiue)) and standalone official plugins (such as [`openRin/plugin-db-migrator`](https://github.com/openRin/plugin-db-migrator)) live in independent repositories and are bundled at build time via `RIN_PLUGINS`.

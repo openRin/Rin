@@ -54,7 +54,7 @@
 | 维度 | Rin v0.3.x（`legacy`） | Rin v1（`main`） |
 | :--- | :--- | :--- |
 | 官方部署方式 | Fork 主仓库并同步源码 | 使用 `openRin/rin-template` 轻量模板仓库 |
-| 升级方式 | 手动合并上游分支提交 | 通过 `RIN_VERSION` 跟随 `release` / `rc` / `nightly` 频道（历史 `alpha` 自动映射到 `rc`） |
+| 升级方式 | 手动合并上游分支提交 | 通过 `RIN_VERSION` 跟随 `release` / `nightly` 频道（历史 `rc`、`alpha` 自动映射到 `release`） |
 | 渲染架构 | 客户端 SPA 为主 | 边缘 SSR + 局部交互岛屿 + 可选静态页面加速 |
 | 后台任务 | 请求内异步执行 | Cloudflare Queues（免费版 10ms CPU 预算友好） |
 | 模块与主题 | 单体耦合功能 | 插件微内核 + 独立主题与扩展生态 |

@@ -9,15 +9,14 @@ on:
   workflow_dispatch:
     inputs:
       channel:
-        description: "Release channel (nightly | rc | release)"
+        description: "Release channel (nightly | release)"
         type: choice
         options:
           - nightly
-          - rc
           - release
         default: nightly
       version:
-        description: "Optional explicit semver override (e.g. 1.1.0 or 1.1.0-rc.1)"
+        description: "Optional explicit semver override (e.g. 1.2.0)"
         type: string
         required: false
         default: ""
