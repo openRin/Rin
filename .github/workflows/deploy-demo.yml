@@ -90,9 +90,14 @@ jobs:
             -X POST "${SITE_URL}/api/v1/plugins/demo-mode/rollback")
           echo "Ecosystem seed rollback response: ${ROLLBACK}"
 
-          MIRROR_SYNC=$(curl --retry 3 --retry-delay 2 -sS -b "${DEMO_COOKIE}" \
+          # Rollback resets sessions, so re-authenticate before triggering mirror sync.
+          curl --retry 5 --retry-delay 2 --retry-all-errors -sf -c "${DEMO_COOKIE}" \
+            -X POST -H "Content-Type: application/json" \
+            -d '{"username":"demo","password":"demo1234"}' \
+            "${SITE_URL}/api/v1/auth/login" >/dev/null
+          MIRROR_SYNC=$(curl --retry 3 --retry-delay 2 -sf -b "${DEMO_COOKIE}" \
             -X POST -H "Content-Type: application/json" -d '{}' \
-            "${SITE_URL}/api/v1/admin/mirror/sync?background=1" || echo "deferred")
+            "${SITE_URL}/api/v1/admin/mirror/sync?background=1")
           echo "Mirror sync response: ${MIRROR_SYNC}"
           rm -f "${DEMO_COOKIE}"
 
