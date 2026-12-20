@@ -9,16 +9,15 @@ on:
   workflow_dispatch:
     inputs:
       channel:
-        description: "Release channel (nightly | alpha | rc | release)"
+        description: "Release channel (nightly | rc | release)"
         type: choice
         options:
           - nightly
-          - alpha
           - rc
           - release
         default: nightly
       version:
-        description: "Optional explicit semver override (e.g. 1.0.1 or 1.0.1-alpha.1)"
+        description: "Optional explicit semver override (e.g. 1.1.0 or 1.1.0-rc.1)"
         type: string
         required: false
         default: ""
@@ -28,7 +27,7 @@ on:
         required: false
         default: ""
       extra_tags:
-        description: "Optional comma-separated extra npm dist-tags (e.g. release,rc,alpha,nightly)"
+        description: "Optional comma-separated extra npm dist-tags (cascading is automatic by default)"
         type: string
         required: false
         default: ""
@@ -221,34 +220,18 @@ jobs:
                 exit 1
               fi
             fi
-            case "${CHANNEL}" in
-              release)
-                DIST_TAG="latest"
-                EXTRA_TAGS="release"
-                BUMP_VERSION="${SDK_VERSION}"
-                ;;
-              rc)
-                DIST_TAG="rc"
-                BUMP_VERSION="${SDK_VERSION}"
-                ;;
-              alpha)
-                DIST_TAG="alpha"
-                BUMP_VERSION="${SDK_VERSION}"
-                ;;
-              nightly)
-                DIST_TAG="nightly"
-                TODAY=$(date -u +%Y%m%d)
-                BUMP_VERSION="${BASE_VER}-nightly.${TODAY}"
-                ;;
-              *)
-                echo "::error::Unsupported dispatched channel: ${CHANNEL}"
-                exit 1
-                ;;
-            esac
-            if [ -n "${DISPATCH_EXTRA_TAGS}" ]; then
-              merge_extra_tags "${DISPATCH_EXTRA_TAGS}"
+            if [ "${CHANNEL}" != "nightly" ]; then
+              echo "::notice::Skipping non-nightly sdk-published dispatch (${CHANNEL} ${SDK_VERSION}) on ${GITHUB_REF_NAME}; release/* branches publish via explicit tags."
+              SHOULD_PUBLISH="false"
+            else
+              DIST_TAG="nightly"
+              TODAY=$(date -u +%Y%m%d)
+              BUMP_VERSION="${BASE_VER}-nightly.${TODAY}"
+              if [ -n "${DISPATCH_EXTRA_TAGS}" ]; then
+                merge_extra_tags "${DISPATCH_EXTRA_TAGS}"
+              fi
+              PUBLISHED_VERSION="${BUMP_VERSION}"
             fi
-            PUBLISHED_VERSION="${BUMP_VERSION}"
           elif [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
             CHANNEL="${INPUT_CHANNEL:-nightly}"
             case "${CHANNEL}" in
@@ -332,7 +315,22 @@ jobs:
 
       - name: Install Dependencies (SDK Dispatch)
         if: steps.resolve.outputs.should_publish == 'true' && steps.resolve.outputs.sdk_version != ''
-        run: bun install --no-cache
+        env:
+          SDK_VERSION: ${{ steps.resolve.outputs.sdk_version }}
+        run: |
+          for i in $(seq 1 12); do
+            v=$(npm view "@openrin/cli@${SDK_VERSION}" version 2>/dev/null || echo "")
+            if [ "${v}" = "${SDK_VERSION}" ]; then
+              echo "Resolved @openrin/cli@${SDK_VERSION} on npm."
+              break
+            fi
+            if [ "${i}" = "12" ]; then
+              echo "::error::Timed out waiting for @openrin/cli@${SDK_VERSION} on npm."
+              exit 1
+            fi
+            sleep 5
+          done
+          bun install --no-cache
 
       - name: Install Dependencies
         if: steps.resolve.outputs.should_publish == 'true' && steps.resolve.outputs.sdk_version == ''
