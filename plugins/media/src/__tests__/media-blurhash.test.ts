@@ -12,7 +12,11 @@ import { createSqliteD1Mock } from "../../../../tests/server/d1-mock.ts";
 import { TEST_BUILTIN_PLUGINS } from "../../../../tests/server/test-plugins.ts";
 import { toMediaDto } from "../lib/media-constants.ts";
 import { MEDIA_MIGRATIONS } from "../migrations.ts";
-import { fetchMediaMetadataForUrls, mediaEntryBatchContributor } from "../server/fast-reader.ts";
+import {
+  collectCandidateMediaUrls,
+  fetchMediaMetadataForUrls,
+  mediaEntryBatchContributor,
+} from "../server/fast-reader.ts";
 
 const VALID_BLURHASH = "LEHV6nWB2yk8pyo0adR*.7kCMdnj";
 const VALID_BLURHASH_2 = "LGF5]+Yk^6#M@-5c,1J5@[or[Q6.";
@@ -382,5 +386,17 @@ describe("native BlurHash media persistence, backfill & fast reader", () => {
     const disabledDetail = disabledBatch.buildEntry("en");
     expect(disabledDetail?.entry.coverBlurhash).toBeNull();
     expect(disabledDetail?.entry.renderedHtml).not.toContain("data-rin-blurhash");
+  });
+
+  test("collectCandidateMediaUrls expands /blob/_variants/* URLs back to parent /blob/* assets", () => {
+    const rel = collectCandidateMediaUrls(["/blob/_variants/uploads/2026/12/hero.png/md.webp?v=1"]);
+    expect(rel).toContain("/blob/_variants/uploads/2026/12/hero.png/md.webp");
+    expect(rel).toContain("/blob/uploads/2026/12/hero.png");
+
+    const abs = collectCandidateMediaUrls([
+      "https://demo.openrin.org/blob/_variants/uploads/2026/12/hero.png/lg.webp",
+    ]);
+    expect(abs).toContain("/blob/uploads/2026/12/hero.png");
+    expect(abs).toContain("https://demo.openrin.org/blob/uploads/2026/12/hero.png");
   });
 });
