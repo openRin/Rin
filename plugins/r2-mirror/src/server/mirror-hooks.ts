@@ -7,6 +7,7 @@ import {
   classifyMirrorMutation,
   createInitialMirrorJob,
   dispatchMirrorSyncChunked,
+  isNoOpMirrorHint,
   markMirrorDirty,
   parseCacheScopeHeader,
   processMirrorFinalize,
@@ -91,7 +92,7 @@ export async function handleMirrorAfterApiMutation(
       statusText: res.statusText,
       headers,
     });
-  } else if (hint.scope !== "none") {
+  } else if (!isNoOpMirrorHint(hint)) {
     const d1Bookmark = res.headers.get("X-D1-Bookmark")?.trim() || undefined;
     const queue = resolveTaskQueue(env);
     if (queue) {

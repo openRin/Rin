@@ -1,5 +1,6 @@
 export {
   classifyMirrorMutation,
+  isNoOpMirrorHint,
   parseCacheScopeHeader,
   publicPathToR2Key,
   r2KeyToPublicUrl,

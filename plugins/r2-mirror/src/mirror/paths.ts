@@ -64,6 +64,22 @@ function parsePositiveIdList(raw: string): number[] {
 
 const PLUGIN_SCOPE_ID_RE = /^[a-z0-9][a-z0-9-]{1,48}$/;
 
+const COLON_RESOURCE_SCOPE_RE = /^([a-z][a-z0-9-]*):(.*)$/;
+
+export function isNoOpMirrorHint(hint: MirrorMutationHint): boolean {
+  if (hint.scope === "none") return true;
+  if (hint.scope === "comment" || hint.scope === "entry") {
+    return (
+      readPositiveInt(hint.entryId) === undefined &&
+      !hint.entryIds?.some((id) => readPositiveInt(id) !== undefined)
+    );
+  }
+  if (hint.scope === "plugin") {
+    return !hint.pluginId?.trim();
+  }
+  return false;
+}
+
 export function parseCacheScopeHeader(raw: string | null): MirrorMutationHint | null {
   if (!raw) return null;
   const trimmed = raw.trim();
@@ -77,17 +93,19 @@ export function parseCacheScopeHeader(raw: string | null): MirrorMutationHint | 
     }
     return null;
   }
-  if (trimmed.startsWith("entry:")) {
-    const ids = parsePositiveIdList(trimmed.slice(6));
-    if (ids.length === 1) return { scope: "entry", entryId: ids[0] };
-    if (ids.length > 1) return { scope: "entry", entryIds: ids };
-    return { scope: "entry" };
-  }
-  if (trimmed.startsWith("comment:")) {
-    const ids = parsePositiveIdList(trimmed.slice(8));
-    if (ids.length === 1) return { scope: "comment", entryId: ids[0] };
-    if (ids.length > 1) return { scope: "comment", entryIds: ids };
-    return { scope: "comment" };
+  const resourceMatch = COLON_RESOURCE_SCOPE_RE.exec(trimmed);
+  if (resourceMatch) {
+    const kind = resourceMatch[1]!;
+    const ids = parsePositiveIdList(resourceMatch[2]!);
+    if (kind === "entry" || kind === "comment") {
+      if (ids.length === 1) return { scope: kind, entryId: ids[0] };
+      if (ids.length > 1) return { scope: kind, entryIds: ids };
+      return { scope: "none" };
+    }
+    // Empty or non-ID resource scopes (e.g. "media:", "tag:") must never fall back to a full rebuild.
+    if (ids.length === 0) {
+      return { scope: "none" };
+    }
   }
   return null;
 }
