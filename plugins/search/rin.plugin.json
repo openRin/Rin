@@ -18,7 +18,7 @@
       "description": "D1 FTS5 による多言語全文検索とショートカットモーダル"
     }
   },
-  "version": "1.1.0-alpha.1",
+  "version": "1.1.0-rc.1",
   "author": "Rin",
   "defaultEnabled": true,
   "server": "./src/server.ts",

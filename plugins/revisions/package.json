@@ -1,6 +1,6 @@
 {
   "name": "@openrin/plugin-revisions",
-  "version": "1.1.0-alpha.1",
+  "version": "1.1.0-rc.1",
   "description": "Automatic post revision history with diff viewer and lossless restore",
   "license": "MIT",
   "repository": {
@@ -34,14 +34,14 @@
     "vue": "^3.5.0"
   },
   "dependencies": {
-    "@openrin/admin-runtime": "1.1.0-alpha.1",
+    "@openrin/admin-runtime": "1.1.0-rc.1",
     "@openrin/blog-core": "workspace:*",
-    "@openrin/contracts": "1.1.0-alpha.1",
-    "@openrin/core": "1.1.0-alpha.1",
-    "@openrin/i18n": "1.1.0-alpha.1",
-    "@openrin/plugin-kernel": "1.1.0-alpha.1",
-    "@openrin/server": "1.1.0-alpha.1",
-    "@openrin/ui": "1.1.0-alpha.1",
+    "@openrin/contracts": "1.1.0-rc.1",
+    "@openrin/core": "1.1.0-rc.1",
+    "@openrin/i18n": "1.1.0-rc.1",
+    "@openrin/plugin-kernel": "1.1.0-rc.1",
+    "@openrin/server": "1.1.0-rc.1",
+    "@openrin/ui": "1.1.0-rc.1",
     "lucide-vue-next": "^1.0.0"
   },
   "devDependencies": {

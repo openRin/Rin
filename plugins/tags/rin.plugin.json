@@ -18,7 +18,7 @@
       "description": "記事タグ管理、タグ別アーカイブページとタグクラウド"
     }
   },
-  "version": "1.1.0-alpha.1",
+  "version": "1.1.0-rc.1",
   "author": "Rin",
   "defaultEnabled": true,
   "server": "./src/server.ts",
