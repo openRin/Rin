@@ -7,6 +7,7 @@ import {
   deleteR2KeysBulk,
   listR2KeysByPrefix,
   purgeCloudflareZoneUrls,
+  readMirrorManifest,
   writeMirrorManifest,
   writeMirrorSyncProgress,
 } from "./storage.ts";
@@ -18,6 +19,32 @@ import {
   mirrorJobPlanKey,
 } from "./types.ts";
 
+/**
+ * Merge rendered/unchanged keys with base keys and any prior manifest keys whose
+ * pages failed to render (and were not scheduled for deletion), returning sorted
+ * unique R2 object keys.
+ */
+export function mergeMirrorKeys(
+  baseKeys: readonly string[],
+  writtenKeys: readonly string[],
+  unchangedKeys: readonly string[],
+  failedKeys: readonly string[],
+  prevKeys: readonly string[],
+  keysToDelete: readonly string[],
+): string[] {
+  const finalSet = new Set<string>([...baseKeys, ...writtenKeys, ...unchangedKeys]);
+  if (failedKeys.length > 0 && prevKeys.length > 0) {
+    const prevSet = new Set(prevKeys);
+    const deleteSet = new Set(keysToDelete);
+    for (const key of failedKeys) {
+      if (prevSet.has(key) && !deleteSet.has(key)) {
+        finalSet.add(key);
+      }
+    }
+  }
+  return [...finalSet].sort();
+}
+
 function mergeMirrorHashes(
   baseHashes: Readonly<Record<string, string>> | undefined,
   keysToDelete: readonly string[],
@@ -27,6 +54,97 @@ function mergeMirrorHashes(
   for (const k of keysToDelete) delete next[k];
   Object.assign(next, updates);
   return next;
+}
+
+async function resolvePrevKeysForFailed(
+  bucket: R2Bucket,
+  plan: Pick<PreparedMirrorPlan, "scope" | "prevKeys">,
+  failedKeys: readonly string[],
+): Promise<readonly string[]> {
+  if (failedKeys.length === 0) return [];
+  if (plan.prevKeys !== undefined) return plan.prevKeys;
+  // Incremental plans already carry prior keys in baseKeys; full plans with
+  // omitted prevKeys (e.g., in-flight jobs or direct tests) fall back to R2.
+  if (plan.scope !== "full") return [];
+  return (await readMirrorManifest(bucket))?.keys ?? [];
+}
+
+async function finalizeMirrorManifestAndCleanup(
+  bucket: R2Bucket,
+  env: RinEnv,
+  origin: string,
+  plan: Pick<
+    PreparedMirrorPlan,
+    | "scope"
+    | "epoch"
+    | "pathsToWrite"
+    | "keysToDelete"
+    | "baseKeys"
+    | "prevKeys"
+    | "entryKeys"
+    | "entryTags"
+    | "pluginKeys"
+    | "prevHashes"
+  >,
+  outcome: {
+    startedAt: string;
+    trackProgress: boolean;
+    writtenKeys: readonly string[];
+    unchangedKeys: readonly string[];
+    failedKeys: readonly string[];
+    hashes: Readonly<Record<string, string>>;
+    cleanupKeys?: readonly string[];
+  },
+): Promise<{ deleted: number; purged: number; durationMs: number }> {
+  await deleteR2KeysBulk(bucket, plan.keysToDelete);
+  const prevKeys = await resolvePrevKeysForFailed(bucket, plan, outcome.failedKeys);
+  const finalKeys = mergeMirrorKeys(
+    plan.baseKeys,
+    outcome.writtenKeys,
+    outcome.unchangedKeys,
+    outcome.failedKeys,
+    prevKeys,
+    plan.keysToDelete,
+  );
+  const finalHashes = mergeMirrorHashes(plan.prevHashes, plan.keysToDelete, outcome.hashes);
+  await writeMirrorManifest(bucket, {
+    epoch: plan.epoch,
+    keys: finalKeys,
+    entryKeys: plan.entryKeys,
+    ...(plan.entryTags ? { entryTags: plan.entryTags } : {}),
+    ...(plan.pluginKeys ? { pluginKeys: plan.pluginKeys } : {}),
+    ...(Object.keys(finalHashes).length > 0 ? { hashes: finalHashes } : {}),
+  });
+  if (plan.scope === "full" && outcome.failedKeys.length === 0) {
+    await clearMirrorDirty(bucket, outcome.startedAt);
+  }
+  const purgeUrls = collectPurgeUrls(origin, [...outcome.writtenKeys, ...plan.keysToDelete]);
+  const purged = await purgeCloudflareZoneUrls(env, purgeUrls);
+  if (outcome.cleanupKeys && outcome.cleanupKeys.length > 0) {
+    await deleteR2KeysBulk(bucket, outcome.cleanupKeys).catch(() => {});
+  }
+  const durationMs = Math.max(0, Date.now() - Date.parse(outcome.startedAt));
+  if (outcome.trackProgress) {
+    const now = new Date().toISOString();
+    await writeMirrorSyncProgress(bucket, {
+      status: outcome.failedKeys.length > 0 ? "failed" : "completed",
+      total: plan.pathsToWrite.length,
+      completed: plan.pathsToWrite.length,
+      written: outcome.writtenKeys.length,
+      deleted: plan.keysToDelete.length,
+      purged,
+      startedAt: outcome.startedAt,
+      updatedAt: now,
+      finishedAt: now,
+      durationMs,
+      ...(outcome.failedKeys.length > 0
+        ? {
+            error: `Failed to render ${outcome.failedKeys.length} page(s): ${outcome.failedKeys.slice(0, 5).join(", ")}`,
+          }
+        : {}),
+    }).catch(() => {});
+  }
+  return { deleted: plan.keysToDelete.length, purged, durationMs };
 }
 
 export async function finalizeSmallMirrorPlan(
@@ -43,46 +161,14 @@ export async function finalizeSmallMirrorPlan(
     hashes?: Record<string, string>;
   },
 ): Promise<{ deleted: number; purged: number; durationMs: number }> {
-  const unchangedKeys = options.unchangedKeys ?? [];
-  const failedKeys = options.failedKeys ?? [];
-  await deleteR2KeysBulk(bucket, plan.keysToDelete);
-  const finalKeys = [...new Set([...plan.baseKeys, ...writtenKeys, ...unchangedKeys])];
-  const finalHashes = mergeMirrorHashes(plan.prevHashes, plan.keysToDelete, options.hashes ?? {});
-  await writeMirrorManifest(bucket, {
-    epoch: plan.epoch,
-    keys: finalKeys,
-    entryKeys: plan.entryKeys,
-    ...(plan.entryTags ? { entryTags: plan.entryTags } : {}),
-    ...(plan.pluginKeys ? { pluginKeys: plan.pluginKeys } : {}),
-    ...(Object.keys(finalHashes).length > 0 ? { hashes: finalHashes } : {}),
+  return finalizeMirrorManifestAndCleanup(bucket, env, origin, plan, {
+    startedAt: options.startedAt,
+    trackProgress: options.trackProgress,
+    writtenKeys,
+    unchangedKeys: options.unchangedKeys ?? [],
+    failedKeys: options.failedKeys ?? [],
+    hashes: options.hashes ?? {},
   });
-  if (plan.scope === "full" && failedKeys.length === 0) {
-    await clearMirrorDirty(bucket, options.startedAt);
-  }
-  const purgeUrls = collectPurgeUrls(origin, [...writtenKeys, ...plan.keysToDelete]);
-  const purged = await purgeCloudflareZoneUrls(env, purgeUrls);
-  const durationMs = Math.max(0, Date.now() - Date.parse(options.startedAt));
-  if (options.trackProgress) {
-    const now = new Date().toISOString();
-    await writeMirrorSyncProgress(bucket, {
-      status: failedKeys.length > 0 ? "failed" : "completed",
-      total: plan.pathsToWrite.length,
-      completed: plan.pathsToWrite.length,
-      written: writtenKeys.length,
-      deleted: plan.keysToDelete.length,
-      purged,
-      startedAt: options.startedAt,
-      updatedAt: now,
-      finishedAt: now,
-      durationMs,
-      ...(failedKeys.length > 0
-        ? {
-            error: `Failed to render ${failedKeys.length} page(s): ${failedKeys.slice(0, 5).join(", ")}`,
-          }
-        : {}),
-    }).catch(() => {});
-  }
-  return { deleted: plan.keysToDelete.length, purged, durationMs };
 }
 
 export async function processMirrorFinalize(
@@ -152,46 +238,14 @@ export async function processMirrorFinalize(
     allFailedKeys = [...new Set(allFailedKeys)];
   }
 
-  await deleteR2KeysBulk(mirror.bucket, plan.keysToDelete);
-
-  const finalKeys = [...new Set([...plan.baseKeys, ...allWrittenKeys, ...allUnchangedKeys])];
-  const finalHashes = mergeMirrorHashes(plan.prevHashes, plan.keysToDelete, mergedHashes);
-  await writeMirrorManifest(mirror.bucket, {
-    epoch: plan.epoch,
-    keys: finalKeys,
-    entryKeys: plan.entryKeys,
-    ...(plan.entryTags ? { entryTags: plan.entryTags } : {}),
-    ...(plan.pluginKeys ? { pluginKeys: plan.pluginKeys } : {}),
-    ...(Object.keys(finalHashes).length > 0 ? { hashes: finalHashes } : {}),
-  });
-  if (plan.scope === "full" && allFailedKeys.length === 0) {
-    await clearMirrorDirty(mirror.bucket, plan.startedAt);
-  }
-
-  const purgeUrls = collectPurgeUrls(data.origin, [...allWrittenKeys, ...plan.keysToDelete]);
-  const purged = await purgeCloudflareZoneUrls(env, purgeUrls);
-
   const lockKey = mirrorJobFinalizeLockKey(data.jobId);
-  await deleteR2KeysBulk(mirror.bucket, [planKey, lockKey, ...receiptKeys]).catch(() => {});
-
-  if (data.trackProgress) {
-    const now = new Date().toISOString();
-    await writeMirrorSyncProgress(mirror.bucket, {
-      status: allFailedKeys.length > 0 ? "failed" : "completed",
-      total: plan.pathsToWrite.length,
-      completed: plan.pathsToWrite.length,
-      written: allWrittenKeys.length,
-      deleted: plan.keysToDelete.length,
-      purged,
-      startedAt: plan.startedAt,
-      updatedAt: now,
-      finishedAt: now,
-      durationMs: Math.max(0, Date.now() - Date.parse(plan.startedAt)),
-      ...(allFailedKeys.length > 0
-        ? {
-            error: `Failed to render ${allFailedKeys.length} page(s): ${allFailedKeys.slice(0, 5).join(", ")}`,
-          }
-        : {}),
-    }).catch(() => {});
-  }
+  await finalizeMirrorManifestAndCleanup(mirror.bucket, env, data.origin, plan, {
+    startedAt: plan.startedAt,
+    trackProgress: Boolean(data.trackProgress),
+    writtenKeys: allWrittenKeys,
+    unchangedKeys: allUnchangedKeys,
+    failedKeys: allFailedKeys,
+    hashes: mergedHashes,
+    cleanupKeys: [planKey, lockKey, ...receiptKeys],
+  });
 }

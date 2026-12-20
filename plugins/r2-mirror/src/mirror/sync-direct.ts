@@ -21,6 +21,7 @@ import {
   writeMirrorManifest,
   writeMirrorSyncProgress,
 } from "./storage.ts";
+import { mergeMirrorKeys } from "./sync-chunked-finalize.ts";
 import {
   type MirrorMutationHint,
   type MirrorSyncResult,
@@ -154,17 +155,24 @@ export async function syncMirrorFull(
     });
     const presentKeys = new Set<string>([...writtenKeys, ...unchangedKeys]);
     const failedSet = new Set(failedKeys);
-    const staleKeys = (prev?.keys ?? []).filter((k) => !presentKeys.has(k) && !failedSet.has(k));
+    const prevKeys = prev?.keys ?? [];
+    const staleKeys = prevKeys.filter((k) => !presentKeys.has(k) && !failedSet.has(k));
     await deleteR2KeysBulk(mirror.bucket, staleKeys);
     if (failedKeys.length > 0) {
       for (const fk of failedKeys) {
-        if (prev?.keys.includes(fk)) presentKeys.add(fk);
         if (prevHashes[fk]) nextHashes[fk] = prevHashes[fk]!;
       }
     }
     await writeMirrorManifest(mirror.bucket, {
       epoch: site.cacheEpoch,
-      keys: [...presentKeys],
+      keys: mergeMirrorKeys(
+        [],
+        [...writtenKeys],
+        [...unchangedKeys],
+        failedKeys,
+        prevKeys,
+        staleKeys,
+      ),
       entryKeys,
       ...(Object.keys(entryTags).length > 0 ? { entryTags } : {}),
       hashes: nextHashes,
@@ -294,7 +302,14 @@ export async function syncMirrorMutation(
   await deleteR2KeysBulk(mirror.bucket, plan.keysToDelete);
   await writeMirrorManifest(mirror.bucket, {
     epoch: plan.epoch,
-    keys: [...new Set([...plan.baseKeys, ...writtenKeys, ...unchangedKeys])],
+    keys: mergeMirrorKeys(
+      plan.baseKeys,
+      writtenKeys,
+      unchangedKeys,
+      failedKeys,
+      plan.prevKeys ?? [],
+      plan.keysToDelete,
+    ),
     entryKeys: plan.entryKeys,
     ...(plan.entryTags ? { entryTags: plan.entryTags } : {}),
     ...(plan.pluginKeys ? { pluginKeys: plan.pluginKeys } : {}),

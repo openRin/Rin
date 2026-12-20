@@ -45,6 +45,7 @@ export interface PreparedMirrorPlan {
   pathsToWrite: string[];
   keysToDelete: string[];
   baseKeys: string[];
+  prevKeys?: string[];
   entryKeys: Record<string, string[]>;
   entryTags?: Record<string, string[]>;
   pluginKeys?: Record<string, string[]>;
@@ -218,12 +219,14 @@ export async function prepareMirrorPlan(
     const plannedKeys = new Set([...paths].map(publicPathToR2Key));
     const pluginKeys = retainPluginKeys(prev?.pluginKeys, plannedKeys);
     const keysToDelete = (prev?.keys ?? []).filter((k) => !plannedKeys.has(k));
+    const prevKeys = prev?.keys.length ? [...prev.keys] : undefined;
     return {
       scope: "full",
       epoch: site.cacheEpoch,
       pathsToWrite: [...paths],
       keysToDelete,
       baseKeys: [],
+      ...(prevKeys ? { prevKeys } : {}),
       entryKeys,
       ...(Object.keys(entryTags).length > 0 ? { entryTags } : {}),
       ...(pluginKeys ? { pluginKeys } : {}),

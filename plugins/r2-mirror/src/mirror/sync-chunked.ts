@@ -255,6 +255,7 @@ export async function dispatchMirrorSyncChunked(
     keysToDelete: plan.keysToDelete,
     writtenKeys: initialWritten,
     baseKeys: plan.baseKeys,
+    ...(plan.prevKeys ? { prevKeys: plan.prevKeys } : {}),
     entryKeys: plan.entryKeys,
     ...(plan.entryTags ? { entryTags: plan.entryTags } : {}),
     ...(plan.pluginKeys ? { pluginKeys: plan.pluginKeys } : {}),
