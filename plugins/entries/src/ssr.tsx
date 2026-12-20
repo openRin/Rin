@@ -21,6 +21,7 @@ import { buildLocalizedPath } from "@openrin/i18n/routing";
 import { defineSsrPlugin, type SsrRegistryService } from "@openrin/plugin-kernel/ssr";
 import type { RinTheme, ThemeBaseSlots, ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { registerEntriesPublicI18n } from "./i18n/public.ts";
+import { resolveEntryNavSite } from "./server/entry-nav.ts";
 
 registerEntriesPublicI18n();
 
@@ -313,7 +314,7 @@ export const entriesSsrPlugin = defineSsrPlugin({
         },
         render({ data, theme, site, render, slots }) {
           const t = theme as unknown as RinTheme;
-          const s = site as unknown as ThemeSiteViewModel;
+          const s = resolveEntryNavSite(data.entry, site as unknown as ThemeSiteViewModel);
           const baseSlots = slots as unknown as ThemeBaseSlots;
           const entrySlots: EntryPageSlots = {
             ...baseSlots,
