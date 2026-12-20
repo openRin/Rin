@@ -55,7 +55,7 @@ export function handleAdminApiMock(pathname: string, res: ServerResponse): void 
     });
     return;
   }
-  if (pathname === "/api/v1/site/bootstrap") {
+  if (pathname === "/api/v1/site" || pathname === "/api/v1/site/bootstrap") {
     writeJson(res, {
       site: {
         siteName: "Rin Stress",
@@ -63,6 +63,11 @@ export function handleAdminApiMock(pathname: string, res: ServerResponse): void 
         modules: { analytics: true, entries: true },
         cacheEpoch: 1,
         activeThemeId: "classic",
+        i18n: {
+          defaultLocale: "zh-CN",
+          enabledLocales: ["zh-CN", "en"],
+          showUntranslatedInList: true,
+        },
       },
     });
     return;
