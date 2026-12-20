@@ -69,6 +69,15 @@ export function handleAdminApiMock(pathname: string, res: ServerResponse): void 
           showUntranslatedInList: true,
         },
       },
+      themes: [
+        {
+          id: "classic",
+          name: "Classic",
+          description: "Default Rin theme",
+          version: "1.0.0",
+          author: "openRin",
+        },
+      ],
     });
     return;
   }
