@@ -106,6 +106,7 @@ Blog domain plugins under `plugins/*` in `openRin/Rin` (`entries` is locked):
 | `openRin/plugin-now` | IndieWeb `/now` status page (with automatic snapshot archive) and `/uses` gear list — zero-JS SSR with MCP tools |
 | `openRin/plugin-blog-cards` | Edge-generated dynamic SVG blog cards & shields-style badges (`/cards/*.svg`) with 4 themes and a live Admin preview studio |
 | `openRin/plugin-polls` | Article-embedded (`slots.afterProse`) and standalone `/polls` voting with single/multi choice, SHA-256 dedup, and R2 mirror hydration |
+| `openRin/plugin-downloads` | Article-embedded (`slots.afterProse`) and standalone `/downloads` download panels with multi-mirror links, copyable extract codes, live click counts, and R2 mirror hydration |
 
 ## Building Your Own Plugin or Theme
 
