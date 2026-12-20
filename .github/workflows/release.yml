@@ -19,6 +19,11 @@ on:
 
 permissions:
   contents: write
+  actions: write
+
+concurrency:
+  group: release-rin-main
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -88,19 +93,32 @@ jobs:
           SDK_VERSION: ${{ steps.plan.outputs.sdk_version }}
         run: |
           bun run blog:version "${VERSION}" --sdk "${SDK_VERSION}"
-          for i in $(seq 1 12); do
-            v=$(npm view "@openrin/cli@${SDK_VERSION}" version 2>/dev/null || echo "")
-            if [ "${v}" = "${SDK_VERSION}" ]; then
-              echo "Resolved @openrin/cli@${SDK_VERSION} on npm."
+          SENTINELS=("@openrin/cli" "@openrin/contracts" "@openrin/web-host" "@openrin/plugin-themes" "@openrin/server")
+          for pkg in "${SENTINELS[@]}"; do
+            for i in $(seq 1 36); do
+              v=$(npm view "${pkg}@${SDK_VERSION}" version 2>/dev/null || echo "")
+              if [ "${v}" = "${SDK_VERSION}" ]; then
+                echo "Resolved ${pkg}@${SDK_VERSION} on npm."
+                break
+              fi
+              if [ "${i}" = "36" ]; then
+                echo "::error::Timed out waiting for ${pkg}@${SDK_VERSION} on npm."
+                exit 1
+              fi
+              sleep 5
+            done
+          done
+          for attempt in 1 2 3; do
+            if bun install --no-cache; then
               break
             fi
-            if [ "${i}" = "12" ]; then
-              echo "::error::Timed out waiting for @openrin/cli@${SDK_VERSION} on npm."
+            if [ "${attempt}" = "3" ]; then
+              echo "::error::bun install --no-cache failed after 3 attempts."
               exit 1
             fi
-            sleep 5
+            echo "Transient npm CDN lag on attempt ${attempt}; retrying in 15s..."
+            sleep 15
           done
-          bun install --no-cache
 
       - name: Verify, Tag & Bump Dev
         env:
@@ -131,3 +149,24 @@ jobs:
           TAG: ${{ steps.plan.outputs.tag }}
         run: |
           git push origin "HEAD:main" "${TAG}"
+
+      - name: Trigger Publish Workflow
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_BOT_TOKEN: ${{ secrets.RELEASE_BOT_TOKEN != '' }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          VERSION: ${{ steps.plan.outputs.version }}
+          SDK_VERSION: ${{ steps.plan.outputs.sdk_version }}
+        run: |
+          if [ "${HAS_BOT_TOKEN}" = "true" ]; then
+            echo "RELEASE_BOT_TOKEN pushed ${TAG}; tag push will trigger publish-blog.yml automatically."
+            exit 0
+          fi
+          gh workflow run publish-blog.yml \
+            --repo "${GITHUB_REPOSITORY}" \
+            --ref "${TAG}" \
+            -f channel=release \
+            -f version="${VERSION}" \
+            -f sdk_version="${SDK_VERSION}" \
+            -f dry_run=false

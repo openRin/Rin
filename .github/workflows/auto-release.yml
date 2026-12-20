@@ -1,0 +1,166 @@
+name: Auto Release Patch Train
+
+on:
+  schedule:
+    - cron: "15,45 * * * *"
+  repository_dispatch:
+    types:
+      - sdk-released
+  workflow_dispatch:
+    inputs:
+      quiet_minutes:
+        description: "Quiet debounce period in minutes after the latest unreleased commit"
+        type: string
+        required: false
+        default: ""
+      max_wait_minutes:
+        description: "Hard max wait cap in minutes from the oldest unreleased commit"
+        type: string
+        required: false
+        default: ""
+      settle_minutes:
+        description: "Short settle buffer in minutes after the latest commit when max wait hits"
+        type: string
+        required: false
+        default: ""
+      sdk_version:
+        description: "Optional @openrin/* SDK semver override"
+        type: string
+        required: false
+        default: ""
+      force:
+        description: "Release immediately without waiting for the debounce window"
+        type: boolean
+        default: false
+      dry_run:
+        description: "Pass dry_run to release.yml"
+        type: boolean
+        default: false
+
+concurrency:
+  group: auto-release-rin
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  checks: read
+  actions: write
+
+jobs:
+  auto-release:
+    name: Evaluate Adaptive Patch Release Window
+    if: github.repository == 'openRin/Rin' && (github.event_name != 'schedule' || vars.AUTO_RELEASE_ENABLED != 'false')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+
+      - name: Resolve Target SDK Version
+        id: sdk
+        env:
+          INPUT_SDK_VERSION: ${{ inputs.sdk_version }}
+          DISPATCH_SDK_VERSION: ${{ github.event.client_payload.sdk_version }}
+        run: |
+          PINNED_SDK=$(bun -e '
+            const pkg = JSON.parse(await Bun.file("package.json").text());
+            const v = pkg.dependencies?.["@openrin/contracts"] ?? pkg.devDependencies?.["@openrin/contracts"] ?? "";
+            console.log(String(v).replace(/^[\^~]/, ""));
+          ')
+          SDK_VER="${INPUT_SDK_VERSION#v}"
+          if [ -z "${SDK_VER}" ]; then
+            SDK_VER="${DISPATCH_SDK_VERSION#v}"
+          fi
+          if [ -z "${SDK_VER}" ]; then
+            SDK_VER=$(npm view "@openrin/cli@release" version 2>/dev/null || echo "")
+          fi
+          if [ -z "${SDK_VER}" ]; then
+            SDK_VER="${PINNED_SDK}"
+          fi
+          SDK_UPGRADE=$(bun -e '
+            import { compareSemver } from "./scripts/lib/dist-tags.ts";
+            const pinned = process.argv[1] ?? "";
+            const target = process.argv[2] ?? "";
+            try {
+              console.log(compareSemver(target, pinned) > 0 ? "true" : "false");
+            } catch {
+              console.log("false");
+            }
+          ' "${PINNED_SDK}" "${SDK_VER}")
+          echo "pinned_sdk=${PINNED_SDK}" >> "$GITHUB_OUTPUT"
+          echo "sdk_version=${SDK_VER}" >> "$GITHUB_OUTPUT"
+          echo "sdk_upgrade=${SDK_UPGRADE}" >> "$GITHUB_OUTPUT"
+          echo "Resolved pinned_sdk=${PINNED_SDK} target_sdk=${SDK_VER} sdk_upgrade=${SDK_UPGRADE}"
+
+      - name: Evaluate Release Window
+        id: window
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          QUIET_MINUTES: ${{ inputs.quiet_minutes || vars.AUTO_RELEASE_QUIET_MINUTES || '120' }}
+          MAX_WAIT_MINUTES: ${{ inputs.max_wait_minutes || vars.AUTO_RELEASE_MAX_WAIT_MINUTES || '480' }}
+          SETTLE_MINUTES: ${{ inputs.settle_minutes || vars.AUTO_RELEASE_SETTLE_MINUTES || '10' }}
+          FORCE: ${{ inputs.force || false }}
+          SDK_VERSION: ${{ steps.sdk.outputs.sdk_version }}
+          SDK_UPGRADE: ${{ steps.sdk.outputs.sdk_upgrade }}
+        run: |
+          ARGS=(
+            --quiet-minutes "${QUIET_MINUTES}"
+            --max-wait-minutes "${MAX_WAIT_MINUTES}"
+            --settle-minutes "${SETTLE_MINUTES}"
+          )
+          if [ -n "${SDK_VERSION}" ]; then
+            ARGS+=(--min-version "${SDK_VERSION}")
+          fi
+          if [ "${EVENT_NAME}" = "repository_dispatch" ]; then
+            ARGS+=(--force-reason "sdk-released")
+          elif [ "${SDK_UPGRADE}" = "true" ]; then
+            ARGS+=(--force-reason "sdk-upgrade")
+          elif [ "${FORCE}" = "true" ]; then
+            ARGS+=(--force)
+          fi
+          bun scripts/lib/release-window.ts "${ARGS[@]}"
+
+      - name: Verify HEAD CI & Dispatch release.yml
+        if: steps.window.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          NEXT_VERSION: ${{ steps.window.outputs.next_version }}
+          REASON: ${{ steps.window.outputs.reason }}
+          SDK_VERSION: ${{ steps.sdk.outputs.sdk_version }}
+          FORCE: ${{ inputs.force || false }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          HEAD_SHA=$(git rev-parse HEAD)
+          HEAD_SUBJECT=$(git log -1 --format=%s)
+          IS_RELEASE_BUMP="false"
+          if [[ "${HEAD_SUBJECT}" =~ ^chore\(release\): ]]; then
+            IS_RELEASE_BUMP="true"
+          fi
+          if [ "${FORCE}" != "true" ] && ! ([ "${IS_RELEASE_BUMP}" = "true" ] && ([ "${EVENT_NAME}" = "repository_dispatch" ] || [ "${REASON}" = "sdk-upgrade" ])); then
+            CHECK_JSON=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/check-runs")
+            CI_STATUS=$(echo "${CHECK_JSON}" | jq -r '
+              [.check_runs[] | select(.name != "Evaluate Adaptive Patch Release Window")] as $runs |
+              if ($runs | any(.status != "completed")) then "pending"
+              elif ($runs | any(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")) then "failed"
+              elif ($runs | any(.name == "Lint, Typecheck, Test & Build" and .conclusion == "success")) then "ready"
+              else "missing"
+              end
+            ')
+            if [ "${CI_STATUS}" != "ready" ]; then
+              echo "::notice::Skipping auto-release v${NEXT_VERSION} for ${HEAD_SHA}: CI status=${CI_STATUS}."
+              exit 0
+            fi
+          fi
+          echo "Dispatching release.yml for v${NEXT_VERSION} (sdk=${SDK_VERSION}, dry_run=${DRY_RUN})..."
+          gh workflow run release.yml \
+            --repo "${GITHUB_REPOSITORY}" \
+            --ref main \
+            -f version="${NEXT_VERSION}" \
+            -f sdk_version="${SDK_VERSION}" \
+            -f dry_run="${DRY_RUN}"

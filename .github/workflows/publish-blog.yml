@@ -369,7 +369,10 @@ jobs:
           bun scripts/publish-blog.ts publish $FLAGS
 
       - name: Create GitHub Release
-        if: steps.resolve.outputs.should_publish == 'true' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        if: >-
+          steps.resolve.outputs.should_publish == 'true' &&
+          startsWith(github.ref, 'refs/tags/v') &&
+          (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry_run != true))
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
