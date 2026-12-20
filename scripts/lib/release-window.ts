@@ -13,7 +13,8 @@ export interface ReleaseWindowInput {
   pkgVersion: string;
   commits: readonly ReleaseWindowCommit[];
   nowSec: number;
-  windowMinutes?: number;
+  quietMinutes?: number;
+  maxWaitMinutes?: number;
   settleMinutes?: number;
   force?: boolean;
   minVersion?: string | null;
@@ -132,7 +133,8 @@ export function computeNextReleaseVersion(params: {
 }
 
 export function evaluateReleaseWindow(input: ReleaseWindowInput): ReleaseWindowDecision {
-  const windowMinutes = input.windowMinutes ?? 120;
+  const quietMinutes = input.quietMinutes ?? 120;
+  const maxWaitMinutes = input.maxWaitMinutes ?? 480;
   const settleMinutes = input.settleMinutes ?? 10;
   const nextVersion = computeNextReleaseVersion({
     lastStableTag: input.lastStableTag,
@@ -167,27 +169,33 @@ export function evaluateReleaseWindow(input: ReleaseWindowInput): ReleaseWindowD
     return { ...base, shouldRelease: true, reason: "forced", remainingMinutes: 0 };
   }
 
-  const firstAgeMin = (input.nowSec - first.timestampSec) / 60;
-  if (firstAgeMin < windowMinutes) {
-    return {
-      ...base,
-      shouldRelease: false,
-      reason: "window-open",
-      remainingMinutes: Math.max(1, Math.ceil(windowMinutes - firstAgeMin)),
-    };
-  }
-
   const lastAgeMin = (input.nowSec - last.timestampSec) / 60;
-  if (lastAgeMin < settleMinutes) {
-    return {
-      ...base,
-      shouldRelease: false,
-      reason: "settling",
-      remainingMinutes: Math.max(1, Math.ceil(settleMinutes - lastAgeMin)),
-    };
+  const firstAgeMin = (input.nowSec - first.timestampSec) / 60;
+
+  if (lastAgeMin >= quietMinutes) {
+    return { ...base, shouldRelease: true, reason: "quiet-elapsed", remainingMinutes: 0 };
   }
 
-  return { ...base, shouldRelease: true, reason: "window-elapsed", remainingMinutes: 0 };
+  if (firstAgeMin >= maxWaitMinutes) {
+    if (lastAgeMin < settleMinutes) {
+      return {
+        ...base,
+        shouldRelease: false,
+        reason: "max-wait-settling",
+        remainingMinutes: Math.max(1, Math.ceil(settleMinutes - lastAgeMin)),
+      };
+    }
+    return { ...base, shouldRelease: true, reason: "max-wait-reached", remainingMinutes: 0 };
+  }
+
+  const remainingQuiet = Math.ceil(quietMinutes - lastAgeMin);
+  const remainingMaxWait = Math.ceil(maxWaitMinutes - firstAgeMin);
+  return {
+    ...base,
+    shouldRelease: false,
+    reason: "waiting-quiet",
+    remainingMinutes: Math.max(1, Math.min(remainingQuiet, remainingMaxWait)),
+  };
 }
 
 export function parseGitLogOutput(raw: string): ReleaseWindowCommit[] {
@@ -222,7 +230,8 @@ function runGit(args: readonly string[]): string {
 }
 
 function parseCliArgs(argv: readonly string[]) {
-  let windowMinutes = 120;
+  let quietMinutes = 120;
+  let maxWaitMinutes = 480;
   let settleMinutes = 10;
   let force = false;
   let minVersion: string | null = null;
@@ -231,8 +240,10 @@ function parseCliArgs(argv: readonly string[]) {
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
-    if (arg === "--window-minutes" && argv[i + 1]) {
-      windowMinutes = Number(argv[++i]);
+    if (arg === "--quiet-minutes" && argv[i + 1]) {
+      quietMinutes = Number(argv[++i]);
+    } else if (arg === "--max-wait-minutes" && argv[i + 1]) {
+      maxWaitMinutes = Number(argv[++i]);
     } else if (arg === "--settle-minutes" && argv[i + 1]) {
       settleMinutes = Number(argv[++i]);
     } else if (arg === "--force") {
@@ -245,13 +256,24 @@ function parseCliArgs(argv: readonly string[]) {
       githubOutputPath = argv[++i]!.trim() || null;
     }
   }
-  if (!Number.isFinite(windowMinutes) || windowMinutes < 0) {
-    throw new Error(`Invalid --window-minutes: ${windowMinutes}`);
+  if (!Number.isFinite(quietMinutes) || quietMinutes < 0) {
+    throw new Error(`Invalid --quiet-minutes: ${quietMinutes}`);
+  }
+  if (!Number.isFinite(maxWaitMinutes) || maxWaitMinutes < 0) {
+    throw new Error(`Invalid --max-wait-minutes: ${maxWaitMinutes}`);
   }
   if (!Number.isFinite(settleMinutes) || settleMinutes < 0) {
     throw new Error(`Invalid --settle-minutes: ${settleMinutes}`);
   }
-  return { windowMinutes, settleMinutes, force, minVersion, forceReleaseReason, githubOutputPath };
+  return {
+    quietMinutes,
+    maxWaitMinutes,
+    settleMinutes,
+    force,
+    minVersion,
+    forceReleaseReason,
+    githubOutputPath,
+  };
 }
 
 function main(): void {
@@ -274,7 +296,8 @@ function main(): void {
     pkgVersion,
     commits,
     nowSec: Math.floor(Date.now() / 1000),
-    windowMinutes: opts.windowMinutes,
+    quietMinutes: opts.quietMinutes,
+    maxWaitMinutes: opts.maxWaitMinutes,
     settleMinutes: opts.settleMinutes,
     force: opts.force,
     minVersion: opts.minVersion,

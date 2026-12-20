@@ -8,23 +8,28 @@ on:
       - sdk-released
   workflow_dispatch:
     inputs:
-      window_minutes:
-        description: "Batching window in minutes from the first unreleased commit"
+      quiet_minutes:
+        description: "Quiet debounce period in minutes after the latest unreleased commit"
         type: string
         required: false
-        default: "120"
+        default: ""
+      max_wait_minutes:
+        description: "Hard max wait cap in minutes from the oldest unreleased commit"
+        type: string
+        required: false
+        default: ""
       settle_minutes:
-        description: "Quiet settle buffer in minutes after the latest unreleased commit"
+        description: "Short settle buffer in minutes after the latest commit when max wait hits"
         type: string
         required: false
-        default: "10"
+        default: ""
       sdk_version:
         description: "Optional @openrin/* SDK semver override"
         type: string
         required: false
         default: ""
       force:
-        description: "Release immediately without waiting for the batching window"
+        description: "Release immediately without waiting for the debounce window"
         type: boolean
         default: false
       dry_run:
@@ -43,7 +48,7 @@ permissions:
 
 jobs:
   auto-release:
-    name: Evaluate 2h Patch Release Window
+    name: Evaluate Adaptive Patch Release Window
     if: github.repository == 'openRin/Rin' && (github.event_name != 'schedule' || vars.AUTO_RELEASE_ENABLED != 'false')
     runs-on: ubuntu-latest
     steps:
@@ -96,13 +101,18 @@ jobs:
         id: window
         env:
           EVENT_NAME: ${{ github.event_name }}
-          WINDOW_MINUTES: ${{ inputs.window_minutes || '120' }}
-          SETTLE_MINUTES: ${{ inputs.settle_minutes || '10' }}
+          QUIET_MINUTES: ${{ inputs.quiet_minutes || vars.AUTO_RELEASE_QUIET_MINUTES || '120' }}
+          MAX_WAIT_MINUTES: ${{ inputs.max_wait_minutes || vars.AUTO_RELEASE_MAX_WAIT_MINUTES || '480' }}
+          SETTLE_MINUTES: ${{ inputs.settle_minutes || vars.AUTO_RELEASE_SETTLE_MINUTES || '10' }}
           FORCE: ${{ inputs.force || false }}
           SDK_VERSION: ${{ steps.sdk.outputs.sdk_version }}
           SDK_UPGRADE: ${{ steps.sdk.outputs.sdk_upgrade }}
         run: |
-          ARGS=(--window-minutes "${WINDOW_MINUTES}" --settle-minutes "${SETTLE_MINUTES}")
+          ARGS=(
+            --quiet-minutes "${QUIET_MINUTES}"
+            --max-wait-minutes "${MAX_WAIT_MINUTES}"
+            --settle-minutes "${SETTLE_MINUTES}"
+          )
           if [ -n "${SDK_VERSION}" ]; then
             ARGS+=(--min-version "${SDK_VERSION}")
           fi
@@ -135,7 +145,7 @@ jobs:
           if [ "${FORCE}" != "true" ] && ! ([ "${IS_RELEASE_BUMP}" = "true" ] && ([ "${EVENT_NAME}" = "repository_dispatch" ] || [ "${REASON}" = "sdk-upgrade" ])); then
             CHECK_JSON=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/check-runs")
             CI_STATUS=$(echo "${CHECK_JSON}" | jq -r '
-              [.check_runs[] | select(.name != "Evaluate 2h Patch Release Window")] as $runs |
+              [.check_runs[] | select(.name != "Evaluate Adaptive Patch Release Window")] as $runs |
               if ($runs | any(.status != "completed")) then "pending"
               elif ($runs | any(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")) then "failed"
               elif ($runs | any(.name == "Lint, Typecheck, Test & Build" and .conclusion == "success")) then "ready"

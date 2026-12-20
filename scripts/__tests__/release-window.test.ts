@@ -10,7 +10,7 @@ import {
 const MIN = 60;
 const NOW = 1_800_000_000;
 
-describe("release-window evaluator", () => {
+describe("release-window evaluator (Scheme A: 2h quiet debounce + 8h max-wait)", () => {
   test("pickHighestStableTag sorts by semver and ignores prereleases", () => {
     expect(
       pickHighestStableTag([
@@ -65,7 +65,7 @@ describe("release-window evaluator", () => {
     ).toBe(true);
   });
 
-  test("enforces no-eligible-commits, 2h window-open, 10m settling, window-elapsed, force, and forceReleaseReason", () => {
+  test("enforces debounce reset, quiet-elapsed, max-wait-settling, max-wait-reached, force, and sdk-released", () => {
     const empty = evaluateReleaseWindow({
       lastStableTag: "v1.2.1",
       pkgVersion: "1.2.2-dev",
@@ -89,32 +89,64 @@ describe("release-window evaluator", () => {
     expect(empty.reason).toBe("no-eligible-commits");
     expect(empty.eligibleCount).toBe(0);
 
-    const open = evaluateReleaseWindow({
+    // First commit is 3h old, but latest commit is 50m old -> debounce resets and waits 70m more
+    const debounced = evaluateReleaseWindow({
       lastStableTag: "v1.2.1",
       pkgVersion: "1.2.2-dev",
       commits: [
         {
           hash: "c1",
-          timestampSec: NOW - 75 * MIN,
-          subject: "fix: oauth redirect",
-          files: ["packages/plugin-oauth-oidc/src/provider/generic-oauth.ts"],
+          timestampSec: NOW - 180 * MIN,
+          subject: "fix: first",
+          files: ["packages/core/a.ts"],
+        },
+        {
+          hash: "c2",
+          timestampSec: NOW - 50 * MIN,
+          subject: "fix: follow-up bug",
+          files: ["packages/core/b.ts"],
         },
       ],
       nowSec: NOW,
     });
-    expect(open.shouldRelease).toBe(false);
-    expect(open.reason).toBe("window-open");
-    expect(open.remainingMinutes).toBe(45);
-    expect(open.nextVersion).toBe("1.2.2");
+    expect(debounced.shouldRelease).toBe(false);
+    expect(debounced.reason).toBe("waiting-quiet");
+    expect(debounced.remainingMinutes).toBe(70);
+    expect(debounced.eligibleCount).toBe(2);
 
-    const settling = evaluateReleaseWindow({
+    // Quiet period exceeded -> ships immediately even before 8h max-wait
+    const quietElapsed = evaluateReleaseWindow({
       lastStableTag: "v1.2.1",
       pkgVersion: "1.2.2-dev",
       commits: [
         {
           hash: "c1",
-          timestampSec: NOW - 130 * MIN,
+          timestampSec: NOW - 150 * MIN,
           subject: "fix: first",
+          files: ["packages/core/a.ts"],
+        },
+        {
+          hash: "c2",
+          timestampSec: NOW - 125 * MIN,
+          subject: "fix: second",
+          files: ["packages/core/b.ts"],
+        },
+      ],
+      nowSec: NOW,
+    });
+    expect(quietElapsed.shouldRelease).toBe(true);
+    expect(quietElapsed.reason).toBe("quiet-elapsed");
+    expect(quietElapsed.nextVersion).toBe("1.2.2");
+
+    // 8h hard cap reached, but latest commit landed 4m ago -> waits 6m settle buffer
+    const maxWaitSettling = evaluateReleaseWindow({
+      lastStableTag: "v1.2.1",
+      pkgVersion: "1.2.2-dev",
+      commits: [
+        {
+          hash: "c1",
+          timestampSec: NOW - 490 * MIN,
+          subject: "fix: wave start",
           files: ["packages/core/a.ts"],
         },
         {
@@ -126,32 +158,57 @@ describe("release-window evaluator", () => {
       ],
       nowSec: NOW,
     });
-    expect(settling.shouldRelease).toBe(false);
-    expect(settling.reason).toBe("settling");
-    expect(settling.remainingMinutes).toBe(6);
+    expect(maxWaitSettling.shouldRelease).toBe(false);
+    expect(maxWaitSettling.reason).toBe("max-wait-settling");
+    expect(maxWaitSettling.remainingMinutes).toBe(6);
 
-    const ready = evaluateReleaseWindow({
+    // 8h hard cap reached and latest commit >= 10m ago -> ships despite <2h quiet period
+    const maxWaitReached = evaluateReleaseWindow({
       lastStableTag: "v1.2.1",
       pkgVersion: "1.2.2-dev",
       commits: [
         {
           hash: "c1",
-          timestampSec: NOW - 130 * MIN,
-          subject: "fix: first",
+          timestampSec: NOW - 490 * MIN,
+          subject: "fix: wave start",
           files: ["packages/core/a.ts"],
         },
         {
           hash: "c2",
-          timestampSec: NOW - 15 * MIN,
-          subject: "fix: second",
+          timestampSec: NOW - 20 * MIN,
+          subject: "fix: wave tail",
           files: ["packages/core/b.ts"],
         },
       ],
       nowSec: NOW,
     });
-    expect(ready.shouldRelease).toBe(true);
-    expect(ready.reason).toBe("window-elapsed");
-    expect(ready.eligibleCount).toBe(2);
+    expect(maxWaitReached.shouldRelease).toBe(true);
+    expect(maxWaitReached.reason).toBe("max-wait-reached");
+    expect(maxWaitReached.eligibleCount).toBe(2);
+
+    // Remaining time clamps to max-wait if max-wait is closer than quiet period
+    const nearCap = evaluateReleaseWindow({
+      lastStableTag: "v1.2.1",
+      pkgVersion: "1.2.2-dev",
+      commits: [
+        {
+          hash: "c1",
+          timestampSec: NOW - 455 * MIN,
+          subject: "fix: wave start",
+          files: ["packages/core/a.ts"],
+        },
+        {
+          hash: "c2",
+          timestampSec: NOW - 15 * MIN,
+          subject: "fix: wave mid",
+          files: ["packages/core/b.ts"],
+        },
+      ],
+      nowSec: NOW,
+    });
+    expect(nearCap.shouldRelease).toBe(false);
+    expect(nearCap.reason).toBe("waiting-quiet");
+    expect(nearCap.remainingMinutes).toBe(25);
 
     const forced = evaluateReleaseWindow({
       lastStableTag: "v1.2.1",
