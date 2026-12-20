@@ -55,7 +55,7 @@ jobs:
           SITE_BUCKET_NAME: ${{ vars.DEMO_SITE_BUCKET_NAME || 'rin-demo-site' }}
           MEDIA_BUCKET_NAME: ${{ vars.DEMO_MEDIA_BUCKET_NAME || 'rin-demo-media' }}
           WORKER_CUSTOM_DOMAINS: ""
-          RIN_PLUGINS: ${{ vars.DEMO_RIN_PLUGINS || 'openRin/theme-shiue#main' }}
+          RIN_PLUGINS: ${{ vars.DEMO_RIN_PLUGINS || 'openRin/theme-shiue#main,openRin/plugin-mailbox#main,openRin/plugin-db-migrator#main,openRin/plugin-entry-notice#main,openRin/plugin-shortlinks#main,openRin/plugin-reactions#main,openRin/plugin-friend-circle#main,openRin/plugin-media-shelf#main,openRin/plugin-guestbook#main,openRin/plugin-now#main,openRin/plugin-blog-cards#main,openRin/plugin-polls#main,openRin/plugin-downloads#main' }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bun run deploy
 
@@ -73,6 +73,23 @@ jobs:
             sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends imagemagick webp
           fi
           SITE_URL="${SITE_URL}" bun scripts/sync-demo-media.ts
+
+          echo "Applying plugin D1 migrations and refreshing ecosystem demo data..."
+          DEMO_COOKIE=$(mktemp)
+          trap 'rm -f "${DEMO_COOKIE}"' EXIT
+          curl --retry 5 --retry-delay 2 --retry-all-errors -sf -c "${DEMO_COOKIE}" \
+            -X POST -H "Content-Type: application/json" \
+            -d '{"username":"demo","password":"demo1234"}' \
+            "${SITE_URL}/api/v1/auth/login" >/dev/null
+
+          MIGRATE=$(curl --retry 5 --retry-delay 2 --retry-all-errors -sf -b "${DEMO_COOKIE}" \
+            -X POST "${SITE_URL}/api/v1/admin/migrations/apply")
+          echo "Migrations apply response: ${MIGRATE}"
+
+          ROLLBACK=$(curl --retry 5 --retry-delay 2 --retry-all-errors -sf -b "${DEMO_COOKIE}" \
+            -X POST "${SITE_URL}/api/v1/plugins/demo-mode/rollback")
+          echo "Ecosystem seed rollback response: ${ROLLBACK}"
+          rm -f "${DEMO_COOKIE}"
 
           HEALTH=$(curl --retry 5 --retry-delay 2 --retry-all-errors -sf "${SITE_URL}/api/v1/health")
           echo "Health response: ${HEALTH}"
@@ -111,12 +128,16 @@ jobs:
             return 1
           }
 
-          for path in "/" "/en/" "/moments" "/friends" "/admin/"; do
+          for path in "/" "/en/" "/moments" "/friends" "/admin/" "/circle" "/shelf" "/guestbook" "/now" "/uses" "/polls" "/downloads" "/cards/profile.svg"; do
             if ! check_url "${SITE_URL}${path}"; then
               echo "Smoke check failed for ${path}"
               exit 1
             fi
           done
+
+          REACTIONS=$(curl --retry 5 --retry-delay 2 --retry-all-errors -sf "${SITE_URL}/api/v1/reactions/1")
+          echo "Reactions response: ${REACTIONS}"
+          echo "${REACTIONS}" | grep -q '"counts"'
 
           FIRST_COVER=$(curl -sf "${SITE_URL}/api/v1/entries?limit=1" | bun -e 'const d = JSON.parse(await Bun.stdin.text()); console.log(d.items?.[0]?.coverImage ?? "");')
           if [ -z "${FIRST_COVER}" ] || [[ "${FIRST_COVER}" != /blob/* ]]; then
