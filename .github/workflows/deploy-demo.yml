@@ -90,9 +90,9 @@ jobs:
             -X POST "${SITE_URL}/api/v1/plugins/demo-mode/rollback")
           echo "Ecosystem seed rollback response: ${ROLLBACK}"
 
-          MIRROR_SYNC=$(curl --retry 5 --retry-delay 2 --retry-all-errors -sf -b "${DEMO_COOKIE}" \
-            -X POST -H "Content-Type: application/json" -d '{"force":true}' \
-            "${SITE_URL}/api/v1/admin/mirror/sync")
+          MIRROR_SYNC=$(curl --retry 3 --retry-delay 2 -sS -b "${DEMO_COOKIE}" \
+            -X POST -H "Content-Type: application/json" -d '{}' \
+            "${SITE_URL}/api/v1/admin/mirror/sync?background=1" || echo "deferred")
           echo "Mirror sync response: ${MIRROR_SYNC}"
           rm -f "${DEMO_COOKIE}"
 
