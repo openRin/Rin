@@ -101,7 +101,10 @@ export function useMomentsPage() {
           if (prev && prev.source === m.contentMd) {
             next.set(m.id, prev);
           } else {
-            next.set(m.id, { source: m.contentMd, html: renderSync(m.contentMd).renderedHtml });
+            next.set(m.id, {
+              source: m.contentMd,
+              html: renderSync(m.contentMd, { allowStyleBlocks: true }).renderedHtml,
+            });
           }
         }
         fallbackHtmlById.value = next;
