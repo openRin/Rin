@@ -4,14 +4,19 @@ on:
   workflow_dispatch:
     inputs:
       stage:
-        description: "Target release stage (alpha | rc | release)"
+        description: "Target release stage (rc | release | patch)"
         type: choice
         required: true
         options:
-          - alpha
           - rc
           - release
-        default: rc
+          - patch
+        default: release
+      sdk_version:
+        description: "Optional @openrin/* SDK semver override to lock alongside this promotion"
+        type: string
+        required: false
+        default: ""
       dry_run:
         description: "Validate and build without pushing commit or tag"
         type: boolean
@@ -40,6 +45,7 @@ jobs:
         env:
           BRANCH: ${{ github.ref_name }}
           STAGE: ${{ inputs.stage }}
+          INPUT_SDK_VERSION: ${{ inputs.sdk_version }}
         run: |
           if ! [[ "${BRANCH}" =~ ^release/[0-9]+\.[0-9]+$ ]]; then
             echo "::error::promote-release.yml must be run on a release/<major>.<minor> branch (current: ${BRANCH})."
@@ -51,20 +57,6 @@ jobs:
           NEXT_VERSION=""
 
           case "${STAGE}" in
-            alpha)
-              MAX_N=$(git tag --list "v${BASE_VER}-alpha*" | bun -e '
-                const lines = (await Bun.stdin.text()).trim().split("\n").filter(Boolean);
-                let max = 0;
-                for (const t of lines) {
-                  const m = t.match(/-alpha\.?(\d+)$/);
-                  if (m) max = Math.max(max, Number(m[1]));
-                }
-                const cur = process.argv[1].match(/-alpha\.?(\d+)$/);
-                if (cur) max = Math.max(max, Number(cur[1]));
-                console.log(max);
-              ' "${PKG_VER}")
-              NEXT_VERSION="${BASE_VER}-alpha.$((MAX_N + 1))"
-              ;;
             rc)
               MAX_N=$(git tag --list "v${BASE_VER}-rc*" | bun -e '
                 const lines = (await Bun.stdin.text()).trim().split("\n").filter(Boolean);
@@ -82,11 +74,45 @@ jobs:
             release)
               NEXT_VERSION="${BASE_VER}"
               ;;
+            patch)
+              if ! [[ "${BASE_VER}" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+                echo "::error::Invalid base semver version: ${BASE_VER}"
+                exit 1
+              fi
+              if [[ "${PKG_VER}" == *-* ]]; then
+                echo "::error::stage=patch requires a stable release version on ${BRANCH} (current: ${PKG_VER}). Use stage=release first."
+                exit 1
+              fi
+              MAJOR="${BASH_REMATCH[1]}"
+              MINOR="${BASH_REMATCH[2]}"
+              MAX_PATCH=$(git tag --list "v${MAJOR}.${MINOR}.*" | bun -e '
+                const major = process.argv[1];
+                const minor = process.argv[2];
+                const curPatch = Number(process.argv[3]);
+                const lines = (await Bun.stdin.text()).trim().split("\n").filter(Boolean);
+                const re = new RegExp(`^v${major}\\.${minor}\\.(\\d+)$`);
+                let max = curPatch;
+                for (const t of lines) {
+                  const m = t.match(re);
+                  if (m) max = Math.max(max, Number(m[1]));
+                }
+                console.log(max);
+              ' "${MAJOR}" "${MINOR}" "${BASH_REMATCH[3]}")
+              NEXT_VERSION="${MAJOR}.${MINOR}.$((MAX_PATCH + 1))"
+              ;;
             *)
-              echo "::error::Unsupported stage: ${STAGE}. Expected alpha | rc | release."
+              echo "::error::Unsupported stage: ${STAGE}. Expected rc | release | patch."
               exit 1
               ;;
           esac
+
+          SDK_VERSION="${INPUT_SDK_VERSION#v}"
+          if [ -n "${SDK_VERSION}" ]; then
+            if [[ "${SDK_VERSION}" == *-dev* ]] || ! [[ "${SDK_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error::Invalid sdk_version '${INPUT_SDK_VERSION}'."
+              exit 1
+            fi
+          fi
 
           TAG="v${NEXT_VERSION}"
           if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
@@ -95,25 +121,56 @@ jobs:
           fi
 
           echo "next_version=${NEXT_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "sdk_version=${SDK_VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "Promoting ${BRANCH}: ${PKG_VER} -> ${NEXT_VERSION} (tag ${TAG})"
+          echo "Promoting ${BRANCH}: ${PKG_VER} -> ${NEXT_VERSION} (sdk=${SDK_VERSION:-<keep>}, tag ${TAG})"
 
-      - run: bun install --frozen-lockfile
+      - name: Install Dependencies (default)
+        if: steps.plan.outputs.sdk_version == ''
+        run: bun install --frozen-lockfile
+
+      - name: Bump Version & Wait for SDK
+        if: steps.plan.outputs.sdk_version != ''
+        env:
+          NEXT_VERSION: ${{ steps.plan.outputs.next_version }}
+          SDK_VERSION: ${{ steps.plan.outputs.sdk_version }}
+        run: |
+          bun run blog:version "${NEXT_VERSION}" --sdk "${SDK_VERSION}"
+          for i in $(seq 1 12); do
+            v=$(npm view "@openrin/cli@${SDK_VERSION}" version 2>/dev/null || echo "")
+            if [ "${v}" = "${SDK_VERSION}" ]; then
+              echo "Resolved @openrin/cli@${SDK_VERSION} on npm."
+              break
+            fi
+            if [ "${i}" = "12" ]; then
+              echo "::error::Timed out waiting for @openrin/cli@${SDK_VERSION} on npm."
+              exit 1
+            fi
+            sleep 5
+          done
+          bun install --no-cache
 
       - name: Bump Version, Verify & Tag
         env:
           NEXT_VERSION: ${{ steps.plan.outputs.next_version }}
+          SDK_VERSION: ${{ steps.plan.outputs.sdk_version }}
           TAG: ${{ steps.plan.outputs.tag }}
         run: |
-          bun run blog:version "${NEXT_VERSION}"
+          if [ -z "${SDK_VERSION}" ]; then
+            bun run blog:version "${NEXT_VERSION}"
+          fi
           bun run plugins:sync
           bun run lint
           bun run check
           bun run test
+          bun run blog:verify
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add package.json packages/*/package.json plugins/*/package.json packages/*/rin.plugin.json plugins/*/rin.plugin.json
+          if [ -n "${SDK_VERSION}" ]; then
+            git add bun.lock
+          fi
           git commit -m "chore(release): ${TAG}"
           git tag -a "${TAG}" -m "Release ${TAG}"
 

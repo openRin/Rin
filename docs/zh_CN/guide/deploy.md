@@ -70,8 +70,7 @@ SITE_DOMAIN=blog.example.com bun run deploy
 | `RIN_VERSION` 取值 | 发布频道 | 适用场景 |
 | :--- | :--- | :--- |
 | `release`（或 `latest`） | 正式稳定版（npm） | 生产博客站点（默认推荐） |
-| `rc` | 候选发布版（npm） | 正式发布前的最终验证 |
-| `alpha` | 预览版（npm） | 抢先体验 `release/*` 分支新特性 |
+| `rc` | 候选发布版（npm） | 正式发布前的最终验证（旧的 `alpha` 别名已合并至 `rc` 并单调同步） |
 | `nightly` | 每日构建版（npm） | 每天 UTC 01:30 自动构建快照（无非文档变更时自动跳过） |
 | `dev` | 源码开发版（`main`） | 由 CI 直接从 `main` 分支源码构建，不发布到 npm，供贡献者尝鲜 |
 | `1.0.0`（示例） | 锁定精确 semver 版本 | 需要完全冻结依赖版本时使用 |

@@ -7,7 +7,7 @@ Rin bundles plugins and themes at build time so there is no runtime downloading.
 ### Via Admin
 
 1. Open **Admin → Modules**, switch to the **Deploy & Updates** tab, click **Create GitHub App**, and install it on your Rin repository.
-2. Add a plugin or theme repository (for example `openRin/theme-shiue#main`), or switch release channels (`release` / `rc` / `alpha` / `nightly` / source-built `dev`) on the same tab.
+2. Add a plugin or theme repository (for example `openRin/theme-shiue#main`), or switch release channels (`release` / `rc` / `nightly` / source-built `dev`; legacy `alpha` aliases `rc`) on the same tab.
 3. Click **Deploy** to update repository variables and trigger a GitHub Actions build.
 
 ![Admin Modules and dependency management page](/screenshots/admin-modules.webp)
@@ -36,7 +36,7 @@ RIN_PLUGINS="local:./my-plugin" bun run build
 <details>
 <summary>Trimming built-in plugins</summary>
 
-Rin bundles **23 built-in plugins** by default (9 platform core plugins from `openRin/sdk` + 14 built-in blog plugins) plus the `classic` theme, published alongside `@openrin/preset-blog` to four npm channels (`release`, `rc`, `alpha`, and `nightly`; `dev` is built directly from `main` in CI).
+Rin bundles **23 built-in plugins** by default (9 platform core plugins from `openRin/sdk` + 14 built-in blog plugins) plus the `classic` theme, published alongside `@openrin/preset-blog` to three primary npm channels (`release`, `rc`, and `nightly`, with `alpha` maintained as a monotonically synced alias for `rc`; `dev` is built directly from `main` in CI).
 
 - In your official template repository (`openRin/rin-template`), pass a custom `plugins` array to `defineBlogAppConfig({ plugins: [...] })` in `rin.config.ts`.
 - In contributor source checkouts or CI, override the bundled set with `RIN_BUILTIN_PLUGINS`:

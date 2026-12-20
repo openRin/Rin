@@ -35,7 +35,7 @@ flowchart TB
 | 仓库 | 定位 | 发布的 npm 包与频道 |
 | :--- | :--- | :--- |
 | [`openRin/sdk`](https://github.com/openRin/sdk) | 领域无关底座与 CLI | 25 个通用包（基础原语、边缘内核、核心/主题/后台运行时、空壳服务端、9 个平台插件、`web-host`、`admin-app`、`cli`），精确锁定版本引用 |
-| [`openRin/Rin`](https://github.com/openRin/Rin) | 博客领域实现与聚合预设 | `@openrin/blog-core`、`@openrin/blog-admin`、`@openrin/theme-classic`、14 个博客插件包及 `@openrin/preset-blog`（4 个 npm 频道：`release`/`latest`、`rc`、`alpha`、`nightly`；`dev` 仅 `main` 源码构建） |
+| [`openRin/Rin`](https://github.com/openRin/Rin) | 博客领域实现与聚合预设 | `@openrin/blog-core`、`@openrin/blog-admin`、`@openrin/theme-classic`、14 个博客插件包及 `@openrin/preset-blog`（3 个主 npm 频道：`release`/`latest`、`rc`、`nightly`，`alpha` 为单调同步的兼容别名；`dev` 仅 `main` 源码构建） |
 | [`openRin/rin-template`](https://github.com/openRin/rin-template) | 唯一官方用户安装/部署仓库 | 仅依赖 `@openrin/preset-blog`，通过 `RIN_VERSION` 切换发布频道 |
 
 社区主题（如 [Shiue](https://github.com/openRin/theme-shiue)）与官方独立插件（如 [`openRin/plugin-db-migrator`](https://github.com/openRin/plugin-db-migrator)）各自独立维护，构建时通过 `RIN_PLUGINS` 静态打包。

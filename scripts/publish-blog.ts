@@ -29,6 +29,7 @@ import {
   VUE_BLOG_PACKAGE_DIRS,
 } from "./lib/blog-manifest.ts";
 import { runOrThrow, verifyPackedBlogPackages } from "./lib/blog-verify.ts";
+import { computeDistTagUpdates, fetchPackageDistTags } from "./lib/dist-tags.ts";
 
 const WORKSPACE_ROOT = resolve(import.meta.dir, "..");
 
@@ -271,18 +272,15 @@ async function publishAllBlogPackages(args: string[]): Promise<void> {
   const skipBuild = args.includes("--skip-build");
   const skipExisting = args.includes("--skip-existing");
   const provenance = args.includes("--provenance");
+  const noCascade = args.includes("--no-cascade");
   const tagIdx = args.indexOf("--tag");
   const distTag = tagIdx !== -1 && args[tagIdx + 1] ? args[tagIdx + 1]! : "latest";
   const extraIdx = args.indexOf("--extra-tags");
   const rawExtra = extraIdx !== -1 && args[extraIdx + 1] ? args[extraIdx + 1]! : "";
-  const extraTags = new Set(
-    rawExtra
-      .split(",")
-      .map((t) => t.trim())
-      .filter(Boolean),
-  );
-  if (distTag === "latest") extraTags.add("release");
-  extraTags.delete(distTag);
+  const extraTags = rawExtra
+    .split(",")
+    .map((t) => t.trim())
+    .filter((t) => Boolean(t) && t !== distTag);
 
   if (!skipBuild) {
     await buildAllBlogPackages();
@@ -326,9 +324,20 @@ async function publishAllBlogPackages(args: string[]): Promise<void> {
       }
     }
 
-    const tagsToApply = skippedExisting ? [distTag, ...extraTags] : [...extraTags];
-    if (publishedOrExists && tagsToApply.length > 0) {
-      for (const tag of tagsToApply) {
+    const currentDistTags = fetchPackageDistTags(pkg.name);
+    const { tagsToAdd, skippedNewer } = computeDistTagUpdates({
+      publishedVersion: pkg.version,
+      primaryTag: distTag,
+      alreadyPublished: skippedExisting,
+      currentDistTags,
+      explicitExtraTags: extraTags,
+      cascade: !noCascade,
+    });
+    for (const item of skippedNewer) {
+      console.log(`Keeping ${pkg.name}@${item.tag}=${item.current} (newer than ${pkg.version})`);
+    }
+    if (publishedOrExists && tagsToAdd.length > 0) {
+      for (const tag of tagsToAdd) {
         const tagCmd = ["npm", "dist-tag", "add", `${pkg.name}@${pkg.version}`, tag];
         if (dryRun) console.log(`[dry-run] ${tagCmd.join(" ")}`);
         else runOrThrow(tagCmd, distDir);
@@ -351,7 +360,7 @@ if (command === "version") {
   await publishAllBlogPackages(rest);
 } else {
   console.error(
-    "Usage: bun scripts/publish-blog.ts <version <semver> [--sdk <ver>]|build|verify|publish [--tag <tag>] [--extra-tags <csv>] [--dry-run] [--skip-build] [--skip-existing] [--provenance]>",
+    "Usage: bun scripts/publish-blog.ts <version <semver> [--sdk <ver>]|build|verify|publish [--tag <tag>] [--extra-tags <csv>] [--no-cascade] [--dry-run] [--skip-build] [--skip-existing] [--provenance]>",
   );
   process.exit(1);
 }

@@ -7,7 +7,7 @@ Rin 的插件与主题会在构建时静态打包进站点，运行时无需额�
 ### 在管理后台管理
 
 1. 打开 **管理后台 → 功能模块**，切换到 **部署与更新** 标签页，点击 **创建 GitHub App** 并授权安装到你的 Rin 仓库。
-2. 在插件列表中填入仓库地址（例如 `openRin/theme-shiue#main`），也可在同一页面切换发布频道（`release` / `rc` / `alpha` / `nightly` / 源码构建 `dev`）。
+2. 在插件列表中填入仓库地址（例如 `openRin/theme-shiue#main`），也可在同一页面切换发布频道（`release` / `rc` / `nightly` / 源码构建 `dev`；历史 `alpha` 自动映射到 `rc`）。
 3. 点击 **立即部署**，后台会自动更新仓库变量并触发 GitHub Actions 重新构建部署。
 
 ![功能模块与依赖管理页面](/screenshots/admin-modules.webp)
@@ -36,7 +36,7 @@ RIN_PLUGINS="local:./my-plugin" bun run build
 <details>
 <summary>裁剪内置插件</summary>
 
-Rin 默认打包 **23 个内置插件**（9 个来自 `openRin/sdk` 的平台核心插件 + 14 个内置博客插件）以及默认 `classic` 主题，并与 `@openrin/preset-blog` 一同发布至 `release`、`rc`、`alpha` 与 `nightly` 四个 npm 频道（`dev` 仅由 CI 从 `main` 源码构建）。
+Rin 默认打包 **23 个内置插件**（9 个来自 `openRin/sdk` 的平台核心插件 + 14 个内置博客插件）以及默认 `classic` 主题，并与 `@openrin/preset-blog` 一同发布至 `release`、`rc` 与 `nightly` 三个主 npm 频道（`alpha` 保留为单调同步的 `rc` 兼容别名，`dev` 仅由 CI 从 `main` 源码构建）。
 
 - 在官方模板仓库（`openRin/rin-template`）中，可在 `rin.config.ts` 调用 `defineBlogAppConfig({ plugins: [...] })` 自定义打包列表。
 - 在源码贡献环境或 CI 中，可通过 `RIN_BUILTIN_PLUGINS` 覆盖默认列表：
