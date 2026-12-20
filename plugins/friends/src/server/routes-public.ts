@@ -1,3 +1,4 @@
+import { sanitizeAvatarUrl, sanitizeHttpUrl } from "@openrin/blog-core";
 import {
   ApplyFriendSchema,
   BLOG_SETTING_KEYS,
@@ -45,22 +46,19 @@ export function toFriendDto(row: TableRow<"friends">): FriendDTO {
 }
 
 export function validateHttpUrl(raw: string): string {
-  const parsed = new URL(raw);
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+  const sanitized = sanitizeHttpUrl(raw);
+  if (!sanitized) {
     throw new AppError("VALIDATION_ERROR", 400, "friends.httpUrlOnly");
   }
-  return parsed.toString();
+  return sanitized;
 }
 
 export function validateAvatarUrl(raw: string): string {
-  const trimmed = raw.trim();
-  if (trimmed.startsWith("/blob/")) {
-    return trimmed;
+  const sanitized = sanitizeAvatarUrl(raw);
+  if (!sanitized) {
+    throw new AppError("VALIDATION_ERROR", 400, "users.invalidAvatarUrl");
   }
-  if (/^https?:\/\//i.test(trimmed)) {
-    return validateHttpUrl(trimmed);
-  }
-  throw new AppError("VALIDATION_ERROR", 400, "users.invalidAvatarUrl");
+  return sanitized;
 }
 
 export function createPublicFriendsRoutes(

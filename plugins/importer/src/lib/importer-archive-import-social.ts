@@ -1,3 +1,4 @@
+import { sanitizeAvatarUrl, sanitizeHttpUrl } from "@openrin/blog-core";
 import type { ImportResultDTO } from "@openrin/blog-core/contracts";
 import { prepareCacheEpochBumpStatement } from "@openrin/core";
 import {
@@ -8,7 +9,7 @@ import {
   type TableRow,
 } from "@openrin/db";
 import type { RinArchiveData } from "./archive.ts";
-import { rewriteRelativeRefsInText } from "./archive-yaml.ts";
+import { resolveArchiveRefUrl } from "./archive-yaml.ts";
 import {
   BATCH_CHUNK_SIZE,
   normalizeSiteUrl,
@@ -34,16 +35,12 @@ export function prepareArchiveFriends(params: {
 
   for (const fr of archive.friends) {
     const name = typeof fr.name === "string" ? fr.name.trim() : "";
-    const siteUrl = typeof fr.url === "string" ? fr.url.trim() : "";
+    const siteUrl = typeof fr.url === "string" ? sanitizeHttpUrl(fr.url) : null;
     const rawAvatar = typeof fr.avatar === "string" ? fr.avatar.trim() : "";
-    const avatarUrl = rawAvatar
-      ? rewriteRelativeRefsInText(
-          `![](${rawAvatar})`,
-          fr.baseDir ?? "",
-          zipPathToUploadedUrl,
-          urlRewriteMap,
-        ).slice(4, -1)
+    const resolvedAvatar = rawAvatar
+      ? resolveArchiveRefUrl(rawAvatar, fr.baseDir ?? "", zipPathToUploadedUrl, urlRewriteMap)
       : "";
+    const avatarUrl = resolvedAvatar ? sanitizeAvatarUrl(resolvedAvatar) : null;
     if (!name || !siteUrl || !avatarUrl) {
       stats.skipped += 1;
       continue;
@@ -54,6 +51,7 @@ export function prepareArchiveFriends(params: {
       continue;
     }
     existingFriendUrls.add(normUrl);
+    const rssUrl = typeof fr.rssUrl === "string" ? sanitizeHttpUrl(fr.rssUrl) : null;
     const friendStatus = fr.status ?? (Number(fr.accepted ?? 1) === 1 ? "approved" : "pending");
     friendStmts.push(
       prepInsert(db, "friends", {
@@ -61,7 +59,7 @@ export function prepareArchiveFriends(params: {
         description: typeof fr.desc === "string" ? fr.desc : "",
         avatar_url: avatarUrl,
         site_url: siteUrl,
-        rss_url: typeof fr.rssUrl === "string" ? fr.rssUrl : null,
+        rss_url: rssUrl,
         status: friendStatus,
         health_status: "unknown",
         sort_order: Number(fr.sortOrder ?? 0) || 0,
@@ -189,7 +187,8 @@ export async function importArchiveComments(params: {
       oldParentId,
       guestName: matchedUser ? "" : guestNameRaw,
       guestEmail: typeof cm.guestEmail === "string" ? cm.guestEmail : "",
-      guestWebsite: typeof cm.guestWebsite === "string" ? cm.guestWebsite : "",
+      guestWebsite:
+        typeof cm.guestWebsite === "string" ? (sanitizeHttpUrl(cm.guestWebsite) ?? "") : "",
       content,
       status: commentStatus,
       createdAt: createdAtIso ?? nowIso,
