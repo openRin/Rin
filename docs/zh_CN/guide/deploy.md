@@ -3,7 +3,7 @@
 [`openRin/rin-template`](https://github.com/openRin/rin-template) 是 Rin 面向用户的**唯一官方安装与部署方式**。你的仓库仅保留轻量配置与 `@openrin/preset-blog` 依赖，无需维护庞大的上游源码即可随发布频道自动升级。
 
 > [!TIP]
-> 首次部署建议直接使用 [快速开始](./quick-start.md) 中的交互式向导，可一键预填 Cloudflare API Token 权限并生成配置链接。如果你要从旧版 Rin v0.3.x 升级，请查看 [从 Rin v0.3.x 迁移](./migration-v0.md)。
+> 首次部署建议直接使用 [快速开始](./quick-start.md) 中的交互式向导，可一键预填 Cloudflare API Token 权限并生成配置链接。想在自有 VPS 上使用 Docker 或 Bun 自托管，请查看 [自托管与 Docker 部署](./self-host.md)；如果你要从旧版 Rin v0.3.x 升级，请查看 [从 Rin v0.3.x 迁移](./migration-v0.md)。
 
 ## 使用官方模板部署
 

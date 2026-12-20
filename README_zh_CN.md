@@ -125,7 +125,7 @@
 2. 在 **GitHub Actions → Secrets** 添加 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID`（按需设置 `RIN_VERSION` 或 `SITE_DOMAIN` 开启静态页面加速）。
 3. 运行 **Deploy** 工作流并访问 `/admin/setup` 完成初始化。
 
-> 从旧版 Rin v0.3.x（`legacy` 分支）升级？请查看 [Rin v0.3.x 迁移指南](https://docs.openrin.org/guide/migration-v0)。想在自有 VPS 上自托管？[`openRin/rin-template`](https://github.com/openRin/rin-template) 同样内置开箱即用的 Docker / Bun SQLite 运行模式。
+> 从旧版 Rin v0.3.x（`legacy` 分支）升级？请查看 [Rin v0.3.x 迁移指南](https://docs.openrin.org/guide/migration-v0)。想在自有 VPS 上自托管？请查看 [自托管与 Docker 部署](https://docs.openrin.org/guide/self-host)（基于 [`openRin/rin-template`](https://github.com/openRin/rin-template) 开箱即用）。
 
 ---
 
@@ -158,7 +158,7 @@ bun run dev
 
 - [官方文档首页](https://docs.openrin.org/)
 - [核心特性](https://docs.openrin.org/features)
-- [快速开始](https://docs.openrin.org/guide/quick-start) · [部署指南](https://docs.openrin.org/guide/deploy) · [用户手册](https://docs.openrin.org/guide/user-handbook)
+- [快速开始](https://docs.openrin.org/guide/quick-start) · [部署指南](https://docs.openrin.org/guide/deploy) · [自托管与 Docker 部署](https://docs.openrin.org/guide/self-host) · [用户手册](https://docs.openrin.org/guide/user-handbook)
 - [安装与管理插件](https://docs.openrin.org/guide/plugins) · [API 与 MCP](https://docs.openrin.org/guide/api-and-mcp)
 - [从 Rin v0.3.x 迁移](https://docs.openrin.org/guide/migration-v0)
 - [静态页面加速](https://docs.openrin.org/r2-mirror) · [架构说明](https://docs.openrin.org/architecture)

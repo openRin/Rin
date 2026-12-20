@@ -125,7 +125,7 @@ The **only official installation method for users** is **[`openRin/rin-template`
 2. Add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` under **GitHub Actions → Secrets** (optionally set `RIN_VERSION` or `SITE_DOMAIN` for Static Page Cache).
 3. Run the **Deploy** workflow and open `/admin/setup` to finish onboarding.
 
-> Migrating from Rin v0.3.x (`legacy` branch)? Follow the [v0.3.x Migration Guide](https://docs.openrin.org/en/guide/migration-v0). Prefer self-hosting? [`openRin/rin-template`](https://github.com/openRin/rin-template) also ships a ready-to-run Docker / Bun SQLite setup.
+> Migrating from Rin v0.3.x (`legacy` branch)? Follow the [v0.3.x Migration Guide](https://docs.openrin.org/en/guide/migration-v0). Prefer self-hosting? Follow the [Self-Hosting & Docker Guide](https://docs.openrin.org/en/guide/self-host) using [`openRin/rin-template`](https://github.com/openRin/rin-template).
 
 ---
 
@@ -158,7 +158,7 @@ Visit `http://localhost:4321` for the public site. To run Admin locally, either 
 
 - [Documentation Home](https://docs.openrin.org/en/)
 - [Core Features](https://docs.openrin.org/en/features)
-- [Quick Start](https://docs.openrin.org/en/guide/quick-start) · [Deploy Guide](https://docs.openrin.org/en/guide/deploy) · [User Handbook](https://docs.openrin.org/en/guide/user-handbook)
+- [Quick Start](https://docs.openrin.org/en/guide/quick-start) · [Deploy Guide](https://docs.openrin.org/en/guide/deploy) · [Self-Hosting & Docker](https://docs.openrin.org/en/guide/self-host) · [User Handbook](https://docs.openrin.org/en/guide/user-handbook)
 - [Install & Manage Plugins](https://docs.openrin.org/en/guide/plugins) · [API & MCP](https://docs.openrin.org/en/guide/api-and-mcp)
 - [Migrating from Rin v0.3.x](https://docs.openrin.org/en/guide/migration-v0)
 - [Static Page Cache](https://docs.openrin.org/en/r2-mirror) · [Architecture](https://docs.openrin.org/en/architecture)

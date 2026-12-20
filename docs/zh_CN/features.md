@@ -48,6 +48,7 @@ Rin 是一个运行在 Cloudflare 免费版上的开源模块化博客平台。�
 | 你的目标 | 推荐入口 |
 | :--- | :--- |
 | 首次部署一个全新的 Rin 博客 | [快速开始](./guide/quick-start.md)（交互式向导约 3 分钟完成） |
+| 在自有 VPS 上用 Docker / Bun 自托管 | [自托管与 Docker 部署](./guide/self-host.md) |
 | 从旧版 Rin v0.3.x（`legacy` 分支）升级 | [从 Rin v0.3.x 迁移](./guide/migration-v0.md) |
 | 了解日常写作、通知、缓存与后台功能 | [用户手册](./guide/user-handbook.md) |
 | 为站点安装官方或社区插件与主题 | [安装与管理插件](./guide/plugins.md) |
