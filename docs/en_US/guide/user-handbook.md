@@ -112,8 +112,10 @@ flowchart LR
 - **Quick Admin URLs**: Setup `/admin/setup`, Site Settings `/admin/settings`, Access Tokens `/admin/tokens`, Modules & Updates `/admin/modules`.
 - **General Info**: Set site name, description, and footer (supports Markdown or sandboxed live-preview HTML/CSS).
 - **Custom `<head>` HTML**: Admin-only setting under **Site Settings → Site Information** (up to 64 KB) injected verbatim into every public `<head>` for verification meta tags, analytics scripts, or custom fonts/styles.
+- **Separated Settings**: Core site settings and optional plugin settings live in separate sections so day-to-day adjustments stay focused and uncluttered.
 - **Navigation Menu**:
-  - Reorder, hide, or rename header links and add internal paths or external URLs.
+  - Drag to reorder header links, hide or rename entries, and add internal paths or external URLs.
+  - Drop one item onto another to create multi-level dropdown groups, and drag items below the fold divider to pin them under **More**; on narrower desktop viewports, overflowing trailing links auto-collapse into **More** as well.
   - Supports the built-in icon picker, custom SVG/image URLs (with active-state icons), icon-only mode, tooltips, localized labels, and open-in-new-tab.
 - **Site Avatar & Favicon**: Crop a circular site avatar and rounded WebP favicon, or reuse the admin avatar as a base.
 - **Localization & Reading**: Set default locale, enabled locales, posts per page, and whether untranslated posts appear in secondary-locale lists.

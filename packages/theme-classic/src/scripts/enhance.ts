@@ -1,3 +1,5 @@
+import { NAV_OVERFLOW_SOURCE } from "./nav-overflow.ts";
+
 function minifyInlineScript(source: string): string {
   const out: string[] = [];
   let inStr: '"' | "'" | null = null;
@@ -235,4 +237,5 @@ const bindToc=()=>{
 };
 bindToc();
 onDoc("rin:prose-unlocked",bindToc);
-})();`);
+})();
+${NAV_OVERFLOW_SOURCE}`);

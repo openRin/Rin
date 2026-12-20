@@ -1,56 +1,10 @@
 import { buildLocalizedPath } from "@openrin/i18n/routing";
-import { cx, RawHtml, type SsrNode } from "@openrin/jsx";
-import type { ThemeNavItem, ThemeSiteViewModel } from "@openrin/theme-sdk";
+import { cx, type SsrNode } from "@openrin/jsx";
+import type { ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { Icon, Row } from "@openrin/ui/ssr";
-import { Menu, Search, Settings } from "lucide";
+import { ChevronDown, Menu, Search, Settings } from "lucide";
 import type { ClassicLabels } from "../labels.ts";
-
-function resolveNavIcon(item: ThemeNavItem): { svg?: string; url?: string } {
-  if (item.active && (item.activeIconSvg || item.activeIconUrl)) {
-    return { svg: item.activeIconSvg, url: item.activeIconUrl };
-  }
-  return { svg: item.iconSvg, url: item.iconUrl };
-}
-
-function NavIcon({ item }: { item: ThemeNavItem }) {
-  const icon = resolveNavIcon(item);
-  if (icon.svg) {
-    return (
-      <span class="rin-nav-icon" aria-hidden="true">
-        <RawHtml html={icon.svg} />
-      </span>
-    );
-  }
-  if (icon.url) {
-    return (
-      <span class="rin-nav-icon" aria-hidden="true">
-        <img src={icon.url} alt="" />
-      </span>
-    );
-  }
-  return null;
-}
-
-function DesktopNavLink({ item }: { item: ThemeNavItem }) {
-  const icon = resolveNavIcon(item);
-  const hasIcon = Boolean(icon.svg || icon.url);
-  const isIconOnly = Boolean(item.iconOnly && hasIcon);
-  return (
-    <a
-      href={item.href}
-      target={item.external ? "_blank" : undefined}
-      rel={item.external ? "noopener noreferrer" : undefined}
-      aria-current={item.active ? "page" : undefined}
-      aria-label={isIconOnly ? item.label : undefined}
-      title={item.tooltip}
-      data-rin-tooltip={item.tooltip}
-      class={cx("classic-nav-link", isIconOnly && "is-icon-only")}
-    >
-      <NavIcon item={item} />
-      {isIconOnly ? <span class="rin-nav-label-sr">{item.label}</span> : item.label}
-    </a>
-  );
-}
+import { ClassicNav, type ExtendedNavItem, isNavGroupActive, NavIcon } from "./ClassicNav.tsx";
 
 interface Props {
   site: ThemeSiteViewModel;
@@ -170,7 +124,7 @@ function MobileDropdown({
   site: ThemeSiteViewModel;
   labels: ClassicLabels;
   menuId: string;
-  primaryNavItems: ThemeSiteViewModel["navItems"];
+  primaryNavItems: readonly ExtendedNavItem[];
   searchHref: string;
   plain?: boolean;
   children?: SsrNode;
@@ -200,19 +154,49 @@ function MobileDropdown({
             {children}
           </HeaderControls>
         </Row>
-        {primaryNavItems.map((item) => (
-          <a
-            href={item.href}
-            target={item.external ? "_blank" : undefined}
-            rel={item.external ? "noopener noreferrer" : undefined}
-            aria-current={item.active ? "page" : undefined}
-            title={item.tooltip}
-            class="classic-mobile-link"
-          >
-            <NavIcon item={item} />
-            <span>{item.label}</span>
-          </a>
-        ))}
+        {primaryNavItems.map((item) =>
+          item.children && item.children.length > 0 ? (
+            <details class="classic-mobile-group" open={isNavGroupActive(item) ? true : undefined}>
+              <summary
+                class={cx(
+                  "classic-mobile-link classic-mobile-group-summary",
+                  isNavGroupActive(item) && "is-active",
+                )}
+              >
+                <NavIcon item={item} />
+                <span class="classic-mobile-group-label">{item.label}</span>
+                <Icon icon={ChevronDown} size={14} class="classic-mobile-group-chevron" />
+              </summary>
+              <div class="classic-mobile-group-children">
+                {item.children.map((child) => (
+                  <a
+                    href={child.href}
+                    target={child.external ? "_blank" : undefined}
+                    rel={child.external ? "noopener noreferrer" : undefined}
+                    aria-current={child.active ? "page" : undefined}
+                    title={child.tooltip}
+                    class="classic-mobile-link is-nested"
+                  >
+                    <NavIcon item={child} />
+                    <span>{child.label}</span>
+                  </a>
+                ))}
+              </div>
+            </details>
+          ) : (
+            <a
+              href={item.href}
+              target={item.external ? "_blank" : undefined}
+              rel={item.external ? "noopener noreferrer" : undefined}
+              aria-current={item.active ? "page" : undefined}
+              title={item.tooltip}
+              class="classic-mobile-link"
+            >
+              <NavIcon item={item} />
+              <span>{item.label}</span>
+            </a>
+          ),
+        )}
       </section>
     </div>
   );
@@ -221,7 +205,9 @@ function MobileDropdown({
 export function ClassicHeader({ site, labels, isCompact, behavior, children }: Props) {
   const homeHref = buildLocalizedPath("/", site.locale, site.defaultLocale);
   const searchHref = buildLocalizedPath("/search", site.locale, site.defaultLocale);
-  const primaryNavItems = site.navItems.filter((item) => item.href !== searchHref);
+  const primaryNavItems: ExtendedNavItem[] = site.navItems.filter(
+    (item) => item.href !== searchHref,
+  );
   const showCompactDesc = site.themeSettings.showCompactDescription === true;
 
   return (
@@ -248,11 +234,7 @@ export function ClassicHeader({ site, labels, isCompact, behavior, children }: P
             <div class="classic-compact-desktop">
               <Brand site={site} homeHref={homeHref} compact showDescription={showCompactDesc} />
               <Row gap={3} align="center" class="classic-header-right">
-                <nav class="classic-nav-compact" aria-label="Main navigation">
-                  {primaryNavItems.map((item) => (
-                    <DesktopNavLink item={item} />
-                  ))}
-                </nav>
+                <ClassicNav items={primaryNavItems} labels={labels} variant="compact" />
                 <HeaderControls site={site} searchHref={searchHref} plain>
                   {children}
                 </HeaderControls>
@@ -278,11 +260,7 @@ export function ClassicHeader({ site, labels, isCompact, behavior, children }: P
             <div class="classic-desktop-bar">
               <Brand site={site} homeHref={homeHref} />
 
-              <nav class="classic-nav-pill classic-shadow" aria-label="Main navigation">
-                {primaryNavItems.map((item) => (
-                  <DesktopNavLink item={item} />
-                ))}
-              </nav>
+              <ClassicNav items={primaryNavItems} labels={labels} variant="pill" />
 
               <div class="classic-header-right">
                 <HeaderControls site={site} searchHref={searchHref}>
