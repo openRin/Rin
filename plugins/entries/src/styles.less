@@ -53,22 +53,43 @@
   cursor: wait;
 }
 
-/* Keep multiple images in the same paragraph/list item inline so rows wrap naturally (#637). */
-.rin-prose :is(p, li, td, th):has(> img + img) > img {
-  display: inline-block;
-  margin: 0.25rem;
-  vertical-align: middle;
-}
-
-.rin-prose :is(p, li, td, th):has(> :is(img, a:has(> img)) + :is(img, a:has(> img))) {
-  > img,
-  > a:has(> img) {
+/* Keep multiple images in the same paragraph/list item/cell inline so rows wrap naturally (#637, #736).
+ * Keep specificity above theme prose rules (e.g. `.classic-entry-article > .rin-prose img` = 0,2,1)
+ * and avoid nested `:has()` which CSS Selectors Level 4 rejects. */
+.rin-prose[class] :is(p, li, td, th) {
+  > img:has(+ img),
+  > img + img,
+  > img:has(+ .rin-blurhash-wrap),
+  > .rin-blurhash-wrap + img,
+  > img:has(+ a > img),
+  > a:has(> img) + img,
+  > .rin-blurhash-wrap:has(+ .rin-blurhash-wrap),
+  > .rin-blurhash-wrap + .rin-blurhash-wrap,
+  > .rin-blurhash-wrap:has(+ img),
+  > img + .rin-blurhash-wrap,
+  > .rin-blurhash-wrap:has(+ a > img),
+  > a:has(> img) + .rin-blurhash-wrap,
+  > a:has(> img):has(+ a > img),
+  > a:has(> img) + a:has(> img),
+  > a:has(> img):has(+ img),
+  > a:has(> img):has(+ .rin-blurhash-wrap) {
     display: inline-block;
     margin: 0.25rem;
     vertical-align: middle;
   }
 
-  > a:has(> img) > img {
+  > .rin-blurhash-wrap:has(+ .rin-blurhash-wrap) > img,
+  > .rin-blurhash-wrap + .rin-blurhash-wrap > img,
+  > .rin-blurhash-wrap:has(+ img) > img,
+  > img + .rin-blurhash-wrap > img,
+  > .rin-blurhash-wrap:has(+ a > img) > img,
+  > a:has(> img) + .rin-blurhash-wrap > img,
+  > a:has(> img):has(+ a > img) > img,
+  > a:has(> img) + a:has(> img) > img,
+  > a:has(> img):has(+ img) > img,
+  > img + a:has(> img) > img,
+  > a:has(> img):has(+ .rin-blurhash-wrap) > img,
+  > .rin-blurhash-wrap + a:has(> img) > img {
     display: inline-block;
     margin: 0;
     vertical-align: middle;

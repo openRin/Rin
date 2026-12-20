@@ -7,18 +7,20 @@ const styles = readFileSync(resolve(import.meta.dir, "../styles.less"), "utf8").
   " ",
 );
 
-describe("prose multi-image layout (#637)", () => {
-  test("keeps sibling images in the same paragraph or list item inline so rows wrap naturally", () => {
-    expect(styles).toContain(
-      ".rin-prose :is(p, li, td, th):has(> img + img) > img { display: inline-block; margin: 0.25rem; vertical-align: middle; }",
-    );
+describe("prose multi-image layout (#637, #736)", () => {
+  test("keeps sibling images inline with specificity above theme prose rules and no nested :has()", () => {
+    expect(styles).toContain(".rin-prose[class] :is(p, li, td, th)");
+    expect(styles).toContain("> img:has(+ img)");
+    expect(styles).toContain("> img + img");
+    expect(styles).toContain("> .rin-blurhash-wrap + .rin-blurhash-wrap");
+    expect(styles).toContain("display: inline-block; margin: 0.25rem; vertical-align: middle;");
+    expect(styles).not.toMatch(/:has\([^)]*:has\(/);
   });
 
-  test("also keeps linked and mixed sibling images inline", () => {
-    expect(styles).toContain(
-      ".rin-prose :is(p, li, td, th):has(> :is(img, a:has(> img)) + :is(img, a:has(> img)))",
-    );
-    expect(styles).toContain("> a:has(> img) { display: inline-block; margin: 0.25rem;");
-    expect(styles).toContain("> a:has(> img) > img { display: inline-block; margin: 0;");
+  test("also keeps linked and mixed sibling images inline without inner img margins", () => {
+    expect(styles).toContain("> a:has(> img):has(+ a > img)");
+    expect(styles).toContain("> a:has(> img) + a:has(> img)");
+    expect(styles).toContain("> img + a:has(> img) > img");
+    expect(styles).toContain("display: inline-block; margin: 0; vertical-align: middle;");
   });
 });
