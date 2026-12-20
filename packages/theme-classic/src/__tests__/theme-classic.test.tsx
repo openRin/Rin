@@ -138,6 +138,21 @@ describe("@openrin/theme-classic settings and palette", () => {
     expect(compactHtml).toContain('data-behavior="reveal"');
     expect(compactHtml).toContain('class="classic-header-glow"');
     expect(compactHtml).toContain('class="classic-compact-desktop"');
+    expect(compactHtml).not.toContain('class="classic-brand-desc"');
+
+    const compactWithDescSite = createTestSite({
+      headerLayout: "compact",
+      showCompactDescription: true,
+    });
+    const compactWithDescHtml = await renderHtmlDocument(
+      themeClassic.pages.Home!({
+        model: { site: compactWithDescSite, entries: [], total: 0, page: 1, pageSize: 10 },
+        slots: {},
+        render,
+      }),
+    );
+    expect(compactWithDescHtml).toContain('class="classic-brand-desc"');
+    expect(compactWithDescHtml).toContain(compactWithDescSite.siteDescription);
 
     const editorialSite = createTestSite({ feedLayout: "masonry", feedCardVariant: "editorial" });
     const editorialHtml = await renderHtmlDocument(

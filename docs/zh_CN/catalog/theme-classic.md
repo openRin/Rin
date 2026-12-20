@@ -6,12 +6,12 @@
 
 - **11 个完整页面模板**：覆盖首页、文章、归档、标签、标签详情、分类、分类详情、随笔、友链、搜索与 404。
 - **内置三态外观切换**：页脚提供浅色 / 跟随系统 / 深色切换器（`builtInThemeToggle: true`），首屏同步防闪烁。
-- **8 项可视主题选项**：无需改代码即可调整强调色、顶栏样式与滚动行为、卡片布局、封面与深色 SVG 反色。
+- **9 项可视主题选项**：无需改代码即可调整强调色、顶栏样式与副标题、滚动行为、卡片布局、封面与深色 SVG 反色。
 - **严格依赖边界**：仅依赖 `@openrin/jsx`、`@openrin/ui/ssr`、`@openrin/theme-sdk`、`@openrin/i18n`、`@openrin/contracts` 与 `lucide`。
 
 ![Rin Classic 主题首页预览](/screenshots/classic-home.webp)
 
-## 主题外观设置（8 项）
+## 主题外观设置（9 项）
 
 前往 **管理后台 → 设置 → 主题外观** 即可实时调整并持久化：
 
@@ -19,6 +19,7 @@
 | :--- | :--- | :--- | :--- |
 | `accentColor` | `color` | `#fc466b` | 主题主强调色，自动推导 hover/active 与 RGB 变量 |
 | `headerLayout` | `select` | `classic` | `classic`（悬浮圆角栏）/ `compact`（紧凑单行） |
+| `showCompactDescription` | `boolean` | `false` | 桌面端使用 `compact` 紧凑单行顶栏时，是否在站点名称下方显示站点简介 |
 | `headerBehavior` | `select` | `fixed` | `fixed`（固定顶部）/ `static`（随页面滚动）/ `reveal`（上滑显示） |
 | `feedLayout` | `select` | `list` | `list`（单栏列表）/ `masonry`（双列网格） |
 | `feedCardVariant` | `select` | `default` | `default`（经典卡片）/ `editorial`（杂志卡片） |

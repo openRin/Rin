@@ -64,6 +64,28 @@ export const themeClassicSettingsSchema = [
     ],
   },
   {
+    key: "showCompactDescription",
+    label: "Show Subtitle in Compact Header",
+    description:
+      "Display the site description below the title when using the compact single-row header on desktop",
+    i18n: {
+      "zh-CN": {
+        label: "紧凑顶栏显示副标题",
+        description: "桌面端使用紧凑单行顶栏时，在站点名称下方显示站点简介",
+      },
+      "zh-TW": {
+        label: "緊湊頂欄顯示副標題",
+        description: "桌面端使用緊湊單行頂欄時，在網站名稱下方顯示網站簡介",
+      },
+      ja: {
+        label: "コンパクトヘッダーにサブタイトルを表示",
+        description: "デスクトップでコンパクトヘッダー使用時、サイト名の下に説明文を表示します",
+      },
+    },
+    type: "boolean",
+    defaultValue: false,
+  },
+  {
     key: "headerBehavior",
     label: "Header Behavior",
     description: "How the header behaves when scrolling the page",
