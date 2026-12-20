@@ -13,7 +13,10 @@ import {
   normalizeCommentsConfig,
 } from "../server/settings.ts";
 
-async function setupCooldownApp(commentsConfig?: Record<string, unknown>) {
+async function setupCooldownApp(
+  commentsConfig?: Record<string, unknown>,
+  extraEnv?: Partial<RinEnv>,
+) {
   const sqlite = new Database(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON;");
   for (const file of [
@@ -64,6 +67,7 @@ async function setupCooldownApp(commentsConfig?: Record<string, unknown>) {
   const env: RinEnv = {
     DB: createSqliteD1Mock(sqlite),
     JWT_SECRET: "comment-cooldown-test-secret",
+    ...extraEnv,
   };
   const app = createApiApp({ plugins: TEST_BUILTIN_PLUGINS });
 
@@ -183,5 +187,48 @@ describe("comment cooldown (#629)", () => {
 
     const second = await postComment({ guestName: "Guest", content: "Second" }, headers);
     expect(second.status).toBe(201);
+  });
+
+  test("cooldown check invokes c.env.RATE_LIMITER and enforces cooldown across isolate resets", async () => {
+    const calls: string[] = [];
+    const seenCooldownKeys = new Set<string>();
+    const rateLimiter = {
+      limit: async ({ key }: { key: string }) => {
+        calls.push(key);
+        if (key.startsWith("comments:cooldown:")) {
+          if (seenCooldownKeys.has(key)) {
+            return { success: false };
+          }
+          seenCooldownKeys.add(key);
+        }
+        return { success: true };
+      },
+    } as unknown as NonNullable<RinEnv["RATE_LIMITER"]>;
+
+    const { postComment } = await setupCooldownApp(
+      { cooldownSeconds: 20 },
+      { RATE_LIMITER: rateLimiter },
+    );
+
+    const first = await postComment(
+      { guestName: "Alice", content: "First comment" },
+      { "CF-Connecting-IP": "198.51.100.50", "Accept-Language": "en" },
+    );
+    expect(first.status).toBe(201);
+    expect(calls).toContain("comments:cooldown:20:ip:198.51.100.50");
+
+    // Simulate hitting a fresh edge isolate with empty in-memory fallback state
+    resetFallbackRateLimiter();
+
+    const second = await postComment(
+      { guestName: "Alice", content: "Second comment on another isolate" },
+      { "CF-Connecting-IP": "198.51.100.50", "Accept-Language": "en" },
+    );
+    expect(second.status).toBe(429);
+    expect(second.headers.get("Retry-After")).toBe("20");
+    const body = (await second.json()) as { error: { code: string; messageKey: string } };
+    expect(body.error.code).toBe("RATE_LIMITED");
+    expect(body.error.messageKey).toBe("comments.cooldownActive");
+    expect(calls.filter((k) => k === "comments:cooldown:20:ip:198.51.100.50")).toHaveLength(2);
   });
 });
