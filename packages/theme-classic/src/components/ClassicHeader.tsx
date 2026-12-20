@@ -222,6 +222,7 @@ export function ClassicHeader({ site, labels, isCompact, behavior, children }: P
   const homeHref = buildLocalizedPath("/", site.locale, site.defaultLocale);
   const searchHref = buildLocalizedPath("/search", site.locale, site.defaultLocale);
   const primaryNavItems = site.navItems.filter((item) => item.href !== searchHref);
+  const showCompactDesc = site.themeSettings.showCompactDescription === true;
 
   return (
     <>
@@ -245,7 +246,7 @@ export function ClassicHeader({ site, labels, isCompact, behavior, children }: P
             </div>
 
             <div class="classic-compact-desktop">
-              <Brand site={site} homeHref={homeHref} compact showDescription={false} />
+              <Brand site={site} homeHref={homeHref} compact showDescription={showCompactDesc} />
               <Row gap={3} align="center" class="classic-header-right">
                 <nav class="classic-nav-compact" aria-label="Main navigation">
                   {primaryNavItems.map((item) => (

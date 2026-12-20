@@ -6,12 +6,12 @@
 
 - **11 complete page templates**: Covers Home, Entry, Archive, Tags, TagDetail, Categories, CategoryDetail, Moments, Friends, Search, and NotFound.
 - **Built-in theme toggle**: Footer provides a 3-state appearance switcher (`builtInThemeToggle: true`) with flash-free head script.
-- **8 visual settings**: Customize accent color, header style & scroll behavior, feed layout, card style, covers, and dark-mode SVG inversion with zero code.
+- **9 visual settings**: Customize accent color, header style & subtitle, scroll behavior, feed layout, card style, covers, and dark-mode SVG inversion with zero code.
 - **Strict theme boundary**: Imports only `@openrin/jsx`, `@openrin/ui/ssr`, `@openrin/theme-sdk`, `@openrin/i18n`, `@openrin/contracts`, and `lucide`.
 
 ![Rin Classic theme homepage preview](/screenshots/classic-home.webp)
 
-## Theme Options (8 Settings)
+## Theme Options (9 Settings)
 
 Configure and persist these under **Admin → Settings → Appearance**:
 
@@ -19,6 +19,7 @@ Configure and persist these under **Admin → Settings → Appearance**:
 | :--- | :--- | :--- | :--- |
 | `accentColor` | `color` | `#fc466b` | Primary accent color; derives hover/active and RGB CSS vars |
 | `headerLayout` | `select` | `classic` | `classic` (floating bar) / `compact` (single row) |
+| `showCompactDescription` | `boolean` | `false` | Show the site description below the title in the desktop compact single-row header |
 | `headerBehavior` | `select` | `fixed` | `fixed` / `static` / `reveal` (show on scroll up) |
 | `feedLayout` | `select` | `list` | `list` (single column) / `masonry` (2-column grid) |
 | `feedCardVariant` | `select` | `default` | `default` (classic card) / `editorial` (editorial card) |
