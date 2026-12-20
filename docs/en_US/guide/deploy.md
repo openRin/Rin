@@ -69,8 +69,7 @@ Set `RIN_VERSION` under **Actions → Variables**—or switch channels and trigg
 
 | `RIN_VERSION` Value | Channel | Best For |
 | :--- | :--- | :--- |
-| `release` (or `latest`) | Stable release (npm) | Production blogs (default, recommended) |
-| `rc` | Release candidate (npm) | Final verification ahead of stable (legacy `alpha` aliases `rc` monotonically) |
+| `release` (or `latest`) | Stable release (npm) | Production blogs (default, recommended; legacy `rc`/`alpha` alias `release` monotonically) |
 | `nightly` | Daily snapshot (npm) | Automated daily build (01:30 UTC; skipped when no non-doc commits landed) |
 | `dev` | Source-built (`main`) | Built directly from `main` in CI (not published to npm); for contributors |
 | `1.0.0` (example) | Exact semver pin | Fully frozen deployments |

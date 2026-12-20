@@ -1,19 +1,19 @@
-name: Cut Release Branch
+name: Release
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Target release version (e.g. 1.2.0)"
+        description: "Target version to release from main (e.g. 1.2.1)"
         type: string
         required: true
       sdk_version:
-        description: "Optional @openrin/* SDK semver override (defaults to <version>-rc.1)"
+        description: "Optional @openrin/* SDK semver override (defaults to version)"
         type: string
         required: false
         default: ""
       dry_run:
-        description: "Validate and build without pushing branch or tag"
+        description: "Validate and build without pushing commits or tag"
         type: boolean
         default: false
 
@@ -21,14 +21,13 @@ permissions:
   contents: write
 
 jobs:
-  cut:
-    name: Cut short-lived release branch & v<version>-rc.1
+  release:
+    name: Release v<version> directly from main
     if: github.repository == 'openRin/Rin'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: main
           fetch-depth: 0
           token: ${{ secrets.RELEASE_BOT_TOKEN || github.token }}
 
@@ -36,52 +35,59 @@ jobs:
         with:
           bun-version: "1.4.5"
 
-      - name: Validate & Compute Release Branch
+      - name: Validate Branch & Target Version
         id: plan
         env:
+          BRANCH: ${{ github.ref_name }}
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_SDK_VERSION: ${{ inputs.sdk_version }}
         run: |
+          if [ "${BRANCH}" != "main" ]; then
+            echo "::error::release.yml must be run on main (current: ${BRANCH})."
+            exit 1
+          fi
           VERSION="${INPUT_VERSION#v}"
-          if ! [[ "${VERSION}" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
-            echo "::error::Invalid version '${INPUT_VERSION}'. Expected stable semver X.Y.Z (e.g. 1.2.0)."
+          if [[ "${VERSION}" == *-dev* ]]; then
+            echo "::error::dev versions cannot be released to npm."
+            exit 1
+          fi
+          if ! [[ "${VERSION}" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid semver version '${INPUT_VERSION}'. Expected X.Y.Z (e.g. 1.2.1)."
             exit 1
           fi
           MAJOR="${BASH_REMATCH[1]}"
           MINOR="${BASH_REMATCH[2]}"
-          BRANCH="release/${MAJOR}.${MINOR}"
-          NEXT_VERSION="${VERSION}-rc.1"
+          PATCH="${BASH_REMATCH[3]}"
+          PRERELEASE="${BASH_REMATCH[4]}"
           SDK_VERSION="${INPUT_SDK_VERSION#v}"
-          SDK_VERSION="${SDK_VERSION:-${NEXT_VERSION}}"
+          SDK_VERSION="${SDK_VERSION:-${VERSION}}"
           if [[ "${SDK_VERSION}" == *-dev* ]] || ! [[ "${SDK_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "::error::Invalid sdk_version '${INPUT_SDK_VERSION}'."
             exit 1
           fi
-          TAG="v${NEXT_VERSION}"
-
-          if git ls-remote --exit-code --heads origin "${BRANCH}" >/dev/null 2>&1; then
-            echo "::error::Branch ${BRANCH} already exists on origin. Use promote-release.yml instead."
-            exit 1
+          TAG="v${VERSION}"
+          NEXT_DEV=""
+          if [ -z "${PRERELEASE}" ]; then
+            NEXT_DEV="${MAJOR}.${MINOR}.$((PATCH + 1))-dev"
           fi
+
           if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
             echo "::error::Tag ${TAG} already exists."
             exit 1
           fi
 
-          echo "branch=${BRANCH}" >> "$GITHUB_OUTPUT"
-          echo "next_version=${NEXT_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "sdk_version=${SDK_VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "Planned release cut: branch=${BRANCH} version=${NEXT_VERSION} sdk=${SDK_VERSION} tag=${TAG}"
+          echo "next_dev=${NEXT_DEV}" >> "$GITHUB_OUTPUT"
+          echo "Planned release: tag=${TAG} sdk=${SDK_VERSION} next_dev=${NEXT_DEV:-<none>}"
 
-      - name: Cut Branch, Bump Versions & Wait for SDK
+      - name: Bump Versions & Wait for SDK
         env:
-          BRANCH: ${{ steps.plan.outputs.branch }}
-          NEXT_VERSION: ${{ steps.plan.outputs.next_version }}
+          VERSION: ${{ steps.plan.outputs.version }}
           SDK_VERSION: ${{ steps.plan.outputs.sdk_version }}
         run: |
-          git checkout -b "${BRANCH}"
-          bun run blog:version "${NEXT_VERSION}" --sdk "${SDK_VERSION}"
+          bun run blog:version "${VERSION}" --sdk "${SDK_VERSION}"
           for i in $(seq 1 12); do
             v=$(npm view "@openrin/cli@${SDK_VERSION}" version 2>/dev/null || echo "")
             if [ "${v}" = "${SDK_VERSION}" ]; then
@@ -96,11 +102,10 @@ jobs:
           done
           bun install --no-cache
 
-      - name: Verify & Tag
+      - name: Verify, Tag & Bump Dev
         env:
-          BRANCH: ${{ steps.plan.outputs.branch }}
-          NEXT_VERSION: ${{ steps.plan.outputs.next_version }}
           TAG: ${{ steps.plan.outputs.tag }}
+          NEXT_DEV: ${{ steps.plan.outputs.next_dev }}
         run: |
           bun run plugins:sync
           bun run lint
@@ -111,13 +116,18 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add package.json bun.lock packages/*/package.json plugins/*/package.json packages/*/rin.plugin.json plugins/*/rin.plugin.json
-          git commit -m "chore(release): cut ${BRANCH} (${NEXT_VERSION})"
+          git commit -m "chore(release): ${TAG}"
           git tag -a "${TAG}" -m "Release ${TAG}"
 
-      - name: Push Branch & Tag
+          if [ -n "${NEXT_DEV}" ]; then
+            bun run blog:version "${NEXT_DEV}"
+            git add package.json packages/*/package.json plugins/*/package.json packages/*/rin.plugin.json plugins/*/rin.plugin.json
+            git commit -m "chore(release): bump main to ${NEXT_DEV}"
+          fi
+
+      - name: Push Commits & Tag
         if: ${{ !inputs.dry_run }}
         env:
-          BRANCH: ${{ steps.plan.outputs.branch }}
           TAG: ${{ steps.plan.outputs.tag }}
         run: |
-          git push origin "${BRANCH}" "${TAG}"
+          git push origin "HEAD:main" "${TAG}"

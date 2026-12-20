@@ -9,10 +9,10 @@ Edge blogging platform: Cloudflare Workers + D1, Workers-native micro-frameworks
 ## Branch & Release Train
 
 - **Branches**:
-  - `main`: default integration branch; **source-only `dev`** (never publishes a `dev` tag to npm).
-  - `release/<major>.<minor>`: short-lived stabilization branch cut from verified `main` 1–2 days before release via `cut-release.yml` directly at `v<X.Y.Z>-rc.1` (`rc` | `release` | `patch` via `promote-release.yml`, gated by `release-readiness.yml` ≥1d soak).
+  - `main`: sole integration & release branch (**source-only `dev`**; never publishes a `dev` tag to npm). Features and bugfixes land directly on `main` (kept CI-green and verified on the live demo site).
   - `legacy`: archived Rin v0 branch, frozen at `v0.3.2` (includes `rin-export-v2` `.zip` export for migration to v1).
-- **npm Release Channels (3 primary + `alpha` compat alias)**: `nightly` (daily `01:30 UTC`, skips when no non-doc commits landed since the last `v*-nightly.*` tag), `rc`, `release` (`latest` + `release`). `scripts/lib/dist-tags.ts` enforces monotonic forward-only cascading dist-tags (`release <= rc <= alpha <= nightly`), never downgrading a newer tag. Reject any `*-dev*` tags.
+- **Direct-from-`main` releases**: trigger `.github/workflows/release.yml` (`workflow_dispatch` on `main`, input `version=X.Y.Z`) to lock SDK, verify, tag `vX.Y.Z` (triggering `publish-blog.yml`), and advance `main` to `X.Y.(Z+1)-dev`. Fix issues by shipping patch releases (`X.Y.(Z+1)`).
+- **npm Release Channels (2 primary + `rc`/`alpha` compat aliases)**: `release` (`latest` + `release`) and `nightly` (daily `01:30 UTC`, skips when no non-doc commits landed since the last `v*-nightly.*` tag). `scripts/lib/dist-tags.ts` enforces monotonic forward-only cascading dist-tags (`release <= rc <= alpha <= nightly`), never downgrading a newer tag. Reject any `*-dev*` tags.
 - **Official User Installation**: `openRin/rin-template` is the **sole official user installation/deployment method**; cloning and building `openRin/Rin` `main` is strictly for contributors.
 
 ## Issue & PR Fix Protocol
