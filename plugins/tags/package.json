@@ -1,6 +1,6 @@
 {
   "name": "@openrin/plugin-tags",
-  "version": "1.2.0",
+  "version": "1.2.1-dev",
   "description": "Article tagging, tag archive pages, and tag cloud",
   "license": "MIT",
   "repository": {

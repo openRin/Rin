@@ -1,6 +1,6 @@
 {
   "name": "@openrin/blog-admin",
-  "version": "1.2.0",
+  "version": "1.2.1-dev",
   "description": "Blog-specific admin editor, AI translation, and media upload helpers for Rin Admin plugins.",
   "license": "MIT",
   "repository": {

@@ -1,6 +1,6 @@
 {
   "name": "@openrin/plugin-categories",
-  "version": "1.2.0",
+  "version": "1.2.1-dev",
   "description": "Hierarchical article categories, category archive pages, and tree management",
   "license": "MIT",
   "repository": {
