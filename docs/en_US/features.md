@@ -48,6 +48,7 @@ Rin is an open-source, modular blogging platform built on Cloudflare's free tier
 | Your Goal | Where to Go |
 | :--- | :--- |
 | Deploy a brand-new Rin blog | [Quick Start](./guide/quick-start.md) (guided wizard, ~3 minutes) |
+| Self-host on a VPS with Docker or Bun | [Self-Hosting & Docker](./guide/self-host.md) |
 | Upgrade from legacy Rin v0.3.x (`legacy` branch) | [Migrating from Rin v0.3.x](./guide/migration-v0.md) |
 | Learn everyday writing, notifications, caching & Admin | [User Handbook](./guide/user-handbook.md) |
 | Install official or community plugins and themes | [Install & Manage Plugins](./guide/plugins.md) |
