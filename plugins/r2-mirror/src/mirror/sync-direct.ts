@@ -9,6 +9,7 @@ import {
   publicPathToR2Key,
 } from "./paths.ts";
 import { prepareMirrorPlan } from "./plan.ts";
+import { buildEntryTagsMap } from "./plan-queries.ts";
 import { renderPathToR2Detailed, runBounded } from "./render.ts";
 import {
   clearMirrorDirty,
@@ -61,15 +62,21 @@ export async function syncMirrorFull(
       readMirrorR2CacheConfig(db),
     ]);
     const permalinkFormat = getPostPermalinkFormatFromSite(site);
-    const [entriesRes, tagsRes] = await db.batch([
+    const [entriesRes, tagsRes, entryTagsRes] = await db.batch([
       db.prepare(
         `SELECT id, slug, type, listed, published_at, updated_at FROM entries WHERE type IN ('post', 'page') AND ${PUBLISHED_SQL}`,
       ),
       db.prepare(
         `SELECT DISTINCT t.slug FROM tags t INNER JOIN entry_tags et ON et.tag_id = t.id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL}`,
       ),
+      db.prepare(
+        `SELECT et.entry_id, tg.slug FROM entry_tags et INNER JOIN tags tg ON tg.id = et.tag_id INNER JOIN entries e ON e.id = et.entry_id WHERE e.type = 'post' AND e.listed = 1 AND e.${PUBLISHED_SQL}`,
+      ),
     ]);
     const entries = (entriesRes?.results ?? []) as PublishedEntryRow[];
+    const entryTags = buildEntryTagsMap(
+      (entryTagsRes?.results ?? []) as Array<{ entry_id?: number; slug?: string }>,
+    );
     const listedPosts = entries.filter((e) => e.type === "post" && Boolean(e.listed)).length;
     const { enabledLocales, defaultLocale } = site.i18n;
     const paths = new Set(
@@ -159,6 +166,7 @@ export async function syncMirrorFull(
       epoch: site.cacheEpoch,
       keys: [...presentKeys],
       entryKeys,
+      ...(Object.keys(entryTags).length > 0 ? { entryTags } : {}),
       hashes: nextHashes,
     });
     if (failedKeys.length === 0) {
@@ -288,6 +296,7 @@ export async function syncMirrorMutation(
     epoch: plan.epoch,
     keys: [...new Set([...plan.baseKeys, ...writtenKeys, ...unchangedKeys])],
     entryKeys: plan.entryKeys,
+    ...(plan.entryTags ? { entryTags: plan.entryTags } : {}),
     ...(plan.pluginKeys ? { pluginKeys: plan.pluginKeys } : {}),
     hashes: nextHashes,
   });

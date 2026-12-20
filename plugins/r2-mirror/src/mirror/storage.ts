@@ -106,6 +106,17 @@ export async function purgeCloudflareZoneUrls(
   return purged;
 }
 
+function parseStringArrayRecord(raw: unknown): Record<string, string[]> | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const out: Record<string, string[]> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (Array.isArray(v)) {
+      out[k] = v.filter((item): item is string => typeof item === "string");
+    }
+  }
+  return out;
+}
+
 export async function readMirrorManifest(bucket: R2Bucket): Promise<MirrorManifest | null> {
   try {
     const obj = await bucket.get(MANIFEST_KEY);
@@ -114,19 +125,8 @@ export async function readMirrorManifest(bucket: R2Bucket): Promise<MirrorManife
     if (!Array.isArray(parsed.keys) || typeof parsed.entryKeys !== "object" || !parsed.entryKeys) {
       return null;
     }
-    let pluginKeys: Record<string, string[]> | undefined;
-    if (
-      parsed.pluginKeys &&
-      typeof parsed.pluginKeys === "object" &&
-      !Array.isArray(parsed.pluginKeys)
-    ) {
-      pluginKeys = {};
-      for (const [k, v] of Object.entries(parsed.pluginKeys)) {
-        if (Array.isArray(v)) {
-          pluginKeys[k] = v.filter((item): item is string => typeof item === "string");
-        }
-      }
-    }
+    const entryTags = parseStringArrayRecord(parsed.entryTags);
+    const pluginKeys = parseStringArrayRecord(parsed.pluginKeys);
     let hashes: Record<string, string> | undefined;
     if (parsed.hashes && typeof parsed.hashes === "object" && !Array.isArray(parsed.hashes)) {
       hashes = {};
@@ -138,6 +138,7 @@ export async function readMirrorManifest(bucket: R2Bucket): Promise<MirrorManife
       epoch: typeof parsed.epoch === "number" ? parsed.epoch : 1,
       keys: parsed.keys.filter((k): k is string => typeof k === "string"),
       entryKeys: parsed.entryKeys as Record<string, string[]>,
+      ...(entryTags ? { entryTags } : {}),
       ...(pluginKeys ? { pluginKeys } : {}),
       ...(hashes ? { hashes } : {}),
     };

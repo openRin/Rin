@@ -256,6 +256,7 @@ export async function dispatchMirrorSyncChunked(
     writtenKeys: initialWritten,
     baseKeys: plan.baseKeys,
     entryKeys: plan.entryKeys,
+    ...(plan.entryTags ? { entryTags: plan.entryTags } : {}),
     ...(plan.pluginKeys ? { pluginKeys: plan.pluginKeys } : {}),
     ...(plan.prevHashes ? { prevHashes: plan.prevHashes } : {}),
     r2Cache,
