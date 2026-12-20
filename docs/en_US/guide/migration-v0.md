@@ -54,7 +54,7 @@ When finished, a summary reports imported items and skipped duplicates. Re-runni
 | Area | Rin v0.3.x (`legacy`) | Rin v1 (`main`) |
 | :--- | :--- | :--- |
 | Official Deployment | Fork monorepo and merge upstream commits | Thin `openRin/rin-template` repository |
-| Upgrades | Manual git merges from upstream | Set `RIN_VERSION` to `release`, `rc`, `alpha`, or `nightly` |
+| Upgrades | Manual git merges from upstream | Set `RIN_VERSION` to `release`, `rc`, or `nightly` (legacy `alpha` aliases `rc`) |
 | Rendering Architecture | Primarily client-side SPA | Edge SSR, lightweight islands, and optional Static Page Cache |
 | Background Jobs | In-request async execution | Cloudflare Queues (Free Tier 10ms CPU friendly) |
 | Extensibility | Monolithic built-in features | Plugin micro-kernel with independent themes and extensions |

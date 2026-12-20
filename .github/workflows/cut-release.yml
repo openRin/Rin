@@ -4,9 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Target release version (e.g. 1.0.1)"
+        description: "Target release version (e.g. 1.2.0)"
         type: string
         required: true
+      sdk_version:
+        description: "Optional @openrin/* SDK semver override (defaults to <version>-rc.1)"
+        type: string
+        required: false
+        default: ""
       dry_run:
         description: "Validate and build without pushing branch or tag"
         type: boolean
@@ -17,7 +22,7 @@ permissions:
 
 jobs:
   cut:
-    name: Cut release branch & v<version>-alpha.1
+    name: Cut short-lived release branch & v<version>-rc.1
     if: github.repository == 'openRin/Rin'
     runs-on: ubuntu-latest
     steps:
@@ -35,16 +40,23 @@ jobs:
         id: plan
         env:
           INPUT_VERSION: ${{ inputs.version }}
+          INPUT_SDK_VERSION: ${{ inputs.sdk_version }}
         run: |
           VERSION="${INPUT_VERSION#v}"
           if ! [[ "${VERSION}" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
-            echo "::error::Invalid version '${INPUT_VERSION}'. Expected stable semver X.Y.Z (e.g. 1.0.1)."
+            echo "::error::Invalid version '${INPUT_VERSION}'. Expected stable semver X.Y.Z (e.g. 1.2.0)."
             exit 1
           fi
           MAJOR="${BASH_REMATCH[1]}"
           MINOR="${BASH_REMATCH[2]}"
           BRANCH="release/${MAJOR}.${MINOR}"
-          NEXT_VERSION="${VERSION}-alpha.1"
+          NEXT_VERSION="${VERSION}-rc.1"
+          SDK_VERSION="${INPUT_SDK_VERSION#v}"
+          SDK_VERSION="${SDK_VERSION:-${NEXT_VERSION}}"
+          if [[ "${SDK_VERSION}" == *-dev* ]] || ! [[ "${SDK_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid sdk_version '${INPUT_SDK_VERSION}'."
+            exit 1
+          fi
           TAG="v${NEXT_VERSION}"
 
           if git ls-remote --exit-code --heads origin "${BRANCH}" >/dev/null 2>&1; then
@@ -58,27 +70,47 @@ jobs:
 
           echo "branch=${BRANCH}" >> "$GITHUB_OUTPUT"
           echo "next_version=${NEXT_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "sdk_version=${SDK_VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "Planned release cut: branch=${BRANCH} version=${NEXT_VERSION} tag=${TAG}"
+          echo "Planned release cut: branch=${BRANCH} version=${NEXT_VERSION} sdk=${SDK_VERSION} tag=${TAG}"
 
-      - run: bun install --frozen-lockfile
+      - name: Cut Branch, Bump Versions & Wait for SDK
+        env:
+          BRANCH: ${{ steps.plan.outputs.branch }}
+          NEXT_VERSION: ${{ steps.plan.outputs.next_version }}
+          SDK_VERSION: ${{ steps.plan.outputs.sdk_version }}
+        run: |
+          git checkout -b "${BRANCH}"
+          bun run blog:version "${NEXT_VERSION}" --sdk "${SDK_VERSION}"
+          for i in $(seq 1 12); do
+            v=$(npm view "@openrin/cli@${SDK_VERSION}" version 2>/dev/null || echo "")
+            if [ "${v}" = "${SDK_VERSION}" ]; then
+              echo "Resolved @openrin/cli@${SDK_VERSION} on npm."
+              break
+            fi
+            if [ "${i}" = "12" ]; then
+              echo "::error::Timed out waiting for @openrin/cli@${SDK_VERSION} on npm."
+              exit 1
+            fi
+            sleep 5
+          done
+          bun install --no-cache
 
-      - name: Cut Branch, Bump Version & Verify
+      - name: Verify & Tag
         env:
           BRANCH: ${{ steps.plan.outputs.branch }}
           NEXT_VERSION: ${{ steps.plan.outputs.next_version }}
           TAG: ${{ steps.plan.outputs.tag }}
         run: |
-          git checkout -b "${BRANCH}"
-          bun run blog:version "${NEXT_VERSION}"
           bun run plugins:sync
           bun run lint
           bun run check
           bun run test
+          bun run blog:verify
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package.json packages/*/package.json plugins/*/package.json packages/*/rin.plugin.json plugins/*/rin.plugin.json
+          git add package.json bun.lock packages/*/package.json plugins/*/package.json packages/*/rin.plugin.json plugins/*/rin.plugin.json
           git commit -m "chore(release): cut ${BRANCH} (${NEXT_VERSION})"
           git tag -a "${TAG}" -m "Release ${TAG}"
 

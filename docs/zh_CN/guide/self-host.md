@@ -31,7 +31,7 @@ SITE_ORIGIN=https://blog.example.com docker compose up -d --build
 ```env
 SITE_ORIGIN=https://blog.example.com
 RIN_PORT=3000
-# 可选：release（默认）/ rc / alpha / nightly 或精确 npm 版本号（如 1.0.2）
+# 可选：release（默认）/ rc / nightly 或精确 npm 版本号（如 1.0.2；历史 alpha 自动映射到 rc）
 RIN_VERSION=release
 # 可选：构建时打包的官方或社区插件（多个用逗号分隔）
 RIN_PLUGINS=openRin/theme-shiue#main,openRin/plugin-guestbook#main
@@ -44,7 +44,7 @@ docker compose up -d --build
 ```
 
 > [!WARNING]
-> Docker 构建仅支持 npm 发布频道（`release`、`rc`、`alpha`、`nightly`）或精确 semver 版本号，不支持 `dev` 或 `beta`。
+> Docker 构建仅支持 npm 发布频道（`release`、`rc`、`nightly`；历史 `alpha` 自动映射到 `rc`）或精确 semver 版本号，不支持 `dev` 或 `beta`。
 
 ## 直接使用 Bun 运行（无 Docker）
 
@@ -151,7 +151,7 @@ server {
 | `LOCAL_SITE_BUCKET` | `false` | 运行时 | 可选开启本地静态 HTML 镜像桶（`./data/site-bucket/`） |
 | `WORKER_CRONS` | `wrangler.jsonc` 中的配置 | 运行时 | 逗号分隔的 Cron 表达式，覆盖内置定时任务调度 |
 | `RIN_PORT` | `3000` | Docker Compose | 宿主机映射端口（`${RIN_PORT}:3000`） |
-| `RIN_VERSION` | 模板默认 | Docker 构建 | 覆盖 `@openrin/preset-blog` 频道（`release`、`rc`、`alpha`、`nightly`）或精确版本号 |
+| `RIN_VERSION` | 模板默认 | Docker 构建 | 覆盖 `@openrin/preset-blog` 频道（`release`、`rc`、`nightly`；`alpha` 自动映射到 `rc`）或精确版本号 |
 | `RIN_PLUGINS` | 空 | 构建 / 运行时 | 额外打包的 GitHub 或 npm 插件列表（变更后需重新构建） |
 
 ## 存储、备份与升级

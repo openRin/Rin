@@ -31,7 +31,7 @@ Create a `.env` file in the project root to customize the port, release channel,
 ```env
 SITE_ORIGIN=https://blog.example.com
 RIN_PORT=3000
-# Optional: release (default) / rc / alpha / nightly or exact npm semver (e.g. 1.0.2)
+# Optional: release (default) / rc / nightly or exact npm semver (e.g. 1.0.2; legacy alpha aliases rc)
 RIN_VERSION=release
 # Optional: comma-separated official or community plugins bundled at build time
 RIN_PLUGINS=openRin/theme-shiue#main,openRin/plugin-guestbook#main
@@ -44,7 +44,7 @@ docker compose up -d --build
 ```
 
 > [!WARNING]
-> Docker builds only accept npm release channels (`release`, `rc`, `alpha`, `nightly`) or exact semver pins—`dev` and `beta` are rejected.
+> Docker builds only accept npm release channels (`release`, `rc`, `nightly`; legacy `alpha` maps to `rc`) or exact semver pins—`dev` and `beta` are rejected.
 
 ## Run Directly with Bun (No Docker)
 
@@ -151,7 +151,7 @@ server {
 | `LOCAL_SITE_BUCKET` | `false` | Runtime | Optional local static HTML mirror bucket under `./data/site-bucket/` |
 | `WORKER_CRONS` | from `wrangler.jsonc` | Runtime | Comma-separated cron expressions overriding scheduled triggers |
 | `RIN_PORT` | `3000` | Docker Compose | Host port mapping (`${RIN_PORT}:3000`) |
-| `RIN_VERSION` | template default | Docker build | Override `@openrin/preset-blog` channel (`release`, `rc`, `alpha`, `nightly`) or exact semver |
+| `RIN_VERSION` | template default | Docker build | Override `@openrin/preset-blog` channel (`release`, `rc`, `nightly`; `alpha` maps to `rc`) or exact semver |
 | `RIN_PLUGINS` | empty | Build / Runtime | Extra GitHub or npm plugins bundled at build time (rebuild after changes) |
 
 ## Storage, Backups & Upgrades
