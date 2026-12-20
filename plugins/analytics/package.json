@@ -1,6 +1,6 @@
 {
   "name": "@openrin/plugin-analytics",
-  "version": "1.2.2",
+  "version": "1.2.3-dev",
   "description": "Privacy-first PV counter and HyperLogLog UV estimation",
   "license": "MIT",
   "repository": {

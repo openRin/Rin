@@ -1,6 +1,6 @@
 {
   "name": "@openrin/plugin-revisions",
-  "version": "1.2.2",
+  "version": "1.2.3-dev",
   "description": "Automatic post revision history with diff viewer and lossless restore",
   "license": "MIT",
   "repository": {

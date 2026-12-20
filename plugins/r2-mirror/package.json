@@ -1,6 +1,6 @@
 {
   "name": "@openrin/plugin-r2-mirror",
-  "version": "1.2.2",
+  "version": "1.2.3-dev",
   "description": "Pre-render public pages to Cloudflare R2 for static-site speed and cache header settings",
   "license": "MIT",
   "repository": {

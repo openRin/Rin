@@ -1,6 +1,6 @@
 {
   "name": "@openrin/plugin-entries",
-  "version": "1.2.2",
+  "version": "1.2.3-dev",
   "description": "Multilingual posts, pages, and AI entry translation",
   "license": "MIT",
   "repository": {
