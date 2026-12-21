@@ -81,7 +81,7 @@ describe("my-plugin", () => {
 ## 发布前检查
 
 - `rin.plugin.json` 中声明了 `"manifestVersion": 2`。
-- 通过 `openrin check-i18n` 与 `openrin check-styles` 检查（详见 [OpenRin CLI 指南](/sdk/cli)）。
+- 通过 `openrin check-i18n`、`openrin check-styles` 与 `openrin check-guards` 检查（详见 [OpenRin CLI 指南](/sdk/cli)）。
 - 主题在 `RinTheme` 上导出了 `Layout: (props: ThemeLayoutProps) => SsrNode`。
 - 所有用户提交的富文本或 SVG 都经过 `sanitizeRenderedHtml`（`@openrin/markdown/edge`）过滤。
 - 公开页面保持静态可缓存，局部动态内容使用 `<cf-live>`。
