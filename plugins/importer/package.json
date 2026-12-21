@@ -1,6 +1,6 @@
 {
   "name": "@openrin/plugin-importer",
-  "version": "1.2.3",
+  "version": "1.2.4-dev",
   "description": "Import from Markdown, WordPress XML, or Rin JSON exports",
   "license": "MIT",
   "repository": {

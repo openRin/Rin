@@ -22,7 +22,7 @@
       "description": "記事の編集履歴を自動保存し、差分比較と安全な復元に対応"
     }
   },
-  "version": "1.2.3",
+  "version": "1.2.4-dev",
   "author": "Rin",
   "defaultEnabled": false,
   "locked": false,

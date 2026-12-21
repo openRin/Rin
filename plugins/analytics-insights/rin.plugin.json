@@ -3,7 +3,7 @@
   "id": "analytics-insights",
   "kind": "plugin",
   "name": "Analytics Insights",
-  "version": "1.2.3",
+  "version": "1.2.4-dev",
   "author": "Rin",
   "description": "Time-series stacked charts for visits and comments with tiered auto-compaction",
   "i18n": {

@@ -1,6 +1,6 @@
 {
   "name": "@openrin/blog-core",
-  "version": "1.2.3",
+  "version": "1.2.4-dev",
   "description": "@openrin/blog-core package for Rin",
   "license": "MIT",
   "repository": {

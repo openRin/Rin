@@ -1,6 +1,6 @@
 {
   "name": "@openrin/plugin-comments",
-  "version": "1.2.3",
+  "version": "1.2.4-dev",
   "description": "Guest and member discussions with moderation and notifications",
   "license": "MIT",
   "repository": {
