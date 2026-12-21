@@ -1549,12 +1549,44 @@ describe("@openrin/theme-classic settings and palette", () => {
     const tocLess = readFileSync(new URL("../styles/_toc.less", import.meta.url), "utf-8");
     expect(tocLess).toContain("top: var(--classic-sticky-top, 5rem);");
     expect(tocLess).not.toContain("top: 5.5rem;");
+    expect(tocLess).toContain(
+      "max-height: calc(100dvh - var(--classic-sticky-top, 5rem) - 1.5rem);",
+    );
+    expect(tocLess).toContain("display: flex;");
+    expect(tocLess).toContain("flex-direction: column;");
+    expect(tocLess).toContain("flex-shrink: 0;");
+    expect(tocLess).toContain("flex: 0 1 auto;");
+    expect(tocLess).toContain("min-height: 0;");
+    expect(tocLess).not.toContain(
+      "max-height: calc(100vh - var(--classic-sticky-top, 5rem) - 4.75rem);",
+    );
 
     const layoutMiscLess = readFileSync(
       new URL("../styles/_layout-misc.less", import.meta.url),
       "utf-8",
     );
     expect(layoutMiscLess).toContain("--rin-slot-sidebar-top: var(--classic-sticky-top, 5rem);");
+  });
+
+  test("aligns non-Shiki code block colors with Shiki github-light/dark tokens", () => {
+    const tokensLess = readFileSync(
+      new URL("../styles/_tokens-base.less", import.meta.url),
+      "utf-8",
+    );
+    expect(tokensLess).toContain("--rin-code-bg: #ffffff;");
+    expect(tokensLess).toContain("--rin-code-fg: #24292e;");
+    expect(tokensLess).toContain("--rin-code-bg: #24292e;");
+    expect(tokensLess).toContain("--rin-code-fg: #e1e4e8;");
+
+    const pagesLess = readFileSync(new URL("../styles/_pages.less", import.meta.url), "utf-8");
+    const preMatch = pagesLess.match(/pre:not\(\.shiki\)\s*\{([^}]*)\}/);
+    expect(preMatch).not.toBeNull();
+    expect(preMatch?.[1]).toContain("color: var(--rin-code-fg);");
+    expect(preMatch?.[1]).toContain("background-color: var(--rin-code-bg);");
+    expect(preMatch?.[1]).not.toContain("var(--classic-surface-muted)");
+    expect(pagesLess).toMatch(
+      /:not\(pre\)\s*>\s*code\s*\{[^}]*background-color:\s*var\(--classic-surface-muted\);/,
+    );
   });
 
   test("renders compact wrapping tags pill cloud in a clean white card", async () => {

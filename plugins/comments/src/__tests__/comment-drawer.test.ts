@@ -434,6 +434,9 @@ describe("createCommentDrawer", () => {
 
   test("styles remove TOC button border and redundant drawer hint across CSS and locales", () => {
     const css = readFileSync(resolve(import.meta.dir, "../styles.less"), "utf8");
+    const tocActionMatch = css.match(/\.rin-comments-toc-action\s*\{([^}]*)\}/);
+    expect(tocActionMatch).not.toBeNull();
+    expect(tocActionMatch?.[1]).toContain("flex-shrink: 0;");
     const tocBtnMatch = css.match(/\.rin-comments-toc-btn\s*\{([^}]*(?:\{[^}]*\}[^}]*)*)\}/);
     expect(tocBtnMatch).not.toBeNull();
     expect(tocBtnMatch?.[1]).toContain("border: none;");
