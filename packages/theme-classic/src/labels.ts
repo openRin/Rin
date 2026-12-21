@@ -24,6 +24,9 @@ export interface ClassicLabels {
   tagsCount: (count: number) => string;
   categoriesCount: (count: number) => string;
   momentsCount: (count: number) => string;
+  friendNoticeButton: string;
+  friendNoticeTitle: string;
+  closeDialog: string;
 }
 
 const LABELS: Record<SupportedLocale, ClassicLabels> = {
@@ -51,6 +54,9 @@ const LABELS: Record<SupportedLocale, ClassicLabels> = {
     tagsCount: (count) => `共 ${count} 个标签`,
     categoriesCount: (count) => `共 ${count} 个分类`,
     momentsCount: (count) => `共 ${count} 条`,
+    friendNoticeButton: "申请须知",
+    friendNoticeTitle: "申请须知",
+    closeDialog: "关闭",
   },
   "zh-TW": {
     articlesHeading: "文章",
@@ -76,6 +82,9 @@ const LABELS: Record<SupportedLocale, ClassicLabels> = {
     tagsCount: (count) => `共 ${count} 個標籤`,
     categoriesCount: (count) => `共 ${count} 個分類`,
     momentsCount: (count) => `共 ${count} 則`,
+    friendNoticeButton: "申請須知",
+    friendNoticeTitle: "申請須知",
+    closeDialog: "關閉",
   },
   en: {
     articlesHeading: "Articles",
@@ -101,6 +110,9 @@ const LABELS: Record<SupportedLocale, ClassicLabels> = {
     tagsCount: (count) => `${count} tags`,
     categoriesCount: (count) => `${count} categories`,
     momentsCount: (count) => `${count} moments`,
+    friendNoticeButton: "Guidelines",
+    friendNoticeTitle: "Friend Link Guidelines",
+    closeDialog: "Close",
   },
   ja: {
     articlesHeading: "記事",
@@ -126,6 +138,9 @@ const LABELS: Record<SupportedLocale, ClassicLabels> = {
     tagsCount: (count) => `${count} 件のタグ`,
     categoriesCount: (count) => `${count} 件のカテゴリー`,
     momentsCount: (count) => `${count} 件`,
+    friendNoticeButton: "申請案内",
+    friendNoticeTitle: "リンク申請案内",
+    closeDialog: "閉じる",
   },
 };
 

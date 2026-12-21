@@ -302,7 +302,8 @@ describe("@openrin/theme-classic settings and palette", () => {
       }),
     );
     expect(plainFriendsHtml).toContain('data-slot="apply-btn"');
-    expect(plainFriendsHtml).not.toContain('<details class="classic-friend-notice">');
+    expect(plainFriendsHtml).not.toContain("classic-friend-notice-trigger");
+    expect(plainFriendsHtml).not.toContain("classic-friend-notice-dialog");
 
     const noticeFriendsHtml = await renderHtmlDocument(
       themeClassic.pages.Friends!({
@@ -342,13 +343,23 @@ describe("@openrin/theme-classic settings and palette", () => {
         render,
       }),
     );
-    expect(noticeFriendsHtml).toContain('<details class="classic-friend-notice">');
+    expect(noticeFriendsHtml).toContain("classic-friend-notice-trigger");
+    expect(noticeFriendsHtml).toContain('data-classic-dialog-open="classic-friend-notice-dialog"');
+    expect(noticeFriendsHtml).toContain('aria-haspopup="dialog"');
+    expect(noticeFriendsHtml).toContain("<span>Guidelines</span>");
+    expect(noticeFriendsHtml).not.toContain("Apply for friend link");
+    expect(noticeFriendsHtml).toContain(
+      '<dialog id="classic-friend-notice-dialog" class="classic-friend-notice-dialog"',
+    );
     expect(noticeFriendsHtml).toContain("<p>Mutual links only.</p>");
     expect(noticeFriendsHtml).toContain('data-slot="apply-btn"');
-    // Notice disclosure and apply button stay in top header toolbar, never below the friend list
-    expect(noticeFriendsHtml.indexOf("classic-friend-notice")).toBeLessThan(
+    // Notice dialog trigger and apply button stay in top header toolbar, never below the friend list
+    expect(noticeFriendsHtml.indexOf("classic-friend-notice-trigger")).toBeLessThan(
       noticeFriendsHtml.indexOf("Safe Friend"),
     );
+    expect(BODY_ENHANCE_SCRIPT).toContain("data-classic-dialog-open");
+    expect(BODY_ENHANCE_SCRIPT).toContain("showModal");
+    expect(() => new Function(BODY_ENHANCE_SCRIPT)).not.toThrow();
     expect(noticeFriendsHtml).toContain('href="https://safe.example/"');
     expect(noticeFriendsHtml).not.toContain("javascript:alert(1)");
     expect(noticeFriendsHtml).toContain('<div class="classic-friend-card">');

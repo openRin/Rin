@@ -1,7 +1,8 @@
 import { RawHtml } from "@openrin/jsx";
 import { RinImage, type ThemePageProps } from "@openrin/theme-sdk";
 import { Column, Grid, Icon, RinEmptyState, Row, Text } from "@openrin/ui/ssr";
-import { ChevronDown } from "lucide";
+import { Info, X } from "lucide";
+import { getClassicLabels } from "../labels.ts";
 import { BaseLayout } from "../layouts/BaseLayout.tsx";
 import type { FriendsPageSlots, FriendsPageViewModel } from "../types.ts";
 
@@ -26,6 +27,7 @@ export function Friends({
   const { site, friends } = model;
   const noticeHtml = model.noticeHtml?.trim() ?? "";
   const hasNotice = noticeHtml.length > 0;
+  const labels = getClassicLabels(site.locale);
   const available = friends.filter((friend) => friend.healthStatus !== "unreachable");
   const away = friends.filter((friend) => friend.healthStatus === "unreachable");
 
@@ -73,21 +75,51 @@ export function Friends({
           <h1 class="classic-page-title">{site.t("friends.title")}</h1>
           <Row gap={2} align="center" wrap class="classic-friends-toolbar">
             {hasNotice ? (
-              <details class="classic-friend-notice">
-                <summary class="classic-surface-pill classic-friend-notice-toggle">
-                  <span>{site.t("friends.applyTitle")}</span>
-                  <Icon icon={ChevronDown} size={14} class="classic-friend-notice-chevron" />
-                </summary>
-                <div class="classic-panel classic-shadow classic-friend-notice-panel">
-                  <div class="rin-prose classic-prose classic-friend-notice-body">
-                    <RawHtml html={noticeHtml} />
-                  </div>
-                </div>
-              </details>
+              <button
+                type="button"
+                class="rin-button classic-friend-notice-trigger"
+                data-variant="secondary"
+                data-size="sm"
+                aria-haspopup="dialog"
+                aria-controls="classic-friend-notice-dialog"
+                data-classic-dialog-open="classic-friend-notice-dialog"
+              >
+                <Icon icon={Info} size={14} />
+                <span>{labels.friendNoticeButton}</span>
+              </button>
             ) : null}
             {slots.friendApply}
           </Row>
         </Row>
+
+        {hasNotice ? (
+          <dialog
+            id="classic-friend-notice-dialog"
+            class="classic-friend-notice-dialog"
+            aria-labelledby="classic-friend-notice-title"
+          >
+            <div class="classic-friend-notice-dialog-inner">
+              <div class="rin-dialog-header classic-friend-notice-header">
+                <h2 id="classic-friend-notice-title" class="rin-dialog-title">
+                  {labels.friendNoticeTitle}
+                </h2>
+                <button
+                  type="button"
+                  class="rin-dialog-close"
+                  aria-label={labels.closeDialog}
+                  data-classic-dialog-close=""
+                >
+                  <Icon icon={X} size={16} />
+                </button>
+              </div>
+              <div class="rin-dialog-body classic-friend-notice-scroll">
+                <div class="rin-prose classic-prose classic-friend-notice-body">
+                  <RawHtml html={noticeHtml} />
+                </div>
+              </div>
+            </div>
+          </dialog>
+        ) : null}
 
         {friends.length === 0 ? (
           <RinEmptyState title={site.t("friends.empty")} />

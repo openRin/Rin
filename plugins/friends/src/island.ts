@@ -161,7 +161,7 @@ export async function mountFriendApplyIsland(
     },
   });
 
-  const triggerBtn = actionBtn("secondary", t("friends.applyToggle"), {
+  const triggerBtn = actionBtn("primary", t("friends.applyToggle"), {
     type: "button",
     onClick: () => dialog.open(),
   });
