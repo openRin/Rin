@@ -1,7 +1,6 @@
 import "@openrin/blog-core/events";
 import { registerBlogPermissions } from "@openrin/blog-core/rbac";
-import { defineServerPlugin } from "@openrin/plugin-kernel/server";
-import type { TurnstileService } from "@openrin/plugin-turnstile/server";
+import { defineServerPlugin, type TurnstileService } from "@openrin/plugin-kernel/server";
 import { registerMcpToolList } from "@openrin/server/mcp-helpers";
 import { registerCommentsServerErrors } from "./i18n/server-errors.ts";
 import { COMMENTS_MIGRATIONS } from "./migrations.ts";

@@ -2,9 +2,9 @@
 
 Rin 的博客业务能力全部以标准插件与主题包的形式实现，与社区插件共用同一套 `manifestVersion: 2` 清单、`@openrin/plugin-kernel` 依赖注入容器与 D1 独立迁移机制。
 
-- **平台通用插件（9 个）**：`admin-console`、`auth`、`turnstile`、`oauth-oidc`、`renderer-jsx`、`themes`、`notifications`、`modules`、`mcp` 由 `openRin/sdk` 提供，详见 [平台核心插件](/sdk/plugins)。
+- **平台通用插件（7 个）**：`admin-console`、`auth`、`renderer-jsx`、`themes`、`notifications`、`modules`、`mcp` 由 `openRin/sdk` 提供，详见 [平台核心插件](/sdk/plugins)。
 - **博客业务插件（14 个）与默认主题（1 个）**：位于 `openRin/Rin` 仓库 `plugins/*` 与 `packages/theme-classic`。
-- **官方独立扩展**：如 [`openRin/plugin-db-migrator`](https://github.com/openRin/plugin-db-migrator) 等可通过 `RIN_PLUGINS` 或后台按需安装，详见 [官方扩展生态](/ecosystem/plugin-mailbox)。
+- **官方独立扩展**：如 [`openRin/plugin-oauth-oidc`](/ecosystem/plugin-oauth-oidc)、[`openRin/plugin-turnstile`](/ecosystem/plugin-turnstile)、[`openRin/plugin-db-migrator`](https://github.com/openRin/plugin-db-migrator) 等可通过 `RIN_PLUGINS` 或后台按需安装，详见 [官方扩展生态](/ecosystem/plugin-mailbox)。
 
 > 开发者如需了解目录结构约定、`/v1/...` 路由挂载前缀、AOT 编译与插件生命周期，请阅读 [插件架构与清单](../plugins/overview.md)。
 

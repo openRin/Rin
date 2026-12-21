@@ -199,20 +199,10 @@ describe("@openrin/server RBAC, PATs, Settings, Modules, Themes, and CORS", () =
         siteName: "Updated Rin",
         corsOrigins: ["https://admin.rin.example"],
         sections: {
-          oauthOidc: {
-            providers: [
-              {
-                id: "github",
-                preset: "github",
-                name: "GitHub",
-                enabled: true,
-                clientId: "gh_id_123",
-                clientSecret: "super-secret",
-                authorizationUrl: "https://github.com/login/oauth/authorize",
-                tokenUrl: "https://github.com/login/oauth/access_token",
-                userinfoUrl: "https://api.github.com/user",
-              },
-            ],
+          ai: {
+            apiUrl: "https://api.openai.com/v1",
+            model: "gpt-4o",
+            apiKey: "super-secret",
           },
         },
       }),
@@ -243,20 +233,10 @@ describe("@openrin/server RBAC, PATs, Settings, Modules, Themes, and CORS", () =
       headers,
       body: JSON.stringify({
         sections: {
-          oauthOidc: {
-            providers: [
-              {
-                id: "github",
-                preset: "github",
-                name: "GitHub",
-                enabled: true,
-                clientId: "gh_id_123",
-                clientSecret: "",
-                authorizationUrl: "https://github.com/login/oauth/authorize",
-                tokenUrl: "https://github.com/login/oauth/access_token",
-                userinfoUrl: "https://api.github.com/user",
-              },
-            ],
+          ai: {
+            apiUrl: "https://api.openai.com/v1",
+            model: "gpt-4o",
+            apiKey: "",
           },
         },
       }),
@@ -265,13 +245,7 @@ describe("@openrin/server RBAC, PATs, Settings, Modules, Themes, and CORS", () =
     const settings = (await (
       await req("/v1/admin/settings", { headers: { Authorization: `Bearer ${adminToken}` } })
     ).json()) as AdminSettingsResponse;
-    expect(
-      (
-        settings.sections.oauthOidc as {
-          providers: Array<{ id: string; hasClientSecret: boolean }>;
-        }
-      ).providers[0]?.hasClientSecret,
-    ).toBe(true);
+    expect((settings.sections.ai as { hasApiKey: boolean }).hasApiKey).toBe(true);
     expect(settings.corsOrigins).toEqual(["https://admin.rin.example"]);
 
     // Switch theme with malicious hex color -> falls back to default #fc466b

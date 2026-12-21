@@ -62,8 +62,8 @@ RIN_BUILTIN_PLUGINS="admin-console,auth,entries,media,renderer-jsx,themes,module
 | [`themes`](/sdk/plugins/themes) | 否 | 启用 | 主题注册表、外观参数与主题切换 |
 | [`notifications`](/sdk/plugins/notifications) | 否 | 启用 | 统一通知中心（Webhook、Resend 与 Cloudflare 邮件发送） |
 | [`mcp`](/sdk/plugins/mcp) | 否 | 启用 | 内置 Streamable HTTP MCP 服务端（`/api/mcp`） |
-| [`turnstile`](/sdk/plugins/turnstile) | 否 | 启用 | Cloudflare Turnstile 人机验证服务 |
-| [`oauth-oidc`](/sdk/plugins/oauth-oidc) | 否 | 启用 | 通用 OAuth2 / OIDC 登录（支持 GitHub 等外部登录提供方） |
+
+> 通用 OAuth2 / OIDC 登录（[`plugin-oauth-oidc`](/ecosystem/plugin-oauth-oidc)）与 Cloudflare Turnstile 人机验证（[`plugin-turnstile`](/ecosystem/plugin-turnstile)）为独立官方插件，可通过 `RIN_PLUGINS` 按需安装。
 
 ### 内置博客插件（14 个）
 

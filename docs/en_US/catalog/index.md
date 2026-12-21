@@ -2,9 +2,9 @@
 
 All of Rin's blogging capabilities are implemented as standard plugins and theme packages sharing the same `manifestVersion: 2` specification, `@openrin/plugin-kernel` DI container, and isolated D1 migrations as community plugins.
 
-- **Platform core plugins (9)**: `admin-console`, `auth`, `turnstile`, `oauth-oidc`, `renderer-jsx`, `themes`, `notifications`, `modules`, and `mcp` live in `openRin/sdk`. See [Platform Core Plugins](/en/sdk/plugins).
+- **Platform core plugins (7)**: `admin-console`, `auth`, `renderer-jsx`, `themes`, `notifications`, `modules`, and `mcp` live in `openRin/sdk`. See [Platform Core Plugins](/en/sdk/plugins).
 - **Built-in blog plugins (14) & default theme (1)**: Live under `plugins/*` and `packages/theme-classic` in `openRin/Rin`.
-- **Official standalone extensions**: Repos like [`openRin/plugin-db-migrator`](https://github.com/openRin/plugin-db-migrator) install on demand via `RIN_PLUGINS` or the Admin console. See [Ecosystem Extensions](/en/ecosystem/plugin-mailbox).
+- **Official standalone extensions**: Repos like [`openRin/plugin-oauth-oidc`](/en/ecosystem/plugin-oauth-oidc), [`openRin/plugin-turnstile`](/en/ecosystem/plugin-turnstile), and [`openRin/plugin-db-migrator`](https://github.com/openRin/plugin-db-migrator) install on demand via `RIN_PLUGINS` or the Admin console. See [Ecosystem Extensions](/en/ecosystem/plugin-mailbox).
 
 > Looking for the directory layout, `/v1/...` route prefix convention, AOT compilation, or plugin lifecycle? Read [Architecture & Manifest](../plugins/overview.md).
 

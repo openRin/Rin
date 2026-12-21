@@ -9,8 +9,11 @@ import { type MediaAssetDTO, v } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import { prepareCacheEpochBumpStatement, SETTING_KEYS } from "@openrin/core";
 import { prepInsert, type TableRow } from "@openrin/db";
-import type { PluginRuntimeContext } from "@openrin/plugin-kernel/server";
-import type { StoredTurnstilePublic, TurnstileService } from "@openrin/plugin-turnstile/server";
+import type {
+  PluginRuntimeContext,
+  StoredTurnstilePublic,
+  TurnstileService,
+} from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { resolveTaskQueue } from "@openrin/server/bindings";
 import { setCacheScope } from "@openrin/server/cache-scope";

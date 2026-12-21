@@ -29,11 +29,6 @@ export const REQUIRED_SDK_SENTINELS: readonly SdkExportSentinel[] = [
     symbol: "useTopbarPublicLink",
   },
   {
-    pkg: "@openrin/plugin-oauth-oidc",
-    files: ["server.js"],
-    symbol: "oauthOidcServerPlugin",
-  },
-  {
     pkg: "@openrin/admin-ui",
     files: ["index.js"],
     symbol: "AdminPagination",

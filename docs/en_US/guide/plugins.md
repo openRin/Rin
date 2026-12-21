@@ -62,8 +62,8 @@ Generic edge platform plugins maintained in `openRin/sdk` (`admin-console`, `aut
 | [`themes`](/en/sdk/plugins/themes) | No | Enabled | Theme registry, settings, and active theme switching |
 | [`notifications`](/en/sdk/plugins/notifications) | No | Enabled | Unified Notification Hub (Webhook, Resend, Cloudflare Email Sending) |
 | [`mcp`](/en/sdk/plugins/mcp) | No | Enabled | Built-in Streamable HTTP MCP server (`/api/mcp`) |
-| [`turnstile`](/en/sdk/plugins/turnstile) | No | Enabled | Cloudflare Turnstile bot verification service |
-| [`oauth-oidc`](/en/sdk/plugins/oauth-oidc) | No | Enabled | Generic OAuth2 / OIDC login (including GitHub and custom providers) |
+
+> Generic OAuth2 / OIDC login ([`plugin-oauth-oidc`](/en/ecosystem/plugin-oauth-oidc)) and Cloudflare Turnstile ([`plugin-turnstile`](/en/ecosystem/plugin-turnstile)) are standalone official plugins installed on demand via `RIN_PLUGINS`.
 
 ### Built-in Blog Plugins (14)
 
